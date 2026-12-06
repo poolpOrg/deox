@@ -1,4 +1,4 @@
-// exp and log of an f32, written in deoxlang (docs/tensors.md, step
+// exp and log of an f32, written in deox (docs/tensors.md, step
 // 13). They use only + - * and integer operations, which SPEC §4.3
 // makes correctly rounded on every target and which a kernel computes
 // the same way on a device (docs/gpu.md). So they give one answer on

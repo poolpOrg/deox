@@ -1,4 +1,4 @@
-// Package cgen emits C from a checked deoxlang program.
+// Package cgen emits C from a checked deox program.
 //
 // Generics are monomorphised: every function and type instance used by the
 // program is emitted once under a mangled name. Ownership becomes drop
@@ -2283,7 +2283,7 @@ func (g *Gen) instance(fn *types.Func, binds map[*types.TypeParam]types.Type) *f
 		return inst
 	}
 	if fn.Extern != "" {
-		// A C function: declared from its deoxlang signature under a
+		// A C function: declared from its deox signature under a
 		// private name bound to the real symbol, so the declaration can
 		// never clash with a header the runtime includes.
 		inst.name = g.uniqueName("dxx_" + sanitize(fn.Name()))

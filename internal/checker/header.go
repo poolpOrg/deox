@@ -18,7 +18,7 @@ import (
 
 // A C header imported as a package, `import "zlib.h"` (SPEC §9): clang
 // reads it when the program is checked, internal/bind writes what it
-// declares as deoxlang, every name pub, and that is checked as the
+// declares as deox, every name pub, and that is checked as the
 // package. It is named after the header, zlib, or by the import's alias.
 // A call into it is a call of C, in unsafe like any (SPEC §9); the
 // library is linked with link "z", as for a binding written by hand.
@@ -85,10 +85,10 @@ func (c *Checker) loadHeader(path, importer string) (*pkg, error) {
 	if err != nil {
 		return nil, err
 	}
-	name := header + " (as deoxlang)"
+	name := header + " (as deox)"
 	f, err := parser.ParseFile(name, text)
 	if err != nil {
-		return nil, fmt.Errorf("what %s declares does not read as deoxlang: %v", path, err)
+		return nil, fmt.Errorf("what %s declares does not read as deox: %v", path, err)
 	}
 	p := &pkg{Package: &types.Package{Path: path, Name: headerName(path), Dir: filepath.Dir(header)}, loading: true}
 	p.Scope = types.NewScope(c.universe)

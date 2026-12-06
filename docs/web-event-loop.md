@@ -1,7 +1,7 @@
 # WebAssembly without JSPI: a design sketch
 
 Status: built (issue #83): steps 1 to 4 are done; since #467 CI loads
-the page in WebKitGTK and Safari too (docs/js.md). It finds out whether a deoxlang program can
+the page in WebKitGTK and Safari too (docs/js.md). It finds out whether a deox program can
 run in a page that has no JavaScript Promise Integration (JSPI),
 sleeping and fetching without freezing it, and what that costs.
 
@@ -18,7 +18,7 @@ suspends: `WebAssembly.Suspending` on the import, `_start` wrapped in
 holding the page for as long as it sleeps, and a fetch returns ENOTSUP.
 
 The browsers that lack JSPI are not a corner. Safari has been the one
-without it, and every browser on iOS is Safari's engine, so a deoxlang
+without it, and every browser on iOS is Safari's engine, so a deox
 page on an iPhone cannot fetch; nor can older releases of the others, or the
 web views that embed an older engine. The persona page says so: "Not
 yet a fit if you need ... a browser without JSPI."
@@ -48,7 +48,7 @@ for exactly two waits, and in both the module waits as a whole.
 - **Rust** (wasm-bindgen-futures) needs no stack switching: an `async`
   function is a state machine, and awaiting a `JsFuture` returns to
   the executor, which the promise wakes. That depends on async in the
-  language; deoxlang's tasks have stacks of their own, so it does not
+  language; deox's tasks have stacks of their own, so it does not
   carry over.
 - **Pyodide** uses JSPI where it is for calling async JavaScript from
   synchronous Python, and where it is not, that call is refused.
@@ -58,7 +58,7 @@ for exactly two waits, and in both the module waits as a whole.
   cross-origin isolated (COOP and COEP headers), a demand on whoever
   hosts it.
 
-Go's is the shape that fits: deoxlang already has a scheduler that
+Go's is the shape that fits: deox already has a scheduler that
 everything parks to, so it can hand the waiting to the page, as Go's
 does, without unwinding anything more than it does now.
 

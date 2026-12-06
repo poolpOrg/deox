@@ -84,6 +84,8 @@ func (l *llGen) asmStmt(s *ast.AsmStmt) {
 	}
 	template := p.redZone(asmText(p, func(c byte) string {
 		switch c {
+		case 0:
+			return "${:uid}"
 		case '$':
 			return "$$"
 		case '\n':

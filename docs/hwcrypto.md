@@ -6,7 +6,7 @@ and their *Done* paragraphs say what was built and how it is tested;
 written to find out whether the standard library's hashes and ciphers
 can use the instructions processors have for them, SHA-NI, AES-NI and
 PCLMULQDQ on amd64 and the ARMv8 cryptographic extensions on arm64,
-chosen when the program runs, while staying deoxlang, constant time,
+chosen when the program runs, while staying deox, constant time,
 and tested against the same vectors as the portable code they fall
 back to.
 
@@ -58,7 +58,7 @@ The ways other languages get there:
 - **Zig**: `std.crypto` uses `@Vector` and per-target code chosen at
   compile time from `-mcpu`; a baseline build gets none of it.
 
-deoxlang is placed for Rust's way, without the `unsafe`. `Simd[T, N]`
+deox is placed for Rust's way, without the `unsafe`. `Simd[T, N]`
 (docs/simd.md, steps 1 to 3 done) is a 128-bit register's type in both
 backends: a `Simd[u8, 16]` is an `__m128i` or a `uint8x16_t` to the C
 compiler. Both C compilers and LLVM have the intrinsics and a
@@ -130,7 +130,7 @@ is a constant `false` and the fast path is not compiled.
 
 `dx_cpu` in the runtime is a `uint64_t` of bits, filled the first time
 it is read (a relaxed atomic, so the freestanding runtime needs no
-start-up hook) and masked by `DEOX_CPU`. The names are deoxlang's,
+start-up hook) and masked by `DEOX_CPU`. The names are deox's,
 the same on both architectures where the instruction is the same
 idea:
 
@@ -213,7 +213,7 @@ is the architecture's:
   so. The others take public lanes only.
 
 Under the C backend the function is emitted with
-`__attribute__((target(...)))`, the deoxlang names mapped to gcc's and
+`__attribute__((target(...)))`, the deox names mapped to gcc's and
 clang's (`aes`, `pclmul`, `sha`, `sse4.1`; on arm64 `+aes`, `+sha2`,
 `+sha3`), which both understand on a function since gcc 4.9 and clang
 3.8; under the LLVM backend, a function that touches a vector stays in
@@ -288,7 +288,7 @@ every target's does, and costs no instruction (docs/simd.md,
 
 ## Benchmarks
 
-`bench/crypto`, beside the language suite: a deoxlang program and a C
+`bench/crypto`, beside the language suite: a deox program and a C
 program over OpenSSL's EVP, the same inputs, SHA-256 and AES-128-GCM
 and AES-256-GCM seal at 64 bytes, 1 KiB, 16 KiB and 1 MiB, each
 reported in bytes a second and checked against the other's output
@@ -331,7 +331,7 @@ error: the third argument of cpu.clmul is a literal, 0x00, 0x01, 0x10
   ownership, bounds and `Secret` rules the rest of the library is held
   to, and the freestanding runtime would carry it too. The intrinsic
   is one C expression, which is what §9's "a call of C costs nothing"
-  is for; the loop around it is deoxlang.
+  is for; the loop around it is deox.
 - **Inline assembly (#64).** It is for what has no intrinsic: special
   registers, barriers, a context switch. A round function written in
   `asm` blocks is opaque to the register allocator and the scheduler,
@@ -344,7 +344,7 @@ error: the third argument of cpu.clmul is a literal, 0x00, 0x01, 0x10
   libcrypto for the NIST curves and X.509 (`crypto/pkey`). Sending
   SHA-256 and AES-GCM there would be fast where OpenSSL is installed,
   and absent on wasm32, under `none` and on a system without it, which
-  is where the deoxlang code would still be needed, untested by
+  is where the deox code would still be needed, untested by
   anyone who has OpenSSL.
 - **Choosing at compile time only**, Zig's way: a build for
   `-cpu=x86-64-v3` would get the instructions and a default build
@@ -421,7 +421,7 @@ unit until then.
    with the same inputs and two modes: `check` prints each SHA-256
    digest and the SHA-256 of each sealed message, `bench MS` times
    each for MS milliseconds and prints its bytes a second.
-   `bench/crypto/run.py` builds the C program and the deoxlang one
+   `bench/crypto/run.py` builds the C program and the deox one
    with both backends, stops unless all three print the same `check`,
    and then keeps each figure's best of `--runs`. There is no bench
    job in CI, so the suite is not where the check runs: it is
@@ -954,7 +954,7 @@ After #72, #456 carries three more steps:
 16. **X25519 in radix 2^64 on MULX and ADX.** (#584.) Curve25519's
    field as four 64-bit limbs, its product with ADX's two carry chains
    as OpenSSL's x25519-x86_64 has it, and add-with-carry builtins for
-   multi-word arithmetic in deoxlang itself.
+   multi-word arithmetic in deox itself.
 
    *Done.* Step 1 is `u64.add_carry` and `u64.sub_borrow`, with
    `u32` forms (SPEC §4.3), and a feature of its own, `adx`

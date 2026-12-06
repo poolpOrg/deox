@@ -20,7 +20,7 @@ A script is run far more often than it is edited. docs/commands.md
 measured, on a four-processor Linux container, 0.10 s for an unchanged
 script, 0.24 s for an edited one and 0.69 s for the first run with an
 empty cache, against 0.016 s for `python3 -c pass` and 0.002 s for `sh
--c true`. A cron job or a git hook that runs a deoxlang script pays
+-c true`. A cron job or a git hook that runs a deox script pays
 the first figure every time, and a loop in a shell that calls one pays
 it per iteration.
 

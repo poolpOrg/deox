@@ -181,8 +181,9 @@ it, and `deox doc -html -o site std` builds a site of all of it.
   `time/business` (holiday calendars, from data), `context`, `sync`,
   `task` (task scopes),
   and `atomic` and `volatile` for unsafe code; `js` for a page's
-  JavaScript, called from a program built for WebAssembly, and `dom`
-  for its document.
+  JavaScript, called from a program built for WebAssembly, `dom`
+  for its document, and `ui` for a view as a tree of nodes and its
+  HTML.
 - **Network:** TCP and UDP, HTTP/1.1, HTTP/2, HTTP/3, TLS (through
   OpenSSL 3), WebSocket, and QUIC; gRPC is a module of its own,
   [deox-grpc](https://github.com/poolpOrg/deox-grpc).
@@ -230,7 +231,7 @@ deox cover -html=FILE -o OUT     write a page of the sources with what ran and w
 deox fmt PATH...                 rewrite the .dx files at PATH (files or directories) in the canonical style; -l lists instead,
                                  -d prints what would change as a diff, and - formats standard input to standard output
 deox fix PATH...                 make the fixes the errors of the packages at PATH spell out; DIR/... for every package below DIR
-deox bind HEADER                 print the deoxlang declarations of a C header, read by clang: functions, structs, types, constants
+deox bind HEADER                 print the deox declarations of a C header, read by clang: functions, structs, types, constants
 deox expand PATH NAME[TYPE]      print a function that walks the fields of a type as it is for TYPE, unrolled, and check it
 deox web PATH                    build the program for wasi/wasm32 into a directory with a page that runs it in a browser: app.wasm, deox_host.js, index.html
 deox get DIR                     fetch the git dependencies of the module above DIR and write deox.lock and deox.sum

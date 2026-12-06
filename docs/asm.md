@@ -8,7 +8,7 @@ compile `386`'s, and they refuse `arm`'s and `riscv32`'s until steps
 8 and 9 compile them. Steps 8 to 10 bring inline assembly to
 `linux/arm`, `none/arm` and `none/riscv32` under both backends, as "Decided for the 32-bit CPUs"
 says. The open questions at the end are not part of any step. It was
-written to find out whether deoxlang can let unsafe code write a few
+written to find out whether deox can let unsafe code write a few
 instructions in place, with every register it reads and writes named
 and typed, so that the checker knows what the block touches, both
 backends lower it, and `unsafe` still says where to look.
@@ -36,7 +36,7 @@ with memory. They do not reach what is not memory:
 - **Identification and time**: `cpuid`, `rdtsc`, `mrs cntvct_el0`,
   `rdtime`.
 - **Crypto instructions** that the compilers expose as intrinsics,
-  and deoxlang does not: issue #72 needs SHA-NI, AES-NI and the
+  and deox does not: issue #72 needs SHA-NI, AES-NI and the
   ARMv8 crypto extensions, and names this sketch as one way in.
 
 Today each of these is a C or assembly file beside the program and an
@@ -65,7 +65,7 @@ The ways other languages offer this:
 - **D's `asm { }`**: the compiler parses the instructions itself, for
   x86 alone.
 
-deoxlang is placed for Rust's model. Both backends lower through
+deox is placed for Rust's model. Both backends lower through
 compilers that have extended asm (`__asm__` for the C backend, `asm`
 calls in IR for the LLVM one, which is what Rust lowers to), and the
 model's operands are exactly what the checker needs to know: which
@@ -271,6 +271,19 @@ inteldialect "rdtsc\0Ashl rdx, 32\0Aor rax, rdx", "=&{rax},~{rdx},~{dirflag},~{f
 `memory(none)` or `memory(read)` on the call for `nomem` and
 `readonly`, and `unreachable` after a `noreturn` one.
 
+**Labels.** A numeric label, `1:` with `1b` and `1f`, is what a block
+may define, since it may be copied wherever it is inlined or unrolled.
+In an amd64 or `386` block the lowering renames each to a local label
+of its own, `.Ldx1_0_` and a number unique to the copy (`%=` in C,
+`${:uid}` in the IR): LLVM's Intel parser, and so clang's assembler,
+reads `1b` as the binary number 1 (#823). A backward reference goes to
+the last definition before it and a forward one to the next after it,
+as the assembler's own would, and what is no label, `0x1b` or a
+reference with no definition, is left as written. Tested by
+inlineasm.dx's `countdown`, which jumps back and forward and defines
+`1:` twice, called three times, under both backends, gcc and clang,
+and by `TestAsmLocalLabels`.
+
 ## Errors
 
 Each says what to write:
@@ -410,7 +423,7 @@ Each step stands alone, with its own test:
    LLVM keeps as a base pointer in a function that realigns its stack:
    a `cpuid`, which writes `rbx`, must work in both backends, or the
    checker refuses the register and says to save it by hand. Test: in
-   `TestPrograms`, a program whose blocks compute what deoxlang can
+   `TestPrograms`, a program whose blocks compute what deox can
    check (`bswap`, `popcnt`, `rev`, `clz`, an `add` of each width
    through each modifier, an `inout`, a `lateout` that shares a
    register, an explicit register beside a class one, a write to
@@ -478,9 +491,9 @@ Each step stands alone, with its own test:
    above for both; by `TestAsmTrap`, now built with each backend; and by `TestCrossBuildRuns`, which builds the
    program with `-backend=llvm` for the other Linux architecture and
    runs it under qemu.
-4. **The boot test in deoxlang.** `port_in8` and `port_out8` leave
+4. **The boot test in deox.** `port_in8` and `port_out8` leave
    boot_amd64.S for an `asm` with `in al, dx` and `out dx, al` in the
-   kernel's deoxlang half, and the arm64 kernel's `isb` and `dsb sy`
+   kernel's deox half, and the arm64 kernel's `isb` and `dsb sy`
    follow. Test: `TestBoot` boots both kernels as today, and the
    linked x86-64 kernel has no `port_out8` symbol.
 
@@ -493,7 +506,7 @@ Each step stands alone, with its own test:
    `ttbr0_el1`, `dsb sy`, `isb`, `tlbi vmalle1` and `sctlr_el1`,
    left boot_arm64.S for `mmu_on` in boot_arm64.dx, which the boot
    code calls before `host_main`. The `isb` after `cpacr_el1` stays
-   in the boot code: deoxlang may use the vector registers that it
+   in the boot code: deox may use the vector registers that it
    turns on, as `mmu_on` does to fill the table. The step found that
    a freestanding build did not pass `-masm=intel` to the unit with an
    `asm` (cmd/deox/freecmd.go), which it now does. Tested by
@@ -553,8 +566,8 @@ names where it depends on one:
    instructions that load and store a register (`lw`, `ld`) do not.
    Not taken: one `riscv` block for both, which would need a placeholder
    for the word's width.
-- **4. 64-bit operands on a 32-bit CPU.** A `u64`, an `i64`, an `int`,
-   a `size` or an `offset` does not fit a 32-bit `reg`, and is refused
+- **4. 64-bit operands on a 32-bit CPU.** A `u64`, an `i64` or an `int`
+   does not fit a 32-bit `reg`, and is refused
    with the edit that passes two `u32` halves, as a `u128` is refused
    on a 64-bit CPU. Not taken: a register pair, which gcc and LLVM have on
    both (x86's `edx:eax`, Arm's `%Q` and `%R` of a 64-bit operand)
@@ -588,8 +601,8 @@ The steps:
    (decision 5), its float classes where the target has a
    floating-point unit (decision 6), and a `reg` of 32 bits. A 64-bit
    operand in a 32-bit `reg` is refused with the edit that splits it,
-   and the error names `int` and `size` in particular, since they are
-   64 bits on every target and a block written for amd64 passes them
+   and the error names `int` in particular, since it is
+   64 bits on every target and a block written for amd64 passes it
    (decision 4). `{x}` prints a register in the width of `x`'s type
    on `386`, `eax`, `ax` or `al`, through `{x:e}`, `{x:x}` and
    `{x:l}`; `arm` and `riscv32` have no width to print. Both backends
@@ -678,12 +691,13 @@ The steps:
      register named, `in("eax") x`, with `al` in the text. A `reg`
      class of the byte registers, Rust's `reg_byte`, is an open
      question.
-   - **No backward numeric label in an Intel-syntax block.** LLVM's
-     Intel parser reads `1b` as the binary number 1, so `jnz 1b` does
-     not assemble under the LLVM backend, on `386` and on amd64 alike;
-     `1f` does. The `386` blocks of the test program loop by
-     arithmetic and `cmov` instead. That amd64 blocks are told to write
-     `jnz 1b` is an open question below.
+   - **Backward numeric labels in an Intel-syntax block.** LLVM's
+     Intel parser, which clang's assembler shares, reads `1b` as the
+     binary number 1, so `jnz 1b` did not assemble under the LLVM
+     backend, nor under the C one with clang, on `386` and on amd64
+     alike. The `386` blocks of the test program were written to loop
+     by arithmetic and `cmov`. #823 then fixed it for every block, as
+     "Labels" below says.
 
    Tested by:
    - internal/cgen/testdata/inlineasm.dx, which gains a `386` block in
@@ -751,25 +765,19 @@ The steps:
 
 ## Open questions
 
-- **Backward numeric labels in Intel syntax.** The checker tells an
-  amd64 or `386` block to use numeric labels, `1:` and `jnz 1b`, but
-  LLVM's Intel parser reads `1b` as a binary number and refuses it,
-  so such a block builds under the C backend and not under the LLVM
-  one (step 7). The lowering could rename the labels for the IR, or
-  the checker could say what to write instead.
 - **A class of byte registers on `386`**, Rust's `reg_byte` (`eax` to
   `edx`), for a `u8` with a placeholder; step 7 refuses a byte in
   `reg` there instead.
 
 - **Whole functions in assembly.** A context switch, an interrupt
   entry or a boot stub owns the stack and the frame, which a block
-  inside a deoxlang function cannot. Rust's answer is
+  inside a deox function cannot. Rust's answer is
   `#[unsafe(naked)]`, a function whose body is one `asm` with no
   prologue; Go's is `.s` files; C's is a top-level `__asm__`. Which,
   if any, is a design of its own, and none of the steps above needs
   it.
 - **`sym` and `const` operands**, Rust's names of a function or a
-  constant in the template. `sym` would let a block call deoxlang
+  constant in the template. `sym` would let a block call deox
   code, which would cost the effects above their certainty.
 - **`clobber_abi("C")`**, for a block that calls a C function, would
   come with `sym`.

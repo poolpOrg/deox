@@ -13,24 +13,24 @@ fn (a: Vec) scale(k: f64) -> Vec => Vec{ x: a.x * k, y: a.y * k }
 fn (a: Vec) unscale(k: f64) -> Vec => Vec{ x: a.x / k, y: a.y / k }
 
 struct Matrix {
-    cols: size
+    cols: int
     data: List[f64]
 }
 
 // m[i, j] calls index: the receiver and the indices borrowed, a borrow back.
-fn (m: Matrix) index(i: size, j: size) -> borrow f64 => m.data[i * m.cols + j]
+fn (m: Matrix) index(i: int, j: int) -> borrow f64 => m.data[i * m.cols + j]
 
 // Eight lanes at a time; each load is one bounds check, proven here.
 fn dot(xs: []f32, ys: []f32) -> f32 {
     let mut acc = Simd[f32, 8].splat(0.0)
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 8 <= xs.len() && i + 8 <= ys.len() {
         acc += Simd[f32, 8].load(xs, i) * Simd[f32, 8].load(ys, i)
         i += 8
     }
     let lanes = acc as [8]f32
     let mut total: f32 = 0.0
-    for k in 0 as size..8 {
+    for k in 0..8 {
         total += lanes[k]
     }
     return total
@@ -57,7 +57,7 @@ fn main() {
 }
 
 // m[i, j] = x calls index_mut: a mut receiver, a mutable borrow back.
-fn (m: mut Matrix) index_mut(i: size, j: size) -> borrow mut f64 => m.data[i * m.cols + j]
+fn (m: mut Matrix) index_mut(i: int, j: int) -> borrow mut f64 => m.data[i * m.cols + j]
 
 fn identity(m: mut Matrix) {
     for i in 0..m.cols {
@@ -72,12 +72,12 @@ fn halve(x: f16) -> f16 => x * 0.5
 // total of its group. The checker makes every invocation reach each
 // barrier, and each write the tile at its own index.
 @kernel(workgroup: 64)
-fn partial(i: size, xs: []f32, sums: mut []f32, tile: shared [64]f32) {
+fn partial(i: int, xs: []f32, sums: mut []f32, tile: shared [64]f32) {
     let l = gpu.local_index()
     tile[l] = if i < xs.len() { xs[i] } else { 0.0 }
     gpu.barrier()
     for step in 0..6 {
-        let half: size = 32 >> step
+        let half: int = 32 >> step
         if l < half { tile[l] = tile[l] + tile[l + half] }
         gpu.barrier()
     }

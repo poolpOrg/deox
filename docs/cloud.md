@@ -1,7 +1,7 @@
 # Kubernetes and a cloud SDK: a design sketch
 
 Status: a sketch, being decided. It is written to find out what an SRE
-or a platform engineer needs before deoxlang is a fit for the tools
+or a platform engineer needs before deox is a fit for the tools
 they write: a Kubernetes client, and one cloud provider's request
 signing with a few of its services, AWS first, what goes in std and
 what does not, and how each is tested against local fakes rather than
@@ -16,7 +16,7 @@ Issue: [#740](https://github.com/poolpOrg/deox/issues/740).
 The persona page's sysadmin finds command literals, one static binary,
 `deox audit`, and manifests in YAML read into structs. Then the tools
 they write, an operator, a deploy step, a cleanup job, a cost report,
-talk to a Kubernetes API server or to AWS, and deoxlang has neither:
+talk to a Kubernetes API server or to AWS, and deox has neither:
 
 - **Kubernetes**: an HTTP API with JSON bodies, but one whose
   authentication comes from a kubeconfig or a pod's mounted service
@@ -228,7 +228,7 @@ the rest in the modules.
    credential source in turn, the environment, files written by the
    test, and fake ECS, IMDSv2 and STS endpoints served by the test.
 4. **S3, STS and DynamoDB.** Test: each call against a fake of the
-   service written in deoxlang in the module's tests, which checks
+   service written in deox in the module's tests, which checks
    every request's signature with step 3's signer and answers as the
    documentation says; a large object uploaded in parts and read back
    as it streams; DynamoDB's pagination; retries after a throttle. If
@@ -239,7 +239,7 @@ the rest in the modules.
    API server in the module's tests, serving typed and custom
    resources from a map with resourceVersions, over TLS with a CA and
    a client certificate made by the test; a kubeconfig with inline
-   data, a token file, and an exec plugin that is a deoxlang program
+   data, a token file, and an exec plugin that is a deox program
    built by the test; a conflict on replace; server-side apply's
    answer. If the download of kind or envtest's apiserver is
    approved, the same tests against a real API server.
@@ -274,5 +274,5 @@ user's review; the steps change if an answer differs.
 - **Downloads, awaiting the user.** AWS's SigV4 test suite; moto for
   step 4; kind or envtest's kube-apiserver and etcd for step 5; the
   OpenAPI document and Smithy models for a later generator. Without
-  them, steps 3 to 6 test against fakes written in deoxlang and a
+  them, steps 3 to 6 test against fakes written in deox and a
   signer written with Python's standard library.

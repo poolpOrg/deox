@@ -1,10 +1,10 @@
 # Components for large front ends: a design sketch
 
 Status: a sketch, decided, being built step by step. Step 1, this page
-and the answers to its design questions, is done; steps 2 to 8 are
-not started. It was written to find out what a front end of many
+and the answers to its design questions, and step 2, the nodes and
+their HTML in `std/ui`, are done; steps 3 to 8 are not started. It was written to find out what a front end of many
 screens needs above `std/dom`, how components hold their state,
-render and handle events in deoxlang's ownership model, and how a page
+render and handle events in deox's ownership model, and how a page
 built with them compares with one built with a JavaScript framework.
 
 Issue: [#743](https://github.com/poolpOrg/deox/issues/743).
@@ -69,7 +69,7 @@ which changes the state for a message, and `view`, which describes the
 document for the state. The runtime keeps the description it last
 rendered, renders the new one after each message, and patches the
 document with the difference. It is Elm's architecture. It is chosen
-over signals because deoxlang's ownership fits it: the state has one
+over signals because deox's ownership fits it: the state has one
 owner, the runtime; `update` is the one place it changes; a view
 borrows it; and no closure shares a mutable cell with another.
 
@@ -254,6 +254,29 @@ Each step is one pull request with its tests.
    to HTML with its text and attributes escaped. Native only. Tests:
    golden HTML of trees built with every builder; escaping of `<`, `&`
    and quotes in text and attributes; a duplicate key's panic.
+
+   *Done.* `std/ui` has `Node[M]` and `Attr[M]`, structs whose fields
+   are the package's, so that the diff of step 3 is free to change
+   them. `el(tag, attrs, children)` makes an element and `text` a
+   text; `div`, `span`, `p`, `a`, `button`, the lists, the headings,
+   the sections, `form`, `label`, `textarea`, the table's parts, `pre`,
+   `code`, `strong` and `em` call `el`, and `input`, `img`, `br`, `hr`
+   and `checkbox` make the elements that hold nothing. Attributes are
+   `attr`, `flag`, `class`, `class_if`, `style` and the common ones by
+   name; handlers are `on`, `on_click`, `on_change`, `on_submit`,
+   `on_input`, `on_key` and `on_enter`. `keyed` takes any key an
+   f-string can write, and `map` passes every message under a node
+   through a function, which it holds once in a shared object for all
+   the handlers that need it. `html` escapes `&`, `<` and `>` in a
+   text and both quotes too in an attribute, joins an element's
+   classes into one attribute and its style declarations into another,
+   and writes neither handlers nor keys. The tests compare the HTML of
+   trees built with every builder, of the example above among them,
+   with what is expected; check the escaping in text and attributes;
+   run handlers before and after a `map`; and check the key two
+   siblings share and the message `el` panics with for it. What the
+   page above left open and this step decided is listed for review in
+   "Open questions".
 3. **The diff.** A function from two trees to a list of patches
    (create, remove, move, set text, set or remove an attribute, add or
    remove a handler), keyed children matched by key with the fewest
@@ -320,5 +343,28 @@ The user's answers to the questions this page first left open:
 - **Local state.** Whether a component may keep state its parent does
   not hold (a dropdown's open flag), and how, without shared mutable
   cells.
+- **Decided in step 2, for review.**
+  - The `type` attribute's builder is `ui.input_type`, since `type` is
+    a word of the language; `ui.label_for` is `for`'s.
+  - `select`, `option` and `main` have no builder of their own, their
+    names being the language's or a program's: `ui.el("select", ...)`.
+  - A tag, an attribute's name or an event's that is not a plain name
+    (a letter, then letters, digits, `-`, `_`, `:` and `.`) is a panic,
+    as is a child given to an element that holds nothing, so that no
+    name can carry markup into `html`.
+  - `html` escapes the text of a `script` or a `style` element as any
+    other, which a browser then does not run as written: a view that
+    needs either gives it a `src` or an `href`.
+  - A key is the text an f-string writes for it, so `keyed(7, ...)`
+    and `keyed("7", ...)` are one key.
+  - `on_enter(m)` is `on_key("Enter", m)`, a handler of `keydown` that
+    sends only for that key.
+  - A test cannot expect a panic, so the duplicate key's is tested
+    through the function that finds the key and writes the message
+    `el` panics with.
+  - An empty list of attributes, `[]`, is inferred where the node's
+    type is wanted: a `return`, an annotated `let`, an argument of
+    another builder. `let n = ui.div([], [])` alone names no message
+    type and is refused.
 - **Desktop.** Whether the same `ui.Node` could drive deox-gtk's
   widgets, as Dioxus renders to more than the DOM.

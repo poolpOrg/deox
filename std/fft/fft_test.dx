@@ -330,7 +330,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
     assert(p.len() == 12 && p.scratch_len() == 48, "a plan of 12")
     let mut scratch = List[f64].filled(p.scratch_len(), 0.0)
     for _ in 0..2 {
-        let mut buf = xs.copy()
+        let mut buf = xs
         p.forward_with(&buf[..], &scratch[..])
         for k in (0 as int)..12 { assert(buf[k] == ys[k], "a plan, reused") }
     }

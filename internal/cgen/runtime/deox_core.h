@@ -1,4 +1,4 @@
-/* The core of the deoxlang runtime: the values every program is made
+/* The core of the deox runtime: the values every program is made
  * of (strings, builders, lists, counted objects and boxes) and the
  * checks that guard them. It is written against what a freestanding C
  * compiler provides, stddef.h, stdint.h and stdbool.h and its __builtin_
@@ -17,9 +17,9 @@
  * size is 64 bits, a pointer fits a uint64, and integers are stored and
  * read (hashing, the byte-order builtins, the ELF reader) low byte
  * first. A C compiler for anything else stops here. */
-_Static_assert(sizeof(void *) <= 8, "deoxlang needs pointers that fit a uint64");
+_Static_assert(sizeof(void *) <= 8, "deox needs pointers that fit a uint64");
 #if defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__)
-_Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "deoxlang needs a little-endian target");
+_Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "deox needs a little-endian target");
 #endif
 
 /* Portable vectors (docs/simd.md): a Simd's lanes are a GNU C vector

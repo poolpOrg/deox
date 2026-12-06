@@ -21,7 +21,7 @@ the REPL and the Jupyter kernel.
 ## Why
 
 The site says it outright (htdocs/for-you.html and
-htdocs/personas.html, the maths sections): deoxlang has no computer
+htdocs/personas.html, the maths sections): deox has no computer
 algebra or symbolic maths. A mathematician who wants the derivative of
 `x**2 * sin(x)`, the Taylor series of `exp(x) * cos(x)` to order 6, or
 `(x + y)**5` expanded, opens SymPy. Every numeric library in std
@@ -33,7 +33,7 @@ solving, limits and simplification heuristics. The core underneath
 them is small and well understood: expression trees in a canonical
 form, the rules of calculus, and polynomial algorithms. GiNaC and
 SymEngine are each that core, in C++, and are used for real work. This
-sketch is that core in deoxlang.
+sketch is that core in deox.
 
 ## How others do it
 
@@ -69,7 +69,7 @@ assumptions, rule bases, and pattern matching.
 
 ## The design
 
-One package, `std/math/sym`, in deoxlang, over `rational.Rational` and
+One package, `std/math/sym`, in deox, over `rational.Rational` and
 #554's polynomials. No compiler change is foreseen.
 
 ### The expression type
@@ -192,10 +192,10 @@ multivariate type.
   #556's `exact.Matrix[Expr]` gives symbolic determinants and
   inverses through Bareiss and Gauss–Jordan, and `Poly[Expr]` is
   well-defined. `/` by zero panics; `checked_div` returns `None`.
-- `sym.parse(s: string) -> Result[Expr, Error]` reads deoxlang's
+- `sym.parse(s: string) -> Result[Expr, Error]` reads deox's
   expression syntax: `**`, `*`, `/`, `+`, `-`, parentheses, names,
   calls of the functions above, and decimal numbers read exactly
-  (`0.1` is `1/10`, as a deoxlang literal is). `Error` gives the byte
+  (`0.1` is `1/10`, as a deox literal is). `Error` gives the byte
   offset and what was expected.
 - `format()` writes the same syntax back, `x**2 + 2*x*y + y**2`, so
   `parse(e.format()) == e` holds for every expression. That property is
@@ -273,7 +273,7 @@ sym: series of log(x) about 0 needs a Puiseux series, which is not built
 
 - **Binding SymEngine or GiNaC.** C++ libraries through an FFI that
   speaks C, with their own builds on every target, and GiNaC is GPL.
-  std's numbers are deoxlang, and this would be the one that is not.
+  std's numbers are deox, and this would be the one that is not.
 - **Unevaluated trees, simplified on demand,** as Mathematica holds
   `HoldForm`. Equality would depend on when `simplify` ran; with a
   canonical form at construction it never does.
@@ -582,6 +582,6 @@ prints its version, in a scratchpad venv.
   multiprecision float, which std does not have; `decimal.Decimal`
   covers `+ - * /` and none of the functions.
 - **Speed.** SymEngine is ten to a hundred times faster than SymPy, by
-  hashing, sharing and no interpretation overhead. Whether deoxlang's
+  hashing, sharing and no interpretation overhead. Whether deox's
   `ref` trees reach SymEngine's speed, and whether hash-consing (one
   node per distinct subtree) pays, is step 2's measurement.

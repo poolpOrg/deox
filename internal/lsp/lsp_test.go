@@ -14,7 +14,7 @@ import (
 	"time"
 	"unicode/utf16"
 
-	deoxlang "github.com/poolpOrg/deox"
+	"github.com/poolpOrg/deox"
 	"github.com/poolpOrg/deox/internal/format"
 )
 
@@ -585,7 +585,7 @@ func TestHover(t *testing.T) {
 
 func TestDefinition(t *testing.T) {
 	cache := t.TempDir()
-	std, err := deoxlang.StdRoot(cache) // the embedded library, unpacked as the binary does
+	std, err := deox.StdRoot(cache) // the embedded library, unpacked as the binary does
 	if err != nil {
 		t.Fatal(err)
 	}

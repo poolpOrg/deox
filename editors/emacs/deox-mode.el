@@ -1,4 +1,4 @@
-;;; deox-mode.el --- Major mode for deoxlang  -*- lexical-binding: t; -*-
+;;; deox-mode.el --- Major mode for deox  -*- lexical-binding: t; -*-
 
 ;; Keywords: languages
 ;; Package-Requires: ((emacs "27.1"))
@@ -7,7 +7,7 @@
 
 ;;; Commentary:
 
-;; A major mode for deoxlang source files (.dx): font-lock, indentation
+;; A major mode for deox source files (.dx): font-lock, indentation
 ;; by brackets as `deox fmt' writes it, comment commands, and the
 ;; registration of `deox lsp' with Eglot.
 ;;
@@ -25,7 +25,7 @@
 (require 'subr-x)                       ; string-trim, before Emacs 28
 
 (defgroup deox nil
-  "Support for deoxlang."
+  "Support for deox."
   :group 'languages
   :prefix "deox-")
 
@@ -155,7 +155,7 @@ around it, and a closing bracket lines up with that line."
        (t (+ (deox--line-indent opener) deox-indent-offset))))))
 
 (defun deox-indent-line ()
-  "Indent the current line as deoxlang code."
+  "Indent the current line as deox code."
   (interactive)
   (let ((column (deox--calculate-indent))
         (offset (- (current-column) (current-indentation))))
@@ -187,7 +187,7 @@ does not parse is left as it is and the formatter's message is shown."
 
 ;;;###autoload
 (define-derived-mode deox-mode prog-mode "deox"
-  "Major mode for deoxlang source files."
+  "Major mode for deox source files."
   :syntax-table deox-mode-syntax-table
   (setq-local comment-start "// ")
   (setq-local comment-end "")

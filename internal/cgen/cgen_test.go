@@ -1494,7 +1494,7 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "http.dx",
 			dir:     "../../examples",
-			wantOut: "200 OK: hello from deoxlang\n200 OK: ping\n404 Not Found: not found\n200 OK: 4\n200 OK: QUIET WORDS (text/plain; charset=utf-8)\n",
+			wantOut: "200 OK: hello from deox\n200 OK: ping\n404 Not Found: not found\n200 OK: 4\n200 OK: QUIET WORDS (text/plain; charset=utf-8)\n",
 			workers: 1,
 		},
 		{

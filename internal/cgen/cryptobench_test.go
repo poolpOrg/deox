@@ -10,7 +10,7 @@ import (
 	"github.com/poolpOrg/deox/internal/target"
 )
 
-// TestCryptoBenchAgrees runs the check of bench/crypto: its deoxlang
+// TestCryptoBenchAgrees runs the check of bench/crypto: its deox
 // program and its C program over OpenSSL's EVP must print the same
 // digests, sealed messages, shared secrets, keys and signatures, which
 // bench/crypto/run.py asks before it times either.
@@ -24,7 +24,7 @@ func TestCryptoBenchAgrees(t *testing.T) {
 	}
 	got, err := exec.Command(compile(t, "crypto.dx", src), "check").Output()
 	if err != nil {
-		t.Fatalf("deoxlang: %v", err)
+		t.Fatalf("deox: %v", err)
 	}
 	// OpenSSL's headers are beside the library the driver links.
 	var flags []string
@@ -41,7 +41,7 @@ func TestCryptoBenchAgrees(t *testing.T) {
 		t.Fatalf("OpenSSL: %v", err)
 	}
 	// An OpenSSL before 3.2 has no AES-GCM-SIV, and one before 3.5 no
-	// ML-KEM or ML-DSA, and prints no lines for them: deoxlang's are
+	// ML-KEM or ML-DSA, and prints no lines for them: deox's are
 	// compared on the algorithms OpenSSL has.
 	has := map[string]bool{}
 	for _, l := range strings.Split(strings.TrimSpace(string(want)), "\n") {
@@ -54,13 +54,13 @@ func TestCryptoBenchAgrees(t *testing.T) {
 		}
 	}
 	if mine.String() != string(want) {
-		t.Errorf("deoxlang computes other bytes than OpenSSL:\n%s--- OpenSSL ---\n%s", mine.String(), want)
+		t.Errorf("deox computes other bytes than OpenSSL:\n%s--- OpenSSL ---\n%s", mine.String(), want)
 	}
 	// Nine bulk algorithms at four sizes and nine operations; OpenSSL
 	// prints 8 fewer lines without GCM-SIV and 6 fewer without ML-KEM
 	// and ML-DSA.
 	if n := strings.Count(string(got), "\n"); n != 45 {
-		t.Errorf("deoxlang printed %d lines, want 45:\n%s", n, got)
+		t.Errorf("deox printed %d lines, want 45:\n%s", n, got)
 	}
 	if n := strings.Count(string(want), "\n"); n != 31 && n != 39 && n != 45 {
 		t.Errorf("OpenSSL printed %d lines, want 31, 39 with GCM-SIV, or 45 with ML-KEM and ML-DSA too:\n%s", n, want)
