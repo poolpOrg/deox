@@ -143,6 +143,8 @@ let VK_SHADER_STAGE_COMPUTE_BIT: ffi.c_int = 32
 
 let VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT: ffi.c_int = 1
 
+let VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT: ffi.c_int = 2
+
 @c @size(12) struct VkExtent3D {
     @offset(0) width: u32
     @offset(4) height: u32
@@ -699,6 +701,8 @@ extern "c" fn vkCreateFence(device: *mut VkDevice_T, pCreateInfo: *VkFenceCreate
 
 extern "c" fn vkDestroyFence(device: *mut VkDevice_T, fence: *mut VkFence_T, pAllocator: *VkAllocationCallbacks)
 
+extern "c" fn vkResetFences(device: *mut VkDevice_T, fenceCount: u32, pFences: **mut VkFence_T) -> ffi.c_int
+
 extern "c" fn vkWaitForFences(device: *mut VkDevice_T, fenceCount: u32, pFences: **mut VkFence_T, waitAll: u32, timeout: u64) -> ffi.c_int
 
 extern "c" fn vkCreateBuffer(device: *mut VkDevice_T, pCreateInfo: *VkBufferCreateInfo, pAllocator: *VkAllocationCallbacks, pBuffer: *mut *mut VkBuffer_T) -> ffi.c_int
@@ -722,6 +726,8 @@ extern "c" fn vkCreateDescriptorSetLayout(device: *mut VkDevice_T, pCreateInfo: 
 extern "c" fn vkDestroyDescriptorSetLayout(device: *mut VkDevice_T, descriptorSetLayout: *mut VkDescriptorSetLayout_T, pAllocator: *VkAllocationCallbacks)
 
 extern "c" fn vkCreateDescriptorPool(device: *mut VkDevice_T, pCreateInfo: *VkDescriptorPoolCreateInfo, pAllocator: *VkAllocationCallbacks, pDescriptorPool: *mut *mut VkDescriptorPool_T) -> ffi.c_int
+
+extern "c" fn vkResetDescriptorPool(device: *mut VkDevice_T, descriptorPool: *mut VkDescriptorPool_T, flags: u32) -> ffi.c_int
 
 extern "c" fn vkDestroyDescriptorPool(device: *mut VkDevice_T, descriptorPool: *mut VkDescriptorPool_T, pAllocator: *VkAllocationCallbacks)
 
