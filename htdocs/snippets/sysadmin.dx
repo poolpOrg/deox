@@ -6,7 +6,7 @@ import "encoding/yaml"
 import "os"
 import "os/process"
 
-fn head() -> Result[string, Error] {
+fn head() -> string! {
     let mut args = List[string]()
     args.push("rev-parse")
     args.push("--short")
@@ -18,13 +18,13 @@ fn head() -> Result[string, Error] {
 
 // Command literals: split into words when built, each {x} exactly one
 // argument, whatever it holds. No shell runs.
-fn backup(out: string, dir: string, files: List[string]) -> Result[string, Error] {
+fn backup(out: string, dir: string, files: List[string]) -> string! {
     process.command("tar -czf {out} -C {dir} {..files}").run()?
     let head = process.command("git rev-parse --short HEAD").output()?
     return Ok(head)
 }
 
-fn unpack(path: string) -> Result[(), Error] {
+fn unpack(path: string) -> ()! {
     let f = os.open(path)?
     let mut r = tar.reader(f)
     discard tar.extract(&r, "dest", tar.options())?  // refuses ../ and absolute names
@@ -33,7 +33,7 @@ fn unpack(path: string) -> Result[(), Error] {
 
 // journalctl -u app | grep -c ERROR > count.txt, with no shell: a stage
 // that fails is the error, its status and its last line of stderr.
-fn errors_today() -> Result[(), Error] {
+fn errors_today() -> ()! {
     let mut stages = List[process.Command]()
     stages.push(process.command("journalctl", argv(["-u", "app", "--since", "today"])))
     let mut grep = process.command("grep", argv(["-c", "ERROR"]))
@@ -51,7 +51,7 @@ fn argv(xs: []string) -> List[string] {
     return out
 }
 
-fn main() -> Result[(), Error] {
+fn main() -> ()! {
     print(head()?)
     unpack("backup.tar")?
     errors_today()?
@@ -65,16 +65,16 @@ struct Server {
     pub host: string
     pub port: int
     @tag("toml", "max-conns")
-    pub max_conns: Option[int]
+    pub max_conns: int?
 }
 
-fn server(path: string) -> Result[Server, Error] {
+fn server(path: string) -> Server! {
     return Ok(toml.decode[Server](os.read_file(path)?)?)
 }
 
 // The kind of each document of a manifest, as kubectl apply reads them.
 // YAML 1.2's core schema: yes, on and NO are strings, not booleans.
-fn kinds(text: string) -> Result[List[string], Error] {
+fn kinds(text: string) -> List[string]! {
     let mut out = List[string]()
     for doc in yaml.parse_all(text)? {
         match doc.get("kind") {
