@@ -560,6 +560,37 @@
   "kind": "doc"
  },
  {
+  "name": "arenas_tree",
+  "file": "docs/chapters/code/arenas_tree.dx",
+  "title": "Arenas",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "arenas_resource",
+  "file": "docs/chapters/code/arenas_resource.dx",
+  "title": "Arenas",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "arenas_reset",
+  "file": "docs/chapters/code/arenas_reset.dx",
+  "title": "Arenas",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "arenas_outside",
+  "file": "docs/chapters/code/arenas_outside.dx",
+  "title": "Arenas",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
   "name": "01_hello_name",
   "file": "docs/course/code/01_hello_name.dx",
   "title": "1. Values, functions and printing",

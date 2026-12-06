@@ -37,7 +37,8 @@
 <p>Status: a sketch, not a decision. Its design questions were decided by
 the worker who wrote it while the user was away, and are listed under
 "Decided while the user was away" for the user to confirm or change.
-No step of "How it would be built" has started.</p>
+Steps 1 and 2 of "How it would be built" are done; their <em>Done</em>
+paragraphs say what was built and how it is tested.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/608">#608</a>.</p>
 <p>This is step 16 of #608, which decided it in one line: "a 'core
 deox' reference of about 15 pages holds what every program uses.
@@ -163,16 +164,34 @@ URLs.</li>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
 <p>Each step is one pull request, with its tests.</p>
 <ol>
-<li><strong>This page.</strong> Decided while the user was away; the decisions are
-listed below for the user to confirm.</li>
-<li><strong>The chapter test harness and the first chapter, arenas.</strong>
+<li>
+<p><strong>This page.</strong> Decided while the user was away; the decisions are
+listed below for the user to confirm.</p>
+<p><em>Done.</em> In #821.</p>
+</li>
+<li>
+<p><strong>The chapter test harness and the first chapter, arenas.</strong>
 internal/tutorial's reference tests take a list of pages: the core
 and every docs/chapters/*.md, each with its own budget, its code
 under docs/chapters/code/NAME/. docs/chapters/arenas.md, written from
 docs/arenas.md and the arena errors' messages; the core keeps one
 line on arenas, in its list of chapters. Tests: the chapter's
 programs compile and its <code>fails=</code> blocks print what they show; a
-chapter over budget fails; a chapter not listed in the core fails.</li>
+chapter over budget fails; a chapter not listed in the core fails.</p>
+<p><em>Done.</em> docs/chapters/arenas.md says what an arena is for, its
+rules, a complete program (an expression tree built and evaluated in
+rounds with a reset between them, and a parent link set after both
+nodes exist), and three errors: a resource in an <code>@arena</code> struct, a
+reset while a value made in the arena is in use, and an <code>@arena</code>
+value built outside an arena. Its programs sit in docs/chapters/code/,
+beside the page as the tutorial's do, so TestBlocks compiles, runs and
+refuses them with every other page's. TestChapters
+(internal/tutorial/reference_test.go) holds each chapter to 12,000
+bytes and to SPEC and SYNTAX pointers that name a heading, and the
+core to listing every chapter and no other; the core lists them in a
+new section 10. Removing the core's line, or naming a chapter that
+does not exist, fails it.</p>
+</li>
 <li><strong>Errors carry their chapter.</strong> <code>Error.Chapter</code>, <code>chapterf</code>, the
 command line's <code>see ...</code>, <code>codeDescription.href</code> in the language
 server. The arena errors move to it, and

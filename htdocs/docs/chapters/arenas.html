@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arenas · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../playground.html">Playground</a>
+    <a href="../../security.html">Security</a>
+    <a href="../../performance.html">Performance</a>
+    <a href="../../targets.html">Targets</a>
+    <a href="../../compare.html">Compare</a>
+    <a href="../../docs/README.html" aria-current="page">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › docs › chapters › <b>arenas.md</b></nav>
+<main>
+<h1 id="arenas"><a href="#arenas">Arenas</a></h1>
+<p>A chapter of the reference (docs/reference.md): what an arena is for,
+its rules, and the errors it raises. Why it is built this way, and how,
+is in its design sketch, docs/arenas.md.</p>
+<h2 id="what-it-is-for"><a href="#what-it-is-for">What it is for</a></h2>
+<p>An arena is memory taken in large chunks, handed out a value at a time,
+and released all at once. Building a syntax tree, a graph or the
+answer to one request out of many small values is then one allocation
+per chunk and one release at the end, with no count kept on each value
+and no collector looking at them.</p>
+<p>The price is that what an arena made cannot outlive it, and the checker
+proves that it does not. Most programs never need an arena: reach for
+one when a profile shows the time going to allocating and freeing many
+small linked values that live and die together.</p>
+<h2 id="the-rules"><a href="#the-rules">The rules</a></h2>
+<ul>
+<li>**<code>std/arena</code>** gives <code>arena.new()</code>, <code>arena.with_capacity(n)</code>,
+<code>a.make(v)</code>, <code>a.reset()</code> and <code>a.used()</code>. The arena releases its memory
+when it is dropped.</li>
+<li>**A value made in an arena is a <code>borrow T</code> of it.** <code>a.make(v)</code>
+builds <code>v</code> there and returns a borrow, which the borrow rules keep
+inside the scope of <code>a</code> (SPEC §2.9): it cannot be stored outside the
+arena, sent, captured by a task, or returned, except from a function
+that was given the arena.</li>
+<li>**Only an <code>@arena</code> struct or enum lives in an arena, and only there.**
+Its literal is written as the argument of <code>make</code>. Its fields and
+payloads hold plain values, owned values with no destructor (a
+<code>string</code>, a <code>List[int]</code>), and <code>borrow T</code> or <code>Option[borrow T]</code> of
+<code>@arena</code> types made in the same arena. A type with a destructor, a
+file or a lock, is refused: the arena would close it when it is
+released, not when it is last used.</li>
+<li>**A field declared <code>mut</code> can be assigned through any borrow** of the
+value, if it holds a <code>borrow</code> or a plain value. That is how a tree
+gets its parent links and a graph its cycles.</li>
+<li>**<code>a.reset()</code> releases everything and keeps the memory** for the next
+round. It needs <code>a</code> as <code>mut</code>, so it is refused while anything made in
+<code>a</code> is still in use.</li>
+<li><strong>An arena belongs to one task.</strong> It is not shareable, and what it
+made cannot cross a task.</li>
+<li><code>with a = arena.new() { ... }</code> shows where the arena ends, and keeps
+it from being moved out of the block; <code>let</code> is just as safe.</li>
+</ul>
+<h2 id="an-example"><a href="#an-example">An example</a></h2>
+<p>An expression tree built and evaluated three times in one arena, reset
+between rounds, and a parent link set after both nodes exist:</p>
+<pre class="code" data-lang="dx">import "arena"
+
+@arena enum Expr {
+    Num(int)
+    Add(borrow Expr, borrow Expr)
+    Mul(borrow Expr, borrow Expr)
+}
+
+fn eval(e: borrow Expr) -&gt; int {
+    match e {
+        Num(n)    =&gt; return n
+        Add(a, b) =&gt; return eval(a) + eval(b)
+        Mul(a, b) =&gt; return eval(a) * eval(b)
+    }
+}
+
+// Builds (1 + 2) * k in the arena it is given, and hands the tree back.
+fn build(a: arena.Arena, k: int) -&gt; borrow Expr {
+    return a.make(Mul(a.make(Add(a.make(Num(1)), a.make(Num(2)))), a.make(Num(k))))
+}
+
+@arena struct Node {
+    name: string
+    mut parent: Option[borrow Node]
+}
+
+fn main() {
+    with a = arena.new() {
+        let root = a.make(Node{ name: "root", parent: None })
+        let kid = a.make(Node{ name: "kid", parent: None })
+        kid.parent = Some(root)
+        match kid.parent {
+            Some(p) =&gt; print(f"{kid.name}'s parent is {p.name}")
+            None    =&gt; print("no parent")
+        }
+    }
+
+    let mut a = arena.new()
+    for k in 1..=3 {
+        let total = eval(build(a, k))
+        print(f"round {k}: {total}")
+        a.reset()
+    }
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/chapters/code/arenas_tree.dx">Run in the playground</a></p>
+<pre class="code">kid's parent is root
+round 1: 3
+round 2: 6
+round 3: 9</pre>
+<p><code>build</code> returns a <code>borrow Expr</code> because it is given the arena it builds
+in. <code>eval</code> needs no arena at all: it only reads.</p>
+<h2 id="errors"><a href="#errors">Errors</a></h2>
+<p>A resource in an <code>@arena</code> struct:</p>
+<pre class="code" data-lang="dx">import "arena"
+import "os"
+
+@arena struct Log {
+    out: os.File
+}
+
+fn main() {
+    with a = arena.new() {
+        discard a
+    }
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/chapters/code/arenas_resource.dx">See the error in the playground</a></p>
+<pre class="code">code/arenas_resource.dx:5:10: field out of the @arena struct Log is os.File, which closes what it holds when it is dropped; the arena would drop it when it is released, not when it is last used. Keep the os.File as an ordinary owner beside the arena, and give the node what it needs to find it, such as an index (docs/arenas.md)
+1 error(s)</pre>
+<p>A reset while something made in the arena is still in use:</p>
+<pre class="code" data-lang="dx">import "arena"
+
+@arena struct Cell {
+    n: int
+}
+
+fn main() {
+    let mut a = arena.new()
+    let c = a.make(Cell{ n: 1 })
+    a.reset()
+    print(f"{c.n}")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/chapters/code/arenas_reset.dx">See the error in the playground</a></p>
+<pre class="code">code/arenas_reset.dx:10:5: cannot call reset on a while c borrows from it (declared at line 9); a is read-only until c goes out of scope
+1 error(s)</pre>
+<p>An <code>@arena</code> value built outside an arena:</p>
+<pre class="code" data-lang="dx">import "arena"
+
+@arena struct Cell {
+    n: int
+}
+
+fn main() {
+    let c = Cell{ n: 1 }
+    print(f"{c.n}")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/chapters/code/arenas_outside.dx">See the error in the playground</a></p>
+<pre class="code">code/arenas_outside.dx:8:17: Cell is an @arena struct, which an arena makes: write the literal in a.make(Cell{ ... }), for an arena a
+1 error(s)</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>
