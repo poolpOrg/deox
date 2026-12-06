@@ -5,6 +5,6 @@ import "web"
 
 fn main() -> ()! {
     let r = web.get("/data.json")?  // the page's fetch; the module waits for it
-    print(r.body)
+    println(r.body)
     return Ok
 }

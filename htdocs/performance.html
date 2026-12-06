@@ -133,7 +133,7 @@
 <li class="claim"><h4>A tree made in one place and freed in one go.</h4><p>A value made in an arena is a borrow of the arena: no header, no count, a pointer bump to make it, and the whole arena released at once. The rules that already keep borrows in their scope keep it safe.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/tools.dx">with a = arena.new() {
     let leaf = a.make(Node{ value: 1, left: None, right: None })
     let root = a.make(Node{ value: 2, left: Some(leaf), right: None })
-    print(f&quot;{sum(root)}&quot;)
+    println(f&quot;{sum(root)}&quot;)
 }  // the whole tree is released here, in one go</pre><p class="figure"><b>binarytrees over arenas</b>: 172.8 ms and 20 MiB, against 701.2 ms and 34 MiB for C. <b>A Lisp over arenas</b>: 90.4 ms against 218.4 over counted boxes, at twice the memory, 176 MiB against 78: an arena keeps every temporary until it is reset.</p><p class="src">Source: <a href="docs/arenas.html">docs/arenas.md</a> · <a href="docs/chapters/arenas.html">the arenas chapter</a> · <a href="std/arena.html">std/arena</a> · <a href="bench/RESULTS.html#2026-11-28-a-lisp-over-arenas">bench/RESULTS.md, a Lisp over arenas</a></p></li>
   </ul>
 </section>
