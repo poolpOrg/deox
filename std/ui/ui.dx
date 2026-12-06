@@ -444,20 +444,20 @@ pub fn em[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
 }
 
 /// An input, which holds nothing.
-pub fn input[M](attrs: own List[Attr[M]]) -> Node[M] => el("input", attrs, [Node[M]][])
+pub fn input[M](attrs: own List[Attr[M]]) -> Node[M] => el("input", attrs, [])
 
 /// An image, which holds nothing.
-pub fn img[M](attrs: own List[Attr[M]]) -> Node[M] => el("img", attrs, [Node[M]][])
+pub fn img[M](attrs: own List[Attr[M]]) -> Node[M] => el("img", attrs, [])
 
 /// A line break.
-pub fn br[M]() -> Node[M] => el("br", [Attr[M]][], [Node[M]][])
+pub fn br[M]() -> Node[M] => el("br", [], [])
 
 /// A rule between two parts.
-pub fn hr[M]() -> Node[M] => el("hr", [Attr[M]][], [Node[M]][])
+pub fn hr[M]() -> Node[M] => el("hr", [], [])
 
 /// A checkbox, ticked when on is true, whose change sends m.
 pub fn checkbox[M](on: bool, m: own M) -> Node[M] {
-    return el("input", [Attr[M]][input_type("checkbox"), checked(on), on_change(m)], [Node[M]][])
+    return el("input", [input_type("checkbox"), checked(on), on_change(m)], [])
 }
 
 // ---------------------------------------------------------------------
