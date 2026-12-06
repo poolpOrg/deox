@@ -88,11 +88,11 @@ fn lossy_net(seed: u64, f: Faults, p: Pki) -> Net {
     let mut config = client_config("www.example.test", h3(), params())
     config.roots = roots
     let c = client_machine(config, limits(), system_random, "server:443", 0) or panic("the client")
-    let mut chain = List[x509.Certificate]()
+    let mut chain = [x509.Certificate][]
     chain.push(p.leaf.copy())
     let sc = ServerConfig{ chain: chain, key: p.key.clone(), alpn: h3(), params: params() }
     let s = server_machine(sc, limits(), system_random, 0) or panic("the server")
-    return Net{ c: c, s: s, now: 0, rng: prng(seed), f: f, wire: List[Hop](), from_server: 0, from_client: 0 }
+    return Net{ c: c, s: s, now: 0, rng: prng(seed), f: f, wire: [Hop][], from_server: 0, from_client: 0 }
 }
 
 // A datagram onto the wire, as the faults have it.
@@ -115,8 +115,8 @@ fn (n: mut Net) put(to_server: bool, data: string) {
 // nothing happened and the clock must move.
 fn (n: mut Net) step() -> bool {
     let mut moved = false
-    let mut kept = List[Hop]()
-    let mut due = List[Hop]()
+    let mut kept = [Hop][]
+    let mut due = [Hop][]
     for h in n.wire {
         if h.at <= n.now { due.push(h.copy()) } else { kept.push(h.copy()) }
     }
@@ -159,12 +159,12 @@ fn (n: mut Net) advance() -> bool {
 // streams streams, the server answers each with as many of its own.
 // Ok with the time it took; Err with what went wrong.
 fn (n: mut Net) transfer(streams: size, size: size, limit: int) -> Result[int, string] {
-    let mut ids = List[u64]()
-    let mut at_server = Map[u64, string]()
-    let mut at_client = Map[u64, string]()
-    let mut server_done = Set[u64]()
-    let mut client_done = Set[u64]()
-    let mut answered = Set[u64]()
+    let mut ids = [u64][]
+    let mut at_server = [u64, string]{}
+    let mut at_client = [u64, string]{}
+    let mut server_done = [u64]{}
+    let mut client_done = [u64]{}
+    let mut answered = [u64]{}
     while client_done.len() < streams || server_done.len() < streams {
         if n.now > limit { return Err(f"not done after {limit / 1000000} ms: {client_done.len()} of {streams} streams back, {server_done.len()} at the server") }
         if n.c.closing() || n.s.closing() { return Err(f"closed: the client {why(n.c)}, the server {why(n.s)}") }
@@ -283,7 +283,7 @@ fn lossy(seed: u64, loss: u64, p: Pki) -> Result[Net, string] {
     p.settle()
     let id = p.c.open_stream(true) or panic("a stream")
     let mut first = ""
-    let mut later = List[string]()
+    let mut later = [string][]
     for k in 0..(5 as size) {
         p.c.write(id, f"part {k};") or panic("written")
         let (d, _) = p.c.poll_send(p.now) or panic("a packet")

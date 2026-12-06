@@ -224,7 +224,7 @@ fn serve_h1(l: own net.Listener, site: own Site) {
     let ctx = context.with_cancel(context.background())
     start_site(g, ql, Site{ arrived: chan int(1), release: chan ()() }, quick, ctx.copy(), chan ()(1))
     let silent = net.dial(qaddr) or panic("dial")
-    silent.write(preface + settings_frame(List[(u16, u32)]())) or panic("write")
+    silent.write(preface + settings_frame([(u16, u32)][])) or panic("write")
     let mut wire = ""
     loop {
         let piece = silent.read(4096) or ""

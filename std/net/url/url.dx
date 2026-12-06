@@ -269,7 +269,7 @@ pub fn (u: Url) query_get(key: string) -> string? {
 /// Decodes a query string into its pairs; malformed escapes are kept
 /// as written.
 pub fn parse_query(q: string) -> List[(string, string)] {
-    let mut out = List[(string, string)]()
+    let mut out = [(string, string)][]
     if q.len() == 0 { return out }
     for part in strings.split(q, "&") {
         if part.len() == 0 { continue }
@@ -322,7 +322,7 @@ pub fn (u: Url) resolve(reference: string) -> Url! {
 }
 
 fn remove_dot_segments(p: string) -> string {
-    let mut parts = List[string]()
+    let mut parts = [string][]
     let segs = strings.split(p, "/")
     for i in 0..segs.len() {
         let seg = segs.get(i) or ""

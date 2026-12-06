@@ -120,7 +120,7 @@ fn read_in_pieces(text: string, step: size, piece: size) -> string {
     let (resp, b) = read_response_head(trickle(text, 5), false, limits())?
     assert(resp.status == 200 && resp.body == "", "the head alone")
     let mut lines = io.buffered(b)
-    let mut got = List[string]()
+    let mut got = [string][]
     while let Some(line) = lines.read_line()? { got.push(line) }
     assert(strings.join(got, ",") == "one,two,three", f"lines: {strings.join(got, ",")}")
     let mut body = lines.into_source()

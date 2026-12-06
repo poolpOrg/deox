@@ -230,9 +230,9 @@ pub struct Options {
 /// kept, messages under 64 bytes left as they are.
 pub fn options() -> Options {
     return Options{
-        origins: List[string](),
+        origins: [string][],
         any_origin: false,
-        subprotocols: List[string](),
+        subprotocols: [string][],
         headers: http.headers(),
         compression: false,
         no_context_takeover: false,
@@ -548,11 +548,11 @@ fn connect(raw: own http.Raw, server: bool, opts: Options, proto: string, agreed
         pos: 0,
         reading: false,
         head: no_header(),
-        pieces: List[string](),
+        pieces: [string][],
         got: 0,
         kind: 0,
         packed: false,
-        frags: List[string](),
+        frags: [string][],
         held: 0,
         text: utf8(),
         unpacker: unpack,
@@ -860,7 +860,7 @@ fn accept_key(key: string) -> string {
 // The members of a header that is a comma-separated list, across its
 // repetitions, in lower case.
 fn list_of(h: http.Headers, name: string) -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     for value in h.get_all(name) {
         for item in strings.split(value, ",") {
             let word = strings.trim(item, " \t")
@@ -976,7 +976,7 @@ pub fn accept(req: http.Request, opts: Options) -> (http.Response, Pending)! {
 
 // list_of, keeping case: subprotocol names are compared as written.
 fn list_of_exact(h: http.Headers, name: string) -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     for value in h.get_all(name) {
         for item in strings.split(value, ",") {
             let word = strings.trim(item, " \t")
@@ -1135,7 +1135,7 @@ fn shake[S: http.Stream + shareable](stream: own S, u: url.Url, opts: Options) -
 
 // The distinct names of a set of headers, in order.
 fn header_names(h: http.Headers) -> List[string] {
-    let mut names = List[string]()
+    let mut names = [string][]
     h.each(fn(name, value) {
         let low = strings.to_lower(name)
         if !names.contains(low) { names.push(low) }

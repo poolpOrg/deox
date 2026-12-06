@@ -73,9 +73,14 @@ schedule the next pass.
 3. **Collisions.** Two claims in flight that share an area: send the
    later one `STOP` before it pushes more work, and requeue its line
    behind the other.
-4. **Green PRs.** A PR whose "all checks" passed on its head and that
-   is mergeable: send its owner `MERGE #n`. Merge order follows the
-   dependencies in the map, and a PR that unjams CI goes first.
+4. **Green PRs and overlaps.** Owners merge their own green PRs without
+   waiting. Main does not require up-to-date branches, so check for
+   overlaps instead. When two open PRs touch the same files or area
+   (two std migrations, say), tell the later one's owner to merge
+   `origin/main` and rerun after the first merges. Send `MERGE #n` to an
+   owner who has missed a green PR. Check that main's last full CI run
+   finished within the hour, and send its failures to the worker who
+   owns main.
 5. **Unowned PRs.** An open PR not in any claim gets an `adopt` line,
    unless the user opened it by hand and is working on it. Their own
    branches outside `poolpOrg/*`, with recent pushes, are theirs.

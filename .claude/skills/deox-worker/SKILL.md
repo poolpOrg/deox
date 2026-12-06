@@ -94,9 +94,15 @@ other task:
 - **A conflict.** `git merge origin/main`, resolve it, rerun the touched
   tests and push. Regenerate the lists rather than merging them by hand.
 - **A review comment.** Fix it, or answer it on the PR with why not.
-- **Green.** When "all checks" has passed on the PR's head and GitHub
-  shows it mergeable (`gh pr view <n> --json headRefOid,mergeStateStatus,statusCheckRollup`),
-  merge it yourself. Never turn on GitHub's auto-merge.
+- **Green.** When "all checks" has passed on the PR's head and the PR
+  has no conflict (`gh pr view <n> --json headRefOid,mergeable,statusCheckRollup`),
+  merge it yourself, at once. Don't wait for the leader, and don't
+  wait to catch up with main: main does not require up-to-date branches,
+  and a bad combination is caught by main's own full run. The
+  exception is an overlap. When the leader says another open PR
+  touches the same files or area as yours, and that PR merged after
+  your last merge of main, merge `origin/main`, rerun and merge once
+  green. Never turn on GitHub's auto-merge.
   `--match-head-commit` needs the full 40-character SHA
   (`gh pr view <n> --json headRefOid --jq .headRefOid`): a short one
   is refused.
@@ -107,6 +113,8 @@ other task:
 
   The app does not wake you on green, so check at each pause. The
   leader also sends `MERGE #n` when it sees one.
+- **Main broke after your merge.** The worker who owns main's failures
+  fixes them; answer their questions about your change at once.
 - **Merged.**
   1. Tick the step in the tracker issue: edit the checkbox in the body
      with `gh issue edit`, after reading the current body.

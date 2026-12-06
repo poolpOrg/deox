@@ -184,7 +184,7 @@ fn start(c: quic.Conn, lim: Limits, is_server: bool, p: Peer) -> Result[(), quic
 // ctl is this side's control stream, which the task holds open until
 // it ends.
 fn uni_streams(c: quic.Conn, ctl: mut quic.SendStream, is_server: bool, p: Peer) {
-    let mut seen = List[u64]()
+    let mut seen = [u64][]
     loop {
         let s = match c.accept_uni() {
             Ok(s)  => s
@@ -329,7 +329,7 @@ fn qpack_stream(c: quic.Conn, fr: mut Frames[quic.RecvStream], encoder: bool, q:
                             if inc.len() > 0 { out <- inc }
                             return ("", d.ready())
                         }
-                        Err(why) => return (why, List[chan ()]())
+                        Err(why) => return (why, [chan ()][])
                     }
                 })
                 if failed.len() > 0 {
