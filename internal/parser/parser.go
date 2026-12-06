@@ -2169,7 +2169,13 @@ func (p *Parser) arrayTypeAt(i int) bool {
 		}
 	}
 	switch kind(i) {
-	case token.IDENT, token.REF, token.WEAK, token.CHAN, token.FN:
+	case token.IDENT:
+		// `as` is a word, not a type: [int][] as Names converts a list.
+		if i == 0 {
+			return p.tok.Lit != "as"
+		}
+		return p.peek(i).Lit != "as"
+	case token.REF, token.WEAK, token.CHAN, token.FN:
 		return true
 	case token.LPAREN:
 		// A tuple type is followed by the elements; a call is not.

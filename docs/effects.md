@@ -106,7 +106,7 @@ stands.
 an interface value made by moving a value into it; a closure that
 outlives the call it is passed to, whose environment is boxed (§2.9,
 "Closures"); `List.push`, `insert`, `extend`, `Map` and `Set`
-insertion, `strbuf` pushes; an f-string; a string concatenation; a
+insertion, a string's pushes; an f-string; a string concatenation; a
 `?` that boxes its error; the start of a task; `chan`; an arena's `make`, which
 may take a chunk; the drop of an owned value that holds heap storage;
 the release of a count that may reach zero; the release of a cycle
@@ -430,7 +430,7 @@ Each step stands alone, with its own test:
    of the C runtime, which both backends call. Declared `@noalloc`:
    the prelude's `assert`, `panic`, `close`, `swap`, `replace`,
    `List.get`, `len`, `pop`, `remove`, `swap`, `Map.len`,
-   `strbuf.len`, `get`, `truncate`, `as_bytes`, and every `Simd` and
+   a string's `get`, `truncate` and `as_bytes`, and every `Simd` and
 `Mask` builtin but `format`; strings' searches,
    `trim_space`, `fields` and its iterator, `parse_int`, `to_bytes` and
    `from_bytes`, whose results share the string's buffer; binary's
@@ -481,7 +481,7 @@ Each step stands alone, with its own test:
    assignment of the whole slice or a `&buf`, which ends the facts
    about it, so `Biquad.run` above is accepted as written. The prelude
    builtins that cannot panic (`List.len`, `get`, `pop`,
-   `push_within`, `Map.len`, `strbuf.len`, `get`, `as_bytes`, `swap`,
+   `push_within`, `Map.len`, a string's `get` and `as_bytes`, `swap`,
    `replace`) and every builtin of std/math are declared `@nopanic`.
    What a `@nopanic` function reaches is listed in
    `Info.NoPanicCalls`, with what each calls, and both backends emit

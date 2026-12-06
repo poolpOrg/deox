@@ -32,36 +32,36 @@ fn main() {
     }
     if args[1] == "tokens" {
         let (toks, errs) = frontend.tokens(src)
-        let mut out = strbuf()
+        let mut out = ""
         for t in toks {
             out.push(f"{t.pos.text()}\t{t.text()}\n")
         }
-        discard os.stdout().write(out.into_string())
-        let mut err = strbuf()
+        discard os.stdout().write(out)
+        let mut err = ""
         for e in errs { err.push(f"{name}:{e.pos.text()}: {e.msg}\n") }
-        discard os.stderr().write(err.into_string())
+        discard os.stderr().write(err)
         if errs.len() > 0 { os.exit(1) }
         return
     }
     if args[1] == "dump" {
         let (f, _, errs) = frontend.parse_file(name, src)
         discard os.stdout().write(frontend.dump_file(f))
-        let mut err = strbuf()
+        let mut err = ""
         for e in errs { err.push(e.text(name) + "\n") }
-        discard os.stderr().write(err.into_string())
+        discard os.stderr().write(err)
         if errs.len() > 0 { os.exit(1) }
         return
     }
     if args[1] == "errors" {
         let (_, _, errs) = frontend.parse_file(name, src)
-        let mut out = strbuf()
+        let mut out = ""
         for e in errs {
             out.push(e.text(name) + "\n")
             if let Some(fx) = e.fix {
                 for ed in fx.edits { out.push(f"\tfix {frontend.go_quote(fx.title)}: [{ed.off}, {ed.end}) {frontend.go_quote(ed.new_text)}\n") }
             }
         }
-        discard os.stdout().write(out.into_string())
+        discard os.stdout().write(out)
         return
     }
     if args[1] == "fmt" {

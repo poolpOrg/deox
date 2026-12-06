@@ -1467,6 +1467,11 @@ func isTrivial(t Type, seen map[*Named]bool) bool {
 		if x.Method("drop") != nil {
 			return false
 		}
+		// A recursive value keeps a field in a counted cell (BoxedField):
+		// copying it counts, and dropping it releases.
+		if HasBoxedFields(x) {
+			return false
+		}
 		return isTrivial(x.Underlying(), seen)
 	case *Struct:
 		for _, f := range x.Fields {
@@ -2372,4 +2377,92 @@ func ArenaPtr(t Type) *Ptr {
 		return p
 	}
 	return nil
+}
+
+// BoxedField reports whether a field of type f, in the struct or enum
+// owner, holds owner again by value, through fields, payloads, tuples
+// and arrays: such a field is kept in a counted cell of its own (SPEC
+// §11.7, #608 step 9f), so that owner has a size. Every field whose type
+// lies in owner's strongly connected component of by-value containment
+// is boxed: in `enum Expr { Num(int), Add(Expr, Expr) }` both of Add's,
+// in `struct Node { next: Node? }` next, and in `struct A { b: B }` with
+// `enum B { Leaf, More(A) }` both A.b and B.More's payload. A List, a
+// Map, a handle or a channel holds by pointer and reaches nothing.
+func BoxedField(owner, f Type) bool {
+	// The prelude's Option and Result hold their payload in place: the
+	// user's type that holds them breaks the cycle, so `next: Node?` is
+	// one cell and a Some is not a second.
+	if n, ok := owner.(*Named); ok && n.Obj != nil && n.Obj.Pkg != nil && n.Obj.Pkg.Name == "prelude" {
+		if name := n.Obj.Name(); name == "Option" || name == "Result" {
+			return false
+		}
+	}
+	return reachesByValue(f, owner, map[string]bool{})
+}
+
+func reachesByValue(t, target Type, seen map[string]bool) bool {
+	if Identical(t, target) {
+		return true
+	}
+	switch x := t.(type) {
+	case *Tuple:
+		for _, e := range x.Elems {
+			if reachesByValue(e, target, seen) {
+				return true
+			}
+		}
+	case *Array:
+		return reachesByValue(x.Elem, target, seen)
+	case *Named:
+		key := x.String()
+		if seen[key] {
+			return false
+		}
+		seen[key] = true
+		switch u := x.Underlying().(type) {
+		case *Struct:
+			for _, f := range u.Fields {
+				if reachesByValue(f.Type, target, seen) {
+					return true
+				}
+			}
+		case *Enum:
+			for _, v := range u.Variants {
+				for _, f := range v.Fields {
+					if reachesByValue(f.Type, target, seen) {
+						return true
+					}
+				}
+			}
+		case *Tuple, *Array:
+			return reachesByValue(u, target, seen)
+		}
+	}
+	return false
+}
+
+// HasBoxedFields reports whether a struct or enum t keeps a field in a
+// cell of its own (BoxedField).
+func HasBoxedFields(t Type) bool {
+	n, ok := t.(*Named)
+	if !ok {
+		return false
+	}
+	switch u := n.Underlying().(type) {
+	case *Struct:
+		for _, f := range u.Fields {
+			if BoxedField(n, f.Type) {
+				return true
+			}
+		}
+	case *Enum:
+		for _, v := range u.Variants {
+			for _, f := range v.Fields {
+				if BoxedField(n, f.Type) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }

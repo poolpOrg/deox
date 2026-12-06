@@ -16,19 +16,19 @@ struct Every {
 }
 
 struct Maybe {
-    pub a: Option[int]
-    pub b: Option[i64]
-    pub c: Option[i32]
-    pub d: Option[i16]
-    pub e: Option[i8]
-    pub x: Option[f64]
-    pub y: Option[f32]
-    pub ok: Option[bool]
-    pub name: Option[string]
-    pub price: Option[decimal.Decimal]
-    pub at: Option[time.Date]
+    pub a: int?
+    pub b: i64?
+    pub c: i32?
+    pub d: i16?
+    pub e: i8?
+    pub x: f64?
+    pub y: f32?
+    pub ok: bool?
+    pub name: string?
+    pub price: decimal.Decimal?
+    pub at: time.Date?
     @tag("frame", "-")
-    pub skipped: Option[string]
+    pub skipped: string?
 }
 
 fn dec(s: string) -> decimal.Decimal {
@@ -50,7 +50,7 @@ fn same_every(a: Every, b: Every) -> bool {
     return a.a == b.a && a.b == b.b && a.c == b.c && a.d == b.d && a.e == b.e && a.x == b.x && a.y == b.y && a.ok == b.ok && a.name == b.name && a.price.equals(b.price) && a.at.equals(b.at)
 }
 
-@test fn every_field_type_round_trips() -> Result[(), Error] {
+@test fn every_field_type_round_trips() -> ()! {
     let rows = every()
     let f = from_rows[Every](rows)?
     assert(f.height() == 3 && f.width() == 11, f"{f.height()} x {f.width()}")
@@ -70,7 +70,7 @@ fn same_every(a: Every, b: Every) -> bool {
     return Ok(())
 }
 
-@test fn options_round_trip_with_nulls() -> Result[(), Error] {
+@test fn options_round_trip_with_nulls() -> ()! {
     let mut rows = List[Maybe]()
     rows.push(Maybe{ a: Some(1), b: None, c: Some(5), d: None, e: Some(-3), x: None, y: Some(0.5), ok: Some(false), name: None, price: Some(dec("2.50")), at: None, skipped: Some("no") })
     rows.push(Maybe{ a: None, b: Some(8), c: None, d: Some(9), e: None, x: Some(1.25), y: None, ok: None, name: Some("x"), price: None, at: Some(time.date(2000, 2, 29)), skipped: None })
@@ -99,7 +99,7 @@ fn same_every(a: Every, b: Every) -> bool {
     return Ok(())
 }
 
-@test fn values_are_the_buffers() -> Result[(), Error] {
+@test fn values_are_the_buffers() -> ()! {
     let f = from_rows[Every](every())?
     let b = f.column("b")?
     let ints = b.i64s()
@@ -128,7 +128,7 @@ fn same_every(a: Every, b: Every) -> bool {
     return Ok(())
 }
 
-@test fn rows_lists_every_mismatch() -> Result[(), Error] {
+@test fn rows_lists_every_mismatch() -> ()! {
     let mut rows = List[Maybe]()
     rows.push(Maybe{ a: None, b: Some(1), c: None, d: None, e: None, x: Some(1.0), y: None, ok: None, name: Some("n"), price: None, at: None, skipped: None })
     let f = from_rows[Maybe](rows)?.without(["d"])?
@@ -146,12 +146,12 @@ fn same_every(a: Every, b: Every) -> bool {
 struct Wrong {
     pub a: string
     pub price: f64
-    pub name: Option[i64]
+    pub name: i64?
     @tag("frame", "-")
     pub gone: int
 }
 
-@test fn rows_says_which_type_to_declare() -> Result[(), Error] {
+@test fn rows_says_which_type_to_declare() -> ()! {
     let f = from_rows[Every](every())?
     match f.rows[Wrong]() {
         Ok(_)  => panic("Wrong read")
@@ -164,7 +164,7 @@ struct Small {
     pub b: i8
 }
 
-@test fn narrow_fields_overflow() -> Result[(), Error] {
+@test fn narrow_fields_overflow() -> ()! {
     let f = from_rows[Every](every())?
     match f.rows[Small]() {
         Ok(_)  => panic("-9000000000 read as an i8")
@@ -183,7 +183,7 @@ struct Instant {
     pub at: time.Date
 }
 
-@test fn from_rows_overflows() -> Result[(), Error] {
+@test fn from_rows_overflows() -> ()! {
     let mut ps = List[Price]()
     ps.push(Price{ price: dec("12345678901234567890123456789012345678") })
     ps.push(Price{ price: dec("0.5") })
@@ -207,7 +207,7 @@ struct Tagged {
     pub sym: string
 }
 
-@test fn schema_of_a_struct() -> Result[(), Error] {
+@test fn schema_of_a_struct() -> ()! {
     let s = schema[Tagged]()
     assert(s.len() == 2 && s[0].name == "qty" && s[1].name == "sym", "names")
     assert(s[0].kind.name() == "i64" && s[1].kind.name() == "str", "types")
@@ -231,7 +231,7 @@ fn tagged(n: int) -> Frame {
     }
 }
 
-@test fn projections() -> Result[(), Error] {
+@test fn projections() -> ()! {
     let f = tagged(3)
     let p = f.pick(["sym", "qty"])?
     assert(p.columns().len() == 2 && p.columns()[0] == "sym", "pick orders")
@@ -259,7 +259,7 @@ fn tagged(n: int) -> Frame {
     return Ok(())
 }
 
-@test fn concat_frames() -> Result[(), Error] {
+@test fn concat_frames() -> ()! {
     let a = tagged(3)
     let b = tagged(2).slice(1, 1)
     let c = concat([a.copy(), b.copy(), a.head(1)])?
@@ -288,7 +288,7 @@ fn tagged(n: int) -> Frame {
     return Ok(())
 }
 
-@test fn concat_keeps_nulls() -> Result[(), Error] {
+@test fn concat_keeps_nulls() -> ()! {
     let mut rows = List[Maybe]()
     rows.push(Maybe{ a: Some(1), b: None, c: None, d: None, e: None, x: None, y: None, ok: Some(true), name: Some("a"), price: Some(dec("1.0")), at: None, skipped: None })
     rows.push(Maybe{ a: None, b: Some(2), c: None, d: None, e: None, x: None, y: None, ok: None, name: None, price: None, at: None, skipped: None })
@@ -302,14 +302,14 @@ fn tagged(n: int) -> Frame {
     return Ok(())
 }
 
-@test fn format_as_polars() -> Result[(), Error] {
+@test fn format_as_polars() -> ()! {
     let f = from_rows[Every](every())?.pick(["a", "x", "ok", "name", "price", "at"])?
     let want = "shape: (3, 6)\n┌─────┬─────────┬───────┬───────────┬───────────────┬───────────────────────────────────┐\n│ a   ┆ x       ┆ ok    ┆ name      ┆ price         ┆ at                                │\n│ --- ┆ ---     ┆ ---   ┆ ---       ┆ ---           ┆ ---                               │\n│ i64 ┆ f64     ┆ bool  ┆ str       ┆ decimal[38,3] ┆ datetime[ns, UTC]                 │\n╞═════╪═════════╪═══════╪═══════════╪═══════════════╪═══════════════════════════════════╡\n│ 1   ┆ 2.5     ┆ true  ┆ Smith, J. ┆ 19.990        ┆ 2026-11-28 12:34:56 UTC           │\n│ -2  ┆ -0.125  ┆ false ┆           ┆ 1.500         ┆ 1969-12-31 23:59:59.999999999 UTC │\n│ 3   ┆ 1.0e300 ┆ true  ┆ été       ┆ -0.001        ┆ 1970-01-01 00:00:00 UTC           │\n└─────┴─────────┴───────┴───────────┴───────────────┴───────────────────────────────────┘"
     assert(f"{f}" == want, f"{f}")
     return Ok(())
 }
 
-@test fn format_cuts_long_frames() -> Result[(), Error] {
+@test fn format_cuts_long_frames() -> ()! {
     let f = tagged(12)
     let want = "shape: (12, 2)\n┌─────┬─────┐\n│ qty ┆ sym │\n│ --- ┆ --- │\n│ i64 ┆ str │\n╞═════╪═════╡\n│ 0   ┆ s0  │\n│ 1   ┆ s1  │\n│ 2   ┆ s2  │\n│ 3   ┆ s3  │\n│ 4   ┆ s4  │\n│ …   ┆ …   │\n│ 7   ┆ s7  │\n│ 8   ┆ s8  │\n│ 9   ┆ s9  │\n│ 10  ┆ s10 │\n│ 11  ┆ s11 │\n└─────┴─────┘"
     assert(f.format() == want, f.format())

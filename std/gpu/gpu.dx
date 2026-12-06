@@ -127,7 +127,7 @@ struct Candidate {
     phys: *mut VkPhysicalDevice_T
     name: string
     kind: ffi.c_int
-    family: Option[u32]
+    family: u32?
 }
 
 // A Core of an instance and nothing else yet.
@@ -138,7 +138,7 @@ fn core_of(inst: *mut VkInstance_T) -> Core {
 }
 
 // A new instance, owned by the Core it is put in.
-fn instance() -> Result[*mut VkInstance_T, Error] {
+fn instance() -> *mut VkInstance_T! {
     unsafe {
         let mut app = VkApplicationInfo{
             sType: VK_STRUCTURE_TYPE_APPLICATION_INFO,
@@ -218,7 +218,7 @@ fn offered(props: []VkExtensionProperties, name: string) -> bool {
 
 // The physical devices of an instance, each with its first queue family
 // that computes.
-fn candidates(inst: *mut VkInstance_T) -> Result[List[Candidate], Error] {
+fn candidates(inst: *mut VkInstance_T) -> List[Candidate]! {
     let mut out = List[Candidate]()
     unsafe {
         let mut count: u32 = 0
@@ -237,7 +237,7 @@ fn candidates(inst: *mut VkInstance_T) -> Result[List[Candidate], Error] {
             vkGetPhysicalDeviceQueueFamilyProperties(phys, &nfam, nil)
             let mut families = List[VkQueueFamilyProperties]()
             for _ in 0..nfam { families.push(VkQueueFamilyProperties()) }
-            let mut family: Option[u32] = None
+            let mut family: u32? = None
             if nfam > 0 {
                 vkGetPhysicalDeviceQueueFamilyProperties(phys, &nfam, &families[0])
                 for f in 0..nfam {
@@ -254,7 +254,7 @@ fn candidates(inst: *mut VkInstance_T) -> Result[List[Candidate], Error] {
 
 // The device to open: the one named, or the first discrete GPU, then
 // the first integrated one, then the first that computes.
-fn choose(cands: []Candidate, name: Option[string]) -> Result[size, Error] {
+fn choose(cands: []Candidate, name: string?) -> size! {
     match name {
         Some(want) => {
             for k in 0..cands.len() {
@@ -281,7 +281,7 @@ fn choose(cands: []Candidate, name: Option[string]) -> Result[size, Error] {
 }
 
 /// The names of the Vulkan devices, in the loader's order.
-pub fn devices() -> Result[List[string], Error] {
+pub fn devices() -> List[string]! {
     let core = core_of(instance()?)
     let mut names = List[string]()
     for c in candidates(core.instance)? { names.push(c.name.copy()) }
@@ -290,7 +290,7 @@ pub fn devices() -> Result[List[string], Error] {
 
 /// The first discrete GPU, then the first integrated one, then any
 /// device with a compute queue.
-pub fn open() -> Result[Device, Error] {
+pub fn open() -> Device! {
     return open_device(None)
 }
 
@@ -300,18 +300,18 @@ pub fn open() -> Result[Device, Error] {
 /// gives a float one result on every target, and a subnormal is where
 /// such a device's differs. Without it a Vulkan device runs no float
 /// kernel (docs/gpu.md).
-pub fn open_flushing() -> Result[Device, Error] {
+pub fn open_flushing() -> Device! {
     let d = open_device(None)?
     d.core.flushing = true
     return Ok(d)
 }
 
 /// The device of that name, as devices() lists it.
-pub fn open_named(name: string) -> Result[Device, Error] {
+pub fn open_named(name: string) -> Device! {
     return open_device(Some(name.copy()))
 }
 
-fn open_device(name: Option[string]) -> Result[Device, Error] {
+fn open_device(name: string?) -> Device! {
     let mut core = core_of(instance()?)
     let cands = candidates(core.instance)?
     let k = choose(cands[..], name)?
@@ -403,7 +403,7 @@ fn (d: Device) is_cpu() -> bool {
 // binding 0 and the arguments binding 1; when a check failed, its site
 // and the invocation are in the status, and the program panics with
 // them, as the check would have on the processor.
-fn (d: Device) kernel_dispatch(code: *u32, words: size, args: *u8, nargs: size, n: size, buffers: []Binding, sites: []string, floats: bool, float64: bool, local: size) -> Result[(), Error] {
+fn (d: Device) kernel_dispatch(code: *u32, words: size, args: *u8, nargs: size, n: size, buffers: []Binding, sites: []string, floats: bool, float64: bool, local: size) -> ()! {
     if floats && !d.core.flushing {
         return Err(Error.Unsupported(why: "a kernel on floats runs on a device opened with gpu.open_flushing(), which accepts that the device may flush a subnormal float to zero; gpu.cpu() runs it as the processor does"))
     }
@@ -442,13 +442,13 @@ fn (d: Device) kernel_dispatch(code: *u32, words: size, args: *u8, nargs: size, 
 
 // What run does with a `@kernel(workgroup: local)` given n invocations
 // that do not make whole groups.
-fn (d: Device) kernel_uneven(n: size, local: size) -> Result[(), Error] {
+fn (d: Device) kernel_uneven(n: size, local: size) -> ()! {
     return Err(Error.Unsupported(why: f"run's kernel runs in workgroups of {local}, and {n} invocations are not a whole number of them: round n up to a multiple of {local}, and have the invocations past the end do nothing but reach the barriers"))
 }
 
 // What run does on a Vulkan device with a kernel the compiler cannot
 // write SPIR-V for yet: why not.
-fn (d: Device) kernel_unsupported(why: string) -> Result[(), Error] {
+fn (d: Device) kernel_unsupported(why: string) -> ()! {
     return Err(Error.Unsupported(why: why.copy()))
 }
 
@@ -458,7 +458,7 @@ fn (d: Device) kernel_unsupported(why: string) -> Result[(), Error] {
 /// as itself, a []T parameter a Buffer[T], a mut []T one &b of a
 /// Buffer[T]. The checker types the call against the kernel's
 /// parameters, which this declaration cannot say (SPEC §6.5).
-@builtin pub fn (d: Device) run(kernel: fn(size), n: size) -> Result[(), Error]
+@builtin pub fn (d: Device) run(kernel: fn(size), n: size) -> ()!
 
 /// The device's name, as the driver gives it.
 pub fn (d: Device) name() -> string {
@@ -520,7 +520,7 @@ pub struct Binding {
 }
 
 // A buffer of n elements of T, its contents undefined.
-fn (d: Device) alloc[T: trivial](n: size) -> Result[Buffer[T], Error] {
+fn (d: Device) alloc[T: trivial](n: size) -> Buffer[T]! {
     if n == 0 { return Err(Error.Empty) }
     unsafe {
         let used = (n * size_of[T](ffi.ptr_at[T](0))) as u64
@@ -581,14 +581,14 @@ fn (d: Device) alloc[T: trivial](n: size) -> Result[Buffer[T], Error] {
 }
 
 /// A buffer holding a copy of xs.
-pub fn (d: Device) upload[T: trivial](xs: []T) -> Result[Buffer[T], Error] {
+pub fn (d: Device) upload[T: trivial](xs: []T) -> Buffer[T]! {
     let mut b = d.alloc[T](xs.len())?
     b.write(xs)?
     return Ok(b)
 }
 
 /// A buffer of n elements whose bytes are all zero.
-pub fn (d: Device) zeroed[T: trivial](n: size) -> Result[Buffer[T], Error] {
+pub fn (d: Device) zeroed[T: trivial](n: size) -> Buffer[T]! {
     let b = d.alloc[T](n)?
     unsafe {
         discard memset(ffi.ptr_at[ffi.c_void](b.data), 0, b.used as ffi.c_size_t)
@@ -602,7 +602,7 @@ pub fn (b: Buffer[T]) len() -> size {
 }
 
 /// A copy of the elements.
-pub fn (b: Buffer[T]) read() -> Result[List[T], Error] {
+pub fn (b: Buffer[T]) read() -> List[T]! {
     let mut out = List[T]()
     unsafe {
         let step = size_of[T](ffi.ptr_at[T](0))
@@ -614,7 +614,7 @@ pub fn (b: Buffer[T]) read() -> Result[List[T], Error] {
 }
 
 /// Copies xs over the elements; xs is as long as the buffer.
-pub fn (b: mut Buffer[T]) write(xs: []T) -> Result[(), Error] {
+pub fn (b: mut Buffer[T]) write(xs: []T) -> ()! {
     if xs.len() != b.n { return Err(Error.Length(want: b.n, got: xs.len())) }
     let mut v = xs
     unsafe {
@@ -656,7 +656,7 @@ fn (x: own Dispatch) drop() {
     }
 }
 
-fn check(call: string, r: ffi.c_int) -> Result[(), Error] {
+fn check(call: string, r: ffi.c_int) -> ()! {
     if r != VK_SUCCESS { return Err(failed(call, r)) }
     return Ok(())
 }
@@ -666,7 +666,7 @@ fn check(call: string, r: ffi.c_int) -> Result[(), Error] {
 /// Buffer k is binding k of descriptor set 0, a storage buffer. Nothing
 /// checks what the module does with them; code is a raw pointer, so
 /// the call is made in unsafe code, whose author vouches for it.
-pub fn (d: Device) run_spirv(code: *u32, words: size, entry: string, groups: u32, buffers: ..Binding) -> Result[(), Error] {
+pub fn (d: Device) run_spirv(code: *u32, words: size, entry: string, groups: u32, buffers: ..Binding) -> ()! {
     if d.is_cpu() { return Err(Error.Unsupported(why: "gpu.cpu() runs kernels, not SPIR-V modules: open a Vulkan device, gpu.open()")) }
     let device = d.core.device
     let name = ffi.to_cstring(entry)

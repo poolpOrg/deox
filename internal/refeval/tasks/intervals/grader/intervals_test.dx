@@ -5,9 +5,9 @@ fn of(pairs: [](int, int)) -> List[Interval] {
 }
 
 fn show(l: List[Interval]) -> string {
-    let mut b = strbuf()
+    let mut b = ""
     for x in l { b.push(f"[{x.lo},{x.hi}]") }
-    return b.into_string()
+    return b
 }
 
 @test fn merges() {

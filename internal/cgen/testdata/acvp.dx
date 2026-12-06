@@ -86,14 +86,14 @@ fn mct_sha2[H: hash.Hash + copyable](h: H, seed: own string, alternate: bool) ->
         let mut b = s.copy()
         let mut c = s.copy()
         for _ in 0..1000 {
-            let mut m = strbuf()
+            let mut m = ""
             m.push(a)
             m.push(b)
             m.push(c)
             if alternate {
                 while m.len() < n { m.push_byte(0) }
             }
-            let mut msg = m.into_string()
+            let mut msg = m
             if alternate && msg.len() > n { msg = msg[..n].copy() }
             let md = digest(h, msg)
             a = b
@@ -172,10 +172,10 @@ fn mct_shake(op: string, seed: own string, min: size, max: size) -> string {
     let mut md = seed
     for _ in 0..100 {
         for _ in 0..1000 {
-            let mut m = strbuf()
+            let mut m = ""
             m.push(if md.len() > 16 { md[..16] } else { md })
             while m.len() < 16 { m.push_byte(0) }
-            md = shake_sum(op, m.into_string(), n)
+            md = shake_sum(op, m, n)
             let last = (md[md.len() - 2] as size << 8) | md[md.len() - 1] as size
             n = min + last % range
         }
@@ -207,31 +207,31 @@ fn cbc_decrypt(c: aes.Cipher, iv: string, data: string) -> Result[string, aes.Er
     let last = if data.len() == 0 { iv } else { data[data.len() - aes.block_size..] }
     let pad = strings.repeat("\x10", aes.block_size)
     let extra = c.encrypt_block(subtle.xor(pad, last) or "")?
-    let mut ct = strbuf()
+    let mut ct = ""
     ct.push(data)
     ct.push(extra)
-    return c.cbc_decrypt(iv, ct.into_string())
+    return c.cbc_decrypt(iv, ct)
 }
 
 fn ecb(c: aes.Cipher, encrypting: bool, data: string) -> Result[string, aes.Error] {
     if data.len() % aes.block_size != 0 { return Err(BlockLength(got: data.len())) }
-    let mut out = strbuf()
+    let mut out = ""
     let mut at: size = 0
     while at < data.len() {
         let block = data[at..at + aes.block_size]
         out.push(if encrypting { c.encrypt_block(block)? } else { c.decrypt_block(block)? })
         at += aes.block_size
     }
-    return Ok(out.into_string())
+    return Ok(out)
 }
 
 // The key of the next round of an AES Monte Carlo test: the key XORed
 // with as many of the last output bytes as it is long.
 fn next_key(key: string, before: string, last: string) -> string {
-    let mut tail = strbuf()
+    let mut tail = ""
     tail.push(before)
     tail.push(last)
-    let t = tail.into_string()
+    let t = tail
     return subtle.xor(key, t[t.len() - key.len()..]) or ""
 }
 
@@ -392,7 +392,7 @@ fn main() {
             os.exit(1)
         }
     }
-    let mut out = strbuf()
+    let mut out = ""
     for line in strings.split(input, "\n") {
         if line == "" { continue }
         match run(line) {
@@ -406,7 +406,7 @@ fn main() {
             }
         }
     }
-    match os.stdout().write(out.into_string()) {
+    match os.stdout().write(out) {
         Ok(_)  => { }
         Err(e) => {
             eprint(f"acvp: {e.message()}")

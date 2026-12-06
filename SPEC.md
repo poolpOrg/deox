@@ -257,7 +257,11 @@ fail, which changes nothing a program can observe. The proofs are:
   a remainder, a right shift or a `&` of one, a conversion of one, or
   `v -= k` as the first change of `v` under an `if` or a `while` that
   says `v >= k`, and nothing takes `&v` or changes `v` in a closure.
-  `xs[xs.len() - 1]` keeps its check, as `xs` may be empty.
+  `xs[xs.len() - 1]` keeps its check, as `xs` may be empty. An index
+  `a + b` that keeps its check, with `a` or `b` at least zero in that
+  sense, can overflow only past `int.max`, to below zero, which the
+  check refuses: its trap says the index is out of range, and the sum
+  has no check of its own.
 - **A load or a store of `N` lanes** (`Simd[T, N].load(xs, v)`,
   `x.store(&xs, v)`, below) is the `N` indices `v` to `v + N - 1` at
   once, under the same facts: proven by `v + k < xs.len()` with `k` of
@@ -5910,9 +5914,13 @@ copying it copies a pointer. A resource may not contain itself by
 value; it may through a `shared T`, a `List`, a `Map`, a `Set` or a
 channel.
 
-Implementation status: #608 step 9. Until then a type that contains
-itself by value is accepted by the checker and refused by the C
-compiler.
+A recursive field that is an `Option` points, while it is `None`, at
+one shared immortal cell, so a list's last node allocates nothing; a
+change through any recursive field copies its cell first when another
+value shares it, and dropping releases the cells one after another
+rather than by recursion, so a chain of any length drops in constant
+stack. Such a type cannot cross to C by value: an `@export` signature
+that holds one is refused.
 
 ### 11.8 Method calls and interfaces
 

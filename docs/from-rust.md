@@ -15,7 +15,7 @@ which the test suite compiles.
 | `let mut count = 0;` | `let mut count = 0` |
 | `let ratio: f64 = 0.5;` | `let ratio: f64 = 0.5` |
 | `fn length(s: &str) -> usize` | `fn length(s: string) -> size` |
-| `fn append(buf: &mut String, s: &str)` | `fn append(buf: mut strbuf, s: string)` |
+| `fn append(buf: &mut String, s: &str)` | `fn append(buf: mut string, s: string)` |
 | `append(&mut buf, &s)` | `append(&buf, s)` |
 | `fn consume(s: String) -> usize` | `fn consume(s: own string) -> size` |
 | `fn first<'a>(xs: &'a [String]) -> &'a str` | `fn first(xs: []string) -> borrow string` |

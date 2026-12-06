@@ -793,6 +793,7 @@ func (c *Checker) checkPackage(p *pkg) {
 	if c.cfg.Test && p.IsMain {
 		c.resolveDecls(p, true)
 	}
+	c.checkRecursiveTypes(p)
 	// The bounds of the non-pub generic functions are inferred from
 	// their bodies, which a call checks first (infer.go).
 	c.collectInferred(p)
@@ -1690,6 +1691,7 @@ func (c *Checker) namedTypeOf(t *ast.NamedType, scope *types.Scope) types.Type {
 			}
 			return types.Typ[types.Invalid]
 		}
+		c.info.TypeUses[t] = obj
 	case 2:
 		first := scope.Lookup(t.Path[0])
 		switch f := first.(type) {

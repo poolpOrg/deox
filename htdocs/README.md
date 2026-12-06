@@ -7,14 +7,16 @@ renders the rest of the repository into it.
 Hand-written, and committed:
 
 - `index.html`: the home page.
-- `personas.html`: who deox is for, persona by persona.
+- `personas.html`: who deox is for, persona by persona, with what
+  matters to each job and a picker to find it.
 - `security.html`: what safe code cannot do, and how each promise is
   kept.
 - `performance.html`: the benchmarks, and what makes deox fast.
 - `targets.html`: every target, and how each one is tested.
 - `compare.html`: deox next to C, C++, Rust, Go, Zig, V, Nim, Python
   and Swift.
-- `for-you.html`: what deox gives each job, one job at a time.
+- `for-you.html`: a stub that sends an old link to a job on to its place
+  on `personas.html`.
 - `playground.html`, `playground.js`: write a program, run it in the
   page (see The playground, below). `presets.json`: what each example
   runs with there, its arguments, files and standard input; an example

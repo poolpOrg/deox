@@ -41,6 +41,9 @@ const (
 	constList
 	// constBox is a ref T frozen by the checker: an immortal box.
 	constBox
+	// constCell is a recursive value's boxed field frozen by the
+	// checker: an immortal cell (boxed.go), copied on the first change.
+	constCell
 	// constFunc is a function named where a C function pointer is
 	// wanted: the address of its trampoline, or of the C symbol, which
 	// C takes in a static initialiser. A table C reads before any code
@@ -233,7 +236,7 @@ func (g *Gen) constValue(val *checker.Value, t types.Type) *constVal {
 		}
 		c := &constVal{kind: constStruct, agg: true}
 		for i, f := range u.Fields {
-			if !c.add(g.constValue(val.Elems[i], f.Type)) {
+			if !c.add(g.cellConst(t, f.Type, g.constValue(val.Elems[i], f.Type))) {
 				return nil
 			}
 			c.names = append(c.names, fieldC(f.Name))
@@ -279,7 +282,7 @@ func (g *Gen) constValue(val *checker.Value, t types.Type) *constVal {
 		}
 		c := &constVal{kind: constEnum, variant: vr, agg: true}
 		for i, f := range vr.Fields {
-			if !c.add(g.constValue(val.Elems[i], f.Type)) {
+			if !c.add(g.cellConst(en, f.Type, g.constValue(val.Elems[i], f.Type))) {
 				return nil
 			}
 			c.names = append(c.names, fieldName(f, i))
@@ -472,7 +475,7 @@ func (g *Gen) constExpr(e ast.Expr, want types.Type) *constVal {
 				if fi.Name != f.Name {
 					continue
 				}
-				if !c.add(g.constExpr(fi.Value, f.Type)) {
+				if !c.add(g.cellConst(n, f.Type, g.constExpr(fi.Value, f.Type))) {
 					return nil
 				}
 				c.names = append(c.names, fieldC(f.Name))
@@ -517,6 +520,15 @@ func zeroBytes(t types.Type) bool {
 	return false
 }
 
+// cellConst is the constant a field of type ft in owner holds: in an
+// immortal cell when the field is boxed.
+func (g *Gen) cellConst(owner, ft types.Type, inner *constVal) *constVal {
+	if inner == nil || !g.boxedField(owner, ft) {
+		return inner
+	}
+	return &constVal{kind: constCell, elem: ft, elems: []*constVal{inner}}
+}
+
 func (c *constVal) add(el *constVal) bool {
 	if el == nil {
 		return false
@@ -557,7 +569,7 @@ func (g *Gen) constVariant(vi *checker.VariantInfo, args []ast.Expr, want types.
 	}
 	c := &constVal{kind: constEnum, variant: vi.Variant, agg: true}
 	for i, a := range args {
-		if !c.add(g.constExpr(a, fields[i].Type)) {
+		if !c.add(g.cellConst(en, fields[i].Type, g.constExpr(a, fields[i].Type))) {
 			return nil
 		}
 		c.names = append(c.names, fieldName(fields[i], i))
@@ -860,6 +872,15 @@ func (g *Gen) writeConst(sb *strings.Builder, c *constVal, depth int) {
 		fmt.Fprintf(&g.lits, "static const struct { union { dx_hdr h; char pad[DX_LIST_HDR]; } h; %s a[%d]; } %s = { { { 1, DX_IMMORTAL, 0, 0 } }, %s };\n", et, len(c.elems), name, items.String())
 		fmt.Fprintf(&g.lits, "_Static_assert(offsetof(__typeof__(%s), a) == DX_LIST_HDR, \"a constant list's items follow its header\");\n", name)
 		fmt.Fprintf(sb, "{ (%s *)%s.a, %d, %d }", g.cTypeRef(c.elem), name, len(c.elems), len(c.elems))
+	case constCell:
+		// A boxed field's cell: immortal, so never counted or freed, and
+		// never changed in place (dx_cell_unique), so a change copies it.
+		var val strings.Builder
+		g.writeConst(&val, c.elems[0], depth+1)
+		g.staticN++
+		name := fmt.Sprintf("dxk_%d", g.staticN)
+		fmt.Fprintf(&g.lits, "static %s %s = { { 1, DX_IMMORTAL, 0, 0 }, %s };\n", g.cellName(c.elem), name, val.String())
+		fmt.Fprintf(sb, "&%s", name)
 	case constBox:
 		// Immortal, so never counted or freed; writable, since a weak
 		// handle on it counts itself in the header.

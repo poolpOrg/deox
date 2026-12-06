@@ -232,7 +232,7 @@ pub fn (m: Matrix[T]) scale(k: T) -> Matrix[T] {
 }
 
 /// The product m o, or None when m's columns are not o's rows.
-pub fn (m: Matrix[T]) checked_mul(o: Matrix[T]) -> Option[Matrix[T]] {
+pub fn (m: Matrix[T]) checked_mul(o: Matrix[T]) -> Matrix[T]? {
     if m.nc != o.nr { return None }
     let mut v = List[T].with_capacity(m.nr * o.nc)
     for i in 0..m.nr {

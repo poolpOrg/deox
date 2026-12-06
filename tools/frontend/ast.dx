@@ -37,7 +37,7 @@ pub enum Decl {
     UnitDecl(UnitDecl)
 }
 
-fn (e: Decl) dump(depth: int, sb: mut strbuf) {
+fn (e: Decl) dump(depth: int, sb: mut string) {
     match e {
         ImportDecl(n)    => n.dump(depth, &sb)
         LinkDecl(n)      => n.dump(depth, &sb)
@@ -100,7 +100,7 @@ pub enum UnitExpr {
     UnitParen(UnitParen)
 }
 
-fn (e: UnitExpr) dump(depth: int, sb: mut strbuf) {
+fn (e: UnitExpr) dump(depth: int, sb: mut string) {
     match e {
         UnitName(n)  => n.dump(depth, &sb)
         UnitOne(n)   => n.dump(depth, &sb)
@@ -162,7 +162,7 @@ pub enum Type {
     BoundParam(BoundParam)
 }
 
-fn (e: Type) dump(depth: int, sb: mut strbuf) {
+fn (e: Type) dump(depth: int, sb: mut string) {
     match e {
         ConstType(n)    => n.dump(depth, &sb)
         UnitArgType(n)  => n.dump(depth, &sb)
@@ -259,7 +259,7 @@ pub enum Stmt {
     SelectStmt(SelectStmt)
 }
 
-fn (e: Stmt) dump(depth: int, sb: mut strbuf) {
+fn (e: Stmt) dump(depth: int, sb: mut string) {
     match e {
         Block(n)        => n.dump(depth, &sb)
         ExprStmt(n)     => n.dump(depth, &sb)
@@ -369,7 +369,7 @@ pub enum Expr {
     TypeExpr(TypeExpr)
 }
 
-fn (e: Expr) dump(depth: int, sb: mut strbuf) {
+fn (e: Expr) dump(depth: int, sb: mut string) {
     match e {
         Ident(n)         => n.dump(depth, &sb)
         BasicLit(n)      => n.dump(depth, &sb)
@@ -484,7 +484,7 @@ pub enum Pattern {
     AtPat(AtPat)
 }
 
-fn (e: Pattern) dump(depth: int, sb: mut strbuf) {
+fn (e: Pattern) dump(depth: int, sb: mut string) {
     match e {
         WildcardPat(n) => n.dump(depth, &sb)
         TypePat(n)     => n.dump(depth, &sb)
@@ -576,7 +576,7 @@ pub fn (n: File) lines() -> Span {
     return s
 }
 
-fn (n: File) dump(depth: int, sb: mut strbuf) {
+fn (n: File) dump(depth: int, sb: mut string) {
     sb.push("(File")
     if n.name.len() > 0 {
         sb.push(" Name=")
@@ -652,7 +652,7 @@ pub fn (n: Attr) lines() -> Span {
     return s
 }
 
-fn (n: Attr) dump(depth: int, sb: mut strbuf) {
+fn (n: Attr) dump(depth: int, sb: mut string) {
     sb.push("(Attr")
     if n.name.len() > 0 {
         sb.push(" Name=")
@@ -714,7 +714,7 @@ pub fn (n: ImportDecl) lines() -> Span {
     return s
 }
 
-fn (n: ImportDecl) dump(depth: int, sb: mut strbuf) {
+fn (n: ImportDecl) dump(depth: int, sb: mut string) {
     sb.push("(ImportDecl")
     if n.alias.len() > 0 {
         sb.push(" Alias=")
@@ -758,7 +758,7 @@ pub fn (n: LinkDecl) lines() -> Span {
     return s
 }
 
-fn (n: LinkDecl) dump(depth: int, sb: mut strbuf) {
+fn (n: LinkDecl) dump(depth: int, sb: mut string) {
     sb.push("(LinkDecl")
     if n.lib.len() > 0 {
         sb.push(" Lib=")
@@ -818,7 +818,7 @@ pub fn (n: ValueDecl) lines() -> Span {
     return s
 }
 
-fn (n: ValueDecl) dump(depth: int, sb: mut strbuf) {
+fn (n: ValueDecl) dump(depth: int, sb: mut string) {
     sb.push("(ValueDecl")
     if n.attrs.len() > 0 {
         line(&sb, depth + 1)
@@ -895,7 +895,7 @@ pub fn (n: Param) lines() -> Span {
     return s
 }
 
-fn (n: Param) dump(depth: int, sb: mut strbuf) {
+fn (n: Param) dump(depth: int, sb: mut string) {
     sb.push("(Param")
     if n.name.len() > 0 {
         sb.push(" Name=")
@@ -949,7 +949,7 @@ pub fn (n: TypeParam) lines() -> Span {
     return s
 }
 
-fn (n: TypeParam) dump(depth: int, sb: mut strbuf) {
+fn (n: TypeParam) dump(depth: int, sb: mut string) {
     sb.push("(TypeParam")
     if n.name.len() > 0 {
         sb.push(" Name=")
@@ -1001,7 +1001,7 @@ pub fn (n: Constraint) lines() -> Span {
     return s
 }
 
-fn (n: Constraint) dump(depth: int, sb: mut strbuf) {
+fn (n: Constraint) dump(depth: int, sb: mut string) {
     sb.push("(Constraint")
     if let Some(x) = n.left {
         line(&sb, depth + 1)
@@ -1100,7 +1100,7 @@ pub fn (n: FuncDecl) lines() -> Span {
     return s
 }
 
-fn (n: FuncDecl) dump(depth: int, sb: mut strbuf) {
+fn (n: FuncDecl) dump(depth: int, sb: mut string) {
     sb.push("(FuncDecl")
     if n.attrs.len() > 0 {
         line(&sb, depth + 1)
@@ -1217,7 +1217,7 @@ pub fn (n: Field) lines() -> Span {
     return s
 }
 
-fn (n: Field) dump(depth: int, sb: mut strbuf) {
+fn (n: Field) dump(depth: int, sb: mut string) {
     sb.push("(Field")
     if n.attrs.len() > 0 {
         line(&sb, depth + 1)
@@ -1291,7 +1291,7 @@ pub fn (n: StructDecl) lines() -> Span {
     return s
 }
 
-fn (n: StructDecl) dump(depth: int, sb: mut strbuf) {
+fn (n: StructDecl) dump(depth: int, sb: mut string) {
     sb.push("(StructDecl")
     if n.attrs.len() > 0 {
         line(&sb, depth + 1)
@@ -1376,7 +1376,7 @@ pub fn (n: Variant) lines() -> Span {
     return s
 }
 
-fn (n: Variant) dump(depth: int, sb: mut strbuf) {
+fn (n: Variant) dump(depth: int, sb: mut string) {
     sb.push("(Variant")
     if n.attrs.len() > 0 {
         line(&sb, depth + 1)
@@ -1450,7 +1450,7 @@ pub fn (n: EnumDecl) lines() -> Span {
     return s
 }
 
-fn (n: EnumDecl) dump(depth: int, sb: mut strbuf) {
+fn (n: EnumDecl) dump(depth: int, sb: mut string) {
     sb.push("(EnumDecl")
     if n.attrs.len() > 0 {
         line(&sb, depth + 1)
@@ -1537,7 +1537,7 @@ pub fn (n: InterfaceDecl) lines() -> Span {
     return s
 }
 
-fn (n: InterfaceDecl) dump(depth: int, sb: mut strbuf) {
+fn (n: InterfaceDecl) dump(depth: int, sb: mut string) {
     sb.push("(InterfaceDecl")
     if n.attrs.len() > 0 {
         line(&sb, depth + 1)
@@ -1629,7 +1629,7 @@ pub fn (n: TypeDecl) lines() -> Span {
     return s
 }
 
-fn (n: TypeDecl) dump(depth: int, sb: mut strbuf) {
+fn (n: TypeDecl) dump(depth: int, sb: mut string) {
     sb.push("(TypeDecl")
     if n.attrs.len() > 0 {
         line(&sb, depth + 1)
@@ -1702,7 +1702,7 @@ pub fn (n: UnitDecl) lines() -> Span {
     return s
 }
 
-fn (n: UnitDecl) dump(depth: int, sb: mut strbuf) {
+fn (n: UnitDecl) dump(depth: int, sb: mut string) {
     sb.push("(UnitDecl")
     if n.pub_ { sb.push(" Pub=true") }
     if n.name.len() > 0 {
@@ -1748,7 +1748,7 @@ pub fn (n: UnitName) lines() -> Span {
     return s
 }
 
-fn (n: UnitName) dump(depth: int, sb: mut strbuf) {
+fn (n: UnitName) dump(depth: int, sb: mut string) {
     sb.push("(UnitName")
     if n.path.len() > 0 {
         line(&sb, depth + 1)
@@ -1792,7 +1792,7 @@ pub fn (n: UnitOne) lines() -> Span {
     return s
 }
 
-fn (n: UnitOne) dump(depth: int, sb: mut strbuf) {
+fn (n: UnitOne) dump(depth: int, sb: mut string) {
     sb.push("(UnitOne")
     sb.push(")")
 }
@@ -1831,7 +1831,7 @@ pub fn (n: UnitNum) lines() -> Span {
     return s
 }
 
-fn (n: UnitNum) dump(depth: int, sb: mut strbuf) {
+fn (n: UnitNum) dump(depth: int, sb: mut string) {
     sb.push("(UnitNum")
     if n.kind != Kind.Eof {
         sb.push(" Kind=")
@@ -1881,7 +1881,7 @@ pub fn (n: UnitOp) lines() -> Span {
     return s
 }
 
-fn (n: UnitOp) dump(depth: int, sb: mut strbuf) {
+fn (n: UnitOp) dump(depth: int, sb: mut string) {
     sb.push("(UnitOp")
     if n.op != Kind.Eof {
         sb.push(" Op=")
@@ -1936,7 +1936,7 @@ pub fn (n: UnitPow) lines() -> Span {
     return s
 }
 
-fn (n: UnitPow) dump(depth: int, sb: mut strbuf) {
+fn (n: UnitPow) dump(depth: int, sb: mut string) {
     sb.push("(UnitPow")
     if let Some(x) = n.x {
         line(&sb, depth + 1)
@@ -1983,7 +1983,7 @@ pub fn (n: UnitParen) lines() -> Span {
     return s
 }
 
-fn (n: UnitParen) dump(depth: int, sb: mut strbuf) {
+fn (n: UnitParen) dump(depth: int, sb: mut string) {
     sb.push("(UnitParen")
     if let Some(x) = n.x {
         line(&sb, depth + 1)
@@ -2025,7 +2025,7 @@ pub fn (n: ConstType) lines() -> Span {
     return s
 }
 
-fn (n: ConstType) dump(depth: int, sb: mut strbuf) {
+fn (n: ConstType) dump(depth: int, sb: mut string) {
     sb.push("(ConstType")
     if n.lit.len() > 0 {
         sb.push(" Lit=")
@@ -2069,7 +2069,7 @@ pub fn (n: UnitArgType) lines() -> Span {
     return s
 }
 
-fn (n: UnitArgType) dump(depth: int, sb: mut strbuf) {
+fn (n: UnitArgType) dump(depth: int, sb: mut string) {
     sb.push("(UnitArgType")
     if let Some(x) = n.unit {
         line(&sb, depth + 1)
@@ -2120,7 +2120,7 @@ pub fn (n: NamedType) lines() -> Span {
     return s
 }
 
-fn (n: NamedType) dump(depth: int, sb: mut strbuf) {
+fn (n: NamedType) dump(depth: int, sb: mut string) {
     sb.push("(NamedType")
     if n.path.len() > 0 {
         line(&sb, depth + 1)
@@ -2181,7 +2181,7 @@ pub fn (n: KnownType) lines() -> Span {
     return s
 }
 
-fn (n: KnownType) dump(depth: int, sb: mut strbuf) {
+fn (n: KnownType) dump(depth: int, sb: mut string) {
     sb.push("(KnownType")
     sb.push(")")
 }
@@ -2221,7 +2221,7 @@ pub fn (n: ArrayType) lines() -> Span {
     return s
 }
 
-fn (n: ArrayType) dump(depth: int, sb: mut strbuf) {
+fn (n: ArrayType) dump(depth: int, sb: mut string) {
     sb.push("(ArrayType")
     if let Some(x) = n.len {
         line(&sb, depth + 1)
@@ -2268,7 +2268,7 @@ pub fn (n: SliceType) lines() -> Span {
     return s
 }
 
-fn (n: SliceType) dump(depth: int, sb: mut strbuf) {
+fn (n: SliceType) dump(depth: int, sb: mut string) {
     sb.push("(SliceType")
     if let Some(x) = n.elem {
         line(&sb, depth + 1)
@@ -2313,7 +2313,7 @@ pub fn (n: TupleType) lines() -> Span {
     return s
 }
 
-fn (n: TupleType) dump(depth: int, sb: mut strbuf) {
+fn (n: TupleType) dump(depth: int, sb: mut string) {
     sb.push("(TupleType")
     if n.elems.len() > 0 {
         line(&sb, depth + 1)
@@ -2362,7 +2362,7 @@ pub fn (n: RefType) lines() -> Span {
     return s
 }
 
-fn (n: RefType) dump(depth: int, sb: mut strbuf) {
+fn (n: RefType) dump(depth: int, sb: mut string) {
     sb.push("(RefType")
     if n.mut_ { sb.push(" Mut=true") }
     if let Some(x) = n.elem {
@@ -2407,7 +2407,7 @@ pub fn (n: WeakType) lines() -> Span {
     return s
 }
 
-fn (n: WeakType) dump(depth: int, sb: mut strbuf) {
+fn (n: WeakType) dump(depth: int, sb: mut string) {
     sb.push("(WeakType")
     if n.mut_ { sb.push(" Mut=true") }
     if let Some(x) = n.elem {
@@ -2450,7 +2450,7 @@ pub fn (n: ChanType) lines() -> Span {
     return s
 }
 
-fn (n: ChanType) dump(depth: int, sb: mut strbuf) {
+fn (n: ChanType) dump(depth: int, sb: mut string) {
     sb.push("(ChanType")
     if let Some(x) = n.elem {
         line(&sb, depth + 1)
@@ -2507,7 +2507,7 @@ pub fn (n: FuncType) lines() -> Span {
     return s
 }
 
-fn (n: FuncType) dump(depth: int, sb: mut strbuf) {
+fn (n: FuncType) dump(depth: int, sb: mut string) {
     sb.push("(FuncType")
     if n.attrs.len() > 0 {
         line(&sb, depth + 1)
@@ -2576,7 +2576,7 @@ pub fn (n: OptionalType) lines() -> Span {
     return s
 }
 
-fn (n: OptionalType) dump(depth: int, sb: mut strbuf) {
+fn (n: OptionalType) dump(depth: int, sb: mut string) {
     sb.push("(OptionalType")
     if let Some(x) = n.elem {
         line(&sb, depth + 1)
@@ -2620,7 +2620,7 @@ pub fn (n: FallibleType) lines() -> Span {
     return s
 }
 
-fn (n: FallibleType) dump(depth: int, sb: mut strbuf) {
+fn (n: FallibleType) dump(depth: int, sb: mut string) {
     sb.push("(FallibleType")
     if let Some(x) = n.elem {
         line(&sb, depth + 1)
@@ -2664,7 +2664,7 @@ pub fn (n: PtrType) lines() -> Span {
     return s
 }
 
-fn (n: PtrType) dump(depth: int, sb: mut strbuf) {
+fn (n: PtrType) dump(depth: int, sb: mut string) {
     sb.push("(PtrType")
     if n.mut_ { sb.push(" Mut=true") }
     if let Some(x) = n.elem {
@@ -2711,7 +2711,7 @@ pub fn (n: Block) lines() -> Span {
     return s
 }
 
-fn (n: Block) dump(depth: int, sb: mut strbuf) {
+fn (n: Block) dump(depth: int, sb: mut string) {
     sb.push("(Block")
     if n.stmts.len() > 0 {
         line(&sb, depth + 1)
@@ -2756,7 +2756,7 @@ pub fn (n: ExprStmt) lines() -> Span {
     return s
 }
 
-fn (n: ExprStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: ExprStmt) dump(depth: int, sb: mut string) {
     sb.push("(ExprStmt")
     if let Some(x) = n.x {
         line(&sb, depth + 1)
@@ -2806,7 +2806,7 @@ pub fn (n: LetStmt) lines() -> Span {
     return s
 }
 
-fn (n: LetStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: LetStmt) dump(depth: int, sb: mut string) {
     sb.push("(LetStmt")
     if n.mutable { sb.push(" Mutable=true") }
     if let Some(x) = n.pattern {
@@ -2864,7 +2864,7 @@ pub fn (n: AssignStmt) lines() -> Span {
     return s
 }
 
-fn (n: AssignStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: AssignStmt) dump(depth: int, sb: mut string) {
     sb.push("(AssignStmt")
     if n.op != Kind.Eof {
         sb.push(" Op=")
@@ -2918,7 +2918,7 @@ pub fn (n: SendStmt) lines() -> Span {
     return s
 }
 
-fn (n: SendStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: SendStmt) dump(depth: int, sb: mut string) {
     sb.push("(SendStmt")
     if let Some(x) = n.chan_ {
         line(&sb, depth + 1)
@@ -2965,7 +2965,7 @@ pub fn (n: ReturnStmt) lines() -> Span {
     return s
 }
 
-fn (n: ReturnStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: ReturnStmt) dump(depth: int, sb: mut string) {
     sb.push("(ReturnStmt")
     if let Some(x) = n.value {
         line(&sb, depth + 1)
@@ -3010,7 +3010,7 @@ pub fn (n: FillStmt) lines() -> Span {
     return s
 }
 
-fn (n: FillStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: FillStmt) dump(depth: int, sb: mut string) {
     sb.push("(FillStmt")
     if n.name.len() > 0 {
         sb.push(" Name=")
@@ -3055,7 +3055,7 @@ pub fn (n: BreakStmt) lines() -> Span {
     return s
 }
 
-fn (n: BreakStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: BreakStmt) dump(depth: int, sb: mut string) {
     sb.push("(BreakStmt")
     if n.label.len() > 0 {
         sb.push(" Label=")
@@ -3095,7 +3095,7 @@ pub fn (n: ContinueStmt) lines() -> Span {
     return s
 }
 
-fn (n: ContinueStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: ContinueStmt) dump(depth: int, sb: mut string) {
     sb.push("(ContinueStmt")
     if n.label.len() > 0 {
         sb.push(" Label=")
@@ -3150,7 +3150,7 @@ pub fn (n: IfStmt) lines() -> Span {
     return s
 }
 
-fn (n: IfStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: IfStmt) dump(depth: int, sb: mut string) {
     sb.push("(IfStmt")
     if let Some(x) = n.let_ {
         line(&sb, depth + 1)
@@ -3223,7 +3223,7 @@ pub fn (n: ForStmt) lines() -> Span {
     return s
 }
 
-fn (n: ForStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: ForStmt) dump(depth: int, sb: mut string) {
     sb.push("(ForStmt")
     if n.attrs.len() > 0 {
         line(&sb, depth + 1)
@@ -3307,7 +3307,7 @@ pub fn (n: WhileStmt) lines() -> Span {
     return s
 }
 
-fn (n: WhileStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: WhileStmt) dump(depth: int, sb: mut string) {
     sb.push("(WhileStmt")
     if n.attrs.len() > 0 {
         line(&sb, depth + 1)
@@ -3383,7 +3383,7 @@ pub fn (n: LoopStmt) lines() -> Span {
     return s
 }
 
-fn (n: LoopStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: LoopStmt) dump(depth: int, sb: mut string) {
     sb.push("(LoopStmt")
     if n.attrs.len() > 0 {
         line(&sb, depth + 1)
@@ -3441,7 +3441,7 @@ pub fn (n: ExitStmt) lines() -> Span {
     return s
 }
 
-fn (n: ExitStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: ExitStmt) dump(depth: int, sb: mut string) {
     sb.push("(ExitStmt")
     if n.on_err { sb.push(" OnErr=true") }
     if let Some(x) = n.stmt {
@@ -3484,7 +3484,7 @@ pub fn (n: DiscardStmt) lines() -> Span {
     return s
 }
 
-fn (n: DiscardStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: DiscardStmt) dump(depth: int, sb: mut string) {
     sb.push("(DiscardStmt")
     if let Some(x) = n.x {
         line(&sb, depth + 1)
@@ -3528,7 +3528,7 @@ pub fn (n: WithBinding) lines() -> Span {
     return s
 }
 
-fn (n: WithBinding) dump(depth: int, sb: mut strbuf) {
+fn (n: WithBinding) dump(depth: int, sb: mut string) {
     sb.push("(WithBinding")
     if n.name.len() > 0 {
         sb.push(" Name=")
@@ -3577,7 +3577,7 @@ pub fn (n: WithStmt) lines() -> Span {
     return s
 }
 
-fn (n: WithStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: WithStmt) dump(depth: int, sb: mut string) {
     sb.push("(WithStmt")
     if n.bindings.len() > 0 {
         line(&sb, depth + 1)
@@ -3629,7 +3629,7 @@ pub fn (n: UnsafeStmt) lines() -> Span {
     return s
 }
 
-fn (n: UnsafeStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: UnsafeStmt) dump(depth: int, sb: mut string) {
     sb.push("(UnsafeStmt")
     if let Some(x) = n.body {
         line(&sb, depth + 1)
@@ -3675,7 +3675,7 @@ pub fn (n: AsmStmt) lines() -> Span {
     return s
 }
 
-fn (n: AsmStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: AsmStmt) dump(depth: int, sb: mut string) {
     sb.push("(AsmStmt")
     if n.blocks.len() > 0 {
         line(&sb, depth + 1)
@@ -3723,7 +3723,7 @@ pub fn (n: AsmBlock) lines() -> Span {
     return s
 }
 
-fn (n: AsmBlock) dump(depth: int, sb: mut strbuf) {
+fn (n: AsmBlock) dump(depth: int, sb: mut string) {
     sb.push("(AsmBlock")
     if n.arch.len() > 0 {
         sb.push(" Arch=")
@@ -3769,7 +3769,7 @@ pub fn (n: AsmWord) lines() -> Span {
     return s
 }
 
-fn (n: AsmWord) dump(depth: int, sb: mut strbuf) {
+fn (n: AsmWord) dump(depth: int, sb: mut string) {
     sb.push("(AsmWord")
     if n.name.len() > 0 {
         sb.push(" Name=")
@@ -3835,7 +3835,7 @@ pub fn (n: AsmItem) lines() -> Span {
     return s
 }
 
-fn (n: AsmItem) dump(depth: int, sb: mut strbuf) {
+fn (n: AsmItem) dump(depth: int, sb: mut string) {
     sb.push("(AsmItem")
     if n.kind != 0 { sb.push(f" Kind={n.kind}") }
     if let Some(x) = n.text {
@@ -3936,7 +3936,7 @@ pub fn (n: SelectCase) lines() -> Span {
     return s
 }
 
-fn (n: SelectCase) dump(depth: int, sb: mut strbuf) {
+fn (n: SelectCase) dump(depth: int, sb: mut string) {
     sb.push("(SelectCase")
     if n.default { sb.push(" Default=true") }
     if let Some(x) = n.bind {
@@ -4002,7 +4002,7 @@ pub fn (n: SelectStmt) lines() -> Span {
     return s
 }
 
-fn (n: SelectStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: SelectStmt) dump(depth: int, sb: mut string) {
     sb.push("(SelectStmt")
     if n.cases.len() > 0 {
         line(&sb, depth + 1)
@@ -4048,7 +4048,7 @@ pub fn (n: Ident) lines() -> Span {
     return s
 }
 
-fn (n: Ident) dump(depth: int, sb: mut strbuf) {
+fn (n: Ident) dump(depth: int, sb: mut string) {
     sb.push("(Ident")
     if n.name.len() > 0 {
         sb.push(" Name=")
@@ -4090,7 +4090,7 @@ pub fn (n: BasicLit) lines() -> Span {
     return s
 }
 
-fn (n: BasicLit) dump(depth: int, sb: mut strbuf) {
+fn (n: BasicLit) dump(depth: int, sb: mut string) {
     sb.push("(BasicLit")
     if n.kind != Kind.Eof {
         sb.push(" Kind=")
@@ -4132,7 +4132,7 @@ pub fn (n: FStringPart) lines() -> Span {
     return s
 }
 
-fn (n: FStringPart) dump(depth: int, sb: mut strbuf) {
+fn (n: FStringPart) dump(depth: int, sb: mut string) {
     sb.push("(FStringPart")
     if n.text.len() > 0 {
         sb.push(" Text=")
@@ -4182,7 +4182,7 @@ pub fn (n: FString) lines() -> Span {
     return s
 }
 
-fn (n: FString) dump(depth: int, sb: mut strbuf) {
+fn (n: FString) dump(depth: int, sb: mut string) {
     sb.push("(FString")
     if n.parts.len() > 0 {
         line(&sb, depth + 1)
@@ -4232,7 +4232,7 @@ pub fn (n: CmdPart) lines() -> Span {
     return s
 }
 
-fn (n: CmdPart) dump(depth: int, sb: mut strbuf) {
+fn (n: CmdPart) dump(depth: int, sb: mut string) {
     sb.push("(CmdPart")
     if n.off != 0 { sb.push(f" Off={n.off}") }
     if n.text.len() > 0 {
@@ -4304,7 +4304,7 @@ pub fn (n: CmdLit) lines() -> Span {
     return s
 }
 
-fn (n: CmdLit) dump(depth: int, sb: mut strbuf) {
+fn (n: CmdLit) dump(depth: int, sb: mut string) {
     sb.push("(CmdLit")
     if let Some(x) = n.recv {
         line(&sb, depth + 1)
@@ -4367,7 +4367,7 @@ pub fn (n: UnaryExpr) lines() -> Span {
     return s
 }
 
-fn (n: UnaryExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: UnaryExpr) dump(depth: int, sb: mut string) {
     sb.push("(UnaryExpr")
     if n.op != Kind.Eof {
         sb.push(" Op=")
@@ -4418,7 +4418,7 @@ pub fn (n: BinaryExpr) lines() -> Span {
     return s
 }
 
-fn (n: BinaryExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: BinaryExpr) dump(depth: int, sb: mut string) {
     sb.push("(BinaryExpr")
     if n.op != Kind.Eof {
         sb.push(" Op=")
@@ -4475,7 +4475,7 @@ pub fn (n: RangeExpr) lines() -> Span {
     return s
 }
 
-fn (n: RangeExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: RangeExpr) dump(depth: int, sb: mut string) {
     sb.push("(RangeExpr")
     if let Some(x) = n.lo {
         line(&sb, depth + 1)
@@ -4522,7 +4522,7 @@ pub fn (n: Arg) lines() -> Span {
     return s
 }
 
-fn (n: Arg) dump(depth: int, sb: mut strbuf) {
+fn (n: Arg) dump(depth: int, sb: mut string) {
     sb.push("(Arg")
     if n.name.len() > 0 {
         sb.push(" Name=")
@@ -4580,7 +4580,7 @@ pub fn (n: CallExpr) lines() -> Span {
     return s
 }
 
-fn (n: CallExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: CallExpr) dump(depth: int, sb: mut string) {
     sb.push("(CallExpr")
     if let Some(x) = n.fun {
         line(&sb, depth + 1)
@@ -4651,7 +4651,7 @@ pub fn (n: IndexExpr) lines() -> Span {
     return s
 }
 
-fn (n: IndexExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: IndexExpr) dump(depth: int, sb: mut string) {
     sb.push("(IndexExpr")
     if let Some(x) = n.x {
         line(&sb, depth + 1)
@@ -4705,7 +4705,7 @@ pub fn (n: SelectorExpr) lines() -> Span {
     return s
 }
 
-fn (n: SelectorExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: SelectorExpr) dump(depth: int, sb: mut string) {
     sb.push("(SelectorExpr")
     if let Some(x) = n.x {
         line(&sb, depth + 1)
@@ -4748,7 +4748,7 @@ pub fn (n: FieldInit) lines() -> Span {
     return s
 }
 
-fn (n: FieldInit) dump(depth: int, sb: mut strbuf) {
+fn (n: FieldInit) dump(depth: int, sb: mut string) {
     sb.push("(FieldInit")
     if n.name.len() > 0 {
         sb.push(" Name=")
@@ -4803,7 +4803,7 @@ pub fn (n: StructLit) lines() -> Span {
     return s
 }
 
-fn (n: StructLit) dump(depth: int, sb: mut strbuf) {
+fn (n: StructLit) dump(depth: int, sb: mut string) {
     sb.push("(StructLit")
     if let Some(x) = n.type {
         line(&sb, depth + 1)
@@ -4863,7 +4863,7 @@ pub fn (n: TupleLit) lines() -> Span {
     return s
 }
 
-fn (n: TupleLit) dump(depth: int, sb: mut strbuf) {
+fn (n: TupleLit) dump(depth: int, sb: mut string) {
     sb.push("(TupleLit")
     if n.elems.len() > 0 {
         line(&sb, depth + 1)
@@ -4917,7 +4917,7 @@ pub fn (n: ArrayLit) lines() -> Span {
     return s
 }
 
-fn (n: ArrayLit) dump(depth: int, sb: mut strbuf) {
+fn (n: ArrayLit) dump(depth: int, sb: mut string) {
     sb.push("(ArrayLit")
     if let Some(x) = n.type {
         line(&sb, depth + 1)
@@ -4986,7 +4986,7 @@ pub fn (n: CollectionLit) lines() -> Span {
     return s
 }
 
-fn (n: CollectionLit) dump(depth: int, sb: mut strbuf) {
+fn (n: CollectionLit) dump(depth: int, sb: mut string) {
     sb.push("(CollectionLit")
     if n.kind != 0 { sb.push(f" Kind={n.kind}") }
     if n.types.len() > 0 {
@@ -5057,7 +5057,7 @@ pub fn (n: ParenExpr) lines() -> Span {
     return s
 }
 
-fn (n: ParenExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: ParenExpr) dump(depth: int, sb: mut string) {
     sb.push("(ParenExpr")
     if let Some(x) = n.x {
         line(&sb, depth + 1)
@@ -5111,7 +5111,7 @@ pub fn (n: FuncLit) lines() -> Span {
     return s
 }
 
-fn (n: FuncLit) dump(depth: int, sb: mut strbuf) {
+fn (n: FuncLit) dump(depth: int, sb: mut string) {
     sb.push("(FuncLit")
     if n.params.len() > 0 {
         line(&sb, depth + 1)
@@ -5171,7 +5171,7 @@ pub fn (n: IfExpr) lines() -> Span {
     return s
 }
 
-fn (n: IfExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: IfExpr) dump(depth: int, sb: mut string) {
     sb.push("(IfExpr")
     if let Some(x) = n.if_ {
         line(&sb, depth + 1)
@@ -5214,7 +5214,7 @@ pub fn (n: MatchArm) lines() -> Span {
     return s
 }
 
-fn (n: MatchArm) dump(depth: int, sb: mut strbuf) {
+fn (n: MatchArm) dump(depth: int, sb: mut string) {
     sb.push("(MatchArm")
     if let Some(x) = n.pattern {
         line(&sb, depth + 1)
@@ -5280,7 +5280,7 @@ pub fn (n: MatchExpr) lines() -> Span {
     return s
 }
 
-fn (n: MatchExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: MatchExpr) dump(depth: int, sb: mut string) {
     sb.push("(MatchExpr")
     if n.own_ { sb.push(" Own=true") }
     if n.mut_ { sb.push(" Mut=true") }
@@ -5337,7 +5337,7 @@ pub fn (n: BlockExpr) lines() -> Span {
     return s
 }
 
-fn (n: BlockExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: BlockExpr) dump(depth: int, sb: mut string) {
     sb.push("(BlockExpr")
     if let Some(x) = n.block {
         line(&sb, depth + 1)
@@ -5380,7 +5380,7 @@ pub fn (n: TryExpr) lines() -> Span {
     return s
 }
 
-fn (n: TryExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: TryExpr) dump(depth: int, sb: mut string) {
     sb.push("(TryExpr")
     if let Some(x) = n.x {
         line(&sb, depth + 1)
@@ -5426,7 +5426,7 @@ pub fn (n: OrExpr) lines() -> Span {
     return s
 }
 
-fn (n: OrExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: OrExpr) dump(depth: int, sb: mut string) {
     sb.push("(OrExpr")
     if let Some(x) = n.x {
         line(&sb, depth + 1)
@@ -5478,7 +5478,7 @@ pub fn (n: ControlExpr) lines() -> Span {
     return s
 }
 
-fn (n: ControlExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: ControlExpr) dump(depth: int, sb: mut string) {
     sb.push("(ControlExpr")
     if n.kind != Kind.Eof {
         sb.push(" Kind=")
@@ -5530,7 +5530,7 @@ pub fn (n: RefExpr) lines() -> Span {
     return s
 }
 
-fn (n: RefExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: RefExpr) dump(depth: int, sb: mut string) {
     sb.push("(RefExpr")
     if n.mut_ { sb.push(" Mut=true") }
     if let Some(x) = n.x {
@@ -5573,7 +5573,7 @@ pub fn (n: WeakExpr) lines() -> Span {
     return s
 }
 
-fn (n: WeakExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: WeakExpr) dump(depth: int, sb: mut string) {
     sb.push("(WeakExpr")
     if let Some(x) = n.x {
         line(&sb, depth + 1)
@@ -5618,7 +5618,7 @@ pub fn (n: ChanExpr) lines() -> Span {
     return s
 }
 
-fn (n: ChanExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: ChanExpr) dump(depth: int, sb: mut string) {
     sb.push("(ChanExpr")
     if let Some(x) = n.elem {
         line(&sb, depth + 1)
@@ -5664,7 +5664,7 @@ pub fn (n: TypeExpr) lines() -> Span {
     return s
 }
 
-fn (n: TypeExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: TypeExpr) dump(depth: int, sb: mut string) {
     sb.push("(TypeExpr")
     if let Some(x) = n.t {
         line(&sb, depth + 1)
@@ -5703,7 +5703,7 @@ pub fn (n: WildcardPat) lines() -> Span {
     return s
 }
 
-fn (n: WildcardPat) dump(depth: int, sb: mut strbuf) {
+fn (n: WildcardPat) dump(depth: int, sb: mut string) {
     sb.push("(WildcardPat")
     sb.push(")")
 }
@@ -5741,7 +5741,7 @@ pub fn (n: TypePat) lines() -> Span {
     return s
 }
 
-fn (n: TypePat) dump(depth: int, sb: mut strbuf) {
+fn (n: TypePat) dump(depth: int, sb: mut string) {
     sb.push("(TypePat")
     if n.types.len() > 0 {
         line(&sb, depth + 1)
@@ -5789,7 +5789,7 @@ pub fn (n: BorrowType) lines() -> Span {
     return s
 }
 
-fn (n: BorrowType) dump(depth: int, sb: mut strbuf) {
+fn (n: BorrowType) dump(depth: int, sb: mut string) {
     sb.push("(BorrowType")
     if let Some(x) = n.elem {
         line(&sb, depth + 1)
@@ -5834,7 +5834,7 @@ pub fn (n: BoundSet) lines() -> Span {
     return s
 }
 
-fn (n: BoundSet) dump(depth: int, sb: mut strbuf) {
+fn (n: BoundSet) dump(depth: int, sb: mut string) {
     sb.push("(BoundSet")
     if n.alts.len() > 0 {
         line(&sb, depth + 1)
@@ -5890,7 +5890,7 @@ pub fn (n: BoundParam) lines() -> Span {
     return s
 }
 
-fn (n: BoundParam) dump(depth: int, sb: mut strbuf) {
+fn (n: BoundParam) dump(depth: int, sb: mut string) {
     sb.push("(BoundParam")
     if n.name.len() > 0 {
         sb.push(" Name=")
@@ -5940,7 +5940,7 @@ pub fn (n: BindPat) lines() -> Span {
     return s
 }
 
-fn (n: BindPat) dump(depth: int, sb: mut strbuf) {
+fn (n: BindPat) dump(depth: int, sb: mut string) {
     sb.push("(BindPat")
     if n.name.len() > 0 {
         sb.push(" Name=")
@@ -5983,7 +5983,7 @@ pub fn (n: LitPat) lines() -> Span {
     return s
 }
 
-fn (n: LitPat) dump(depth: int, sb: mut strbuf) {
+fn (n: LitPat) dump(depth: int, sb: mut string) {
     sb.push("(LitPat")
     if let Some(x) = n.lit {
         line(&sb, depth + 1)
@@ -6031,7 +6031,7 @@ pub fn (n: RangePat) lines() -> Span {
     return s
 }
 
-fn (n: RangePat) dump(depth: int, sb: mut strbuf) {
+fn (n: RangePat) dump(depth: int, sb: mut string) {
     sb.push("(RangePat")
     if let Some(x) = n.lo {
         line(&sb, depth + 1)
@@ -6082,7 +6082,7 @@ pub fn (n: TuplePat) lines() -> Span {
     return s
 }
 
-fn (n: TuplePat) dump(depth: int, sb: mut strbuf) {
+fn (n: TuplePat) dump(depth: int, sb: mut string) {
     sb.push("(TuplePat")
     if n.elems.len() > 0 {
         line(&sb, depth + 1)
@@ -6138,7 +6138,7 @@ pub fn (n: VariantPat) lines() -> Span {
     return s
 }
 
-fn (n: VariantPat) dump(depth: int, sb: mut strbuf) {
+fn (n: VariantPat) dump(depth: int, sb: mut string) {
     sb.push("(VariantPat")
     if n.path.len() > 0 {
         line(&sb, depth + 1)
@@ -6201,7 +6201,7 @@ pub fn (n: StructPat) lines() -> Span {
     return s
 }
 
-fn (n: StructPat) dump(depth: int, sb: mut strbuf) {
+fn (n: StructPat) dump(depth: int, sb: mut string) {
     sb.push("(StructPat")
     if n.path.len() > 0 {
         line(&sb, depth + 1)
@@ -6256,7 +6256,7 @@ pub fn (n: FieldPat) lines() -> Span {
     return s
 }
 
-fn (n: FieldPat) dump(depth: int, sb: mut strbuf) {
+fn (n: FieldPat) dump(depth: int, sb: mut string) {
     sb.push("(FieldPat")
     if n.name.len() > 0 {
         sb.push(" Name=")
@@ -6302,7 +6302,7 @@ pub fn (n: OrPat) lines() -> Span {
     return s
 }
 
-fn (n: OrPat) dump(depth: int, sb: mut strbuf) {
+fn (n: OrPat) dump(depth: int, sb: mut string) {
     sb.push("(OrPat")
     if n.alts.len() > 0 {
         line(&sb, depth + 1)
@@ -6351,7 +6351,7 @@ pub fn (n: AtPat) lines() -> Span {
     return s
 }
 
-fn (n: AtPat) dump(depth: int, sb: mut strbuf) {
+fn (n: AtPat) dump(depth: int, sb: mut string) {
     sb.push("(AtPat")
     if let Some(x) = n.bind {
         line(&sb, depth + 1)
@@ -6377,7 +6377,7 @@ fn (s: mut Span) see(line: int) {
     if line > 0 && (s.first == 0 || line < s.first) { s.first = line }
 }
 
-fn line(sb: mut strbuf, depth: int) {
+fn line(sb: mut string, depth: int) {
     sb.push("\n")
     sb.push(strings.repeat("  ", depth as size))
 }
@@ -6385,8 +6385,8 @@ fn line(sb: mut strbuf, depth: int) {
 /// The tree of f as ast.Fprint prints it, the final newline included:
 /// what deox parse prints.
 pub fn dump_file(f: File) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     f.dump(0, &sb)
     sb.push("\n")
-    return sb.into_string()
+    return sb
 }

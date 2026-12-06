@@ -196,9 +196,9 @@ fn main() {
 		"crypto/mlkem": `import "crypto/mlkem"
 fn main() {
     let dk = mlkem.decapsulation_key768("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") or panic("seed")
-    let mut ct = strbuf()
+    let mut ct = ""
     for i in 0..1088 as size { ct.push_byte(u8.truncate(i)) }
-    discard dk.decapsulate(ct.into_string()) or panic("decapsulate")
+    discard dk.decapsulate(ct) or panic("decapsulate")
 }
 `,
 	}

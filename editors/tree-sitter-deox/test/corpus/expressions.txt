@@ -509,6 +509,7 @@ fn main() {
     let e = []{"a", "b"}
     let f = []{"a": 1}
     let g = [[]u8][]
+    let h = [*mut Device][]
 }
 
 ---
@@ -576,5 +577,12 @@ fn main() {
         (collection_literal
           (collection_types
             (slice_type
+              (type_identifier)))
+          (list_elements)))
+      (let_declaration
+        (binding_pattern)
+        (collection_literal
+          (collection_types
+            (pointer_type
               (type_identifier)))
           (list_elements))))))

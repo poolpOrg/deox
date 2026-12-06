@@ -940,6 +940,9 @@ dx_size dx_box_live(void) {
 	return n < 0 ? 0 : (dx_size)n;
 }
 
+/* The core's cells of recursive values keep their release list per
+ * thread here (deox_core.c, dx_cell_release). */
+#define DX_CELL_TLS __thread
 #include "deox_core.c"
 
 /* Floats are formatted by the C library, which the core has none of,

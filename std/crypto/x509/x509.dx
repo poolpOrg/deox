@@ -464,7 +464,7 @@ fn one_sequence(der: string) -> bool {
     }
 }
 
-fn load(der: string) -> Result[Cert, Error] {
+fn load(der: string) -> Cert! {
     if !one_sequence(der) { return Err(Encoding(what: "a certificate", detail: "")) }
     unsafe {
         let mut p = ffi.string_data(der)
@@ -552,7 +552,7 @@ fn has_zero(s: string) -> bool {
     return false
 }
 
-fn build_name(attributes: List[Attribute]) -> Result[NameHandle, Error] {
+fn build_name(attributes: List[Attribute]) -> NameHandle! {
     unsafe {
         let name = NameHandle{ raw: X509_NAME_new() }
         if name.raw == nil { return Err(library("out of memory")) }
@@ -584,7 +584,7 @@ fn ip_text(raw: string) -> string {
     return sb
 }
 
-fn ipv4_bytes(text: string) -> Option[string] {
+fn ipv4_bytes(text: string) -> string? {
     let parts = strings.split(text, ".")
     if parts.len() != 4 { return None }
     let mut sb = ""
@@ -601,7 +601,7 @@ fn ipv4_bytes(text: string) -> Option[string] {
 }
 
 // The groups of one side of a "::", or of a whole address.
-fn ipv6_groups(text: string) -> Option[List[int]] {
+fn ipv6_groups(text: string) -> List[int]? {
     let mut out = List[int]()
     if text.len() == 0 { return Some(out) }
     for g in strings.split(text, ":") {
@@ -613,7 +613,7 @@ fn ipv6_groups(text: string) -> Option[List[int]] {
 
 /// The bytes of an IP address from its text: 4 for "192.0.2.1", 16
 /// for "2001:db8::1". None when the text is not an address.
-pub fn ip_bytes(text: string) -> Option[string] {
+pub fn ip_bytes(text: string) -> string? {
     if !strings.contains(text, ":") { return ipv4_bytes(text) }
     for i in 0..text.len() {
         let b = text[i]
@@ -777,7 +777,7 @@ let ext_key_usage_bits: [7]u32 = [0x1, 0x2, 0x4, 0x8, 0x20, 0x40, 0x100]
 
 /// The certificate of DER: exactly one certificate, with nothing
 /// after it.
-pub fn parse(der: string) -> Result[Certificate, Error] {
+pub fn parse(der: string) -> Certificate! {
     let cert = load(der)?
     unsafe {
         let x = cert.raw
@@ -854,7 +854,7 @@ pub fn parse(der: string) -> Result[Certificate, Error] {
 /// Every certificate of a PEM text, in order: its CERTIFICATE blocks.
 /// Blocks of other kinds, a key for instance, are passed over; a text
 /// without a certificate is an error.
-pub fn parse_pem_all(text: string) -> Result[List[Certificate], Error] {
+pub fn parse_pem_all(text: string) -> List[Certificate]! {
     let mut out = List[Certificate]()
     for b in pem.decode_all(text)? {
         if b.label == "CERTIFICATE" { out.push(parse(b.data)?) }
@@ -864,7 +864,7 @@ pub fn parse_pem_all(text: string) -> Result[List[Certificate], Error] {
 }
 
 /// The first certificate of a PEM text.
-pub fn parse_pem(text: string) -> Result[Certificate, Error] {
+pub fn parse_pem(text: string) -> Certificate! {
     let der = pem.find(text, "CERTIFICATE")? or return Err(Encoding(what: "a PEM certificate", detail: "no CERTIFICATE block"))
     return parse(der)
 }
@@ -895,7 +895,7 @@ pub fn (c: Certificate) public_key_der() -> string {
     return c.spki.copy()
 }
 
-fn typed_key(spki: string) -> Result[PublicKey, Error] {
+fn typed_key(spki: string) -> PublicKey! {
     let parts = pkey.spki(spki) or return Err(Encoding(what: "a SubjectPublicKeyInfo", detail: ""))
     match parts.kind() {
         Ed25519      => {
@@ -915,7 +915,7 @@ fn typed_key(spki: string) -> Result[PublicKey, Error] {
 /// The public key, as a key of the package of its algorithm. A key of
 /// another algorithm is the error `Key`; `public_key_der` still has
 /// its bytes.
-pub fn (c: Certificate) public_key() -> Result[PublicKey, Error] {
+pub fn (c: Certificate) public_key() -> PublicKey! {
     return typed_key(c.spki)
 }
 
@@ -968,7 +968,7 @@ pub fn (p: mut Pool) add(cert: Certificate) {
 
 /// Adds every certificate of a PEM text, and says how many there
 /// were.
-pub fn (p: mut Pool) add_pem(text: string) -> Result[size, Error] {
+pub fn (p: mut Pool) add_pem(text: string) -> size! {
     let all = parse_pem_all(text)?
     for c in all { p.certs.push(c.raw.copy()) }
     return Ok(all.len())
@@ -1029,7 +1029,7 @@ fn verdict(code: int) -> Error {
 /// allowed to issue, the usage allowed, and the name matched. Ok when
 /// all of it holds; otherwise the error says which part did not.
 /// Revocation is not checked.
-pub fn (c: Certificate) verify(options: VerifyOptions) -> Result[(), Error] {
+pub fn (c: Certificate) verify(options: VerifyOptions) -> ()! {
     if has_zero(options.name) { return Err(Input(what: "a name with a zero byte")) }
     let leaf = load(c.raw)?
     unsafe {
@@ -1152,7 +1152,7 @@ pub fn template_at(common_name: string, days: int, now: int) -> Template {
 }
 
 /// The key of an Ed25519 seed, to sign certificates with.
-pub fn ed25519_key(seed: string) -> Result[pkey.Key, Error] {
+pub fn ed25519_key(seed: string) -> pkey.Key! {
     let der = match ed25519.private_der(seed) {
         Ok(d)  => d
         Err(e) => return Err(Input(what: e.message()))
@@ -1161,7 +1161,7 @@ pub fn ed25519_key(seed: string) -> Result[pkey.Key, Error] {
 }
 
 /// The key of an Ed448 seed, to sign certificates with.
-pub fn ed448_key(seed: string) -> Result[pkey.Key, Error] {
+pub fn ed448_key(seed: string) -> pkey.Key! {
     let der = match ed448.private_der(seed) {
         Ok(d)  => d
         Err(e) => return Err(Input(what: e.message()))
@@ -1186,7 +1186,7 @@ fn ia5(s: string) -> bool {
 }
 
 // The subjectAltName of a template, or None when it names nothing.
-fn alt_names_extension(t: Template) -> Result[Option[Extension], Error] {
+fn alt_names_extension(t: Template) -> Extension?! {
     let mut body = ""
     for e in t.email_addresses {
         if !ia5(e) { return Err(Input(what: f"{e} cannot be an e-mail address in a certificate")) }
@@ -1210,7 +1210,7 @@ fn alt_names_extension(t: Template) -> Result[Option[Extension], Error] {
 }
 
 // The extensions of a template that do not depend on keys.
-fn usage_extensions(t: Template) -> Result[List[Extension], Error] {
+fn usage_extensions(t: Template) -> List[Extension]! {
     let mut out = List[Extension]()
     let mut constraints = ""
     if t.is_ca {
@@ -1269,7 +1269,7 @@ fn usage_extensions(t: Template) -> Result[List[Extension], Error] {
     return Ok(out)
 }
 
-fn make_extension(e: Extension) -> Result[Ext, Error] {
+fn make_extension(e: Extension) -> Ext! {
     unsafe {
         let octets = Octets{ raw: ASN1_OCTET_STRING_new() }
         if octets.raw == nil { return Err(library("out of memory")) }
@@ -1284,7 +1284,7 @@ fn make_extension(e: Extension) -> Result[Ext, Error] {
 
 // The hash a key signs certificates with, or "" for a key that brings
 // its own.
-fn signing_hash(key: pkey.Key) -> Result[string, Error] {
+fn signing_hash(key: pkey.Key) -> string! {
     if !key.is_private() { return Err(Input(what: "signing takes a private key")) }
     match key.kind()? {
         Rsa     => return Ok("sha256")
@@ -1301,7 +1301,7 @@ fn signing_hash(key: pkey.Key) -> Result[string, Error] {
     }
 }
 
-fn digest_of(name: string) -> Result[*EVP_MD, Error] {
+fn digest_of(name: string) -> *EVP_MD! {
     unsafe {
         if name.len() == 0 { return Ok(nil) }
         let md = EVP_get_digestbyname(ffi.to_cstring(name).ptr())
@@ -1312,7 +1312,7 @@ fn digest_of(name: string) -> Result[*EVP_MD, Error] {
 
 // The key identifier RFC 5280 §4.2.1.2 suggests: the SHA-1 of the
 // subjectPublicKey.
-fn key_id(spki: string) -> Result[string, Error] {
+fn key_id(spki: string) -> string! {
     let parts = pkey.spki(spki) or return Err(Encoding(what: "a SubjectPublicKeyInfo", detail: ""))
     return Ok(sha1.sum(parts.key))
 }
@@ -1331,7 +1331,7 @@ fn issuer_of(c: Certificate) -> Issuer {
 
 // Builds and signs a certificate. `issuer` is the issuer's
 // certificate, or None for a self-signed one.
-fn issue(t: Template, subject: List[Attribute], alt: Option[Extension], public: pkey.Key, issuer: Option[Issuer], issuer_key: pkey.Key) -> Result[Certificate, Error] {
+fn issue(t: Template, subject: List[Attribute], alt: Extension?, public: pkey.Key, issuer: Issuer?, issuer_key: pkey.Key) -> Certificate! {
     let hash = signing_hash(issuer_key)?
     let md = digest_of(hash)?
     let spki = public.public_der()?
@@ -1400,14 +1400,14 @@ fn issue(t: Template, subject: List[Attribute], alt: Option[Extension], public: 
 /// A certificate for the template, signed with its own key: a root of
 /// a private authority when the template says CA, a certificate to pin
 /// or to test with otherwise.
-pub fn self_signed(t: Template, key: pkey.Key) -> Result[Certificate, Error] {
+pub fn self_signed(t: Template, key: pkey.Key) -> Certificate! {
     return issue(t, t.subject, alt_names_extension(t)?, key, None, key)
 }
 
 /// A certificate for the template and the subject's public key, signed
 /// by an issuer: its certificate, which must be an authority's, and
 /// the private key that goes with it.
-pub fn sign(t: Template, public: pkey.Key, issuer: Certificate, issuer_key: pkey.Key) -> Result[Certificate, Error] {
+pub fn sign(t: Template, public: pkey.Key, issuer: Certificate, issuer_key: pkey.Key) -> Certificate! {
     return issue(t, t.subject, alt_names_extension(t)?, public, Some(issuer_of(issuer)), issuer_key)
 }
 
@@ -1433,7 +1433,7 @@ pub struct Request {
     raw: string
 }
 
-fn request_der(req: *mut X509_REQ) -> Result[string, Error] {
+fn request_der(req: *mut X509_REQ) -> string! {
     unsafe {
         let n = i2d_X509_REQ(req, nil)
         if n <= 0 as ffi.c_int { return Err(library("encoding the request")) }
@@ -1447,7 +1447,7 @@ fn request_der(req: *mut X509_REQ) -> Result[string, Error] {
 
 /// The request of DER. Its signature is checked against the key it
 /// carries; a request that fails is `BadSignature`.
-pub fn parse_request(der: string) -> Result[Request, Error] {
+pub fn parse_request(der: string) -> Request! {
     if !one_sequence(der) { return Err(Encoding(what: "a certificate request", detail: "")) }
     unsafe {
         let mut p = ffi.string_data(der)
@@ -1489,7 +1489,7 @@ pub fn parse_request(der: string) -> Result[Request, Error] {
 }
 
 /// The request of a PEM text: its first "CERTIFICATE REQUEST" block.
-pub fn parse_request_pem(text: string) -> Result[Request, Error] {
+pub fn parse_request_pem(text: string) -> Request! {
     let der = pem.find(text, "CERTIFICATE REQUEST")? or return Err(Encoding(what: "a PEM certificate request", detail: "no CERTIFICATE REQUEST block"))
     return parse_request(der)
 }
@@ -1497,7 +1497,7 @@ pub fn parse_request_pem(text: string) -> Result[Request, Error] {
 /// A request for the subject and the names of the template, carrying
 /// the public half of the key and signed with it. The other fields of
 /// the template are for whoever signs.
-pub fn request(t: Template, key: pkey.Key) -> Result[Request, Error] {
+pub fn request(t: Template, key: pkey.Key) -> Request! {
     let md = digest_of(signing_hash(key)?)?
     let name = build_name(t.subject)?
     let alt = alt_names_extension(t)?
@@ -1532,7 +1532,7 @@ pub fn (r: Request) pem() -> string {
 }
 
 /// The public key the request asks a certificate for.
-pub fn (r: Request) public_key() -> Result[PublicKey, Error] {
+pub fn (r: Request) public_key() -> PublicKey! {
     return typed_key(r.spki)
 }
 

@@ -4567,6 +4567,10 @@
                     {
                       "type": "SYMBOL",
                       "name": "function_type"
+                    },
+                    {
+                      "type": "SYMBOL",
+                      "name": "pointer_type"
                     }
                   ]
                 },
@@ -4601,6 +4605,10 @@
                           {
                             "type": "SYMBOL",
                             "name": "function_type"
+                          },
+                          {
+                            "type": "SYMBOL",
+                            "name": "pointer_type"
                           }
                         ]
                       }

@@ -16,13 +16,13 @@ struct Pair {
 
 fn words() -> List[string] {
     let mut out = List[string]()
-    let mut b = strbuf()
+    let mut b = ""
     for i in 0..5 {
         b.push(f"w{i}")
         b.push_byte('-')
         b.truncate(b.len() - 1)
-        out.push(b.into_string())
-        b = strbuf()
+        out.push(b)
+        b = ""
     }
     out.push("end" + "!")
     return out

@@ -532,7 +532,7 @@ fn mistyped(why: string) -> Error {
 
 // The type of a result that may be either of a and b: the same type,
 // or a Dec of the larger scale when one is an I64.
-fn unify(a: Type, b: Type) -> Option[Type] {
+fn unify(a: Type, b: Type) -> Type? {
     return match (a, b) {
         (Dec(x), Dec(y)) => Some(Type.Dec(scale: if x > y { x } else { y }))
         (Dec(x), I64)    => Some(Type.Dec(scale: x))
@@ -562,7 +562,7 @@ fn cast_hint(a: Expr, ta: Type, b: Expr, tb: Type) -> string {
     return "cast one side with cast_i64, cast_f64, cast_dec or cast_str so that both have one type"
 }
 
-fn (e: Expr) kind_in(f: Frame) -> Result[Type, Error] {
+fn (e: Expr) kind_in(f: Frame) -> Type! {
     return match e.n {
         Col(name)             => {
             let i = f.index_of(name) or return Err(f.no_column(name))
@@ -650,7 +650,7 @@ fn (e: Expr) kind_in(f: Frame) -> Result[Type, Error] {
     }
 }
 
-fn bin_kind(e: Expr, op: Op, a: Expr, b: Expr, ta: Type, tb: Type) -> Result[Type, Error] {
+fn bin_kind(e: Expr, op: Op, a: Expr, b: Expr, ta: Type, tb: Type) -> Type! {
     let sym = op.symbol()
     match op {
         And | Or => {
@@ -689,7 +689,7 @@ fn bin_kind(e: Expr, op: Op, a: Expr, b: Expr, ta: Type, tb: Type) -> Result[Typ
 
 // The values of the expression over the frame's rows, as a column named
 // by output_name. kind_in has accepted the expression.
-fn (e: Expr) eval(f: Frame) -> Result[Column, Error] {
+fn (e: Expr) eval(f: Frame) -> Column! {
     let name = e.output_name()
     let kind = e.kind_in(f)?
     let n = f.height
@@ -799,7 +799,7 @@ fn (e: Expr) eval(f: Frame) -> Result[Column, Error] {
 }
 
 // The value of a Dec or I64 column at row i as a Decimal.
-fn (c: Column) dec_at(i: size, name: string) -> Result[decimal.Decimal, Error] {
+fn (c: Column) dec_at(i: size, name: string) -> decimal.Decimal! {
     return match c.kind {
         Dec(_) => c.dval(i)
         _      => Ok(decimal.from_i64(c.ival(i)))
@@ -808,7 +808,7 @@ fn (c: Column) dec_at(i: size, name: string) -> Result[decimal.Decimal, Error] {
 
 // Pushes the value of c at row i, null or not, as a value of type t:
 // c's own type, or an I64 into a Dec.
-fn (b: mut Builder) push_as(c: Column, i: size, t: Type, name: string) -> Result[(), Error] {
+fn (b: mut Builder) push_as(c: Column, i: size, t: Type, name: string) -> ()! {
     let ok = !c.null(i)
     match t {
         Dec(s) => {
@@ -852,7 +852,7 @@ fn three_way(less: bool, equal: bool) -> int {
     return if less { -1 } else if equal { 0 } else { 1 }
 }
 
-fn binary(op: Op, a: Column, b: Column, kind: Type, name: string, n: size) -> Result[Column, Error] {
+fn binary(op: Op, a: Column, b: Column, kind: Type, name: string, n: size) -> Column! {
     let mut out = builder()
     match op {
         And | Or => {
@@ -932,7 +932,7 @@ fn binary(op: Op, a: Column, b: Column, kind: Type, name: string, n: size) -> Re
     return Ok(column_of(name, kind, buf, valid, n, nulls))
 }
 
-fn int_op(op: Op, x: i64, y: i64, name: string, row: size) -> Result[i64, Error] {
+fn int_op(op: Op, x: i64, y: i64, name: string, row: size) -> i64! {
     let r = match op {
         Add => i64.checked_add(x, y)
         Sub => i64.checked_sub(x, y)
@@ -948,7 +948,7 @@ fn int_op(op: Op, x: i64, y: i64, name: string, row: size) -> Result[i64, Error]
     }
 }
 
-fn negate(c: Column, kind: Type, name: string, n: size) -> Result[Column, Error] {
+fn negate(c: Column, kind: Type, name: string, n: size) -> Column! {
     let mut out = builder()
     for i in 0..n {
         let ok = !c.null(i)
@@ -965,7 +965,7 @@ fn negate(c: Column, kind: Type, name: string, n: size) -> Result[Column, Error]
     return Ok(out.finish(name, kind))
 }
 
-fn absolute(c: Column, kind: Type, name: string, n: size) -> Result[Column, Error] {
+fn absolute(c: Column, kind: Type, name: string, n: size) -> Column! {
     let mut out = builder()
     for i in 0..n {
         let ok = !c.null(i)
@@ -985,7 +985,7 @@ fn absolute(c: Column, kind: Type, name: string, n: size) -> Result[Column, Erro
     return Ok(out.finish(name, kind))
 }
 
-fn cast_i64(c: Column, name: string, n: size) -> Result[Column, Error] {
+fn cast_i64(c: Column, name: string, n: size) -> Column! {
     let mut out = builder()
     for i in 0..n {
         let ok = !c.null(i)
@@ -1008,7 +1008,7 @@ fn cast_i64(c: Column, name: string, n: size) -> Result[Column, Error] {
     return Ok(out.finish(name, Type.I64))
 }
 
-fn to_dec(c: Column, scale: u32, mode: decimal.Rounding, name: string, n: size) -> Result[Column, Error] {
+fn to_dec(c: Column, scale: u32, mode: decimal.Rounding, name: string, n: size) -> Column! {
     let mut out = builder()
     for i in 0..n {
         if c.null(i) {
@@ -1027,7 +1027,7 @@ fn to_dec(c: Column, scale: u32, mode: decimal.Rounding, name: string, n: size) 
 
 /// The frame with the values of e as the column name: in the place of
 /// the column of that name if there is one, after the others if not.
-pub fn (f: Frame) with_column(name: string, e: Expr) -> Result[Frame, Error] {
+pub fn (f: Frame) with_column(name: string, e: Expr) -> Frame! {
     let c = e.eval(f)?.named(name)
     let mut cols = List[Column]()
     let mut put = false
@@ -1045,7 +1045,7 @@ pub fn (f: Frame) with_column(name: string, e: Expr) -> Result[Frame, Error] {
 
 /// A frame of one column for each expression, named by its
 /// output_name; select is a keyword, and pick takes names.
-pub fn (f: Frame) project(exprs: []Expr) -> Result[Frame, Error] {
+pub fn (f: Frame) project(exprs: []Expr) -> Frame! {
     let mut names = List[string]()
     for e in exprs {
         discard e.kind_in(f)?
@@ -1061,7 +1061,7 @@ pub fn (f: Frame) project(exprs: []Expr) -> Result[Frame, Error] {
 }
 
 /// The rows where mask is true; a null is not true.
-pub fn (f: Frame) filter(mask: Expr) -> Result[Frame, Error] {
+pub fn (f: Frame) filter(mask: Expr) -> Frame! {
     let t = mask.kind_in(f)?
     if !same_kind(t, Bool) { return Err(mistyped(f"filter of {t.name()} {mask}; filter takes a bool mask, as {mask.receiver()}.gt(...) gives")) }
     let m = mask.eval(f)?

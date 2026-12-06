@@ -303,7 +303,7 @@ fn (s: Server) encode_toml(out: mut toml.Writer) { toml.encode_to(s, &out) }
 fn Server.decode_toml(v: toml.Value) -> Result[Server, toml.Error] { return toml.from_value(v) }
 ```
 
-TOML's encoder takes a `Writer` and not a strbuf, because a nested
+TOML's encoder takes a `Writer` and not a string to push to, because a nested
 table's text goes after its parent's scalars, under a header that
 names its path, and the Writer knows that path.
 

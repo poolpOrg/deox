@@ -126,7 +126,7 @@ fn run_chacha20(x: bool, key: string, nonce: string, counter: string, data: stri
         Ok(c)  => c
         Err(_) => return Err("the one-shot form took the key and the streaming form did not")
     }
-    let mut pieces = strbuf()
+    let mut pieces = ""
     let mut at: size = 0
     let mut step: size = 1
     while at < data.len() {
@@ -138,7 +138,7 @@ fn run_chacha20(x: bool, key: string, nonce: string, counter: string, data: stri
         at = end
         step = next_step(step)
     }
-    if pieces.into_string() != whole { return Err("ChaCha20 in pieces gave another output") }
+    if pieces != whole { return Err("ChaCha20 in pieces gave another output") }
     return Ok(f"ok {hex.encode(whole)}")
 }
 
@@ -207,7 +207,7 @@ fn main() {
             os.exit(1)
         }
     }
-    let mut out = strbuf()
+    let mut out = ""
     for line in strings.split(input, "\n") {
         if line == "" { continue }
         match run(line) {
@@ -221,7 +221,7 @@ fn main() {
             }
         }
     }
-    match os.stdout().write(out.into_string()) {
+    match os.stdout().write(out) {
         Ok(_)  => { }
         Err(e) => {
             eprint(f"crypt: {e.message()}")

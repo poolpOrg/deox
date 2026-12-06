@@ -5,13 +5,13 @@ fn (b: Bad) message() -> string { return b.msg.copy() }
 let digits = "0123456789abcdef"
 
 pub fn encode(data: string) -> string {
-    let mut b = strbuf()
+    let mut b = ""
     for i in 0..data.len() {
         let c = data[i]
         b.push_byte(digits[(c >> 4) as size])
         b.push_byte(digits[(c & 15) as size])
     }
-    return b.into_string()
+    return b
 }
 
 fn value(c: u8) -> Option[u8] {
@@ -22,15 +22,15 @@ fn value(c: u8) -> Option[u8] {
 }
 
 fn digit_at(text: string, i: size) -> Result[u8, Error] {
-    let mut b = strbuf()
+    let mut b = ""
     b.push_byte(text[i])
-    let v = value(text[i]) or return Err(Bad{ msg: f"invalid digit '{b.into_string()}' at {i}" })
+    let v = value(text[i]) or return Err(Bad{ msg: f"invalid digit '{b}' at {i}" })
     return Ok(v)
 }
 
 pub fn decode(text: string) -> Result[string, Error] {
     if text.len() % 2 != 0 { return Err(Bad{ msg: "odd length" }) }
-    let mut b = strbuf()
+    let mut b = ""
     let mut i: size = 0
     while i < text.len() {
         let hi = digit_at(text, i)?
@@ -38,5 +38,5 @@ pub fn decode(text: string) -> Result[string, Error] {
         b.push_byte(hi << 4 | lo)
         i += 2
     }
-    return Ok(b.into_string())
+    return Ok(b)
 }

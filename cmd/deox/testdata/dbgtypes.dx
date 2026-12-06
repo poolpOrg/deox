@@ -60,7 +60,7 @@ fn parse(text: string, limit: int) -> Result[int, string] {
 fn values() -> int {
     let s = "héllo\n\"q\""
     let empty = ""
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push("ab")
     sb.push_byte('c')
     let mut xs = List[int]()

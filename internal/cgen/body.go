@@ -768,7 +768,8 @@ func (g *Gen) bindPattern(p ast.Pattern, t types.Type, path string, owned bool) 
 		}
 	case *ast.StructPat:
 		for _, f := range p.Fields {
-			g.bindPattern(f.Pat, g.structFieldType(t, f.Name), path+"."+fieldC(f.Name), owned)
+			ft := g.structFieldType(t, f.Name)
+			g.bindPattern(f.Pat, ft, g.boxedBindPath(f.Pat, g.subst(t), ft, path+"."+fieldC(f.Name), owned), owned)
 		}
 	case *ast.VariantPat:
 		vi := g.info.Patterns[p]
@@ -784,7 +785,8 @@ func (g *Gen) bindPattern(p ast.Pattern, t types.Type, path string, owned bool) 
 		}
 		fields := en.Underlying().(*types.Enum).Variants[vi.Variant.Index].Fields
 		for i, a := range p.Args {
-			g.bindPattern(a, fields[i].Type, fmt.Sprintf("%s.u.%s.%s", path, variantC(vi.Variant.Name), fieldName(fields[i], i)), owned)
+			ft := g.subst(fields[i].Type)
+			g.bindPattern(a, ft, g.boxedBindPath(a, en, ft, fmt.Sprintf("%s.u.%s.%s", path, variantC(vi.Variant.Name), fieldName(fields[i], i)), owned), owned)
 		}
 	case *ast.LitPat, *ast.RangePat, *ast.OrPat:
 		// Nothing to bind, so nothing takes an owned value.
@@ -1721,14 +1723,14 @@ func (g *Gen) genPlace(e ast.Expr) string {
 			if _, held := g.info.XlBorrow[x].(checker.XlOp); held && !reading {
 				// Passed by & and counted for the call, which checks
 				// the box when it takes it (xlExclBegin).
-				return fmt.Sprintf("%s->val.%s", h, selFieldC(x, sel.Field))
+				return g.boxSel(sel, fmt.Sprintf("%s->val.%s", h, selFieldC(x, sel.Field)), !reading)
 			}
 			if r, ok := ht.(*types.Ref); ok && r.Mut && !reading {
 				// A place to change: the box may hold the borrows the
 				// checker counted, and no other.
-				return fmt.Sprintf("(*({ %s h_ = %s; dx_xl_check_n(&h_->hdr, %d); &h_->val.%s; }))", g.cType(ht), h, g.info.XlHeld[x], selFieldC(x, sel.Field))
+				return g.boxSel(sel, fmt.Sprintf("(*({ %s h_ = %s; dx_xl_check_n(&h_->hdr, %d); &h_->val.%s; }))", g.cType(ht), h, g.info.XlHeld[x], selFieldC(x, sel.Field)), true)
 			}
-			return fmt.Sprintf("%s->val.%s", h, selFieldC(x, sel.Field))
+			return g.boxSel(sel, fmt.Sprintf("%s->val.%s", h, selFieldC(x, sel.Field)), !reading)
 		}
 		var base string
 		if g.isPlace(x.X) || g.throughHandle(x.X) {
@@ -1736,7 +1738,9 @@ func (g *Gen) genPlace(e ast.Expr) string {
 		} else {
 			base = g.genExpr(x.X, false)
 		}
-		return fmt.Sprintf("%s.%s", base, selFieldC(x, sel.Field))
+		// A boxed field's cell is made unique before it is changed
+		// (boxed.go); read, it is looked through.
+		return g.boxSel(sel, fmt.Sprintf("%s.%s", base, selFieldC(x, sel.Field)), g.fn.reading == 0)
 	case *ast.IndexExpr:
 		if call := g.info.IndexMuts[x]; call != nil {
 			return "(*" + g.genExpr(call, false) + ")" // the place index_mut returns
@@ -3205,6 +3209,11 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 		}
 		return fmt.Sprintf("(%s %s %s)", a, x.Op, b)
 	}
+	if g.info.IndexAdds[x] {
+		// An index the bounds check that follows refuses if this
+		// overflows (Info.IndexAdds): added as unsigned, which wraps.
+		return fmt.Sprintf("((%s)((uint64_t)(%s) + (uint64_t)(%s)))", g.cType(t), a, b)
+	}
 	expr := g.arith(x.Op, t, a, b)
 	if bt, ok := types.Underlying(t).(*types.Basic); ok && (bt.Kind == types.String || bt.Kind == types.Bytes) {
 		return g.ownedTemp(t, expr, consume)
@@ -3286,7 +3295,7 @@ func (g *Gen) genSelector(x *ast.SelectorExpr, consume bool) string {
 			// its bits.
 			return g.bitsReadC(g.bitsOfRecv(sel.Recv), sel.Bits, field)
 		}
-		return field
+		return g.boxSel(sel, field, false)
 	case checker.SelVariant:
 		if vi := g.info.Variants[x]; vi != nil {
 			return g.variantValue(vi, nil, consume)
@@ -3443,7 +3452,8 @@ func (g *Gen) genStructLit(x *ast.StructLit, consume bool) string {
 	for _, f := range st.Fields {
 		for i, fi := range x.Fields {
 			if fi.Name == f.Name {
-				parts = append(parts, fmt.Sprintf(".%s = %s", fieldC(f.Name), vals[i]))
+				// A boxed field's value goes into a cell (boxed.go).
+				parts = append(parts, fmt.Sprintf(".%s = %s", fieldC(f.Name), g.fieldInit(n, g.structFieldType(n, f.Name), vals[i])))
 			}
 		}
 	}
@@ -3553,7 +3563,7 @@ func (g *Gen) variantValue(vi *checker.VariantInfo, args []string, consume bool)
 		g.w("memset(&%s, 0, sizeof %s);", name, name)
 		g.w("%s.tag = %d;", name, v.Index)
 		for i, a := range args {
-			g.w("%s.u.%s.%s = %s;", name, variantC(v.Name), fieldName(fields[i], i), a)
+			g.w("%s.u.%s.%s = %s;", name, variantC(v.Name), fieldName(fields[i], i), g.fieldInit(en, g.subst(fields[i].Type), a))
 		}
 		if !consume && !isTrivial(en) {
 			g.fn.temps = append(g.fn.temps, &cvar{name: name, typ: en, owned: true})
@@ -3562,7 +3572,7 @@ func (g *Gen) variantValue(vi *checker.VariantInfo, args []string, consume bool)
 	}
 	var parts []string
 	for i, a := range args {
-		parts = append(parts, fmt.Sprintf(".%s = %s", fieldName(fields[i], i), a))
+		parts = append(parts, fmt.Sprintf(".%s = %s", fieldName(fields[i], i), g.fieldInit(en, g.subst(fields[i].Type), a)))
 	}
 	return g.ownedTemp(en, fmt.Sprintf("(%s){ .tag = %d, .u.%s = { %s } }", ct, v.Index, variantC(v.Name), strings.Join(parts, ", ")), consume)
 }
@@ -4471,7 +4481,8 @@ func (g *Gen) patternCond(p ast.Pattern, t types.Type, path string) string {
 	case *ast.StructPat:
 		var conds []string
 		for _, f := range p.Fields {
-			c := g.patternCond(f.Pat, g.structFieldType(t, f.Name), path+"."+fieldC(f.Name))
+			ft := g.structFieldType(t, f.Name)
+			c := g.patternCond(f.Pat, ft, g.fieldRead(g.subst(t), ft, path+"."+fieldC(f.Name)))
 			if c != "1" {
 				conds = append(conds, c)
 			}
@@ -4511,7 +4522,7 @@ func (g *Gen) patternCond(p ast.Pattern, t types.Type, path string) string {
 		conds := []string{fmt.Sprintf("%s.tag == %d", path, vi.Variant.Index)}
 		fields := en.Underlying().(*types.Enum).Variants[vi.Variant.Index].Fields
 		for i, a := range p.Args {
-			c := g.patternCond(a, fields[i].Type, fmt.Sprintf("%s.u.%s.%s", path, variantC(vi.Variant.Name), fieldName(fields[i], i)))
+			c := g.patternCond(a, g.subst(fields[i].Type), g.fieldRead(en, g.subst(fields[i].Type), fmt.Sprintf("%s.u.%s.%s", path, variantC(vi.Variant.Name), fieldName(fields[i], i))))
 			if c != "1" {
 				conds = append(conds, c)
 			}

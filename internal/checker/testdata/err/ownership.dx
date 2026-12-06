@@ -5,7 +5,7 @@ struct Holder { name: string }
 
 fn takes(s: own string) -> size { return s.len() }
 fn borrows(s: string) -> size { return s.len() }
-fn grow(buf: mut strbuf) { buf.push("x") }
+fn grow(buf: mut string) { buf.push("x") }
 fn lend(s: string) -> size { return s.len() }
 
 fn steal(s: string) -> size {
@@ -35,9 +35,9 @@ fn main() {
     let view = args[1..]
     let stored: List[string] = List()
     let tmp = os.args()[1..]                        // ERROR "borrows a temporary"
-    let mut buf = strbuf()
+    let mut buf = ""
     grow(buf)                                       // ERROR "pass it as &buf"
-    let fixed = strbuf()
+    let fixed = ""
     grow(&fixed)                                    // ERROR "it is immutable"
     let c = "c"
     let ch = chan string(1)

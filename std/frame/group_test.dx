@@ -2,11 +2,11 @@ import "math/decimal"
 import "stats"
 
 struct Trade {
-    pub account: Option[string]
+    pub account: string?
     pub symbol: string
     pub qty: i64
     pub price: decimal.Decimal
-    pub fee: Option[f64]
+    pub fee: f64?
 }
 
 fn trades() -> List[Trade] {
@@ -34,7 +34,7 @@ fn trade_frame() -> Frame {
     return must(from_rows[Trade](trades()))
 }
 
-fn key(a: Option[string]) -> string {
+fn key(a: string?) -> string {
     return match a {
         Some(s) => f"={s}"
         None    => "null"
@@ -53,7 +53,7 @@ struct Acc {
     max: decimal.Decimal
 }
 
-@test fn group_by_against_a_map() -> Result[(), Error] {
+@test fn group_by_against_a_map() -> ()! {
     let rows = trades()
     let f = trade_frame()
     let g = f.group_by(["account"]).agg([
@@ -111,10 +111,10 @@ struct Acc {
 }
 
 struct Pt {
-    pub a: Option[i64]
+    pub a: i64?
     pub b: string
-    pub x: Option[f64]
-    pub d: Option[decimal.Decimal]
+    pub x: f64?
+    pub d: decimal.Decimal?
 }
 
 fn pts() -> Frame {
@@ -128,7 +128,7 @@ fn pts() -> Frame {
     return must(from_rows[Pt](rows))
 }
 
-@test fn two_keys_nulls_and_nans() -> Result[(), Error] {
+@test fn two_keys_nulls_and_nans() -> ()! {
     let f = pts()
     let g = f.group_by(["a", "b"]).agg([
         col("x").count(),
@@ -163,7 +163,7 @@ fn pts() -> Frame {
     return Ok(())
 }
 
-@test fn sums_of_nothing_and_overflow() -> Result[(), Error] {
+@test fn sums_of_nothing_and_overflow() -> ()! {
     let f = pts()
     let g = f.group_by(["b"]).agg([
         col("a").sum(),
@@ -216,7 +216,7 @@ fn pts() -> Frame {
     }
 }
 
-@test fn sort_by_keys() -> Result[(), Error] {
+@test fn sort_by_keys() -> ()! {
     let f = pts()
     let s = f.sort(["b", "a"])?
     // x: 1, 1, 2 (rows 0 and 5 kept in order); y: 1, then the nulls (rows 1, 4).
@@ -255,7 +255,7 @@ fn pts() -> Frame {
 
 // The aggregates std/stats computes: the values of each group that are
 // not null, through stats, and null where there are too few.
-@test fn statistics_of_groups() -> Result[(), Error] {
+@test fn statistics_of_groups() -> ()! {
     let rows = trades()
     let f = trade_frame()
     let g = f.group_by(["symbol"]).agg([

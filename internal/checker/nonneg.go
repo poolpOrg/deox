@@ -251,6 +251,30 @@ func (p *boundsPass) nonNegVar(v *types.Var, f facts, set map[*types.Var]bool) b
 	return false
 }
 
+// indexAdd records in Info.IndexAdds the index a + b of x, a checked
+// index of a collection, when the sum is a 64-bit signed integer and a
+// or b is at least zero. Such a sum overflows only past the largest
+// int, to a value below zero, which compares as unsigned past any
+// length: the bounds check refuses it, so the add needs no check of its
+// own. That is what lets i * n + j in a loop compile as tightly as it
+// did when indices were unsigned.
+func (p *boundsPass) indexAdd(x *ast.IndexExpr, f facts) {
+	if len(x.Index) != 1 || p.c.info.InBounds[x] || !p.indexable(x) {
+		return
+	}
+	b, ok := unparenExpr(x.Index[0]).(*ast.BinaryExpr)
+	if !ok || b.Op != token.ADD {
+		return
+	}
+	bt := intBasic(p.c.info.Types[b])
+	if bt == nil || bt.IsUnsigned() || intWidth(bt) != 64 {
+		return
+	}
+	if p.nonNegExpr(b.X, f, p.nonneg) || p.nonNegExpr(b.Y, f, p.nonneg) {
+		p.c.info.IndexAdds[b] = true
+	}
+}
+
 // safeConv records in Info.SafeOps a conversion of a signed integer
 // that is at least zero to an unsigned type as wide or wider, which
 // cannot trap: xs.len() as u64.

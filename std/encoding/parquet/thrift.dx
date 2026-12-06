@@ -25,35 +25,35 @@ struct Rec {
     fields: List[Field]
 }
 
-fn (r: Rec) find(id: i64) -> Option[Tv] {
+fn (r: Rec) find(id: i64) -> Tv? {
     for f in r.fields {
         if f.id == id { return Some(f.v.copy()) }
     }
     return None
 }
 
-fn (r: Rec) int(id: i64) -> Option[i64] {
+fn (r: Rec) int(id: i64) -> i64? {
     return match r.find(id) {
         Some(Int(x)) => Some(x)
         _            => None
     }
 }
 
-fn (r: Rec) bin(id: i64) -> Option[string] {
+fn (r: Rec) bin(id: i64) -> string? {
     return match r.find(id) {
         Some(Bin(x)) => Some(x)
         _            => None
     }
 }
 
-fn (r: Rec) flag(id: i64) -> Option[bool] {
+fn (r: Rec) flag(id: i64) -> bool? {
     return match r.find(id) {
         Some(Flag(x)) => Some(x)
         _             => None
     }
 }
 
-fn (r: Rec) rec(id: i64) -> Option[Rec] {
+fn (r: Rec) rec(id: i64) -> Rec? {
     return match r.find(id) {
         Some(Rec(x)) => Some(x)
         _            => None
@@ -74,17 +74,17 @@ struct Thrift {
     depth: size
 }
 
-fn (t: Thrift) bad[T](why: string) -> Result[T, Error] {
+fn (t: Thrift) bad[T](why: string) -> T! {
     return Err(Corrupt(at: t.base + t.pos, why: f"the metadata {why}"))
 }
 
-fn (t: mut Thrift) byte() -> Result[u8, Error] {
+fn (t: mut Thrift) byte() -> u8! {
     if t.pos >= t.data.len() { return t.bad("ends early") }
     t.pos += 1
     return Ok(t.data[t.pos - 1])
 }
 
-fn (t: mut Thrift) varint() -> Result[u64, Error] {
+fn (t: mut Thrift) varint() -> u64! {
     let mut v: u64 = 0
     for k in 0..10 as u64 {
         let b = t.byte()? as u64
@@ -95,13 +95,13 @@ fn (t: mut Thrift) varint() -> Result[u64, Error] {
     return t.bad("has a varint past 64 bits")
 }
 
-fn (t: mut Thrift) zigzag() -> Result[i64, Error] {
+fn (t: mut Thrift) zigzag() -> i64! {
     let u = t.varint()?
     return Ok(((u >> 1) as i64) ^ -((u & 1) as i64))
 }
 
 // A value of compact type kind.
-fn (t: mut Thrift) value(kind: u8) -> Result[Tv, Error] {
+fn (t: mut Thrift) value(kind: u8) -> Tv! {
     return match kind {
         1         => Ok(Flag(x: true))
         2         => Ok(Flag(x: false))
@@ -143,13 +143,13 @@ fn (t: mut Thrift) value(kind: u8) -> Result[Tv, Error] {
     }
 }
 
-fn (t: mut Thrift) nest() -> Result[(), Error] {
+fn (t: mut Thrift) nest() -> ()! {
     t.depth += 1
     if t.depth > max_depth { return t.bad(f"nests more than {max_depth} deep") }
     return Ok(())
 }
 
-fn (t: mut Thrift) list() -> Result[Tv, Error] {
+fn (t: mut Thrift) list() -> Tv! {
     let h = t.byte()?
     let kind = h & 15
     let mut n = (h >> 4) as u64
@@ -169,7 +169,7 @@ fn (t: mut Thrift) list() -> Result[Tv, Error] {
     return Ok(Seq(xs: xs))
 }
 
-fn (t: mut Thrift) record() -> Result[Rec, Error] {
+fn (t: mut Thrift) record() -> Rec! {
     t.nest()?
     let mut fields = List[Field]()
     let mut last: i64 = 0
@@ -188,7 +188,7 @@ fn (t: mut Thrift) record() -> Result[Rec, Error] {
 
 // The struct at the start of data, and the bytes it took; base is
 // where data is in the file, for the errors.
-fn read_struct(data: string, base: size) -> Result[(Rec, size), Error] {
+fn read_struct(data: string, base: size) -> (Rec, size)! {
     let mut t = Thrift{ data: data.copy(), pos: 0, base: base, depth: 0 }
     let r = t.record()?
     return Ok((r, t.pos))

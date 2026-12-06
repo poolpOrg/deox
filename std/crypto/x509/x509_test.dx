@@ -27,7 +27,7 @@ fn kind(e: Error) -> string {
     }
 }
 
-fn outcome(r: Result[(), Error]) -> string {
+fn outcome(r: ()!) -> string {
     return match r {
         Ok(_)  => "ok"
         Err(e) => kind(e)
@@ -49,7 +49,7 @@ struct Authority {
     leaf_key: pkey.Key
 }
 
-fn authority() -> Result[Authority, Error] {
+fn authority() -> Authority! {
     let (seed, _) = ed25519.generate()
     let root_key = ed25519_key(seed)?
     let mut root_t = ca_template("Test Root", 3650)
@@ -76,7 +76,7 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     return o
 }
 
-@test fn what_a_certificate_says() -> Result[(), Error] {
+@test fn what_a_certificate_says() -> ()! {
     let a = authority()?
     let c = parse(a.leaf.der())?
     assert(c.version == 3, f"version {c.version}")
@@ -111,7 +111,7 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     return Ok
 }
 
-@test fn public_keys_by_algorithm() -> Result[(), Error] {
+@test fn public_keys_by_algorithm() -> ()! {
     let a = authority()?
     match a.root.public_key()? {
         Ed25519(key) => assert(key.len() == 32, "an Ed25519 key")
@@ -142,7 +142,7 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     return Ok
 }
 
-@test fn a_chain_verifies() -> Result[(), Error] {
+@test fn a_chain_verifies() -> ()! {
     let a = authority()?
     for name in [
         "www.example.test",
@@ -171,7 +171,7 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     return Ok
 }
 
-@test fn each_failure_is_its_own_error() -> Result[(), Error] {
+@test fn each_failure_is_its_own_error() -> ()! {
     let a = authority()?
     // The name.
     for name in [
@@ -226,7 +226,7 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     return Ok
 }
 
-@test fn requests() -> Result[(), Error] {
+@test fn requests() -> ()! {
     let a = authority()?
     let key = rsa.generate(2048)?
     let mut t = server_template("csr.example.test", 0)
@@ -268,7 +268,7 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     return Ok
 }
 
-@test fn refusals() -> Result[(), Error] {
+@test fn refusals() -> ()! {
     let a = authority()?
     for bad in [
         "",
@@ -324,7 +324,7 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     return Ok
 }
 
-fn outcome_of(r: Result[Certificate, Error]) -> string {
+fn outcome_of(r: Certificate!) -> string {
     return match r {
         Ok(_)  => "ok"
         Err(e) => kind(e)
@@ -373,7 +373,7 @@ fn outcome_of(r: Result[Certificate, Error]) -> string {
 
 // The roots this machine trusts, when it has the usual bundle: every
 // one parses, and one of them verifies against the system's store.
-@test fn system_roots_parse() -> Result[(), Error] {
+@test fn system_roots_parse() -> ()! {
     let text = match os.read_file("/etc/ssl/certs/ca-certificates.crt") {
         Ok(t)  => t
         Err(_) => {
@@ -403,7 +403,7 @@ fn outcome_of(r: Result[Certificate, Error]) -> string {
 // RFC 8410's forms of X448 and Ed448 keys, as std writes them, are what
 // libcrypto reads: it takes the kind from the algorithm, and the public
 // key it derives from the secret is the one std computes.
-@test fn x448_and_ed448_keys_are_libcryptos() -> Result[(), Error] {
+@test fn x448_and_ed448_keys_are_libcryptos() -> ()! {
     let (secret, public) = x448.generate()
     let k = pkey.private_from_der(x448.private_der(secret) or panic("x448 DER"))?
     match k.kind()? {
@@ -425,7 +425,7 @@ fn outcome_of(r: Result[Certificate, Error]) -> string {
 
 // A certificate signed with an Ed448 key: its algorithm, its public key,
 // and its signature, which ed448 verifies over the TBSCertificate.
-@test fn an_ed448_certificate() -> Result[(), Error] {
+@test fn an_ed448_certificate() -> ()! {
     let (seed, epub) = ed448.generate()
     let cert = self_signed(template("ed448", 1), ed448_key(seed)?)?
     assert(cert.signature_algorithm == "ED448", cert.signature_algorithm)

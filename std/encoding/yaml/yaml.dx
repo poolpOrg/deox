@@ -79,7 +79,7 @@ pub fn (m: mut Mapping) insert(key: string, v: own Value) {
 }
 
 /// The value of key, or None.
-pub fn (m: Mapping) get(key: string) -> borrow Option[Value] {
+pub fn (m: Mapping) get(key: string) -> borrow Value? {
     return match m.index.get(key) {
         Some(i) => m.vals.get(i)
         None    => None
@@ -132,7 +132,7 @@ pub fn (e: Error) message() -> string {
 }
 
 /// The value of key in a Map, or None for anything else.
-pub fn (v: Value) get(key: string) -> borrow Option[Value] {
+pub fn (v: Value) get(key: string) -> borrow Value? {
     return match v {
         Map(m) => m.get(key)
         _      => None
@@ -140,7 +140,7 @@ pub fn (v: Value) get(key: string) -> borrow Option[Value] {
 }
 
 /// The entry of a Seq, or None for anything else.
-pub fn (v: Value) at(i: size) -> borrow Option[Value] {
+pub fn (v: Value) at(i: size) -> borrow Value? {
     return match v {
         Seq(xs) => xs.get(i)
         _       => None
@@ -158,7 +158,7 @@ pub fn (v: Value) len() -> size {
 
 /// A copy of the text of a String; None for anything else, a number
 /// included.
-pub fn (v: Value) as_string() -> Option[string] {
+pub fn (v: Value) as_string() -> string? {
     return match v {
         String(s) => Some(s.copy())
         _         => None
@@ -166,7 +166,7 @@ pub fn (v: Value) as_string() -> Option[string] {
 }
 
 /// The value of an Int; None for anything else.
-pub fn (v: Value) as_int() -> Option[i64] {
+pub fn (v: Value) as_int() -> i64? {
     return match v {
         Int(n) => Some(n)
         _      => None
@@ -175,7 +175,7 @@ pub fn (v: Value) as_int() -> Option[i64] {
 
 /// The value of a Float, or of an Int that an f64 holds exactly; None
 /// for anything else.
-pub fn (v: Value) as_float() -> Option[f64] {
+pub fn (v: Value) as_float() -> f64? {
     return match v {
         Float(x) => Some(x)
         Int(n)   => if n > -9007199254740992 as i64 && n < 9007199254740992 as i64 { Some(n as f64) } else { None }
@@ -184,7 +184,7 @@ pub fn (v: Value) as_float() -> Option[f64] {
 }
 
 /// The value of a Bool; None for anything else.
-pub fn (v: Value) as_bool() -> Option[bool] {
+pub fn (v: Value) as_bool() -> bool? {
     return match v {
         Bool(b) => Some(b)
         _       => None
@@ -274,7 +274,7 @@ struct Scanner {
     // For each open flow collection, whether it is a mapping: a key in a
     // flow mapping may end on a later line, and in a sequence it may not.
     flows: List[bool]
-    err: Option[Error]
+    err: Error?
 }
 
 fn place(s: string, at: size) -> (size, size) {
@@ -399,7 +399,7 @@ fn (sc: mut Scanner) roll(column: int, i: size, kind: int, at: size, line: size)
     }
 }
 
-fn (sc: mut Scanner) key_here() -> Option[size] {
+fn (sc: mut Scanner) key_here() -> size? {
     for i in 0..sc.keys.len() {
         if sc.keys[i].level == sc.flow { return Some(i) }
     }
@@ -984,7 +984,7 @@ fn (sc: mut Scanner) plain() {
 }
 
 // The whole text as tokens, or the first error.
-fn scan(s: string) -> Result[List[Tok], Error] {
+fn scan(s: string) -> List[Tok]! {
     let mut sc = Scanner{ s: s.copy(), pos: 0, line: 0, column: 0, flow: 0, indent: -1, indents: List[int](), allow_key: true, keys: List[SimpleKey](), toks: List[Tok](), json_like: false, lead: 0, tab_lead: false, fresh: true, flows: List[bool](), err: None }
     loop {
         sc.next_token()

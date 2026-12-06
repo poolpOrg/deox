@@ -99,6 +99,10 @@ type Info struct {
 	Packages []*types.Package
 	// Decls per package, in file order.
 	Decls map[*types.Package][]*DeclInfo
+	// BoxedFields names, for each struct or enum that holds itself by
+	// value, the fields kept in a counted cell of their own (SPEC §11.7,
+	// types.BoxedField): what deox explain and hovers show (#608 step 15).
+	BoxedFields map[*types.Named][]string
 	// StructLits records the instantiated type of each struct literal.
 	StructLits map[*ast.StructLit]*types.Named
 	// Tests are the entry package's @test functions, in a test build;
@@ -146,6 +150,12 @@ type Info struct {
 	// unsigned type as wide (nonneg.go). The backends keep their
 	// checks; @nopanic reads them (docs/effects.md).
 	SafeOps map[ast.Node]bool
+	// IndexAdds marks the a + b, of a 64-bit signed integer, that is
+	// the index of a checked collection index with a or b at least
+	// zero (nonneg.go). It overflows only up, to below zero, which the
+	// bounds check refuses as it refuses a length's worth past the end:
+	// a backend may add without its own check.
+	IndexAdds map[*ast.BinaryExpr]bool
 	// Borrowed marks expressions whose value is a borrow (SPEC §2.9), so
 	// the generator never takes ownership of or drops them.
 	Borrowed map[ast.Expr]bool
@@ -257,6 +267,10 @@ type Info struct {
 	// is wanted, with the interface: the conversion names the methods
 	// of the type that the interface has.
 	Boxes map[ast.Expr]*types.Named
+	// TypeUses maps a type written as a name alone to what the name
+	// resolves to where it is written: for the tools, which cannot
+	// otherwise find a name bound in a match type's arm.
+	TypeUses map[*ast.NamedType]types.Object
 	// Erased maps x * m and x / s, a number and a unit's name, to the
 	// number: the unit is attached or stripped by the checker, and the
 	// backends compile the operand alone (docs/units.md). It maps
@@ -512,6 +526,7 @@ func newInfo() *Info {
 		KernelRuns:    map[*ast.CallExpr]*KernelRun{},
 		Funcs:         map[*ast.FuncDecl]*types.Func{},
 		Decls:         map[*types.Package][]*DeclInfo{},
+		BoxedFields:   map[*types.Named][]string{},
 		StructLits:    map[*ast.StructLit]*types.Named{},
 		FuncRefs:      map[ast.Expr]*types.Func{},
 		Borrowed:      map[ast.Expr]bool{},
@@ -537,12 +552,14 @@ func newInfo() *Info {
 		EffectSteps:   map[*types.Func][]EffectStep{},
 		FuncFiles:     map[*types.Func]string{},
 		SafeOps:       map[ast.Node]bool{},
+		IndexAdds:     map[*ast.BinaryExpr]bool{},
 		IfaceBoxes:    map[ast.Expr]*types.Named{},
 		Boxes:         map[ast.Expr]*types.Named{},
 		JS:            map[*types.Func]JSImport{},
 		JSExports:     map[*types.Func]string{},
 		Caps:          &Caps{Funcs: map[*types.Func]*FuncCaps{}, Packages: map[*types.Package]*FuncCaps{}},
 		Erased:        map[ast.Expr]ast.Expr{},
+		TypeUses:      map[*ast.NamedType]types.Object{},
 		Units:         map[*types.UnitSym]*DeclInfo{},
 		RingCalls:     map[ast.Expr]*ast.CallExpr{},
 	}

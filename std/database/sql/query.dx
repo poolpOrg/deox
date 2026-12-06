@@ -26,17 +26,17 @@
 pub interface Db {
     /// The statement for this text, prepared once and kept by the
     /// connection.
-    fn statement(query: string) -> Result[Stmt, Error]
+    fn statement(query: string) -> Stmt!
 }
 
 /// The statement for this text, prepared once and kept by the
 /// connection, as exec and query keep theirs.
-pub fn (c: Conn) statement(query: string) -> Result[Stmt, Error] {
+pub fn (c: Conn) statement(query: string) -> Stmt! {
     return Ok(Stmt{ cached: c.state.statement(query)? })
 }
 
 /// statement, inside the transaction.
-pub fn (t: Tx) statement(query: string) -> Result[Stmt, Error] {
+pub fn (t: Tx) statement(query: string) -> Stmt! {
     return Ok(Stmt{ cached: t.state.statement(query)? })
 }
 
@@ -65,32 +65,32 @@ pub fn (q: Query[P, R]) text() -> string {
 }
 
 /// The first row; an error of kind NoRows when there is none.
-pub fn (q: Query[P, R]) one(db: Db, p: P) -> Result[R, Error] {
+pub fn (q: Query[P, R]) one(db: Db, p: P) -> R! {
     let mut rows = q.rows(db, p)?
     let r = rows.scan[R]()? or return Err(error(NoRows, "the query returned no row"))
     return Ok(r)
 }
 
 /// The first row, or None when there is none.
-pub fn (q: Query[P, R]) optional(db: Db, p: P) -> Result[Option[R], Error] {
+pub fn (q: Query[P, R]) optional(db: Db, p: P) -> R?! {
     let mut rows = q.rows(db, p)?
     return rows.scan[R]()
 }
 
 /// Every row.
-pub fn (q: Query[P, R]) all(db: Db, p: P) -> Result[List[R], Error] {
+pub fn (q: Query[P, R]) all(db: Db, p: P) -> List[R]! {
     let mut rows = q.rows(db, p)?
     return rows.scan_all[R]()
 }
 
 /// The rows, to be read one at a time with scan[R].
-pub fn (q: Query[P, R]) rows(db: Db, p: P) -> Result[Rows, Error] {
+pub fn (q: Query[P, R]) rows(db: Db, p: P) -> Rows! {
     let st = db.statement(q.text)?
     return st.query_struct(p)
 }
 
 /// Runs the query for its effect.
-pub fn (q: Query[P, R]) exec(db: Db, p: P) -> Result[ExecResult, Error] {
+pub fn (q: Query[P, R]) exec(db: Db, p: P) -> ExecResult! {
     let st = db.statement(q.text)?
     return st.exec_struct(p)
 }
@@ -118,12 +118,12 @@ pub fn (q: Query[P, R]) checker() -> Checker {
 /// parameter is given by a field of P, each field of R reads a column
 /// it returns, and no two of those columns have one name. Every
 /// mismatch is a line of the error, which says what to change.
-pub fn (q: Query[P, R]) check(db: Db) -> Result[(), Error] {
+pub fn (q: Query[P, R]) check(db: Db) -> ()! {
     return q.checker().run(db)
 }
 
 /// Runs the check on db.
-pub fn (c: Checker) run(db: Db) -> Result[(), Error] {
+pub fn (c: Checker) run(db: Db) -> ()! {
     let st = match db.statement(c.text) {
         Ok(st) => st
         Err(e) => {
@@ -163,7 +163,7 @@ pub fn (c: Checker) run(db: Db) -> Result[(), Error] {
 
 /// Runs every check on db and reports every failure, in one error: for
 /// the one test a program has for its queries.
-pub fn check_all(db: Db, checks: []Checker) -> Result[(), Error] {
+pub fn check_all(db: Db, checks: []Checker) -> ()! {
     let mut failures = List[string]()
     let mut kind = Kind.Arguments
     for c in checks {

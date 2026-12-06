@@ -60,14 +60,14 @@ fn run(args: List[string]) -> Result[string, Problem] {
     let out = whole.sum_len(n as size)
     if pieces.sum_len(n as size) != out { return problem("hashing in pieces gave another output") }
     let mut stream = pieces.xof()
-    let mut read = strbuf()
+    let mut read = ""
     let mut want: size = 1
     while read.len() < n as size {
         let left = n as size - read.len()
         read.push(stream.take(if want < left { want } else { left }))
         want = want * 3 % 101 + 1
     }
-    if read.into_string() != out { return problem("reading the output in pieces gave another output") }
+    if read != out { return problem("reading the output in pieces gave another output") }
     return Ok(hex.encode(out))
 }
 

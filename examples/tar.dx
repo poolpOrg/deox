@@ -61,13 +61,13 @@ fn (h: mut Head) read(max: size) -> Result[string, io.Error] {
 // open_archive reads an archive whatever it is compressed with.
 fn open_archive(name: string) -> Result[tar.Reader[io.Reader], TarError] {
     let f = os.open(name)?
-    let mut first = strbuf()
+    let mut first = ""
     while first.len() < 512 {
         let piece = f.read(512 - first.len())?
         if piece.len() == 0 { break }
         first.push(piece)
     }
-    let head = Head{ first: first.into_string(), f: f }
+    let head = Head{ first: first, f: f }
     let src: io.Reader = match archive.detect(head.first) {
         Gzip  => gzip.reader(head)
         Zstd  => zstd.reader(head)
@@ -210,11 +210,11 @@ fn selftest() -> Result[(), TarError] {
     os.mkdir_all(path.join(dir, path.dir(long)))?
     os.mkdir_all(path.join(dir, "src/sub/deep"))?
     os.chdir(dir)?
-    let mut every = strbuf()
+    let mut every = ""
     for i in 0..768 { every.push_byte(u8.truncate(i)) }
     os.write_file("src/hello.txt", "hello, tar\n")?
     os.write_file("src/empty", "")?
-    os.write_file("src/bytes.bin", every.into_string())?
+    os.write_file("src/bytes.bin", every)?
     os.write_file("src/sub/deep/block", strings.repeat("x", 512))?
     os.write_file("src/sub/run.sh", "#!/bin/sh\necho ran\n")?
     os.write_file(long, "deep\n")?
@@ -260,11 +260,11 @@ fn selftest() -> Result[(), TarError] {
     print(f"renamed.bin: {list("renamed.bin")?.len()} members listed")
 
     // One flipped bit in the second header.
-    let mut bad = strbuf()
+    let mut bad = ""
     bad.push(plain[..512 + 2])
     bad.push_byte(plain[512 + 2] ^ 0x01)
     bad.push(plain[512 + 3..])
-    os.write_file("flipped.tar", bad.into_string())?
+    os.write_file("flipped.tar", bad)?
     print(f"flipped bit: {verdict(extract("flipped.tar", "out2"))}")
     os.write_file("short.tar", plain[..plain.len() - 2 * 512 - 100])?
     print(f"cut short: {verdict(extract("short.tar", "out3"))}")

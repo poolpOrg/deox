@@ -96,21 +96,21 @@ fn largest[T: ordered + copyable](first: T, rest: ..T) -> T {
 }
 
 fn names(ns: ..Noisy) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for n in ns {
         sb.push(n.name)
         sb.push(" ")
     }
-    return sb.into_string()
+    return sb
 }
 
 fn titles(xs: ..Named) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for x in xs {
         sb.push(x.title())
         sb.push(";")
     }
-    return sb.into_string()
+    return sb
 }
 
 fn present(xs: ..Option[int]) -> int {

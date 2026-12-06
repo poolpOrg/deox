@@ -297,6 +297,7 @@ func (p *boundsPass) expr(e ast.Expr, f facts) {
 	case nil:
 	case *ast.IndexExpr:
 		p.index(x, f)
+		p.indexAdd(x, f)
 		p.expr(x.X, f)
 		for _, i := range x.Index {
 			p.expr(i, f)
