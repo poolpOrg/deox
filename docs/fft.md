@@ -4,8 +4,8 @@ Status: being built. Steps 1 to 4 of "How it would be built" are
 done (#558): `std/fft` has the transforms of any length, in one
 dimension and over the axes of tensors, with `Simd` passes and a benchmark against NumPy. Each
 step's *Done* paragraph says how it is tested. Steps 5 to 8 are the
-discrete cosine and sine transforms: steps 5 and 6, the four types,
-are done. It is written to find out what deoxlang needs so that a physicist or an
+discrete cosine and sine transforms: steps 5 to 7, the four types in
+one dimension and along the axes of tensors, are done. It is written to find out what deoxlang needs so that a physicist or an
 engineer can take the spectrum of a signal, filter a field in Fourier
 space, or convolve two long sequences, in the language and with an
 answer that is the same bits on every target.
@@ -380,9 +380,9 @@ lengths, Bluestein, `Simd` passes and accuracy:
 
 **In several dimensions**, `fft.dct_axes(x, [0, 1], kind)` and the
 like transform a `Tensor[T]` along the axes named, a separable
-transform: the one-dimensional plan applied to each line, gathered in
-groups of sixteen as the FFT's lines are. A real tensor in, a real
-tensor out, so no `ComplexTensor` is needed.
+transform: the one-dimensional plan applied to each line, one line at
+a time as the real FFTs along an axis are (step 7, below). A real
+tensor in, a real tensor out, so no `ComplexTensor` is needed.
 
 **Decided** by the user for #741 (2026-12-06), as recommended:
 
@@ -617,6 +617,29 @@ Each step stands alone, with its own test, and is one pull request:
    plan's transform of that line, the split case included; scipy's
    `dctn` and `dstn` of a handful
    of tensors; round trips.
+
+   *Done.* std/fft/dct_nd.dx has `dct_axes`, `idct_axes`, `dst_axes`
+   and `idst_axes` over a `Tensor[T]`, with `_norm` forms, since a
+   norm costs nothing here. Each axis named, in turn, has its lines
+   transformed by one plan of its length, and a large tensor splits its
+   lines across the tasks of a scope, as `forward_real_axes` does
+   (std/fft/nd_tasks.dx, and nd_flat.dx without tasks).
+   scripts/dctref.py adds twelve tensors, of two to four axes, every
+   function and type and the three norms, from scipy's `dctn`,
+   `idctn`, `dstn` and `idstn` in long double, and leaves the
+   one-dimensional lines of testdata/dct.txt unchanged. The tests
+   (std/fft/dct_nd_test.dx): those twelve, whose worst c is 1.92;
+   every line of every axis of five shapes, for every type, the cosine
+   and the sine, forward and inverse, held bit for bit to the
+   one-dimensional transform of that line, 64·64·32 being split across
+   tasks; and round trips along three axes under every type and norm,
+   within 18 ε·rms. All of them run under both backends, with and
+   without -O.
+
+   One thing differs from the plan: the lines are transformed one at a
+   time, not in the FFT's groups of sixteen, which would need the
+   cosine's passes over several lines at once. That is an open
+   question below.
 8. **The site and the benchmark.** bench/fft times the DCT-II and IV
    beside scipy.fft's, and
    bench/RESULTS.md has the table. personas.html and for-you.html drop
@@ -643,5 +666,10 @@ Each step stands alone, with its own test, and is one pull request:
 - **A faster DCT-IV of odd length.** It transforms 2n complex values;
   pocketfft permutes the indices into a real transform of n. Worth it
   when a benchmark of odd lengths asks (step 8).
+- **The DCT's lines in groups.** Along an axis the cosine and sine
+  transforms take their lines one at a time. The FFT's groups of
+  sixteen, with their `Simd` passes, would need the pre- and
+  post-passes over several lines at once; worth it when step 8's
+  benchmark asks.
 - **Half precision.** `f16` and `bf16` would compute in `f32`, as
   std/tensor's half kernels do; nobody has asked.

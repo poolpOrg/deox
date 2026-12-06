@@ -1,0 +1,123 @@
+// The cosine and sine transforms along the axes of tensors: against
+// scipy's dctn and dstn, and each line held to the one-dimensional
+// transform bit for bit, the split across tasks included.
+
+import "math"
+import "strings"
+import "tensor"
+
+fn real_tensor(g: mut Lcg, shape: []int) -> tensor.Tensor[f64] {
+    let count = product(shape)
+    let mut data = List[f64].with_capacity(count)
+    for _ in 0..count { data.push(g.next()) }
+    return tensor.from_list[f64](data, shape)
+}
+
+fn along_axes(func: string, x: tensor.Tensor[f64], axes: []int, kind: Kind, norm: Norm) -> tensor.Tensor[f64] {
+    if func == "dct" { return dct_axes_norm(x, axes, kind, norm) }
+    if func == "idct" { return idct_axes_norm(x, axes, kind, norm) }
+    if func == "dst" { return dst_axes_norm(x, axes, kind, norm) }
+    return idst_axes_norm(x, axes, kind, norm)
+}
+
+@test fn cosine_tensors_against_scipy() {
+    let mut worst = 0.0
+    let mut cases = 0
+    for line in strings.lines(dct_vectors) {
+        let w = strings.split(line, " ")
+        if w.len() < 8 || w[0] != "T" { continue }
+        let func = w[1]
+        let typ = int_of(w[2])
+        let shape = sizes(w[5])
+        let axes = sizes(w[6])
+        let mut g = seeded(w[4])
+        let x = real_tensor(&g, shape[..])
+        let y = along_axes(func, x, axes[..], kind_of(typ), norm_of(w[3]))
+        let ys = y.data()
+        let mut s = 0.0
+        let mut c = 0.0
+        let mut i: int = 7
+        while i < w.len() {
+            let v = number(w[i + 1])
+            s += v * v
+            c += 1.0
+            i += 2
+        }
+        let scale = eps64 * math.sqrt(s / c) * logn(product(shape[..]))
+        let mut here = 0.0
+        i = 7
+        while i < w.len() {
+            here = math.fmax(here, math.abs(ys[int_of(w[i])] - number(w[i + 1])) / scale)
+            i += 2
+        }
+        assert(here <= dct_bound(typ), f"{func}n {typ} of {w[5]} along {w[6]}: an error of {here}")
+        worst = math.fmax(worst, here)
+        cases += 1
+    }
+    assert(cases == 12, f"{cases} tensors in testdata/dct.txt")
+    print(f"dct tensors: {cases}, worst {worst}")
+}
+
+// Every line of every axis of a few shapes, for every type, the sine
+// and the cosine, forward and inverse, held bit for bit to the
+// one-dimensional transform of that line. 64·64·32 is split across
+// tasks.
+@test fn cosine_lines_are_the_line_transform() {
+    let shapes = [[int][4, 6, 5], [int][64, 64, 32], [int][97, 3], [int][7], [int][2, 3, 4, 5]]
+    let mut seed: u64 = 77
+    for shape in shapes {
+        let mut g = Lcg{ s: seed }
+        seed += 1
+        let x = real_tensor(&g, shape[..])
+        let data = x.data()
+        for axis in 0..shape.len() {
+            let lines = lines_of(shape[..], axis)
+            for kind in kinds {
+                for sine in [false, true] {
+                    if !sine && !defined(kind, lines.l) { continue }
+                    for inverse in [false, true] {
+                        let norm = if inverse { Norm.Ortho } else { Norm.Backward }
+                        let t = trig[f64](lines.l, kind, norm, sine)
+                        let axes = [int][axis]
+                        let y = trig_axes(x, axes[..], kind, norm, sine, inverse)
+                        let ys = y.data()
+                        let mut buf = List[f64].filled(lines.l, 0.0)
+                        let mut scratch = List[f64].filled(t.plan.scratch_len(), 0.0)
+                        for k in 0..lines.count {
+                            for j in 0..lines.l { buf[j] = data[lines.at(k, j)] }
+                            t.apply(&buf[..], &scratch[..], inverse)
+                            for j in 0..lines.l {
+                                assert(f64.to_bits(ys[lines.at(k, j)]) == f64.to_bits(buf[j]), f"line {k} of axis {axis} of a tensor of {shape.len()} axes at {j}")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@test fn cosine_tensor_round_trips() {
+    let mut g = Lcg{ s: 991 }
+    let x = real_tensor(&g, [int][6, 9, 4][..])
+    let xs = x.data()
+    let mut rms = 0.0
+    for v in xs { rms += v * v }
+    rms = math.sqrt(rms / xs.len() as f64)
+    let mut worst = 0.0
+    for kind in kinds {
+        for norm in [Norm.Backward, Norm.Ortho, Norm.Forward] {
+            let axes = [int][2, 0, 1]
+            let a = idct_axes_norm(dct_axes_norm(x, axes[..], kind, norm), axes[..], kind, norm)
+            let b = idst_axes_norm(dst_axes_norm(x, axes[..], kind, norm), axes[..], kind, norm)
+            let ad = a.data()
+            let bd = b.data()
+            for i in 0..xs.len() {
+                worst = math.fmax(worst, math.abs(ad[i] - xs[i]) / (eps64 * rms))
+                worst = math.fmax(worst, math.abs(bd[i] - xs[i]) / (eps64 * rms))
+            }
+        }
+    }
+    assert(worst <= 24.0, f"a tensor round trip off by {worst}")
+    print(f"dct tensor round trips: worst {worst}")
+}
