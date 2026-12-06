@@ -479,7 +479,7 @@ thread is no task of the plug-in's.
    reached from the callback aborts it. `TestAndroidExamples` keeps
    building the package for both Android targets.
 
-   *Written; its first run is CI's.* `aaudio_android.dx` declares the
+   *Done.* `aaudio_android.dx` declares the
    part of `aaudio/AAudio.h` it calls, as `alsa_linux.dx` does ALSA's,
    with AAudio's documented values for its constants. `output` builds a
    stream of `f32`, shared, in low-latency mode, with `Config.frames`
@@ -496,9 +496,11 @@ thread is no task of the plug-in's.
    `Unsupported`, and `none_other.dx` no longer builds for Android.
    `stream_test_android.dx` also checks that input is refused until
    step 6. The package and its tests type-check for `android/amd64` and
-   `android/arm64`; this machine has no NDK to build them, so the
-   Android job, with the emulator started with audio, is where they
-   first run.
+   `android/arm64`, and they pass in CI's Android emulator, which has
+   a sound card since #759: on #774's run, the output stream rendered
+   its blocks in 149 ms. `internal/checker`'s table of std's roots lists
+   AAudio's functions under no capability, as ALSA's and CoreAudio's
+   are: a sound device is the system's.
 
 6. **Input on Android through AAudio:** `input` opens an AAudio input
    stream and calls `Capture` with each block, as on Linux. Recording
