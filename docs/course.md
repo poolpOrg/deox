@@ -1,10 +1,11 @@
 # A course with graded exercises: a design sketch
 
-Status: being built. Steps 1 to 6 are done: docs/course/ holds the
-course's README and its twelve chapters with forty-five exercises,
-which internal/tutorial checks, `deox web -test` runs a package's
-tests in a page, the playground opens an exercise and runs its tests,
-and `deox test -json` grades a class. Step 7 is left: the site's line.
+Status: done. Every step of "How it would be built" is done:
+docs/course/ holds the course's README and its twelve chapters with
+forty-five exercises, which internal/tutorial checks, `deox web -test`
+runs a package's tests in a page, the playground opens an exercise and
+runs its tests, `deox test -json` grades a class, and the persona
+page's teacher has the course. What it has not had is a class.
 The page finds out what a teacher needs in order to hand
 out a deox course: chapters to read, exercises whose tests a student
 runs with `deox test`, each opening in the playground, all of it kept
@@ -265,7 +266,7 @@ Each step stands alone, with its own test.
    exercise with its starter, grader and solution, and the teacher's
    notes. Test: internal/tutorial, as in step 2.
 
-   *Chapters 2 to 4 are done,* the first of the three: conditions and
+   *Done,* in three parts. *Chapters 2 to 4,* the first: conditions and
    loops, strings and text, lists and maps. Each has a worked example
    whose output the page shows, four exercises, and a teacher's note
    with a compiler error the students meet, shown with the program
@@ -322,6 +323,12 @@ Each step stands alone, with its own test.
 7. **The site.** The persona page's teacher "Not yet" loses graded
    exercises, and a claim links the course. Test: htdocs/check.py and
    `scripts/test.sh check-htdocs`.
+
+   *Done.* htdocs/personas.html's teacher has a line for the course and
+   a claim, "A course with graded exercises", with its figures (12
+   chapters, 45 exercises) and its sources. The "Not yet" no longer
+   names graded exercises; it says what is still true, that there is
+   no textbook and that no class has been through the course.
 
 ## Open questions
 

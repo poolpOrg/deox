@@ -12,7 +12,7 @@ struct N {
     name: string
 }
 
-fn (n: own N) drop() => print(f"drop {n.name}")
+fn (n: own N) drop() => println(f"drop {n.name}")
 
 enum E { Bad }
 
@@ -25,26 +25,26 @@ fn fails(b: bool) -> Result[int, E] {
 
 fn interleaved() {
     let a = N{ name: "a" }
-    onexit print("exit 1")
+    onexit println("exit 1")
     let b = N{ name: "b" }
-    onexit print("exit 2")
+    onexit println("exit 2")
     let c = N{ name: "c" }
-    print("body")
+    println("body")
 }
 
 fn early(stop: bool) {
     let a = N{ name: "a" }
-    onexit print("exit 1")
+    onexit println("exit 1")
     let b = N{ name: "b" }
     if stop { return }
-    onexit print("exit 2")
-    print("body")
+    onexit println("exit 2")
+    println("body")
 }
 
 fn loops() {
     for i in 0..3 {
         let a = N{ name: f"l{i}" }
-        onexit print(f"exit l{i}")
+        onexit println(f"exit l{i}")
         let b = N{ name: f"m{i}" }
         if i == 0 { continue }
         if i == 1 { break }
@@ -53,9 +53,9 @@ fn loops() {
 
 fn propagates(b: bool) -> Result[(), E] {
     let a = N{ name: "qa" }
-    onerror print("onerror")
+    onerror println("onerror")
     let x = N{ name: "qx" }
-    onexit print("exit q")
+    onexit println("exit q")
     let y = N{ name: "qy" }
     let _ = fails(b)?
     return Ok
@@ -71,16 +71,16 @@ fn serve() -> Result[(), Error] {
     let g = task.group()
     g.start(fn() {
         match l.accept() {
-            Ok(_)  => print("accepted")
-            Err(e) => print(f"accept: {e.message()}")
+            Ok(_)  => println("accepted")
+            Err(e) => println(f"accept: {e.message()}")
         }
     })
     onexit {
-        print("close stop")
+        println("close stop")
         close(stop)
     }
     let after = N{ name: "after onexit" }
-    print("serve returns")
+    println("serve returns")
     return Ok
 }
 
@@ -88,26 +88,26 @@ fn boom(n: int) { if n > 0 { panic("boom") } }
 
 fn main() {
     interleaved()
-    print("--")
+    println("--")
     early(true)
-    print("--")
+    println("--")
     early(false)
-    print("--")
+    println("--")
     loops()
-    print("--")
+    println("--")
     discard propagates(false)
-    print("--")
+    println("--")
     discard propagates(true)
-    print("--")
+    println("--")
     match serve() {
-        Ok(_)  => print("served")
-        Err(e) => print(e.message())
+        Ok(_)  => println("served")
+        Err(e) => println(e.message())
     }
-    print("--")
+    println("--")
     let a = N{ name: "outer" }
     for i in 0..3 {
         let b = N{ name: f"p{i}" }
-        onexit print(f"exit p{i}")
+        onexit println(f"exit p{i}")
         boom(i)
     }
 }

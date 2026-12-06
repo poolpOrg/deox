@@ -8,5 +8,5 @@ fn main() {
     let mut xs = [int][]
     xs.push(1)
     append_all(&xs, xs)
-    print(f"{xs.len()}")
+    println(f"{xs.len()}")
 }

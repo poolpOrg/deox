@@ -70,7 +70,7 @@ fn main() -> Result[(), Error] {
         let (id, value) = r
         answers[id as int] = value
     }
-    for id in 0..8 { print(f"fib({20 + id}) = {answers[id as int]}") }
+    for id in 0..8 { println(f"fib({20 + id}) = {answers[id as int]}") }
 
     // A task in the background, in a task group: main goes on while it
     // runs. Cancellation: the task selects on ctx.done().
@@ -84,7 +84,7 @@ fn main() -> Result[(), Error] {
         seen = n
         if n == 3 { ctx.cancel() }
     }
-    print(f"stopped after beat {seen}: {ctx.is_done()}")
+    println(f"stopped after beat {seen}: {ctx.is_done()}")
     return Ok
 }
 ```
@@ -119,7 +119,7 @@ with s = task.scope() {
     let a = s.start(fn() { return Ok(fib(20)) })
     let b = s.start(fn() { return Ok(fib(21)) })
     s.wait()?
-    print(f"{a.take() + b.take()}")
+    println(f"{a.take() + b.take()}")
 }
 ```
 
@@ -170,20 +170,20 @@ struct Conn {
     name: string
 }
 
-fn (c: own Conn) drop() => print(f"closed {c.name}")
+fn (c: own Conn) drop() => println(f"closed {c.name}")
 
 fn main() {
     let conn = Conn{ name: "db" }
     let g = task.group()
     g.start(fn() {
-        print(f"using {conn.name}")
+        println(f"using {conn.name}")
     })
-    print(conn.name)
+    println(conn.name)
 }
 ```
 
 ```text error
-code/11_borrow.dx:15:11: conn was moved at line 13 and cannot be used again; Conn cannot be copied, so conn can be used once: borrow it at line 13 instead (pass it without own), or restructure so that the move is its last use
+code/11_borrow.dx:15:13: conn was moved at line 13 and cannot be used again; Conn cannot be copied, so conn can be used once: borrow it at line 13 instead (pass it without own), or restructure so that the move is its last use
 1 error(s)
 ```
 
@@ -208,15 +208,15 @@ fn main() {
             log.push("from the task")
             return Ok
         })
-        print(f"{log.len()}")
+        println(f"{log.len()}")
         s.wait() or panic("the task failed")
     }
-    print(f"{log.len()}")
+    println(f"{log.len()}")
 }
 ```
 
 ```text error
-code/11_capture.dx:10:18: log is changed by a task of the scope s, so it cannot be read here; read it after s.wait()?
+code/11_capture.dx:10:20: log is changed by a task of the scope s, so it cannot be read here; read it after s.wait()?
 1 error(s)
 ```
 

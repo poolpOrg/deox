@@ -3,5 +3,5 @@ fn add_header(buf: mut string, key: string, value: string) => buf.push(f"{key}: 
 fn main() {
     let mut buf = ""
     add_header(buf, "Host", "example.org")
-    print(buf)
+    println(buf)
 }
