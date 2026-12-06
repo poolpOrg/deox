@@ -37,7 +37,7 @@ fn error_const_of(k: size) -> f64 {
 }
 
 // The rows of D, the backward differences: D[k] is c.dd[k * n..].
-fn bdf_start(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), has_jac: bool, opts: Options) -> Result[(), Error] {
+fn bdf_start(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), has_jac: bool, opts: Options) -> ()! {
     let n = c.n
     c.has_jac = has_jac
     let eps = 2.220446049250313e-16
@@ -376,7 +376,7 @@ fn row_norm(c: Core, k: size, e: f64) -> f64 {
     return math.sqrt(s / n as f64)
 }
 
-fn bdf_step(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64)) -> Result[(), Error] {
+fn bdf_step(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64)) -> ()! {
     let n = c.n
     let t = c.t
     let min_step = 10.0 * spacing(t, c.dir)

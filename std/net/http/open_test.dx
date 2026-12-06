@@ -24,7 +24,7 @@ fn by_line(l: net.Listener, lines: List[string], next: own chan (), pause: time.
     discard io.write_source(&r, "0\r\n\r\n")
 }
 
-@test fn a_body_is_read_as_it_arrives() -> Result[(), Error] {
+@test fn a_body_is_read_as_it_arrives() -> ()! {
     let mut c = client()
     c.timeout = 100 * time.millisecond
     let l = net.listen("127.0.0.1:0")?
@@ -68,7 +68,7 @@ fn open_canned(c: Client, reply: string) -> string {
     }
 }
 
-@test fn every_framing_opens() -> Result[(), Error] {
+@test fn every_framing_opens() -> ()! {
     let mut c = client()
     let ok = "HTTP/1.1 200 OK\r\n"
     assert(open_canned(c, ok + "Content-Length: 5\r\n\r\nhello") == "200 hello", "a length")
@@ -100,7 +100,7 @@ fn open_canned(c: Client, reply: string) -> string {
     return Ok
 }
 
-@test fn the_timeout_covers_the_head_only() -> Result[(), Error] {
+@test fn the_timeout_covers_the_head_only() -> ()! {
     let mut c = client()
     c.timeout = 100 * time.millisecond
     let l = net.listen("127.0.0.1:0")?
@@ -119,7 +119,7 @@ fn open_canned(c: Client, reply: string) -> string {
 
 // open_until on a server that sends a head and some of a body, then
 // holds the connection; stop is closed once a piece has been read.
-fn cancelled_mid_body(c: Client) -> Result[(), Error] {
+fn cancelled_mid_body(c: Client) -> ()! {
     let l = net.listen("127.0.0.1:0")?
     let target = "http://" + l.addr() + "/"
     let g = task.group()
@@ -141,7 +141,7 @@ fn cancelled_mid_body(c: Client) -> Result[(), Error] {
     return Ok
 }
 
-@test fn a_stop_ends_a_body_that_waits() -> Result[(), Error] {
+@test fn a_stop_ends_a_body_that_waits() -> ()! {
     let mut c = client()
     c.timeout = 30 * time.millisecond
     cancelled_mid_body(c)?
@@ -174,7 +174,7 @@ fn closed(ch: chan ()) -> bool {
     }
 }
 
-@test fn a_dropped_body_leaves_nothing() -> Result[(), Error] {
+@test fn a_dropped_body_leaves_nothing() -> ()! {
     let mut c = client()
     c.timeout = 50 * time.millisecond
     let l = net.listen("127.0.0.1:0")?

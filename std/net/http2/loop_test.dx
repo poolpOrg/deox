@@ -52,7 +52,7 @@ fn never() -> chan () {
     return chan ()()
 }
 
-fn fetch(cc: ClientConn, method: string, target: string, body: string) -> Result[http.Response, Error] {
+fn fetch(cc: ClientConn, method: string, target: string, body: string) -> http.Response! {
     let req = http.client().outgoing(http.request(method, target, body)?)?
     return cc.send(req, never())
 }
@@ -64,7 +64,7 @@ fn fetch_into(cc: own ClientConn, target: own string, body: own string, out: own
     }
 }
 
-@test fn requests_share_one_connection() -> Result[(), Error] {
+@test fn requests_share_one_connection() -> ()! {
     let site = Site{ arrived: chan int(64), release: chan ()() }
     let ctx = context.with_cancel(context.background())
     let l = net.listen("127.0.0.1:0") or panic("listen")
@@ -160,7 +160,7 @@ fn give_up(cc: own ClientConn, target: own string, stop: own chan (), out: own c
     }
 }
 
-@test fn a_server_that_stops_lets_requests_end() -> Result[(), Error] {
+@test fn a_server_that_stops_lets_requests_end() -> ()! {
     let site = Site{ arrived: chan int(8), release: chan ()() }
     let ctx = context.with_cancel(context.background())
     let l = net.listen("127.0.0.1:0") or panic("listen")
@@ -203,7 +203,7 @@ fn serve_h1(l: own net.Listener, site: own Site) {
     discard http.serve(l, site)
 }
 
-@test fn a_peer_that_does_not_speak_http2_is_an_error() -> Result[(), Error] {
+@test fn a_peer_that_does_not_speak_http2_is_an_error() -> ()! {
     // An HTTP/1.1 server answers the preface with a 400 and closes.
     let l = net.listen("127.0.0.1:0") or panic("listen")
     let addr = l.addr()
@@ -255,7 +255,7 @@ fn hammer(cc: own ClientConn, base: own string, who: int, n: int, wg: own sync.W
     wg.done()
 }
 
-@test fn many_tasks_many_requests_no_mixups() -> Result[(), Error] {
+@test fn many_tasks_many_requests_no_mixups() -> ()! {
     let ctx = context.with_cancel(context.background())
     let l = net.listen("127.0.0.1:0") or panic("listen")
     let addr = l.addr()

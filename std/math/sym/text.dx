@@ -334,7 +334,7 @@ fn is_digit(b: u8) -> bool { return b >= '0' as u8 && b <= '9' as u8 }
 
 fn is_letter(b: u8) -> bool { return (b >= 'a' as u8 && b <= 'z' as u8) || (b >= 'A' as u8 && b <= 'Z' as u8) || b == '_' as u8 }
 
-fn func_named(name: string) -> Option[Func] {
+fn func_named(name: string) -> Func? {
     let all: [14]Func = [
         Exp,
         Log,
@@ -359,7 +359,7 @@ fn func_named(name: string) -> Option[Func] {
 
 /// The terms of a sum, each the list of its factors, not yet
 /// multiplied: term (('+' | '-') term)*.
-fn (p: mut Parser) terms() -> Result[List[List[Expr]], Error] {
+fn (p: mut Parser) terms() -> List[List[Expr]]! {
     let mut ts = List[List[Expr]]()
     ts.push(p.factors(false)?)
     while true {
@@ -381,7 +381,7 @@ fn product(fs: []Expr) -> Expr {
 
 /// expr := term (('+' | '-') term)*, each term's factors multiplied at
 /// once, and the terms added at once.
-fn (p: mut Parser) expr() -> Result[Expr, Error] {
+fn (p: mut Parser) expr() -> Expr! {
     let ts = p.terms()?
     let mut v = List[Expr]()
     for fs in ts { v.push(product(fs[..])) }
@@ -396,7 +396,7 @@ fn (p: mut Parser) expr() -> Result[Expr, Error] {
 /// -(x - 1)*y and y/(2*(x + 1)) the sums keep their parentheses, as
 /// they do in SymPy's tree, where -(x - 1) or 2*(x + 1) alone would
 /// distribute.
-fn (p: mut Parser) factors(minus: bool) -> Result[List[Expr], Error] {
+fn (p: mut Parser) factors(minus: bool) -> List[Expr]! {
     let mut negative = minus
     while true {
         if p.eat("-") {
@@ -440,14 +440,14 @@ fn (p: mut Parser) peek(t: string) -> bool {
 }
 
 /// unary := ('-' | '+') unary | power
-fn (p: mut Parser) unary() -> Result[Expr, Error] {
+fn (p: mut Parser) unary() -> Expr! {
     if p.eat("-") { return Ok(neg(p.unary()?)) }
     if p.eat("+") { return p.unary() }
     return p.power()
 }
 
 /// power := primary ('**' unary)?, so 2**-1 and x**y**z = x**(y**z).
-fn (p: mut Parser) power() -> Result[Expr, Error] {
+fn (p: mut Parser) power() -> Expr! {
     let b = p.primary()?
     if p.eat("**") {
         let x = p.unary()?
@@ -458,7 +458,7 @@ fn (p: mut Parser) power() -> Result[Expr, Error] {
 }
 
 /// primary := number | name | name '(' expr ')' | '(' expr ')'
-fn (p: mut Parser) primary() -> Result[Expr, Error] {
+fn (p: mut Parser) primary() -> Expr! {
     p.skip()
     let start = p.at
     if p.eat("(") {
@@ -508,7 +508,7 @@ fn (p: mut Parser) primary() -> Result[Expr, Error] {
 /// except pi, E and I; the functions sqrt, exp, log, sin, cos, tan,
 /// asin, acos, atan, sinh, cosh, tanh, asinh, acosh and atanh; and
 /// decimal numbers, read exactly, 0.1 being 1/10.
-pub fn parse(s: string) -> Result[Expr, Error] {
+pub fn parse(s: string) -> Expr! {
     let mut p = Parser{ s: s.copy(), at: 0 }
     let e = p.expr()?
     p.skip()

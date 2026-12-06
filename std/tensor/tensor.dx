@@ -465,7 +465,7 @@ pub fn (a: mut Tensor[T]) mul_from(b: Tensor[T]) {
 /// The shape a and b broadcast to by NumPy's rule, None when they do
 /// not: [2, 3] and [3] give [2, 3], [3] and [3, 1] give [3, 3], [0, 3]
 /// and [1, 3] give [0, 3], and [2, 3] and [2] give None.
-pub fn broadcast_shape(a: []size, b: []size) -> Option[List[size]] {
+pub fn broadcast_shape(a: []size, b: []size) -> List[size]? {
     let r = if a.len() > b.len() { a.len() } else { b.len() }
     let mut out = List[size].with_capacity(r)
     for i in 0..r {
@@ -1141,7 +1141,7 @@ fn into_message(op: string, a: []size, b: []size) -> string {
     return f"{op} of {shape_string(b)} into {shape_string(a)}: they broadcast to a larger shape than the tensor written, which in place cannot grow; write a = a {sym} b"
 }
 
-fn matmul_message(a: []size, b: []size) -> Option[string] {
+fn matmul_message(a: []size, b: []size) -> string? {
     if a.len() != 2 || b.len() < 1 || b.len() > 2 {
         return Some(f"matmul of {shape_string(a)} by {shape_string(b)}: it multiplies a matrix, [m, k], by a matrix, [k, n], or by a vector, [k]")
     }
@@ -1158,7 +1158,7 @@ fn matmul_message(a: []size, b: []size) -> Option[string] {
     return Some(msg)
 }
 
-fn index_message(op: string, shape: []size, index: []size) -> Option[string] {
+fn index_message(op: string, shape: []size, index: []size) -> string? {
     if index.len() != shape.len() {
         return Some(f"{op}({shape_string(index)}) on a tensor of rank {shape.len()}: give an index per axis")
     }

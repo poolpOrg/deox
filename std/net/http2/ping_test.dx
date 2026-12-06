@@ -29,12 +29,12 @@ fn hello_with(min_ping: time.Duration) -> (ClientConn, string, task.Group) {
     return (connect(conn, client()), f"http://{addr}", g)
 }
 
-fn get_hello(cc: ClientConn, base: string) -> Result[http.Response, Error] {
+fn get_hello(cc: ClientConn, base: string) -> http.Response! {
     let req = http.request("GET", base + "/", "") or panic("request")
     return cc.send(http.client().outgoing(req) or panic("outgoing"), chan ()(1))
 }
 
-@test fn a_ping_says_the_round_trip() -> Result[(), Error] {
+@test fn a_ping_says_the_round_trip() -> ()! {
     let (cc, base, server) = hello_with(0 as time.Duration)
     for _ in 0..5 {
         let rtt = cc.ping(chan ()(1))?
@@ -57,7 +57,7 @@ fn get_hello(cc: ClientConn, base: string) -> Result[http.Response, Error] {
 // A client that PINGs sooner than the server allows gets two strikes
 // and is closed at the third with ENHANCE_YOUR_CALM; the server's
 // responses clear the strikes.
-@test fn pings_sooner_than_the_least_interval_close_the_connection() -> Result[(), Error] {
+@test fn pings_sooner_than_the_least_interval_close_the_connection() -> ()! {
     let (cc, base, server) = hello_with(time.hours(1))
     // The first PING sets the clock, the next two are strikes, and a
     // response in between clears them.

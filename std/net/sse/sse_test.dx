@@ -30,7 +30,7 @@ fn (k: mut Kept) write(data: string) -> Result[(), io.Error] {
 
 // The events of stream, read in pieces of one byte and whole, which
 // must agree, each shown as type, data and id.
-fn events(stream: string) -> Result[List[string], Error] {
+fn events(stream: string) -> List[string]! {
     let mut out = List[string]()
     let mut whole = reader(io.string_reader(stream))
     while let Some(e) = whole.next()? {
@@ -59,7 +59,7 @@ fn same(got: List[string], want: []string) {
     for i in 0..got.len() { assert(got[i] == want[i], f"[{got[i]}], not [{want[i]}]") }
 }
 
-@test fn the_standards_examples_read_as_it_says() -> Result[(), Error] {
+@test fn the_standards_examples_read_as_it_says() -> ()! {
     // Data lines joined by line feeds.
     same(events("data: YHOO\ndata: +2\ndata: 10\n\n")?, ["message|YHOO\n+2\n10|-"])
     // A comment, ids that set and reset the last one, one space dropped
@@ -82,7 +82,7 @@ fn same(got: List[string], want: []string) {
     return Ok
 }
 
-@test fn lines_end_three_ways() -> Result[(), Error] {
+@test fn lines_end_three_ways() -> ()! {
     same(events("data: a\r\ndata: b\rdata: c\n\r\nevent: x\rdata: d\r\r")?, [
         "message|a\nb\nc|-",
         "x|d|-",
@@ -93,7 +93,7 @@ fn same(got: List[string], want: []string) {
     return Ok
 }
 
-@test fn fields_are_read_as_the_standard_says() -> Result[(), Error] {
+@test fn fields_are_read_as_the_standard_says() -> ()! {
     // A BOM is dropped at the start, and only there.
     same(events("\xEF\xBB\xBFdata: x\n\n\xEF\xBB\xBFdata: y\n\ndata: z\n\n")?, [
         "message|x|-",
@@ -117,7 +117,7 @@ fn same(got: List[string], want: []string) {
     return Ok
 }
 
-@test fn a_stream_is_held_to_its_limits() -> Result[(), Error] {
+@test fn a_stream_is_held_to_its_limits() -> ()! {
     let lim = Limits{ max_line: 10, max_event: 4 }
     let mut long = reader_with(io.string_reader("data: 1234\ndata: 12345\n\n"), lim)
     match long.next() {
@@ -134,7 +134,7 @@ fn same(got: List[string], want: []string) {
     return Ok
 }
 
-@test fn what_is_written_reads_back() -> Result[(), Error] {
+@test fn what_is_written_reads_back() -> ()! {
     let mut sent = List[Event]()
     sent.push(event("one"))
     sent.push(Event{ event: "update", data: "a\r\nb\rc\nd", id: Some("42"), retry: Some(time.milliseconds(3000)) })

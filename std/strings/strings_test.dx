@@ -83,7 +83,7 @@ fn third_field(n: size) -> string {
     assert(repeat("ab", 3) == "ababab", "repeat")
 }
 
-@test fn parsing() -> Result[(), Error] {
+@test fn parsing() -> ()! {
     assert((parse_int("-42") or 0) == -42, "negative")
     assert((parse_int("007") or 0) == 7, "leading zeros")
     match parse_int("4x") {

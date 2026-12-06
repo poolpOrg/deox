@@ -189,7 +189,7 @@ struct Core {
     // that have their outcome; a server's streamed requests have the
     // end of their body there, its trailers or why it ended short.
     ready: Deque[(u32, http.Request)]
-    done: Deque[(u32, Result[http.Response, Error])]
+    done: Deque[(u32, http.Response!)]
     // A client's streamed responses: the heads, which come before
     // their outcome in done. The pieces of streamed bodies, either
     // side's.
@@ -1062,7 +1062,7 @@ fn valid_value(value: string) -> bool {
 }
 
 // A content-length: digits, not so many that they could overflow.
-fn parse_length(s: string) -> Option[int] {
+fn parse_length(s: string) -> int? {
     if s.len() == 0 || s.len() > 18 { return None }
     let mut n = 0
     for i in 0..s.len() {
@@ -1492,13 +1492,13 @@ fn (c: mut Core) respond(id: u32, resp: http.Response) {
 
 // A client's: opens a stream for a request and returns its number.
 // The request is one http checked (Client.outgoing).
-fn (c: mut Core) request(req: http.Request) -> Result[u32, Error] {
+fn (c: mut Core) request(req: http.Request) -> u32! {
     return c.open_stream(req, false)
 }
 
 // request, for a response whose body goes to the caller as it arrives
 // (streamed) when streamed is true.
-fn (c: mut Core) open_stream(req: http.Request, streamed: bool) -> Result[u32, Error] {
+fn (c: mut Core) open_stream(req: http.Request, streamed: bool) -> u32! {
     if c.dead || c.goaway_recv || c.goaway_sent || c.next_id > 0x7fffffff { return Err(Unprocessed) }
     let id = c.next_id
     c.next_id += 2

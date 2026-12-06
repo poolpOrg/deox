@@ -99,7 +99,7 @@ pub fn (e: Error) message() -> string {
 /// An interval from b to a, b < a, is the integral from a to b
 /// negated, as SciPy's. Panics on a NaN bound, on tolerances that are
 /// both at most 0 or a relative one below 50 ε, and on a limit of 0.
-pub fn quad(f: fn(f64) -> f64, a: f64, b: f64, opts: Options = options()) -> Result[Quad, Error] {
+pub fn quad(f: fn(f64) -> f64, a: f64, b: f64, opts: Options = options()) -> Quad! {
     if math.is_nan(a) || math.is_nan(b) {
         panic(f"quad: an interval from {a} to {b}")
     }
@@ -344,7 +344,7 @@ fn (k: mut Kernel) qk15i(f: fn(f64) -> f64, a: f64, b: f64) -> Est {
 // its dqagie, which differs from it in nothing else but the count of
 // evaluations. The lists are numbered from 1, as QUADPACK's, slot 0
 // unused, so that the code reads as the Fortran does.
-fn qags(f: fn(f64) -> f64, k: mut Kernel, a: f64, b: f64, opts: Options) -> Result[Quad, Error] {
+fn qags(f: fn(f64) -> f64, k: mut Kernel, a: f64, b: f64, opts: Options) -> Quad! {
     let epmach = f64.epsilon
     let uflow = tiny
     let oflow = f64.max
@@ -589,7 +589,7 @@ fn qags(f: fn(f64) -> f64, k: mut Kernel, a: f64, b: f64, opts: Options) -> Resu
 
 // The result, with QUADPACK's ier, shifted down past 2 as its label
 // 130 does, as an Error.
-fn done(k: Kernel, ier0: int, result: f64, abserr: f64, last: size) -> Result[Quad, Error] {
+fn done(k: Kernel, ier0: int, result: f64, abserr: f64, last: size) -> Quad! {
     let mut evals = 42 * last - 21
     if k.infinite {
         evals = 30 * last - 15

@@ -119,13 +119,13 @@ pub struct Chart {
     yname: string
     xlog: bool
     ylog: bool
-    xlimits: Option[(f64, f64)]
-    ylimits: Option[(f64, f64)]
+    xlimits: (f64, f64)?
+    ylimits: (f64, f64)?
     w: int
     h: int
     piled: bool
     nans: size
-    err: Option[Error]
+    err: Error?
 }
 
 fn empty_chart() -> Chart {
@@ -339,13 +339,13 @@ pub fn (c: Chart) format() -> string {
 }
 
 /// The chart as an SVG 1.1 document, or why it cannot be drawn.
-pub fn (c: Chart) svg() -> Result[string, Error] {
+pub fn (c: Chart) svg() -> string! {
     return render(c)
 }
 
 /// The chart as a PNG: 8-bit RGB, the SVG's pixels, drawn by plot
 /// itself so that the bytes depend on the chart alone.
-pub fn (c: Chart) png() -> Result[string, Error] {
+pub fn (c: Chart) png() -> string! {
     let svg = render(c)?
     let img = rasterize(svg, c.w, c.h)
     return Ok(encode_png(img.w, img.h, img.pix))

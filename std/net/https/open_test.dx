@@ -18,7 +18,7 @@ struct Feed : http.Producer {
     turn: chan ()
 }
 
-fn (f: mut Feed) next(stop: chan ()) -> Result[Option[string], http.Error] {
+fn (f: mut Feed) next(stop: chan ()) -> Result[string?, http.Error] {
     f.made = f.made + 1
     if f.made > 4 { return Ok(None) }
     if f.made > 1 {
@@ -62,14 +62,14 @@ fn start_live(g: task.Group, l: own tls.Listener, h: own Live) {
 
 // A client of the test's authority that speaks HTTP/2 when h2 is true
 // and HTTP/1.1 alone otherwise.
-fn speaking(dir: string, h2: bool) -> Result[Client, Error] {
+fn speaking(dir: string, h2: bool) -> Client! {
     let mut cfg = tls.config()
     cfg.roots_file = dir + "/ca.pem"
     if !h2 { cfg.alpn.push("http/1.1") }
     return client_with(cfg)
 }
 
-@test fn bodies_stream_over_tls_both_ways() -> Result[(), Error] {
+@test fn bodies_stream_over_tls_both_ways() -> ()! {
     let dir = pki() or return Ok
     let l = listen("127.0.0.1:0", tls.server_config(dir + "/server.pem", dir + "/server.key"))?
     let base = f"https://localhost:{port_of(l.addr())}"
@@ -121,7 +121,7 @@ fn speaking(dir: string, h2: bool) -> Result[Client, Error] {
     return Ok
 }
 
-@test fn a_context_ends_a_body_that_waits_over_tls() -> Result[(), Error] {
+@test fn a_context_ends_a_body_that_waits_over_tls() -> ()! {
     let dir = pki() or return Ok
     let l = listen("127.0.0.1:0", tls.server_config(dir + "/server.pem", dir + "/server.key"))?
     let base = f"https://localhost:{port_of(l.addr())}"
@@ -179,7 +179,7 @@ fn wait_on(c: Client, target: string, ended: sync.AtomicInt) -> Result[int, Fail
     return Ok(0)
 }
 
-@test fn a_scope_ends_a_body_that_waits_over_tls() -> Result[(), Error] {
+@test fn a_scope_ends_a_body_that_waits_over_tls() -> ()! {
     let dir = pki() or return Ok
     let l = listen("127.0.0.1:0", tls.server_config(dir + "/server.pem", dir + "/server.key"))?
     let target = f"https://localhost:{port_of(l.addr())}/lines"

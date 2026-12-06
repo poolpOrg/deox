@@ -4,7 +4,7 @@ import "strings"
 import "sync"
 import "task"
 import "time"
-@test fn udp_round_trip() -> Result[(), Error] {
+@test fn udp_round_trip() -> ()! {
     let a = bind_udp("127.0.0.1:0")?
     let b = bind_udp("127.0.0.1:0")?
     a.send_to("ping", b.addr())?
@@ -17,7 +17,7 @@ import "time"
     return Ok
 }
 
-@test fn a_udp_wait_is_cancelled() -> Result[(), Error] {
+@test fn a_udp_wait_is_cancelled() -> ()! {
     let mut a = bind_udp("127.0.0.1:0")?
     let stop = chan ()(1)
     a.set_stop(stop.copy())
@@ -53,7 +53,7 @@ fn expect_cancelled(r: Result[string, io.Error], what: string) {
     }
 }
 
-@test fn stops_wake_blocked_calls() -> Result[(), Error] {
+@test fn stops_wake_blocked_calls() -> ()! {
     let mut l = listen("127.0.0.1:0")?
     let stop = chan ()(1)
     l.set_stop(stop.copy())
@@ -90,7 +90,7 @@ fn expect_cancelled(r: Result[string, io.Error], what: string) {
 
 // A task of a scope parked in accept or read, with no stop channel of
 // its own, is stopped by the scope: a sibling's error cancels it.
-@test fn a_scope_stops_accept_and_read() -> Result[(), Error] {
+@test fn a_scope_stops_accept_and_read() -> ()! {
     let l = listen("127.0.0.1:0")?
     let l2 = listen("127.0.0.1:0")?
     let peer = dial(l2.addr())?
@@ -99,7 +99,7 @@ fn expect_cancelled(r: Result[string, io.Error], what: string) {
     let t0 = time.now()
     with s = task.scope() {
         let n1 = woken.copy()
-        s.start(fn() -> Result[int, Error] {
+        s.start(fn() -> int! {
             match l.accept() {
                 Ok(_)  => panic("accepted without a peer")
                 Err(e) => assert(e.message() == "cancelled", "accept: " + e.message())
@@ -108,12 +108,12 @@ fn expect_cancelled(r: Result[string, io.Error], what: string) {
             return Ok(0)
         })
         let n2 = woken.copy()
-        s.start(fn() -> Result[int, Error] {
+        s.start(fn() -> int! {
             expect_cancelled(srv.read(16), "read")
             n2.add(1)
             return Ok(0)
         })
-        s.start(fn() -> Result[int, Error] {
+        s.start(fn() -> int! {
             time.sleep(5 * time.millisecond)
             return Err(task.Error.Cancelled)
         })
@@ -143,7 +143,7 @@ fn read_slowly(c: own Conn, out: own chan size) {
     out <- sum
 }
 
-@test fn a_large_write_waits_for_a_slow_peer() -> Result[(), Error] {
+@test fn a_large_write_waits_for_a_slow_peer() -> ()! {
     let l = listen("127.0.0.1:0")?
     let c = dial(l.addr())?
     let got = chan size(2)
@@ -168,7 +168,7 @@ fn read_slowly(c: own Conn, out: own chan size) {
     return Ok
 }
 
-@test fn a_blocked_write_is_cancelled() -> Result[(), Error] {
+@test fn a_blocked_write_is_cancelled() -> ()! {
     let l = listen("127.0.0.1:0")?
     let mut c = dial(l.addr())?
     let peer = l.accept()?
@@ -187,7 +187,7 @@ fn read_slowly(c: own Conn, out: own chan size) {
     return Ok
 }
 
-@test fn a_read_of_nothing_does_not_wait() -> Result[(), Error] {
+@test fn a_read_of_nothing_does_not_wait() -> ()! {
     let l = listen("127.0.0.1:0")?
     let c = dial(l.addr())?
     let srv = l.accept()?
@@ -274,7 +274,7 @@ fn has_ipv6() -> bool {
     }
 }
 
-@test fn tcp_over_ipv6_loopback() -> Result[(), Error] {
+@test fn tcp_over_ipv6_loopback() -> ()! {
     if !has_ipv6() {
         print("skipped: no IPv6 loopback on this machine")
         return Ok
@@ -296,7 +296,7 @@ fn has_ipv6() -> bool {
     return Ok
 }
 
-@test fn udp_over_ipv6_loopback() -> Result[(), Error] {
+@test fn udp_over_ipv6_loopback() -> ()! {
     if !has_ipv6() {
         print("skipped: no IPv6 loopback on this machine")
         return Ok
@@ -323,7 +323,7 @@ fn has_ipv6() -> bool {
     for i in 0..got.len() { assert(got[i] == want[i], f"pause {i} is {got[i]} ms") }
 }
 
-@test fn accept_retry_accepts_and_stops() -> Result[(), Error] {
+@test fn accept_retry_accepts_and_stops() -> ()! {
     let mut l = listen("127.0.0.1:0")?
     let stop = chan ()()
     l.set_stop(stop.copy())

@@ -3,7 +3,7 @@ import "task"
 
 struct Node {
     value: int
-    next: Option[ref mut Node]
+    next: ref mut Node?
 }
 
 @test fn live_boxes_counts_handles() {

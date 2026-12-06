@@ -97,7 +97,7 @@ pub fn split(p: string) -> (string, string) {
 
 /// target relative to base, both cleaned; None when target cannot be
 /// reached from base without knowing the current directory.
-pub fn rel(base_dir: string, target: string) -> Option[string] {
+pub fn rel(base_dir: string, target: string) -> string? {
     let b = clean(base_dir)
     let t = clean(target)
     if is_abs(b) != is_abs(t) { return None }

@@ -646,14 +646,14 @@ fn trim_suffix(s: string, suffix: string) -> string  // s without suffix at its 
 fn starts_with(s: string, prefix: string) -> bool  // Whether s begins with the bytes of prefix; true for an empty prefix.
 fn ends_with(s: string, suffix: string) -> bool  // Whether s ends with the bytes of suffix; true for an empty suffix.
 fn contains(s: string, sub: string) -> bool  // Whether sub occurs in s; an empty sub occurs in every string.
-fn index(s: string, sub: string) -> Option[size]  // The byte offset of the first occurrence of sub in s; 0 for an empty sub.
+fn index(s: string, sub: string) -> size?  // The byte offset of the first occurrence of sub in s; 0 for an empty sub.
 fn count(s: string, sub: string) -> size  // The number of non-overlapping occurrences of sub in s; the length of s plus one for an empty sub.
 fn replace(s: string, old: string, new: string) -> string  // s with every occurrence of old replaced by new.
 fn repeat(s: string, n: size) -> string  // s repeated n times.
 fn to_upper(s: string) -> string  // s in upper case.
 fn to_lower(s: string) -> string  // s in lower case, by unicode.to_lower when it is not all ASCII.
-fn parse_int(s: string) -> Option[int]  // A decimal integer with an optional sign, or None.
-fn parse_float(s: string) -> Option[f64]  // A float in the usual syntax, including exponents, inf and nan; the whole string must be the number.
+fn parse_int(s: string) -> int?  // A decimal integer with an optional sign, or None.
+fn parse_float(s: string) -> f64?  // A float in the usual syntax, including exponents, inf and nan; the whole string must be the number.
 fn runes(s: string) -> Runes  // An iterator over the runes of s, as decode_rune reads them: each invalid byte comes out as U+FFFD.
 fn rune_count(s: string) -> size  // The number of runes in s.
 fn pad_left(s: string, width: size, pad: string) -> string  // s padded on the left with pad to width runes.
@@ -675,7 +675,7 @@ fn is_dir(path: string) -> bool  // Whether path is a directory, or a symbolic l
 fn list_dir(path: string) -> Result[List[string], io.Error]  // The names in a directory, sorted, without . and .. Uses fs.
 fn mkdir_all(path: string) -> Result[(), io.Error]  // Creates a directory and every missing parent. Uses fs.
 fn remove(path: string) -> Result[(), io.Error]  // Removes a file, or a symbolic link without touching what it points at. Uses fs.
-fn env(name: string) -> Option[string]  // The value of an environment variable; None when it is not set, Some("") when it is set and empty. Uses env.
+fn env(name: string) -> string?  // The value of an environment variable; None when it is not set, Some("") when it is set and empty. Uses env.
 fn exit(code: int) -> never  // Ends the process now; destructors of live frames do not run.
 fn stdin_lines() -> io.BufReader[File]  // Standard input wrapped for reading by line: io.buffered(stdin()).
 fn (f: File) read_all() -> Result[string, io.Error]  // Everything from the file's position to its end, which may be "".
@@ -733,7 +733,7 @@ fn since(start: int) -> Duration  // The time since a reading of now().
 fn sleep(d: Duration)  // Parks the task for d; other tasks keep running.
 fn after(d: Duration) -> chan ()  // A channel that receives once, after d: a timeout arm for select.
 fn now_utc() -> Date  // The current date and time in UTC, to the nanosecond. Uses clock.
-fn parse_duration(s: string) -> Option[Duration]  // A duration written as a signed sequence of numbers with units, such as 1h30m, 250ms, 1.5s or -2m; the units are h, m, s, ms, us and ns.
+fn parse_duration(s: string) -> Duration?  // A duration written as a signed sequence of numbers with units, such as 1h30m, 250ms, 1.5s or -2m; the units are h, m, s, ms, us and ns.
 ```
 
 <!-- std encoding/json: parse Value.get Value.at Value.as_string Value.as_number
@@ -754,12 +754,12 @@ fn decode[T: fields[int | i64 | f64 | bool | string | Value | Decode | Option[E:
 Response.ok -->
 ```text
 package http // import "net/http"
-fn get(target: string) -> Result[Response, Error]  // GET with the default client. Uses net.
-fn post(target: string, content_type: string, body: string) -> Result[Response, Error]  // POST with the default client. Uses net.
+fn get(target: string) -> Response!  // GET with the default client. Uses net.
+fn post(target: string, content_type: string, body: string) -> Response!  // POST with the default client. Uses net.
 fn response(status: int, body: string) -> Response  // A response with the standard reason phrase for the status.
-fn listen_and_serve_fn[F: fn(Request) -> Response + shareable + copyable](addr: string, f: own F) -> Result[(), Error]  // listen_and_serve with a function as the handler. Uses net clock.
+fn listen_and_serve_fn[F: fn(Request) -> Response + shareable + copyable](addr: string, f: own F) -> ()!  // listen_and_serve with a function as the handler. Uses net clock.
 fn (r: Request) path() -> string  // The decoded path of the target.
-fn (r: Request) query(key: string) -> Option[string]  // The first value of a query key.
+fn (r: Request) query(key: string) -> string?  // The first value of a query key.
 fn (r: Response) ok() -> bool  // Whether the status is 2xx.
 ```
 

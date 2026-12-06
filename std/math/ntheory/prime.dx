@@ -157,7 +157,7 @@ pub fn next_prime(n: bigint.Int) -> bigint.Int {
 
 /// The greatest prime below n, or None when n is 2 or less. SymPy's
 /// `prevprime`.
-pub fn prev_prime(n: bigint.Int) -> Option[bigint.Int] {
+pub fn prev_prime(n: bigint.Int) -> bigint.Int? {
     if n <= two() { return None }
     if n == big(3) { return Some(two()) }
     let mut c = n.sub(bigint.one())

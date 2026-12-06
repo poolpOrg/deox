@@ -11,7 +11,7 @@ import "strings"
 
 /// The x with a x = b, or None for a singular a: elimination with the
 /// first pivot that is not zero, then back substitution.
-fn solve[T: field + equatable + copyable](a: List[List[T]], b: List[T]) -> Option[List[T]] {
+fn solve[T: field + equatable + copyable](a: List[List[T]], b: List[T]) -> List[T]? {
     let n = b.len()
     // The augmented matrix, each row [a_i | b_i].
     let mut m = List[List[T]]()
@@ -59,7 +59,7 @@ struct System {
     a: List[List[Rational]]
     b: List[Rational]
     // None for a singular matrix.
-    x: Option[List[Rational]]
+    x: List[Rational]?
 }
 
 fn rationals(s: string) -> List[Rational] {
@@ -80,7 +80,7 @@ fn systems() -> List[System] {
             for j in 0..n { row.push(flat[i * n + j].copy()) }
             a.push(row)
         }
-        let mut x: Option[List[Rational]] = None
+        let mut x: List[Rational]? = None
         if parts[3] != "singular" { x = Some(rationals(parts[3])) }
         out.push(System{ a: a, b: rationals(parts[2]), x: x })
     }

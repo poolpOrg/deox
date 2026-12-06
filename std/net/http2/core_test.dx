@@ -194,7 +194,7 @@ fn feed_and_serve(r: mut Rig, wire: string) -> string {
 // A producer of a body without end.
 struct Never : http.Producer { }
 
-fn (n: mut Never) next(stop: chan ()) -> Result[Option[string], http.Error] {
+fn (n: mut Never) next(stop: chan ()) -> Result[string?, http.Error] {
     return Ok(Some("more"))
 }
 

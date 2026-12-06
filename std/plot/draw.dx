@@ -7,9 +7,9 @@ import "strings"
 
 // The style an element inherits from the groups around it.
 struct Style {
-    fill: Option[Rgb]
+    fill: Rgb?
     fill_alpha: int
-    stroke: Option[Rgb]
+    stroke: Rgb?
     stroke_width: f64
     round: bool
     font_px: f64
@@ -74,7 +74,7 @@ fn hex(b: u8) -> int {
     return 0
 }
 
-fn color_of(v: string) -> Option[Rgb] {
+fn color_of(v: string) -> Rgb? {
     if v.len() != 7 || v[0] != '#' { return None }
     return Some(Rgb{ r: hex(v[1]) * 16 + hex(v[2]), g: hex(v[3]) * 16 + hex(v[4]), b: hex(v[5]) * 16 + hex(v[6]) })
 }

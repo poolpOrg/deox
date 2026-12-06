@@ -68,7 +68,7 @@ pub interface StreamHandler {
 // cleartext connection that does not open with the preface.
 interface Dispatch {
     fn streams() -> bool
-    fn start(tasks: task.Group, id: u32, req: own http.Request, body: own Option[Body], results: chan Out, gone: chan (), w: http.Watch)
+    fn start(tasks: task.Group, id: u32, req: own http.Request, body: own Body?, results: chan Out, gone: chan (), w: http.Watch)
     fn http1(cfg: Server, conn: own Replay[net.Conn], w: own http.Watch)
 }
 
@@ -80,7 +80,7 @@ fn (d: Plain[H]) streams() -> bool {
     return false
 }
 
-fn (d: Plain[H]) start(tasks: task.Group, id: u32, req: own http.Request, body: own Option[Body], results: chan Out, gone: chan (), w: http.Watch) {
+fn (d: Plain[H]) start(tasks: task.Group, id: u32, req: own http.Request, body: own Body?, results: chan Out, gone: chan (), w: http.Watch) {
     let h = d.h.copy()
     let to = results.copy()
     let over = gone.copy()
@@ -100,7 +100,7 @@ fn (d: Streamed[H]) streams() -> bool {
     return true
 }
 
-fn (d: Streamed[H]) start(tasks: task.Group, id: u32, req: own http.Request, body: own Option[Body], results: chan Out, gone: chan (), w: http.Watch) {
+fn (d: Streamed[H]) start(tasks: task.Group, id: u32, req: own http.Request, body: own Body?, results: chan Out, gone: chan (), w: http.Watch) {
     if body == None { return }
     // The task's closure cannot move what it captured out, so the body
     // is handed over in a slot it is taken from.
@@ -356,7 +356,7 @@ fn (cfg: Server) serve_with[S: http.Stream, D: Dispatch](stream: own S, d: D, w:
         }
         while let Some((id, req)) = c.ready.pop_front() {
             running += 1
-            let mut body: Option[Body] = None
+            let mut body: Body? = None
             if c.stream_requests {
                 let feed = new_feed()
                 let given_up = sync.atomic(0)

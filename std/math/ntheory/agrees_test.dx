@@ -44,7 +44,7 @@ fn factor_text(n: bigint.Int) -> string {
     return sb
 }
 
-fn opt(x: Option[bigint.Int]) -> string {
+fn opt(x: bigint.Int?) -> string {
     return match x {
         Some(v) => f"{v}"
         None    => "none"
