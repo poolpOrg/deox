@@ -70,6 +70,11 @@ it is called with. A number with a unit is not <code>numeric</code>.</li>
 <li><strong>A library that takes plain numbers takes no unit:</strong> <code>math.round</code>
 and <code>math.sin</code> take an <code>f64</code>, so strip the unit with <code>as f64</code> where
 the number is no longer a quantity.</li>
+<li>**Stripping is right when the number is already in the unit its
+reader expects.** <code>math.sin</code> reads radians, so an angle in <code>si.deg</code>
+is rescaled first, <code>math.sin(f64[si.rad].rescale(heading) as f64)</code>:
+the cast alone would pass 90 degrees as 90 radians. The error for a
+scaled unit, <code>deg</code> or <code>km</code>, names that conversion before the cast.</li>
 <li><code>{d}</code> in an f-string prints the number alone.</li>
 </ul>
 <h2 id="an-example"><a href="#an-example">An example</a></h2>

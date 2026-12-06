@@ -101,7 +101,7 @@ pub unit s
 pub unit kg
 pub unit N = kg * m / s**2          // an alias: another name for that vector
 pub unit km = 1000 * m              // a scaled unit: its own symbol, 1000 m
-pub unit rad = 1                    // an alias of no unit at all
+pub unit rad                        // a base unit: an angle is told from a ratio
 pub unit deg = (math.pi / 180.0) * rad</pre>
 <p>A unit expression is names of units, <code>*</code>, <code>/</code>, <code>**</code> with an integer
 literal, the literal <code>1</code>, and parentheses. The power is spelled as
@@ -188,7 +188,7 @@ and <code>saturate</code> do (§4.4):</p>
 <pre class="code" data-lang="dx">let trip: f64[km] = 12.5
 let metres = f64[m].rescale(trip)            // 12500.0
 let heading: f64[deg] = 90.0
-let turn = math.sin(f64.rescale(heading))    // sin takes f64, which radians are</pre>
+let turn = math.sin(f64[rad].rescale(heading) as f64)    // sin takes f64, and reads radians</pre>
 <p><code>rescale</code> is allowed between two units whose vectors are equal once
 every scaled unit is replaced by its definition, and multiplies by the
 ratio of their factors: from <code>km/h</code> to <code>m/s</code> that is 1000/3600. The
@@ -198,9 +198,10 @@ once. On an integer type the factor must be an integer and the
 multiplication traps on overflow: <code>i64[eur_cent].rescale(e)</code> of an
 <code>i64[EUR]</code> multiplies by 100, and the way back is refused, since it
 would drop the remainder.</p>
-<p>Because <code>rad</code> is <code>1</code>, <code>math.sin</code> and the rest keep taking an <code>f64</code>,
-and an <code>f64[deg]</code> is refused until it is rescaled: the mistake games
-make, caught where it is made.</p>
+<p><code>math.sin</code> and the rest keep taking an <code>f64</code>, and an <code>f64[deg]</code> is
+refused until it is rescaled to radians and stripped: the mistake games
+make, caught where it is made. The error names that conversion before
+the cast, since <code>heading as f64</code> alone is a number of degrees (#833).</p>
 <h2 id="money"><a href="#money">Money</a></h2>
 <pre class="code">pub unit EUR
 pub unit USD
@@ -498,7 +499,10 @@ and erased as anywhere else, so the struct has C's layout and the
 call passes the number. A number with a unit used where the same
 number without one is wanted, or the reverse, is refused with the
 cast that fixes it (<code>unitOnlyHint</code> in internal/checker/units.go),
-<code>strip the unit with d as f64</code>. In a debug build <code>cType</code> spells a
+<code>strip the unit with d as f64</code>. For a scaled unit, <code>deg</code> or <code>km</code>,
+the edit names the rescale to the unit it is a scale of first
+(<code>scaledStripHint</code>), and the cast as what keeps the number in the
+scale it has. In a debug build <code>cType</code> spells a
 number with a unit as a typedef of the number, <code>typedef dx_f64
 dxu_f64_m_per_s;</code> (<code>unitTypedef</code> in internal/cgen/debuginfo.go),
 which the unit's description names <code>f64[m/s]</code> with the kind <code>unit</code>,
