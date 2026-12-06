@@ -41,6 +41,18 @@ failing, a few integer helpers, and bit counts.</p>
 <pre><code>math.sqrt(2.0)
 math.imax(a, b)
 math.pi</code></pre>
+<p>exp and log of an f32, written in deoxlang (docs/tensors.md, step
+13). They use only + - * and integer operations, which SPEC §4.3
+makes correctly rounded on every target and which a kernel computes
+the same way on a device (docs/gpu.md). So they give one answer on
+the processor, on gpu.cpu() and on every Vulkan device, which libm&#39;s
+expf and logf do not promise. Both are faithful: within one ulp of
+the exact result, checked over every f32 input against the f64 exp
+and log of the C library (docs/tensors.md records the run). A device
+opened with gpu.open_flushing() flushes subnormals, in an input or a
+result, as it does for any float kernel.</p>
+<p>The constants are written as their exact decimal values, so that
+each is the f32 meant whatever the path from literal to f32.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#pi"><code>pub let pi = 3.141592653589793</code></a></li>
@@ -94,6 +106,8 @@ math.pi</code></pre>
 <li><a href="#popcount"><code>pub fn popcount(x: u64) -&gt; int</code></a></li>
 <li><a href="#leading_zeros"><code>pub fn leading_zeros(x: u64) -&gt; int</code></a></li>
 <li><a href="#trailing_zeros"><code>pub fn trailing_zeros(x: u64) -&gt; int</code></a></li>
+<li><a href="#exp_f32"><code>pub fn exp_f32(x: f32) -&gt; f32</code></a></li>
+<li><a href="#log_f32"><code>pub fn log_f32(x: f32) -&gt; f32</code></a></li>
 </ul>
 <h2>Constants</h2>
 <h3 id="pi"><a href="#pi">let pi</a></h3>
@@ -306,6 +320,19 @@ pub fn leading_zeros(x: u64) -&gt; int</pre>
 <pre>@noalloc @nopanic @noblock @realtime
 pub fn trailing_zeros(x: u64) -&gt; int</pre>
 <p>The number of zero bits below the lowest one bit of x; 64 for 0.</p>
+<h3 id="exp_f32"><a href="#exp_f32">fn exp_f32</a></h3>
+<pre>@noalloc @noblock
+pub fn exp_f32(x: f32) -&gt; f32</pre>
+<p>e raised to the power x, within one ulp, the same bits on every
+target and on a GPU. Infinity past 88.72283172607421875, the
+largest x whose result is finite; zero from -103.97208404541015625
+down; NaN for NaN.</p>
+<h3 id="log_f32"><a href="#log_f32">fn log_f32</a></h3>
+<pre>@noalloc @noblock
+pub fn log_f32(x: f32) -&gt; f32</pre>
+<p>The natural logarithm of x, within one ulp, the same bits on every
+target and on a GPU: negative infinity for a zero, NaN for a
+negative x or NaN, infinity for infinity.</p>
 </main>
 
 </div>

@@ -994,6 +994,37 @@ and underflows to zero;</li>
 <code>gpu.cpu()</code>, the processor's bits for bit, but where the device
 flushes a subnormal (<code>open_flushing</code>).</li>
 </ul>
+<p><em>Done.</em> std/math/expf.dx holds <code>exp_f32</code> and <code>log_f32</code>, Cephes's
+polynomials evaluated in <code>f32</code> with <code>+ - *</code> alone: <code>exp</code> reduces
+by <code>ln 2</code> in two parts, found by adding <code>1.5 * 2^23</code> and reading
+the low bits, and scales by <code>2^k</code> in two products of which only
+the second rounds, to a subnormal below <code>2^-126</code>; <code>log</code> splits off
+the exponent by its bits, a subnormal first scaled by <code>2^23</code>. The
+constants are written as their exact decimal values. Neither is
+<code>@realtime</code>, whose overflow checks refuse even <code>-23</code>.</p>
+<p>Every <code>f32</code> input, run under <code>-O</code> on the processor against glibc's
+<code>f64</code> <code>exp</code> and <code>log</code> rounded to <code>f32</code>: <code>exp_f32</code> is at most
+0.9866 ulps from the exact result, at 59.2802, and differs from
+the rounded <code>f64</code> at 18,084,321 inputs; <code>log_f32</code> at most 0.8291
+ulps, at 0.699977, and differs at 13,667,027. None is an ulp off.
+A C version of the same code, built with <code>-ffp-contract=off</code>, gave
+the same bits.</p>
+<p>std/math/expf_test.dx takes one input in 4,096, holds each to
+under an ulp and pins the bits of the whole sample, so a target
+whose arithmetic differed would fail; and the special values: the
+largest finite result, at 88.72283172607421875, the first
+infinite, the smallest subnormal and the zero past it, NaN, the
+infinities and the zeros. std/gpu/expf_test.dx runs both in a
+kernel over the same sample, subnormals left out, on <code>gpu.cpu()</code>
+and on a device opened with <code>open_flushing()</code>, and every result
+but a subnormal one is the processor's bit for bit, on lavapipe
+and on a Radeon 8060S (RADV). <code>gpu.fast_exp</code> and <code>gpu.fast_log</code>
+are GLSL.std.450's <code>Exp</code> and <code>Log</code>, <code>f32</code> only since GLSL has no
+<code>f64</code> form, and the C library's <code>expf</code> and <code>logf</code> on the
+processor; their test holds them to <code>1e-5</code> of <code>math.exp</code> and
+<code>math.log</code>. Both pass under both backends and <code>-effects</code>. A kernel
+that calls a builtin of <code>math</code> other than <code>sqrt</code> is refused with a
+message that now names <code>exp_f32</code> and <code>log_f32</code>.</p>
 </li>
 <li>**<code>exp</code>, <code>log</code> and the softmax on the device.** <code>device.Tensor[f32]</code>
 gains <code>exp</code>, <code>log</code> and <code>softmax</code> along the last axis, each a

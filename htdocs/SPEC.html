@@ -2449,8 +2449,10 @@ what it uses and which step brings it, and it runs on <code>gpu.cpu()</code>.</p
 round once and are never fused; <code>/</code> and <code>math.sqrt</code> are correctly
 rounded in software, since Vulkan lets a device's own be inexact, and
 <code>gpu.fast_div(a, b)</code> and <code>gpu.fast_sqrt(x)</code> are the device's own, for a
-program that asks for them by name; the rest of <code>math</code> does not run in
-a kernel on a GPU. A device may flush a subnormal operand or result to
+program that asks for them by name. <code>math.exp_f32</code> and <code>math.log_f32</code>,
+written with <code>+ - *</code> alone, give the processor's bits there too, and
+<code>gpu.fast_exp</code> and <code>gpu.fast_log</code> are the device's; the rest of <code>math</code>
+does not run in a kernel on a GPU. A device may flush a subnormal operand or result to
 zero, as most do: a float kernel runs only on a device opened with
 <code>gpu.open_flushing()</code>, which accepts that, and <code>run</code> on another is an
 <code>Error</code> that says so.</p>
@@ -3549,7 +3551,8 @@ invocations share a <code>mut []u32</code> or <code>mut []i32</code> through, ea
 what the element held, the arithmetic wrapping. <code>open_flushing</code> is the
 device <code>open</code> takes, for float kernels, accepting that it may flush
 subnormals; <code>fast_div</code> and <code>fast_sqrt</code> are the hardware's division and
-square root, and <code>div_f32</code>, <code>div_f64</code>, <code>sqrt_f32</code> and <code>sqrt_f64</code> the
+square root, <code>fast_exp</code> and <code>fast_log</code> its exponential and logarithm
+on f32s, and <code>div_f32</code>, <code>div_f64</code>, <code>sqrt_f32</code> and <code>sqrt_f64</code> the
 correctly rounded ones a kernel's <code>/</code> and <code>math.sqrt</code> are on a device.
 <code>term</code> is the terminal a program runs in: <code>is_terminal</code>, <code>size</code> and
 <code>set_size</code>, <code>window_changes</code> (a channel fed by SIGWINCH), <code>make_raw</code>,

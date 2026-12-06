@@ -86,6 +86,8 @@ the end of a process under AddressSanitizer reports it.</p>
 <li><a href="#cpu"><code>pub fn cpu() -&gt; Device</code></a></li>
 <li><a href="#fast_div"><code>pub fn fast_div[T: floating](a: T, b: T) -&gt; T</code></a></li>
 <li><a href="#fast_sqrt"><code>pub fn fast_sqrt[T: floating](x: T) -&gt; T</code></a></li>
+<li><a href="#fast_exp"><code>pub fn fast_exp(x: f32) -&gt; f32</code></a></li>
+<li><a href="#fast_log"><code>pub fn fast_log(x: f32) -&gt; f32</code></a></li>
 <li><a href="#atomic_add"><code>pub fn atomic_add[T: numeric](xs: mut []T, k: int, v: T) -&gt; T</code></a></li>
 <li><a href="#atomic_sub"><code>pub fn atomic_sub[T: numeric](xs: mut []T, k: int, v: T) -&gt; T</code></a></li>
 <li><a href="#atomic_min"><code>pub fn atomic_min[T: numeric](xs: mut []T, k: int, v: T) -&gt; T</code></a></li>
@@ -165,6 +167,19 @@ pub fn fast_sqrt[T: floating](x: T) -&gt; T</pre>
 <p>The square root of x as the device takes it: on a Vulkan device
 what its driver makes it, faster than math.sqrt, which is correctly
 rounded there; on the processor, math.sqrt(x). T is f32 or f64.</p>
+<h3 id="fast_exp"><a href="#fast_exp">fn fast_exp</a></h3>
+<pre>@noalloc @nopanic @noblock
+pub fn fast_exp(x: f32) -&gt; f32</pre>
+<p>e raised to the power x as the device computes it: on a Vulkan
+device GLSL&#39;s exp, faster than math.exp_f32 and what its driver
+makes it, within a few ulps; on the processor, the C library&#39;s
+expf. There is no f64 form, as GLSL&#39;s exp has none.</p>
+<h3 id="fast_log"><a href="#fast_log">fn fast_log</a></h3>
+<pre>@noalloc @nopanic @noblock
+pub fn fast_log(x: f32) -&gt; f32</pre>
+<p>The natural logarithm of x as the device computes it: on a Vulkan
+device GLSL&#39;s log, faster than math.log_f32 and what its driver
+makes it; on the processor, the C library&#39;s logf. f32 only.</p>
 <h3 id="atomic_add"><a href="#atomic_add">fn atomic_add</a></h3>
 <pre>@noalloc @noblock
 pub fn atomic_add[T: numeric](xs: mut []T, k: int, v: T) -&gt; T</pre>
