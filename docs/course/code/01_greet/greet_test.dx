@@ -1,0 +1,11 @@
+@test fn greets_a_name() {
+    assert(greet("Ada") == "hello, Ada", greet("Ada"))
+}
+
+@test fn greets_the_world() {
+    assert(greet("world") == "hello, world", greet("world"))
+}
+
+@test fn keeps_the_name_as_written() {
+    assert(greet("grace HOPPER") == "hello, grace HOPPER", greet("grace HOPPER"))
+}
