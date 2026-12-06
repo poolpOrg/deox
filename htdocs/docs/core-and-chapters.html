@@ -34,11 +34,12 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>core-and-chapters.md</b></nav>
 <main>
 <h1 id="the-core-reference-and-its-chapters-a-design-sketch"><a href="#the-core-reference-and-its-chapters-a-design-sketch">The core reference and its chapters: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Its design questions were decided by
-the worker who wrote it while the user was away, and are listed under
-"Decided while the user was away" for the user to confirm or change.
-Steps 1 to 7 of "How it would be built" are done; their <em>Done</em>
-paragraphs say what was built and how it is tested.</p>
+<p>Status: done. Every step of "How it would be built" is done, and its
+<em>Done</em> paragraph says what was built and how it is tested. Its design
+questions were decided by the worker who wrote it while the user was
+away, and are listed under "Decided while the user was away" for the
+user to confirm or change; one of them, the core's budget, was changed
+on the way (step 7).</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/608">#608</a>.</p>
 <p>This is step 16 of #608, which decided it in one line: "a 'core
 deox' reference of about 15 pages holds what every program uses.
@@ -286,9 +287,19 @@ core, and still requires the core to name every keyword.</p>
 </li>
 </ol>
 <ol>
-<li><strong>#608 step 16 ticked.</strong> The persona and site pages that point at
+<li>
+<p><strong>#608 step 16 ticked.</strong> The persona and site pages that point at
 the sketches for these features point at the chapters instead
-(the rest of the site is step 17).</li>
+(the rest of the site is step 17).</p>
+<p><em>Done</em>, by adding rather than replacing. The site's claims cite a
+sketch for the steps that built a feature ("docs/secrets.md, steps 1
+to 3"), which a chapter does not have, so each of the 21 claims of
+htdocs/personas.html, security.html and performance.html that cites
+a chaptered feature's sketch keeps its citation and gains a link to
+the chapter beside it, and the two links in running text, <code>@wire</code>
+and <code>@realtime</code>, point at the layout and effects chapters (#888).
+htdocs/check.py holds the pages. Step 16 is ticked on #608.</p>
+</li>
 </ol>
 <h2 id="decided-while-the-user-was-away"><a href="#decided-while-the-user-was-away">Decided while the user was away</a></h2>
 <p>#608 left these open. The worker took its own recommendation on each
