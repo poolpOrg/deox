@@ -40,19 +40,19 @@ func (c *Checker) resolveWire(p *pkg, d *ast.StructDecl, n *types.Named) {
 	case len(a.Args) == 1 && isIdent(a.Args[0], "le"):
 		wl.Order = types.WireLE
 	default:
-		c.errorf(a.At, "@wire takes the byte order of the struct's fields: @wire(be), @wire(le), or @wire alone when every field is a byte wide")
+		c.chapterf(chapterLayout, a.At, "@wire takes the byte order of the struct's fields: @wire(be), @wire(le), or @wire alone when every field is a byte wide")
 	}
 	for _, other := range []string{"c", "packed", "align", "arena", "bits"} {
 		if o := attrOf(d.Attrs, other); o != nil {
-			c.errorf(o.At, "@%s says nothing of a @wire struct, whose byte form is its fields one after the other with no padding, and which is an ordinary struct in memory; remove @%s", other, other)
+			c.chapterf(chapterLayout, o.At, "@%s says nothing of a @wire struct, whose byte form is its fields one after the other with no padding, and which is an ordinary struct in memory; remove @%s", other, other)
 		}
 	}
 	if len(d.TypeParams) > 0 {
-		c.errorf(d.TypeParams[0].At, "a @wire struct cannot be generic: its byte form is decided where it is declared; remove [%s]", d.TypeParams[0].Name)
+		c.chapterf(chapterLayout, d.TypeParams[0].At, "a @wire struct cannot be generic: its byte form is decided where it is declared; remove [%s]", d.TypeParams[0].Name)
 	}
 	for _, f := range d.Fields {
 		if f.Name == "_" {
-			c.errorf(f.At, "a field of a @wire struct is named, a gap too: write reserved: [n]u8 for bytes the format reserves")
+			c.chapterf(chapterLayout, f.At, "a field of a @wire struct is named, a gap too: write reserved: [n]u8 for bytes the format reserves")
 		}
 	}
 	n.Wire = wl
@@ -97,7 +97,7 @@ func (c *Checker) wireDerivedError(n *types.Named, d *ast.FuncDecl) bool {
 	if n.Wire == nil || n.Wire.Derived[d.Name] == nil {
 		return false
 	}
-	c.errorf(d.At, "%s is a @wire struct, and %s.get, %s.read, put and push are derived for it; name this function otherwise", n, n, n)
+	c.chapterf(chapterLayout, d.At, "%s is a @wire struct, and %s.get, %s.read, put and push are derived for it; name this function otherwise", n, n, n)
 	return true
 }
 
@@ -139,7 +139,7 @@ func (c *Checker) finishWire(n *types.Named) {
 		be, le := attrOf(df.Attrs, "be"), attrOf(df.Attrs, "le")
 		switch {
 		case be != nil && le != nil:
-			c.errorf(le.At, "field %s is said to be both @be and @le; keep one", f.Name)
+			c.chapterf(chapterLayout, le.At, "field %s is said to be both @be and @le; keep one", f.Name)
 		case be != nil || le != nil:
 			o := be
 			wf.Order = types.WireBE
@@ -148,14 +148,14 @@ func (c *Checker) finishWire(n *types.Named) {
 			}
 			switch {
 			case types.WireOf(wireElem(f.Type)) != nil:
-				c.errorf(o.At, "field %s is the @wire struct %s, whose fields have the order it declares; remove @%s", f.Name, wireElem(f.Type), o.Name)
+				c.chapterf(chapterLayout, o.At, "field %s is the @wire struct %s, whose fields have the order it declares; remove @%s", f.Name, wireElem(f.Type), o.Name)
 			case wireWord(f.Type) <= 1:
-				c.errorf(o.At, "field %s is %s, whose bytes have no order; remove @%s", f.Name, f.Type, o.Name)
+				c.chapterf(chapterLayout, o.At, "field %s is %s, whose bytes have no order; remove @%s", f.Name, f.Type, o.Name)
 			case len(o.Args) > 0:
-				c.errorf(o.At, "@%s takes nothing; remove the arguments", o.Name)
+				c.chapterf(chapterLayout, o.At, "@%s takes nothing; remove the arguments", o.Name)
 			}
 		case wl.Order == types.WireNone && wireWord(f.Type) > 1:
-			c.errorf(df.Type.Pos(), "field %s of %s is %s, %d bytes in an order the struct does not say: write @wire(be) or @wire(le) struct %s, or @be or @le before the field", f.Name, d.Name, f.Type, wireWord(f.Type), d.Name)
+			c.chapterf(chapterLayout, df.Type.Pos(), "field %s of %s is %s, %d bytes in an order the struct does not say: write @wire(be) or @wire(le) struct %s, or @be or @le before the field", f.Name, d.Name, f.Type, wireWord(f.Type), d.Name)
 		}
 		wl.Fields = append(wl.Fields, wf)
 		at += wf.Size
@@ -197,14 +197,14 @@ func (c *Checker) wireField(n *types.Named, f *ast.Field, ft types.Type) bool {
 	e := wireElem(ft)
 	if inner := c.wireOf(e); inner != nil {
 		if pd := c.wireDecls[e.(*types.Named).Origin()]; pd != nil && pd.busy {
-			c.errorf(f.Type.Pos(), "%s, which holds %s: a @wire struct cannot hold itself", what, n.Obj.Name())
+			c.chapterf(chapterLayout, f.Type.Pos(), "%s, which holds %s: a @wire struct cannot hold itself", what, n.Obj.Name())
 			return false
 		}
 		return true
 	}
 	if bl := c.bitsOf(e); bl != nil {
 		if bl.Backing.Kind == types.U128 {
-			c.errorf(f.Type.Pos(), "%s, a @bits(u128) struct, and a word of a format is at most 64 bits: split it into two @bits(u64) fields", what)
+			c.chapterf(chapterLayout, f.Type.Pos(), "%s, a @bits(u128) struct, and a word of a format is at most 64 bits: split it into two @bits(u64) fields", what)
 			return false
 		}
 		return true
@@ -217,24 +217,24 @@ func (c *Checker) wireField(n *types.Named, f *ast.Field, ft types.Type) bool {
 			}
 			return true
 		case types.Bool:
-			c.errorf(f.Type.Pos(), "%s, whose byte read from the wire could be neither 0 nor 1: write u8, and compare it with 0", what)
+			c.chapterf(chapterLayout, f.Type.Pos(), "%s, whose byte read from the wire could be neither 0 nor 1: write u8, and compare it with 0", what)
 			return false
 		case types.Int, types.Offset:
-			c.errorf(f.Type.Pos(), "%s, an ordinary number and never a format's field: write i64, or the width the format gives, such as i32", what)
+			c.chapterf(chapterLayout, f.Type.Pos(), "%s, an ordinary number and never a format's field: write i64, or the width the format gives, such as i32", what)
 			return false
 		case types.Uint, types.Size:
-			c.errorf(f.Type.Pos(), "%s, an ordinary number and never a format's field: write u64, or the width the format gives, such as u32", what)
+			c.chapterf(chapterLayout, f.Type.Pos(), "%s, an ordinary number and never a format's field: write u64, or the width the format gives, such as u32", what)
 			return false
 		case types.U128, types.I128:
-			c.errorf(f.Type.Pos(), "%s, and a word of a format is at most 64 bits: write two u64 fields, or [16]u8", what)
+			c.chapterf(chapterLayout, f.Type.Pos(), "%s, and a word of a format is at most 64 bits: write two u64 fields, or [16]u8", what)
 			return false
 		}
 	}
 	if !types.IsTrivial(e) {
-		c.errorf(f.Type.Pos(), "%s, which owns memory, and a byte form holds only bits: %s", what, kinds)
+		c.chapterf(chapterLayout, f.Type.Pos(), "%s, which owns memory, and a byte form holds only bits: %s", what, kinds)
 		return false
 	}
-	c.errorf(f.Type.Pos(), "%s: %s", what, kinds)
+	c.chapterf(chapterLayout, f.Type.Pos(), "%s: %s", what, kinds)
 	return false
 }
 
@@ -253,9 +253,9 @@ func (c *Checker) checkWireSizeOffset(d *ast.StructDecl, wl *types.WireLayout, s
 	}
 	if size != nil {
 		if want, ok := attrInt(size); !ok {
-			c.errorf(size.At, "@size takes a size in bytes, an integer literal: @size(%d)", wl.Size)
+			c.chapterf(chapterLayout, size.At, "@size takes a size in bytes, an integer literal: @size(%d)", wl.Size)
 		} else if want != wl.Size {
-			c.errorf(size.At, "%s is %d bytes on the wire, and @size(%d) says %d; %s: remove the field that does not belong or correct @size", d.Name, wl.Size, want, want, figures())
+			c.chapterf(chapterLayout, size.At, "%s is %d bytes on the wire, and @size(%d) says %d; %s: remove the field that does not belong or correct @size", d.Name, wl.Size, want, want, figures())
 		}
 	}
 	for i, f := range d.Fields {
@@ -264,9 +264,9 @@ func (c *Checker) checkWireSizeOffset(d *ast.StructDecl, wl *types.WireLayout, s
 			continue
 		}
 		if want, ok := attrInt(a); !ok {
-			c.errorf(a.At, "@offset takes an offset in bytes, an integer literal: @offset(%d)", wl.Fields[i].Offset)
+			c.chapterf(chapterLayout, a.At, "@offset takes an offset in bytes, an integer literal: @offset(%d)", wl.Fields[i].Offset)
 		} else if want != wl.Fields[i].Offset {
-			c.errorf(a.At, "field %s of %s is at byte %d on the wire, and @offset(%d) says %d; %s: correct @offset, or the fields before it", f.Name, d.Name, wl.Fields[i].Offset, want, want, figures())
+			c.chapterf(chapterLayout, a.At, "field %s of %s is at byte %d on the wire, and @offset(%d) says %d; %s: correct @offset, or the fields before it", f.Name, d.Name, wl.Fields[i].Offset, want, want, figures())
 		}
 	}
 }
@@ -281,14 +281,14 @@ func (c *Checker) checkByteOrderAttrs(d *ast.StructDecl) {
 		}
 		for _, name := range []string{"ro", "wo", "rw"} {
 			if a := attrOf(f.Attrs, name); a != nil {
-				c.errorf(a.At, "@%s says how a register of an @mmio struct is reached, and %s is not one: write @mmio struct %s, or remove it", name, d.Name, d.Name)
+				c.chapterf(chapterLayout, a.At, "@%s says how a register of an @mmio struct is reached, and %s is not one: write @mmio struct %s, or remove it", name, d.Name, d.Name)
 			}
 		}
 	}
 	for _, f := range d.Fields {
 		for _, name := range []string{"be", "le"} {
 			if a := attrOf(f.Attrs, name); a != nil {
-				c.errorf(a.At, "@%s orders the bytes of a field of a @wire struct, and %s is not one: write @wire(%s) struct %s, or remove it", name, d.Name, name, d.Name)
+				c.chapterf(chapterLayout, a.At, "@%s orders the bytes of a field of a @wire struct, and %s is not one: write @wire(%s) struct %s, or remove it", name, d.Name, name, d.Name)
 			}
 		}
 	}

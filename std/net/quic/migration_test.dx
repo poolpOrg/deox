@@ -21,7 +21,7 @@ import "time"
 @test fn a_client_moves_halfway_through_a_transfer() {
     let mut p = connected()
     transfer(&p, 4, 20000)
-    let before = p.c.dcid.copy()
+    let before = p.c.dcid
     // The client moves: a new connection ID of the server's, and a
     // PATH_CHALLENGE, from a new address.
     p.c.migrate() or panic("migrated")
@@ -78,7 +78,7 @@ import "time"
     lim.active_cid_limit = 2
     let mut q = connected_with(limits(), lim)
     q.c.peer_cids.truncate(1)
-    q.c.dcid = q.c.peer_cids[0].cid.copy()
+    q.c.dcid = q.c.peer_cids[0].cid
     match q.c.migrate() {
         Ok(_)  => assert(false, "migrated without a spare ID")
         Err(e) => assert(e == "the server issued no spare connection ID", e)
@@ -146,7 +146,7 @@ fn echo_conn(c: own Conn) {
 // ---------------------------------------------------------------------------
 // Under the simulator
 
-fn mig_sim_server(leaf: own string, key: own string, ready: own chan string) {
+fn mig_sim_server(leaf: string, key: string, ready: chan string) {
     let mut chain = [x509.Certificate][]
     chain.push(x509.parse(leaf) or panic("the server's certificate"))
     let k = pkey.private_from_der(key) or panic("the server's key")
@@ -157,7 +157,7 @@ fn mig_sim_server(leaf: own string, key: own string, ready: own chan string) {
     echo_conn(c)
 }
 
-fn mig_sim_client(addr: own string, root: own string, out: own chan Result[int, string]) {
+fn mig_sim_client(addr: string, root: string, out: chan Result[int, string]) {
     let mut roots = x509.pool()
     roots.add(x509.parse(root) or panic("the root"))
     let mut cfg = config(h3())
@@ -204,13 +204,13 @@ fn a_client_migrates_under_the_simulator() {
     let out = chan Result[int, string](1)
     let g = task.group()
     sim.host("server", fn() {
-        let (lf, k, r) = (leaf.copy(), key.copy(), ready.copy())
-        g.start(fn() { mig_sim_server(lf.copy(), k.copy(), r.copy()) })
+        let (lf, k, r) = (leaf, key, ready)
+        g.start(fn() { mig_sim_server(lf, k, r) })
     })
     let addr = (<-ready) or panic("the server's address")
     sim.host("client", fn() {
-        let (a, r, o) = (addr.copy(), root.copy(), out.copy())
-        g.start(fn() { mig_sim_client(a.copy(), r.copy(), o.copy()) })
+        let (a, r, o) = (addr, root, out)
+        g.start(fn() { mig_sim_client(a, r, o) })
     })
     match (<-out) or Err("no outcome") {
         Ok(n)  => assert(n == 60000, f"{n} bytes echoed")

@@ -460,7 +460,7 @@ fn read_string(h: Huffman, block: string, at: int, n: u8) -> Result[(string, int
     if len > (block.len() - start) as u64 { return Err("a string longer than its field section") }
     let raw = block[start..start + len as int]
     if coded { return Ok((h.decode(raw)?, start + len as int)) }
-    return Ok((raw.copy(), start + len as int))
+    return Ok((raw, start + len as int))
 }
 
 // A string literal, Huffman-coded when that is shorter: first holds the
@@ -533,14 +533,14 @@ fn decode_section(h: Huffman, block: string, max: int) -> Result[List[Field], st
             if b & 0x40 == 0 { return Err("an indexed field line into the dynamic table") }
             let (i, next) = read_int(block, at, 6)?
             if i >= 99 { return Err(f"static table index {i}, past 98") }
-            name = static_names[i as int].copy()
-            value = static_values[i as int].copy()
+            name = static_names[i as int]
+            value = static_values[i as int]
             at = next
         } else if b & 0xc0 == 0x40 {
             if b & 0x10 == 0 { return Err("a field line with a name from the dynamic table") }
             let (i, next) = read_int(block, at, 4)?
             if i >= 99 { return Err(f"static table index {i}, past 98") }
-            name = static_names[i as int].copy()
+            name = static_names[i as int]
             let (v, end) = read_string(h, block, next, 7)?
             value = v
             at = end
@@ -600,7 +600,7 @@ fn (t: mut DynTable) insert(name: string, value: string) -> Result[(), string] {
     let n = field_size(name, value)
     if n > t.capacity { return Err(f"an entry of {n} bytes, past the table's capacity of {t.capacity}") }
     t.evict_to(t.capacity - n)
-    t.entries.push(Field{ name: name.copy(), value: value.copy() })
+    t.entries.push(Field{ name: name, value: value })
     t.size += n
     t.inserted += 1
     return Ok(())
@@ -609,7 +609,7 @@ fn (t: mut DynTable) insert(name: string, value: string) -> Result[(), string] {
 // The entry at an absolute index, if it is still in the table.
 fn (t: DynTable) at(abs: u64) -> Field? {
     if abs < t.dropped || abs >= t.inserted { return None }
-    return Some(t.entries[(abs - t.dropped) as int].copy())
+    return Some(t.entries[(abs - t.dropped) as int])
 }
 
 // The entry an encoder instruction's relative index names (§3.2.5):
@@ -680,7 +680,7 @@ fn (d: mut QDecoder) ready() -> List[chan ()] {
     let mut out = [chan ()][]
     let mut kept = [Waiter][]
     for w in d.waiting {
-        if w.ric <= d.table.inserted { out.push(w.wake.copy()) } else { kept.push(w.copy()) }
+        if w.ric <= d.table.inserted { out.push(w.wake) } else { kept.push(w) }
     }
     d.waiting = kept
     return out
@@ -694,7 +694,7 @@ fn (d: mut QDecoder) on_encoder(data: string) -> Result[(), string] {
     loop {
         if d.pending.len() == 0 { return Ok(()) }
         match d.instruction() {
-            Ok(Some(used)) => d.pending = d.pending[used..].copy()
+            Ok(Some(used)) => d.pending = d.pending[used..]
             Ok(None)       => return Ok(())
             Err(why)       => return Err(why)
         }
@@ -812,20 +812,20 @@ fn (d: QDecoder) decode(block: string, max: int) -> Result[Decoded, string] {
             let (i, next) = read_int(block, at, 6)?
             if b & 0x40 != 0 {
                 if i >= 99 { return Err(f"static table index {i}, past 98") }
-                name = static_names[i as int].copy()
-                value = static_values[i as int].copy()
+                name = static_names[i as int]
+                value = static_values[i as int]
             } else {
                 if i + 1 > base { return Err("a relative index below 0") }
                 let e = d.dynamic(base - 1 - i, ric)?
-                name = e.name.copy()
-                value = e.value.copy()
+                name = e.name
+                value = e.value
             }
             at = next
         } else if b & 0xc0 == 0x40 {
             let (i, next) = read_int(block, at, 4)?
             if b & 0x10 != 0 {
                 if i >= 99 { return Err(f"static table index {i}, past 98") }
-                name = static_names[i as int].copy()
+                name = static_names[i as int]
             } else {
                 if i + 1 > base { return Err("a relative index below 0") }
                 name = d.dynamic(base - 1 - i, ric)?.name
@@ -843,8 +843,8 @@ fn (d: QDecoder) decode(block: string, max: int) -> Result[Decoded, string] {
             // Indexed Field Line with Post-Base Index.
             let (i, next) = read_int(block, at, 4)?
             let e = d.dynamic(base + i, ric)?
-            name = e.name.copy()
-            value = e.value.copy()
+            name = e.name
+            value = e.value
             at = next
         } else {
             // Literal Field Line with Post-Base Name Reference.

@@ -29,12 +29,32 @@ type Error struct {
 	Pos  token.Pos
 	Msg  string
 	Fix  *token.Fix // the change the message spells out, if it is mechanical
+	// Chapter names the chapter of the reference that explains the
+	// feature the error is about, docs/chapters/NAME.md, or is "".
+	Chapter string
 	// needs are the markers a type parameter whose bounds are being
 	// inferred lacked for the check that failed (infer.go).
 	needs *needs
 }
 
-func (e *Error) Error() string { return fmt.Sprintf("%s:%s: %s", e.File, e.Pos, e.Msg) }
+func (e *Error) Error() string {
+	if e.Chapter != "" {
+		return fmt.Sprintf("%s:%s: %s; see %s", e.File, e.Pos, e.Msg, ChapterPath(e.Chapter))
+	}
+	return fmt.Sprintf("%s:%s: %s", e.File, e.Pos, e.Msg)
+}
+
+// ChapterPath is the path, from the repository's root, of the chapter
+// of the reference called name (docs/core-and-chapters.md).
+func ChapterPath(name string) string { return "docs/chapters/" + name + ".md" }
+
+// The chapters of the reference that errors link to, by the name of
+// their page under docs/chapters/.
+const (
+	chapterArenas = "arenas"
+	chapterUnits  = "units"
+	chapterLayout = "layout"
+)
 
 // Config configures a check.
 type Config struct {
@@ -552,6 +572,13 @@ func (c *Checker) warnf(pos token.Pos, format string, args ...any) {
 		}
 	}
 	c.info.Warnings = append(c.info.Warnings, w)
+}
+
+// chapterf records an error about a feature that has a chapter of the
+// reference (docs/core-and-chapters.md), which the error links to.
+func (c *Checker) chapterf(chapter string, pos token.Pos, format string, args ...any) {
+	c.errorf(pos, format, args...)
+	c.errors[len(c.errors)-1].Chapter = chapter
 }
 
 // fixf records an error with the fix it spells out; a nil fix records
@@ -1429,13 +1456,13 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 			ft := c.typeOf(f.Type, scope)
 			switch {
 			case f.Mut && !n.Attrs["arena"]:
-				c.errorf(f.At, "field %s is declared mut, which only a field of an @arena struct may be: one assigned through a borrow of what an arena made. A field of %s is changed through a mut variable or parameter of it; remove the mut", f.Name, d.Name)
+				c.chapterf(chapterArenas, f.At, "field %s is declared mut, which only a field of an @arena struct may be: one assigned through a borrow of what an arena made. A field of %s is changed through a mut variable or parameter of it; remove the mut", f.Name, d.Name)
 			case n.Attrs["arena"] && f.Mut:
 				c.arenaMutField("struct "+d.Name, f.Name, ft, f.Type.Pos())
 			case n.Attrs["arena"]:
 				c.arenaField("struct "+d.Name, f.Name, ft, f.Type.Pos())
 			case isView(ft) && arenaView(ft):
-				c.errorf(f.Type.Pos(), "field %s is %s, a borrow of what an arena made; only an @arena struct, which an arena makes too, can hold one (docs/arenas.md)", f.Name, ft)
+				c.chapterf(chapterArenas, f.Type.Pos(), "field %s is %s, a borrow of what an arena made; only an @arena struct, which an arena makes too, can hold one", f.Name, ft)
 			case isView(ft):
 				c.errorf(f.Type.Pos(), "field %s is a slice, which is a borrow; a struct cannot hold a borrow (SPEC §2.2). Store a List or an owned array instead", f.Name)
 			}
@@ -1467,7 +1494,7 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 					}
 					c.arenaField("enum "+d.Name+", variant "+v.Name+",", name, ft, f.Type.Pos())
 				case isView(ft) && arenaView(ft):
-					c.errorf(f.Type.Pos(), "a payload of variant %s is %s, a borrow of what an arena made; only an @arena struct or enum, which an arena makes too, can hold one (docs/arenas.md)", v.Name, ft)
+					c.chapterf(chapterArenas, f.Type.Pos(), "a payload of variant %s is %s, a borrow of what an arena made; only an @arena struct or enum, which an arena makes too, can hold one", v.Name, ft)
 				case isView(ft):
 					c.errorf(f.Type.Pos(), "%s of variant %s is a slice, which is a borrow; an enum cannot hold a borrow (SPEC §2.2). Store a List or an owned array instead", f.Name, v.Name)
 				}
@@ -1894,7 +1921,7 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 			}
 			c.errorf(pos, "gpu.Buffer[T] holds plain values: %s is not one; %s", arg, fix)
 		case marker == "floating" && types.HasUnit(arg):
-			c.errorf(pos, "%s%s does not satisfy floating: a number with a unit is not floating, as it is not numeric; strip the unit, x as %s (docs/units.md)", asked, arg, types.WithUnit(types.Underlying(arg).(*types.Basic), nil))
+			c.chapterf(chapterUnits, pos, "%s%s does not satisfy floating: a number with a unit is not floating, as it is not numeric; strip the unit, x as %s", asked, arg, types.WithUnit(types.Underlying(arg).(*types.Basic), nil))
 		case marker == "floating":
 			c.errorf(pos, "%s%s does not satisfy floating: floating is f16, bf16, f32, f64 and the types declared over them; convert the argument, x as f64, or write a constant with a point, 3.0", asked, arg)
 		default:

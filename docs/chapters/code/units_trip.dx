@@ -1,0 +1,31 @@
+import "math"
+import si "units/si"
+
+pub unit kmh = si.km / si.h
+
+fn speed(d: f64[si.m], t: f64[si.s]) -> f64[si.m / si.s] {
+    return d / t
+}
+
+fn kinetic(mass: f64[si.kg], v: f64[si.m / si.s]) -> f64[si.J] {
+    return 0.5 * mass * v * v
+}
+
+fn mean[U: unit](xs: []f64[U]) -> f64[U] {
+    let mut sum: f64[U] = 0.0
+    for x in xs {
+        sum += x
+    }
+    return sum / xs.len() as f64
+}
+
+fn main() {
+    let v = speed(100.0, 9.58)
+    print(f"{math.round(v as f64 * 100.0) / 100.0} m/s")
+    print(f"{math.round(kinetic(94.0, v) as f64)} J")
+    let limit: f64[kmh] = 50.0
+    let in_si = f64[si.m / si.s].rescale(limit)
+    print(f"{math.round(in_si as f64 * 100.0) / 100.0} m/s")
+    let laps: [3]f64[si.s] = [61.0, 59.5, 60.5]
+    print(f"{mean(laps[..])} s")
+}

@@ -118,7 +118,7 @@ pub fn code_name(code: u64) -> string {
     }
 }
 
-fn fail(code: u64, frame_type: u64, reason: own string) -> Error {
+fn fail(code: u64, frame_type: u64, reason: string) -> Error {
     return Error{ code: code, frame_type: frame_type, reason: reason }
 }
 
@@ -178,7 +178,7 @@ struct Cursor {
 }
 
 fn cursor(buf: string, code: u64) -> Cursor {
-    return Cursor{ buf: buf.copy(), at: 0, end: buf.len(), code: code, frame_type: 0 }
+    return Cursor{ buf: buf, at: 0, end: buf.len(), code: code, frame_type: 0 }
 }
 
 fn (c: Cursor) fail(reason: own string) -> Error {
@@ -210,7 +210,7 @@ fn (c: mut Cursor) byte(what: string) -> u8! {
 
 fn (c: mut Cursor) bytes(n: u64, what: string) -> string! {
     if n > c.left() as u64 { return Err(c.fail(f"{what} is longer than what is left of it")) }
-    let s = c.buf[c.at..c.at + n as int].copy()
+    let s = c.buf[c.at..c.at + n as int]
     c.at += n as int
     return Ok(s)
 }

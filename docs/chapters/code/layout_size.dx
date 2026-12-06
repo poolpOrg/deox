@@ -1,0 +1,10 @@
+@wire(be) @size(4) struct Header {
+    kind: u8
+    flags: u8
+    length: u16
+    id: u16
+}
+
+fn main() {
+    print(f"{Header.wire_size}")
+}

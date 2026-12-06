@@ -169,7 +169,7 @@ fn reasm() -> Reasm {
 // Takes data at off, and returns what is now in order past contig.
 fn (r: mut Reasm) insert(off: u64, data: string) -> string {
     if off + data.len() as u64 <= r.contig { return "" }
-    r.chunks.push(Chunk{ off: off, data: data.copy() })
+    r.chunks.push(Chunk{ off: off, data: data })
     let mut out = ""
     let mut moved = true
     while moved {
@@ -464,7 +464,7 @@ fn machine(is_client: bool, lim: Limits, hs: own Handshake, random: own fn(int) 
     let mut spaces = [Space][]
     for _ in 0..(3 as int) { spaces.push(space()) }
     return Machine{
-        is_client: is_client, lim: lim.copy(), hs: hs, random: random, state: State.Handshaking,
+        is_client: is_client, lim: lim, hs: hs, random: random, state: State.Handshaking,
         complete: false, confirmed: false, now: now, peer: "", spaces: spaces,
         local_cids: [Cid][], next_local_seq: 0, peer_cids: [Cid][], retire_prior_to: 0,
         dcid: "", odcid: "", peer_scid: "", started: false, retried: false, token: "", retry_scid: "", initial_dcid: "",
@@ -494,14 +494,14 @@ fn local_params(lim: Limits, scid: string) -> Params {
     p.initial_max_streams_bidi = lim.max_streams_bidi
     p.initial_max_streams_uni = lim.max_streams_uni
     p.active_connection_id_limit = lim.active_cid_limit
-    p.initial_scid = Some(scid.copy())
+    p.initial_scid = Some(scid)
     p.max_datagram_frame_size = lim.max_datagram
     return p
 }
 
 /// A client's end, which dials peer: its first Initial is ready to
 /// poll_send.
-fn client_machine(config: own ClientConfig, lim_in: Limits, random: own fn(int) -> string, peer: string, now: int) -> Machine! {
+fn client_machine(config: ClientConfig, lim_in: Limits, random: own fn(int) -> string, peer: string, now: int) -> Machine! {
     let scid = random(local_cid_len)
     let odcid = random(8)
     let mut lim = lim_in
@@ -510,11 +510,11 @@ fn client_machine(config: own ClientConfig, lim_in: Limits, random: own fn(int) 
     c.params = local_params(lim, scid)
     let hs = client_handshake(c)?
     let mut m = machine(true, lim, hs, random, now)
-    m.peer = peer.copy()
+    m.peer = peer
     m.local_cids.push(Cid{ seq: 0, cid: scid, token: "" })
     m.next_local_seq = 1
-    m.dcid = odcid.copy()
-    m.odcid = odcid.copy()
+    m.dcid = odcid
+    m.odcid = odcid
     let (client, server) = initial_keys(odcid)
     m.spaces[0].write = Some(client)
     m.spaces[0].read = Some(server)
@@ -542,7 +542,7 @@ fn (m: mut Machine) poll_event() -> ConnEvent? {
 
 /// Why the connection ended, once it did.
 fn (m: Machine) closure() -> Closure? {
-    return m.closure.copy()
+    return m.closure
 }
 
 /// Whether the handshake is complete and the connection not closing.
@@ -562,7 +562,7 @@ fn (m: Machine) closing() -> bool {
 /// This side's connection IDs, which datagrams for it are sent to.
 fn (m: Machine) cids() -> List[string] {
     let mut out = [string][]
-    for c in m.local_cids { out.push(c.cid.copy()) }
+    for c in m.local_cids { out.push(c.cid) }
     return out
 }
 
@@ -571,7 +571,7 @@ fn (m: Machine) cids() -> List[string] {
 
 fn (m: mut Machine) close_with(e: Error) {
     if m.closing() { return }
-    m.closure = Some(Closure.Local(code: e.code, frame_type: e.frame_type, reason: e.reason.copy(), app: false))
+    m.closure = Some(Closure.Local(code: e.code, frame_type: e.frame_type, reason: e.reason, app: false))
     m.enter_closing()
 }
 
@@ -585,7 +585,7 @@ fn (m: mut Machine) enter_closing() {
 /// Closes the connection with the application's code (§10.2).
 fn (m: mut Machine) close(code: u64, reason: string) {
     if m.closing() { return }
-    m.closure = Some(Closure.Local(code: code, frame_type: 0, reason: reason.copy(), app: true))
+    m.closure = Some(Closure.Local(code: code, frame_type: 0, reason: reason, app: true))
     m.enter_closing()
 }
 
@@ -633,7 +633,7 @@ fn (m: Machine) wants_to_send() -> bool {
     if !m.spaces[2].write.is_some() { return false }
     if m.control.len() > 0 || m.dgram_out.len() > 0 || m.max_data_pending || m.max_streams_pending || m.blocked_pending { return true }
     for id in m.streams.keys() {
-        let s = m.streams[id].copy()
+        let s = m.streams[id]
         if s.max_pending { return true }
         if s.can_send && !s.reset_sent && !s.fin_sent && (s.out_len > 0 || s.fin_queued) { return true }
     }
@@ -744,7 +744,7 @@ fn (m: mut Machine) on_timeout(now: int) {
     let mut again = [Frame][]
     for p in m.spaces[i].sent {
         if !p.eliciting { continue }
-        for f in p.frames { again.push(f.copy()) }
+        for f in p.frames { again.push(f) }
         break
     }
     for f in again { m.probe_copy(i, f) }
@@ -766,9 +766,9 @@ fn (m: mut Machine) probe_copy(i: int, f: Frame) {
         Stream(id, _, _, _) => {
             if !m.streams.contains(id) || m.streams[id].reset_sent { return }
             m.streams[id].unacked += 1
-            m.spaces[i].resend.push(f.copy())
+            m.spaces[i].resend.push(f)
         }
-        _                   => m.spaces[i].resend.push(f.copy())
+        _                   => m.spaces[i].resend.push(f)
     }
 }
 
@@ -788,13 +788,13 @@ fn (m: mut Machine) detect_lost(i: int) {
     let mut loss_time: int? = None
     for p in m.spaces[i].sent {
         if p.pn > largest {
-            kept.push(p.copy())
+            kept.push(p)
         } else if largest >= p.pn + packet_threshold {
             m.stats.lost_by_packets += 1
-            lost.push(p.copy())
+            lost.push(p)
         } else if p.time <= lost_before {
             m.stats.lost_by_time += 1
-            lost.push(p.copy())
+            lost.push(p)
         } else {
             let at = p.time + delay
             let sooner = match loss_time {
@@ -802,7 +802,7 @@ fn (m: mut Machine) detect_lost(i: int) {
                 None    => true
             }
             if sooner { loss_time = Some(at) }
-            kept.push(p.copy())
+            kept.push(p)
         }
     }
     m.spaces[i].sent = kept
@@ -843,9 +843,9 @@ fn (m: mut Machine) requeue(i: int, f: Frame) {
             if m.streams[id].reset_sent { return }
             if fin { m.streams[id].fin_sent = true }
             m.streams[id].unacked += 1
-            m.spaces[i].resend.push(f.copy())
+            m.spaces[i].resend.push(f)
         }
-        _                     => m.spaces[i].resend.push(f.copy())
+        _                     => m.spaces[i].resend.push(f)
     }
 }
 
@@ -941,9 +941,9 @@ fn (m: mut Machine) packet(datagram: string, h: Header, from: string) -> bool {
     if m.spaces[i].seen(p.pn) { return true }
     if m.is_client && i == 0 && m.peer_scid == "" {
         // The server's first Initial: its source ID is ours to send to.
-        m.peer_scid = h.scid.copy()
-        m.dcid = h.scid.copy()
-        m.peer_cids.push(Cid{ seq: 0, cid: h.scid.copy(), token: "" })
+        m.peer_scid = h.scid
+        m.dcid = h.scid
+        m.peer_cids.push(Cid{ seq: 0, cid: h.scid, token: "" })
     }
     let frames = match parse_frames(p.payload) {
         Ok(f)  => f
@@ -1010,16 +1010,16 @@ fn (m: mut Machine) on_retry(datagram: string, h: Header) {
     if h.token.len() == 0 || h.scid == m.dcid { return }
     if !retry_valid(m.odcid, datagram[h.start..h.end]) { return }
     m.retried = true
-    m.retry_scid = h.scid.copy()
-    m.token = h.token.copy()
-    m.dcid = h.scid.copy()
+    m.retry_scid = h.scid
+    m.token = h.token
+    m.dcid = h.scid
     let (client, server) = initial_keys(h.scid)
     m.spaces[0].write = Some(client)
     m.spaces[0].read = Some(server)
     let mut again = [Frame][]
     for p in m.spaces[0].sent {
         m.in_flight -= p.size as u64
-        for f in p.frames { again.push(f.copy()) }
+        for f in p.frames { again.push(f) }
     }
     m.spaces[0].sent.clear()
     m.spaces[0].loss_time = None
@@ -1031,25 +1031,25 @@ fn (m: mut Machine) on_retry(datagram: string, h: Header) {
 /// came from, which its Initials now go to.
 fn (m: mut Machine) retried_from(odcid: string, retry_scid: string) {
     m.retried = true
-    m.odcid = odcid.copy()
-    m.retry_scid = retry_scid.copy()
+    m.odcid = odcid
+    m.retry_scid = retry_scid
     m.validated = true
 }
 
 fn (m: mut Machine) start_server(h: Header, from: string) {
     let scid = (m.random)(local_cid_len)
-    if !m.retried { m.odcid = h.dcid.copy() }
-    m.initial_dcid = h.dcid.copy()
-    m.peer_scid = h.scid.copy()
-    m.dcid = h.scid.copy()
-    m.peer = from.copy()
-    m.peer_cids.push(Cid{ seq: 0, cid: h.scid.copy(), token: "" })
+    if !m.retried { m.odcid = h.dcid }
+    m.initial_dcid = h.dcid
+    m.peer_scid = h.scid
+    m.dcid = h.scid
+    m.peer = from
+    m.peer_cids.push(Cid{ seq: 0, cid: h.scid, token: "" })
     let token = (m.random)(16)
-    m.local_cids.push(Cid{ seq: 0, cid: scid.copy(), token: token.copy() })
+    m.local_cids.push(Cid{ seq: 0, cid: scid, token: token })
     m.next_local_seq = 1
     let mut p = local_params(m.lim, scid)
-    p.original_dcid = Some(m.odcid.copy())
-    if m.retried { p.retry_scid = Some(m.retry_scid.copy()) }
+    p.original_dcid = Some(m.odcid)
+    if m.retried { p.retry_scid = Some(m.retry_scid) }
     p.stateless_reset_token = Some(token)
     m.hs.set_params(p)
     let (client, server) = initial_keys(h.dcid)
@@ -1178,7 +1178,7 @@ fn (m: mut Machine) frame(i: int, f: Frame) -> ()! {
             m.flood_tick()
             m.challenges += 1
             if m.challenges > m.lim.max_challenges { return Err(fail(protocol_violation, 0x1a, f"more than {m.lim.max_challenges} PATH_CHALLENGE frames in a second")) }
-            m.control.push(Frame.PathResponse(data: data.copy()))
+            m.control.push(Frame.PathResponse(data: data))
         }
         PathResponse(data)          => {
             // The path the challenge went on is validated.
@@ -1188,8 +1188,8 @@ fn (m: mut Machine) frame(i: int, f: Frame) -> ()! {
                 m.old_peer = ""
             }
         }
-        ConnectionClose(code, ft, reason)        => m.drain(Closure.Peer(code: code, frame_type: ft, reason: reason.copy(), app: false))
-        ApplicationClose(code, reason)           => m.drain(Closure.Peer(code: code, frame_type: 0, reason: reason.copy(), app: true))
+        ConnectionClose(code, ft, reason)        => m.drain(Closure.Peer(code: code, frame_type: ft, reason: reason, app: false))
+        ApplicationClose(code, reason)           => m.drain(Closure.Peer(code: code, frame_type: 0, reason: reason, app: true))
         Datagram(data)              => m.on_datagram(f, data)?
         HandshakeDone               => {
             if !m.is_client { return Err(fail(protocol_violation, 0x1e, "a HANDSHAKE_DONE from a client")) }
@@ -1264,7 +1264,7 @@ fn (m: mut Machine) on_ack(i: int, largest: u64, delay: u64, first: u64, ranges:
         for s in spans {
             if p.pn >= s.lo && p.pn <= s.hi { hit = true }
         }
-        if hit { acked.push(p.copy()) } else { kept.push(p.copy()) }
+        if hit { acked.push(p) } else { kept.push(p) }
     }
     m.spaces[i].sent = kept
     // An RTT sample, from the largest acknowledged if it is newly so
@@ -1357,16 +1357,16 @@ fn (m: mut Machine) check_params() -> ()! {
         None    => return Ok(())
     }
     m.params_checked = true
-    if p.initial_scid != Some(m.peer_scid.copy()) { return Err(fail(transport_parameter_error, 0, "initial_source_connection_id is not the ID the peer's packets came from")) }
+    if p.initial_scid != Some(m.peer_scid) { return Err(fail(transport_parameter_error, 0, "initial_source_connection_id is not the ID the peer's packets came from")) }
     if m.is_client {
-        if p.original_dcid != Some(m.odcid.copy()) { return Err(fail(transport_parameter_error, 0, "original_destination_connection_id is not the ID this client chose")) }
+        if p.original_dcid != Some(m.odcid) { return Err(fail(transport_parameter_error, 0, "original_destination_connection_id is not the ID this client chose")) }
         if m.retried {
-            if p.retry_scid != Some(m.retry_scid.copy()) { return Err(fail(transport_parameter_error, 0, "retry_source_connection_id is not the ID the Retry came from")) }
+            if p.retry_scid != Some(m.retry_scid) { return Err(fail(transport_parameter_error, 0, "retry_source_connection_id is not the ID the Retry came from")) }
         } else if p.retry_scid != None {
             return Err(fail(transport_parameter_error, 0, "retry_source_connection_id without a Retry"))
         }
         if let Some(t) = p.stateless_reset_token {
-            if m.peer_cids.len() > 0 { m.peer_cids[0].token = t.copy() }
+            if m.peer_cids.len() > 0 { m.peer_cids[0].token = t }
         }
     }
     m.send_max_data = p.initial_max_data
@@ -1394,7 +1394,7 @@ fn (m: mut Machine) issue_cids() {
         let token = (m.random)(16)
         let seq = m.next_local_seq
         m.next_local_seq += 1
-        m.control.push(Frame.NewConnectionId(seq: seq, retire_prior_to: 0, cid: cid.copy(), reset_token: token.copy()))
+        m.control.push(Frame.NewConnectionId(seq: seq, retire_prior_to: 0, cid: cid, reset_token: token))
         m.local_cids.push(Cid{ seq: seq, cid: cid, token: token })
     }
 }
@@ -1410,17 +1410,17 @@ fn (m: mut Machine) on_new_cid(seq: u64, retire: u64, cid: string, token: string
         m.control.push(Frame.RetireConnectionId(seq: seq))
         return Ok(())
     }
-    m.peer_cids.push(Cid{ seq: seq, cid: cid.copy(), token: token.copy() })
+    m.peer_cids.push(Cid{ seq: seq, cid: cid, token: token })
     if retire > m.retire_prior_to {
         m.retire_prior_to = retire
         let mut kept = [Cid][]
         for c in m.peer_cids {
-            if c.seq < retire { m.control.push(Frame.RetireConnectionId(seq: c.seq)) } else { kept.push(c.copy()) }
+            if c.seq < retire { m.control.push(Frame.RetireConnectionId(seq: c.seq)) } else { kept.push(c) }
         }
         m.peer_cids = kept
         let mut using = false
         for c in m.peer_cids { if c.cid == m.dcid { using = true } }
-        if !using && m.peer_cids.len() > 0 { m.dcid = m.peer_cids[0].cid.copy() }
+        if !using && m.peer_cids.len() > 0 { m.dcid = m.peer_cids[0].cid }
     }
     if m.peer_cids.len() as u64 > m.lim.active_cid_limit {
         return Err(fail(connection_id_limit_error, 0x18, f"{m.peer_cids.len()} connection IDs, past active_connection_id_limit {m.lim.active_cid_limit}"))
@@ -1438,9 +1438,9 @@ fn (m: mut Machine) on_new_cid(seq: u64, retire: u64, cid: string, token: string
 // only the port changed (§9.4). A path that does not answer within
 // three probe timeouts is given up, and the old one taken again.
 fn (m: mut Machine) move_to(from: string, n: int) {
-    if m.path_deadline == 0 { m.old_peer = m.peer.copy() }
+    if m.path_deadline == 0 { m.old_peer = m.peer }
     let same_host = host_of(from) == host_of(m.peer)
-    m.peer = from.copy()
+    m.peer = from
     m.validated = false
     m.bytes_recv = n as u64
     m.bytes_sent = 0
@@ -1452,7 +1452,7 @@ fn (m: mut Machine) move_to(from: string, n: int) {
 // A PATH_CHALLENGE on the path the peer is sent to.
 fn (m: mut Machine) challenge() {
     m.path_challenge = (m.random)(8)
-    m.control.push(Frame.PathChallenge(data: m.path_challenge.copy()))
+    m.control.push(Frame.PathChallenge(data: m.path_challenge))
     let mut wait = 3 * m.pto(2)
     if wait < 100000000 { wait = 100000000 }
     m.path_deadline = m.now + wait
@@ -1462,8 +1462,8 @@ fn (m: mut Machine) challenge() {
 // port.
 fn host_of(addr: string) -> string {
     match strings.last_index(addr, ":") {
-        Some(i) => return addr[..i].copy()
-        None    => return addr.copy()
+        Some(i) => return addr[..i]
+        None    => return addr
     }
 }
 
@@ -1479,7 +1479,7 @@ fn (m: mut Machine) new_path_state() {
 fn (m: mut Machine) path_failed() {
     m.path_deadline = 0
     if m.is_client || m.old_peer.len() == 0 { return }
-    m.peer = m.old_peer.copy()
+    m.peer = m.old_peer
     m.old_peer = ""
     m.validated = true
 }
@@ -1494,7 +1494,7 @@ fn (m: mut Machine) fresh_dcid() -> bool {
         if m.peer_cids[k].cid == m.dcid { current = k } else if spare < 0 { spare = k }
     }
     if spare < 0 { return false }
-    m.dcid = m.peer_cids[spare].cid.copy()
+    m.dcid = m.peer_cids[spare].cid
     if current >= 0 {
         let seq = m.peer_cids[current].seq
         discard m.peer_cids.remove(current)
@@ -1523,7 +1523,7 @@ fn (m: mut Machine) on_retire_cid(seq: u64) -> ()! {
     if seq >= m.next_local_seq { return Err(fail(protocol_violation, 0x19, f"a retirement of connection ID {seq}, which was not issued")) }
     let mut kept = [Cid][]
     for c in m.local_cids {
-        if c.seq != seq { kept.push(c.copy()) }
+        if c.seq != seq { kept.push(c) }
     }
     if kept.len() == 0 { return Err(fail(protocol_violation, 0x19, "the retirement of the last connection ID")) }
     let gone = kept.len() < m.local_cids.len()
@@ -1561,7 +1561,7 @@ fn (m: mut Machine) stream_known(kind: u64, id: u64, receiving: bool) -> bool! {
     if index >= allowed { return Err(fail(stream_limit_error, kind, f"stream {id}, past the {allowed} streams of its kind allowed")) }
     let opened = if bidi { m.peer_bidi } else { m.peer_uni }
     if index >= opened {
-        let params = m.peer_params.copy() or params()
+        let params = m.peer_params or params()
         let mut n = opened
         while n <= index {
             let sid = (n << 2) | (id & 3)
@@ -1603,7 +1603,7 @@ fn (m: mut Machine) on_stream(kind: u64, id: u64, off: u64, data: string, fin: b
 
 // Says once that a stream has something to read, until it is read.
 fn (m: mut Machine) signal(id: u64) {
-    let s = m.streams[id].copy()
+    let s = m.streams[id]
     let something = s.ready_len > 0 || s.peer_reset != None || s.final_size == Some(s.read_off)
     if something && !s.signaled {
         m.streams[id].signaled = true
@@ -1705,7 +1705,7 @@ fn (m: Machine) check_send(id: u64) -> Result[(), StreamError] {
 fn (m: mut Machine) write(id: u64, data: string) -> Result[(), StreamError] {
     m.check_send(id)?
     if data.len() == 0 { return Ok(()) }
-    m.streams[id].out.push(data.copy())
+    m.streams[id].out.push(data)
     m.streams[id].out_len += data.len() as u64
     return Ok(())
 }
@@ -1714,7 +1714,7 @@ fn (m: mut Machine) write(id: u64, data: string) -> Result[(), StreamError] {
 /// what is queued: what a writer may add before it waits.
 fn (m: Machine) send_capacity(id: u64) -> u64 {
     if !m.streams.contains(id) { return 0 }
-    let s = m.streams[id].copy()
+    let s = m.streams[id]
     let stream_room = if s.send_max > s.sent + s.out_len { s.send_max - s.sent - s.out_len } else { 0 }
     let conn_room = if m.send_max_data > m.sent_data { m.send_max_data - m.sent_data } else { 0 }
     return if stream_room < conn_room { stream_room } else { conn_room }
@@ -1772,7 +1772,7 @@ fn (m: mut Machine) release(id: u64, code: u64) {
 // finished is reset.
 fn (m: mut Machine) release_send(id: u64, code: u64) {
     if !m.streams.contains(id) { return }
-    let s = m.streams[id].copy()
+    let s = m.streams[id]
     if s.can_send && !s.fin_queued && !s.reset_sent { discard m.reset(id, code) }
     m.retire_if_done(id)
 }
@@ -1781,7 +1781,7 @@ fn (m: mut Machine) release_send(id: u64, code: u64) {
 // sending, and nobody is left to tell how the stream ended.
 fn (m: mut Machine) release_recv(id: u64, code: u64) {
     if !m.streams.contains(id) { return }
-    let r = m.streams[id].copy()
+    let r = m.streams[id]
     if r.can_recv && !r.recv_done() && !r.stop_sent && r.peer_reset == None { discard m.stop_sending(id, code) }
     if !m.streams.contains(id) { return }
     m.streams[id].fin_seen = true
@@ -1814,14 +1814,14 @@ fn (m: mut Machine) read(id: u64, max: int) -> Result[string?, StreamError] {
         let piece = m.streams[id].ready.remove(0)
         let take = if piece.len() > max - n { max - n } else { piece.len() }
         out.push(piece[..take])
-        if take < piece.len() { m.streams[id].ready.insert(0, piece[take..].copy()) }
+        if take < piece.len() { m.streams[id].ready.insert(0, piece[take..]) }
         n += take
     }
     m.streams[id].ready_len -= n as u64
     m.streams[id].read_off += n as u64
     m.consumed += n as u64
     // Half a window read: the peer is given another (§4.2).
-    let s = m.streams[id].copy()
+    let s = m.streams[id]
     if s.final_size == None && s.recv_max - s.read_off < m.lim.stream_window / 2 {
         m.streams[id].recv_max = s.read_off + m.lim.stream_window
         m.streams[id].max_pending = true
@@ -1901,7 +1901,7 @@ fn (m: mut Machine) poll_send(now: int) -> (string, string)? {
     if plans.len() == 0 { return None }
     // A datagram with an Initial is 1200 bytes at least, a client's
     // always and a server's when it elicits an acknowledgement (§14.1).
-    let (first_i, _, first_eliciting) = plans[0].copy()
+    let (first_i, _, first_eliciting) = plans[0]
     if first_i == 0 && (m.is_client || first_eliciting) && used < datagram_size {
         if budget < datagram_size { return None }
         plans[0].1.push(Frame.Padding(n: datagram_size - used))
@@ -1915,7 +1915,7 @@ fn (m: mut Machine) poll_send(now: int) -> (string, string)? {
     m.bytes_sent += out.len() as u64
     m.stats.sent += 1
     m.pacer.spend(out.len() as u64)
-    return Some((out, m.peer.copy()))
+    return Some((out, m.peer))
 }
 
 fn frame_len(f: Frame) -> int {
@@ -1940,13 +1940,13 @@ fn (m: Machine) close_frames(i: int) -> List[Frame] {
         Some(c) => match c {
             Local(code, ft, reason, app) => {
                 if app && i == 2 {
-                    out.push(Frame.ApplicationClose(code: code, reason: reason.copy()))
+                    out.push(Frame.ApplicationClose(code: code, reason: reason))
                 } else if app {
                     // The application's code is not for the handshake's
                     // packets (§10.2.3).
                     out.push(Frame.ConnectionClose(code: application_error, frame_type: 0, reason: ""))
                 } else {
-                    out.push(Frame.ConnectionClose(code: code, frame_type: ft, reason: reason.copy()))
+                    out.push(Frame.ConnectionClose(code: code, frame_type: ft, reason: reason))
                 }
             }
             _ => { }
@@ -1972,7 +1972,7 @@ fn (m: mut Machine) gather(i: int, room: int, data_ok: bool) -> List[Frame] {
     }
     // What was lost goes again first.
     while data_ok && m.spaces[i].resend.len() > 0 {
-        let f = m.spaces[i].resend[0].copy()
+        let f = m.spaces[i].resend[0]
         let n = frame_len(f)
         if n > left { break }
         discard m.spaces[i].resend.remove(0)
@@ -1983,8 +1983,8 @@ fn (m: mut Machine) gather(i: int, room: int, data_ok: bool) -> List[Frame] {
     // CRYPTO.
     while data_ok && m.spaces[i].crypto_out.len() > 0 && left > 16 {
         let take = if m.spaces[i].crypto_out.len() > left - 16 { left - 16 } else { m.spaces[i].crypto_out.len() }
-        let data = m.spaces[i].crypto_out[..take].copy()
-        m.spaces[i].crypto_out = m.spaces[i].crypto_out[take..].copy()
+        let data = m.spaces[i].crypto_out[..take]
+        m.spaces[i].crypto_out = m.spaces[i].crypto_out[take..]
         let f = Frame.Crypto(offset: m.spaces[i].crypto_sent, data: data)
         m.spaces[i].crypto_sent += take as u64
         left -= frame_len(f)
@@ -2046,7 +2046,7 @@ fn (m: mut Machine) gather_control(out: mut List[Frame], left: mut int) {
         }
     }
     while m.control.len() > 0 {
-        let f = m.control[0].copy()
+        let f = m.control[0]
         let n = frame_len(f)
         if n > left { break }
         discard m.control.remove(0)
@@ -2059,7 +2059,7 @@ fn (m: mut Machine) gather_control(out: mut List[Frame], left: mut int) {
 // waits for the next packet, which it fits, as send_datagram checked.
 fn (m: mut Machine) gather_datagrams(out: mut List[Frame], left: mut int) {
     while m.dgram_out.len() > 0 {
-        let f = Frame.Datagram(data: m.dgram_out[0].copy())
+        let f = Frame.Datagram(data: m.dgram_out[0])
         let n = frame_len(f)
         if n > left { return }
         discard m.dgram_out.remove(0)
@@ -2108,7 +2108,7 @@ fn (m: mut Machine) send_datagram(data: string) -> Result[(), DatagramRefusal] {
     let max = m.max_datagram_out()
     if max == 0 { return Err(DatagramRefusal.Off) }
     if data.len() > max { return Err(DatagramRefusal.Long(max: max)) }
-    m.dgram_out.push(data.copy())
+    m.dgram_out.push(data)
     if m.dgram_out.len() > max_queued_datagrams { discard m.dgram_out.remove(0) }
     return Ok(())
 }
@@ -2124,7 +2124,7 @@ fn (m: mut Machine) recv_datagram() -> string? {
 fn (m: mut Machine) on_datagram(f: Frame, data: string) -> ()! {
     if m.lim.max_datagram == 0 { return Err(fail(protocol_violation, f.kind(), "a DATAGRAM, which this side does not take")) }
     if frame_len(f) as u64 > m.lim.max_datagram { return Err(fail(protocol_violation, f.kind(), f"a DATAGRAM frame of {frame_len(f)} bytes, past the {m.lim.max_datagram} this side takes")) }
-    m.dgram_in.push(data.copy())
+    m.dgram_in.push(data)
     if m.dgram_in.len() > max_queued_datagrams { discard m.dgram_in.remove(0) }
     return Ok(())
 }
@@ -2140,7 +2140,7 @@ fn (m: mut Machine) gather_streams(out: mut List[Frame], left: mut int) {
     for k in 0..n {
         if left < 32 { return }
         let id = ids[(start + k) % n]
-        let s = m.streams[id].copy()
+        let s = m.streams[id]
         if !s.can_send || s.reset_sent || s.fin_sent { continue }
         let fin_due = s.fin_queued && s.out_len == 0
         if s.out_len == 0 && !fin_due { continue }
@@ -2159,7 +2159,7 @@ fn (m: mut Machine) gather_streams(out: mut List[Frame], left: mut int) {
             let want = (take - data.len() as u64) as int
             if piece.len() > want {
                 data.push(piece[..want])
-                m.streams[id].out.insert(0, piece[want..].copy())
+                m.streams[id].out.insert(0, piece[want..])
             } else {
                 data.push(piece)
             }
@@ -2188,12 +2188,12 @@ fn (m: mut Machine) seal(i: int, frames: List[Frame], eliciting: bool) -> string
         short_header(m.dcid, false, m.phase, pn, n)
     } else {
         let kind = if i == 0 { PacketType.Initial } else { PacketType.Handshake }
-        long_header(kind, version1, m.dcid, m.local_cids[0].cid, if i == 0 { m.token.copy() } else { "" }, pn, n, payload.len() + seal_len)
+        long_header(kind, version1, m.dcid, m.local_cids[0].cid, if i == 0 { m.token } else { "" }, pn, n, payload.len() + seal_len)
     }
     let keys = m.spaces[i].write.copy() or panic("quic: write keys")
     let packet = protect(keys, header, pn, payload)
     if eliciting {
-        m.spaces[i].sent.push(Sent{ pn: pn, time: m.now, size: packet.len(), frames: frames.copy(), eliciting: true, phase: m.phase })
+        m.spaces[i].sent.push(Sent{ pn: pn, time: m.now, size: packet.len(), frames: frames, eliciting: true, phase: m.phase })
         m.in_flight += packet.len() as u64
         m.spaces[i].last_eliciting = Some(m.now)
         if m.probes > 0 { m.probes -= 1 }
@@ -2225,7 +2225,7 @@ fn stateless_reset(token: string, n: int, random: fn(int) -> string) -> string {
 /// The stateless reset token of this side's first connection ID: a
 /// server's, which its transport parameters carried.
 fn (m: Machine) reset_token() -> string {
-    return m.local_cids[0].token.copy()
+    return m.local_cids[0].token
 }
 
 /// The default source of randomness, the system's.

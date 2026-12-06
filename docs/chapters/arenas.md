@@ -127,7 +127,7 @@ fn main() {
 ```
 
 ```text error
-code/arenas_resource.dx:5:10: field out of the @arena struct Log is os.File, which closes what it holds when it is dropped; the arena would drop it when it is released, not when it is last used. Keep the os.File as an ordinary owner beside the arena, and give the node what it needs to find it, such as an index (docs/arenas.md)
+code/arenas_resource.dx:5:10: field out of the @arena struct Log is os.File, which closes what it holds when it is dropped; the arena would drop it when it is released, not when it is last used. Keep the os.File as an ordinary owner beside the arena, and give the node what it needs to find it, such as an index; see docs/chapters/arenas.md
 1 error(s)
 ```
 
@@ -169,6 +169,6 @@ fn main() {
 ```
 
 ```text error
-code/arenas_outside.dx:8:17: Cell is an @arena struct, which an arena makes: write the literal in a.make(Cell{ ... }), for an arena a
+code/arenas_outside.dx:8:17: Cell is an @arena struct, which an arena makes: write the literal in a.make(Cell{ ... }), for an arena a; see docs/chapters/arenas.md
 1 error(s)
 ```

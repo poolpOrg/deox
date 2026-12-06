@@ -183,7 +183,7 @@ fn dgram_client_cfg(p: Pki, max: u64) -> ClientConfig {
 
 // The server's end: every datagram it takes, by its number, until the
 // connection ends; what it saw goes on out.
-fn dgram_sim_server(leaf: own string, key: own string, ready: own chan string, out: own chan (int, int)) {
+fn dgram_sim_server(leaf: string, key: string, ready: chan string, out: chan (int, int)) {
     let mut chain = [x509.Certificate][]
     chain.push(x509.parse(leaf) or panic("the server's certificate"))
     let k = pkey.private_from_der(key) or panic("the server's key")
@@ -203,7 +203,7 @@ fn dgram_sim_server(leaf: own string, key: own string, ready: own chan string, o
     out <- (seen.len(), twice)
 }
 
-fn dgram_sim_client(addr: own string, root: own string) {
+fn dgram_sim_client(addr: string, root: string) {
     let mut roots = x509.pool()
     roots.add(x509.parse(root) or panic("the root"))
     let mut cfg = config(h3())
@@ -233,13 +233,13 @@ fn datagrams_under_loss() {
     let out = chan (int, int)(1)
     let g = task.group()
     sim.host("server", fn() {
-        let (lf, k, r, o) = (leaf.copy(), key.copy(), ready.copy(), out.copy())
-        g.start(fn() { dgram_sim_server(lf.copy(), k.copy(), r.copy(), o.copy()) })
+        let (lf, k, r, o) = (leaf, key, ready, out)
+        g.start(fn() { dgram_sim_server(lf, k, r, o) })
     })
     let addr = (<-ready) or panic("the server's address")
     sim.host("client", fn() {
-        let (a, r) = (addr.copy(), root.copy())
-        g.start(fn() { dgram_sim_client(a.copy(), r.copy()) })
+        let (a, r) = (addr, root)
+        g.start(fn() { dgram_sim_client(a, r) })
     })
     let (got, twice) = (<-out) or panic("no outcome")
     assert(got > 0 && got < 100, f"{got} of 100 arrived over a network that loses a fifth")

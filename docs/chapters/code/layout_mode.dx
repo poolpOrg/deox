@@ -1,0 +1,18 @@
+import "volatile"
+
+@mmio @size(8) struct Timer {
+    @ro count: u32
+    @rw reload: u32
+}
+
+fn reset(t: volatile.Regs[Timer]) {
+    t.count.write(0)
+}
+
+fn timer() -> volatile.Regs[Timer] {
+    unsafe { return volatile.at[Timer](0x4000_0000) }
+}
+
+fn main() {
+    reset(timer())
+}
