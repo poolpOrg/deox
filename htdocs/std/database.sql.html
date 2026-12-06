@@ -141,7 +141,7 @@ a struct with any other is refused where scan is called.</p>
 <li><a href="#time"><code>pub fn time(v: clock.Date) -&gt; Value</code></a></li>
 <li><a href="#opt_text"><code>pub fn opt_text(v: string?) -&gt; Value</code></a></li>
 <li><a href="#opt_int"><code>pub fn opt_int(v: int?) -&gt; Value</code></a></li>
-<li><a href="#named"><code>pub fn named(name: string, value: own Value) -&gt; Named</code></a></li>
+<li><a href="#named"><code>pub fn named(name: string, value: Value) -&gt; Named</code></a></li>
 <li><a href="#error"><code>pub fn error(kind: Kind, text: string) -&gt; Error</code></a></li>
 <li><a href="#connect"><code>pub fn connect(driver: own DriverConn) -&gt; Conn</code></a></li>
 <li><a href="#migration"><code>pub fn migration(version: int, name: string, text: string) -&gt; Migration</code></a></li>
@@ -302,7 +302,7 @@ a struct with any other is refused where scan is called.</p>
 <pre>pub fn opt_int(v: int?) -&gt; <a href="#Value">Value</a></pre>
 <p>An integer value, or NULL for None.</p>
 <h3 id="named"><a href="#named">fn named</a></h3>
-<pre>pub fn named(name: string, value: own <a href="#Value">Value</a>) -&gt; <a href="#Named">Named</a></pre>
+<pre>pub fn named(name: string, value: <a href="#Value">Value</a>) -&gt; <a href="#Named">Named</a></pre>
 <p>The parameter called name, bound to value.</p>
 <h3 id="error"><a href="#error">fn error</a></h3>
 <pre>pub fn error(kind: <a href="#Kind">Kind</a>, text: string) -&gt; <a href="#Error">Error</a></pre>
