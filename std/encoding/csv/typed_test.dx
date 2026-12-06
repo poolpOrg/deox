@@ -10,22 +10,22 @@ struct Row {
     pub name: string
     pub price: decimal.Decimal
     pub day: time.Date
-    pub n: Option[int]
-    pub big: Option[i64]
-    pub x: Option[f64]
-    pub flag: Option[bool]
-    pub note: Option[string]
-    pub fee: Option[decimal.Decimal]
-    pub at: Option[time.Date]
+    pub n: int?
+    pub big: i64?
+    pub x: f64?
+    pub flag: bool?
+    pub note: string?
+    pub fee: decimal.Decimal?
+    pub at: time.Date?
     @tag("csv", "-")
-    pub skipped: Option[string]
+    pub skipped: string?
 }
 
 fn row_text() -> string {
     return "note,id,qty,rate,active,name,price,day,n,big,x,flag,fee,at,extra\nhi,1,-9000000000,2.5,TRUE,\"Smith, J.\",19.990,2026-11-28,,,,,,,z\n,2,0,-0.125,false,Doe,0,2026-11-28T12:34:56+01:00,7,8,1e3,true,0.50,2026-01-02,\n"
 }
 
-@test fn decode_every_field_type() -> Result[(), Error] {
+@test fn decode_every_field_type() -> ()! {
     let rows = decode[Row](row_text())?
     assert(rows.len() == 2, f"{rows.len()} rows")
     let a = rows[0]
@@ -44,7 +44,7 @@ fn row_text() -> string {
     return Ok(())
 }
 
-@test fn encode_then_decode() -> Result[(), Error] {
+@test fn encode_then_decode() -> ()! {
     let rows = decode[Row](row_text())?
     let text = encode[Row](rows)
     assert(text == "id,qty,rate,active,name,price,day,n,big,x,flag,note,fee,at\n1,-9000000000,2.5,true,\"Smith, J.\",19.990,2026-11-28,,,,,hi,,\n2,0,-0.125,false,Doe,0,2026-11-28T12:34:56+01:00,7,8,1000,true,,0.50,2026-01-02\n", text)
@@ -55,7 +55,7 @@ fn row_text() -> string {
 
 struct Pair {
     pub a: int
-    pub b: Option[string]
+    pub b: string?
 }
 
 fn refused(text: string, want: string) {
@@ -80,7 +80,7 @@ fn refused(text: string, want: string) {
     }
 }
 
-@test fn header_and_streaming() -> Result[(), Error] {
+@test fn header_and_streaming() -> ()! {
     let mut r = reader(io.string_reader("a,b\n1,x\n2,y\n"))
     let h = r.header()?
     assert(h.len() == 2 && h[0] == "a" && h[1] == "b", "the header")

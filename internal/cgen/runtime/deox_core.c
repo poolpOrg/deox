@@ -571,6 +571,51 @@ void dx_list_free(void *items) {
 
 /* Growth is a change: the list's buffer is its own (dx_list_unique)
  * when it is called, and its header moves with it. */
+/* The cells whose last count went while another cell was being freed,
+ * per thread: freed by the outermost release, one after another. A
+ * hosted runtime (deox.c) defines DX_CELL_TLS as its thread-local
+ * storage before it includes the core; a freestanding one has one
+ * thread, and plain statics. The core alone has neither, and so no
+ * release: it reaches nothing through thread-local storage
+ * (TestCoreIsFreestanding). */
+#if defined(DX_CELL_TLS) || defined(DX_FREESTANDING)
+#ifndef DX_CELL_TLS
+#define DX_CELL_TLS
+#endif
+typedef struct { dx_hdr *h; void (*free_cell)(dx_hdr *); } dx_cell_job;
+static DX_CELL_TLS dx_cell_job *dx_cell_jobs;
+static DX_CELL_TLS dx_size dx_cell_njobs, dx_cell_capjobs;
+static DX_CELL_TLS bool dx_cell_freeing;
+
+void dx_cell_release(dx_hdr *h, void (*free_cell)(dx_hdr *)) {
+	if (!dx_dec(h)) return;
+	if (dx_cell_freeing) {
+		if (dx_cell_njobs == dx_cell_capjobs) {
+			dx_size cap = dx_cell_capjobs ? dx_cell_capjobs * 2 : 64;
+			dx_cell_job *j = dx_malloc(cap * sizeof *j);
+			if (dx_cell_njobs > 0) __builtin_memcpy(j, dx_cell_jobs, dx_cell_njobs * sizeof *j);
+			dx_free(dx_cell_jobs);
+			dx_cell_jobs = j;
+			dx_cell_capjobs = cap;
+		}
+		dx_cell_jobs[dx_cell_njobs++] = (dx_cell_job){ h, free_cell };
+		return;
+	}
+	dx_cell_freeing = true;
+	free_cell(h);
+	while (dx_cell_njobs > 0) {
+		dx_cell_job j = dx_cell_jobs[--dx_cell_njobs];
+		j.free_cell(j.h);
+	}
+	/* The list goes with the release that needed it: nothing is held
+	 * between drops, for the leak checkers as for the memory. */
+	dx_free(dx_cell_jobs);
+	dx_cell_jobs = NULL;
+	dx_cell_capjobs = 0;
+	dx_cell_freeing = false;
+}
+#endif
+
 void dx_list_grow(dx_list_raw *l, dx_size elem_size) {
 	dx_size cap = l->cap ? l->cap * 2 : 8;
 	if (cap > (SIZE_MAX - DX_LIST_HDR) / elem_size) dx_panic_cstr("a list of more elements than memory can hold");

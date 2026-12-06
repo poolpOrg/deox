@@ -14,7 +14,7 @@ fn kind(e: Error) -> string {
     }
 }
 
-@test fn rfc7748_function() -> Result[(), Error] {
+@test fn rfc7748_function() -> ()! {
     for line in rfc_vectors {
         let f = strings.split(line, " ")
         assert(hex.encode(shared(raw(f[0]), raw(f[1]))?) == f[2], f"X25519({f[0]}, {f[1]})")
@@ -24,7 +24,7 @@ fn kind(e: Error) -> string {
 
 // RFC 7748 §5.2: k and u start as 9, and each round the result is the
 // next k and the old k the next u.
-@test fn rfc7748_thousand_iterations() -> Result[(), Error] {
+@test fn rfc7748_thousand_iterations() -> ()! {
     let mut k = raw("0900000000000000000000000000000000000000000000000000000000000000")
     let mut u = k.copy()
     for _ in 0..1000 {
@@ -36,7 +36,7 @@ fn kind(e: Error) -> string {
     return Ok
 }
 
-@test fn rfc7748_diffie_hellman() -> Result[(), Error] {
+@test fn rfc7748_diffie_hellman() -> ()! {
     let f = strings.split(rfc_dh[0], " ")
     assert(hex.encode(public_key(raw(f[0]))?) == f[1], "Alice's public key")
     assert(hex.encode(public_key(raw(f[2]))?) == f[3], "Bob's public key")
@@ -72,7 +72,7 @@ fn kind(e: Error) -> string {
     assert(valid == 264 && acceptable == 254 && zero == 31, f"{valid} valid, {acceptable} acceptable, {zero} refused")
 }
 
-@test fn generated_keys_agree() -> Result[(), Error] {
+@test fn generated_keys_agree() -> ()! {
     let (a, pa) = generate()
     let (b, pb) = generate()
     assert(a.len() == 32 && pa.len() == 32 && a != b && pa != pb, "two fresh keys")
@@ -125,7 +125,7 @@ fn kind(e: Error) -> string {
 
 // The keys of RFC 7748 §6.1 as RFC 8410 encodes them; the bytes are
 // checked against openssl and Python by the compiler's tests.
-@test fn der_and_pem_round_trip() -> Result[(), Error] {
+@test fn der_and_pem_round_trip() -> ()! {
     let f = strings.split(rfc_dh[0], " ")
     let secret = raw(f[0])
     let public = raw(f[1])
@@ -175,13 +175,13 @@ fn kind(e: Error) -> string {
 // The time of a public key does not depend on the secret, nor that of
 // a shared secret on the secret or on the peer's key (deox test -ct).
 @ct_test(32)
-fn public_key_takes_the_same_time(secret: string) -> Result[(), Error] {
+fn public_key_takes_the_same_time(secret: string) -> ()! {
     discard public_key(secret)?
     return Ok
 }
 
 @ct_test(32)
-fn shared_takes_the_same_time_whatever_the_secret(secret: string) -> Result[(), Error] {
+fn shared_takes_the_same_time_whatever_the_secret(secret: string) -> ()! {
     discard shared(secret, "\x09\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00")?
     return Ok
 }
@@ -190,7 +190,7 @@ fn shared_takes_the_same_time_whatever_the_secret(secret: string) -> Result[(), 
 // and not zeros, a point of low order: whether a key is refused is
 // public, and the test is of the time of the ones that are not.
 @ct_test(32)
-fn shared_takes_the_same_time_whatever_the_peer(peer: string) -> Result[(), Error] {
+fn shared_takes_the_same_time_whatever_the_peer(peer: string) -> ()! {
     discard shared("a secret of thirty-two bytes....", "\x09" + peer[1..])?
     return Ok
 }

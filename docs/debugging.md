@@ -45,7 +45,7 @@ echo "command script import $(deox lldb-script)" >> ~/.lldbinit
 (gdb) deox-locals
 s = "h\u{E9}llo\n\"q\""
 empty = ""
-sb = strbuf("abc")
+sb = "abc"
 xs = List[int] (len 3, cap 8) = {10, 20, 30}
 names = List[string] (len 2, cap 8) = {"ann", "bob"}
 arr = [4]int = {1, 2, 3, 4}

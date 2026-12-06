@@ -4,20 +4,20 @@ struct Point {
 }
 
 fn (p: Point) encode_json(out: mut string) { encode_to(p, &out) }
-fn Point.decode_json(v: Value) -> Result[Point, Error] { return from_value(v) }
+fn Point.decode_json(v: Value) -> Point! { return from_value(v) }
 
 struct Shape {
     @tag("json", "label")
     name: string
     corners: List[Point]
-    centre: Option[Point]
+    centre: Point?
     sides: i64
     area: f64
     filled: bool
     tags: List[string]
-    note: Option[string]
+    note: string?
     @tag("json", "-")
-    cache: Option[int]
+    cache: int?
     raw: Value
 }
 
@@ -47,7 +47,7 @@ fn mismatch(text: string) -> string {
     assert(got == want, got)
 }
 
-@test fn what_is_encoded_decodes_to_the_same() -> Result[(), Error] {
+@test fn what_is_encoded_decodes_to_the_same() -> ()! {
     let s = square()
     let back = decode[Shape](encode(s))?
     assert(back.name == "square" && back.sides == 4 && back.area == 4.5 && back.filled, "the scalars")
@@ -62,7 +62,7 @@ fn mismatch(text: string) -> string {
     return Ok(())
 }
 
-@test fn a_member_may_be_absent_only_for_an_option() -> Result[(), Error] {
+@test fn a_member_may_be_absent_only_for_an_option() -> ()! {
     let s = decode[Shape]("{\"label\": \"x\", \"corners\": [], \"sides\": 3, \"area\": 1, \"filled\": false, \"tags\": [], \"raw\": null, \"other\": 1}")?
     assert(s.centre == None && s.note == None, "absent Options")
     assert(s.raw == Value.Null, "a Value that is null")

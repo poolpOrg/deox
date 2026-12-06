@@ -5,9 +5,9 @@ fn key(w: string) -> string {
     let mut bs = List[u8]()
     for i in 0..lower.len() { bs.push(lower[i]) }
     bs.sort(fn(a, b) { return a < b })
-    let mut b = strbuf()
+    let mut b = ""
     for c in bs { b.push_byte(c) }
-    return b.into_string()
+    return b
 }
 
 pub fn groups(words: List[string]) -> List[List[string]] {

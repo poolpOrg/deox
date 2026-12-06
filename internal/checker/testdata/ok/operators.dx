@@ -106,13 +106,13 @@ fn (a: Big) format() -> string {
     if a.digits.len() == 0 {
         return "0"
     }
-    let mut s = strbuf()
+    let mut s = ""
     let mut i = a.digits.len()
     while i > 0 {
         i -= 1
         s.push_byte('0' + a.digits[i])
     }
-    return s.into_string()
+    return s
 }
 
 // A named type over an array keeps the array's indexing and gets + too.

@@ -4,31 +4,31 @@ import "time"
 struct Package {
     name: string
     version: string
-    edition: Option[string]
+    edition: string?
     authors: List[string]
     @tag("toml", "rust-version")
-    rust_version: Option[string]
+    rust_version: string?
 }
 
 fn (p: Package) encode_toml(out: mut Writer) { encode_to(p, &out) }
-fn Package.decode_toml(v: Value) -> Result[Package, Error] { return from_value(v) }
+fn Package.decode_toml(v: Value) -> Package! { return from_value(v) }
 
 struct Bin {
     name: string
     path: string
     @tag("toml", "-")
-    built: Option[bool]
-    test: Option[bool]
+    built: bool?
+    test: bool?
 }
 
 fn (b: Bin) encode_toml(out: mut Writer) { encode_to(b, &out) }
-fn Bin.decode_toml(v: Value) -> Result[Bin, Error] { return from_value(v) }
+fn Bin.decode_toml(v: Value) -> Bin! { return from_value(v) }
 
 struct Cargo {
     package: Package
     dependencies: Value
     bin: List[Bin]
-    released: Option[time.Day]
+    released: time.Day?
 }
 
 let cargo_toml = r"
@@ -53,7 +53,7 @@ path = 'src/helper.rs'
 test = false
 "
 
-@test fn a_cargo_manifest_is_read_into_structs() -> Result[(), Error] {
+@test fn a_cargo_manifest_is_read_into_structs() -> ()! {
     let c = decode[Cargo](cargo_toml)?
     assert(c.package.name == "deox-tool" && c.package.version == "0.3.1", "the package")
     assert((c.package.edition.copy() or "") == "2021" && (c.package.rust_version.copy() or "") == "1.74", "an Option and a tagged key")
@@ -71,7 +71,7 @@ test = false
     return Ok
 }
 
-@test fn a_struct_is_written_as_a_document() -> Result[(), Error] {
+@test fn a_struct_is_written_as_a_document() -> ()! {
     let c = decode[Cargo](cargo_toml)?
     let out = encode(c)
     let want = "[package]\nname = \"deox-tool\"\nversion = \"0.3.1\"\nedition = \"2021\"\nauthors = [\"Ann\", \"Bo\"]\nrust-version = \"1.74\"\n\n[dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\ntoml = \"0.8\"\n\n[[bin]]\nname = \"tool\"\npath = \"src/main.rs\"\n\n[[bin]]\nname = \"helper\"\npath = \"src/helper.rs\"\ntest = false\n"
@@ -90,7 +90,7 @@ struct Event {
     count: i64
 }
 
-@test fn dates_and_numbers_go_into_their_types() -> Result[(), Error] {
+@test fn dates_and_numbers_go_into_their_types() -> ()! {
     let e = decode[Event]("title = 'launch'\nat = 2026-11-29T10:00:00+01:00\non = 2026-11-30\nwhen = 07:30:00\nweights = [1, 2.5]\ncount = 3")?
     assert(e.at.hour == 10 && e.at.offset == 3600 && e.on.format() == "2026-11-30", "a time.Date and a time.Day")
     match e.when.kind {

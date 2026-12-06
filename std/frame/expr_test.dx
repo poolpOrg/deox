@@ -13,8 +13,8 @@ struct Row {
     pub ok: bool
     pub on: bool
     pub at: time.Date
-    pub n: Option[i64]
-    pub m: Option[decimal.Decimal]
+    pub n: i64?
+    pub m: decimal.Decimal?
 }
 
 fn table() -> List[Row] {
@@ -33,7 +33,7 @@ fn frame_of() -> Frame {
     }
 }
 
-fn ints(f: Frame, e: Expr) -> Result[List[i64], Error] {
+fn ints(f: Frame, e: Expr) -> List[i64]! {
     let g = f.project([e.copy()])?
     let mut out = List[i64]()
     for v in g.cols[0].i64s() { out.push(v) }
@@ -61,7 +61,7 @@ fn fails(f: Frame, e: Expr, want: string) {
     }
 }
 
-@test fn integer_arithmetic() -> Result[(), Error] {
+@test fn integer_arithmetic() -> ()! {
     let f = frame_of().slice(0, 3)
     let rows = table()
     let sum = f.project([
@@ -96,7 +96,7 @@ fn fails(f: Frame, e: Expr, want: string) {
     return Ok(())
 }
 
-@test fn float_arithmetic() -> Result[(), Error] {
+@test fn float_arithmetic() -> ()! {
     let f = frame_of()
     let rows = table()
     let g = f.project([
@@ -127,7 +127,7 @@ fn fails(f: Frame, e: Expr, want: string) {
     return Ok(())
 }
 
-@test fn decimal_arithmetic_is_exact() -> Result[(), Error] {
+@test fn decimal_arithmetic_is_exact() -> ()! {
     let f = frame_of()
     let rows = table()
     let g = f.project([
@@ -172,7 +172,7 @@ fn fails(f: Frame, e: Expr, want: string) {
     return Ok(())
 }
 
-@test fn comparisons_on_every_type() -> Result[(), Error] {
+@test fn comparisons_on_every_type() -> ()! {
     let f = frame_of()
     let rows = table()
     let ops = ["eq", "ne", "lt", "le", "gt", "ge"]
@@ -238,7 +238,7 @@ fn fails(f: Frame, e: Expr, want: string) {
     return Ok(())
 }
 
-@test fn nulls_propagate() -> Result[(), Error] {
+@test fn nulls_propagate() -> ()! {
     let f = frame_of()
     let g = f.project([
         col("n") + col("b"),
@@ -272,7 +272,7 @@ fn fails(f: Frame, e: Expr, want: string) {
     return Ok(())
 }
 
-@test fn filter_and_with_column() -> Result[(), Error] {
+@test fn filter_and_with_column() -> ()! {
     let f = frame_of()
     let g = f.with_column("notional", col("b") * col("p"))?
     assert(g.width() == f.width() + 1 && g.columns()[g.width() - 1] == "notional", "added last")
@@ -297,7 +297,7 @@ fn fails(f: Frame, e: Expr, want: string) {
     return Ok(())
 }
 
-@test fn casts() -> Result[(), Error] {
+@test fn casts() -> ()! {
     let f = frame_of().slice(0, 2)
     let g = f.project([
         col("x").cast_i64(),

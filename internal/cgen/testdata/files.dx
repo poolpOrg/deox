@@ -47,7 +47,7 @@ fn tour(dir: string) -> Result[(), io.Error] {
     os.chown(path, both.uid, -1)?
     os.lchown(dir + "/soft", -1, both.gid)?
     print(f"{both.nlink} {both.inode == os.stat(path)?.inode} {os.lstat(dir + "/soft")?.is_link} {both.modified > 0 && both.accessed > 0 && both.changed > 0} {both.block_size > 0}")
-    let mut line = strbuf()
+    let mut line = ""
     for e in os.read_dir(dir)? {
         let kind = match e.kind {
             File => "file"
@@ -58,7 +58,7 @@ fn tour(dir: string) -> Result[(), io.Error] {
         }
         line.push(f"{e.name}:{kind} ")
     }
-    print(line.into_string())
+    print(line)
 
     let (t, tpath) = os.create_temp(dir, "t-*.tmp")?
     t.write("temp")?

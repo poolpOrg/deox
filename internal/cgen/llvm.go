@@ -453,9 +453,10 @@ func isFloatKind(b *types.Basic) bool {
 }
 
 type llField struct {
-	name string // the C field name, for the assertion
-	off  int64
-	typ  types.Type
+	name  string // the C field name, for the assertion
+	off   int64
+	typ   types.Type
+	boxed bool // a pointer at off to the cell of typ (boxed_llvm.go)
 }
 
 // llLayout is the memory layout of a type as the C compiler lays out
@@ -663,7 +664,7 @@ func (l *llGen) fromLayout(tl *types.Layout) llLayout {
 	fields := func(fs []types.FieldLayout) []llField {
 		var out []llField
 		for _, f := range fs {
-			out = append(out, llField{name: f.Name, off: f.Off, typ: f.Type})
+			out = append(out, llField{name: f.Name, off: f.Off, typ: f.Type, boxed: f.Boxed})
 		}
 		return out
 	}
@@ -1747,16 +1748,49 @@ func (l *llGen) gep(base string, off int64) string {
 	return p
 }
 
-// fieldPtr returns the address of a named field of a struct or tuple.
+// fieldPtr returns the address of a named field of a struct or tuple,
+// to read: a boxed field's value in its cell.
 func (l *llGen) fieldPtr(t types.Type, base, name string) (string, types.Type) {
 	lo := l.layoutOf(t)
 	for _, f := range lo.fields {
 		if f.name == name {
+			if f.boxed {
+				return l.cellRead(l.gep(base, f.off), l.g.subst(f.typ)), f.typ
+			}
 			return l.gep(base, f.off), f.typ
 		}
 	}
 	l.errorf("internal: no field %s in %s", name, t)
 	return base, types.Typ[types.Invalid]
+}
+
+// fieldPtrW is fieldPtr for a place to change: a boxed field's cell is
+// made unique first.
+func (l *llGen) fieldPtrW(t types.Type, base, name string) (string, types.Type) {
+	lo := l.layoutOf(t)
+	for _, f := range lo.fields {
+		if f.name == name {
+			if f.boxed {
+				return l.cellWrite(l.gep(base, f.off), l.g.subst(f.typ)), f.typ
+			}
+			return l.gep(base, f.off), f.typ
+		}
+	}
+	l.errorf("internal: no field %s in %s", name, t)
+	return base, types.Typ[types.Invalid]
+}
+
+// fieldSlot returns the address of a named field as laid out, a boxed
+// one's cell pointer included, with the field.
+func (l *llGen) fieldSlot(t types.Type, base, name string) (string, llField) {
+	lo := l.layoutOf(t)
+	for _, f := range lo.fields {
+		if f.name == name {
+			return l.gep(base, f.off), f
+		}
+	}
+	l.errorf("internal: no field %s in %s", name, t)
+	return base, llField{typ: types.Typ[types.Invalid]}
 }
 
 func (l *llGen) panic_(msg string) {
@@ -2316,8 +2350,18 @@ func (l *llGen) forStmt(s *ast.ForStmt) {
 		l.emit("br i1 %s, label %%%s, label %%%s", last, done, step)
 		l.block(step)
 	}
+	// The step is taken only below hi, so it cannot overflow: nsw for a
+	// signed counter, nuw for an unsigned one or one from a constant lo
+	// of at least zero, which LLVM needs to see past a second test of
+	// the bound and to know the counter is never negative.
+	wrap := "nsw"
+	if b := basicOf(et); b != nil && !isSignedKind(b) {
+		wrap = "nuw"
+	} else if lo != "" && lo[0] >= '0' && lo[0] <= '9' {
+		wrap = "nuw nsw"
+	}
 	inc := l.tmp()
-	l.emit("%s = add %s %s, 1", inc, ty, again)
+	l.emit("%s = add %s %s %s, 1", inc, wrap, ty, again)
 	l.emit("store %s %s, ptr %s", ty, inc, iv)
 	l.backEdge(s, head)
 	l.block(done)
@@ -2833,7 +2877,13 @@ func (l *llGen) place(e ast.Expr) string {
 					l.store(v.t, base, v.v)
 				}
 			}
-			p, _ := l.fieldPtr(l.typeOf(x.X), base, selFieldC(x, sel.Field))
+			if l.fn.reading > 0 || l.fn.placing == 0 {
+				// Read where it lies: a boxed field is looked through,
+				// and its cell copied only for a change.
+				p, _ := l.fieldPtr(l.typeOf(x.X), base, selFieldC(x, sel.Field))
+				return p
+			}
+			p, _ := l.fieldPtrW(l.typeOf(x.X), base, selFieldC(x, sel.Field))
 			return p
 		}
 		if sel != nil && sel.Kind == checker.SelPkgMember {
@@ -3117,7 +3167,14 @@ func (l *llGen) structLit(x *ast.StructLit) llVal {
 				ft = l.g.subst(f.Type)
 			}
 		}
-		fp, _ := l.fieldPtr(t, p, fieldC(fi.Name))
+		fp, f := l.fieldSlot(t, p, fieldC(fi.Name))
+		if f.boxed {
+			// Into a cell of its own (boxed_llvm.go).
+			tmp := l.allocaFor(ft, "boxv")
+			l.storeValue(ft, tmp, l.expr(fi.Value, ft), fi.Value)
+			l.cellStore(fp, tmp, ft)
+			continue
+		}
 		l.storeValue(ft, fp, l.expr(fi.Value, ft), fi.Value)
 	}
 	return llVal{t: t, v: p, tmp: l.newTemp(t, p)}
@@ -3612,6 +3669,13 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 		cmp := map[token.Kind]string{token.LSS: "slt", token.LEQ: "sle", token.GTR: "sgt", token.GEQ: "sge"}[x.Op]
 		l.emit("%s = icmp %s i64 %s, 0", c, cmp, r)
 		return llVal{t: types.Typ[types.Bool], v: c}
+	}
+	if l.g.info.IndexAdds[x] {
+		// An index the bounds check that follows refuses if this
+		// overflows (Info.IndexAdds): a plain add, which wraps.
+		r := l.tmp()
+		l.emit("%s = add %s %s, %s", r, l.scalar(opT), a.v, b.v)
+		return llVal{t: opT, v: r}
 	}
 	return l.binary(x.Op, a, b, opT, x.At)
 }

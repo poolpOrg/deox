@@ -83,17 +83,17 @@ pub fn (e: Error) is_temporary() -> bool {
 pub interface Reader {
     /// Up to max bytes, waiting until at least one is there; an empty
     /// string only at the end of the input, or when max is 0.
-    fn read(mut, max: size) -> Result[string, Error]
+    fn read(mut, max: size) -> string!
 }
 
 /// A sink of bytes. write writes all of data or fails.
 pub interface Writer {
     /// Writes all of data, or fails having written an unknown part of it.
-    fn write(mut, data: string) -> Result[(), Error]
+    fn write(mut, data: string) -> ()!
 }
 
 /// Reads a Reader to its end.
-pub fn read_all[R: Reader](r: mut R) -> Result[string, Error] {
+pub fn read_all[R: Reader](r: mut R) -> string! {
     let mut sb = ""
     loop {
         let chunk = r.read(65536)?
@@ -104,7 +104,7 @@ pub fn read_all[R: Reader](r: mut R) -> Result[string, Error] {
 }
 
 /// Copies src to dst until src ends; returns the byte count.
-pub fn copy[W: Writer, R: Reader](dst: mut W, src: mut R) -> Result[size, Error] {
+pub fn copy[W: Writer, R: Reader](dst: mut W, src: mut R) -> size! {
     let mut n: size = 0
     loop {
         let chunk = src.read(65536)?
@@ -131,7 +131,7 @@ pub enum Whence {
 pub interface Seeker {
     /// Moves the position to off bytes from where whence says, and
     /// returns it counted from the start.
-    fn seek(mut, off: offset, whence: Whence) -> Result[u64, Error]
+    fn seek(mut, off: offset, whence: Whence) -> u64!
 }
 
 /// A source that can be read at any offset, in any order, without a
@@ -140,7 +140,7 @@ pub interface Seeker {
 pub interface ReaderAt {
     /// Up to max bytes at offset. Shorter than max only when the
     /// source ends there; "" at its end and beyond it.
-    fn read_at(max: size, offset: u64) -> Result[string, Error]
+    fn read_at(max: size, offset: u64) -> string!
 }
 
 /// A string as a source: a Reader, a ReaderAt and a Seeker over its
@@ -157,7 +157,7 @@ pub fn string_reader(s: string) -> StringReader {
 
 /// Up to max bytes from the position, which moves past them; "" at
 /// the end.
-pub fn (r: mut StringReader) read(max: size) -> Result[string, Error] {
+pub fn (r: mut StringReader) read(max: size) -> string! {
     let mut n = r.data.len() - r.pos
     if n > max { n = max }
     let out = r.data[r.pos..r.pos + n].copy()
@@ -166,7 +166,7 @@ pub fn (r: mut StringReader) read(max: size) -> Result[string, Error] {
 }
 
 /// Up to max bytes at offset; the position does not move.
-pub fn (r: StringReader) read_at(max: size, offset: u64) -> Result[string, Error] {
+pub fn (r: StringReader) read_at(max: size, offset: u64) -> string! {
     if offset >= r.data.len() as u64 { return Ok("") }
     let at = offset as size
     let mut n = r.data.len() - at
@@ -176,7 +176,7 @@ pub fn (r: StringReader) read_at(max: size, offset: u64) -> Result[string, Error
 
 /// Moves the position. One before the start is an error, Other(22);
 /// one past the end reads as the end.
-pub fn (r: mut StringReader) seek(off: offset, whence: Whence) -> Result[u64, Error] {
+pub fn (r: mut StringReader) seek(off: offset, whence: Whence) -> u64! {
     let from: offset = match whence {
         Start   => 0
         Current => r.pos as offset
@@ -210,7 +210,7 @@ pub fn section[R: ReaderAt](r: own R, offset: u64, n: u64) -> SectionReader[R] {
 }
 
 /// Up to max bytes from the position; "" at the end of the window.
-pub fn (s: mut SectionReader[R]) read(max: size) -> Result[string, Error] {
+pub fn (s: mut SectionReader[R]) read(max: size) -> string! {
     let out = s.read_at(max, s.pos)?
     s.pos += out.len() as u64
     return Ok(out)
@@ -218,7 +218,7 @@ pub fn (s: mut SectionReader[R]) read(max: size) -> Result[string, Error] {
 
 /// Up to max bytes at offset of the window; the position does not
 /// move, and nothing outside the window is read.
-pub fn (s: SectionReader[R]) read_at(max: size, offset: u64) -> Result[string, Error] {
+pub fn (s: SectionReader[R]) read_at(max: size, offset: u64) -> string! {
     if offset >= s.len || max == 0 { return Ok("") }
     let left = s.len - offset
     let n = if max as u64 > left { left as size } else { max }
@@ -227,7 +227,7 @@ pub fn (s: SectionReader[R]) read_at(max: size, offset: u64) -> Result[string, E
 
 /// Moves the position within the window; one before its start is an
 /// error, Other(22).
-pub fn (s: mut SectionReader[R]) seek(off: offset, whence: Whence) -> Result[u64, Error] {
+pub fn (s: mut SectionReader[R]) seek(off: offset, whence: Whence) -> u64! {
     let from: offset = match whence {
         Start   => 0
         Current => s.pos as offset
@@ -253,7 +253,7 @@ pub fn (s: own SectionReader[R]) into_source() -> R {
 /// Copies up to n bytes from src to dst and returns how many were
 /// copied: fewer than n only when src ended first. Nothing past the
 /// n bytes is read from src.
-pub fn copy_n[W: Writer, R: Reader](dst: mut W, src: mut R, n: u64) -> Result[u64, Error] {
+pub fn copy_n[W: Writer, R: Reader](dst: mut W, src: mut R, n: u64) -> u64! {
     let mut done: u64 = 0
     while done < n {
         let want = if n - done > 65536 { 65536 } else { (n - done) as size }
@@ -281,7 +281,7 @@ pub fn limit[R: Reader](r: own R, n: u64) -> LimitReader[R] {
 
 /// Up to max bytes, and never past the limit; "" once the limit is
 /// reached or the source ends.
-pub fn (l: mut LimitReader[R]) read(max: size) -> Result[string, Error] {
+pub fn (l: mut LimitReader[R]) read(max: size) -> string! {
     if max == 0 || l.left == 0 { return Ok("") }
     let want = if max as u64 > l.left { l.left as size } else { max }
     let chunk = l.src.read(want)?
@@ -315,7 +315,7 @@ pub fn tee[R: Reader, W: Writer](r: own R, w: own W) -> TeeReader[R, W] {
 
 /// Up to max bytes from the source, written to the Writer before
 /// they are returned; a write that fails is the read's error.
-pub fn (t: mut TeeReader[R, W]) read(max: size) -> Result[string, Error] {
+pub fn (t: mut TeeReader[R, W]) read(max: size) -> string! {
     let chunk = t.src.read(max)?
     if chunk.len() > 0 { t.dst.write(chunk)? }
     return Ok(chunk)
@@ -346,7 +346,7 @@ pub fn multi_reader[R: Reader](rs: own List[R]) -> MultiReader[R] {
 
 /// Up to max bytes from the Reader in turn; "" when the last has
 /// ended.
-pub fn (m: mut MultiReader[R]) read(max: size) -> Result[string, Error] {
+pub fn (m: mut MultiReader[R]) read(max: size) -> string! {
     if max == 0 { return Ok("") }
     while m.at < m.srcs.len() {
         let chunk = m.srcs[m.at].read(max)?
@@ -369,7 +369,7 @@ pub fn discard_writer() -> Discard {
 }
 
 /// Counts data and drops it.
-pub fn (d: mut Discard) write(data: string) -> Result[(), Error] {
+pub fn (d: mut Discard) write(data: string) -> ()! {
     d.written += data.len() as u64
     return Ok
 }
@@ -388,7 +388,7 @@ pub fn buffered[R: Reader](r: own R) -> BufReader[R] {
 }
 
 // fill reads the next chunk behind whatever is unread; false at the end.
-fn (b: mut BufReader[R]) fill() -> Result[bool, Error] {
+fn (b: mut BufReader[R]) fill() -> bool! {
     if b.eof { return Ok(false) }
     let chunk = b.src.read(65536)?
     if chunk.len() == 0 {
@@ -407,7 +407,7 @@ fn (b: mut BufReader[R]) fill() -> Result[bool, Error] {
 /// The next line without its newline, or None at the end. A last line
 /// without a newline is returned as it is. A line is read whole
 /// however long it is: read_until bounds it.
-pub fn (b: mut BufReader[R]) read_line() -> Result[Option[string], Error] {
+pub fn (b: mut BufReader[R]) read_line() -> string?! {
     let mut line = ""
     let mut any = false
     loop {
@@ -438,7 +438,7 @@ pub fn (b: mut BufReader[R]) read_line() -> Result[Option[string], Error] {
 /// what was read and false. Unlike read_line it never holds more than
 /// max bytes of a line, so it is the one to use on input that someone
 /// else chose the length of.
-pub fn (b: mut BufReader[R]) read_until(delim: u8, max: size) -> Result[(string, bool), Error] {
+pub fn (b: mut BufReader[R]) read_until(delim: u8, max: size) -> (string, bool)! {
     let mut out = ""
     loop {
         if out.len() >= max { return Ok((out, false)) }
@@ -466,7 +466,7 @@ pub fn (b: BufReader[R]) source() -> borrow R {
 
 /// Writes data to the reader behind the buffer, for one that is a
 /// Writer as well: the answer on a connection that is read by line.
-pub fn write_source[R: Reader + Writer](b: mut BufReader[R], data: string) -> Result[(), Error] {
+pub fn write_source[R: Reader + Writer](b: mut BufReader[R], data: string) -> ()! {
     return b.src.write(data)
 }
 
@@ -488,7 +488,7 @@ pub fn (b: own BufReader[R]) into_source() -> R {
 /// Reads up to max bytes, from the buffer first, and from the source
 /// only when the buffer is empty; "" at the end, and at once for a max
 /// of 0.
-pub fn (b: mut BufReader[R]) read(max: size) -> Result[string, Error] {
+pub fn (b: mut BufReader[R]) read(max: size) -> string! {
     if max == 0 { return Ok("") }
     if b.pos >= b.buf.len() {
         if !b.fill()? { return Ok("") }
@@ -501,7 +501,7 @@ pub fn (b: mut BufReader[R]) read(max: size) -> Result[string, Error] {
 }
 
 /// The rest of the input.
-pub fn (b: mut BufReader[R]) read_all() -> Result[string, Error] {
+pub fn (b: mut BufReader[R]) read_all() -> string! {
     return read_all(&b)
 }
 
@@ -525,7 +525,7 @@ pub fn buffered_writer[W: Writer](w: own W) -> BufWriter[W] {
 /// Adds data to the buffer, writing the buffer out when it is full. A
 /// piece of 65536 bytes or more goes straight through, after what was
 /// buffered before it.
-pub fn (b: mut BufWriter[W]) write(data: string) -> Result[(), Error] {
+pub fn (b: mut BufWriter[W]) write(data: string) -> ()! {
     if data.len() >= b.cap {
         b.flush()?
         return b.dst.write(data)
@@ -537,7 +537,7 @@ pub fn (b: mut BufWriter[W]) write(data: string) -> Result[(), Error] {
 }
 
 /// Writes what the buffer holds.
-pub fn (b: mut BufWriter[W]) flush() -> Result[(), Error] {
+pub fn (b: mut BufWriter[W]) flush() -> ()! {
     if b.held == 0 { return Ok }
     let pending = strings.join(b.chunks, "")
     b.chunks.clear()

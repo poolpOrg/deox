@@ -86,12 +86,12 @@ fn shake(x: own sha3.Shake, name: string, data: string) -> Result[(), Problem] {
     let out = whole.sum_len(100)
     // The same hundred bytes, read from the stream seven at a time.
     let mut stream = pieces.xof()
-    let mut read = strbuf()
+    let mut read = ""
     while read.len() < 100 {
         let left = 100 - read.len()
         read.push(stream.take(if left < 7 { left } else { 7 }))
     }
-    if read.into_string() != out { return problem(f"{name}: reading the output in pieces gave another") }
+    if read != out { return problem(f"{name}: reading the output in pieces gave another") }
     print(f"{name} {hex.encode(out)}")
     return Ok(())
 }

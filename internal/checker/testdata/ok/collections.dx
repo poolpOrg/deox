@@ -15,9 +15,9 @@ fn main() {
     xs.push(2)
     xs.sort(fn(a, b) => a < b)
     let doubled = xs.map(fn(x) => x * 2)
-    let mut line = strbuf()
+    let mut line = ""
     for d in doubled { line.push(f"{d} ") }
-    print(line.into_string())
+    print(line)
 
     let mut m = Map[string, int]()
     m.insert("a", 1)

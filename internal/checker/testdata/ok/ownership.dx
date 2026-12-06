@@ -33,7 +33,7 @@ fn pick(a: string, b: string, k: int) -> borrow string from a {
 
 fn takes(s: own string) -> size { return s.len() }
 fn borrows(s: string) -> size { return s.len() }
-fn fill(buf: mut strbuf, s: string) { buf.push(s) }
+fn fill(buf: mut string, s: string) { buf.push(s) }
 
 fn boxed() -> Result[(), Error] {
     let t = read("x").wrap("reading x")?
@@ -55,10 +55,10 @@ fn main() -> Result[(), Error] {
     let copy = s.copy()
     let n3 = takes(s)
     let n4 = takes(copy)
-    let mut b = strbuf()
+    let mut b = ""
     fill(&b, "x")
     b.push("y")
-    let built = b.into_string()
+    let built = b
     let fl = first_line(built)
     let p = pick(built, "z", 1)
     print(f"{n1} {n2} {n3} {n4} {fl} {p}")

@@ -5,7 +5,7 @@ import "math/decimal"
 import "unicode"
 
 fn hex_of(s: string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut i: size = 0
     while i < s.len() {
         let (r, n) = unicode.decode_rune(s, i)
@@ -13,7 +13,7 @@ fn hex_of(s: string) -> string {
         sb.push(f"{r as u32:04X}")
         i += n
     }
-    return sb.into_string()
+    return sb
 }
 
 fn money(d: Result[decimal.Decimal, decimal.Error]) -> string {

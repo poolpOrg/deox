@@ -40,7 +40,7 @@ fn refuses(text: string, want: string) {
     }
 }
 
-@test fn the_specification_example() -> Result[(), Error] {
+@test fn the_specification_example() -> ()! {
     let text = r"
 # This is a TOML document
 
@@ -122,7 +122,7 @@ role = 'backend'
     refuses("a = True", "True is not a value")
 }
 
-@test fn dates_and_times() -> Result[(), Error] {
+@test fn dates_and_times() -> ()! {
     reads("a = 1979-05-27T07:32:00Z\nb = 1979-05-27T00:32:00.999999-07:00\nc = 1979-05-27 07:32:00z", "{ a = 1979-05-27T07:32:00Z, b = 1979-05-27T00:32:00.999999-07:00, c = 1979-05-27T07:32:00Z }")
     reads("a = 1979-05-27T07:32:00\nb = 1979-05-27\nc = 07:32:00\nd = 00:32:00.5", "{ a = 1979-05-27T07:32:00, b = 1979-05-27, c = 07:32:00, d = 00:32:00.5 }")
     // Digits past nanoseconds are cut off, not rounded.

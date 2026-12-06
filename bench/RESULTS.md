@@ -15,7 +15,7 @@ around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
 ## 2026-12-05, values copied implicitly
 
-#608 step 9c, on top of 9b below. A value taken where ownership is
+#608 step 9c, on top of 9b. A value taken where ownership is
 taken is copied there, unless that is its variable's last use. The
 suite's programs were written for moves, so copies appear only where
 errors stood before: within 0.1% of 9b everywhere, and the 5% gate
@@ -28,6 +28,27 @@ against main before 9a holds.
 | dispatch | +0.0% | +0.3% |
 | lists | -64.5% | -65.0% |
 | the others | within ±0.4% | within ±0.1% |
+
+## 2026-12-05, recursive values: binarytrees as a value
+
+#608 step 9f. A value type may hold itself (SPEC §11.7): each recursive
+field is a pointer to a counted cell, allocated from the box cache,
+copied on write and released from a list rather than by recursion.
+bench/binarytrees/value is binarytrees written so, `struct Node { l:
+Node?, r: Node? }`, beside bench/binarytrees/deox, the same tree out of
+`ref Node` handles. Same output; millions of user-mode instructions at
+depth 18:
+
+| program | C | LLVM |
+|---|---:|---:|
+| binarytrees, `ref Node` | 8,563M | 10,067M |
+| binarytrees, recursive value | 13,238M | 15,596M |
+
+About 1.55x under both backends. A value pays for an `Option` built and
+then put in its cell at each node, a function pointer through which a
+cell is freed, and a copy of each `Node` read out of a cell, where a
+`ref` hands out its pointer. The suite's programs hold no recursive
+value, and the C each emits is the same byte for byte before and after.
 
 ## 2026-12-05, lists and maps: the count tested once before a loop
 

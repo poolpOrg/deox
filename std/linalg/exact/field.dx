@@ -125,7 +125,7 @@ fn beside[T: ring + equatable + copyable + formattable](a: Matrix[T], b: Matrix[
 
 /// The inverse of a square matrix, or None when it is singular: the
 /// reduced row echelon form of [a | I] is [I | a⁻¹].
-pub fn inverse[T: field + equatable + copyable + formattable](a: Matrix[T]) -> Option[Matrix[T]] {
+pub fn inverse[T: field + equatable + copyable + formattable](a: Matrix[T]) -> Matrix[T]? {
     square(a, "inverse", "an inverse")
     let n = a.nr
     let (r, pivots) = rref(beside(a, identity[T](n)))
@@ -140,7 +140,7 @@ pub fn inverse[T: field + equatable + copyable + formattable](a: Matrix[T]) -> O
 /// An x with a x = b, b having as many rows as a and any number of
 /// columns, or None when there is none: the free variables are zero,
 /// and nullspace gives the rest of the solutions.
-pub fn solve[T: field + equatable + copyable + formattable](a: Matrix[T], b: Matrix[T]) -> Option[Matrix[T]] {
+pub fn solve[T: field + equatable + copyable + formattable](a: Matrix[T], b: Matrix[T]) -> Matrix[T]? {
     if a.nr != b.nr { panic(f"exact: solve of a {a.nr}x{a.nc} system with a {b.nr}x{b.nc} right side; both need the same rows") }
     let (r, pivots) = rref(beside(a, b))
     let w = a.nc + b.nc

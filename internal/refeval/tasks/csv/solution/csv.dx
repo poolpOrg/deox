@@ -4,7 +4,7 @@ fn (b: Bad) message() -> string { return b.why.copy() }
 
 pub fn parse_line(line: string) -> Result[List[string], Error] {
     let mut fields = List[string]()
-    let mut cur = strbuf()
+    let mut cur = ""
     let mut i: size = 0
     let n = line.len()
     loop {
@@ -31,7 +31,7 @@ pub fn parse_line(line: string) -> Result[List[string], Error] {
                 i += 1
             }
         }
-        fields.push(replace(&cur, strbuf()).into_string())
+        fields.push(replace(&cur, ""))
         if i >= n { break }
         i += 1
     }

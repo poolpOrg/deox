@@ -17,9 +17,9 @@ fn alpn() -> List[string] {
 }
 
 fn pattern(k: int, n: int) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..n { sb.push_byte(u8.truncate((i * 7 + k) % 251)) }
-    return sb.into_string()
+    return sb
 }
 
 fn echo(st: mut quic.Stream) {

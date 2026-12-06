@@ -58,7 +58,7 @@ pub struct Lu {
 
 /// The LU of a, square, with the columns in AMD order and a
 /// pivot threshold of 0.1. Panics on a matrix that is not square.
-pub fn lu(a: Csc[f64]) -> Result[Lu, Error] {
+pub fn lu(a: Csc[f64]) -> Lu! {
     return lu_with(a, Ordering.Amd, 0.1)
 }
 
@@ -67,7 +67,7 @@ pub fn lu(a: Csc[f64]) -> Result[Lu, Error] {
 /// threshold times the largest in its column, and the largest is
 /// otherwise. 1 is partial pivoting, 0 the diagonal while it is not
 /// zero.
-pub fn lu_with(a: Csc[f64], ordering: Ordering, threshold: f64) -> Result[Lu, Error] {
+pub fn lu_with(a: Csc[f64], ordering: Ordering, threshold: f64) -> Lu! {
     let (rows, cols) = a.shape()
     if rows != cols {
         panic(f"sparse: lu of a matrix of {rows} by {cols}: it factors a square one")
@@ -140,7 +140,7 @@ pub fn (f: Lu) solve(b: []f64) -> List[f64] {
 /// again: its new values, with the same ordering, which is the work a
 /// new Jacobian of the same shape asks of BDF. The pivots are chosen
 /// again by the threshold.
-pub fn (f: mut Lu) refactor(a: Csc[f64]) -> Result[(), Error] {
+pub fn (f: mut Lu) refactor(a: Csc[f64]) -> ()! {
     let (rows, cols) = a.shape()
     if rows != f.n || cols != f.n {
         panic(f"sparse: refactor of an LU of {f.n} with a matrix of {rows} by {cols}")
@@ -149,7 +149,7 @@ pub fn (f: mut Lu) refactor(a: Csc[f64]) -> Result[(), Error] {
 }
 
 // CSparse's cs_lu over a's columns in the order q.
-fn (f: mut Lu) factor(a: Csc[f64]) -> Result[(), Error] {
+fn (f: mut Lu) factor(a: Csc[f64]) -> ()! {
     let n = f.n
     let ap = a.indptr()
     let ai = a.indices()

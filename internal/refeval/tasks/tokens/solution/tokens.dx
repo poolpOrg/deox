@@ -12,9 +12,9 @@ struct Unexpected {
 }
 
 fn (u: Unexpected) message() -> string {
-    let mut b = strbuf()
+    let mut b = ""
     b.push_byte(u.c)
-    return f"unexpected '{b.into_string()}' at {u.at}"
+    return f"unexpected '{b}' at {u.at}"
 }
 
 fn is_digit(c: u8) -> bool { return c >= '0' && c <= '9' }

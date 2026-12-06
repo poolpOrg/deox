@@ -41,10 +41,10 @@ fn main() {
 
     let mut m = Map[string, int]()
     for i in 0..40 { m.insert(f"k{i}", i) }
-    let mut order = strbuf()
+    let mut order = ""
     for (k, _) in m {
         order.push(k)
         order.push(" ")
     }
-    print(order.into_string())
+    print(order)
 }

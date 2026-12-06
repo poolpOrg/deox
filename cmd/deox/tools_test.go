@@ -195,7 +195,7 @@ func TestEmbed(t *testing.T) {
 		}
 	}
 	write("data/blob.bin", "\x00\x01\xff\\x41\"{")
-	write("main.dx", "@embed(\"data/blob.bin\")\nlet blob: string\n\nfn main() {\n    let mut sb = strbuf()\n    for i in 0..blob.len() {\n        sb.push(f\"{blob[i]} \")\n    }\n    print(sb.into_string())\n}\n")
+	write("main.dx", "@embed(\"data/blob.bin\")\nlet blob: string\n\nfn main() {\n    let mut sb = \"\"\n    for i in 0..blob.len() {\n        sb.push(f\"{blob[i]} \")\n    }\n    print(sb)\n}\n")
 	const want = "0 1 255 92 120 52 49 34 123 \n"
 	backends := []string{"-backend=c"}
 	if _, err := exec.LookPath("clang"); err == nil {
@@ -406,12 +406,12 @@ func TestMatchType(t *testing.T) {
 	src := `import "strings"
 
 interface Encode {
-    fn encode(out: mut strbuf)
+    fn encode(out: mut string)
 }
 
 fn quote(s: string) -> string { return "\"" + s + "\"" }
 
-fn encode[T: fields[int | f64 | bool | string | Encode]](v: T, out: mut strbuf) {
+fn encode[T: fields[int | f64 | bool | string | Encode]](v: T, out: mut string) {
     out.push("{")
     for f in fields[T] {
         if f.index > 0 { out.push(",") }
@@ -431,7 +431,7 @@ struct Point {
     y: f64
 }
 
-fn (p: Point) encode(out: mut strbuf) { encode(p, &out) }
+fn (p: Point) encode(out: mut string) { encode(p, &out) }
 
 struct Place {
     name: string
@@ -454,9 +454,9 @@ fn size_of_field[T: fields[int | string]](v: T) -> int {
 struct Pair { a: int, b: string }
 
 fn main() {
-    let mut out = strbuf()
+    let mut out = ""
     encode(Place{ name: "home", at: Point{ x: 1.5, y: -2.0 }, visits: 3, open: true }, &out)
-    print(out.into_string())
+    print(out)
     print(f"{size_of_field(Pair{ a: 40, b: "ab" })}")
 }
 `

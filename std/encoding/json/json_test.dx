@@ -15,7 +15,7 @@ fn num_at(v: Value, key: string) -> f64 {
     }
 }
 
-@test fn parses_and_encodes() -> Result[(), Error] {
+@test fn parses_and_encodes() -> ()! {
     let text = "{\"name\": \"deox\", \"tags\": [\"a\", \"b\"], \"n\": 3, \"pi\": 3.25, \"ok\": true, \"none\": null, \"nested\": {\"x\": -1e2}}"
     let v = parse(text)?
     assert(str_at(v, "name") == "deox", "string member")
@@ -57,7 +57,7 @@ fn num_at(v: Value, key: string) -> f64 {
     return Ok
 }
 
-@test fn strings_escape_and_unescape() -> Result[(), Error] {
+@test fn strings_escape_and_unescape() -> ()! {
     let v = parse("\"a\\\"b\\\\c\\n\\t\\u0041\\u00e9\\ud83d\\ude00\"")?
     let s = v.as_string() or ""
     assert(s == "a\"b\\c\n\tAé😀", s)
@@ -375,7 +375,7 @@ fn handle_on_a_task(text: own string, out: own chan string) {
     }
 }
 
-@test fn encode_always_writes_json() -> Result[(), Error] {
+@test fn encode_always_writes_json() -> ()! {
     // A String built by hand may hold anything; what is written parses.
     let odd = Value.String("ok \xff\xc3 é \xed\xa0\x80 end")
     assert(odd.encode() == "\"ok \u{FFFD}\u{FFFD} é \u{FFFD}\u{FFFD}\u{FFFD} end\"", odd.encode())

@@ -469,8 +469,16 @@ __attribute__((noreturn)) void dx_panic(struct dx_string msg);
 #define DX_CHECK_FN static inline
 #endif
 
+/* The most elements a collection holds: no address space has room for
+ * more, so every length is at most this, and an index past a check is
+ * below it. Telling the C compiler so lets it see that two indices add
+ * without overflowing an int (j += i in a sieve), as two of the
+ * unsigned sizes of before did. */
+#define DX_LEN_MAX ((uint64_t)1 << 62)
+
 DX_CHECK_FN void dx_bounds(dx_size i, dx_size len) {
 	if (__builtin_expect((uint64_t)i >= (uint64_t)len, 0)) dx_panic_cstr("index out of range");
+	if ((uint64_t)len > DX_LEN_MAX) __builtin_unreachable();
 }
 
 /* A length, a capacity or a count is an int, and below zero is none. */
@@ -1522,6 +1530,24 @@ void dx_list_free(void *items);
  * header (deox.c, dx_vg_list_track). NULL anywhere else. */
 extern void (*dx_list_track_hook)(void *old_block, void *new_block);
 static inline void dx_list_inc(void *items) { if (items != NULL) dx_inc(dx_list_hdr(items)); }
+/* A cell of a recursive value (SPEC §11.7, #608 step 9f): a field that
+ * holds its own type by value is a pointer to { dx_hdr hdr; T val; },
+ * counted and copied on write like a list's buffer. A change in place
+ * needs the cell unique; an immortal one (an Option field's shared
+ * None) never is. */
+static inline bool dx_cell_unique(const dx_hdr *h) {
+	if (__builtin_expect(h->flags & (DX_SHARED | DX_IMMORTAL), 0)) {
+		if (h->flags & DX_IMMORTAL) return false;
+		return __atomic_load_n(&h->count, __ATOMIC_ACQUIRE) == 1;
+	}
+	return h->count == 1;
+}
+/* Drops one count of a cell; at the last, free_cell drops its value and
+ * frees it. A value whose drop releases further cells, a chain of a
+ * million nodes, releases them from a list rather than by recursion, so
+ * the stack does not grow with the depth. */
+void dx_cell_release(dx_hdr *h, void (*free_cell)(dx_hdr *));
+
 /* Whether dropping a handle drops the buffer: its count reached zero. */
 static inline bool dx_list_dec(void *items) { return items != NULL && dx_dec(dx_list_hdr(items)); }
 /* Whether a change may be made in place: no other handle holds the

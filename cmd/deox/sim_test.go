@@ -810,9 +810,9 @@ fn client(addr: string, root: string, t0: int, done: chan ()) {
     print(f"connected after {(time.now() - t0) / 1000} us")
     for k in 0..6 {
         let mut s = c.open_stream() or panic("a stream")
-        let mut sb = strbuf()
+        let mut sb = ""
         for i in 0..(10000 + 3000 * k) { sb.push_byte(u8.truncate(i * 7 + k)) }
-        let msg = sb.into_string()
+        let msg = sb
         s.write(msg) or panic("write")
         s.close_write()
         let back = io.read_all(&s) or panic("read")

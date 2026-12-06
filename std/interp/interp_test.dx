@@ -9,7 +9,7 @@ fn xs6() -> List[f64] {
 }
 
 @test fn bad_points_say_why() {
-    let cases: [4](Result[Piecewise, Error], string) = [
+    let cases: [4](Piecewise!, string) = [
         (cubic([0.0, 1.0], [1.0]), "interp: 2 xs and 1 ys: one y for each x"),
         (pchip([0.0], [1.0]), "interp: 1 points: an interpolant needs 2 at least"),
         (linear([0.0, 2.0, 1.0], [1.0, 2.0, 3.0]), "interp: xs[2] is not above xs[1]: the xs increase strictly"),
@@ -24,7 +24,7 @@ fn xs6() -> List[f64] {
 }
 
 // A cubic is its own not-a-knot spline, its derivatives too.
-@test fn a_cubic_spline_reproduces_a_cubic() -> Result[(), Error] {
+@test fn a_cubic_spline_reproduces_a_cubic() -> ()! {
     let xs = xs6()
     let mut ys = List[f64]()
     for x in xs { ys.push(x * x * x - 2.0 * x + 1.0) }
@@ -38,7 +38,7 @@ fn xs6() -> List[f64] {
     return Ok(())
 }
 
-@test fn the_ends_are_as_asked() -> Result[(), Error] {
+@test fn the_ends_are_as_asked() -> ()! {
     let xs = xs6()
     let ys = [1.0, 0.2, -0.4, 0.3, 1.2, 0.9]
     let n = cubic(xs[..], ys[..], Bc.Natural)?
@@ -59,7 +59,7 @@ fn xs6() -> List[f64] {
 
 // Steps up: PCHIP neither overshoots nor turns back, where the
 // not-a-knot spline does both.
-@test fn pchip_keeps_monotone_data_monotone() -> Result[(), Error] {
+@test fn pchip_keeps_monotone_data_monotone() -> ()! {
     let xs = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
     let ys = [0.0, 0.0, 1.0, 1.0, 1.0, 3.0, 3.0]
     let p = pchip(xs[..], ys[..])?
@@ -80,7 +80,7 @@ fn xs6() -> List[f64] {
     return Ok(())
 }
 
-@test fn linear_is_the_broken_line_extended() -> Result[(), Error] {
+@test fn linear_is_the_broken_line_extended() -> ()! {
     let l = linear([0.0, 1.0, 3.0], [1.0, 3.0, 2.0])?
     assert(l.at(0.5) == 2.0 && l.at(2.0) == 2.5 && l.at(-1.0) == -1.0 && l.at(5.0) == 1.0, f"{l.at(0.5)} {l.at(2.0)} {l.at(-1.0)} {l.at(5.0)}")
     assert(l.deriv(0.5) == 2.0 && l.deriv2(0.5) == 0.0 && l.degree() == 1, f"{l.deriv(0.5)}")
@@ -91,7 +91,7 @@ fn xs6() -> List[f64] {
     return Ok(())
 }
 
-@test fn integrals_add_and_reverse() -> Result[(), Error] {
+@test fn integrals_add_and_reverse() -> ()! {
     let p = pchip(xs6()[..], [1.0, 0.2, -0.4, 0.3, 1.2, 0.9])?
     let whole = p.integral(-1.0, 4.0)
     let parts = p.integral(-1.0, 0.7) + p.integral(0.7, 2.0) + p.integral(2.0, 4.0)
@@ -105,7 +105,7 @@ fn xs6() -> List[f64] {
 
 // Heights of a ball over time: its velocity in m/s, the area under its
 // path in m·s, and when it is at 0 in s.
-@test fn units_carry_through() -> Result[(), Error] {
+@test fn units_carry_through() -> ()! {
     let ts: [5]f64[si.s] = [0.0 * si.s, 1.0 * si.s, 2.0 * si.s, 3.0 * si.s, 4.0 * si.s]
     let mut hs = List[f64[si.m]]()
     for t in ts { hs.push(20.0 * si.m / si.s * t - 4.905 * si.m / si.s / si.s * t * t) }

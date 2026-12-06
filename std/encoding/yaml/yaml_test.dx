@@ -72,7 +72,7 @@ spec:
             done
 "
 
-@test fn a_kubernetes_manifest() -> Result[(), Error] {
+@test fn a_kubernetes_manifest() -> ()! {
     let v = parse(deployment)?
     assert((dig(v, "kind").as_string() or "") == "Deployment", "kind")
     assert((dig(v, "spec.replicas").as_int() or 0 as i64) == 3 as i64, "replicas")
@@ -137,7 +137,7 @@ spec:
     refuses(sb, "the aliases expand to more than")
 }
 
-@test fn documents_of_a_stream() -> Result[(), Error] {
+@test fn documents_of_a_stream() -> ()! {
     let docs = parse_all("a: 1\n---\nb: 2\n...\n%YAML 1.2\n---\n- c\n--- # empty\n")?
     assert(docs.len() == 4 && show(docs.get(2) or Value.Null) == "[\"c\"]" && (docs.get(3) or Value.Int(1 as i64)).is_null(), encode_all(docs))
     assert(parse_all("")?.len() == 0 && parse_all("# only a comment\n")?.len() == 0, "no documents")
@@ -227,7 +227,7 @@ fn round_trips(text: string) {
     for d in docs { round_trips(d) }
 }
 
-@test fn encode_lays_a_document_out() -> Result[(), Error] {
+@test fn encode_lays_a_document_out() -> ()! {
     let v = parse("name: web\nports: [80, 443]\nenv: {DEBUG: 'no'}\nscript: \"a\\nb\\n\"\ncontainers:\n  - name: x\n    args: []")?
     let want = "name: web\nports:\n  - 80\n  - 443\nenv:\n  DEBUG: \"no\"\nscript: |\n  a\n  b\ncontainers:\n  - name: x\n    args: []\n"
     let got = v.encode()

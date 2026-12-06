@@ -732,6 +732,7 @@ module.exports = grammar({
       $.ref_type,
       $.chan_type,
       $.function_type,
+      $.pointer_type,
     )), ']'),
 
     list_elements: $ => seq('[', commaSep($._expression), ']'),

@@ -64,7 +64,7 @@ pub interface Encode {
 /// field: fn Owner.decode_toml(v: toml.Value) -> Result[Owner, toml.Error] { return toml.from_value(v) }.
 pub interface Decode {
     /// The value v describes, or a Mismatch whose path is from v.
-    fn Self.decode_toml(v: Value) -> Result[Self, Error]
+    fn Self.decode_toml(v: Value) -> Self!
 }
 
 /// The TOML document for v: its fields as keys, each named by its toml
@@ -122,53 +122,53 @@ pub fn encode_to[T: fields[int | i64 | f64 | bool | string | Value | Datetime | 
         let key = f.tag("toml") or f.name
         if key != "-" {
             match type f.type {
-                int | i64 | bool  => plain(&out, key, f"{f.get(v)}")
-                f64               => plain(&out, key, float_text(f.get(v)))
-                string            => plain(&out, key, string_text(f.get(v)))
-                Value             => {
+                int | i64 | bool    => plain(&out, key, f"{f.get(v)}")
+                f64                 => plain(&out, key, float_text(f.get(v)))
+                string              => plain(&out, key, string_text(f.get(v)))
+                Value               => {
                     if !is_section(f.get(v)) {
                         let mut sb = ""
                         write_inline(f.get(v), &sb)
                         plain(&out, key, sb)
                     }
                 }
-                Datetime          => plain(&out, key, f.get(v).format())
-                time.Date         => plain(&out, key, date_text(f.get(v)))
-                time.Day          => plain(&out, key, f.get(v).format())
-                Encode            => { }
-                Option[E: Encode] => { }
-                List[E: Encode]   => { }
-                Option[int] | Option[i64] | Option[bool] => match f.get(v) {
+                Datetime            => plain(&out, key, f.get(v).format())
+                time.Date           => plain(&out, key, date_text(f.get(v)))
+                time.Day            => plain(&out, key, f.get(v).format())
+                Encode              => { }
+                Option[E: Encode]   => { }
+                List[E: Encode]     => { }
+                int? | i64? | bool? => match f.get(v) {
                     Some(x) => plain(&out, key, f"{x}")
                     None    => { }
                 }
-                Option[f64]       => match f.get(v) {
+                f64?                => match f.get(v) {
                     Some(x) => plain(&out, key, float_text(x))
                     None    => { }
                 }
-                Option[string]    => match f.get(v) {
+                string?             => match f.get(v) {
                     Some(x) => plain(&out, key, string_text(x))
                     None    => { }
                 }
-                Option[time.Date] => match f.get(v) {
+                time.Date?          => match f.get(v) {
                     Some(x) => plain(&out, key, date_text(x))
                     None    => { }
                 }
-                Option[time.Day]  => match f.get(v) {
+                time.Day?           => match f.get(v) {
                     Some(x) => plain(&out, key, x.format())
                     None    => { }
                 }
-                List[int] | List[i64] | List[bool]       => {
+                List[int] | List[i64] | List[bool] => {
                     let mut texts = List[string]()
                     for x in f.get(v) { texts.push(f"{x}") }
                     plain(&out, key, array_text(texts))
                 }
-                List[f64]         => {
+                List[f64]           => {
                     let mut texts = List[string]()
                     for x in f.get(v) { texts.push(float_text(x)) }
                     plain(&out, key, array_text(texts))
                 }
-                List[string]      => {
+                List[string]        => {
                     let mut texts = List[string]()
                     for x in f.get(v) { texts.push(string_text(x)) }
                     plain(&out, key, array_text(texts))
@@ -232,7 +232,7 @@ pub fn encode_to[T: fields[int | i64 | f64 | bool | string | Value | Datetime | 
 }
 
 /// The T that the TOML document text describes: parse, then from_value.
-pub fn decode[T: fields[int | i64 | f64 | bool | string | Value | Datetime | time.Date | time.Day | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[time.Date] | Option[time.Day] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](text: string) -> Result[T, Error] {
+pub fn decode[T: fields[int | i64 | f64 | bool | string | Value | Datetime | time.Date | time.Day | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[time.Date] | Option[time.Day] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](text: string) -> T! {
     let v = parse(text)?
     return from_value(v)
 }
@@ -240,7 +240,7 @@ pub fn decode[T: fields[int | i64 | f64 | bool | string | Value | Datetime | tim
 /// The T that a Table describes, each field from the key its toml tag or
 /// its own name names. A key that is missing or of another type is a
 /// Mismatch that names its path from v, "owner.dob", and its line.
-pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Datetime | time.Date | time.Day | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[time.Date] | Option[time.Day] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: Value) -> Result[T, Error] {
+pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Datetime | time.Date | time.Day | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[time.Date] | Option[time.Day] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: Value) -> T! {
     let t = match v {
         Table(t) => t.copy()
         _        => return Err(Mismatch(path: "", line: 0, msg: f"is {kind(v)} where a table was wanted"))
@@ -281,13 +281,13 @@ pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Datetime |
                     }
                     out
                 }
-                Option[int]       => if raw.is_none() { None } else { Some(want_int(raw, key, line)?) }
-                Option[i64]       => if raw.is_none() { None } else { Some(want_i64(raw, key, line)?) }
-                Option[f64]       => if raw.is_none() { None } else { Some(want_f64(raw, key, line)?) }
-                Option[bool]      => if raw.is_none() { None } else { Some(want_bool(raw, key, line)?) }
-                Option[string]    => if raw.is_none() { None } else { Some(want_string(raw, key, line)?) }
-                Option[time.Date] => if raw.is_none() { None } else { Some(want_date(raw, key, line)?) }
-                Option[time.Day]  => if raw.is_none() { None } else { Some(want_day(raw, key, line)?) }
+                int?              => if raw.is_none() { None } else { Some(want_int(raw, key, line)?) }
+                i64?              => if raw.is_none() { None } else { Some(want_i64(raw, key, line)?) }
+                f64?              => if raw.is_none() { None } else { Some(want_f64(raw, key, line)?) }
+                bool?             => if raw.is_none() { None } else { Some(want_bool(raw, key, line)?) }
+                string?           => if raw.is_none() { None } else { Some(want_string(raw, key, line)?) }
+                time.Date?        => if raw.is_none() { None } else { Some(want_date(raw, key, line)?) }
+                time.Day?         => if raw.is_none() { None } else { Some(want_day(raw, key, line)?) }
                 List[int]         => {
                     let mut out = List[int]()
                     for (i, x) in enumerate(elements(raw, key, line)?.into_iter()) { out.push(want_int(Some(x), f"{key}[{i}]", line)?) }
@@ -319,7 +319,7 @@ pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Datetime |
 }
 
 // The value of key in t, or None when it has none.
-fn member(t: Table, key: string) -> Option[Value] {
+fn member(t: Table, key: string) -> Value? {
     return match t.get(key) {
         Some(x) => Some(x.copy())
         None    => None
@@ -361,7 +361,7 @@ fn within(path: string, line: size, e: own Error) -> Error {
     }
 }
 
-fn present(raw: Option[Value], path: string, line: size) -> Result[Value, Error] {
+fn present(raw: Value?, path: string, line: size) -> Value! {
     if path == "-" { return Err(Mismatch(path: "-", line: 0, msg: "is a field left out by its toml tag, and only an Option or a List can be decoded without a key")) }
     return match raw {
         Some(x) => Ok(x.copy())
@@ -369,7 +369,7 @@ fn present(raw: Option[Value], path: string, line: size) -> Result[Value, Error]
     }
 }
 
-fn elements(raw: Option[Value], path: string, line: size) -> Result[List[Value], Error] {
+fn elements(raw: Value?, path: string, line: size) -> List[Value]! {
     return match raw {
         None    => Ok(List[Value]())
         Some(x) => match x {
@@ -379,7 +379,7 @@ fn elements(raw: Option[Value], path: string, line: size) -> Result[List[Value],
     }
 }
 
-fn want_i64(raw: Option[Value], path: string, line: size) -> Result[i64, Error] {
+fn want_i64(raw: Value?, path: string, line: size) -> i64! {
     let x = present(raw, path, line)?
     return match x {
         Integer(n) => Ok(n)
@@ -387,12 +387,12 @@ fn want_i64(raw: Option[Value], path: string, line: size) -> Result[i64, Error] 
     }
 }
 
-fn want_int(raw: Option[Value], path: string, line: size) -> Result[int, Error] {
+fn want_int(raw: Value?, path: string, line: size) -> int! {
     let n = want_i64(raw, path, line)?
     return Ok(n as int)
 }
 
-fn want_f64(raw: Option[Value], path: string, line: size) -> Result[f64, Error] {
+fn want_f64(raw: Value?, path: string, line: size) -> f64! {
     let x = present(raw, path, line)?
     return match x.as_float() {
         Some(f) => Ok(f)
@@ -403,7 +403,7 @@ fn want_f64(raw: Option[Value], path: string, line: size) -> Result[f64, Error] 
     }
 }
 
-fn want_bool(raw: Option[Value], path: string, line: size) -> Result[bool, Error] {
+fn want_bool(raw: Value?, path: string, line: size) -> bool! {
     let x = present(raw, path, line)?
     return match x {
         Bool(b) => Ok(b)
@@ -411,7 +411,7 @@ fn want_bool(raw: Option[Value], path: string, line: size) -> Result[bool, Error
     }
 }
 
-fn want_string(raw: Option[Value], path: string, line: size) -> Result[string, Error] {
+fn want_string(raw: Value?, path: string, line: size) -> string! {
     let x = present(raw, path, line)?
     return match x {
         String(s) => Ok(s.copy())
@@ -419,7 +419,7 @@ fn want_string(raw: Option[Value], path: string, line: size) -> Result[string, E
     }
 }
 
-fn want_datetime(raw: Option[Value], path: string, line: size) -> Result[Datetime, Error] {
+fn want_datetime(raw: Value?, path: string, line: size) -> Datetime! {
     let x = present(raw, path, line)?
     return match x {
         Datetime(d) => Ok(d.copy())
@@ -427,7 +427,7 @@ fn want_datetime(raw: Option[Value], path: string, line: size) -> Result[Datetim
     }
 }
 
-fn want_date(raw: Option[Value], path: string, line: size) -> Result[time.Date, Error] {
+fn want_date(raw: Value?, path: string, line: size) -> time.Date! {
     let d = want_datetime(raw, path, line)?
     return match d.kind {
         Offset => Ok(d.date.copy())
@@ -435,7 +435,7 @@ fn want_date(raw: Option[Value], path: string, line: size) -> Result[time.Date, 
     }
 }
 
-fn want_day(raw: Option[Value], path: string, line: size) -> Result[time.Day, Error] {
+fn want_day(raw: Value?, path: string, line: size) -> time.Day! {
     let d = want_datetime(raw, path, line)?
     match d.kind {
         LocalDate => { }

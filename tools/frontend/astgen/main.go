@@ -189,7 +189,7 @@ fn (s: mut Span) see(line: int) {
     if line > 0 && (s.first == 0 || line < s.first) { s.first = line }
 }
 
-fn line(sb: mut strbuf, depth: int) {
+fn line(sb: mut string, depth: int) {
     sb.push("\n")
     sb.push(strings.repeat("  ", depth as size))
 }
@@ -197,10 +197,10 @@ fn line(sb: mut strbuf, depth: int) {
 /// The tree of f as ast.Fprint prints it, the final newline included:
 /// what deox parse prints.
 pub fn dump_file(f: File) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     f.dump(0, &sb)
     sb.push("\n")
-    return sb.into_string()
+    return sb
 }
 `
 
@@ -231,7 +231,7 @@ func (g *gen) writeEnum(b *bytes.Buffer, i *iface) {
 		fmt.Fprintf(b, "    %s(%s)\n", v, v)
 	}
 	b.WriteString("}\n\n")
-	fmt.Fprintf(b, "fn (e: %s) dump(depth: int, sb: mut strbuf) {\n", i.name)
+	fmt.Fprintf(b, "fn (e: %s) dump(depth: int, sb: mut string) {\n", i.name)
 	b.WriteString("    match e {\n")
 	w := 0
 	for _, v := range i.variants {
@@ -347,7 +347,7 @@ func (g *gen) writeStruct(b *bytes.Buffer, n *node) {
 	}
 	g.writePos(b, n)
 	g.writeLines(b, n)
-	fmt.Fprintf(b, "fn (n: %s) dump(depth: int, sb: mut strbuf) {\n", n.name)
+	fmt.Fprintf(b, "fn (n: %s) dump(depth: int, sb: mut string) {\n", n.name)
 	fmt.Fprintf(b, "    sb.push(\"(%s\")\n", n.name)
 	for _, f := range n.fields {
 		g.writeDumpField(b, f)

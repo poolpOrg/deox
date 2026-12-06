@@ -258,13 +258,13 @@ fn main() {
         }
     } else if mode == "detect" {
         let mut f = os.open(args[2]) or fail("cannot open")
-        let mut head = strbuf()
+        let mut head = ""
         while head.len() < 512 {
             let piece = f.read(512 - head.len()) or fail("cannot read")
             if piece.len() == 0 { break }
             head.push(piece)
         }
-        print(archive.detect(head.into_string()).name())
+        print(archive.detect(head).name())
     } else if mode == "tar-list" {
         tar_list(args[2])
     } else if mode == "tar-create" && args.len() == 4 {

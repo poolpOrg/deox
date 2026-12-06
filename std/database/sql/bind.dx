@@ -19,7 +19,7 @@
 
 @build(os != "none" && os != "wasi")
 
-fn bind_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](c: ref mut Cached, v: T) -> Result[(), Error] {
+fn bind_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](c: ref mut Cached, v: T) -> ()! {
     c.stmt.reset()
     let want = c.stmt.param_count()
     let mut bound = List[bool].filled(want, false)
@@ -29,30 +29,30 @@ fn bind_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.D
             if at >= want || bound[at] { return Err(error(Arguments, f"the parameter :{name} is given by two fields; field {f.name} is the second")) }
             bound[at] = true
             let value: Value = match type f.type {
-                int            => Int(f.get(v) as i64)
-                i64            => Int(f.get(v))
-                f64            => Float(f.get(v))
-                bool           => Bool(f.get(v))
-                string         => Text(f.get(v).copy())
-                dec.Decimal    => Decimal(f.get(v))
-                clock.Date     => Time(f.get(v).copy())
-                Option[int]    => match f.get(v) {
+                int         => Int(f.get(v) as i64)
+                i64         => Int(f.get(v))
+                f64         => Float(f.get(v))
+                bool        => Bool(f.get(v))
+                string      => Text(f.get(v).copy())
+                dec.Decimal => Decimal(f.get(v))
+                clock.Date  => Time(f.get(v).copy())
+                int?        => match f.get(v) {
                     Some(n) => Int(n as i64)
                     None    => Null
                 }
-                Option[i64]    => match f.get(v) {
+                i64?        => match f.get(v) {
                     Some(n) => Int(n)
                     None    => Null
                 }
-                Option[f64]    => match f.get(v) {
+                f64?        => match f.get(v) {
                     Some(x) => Float(x)
                     None    => Null
                 }
-                Option[bool]   => match f.get(v) {
+                bool?       => match f.get(v) {
                     Some(b) => Bool(b)
                     None    => Null
                 }
-                Option[string] => opt_text(f.get(v))
+                string?     => opt_text(f.get(v))
             }
             c.stmt.bind(at, value)?
         }
@@ -65,28 +65,28 @@ fn bind_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.D
 
 /// exec with the parameters given by the fields of v: `:name` in the
 /// text takes the field whose sql tag or own name is name.
-pub fn (c: Conn) exec_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](query: string, v: T) -> Result[ExecResult, Error] {
+pub fn (c: Conn) exec_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](query: string, v: T) -> ExecResult! {
     let st = c.state.statement(query)?
     bind_struct(st, v)?
     return run(st, None)
 }
 
 /// query with the parameters given by the fields of v.
-pub fn (c: Conn) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](query: string, v: T) -> Result[Rows, Error] {
+pub fn (c: Conn) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](query: string, v: T) -> Rows! {
     let st = c.state.statement(query)?
     bind_struct(st, v)?
     return Ok(rows_of(st, None))
 }
 
 /// exec_struct, inside the transaction.
-pub fn (t: Tx) exec_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](query: string, v: T) -> Result[ExecResult, Error] {
+pub fn (t: Tx) exec_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](query: string, v: T) -> ExecResult! {
     let st = t.state.statement(query)?
     bind_struct(st, v)?
     return run(st, None)
 }
 
 /// query_struct, inside the transaction.
-pub fn (t: Tx) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](query: string, v: T) -> Result[Rows, Error] {
+pub fn (t: Tx) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](query: string, v: T) -> Rows! {
     let st = t.state.statement(query)?
     bind_struct(st, v)?
     return Ok(rows_of(st, None))
@@ -94,7 +94,7 @@ pub fn (t: Tx) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Deci
 
 /// Runs the statement for its effect, its parameters given by the
 /// fields of v.
-pub fn (s: Stmt) exec_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](v: T) -> Result[ExecResult, Error] {
+pub fn (s: Stmt) exec_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](v: T) -> ExecResult! {
     if s.cached.busy { return Err(error(Arguments, "the statement is still being read through a Rows")) }
     bind_struct(s.cached, v)?
     return run(s.cached, None)
@@ -102,7 +102,7 @@ pub fn (s: Stmt) exec_struct[T: fields[int | i64 | f64 | bool | string | dec.Dec
 
 /// Runs the statement and returns its rows, its parameters given by
 /// the fields of v.
-pub fn (s: Stmt) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](v: T) -> Result[Rows, Error] {
+pub fn (s: Stmt) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](v: T) -> Rows! {
     if s.cached.busy { return Err(error(Arguments, "the statement is still being read through a Rows")) }
     bind_struct(s.cached, v)?
     return Ok(rows_of(s.cached.copy(), None))

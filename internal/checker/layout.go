@@ -384,7 +384,7 @@ func (c *Checker) checkFuncPlacement(fd *funcDecl) {
 			}
 			c.refuseHalfInC(a.At, p.Type, "parameter "+p.Name)
 			if !types.IsTrivial(p.Type) {
-				c.errorf(a.At, "@export: parameter %s of %s is %s, which C cannot hold: a parameter has C's representation, a number, a raw pointer or a @c struct", p.Name, d.Name, p.Type)
+				c.errorf(a.At, "@export: parameter %s of %s is %s, which C cannot hold: a parameter has C's representation, a number, a raw pointer or a @c struct%s", p.Name, d.Name, p.Type, recursiveInC(p.Type))
 				return
 			}
 		}
@@ -392,7 +392,7 @@ func (c *Checker) checkFuncPlacement(fd *funcDecl) {
 			c.refuseHalfInC(a.At, sig.Result, "the result")
 		}
 		if sig.Result != nil && (!types.IsTrivial(sig.Result) || sig.ResultBorrow) {
-			c.errorf(a.At, "@export: %s returns %s, which C cannot hold: return a value with C's representation", d.Name, sig.Result)
+			c.errorf(a.At, "@export: %s returns %s, which C cannot hold: return a value with C's representation%s", d.Name, sig.Result, recursiveInC(sig.Result))
 			return
 		}
 	}

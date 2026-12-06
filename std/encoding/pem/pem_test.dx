@@ -34,7 +34,7 @@ fn noise(n: size) -> string {
 
 // An Ed25519 public key as Project Wycheproof's ed25519_test.json
 // gives it in both forms.
-@test fn known_block() -> Result[(), Error] {
+@test fn known_block() -> ()! {
     let der = hex.decode("302a300506032b65700321007d4d0e7f6153a69b6242b522abbee685fda4420f8834b108c3bdae369ef549fa") or panic("hex")
     let text = "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAfU0Of2FTpptiQrUiq77mhf2kQg+INLEIw72uNp71Sfo=\n-----END PUBLIC KEY-----\n"
     assert(encode("PUBLIC KEY", der)? == text, encode("PUBLIC KEY", der)?)
@@ -43,7 +43,7 @@ fn noise(n: size) -> string {
     return Ok
 }
 
-@test fn every_length_round_trips() -> Result[(), Error] {
+@test fn every_length_round_trips() -> ()! {
     for n in 0..200 as size {
         let data = noise(n)
         let text = encode("X", data)?
@@ -61,7 +61,7 @@ fn noise(n: size) -> string {
     return Ok
 }
 
-@test fn several_blocks_and_text_between() -> Result[(), Error] {
+@test fn several_blocks_and_text_between() -> ()! {
     let a = encode("CERTIFICATE", "first")?
     let b = encode("CERTIFICATE", noise(100))?
     let c = encode("PRIVATE KEY", "third")?
@@ -79,7 +79,7 @@ fn noise(n: size) -> string {
     return Ok
 }
 
-@test fn labels() -> Result[(), Error] {
+@test fn labels() -> ()! {
     for good in ["CERTIFICATE", "RSA PRIVATE KEY", "X509 CRL", "a-b c", "", "X"] {
         assert(decode(encode(good, "d")?)?.label == good, good)
     }

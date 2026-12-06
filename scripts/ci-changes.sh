@@ -45,11 +45,14 @@ set -uo pipefail
 # here, nor are README.md and SPEC.md, which the driver's and the
 # backends' tests read. The website under htdocs/ is checked by
 # `scripts/test.sh ci-job prose`, which rebuilds it from the tree; the
-# server's scripts and configuration under deploy/ are run by no test.
+# server's scripts and configuration under deploy/ are run by no test,
+# nor are the agents' skills under .claude/ (gofmt_test.go and
+# mentions_test.go skip that directory, where agent worktrees live).
 patterns='docs/**/*.md
 editors/**
 htdocs/**
 deploy/**
+.claude/**
 CONTRIBUTING.md
 SYNTAX.md
 LICENSE

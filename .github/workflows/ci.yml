@@ -21,6 +21,7 @@ on:
       - 'editors/**'
       - 'htdocs/**'
       - 'deploy/**'
+      - '.claude/**'
       - 'CONTRIBUTING.md'
       - 'SYNTAX.md'
       - 'LICENSE'
@@ -37,6 +38,7 @@ on:
       - 'editors/**'
       - 'htdocs/**'
       - 'deploy/**'
+      - '.claude/**'
       - 'CONTRIBUTING.md'
       - 'SYNTAX.md'
       - 'LICENSE'
@@ -51,11 +53,12 @@ on:
     types: [checks_requested]
 
 # A newer push to the same branch or pull request makes the older run
-# pointless. A push to main is not cancelled: each one is a merge, and
-# its run is the only one that tests what main became at it.
+# pointless, and so does a newer merge to main: only main's newest
+# commit needs its run, since each pull request was tested on its merge
+# ref. Merges that stacked a full run each kept the runners busy.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -90,7 +93,9 @@ jobs:
   changes:
     name: which heavy jobs run
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
-    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    # Seconds of work: on GitHub's runners, never queued behind the
+    # local runners' test shards.
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       android: ${{ steps.jobs.outputs.android }}
@@ -1176,7 +1181,9 @@ jobs:
     name: all checks
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (always()) }}
     needs: [changes, lint, fast, frontend, driver, safari, backends, blas, ct-msan, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
-    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    # Seconds of work: on GitHub's runners, never queued behind the
+    # local runners' test shards.
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Every job passed or was skipped

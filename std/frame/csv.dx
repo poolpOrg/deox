@@ -15,14 +15,14 @@ fn bad_field(line: size, column: string, text: string, want: string) -> Error {
 }
 
 // The next record into rec, false after the last.
-fn next[R: io.Reader](r: mut csv.Reader[R], rec: mut csv.Record) -> Result[bool, Error] {
+fn next[R: io.Reader](r: mut csv.Reader[R], rec: mut csv.Record) -> bool! {
     return match r.read_record(&rec) {
         Ok(more) => Ok(more)
         Err(e)   => Err(Unreadable(why: e.message()))
     }
 }
 
-fn put[W: io.Writer](dst: mut W, text: string) -> Result[(), Error] {
+fn put[W: io.Writer](dst: mut W, text: string) -> ()! {
     return match dst.write(text) {
         Ok(_)  => Ok(())
         Err(e) => Err(Unreadable(why: e.message()))
@@ -58,7 +58,7 @@ fn filler(name: string, kind: Type) -> Filler {
     return Filler{ name: name.copy(), kind: kind, fixed: fixed, scale: dec_scale(kind), b: builder() }
 }
 
-fn (f: mut Filler) push(t: string, line: size) -> Result[(), Error] {
+fn (f: mut Filler) push(t: string, line: size) -> ()! {
     if t.len() == 0 {
         match f.kind {
             I64 | Time => f.b.int(0, false)
@@ -119,12 +119,12 @@ fn (f: own Filler) finish() -> Column {
 }
 
 // Where each field of the schema is in the header.
-fn places(header: csv.Record, schema: []Field) -> Result[List[size], Error] {
+fn places(header: csv.Record, schema: []Field) -> List[size]! {
     let mut names = List[string]()
     for i in 0..header.len() { names.push(header.field(i).copy()) }
     let mut at = List[size]()
     for s in schema {
-        let mut found: Option[size] = None
+        let mut found: size? = None
         for i in 0..names.len() {
             if names[i] == s.name && found.is_none() { found = Some(i) }
         }
@@ -144,7 +144,7 @@ fn places(header: csv.Record, schema: []Field) -> Result[List[size], Error] {
 /// of its values; one of another scale refuses a value with more
 /// digits. A Time is what time.parse reads. A field that does not fit
 /// is Unreadable, with its line and column.
-pub fn read_csv[R: io.Reader](src: own R, schema: []Field, delimiter: u8 = ',') -> Result[Frame, Error] {
+pub fn read_csv[R: io.Reader](src: own R, schema: []Field, delimiter: u8 = ',') -> Frame! {
     let mut r = csv.reader(src)
     r.delimiter = delimiter
     let mut header = csv.record()
@@ -214,7 +214,7 @@ fn widen(a: Guess, b: Guess) -> Guess {
 /// nan F64; true and false Bool; anything else Str; a column of empty
 /// fields Str. A later row that does not fit its column is Unreadable,
 /// with the edit: a schema, given to read_csv.
-pub fn read_csv_infer[R: io.Reader](src: own R, rows: size = 1000, delimiter: u8 = ',') -> Result[Frame, Error] {
+pub fn read_csv_infer[R: io.Reader](src: own R, rows: size = 1000, delimiter: u8 = ',') -> Frame! {
     let mut r = csv.reader(src)
     r.delimiter = delimiter
     let mut header = csv.record()
@@ -310,7 +310,7 @@ pub fn (f: Frame) to_csv() -> string {
 
 /// Writes the frame to dst as to_csv makes it, a thousand rows at a
 /// time.
-pub fn (f: Frame) write_csv[W: io.Writer](dst: mut W) -> Result[(), Error] {
+pub fn (f: Frame) write_csv[W: io.Writer](dst: mut W) -> ()! {
     let mut recs = List[List[string]]()
     recs.push(f.columns())
     for i in 0..f.height {
