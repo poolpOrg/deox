@@ -3,8 +3,9 @@
 Status: a sketch, decided, being built step by step. Step 1, this page
 and the answers to its design questions, step 2, the nodes and
 their HTML in `std/ui`, step 3, the diff, step 4, the runtime that
-runs a component in a page, and step 5, components inside components,
-are done; steps 6 to 8 are not started. It was written to find out what a front end of many
+runs a component in a page, step 5, components inside components, and
+step 6, the to-do list of examples/todo, are done; steps 7 and 8 are
+not started. It was written to find out what a front end of many
 screens needs above `std/dom`, how components hold their state,
 render and handle events in deox's ownership model, and how a page
 built with them compares with one built with a JavaScript framework.
@@ -404,6 +405,38 @@ Each step is one pull request with its tests.
    (add, edit, toggle, toggle all, filter by the address's fragment,
    clear completed, storage in `localStorage`), with a native test of
    its update and view and a browser test of the page.
+
+   *Done.* examples/todo is the list: it adds a todo (trimmed, nothing
+   for an empty one), ticks one and all, removes one, clears the done
+   ones, edits a title after a double click (Enter or leaving the
+   field keeps the change, Escape drops it, an empty title removes
+   the todo), shows all, the active or the completed ones by the
+   address's fragment, counts what is left, and keeps the list in
+   `localStorage`. `todo.dx` is the component, which touches no page;
+   `page_wasi.dx` is what its commands call in one and `main`. It has
+   no style sheet: TodoMVC's is another project's file, and the
+   elements carry its class names for whoever adds one.
+
+   Three things were added to `std/ui` for it. `ui.start(mount, state,
+   first)` is `run` with a command to begin with. `ui.on_window(event,
+   f)` is a command that sends `f()` each time the window has an
+   event, which is how the list hears `hashchange`. And
+   `Cmd.is_none()` tells a test that an update asked for nothing.
+   Saving is a command, `ui.task_for(text, save)`, since it is the
+   page's to do; the focus of the field being edited is one too,
+   run after the render that makes the field.
+
+   Tested natively by `todo_test.dx`, which `TestTodoExample` runs:
+   each behaviour above through `update`, with the state and the HTML
+   of the view checked, the list written and read back, and which
+   messages ask to save. Tested in a headless Chromium by
+   `TestTodoBrowser`: opened with `?arg=selftest`, a task of the page
+   types, presses Enter and Escape, clicks, double-clicks, leaves a
+   field and changes the address, checks the list shown, the count,
+   the field that has the focus and what `localStorage` holds after
+   each, and writes its verdict below the component. It is the first
+   test of an event that does not rise, `blur`, which the mount's
+   listener hears on its way down.
 7. **The comparison.** The keyed operations of
    js-framework-benchmark (create 1,000 rows, replace them, update
    every tenth, select one, swap two, remove one, create 10,000,
@@ -514,5 +547,17 @@ The user's answers to the questions this page first left open:
   - `run` replaces what the mount held, and nothing else may change
     the mount's contents while it runs: a patch that does not find its
     node is a panic that says so.
+- **Decided in step 6, for review.**
+  - `ui.start(mount, state, first)` takes the first command; `ui.run`
+    is `start` with none. An `init` method of `App` was the other
+    way, and would have every component write one.
+  - `ui.on_window(event, f)` hears the window for as long as the
+    component runs: there is no command yet to stop hearing, and none
+    for an event of the document or of an element outside the mount.
+  - A message a command sends only to say it is done (`Saved`,
+    `Focused`) is the price of commands that are functions returning
+    a message: a command with no message would spare them.
+  - examples/todo has no style sheet, and its test does not compare
+    it with TodoMVC's own test suite, which is a download.
 - **Desktop.** Whether the same `ui.Node` could drive deox-gtk's
   widgets, as Dioxus renders to more than the DOM.

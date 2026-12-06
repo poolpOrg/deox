@@ -1,0 +1,12 @@
+@build(os != "wasi")
+
+// The to-do list is a page program (page_wasi.dx). Built for anything
+// but wasi/wasm32 it says how to run it, and what its commands call in
+// a page does nothing here: the component is tested without them
+// (todo_test.dx).
+
+fn save(text: string) -> Msg => Saved
+
+fn focus(id: string) -> Msg => Focused
+
+fn main() => println("this example is a web page: deox web -o site examples/todo, then serve site")
