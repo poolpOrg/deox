@@ -66,7 +66,7 @@ fn add_item(o: mut Order, price: Money) {
             total += price
         }
         Paid(_)            =&gt; { }
-        Cancelled          =&gt; o = Open(items: 1, total: price.copy())
+        Cancelled          =&gt; o = Open(items: 1, total: price)
     }
 }
 

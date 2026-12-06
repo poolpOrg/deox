@@ -45,7 +45,7 @@ struct Player : Scored {
 }
 
 fn (p: Player) score() -&gt; int =&gt; p.points
-fn (p: Player) name() -&gt; string =&gt; p.nick.copy()
+fn (p: Player) name() -&gt; string =&gt; p.nick
 
 struct Team {
     members: List[Player]
@@ -69,7 +69,7 @@ fn best[T: Scored + copyable](xs: []T) -&gt; Option[T] {
             Some(t) =&gt; x.score() &gt; t.score()
             None    =&gt; true
         }
-        if better { top = Some(x.copy()) }
+        if better { top = Some(x) }
     }
     return top
 }
@@ -85,9 +85,9 @@ fn (s: mut Stack[T]) pop() -&gt; Option[T] =&gt; s.items.pop()
 // Comparing a T needs the bound that says it can be compared.
 fn largest[T: ordered + copyable](xs: []T) -&gt; Option[T] {
     if xs.len() == 0 { return None }
-    let mut m = xs[0].copy()
+    let mut m = xs[0]
     for x in xs {
-        if x &gt; m { m = x.copy() }
+        if x &gt; m { m = x }
     }
     return Some(m)
 }

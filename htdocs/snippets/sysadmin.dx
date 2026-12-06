@@ -13,7 +13,7 @@ fn head() -> string! {
     args.push("HEAD")
     let out = process.run("git", args)?  // no shell: each argument is one argument
     if out.status != 0 { eprint(out.stderr) }
-    return Ok(out.stdout.copy())
+    return Ok(out.stdout)
 }
 
 // Command literals: split into words when built, each {x} exactly one
@@ -46,7 +46,7 @@ fn errors_today() -> ()! {
 fn argv(xs: []string) -> List[string] {
     let mut out = [string][]
     for x in xs {
-        out.push(x.copy())
+        out.push(x)
     }
     return out
 }

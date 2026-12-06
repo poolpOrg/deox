@@ -98,7 +98,7 @@ fn check(url: string, timeout: time.Duration) -&gt; Check {
         Ok(resp) =&gt; Outcome.Status(code: resp.status)
         Err(e)   =&gt; if http.is_timeout(e) { Outcome.TimedOut } else { Outcome.Failed(why: e.message()) }
     }
-    return Check{ url: url.copy(), outcome: outcome, millis: time.since(start).millis() }
+    return Check{ url: url, outcome: outcome, millis: time.since(start).millis() }
 }
 
 /// Checks every URL, at most jobs at once, and returns them in the order given.
@@ -107,7 +107,7 @@ fn check_all(urls: List[string], jobs: int, timeout: time.Duration) -&gt; List[C
     let results = chan (int, Check)(urls.len())
     let mut checks = [Check][]
     for i in 0..urls.len() {
-        checks.push(Check{ url: urls[i].copy(), outcome: TimedOut, millis: 0 })
+        checks.push(Check{ url: urls[i], outcome: TimedOut, millis: 0 })
     }
     with s = task.scope() {
         for i in 0..urls.len() {
@@ -133,12 +133,12 @@ fn report(checks: List[Check], with_times: bool) -&gt; json.Value {
     let mut failed = 0
     for c in checks {
         let mut row = [string, json.Value]{}
-        row["url"] = json.Value.String(c.url.copy())
+        row["url"] = json.Value.String(c.url)
         row["ok"] = json.Value.Bool(c.outcome.ok())
         match c.outcome {
             Status(code) =&gt; row["status"] = json.Value.Number(code as f64)
             TimedOut     =&gt; row["error"] = json.Value.String("timeout")
-            Failed(why)  =&gt; row["error"] = json.Value.String(why.copy())
+            Failed(why)  =&gt; row["error"] = json.Value.String(why)
         }
         if with_times { row["millis"] = json.Value.Number(c.millis as f64) }
         if !c.outcome.ok() { failed += 1 }

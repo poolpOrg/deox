@@ -39,15 +39,15 @@ fn (a: mut Account) apply(c: Command) -> Result[(), BankError] {
             }
             a.balance -= amount
         }
-        Rename(to)       => a.owner = to.copy()
+        Rename(to)       => a.owner = to
         Close            => return Err(Closed)
     }
     return Ok
 }
 
 fn amount(text: string) -> Result[int, BankError] {
-    let n = strings.parse_int(text) or return Err(BadAmount(text: text.copy()))
-    if n <= 0 { return Err(BadAmount(text: text.copy())) }
+    let n = strings.parse_int(text) or return Err(BadAmount(text: text))
+    if n <= 0 { return Err(BadAmount(text: text)) }
     return Ok(n)
 }
 
@@ -58,9 +58,9 @@ fn Command.parse(line: string) -> Result[Command, BankError] {
     return match verb {
         "deposit"  => Ok(Deposit(amount: amount(arg)?))
         "withdraw" => Ok(Withdraw(amount: amount(arg)?))
-        "rename"   => Ok(Rename(to: arg.copy()))
+        "rename"   => Ok(Rename(to: arg))
         "close"    => Ok(Close)
-        other      => Err(UnknownCommand(word: other.copy()))
+        other      => Err(UnknownCommand(word: other))
     }
 }
 
