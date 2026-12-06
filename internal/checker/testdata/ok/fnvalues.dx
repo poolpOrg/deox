@@ -4,9 +4,9 @@
 import "strings"
 import "task"
 
-fn by_len(a: string, b: string) -> bool { return a.len() < b.len() }
-fn shout(s: string) -> string { return strings.to_upper(s) + "!" }
-fn twice(f: fn(string) -> string, s: string) -> string { return f(f(s)) }
+fn by_len(a: string, b: string) -> bool => a.len() < b.len()
+fn shout(s: string) -> string => strings.to_upper(s) + "!"
+fn twice(f: fn(string) -> string, s: string) -> string => f(f(s))
 fn count_down(n: int, out: chan int) {
     let mut i = n
     while i > 0 { out <- i; i -= 1 }

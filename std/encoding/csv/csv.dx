@@ -143,9 +143,7 @@ pub fn reader[R: io.Reader](src: own R) -> Reader[R] {
 
 /// The line, from 1, on which the record read last begins; 0 before
 /// the first.
-pub fn (r: Reader[R]) line() -> int {
-    return r.start
-}
+pub fn (r: Reader[R]) line() -> int => r.start
 
 /// The reader behind the records.
 pub fn (r: own Reader[R]) into_source() -> R {
@@ -238,14 +236,10 @@ pub struct Record {
 }
 
 /// An empty record, for read_record to fill.
-pub fn record() -> Record {
-    return Record{ text: "", ends: [int][] }
-}
+pub fn record() -> Record => Record{ text: "", ends: [int][] }
 
 /// The number of fields.
-pub fn (rec: Record) len() -> int {
-    return rec.ends.len()
-}
+pub fn (rec: Record) len() -> int => rec.ends.len()
 
 /// Field i, borrowed from the record. Panics when i is not below len.
 pub fn (rec: Record) field(i: int) -> borrow string {

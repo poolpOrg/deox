@@ -158,9 +158,7 @@ A stated size the fields do not add up to:
     id: u16
 }
 
-fn main() {
-    print(f"{Header.wire_size}")
-}
+fn main() => print(f"{Header.wire_size}")
 ```
 
 ```text error
@@ -178,20 +176,16 @@ import "volatile"
     @rw reload: u32
 }
 
-fn reset(t: volatile.Regs[Timer]) {
-    t.count.write(0)
-}
+fn reset(t: volatile.Regs[Timer]) => t.count.write(0)
 
 fn timer() -> volatile.Regs[Timer] {
     unsafe { return volatile.at[Timer](0x4000_0000) }
 }
 
-fn main() {
-    reset(timer())
-}
+fn main() => reset(timer())
 ```
 
 ```text error
-code/layout_mode.dx:9:12: t.count is read-only (@ro at 4:5), so it has read() and no write(); a register that is written is declared @wo or @rw; see docs/chapters/layout.md
+code/layout_mode.dx:8:45: t.count is read-only (@ro at 4:5), so it has read() and no write(); a register that is written is declared @wo or @rw; see docs/chapters/layout.md
 1 error(s)
 ```

@@ -1,8 +1,8 @@
 struct Fail { msg: string }
 
-fn (f: Fail) message() -> string { return f.msg.copy() }
+fn (f: Fail) message() -> string => f.msg.copy()
 
-fn fail(msg: string) -> Error { return Fail{ msg: msg.copy() } }
+fn fail(msg: string) -> Error => Fail{ msg: msg.copy() }
 
 struct Parser {
     src: string

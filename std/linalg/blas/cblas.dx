@@ -48,13 +48,9 @@ extern "c" fn dgeev_(
 
 /// Whether this build calls BLAS and LAPACK: true in a build with
 /// -with blas.
-pub fn linked() -> bool {
-    return true
-}
+pub fn linked() -> bool => true
 
-fn op(t: bool) -> ffi.c_int {
-    return if t { trans } else { no_trans }
-}
+fn op(t: bool) -> ffi.c_int => if t { trans } else { no_trans }
 
 /// c = alpha op(a) op(b) + beta c, row-major, op(x) x or its transpose:
 /// op(a) is m by k, op(b) k by n, c m by n, with the row strides lda,

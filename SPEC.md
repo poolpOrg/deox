@@ -505,6 +505,13 @@ prefix of the other's. `f(&x.a, &x.b)` is allowed; `f(&x.a, &x.a)` and
 the path: `f(&xs[i], &xs[j])` is refused, since `i` and `j` may be
 equal, and `xs.swap(i, j)` is what exchanges two elements.
 
+#### Expression bodies
+
+A function, method or closure whose body is written `=> e` is the one
+whose body is `{ return e }`, or `{ e }` when it has no result: it is
+checked, compiled and debugged as that block, and nothing else differs
+(SYNTAX §3).
+
 #### Closures
 
 A closure captures values by copy and resources by move, and a

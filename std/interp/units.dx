@@ -45,14 +45,10 @@ pub fn clamped_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y], d0: f64[Y / X], 
 }
 
 /// The interpolant without units.
-pub fn (p: PiecewiseIn[X, Y]) plain() -> borrow Piecewise {
-    return p.inner
-}
+pub fn (p: PiecewiseIn[X, Y]) plain() -> borrow Piecewise => p.inner
 
 /// The value at x.
-pub fn (p: PiecewiseIn[X, Y]) at(x: f64[X]) -> f64[Y] {
-    return p.inner.at(x as f64) as f64[Y]
-}
+pub fn (p: PiecewiseIn[X, Y]) at(x: f64[X]) -> f64[Y] => p.inner.at(x as f64) as f64[Y]
 
 /// The slope at x.
 pub fn (p: PiecewiseIn[X, Y]) deriv(x: f64[X]) -> f64[Y / X] {

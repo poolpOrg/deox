@@ -57,9 +57,7 @@ const OPS4: u32 = 19
     ints[i] = (n * n - n).min(n.abs()) + Simd[i64, 2].splat(n.reduce_max())
 }
 
-fn same(a: f32, b: f32) -> bool {
-    return f32.to_bits(a) == f32.to_bits(b) || (a != a && b != b)
-}
+fn same(a: f32, b: f32) -> bool => f32.to_bits(a) == f32.to_bits(b) || (a != a && b != b)
 
 fn histograms(dev: gpu.Device, host: gpu.Device) -> Result[bool, gpu.Error] {
     let mut v = [u32][]

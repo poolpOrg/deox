@@ -49,9 +49,7 @@ fn same(a: []int, b: []int) -> bool {
 }
 
 /// The shape of both parts.
-pub fn (z: ComplexTensor[T]) shape() -> borrow []int {
-    return z.re.shape()
-}
+pub fn (z: ComplexTensor[T]) shape() -> borrow []int => z.re.shape()
 
 /// The product, element by element, broadcast as std/tensor broadcasts.
 pub fn (a: ComplexTensor[T]) mul(b: ComplexTensor[T]) -> ComplexTensor[T] {
@@ -77,14 +75,10 @@ pub fn (a: ComplexTensor[T]) conj() -> ComplexTensor[T] {
 }
 
 /// re² + im², each element's squared modulus: a power spectrum.
-pub fn (a: ComplexTensor[T]) power() -> tensor.Tensor[T] {
-    return a.re.mul(a.re).add(a.im.mul(a.im))
-}
+pub fn (a: ComplexTensor[T]) power() -> tensor.Tensor[T] => a.re.mul(a.re).add(a.im.mul(a.im))
 
 /// Each element's modulus.
-pub fn (a: ComplexTensor[T]) abs() -> tensor.Tensor[T] {
-    return a.power().sqrt()
-}
+pub fn (a: ComplexTensor[T]) abs() -> tensor.Tensor[T] => a.power().sqrt()
 
 // ---- Lines ----
 
@@ -107,9 +101,7 @@ fn lines_of(shape: []int, axis: int) -> Lines {
     return Lines{ l: shape[axis], inner: inner, count: outer * inner }
 }
 
-fn (g: Lines) at(k: int, j: int) -> int {
-    return (k / g.inner) * g.l * g.inner + j * g.inner + k % g.inner
-}
+fn (g: Lines) at(k: int, j: int) -> int => (k / g.inner) * g.l * g.inner + j * g.inner + k % g.inner
 
 // Where the lines from first on start, b of them: the offset of each
 // line's element 0, element j being j·inner after it.
@@ -119,9 +111,7 @@ fn (g: Lines) bases(first: int, b: int) -> List[int] {
     return out
 }
 
-fn (g: Lines) groups() -> int {
-    return (g.count + group - 1) / group
-}
+fn (g: Lines) groups() -> int => (g.count + group - 1) / group
 
 // The transforms of the lines of groups g0 to g1, scaled as p is: for
 // each group of b lines, its real parts and then its imaginary parts,
@@ -178,9 +168,9 @@ fn scatter[T: floating](part: []T, g: Lines, g0: int, g1: int, re: mut []T, im: 
 
 // The size of a transform, elements times passes, from which its groups
 // are split across tasks, and the most tasks they are split into.
-fn parallel_work() -> int { return 1 << 18 }
+fn parallel_work() -> int => 1 << 18
 
-fn parallel_parts() -> int { return 16 }
+fn parallel_parts() -> int => 16
 
 // x transformed along axis, forward or inverse, scaled as Backward.
 fn along[T: floating](x: ComplexTensor[T], axis: int, inverse: bool) -> ComplexTensor[T] {

@@ -23,9 +23,7 @@ fn kind(e: pkey.Error) -> string {
 }
 
 // One key for the tests that need any key: making one takes a moment.
-fn test_key() -> PrivateKey {
-    return generate(2048) or panic("generating a key")
-}
+fn test_key() -> PrivateKey => generate(2048) or panic("generating a key")
 
 // Wycheproof's PKCS #1 v1.5 signatures: every valid one verifies and
 // every invalid one does not. The one "acceptable" case is a signature
@@ -157,7 +155,7 @@ fn test_key() -> PrivateKey {
         }
     }
     let other = test_key()
-    for bad in [ct[0..255].copy(), ct + "\x00", "", strings.repeat("\x00", 256)] {
+    for bad in [ct[0..255], ct + "\x00", "", strings.repeat("\x00", 256)] {
         match key.decrypt_oaep_with("sha1", "", "label", bad) {
             Ok(_)  => panic("a malformed ciphertext decrypted")
             Err(e) => assert(kind(e) == "decryption", kind(e))
@@ -252,13 +250,13 @@ fn test_key() -> PrivateKey {
     assert(public_from_components("\x00\x00" + n, "\x00" + e)?.der()? == spki, "with leading zeros")
     assert(private_from_der(der)?.public_key()?.der()? == spki, "the public half of the private key")
     // Not keys.
-    for bad in ["", "junk", der[0..der.len() - 1].copy(), der + "\x00", spki.copy()] {
+    for bad in ["", "junk", der[0..der.len() - 1], der + "\x00", spki] {
         match private_from_der(bad) {
             Ok(_)  => panic("a malformed private key was read")
             Err(e) => assert(strings.starts_with(kind(e), "encoding: "), kind(e))
         }
     }
-    for bad in ["", spki[0..spki.len() - 1].copy(), spki + "\x00", der] {
+    for bad in ["", spki[0..spki.len() - 1], spki + "\x00", der] {
         match public_from_der(bad) {
             Ok(_)  => panic("a malformed public key was read")
             Err(e) => assert(strings.starts_with(kind(e), "encoding: "), kind(e))

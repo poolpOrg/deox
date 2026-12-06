@@ -41,9 +41,7 @@ Put the resulting `deox` somewhere on your `PATH`.
 A program is a file with a `main` function. Save this as `hello.dx`:
 
 ```dx file=code/01_hello.dx
-fn main() {
-    print("hello, world")
-}
+fn main() => print("hello, world")
 ```
 
 Build it and run it:

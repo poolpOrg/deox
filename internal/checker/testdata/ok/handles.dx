@@ -32,9 +32,7 @@ struct Pair {
     second: Block
 }
 
-fn consume(b: own Block) -> int {
-    return b.tag
-}
+fn consume(b: own Block) -> int => b.tag
 
 fn early(b: own Block, stop: bool) -> int {
     if stop { return -1 }

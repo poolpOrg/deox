@@ -11,9 +11,9 @@ enum Body {
     @tag("proto", "5") Hue(Color)
 }
 
-fn (b: Body) encode_oneof(w: mut Writer) -> u32 { return encode_oneof(b, &w) }
-fn Body.decode_oneof(data: string, depth: int) -> Body?! { return decode_oneof(data, depth) }
-fn Body.oneof_numbers() -> List[u32] { return oneof_numbers[Body]() }
+fn (b: Body) encode_oneof(w: mut Writer) -> u32 => encode_oneof(b, &w)
+fn Body.decode_oneof(data: string, depth: int) -> Body?! => decode_oneof(data, depth)
+fn Body.oneof_numbers() -> List[u32] => oneof_numbers[Body]()
 
 struct Picked {
     @tag("proto", "1")

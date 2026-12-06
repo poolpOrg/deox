@@ -7,8 +7,8 @@ struct Test1 {
     a: i32
 }
 
-fn (t: Test1) encode_proto(w: mut Writer) { encode_to(t, &w) }
-fn Test1.decode_proto(data: string, depth: int) -> Test1! { return decode_at(data, depth) }
+fn (t: Test1) encode_proto(w: mut Writer) => encode_to(t, &w)
+fn Test1.decode_proto(data: string, depth: int) -> Test1! => decode_at(data, depth)
 
 struct Test3 {
     @tag("proto", "3")
@@ -26,8 +26,8 @@ let red: Color = 0
 let green: Color = 1
 let blue: Color = 2
 
-fn (c: Color) proto_number() -> i32 { return c as i32 }
-fn Color.from_proto(n: i32) -> Color { return n as Color }
+fn (c: Color) proto_number() -> i32 => c as i32
+fn Color.from_proto(n: i32) -> Color => n as Color
 
 // One field of every kind there is.
 struct Every {
@@ -103,8 +103,8 @@ struct Every {
     floats: List[f32]
 }
 
-fn (e: Every) encode_proto(w: mut Writer) { encode_to(e, &w) }
-fn Every.decode_proto(data: string, depth: int) -> Every! { return decode_at(data, depth) }
+fn (e: Every) encode_proto(w: mut Writer) => encode_to(e, &w)
+fn Every.decode_proto(data: string, depth: int) -> Every! => decode_at(data, depth)
 
 fn zero() -> Every {
     return Every{
@@ -160,9 +160,7 @@ fn full() -> Every {
     return e
 }
 
-fn same(a: Every, b: Every) -> bool {
-    return encode(a) == encode(b)
-}
+fn same(a: Every, b: Every) -> bool => encode(a) == encode(b)
 
 @test fn the_documentations_messages() -> ()! {
     assert(hex.encode(encode(Test1{ a: 150 })) == "089601", "Test1")
@@ -405,8 +403,8 @@ struct Node {
     kids: List[Node]
 }
 
-fn (n: Node) encode_proto(w: mut Writer) { encode_to(n, &w) }
-fn Node.decode_proto(data: string, depth: int) -> Node! { return decode_at(data, depth) }
+fn (n: Node) encode_proto(w: mut Writer) => encode_to(n, &w)
+fn Node.decode_proto(data: string, depth: int) -> Node! => decode_at(data, depth)
 
 fn nested(levels: int) -> string {
     let mut wire = ""

@@ -1782,7 +1782,15 @@
         "required": false,
         "types": [
           {
-            "type": "block",
+            "type": "_expression",
+            "named": true
+          },
+          {
+            "type": "assignment_statement",
+            "named": true
+          },
+          {
+            "type": "send_statement",
             "named": true
           }
         ]

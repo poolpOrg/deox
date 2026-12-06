@@ -7,11 +7,11 @@ import "math/rational"
 // ---------------------------------------------------------------------
 // diff
 
-fn mul2(a: Expr, b: Expr) -> Expr { return make_mul(pair(a, b)[..]) }
+fn mul2(a: Expr, b: Expr) -> Expr => make_mul(pair(a, b)[..])
 
-fn add2(a: Expr, b: Expr) -> Expr { return make_add(pair(a, b)[..]) }
+fn add2(a: Expr, b: Expr) -> Expr => make_add(pair(a, b)[..])
 
-fn inv(a: Expr) -> Expr { return make_pow(a, numi(-1)) }
+fn inv(a: Expr) -> Expr => make_pow(a, numi(-1))
 
 /// The derivative of f at its argument a, f(a) being e: SymPy's fdiff,
 /// formed as it forms it.
@@ -93,7 +93,7 @@ pub fn diff(e: Expr, x: Expr) -> Expr {
 /// diff(e, x, n), which also applies factor_terms to it. Panics when x
 /// is not a symbol.
 pub fn diff_n(e: Expr, x: Expr, n: u32) -> Expr {
-    let mut r = e.copy()
+    let mut r = e
     for _ in 0..n { r = diff(r, x) }
     return r
 }
@@ -136,11 +136,11 @@ pub fn subs(e: Expr, m: Map[string, Expr]) -> Expr {
 /// e with the symbol x replaced by v.
 pub fn subs1(e: Expr, x: Expr, v: Expr) -> Expr {
     let name = match x.node {
-        Sym(n) => n.copy()
+        Sym(n) => n
         _      => panic(f"sym: subs replaces a symbol, not {x}")
     }
     let mut m = [string, Expr]{}
-    m[name] = v.copy()
+    m[name] = v
     return subs(e, m)
 }
 
@@ -157,4 +157,4 @@ pub fn (e: Expr) has(x: Expr) -> bool {
 /// None for one with a symbol, a function or an irrational power. The
 /// canonical form evaluates every rational expression, so that is a
 /// number node.
-pub fn eval_exact(e: Expr) -> rational.Rational? { return num_of(e) }
+pub fn eval_exact(e: Expr) -> rational.Rational? => num_of(e)

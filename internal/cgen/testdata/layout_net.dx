@@ -87,9 +87,7 @@ fn sum16(xs: []u8, acc: u32) -> u32 {
     return s
 }
 
-fn dotted(a: [4]u8) -> string {
-    return f"{a[0]}.{a[1]}.{a[2]}.{a[3]}"
-}
+fn dotted(a: [4]u8) -> string => f"{a[0]}.{a[1]}.{a[2]}.{a[3]}"
 
 fn parse(xs: []u8) -> Option[()] {
     let ip = Ipv4Header.get(xs, 0)?

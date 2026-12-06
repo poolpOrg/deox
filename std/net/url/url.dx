@@ -126,7 +126,7 @@ pub fn parse(s: string) -> Url! {
         } else {
             match strings.last_index(authority, ":") {
                 Some(i) => { host = strings.to_lower(authority[..i]); port = parse_port(authority[i + 1..])? }
-                None    => { host = strings.to_lower(authority) }
+                None    => host = strings.to_lower(authority)
             }
             // An IPv6 address without brackets: no telling its port from
             // its last group.
@@ -238,9 +238,7 @@ pub fn (u: Url) effective_port() -> int {
 
 /// "host:port" for dialing, with the scheme's port when none is named;
 /// an IPv6 host is in its brackets, "[::1]:80", as net.dial wants it.
-pub fn (u: Url) host_port() -> string {
-    return f"{u.host}:{u.effective_port()}"
-}
+pub fn (u: Url) host_port() -> string => f"{u.host}:{u.effective_port()}"
 
 /// The path and query as a request line carries them: "/" at least.
 /// The path is escaped; the query is as it was written, but for
@@ -254,9 +252,7 @@ pub fn (u: Url) request_uri() -> string {
 
 /// The query's key=value pairs, decoded, in order; a key without = has
 /// an empty value.
-pub fn (u: Url) query_pairs() -> List[(string, string)] {
-    return parse_query(u.query)
-}
+pub fn (u: Url) query_pairs() -> List[(string, string)] => parse_query(u.query)
 
 /// The first value of a query key, decoded.
 pub fn (u: Url) query_get(key: string) -> string? {
@@ -312,8 +308,8 @@ pub fn (u: Url) resolve(reference: string) -> Url! {
     if !strings.starts_with(out.path, "/") {
         let mut base = u.path
         match strings.last_index(base, "/") {
-            Some(i) => { base = base[..i + 1] }
-            None    => { base = "/" }
+            Some(i) => base = base[..i + 1]
+            None    => base = "/"
         }
         out.path = base + out.path
     }
@@ -375,24 +371,16 @@ fn escape_with(s: string, keep: string, plus: bool) -> string {
 }
 
 /// Percent-encodes everything but the unreserved characters.
-pub fn escape(s: string) -> string {
-    return escape_with(s, "", false)
-}
+pub fn escape(s: string) -> string => escape_with(s, "", false)
 
 /// Percent-encodes a path, keeping / and the characters a path segment
 /// may hold.
-pub fn escape_path(s: string) -> string {
-    return escape_with(s, "/!$&'()*+,;=:@", false)
-}
+pub fn escape_path(s: string) -> string => escape_with(s, "/!$&'()*+,;=:@", false)
 
-fn escape_user(s: string) -> string {
-    return escape_with(s, "!$&'()*+,;=:", false)
-}
+fn escape_user(s: string) -> string => escape_with(s, "!$&'()*+,;=:", false)
 
 /// Percent-encodes a query key or value, with + for a space.
-pub fn query_escape(s: string) -> string {
-    return escape_with(s, "", true)
-}
+pub fn query_escape(s: string) -> string => escape_with(s, "", true)
 
 fn unescape_with(s: string, plus: bool) -> string! {
     if !strings.contains(s, "%") && !(plus && strings.contains(s, "+")) { return Ok(s) }
@@ -415,11 +403,7 @@ fn unescape_with(s: string, plus: bool) -> string! {
 }
 
 /// Decodes %XX escapes.
-pub fn unescape(s: string) -> string! {
-    return unescape_with(s, false)
-}
+pub fn unescape(s: string) -> string! => unescape_with(s, false)
 
 /// Decodes a query key or value: %XX escapes and + as a space.
-pub fn query_unescape(s: string) -> string! {
-    return unescape_with(s, true)
-}
+pub fn query_unescape(s: string) -> string! => unescape_with(s, true)

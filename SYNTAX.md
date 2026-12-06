@@ -173,6 +173,9 @@ fn log(msg: string) {             // no arrow: returns nothing, cannot fail
     ...
 }
 
+fn area(r: f64) -> f64 => 3.14159 * r * r   // an expression body
+fn greet(name: string) => print(f"hello, {name}")
+
 pub type Port = u16               // distinct named type, not an alias
 
 pub unit m                        // a base unit: a dimension of its own (docs/units.md)
@@ -181,6 +184,13 @@ unit rad = 1                      // an alias of no unit at all
 unit km = 1000 * m                // a scaled unit: a symbol of its own, 1000 m
 unit deg = (math.pi / 180.0) * rad // a factor: literals and lets of constants
 ```
+
+After a function's or a method's signature, the body is a block or
+`=> expression`, as a closure's is (§15). `=> e` is the block
+`{ return e }`, or `{ e }` in a function with no result, and is checked
+and compiled as that block; after `=>`, a `{` opens a block, as in a
+`match` arm. An assignment is a statement, not an expression, so a
+body that assigns is a block.
 
 A binding is declared with `let`, and one that changes with `let mut`:
 `mut` is the word for a place that changes in a `mut` parameter and
@@ -1321,7 +1331,7 @@ fallback  or
 ## 15. Closures
 
 One form, Go's `fn` literal, with an expression-bodied short form that
-reuses `=>` from `match`:
+reuses `=>` from `match`, as a named function's body may (§3):
 
 ```
 xs.sort(fn(a, b) { return a.key < b.key })
@@ -1900,6 +1910,19 @@ match e {
     Click(Left, x, y) | Click(Middle, x, y) | Click(Right, x, y) => at(x, y)
     Quit   => "quit"
 }
+```
+
+A function's or a method's body that is one `return` of a value, or in a
+function with no result one call, assignment or send, is written `=> x`
+when the whole declaration then fits in 100 columns; any other body is a
+block, and an expression body too long for one line opens into the
+block it stands for (§3). A comment inside the block keeps it. A
+`match` arm's `=> { x }`, with `x` an expression, an assignment or a
+send, loses its braces when `x` prints on one line.
+
+```
+fn area(r: f64) -> f64 => 3.14159 * r * r
+fn log(s: string) => print(s)
 ```
 
 A `select` arm whose body is a single statement that began on the

@@ -59,9 +59,7 @@ fn level_cost() -> int {
 
 // The levels of sound that fit in three quarters of the stack this is
 // called on.
-fn levels_that_fit(cost: int) -> int {
-    return (stack_remaining() / 4 * 3 / cost) as int
-}
+fn levels_that_fit(cost: int) -> int => (stack_remaining() / 4 * 3 / cost) as int
 
 @test fn stack_remaining_follows_the_stack() {
     let here = stack_remaining()

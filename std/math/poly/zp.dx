@@ -6,7 +6,7 @@
 
 import "math/bigint"
 
-fn zmul(a: u64, b: u64, p: u64) -> u64 { return ((a as u128 * b as u128) % p as u128) as u64 }
+fn zmul(a: u64, b: u64, p: u64) -> u64 => ((a as u128 * b as u128) % p as u128) as u64
 
 fn zinv(a: u64, p: u64) -> u64 {
     let mut r0 = p as i128
@@ -33,13 +33,13 @@ fn zlist(a: []u64) -> List[u64] {
     return v
 }
 
-fn ztrim(v: own List[u64]) -> List[u64] {
+fn ztrim(v: List[u64]) -> List[u64] {
     let mut w = v
     while w.len() > 0 && w[w.len() - 1] == 0 { discard w.pop() }
     return w
 }
 
-fn zdeg(a: []u64) -> int { return (a.len() as int) - 1 }
+fn zdeg(a: []u64) -> int => (a.len() as int) - 1
 
 fn zone() -> List[u64] {
     let mut v = [u64][]
@@ -203,7 +203,7 @@ fn zsqf(f: []u64, p: u64) -> List[(List[u64], u32)] {
     let d = zderiv(f, p)
     if d.len() == 0 {
         // f is g(x^p) = g(x)^p over GF(p).
-        for (g, k) in zsqf(proot(f, p)[..], p) { out.push((g.copy(), k * p as u32)) }
+        for (g, k) in zsqf(proot(f, p)[..], p) { out.push((g, k * p as u32)) }
         return out
     }
     let mut c = zgcd(f, d[..], p)
@@ -218,7 +218,7 @@ fn zsqf(f: []u64, p: u64) -> List[(List[u64], u32)] {
         i += 1
     }
     if c.len() > 1 {
-        for (g, k) in zsqf(proot(c[..], p)[..], p) { out.push((g.copy(), k * p as u32)) }
+        for (g, k) in zsqf(proot(c[..], p)[..], p) { out.push((g, k * p as u32)) }
     }
     return out
 }
@@ -243,16 +243,16 @@ fn zddf(f: []u64, p: u64) -> List[(List[u64], u32)] {
     let bp = bigint.from_u64(p)
     let mut d: u32 = 1
     while zdeg(rest[..]) >= 2 * d as int {
-        h = zpowmod(h[..], bp.copy(), rest[..], p)
+        h = zpowmod(h[..], bp, rest[..], p)
         let g = zgcd(rest[..], zsub(h[..], zx()[..], p)[..], p)
         if g.len() > 1 {
-            out.push((g.copy(), d))
+            out.push((g, d))
             rest = zquo(rest[..], g[..], p)
             h = zrem(h[..], rest[..], p)
         }
         d += 1
     }
-    if rest.len() > 1 { out.push((rest.copy(), zdeg(rest[..]) as u32)) }
+    if rest.len() > 1 { out.push((rest, zdeg(rest[..]) as u32)) }
     return out
 }
 
@@ -291,15 +291,15 @@ fn zedf(g: []u64, d: u32, p: u64, r: mut Draw) -> List[List[u64]] {
             if a.len() <= 1 { continue }
             let b = if p == 2 {
                 // The trace a + a^2 + ... + a^(2^(d-1)) mod h.
-                let mut t = a.copy()
-                let mut s = a.copy()
+                let mut t = a
+                let mut s = a
                 for _ in 1..d {
                     s = zrem(zmulp(s[..], s[..], p)[..], h[..], p)
                     t = zadd(t[..], s[..], p)
                 }
                 t
             } else {
-                zsub(zpowmod(a[..], e.copy(), h[..], p)[..], zone()[..], p)
+                zsub(zpowmod(a[..], e, h[..], p)[..], zone()[..], p)
             }
             let c = zgcd(h[..], b[..], p)
             if c.len() > 1 && c.len() < h.len() {
@@ -333,7 +333,7 @@ fn zfactor(f: []u64, p: u64) -> List[(List[u64], u32)] {
     let mut out = [(List[u64], u32)][]
     for (s, k) in zsqf(f, p) {
         for (g, d) in zddf(s[..], p) {
-            for h in zedf(g[..], d, p, &r) { out.push((h.copy(), k)) }
+            for h in zedf(g[..], d, p, &r) { out.push((h, k)) }
         }
     }
     out.sort(fn(a, b) { return zbefore(a.0[..], b.0[..]) })

@@ -682,6 +682,45 @@ func (p *Parser) parseFunc(pos token.Pos, attrs []*ast.Attr, pub bool, inInterfa
 			p.errorf(p.tok.Pos, "extern function cannot have a body")
 		}
 		d.Body = p.parseBlock()
+	} else if p.is(token.FATARROW) {
+		// fn f(x: int) -> int => x * 2: an expression body, the block
+		// { return x * 2 } written short; after =>, a { opens a block.
+		if d.Extern != "" {
+			p.errorf(p.tok.Pos, "extern function cannot have a body")
+		}
+		d.Arrow = p.tok.Pos
+		p.next()
+		if p.is(token.FN) && p.peek(1).Kind == token.IDENT {
+			// The next declaration, not a closure: the body is missing.
+			p.errorf(d.Arrow, "=> is followed by the body of %s, an expression or a block: write fn %s(...) => expr", d.Name, d.Name)
+			return d
+		}
+		if p.is(token.LBRACE) {
+			d.Body = p.parseBlock()
+		} else {
+			// What a match arm takes: an expression, or one assignment
+			// or send, which a function with no result may be.
+			old := p.exprLevel
+			p.exprLevel = 0
+			at := p.tok.Pos
+			x := p.parseExpr()
+			var st ast.Stmt
+			switch {
+			case p.tok.Kind.IsAssignOp():
+				op := p.tok.Kind
+				p.next()
+				st = &ast.AssignStmt{At: at, Op: op, LHS: x, RHS: p.parseExpr()}
+			case p.is(token.LARROW):
+				p.next()
+				st = &ast.SendStmt{At: at, Chan: x, Value: p.parseExpr()}
+			case d.Result != nil:
+				st = &ast.ReturnStmt{At: x.Pos(), Value: x}
+			default:
+				st = &ast.ExprStmt{X: x}
+			}
+			p.exprLevel = old
+			d.Body = &ast.Block{At: d.Arrow, Stmts: []ast.Stmt{st}, End: p.prev}
+		}
 	}
 	return d
 }

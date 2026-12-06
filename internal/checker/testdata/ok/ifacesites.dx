@@ -11,22 +11,22 @@ struct Cat {
     name: string
 }
 
-fn (c: Cat) title() -> string { return f"cat {c.name}" }
+fn (c: Cat) title() -> string => f"cat {c.name}"
 
 struct Loud {
     name: string
 }
 
-fn (l: Loud) title() -> string { return f"loud {l.name}" }
-fn (l: own Loud) drop() { print(f"drop {l.name}") }
+fn (l: Loud) title() -> string => f"loud {l.name}"
+fn (l: own Loud) drop() => print(f"drop {l.name}")
 
 struct Fan {
     tag: string
 }
 
-fn (f: Fan) rate(x: Named) -> string { return f"{f.tag} rates {x.title()}" }
-fn (f: Fan) take(x: own Named) -> string { return f"{f.tag} takes {x.title()}" }
-fn (f: Fan) meet(x: Named, y: own Named) -> string { return f"{f.tag} meets {x.title()} and {y.title()}" }
+fn (f: Fan) rate(x: Named) -> string => f"{f.tag} rates {x.title()}"
+fn (f: Fan) take(x: own Named) -> string => f"{f.tag} takes {x.title()}"
+fn (f: Fan) meet(x: Named, y: own Named) -> string => f"{f.tag} meets {x.title()} and {y.title()}"
 
 struct Home {
     pet: Named
@@ -39,11 +39,11 @@ struct Node {
     n: int
 }
 
-fn show(x: Named) -> string { return x.title() }
-fn keep(x: Named) -> Named { return x.copy() }
-fn id[T](x: own T) -> T { return x }
-fn gshow[T: Named](x: T) -> string { return x.title() }
-fn apply(f: fn(Named) -> string, x: Named) -> string { return f(x) }
+fn show(x: Named) -> string => x.title()
+fn keep(x: Named) -> Named => x.copy()
+fn id[T](x: own T) -> T => x
+fn gshow[T: Named](x: T) -> string => x.title()
+fn apply(f: fn(Named) -> string, x: Named) -> string => f(x)
 fn make(n: int) -> fn() -> Named {
     let c = Cat{ name: f"closure{n}" }
     return fn() => c.copy()

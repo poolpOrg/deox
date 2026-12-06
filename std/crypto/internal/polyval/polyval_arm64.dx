@@ -24,9 +24,7 @@ fn blocks_fast(p: mut Polyval, data: string, n: int) -> int {
 }
 
 // arm64 has no wider carry-less multiplication.
-fn powers_wide(h0: u64, h1: u64) -> ref Wide? {
-    return None
-}
+fn powers_wide(h0: u64, h1: u64) -> ref Wide? => None
 
 // a times b, added into lo, mid and hi.
 @cpu("clmul") fn product(a: Simd[u64, 2], b: Simd[u64, 2], lo: mut Simd[u64, 2], mid: mut Simd[u64, 2], hi: mut Simd[u64, 2]) {

@@ -325,21 +325,15 @@ fn (f: mut Frames[S]) next(max: int) -> Result[(u64, string)?, (u64, string)] {
 }
 
 // A channel nothing closes: a wait that only its other cases end.
-fn never() -> chan () {
-    return chan ()(1)
-}
+fn never() -> chan () => chan ()(1)
 
 // Whether a frame type is reserved (§7.2.8): 0x1f * N + 0x21, which a
 // peer sends to be passed over.
-fn reserved(kind: u64) -> bool {
-    return kind >= 0x21 && (kind - 0x21) % 0x1f == 0
-}
+fn reserved(kind: u64) -> bool => kind >= 0x21 && (kind - 0x21) % 0x1f == 0
 
 // Whether a frame type is one of HTTP/2's that HTTP/3 has none of
 // (§7.2.8): an error wherever it is.
-fn http2_only(kind: u64) -> bool {
-    return kind == 0x02 || kind == 0x06 || kind == 0x08 || kind == 0x09
-}
+fn http2_only(kind: u64) -> bool => kind == 0x02 || kind == 0x06 || kind == 0x08 || kind == 0x09
 
 // ---------------------------------------------------------------------------
 // Fields

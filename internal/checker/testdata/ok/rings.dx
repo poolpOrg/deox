@@ -25,7 +25,7 @@ fn sum_neg[T: ring](xs: []T) -> T {
 }
 
 // A numeric parameter passed on to a ring one.
-fn twice[T: numeric](xs: []T) -> T { return sum_neg(xs) + horner(xs, 2) }
+fn twice[T: numeric](xs: []T) -> T => sum_neg(xs) + horner(xs, 2)
 
 fn main() {
     let ints = [1, 2, 3]

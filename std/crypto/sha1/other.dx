@@ -2,10 +2,6 @@
 // portable compression is the only one.
 @build(arch != "amd64" && arch != "arm64")
 
-fn blocks_fast(st: mut [5]u32, data: string, at: int, n: int) -> bool {
-    return false
-}
+fn blocks_fast(st: mut [5]u32, data: string, at: int, n: int) -> bool => false
 
-fn compress1(st: mut [5]u32, m: [16]u32) {
-    compress(&st, m)
-}
+fn compress1(st: mut [5]u32, m: [16]u32) => compress(&st, m)

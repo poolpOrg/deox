@@ -29,9 +29,7 @@ fn pki(key: own pkey.Key, name: string, days: int) -> Pki {
     return Pki{ root: root, leaf: leaf, key: key }
 }
 
-fn p256_key() -> pkey.Key {
-    return (ecdsa.generate(ecdsa.Curve.P256) or panic("a P-256 key")).pkey()
-}
+fn p256_key() -> pkey.Key => (ecdsa.generate(ecdsa.Curve.P256) or panic("a P-256 key")).pkey()
 
 fn h3() -> List[string] {
     let mut l = [string][]
@@ -83,9 +81,7 @@ fn end() -> End {
     return End{ hs_read: "", hs_write: "", ap_read: "", ap_write: "", suite: Suite.Aes128Gcm, complete: false }
 }
 
-fn keep(level: Level, data: string) -> string {
-    return data
-}
+fn keep(level: Level, data: string) -> string => data
 
 // Moves what each end sends to the other until neither has more, the
 // server's flights through tamper first. An Error is the first feed
@@ -367,9 +363,7 @@ fn bad_signature(level: Level, data: string) -> string {
 }
 
 // The server's flight at the Initial level, where it does not belong.
-fn wrong_level(level: Level, data: string) -> string {
-    return data
-}
+fn wrong_level(level: Level, data: string) -> string => data
 
 @test fn what_a_peer_sends_wrong_is_refused_with_its_alert() {
     let p = pki(p256_key(), "www.example.test", 30)

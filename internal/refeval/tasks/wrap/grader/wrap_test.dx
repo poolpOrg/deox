@@ -1,6 +1,6 @@
 import "strings"
 
-fn show(text: string, width: int) -> string { return strings.join(wrap(text, width), "|") }
+fn show(text: string, width: int) -> string => strings.join(wrap(text, width), "|")
 
 @test fn fills() {
     let t = "the quick brown fox jumps over the lazy dog"

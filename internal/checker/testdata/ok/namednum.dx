@@ -2,20 +2,14 @@
 // through them, as they do for a named string.
 type Mod3 = int
 
-fn (a: Mod3) equals(b: Mod3) -> bool {
-    return a as int % 3 == b as int % 3
-}
+fn (a: Mod3) equals(b: Mod3) -> bool => a as int % 3 == b as int % 3
 
-fn (a: Mod3) hash() -> u64 {
-    return (a as int % 3) as u64
-}
+fn (a: Mod3) hash() -> u64 => (a as int % 3) as u64
 
 // Ordered backwards, so that the method is seen to decide.
 type Desc = u8
 
-fn (a: Desc) compare(b: Desc) -> int {
-    return b as u8 as int - a as u8 as int
-}
+fn (a: Desc) compare(b: Desc) -> int => b as u8 as int - a as u8 as int
 
 // Without a method the number itself is compared.
 type Plain = i32
@@ -25,9 +19,7 @@ struct Cell {
     tag: string
 }
 
-fn same[T: equatable](a: T, b: T) -> bool {
-    return a == b
-}
+fn same[T: equatable](a: T, b: T) -> bool => a == b
 
 fn least[T: ordered + copyable](a: T, b: T) -> T {
     if a < b { return a.copy() }

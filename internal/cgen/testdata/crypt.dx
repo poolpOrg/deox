@@ -106,9 +106,7 @@ fn run_aead(alg: string, op: string, key: string, nonce: string, aad: string, da
 }
 
 // The sizes of the pieces a streaming form is fed.
-fn next_step(step: int) -> int {
-    return step * 7 % 131 + 1
-}
+fn next_step(step: int) -> int => step * 7 % 131 + 1
 
 fn run_chacha20(x: bool, key: string, nonce: string, counter: string, data: string) -> Result[string, string] {
     let first = strings.parse_int_base(hex.encode(counter), 16) or return Err("the counter is not a number")

@@ -12,34 +12,22 @@ struct Vec2 {
     y: f64
 }
 
-fn (a: Vec2) add(b: Vec2) -> Vec2 {
-    return Vec2{ x: a.x + b.x, y: a.y + b.y }
-}
+fn (a: Vec2) add(b: Vec2) -> Vec2 => Vec2{ x: a.x + b.x, y: a.y + b.y }
 
-fn (a: Vec2) sub(b: Vec2) -> Vec2 {
-    return Vec2{ x: a.x - b.x, y: a.y - b.y }
-}
+fn (a: Vec2) sub(b: Vec2) -> Vec2 => Vec2{ x: a.x - b.x, y: a.y - b.y }
 
-fn (a: Vec2) mul(k: f64) -> Vec2 {
-    return Vec2{ x: a.x * k, y: a.y * k }
-}
+fn (a: Vec2) mul(k: f64) -> Vec2 => Vec2{ x: a.x * k, y: a.y * k }
 
-fn (a: Vec2) dot(b: Vec2) -> f64 {
-    return a.x * b.x + a.y * b.y
-}
+fn (a: Vec2) dot(b: Vec2) -> f64 => a.x * b.x + a.y * b.y
 
-fn (a: Vec2) norm() -> f64 {
-    return math.sqrt(a.dot(a))
-}
+fn (a: Vec2) norm() -> f64 => math.sqrt(a.dot(a))
 
 fn gravity(r: Vec2) -> Vec2 {
     let d = r.norm()
     return r.mul(-gm / (d * d * d))
 }
 
-fn energy(r: Vec2, v: Vec2) -> f64 {
-    return 0.5 * v.dot(v) - gm / r.norm()
-}
+fn energy(r: Vec2, v: Vec2) -> f64 => 0.5 * v.dot(v) - gm / r.norm()
 
 fn step(r: Vec2, v: Vec2, dt: f64) -> (Vec2, Vec2) {
     let a = gravity(r)

@@ -31,9 +31,7 @@ import "time"
 pub struct Network { }
 
 /// The network the test runs against.
-pub fn network() -> Network {
-    return Network{}
-}
+pub fn network() -> Network => Network{}
 
 /// Every delivery from here on, a connection's, a write's or a
 /// datagram's, takes a latency the seed draws between min and max,
@@ -70,15 +68,11 @@ pub fn (n: Network) faults(f: NetFaults) {
 /// until heal: connections, their bytes and datagrams. A dial across
 /// the partition waits for it to heal, or for its stop channel. A host
 /// is a name ("a") or an IPv4 address.
-pub fn (n: Network) partition(a: string, b: string) {
-    set_partition(a, b)
-}
+pub fn (n: Network) partition(a: string, b: string) => set_partition(a, b)
 
 /// Ends every partition: what they held back is delivered now, in the
 /// order it was sent.
-pub fn (n: Network) heal() {
-    heal_all()
-}
+pub fn (n: Network) heal() => heal_all()
 
 /// Runs f as host name, and every task f starts, which start as it in
 /// turn: a dial from them comes from name, a listener on every

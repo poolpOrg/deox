@@ -36,7 +36,7 @@ fn both_ways(data: string, at: int) -> ([8]u64, [8]u64)? {
     let data = sb
     let lens: [9]int = [0, 63, 64, 65, 127, 128, 200, 1024, 1100]
     for len in lens {
-        let s = data[0..len].copy()
+        let s = data[0..len]
         for at in 0..4 as int {
             if at > len { continue }
             if let Some((fast, slow)) = both_ways(s, at) {

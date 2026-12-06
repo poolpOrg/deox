@@ -2,17 +2,11 @@
 // cgen's TestCpuProven, as a test file of std/internal/cpu for
 // linux/arm64: direct, half and other do; the rest do not.
 
-@cpu("aes") fn kernel(s: Simd[u8, 16]) -> Simd[u8, 16] {
-    return aesmc(aese(s, s))
-}
+@cpu("aes") fn kernel(s: Simd[u8, 16]) -> Simd[u8, 16] => aesmc(aese(s, s))
 
-@cpu("aes", "sha2") fn wide(s: Simd[u8, 16]) -> Simd[u8, 16] {
-    return kernel(s)
-}
+@cpu("aes", "sha2") fn wide(s: Simd[u8, 16]) -> Simd[u8, 16] => kernel(s)
 
-fn direct(s: Simd[u8, 16]) -> Simd[u8, 16] {
-    return kernel(s)
-}
+fn direct(s: Simd[u8, 16]) -> Simd[u8, 16] => kernel(s)
 
 fn proven(s: Simd[u8, 16]) -> Simd[u8, 16] {
     if aes() && sha2() {

@@ -32,7 +32,7 @@ enum Token {
 
 type Port = u16
 
-fn add(a: int, b: int) -> int { return a + b }
+fn add(a: int, b: int) -> int => a + b
 
 fn swap(a: mut int, b: mut int) {
     let t = a
@@ -59,7 +59,7 @@ fn find(xs: []int, want: int) -> Option[int] {
     return None
 }
 
-fn apply(f: fn(int) -> int, x: int) -> int { return f(x) }
+fn apply(f: fn(int) -> int, x: int) -> int => f(x)
 
 fn describe(t: Token) -> string {
     return match t {

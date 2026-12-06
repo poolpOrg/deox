@@ -136,15 +136,15 @@ pub fn (d: Binomial) quantile_sf(q: f64) -> int {
 }
 
 /// The mean.
-pub fn (d: Binomial) mean() -> f64 { return d.n as f64 * d.p }
+pub fn (d: Binomial) mean() -> f64 => d.n as f64 * d.p
 
 /// The variance.
-pub fn (d: Binomial) variance() -> f64 { return d.n as f64 * d.p * (1.0 - d.p) }
+pub fn (d: Binomial) variance() -> f64 => d.n as f64 * d.p * (1.0 - d.p)
 
 /// A sample: by inversion when n·min(p, 1 − p) is below 30, and above
 /// by Devroye's recursion on the order statistics, whose median is a
 /// beta variate and which halves n at each step.
-pub fn (d: Binomial) sample(r: mut random.Rng) -> int { return binomial_sample(&r, d.n, d.p) }
+pub fn (d: Binomial) sample(r: mut random.Rng) -> int => binomial_sample(&r, d.n, d.p)
 
 /// n samples, drawn with r.
 pub fn (d: Binomial) samples(r: mut random.Rng, n: int) -> List[int] {
@@ -260,10 +260,10 @@ pub fn (d: Poisson) quantile_sf(q: f64) -> int {
 }
 
 /// The mean.
-pub fn (d: Poisson) mean() -> f64 { return d.lambda }
+pub fn (d: Poisson) mean() -> f64 => d.lambda
 
 /// The variance.
-pub fn (d: Poisson) variance() -> f64 { return d.lambda }
+pub fn (d: Poisson) variance() -> f64 => d.lambda
 
 /// A sample: by multiplying uniforms for λ below 10, and by Hörmann's
 /// transformed rejection (PTRS) above, as NumPy's Generator does.

@@ -259,9 +259,7 @@ fn check_twice(hs: []time.Day, lines: []int) -> Result[(), CalendarError] {
 }
 
 /// The calendar's name.
-pub fn (c: Calendar) name() -> string {
-    return c.name.copy()
-}
+pub fn (c: Calendar) name() -> string => c.name.copy()
 
 /// The weekdays that are not business days, Sunday being 0, in order.
 pub fn (c: Calendar) weekend() -> List[int] {
@@ -273,20 +271,14 @@ pub fn (c: Calendar) weekend() -> List[int] {
 }
 
 /// The first day the calendar covers.
-pub fn (c: Calendar) first() -> time.Day {
-    return c.first
-}
+pub fn (c: Calendar) first() -> time.Day => c.first
 
 /// The last day the calendar covers.
-pub fn (c: Calendar) last() -> time.Day {
-    return c.last
-}
+pub fn (c: Calendar) last() -> time.Day => c.last
 
 /// Whether the calendar knows the holidays of d: whether d is within
 /// first()..last(), both included.
-pub fn (c: Calendar) covers(d: time.Day) -> bool {
-    return d >= c.first && d <= c.last
-}
+pub fn (c: Calendar) covers(d: time.Day) -> bool => d >= c.first && d <= c.last
 
 /// Whether d is a business day: not a weekend day and not a holiday.
 /// OutOfRange when the calendar does not cover d.

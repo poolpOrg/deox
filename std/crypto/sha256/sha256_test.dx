@@ -21,8 +21,8 @@ struct Variant {
 
 fn variants() -> [2]Variant {
     return [
-        Variant{ name: "SHA-256", fresh: new, size: 32, fips: fips256.copy(), every: every256.copy(), big: big256.copy() },
-        Variant{ name: "SHA-224", fresh: new224, size: 28, fips: fips224.copy(), every: every224.copy(), big: big224.copy() },
+        Variant{ name: "SHA-256", fresh: new, size: 32, fips: fips256, every: every256, big: big256 },
+        Variant{ name: "SHA-224", fresh: new224, size: 28, fips: fips224, every: every224, big: big224 },
     ]
 }
 
@@ -65,7 +65,7 @@ fn digest(v: Variant, data: string) -> string {
     assert(hex_sum("abc") == fips256[1] && hex_sum224("abc") == fips224[1], "the one-shot functions")
     assert(sum("abc").len() == digest_size && sum224("abc").len() == digest_size224, "raw digest sizes")
     assert(hash.digest_size() == 32 && hash224.digest_size() == 28 && hash.block_size() == block_size, "the descriptors")
-    let mut h = hash.copy()
+    let mut h = hash
     h.update("abc")
     assert(h.hex_sum() == fips256[1] && hash.hex_sum() == fips256[0], "a descriptor is a fresh hasher")
 }
@@ -154,7 +154,7 @@ fn check_lengths(v: Variant, known: []Known, data: string) {
             step = step * 3 % 97 + 1
         }
         // A copy goes its own way.
-        let mut fork = h.copy()
+        let mut fork = h
         fork.update("!")
         assert(h.sum() == digest(v, data) && fork.sum() == digest(v, data + "!"), f"{v.name}: a copy is independent")
     }
@@ -197,14 +197,14 @@ fn (c: mut Chunks) read(max: int) -> Result[string, io.Error] {
     if c.pos >= c.data.len() { return Ok("") }
     let mut n = if max < 7 { max } else { 7 }
     if c.pos + n > c.data.len() { n = c.data.len() - c.pos }
-    let out = c.data[c.pos..c.pos + n].copy()
+    let out = c.data[c.pos..c.pos + n]
     c.pos += n
     return Ok(out)
 }
 
 @test fn a_reader_copied_into_the_hasher() -> ()! {
     let text = strings.repeat("The quick brown fox jumps over the lazy dog. ", 50)
-    let mut src = Chunks{ data: text.copy(), pos: 0 }
+    let mut src = Chunks{ data: text, pos: 0 }
     let mut w = new()
     let n = io.copy(&w, &src)?
     assert(n == text.len() && w.hex_sum() == hex_sum(text), "a Reader copied into the hasher")

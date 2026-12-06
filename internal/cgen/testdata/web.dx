@@ -54,9 +54,7 @@ fn serve() -> Result[(), Error] {
     return Ok(())
 }
 
-fn check(name: string, cond: bool) {
-    print(if cond { "ok " + name } else { "FAIL " + name })
-}
+fn check(name: string, cond: bool) => print(if cond { "ok " + name } else { "FAIL " + name })
 
 fn show(m: websocket.Message) -> string {
     return match m {

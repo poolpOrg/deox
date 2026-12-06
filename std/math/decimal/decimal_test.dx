@@ -4,9 +4,7 @@
 // operations with a running python3 and runs the General Decimal
 // Arithmetic test suite.
 
-fn d(s: string) -> Decimal {
-    return parse(s) or panic(f"not a number: {s}")
-}
+fn d(s: string) -> Decimal => parse(s) or panic(f"not a number: {s}")
 
 fn show(r: Decimal!) -> string {
     return match r {

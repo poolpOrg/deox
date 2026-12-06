@@ -55,9 +55,7 @@ fn text_of(m: Message) -> string {
     }
 }
 
-fn kind(e: Error) -> string {
-    return e.message()
-}
+fn kind(e: Error) -> string => e.message()
 
 // ---------------------------------------------------------------------------
 // End to end

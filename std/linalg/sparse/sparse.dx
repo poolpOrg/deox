@@ -93,14 +93,10 @@ pub fn (b: mut Coo[T]) push(i: int, j: int, v: T) {
 }
 
 /// The number of triplets pushed.
-pub fn (b: Coo[T]) len() -> int {
-    return b.vs.len()
-}
+pub fn (b: Coo[T]) len() -> int => b.vs.len()
 
 /// The rows and the columns.
-pub fn (b: Coo[T]) shape() -> (int, int) {
-    return (b.rows, b.cols)
-}
+pub fn (b: Coo[T]) shape() -> (int, int) => (b.rows, b.cols)
 
 /// The matrix by rows, each row's repeats added in the order they were
 /// pushed.
@@ -119,30 +115,20 @@ pub fn (b: Coo[T]) to_csc() -> Csc[T] {
 // --- Csr ------------------------------------------------------------
 
 /// The rows and the columns.
-pub fn (a: Csr[T]) shape() -> (int, int) {
-    return (a.rows, a.cols)
-}
+pub fn (a: Csr[T]) shape() -> (int, int) => (a.rows, a.cols)
 
 /// The number of elements stored, explicit zeros included.
-pub fn (a: Csr[T]) nnz() -> int {
-    return a.val.len()
-}
+pub fn (a: Csr[T]) nnz() -> int => a.val.len()
 
 /// Where each row starts in indices() and values(), and after the last
 /// row the number of elements.
-pub fn (a: Csr[T]) indptr() -> borrow []int {
-    return a.ptr[..]
-}
+pub fn (a: Csr[T]) indptr() -> borrow []int => a.ptr[..]
 
 /// The column of each element, row after row, sorted within a row.
-pub fn (a: Csr[T]) indices() -> borrow []u32 {
-    return a.idx[..]
-}
+pub fn (a: Csr[T]) indices() -> borrow []u32 => a.idx[..]
 
 /// The elements, row after row.
-pub fn (a: Csr[T]) values() -> borrow []T {
-    return a.val[..]
-}
+pub fn (a: Csr[T]) values() -> borrow []T => a.val[..]
 
 /// The element at row i and column j, zero if none is stored. Panics
 /// outside the matrix.
@@ -154,14 +140,10 @@ pub fn (a: Csr[T]) get(i: int, j: int) -> T {
 }
 
 /// The number of rows: the size of a square matrix, as an Operator.
-pub fn (a: Csr[T]) n() -> int {
-    return a.rows
-}
+pub fn (a: Csr[T]) n() -> int => a.rows
 
 /// y = A x, matvec_into's: a Csr is an Operator.
-pub fn (a: Csr[T]) apply(x: []T, y: mut []T) {
-    a.matvec_into(x, &y)
-}
+pub fn (a: Csr[T]) apply(x: []T, y: mut []T) => a.matvec_into(x, &y)
 
 /// A x, for x of cols elements: each row's products summed in index
 /// order. Panics on another length.
@@ -287,31 +269,21 @@ pub fn (a: Csr[T]) matmul_dense(d: tensor.Tensor[T]) -> tensor.Tensor[T] {
 // --- Csc ------------------------------------------------------------
 
 /// The rows and the columns.
-pub fn (a: Csc[T]) shape() -> (int, int) {
-    return (a.rows, a.cols)
-}
+pub fn (a: Csc[T]) shape() -> (int, int) => (a.rows, a.cols)
 
 /// The number of elements stored, explicit zeros included.
-pub fn (a: Csc[T]) nnz() -> int {
-    return a.val.len()
-}
+pub fn (a: Csc[T]) nnz() -> int => a.val.len()
 
 /// Where each column starts in indices() and values(), and after the
 /// last column the number of elements.
-pub fn (a: Csc[T]) indptr() -> borrow []int {
-    return a.ptr[..]
-}
+pub fn (a: Csc[T]) indptr() -> borrow []int => a.ptr[..]
 
 /// The row of each element, column after column, sorted within a
 /// column.
-pub fn (a: Csc[T]) indices() -> borrow []u32 {
-    return a.idx[..]
-}
+pub fn (a: Csc[T]) indices() -> borrow []u32 => a.idx[..]
 
 /// The elements, column after column.
-pub fn (a: Csc[T]) values() -> borrow []T {
-    return a.val[..]
-}
+pub fn (a: Csc[T]) values() -> borrow []T => a.val[..]
 
 /// The element at row i and column j, zero if none is stored. Panics
 /// outside the matrix.
@@ -353,9 +325,7 @@ pub fn (a: Csc[T]) to_csr() -> Csr[T] {
 }
 
 /// The matrix as a dense tensor of [rows, cols].
-pub fn (a: Csc[T]) to_dense() -> tensor.Tensor[T] {
-    return a.to_csr().to_dense()
-}
+pub fn (a: Csc[T]) to_dense() -> tensor.Tensor[T] => a.to_csr().to_dense()
 
 // --- The work -------------------------------------------------------
 

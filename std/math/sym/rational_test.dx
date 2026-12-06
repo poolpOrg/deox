@@ -20,7 +20,7 @@ import "strings"
     assert(bad == 0, f"{bad} of {rational_cases.len()} expansions differ from SymPy's")
 }
 
-fn rp(s: string) -> Expr { return parse(s) or panic(f"parse {s}") }
+fn rp(s: string) -> Expr => parse(s) or panic(f"parse {s}")
 
 @test fn rational_functions() {
     // SymPy's text where the conventions meet.

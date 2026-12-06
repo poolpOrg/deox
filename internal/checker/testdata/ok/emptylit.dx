@@ -13,18 +13,14 @@ fn join(parts: []string, sep: string) -> string {
     return out
 }
 
-fn count[T](xs: []T) -> int {
-    return xs.len()
-}
+fn count[T](xs: []T) -> int => xs.len()
 
 struct Holder {
     none: [0]u8
     n: int
 }
 
-fn empty() -> [0]string {
-    return []
-}
+fn empty() -> [0]string => []
 
 fn main() {
     let e: [0]int = []

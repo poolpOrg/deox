@@ -47,28 +47,20 @@ pub fn (dk: DecapsulationKey512) encapsulation_key() -> EncapsulationKey512 {
 
 /// The 64-byte seed the key was made from, None for a key read from
 /// its expanded form.
-pub fn (dk: DecapsulationKey512) seed() -> string? {
-    return dk.k.seed()
-}
+pub fn (dk: DecapsulationKey512) seed() -> string? => dk.k.seed()
 
 /// The expanded form of the key, 1632 bytes (FIPS 203 §7.1).
-pub fn (dk: DecapsulationKey512) bytes() -> string {
-    return dk.k.expanded()
-}
+pub fn (dk: DecapsulationKey512) bytes() -> string => dk.k.expanded()
 
 /// The 32-byte secret shared with whoever made the ciphertext ct
 /// against this key's encapsulation key. A ciphertext of the right
 /// length always gives 32 bytes: one that was tampered with gives the
 /// implicit rejection secret, which nobody without this key can
 /// compute. `CiphertextLength` for one of another length.
-pub fn (dk: DecapsulationKey512) decapsulate(ct: string) -> string! {
-    return dk.k.decapsulate(ct)
-}
+pub fn (dk: DecapsulationKey512) decapsulate(ct: string) -> string! => dk.k.decapsulate(ct)
 
 /// The key as 800 bytes, to send.
-pub fn (ek: EncapsulationKey512) bytes() -> string {
-    return ek.k.bytes()
-}
+pub fn (ek: EncapsulationKey512) bytes() -> string => ek.k.bytes()
 
 /// The shared secret and the ciphertext for the 32 bytes m in place of
 /// fresh randomness, in that order: ML-KEM.Encaps_internal (FIPS 203,
@@ -126,28 +118,20 @@ pub fn (dk: DecapsulationKey768) encapsulation_key() -> EncapsulationKey768 {
 
 /// The 64-byte seed the key was made from, None for a key read from
 /// its expanded form.
-pub fn (dk: DecapsulationKey768) seed() -> string? {
-    return dk.k.seed()
-}
+pub fn (dk: DecapsulationKey768) seed() -> string? => dk.k.seed()
 
 /// The expanded form of the key, 2400 bytes (FIPS 203 §7.1).
-pub fn (dk: DecapsulationKey768) bytes() -> string {
-    return dk.k.expanded()
-}
+pub fn (dk: DecapsulationKey768) bytes() -> string => dk.k.expanded()
 
 /// The 32-byte secret shared with whoever made the ciphertext ct
 /// against this key's encapsulation key. A ciphertext of the right
 /// length always gives 32 bytes: one that was tampered with gives the
 /// implicit rejection secret, which nobody without this key can
 /// compute. `CiphertextLength` for one of another length.
-pub fn (dk: DecapsulationKey768) decapsulate(ct: string) -> string! {
-    return dk.k.decapsulate(ct)
-}
+pub fn (dk: DecapsulationKey768) decapsulate(ct: string) -> string! => dk.k.decapsulate(ct)
 
 /// The key as 1184 bytes, to send.
-pub fn (ek: EncapsulationKey768) bytes() -> string {
-    return ek.k.bytes()
-}
+pub fn (ek: EncapsulationKey768) bytes() -> string => ek.k.bytes()
 
 /// The shared secret and the ciphertext for the 32 bytes m in place of
 /// fresh randomness, in that order: ML-KEM.Encaps_internal (FIPS 203,
@@ -205,28 +189,20 @@ pub fn (dk: DecapsulationKey1024) encapsulation_key() -> EncapsulationKey1024 {
 
 /// The 64-byte seed the key was made from, None for a key read from
 /// its expanded form.
-pub fn (dk: DecapsulationKey1024) seed() -> string? {
-    return dk.k.seed()
-}
+pub fn (dk: DecapsulationKey1024) seed() -> string? => dk.k.seed()
 
 /// The expanded form of the key, 3168 bytes (FIPS 203 §7.1).
-pub fn (dk: DecapsulationKey1024) bytes() -> string {
-    return dk.k.expanded()
-}
+pub fn (dk: DecapsulationKey1024) bytes() -> string => dk.k.expanded()
 
 /// The 32-byte secret shared with whoever made the ciphertext ct
 /// against this key's encapsulation key. A ciphertext of the right
 /// length always gives 32 bytes: one that was tampered with gives the
 /// implicit rejection secret, which nobody without this key can
 /// compute. `CiphertextLength` for one of another length.
-pub fn (dk: DecapsulationKey1024) decapsulate(ct: string) -> string! {
-    return dk.k.decapsulate(ct)
-}
+pub fn (dk: DecapsulationKey1024) decapsulate(ct: string) -> string! => dk.k.decapsulate(ct)
 
 /// The key as 1568 bytes, to send.
-pub fn (ek: EncapsulationKey1024) bytes() -> string {
-    return ek.k.bytes()
-}
+pub fn (ek: EncapsulationKey1024) bytes() -> string => ek.k.bytes()
 
 /// The shared secret and the ciphertext for the 32 bytes m in place of
 /// fresh randomness, in that order: ML-KEM.Encaps_internal (FIPS 203,

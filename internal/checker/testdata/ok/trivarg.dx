@@ -33,21 +33,21 @@ fn setb(b: mut Big) -> int {
     return 7
 }
 
-fn first(p: P, n: int) -> int { return p.x * 1000 + n }
+fn first(p: P, n: int) -> int => p.x * 1000 + n
 
-fn first_own(p: own P, n: int) -> int { return p.x * 1000 + n }
+fn first_own(p: own P, n: int) -> int => p.x * 1000 + n
 
-fn pair(t: (int, int), n: int) -> int { return t.0 * 1000 + n }
+fn pair(t: (int, int), n: int) -> int => t.0 * 1000 + n
 
-fn head(a: [4]int, n: int) -> int { return a[0] * 1000 + n }
+fn head(a: [4]int, n: int) -> int => a[0] * 1000 + n
 
-fn num(k: int, n: int) -> int { return k * 1000 + n }
+fn num(k: int, n: int) -> int => k * 1000 + n
 
-fn both(p: P, q: P) -> int { return p.x * 1000 + q.x }
+fn both(p: P, q: P) -> int => p.x * 1000 + q.x
 
-fn (p: P) plus(n: int) -> int { return p.x * 1000 + n }
+fn (p: P) plus(n: int) -> int => p.x * 1000 + n
 
-fn (p: own P) doubled() -> P { return P{ x: p.x * 2, y: p.y * 2 } }
+fn (p: own P) doubled() -> P => P{ x: p.x * 2, y: p.y * 2 }
 
 fn main() {
     let mut p = P{ x: 1, y: 2 }

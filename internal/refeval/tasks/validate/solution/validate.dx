@@ -2,7 +2,7 @@ import "task"
 
 struct Negative { n: int }
 
-fn (e: Negative) message() -> string { return f"negative: {e.n}" }
+fn (e: Negative) message() -> string => f"negative: {e.n}"
 
 pub fn check(n: int) -> Result[int, Error] {
     if n < 0 { return Err(Negative{ n: n }) }

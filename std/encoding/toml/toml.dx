@@ -79,14 +79,10 @@ pub fn (t: Table) get(key: string) -> borrow Value? {
 }
 
 /// The number of keys.
-pub fn (t: Table) len() -> int {
-    return t.names.len()
-}
+pub fn (t: Table) len() -> int => t.names.len()
 
 /// The keys, in order.
-pub fn (t: Table) keys() -> List[string] {
-    return t.names.copy()
-}
+pub fn (t: Table) keys() -> List[string] => t.names.copy()
 
 /// The line of the document that defines key, from 1; 0 when the table
 /// was not parsed or has no such key.
@@ -374,17 +370,13 @@ fn to_value(nodes: List[Node], i: int) -> Value {
 // ---------------------------------------------------------------------
 // Lexical pieces
 
-fn is_ws(b: u8) -> bool {
-    return b == ' ' || b == '\t'
-}
+fn is_ws(b: u8) -> bool => b == ' ' || b == '\t'
 
 fn skip_ws(s: string, pos: mut int) {
     while pos < s.len() && is_ws(s[pos]) { pos += 1 }
 }
 
-fn is_digit(b: u8) -> bool {
-    return b >= '0' && b <= '9'
-}
+fn is_digit(b: u8) -> bool => b >= '0' && b <= '9'
 
 fn is_bare(b: u8) -> bool {
     return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || is_digit(b) || b == '_' || b == '-'
@@ -393,9 +385,7 @@ fn is_bare(b: u8) -> bool {
 // A control character that TOML allows nowhere but as a tab: U+0000 to
 // U+001F and U+007F, the tab, the line feed and the carriage return
 // being each handled where they may appear.
-fn is_control(b: u8) -> bool {
-    return (b < 0x20 && b != '\t') || b == 0x7F
-}
+fn is_control(b: u8) -> bool => (b < 0x20 && b != '\t') || b == 0x7F
 
 // A newline at pos, LF or CRLF: its length, or 0.
 fn newline_at(s: string, pos: int) -> int {

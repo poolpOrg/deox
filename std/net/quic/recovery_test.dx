@@ -23,9 +23,7 @@ fn (r: mut Prng) next() -> u64 {
 }
 
 // A number below n.
-fn (r: mut Prng) below(n: u64) -> u64 {
-    return r.next() % n
-}
+fn (r: mut Prng) below(n: u64) -> u64 => r.next() % n
 
 // A datagram on its way, and when it arrives.
 struct Hop {

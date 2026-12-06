@@ -46,9 +46,7 @@ pub fn (e: Error) message() -> string {
 }
 
 /// The most bytes `expand` gives over the hash h: 255 digests.
-pub fn max_output[H: hash.Hash + copyable](h: H) -> int {
-    return 255 * h.digest_size()
-}
+pub fn max_output[H: hash.Hash + copyable](h: H) -> int => 255 * h.digest_size()
 
 /// The first step: a pseudorandom key, as long as the digest of h,
 /// from input keying material and an optional salt. An empty salt

@@ -58,9 +58,7 @@ pub struct Lu {
 
 /// The LU of a, square, with the columns in AMD order and a
 /// pivot threshold of 0.1. Panics on a matrix that is not square.
-pub fn lu(a: Csc[f64]) -> Lu! {
-    return lu_with(a, Ordering.Amd, 0.1)
-}
+pub fn lu(a: Csc[f64]) -> Lu! => lu_with(a, Ordering.Amd, 0.1)
 
 /// The LU of a with the given ordering and pivot threshold, from 0 to
 /// 1: the diagonal is the pivot while its magnitude is at least
@@ -89,20 +87,14 @@ pub fn lu_with(a: Csc[f64], ordering: Ordering, threshold: f64) -> Lu! {
 }
 
 /// The size of the matrix.
-pub fn (f: Lu) n() -> int {
-    return f.n
-}
+pub fn (f: Lu) n() -> int => f.n
 
 /// The elements of L and of U, their diagonals included, as SciPy's
 /// L.nnz + U.nnz: the fill.
-pub fn (f: Lu) nnz() -> int {
-    return f.lx.len() + f.ux.len()
-}
+pub fn (f: Lu) nnz() -> int => f.lx.len() + f.ux.len()
 
 /// The columns' order: ordering()[k] is the column of A factored k-th.
-pub fn (f: Lu) ordering() -> borrow []int {
-    return f.q[..]
-}
+pub fn (f: Lu) ordering() -> borrow []int => f.q[..]
 
 /// x with A x = b. Panics on a b of another length.
 pub fn (f: Lu) solve(b: []f64) -> List[f64] {

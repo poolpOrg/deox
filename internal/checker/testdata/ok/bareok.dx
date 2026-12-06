@@ -24,6 +24,4 @@ fn main() {
     discard boxed()
 }
 
-fn boxed() -> Result[(), Error] {
-    return Ok
-}
+fn boxed() -> Result[(), Error] => Ok

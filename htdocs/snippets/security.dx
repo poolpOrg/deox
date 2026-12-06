@@ -13,9 +13,7 @@ struct Config {
 
 // There is no null: a port that may be missing is an Option, and the
 // code says what happens when it is.
-fn port_of(c: Config) -> u16 {
-    return c.port or 8080
-}
+fn port_of(c: Config) -> u16 => c.port or 8080
 
 // Every index is checked, and a check the loop proves is left out.
 fn sum(xs: []u64) -> u64? {

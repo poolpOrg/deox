@@ -20,9 +20,7 @@
 import "encoding/binary"
 
 // The four bytes of s at `at` as a little-endian word.
-fn word(s: string, at: int) -> Secret[u32] {
-    return binary.u32_le(s, at)
-}
+fn word(s: string, at: int) -> Secret[u32] => binary.u32_le(s, at)
 
 /// The twenty rounds over a state in place: ten times the quarter-round
 /// on the four columns and then on the four diagonals. The state is

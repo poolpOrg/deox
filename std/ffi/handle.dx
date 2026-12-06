@@ -85,9 +85,7 @@ pub fn Handle[T].get(p: *c_void) -> ref mut T {
 
 /// The handle a pointer from ptr() is the number of, for the toolkit's
 /// destroy notify, which is given the pointer alone.
-pub fn Handle[T].from_ptr(p: *c_void) -> Handle[T] {
-    return Handle[T]{ id: address[c_void](p) as u64 }
-}
+pub fn Handle[T].from_ptr(p: *c_void) -> Handle[T] => Handle[T]{ id: address[c_void](p) as u64 }
 
 /// Lets the value go: C must not call back with the pointer after
 /// this. A binding releases it in the toolkit's destroy notify.

@@ -5,9 +5,7 @@ fn want(got: string, expected: string, what: string) {
     assert(got == expected, f"{what}: got {got}, want {expected}")
 }
 
-fn clean_is(p: string, expected: string) {
-    want(clean(p), expected, f"clean({p})")
-}
+fn clean_is(p: string, expected: string) => want(clean(p), expected, f"clean({p})")
 
 @test fn clean_relative_and_rooted() {
     // Already clean.
@@ -122,9 +120,7 @@ fn abs_is(p: string, expected: bool) {
     abs_is("1:\\x", false)
 }
 
-fn volume_is(p: string, expected: string) {
-    want(volume(p), expected, f"volume({p})")
-}
+fn volume_is(p: string, expected: string) => want(volume(p), expected, f"volume({p})")
 
 @test fn volumes() {
     volume_is(r"c:/foo/bar", r"c:")
@@ -172,9 +168,7 @@ fn volume_is(p: string, expected: string) {
     volume_is(r"\??\x", r"\??\x")
 }
 
-fn join_is(a: string, b: string, expected: string) {
-    want(join(a, b), expected, f"join({a}, {b})")
-}
+fn join_is(a: string, b: string, expected: string) => want(join(a, b), expected, f"join({a}, {b})")
 
 @test fn joins_two() {
     join_is("", "", "")
@@ -227,9 +221,7 @@ fn join_all_is(elems: []string, expected: string) {
     join_all_is(["", "", "a"], "a")
 }
 
-fn base_is(p: string, expected: string) {
-    want(base(p), expected, f"base({p})")
-}
+fn base_is(p: string, expected: string) => want(base(p), expected, f"base({p})")
 
 @test fn bases() {
     base_is("", ".")
@@ -253,9 +245,7 @@ fn base_is(p: string, expected: string) {
     base_is(r"\\host\share\a\b", r"b")
 }
 
-fn dir_is(p: string, expected: string) {
-    want(dir(p), expected, f"dir({p})")
-}
+fn dir_is(p: string, expected: string) => want(dir(p), expected, f"dir({p})")
 
 @test fn dirs() {
     dir_is("", ".")

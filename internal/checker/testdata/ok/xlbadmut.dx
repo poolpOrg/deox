@@ -10,7 +10,7 @@ struct M {
     a: Noisy
 }
 
-fn noisy(n: int) -> Noisy { return Noisy{ name: f"fresh-noisy-value-{n}" } }
+fn noisy(n: int) -> Noisy => Noisy{ name: f"fresh-noisy-value-{n}" }
 
 fn set_keep(x: mut Noisy, k: ref mut M) {
     print("called")

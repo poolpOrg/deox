@@ -18,7 +18,7 @@ fn raw(h: string) -> string {
 // old k.
 @test fn rfc7748_iterated() -> ()! {
     let mut k = raw(strings.split(rfc_vectors[2], " ")[0])
-    let mut u = k.copy()
+    let mut u = k
     for _ in 0..1000 {
         let next = shared(k, u)?
         u = k

@@ -14,7 +14,7 @@ import "math/bigint"
 import "math/poly"
 import "math/rational"
 
-fn index_of(gens: []Expr, g: Expr) -> int? { return find(gens, g) }
+fn index_of(gens: []Expr, g: Expr) -> int? => find(gens, g)
 
 /// The generators of e, in the order they are met.
 fn collect_gens(e: Expr, gens: mut List[Expr]) {
@@ -38,7 +38,7 @@ fn collect_gens(e: Expr, gens: mut List[Expr]) {
     if index_of(gens[..], b).is_none() { gens.push(b) }
 }
 
-fn one(n: int) -> poly.MPoly { return poly.mconst(n, q(1)) }
+fn one(n: int) -> poly.MPoly => poly.mconst(n, q(1))
 
 /// e as P/Q in the generators.
 fn to_rat(e: Expr, gens: []Expr) -> (poly.MPoly, poly.MPoly) {
@@ -114,8 +114,8 @@ fn normalize(p: poly.MPoly, d: poly.MPoly) -> (poly.MPoly, poly.MPoly) {
     let dp = d.primitive()
     // p/d = (cp/cd) pp/dp, and cp/cd = a/b in lowest terms.
     let r = cp / cd
-    let a = rational.from_bigint(r.num().copy())
-    let b = rational.from_bigint(r.den().copy())
+    let a = rational.from_bigint(r.num())
+    let b = rational.from_bigint(r.den())
     let mut np = pp.scale(a)
     let mut nd = dp.scale(b)
     if nd.lead().sign() < 0 {
@@ -145,7 +145,7 @@ fn rat_of(e: Expr) -> (List[Expr], poly.MPoly, poly.MPoly) {
 /// x + 1, 1/x + 1/y is (x + y)/(x*y). A function's argument is left
 /// as it is.
 pub fn cancel(e: Expr) -> Expr {
-    if is_num(e) { return e.copy() }
+    if is_num(e) { return e }
     let (gens, p, d) = rat_of(e)
     let g = poly.mgcd(p, d)
     let (np, nd) = normalize(p.divide(g) or panic("unreachable"), d.divide(g) or panic("unreachable"))
@@ -155,7 +155,7 @@ pub fn cancel(e: Expr) -> Expr {
 /// e as one fraction over the lcm of its denominators, not cancelled:
 /// x/(x + 1) + 1/x is (x**2 + x + 1)/(x**2 + x).
 pub fn together(e: Expr) -> Expr {
-    if is_num(e) { return e.copy() }
+    if is_num(e) { return e }
     let (gens, p, d) = rat_of(e)
     let (np, nd) = normalize(p, d)
     return quotient(np, nd, gens[..])
@@ -172,7 +172,7 @@ fn x_power(t: Expr, x: Expr) -> (Expr, Expr) {
         } else if is_pow(f) && parts(f)[0] == x && is_number(parts(f)[1]) {
             k = add2(k, parts(f)[1])
         } else {
-            rest.push(f.copy())
+            rest.push(f)
         }
     }
     let r = if rest.len() == 0 { numi(1) } else { make_mul(rest[..]) }
@@ -183,7 +183,7 @@ fn x_power(t: Expr, x: Expr) -> (Expr, Expr) {
 /// x**2*(a + b) + c. e is not expanded first.
 pub fn collect(e: Expr, x: Expr) -> Expr {
     let mut ts = [Expr][]
-    if is_add(e) { ts = parts(e) } else { ts.push(e.copy()) }
+    if is_add(e) { ts = parts(e) } else { ts.push(e) }
     let mut ks = [Expr][]
     let mut cs = [List[Expr]][]
     for t in ts {
@@ -232,7 +232,7 @@ pub fn simplify(e: Expr) -> Expr {
 /// it multiplies, 2*(x + 1), where the canonical form would distribute
 /// it; -1 still distributes.
 fn keep_coeff(c: rational.Rational, f: Expr) -> Expr {
-    if c == q(1) { return f.copy() }
+    if c == q(1) { return f }
     if is_numi(f, 1) { return num(c) }
     if c == q(-1) { return neg(f) }
     if is_add(f) { return raw_mul(pair(num(c), f)) }
@@ -248,15 +248,15 @@ fn factor_one(p: poly.MPoly) -> (rational.Rational, List[(poly.Poly[bigint.Int],
     let mut l = bigint.one()
     for i in 0..p.len() {
         let (_, c) = p.term(i)
-        let d = c.den().copy()
-        l = l.mul(d.copy()).div_trunc(l.gcd(d))
+        let d = c.den()
+        l = l.mul(d).div_trunc(l.gcd(d))
     }
     let deg = p.degree(0)
     let mut cs = List[bigint.Int].filled((if deg < 0 { 0 } else { deg + 1 }) as int, bigint.zero())
     for i in 0..p.len() {
         let (e, c) = p.term(i)
-        let v = c * rational.from_bigint(l.copy())
-        cs[e[0] as int] = v.num().copy()
+        let v = c * rational.from_bigint(l)
+        cs[e[0] as int] = v.num()
     }
     let f = poly.from_list(cs)
     if f.degree() < 1 { return (rational.from_bigint(f.lead()) / rational.from_bigint(l), [(poly.Poly[bigint.Int], u32)][]) }
@@ -297,7 +297,7 @@ fn sqf_into(f: poly.MPoly, out: mut List[(poly.MPoly, u32)]) {
     while v < n && f.degree(v) <= 0 { v += 1 }
     if v == n { return }
     // The content in the variables other than v, recursively.
-    let mut rest = f.copy()
+    let mut rest = f
     let cont = content_other(f, v)
     if cont.len() > 1 || cont.degree(v) > 0 || cont.constant() != q(1) {
         rest = f.divide(cont) or panic("unreachable")
@@ -328,7 +328,7 @@ fn content_other(f: poly.MPoly, v: int) -> poly.MPoly {
         for i in 0..f.len() {
             let (e, c) = f.term(i)
             if e[v] as int != k { continue }
-            let mut e2 = e.copy()
+            let mut e2 = e
             e2[v] = 0
             ck = ck.add(poly.mterm(c, e2[..]))
         }
@@ -345,7 +345,7 @@ fn merge(out: mut List[(poly.MPoly, u32)], g: poly.MPoly, k: u32) {
             return
         }
     }
-    out.push((g.copy(), k))
+    out.push((g, k))
 }
 
 /// e factored: a rational function in one symbol into irreducible
@@ -356,7 +356,7 @@ fn merge(out: mut List[(poly.MPoly, u32)], g: poly.MPoly, k: u32) {
 /// sum, 2*(x + 1), as SymPy's does, a form the canonical constructors
 /// would distribute.
 pub fn factor(e: Expr) -> Expr {
-    if is_num(e) { return e.copy() }
+    if is_num(e) { return e }
     let (gens, p0, d0) = rat_of(e)
     let g = poly.mgcd(p0, d0)
     let (p, d) = normalize(p0.divide(g) or panic("unreachable"), d0.divide(g) or panic("unreachable"))

@@ -25,7 +25,7 @@ pub fn square_free[T: field + equatable + copyable + formattable](f: Poly[T]) ->
     let mut k: u32 = 1
     while b.degree() > 0 {
         let a = gcd(b, dd)
-        if a.degree() > 0 { out.push((a.copy(), k)) }
+        if a.degree() > 0 { out.push((a, k)) }
         let (nb, _) = div_rem(b, a)
         let (nc, _) = div_rem(dd, a)
         b = nb
@@ -86,7 +86,7 @@ pub fn factor_mod[M: u64](f: Poly[ntheory.Mod[M]]) -> (ntheory.Mod[M], List[(Pol
 // ---------------------------------------------------------------------
 // Over the integers
 
-fn big(x: u64) -> bigint.Int { return bigint.from_u64(x) }
+fn big(x: u64) -> bigint.Int => bigint.from_u64(x)
 
 fn to_q(p: Poly[bigint.Int]) -> Poly[rational.Rational] {
     return p.map(fn(c: bigint.Int) -> rational.Rational { return rational.from_bigint(c) })
@@ -130,7 +130,7 @@ pub fn factor(f: Poly[bigint.Int]) -> (bigint.Int, List[(Poly[bigint.Int], u32)]
     let (c, parts) = square_free_int(f)
     let mut out = [(Poly[bigint.Int], u32)][]
     for (g, k) in parts {
-        for h in factor_square_free(g) { out.push((h.copy(), k)) }
+        for h in factor_square_free(g) { out.push((h, k)) }
     }
     out.sort(fn(a, b) { return zbefore_big(a.0, b.0) })
     return (c, out)
@@ -202,15 +202,15 @@ let zassenhaus_primes: [24]u64 = [
 fn factor_square_free(f: Poly[bigint.Int]) -> List[Poly[bigint.Int]] {
     let mut out = [Poly[bigint.Int]][]
     if f.degree() <= 1 {
-        out.push(f.copy())
+        out.push(f)
         return out
     }
     // x divides f: take it out, as no prime keeps that from mattering.
     if f.cs[0].is_zero() {
         out.push(x[bigint.Int]())
         let mut v = [bigint.Int][]
-        for i in 1..f.cs.len() { v.push(f.cs[i].copy()) }
-        for h in factor_square_free(from_list(v)) { out.push(h.copy()) }
+        for i in 1..f.cs.len() { v.push(f.cs[i]) }
+        for h in factor_square_free(from_list(v)) { out.push(h) }
         return out
     }
     // The prime, among the first few that keep f square-free and its
@@ -224,7 +224,7 @@ fn factor_square_free(f: Poly[bigint.Int]) -> List[Poly[bigint.Int]] {
         let m = zmonic(fp[..], p)
         if zgcd(m[..], zderiv(m[..], p)[..], p).len() != 1 { continue }
         let mut fs = [List[u64]][]
-        for (g, _) in zfactor(m[..], p) { fs.push(g.copy()) }
+        for (g, _) in zfactor(m[..], p) { fs.push(g) }
         if best_p == 0 || fs.len() < best.len() {
             best_p = p
             best = fs
@@ -234,7 +234,7 @@ fn factor_square_free(f: Poly[bigint.Int]) -> List[Poly[bigint.Int]] {
     }
     if best_p == 0 { panic(f"poly: no prime below 100 keeps {f} square-free") }
     if best.len() == 1 {
-        out.push(f.copy())
+        out.push(f)
         return out
     }
     let p = best_p
@@ -242,9 +242,9 @@ fn factor_square_free(f: Poly[bigint.Int]) -> List[Poly[bigint.Int]] {
     // the leading coefficient that each candidate is multiplied by.
     let bound = mignotte(f).mul(f.lead().abs()).shl(1)
     let bp = big(p)
-    let mut pk = bp.copy()
+    let mut pk = bp
     while pk <= bound { pk = pk.mul(bp) }
-    let lifted = hensel(f, best, p, pk.copy())
+    let lifted = hensel(f, best, p, pk)
     return recombine(f, lifted, pk)
 }
 
@@ -312,10 +312,10 @@ fn hensel(f: Poly[bigint.Int], fs: List[List[u64]], p: u64, pk: bigint.Int) -> L
     for i in 0..fs.len() {
         if i < half {
             g0 = zmulp(g0[..], fs[i][..], p)
-            gl.push(fs[i].copy())
+            gl.push(fs[i])
         } else {
             h0 = zmulp(h0[..], fs[i][..], p)
-            hl.push(fs[i].copy())
+            hl.push(fs[i])
         }
     }
     let lc = reduce(constant(f.lead()), p)
@@ -330,21 +330,21 @@ fn hensel(f: Poly[bigint.Int], fs: List[List[u64]], p: u64, pk: bigint.Int) -> L
     let mut t = lift_z(t0[..])
     while m < pk {
         m = m.mul(m)
-        let e = mreduce(f.sub(g.mul(h)), m.copy())
-        let (q, r) = mdivrem(mmul(s, e, m.copy()), h, m.copy())
-        let g2 = mreduce(g.add(t.mul(e)).add(q.mul(g)), m.copy())
-        let h2 = mreduce(h.add(r), m.copy())
-        let b = mreduce(s.mul(g2).add(t.mul(h2)).sub(Poly[bigint.Int].one()), m.copy())
-        let (c, d) = mdivrem(mmul(s, b, m.copy()), h2, m.copy())
-        s = mreduce(s.sub(d), m.copy())
-        t = mreduce(t.sub(t.mul(b)).sub(c.mul(g2)), m.copy())
+        let e = mreduce(f.sub(g.mul(h)), m)
+        let (q, r) = mdivrem(mmul(s, e, m), h, m)
+        let g2 = mreduce(g.add(t.mul(e)).add(q.mul(g)), m)
+        let h2 = mreduce(h.add(r), m)
+        let b = mreduce(s.mul(g2).add(t.mul(h2)).sub(Poly[bigint.Int].one()), m)
+        let (c, d) = mdivrem(mmul(s, b, m), h2, m)
+        s = mreduce(s.sub(d), m)
+        t = mreduce(t.sub(t.mul(b)).sub(c.mul(g2)), m)
         g = g2
         h = h2
     }
-    g = mreduce(g, pk.copy())
-    h = mreduce(h, pk.copy())
-    for u in hensel(g, gl, p, pk.copy()) { out.push(u.copy()) }
-    for u in hensel(h, hl, p, pk.copy()) { out.push(u.copy()) }
+    g = mreduce(g, pk)
+    h = mreduce(h, pk)
+    for u in hensel(g, gl, p, pk) { out.push(u) }
+    for u in hensel(h, hl, p, pk) { out.push(u) }
     return out
 }
 
@@ -363,9 +363,9 @@ fn symmetric(f: Poly[bigint.Int], m: bigint.Int) -> Poly[bigint.Int] {
 /// Zassenhaus' recombination: products of the lifted factors, in
 /// increasing size, times lc(f) and taken to the symmetric range, tried
 /// as factors of f.
-fn recombine(f: Poly[bigint.Int], lifted: own List[Poly[bigint.Int]], pk: bigint.Int) -> List[Poly[bigint.Int]] {
+fn recombine(f: Poly[bigint.Int], lifted: List[Poly[bigint.Int]], pk: bigint.Int) -> List[Poly[bigint.Int]] {
     let mut out = [Poly[bigint.Int]][]
-    let mut rest = f.copy()
+    let mut rest = f
     let mut us = lifted
     let mut size: int = 1
     while 2 * size <= us.len() {
@@ -375,8 +375,8 @@ fn recombine(f: Poly[bigint.Int], lifted: own List[Poly[bigint.Int]], pk: bigint
         while true {
             // The candidate from the subset idx.
             let mut g = constant(rest.lead())
-            for i in idx { g = mreduce(g.mul(us[i]), pk.copy()) }
-            g = primitive_part(symmetric(g, pk.copy()))
+            for i in idx { g = mreduce(g.mul(us[i]), pk) }
+            g = primitive_part(symmetric(g, pk))
             if g.lead().sign() < 0 { g = g.neg() }
             // g is primitive, so it divides rest over the integers when it
             // does over the rationals (Gauss's lemma).
@@ -389,7 +389,7 @@ fn recombine(f: Poly[bigint.Int], lifted: own List[Poly[bigint.Int]], pk: bigint
                 for i in 0..us.len() {
                     let mut taken = false
                     for j in idx { if j == i { taken = true } }
-                    if !taken { kept.push(us[i].copy()) }
+                    if !taken { kept.push(us[i]) }
                 }
                 us = kept
                 found = true

@@ -64,9 +64,7 @@ fn packed() -> websocket.Options {
     return o
 }
 
-fn handle(req: http.Request) -> http.Response {
-    return websocket.upgrade(req, packed(), echo)
-}
+fn handle(req: http.Request) -> http.Response => websocket.upgrade(req, packed(), echo)
 
 fn serve_tls(l: own tls.Listener, ctx: own context.Context) {
     discard https.server().serve_ctx(l, http.fn_handler(handle), ctx)

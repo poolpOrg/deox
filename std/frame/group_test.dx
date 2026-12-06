@@ -30,9 +30,7 @@ fn trades() -> List[Trade] {
     return out
 }
 
-fn trade_frame() -> Frame {
-    return must(from_rows[Trade](trades()))
-}
+fn trade_frame() -> Frame => must(from_rows[Trade](trades()))
 
 fn key(a: string?) -> string {
     return match a {

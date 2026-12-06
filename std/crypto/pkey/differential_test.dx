@@ -44,20 +44,16 @@ let nid_ed25519: ffi.c_int = 1087
 let nid_hkdf: ffi.c_int = 1036
 let ctrl_aead_get_tag: ffi.c_int = 0x10
 
-fn md_of(name: string) -> *EVP_MD {
-    return digest(name) or panic(f"libcrypto has no {name}")
-}
+fn md_of(name: string) -> *EVP_MD => digest(name) or panic(f"libcrypto has no {name}")
 
-fn out_buf(n: int) -> Buf {
-    return buf(n) or panic("out of memory")
-}
+fn out_buf(n: int) -> Buf => buf(n) or panic("out of memory")
 
 // The input cut in two where its first byte says.
 fn halves(data: string) -> (string, string) {
     if data.len() == 0 { return ("", "") }
     let rest = data[1..]
     let n = data[0] as int % (rest.len() + 1)
-    return (rest[..n].copy(), rest[n..].copy())
+    return (rest[..n], rest[n..])
 }
 
 fn differ(what: string, ours: string, theirs: string) {
@@ -192,7 +188,7 @@ fn lib_seal(cipher: *EVP_CIPHER, key: string, nonce: string, msg: string, aad: s
 
 fn sealed(r: Result[string, aead.Error]) -> string {
     return match r {
-        Ok(s)  => s.copy()
+        Ok(s)  => s
         Err(e) => panic(e.message())
     }
 }

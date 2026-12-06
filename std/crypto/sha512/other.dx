@@ -4,10 +4,6 @@
 // (VSHA512RNDS2) have no intrinsic yet.
 @build(arch != "arm64" && arch != "amd64")
 
-fn blocks_fast(st: mut [8]u64, data: string, at: int, n: int) -> bool {
-    return false
-}
+fn blocks_fast(st: mut [8]u64, data: string, at: int, n: int) -> bool => false
 
-fn compress1(st: mut [8]u64, m: [16]u64) {
-    compress(&st, m)
-}
+fn compress1(st: mut [8]u64, m: [16]u64) => compress(&st, m)

@@ -45,7 +45,7 @@ fn agree(key: string, first: string, data: string) {
 
 @fuzz fn paths_agree(data: string) {
     if data.len() < 48 { return }
-    agree(data[0..32].copy(), data[32..48].copy(), data[48..].copy())
+    agree(data[0..32], data[32..48], data[48..])
 }
 
 // A message sent in pieces of every size up to a kilobyte gives the tag

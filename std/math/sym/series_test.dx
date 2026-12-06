@@ -29,7 +29,7 @@ fn yz() -> Map[string, complex.Complex[f64]] {
     return m
 }
 
-fn num_c(s: string) -> f64 { return (rational.parse(s) or panic(f"not a number: {s}")).to_f64() }
+fn num_c(s: string) -> f64 => (rational.parse(s) or panic(f"not a number: {s}")).to_f64()
 
 /// Each case's series agrees with SymPy's: the same order, and at each
 /// power below it a coefficient of the same value at y = -5/4, z = 5/2.

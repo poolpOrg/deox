@@ -181,9 +181,7 @@ pub let max_depth: int = 128
 // ---------------------------------------------------------------------
 // Decoding
 
-fn fail[T](at: int, msg: string) -> T! {
-    return Err(Malformed(at: at, msg: msg.copy()))
-}
+fn fail[T](at: int, msg: string) -> T! => Err(Malformed(at: at, msg: msg.copy()))
 
 // The n bytes at pos, big-endian, as a u64, after checking they are
 // there.

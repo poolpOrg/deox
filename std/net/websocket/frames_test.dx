@@ -35,9 +35,7 @@ fn (w: mut Wire) set_stop(stop: chan ()) { }
 
 fn (w: mut Wire) close_write() { }
 
-fn (w: own Wire) close() {
-    close(w.out)
-}
+fn (w: own Wire) close() => close(w.out)
 
 fn echo_all(conn: own Conn) -> string {
     let mut c = conn
@@ -383,9 +381,7 @@ fn no_box() -> sync.Mutex[Outbox] {
     return sync.mutex(Outbox{ packer: packer(6, true), packing: false, streaming: false })
 }
 
-fn no_flag() -> sync.AtomicInt {
-    return sync.atomic(0)
-}
+fn no_flag() -> sync.AtomicInt => sync.atomic(0)
 
 // A compressed client frame.
 fn zf(p: mut Packer, opcode: u8, payload: string) -> string {

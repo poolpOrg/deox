@@ -48,9 +48,7 @@ fn cmp_text(a: string, b: string) -> int {
     return if a < b { -1 } else { 1 }
 }
 
-fn cmp_q(a: rational.Rational, b: rational.Rational) -> int {
-    return a.compare(b)
-}
+fn cmp_q(a: rational.Rational, b: rational.Rational) -> int => a.compare(b)
 
 /// The text of an atom, as SymPy's str writes it.
 fn atom_text(e: Expr) -> string {
@@ -90,8 +88,8 @@ fn cmp(a: Expr, b: Expr) -> int {
     if an && bn { return cmp_q(num_of(a) or panic("unreachable"), num_of(b) or panic("unreachable")) }
     let (ca, ra) = split_coeff(a)
     let (cb, rb) = split_coeff(b)
-    let (xa, ea) = if is_pow(ra) { (parts(ra)[0].copy(), parts(ra)[1].copy()) } else { (ra.copy(), numi(1)) }
-    let (xb, eb) = if is_pow(rb) { (parts(rb)[0].copy(), parts(rb)[1].copy()) } else { (rb.copy(), numi(1)) }
+    let (xa, ea) = if is_pow(ra) { (parts(ra)[0], parts(ra)[1]) } else { (ra, numi(1)) }
+    let (xb, eb) = if is_pow(rb) { (parts(rb)[0], parts(rb)[1]) } else { (rb, numi(1)) }
     if an || bn {
         // A number's key is (Number, (0, ()), (), value): before any
         // other key of its class, whose arguments are one.
@@ -121,13 +119,13 @@ fn cmp(a: Expr, b: Expr) -> int {
 /// The factors sorted by the sort key, SymPy's as_ordered_factors.
 fn sort_factors(fs: []Expr) -> List[Expr] {
     let mut v = [Expr][]
-    for f in fs { v.push(f.copy()) }
+    for f in fs { v.push(f) }
     // Insertion sort: a product has few factors.
     for i in 1..v.len() {
         let mut j = i
         while j > 0 && cmp(v[j - 1], v[j]) > 0 {
-            let t = v[j - 1].copy()
-            v[j - 1] = v[j].copy()
+            let t = v[j - 1]
+            v[j - 1] = v[j]
             v[j] = t
             j -= 1
         }
@@ -219,22 +217,20 @@ fn decompose(f: Expr) -> (Expr, i64) {
         Num(r) => {
             if r.is_integer() { return (b, r.num().to_i64() or panic("sym: an exponent too large")) }
             let p = r.num().to_i64() or panic("sym: an exponent too large")
-            return (make_pow(b, num(rational.from_bigint(r.den().copy()).recip())), p)
+            return (make_pow(b, num(rational.from_bigint(r.den()).recip())), p)
         }
         _      => { }
     }
     let (c, tail) = split_coeff(ex)
     if c == q(-1) { return (make_pow(b, tail), -1) }
     if c != q(1) {
-        let t = make_mul(pair(num(rational.from_bigint(c.den().copy()).recip()), tail)[..])
+        let t = make_mul(pair(num(rational.from_bigint(c.den()).recip()), tail)[..])
         return (make_pow(b, t), c.num().to_i64() or panic("sym: an exponent too large"))
     }
-    return (f.copy(), 1)
+    return (f, 1)
 }
 
-fn is_number_symbol(e: Expr) -> bool {
-    return is_num(e) || is_const(e, Pi) || is_const(e, E)
-}
+fn is_number_symbol(e: Expr) -> bool => is_num(e) || is_const(e, Pi) || is_const(e, E)
 
 fn positive_number(e: Expr) -> bool {
     return match e.node {
@@ -273,7 +269,7 @@ fn print_order(ts: []Expr) -> List[Expr] {
                 continue
             }
             let (b, n) = decompose(f)
-            if find(gens[..], b).is_none() { gens.push(b.copy()) }
+            if find(gens[..], b).is_none() { gens.push(b) }
             mono.push((b, n))
         }
         monos.push(mono)
@@ -301,7 +297,7 @@ fn print_order(ts: []Expr) -> List[Expr] {
         }
     }
     let mut out = [Expr][]
-    for i in idx { out.push(ts[i].copy()) }
+    for i in idx { out.push(ts[i]) }
     return out
 }
 

@@ -1,10 +1,6 @@
-fn gray(img: Image, x: int, y: int) -> int {
-    return img.pix[((y * img.w + x) * 3) as int] as int
-}
+fn gray(img: Image, x: int, y: int) -> int => img.pix[((y * img.w + x) * 3) as int] as int
 
-fn full_clip(img: Image) -> Box {
-    return Box{ x0: 0, y0: 0, x1: img.w as i64 * 16, y1: img.h as i64 * 16 }
-}
+fn full_clip(img: Image) -> Box => Box{ x0: 0, y0: 0, x1: img.w as i64 * 16, y1: img.h as i64 * 16 }
 
 // A square on half pixels covers a quarter of each corner pixel, half
 // of each edge pixel, and the middle one whole: 256 samples each,

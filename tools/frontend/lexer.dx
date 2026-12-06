@@ -71,9 +71,7 @@ fn (l: mut Lexer) error(pos: Pos, msg: string) {
     l.errors.push(LexError{ pos: pos, msg: msg.copy() })
 }
 
-fn (l: Lexer) pos() -> Pos {
-    return Pos{ line: l.line, col: l.col, offset: l.off as int + l.base }
-}
+fn (l: Lexer) pos() -> Pos => Pos{ line: l.line, col: l.col, offset: l.off as int + l.base }
 
 fn (l: Lexer) peek(n: int) -> u8 {
     if l.off + n < l.src.len() { return l.src[l.off + n] }
@@ -266,13 +264,9 @@ fn is_letter(c: u8) -> bool {
     return c == 0x5f || (c >= 0x61 && c <= 0x7a) || (c >= 0x41 && c <= 0x5a) || c >= 0x80
 }
 
-fn is_digit(c: u8) -> bool {
-    return c >= 0x30 && c <= 0x39
-}
+fn is_digit(c: u8) -> bool => c >= 0x30 && c <= 0x39
 
-fn is_hex(c: u8) -> bool {
-    return is_digit(c) || (c >= 0x61 && c <= 0x66) || (c >= 0x41 && c <= 0x46)
-}
+fn is_hex(c: u8) -> bool => is_digit(c) || (c >= 0x61 && c <= 0x66) || (c >= 0x41 && c <= 0x46)
 
 // Whether c may be part of a name.
 fn is_ident_byte(c: u8) -> bool {
@@ -445,9 +439,7 @@ fn (l: mut Lexer) scan_raw_string(pos: Pos) -> Token {
 
 // Drops the byte at the current offset from the source: the lexer's
 // recovery from a backslashed quote inside an f-string's braces.
-fn (l: mut Lexer) drop_byte() {
-    l.src = l.src[..l.off] + l.src[l.off + 1..]
-}
+fn (l: mut Lexer) drop_byte() => l.src = l.src[..l.off] + l.src[l.off + 1..]
 
 // An f-string or a command literal: braces nest and may hold strings, and
 // the text between the quotes is kept as it is for the parser to split

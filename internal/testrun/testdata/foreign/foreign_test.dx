@@ -14,6 +14,4 @@ extern "c" fn abs(x: ffi.c_int) -> ffi.c_int
     assert(sum == 41 as ffi.c_int, "abs summed to 41")
 }
 
-@test fn calls_none() {
-    assert(1 + 1 == 2, "arithmetic")
-}
+@test fn calls_none() => assert(1 + 1 == 2, "arithmetic")

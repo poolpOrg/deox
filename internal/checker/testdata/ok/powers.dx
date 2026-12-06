@@ -29,9 +29,7 @@ fn unsigned_powers(big: u64) -> [4]u64 {
     ]
 }
 
-fn checked_powers() -> bool {
-    return u8.checked_pow(2, 8).is_none() && u8.checked_pow(3, 5).is_some()
-}
+fn checked_powers() -> bool => u8.checked_pow(2, 8).is_none() && u8.checked_pow(3, 5).is_some()
 
 let built: [6]i64 = signed_powers(18446744073709551615)
 let built_u: [4]u64 = unsigned_powers(18446744073709551615)

@@ -1,0 +1,13 @@
+@test fn halves() {
+    assert(half(4) == 2, "half of four")
+}
+
+@test fn rounds_up() {
+    assert(half(5) == 3, f"half(5) is {half(5)}")
+}
+
+@test fn prints_then_panics() {
+    print("before the panic")
+    let xs = [1, 2, 3]
+    print(f"{xs[half(8)]}")
+}

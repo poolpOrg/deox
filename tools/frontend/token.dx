@@ -302,9 +302,7 @@ pub struct Pos {
 }
 
 /// "line:col", as token.Pos prints it.
-pub fn (p: Pos) text() -> string {
-    return f"{p.line}:{p.col}"
-}
+pub fn (p: Pos) text() -> string => f"{p.line}:{p.col}"
 
 /// A lexed token: its kind, its text for a name or a literal ("" for
 /// the rest), and where it starts.

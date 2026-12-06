@@ -80,9 +80,7 @@ fn must_panic(which: string) {
     print("no panic")
 }
 
-fn block2() -> [4]u8 {
-    return [1, 2, 3, 4]
-}
+fn block2() -> [4]u8 => [1, 2, 3, 4]
 
 fn main() {
     let args = os.args()

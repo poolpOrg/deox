@@ -3,24 +3,16 @@
 // something is added, so a @noalloc function may make one.
 
 @noalloc
-fn none() -> List[int] {
-    return [int][]
-}
+fn none() -> List[int] => [int][]
 
 @noalloc
-fn no_names() -> Set[string] {
-    return [string]{}
-}
+fn no_names() -> Set[string] => [string]{}
 
 @noalloc
-fn no_ages() -> Map[string, int] {
-    return [string, int]{}
-}
+fn no_ages() -> Map[string, int] => [string, int]{}
 
 @noalloc
-fn wanted() -> List[u8] {
-    return []
-}
+fn wanted() -> List[u8] => []
 
 fn main() {
     let mut l = none()

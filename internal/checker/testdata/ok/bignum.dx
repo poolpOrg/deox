@@ -23,9 +23,7 @@ fn money(d: Result[decimal.Decimal, decimal.Error]) -> string {
     }
 }
 
-fn dec(s: string) -> decimal.Decimal {
-    return decimal.parse(s) or panic(f"not a decimal: {s}")
-}
+fn dec(s: string) -> decimal.Decimal => decimal.parse(s) or panic(f"not a decimal: {s}")
 
 fn main() {
     let mut f = bigint.one()

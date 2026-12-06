@@ -4,9 +4,7 @@
 // compares (internal/unicodegen/main_test.go).
 import "unicode"
 
-fn mix(h: u64, v: u32) -> u64 {
-    return u64.wrapping_mul(h ^ v as u64, 0x100000001b3)
-}
+fn mix(h: u64, v: u32) -> u64 => u64.wrapping_mul(h ^ v as u64, 0x100000001b3)
 
 fn bit(b: bool, n: u32) -> u32 {
     if b { return 1 << n }

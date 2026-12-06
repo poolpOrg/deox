@@ -18,9 +18,7 @@ fn kind(c: u8) -> string {
     }
 }
 
-fn is_vowel(r: rune) -> bool {
-    return r == 'a' || r == 'e' || r == 'i' || r == 'o' || r == 'u'
-}
+fn is_vowel(r: rune) -> bool => r == 'a' || r == 'e' || r == 'i' || r == 'o' || r == 'u'
 
 fn main() {
     let s = "a b\t0Z\\"

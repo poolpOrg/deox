@@ -38,9 +38,7 @@ fn cases() -> List[Case] {
     return out
 }
 
-fn count(s: string) -> int {
-    return (strings.parse_int(s) or panic(f"scipy.txt: not a count: {s}")) as int
-}
+fn count(s: string) -> int => (strings.parse_int(s) or panic(f"scipy.txt: not a count: {s}")) as int
 
 fn (c: Case) get(key: string) -> borrow List[f64] {
     match c.lines.get(key) {

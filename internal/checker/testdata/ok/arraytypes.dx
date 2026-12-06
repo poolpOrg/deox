@@ -5,25 +5,15 @@ struct Grid {
     cells: [2][2]u32
 }
 
-fn (g: Grid) sum_with(m: [2][2]u32) -> u32 {
-    return g.cells[0][0] + m[1][1]
-}
+fn (g: Grid) sum_with(m: [2][2]u32) -> u32 => g.cells[0][0] + m[1][1]
 
-fn make() -> [2][2]u32 {
-    return [[1, 2], [3, 4]]
-}
+fn make() -> [2][2]u32 => [[1, 2], [3, 4]]
 
-fn take(m: own [3][2]u32) -> u32 {
-    return m[2][1]
-}
+fn take(m: own [3][2]u32) -> u32 => m[2][1]
 
-fn pick(c: bool) -> [2][2]u32 {
-    return if c { [[1, 2], [3, 4]] } else { [[5, 6], [7, 8]] }
-}
+fn pick(c: bool) -> [2][2]u32 => if c { [[1, 2], [3, 4]] } else { [[5, 6], [7, 8]] }
 
-fn rows(m: [][2]u32) -> int {
-    return m.len()
-}
+fn rows(m: [][2]u32) -> int => m.len()
 
 fn flat(xs: []u32) -> u32 {
     let mut t: u32 = 0
@@ -31,9 +21,7 @@ fn flat(xs: []u32) -> u32 {
     return t
 }
 
-fn wide(x: u64) -> u64 {
-    return x
-}
+fn wide(x: u64) -> u64 => x
 
 fn pairs(ps: [](u8, i64)) -> i64 {
     let mut t: i64 = 0

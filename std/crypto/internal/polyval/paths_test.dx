@@ -31,7 +31,7 @@ fn agree(key: string, data: string, s0: u64, s1: u64) {
 
 @fuzz fn paths_agree(data: string) {
     if data.len() < 32 { return }
-    agree(data[0..16].copy(), data[16..].copy(), 0x0123_4567, 0x89AB_CDEF)
+    agree(data[0..16], data[16..], 0x0123_4567, 0x89AB_CDEF)
 }
 
 @test fn paths_agree_at_every_length() {

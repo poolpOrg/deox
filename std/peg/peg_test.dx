@@ -280,9 +280,7 @@ const json_at_build = must(json_grammar)
     assert(json_at_build.rule_names() == g.rule_names(), "rule names")
 }
 
-fn match_on_a_task(g: own Grammar, text: own string, out: own chan bool) {
-    out <- matches(g, text)
-}
+fn match_on_a_task(g: own Grammar, text: own string, out: own chan bool) => out <- matches(g, text)
 
 @test fn a_grammar_serves_many_inputs_and_tasks() {
     let g = must("S <- [a-z]+ (',' [a-z]+)*")

@@ -3,18 +3,14 @@
 // a ? before that return propagates into the error the parameter names.
 struct Fail { why: string }
 
-fn run[T](f: fn(int) -> Result[T, Fail]) -> Result[T, Fail] {
-    return f(1)
-}
+fn run[T](f: fn(int) -> Result[T, Fail]) -> Result[T, Fail] => f(1)
 
 fn half(n: int) -> Result[int, Fail] {
     if n % 2 != 0 { return Err(Fail{ why: f"{n} is odd" }) }
     return Ok(n / 2)
 }
 
-fn first[T](f: fn() -> Option[T]) -> Option[T] {
-    return f()
-}
+fn first[T](f: fn() -> Option[T]) -> Option[T] => f()
 
 fn steps() -> Result[(), Fail] {
     let v = run(fn(x) { return Ok(x + 1) })?

@@ -3,9 +3,7 @@ struct Id : Formattable {
     n: int
 }
 
-fn (i: Id) format() -> string {
-    return f"#{i.n}"
-}
+fn (i: Id) format() -> string => f"#{i.n}"
 
 fn main() {
     let id = Id{ n: 7 }

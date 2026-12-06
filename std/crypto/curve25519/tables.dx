@@ -17,18 +17,12 @@ fn public5(v: [5]Secret[u64]) -> [5]u64 {
 }
 
 // Whether a mask of 1 or 0 made over constants holds.
-fn holds(m: Secret[u64]) -> bool {
-    return declassify(m) == 1
-}
+fn holds(m: Secret[u64]) -> bool => declassify(m) == 1
 
 // A limb of a table entry.
-fn public_limb(x: Secret[u64]) -> u64 {
-    return declassify(x)
-}
+fn public_limb(x: Secret[u64]) -> u64 => declassify(x)
 
-fn fe_small(n: u64) -> Fe {
-    return Fe{ v: [n, 0, 0, 0, 0] }
-}
+fn fe_small(n: u64) -> Fe => Fe{ v: [n, 0, 0, 0, 0] }
 
 fn make_d() -> [5]u64 {
     let d = fe_canonical(fe_mul(fe_neg(fe_small(121665)), fe_invert(fe_small(121666))))

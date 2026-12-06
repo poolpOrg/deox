@@ -49,9 +49,7 @@ struct Fe {
 
 let mask56: u64 = 0xFF_FFFF_FFFF_FFFF
 
-fn fe_zero() -> Fe {
-    return Fe{ v: [0, 0, 0, 0, 0, 0, 0, 0] }
-}
+fn fe_zero() -> Fe => Fe{ v: [0, 0, 0, 0, 0, 0, 0, 0] }
 
 fn fe_small(k: u64) -> Fe {
     let mut f = fe_zero()
@@ -59,16 +57,12 @@ fn fe_small(k: u64) -> Fe {
     return f
 }
 
-fn fe_one() -> Fe {
-    return fe_small(1)
-}
+fn fe_one() -> Fe => fe_small(1)
 
 // The product of two 64-bit words, spelled as a wrapping
 // multiplication so that it never compiles to an overflow check.
 @inline
-fn m(a: Secret[u64], b: Secret[u64]) -> Secret[u128] {
-    return u128.wrapping_mul(a as u128, b as u128)
-}
+fn m(a: Secret[u64], b: Secret[u64]) -> Secret[u128] => u128.wrapping_mul(a as u128, b as u128)
 
 // One carry pass over limbs below 2^63: what leaves the top limb comes
 // back at limbs 0 and 4, since 2^448 = 2^224 + 1.
@@ -85,9 +79,7 @@ fn fe_fold(l: [8]Secret[u64]) -> [8]Secret[u64] {
     return v
 }
 
-fn fe_reduce(l: [8]Secret[u64]) -> Fe {
-    return Fe{ v: fe_fold(fe_fold(l)) }
-}
+fn fe_reduce(l: [8]Secret[u64]) -> Fe => Fe{ v: fe_fold(fe_fold(l)) }
 
 // Eight columns of up to 2^121 carried into reduced limbs: two passes
 // in 128 bits, folding the top each time, and one in 64.
@@ -128,9 +120,7 @@ fn fe_sub(f: Fe, g: Fe) -> Fe {
     return fe_reduce(l)
 }
 
-fn fe_neg(f: Fe) -> Fe {
-    return fe_sub(fe_zero(), f)
-}
+fn fe_neg(f: Fe) -> Fe => fe_sub(fe_zero(), f)
 
 // f * g, reduced. With limbs below 2^57 a column of the product is at
 // most eight products below 2^114; columns 8 to 15 fold into k - 8 and
@@ -153,9 +143,7 @@ fn fe_mul(f: Fe, g: Fe) -> Fe {
     return fe_carry(low)
 }
 
-fn fe_sq(f: Fe) -> Fe {
-    return fe_mul(f, f)
-}
+fn fe_sq(f: Fe) -> Fe => fe_mul(f, f)
 
 // f times a small public constant.
 fn fe_mul_small(f: Fe, k: u64) -> Fe {
@@ -199,9 +187,7 @@ let p_minus_3_over_4: [8]u64 = [
 ]
 
 // 1/f, by Fermat: f^(p - 2). Zero gives zero.
-fn fe_invert(f: Fe) -> Fe {
-    return fe_pow(f, p_minus_2)
-}
+fn fe_invert(f: Fe) -> Fe => fe_pow(f, p_minus_2)
 
 // The limbs of f's value below p: the one form of each element.
 fn fe_canonical(f: Fe) -> Fe {
@@ -257,19 +243,13 @@ fn zero56(b: [56]Secret[u8]) -> Secret[u64] {
 }
 
 // 1 when f is zero modulo p.
-fn fe_is_zero(f: Fe) -> Secret[u64] {
-    return zero56(fe_to_bytes(f))
-}
+fn fe_is_zero(f: Fe) -> Secret[u64] => zero56(fe_to_bytes(f))
 
 // 1 when f and g are the same element.
-fn fe_eq(f: Fe, g: Fe) -> Secret[u64] {
-    return fe_is_zero(fe_sub(f, g))
-}
+fn fe_eq(f: Fe, g: Fe) -> Secret[u64] => fe_is_zero(fe_sub(f, g))
 
 // The low bit of f's value below p: the sign of RFC 8032.
-fn fe_low_bit(f: Fe) -> Secret[u64] {
-    return (fe_to_bytes(f)[0] & 1) as u64
-}
+fn fe_low_bit(f: Fe) -> Secret[u64] => (fe_to_bytes(f)[0] & 1) as u64
 
 // g when pick is 1 and f when it is 0, by a mask.
 fn fe_select(f: Fe, g: Fe, pick: Secret[u64]) -> Fe {
@@ -425,15 +405,11 @@ fn sc_reduce_bytes(b: []Secret[u8]) -> Scalar {
 
 /// The 114 little-endian bytes of a SHAKE256 output modulo L, as Ed448
 /// reduces its hashes. Constant time.
-pub fn scalar_reduce(wide: [114]Secret[u8]) -> Scalar {
-    return sc_reduce_bytes(wide[..])
-}
+pub fn scalar_reduce(wide: [114]Secret[u8]) -> Scalar => sc_reduce_bytes(wide[..])
 
 /// The 57 little-endian bytes modulo L: a clamped secret scalar of
 /// Ed448, which may be L or more. Constant time.
-pub fn scalar_reduce57(b: [57]Secret[u8]) -> Scalar {
-    return sc_reduce_bytes(b[..])
-}
+pub fn scalar_reduce57(b: [57]Secret[u8]) -> Scalar => sc_reduce_bytes(b[..])
 
 /// The scalar of 57 little-endian bytes when it is below L, as the S of
 /// an Ed448 signature must be, and None otherwise: so that a signature
@@ -498,14 +474,10 @@ pub struct Point {
     z: Fe
 }
 
-fn curve_d() -> Fe {
-    return fe_neg(fe_small(39081))
-}
+fn curve_d() -> Fe => fe_neg(fe_small(39081))
 
 /// The identity, (0, 1).
-pub fn identity() -> Point {
-    return Point{ x: fe_zero(), y: fe_one(), z: fe_one() }
-}
+pub fn identity() -> Point => Point{ x: fe_zero(), y: fe_one(), z: fe_one() }
 
 // The base point B of RFC 8032, 5.2.
 let base_x: [8]u64 = [
@@ -574,14 +546,10 @@ fn point_select(p: Point, q: Point, pick: Secret[u64]) -> Point {
 }
 
 /// The sum of two points.
-pub fn (p: Point) plus(q: Point) -> Point {
-    return point_add(p, q)
-}
+pub fn (p: Point) plus(q: Point) -> Point => point_add(p, q)
 
 /// -p, (-x, y).
-pub fn (p: Point) negate() -> Point {
-    return Point{ x: fe_neg(p.x), y: p.y, z: p.z }
-}
+pub fn (p: Point) negate() -> Point => Point{ x: fe_neg(p.x), y: p.y, z: p.z }
 
 // s times p, from the top bit of s down, adding at every bit and
 // keeping the sum or not by a mask. L is below 2^446.
@@ -598,15 +566,11 @@ fn point_mul(s: Scalar, p: Point) -> Point {
 
 /// s times the base point: the public key of a secret scalar, and R
 /// of a signature. Constant time.
-pub fn base_mul(s: Scalar) -> Point {
-    return point_mul(s, base())
-}
+pub fn base_mul(s: Scalar) -> Point => point_mul(s, base())
 
 /// s times p, for a verification: the same arithmetic as `base_mul`,
 /// on public values.
-pub fn mul(s: Scalar, p: Point) -> Point {
-    return point_mul(s, p)
-}
+pub fn mul(s: Scalar, p: Point) -> Point => point_mul(s, p)
 
 /// The encoding of RFC 8032, 5.2.2: y as 56 little-endian bytes, then a
 /// byte holding the low bit of x at its top. Constant time; the
@@ -661,6 +625,4 @@ pub fn (p: Point) equal(q: Point) -> bool {
 
 /// Whether p is one of the four points of small order, those that the
 /// cofactor 4 sends to the identity. For public values.
-pub fn (p: Point) is_small_order() -> bool {
-    return point_double(point_double(p)).equal(identity())
-}
+pub fn (p: Point) is_small_order() -> bool => point_double(point_double(p)).equal(identity())

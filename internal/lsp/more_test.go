@@ -641,7 +641,7 @@ func TestHoverRendersDoc(t *testing.T) {
 }
 
 func TestRangeFormatting(t *testing.T) {
-	messy := "fn first( ) {\nprint( \"a\" )\n}\n\nfn second( ) {\nprint( \"b\" )\n      print(\"c\")\n}\n\nfn third() {\n    print(\"d\")\n}\n"
+	messy := "fn first( ) {\nprint( \"a\" )\nprint( \"a\" )\n}\n\nfn second( ) {\nprint( \"b\" )\n      print(\"c\")\n}\n\nfn third() {\n    print(\"d\")\n    print(\"e\")\n}\n"
 	path := filepath.Join(write(t, map[string]string{"main.dx": messy}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
@@ -654,10 +654,10 @@ func TestRangeFormatting(t *testing.T) {
 		return applyAll(t, messy, edits)
 	}
 	// The second function only: the first stays as it was written.
-	got := format(Range{Start: Position{Line: 4}, End: Position{Line: 8}})
-	want := "fn first( ) {\nprint( \"a\" )\n}\n\nfn second() {\n    print(\"b\")\n    print(\"c\")\n}\n\nfn third() {\n    print(\"d\")\n}\n"
+	got := format(Range{Start: Position{Line: 5}, End: Position{Line: 9}})
+	want := "fn first( ) {\nprint( \"a\" )\nprint( \"a\" )\n}\n\nfn second() {\n    print(\"b\")\n    print(\"c\")\n}\n\nfn third() {\n    print(\"d\")\n    print(\"e\")\n}\n"
 	if got != want {
-		t.Errorf("formatting lines 4 to 7:\n%s\nwant:\n%s", got, want)
+		t.Errorf("formatting lines 5 to 8:\n%s\nwant:\n%s", got, want)
 	}
 	// The whole file as a range is the formatter's output.
 	whole := format(Range{End: Position{Line: 100}})
@@ -665,7 +665,7 @@ func TestRangeFormatting(t *testing.T) {
 		t.Errorf("formatting every line:\n%s", whole)
 	}
 	// Lines already in style: nothing to do.
-	if got := format(Range{Start: Position{Line: 9}, End: Position{Line: 11}}); got != messy {
+	if got := format(Range{Start: Position{Line: 10}, End: Position{Line: 13}}); got != messy {
 		t.Errorf("formatting the third function changed the file:\n%s", got)
 	}
 	c.finish()

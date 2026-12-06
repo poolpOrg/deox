@@ -37,11 +37,11 @@ let shifts: [6]u64 = [0, 1, 63, 64, 65, 127]
 
 let offset: u64 = 14695981039346656037
 
-fn mix(h: u64, x: u64) -> u64 { return u64.wrapping_mul(h ^ x, 1099511628211) }
+fn mix(h: u64, x: u64) -> u64 => u64.wrapping_mul(h ^ x, 1099511628211)
 
-fn fold(h: u64, x: u128) -> u64 { return mix(mix(h, u64.truncate(x)), u64.truncate(x >> 64)) }
+fn fold(h: u64, x: u128) -> u64 => mix(mix(h, u64.truncate(x)), u64.truncate(x >> 64))
 
-fn ifold(h: u64, x: i128) -> u64 { return fold(h, u128.truncate(x)) }
+fn ifold(h: u64, x: i128) -> u64 => fold(h, u128.truncate(x))
 
 fn unsigned() {
     let mut w = [offset, offset, offset]

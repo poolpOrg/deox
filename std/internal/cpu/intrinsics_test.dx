@@ -17,36 +17,32 @@ fn words(i: u64) -> Simd[u32, 4] {
     return [u32.truncate(a), u32.truncate(a >> 32), u32.truncate(b), u32.truncate(b >> 32)]
 }
 
-fn dwords(i: u64) -> Simd[u64, 2] {
-    return [mix(2 * i), mix(2 * i + 1)]
-}
+fn dwords(i: u64) -> Simd[u64, 2] => [mix(2 * i), mix(2 * i + 1)]
 
-fn qwords(i: u64) -> Simd[u64, 4] {
-    return [mix(4 * i), mix(4 * i + 1), mix(4 * i + 2), mix(4 * i + 3)]
-}
+fn qwords(i: u64) -> Simd[u64, 4] => [mix(4 * i), mix(4 * i + 1), mix(4 * i + 2), mix(4 * i + 3)]
 
-fn w4(a: u32, b: u32, c: u32, d: u32) -> Simd[u32, 4] { return [a, b, c, d] }
-fn q2(a: u64, b: u64) -> Simd[u64, 2] { return [a, b] }
+fn w4(a: u32, b: u32, c: u32, d: u32) -> Simd[u32, 4] => [a, b, c, d]
+fn q2(a: u64, b: u64) -> Simd[u64, 2] => [a, b]
 
-fn rotr(x: u32, n: u32) -> u32 { return (x >> n) | (x << (32 - n)) }
-fn rotl(x: u32, n: u32) -> u32 { return (x << n) | (x >> (32 - n)) }
-fn rotr64(x: u64, n: u64) -> u64 { return (x >> n) | (x << (64 - n)) }
+fn rotr(x: u32, n: u32) -> u32 => (x >> n) | (x << (32 - n))
+fn rotl(x: u32, n: u32) -> u32 => (x << n) | (x >> (32 - n))
+fn rotr64(x: u64, n: u64) -> u64 => (x >> n) | (x << (64 - n))
 
-fn add(a: u32, b: u32) -> u32 { return u32.wrapping_add(a, b) }
-fn add64(a: u64, b: u64) -> u64 { return u64.wrapping_add(a, b) }
+fn add(a: u32, b: u32) -> u32 => u32.wrapping_add(a, b)
+fn add64(a: u64, b: u64) -> u64 => u64.wrapping_add(a, b)
 
 // SHA-256's functions (FIPS 180-4, 4.1.2).
-fn big0(x: u32) -> u32 { return rotr(x, 2) ^ rotr(x, 13) ^ rotr(x, 22) }
-fn big1(x: u32) -> u32 { return rotr(x, 6) ^ rotr(x, 11) ^ rotr(x, 25) }
-fn small0(x: u32) -> u32 { return rotr(x, 7) ^ rotr(x, 18) ^ (x >> 3) }
-fn small1(x: u32) -> u32 { return rotr(x, 17) ^ rotr(x, 19) ^ (x >> 10) }
-fn ch(x: u32, y: u32, z: u32) -> u32 { return (x & y) ^ (~x & z) }
-fn maj(x: u32, y: u32, z: u32) -> u32 { return (x & y) ^ (x & z) ^ (y & z) }
-fn big0_64(x: u64) -> u64 { return rotr64(x, 28) ^ rotr64(x, 34) ^ rotr64(x, 39) }
-fn big1_64(x: u64) -> u64 { return rotr64(x, 14) ^ rotr64(x, 18) ^ rotr64(x, 41) }
-fn small0_64(x: u64) -> u64 { return rotr64(x, 1) ^ rotr64(x, 8) ^ (x >> 7) }
-fn small1_64(x: u64) -> u64 { return rotr64(x, 19) ^ rotr64(x, 61) ^ (x >> 6) }
-fn parity(x: u32, y: u32, z: u32) -> u32 { return x ^ y ^ z }
+fn big0(x: u32) -> u32 => rotr(x, 2) ^ rotr(x, 13) ^ rotr(x, 22)
+fn big1(x: u32) -> u32 => rotr(x, 6) ^ rotr(x, 11) ^ rotr(x, 25)
+fn small0(x: u32) -> u32 => rotr(x, 7) ^ rotr(x, 18) ^ (x >> 3)
+fn small1(x: u32) -> u32 => rotr(x, 17) ^ rotr(x, 19) ^ (x >> 10)
+fn ch(x: u32, y: u32, z: u32) -> u32 => (x & y) ^ (~x & z)
+fn maj(x: u32, y: u32, z: u32) -> u32 => (x & y) ^ (x & z) ^ (y & z)
+fn big0_64(x: u64) -> u64 => rotr64(x, 28) ^ rotr64(x, 34) ^ rotr64(x, 39)
+fn big1_64(x: u64) -> u64 => rotr64(x, 14) ^ rotr64(x, 18) ^ rotr64(x, 41)
+fn small0_64(x: u64) -> u64 => rotr64(x, 1) ^ rotr64(x, 8) ^ (x >> 7)
+fn small1_64(x: u64) -> u64 => rotr64(x, 19) ^ rotr64(x, 61) ^ (x >> 6)
+fn parity(x: u32, y: u32, z: u32) -> u32 => x ^ y ^ z
 
 // SHA-1's function and constant of a group of rounds, 0 to 3.
 fn sha1f(group: u8, b: u32, c: u32, d: u32) -> u32 {

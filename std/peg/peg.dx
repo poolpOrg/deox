@@ -176,22 +176,16 @@ fn fail[T](src: string, at: int, msg: string) -> T! {
     return Err(Grammar(line: l, col: c, msg: msg.copy()))
 }
 
-fn is_name_start(c: u8) -> bool {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
-}
+fn is_name_start(c: u8) -> bool => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
 
-fn is_name_byte(c: u8) -> bool {
-    return is_name_start(c) || (c >= '0' && c <= '9')
-}
+fn is_name_byte(c: u8) -> bool => is_name_start(c) || (c >= '0' && c <= '9')
 
 fn (p: Parser) peek() -> u8 {
     if p.pos < p.src.len() { return p.src[p.pos] }
     return 0
 }
 
-fn (p: Parser) at_end() -> bool {
-    return p.pos >= p.src.len()
-}
+fn (p: Parser) at_end() -> bool => p.pos >= p.src.len()
 
 // Spaces, line ends and comments.
 fn (p: mut Parser) skip() {
@@ -840,9 +834,7 @@ fn (c: mut Compiler) emit(i: own Inst) -> int {
     return c.insts.len() as int - 1
 }
 
-fn (c: Compiler) here() -> int {
-    return c.insts.len() as int
-}
+fn (c: Compiler) here() -> int => c.insts.len() as int
 
 fn (c: mut Compiler) desc(d: string) -> int {
     for i in 0..c.descs.len() {
@@ -1086,9 +1078,7 @@ fn find_shape(xs: List[Shape], label: string) -> int {
     return -1
 }
 
-fn cap(n: int) -> int {
-    return if n > many_times { many_times } else { n }
-}
+fn cap(n: int) -> int => if n > many_times { many_times } else { n }
 
 // What e gives the node of the rule it is in. A silent rule's labels
 // are its caller's; busy marks the silent rules being walked, and again
@@ -1210,9 +1200,7 @@ fn (g: Grammar) shape_of(rule: string) -> List[Shape] {
 
 /// The names of the grammar's rules, in the order they are written; the
 /// first is where a parse starts.
-pub fn (g: Grammar) rule_names() -> List[string] {
-    return g.rules.copy()
-}
+pub fn (g: Grammar) rule_names() -> List[string] => g.rules.copy()
 
 // ---------------------------------------------------------------------
 // The machine
@@ -1454,14 +1442,10 @@ fn (g: Grammar) tree(log: List[Event]) -> Tree {
 }
 
 /// The root node: the start rule's.
-pub fn (t: Tree) root() -> int {
-    return 0
-}
+pub fn (t: Tree) root() -> int => 0
 
 /// How many nodes the tree has.
-pub fn (t: Tree) len() -> int {
-    return t.nodes.len()
-}
+pub fn (t: Tree) len() -> int => t.nodes.len()
 
 /// The name of the rule node n is, or "" for a labelled expression that
 /// is not a rule.

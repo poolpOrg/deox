@@ -59,7 +59,7 @@ fn openssl_cnf() -> string {
 
 fn openssl(dir: string, line: string) {
     let mut cmd = process.command("openssl", strings.split(line, " "))
-    cmd.dir = dir.copy()
+    cmd.dir = dir
     match cmd.run() {
         Ok(out) => assert(out.status == 0, f"openssl {line}: {out.stderr}")
         Err(e)  => panic(f"openssl {line}: {e.message()}")
@@ -129,7 +129,7 @@ fn client_cfg(dir: string) -> Config {
 
 fn port_of(addr: string) -> string {
     return match strings.last_index(addr, ":") {
-        Some(i) => addr[i + 1..].copy()
+        Some(i) => addr[i + 1..]
         None    => panic("no port in " + addr)
     }
 }
@@ -191,9 +191,7 @@ fn report(r: string!) -> string {
     }
 }
 
-fn run_echo(l: Listener, out: own chan string) {
-    out <- report(echo_once(l))
-}
+fn run_echo(l: Listener, out: chan string) => out <- report(echo_once(l))
 
 @test fn client_and_server_talk_both_ways() -> ()! {
     let dir = pki() or return Ok
@@ -201,8 +199,8 @@ fn run_echo(l: Listener, out: own chan string) {
     let addr = l.addr()
     let served = chan string(1)
     let g = task.group()
-    let out = served.copy()
-    g.start(fn() { run_echo(l, out.copy()) })
+    let out = served
+    g.start(fn() { run_echo(l, out) })
 
     let mut cfg = client_cfg(dir)
     cfg.server_name = "localhost"
@@ -279,7 +277,7 @@ fn greet(l: Listener, n: int) {
 // ---------------------------------------------------------------------------
 // Verification failures
 
-fn handshake_verdict(l: Listener, out: own chan string) {
+fn handshake_verdict(l: Listener, out: chan string) {
     let mut c = match l.accept() {
         Ok(c)  => c
         Err(e) => { out <- "accept: " + kind(e); return }
@@ -305,8 +303,8 @@ fn refusal(dir: string, cert: string, cfg: Config, server_name: string) -> (stri
     let addr = l.addr()
     let seen = chan string(1)
     let g = task.group()
-    let out = seen.copy()
-    g.start(fn() { handshake_verdict(l, out.copy()) })
+    let out = seen
+    g.start(fn() { handshake_verdict(l, out) })
     let tcp = net.dial(addr) or panic("dial")
     let verdict = match client(tcp, cfg, server_name) {
         Ok(c)  => {
@@ -435,7 +433,7 @@ fn refusal(dir: string, cert: string, cfg: Config, server_name: string) -> (stri
 // ---------------------------------------------------------------------------
 // Client certificates
 
-fn who(l: Listener, n: int, out: own chan string) {
+fn who(l: Listener, n: int, out: chan string) {
     for _ in 0..n {
         let mut c = match l.accept() {
             Ok(c)  => c
@@ -444,7 +442,7 @@ fn who(l: Listener, n: int, out: own chan string) {
         match c.handshake() {
             Ok(_)  => {
                 let name = match c.peer_certificate() {
-                    Some(cert) => cert.subject.copy()
+                    Some(cert) => cert.subject
                     None       => "nobody"
                 }
                 out <- name
@@ -464,8 +462,8 @@ fn who(l: Listener, n: int, out: own chan string) {
     let addr = l.addr()
     let seen = chan string(3)
     let g = task.group()
-    let out = seen.copy()
-    g.start(fn() { who(l, 3, out.copy()) })
+    let out = seen
+    g.start(fn() { who(l, 3, out) })
 
     let mut with_cert = client_cfg(dir)
     with_cert.cert_file = dir + "/client.pem"
@@ -515,7 +513,7 @@ fn who(l: Listener, n: int, out: own chan string) {
 // ---------------------------------------------------------------------------
 // ALPN
 
-fn alpn_seen(l: Listener, n: int, out: own chan string) {
+fn alpn_seen(l: Listener, n: int, out: chan string) {
     for _ in 0..n {
         let mut c = match l.accept() {
             Ok(c)  => c
@@ -540,8 +538,8 @@ fn alpn_seen(l: Listener, n: int, out: own chan string) {
     let addr = l.addr()
     let seen = chan string(3)
     let g = task.group()
-    let out = seen.copy()
-    g.start(fn() { alpn_seen(l, 3, out.copy()) })
+    let out = seen
+    g.start(fn() { alpn_seen(l, 3, out) })
 
     let mut both = client_cfg(dir)
     both.alpn.push("http/1.1")
@@ -580,7 +578,7 @@ fn pattern(seed: int, n: int) -> string {
         unit.push_byte(u8.truncate(i * 7 + seed * 13 + 1))
     }
     let block = unit
-    return strings.repeat(block, n / 251 + 1)[..n].copy()
+    return strings.repeat(block, n / 251 + 1)[..n]
 }
 
 // Sends data in uneven pieces, changing the keys along the way.
@@ -621,18 +619,16 @@ fn big_serve(conn: own Conn) -> string! {
     return Ok("fine")
 }
 
-fn big_serve_task(conn: own Conn, out: own chan string) {
-    out <- report(big_serve(conn))
-}
+fn big_serve_task(conn: own Conn, out: chan string) => out <- report(big_serve(conn))
 
-fn big_accept(l: Listener, n: int, out: own chan string) {
+fn big_accept(l: Listener, n: int, out: chan string) {
     let conns = task.group()
     for _ in 0..n {
         match l.accept() {
             Ok(c)  => {
                 let mut conn = Some(c)
-                let to = out.copy()
-                conns.start(fn() { if let Some(c) = conn.take() { big_serve_task(c, to.copy()) } })
+                let to = out
+                conns.start(fn() { if let Some(c) = conn.take() { big_serve_task(c, to) } })
             }
             Err(e) => out <- "accept: " + kind(e)
         }
@@ -641,7 +637,7 @@ fn big_accept(l: Listener, n: int, out: own chan string) {
     conns.wait()
 }
 
-fn big_client(ctx: own Context, addr: own string, seed: int) -> string! {
+fn big_client(ctx: own Context, addr: string, seed: int) -> string! {
     let mut c = ctx.client(net.dial(addr)?, "localhost")?
     let mut id = ""
     id.push_byte(seed as u8)
@@ -653,7 +649,7 @@ fn big_client(ctx: own Context, addr: own string, seed: int) -> string! {
     return Ok("fine")
 }
 
-fn big_client_task(ctx: own Context, addr: own string, seed: int, out: own chan string) {
+fn big_client_task(ctx: own Context, addr: string, seed: int, out: chan string) {
     out <- report(big_client(ctx, addr, seed))
 }
 
@@ -664,13 +660,13 @@ fn big_client_task(ctx: own Context, addr: own string, seed: int, out: own chan 
     let addr = l.addr()
     let results = chan string((2 * conns) as int)
     let g = task.group()
-    let out = results.copy()
-    g.start(fn() { big_accept(l, conns, out.copy()) })
+    let out = results
+    g.start(fn() { big_accept(l, conns, out) })
     // One context for every client: it crosses tasks.
     let ctx = client_context(client_cfg(dir))?
     for i in 0..conns {
-        let (c, a, to) = (ctx.copy(), addr.copy(), results.copy())
-        g.start(fn() { big_client_task(c.copy(), a.copy(), i + 1, to.copy()) })
+        let (c, a, to) = (ctx.copy(), addr, results)
+        g.start(fn() { big_client_task(c.copy(), a, i + 1, to) })
     }
     for _ in 0..2 * conns {
         let r = <-results or "nothing"
@@ -707,7 +703,7 @@ fn with_s_server(dir: string, options: string, body: fn(string) -> ()!) -> strin
 fn s_server_once(dir: string, options: string, body: fn(string) -> ()!) -> string! {
     let addr = free_addr()
     let mut cmd = process.command("openssl", strings.split(f"s_server -accept {addr} -cert server.pem -key server.key {options}", " "))
-    cmd.dir = dir.copy()
+    cmd.dir = dir
     let mut child = cmd.start() or panic("starting openssl s_server")
     let mut out = io.buffered(child.stdout())
     let mut accepting = false
@@ -797,7 +793,7 @@ fn s_server_once(dir: string, options: string, body: fn(string) -> ()!) -> strin
     return Ok
 }
 
-fn line_server(l: Listener, out: own chan string) {
+fn line_server(l: Listener, out: chan string) {
     let mut c = match l.accept() {
         Ok(c)  => c
         Err(e) => { out <- "accept: " + kind(e); return }
@@ -815,7 +811,7 @@ fn line_server(l: Listener, out: own chan string) {
 // status and outputs once it has ended.
 fn s_client(dir: string, addr: string, options: string, line: string) -> (int, string, string) {
     let mut cmd = process.command("openssl", strings.split(f"s_client -connect {addr} -CAfile ca.pem -verify_return_error {options}", " "))
-    cmd.dir = dir.copy()
+    cmd.dir = dir
     let mut child = cmd.start() or panic("starting openssl s_client")
     let mut input = child.stdin()
     discard input.write(line)
@@ -834,8 +830,8 @@ fn s_client(dir: string, addr: string, options: string, line: string) -> (int, s
     let addr = l.addr()
     let seen = chan string(1)
     let g = task.group()
-    let out = seen.copy()
-    g.start(fn() { line_server(l, out.copy()) })
+    let out = seen
+    g.start(fn() { line_server(l, out) })
     // s_client verifies the chain and the name, and ends with status 0
     // only when the server's close_notify ended the session.
     let (status, stdout, stderr) = s_client(dir, addr, "-verify_hostname localhost -servername localhost -quiet", "from openssl\n")
@@ -851,7 +847,7 @@ fn s_client(dir: string, addr: string, options: string, line: string) -> (int, s
 
 fn groups(names: string) -> List[string] {
     let mut out = [string][]
-    for n in strings.split(names, " ") { out.push(n.copy()) }
+    for n in strings.split(names, " ") { out.push(n) }
     return out
 }
 
@@ -876,7 +872,7 @@ fn hybrid(dir: string) -> bool {
     return listed
 }
 
-fn group_server(l: Listener, out: own chan string) {
+fn group_server(l: Listener, out: chan string) {
     let mut c = match l.accept() {
         Ok(c)  => c
         Err(e) => { out <- "accept: " + kind(e); return }
@@ -902,8 +898,8 @@ fn group_server(l: Listener, out: own chan string) {
     let addr = l.addr()
     let seen = chan string(1)
     let g = task.group()
-    let out = seen.copy()
-    g.start(fn() { group_server(l, out.copy()) })
+    let out = seen
+    g.start(fn() { group_server(l, out) })
     let mut cfg = client_cfg(dir)
     cfg.server_name = "localhost"
     cfg.groups = groups("X25519 secp384r1")
@@ -950,8 +946,8 @@ fn group_server(l: Listener, out: own chan string) {
     let addr = l.addr()
     let seen = chan string(1)
     let g = task.group()
-    let out = seen.copy()
-    g.start(fn() { group_server(l, out.copy()) })
+    let out = seen
+    g.start(fn() { group_server(l, out) })
     let (status, stdout, stderr) = s_client(dir, addr, "-groups X25519MLKEM768 -verify_hostname localhost -servername localhost -quiet", "from openssl\n")
     assert((<-seen or "nothing") == "X25519MLKEM768", "the server's choice")
     assert(strings.contains(stdout, "from deox"), f"s_client read: {stdout} {stderr}")
@@ -1010,8 +1006,8 @@ fn group_server(l: Listener, out: own chan string) {
     let addr = l.addr()
     let seen = chan string(1)
     let g = task.group()
-    let out = seen.copy()
-    g.start(fn() { handshake_verdict(l, out.copy()) })
+    let out = seen
+    g.start(fn() { handshake_verdict(l, out) })
     let (old_status, _, old_stderr) = s_client(dir, addr, "-tls1_1 -cipher DEFAULT@SECLEVEL=0", "")
     let verdict = <-seen or "nothing"
     assert(strings.starts_with(verdict, "protocol: ") && strings.contains(verdict, "unsupported protocol"), f"the server said of a TLS 1.1 client: {verdict}")
@@ -1023,8 +1019,8 @@ fn group_server(l: Listener, out: own chan string) {
     let l13 = listen("127.0.0.1:0", strict)?
     let addr13 = l13.addr()
     let seen13 = chan string(1)
-    let out13 = seen13.copy()
-    g.start(fn() { handshake_verdict(l13, out13.copy()) })
+    let out13 = seen13
+    g.start(fn() { handshake_verdict(l13, out13) })
     let (middle_status, _, _) = s_client(dir, addr13, "-tls1_2", "")
     let verdict13 = <-seen13 or "nothing"
     assert(strings.starts_with(verdict13, "protocol: "), f"the server said of a TLS 1.2 client: {verdict13}")
@@ -1058,7 +1054,7 @@ fn group_server(l: Listener, out: own chan string) {
 // Cancellation
 
 // Accepts connections and says nothing, until told to stop.
-fn mute(l: own net.Listener, stop: own chan ()) {
+fn mute(l: own net.Listener, stop: chan ()) {
     let mut held = [net.Conn][]
     let mut listening = l
     listening.set_stop(stop)
@@ -1070,7 +1066,7 @@ fn mute(l: own net.Listener, stop: own chan ()) {
     }
 }
 
-fn talk_later(l: Listener, go: own chan ()) {
+fn talk_later(l: Listener, go: chan ()) {
     let mut c = l.accept() or return
     c.handshake() or return
     discard <-go
@@ -1086,8 +1082,8 @@ fn talk_later(l: Listener, go: own chan ()) {
     let silent_addr = silent.addr()
     let g = task.group()
     let mut muted = Some(silent)
-    let stopped = stop.copy()
-    g.start(fn() { if let Some(m) = muted.take() { mute(m, stopped.copy()) } })
+    let stopped = stop
+    g.start(fn() { if let Some(m) = muted.take() { mute(m, stopped) } })
 
     // A handshake with a server that never answers.
     let before = time.now()
@@ -1103,8 +1099,8 @@ fn talk_later(l: Listener, go: own chan ()) {
     let l = listen("127.0.0.1:0", server_cfg(dir, "server"))?
     let addr = l.addr()
     let go = chan ()(1)
-    let talking = go.copy()
-    g.start(fn() { talk_later(l, talking.copy()) })
+    let talking = go
+    g.start(fn() { talk_later(l, talking) })
     let mut c = client(net.dial(addr)?, client_cfg(dir), "localhost")?
     let reading = context.with_timeout(context.background(), 50 * time.millisecond)
     c.set_stop(reading.done())
@@ -1197,7 +1193,7 @@ fn not_tls(l: net.Listener) {
     return Ok
 }
 
-fn never_reads(l: Listener, go: own chan ()) {
+fn never_reads(l: Listener, go: chan ()) {
     let mut c = l.accept() or return
     c.handshake() or return
     discard <-go
@@ -1209,8 +1205,8 @@ fn never_reads(l: Listener, go: own chan ()) {
     let addr = l.addr()
     let go = chan ()(1)
     let g = task.group()
-    let reading = go.copy()
-    g.start(fn() { never_reads(l, reading.copy()) })
+    let reading = go
+    g.start(fn() { never_reads(l, reading) })
     let mut c = client(net.dial(addr)?, client_cfg(dir), "localhost")?
     // Fill the socket towards a peer that does not read, until a write
     // would wait; then close.

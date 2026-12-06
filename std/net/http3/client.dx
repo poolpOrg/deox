@@ -41,9 +41,7 @@ pub fn connect(conn: own quic.Conn) -> ClientConn! {
 }
 
 /// Closes the connection, with H3_NO_ERROR.
-pub fn (cc: ClientConn) close() {
-    cc.conn.close(h3_no_error, "")
-}
+pub fn (cc: ClientConn) close() => cc.conn.close(h3_no_error, "")
 
 /// Sends a request and waits for its response, whole: its status,
 /// headers, body and trailers. Interim responses are passed over. A

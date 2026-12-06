@@ -3,8 +3,8 @@ struct Point {
     y: int
 }
 
-fn (p: Point) encode_json(out: mut string) { encode_to(p, &out) }
-fn Point.decode_json(v: Value) -> Point! { return from_value(v) }
+fn (p: Point) encode_json(out: mut string) => encode_to(p, &out)
+fn Point.decode_json(v: Value) -> Point! => from_value(v)
 
 struct Shape {
     @tag("json", "label")

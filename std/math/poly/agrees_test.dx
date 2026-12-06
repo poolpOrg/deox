@@ -21,7 +21,7 @@ fn (r: mut Xor) next() -> u64 {
     return s
 }
 
-fn (r: mut Xor) below(n: u64) -> u64 { return r.next() % n }
+fn (r: mut Xor) below(n: u64) -> u64 => r.next() % n
 
 /// A signed integer of up to bits bits, zero one time in four.
 fn (r: mut Xor) int(bits: int) -> bigint.Int {
@@ -34,9 +34,7 @@ fn (r: mut Xor) int(bits: int) -> bigint.Int {
 
 let coeff_bits: [8]int = [1, 2, 4, 8, 32, 64, 70, 130]
 
-fn zz_coeff(r: mut Xor) -> bigint.Int {
-    return r.int(coeff_bits[r.below(8) as int])
-}
+fn zz_coeff(r: mut Xor) -> bigint.Int => r.int(coeff_bits[r.below(8) as int])
 
 fn qq_coeff(r: mut Xor) -> rational.Rational {
     let num = r.int(coeff_bits[r.below(4) as int])
@@ -65,7 +63,7 @@ fn gf_poly[M: u64](r: mut Xor, maxdeg: u64) -> Poly[ntheory.Mod[M]] {
     return from_list(v)
 }
 
-fn join(parts: List[string]) -> string { return strings.join(parts, " | ") }
+fn join(parts: List[string]) -> string => strings.join(parts, " | ")
 
 fn zz_case(r: mut Xor) -> string {
     let a = zz_poly(&r, 8)
@@ -129,11 +127,11 @@ fn gf_case[M: u64](r: mut Xor) -> string {
     return join(p)
 }
 
-fn gf2_case(r: mut Xor) -> string { return gf_case[2](&r) }
+fn gf2_case(r: mut Xor) -> string => gf_case[2](&r)
 
-fn gf7_case(r: mut Xor) -> string { return gf_case[7](&r) }
+fn gf7_case(r: mut Xor) -> string => gf_case[7](&r)
 
-fn gfbig_case(r: mut Xor) -> string { return gf_case[1000000007](&r) }
+fn gfbig_case(r: mut Xor) -> string => gf_case[1000000007](&r)
 
 fn mix(h: u64, s: string) -> u64 {
     let mut v = h
@@ -163,15 +161,15 @@ fn agree(name: string, seed: u64, count: int, sums: []u64, draw: fn(mut Xor) -> 
     assert(bad == 0, f"{name}: {bad} blocks differ from SymPy's")
 }
 
-@test fn integers_agree_with_sympy() { agree("zz", 0x5541, zz_count, zz_sums[..], zz_case) }
+@test fn integers_agree_with_sympy() => agree("zz", 0x5541, zz_count, zz_sums[..], zz_case)
 
-@test fn rationals_agree_with_sympy() { agree("qq", 0x5542, qq_count, qq_sums[..], qq_case) }
+@test fn rationals_agree_with_sympy() => agree("qq", 0x5542, qq_count, qq_sums[..], qq_case)
 
-@test fn gf2_agrees_with_sympy() { agree("gf2", 0x5543, gf2_count, gf2_sums[..], gf2_case) }
+@test fn gf2_agrees_with_sympy() => agree("gf2", 0x5543, gf2_count, gf2_sums[..], gf2_case)
 
-@test fn gf7_agrees_with_sympy() { agree("gf7", 0x5544, gf7_count, gf7_sums[..], gf7_case) }
+@test fn gf7_agrees_with_sympy() => agree("gf7", 0x5544, gf7_count, gf7_sums[..], gf7_case)
 
-@test fn gf_large_agrees_with_sympy() { agree("gfbig", 0x5545, gfbig_count, gfbig_sums[..], gfbig_case) }
+@test fn gf_large_agrees_with_sympy() => agree("gfbig", 0x5545, gfbig_count, gfbig_sums[..], gfbig_case)
 
 // Factoring and roots.
 
@@ -201,7 +199,7 @@ fn fzz_case(r: mut Xor) -> string {
     let (cont, fs) = factor(f)
     let mut sum = Poly[bigint.Int].one()
     for (g, k) in fs { sum = sum * g.pow(k as u64) }
-    assert(sum.scale(cont.copy()) == f, f"the factors of {f} multiply back to it")
+    assert(sum.scale(cont) == f, f"the factors of {f} multiply back to it")
     return f"{f} | {cont} | {factors_text(fs)}"
 }
 
@@ -212,13 +210,13 @@ fn fgf_case[M: u64](r: mut Xor) -> string {
     return f"{f} | {lc} | {factors_text(fs)}"
 }
 
-fn fgf2_case(r: mut Xor) -> string { return fgf_case[2](&r) }
+fn fgf2_case(r: mut Xor) -> string => fgf_case[2](&r)
 
-fn fgf3_case(r: mut Xor) -> string { return fgf_case[3](&r) }
+fn fgf3_case(r: mut Xor) -> string => fgf_case[3](&r)
 
-fn fgf7_case(r: mut Xor) -> string { return fgf_case[7](&r) }
+fn fgf7_case(r: mut Xor) -> string => fgf_case[7](&r)
 
-fn fgfbig_case(r: mut Xor) -> string { return fgf_case[1000000007](&r) }
+fn fgfbig_case(r: mut Xor) -> string => fgf_case[1000000007](&r)
 
 fn roots_case(r: mut Xor) -> string {
     let mut f = Poly[bigint.Int].one()
@@ -232,17 +230,17 @@ fn roots_case(r: mut Xor) -> string {
     return f"{f} | {strings.join(rs, " ")} | {real_roots(fq).len()}"
 }
 
-@test fn factors_agree_with_sympy() { agree("fzz", 0x5546, fzz_count, fzz_sums[..], fzz_case) }
+@test fn factors_agree_with_sympy() => agree("fzz", 0x5546, fzz_count, fzz_sums[..], fzz_case)
 
-@test fn gf2_factors_agree_with_sympy() { agree("fgf2", 0x5547, fgf2_count, fgf2_sums[..], fgf2_case) }
+@test fn gf2_factors_agree_with_sympy() => agree("fgf2", 0x5547, fgf2_count, fgf2_sums[..], fgf2_case)
 
-@test fn gf3_factors_agree_with_sympy() { agree("fgf3", 0x5548, fgf3_count, fgf3_sums[..], fgf3_case) }
+@test fn gf3_factors_agree_with_sympy() => agree("fgf3", 0x5548, fgf3_count, fgf3_sums[..], fgf3_case)
 
-@test fn gf7_factors_agree_with_sympy() { agree("fgf7", 0x5549, fgf7_count, fgf7_sums[..], fgf7_case) }
+@test fn gf7_factors_agree_with_sympy() => agree("fgf7", 0x5549, fgf7_count, fgf7_sums[..], fgf7_case)
 
 @test fn gf_large_factors_agree_with_sympy() { agree("fgfbig", 0x554a, fgfbig_count, fgfbig_sums[..], fgfbig_case) }
 
-@test fn roots_agree_with_sympy() { agree("roots", 0x554b, roots_count, roots_sums[..], roots_case) }
+@test fn roots_agree_with_sympy() => agree("roots", 0x554b, roots_count, roots_sums[..], roots_case)
 
 /// Each polynomial of hard_roots has as many isolating intervals as
 /// SymPy has real roots, and each, refined to 1e-25, holds SymPy's root

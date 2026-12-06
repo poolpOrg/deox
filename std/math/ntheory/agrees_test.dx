@@ -24,15 +24,13 @@ fn (r: mut Xor) bits(b: int) -> bigint.Int {
     return x.bit_and(mask).with_bit(b - 1, true)
 }
 
-fn (r: mut Xor) pick(xs: []int) -> int {
-    return xs[(r.next() % xs.len() as u64) as int]
-}
+fn (r: mut Xor) pick(xs: []int) -> int => xs[(r.next() % xs.len() as u64) as int]
 
 fn (r: mut Xor) signed(x: own bigint.Int) -> bigint.Int {
     return if r.next() & 1 == 1 { x.neg() } else { x }
 }
 
-fn flag(b: bool) -> string { return if b { "true" } else { "false" } }
+fn flag(b: bool) -> string => if b { "true" } else { "false" }
 
 fn factor_text(n: bigint.Int) -> string {
     let mut sb = ""
@@ -91,8 +89,8 @@ fn prime_case(r: mut Xor) -> string {
     } else {
         r.bits(b)
     }
-    let prev = if n > bigint.from_int(2) { opt(prev_prime(n.copy())) } else { "none" }
-    return f"{n} {flag(is_prime(n.copy()))} {next_prime(n.copy())} {prev}"
+    let prev = if n > bigint.from_int(2) { opt(prev_prime(n)) } else { "none" }
+    return f"{n} {flag(is_prime(n))} {next_prime(n)} {prev}"
 }
 
 fn symbol_case(r: mut Xor) -> string {
@@ -100,8 +98,8 @@ fn symbol_case(r: mut Xor) -> string {
     let a = r.signed(ab.sub(bigint.from_u64(r.next() & 1)))
     let nb = r.bits(r.pick(symbol_bits[..]))
     let n = r.signed(nb.sub(bigint.from_u64(r.next() & 1)))
-    let mut text = f"{a} {n} {kronecker(a.copy(), n.copy())}"
-    if n.sign() > 0 && n.is_odd() { text = text + f" {jacobi(a.copy(), n.copy())}" }
+    let mut text = f"{a} {n} {kronecker(a, n)}"
+    if n.sign() > 0 && n.is_odd() { text = text + f" {jacobi(a, n)}" }
     return text
 }
 
@@ -109,7 +107,7 @@ fn sqrt_case(r: mut Xor) -> string {
     let p = next_prime(r.bits(r.pick(sqrt_bits[..])))
     let mut a = r.signed(r.bits(r.pick(sqrt_bits[..])))
     if r.next() % 2 == 0 { a = a.mul(a).rem_euclid(p.mul(bigint.from_int(3))) }
-    return f"{a} {p} {opt(sqrt_mod(a.copy(), p.copy()))}"
+    return f"{a} {p} {opt(sqrt_mod(a, p))}"
 }
 
 fn crt_case(r: mut Xor) -> string {
@@ -153,7 +151,7 @@ fn factor_case(r: mut Xor) -> string {
     }
     let n = r.signed(m)
     let a = n.abs()
-    return f"{n} {factor_text(n.copy())} {totient(a.copy())} {moebius(a.copy())} {divisors(a.copy()).len()}"
+    return f"{n} {factor_text(n)} {totient(a)} {moebius(a)} {divisors(a).len()}"
 }
 
 fn mix(h: u64, s: string) -> u64 {
@@ -189,21 +187,21 @@ fn agree(name: string, seed: u64, count: int, sums: []u64, draw: fn(mut Xor) -> 
         let parts = strings.split(line, " ")
         let n = bigint.parse(parts[0]) or panic(f"not an integer: {parts[0]}")
         let want_prime = parts[1] == "true"
-        assert(is_prime(n.copy()) == want_prime, f"is_prime({n}) is {want_prime}")
+        assert(is_prime(n) == want_prime, f"is_prime({n}) is {want_prime}")
         let mut ws = [string][]
-        for k in 2..parts.len() { ws.push(parts[k].copy()) }
+        for k in 2..parts.len() { ws.push(parts[k]) }
         let want = strings.join(ws, " ")
-        let got = factor_text(n.copy())
+        let got = factor_text(n)
         assert(got == want, f"factor({n}): {got}, not {want}")
     }
 }
 
-@test fn primes_agree_with_sympy() { agree("prime", 0x5554, prime_count, prime_sums[..], prime_case) }
+@test fn primes_agree_with_sympy() => agree("prime", 0x5554, prime_count, prime_sums[..], prime_case)
 
-@test fn symbols_agree_with_sympy() { agree("symbol", 0x5555, symbol_count, symbol_sums[..], symbol_case) }
+@test fn symbols_agree_with_sympy() => agree("symbol", 0x5555, symbol_count, symbol_sums[..], symbol_case)
 
-@test fn roots_agree_with_sympy() { agree("sqrt", 0x5556, sqrt_count, sqrt_sums[..], sqrt_case) }
+@test fn roots_agree_with_sympy() => agree("sqrt", 0x5556, sqrt_count, sqrt_sums[..], sqrt_case)
 
-@test fn crt_agrees_with_sympy() { agree("crt", 0x5557, crt_count, crt_sums[..], crt_case) }
+@test fn crt_agrees_with_sympy() => agree("crt", 0x5557, crt_count, crt_sums[..], crt_case)
 
-@test fn factors_agree_with_sympy() { agree("factor", 0x5558, factor_count, factor_sums[..], factor_case) }
+@test fn factors_agree_with_sympy() => agree("factor", 0x5558, factor_count, factor_sums[..], factor_case)

@@ -123,9 +123,7 @@ pub struct Handle[T] {
 }
 
 /// A scope whose tasks return any error, boxed: Scope[Error].new().
-pub fn scope() -> Scope[prelude.Error] {
-    return Scope[prelude.Error].new()
-}
+pub fn scope() -> Scope[prelude.Error] => Scope[prelude.Error].new()
 
 /// A scope whose tasks return Result[T, E] for any T. Made in a task
 /// of another scope, it is a child of that scope: cancelled when it is,
@@ -160,9 +158,7 @@ pub fn (s: Scope[E]) start[T](f: own fn() -> Result[T, E]) -> Handle[T] {
     s.sh.running.add(1)
     launch(s.sh.running, s.sh.node, fn() {
         match f() {
-            Ok(v)  => {
-                out.swap(Some(v))
-            }
+            Ok(v)  => out.swap(Some(v))
             Err(e) => {
                 if node.cancel(1) { first.swap(Some(e)) }
             }
@@ -192,9 +188,7 @@ pub fn (s: own Scope[E]) wait() -> Result[(), E] {
 
 /// Whether the scope has been cancelled: one of its tasks failed, its
 /// deadline passed or the scope it was made in was cancelled.
-pub fn (s: Scope[E]) is_cancelled() -> bool {
-    return s.sh.node.reason() != 0
-}
+pub fn (s: Scope[E]) is_cancelled() -> bool => s.sh.node.reason() != 0
 
 /// Gives the scope a deadline d from now: when it passes, the scope and
 /// the scopes made in its tasks are cancelled with DeadlineExceeded. A
@@ -274,9 +268,7 @@ struct GroupState {
 }
 
 /// A new group, a child of the current task's scope.
-pub fn group() -> Group {
-    return Group{ st: ref GroupState{ running: sync.wait_group(), node: node() } }
-}
+pub fn group() -> Group => Group{ st: ref GroupState{ running: sync.wait_group(), node: node() } }
 
 /// Starts f as a task of the group.
 pub fn (g: Group) start(f: own fn()) {
@@ -292,15 +284,11 @@ pub fn (g: Group) cancel() {
 
 /// Whether the group has been cancelled, by cancel() or with the scope
 /// it was made in.
-pub fn (g: Group) is_cancelled() -> bool {
-    return g.st.node.reason() != 0
-}
+pub fn (g: Group) is_cancelled() -> bool => g.st.node.reason() != 0
 
 /// Parks until every task started in the group so far has ended,
 /// without cancelling them. The group may start more afterwards.
-pub fn (g: Group) wait() {
-    g.st.running.wait()
-}
+pub fn (g: Group) wait() => g.st.running.wait()
 
 /// The last copy is gone: cancel the tasks and wait for them, unless
 /// this is one of them.

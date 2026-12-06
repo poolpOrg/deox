@@ -23,6 +23,4 @@ pub struct Error {
 }
 
 /// The exception as text: `String(e)` of what was thrown.
-pub fn (e: Error) message() -> string {
-    return e.msg.copy()
-}
+pub fn (e: Error) message() -> string => e.msg.copy()

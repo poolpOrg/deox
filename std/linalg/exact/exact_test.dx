@@ -3,7 +3,7 @@ import "math/poly"
 import "math/rational"
 import "tensor"
 
-fn q(n: int) -> rational.Rational { return rational.from_int(n) }
+fn q(n: int) -> rational.Rational => rational.from_int(n)
 
 fn qm(rows: int, cols: int, es: []int) -> Matrix[rational.Rational] {
     let mut v = [rational.Rational][]

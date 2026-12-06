@@ -5,9 +5,7 @@
 import "internal/cpu"
 
 // Whether the CPU has AES's instructions.
-fn hw() -> bool {
-    return cpu.aes()
-}
+fn hw() -> bool => cpu.aes()
 
 // The keys of the equivalent inverse cipher (FIPS 197 §5.3.5): the
 // middle ones through InvMixColumns.

@@ -11,8 +11,8 @@ struct Player : Scored {
     points: int
 }
 
-fn (p: Player) score() -> int { return p.points }
-fn (p: Player) name() -> string { return p.nick.copy() }
+fn (p: Player) score() -> int => p.points
+fn (p: Player) name() -> string => p.nick.copy()
 
 struct Team {
     members: List[Player]
@@ -25,7 +25,7 @@ fn (t: Team) score() -> int {
     return total
 }
 
-fn (t: Team) name() -> string { return f"team of {t.members.len()}" }
+fn (t: Team) name() -> string => f"team of {t.members.len()}"
 
 // Generic over any Scored type; compiled once per type it is used with.
 // Keeping one of the elements copies it, so the bound says copyable.
@@ -46,8 +46,8 @@ struct Stack[T] {
     items: List[T]
 }
 
-fn (s: mut Stack[T]) push(x: own T) { s.items.push(x) }
-fn (s: mut Stack[T]) pop() -> Option[T] { return s.items.pop() }
+fn (s: mut Stack[T]) push(x: own T) => s.items.push(x)
+fn (s: mut Stack[T]) pop() -> Option[T] => s.items.pop()
 
 // Comparing a T needs the bound that says it can be compared.
 fn largest[T: ordered + copyable](xs: []T) -> Option[T] {
@@ -114,9 +114,7 @@ pub fn is_sorted[T](xs: []T) -> bool {
     return true
 }
 
-fn main() {
-    print(f"{is_sorted([3, 9, 4])}")
-}
+fn main() => print(f"{is_sorted([3, 9, 4])}")
 ```
 
 ```text error

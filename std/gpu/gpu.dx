@@ -339,9 +339,7 @@ pub fn devices() -> List[string]! {
 
 /// The first discrete GPU, then the first integrated one, then any
 /// device with a compute queue.
-pub fn open() -> Device! {
-    return open_device(None)
-}
+pub fn open() -> Device! => open_device(None)
 
 /// The device open takes, for kernels that compute on floats, which
 /// accepts that it may flush a subnormal float to zero, in an operand
@@ -356,9 +354,7 @@ pub fn open_flushing() -> Device! {
 }
 
 /// The device of that name, as devices() lists it.
-pub fn open_named(name: string) -> Device! {
-    return open_device(Some(name.copy()))
-}
+pub fn open_named(name: string) -> Device! => open_device(Some(name.copy()))
 
 fn open_device(name: string?) -> Device! {
     let mut core = core_of(instance()?)
@@ -497,9 +493,7 @@ fn (d: Device) kernel_uneven(n: int, local: int) -> ()! {
 
 // What run does on a Vulkan device with a kernel the compiler cannot
 // write SPIR-V for yet: why not.
-fn (d: Device) kernel_unsupported(why: string) -> ()! {
-    return Err(Error.Unsupported(why: why.copy()))
-}
+fn (d: Device) kernel_unsupported(why: string) -> ()! => Err(Error.Unsupported(why: why.copy()))
 
 /// Runs kernel, a function marked `@kernel`, n times, each invocation
 /// with its index first, and waits for the last. The arguments after n
@@ -510,28 +504,20 @@ fn (d: Device) kernel_unsupported(why: string) -> ()! {
 @builtin pub fn (d: Device) run(kernel: fn(int), n: int) -> ()!
 
 /// The device's name, as the driver gives it.
-pub fn (d: Device) name() -> string {
-    return d.core.name.copy()
-}
+pub fn (d: Device) name() -> string => d.core.name.copy()
 
 /// Whether a kernel on f64s runs on the device: gpu.cpu() always, a
 /// Vulkan device when it has shaderFloat64, which Metal under MoltenVK
 /// and many phones' GPUs do not.
-pub fn (d: Device) has_f64() -> bool {
-    return d.is_cpu() || d.core.float64
-}
+pub fn (d: Device) has_f64() -> bool => d.is_cpu() || d.core.float64
 
 /// The bytes of device memory the device keeps in buffers that were
 /// dropped, to hand out again to buffers of their size: at most eight
 /// of each power of two, freed when the device is dropped.
-pub fn (d: Device) pooled() -> u64 {
-    return d.core.pooled
-}
+pub fn (d: Device) pooled() -> u64 => d.core.pooled
 
 /// The bytes of device memory the device's live buffers hold.
-pub fn (d: Device) allocated() -> u64 {
-    return d.core.allocated
-}
+pub fn (d: Device) allocated() -> u64 => d.core.allocated
 
 // ---------------------------------------------------------------------
 // Buffers
@@ -696,9 +682,7 @@ pub fn (d: Device) zeroed[T: trivial](n: int) -> Buffer[T]! {
 }
 
 /// The number of elements.
-pub fn (b: Buffer[T]) len() -> int {
-    return b.n
-}
+pub fn (b: Buffer[T]) len() -> int => b.n
 
 /// A copy of the elements.
 pub fn (b: Buffer[T]) read() -> List[T]! {
@@ -724,9 +708,7 @@ pub fn (b: mut Buffer[T]) write(xs: []T) -> ()! {
 }
 
 /// The buffer as run_spirv binds it.
-pub fn (b: Buffer[T]) binding() -> Binding {
-    return Binding{ raw: b.raw, bytes: b.used }
-}
+pub fn (b: Buffer[T]) binding() -> Binding => Binding{ raw: b.raw, bytes: b.used }
 
 // ---------------------------------------------------------------------
 // Running a module

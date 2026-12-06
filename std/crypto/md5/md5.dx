@@ -60,9 +60,7 @@ pub fn sum(s: string) -> string {
 }
 
 /// The digest of s in lowercase hex.
-pub fn hex_sum(s: string) -> string {
-    return hex.encode(sum(s))
-}
+pub fn hex_sum(s: string) -> string => hex.encode(sum(s))
 
 // compress folds one block, as sixteen little-endian words, into the
 // state. The four working variables live in locals and the 64 steps
@@ -331,16 +329,10 @@ pub fn (h: Hasher) sum_into(out: mut [64]u8) {
 }
 
 /// sum in lowercase hex: 32 characters.
-pub fn (h: Hasher) hex_sum() -> string {
-    return hex.encode(h.sum())
-}
+pub fn (h: Hasher) hex_sum() -> string => hex.encode(h.sum())
 
 /// The size in bytes of the blocks this hash works on: 64.
-pub fn (h: Hasher) block_size() -> int {
-    return block_size
-}
+pub fn (h: Hasher) block_size() -> int => block_size
 
 /// The size in bytes of the digest `sum` returns: 16.
-pub fn (h: Hasher) digest_size() -> int {
-    return digest_size
-}
+pub fn (h: Hasher) digest_size() -> int => digest_size

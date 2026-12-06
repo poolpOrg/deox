@@ -52,13 +52,9 @@ let iv512: [8]u64 = [
     0x510e527fade682d1, 0x9b05688c2b3e6c1f, 0x1f83d9abfb41bd6b, 0x5be0cd19137e2179,
 ]
 
-fn rotr32(x: Secret[u32], n: u32) -> Secret[u32] {
-    return (x >> n) | (x << (32 - n))
-}
+fn rotr32(x: Secret[u32], n: u32) -> Secret[u32] => (x >> n) | (x << (32 - n))
 
-fn rotr64(x: Secret[u64], n: u64) -> Secret[u64] {
-    return (x >> n) | (x << (64 - n))
-}
+fn rotr64(x: Secret[u64], n: u64) -> Secret[u64] => (x >> n) | (x << (64 - n))
 
 // One block of SHA-256 into st.
 fn block256(st: mut [8]Secret[u32], b: [64]Secret[u8]) {
@@ -160,9 +156,7 @@ struct S256 {
     total: u64
 }
 
-fn s256() -> S256 {
-    return S256{ st: iv256, buf: [64]Secret[u8]{}, held: 0, total: 0 }
-}
+fn s256() -> S256 => S256{ st: iv256, buf: [64]Secret[u8]{}, held: 0, total: 0 }
 
 // A SHA-256 that has already absorbed `blocks` whole blocks, leaving st.
 fn s256_from(st: [8]Secret[u32], blocks: u64) -> S256 {
@@ -212,9 +206,7 @@ struct S512 {
     total: u64
 }
 
-fn s512() -> S512 {
-    return S512{ st: iv512, buf: [128]Secret[u8]{}, held: 0, total: 0 }
-}
+fn s512() -> S512 => S512{ st: iv512, buf: [128]Secret[u8]{}, held: 0, total: 0 }
 
 fn s512_from(st: [8]Secret[u64], blocks: u64) -> S512 {
     return S512{ st: st, buf: [128]Secret[u8]{}, held: 0, total: 128 * blocks }

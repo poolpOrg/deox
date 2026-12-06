@@ -44,20 +44,14 @@ pub struct Arena {
 }
 
 /// A new arena, empty.
-pub fn new() -> Arena {
-    return Arena{ raw: raw_new() }
-}
+pub fn new() -> Arena => Arena{ raw: raw_new() }
 
 /// A new arena whose first chunk, taken now, holds at least n bytes,
 /// and which a reset starts again from: an arena that knows what a
 /// round needs asks the allocator for it once.
-pub fn with_capacity(n: int) -> Arena {
-    return Arena{ raw: raw_with_capacity(n) }
-}
+pub fn with_capacity(n: int) -> Arena => Arena{ raw: raw_with_capacity(n) }
 
-fn (a: own Arena) drop() {
-    raw_release(a.raw)
-}
+fn (a: own Arena) drop() => raw_release(a.raw)
 
 /// Builds v in the arena and returns a borrow of it. v is an @arena
 /// struct literal or a variant of an @arena enum, written in the call,
@@ -69,14 +63,10 @@ fn (a: own Arena) drop() {
 /// Releases everything the arena made, keeping its chunks for what it
 /// makes next, and drops what those values owned. Nothing it made may be in use: the borrow rules refuse
 /// a reset while any of it is.
-pub fn (a: mut Arena) reset() {
-    raw_reset(a.raw)
-}
+pub fn (a: mut Arena) reset() => raw_reset(a.raw)
 
 /// The bytes the arena has handed out since it was made or reset.
-pub fn (a: Arena) used() -> int {
-    return raw_used(a.raw)
-}
+pub fn (a: Arena) used() -> int => raw_used(a.raw)
 
 @builtin fn raw_new() -> u64
 @builtin fn raw_with_capacity(n: int) -> u64

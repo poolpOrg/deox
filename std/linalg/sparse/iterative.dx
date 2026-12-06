@@ -73,9 +73,7 @@ pub fn (t: Tol) max_iter(n: int) -> Tol {
 pub struct Identity { }
 
 /// No preconditioner.
-pub fn none() -> Identity {
-    return Identity{}
-}
+pub fn none() -> Identity => Identity{}
 
 /// z = r.
 pub fn (m: Identity) solve(r: []f64, z: mut []f64) {
@@ -388,6 +386,4 @@ fn dot(x: []f64, y: []f64) -> f64 {
     return s
 }
 
-fn norm(x: []f64) -> f64 {
-    return math.sqrt(dot(x, x))
-}
+fn norm(x: []f64) -> f64 => math.sqrt(dot(x, x))

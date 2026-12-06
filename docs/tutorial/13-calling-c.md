@@ -145,13 +145,11 @@ Without the block:
 ```dx fails=code/13_unsafe.dx
 extern "c" fn getpid() -> i32
 
-fn main() {
-    print(f"{getpid()}")
-}
+fn main() => print(f"{getpid()}")
 ```
 
 ```text error
-code/13_unsafe.dx:4:20: calling the C function getpid needs an unsafe block (SPEC §9)
+code/13_unsafe.dx:3:29: calling the C function getpid needs an unsafe block (SPEC §9)
 1 error(s)
 ```
 

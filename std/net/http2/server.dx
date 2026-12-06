@@ -76,9 +76,7 @@ struct Plain[H: http.Handler + shareable + copyable] : Dispatch {
     h: H
 }
 
-fn (d: Plain[H]) streams() -> bool {
-    return false
-}
+fn (d: Plain[H]) streams() -> bool => false
 
 fn (d: Plain[H]) start(tasks: task.Group, id: u32, req: own http.Request, body: own Body?, results: chan Out, gone: chan (), w: http.Watch) {
     let h = d.h
@@ -96,9 +94,7 @@ struct Streamed[H: StreamHandler + shareable + copyable] : Dispatch {
     h: H
 }
 
-fn (d: Streamed[H]) streams() -> bool {
-    return true
-}
+fn (d: Streamed[H]) streams() -> bool => true
 
 fn (d: Streamed[H]) start(tasks: task.Group, id: u32, req: own http.Request, body: own Body?, results: chan Out, gone: chan (), w: http.Watch) {
     if body == None { return }
@@ -465,9 +461,7 @@ struct Inbound {
 // closes or for half a second: the system answers a close over unread
 // bytes with a reset, and a reset can overtake the GOAWAY that says
 // why.
-fn hang_up[S: http.Stream](stream: own S) {
-    http.hang_up(stream)
-}
+fn hang_up[S: http.Stream](stream: own S) => http.hang_up(stream)
 
 // ---------------------------------------------------------------------------
 // Cleartext
@@ -490,17 +484,11 @@ fn (r: mut Replay[S]) read(max: int) -> Result[string, io.Error] {
     return r.inner.read(max)
 }
 
-fn (r: mut Replay[S]) write(data: string) -> Result[(), io.Error] {
-    return r.inner.write(data)
-}
+fn (r: mut Replay[S]) write(data: string) -> Result[(), io.Error] => r.inner.write(data)
 
-fn (r: mut Replay[S]) set_stop(stop: chan ()) {
-    r.inner.set_stop(stop)
-}
+fn (r: mut Replay[S]) set_stop(stop: chan ()) => r.inner.set_stop(stop)
 
-fn (r: mut Replay[S]) close_write() {
-    r.inner.close_write()
-}
+fn (r: mut Replay[S]) close_write() => r.inner.close_write()
 
 fn (r: own Replay[S]) close() {
     let Replay{ first: _, inner } = r

@@ -99,41 +99,27 @@ pub let pi = 3.141592653589793
 pub let e = 2.718281828459045
 
 /// Whether x is not a number.
-pub fn is_nan(x: f64) -> bool {
-    return x != x
-}
+pub fn is_nan(x: f64) -> bool => x != x
 
 /// Whether x is positive or negative infinity.
-pub fn is_inf(x: f64) -> bool {
-    return x == inf() || x == 0.0 - inf()
-}
+pub fn is_inf(x: f64) -> bool => x == inf() || x == 0.0 - inf()
 
 /// x held within lo..=hi.
-pub fn fclamp(x: f64, lo: f64, hi: f64) -> f64 {
-    return fmin(fmax(x, lo), hi)
-}
+pub fn fclamp(x: f64, lo: f64, hi: f64) -> f64 => fmin(fmax(x, lo), hi)
 
 // Integers.
 
 /// The smaller of a and b.
-pub fn imin(a: int, b: int) -> int {
-    return if a < b { a } else { b }
-}
+pub fn imin(a: int, b: int) -> int => if a < b { a } else { b }
 
 /// The larger of a and b.
-pub fn imax(a: int, b: int) -> int {
-    return if a > b { a } else { b }
-}
+pub fn imax(a: int, b: int) -> int => if a > b { a } else { b }
 
 /// |n|; traps on the minimum, as negation does.
-pub fn iabs(n: int) -> int {
-    return if n < 0 { 0 - n } else { n }
-}
+pub fn iabs(n: int) -> int => if n < 0 { 0 - n } else { n }
 
 /// n held within lo..=hi.
-pub fn clamp(n: int, lo: int, hi: int) -> int {
-    return imin(imax(n, lo), hi)
-}
+pub fn clamp(n: int, lo: int, hi: int) -> int => imin(imax(n, lo), hi)
 
 /// The greatest common divisor, never negative; gcd(0, 0) is 0.
 pub fn gcd(a: int, b: int) -> int {

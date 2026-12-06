@@ -26,15 +26,11 @@ pub struct Value {
 @noblock @builtin pub fn live_values() -> int
 
 /// Releases the value's slot.
-@noblock pub fn (v: own Value) drop() {
-    release(v.slot)
-}
+@noblock pub fn (v: own Value) drop() => release(v.slot)
 
 /// The same JavaScript value, held a second time: an object is not
 /// cloned.
-@noblock pub fn (v: Value) copy() -> Value {
-    return Value{ slot: dup(v.slot) }
-}
+@noblock pub fn (v: Value) copy() -> Value => Value{ slot: dup(v.slot) }
 
 @noblock extern "js" fn js_global() -> Value
 @noblock extern "js" fn js_null() -> Value
@@ -203,18 +199,14 @@ pub struct Promise[T] {
 @noblock @builtin fn forget(id: i32)
 
 /// Lets the promise go: what it settles with is not kept.
-@noblock pub fn (p: own Promise[T]) drop() {
-    forget(p.id)
-}
+@noblock pub fn (p: own Promise[T]) drop() => forget(p.id)
 
 /// Waits for the promise to settle, parking the calling task alone: the
 /// program's other tasks run, and the page goes on, meanwhile. The
 /// value it resolves with, held to T as an extern "js" function's result
 /// is, or the error it rejects with, by String(e). Outside a page,
 /// where there is no event loop to settle it, it is an error.
-pub fn (p: own Promise[T]) wait() -> T! {
-    return take(p.id)
-}
+pub fn (p: own Promise[T]) wait() -> T! => take(p.id)
 
 @noblock @builtin fn promise_new() -> i32
 @noblock @builtin fn resolve[T](id: i32, v: T)
@@ -263,14 +255,10 @@ pub struct Func {
 }
 
 /// The JavaScript function, held a second time, to pass.
-@noblock pub fn (f: Func) value() -> Value {
-    return f.value.copy()
-}
+@noblock pub fn (f: Func) value() -> Value => f.value.copy()
 
 /// Ends the function: a call from JavaScript after throws.
-@noblock pub fn (f: own Func) drop() {
-    func_free(f.closure)
-}
+@noblock pub fn (f: own Func) drop() => func_free(f.closure)
 
 @noblock extern "js" fn js_events(target: Value, name: string, cap: f64) -> Value
 @noblock extern "js" fn js_next(q: Value) -> Promise[Value]

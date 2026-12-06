@@ -43,9 +43,7 @@ fn (s: mut Src) read(max: int) -> Result[string, io.Error] {
     return Ok(out)
 }
 
-fn digest(data: string) -> string {
-    return hex.encode(sha256.sum(data))
-}
+fn digest(data: string) -> string => hex.encode(sha256.sum(data))
 
 fn list_tar(data: string) -> Result[(), Error] {
     let mut r = tar.reader(Src{ data: data.copy(), pos: 0 })

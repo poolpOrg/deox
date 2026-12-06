@@ -113,16 +113,16 @@ pub fn to_tensor[T: numeric](m: Matrix[T]) -> tensor.Tensor[T] {
 // Reading
 
 /// The number of rows.
-pub fn (m: Matrix[T]) rows() -> int { return m.nr }
+pub fn (m: Matrix[T]) rows() -> int => m.nr
 
 /// The number of columns.
-pub fn (m: Matrix[T]) cols() -> int { return m.nc }
+pub fn (m: Matrix[T]) cols() -> int => m.nc
 
 /// Whether the matrix has as many rows as columns.
-pub fn (m: Matrix[T]) is_square() -> bool { return m.nr == m.nc }
+pub fn (m: Matrix[T]) is_square() -> bool => m.nr == m.nc
 
 /// The shape as text, 2x3.
-pub fn (m: Matrix[T]) shape_text() -> string { return f"{m.nr}x{m.nc}" }
+pub fn (m: Matrix[T]) shape_text() -> string => f"{m.nr}x{m.nc}"
 
 fn (m: Matrix[T]) check(what: string, i: int, j: int) {
     if i >= m.nr || j >= m.nc { panic(f"exact: {what} ({i}, {j}) of a {m.nr}x{m.nc} matrix") }
@@ -141,7 +141,7 @@ pub fn (m: mut Matrix[T]) set(i: int, j: int, x: T) {
 }
 
 /// The entries, row by row.
-pub fn (m: Matrix[T]) entries() -> borrow []T { return m.es[..] }
+pub fn (m: Matrix[T]) entries() -> borrow []T => m.es[..]
 
 /// Row i, as a 1 x cols matrix.
 pub fn (m: Matrix[T]) row(i: int) -> Matrix[T] {

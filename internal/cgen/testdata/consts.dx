@@ -23,17 +23,11 @@ let halt: u8 = 3
 let mut counter: int = 40
 let computed: int = twice(21)
 
-fn twice(x: int) -> int {
-    return x * 2
-}
+fn twice(x: int) -> int => x * 2
 
-fn mix(x: u64) -> u64 {
-    return u64.wrapping_mul(x ^ (x >> 29), prime_wide)
-}
+fn mix(x: u64) -> u64 => u64.wrapping_mul(x ^ (x >> 29), prime_wide)
 
-fn mix32(x: u32) -> u32 {
-    return u32.wrapping_mul(x, prime_narrow)
-}
+fn mix32(x: u32) -> u32 => u32.wrapping_mul(x, prime_narrow)
 
 fn name(op: u8) -> string {
     return match op {
@@ -42,9 +36,7 @@ fn name(op: u8) -> string {
     }
 }
 
-fn show[T: copyable](x: T) -> T {
-    return x.copy()
-}
+fn show[T: copyable](x: T) -> T => x.copy()
 
 fn main() {
     counter += 2

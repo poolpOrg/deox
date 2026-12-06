@@ -63,9 +63,7 @@ pub fn (e: Error) message() -> string {
     }
 }
 
-fn corrupt[T](at: int, why: string) -> T! {
-    return Err(Corrupt(at: at, why: why.copy()))
-}
+fn corrupt[T](at: int, why: string) -> T! => Err(Corrupt(at: at, why: why.copy()))
 
 // What run reports instead of an error value.
 let run_ok: int = 0
@@ -373,9 +371,7 @@ fn (f: mut Framer) add(out: mut string, data: string, last: bool) {
 
 /// Compresses data into one frame, as the lz4 command writes it by
 /// default, with the size of the content in its header.
-pub fn compress(data: string) -> string {
-    return compress_with(data, options())
-}
+pub fn compress(data: string) -> string => compress_with(data, options())
 
 /// compress with the block size, the dependence of blocks and the
 /// checksums chosen.
@@ -449,9 +445,7 @@ fn is_skippable(data: string, at: int) -> bool {
 /// frames passed over, every checksum and size the frames carry
 /// verified. Anything that is not a frame is an error. The output is
 /// limited to default_max_output bytes.
-pub fn decompress(data: string) -> string! {
-    return decompress_max(data, default_max_output)
-}
+pub fn decompress(data: string) -> string! => decompress_max(data, default_max_output)
 
 /// decompress with a limit of max bytes of output in all. The frames
 /// are decoded into one buffer, which becomes the string returned.
@@ -554,9 +548,7 @@ fn (r: mut Reader[R]) more(want: int) -> bool! {
 }
 
 // total is the position after the last decoded byte.
-fn (r: Reader[R]) total() -> int {
-    return r.base + r.win.len()
-}
+fn (r: Reader[R]) total() -> int => r.base + r.win.len()
 
 // The window is cut back to the 64 KiB a match can reach once it
 // holds this much more: moving 64 KiB down for every 256 KiB decoded
@@ -588,9 +580,7 @@ fn (r: mut Reader[R]) collect() {
 
 // truncated is the error of an input that ends where it is: every byte
 // the source gave has been read into buf by then.
-fn (r: Reader[R]) truncated() -> Error {
-    return Truncated(at: r.taken + r.buf.len(), frame: r.frames + 1)
-}
+fn (r: Reader[R]) truncated() -> Error => Truncated(at: r.taken + r.buf.len(), frame: r.frames + 1)
 
 // step decodes the next thing in the input: a frame header, a block,
 // a checksum; or, when the input read so far does not hold it whole,
@@ -764,9 +754,7 @@ pub fn (r: mut Reader[R]) read(max: int) -> Result[string, io.Error] {
 }
 
 /// Why the last read failed; empty when none has.
-pub fn (r: Reader[R]) failure() -> string {
-    return r.why.copy()
-}
+pub fn (r: Reader[R]) failure() -> string => r.why.copy()
 
 /// LZ4 data written through an io.Writer, compressed as it is
 /// written: one frame. close() ends the frame; dropping the Writer
@@ -781,9 +769,7 @@ pub struct Writer[W: io.Writer] {
 }
 
 /// Writes an LZ4 frame to w, as the lz4 command does by default.
-pub fn writer[W: io.Writer](w: own W) -> Writer[W] {
-    return writer_with(w, options())
-}
+pub fn writer[W: io.Writer](w: own W) -> Writer[W] => writer_with(w, options())
 
 /// writer with the block size, the dependence of blocks and the
 /// checksums chosen.
@@ -827,9 +813,7 @@ pub fn (w: mut Writer[W]) close() -> Result[(), io.Error] {
 }
 
 /// The writer the frame goes to.
-pub fn (w: Writer[W]) sink() -> borrow W {
-    return w.dst
-}
+pub fn (w: Writer[W]) sink() -> borrow W => w.dst
 
 /// Runs when a Writer goes out of scope: closes it if close() was not
 /// called, discarding any error.
