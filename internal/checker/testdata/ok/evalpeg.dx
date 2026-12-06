@@ -28,8 +28,8 @@ struct Num {
     pub digits: string
 }
 
-fn Term.decode_peg(t: peg.Tree, n: size, input: string) -> Result[Term, peg.Error] { return peg.from_node(t, n, input) }
-fn Num.decode_peg(t: peg.Tree, n: size, input: string) -> Result[Num, peg.Error] { return peg.from_node(t, n, input) }
+fn Term.decode_peg(t: peg.Tree, n: int, input: string) -> Result[Term, peg.Error] { return peg.from_node(t, n, input) }
+fn Num.decode_peg(t: peg.Tree, n: int, input: string) -> Result[Num, peg.Error] { return peg.from_node(t, n, input) }
 
 const _ = peg.check[Sum](sums, "Sum")
 const _ = peg.check[Term](sums, "Term")

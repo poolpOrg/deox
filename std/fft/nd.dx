@@ -40,7 +40,7 @@ pub fn of_real[T: floating](re: own tensor.Tensor[T]) -> ComplexTensor[T] {
     return ComplexTensor[T]{ re: re, im: im }
 }
 
-fn same(a: []size, b: []size) -> bool {
+fn same(a: []int, b: []int) -> bool {
     if a.len() != b.len() { return false }
     for i in 0..a.len() {
         if a[i] != b[i] { return false }
@@ -49,7 +49,7 @@ fn same(a: []size, b: []size) -> bool {
 }
 
 /// The shape of both parts.
-pub fn (z: ComplexTensor[T]) shape() -> borrow []size {
+pub fn (z: ComplexTensor[T]) shape() -> borrow []int {
     return z.re.shape()
 }
 
@@ -89,44 +89,44 @@ pub fn (a: ComplexTensor[T]) abs() -> tensor.Tensor[T] {
 // ---- Lines ----
 
 // How many lines a group transforms at once.
-let group: size = 16
+let group: int = 16
 
 // The lines of an axis of length l: element j of line k is at
 // (k / inner)·l·inner + j·inner + k % inner.
 struct Lines {
-    l: size
-    inner: size
-    count: size
+    l: int
+    inner: int
+    count: int
 }
 
-fn lines_of(shape: []size, axis: size) -> Lines {
-    let mut inner: size = 1
+fn lines_of(shape: []int, axis: int) -> Lines {
+    let mut inner: int = 1
     for i in axis + 1..shape.len() { inner *= shape[i] }
-    let mut outer: size = 1
+    let mut outer: int = 1
     for i in 0..axis { outer *= shape[i] }
     return Lines{ l: shape[axis], inner: inner, count: outer * inner }
 }
 
-fn (g: Lines) at(k: size, j: size) -> size {
+fn (g: Lines) at(k: int, j: int) -> int {
     return (k / g.inner) * g.l * g.inner + j * g.inner + k % g.inner
 }
 
 // Where the lines from first on start, b of them: the offset of each
 // line's element 0, element j being j·inner after it.
-fn (g: Lines) bases(first: size, b: size) -> List[size] {
-    let mut out = List[size].with_capacity(b)
+fn (g: Lines) bases(first: int, b: int) -> List[int] {
+    let mut out = List[int].with_capacity(b)
     for k in first..first + b { out.push(g.at(k, 0)) }
     return out
 }
 
-fn (g: Lines) groups() -> size {
+fn (g: Lines) groups() -> int {
     return (g.count + group - 1) / group
 }
 
 // The transforms of the lines of groups g0 to g1, scaled as p is: for
 // each group of b lines, its real parts and then its imaginary parts,
 // element j of its k-th line at j·b + k.
-fn transform_groups[T: floating](p: Plan[T], re: []T, im: []T, g: Lines, g0: size, g1: size, inverse: bool) -> List[T] {
+fn transform_groups[T: floating](p: Plan[T], re: []T, im: []T, g: Lines, g0: int, g1: int, inverse: bool) -> List[T] {
     let mut out = List[T].with_capacity(2 * g.l * (g1 - g0) * group)
     let mut work = List[T].filled(p.scratch_len() * group, T())
     let f = factor[T](p.norm, g.l, inverse)
@@ -157,8 +157,8 @@ fn transform_groups[T: floating](p: Plan[T], re: []T, im: []T, g: Lines, g0: siz
 }
 
 // The groups' results written back where their lines are.
-fn scatter[T: floating](part: []T, g: Lines, g0: size, g1: size, re: mut []T, im: mut []T) {
-    let mut at: size = 0
+fn scatter[T: floating](part: []T, g: Lines, g0: int, g1: int, re: mut []T, im: mut []T) {
+    let mut at: int = 0
     for grp in g0..g1 {
         let first = grp * group
         let b = if g.count - first < group { g.count - first } else { group }
@@ -178,12 +178,12 @@ fn scatter[T: floating](part: []T, g: Lines, g0: size, g1: size, re: mut []T, im
 
 // The size of a transform, elements times passes, from which its groups
 // are split across tasks, and the most tasks they are split into.
-fn parallel_work() -> size { return 1 << 18 }
+fn parallel_work() -> int { return 1 << 18 }
 
-fn parallel_parts() -> size { return 16 }
+fn parallel_parts() -> int { return 16 }
 
 // x transformed along axis, forward or inverse, scaled as Backward.
-fn along[T: floating](x: ComplexTensor[T], axis: size, inverse: bool) -> ComplexTensor[T] {
+fn along[T: floating](x: ComplexTensor[T], axis: int, inverse: bool) -> ComplexTensor[T] {
     let shape = x.shape()
     let g = lines_of(shape, axis)
     let p = Plan[T].new(g.l)
@@ -206,7 +206,7 @@ fn along[T: floating](x: ComplexTensor[T], axis: size, inverse: bool) -> Complex
     return ComplexTensor[T]{ re: tensor.from_list[T](ore, shape), im: tensor.from_list[T](oim, shape) }
 }
 
-fn check_axes(rank: size, axes: []size) {
+fn check_axes(rank: int, axes: []int) {
     for i in 0..axes.len() {
         if axes[i] >= rank { panic(f"fft: axis {axes[i]} of a tensor of rank {rank}") }
         for j in 0..i {
@@ -215,8 +215,8 @@ fn check_axes(rank: size, axes: []size) {
     }
 }
 
-fn all_axes(rank: size) -> List[size] {
-    let mut out = [size][]
+fn all_axes(rank: int) -> List[int] {
+    let mut out = [int][]
     for i in 0..rank { out.push(i) }
     return out
 }
@@ -224,7 +224,7 @@ fn all_axes(rank: size) -> List[size] {
 /// The forward transform of x along the axes named, in their order,
 /// as `numpy.fft.fftn(x, axes=axes)`. An axis past the rank, or one
 /// named twice, panics.
-pub fn forward_axes[T: floating](x: ComplexTensor[T], axes: []size) -> ComplexTensor[T] {
+pub fn forward_axes[T: floating](x: ComplexTensor[T], axes: []int) -> ComplexTensor[T] {
     check_axes(x.shape().len(), axes)
     let mut z = ComplexTensor[T]{ re: x.re.copy(), im: x.im.copy() }
     for a in axes { z = along(z, a, false) }
@@ -233,7 +233,7 @@ pub fn forward_axes[T: floating](x: ComplexTensor[T], axes: []size) -> ComplexTe
 
 /// The inverse transform of x along the axes named, each divided by
 /// its length, as `numpy.fft.ifftn(x, axes=axes)`.
-pub fn inverse_axes[T: floating](x: ComplexTensor[T], axes: []size) -> ComplexTensor[T] {
+pub fn inverse_axes[T: floating](x: ComplexTensor[T], axes: []int) -> ComplexTensor[T] {
     check_axes(x.shape().len(), axes)
     let mut z = ComplexTensor[T]{ re: x.re.copy(), im: x.im.copy() }
     for a in axes { z = along(z, a, true) }
@@ -254,7 +254,7 @@ pub fn inverse_n[T: floating](x: ComplexTensor[T]) -> ComplexTensor[T] {
 
 // The real transforms of lines k0 to k1 of g in data: for each line,
 // its bins' real parts, then their imaginary parts.
-fn real_lines[T: floating](p: RealPlan[T], data: []T, g: Lines, k0: size, k1: size) -> List[T] {
+fn real_lines[T: floating](p: RealPlan[T], data: []T, g: Lines, k0: int, k1: int) -> List[T] {
     let bins = p.bins()
     let mut out = List[T].with_capacity((k1 - k0) * 2 * bins)
     let mut line = List[T].filled(g.l, T())
@@ -272,7 +272,7 @@ fn real_lines[T: floating](p: RealPlan[T], data: []T, g: Lines, k0: size, k1: si
 
 // The real inverse transforms of lines k0 to k1 of g, of bins, in re
 // and im: for each line, its p.len() values.
-fn real_inverse_lines[T: floating](p: RealPlan[T], re: []T, im: []T, g: Lines, k0: size, k1: size) -> List[T] {
+fn real_inverse_lines[T: floating](p: RealPlan[T], re: []T, im: []T, g: Lines, k0: int, k1: int) -> List[T] {
     let n = p.len()
     let mut out = List[T].with_capacity((k1 - k0) * n)
     let mut line = List[T].filled(n, T())
@@ -288,7 +288,7 @@ fn real_inverse_lines[T: floating](p: RealPlan[T], re: []T, im: []T, g: Lines, k
 }
 
 // How many tasks the lines of g are split into: one when they are few.
-fn line_parts(g: Lines) -> size {
+fn line_parts(g: Lines) -> int {
     let parts = if g.count < parallel_parts() { g.count } else { parallel_parts() }
     return if g.count * g.l < parallel_work() / 4 || parts < 2 { 1 } else { parts }
 }
@@ -297,14 +297,14 @@ fn line_parts(g: Lines) -> size {
 /// transform along the last of them, which keeps its n/2 + 1 bins, then
 /// complex transforms along the others, as `numpy.fft.rfftn(x,
 /// axes=axes)`.
-pub fn forward_real_axes[T: floating](x: tensor.Tensor[T], axes: []size) -> ComplexTensor[T] {
+pub fn forward_real_axes[T: floating](x: tensor.Tensor[T], axes: []int) -> ComplexTensor[T] {
     check_axes(x.shape().len(), axes)
     if axes.len() == 0 { return of_real(x.copy()) }
     let last = axes[axes.len() - 1]
     let shape = x.shape()
     let g = lines_of(shape, last)
     let bins = g.l / 2 + 1
-    let mut oshape = [size][]
+    let mut oshape = [int][]
     for i in 0..shape.len() { oshape.push(if i == last { bins } else { shape[i] }) }
     let o = Lines{ l: bins, inner: g.inner, count: g.count }
     let mut ore = List[T].filled(g.count * bins, T())
@@ -322,7 +322,7 @@ pub fn forward_real_axes[T: floating](x: tensor.Tensor[T], axes: []size) -> Comp
         let k0 = g.count * i / parts
         let k1 = g.count * (i + 1) / parts
         let part = outs[i][..]
-        let mut at: size = 0
+        let mut at: int = 0
         for k in k0..k1 {
             let base = o.at(k, 0)
             for j in 0..bins { ore[base + j * o.inner] = part[at + j] }
@@ -339,7 +339,7 @@ pub fn forward_real_axes[T: floating](x: tensor.Tensor[T], axes: []size) -> Comp
 /// values along the last of them: complex inverse transforms along the
 /// others, then a real one along the last, as `numpy.fft.irfftn(x, s,
 /// axes=axes)` with n the last of s.
-pub fn inverse_real_axes[T: floating](x: ComplexTensor[T], axes: []size, n: size) -> tensor.Tensor[T] {
+pub fn inverse_real_axes[T: floating](x: ComplexTensor[T], axes: []int, n: int) -> tensor.Tensor[T] {
     check_axes(x.shape().len(), axes)
     if axes.len() == 0 { return x.re.copy() }
     let last = axes[axes.len() - 1]
@@ -351,7 +351,7 @@ pub fn inverse_real_axes[T: floating](x: ComplexTensor[T], axes: []size, n: size
     for i in 0..axes.len() - 1 { z = along(z, axes[i], true) }
     let shape = z.shape()
     let g = lines_of(shape, last)
-    let mut oshape = [size][]
+    let mut oshape = [int][]
     for i in 0..shape.len() { oshape.push(if i == last { n } else { shape[i] }) }
     let o = Lines{ l: n, inner: g.inner, count: g.count }
     let mut out = List[T].filled(g.count * n, T())
@@ -368,7 +368,7 @@ pub fn inverse_real_axes[T: floating](x: ComplexTensor[T], axes: []size, n: size
         let k0 = g.count * i / parts
         let k1 = g.count * (i + 1) / parts
         let part = outs[i][..]
-        let mut at: size = 0
+        let mut at: int = 0
         for k in k0..k1 {
             let base = o.at(k, 0)
             for j in 0..n { out[base + j * o.inner] = part[at + j] }
@@ -388,7 +388,7 @@ pub fn forward_real_n[T: floating](x: tensor.Tensor[T]) -> ComplexTensor[T] {
 /// The real tensor of the given shape whose transform along every axis
 /// is x, `numpy.fft.irfftn(x, shape)`. A shape whose axes but the last
 /// are not x's panics.
-pub fn inverse_real_n[T: floating](x: ComplexTensor[T], shape: []size) -> tensor.Tensor[T] {
+pub fn inverse_real_n[T: floating](x: ComplexTensor[T], shape: []int) -> tensor.Tensor[T] {
     let s = x.shape()
     let rank = s.len()
     if shape.len() != rank || rank == 0 {

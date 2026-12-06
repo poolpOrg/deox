@@ -11,9 +11,9 @@ fn (t: mut Table) grow() -> string {
     return "grown"
 }
 
-fn (t: mut Table) next() -> size {
+fn (t: mut Table) next() -> int {
     t.calls += 1
-    return t.calls as size
+    return t.calls as int
 }
 
 fn more(xs: mut List[int]) -> int {

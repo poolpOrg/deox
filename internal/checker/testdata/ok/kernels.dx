@@ -5,15 +5,15 @@
 import "gpu"
 
 /// ys[i] = a * xs[i] + ys[i], one element an invocation.
-@kernel fn saxpy(i: size, a: f32, xs: []f32, ys: mut []f32) {
+@kernel fn saxpy(i: int, a: f32, xs: []f32, ys: mut []f32) {
     if i >= xs.len() || i >= ys.len() { return }
     ys[i] = a * xs[i] + ys[i]
 }
 
 /// Counts the values of xs into the bins of hist, by remainder.
-@kernel fn histogram(i: size, xs: []u32, hist: mut []u32) {
+@kernel fn histogram(i: int, xs: []u32, hist: mut []u32) {
     if i >= xs.len() { return }
-    discard gpu.atomic_add(&hist, (xs[i] as size) % hist.len(), 1)
+    discard gpu.atomic_add(&hist, (xs[i] as int) % hist.len(), 1)
 }
 
 fn main() -> Result[(), gpu.Error] {

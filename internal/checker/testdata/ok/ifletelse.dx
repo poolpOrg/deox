@@ -23,10 +23,10 @@ fn chain(a: int, b: int) -> string {
     }
 }
 
-fn count(xs: List[string], n: int) -> size {
+fn count(xs: List[string], n: int) -> int {
     let w = "fallback"
     // The subject is a place: w borrows from xs in the then branch.
-    return if let Some(w) = xs.get(n as size) { w.len() } else { w.len() + 100 }
+    return if let Some(w) = xs.get(n as int) { w.len() } else { w.len() + 100 }
 }
 
 fn main() {

@@ -353,6 +353,87 @@ func (c *Checker) ownContext(x ast.Expr, param string) string {
 	return "pass " + param + " by own"
 }
 
+// collKindOf names the prelude collection t is an instance of, or "".
+func (c *Checker) collKindOf(t types.Type) string {
+	n, ok := t.(*types.Named)
+	if !ok {
+		return ""
+	}
+	switch n.Origin() {
+	case c.listType:
+		return "list"
+	case c.setType:
+		return "set"
+	case c.mapType:
+		return "map"
+	}
+	return ""
+}
+
+// collectionCtor is the literal a constructor call of a List, a Set or
+// a Map is written as, the types as the call spells them, [T][], [T]{}
+// or [K, V]{}, or "" when t is none of the three or the call is an
+// empty literal's own lowering: [] alone for a List called with no
+// types, which the type wanted gave.
+func (c *Checker) collectionCtor(e *ast.CallExpr, t types.Type) string {
+	kind := c.collKindOf(t)
+	if kind == "" {
+		return ""
+	}
+	if te, ok := e.Fun.(*ast.TypeExpr); ok {
+		if _, lowered := te.T.(*ast.KnownType); lowered {
+			return ""
+		}
+	}
+	named := func() string {
+		var parts []string
+		for _, a := range t.(*types.Named).Args {
+			parts = append(parts, a.String())
+		}
+		return strings.Join(parts, ", ")
+	}
+	args := ""
+	if ix, ok := e.Fun.(*ast.IndexExpr); ok && len(ix.Index) > 0 {
+		// The types as written: between the [ after the name and the
+		// ] before the ( of the call.
+		if text := c.ctorText(e, t); strings.HasSuffix(text, "()") {
+			i, j := strings.Index(text, "["), strings.LastIndex(text, "]")
+			if i >= 0 && j > i {
+				args = strings.TrimSpace(text[i+1 : j])
+			}
+		}
+		if args == "" {
+			args = named()
+		}
+	} else if kind == "list" {
+		return "[]"
+	} else {
+		args = named()
+	}
+	if kind == "list" {
+		return "[" + args + "][]"
+	}
+	return "[" + args + "]{}"
+}
+
+// ctorText is a collection's constructor call as written, for a
+// message.
+func (c *Checker) ctorText(e *ast.CallExpr, t types.Type) string {
+	if src := c.srcs[c.file]; src != nil && e.End.Offset < len(src) && ctorStart(e).Offset < e.End.Offset {
+		return string(src[ctorStart(e).Offset : e.End.Offset+1])
+	}
+	return t.String() + "()"
+}
+
+// ctorStart is where a constructor call begins: its type's name, before
+// the brackets of its arguments.
+func ctorStart(e *ast.CallExpr) token.Pos {
+	if ix, ok := e.Fun.(*ast.IndexExpr); ok {
+		return ix.X.Pos()
+	}
+	return e.Fun.Pos()
+}
+
 // wantsArray reports whether an untyped array literal is an array
 // where want is wanted: an array, a slice it is viewed as, or the lanes
 // of a vector; with anything else wanted, or nothing, it is a List.

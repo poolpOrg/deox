@@ -2649,8 +2649,9 @@ func (p *Parser) parseAsm() *ast.AsmStmt {
 	p.skipNewlines()
 	for !p.is(token.RBRACE) && !p.is(token.EOF) {
 		b := &ast.AsmBlock{At: p.tok.Pos}
-		if !p.is(token.IDENT) {
-			p.errorExpected("an architecture, amd64, arm64 or riscv64")
+		// 386 is a number, and the name of a block as of a file suffix.
+		if !p.is(token.IDENT) && !(p.is(token.INT) && p.tok.Lit == "386") {
+			p.errorExpected("an architecture, amd64, arm64, riscv64, 386, arm or riscv32")
 			panic(bailout{})
 		}
 		b.Arch = p.tok.Lit

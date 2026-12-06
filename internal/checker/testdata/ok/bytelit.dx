@@ -1,7 +1,7 @@
 // A rune literal of one byte is a u8 where one is wanted, so text can
 // be scanned by byte without writing character codes.
-fn count(s: string, c: u8) -> size {
-    let mut n: size = 0
+fn count(s: string, c: u8) -> int {
+    let mut n: int = 0
     for i in 0..s.len() {
         if s[i] == c { n += 1 }
     }

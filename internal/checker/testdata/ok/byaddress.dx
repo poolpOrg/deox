@@ -29,13 +29,13 @@ let mut counter: Block = Block{ w: [16]u64{} }
 
 fn state(k: u64) -> State {
     let mut w = [8]u64{}
-    for i in 0..8 as size { w[i] = k + i as u64 }
+    for i in 0..8 as int { w[i] = k + i as u64 }
     return State{ w: w, n: k as int, name: f"state-{k}" }
 }
 
 fn block(k: u64) -> Block {
     let mut w = [16]u64{}
-    for i in 0..16 as size { w[i] = k * (i + 1) as u64 }
+    for i in 0..16 as int { w[i] = k * (i + 1) as u64 }
     return Block{ w: w }
 }
 
@@ -59,7 +59,7 @@ fn (s: State) name_of() -> borrow string { return s.name }
 
 fn (b: Block) fold() -> u64 {
     let mut t: u64 = 0
-    for i in 0..16 as size { t = t * 3 + b.w[i] }
+    for i in 0..16 as int { t = t * 3 + b.w[i] }
     return t
 }
 
@@ -105,7 +105,7 @@ fn main() {
     print(f"{sum(s)} {s.total()} {b.fold()} {h.b.fold()} {sum(h.s)} {arr[1].fold()} {sum(list[0])} {sum(state(8))} {block(9).fold()}")
     print(f"{two(b, h.b, s, 1)} {two(arr[0], arr[1], h.s, 2)} {two(block(1), b, state(2), 3)}")
     // A package-level let mut is read at the call.
-    for i in 0..16 as size { counter.w[i] = i as u64 }
+    for i in 0..16 as int { counter.w[i] = i as u64 }
     print(f"{fold_after_bump(counter)} {counter.w[0]} {counter.fold()}")
     // Through handles.
     let r = ref state(10)
