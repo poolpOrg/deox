@@ -136,7 +136,7 @@ fn agree(name: string, seed: u64, count: int, sums: []u64, draw_case: fn(mut Xor
         h = mix(h, draw_case(&r) + "\n")
         if (i + 1) % 50 == 0 || i + 1 == count {
             if h != sums[block] {
-                print(f"{name}: cases {block * 50}..{i + 1} differ from SymPy's")
+                println(f"{name}: cases {block * 50}..{i + 1} differ from SymPy's")
                 bad += 1
             }
             block += 1

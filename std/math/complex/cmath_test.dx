@@ -187,7 +187,7 @@ fn exact32(x: f64) -> bool => math.is_nan(x) || (x as f32) as f64 == x
         if !ok {
             failed += 1
             if failed <= 20 {
-                eprint(f"{c.name}({c.a}, {c.b}): {got}, Python {c.want}")
+                eprintln(f"{c.name}({c.a}, {c.b}): {got}, Python {c.want}")
             }
         }
     }
@@ -216,7 +216,7 @@ fn exact32(x: f64) -> bool => math.is_nan(x) || (x as f32) as f64 == x
         if !ok {
             failed += 1
             if failed <= 20 {
-                eprint(f"f32 {c.name}({a}, {b}): {got}, Python {want}")
+                eprintln(f"f32 {c.name}({a}, {b}): {got}, Python {want}")
             }
         }
     }
