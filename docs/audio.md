@@ -228,8 +228,12 @@ through its context and calls `render_step`, and asking for
 blocks the same size on every system. Unlike CoreAudio's default
 output, an AAudio stream does not follow a device change: it is
 disconnected (`AAUDIO_ERROR_DISCONNECTED`, through its error callback)
-when headphones are plugged in, and has to be closed and opened again
-(open questions). Oboe, Google's C++ library over AAudio and OpenSL ES,
+when headphones are plugged in, and has to be closed and opened again.
+std does that itself, so that a program sees what CoreAudio's default
+output gives it: the error callback hands the stream to a thread of
+std's, as the NDK's guide asks (a stream cannot be closed from its own
+callbacks), which closes it and opens one with the same configuration
+and the same `Render`. Oboe, Google's C++ library over AAudio and OpenSL ES,
 is not used: it is C++, and it adds only the older APIs below API 26.
 
 **Windows: WASAPI, later.** WASAPI is COM, through interface tables
@@ -271,7 +275,8 @@ thread is no task of the plug-in's.
   emulator of API 29 (`scripts/test.sh ci-job android-emulator`), so a
   stream test of AAudio runs there as the ALSA one runs on the `null`
   device: open, render or capture some blocks, stop. The emulator is
-  started with `-no-audio` today (open questions).
+  started with audio for them (decided for #742; it was started with
+  `-no-audio`), so that AAudio has a device to open.
 - **Under `deox test -effects`.** The callback runs behind the
   sanitizer's entry, so an allocation, a lock, a system call or a
   round past a `@bound` on the audio thread aborts the test with the
@@ -464,11 +469,12 @@ thread is no task of the plug-in's.
    `Stream.stop` and a drop stop and close it; `realtime` reports
    whether AAudio's callback thread is `SCHED_FIFO`, which it is on the
    low-latency path where the device grants it. A device by name is
-   `Unsupported` for now, and a disconnected stream is handled as the
-   open question below settles. Tested by `stream_test_android.dx`, in
-   CI's emulator: an output stream renders blocks until stopped, one
-   stops when dropped, every block has `Config.frames` frames, and a
-   device by name is refused; the test also runs under
+   `Unsupported` for now. A disconnected stream is closed and opened
+   again by a thread of std's, with the same configuration and
+   `Render`. Tested by `stream_test_android.dx`, in
+   CI's emulator, once the Android job starts it with audio: an output
+   stream renders blocks until stopped, one stops when dropped, every
+   block has `Config.frames` frames, and a device by name is refused; the test also runs under
    `deox test -effects`, so an allocation or a lock reached from the
    callback aborts it. `TestAndroidExamples` keeps building the package
    for both Android targets.
@@ -476,11 +482,13 @@ thread is no task of the plug-in's.
 6. **Input on Android through AAudio:** `input` opens an AAudio input
    stream and calls `Capture` with each block, as on Linux. Recording
    needs the `RECORD_AUDIO` permission, which a test binary run by
-   `adb shell` may not hold (open questions): without it AAudio refuses
-   to open the stream, and `input` returns an `Error` that says so.
-   Tested in CI's emulator by an input stream that captures blocks of
-   the emulator's microphone, or, where the permission is not there,
-   by the error.
+   `adb shell` may not hold: without it AAudio refuses to open the
+   stream, and `input` returns an `Error` that says so. Tested from the
+   shell in CI's emulator: an input stream that captures blocks of the
+   emulator's microphone where the shell may record, and the error
+   where it may not. Only if the shell can never record does the test
+   move to the sample app's instrumented test (examples/mobile), which
+   declares the permission and grants it.
 
 7. **A tone everywhere, and the persona's line:** the example that
    plays a tone, step 2's "not done", as `examples/tone`: a sine at a
@@ -492,26 +500,6 @@ thread is no task of the plug-in's.
    for the games persona.
 
 ## Open questions
-
-- **AAudio in CI's emulator.** The Android job starts the emulator with
-  `-no-audio`, which may leave AAudio no output device to open. Either
-  the job starts it with audio (a change to `ci.yml`, which the CI
-  optimizer owns), so that steps 5 to 7 test real streams, or it keeps
-  `-no-audio` and those tests accept the error of a missing device,
-  which tests much less.
-- **The microphone on Android.** Input needs `RECORD_AUDIO`. A test
-  binary run by `adb shell` runs as the shell user, which may or may
-  not hold it on API 29; `pm grant` grants it only to an installed
-  app. Either step 6 tests input from the shell where the emulator
-  allows it, or in the sample app's instrumented test
-  (examples/mobile, docs/mobile.md step 6), which can ask for the
-  permission in its manifest and grant it in the test, or input on
-  Android waits for an app to need it.
-- **A disconnected AAudio stream.** A device change disconnects the
-  stream. std could open it again by itself, from a thread of its own
-  as the NDK's guide asks, so that a program sees what CoreAudio's
-  default output does; or it could report it (`Stream.disconnected()`,
-  or an `Error` from `stop`) and leave reopening to the program.
 
 - **WASAPI.** When Windows is in scope, the FFI needs a way to call
   through a COM interface's table first; docs/windows.md is where that
