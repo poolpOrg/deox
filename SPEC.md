@@ -4533,6 +4533,19 @@ of the code a built program runs. `deox test -cover DIR`
 also reports the share of the package's statements the tests ran
 (§10).
 
+`deox test -json DIR` writes, in place of the report, one JSON object
+a line and nothing else. Each test has one, written when it has ended:
+`Action` is `"pass"` or `"fail"`, `Package` the directory as it was
+given, `Test` the test's name, `Elapsed` its time in seconds, and
+`Output`, present when the test failed or under `-v`, what it printed.
+The last object of a package has no `Test` and is the package's own:
+it fails when a test did or when the package does not build, in which
+case its `Output` holds the compiler's errors, and it is `"skip"` when
+no test was run. The names and the values of `Action` are those of
+`go test -json`. With `DIR/...` the objects of each package follow
+those of the one before, in the order of the directories. The exit
+status is what it is without `-json`.
+
 A fuzz function is a `@fuzz` function with one `string` parameter, the
 input, and no result; it fails by panicking. The tests run it on the
 empty input and on each file of its corpus, the package's

@@ -58,6 +58,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1482,7 +1483,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "deox test: -fuzz fuzzes one function of one package; name its directory, not a tree")
 			os.Exit(2)
 		}
-		os.Exit(testTree(root, pkgJobs, verbose, bench, timing{on: flags.ct, time: flags.ctTime}, mode, flags.sched, cov, os.Stdout, os.Stderr))
+		os.Exit(testTree(root, pkgJobs, verbose, bench, flags.json, timing{on: flags.ct, time: flags.ctTime}, mode, flags.sched, cov, os.Stdout, os.Stderr))
 	}
 	var st os.FileInfo
 	st, err = os.Stat(name)
@@ -1536,7 +1537,18 @@ func main() {
 		if cov != nil {
 			opts.Cover, opts.CoverCount, opts.CoverPkg, opts.CoverProfile = true, cov.mode == "count", cov.pkgs, cov.profile
 		}
-		res, err := testrun.Run(opts, name, os.Stdout)
+		var report io.Writer = os.Stdout
+		var events *testrun.JSONWriter
+		if flags.json {
+			// One event a test and one for the package, in place of the
+			// report they are read from.
+			events = testrun.NewJSONWriter(os.Stdout, name)
+			report = events
+		}
+		res, err := testrun.Run(opts, name, report)
+		if events != nil {
+			events.Close(err)
+		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
