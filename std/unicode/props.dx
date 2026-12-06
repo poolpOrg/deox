@@ -170,7 +170,7 @@ pub enum Category {
 pub fn (c: Category) name() -> string {
     let names = "CnLuLlLtLmLoMnMcMeNdNlNoPcPdPsPePiPfPoSmScSkSoZsZlZpCcCfCsCo"
     let i = c as int * 2
-    return names[i..i + 2].copy()
+    return names[i..i + 2]
 }
 
 /// The general category of r.
@@ -199,9 +199,7 @@ pub fn is_assigned(r: rune) -> bool {
 /// "Greek", "Han", "Common" for what several scripts share (digits,
 /// punctuation), "Inherited" for marks that take the script of their
 /// base, and "Unknown" for a code point without one.
-pub fn script(r: rune) -> string {
-    return script_names[start_of(script_starts[..], r as u32) as int].copy()
-}
+pub fn script(r: rune) -> string => script_names[start_of(script_starts[..], r as u32) as int]
 
 /// Whether r belongs to the named script, as script names it.
 pub fn in_script(r: rune, name: string) -> bool => script(r) == name

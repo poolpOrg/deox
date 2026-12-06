@@ -1,4 +1,4 @@
-// Where deoxlang compiles for no CPU with a carry-less multiplication,
+// Where deox compiles for no CPU with a carry-less multiplication,
 // GHASH is mix alone, and these are never called.
 @build(arch != "amd64" && arch != "arm64")
 

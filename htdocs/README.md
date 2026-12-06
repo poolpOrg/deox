@@ -1,6 +1,6 @@
 # deox.cc
 
-The website of deoxlang: a quiet 1-bit page with an early-90s feel and a
+The website of deox: a quiet 1-bit page with an early-90s feel and a
 dark mode. Plain HTML, CSS and a little JavaScript, and a script that
 renders the rest of the repository into it.
 

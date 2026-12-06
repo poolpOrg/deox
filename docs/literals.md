@@ -51,7 +51,7 @@ Other languages do one of three things:
   `consteval`, and are the closest to this sketch, but a suffix is a
   second type annotation on every literal (below).
 
-deoxlang is placed to do better because its literals are already
+deox is placed to do better because its literals are already
 untyped (SPEC §4.2): the context decides what a literal is, and the
 context is a type the checker knows. What is missing is a way for a
 library's type to be that context.
@@ -325,7 +325,7 @@ literal gets, at build time instead of a trap (step 1).
 ## Why not suffixes
 
 `19.99d`, `1n`, `3u8` and `5_km` say at the literal what the context
-already says. In deoxlang the context is always there: a declared
+already says. In deox the context is always there: a declared
 type, a parameter, a field, the other operand. A suffix is then a
 second annotation that must agree with the first, and when a field
 changes from `f64` to `Decimal` every literal written for it changes

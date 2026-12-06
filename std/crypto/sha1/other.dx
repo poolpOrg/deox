@@ -1,4 +1,4 @@
-// Where the CPU has no SHA-1 instructions deoxlang compiles for, the
+// Where the CPU has no SHA-1 instructions deox compiles for, the
 // portable compression is the only one.
 @build(arch != "amd64" && arch != "arm64")
 

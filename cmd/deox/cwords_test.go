@@ -27,7 +27,7 @@ var cMacros = strings.Fields(`errno EOF NULL unix linux stdin stdout stderr asse
 	__func__ __LINE__ __FILE__ NAN INFINITY isnan fd_set FD_SET timeradd WNOHANG
 	S_ISDIR O_RDONLY PATH_MAX CHAR_BIT TRUE FALSE environ main link borrow where`)
 
-// dxKeywords cannot be names in deoxlang at all. link, borrow, default
+// dxKeywords cannot be names in deox at all. link, borrow, default
 // and where are keywords only where the grammar expects them, so they
 // are names here: default is C's too, and the others join the lists.
 var dxKeywords = strings.Fields(`fn let var pub struct enum interface type import if else for while loop

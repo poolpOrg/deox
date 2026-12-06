@@ -1,4 +1,4 @@
-"""Tests of the deoxlang kernel: the client of `deox repl -json` with
+"""Tests of the deox kernel: the client of `deox repl -json` with
 nothing but Python, and the kernel through jupyter_client when it is
 installed. DEOX names the deox to run; cmd/deox's TestJupyter runs this
 file with the driver it built.
@@ -109,12 +109,12 @@ class KernelTest(unittest.TestCase):
 
         class Specs(ks.KernelSpecManager):
             def get_kernel_spec(self, name):
-                return ks.KernelSpec.from_resource_dir(os.path.join(here, "kernelspec", "deoxlang"))
+                return ks.KernelSpec.from_resource_dir(os.path.join(here, "kernelspec", "deox"))
 
         # start_new_kernel would hand the spec manager to start_kernel,
-        # not to the manager, which then looks deoxlang up where it is
+        # not to the manager, which then looks deox up where it is
         # not installed.
-        km = KernelManager(kernel_name="deoxlang", kernel_spec_manager=Specs())
+        km = KernelManager(kernel_name="deox", kernel_spec_manager=Specs())
         km.start_kernel(env=env)
         kc = km.client()
         kc.start_channels()

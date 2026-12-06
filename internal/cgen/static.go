@@ -487,7 +487,7 @@ func (g *Gen) constExpr(e ast.Expr, want types.Type) *constVal {
 }
 
 // constFuncRef is f, named by x, as a constant: only where x is a C
-// function pointer and f a plain function of deoxlang with no type
+// function pointer and f a plain function of deox with no type
 // arguments, whose trampoline this unit writes. A fn value is a
 // closure the initialiser builds; a C function's prototype is
 // written after the unit's data, and none has needed one.

@@ -4,12 +4,12 @@ Status: built, whose steps are all in (below, "How
 it would be built"); what remains of constant evaluation is tracked by
 docs/consteval.md. It is written to
 find out how much of what macros are used for in other languages
-deoxlang can offer without macros, and without weakening anything in
+deox can offer without macros, and without weakening anything in
 SPEC §2.
 
 Issue: [#8](https://github.com/poolpOrg/deox/issues/8).
 
-Type arguments are written in brackets in deoxlang, so the bound is
+Type arguments are written in brackets in deox, so the bound is
 `fields[B]` and the loop `for f in fields[T]`, as `List[T]` and
 `count[T]()` are.
 
@@ -38,7 +38,7 @@ Other languages fill this gap in one of three ways:
   so the same declaration can be right for one type and wrong for the
   next, and the error appears at the use, in someone else's code.
 
-This sketch takes Zig's direction, then holds it to the rule deoxlang
+This sketch takes Zig's direction, then holds it to the rule deox
 already applies to generics: **a declaration is checked once, where it
 is written.**
 
@@ -281,7 +281,7 @@ check, and the test suite should treat it as one.
 ## Seeing the expansion
 
 `deox expand PATH NAME[TYPE]` prints a reflective function as it is for
-one type, as deoxlang source that `deox check` accepts. Each unrolled
+one type, as deox source that `deox check` accepts. Each unrolled
 iteration starts with a `// field NAME` line, and each `match type`
 shows only the arm it took:
 

@@ -1,4 +1,4 @@
-// Package editors holds what editors need for deoxlang, and no Go
+// Package editors holds what editors need for deox, and no Go
 // code but these tests, which keep the tree-sitter grammar and the
 // query files honest against the compiler's own sources.
 package editors

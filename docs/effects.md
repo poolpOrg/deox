@@ -28,7 +28,7 @@ of a few kilobytes, or none.
 What these have in common is a rule about everything a function
 reaches: no allocation below this point, no panic, no wait. In C the
 rule is kept by reading the code, and by tools that look at the
-machine code afterwards. In deoxlang it is harder to keep by reading,
+machine code afterwards. In deox it is harder to keep by reading,
 because the compiler inserts operations the source does not spell out:
 
 - a box for `ref T{ ... }` and for an interface value that is kept
@@ -51,7 +51,7 @@ allocation visible by passing the allocator, and says nothing of
 panics or waits. SPARK proves the absence of run-time errors, with a
 separate prover and annotated loops.
 
-deoxlang is placed to do better for one reason: everything on the
+deox is placed to do better for one reason: everything on the
 list above is inserted by its own compiler, from facts the checker
 already has. It knows which counts are elided (§2.9), which types are
 cycle candidates (§2.4) and which shareable (§6.3), which indices are
@@ -279,7 +279,7 @@ type NewStringUTF = @noblock extern "c" fn(*ffi.c_void, *ffi.c_char) -> *ffi.c_v
 ```
 
 A call of a value of the type is trusted to keep what the type says,
-as a declaration's is. A deoxlang function converted to the type by
+as a declaration's is. A deox function converted to the type by
 name is checked to keep it once its package's effects are inferred:
 `parks is converted to Unary, which is @noblock, and parks does not
 keep @noblock`. The effects are part of the type. This is what a JNI

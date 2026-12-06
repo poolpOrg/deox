@@ -1,4 +1,4 @@
-# deoxlang on Windows
+# deox on Windows
 
 Programs build for Windows on x86-64 (`windows/amd64`), on Windows
 itself or from another system. This page says what to install and

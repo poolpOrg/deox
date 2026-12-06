@@ -1,4 +1,4 @@
-/* deoxlang runtime: the part of the Windows half that is text and
+/* deox runtime: the part of the Windows half that is text and
  * nothing else, so that it can be compiled and tested on any system
  * (internal/cgen/wintext_test.go): UTF-8 to and from UTF-16, and the
  * quoting of a command line.

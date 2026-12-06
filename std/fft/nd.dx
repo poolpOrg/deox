@@ -27,7 +27,7 @@ pub struct ComplexTensor[T: floating] {
 }
 
 /// The complex tensor of re + i·im. Parts of two shapes panic.
-pub fn of_parts[T: floating](re: own tensor.Tensor[T], im: own tensor.Tensor[T]) -> ComplexTensor[T] {
+pub fn of_parts[T: floating](re: tensor.Tensor[T], im: tensor.Tensor[T]) -> ComplexTensor[T] {
     if !same(re.shape(), im.shape()) {
         panic(f"fft: a real part of {re.shape_text()} and an imaginary part of {im.shape_text()}")
     }
@@ -35,7 +35,7 @@ pub fn of_parts[T: floating](re: own tensor.Tensor[T], im: own tensor.Tensor[T])
 }
 
 /// The complex tensor of re, with imaginary parts of zero.
-pub fn of_real[T: floating](re: own tensor.Tensor[T]) -> ComplexTensor[T] {
+pub fn of_real[T: floating](re: tensor.Tensor[T]) -> ComplexTensor[T] {
     let im = tensor.zeros[T](re.shape())
     return ComplexTensor[T]{ re: re, im: im }
 }
@@ -71,7 +71,7 @@ pub fn (a: ComplexTensor[T]) scale(k: T) -> ComplexTensor[T] {
 
 /// The conjugate of each element.
 pub fn (a: ComplexTensor[T]) conj() -> ComplexTensor[T] {
-    return ComplexTensor[T]{ re: a.re.copy(), im: a.im.neg() }
+    return ComplexTensor[T]{ re: a.re, im: a.im.neg() }
 }
 
 /// re² + im², each element's squared modulus: a power spectrum.
@@ -216,7 +216,7 @@ fn all_axes(rank: int) -> List[int] {
 /// named twice, panics.
 pub fn forward_axes[T: floating](x: ComplexTensor[T], axes: []int) -> ComplexTensor[T] {
     check_axes(x.shape().len(), axes)
-    let mut z = ComplexTensor[T]{ re: x.re.copy(), im: x.im.copy() }
+    let mut z = ComplexTensor[T]{ re: x.re, im: x.im }
     for a in axes { z = along(z, a, false) }
     return z
 }
@@ -225,7 +225,7 @@ pub fn forward_axes[T: floating](x: ComplexTensor[T], axes: []int) -> ComplexTen
 /// its length, as `numpy.fft.ifftn(x, axes=axes)`.
 pub fn inverse_axes[T: floating](x: ComplexTensor[T], axes: []int) -> ComplexTensor[T] {
     check_axes(x.shape().len(), axes)
-    let mut z = ComplexTensor[T]{ re: x.re.copy(), im: x.im.copy() }
+    let mut z = ComplexTensor[T]{ re: x.re, im: x.im }
     for a in axes { z = along(z, a, true) }
     return z
 }
@@ -289,7 +289,7 @@ fn line_parts(g: Lines) -> int {
 /// axes=axes)`.
 pub fn forward_real_axes[T: floating](x: tensor.Tensor[T], axes: []int) -> ComplexTensor[T] {
     check_axes(x.shape().len(), axes)
-    if axes.len() == 0 { return of_real(x.copy()) }
+    if axes.len() == 0 { return of_real(x) }
     let last = axes[axes.len() - 1]
     let shape = x.shape()
     let g = lines_of(shape, last)
@@ -331,13 +331,13 @@ pub fn forward_real_axes[T: floating](x: tensor.Tensor[T], axes: []int) -> Compl
 /// axes=axes)` with n the last of s.
 pub fn inverse_real_axes[T: floating](x: ComplexTensor[T], axes: []int, n: int) -> tensor.Tensor[T] {
     check_axes(x.shape().len(), axes)
-    if axes.len() == 0 { return x.re.copy() }
+    if axes.len() == 0 { return x.re }
     let last = axes[axes.len() - 1]
     let bins = n / 2 + 1
     if x.shape()[last] != bins {
         panic(f"fft: {x.shape()[last]} bins along axis {last}, where a real transform of {n} has {bins}")
     }
-    let mut z = ComplexTensor[T]{ re: x.re.copy(), im: x.im.copy() }
+    let mut z = ComplexTensor[T]{ re: x.re, im: x.im }
     for i in 0..axes.len() - 1 { z = along(z, axes[i], true) }
     let shape = z.shape()
     let g = lines_of(shape, last)

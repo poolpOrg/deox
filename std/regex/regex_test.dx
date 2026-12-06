@@ -52,7 +52,7 @@ fn compiles(pat: string) -> string {
 
 // Compiles and matches on a task of its own, where the stack is the
 // smallest there is.
-fn match_on_a_task(pat: own string, text: own string, out: own chan string) {
+fn match_on_a_task(pat: string, text: string, out: chan string) {
     match compile(pat) {
         Ok(re) => match re.find(text) {
             Some(m) => out <- f"{re.is_match(text)} {m.text(text)}"
@@ -65,8 +65,8 @@ fn match_on_a_task(pat: own string, text: own string, out: own chan string) {
 fn on_a_task(pat: string, text: string) -> string {
     let out = chan string(1)
     let g = task.group()
-    let (p, t, o) = (pat.copy(), text.copy(), out.copy())
-    g.start(fn() { match_on_a_task(p.copy(), t.copy(), o.copy()) })
+    let (p, t, o) = (pat, text, out)
+    g.start(fn() { match_on_a_task(p, t, o) })
     return <-out or "the task died"
 }
 

@@ -143,7 +143,7 @@ func TestRunnerWritesNonsense(t *testing.T) {
 	needCC(t)
 	a, _ := newAgent(t, func(req Request) Response {
 		if len(req.Messages) == 1 {
-			return toolTurn(write("w1", "stack.dx", "this is not deoxlang\n"), write("w2", "../escape.dx", "x"))
+			return toolTurn(write("w1", "stack.dx", "this is not deox\n"), write("w2", "../escape.dx", "x"))
 		}
 		return done()
 	})

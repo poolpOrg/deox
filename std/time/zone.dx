@@ -102,8 +102,8 @@ let max_tzif: int = 1048576
 /// name.
 pub fn fixed_zone(name: string, offset: int) -> Zone {
     let mut types = [ZoneType][]
-    types.push(ZoneType{ offset: offset, dst: false, abbrev: name.copy() })
-    return Zone{ id: name.copy(), trans: [int][], idx: [int][], types: types, rule: None }
+    types.push(ZoneType{ offset: offset, dst: false, abbrev: name })
+    return Zone{ id: name, trans: [int][], idx: [int][], types: types, rule: None }
 }
 
 /// UTC.
@@ -117,8 +117,8 @@ pub fn utc_zone() -> Zone => fixed_zone("UTC", 0)
 pub fn posix_zone(tz: string) -> Result[Zone, ZoneError] {
     let rule = parse_rule(tz, true) or return Err(Malformed(f"bad TZ string \"{tz}\""))
     let mut types = [ZoneType][]
-    types.push(rule.std.copy())
-    return Ok(Zone{ id: tz.copy(), trans: [int][], idx: [int][], types: types, rule: Some(rule) })
+    types.push(rule.std)
+    return Ok(Zone{ id: tz, trans: [int][], idx: [int][], types: types, rule: Some(rule) })
 }
 
 fn name_byte_ok(c: u8) -> bool {
@@ -138,7 +138,7 @@ fn zone_name_ok(name: string) -> bool {
 // ---------------------------------------------------------------------
 // TZif
 
-fn malformed[T](why: string) -> Result[T, ZoneError] => Err(Malformed(why.copy()))
+fn malformed[T](why: string) -> Result[T, ZoneError] => Err(Malformed(why))
 
 /// The four bytes at `at`, big-endian, unsigned and signed.
 fn be_u32(s: string, at: int) -> int {
@@ -239,7 +239,7 @@ pub fn parse_tzif(name: string, data: string) -> Result[Zone, ZoneError] {
         let mut end = start
         while end < h.charcnt && data[chars + end] != 0 { end += 1 }
         if end == h.charcnt { return malformed("abbreviation is not terminated") }
-        types.push(ZoneType{ offset: offset, dst: data[rec + 4] == 1, abbrev: data[chars + start..chars + end].copy() })
+        types.push(ZoneType{ offset: offset, dst: data[rec + 4] == 1, abbrev: data[chars + start..chars + end] })
     }
     at = chars + h.charcnt + h.leapcnt * (width + 4)
     for i in 0..h.isstdcnt + h.isutcnt {
@@ -259,7 +259,7 @@ pub fn parse_tzif(name: string, data: string) -> Result[Zone, ZoneError] {
             rule = Some(parsed)
         }
     }
-    return Ok(Zone{ id: name.copy(), trans: trans, idx: idx, types: types, rule: rule })
+    return Ok(Zone{ id: name, trans: trans, idx: idx, types: types, rule: rule })
 }
 
 // ---------------------------------------------------------------------
@@ -278,12 +278,12 @@ fn tz_name(s: string, pos: mut int) -> string? {
         while end < s.len() && (is_alpha(s[end]) || is_digit(s[end]) || s[end] == '+' || s[end] == '-') { end += 1 }
         if end >= s.len() || s[end] != '>' || end - start < 3 { return None }
         pos = end + 1
-        return Some(s[start..end].copy())
+        return Some(s[start..end])
     }
     let start = pos
     while pos < s.len() && is_alpha(s[pos]) { pos += 1 }
     if pos - start < 3 { return None }
-    return Some(s[start..pos].copy())
+    return Some(s[start..pos])
 }
 
 /// One to digits decimal digits at pos, no more than max.
@@ -357,7 +357,7 @@ fn parse_rule(s: string, ext: bool) -> Rule? {
     let std_off = 0 - (tz_time(s, &pos, true, 24) or return None)
     let unused = Change{ on: Counted(n: 0), secs: 0 }
     if pos == s.len() {
-        return Some(Rule{ std: ZoneType{ offset: std_off, dst: false, abbrev: std_name.copy() }, dst: ZoneType{ offset: std_off, dst: false, abbrev: std_name }, has_dst: false, start: unused, end: unused })
+        return Some(Rule{ std: ZoneType{ offset: std_off, dst: false, abbrev: std_name }, dst: ZoneType{ offset: std_off, dst: false, abbrev: std_name }, has_dst: false, start: unused, end: unused })
     }
     let dst_name = tz_name(s, &pos) or return None
     let mut dst_off = std_off + 3600
@@ -453,7 +453,7 @@ fn (z: Zone) served(secs: int) -> Served {
 }
 
 /// The name the zone was loaded or made under.
-pub fn (z: Zone) name() -> string => z.id.copy()
+pub fn (z: Zone) name() -> string => z.id
 
 /// The standard or the daylight saving side of the rule.
 fn (z: Zone) rule_offset(dst: bool) -> int {
@@ -465,7 +465,7 @@ fn (z: Zone) rule_offset(dst: bool) -> int {
 
 fn (z: Zone) rule_abbrev(dst: bool) -> string {
     if let Some(rule) = z.rule {
-        return if dst { rule.dst.abbrev.copy() } else { rule.std.abbrev.copy() }
+        return if dst { rule.dst.abbrev } else { rule.std.abbrev }
     }
     return ""
 }
