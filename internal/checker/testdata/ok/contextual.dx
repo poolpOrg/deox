@@ -4,7 +4,7 @@ struct Entry {
     borrow: bool
 }
 
-fn link(from: string, where: string) -> string => f"{from} -> {where}"
+fn link(from: string, via: string) -> string => f"{from} -> {via}"
 
 // A subtraction with a carry, the word a keyword used to take.
 fn sub(a: u8, b: u8, borrow: bool) -> (u8, bool) {
@@ -26,11 +26,11 @@ fn main() {
     let e = Entry{ link: "a", default: 7, borrow: true }
     let default = pick([int][], e.default)
     let (d, borrow) = sub(1, 2, e.borrow)
-    let where = link(first(e), "b")
+    let route = link(first(e), "b")
     let ch = chan int(1)
     ch <- larger(3, 4)
     select {
-        v = <-ch => print(f"{where} {default} {d} {borrow} {v or 0}")
+        v = <-ch => print(f"{route} {default} {d} {borrow} {v or 0}")
         _        => print("none")
     }
     select {

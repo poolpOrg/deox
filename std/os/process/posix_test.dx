@@ -132,9 +132,9 @@ fn scratch(name: string) -> string => os.temp_dir() + f"/deox_process_{os.pid()}
     stages.push(cmd1("sort", "-r"))
     let ls = pipeline(stages).input("a\nc\nb\n").lines()?
     assert(ls.len() == 3 && ls[0] == "c" && ls[2] == "a", f"{ls.len()} lines")
-    let mut where = [Command][]
-    where.push(sh("pwd; echo $DEOX_PIPE"))
-    let out = pipeline(where).dir("/").env("DEOX_PIPE", "piped").output()?
+    let mut cmds = [Command][]
+    cmds.push(sh("pwd; echo $DEOX_PIPE"))
+    let out = pipeline(cmds).dir("/").env("DEOX_PIPE", "piped").output()?
     assert(out == "/\npiped", out)
     return Ok
 }

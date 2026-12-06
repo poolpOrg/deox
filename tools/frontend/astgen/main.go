@@ -484,7 +484,7 @@ func snake(name string) string {
 var reserved = map[string]bool{}
 
 func init() {
-	for _, w := range strings.Fields("fn let var pub if else for while loop match return break continue select chan onexit onerror unsafe asm extern own ref mut weak discard or true false nil") {
+	for _, w := range strings.Fields("fn let var pub if else for while loop match return break continue select chan onexit onerror unsafe asm extern own ref mut weak discard or true false nil in as with where") {
 		reserved[w] = true
 	}
 }
