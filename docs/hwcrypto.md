@@ -303,13 +303,20 @@ every target's does, and costs no instruction (docs/simd.md,
   function of the wide registers (avx2, avx512, vaes, vclmul, sha512
   on amd64) ends with the instruction on every path, unless it returns
   a vector (`DX_CPU_ZEROUPPER`, deox_core.h): the megabyte then takes
-  25 ms. What is left at -O0: the same megabyte in 517 pieces takes
-  73 ms against 26 ms, and ML-DSA's kernels are as slow as before
-  (20 signatures in 6.2 s against 0.7 s to 0.9 s), since their
-  functions call lane helpers that are compiled without AVX and
-  inlined only from -O1. A release build's kernels are faster than the
-  portable code on the same runner: 1.6 ms against 2.2 ms for the
-  megabyte, 2.0 ms against 3.6 ms for 20 ML-DSA verifications.
+  25 ms. That left the code inside a kernel: at -O0 every `Simd` or
+  `Mask` operation was a call of a small function compiled without
+  AVX, and so was each `@inline` helper a kernel reaches, `@inline`
+  being a hint where the compiler does not optimise; their SSE
+  instructions ran between the kernel's 256-bit ones. On the same
+  Xeon, 20 ML-DSA-65 verifications took 844 ms with the AVX2 kernel
+  and 130 ms without, and on an EPYC 7763 885 ms and 192 ms. Lane
+  operations, and the `@inline` functions a kernel of the wide
+  registers reaches, are now inlined at every level
+  (`DX_INLINE_KERNEL`, #971): the verifications take 48 ms on the Xeon
+  and 102 ms on the EPYC, less than the portable code's, and the
+  megabyte in 517 pieces 24 ms where it took 72 ms. A release build's
+  kernels were faster than the portable code all along: 1.6 ms against
+  2.2 ms for the megabyte, 2.0 ms against 3.6 ms for 20 verifications.
 
 ## Benchmarks
 
