@@ -4,15 +4,15 @@ import "crypto/blake3"
 import "encoding/hex"
 import "io"
 
-fn input(n: size) -> string {
+fn input(n: int) -> string {
     let mut sb = ""
     for i in 0..n { sb.push_byte(u8.truncate(i % 251)) }
     return sb
 }
 
 fn feed[W: io.Writer](w: mut W, data: string) -> Result[(), io.Error] {
-    let mut at: size = 0
-    let mut step: size = 1
+    let mut at: int = 0
+    let mut step: int = 1
     while at < data.len() {
         let end = if at + step > data.len() { data.len() } else { at + step }
         w.write(data[at..end])?

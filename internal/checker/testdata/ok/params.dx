@@ -75,8 +75,8 @@ fn Conn.open(host: string, port: int = 80) -> string { return f"{host}:{port}" }
 fn (c: Conn) get(path: string = "/", tries: int = 1) -> string { return f"{c.host}{path} x{tries}" }
 
 // The callee sees a slice; each argument is borrowed for the call.
-fn total(label: string, xs: ..string) -> size {
-    let mut n: size = label.len()
+fn total(label: string, xs: ..string) -> int {
+    let mut n: int = label.len()
     for x in xs { n += x.len() }
     return n
 }
@@ -128,7 +128,7 @@ fn apply(x: int, fs: ..fn(int) -> int) -> int {
 }
 
 fn longest(xs: ..string) -> borrow string {
-    let mut best: size = 0
+    let mut best: int = 0
     for i in 0..xs.len() {
         if xs[i].len() > xs[best].len() { best = i }
     }
@@ -139,8 +139,8 @@ fn (c: mut Counter) add(amounts: ..int) {
     for a in amounts { c.hits += a }
 }
 
-fn count_all(lists: ..List[int]) -> size {
-    let mut n: size = 0
+fn count_all(lists: ..List[int]) -> int {
+    let mut n: int = 0
     for l in lists { n += l.len() }
     return n
 }

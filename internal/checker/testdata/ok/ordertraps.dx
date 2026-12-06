@@ -10,8 +10,8 @@ fn noisy(s: string, v: int) -> int {
 fn main() {
     let xs = [10, 20, 30]
     let fs = [1.5, 2.5]
-    let i: size = 2
-    let j: size = 9
+    let i: int = 2
+    let j: int = 9
     let zero = 0
     let x = 3.0
     print(f"{x * x + fs[1] * 2.0}")

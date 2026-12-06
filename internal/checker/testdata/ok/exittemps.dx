@@ -30,7 +30,7 @@ fn via_if(n: int) -> Result[int, string] {
     return Ok(r)
 }
 
-fn via_or(xs: List[int], n: size) -> Result[int, string] {
+fn via_or(xs: List[int], n: int) -> Result[int, string] {
     let r = join(tok("o"), xs.get(n) or return Err(label(n as int)), label(1))
     return Ok(r)
 }

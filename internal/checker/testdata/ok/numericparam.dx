@@ -15,7 +15,7 @@ fn show[T: numeric](xs: []T) -> string {
     return s
 }
 
-fn full[T: numeric](n: size, x: T) -> List[T] {
+fn full[T: numeric](n: int, x: T) -> List[T] {
     let mut out = [T][]
     for _ in 0..n { out.push(x) }
     return out
@@ -33,11 +33,11 @@ fn twice[T: numeric](x: T) -> (T, T) {
 }
 
 struct Grid[T: numeric] {
-    cols: size
+    cols: int
     data: List[T]
 }
 
-fn (g: Grid[T]) row_sum(i: size) -> T {
+fn (g: Grid[T]) row_sum(i: int) -> T {
     let mut acc = T()
     for j in 0..g.cols { acc += g.data[i * g.cols + j] }
     return acc

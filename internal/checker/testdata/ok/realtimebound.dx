@@ -2,7 +2,7 @@
 // a range or a collection is bounded by it, and @bound(n) bounds a
 // while, a loop, a for over an iterator and a function that calls
 // itself.
-const taps: size = 16
+const taps: int = 16
 
 struct Countdown { left: u8 }
 

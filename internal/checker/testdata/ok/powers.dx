@@ -51,7 +51,7 @@ fn main() {
     print(f"i32 {i32.pow(m2 as i32, 31)} {i32.wrapping_pow(2, 31)} {i32.saturating_pow(2, 31)} {i32.saturating_pow(m2 as i32, 33)} {(i32.checked_pow(2, 31) or 0)} {(i32.checked_pow(2, 30) or 0)}")
     print(f"i64 {i64.pow(m2, 63)} {i64.wrapping_pow(2, 63)} {i64.saturating_pow(2, 63)} {i64.saturating_pow(m2, 65)} {(i64.checked_pow(2, 63) or 0)} {(i64.checked_pow(2, 62) or 0)}")
     print(f"int {int.pow(m2 as int, 63)} {int.wrapping_pow(2, 63)} {int.saturating_pow(2, 64)} {(int.checked_pow(2, 63) or 0)}")
-    print(f"offset {offset.pow(m2 as offset, 63)} {offset.saturating_pow(m2 as offset, 64)} {(offset.checked_pow(m2 as offset, 64) or 0)}")
+    print(f"offset {int.pow(m2 as int, 63)} {int.saturating_pow(m2 as int, 64)} {(int.checked_pow(m2 as int, 64) or 0)}")
     let i: i128 = -2
     print(f"i128 {i128.pow(i, 127) < 0} {i128.pow(i, 126) > 0} {i128.wrapping_pow(2, 127) == i128.pow(i, 127)} {i128.saturating_pow(2, 127) == i128.saturating_add(i128.pow(2, 126), i128.pow(2, 126) - 1)} {i128.checked_pow(i, 128).is_none()}")
     // Unsigned: 2^(w-1) fits, 2^w does not.
@@ -59,7 +59,7 @@ fn main() {
     print(f"u16 {u16.pow(two as u16, 15)} {u16.wrapping_pow(2, 16)} {u16.saturating_pow(2, 16)} {(u16.checked_pow(2, 16) or 0)} {(u16.checked_pow(255, 2) or 0)}")
     print(f"u32 {u32.pow(two as u32, 31)} {u32.wrapping_pow(2, 32)} {u32.saturating_pow(2, 32)} {(u32.checked_pow(2, 32) or 0)} {(u32.checked_pow(65535, 2) or 0)}")
     print(f"u64 {u64.pow(two, 63)} {u64.pow(10, 19)} {u64.wrapping_pow(2, 64)} {u64.saturating_pow(10, 20)} {(u64.checked_pow(10, 20) or 0)}")
-    print(f"uint {uint.pow(two as uint, 63)} {uint.saturating_pow(2, 64)} size {size.pow(two as size, 62)} {(size.checked_pow(2, 64) or 0)}")
+    print(f"uint {uint.pow(two as uint, 63)} {uint.saturating_pow(2, 64)} size {int.pow(two as int, 62)} {(int.checked_pow(2, 64) or 0)}")
     let u: u128 = 2
     print(f"u128 {u128.pow(u, 127) > 0} {u128.wrapping_pow(u, 128)} {u128.saturating_pow(u, 128) == u128.wrapping_sub(0, 1)} {u128.checked_pow(u, 128).is_none()}")
     // The edges of the exponent: 0, 1 and the largest u64.
@@ -86,7 +86,7 @@ fn trap(what: string) {
         "u16"  => print(f"{u16.pow(two as u16, 16)}")
         "u32"  => print(f"{u32.pow(two as u32, 32)}")
         "u64"  => print(f"{u64.pow(two, 64)}")
-        "size" => print(f"{size.pow(10, 18 + two)}")
+        "size" => print(f"{int.pow(10, 18 + two)}")
         "u128" => print(f"{u128.pow(two as u128, 128)}")
         _      => print("unknown")
     }

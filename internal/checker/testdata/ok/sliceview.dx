@@ -37,7 +37,7 @@ fn trim(a: []int) -> borrow []int {
 }
 
 // A mut slice may be narrowed by the callee.
-fn skip(s: mut []int, n: size) {
+fn skip(s: mut []int, n: int) {
     let mut k = n
     while k > 0 && s.len() > 0 {
         s = s[1..]
@@ -46,7 +46,7 @@ fn skip(s: mut []int, n: size) {
 }
 
 fn first_word(text: string) -> string {
-    let mut end = 0 as size
+    let mut end = 0 as int
     while end < text.len() && text[end] != ' ' { end += 1 }
     return text[..end].copy()
 }

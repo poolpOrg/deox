@@ -19,7 +19,7 @@ fn architectures() {
             amd64 { "nop" }                         // ERROR "two amd64 blocks; join them"
             arm64 { "nop" }
             wasm32 { "nop" }                        // ERROR "WebAssembly has no registers to name"
-            mips { "nop" }                          // ERROR "mips is not an asm architecture; the blocks are amd64, arm64 and riscv64"
+            mips { "nop" }                          // ERROR "mips is not an asm architecture; the blocks are amd64, arm64, riscv64, 386, arm and riscv32"
         }
         asm {
             amd64 {                                 // ERROR "this amd64 block has no instructions"
@@ -239,6 +239,48 @@ fn mixed_inout() {
                 x = inout(reg) a => b               // ERROR "inout reads a u32 and writes a u64"
             }
             arm64 { "nop" }
+        }
+    }
+}
+
+// The 32-bit CPUs (docs/asm.md, step 6): 32-bit registers, the
+// registers LLVM keeps, arm's other names, and riscv32's soft floats.
+fn thirty_two_bits() {
+    let v: u64 = 1
+    let n: int = 2
+    let w: u32 = 0
+    let f: f64 = 1.0
+    unsafe {
+        asm {
+            amd64 { "nop" }
+            arm64 { "nop" }
+            386 {
+                "{a} {b} {c:r}"                     // ERROR "is not a modifier of this register; the modifiers are l, h, x, e"
+                a = in(reg) v                       // ERROR "a u64 is 64 bits, and a register of 386 is 32: pass it as two u32 halves"
+                b = in(reg) n                       // ERROR "int is 64 bits on every target, so a block written for amd64 passes it in one register where a 386 block needs two"
+                c = in(reg) w
+                in("ebx") w                         // ERROR "for the global offset table, and cannot be named in asm; save it by hand"
+                in("esi") w                         // ERROR "name another register, eax, ecx, edx or edi"
+                in("rax") w                         // ERROR "its general registers are eax, ecx, edx and edi, of 32 bits"
+                in("al") w                          // ERROR "to name: name the whole register"
+            }
+            arm {
+                "{d:w}"                             // ERROR "this register takes no modifier"
+                d = in(reg) w
+                in("ip") w                          // ERROR "is another name of arm's"
+                in("r7") w                          // ERROR "the frame pointer of Thumb code"
+                in("r6") w                          // ERROR "name another register, r0 to r5, r8 or r10 to r12"
+                in("lr") w                          // ERROR "the link register, which the block may lose but not be handed"
+                in("r13") w                         // ERROR "is the stack pointer"
+                in("r16") w                         // ERROR "its registers are r0 to r12, lr, s0 to s31 and d0 to d15"
+                in("s0") f                          // ERROR "holds an f32, not an f64; use dreg"
+            }
+            riscv32 {
+                "{x}"
+                x = in(freg) f                      // ERROR "riscv32 has no float class freg: rv32imac has soft floats"
+                in("f0") f                          // ERROR "riscv32 has no float register"
+                in("a0") v                          // ERROR "a register of riscv32 is 32"
+            }
         }
     }
 }

@@ -26,7 +26,7 @@ fn bits() -> u16 {
     return b
 }
 
-fn fail(what: string, i: size) {
+fn fail(what: string, i: int) {
     print(f"{what}: lane {i} differs from the scalar's")
     bad += 1
 }
@@ -103,7 +103,7 @@ fn check16(xs: [8]f16, ys: [8]f16) {
     let gt = a.gt(b).bits()
     let ge = a.ge(b).bits()
     let pick = (a.lt(b).choose(a, b)) as [8]f16
-    for i in 0 as size..8 {
+    for i in 0 as int..8 {
         let x = xs[i]
         let y = ys[i]
         if !same16(sum[i], x + y) { fail("f16 +", i) }
@@ -139,7 +139,7 @@ fn check16(xs: [8]f16, ys: [8]f16) {
     if !same16(a.reduce_sum(), (s01 + s23) + (s45 + s67)) { fail("f16 reduce_sum", 0) }
     let mut m = xs[0]
     let mut n = xs[0]
-    for i in 1 as size..8 {
+    for i in 1 as int..8 {
         m = min16(m, xs[i])
         n = max16(n, xs[i])
     }
@@ -164,7 +164,7 @@ fn checkb(xs: [16]bf16, ys: [16]bf16) {
     let wide = (a as Simd[f32, 16]) as [16]f32
     let le = a.le(b).bits()
     let ne = a.ne(b).bits()
-    for i in 0 as size..16 {
+    for i in 0 as int..16 {
         let x = xs[i]
         let y = ys[i]
         if !sameb(sum[i], x + y) { fail("bf16 +", i) }
@@ -182,9 +182,9 @@ fn checkb(xs: [16]bf16, ys: [16]bf16) {
         if ((ne >> i) & 1 == 1) != (x != y) { fail("bf16 ne", i) }
     }
     let mut t: [16]bf16 = xs
-    let mut w: size = 16
+    let mut w: int = 16
     while w > 1 {
-        for i in 0 as size..w / 2 {
+        for i in 0 as int..w / 2 {
             t[i] = t[2 * i] + t[2 * i + 1]
         }
         w /= 2
@@ -199,7 +199,7 @@ fn check32(xs: [32]f16, ys: [32]f16) {
     let b = ys as Simd[f16, 32]
     let mut out: [32]f16 = [32]f16{}
     (a * b + a).store(&out[..], 0)
-    for i in 0 as size..32 {
+    for i in 0 as int..32 {
         if !same16(out[i], xs[i] * ys[i] + xs[i]) { fail("f16x32 * +", i) }
     }
 }
@@ -208,21 +208,21 @@ fn main() {
     for round in 0..200 {
         let mut xs: [8]f16 = [8]f16{}
         let mut ys: [8]f16 = [8]f16{}
-        for i in 0 as size..8 {
+        for i in 0 as int..8 {
             xs[i] = f16.from_bits(bits())
             ys[i] = f16.from_bits(bits())
         }
         check16(xs, ys)
         let mut bx: [16]bf16 = [16]bf16{}
         let mut by: [16]bf16 = [16]bf16{}
-        for i in 0 as size..16 {
+        for i in 0 as int..16 {
             bx[i] = bf16.from_bits(bits())
             by[i] = bf16.from_bits(bits())
         }
         checkb(bx, by)
         let mut wx: [32]f16 = [32]f16{}
         let mut wy: [32]f16 = [32]f16{}
-        for i in 0 as size..32 {
+        for i in 0 as int..32 {
             wx[i] = f16.from_bits(bits())
             wy[i] = f16.from_bits(bits())
         }
