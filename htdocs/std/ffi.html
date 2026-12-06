@@ -45,7 +45,7 @@ wasm32, where size stays 64 (docs/targets.md).</p>
 let c = ffi.to_cstring(&#34;hello&#34;)
 unsafe { print(f&#34;{strlen(c.ptr())}&#34;) }</code></pre>
 <p>Handles for C&#39;s user_data (docs/gui.md): an opaque pointer that names
-a deoxlang value, never its address, as Go&#39;s cgo.Handle.</p>
+a deox value, never its address, as Go&#39;s cgo.Handle.</p>
 <pre><code>let h = ffi.Handle[Counter].new(ref mut Counter{ n: 0 })
 g_signal_connect_data(button, &#34;clicked&#34;, on_click, h.ptr(), ...)
 
@@ -276,7 +276,7 @@ this. A binding releases it in the toolkit&#39;s destroy notify.</p>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

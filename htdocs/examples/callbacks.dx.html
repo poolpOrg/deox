@@ -34,12 +34,12 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › examples › <b>callbacks.dx</b></nav>
 <main>
 <p class="actions"><a class="btn btn-primary" href="../playground.html?example=examples/callbacks.dx">Run in the playground</a> <a class="btn" href="callbacks.dx" download>Download</a></p>
-<pre class="code source" data-lang="dx">// C calling back into deoxlang: qsort with a comparator written here.
+<pre class="code source" data-lang="dx">// C calling back into deox: qsort with a comparator written here.
 // A top-level function whose types all have C's representation converts
 // to an extern "c" fn pointer; C's untyped pointers are cast with
 // ffi.as_ptr and ffi.as_void inside unsafe. A callback that needs a
 // context gets it as C's user_data: an ffi.Handle's pointer, which names
-// a deoxlang value without being its address.
+// a deox value without being its address.
 import "ffi"
 
 let mut comparisons = 0
@@ -101,7 +101,7 @@ fn main() {
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

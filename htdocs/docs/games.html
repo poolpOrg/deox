@@ -37,7 +37,7 @@
 <p>Status: done. Every step of "How it would be built" has shipped, and
 its <em>Done</em> paragraph says what was built and how it is tested. The main
 thread is docs/gui.md's (#85). It is written to find out whether a C
-game framework can be used from deoxlang as it is written, through
+game framework can be used from deox as it is written, through
 <code>import "SDL3/SDL.h"</code>, by a small game that CI plays without a screen,
 and to fix what that finds wrong with the FFI. It is issue
 #80, from the website's persona page: "not yet a fit if you need
@@ -88,7 +88,7 @@ by pointer, and the ones it passes by value, <code>SDL_FPoint</code> and
 <code>SDL_FColor</code>, are floats only, which arm64 passes in floating-point
 registers (a homogeneous aggregate): that wants a test on both
 backends, not a design. Callbacks are in too; what they lack is a safe
-way back from the <code>void *userdata</code> C hands them to the deoxlang value
+way back from the <code>void *userdata</code> C hands them to the deox value
 behind it, which the game below can do without (its state is a
 package-level value), so it is an open question rather than a step.</p>
 <h2 id="how-other-languages-do-it"><a href="#how-other-languages-do-it">How other languages do it</a></h2>
@@ -179,7 +179,7 @@ definition, so <code>SDL_UINT64_C(0x20)</code> is read as <code>0x20ULL</code>, 
 An expansion that is a literal with a cast, <code>((Uint32)0x1u)</code>, is the
 literal. An expansion of other macros joined by <code>|</code>, <code>&lt;&lt;</code> and
 parentheses is written as the same constant expression over the names
-bound, which deoxlang evaluates (SPEC §11.12). What is still not a
+bound, which deox evaluates (SPEC §11.12). What is still not a
 constant is left out with a comment, as an inline function is.</li>
 </ul>
 <p>What none of these does: a member of a union by name (<code>ev.key.key</code>) is
@@ -213,7 +213,7 @@ on macOS-15, where the window is a real Cocoa one and a call off the
 first thread aborts.</p>
 <h3 id="the-game-played-headless"><a href="#the-game-played-headless">The game, played headless</a></h3>
 <p><code>examples/grid/</code> is a small game of the snake kind on a grid, with
-SDL's renderer and keyboard. Its state and its rules are deoxlang with
+SDL's renderer and keyboard. Its state and its rules are deox with
 no C in them, a <code>step(state, input)</code> at a fixed tick, so <code>deox test</code>
 checks them without SDL. The C side is one file: open the window, read
 the events into inputs, draw the grid with <code>SDL_RenderFillRect</code>.</p>
@@ -428,7 +428,7 @@ than another.</li>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

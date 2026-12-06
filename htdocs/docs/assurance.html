@@ -123,7 +123,7 @@ this is not comes back to it.</li>
 <p>The pattern is the same everywhere: the published vectors, a fuzzer
 against a second implementation, Valgrind or MSan over the tests with
 secrets marked, a statistical test of time, and a scope document for
-the auditor. deoxlang has the pieces for all of them in tree: a C
+the auditor. deox has the pieces for all of them in tree: a C
 backend that Valgrind runs (CI installs it), <code>@fuzz</code> with an engine,
 libcrypto bound by <code>pkey</code> as a reference that is already linked in the
 tests, the <code>answers</code> harness of internal/cgen, and the <code>@ct_test</code> that
@@ -276,7 +276,7 @@ into the threat model page, and stops.</p>
 <ul>
 <li><strong>Not formal verification.</strong> HACL&#42; and fiat-crypto prove their
 code; every check here is a test, and a test shows the presence of
-a bug, not its absence. Proving deoxlang's code would need a
+a bug, not its absence. Proving deox's code would need a
 semantics of the language in a prover, which is a project of years.
 Generating C from a verified source (fiat-crypto emits C, Go and
 Rust) and binding it would trade "written in deox" for "proved",
@@ -293,9 +293,9 @@ one builtin is in an internal package, for tests.</li>
 <li>**BoringSSL's <code>acvptool</code>, as Go does.** It brings the vectors with
 their expected answers and a protocol many modules speak. It is a
 Go program of another module, built at test time, and a wrapper in
-deoxlang that speaks its pipe protocol; reading the server's JSON
+deox that speaks its pipe protocol; reading the server's JSON
 directly is a few hundred lines of Go in a test and a driver in
-deoxlang, and depends on nothing but the files. If ACVP's
+deox, and depends on nothing but the files. If ACVP's
 JSON changes shape too often, the choice is revisited.</li>
 <li><strong>Vendoring the vector files.</strong> Wycheproof's directory is 109 MB and
 ACVP's larger; the tables in std hold the cases that must run
@@ -457,7 +457,7 @@ poisoned: they are public.</p>
 tests at -O2 with <code>-g</code> and <code>#line</code> directives (testrun's <code>Exec</code>,
 <code>Run</code> and <code>Lines</code>, and <code>cgen.GenerateTestsLines</code>), each under
 Memcheck, and fails on any report, naming the first frame of
-deoxlang source: in a package it is a leak, in a test a missing
+deox source: in a package it is a leak, in a test a missing
 mark. It ran clean on the sixteen after two changes in std, the two
 reports it made: AES-CBC's decryption branched on the padding's
 verdict and sliced by the length, which the result makes public and
@@ -626,7 +626,7 @@ write.</li>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

@@ -37,7 +37,7 @@
 <p>Status: built. Steps 1 to 6 of "How it would be built" are done; each
 <em>Done</em> paragraph says
 what was built and how it is tested. It is written to find out what a mathematician
-needs from deoxlang's numbers beyond the built-in ones and the two
+needs from deox's numbers beyond the built-in ones and the two
 exact types std already has, <code>bigint.Int</code> and <code>decimal.Decimal</code>, and
 how much of that the operators and literals sketches already give.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/81">#81</a>.</p>
@@ -107,7 +107,7 @@ with <code>int</code> and <code>float</code> in one <code>+</code>, which are th
 SPEC §3 refuses.</p>
 <h2 id="the-design"><a href="#the-design">The design</a></h2>
 <p>Two packages, <code>std/math/rational</code> and <code>std/math/complex</code>, written in
-deoxlang, with no compiler support beyond what the operators and
+deox, with no compiler support beyond what the operators and
 literals sketches add for every user type.</p>
 <h3 id="rationalrational"><a href="#rationalrational"><code>rational.Rational</code></a></h3>
 <pre class="code">pub struct Rational {
@@ -228,7 +228,7 @@ struct.</li>
 every function and leave <code>Complex[Rational]</code>, exact complex numbers,
 out. With generics over <code>numeric</code> and <code>float</code> they are not needed.</li>
 <li><strong>A mutable rational</strong>, Go's <code>z.Add(x, y)</code>, to reuse buffers. Every
-other number type in deoxlang is a value, and operators need the
+other number type in deox is a value, and operators need the
 value form. A hot loop over rationals is a case for a later
 <code>add_assign</code> with a <code>mut</code> receiver, if profiles ask.</li>
 <li><strong>Mixing in one operator</strong>, <code>r + 1</code> with <code>r</code> a <code>Rational</code> and <code>1</code> an
@@ -446,7 +446,7 @@ gives the body and a ring does not, the default <code>T()</code> among them.</li
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

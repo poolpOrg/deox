@@ -37,16 +37,16 @@
 <p><code>import &quot;linalg&quot;</code></p>
 <p>Linear algebra over tensors of rank 2: the products gemm and gemv, a
 linear system by LU, and the eigenvalues of a symmetric or any square
-matrix, in deoxlang, or on BLAS and LAPACK in a build with -with blas
+matrix, in deox, or on BLAS and LAPACK in a build with -with blas
 (docs/numerics.md).</p>
 <pre><code>let a = tensor.from[f64]([4.0, 1.0, 1.0, 3.0], [2, 2])
 let x = linalg.solve(a, tensor.from[f64]([1.0, 2.0], [2]))?</code></pre>
 <p>A matrix is a row-major Tensor of rank 2, a vector one of rank 1. The
-deoxlang code gives the same bits on every target and under both
+deox code gives the same bits on every target and under both
 backends; a build with -with blas gives BLAS&#39;s, which differ in the
 last places from one library or processor to the next. LU and the
 eigenvalues are over f64, as LAPACK&#39;s d routines are.</p>
-<p>Eigenvalues and eigenvectors in deoxlang: EISPACK&#39;s tred2 and tql2
+<p>Eigenvalues and eigenvectors in deox: EISPACK&#39;s tred2 and tql2
 for a symmetric matrix, Householder&#39;s reduction to a tridiagonal one
 and the implicit QL algorithm, and orthes and hqr2 for any square
 one, reduction to Hessenberg form and Francis&#39;s double-shift QR, as
@@ -134,7 +134,7 @@ imaginary parts in two slices.</p>
 <pre>pub fn eigh(a: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]) -&gt; <a href="#Eigh">Eigh</a>!</pre>
 <p>The eigenvalues and eigenvectors of a symmetric a: LAPACK&#39;s dsyev in
 a build with -with blas. Only a&#39;s lower triangle is read by dsyev,
-and all of it by the deoxlang code, so a should be symmetric.</p>
+and all of it by the deox code, so a should be symmetric.</p>
 <p>Example:
 let a = tensor.from[f64]([2.0, 1.0, 1.0, 2.0], [2, 2])
 let e = linalg.eigh(a) or panic(&#34;eigh&#34;)
@@ -206,7 +206,7 @@ and its eigenvectors.</p>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

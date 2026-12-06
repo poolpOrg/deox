@@ -36,7 +36,7 @@
 <h1 id="arbitrary-precision-floats-a-design-sketch"><a href="#arbitrary-precision-floats-a-design-sketch">Arbitrary-precision floats: a design sketch</a></h1>
 <p>Status: built, in four steps: this page, the arithmetic, the
 functions and the site. Each <em>Done</em> paragraph says what was built and
-how it is tested. It was written to find out what deoxlang needs so
+how it is tested. It was written to find out what deox needs so
 that a mathematician can compute with floats at any precision and know
 what each result means, as MPFR users do: which bits are right, and
 how the last one was rounded. It needed one change to the compiler, a
@@ -47,7 +47,7 @@ code over <code>bigint.Int</code>, and it meets the operators through the shapes
 SPEC §3.1 already gives a user type, the <code>field</code> marker of
 docs/operators.md and the literals of docs/literals.md.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
-<p>deoxlang has exact integers, rationals and decimals, which the site's
+<p>deox has exact integers, rationals and decimals, which the site's
 pages for mathematicians list, and floats of 16 to 64 bits. That
 leaves out the computation in between: more digits than a double, of
 numbers that are not rational.</p>
@@ -102,7 +102,7 @@ is state no signature shows, so a function's result would depend on
 more than its arguments. Go's precision per value, with the larger of
 two taken, is left out as well: see "Precision" below.</p>
 <h2 id="the-design"><a href="#the-design">The design</a></h2>
-<p>One package, <code>std/math/bigfloat</code>, written in deoxlang over
+<p>One package, <code>std/math/bigfloat</code>, written in deox over
 <code>bigint.Int</code>, with no compiler change.</p>
 <h3 id="precision"><a href="#precision">Precision</a></h3>
 <p>The precision is a type parameter, a number of bits:</p>
@@ -163,7 +163,7 @@ and returns the ternary value.</li>
 from one package to the other unchanged. The type is the package's own,
 so that bigfloat does not import decimal.</p>
 <p>The operators round to nearest, ties to even, the default of IEEE 754
-and of every float in deoxlang. Each operation also has a method that
+and of every float in deox. Each operation also has a method that
 takes a mode and returns the ternary value, the sign of the rounded
 result minus the exact one:</p>
 <pre class="code">let (lo, _) = a.div_round(b, Rounding.Floor)
@@ -289,7 +289,7 @@ library has no task-local storage to keep it in.</li>
 <li><strong>Wrapping MPFR.</strong> It would give step 3 for free and be fast. But it
 would put GMP and MPFR, both LGPL, under every program that uses the
 package, and they are not available on a freestanding or Wasm
-target. A pure deoxlang package is also what tests the language: the
+target. A pure deox package is also what tests the language: the
 same bigint routines, generics over a size, and literals at compile
 time. MPFR stays the reference the tests compare against.</li>
 <li><strong>Base 10</strong>, as Python's <code>decimal</code>. <code>decimal.Decimal</code> already covers
@@ -526,7 +526,7 @@ one, as <code>f64[U]</code> does, is a question for docs/units.md.</li>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

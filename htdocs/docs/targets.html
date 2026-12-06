@@ -36,7 +36,7 @@
 <h1 id="riscv64-and-32-bit-targets-a-design-sketch"><a href="#riscv64-and-32-bit-targets-a-design-sketch">riscv64 and 32-bit targets: a design sketch</a></h1>
 <p>Status: built. Steps 1 to 9 of "How it would be built" are done;
 their <em>Done</em> paragraphs say what was built and how it is tested. It is written to find out what it
-takes for deoxlang to run on riscv64 and on 32-bit machines (arm32,
+takes for deox to run on riscv64 and on 32-bit machines (arm32,
 rv32, i386, wasm32 natively), and whether SPEC §4.1's "<code>int</code>, <code>size</code>
 and <code>offset</code> are 64 bits" survives a target whose pointers are 32.
 Issue #63.</p>
@@ -341,7 +341,7 @@ way, which lld checks object by object. The freestanding <code>sqrt</code> is
 <code>fsqrt.d</code>. Tested by <code>TestBoot/riscv64</code>: the kernel boots under
 <code>qemu-system-riscv64 -M virt</code> through OpenSBI, in supervisor mode,
 turns the floating-point unit and Sv39 paging on over the root table
-the deoxlang half exports (two gigapages, the devices and RAM),
+the deox half exports (two gigapages, the devices and RAM),
 drives the 16550 at <code>0x1000_0000</code> through volatile, and ends qemu
 through the SiFive test device with the host's status for a panic;
 OpenSBI's banner, on the same port, is left out of the comparison.
@@ -589,7 +589,7 @@ and a soft-float library, a second target.</li>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

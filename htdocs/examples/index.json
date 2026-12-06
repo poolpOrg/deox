@@ -39,7 +39,7 @@
  {
   "name": "callbacks",
   "file": "examples/callbacks.dx",
-  "title": "C calling back into deoxlang: qsort with a comparator written here.",
+  "title": "C calling back into deox: qsort with a comparator written here.",
   "wasm": true,
   "kind": "example"
  },
@@ -534,35 +534,35 @@
  {
   "name": "basics",
   "file": "docs/reference/code/basics.dx",
-  "title": "deoxlang: a reference for agents",
+  "title": "deox: a reference for agents",
   "wasm": true,
   "kind": "doc"
  },
  {
   "name": "ownership",
   "file": "docs/reference/code/ownership.dx",
-  "title": "deoxlang: a reference for agents",
+  "title": "deox: a reference for agents",
   "wasm": true,
   "kind": "doc"
  },
  {
   "name": "collections",
   "file": "docs/reference/code/collections.dx",
-  "title": "deoxlang: a reference for agents",
+  "title": "deox: a reference for agents",
   "wasm": true,
   "kind": "doc"
  },
  {
   "name": "errors",
   "file": "docs/reference/code/errors.dx",
-  "title": "deoxlang: a reference for agents",
+  "title": "deox: a reference for agents",
   "wasm": true,
   "kind": "doc"
  },
  {
   "name": "tasks",
   "file": "docs/reference/code/tasks.dx",
-  "title": "deoxlang: a reference for agents",
+  "title": "deox: a reference for agents",
   "wasm": true,
   "kind": "doc"
  },

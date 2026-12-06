@@ -58,7 +58,7 @@ always read <code>std/</code> from the tree.</p>
 <tr><td><code>internal/gpugen</code></td><td>a <code>@kernel</code>'s SPIR-V module, which <code>gpu.Device.run</code> hands to a Vulkan device (docs/gpu.md)</td></tr>
 <tr><td><code>internal/format</code>, <code>doc</code>, <code>lsp</code>, <code>testrun</code>, <code>cover</code>, <code>prof</code>, <code>modget</code>, <code>bind</code></td><td><code>deox fmt</code>, <code>doc</code>, <code>lsp</code>, <code>test</code>, <code>cover</code>, <code>prof</code>, <code>get</code>, <code>bind</code></td></tr>
 <tr><td><code>internal/debugger</code></td><td>the gdb and lldb scripts for <code>-g</code> builds, in Python; <code>deox gdb-script</code>, <code>lldb-script</code></td></tr>
-<tr><td><code>std/</code></td><td>the standard library, in deoxlang; each package's <code>_test.dx</code> files are its tests</td></tr>
+<tr><td><code>std/</code></td><td>the standard library, in deox; each package's <code>_test.dx</code> files are its tests</td></tr>
 <tr><td><code>examples/</code></td><td>programs that are also test inputs: each has an expected output in <code>internal/cgen/cgen_test.go</code></td></tr>
 <tr><td><code>docs/</code></td><td>the tutorial and the pages for readers of other languages, checked by <code>internal/tutorial</code></td></tr>
 <tr><td><code>editors/</code></td><td>editor support; <code>tree-sitter-deox/</code> is the tree-sitter grammar, which <code>go test ./editors</code> checks against the tree when <code>tree-sitter</code> is installed</td></tr>
@@ -335,7 +335,7 @@ published. <code>install.sh</code> at the root installs from a release.</p>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="main.js" defer></script>

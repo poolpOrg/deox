@@ -58,7 +58,7 @@ of a few kilobytes, or none.</p>
 <p>What these have in common is a rule about everything a function
 reaches: no allocation below this point, no panic, no wait. In C the
 rule is kept by reading the code, and by tools that look at the
-machine code afterwards. In deoxlang it is harder to keep by reading,
+machine code afterwards. In deox it is harder to keep by reading,
 because the compiler inserts operations the source does not spell out:</p>
 <ul>
 <li>a box for <code>ref T{ ... }</code> and for an interface value that is kept
@@ -80,7 +80,7 @@ allocator, and crates detect a panic by failing to link. Zig makes
 allocation visible by passing the allocator, and says nothing of
 panics or waits. SPARK proves the absence of run-time errors, with a
 separate prover and annotated loops.</p>
-<p>deoxlang is placed to do better for one reason: everything on the
+<p>deox is placed to do better for one reason: everything on the
 list above is inserted by its own compiler, from facts the checker
 already has. It knows which counts are elided (§2.9), which types are
 cycle candidates (§2.4) and which shareable (§6.3), which indices are
@@ -270,7 +270,7 @@ extern "c" fn memchr(s: *ffi.c_void, c: ffi.c_int, n: int) -&gt; *ffi.c_void</pr
 where a value of a plain <code>extern "c" fn</code> type keeps none:</p>
 <pre class="code">type NewStringUTF = @noblock extern "c" fn(*ffi.c_void, *ffi.c_char) -&gt; *ffi.c_void</pre>
 <p>A call of a value of the type is trusted to keep what the type says,
-as a declaration's is. A deoxlang function converted to the type by
+as a declaration's is. A deox function converted to the type by
 name is checked to keep it once its package's effects are inferred:
 <code>parks is converted to Unary, which is @noblock, and parks does not
 keep @noblock</code>. The effects are part of the type. This is what a JNI
@@ -771,7 +771,7 @@ fifth effect is possible.</li>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

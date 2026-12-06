@@ -36,7 +36,7 @@
 <h1 id="grpc-and-protobuf-a-design-sketch"><a href="#grpc-and-protobuf-a-design-sketch">gRPC and protobuf: a design sketch</a></h1>
 <p>Status: built. Steps 1 to 7 of "How it would be built" are done,
 steps 3 to 7 in the deox-grpc module, and their <em>Done</em> paragraphs say
-what was built and how it is tested. It is written to find out what deoxlang needs for gRPC
+what was built and how it is tested. It is written to find out what deox needs for gRPC
 clients and servers that work with grpc-go, and where each piece
 belongs: in std or in a module of its own, as the PostgreSQL driver
 went (SPEC §8.2). QUIC and HTTP/3 are #66; a streaming HTTP body is
@@ -154,7 +154,7 @@ let back = protobuf.decode[HelloRequest](wire)?</pre>
 <p>The types, as proto3 names them:</p>
 <table>
 <thead>
-<tr><th>proto3</th><th>deoxlang</th><th>tag after the number</th></tr>
+<tr><th>proto3</th><th>deox</th><th>tag after the number</th></tr>
 </thead>
 <tbody>
 <tr><td><code>int32</code>, <code>int64</code>, <code>uint32</code>, <code>uint64</code></td><td><code>i32</code>, <code>i64</code>, <code>u32</code>, <code>u64</code></td><td></td></tr>
@@ -673,7 +673,7 @@ and not gRPC's to change.</li>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

@@ -35,9 +35,9 @@
 <main>
 <h1 id="parser-generators-and-the-macros-question-a-design-sketch"><a href="#parser-generators-and-the-macros-question-a-design-sketch">Parser generators, and the macros question: a design sketch</a></h1>
 <p>Status: built. Steps 1 to 5 of "How it would be built" are done, and
-their <em>Done</em> paragraphs say what was built and how it is tested. It is written to find out how a deoxlang program turns a grammar
+their <em>Done</em> paragraphs say what was built and how it is tested. It is written to find out how a deox program turns a grammar
 into a parser without a second language in the build and without
-macros, and to say once, with the cases, what deoxlang offers in
+macros, and to say once, with the cases, what deox offers in
 macros' place.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/76">#76</a>.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
@@ -48,7 +48,7 @@ are usually the same mechanism. A parser generator is a macro
 (<code>pest_derive</code>, <code>lalrpop</code> through <code>build.rs</code>), a code generator run
 before the compiler (yacc, ANTLR), or a library of combinators whose
 grammar is the program's own code (nom, Parsec).</p>
-<p>Today a deoxlang program that reads a language writes a recursive
+<p>Today a deox program that reads a language writes a recursive
 descent parser by hand, as <code>std/regex</code> (its pattern syntax),
 <code>std/encoding/json</code> and the compiler itself (in Go) do. That is the
 right answer for a few of them: a hand-written parser gives the best
@@ -78,14 +78,14 @@ code, typed by the host language, with no tool at all. The cost is a
 grammar no one can read as a grammar, closures and allocations on
 every rule, and type errors that span a screen.</li>
 <li><strong>tree-sitter</strong>: GLR, a grammar in JavaScript, a generated C parser.
-It is for editors (incremental, error-tolerant), and deoxlang already
+It is for editors (incremental, error-tolerant), and deox already
 has one, for itself, in <code>editors/tree-sitter-deox/</code>.</li>
 <li><strong>Zig</strong> has no generator in its standard library and no macros:
 parsers are written by hand, or as <code>comptime</code> code that builds a
 parser from a grammar written as Zig data.</li>
 </ul>
 <h2 id="the-position-on-macros"><a href="#the-position-on-macros">The position on macros</a></h2>
-<p>deoxlang has no macros, and this sketch does not add them: SPEC §11.22
+<p>deox has no macros, and this sketch does not add them: SPEC §11.22
 lists macros among what the language does not have, and
 docs/reflection.md says why. A macro produces code before the code is
 checked, so its errors land in text no one wrote; a procedural macro is
@@ -107,7 +107,7 @@ the compiler must know (SYNTAX.md §16).</li>
 <p>Case by case:</p>
 <table>
 <thead>
-<tr><th>What a macro does elsewhere</th><th>Example</th><th>In deoxlang</th><th>State</th></tr>
+<tr><th>What a macro does elsewhere</th><th>Example</th><th>In deox</th><th>State</th></tr>
 </thead>
 <tbody>
 <tr><td>derive code for each field</td><td><code>#[derive(Debug, Serialize, PartialEq)]</code>, <code>sqlx::FromRow</code></td><td>a loop over <code>fields[T]</code>, <code>@tag</code>, <code>match type</code>; <code>json.encode[T]</code>, <code>rows.scan[T]()</code>; equality and hashing derived by the compiler</td><td>done (#8)</td></tr>
@@ -127,10 +127,10 @@ the compiler must know (SYNTAX.md §16).</li>
 <tr><td>an assertion that prints its operands</td><td><code>assert_eq!</code></td><td><code>assert(cond, msg)</code> with an <code>f"..."</code> message, and the trace a panic prints</td><td>done</td></tr>
 </tbody>
 </table>
-<p>And the cases deoxlang leaves out on purpose:</p>
+<p>And the cases deox leaves out on purpose:</p>
 <ul>
 <li><strong>New syntax</strong>: <code>macro_rules!</code> that defines a sublanguage, Lisp's
-macros, Scala's or Nim's. A deoxlang file means what SYNTAX.md says,
+macros, Scala's or Nim's. A deox file means what SYNTAX.md says,
 to a reader, an agent and the formatter alike.</li>
 <li><strong>Generated names and declarations</strong>: <code>paste!</code>, <code>concat_idents!</code>,
 a declaration per item of a list. A declaration that several types
@@ -177,11 +177,11 @@ read-only data. Nothing in <code>std/peg</code> changes for it: the same
 <li>Not a tool. A <code>deox peg</code> command that writes <code>.dx</code> source is what
 docs/consteval.md turns down as <code>deox generate</code>: generated text in
 the tree, reviewed by nobody, apart from what it was made from.</li>
-<li>Not outside <code>std</code>. deoxlang has no package manager and no ecosystem
+<li>Not outside <code>std</code>. deox has no package manager and no ecosystem
 (SPEC §1, non-goals), so outside <code>std</code> a library has nowhere to be
 found; a parser is the sibling of <code>regex</code> and <code>json</code>, which are in.
 <code>std/peg</code> needs no builtin and nothing from the runtime: it is
-deoxlang only, and runs freestanding and on wasm.</li>
+deox only, and runs freestanding and on wasm.</li>
 </ul>
 <p>Why PEG, not LALR:</p>
 <ul>
@@ -228,7 +228,7 @@ is refused.</p>
 the rules it called. A rule whose name starts with <code>_</code> makes none: its
 children, if any, become the caller's. So spacing and punctuation do
 not clutter the tree, and the convention is the one <code>_</code> already has in
-deoxlang, "nothing to name here".</p>
+deox, "nothing to name here".</p>
 <p><strong>What the compiler refuses</strong>, each with a position in the grammar and
 the fix:</p>
 <pre class="code">peg: Sum at 2:23 calls Nmu, which is not defined; did you mean Num?
@@ -325,7 +325,7 @@ the field's type wants, is a <code>peg.Error.Mismatch</code> naming the path
 (<code>"rest[1].op"</code>), as <code>json</code> names its own.</li>
 </ul>
 <p>There are no actions in the grammar: a semantic action is a function
-over the typed tree, written in deoxlang, checked where it is written.
+over the typed tree, written in deox, checked where it is written.
 Code that wants no AST at all walks the <code>Tree</code>.</p>
 <h2 id="grammars-at-build-time"><a href="#grammars-at-build-time">Grammars at build time</a></h2>
 <p>With <code>const</code> (#9, step 2) and strings and lists in the evaluator (#9,
@@ -351,7 +351,7 @@ table above.</li>
 <h2 id="cost"><a href="#cost">Cost</a></h2>
 <ul>
 <li><strong>Language</strong>: nothing. No syntax, no attribute, no command.</li>
-<li><strong>Library</strong>: one package, deoxlang only, about the size of
+<li><strong>Library</strong>: one package, deox only, about the size of
 <code>std/regex</code> (900 lines), plus the reflective decoder.</li>
 <li><strong>Speed</strong>: a machine interpreting instructions is slower than a
 hand-written recursive descent parser, by the factor LPeg shows
@@ -365,7 +365,7 @@ which that matters writes its parser by hand, as <code>json</code> does.</li>
 apart, conflicts as errors, and a tree that is the algorithm's shape
 rather than the grammar's. The machine could be given an LR mode
 later from the same grammar notation; nothing so far needs it.</li>
-<li><strong>A generator that writes deoxlang</strong> (<code>deox peg gen</code>). Generated text
+<li><strong>A generator that writes deox</strong> (<code>deox peg gen</code>). Generated text
 in the tree, a second artefact to keep in step with the grammar, and
 the drift consteval exists to remove.</li>
 <li><strong>Combinators</strong> (<code>peg.seq(a, b)</code>, <code>peg.many(p)</code>). Possible today, with
@@ -398,7 +398,7 @@ with its message; a grammar for JSON whose trees agree with
 <code>max_depth</code> and a grammar that backtracks exponentially, each an
 error and not a crash; the expected-set message on a few wrong
 inputs.</p>
-<p><em>Done.</em> <code>std/peg</code> is deoxlang only, with no builtin. <code>compile</code> parses
+<p><em>Done.</em> <code>std/peg</code> is deox only, with no builtin. <code>compile</code> parses
 the notation, with a grammar nested at most <code>max_nesting</code> (64) deep
 through parentheses and stacked repetitions, so that its recursive
 parser, checks and compiler stay on a task's stack. It then refuses,
@@ -538,7 +538,7 @@ against its rule with a <code>const _</code>.</p>
 place left recursion is wanted:
 <code>Expr &lt;- %prec(Atom; '||'; '&amp;&amp;'; '==' '!='; '+' '-'; '*' '/' '%'; right '**')</code>,
 compiled to precedence climbing, with a node per operator that
-<code>decode</code> reads as <code>left</code>, <code>op</code>, <code>right</code>. Test: deoxlang's own
+<code>decode</code> reads as <code>left</code>, <code>op</code>, <code>right</code>. Test: deox's own
 precedence table (SYNTAX.md §14) as a grammar, against the
 compiler's parse of the same expressions.</p>
 <p><em>Done.</em> <code>%prec(Operand; ops; ops...)</code> is a primary expression of
@@ -600,7 +600,7 @@ a small language with its grammar, typed AST and evaluator, run by
 memoization is needed, and for which rules, is decided from it.</p>
 <p><em>Done.</em> <code>examples/mini.dx</code> is a language of <code>let</code>, assignment,
 <code>print</code>, <code>if</code>/<code>else</code> and <code>while</code> over integers, booleans and
-strings, with deoxlang's operators from <code>||</code> to <code>*</code> through
+strings, with deox's operators from <code>||</code> to <code>*</code> through
 <code>%prec</code> and unary <code>-</code> and <code>!</code>. Its grammar is a <code>const</code>, compiled
 while the example is built, and a <code>const _ = peg.check...</code> holds
 each AST type to its rule. <code>decode</code> makes the AST, with
@@ -670,7 +670,7 @@ evaluated; whether <code>deox lsp</code> shows a grammar's errors on edit is
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

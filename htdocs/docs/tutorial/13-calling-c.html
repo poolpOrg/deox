@@ -115,14 +115,14 @@ returned from C by value.</p>
 <h2 id="writing-the-declarations-from-a-header"><a href="#writing-the-declarations-from-a-header">Writing the declarations from a header</a></h2>
 <p>For a library with more than a few functions, <code>deox bind</code> writes the
 declarations for you. clang reads the header, and what it declares
-comes out as deoxlang:</p>
+comes out as deox:</p>
 <pre class="code">deox bind -l z -o zlib.dx /usr/include/zlib.h</pre>
 <pre class="code">extern "c" fn compress(dest: *mut ffi.c_uchar, destLen: *mut ffi.c_ulong, source: *ffi.c_uchar, sourceLen: ffi.c_ulong) -&gt; ffi.c_int</pre>
 <p>C's typedefs become the types under them, as they are in C. Enums
 become <code>ffi.c_int</code> constants, and macros whose value is a number or a
 string become constants too. A union becomes its bytes, and each
 run of bit-fields a <code>@bits</code> struct, one integer whose fields are bit
-ranges. A struct whose layout deoxlang cannot write, such as one with
+ranges. A struct whose layout deox cannot write, such as one with
 a bit-field that no such integer can hold, becomes an opaque
 <code>@c struct { }</code> that you use through pointers. A comment says why, and
 another names each function that is left out, such as one returning
@@ -167,7 +167,7 @@ OpenSSL; it is the larger example to read.</p>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../../main.js" defer></script>

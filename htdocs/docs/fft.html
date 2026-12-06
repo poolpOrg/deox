@@ -39,7 +39,7 @@ has the transforms of any length, in one dimension and over the axes
 of tensors, with <code>Simd</code> passes and a benchmark against NumPy (#558),
 and the discrete cosine and sine transforms of the four types, in one
 dimension and along the axes of tensors, timed against SciPy (#741).
-Each step's <em>Done</em> paragraph says how it is tested. It is written to find out what deoxlang needs so that a physicist or an
+Each step's <em>Done</em> paragraph says how it is tested. It is written to find out what deox needs so that a physicist or an
 engineer can take the spectrum of a signal, filter a field in Fourier
 space, or convolve two long sequences, in the language and with an
 answer that is the same bits on every target.</p>
@@ -159,7 +159,7 @@ two tasks can use one plan at once without a lock.</li>
 The passes run on real and imaginary parts apart (below, "With
 <code>Simd</code>"), in one buffer of <code>T</code> with four regions of n: the two
 buffers a Stockham transform goes between, their real parts and
-their imaginary parts. One buffer is needed because deoxlang lends no
+their imaginary parts. One buffer is needed because deox lends no
 two mutable views of one slice at once. <code>p.forward_with(&amp;buf[..],
 &amp;scratch[..])</code> takes that buffer from the caller, <code>p.scratch_len()</code>
 long; it is what a <code>@noalloc</code> loop calls. <code>p.forward(&amp;buf[..])</code>
@@ -703,7 +703,7 @@ std/tensor's half kernels do; nobody has asked.</li>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

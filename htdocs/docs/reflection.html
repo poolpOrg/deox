@@ -38,10 +38,10 @@
 it would be built"); what remains of constant evaluation is tracked by
 docs/consteval.md. It is written to
 find out how much of what macros are used for in other languages
-deoxlang can offer without macros, and without weakening anything in
+deox can offer without macros, and without weakening anything in
 SPEC §2.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/8">#8</a>.</p>
-<p>Type arguments are written in brackets in deoxlang, so the bound is
+<p>Type arguments are written in brackets in deox, so the bound is
 <code>fields[B]</code> and the loop <code>for f in fields[T]</code>, as <code>List[T]</code> and
 <code>count[T]()</code> are.</p>
 <h2 id="what-is-missing-today"><a href="#what-is-missing-today">What is missing today</a></h2>
@@ -67,7 +67,7 @@ and fast, but generic code is checked only when it is instantiated,
 so the same declaration can be right for one type and wrong for the
 next, and the error appears at the use, in someone else's code.</li>
 </ul>
-<p>This sketch takes Zig's direction, then holds it to the rule deoxlang
+<p>This sketch takes Zig's direction, then holds it to the rule deox
 already applies to generics: **a declaration is checked once, where it
 is written.**</p>
 <h2 id="rules-from-safest-to-most-powerful"><a href="#rules-from-safest-to-most-powerful">Rules, from safest to most powerful</a></h2>
@@ -267,7 +267,7 @@ stage that does not depend on the concrete type is a bug in the first
 check, and the test suite should treat it as one.</p>
 <h2 id="seeing-the-expansion"><a href="#seeing-the-expansion">Seeing the expansion</a></h2>
 <p><code>deox expand PATH NAME[TYPE]</code> prints a reflective function as it is for
-one type, as deoxlang source that <code>deox check</code> accepts. Each unrolled
+one type, as deox source that <code>deox check</code> accepts. Each unrolled
 iteration starts with a <code>// field NAME</code> line, and each <code>match type</code>
 shows only the arm it took:</p>
 <pre class="code">$ deox expand app describe[Point]
@@ -552,7 +552,7 @@ code; whether moving them is worth the compile time is unclear.</li>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

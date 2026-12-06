@@ -39,7 +39,7 @@ the <em>Done</em> paragraphs say what was built and how it is tested. What it
 builds on is: <code>@c @packed</code>, <code>@c @align(n)</code>, <code>@section</code>, <code>@export</code>,
 <code>volatile</code> and <code>atomic</code> are docs/freestanding.md's step 4, and SYNTAX
 §16 and SPEC §2.7 say what they are. It is written to find out how much hand-written shifting, masking
-and byte swapping deoxlang can replace with declarations the checker
+and byte swapping deox can replace with declarations the checker
 reads, and what that costs the type system.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/14">#14</a>.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
@@ -66,7 +66,7 @@ as an extension. Rust leaves all of it to crates (<code>zerocopy</code>,
 order is a call at each use. Erlang's bit syntax is a pattern language
 of its own. Go's <code>encoding/binary.Read</code> goes through reflection, a
 field at a time.</p>
-<p>deoxlang is placed to do better because a struct's layout is already
+<p>deox is placed to do better because a struct's layout is already
 the compiler's to decide and check, the checker can evaluate sizes and
 offsets at the declaration (docs/consteval.md), and docs/reflection.md
 gives a way to derive code per field. What is missing is a way to say
@@ -311,7 +311,7 @@ alignment of its own.</p>
 (<code>-Xclang -fdump-record-layouts</code>, for the target), and:</p>
 <ul>
 <li>writes <code>@size(n)</code> on every struct it binds and <code>@offset(n)</code> on every
-field, so a layout deoxlang would get wrong is a compile error, not
+field, so a layout deox would get wrong is a compile error, not
 a silent mismatch (step 1 does this);</li>
 <li>writes each run of bit-fields that clang places in one unit as a
 <code>@bits</code> struct of that unit's width, at the unit's offset: <code>struct
@@ -409,7 +409,7 @@ WASI, where there is no host to define <code>host_pte</code>.</p>
 <li>
 <p><strong>bind's bit-fields.</strong> Units from clang's layout written as <code>@bits</code>
 structs. Test: <code>bind_ext_test.go</code>'s <code>demo_flags</code> is no longer
-opaque; a C harness sets fields in C and reads them in deoxlang, and
+opaque; a C harness sets fields in C and reads them in deox, and
 the other way.</p>
 <p><em>Done.</em> clang's record layout gives each bit-field a byte and a
 bit range (<code>readLayouts</code> now keeps them, and the alignment), and
@@ -435,7 +435,7 @@ widths, a bool, padding, a zero width, a 40-bit field, a raised
 alignment and each opaque case, the bindings checking; and by
 <code>TestBitFieldHeader</code> in internal/cgen, which imports
 testdata/bitfields/flags.h under both backends and links its C:
-deoxlang reads what C set, C reads what deoxlang set, and a struct
+deox reads what C set, C reads what deox set, and a struct
 of bit-fields is passed by value each way.</p>
 </li>
 <li>
@@ -567,7 +567,7 @@ the next tool.</li>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

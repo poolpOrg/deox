@@ -41,7 +41,7 @@ failing, a few integer helpers, and bit counts.</p>
 <pre><code>math.sqrt(2.0)
 math.imax(a, b)
 math.pi</code></pre>
-<p>exp and log of an f32, written in deoxlang (docs/tensors.md, step
+<p>exp and log of an f32, written in deox (docs/tensors.md, step
 13). They use only + - * and integer operations, which SPEC §4.3
 makes correctly rounded on every target and which a kernel computes
 the same way on a device (docs/gpu.md). So they give one answer on
@@ -53,7 +53,7 @@ opened with gpu.open_flushing() flushes subnormals, in an input or a
 result, as it does for any float kernel.</p>
 <p>The constants are written as their exact decimal values, so that
 each is the f32 meant whatever the path from literal to f32.</p>
-<p>expm1 and tanh of an f32, written in deoxlang like exp_f32 and
+<p>expm1 and tanh of an f32, written in deox like exp_f32 and
 log_f32 in expf.dx (docs/tensors.md, step 20): only + - * /, which
 SPEC §4.3 makes correctly rounded on every target, and integer
 operations, so the same bits on the processor, on gpu.cpu() and on a
@@ -367,7 +367,7 @@ NaN for NaN.</p>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

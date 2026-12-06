@@ -42,7 +42,7 @@ compile <code>386</code>'s, and they refuse <code>arm</code>'s and <code>riscv32
 8 and 9 compile them. Steps 8 to 10 bring inline assembly to
 <code>linux/arm</code>, <code>none/arm</code> and <code>none/riscv32</code> under both backends, as "Decided for the 32-bit CPUs"
 says. The open questions at the end are not part of any step. It was
-written to find out whether deoxlang can let unsafe code write a few
+written to find out whether deox can let unsafe code write a few
 instructions in place, with every register it reads and writes named
 and typed, so that the checker knows what the block touches, both
 backends lower it, and <code>unsafe</code> still says where to look.</p>
@@ -66,7 +66,7 @@ in <code>cmd/deox/testdata/freestanding/boot/kernel/boot_amd64.dx</code>.</li>
 <li><strong>Identification and time</strong>: <code>cpuid</code>, <code>rdtsc</code>, <code>mrs cntvct_el0</code>,
 <code>rdtime</code>.</li>
 <li><strong>Crypto instructions</strong> that the compilers expose as intrinsics,
-and deoxlang does not: issue #72 needs SHA-NI, AES-NI and the
+and deox does not: issue #72 needs SHA-NI, AES-NI and the
 ARMv8 crypto extensions, and names this sketch as one way in.</li>
 </ul>
 <p>Today each of these is a C or assembly file beside the program and an
@@ -94,7 +94,7 @@ none; MSVC has none on x64.</li>
 <li>**D's <code>asm { }</code>**: the compiler parses the instructions itself, for
 x86 alone.</li>
 </ul>
-<p>deoxlang is placed for Rust's model. Both backends lower through
+<p>deox is placed for Rust's model. Both backends lower through
 compilers that have extended asm (<code>__asm__</code> for the C backend, <code>asm</code>
 calls in IR for the LLVM one, which is what Rust lowers to), and the
 model's operands are exactly what the checker needs to know: which
@@ -434,7 +434,7 @@ zone stepped over, tcc passed by. Settle <code>rbx</code> and <code>x19</code>, 
 LLVM keeps as a base pointer in a function that realigns its stack:
 a <code>cpuid</code>, which writes <code>rbx</code>, must work in both backends, or the
 checker refuses the register and says to save it by hand. Test: in
-<code>TestPrograms</code>, a program whose blocks compute what deoxlang can
+<code>TestPrograms</code>, a program whose blocks compute what deox can
 check (<code>bswap</code>, <code>popcnt</code>, <code>rev</code>, <code>clz</code>, an <code>add</code> of each width
 through each modifier, an <code>inout</code>, a <code>lateout</code> that shares a
 register, an explicit register beside a class one, a write to
@@ -504,9 +504,9 @@ program with <code>-backend=llvm</code> for the other Linux architecture and
 runs it under qemu.</p>
 </li>
 <li>
-<p><strong>The boot test in deoxlang.</strong> <code>port_in8</code> and <code>port_out8</code> leave
+<p><strong>The boot test in deox.</strong> <code>port_in8</code> and <code>port_out8</code> leave
 boot_amd64.S for an <code>asm</code> with <code>in al, dx</code> and <code>out dx, al</code> in the
-kernel's deoxlang half, and the arm64 kernel's <code>isb</code> and <code>dsb sy</code>
+kernel's deox half, and the arm64 kernel's <code>isb</code> and <code>dsb sy</code>
 follow. Test: <code>TestBoot</code> boots both kernels as today, and the
 linked x86-64 kernel has no <code>port_out8</code> symbol.</p>
 <p><em>Done.</em> The two functions were C in the host (host.c), not
@@ -518,7 +518,7 @@ sequence, the table's two entries, <code>mair_el1</code>, <code>tcr_el1</code>,
 <code>ttbr0_el1</code>, <code>dsb sy</code>, <code>isb</code>, <code>tlbi vmalle1</code> and <code>sctlr_el1</code>,
 left boot_arm64.S for <code>mmu_on</code> in boot_arm64.dx, which the boot
 code calls before <code>host_main</code>. The <code>isb</code> after <code>cpacr_el1</code> stays
-in the boot code: deoxlang may use the vector registers that it
+in the boot code: deox may use the vector registers that it
 turns on, as <code>mmu_on</code> does to fill the table. The step found that
 a freestanding build did not pass <code>-masm=intel</code> to the unit with an
 <code>asm</code> (cmd/deox/freecmd.go), which it now does. Tested by
@@ -792,13 +792,13 @@ htdocs/personas.html (<code>#system-not-yet</code>), which names this gap.</li>
 <ul>
 <li><strong>Whole functions in assembly.</strong> A context switch, an interrupt
 entry or a boot stub owns the stack and the frame, which a block
-inside a deoxlang function cannot. Rust's answer is
+inside a deox function cannot. Rust's answer is
 <code>#[unsafe(naked)]</code>, a function whose body is one <code>asm</code> with no
 prologue; Go's is <code>.s</code> files; C's is a top-level <code>__asm__</code>. Which,
 if any, is a design of its own, and none of the steps above needs
 it.</li>
 <li>**<code>sym</code> and <code>const</code> operands**, Rust's names of a function or a
-constant in the template. <code>sym</code> would let a block call deoxlang
+constant in the template. <code>sym</code> would let a block call deox
 code, which would cost the effects above their certainty.</li>
 <li>**<code>clobber_abi("C")</code>**, for a block that calls a C function, would
 come with <code>sym</code>.</li>
@@ -815,7 +815,7 @@ here needs it.</li>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

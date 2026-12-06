@@ -36,7 +36,7 @@
 <h1 id="portable-simd-a-design-sketch"><a href="#portable-simd-a-design-sketch">Portable SIMD: a design sketch</a></h1>
 <p>Status: built. Steps 1 to 9 of "How it would be built" are done; the
 <em>Done</em> paragraphs say what was built and how it is tested. It is
-written to find out whether deoxlang can offer fixed-width vectors that
+written to find out whether deox can offer fixed-width vectors that
 mean the same on every target and in both backends, keep every check of
 SPEC §2.6, and still run at the speed of the instructions they stand
 for.</p>
@@ -66,7 +66,7 @@ picks the instructions. Rust's integer vectors wrap on overflow where
 its scalars panic in a debug build.</li>
 <li><strong>Auto-vectorisation</strong> (Go, short of assembly): nothing to rely on.</li>
 </ul>
-<p>deoxlang is placed for the second: both backends lower through
+<p>deox is placed for the second: both backends lower through
 compilers that have vector types, generics take an integer constant
 (§3.1), and the rules that make floats mean the same everywhere (§4.3)
 are written. A vector type must keep that promise for lanes.</p>
@@ -658,7 +658,7 @@ type of their own, if a target came that needed one.</li>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

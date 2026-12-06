@@ -37,7 +37,7 @@
 <p>Status: built. Every step of "How it would be built" is done, and its
 <em>Done</em> paragraph says what was built and how it is tested; the open
 questions at the end are still open. It was written to find out how a
-deoxlang program built for WebAssembly can call the page's JavaScript and be called by it, what
+deox program built for WebAssembly can call the page's JavaScript and be called by it, what
 each crossing of the boundary costs, how a JavaScript <code>Promise</code> meets
 the runtime's tasks, and how the boundary shows in capabilities
 (docs/capabilities.md).</p>
@@ -75,7 +75,7 @@ the page writes all the glue by hand, numbers only.</li>
 <li><strong>AssemblyScript, Kotlin/Wasm</strong>: typed imports and the GC proposal's
 references; strings converted at the boundary.</li>
 </ul>
-<p>deoxlang is placed between Rust's typed imports and Go's dynamic value,
+<p>deox is placed between Rust's typed imports and Go's dynamic value,
 without a generator. The checker already holds foreign declarations
 (<code>extern "c" fn</code>, SPEC §9) to a set of representable types; the
 runtime already has tasks that park and a scheduler that knows what
@@ -120,7 +120,7 @@ import and export. No glue is generated as JavaScript source and no
 second tool runs.</p>
 <table>
 <thead>
-<tr><th>deoxlang</th><th>JavaScript</th><th>Cost</th></tr>
+<tr><th>deox</th><th>JavaScript</th><th>Cost</th></tr>
 </thead>
 <tbody>
 <tr><td><code>bool</code></td><td><code>boolean</code></td><td>none</td></tr>
@@ -365,7 +365,7 @@ std/js/js_wasi.js: <code>global</code>, <code>null</code>, <code>undefined</code
 <code>get</code>, <code>set</code>, <code>index</code>, <code>push</code>, <code>call</code> and <code>new</code>, whose Result holds
 what they throw, <code>kind</code>, and <code>as_f64</code>, <code>as_string</code>, <code>as_bool</code> and
 <code>bytes</code>, each <code>None</code> when the kind differs. A <code>js.Value.from(x)</code> of
-any of those kinds would need an overload, which deoxlang does not
+any of those kinds would need an overload, which deox does not
 have, hence one constructor per kind. <code>js_global</code> is charged <code>ffi</code>
 in caps_roots.go; a value handed over is used for free. <code>TestWeb</code>'s
 <code>js values</code> case runs the API under node, values across both ways,
@@ -515,7 +515,7 @@ user needs it, not before.</li>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

@@ -39,7 +39,7 @@ built" are done: HTTP/3 bodies that stream, datagrams and connection
 migration among them, and their <em>Done</em> paragraphs say what was built
 and how it is tested. Steps 12 and 13, session resumption and 0-RTT,
 are planned (<a href="https://github.com/poolpOrg/deox/issues/737">#737</a>), and
-what comes later is listed after them. It is written to decide how deoxlang
+what comes later is listed after them. It is written to decide how deox
 should get QUIC (RFC 9000, 9001, 9002) and HTTP/3 (RFC 9114, with
 QPACK, RFC 9204): written in the language or bound from C, how its
 streams meet tasks and <code>io</code>, and how its loss recovery is tested so
@@ -63,10 +63,10 @@ of that design as much as a user of it.</p>
 <p>The first decision. Four ways are open:</p>
 <table>
 <thead>
-<tr><th></th><th>written in deoxlang</th><th>ngtcp2 + nghttp3</th><th>quiche</th><th>msquic</th></tr>
+<tr><th></th><th>written in deox</th><th>ngtcp2 + nghttp3</th><th>quiche</th><th>msquic</th></tr>
 </thead>
 <tbody>
-<tr><td>language</td><td>deoxlang</td><td>C</td><td>Rust, with a C API</td><td>C</td></tr>
+<tr><td>language</td><td>deox</td><td>C</td><td>Rust, with a C API</td><td>C</td></tr>
 <tr><td>I/O</td><td>none: a machine fed datagrams and the time</td><td>none: the caller passes datagrams and the time</td><td>none, the same</td><td>its own threads and sockets</td></tr>
 <tr><td>TLS</td><td>the handshake from somewhere (below)</td><td>a crypto backend: OpenSSL ≥3.5, quictls, BoringSSL, wolfSSL, GnuTLS</td><td>BoringSSL, built with it</td><td>Schannel or quictls</td></tr>
 <tr><td>packaged</td><td>nothing to install</td><td>in Debian and Homebrew, not in every base system</td><td>built with cargo</td><td>packaged on few systems</td></tr>
@@ -86,7 +86,7 @@ more than a protocol is worth. Between ngtcp2 and a native stack:</p>
 that index into the same datagram, stream offsets that index into
 reassembly buffers, and ACK ranges that subtract from each other.
 That is where C stacks have had their memory bugs. Written in
-deoxlang, each of those is a bounds check that panics (§2.6), and a
+deox, each of those is a bounds check that panics (§2.6), and a
 fuzzer's crash is a trace, not an exploit. This is goal 1 of SPEC §1,
 and the reason <code>net/http2</code> and its HPACK are written in the language
 rather than bound from nghttp2.</li>
@@ -107,7 +107,7 @@ packet protection, the connection's states, streams and flow control,
 loss recovery and congestion, and QPACK. <code>net/http2</code> is about 2,800
 lines with HPACK, and is the template for most of it.</li>
 </ul>
-<p><strong>Decision: QUIC and HTTP/3 are written in deoxlang</strong>, as
+<p><strong>Decision: QUIC and HTTP/3 are written in deox</strong>, as
 <code>std/net/quic</code> and <code>std/net/http3</code>, each a machine without I/O that the
 tasks owning a socket feed, as <code>net/http2/conn.dx</code> is. The packet
 protection uses the library's own <code>aes</code>, <code>aesgcm</code>, <code>chacha20poly1305</code>
@@ -130,7 +130,7 @@ verification carry over, and the handshake is OpenSSL's. But Ubuntu
 such interface, and BoringSSL's is a different one; QUIC would need
 a newer OpenSSL than the rest of the library, on systems that do not
 have it.</li>
-<li><strong>A TLS 1.3 handshake in deoxlang</strong>, for QUIC only: no records, no
+<li><strong>A TLS 1.3 handshake in deox</strong>, for QUIC only: no records, no
 TLS 1.2, no renegotiation. The key exchange is <code>x25519</code> and <code>ecdh</code>,
 the schedule is <code>hkdf</code> over <code>sha256</code> and <code>sha384</code>, the signatures are
 <code>ecdsa</code>, <code>rsa</code> and <code>ed25519</code>, and the chain is verified by <code>x509</code>
@@ -140,7 +140,7 @@ piece of security-critical code of the two, and it is what Go's
 </ul>
 <p>The step that needs it is step 3; steps 1 and 2 are the same either
 way.</p>
-<p><strong>Decision: the handshake is written in deoxlang</strong>, for QUIC only, as
+<p><strong>Decision: the handshake is written in deox</strong>, for QUIC only, as
 the second way has it (#66). QUIC then needs no newer OpenSSL than the
 rest of the library, and the handshake is a machine without I/O like
 the rest of <code>std/net/quic</code>.</p>
@@ -230,7 +230,7 @@ can name the controller it runs.</p>
 <p>These are tested two ways:</p>
 <ul>
 <li><strong>Inside the machine</strong>, a test wires two machines over a link in
-deoxlang that drops, duplicates, delays and reorders datagrams by a
+deox that drops, duplicates, delays and reorders datagrams by a
 seed, and advances a clock of its own to the next timeout of either.
 Nothing parks and nothing reads the real clock, so this runs today,
 before the simulator has a network, and a failing seed is a test of
@@ -403,7 +403,7 @@ level, with the secrets each derives equal; a certificate that does
 not verify, or a name that does not match, refused; RFC 8448's
 simple 1-RTT handshake as a known answer where the way taken allows
 one.</p>
-<p><em>Done.</em> <code>std/net/quic/handshake.dx</code>, TLS 1.3 in deoxlang as "The
+<p><em>Done.</em> <code>std/net/quic/handshake.dx</code>, TLS 1.3 in deox as "The
 handshake" decided, with no records. <code>client_handshake</code> and
 <code>server_handshake</code> make a <code>Handshake</code>, which <code>feed</code> is given what
 the peer's CRYPTO frames carried at a level, in order, and <code>poll</code>
@@ -995,7 +995,7 @@ library's two ends and against aioquic alone.</li>
 </ul>
 </li>
 <li>~~<strong>Where the handshake comes from</strong>~~: settled, a TLS 1.3
-handshake in deoxlang (see "The handshake").</li>
+handshake in deox (see "The handshake").</li>
 <li><strong>The AEAD's speed.</strong> Every packet is sealed and opened, and
 <code>aesgcm</code> and <code>chacha20poly1305</code> are software without vector
 instructions. Whether QUIC should call libcrypto's EVP for its AEAD
@@ -1017,7 +1017,7 @@ and the machine may change through steps 5 to 7.</li>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

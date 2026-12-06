@@ -95,7 +95,7 @@ fn main() {
         })
     }
     let model = ref mut Model{ clicks: 0, answers: 0 }
-    let status = gtk.app("org.deoxlang.Counter", fn(a: gtk.App) {
+    let status = gtk.app("cc.deox.Counter", fn(a: gtk.App) {
         let w = a.window("deox counter")
         let col = gtk.vbox(6)
         let count = gtk.label("0 clicks")
@@ -153,7 +153,7 @@ fn main() {
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../../main.js" defer></script>

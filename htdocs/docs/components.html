@@ -38,7 +38,7 @@
 and the answers to its design questions, is done; steps 2 to 8 are
 not started. It was written to find out what a front end of many
 screens needs above <code>std/dom</code>, how components hold their state,
-render and handle events in deoxlang's ownership model, and how a page
+render and handle events in deox's ownership model, and how a page
 built with them compares with one built with a JavaScript framework.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/743">#743</a>.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
@@ -97,7 +97,7 @@ which changes the state for a message, and <code>view</code>, which describes th
 document for the state. The runtime keeps the description it last
 rendered, renders the new one after each message, and patches the
 document with the difference. It is Elm's architecture. It is chosen
-over signals because deoxlang's ownership fits it: the state has one
+over signals because deox's ownership fits it: the state has one
 owner, the runtime; <code>update</code> is the one place it changes; a view
 borrows it; and no closure shares a mutable cell with another.</p>
 <pre class="code">import "dom"
@@ -335,7 +335,7 @@ widgets, as Dioxus renders to more than the DOM.</li>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

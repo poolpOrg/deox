@@ -40,7 +40,7 @@ and their <em>Done</em> paragraphs say what was built and how it is tested;
 written to find out whether the standard library's hashes and ciphers
 can use the instructions processors have for them, SHA-NI, AES-NI and
 PCLMULQDQ on amd64 and the ARMv8 cryptographic extensions on arm64,
-chosen when the program runs, while staying deoxlang, constant time,
+chosen when the program runs, while staying deox, constant time,
 and tested against the same vectors as the portable code they fall
 back to.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/72">#72</a>.</p>
@@ -87,7 +87,7 @@ features (Rust 1.86).</li>
 <li><strong>Zig</strong>: <code>std.crypto</code> uses <code>@Vector</code> and per-target code chosen at
 compile time from <code>-mcpu</code>; a baseline build gets none of it.</li>
 </ul>
-<p>deoxlang is placed for Rust's way, without the <code>unsafe</code>. <code>Simd[T, N]</code>
+<p>deox is placed for Rust's way, without the <code>unsafe</code>. <code>Simd[T, N]</code>
 (docs/simd.md, steps 1 to 3 done) is a 128-bit register's type in both
 backends: a <code>Simd[u8, 16]</code> is an <code>__m128i</code> or a <code>uint8x16_t</code> to the C
 compiler. Both C compilers and LLVM have the intrinsics and a
@@ -151,7 +151,7 @@ is a constant <code>false</code> and the fast path is not compiled.</p>
 <h2 id="the-runtimes-word"><a href="#the-runtimes-word">The runtime's word</a></h2>
 <p><code>dx_cpu</code> in the runtime is a <code>uint64_t</code> of bits, filled the first time
 it is read (a relaxed atomic, so the freestanding runtime needs no
-start-up hook) and masked by <code>DEOX_CPU</code>. The names are deoxlang's,
+start-up hook) and masked by <code>DEOX_CPU</code>. The names are deox's,
 the same on both architectures where the instruction is the same
 idea:</p>
 <table>
@@ -234,7 +234,7 @@ them (docs/secrets.md, step 10); std/crypto/aes holds its round keys
 so. The others take public lanes only.</li>
 </ul>
 <p>Under the C backend the function is emitted with
-<code>__attribute__((target(...)))</code>, the deoxlang names mapped to gcc's and
+<code>__attribute__((target(...)))</code>, the deox names mapped to gcc's and
 clang's (<code>aes</code>, <code>pclmul</code>, <code>sha</code>, <code>sse4.1</code>; on arm64 <code>+aes</code>, <code>+sha2</code>,
 <code>+sha3</code>), which both understand on a function since gcc 4.9 and clang
 3.8; under the LLVM backend, a function that touches a vector stays in
@@ -306,7 +306,7 @@ The same function is a <code>@test</code> over a fixed seed.</li>
 object code of a <code>@cpu</code> function of std/crypto.</li>
 </ul>
 <h2 id="benchmarks"><a href="#benchmarks">Benchmarks</a></h2>
-<p><code>bench/crypto</code>, beside the language suite: a deoxlang program and a C
+<p><code>bench/crypto</code>, beside the language suite: a deox program and a C
 program over OpenSSL's EVP, the same inputs, SHA-256 and AES-128-GCM
 and AES-256-GCM seal at 64 bytes, 1 KiB, 16 KiB and 1 MiB, each
 reported in bytes a second and checked against the other's output
@@ -343,7 +343,7 @@ std's crypto would be C that the checker does not see, outside the
 ownership, bounds and <code>Secret</code> rules the rest of the library is held
 to, and the freestanding runtime would carry it too. The intrinsic
 is one C expression, which is what §9's "a call of C costs nothing"
-is for; the loop around it is deoxlang.</li>
+is for; the loop around it is deox.</li>
 <li><strong>Inline assembly (#64).</strong> It is for what has no intrinsic: special
 registers, barriers, a context switch. A round function written in
 <code>asm</code> blocks is opaque to the register allocator and the scheduler,
@@ -356,7 +356,7 @@ supported target lacked an intrinsic, an <code>asm</code> block in that
 libcrypto for the NIST curves and X.509 (<code>crypto/pkey</code>). Sending
 SHA-256 and AES-GCM there would be fast where OpenSSL is installed,
 and absent on wasm32, under <code>none</code> and on a system without it, which
-is where the deoxlang code would still be needed, untested by
+is where the deox code would still be needed, untested by
 anyone who has OpenSSL.</li>
 <li><strong>Choosing at compile time only</strong>, Zig's way: a build for
 <code>-cpu=x86-64-v3</code> would get the instructions and a default build
@@ -433,7 +433,7 @@ and given the nonce again for each message, as <code>Cipher.seal</code> is),
 with the same inputs and two modes: <code>check</code> prints each SHA-256
 digest and the SHA-256 of each sealed message, <code>bench MS</code> times
 each for MS milliseconds and prints its bytes a second.
-<code>bench/crypto/run.py</code> builds the C program and the deoxlang one
+<code>bench/crypto/run.py</code> builds the C program and the deox one
 with both backends, stops unless all three print the same <code>check</code>,
 and then keeps each figure's best of <code>--runs</code>. There is no bench
 job in CI, so the suite is not where the check runs: it is
@@ -980,7 +980,7 @@ the NTTs on lanes").</p>
 <li><strong>X25519 in radix 2^64 on MULX and ADX.</strong> (#584.) Curve25519's
 field as four 64-bit limbs, its product with ADX's two carry chains
 as OpenSSL's x25519-x86_64 has it, and add-with-carry builtins for
-multi-word arithmetic in deoxlang itself.</li>
+multi-word arithmetic in deox itself.</li>
 </ol>
 <p><em>Done.</em> Step 1 is <code>u64.add_carry</code> and <code>u64.sub_borrow</code>, with
 <code>u32</code> forms (SPEC §4.3), and a feature of its own, <code>adx</code>
@@ -1047,7 +1047,7 @@ SIMD, not instructions of their own: docs/simd.md step 7 has them.</li>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

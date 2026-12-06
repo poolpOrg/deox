@@ -38,14 +38,14 @@
 CoreAudio, bounded time under <code>@realtime</code> (#539), a CLAP plug-in in
 examples/clap, output and input on Android through AAudio (#742), and
 examples/tone.dx, which plays on all three. Each <em>Done</em> paragraph says what was built and how it
-is tested. It was written to find out whether a deoxlang program can
+is tested. It was written to find out whether a deox program can
 make and take sound through the system's own API, with the audio
 callback checked by <code>@realtime</code> from its first line to the last, and
-whether a plug-in in deoxlang can run inside another program's audio
+whether a plug-in in deox can run inside another program's audio
 thread: both can.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/464">#464</a>.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
-<p>The site tells an audio or DSP engineer two things deoxlang does not
+<p>The site tells an audio or DSP engineer two things deox does not
 do yet (htdocs/for-you.html, htdocs/security.html): std has no audio
 I/O and no plug-in format, so a program binds PortAudio, CoreAudio or
 JACK through their C headers; and <code>@realtime</code> refused locks, system
@@ -90,7 +90,7 @@ thread with the buffers and the events of that block (notes and
 parameter changes among them). VST3 is a C++ COM-like ABI under its
 own licence, and AU is Apple's.</li>
 </ul>
-<p>What deoxlang can add is what none of these check: that everything
+<p>What deox can add is what none of these check: that everything
 the callback reaches keeps the audio thread's rules, through every
 call, std and C included, and that its loops end.</p>
 <h2 id="the-idea"><a href="#the-idea">The idea</a></h2>
@@ -369,7 +369,7 @@ dropped. <code>Param</code> is an <code>f32</code> in a <code>sync.AtomicInt</co
 pointer and touch no memory.</li>
 <li>Not done yet: <code>Duplex</code>, input on macOS, a device by name on macOS,
 the example that plays a tone, and a guest made before the device
-starts. On Linux the thread std makes calls into deoxlang first
+starts. On Linux the thread std makes calls into deox first
 with nothing due, so the guest is made before the first block.
 CoreAudio's first render callback still makes it, an allocation
 on the I/O thread once per stream (open questions).</li>
@@ -412,7 +412,7 @@ its line or the lines above and before its label, it promises at
 most <code>n</code> rounds; before a function, at most <code>n</code> calls of itself
 under one another, which <code>@nopanic</code> then allows, and the stack
 bound counts <code>n</code> frames. Mutual recursion stays refused. The
-parser, the formatter, the front end in deoxlang and the
+parser, the formatter, the front end in deox and the
 tree-sitter grammar read and write it. <code>deox test -effects</code> counts
 rounds and frames and aborts past the bound, in both backends
 (<code>dx_fx_bound</code>, <code>dx_fx_depth</code>). It is tested by
@@ -621,7 +621,7 @@ each frame a fixed array) or a slice per channel instead.</li>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

@@ -37,7 +37,7 @@
 <p>Status: built. The six steps of "How it would be built", streams
 and pipelines in the library, the literal, script mode, the script
 cache, reaping without polling and the lint for shells within, are
-done; what is left is under "Open questions". It is written to find out whether deoxlang can
+done; what is left is under "Open questions". It is written to find out whether deox can
 replace a shell script for the work shell scripts are used for,
 running other programs and wiring them together, with shell injection
 impossible by construction and a failed command an error that <code>?</code> can
@@ -51,7 +51,7 @@ starts with <code>-</code> becomes an option, one that holds <code>;</code> runs
 command when it reaches <code>sh -c</code>, and a failure in the middle of a
 pipeline is ignored unless <code>set -euo pipefail</code> is remembered and its
 exceptions are known.</p>
-<p>In deoxlang today it is safe and long: <code>std/os/process</code> takes the
+<p>In deox today it is safe and long: <code>std/os/process</code> takes the
 arguments as a <code>List</code>, and no literal makes one (SPEC §4.2):</p>
 <pre class="code" data-lang="dx">let mut args = [string][]
 args.push("-czf")
@@ -84,7 +84,7 @@ and no redirections.</li>
 <li><strong>Perl</strong>'s backticks go through <code>/bin/sh</code>; <code>system</code> with a list does
 not. The status is left in <code>$?</code>, to be checked.</li>
 </ul>
-<p>deoxlang is placed to do better. The lexer already reads prefixed
+<p>deox is placed to do better. The lexer already reads prefixed
 literals, <code>r"..."</code> and <code>f"..."</code> (SYNTAX.md §2), and the checker sees a
 literal's text and the types of its interpolations, so the split into
 arguments can happen at compile time, where an error can say how to
@@ -223,7 +223,7 @@ backup.dx:15:9: `2&gt;&amp;1` before `&gt; {log}` means one thing in sh and anot
 backup.dx:16:5: process.command("...") is a command literal, a process.Pipeline; add import "os/process"</pre>
 <p>Each of <code>;</code>, <code>&amp;</code>, <code>||</code>, <code>(</code>, <code>)</code>, <code>`</code>, <code>?</code>, <code>[</code>, and <code>~</code> or <code>#</code> at
 the start of a word, gets the same kind of error: what sh would do with
-it, and the deoxlang that does that.</p>
+it, and the deox that does that.</p>
 <h2 id="what-impossible-by-construction-covers"><a href="#what-impossible-by-construction-covers">What "impossible by construction" covers</a></h2>
 <p>The program started receives exactly the arguments the literal says.
 That ends injection into the command line this program builds. It does
@@ -359,7 +359,7 @@ to the program, a file); the runtime's start takes three
 descriptors instead of always making three pipes (<code>dx_rt_spawn</code> in
 internal/cgen/runtime/deox_os_posix.c, its Windows twin, and the
 glue in internal/cgen/builtins.go). <code>Pipeline</code>, <code>Error</code> and the
-methods above are deoxlang in process.dx. Its tests write
+methods above are deox in process.dx. Its tests write
 <code>Result[(), Error]</code>, which <code>Error</code> then names, and become
 <code>prelude.Error</code>. Test: in process_test.dx and posix_test.dx, <code>yes |
 head -1</code> succeeds, a failing middle stage is the error with its
@@ -369,7 +369,7 @@ on Windows, a NUL in an argument refused.</p>
 <code>process.Stream</code>: <code>Pipe</code> (what <code>command()</code> gives, so <code>start()</code> and
 <code>run()</code> are as before), <code>Inherit</code>, <code>Null</code>, <code>File(path)</code>,
 <code>Append(path)</code>, and <code>Stdout</code> for standard error, <code>2&gt;&amp;1</code>.
-<code>Command.start</code> opens the files in deoxlang and hands the runtime
+<code>Command.start</code> opens the files in deox and hands the runtime
 three codes: <code>dx_rt_spawn</code> (deox_os_posix.c and deox_os_windows.c,
 declared in deox_sys.h with the <code>DX_STREAM_*</code> codes) makes a pipe
 only where asked, dups a descriptor it is given, opens the null
@@ -381,7 +381,7 @@ child would otherwise inherit ignored: without it <code>yes | head -1</code>
 ends yes with an error of its own, not the signal. <code>dx_rt_pipe</code>
 makes the blocking pipe two stages share. <code>Pipeline</code> (<code>pipeline(stages)</code>,
 <code>pipe</code>, <code>input</code>, <code>dir</code>, <code>env</code>, <code>timeout</code>) and <code>Error</code> (<code>NotFound</code>,
-<code>Io</code>, <code>Exit</code>, with <code>message()</code>) are deoxlang in process.dx, with
+<code>Io</code>, <code>Exit</code>, with <code>message()</code>) are deox in process.dx, with
 <code>run</code>, <code>output</code>, <code>lines</code>, <code>status</code> and <code>capture</code>. A stage's stream
 left <code>Pipe</code> goes where the pipeline puts it: the next or previous
 stage, the input text, the kept output, or this program's own
@@ -550,7 +550,7 @@ value of those that take one, then the host, and takes every word
 after it. An interpolation in such a word is the warning, which
 names <code>process.quote</code> with the interpolation as written, unless
 it is a call of <code>process.quote</code> or an f-string whose
-interpolations all are. <code>process.quote</code> is deoxlang in process.dx:
+interpolations all are. <code>process.quote</code> is deox in process.dx:
 the value in single quotes, each <code>'</code> in it written <code>'\''</code>. Tests:
 <code>TestCmdShellLint</code> (internal/checker) has the warning and its
 position for <code>sh -c {x}</code>, <code>bash -ec</code>, <code>sudo -u app sh -c</code>, <code>ssh {h}
@@ -582,7 +582,7 @@ the <code>#!</code> line, as Python's inline script metadata has.</li>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

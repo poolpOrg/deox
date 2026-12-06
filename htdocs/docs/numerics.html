@@ -44,7 +44,7 @@ quadrature, roots, minimization and interpolation
 "Integrals, roots, minima and interpolants". It says which ODE
 solvers the standard library would have and how a program calls them over <code>f64</code> slices and over numbers with
 units, how BLAS and LAPACK would be reached through <code>bind</code> with
-deoxlang code in their place when the library is not there, and how
+deox code in their place when the library is not there, and how
 the results would be measured, before any of it is written.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/461">#461</a>.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
@@ -64,7 +64,7 @@ writing its own elimination.</p>
 <li>**<code>std/ode</code>**: three solvers, a fixed-step RK4, an adaptive
 Dormand–Prince 5(4), and an implicit Radau IIA for stiff systems.</li>
 <li>**<code>std/linalg</code>**: <code>gemm</code>, <code>gemv</code>, <code>solve</code>, <code>eigh</code> and <code>eig</code> over
-<code>Tensor[f32]</code> and <code>Tensor[f64]</code>, in deoxlang, or on BLAS and LAPACK
+<code>Tensor[f32]</code> and <code>Tensor[f64]</code>, in deox, or on BLAS and LAPACK
 when the program is built with them.</li>
 </ul>
 <h2 id="how-others-do-it"><a href="#how-others-do-it">How others do it</a></h2>
@@ -138,7 +138,7 @@ global the program sets.</p>
 <li><code>std/ode</code> imports <code>std/math</code> and, for Radau's linear systems,
 <code>std/linalg</code>. It knows nothing of BLAS.</li>
 <li><code>std/linalg</code> imports <code>std/tensor</code> and <code>std/math/complex</code>. Its
-portable code is deoxlang, and for <code>gemm</code> it is std/tensor's
+portable code is deox, and for <code>gemm</code> it is std/tensor's
 <code>matmul_f32</code> and <code>matmul_f64</code> kernels (std/tensor/kernels.dx),
 not a second copy of them. Its BLAS and LAPACK code is in files of
 its own with a build condition (below).</li>
@@ -267,9 +267,9 @@ forward differences with Hairer's increments, <code>n</code> evaluations of <cod
 and counts them in <code>stats.f_evals</code>. The Jacobian is recomputed only
 when Newton converges slowly, as RADAU5 does.</p>
 <h3 id="determinism"><a href="#determinism">Determinism</a></h3>
-<p>The solvers are deoxlang over <code>f64</code>, with no vector paths and no
+<p>The solvers are deox over <code>f64</code>, with no vector paths and no
 threads: a step is a few small loops, and the time is in <code>f</code>. Floating
-point in deoxlang is IEEE with no contraction unless <code>fma</code> is written
+point in deox is IEEE with no contraction unless <code>fma</code> is written
 (SPEC §4.3), so a solve gives the same bits on every target and under
 both backends, and the tests hold the C and LLVM backends to equal
 results, not a tolerance. Radau's linear systems use std/linalg's
@@ -340,7 +340,7 @@ follow the same pattern and are left until someone asks, except that
 <code>det</code> and <code>inv</code> will be asked for and should be refused in favour of
 <code>lu</code> and <code>solve</code> in their documentation, as NumPy's should.</p>
 <h3 id="the-portable-code"><a href="#the-portable-code">The portable code</a></h3>
-<p>Every function has a deoxlang implementation, which is the one a
+<p>Every function has a deox implementation, which is the one a
 program gets unless it is built with BLAS, and the reference every
 BLAS test is compared with:</p>
 <ul>
@@ -394,7 +394,7 @@ without libvulkan.</p>
 <p>Why at build time:</p>
 <ul>
 <li><strong>No global to set.</strong> gonum's <code>blas64.Use</code> is a global, and a
-package-level <code>let mut</code> in deoxlang may hold only a trivially
+package-level <code>let mut</code> in deox may hold only a trivially
 copyable value, unsynchronised (SPEC §8): an interface value with
 the implementation cannot be one. A choice made once, before the
 program exists, needs no synchronisation.</li>
@@ -494,7 +494,7 @@ sums are in SciPy's order too; its result's rows are sorted.</li>
 </ul>
 <p>Where it lives: <code>std/linalg/sparse</code> imports std/tensor for the dense
 conversions and products and std/linalg for nothing; std/ode imports
-it for BDF. Like std/linalg's portable code, it is deoxlang only, with
+it for BDF. Like std/linalg's portable code, it is deox only, with
 the same bits on every target and backend. SuiteSparse and SuperLU,
 the libraries SciPy and Julia call, are an open question for a <code>-with</code>
 build, as BLAS was for std/linalg.</p>
@@ -720,7 +720,7 @@ piece of code for the three. <code>at_all(xs, out)</code> evaluates a slice.</li
 <li><strong>Cubic splines</strong> as SciPy's <code>CubicSpline</code>, with <code>Bc.NotAKnot</code> by
 default, <code>Bc.Natural</code> and <code>Bc.Clamped(d0, dn)</code> for the end slopes.
 The system is tridiagonal but for not-a-knot's two rows, solved by
-a banded elimination in deoxlang where SciPy calls LAPACK's
+a banded elimination in deox where SciPy calls LAPACK's
 <code>gbsv</code>, so the coefficients agree within a few ulps, not bits.</li>
 <li><strong>PCHIP</strong> as SciPy's <code>PchipInterpolator</code>: each node's slope the
 weighted harmonic mean of its neighbouring secants, zero where they
@@ -803,7 +803,7 @@ toolchains, the command, the best of five runs, and a table per kind.</p>
 <p>NumPy and C with CBLAS call the same OpenBLAS as <code>-with blas</code>, so
 those three columns measure what each language costs around one
 library call, and the portable column against the plain C one
-measures deoxlang's own loops. GFLOP/s are given for <code>gemm</code> and
+measures deox's own loops. GFLOP/s are given for <code>gemm</code> and
 <code>gemv</code>, time for the rest.</p>
 <p><strong>ODE solvers</strong>, each to <code>rtol</code> <code>1e-6</code> and <code>1e-10</code>, with the error
 against a reference solution at the end point:</p>
@@ -816,7 +816,7 @@ der Pol with <code>μ = 1000</code>.</li>
 steps, beside bench/nbody's symplectic loop.</li>
 </ul>
 <p>Against <code>scipy.integrate.solve_ivp</code> (<code>RK45</code>, <code>Radau</code>) and a plain C
-transliteration of the deoxlang code in <code>bench/numerics/c</code>, written
+transliteration of the deox code in <code>bench/numerics/c</code>, written
 for this benchmark as bench/wordcount's versions are. The table gives
 time, steps and evaluations. The same method with the same controller
 takes about the same steps in SciPy and in deox, which checks the
@@ -999,7 +999,7 @@ they ask <code>blas.linked()</code>, a constant in each build.</li>
 is taken only from a slice that may be written (SPEC §11.19), so
 what BLAS only reads is copied first: n² numbers against gemm's
 n³ operations.</li>
-<li>**<code>gemv</code>'s deoxlang code is a dot product per row in order**, not
+<li>**<code>gemv</code>'s deox code is a dot product per row in order**, not
 the <code>Simd</code> kernels; <code>gemm</code>'s is std/tensor's <code>matmul</code>.</li>
 <li><strong>An eigenvector of a complex eigenvalue</strong> is defined up to a
 complex factor, which differs between the builds. <code>Eig.vector(k)</code>
@@ -1026,7 +1026,7 @@ orthonormal and <code>A v = λ v</code> within 1e-13; and <code>eig</code> of a 
 7 by 7 matrix of full rank with complex pairs, the residuals within
 1e-12 and the sum of the eigenvalues the trace. <code>blas_test.dx</code>,
 under <code>-with blas</code>, holds LAPACK's <code>solve</code>, <code>eigh</code> and <code>eig</code> to the
-deoxlang code's answers in the same build, within 1e-10, 1e-13 and
+deox code's answers in the same build, within 1e-10, 1e-13 and
 1e-12. std/linalg/blas's tests call each binding on a small
 matrix. std/tensor's <code>blas_test.dx</code> holds a 70 by 64 by 66 product
 on BLAS within <code>k ε</code> of the kernels', and different in some last
@@ -1650,7 +1650,7 @@ is a framework. Whether <code>link</code> takes a framework, or the darwin
 file says it another way, is for step 3 to settle, as std/gpu's
 step 8 settled Vulkan on macOS.</li>
 <li>**The name of <code>-with</code>.** <code>-with blas</code> and <code>with("blas")</code> read well,
-but <code>with</code> is a keyword in deoxlang's statements. <code>-feature</code> and
+but <code>with</code> is a keyword in deox's statements. <code>-feature</code> and
 <code>feature("blas")</code> are the alternative, which Cargo's users know.</li>
 <li><strong>Tensors with units.</strong> <code>Tensor[T: numeric]</code> does not take
 <code>f64[si.m]</code>, since a number with a unit is not <code>numeric</code>
@@ -1662,7 +1662,7 @@ needs a tensor generic in a unit, which std/tensor is not.</li>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

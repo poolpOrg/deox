@@ -34,7 +34,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › editors › <b>README.md</b></nav>
 <main>
 <h1 id="editor-support"><a href="#editor-support">Editor support</a></h1>
-<p>Two things make an editor useful for deoxlang, and they are separate.</p>
+<p>Two things make an editor useful for deox, and they are separate.</p>
 <p><strong>The language server.</strong> <code>deox lsp</code> speaks the Language Server
 Protocol on standard input and output. It is the compiler's own parser,
 checker and formatter, so what it says is what <code>deox check</code> and
@@ -235,6 +235,8 @@ goes through the server:</p>
     "deox": { "format_on_save": "on", "formatter": "language_server" }
   }
 }</pre>
+<p>The extension is named <code>deox</code>: one installed under its earlier name is
+uninstalled first.</p>
 <p>What is under <code>lsp.deox.settings</code> is sent to the server as its
 configuration. The extension's Rust type-checks against
 <code>zed_extension_api</code> 0.6 and its queries are compiled against the grammar
@@ -289,7 +291,7 @@ whose values are shown as text.</p>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

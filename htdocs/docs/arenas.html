@@ -37,7 +37,7 @@
 <p>Status: built, whose four steps are in (below, "How
 it would be built"), with <code>@arena enum</code> and a rule for functions that
 the building called for. It is written to find out whether a region
-allocator can be added to deoxlang safely, with nothing for its users
+allocator can be added to deox safely, with nothing for its users
 to annotate, and what it would cost the checker.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/7">#7</a>.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
@@ -56,7 +56,7 @@ own type (§2.4), which a tree with parent links, or any graph, can.</li>
 region allocator fits that shape: allocation is a pointer bump, there
 is no count, and the whole region is released at once. In C an arena is
 the classic way to get a use after free. The question is whether
-deoxlang's rules make one safe.</p>
+deox's rules make one safe.</p>
 <h2 id="the-idea"><a href="#the-idea">The idea</a></h2>
 <p>A value made in an arena is a <strong>borrow of the arena</strong>. Nothing else
 about it is new. SPEC §2.2 already forbids a borrow:</p>
@@ -407,7 +407,7 @@ per <code>make</code> call site instead.</li>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

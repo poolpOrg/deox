@@ -39,7 +39,7 @@ and their <em>Done</em> paragraphs say what was built and how it is tested;
 the open questions at the end remain open. The scope's spawn, first
 sketched as <code>s.spawn(f)</code>, is built as <code>s.start(f)</code>, since <code>spawn</code> is a
 keyword; the text below uses the built name. The sketch was written to
-find out whether a task can be given a lexical lifetime in deoxlang,
+find out whether a task can be given a lexical lifetime in deox,
 so that the tasks a function starts end before it returns, and what
 that buys: results without channels, errors that cancel, cancellation
 without a <code>ctx</code> argument, and tasks that borrow.</p>
@@ -78,7 +78,7 @@ exception raised at each suspension point. Go's <code>errgroup</code> is the sam
 as a library, the context threaded by hand. Swift's task groups carry
 cancellation implicitly. Rust's <code>thread::scope</code> lets threads borrow
 from the frame, because the scope joins before the frame ends.</p>
-<p>deoxlang is placed to have all of it at once. Borrows are lexical
+<p>deox is placed to have all of it at once. Borrows are lexical
 (§2.2) and the checker already records which places each borrow
 derives from (§2.9), so a scope that ends at a brace is a borrow the
 checker understands. Shareability is inferred (§6.3), so what may be
@@ -169,7 +169,7 @@ its binding and drops it at every exit, unwinding included (SYNTAX.md
 §10), and a <code>Scope</code>'s drop is the join. Both backends already lower
 <code>with</code> to a block with a cleanup (<code>genWith</code> in
 <code>internal/cgen/body.go</code>). <code>Scope</code> is an ordinary struct of std/task,
-written in deoxlang over <code>sync</code> rather than known to the checker as a
+written in deox over <code>sync</code> rather than known to the checker as a
 builtin type, as the sketch first had it. Binding one anywhere but in
 a <code>with</code> is to be an error (step 2), so that the join is always at a
 brace.</p>
@@ -372,7 +372,7 @@ behave as before. <code>sync</code> and <code>std/context</code> do not change.<
 cannot borrow, the checker cannot see the join, and every function
 that waits takes a <code>ctx</code>.</li>
 <li><strong>Cancellation by unwinding the child</strong>, as Trio and Kotlin raise.
-deoxlang has no exceptions and a panic is for bugs (§7.6); this
+deox has no exceptions and a panic is for bugs (§7.6); this
 would be a second kind of early exit for every destructor to expect.</li>
 <li><strong>Joining every spawn at the end of its function.</strong> It breaks every
 server that spawns its connections.</li>
@@ -394,7 +394,7 @@ cancellation seen only through <code>task.check()</code> and
 <code>runtime/deox.c</code>. Test: <code>TestTaskScopes</code> in the checker, std/task's
 tests (first error wins, siblings end, results in order of take),
 and <code>examples/wordcount.dx</code> rewritten without its channel.</p>
-<p><em>Done.</em> <code>std/task</code> is written in deoxlang over <code>sync</code>: a <code>Scope[E]</code>
+<p><em>Done.</em> <code>std/task</code> is written in deox over <code>sync</code>: a <code>Scope[E]</code>
 holds a wait group of its running children, an atomic cancellation
 flag and a cell for the first error; <code>task.scope()</code> is
 <code>Scope[Error]</code>, and <code>Scope[E].new()</code> takes any <code>E</code>. <code>s.start(f)</code> is
@@ -406,7 +406,7 @@ scope's. <code>wait</code> takes the scope apart with a pattern, so its
 destructor does not run, waits on the group and returns the stored
 error; the destructor sets the flag and waits. <code>take</code> panics on an
 empty cell, the case step 2 makes a compile error.
-Three things are not deoxlang. The checker treats a closure
+Three things are not deox. The checker treats a closure
 passed to <code>Scope.start</code> as a spawned one (<code>isTaskSpawn</code> in
 <code>spawn.go</code>): captures by move, each shareable, and a function value
 with an environment is refused with the edit that fixes it. The
@@ -764,7 +764,7 @@ children run, is what a hundred hosts need; <code>start</code> becomes a park.</
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

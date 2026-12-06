@@ -77,7 +77,7 @@ value that does not fit is a run-time error or nothing at all.</li>
 <code>consteval</code>, and are the closest to this sketch, but a suffix is a
 second type annotation on every literal (below).</li>
 </ul>
-<p>deoxlang is placed to do better because its literals are already
+<p>deox is placed to do better because its literals are already
 untyped (SPEC §4.2): the context decides what a literal is, and the
 context is a type the checker knows. What is missing is a way for a
 library's type to be that context.</p>
@@ -299,7 +299,7 @@ literal is an <code>int</code> and a float literal an <code>f64</code>, as now.<
 </ul>
 <h2 id="why-not-suffixes"><a href="#why-not-suffixes">Why not suffixes</a></h2>
 <p><code>19.99d</code>, <code>1n</code>, <code>3u8</code> and <code>5_km</code> say at the literal what the context
-already says. In deoxlang the context is always there: a declared
+already says. In deox the context is always there: a declared
 type, a parameter, a field, the other operand. A suffix is then a
 second annotation that must agree with the first, and when a field
 changes from <code>f64</code> to <code>Decimal</code> every literal written for it changes
@@ -533,7 +533,7 @@ the type's equality to be what a pattern tests.</li>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

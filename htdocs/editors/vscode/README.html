@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>deoxlang for VS Code · deox</title>
+<title>deox for VS Code · deox</title>
 <meta name="theme-color" content="#f4f1ea">
 <link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -33,7 +33,7 @@
 <div class="doc">
 <nav class="crumbs"><a href="../../index.html">deox</a> › editors › vscode › <b>README.md</b></nav>
 <main>
-<h1 id="deoxlang-for-vs-code"><a href="#deoxlang-for-vs-code">deoxlang for VS Code</a></h1>
+<h1 id="deox-for-vs-code"><a href="#deox-for-vs-code">deox for VS Code</a></h1>
 <p>Syntax highlighting for <code>.dx</code> files, bracket matching, comment toggling
 and indentation, and a client that starts <code>deox lsp</code>: diagnostics as
 you type, hover, go to definition and to a value's type, references
@@ -43,6 +43,9 @@ errors, inlay hints, semantic colours, folding, and formatting of a
 file or a selection.</p>
 <p>It is not published to the marketplace. Build the <code>.vsix</code> and install
 it from the file.</p>
+<p>The extension is named <code>deox</code>. One installed under its earlier name
+stays beside it: uninstall that one (<code>code --list-extensions</code> shows its
+name), then install this one.</p>
 <h2 id="build-and-install"><a href="#build-and-install">Build and install</a></h2>
 <p>Node.js 18 or later and npm are needed to build; nothing from the build
 is kept in the repository.</p>
@@ -50,9 +53,9 @@ is kept in the repository.</p>
 npm install
 npm run compile
 npx vsce package
-code --install-extension deoxlang-0.1.0.vsix</pre>
+code --install-extension deox-0.1.0.vsix</pre>
 <p><code>deox</code> must be on the <code>PATH</code> that VS Code sees, or set <code>deox.path</code>
-to its full path in the settings. The command "deoxlang: Restart the
+to its full path in the settings. The command "deox: Restart the
 language server" restarts it, for instance after installing a new
 <code>deox</code>.</p>
 <h2 id="settings"><a href="#settings">Settings</a></h2>
@@ -111,7 +114,7 @@ described in <a href="../README.html">editors/README.md</a>.</p>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../../main.js" defer></script>

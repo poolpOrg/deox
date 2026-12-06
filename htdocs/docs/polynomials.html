@@ -119,10 +119,10 @@ variables as polynomials of polynomials, as PARI and SymPy's <code>dmp_</code> d
 BPSW as the primality test whose answer is the same on every machine;
 SymPy's and PARI's results as the references. What does not: a
 modulus that lives in a global (NTL) or only in values (PARI, Nemo),
-since deoxlang's <code>ring</code> asks for <code>T.zero()</code> and <code>T.one()</code>, which have
+since deox's <code>ring</code> asks for <code>T.zero()</code> and <code>T.one()</code>, which have
 no value to read a modulus from.</p>
 <h2 id="the-design"><a href="#the-design">The design</a></h2>
-<p>Two new packages, written in deoxlang over bigint, with no compiler
+<p>Two new packages, written in deox over bigint, with no compiler
 change foreseen:</p>
 <ul>
 <li><code>std/math/ntheory</code>: the integers modulo n, <code>Mod[M]</code>, and the number
@@ -264,7 +264,7 @@ Bézout coefficients with it. Over the integers, <code>content</code>,
 subresultant remainder sequence, whose divisions are exact; a modular
 gcd if step 3 finds the subresultants too slow. <code>resultant</code> and
 <code>discriminant</code> from the same sequence.</li>
-<li><code>format()</code> writes <code>x**3 - 2*x + 1</code>: deoxlang's <code>**</code>, as SymPy's <code>str</code>
+<li><code>format()</code> writes <code>x**3 - 2*x + 1</code>: deox's <code>**</code>, as SymPy's <code>str</code>
 writes it, so a printed polynomial pastes back into a program.
 <code>format_in(var: string)</code> names the variable. The coefficients are
 written with their own <code>format</code>. One whose text starts with <code>-</code> gives
@@ -332,7 +332,7 @@ libraries in one program cannot both set, and that tasks share.</li>
 <li><strong>Binding PARI or FLINT through the FFI.</strong> PARI is GPL and FLINT
 LGPL, both assume a C toolchain and GMP on every target, and the
 results would not be the same bits under both backends and on every
-target. std's other numbers are deoxlang; these are too.</li>
+target. std's other numbers are deox; these are too.</li>
 <li><strong>A sparse univariate type.</strong> It wins for <code>x^1000000 + 1</code>, which is
 rare outside cryptography, whose rings Z_q[x]/(x^n + 1) are dense
 anyway. Several variables are <code>Poly[Poly[T]]</code>, or <code>MPoly</code>, the
@@ -609,7 +609,7 @@ the cheaper one.</li>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

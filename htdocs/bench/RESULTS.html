@@ -35,7 +35,7 @@
 <main>
 <h1 id="benchmark-results"><a href="#benchmark-results">Benchmark results</a></h1>
 <p>Program: <code>wordcount</code>, one task per file, count whitespace-separated fields,
-print per-file counts and a total. The deoxlang source is
+print per-file counts and a total. The deox source is
 <code>examples/wordcount.dx</code>; each other version is its idiomatic transliteration
 in <code>bench/wordcount/&lt;lang&gt;/</code>.</p>
 <p>Corpus: 8 files, 256 MiB of pseudo-random words (<code>bench/gen</code>, seed 42).
@@ -169,7 +169,7 @@ bridge, which keeps the test.</p>
 <p>#608 step 9a. A List's buffer and a Map's table are counted, so a
 <code>.copy()</code> raises a count where it used to copy every element. A
 change through a list or map whose buffer is shared copies it first,
-so every change now tests the count. The suite's deoxlang programs,
+so every change now tests the count. The suite's deox programs,
 under both backends, in millions of user-mode instructions (<code>perf
 stat -e instructions:u</code>). The machine's load average was 60 to 90
 from other work, which made wall times vary by 2x, so instruction
@@ -1060,7 +1060,7 @@ OpenBLAS itself is what CI's <code>blas</code> job links, and is not timed here.
 <li>NumPy 2.3.5 and SciPy 1.16.3, on Python 3.14.7, call the OpenBLAS
 0.3.30 bundled in NumPy's wheel (<code>scipy-openblas</code>), with its threads
 on all 32.</li>
-<li><code>deox</code> and <code>C</code> use no BLAS: std/linalg's deoxlang code, and C's own
+<li><code>deox</code> and <code>C</code> use no BLAS: std/linalg's deox code, and C's own
 loops.</li>
 </ul>
 <table>
@@ -1113,9 +1113,9 @@ no faster than a loop.</li>
 time on the same CBLAS at 4096, because std/linalg copies the 128 MiB
 matrix before the call (docs/numerics.md, step 3), as long a pass
 over memory as gemv's own. gemm's n³ work hides its copy.</li>
-<li><strong>LU in deoxlang takes 1.5 times as long as the same loop in C.</strong>
+<li><strong>LU in deox takes 1.5 times as long as the same loop in C.</strong>
 Neither uses vector instructions. LAPACK's eigh is 6.6 times as fast
-as the deoxlang QL at 512. One likely cause, not measured: <code>tql2</code>
+as the deox QL at 512. One likely cause, not measured: <code>tql2</code>
 updates the eigenvectors a column at a time in a row-major matrix,
 a stride of n between each element and the next.</li>
 </ul>
@@ -1316,10 +1316,10 @@ between 20 and 60:</p>
 <tbody>
 <tr><td>C (cc -O2)</td><td style="text-align:right">1116.0</td></tr>
 <tr><td>Go</td><td style="text-align:right">810.0</td></tr>
-<tr><td>deoxlang (C backend)</td><td style="text-align:right">878.9</td></tr>
-<tr><td>deoxlang (LLVM backend)</td><td style="text-align:right">1374.5</td></tr>
-<tr><td>deoxlang, Simd (C backend)</td><td style="text-align:right">246.4</td></tr>
-<tr><td>deoxlang, Simd (LLVM backend)</td><td style="text-align:right">276.7</td></tr>
+<tr><td>deox (C backend)</td><td style="text-align:right">878.9</td></tr>
+<tr><td>deox (LLVM backend)</td><td style="text-align:right">1374.5</td></tr>
+<tr><td>deox, Simd (C backend)</td><td style="text-align:right">246.4</td></tr>
+<tr><td>deox, Simd (LLVM backend)</td><td style="text-align:right">276.7</td></tr>
 </tbody>
 </table>
 <p>Four lanes of <code>f64</code> in two NEON registers, and the loop left when no
@@ -1466,7 +1466,7 @@ with some thirty builds and test runs sharing the machine (load
 average 13):</p>
 <table>
 <thead>
-<tr><th>algorithm</th><th style="text-align:right">size</th><th style="text-align:right">OpenSSL (MB/s)</th><th style="text-align:right">deoxlang C backend (MB/s)</th><th style="text-align:right">deoxlang LLVM backend (MB/s)</th><th style="text-align:right">OpenSSL / C backend</th></tr>
+<tr><th>algorithm</th><th style="text-align:right">size</th><th style="text-align:right">OpenSSL (MB/s)</th><th style="text-align:right">deox C backend (MB/s)</th><th style="text-align:right">deox LLVM backend (MB/s)</th><th style="text-align:right">OpenSSL / C backend</th></tr>
 </thead>
 <tbody>
 <tr><td>SHA-256</td><td style="text-align:right">64 B</td><td style="text-align:right">472.0</td><td style="text-align:right">67.2</td><td style="text-align:right">32.2</td><td style="text-align:right">7.0×</td></tr>
@@ -1514,7 +1514,7 @@ it has since taken back the one with branches, since its c̃ is public,
 and later runs at a load of 140 were too noisy to say more than that it
 is where it was.</p>
 <h2 id="2026-11-29-ml-dsa-65-against-openssl"><a href="#2026-11-29-ml-dsa-65-against-openssl">2026-11-29, ML-DSA-65 against OpenSSL</a></h2>
-<p>std/crypto/mldsa (docs/postquantum.md, step 3) is portable deoxlang
+<p>std/crypto/mldsa (docs/postquantum.md, step 3) is portable deox
 over <code>Secret[u32]</code> with no SIMD. Each figure is one run of <code>deox test
 -bench std/crypto/mldsa</code> and of <code>openssl speed -seconds 2 ML-DSA-65</code>
 (OpenSSL 4.1, with its NEON code), one after the other on the M4 Pro
@@ -1524,7 +1524,7 @@ which nothing outside the standard library can import, and has no
 benchmark of the three operations to run.</p>
 <table>
 <thead>
-<tr><th>ML-DSA-65, µs per operation</th><th style="text-align:right">deoxlang</th><th style="text-align:right">OpenSSL</th></tr>
+<tr><th>ML-DSA-65, µs per operation</th><th style="text-align:right">deox</th><th style="text-align:right">OpenSSL</th></tr>
 </thead>
 <tbody>
 <tr><td>key generation</td><td style="text-align:right">263</td><td style="text-align:right">184</td></tr>
@@ -1539,7 +1539,7 @@ its 30 KiB, which OpenSSL does not do. Those are the costs of the
 constant-time challenge and of the stack, and where to look first if
 signing is to be faster.</p>
 <h2 id="2026-11-28-ml-kem-768-against-openssl-and-go"><a href="#2026-11-28-ml-kem-768-against-openssl-and-go">2026-11-28, ML-KEM-768 against OpenSSL and Go</a></h2>
-<p>std/crypto/mlkem (docs/postquantum.md, step 2) is portable deoxlang
+<p>std/crypto/mlkem (docs/postquantum.md, step 2) is portable deox
 over <code>Secret[u16]</code> with no SIMD. Each figure is one run of <code>deox test
 -bench std/crypto/mlkem</code>, of <code>openssl speed -seconds 2 -kem-algorithms
 ML-KEM-768</code> (OpenSSL 4.1, with its NEON code) and of <code>go test -bench
@@ -1549,7 +1549,7 @@ other builds and test runs shared it (load average 90 to 140), so
 read the ratios and not the figures:</p>
 <table>
 <thead>
-<tr><th>ML-KEM-768, µs per operation</th><th style="text-align:right">deoxlang</th><th style="text-align:right">OpenSSL</th><th style="text-align:right">Go</th></tr>
+<tr><th>ML-KEM-768, µs per operation</th><th style="text-align:right">deox</th><th style="text-align:right">OpenSSL</th><th style="text-align:right">Go</th></tr>
 </thead>
 <tbody>
 <tr><td>key generation</td><td style="text-align:right">237</td><td style="text-align:right">76</td><td style="text-align:right">187</td></tr>
@@ -1604,8 +1604,8 @@ gcc 16.2) while the machine was busy with other work:</p>
 <tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
 </thead>
 <tbody>
-<tr><td>deoxlang (C backend)</td><td style="text-align:right">0.08</td><td style="text-align:right">129</td><td style="text-align:right">218.4</td><td style="text-align:right">78</td></tr>
-<tr><td>deoxlang, arenas (C backend)</td><td style="text-align:right">0.07</td><td style="text-align:right">121</td><td style="text-align:right">90.4</td><td style="text-align:right">176</td></tr>
+<tr><td>deox (C backend)</td><td style="text-align:right">0.08</td><td style="text-align:right">129</td><td style="text-align:right">218.4</td><td style="text-align:right">78</td></tr>
+<tr><td>deox, arenas (C backend)</td><td style="text-align:right">0.07</td><td style="text-align:right">121</td><td style="text-align:right">90.4</td><td style="text-align:right">176</td></tr>
 </tbody>
 </table>
 <p>Allocations, counted by the heap profile with every one sampled
@@ -1702,14 +1702,14 @@ sieve's inner loop keeps the list in registers, as the C backend's does.</p>
 wordcount called for: a field starts at a byte that is not white space
 after one that is, and the loop over the text has no branch that
 depends on it, so the C compiler vectorises it. The benchmark's
-deoxlang program now counts with it, as Rust's counts
+deox program now counts with it, as Rust's counts
 <code>split_whitespace()</code>.</p>
 <p><code>python3 bench/suite.py --only wordcount,sieve,hashmap,strings,dispatch</code>,
 same machine and method (V's wordcount and strings stalled again, as in
 the seven-compiler run):</p>
 <table>
 <thead>
-<tr><th>benchmark</th><th style="text-align:right">C</th><th style="text-align:right">Rust</th><th style="text-align:right">Go</th><th style="text-align:right">Zig</th><th style="text-align:right">V</th><th style="text-align:right">deoxlang C backend</th><th style="text-align:right">deoxlang LLVM backend</th></tr>
+<tr><th>benchmark</th><th style="text-align:right">C</th><th style="text-align:right">Rust</th><th style="text-align:right">Go</th><th style="text-align:right">Zig</th><th style="text-align:right">V</th><th style="text-align:right">deox C backend</th><th style="text-align:right">deox LLVM backend</th></tr>
 </thead>
 <tbody>
 <tr><td>wordcount</td><td style="text-align:right">60.7</td><td style="text-align:right">51.8</td><td style="text-align:right">90.7</td><td style="text-align:right">45.7</td><td style="text-align:right">(2439.4)</td><td style="text-align:right">16.1</td><td style="text-align:right">16.8</td></tr>
@@ -1751,11 +1751,11 @@ inline in <code>strbuf.push</code>, tried for zstd's executor, was within noise
 and is not kept: what the executor costs is still its instructions and
 the copy of each match.</p>
 <h2 id="2026-11-28-binarytrees-over-arenas"><a href="#2026-11-28-binarytrees-over-arenas">2026-11-28, binarytrees over arenas</a></h2>
-<p><code>bench/binarytrees/arena</code> is the benchmark's deoxlang program written
+<p><code>bench/binarytrees/arena</code> is the benchmark's deox program written
 over arenas (docs/arenas.md): <code>@arena struct Node</code> with
 <code>Option[borrow Node]</code> links, each tree made in an arena that is reset
 after it is checked, and the long-lived tree in an arena of its own.
-The suite has a column for it, "deoxlang arenas", where a benchmark has
+The suite has a column for it, "deox arenas", where a benchmark has
 such a version. Three changes to the arena made it pay:</p>
 <ul>
 <li>a reset kept only the first chunk and freed the others, so every
@@ -1778,9 +1778,9 @@ since the value is written whole right after;</li>
 <tr><td>Go (go build)</td><td style="text-align:right">1.58</td><td style="text-align:right">1496</td><td style="text-align:right">712.1</td><td style="text-align:right">47</td></tr>
 <tr><td>Zig (ReleaseFast)</td><td style="text-align:right">11.89</td><td style="text-align:right">563</td><td style="text-align:right">904.8</td><td style="text-align:right">16</td></tr>
 <tr><td>V (-prod)</td><td style="text-align:right">2.04</td><td style="text-align:right">139</td><td style="text-align:right">1094.1</td><td style="text-align:right">183</td></tr>
-<tr><td>deoxlang (C backend)</td><td style="text-align:right">0.17</td><td style="text-align:right">87</td><td style="text-align:right">395.0</td><td style="text-align:right">66</td></tr>
-<tr><td>deoxlang (LLVM backend)</td><td style="text-align:right">0.14</td><td style="text-align:right">87</td><td style="text-align:right">442.1</td><td style="text-align:right">66</td></tr>
-<tr><td>deoxlang, arenas (C backend)</td><td style="text-align:right">0.04</td><td style="text-align:right">87</td><td style="text-align:right">172.8</td><td style="text-align:right">20</td></tr>
+<tr><td>deox (C backend)</td><td style="text-align:right">0.17</td><td style="text-align:right">87</td><td style="text-align:right">395.0</td><td style="text-align:right">66</td></tr>
+<tr><td>deox (LLVM backend)</td><td style="text-align:right">0.14</td><td style="text-align:right">87</td><td style="text-align:right">442.1</td><td style="text-align:right">66</td></tr>
+<tr><td>deox, arenas (C backend)</td><td style="text-align:right">0.04</td><td style="text-align:right">87</td><td style="text-align:right">172.8</td><td style="text-align:right">20</td></tr>
 </tbody>
 </table>
 <p>Over arenas the program runs in a quarter of C's time and in 20 MiB, a
@@ -1803,7 +1803,7 @@ records, a box is still the C library's.</p>
 <h3 id="summary-run-time-ms"><a href="#summary-run-time-ms">Summary (run time, ms)</a></h3>
 <table>
 <thead>
-<tr><th>benchmark</th><th style="text-align:right">C</th><th style="text-align:right">Rust</th><th style="text-align:right">Go</th><th style="text-align:right">Zig</th><th style="text-align:right">V</th><th style="text-align:right">deoxlang C backend</th><th style="text-align:right">deoxlang LLVM backend</th><th style="text-align:right">C backend / C</th><th style="text-align:right">LLVM backend / C</th><th style="text-align:right">LLVM / C backend</th></tr>
+<tr><th>benchmark</th><th style="text-align:right">C</th><th style="text-align:right">Rust</th><th style="text-align:right">Go</th><th style="text-align:right">Zig</th><th style="text-align:right">V</th><th style="text-align:right">deox C backend</th><th style="text-align:right">deox LLVM backend</th><th style="text-align:right">C backend / C</th><th style="text-align:right">LLVM backend / C</th><th style="text-align:right">LLVM / C backend</th></tr>
 </thead>
 <tbody>
 <tr><td>wordcount</td><td style="text-align:right">60.5</td><td style="text-align:right">49.4</td><td style="text-align:right">95.5</td><td style="text-align:right">46.8</td><td style="text-align:right">2452.7</td><td style="text-align:right">36.9</td><td style="text-align:right">49.3</td><td style="text-align:right">0.61×</td><td style="text-align:right">0.82×</td><td style="text-align:right">1.33×</td></tr>
@@ -1844,13 +1844,13 @@ run of 100,000 OS threads stalled.</li>
 <tr><td>Go (go build)</td><td style="text-align:right">0.08</td><td style="text-align:right">1496</td><td style="text-align:right">652.4</td><td style="text-align:right">43</td></tr>
 <tr><td>Zig (ReleaseFast)</td><td style="text-align:right">11.37</td><td style="text-align:right">563</td><td style="text-align:right">900.1</td><td style="text-align:right">16</td></tr>
 <tr><td>V (-prod)</td><td style="text-align:right">1.99</td><td style="text-align:right">139</td><td style="text-align:right">1093.1</td><td style="text-align:right">191</td></tr>
-<tr><td>deoxlang (C backend)</td><td style="text-align:right">0.05</td><td style="text-align:right">87</td><td style="text-align:right">382.6</td><td style="text-align:right">66</td></tr>
-<tr><td>deoxlang (LLVM backend)</td><td style="text-align:right">0.04</td><td style="text-align:right">87</td><td style="text-align:right">436.7</td><td style="text-align:right">66</td></tr>
+<tr><td>deox (C backend)</td><td style="text-align:right">0.05</td><td style="text-align:right">87</td><td style="text-align:right">382.6</td><td style="text-align:right">66</td></tr>
+<tr><td>deox (LLVM backend)</td><td style="text-align:right">0.04</td><td style="text-align:right">87</td><td style="text-align:right">436.7</td><td style="text-align:right">66</td></tr>
 </tbody>
 </table>
-<h2 id="2026-11-28-seven-compilers-c-rust-go-zig-v-and-both-deoxlang-backends"><a href="#2026-11-28-seven-compilers-c-rust-go-zig-v-and-both-deoxlang-backends">2026-11-28, seven compilers: C, Rust, Go, Zig, V and both deoxlang backends</a></h2>
+<h2 id="2026-11-28-seven-compilers-c-rust-go-zig-v-and-both-deox-backends"><a href="#2026-11-28-seven-compilers-c-rust-go-zig-v-and-both-deox-backends">2026-11-28, seven compilers: C, Rust, Go, Zig, V and both deox backends</a></h2>
 <p>Every benchmark in <code>bench/</code> now has a Zig and a V version beside the C,
-Rust, Go and deoxlang ones, each the idiomatic program in its language
+Rust, Go and deox ones, each the idiomatic program in its language
 that reads the same input and prints the same output; the suite checks
 the outputs agree before it reports a time. <code>python3 bench/suite.py
 --runs 5 --micro</code>, with <code>$ZIG</code> and <code>$V</code> naming the compilers.</p>
@@ -1858,7 +1858,7 @@ the outputs agree before it reports a time. <code>python3 bench/suite.py
 Linux (kernel 7.2), load average under 1. Toolchains: gcc 16.2.1 as
 <code>cc -O2</code>, rustc 1.100.1 <code>-O</code>, go 1.27.1, zig 0.17.1 <code>-O ReleaseFast</code>,
 V 0.5.2 <code>-prod</code> (its C at <code>-O3</code>, with its default garbage collector),
-deoxlang at this commit, release builds. Run time is the best of 5
+deox at this commit, release builds. Run time is the best of 5
 wall-clock runs of the whole process; peak RSS is the worst of 5, read
 from <code>wait4</code>; a run over 120 s is stopped. Compile time is one cold
 build: an empty cache for Go and for Zig, whose standard library is
@@ -1866,7 +1866,7 @@ compiled each time, which is most of its 11 s.</p>
 <h3 id="summary-run-time-ms-1"><a href="#summary-run-time-ms-1">Summary (run time, ms)</a></h3>
 <table>
 <thead>
-<tr><th>benchmark</th><th style="text-align:right">C</th><th style="text-align:right">Rust</th><th style="text-align:right">Go</th><th style="text-align:right">Zig</th><th style="text-align:right">V</th><th style="text-align:right">deoxlang C backend</th><th style="text-align:right">deoxlang LLVM backend</th><th style="text-align:right">C backend / C</th><th style="text-align:right">LLVM backend / C</th><th style="text-align:right">LLVM / C backend</th></tr>
+<tr><th>benchmark</th><th style="text-align:right">C</th><th style="text-align:right">Rust</th><th style="text-align:right">Go</th><th style="text-align:right">Zig</th><th style="text-align:right">V</th><th style="text-align:right">deox C backend</th><th style="text-align:right">deox LLVM backend</th><th style="text-align:right">C backend / C</th><th style="text-align:right">LLVM backend / C</th><th style="text-align:right">LLVM / C backend</th></tr>
 </thead>
 <tbody>
 <tr><td>wordcount</td><td style="text-align:right">59.5</td><td style="text-align:right">64.1</td><td style="text-align:right">94.1</td><td style="text-align:right">47.0</td><td style="text-align:right">2402.5</td><td style="text-align:right">38.9</td><td style="text-align:right">49.6</td><td style="text-align:right">0.65×</td><td style="text-align:right">0.83×</td><td style="text-align:right">1.28×</td></tr>
@@ -1882,7 +1882,7 @@ compiled each time, which is most of its 11 s.</p>
 </table>
 <h3 id="reading-it"><a href="#reading-it">Reading it</a></h3>
 <ul>
-<li><strong>deoxlang</strong> runs at C's speed in <code>nbody</code> and <code>mandelbrot</code>, within
+<li><strong>deox</strong> runs at C's speed in <code>nbody</code> and <code>mandelbrot</code>, within
 15% of it in <code>sieve</code> and <code>hashmap</code>, and ahead of it in <code>wordcount</code> and
 <code>dispatch</code> (where Rust and Zig are ahead of both). <code>binarytrees</code> is its one
 outlier, 3.3× C: every node is a counted box, allocated, counted and
@@ -1910,7 +1910,7 @@ would overflow it, as the others use 64-bit integers.</li>
 terms: C makes an OS thread per task and hands off through a mutex
 and a condition variable; Rust uses <code>std::thread</code> and <code>mpsc</code>; Go its
 goroutines; Zig <code>std.Io</code>'s concurrent tasks and queues; V OS threads
-and its channels; deoxlang its own scheduler. Its output is the
+and its channels; deox its own scheduler. Its output is the
 program's own timing.</li>
 </ul>
 <h3 id="details"><a href="#details">Details</a></h3>
@@ -1925,8 +1925,8 @@ program's own timing.</li>
 <tr><td>Go (go build)</td><td style="text-align:right">1.56</td><td style="text-align:right">1577</td><td style="text-align:right">94.1</td><td style="text-align:right">1001</td></tr>
 <tr><td>Zig (ReleaseFast)</td><td style="text-align:right">11.74</td><td style="text-align:right">576</td><td style="text-align:right">47.0</td><td style="text-align:right">271</td></tr>
 <tr><td>V (-prod)</td><td style="text-align:right">2.56</td><td style="text-align:right">168</td><td style="text-align:right">2402.5</td><td style="text-align:right">2610</td></tr>
-<tr><td>deoxlang (C backend)</td><td style="text-align:right">0.05</td><td style="text-align:right">95</td><td style="text-align:right">38.9</td><td style="text-align:right">257</td></tr>
-<tr><td>deoxlang (LLVM backend)</td><td style="text-align:right">0.21</td><td style="text-align:right">95</td><td style="text-align:right">49.6</td><td style="text-align:right">258</td></tr>
+<tr><td>deox (C backend)</td><td style="text-align:right">0.05</td><td style="text-align:right">95</td><td style="text-align:right">38.9</td><td style="text-align:right">257</td></tr>
+<tr><td>deox (LLVM backend)</td><td style="text-align:right">0.21</td><td style="text-align:right">95</td><td style="text-align:right">49.6</td><td style="text-align:right">258</td></tr>
 </tbody>
 </table>
 <p>outputs agree: <code>total: 35799047</code></p>
@@ -1941,8 +1941,8 @@ program's own timing.</li>
 <tr><td>Go (go build)</td><td style="text-align:right">0.09</td><td style="text-align:right">1496</td><td style="text-align:right">696.4</td><td style="text-align:right">42</td></tr>
 <tr><td>Zig (ReleaseFast)</td><td style="text-align:right">11.24</td><td style="text-align:right">563</td><td style="text-align:right">902.5</td><td style="text-align:right">16</td></tr>
 <tr><td>V (-prod)</td><td style="text-align:right">1.98</td><td style="text-align:right">139</td><td style="text-align:right">1060.5</td><td style="text-align:right">183</td></tr>
-<tr><td>deoxlang (C backend)</td><td style="text-align:right">0.16</td><td style="text-align:right">87</td><td style="text-align:right">2319.7</td><td style="text-align:right">98</td></tr>
-<tr><td>deoxlang (LLVM backend)</td><td style="text-align:right">0.15</td><td style="text-align:right">87</td><td style="text-align:right">2348.6</td><td style="text-align:right">98</td></tr>
+<tr><td>deox (C backend)</td><td style="text-align:right">0.16</td><td style="text-align:right">87</td><td style="text-align:right">2319.7</td><td style="text-align:right">98</td></tr>
+<tr><td>deox (LLVM backend)</td><td style="text-align:right">0.15</td><td style="text-align:right">87</td><td style="text-align:right">2348.6</td><td style="text-align:right">98</td></tr>
 </tbody>
 </table>
 <p>outputs agree: <code>long lived tree of depth 18	 check: 524287</code></p>
@@ -1957,8 +1957,8 @@ program's own timing.</li>
 <tr><td>Go (go build)</td><td style="text-align:right">0.08</td><td style="text-align:right">1496</td><td style="text-align:right">270.5</td><td style="text-align:right">16</td></tr>
 <tr><td>Zig (ReleaseFast)</td><td style="text-align:right">11.20</td><td style="text-align:right">580</td><td style="text-align:right">126.2</td><td style="text-align:right">16</td></tr>
 <tr><td>V (-prod)</td><td style="text-align:right">2.93</td><td style="text-align:right">226</td><td style="text-align:right">204.9</td><td style="text-align:right">16</td></tr>
-<tr><td>deoxlang (C backend)</td><td style="text-align:right">0.17</td><td style="text-align:right">91</td><td style="text-align:right">195.7</td><td style="text-align:right">16</td></tr>
-<tr><td>deoxlang (LLVM backend)</td><td style="text-align:right">0.15</td><td style="text-align:right">91</td><td style="text-align:right">151.9</td><td style="text-align:right">16</td></tr>
+<tr><td>deox (C backend)</td><td style="text-align:right">0.17</td><td style="text-align:right">91</td><td style="text-align:right">195.7</td><td style="text-align:right">16</td></tr>
+<tr><td>deox (LLVM backend)</td><td style="text-align:right">0.15</td><td style="text-align:right">91</td><td style="text-align:right">151.9</td><td style="text-align:right">16</td></tr>
 </tbody>
 </table>
 <p>outputs agree: <code>-0.169083134</code></p>
@@ -1973,8 +1973,8 @@ program's own timing.</li>
 <tr><td>Go (go build)</td><td style="text-align:right">0.08</td><td style="text-align:right">1492</td><td style="text-align:right">161.6</td><td style="text-align:right">16</td></tr>
 <tr><td>Zig (ReleaseFast)</td><td style="text-align:right">11.24</td><td style="text-align:right">560</td><td style="text-align:right">159.7</td><td style="text-align:right">16</td></tr>
 <tr><td>V (-prod)</td><td style="text-align:right">1.86</td><td style="text-align:right">131</td><td style="text-align:right">162.8</td><td style="text-align:right">16</td></tr>
-<tr><td>deoxlang (C backend)</td><td style="text-align:right">0.14</td><td style="text-align:right">83</td><td style="text-align:right">162.9</td><td style="text-align:right">16</td></tr>
-<tr><td>deoxlang (LLVM backend)</td><td style="text-align:right">0.14</td><td style="text-align:right">83</td><td style="text-align:right">162.0</td><td style="text-align:right">16</td></tr>
+<tr><td>deox (C backend)</td><td style="text-align:right">0.14</td><td style="text-align:right">83</td><td style="text-align:right">162.9</td><td style="text-align:right">16</td></tr>
+<tr><td>deox (LLVM backend)</td><td style="text-align:right">0.14</td><td style="text-align:right">83</td><td style="text-align:right">162.0</td><td style="text-align:right">16</td></tr>
 </tbody>
 </table>
 <p>outputs agree: <code>2000x2000 iterations: 97631088</code></p>
@@ -1989,8 +1989,8 @@ program's own timing.</li>
 <tr><td>Go (go build)</td><td style="text-align:right">0.08</td><td style="text-align:right">1492</td><td style="text-align:right">142.4</td><td style="text-align:right">126</td></tr>
 <tr><td>Zig (ReleaseFast)</td><td style="text-align:right">11.42</td><td style="text-align:right">573</td><td style="text-align:right">120.1</td><td style="text-align:right">48</td></tr>
 <tr><td>V (-prod)</td><td style="text-align:right">1.87</td><td style="text-align:right">131</td><td style="text-align:right">275.7</td><td style="text-align:right">50</td></tr>
-<tr><td>deoxlang (C backend)</td><td style="text-align:right">0.05</td><td style="text-align:right">87</td><td style="text-align:right">128.7</td><td style="text-align:right">50</td></tr>
-<tr><td>deoxlang (LLVM backend)</td><td style="text-align:right">0.04</td><td style="text-align:right">83</td><td style="text-align:right">148.7</td><td style="text-align:right">50</td></tr>
+<tr><td>deox (C backend)</td><td style="text-align:right">0.05</td><td style="text-align:right">87</td><td style="text-align:right">128.7</td><td style="text-align:right">50</td></tr>
+<tr><td>deox (LLVM backend)</td><td style="text-align:right">0.04</td><td style="text-align:right">83</td><td style="text-align:right">148.7</td><td style="text-align:right">50</td></tr>
 </tbody>
 </table>
 <p>outputs agree: <code>primes up to 50000000: 3001134</code></p>
@@ -2005,8 +2005,8 @@ program's own timing.</li>
 <tr><td>Go (go build)</td><td style="text-align:right">0.08</td><td style="text-align:right">1496</td><td style="text-align:right">309.0</td><td style="text-align:right">114</td></tr>
 <tr><td>Zig (ReleaseFast)</td><td style="text-align:right">11.71</td><td style="text-align:right">585</td><td style="text-align:right">162.0</td><td style="text-align:right">102</td></tr>
 <tr><td>V (-prod)</td><td style="text-align:right">2.20</td><td style="text-align:right">151</td><td style="text-align:right">224.0</td><td style="text-align:right">115</td></tr>
-<tr><td>deoxlang (C backend)</td><td style="text-align:right">0.22</td><td style="text-align:right">91</td><td style="text-align:right">196.7</td><td style="text-align:right">106</td></tr>
-<tr><td>deoxlang (LLVM backend)</td><td style="text-align:right">0.20</td><td style="text-align:right">91</td><td style="text-align:right">245.0</td><td style="text-align:right">106</td></tr>
+<tr><td>deox (C backend)</td><td style="text-align:right">0.22</td><td style="text-align:right">91</td><td style="text-align:right">196.7</td><td style="text-align:right">106</td></tr>
+<tr><td>deox (LLVM backend)</td><td style="text-align:right">0.20</td><td style="text-align:right">91</td><td style="text-align:right">245.0</td><td style="text-align:right">106</td></tr>
 </tbody>
 </table>
 <p>outputs agree: <code>strings: 250000 hits 31249875000</code></p>
@@ -2021,8 +2021,8 @@ program's own timing.</li>
 <tr><td>Go (go build)</td><td style="text-align:right">0.08</td><td style="text-align:right">1514</td><td style="text-align:right">224.9</td><td style="text-align:right">90</td></tr>
 <tr><td>Zig (ReleaseFast)</td><td style="text-align:right">11.60</td><td style="text-align:right">583</td><td style="text-align:right">523.9</td><td style="text-align:right">75</td></tr>
 <tr><td>V (-prod)</td><td style="text-align:right">2.18</td><td style="text-align:right">152</td><td style="text-align:right">over 120 s</td><td style="text-align:right">—</td></tr>
-<tr><td>deoxlang (C backend)</td><td style="text-align:right">0.21</td><td style="text-align:right">99</td><td style="text-align:right">248.5</td><td style="text-align:right">91</td></tr>
-<tr><td>deoxlang (LLVM backend)</td><td style="text-align:right">0.19</td><td style="text-align:right">95</td><td style="text-align:right">331.7</td><td style="text-align:right">90</td></tr>
+<tr><td>deox (C backend)</td><td style="text-align:right">0.21</td><td style="text-align:right">99</td><td style="text-align:right">248.5</td><td style="text-align:right">91</td></tr>
+<tr><td>deox (LLVM backend)</td><td style="text-align:right">0.19</td><td style="text-align:right">95</td><td style="text-align:right">331.7</td><td style="text-align:right">90</td></tr>
 </tbody>
 </table>
 <p>outputs agree: <code>14888890 2000001 12888890 14888890 14888890 100</code></p>
@@ -2037,8 +2037,8 @@ program's own timing.</li>
 <tr><td>Go (go build)</td><td style="text-align:right">0.12</td><td style="text-align:right">1512</td><td style="text-align:right">158.1</td><td style="text-align:right">83</td></tr>
 <tr><td>Zig (ReleaseFast)</td><td style="text-align:right">12.40</td><td style="text-align:right">617</td><td style="text-align:right">82.0</td><td style="text-align:right">33</td></tr>
 <tr><td>V (-prod)</td><td style="text-align:right">2.95</td><td style="text-align:right">226</td><td style="text-align:right">166.4</td><td style="text-align:right">68</td></tr>
-<tr><td>deoxlang (C backend)</td><td style="text-align:right">0.21</td><td style="text-align:right">91</td><td style="text-align:right">127.8</td><td style="text-align:right">73</td></tr>
-<tr><td>deoxlang (LLVM backend)</td><td style="text-align:right">0.20</td><td style="text-align:right">87</td><td style="text-align:right">164.5</td><td style="text-align:right">74</td></tr>
+<tr><td>deox (C backend)</td><td style="text-align:right">0.21</td><td style="text-align:right">91</td><td style="text-align:right">127.8</td><td style="text-align:right">73</td></tr>
+<tr><td>deox (LLVM backend)</td><td style="text-align:right">0.20</td><td style="text-align:right">87</td><td style="text-align:right">164.5</td><td style="text-align:right">74</td></tr>
 </tbody>
 </table>
 <p>outputs agree: <code>34962334951.7 181 2147482401 431054001</code></p>
@@ -2053,8 +2053,8 @@ program's own timing.</li>
 <tr><td>Go (go build)</td><td style="text-align:right">0.09</td><td style="text-align:right">1496</td><td style="text-align:right">134.1</td><td style="text-align:right">276</td></tr>
 <tr><td>Zig (ReleaseFast)</td><td style="text-align:right">11.35</td><td style="text-align:right">576</td><td style="text-align:right">545.8</td><td style="text-align:right">19</td></tr>
 <tr><td>V (-prod)</td><td style="text-align:right">2.32</td><td style="text-align:right">152</td><td style="text-align:right">8560.0</td><td style="text-align:right">1284</td></tr>
-<tr><td>deoxlang (C backend)</td><td style="text-align:right">0.23</td><td style="text-align:right">87</td><td style="text-align:right">305.8</td><td style="text-align:right">413</td></tr>
-<tr><td>deoxlang (LLVM backend)</td><td style="text-align:right">0.17</td><td style="text-align:right">87</td><td style="text-align:right">236.8</td><td style="text-align:right">412</td></tr>
+<tr><td>deox (C backend)</td><td style="text-align:right">0.23</td><td style="text-align:right">87</td><td style="text-align:right">305.8</td><td style="text-align:right">413</td></tr>
+<tr><td>deox (LLVM backend)</td><td style="text-align:right">0.17</td><td style="text-align:right">87</td><td style="text-align:right">236.8</td><td style="text-align:right">412</td></tr>
 </tbody>
 </table>
 <p>C (cc -O2):</p>
@@ -2072,10 +2072,10 @@ spawn storm 100000 tasks: 107 ms (sum 100000)</pre>
 <p>V (-prod):</p>
 <pre class="code">pingpong 200000 round trips: 86 ms
 spawn storm 100000 tasks: 8943 ms (sum 100000)</pre>
-<p>deoxlang (C backend):</p>
+<p>deox (C backend):</p>
 <pre class="code">pingpong 200000 round trips: 26 ms
 spawn storm 100000 tasks: 269 ms (sum 100000)</pre>
-<p>deoxlang (LLVM backend):</p>
+<p>deox (LLVM backend):</p>
 <pre class="code">pingpong 200000 round trips: 28 ms
 spawn storm 100000 tasks: 243 ms (sum 100000)</pre>
 <h4 id="library-micro-benchmarks-c-backend"><a href="#library-micro-benchmarks-c-backend">Library micro-benchmarks (C backend)</a></h4>
@@ -2682,10 +2682,10 @@ of 3, sources in the session's scratch and not kept:</p>
 <tr><td>Rust <code>regex</code> 1</td><td style="text-align:right">1 900</td></tr>
 <tr><td>C, PCRE2 10 (no JIT)</td><td style="text-align:right">5 900</td></tr>
 <tr><td>Go <code>regexp</code></td><td style="text-align:right">19 000</td></tr>
-<tr><td>deoxlang <code>regex</code>, C backend</td><td style="text-align:right">56 000</td></tr>
+<tr><td>deox <code>regex</code>, C backend</td><td style="text-align:right">56 000</td></tr>
 <tr><td>C, libc POSIX <code>regexec</code></td><td style="text-align:right">85 000</td></tr>
-<tr><td>deoxlang <code>regex</code>, LLVM backend</td><td style="text-align:right">108 000</td></tr>
-<tr><td>deoxlang <code>regex</code> before today</td><td style="text-align:right">187 000</td></tr>
+<tr><td>deox <code>regex</code>, LLVM backend</td><td style="text-align:right">108 000</td></tr>
+<tr><td>deox <code>regex</code> before today</td><td style="text-align:right">187 000</td></tr>
 </tbody>
 </table>
 <p>Rust and PCRE2 find the literal class with vector instructions and
@@ -2933,7 +2933,7 @@ stride. Two hundred recursions 600 000 deep on a 32 MiB stack take
 under the LLVM backend): nothing that shows next to the cache misses of
 a recursion that deep.</p>
 <h2 id="2026-11-18-the-two-backends"><a href="#2026-11-18-the-two-backends">2026-11-18, the two backends</a></h2>
-<p><code>bench/suite.py</code> now builds every deoxlang program with both
+<p><code>bench/suite.py</code> now builds every deox program with both
 backends. Run time in ms, best of 5, same machine and toolchains; the
 C backend is <code>deox build</code>, the LLVM backend <code>deox build
 -backend=llvm</code> (clang 21 on the IR).</p>
@@ -2980,7 +2980,7 @@ ask for yet. Peak memory is the same under both backends.</p>
 been worked on. Run time in ms, best of 5, same machine and toolchains.</p>
 <table>
 <thead>
-<tr><th>benchmark</th><th style="text-align:right">C</th><th style="text-align:right">Rust</th><th style="text-align:right">Go</th><th style="text-align:right">deoxlang before</th><th style="text-align:right">deoxlang now</th><th style="text-align:right">now / C</th></tr>
+<tr><th>benchmark</th><th style="text-align:right">C</th><th style="text-align:right">Rust</th><th style="text-align:right">Go</th><th style="text-align:right">deox before</th><th style="text-align:right">deox now</th><th style="text-align:right">now / C</th></tr>
 </thead>
 <tbody>
 <tr><td>wordcount</td><td style="text-align:right">33.4</td><td style="text-align:right">67.9</td><td style="text-align:right">108.1</td><td style="text-align:right">59.6</td><td style="text-align:right">47.3</td><td style="text-align:right">1.42×</td></tr>
@@ -3026,7 +3026,7 @@ go 1.26. Compile times are warm except Go's first, which builds the
 standard library.</p>
 <table>
 <thead>
-<tr><th>benchmark</th><th>what it stresses</th><th style="text-align:right">C</th><th style="text-align:right">Rust</th><th style="text-align:right">Go</th><th style="text-align:right">deoxlang</th><th style="text-align:right">deox / C</th></tr>
+<tr><th>benchmark</th><th>what it stresses</th><th style="text-align:right">C</th><th style="text-align:right">Rust</th><th style="text-align:right">Go</th><th style="text-align:right">deox</th><th style="text-align:right">deox / C</th></tr>
 </thead>
 <tbody>
 <tr><td>wordcount</td><td>I/O, field scanning, tasks</td><td style="text-align:right">32.0</td><td style="text-align:right">64.2</td><td style="text-align:right">100.2</td><td style="text-align:right">59.6</td><td style="text-align:right">1.86×</td></tr>
@@ -3043,12 +3043,12 @@ standard library.</p>
 <p>Run time in ms. Peak RSS, where it differs: binarytrees 17 / 18 / 40 /
 98 MiB; hashmap 199 / 144 / 133 / 205; tasks 1565 / 10 / 266 / 1584;
 sieve 49 / 49 / 126 / 51. Stripped binaries: C 32 KiB, Rust 345–397,
-Go 2.3 MiB, deoxlang 69. Warm compile: C 0.06 s, Rust 0.11–0.19, Go
-0.11–0.33, deoxlang 0.08–0.10.</p>
+Go 2.3 MiB, deox 69. Warm compile: C 0.06 s, Rust 0.11–0.19, Go
+0.11–0.33, deox 0.08–0.10.</p>
 <p>The C rows are what a C programmer gets from the platform: <code>qsort</code>,
 <code>strstr</code>, a hand-rolled open-addressing map, pthreads with a condition
 variable per hand-off. The tasks row shows a thread per task costing
-30 s in C and 1.5 s in Rust; deoxlang's 257 ms is 14 ms of ping-pong
+30 s in C and 1.5 s in Rust; deox's 257 ms is 14 ms of ping-pong
 and 160 ms of storm, against Go's 35 and 63.</p>
 <h3 id="what-the-suite-found-and-what-was-fixed"><a href="#what-the-suite-found-and-what-was-fixed">What the suite found and what was fixed</a></h3>
 <p>Three bugs, each found by a program that printed the wrong thing or
@@ -3207,10 +3207,10 @@ ok/tasks.dx</code> chain two thousand tasks through unbuffered channels in
 <tr><td>C (clang -O2)</td><td style="text-align:right">0.08</td><td style="text-align:right">33</td><td style="text-align:right">33</td><td style="text-align:right">32.3</td><td style="text-align:right">257</td></tr>
 <tr><td>Rust (rustc -O)</td><td style="text-align:right">0.50</td><td style="text-align:right">484</td><td style="text-align:right">364</td><td style="text-align:right">62.9</td><td style="text-align:right">257</td></tr>
 <tr><td>Go (go build)</td><td style="text-align:right">1.60</td><td style="text-align:right">2467</td><td style="text-align:right">2361</td><td style="text-align:right">95.9</td><td style="text-align:right">1002</td></tr>
-<tr><td>deoxlang (deox build)</td><td style="text-align:right">0.42</td><td style="text-align:right">53</td><td style="text-align:right">51</td><td style="text-align:right">55.5</td><td style="text-align:right">257</td></tr>
+<tr><td>deox (deox build)</td><td style="text-align:right">0.42</td><td style="text-align:right">53</td><td style="text-align:right">51</td><td style="text-align:right">55.5</td><td style="text-align:right">257</td></tr>
 </tbody>
 </table>
-<p>The deoxlang row is <code>examples/wordcount.dx</code> compiled by the first C
+<p>The deox row is <code>examples/wordcount.dx</code> compiled by the first C
 backend (<code>internal/cgen</code>) with the version 0 runtime: reference counting
 with a per-object shared flag, tasks as OS threads, channels as mutex and
 condition variable. Against the targets set in the baseline:</p>
@@ -3233,7 +3233,7 @@ and generator are about a tenth and clang on the generated C is the rest.</li>
 </ul>
 <p>Compile time measures <code>deox build</code> end to end: check, generate, and
 <code>cc -O2</code>. The deox binary itself is built beforehand and not timed.</p>
-<h2 id="2026-11-16-baseline-before-any-deoxlang-backend-exists"><a href="#2026-11-16-baseline-before-any-deoxlang-backend-exists">2026-11-16, baseline before any deoxlang backend exists</a></h2>
+<h2 id="2026-11-16-baseline-before-any-deox-backend-exists"><a href="#2026-11-16-baseline-before-any-deox-backend-exists">2026-11-16, baseline before any deox backend exists</a></h2>
 <table>
 <thead>
 <tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">binary (KiB)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
@@ -3242,28 +3242,28 @@ and generator are about a tenth and clang on the generated C is the rest.</li>
 <tr><td>C (clang -O2)</td><td style="text-align:right">0.10</td><td style="text-align:right">33</td><td style="text-align:right">33</td><td style="text-align:right">35.6</td><td style="text-align:right">257</td></tr>
 <tr><td>Rust (rustc -O)</td><td style="text-align:right">0.17</td><td style="text-align:right">484</td><td style="text-align:right">364</td><td style="text-align:right">68.2</td><td style="text-align:right">257</td></tr>
 <tr><td>Go (go build)</td><td style="text-align:right">1.65</td><td style="text-align:right">2467</td><td style="text-align:right">2361</td><td style="text-align:right">99.4</td><td style="text-align:right">969</td></tr>
-<tr><td>deoxlang</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">—</td></tr>
+<tr><td>deox</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">—</td></tr>
 </tbody>
 </table>
 <p>Reading the baseline:</p>
 <ul>
 <li><strong>Peak RSS of 257 MiB for C and Rust is the corpus itself</strong>: every file is
 read whole and all eight are in memory at once. That is the floor for this
-program shape. deoxlang's target is to sit on that floor.</li>
+program shape. deox's target is to sit on that floor.</li>
 <li><strong>Go uses 3.8× that</strong> because the transliteration calls <code>strings.Fields</code>,
 which allocates a slice header for every word, and because <code>string(data)</code>
-copies the file. The deoxlang source has the same <code>strings.fields</code> call,
+copies the file. The deox source has the same <code>strings.fields</code> call,
 so whether it lands at 257 or 969 MiB depends on whether that function
 returns a lazily iterated view or an allocated list. The spec's borrow
 rules make the lazy form the natural one; this row will tell.</li>
 <li><strong>Rust is 2× slower than C</strong> here because <code>read_to_string</code> validates
-UTF-8 over the whole buffer before counting. deoxlang strings are not
+UTF-8 over the whole buffer before counting. deox strings are not
 validated (SPEC §5.1), so it should not pay this.</li>
 <li><strong>Go's compile time</strong> includes building the standard library from a cold
 cache; its warm rebuild of just this file is around a tenth of that. The
-deoxlang column will report the same cold number for fairness.</li>
+deox column will report the same cold number for fairness.</li>
 </ul>
-<p>Targets for the deoxlang row, in order of importance: RSS at the C floor,
+<p>Targets for the deox row, in order of importance: RSS at the C floor,
 run time within 1.5× of C, binary under 500 KiB stripped, compile time under
 Rust's.</p>
 <h2 id="how-to-reproduce"><a href="#how-to-reproduce">How to reproduce</a></h2>
@@ -3278,7 +3278,7 @@ python3 bench/crypto/run.py       # SHA-256 and AES-GCM against OpenSSL, MB/s</p
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

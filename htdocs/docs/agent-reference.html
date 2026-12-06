@@ -38,13 +38,13 @@
 step 4 but for its first baseline, and step 6 is begun; the paid runs
 are postponed;
 their <em>Done</em> paragraphs say what was built and how it is tested. It is
-written to find out whether deoxlang can keep one of the promises of
+written to find out whether deox can keep one of the promises of
 SPEC §1, goal 5, "a single reference document that fits in a context
 window", in a form that cannot drift from the language and whose
 usefulness is measured rather than assumed. Issue #68.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/68">#68</a>.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
-<p>An agent that writes deoxlang has never seen it. Today it is pointed at
+<p>An agent that writes deox has never seen it. Today it is pointed at
 SPEC.md (some 280 KB, seventy thousand tokens), SYNTAX.md (63 KB, sixteen
 thousand), the tutorial and the library's sources, and it reads what it
 guesses it needs. Most of what it reads is not what it needs: SPEC
@@ -64,9 +64,9 @@ page is usually written once, while the language moves, and nobody
 measures whether a model given the page writes better code than a
 model given nothing.</p>
 <p>The agent-efficiency eval (docs/eval/agent-cdc.md, being written by a
-sibling session) ports a real Go library to deoxlang, Go and Rust and
+sibling session) ports a real Go library to deox, Go and Rust and
 counts tokens, turns and errors. It answers "how much does writing
-deoxlang cost an agent today", on one large task. This sketch is the
+deox cost an agent today", on one large task. This sketch is the
 other half: a small, fixed context, and many small tasks, run often
 enough to catch a regression.</p>
 <h2 id="the-idea"><a href="#the-idea">The idea</a></h2>
@@ -92,7 +92,7 @@ result is an error, <code>panic</code>, <code>onexit</code> and <code>with</code
 iterators, <code>strings</code>, <code>os</code>, <code>io</code>, <code>path</code>, <code>flag</code>, <code>time</code>,
 <code>encoding/json</code>, <code>net/http</code>, <code>task</code>, and the test framework.</li>
 <li><strong>Mistakes from other languages</strong>: a table of what an agent writes
-from Go, Rust, Python or C, and what it is in deoxlang, with the
+from Go, Rust, Python or C, and what it is in deox, with the
 checker's error for each.</li>
 <li><strong>The toolchain</strong>: <code>deox check</code>, <code>build</code>, <code>test</code>, <code>fmt</code>, <code>doc</code>, the
 module file, and which command to run when.</li>
@@ -404,7 +404,7 @@ decided once the CDC eval has landed.</li>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

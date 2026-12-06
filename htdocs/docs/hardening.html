@@ -45,7 +45,7 @@ into its compiler, linker and loader fit deox, what each costs, and
 which are on by default, behind a flag, or not taken. Issue #146.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/146">#146</a>.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
-<p>Safe deoxlang code cannot overrun a buffer or read freed memory (SPEC
+<p>Safe deox code cannot overrun a buffer or read freed memory (SPEC
 §1, §2.6). The C under it can: the runtime (internal/cgen/runtime),
 every C library reached through <code>extern "c"</code> and <code>link</code> (SPEC §9), and
 the generated C itself where an <code>unsafe</code> block is. A memory error
@@ -262,7 +262,7 @@ runtime the strong one, and the cost is gone.</p>
 <tr><td>seccomp</td><td><strong>not taken</strong>: tied to libc's choice of calls</td></tr>
 <tr><td>mimmutable, mseal</td><td><strong>the runtime's own tables</strong>, if any survive measurement (step 7)</td></tr>
 <tr><td>warnings on dangerous C functions</td><td>**in <code>deox bind</code>** (step 8)</td></tr>
-<tr><td><code>-ftrivial-auto-var-init=zero</code></td><td><strong>not by default</strong>: deoxlang initialises everything; the runtime's C is what it would cover</td></tr>
+<tr><td><code>-ftrivial-auto-var-init=zero</code></td><td><strong>not by default</strong>: deox initialises everything; the runtime's C is what it would cover</td></tr>
 <tr><td>random relinking</td><td><strong>not taken</strong></td></tr>
 </tbody>
 </table>
@@ -388,7 +388,7 @@ between versions (<code>open</code> became <code>openat</code>, <code>stat</code
 Landlock says what is meant, by path and port.</li>
 <li><strong>RETGUARD itself.</strong> It is in OpenBSD's clang, which a native build
 there uses already.</li>
-<li>**<code>-ftrivial-auto-var-init=zero</code> by default.** deoxlang leaves no
+<li>**<code>-ftrivial-auto-var-init=zero</code> by default.** deox leaves no
 variable uninitialised (SPEC §2.6); the runtime's C is reviewed, and
 the flag stays one <code>$DEOX_CFLAGS</code> away.</li>
 </ul>
@@ -419,7 +419,7 @@ call that passes an aggregate, so on Linux arm64 it made
 binarytrees 13% slower and strings and lisp 4 to 5%. The units of
 the program are compiled with <code>-fstack-protector</code> instead, the one
 for arrays (<code>unitProtector</code>), and the runtime keeps the strong one:
-deoxlang's own accesses are checked, and what canaries are left to
+deox's own accesses are checked, and what canaries are left to
 catch is C writing past an array. Then every program of <code>bench/</code>
 is within 2% of <code>-hardening=off</code>, run interleaved ten times on
 Linux arm64 under Docker, and its stripped size is 800 bytes
@@ -580,7 +580,7 @@ the pledge is the tight one.</li>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

@@ -51,7 +51,7 @@ on docs/repl.md (<a href="https://github.com/poolpOrg/deox/issues/82">#82</a>) f
 the REPL and the Jupyter kernel.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p>The site says it outright (htdocs/for-you.html and
-htdocs/personas.html, the maths sections): deoxlang has no computer
+htdocs/personas.html, the maths sections): deox has no computer
 algebra or symbolic maths. A mathematician who wants the derivative of
 <code>x**2 * sin(x)</code>, the Taylor series of <code>exp(x) * cos(x)</code> to order 6, or
 <code>(x + y)**5</code> expanded, opens SymPy. Every numeric library in std
@@ -62,7 +62,7 @@ solving, limits and simplification heuristics. The core underneath
 them is small and well understood: expression trees in a canonical
 form, the rules of calculus, and polynomial algorithms. GiNaC and
 SymEngine are each that core, in C++, and are used for real work. This
-sketch is that core in deoxlang.</p>
+sketch is that core in deox.</p>
 <h2 id="how-others-do-it"><a href="#how-others-do-it">How others do it</a></h2>
 <ul>
 <li><strong>SymPy.</strong> Every expression is an immutable <code>Basic</code> tree, <code>Add</code>,
@@ -95,7 +95,7 @@ promising little, and <code>expand</code>, <code>factor</code> and <code>cancel<
 operations that promise exactly what they say. What does not:
 assumptions, rule bases, and pattern matching.</p>
 <h2 id="the-design"><a href="#the-design">The design</a></h2>
-<p>One package, <code>std/math/sym</code>, in deoxlang, over <code>rational.Rational</code> and
+<p>One package, <code>std/math/sym</code>, in deox, over <code>rational.Rational</code> and
 #554's polynomials. No compiler change is foreseen.</p>
 <h3 id="the-expression-type"><a href="#the-expression-type">The expression type</a></h3>
 <pre class="code">pub struct Expr {
@@ -207,10 +207,10 @@ and <code>div</code>. Its <code>/</code> is exact, as a symbolic quotient always
 #556's <code>exact.Matrix[Expr]</code> gives symbolic determinants and
 inverses through Bareiss and Gauss–Jordan, and <code>Poly[Expr]</code> is
 well-defined. <code>/</code> by zero panics; <code>checked_div</code> returns <code>None</code>.</li>
-<li><code>sym.parse(s: string) -&gt; Result[Expr, Error]</code> reads deoxlang's
+<li><code>sym.parse(s: string) -&gt; Result[Expr, Error]</code> reads deox's
 expression syntax: <code>**</code>, <code>*</code>, <code>/</code>, <code>+</code>, <code>-</code>, parentheses, names,
 calls of the functions above, and decimal numbers read exactly
-(<code>0.1</code> is <code>1/10</code>, as a deoxlang literal is). <code>Error</code> gives the byte
+(<code>0.1</code> is <code>1/10</code>, as a deox literal is). <code>Error</code> gives the byte
 offset and what was expected.</li>
 <li><code>format()</code> writes the same syntax back, <code>x**2 + 2*x*y + y**2</code>, so
 <code>parse(e.format()) == e</code> holds for every expression. That property is
@@ -277,7 +277,7 @@ sym: series of log(x) about 0 needs a Puiseux series, which is not built</pre>
 <ul>
 <li><strong>Binding SymEngine or GiNaC.</strong> C++ libraries through an FFI that
 speaks C, with their own builds on every target, and GiNaC is GPL.
-std's numbers are deoxlang, and this would be the one that is not.</li>
+std's numbers are deox, and this would be the one that is not.</li>
 <li><strong>Unevaluated trees, simplified on demand,</strong> as Mathematica holds
 <code>HoldForm</code>. Equality would depend on when <code>simplify</code> ran; with a
 canonical form at construction it never does.</li>
@@ -619,7 +619,7 @@ complexity.</li>
 multiprecision float, which std does not have; <code>decimal.Decimal</code>
 covers <code>+ - * /</code> and none of the functions.</li>
 <li><strong>Speed.</strong> SymEngine is ten to a hundred times faster than SymPy, by
-hashing, sharing and no interpretation overhead. Whether deoxlang's
+hashing, sharing and no interpretation overhead. Whether deox's
 <code>ref</code> trees reach SymEngine's speed, and whether hash-consing (one
 node per distinct subtree) pays, is step 2's measurement.</li>
 </ul>
@@ -628,7 +628,7 @@ node per distinct subtree) pays, is step 2's measurement.</li>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

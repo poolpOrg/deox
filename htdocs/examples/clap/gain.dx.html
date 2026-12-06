@@ -64,7 +64,7 @@ extern "c" fn memcpy(dst: *mut ffi.c_void, src: *ffi.c_void, n: ffi.c_size_t) -&
 
 // The strings C reads, each with its NUL: a string constant's bytes
 // stay where they are for as long as the library is loaded.
-let plugin_id = "org.deoxlang.example.gain\0"
+let plugin_id = "cc.deox.example.gain\0"
 let factory_id = "clap.plugin-factory\0"
 let ports_id = "clap.audio-ports\0"
 let params_id = "clap.params\0"
@@ -147,7 +147,7 @@ fn entry_init(path: *ffi.c_char) -&gt; bool {
         d.clap_version = Version{ major: 1, minor: 2, revision: 0 }
         d.id = c_str(plugin_id)
         d.name = c_str("deox gain\0")
-        d.vendor = c_str("deoxlang\0")
+        d.vendor = c_str("deox\0")
         d.url = c_str("https://github.com/poolpOrg/deox\0")
         d.manual_url = c_str("\0")
         d.support_url = c_str("\0")
@@ -183,7 +183,7 @@ fn plugin_descriptor(f: *Factory, index: u32) -&gt; *Descriptor {
 
 fn create_plugin(f: *Factory, host: *Host, id: *ffi.c_char) -&gt; *Plugin {
     unsafe {
-        if id == nil || descriptor == 0 || ffi.from_cstring(id) != "org.deoxlang.example.gain" {
+        if id == nil || descriptor == 0 || ffi.from_cstring(id) != "cc.deox.example.gain" {
             return nil
         }
         let g = ffi.as_ptr[Gain](calloc(1, gain_size))
@@ -420,7 +420,7 @@ fn params_flush(p: *Plugin, events: *InputEvents, out: *OutputEvents) {
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../../main.js" defer></script>

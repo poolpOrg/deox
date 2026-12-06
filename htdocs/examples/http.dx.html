@@ -70,7 +70,7 @@ fn (s: Site) handle(req: http.Request) -&gt; http.Response {
         return http.response(200, strings.to_upper(req.body))
     }
     if p == "/" {
-        return http.response(200, "hello from deoxlang")
+        return http.response(200, "hello from deox")
     }
     if strings.starts_with(p, "/echo/") {
         return http.response(200, p[6..])
@@ -114,7 +114,7 @@ fn main() -&gt; ()! {
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

@@ -39,7 +39,7 @@ done, and their <em>Done</em> paragraphs say what was built and how it is
 tested; steps 9 to 12 added broadcasting, tensors on the GPU and a
 training run on either
 (<a href="https://github.com/poolpOrg/deox/issues/459">#459</a>). It was written
-to find out what deoxlang needs to give a machine-learning programmer
+to find out what deox needs to give a machine-learning programmer
 a first answer: an n-dimensional array that runs at the speed of its
 instructions, gradients of a program over such arrays, and a small
 language model run from its weights file. Steps 9 to 12 ask the next
@@ -159,7 +159,7 @@ place that converts.</li>
 <li><strong>The shape is a value.</strong> <code>t.shape()</code> is a <code>[]size</code>, its length the
 rank. Shapes come from files and from arguments, so a shape in the
 type would only move the check to a conversion (Julia's rank in the
-type buys dispatch, which deoxlang does not have). A mismatch panics,
+type buys dispatch, which deox does not have). A mismatch panics,
 as an index out of range does (§2.6), with both shapes and the call
 to write in the message.</li>
 <li><strong>Contiguous and row-major, always.</strong> The elements are a <code>List[T]</code>
@@ -184,7 +184,7 @@ its tasks.</li>
 <p>Operators come from the methods of docs/operators.md, with the shapes
 it fixes: <code>+</code>, <code>-</code>, <code>*</code> and <code>/</code> element by element (<code>*</code> is the
 element-wise product, as in NumPy), unary <code>-</code>, <code>t * k</code>, <code>k * t</code> and
-<code>t / k</code> by a <code>T</code>. The product of matrices is <code>a.matmul(b)</code>: deoxlang
+<code>t / k</code> by a <code>T</code>. The product of matrices is <code>a.matmul(b)</code>: deox
 has no <code>@</code> operator, <code>@</code> begins an attribute, and one more fixed method
 shape for one operator is not worth the token. Each operator allocates
 its result, as any method returning a new value does, and the in-place
@@ -958,9 +958,9 @@ device (open questions).</p>
 <p>Steps 13 to 17 are #744's: device tensors beyond <code>f32</code>, and <code>exp</code>,
 <code>log</code> and the softmax, with their gradients, as kernels. The persona
 page gives them as the reason the machine-learning persona would not
-pick deoxlang yet. The user settled five choices on the issue:</p>
+pick deox yet. The user settled five choices on the issue:</p>
 <ul>
-<li><code>exp</code> and <code>log</code> are one faithful deoxlang implementation, used by the
+<li><code>exp</code> and <code>log</code> are one faithful deox implementation, used by the
 processor's <code>f32</code> kernels as well as the device's, rather than
 correctly rounded <code>f32</code> or the hardware's functions, which are named
 <code>fast_exp</code> and <code>fast_log</code>;</li>
@@ -976,7 +976,7 @@ so does the cross entropy, through the log of the softmax.</li>
 <ol>
 <li>
 <p>**<code>exp</code> and <code>log</code> written once, for the processor and the device.**
-<code>math.exp_f32</code> and <code>math.log_f32</code>, deoxlang functions that use only
+<code>math.exp_f32</code> and <code>math.log_f32</code>, deox functions that use only
 <code>+ - *</code> and integer operations: a range reduction by <code>ln 2</code> in two
 parts, a polynomial, and the exponent put back by its bits. A kernel
 may call them, since a function whose signature holds only a
@@ -1429,7 +1429,7 @@ next gain.</li>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

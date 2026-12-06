@@ -38,7 +38,7 @@
 their <em>Done</em> paragraphs say what was built; step 6, the optional
 SLH-DSA, was built for #562. It is
 written to find out whether ML-KEM (FIPS 203) and ML-DSA (FIPS 204)
-can be written in deoxlang under <code>Secret[T]</code> (docs/secrets.md), so that
+can be written in deox under <code>Secret[T]</code> (docs/secrets.md), so that
 the checker holds them to constant time, and checked against NIST's
 own vectors, as the library's other cryptography is checked against
 published answers (issue #71).</p>
@@ -62,7 +62,7 @@ ML-DSA is in its FIPS module. Rust has the RustCrypto <code>ml-kem</code> and
 <code>ml-dsa</code> crates, and <code>aws-lc-rs</code> binds AWS-LC's. BoringSSL and AWS-LC
 carry their own C; liboqs collects every candidate for experiments.
 Python's <code>cryptography</code> reaches them through OpenSSL.</p>
-<p>A cryptographer looking at deoxlang today finds the classical
+<p>A cryptographer looking at deox today finds the classical
 algorithms and none of these: <code>htdocs/personas.html</code> says so in its
 "Not yet a fit" list.</p>
 <h2 id="where-it-goes"><a href="#where-it-goes">Where it goes</a></h2>
@@ -80,10 +80,10 @@ the clang that turned the reference decoding's mask into a branch).</p>
 the wrong trade. It needs OpenSSL 3.5, which no LTS distribution
 shipped until 2025 and LibreSSL does not have; it makes a program
 that only wants a KEM link libcrypto; and it gives up the one thing
-deoxlang can offer that the others cannot, a constant-time promise
+deox can offer that the others cannot, a constant-time promise
 the compiler checks. OpenSSL remains the reference the tests compare
 with.</p>
-<p>So: <code>std/crypto/mlkem</code> and <code>std/crypto/mldsa</code>, in deoxlang, beside
+<p>So: <code>std/crypto/mlkem</code> and <code>std/crypto/mldsa</code>, in deox, beside
 <code>x25519</code> and <code>ed25519</code>. The hybrid in TLS is OpenSSL's, since <code>tls</code>
 is OpenSSL's; what <code>tls</code> needs is a way to name groups and to say
 which one was used. SLH-DSA came later, as step 6.</p>
@@ -279,7 +279,7 @@ small, fixed algorithm, no checked constant time, and no answer on
 older systems.</li>
 <li><strong>Generate the code</strong> from the reference C or from a verified
 implementation (libcrux's, extracted from F*). It would bring
-proofs, but of the C or Rust it was extracted to, not of deoxlang;
+proofs, but of the C or Rust it was extracted to, not of deox;
 the checker's rules are the proof here, and vectors the rest.</li>
 <li><strong>Kyber and Dilithium as submitted.</strong> The round-3 versions differ
 from the standards in their hashing and their encodings, and
@@ -674,7 +674,7 @@ a <code>@ct_test</code> over the enc it is given, as <code>mlkem</code>'s decaps
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

@@ -80,7 +80,7 @@ hasher, a Shake or an Output ends; the <code>_secret</code> forms feed it and
 read it without the secret ever being public. The public outputs
 leave through one <code>declassify</code>, in <code>public_lane</code>. On arm64&#39;s SHA-3
 instructions the state stays secret, in <code>Simd[Secret[u64], 2]</code>.</p>
-<p>Where the CPU has no SHA3 instructions deoxlang compiles for, the
+<p>Where the CPU has no SHA3 instructions deox compiles for, the
 portable permutation is the only one.</p>
 <h2>Index</h2>
 <ul class="index">
@@ -469,7 +469,7 @@ not known beforehand. Its bytes are unrelated to those of <code>sum</code>.</p>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

@@ -73,7 +73,7 @@ against a simulated network and disk, under a seed; TigerBeetle does
 the same with a virtual clock and storage faults. Both found the bugs
 that matter in a distributed database this way, before users did, at
 the price of putting every source of nondeterminism behind it.</p>
-<p>deoxlang is placed to pay less of that price. Tasks are the runtime's,
+<p>deox is placed to pay less of that price. Tasks are the runtime's,
 not the operating system's, and they switch only where they park or
 yield (§6.1). Safe code cannot race on shared data (§1 goal 1): what
 two tasks share goes through a channel, a <code>sync.Mutex</code> or a
@@ -809,7 +809,7 @@ alone, or removed in favour of <code>DEOX_SCHED</code>.</li>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>

@@ -35,7 +35,7 @@
 <main>
 <h1 id="webassembly-without-jspi-a-design-sketch"><a href="#webassembly-without-jspi-a-design-sketch">WebAssembly without JSPI: a design sketch</a></h1>
 <p>Status: built (issue #83): steps 1 to 4 are done; since #467 CI loads
-the page in WebKitGTK and Safari too (docs/js.md). It finds out whether a deoxlang program can
+the page in WebKitGTK and Safari too (docs/js.md). It finds out whether a deox program can
 run in a page that has no JavaScript Promise Integration (JSPI),
 sleeping and fetching without freezing it, and what that costs.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/83">#83</a>.</p>
@@ -48,7 +48,7 @@ suspends: <code>WebAssembly.Suspending</code> on the import, <code>_start</code>
 <code>WebAssembly.promising</code>. Where JSPI is missing a sleep spins in a loop,
 holding the page for as long as it sleeps, and a fetch returns ENOTSUP.</p>
 <p>The browsers that lack JSPI are not a corner. Safari has been the one
-without it, and every browser on iOS is Safari's engine, so a deoxlang
+without it, and every browser on iOS is Safari's engine, so a deox
 page on an iPhone cannot fetch; nor can older releases of the others, or the
 web views that embed an older engine. The persona page says so: "Not
 yet a fit if you need ... a browser without JSPI."</p>
@@ -76,7 +76,7 @@ callback of it. No JSPI, in any browser.</li>
 <li><strong>Rust</strong> (wasm-bindgen-futures) needs no stack switching: an <code>async</code>
 function is a state machine, and awaiting a <code>JsFuture</code> returns to
 the executor, which the promise wakes. That depends on async in the
-language; deoxlang's tasks have stacks of their own, so it does not
+language; deox's tasks have stacks of their own, so it does not
 carry over.</li>
 <li><strong>Pyodide</strong> uses JSPI where it is for calling async JavaScript from
 synchronous Python, and where it is not, that call is refused.</li>
@@ -86,7 +86,7 @@ it, and the page answers a fetch through shared memory. That needs
 cross-origin isolated (COOP and COEP headers), a demand on whoever
 hosts it.</li>
 </ul>
-<p>Go's is the shape that fits: deoxlang already has a scheduler that
+<p>Go's is the shape that fits: deox already has a scheduler that
 everything parks to, so it can hand the waiting to the page, as Go's
 does, without unwinding anything more than it does now.</p>
 <h2 id="the-idea"><a href="#the-idea">The idea</a></h2>
@@ -323,7 +323,7 @@ separate flag, later, or never. Not needed for this issue.</li>
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="../main.js" defer></script>
