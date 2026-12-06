@@ -16,13 +16,13 @@ fn (f: mut Fixed) read(max: int) -> Result[string, io.Error] {
     if f.pos >= f.data.len() { return Ok("") }
     let mut n = if f.step < max { f.step } else { max }
     if f.pos + n > f.data.len() { n = f.data.len() - f.pos }
-    let out = f.data[f.pos..f.pos + n].copy()
+    let out = f.data[f.pos..f.pos + n]
     f.pos += n
     return Ok(out)
 }
 
 fn fixed(data: string, step: int) -> io.BufReader[Fixed] {
-    return io.buffered(Fixed{ data: data.copy(), pos: 0, step: step })
+    return io.buffered(Fixed{ data: data, pos: 0, step: step })
 }
 
 @test fn headers_ignore_case_and_keep_order() {
@@ -122,8 +122,8 @@ fn (e: Echo) handle(req: Request) -> Response {
     let base = "http://" + addr
     let g = task.group()
     let mut listener = Some(l)
-    let h = Echo{ hits: hits.copy() }
-    g.start(fn() { if let Some(l) = listener.take() { discard serve(l, h.copy()) } })
+    let h = Echo{ hits: hits }
+    g.start(fn() { if let Some(l) = listener.take() { discard serve(l, h) } })
 
     let home = get(base + "/")?
     assert(home.status == 200 && home.body == "hello" && (home.headers.get("content-type") or "?") == "text/plain; charset=utf-8", f"home {home.status} {home.body}")
@@ -315,8 +315,8 @@ fn probe_server(cfg: Server) -> (string, chan int, task.Group)! {
     let addr = l.addr()
     let g = task.group()
     let mut listener = Some(l)
-    let h = Probe{ hits: hits.copy() }
-    g.start(fn() { if let Some(l) = listener.take() { discard cfg.serve(l, h.copy()) } })
+    let h = Probe{ hits: hits }
+    g.start(fn() { if let Some(l) = listener.take() { discard cfg.serve(l, h) } })
     return Ok((addr, hits, g))
 }
 
@@ -510,7 +510,7 @@ fn keeps_talking(addr: string) -> string {
     ] {
         let mut r = fixed(head + text, 3)
         let got = match read_response(&r, false) {
-            Ok(resp) => resp.body.copy()
+            Ok(resp) => resp.body
             Err(e)   => e.message()
         }
         assert(got == want, f"[{text}] gave [{got}], wanted [{want}]")
@@ -520,7 +520,7 @@ fn keeps_talking(addr: string) -> string {
 // A server of one canned reply: it reads a request's head, writes
 // reply as it is, and closes. hold, when not zero, is how long it waits
 // before the reply.
-fn canned(l: net.Listener, reply: own string, hold: time.Duration) {
+fn canned(l: net.Listener, reply: string, hold: time.Duration) {
     loop {
         let conn = l.accept() or return
         let mut r = io.buffered(conn)
@@ -538,8 +538,8 @@ fn fetch_canned(c: Client, reply: string, hold: time.Duration) -> string {
     let l = net.listen("127.0.0.1:0") or return "listen failed"
     let target = "http://" + l.addr() + "/"
     let g = task.group()
-    let text = reply.copy()
-    g.start(fn() { canned(l, text.copy(), hold) })
+    let text = reply
+    g.start(fn() { canned(l, text, hold) })
     return match c.get(target) {
         Ok(resp) => f"{resp.status} {resp.body}"
         Err(e)   => e.message()
@@ -707,7 +707,7 @@ fn answer(addr: string, text: string, wait: time.Duration) -> string {
 }
 
 // serve_ctx on a task, with how it ended.
-fn serve_to_the_end(cfg: own Server, l: own net.Listener, ctx: own context.Context, done: own chan bool) {
+fn serve_to_the_end(cfg: Server, l: own net.Listener, ctx: own context.Context, done: chan bool) {
     done <- match cfg.serve_ctx(l, fn_handler(plain_handler), ctx) {
         Ok(_)  => true
         Err(_) => false
@@ -725,8 +725,8 @@ fn serve_to_the_end(cfg: own Server, l: own net.Listener, ctx: own context.Conte
     let done = chan bool(1)
     let g = task.group()
     let mut listener = Some(l)
-    let (c, d) = (ctx.copy(), done.copy())
-    g.start(fn() { if let Some(l) = listener.take() { serve_to_the_end(cfg.copy(), l, c.copy(), d.copy()) } })
+    let (c, d) = (ctx.copy(), done)
+    g.start(fn() { if let Some(l) = listener.take() { serve_to_the_end(cfg, l, c.copy(), d) } })
     assert(get("http://" + addr + "/x")?.body == "plain /x", "served")
     // An idle connection, and one in the middle of a request.
     let mut idle = net.dial(addr)?
@@ -817,7 +817,7 @@ fn (s: mut Sink) write(data: string) -> Result[(), io.Error] {
         }
     }
     for method in ["GET / HTTP/1.1\r\nX-Injected: yes\r\n\r\nGET", "GE T", "", "GET\t"] {
-        match client().send(Request{ method: method.copy(), url: url.parse(base + "/")?, proto: "HTTP/1.1", headers: headers(), body: "", producer: None }) {
+        match client().send(Request{ method: method, url: url.parse(base + "/")?, proto: "HTTP/1.1", headers: headers(), body: "", producer: None }) {
             Ok(r)  => panic(f"sent method [{method}]: {r.body}")
             Err(e) => assert(strings.starts_with(e.message(), "http: malformed method"), e.message())
         }
@@ -865,7 +865,7 @@ fn (s: mut Sink) write(data: string) -> Result[(), io.Error] {
     write_response(&sink, response(204, ""), false)?
     assert(sink.text == "HTTP/1.1 204 No Content\r\n\r\n", sink.text)
     for (status, why) in [(99, "OK"), (1000, "OK"), (200, "OK\r\nX: y")] {
-        match check_response(Response{ status: status, reason: why.copy(), headers: headers(), body: "", trailers: headers(), taker: None, producer: None }) {
+        match check_response(Response{ status: status, reason: why, headers: headers(), body: "", trailers: headers(), taker: None, producer: None }) {
             Ok(_)  => panic(f"passed status {status} {why}")
             Err(_) => { }
         }
@@ -1006,7 +1006,7 @@ fn (s: mut Scripted) read(max: int) -> Result[string, io.Error] {
     if s.pos >= s.answer.len() { return Ok("") }
     let mut n = s.answer.len() - s.pos
     if n > max { n = max }
-    let out = s.answer[s.pos..s.pos + n].copy()
+    let out = s.answer[s.pos..s.pos + n]
     s.pos += n
     return Ok(out)
 }

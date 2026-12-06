@@ -71,7 +71,7 @@ fn read_on(target: string, ended: sync.AtomicInt) -> Result[int, Fail] {
     with s = task.Scope[Fail].new() {
         s.within(300 * time.millisecond)
         for _ in 0..2 {
-            let t = target.copy()
+            let t = target
             let n = ended.copy()
             s.start(fn() { return read_on(t, n) })
         }
@@ -94,7 +94,7 @@ fn read_on(target: string, ended: sync.AtomicInt) -> Result[int, Fail] {
     let ended = sync.atomic(0)
     let t0 = time.now()
     with s = task.Scope[Fail].new() {
-        let t = target.copy()
+        let t = target
         let n = ended.copy()
         s.start(fn() { return read_on(t, n) })
         s.start(fn() -> Result[int, Fail] {

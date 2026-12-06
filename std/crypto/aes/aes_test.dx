@@ -21,7 +21,7 @@ fn noise(seed: u64, n: int) -> string {
 
 fn must(r: string!) -> string {
     return match r {
-        Ok(s)  => s.copy()
+        Ok(s)  => s
         Err(e) => panic(e.message())
     }
 }
@@ -273,7 +273,7 @@ fn check_cbc(name: string, lines: []string) {
         let end = unhex(endings[i])
         let plain = noise(i as u64, 32 - end.len()) + end
         // CBC by hand: each block XORed with the one before, encrypted.
-        let mut prev = iv.copy()
+        let mut prev = iv
         let mut ct = ""
         for b in 0..2 as int {
             let mut x = ""
