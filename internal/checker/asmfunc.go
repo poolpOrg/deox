@@ -6,6 +6,7 @@ import (
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/token"
+	"github.com/poolpOrg/deox/internal/types"
 )
 
 // A whole function in assembly (docs/asm.md, #963):
@@ -19,6 +20,8 @@ import (
 // symbol and the template and nothing else, so the checker holds the
 // declaration to what it says: the convention, the blocks, the
 // registers it says it changes. It cannot read the instructions.
+// A template names a symbol of the program and a number the build
+// knows through name = sym(f) and name = const(e) (asmFuncArg).
 
 // asmKept are the registers each architecture's C convention says a
 // function keeps: what it must hand back as it found them.
@@ -87,7 +90,7 @@ func (c *Checker) asmFunc(fd *funcDecl) {
 			continue
 		}
 		seen[b.Arch] = true
-		if c.asmFuncBlock(d, b, arch) {
+		if c.asmFuncBlock(fd, b, arch) {
 			noret = append(noret, b.Arch)
 		} else {
 			ret = append(ret, b.Arch)
@@ -112,7 +115,9 @@ func (c *Checker) asmFunc(fd *funcDecl) {
 
 // asmFuncBlock checks one architecture's block of a function in
 // assembly, and reports whether it says options(noreturn).
-func (c *Checker) asmFuncBlock(d *ast.FuncDecl, b *ast.AsmBlock, arch *asmArch) bool {
+func (c *Checker) asmFuncBlock(fd *funcDecl, b *ast.AsmBlock, arch *asmArch) bool {
+	d := fd.decl
+	named := map[string]*ast.AsmItem{}
 	var template []*ast.BasicLit
 	var clobbers []*ast.BasicLit
 	opts := map[string]bool{}
@@ -126,7 +131,22 @@ func (c *Checker) asmFuncBlock(d *ast.FuncDecl, b *ast.AsmBlock, arch *asmArch) 
 			template = append(template, it.Text)
 		case ast.AsmOperand:
 			pastTemplate = true
-			c.errorf(it.At, "a function written in assembly has no operands: nothing around it moves a value in or out, and its parameters are where the convention puts them; name the registers in the template")
+			if it.Reg != nil || it.Class != nil {
+				c.errorf(it.At, "a function written in assembly has no operands: nothing around it moves a value in or out, and its parameters are where the convention puts them; name the registers in the template")
+				continue
+			}
+			text, ok := c.asmFuncArg(fd, it)
+			switch {
+			case it.Name == "":
+				c.errorf(it.At, "this %s has no name, so the template cannot reach it: write x = %s(...) and {x} in the template", it.Dir, it.Dir)
+			case named[it.Name] != nil:
+				c.errorf(it.NameAt, "%s is named twice in this block, here and at line %d", it.Name, named[it.Name].At.Line)
+			default:
+				named[it.Name] = it
+			}
+			if ok {
+				c.info.AsmFuncArgs[it] = text
+			}
 		case ast.AsmClobber:
 			pastTemplate = true
 			if clobbered {
@@ -162,8 +182,14 @@ func (c *Checker) asmFuncBlock(d *ast.FuncDecl, b *ast.AsmBlock, arch *asmArch) 
 	if len(template) == 0 {
 		c.errorf(b.At, "this %s block has no instructions: write them first, as a string, \"ret\"", b.Arch)
 	}
+	used := map[string]bool{}
 	for _, lit := range template {
-		c.asmFuncPlaceholders(lit)
+		c.asmFuncPlaceholders(lit, named, used)
+	}
+	for _, it := range b.Items {
+		if it.Kind == ast.AsmOperand && it.Name != "" && named[it.Name] == it && !used[it.Name] {
+			c.errorf(it.NameAt, "%s is not in the template: write {%s} where the instructions name it, or remove it", it.Name, it.Name)
+		}
 	}
 	if d.Extern == "interrupt" && opts["switches"] {
 		c.errorf(b.At, "options(switches) says a function changes the registers its caller expects kept, and an interrupt entry has no caller: remove it")
@@ -235,10 +261,11 @@ func asmMayChange(arch *asmArch, kept map[string]bool) string {
 	return strings.Join(out, ", ")
 }
 
-// asmFuncPlaceholders refuses a {name} in the template of a function
-// in assembly: it has no operands to name. A placeholder will name a
-// sym or a const, which a later step of #963 builds.
-func (c *Checker) asmFuncPlaceholders(lit *ast.BasicLit) {
+// asmFuncPlaceholders checks the {name}s of a template line of a
+// function in assembly: each is a sym or a const of its block, which
+// the build prints in its place. There are no operands to name, and so
+// no modifier.
+func (c *Checker) asmFuncPlaceholders(lit *ast.BasicLit, named map[string]*ast.AsmItem, used map[string]bool) {
 	text := lit.Lit
 	for i := 0; i < len(text); i++ {
 		switch text[i] {
@@ -252,7 +279,17 @@ func (c *Checker) asmFuncPlaceholders(lit *ast.BasicLit) {
 				c.errorf(lit.At, "this template has a { with no }; write {{ for a brace")
 				return
 			}
-			c.errorf(token.Pos{Line: lit.At.Line, Col: lit.At.Col + i + 1, Offset: lit.At.Offset + i + 1}, "{%s} is a placeholder, and a function written in assembly has no operands to name; it will name a sym or a const, which are not built yet (#963): write the register or the number itself, and {{ for a brace", text[i+1:i+end])
+			name := text[i+1 : i+end]
+			at := token.Pos{Line: lit.At.Line, Col: lit.At.Col + i + 1, Offset: lit.At.Offset + i + 1}
+			switch {
+			case named[name] != nil:
+				used[name] = true
+			case strings.Contains(name, ":") && named[name[:strings.Index(name, ":")]] != nil:
+				used[name[:strings.Index(name, ":")]] = true
+				c.errorf(at, "{%s} has a modifier, which picks the width of a register, and %s is a %s: write {%s}", name, name[:strings.Index(name, ":")], named[name[:strings.Index(name, ":")]].Dir, name[:strings.Index(name, ":")])
+			default:
+				c.errorf(at, "{%s} names nothing in this block: a function written in assembly has no operands, and a placeholder is a symbol, %s = sym(f), or a constant, %s = const(n); write the register or the number itself, and {{ for a brace", name, asmArgName(name), asmArgName(name))
+			}
 			i += end
 		case '}':
 			if i+1 < len(text) && text[i+1] == '}' {
@@ -263,4 +300,126 @@ func (c *Checker) asmFuncPlaceholders(lit *ast.BasicLit) {
 			return
 		}
 	}
+}
+
+// asmArgName is name as a message can write it before " = sym(f)": the
+// name itself when it is one, and x otherwise.
+func asmArgName(name string) string {
+	if name == "" {
+		return "x"
+	}
+	for i := 0; i < len(name); i++ {
+		b := name[i]
+		if !(b == '_' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || i > 0 && b >= '0' && b <= '9') {
+			return "x"
+		}
+	}
+	return name
+}
+
+// asmFuncArg checks a sym or a const of a function in assembly, and
+// returns what the build prints for it: the C symbol, or the number.
+func (c *Checker) asmFuncArg(fd *funcDecl, it *ast.AsmItem) (string, bool) {
+	if it.Dir == "const" {
+		return c.asmFuncConst(fd, it)
+	}
+	// sym: a name the assembler can see. A deox function is otherwise a
+	// static C function under a name of the compiler's making, with a
+	// suffix per instance.
+	scope := fd.scope
+	var obj types.Object
+	what := ""
+	switch x := unparenExpr(it.X).(type) {
+	case *ast.Ident:
+		obj, what = scope.Lookup(x.Name), x.Name
+		if obj != nil {
+			c.info.Uses[x] = obj
+		}
+	case *ast.SelectorExpr:
+		if id, ok := x.X.(*ast.Ident); ok {
+			if pn, ok := scope.Lookup(id.Name).(*types.PkgName); ok && pn.Pkg != nil && pn.Pkg.Scope != nil {
+				obj, what = pn.Pkg.Scope.LookupLocal(x.Sel), id.Name+"."+x.Sel
+				if obj != nil && !isExported(obj) {
+					c.errorf(x.At, "package %s has no exported %s", pn.Pkg.Name, x.Sel)
+					return "", false
+				}
+			}
+		}
+	}
+	if what == "" {
+		c.errorf(it.X.Pos(), "sym takes the name of a function or of a package-level value: handler = sym(on_timer)")
+		return "", false
+	}
+	switch o := obj.(type) {
+	case nil:
+		c.errorf(it.X.Pos(), "undefined: %s", what)
+	case *types.Func:
+		if o.Decl == nil || o.Builtin {
+			break
+		}
+		if name, ok := AttrString(o.Decl.Attrs, "export"); ok && hasAttr(o.Decl.Attrs, "export") {
+			return name, true
+		}
+		if (o.Extern == "c" || o.Extern == "interrupt") && o.Decl.Receiver == nil && o.Decl.Owner == nil {
+			return o.Name(), true // C's name for it, or its own label
+		}
+		c.errorf(it.X.Pos(), "%s has no symbol the assembler can see: a deox function is compiled under a name of the compiler's making. Give it one with @export(%q), which also holds it to C's representation, and sym names that", what, o.Name())
+		return "", false
+	case *types.Var:
+		if vd, _ := c.valueDeclOf(o); vd != nil {
+			if name, ok := AttrString(vd.decl.Attrs, "export"); ok && hasAttr(vd.decl.Attrs, "export") {
+				return name, true
+			}
+			c.errorf(it.X.Pos(), "%s has no symbol the assembler can see: give the value one with @export(%q), and sym names that", what, o.Name())
+			return "", false
+		}
+	}
+	if obj != nil {
+		c.errorf(it.X.Pos(), "%s is not a function or a package-level value, and sym names a symbol of the program", what)
+	}
+	return "", false
+}
+
+// asmFuncConst is the number a const of a function in assembly prints:
+// an integer constant expression, or a const of a package.
+func (c *Checker) asmFuncConst(fd *funcDecl, it *ast.AsmItem) (string, bool) {
+	before := len(c.errors)
+	if v, st := c.fold(it.X, false, types.Typ[types.I64]); st == folded {
+		return v.i.String(), true
+	} else if len(c.errors) > before {
+		return "", false
+	}
+	why := "const takes an integer the build knows: a number, an expression of numbers, or a const of a package, n = const(PAGE_SIZE)"
+	v := c.lengthVar(unparenExpr(it.X), fd.scope)
+	if v == nil {
+		c.errorf(it.X.Pos(), "%s", why)
+		return "", false
+	}
+	if id, ok := unparenExpr(it.X).(*ast.Ident); ok {
+		c.info.Uses[id] = v
+	}
+	vd, p := c.valueDeclOf(v)
+	c.ensureValue(p, vd)
+	if len(c.errors) > before {
+		return "", false
+	}
+	k, ok := intKindOf(v.Type)
+	if !ok {
+		c.errorf(it.X.Pos(), "%s is a %s, and a const in assembly is an integer", v.Name(), v.Type)
+		return "", false
+	}
+	var busy string
+	val, err := c.lengthEvaluator(&busy).global(v)
+	switch {
+	case busy != "":
+		c.errorf(it.X.Pos(), "%s cannot be computed here: its value calls %s, which is being checked", v.Name(), busy)
+	case len(c.errors) > before:
+	case err != nil:
+		c.errorf(it.X.Pos(), "%s cannot be computed: %s%s", v.Name(), err.Msg, err.chain())
+	case val == nil:
+		c.errorf(it.X.Pos(), "%s", why)
+	default:
+		return k.toBig(val).String(), true
+	}
+	return "", false
 }
