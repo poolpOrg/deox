@@ -32,20 +32,20 @@ fn (s: Site) handle(req: http.Request) -> http.Response {
     return http.response(404, "no such page")
 }
 
-fn serve_site(l: own net.Listener, site: own Site, cfg: own Server, ctx: own context.Context, over: own chan ()) {
+fn serve_site(l: own net.Listener, site: Site, cfg: Server, ctx: own context.Context, over: chan ()) {
     discard cfg.serve_ctx(l, site, ctx)
     over <- ()
 }
 
 // Runs serve_site as a task of g.
-fn start_site(g: task.Group, l: own net.Listener, site: own Site, cfg: own Server, ctx: own context.Context, over: own chan ()) {
+fn start_site(g: task.Group, l: own net.Listener, site: Site, cfg: Server, ctx: own context.Context, over: chan ()) {
     let mut listener = Some(l)
-    g.start(fn() { if let Some(l) = listener.take() { serve_site(l, site.copy(), cfg.copy(), ctx.copy(), over.copy()) } })
+    g.start(fn() { if let Some(l) = listener.take() { serve_site(l, site, cfg, ctx.copy(), over) } })
 }
 
 // Runs fetch_into as a task of g.
-fn start_fetch(g: task.Group, cc: own ClientConn, target: own string, out: own chan string) {
-    g.start(fn() { fetch_into(cc.copy(), target.copy(), "", out.copy()) })
+fn start_fetch(g: task.Group, cc: own ClientConn, target: string, out: chan string) {
+    g.start(fn() { fetch_into(cc.copy(), target, "", out) })
 }
 
 fn never() -> chan () {
@@ -57,9 +57,9 @@ fn fetch(cc: ClientConn, method: string, target: string, body: string) -> http.R
     return cc.send(req, never())
 }
 
-fn fetch_into(cc: own ClientConn, target: own string, body: own string, out: own chan string) {
+fn fetch_into(cc: own ClientConn, target: string, body: string, out: chan string) {
     out <- match fetch(cc, "POST", target, body) {
-        Ok(resp) => resp.body.copy()
+        Ok(resp) => resp.body
         Err(e)   => e.message()
     }
 }
@@ -74,7 +74,7 @@ fn fetch_into(cc: own ClientConn, target: own string, body: own string, out: own
     let mut cfg = server()
     cfg.http.limits.max_body = 4 << 20
     let g = task.group()
-    start_site(g, l, site.copy(), cfg, ctx.copy(), over.copy())
+    start_site(g, l, site, cfg, ctx.copy(), over)
 
     let cc = connect(net.dial(addr) or panic("dial"), client())
     let home = fetch(cc, "GET", base + "/echo", "")?
@@ -102,14 +102,14 @@ fn fetch_into(cc: own ClientConn, target: own string, body: own string, out: own
     // Twenty requests at once, on the one connection: all of them reach
     // their handler before any is answered.
     let answers = chan string(64)
-    for _ in 0..20 { start_fetch(g, cc.copy(), base + "/gate", answers.copy()) }
+    for _ in 0..20 { start_fetch(g, cc.copy(), base + "/gate", answers) }
     for _ in 0..20 { discard <-site.arrived }
     // Others pass meanwhile, and a caller that gives up frees its place.
     assert(fetch(cc, "GET", base + "/echo", "")?.body == "GET HTTP/2 - []", "a request served while twenty wait")
     let stop = chan ()(1)
     let gave_up = chan string(1)
-    let (gc, gate, gs, gout) = (cc.copy(), base + "/gate", stop.copy(), gave_up.copy())
-    g.start(fn() { give_up(gc.copy(), gate.copy(), gs.copy(), gout.copy()) })
+    let (gc, gate, gs, gout) = (cc.copy(), base + "/gate", stop, gave_up)
+    g.start(fn() { give_up(gc.copy(), gate, gs, gout) })
     discard <-site.arrived
     stop <- ()
     assert((<-gave_up or "?") == "http: cancelled", "a call that is stopped")
@@ -127,9 +127,9 @@ fn fetch_into(cc: own ClientConn, target: own string, body: own string, out: own
     let nl = net.listen("127.0.0.1:0") or panic("listen")
     let naddr = nl.addr()
     let nsite = Site{ arrived: chan int(64), release: chan ()() }
-    start_site(g, nl, nsite.copy(), narrow, ctx.copy(), chan ()(1))
+    start_site(g, nl, nsite, narrow, ctx.copy(), chan ()(1))
     let nc = connect(net.dial(naddr) or panic("dial"), client())
-    for _ in 0..8 { start_fetch(g, nc.copy(), "http://" + naddr + "/gate", answers.copy()) }
+    for _ in 0..8 { start_fetch(g, nc.copy(), "http://" + naddr + "/gate", answers) }
     for _ in 0..3 { discard <-nsite.arrived }
     select {
         <-nsite.arrived => {
@@ -152,10 +152,10 @@ fn fetch_into(cc: own ClientConn, target: own string, body: own string, out: own
     return Ok
 }
 
-fn give_up(cc: own ClientConn, target: own string, stop: own chan (), out: own chan string) {
+fn give_up(cc: own ClientConn, target: string, stop: chan (), out: chan string) {
     let req = http.client().outgoing(http.request("GET", target, "") or return) or return
     out <- match cc.send(req, stop) {
-        Ok(resp) => resp.body.copy()
+        Ok(resp) => resp.body
         Err(e)   => e.message()
     }
 }
@@ -168,9 +168,9 @@ fn give_up(cc: own ClientConn, target: own string, stop: own chan (), out: own c
     let over = chan ()(1)
     let cc = connect(net.dial(l.addr()) or panic("dial"), client())
     let g = task.group()
-    start_site(g, l, site.copy(), server(), ctx.copy(), over.copy())
+    start_site(g, l, site, server(), ctx.copy(), over)
     let answers = chan string(4)
-    start_fetch(g, cc.copy(), base + "/gate", answers.copy())
+    start_fetch(g, cc.copy(), base + "/gate", answers)
     discard <-site.arrived
     // The server stops with a request in progress: the request is
     // answered, the connection takes no new one, and serve returns once
@@ -199,7 +199,7 @@ fn give_up(cc: own ClientConn, target: own string, stop: own chan (), out: own c
     return Ok
 }
 
-fn serve_h1(l: own net.Listener, site: own Site) {
+fn serve_h1(l: own net.Listener, site: Site) {
     discard http.serve(l, site)
 }
 
@@ -242,7 +242,7 @@ fn serve_h1(l: own net.Listener, site: own Site) {
 }
 
 // Sends n requests of its own over the shared connection.
-fn hammer(cc: own ClientConn, base: own string, who: int, n: int, wg: own sync.WaitGroup, bad: own sync.AtomicInt) {
+fn hammer(cc: own ClientConn, base: string, who: int, n: int, wg: own sync.WaitGroup, bad: own sync.AtomicInt) {
     for i in 0..n {
         let body = f"{who}-{i}-" + strings.repeat("z", ((who * 37 + i * 101) % 3000) as int)
         match fetch(cc, "POST", base + "/echo", body) {
@@ -267,7 +267,7 @@ fn hammer(cc: own ClientConn, base: own string, who: int, n: int, wg: own sync.W
     wg.add(16)
     for who in 0..16 {
         let (c, base, w, b) = (cc.copy(), "http://" + addr, wg.copy(), bad.copy())
-        g.start(fn() { hammer(c.copy(), base.copy(), who, 50, w.copy(), b.copy()) })
+        g.start(fn() { hammer(c.copy(), base, who, 50, w.copy(), b.copy()) })
     }
     wg.wait()
     assert(bad.load() == 0, f"{bad.load()} of 800 requests came back wrong")

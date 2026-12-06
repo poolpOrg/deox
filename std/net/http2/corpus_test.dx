@@ -19,7 +19,7 @@ fn case_headers(c: json.Value) -> List[Field] {
         let one = headers.at(i) or break
         match one {
             Object(members) => {
-                for (name, value) in members { out.push(Field{ name: name.copy(), value: (value.as_string() or "").copy(), sensitive: false }) }
+                for (name, value) in members { out.push(Field{ name: name, value: (value.as_string() or ""), sensitive: false }) }
             }
             _               => { }
         }

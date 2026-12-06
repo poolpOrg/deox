@@ -11,7 +11,7 @@ fn (h: Hello) handle(req: http.Request) -> http.Response {
     return http.response(200, "hello")
 }
 
-fn serve_hello(l: own net.Listener, cfg: own Server) {
+fn serve_hello(l: own net.Listener, cfg: Server) {
     discard cfg.serve(l, Hello{})
 }
 
@@ -24,7 +24,7 @@ fn hello_with(min_ping: time.Duration) -> (ClientConn, string, task.Group) {
     cfg.limits.min_ping_interval = min_ping
     let g = task.group()
     let mut listener = Some(l)
-    g.start(fn() { if let Some(l) = listener.take() { serve_hello(l, cfg.copy()) } })
+    g.start(fn() { if let Some(l) = listener.take() { serve_hello(l, cfg) } })
     let conn = net.dial(addr) or panic("dial")
     return (connect(conn, client()), f"http://{addr}", g)
 }

@@ -13,13 +13,13 @@ fn (t: mut Trickle) read(max: int) -> Result[string, io.Error] {
     if t.pos >= t.data.len() { return Ok("") }
     let mut n = if t.step < max { t.step } else { max }
     if t.pos + n > t.data.len() { n = t.data.len() - t.pos }
-    let out = t.data[t.pos..t.pos + n].copy()
+    let out = t.data[t.pos..t.pos + n]
     t.pos += n
     return Ok(out)
 }
 
 fn trickle(data: string, step: int) -> io.BufReader[Trickle] {
-    return io.buffered(Trickle{ data: data.copy(), pos: 0, step: step })
+    return io.buffered(Trickle{ data: data, pos: 0, step: step })
 }
 
 // The body after head, read in pieces of at most piece bytes, each
@@ -156,7 +156,7 @@ fn (e: mut Endless) read(max: int) -> Result[string, io.Error] {
         let tail = "0\r\n\r\n"
         if e.pos >= tail.len() { return Ok("") }
         let n = if tail.len() - e.pos < max { tail.len() - e.pos } else { max }
-        let out = tail[e.pos..e.pos + n].copy()
+        let out = tail[e.pos..e.pos + n]
         e.pos += n
         return Ok(out)
     }
@@ -166,16 +166,16 @@ fn (e: mut Endless) read(max: int) -> Result[string, io.Error] {
     let mut out = ""
     if e.pos < 8 {
         let n = if 8 - e.pos < max { 8 - e.pos } else { max }
-        out = size_line[e.pos..e.pos + n].copy()
+        out = size_line[e.pos..e.pos + n]
     } else if e.pos < 8 + 1048576 {
         let left = 8 + 1048576 - e.pos
         let mut n = if left < max { left } else { max }
         if n > e.data.len() { n = e.data.len() }
-        out = e.data[..n].copy()
+        out = e.data[..n]
     } else {
         let at = e.pos - 8 - 1048576
         let n = if 2 - at < max { 2 - at } else { max }
-        out = "\r\n"[at..at + n].copy()
+        out = "\r\n"[at..at + n]
     }
     e.pos += out.len()
     if e.pos == whole {
@@ -211,8 +211,8 @@ struct MultiHead {
 fn (m: mut MultiHead) read(max: int) -> Result[string, io.Error] {
     if m.head.len() > 0 {
         let n = if m.head.len() < max { m.head.len() } else { max }
-        let out = m.head[..n].copy()
-        m.head = m.head[n..].copy()
+        let out = m.head[..n]
+        m.head = m.head[n..]
         return Ok(out)
     }
     return m.body.read(max)

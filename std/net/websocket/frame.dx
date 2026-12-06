@@ -215,7 +215,7 @@ fn parse_close(payload: string) -> (int, string)! {
     if payload.len() == 1 { return Err(Protocol(what: "close frame of one byte")) }
     let code = binary.u16_be(payload, 0) as int
     if !receivable(code) { return Err(Protocol(what: f"close code {code}")) }
-    let reason = payload[2..].copy()
+    let reason = payload[2..]
     if !valid_utf8(reason) { return Err(InvalidUtf8) }
     return Ok((code, reason))
 }
