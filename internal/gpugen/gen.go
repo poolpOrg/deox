@@ -178,7 +178,7 @@ func (g *gen) scalar(t types.Type) (id uint32, bits int, signed bool) {
 			g.f32 = g.m.floatT(32)
 		}
 		return g.f32, 32, true
-	case types.F64:
+	case types.F64, types.Float:
 		g.out.Floats, g.out.Float64 = true, true
 		if g.f64 == 0 {
 			inst(&g.m.caps, opCapability, capFloat64)
@@ -201,7 +201,7 @@ func gpuAtomic(fn *types.Func) bool {
 
 func isFloat(t types.Type) bool {
 	b, ok := types.Underlying(t).(*types.Basic)
-	return ok && (b.Kind == types.F32 || b.Kind == types.F64)
+	return ok && (b.Kind == types.F32 || b.IsDouble())
 }
 
 // exact emits a float operation that SPIR-V's NoContraction keeps

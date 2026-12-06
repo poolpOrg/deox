@@ -39,7 +39,7 @@ func floatKindOf(t types.Type) (int, bool) {
 	switch b.Kind {
 	case types.F32:
 		return 32, true
-	case types.F64:
+	case types.F64, types.Float:
 		return 64, true
 	}
 	return 0, false

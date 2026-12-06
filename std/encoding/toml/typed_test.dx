@@ -56,7 +56,7 @@ test = false
 @test fn a_cargo_manifest_is_read_into_structs() -> ()! {
     let c = decode[Cargo](cargo_toml)?
     assert(c.package.name == "deox-tool" && c.package.version == "0.3.1", "the package")
-    assert((c.package.edition.copy() or "") == "2021" && (c.package.rust_version.copy() or "") == "1.74", "an Option and a tagged key")
+    assert((c.package.edition or "") == "2021" && (c.package.rust_version or "") == "1.74", "an Option and a tagged key")
     assert(c.package.authors.len() == 2 && (c.package.authors.get(1) or "") == "Bo", "a List[string]")
     let toml_dep = match c.dependencies.get("toml") {
         Some(x) => x.as_string() or ""

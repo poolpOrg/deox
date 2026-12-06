@@ -51,18 +51,18 @@ jobs:
     let w = decode[Workflow](workflow)?
     assert(w.name == "ci" && w.path.is_none(), "the name, and a field the tag leaves out")
     let branches = match w.on.get("push") {
-        Some(p) => p.copy()
+        Some(p) => p
         None    => panic("no push")
     }
     assert(show(branches) == "{\"branches\": [\"main\"]}", "on is the string key on")
     let test = match w.jobs.get("test") {
-        Some(t) => t.copy()
+        Some(t) => t
         None    => panic("no test job")
     }
     let job = from_value[Job](test)?
     assert(job.runs_on == "ubuntu-latest" && (job.timeout or 0) == 30 && job.steps.len() == 2, "a tagged key, an Option and a List of structs")
     let second = job.steps.get(1) or panic("no second step")
-    assert((second.run.copy() or "") == "go build ./...\ngo test ./...\n" && second.uses.is_none() && second.with.is_null(), "an Option absent, and a Value that is null")
+    assert((second.run or "") == "go build ./...\ngo test ./...\n" && second.uses.is_none() && second.with.is_null(), "an Option absent, and a Value that is null")
     return Ok
 }
 

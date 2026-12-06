@@ -188,7 +188,7 @@ func (g *Gen) constValue(val *checker.Value, t types.Type) *constVal {
 		if u.Kind == types.String {
 			return &constVal{kind: constString, s: val.S}
 		}
-		if u.Kind == types.F32 || u.Kind == types.F64 {
+		if u.Kind == types.F32 || u.IsDouble() {
 			return &constVal{kind: constFloat, f: cFloatValue(math.Float64frombits(val.Bits))}
 		}
 		bits, signed, ok := intLimits(u)
@@ -379,7 +379,7 @@ func (g *Gen) constExpr(e ast.Expr, want types.Type) *constVal {
 		// Folded by the checker in the type it took (SPEC §4.2).
 		if b, ok := want.(*types.Basic); ok {
 			if f.IsFloat {
-				if b.Kind == types.F32 || b.Kind == types.F64 {
+				if b.Kind == types.F32 || b.IsDouble() {
 					return &constVal{kind: constFloat, f: cFloat(f.Float)}
 				}
 				return nil
@@ -589,7 +589,7 @@ func (g *Gen) constLit(x *ast.BasicLit, want types.Type) *constVal {
 		if !ok {
 			return nil
 		}
-		if b.Kind == types.F32 || b.Kind == types.F64 {
+		if b.Kind == types.F32 || b.IsDouble() {
 			return &constVal{kind: constFloat, f: n.String() + ".0"}
 		}
 		if b.Kind == types.Rune {
@@ -597,7 +597,7 @@ func (g *Gen) constLit(x *ast.BasicLit, want types.Type) *constVal {
 		}
 		return constInteger(n, b)
 	case token.FLOAT:
-		if b.Kind != types.F32 && b.Kind != types.F64 {
+		if b.Kind != types.F32 && !b.IsDouble() {
 			return nil
 		}
 		return &constVal{kind: constFloat, f: strings.ReplaceAll(x.Lit, "_", "")}
@@ -665,7 +665,7 @@ func (g *Gen) constUnary(x *ast.UnaryExpr, want types.Type) *constVal {
 	if x.Op != token.SUB && x.Op != token.TILDE {
 		return nil
 	}
-	if b.Kind == types.F32 || b.Kind == types.F64 {
+	if b.Kind == types.F32 || b.IsDouble() {
 		v := g.constExpr(x.X, want)
 		if v == nil || v.kind != constFloat || x.Op != token.SUB {
 			return nil
@@ -804,7 +804,7 @@ func (g *Gen) constConversion(ci *checker.CallInfo, want types.Type) *constVal {
 		return v
 	case v.kind != constInt || at.Kind == types.Rune || b.Kind == types.Rune:
 		return nil
-	case b.Kind == types.F32 || b.Kind == types.F64:
+	case b.Kind == types.F32 || b.IsDouble():
 		return &constVal{kind: constFloat, f: v.i.String() + ".0"}
 	}
 	return constInteger(v.i, b)

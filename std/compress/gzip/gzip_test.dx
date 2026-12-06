@@ -184,13 +184,13 @@ fn (t: mut Trickle) read(max: int) -> Result[string, io.Error] {
     if t.pos >= t.data.len() { return Ok("") }
     let mut n = if max < t.step { max } else { t.step }
     if t.pos + n > t.data.len() { n = t.data.len() - t.pos }
-    let out = t.data[t.pos..t.pos + n].copy()
+    let out = t.data[t.pos..t.pos + n]
     t.pos += n
     return Ok(out)
 }
 
 fn through_reader(file: string, step: int, ask: int) -> string! {
-    let mut r = reader(Trickle{ data: file.copy(), pos: 0, step: step })
+    let mut r = reader(Trickle{ data: file, pos: 0, step: step })
     let mut sb = ""
     loop {
         let piece = r.read_some(ask)?
@@ -208,7 +208,7 @@ fn through_reader(file: string, step: int, ask: int) -> string! {
     assert(through_reader(file, 4096, 7)? == text[..text.len()], "seven bytes asked at a time")
     assert(through_reader(file, 1000000, 1000000)? == text, "all at once")
     assert(through_reader(compress("", 6), 3, 10)? == "", "an empty file")
-    let mut z = reader(Trickle{ data: file.copy(), pos: 0, step: 4096 })
+    let mut z = reader(Trickle{ data: file, pos: 0, step: 4096 })
     assert(z.read_some(0)? == "" && z.src.pos == 0, "a read of nothing does not touch the source")
     assert(z.read_some(5)? == text[..5] && z.read_some(0)? == "" && z.read_some(5)? == text[5..10], "nor lose a byte")
     let stored = compress(noise(8, 200000), 0)
@@ -219,7 +219,7 @@ fn through_reader(file: string, step: int, ask: int) -> string! {
     let mut r = reader(Trickle{ data: unhex(every_field), pos: 0, step: 1000 })
     assert(r.read_some(5)? == "hello" && r.header().name == "hello.txt", "the header is there once a read returns")
     // The Reader is an io.Reader: read_all and line reading work on it.
-    let mut plain = reader(Trickle{ data: file.copy(), pos: 0, step: 5000 })
+    let mut plain = reader(Trickle{ data: file, pos: 0, step: 5000 })
     assert(io.read_all(&plain)? == text, "io.read_all")
     let mut lines = io.buffered(reader(Trickle{ data: compress("one\ntwo\nthree", 6), pos: 0, step: 4 }))
     assert((lines.read_line()? or "") == "one" && (lines.read_line()? or "") == "two" && (lines.read_line()? or "") == "three", "lines through a BufReader")
@@ -322,7 +322,7 @@ fn through_reader(file: string, step: int, ask: int) -> string! {
     // Half a file, read through io.Reader: the error says what ended,
     // where an errno could only say that something failed.
     let file = compress(prose(3, 50000), 6)
-    let mut r = reader(Trickle{ data: file[..file.len() / 2].copy(), pos: 0, step: 4096 })
+    let mut r = reader(Trickle{ data: file[..file.len() / 2], pos: 0, step: 4096 })
     match io.read_all(&r) {
         Err(Data(why)) => {
             assert(strings.starts_with(why, "gzip: ") && strings.contains(why, "ends early"), why)

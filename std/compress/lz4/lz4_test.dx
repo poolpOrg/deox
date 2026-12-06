@@ -105,8 +105,8 @@ fn inputs() -> List[string] {
     // Text with repeats nearer and farther than the 64 KiB a match
     // reaches.
     out.push(strings.repeat(prose(8, 40000) + noise(4, 3000), 5))
-    out.push(prose(10, 65537)[..65537].copy())
-    out.push(prose(11, 65537)[..65535].copy())
+    out.push(prose(10, 65537)[..65537])
+    out.push(prose(11, 65537)[..65535])
     return out
 }
 
@@ -142,7 +142,7 @@ fn (s: mut Src) read(max: int) -> Result[string, io.Error] {
     let mut n = s.data.len() - s.pos
     if n > max { n = max }
     if n > s.step { n = s.step }
-    let out = s.data[s.pos..s.pos + n].copy()
+    let out = s.data[s.pos..s.pos + n]
     s.pos += n
     return Ok(out)
 }
@@ -173,7 +173,7 @@ fn read_all(r: mut Reader[Src]) -> string! {
     small.block_size = 4
     let packed = compress_with(text, small) + unhex(by_lz4_linked) + compress("")
     for step in [1, 13, 4096, 1 << 30] {
-        let mut r = reader(Src{ data: packed.copy(), pos: 0, step: step as int })
+        let mut r = reader(Src{ data: packed, pos: 0, step: step as int })
         assert(read_all(&r)? == text + strings.repeat(prose(3, 500), 300), f"in steps of {step}")
         assert(r.read_some(10)? == "", "the end stays the end")
     }
@@ -182,7 +182,7 @@ fn read_all(r: mut Reader[Src]) -> string! {
     assert(r.read_some(0)? == "", "a read of nothing")
     // A frame cut after its first block still gives that block.
     let first = compress_with(text, small)
-    let mut cut = reader(Src{ data: first[..first.len() * 2 / 3].copy(), pos: 0, step: 1 << 30 })
+    let mut cut = reader(Src{ data: first[..first.len() * 2 / 3], pos: 0, step: 1 << 30 })
     let mut got: int = 0
     let mut failed = false
     loop {
@@ -218,17 +218,17 @@ fn read_all(r: mut Reader[Src]) -> string! {
     w.flush()?
     w.close()?
     w.write("ignored")?
-    let packed = w.sink().sb.copy()
+    let packed = w.sink().sb
     assert(decompress(packed)? == text, "what a Writer wrote")
     assert(packed.len() < text.len() * 2 / 3, "and it shrank")
     let mut f = writer(Mem{ sb: "" })
     f.write("first")?
     f.flush()?
-    let mut r = reader(Src{ data: f.sink().sb.copy(), pos: 0, step: 1 << 30 })
+    let mut r = reader(Src{ data: f.sink().sb, pos: 0, step: 1 << 30 })
     assert(r.read_some(100)? == "first", "after a flush")
     let mut e = writer(Mem{ sb: "" })
     e.close()?
-    assert(decompress(e.sink().sb.copy())? == "", "nothing written")
+    assert(decompress(e.sink().sb)? == "", "nothing written")
     return Ok
 }
 

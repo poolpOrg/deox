@@ -72,8 +72,8 @@ pub fn (m: mut Mapping) insert(key: string, v: own Value) {
         }
         None    => { }
     }
-    m.index.insert(key.copy(), m.names.len())
-    m.names.push(key.copy())
+    m.index.insert(key, m.names.len())
+    m.names.push(key)
     m.vals.push(v)
     m.lines.push(0)
 }
@@ -90,7 +90,7 @@ pub fn (m: Mapping) get(key: string) -> borrow Value? {
 pub fn (m: Mapping) len() -> int => m.names.len()
 
 /// The keys, in order.
-pub fn (m: Mapping) keys() -> List[string] => m.names.copy()
+pub fn (m: Mapping) keys() -> List[string] => m.names
 
 /// The line of the document that key is on, from 1; 0 when the mapping
 /// was not parsed or has no such key.
@@ -156,7 +156,7 @@ pub fn (v: Value) len() -> int {
 /// included.
 pub fn (v: Value) as_string() -> string? {
     return match v {
-        String(s) => Some(s.copy())
+        String(s) => Some(s)
         _         => None
     }
 }
@@ -291,7 +291,7 @@ fn place(s: string, at: int) -> (int, int) {
 
 fn syntax(s: string, at: int, msg: string) -> Error {
     let (line, col) = place(s, at)
-    return Syntax(line: line, column: col, at: at, msg: msg.copy())
+    return Syntax(line: line, column: col, at: at, msg: msg)
 }
 
 fn (sc: Scanner) peek(n: int) -> u8 {
@@ -329,7 +329,7 @@ fn (sc: Scanner) failed() -> bool => sc.err.is_some()
 
 fn (sc: mut Scanner) add(kind: int, text: string, style: u8, at: int, line: int, column: int) {
     sc.fresh = false
-    sc.toks.push(Tok{ kind: kind, text: text.copy(), style: style, line: line + 1, column: column + 1, at: at })
+    sc.toks.push(Tok{ kind: kind, text: text, style: style, line: line + 1, column: column + 1, at: at })
 }
 
 fn (sc: mut Scanner) add_here(kind: int) => sc.add(kind, "", 0, sc.pos, sc.line, sc.column)
@@ -416,7 +416,7 @@ fn (sc: mut Scanner) save_key() {
 fn (sc: mut Scanner) stale_keys() {
     let mut i: int = 0
     while i < sc.keys.len() {
-        let k = sc.keys[i].copy()
+        let k = sc.keys[i]
         // In a flow collection a key may end on a later line than it
         // starts; in a block, on the same one.
         let in_map = k.level > 0 && (sc.flows.get(k.level - 1) or false)
@@ -586,7 +586,7 @@ fn (sc: mut Scanner) next_token() {
 fn (sc: mut Scanner) value() {
     match sc.key_here() {
         Some(i) => {
-            let k = sc.keys[i].copy()
+            let k = sc.keys[i]
             discard sc.keys.remove(i)
             if sc.flow == 0 && k.tabbed { return sc.fail(k.at, "a tab before a key that starts its line: YAML indents with spaces") }
             sc.insert(k.token, t_key, k.at, k.line, k.column)
@@ -612,7 +612,7 @@ fn (sc: mut Scanner) directive() {
     sc.forward(1)
     let from = sc.pos
     while !is_blank(sc.peek(0)) { sc.forward(1) }
-    let name = sc.s[from..sc.pos].copy()
+    let name = sc.s[from..sc.pos]
     if name != "YAML" {
         if name == "TAG" { return sc.fail(at, "a %TAG directive is not supported: write tags as !! and a core schema name") }
         return sc.fail(at, f"the directive %{name} is not supported: %YAML is the only one")
@@ -620,7 +620,7 @@ fn (sc: mut Scanner) directive() {
     while sc.peek(0) == ' ' || sc.peek(0) == '\t' { sc.forward(1) }
     let vfrom = sc.pos
     while !is_blank(sc.peek(0)) { sc.forward(1) }
-    let version = sc.s[vfrom..sc.pos].copy()
+    let version = sc.s[vfrom..sc.pos]
     if !strings.starts_with(version, "1.") || version.len() < 3 || !all_digits(version, 2, 10) { return sc.fail(vfrom, f"%YAML {version}: the version is 1.x, read as 1.2") }
     while sc.peek(0) == ' ' || sc.peek(0) == '\t' { sc.forward(1) }
     if sc.peek(0) == '#' {
@@ -652,9 +652,9 @@ fn (sc: mut Scanner) tag() {
     let (line, column) = (sc.line, sc.column)
     let from = sc.pos
     while !is_blank(sc.peek(0)) && !(sc.flow > 0 && is_flow_indicator(sc.peek(0))) { sc.forward(1) }
-    let tag = sc.s[from..sc.pos].copy()
+    let tag = sc.s[from..sc.pos]
     if strings.starts_with(tag, "!!") {
-        let name = tag[2..].copy()
+        let name = tag[2..]
         for c in core_tags {
             if name == c {
                 sc.add(t_tag, name, 0, at, line, column)
@@ -971,10 +971,10 @@ fn (sc: mut Scanner) plain() {
 
 // The whole text as tokens, or the first error.
 fn scan(s: string) -> List[Tok]! {
-    let mut sc = Scanner{ s: s.copy(), pos: 0, line: 0, column: 0, flow: 0, indent: -1, indents: [int][], allow_key: true, keys: [SimpleKey][], toks: [Tok][], json_like: false, lead: 0, tab_lead: false, fresh: true, flows: [bool][], err: None }
+    let mut sc = Scanner{ s: s, pos: 0, line: 0, column: 0, flow: 0, indent: -1, indents: [int][], allow_key: true, keys: [SimpleKey][], toks: [Tok][], json_like: false, lead: 0, tab_lead: false, fresh: true, flows: [bool][], err: None }
     loop {
         sc.next_token()
-        if let Some(e) = sc.err.copy() { return Err(e) }
+        if let Some(e) = sc.err { return Err(e) }
         let n = sc.toks.len()
         if n > 0 && (sc.toks.get(n - 1) or panic("no token")).kind == t_stream_end { break }
     }

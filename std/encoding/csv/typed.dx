@@ -29,7 +29,7 @@ pub fn (r: mut Reader[R]) decode_all[T: fields[int | i64 | f64 | bool | string |
 pub fn (r: mut Reader[R]) header() -> List[string]! {
     r.read_header()?
     return match r.header {
-        Some(h) => Ok(h.copy())
+        Some(h) => Ok(h)
         None    => Ok([string][])
     }
 }
@@ -68,14 +68,14 @@ fn cell(header: []string, rec: []string, name: string) -> string? {
     if name == "-" { return None }
     let i = index_of(header, name) or return None
     if i >= rec.len() { return Some("") }
-    return Some(rec[i].copy())
+    return Some(rec[i])
 }
 
 // The text of a field that is not an Option: its column must be there.
 fn must(header: []string, rec: []string, name: string, field: string) -> string! {
     return match cell(header, rec, name) {
         Some(t) => Ok(t)
-        None    => Err(Missing(field: field.copy(), column: name.copy()))
+        None    => Err(Missing(field: field, column: name))
     }
 }
 
@@ -87,7 +87,7 @@ fn maybe(header: []string, rec: []string, name: string) -> string? {
 }
 
 fn bad(line: int, column: string, t: string, what: string) -> Error {
-    return Field(line: line, column: column.copy(), why: f"\"{t}\" is not {what}")
+    return Field(line: line, column: column, why: f"\"{t}\" is not {what}")
 }
 
 fn want_int(t: string, line: int, column: string) -> int! {
@@ -173,7 +173,7 @@ pub fn (w: mut Writer[W]) write_header[T: fields[int | i64 | f64 | bool | string
     let mut rec = [string][]
     for f in fields[T] {
         let name = f.tag("csv") or f.name
-        if name != "-" { rec.push(name.copy()) }
+        if name != "-" { rec.push(name) }
     }
     return w.write(rec)
 }
