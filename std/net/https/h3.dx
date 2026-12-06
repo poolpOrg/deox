@@ -203,53 +203,77 @@ fn (c: Client) mark_broken(origin: string) {
     })
 }
 
-// A request over HTTP/3 to an origin that advertised it: None when it
-// did not, or when the QUIC handshake did not finish within
-// http3_timeout, which sends the request over TCP and keeps the
-// origin there.
-fn (c: Client) over_h3(origin: string, host: string, out: http.Request) -> http.Response!? {
+// The HTTP/3 connection to an origin that advertised it: the pooled
+// one, or a new one; None when it did not advertise, or when the QUIC
+// handshake did not finish within http3_timeout, which keeps the
+// origin on TCP.
+fn (c: Client) h3_conn(origin: string, host: string) -> http3.ClientConn? {
     if !c.http3 { return None }
     let qcfg = (c.quic or return None).copy()
     let authority = c.alt_for(origin) or return None
     let pooled = c.h3pool.get(fn(open) -> http3.ClientConn? { return open.get(origin).copy() })
-    let cc = match own pooled {
-        Some(cc) => cc
-        None     => {
-            let mut cfg = qcfg
-            cfg.name = host.copy()
-            let stop = time.after(c.http3_timeout)
-            let conn = match quic.dial_until(authority, cfg, stop) {
-                Ok(conn) => conn
-                Err(_)   => {
-                    c.mark_broken(origin)
-                    return None
-                }
-            }
-            let cc = match http3.connect(conn) {
-                Ok(cc) => cc
-                Err(_) => {
-                    c.mark_broken(origin)
-                    return None
-                }
-            }
-            let fresh = cc.copy()
-            c.h3pool.lock(fn(open) { open.insert(origin.copy(), fresh.copy()) })
-            cc
+    if let Some(cc) = pooled { return Some(cc.copy()) }
+    let mut cfg = qcfg
+    cfg.name = host.copy()
+    let stop = time.after(c.http3_timeout)
+    let conn = match quic.dial_until(authority, cfg, stop) {
+        Ok(conn) => conn
+        Err(_)   => {
+            c.mark_broken(origin)
+            return None
         }
     }
-    match cc.send(out) {
+    let cc = match http3.connect(conn) {
+        Ok(cc) => cc
+        Err(_) => {
+            c.mark_broken(origin)
+            return None
+        }
+    }
+    let fresh = cc.copy()
+    c.h3pool.lock(fn(open) { open.insert(origin.copy(), fresh.copy()) })
+    return Some(cc)
+}
+
+// What a failed exchange over HTTP/3 means: the connection is not used
+// again, and a request it never carried (a QUIC failure) goes over TCP,
+// None; any other failure is the call's.
+fn (c: Client) h3_failed(origin: string, e: own http3.Error) -> Error? {
+    c.h3pool.lock(fn(open) { discard open.remove(origin) })
+    return match e {
+        Quic(_) => {
+            c.mark_broken(origin)
+            None
+        }
+        _       => Some(Http3(err: e))
+    }
+}
+
+// A request over HTTP/3 to an origin that advertised it: None when it
+// did not, or when the request goes over TCP after all.
+fn (c: Client) over_h3(origin: string, host: string, out: http.Request) -> http.Response!? {
+    let cc = c.h3_conn(origin, host) or return None
+    match own cc.send(out) {
         Ok(resp) => return Some(Ok(resp))
-        Err(e)   => {
-            // The connection is not used again; a request it never
-            // carried goes over TCP.
-            c.h3pool.lock(fn(open) { discard open.remove(origin) })
-            return match e {
-                Quic(_) => {
-                    c.mark_broken(origin)
-                    None
-                }
-                _       => Some(Err(Http3(err: e)))
-            }
+        Err(e)   => return match own c.h3_failed(origin, e) {
+            Some(err) => Some(Err(err))
+            None      => None
+        }
+    }
+}
+
+// open over HTTP/3, as over_h3 sends: the head, and the body to read as
+// it arrives.
+fn (c: Client) open_h3(origin: string, host: string, out: http.Request, stop: chan ()) -> (http.Response, Body)!? {
+    let cc = c.h3_conn(origin, host) or return None
+    match own cc.open(out, stop) {
+        Ok(pair) => {
+            let (resp, body) = pair
+            return Some(Ok((resp, Body{ src: Three(body: body), end: None })))
+        }
+        Err(e)   => return match own c.h3_failed(origin, e) {
+            Some(err) => Some(Err(err))
+            None      => None
         }
     }
 }

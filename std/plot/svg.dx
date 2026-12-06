@@ -99,7 +99,7 @@ fn make_axis(span: Span, log: bool, limits: (f64, f64)?) -> Axis {
         Some((lo, hi)) => {
             if log {
                 let t = log_ticks(lo, hi)
-                let mut kept = List[f64]()
+                let mut kept = [f64][]
                 for v in t.values { if v >= lo * (1.0 - 1e-9) && v <= hi * (1.0 + 1e-9) { kept.push(v) } }
                 let labels = log_labels(Ticks{ values: kept.copy(), step: 0.0 })
                 return Axis{ lo: lo, hi: hi, log: true, ticks: kept, labels: labels }
@@ -219,7 +219,7 @@ fn render(c: Chart) -> string! {
         if !c.ylog { ys = padded(ys) }
     }
     let ya = make_axis(ys, c.ylog, c.ylimits)
-    let mut xa = Axis{ lo: 0.0, hi: 1.0, log: false, ticks: List[f64](), labels: List[string]() }
+    let mut xa = Axis{ lo: 0.0, hi: 1.0, log: false, ticks: [f64][], labels: [string][] }
     if !categories { xa = make_axis(xs, c.xlog, c.xlimits) }
     let xlabels = if categories { c.series[0].names.copy() } else { xa.labels.copy() }
 
@@ -237,7 +237,7 @@ fn render(c: Chart) -> string! {
     let pw = x1 - x0
 
     // Where each x label goes, and whether they must turn to fit.
-    let mut xpos = List[f64]()
+    let mut xpos = [f64][]
     if categories {
         let band = pw / xlabels.len() as f64
         for k in 0..xlabels.len() { xpos.push(x0 + band * (k as f64 + 0.5)) }
@@ -286,8 +286,8 @@ fn render(c: Chart) -> string! {
     for s in c.series { if s.kind == Kind.Histogram { hists += 1 } }
     let mut bar_index: int = 0
     let m = if categories { c.series[0].names.len() } else { 0 }
-    let mut ups = List[f64]()
-    let mut downs = List[f64]()
+    let mut ups = [f64][]
+    let mut downs = [f64][]
     for _ in 0..m {
         ups.push(0.0)
         downs.push(0.0)
@@ -439,7 +439,7 @@ fn marker_svg(m: Marker, x: f64, y: f64, r: f64) -> string {
 // two series or more and one of them at least has a name.
 fn draw_legend(sb: mut string, c: Chart, x1: f64, y0: f64) {
     if c.series.len() < 2 { return }
-    let mut rows = List[int]()
+    let mut rows = [int][]
     let mut widest = 0.0
     for i in 0..c.series.len() {
         if c.series[i].label != "" {

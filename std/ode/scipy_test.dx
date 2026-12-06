@@ -62,7 +62,7 @@ fn num(s: string) -> f64 {
 }
 
 fn nums(words: []string) -> List[f64] {
-    let mut out = List[f64]()
+    let mut out = [f64][]
     for w in words { out.push(num(w)) }
     return out
 }
@@ -81,18 +81,18 @@ struct Case {
 }
 
 fn cases() -> List[Case] {
-    let mut out = List[Case]()
+    let mut out = [Case][]
     let mut c = Case{
-        name: "", method: "", rtol: 0.0, atol: 0.0, t1: 0.0, y0: List[f64](), steps: 0, nfev: 0,
-        lines: List[List[f64]](), last: List[f64](),
+        name: "", method: "", rtol: 0.0, atol: 0.0, t1: 0.0, y0: [f64][], steps: 0, nfev: 0,
+        lines: [List[f64]][], last: [f64][],
     }
     for line in strings.lines(scipy_txt) {
         if line.len() == 0 || strings.starts_with(line, "#") { continue }
         let w = strings.split(line, " ")
         if w[0] == "case" {
             c = Case{
-                name: w[1].copy(), method: w[2].copy(), rtol: num(w[3]), atol: num(w[4]), t1: num(w[5]), y0: List[f64](),
-                steps: 0, nfev: 0, lines: List[List[f64]](), last: List[f64](),
+                name: w[1].copy(), method: w[2].copy(), rtol: num(w[3]), atol: num(w[4]), t1: num(w[5]), y0: [f64][],
+                steps: 0, nfev: 0, lines: [List[f64]][], last: [f64][],
             }
         } else if w[0] == "y0" {
             c.y0 = nums(w[1..])

@@ -186,7 +186,7 @@ fn survive(data: string) -> bool {
 }
 
 fn fuzz_inputs() -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     out.push(unhex(by_bzip2_9))
     out.push(unhex(by_bzip2_1))
     out.push(unhex(by_bzip2_runs))
@@ -244,7 +244,7 @@ fn mutate(g: mut Rng, good: string) -> string {
             sb.push(good[a..])
         }
         _ => {
-            let mut bytes = List[u8]()
+            let mut bytes = [u8][]
             for i in 0..n { bytes.push(good[i]) }
             for _ in 0..1 + g.next(4) {
                 // The tables are at the front: aim there more.

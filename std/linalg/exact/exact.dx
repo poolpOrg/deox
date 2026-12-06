@@ -278,9 +278,9 @@ fn square[T: ring + equatable + copyable + formattable](m: Matrix[T], op: string
 /// The rows in brackets, [[1, 2], [3, 4]], each entry as its own format
 /// writes it.
 pub fn (m: Matrix[T]) format() -> string {
-    let mut rs = List[string]()
+    let mut rs = [string][]
     for i in 0..m.nr {
-        let mut es = List[string]()
+        let mut es = [string][]
         for j in 0..m.nc { es.push(f"{m.es[i * m.nc + j]}") }
         rs.push("[" + strings.join(es, ", ") + "]")
     }

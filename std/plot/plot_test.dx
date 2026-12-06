@@ -88,9 +88,9 @@ fn golden(name: string, c: Chart, want: string, want_png: string) {
 // Two curves of polynomials, so that no libm function is in the data,
 // with a title, axis labels and a legend.
 fn line_chart() -> Chart {
-    let mut xs = List[f64]()
-    let mut a = List[f64]()
-    let mut b = List[f64]()
+    let mut xs = [f64][]
+    let mut a = [f64][]
+    let mut b = [f64][]
     for i in 0..41 {
         let x = i as f64 / 4.0
         xs.push(x)
@@ -106,10 +106,10 @@ fn line_chart() -> Chart {
 
 fn scatter_chart() -> Chart {
     let mut g = Lcg{ s: 7 }
-    let mut xs = List[f64]()
-    let mut ys = List[f64]()
-    let mut us = List[f64]()
-    let mut vs = List[f64]()
+    let mut xs = [f64][]
+    let mut ys = [f64][]
+    let mut us = [f64][]
+    let mut vs = [f64][]
     for _ in 0..60 {
         let x = g.next() * 100.0
         xs.push(x)
@@ -151,8 +151,8 @@ fn stacked_chart() -> Chart {
 
 fn histogram_chart() -> Chart {
     let mut g = Lcg{ s: 42 }
-    let mut a = List[f64]()
-    let mut b = List[f64]()
+    let mut a = [f64][]
+    let mut b = [f64][]
     for _ in 0..500 { a.push(g.normal(10.0, 2.0)) }
     for _ in 0..300 { b.push(g.normal(14.0, 1.5)) }
     return histogram(a, Bins.Auto).name("control").histogram(b, Bins.Width(0.5)).name("treated").title("Distribution").x_label("value").y_label("count")
@@ -163,8 +163,8 @@ fn histogram_chart() -> Chart {
 }
 
 fn log_chart() -> Chart {
-    let mut xs = List[f64]()
-    let mut ys = List[f64]()
+    let mut xs = [f64][]
+    let mut ys = [f64][]
     let mut y = 0.002
     for i in 0..30 {
         xs.push(i as f64)

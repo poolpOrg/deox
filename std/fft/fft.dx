@@ -114,7 +114,7 @@ fn root_t[T: floating](a: u64, d: u64) -> complex.Complex[T] {
 // The radices of n, in the order the passes take them: 4s, a 2, 3s, 5s,
 // then the other primes in increasing order.
 fn radices(n: size) -> List[size] {
-    let mut out = List[size]()
+    let mut out = [size][]
     let mut m = n
     while m % 4 == 0 {
         out.push(4)
@@ -235,10 +235,10 @@ pub fn Plan[T].new(n: size) -> Plan[T] {
         }
     }
     let c = core[T](m)
-    let mut chr = List[T]()
-    let mut chi = List[T]()
-    let mut kr = List[T]()
-    let mut ki = List[T]()
+    let mut chr = [T][]
+    let mut chi = [T][]
+    let mut kr = [T][]
+    let mut ki = [T][]
     if use_blue {
         // k² mod 2n, kept by adding 2k + 1 at each step, so that the
         // angle is small and exact for every k.
@@ -427,7 +427,7 @@ pub struct RealPlan[T: floating] {
 /// The plan for real transforms of length n, scaled as Norm.Backward.
 pub fn RealPlan[T].new(n: size) -> RealPlan[T] {
     if n == 0 { panic("fft: a transform of length 0") }
-    let mut tw = List[complex.Complex[T]]()
+    let mut tw = [complex.Complex[T]][]
     if n % 2 == 0 {
         for k in 0..n / 2 + 1 { tw.push(root_t[T](k as u64, n as u64)) }
         return RealPlan[T]{ n: n, norm: Norm.Backward, inner: Plan[T].new(n / 2), tw: tw }

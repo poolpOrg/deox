@@ -138,7 +138,7 @@ fn outcome(r: Quad!) -> (f64, f64, int, int, int) {
 
 @test fn as_scipy_integrates() {
     let mut cases: int = 0
-    let mut iers = List[int]()
+    let mut iers = [int][]
     let mut name = ""
     let mut fname = ""
     let mut a = 0.0

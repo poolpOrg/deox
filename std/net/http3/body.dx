@@ -1,0 +1,248 @@
+// Bodies read as they arrive (docs/quic.md, step 11): a response's
+// that ClientConn.open returns, and a request's that a StreamHandler
+// is given, each the DATA frames of one stream, read from it as the
+// caller reads, so that QUIC's flow control is the back-pressure.
+
+@build(os != "none" && os != "wasi")
+
+import "io"
+import "net/http"
+import "net/quic"
+import "strings"
+import "sync"
+
+/// A body read as it arrives over its stream: a response's that
+/// ClientConn.open returned, or a request's that a StreamHandler is
+/// given. It is an io.Reader. A DATA frame is handed out a piece at a
+/// time as it comes, so neither end holds a body whole, and QUIC's
+/// window comes back as it is read. Dropping a body before its end
+/// stops its stream with H3_REQUEST_CANCELLED; a response's then also
+/// resets what its request still had to send.
+pub struct Body {
+    f: Frames[quic.RecvStream]
+    conn: quic.Conn
+    p: Peer
+    lim: Limits
+    // Of the DATA frame being read, the bytes not yet handed out.
+    left: u64
+    // Handed out, and what the Content-Length said (-1 for none).
+    got: u64
+    declared: int
+    over: bool
+    // Whether the trailers came: nothing may follow them.
+    trailed: bool
+    trailers: http.Headers
+    // A request's: closed when its stream is over. A response's is
+    // never closed.
+    ended_ch: chan ()
+    // A response's: closed when the body is given up or dropped, which
+    // ends the producer of its request if it streams.
+    quit: chan ()
+    quit_closed: bool
+    // A response's: set when its request's producer failed, which
+    // reset the request; the call fails too.
+    failed: sync.AtomicInt
+    // The code a failure stopped the stream with, for the side that
+    // writes; 0 for none.
+    code: u64
+}
+
+fn new_body(f: own Frames[quic.RecvStream], conn: quic.Conn, p: Peer, lim: Limits, declared: int, ended: chan (), quit: chan ()) -> Body {
+    let mut fr = f
+    fr.s.on_drop(h3_request_cancelled)
+    return Body{ f: fr, conn: conn.copy(), p: p.copy(), lim: lim.copy(), left: 0, got: 0, declared: declared, over: false, trailed: false, trailers: http.headers(), ended_ch: ended.copy(), quit: quit.copy(), quit_closed: false, failed: sync.atomic(0), code: 0 }
+}
+
+/// Up to max bytes of the body, waiting for at least one; "" at its
+/// end. A stream that ends short, by a reset or the end of the
+/// connection, fails with the error that ended it; one whose frames or
+/// length are wrong with Protocol, having stopped the stream or closed
+/// the connection as RFC 9114 says. A read given up by its stop
+/// (ClientConn.open's) fails with http's Cancelled, and the body is
+/// given up as a drop gives it up.
+pub fn (b: mut Body) next(max: int) -> string! {
+    if max == 0 { return Ok("") }
+    loop {
+        if b.over { return Ok("") }
+        if b.failed.load() != 0 { return Err(b.producer_failed()) }
+        if b.left > 0 {
+            let want = if (max as u64) < b.left { max } else { b.left as int }
+            if b.f.buf.len() > 0 {
+                let n = if want < b.f.buf.len() { want } else { b.f.buf.len() }
+                let out = b.f.buf[..n].copy()
+                b.f.buf = b.f.buf[n..].copy()
+                return b.handed(out)
+            }
+            if b.f.ended { return Err(b.malformed(h3_frame_error, "a stream that ends inside a DATA frame")) }
+            let read = b.f.s.read_until(if want > 65536 { 65536 } else { want }, b.f.stop)
+            match own read {
+                Ok(d)  => {
+                    if d.len() == 0 {
+                        b.f.ended = true
+                        return Err(b.malformed(h3_frame_error, "a stream that ends inside a DATA frame"))
+                    }
+                    return b.handed(d)
+                }
+                Err(e) => return Err(b.failed_read(e))
+            }
+        }
+        let next = match b.f.head() {
+            Ok(n)            => n
+            Err((code, why)) => return Err(b.failed_frame(code, why))
+        }
+        let (kind, len) = match next {
+            Some(h) => h
+            None    => {
+                b.over = true
+                if b.declared >= 0 && b.got != b.declared as u64 {
+                    return Err(b.malformed(h3_message_error, f"a body of {b.got} bytes, not the {b.declared} of its content-length"))
+                }
+                return Ok("")
+            }
+        }
+        if kind == frame_data || kind == frame_headers {
+            // Nothing follows the trailers (§4.1).
+            if b.trailed { return Err(b.fatal(h3_frame_unexpected, "a frame after the trailers")) }
+        }
+        if kind == frame_data {
+            b.left = len
+            continue
+        }
+        let payload = match b.f.payload(kind, len, b.lim.max_field_section + 16) {
+            Ok(pl)           => pl
+            Err((code, why)) => return Err(b.failed_frame(code, why))
+        }
+        if kind == frame_headers {
+            let ts = match b.p.q.decode(b.conn, b.f.s.id(), payload, b.lim.max_field_section) {
+                Ok(ts)   => ts
+                Err(why) => return Err(b.fatal(qpack_decompression_failed, why))
+            }
+            for t in ts {
+                if strings.starts_with(t.name, ":") || !valid_name(t.name) { return Err(b.malformed(h3_message_error, f"a trailer {t.name}")) }
+                b.trailers.add(t.name, t.value)
+            }
+            b.trailed = true
+            continue
+        }
+        if kind == frame_settings || kind == frame_goaway || kind == frame_max_push_id || kind == frame_cancel_push || kind == frame_push_promise || http2_only(kind) {
+            return Err(b.fatal(h3_frame_unexpected, f"a frame of type 0x{kind:x} in a message"))
+        }
+        // Reserved and unknown frames are passed over (§9).
+    }
+}
+
+// The request's producer failed, and reset it: the exchange is given
+// up.
+fn (b: mut Body) producer_failed() -> Error {
+    b.give_up(h3_request_cancelled)
+    return Error.Reset(code: h3_request_cancelled, reason: "the request's body failed")
+}
+
+// A piece handed out, counted against the Content-Length.
+fn (b: mut Body) handed(piece: own string) -> string! {
+    b.left -= piece.len() as u64
+    b.got += piece.len() as u64
+    if b.declared >= 0 && b.got > b.declared as u64 {
+        return Err(b.malformed(h3_message_error, f"a body past the {b.declared} bytes of its content-length"))
+    }
+    return Ok(piece)
+}
+
+// A message that is malformed: its stream is stopped with code, and
+// the side that writes resets its own (§4.1.2).
+fn (b: mut Body) malformed(code: u64, why: string) -> Error {
+    b.give_up(code)
+    return Error.Protocol(code: code, reason: why.copy())
+}
+
+// A breach of the protocol: the connection is closed with code.
+fn (b: mut Body) fatal(code: u64, why: string) -> Error {
+    b.over = true
+    b.code = code
+    b.quit_now()
+    b.conn.close(code, why)
+    return Error.Protocol(code: code, reason: why.copy())
+}
+
+// What a frame that could not be read means: a stream that failed
+// under it, or frames that are wrong.
+fn (b: mut Body) failed_frame(code: u64, why: string) -> Error {
+    if code != h3_request_incomplete { return b.fatal(code, why) }
+    let cause = b.f.cause.copy()
+    match own cause {
+        Some(e) => return b.failed_read(e)
+        None    => return b.malformed(h3_request_incomplete, why)
+    }
+}
+
+// A read of the stream that failed: a reset stream, the connection's
+// end, or the stop that gave it up.
+fn (b: mut Body) failed_read(e: io.Error) -> Error {
+    // The request's own failure is what the call says, whatever the
+    // server made of it.
+    if b.failed.load() != 0 { return b.producer_failed() }
+    b.give_up(h3_request_cancelled)
+    if let Some(c) = quic.reset_code(e) { return Error.Reset(code: c, reason: "") }
+    if let Some(ce) = b.conn.closure() { return Error.Quic(err: ce) }
+    return match e {
+        Cancelled => Error.Http(err: http.Error.Io(err: io.Error.Cancelled))
+        _         => Error.Http(err: http.Error.Io(err: e.copy()))
+    }
+}
+
+// The body is read no more: the peer is asked to stop sending, and a
+// response's request stops being sent.
+fn (b: mut Body) give_up(code: u64) {
+    b.over = true
+    b.code = code
+    b.f.s.stop_sending(code)
+    b.quit_now()
+}
+
+fn (b: mut Body) quit_now() {
+    if b.quit_closed { return }
+    b.quit_closed = true
+    close(b.quit)
+}
+
+/// next as an io.Reader: an Io error is the stream's, any other is
+/// io.Error.Data with the message.
+pub fn (b: mut Body) read(max: int) -> Result[string, io.Error] {
+    return match own b.next(max) {
+        Ok(piece) => Ok(piece)
+        Err(e)    => Err(match e {
+            Http(err) => match err {
+                Io(inner) => inner.copy()
+                _         => io.Error.data(err.message())
+            }
+            _         => io.Error.data(e.message())
+        })
+    }
+}
+
+/// Whether the body has been read to its end, or ended short.
+pub fn (b: Body) finished() -> bool {
+    return b.over
+}
+
+/// A request's Body, as a StreamHandler has it: a channel closed once
+/// the request's stream is over, whichever way: its response written,
+/// stopped by the client, or the connection gone. A handler that waits
+/// on something else selects on it too, so that it hears of a client
+/// that has gone before it has sent a response. A response's Body, from
+/// ClientConn.open, is never closed.
+pub fn (b: Body) ended() -> chan () {
+    return b.ended_ch.copy()
+}
+
+/// The trailers that followed the body, once it is finished.
+pub fn (b: Body) trailers() -> http.Headers {
+    return b.trailers.copy()
+}
+
+// Dropped before its end, the stream is stopped with
+// H3_REQUEST_CANCELLED (its on_drop code); a response's request stops
+// being sent.
+fn (b: own Body) drop() {
+    if !b.quit_closed { close(b.quit) }
+}
