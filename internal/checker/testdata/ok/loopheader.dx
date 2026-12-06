@@ -25,7 +25,7 @@ fn main() {
         }
     }
     print(f"{n}")
-    let mut keys: size = 0
+    let mut keys: int = 0
     for room in ["a", "zz", "c"] {
         for (k, _) in (if room.len() == 1 { rooms.copy() } else { continue }) {
             keys += k.len()

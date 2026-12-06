@@ -18,7 +18,7 @@ fn area(s: Shape) -> int {
 }
 
 fn first_over(xs: []int, limit: int) -> int {
-    let mut i: size = 0
+    let mut i: int = 0
     loop {
         if i == xs.len() { return -1 }
         if xs[i] > limit { return xs[i] }

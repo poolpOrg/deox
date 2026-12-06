@@ -20,7 +20,7 @@ fn rounds(state: mut [8]u32, w: [64]u32) {
     let mut f = state[5]
     let mut g = state[6]
     let mut h = state[7]
-    for i in 0..64 as size {
+    for i in 0..64 as int {
         let s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)
         let t1 = add(add(add(h, s1), ch(e, f, g)), w[i])
         let s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)
@@ -47,7 +47,7 @@ fn rounds(state: mut [8]u32, w: [64]u32) {
 fn main() {
     let mut state = [8]u32{ 1, 2, 3, 4, 5, 6, 7, 8 }
     let mut w = [64]u32{}
-    for i in 0..64 as size { w[i] = u32.wrapping_mul(i as u32, 2654435761) }
+    for i in 0..64 as int { w[i] = u32.wrapping_mul(i as u32, 2654435761) }
     for _ in 0..3 { rounds(&state, w) }
     print(f"{state[0]:08x} {state[3]:08x} {state[7]:08x}")
 }

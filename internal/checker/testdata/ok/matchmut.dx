@@ -2,7 +2,7 @@
 // in place; if let and while let take mut the same way.
 struct Buf { items: List[int], name: string }
 
-fn (b: mut Buf) grow(n: int) -> size {
+fn (b: mut Buf) grow(n: int) -> int {
     b.items.push(n)
     return b.items.len()
 }
@@ -26,13 +26,13 @@ fn buf(name: string) -> Buf { return Buf{ items: [], name: name.copy() } }
 
 fn bump(n: mut int) { n += 100 }
 
-fn fill(s: mut Slot, n: int) -> size {
+fn fill(s: mut Slot, n: int) -> int {
     return match mut s {
         One(b)         => b.grow(n)
         Pair(a, count) => {
             count += 1
             bump(&count)
-            a.grow(n) + count as size
+            a.grow(n) + count as int
         }
         Text(s)        => {
             s = s + "!"

@@ -31,8 +31,8 @@ fn pick(a: string, b: string, k: int) -> borrow string from a {
     return a[..1]
 }
 
-fn takes(s: own string) -> size { return s.len() }
-fn borrows(s: string) -> size { return s.len() }
+fn takes(s: own string) -> int { return s.len() }
+fn borrows(s: string) -> int { return s.len() }
 fn fill(buf: mut string, s: string) { buf.push(s) }
 
 fn boxed() -> Result[(), Error] {
@@ -115,9 +115,9 @@ fn main() -> Result[(), Error] {
 
 // A move on a path that leaves the loop, and a move made good before the
 // next iteration, are both fine.
-fn loop_moves(n: int) -> size {
+fn loop_moves(n: int) -> int {
     let mut s = "x".copy()
-    let mut total: size = 0
+    let mut total: int = 0
     let mut i = 0
     while i < n {
         i += 1
@@ -133,4 +133,4 @@ fn loop_moves(n: int) -> size {
     return total + eat(s)
 }
 
-fn eat(s: own string) -> size { return s.len() }
+fn eat(s: own string) -> int { return s.len() }

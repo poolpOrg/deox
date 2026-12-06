@@ -37,7 +37,7 @@ fn show(m: Msg) -> string {
     }
 }
 
-fn step(xs: mut List[Msg], i: size) {
+fn step(xs: mut List[Msg], i: int) {
     match mut xs[i] {
         Pair(a, b)          => {
             grow(&a, "x")
