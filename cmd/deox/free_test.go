@@ -34,6 +34,7 @@ name=deox tags=2 n_is_42_5=true
 {"n":42.5,"name":"deox","tags":["a","b"]}
 42.5 14.1667 1e-07 6.022141e+23 1.4142135623730951
 true true true
+log: 2 lines, 15 bytes
 cleanup: the guard
 host: panic: integer overflow in +
 `
@@ -510,9 +511,110 @@ func TestArmAtomics(t *testing.T) {
 	}
 }
 
-// blinkWant is what blink.dx prints before its panic, and the panic's
+// freeAsmWant is what testdata/freestanding/asm.dx prints: the lines of
+// internal/cgen/testdata/inlineasm.dx that hold no float.
+const freeAsmWant = `swap64 578437695752307201
+swap32 67305985
+clz 63 56 0
+popcount 0 16 64
+add 4 4 4 0
+modifiers 8590065664
+mulhi 3 18446744073709551614
+store 42
+bits 710 42
+machine true
+labels 105 100 103
+`
+
+// TestFreeAsm runs inline assembly on the microcontrollers (docs/asm.md,
+// step 9): asm.dx, whose arm blocks are written in what ARMv6-M has and
+// whose riscv32 blocks in rv32imc, built by both backends for each
+// Cortex-M core and each rv32 chip, prints under qemu's CPU of each what
+// inlineasm.dx prints on a host. asmfpu.dx, a float in an s register,
+// runs on the M4 and the M33, whose units are single-precision. As in
+// TestArmAtomics, a link that needs the compiler's helpers takes them
+// from the bare-metal gcc's libgcc: the M0+'s always does.
+func TestFreeAsm(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the host is written for Linux's system calls")
+	}
+	for _, tool := range []string{"clang", "ld.lld"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s", tool)
+		}
+	}
+	cache, dir := t.TempDir(), t.TempDir()
+	asm, _ := filepath.Abs("testdata/freestanding/asm.dx")
+	asmfpu, _ := filepath.Abs("testdata/freestanding/asmfpu.dx")
+	hostC, _ := filepath.Abs("testdata/freestanding/host.c")
+	for _, c := range []struct {
+		name, target, emu, cpu string
+		fpu                    bool
+	}{
+		{"cortexm4", "none/arm", "arm", "cortex-m4", true},
+		{"cortexm33", "none-cortexm33/arm", "arm", "cortex-m33", true},
+		{"cortexm0p", "none-cortexm0p/arm", "arm", "cortex-m0", false},
+		{"rv32imac", "none/riscv32", "riscv32", "rv32", false},
+		{"esp32c3", "none-esp32c3/riscv32", "riscv32", "rv32,a=false,zawrs=false", false},
+		{"esp32c6", "none-esp32c6/riscv32", "riscv32", "rv32", false},
+		{"esp32h2", "none-esp32h2/riscv32", "riscv32", "rv32", false},
+	} {
+		emu := qemuUser(c.emu)
+		if emu == "" {
+			t.Skipf("no qemu-%s", c.emu)
+		}
+		tg, err := target.Parse(c.target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		host := filepath.Join(dir, c.name+"-host.o")
+		args := append(append([]string{"--target=" + tg.Triple()}, target.FreeArchFlags(tg)...),
+			"-std=gnu11", "-O1", "-ffreestanding", "-nostdlib", "-fno-stack-protector", "-ffunction-sections", "-c", hostC, "-o", host)
+		if out, err := exec.Command("clang", args...).CombinedOutput(); err != nil {
+			t.Skipf("this clang does not build for %s: %v\n%s", c.target, err, out)
+		}
+		progs := []struct{ name, src, want string }{{"asm", asm, freeAsmWant}}
+		if c.fpu {
+			progs = append(progs, struct{ name, src, want string }{"asmfpu", asmfpu, "asmfpu true true\n"})
+		}
+		for _, backend := range []string{"c", "llvm"} {
+			for _, p := range progs {
+				t.Run(c.name+"/"+backend+"/"+p.name, func(t *testing.T) {
+					t.Setenv("DEOX_CFLAGS", "-ffunction-sections -fdata-sections")
+					stem := filepath.Join(dir, c.name+"-"+backend+"-"+p.name)
+					obj, bin := stem+".o", stem+".elf"
+					if out, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-target", c.target, "-o", obj, p.src); code != 0 {
+						t.Fatalf("deox build -target %s: exit %d\n%s%s", c.target, code, out, errs)
+					}
+					link := []string{"-static", "--gc-sections", "-e", "_start", "-o", bin, host, obj}
+					lib := freestandingLibgcc(tg)
+					if lib != "" {
+						link = append(link, lib)
+					} else if c.name == "cortexm0p" {
+						t.Skip("no arm-none-eabi-gcc for the M0+'s libgcc, to link its run")
+					}
+					if out, err := exec.Command("ld.lld", link...).CombinedOutput(); err != nil {
+						if lib == "" && strings.Contains(string(out), "undefined symbol: __") {
+							t.Skipf("no bare-metal gcc for the libgcc this link needs:\n%s", out)
+						}
+						t.Fatalf("linking: %v\n%s", err, out)
+					}
+					cmd := exec.Command(emu, "-cpu", c.cpu, bin)
+					cmd.Dir = dir
+					out, err := cmd.CombinedOutput()
+					if err != nil || string(out) != p.want {
+						t.Errorf("under %s -cpu %s: %v\n%s\nwant:\n%s", filepath.Base(emu), c.cpu, err, out, p.want)
+					}
+				})
+			}
+		}
+	}
+}
+
+// blinkWant is what blink.dx prints before its panic, the mask it set
+// in inline assembly among it (docs/asm.md, step 10), and the panic's
 // message, which the board host writes to the console too.
-const blinkWant = "blink true\nblink false\nblink true\npanic: integer overflow in +\n"
+const blinkWant = "blink true\nblink false\nblink true\nmasked true false\npanic: integer overflow in +\n"
 
 // TestCortexMBlink builds blink.dx as firmware for each Cortex-M core
 // that has a board (internal/board), under both backends, and runs it

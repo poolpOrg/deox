@@ -1279,6 +1279,8 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 		if !x.place || !x.mutable {
 			if x.v != nil && !x.mutable {
 				c.fixf(e.At, c.mutFix(x.v), "cannot borrow %s mutably: it is immutable; declare it with let mut", x.v.Name())
+			} else if call, ok := unparen(e.X).(*ast.CallExpr); ok && c.info.Calls[call] != nil && c.info.Calls[call].Conv == "view" {
+				c.errorf(e.At, "&(x as %s) is taken of a mutable slice that has a name: bind the slice first, let mut w = ..., and pass &(w as %s)", x.typ, x.typ)
 			} else {
 				c.errorf(e.At, "& needs a mutable variable, field, or element")
 			}
@@ -2330,7 +2332,9 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		c.info.Selections[e] = &Selection{Kind: SelBuiltin, Recv: x.typ, Builtin: b}
 		return &operand{mode: builtinfn, builtin: b, recv: x, pos: e.At}
 	}
-	if why := c.unmetMethod(x.typ, e.Sel); why != "" {
+	if c.printDests[e] {
+		c.errorf(e.At, "print writes its line with the destination's write(data: string), as an io.Writer has, and %s has no write; os.stderr(), a file and a socket have one", x.typ)
+	} else if why := c.unmetMethod(x.typ, e.Sel); why != "" {
 		c.errorf(e.At, "%s has no method %s: %s", x.typ, e.Sel, why)
 	} else if _, ok := types.Underlying(t).(*types.Struct); ok {
 		c.errorf(e.At, "%s has no field or method %s", t, e.Sel)
@@ -3108,7 +3112,12 @@ func (c *Checker) call(e *ast.CallExpr, want types.Type) *operand {
 	// count itself until the call returns (holdOps).
 	c.openXl(XlOp{Expr: e})
 	defer c.closeXl()
+	// print(x, to: w) becomes the call it stands for (printto.go).
+	printed := c.printTo(e)
 	op := c.call0(e, want)
+	if printed {
+		c.printDest(e)
+	}
 	c.checkSimdCall(e)
 	c.checkCpuCall(e)
 	return op
@@ -4306,7 +4315,11 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 					if hint := unitArgHint(exprString(e.Fun), pt, ops[i].typ, binds); hint != "" {
 						c.errorf(ops[i].pos, "%s", hint)
 					} else {
-						c.errorf(ops[i].pos, "cannot use %s as %s for parameter %s of %s", c.describe(ops[i]), pt, p.Name, name)
+						if id, ok := e.Fun.(*ast.Ident); ok && c.printCalls[id] {
+							c.errorf(ops[i].pos, "print's destination has a write that returns %s; it must return a Result, as an io.Writer's write does", ops[i].typ)
+						} else {
+							c.errorf(ops[i].pos, "cannot use %s as %s for parameter %s of %s", c.describe(ops[i]), pt, p.Name, name)
+						}
 					}
 				}
 			}
@@ -4380,6 +4393,11 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				}
 				if fn := callee.fn; fn != nil && fn.Recv != nil && fn.Sig != nil && fn.Sig.Recv == nil && tp.Index < len(fn.Recv.TypeParams) {
 					c.errorf(e.At, "cannot infer %s for %s; write the type's arguments, %s[...].%s(...)", tp.Name, name, fn.Recv.Obj.Name(), fn.Name())
+					return c.invalidOp(e.At)
+				}
+				if id, ok := e.Fun.(*ast.Ident); ok && c.printCalls[id] {
+					// print(x, to: w) whose w.write is not a call that
+					// returns a Result: said where it was found.
 					return c.invalidOp(e.At)
 				}
 				c.errorf(e.At, "cannot infer %s for %s; write %s[...](...)", tp.Name, name, name)

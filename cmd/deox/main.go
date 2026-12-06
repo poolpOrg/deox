@@ -1156,7 +1156,7 @@ func clangLinksBitcode(version string) bool {
 var clangVersion = regexp.MustCompile(`(Apple )?clang version (\d+)\.`)
 
 // compileJobs is how many compilers a build runs at once: -j, else
-// $DEOX_JOBS, else the number of processors.
+// $DEOX_JOBS, else the processors this process may use.
 func compileJobs() int {
 	if jobs > 0 {
 		return jobs
@@ -1164,8 +1164,16 @@ func compileJobs() int {
 	if n, err := strconv.Atoi(os.Getenv("DEOX_JOBS")); err == nil && n > 0 {
 		return n
 	}
-	return runtime.NumCPU()
+	return defaultJobs()
 }
+
+// defaultJobs is how many processes deox runs side by side when nothing
+// says: the processors this process may use, GOMAXPROCS. It is not
+// runtime.NumCPU, the machine's count: in a container held to 8 CPUs of
+// a host's 32 by a quota, NumCPU is 32, and 32 compilers on 8 CPUs are
+// throttled and slower than 8. GOMAXPROCS counts the quota, and is what
+// the user sets to hold deox to fewer.
+func defaultJobs() int { return runtime.GOMAXPROCS(0) }
 
 // tccRuntime returns the runtime compiled by tcc, from the cache as
 // runtimeObject's is, or why tcc cannot compile it. A failure is kept

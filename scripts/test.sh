@@ -29,13 +29,28 @@ cd "$(dirname "$0")/.."
 
 export GOFLAGS="${GOFLAGS:--buildvcs=false}"
 
+# How many C units the driver compiles at once ($DEOX_JOBS, which it
+# reads before the number of processors): in a container whose CPUs are
+# a quota (cgroup v2's cpu.max), the quota rounded up, not the host's
+# processors, which the driver would count. The local CI runners are
+# such containers, 6 or 8 CPUs of a 32-core host each: every driver there
+# ran 32 compilers against them, and the kernel throttled the runners 6
+# to 13% of the time. Go's own GOMAXPROCS already follows the quota.
+# Set, or without a quota (GitHub's runners), nothing changes.
+if [ -z "${DEOX_JOBS:-}" ] && [ -r /sys/fs/cgroup/cpu.max ]; then
+	read -r quota period < /sys/fs/cgroup/cpu.max || true
+	if [ "${quota:-max}" != max ] && [ "${period:-0}" -gt 0 ]; then
+		export DEOX_JOBS=$(((quota + period - 1) / period))
+	fi
+fi
+
 strict=${TEST_STRICT:-}
 if [ -z "$strict" ]; then
 	if [ -n "${CI:-}" ]; then strict=1; else strict=0; fi
 fi
 
 jobs="lint fast driver frontend windows-cross cgen-c cgen-llvm sdl"
-other_jobs="prose native blas ct-msan sanitizer sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
+other_jobs="prose site native blas ct-msan sanitizer sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
 
 # The tests that need the mingw-w64 cross compiler run in the
 # windows-cross job and nowhere else: one pattern, given to -run there
@@ -215,9 +230,7 @@ check_paths() {
 # (prose.yml): the guards over the tree, the generated lists, the pages
 # of docs/ against the programs they show, the grammar, and the
 # formatter over every file.
-# The website is not checked here for now: site.yml builds it from main
-# and publishes it, and `scripts/test.sh check-htdocs` runs the check
-# by hand.
+# The website has its own job, site, which prose.yml runs as well.
 job_prose() {
 	job_lint
 	run_tests prose "$skips_fast" . ./editors ./internal/tutorial ./internal/doc ./internal/format ./internal/lists
@@ -227,7 +240,7 @@ job_prose() {
 # error, and must touch none of the hand-written pages it is given. What
 # it writes is ignored by git and published from main by site.yml.
 check_htdocs() {
-	local driver tracked
+	local driver=${1:-} tracked
 	# Only the hand-written pages are committed: a generated one that a
 	# merge kept tracked would be rewritten by every build.
 	# An if, not `&&`: under set -e the loop must not end on the status
@@ -240,13 +253,27 @@ check_htdocs() {
 		echo "$tracked" >&2
 		return 1
 	fi
-	driver=$(build_driver)
+	[ -n "$driver" ] || driver=$(build_driver)
 	DEOX=$driver python3 -I htdocs/build.py > /dev/null
 	if [ -n "$(git status --porcelain -- htdocs)" ]; then
 		echo "htdocs/build.py changed files it should leave alone, or wrote files .gitignore does not cover:" >&2
 		git status --short -- htdocs >&2
 		return 1
 	fi
+}
+
+# The website against the tree (ci.yml and prose.yml): htdocs/build.py
+# as above, which fails when a page's excerpt has left its file, and
+# htdocs/check.py, which holds every excerpt on a page to the file it
+# names and every snippet to `deox check` and `deox fmt`. A change to
+# examples/, std/ or the docs' programs moves what the pages show, and
+# nothing else ran these: the site drifted (#844's sizes, the home
+# page's samples) until a worker ran them by hand.
+job_site() {
+	local driver
+	driver=$(build_driver)
+	check_htdocs "$driver"
+	DEOX=$driver python3 -I htdocs/check.py
 }
 
 # Everything but the driver, the backends and the front end in deox.
@@ -662,6 +689,7 @@ run_job() {
 	case "$1" in
 	lint) job_lint ;;
 	prose) job_prose ;;
+	site) job_site ;;
 	fast) job_fast ;;
 	driver) job_driver ;;
 	frontend) job_frontend ;;

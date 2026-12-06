@@ -443,9 +443,10 @@ What stands in the way, hardest first:
   randomness and `poll_oneoff`; sockets need preview 2. In a browser,
   everything is an import from JavaScript, declared as a foreign
   function whose import module and name an attribute gives.
-- **The size type.** `size` is C's `size_t`, 32 bits on `wasm32`, which
-  would be the first 32-bit target: wherever the checker, the backends
-  or the library take `size` to be 64 bits shows up there. `wasm64`
+- **The size type.** C's `size_t` is 32 bits on `wasm32`, which would be
+  the first 32-bit target: wherever the checker, the backends or the
+  library take a length to be 64 bits shows up there. (A length was a
+  `size` when this was written; it is an `int` since #608.) `wasm64`
   (memory64) avoids the question, in fewer runtimes.
 - **The LLVM backend.** Its IR assumes the System V conventions of
   x86-64 and arm64. WebAssembly is the C backend's alone at first.
@@ -489,8 +490,9 @@ The steps, after the first three of the freestanding build:
    file, a task, a random key), which are skipped and say so.
    `TestWasm` and `TestWasmTests` hold it.
 
-   The size question was answered by not asking it: `size` stays 64
-   bits on wasm32, a `uint64_t` wider than C's `size_t`, so a program
+   The size question was answered by not asking it: a length stays 64
+   bits on wasm32, wider than C's `size_t` (it was a `size` then, a
+   `uint64_t`, and is an `int` since #608), so a program
    means the same there as everywhere, and pointers are 32 bits
    (`target.PointerBits`, `SizeBits`). Calling C is refused for now,
    since ffi's C types are the 64-bit systems'. The LLVM backend was

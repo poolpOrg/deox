@@ -9,6 +9,14 @@ Issue #63.
 
 Issue: [#63](https://github.com/poolpOrg/deox/issues/63).
 
+This sketch was written when a length was a `size`, a position an
+`offset`, and the everyday unsigned integer a `uint`. #608 has since
+removed the three names: a length, an index, a count or a position is
+an `int`, and bits are a `u64`. Where the text below says `size` or
+`offset`, read `int`: what it decided, 64 bits on every target, holds
+for `int`. The text is kept as it was written, as the record of that
+decision.
+
 ## Why
 
 Every target today is `amd64` or `arm64`, but for `wasm32` (SPEC §8.5,

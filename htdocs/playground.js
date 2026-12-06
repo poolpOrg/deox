@@ -4,6 +4,10 @@
 // with the files of the panel under / and the arguments of the box.
 // Examples come from examples/index.json, which build.py writes with each
 // one's preset from presets.json: its arguments, files and standard input.
+// An exercise of the course (docs/course.md) opens its starter with its
+// tests in tabs of their own, read only; the service builds them with
+// deox web -test (api/test), and deox_test.js runs each test in a fresh
+// instance of the module.
 
 const API = "api";
 const DEFAULT = "examples/hello/hello.dx";
@@ -13,10 +17,15 @@ const $ = (id) => document.getElementById(id);
 const src = $("src"), out = $("out"), status = $("status"), args = $("args"), stdin = $("stdin");
 const select = $("example"), runButton = $("run"), fmtButton = $("fmt"), shareButton = $("share");
 const filesBox = $("files"), filesSummary = $("files-summary");
+const testsArea = $("tests"), testTabs = $("test-tabs"), srcTab = $("src-name");
+const inputs = $("inputs"), inputsToggle = $("inputs-toggle");
 
 let examples = [];
 let host = null;
+let tester = null;
 let running = false;
+// The exercise open, { tests: [{ name, text }] }, or null for a program.
+let exercise = null;
 // The files under /: name -> { text } or { bytes }, and whether the last run wrote it.
 const files = new Map();
 const written = new Set();
@@ -37,6 +46,50 @@ function setSource(text, name) {
   try { localStorage.setItem("playground.src", text); localStorage.setItem("playground.name", name); } catch {}
 }
 
+// ---- an exercise: the starter in the editor, its tests in tabs ----
+
+function showTab(i) {
+  // -1 is the starter; otherwise the test file at i, read only.
+  src.hidden = i >= 0;
+  testsArea.hidden = i < 0;
+  if (i >= 0) testsArea.value = exercise.tests[i].text;
+  const tabs = [srcTab, ...testTabs.children];
+  tabs.forEach((b, k) => { b.classList.toggle("on", k - 1 === i); b.setAttribute("aria-selected", String(k - 1 === i)); });
+}
+
+function setExercise(ex) {
+  exercise = ex && ex.tests && ex.tests.length ? ex : null;
+  testTabs.textContent = "";
+  runButton.textContent = exercise ? "Run the tests" : "Run";
+  for (const [i, t] of (exercise ? exercise.tests : []).entries()) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "tab";
+    b.setAttribute("role", "tab");
+    b.textContent = t.name;
+    b.title = "The tests that grade the exercise: read only";
+    b.addEventListener("click", () => showTab(i));
+    testTabs.append(b);
+  }
+  showTab(-1);
+  try { localStorage.setItem("playground.exercise", exercise ? JSON.stringify(exercise) : ""); } catch {}
+}
+
+// ---- the inputs drawer: arguments, standard input and files ----
+
+// The button says how many inputs the program is given, so that an
+// example's arguments and files are not a surprise behind a closed drawer.
+function markInputs() {
+  const n = (args.value.trim() ? 1 : 0) + (stdin.value ? 1 : 0) + files.size;
+  inputsToggle.textContent = n ? `Inputs (${n})` : "Inputs";
+}
+
+function showInputs(open) {
+  inputs.hidden = !open;
+  inputsToggle.setAttribute("aria-expanded", String(open));
+  if (open) $("inputs-close").focus(); else inputsToggle.focus();
+}
+
 function applyPreset(e) {
   const p = (e && e.preset) || {};
   args.value = p.args ?? (e && /\bselftest\b/.test(src.value) ? "selftest" : "");
@@ -50,8 +103,21 @@ function applyPreset(e) {
 async function loadExample(file) {
   const r = await fetch(file);
   if (!r.ok) throw new Error(`${file}: ${r.status}`);
-  setSource(await r.text(), file.split("/").pop());
-  applyPreset(examples.find((e) => e.file === file));
+  const text = await r.text();
+  const entry = examples.find((e) => e.file === file);
+  let ex = null;
+  if (entry && entry.kind === "exercise") {
+    const tests = [];
+    for (const t of entry.tests) {
+      const tr = await fetch(t);
+      if (!tr.ok) throw new Error(`${t}: ${tr.status}`);
+      tests.push({ name: t.split("/").pop(), text: await tr.text() });
+    }
+    ex = { tests };
+  }
+  setSource(text, file.split("/").pop());
+  setExercise(ex);
+  applyPreset(entry);
   const url = new URL(location);
   url.searchParams.set("example", file);
   url.hash = "";
@@ -66,17 +132,24 @@ async function loadExamples() {
     return;
   }
   select.innerHTML = "";
-  const labels = { example: "examples/", snippet: "from the pages", doc: "from the tutorial and the reference" };
-  for (const kind of ["example", "snippet", "doc"]) {
+  const option = (e, text) => {
+    const o = document.createElement("option");
+    o.value = e.file;
+    o.textContent = e.wasm ? text + (e.fails ? " (does not compile, on purpose)" : "") : `${e.name} (not for the browser${e.why ? ": " + e.why : ""})`;
+    o.disabled = !e.wasm;
+    return o;
+  };
+  // The menu opens with a few programs to read first, in the order
+  // presets.json gives them; everything else follows, under "More examples".
+  const start = document.createElement("optgroup");
+  start.label = "Start here";
+  for (const e of examples.filter((e) => e.first).sort((a, b) => a.first - b.first)) start.append(option(e, e.title));
+  if (start.children.length) select.append(start);
+  const labels = { exercise: "exercises of the course", example: "examples/", snippet: "from the pages", doc: "from the tutorial and the reference" };
+  for (const kind of ["exercise", "example", "snippet", "doc"]) {
     const group = document.createElement("optgroup");
-    group.label = labels[kind];
-    for (const e of examples.filter((e) => e.kind === kind)) {
-      const o = document.createElement("option");
-      o.value = e.file;
-      o.textContent = e.wasm ? (e.title ? `${e.name} — ${e.title}` : e.name) + (e.fails ? " (does not compile, on purpose)" : "") : `${e.name} (not for the browser${e.why ? ": " + e.why : ""})`;
-      o.disabled = !e.wasm;
-      group.append(o);
-    }
+    group.label = `More examples: ${labels[kind]}`;
+    for (const e of examples.filter((e) => e.kind === kind && !e.first)) group.append(option(e, e.title ? `${e.name} — ${e.title}` : e.name));
     select.append(group);
   }
   const custom = document.createElement("option");
@@ -92,6 +165,7 @@ async function initialSource() {
     try {
       const s = JSON.parse(b64.decode(hash.get("state")));
       setSource(s.src || "", s.name || "shared.dx");
+      setExercise(s.tests ? { tests: s.tests } : null);
       args.value = s.args || "";
       stdin.value = s.stdin || "";
       files.clear();
@@ -111,6 +185,9 @@ async function initialSource() {
     let name = "main.dx";
     try { name = localStorage.getItem("playground.name") || name; } catch {}
     setSource(saved, name);
+    let ex = null;
+    try { ex = JSON.parse(localStorage.getItem("playground.exercise") || "null"); } catch {}
+    setExercise(ex);
     applyPreset(examples.find((e) => e.file.endsWith("/" + name)));
     select.value = "";
     return;
@@ -168,6 +245,7 @@ function renderFiles() {
     filesBox.append(row);
   }
   filesSummary.textContent = files.size === 0 ? "Files (none)" : `Files (${files.size})`;
+  markInputs();
 }
 
 function addFile() {
@@ -176,6 +254,7 @@ function addFile() {
   files.set(name, { text: "" });
   renderFiles();
   $("files-panel").open = true;
+  if (inputs.hidden) showInputs(true);
   const inputs = filesBox.querySelectorAll("input");
   inputs[inputs.length - 1].focus();
 }
@@ -236,11 +315,11 @@ function say(text, isError) {
 
 // ---- compile and run ----
 
-async function compile(source) {
+async function compile(source, route = "compile", type = "text/plain") {
   const t0 = performance.now();
   let r;
   try {
-    r = await fetch(`${API}/compile`, { method: "POST", headers: { "Content-Type": "text/plain" }, body: source });
+    r = await fetch(`${API}/${route}`, { method: "POST", headers: { "Content-Type": type }, body: source });
   } catch (e) {
     throw new Error("the playground service is not reachable; the program cannot be compiled here");
   }
@@ -250,6 +329,27 @@ async function compile(source) {
   return { wasm: await r.arrayBuffer(), ms, cached: r.headers.get("X-Cache") === "hit" };
 }
 
+// runTests builds the exercise, the starter as edited and its tests, and
+// runs each test in a fresh instance, printing what deox test prints.
+async function runTests() {
+  const body = { files: { [srcTab.textContent]: src.value } };
+  for (const t of exercise.tests) body.files[t.name] = t.text;
+  const c = await compile(JSON.stringify(body), "test", "application/json");
+  if (c.errors) {
+    append(c.errors, "err");
+    say(`the compiler refused it (${c.ms} ms)`, true);
+    return;
+  }
+  if (!tester) tester = await import(`./${API}/deox_test.js`);
+  say(`compiled in ${c.ms} ms${c.cached ? ", cached" : ""}; running the tests…`);
+  const r = await tester.runTests(c.wasm, {
+    stdout: (t) => append(t, t.startsWith("FAIL") || t.startsWith("     ") ? "err" : ""),
+  });
+  const total = r.names.length;
+  say(`compiled in ${c.ms} ms${c.cached ? " (cached)" : ""}; ${r.passed} of ${total} test${total === 1 ? "" : "s"} pass` +
+    (r.failed === 0 ? ": the exercise is done" : ""), r.failed > 0);
+}
+
 async function run() {
   if (running) return;
   running = true;
@@ -257,6 +357,10 @@ async function run() {
   clear();
   say("compiling…");
   try {
+    if (exercise) {
+      await runTests();
+      return;
+    }
     const c = await compile(src.value);
     if (c.errors) {
       append(c.errors, "err");
@@ -279,8 +383,8 @@ async function run() {
     const ms = Math.round(performance.now() - t0);
     const wrote = takeFiles(r.files || {});
     const parts = [`compiled in ${c.ms} ms${c.cached ? " (cached)" : ""}`, `ran in ${ms} ms`, `exited with status ${r.code}`];
-    if (wrote) parts.push(`wrote ${wrote} file${wrote > 1 ? "s" : ""}: see the files panel`);
-    if (!r.jspi) parts.push("this browser cannot suspend WebAssembly: a sleep waits in a loop, and fetch fails");
+    if (wrote) parts.push(`wrote ${wrote} file${wrote > 1 ? "s" : ""}: see Inputs`);
+    if (!r.jspi) parts.push("no JSPI in this browser (Inputs, About)");
     say(parts.join(", "), r.code !== 0);
   } catch (e) {
     append(String(e.message || e) + "\n", "err");
@@ -315,6 +419,7 @@ async function format() {
 
 async function share() {
   const state = { src: src.value, name: $("src-name").textContent, args: args.value, stdin: stdin.value, files: {} };
+  if (exercise) state.tests = exercise.tests;
   for (const [n, f] of files) if (f.text !== undefined) state.files[n] = f.text;
   const url = new URL(location);
   url.search = "";
@@ -334,8 +439,13 @@ runButton.addEventListener("click", run);
 fmtButton.addEventListener("click", format);
 shareButton.addEventListener("click", share);
 $("add-file").addEventListener("click", addFile);
+inputsToggle.addEventListener("click", () => showInputs(inputs.hidden));
+$("inputs-close").addEventListener("click", () => showInputs(false));
+args.addEventListener("input", markInputs);
+stdin.addEventListener("input", markInputs);
+srcTab.addEventListener("click", () => showTab(-1));
 select.addEventListener("change", async () => {
-  if (!select.value) return;
+  if (!select.value) { setExercise(null); return; }
   try { await loadExample(select.value); clear(); say("loaded, with its arguments and files; run it"); } catch (e) { say(String(e), true); }
 });
 src.addEventListener("input", () => {
@@ -352,7 +462,9 @@ src.addEventListener("keydown", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); }
+  if (e.key === "Escape" && !inputs.hidden) showInputs(false);
 });
 
 await loadExamples();
 await initialSource();
+markInputs();

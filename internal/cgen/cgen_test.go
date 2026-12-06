@@ -167,6 +167,13 @@ func TestPrograms(t *testing.T) {
 		gtk       bool // the program imports gtk/gtk.h, and is skipped without GTK 4 or a display
 	}{
 		{
+			// print(x, to: w): a buffer, a failing writer, a handle,
+			// standard output and error, a socket and a file.
+			file:    "printto.dx",
+			wantOut: "plain\n3 writes: 19 bytes\none\ntwo 2\nreport 3\n\ntried 2 times\nshout: 6 bytes\nto standard output, by name\nthe socket read: over the wire\nand 2 lines\n\nthe file holds: kept\nin a file\n\nthe destination\nthen the text\nin that order\na line\na line for standard output\n4 writes\nfrom a closure\nfrom an arm\n",
+			wantErr: "to standard error\n",
+		},
+		{
 			file:    "guards.dx",
 			wantOut: "zero\nnegative\ndigit 7\nround 20\neven\nodd\nempty\n!bang-with-a-long-tail\ntext plain\ndrop second\ndrop first\nfirst\ndrop one\ndrop a-long-name\nlong a-long-name\ndrop y\ndrop x\nx+y\nbig\nnum 5\nstop\n42 99 4 0\nnone\ndrop made-1\ngot made-1\ndrop made-2\nanother\nmade-7\n6\nend\ndrop made-7\n",
 		},
@@ -462,6 +469,10 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "float.dx",
 			wantOut: floatWant,
+		},
+		{
+			file:    "sliceas.dx",
+			wantOut: "8 6.5\n[3, 5, 8] 16\n[3, 10, 8]\n50 [2, 3, 4, 41]\n0.75 3\n3 8 13\n3 [1, -1, 3]\n",
 		},
 		{
 			file:    "simdhalf.dx",
@@ -1262,6 +1273,11 @@ func TestPrograms(t *testing.T) {
 			wantOut: "hits 2\nfirst 10\nsecond 11\n",
 		},
 		{
+			// A let of a value read through a handle is a copy.
+			file:    "xllet.dx",
+			wantOut: "first 2 first 0 a\nassigned 1 0\nchanged 50 51\n",
+		},
+		{
 			file:    "xlcount.dx",
 			wantOut: "noisy-1 item-1-a 1\nitem-1-a 2\nitem-1-b 3\nnoisy-1\nrestarted 13\nrenamed 14 2\nx\ny\nrestarted renamed 15\nindex asked 1\nnoisy-2\nnoisy-4 1\nnoisy-5\n",
 		},
@@ -1925,6 +1941,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/clones.dx", must: true},
 		{file: "../checker/testdata/ok/half.dx", must: true},
 		{file: "../checker/testdata/ok/float.dx", must: true},
+		{file: "../checker/testdata/ok/sliceas.dx", must: true},
 		{file: "../checker/testdata/ok/simdhalf.dx", must: true},
 		{file: "../checker/testdata/ok/simdsecret.dx", must: true},
 		{file: "../checker/testdata/ok/halfparse.dx", must: true},
@@ -1987,6 +2004,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/letown.dx", must: true},
 		{file: "../checker/testdata/ok/unmatched.dx", must: true},
 		{file: "../checker/testdata/ok/xlok.dx", must: true},
+		{file: "../checker/testdata/ok/xllet.dx", must: true},
 		{file: "../checker/testdata/ok/cycles.dx", must: true},
 		{file: "../checker/testdata/ok/refmatch.dx", must: true},
 		{file: "../checker/testdata/ok/cbwait.dx", must: true},
@@ -2033,6 +2051,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/fmtpad.dx", must: true},
 		{file: "../checker/testdata/ok/structpat.dx", must: true},
 		{file: "../checker/testdata/ok/placeborrow.dx", must: true},
+		{file: "../checker/testdata/ok/printto.dx", must: true},
 		{file: "../checker/testdata/ok/branchborrow.dx", must: true},
 		{file: "../checker/testdata/ok/ifborrow.dx", must: true},
 		{file: "../checker/testdata/ok/letifborrow.dx", must: true},

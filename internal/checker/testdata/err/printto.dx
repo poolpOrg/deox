@@ -1,0 +1,38 @@
+// print's destination is named, comes last, has a write that returns
+// a Result, and is written with & exactly when that write changes it.
+import "os"
+
+struct Count {
+    n: int
+}
+
+fn (c: Count) write(data: string) -> int => data.len()
+
+struct Lines {
+    text: string
+}
+
+fn (l: mut Lines) write(data: string) -> Result[(), string] {
+    l.text.push(data)
+    return Ok(())
+}
+
+fn main() {
+    print("a", "b")                                 // ERROR "print prints one value; to print to something else than standard output, name it: print(x, to: w)"
+    print("a", to: 3)                               // ERROR "print writes its line with the destination's write(data: string), as an io.Writer has, and untyped int has no write"
+    print("a", into: os.stderr())                   // ERROR "print has no parameter into; it takes what to print and, by name, where: print(x, to: w)"
+    let f = os.stderr()
+    print("a", to: f, to: f)                        // ERROR "print takes one destination; for two, print twice"
+    print(to: f, "late")                            // ERROR "the destination comes last, after what is printed: print(x, to: w)"
+    print("a", to: Count{ n: 1 })                   // ERROR "print's destination has a write that returns int; it must return a Result, as an io.Writer's write does"
+    let mut lines = Lines{ text: "" }
+    print("a", to: lines)                           // ERROR "Lines's write changes it, so the destination is written with &, as an argument that a call changes is: print(x, to: &w)"
+    let mut g = os.stderr()
+    print("a", to: &g)                              // ERROR "os.File's write does not change it, so the destination is written without &: print(x, to: w)"
+    let fixed = Lines{ text: "" }
+    print("a", to: &fixed)                          // ERROR "cannot call write on fixed: the method takes its receiver by mut and fixed is immutable; declare it with let mut"
+    println("a", "b")                               // ERROR "println prints one value; to print to something else than standard output, name it: println(x, to: w)"
+    println("a", to: lines)                         // ERROR "Lines's write changes it, so the destination is written with &"
+    println("a", out: f)                            // ERROR "println has no parameter out; it takes what to print and, by name, where: println(x, to: w)"
+    print(3, to: f)                                 // ERROR "untyped int constant cannot be used as string"
+}

@@ -1,13 +1,10 @@
 # Inline assembly: a design sketch
 
-Status: built for the 64-bit CPUs, `linux/386` and `linux/arm`, and
-being built for the other 32-bit ones. Steps 1 to 8 of "How it would
-be built" are done, and their *Done* paragraphs say what was built and
-how it is tested: the checker takes the 32-bit CPUs' blocks, both
-backends compile `386`'s and `linux/arm`'s, and they refuse a
-Cortex-M's `arm` block and `riscv32`'s until step 9 compiles them.
-Steps 9 and 10 bring inline assembly to `none/arm` and `none/riscv32`
-under both backends, as "Decided for the 32-bit CPUs" says. The open questions at the end are not part of any step. It was
+Status: done. It is built for the 64-bit CPUs and for the 32-bit
+ones, `linux/386`, `linux/arm`, the Cortex-Ms and `none/riscv32`,
+under both backends. The ten steps of "How it would be built" are
+done, and their *Done* paragraphs say what was built and how it is
+tested. The open questions at the end are not part of any step. It was
 written to find out whether deox can let unsafe code write a few
 instructions in place, with every register it reads and writes named
 and typed, so that the checker knows what the block touches, both
@@ -268,8 +265,10 @@ no arm64 inline assembly, and a unit with an `asm` goes to `cc`.
 **The LLVM backend** emits `call i64 asm sideeffect
 inteldialect "rdtsc\0Ashl rdx, 32\0Aor rax, rdx", "=&{rax},~{rdx},~{dirflag},~{fpsr},~{flags}"()`,
 `${0:k}` for a modified placeholder, a `$` in the template as `$$`,
-`memory(none)` or `memory(read)` on the call for `nomem` and
-`readonly`, and `unreachable` after a `noreturn` one.
+`memory(inaccessiblemem: readwrite)` on the call for `nomem`, and
+`unreachable` after a `noreturn` one. `nomem` is not `memory(none)`:
+LLVM merges two such calls into one, and a block that reads a
+register is not a function of its inputs (step 10).
 
 **Labels.** A numeric label, `1:` with `1b` and `1f`, is what a block
 may define, since it may be copied wherever it is inlined or unrolled.
@@ -480,7 +479,9 @@ Each step stands alone, with its own test:
    `~{dirflag},~{fpsr},~{flags}` on amd64, as clang does, and `~{cc}`
    on arm64; one that may write memory, `~{memory}`; `nomem` and
    `readonly` are the call's `memory(none)` and `memory(read)`, which C
-   has no way to say. The outputs come back as one value or a struct,
+   has no way to say (step 10 found these wrong, and changed them:
+   `nomem` is `memory(inaccessiblemem: readwrite)` and `readonly` says
+   nothing). The outputs come back as one value or a struct,
    are taken out of it first and stored in their places in the order
    written, a `@bits` struct as its word and a field of one into its
    bits. `llKeepsInC` no longer keeps a function for its `asm`. Tested
@@ -797,6 +798,41 @@ The steps:
    and `cortex-m0` and under `qemu-riscv32`, as `TestArmAtomics` runs
    atomics.dx; the M0+'s run needs libgcc's division, so it is CI's.
    `TestFreestanding` gains the program for each `none` case.
+
+   *Done.* The lowering takes a Cortex-M's `arm` block as it takes
+   `linux/arm`'s, and a `riscv32` block as a riscv64 one, with `_` in
+   a word of 32 bits and no float register. Neither backend refuses a
+   block any more.
+
+   **The test program is not inlineasm.dx**, as the step first said,
+   since the checker holds every block of a file to the core it is
+   built for:
+   - its `arm` blocks for `fadd` and `twice` are in `dreg`, which the
+     M4 and the M33 do not have (decision 6), so the file does not
+     check for a Cortex-M;
+   - one `arm` block serves every core (decision 2), and the M0+'s
+     ARMv6-M lacks what step 8's blocks use: `clz`, `umull`, `it`, and
+     the instructions that leave the flags alone.
+
+   So cmd/deox/testdata/freestanding/asm.dx holds the program's
+   functions without the two float ones, with `arm` blocks written in
+   what ARMv6-M has, which the M4 and the M33 assemble too, and
+   `riscv32` blocks in rv32imc. `clz` and `popcount` loop, `mul32`
+   shifts and adds on arm and uses `mulhu` on rv32, and a carry on rv32
+   is `sltu`'s. asmfpu.dx holds a float in `sreg` and in named s
+   registers, for the M4 and the M33.
+
+   Tested by:
+   - `TestFreeAsm`, which builds asm.dx under both backends for the
+     M4, the M33, the M0+, `none/riscv32` and the three ESP32 chips,
+     runs each under qemu's CPU of it, and holds it to inlineasm.dx's
+     lines; and asmfpu.dx on the M4 and the M33. The M0+'s link needs
+     the bare-metal libgcc, so its run is CI's.
+   - `TestAsm32Compiled`, the C and the IR of an `arm` and a `riscv32`
+     block for each `none` target, in place of `TestAsm32Refused`.
+
+   `TestFreestanding` is left as it was: `TestFreeAsm` covers each
+   `none` case it would have added.
 10. **A firmware block, and the persona page.** The Cortex-M and
     RISC-V firmware of docs/microcontrollers.md, step 4, reads a
     register that no store reaches: blink.dx gains a function that
@@ -809,6 +845,29 @@ The steps:
     print the mask it set. This step sets the status above to built
     and updates the system persona's "not yet a fit if" line in
     htdocs/personas.html (`#system-not-yet`), which names this gap.
+
+    *Done.* cmd/deox/testdata/freestanding/blink.dx has three
+    functions in inline assembly, each with an `arm` and a `riscv32`
+    block: `masked` reads the interrupt mask, `PRIMASK` by `mrs` or
+    `mstatus`'s MIE bit by `csrr`; `mask` is `cpsid i` or
+    `csrci mstatus, 8`; `unmask` is `cpsie i` or `csrsi mstatus, 8`.
+    Its main masks interrupts around the count, reads the mask while
+    it is set and after it is lifted, puts the mask back as reset left
+    it, and prints the two readings as `masked true false`. Tested by
+    `TestCortexMBlink`, on `mps2-an505` for the M33 and on `microbit`
+    for the M0+, and by `TestRV32VirtBlink`, on qemu's riscv32 `virt`
+    machine in machine mode, each under both backends: the line must
+    be among what the firmware prints.
+
+    **A bug of step 3, found here.** Under the LLVM backend the
+    firmware first printed `masked false false` on the M33 and
+    `masked true true` on rv32: `nomem` was the call's `memory(none)`,
+    under which LLVM takes two identical calls for one, `sideeffect`
+    or not, so the three reads of the mask were a single one. `nomem`
+    is now `memory(inaccessiblemem: readwrite)`, and `readonly`, which
+    was `memory(read)` and merged the same way, says nothing in the
+    IR, as in C. Held by
+    `TestAsmLLVMLowering` and by the firmware's line on every CPU.
 
 ## Open questions
 

@@ -1,0 +1,5 @@
+/// fizzbuzz returns "fizz" for a multiple of 3, "buzz" for a multiple of
+/// 5, "fizzbuzz" for a multiple of both, and the number itself otherwise.
+fn fizzbuzz(n: int) -> string {
+    panic("todo: fizzbuzz")
+}

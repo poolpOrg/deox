@@ -12,7 +12,7 @@
 // A kernel is a function marked `@kernel`, which run calls once an
 // invocation, with the invocation's index first (SPEC §6.5):
 //
-//   @kernel fn saxpy(i: size, a: f32, xs: []f32, ys: mut []f32) {
+//   @kernel fn saxpy(i: int, a: f32, xs: []f32, ys: mut []f32) {
 //       if i >= xs.len() || i >= ys.len() { return }
 //       ys[i] = a * xs[i] + ys[i]
 //   }

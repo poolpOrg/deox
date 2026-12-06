@@ -1,9 +1,10 @@
 # A course with graded exercises: a design sketch
 
-Status: being built. Steps 1 to 3 are done: docs/course/ holds the
+Status: being built. Steps 1 to 4 are done: docs/course/ holds the
 course's README and chapter 1 with two exercises, which
-internal/tutorial checks, and `deox web -test` runs a package's tests
-in a page. The page finds out what a teacher needs in order to hand
+internal/tutorial checks, `deox web -test` runs a package's tests
+in a page, and the playground opens an exercise and runs its tests.
+The page finds out what a teacher needs in order to hand
 out a deox course: chapters to read, exercises whose tests a student
 runs with `deox test`, each opening in the playground, all of it kept
 working by the same checks that keep the tutorial working.
@@ -235,9 +236,39 @@ Each step stands alone, with its own test.
    limits apply. `scripts/test.sh check-htdocs` passes, and the button
    opens chapter 1's exercises in a browser.
 
+   *Done.* `POST /api/test` in cmd/deox-play takes a package's files as
+   JSON, `{"files": {"greet.dx": "...", "greet_test.dx": "..."}}`, and
+   answers with the module `deox web -test` builds, or with the
+   compiler's errors, which name a file by its name alone. A file has a plain lower-case name that ends in
+   `.dx`, a package has at most 8 files and one of them is a
+   `_test.dx`, and the body is held to the source limit; the slots, the
+   timeout and the cache are `/api/compile`'s, the cache keyed by every
+   name and file. The service serves `deox_test.js` and the host it
+   imports at `/api/deox_test.js` and `/api/deox_host.js`. build.py
+   lists each exercise a page shows in `examples/index.json` with the
+   kind `exercise`, its starter as `file` and its tests as `tests`, and
+   puts "Do this exercise in the playground" under its `exercise=`
+   block. The playground opens the starter in the editor and each test
+   file in a read-only tab; "Run the tests" posts the starter as edited
+   with the tests as they were loaded, runs each test in a fresh
+   instance and prints `deox test`'s report. A shared link holds the
+   tests with the answer. deox-play's tests post an exercise to a fake
+   compiler: a module comes back, a second post is a cache hit, a
+   changed file or name is not, a refused build is a 422, a slow one a
+   504, and a body that is not an exercise is a 400. The tests were run
+   in a browser by hand: chapter 1's starters fail every test and its
+   solutions pass them. nginx limits `/api/test` as it limits
+   `/api/compile` and `/api/fmt` (deploy/README.md).
+
 5. **The chapters,** in three PRs of four chapters each, every
    exercise with its starter, grader and solution, and the teacher's
    notes. Test: internal/tutorial, as in step 2.
+
+   *Chapters 2 to 4 are done,* the first of the three: conditions and
+   loops, strings and text, lists and maps. Each has a worked example
+   whose output the page shows, four exercises, and a teacher's note
+   with a compiler error the students meet, shown with the program
+   that gets it. With chapter 1 that is fourteen exercises.
 
 6. **Grading a class.** `deox test -json` and a page of
    docs/course/README.md that grades a directory of answers. Test:

@@ -1,0 +1,25 @@
+import "strings"
+
+/// initials returns the first letter of each word, in capitals.
+fn initials(name: string) -> string {
+    let mut out = ""
+    for word in strings.fields(name) { out.push(strings.to_upper(word[0..1])) }
+    return out
+}
+
+/// count_of counts how many times the byte c is in s.
+fn count_of(s: string, c: u8) -> int {
+    let mut n = 0
+    for i in 0..s.len() {
+        if s[i] == c { n += 1 }
+    }
+    return n
+}
+
+fn main() {
+    let name = "grace brewster hopper"
+    print(f"{name} is {name.len()} bytes long, with {count_of(name, 'r')} r's")
+    print(f"initials: {initials(name)}")
+    print(f"the first word is {name[0..5]}")
+    print(strings.to_upper(name) + "!")
+}

@@ -866,7 +866,7 @@ Each step stands alone, with its own test:
    `equatable`, `hashable` or `formattable`, and `HoldsSecret` sees
    them, so a local or a field that holds them is wiped (step 10 later
    left a lone vector of them unwiped, as a scalar is). Generic code
-   was the one way around the table: `fn f[T, N: size](v: Simd[T, N])`
+   was the one way around the table: `fn f[T, N: int](v: Simd[T, N])`
    called with secret lanes could reduce them, so an operation outside
    the table on a `Simd[T, N]` whose `T` has no bound that a secret
    fails (`numeric`, `equatable`, `ordered`, `hashable`) is refused

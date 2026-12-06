@@ -1,0 +1,259 @@
+// The difference between two trees, as the changes that make a
+// document showing the first show the second (docs/components.md,
+// step 3). The page's runtime renders a view after each message and
+// applies diff(last, next) to the document; nothing here touches one,
+// so it is tested natively against a model of a document.
+//
+// A node is found by its path: the index of each child to take, from
+// the root down. The patches of an element come before those of its
+// children, and an element's own children are removed, moved and
+// inserted before any of them is entered, so a path is always the
+// node's place in the new tree.
+//
+// Children are matched by key where they have one, and in order where
+// they have none; two nodes match when both are texts or both are the
+// same element. A child that matches keeps its node and is patched; one
+// that does not is removed, or inserted whole from the new tree. Among
+// the children that match, the longest run already in order stays
+// where it is and the others move, which is the fewest moves there
+// can be.
+
+// One change to a document.
+enum Patch {
+    // The node at path becomes the new tree's node there.
+    Replace(path: List[int])
+    // The text at path reads text.
+    SetText(path: List[int], text: string)
+    // The element at path has the attribute name, with this value, or
+    // bare.
+    SetAttr(path: List[int], name: string, value: string, bare: bool)
+    // The element at path loses the attribute name.
+    RemoveAttr(path: List[int], name: string)
+    // The element at path listens to event from now on. What the
+    // event sends is read from the tree when it comes, so a handler
+    // that changes for the same event is no patch.
+    AddHandler(path: List[int], event: string)
+    // The element at path no longer listens to event.
+    RemoveHandler(path: List[int], event: string)
+    // The element at path loses every child.
+    Clear(path: List[int])
+    // The element at path loses its child at index at.
+    Remove(path: List[int], at: int)
+    // The child at index from of the element at path is taken out and
+    // put back at index to of what is left.
+    Move(path: List[int], from: int, to: int)
+    // The new tree's child node of the element at path is made and put
+    // at index at of the element's children as they are now.
+    Insert(path: List[int], at: int, node: int)
+}
+
+// Whether the document's node for a can become b by patches: both are
+// texts, or both are the same element.
+fn alike[M](a: Node[M], b: Node[M]) -> bool => a.tag == b.tag
+
+// The events an element listens to, each once, in the order given.
+fn events[M](attrs: List[Attr[M]]) -> List[string] {
+    let mut es = [string][]
+    for i in 0..attrs.len() {
+        match attrs[i].kind {
+            On => {
+                if !es.contains(attrs[i].name) { es.push(attrs[i].name) }
+            }
+            _  => { }
+        }
+    }
+    return es
+}
+
+fn find(ws: List[Written], name: string) -> int {
+    for i in 0..ws.len() {
+        if ws[i].name == name { return i }
+    }
+    return -1
+}
+
+fn diff_attrs[M](out: mut List[Patch], path: List[int], old: List[Attr[M]], new: List[Attr[M]]) {
+    if old.len() == 0 && new.len() == 0 { return }
+    let was = written(old)
+    let now = written(new)
+    for i in 0..now.len() {
+        let at = find(was, now[i].name)
+        if at < 0 || was[at].value != now[i].value || was[at].bare != now[i].bare {
+            out.push(Patch.SetAttr(path: path, name: now[i].name, value: now[i].value, bare: now[i].bare))
+        }
+    }
+    for i in 0..was.len() {
+        if find(now, was[i].name) < 0 { out.push(Patch.RemoveAttr(path: path, name: was[i].name)) }
+    }
+    let heard = events(old)
+    let hears = events(new)
+    for i in 0..hears.len() {
+        if !heard.contains(hears[i]) { out.push(Patch.AddHandler(path: path, event: hears[i])) }
+    }
+    for i in 0..heard.len() {
+        if !hears.contains(heard[i]) { out.push(Patch.RemoveHandler(path: path, event: heard[i])) }
+    }
+}
+
+// For each new child, the old child it matches, or -1: by key for a
+// child that has one, and the next old child without a key for one
+// that has none, when the two are alike.
+fn matches[M](old: List[Node[M]], new: List[Node[M]]) -> List[int] {
+    let mut src = List[int].filled(new.len(), -1)
+    let mut by_key = Map[string, int].with_capacity(0)
+    let mut bare = [int][]
+    for j in 0..old.len() {
+        match old[j].key {
+            Some(k) => by_key.insert(k, j)
+            None    => bare.push(j)
+        }
+    }
+    let mut next = 0
+    for i in 0..new.len() {
+        let mut j = -1
+        match new[i].key {
+            Some(k) => {
+                if let Some(at) = by_key.get(k) { j = at }
+            }
+            None    => {
+                if next < bare.len() { j = bare[next] }
+                next += 1
+            }
+        }
+        if j >= 0 && alike(old[j], new[i]) { src[i] = j }
+    }
+    return src
+}
+
+// Which of the new children that match stay where they are: the
+// longest run of them whose old places rise, so that the others, the
+// fewest there can be, move around it. stay[i] is false for a child
+// that matches nothing.
+fn staying(src: List[int]) -> List[bool] {
+    let n = src.len()
+    let mut stay = List[bool].filled(n, false)
+    // tails[k]: the new child that ends the best run of k + 1 seen so
+    // far, the one with the lowest old place. before[i]: the child
+    // before i in the run that ends with i.
+    let mut tails = [int][]
+    let mut before = List[int].filled(n, -1)
+    for i in 0..n {
+        if src[i] < 0 { continue }
+        let mut lo = 0
+        let mut hi = tails.len()
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if src[tails[mid]] < src[i] { lo = mid + 1 } else { hi = mid }
+        }
+        if lo > 0 { before[i] = tails[lo - 1] }
+        if lo == tails.len() { tails.push(i) } else { tails[lo] = i }
+    }
+    if tails.len() == 0 { return stay }
+    let mut i = tails[tails.len() - 1]
+    while i >= 0 {
+        stay[i] = true
+        i = before[i]
+    }
+    return stay
+}
+
+fn place(cur: List[int], id: int) -> int {
+    for i in 0..cur.len() {
+        if cur[i] == id { return i }
+    }
+    panic(f"ui: the diff lost a child, {id}")
+}
+
+fn diff_children[M](out: mut List[Patch], path: mut List[int], old: List[Node[M]], new: List[Node[M]]) {
+    let m = old.len()
+    let n = new.len()
+    if m == 0 && n == 0 { return }
+    let src = matches(old, new)
+    let mut kept = List[bool].filled(m, false)
+    let mut matched = 0
+    for i in 0..n {
+        if src[i] >= 0 {
+            kept[src[i]] = true
+            matched += 1
+        }
+    }
+    if matched == 0 {
+        // Nothing of the old children is kept.
+        if m > 0 { out.push(Patch.Clear(path: path)) }
+        for i in 0..n { out.push(Patch.Insert(path: path, at: i, node: i)) }
+        return
+    }
+    // The children that match nothing go, the last first, so that an
+    // index is not moved by the removals before it.
+    let mut j = m - 1
+    while j >= 0 {
+        if !kept[j] { out.push(Patch.Remove(path: path, at: j)) }
+        j -= 1
+    }
+    let stay = staying(src)
+    let mut settled = matched == n
+    if settled {
+        for i in 0..n {
+            if !stay[i] { settled = false }
+        }
+    }
+    if !settled {
+        // The element's children as they are now: an old child is its
+        // index, a new one made here is -(its index) - 1. From the last
+        // new child to the first, each that does not stay is put before
+        // the one after it.
+        let mut cur = List[int].with_capacity(n)
+        for k in 0..m {
+            if kept[k] { cur.push(k) }
+        }
+        // Where the child after this one is, when known without a
+        // search; cur.len() when this is the last.
+        let mut after = cur.len()
+        let mut i = n - 1
+        while i >= 0 {
+            if src[i] >= 0 && stay[i] {
+                after = place(cur, src[i])
+            } else if src[i] >= 0 {
+                let from = place(cur, src[i])
+                discard cur.remove(from)
+                if from < after { after -= 1 }
+                cur.insert(after, src[i])
+                out.push(Patch.Move(path: path, from: from, to: after))
+            } else {
+                cur.insert(after, -i - 1)
+                out.push(Patch.Insert(path: path, at: after, node: i))
+            }
+            i -= 1
+        }
+    }
+    for i in 0..n {
+        if src[i] >= 0 {
+            path.push(i)
+            diff_node(&out, &path, old[src[i]], new[i])
+            discard path.pop()
+        }
+    }
+}
+
+// The patches for two nodes that are alike, at path.
+fn diff_node[M](out: mut List[Patch], path: mut List[int], old: Node[M], new: Node[M]) {
+    if new.tag == "" {
+        if old.text != new.text { out.push(Patch.SetText(path: path, text: new.text)) }
+        return
+    }
+    diff_attrs(&out, path, old.attrs, new.attrs)
+    diff_children(&out, &path, old.children, new.children)
+}
+
+// The patches that make a document showing old show new, in the order
+// to apply them. Two trees that show the same give none.
+fn diff[M](old: Node[M], new: Node[M]) -> List[Patch] {
+    let mut out = [Patch][]
+    let mut path = [int][]
+    if !alike(old, new) {
+        out.push(Patch.Replace(path: [int][]))
+        return out
+    }
+    diff_node(&out, &path, old, new)
+    return out
+}

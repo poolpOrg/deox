@@ -1,0 +1,120 @@
+// print and println with a destination: println(x, to: w) writes the
+// line to w, anything with a write method, by one call of it. Without
+// one they print to standard output. print still adds a newline, as
+// println does, until #899 is done.
+import "io"
+import "net"
+import "os"
+
+// A writer that its write changes: it is passed with &.
+struct Lines : io.Writer {
+    text: string
+    writes: int
+}
+
+fn (l: mut Lines) write(data: string) -> Result[(), io.Error] {
+    l.text.push(data)
+    l.writes += 1
+    return Ok(())
+}
+
+// A destination whose write fails, with an error of its own.
+struct Broken {
+    tried: int
+}
+
+fn (b: mut Broken) write(data: string) -> Result[(), string] {
+    b.tried += 1
+    return Err("no room")
+}
+
+// A destination that is a handle: its write changes nothing of it.
+struct Shout {
+    name: string
+}
+
+fn (s: Shout) write(data: string) -> Result[(), string] {
+    print(f"{s.name}: {data.len()} bytes")
+    return Ok(())
+}
+
+fn report(to: mut Lines, n: int) => print(f"report {n}", to: &to)
+
+fn over_a_socket() -> string! {
+    let l = net.listen("127.0.0.1:0")?
+    let client = net.dial(l.addr())?
+    let server = l.accept()?
+    print("over the wire", to: client)
+    print(f"and {1 + 1} lines", to: client)
+    let mut got = ""
+    while got.len() < 26 {
+        let chunk = server.read(64)?
+        if chunk.len() == 0 { break }
+        got.push(chunk)
+    }
+    return Ok(got)
+}
+
+fn to_a_file() -> string! {
+    let (f, path) = os.create_temp("", "printto-*")?
+    print("kept", to: f)
+    print("in a file", to: f)
+    f.close()
+    let text = os.read_file(path)?
+    os.remove(path)?
+    return Ok(text)
+}
+
+// The destination is evaluated before what is printed, as the receiver
+// of the write it is.
+fn where_to() -> os.File {
+    print("the destination")
+    return os.stdout()
+}
+
+fn what() -> string {
+    print("then the text")
+    return "in that order"
+}
+
+fn main() {
+    print("plain")
+    let mut lines = Lines{ text: "", writes: 0 }
+    print("one", to: &lines)
+    print(f"two {1 + 1}", to: &lines)
+    report(&lines, 3)
+    // One write a line, with its newline.
+    print(f"{lines.writes} writes: {lines.text.len()} bytes")
+    print(lines.text)
+    // A write that fails is dropped: the program goes on.
+    let mut broken = Broken{ tried: 0 }
+    print("lost", to: &broken)
+    print("lost again", to: &broken)
+    print(f"tried {broken.tried} times")
+    print("hello", to: Shout{ name: "shout" })
+    let out = os.stdout()
+    print("to standard output, by name", to: out)
+    print("to standard error", to: os.stderr())
+    match over_a_socket() {
+        Ok(text) => print(f"the socket read: {text}")
+        Err(e)   => print(f"the socket failed: {e.message()}")
+    }
+    match to_a_file() {
+        Ok(text) => print(f"the file holds: {text}")
+        Err(e)   => print(f"the file failed: {e.message()}")
+    }
+    print(what(), to: where_to())
+    // println is print's other name for a line.
+    println("a line")
+    println("a line for the buffer", to: &lines)
+    println("a line for standard output", to: os.stdout())
+    println(f"{lines.writes} writes")
+    // In a closure, an arm and, above, an expression body.
+    let say = fn(s: string) { print(s, to: os.stdout()) }
+    say("from a closure")
+    let n = 2
+    match n {
+        2 => print("from an arm", to: os.stdout())
+        _ => print("never")
+    }
+}
