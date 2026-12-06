@@ -7,5 +7,5 @@ fn main() {
             names.push("ada again")
         }
     }
-    print(f"{names.len()}")
+    println(f"{names.len()}")
 }

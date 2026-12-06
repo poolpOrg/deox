@@ -80,7 +80,7 @@ the test suite compiles.</p>
 <tr><td><code>class Colour(Enum):</code></td><td><code>enum Colour {</code></td></tr>
 <tr><td><code>raise LookupError(name)</code></td><td><code>return Err(NoSuchUser(name: name.copy()))</code></td></tr>
 <tr><td><code>found = lookup(users, "ada")</code> (may raise)</td><td><code>let found = lookup(users, "ada")?</code></td></tr>
-<tr><td><code>try: ... except LookupError as e:</code></td><td><code>match lookup(users, "bob") {</code> with <code>Err(e)    =&gt; print(e.message())</code></td></tr>
+<tr><td><code>try: ... except LookupError as e:</code></td><td><code>match lookup(users, "bob") {</code> with <code>Err(e)    =&gt; println(e.message())</code></td></tr>
 <tr><td><code>f"{name} is {age}, pi is {pi:.2f}"</code></td><td><code>f"{name} is {found.age}, pi is {pi:.2f}"</code></td></tr>
 <tr><td><code>"a,b,c".split(",")</code></td><td><code>strings.split("a,b,c", ",")</code></td></tr>
 <tr><td><code>"-".join(parts)</code></td><td><code>strings.join(parts, "-")</code></td></tr>

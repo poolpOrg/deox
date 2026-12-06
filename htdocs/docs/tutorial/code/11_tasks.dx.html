@@ -96,7 +96,7 @@ fn main() -&gt; Result[(), Error] {
         let (id, value) = r
         answers[id as int] = value
     }
-    for id in 0..8 { print(f"fib({20 + id}) = {answers[id as int]}") }
+    for id in 0..8 { println(f"fib({20 + id}) = {answers[id as int]}") }
 
     // A task in the background, in a task group: main goes on while it
     // runs. Cancellation: the task selects on ctx.done().
@@ -110,7 +110,7 @@ fn main() -&gt; Result[(), Error] {
         seen = n
         if n == 3 { ctx.cancel() }
     }
-    print(f"stopped after beat {seen}: {ctx.is_done()}")
+    println(f"stopped after beat {seen}: {ctx.is_done()}")
     return Ok
 }
 </pre>

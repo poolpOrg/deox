@@ -134,27 +134,27 @@ fn main() {
     let t = s.copy()
     let mut buf = ""
     append(&amp;buf, s)
-    print(f"{length(t)} {consume(s)} {buf.len()}")
+    println(f"{length(t)} {consume(s)} {buf.len()}")
 
     let mut p = Point{ x: 3.0, y: 4.0 }
     p.scale(ratio)
     let (px, py) = p.into_tuple()
 
     let shapes = [Shape.Circle(r: 1.0), Rect(w: 2.0, h: 3.0), Empty]
-    print(f"{total(shapes):.2f} {px + py} {largest([x, 9, 4]) or 0}")
+    println(f"{total(shapes):.2f} {px + py} {largest([x, 9, 4]) or 0}")
 
     let n = digits("42") or 0
     let m = digits("4x") or return
     let k = match sum_of("1", "") {
         Ok(v)  =&gt; v
         Err(e) =&gt; {
-            print(e.message())
+            println(e.message())
             -1
         }
     }
     if let Some(i) = strings.index("a=b", "=") { count += i as int }
     let big = digits("7") or panic("7 is a number")
-    print(f"{n} {m} {k} {count} {big}")
+    println(f"{n} {m} {k} {count} {big}")
 
     let mut xs = [int][]
     xs.push(1)
@@ -162,7 +162,7 @@ fn main() {
     for v in xs { count += v }
     for i in 0..xs.len() { count += xs[i] }
     let words = ["b", "a"]
-    print(f"{first(words)} {doubled.len()} {count} {u8.wrapping_add(250, 10)} {x as i32}")
+    println(f"{first(words)} {doubled.len()} {count} {u8.wrapping_add(250, 10)} {x as i32}")
 
     let shared = ref Point{ x: 0.0, y: 0.0 }
     let also = shared.copy()
@@ -170,7 +170,7 @@ fn main() {
     let child = ref mut Node{ value: 2, parent: Some(weak root), children: [] }
     root.children.push(child.copy())
     child.value += 1
-    print(f"{also.norm2()} {root.children.len()} {child.value}")
+    println(f"{also.norm2()} {root.children.len()} {child.value}")
 
     let ch = chan string(1)
     with s = task.scope() {

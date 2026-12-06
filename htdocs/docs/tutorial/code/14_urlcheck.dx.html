@@ -197,10 +197,10 @@ fn selftest() -&gt; Result[(), Error] {
             Some(s) =&gt; f"{(s.as_number() or 0.0) as int}"
             None    =&gt; (row.get("error") or break).as_string() or ""
         }
-        print(f"{url}: {verdict}")
+        println(f"{url}: {verdict}")
     }
     let failed = ((v.get("failed") or return Err(ReportError.Missing(field: "failed"))).as_number() or 0.0) as int
-    print(f"{results.len()} checked, {failed} failed")
+    println(f"{results.len()} checked, {failed} failed")
     return Ok
 }
 
@@ -215,7 +215,7 @@ fn main() -&gt; Result[(), Error] {
     flags.parse_or_exit(args)
     let rest = flags.rest()
     if rest.len() != 1 || flags.get_int("jobs") &lt; 1 {
-        eprint(flags.usage())
+        eprintln(flags.usage())
         os.exit(2)
     }
 
@@ -224,7 +224,7 @@ fn main() -&gt; Result[(), Error] {
     let text = report(checks, true).encode()
     let out = flags.get_string("out")
     if out.len() == 0 {
-        print(text)
+        println(text)
     } else {
         os.write_file(out, text + "\n").wrap(f"writing {out}")?
     }

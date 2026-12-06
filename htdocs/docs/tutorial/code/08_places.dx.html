@@ -51,19 +51,19 @@ fn main() {
     let old = replace(&amp;w.name, "grace")
     let job = w.job.take()
     w.log.push(f"{old} left {job or "nothing"} to {w.name}")
-    print(f"{w.log[0]}; job is none: {w.job == None}")
+    println(f"{w.log[0]}; job is none: {w.job == None}")
 
     let mut a = "left"
     let mut b = "right"
     swap(&amp;a, &amp;b)
-    print(f"{a} {b}")
+    println(f"{a} {b}")
 
     // A view to write through: part of a list, passed with &amp;.
     let mut xs = List.filled(6, 7)
     zero(&amp;xs[1..4])
     let mut text = string.with_capacity(16)
     for x in xs { text.push(f"{x}") }
-    print(text)
+    println(text)
 }
 </pre>
 </main>

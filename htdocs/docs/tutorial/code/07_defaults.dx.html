@@ -53,17 +53,17 @@ fn longest(first: string, rest: ..string) -&gt; int {
 }
 
 fn main() {
-    print(banner("defaults"))
-    print(banner("narrow", 10))
-    print(banner("named", fill: "="))
+    println(banner("defaults"))
+    println(banner("narrow", 10))
+    println(banner("named", fill: "="))
 
     let home = "/home/ada"
     let project = "notes"
-    print(path.join(home, project, "todo.txt"))
-    print(f"{home} and {project} are still here")
+    println(path.join(home, project, "todo.txt"))
+    println(f"{home} and {project} are still here")
 
     let words = ["a", "list", "spread"]
-    print(f"{longest("one")} {longest("one", "three")} {longest("", ..words)}")
+    println(f"{longest("one")} {longest("one", "three")} {longest("", ..words)}")
 }
 </pre>
 </main>

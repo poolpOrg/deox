@@ -66,9 +66,8 @@ go build -o deox ./cmd/deox</pre>
 <pre class="code">hello, world</pre>
 <p><code>println</code> writes a line: its text and a newline. There is a <code>print</code>
 too, which today does the same; it is about to stop adding the newline
-(#899), so that <code>print("a")</code> then <code>print("b")</code> writes <code>ab</code>. The rest of
-this tutorial was written before <code>println</code> and still says <code>print</code> for a
-line.</p>
+(#899), so that <code>print("a")</code> then <code>print("b")</code> writes <code>ab</code>. This
+tutorial writes <code>println</code> for a line.</p>
 <p><code>deox build</code> writes a native executable. The first build takes a few
 seconds, because the runtime and the standard packages you import are
 compiled once and cached under <code>~/.cache/deox</code>; after that a small
@@ -81,7 +80,7 @@ it is what you will run most. It prints <code>ok</code> or the errors.</p>
 fn main() {
     let args = os.args()
     let name = args.get(1) or "world"
-    print(f"hello, {name}")
+    println(f"hello, {name}")
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/01_greet.dx">Run in the playground</a></p>
 <p>Three things to notice. <code>import "os"</code> brings in a standard package, and

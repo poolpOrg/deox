@@ -80,7 +80,7 @@ suite compiles.</p>
 <tr><td><code>go worker(ch)</code></td><td><code>g.start(fn() { worker(tx) })</code>, with <code>let g = task.group()</code> and <code>let tx = ch.copy()</code></td></tr>
 <tr><td><code>v, ok := &lt;-ch</code></td><td><code>let got = &lt;-ch or 0</code></td></tr>
 <tr><td><code>case n := &lt;-ch:</code></td><td><code>n = &lt;-ch =&gt;</code></td></tr>
-<tr><td><code>defer fmt.Println("done")</code></td><td><code>onexit print("done")</code></td></tr>
+<tr><td><code>defer fmt.Println("done")</code></td><td><code>onexit println("done")</code></td></tr>
 </tbody>
 </table>
 <p>Tests are <code>@test fn</code> functions in <code>_test.dx</code> files, run by <code>deox

@@ -99,7 +99,7 @@ fn main() -&gt; Result[(), Error] {
     let x = 1
     let mut count = 0
     let name: string = "ada"
-    onexit print("done")
+    onexit println("done")
 
     let mut xs = [int][]
     xs.push(4)
@@ -108,7 +108,7 @@ fn main() -&gt; Result[(), Error] {
     let v = m.get("k") or 0
     for i in 0..10 { count += i }
     for x in xs { count += x }
-    for (k, v) in m { print(f"{k}={v}") }
+    for (k, v) in m { println(f"{k}={v}") }
     while count &gt; 40 { count -= 1 }
     loop { break }
 
@@ -120,14 +120,14 @@ fn main() -&gt; Result[(), Error] {
     let mut p = Point{ x: 1, y: 2 }
     p.scale(2)
     let found = find([p.copy()], 2)
-    if let Some(hit) = found { print(describe(hit)) }
+    if let Some(hit) = found { println(describe(hit)) }
 
     let b: u8 = 200
     let wide = b as int + add(q, r)
     let doubled = xs.map(fn(x) =&gt; x * 2)
     let s = f"{name} has {count}"
-    print(f"{s} {v} {wide} {doubled.len()} {first(xs) or 0} {area(Rect(w: 2, h: 3))}")
-    print(f"{strings.trim_space(text).len() &gt; 0}")
+    println(f"{s} {v} {wide} {doubled.len()} {first(xs) or 0} {area(Rect(w: 2, h: 3))}")
+    println(f"{strings.trim_space(text).len() &gt; 0}")
 
     let ch = chan int(1)
     let g = task.group()
@@ -136,8 +136,8 @@ fn main() -&gt; Result[(), Error] {
     let got = &lt;-ch or 0
     ch &lt;- 1
     select {
-        n = &lt;-ch =&gt; print(f"{got} then {n or 0}")
-        _        =&gt; print("nothing yet")
+        n = &lt;-ch =&gt; println(f"{got} then {n or 0}")
+        _        =&gt; println("nothing yet")
     }
     return Ok
 }

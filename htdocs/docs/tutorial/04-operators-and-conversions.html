@@ -38,36 +38,36 @@
     // Integer division truncates toward zero; % keeps the dividend's sign.
     let a = -7
     let b = 2
-    print(f"{a / b} {a % b} {7 / b} {7 % b}")
+    println(f"{a / b} {a % b} {7 / b} {7 % b}")
 
     // Bits.
     let m = 0b1100
-    print(f"{m &amp; 0b1010:04b} {m | 0b1010:04b} {m ^ 0b1010:04b} {~m} {1 &lt;&lt; 4} {-16 &gt;&gt; 2}")
+    println(f"{m &amp; 0b1010:04b} {m | 0b1010:04b} {m ^ 0b1010:04b} {~m} {1 &lt;&lt; 4} {-16 &gt;&gt; 2}")
 
     // Comparison and logic give a bool.
-    print(f"{3 &lt; 5 &amp;&amp; !(2 == 3)} {false || 1 &gt;= 1}")
+    println(f"{3 &lt; 5 &amp;&amp; !(2 == 3)} {false || 1 &gt;= 1}")
 
     // Floats never trap.
     let one = 1.0
     let zero = 0.0
     let nan = zero / zero
-    print(f"{one / zero} {-one / zero} {nan == nan}")
+    println(f"{one / zero} {-one / zero} {nan == nan}")
 
     // Conversions are calls on the target type.
     let small: u8 = 200
     let big = 300
     let price = 2.9
-    print(f"{small as int + 100} {u8.truncate(big)} {u8.saturate(big)} {u8.saturate(-5)}")
-    print(f"{price as int} {big as f64 / 7.0:.3f} {true as int} {(a &lt; b) as u64}")
+    println(f"{small as int + 100} {u8.truncate(big)} {u8.saturate(big)} {u8.saturate(-5)}")
+    println(f"{price as int} {big as f64 / 7.0:.3f} {true as int} {(a &lt; b) as u64}")
 
     // Arithmetic that does not trap is asked for by name.
     let sum = u8.checked_add(small, 100)
-    print(f"{u8.wrapping_add(small, 100)} {u8.saturating_add(small, 100)} {sum == None}")
+    println(f"{u8.wrapping_add(small, 100)} {u8.saturating_add(small, 100)} {sum == None}")
 
     // Constants are exact until they land in a type.
     let k: u8 = 200 + 100 - 100
     let w: int = (1 &lt;&lt; 70) &gt;&gt; 68
-    print(f"{k} {w}")
+    println(f"{k} {w}")
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/04_operators.dx">Run in the playground</a></p>
 <pre class="code">-3 -1 3 1
@@ -123,7 +123,7 @@ rather than carrying on with a wrong number:</p>
     for _ in 0..10 {
         x += 1
     }
-    print(f"{x}")
+    println(f"{x}")
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/04_overflow.dx">Run in the playground</a></p>
 <pre class="code">panic: integer overflow in +
@@ -145,10 +145,10 @@ itself included, which is how <code>nan != nan</code> tests for one. There is no
 <pre class="code" data-lang="dx">fn main() {
     let count: u32 = 3
     let total: int = 10
-    print(f"{total / count}")
+    println(f"{total / count}")
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/04_convert.dx">See the error in the playground</a></p>
-<pre class="code">code/04_convert.dx:4:20: mismatched types int and u32; there are no implicit conversions, convert one side explicitly
+<pre class="code">code/04_convert.dx:4:22: mismatched types int and u32; there are no implicit conversions, convert one side explicitly
 1 error(s)</pre>
 <p>One exception needs no conversion, because nothing is converted in
 it. A comparison takes any two integer types and compares the

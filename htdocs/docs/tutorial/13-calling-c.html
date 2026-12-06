@@ -77,20 +77,20 @@ fn env(name: string) -&gt; Option[string] {
 
 fn main() {
     unsafe {
-        print(f"hypot(3, 4) = {hypot(3.0, 4.0)}")
+        println(f"hypot(3, 4) = {hypot(3.0, 4.0)}")
 
         let text = ffi.to_cstring("hello")  // owned, NUL-terminated
-        print(f"strlen = {strlen(text.ptr())}")
-        print(f"toupper('a') = {toupper(97)}")
+        println(f"strlen = {strlen(text.ptr())}")
+        println(f"toupper('a') = {toupper(97)}")
 
         let d = div(17, 5)
-        print(f"17 / 5 = {d.quot} remainder {d.rem}")
+        println(f"17 / 5 = {d.quot} remainder {d.rem}")
 
         let mut xs: [5]ffi.c_int = [3, 1, 4, 1, 5]  // a literal adapts to the named type
         qsort(ffi.as_void[ffi.c_int](&amp;xs[0]), 5, 4, descending)
-        print(f"sorted by C: {xs[0]} {xs[1]} {xs[2]} {xs[3]} {xs[4]}")
+        println(f"sorted by C: {xs[0]} {xs[1]} {xs[2]} {xs[3]} {xs[4]}")
     }
-    print(f"NO_SUCH_VARIABLE is set: {if let Some(_) = env("NO_SUCH_VARIABLE") { "yes" } else { "no" }}")
+    println(f"NO_SUCH_VARIABLE is set: {if let Some(_) = env("NO_SUCH_VARIABLE") { "yes" } else { "no" }}")
 }</pre>
 <pre class="code">hypot(3, 4) = 5
 strlen = 5
@@ -149,9 +149,9 @@ written <code>extern "c" fn(*ffi.c_void, *ffi.c_void) -&gt; ffi.c_int</code>.</p
 Without the block:</p>
 <pre class="code" data-lang="dx">extern "c" fn getpid() -&gt; i32
 
-fn main() =&gt; print(f"{getpid()}")</pre>
+fn main() =&gt; println(f"{getpid()}")</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/13_unsafe.dx">See the error in the playground</a></p>
-<pre class="code">code/13_unsafe.dx:3:29: calling the C function getpid needs an unsafe block (SPEC §9)
+<pre class="code">code/13_unsafe.dx:3:31: calling the C function getpid needs an unsafe block (SPEC §9)
 1 error(s)</pre>
 <p>Keep <code>unsafe</code> small and wrap it. <code>env</code> in the program above is the
 usual shape: a safe function with ordinary types in its signature, and

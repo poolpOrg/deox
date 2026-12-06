@@ -40,15 +40,15 @@ struct Conn {
     name: string
 }
 
-fn (c: own Conn) drop() =&gt; print(f"closed {c.name}")
+fn (c: own Conn) drop() =&gt; println(f"closed {c.name}")
 
 fn main() {
     let conn = Conn{ name: "db" }
     let g = task.group()
     g.start(fn() {
-        print(f"using {conn.name}")
+        println(f"using {conn.name}")
     })
-    print(conn.name)
+    println(conn.name)
 }
 </pre>
 </main>

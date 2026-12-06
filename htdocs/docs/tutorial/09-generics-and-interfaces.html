@@ -94,20 +94,20 @@ fn largest[T: ordered + copyable](xs: []T) -&gt; Option[T] {
 
 fn main() {
     let players = [Player{ nick: "ada", points: 31 }, Player{ nick: "grace", points: 47 }]
-    if let Some(p) = best(players) { print(f"best player: {p.name()}") }
+    if let Some(p) = best(players) { println(f"best player: {p.name()}") }
 
-    print(f"{largest([3, 9, 4]) or 0} {largest(["pear", "apple"]) or ""}")
+    println(f"{largest([3, 9, 4]) or 0} {largest(["pear", "apple"]) or ""}")
 
     let mut s = Stack[string]{ items: [] }
     s.push("first")
     s.push("second")
-    print(s.pop() or "empty")
+    println(s.pop() or "empty")
 
     // An interface is also a type: different types behind it, dispatch at run time.
     let mut all = [Scored][]
     all.push(Player{ nick: "edsger", points: 12 })
     all.push(Team{ members: [] })
-    for x in all { print(f"{x.name()}: {x.score()}") }
+    for x in all { println(f"{x.name()}: {x.score()}") }
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/09_generics.dx">Run in the playground</a></p>
 <pre class="code">best player: grace
@@ -137,7 +137,7 @@ below unwritten: the compiler reads them from its body.</p>
     return true
 }
 
-fn main() =&gt; print(f"{is_sorted([3, 9, 4])}")</pre>
+fn main() =&gt; println(f"{is_sorted([3, 9, 4])}")</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/09_bound.dx">See the error in the playground</a></p>
 <pre class="code">code/09_bound.dx:3:22: cannot order values of type T with &gt;; bound it: [T: ordered]
 1 error(s)</pre>

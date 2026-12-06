@@ -95,11 +95,11 @@ import "os"
 fn main() {
     let args = os.args()
     if args.len() &lt; 2 {
-        eprint("usage: slugify TEXT...")
+        eprintln("usage: slugify TEXT...")
         os.exit(2)
     }
     for i in 1..args.len() {
-        print(slug.make(args[i]))
+        println(slug.make(args[i]))
     }
 }</pre>
 <pre class="code">cd app
@@ -156,7 +156,7 @@ private names.</p>
     for _ in 0..n { discard make("The Quick Brown Fox") }
 }</pre>
 <pre class="code">deox test slug</pre>
-<pre class="code">ok   plain_words (1ms)
+<pre class="code">ok   plain_words (2ms)
 ok   is_bounded (1ms)
 ok: 2 passed</pre>
 <p>Each test runs in a process of its own, so one that crashes does not
@@ -226,7 +226,7 @@ fn count_primes(limit: int) -&gt; int {
     return count
 }
 
-fn main() =&gt; print(f"{count_primes(3000000)} primes below 3000000")</pre>
+fn main() =&gt; println(f"{count_primes(3000000)} primes below 3000000")</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/12_profile.dx">Run in the playground</a></p>
 <pre class="code">deox build -profile -o primes primes.dx
 DEOX_CPUPROFILE=cpu.prof ./primes

@@ -38,14 +38,14 @@
     name: string
 }
 
-fn (c: own Conn) drop() =&gt; print(f"closed {c.name}")
+fn (c: own Conn) drop() =&gt; println(f"closed {c.name}")
 
-fn finish(c: own Conn) =&gt; print(f"closing {c.name}")
+fn finish(c: own Conn) =&gt; println(f"closing {c.name}")
 
 fn main() {
     let c = Conn{ name: "db" }
     finish(c)
-    print(c.name)
+    println(c.name)
 }
 </pre>
 </main>

@@ -47,10 +47,10 @@
 }
 
 fn report() {
-    onexit print("3. deferred: runs as report returns")
-    print("1. first")
+    onexit println("3. deferred: runs as report returns")
+    println("1. first")
     {
-        onexit print("2. deferred: runs as the inner block ends")
+        onexit println("2. deferred: runs as the inner block ends")
     }
 }
 
@@ -58,11 +58,11 @@ fn main() {
     // if and else, as a statement and as a value.
     let t = 31
     if t &gt; 30 {
-        print("hot")
+        println("hot")
     } else if t &lt; 10 {
-        print("cold")
+        println("cold")
     } else {
-        print("mild")
+        println("mild")
     }
     let sign = if t &lt; 0 { "-" } else { "+" }
 
@@ -71,10 +71,10 @@ fn main() {
     for i in 0..5 { total += i * i }
     let mut fact = 1
     for i in 1..=5 { fact *= i }
-    print(f"{sign} {total} {fact}")
+    println(f"{sign} {total} {fact}")
 
     // for over a collection.
-    for v in [-4, 0, 2, 50, 1000] { print(f"{v} is {classify(v)}") }
+    for v in [-4, 0, 2, 50, 1000] { println(f"{v} is {classify(v)}") }
     let mut stock = [string, int]{}
     stock["pear"] = 3
     stock["fig"] = 0
@@ -82,7 +82,7 @@ fn main() {
     for (_, count) in stock {
         if count == 0 { out += 1 }
     }
-    print(f"{out} out of stock")
+    println(f"{out} out of stock")
 
     // while, loop, break and continue.
     let mut x = 27
@@ -101,7 +101,7 @@ fn main() {
         if countdown == 0 { break }
         countdown -= 1
     }
-    print(f"27 reaches 1 in {steps} steps; odd sum {odd}; countdown {countdown}")
+    println(f"27 reaches 1 in {steps} steps; odd sum {odd}; countdown {countdown}")
 
     // A label lets break and continue reach an outer loop.
     let mut found = (0, 0)
@@ -114,15 +114,15 @@ fn main() {
             }
         }
     }
-    print(f"{found.0} * {found.1} = 42")
+    println(f"{found.0} * {found.1} = 42")
 
     // if let and while let take an Option apart.
     let mut stack = [int][]
     for v in [1, 2, 3] { stack.push(v) }
-    if let Some(top) = stack.last() { print(f"top is {top}") }
+    if let Some(top) = stack.last() { println(f"top is {top}") }
     let mut popped = 0
     while let Some(v) = stack.pop() { popped += v }
-    print(f"popped {popped}, {stack.len()} left")
+    println(f"popped {popped}, {stack.len()} left")
 
     report()
 }

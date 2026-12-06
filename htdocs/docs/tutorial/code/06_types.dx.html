@@ -110,15 +110,15 @@ fn main() {
     let mut acct = Account{ owner: "ada", balance: 100 }
     for line in ["deposit 50", "withdraw 500", "withdraw ten", "rename grace", "audit", "close"] {
         match run(&amp;acct, line) {
-            Ok(_)  =&gt; print(f"{line}: ok, {acct.describe()}")
-            Err(e) =&gt; print(f"{line}: {e.message()}")
+            Ok(_)  =&gt; println(f"{line}: ok, {acct.describe()}")
+            Err(e) =&gt; println(f"{line}: {e.message()}")
         }
     }
 
     let missing: Option[int] = None
     let n = missing or 7
     if let Some(v) = strings.parse_int("42") {
-        print(f"parsed {v}, default {n}")
+        println(f"parsed {v}, default {n}")
     }
 }
 </pre>
