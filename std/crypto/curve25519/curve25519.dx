@@ -58,21 +58,15 @@ struct Fe {
     v: [5]Secret[u64]
 }
 
-fn fe_zero() -> Fe {
-    return Fe{ v: [0, 0, 0, 0, 0] }
-}
+fn fe_zero() -> Fe => Fe{ v: [0, 0, 0, 0, 0] }
 
-fn fe_one() -> Fe {
-    return Fe{ v: [1, 0, 0, 0, 0] }
-}
+fn fe_one() -> Fe => Fe{ v: [1, 0, 0, 0, 0] }
 
 // The product of two 64-bit words. It cannot overflow 128 bits, and it
 // is spelled as a wrapping multiplication so that it never compiles to
 // an overflow check, which would be a branch on secret data.
 @inline
-fn m(a: Secret[u64], b: Secret[u64]) -> Secret[u128] {
-    return u128.wrapping_mul(a as u128, b as u128)
-}
+fn m(a: Secret[u64], b: Secret[u64]) -> Secret[u128] => u128.wrapping_mul(a as u128, b as u128)
 
 @inline
 fn sum5(a: Secret[u128], b: Secret[u128], c: Secret[u128], d: Secret[u128], e: Secret[u128]) -> Secret[u128] {
@@ -145,9 +139,7 @@ fn fe_sub(f: Fe, g: Fe) -> Fe {
     )
 }
 
-fn fe_neg(f: Fe) -> Fe {
-    return fe_sub(fe_zero(), f)
-}
+fn fe_neg(f: Fe) -> Fe => fe_sub(fe_zero(), f)
 
 // f * g, reduced. With limbs below 2^54 a column is five products of
 // 2^54 by 19 * 2^54, below 2^115, and the top column, which has no 19
@@ -342,9 +334,7 @@ fn fe_to_bytes(f: Fe) -> [32]Secret[u8] {
 
 // 1 when a and b are equal and 0 when they are not, without a branch:
 // the comparison of secrets is a mask, made through a value barrier.
-fn eq_u64(a: Secret[u64], b: Secret[u64]) -> Secret[u64] {
-    return (a == b) & 1
-}
+fn eq_u64(a: Secret[u64], b: Secret[u64]) -> Secret[u64] => (a == b) & 1
 
 // 1 when the 32 bytes are all zero, without a branch.
 fn zero32(b: [32]Secret[u8]) -> Secret[u64] {
@@ -354,19 +344,13 @@ fn zero32(b: [32]Secret[u8]) -> Secret[u64] {
 }
 
 // 1 when f is zero modulo p.
-fn fe_is_zero(f: Fe) -> Secret[u64] {
-    return zero32(fe_to_bytes(f))
-}
+fn fe_is_zero(f: Fe) -> Secret[u64] => zero32(fe_to_bytes(f))
 
 // 1 when f and g are the same element.
-fn fe_eq(f: Fe, g: Fe) -> Secret[u64] {
-    return fe_is_zero(fe_sub(f, g))
-}
+fn fe_eq(f: Fe, g: Fe) -> Secret[u64] => fe_is_zero(fe_sub(f, g))
 
 // The low bit of f's encoding: the "sign" of RFC 8032.
-fn fe_is_negative(f: Fe) -> Secret[u64] {
-    return (fe_to_bytes(f)[0] & 1) as u64
-}
+fn fe_is_negative(f: Fe) -> Secret[u64] => (fe_to_bytes(f)[0] & 1) as u64
 
 // g when pick is 1 and f when it is 0, by a mask.
 fn fe_select(f: Fe, g: Fe, pick: Secret[u64]) -> Fe {
@@ -698,9 +682,7 @@ struct Affine {
 
 /// The neutral element: (0, 1).
 @realtime
-pub fn identity() -> Point {
-    return Point{ x: fe_zero(), y: fe_one(), z: fe_one(), t: fe_zero() }
-}
+pub fn identity() -> Point => Point{ x: fe_zero(), y: fe_one(), z: fe_one(), t: fe_zero() }
 
 fn to_point(p: Completed) -> Point {
     return Point{ x: fe_mul(p.x, p.t), y: fe_mul(p.y, p.z), z: fe_mul(p.z, p.t), t: fe_mul(p.x, p.y) }
@@ -728,9 +710,7 @@ fn double(p: Projective) -> Completed {
     return Completed{ x: fe_sub(xy2, y), y: y, z: z, t: fe_sub(zz2, z) }
 }
 
-fn double_point(p: Point) -> Completed {
-    return double(Projective{ x: p.x, y: p.y, z: p.z })
-}
+fn double_point(p: Point) -> Completed => double(Projective{ x: p.x, y: p.y, z: p.z })
 
 // p + q.
 fn add(p: Point, q: Cached) -> Completed {
@@ -772,15 +752,11 @@ fn sub_affine(p: Point, q: Affine) -> Completed {
 
 /// -p.
 @realtime
-pub fn (p: Point) negate() -> Point {
-    return Point{ x: fe_neg(p.x), y: p.y, z: p.z, t: fe_neg(p.t) }
-}
+pub fn (p: Point) negate() -> Point => Point{ x: fe_neg(p.x), y: p.y, z: p.z, t: fe_neg(p.t) }
 
 /// p + q. Constant time.
 @realtime
-pub fn (p: Point) plus(q: Point) -> Point {
-    return to_point(add(p, to_cached(q)))
-}
+pub fn (p: Point) plus(q: Point) -> Point => to_point(add(p, to_cached(q)))
 
 /// Whether p and q are the same point, whatever their coordinates.
 pub fn (p: Point) equal(q: Point) -> bool {

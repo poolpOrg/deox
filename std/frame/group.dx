@@ -433,9 +433,7 @@ fn reduce(op: Agg, c: Column, groups: []List[int], kind: Type, name: string) -> 
     return Ok(b.finish(name, kind))
 }
 
-fn (c: Column) nan_at(i: int) -> bool {
-    return same_kind(c.kind, F64) && c.fval(i) != c.fval(i)
-}
+fn (c: Column) nan_at(i: int) -> bool => same_kind(c.kind, F64) && c.fval(i) != c.fval(i)
 
 // How the value at row i compares with the one at row j, neither
 // null: a float NaN above every number, -0.0 equal to 0.0, text

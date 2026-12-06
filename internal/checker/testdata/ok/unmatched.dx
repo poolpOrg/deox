@@ -2,7 +2,7 @@ struct Res {
     name: string
 }
 
-fn (r: own Res) drop() { print(f"drop {r.name}") }
+fn (r: own Res) drop() => print(f"drop {r.name}")
 
 enum Msg {
     Text(string)
@@ -10,7 +10,7 @@ enum Msg {
     Ping
 }
 
-fn make(n: string) -> Msg { return Msg.Held(Res{ name: n.copy() }) }
+fn make(n: string) -> Msg => Msg.Held(Res{ name: n.copy() })
 
 fn main() {
     if let Text(s) = make("iflet") {

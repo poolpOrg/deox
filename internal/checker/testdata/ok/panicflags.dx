@@ -20,9 +20,7 @@ fn build(w: int) -> Grid {
     return Grid{ w: x as int, cells: [u8][] }
 }
 
-fn find(g: Grid) -> Option[(List[int], int)] {
-    return None
-}
+fn find(g: Grid) -> Option[(List[int], int)] => None
 
 fn solve(w: int) {
     let g = build(w)

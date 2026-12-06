@@ -11,7 +11,7 @@ pub interface Iterator {
 struct Square : HasArea {
     side: f64
 }
-fn (s: Square) area() -> f64 { return s.side * s.side }
+fn (s: Square) area() -> f64 => s.side * s.side
 
 struct Counter {
     n: int
@@ -53,9 +53,9 @@ fn max[T: ordered + copyable](a: T, b: T) -> T {
     return b.copy()
 }
 
-fn apply[T, U](x: T, f: fn(T) -> U) -> U { return f(x) }
+fn apply[T, U](x: T, f: fn(T) -> U) -> U => f(x)
 
-fn zeroed[N: int]() -> [N]u8 { return [N]u8{} }
+fn zeroed[N: int]() -> [N]u8 => [N]u8{}
 
 fn main() {
     let squares = [Square{ side: 1.0 }, Square{ side: 2.0 }]

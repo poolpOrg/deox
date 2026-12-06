@@ -68,9 +68,7 @@ const crc32_wide: [2048]u32 = crc32_by8()
 
 /// CRC-32 of the bytes of s: the IEEE 802.3 polynomial, as gzip, zip
 /// and PNG use it.
-pub fn crc32(s: string) -> u32 {
-    return crc32_update(0, s)
-}
+pub fn crc32(s: string) -> u32 => crc32_update(0, s)
 
 /// Continues a CRC-32 over more bytes: crc32_update(crc32(a), b) is
 /// crc32(a + b), and 0 is the CRC of nothing.
@@ -125,9 +123,7 @@ const crc64_wide: [2048]u64 = crc64_by8()
 
 /// CRC-64 of the bytes of s as xz computes it (CRC-64/XZ: the ECMA-182
 /// polynomial, reflected).
-pub fn crc64(s: string) -> u64 {
-    return crc64_update(0, s)
-}
+pub fn crc64(s: string) -> u64 => crc64_update(0, s)
 
 /// Continues a CRC-64 over more bytes: crc64_update(crc64(a), b) is
 /// crc64(a + b), and 0 is the sum of nothing.
@@ -150,9 +146,7 @@ pub fn crc64_update(crc: u64, s: string) -> u64 {
 }
 
 /// Adler-32 of the bytes of s (RFC 1950), the checksum of zlib.
-pub fn adler32(s: string) -> u32 {
-    return adler32_update(1, s)
-}
+pub fn adler32(s: string) -> u32 => adler32_update(1, s)
 
 /// Continues an Adler-32 over more bytes: adler32_update(adler32(a), b)
 /// is adler32(a + b), and 1 is the sum of nothing.

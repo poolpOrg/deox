@@ -4,7 +4,7 @@ import "strings"
 
 struct Negative { }
 
-fn (n: Negative) message() -> string { return "count must not be negative" }
+fn (n: Negative) message() -> string => "count must not be negative"
 
 pub fn run(args: List[string]) -> Result[string, Error] {
     let mut f = flag.set("greet", "greets someone")

@@ -3,7 +3,7 @@ pub struct Fibs {
     b: Option[i64]
 }
 
-pub fn fibs() -> Fibs { return Fibs{ a: Some(0), b: Some(1) } }
+pub fn fibs() -> Fibs => Fibs{ a: Some(0), b: Some(1) }
 
 pub fn (f: mut Fibs) next() -> Option[i64] {
     let v = f.a or return None

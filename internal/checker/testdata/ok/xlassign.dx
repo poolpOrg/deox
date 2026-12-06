@@ -19,9 +19,9 @@ struct M {
     pair: (int, string)
 }
 
-fn noisy(n: int) -> Noisy { return Noisy{ name: f"noisy-{n}" } }
+fn noisy(n: int) -> Noisy => Noisy{ name: f"noisy-{n}" }
 
-fn set(x: mut string) { x = "set" }
+fn set(x: mut string) => x = "set"
 
 fn main() {
     let mut list = [Noisy][]

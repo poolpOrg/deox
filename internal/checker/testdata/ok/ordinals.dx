@@ -20,9 +20,7 @@ fn name(op: Op) -> string {
     }
 }
 
-fn decode(b: u8) -> Option[Op] {
-    return Op.from_ordinal(b)
-}
+fn decode(b: u8) -> Option[Op] => Op.from_ordinal(b)
 
 fn main() {
     let n = Op.Add as int

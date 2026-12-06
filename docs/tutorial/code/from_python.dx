@@ -24,11 +24,11 @@ fn (e: LookupError) message() -> string {
     }
 }
 
-fn (u: User) greeting() -> string { return f"hello, {u.name}" }
+fn (u: User) greeting() -> string => f"hello, {u.name}"
 
-fn (u: mut User) birthday() { u.age += 1 }
+fn (u: mut User) birthday() => u.age += 1
 
-fn square(x: int) -> int { return x * x }
+fn square(x: int) -> int => x * x
 
 fn lookup(users: List[User], name: string) -> Result[User, LookupError] {
     for u in users {
@@ -109,9 +109,7 @@ fn main() -> Result[(), Error] {
     return Ok
 }
 
-fn dial(addr: string, timeout: int = 30) -> int {
-    return addr.len() as int + timeout
-}
+fn dial(addr: string, timeout: int = 30) -> int => addr.len() as int + timeout
 
 fn total(xs: ..int) -> int {
     let mut sum = 0

@@ -34,9 +34,7 @@ struct FakeStmt {
     started: bool
 }
 
-fn (s: own FakeStmt) drop() {
-    s.log.freed += 1
-}
+fn (s: own FakeStmt) drop() => s.log.freed += 1
 
 fn (c: mut FakeConn) prepare(query: string) -> DriverStmt! {
     if strings.starts_with(query, "syntax") { return Err(Error{ kind: Database, code: 1, state: "42601", text: "syntax error" }) }
@@ -70,7 +68,7 @@ fn (c: FakeConn) split(text: string) -> List[string]! {
     return Ok(out)
 }
 
-fn (s: FakeStmt) param_count() -> int { return s.names.len() }
+fn (s: FakeStmt) param_count() -> int => s.names.len()
 
 fn (s: FakeStmt) param_index(name: string) -> int? {
     for i in 0..s.names.len() {
@@ -154,9 +152,7 @@ fn outcome[T](r: T!) -> string {
     }
 }
 
-fn joined(log: ref mut Log) -> string {
-    return strings.join(log.lines, "; ")
-}
+fn joined(log: ref mut Log) -> string => strings.join(log.lines, "; ")
 
 @test fn exec_binds_by_position() -> ()! {
     let (db, log) = fake()

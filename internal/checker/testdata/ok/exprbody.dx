@@ -10,9 +10,7 @@ fn area(r: f64) -> f64 => 3.14159 * r * r
 
 fn (c: Circle) diameter() -> f64 => 2.0 * c.r
 
-fn (c: mut Circle) grow(by: f64) {
-    c.r += by
-}
+fn (c: mut Circle) grow(by: f64) => c.r += by
 
 fn Circle.unit() -> Circle => Circle{ r: 1.0 }
 
@@ -22,15 +20,17 @@ fn log(s: string) => print(s)
 
 fn half(n: int) -> Result[int, string] => if n % 2 == 0 { Ok(n / 2) } else { Err("odd") }
 
-fn twice(x: int) -> int => {
+fn twice(x: int) -> int {
     let y = x * 2
     return y
 }
 
-fn pick(n: int) -> string => match n {
-    0 => "none"
-    1 => "one"
-    _ => "many"
+fn pick(n: int) -> string {
+    return match n {
+        0 => "none"
+        1 => "one"
+        _ => "many"
+    }
 }
 
 fn main() {

@@ -19,9 +19,7 @@ fn sh(script: string) -> process.Command {
     return process.command("sh", args)
 }
 
-fn standard() -> term.Size {
-    return term.Size{ rows: 24, cols: 80 }
-}
+fn standard() -> term.Size => term.Size{ rows: 24, cols: 80 }
 
 // Reads until the output so far ends with what is wanted, or ends.
 fn read_until(s: Session, seen: mut string, want: string) -> Result[bool, io.Error] {

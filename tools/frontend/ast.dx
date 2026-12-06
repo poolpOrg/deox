@@ -559,9 +559,7 @@ pub fn File.empty() -> File {
 }
 
 /// Where the File begins, as its Pos() says.
-pub fn (n: File) pos() -> Pos {
-    return Pos{ line: 1, col: 1, offset: 0 }
-}
+pub fn (n: File) pos() -> Pos => Pos{ line: 1, col: 1, offset: 0 }
 
 fn (n: File) walk_lines(s: mut Span) {
     for c in n.attrs { c.walk_lines(&s) }
@@ -636,9 +634,7 @@ pub fn Attr.empty() -> Attr {
 }
 
 /// Where the Attr begins, as its Pos() says.
-pub fn (n: Attr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: Attr) pos() -> Pos => n.at
 
 fn (n: Attr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -699,13 +695,9 @@ pub fn ImportDecl.empty() -> ImportDecl {
 }
 
 /// Where the ImportDecl begins, as its Pos() says.
-pub fn (n: ImportDecl) pos() -> Pos {
-    return n.at
-}
+pub fn (n: ImportDecl) pos() -> Pos => n.at
 
-fn (n: ImportDecl) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-}
+fn (n: ImportDecl) walk_lines(s: mut Span) => s.see(n.at.line)
 
 /// The first and last source lines the ImportDecl spans.
 pub fn (n: ImportDecl) lines() -> Span {
@@ -743,13 +735,9 @@ pub fn LinkDecl.empty() -> LinkDecl {
 }
 
 /// Where the LinkDecl begins, as its Pos() says.
-pub fn (n: LinkDecl) pos() -> Pos {
-    return n.at
-}
+pub fn (n: LinkDecl) pos() -> Pos => n.at
 
-fn (n: LinkDecl) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-}
+fn (n: LinkDecl) walk_lines(s: mut Span) => s.see(n.at.line)
 
 /// The first and last source lines the LinkDecl spans.
 pub fn (n: LinkDecl) lines() -> Span {
@@ -799,9 +787,7 @@ pub fn ValueDecl.empty() -> ValueDecl {
 }
 
 /// Where the ValueDecl begins, as its Pos() says.
-pub fn (n: ValueDecl) pos() -> Pos {
-    return n.at
-}
+pub fn (n: ValueDecl) pos() -> Pos => n.at
 
 fn (n: ValueDecl) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -878,9 +864,7 @@ pub fn Param.empty() -> Param {
 }
 
 /// Where the Param begins, as its Pos() says.
-pub fn (n: Param) pos() -> Pos {
-    return n.at
-}
+pub fn (n: Param) pos() -> Pos => n.at
 
 fn (n: Param) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -1077,9 +1061,7 @@ pub fn FuncDecl.empty() -> FuncDecl {
 }
 
 /// Where the FuncDecl begins, as its Pos() says.
-pub fn (n: FuncDecl) pos() -> Pos {
-    return n.at
-}
+pub fn (n: FuncDecl) pos() -> Pos => n.at
 
 fn (n: FuncDecl) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -1274,9 +1256,7 @@ pub fn StructDecl.empty() -> StructDecl {
 }
 
 /// Where the StructDecl begins, as its Pos() says.
-pub fn (n: StructDecl) pos() -> Pos {
-    return n.at
-}
+pub fn (n: StructDecl) pos() -> Pos => n.at
 
 fn (n: StructDecl) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -1434,9 +1414,7 @@ pub fn EnumDecl.empty() -> EnumDecl {
 }
 
 /// Where the EnumDecl begins, as its Pos() says.
-pub fn (n: EnumDecl) pos() -> Pos {
-    return n.at
-}
+pub fn (n: EnumDecl) pos() -> Pos => n.at
 
 fn (n: EnumDecl) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -1521,9 +1499,7 @@ pub fn InterfaceDecl.empty() -> InterfaceDecl {
 }
 
 /// Where the InterfaceDecl begins, as its Pos() says.
-pub fn (n: InterfaceDecl) pos() -> Pos {
-    return n.at
-}
+pub fn (n: InterfaceDecl) pos() -> Pos => n.at
 
 fn (n: InterfaceDecl) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -1614,9 +1590,7 @@ pub fn TypeDecl.empty() -> TypeDecl {
 }
 
 /// Where the TypeDecl begins, as its Pos() says.
-pub fn (n: TypeDecl) pos() -> Pos {
-    return n.at
-}
+pub fn (n: TypeDecl) pos() -> Pos => n.at
 
 fn (n: TypeDecl) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -1689,9 +1663,7 @@ pub fn UnitDecl.empty() -> UnitDecl {
 }
 
 /// Where the UnitDecl begins, as its Pos() says.
-pub fn (n: UnitDecl) pos() -> Pos {
-    return n.at
-}
+pub fn (n: UnitDecl) pos() -> Pos => n.at
 
 fn (n: UnitDecl) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -1736,13 +1708,9 @@ pub fn UnitName.empty() -> UnitName {
 }
 
 /// Where the UnitName begins, as its Pos() says.
-pub fn (n: UnitName) pos() -> Pos {
-    return n.at
-}
+pub fn (n: UnitName) pos() -> Pos => n.at
 
-fn (n: UnitName) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-}
+fn (n: UnitName) walk_lines(s: mut Span) => s.see(n.at.line)
 
 /// The first and last source lines the UnitName spans.
 pub fn (n: UnitName) lines() -> Span {
@@ -1780,13 +1748,9 @@ pub fn UnitOne.empty() -> UnitOne {
 }
 
 /// Where the UnitOne begins, as its Pos() says.
-pub fn (n: UnitOne) pos() -> Pos {
-    return n.at
-}
+pub fn (n: UnitOne) pos() -> Pos => n.at
 
-fn (n: UnitOne) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-}
+fn (n: UnitOne) walk_lines(s: mut Span) => s.see(n.at.line)
 
 /// The first and last source lines the UnitOne spans.
 pub fn (n: UnitOne) lines() -> Span {
@@ -1819,13 +1783,9 @@ pub fn UnitNum.empty() -> UnitNum {
 }
 
 /// Where the UnitNum begins, as its Pos() says.
-pub fn (n: UnitNum) pos() -> Pos {
-    return n.at
-}
+pub fn (n: UnitNum) pos() -> Pos => n.at
 
-fn (n: UnitNum) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-}
+fn (n: UnitNum) walk_lines(s: mut Span) => s.see(n.at.line)
 
 /// The first and last source lines the UnitNum spans.
 pub fn (n: UnitNum) lines() -> Span {
@@ -1867,9 +1827,7 @@ pub fn UnitOp.empty() -> UnitOp {
 }
 
 /// Where the UnitOp begins, as its Pos() says.
-pub fn (n: UnitOp) pos() -> Pos {
-    return n.at
-}
+pub fn (n: UnitOp) pos() -> Pos => n.at
 
 fn (n: UnitOp) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -1923,9 +1881,7 @@ pub fn UnitPow.empty() -> UnitPow {
 }
 
 /// Where the UnitPow begins, as its Pos() says.
-pub fn (n: UnitPow) pos() -> Pos {
-    return n.at
-}
+pub fn (n: UnitPow) pos() -> Pos => n.at
 
 fn (n: UnitPow) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -1970,9 +1926,7 @@ pub fn UnitParen.empty() -> UnitParen {
 }
 
 /// Where the UnitParen begins, as its Pos() says.
-pub fn (n: UnitParen) pos() -> Pos {
-    return n.at
-}
+pub fn (n: UnitParen) pos() -> Pos => n.at
 
 fn (n: UnitParen) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2013,13 +1967,9 @@ pub fn ConstType.empty() -> ConstType {
 }
 
 /// Where the ConstType begins, as its Pos() says.
-pub fn (n: ConstType) pos() -> Pos {
-    return n.at
-}
+pub fn (n: ConstType) pos() -> Pos => n.at
 
-fn (n: ConstType) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-}
+fn (n: ConstType) walk_lines(s: mut Span) => s.see(n.at.line)
 
 /// The first and last source lines the ConstType spans.
 pub fn (n: ConstType) lines() -> Span {
@@ -2056,9 +2006,7 @@ pub fn UnitArgType.empty() -> UnitArgType {
 }
 
 /// Where the UnitArgType begins, as its Pos() says.
-pub fn (n: UnitArgType) pos() -> Pos {
-    return n.at
-}
+pub fn (n: UnitArgType) pos() -> Pos => n.at
 
 fn (n: UnitArgType) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2105,9 +2053,7 @@ pub fn NamedType.empty() -> NamedType {
 }
 
 /// Where the NamedType begins, as its Pos() says.
-pub fn (n: NamedType) pos() -> Pos {
-    return n.at
-}
+pub fn (n: NamedType) pos() -> Pos => n.at
 
 fn (n: NamedType) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2169,13 +2115,9 @@ pub fn KnownType.empty() -> KnownType {
 }
 
 /// Where the KnownType begins, as its Pos() says.
-pub fn (n: KnownType) pos() -> Pos {
-    return n.at
-}
+pub fn (n: KnownType) pos() -> Pos => n.at
 
-fn (n: KnownType) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-}
+fn (n: KnownType) walk_lines(s: mut Span) => s.see(n.at.line)
 
 /// The first and last source lines the KnownType spans.
 pub fn (n: KnownType) lines() -> Span {
@@ -2207,9 +2149,7 @@ pub fn ArrayType.empty() -> ArrayType {
 }
 
 /// Where the ArrayType begins, as its Pos() says.
-pub fn (n: ArrayType) pos() -> Pos {
-    return n.at
-}
+pub fn (n: ArrayType) pos() -> Pos => n.at
 
 fn (n: ArrayType) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2255,9 +2195,7 @@ pub fn SliceType.empty() -> SliceType {
 }
 
 /// Where the SliceType begins, as its Pos() says.
-pub fn (n: SliceType) pos() -> Pos {
-    return n.at
-}
+pub fn (n: SliceType) pos() -> Pos => n.at
 
 fn (n: SliceType) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2299,9 +2237,7 @@ pub fn TupleType.empty() -> TupleType {
 }
 
 /// Where the TupleType begins, as its Pos() says.
-pub fn (n: TupleType) pos() -> Pos {
-    return n.at
-}
+pub fn (n: TupleType) pos() -> Pos => n.at
 
 fn (n: TupleType) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2349,9 +2285,7 @@ pub fn RefType.empty() -> RefType {
 }
 
 /// Where the RefType begins, as its Pos() says.
-pub fn (n: RefType) pos() -> Pos {
-    return n.at
-}
+pub fn (n: RefType) pos() -> Pos => n.at
 
 fn (n: RefType) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2394,9 +2328,7 @@ pub fn WeakType.empty() -> WeakType {
 }
 
 /// Where the WeakType begins, as its Pos() says.
-pub fn (n: WeakType) pos() -> Pos {
-    return n.at
-}
+pub fn (n: WeakType) pos() -> Pos => n.at
 
 fn (n: WeakType) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2437,9 +2369,7 @@ pub fn ChanType.empty() -> ChanType {
 }
 
 /// Where the ChanType begins, as its Pos() says.
-pub fn (n: ChanType) pos() -> Pos {
-    return n.at
-}
+pub fn (n: ChanType) pos() -> Pos => n.at
 
 fn (n: ChanType) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2491,9 +2421,7 @@ pub fn FuncType.empty() -> FuncType {
 }
 
 /// Where the FuncType begins, as its Pos() says.
-pub fn (n: FuncType) pos() -> Pos {
-    return n.at
-}
+pub fn (n: FuncType) pos() -> Pos => n.at
 
 fn (n: FuncType) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2651,9 +2579,7 @@ pub fn PtrType.empty() -> PtrType {
 }
 
 /// Where the PtrType begins, as its Pos() says.
-pub fn (n: PtrType) pos() -> Pos {
-    return n.at
-}
+pub fn (n: PtrType) pos() -> Pos => n.at
 
 fn (n: PtrType) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2697,9 +2623,7 @@ pub fn Block.empty() -> Block {
 }
 
 /// Where the Block begins, as its Pos() says.
-pub fn (n: Block) pos() -> Pos {
-    return n.at
-}
+pub fn (n: Block) pos() -> Pos => n.at
 
 fn (n: Block) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2791,9 +2715,7 @@ pub fn LetStmt.empty() -> LetStmt {
 }
 
 /// Where the LetStmt begins, as its Pos() says.
-pub fn (n: LetStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: LetStmt) pos() -> Pos => n.at
 
 fn (n: LetStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2850,9 +2772,7 @@ pub fn AssignStmt.empty() -> AssignStmt {
 }
 
 /// Where the AssignStmt begins, as its Pos() says.
-pub fn (n: AssignStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: AssignStmt) pos() -> Pos => n.at
 
 fn (n: AssignStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2904,9 +2824,7 @@ pub fn SendStmt.empty() -> SendStmt {
 }
 
 /// Where the SendStmt begins, as its Pos() says.
-pub fn (n: SendStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: SendStmt) pos() -> Pos => n.at
 
 fn (n: SendStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2952,9 +2870,7 @@ pub fn ReturnStmt.empty() -> ReturnStmt {
 }
 
 /// Where the ReturnStmt begins, as its Pos() says.
-pub fn (n: ReturnStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: ReturnStmt) pos() -> Pos => n.at
 
 fn (n: ReturnStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2997,9 +2913,7 @@ pub fn FillStmt.empty() -> FillStmt {
 }
 
 /// Where the FillStmt begins, as its Pos() says.
-pub fn (n: FillStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: FillStmt) pos() -> Pos => n.at
 
 fn (n: FillStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -3043,13 +2957,9 @@ pub fn BreakStmt.empty() -> BreakStmt {
 }
 
 /// Where the BreakStmt begins, as its Pos() says.
-pub fn (n: BreakStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: BreakStmt) pos() -> Pos => n.at
 
-fn (n: BreakStmt) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-}
+fn (n: BreakStmt) walk_lines(s: mut Span) => s.see(n.at.line)
 
 /// The first and last source lines the BreakStmt spans.
 pub fn (n: BreakStmt) lines() -> Span {
@@ -3083,13 +2993,9 @@ pub fn ContinueStmt.empty() -> ContinueStmt {
 }
 
 /// Where the ContinueStmt begins, as its Pos() says.
-pub fn (n: ContinueStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: ContinueStmt) pos() -> Pos => n.at
 
-fn (n: ContinueStmt) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-}
+fn (n: ContinueStmt) walk_lines(s: mut Span) => s.see(n.at.line)
 
 /// The first and last source lines the ContinueStmt spans.
 pub fn (n: ContinueStmt) lines() -> Span {
@@ -3134,9 +3040,7 @@ pub fn IfStmt.empty() -> IfStmt {
 }
 
 /// Where the IfStmt begins, as its Pos() says.
-pub fn (n: IfStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: IfStmt) pos() -> Pos => n.at
 
 fn (n: IfStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -3206,9 +3110,7 @@ pub fn ForStmt.empty() -> ForStmt {
 }
 
 /// Where the ForStmt begins, as its Pos() says.
-pub fn (n: ForStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: ForStmt) pos() -> Pos => n.at
 
 fn (n: ForStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -3290,9 +3192,7 @@ pub fn WhileStmt.empty() -> WhileStmt {
 }
 
 /// Where the WhileStmt begins, as its Pos() says.
-pub fn (n: WhileStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: WhileStmt) pos() -> Pos => n.at
 
 fn (n: WhileStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -3368,9 +3268,7 @@ pub fn LoopStmt.empty() -> LoopStmt {
 }
 
 /// Where the LoopStmt begins, as its Pos() says.
-pub fn (n: LoopStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: LoopStmt) pos() -> Pos => n.at
 
 fn (n: LoopStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -3428,9 +3326,7 @@ pub fn ExitStmt.empty() -> ExitStmt {
 }
 
 /// Where the ExitStmt begins, as its Pos() says.
-pub fn (n: ExitStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: ExitStmt) pos() -> Pos => n.at
 
 fn (n: ExitStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -3471,9 +3367,7 @@ pub fn DiscardStmt.empty() -> DiscardStmt {
 }
 
 /// Where the DiscardStmt begins, as its Pos() says.
-pub fn (n: DiscardStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: DiscardStmt) pos() -> Pos => n.at
 
 fn (n: DiscardStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -3515,9 +3409,7 @@ pub fn WithBinding.empty() -> WithBinding {
 }
 
 /// Where the WithBinding begins, as its Pos() says.
-pub fn (n: WithBinding) pos() -> Pos {
-    return n.at
-}
+pub fn (n: WithBinding) pos() -> Pos => n.at
 
 fn (n: WithBinding) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -3563,9 +3455,7 @@ pub fn WithStmt.empty() -> WithStmt {
 }
 
 /// Where the WithStmt begins, as its Pos() says.
-pub fn (n: WithStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: WithStmt) pos() -> Pos => n.at
 
 fn (n: WithStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -3616,9 +3506,7 @@ pub fn UnsafeStmt.empty() -> UnsafeStmt {
 }
 
 /// Where the UnsafeStmt begins, as its Pos() says.
-pub fn (n: UnsafeStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: UnsafeStmt) pos() -> Pos => n.at
 
 fn (n: UnsafeStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -3661,9 +3549,7 @@ pub fn AsmStmt.empty() -> AsmStmt {
 }
 
 /// Where the AsmStmt begins, as its Pos() says.
-pub fn (n: AsmStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: AsmStmt) pos() -> Pos => n.at
 
 fn (n: AsmStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -3761,9 +3647,7 @@ pub fn AsmWord.empty() -> AsmWord {
     }
 }
 
-fn (n: AsmWord) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-}
+fn (n: AsmWord) walk_lines(s: mut Span) => s.see(n.at.line)
 
 /// The first and last source lines the AsmWord spans.
 pub fn (n: AsmWord) lines() -> Span {
@@ -3988,9 +3872,7 @@ pub fn SelectStmt.empty() -> SelectStmt {
 }
 
 /// Where the SelectStmt begins, as its Pos() says.
-pub fn (n: SelectStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: SelectStmt) pos() -> Pos => n.at
 
 fn (n: SelectStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -4036,13 +3918,9 @@ pub fn Ident.empty() -> Ident {
 }
 
 /// Where the Ident begins, as its Pos() says.
-pub fn (n: Ident) pos() -> Pos {
-    return n.at
-}
+pub fn (n: Ident) pos() -> Pos => n.at
 
-fn (n: Ident) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-}
+fn (n: Ident) walk_lines(s: mut Span) => s.see(n.at.line)
 
 /// The first and last source lines the Ident spans.
 pub fn (n: Ident) lines() -> Span {
@@ -4078,13 +3956,9 @@ pub fn BasicLit.empty() -> BasicLit {
 }
 
 /// Where the BasicLit begins, as its Pos() says.
-pub fn (n: BasicLit) pos() -> Pos {
-    return n.at
-}
+pub fn (n: BasicLit) pos() -> Pos => n.at
 
-fn (n: BasicLit) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-}
+fn (n: BasicLit) walk_lines(s: mut Span) => s.see(n.at.line)
 
 /// The first and last source lines the BasicLit spans.
 pub fn (n: BasicLit) lines() -> Span {
@@ -4169,9 +4043,7 @@ pub fn FString.empty() -> FString {
 }
 
 /// Where the FString begins, as its Pos() says.
-pub fn (n: FString) pos() -> Pos {
-    return n.at
-}
+pub fn (n: FString) pos() -> Pos => n.at
 
 fn (n: FString) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -4287,9 +4159,7 @@ pub fn CmdLit.empty() -> CmdLit {
 }
 
 /// Where the CmdLit begins, as its Pos() says.
-pub fn (n: CmdLit) pos() -> Pos {
-    return n.start
-}
+pub fn (n: CmdLit) pos() -> Pos => n.start
 
 fn (n: CmdLit) walk_lines(s: mut Span) {
     s.see(n.start.line)
@@ -4354,9 +4224,7 @@ pub fn UnaryExpr.empty() -> UnaryExpr {
 }
 
 /// Where the UnaryExpr begins, as its Pos() says.
-pub fn (n: UnaryExpr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: UnaryExpr) pos() -> Pos => n.at
 
 fn (n: UnaryExpr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -4404,9 +4272,7 @@ pub fn BinaryExpr.empty() -> BinaryExpr {
 }
 
 /// Where the BinaryExpr begins, as its Pos() says.
-pub fn (n: BinaryExpr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: BinaryExpr) pos() -> Pos => n.at
 
 fn (n: BinaryExpr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -4461,9 +4327,7 @@ pub fn RangeExpr.empty() -> RangeExpr {
 }
 
 /// Where the RangeExpr begins, as its Pos() says.
-pub fn (n: RangeExpr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: RangeExpr) pos() -> Pos => n.at
 
 fn (n: RangeExpr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -4564,9 +4428,7 @@ pub fn CallExpr.empty() -> CallExpr {
 }
 
 /// Where the CallExpr begins, as its Pos() says.
-pub fn (n: CallExpr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: CallExpr) pos() -> Pos => n.at
 
 fn (n: CallExpr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -4636,9 +4498,7 @@ pub fn IndexExpr.empty() -> IndexExpr {
 }
 
 /// Where the IndexExpr begins, as its Pos() says.
-pub fn (n: IndexExpr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: IndexExpr) pos() -> Pos => n.at
 
 fn (n: IndexExpr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -4692,9 +4552,7 @@ pub fn SelectorExpr.empty() -> SelectorExpr {
 }
 
 /// Where the SelectorExpr begins, as its Pos() says.
-pub fn (n: SelectorExpr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: SelectorExpr) pos() -> Pos => n.at
 
 fn (n: SelectorExpr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -4787,9 +4645,7 @@ pub fn StructLit.empty() -> StructLit {
 }
 
 /// Where the StructLit begins, as its Pos() says.
-pub fn (n: StructLit) pos() -> Pos {
-    return n.at
-}
+pub fn (n: StructLit) pos() -> Pos => n.at
 
 fn (n: StructLit) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -4849,9 +4705,7 @@ pub fn TupleLit.empty() -> TupleLit {
 }
 
 /// Where the TupleLit begins, as its Pos() says.
-pub fn (n: TupleLit) pos() -> Pos {
-    return n.at
-}
+pub fn (n: TupleLit) pos() -> Pos => n.at
 
 fn (n: TupleLit) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -4902,9 +4756,7 @@ pub fn ArrayLit.empty() -> ArrayLit {
 }
 
 /// Where the ArrayLit begins, as its Pos() says.
-pub fn (n: ArrayLit) pos() -> Pos {
-    return n.at
-}
+pub fn (n: ArrayLit) pos() -> Pos => n.at
 
 fn (n: ArrayLit) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -4969,9 +4821,7 @@ pub fn CollectionLit.empty() -> CollectionLit {
 }
 
 /// Where the CollectionLit begins, as its Pos() says.
-pub fn (n: CollectionLit) pos() -> Pos {
-    return n.at
-}
+pub fn (n: CollectionLit) pos() -> Pos => n.at
 
 fn (n: CollectionLit) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5043,9 +4893,7 @@ pub fn ParenExpr.empty() -> ParenExpr {
 }
 
 /// Where the ParenExpr begins, as its Pos() says.
-pub fn (n: ParenExpr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: ParenExpr) pos() -> Pos => n.at
 
 fn (n: ParenExpr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5094,9 +4942,7 @@ pub fn FuncLit.empty() -> FuncLit {
 }
 
 /// Where the FuncLit begins, as its Pos() says.
-pub fn (n: FuncLit) pos() -> Pos {
-    return n.at
-}
+pub fn (n: FuncLit) pos() -> Pos => n.at
 
 fn (n: FuncLit) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5265,9 +5111,7 @@ pub fn MatchExpr.empty() -> MatchExpr {
 }
 
 /// Where the MatchExpr begins, as its Pos() says.
-pub fn (n: MatchExpr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: MatchExpr) pos() -> Pos => n.at
 
 fn (n: MatchExpr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5367,9 +5211,7 @@ pub fn TryExpr.empty() -> TryExpr {
 }
 
 /// Where the TryExpr begins, as its Pos() says.
-pub fn (n: TryExpr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: TryExpr) pos() -> Pos => n.at
 
 fn (n: TryExpr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5412,9 +5254,7 @@ pub fn OrExpr.empty() -> OrExpr {
 }
 
 /// Where the OrExpr begins, as its Pos() says.
-pub fn (n: OrExpr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: OrExpr) pos() -> Pos => n.at
 
 fn (n: OrExpr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5465,9 +5305,7 @@ pub fn ControlExpr.empty() -> ControlExpr {
 }
 
 /// Where the ControlExpr begins, as its Pos() says.
-pub fn (n: ControlExpr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: ControlExpr) pos() -> Pos => n.at
 
 fn (n: ControlExpr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5517,9 +5355,7 @@ pub fn RefExpr.empty() -> RefExpr {
 }
 
 /// Where the RefExpr begins, as its Pos() says.
-pub fn (n: RefExpr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: RefExpr) pos() -> Pos => n.at
 
 fn (n: RefExpr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5560,9 +5396,7 @@ pub fn WeakExpr.empty() -> WeakExpr {
 }
 
 /// Where the WeakExpr begins, as its Pos() says.
-pub fn (n: WeakExpr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: WeakExpr) pos() -> Pos => n.at
 
 fn (n: WeakExpr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5604,9 +5438,7 @@ pub fn ChanExpr.empty() -> ChanExpr {
 }
 
 /// Where the ChanExpr begins, as its Pos() says.
-pub fn (n: ChanExpr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: ChanExpr) pos() -> Pos => n.at
 
 fn (n: ChanExpr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5691,13 +5523,9 @@ pub fn WildcardPat.empty() -> WildcardPat {
 }
 
 /// Where the WildcardPat begins, as its Pos() says.
-pub fn (n: WildcardPat) pos() -> Pos {
-    return n.at
-}
+pub fn (n: WildcardPat) pos() -> Pos => n.at
 
-fn (n: WildcardPat) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-}
+fn (n: WildcardPat) walk_lines(s: mut Span) => s.see(n.at.line)
 
 /// The first and last source lines the WildcardPat spans.
 pub fn (n: WildcardPat) lines() -> Span {
@@ -5728,9 +5556,7 @@ pub fn TypePat.empty() -> TypePat {
 }
 
 /// Where the TypePat begins, as its Pos() says.
-pub fn (n: TypePat) pos() -> Pos {
-    return n.at
-}
+pub fn (n: TypePat) pos() -> Pos => n.at
 
 fn (n: TypePat) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5776,9 +5602,7 @@ pub fn BorrowType.empty() -> BorrowType {
 }
 
 /// Where the BorrowType begins, as its Pos() says.
-pub fn (n: BorrowType) pos() -> Pos {
-    return n.at
-}
+pub fn (n: BorrowType) pos() -> Pos => n.at
 
 fn (n: BorrowType) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5819,9 +5643,7 @@ pub fn BoundSet.empty() -> BoundSet {
 }
 
 /// Where the BoundSet begins, as its Pos() says.
-pub fn (n: BoundSet) pos() -> Pos {
-    return n.at
-}
+pub fn (n: BoundSet) pos() -> Pos => n.at
 
 fn (n: BoundSet) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5877,9 +5699,7 @@ pub fn BoundParam.empty() -> BoundParam {
 }
 
 /// Where the BoundParam begins, as its Pos() says.
-pub fn (n: BoundParam) pos() -> Pos {
-    return n.at
-}
+pub fn (n: BoundParam) pos() -> Pos => n.at
 
 fn (n: BoundParam) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5928,13 +5748,9 @@ pub fn BindPat.empty() -> BindPat {
 }
 
 /// Where the BindPat begins, as its Pos() says.
-pub fn (n: BindPat) pos() -> Pos {
-    return n.at
-}
+pub fn (n: BindPat) pos() -> Pos => n.at
 
-fn (n: BindPat) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-}
+fn (n: BindPat) walk_lines(s: mut Span) => s.see(n.at.line)
 
 /// The first and last source lines the BindPat spans.
 pub fn (n: BindPat) lines() -> Span {
@@ -5970,9 +5786,7 @@ pub fn LitPat.empty() -> LitPat {
 }
 
 /// Where the LitPat begins, as its Pos() says.
-pub fn (n: LitPat) pos() -> Pos {
-    return n.at
-}
+pub fn (n: LitPat) pos() -> Pos => n.at
 
 fn (n: LitPat) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -6017,9 +5831,7 @@ pub fn RangePat.empty() -> RangePat {
 }
 
 /// Where the RangePat begins, as its Pos() says.
-pub fn (n: RangePat) pos() -> Pos {
-    return n.at
-}
+pub fn (n: RangePat) pos() -> Pos => n.at
 
 fn (n: RangePat) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -6068,9 +5880,7 @@ pub fn TuplePat.empty() -> TuplePat {
 }
 
 /// Where the TuplePat begins, as its Pos() says.
-pub fn (n: TuplePat) pos() -> Pos {
-    return n.at
-}
+pub fn (n: TuplePat) pos() -> Pos => n.at
 
 fn (n: TuplePat) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -6124,9 +5934,7 @@ pub fn VariantPat.empty() -> VariantPat {
 }
 
 /// Where the VariantPat begins, as its Pos() says.
-pub fn (n: VariantPat) pos() -> Pos {
-    return n.at
-}
+pub fn (n: VariantPat) pos() -> Pos => n.at
 
 fn (n: VariantPat) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -6187,9 +5995,7 @@ pub fn StructPat.empty() -> StructPat {
 }
 
 /// Where the StructPat begins, as its Pos() says.
-pub fn (n: StructPat) pos() -> Pos {
-    return n.at
-}
+pub fn (n: StructPat) pos() -> Pos => n.at
 
 fn (n: StructPat) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -6289,9 +6095,7 @@ pub fn OrPat.empty() -> OrPat {
 }
 
 /// Where the OrPat begins, as its Pos() says.
-pub fn (n: OrPat) pos() -> Pos {
-    return n.at
-}
+pub fn (n: OrPat) pos() -> Pos => n.at
 
 fn (n: OrPat) walk_lines(s: mut Span) {
     s.see(n.at.line)

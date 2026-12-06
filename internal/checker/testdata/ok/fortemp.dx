@@ -57,8 +57,8 @@ struct Cat {
     lives: int
 }
 
-fn (d: Dog) name() -> string { return "dog" }
-fn (c: Cat) name() -> string { return f"cat with {c.lives} lives" }
+fn (d: Dog) name() -> string => "dog"
+fn (c: Cat) name() -> string => f"cat with {c.lives} lives"
 
 fn main() {
     print(f"{find(5, 3)} {find(5, 9)} {runtime.live_boxes()}")

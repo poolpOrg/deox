@@ -23,9 +23,7 @@ import "time"
 
 // An entry of the test matrices, the same in every language: a residue
 // spread over [-0.5, 0.5).
-fn entry(i: int, j: int) -> f64 {
-    return ((i * 37 + j * 11 + 5) % 101) as f64 / 101.0 - 0.5
-}
+fn entry(i: int, j: int) -> f64 => ((i * 37 + j * 11 + 5) % 101) as f64 / 101.0 - 0.5
 
 fn matrix(n: int, kind: string) -> tensor.Tensor[f64] {
     let mut xs = List[f64].with_capacity(n * n)

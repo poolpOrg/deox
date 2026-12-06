@@ -2,14 +2,14 @@ pub struct Stack[T] {
     items: List[T]
 }
 
-pub fn Stack[T].new() -> Stack[T] { return Stack[T]{ items: [T][] } }
+pub fn Stack[T].new() -> Stack[T] => Stack[T]{ items: [T][] }
 
-pub fn (s: mut Stack[T]) push(x: own T) { s.items.push(x) }
+pub fn (s: mut Stack[T]) push(x: own T) => s.items.push(x)
 
-pub fn (s: mut Stack[T]) pop() -> Option[T] { return s.items.pop() }
+pub fn (s: mut Stack[T]) pop() -> Option[T] => s.items.pop()
 
-pub fn (s: Stack[T]) peek() -> borrow Option[T] { return s.items.last() }
+pub fn (s: Stack[T]) peek() -> borrow Option[T] => s.items.last()
 
-pub fn (s: Stack[T]) len() -> int { return s.items.len() }
+pub fn (s: Stack[T]) len() -> int => s.items.len()
 
-pub fn (s: Stack[T]) is_empty() -> bool { return s.items.len() == 0 }
+pub fn (s: Stack[T]) is_empty() -> bool => s.items.len() == 0

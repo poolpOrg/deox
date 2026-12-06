@@ -24,9 +24,7 @@ fn half(n: int) -> Result[int, Error] {
 }
 
 // Its own type: ? passes the error on as it is.
-fn quarter(n: int) -> Result[int, Error] {
-    return half(half(n)?)
-}
+fn quarter(n: int) -> Result[int, Error] => half(half(n)?)
 
 // The boxed interface: wrap() adds context, and ? boxes.
 fn report(n: int) -> Result[int, prelude.Error] {

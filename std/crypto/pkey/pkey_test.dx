@@ -1,9 +1,7 @@
 import "encoding/hex"
 import "strings"
 
-fn raw(h: string) -> string {
-    return hex.decode(h) or panic(f"not hex: {h}")
-}
+fn raw(h: string) -> string => hex.decode(h) or panic(f"not hex: {h}")
 
 @test fn der_elements() {
     for n in [0 as int, 1, 127, 128, 255, 256, 65535, 65536, 70000] {

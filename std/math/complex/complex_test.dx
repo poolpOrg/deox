@@ -31,17 +31,11 @@ fn laws[T: numeric](name: string) {
     }
 }
 
-@test fn ring_int() {
-    laws[int]("int")
-}
+@test fn ring_int() => laws[int]("int")
 
-@test fn ring_f32() {
-    laws[f32]("f32")
-}
+@test fn ring_f32() => laws[f32]("f32")
 
-@test fn ring_f64() {
-    laws[f64]("f64")
-}
+@test fn ring_f64() => laws[f64]("f64")
 
 @test fn known() {
     let i = of(0, 1)

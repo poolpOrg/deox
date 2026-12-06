@@ -19,9 +19,7 @@ struct Row {
     pub at: Option[time.Date]
 }
 
-fn dec(s: string) -> decimal.Decimal {
-    return decimal.parse(s) or panic(s)
-}
+fn dec(s: string) -> decimal.Decimal => decimal.parse(s) or panic(s)
 
 fn main() {
     let args = os.args()

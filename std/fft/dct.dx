@@ -128,20 +128,14 @@ pub fn (p: own DctPlan[T]) normalized(norm: Norm) -> DctPlan[T] {
 }
 
 /// The number of values the plan transforms.
-pub fn (p: DctPlan[T]) len() -> int {
-    return p.n
-}
+pub fn (p: DctPlan[T]) len() -> int => p.n
 
 /// The plan's type.
-pub fn (p: DctPlan[T]) kind() -> Kind {
-    return p.kind
-}
+pub fn (p: DctPlan[T]) kind() -> Kind => p.kind
 
 /// How many elements the scratch of `forward_with` and `inverse_with`
 /// must have at least.
-pub fn (p: DctPlan[T]) scratch_len() -> int {
-    return p.inner.scratch_len()
-}
+pub fn (p: DctPlan[T]) scratch_len() -> int => p.inner.scratch_len()
 
 fn (p: DctPlan[T]) check(buf: []T, scratch: []T) {
     if buf.len() != p.n {
@@ -215,9 +209,7 @@ fn scales[T: floating](norm: Norm, n: int, ii: bool, inverse: bool) -> Scales[T]
 
 // Where Makhoul's order puts the value at j: the even values first,
 // then the odd ones backwards.
-fn makhoul(j: int, n: int) -> int {
-    return if j % 2 == 0 { j / 2 } else { n - 1 - j / 2 }
-}
+fn makhoul(j: int, n: int) -> int => if j % 2 == 0 { j / 2 } else { n - 1 - j / 2 }
 
 // The DCT-II of buf, in place, scaled by s.
 fn (p: DctPlan[T]) ii(buf: mut []T, scratch: mut []T, s: Scales[T]) {
@@ -439,9 +431,7 @@ pub fn (p: DctPlan[T]) forward_with(buf: mut []T, scratch: mut []T) {
 /// The transform that undoes the plan's, in place, with scratch of at
 /// least `scratch_len()` elements: the DCT-III for a DCT-II, the II for a
 /// III, and the same type for I and IV, scaled as scipy's `idct`.
-pub fn (p: DctPlan[T]) inverse_with(buf: mut []T, scratch: mut []T) {
-    p.apply(&buf, &scratch, true)
-}
+pub fn (p: DctPlan[T]) inverse_with(buf: mut []T, scratch: mut []T) => p.apply(&buf, &scratch, true)
 
 /// The transform of buf, in place.
 pub fn (p: DctPlan[T]) forward(buf: mut []T) {
@@ -480,20 +470,14 @@ pub fn (p: own DstPlan[T]) normalized(norm: Norm) -> DstPlan[T] {
 }
 
 /// The number of values the plan transforms.
-pub fn (p: DstPlan[T]) len() -> int {
-    return p.dct.n
-}
+pub fn (p: DstPlan[T]) len() -> int => p.dct.n
 
 /// The plan's type.
-pub fn (p: DstPlan[T]) kind() -> Kind {
-    return p.dct.kind
-}
+pub fn (p: DstPlan[T]) kind() -> Kind => p.dct.kind
 
 /// How many elements the scratch of `forward_with` and `inverse_with`
 /// must have at least.
-pub fn (p: DstPlan[T]) scratch_len() -> int {
-    return p.dct.scratch_len()
-}
+pub fn (p: DstPlan[T]) scratch_len() -> int => p.dct.scratch_len()
 
 fn negate_odd[T: floating](buf: mut []T) {
     let mut j: int = 1
@@ -542,9 +526,7 @@ pub fn (p: DstPlan[T]) forward_with(buf: mut []T, scratch: mut []T) {
 
 /// The transform that undoes the plan's, in place, with scratch of at
 /// least `scratch_len()` elements, scaled as scipy's `idst`.
-pub fn (p: DstPlan[T]) inverse_with(buf: mut []T, scratch: mut []T) {
-    p.apply(&buf, &scratch, true)
-}
+pub fn (p: DstPlan[T]) inverse_with(buf: mut []T, scratch: mut []T) => p.apply(&buf, &scratch, true)
 
 /// The transform of buf, in place.
 pub fn (p: DstPlan[T]) forward(buf: mut []T) {
@@ -565,24 +547,16 @@ fn values_of[T: floating](xs: []T) -> List[T] {
 }
 
 /// The discrete cosine transform of xs, of type kind, `scipy.fft.dct`.
-pub fn dct[T: floating](xs: []T, kind: Kind) -> List[T] {
-    return dct_norm(xs, kind, Norm.Backward)
-}
+pub fn dct[T: floating](xs: []T, kind: Kind) -> List[T] => dct_norm(xs, kind, Norm.Backward)
 
 /// The transform that undoes `dct` of type kind, `scipy.fft.idct`.
-pub fn idct[T: floating](xs: []T, kind: Kind) -> List[T] {
-    return idct_norm(xs, kind, Norm.Backward)
-}
+pub fn idct[T: floating](xs: []T, kind: Kind) -> List[T] => idct_norm(xs, kind, Norm.Backward)
 
 /// The discrete sine transform of xs, of type kind, `scipy.fft.dst`.
-pub fn dst[T: floating](xs: []T, kind: Kind) -> List[T] {
-    return dst_norm(xs, kind, Norm.Backward)
-}
+pub fn dst[T: floating](xs: []T, kind: Kind) -> List[T] => dst_norm(xs, kind, Norm.Backward)
 
 /// The transform that undoes `dst` of type kind, `scipy.fft.idst`.
-pub fn idst[T: floating](xs: []T, kind: Kind) -> List[T] {
-    return idst_norm(xs, kind, Norm.Backward)
-}
+pub fn idst[T: floating](xs: []T, kind: Kind) -> List[T] => idst_norm(xs, kind, Norm.Backward)
 
 /// `dct`, scaled as norm.
 pub fn dct_norm[T: floating](xs: []T, kind: Kind, norm: Norm) -> List[T] {

@@ -308,9 +308,7 @@ pub fn (p: Packet) reserved() -> u8 {
 }
 
 /// The key phase of a short header (RFC 9001 §6): which keys sealed it.
-pub fn (p: Packet) key_phase() -> bool {
-    return p.first & 0x80 == 0 && p.first & 0x04 != 0
-}
+pub fn (p: Packet) key_phase() -> bool => p.first & 0x80 == 0 && p.first & 0x04 != 0
 
 /// The packet that h, as parse_header read it, is the header of, with
 /// its header protection removed and its payload opened, given the

@@ -62,7 +62,7 @@ fn note(what: string, n: int) -> int {
     return n
 }
 
-fn square(n: int) -> int { return n * n }
+fn square(n: int) -> int => n * n
 
 fn area(s: Shape) -> int {
     return match s {

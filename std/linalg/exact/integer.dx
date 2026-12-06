@@ -115,9 +115,7 @@ fn prime_below(p: u64) -> u64 {
     return q
 }
 
-fn mulmod(a: u64, b: u64, p: u64) -> u64 {
-    return ((a as u128 * b as u128) % p as u128) as u64
-}
+fn mulmod(a: u64, b: u64, p: u64) -> u64 => ((a as u128 * b as u128) % p as u128) as u64
 
 fn powmod(a: u64, e: u64, p: u64) -> u64 {
     let mut r: u64 = 1

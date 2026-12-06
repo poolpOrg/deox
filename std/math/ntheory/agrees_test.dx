@@ -24,15 +24,13 @@ fn (r: mut Xor) bits(b: int) -> bigint.Int {
     return x.bit_and(mask).with_bit(b - 1, true)
 }
 
-fn (r: mut Xor) pick(xs: []int) -> int {
-    return xs[(r.next() % xs.len() as u64) as int]
-}
+fn (r: mut Xor) pick(xs: []int) -> int => xs[(r.next() % xs.len() as u64) as int]
 
 fn (r: mut Xor) signed(x: own bigint.Int) -> bigint.Int {
     return if r.next() & 1 == 1 { x.neg() } else { x }
 }
 
-fn flag(b: bool) -> string { return if b { "true" } else { "false" } }
+fn flag(b: bool) -> string => if b { "true" } else { "false" }
 
 fn factor_text(n: bigint.Int) -> string {
     let mut sb = ""
@@ -198,12 +196,12 @@ fn agree(name: string, seed: u64, count: int, sums: []u64, draw: fn(mut Xor) -> 
     }
 }
 
-@test fn primes_agree_with_sympy() { agree("prime", 0x5554, prime_count, prime_sums[..], prime_case) }
+@test fn primes_agree_with_sympy() => agree("prime", 0x5554, prime_count, prime_sums[..], prime_case)
 
-@test fn symbols_agree_with_sympy() { agree("symbol", 0x5555, symbol_count, symbol_sums[..], symbol_case) }
+@test fn symbols_agree_with_sympy() => agree("symbol", 0x5555, symbol_count, symbol_sums[..], symbol_case)
 
-@test fn roots_agree_with_sympy() { agree("sqrt", 0x5556, sqrt_count, sqrt_sums[..], sqrt_case) }
+@test fn roots_agree_with_sympy() => agree("sqrt", 0x5556, sqrt_count, sqrt_sums[..], sqrt_case)
 
-@test fn crt_agrees_with_sympy() { agree("crt", 0x5557, crt_count, crt_sums[..], crt_case) }
+@test fn crt_agrees_with_sympy() => agree("crt", 0x5557, crt_count, crt_sums[..], crt_case)
 
-@test fn factors_agree_with_sympy() { agree("factor", 0x5558, factor_count, factor_sums[..], factor_case) }
+@test fn factors_agree_with_sympy() => agree("factor", 0x5558, factor_count, factor_sums[..], factor_case)

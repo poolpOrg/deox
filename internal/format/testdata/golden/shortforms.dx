@@ -1,7 +1,5 @@
-fn half(n: int) -> int? {
-    return None
-}
-fn parse(s: string) -> int! { return Ok(1) }
+fn half(n: int) -> int? => None
+fn parse(s: string) -> int! => Ok(1)
 fn main() -> ()! {
     let a: List[int?] = [int?][]
     let b: chan int? = None

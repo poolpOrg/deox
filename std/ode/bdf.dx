@@ -28,13 +28,9 @@ fn gamma_of(k: int) -> f64 {
     return s
 }
 
-fn alpha_of(k: int) -> f64 {
-    return (1.0 - kappa[k]) * gamma_of(k)
-}
+fn alpha_of(k: int) -> f64 => (1.0 - kappa[k]) * gamma_of(k)
 
-fn error_const_of(k: int) -> f64 {
-    return kappa[k] * gamma_of(k) + 1.0 / (k + 1) as f64
-}
+fn error_const_of(k: int) -> f64 => kappa[k] * gamma_of(k) + 1.0 / (k + 1) as f64
 
 // The rows of D, the backward differences: D[k] is c.dd[k * n..].
 fn bdf_start(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), has_jac: bool, opts: Options) -> ()! {

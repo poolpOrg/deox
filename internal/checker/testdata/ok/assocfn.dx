@@ -7,26 +7,18 @@ struct Point {
     y: int
 }
 
-fn Point.origin() -> Point {
-    return Point{ x: 0, y: 0 }
-}
+fn Point.origin() -> Point => Point{ x: 0, y: 0 }
 
-fn Point.at(x: int, y: int) -> Point {
-    return Point{ x: x, y: y }
-}
+fn Point.at(x: int, y: int) -> Point => Point{ x: x, y: y }
 
-fn (p: Point) plus(q: Point) -> Point {
-    return Point.at(p.x + q.x, p.y + q.y)
-}
+fn (p: Point) plus(q: Point) -> Point => Point.at(p.x + q.x, p.y + q.y)
 
 struct Stack[T] {
     items: List[T]
     limit: int
 }
 
-fn Stack[T].with_limit(limit: int) -> Stack[T] {
-    return Stack[T]{ items: [T][], limit: limit }
-}
+fn Stack[T].with_limit(limit: int) -> Stack[T] => Stack[T]{ items: [T][], limit: limit }
 
 fn Stack[T].of(x: own T) -> Stack[T] {
     let mut s = Stack[T].with_limit(8)
@@ -52,9 +44,7 @@ fn Stack[T].mapped[U](from: List[U], f: fn(U) -> T) -> Stack[T] {
     return s
 }
 
-fn (s: Stack[T]) len() -> int {
-    return s.items.len()
-}
+fn (s: Stack[T]) len() -> int => s.items.len()
 
 enum Level {
     Low
@@ -71,25 +61,17 @@ fn Level.parse(s: string) -> Option[Level] {
 
 type Celsius = f64
 
-fn Celsius.freezing() -> Celsius {
-    return 0.0
-}
+fn Celsius.freezing() -> Celsius => 0.0
 
 struct Noisy {
     name: string
 }
 
-fn (n: own Noisy) drop() {
-    print(f"drop {n.name}")
-}
+fn (n: own Noisy) drop() => print(f"drop {n.name}")
 
-fn Noisy.named(name: string) -> Noisy {
-    return Noisy{ name: name.copy() }
-}
+fn Noisy.named(name: string) -> Noisy => Noisy{ name: name.copy() }
 
-fn apply(make: fn(int, int) -> Point) -> Point {
-    return make(3, 4)
-}
+fn apply(make: fn(int, int) -> Point) -> Point => make(3, 4)
 
 fn main() {
     let p = Point.origin().plus(Point.at(1, 2))

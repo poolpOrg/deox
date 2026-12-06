@@ -86,9 +86,7 @@ import "time"
 }
 
 // A PING in a packet of its own, which is not only probing.
-fn (m: mut Machine) send_datagram_ping() {
-    m.spaces[2].ping = true
-}
+fn (m: mut Machine) send_datagram_ping() => m.spaces[2].ping = true
 
 // ---------------------------------------------------------------------------
 // Two ends over the loopback

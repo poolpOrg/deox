@@ -14,9 +14,7 @@ fn out(line: string) -> string {
     }
 }
 
-@test fn defaults() {
-    assert(out("") == "hello, world\n", out(""))
-}
+@test fn defaults() => assert(out("") == "hello, world\n", out(""))
 
 @test fn flags() {
     assert(out("--name ada") == "hello, ada\n", out("--name ada"))

@@ -89,9 +89,7 @@ fn string_text(s: string) -> string {
     return sb
 }
 
-fn date_text(d: time.Date) -> string {
-    return Datetime{ kind: Offset, date: d.copy() }.format()
-}
+fn date_text(d: time.Date) -> string => Datetime{ kind: Offset, date: d.copy() }.format()
 
 fn array_text(texts: List[string]) -> string {
     let mut sb = ""

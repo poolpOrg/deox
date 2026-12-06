@@ -54,31 +54,31 @@ pub enum Value {
 }
 
 /// The value NULL.
-pub fn null() -> Value { return Null }
+pub fn null() -> Value => Null
 
 /// An integer value.
-pub fn int(v: int) -> Value { return Int(v as i64) }
+pub fn int(v: int) -> Value => Int(v as i64)
 
 /// An integer value from an i64.
-pub fn int64(v: i64) -> Value { return Int(v) }
+pub fn int64(v: i64) -> Value => Int(v)
 
 /// A float value.
-pub fn float(v: f64) -> Value { return Float(v) }
+pub fn float(v: f64) -> Value => Float(v)
 
 /// A boolean value.
-pub fn bool(v: bool) -> Value { return Bool(v) }
+pub fn bool(v: bool) -> Value => Bool(v)
 
 /// A text value.
-pub fn text(v: string) -> Value { return Text(v.copy()) }
+pub fn text(v: string) -> Value => Text(v.copy())
 
 /// A value of bytes.
-pub fn blob(v: string) -> Value { return Blob(v.copy()) }
+pub fn blob(v: string) -> Value => Blob(v.copy())
 
 /// A decimal value.
-pub fn decimal(v: dec.Decimal) -> Value { return Decimal(v) }
+pub fn decimal(v: dec.Decimal) -> Value => Decimal(v)
 
 /// A value that is an instant.
-pub fn time(v: clock.Date) -> Value { return Time(v.copy()) }
+pub fn time(v: clock.Date) -> Value => Time(v.copy())
 
 /// A text value, or NULL for None.
 pub fn opt_text(v: string?) -> Value {
@@ -105,9 +105,7 @@ pub struct Named {
 }
 
 /// The parameter called name, bound to value.
-pub fn named(name: string, value: own Value) -> Named {
-    return Named{ name: name.copy(), value: value }
-}
+pub fn named(name: string, value: own Value) -> Named => Named{ name: name.copy(), value: value }
 
 /// What kind of failure an Error is, whatever the driver.
 pub enum Kind {
@@ -249,9 +247,7 @@ pub fn connect(driver: own DriverConn) -> Conn {
     return Conn{ state: ref mut State{ driver: driver, cache: [string, ref mut Cached]{}, cache_limit: 64, depth: 0, closed: false } }
 }
 
-fn closed_error() -> Error {
-    return error(Connection, "the connection is closed")
-}
+fn closed_error() -> Error => error(Connection, "the connection is closed")
 
 // The statement for a query: the cached one when it is free, else a
 // new one, cached when there is room.
@@ -392,9 +388,7 @@ pub fn (c: Conn) set_statement_cache(limit: int) {
 }
 
 /// How many statements are kept prepared now.
-pub fn (c: Conn) cached_statements() -> int {
-    return c.state.cache.len()
-}
+pub fn (c: Conn) cached_statements() -> int => c.state.cache.len()
 
 /// Closes the connection. Its prepared statements are freed; a Rows or
 /// a Stmt still in hand keeps what it needs alive until it is dropped,
@@ -437,9 +431,7 @@ pub fn (s: Stmt) query(args: []Value) -> Rows! {
 }
 
 /// How many parameters the statement takes.
-pub fn (s: Stmt) param_count() -> int {
-    return s.cached.stmt.param_count()
-}
+pub fn (s: Stmt) param_count() -> int => s.cached.stmt.param_count()
 
 // ---------------------------------------------------------------------
 // Rows
@@ -516,9 +508,7 @@ fn (r: Row) wrong(i: int, want: string) -> Error {
 }
 
 /// How many columns the row has.
-pub fn (r: Row) len() -> int {
-    return r.values.len()
-}
+pub fn (r: Row) len() -> int => r.values.len()
 
 /// The position of the column with this name, compared without regard
 /// to ASCII case, as SQL compares names.
@@ -535,9 +525,7 @@ fn (r: Row) named(name: string) -> int! {
 }
 
 /// Column i as it came, or None when there is no such column.
-pub fn (r: Row) value(i: int) -> borrow Value? {
-    return r.values.get(i)
-}
+pub fn (r: Row) value(i: int) -> borrow Value? => r.values.get(i)
 
 /// Whether column i is NULL. A column that does not exist is not.
 pub fn (r: Row) is_null(i: int) -> bool {
@@ -644,39 +632,25 @@ pub fn (r: Row) opt_blob(i: int) -> string?! {
 }
 
 /// The integer in the column with this name.
-pub fn (r: Row) int_by(name: string) -> i64! {
-    return r.int(r.named(name)?)
-}
+pub fn (r: Row) int_by(name: string) -> i64! => r.int(r.named(name)?)
 
 /// The float in the column with this name.
-pub fn (r: Row) float_by(name: string) -> f64! {
-    return r.float(r.named(name)?)
-}
+pub fn (r: Row) float_by(name: string) -> f64! => r.float(r.named(name)?)
 
 /// The boolean in the column with this name.
-pub fn (r: Row) bool_by(name: string) -> bool! {
-    return r.bool(r.named(name)?)
-}
+pub fn (r: Row) bool_by(name: string) -> bool! => r.bool(r.named(name)?)
 
 /// The text in the column with this name.
-pub fn (r: Row) text_by(name: string) -> string! {
-    return r.text(r.named(name)?)
-}
+pub fn (r: Row) text_by(name: string) -> string! => r.text(r.named(name)?)
 
 /// The bytes in the column with this name.
-pub fn (r: Row) blob_by(name: string) -> string! {
-    return r.blob(r.named(name)?)
-}
+pub fn (r: Row) blob_by(name: string) -> string! => r.blob(r.named(name)?)
 
 /// The decimal in the column with this name.
-pub fn (r: Row) decimal_by(name: string) -> dec.Decimal! {
-    return r.decimal(r.named(name)?)
-}
+pub fn (r: Row) decimal_by(name: string) -> dec.Decimal! => r.decimal(r.named(name)?)
 
 /// The instant in the column with this name.
-pub fn (r: Row) time_by(name: string) -> clock.Date! {
-    return r.time(r.named(name)?)
-}
+pub fn (r: Row) time_by(name: string) -> clock.Date! => r.time(r.named(name)?)
 
 /// Whether the column with this name is NULL; false when there is no
 /// such column.

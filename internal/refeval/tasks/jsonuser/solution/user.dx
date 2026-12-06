@@ -7,11 +7,11 @@ pub struct User {
     pub tags: List[string]
 }
 
-pub fn to_json(u: User) -> string { return json.encode(u) }
+pub fn to_json(u: User) -> string => json.encode(u)
 
 struct Negative { }
 
-fn (n: Negative) message() -> string { return "age must not be negative" }
+fn (n: Negative) message() -> string => "age must not be negative"
 
 pub fn from_json(text: string) -> Result[User, Error] {
     let u = json.decode[User](text)?

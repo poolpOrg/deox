@@ -3,9 +3,7 @@
 // effect, and one that traps. Both run in the package initialiser, in
 // declaration order, as they always did, and the second traps there.
 
-fn grow(n: u8) -> u8 {
-    return n * 2
-}
+fn grow(n: u8) -> u8 => n * 2
 
 fn noisy(n: u8) -> u8 {
     print(f"computing {n}")
@@ -16,6 +14,4 @@ let fine: u8 = grow(100)
 let said: u8 = noisy(1)
 let trapped: u8 = grow(150)
 
-fn main() {
-    print(f"{fine} {said} {trapped}")
-}
+fn main() => print(f"{fine} {said} {trapped}")

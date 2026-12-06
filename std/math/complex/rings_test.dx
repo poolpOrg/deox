@@ -17,9 +17,7 @@ fn solve2[T: field](a: T, b: T, c: T, d: T, e: T, f: T) -> (T, T) {
     return ((e * d - b * f) / det, (a * f - e * c) / det)
 }
 
-fn gaussian(re: int, im: int) -> Complex[int] {
-    return of(re, im)
-}
+fn gaussian(re: int, im: int) -> Complex[int] => of(re, im)
 
 @test fn a_ring() {
     // x² + 1 vanishes at ±i, and 2x² - 3x + 1 at 1 + i is -1 + i.

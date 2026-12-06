@@ -96,27 +96,19 @@ pub type Secret[T] = T
 
 /// Whether a value is there. It asks nothing of T: `o != None` is the
 /// same question, for an Option of anything.
-pub fn (o: Option[T]) is_some() -> bool {
-    return o != None
-}
+pub fn (o: Option[T]) is_some() -> bool => o != None
 
 /// Whether no value is there: `o == None`.
-pub fn (o: Option[T]) is_none() -> bool {
-    return o == None
-}
+pub fn (o: Option[T]) is_none() -> bool => o == None
 
 /// Leaves None in the option and returns what it held: the payload
 /// moves out of a field without a flag or a copy.
 ///
 ///   if let Some(job) = own worker.current.take() { job.run() }
-pub fn (o: mut Option[T]) take() -> Option[T] {
-    return replace(&o, None)
-}
+pub fn (o: mut Option[T]) take() -> Option[T] => replace(&o, None)
 
 /// Puts Some(v) in the option and returns what it held.
-pub fn (o: mut Option[T]) replace(v: own T) -> Option[T] {
-    return replace(&o, Some(v))
-}
+pub fn (o: mut Option[T]) replace(v: own T) -> Option[T] => replace(&o, Some(v))
 
 /// A growable sequence. Its buffer is counted: a copy shares it, and
 /// the first change made through one of the copies copies it (SPEC §2.2).
@@ -172,9 +164,7 @@ pub struct List[T] { }
 @noblock @builtin pub fn (l: mut List[T]) extend(other: own List[T])
 
 /// The first element.
-pub fn (l: List[T]) first() -> borrow Option[T] {
-    return l.get(0)
-}
+pub fn (l: List[T]) first() -> borrow Option[T] => l.get(0)
 
 /// The last element.
 pub fn (l: List[T]) last() -> borrow Option[T] {
@@ -262,9 +252,7 @@ pub struct ListIter[T] {
 
 /// The next element of the list, moved out of the iterator, or None
 /// after the last.
-pub fn (it: mut ListIter[T]) next() -> Option[T] {
-    return it.items.pop()
-}
+pub fn (it: mut ListIter[T]) next() -> Option[T] => it.items.pop()
 
 /// What a for loop and the adapters below drive: next() yields the
 /// elements until None (SPEC §3.1). Lists, maps, sets, ranges and
@@ -284,9 +272,7 @@ pub struct RangeIter {
 
 /// An iterator over lo, lo + 1, and so on up to hi - 1; none at all
 /// when hi is not above lo. A `for` loop writes the same as `lo..hi`.
-pub fn range(lo: int, hi: int) -> RangeIter {
-    return RangeIter{ i: lo, hi: hi }
-}
+pub fn range(lo: int, hi: int) -> RangeIter => RangeIter{ i: lo, hi: hi }
 
 /// The next integer, or None once hi is reached.
 pub fn (r: mut RangeIter) next() -> Option[int] {
@@ -345,9 +331,7 @@ pub struct Taken[I: Iterator] {
 
 /// An iterator over the first n elements of it, or all of them when it
 /// has fewer. It asks it for no more than n.
-pub fn take[I: Iterator](it: own I, n: int) -> Taken[I] {
-    return Taken[I]{ it: it, left: n }
-}
+pub fn take[I: Iterator](it: own I, n: int) -> Taken[I] => Taken[I]{ it: it, left: n }
 
 /// The next element while fewer than n have been given; None after.
 pub fn (t: mut Taken[I]) next() -> Option[I.Item] {
@@ -363,9 +347,7 @@ pub struct Enumerated[I: Iterator] {
 }
 
 /// An iterator over (index, element) pairs, the index counting from 0.
-pub fn enumerate[I: Iterator](it: own I) -> Enumerated[I] {
-    return Enumerated[I]{ it: it, i: 0 }
-}
+pub fn enumerate[I: Iterator](it: own I) -> Enumerated[I] => Enumerated[I]{ it: it, i: 0 }
 
 /// The next element with its index, or None at the end.
 pub fn (e: mut Enumerated[I]) next() -> Option[(int, I.Item)] {
@@ -536,9 +518,7 @@ pub struct Set[T: hashable + equatable] {
 
 /// An empty set with room for n members: the first n inserts do not
 /// grow it. A set literal, [T]{a, b}, is made with it.
-pub fn Set[T].with_capacity(n: int) -> Set[T] {
-    return Set[T]{ m: Map[T, ()].with_capacity(n) }
-}
+pub fn Set[T].with_capacity(n: int) -> Set[T] => Set[T]{ m: Map[T, ()].with_capacity(n) }
 
 /// Adds x; false when it was already there.
 pub fn (s: mut Set[T]) insert(x: own T) -> bool {
@@ -548,9 +528,7 @@ pub fn (s: mut Set[T]) insert(x: own T) -> bool {
 }
 
 /// Whether x is a member.
-pub fn (s: Set[T]) contains(x: T) -> bool {
-    return s.m.contains(x)
-}
+pub fn (s: Set[T]) contains(x: T) -> bool => s.m.contains(x)
 
 /// Removes x; false when it was not there.
 pub fn (s: mut Set[T]) remove(x: T) -> bool {
@@ -561,14 +539,10 @@ pub fn (s: mut Set[T]) remove(x: T) -> bool {
 }
 
 /// The number of members.
-pub fn (s: Set[T]) len() -> int {
-    return s.m.len()
-}
+pub fn (s: Set[T]) len() -> int => s.m.len()
 
 /// The members, copied, in no particular order.
-pub fn (s: Set[T]) items() -> List[T] {
-    return s.m.keys()
-}
+pub fn (s: Set[T]) items() -> List[T] => s.m.keys()
 
 /// A double-ended queue: two lists meeting in the middle, so a push or
 /// a pop at either end is constant time amortised.
@@ -578,14 +552,10 @@ pub struct Deque[T] {
 }
 
 /// Adds x at the back.
-pub fn (d: mut Deque[T]) push_back(x: own T) {
-    d.tail.push(x)
-}
+pub fn (d: mut Deque[T]) push_back(x: own T) => d.tail.push(x)
 
 /// Adds x at the front.
-pub fn (d: mut Deque[T]) push_front(x: own T) {
-    d.head.push(x)
-}
+pub fn (d: mut Deque[T]) push_front(x: own T) => d.head.push(x)
 
 /// Removes and returns the front element; None when the deque is
 /// empty.
@@ -605,9 +575,7 @@ pub fn (d: mut Deque[T]) pop_back() -> Option[T] {
 }
 
 /// The number of elements.
-pub fn (d: Deque[T]) len() -> int {
-    return d.head.len() + d.tail.len()
-}
+pub fn (d: Deque[T]) len() -> int => d.head.len() + d.tail.len()
 
 /// The element at i from the front.
 pub fn (d: Deque[T]) get(i: int) -> borrow Option[T] {
@@ -617,9 +585,7 @@ pub fn (d: Deque[T]) get(i: int) -> borrow Option[T] {
 }
 
 /// The front element, borrowed; None when the deque is empty.
-pub fn (d: Deque[T]) front() -> borrow Option[T] {
-    return d.get(0)
-}
+pub fn (d: Deque[T]) front() -> borrow Option[T] => d.get(0)
 
 /// The back element, borrowed; None when the deque is empty.
 pub fn (d: Deque[T]) back() -> borrow Option[T] {
@@ -635,9 +601,7 @@ pub struct Heap[T] {
 
 /// An empty heap ordered by less, which says whether its first
 /// argument comes out before its second.
-pub fn heap[T](less: own fn(T, T) -> bool) -> Heap[T] {
-    return Heap[T]{ items: [T][], less: less }
-}
+pub fn heap[T](less: own fn(T, T) -> bool) -> Heap[T] => Heap[T]{ items: [T][], less: less }
 
 fn (h: Heap[T]) before(i: int, j: int) -> bool {
     let a = h.items.get(i) or panic("heap: index")
@@ -679,14 +643,10 @@ pub fn (h: mut Heap[T]) pop() -> Option[T] {
 }
 
 /// The least element, without removing it.
-pub fn (h: Heap[T]) peek() -> borrow Option[T] {
-    return h.items.get(0)
-}
+pub fn (h: Heap[T]) peek() -> borrow Option[T] => h.items.get(0)
 
 /// The number of elements.
-pub fn (h: Heap[T]) len() -> int {
-    return h.items.len()
-}
+pub fn (h: Heap[T]) len() -> int => h.items.len()
 
 /// A map whose keys stay sorted: an AVL tree over index-linked nodes
 /// in a list, so no handles and no pointers. Lookups, inserts and
@@ -716,9 +676,7 @@ pub fn ordered_map[K: ordered, V]() -> OrderedMap[K, V] {
 }
 
 /// The number of keys.
-pub fn (m: OrderedMap[K, V]) len() -> int {
-    return m.nodes.len()
-}
+pub fn (m: OrderedMap[K, V]) len() -> int => m.nodes.len()
 
 /// Removes every key.
 pub fn (m: mut OrderedMap[K, V]) clear() {
@@ -763,9 +721,7 @@ pub fn (m: mut OrderedMap[K, V]) index_mut(k: K) -> borrow mut V {
 }
 
 /// Whether k is a key.
-pub fn (m: OrderedMap[K, V]) contains(k: K) -> bool {
-    return m.find(k) != tree_nil
-}
+pub fn (m: OrderedMap[K, V]) contains(k: K) -> bool => m.find(k) != tree_nil
 
 /// Runs f on the value of k, in place; false when k is absent.
 pub fn (m: mut OrderedMap[K, V]) update(k: K, f: fn(mut V)) -> bool {

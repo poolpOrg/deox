@@ -131,7 +131,7 @@ pub fn (e: Error) message() -> string {
 // ---------------------------------------------------------------------
 // The nodes, hashed
 
-fn fnv(h: u64, x: u64) -> u64 { return u64.wrapping_mul(h ^ x, 0x100000001b3) }
+fn fnv(h: u64, x: u64) -> u64 => u64.wrapping_mul(h ^ x, 0x100000001b3)
 
 fn fnv_text(h: u64, s: string) -> u64 {
     let mut v = h
@@ -220,19 +220,19 @@ fn mk(n: Node) -> Expr {
 
 // The raw constructors take their parts as canonical and in order.
 
-fn num(r: rational.Rational) -> Expr { return mk(Num(r)) }
+fn num(r: rational.Rational) -> Expr => mk(Num(r))
 
-fn q(n: int) -> rational.Rational { return rational.from_int(n) }
+fn q(n: int) -> rational.Rational => rational.from_int(n)
 
-fn qq(n: int, d: int) -> rational.Rational { return rational.from_int(n) / rational.from_int(d) }
+fn qq(n: int, d: int) -> rational.Rational => rational.from_int(n) / rational.from_int(d)
 
-fn numi(n: int) -> Expr { return num(q(n)) }
+fn numi(n: int) -> Expr => num(q(n))
 
-fn cst(c: Constant) -> Expr { return mk(Const(c)) }
+fn cst(c: Constant) -> Expr => mk(Const(c))
 
-fn raw_add(ts: List[Expr]) -> Expr { return mk(Add(ts)) }
+fn raw_add(ts: List[Expr]) -> Expr => mk(Add(ts))
 
-fn raw_mul(fs: List[Expr]) -> Expr { return mk(Mul(fs)) }
+fn raw_mul(fs: List[Expr]) -> Expr => mk(Mul(fs))
 
 fn raw_pow(b: Expr, e: Expr) -> Expr {
     let mut v = [Expr][]
@@ -422,25 +422,25 @@ pub fn symbols(names: string) -> List[Expr] {
 }
 
 /// The rational r.
-pub fn number(r: rational.Rational) -> Expr { return num(r) }
+pub fn number(r: rational.Rational) -> Expr => num(r)
 
 /// The integer n.
-pub fn integer(n: int) -> Expr { return numi(n) }
+pub fn integer(n: int) -> Expr => numi(n)
 
 /// π.
-pub fn pi() -> Expr { return cst(Pi) }
+pub fn pi() -> Expr => cst(Pi)
 
 /// e, the base of the natural logarithm.
-pub fn e() -> Expr { return cst(E) }
+pub fn e() -> Expr => cst(E)
 
 /// i, the imaginary unit.
-pub fn i() -> Expr { return cst(I) }
+pub fn i() -> Expr => cst(I)
 
 /// 0.
-pub fn Expr.zero() -> Expr { return numi(0) }
+pub fn Expr.zero() -> Expr => numi(0)
 
 /// 1.
-pub fn Expr.one() -> Expr { return numi(1) }
+pub fn Expr.one() -> Expr => numi(1)
 
 /// A numeric literal, exactly: `x**2 + 1/3*x` holds a third.
 pub fn Expr.from_literal(lit: literal.Rational) -> Expr! {
@@ -451,70 +451,70 @@ pub fn Expr.from_literal(lit: literal.Rational) -> Expr! {
 }
 
 /// base to the power exp, both expressions.
-pub fn pow(base: Expr, exp: Expr) -> Expr { return make_pow(base, exp) }
+pub fn pow(base: Expr, exp: Expr) -> Expr => make_pow(base, exp)
 
 /// The square root, x**(1/2).
-pub fn sqrt(x: Expr) -> Expr { return make_pow(x, num(qq(1, 2))) }
+pub fn sqrt(x: Expr) -> Expr => make_pow(x, num(qq(1, 2)))
 
 /// f applied to x.
-pub fn apply(f: Func, x: Expr) -> Expr { return make_fn(f, x) }
+pub fn apply(f: Func, x: Expr) -> Expr => make_fn(f, x)
 
 /// e to the x.
-pub fn exp(x: Expr) -> Expr { return make_fn(Exp, x) }
+pub fn exp(x: Expr) -> Expr => make_fn(Exp, x)
 
 /// The natural logarithm of x.
-pub fn log(x: Expr) -> Expr { return make_fn(Log, x) }
+pub fn log(x: Expr) -> Expr => make_fn(Log, x)
 
 /// The sine of x.
-pub fn sin(x: Expr) -> Expr { return make_fn(Sin, x) }
+pub fn sin(x: Expr) -> Expr => make_fn(Sin, x)
 
 /// The cosine of x.
-pub fn cos(x: Expr) -> Expr { return make_fn(Cos, x) }
+pub fn cos(x: Expr) -> Expr => make_fn(Cos, x)
 
 /// The tangent of x.
-pub fn tan(x: Expr) -> Expr { return make_fn(Tan, x) }
+pub fn tan(x: Expr) -> Expr => make_fn(Tan, x)
 
 /// The inverse sine of x.
-pub fn asin(x: Expr) -> Expr { return make_fn(Asin, x) }
+pub fn asin(x: Expr) -> Expr => make_fn(Asin, x)
 
 /// The inverse cosine of x.
-pub fn acos(x: Expr) -> Expr { return make_fn(Acos, x) }
+pub fn acos(x: Expr) -> Expr => make_fn(Acos, x)
 
 /// The inverse tangent of x.
-pub fn atan(x: Expr) -> Expr { return make_fn(Atan, x) }
+pub fn atan(x: Expr) -> Expr => make_fn(Atan, x)
 
 /// The hyperbolic sine of x.
-pub fn sinh(x: Expr) -> Expr { return make_fn(Sinh, x) }
+pub fn sinh(x: Expr) -> Expr => make_fn(Sinh, x)
 
 /// The hyperbolic cosine of x.
-pub fn cosh(x: Expr) -> Expr { return make_fn(Cosh, x) }
+pub fn cosh(x: Expr) -> Expr => make_fn(Cosh, x)
 
 /// The hyperbolic tangent of x.
-pub fn tanh(x: Expr) -> Expr { return make_fn(Tanh, x) }
+pub fn tanh(x: Expr) -> Expr => make_fn(Tanh, x)
 
 /// The inverse hyperbolic sine of x.
-pub fn asinh(x: Expr) -> Expr { return make_fn(Asinh, x) }
+pub fn asinh(x: Expr) -> Expr => make_fn(Asinh, x)
 
 /// The inverse hyperbolic cosine of x.
-pub fn acosh(x: Expr) -> Expr { return make_fn(Acosh, x) }
+pub fn acosh(x: Expr) -> Expr => make_fn(Acosh, x)
 
 /// The inverse hyperbolic tangent of x.
-pub fn atanh(x: Expr) -> Expr { return make_fn(Atanh, x) }
+pub fn atanh(x: Expr) -> Expr => make_fn(Atanh, x)
 
 // ---------------------------------------------------------------------
 // Operators
 
 /// a + b.
-pub fn (a: Expr) add(b: Expr) -> Expr { return make_add(pair(a, b)[..]) }
+pub fn (a: Expr) add(b: Expr) -> Expr => make_add(pair(a, b)[..])
 
 /// a - b.
-pub fn (a: Expr) sub(b: Expr) -> Expr { return make_add(pair(a, neg(b))[..]) }
+pub fn (a: Expr) sub(b: Expr) -> Expr => make_add(pair(a, neg(b))[..])
 
 /// a b.
-pub fn (a: Expr) mul(b: Expr) -> Expr { return make_mul(pair(a, b)[..]) }
+pub fn (a: Expr) mul(b: Expr) -> Expr => make_mul(pair(a, b)[..])
 
 /// -a.
-pub fn (a: Expr) neg() -> Expr { return neg(a) }
+pub fn (a: Expr) neg() -> Expr => neg(a)
 
 /// a / b, or None when b is zero.
 pub fn (a: Expr) checked_div(b: Expr) -> Expr? {
@@ -528,9 +528,9 @@ pub fn (a: Expr) div(b: Expr) -> Expr {
 }
 
 /// a to the n, which is `a ** n`.
-pub fn (a: Expr) pow(n: u64) -> Expr { return make_pow(a, num(rational.from_bigint(bigint.from_u64(n)))) }
+pub fn (a: Expr) pow(n: u64) -> Expr => make_pow(a, num(rational.from_bigint(bigint.from_u64(n))))
 
 /// The hash of the canonical form.
-pub fn (a: Expr) hash() -> u64 { return a.h }
+pub fn (a: Expr) hash() -> u64 => a.h
 
-fn neg(a: Expr) -> Expr { return make_mul(pair(numi(-1), a)[..]) }
+fn neg(a: Expr) -> Expr => make_mul(pair(numi(-1), a)[..])

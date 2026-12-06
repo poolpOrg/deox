@@ -17,9 +17,7 @@ pub struct Server {
 }
 
 /// A server with limits().
-pub fn server() -> Server {
-    return Server{ limits: limits() }
-}
+pub fn server() -> Server => Server{ limits: limits() }
 
 /// What serve_streams calls with each request, as soon as its head has
 /// arrived: the request, whose body is "", and its body to read as it
@@ -51,9 +49,7 @@ struct Plain[H: http.Handler + shareable + copyable] : Dispatch {
     h: H
 }
 
-fn (d: Plain[H]) streams() -> bool {
-    return false
-}
+fn (d: Plain[H]) streams() -> bool => false
 
 // The body whole under max_body, then the handler; a 413 past
 // max_body.
@@ -94,9 +90,7 @@ struct Streamed[H: StreamHandler + shareable + copyable] : Dispatch {
     h: H
 }
 
-fn (d: Streamed[H]) streams() -> bool {
-    return true
-}
+fn (d: Streamed[H]) streams() -> bool => true
 
 fn (d: Streamed[H]) answer(req: own http.Request, body: own Body, lim: Limits) -> Result[http.Response, u64] {
     return Ok(d.h.open(req, body))

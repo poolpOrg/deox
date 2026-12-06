@@ -1,9 +1,9 @@
 import "strings"
 import "math/rational"
 
-fn mq(n: int) -> rational.Rational { return rational.from_int(n) }
+fn mq(n: int) -> rational.Rational => rational.from_int(n)
 
-fn xyz() -> (MPoly, MPoly, MPoly) { return (mvar(3, 0), mvar(3, 1), mvar(3, 2)) }
+fn xyz() -> (MPoly, MPoly, MPoly) => (mvar(3, 0), mvar(3, 1), mvar(3, 2))
 
 @test fn mpoly_arithmetic() {
     let (x, y, z) = xyz()

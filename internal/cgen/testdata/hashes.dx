@@ -34,9 +34,7 @@ struct Problem {
     why: string
 }
 
-fn problem[T](why: own string) -> Result[T, Problem] {
-    return Err(Problem{ why: why })
-}
+fn problem[T](why: own string) -> Result[T, Problem] => Err(Problem{ why: why })
 
 // The lines for one hash: its digest, and what is built on it.
 fn lines[H: hash.Hash + copyable](h: H, name: string, data: string, key: string) -> Result[(), Problem] {

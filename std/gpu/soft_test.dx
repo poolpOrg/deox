@@ -9,13 +9,9 @@ fn next(s: mut u64) -> u64 {
     return s ^ (s >> 29)
 }
 
-fn same64(a: f64, b: f64) -> bool {
-    return f64.to_bits(a) == f64.to_bits(b) || (a != a && b != b)
-}
+fn same64(a: f64, b: f64) -> bool => f64.to_bits(a) == f64.to_bits(b) || (a != a && b != b)
 
-fn same32(a: f32, b: f32) -> bool {
-    return f32.to_bits(a) == f32.to_bits(b) || (a != a && b != b)
-}
+fn same32(a: f32, b: f32) -> bool => f32.to_bits(a) == f32.to_bits(b) || (a != a && b != b)
 
 // A bit pattern, or a value near 1, a tiny one or a huge one, so that
 // normal quotients, subnormal ones and overflows all come up.

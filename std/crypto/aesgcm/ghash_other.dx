@@ -2,12 +2,8 @@
 // GHASH is mix alone, and these are never called.
 @build(arch != "amd64" && arch != "arm64")
 
-fn clmul_hw() -> bool {
-    return false
-}
+fn clmul_hw() -> bool => false
 
-fn powers(h1: u64, h0: u64) -> [4]Simd[u64, 2] {
-    return [4]Simd[u64, 2]{}
-}
+fn powers(h1: u64, h0: u64) -> [4]Simd[u64, 2] => [4]Simd[u64, 2]{}
 
 fn ghash_hw(p: [4]Simd[u64, 2], y: mut [2]u64, data: string, at: int, n: int) { }

@@ -21,40 +21,28 @@ fn hedged[K: int, L: int](sk: Sk[K, L], msg: string, ctx: string) -> string! {
 }
 
 /// A fresh ML-DSA-44 private key from 32 bytes of `rand`.
-pub fn generate44() -> PrivateKey44 {
-    return PrivateKey44{ k: fresh[4, 4]() }
-}
+pub fn generate44() -> PrivateKey44 => PrivateKey44{ k: fresh[4, 4]() }
 
 /// The signature of msg in the context ctx, 2420 bytes, hedged with
 /// 32 fresh bytes of `rand` (FIPS 204 §3.4), so that two signatures of
 /// one message differ. `ContextLength` for a context of more than 255
 /// bytes.
-pub fn (sk: PrivateKey44) sign(msg: string, ctx: string) -> string! {
-    return hedged(sk.k, msg, ctx)
-}
+pub fn (sk: PrivateKey44) sign(msg: string, ctx: string) -> string! => hedged(sk.k, msg, ctx)
 
 /// A fresh ML-DSA-65 private key from 32 bytes of `rand`.
-pub fn generate65() -> PrivateKey65 {
-    return PrivateKey65{ k: fresh[6, 5]() }
-}
+pub fn generate65() -> PrivateKey65 => PrivateKey65{ k: fresh[6, 5]() }
 
 /// The signature of msg in the context ctx, 3309 bytes, hedged with
 /// 32 fresh bytes of `rand` (FIPS 204 §3.4), so that two signatures of
 /// one message differ. `ContextLength` for a context of more than 255
 /// bytes.
-pub fn (sk: PrivateKey65) sign(msg: string, ctx: string) -> string! {
-    return hedged(sk.k, msg, ctx)
-}
+pub fn (sk: PrivateKey65) sign(msg: string, ctx: string) -> string! => hedged(sk.k, msg, ctx)
 
 /// A fresh ML-DSA-87 private key from 32 bytes of `rand`.
-pub fn generate87() -> PrivateKey87 {
-    return PrivateKey87{ k: fresh[8, 7]() }
-}
+pub fn generate87() -> PrivateKey87 => PrivateKey87{ k: fresh[8, 7]() }
 
 /// The signature of msg in the context ctx, 4627 bytes, hedged with
 /// 32 fresh bytes of `rand` (FIPS 204 §3.4), so that two signatures of
 /// one message differ. `ContextLength` for a context of more than 255
 /// bytes.
-pub fn (sk: PrivateKey87) sign(msg: string, ctx: string) -> string! {
-    return hedged(sk.k, msg, ctx)
-}
+pub fn (sk: PrivateKey87) sign(msg: string, ctx: string) -> string! => hedged(sk.k, msg, ctx)

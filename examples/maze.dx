@@ -46,9 +46,7 @@ fn (d: Dir) back() -> Dir {
     }
 }
 
-fn dirs() -> [4]Dir {
-    return [North, East, South, West]
-}
+fn dirs() -> [4]Dir => [North, East, South, West]
 
 // A Maze holds, per cell, the directions that are open.
 struct Maze {
@@ -68,9 +66,7 @@ fn (m: Maze) step(cell: int, d: Dir) -> int? {
     }
 }
 
-fn (m: Maze) is_open(cell: int, d: Dir) -> bool {
-    return m.open[cell] & d.bit() != 0
-}
+fn (m: Maze) is_open(cell: int, d: Dir) -> bool => m.open[cell] & d.bit() != 0
 
 fn (m: mut Maze) knock(cell: int, d: Dir) {
     let next = m.step(cell, d) or return
@@ -132,7 +128,7 @@ fn trace(from: List[int?], goal: int) -> List[int] {
     loop {
         path.push(at)
         match from[at] {
-            Some(prev) => { at = prev }
+            Some(prev) => at = prev
             None       => break
         }
     }

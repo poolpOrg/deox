@@ -35,9 +35,7 @@ fn pair_with(cl: Limits, sl: Limits) -> Pair {
     return Pair{ c: c, s: s, now: 0, drop_server: 0, from: "client:5000", lost_to: "" }
 }
 
-fn pair() -> Pair {
-    return pair_with(limits(), limits())
-}
+fn pair() -> Pair => pair_with(limits(), limits())
 
 // Moves datagrams both ways until neither end has one; false when
 // nothing moved.
@@ -82,9 +80,7 @@ fn both_established(p: Pair) -> bool {
     return p.c.is_established() && p.s.is_established() && p.c.confirmed
 }
 
-fn connected() -> Pair {
-    return connected_with(limits(), limits())
-}
+fn connected() -> Pair => connected_with(limits(), limits())
 
 fn connected_with(cl: Limits, sl: Limits) -> Pair {
     let mut p = pair_with(cl, sl)

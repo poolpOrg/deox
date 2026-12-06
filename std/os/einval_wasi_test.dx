@@ -1,5 +1,5 @@
 // EINVAL as WASI numbers it.
-fn einval() -> int { return 28 }
+fn einval() -> int => 28
 
 // EEXIST as WASI numbers it.
-fn eexist() -> int { return 20 }
+fn eexist() -> int => 20

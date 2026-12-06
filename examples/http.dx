@@ -17,8 +17,8 @@ fn stats(inbox: own chan Msg) {
     loop {
         let m = <-inbox or break
         match m {
-            Hit        => { hits += 1 }
-            Get(reply) => { reply <- hits }
+            Hit        => hits += 1
+            Get(reply) => reply <- hits
         }
     }
 }

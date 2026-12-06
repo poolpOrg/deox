@@ -13,7 +13,7 @@ struct Run { far: Meters, lap: u16 }
 struct Rev { x: int }
 
 // Rev orders backwards: its own compare() wins over the derived one.
-fn (r: Rev) compare(o: Rev) -> int { return o.x - r.x }
+fn (r: Rev) compare(o: Rev) -> int => o.x - r.x
 
 fn check(ok: bool, what: string) {
     if !ok { panic(what) }

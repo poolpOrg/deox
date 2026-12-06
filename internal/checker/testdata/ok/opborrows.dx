@@ -37,9 +37,7 @@ fn (a: Poly) neg() -> Poly {
     return Poly{ coef: c, name: f"-{a.name}" }
 }
 
-fn (a: Poly) sub(b: Poly) -> Poly {
-    return a + -b
-}
+fn (a: Poly) sub(b: Poly) -> Poly => a + -b
 
 fn (a: Poly) at(x: int) -> int {
     let mut r = 0
@@ -56,26 +54,18 @@ struct Pt[T: numeric] {
     y: T
 }
 
-fn (a: Pt[T]) add(b: Pt[T]) -> Pt[T] {
-    return Pt[T]{ x: a.x + b.x, y: a.y + b.y }
-}
+fn (a: Pt[T]) add(b: Pt[T]) -> Pt[T] => Pt[T]{ x: a.x + b.x, y: a.y + b.y }
 
-fn (a: Pt[T]) mul(b: Pt[T]) -> Pt[T] {
-    return Pt[T]{ x: a.x * b.x, y: a.y * b.y }
-}
+fn (a: Pt[T]) mul(b: Pt[T]) -> Pt[T] => Pt[T]{ x: a.x * b.x, y: a.y * b.y }
 
 struct Holder {
     p: Poly
     total: Poly
 }
 
-fn pick(c: bool, a: Poly, b: Poly) -> int {
-    return (if c { a + b } else { a - b }).at(2)
-}
+fn pick(c: bool, a: Poly, b: Poly) -> int => (if c { a + b } else { a - b }).at(2)
 
-fn twice[T: numeric](p: Pt[T]) -> Pt[T] {
-    return p + p
-}
+fn twice[T: numeric](p: Pt[T]) -> Pt[T] => p + p
 
 fn main() {
     let a = Poly.of(1, 2, "a")

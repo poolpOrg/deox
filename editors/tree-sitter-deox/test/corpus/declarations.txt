@@ -1249,6 +1249,10 @@ fn (c: Circle) d() -> f64 => 2.0 * c.r
 
 fn log(s: string) => print(s)
 
+fn (c: mut Circle) grow(by: f64) => c.r += by
+
+fn ping(c: chan int) => c <- 1
+
 fn twice(x: int) -> int => {
     return x * 2
 }
@@ -1291,6 +1295,32 @@ fn twice(x: int) -> int => {
       (identifier)
       (arguments
         (identifier))))
+  (function_declaration
+    (receiver
+      (parameter
+        (identifier)
+        (mode)
+        (type_identifier)))
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (assignment_statement
+      (selector_expression
+        (identifier)
+        (field_identifier))
+      (identifier)))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (chan_type
+          (type_identifier))))
+    (send_statement
+      (identifier)
+      (integer_literal)))
   (function_declaration
     (identifier)
     (parameters

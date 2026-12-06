@@ -248,9 +248,7 @@ fn kind(v: Value) -> string {
     }
 }
 
-fn missing(path: string) -> Error {
-    return Mismatch(path: path.copy(), msg: "is missing")
-}
+fn missing(path: string) -> Error => Mismatch(path: path.copy(), msg: "is missing")
 
 fn skipped(path: string) -> Error {
     return Mismatch(path: path.copy(), msg: "is left out by its json tag, and only an Option or a List can be decoded without a value")

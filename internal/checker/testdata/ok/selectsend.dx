@@ -8,9 +8,7 @@ struct Token {
     drops: sync.AtomicInt
 }
 
-fn (t: own Token) drop() {
-    t.drops.add(1)
-}
+fn (t: own Token) drop() => t.drops.add(1)
 
 fn offer(out: chan Token, stop: chan (), t: own Token) -> bool {
     let mut sent = false

@@ -6,18 +6,18 @@ struct Cat {
     name: string
 }
 
-fn (c: Cat) title() -> string { return f"cat {c.name}" }
+fn (c: Cat) title() -> string => f"cat {c.name}"
 
 struct Loud {
     name: string
 }
 
-fn (l: Loud) title() -> string { return f"loud {l.name}" }
-fn (l: own Loud) drop() { print(f"drop {l.name}") }
+fn (l: Loud) title() -> string => f"loud {l.name}"
+fn (l: own Loud) drop() => print(f"drop {l.name}")
 
-fn same(x: Named) -> borrow Named { return x }
-fn first(x: Named, y: Named) -> borrow Named from x { return x }
-fn show(x: Named) -> string { return x.title() }
+fn same(x: Named) -> borrow Named => x
+fn first(x: Named, y: Named) -> borrow Named from x => x
+fn show(x: Named) -> string => x.title()
 fn depth(x: Named, n: int) -> string {
     if n == 0 { return x.title() }
     return depth(x, n - 1)

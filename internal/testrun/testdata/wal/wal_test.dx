@@ -15,9 +15,7 @@ struct Wal {
     file: os.File
 }
 
-fn line_of(payload: string) -> string {
-    return f"{payload}|{hash.fnv64(payload)}\n"
-}
+fn line_of(payload: string) -> string => f"{payload}|{hash.fnv64(payload)}\n"
 
 // The records at the start of data that check, and how many bytes they
 // fill.

@@ -64,7 +64,7 @@ fn accept_and_serve(l: own Listener) {
     let conns = task.group()
     loop {
         match l.accept() {
-            Ok(c)  => { conns.start(fn() { serve_task(c.copy()) }) }
+            Ok(c)  => conns.start(fn() { serve_task(c.copy()) })
             Err(_) => return
         }
     }

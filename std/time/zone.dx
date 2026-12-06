@@ -107,9 +107,7 @@ pub fn fixed_zone(name: string, offset: int) -> Zone {
 }
 
 /// UTC.
-pub fn utc_zone() -> Zone {
-    return fixed_zone("UTC", 0)
-}
+pub fn utc_zone() -> Zone => fixed_zone("UTC", 0)
 
 /// The zone a POSIX TZ string describes, such as
 /// `EST5EDT,M3.2.0,M11.1.0` or `<+0530>-5:30`, with the extension
@@ -140,9 +138,7 @@ fn zone_name_ok(name: string) -> bool {
 // ---------------------------------------------------------------------
 // TZif
 
-fn malformed[T](why: string) -> Result[T, ZoneError] {
-    return Err(Malformed(why.copy()))
-}
+fn malformed[T](why: string) -> Result[T, ZoneError] => Err(Malformed(why.copy()))
 
 /// The four bytes at `at`, big-endian, unsigned and signed.
 fn be_u32(s: string, at: int) -> int {
@@ -155,9 +151,7 @@ fn be_i32(s: string, at: int) -> int {
 }
 
 /// The eight bytes at `at`, big-endian and signed.
-fn be_i64(s: string, at: int) -> int {
-    return be_i32(s, at) * 4294967296 + be_u32(s, at + 4)
-}
+fn be_i64(s: string, at: int) -> int => be_i32(s, at) * 4294967296 + be_u32(s, at + 4)
 
 /// A TZif header: the version byte and the six counts.
 struct Header {
@@ -271,13 +265,9 @@ pub fn parse_tzif(name: string, data: string) -> Result[Zone, ZoneError] {
 // ---------------------------------------------------------------------
 // POSIX TZ strings
 
-fn is_alpha(c: u8) -> bool {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-}
+fn is_alpha(c: u8) -> bool => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
 
-fn is_digit(c: u8) -> bool {
-    return c >= '0' && c <= '9'
-}
+fn is_digit(c: u8) -> bool => c >= '0' && c <= '9'
 
 /// A zone abbreviation at pos: three or more letters, or `<...>`
 /// around three or more letters, digits and signs.
@@ -463,9 +453,7 @@ fn (z: Zone) served(secs: int) -> Served {
 }
 
 /// The name the zone was loaded or made under.
-pub fn (z: Zone) name() -> string {
-    return z.id.copy()
-}
+pub fn (z: Zone) name() -> string => z.id.copy()
 
 /// The standard or the daylight saving side of the rule.
 fn (z: Zone) rule_offset(dst: bool) -> int {
@@ -512,9 +500,7 @@ pub fn (z: Zone) is_dst_at(secs: int) -> bool {
 }
 
 /// The date at Unix time secs as the clocks of zone show it.
-pub fn in_zone(secs: int, zone: Zone) -> Date {
-    return at(secs, zone.offset_at(secs))
-}
+pub fn in_zone(secs: int, zone: Zone) -> Date => at(secs, zone.offset_at(secs))
 
 /// The same instant as the clocks of zone show it.
 pub fn (d: Date) in_zone(zone: Zone) -> Date {
@@ -622,9 +608,7 @@ pub fn (z: Zone) resolve(wall: Date) -> Resolved {
 /// zone; the offset of wall is not looked at. A time the clocks showed
 /// twice is the first of the two, and a time they jumped over is moved
 /// forward by the length of the jump: Pick.Compatible.
-pub fn zoned(wall: Date, zone: Zone) -> Date {
-    return zoned_pick(wall, zone, Compatible)
-}
+pub fn zoned(wall: Date, zone: Zone) -> Date => zoned_pick(wall, zone, Compatible)
 
 /// As zoned, choosing between the two instants of an overlap or a gap.
 pub fn zoned_pick(wall: Date, zone: Zone, pick: Pick) -> Date {

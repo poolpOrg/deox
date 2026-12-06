@@ -5,9 +5,7 @@ struct Noisy {
     name: string
 }
 
-fn (n: own Noisy) drop() {
-    print(f"drop {n.name}")
-}
+fn (n: own Noisy) drop() => print(f"drop {n.name}")
 
 enum Msg {
     Text(body: string)
@@ -27,9 +25,7 @@ fn classify(n: int) -> string {
     }
 }
 
-fn keep(n: own Noisy) -> string {
-    return n.name.copy()
-}
+fn keep(n: own Noisy) -> string => n.name.copy()
 
 fn route(m: own Msg) -> string {
     return match own m {

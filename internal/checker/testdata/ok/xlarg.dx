@@ -20,7 +20,7 @@ struct Node {
     next: Option[ref mut Node]
 }
 
-fn noisy(n: int) -> Noisy { return Noisy{ name: f"noisy-{n}" } }
+fn noisy(n: int) -> Noisy => Noisy{ name: f"noisy-{n}" }
 
 fn mk(n: int) -> ref mut M {
     let mut list = [Noisy][]
@@ -29,7 +29,7 @@ fn mk(n: int) -> ref mut M {
     return ref mut M{ a: noisy(n), b: noisy(n + 3), n: 0, list: list }
 }
 
-fn reads(s: string, k: ref mut M) -> int { return s.len() + k.b.name.len() }
+fn reads(s: string, k: ref mut M) -> int => s.len() + k.b.name.len()
 
 fn keeps(s: string, k: ref mut M) -> int {
     let b = k.b.name  // a second borrow of the object, through k
@@ -56,13 +56,13 @@ fn bump(n: mut int) -> int {
     return n
 }
 
-fn use3(s: string, n: int, k: ref mut M) -> int { return s.len() + n as int + k.list.len() }
+fn use3(s: string, n: int, k: ref mut M) -> int => s.len() + n as int + k.list.len()
 
-fn at(k: ref mut M) -> int { return k.list.len() - 1 }
+fn at(k: ref mut M) -> int => k.list.len() - 1
 
-fn suffix(k: ref mut M) -> string { return f"-{k.n}" }
+fn suffix(k: ref mut M) -> string => f"-{k.n}"
 
-fn call(s: string, f: fn() -> int) -> string { return f"{s}/{f()}" }
+fn call(s: string, f: fn() -> int) -> string => f"{s}/{f()}"
 
 fn (n: Node) depth() -> int {
     return match n.next {
@@ -71,7 +71,7 @@ fn (n: Node) depth() -> int {
     }
 }
 
-fn rename(n: ref mut Node, s: string) { n.name = s.copy() }
+fn rename(n: ref mut Node, s: string) => n.name = s.copy()
 
 fn main() {
     let h = mk(1)

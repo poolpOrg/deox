@@ -1,8 +1,6 @@
 import "encoding/hex"
 
-fn unhex(s: string) -> string {
-    return hex.decode(s) or panic(f"bad hex {s}")
-}
+fn unhex(s: string) -> string => hex.decode(s) or panic(f"bad hex {s}")
 
 fn malformed(data: string) -> string {
     let mut r = reader(data)

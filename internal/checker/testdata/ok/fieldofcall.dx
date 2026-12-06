@@ -10,9 +10,7 @@ struct P {
     toks: List[Token]
     at: int
 }
-fn (p: P) peek() -> borrow Token {
-    return p.toks.get(p.at) or panic("past the end")
-}
+fn (p: P) peek() -> borrow Token => p.toks.get(p.at) or panic("past the end")
 fn main() {
     let mut p = P{ toks: [Token][], at: 0 }
     p.toks.push(Token{ tok: Tok.Num(7), pos: 0 })

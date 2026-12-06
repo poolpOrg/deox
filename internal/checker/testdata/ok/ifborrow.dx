@@ -9,8 +9,8 @@ fn count(nodes: List[Node]) -> int {
     let mut n: int = 0
     for node in nodes {
         match node {
-            Text(_)             => { n += 1 }
-            If(then, otherwise) => { n += count(if then.len() > 0 { then } else { otherwise }) }
+            Text(_)             => n += 1
+            If(then, otherwise) => n += count(if then.len() > 0 { then } else { otherwise })
         }
     }
     return n

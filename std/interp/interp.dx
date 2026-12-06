@@ -48,14 +48,10 @@ pub struct Piecewise {
 }
 
 /// The breakpoints.
-pub fn (p: Piecewise) breakpoints() -> borrow []f64 {
-    return p.x[..]
-}
+pub fn (p: Piecewise) breakpoints() -> borrow []f64 => p.x[..]
 
 /// The degree of the pieces: 1 for linear, 3 for the cubics.
-pub fn (p: Piecewise) degree() -> int {
-    return p.k
-}
+pub fn (p: Piecewise) degree() -> int => p.k
 
 /// The coefficients of piece i, the highest power first.
 pub fn (p: Piecewise) coefficients(i: int) -> borrow []f64 {
@@ -63,19 +59,13 @@ pub fn (p: Piecewise) coefficients(i: int) -> borrow []f64 {
 }
 
 /// The value at x; beyond the breakpoints, the end piece's. NaN at NaN.
-pub fn (p: Piecewise) at(x: f64) -> f64 {
-    return p.eval(x, 0)
-}
+pub fn (p: Piecewise) at(x: f64) -> f64 => p.eval(x, 0)
 
 /// The first derivative at x.
-pub fn (p: Piecewise) deriv(x: f64) -> f64 {
-    return p.eval(x, 1)
-}
+pub fn (p: Piecewise) deriv(x: f64) -> f64 => p.eval(x, 1)
 
 /// The second derivative at x.
-pub fn (p: Piecewise) deriv2(x: f64) -> f64 {
-    return p.eval(x, 2)
-}
+pub fn (p: Piecewise) deriv2(x: f64) -> f64 => p.eval(x, 2)
 
 /// The values at xs, into out, of the same length.
 pub fn (p: Piecewise) at_all(xs: []f64, out: mut []f64) {

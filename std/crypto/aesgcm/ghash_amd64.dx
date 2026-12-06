@@ -9,9 +9,7 @@ import "crypto/internal/aesgcm_hw"
 import "internal/cpu"
 
 // Whether the CPU has the carry-less multiplication.
-fn clmul_hw() -> bool {
-    return cpu.clmul()
-}
+fn clmul_hw() -> bool => cpu.clmul()
 
 // The powers H, H^2, H^3 and H^4, each as a vector of its low and high
 // words, for ghash_hw.

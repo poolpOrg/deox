@@ -78,14 +78,10 @@ pub struct Writer {
 }
 
 /// An empty Writer.
-pub fn writer() -> Writer {
-    return Writer{ buf: "" }
-}
+pub fn writer() -> Writer => Writer{ buf: "" }
 
 /// The bytes written so far.
-pub fn (w: Writer) len() -> int {
-    return w.buf.len()
-}
+pub fn (w: Writer) len() -> int => w.buf.len()
 
 /// Everything written, as a string of bytes.
 pub fn (w: own Writer) into_string() -> string {
@@ -114,14 +110,10 @@ pub fn (w: mut Writer) varint(v: u64) {
 }
 
 /// Writes v as four bytes, least significant first.
-pub fn (w: mut Writer) fixed32(v: u32) {
-    binary.push_u32_le(&w.buf, v)
-}
+pub fn (w: mut Writer) fixed32(v: u32) => binary.push_u32_le(&w.buf, v)
 
 /// Writes v as eight bytes, least significant first.
-pub fn (w: mut Writer) fixed64(v: u64) {
-    binary.push_u64_le(&w.buf, v)
-}
+pub fn (w: mut Writer) fixed64(v: u64) => binary.push_u64_le(&w.buf, v)
 
 /// Writes s as its length, a varint, and its bytes: a string, a bytes
 /// field, an encoded message or a packed list.
@@ -133,14 +125,10 @@ pub fn (w: mut Writer) bytes(s: string) {
 /// The zigzag form of a signed number, which sint32 and sint64 write
 /// as a varint so that a small negative number is short: 0, -1, 1, -2
 /// are 0, 1, 2, 3.
-pub fn zigzag(n: i64) -> u64 {
-    return u64.truncate(n) << 1 ^ u64.truncate(n >> 63)
-}
+pub fn zigzag(n: i64) -> u64 => u64.truncate(n) << 1 ^ u64.truncate(n >> 63)
 
 /// The signed number whose zigzag form is u.
-pub fn unzigzag(u: u64) -> i64 {
-    return i64.truncate(u >> 1) ^ -i64.truncate(u & 1)
-}
+pub fn unzigzag(u: u64) -> i64 => i64.truncate(u >> 1) ^ -i64.truncate(u & 1)
 
 /// A message being read, a field at a time: tag, then the value its
 /// wire type says, or skip. Every length is checked against what is
@@ -160,23 +148,15 @@ pub struct Reader {
 }
 
 /// A Reader at the start of data.
-pub fn reader(data: string) -> Reader {
-    return Reader{ data: data.copy(), at: 0 }
-}
+pub fn reader(data: string) -> Reader => Reader{ data: data.copy(), at: 0 }
 
 /// Whether everything has been read.
-pub fn (r: Reader) done() -> bool {
-    return r.at >= r.data.len()
-}
+pub fn (r: Reader) done() -> bool => r.at >= r.data.len()
 
 /// The offset of the next byte to be read.
-pub fn (r: Reader) offset() -> int {
-    return r.at
-}
+pub fn (r: Reader) offset() -> int => r.at
 
-fn (r: Reader) malformed(at: int, msg: string) -> Error {
-    return Malformed(at: at, msg: msg.copy())
-}
+fn (r: Reader) malformed(at: int, msg: string) -> Error => Malformed(at: at, msg: msg.copy())
 
 /// The next field's number and wire type. A number of 0, a tag past 32
 /// bits and the wire types 6 and 7 are Malformed.

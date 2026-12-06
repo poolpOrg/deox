@@ -57,9 +57,7 @@ fn double(n: int) -> int {
     n * 2
 }
 
-fn main() {
-    print(f"{double(21)}")
-}
+fn main() => print(f"{double(21)}")
 ```
 
 ```text error

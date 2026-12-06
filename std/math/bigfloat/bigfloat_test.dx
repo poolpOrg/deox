@@ -5,9 +5,7 @@
 import "math/bigint"
 import "math/rational"
 
-fn f53(s: string) -> Float[53] {
-    return Float[53].parse(s) or panic(f"parse {s}")
-}
+fn f53(s: string) -> Float[53] => Float[53].parse(s) or panic(f"parse {s}")
 
 @test fn literals_round_once() {
     let third: Float[256] = 1 / 3

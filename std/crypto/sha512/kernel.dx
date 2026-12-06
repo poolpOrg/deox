@@ -45,9 +45,7 @@ fn load2(data: string, p: int) -> Simd[u64, 2] {
 }
 
 // The same of a block's sixteen words.
-fn pair(m: [16]u64, i: int) -> Simd[u64, 2] {
-    return [m[2 * i], m[2 * i + 1]]
-}
+fn pair(m: [16]u64, i: int) -> Simd[u64, 2] => [m[2 * i], m[2 * i + 1]]
 
 // blocks folds the n blocks from data[at] into st with the portable
 // compression: what the kernel is held to.

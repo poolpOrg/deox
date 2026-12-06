@@ -10,14 +10,10 @@ chapters [1](../tutorial/01-install-and-hello.md) and
 
 ```dx file=code/01_hello_name.dx
 /// greeting returns the line main prints for a name.
-fn greeting(name: string) -> string {
-    return f"hello, {name}"
-}
+fn greeting(name: string) -> string => f"hello, {name}"
 
 /// seconds_in returns how many seconds there are in so many hours.
-fn seconds_in(hours: int) -> int {
-    return hours * 60 * 60
-}
+fn seconds_in(hours: int) -> int => hours * 60 * 60
 
 fn main() {
     let name = "Ada"
@@ -78,13 +74,9 @@ fn greet(name: string) -> string {
 The tests:
 
 ```dx file=code/01_greet/greet_test.dx
-@test fn greets_a_name() {
-    assert(greet("Ada") == "hello, Ada", greet("Ada"))
-}
+@test fn greets_a_name() => assert(greet("Ada") == "hello, Ada", greet("Ada"))
 
-@test fn greets_the_world() {
-    assert(greet("world") == "hello, world", greet("world"))
-}
+@test fn greets_the_world() => assert(greet("world") == "hello, world", greet("world"))
 
 @test fn keeps_the_name_as_written() {
     assert(greet("grace HOPPER") == "hello, grace HOPPER", greet("grace HOPPER"))

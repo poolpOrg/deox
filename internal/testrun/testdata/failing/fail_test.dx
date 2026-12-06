@@ -1,4 +1,4 @@
-@test fn passes() { assert(1 + 1 == 2, "arithmetic") }
+@test fn passes() => assert(1 + 1 == 2, "arithmetic")
 
 @test fn panics() {
     let xs = [int][]
@@ -12,7 +12,7 @@
 }
 
 struct Boxed { msg: string }
-fn (b: Boxed) message() -> string { return b.msg.copy() }
+fn (b: Boxed) message() -> string => b.msg.copy()
 
 enum ParseError {
     Empty
@@ -31,32 +31,20 @@ fn (e: CodeError) message() -> string {
 
 struct At { line: int }
 
-fn (a: At) format() -> string { return f"line {a.line}" }
+fn (a: At) format() -> string => f"line {a.line}"
 
-@test fn returns_variant() -> Result[(), ParseError] {
-    return Err(ParseError.Empty)
-}
+@test fn returns_variant() -> Result[(), ParseError] => Err(ParseError.Empty)
 
 @test fn returns_payload() -> Result[(), ParseError] {
     return Err(ParseError.Bad(line: 7, what: "a stray comma"))
 }
 
-@test fn returns_nested() -> Result[(), ParseError] {
-    return Err(ParseError.Inner(CodeError.Denied))
-}
+@test fn returns_nested() -> Result[(), ParseError] => Err(ParseError.Inner(CodeError.Denied))
 
-@test fn returns_message() -> Result[(), CodeError] {
-    return Err(CodeError.NotFound)
-}
+@test fn returns_message() -> Result[(), CodeError] => Err(CodeError.NotFound)
 
-@test fn returns_formattable() -> Result[(), At] {
-    return Err(At{ line: 12 })
-}
+@test fn returns_formattable() -> Result[(), At] => Err(At{ line: 12 })
 
-@test fn returns_string() -> Result[(), string] {
-    return Err("plain text")
-}
+@test fn returns_string() -> Result[(), string] => Err("plain text")
 
-@test fn returns_ok() -> Result[(), ParseError] {
-    return Ok
-}
+@test fn returns_ok() -> Result[(), ParseError] => Ok

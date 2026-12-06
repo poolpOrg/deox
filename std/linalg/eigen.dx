@@ -37,9 +37,7 @@ pub fn (e: Eig) vector(k: int) -> List[complex.Complex[f64]] {
     return out
 }
 
-fn ix(n: int, i: int, j: int) -> int {
-    return (i * n + j) as int
-}
+fn ix(n: int, i: int, j: int) -> int => (i * n + j) as int
 
 /// The eigenvalues and eigenvectors of a symmetric a: LAPACK's dsyev in
 /// a build with -with blas. Only a's lower triangle is read by dsyev,
@@ -378,13 +376,9 @@ fn orthes(n: int, h: mut List[f64], v: mut List[f64]) {
     }
 }
 
-fn imin(a: int, b: int) -> int {
-    return if a < b { a } else { b }
-}
+fn imin(a: int, b: int) -> int => if a < b { a } else { b }
 
-fn fmax(a: f64, b: f64) -> f64 {
-    return if a > b { a } else { b }
-}
+fn fmax(a: f64, b: f64) -> f64 => if a > b { a } else { b }
 
 // Francis's double-shift QR on the Hessenberg h, accumulating into v,
 // then the back-substitution for the eigenvectors: the eigenvalues into

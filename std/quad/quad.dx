@@ -28,9 +28,7 @@ pub struct Options {
 }
 
 /// SciPy's defaults: `epsabs` and `epsrel` of 1.49e-8, 50 pieces.
-pub fn options() -> Options {
-    return Options{ epsabs: 1.49e-8, epsrel: 1.49e-8, limit: 50 }
-}
+pub fn options() -> Options => Options{ epsabs: 1.49e-8, epsrel: 1.49e-8, limit: 50 }
 
 /// The options with these tolerances.
 pub fn (o: own Options) with_tol(epsabs: f64, epsrel: f64) -> Options {

@@ -93,9 +93,7 @@ fn as_floats(xs: List[Rational]) -> List[f64] {
     return out
 }
 
-fn close(got: f64, want: f64) -> bool {
-    return math.abs(got - want) <= 1e-9 * (1.0 + math.abs(want))
-}
+fn close(got: f64, want: f64) -> bool => math.abs(got - want) <= 1e-9 * (1.0 + math.abs(want))
 
 @test fn exact_over_rationals() {
     let mut singular = 0

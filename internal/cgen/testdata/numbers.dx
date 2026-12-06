@@ -23,9 +23,7 @@ fn show(x: Option[bigint.Int]) -> string {
     }
 }
 
-fn pair(x: (bigint.Int, bigint.Int)) -> string {
-    return f"{x.0} {x.1}"
-}
+fn pair(x: (bigint.Int, bigint.Int)) -> string => f"{x.0} {x.1}"
 
 fn big(f: List[string]) -> string {
     if f.len() != 5 { return "error: big takes OP A B C" }

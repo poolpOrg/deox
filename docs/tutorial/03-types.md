@@ -9,9 +9,9 @@ import "strings"
 
 type Celsius = f64  // a type of its own, stored as an f64
 
-fn twice(f: fn(int) -> int, x: int) -> int { return f(f(x)) }
+fn twice(f: fn(int) -> int, x: int) -> int => f(f(x))
 
-fn inc(x: int) -> int { return x + 1 }
+fn inc(x: int) -> int => x + 1
 
 fn main() {
     // Integers: sized ones, and four for everyday use.

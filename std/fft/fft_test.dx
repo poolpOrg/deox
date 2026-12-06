@@ -20,9 +20,7 @@ struct Lcg {
     s: u64
 }
 
-fn lcg(n: int, kind: u64) -> Lcg {
-    return Lcg{ s: u64.wrapping_add(u64.wrapping_mul(n as u64, 4), kind) }
-}
+fn lcg(n: int, kind: u64) -> Lcg => Lcg{ s: u64.wrapping_add(u64.wrapping_mul(n as u64, 4), kind) }
 
 fn (g: mut Lcg) next() -> f64 {
     g.s = u64.wrapping_add(u64.wrapping_mul(g.s, 6364136223846793005), 1442695040888963407)
@@ -53,9 +51,7 @@ fn number(s: string) -> f64 {
     }
 }
 
-fn int_of(s: string) -> int {
-    return number(s) as int
-}
+fn int_of(s: string) -> int => number(s) as int
 
 fn norm2(xs: []complex.Complex[f64]) -> f64 {
     let mut s = 0.0
@@ -69,9 +65,7 @@ fn rms_real(xs: []f64) -> f64 {
     return math.sqrt(s / xs.len() as f64)
 }
 
-fn logn(n: int) -> f64 {
-    return math.fmax(1.0, math.log2(n as f64))
-}
+fn logn(n: int) -> f64 => math.fmax(1.0, math.log2(n as f64))
 
 fn dist(a: complex.Complex[f64], b: complex.Complex[f64]) -> f64 {
     let dr = a.re - b.re
@@ -88,9 +82,7 @@ let eps32 = 5.960464477539063e-08
 let bound_radix = 3.0
 let bound_bluestein = 3.0
 
-fn bound(n: int) -> f64 {
-    return if Plan[f64].new(n).blue { bound_bluestein } else { bound_radix }
-}
+fn bound(n: int) -> f64 => if Plan[f64].new(n).blue { bound_bluestein } else { bound_radix }
 
 fn vector_lines(kind: string) -> List[List[string]] {
     let mut out = [List[string]][]

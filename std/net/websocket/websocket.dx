@@ -325,9 +325,7 @@ pub fn (s: Sender) write_text(data: string) -> ()! {
 }
 
 /// Writes a binary message.
-pub fn (s: Sender) write_binary(data: string) -> ()! {
-    return s.message(op_binary, data)
-}
+pub fn (s: Sender) write_binary(data: string) -> ()! => s.message(op_binary, data)
 
 /// Writes a message of either kind.
 pub fn (s: Sender) write(m: Message) -> ()! {
@@ -344,15 +342,11 @@ fn (s: Sender) control(opcode: u8, data: string) -> ()! {
 
 /// Sends a ping carrying data, 125 bytes at most. The peer's pong is
 /// taken in by the task that reads, and counted: Conn.pongs.
-pub fn (s: Sender) ping(data: string) -> ()! {
-    return s.control(op_ping, data)
-}
+pub fn (s: Sender) ping(data: string) -> ()! => s.control(op_ping, data)
 
 /// Sends a pong nobody asked for, which a peer may use as a sign of
 /// life. Pings are answered without this.
-pub fn (s: Sender) pong(data: string) -> ()! {
-    return s.control(op_pong, data)
-}
+pub fn (s: Sender) pong(data: string) -> ()! => s.control(op_pong, data)
 
 // Whether a close code may be given to close: what an application may
 // say, which leaves out the codes the protocol keeps for itself.
@@ -408,14 +402,10 @@ fn (s: Sender) writer(opcode: u8) -> MessageWriter! {
 }
 
 /// Starts a text message written in parts.
-pub fn (s: Sender) text_writer() -> MessageWriter! {
-    return s.writer(op_text)
-}
+pub fn (s: Sender) text_writer() -> MessageWriter! => s.writer(op_text)
 
 /// Starts a binary message written in parts.
-pub fn (s: Sender) binary_writer() -> MessageWriter! {
-    return s.writer(op_binary)
-}
+pub fn (s: Sender) binary_writer() -> MessageWriter! => s.writer(op_binary)
 
 // Sends one frame of the message; last ends it.
 fn (w: mut MessageWriter) part(data: string, last: bool) -> ()! {
@@ -442,9 +432,7 @@ fn (w: mut MessageWriter) part(data: string, last: bool) -> ()! {
 
 /// Writes the next part of the message as one frame. A text message's
 /// parts may cut a character in two; the whole must be UTF-8.
-pub fn (w: mut MessageWriter) write(data: string) -> ()! {
-    return w.part(data, false)
-}
+pub fn (w: mut MessageWriter) write(data: string) -> ()! => w.part(data, false)
 
 /// Ends the message. A writer that is dropped without it leaves the
 /// message unfinished, and the connection of no use for another.
@@ -563,60 +551,38 @@ fn connect(raw: own http.Raw, server: bool, opts: Options, proto: string, agreed
 }
 
 /// Runs when a Conn goes out of scope: the connection is closed.
-pub fn (c: own Conn) drop() {
-    c.raw.close()
-}
+pub fn (c: own Conn) drop() => c.raw.close()
 
 /// The subprotocol the handshake agreed on; "" for none.
-pub fn (c: Conn) subprotocol() -> string {
-    return c.proto
-}
+pub fn (c: Conn) subprotocol() -> string => c.proto
 
 /// Whether the handshake agreed on permessage-deflate.
-pub fn (c: Conn) is_compressed() -> bool {
-    return c.compressed
-}
+pub fn (c: Conn) is_compressed() -> bool => c.compressed
 
 /// How many pongs the peer has sent, as far as read has seen.
-pub fn (c: Conn) pongs() -> int {
-    return c.pong_count.load()
-}
+pub fn (c: Conn) pongs() -> int => c.pong_count.load()
 
 /// The writing side as a handle of its own, for the tasks that write
 /// while this one reads.
-pub fn (c: Conn) sender() -> Sender {
-    return c.tx.copy()
-}
+pub fn (c: Conn) sender() -> Sender => c.tx.copy()
 
 /// Writes a text message: Sender.write_text.
-pub fn (c: Conn) write_text(data: string) -> ()! {
-    return c.tx.write_text(data)
-}
+pub fn (c: Conn) write_text(data: string) -> ()! => c.tx.write_text(data)
 
 /// Writes a binary message: Sender.write_binary.
-pub fn (c: Conn) write_binary(data: string) -> ()! {
-    return c.tx.write_binary(data)
-}
+pub fn (c: Conn) write_binary(data: string) -> ()! => c.tx.write_binary(data)
 
 /// Writes a message of either kind.
-pub fn (c: Conn) write(m: Message) -> ()! {
-    return c.tx.write(m)
-}
+pub fn (c: Conn) write(m: Message) -> ()! => c.tx.write(m)
 
 /// Sends a ping: Sender.ping.
-pub fn (c: Conn) ping(data: string) -> ()! {
-    return c.tx.ping(data)
-}
+pub fn (c: Conn) ping(data: string) -> ()! => c.tx.ping(data)
 
 /// Starts a text message written in parts: Sender.text_writer.
-pub fn (c: Conn) text_writer() -> MessageWriter! {
-    return c.tx.text_writer()
-}
+pub fn (c: Conn) text_writer() -> MessageWriter! => c.tx.text_writer()
 
 /// Starts a binary message written in parts: Sender.binary_writer.
-pub fn (c: Conn) binary_writer() -> MessageWriter! {
-    return c.tx.binary_writer()
-}
+pub fn (c: Conn) binary_writer() -> MessageWriter! => c.tx.binary_writer()
 
 // More bytes from the peer, behind what is not parsed yet.
 fn (c: mut Conn) fill(stop: chan ()) -> ()! {
@@ -795,9 +761,7 @@ pub fn (c: mut Conn) read() -> Message! {
 
 /// read, given up with Cancelled once ctx is done. Nothing is lost:
 /// the next read goes on where this one stopped.
-pub fn (c: mut Conn) read_ctx(ctx: context.Context) -> Message! {
-    return c.read_until(ctx.done())
-}
+pub fn (c: mut Conn) read_ctx(ctx: context.Context) -> Message! => c.read_until(ctx.done())
 
 /// read, given up with Cancelled once stop receives or closes.
 pub fn (c: mut Conn) read_until(stop: chan ()) -> Message! {
@@ -853,9 +817,7 @@ pub fn (c: own Conn) close(code: int, reason: string) -> ()! {
 let guid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 // The Sec-WebSocket-Accept that answers a Sec-WebSocket-Key.
-fn accept_key(key: string) -> string {
-    return base64.encode(sha1.sum(key + guid))
-}
+fn accept_key(key: string) -> string => base64.encode(sha1.sum(key + guid))
 
 // The members of a header that is a comma-separated list, across its
 // repetitions, in lower case.
@@ -870,9 +832,7 @@ fn list_of(h: http.Headers, name: string) -> List[string] {
     return out
 }
 
-fn refused(status: int, what: string) -> Error {
-    return Handshake(status: status, what: what)
-}
+fn refused(status: int, what: string) -> Error => Handshake(status: status, what: what)
 
 // Whether an Origin may open a connection: the request's own host
 // may, and whatever the options list.
@@ -1148,9 +1108,7 @@ fn header_names(h: http.Headers) -> List[string] {
 /// within opts.handshake_timeout, past which it fails with Timeout. A
 /// wss:// URL is refused with an error that names the `wss` package,
 /// whose dial takes both schemes.
-pub fn dial(target: string, opts: Options) -> Conn! {
-    return dial_ctx(context.background(), target, opts)
-}
+pub fn dial(target: string, opts: Options) -> Conn! => dial_ctx(context.background(), target, opts)
 
 /// dial, given up with Cancelled once ctx is done.
 pub fn dial_ctx(ctx: context.Context, target: string, opts: Options) -> Conn! {

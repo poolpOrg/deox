@@ -7,8 +7,8 @@ struct Step {
     with: Value
 }
 
-fn (s: Step) to_yaml() -> Value { return to_value(s) }
-fn Step.decode_yaml(v: Value) -> Step! { return from_value(v) }
+fn (s: Step) to_yaml() -> Value => to_value(s)
+fn Step.decode_yaml(v: Value) -> Step! => from_value(v)
 
 struct Job {
     @tag("yaml", "runs-on")
@@ -18,8 +18,8 @@ struct Job {
     steps: List[Step]
 }
 
-fn (j: Job) to_yaml() -> Value { return to_value(j) }
-fn Job.decode_yaml(v: Value) -> Job! { return from_value(v) }
+fn (j: Job) to_yaml() -> Value => to_value(j)
+fn Job.decode_yaml(v: Value) -> Job! => from_value(v)
 
 struct Workflow {
     name: string

@@ -101,9 +101,7 @@ pub struct Fields { }
 
 /// The rune at byte offset i of s and its length in bytes; an invalid
 /// or truncated sequence is U+FFFD taking one byte (SPEC §5.2).
-pub fn decode_rune(s: string, i: int) -> (rune, int) {
-    return unicode.decode_rune(s, i)
-}
+pub fn decode_rune(s: string, i: int) -> (rune, int) => unicode.decode_rune(s, i)
 
 /// The runes of a string in order, decoded from UTF-8.
 pub struct Runes {
@@ -113,9 +111,7 @@ pub struct Runes {
 
 /// An iterator over the runes of s, as decode_rune reads them: each
 /// invalid byte comes out as U+FFFD.
-pub fn runes(s: string) -> Runes {
-    return Runes{ s: s.copy(), pos: 0 }
-}
+pub fn runes(s: string) -> Runes => Runes{ s: s.copy(), pos: 0 }
 
 /// The next rune, or None at the end of the string.
 pub fn (it: mut Runes) next() -> rune? {
@@ -156,14 +152,10 @@ pub fn from_runes(rs: List[rune]) -> string {
 /// s in upper case. ASCII text takes a fast path; anything else goes
 /// through unicode.to_upper, which maps every script and writes a
 /// sharp s as "SS".
-pub fn to_upper(s: string) -> string {
-    return ascii_upper(s) or unicode.to_upper(s)
-}
+pub fn to_upper(s: string) -> string => ascii_upper(s) or unicode.to_upper(s)
 
 /// s in lower case, by unicode.to_lower when it is not all ASCII.
-pub fn to_lower(s: string) -> string {
-    return ascii_lower(s) or unicode.to_lower(s)
-}
+pub fn to_lower(s: string) -> string => ascii_lower(s) or unicode.to_lower(s)
 
 // The classes and case maps answer for ASCII here and ask the unicode
 // package about everything else.
@@ -204,9 +196,7 @@ pub fn is_alpha(r: rune) -> bool {
 }
 
 /// Whether r is a letter or a decimal digit.
-pub fn is_alnum(r: rune) -> bool {
-    return is_alpha(r) || is_digit(r)
-}
+pub fn is_alnum(r: rune) -> bool => is_alpha(r) || is_digit(r)
 
 /// Whether r is punctuation or a symbol: in ASCII, every printing
 /// character that is not a letter, a digit or the space.

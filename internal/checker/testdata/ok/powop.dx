@@ -8,7 +8,7 @@ import "os"
 // A residue modulo 7: its pow is the method behind x ** n.
 struct Mod7 { v: u64 }
 
-fn (a: Mod7) mul(b: Mod7) -> Mod7 { return Mod7{ v: a.v * b.v % 7 } }
+fn (a: Mod7) mul(b: Mod7) -> Mod7 => Mod7{ v: a.v * b.v % 7 }
 
 fn (x: Mod7) pow(n: u64) -> Mod7 {
     let mut r = Mod7{ v: 1 }
@@ -21,7 +21,7 @@ fn say(name: string, n: u64) -> u64 {
     return n
 }
 
-@noinline fn hidden(x: f64) -> f64 { return x * os.args().len() as f64 }
+@noinline fn hidden(x: f64) -> f64 => x * os.args().len() as f64
 
 fn main() {
     if os.args().len() > 1 {

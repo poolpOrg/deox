@@ -45,9 +45,7 @@ fn form_name(f: unicode.Form) -> string {
     }
 }
 
-fn form(i: int) -> unicode.Form {
-    return unicode.Form.from_ordinal(i) or panic("no such form")
-}
+fn form(i: int) -> unicode.Form => unicode.Form.from_ordinal(i) or panic("no such form")
 
 // Checks normalize, is_normalized and a Normalizer fed one byte at a
 // time against the wanted form of x. Returns the number of failures.

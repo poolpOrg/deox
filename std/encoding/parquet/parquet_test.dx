@@ -233,6 +233,4 @@ fn reads_without_panic(data: string) {
     reads_without_panic(sb)
 }
 
-@fuzz fn file_never_panics(data: string) {
-    reads_without_panic(data)
-}
+@fuzz fn file_never_panics(data: string) => reads_without_panic(data)

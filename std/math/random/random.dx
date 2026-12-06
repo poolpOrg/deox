@@ -33,9 +33,7 @@ pub struct Rng {
 @builtin pub fn seed(s: u64) -> Rng
 
 /// A generator seeded from the operating system.
-pub fn new() -> Rng {
-    return seed(entropy())
-}
+pub fn new() -> Rng => seed(entropy())
 
 /// The next 64 random bits.
 @builtin pub fn (r: mut Rng) next() -> u64
@@ -53,14 +51,10 @@ pub fn (r: mut Rng) between(lo: int, hi: int) -> int {
 }
 
 /// A number in [0, 1).
-pub fn (r: mut Rng) float() -> f64 {
-    return (r.next() >> 11) as f64 * (1.0 / 9007199254740992.0)
-}
+pub fn (r: mut Rng) float() -> f64 => (r.next() >> 11) as f64 * (1.0 / 9007199254740992.0)
 
 /// True with probability p.
-pub fn (r: mut Rng) chance(p: f64) -> bool {
-    return r.float() < p
-}
+pub fn (r: mut Rng) chance(p: f64) -> bool => r.float() < p
 
 /// Puts xs in a uniformly random order.
 pub fn (r: mut Rng) shuffle[T](xs: mut List[T]) {
@@ -107,9 +101,7 @@ let hexdigits = "0123456789abcdef"
 
 /// A version 4 UUID from the generator, such as
 /// 7f1e9c3a-4b2d-4e8f-9a1c-0d2e3f4a5b6c.
-pub fn (r: mut Rng) uuid() -> string {
-    return uuid_of(r.bytes(16))
-}
+pub fn (r: mut Rng) uuid() -> string => uuid_of(r.bytes(16))
 
 // The version 4 UUID of 16 random bytes: the version in the high half
 // of the seventh, the variant in the top two bits of the ninth, and

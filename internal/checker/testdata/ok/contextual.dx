@@ -4,9 +4,7 @@ struct Entry {
     borrow: bool
 }
 
-fn link(from: string, where: string) -> string {
-    return f"{from} -> {where}"
-}
+fn link(from: string, where: string) -> string => f"{from} -> {where}"
 
 // A subtraction with a carry, the word a keyword used to take.
 fn sub(a: u8, b: u8, borrow: bool) -> (u8, bool) {
@@ -15,13 +13,9 @@ fn sub(a: u8, b: u8, borrow: bool) -> (u8, bool) {
     return (d, a < b || (borrow && a == b))
 }
 
-fn pick(xs: List[int], default: int) -> int {
-    return xs.get(0) or default
-}
+fn pick(xs: List[int], default: int) -> int => xs.get(0) or default
 
-fn first(e: Entry) -> borrow string {
-    return e.link
-}
+fn first(e: Entry) -> borrow string => e.link
 
 fn larger[T](a: T, b: T) -> T where T: ordered + copyable {
     if a < b { return b.copy() }

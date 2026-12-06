@@ -5,13 +5,9 @@ import "encoding/hex"
 import "encoding/pem"
 import "crypto/x25519"
 
-fn raw(h: string) -> string {
-    return hex.decode(h) or panic("hex")
-}
+fn raw(h: string) -> string => hex.decode(h) or panic("hex")
 
-fn yes(b: bool) -> string {
-    return if b { "yes" } else { "no" }
-}
+fn yes(b: bool) -> string => if b { "yes" } else { "no" }
 
 // a + b, two little-endian numbers of the same length.
 fn sum(a: string, b: string) -> string {

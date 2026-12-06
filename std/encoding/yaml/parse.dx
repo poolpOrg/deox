@@ -34,9 +34,7 @@ fn (p: Parser) kind() -> int {
     }
 }
 
-fn (p: Parser) is(kind: int) -> bool {
-    return p.kind() == kind
-}
+fn (p: Parser) is(kind: int) -> bool => p.kind() == kind
 
 fn (p: mut Parser) next() {
     if p.pos < p.toks.len() { p.pos += 1 }

@@ -3,9 +3,7 @@ struct Word {
     n: int
 }
 
-fn first(xs: []string) -> borrow string {
-    return xs[0]
-}
+fn first(xs: []string) -> borrow string => xs[0]
 
 fn longest(ws: []Word) -> borrow Word {
     let mut best: int = 0
@@ -15,29 +13,17 @@ fn longest(ws: []Word) -> borrow Word {
     return ws[best]
 }
 
-fn tail(xs: []string) -> borrow []string {
-    return xs[1..]
-}
+fn tail(xs: []string) -> borrow []string => xs[1..]
 
-fn pick(a: []string, b: []string, i: int) -> borrow string from b {
-    return b[i]
-}
+fn pick(a: []string, b: []string, i: int) -> borrow string from b => b[i]
 
-fn name_of(ws: []Word, i: int) -> borrow string {
-    return ws[i].text
-}
+fn name_of(ws: []Word, i: int) -> borrow string => ws[i].text
 
-fn first_int(xs: []int) -> borrow int {
-    return xs[0]
-}
+fn first_int(xs: []int) -> borrow int => xs[0]
 
-fn whole(xs: []string) -> borrow []string {
-    return xs
-}
+fn whole(xs: []string) -> borrow []string => xs
 
-fn middle(xs: []string) -> borrow []string {
-    return tail(xs)[..1]
-}
+fn middle(xs: []string) -> borrow []string => tail(xs)[..1]
 
 fn main() {
     let xs = ["a", "bb", "c"]

@@ -73,6 +73,4 @@
 }
 
 // 2^k as an f32, for k from -126 to 127.
-@noalloc @noblock fn pow2_f32(k: int) -> f32 {
-    return f32.from_bits(((k + 127) as u32) << 23)
-}
+@noalloc @noblock fn pow2_f32(k: int) -> f32 => f32.from_bits(((k + 127) as u32) << 23)

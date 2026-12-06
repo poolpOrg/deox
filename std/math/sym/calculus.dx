@@ -7,11 +7,11 @@ import "math/rational"
 // ---------------------------------------------------------------------
 // diff
 
-fn mul2(a: Expr, b: Expr) -> Expr { return make_mul(pair(a, b)[..]) }
+fn mul2(a: Expr, b: Expr) -> Expr => make_mul(pair(a, b)[..])
 
-fn add2(a: Expr, b: Expr) -> Expr { return make_add(pair(a, b)[..]) }
+fn add2(a: Expr, b: Expr) -> Expr => make_add(pair(a, b)[..])
 
-fn inv(a: Expr) -> Expr { return make_pow(a, numi(-1)) }
+fn inv(a: Expr) -> Expr => make_pow(a, numi(-1))
 
 /// The derivative of f at its argument a, f(a) being e: SymPy's fdiff,
 /// formed as it forms it.
@@ -157,4 +157,4 @@ pub fn (e: Expr) has(x: Expr) -> bool {
 /// None for one with a symbol, a function or an irrational power. The
 /// canonical form evaluates every rational expression, so that is a
 /// number node.
-pub fn eval_exact(e: Expr) -> rational.Rational? { return num_of(e) }
+pub fn eval_exact(e: Expr) -> rational.Rational? => num_of(e)

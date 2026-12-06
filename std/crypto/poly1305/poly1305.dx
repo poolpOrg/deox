@@ -66,9 +66,7 @@ pub fn (e: Error) message() -> string {
 }
 
 // The eight bytes of s at `at` as a little-endian word, a secret.
-fn word(s: string, at: int) -> Secret[u64] {
-    return binary.u64_le(s, at)
-}
+fn word(s: string, at: int) -> Secret[u64] => binary.u64_le(s, at)
 
 /// A tag in progress, for a message that arrives in pieces. It is also
 /// an io.Writer.
@@ -112,9 +110,7 @@ pub fn new(key: string) -> Mac! {
     })
 }
 
-fn m(a: Secret[u64], b: Secret[u64]) -> Secret[u128] {
-    return u128.wrapping_mul(a as u128, b as u128)
-}
+fn m(a: Secret[u64], b: Secret[u64]) -> Secret[u128] => u128.wrapping_mul(a as u128, b as u128)
 
 // absorb adds the n blocks of data from `at` to the accumulator and
 // multiplies by r after each: h = (h + block) * r mod 2^130 - 5. A

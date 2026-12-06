@@ -2,13 +2,9 @@ struct Conn {
     name: string
 }
 
-fn (c: own Conn) drop() {
-    print(f"closed {c.name}")
-}
+fn (c: own Conn) drop() => print(f"closed {c.name}")
 
-fn finish(c: own Conn) {
-    print(f"closing {c.name}")
-}
+fn finish(c: own Conn) => print(f"closing {c.name}")
 
 fn main() {
     let c = Conn{ name: "db" }
