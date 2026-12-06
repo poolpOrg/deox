@@ -166,6 +166,10 @@ type Info struct {
 	// backends move instead, as a copy that nothing reads afterwards.
 	ValueCopies map[ast.Expr]bool
 	ValueMoves  map[ast.Expr]bool
+	// ForCopies are the for loops that walk a copy of their collection,
+	// a value the body changes: the loop walks it as it was when the
+	// loop began (SPEC §2.9).
+	ForCopies map[*ast.ForStmt]bool
 	// MatchDeref marks a match, if-let or while-let subject that is a
 	// handle to an enum: the patterns apply to the object behind it and
 	// the bindings borrow through the handle.
@@ -528,6 +532,7 @@ func newInfo() *Info {
 		Borrowed:      map[ast.Expr]bool{},
 		ValueCopies:   map[ast.Expr]bool{},
 		ValueMoves:    map[ast.Expr]bool{},
+		ForCopies:     map[*ast.ForStmt]bool{},
 		InBounds:      map[*ast.IndexExpr]bool{},
 		LanesInBounds: map[*ast.CallExpr]bool{},
 		CpuFeatures:   map[*types.Func]uint64{},

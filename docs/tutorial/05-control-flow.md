@@ -42,7 +42,7 @@ fn main() {
 
     // for over a collection.
     for v in [-4, 0, 2, 50, 1000] { print(f"{v} is {classify(v)}") }
-    let mut stock = Map[string, int]()
+    let mut stock = [string, int]{}
     stock["pear"] = 3
     stock["fig"] = 0
     let mut out = 0
@@ -84,7 +84,7 @@ fn main() {
     print(f"{found.0} * {found.1} = 42")
 
     // if let and while let take an Option apart.
-    let mut stack = List[int]()
+    let mut stack = [int][]
     for v in [1, 2, 3] { stack.push(v) }
     if let Some(top) = stack.last() { print(f"top is {top}") }
     let mut popped = 0

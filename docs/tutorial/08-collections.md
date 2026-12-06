@@ -15,7 +15,7 @@ fn main() {
     print(f"{sum(primes[1..4])} {sum(primes)} {primes.len()}")
 
     // A List grows.
-    let mut names = List[string]()
+    let mut names = [string][]
     for n in ["grace", "ada", "edsger"] { names.push(n.copy()) }
     names.sort(fn(a, b) { return a < b })
     print(strings.join(names, ", "))
@@ -23,7 +23,7 @@ fn main() {
     print(f"{lengths[0]} {lengths.get(7) or 0} {names.contains("ada")}")
 
     // A Map is indexed by key; m[k] is a place once the key is there.
-    let mut count = Map[string, int]()
+    let mut count = [string, int]{}
     for w in strings.fields("the cat and the hat and the bat") {
         if count.contains(w) { count[w] += 1 } else { count[w] = 1 }
     }
@@ -32,7 +32,7 @@ fn main() {
     for w in words { print(f"{w}: {count[w]}") }
     print(f"{count.get("dog") or 0} dogs")
 
-    let mut seen = Set[int]()
+    let mut seen = [int]{}
     for x in [3, 1, 3, 2, 1] { discard seen.insert(x) }
     print(f"{seen.len()} distinct")
 

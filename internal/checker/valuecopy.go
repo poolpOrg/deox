@@ -101,11 +101,28 @@ func (c *Checker) lastUses(fs *funcState) {
 }
 
 // copyBorrow makes the let that bound a value as a borrow, b, a copy
+// (or the for loop that walks a value, b's loop, walk a copy)
 // instead, when something would change or move what it reads: the
 // variable owns a copy of its own from its let on, and the borrow ends
 // (SPEC §2.9: let e = xs[0] does not freeze xs). It reports whether
 // it did.
 func (c *Checker) copyBorrow(b *activeBorrow) bool {
+	if b.loop != nil {
+		// The loop walks a copy of its collection: its borrow and its
+		// pattern's end, since what they read is the copy, which
+		// nothing else reaches.
+		loop := b.loop
+		c.info.ForCopies[loop] = true
+		for fs := c.fn; fs != nil; fs = fs.outer {
+			for i := range fs.borrows {
+				if fs.borrows[i].loop == loop {
+					fs.borrows[i].places = nil
+					fs.borrows[i].loop = nil
+				}
+			}
+		}
+		return true
+	}
 	if b.init == nil || b.holder == nil || len(b.xlKeys) > 0 {
 		return false
 	}

@@ -80,7 +80,7 @@ fn (b: Broker) in_room(id: int, room: string) -> bool {
 
 // rooms_of lists a member's rooms, sorted: the map's order must not show.
 fn (b: Broker) rooms_of(id: int) -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     for room in b.rooms.keys() {
         if b.in_room(id, room) { out.push(room.copy()) }
     }
@@ -91,7 +91,7 @@ fn (b: Broker) rooms_of(id: int) -> List[string] {
 // leave takes a member out of a room; an empty room is forgotten.
 fn (b: mut Broker) leave(id: int, room: string) {
     let mut members = b.rooms.remove(room) or return
-    let mut kept = List[int]()
+    let mut kept = [int][]
     for m in members {
         if m != id { kept.push(m) }
     }
@@ -131,7 +131,7 @@ fn (b: mut Broker) rename(id: int, name: string) -> string {
     let old = m.nick.copy()
     b.members.insert(id, Member{ nick: name.copy(), out: m.out.copy(), ctx: m.ctx.copy() })
     // Everyone who shares a room hears of it, once.
-    let mut told = List[int]()
+    let mut told = [int][]
     for room in b.rooms_of(id) {
         for other in (b.rooms.get(room) or continue).copy() {
             if !told.contains(other) { told.push(other) }
@@ -152,7 +152,7 @@ fn (b: mut Broker) run(id: int, line: string) -> string {
         "JOIN"  => {
             if !valid_name(arg) { return "ERR JOIN needs a room name" }
             if b.in_room(id, arg) { return f"ERR already in {arg}" }
-            let mut members = b.rooms.remove(arg) or List[int]()
+            let mut members = b.rooms.remove(arg) or [int][]
             members.push(id)
             b.rooms.insert(arg.copy(), members)
             b.broadcast(arg, f"JOIN {arg} {b.nick(id)}")
@@ -196,7 +196,7 @@ fn (b: mut Broker) apply(cmd: own Cmd) {
 }
 
 fn broker(cmds: chan Cmd, ctx: context.Context, wg: sync.WaitGroup) {
-    let mut b = Broker{ members: Map[int, Member](), rooms: Map[string, List[int]](), slow: List[int]() }
+    let mut b = Broker{ members: [int, Member]{}, rooms: [string, List[int]]{}, slow: [int][] }
     loop {
         select {
             c = <-cmds => {
@@ -338,7 +338,7 @@ fn (c: mut Client) call(line: string) -> Result[(), io.Error] {
 }
 
 fn connect(addr: string, name: string) -> Result[Client, io.Error] {
-    let mut c = Client{ name: name.copy(), conn: io.buffered(net.dial(addr)?), got: List[string]() }
+    let mut c = Client{ name: name.copy(), conn: io.buffered(net.dial(addr)?), got: [string][] }
     c.listen()
     c.call(f"NICK {name}")?
     return Ok(c)
@@ -360,7 +360,7 @@ fn selftest() -> ()! {
     let addr = l.addr()
     let tasks = task.group()
     let (cmds, wg) = start(tasks, l, ctx)
-    let mut clients = List[Client]()
+    let mut clients = [Client][]
     for name in ["bob", "alice", "carol"] { clients.push(connect(addr, name)?) }
     // Nobody reads for this member: the fifth line due overflows its queue.
     let mute_ctx = context.with_cancel(ctx)

@@ -54,13 +54,13 @@ pub enum Value {
 pub struct Mapping {
     names: List[string]
     vals: List[Value]
-    lines: List[size]
-    index: Map[string, size]
+    lines: List[int]
+    index: Map[string, int]
 }
 
 /// An empty Mapping.
 pub fn mapping() -> Mapping {
-    return Mapping{ names: List[string](), vals: List[Value](), lines: List[size](), index: Map[string, size]() }
+    return Mapping{ names: List[string](), vals: List[Value](), lines: List[int](), index: Map[string, int]() }
 }
 
 /// Sets key to v: in its place when the mapping has it, else last.
@@ -87,7 +87,7 @@ pub fn (m: Mapping) get(key: string) -> borrow Value? {
 }
 
 /// The number of keys.
-pub fn (m: Mapping) len() -> size {
+pub fn (m: Mapping) len() -> int {
     return m.names.len()
 }
 
@@ -98,7 +98,7 @@ pub fn (m: Mapping) keys() -> List[string] {
 
 /// The line of the document that key is on, from 1; 0 when the mapping
 /// was not parsed or has no such key.
-pub fn (m: Mapping) line(key: string) -> size {
+pub fn (m: Mapping) line(key: string) -> int {
     return match m.index.get(key) {
         Some(i) => m.lines.get(i) or 0
         None    => 0
@@ -110,13 +110,13 @@ pub fn (m: Mapping) line(key: string) -> size {
 pub enum Error {
     /// What was wrong, and where it was noticed: the line and the column
     /// from 1, the column in characters, and the byte offset.
-    Syntax(line: size, column: size, at: size, msg: string)
+    Syntax(line: int, column: int, at: int, msg: string)
     /// A collection at that place would be nested deeper than limit.
-    TooDeep(line: size, column: size, at: size, limit: size)
+    TooDeep(line: int, column: int, at: int, limit: int)
     /// The text is YAML, and not of the type decode wants: the path of
     /// the key, "spec.containers[0].image", the line it is on (0 when
     /// not known), and what is wrong.
-    Mismatch(path: string, line: size, msg: string)
+    Mismatch(path: string, line: int, msg: string)
 }
 
 /// The error as one line: "yaml: line 3, column 7: MSG".
@@ -140,7 +140,7 @@ pub fn (v: Value) get(key: string) -> borrow Value? {
 }
 
 /// The entry of a Seq, or None for anything else.
-pub fn (v: Value) at(i: size) -> borrow Value? {
+pub fn (v: Value) at(i: int) -> borrow Value? {
     return match v {
         Seq(xs) => xs.get(i)
         _       => None
@@ -148,7 +148,7 @@ pub fn (v: Value) at(i: size) -> borrow Value? {
 }
 
 /// The number of entries or keys; 0 for anything else.
-pub fn (v: Value) len() -> size {
+pub fn (v: Value) len() -> int {
     return match v {
         Seq(xs) => xs.len()
         Map(m)  => m.len()
@@ -203,7 +203,7 @@ pub fn (v: Value) is_null() -> bool {
 /// The deepest nesting of collections that parse accepts, the document
 /// counting as 0. Far more than configuration has, and shallow enough for
 /// the recursion that drops, copies and encodes a Value.
-pub let max_depth: size = 128
+pub let max_depth: int = 128
 
 // ---------------------------------------------------------------------
 // Tokens
@@ -233,29 +233,29 @@ struct Tok {
     text: string
     // A scalar's style: 0 plain, else the quote or the block indicator.
     style: u8
-    line: size
-    column: size
-    at: size
+    line: int
+    column: int
+    at: int
 }
 
 struct SimpleKey {
     // Whether the key starts its line after a tab, which a block key
     // may not.
     tabbed: bool
-    level: size
-    token: size
+    level: int
+    token: int
     required: bool
-    at: size
-    line: size
-    column: size
+    at: int
+    line: int
+    column: int
 }
 
 struct Scanner {
     s: string
-    pos: size
-    line: size
-    column: size
-    flow: size
+    pos: int
+    line: int
+    column: int
+    flow: int
     indent: int
     indents: List[int]
     allow_key: bool
@@ -267,7 +267,7 @@ struct Scanner {
     json_like: bool
     // The spaces that start the line, and whether a tab follows them
     // before its first token.
-    lead: size
+    lead: int
     tab_lead: bool
     // Whether no token has started on this line yet.
     fresh: bool
@@ -277,9 +277,9 @@ struct Scanner {
     err: Error?
 }
 
-fn place(s: string, at: size) -> (size, size) {
-    let mut line: size = 1
-    let mut col: size = 1
+fn place(s: string, at: int) -> (int, int) {
+    let mut line: int = 1
+    let mut col: int = 1
     let end = if at < s.len() { at } else { s.len() }
     for i in 0..end {
         let b = s[i]
@@ -293,12 +293,12 @@ fn place(s: string, at: size) -> (size, size) {
     return (line, col)
 }
 
-fn syntax(s: string, at: size, msg: string) -> Error {
+fn syntax(s: string, at: int, msg: string) -> Error {
     let (line, col) = place(s, at)
     return Syntax(line: line, column: col, at: at, msg: msg.copy())
 }
 
-fn (sc: Scanner) peek(n: size) -> u8 {
+fn (sc: Scanner) peek(n: int) -> u8 {
     let i = sc.pos + n
     if i < sc.s.len() { return sc.s[i] }
     return 0
@@ -317,7 +317,7 @@ fn is_flow_indicator(b: u8) -> bool {
     return b == ',' || b == '[' || b == ']' || b == '{' || b == '}'
 }
 
-fn (sc: mut Scanner) forward(n: size) {
+fn (sc: mut Scanner) forward(n: int) {
     for _ in 0..n {
         if sc.pos >= sc.s.len() { return }
         let b = sc.s[sc.pos]
@@ -331,7 +331,7 @@ fn (sc: mut Scanner) forward(n: size) {
     }
 }
 
-fn (sc: mut Scanner) fail(at: size, msg: string) {
+fn (sc: mut Scanner) fail(at: int, msg: string) {
     if sc.err.is_none() { sc.err = Some(syntax(sc.s, at, msg)) }
 }
 
@@ -339,7 +339,7 @@ fn (sc: Scanner) failed() -> bool {
     return sc.err.is_some()
 }
 
-fn (sc: mut Scanner) add(kind: int, text: string, style: u8, at: size, line: size, column: size) {
+fn (sc: mut Scanner) add(kind: int, text: string, style: u8, at: int, line: int, column: int) {
     sc.fresh = false
     sc.toks.push(Tok{ kind: kind, text: text.copy(), style: style, line: line + 1, column: column + 1, at: at })
 }
@@ -348,7 +348,7 @@ fn (sc: mut Scanner) add_here(kind: int) {
     sc.add(kind, "", 0, sc.pos, sc.line, sc.column)
 }
 
-fn (sc: mut Scanner) insert(i: size, kind: int, at: size, line: size, column: size) {
+fn (sc: mut Scanner) insert(i: int, kind: int, at: int, line: int, column: int) {
     sc.toks.insert(i, Tok{ kind: kind, text: "", style: 0, line: line + 1, column: column + 1, at: at })
     // The simple keys saved after i moved along with their tokens.
     for j in 0..sc.keys.len() {
@@ -383,7 +383,7 @@ fn (sc: mut Scanner) unwind(column: int) {
 
 // A deeper indentation at column: the start of a block collection,
 // inserted at token i, or added last when i is the number of tokens.
-fn (sc: mut Scanner) roll(column: int, i: size, kind: int, at: size, line: size) {
+fn (sc: mut Scanner) roll(column: int, i: int, kind: int, at: int, line: int) {
     if sc.flow > 0 { return }
     if sc.indent < column {
         sc.indents.push(sc.indent)
@@ -395,11 +395,11 @@ fn (sc: mut Scanner) roll(column: int, i: size, kind: int, at: size, line: size)
             }
             return
         }
-        if i >= sc.toks.len() { sc.add(kind, "", 0, at, line, column as size) } else { sc.insert(i, kind, at, line, column as size) }
+        if i >= sc.toks.len() { sc.add(kind, "", 0, at, line, column as int) } else { sc.insert(i, kind, at, line, column as int) }
     }
 }
 
-fn (sc: mut Scanner) key_here() -> size? {
+fn (sc: mut Scanner) key_here() -> int? {
     for i in 0..sc.keys.len() {
         if sc.keys[i].level == sc.flow { return Some(i) }
     }
@@ -428,7 +428,7 @@ fn (sc: mut Scanner) save_key() {
 // A simple key that is not on this line, or is too long ago, can no
 // longer be one.
 fn (sc: mut Scanner) stale_keys() {
-    let mut i: size = 0
+    let mut i: int = 0
     while i < sc.keys.len() {
         let k = sc.keys[i].copy()
         // In a flow collection a key may end on a later line than it
@@ -740,8 +740,8 @@ fn (sc: mut Scanner) block_scalar(c: u8) {
         // Back to the start of the line, for the loop below to read it.
         if !(sc.pos >= sc.s.len()) && sc.column as int > indent {
             let extra = sc.column as int - indent
-            sc.pos -= extra as size
-            sc.column = indent as size
+            sc.pos -= extra as int
+            sc.column = indent as int
         }
     }
     let mut last_break = false
@@ -899,7 +899,7 @@ fn (sc: mut Scanner) quoted(q: u8) {
             else if e == 'L' { push_utf8(&sb, 0x2028) }
             else if e == 'P' { push_utf8(&sb, 0x2029) }
             else if e == 'x' || e == 'u' || e == 'U' {
-                let n: size = if e == 'x' { 2 } else if e == 'u' { 4 } else { 8 }
+                let n: int = if e == 'x' { 2 } else if e == 'u' { 4 } else { 8 }
                 let mut code = 0
                 for k in 0..n {
                     let d = hex(sc.peek(k))

@@ -109,7 +109,7 @@ type gen struct {
 
 	u32, u64, boolT uint32
 	f32, f64        uint32     // declared when a kernel uses them
-	glsl            uint32     // GLSL.std.450, imported for fast_sqrt
+	glsl            uint32     // GLSL.std.450, imported for fast_sqrt, fast_exp and fast_log
 	want            types.Type // what exprAs wants of the expression expr emits next
 	status          uint32     // the status buffer's variable
 	argsVar         uint32
@@ -1418,19 +1418,20 @@ func (g *gen) call(x *ast.CallExpr) uint32 {
 			t := g.typeOf(x)
 			return g.soft("sqrt", t, g.exprAs(ci.Args[0], t))
 		case fn.Pkg.Path == "math":
-			refuse("math.%s does not run on a GPU yet: of math, sqrt alone is written to be correctly rounded there (docs/gpu.md); run the kernel on gpu.cpu()", fn.Name())
+			refuse("math.%s does not run on a GPU yet: of math's builtins, sqrt alone is written to be correctly rounded there (docs/gpu.md); math.exp_f32 and math.log_f32 do run there, or run the kernel on gpu.cpu()", fn.Name())
 		case fn.Pkg.Path == "gpu" && fn.Name() == "fast_div":
 			t := g.typeOf(x)
 			id, _, _ := g.scalar(t)
 			return g.value(opFDiv, id, g.exprAs(ci.Args[0], t), g.exprAs(ci.Args[1], t))
-		case fn.Pkg.Path == "gpu" && fn.Name() == "fast_sqrt":
+		case fn.Pkg.Path == "gpu" && (fn.Name() == "fast_sqrt" || fn.Name() == "fast_exp" || fn.Name() == "fast_log"):
 			t := g.typeOf(x)
 			id, _, _ := g.scalar(t)
 			if g.glsl == 0 {
 				g.glsl = g.m.id()
 				inst(&g.m.ext, opExtInstImport, append([]uint32{g.glsl}, str("GLSL.std.450")...)...)
 			}
-			return g.value(opExtInst, id, g.glsl, glslSqrt, g.exprAs(ci.Args[0], t))
+			op := map[string]uint32{"fast_sqrt": glslSqrt, "fast_exp": glslExp, "fast_log": glslLog}[fn.Name()]
+			return g.value(opExtInst, id, g.glsl, op, g.exprAs(ci.Args[0], t))
 		}
 	}
 	if fn == nil || fn.Builtin || fn.Decl == nil || fn.Decl.Body == nil {

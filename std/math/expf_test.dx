@@ -1,0 +1,76 @@
+// exp_f32 and log_f32: the special values, one input in 4,096 of
+// every f32 within one ulp of the C library's f64 result, and the bits
+// of that sample pinned, so that a target whose arithmetic differed
+// would fail here. The run over all 2^32 inputs is docs/tensors.md's.
+
+// How far got is from want, in ulps of the f32 nearest want.
+fn ulps(got: f32, want: f64) -> f64 {
+    let w = want as f32
+    let a = f32.to_bits(w) & 0x7fffffff
+    // 2^-149 for a subnormal, else 2^(its exponent - 23).
+    let mut ulp = f64.from_bits(((1023 - 149) as u64) << 52)
+    if a >= 0x00800000 {
+        ulp = f64.from_bits((((a >> 23) as u64) + 1023 - 127 - 23) << 52)
+    }
+    let d = got as f64 - want
+    return if d < 0.0 { 0.0 - d / ulp } else { d / ulp }
+}
+
+fn check(name: string, f: fn(f32) -> f32, g: fn(f64) -> f64) -> u64 {
+    let mut h: u64 = 0
+    let mut worst = 0.0
+    let mut i: u64 = 0
+    while i <= 0xffffffff {
+        let x = f32.from_bits(i as u32)
+        i += 4096
+        if x != x { continue }
+        let y = f(x)
+        h = u64.wrapping_add(u64.wrapping_mul(h, 1099511628211), f32.to_bits(y) as u64)
+        let want = g(x as f64)
+        if want != want {
+            assert(y != y, f"{name}({x}) is NaN, not {y}")
+            continue
+        }
+        let w = want as f32
+        if w == y { continue }
+        let e = ulps(y, want)
+        assert(e < 1.0, f"{name}({x}) = {y}, {e} ulps from {want}")
+        if e > worst { worst = e }
+    }
+    return h
+}
+
+@test fn exp_f32_is_within_an_ulp_with_pinned_bits() {
+    let h = check("exp_f32", exp_f32, exp)
+    assert(h == 18275850664170096091, f"exp_f32's bits changed: {h}")
+}
+
+@test fn log_f32_is_within_an_ulp_with_pinned_bits() {
+    let h = check("log_f32", log_f32, log)
+    assert(h == 11711926068974238353, f"log_f32's bits changed: {h}")
+}
+
+@test fn exp_f32_special_values() {
+    let inf = f32.from_bits(0x7f800000)
+    assert(exp_f32(0.0) == 1.0 && exp_f32(-0.0) == 1.0, "exp(0) is 1")
+    assert(exp_f32(inf) == inf && exp_f32(0.0 - inf) == 0.0, "the infinities")
+    let n = exp_f32(f32.from_bits(0x7fc00000))
+    assert(n != n, "NaN")
+    assert(f32.to_bits(exp_f32(88.72283172607421875)) == 0x7f7fff84 && exp_f32(88.72283935546875) == inf, "the largest finite result, and the first infinite one")
+    assert(f32.to_bits(exp_f32(-103.2789306640625)) == 1 && f32.to_bits(exp_f32(-103.972076416015625)) == 1 && exp_f32(-103.97208404541015625) == 0.0 && exp_f32(-104.0) == 0.0, "the smallest subnormal, and zero past it")
+    assert(exp_f32(-87.5) > 0.0 && f32.to_bits(exp_f32(-87.5)) < 0x00800000, "a subnormal result")
+    assert(exp_f32(1.0) == 2.71828174591064453125, "e")
+}
+
+@test fn log_f32_special_values() {
+    let inf = f32.from_bits(0x7f800000)
+    assert(log_f32(1.0) == 0.0, "log(1) is 0")
+    assert(log_f32(0.0) == 0.0 - inf && log_f32(-0.0) == 0.0 - inf, "the zeros")
+    assert(log_f32(inf) == inf, "infinity")
+    let neg = log_f32(-1.0)
+    let ninf = log_f32(0.0 - inf)
+    let n = log_f32(f32.from_bits(0x7fc00000))
+    assert(neg != neg && ninf != ninf && n != n, "a negative x and NaN")
+    assert(log_f32(f32.from_bits(1)) == -103.2789306640625, "the smallest subnormal")
+    assert(log_f32(2.71828174591064453125) == 1.0, "log(e)")
+}

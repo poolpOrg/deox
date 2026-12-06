@@ -25,7 +25,7 @@ fn (t: Tri) area() -> f64 { return 0.5 * t.b * t.h }
 fn main() {
     let args = os.args()
     let n = strings.parse_int(args.get(1) or "1000000") or 1000000
-    let mut shapes = List[Shape]()
+    let mut shapes = [Shape][]
     for i in 0..n {
         let k = (i % 100) as f64
         let s: Shape = match i % 3 {
@@ -39,7 +39,7 @@ fn main() {
     for _ in 0..10 {
         for s in shapes { total += s.area() }
     }
-    let mut xs = List[int]()
+    let mut xs = [int][]
     let mut seed = 42
     for _ in 0..n {
         seed = (seed * 1103515245 + 12345) % 2147483648

@@ -1,0 +1,93 @@
+// math.exp_f32 and math.log_f32 in a kernel give the processor's bits,
+// on gpu.cpu() and on a Vulkan device opened with open_flushing(),
+// lavapipe in CI (docs/tensors.md, step 13); and the fast forms are
+// near them.
+
+import "math"
+
+@kernel fn exps(i: int, xs: []f32, ys: mut []f32) {
+    if i >= xs.len() || i >= ys.len() { return }
+    ys[i] = math.exp_f32(xs[i])
+}
+
+@kernel fn logs(i: int, xs: []f32, ys: mut []f32) {
+    if i >= xs.len() || i >= ys.len() { return }
+    ys[i] = math.log_f32(xs[i])
+}
+
+@kernel fn fasts(i: int, xs: []f32, ys: mut []f32, zs: mut []f32) {
+    if i >= xs.len() || i >= ys.len() || i >= zs.len() { return }
+    ys[i] = fast_exp(xs[i])
+    zs[i] = fast_log(xs[i] * xs[i] + 0.5)
+}
+
+fn subnormal(x: f32) -> bool {
+    let a = f32.to_bits(x) & 0x7fffffff
+    return a != 0 && a < 0x00800000
+}
+
+// One f32 in 4,096, NaNs and subnormals left out: a device opened with
+// open_flushing() reads a subnormal as zero.
+fn sample() -> List[f32] {
+    let mut xs: List[f32] = []
+    let mut i: u64 = 0
+    while i <= 0xffffffff {
+        let x = f32.from_bits(i as u32)
+        i += 4096
+        if x == x && !subnormal(x) { xs.push(x) }
+    }
+    return xs
+}
+
+fn same_on(dev: Device, name: string, xs: List[f32]) -> ()! {
+    let gx = dev.upload(xs[..])?
+    let mut gy = dev.zeroed[f32](xs.len())?
+    if name == "exp" { dev.run(exps, xs.len(), gx, &gy)? } else { dev.run(logs, xs.len(), gx, &gy)? }
+    let got = gy.read()?
+    let mut compared = 0
+    for k in 0..xs.len() {
+        let want = if name == "exp" { math.exp_f32(xs[k]) } else { math.log_f32(xs[k]) }
+        // What the device flushes, a subnormal result, it may give as
+        // a zero.
+        if subnormal(want) { continue }
+        let same = f32.to_bits(got[k]) == f32.to_bits(want) || (got[k] != got[k] && want != want)
+        assert(same, f"{name}_f32({xs[k]}): the device gave {got[k]}, the processor {want}")
+        compared += 1
+    }
+    assert(compared > 1000000, f"only {compared} compared")
+    return Ok
+}
+
+@test fn exp_and_log_in_a_kernel_are_the_processors() -> ()! {
+    let xs = sample()
+    same_on(cpu(), "exp", xs)?
+    same_on(cpu(), "log", xs)?
+    let dev = open_flushing()?
+    same_on(dev, "exp", xs)?
+    same_on(dev, "log", xs)?
+    return Ok
+}
+
+fn fast_near(dev: Device) -> ()! {
+    let mut xs: List[f32] = []
+    for k in 0..400 { xs.push((k as f32 - 200.0) * 0.05) }
+    let gx = dev.upload(xs[..])?
+    let mut gy = dev.zeroed[f32](xs.len())?
+    let mut gz = dev.zeroed[f32](xs.len())?
+    dev.run(fasts, xs.len(), gx, &gy, &gz)?
+    let ys = gy.read()?
+    let zs = gz.read()?
+    for k in 0..xs.len() {
+        let e = math.exp(xs[k] as f64)
+        let l = math.log((xs[k] * xs[k] + 0.5) as f64)
+        assert(math.abs(ys[k] as f64 - e) <= 0.00001 * e, f"fast_exp({xs[k]}) = {ys[k]}, near {e}")
+        assert(math.abs(zs[k] as f64 - l) <= 0.00001 * (1.0 + math.abs(l)), f"fast_log({xs[k] * xs[k] + 0.5}) = {zs[k]}, near {l}")
+    }
+    return Ok
+}
+
+@test fn the_fast_exp_and_log_are_near_the_exact_ones() -> ()! {
+    fast_near(cpu())?
+    fast_near(open_flushing()?)?
+    return Ok
+}

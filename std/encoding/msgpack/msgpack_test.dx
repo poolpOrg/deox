@@ -24,8 +24,8 @@ fn to_hex(b: bytes) -> string {
     let mut sb = ""
     for i in 0..b.len() {
         if i > 0 { sb.push(" ") }
-        sb.push_byte(digits[(b[i] >> 4) as size])
-        sb.push_byte(digits[(b[i] & 15) as size])
+        sb.push_byte(digits[(b[i] >> 4) as int])
+        sb.push_byte(digits[(b[i] & 15) as int])
     }
     return sb
 }
@@ -231,7 +231,7 @@ fn refuses(h: string, want: string) {
 
 @test fn a_stream_is_read_value_by_value() -> ()! {
     let data = hx("01 a1 61 92 c3 c2 c0")
-    let mut pos: size = 0
+    let mut pos: int = 0
     let mut seen = List[string]()
     while pos < data.len() {
         let (v, end) = decode_prefix(data, pos)?

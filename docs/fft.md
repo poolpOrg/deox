@@ -3,8 +3,9 @@
 Status: being built. Steps 1 to 4 of "How it would be built" are
 done (#558): `std/fft` has the transforms of any length, in one
 dimension and over the axes of tensors, with `Simd` passes and a benchmark against NumPy. Each
-step's *Done* paragraph says how it is tested. Steps 5 to 8, the
-discrete cosine and sine transforms, are planned. It is written to find out what deoxlang needs so that a physicist or an
+step's *Done* paragraph says how it is tested. Steps 5 to 8 are the
+discrete cosine and sine transforms: step 5, types II and III, is
+done. It is written to find out what deoxlang needs so that a physicist or an
 engineer can take the spectrum of a signal, filter a field in Fourier
 space, or convolve two long sequences, in the language and with an
 answer that is the same bits on every target.
@@ -211,6 +212,9 @@ Step 2 measured c on the lengths of its tests:
 | real, inverse | 1 to 64, and to 65537 | 1.64 |
 | `f32`, complex | 1 to 299 | 1.98 |
 | round trip, `inverse(forward(x))` | 1 to 512, and to 65537 | 3.32 |
+| DCT and DST, II and III, every norm and inverse (step 5) | as the real forward transform, and 1 to 33 with each norm | 2.91 |
+| DCT, II and III, `f32` | 1 to 299 | 3.65 |
+| DCT and DST round trips, every norm | 1 to 256, and to 65537 | 4.62 |
 
 NumPy's own transform in double, measured the same way by
 scripts/fftref.py on the complex lengths, reaches 1.96 (at 65537) with
@@ -389,9 +393,9 @@ tensor out, so no `ComplexTensor` is needed.
 3. **The reference data** is scipy.fft's `dct` and `dst` in long
    double, from a scipy of an exact version installed in
    scripts/fftref.py's scratch environment beside NumPy and mpmath,
-   which the script names and checks as it does theirs. For lengths
-   up to 48 it is checked against each definition summed by mpmath at
-   40 digits.
+   which scripts/dctref.py names and checks as fftref.py does theirs.
+   For lengths up to 48 it is checked against each definition summed
+   by mpmath at 40 digits.
 4. **Several dimensions** are step 7.
 
 ## Alternatives not taken
@@ -534,7 +538,7 @@ Each step stands alone, with its own test, and is one pull request:
    - every length from 1 to 128, the primes 127, 251, 1009 and 65537,
      powers of two to 2^20 and products of 2, 3, 5 and 7, of inputs
      from the LCG the FFT's tests use, against reference data that
-     scripts/fftref.py writes from scipy.fft, every value for lengths up
+     scripts/dctref.py writes from scipy.fft, every value for lengths up
      to 32 and a sample above, under the three normalizations;
    - the round trip, `idct(dct(x))` and `idst(dst(x))`, under each
      normalization;
@@ -550,6 +554,29 @@ Each step stands alone, with its own test, and is one pull request:
      under both backends, with and without -O.
 
    All of them run under both backends.
+
+   *Done.* std/fft/dct.dx has `Kind` (`II` and `III` for now),
+   `DctPlan` and `DstPlan` with `forward`, `inverse`, their `_with`
+   forms and `normalized`, and `dct`, `idct`, `dst` and `idst` with
+   their `_norm` forms, over `f32` and `f64`. The DCT-II reorders its
+   input into the scratch, runs the plan's complex transform (of n/2 for
+   an even n, with `RealPlan`'s separating pass done in place, so the
+   `_with` forms allocate nothing), and turns each bin; the DCT-III runs
+   that backwards. A `DstPlan` is a `DctPlan` between the exact
+   reversals and sign changes.
+
+   The tests are std/fft/dct_test.dx, against testdata/dct.txt, which
+   scripts/dctref.py writes from scipy 1.16.3's `scipy.fft` in long
+   double, with NumPy 2.3.5 and mpmath 1.3.0, checking scipy against
+   each definition summed by mpmath for lengths up to 48. It reuses
+   fftref.py's LCG, seeded per case, and leaves testdata/fft.txt as it
+   was. It holds 1340 cases: `dct` and `dst` of both types at every
+   length of the real forward transform's list (the 2^20 one included),
+   and all four functions under the three norms for 1 to 33, 127, 128,
+   1000 and 4099. One thing differs from the plan: `f32` is held to
+   c ≤ 4, not 3, since Makhoul's turn and the separating pass round
+   twice more than the FFT does, and it reaches 3.65. scipy's own
+   transforms in double, measured the same way, reach 2.77.
 6. **Types I and IV.** The DCT-I and DST-I by their extensions, the
    DCT-IV by its half-length complex transform and its odd-length
    permutation, the DST-IV through the DCT-IV. Tests: step 5's, for
