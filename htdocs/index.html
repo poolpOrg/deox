@@ -73,7 +73,7 @@
   <div class="term" role="img" aria-label="A terminal building and running hello.dx">
     <div class="term-bar"><i></i><i></i><i></i><span>~/hello — deox</span></div>
     <pre class="term-body" id="term"><span class="p">$</span> cat hello.dx
-<span class="kw">fn</span> <span class="fn">main</span>() =&gt; <span class="fn">print</span>(<span class="str">"hello, world"</span>)
+<span class="kw">fn</span> <span class="fn">main</span>() =&gt; <span class="fn">println</span>(<span class="str">"hello, world"</span>)
 <span class="p">$</span> deox build hello.dx
 <span class="p">$</span> ./hello
 hello, world
@@ -180,8 +180,8 @@ fn number(s: string) -> Result[int, NumError] {
 // The caller that does not care which error it was returns the boxed
 // Error: wrap attaches a sentence and boxes, ? propagates.
 fn report(name: string, text: string) -> string! {
-    onexit print(f"  {name}: done")
-    onerror print(f"  {name}: giving up")
+    onexit println(f"  {name}: done")
+    onerror println(f"  {name}: giving up")
     let cfg = load(text).wrap(f"loading {name}")?
     // or with a value: the default.
     let retries = cfg.retries or 3

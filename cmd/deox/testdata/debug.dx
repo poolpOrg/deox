@@ -39,7 +39,7 @@ fn worker(c: own chan int, n: int) {
 
 fn main() {
     let first = outer(1)
-    print(f"first {first}")
+    println(f"first {first}")
     let args = os.args()
     let mode = args.get(1) or "none"
     let c = chan int()
@@ -47,7 +47,7 @@ fn main() {
     let tasks = task.group()
     if mode == "main" {
         let m = outer(5)
-        print(f"unreachable {m}")
+        println(f"unreachable {m}")
     } else if mode == "task" {
         let cw = c.copy()
         tasks.start(fn() { worker(cw.copy(), 7) })
@@ -61,11 +61,11 @@ fn main() {
             return outer(n)
         }
         let m = f(4)
-        print(f"unreachable {m}")
+        println(f"unreachable {m}")
     } else {
         let cw = c.copy()
         tasks.start(fn() { worker(cw.copy(), 0) })
     }
     let got = <-c or 0
-    print(f"got {got}")
+    println(f"got {got}")
 }

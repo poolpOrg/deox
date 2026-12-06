@@ -47,7 +47,7 @@
   '("fn" "let" "const" "pub"
     "if" "else" "for" "while" "loop" "match" "return" "break" "continue"
     "select" "chan" "onexit" "onerror" "unsafe" "asm" "extern"
-    "own" "ref" "mut" "weak" "discard" "or" "as")
+    "own" "ref" "mut" "weak" "discard" "or" "as" "in" "with" "where")
   "The reserved words, less the three constants.
 The words that open a declaration (type, struct, enum, interface,
 import) are names anywhere else and are matched where they stand.")
@@ -115,11 +115,8 @@ A comment that opens its line with exactly three slashes is a doc comment."
        (1 font-lock-keyword-face) (2 font-lock-type-face))
       (,(concat "^\\s-*\\(import\\)\\s-+\\(?:" ident "\\s-+\\)?\"") 1 font-lock-keyword-face)
       ;; The contextual words, each where the grammar takes it as a keyword.
-      (,(concat "^\\s-*\\(with\\)\\s-+" ident "\\s-*=[^=]") 1 font-lock-keyword-face)
-      ("\\_<for\\_>[^\n]*?\\_<\\(in\\)\\_>" 1 font-lock-keyword-face)
       ("^\\s-*\\(link\\)\\s-+\"" 1 font-lock-keyword-face)
       ("->\\s-*\\(borrow\\)\\_>" 1 font-lock-keyword-face)
-      ("\\_<\\(where\\)\\s-+[A-Z][A-Za-z0-9_.]*\\s-*\\(?::\\|==\\)" 1 font-lock-keyword-face)
       (,(concat "[]A-Za-z0-9_)]\\s-+\\(from\\)\\s-+" ident "\\s-*\\(?:{\\|$\\|where\\_>\\)")
        1 font-lock-keyword-face)
       (,(regexp-opt deox-keywords 'symbols) . font-lock-keyword-face)

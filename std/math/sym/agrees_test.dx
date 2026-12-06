@@ -23,7 +23,7 @@ import "strings"
         }
         if why != "" {
             bad += 1
-            if bad <= 20 { print(f"{f[0]}: {why}; SymPy's {f[1]}") }
+            if bad <= 20 { println(f"{f[0]}: {why}; SymPy's {f[1]}") }
         }
     }
     assert(bad == 0, f"{bad} of {sym_cases.len()} cases differ from SymPy's")

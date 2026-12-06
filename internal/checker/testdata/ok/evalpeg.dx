@@ -64,7 +64,7 @@ fn main() {
     for input in ["1 + 22 - 3", "7!", "4 +", "", "10 - 2 - 2 + 1 !"] {
         let a = show(sums, input)
         let b = show(run, input)
-        print(if a == b { a } else { f"differ: {a} / {b}" })
+        println(if a == b { a } else { f"differ: {a} / {b}" })
     }
-    print(f"{sums.rule_names().len()} rules")
+    println(f"{sums.rule_names().len()} rules")
 }

@@ -151,7 +151,7 @@ fn op(name: string, k: Keys, check: bool) -> string {
         return mldsa.generate65().public_key().bytes()
     }
     if name == "mldsa65sign" {
-        if check { return k.dsig.copy() }
+        if check { return k.dsig }
         return k.sk.sign(k.msg, "") or panic("mldsa sign")
     }
     return if k.pk.verify(k.msg, k.dsig, "") { "\x01" } else { "\x00" }
@@ -167,7 +167,7 @@ fn timed(budget: int, name: string, n: int, k: Keys, data: string) {
     let ns = time.now() - t0
     let per = if n == 0 { 1 } else { n }
     let rate = (iters * per) as f64 * 1000000000.0 / ns as f64
-    print(f"{name} {n} {rate as int}")
+    println(f"{name} {n} {rate as int}")
 }
 
 fn main() {
@@ -182,7 +182,7 @@ fn main() {
             let data = bytes(n, 7, 1)
             if mode == "check" {
                 // The digest of what was computed.
-                print(f"{name} {n} {hex.encode(sha256.sum(once(name, k, data)))}")
+                println(f"{name} {n} {hex.encode(sha256.sum(once(name, k, data)))}")
                 continue
             }
             timed(budget, name, n, k, data)
@@ -191,7 +191,7 @@ fn main() {
     for name in ops {
         if only != "" && name != only { continue }
         if mode == "check" {
-            print(f"{name} 0 {hex.encode(sha256.sum(op(name, k, true)))}")
+            println(f"{name} 0 {hex.encode(sha256.sum(op(name, k, true)))}")
             continue
         }
         timed(budget, name, 0, k, "")

@@ -48,13 +48,13 @@ fn times(cost: int, base: int) -> int {
 
 fn main() {
     let plain = parse("plain.json")
-    print(f"keys colliding under the old hash: {times(parse("hostile.json"), plain)}")
-    print(f"keys colliding under FNV-1a: {times(parse("hostile2.json"), plain)}")
+    println(f"keys colliding under the old hash: {times(parse("hostile.json"), plain)}")
+    println(f"keys colliding under FNV-1a: {times(parse("hostile2.json"), plain)}")
     let n = 60000
     let base = fill(n, 0, 1)
     for shift in [8, 16, 24, 32, 40] {
-        print(f"multiples of 2^{shift}: {times(fill(n, shift, 1), base)}")
+        println(f"multiples of 2^{shift}: {times(fill(n, shift, 1), base)}")
     }
-    print(f"multiples of 0x10001: {times(fill(n, 0, 65537), base)}")
-    print(f"multiples of 2^32 + 1: {times(fill(n, 0, 4294967297), base)}")
+    println(f"multiples of 0x10001: {times(fill(n, 0, 65537), base)}")
+    println(f"multiples of 2^32 + 1: {times(fill(n, 0, 4294967297), base)}")
 }

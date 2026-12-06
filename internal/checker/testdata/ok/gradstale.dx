@@ -10,7 +10,7 @@ fn main() -> Result[(), Error] {
     let x = g.input(tensor.full[f64]([2], 3.0))
     let loss = g.sum(g.mul(w, x))
     g.backward(loss)?
-    print(f"{g.grad(w)}")
+    println(f"{g.grad(w)}")
     g.rewind(start)
     let _ = g.mul(w, x)
     return Ok(())

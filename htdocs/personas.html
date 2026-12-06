@@ -111,8 +111,8 @@
   <h3 class="ph">Today</h3>
   <ul class="claims">
 <li class="claim" id="system-cleanup-you-can-see"><h4>Cleanup you can see.</h4><p>A value is destroyed when its scope ends, and <code>onexit</code> and <code>onerror</code> run on the way out. No collector decides when.</p><pre class="code" data-lang="dx" data-from="examples/errors.dx">fn report(name: string, text: string) -&gt; string! {
-    onexit print(f&quot;  {name}: done&quot;)
-    onerror print(f&quot;  {name}: giving up&quot;)
+    onexit println(f&quot;  {name}: done&quot;)
+    onerror println(f&quot;  {name}: giving up&quot;)
     let cfg = load(text).wrap(f&quot;loading {name}&quot;)?
     // or with a value: the default.
     let retries = cfg.retries or 3
@@ -174,7 +174,7 @@ let CRC = crc_table()</pre><p class="src">Source: <a href="docs/consteval.html">
     let done = chan string(jobs.len())
     let g = task.group()
     for j in jobs {
-        let (c, name, d) = (ctx.copy(), j.copy(), done.copy())
+        let (c, name, d) = (ctx.copy(), j, done)
         g.start(fn() { job(c, name, d) })
     }
     for _ in 0..jobs.len() {
@@ -196,7 +196,7 @@ g.start(fn() { hits.n += 1 })</pre><p class="out-label">deox check says:</p><pre
     let mut sizes = [task.Handle[int]][]
     with s = task.scope() {
         for u in urls {
-            let url = u.copy()
+            let url = u
             sizes.push(s.start(fn() { return fetch(url) }))
         }
         s.wait()?
@@ -621,7 +621,7 @@ const _ = peg.check[Num](adder, &quot;Num&quot;)</pre><p class="src">Source: <a 
     args.push(&quot;HEAD&quot;)
     let out = process.run(&quot;git&quot;, args)?  // no shell: each argument is one argument
     if out.status != 0 { eprint(out.stderr) }
-    return Ok(out.stdout.copy())
+    return Ok(out.stdout)
 }</pre><p class="src">Source: <a href="std/os.process.html">std/os/process</a></p></li>
 <li class="claim" id="sysadmin-pipelines-fail-errors"><h4>Pipelines that fail as errors.</h4><p><code>process.pipeline</code> runs commands at once, each one's output the next one's input, and each stream can go to a file, be appended, inherited, discarded or joined to standard output. The first stage that fails is the error, with its status and the last line it wrote to standard error; a stage that SIGPIPE ended has not failed, as under <code>pipefail</code>.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/sysadmin.dx">// journalctl -u app | grep -c ERROR &gt; count.txt, with no shell: a stage
 // that fails is the error, its status and its last line of stderr.

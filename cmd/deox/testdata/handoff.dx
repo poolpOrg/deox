@@ -135,7 +135,7 @@ fn stress(rounds: int) {
         tasks.start(fn() { sink(c, t4, d4) })
     }
     done.wait()
-    print(f"sum {total.load()}")
+    println(f"sum {total.load()}")
 }
 
 fn main() {
@@ -143,5 +143,5 @@ fn main() {
         stress(strings.parse_int(os.args().get(2) or "") or 125000)
         return
     }
-    print(f"send {by_send()} spawn {by_start()} wait_group {by_wait_group()}")
+    println(f"send {by_send()} spawn {by_start()} wait_group {by_wait_group()}")
 }

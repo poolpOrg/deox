@@ -400,13 +400,13 @@ fn selftest() -> ()! {
     clients.push(carol)
     clients.sort(fn(a, b) => a.name < b.name)
     for c in clients {
-        print(f"== {c.name}")
-        for line in c.got { print(f"  {line}") }
+        println(f"== {c.name}")
+        for line in c.got { println(f"  {line}") }
     }
     let mut queued = 0
     while let Some(_) = <-mute { queued += 1 }
-    print(f"slow member: {queued} lines queued, then dropped: {mute_ctx.is_done()}")
-    print("after shutdown: every task stopped")
+    println(f"slow member: {queued} lines queued, then dropped: {mute_ctx.is_done()}")
+    println("after shutdown: every task stopped")
     return Ok
 }
 
@@ -420,13 +420,13 @@ fn main() -> ()! {
     }
     let ctx = context.with_cancel(context.background())
     let l = net.listen(f"127.0.0.1:{args.get(2) or "0"}")?
-    print(f"chat: serving on {l.addr()}")
+    println(f"chat: serving on {l.addr()}")
     let tasks = task.group()
     let (_, wg) = start(tasks, l, ctx)
     let interrupt = os.notify(os.Signal.Interrupt)
     discard <-interrupt
     ctx.cancel()
     wg.wait()
-    print("chat: stopped")
+    println("chat: stopped")
     return Ok
 }

@@ -118,7 +118,7 @@ fn sender(c: own chan int) {
 
 fn receiver(c: own chan int) {
     let v = <-c or 0
-    print(f"{v}")
+    println(f"{v}")
 }
 
 fn sleeper() {
@@ -127,8 +127,8 @@ fn sleeper() {
 
 fn chooser(a: own chan int, b: own chan int) {
     select {
-        v = <-a => print(f"a {v or 0}")
-        v = <-b => print(f"b {v or 0}")
+        v = <-a => println(f"a {v or 0}")
+        v = <-b => println(f"b {v or 0}")
     }
 }
 
@@ -152,11 +152,11 @@ fn tasks() -> task.Group {
     g.start(fn() { chooser(ca.copy(), cb.copy()) })
     g.start(fn() {
         let held = <-quiet or 0
-        print(f"{held}")
+        println(f"{held}")
     })
     let first = <-full or 0
     time.sleep(20000000 as time.Duration)
-    print(f"first {first}")  // stop: tasks
+    println(f"first {first}")  // stop: tasks
     return g
 }
 
@@ -165,9 +165,9 @@ fn main() {
     let r = parse("abc", 200)
     let d = describe(Dog{ age: 3 })
     let g = tasks()
-    print(f"{n} {d}")
+    println(f"{n} {d}")
     match r {
-        Ok(v)  => print(f"{v}")
+        Ok(v)  => println(f"{v}")
         Err(e) => panic(e)
     }
 }

@@ -68,7 +68,7 @@ fn tokenize(src: string) -> List[string] {
 
 fn parse(a: arena.Arena, tokens: List[string], pos: mut int) -> borrow Value {
     let tok = match tokens.get(pos) {
-        Some(t) => t.copy()
+        Some(t) => t
         None    => return a.make(Fail("unexpected end of input"))
     }
     pos += 1
@@ -110,7 +110,7 @@ fn lookup(env: borrow Env, name: string) -> Option[borrow Value] {
 }
 
 fn define(a: arena.Arena, env: borrow Env, name: string, v: borrow Value) {
-    env.vars = Some(a.make(Binding{ name: name.copy(), value: v, next: env.vars }))
+    env.vars = Some(a.make(Binding{ name: name, value: v, next: env.vars }))
 }
 
 fn child_env(a: arena.Arena, parent: borrow Env) -> borrow Env {
@@ -119,7 +119,7 @@ fn child_env(a: arena.Arena, parent: borrow Env) -> borrow Env {
 
 // ---- evaluation
 
-fn fail(a: arena.Arena, msg: own string) -> borrow Value => a.make(Fail(msg))
+fn fail(a: arena.Arena, msg: string) -> borrow Value => a.make(Fail(msg))
 
 fn nth(v: borrow Value, n: int) -> Option[borrow Value] {
     let mut at = v
@@ -308,7 +308,7 @@ fn eval(a: arena.Arena, expr: borrow Value, env: borrow Env) -> borrow Value {
 fn global_env(a: arena.Arena) -> borrow Env {
     let env = a.make(Env{ vars: None, parent: None })
     for name in ["+", "-", "*", "<", "=", "car", "cdr", "cons", "list", "null?"] {
-        define(a, env, name, a.make(Builtin(name.copy())))
+        define(a, env, name, a.make(Builtin(name)))
     }
     return env
 }
@@ -339,5 +339,5 @@ fn main() {
         f"(define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2))))) (fib {n})",
         f"(define (range a b) (if (< a b) (cons a (range (+ a 1) b)) (quote ()))) (define (map f xs) (if (null? xs) (quote ()) (cons (f (car xs)) (map f (cdr xs))))) (define (sum xs) (if (null? xs) 0 (+ (car xs) (sum (cdr xs))))) (sum (map (lambda (x) (* x x)) (range 0 {n * 100})))",
     ]
-    for p in programs { print(run(p)) }
+    for p in programs { println(run(p)) }
 }

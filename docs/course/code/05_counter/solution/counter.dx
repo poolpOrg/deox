@@ -1,0 +1,14 @@
+/// A counter, as a doorman holds: it counts up, and can be set back.
+struct Counter {
+    count: int
+}
+
+/// click adds one to the count.
+fn (c: mut Counter) click() => c.count += 1
+
+/// reset sets the count back to zero, and returns what it was.
+fn (c: mut Counter) reset() -> int {
+    let was = c.count
+    c.count = 0
+    return was
+}

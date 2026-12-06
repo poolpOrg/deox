@@ -107,6 +107,7 @@ pub enum Kind {
     OrKw
     In
     Where
+    As
     True
     False
     Nil
@@ -218,6 +219,7 @@ pub fn (k: Kind) name() -> string {
         OrKw      => "or"
         In        => "in"
         Where     => "where"
+        As        => "as"
         True      => "true"
         False     => "false"
         Nil       => "nil"
@@ -254,11 +256,11 @@ pub fn (k: Kind) precedence() -> int {
     }
 }
 
-/// The keyword spelled word, or Ident. The contextual words (with,
-/// from, in, link, borrow, default, where, and the declaration words
-/// type, struct, enum, interface, import, unit, const) are identifiers
-/// here, as internal/token has them: the parser knows them where the
-/// grammar wants them.
+/// The keyword spelled word, or Ident. The contextual words (from,
+/// link, borrow, default, and the declaration words type, struct, enum,
+/// interface, import, unit, const) are identifiers here, as
+/// internal/token has them: the parser knows them where the grammar
+/// wants them. with, in, where and as are reserved (#901).
 pub fn lookup(word: string) -> Kind {
     return match word {
         "fn"       => Fn
@@ -276,6 +278,7 @@ pub fn lookup(word: string) -> Kind {
         "continue" => Continue
         "select"   => Select
         "chan"     => Chan
+        "with"     => With
         "onexit"   => Onexit
         "onerror"  => Onerror
         "unsafe"   => Unsafe
@@ -287,6 +290,9 @@ pub fn lookup(word: string) -> Kind {
         "weak"     => Weak
         "discard"  => Discard
         "or"       => OrKw
+        "in"       => In
+        "where"    => Where
+        "as"       => As
         "true"     => True
         "false"    => False
         "nil"      => Nil

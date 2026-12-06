@@ -77,7 +77,7 @@ fn main() -> Result[(), Error] {
     let ctx = context.with_timeout(context.background(), time.seconds(5))
     let beats = chan int()
     let g = task.group()
-    let (mine, out) = (ctx.copy(), beats.copy())
+    let (mine, out) = (ctx.copy(), beats)
     g.start(fn() { heartbeat(mine, out) })
     let mut seen = 0
     while let Some(n) = <-beats {

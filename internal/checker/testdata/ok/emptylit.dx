@@ -27,9 +27,9 @@ fn main() {
     let mut v: [0]int = [0]int{}
     v = []
     let h = Holder{ none: [], n: 2 }
-    print(f"{e.len()} {v.len()} {total(e)} {total([])} {total([1, 2])} {h.none.len()} {h.n}")
-    print(f"[{join([], ", ")}] [{join(["a", "b"], ", ")}] {count[u8]([])} {empty().len()}")
+    println(f"{e.len()} {v.len()} {total(e)} {total([])} {total([1, 2])} {h.none.len()} {h.n}")
+    println(f"[{join([], ", ")}] [{join(["a", "b"], ", ")}] {count[u8]([])} {empty().len()}")
     let pick: [0]int = if h.n > 5 { e } else { [] }
-    print(f"{pick.len()}")
-    for x in e { print(f"{x}") }
+    println(f"{pick.len()}")
+    for x in e { println(f"{x}") }
 }

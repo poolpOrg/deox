@@ -528,7 +528,7 @@ contextual keywords are names elsewhere
 
 struct Token { type: Kind, link: int, default: int }
 fn (t: Token) type() -> Kind { return t.type }
-fn parse(type: Kind, import: string, from: int, where: int) {
+fn parse(type: Kind, import: string, from: int, link: int) {
     let struct = type
     let enum = with + in
     interface(struct, enum, borrow)

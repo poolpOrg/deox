@@ -59,7 +59,7 @@ fn cases() -> List[Case] {
                 None    => panic(f"numpy.txt: a value of {f[i]}")
             }
         }
-        out[last].arrays.push(Named{ name: f[0].copy(), shape: shape_of(f[1]), vals: vals })
+        out[last].arrays.push(Named{ name: f[0], shape: shape_of(f[1]), vals: vals })
     }
     return out
 }
@@ -133,13 +133,13 @@ fn is_numpys(what: string, got: Tensor[f64], want: Tensor[f64]) {
         let b = c.get("b")
         if !same_shape(a.shape(), c.get("add").shape()) { continue }
         let what = f"{shape_string(c.a[..])} and {shape_string(c.b[..])}"
-        let mut x = a.copy()
+        let mut x = a
         x.add_from(b)
         is_numpys(f"{what}: add_from", x, c.get("add"))
-        let mut y = a.copy()
+        let mut y = a
         y.sub_from(b)
         is_numpys(f"{what}: sub_from", y, c.get("sub"))
-        let mut z = a.copy()
+        let mut z = a
         z.mul_from(b)
         is_numpys(f"{what}: mul_from", z, c.get("mul"))
     }

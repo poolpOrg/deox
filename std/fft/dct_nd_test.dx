@@ -55,7 +55,7 @@ fn along_axes(func: string, x: tensor.Tensor[f64], axes: []int, kind: Kind, norm
         cases += 1
     }
     assert(cases == 12, f"{cases} tensors in testdata/dct.txt")
-    print(f"dct tensors: {cases}, worst {worst}")
+    println(f"dct tensors: {cases}, worst {worst}")
 }
 
 // Every line of every axis of a few shapes, for every type, the sine
@@ -119,5 +119,5 @@ fn along_axes(func: string, x: tensor.Tensor[f64], axes: []int, kind: Kind, norm
         }
     }
     assert(worst <= 24.0, f"a tensor round trip off by {worst}")
-    print(f"dct tensor round trips: worst {worst}")
+    println(f"dct tensor round trips: worst {worst}")
 }

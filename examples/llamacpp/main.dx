@@ -158,7 +158,7 @@ fn generate(path: string, prompt: string, count: int) -> Result[(), string] {
     let model = load(path)?
     let mut toks = tokenize(model, prompt)?
     let ctx = context(model, 256)?
-    print(f"prompt: {ids(toks[..])}")
+    println(f"prompt: {ids(toks[..])}")
     let mut logits = decode(ctx, model, &toks)?
     let mut made = [i32][]
     let mut text = ""
@@ -173,8 +173,8 @@ fn generate(path: string, prompt: string, count: int) -> Result[(), string] {
         one.push(next)
         logits = decode(ctx, model, &one)?
     }
-    print(f"tokens: {ids(made[..])}")
-    print(f"text: {escaped(text)}")
+    println(f"tokens: {ids(made[..])}")
+    println(f"text: {escaped(text)}")
     return Ok(())
 }
 

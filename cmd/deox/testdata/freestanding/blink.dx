@@ -71,15 +71,15 @@ fn main() {
     let mut on = false
     for _ in 0..3 {
         on = !on
-        print(f"blink {on}")
+        println(f"blink {on}")
     }
     unmask()
     let after = masked()
     if was { mask() }
-    print(f"masked {during} {after}")
+    println(f"masked {during} {after}")
     let mut level: u8 = 254
     for _ in 0..3 {
         level += 1
     }
-    print(f"never {level == 0}")
+    println(f"never {level == 0}")
 }

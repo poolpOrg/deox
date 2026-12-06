@@ -208,7 +208,7 @@ fn run_task(dir: string, t: Task, shared: sync.Mutex[Shared], done: chan Report)
             return Ok
         })
         while let Some(line) = out.read_line() or None {
-            print(f"  {t.name} | {line}")
+            println(f"  {t.name} | {line}")
         }
         s.wait() or panic("mk: draining standard error failed")
     }
@@ -407,30 +407,30 @@ fn selftest() -> Result[(), MkError] {
     let dir = path.join(os.temp_dir(), f"deox-mk-{os.pid()}")
     os.remove_all(dir)?
     write_project(dir, false)?
-    print("== run 1: everything")
+    println("== run 1: everything")
     let first = mk(dir, [string][])?
-    for r in first { print(describe(r, false)) }
-    print(summary(first))
-    print("== run 2: the same project")
+    for r in first { println(describe(r, false)) }
+    println(summary(first))
+    println("== run 2: the same project")
     let second = mk(dir, [string][])?
-    for r in second { print(describe(r, false)) }
-    print(summary(second))
-    print("== run 3: only report, after the seed changed")
+    for r in second { println(describe(r, false)) }
+    println(summary(second))
+    println("== run 3: only report, after the seed changed")
     os.write_file(path.join(dir, "seed.txt"), "other data!\n")?
     let mut only = [string][]
     only.push("report")
     let third = mk(dir, only)?
-    for r in third { print(describe(r, false)) }
-    print(summary(third))
-    print("== run 4: interrupted")
+    for r in third { println(describe(r, false)) }
+    println(summary(third))
+    println("== run 4: interrupted")
     let slow_dir = path.join(dir, "slow")
     write_project(slow_dir, true)?
     let killer = task.group()
     killer.start(fn() { interrupt_soon() })
     let fourth = mk(slow_dir, [string][])?
     killer.wait()
-    for r in fourth { print(describe(r, false)) }
-    print(summary(fourth))
+    for r in fourth { println(describe(r, false)) }
+    println(summary(fourth))
     os.remove_all(dir)?
     return Ok
 }
@@ -446,7 +446,7 @@ fn main() -> ()! {
     let reports = mk(os.cwd(), names)?
     let mut failed = false
     for r in reports {
-        print(describe(r, true))
+        println(describe(r, true))
         match r.outcome {
             Ran(_)   => { }
             UpToDate => { }

@@ -82,18 +82,18 @@ fn show_squares(xs: List[u64]) -> string {
 }
 
 fn main() {
-    print(greeting)
-    print(f"hello {words().len()} {words()[2]} {'x'} {true}")
+    println(greeting)
+    println(f"hello {words().len()} {words()[2]} {'x'} {true}")
     let mut all = ""
     for w in ws { all = all + w }
-    print(all)
-    print(show_entries(entries))
-    print(show_entries(table()))
-    print(show_squares(sq))
-    print(show_squares(squares(6)))
+    println(all)
+    println(show_entries(entries))
+    println(show_entries(table()))
+    println(show_squares(sq))
+    println(show_squares(squares(6)))
     // A copy of a frozen list is a list of its own, which grows.
     let mut mine = ws.copy()
     mine.push("more")
-    print(f"{mine.len()} {ws.len()} {mine[6]}")
-    print(f"{pair.a} {pair.b} {boxed().b}")
+    println(f"{mine.len()} {ws.len()} {mine[6]}")
+    println(f"{pair.a} {pair.b} {boxed().b}")
 }

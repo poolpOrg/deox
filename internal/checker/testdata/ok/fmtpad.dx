@@ -7,5 +7,5 @@ fn (i: Id) format() -> string => f"#{i.n}"
 
 fn main() {
     let id = Id{ n: 7 }
-    print(f"[{id:6}] [{id:-6}]")
+    println(f"[{id:6}] [{id:-6}]")
 }
