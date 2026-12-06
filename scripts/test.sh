@@ -277,8 +277,9 @@ job_fast() {
 	"2 4") run_tests fast-2 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_effects" ;;
 	"3 4") run_tests fast-3 "$skips_fast" ./internal/testrun -timeout 25m -skip "$std_tests|$std_effects|$ct_msan" ;;
 	"4 4")
+		pkgs=$(echo "$pkgs" | grep -v '/internal/testrun$')
 		# shellcheck disable=SC2086 # one word per package
-		run_tests fast-4 "$skips_fast" $(echo "$pkgs" | grep -v '/internal/testrun$') -timeout 25m -skip "$std_tests|$std_effects|$ct_msan"
+		run_tests fast-4 "$skips_fast" $pkgs -timeout 25m -skip "$std_tests|$std_effects|$ct_msan"
 		;;
 	*)
 		echo "the fast job has three or four shards, not SHARD=$SHARD" >&2
