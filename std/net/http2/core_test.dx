@@ -60,9 +60,9 @@ fn data(id: u32, body: string, end: bool) -> string {
 fn said(r: mut Rig) -> string {
     let wire = r.c.take_output()
     let mut parts = [string][]
-    let mut at: size = 0
+    let mut at: int = 0
     while at + 9 <= wire.len() {
-        let n = wire[at] as size << 16 | wire[at + 1] as size << 8 | wire[at + 2] as size
+        let n = wire[at] as int << 16 | wire[at + 1] as int << 8 | wire[at + 2] as int
         let kind = wire[at + 3]
         let flags = wire[at + 4]
         let id = binary.u32_be(wire, at + 5)
@@ -83,7 +83,7 @@ fn said(r: mut Rig) -> string {
                 parts.push("SETTINGS+ACK")
             } else {
                 let mut shown = [string][]
-                let mut k: size = 0
+                let mut k: int = 0
                 while k < n {
                     shown.push(f"{binary.u16_be(payload, k)}={binary.u32_be(payload, k + 2)}")
                     k += 6
@@ -395,12 +395,12 @@ fn with_trailers(status: int, body: string, pairs: string) -> http.Response {
     r.c.feed(frame(frame_ping, 0, 0, "12345678"))
     assert(said(&r) == "PONG", "a ping")
     r.c.feed(post(&r, 5, "600000"))
-    let mut given: size = 0
+    let mut given: int = 0
     for _ in 0..600 {
         r.c.feed(data(5, strings.repeat("u", 1000), false))
         let w = said(&r)
         for part in strings.split(w, "|") {
-            if strings.starts_with(part, "WINDOW(5,") { given += (strings.parse_int(part[9..part.len() - 1]) or 0) as size }
+            if strings.starts_with(part, "WINDOW(5,") { given += (strings.parse_int(part[9..part.len() - 1]) or 0) as int }
         }
     }
     assert(given > 500000, f"the window of a body that nobody reads yet was given back: {given}")

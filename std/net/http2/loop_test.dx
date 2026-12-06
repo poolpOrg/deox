@@ -22,7 +22,7 @@ fn (s: Site) handle(req: http.Request) -> http.Response {
         r.headers.set("X-Seen", req.headers.get("Host") or "-")
         return r
     }
-    if strings.starts_with(p, "/bytes/") { return http.response(200, strings.repeat("b", (strings.parse_int(p[7..]) or 0) as size)) }
+    if strings.starts_with(p, "/bytes/") { return http.response(200, strings.repeat("b", (strings.parse_int(p[7..]) or 0) as int)) }
     if p == "/gate" {
         s.arrived <- 1
         discard <-s.release
@@ -244,7 +244,7 @@ fn serve_h1(l: own net.Listener, site: own Site) {
 // Sends n requests of its own over the shared connection.
 fn hammer(cc: own ClientConn, base: own string, who: int, n: int, wg: own sync.WaitGroup, bad: own sync.AtomicInt) {
     for i in 0..n {
-        let body = f"{who}-{i}-" + strings.repeat("z", ((who * 37 + i * 101) % 3000) as size)
+        let body = f"{who}-{i}-" + strings.repeat("z", ((who * 37 + i * 101) % 3000) as int)
         match fetch(cc, "POST", base + "/echo", body) {
             Ok(resp) => {
                 if resp.body != "POST HTTP/2 - [" + body + "]" { discard bad.add(1) }

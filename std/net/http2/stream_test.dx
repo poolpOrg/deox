@@ -233,7 +233,7 @@ fn (t: Trailed) handle(req: http.Request) -> http.Response {
 
 // Opens path, reads n bytes, and drops the body, which resets the
 // stream.
-fn read_then_drop(cc: ClientConn, base: string, path: string, n: size) -> ()! {
+fn read_then_drop(cc: ClientConn, base: string, path: string, n: int) -> ()! {
     let (_, body) = cc.open(req_for(base, path), chan ()(1))?
     let mut b = body
     discard b.next(n)?

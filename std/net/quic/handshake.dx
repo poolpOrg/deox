@@ -47,7 +47,7 @@ pub enum Level {
     Application
 }
 
-fn level_index(l: Level) -> size {
+fn level_index(l: Level) -> int {
     return match l {
         Initial     => 0
         Handshake   => 1
@@ -132,7 +132,7 @@ let hrr_random = "\xcf\x21\xad\x74\xe5\x9a\x61\x11\xbe\x1d\x8c\x02\x1e\x65\xb8\x
 
 // The longest handshake message buffered, past which the peer is
 // closed with CRYPTO_BUFFER_EXCEEDED: a certificate chain fits.
-let max_message: size = 65536
+let max_message: int = 65536
 
 // The hash of the suite over data.
 fn digest(suite: Suite, data: string) -> string {
@@ -156,7 +156,7 @@ fn mac(suite: Suite, key: string, msg: string) -> string {
     }
 }
 
-fn zeros_of(n: size) -> string {
+fn zeros_of(n: int) -> string {
     let mut sb = ""
     for _ in 0..n { sb.push_byte(0) }
     return sb
@@ -208,7 +208,7 @@ fn finished_data(suite: Suite, base: string, transcript: string) -> string {
 // What a CertificateVerify signs (RFC 8446 §4.4.3).
 fn signed_content(suite: Suite, server: bool, transcript: string) -> string {
     let mut sb = ""
-    for _ in 0..(64 as size) { sb.push_byte(0x20) }
+    for _ in 0..(64 as int) { sb.push_byte(0x20) }
     sb.push(if server { "TLS 1.3, server CertificateVerify" } else { "TLS 1.3, client CertificateVerify" })
     sb.push_byte(0)
     sb.push(digest(suite, transcript))
@@ -255,7 +255,7 @@ fn put_message(sb: mut string, kind: u8, body: string) {
     sb.push(body)
 }
 
-fn put_u24(sb: mut string, n: size) {
+fn put_u24(sb: mut string, n: int) {
     sb.push_byte(u8.truncate(n >> 16))
     sb.push_byte(u8.truncate(n >> 8))
     sb.push_byte(u8.truncate(n))
@@ -280,18 +280,18 @@ fn put_ext(sb: mut string, kind: u16, body: string) {
 // decode_error.
 struct Reader {
     buf: string
-    at: size
+    at: int
 }
 
 fn reader(buf: string) -> Reader {
     return Reader{ buf: buf.copy(), at: 0 }
 }
 
-fn (r: Reader) left() -> size {
+fn (r: Reader) left() -> int {
     return r.buf.len() - r.at
 }
 
-fn (r: mut Reader) bytes(n: size, what: string) -> string! {
+fn (r: mut Reader) bytes(n: int, what: string) -> string! {
     if n > r.left() { return Err(alert(decode_error, f"it ends inside {what}")) }
     let s = r.buf[r.at..r.at + n].copy()
     r.at += n
@@ -312,20 +312,20 @@ fn (r: mut Reader) u16(what: string) -> u16! {
     return Ok(v)
 }
 
-fn (r: mut Reader) u24(what: string) -> size! {
+fn (r: mut Reader) u24(what: string) -> int! {
     if r.left() < 3 { return Err(alert(decode_error, f"it ends inside {what}")) }
-    let v = (r.buf[r.at] as size << 16) | (r.buf[r.at + 1] as size << 8) | r.buf[r.at + 2] as size
+    let v = (r.buf[r.at] as int << 16) | (r.buf[r.at + 1] as int << 8) | r.buf[r.at + 2] as int
     r.at += 3
     return Ok(v)
 }
 
 fn (r: mut Reader) vec8(what: string) -> string! {
-    let n = r.u8(what)? as size
+    let n = r.u8(what)? as int
     return r.bytes(n, what)
 }
 
 fn (r: mut Reader) vec16(what: string) -> string! {
-    let n = r.u16(what)? as size
+    let n = r.u16(what)? as int
     return r.bytes(n, what)
 }
 
@@ -375,7 +375,7 @@ fn read_u16s(block: string, what: string) -> List[u16]! {
     r.done(what)?
     if body.len() % 2 != 0 { return Err(alert(decode_error, f"{what} of an odd length")) }
     let mut out = [u16][]
-    let mut i: size = 0
+    let mut i: int = 0
     while i < body.len() {
         out.push(binary.u16_be(body, i))
         i += 2
@@ -426,7 +426,7 @@ fn read_client_hello(body: string) -> Hello! {
     let suite_block = r.vec16("the cipher suites")?
     if suite_block.len() % 2 != 0 { return Err(alert(decode_error, "cipher suites of an odd length")) }
     let mut ss = [u16][]
-    let mut i: size = 0
+    let mut i: int = 0
     while i < suite_block.len() {
         ss.push(binary.u16_be(suite_block, i))
         i += 2
@@ -530,7 +530,7 @@ pub struct Handshake {
     expect: Expect
     failed: Error?
     events: List[Event]
-    next_event: size
+    next_event: int
     // What the peer sent at each level, not yet a whole message.
     inbound: List[string]
     transcript: string
@@ -562,7 +562,7 @@ pub struct Handshake {
 
 fn handshake(is_client: bool, params: Params) -> Handshake {
     let mut inbound = [string][]
-    for _ in 0..(3 as size) { inbound.push("") }
+    for _ in 0..(3 as int) { inbound.push("") }
     return Handshake{
         is_client: is_client,
         expect: if is_client { Expect.ServerHello } else { Expect.ClientHello },
@@ -794,9 +794,9 @@ fn (h: mut Handshake) process(level: Level, data: string) -> ()! {
     let mut buf = h.inbound.remove(i)
     buf = buf + data
     h.inbound.insert(i, "")
-    let mut at: size = 0
+    let mut at: int = 0
     while buf.len() - at >= 4 {
-        let n = (buf[at + 1] as size << 16) | (buf[at + 2] as size << 8) | buf[at + 3] as size
+        let n = (buf[at + 1] as int << 16) | (buf[at + 2] as int << 8) | buf[at + 3] as int
         if n > max_message { return Err(fail(crypto_buffer_exceeded, 0, f"a handshake message of {n} bytes")) }
         if buf.len() - at < 4 + n { break }
         if level_index(h.expected_level()) != i {
@@ -892,7 +892,7 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> ()! {
     let vlist = vr.vec8("the versions")?
     vr.done("the versions")?
     let mut has13 = false
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 1 < vlist.len() {
         if binary.u16_be(vlist, i) == tls13 { has13 = true }
         i += 2

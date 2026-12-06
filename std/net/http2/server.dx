@@ -297,7 +297,7 @@ fn (cfg: Server) serve_with[S: http.Stream, D: Dispatch](stream: own S, d: D, w:
     // How many handlers run; whether the Watch is over, by a deadline
     // or the server's stop, after which it keeps no deadline; and
     // whether the task that keeps time from then on has been started.
-    let mut running: size = 0
+    let mut running: int = 0
     let mut winding_down = false
     let mut ticking = false
     loop {
@@ -479,7 +479,7 @@ struct Replay[S: http.Stream] {
     inner: S
 }
 
-fn (r: mut Replay[S]) read(max: size) -> Result[string, io.Error] {
+fn (r: mut Replay[S]) read(max: int) -> Result[string, io.Error] {
     if max == 0 { return Ok("") }
     if r.first.len() > 0 {
         let n = if max < r.first.len() { max } else { r.first.len() }

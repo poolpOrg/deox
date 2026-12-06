@@ -193,7 +193,7 @@ fn quic_reset(why: string) -> u64? {
 fn status_of(s: string) -> int {
     if s.len() != 3 { return -1 }
     let mut n = 0
-    for i in 0..(3 as size) {
+    for i in 0..(3 as int) {
         if s[i] < '0' || s[i] > '9' { return -1 }
         n = n * 10 + (s[i] - '0') as int
     }
