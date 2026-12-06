@@ -80,10 +80,10 @@ fn constant(n: int, s: Side) -> string {
 }
 
 fn main() {
-    print(f"{step(Ok(Step.Done))} {step(Ok(Step.Full))} {step(Ok(Step.NeedInput))} {step(Err("x"))}")
-    print(f"{pair(Side.A, Mark.X)} {pair(Side.A, Mark.Y)} {pair(Side.B, Mark.X)} {pair(Side.B, Mark.Y)}")
-    print(f"{cell(Cell{ on: true, side: Side.A })} {cell(Cell{ on: true, side: Side.B })} {cell(Cell{ on: false, side: Side.A })}")
-    print(f"{both(true, Some(true))} {both(true, Some(false))} {both(false, Some(true))} {both(true, None)} {both(false, None)}")
-    print(f"{deep(Some(Ok((Side.A, true))))} {deep(Some(Ok((Side.A, false))))} {deep(Some(Ok((Side.B, true))))} {deep(Some(Err(0)))} {deep(Some(Err(7)))} {deep(None)}")
-    print(f"{constant(0, Side.A)} {constant(1, Side.B)} {constant(5, Side.A)} {constant(0, Side.B)}")
+    println(f"{step(Ok(Step.Done))} {step(Ok(Step.Full))} {step(Ok(Step.NeedInput))} {step(Err("x"))}")
+    println(f"{pair(Side.A, Mark.X)} {pair(Side.A, Mark.Y)} {pair(Side.B, Mark.X)} {pair(Side.B, Mark.Y)}")
+    println(f"{cell(Cell{ on: true, side: Side.A })} {cell(Cell{ on: true, side: Side.B })} {cell(Cell{ on: false, side: Side.A })}")
+    println(f"{both(true, Some(true))} {both(true, Some(false))} {both(false, Some(true))} {both(true, None)} {both(false, None)}")
+    println(f"{deep(Some(Ok((Side.A, true))))} {deep(Some(Ok((Side.A, false))))} {deep(Some(Ok((Side.B, true))))} {deep(Some(Err(0)))} {deep(Some(Err(7)))} {deep(None)}")
+    println(f"{constant(0, Side.A)} {constant(1, Side.B)} {constant(5, Side.A)} {constant(0, Side.B)}")
 }

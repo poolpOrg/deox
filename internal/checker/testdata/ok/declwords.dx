@@ -46,9 +46,9 @@ fn main() {
     t.retype(type: type)
     let w = Wrapper[int]{ enum: 7 }
     let Token{ type: k, interface, text } = t
-    print(f"{type} {k} {interface} {text} {w.enum}")
-    print(describe(type: 9, struct: Shape.Round, import: true))
-    print(describe(1, Shape.Square, false))
+    println(f"{type} {k} {interface} {text} {w.enum}")
+    println(describe(type: 9, struct: Shape.Round, import: true))
+    println(describe(1, Shape.Square, false))
     let u = Token{ type: 5, interface: "lo", text: "" }
-    print(f"{kind_of(u)} {u.type} {u.type()}")
+    println(f"{kind_of(u)} {u.type} {u.type()}")
 }

@@ -36,5 +36,5 @@ fn both(t: Table, x: ffi.c_int) -> ffi.c_int {
 fn main() {
     let t = Table{ neg: flip, mask: mask }
     let f: Unary = flip
-    print(f"{apply(f, 3)} {apply(flip, 4)} {both(t, 7)}")
+    println(f"{apply(f, 3)} {apply(flip, 4)} {both(t, 7)}")
 }

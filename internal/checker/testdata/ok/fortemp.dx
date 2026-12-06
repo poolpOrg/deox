@@ -61,18 +61,18 @@ fn (d: Dog) name() -> string => "dog"
 fn (c: Cat) name() -> string => f"cat with {c.lives} lives"
 
 fn main() {
-    print(f"{find(5, 3)} {find(5, 9)} {runtime.live_boxes()}")
+    println(f"{find(5, 3)} {find(5, 9)} {runtime.live_boxes()}")
     match first_over(6, 2) {
-        Ok(n)  => print(f"ok {n}")
-        Err(e) => print(e)
+        Ok(n)  => println(f"ok {n}")
+        Err(e) => println(e)
     }
-    print(f"{first_over(3, 5) or -1} {runtime.live_boxes()}")
-    print(f"{jumps()} {runtime.live_boxes()}")
+    println(f"{first_over(3, 5) or -1} {runtime.live_boxes()}")
+    println(f"{jumps()} {runtime.live_boxes()}")
 
     let mut pets = [Named][]
     pets.push(Dog{})
     pets.push(Cat{ lives: 9 })
     let rex: Named = Dog{}
     pets.push(rex)
-    for p in pets { print(p.name()) }
+    for p in pets { println(p.name()) }
 }
