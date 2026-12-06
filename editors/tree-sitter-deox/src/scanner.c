@@ -1,4 +1,4 @@
-// The external scanner of the deoxlang grammar: one token, the line
+// The external scanner of the deox grammar: one token, the line
 // break that ends a statement (grammar.js, _line_break). It is a line
 // break in a parse state that accepts one, unless the next line that
 // holds code begins with a selector's dot, which continues the

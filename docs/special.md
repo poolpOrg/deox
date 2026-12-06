@@ -6,7 +6,7 @@ measured against mpmath, with its largest error in the table under
 "Accuracy", and `std/stats` has the ten distributions, measured
 against mpmath and SciPy, and the statistics, measured against NumPy
 and mpmath. Each step's *Done* paragraph says how it is tested. It is
-written to find out what deoxlang needs so that a physicist, an
+written to find out what deox needs so that a physicist, an
 engineer or a data scientist can evaluate a gamma function or a Bessel
 function, ask a distribution for its quantile or draw from it, and
 summarise a column of measurements, in the language and with an

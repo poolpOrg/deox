@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Who deox is for</title>
-<meta name="description" content="Kinds of programmers and their jobs, and where deoxlang makes their work easier today, where it is going, and where it is not a fit yet.">
+<meta name="description" content="Kinds of programmers and their jobs, and where deox makes their work easier today, where it is going, and where it is not a fit yet.">
 <meta name="theme-color" content="#f4f1ea">
 <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -216,7 +216,7 @@ g.start(fn() { hits.n += 1 })</pre><p class="out-label">deox check says:</p><pre
         return http.response(200, strings.to_upper(req.body))
     }
     if p == &quot;/&quot; {
-        return http.response(200, &quot;hello from deoxlang&quot;)</pre><p class="src">Source: <a href="docs/implementation.html#the-repository">implementation notes, tls and https</a> · <a href="docs/implementation.html#the-repository">websocket</a> · <a href="std/net.html">std/net</a> · <a href="examples/http.dx.html">examples/http.dx</a></p></li>
+        return http.response(200, &quot;hello from deox&quot;)</pre><p class="src">Source: <a href="docs/implementation.html#the-repository">implementation notes, tls and https</a> · <a href="docs/implementation.html#the-repository">websocket</a> · <a href="std/net.html">std/net</a> · <a href="examples/http.dx.html">examples/http.dx</a></p></li>
 <li class="claim" id="network-real-server-read"><h4>A real server to read.</h4><p><code>kv.dx</code> is a key-value server with a line protocol, one task that owns the map, a sweeper on a timer, and a load test in the same program. <code>chat.dx</code> is a chat broker.</p><pre class="code sh"><span class="p">$</span> deox run examples/kv.dx load 1000 10</pre><p class="out-label">its first line:</p><pre class="out">1000 workers x 10 rounds: 30000 of 30000 answers right, counter 10000, keys=10001 ops=30002</pre><p class="src">Source: <a href="examples/kv.dx.html">examples/kv.dx</a> · <a href="examples/chat.dx.html">examples/chat.dx</a></p></li>
 <li class="claim" id="network-http-3-grpc"><h4>HTTP/3 and gRPC.</h4><p><code>std/net/http3</code> serves and dials HTTP/3 over <code>std/net/quic</code>, with QPACK's dynamic table, and is tested against aioquic's in both directions. <code>net/https</code> serves HTTP/1.1, HTTP/2 and HTTP/3 with one handler and advertises h3 in <code>Alt-Svc</code>; its client moves to HTTP/3, and back to TCP where UDP is dropped. Bodies stream both ways over HTTP/3 as over HTTP/2, and QUIC carries datagrams (RFC 9221) and moves a connection to a new address (RFC 9000 §9). The <a href="https://github.com/poolpOrg/deox-grpc">deox-grpc</a> module has unary, streaming and bidirectional calls, <code>protoc-gen-deox</code> for proto3 services, a <code>oneof</code> generated as an enum of tagged variants, deadlines, gzip, health checks and keepalive, and passes grpc-go's interop cases both ways.</p><p class="src">Source: <a href="docs/quic.html#how-it-would-be-built">docs/quic.md, steps 8 to 11, 14 and 15</a> · <a href="docs/grpc.html#how-it-would-be-built">docs/grpc.md</a></p></li>
   </ul>
@@ -548,7 +548,7 @@ struct Num {
 }
 
 const _ = peg.check[Num](adder, &quot;Num&quot;)</pre><p class="src">Source: <a href="docs/parsers.html">docs/parsers.md, steps 1 to 3</a> · <a href="std/peg.html">std/peg</a></p></li>
-<li class="claim" id="tools-worked-examples-read"><h4>Worked examples to read.</h4><p>A Lisp with closures, <code>mini</code>, a small language made from a grammar with deoxlang's operators by precedence, a Pratt calculator, an assembler and its virtual machine, regular expressions on a Pike VM, and a CHIP-8 emulator.</p><pre class="code sh"><span class="p">$</span> deox run examples/lisp.dx</pre><p class="src">Source: <a href="examples/lisp.dx.html">lisp.dx</a> · <a href="examples/mini.dx.html">mini.dx</a> · <a href="examples/calc.dx.html">calc.dx</a> · <a href="examples/asm.dx.html">asm.dx</a> · <a href="examples/rx.dx.html">rx.dx</a> · <a href="examples/chip8.dx.html">chip8.dx</a></p></li>
+<li class="claim" id="tools-worked-examples-read"><h4>Worked examples to read.</h4><p>A Lisp with closures, <code>mini</code>, a small language made from a grammar with deox's operators by precedence, a Pratt calculator, an assembler and its virtual machine, regular expressions on a Pike VM, and a CHIP-8 emulator.</p><pre class="code sh"><span class="p">$</span> deox run examples/lisp.dx</pre><p class="src">Source: <a href="examples/lisp.dx.html">lisp.dx</a> · <a href="examples/mini.dx.html">mini.dx</a> · <a href="examples/calc.dx.html">calc.dx</a> · <a href="examples/asm.dx.html">asm.dx</a> · <a href="examples/rx.dx.html">rx.dx</a> · <a href="examples/chip8.dx.html">chip8.dx</a></p></li>
 <li class="claim" id="tools-material-teach-from"><h4>Material to teach from.</h4><p>A tutorial and four pages of equivalents, for readers of Go, Rust, Python and C.</p><p class="figure"><b>14</b> tutorial chapters, <b>4</b> from-X pages.</p><p class="src">Source: <a href="docs/tutorial/README.html">docs/tutorial</a> · <a href="docs/from-go.html">Go</a> · <a href="docs/from-rust.html">Rust</a> · <a href="docs/from-python.html">Python</a> · <a href="docs/from-c.html">C</a></p></li>
   </ul>
   
@@ -745,11 +745,11 @@ fn server(path: string) -&gt; Server! =&gt; Ok(toml.decode[Server](os.read_file(
   <h4>Audio or DSP engineer</h4>
   <ul class="road">
 <li>An audio callback proven to allocate, trap, park and lock nothing: <a href="docs/effects.html"><code>@realtime</code></a>, in bounded time (<a href="docs/effects.html#bounded-time">@bound(n)</a>).</li>
-<li>Sound in and out on ALSA and CoreAudio: <a href="std/audio.html"><code>std/audio</code></a>, <a href="docs/audio.html">docs/audio.md</a>.</li>
+<li>Sound in and out on ALSA, CoreAudio and Android's AAudio: <a href="std/audio.html"><code>std/audio</code></a>, <a href="docs/audio.html">docs/audio.md</a>; <a href="examples/tone.dx.html">examples/tone.dx</a> plays a tone on all three.</li>
 <li>A CLAP plug-in written in deox: <a href="examples/clap/gain.dx.html"><code>examples/clap</code></a>.</li>
 <li>Floats as written, and Simd vectors: <a href="#games-floats-you-can-predict">floats you can predict</a>.</li>
   </ul>
-  <p class="notfit"><b>Not yet:</b> WASAPI on Windows, or Android <a href="docs/audio.html#open-questions">(docs/audio.md)</a>.</p>
+  <p class="notfit"><b>Not yet:</b> WASAPI on Windows <a href="docs/audio.html#open-questions">(docs/audio.md)</a>.</p>
   </div>
   <p class="back"><a href="#jobs">↑ All jobs</a></p>
   <h3 class="ph">Today</h3>
@@ -957,7 +957,7 @@ extern &quot;js&quot; fn now_ms() -&gt; f64</pre><p class="src">Source: <a href=
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
   <p class="badges">
     <span class="badge">BEST VIEWED AT ANY RESOLUTION</span>
     <span class="badge">NO GC INSIDE</span>

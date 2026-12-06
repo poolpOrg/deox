@@ -4,7 +4,7 @@ Status: a sketch, decided, being built step by step. Step 1, this page
 and the answers to its design questions, is done; steps 2 to 8 are
 not started. It was written to find out what a front end of many
 screens needs above `std/dom`, how components hold their state,
-render and handle events in deoxlang's ownership model, and how a page
+render and handle events in deox's ownership model, and how a page
 built with them compares with one built with a JavaScript framework.
 
 Issue: [#743](https://github.com/poolpOrg/deox/issues/743).
@@ -69,7 +69,7 @@ which changes the state for a message, and `view`, which describes the
 document for the state. The runtime keeps the description it last
 rendered, renders the new one after each message, and patches the
 document with the difference. It is Elm's architecture. It is chosen
-over signals because deoxlang's ownership fits it: the state has one
+over signals because deox's ownership fits it: the state has one
 owner, the runtime; `update` is the one place it changes; a view
 borrows it; and no closure shares a mutable cell with another.
 

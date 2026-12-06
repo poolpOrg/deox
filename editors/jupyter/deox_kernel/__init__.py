@@ -1,1 +1,1 @@
-"""A Jupyter kernel for deoxlang, around `deox repl -json`."""
+"""A Jupyter kernel for deox, around `deox repl -json`."""

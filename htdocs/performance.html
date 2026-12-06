@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>deox performance</title>
-<meta name="description" content="How fast deoxlang is, measured: the benchmark suite against C, Rust, Go, Zig and V, and what makes the speed: no tracing collector, arenas, stackful tasks, SIMD, two backends.">
+<meta name="description" content="How fast deox is, measured: the benchmark suite against C, Rust, Go, Zig and V, and what makes the speed: no tracing collector, arenas, stackful tasks, SIMD, two backends.">
 <meta name="theme-color" content="#f4f1ea">
 <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -69,7 +69,7 @@
 <tr><td>dispatch</td><td>149.4</td><td class="best">66.0</td><td>155.8</td><td>83.4</td><td>165.2</td><td class="dx">134.5</td><td class="dx worst">195.1</td></tr>
 <tr><td>tasks</td><td>1667.4</td><td>1340.7</td><td class="best">96.3</td><td>517.6</td><td class="worst">&gt;120 s</td><td class="dx">309.9</td><td class="dx">280.5</td></tr>
 </tbody></table></div>
-<p><code>tasks</code> compares different models, not equal terms: C and Rust start an OS thread per task, Go its goroutines, Zig <code>std.Io</code>'s tasks, V OS threads, deox its own scheduler; V's run took 8.8 to 10.0 s when run again on its own. deox's 195.1 ms for <code>dispatch</code> under LLVM was noise: a later run of the LLVM backend alone gave 123 ms, against the C backend's 135 (<a href="bench/RESULTS.html#2026-11-28-the-llvm-backend-level-with-the-c-backend">the LLVM backend level with the C backend</a>).</p><p class="src">Source: <a href="bench/RESULTS.html#2026-11-28-a-cache-of-boxes-for-each-thread">bench/RESULTS.md, a cache of boxes for each thread</a> · <a href="bench/RESULTS.html#2026-11-28-seven-compilers-c-rust-go-zig-v-and-both-deoxlang-backends">seven compilers, the method</a></p></li>
+<p><code>tasks</code> compares different models, not equal terms: C and Rust start an OS thread per task, Go its goroutines, Zig <code>std.Io</code>'s tasks, V OS threads, deox its own scheduler; V's run took 8.8 to 10.0 s when run again on its own. deox's 195.1 ms for <code>dispatch</code> under LLVM was noise: a later run of the LLVM backend alone gave 123 ms, against the C backend's 135 (<a href="bench/RESULTS.html#2026-11-28-the-llvm-backend-level-with-the-c-backend">the LLVM backend level with the C backend</a>).</p><p class="src">Source: <a href="bench/RESULTS.html#2026-11-28-a-cache-of-boxes-for-each-thread">bench/RESULTS.md, a cache of boxes for each thread</a> · <a href="bench/RESULTS.html#2026-11-28-seven-compilers-c-rust-go-zig-v-and-both-deox-backends">seven compilers, the method</a></p></li>
 <li class="claim"><h4>Two later runs, same machine and method.</h4><p><code>wordcount</code> now counts with <code>strings.Fields.count()</code>, a loop the C compiler vectorises, as Rust's counts <code>split_whitespace()</code>. <code>binarytrees</code> has a version over <a href="#arenas">arenas</a>.</p>
 <div class="tbl"><table>
 <thead><tr><th>benchmark</th><th>C</th><th>Rust</th><th>Go</th><th>Zig</th><th>deox · C</th><th>deox · LLVM</th></tr></thead>
@@ -232,7 +232,7 @@ let CRC = crc_table()</pre><p class="src">Source: <a href="docs/consteval.html">
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
   <p class="badges">
     <span class="badge">BEST VIEWED AT ANY RESOLUTION</span>
     <span class="badge">NO GC INSIDE</span>

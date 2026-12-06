@@ -49,6 +49,10 @@ extern "c" fn pthread_self() -> u64
 extern "c" fn pthread_setschedparam(t: u64, policy: ffi.c_int, param: *sched_param) -> ffi.c_int
 extern "c" fn sched_get_priority_max(policy: ffi.c_int) -> ffi.c_int
 
+/// The backend streams run on here: "alsa", ALSA's libasound. A program asks
+/// to know which devices it may name: "null" is ALSA's.
+pub fn backend() -> string => "alsa"
+
 fn alsa_error(call: string, err: ffi.c_int) -> Error {
     unsafe {
         return Error.Device(call: call.copy(), why: ffi.from_cstring(snd_strerror(err)))

@@ -32,6 +32,8 @@ fn (l: mut Listener) capture(input: []f32, channels: int) {
     l.samples = u64.wrapping_add(l.samples, input.len() as u64)
 }
 
+@test fn the_backend_is_aaudio() => assert(backend() == "aaudio", backend())
+
 @test fn an_output_stream_renders_until_stopped() {
     let cfg = Config{ rate: 48000, channels: 2, frames: 192, device: "" }
     let stream = match output(cfg, Counter{ blocks: 0, samples: 0 }) {

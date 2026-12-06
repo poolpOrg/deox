@@ -5,7 +5,7 @@ its *Done* paragraph says what was built and how it is tested; the
 PostgreSQL halves of steps 2 to 4 are deox-postgres's pull requests
 1 to 3. The sketch was
 written to answer the backend persona's "not yet a fit if you want an
-ORM" (htdocs/personas.html): what deoxlang offers past the typed rows
+ORM" (htdocs/personas.html): what deox offers past the typed rows
 of docs/reflection.md step 7, and what it leaves out on purpose.
 
 Issue: [#70](https://github.com/poolpOrg/deox/issues/70).
@@ -96,7 +96,7 @@ half, a query language that is not SQL.
 ## The decision
 
 **No ORM and no query builder, in std or proposed as a module.**
-deoxlang gets the sqlc shape without sqlc's parser: SQL written by
+deox gets the sqlc shape without sqlc's parser: SQL written by
 hand, a struct for what goes in and one for what comes out, bound to
 the query once, and checked against the real database by a test. The
 pieces, each small:
@@ -120,7 +120,7 @@ Why not the others:
 - **A query builder checked at compile time** needs the schema in the
   compiler, as Diesel's generated module or Ecto's schemas, and types
   computed from types to say what `users.filter(age.gt(18))` returns.
-  deoxlang checks a generic declaration once where it is written
+  deox checks a generic declaration once where it is written
   (SPEC §3.1) and has no type-level functions to compute a result
   type from a column list. It could generate a module per schema as
   Diesel does, but each query would still be a second language over

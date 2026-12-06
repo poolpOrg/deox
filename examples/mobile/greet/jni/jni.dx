@@ -1,5 +1,5 @@
 // jni: the few functions of a JNIEnv that greet's exports call, from
-// deoxlang through the environment's function table, with no C between
+// deox through the environment's function table, with no C between
 // them (docs/mobile.md, "The sample apps").
 //
 // A JNIEnv * points at a pointer to the table, jni.h's

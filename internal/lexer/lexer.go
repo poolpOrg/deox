@@ -1,4 +1,4 @@
-// Package lexer turns deoxlang source into tokens.
+// Package lexer turns deox source into tokens.
 //
 // Newline handling follows Go: a NEWLINE token is emitted at the end of a
 // line when the last token on that line could end a statement (an

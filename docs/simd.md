@@ -2,7 +2,7 @@
 
 Status: built. Steps 1 to 9 of "How it would be built" are done; the
 *Done* paragraphs say what was built and how it is tested. It is
-written to find out whether deoxlang can offer fixed-width vectors that
+written to find out whether deox can offer fixed-width vectors that
 mean the same on every target and in both backends, keep every check of
 SPEC §2.6, and still run at the speed of the instructions they stand
 for.
@@ -36,7 +36,7 @@ The ways other languages offer this:
   its scalars panic in a debug build.
 - **Auto-vectorisation** (Go, short of assembly): nothing to rely on.
 
-deoxlang is placed for the second: both backends lower through
+deox is placed for the second: both backends lower through
 compilers that have vector types, generics take an integer constant
 (§3.1), and the rules that make floats mean the same everywhere (§4.3)
 are written. A vector type must keep that promise for lanes.

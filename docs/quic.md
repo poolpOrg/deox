@@ -5,7 +5,7 @@ built" are done: HTTP/3 bodies that stream, datagrams and connection
 migration among them, and their *Done* paragraphs say what was built
 and how it is tested. Steps 12 and 13, session resumption and 0-RTT,
 are planned ([#737](https://github.com/poolpOrg/deox/issues/737)), and
-what comes later is listed after them. It is written to decide how deoxlang
+what comes later is listed after them. It is written to decide how deox
 should get QUIC (RFC 9000, 9001, 9002) and HTTP/3 (RFC 9114, with
 QPACK, RFC 9204): written in the language or bound from C, how its
 streams meet tasks and `io`, and how its loss recovery is tested so
@@ -34,9 +34,9 @@ of that design as much as a user of it.
 
 The first decision. Four ways are open:
 
-| | written in deoxlang | ngtcp2 + nghttp3 | quiche | msquic |
+| | written in deox | ngtcp2 + nghttp3 | quiche | msquic |
 |---|---|---|---|---|
-| language | deoxlang | C | Rust, with a C API | C |
+| language | deox | C | Rust, with a C API | C |
 | I/O | none: a machine fed datagrams and the time | none: the caller passes datagrams and the time | none, the same | its own threads and sockets |
 | TLS | the handshake from somewhere (below) | a crypto backend: OpenSSL ≥3.5, quictls, BoringSSL, wolfSSL, GnuTLS | BoringSSL, built with it | Schannel or quictls |
 | packaged | nothing to install | in Debian and Homebrew, not in every base system | built with cargo | packaged on few systems |
@@ -55,7 +55,7 @@ more than a protocol is worth. Between ngtcp2 and a native stack:
   that index into the same datagram, stream offsets that index into
   reassembly buffers, and ACK ranges that subtract from each other.
   That is where C stacks have had their memory bugs. Written in
-  deoxlang, each of those is a bounds check that panics (§2.6), and a
+  deox, each of those is a bounds check that panics (§2.6), and a
   fuzzer's crash is a trace, not an exploit. This is goal 1 of SPEC §1,
   and the reason `net/http2` and its HPACK are written in the language
   rather than bound from nghttp2.
@@ -76,7 +76,7 @@ more than a protocol is worth. Between ngtcp2 and a native stack:
   loss recovery and congestion, and QPACK. `net/http2` is about 2,800
   lines with HPACK, and is the template for most of it.
 
-**Decision: QUIC and HTTP/3 are written in deoxlang**, as
+**Decision: QUIC and HTTP/3 are written in deox**, as
 `std/net/quic` and `std/net/http3`, each a machine without I/O that the
 tasks owning a socket feed, as `net/http2/conn.dx` is. The packet
 protection uses the library's own `aes`, `aesgcm`, `chacha20poly1305`
@@ -101,7 +101,7 @@ ways give it:
   such interface, and BoringSSL's is a different one; QUIC would need
   a newer OpenSSL than the rest of the library, on systems that do not
   have it.
-- **A TLS 1.3 handshake in deoxlang**, for QUIC only: no records, no
+- **A TLS 1.3 handshake in deox**, for QUIC only: no records, no
   TLS 1.2, no renegotiation. The key exchange is `x25519` and `ecdh`,
   the schedule is `hkdf` over `sha256` and `sha384`, the signatures are
   `ecdsa`, `rsa` and `ed25519`, and the chain is verified by `x509`
@@ -112,7 +112,7 @@ ways give it:
 The step that needs it is step 3; steps 1 and 2 are the same either
 way.
 
-**Decision: the handshake is written in deoxlang**, for QUIC only, as
+**Decision: the handshake is written in deox**, for QUIC only, as
 the second way has it (#66). QUIC then needs no newer OpenSSL than the
 rest of the library, and the handshake is a machine without I/O like
 the rest of `std/net/quic`.
@@ -211,7 +211,7 @@ can name the controller it runs.
 These are tested two ways:
 
 - **Inside the machine**, a test wires two machines over a link in
-  deoxlang that drops, duplicates, delays and reorders datagrams by a
+  deox that drops, duplicates, delays and reorders datagrams by a
   seed, and advances a clock of its own to the next timeout of either.
   Nothing parks and nothing reads the real clock, so this runs today,
   before the simulator has a network, and a failing seed is a test of
@@ -389,7 +389,7 @@ Each step stands alone, with its own test:
    simple 1-RTT handshake as a known answer where the way taken allows
    one.
 
-   *Done.* `std/net/quic/handshake.dx`, TLS 1.3 in deoxlang as "The
+   *Done.* `std/net/quic/handshake.dx`, TLS 1.3 in deox as "The
    handshake" decided, with no records. `client_handshake` and
    `server_handshake` make a `Handshake`, which `feed` is given what
    the peer's CRYPTO frames carried at a level, in order, and `poll`
@@ -961,7 +961,7 @@ does not set today.
     approved yet; without it steps 12 and 13 test between this
     library's two ends and against aioquic alone.
 - ~~**Where the handshake comes from**~~: settled, a TLS 1.3
-  handshake in deoxlang (see "The handshake").
+  handshake in deox (see "The handshake").
 - **The AEAD's speed.** Every packet is sealed and opened, and
   `aesgcm` and `chacha20poly1305` are software without vector
   instructions. Whether QUIC should call libcrypto's EVP for its AEAD

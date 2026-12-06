@@ -2,7 +2,7 @@
 
 Status: built, in four steps: this page, the arithmetic, the
 functions and the site. Each *Done* paragraph says what was built and
-how it is tested. It was written to find out what deoxlang needs so
+how it is tested. It was written to find out what deox needs so
 that a mathematician can compute with floats at any precision and know
 what each result means, as MPFR users do: which bits are right, and
 how the last one was rounded. It needed one change to the compiler, a
@@ -17,7 +17,7 @@ docs/operators.md and the literals of docs/literals.md.
 
 ## Why
 
-deoxlang has exact integers, rationals and decimals, which the site's
+deox has exact integers, rationals and decimals, which the site's
 pages for mathematicians list, and floats of 16 to 64 bits. That
 leaves out the computation in between: more digits than a double, of
 numbers that are not rational.
@@ -74,7 +74,7 @@ two taken, is left out as well: see "Precision" below.
 
 ## The design
 
-One package, `std/math/bigfloat`, written in deoxlang over
+One package, `std/math/bigfloat`, written in deox over
 `bigint.Int`, with no compiler change.
 
 ### Precision
@@ -148,7 +148,7 @@ from one package to the other unchanged. The type is the package's own,
 so that bigfloat does not import decimal.
 
 The operators round to nearest, ties to even, the default of IEEE 754
-and of every float in deoxlang. Each operation also has a method that
+and of every float in deox. Each operation also has a method that
 takes a mode and returns the ternary value, the sign of the rounded
 result minus the exact one:
 
@@ -287,7 +287,7 @@ bigfloat: NaN has no integer value
 - **Wrapping MPFR.** It would give step 3 for free and be fast. But it
   would put GMP and MPFR, both LGPL, under every program that uses the
   package, and they are not available on a freestanding or Wasm
-  target. A pure deoxlang package is also what tests the language: the
+  target. A pure deox package is also what tests the language: the
   same bigint routines, generics over a size, and literals at compile
   time. MPFR stays the reference the tests compare against.
 - **Base 10**, as Python's `decimal`. `decimal.Decimal` already covers

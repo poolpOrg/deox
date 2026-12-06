@@ -49,15 +49,15 @@ func (c *Checker) checkSimdShape(t types.Type, pos token.Pos) bool {
 		// secret of an integer lane type. Secret[T] holds integers
 		// only, so the lane is one when it is 8 to 64 bits.
 		if lt, ok := el.(*types.Basic); ok && !types.IsLaneType(lt) {
-			c.errorf(pos, "%s is not a lane type: a secret lane is Secret of i8 to i64 or u8 to u64; write %s[Secret[%s], %s]", n.Args[0], name, laneInstead(lt), n.Args[1])
+			c.chapterf(chapterSimd, pos, "%s is not a lane type: a secret lane is Secret of i8 to i64 or u8 to u64; write %s[Secret[%s], %s]", n.Args[0], name, laneInstead(lt), n.Args[1])
 			return false
 		}
 	} else if lt, ok := n.Args[0].(*types.Basic); ok && !types.IsLaneType(lt) {
-		c.errorf(pos, "%s is not a lane type: a lane is i8 to i64, u8 to u64, f16, bf16, f32 or f64; write %s[%s, %s]", lt, name, laneInstead(lt), n.Args[1])
+		c.chapterf(chapterSimd, pos, "%s is not a lane type: a lane is i8 to i64, u8 to u64, f16, bf16, f32 or f64; write %s[%s, %s]", lt, name, laneInstead(lt), n.Args[1])
 		return false
 	} else if !ok {
 		if _, isParam := n.Args[0].(*types.TypeParam); !isParam {
-			c.errorf(pos, "%s is not a lane type: a lane is i8 to i64, u8 to u64, f16, bf16, f32 or f64", n.Args[0])
+			c.chapterf(chapterSimd, pos, "%s is not a lane type: a lane is i8 to i64, u8 to u64, f16, bf16, f32 or f64", n.Args[0])
 			return false
 		}
 	}
@@ -70,12 +70,12 @@ func (c *Checker) checkSimdShape(t types.Type, pos token.Pos) bool {
 		for next < cv.Val {
 			next <<= 1
 		}
-		c.errorf(pos, "%s: a %s has a power of two lanes; write %s[%s, %d] and leave a lane unused", t, name, name, n.Args[0], next)
+		c.chapterf(chapterSimd, pos, "%s: a %s has a power of two lanes; write %s[%s, %d] and leave a lane unused", t, name, name, n.Args[0], next)
 		return false
 	}
 	if lt, ok := n.Args[0].(*types.Basic); ok {
 		if bits := types.LaneBits(lt) * cv.Val; bits > 512 {
-			c.errorf(pos, "%s is %d bits, and a %s is at most 512: write %s[%s, %d], or two of them", t, bits, name, name, lt, 512/types.LaneBits(lt))
+			c.chapterf(chapterSimd, pos, "%s is %d bits, and a %s is at most 512: write %s[%s, %d], or two of them", t, bits, name, name, lt, 512/types.LaneBits(lt))
 			return false
 		}
 	}
@@ -141,9 +141,9 @@ func (c *Checker) simdBinary(e *ast.BinaryExpr, x, y *operand, before moveState,
 			other = x
 		}
 		if types.IsSimd(vt) && (other.isUntyped() || types.IsNumeric(other.typ)) {
-			c.errorf(e.At, "cannot apply %s to %s and %s; both operands of %s have one type: write v %s %s.splat(k)", e.Op, x.typ, y.typ, e.Op, e.Op, vt)
+			c.chapterf(chapterSimd, e.At, "cannot apply %s to %s and %s; both operands of %s have one type: write v %s %s.splat(k)", e.Op, x.typ, y.typ, e.Op, e.Op, vt)
 		} else {
-			c.errorf(e.At, "mismatched types %s and %s; there are no implicit conversions, convert one side explicitly", x.typ, y.typ)
+			c.chapterf(chapterSimd, e.At, "mismatched types %s and %s; there are no implicit conversions, convert one side explicitly", x.typ, y.typ)
 		}
 		return c.invalidOp(e.At), true
 	}
@@ -152,38 +152,38 @@ func (c *Checker) simdBinary(e *ast.BinaryExpr, x, y *operand, before moveState,
 	switch e.Op {
 	case token.EQL, token.NEQ:
 		if types.SecretLanes(vt) {
-			c.errorf(e.At, "%s compares secret lanes and gives a bool, which shows in the time taken; XOR them and declassify where the answer is meant to be known", secretText(e))
+			c.chapterf(chapterSimd, e.At, "%s compares secret lanes and gives a bool, which shows in the time taken; XOR them and declassify where the answer is meant to be known", secretText(e))
 			return c.invalidOp(e.At), true
 		}
 		// The equals method: every lane, giving one bool.
 		return nil, false
 	case token.LSS, token.LEQ, token.GTR, token.GEQ:
 		if mask {
-			c.errorf(e.At, "%s has no order; compare masks with == and !=", vt)
+			c.chapterf(chapterSimd, e.At, "%s has no order; compare masks with == and !=", vt)
 		} else {
-			c.errorf(e.At, "%s has no order, and %s gives a bool; compare the lanes with a.%s(b), a Mask, and use .any(), .all() or .choose()", vt, e.Op, map[token.Kind]string{token.LSS: "lt", token.LEQ: "le", token.GTR: "gt", token.GEQ: "ge"}[e.Op])
+			c.chapterf(chapterSimd, e.At, "%s has no order, and %s gives a bool; compare the lanes with a.%s(b), a Mask, and use .any(), .all() or .choose()", vt, e.Op, map[token.Kind]string{token.LSS: "lt", token.LEQ: "le", token.GTR: "gt", token.GEQ: "ge"}[e.Op])
 		}
 		return c.invalidOp(e.At), true
 	case token.AND, token.OR, token.XOR:
 		if !mask && lane != nil && lane.IsFloat() {
-			c.errorf(e.At, "%s needs integer lanes, not %s; reinterpret the bits as integers first", e.Op, vt)
+			c.chapterf(chapterSimd, e.At, "%s needs integer lanes, not %s; reinterpret the bits as integers first", e.Op, vt)
 			return c.invalidOp(e.At), true
 		}
 		name := map[token.Kind]string{token.AND: "bitand", token.OR: "bitor", token.XOR: "bitxor"}[e.Op]
 		return c.vecCall(e, e.X, []ast.Expr{e.Y}, name, before, want), true
 	}
 	if mask {
-		c.errorf(e.At, "%s has &, |, ^ and !, lane by lane, and no %s", vt, e.Op)
+		c.chapterf(chapterSimd, e.At, "%s has &, |, ^ and !, lane by lane, and no %s", vt, e.Op)
 		return c.invalidOp(e.At), true
 	}
 	switch e.Op {
 	case token.QUO:
 		if lane != nil && !lane.IsFloat() {
-			c.errorf(e.At, "%s has no /: no target divides integer lanes; divide lane by lane, q[i] = a[i] / b[i], or shift", vt)
+			c.chapterf(chapterSimd, e.At, "%s has no /: no target divides integer lanes; divide lane by lane, q[i] = a[i] / b[i], or shift", vt)
 			return c.invalidOp(e.At), true
 		}
 	case token.REM:
-		c.errorf(e.At, "%s has no %%: no target has it on lanes; compute it lane by lane, r[i] = a[i] %% b[i]", vt)
+		c.chapterf(chapterSimd, e.At, "%s has no %%: no target has it on lanes; compute it lane by lane, r[i] = a[i] %% b[i]", vt)
 		return c.invalidOp(e.At), true
 	}
 	return nil, false
@@ -196,19 +196,19 @@ func (c *Checker) simdShift(e *ast.BinaryExpr, x, y *operand, before moveState, 
 		return nil, false
 	}
 	if types.IsMask(x.typ) || !types.IsSimd(x.typ) {
-		c.errorf(e.At, "cannot shift %s", x.typ)
+		c.chapterf(chapterSimd, e.At, "cannot shift %s", x.typ)
 		return c.invalidOp(e.At), true
 	}
 	if lane := simdLane(x.typ); lane != nil && lane.IsFloat() {
-		c.errorf(e.At, "%s needs integer lanes, not %s", e.Op, x.typ)
+		c.chapterf(chapterSimd, e.At, "%s needs integer lanes, not %s", e.Op, x.typ)
 		return c.invalidOp(e.At), true
 	}
 	if isVec(y.typ) {
-		c.errorf(y.pos, "a shift of a %s takes one count for every lane, an integer, not %s; shift lane by lane for a count each", x.typ, y.typ)
+		c.chapterf(chapterSimd, y.pos, "a shift of a %s takes one count for every lane, an integer, not %s; shift lane by lane for a count each", x.typ, y.typ)
 		return c.invalidOp(e.At), true
 	}
 	if !types.IsInteger(y.typ) {
-		c.errorf(y.pos, "shift count must be an integer, not %s", y.typ)
+		c.chapterf(chapterSimd, y.pos, "shift count must be an integer, not %s", y.typ)
 		return c.invalidOp(e.At), true
 	}
 	name := "shl"
@@ -227,22 +227,22 @@ func (c *Checker) simdUnary(e *ast.UnaryExpr, x *operand, before moveState, want
 	switch {
 	case e.Op == token.SUB && types.IsSimd(x.typ):
 		if lane != nil && lane.IsUnsigned() {
-			c.errorf(e.At, "cannot negate %s, whose lanes are unsigned", x.typ)
+			c.chapterf(chapterSimd, e.At, "cannot negate %s, whose lanes are unsigned", x.typ)
 			return c.invalidOp(e.At), true
 		}
 		return c.vecCall(e, e.X, nil, "neg", before, want), true
 	case e.Op == token.TILDE && types.IsSimd(x.typ):
 		if lane != nil && lane.IsFloat() {
-			c.errorf(e.At, "~ needs integer lanes, not %s", x.typ)
+			c.chapterf(chapterSimd, e.At, "~ needs integer lanes, not %s", x.typ)
 			return c.invalidOp(e.At), true
 		}
 		return c.vecCall(e, e.X, nil, "bitnot", before, want), true
 	case e.Op == token.NOT && types.IsMask(x.typ):
 		return c.vecCall(e, e.X, nil, "bitnot", before, want), true
 	case e.Op == token.NOT:
-		c.errorf(e.At, "! needs a bool or a Mask, not %s", x.typ)
+		c.chapterf(chapterSimd, e.At, "! needs a bool or a Mask, not %s", x.typ)
 	default:
-		c.errorf(e.At, "%s has no unary %s", x.typ, e.Op)
+		c.chapterf(chapterSimd, e.At, "%s has no unary %s", x.typ, e.Op)
 	}
 	return c.invalidOp(e.At), true
 }
@@ -279,14 +279,14 @@ func (c *Checker) simdConversion(callee *operand, e *ast.CallExpr) (*operand, bo
 		conv := c.vecConversion(t, x.typ)
 		if conv == "" && types.HoldsSecret(x.typ) {
 			if types.HoldsSecret(t) {
-				c.errorf(x.pos, "cannot convert %s to %s: a lane converted as a number is checked, a branch on each secret; truncate with %s.truncate(%s), or widen lane by lane", x.typ, t, t, secretText(e.Args[0].Value))
+				c.chapterf(chapterSimd, x.pos, "cannot convert %s to %s: a lane converted as a number is checked, a branch on each secret; truncate with %s.truncate(%s), or widen lane by lane", x.typ, t, t, secretText(e.Args[0].Value))
 			} else {
-				c.errorf(x.pos, "cannot convert %s to %s: its lanes are secret; declassify(%s) gives them, where they are meant to be seen", x.typ, t, secretText(e.Args[0].Value))
+				c.chapterf(chapterSimd, x.pos, "cannot convert %s to %s: its lanes are secret; declassify(%s) gives them, where they are meant to be seen", x.typ, t, secretText(e.Args[0].Value))
 			}
 			return c.invalidOp(e.At), true
 		}
 		if conv == "" {
-			c.errorf(x.pos, "cannot convert %s to %s: a %s converts from an array of its lanes, %s, or from a %s of as many lanes of another type, with as", x.typ, t, t.(*types.Named).Obj.Name(), argWant, t.(*types.Named).Obj.Name())
+			c.chapterf(chapterSimd, x.pos, "cannot convert %s to %s: a %s converts from an array of its lanes, %s, or from a %s of as many lanes of another type, with as", x.typ, t, t.(*types.Named).Obj.Name(), argWant, t.(*types.Named).Obj.Name())
 			return c.invalidOp(e.At), true
 		}
 		c.info.Calls[e] = &CallInfo{Kind: CallConversion, ConvType: t, Args: []ast.Expr{e.Args[0].Value}, Conv: conv}
@@ -305,7 +305,7 @@ func (c *Checker) simdConversion(callee *operand, e *ast.CallExpr) (*operand, bo
 	lane := types.LaneType(x.typ)
 	at := t.(*types.Array)
 	if !ok || at.Len != n || !types.Identical(at.Elem, lane) {
-		c.errorf(x.pos, "cannot convert %s to %s: a %s converts to [%d]%s", x.typ, t, x.typ, n, lane)
+		c.chapterf(chapterSimd, x.pos, "cannot convert %s to %s: a %s converts to [%d]%s", x.typ, t, x.typ, n, lane)
 		return c.invalidOp(e.At), true
 	}
 	c.info.Calls[e] = &CallInfo{Kind: CallConversion, ConvType: t, Args: []ast.Expr{e.Args[0].Value}, Conv: "bits"}
@@ -403,30 +403,30 @@ func (c *Checker) checkSimdCall(e *ast.CallExpr) {
 			if n > 8 {
 				to = "f32"
 			}
-			c.errorf(e.At, "%s is for float lanes, and %s's are integers; convert first, x as Simd[%s, %d]", name, vt, to, n)
+			c.chapterf(chapterSimd, e.At, "%s is for float lanes, and %s's are integers; convert first, x as Simd[%s, %d]", name, vt, to, n)
 		} else if name == "fma" && lane.IsHalf() {
 			// x * y + z rounded to f32 and then to 16 bits rounds twice
 			// (docs/f16.md, open questions).
 			_, n, _ := types.SimdShape(vt)
-			c.errorf(e.At, "%s has no fma, which would round twice in %s (docs/f16.md, open questions); write a * b + c, which rounds each step, or compute in Simd[f32, %d]", vt, lane, n)
+			c.chapterf(chapterSimd, e.At, "%s has no fma, which would round twice in %s (docs/f16.md, open questions); write a * b + c, which rounds each step, or compute in Simd[f32, %d]", vt, lane, n)
 		}
 		return
 	case "abs":
 		if lane.IsUnsigned() {
-			c.errorf(e.At, "abs of %s, whose lanes are unsigned and have no sign: the vector is its own abs", vt)
+			c.chapterf(chapterSimd, e.At, "abs of %s, whose lanes are unsigned and have no sign: the vector is its own abs", vt)
 		}
 		return
 	}
 	switch name {
 	case "wrapping_add", "wrapping_sub", "wrapping_mul", "saturating_add", "saturating_sub", "checked_add", "checked_sub", "checked_mul", "truncate", "saturate":
 		if lane.IsFloat() {
-			c.errorf(e.At, "%s.%s is for integer lanes, and %s's are floats; %s", vt, name, vt, map[bool]string{true: "a float lane never traps", false: "convert with x as " + vt.String()}[name != "truncate" && name != "saturate"])
+			c.chapterf(chapterSimd, e.At, "%s.%s is for integer lanes, and %s's are floats; %s", vt, name, vt, map[bool]string{true: "a float lane never traps", false: "convert with x as " + vt.String()}[name != "truncate" && name != "saturate"])
 			return
 		}
 	}
 	if name == "truncate" && len(ci.Sig.Params) == 1 {
 		if from := simdLane(ci.Sig.Params[0].Type); from != nil && from.IsFloat() {
-			c.errorf(e.At, "%s.truncate keeps the low bits of integer lanes, and %s's are floats; use %s.saturate(x) or x as %s", vt, ci.Sig.Params[0].Type, vt, vt)
+			c.chapterf(chapterSimd, e.At, "%s.truncate keeps the low bits of integer lanes, and %s's are floats; use %s.saturate(x) or x as %s", vt, ci.Sig.Params[0].Type, vt, vt)
 		}
 	}
 }
@@ -475,13 +475,13 @@ func (c *Checker) secretLanesCall(e *ast.CallExpr) bool {
 		// called with, Secret[u32] among them, unless a bound says T is
 		// a number.
 		if !secretLaneOps[name] {
-			c.errorf(e.At, "%s may run on secret lanes, since %s is any type and Secret[u32] among them; bound it, %s: numeric, for a public number", text, tp.Name, tp.Name)
+			c.chapterf(chapterSimd, e.At, "%s may run on secret lanes, since %s is any type and Secret[u32] among them; bound it, %s: numeric, for a public number", text, tp.Name, tp.Name)
 			return true
 		}
 		return false
 	}
 	if (name == "shl" || name == "shr") && len(ci.Sig.Params) == 1 && types.IsSecret(ci.Sig.Params[0].Type) {
-		c.errorf(e.At, "%s shifts by a secret count, which may take time that depends on it; shift by a public amount", text)
+		c.chapterf(chapterSimd, e.At, "%s shifts by a secret count, which may take time that depends on it; shift by a public amount", text)
 		return true
 	}
 	if secretLaneOps[name] {
@@ -496,15 +496,15 @@ func (c *Checker) secretLanesCall(e *ast.CallExpr) bool {
 	}
 	switch name {
 	case "add", "sub", "mul":
-		c.errorf(e.At, "%s traps when a lane overflows, a branch on a secret; write %s.wrapping_%s(%s, %s)", text, vn, name, operand, secretText(ci.Args[0]))
+		c.chapterf(chapterSimd, e.At, "%s traps when a lane overflows, a branch on a secret; write %s.wrapping_%s(%s, %s)", text, vn, name, operand, secretText(ci.Args[0]))
 	case "neg":
-		c.errorf(e.At, "%s traps on the smallest value, a branch on a secret; write %s.wrapping_sub(%s.splat(0), %s)", text, vn, vn, operand)
+		c.chapterf(chapterSimd, e.At, "%s traps on the smallest value, a branch on a secret; write %s.wrapping_sub(%s.splat(0), %s)", text, vn, vn, operand)
 	case "equals", "eq", "ne", "lt", "le", "gt", "ge":
-		c.errorf(e.At, "%s compares secret lanes, which is not built yet (docs/secrets.md, \"Secrets in vectors\"); XOR them, and declassify where the answer is meant to be known", text)
+		c.chapterf(chapterSimd, e.At, "%s compares secret lanes, which is not built yet (docs/secrets.md, \"Secrets in vectors\"); XOR them, and declassify where the answer is meant to be known", text)
 	case "saturating_add", "saturating_sub", "checked_add", "checked_sub", "checked_mul", "min", "max", "abs":
-		c.errorf(e.At, "%s picks by the value of a secret lane, which a compiler may do with a branch; use the wrapping forms and masks", text)
+		c.chapterf(chapterSimd, e.At, "%s picks by the value of a secret lane, which a compiler may do with a branch; use the wrapping forms and masks", text)
 	default:
-		c.errorf(e.At, "%s lets out what the secret lanes of %s hold; declassify(%s) gives them, where they are meant to be seen", text, operand, operand)
+		c.chapterf(chapterSimd, e.At, "%s lets out what the secret lanes of %s hold; declassify(%s) gives them, where they are meant to be seen", text, operand, operand)
 	}
 	return true
 }
@@ -604,17 +604,17 @@ func (c *Checker) simdLaneCall(callee *operand, e *ast.CallExpr) *operand {
 	if name == "to_bits" {
 		bits, ok := simdBits(t)
 		if !ok && simdLane(t) == nil {
-			c.errorf(e.At, "to_bits gives the encodings of float lanes, and %s's are a type parameter's; call it where the lanes are floats", t)
+			c.chapterf(chapterSimd, e.At, "to_bits gives the encodings of float lanes, and %s's are a type parameter's; call it where the lanes are floats", t)
 			c.checkArgs(e)
 			return c.invalidOp(e.At)
 		}
 		if !ok {
-			c.errorf(e.At, "to_bits gives the encodings of float lanes, and %s's are integers, which are their own", t)
+			c.chapterf(chapterSimd, e.At, "to_bits gives the encodings of float lanes, and %s's are integers, which are their own", t)
 			c.checkArgs(e)
 			return c.invalidOp(e.At)
 		}
 		if len(e.Args) != 0 {
-			c.errorf(e.At, "to_bits takes no arguments: v.to_bits()")
+			c.chapterf(chapterSimd, e.At, "to_bits takes no arguments: v.to_bits()")
 			c.checkArgs(e)
 			return c.invalidOp(e.At)
 		}
@@ -629,7 +629,7 @@ func (c *Checker) simdLaneCall(callee *operand, e *ast.CallExpr) *operand {
 		want, usage = 2, "a.shuffle_with(b, [0, 4, 1, 5])"
 	}
 	if len(e.Args) != want {
-		c.errorf(e.At, "%s takes %s: %s", name, map[bool]string{true: "the lanes", false: "the other vector and the lanes"}[want == 1], usage)
+		c.chapterf(chapterSimd, e.At, "%s takes %s: %s", name, map[bool]string{true: "the lanes", false: "the other vector and the lanes"}[want == 1], usage)
 		c.checkArgs(e)
 		return c.invalidOp(e.At)
 	}
@@ -641,7 +641,7 @@ func (c *Checker) simdLaneCall(callee *operand, e *ast.CallExpr) *operand {
 		if x.mode == invalid {
 			ok = false
 		} else if !types.Identical(x.typ, t) {
-			c.errorf(x.pos, "%s shuffles two vectors of one type, and this is %s, not %s", name, x.typ, t)
+			c.chapterf(chapterSimd, x.pos, "%s shuffles two vectors of one type, and this is %s, not %s", name, x.typ, t)
 			ok = false
 		}
 		args = append(args, other)
@@ -675,7 +675,7 @@ func (c *Checker) simdLaneCall(callee *operand, e *ast.CallExpr) *operand {
 		c.expr(lanesArg, lanesWant)
 	} else {
 		c.expr(lanesArg, nil)
-		c.errorf(lanesArg.Pos(), "the lanes of a shuffle are a literal, [3, 2, 1, 0]: the instruction is chosen when the program is compiled")
+		c.chapterf(chapterSimd, lanesArg.Pos(), "the lanes of a shuffle are a literal, [3, 2, 1, 0]: the instruction is chosen when the program is compiled")
 		return c.invalidOp(e.At)
 	}
 	lane, n, concrete := types.SimdShape(t)
@@ -686,7 +686,7 @@ func (c *Checker) simdLaneCall(callee *operand, e *ast.CallExpr) *operand {
 			if want == 2 {
 				from = fmt.Sprintf("the lanes of two %s are 0 to %d, a's and then b's", t, have-1)
 			}
-			c.errorf(lit.Elems[i].Pos(), "lane %d is not there: %s", v, from)
+			c.chapterf(chapterSimd, lit.Elems[i].Pos(), "lane %d is not there: %s", v, from)
 			ok = false
 		}
 	}
@@ -705,20 +705,20 @@ func (c *Checker) simdLaneCall(callee *operand, e *ast.CallExpr) *operand {
 // simdFromBits checks Simd[T, N].from_bits(v): the bits of v, a Simd
 // of the same width, under t's lanes. Lane i of the result is what a
 // little-endian target's memory holds at its bytes, as on every target
-// deoxlang has, so a Simd[u8, 16] is a Simd[u32, 4] of four
+// deox has, so a Simd[u8, 16] is a Simd[u32, 4] of four
 // little-endian words. Float lanes are the common case, from the
 // unsigned integers of their width, which is what an untyped argument
 // is taken as.
 func (c *Checker) simdFromBits(t types.Type, e *ast.CallExpr) *operand {
 	tl, tn, ok := types.SimdShape(t)
 	if !ok {
-		c.errorf(e.At, "from_bits needs the lanes known; call %s.from_bits where they are a lane type", t)
+		c.chapterf(chapterSimd, e.At, "from_bits needs the lanes known; call %s.from_bits where they are a lane type", t)
 		c.checkArgs(e)
 		return c.invalidOp(e.At)
 	}
 	width := types.LaneBits(tl) * tn
 	if len(e.Args) != 1 || e.Args[0].Name != "" {
-		c.errorf(e.At, "%s.from_bits takes one Simd of %d bits", t, width)
+		c.chapterf(chapterSimd, e.At, "%s.from_bits takes one Simd of %d bits", t, width)
 		c.checkArgs(e)
 		return c.invalidOp(e.At)
 	}
@@ -736,7 +736,7 @@ func (c *Checker) simdFromBits(t types.Type, e *ast.CallExpr) *operand {
 	}
 	fl, fn, ok := types.SimdShape(x.typ)
 	if !ok || !types.IsSimd(x.typ) || types.LaneBits(fl)*fn != width {
-		c.errorf(x.pos, "%s.from_bits takes a Simd of %d bits, the same bits under other lanes, and %s is not one; write %s.from_bits(v) with v a %s", t, width, x.typ, t, sameWidth(t, tl, width))
+		c.chapterf(chapterSimd, x.pos, "%s.from_bits takes a Simd of %d bits, the same bits under other lanes, and %s is not one; write %s.from_bits(v) with v a %s", t, width, x.typ, t, sameWidth(t, tl, width))
 		return c.invalidOp(e.At)
 	}
 	c.consume(x, "convert")

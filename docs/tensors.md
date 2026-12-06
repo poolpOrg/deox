@@ -1,11 +1,11 @@
 # Tensors, autodiff and inference: a design sketch
 
-Status: being built. Steps 1 to 19 of "How it would be built" are
+Status: being built. Steps 1 to 20 of "How it would be built" are
 done, and their *Done* paragraphs say what was built and how it is
 tested; steps 9 to 12 added broadcasting, tensors on the GPU and a
 training run on either
 ([#459](https://github.com/poolpOrg/deox/issues/459)). It was written
-to find out what deoxlang needs to give a machine-learning programmer
+to find out what deox needs to give a machine-learning programmer
 a first answer: an n-dimensional array that runs at the speed of its
 instructions, gradients of a program over such arrays, and a small
 language model run from its weights file. Steps 9 to 12 ask the next
@@ -137,7 +137,7 @@ print(f"{y.shape_text()} {y.at([1, 0])}")   // [2, 2] 7.5
 - **The shape is a value.** `t.shape()` is a `[]size`, its length the
   rank. Shapes come from files and from arguments, so a shape in the
   type would only move the check to a conversion (Julia's rank in the
-  type buys dispatch, which deoxlang does not have). A mismatch panics,
+  type buys dispatch, which deox does not have). A mismatch panics,
   as an index out of range does (§2.6), with both shapes and the call
   to write in the message.
 - **Contiguous and row-major, always.** The elements are a `List[T]`
@@ -162,7 +162,7 @@ print(f"{y.shape_text()} {y.at([1, 0])}")   // [2, 2] 7.5
 Operators come from the methods of docs/operators.md, with the shapes
 it fixes: `+`, `-`, `*` and `/` element by element (`*` is the
 element-wise product, as in NumPy), unary `-`, `t * k`, `k * t` and
-`t / k` by a `T`. The product of matrices is `a.matmul(b)`: deoxlang
+`t / k` by a `T`. The product of matrices is `a.matmul(b)`: deox
 has no `@` operator, `@` begins an attribute, and one more fixed method
 shape for one operator is not worth the token. Each operator allocates
 its result, as any method returning a new value does, and the in-place
@@ -963,8 +963,8 @@ Each step stands alone, with its own test:
 Steps 13 to 17 are #744's: device tensors beyond `f32`, and `exp`,
 `log` and the softmax, with their gradients, as kernels. The persona
 page gives them as the reason the machine-learning persona would not
-pick deoxlang yet. The user settled five choices on the issue:
-- `exp` and `log` are one faithful deoxlang implementation, used by the
+pick deox yet. The user settled five choices on the issue:
+- `exp` and `log` are one faithful deox implementation, used by the
   processor's `f32` kernels as well as the device's, rather than
   correctly rounded `f32` or the hardware's functions, which are named
   `fast_exp` and `fast_log`;
@@ -978,7 +978,7 @@ pick deoxlang yet. The user settled five choices on the issue:
   so does the cross entropy, through the log of the softmax.
 
 13. **`exp` and `log` written once, for the processor and the device.**
-    `math.exp_f32` and `math.log_f32`, deoxlang functions that use only
+    `math.exp_f32` and `math.log_f32`, deox functions that use only
     `+ - *` and integer operations: a range reduction by `ln 2` in two
     parts, a polynomial, and the exponent put back by its bits. A kernel
     may call them, since a function whose signature holds only a
@@ -1316,6 +1316,44 @@ and are listed in the open questions for the user's review.
     another axis than the last to the host. Test: as step 13's, every
     input against libm's `f64` `tanh` rounded, a sample pinned, the
     edges; the device's bit for bit against the processor's.
+
+    *Done.* std/math/tanhf.dx holds `tanh_f32` and, for it,
+    `expm1_f32`, fdlibm's `expm1f` in `f32` alone. fdlibm's `tanhf`,
+    `-t / (t + 2)` with `t = expm1(-2|x|)` below 1, is up to 2.19 ulps
+    off there, and `1 - 2 / (t + 2)` with `t = expm1(2|x|)` from 0.625
+    still 1.31: the error of `t` and two roundings add up where the
+    result is in a binade below `t`'s. So `tanh_f32` is Cephes's odd
+    polynomial below 0.625; from 0.625 to 1 a polynomial of degree 6
+    in `d = |x| - 0.8125`, fitted with mpmath and rounded to `f32`,
+    whose constant term `tanh(0.8125)` is in two parts so that the sum
+    rounds once; `1 - 2 / (expm1_f32(2|x|) + 2)` from 1 to 9; and 1
+    past 9, with `x`'s sign. Its `/` is correctly rounded on a device
+    as on the processor (std/gpu's `division_is_correctly_rounded`).
+
+    Every `f32` input, run under `-O` on the processor against glibc's
+    `f64` `tanh` and `expm1`, in ulps of the exact result's binade:
+    `tanh_f32` is at most 0.9466 ulps from the exact result, at
+    1.000133037567138671875, and differs from the rounded `f64` at
+    4,877,236 inputs; `expm1_f32` at most 0.8128, at
+    0.3628464639186859130859375, and differs at 12,920,593. None is an
+    ulp off. A C version of the same code, built with
+    `-ffp-contract=off`, gave the same bits for all 2^32.
+
+    std/math/tanhf_test.dx samples and pins both as expf_test.dx does
+    `exp_f32`, and checks the special values: the zeros' signs, the
+    infinities, NaN, the switches at 0.625, 1 and 9, `expm1`'s largest
+    finite result and -1 past `-27 ln 2`, and that `tanh` is odd.
+    std/gpu/expf_test.dx runs both in a kernel over its sample on
+    `gpu.cpu()` and `open_flushing()`. `tensor.Tensor`'s `tanh` of an
+    `f32`, `f16` or `bf16` is `tanh_f32`'s, as `exp` is `exp_f32`'s;
+    std/tensor/device's `tanh` is code 6 of the map kernel, and
+    `device.Backend`'s runs on the device but for an `f64` tensor,
+    which the host's `f64` `tanh` takes. std/tensor/device's
+    `tanh_is_the_processors` holds the device's to the host's bit for
+    bit over three shapes spread over -6 to 6 and the edges of each
+    range, and its half-precision test adds `tanh`. std/math,
+    std/gpu, std/tensor, std/tensor/device and std/tensor/grad pass
+    under both backends and `-effects` on the Radeon 8060S.
 21. **Several dispatches in one submission.** std/tensor/device records
     its operations into the device's open command buffer, with a
     barrier between each, and submits and waits only when the program

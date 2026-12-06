@@ -51,7 +51,7 @@ func TestCtInstr(t *testing.T) {
 		{"unmarked takes no secret", `let a = cpu.sha256msg1(w, q)`,
 			"cannot use w, which holds secrets, as Simd[u32, 4] in argument a of sha256msg1; a secret becomes public only through declassify"},
 		{"ct elsewhere", "}\n@ct fn g() {",
-			"@ct is for an instruction of std/internal/cpu, a @builtin @cpu function, that runs in time that does not depend on its operands; code written in deox is held to that by Secret[T] (docs/secrets.md)"},
+			"@ct is for an instruction of std/internal/cpu, a @builtin @cpu function, that runs in time that does not depend on its operands; code written in deox is held to that by Secret[T]"},
 	}
 	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

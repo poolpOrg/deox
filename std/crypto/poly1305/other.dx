@@ -1,4 +1,4 @@
-// Where deoxlang has no vector kernel for Poly1305, the scalar code
+// Where deox has no vector kernel for Poly1305, the scalar code
 // takes every block.
 @build(arch != "amd64")
 

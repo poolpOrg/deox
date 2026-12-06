@@ -47,7 +47,7 @@ takes any right operand and `impl Mul<Vec3> for f32` writes `k * v`;
 shape; Python has `__rmul__`, `**` and `__getitem__` with a tuple key,
 which is what NumPy's `a[i, j]` is. Go has none of it: `z.Add(x, y)`.
 
-Each of these trades reading for writing. deoxlang can do better
+Each of these trades reading for writing. deox can do better
 because it already has the half that matters: an operator is one
 method of one fixed shape, found from the type. This sketch adds a few
 more fixed shapes, and no choice among several.
@@ -306,7 +306,7 @@ error: decimal.Decimal is not a ring: its add returns
 - **`@scalar(f32) struct Vec3`**, an attribute: it says what `scale`'s
   parameter already says, in a second place to keep in agreement.
 - **An associated type, `interface Scaled { type Scalar ... }`**: an
-  interface method cannot name its implementer's type, since deoxlang
+  interface method cannot name its implementer's type, since deox
   has no `Self`, so `scale`'s result cannot be written there; and
   associated types are inferred from methods structurally, so it would
   come back to the method.
