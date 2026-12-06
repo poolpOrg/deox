@@ -54,6 +54,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Business days](business-days.md) | [#74](https://github.com/poolpOrg/deox/issues/74) | done. | 5 of 5 |
 | [Capabilities per package](capabilities.md) | [#19](https://github.com/poolpOrg/deox/issues/19) | built. | 7 of 7 |
 | [Commands as literals](commands.md) | [#20](https://github.com/poolpOrg/deox/issues/20) | built. | 6 of 6 |
+| [Components for large front ends](components.md) | [#743](https://github.com/poolpOrg/deox/issues/743) | a sketch, decided, being built step by step. | 1 of 8 |
 | [YAML and TOML](config-formats.md) | [#458](https://github.com/poolpOrg/deox/issues/458) | built. | 4 of 4 |
 | [Compile-time evaluation](consteval.md) | [#9](https://github.com/poolpOrg/deox/issues/9) | built but for step 7. | 6 of 7, 1 deferred |
 | [Dataframes](dataframes.md) | [#75](https://github.com/poolpOrg/deox/issues/75) | built. | 10 of 10 |
@@ -97,7 +98,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [riscv64 and 32-bit targets](targets.md) | [#63](https://github.com/poolpOrg/deox/issues/63) | built. | 9 of 9 |
 | [Tensors, autodiff and inference](tensors.md) | [#86](https://github.com/poolpOrg/deox/issues/86) | built. | 12 of 12 |
 | [Units of measure](units.md) | [#11](https://github.com/poolpOrg/deox/issues/11) | built. | 6 of 6 |
-| [WebAssembly without JSPI](web-event-loop.md) | [#83](https://github.com/poolpOrg/deox/issues/83) | built (issue #83): steps 1 to 4 are done; the page in Safari is left to check by hand. | 4 of 4 |
+| [WebAssembly without JSPI](web-event-loop.md) | [#83](https://github.com/poolpOrg/deox/issues/83) | built (issue #83): steps 1 to 4 are done; since #467 CI loads the page in WebKitGTK and Safari too (docs/js.md). | 4 of 4 |
 <!-- end generated: sketches -->
 
 Every program, compiler error and output shown in the tutorial and in
