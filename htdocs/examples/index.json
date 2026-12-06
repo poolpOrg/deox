@@ -629,6 +629,68 @@
   "fails": true
  },
  {
+  "name": "secrets_tag",
+  "file": "docs/chapters/code/secrets_tag.dx",
+  "title": "Secrets and constant time",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "secrets_branch",
+  "file": "docs/chapters/code/secrets_branch.dx",
+  "title": "Secrets and constant time",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "secrets_add",
+  "file": "docs/chapters/code/secrets_add.dx",
+  "title": "Secrets and constant time",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "secrets_index",
+  "file": "docs/chapters/code/secrets_index.dx",
+  "title": "Secrets and constant time",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "simd_dot",
+  "file": "docs/chapters/code/simd_dot.dx",
+  "title": "SIMD vectors",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "simd_scalar",
+  "file": "docs/chapters/code/simd_scalar.dx",
+  "title": "SIMD vectors",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "simd_order",
+  "file": "docs/chapters/code/simd_order.dx",
+  "title": "SIMD vectors",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "simd_width",
+  "file": "docs/chapters/code/simd_width.dx",
+  "title": "SIMD vectors",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
   "name": "units_trip",
   "file": "docs/chapters/code/units_trip.dx",
   "title": "Units of measure",

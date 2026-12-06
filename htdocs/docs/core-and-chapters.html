@@ -37,7 +37,7 @@
 <p>Status: a sketch, not a decision. Its design questions were decided by
 the worker who wrote it while the user was away, and are listed under
 "Decided while the user was away" for the user to confirm or change.
-Steps 1 to 4 of "How it would be built" are done; their <em>Done</em>
+Steps 1 to 5 of "How it would be built" are done; their <em>Done</em>
 paragraphs say what was built and how it is tested.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/608">#608</a>.</p>
 <p>This is step 16 of #608, which decided it in one line: "a 'core
@@ -234,8 +234,22 @@ paragraph of attributes keeps naming <code>@bits</code>, <code>@wire</code> and 
 since the closed-set test asks it to name every attribute; step 7
 moves the rest.</p>
 </li>
-<li><strong>Secrets, and SIMD.</strong> The same for secret.go, ctinstr.go and
-simd.go.</li>
+<li>
+<p><strong>Secrets, and SIMD.</strong> The same for secret.go, ctinstr.go and
+simd.go.</p>
+<p><em>Done.</em> docs/chapters/secrets.md (what may and may not touch a
+secret, masks, <code>declassify</code>, wiping, <code>deox test -ct</code>) and
+docs/chapters/simd.md (lanes and widths, lane-by-lane arithmetic,
+masks and <code>choose</code>, loads and stores, reductions, shuffles), each
+with a program and three errors. The errors of secret.go, ctinstr.go
+and simd.go, 78, are made by <code>chapterf</code>, including those for a
+branch on a secret, a trapping operator on one and an index by one.
+A message about secret lanes that are not built yet still points at
+its section of docs/secrets.md, as a design question rather than a
+rule. The core lists both chapters.</p>
+</li>
+</ol>
+<ol>
 <li><strong>Kernels, and effects.</strong> The same for kernel.go, effects.go and
 nopanic.go, <code>@realtime</code> in the effects chapter.</li>
 <li><strong>The core at 45,000 bytes.</strong> What is left of the specialised
