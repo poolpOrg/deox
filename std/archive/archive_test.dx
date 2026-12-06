@@ -10,15 +10,15 @@ fn why(name: string) -> string {
 
 fn at(r: Result[string, string]) -> string {
     return match r {
-        Ok(p)  => p.copy()
-        Err(e) => e.copy()
+        Ok(p)  => p
+        Err(e) => e
     }
 }
 
 fn done(r: Result[(), string]) -> string {
     return match r {
         Ok(_)  => ""
-        Err(e) => e.copy()
+        Err(e) => e
     }
 }
 

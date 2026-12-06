@@ -1,0 +1,6 @@
+fn report(n: int) => print(f"{n}")
+
+@noblock
+fn tick(n: int) => report(n)
+
+fn main() => tick(1)

@@ -75,3 +75,9 @@ fn Point.origin() -> Result[Point, prelude.Error] {
     //     ^ string
     //            ^ boolean
 }
+
+fn half(x: float) -> float {
+//         ^ type.builtin
+//                   ^ type.builtin
+    return x / 2.0
+}

@@ -69,21 +69,21 @@ pub fn float(v: f64) -> Value => Float(v)
 pub fn bool(v: bool) -> Value => Bool(v)
 
 /// A text value.
-pub fn text(v: string) -> Value => Text(v.copy())
+pub fn text(v: string) -> Value => Text(v)
 
 /// A value of bytes.
-pub fn blob(v: string) -> Value => Blob(v.copy())
+pub fn blob(v: string) -> Value => Blob(v)
 
 /// A decimal value.
 pub fn decimal(v: dec.Decimal) -> Value => Decimal(v)
 
 /// A value that is an instant.
-pub fn time(v: clock.Date) -> Value => Time(v.copy())
+pub fn time(v: clock.Date) -> Value => Time(v)
 
 /// A text value, or NULL for None.
 pub fn opt_text(v: string?) -> Value {
     return match v {
-        Some(s) => Text(s.copy())
+        Some(s) => Text(s)
         None    => Null
     }
 }
@@ -105,7 +105,7 @@ pub struct Named {
 }
 
 /// The parameter called name, bound to value.
-pub fn named(name: string, value: own Value) -> Named => Named{ name: name.copy(), value: value }
+pub fn named(name: string, value: Value) -> Named => Named{ name: name, value: value }
 
 /// What kind of failure an Error is, whatever the driver.
 pub enum Kind {
@@ -167,7 +167,7 @@ pub fn (e: Error) message() -> string {
 /// An Error of this kind with this text, for a driver or a caller to
 /// return.
 pub fn error(kind: Kind, text: string) -> Error {
-    return Error{ kind: kind, code: 0, state: "", text: text.copy() }
+    return Error{ kind: kind, code: 0, state: "", text: text }
 }
 
 /// What a statement that returns no rows did.
@@ -263,7 +263,7 @@ fn (s: mut State) statement(query: string) -> ref mut Cached! {
         // Full: start over. The statements a Rows or a Stmt still holds
         // live on until it lets go.
         if s.cache.len() >= s.cache_limit { s.cache.clear() }
-        s.cache.insert(query.copy(), made.copy())
+        s.cache.insert(query, made.copy())
     }
     return Ok(made)
 }
@@ -472,7 +472,7 @@ pub fn (r: mut Rows) next() -> Row?! {
 /// The names of the columns, in order.
 pub fn (r: Rows) columns() -> List[string] {
     let mut out = [string][]
-    for i in 0..r.names.list.len() { out.push(r.names.list[i].copy()) }
+    for i in 0..r.names.list.len() { out.push(r.names.list[i]) }
     return out
 }
 
@@ -567,7 +567,7 @@ pub fn (r: Row) bool(i: int) -> bool! {
 /// Column i as text.
 pub fn (r: Row) text(i: int) -> string! {
     return match r.values.get(i) {
-        Some(Text(v)) => Ok(v.copy())
+        Some(Text(v)) => Ok(v)
         _             => Err(r.wrong(i, "text"))
     }
 }
@@ -575,8 +575,8 @@ pub fn (r: Row) text(i: int) -> string! {
 /// Column i as bytes: a blob, or the bytes of a text.
 pub fn (r: Row) blob(i: int) -> string! {
     return match r.values.get(i) {
-        Some(Blob(v)) => Ok(v.copy())
-        Some(Text(v)) => Ok(v.copy())
+        Some(Blob(v)) => Ok(v)
+        Some(Text(v)) => Ok(v)
         _             => Err(r.wrong(i, "a blob"))
     }
 }
@@ -598,7 +598,7 @@ pub fn (r: Row) decimal(i: int) -> dec.Decimal! {
 /// Column i as an instant: a time column, or RFC 3339 text.
 pub fn (r: Row) time(i: int) -> clock.Date! {
     return match r.values.get(i) {
-        Some(Time(v)) => Ok(v.copy())
+        Some(Time(v)) => Ok(v)
         Some(Text(v)) => match clock.parse(v) {
             Some(t) => Ok(t)
             None    => Err(r.wrong(i, "a time"))

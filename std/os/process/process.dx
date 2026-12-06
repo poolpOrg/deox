@@ -89,8 +89,8 @@ pub struct Command {
 /// written in place, process.command("...") is a command literal
 /// instead: a Pipeline whose text is split into words when the program
 /// is compiled (docs/commands.md).
-pub fn command(cmd: string, args: own List[string]) -> Command {
-    return Command{ cmd: cmd.copy(), args: args, dir: "", env: [string][], stdin: Pipe, stdout: Pipe, stderr: Pipe }
+pub fn command(cmd: string, args: List[string]) -> Command {
+    return Command{ cmd: cmd, args: args, dir: "", env: [string][], stdin: Pipe, stdout: Pipe, stderr: Pipe }
 }
 
 /// Starts the command, its streams where its fields say. A file is
@@ -164,7 +164,7 @@ pub fn (c: Command) run() -> Result[Output, io.Error] {
     let tasks = task.group()
     if is_pipe(c.stderr) {
         let mut e = child.stderr()
-        let to = errs.copy()
+        let to = errs
         tasks.start(fn() { drain(&e, to) })
     } else {
         errs <- ""
@@ -188,7 +188,7 @@ fn is_pipe(s: Stream) -> bool {
 
 /// Starts cmd with args in the current directory and environment.
 pub fn start(cmd: string, args: List[string]) -> Result[Child, io.Error] {
-    return command(cmd, args.copy()).start()
+    return command(cmd, args).start()
 }
 
 /// The child's process id.
@@ -219,9 +219,7 @@ fn drain(f: mut os.File, out: chan string) => out <- (io.read_all(&f) or "")
 /// Runs cmd with args to completion in the current directory and
 /// environment, with nothing on its standard input, and captures both
 /// outputs.
-pub fn run(cmd: string, args: List[string]) -> Result[Output, io.Error] {
-    return command(cmd, args.copy()).run()
-}
+pub fn run(cmd: string, args: List[string]) -> Result[Output, io.Error] => command(cmd, args).run()
 
 // await waits for the child in slot, which the task holds.
 fn await(slot: mut Child?, out: chan Result[int, io.Error]) {
@@ -254,13 +252,13 @@ pub fn (c: Command) run_until(stop: own chan ()) -> Result[Output, io.Error] {
     let tasks = task.group()
     let errs = chan string(1)
     let mut e = child.stderr()
-    let to_errs = errs.copy()
+    let to_errs = errs
     tasks.start(fn() { drain(&e, to_errs) })
     let outs = chan string(1)
-    let to_outs = outs.copy()
+    let to_outs = outs
     tasks.start(fn() { drain(&out, to_outs) })
     let done = chan Result[int, io.Error](1)
-    let to_done = done.copy()
+    let to_done = done
     let mut slot = Some(child)
     tasks.start(fn() { await(&slot, to_done) })
     let mut status: Result[int, io.Error] = Ok(0)
@@ -334,7 +332,7 @@ pub struct Pipeline {
 }
 
 /// A Pipeline of the commands, in order.
-pub fn pipeline(stages: own List[Command]) -> Pipeline {
+pub fn pipeline(stages: List[Command]) -> Pipeline {
     return Pipeline{ stages: stages, text: None, workdir: "", vars: [string][], limit: None }
 }
 
@@ -348,7 +346,7 @@ pub fn (p: own Pipeline) pipe(c: own Command) -> Pipeline {
 /// The pipeline, with text as its first stage's standard input.
 pub fn (p: own Pipeline) input(text: string) -> Pipeline {
     let mut q = p
-    q.text = Some(text.copy())
+    q.text = Some(text)
     return q
 }
 
@@ -356,7 +354,7 @@ pub fn (p: own Pipeline) input(text: string) -> Pipeline {
 /// own.
 pub fn (p: own Pipeline) dir(path: string) -> Pipeline {
     let mut q = p
-    q.workdir = path.copy()
+    q.workdir = path
     return q
 }
 
@@ -429,7 +427,7 @@ pub fn (p: Pipeline) capture() -> Result[Output, io.Error] {
         Some(i) => ran.statuses[i]
         None    => 0
     }
-    return Ok(Output{ status: status, stdout: ran.stdout.copy(), stderr: errs })
+    return Ok(Output{ status: status, stdout: ran.stdout, stderr: errs })
 }
 
 // What a pipeline left once every stage had ended.
@@ -453,7 +451,7 @@ fn failed(statuses: List[int]) -> int? {
 // The first stage's failure as an Error.
 fn (p: Pipeline) check(ran: Ran) -> ()! {
     match failed(ran.statuses) {
-        Some(i) => return Err(Exit(program: p.stages[i].cmd.copy(), status: ran.statuses[i], stderr: ran.stderrs[i].copy()))
+        Some(i) => return Err(Exit(program: p.stages[i].cmd, status: ran.statuses[i], stderr: ran.stderrs[i]))
         None    => return Ok
     }
 }
@@ -473,10 +471,10 @@ fn (p: Pipeline) exec(keep_out: bool, tee: bool) -> Ran! {
     let mut prev: os.File? = None
     for i in 0..n {
         let s = p.stages[i]
-        let mut c = command(s.cmd, s.args.copy())
-        c.dir = if s.dir != "" { s.dir.copy() } else { p.workdir.copy() }
-        for v in s.env { c.env.push(v.copy()) }
-        for v in p.vars { c.env.push(v.copy()) }
+        let mut c = command(s.cmd, s.args)
+        c.dir = if s.dir != "" { s.dir } else { p.workdir }
+        for v in s.env { c.env.push(v) }
+        for v in p.vars { c.env.push(v) }
         c.stdin = copy_stream(s.stdin)
         c.stdout = copy_stream(s.stdout)
         c.stderr = copy_stream(s.stderr)
@@ -489,7 +487,7 @@ fn (p: Pipeline) exec(keep_out: bool, tee: bool) -> Ran! {
                 Err(err) => {
                     stop_all(pids)
                     reap(kids)
-                    return Err(Io(program: s.cmd.copy(), err: err))
+                    return Err(Io(program: s.cmd, err: err))
                 }
             }
             next = Some(rt_file(ends >> 32))
@@ -522,7 +520,7 @@ fn (p: Pipeline) exec(keep_out: bool, tee: bool) -> Ran! {
             match p.text {
                 Some(t) => {
                     let mut input = kids[i].stdin()
-                    let text = t.copy()
+                    let text = t
                     tasks.start(fn() { feed(&input, text) })
                 }
                 None    => { }
@@ -530,7 +528,7 @@ fn (p: Pipeline) exec(keep_out: bool, tee: bool) -> Ran! {
         }
         if i + 1 == n && keep_out && is_pipe(s.stdout) {
             let mut out = kids[i].stdout()
-            let to = outs.copy()
+            let to = outs
             tasks.start(fn() { drain(&out, to) })
         } else if i + 1 == n {
             outs <- ""
@@ -538,7 +536,7 @@ fn (p: Pipeline) exec(keep_out: bool, tee: bool) -> Ran! {
         let ch = chan string(1)
         if is_pipe(s.stderr) {
             let mut e = kids[i].stderr()
-            let to = ch.copy()
+            let to = ch
             tasks.start(fn() { drain_err(&e, tee, to) })
         } else {
             ch <- ""
@@ -546,7 +544,7 @@ fn (p: Pipeline) exec(keep_out: bool, tee: bool) -> Ran! {
         errs.push(ch)
     }
     let done = chan List[Result[int, io.Error]](1)
-    let to_done = done.copy()
+    let to_done = done
     let mut all = kids
     tasks.start(fn() { await_all(&all, to_done) })
     let mut results = [Result[int, io.Error]][]
@@ -569,7 +567,7 @@ fn (p: Pipeline) exec(keep_out: bool, tee: bool) -> Ran! {
     for i in 0..n {
         match results[i] {
             Ok(st)   => statuses.push(st)
-            Err(err) => return Err(Io(program: p.stages[i].cmd.copy(), err: err.copy()))
+            Err(err) => return Err(Io(program: p.stages[i].cmd, err: err))
         }
     }
     return Ok(Ran{ statuses: statuses, stdout: stdout, stderrs: stderrs })
@@ -606,23 +604,23 @@ fn stage_error(s: Command, workdir: string, err: io.Error) -> Error {
     match err {
         io.Error.NotFound => {
             // posix_spawn says the same of a directory that is missing.
-            let dir = if s.dir != "" { s.dir.copy() } else { workdir.copy() }
-            if dir != "" && !os.exists(dir) { return Io(program: s.cmd.copy(), err: io.Error.data(f"no directory {dir}")) }
+            let dir = if s.dir != "" { s.dir } else { workdir }
+            if dir != "" && !os.exists(dir) { return Io(program: s.cmd, err: io.Error.data(f"no directory {dir}")) }
             // So does the opening of a redirection's file.
             for path in [stream_path(s.stdin), stream_path(s.stdout), stream_path(s.stderr)] {
-                if path != "" && !os.exists(path) { return Io(program: s.cmd.copy(), err: io.Error.data(f"cannot open {path}")) }
+                if path != "" && !os.exists(path) { return Io(program: s.cmd, err: io.Error.data(f"cannot open {path}")) }
             }
-            return NotFound(program: s.cmd.copy())
+            return NotFound(program: s.cmd)
         }
-        _                 => return Io(program: s.cmd.copy(), err: err.copy())
+        _                 => return Io(program: s.cmd, err: err)
     }
 }
 
 // The file a stream names, or "".
 fn stream_path(s: Stream) -> string {
     return match s {
-        File(path)   => path.copy()
-        Append(path) => path.copy()
+        File(path)   => path
+        Append(path) => path
         _            => ""
     }
 }
@@ -632,8 +630,8 @@ fn copy_stream(s: Stream) -> Stream {
         Pipe         => Pipe
         Inherit      => Inherit
         Null         => Null
-        File(path)   => File(path: path.copy())
-        Append(path) => Append(path: path.copy())
+        File(path)   => File(path: path)
+        Append(path) => Append(path: path)
         Stdout       => Stdout
     }
 }
@@ -676,13 +674,13 @@ fn drain_err(f: mut os.File, tee: bool, out: chan string) {
         if kept.len() > 2 * tail_size {
             let mut lo = kept.len() - tail_size
             while lo < kept.len() && (kept[lo] & 0xc0) == 0x80 { lo += 1 }
-            kept = kept[lo..].copy()
+            kept = kept[lo..]
         }
     }
     if tee && kept.len() > tail_size {
         let mut lo = kept.len() - tail_size
         while lo < kept.len() && (kept[lo] & 0xc0) == 0x80 { lo += 1 }
-        kept = kept[lo..].copy()
+        kept = kept[lo..]
     }
     out <- kept
 }

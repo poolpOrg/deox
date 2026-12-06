@@ -20,6 +20,10 @@ fn trap() -> never {
                 "ud2"
                 options(noreturn, nomem, nostack)
             }
+            arm {
+                "udf #0"
+                options(noreturn, nomem, nostack)
+            }
         }
     }
 }

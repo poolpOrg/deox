@@ -1,7 +1,7 @@
-// Inline assembly (docs/asm.md, steps 2, 5 and 7): blocks whose results
-// deox can check, the same on amd64, arm64, riscv64 and 386. RV64GC
-// has no byte reversal, leading zeros or population count (they are
-// Zbb's), so its blocks loop, through numeric labels.
+// Inline assembly (docs/asm.md, steps 2, 5, 7 and 8): blocks whose
+// results deox can check, the same on amd64, arm64, riscv64, 386
+// and arm. RV64GC has no byte reversal, leading zeros or population
+// count (they are Zbb's), so its blocks loop, through numeric labels.
 //
 // A register of 386 holds 32 bits, so a u64 goes into its block as two
 // halves and comes out into two u32 locals. The 64-bit blocks leave
@@ -11,6 +11,9 @@
 // offset table and ebp the frame. Its popcount and clz count bits with
 // arithmetic and take leading zeros with cmov; countdown has the
 // numeric labels that the lowering renames in Intel syntax (#823).
+//
+// An arm block has the same halves, in Thumb's unified syntax: armv7
+// has no population count without NEON, so popcount loops.
 
 @bits(u64) struct Flags { carry: bool, zero: bool, _: u62 }
 
@@ -58,6 +61,13 @@ fn swap64(x: u64) -> u64 {
                 b = out(reg) _
                 options(nomem, nostack)
             }
+            arm {
+                "rev {l}, {l}"
+                "rev {h}, {h}"
+                l = inout(reg) u32.truncate(x) => hi
+                h = inout(reg) (x >> 32) as u32 => lo
+                options(nomem, nostack, preserves_flags)
+            }
         }
     }
     return v | (hi as u64 << 32) | lo as u64
@@ -99,6 +109,11 @@ fn swap32(x: u32) -> u32 {
                 n = out(reg) _
                 b = out(reg) _
                 options(nomem, nostack)
+            }
+            arm {
+                "rev {v}, {v}"
+                v = inout(reg) x => v
+                options(nomem, nostack, preserves_flags)
             }
         }
     }
@@ -148,6 +163,17 @@ fn clz(x: u64) -> u64 {
                 x = in(reg) x
                 n = out(reg) n
                 t = out(reg) _
+                options(nomem, nostack)
+            }
+            arm {
+                "clz {n}, {h}"
+                "cmp {h}, #0"
+                "itt eq"
+                "clzeq {n}, {l}"
+                "addeq {n}, {n}, #32"
+                l = in(reg) u32.truncate(x)
+                h = in(reg) (x >> 32) as u32
+                n = out(reg) n32
                 options(nomem, nostack)
             }
         }
@@ -231,6 +257,29 @@ fn popcount(x: u64) -> u64 {
                 b = out(reg) _
                 options(nomem, nostack)
             }
+            arm {
+                "mov {n}, #0"
+                "1:"
+                "cmp {l}, #0"
+                "beq 2f"
+                "sub {b}, {l}, #1"
+                "and {l}, {l}, {b}"
+                "add {n}, {n}, #1"
+                "b 1b"
+                "2:"
+                "cmp {h}, #0"
+                "beq 3f"
+                "sub {b}, {h}, #1"
+                "and {h}, {h}, {b}"
+                "add {n}, {n}, #1"
+                "b 2b"
+                "3:"
+                l = inout(reg) u32.truncate(x) => _
+                h = inout(reg) (x >> 32) as u32 => _
+                n = out(reg) n32
+                b = out(reg) _
+                options(nomem, nostack)
+            }
         }
     }
     return n | n32 as u64
@@ -267,6 +316,12 @@ fn add8(a: u8, b: u8) -> u8 {
                 b = in(reg) b
                 options(nomem, nostack)
             }
+            arm {
+                "add {s}, {s}, {b}"
+                s = inout(reg) s
+                b = in(reg) b
+                options(nomem, nostack, preserves_flags)
+            }
         }
     }
     return s
@@ -299,6 +354,12 @@ fn add16(a: u16, b: u16) -> u16 {
                 s = inout(reg) s
                 b = in(reg) b
                 options(nomem, nostack)
+            }
+            arm {
+                "add {s}, {s}, {b}"
+                s = inout(reg) s
+                b = in(reg) b
+                options(nomem, nostack, preserves_flags)
             }
         }
     }
@@ -333,6 +394,12 @@ fn add32(a: u32, b: u32) -> u32 {
                 b = in(reg) b
                 options(nomem, nostack)
             }
+            arm {
+                "add {s}, {s}, {b}"
+                s = inout(reg) s
+                b = in(reg) b
+                options(nomem, nostack, preserves_flags)
+            }
         }
     }
     return s
@@ -366,6 +433,15 @@ fn add64(a: u64, b: u64) -> u64 {
             386 {
                 "add {sl}, {bl}"
                 "adc {sh}, {bh}"
+                sl = inout(reg) u32.truncate(a) => lo
+                sh = inout(reg) (a >> 32) as u32 => hi
+                bl = in(reg) u32.truncate(b)
+                bh = in(reg) (b >> 32) as u32
+                options(nomem, nostack)
+            }
+            arm {
+                "adds {sl}, {sl}, {bl}"
+                "adc {sh}, {sh}, {bh}"
                 sl = inout(reg) u32.truncate(a) => lo
                 sh = inout(reg) (a >> 32) as u32 => hi
                 bl = in(reg) u32.truncate(b)
@@ -452,6 +528,16 @@ fn modifiers(a: u64, b: u64) -> u64 {
                 bh = inout(reg) (b >> 32) as u32 => w16
                 options(nomem, nostack)
             }
+            arm {
+                "adds {s}, {s}, {bl}"
+                "adc {ah}, {ah}, {bh}"
+                "uxth {bh}, {s}"
+                s = inout(reg) u32.truncate(a) => s32
+                bl = in(reg) u32.truncate(b)
+                ah = inout(reg) (a >> 32) as u32 => hi32
+                bh = inout(reg) (b >> 32) as u32 => w16
+                options(nomem, nostack)
+            }
         }
     }
     let low = s32 as u64
@@ -489,6 +575,13 @@ fn mul32(x: u32, y: u32) -> u64 {
                 out("edx") hi
                 q = in(reg) y
                 options(nomem, nostack)
+            }
+            arm {
+                "umull {l}, {h}, {l}, {q}"
+                l = inout(reg) x => lo
+                h = out(reg) hi
+                q = in(reg) y
+                options(nomem, nostack, preserves_flags)
             }
         }
     }
@@ -529,6 +622,13 @@ fn mulhi(a: u64, b: u64) -> u64 {
             386 {
                 "mov {h}, 1"
                 h = out(reg) halves
+                options(nomem, nostack, preserves_flags)
+            }
+            arm {
+                "mov r1, #1"
+                "mov {h}, r1"
+                h = out(reg) halves
+                out("r1") _
                 options(nomem, nostack, preserves_flags)
             }
         }
@@ -580,6 +680,13 @@ fn fadd(a: f64, b: f32) -> f64 {
                 t = inout(freg) t
                 options(nomem, nostack)
             }
+            arm {
+                "vadd.f64 {s}, {s}, {s}"
+                "vadd.f32 {t}, {t}, {t}"
+                s = inout(dreg) s
+                t = inout(sreg) t
+                options(nomem, nostack, preserves_flags)
+            }
         }
     }
     return s + t as f64
@@ -616,6 +723,12 @@ fn twice(x: f64) -> f64 {
                 out("f2") y
                 options(nomem, nostack)
             }
+            arm {
+                "vadd.f64 d2, d1, d1"
+                in("d1") x
+                out("d2") y
+                options(nomem, nostack, preserves_flags)
+            }
         }
     }
     return y
@@ -650,6 +763,14 @@ fn store(p: *mut u64, v: u64) {
                 p = in(reg) p
                 v = in(reg) v
                 options(nostack)
+            }
+            arm {
+                "str {l}, [{p}]"
+                "str {h}, [{p}, #4]"
+                p = in(reg) p
+                l = in(reg) u32.truncate(v)
+                h = in(reg) (v >> 32) as u32
+                options(nostack, preserves_flags)
             }
         }
     }
@@ -692,6 +813,13 @@ fn bits(f: Flags) -> u64 {
                 lo = out(reg) p.lo
                 options(nomem, nostack)
             }
+            arm {
+                "eor {g}, {g}, #3"
+                "mov {lo}, #7"
+                g = inout(reg) u32.truncate(f.bits()) => low
+                lo = out(reg) p.lo
+                options(nomem, nostack, preserves_flags)
+            }
         }
     }
     g = Flags.from_bits(g.bits() | low as u64 | (f.bits() >> 32 << 32))
@@ -729,6 +857,13 @@ fn next(k: Secret[u64]) -> Secret[u64] {
             386 {
                 "add {l}, 1"
                 "adc {h}, 0"
+                l = inout(reg) u32.truncate(k) => lo
+                h = inout(reg) u32.truncate(k >> 32) => hi
+                options(nomem, nostack)
+            }
+            arm {
+                "adds {l}, {l}, #1"
+                "adc {h}, {h}, #0"
                 l = inout(reg) u32.truncate(k) => lo
                 h = inout(reg) u32.truncate(k >> 32) => hi
                 options(nomem, nostack)
@@ -787,6 +922,15 @@ fn machine() -> bool {
                 c = out(reg) c
                 d = out(reg) d
                 options(nomem, nostack)
+            }
+            arm {
+                "mov {b}, #1"
+                "mov {c}, {b}"
+                "mov lr, {b}"
+                b = out(reg) b32
+                c = out(reg) c32
+                out("lr") d32
+                options(nomem, nostack, preserves_flags)
             }
         }
     }
@@ -847,6 +991,19 @@ fn countdown(n: u32) -> u32 {
                 "jnz 1b"
                 "2:"
                 "1: add {s}, 100; jmp 3f"
+                "3:"
+                c = inout(reg) c
+                s = inout(reg) steps
+                options(nomem, nostack)
+            }
+            arm {
+                "cmp {c}, #0"
+                "beq 2f"
+                "1: add {s}, {s}, #1"
+                "subs {c}, {c}, #1"
+                "bne 1b"
+                "2:"
+                "1: add {s}, {s}, #100; b 3f"
                 "3:"
                 c = inout(reg) c
                 s = inout(reg) steps

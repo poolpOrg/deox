@@ -231,10 +231,10 @@ func (c *Checker) checkEffectAttrs(attrs []*ast.Attr) {
 			continue
 		}
 		if len(a.Args) > 0 {
-			c.errorf(a.At, "@%s takes nothing: remove the parentheses", a.Name)
+			c.chapterf(chapterEffects, a.At, "@%s takes nothing: remove the parentheses", a.Name)
 		}
 		if step > 0 {
-			c.errorf(a.At, "@%s is not checked yet (docs/effects.md, step %d): remove it until it is", a.Name, step)
+			c.chapterf(chapterEffects, a.At, "@%s is not checked yet (docs/effects.md, step %d): remove it until it is", a.Name, step)
 		}
 	}
 }
@@ -774,7 +774,7 @@ func (e *effectsPass) report(ef *effectFunc, eff Effect, attr string) {
 					fmt.Fprintf(&sb, "%s; %s, or remove @%s", src.what, src.fix, attr)
 				}
 				e.c.file = s.ef.fd.file
-				e.c.errorf(src.pos, "%s", sb.String())
+				e.c.chapterf(chapterEffects, src.pos, "%s", sb.String())
 				return
 			}
 			for _, edge := range s.ef.edges {
@@ -790,7 +790,7 @@ func (e *effectsPass) report(ef *effectFunc, eff Effect, attr string) {
 	// Not reached: a function that keeps nothing has a source somewhere
 	// below it. Say so plainly rather than nothing at all.
 	e.c.file = ef.fd.file
-	e.c.errorf(ef.fd.decl.At, "%s is @%s, but something it reaches breaks it", e.name(ef.fd.obj), attr)
+	e.c.chapterf(chapterEffects, ef.fd.decl.At, "%s is @%s, but something it reaches breaks it", e.name(ef.fd.obj), attr)
 }
 
 // EffectStep is one thing a function's body does that an effect is

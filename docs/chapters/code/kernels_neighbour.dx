@@ -1,0 +1,9 @@
+@kernel fn smooth(i: int, xs: []f32, ys: mut []f32) {
+    if i + 1 >= ys.len() {
+        return
+    }
+    ys[i + 1] = xs[i]
+}
+
+fn main() {
+}

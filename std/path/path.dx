@@ -13,10 +13,10 @@ pub fn is_abs(p: string) -> bool => strings.starts_with(p, "/")
 /// nothing, and an absolute one stands alone, what came before it
 /// dropped. A list is spread: join(root, ..parts).
 pub fn join(first: string, rest: ..string) -> string {
-    let mut out = first.copy()
+    let mut out = first
     for b in rest {
         if out.len() == 0 || is_abs(b) {
-            out = b.copy()
+            out = b
         } else if strings.ends_with(out, "/") {
             out = out + b
         } else {
@@ -39,8 +39,8 @@ pub fn base(p: string) -> string {
     let end = trimmed_end(p)
     let trimmed = p[..end]
     return match strings.last_index(trimmed, "/") {
-        Some(i) => if end == 1 { trimmed.copy() } else { trimmed[i + 1..].copy() }
-        None    => trimmed.copy()
+        Some(i) => if end == 1 { trimmed } else { trimmed[i + 1..] }
+        None    => trimmed
     }
 }
 
@@ -50,7 +50,7 @@ pub fn dir(p: string) -> string {
     let trimmed = p[..end]
     return match strings.last_index(trimmed, "/") {
         Some(0) => "/"
-        Some(i) => trimmed[..i].copy()
+        Some(i) => trimmed[..i]
         None    => "."
     }
 }
@@ -60,7 +60,7 @@ pub fn ext(p: string) -> string {
     let b = base(p)
     return match strings.last_index(b, ".") {
         Some(0) => ""
-        Some(i) => b[i..].copy()
+        Some(i) => b[i..]
         None    => ""
     }
 }
@@ -80,7 +80,7 @@ pub fn clean(p: string) -> string {
             }
             if rooted { continue }
         }
-        parts.push(part.copy())
+        parts.push(part)
     }
     let mut out = strings.join(parts, "/")
     if rooted { out = "/" + out }
@@ -107,7 +107,7 @@ pub fn rel(base_dir: string, target: string) -> string? {
         if (bp.get(common) or "") == ".." { return None }
         parts.push("..")
     }
-    for i in common..tp.len() { parts.push((tp.get(i) or "").copy()) }
+    for i in common..tp.len() { parts.push((tp.get(i) or "")) }
     if parts.len() == 0 { return Some(".") }
     return Some(strings.join(parts, "/"))
 }

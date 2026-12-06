@@ -1,0 +1,42 @@
+struct Biquad {
+    b0: f32
+    b1: f32
+    b2: f32
+    a1: f32
+    a2: f32
+    z1: f32
+    z2: f32
+}
+
+// Filters buf in place. @realtime: nothing here allocates, panics,
+// parks, takes a lock or makes a system call, so an audio callback may
+// call it.
+@realtime
+fn (f: mut Biquad) run(buf: mut []f32) {
+    for i in 0..buf.len() {
+        let x = buf[i]
+        let y = f.b0 * x + f.z1
+        f.z1 = f.b1 * x - f.a1 * y + f.z2
+        f.z2 = f.b2 * x - f.a2 * y
+        buf[i] = y
+    }
+}
+
+// @nopanic: the sum wraps rather than traps, and the index is proven.
+@nopanic
+fn checksum(xs: []u8) -> u32 {
+    let mut sum: u32 = 0
+    for i in 0..xs.len() {
+        sum = u32.wrapping_add(sum, xs[i] as u32)
+    }
+    return sum
+}
+
+fn main() {
+    let mut f = Biquad{ b0: 0.5, b1: 0.5, b2: 0.0, a1: 0.0, a2: 0.0, z1: 0.0, z2: 0.0 }
+    let mut buf: [6]f32 = [1.0, 1.0, 0.0, 0.0, 2.0, 2.0]
+    f.run(&buf[..])
+    print(f"{buf}")
+    let data: [4]u8 = [200, 100, 50, 25]
+    print(f"{checksum(data[..])}")
+}

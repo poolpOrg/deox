@@ -17,8 +17,8 @@ fn (w: mut Writer[W]) add_path(p: string, name: string, o: CreateOptions) -> int
     // header can hold: the ids given stand in.
     h.uid = if o.owners && info.uid >= 0 { info.uid } else { o.uid }
     h.gid = if o.owners && info.gid >= 0 { info.gid } else { o.gid }
-    h.uname = o.uname.copy()
-    h.gname = o.gname.copy()
+    h.uname = o.uname
+    h.gname = o.gname
     match o.mtime {
         Some(t) => h.mtime = t
         None    => {
@@ -54,14 +54,14 @@ fn (w: mut Writer[W]) add_path(p: string, name: string, o: CreateOptions) -> int
         // Another name of a file already in the archive is a link to
         // the member that holds it.
         let key = f"{info.device}:{info.inode}"
-        let first = (w.linked.get(key) or "").copy()
+        let first = (w.linked.get(key) or "")
         if first.len() > 0 {
             h.kind = Hardlink
             h.link = first
             w.write_header(h)?
             return Ok(1)
         }
-        w.linked.insert(key, name.copy())
+        w.linked.insert(key, name)
     }
     h.size = info.size
     w.write_header(h)?
@@ -223,12 +223,12 @@ pub fn extract[R: io.Reader](r: mut Reader[R], dest: string, o: Options) -> Repo
         if why.len() == 0 {
             rep.entries += 1
         } else {
-            rep.failed.push(Failure{ name: h.name.copy(), why: why })
+            rep.failed.push(Failure{ name: h.name, why: why })
         }
     }
     while let Some((d, mode, when)) = dirs.pop() {
         if let Err(e) = os.chmod(d, mode) {
-            rep.failed.push(Failure{ name: d.copy(), why: f"cannot set the mode: {e.message()}" })
+            rep.failed.push(Failure{ name: d, why: f"cannot set the mode: {e.message()}" })
             continue
         }
         if o.set_times { discard os.set_modified(d, when) }

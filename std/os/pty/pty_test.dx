@@ -15,7 +15,7 @@ import "time"
 fn sh(script: string) -> process.Command {
     let mut args = [string][]
     args.push("-c")
-    args.push(script.copy())
+    args.push(script)
     return process.command("sh", args)
 }
 
@@ -122,12 +122,12 @@ fn read_until(s: Session, seen: mut string, want: string) -> Result[bool, io.Err
 @test fn a_read_can_be_stopped() -> Result[(), io.Error] {
     let mut s = start(sh("sleep 100"), standard())?
     let stop = chan ()()
-    s.set_stop(stop.copy())
-    let closer = stop.copy()
+    s.set_stop(stop)
+    let closer = stop
     let g = task.group()
     g.start(fn() {
         time.sleep(time.milliseconds(30))
-        close(closer.copy())
+        close(closer)
     })
     match s.read(100) {
         Err(Cancelled) => { }
