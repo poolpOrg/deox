@@ -32,7 +32,7 @@ fn describe[N: int](xs: [N]int) -> string {
 fn main() {
     let mut buf = zeroed[5]()
     fill(&buf)
-    print(f"{buf[0]} {buf[4]} {buf.len()}")
-    print(describe([1, 2, 3]))
-    print(describe([10, 20, 30, 40, 50, 60]))
+    println(f"{buf[0]} {buf[4]} {buf.len()}")
+    println(describe([1, 2, 3]))
+    println(describe([10, 20, 30, 40, 50, 60]))
 }

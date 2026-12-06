@@ -67,7 +67,7 @@ struct Noisy {
     name: string
 }
 
-fn (n: own Noisy) drop() => print(f"drop {n.name}")
+fn (n: own Noisy) drop() => println(f"drop {n.name}")
 
 fn Noisy.named(name: string) -> Noisy => Noisy{ name: name.copy() }
 
@@ -75,7 +75,7 @@ fn apply(make: fn(int, int) -> Point) -> Point => make(3, 4)
 
 fn main() {
     let p = Point.origin().plus(Point.at(1, 2))
-    print(f"{p.x} {p.y}")
+    println(f"{p.x} {p.y}")
     let a = Stack[int].of(7)
     let b: Stack[string] = Stack.with_limit(2)
     let c = Stack.of("inferred")
@@ -85,20 +85,20 @@ fn main() {
     words.push("three")
     let e = Stack[int].mapped(words, fn(w) => w.len())
     let f = Stack[int].mapped[string](words, fn(w: string) -> int { return w.len() as int * 2 })
-    print(f"{a.len()} {a.limit} {b.len()} {b.limit} {c.items[0]} {d.len()} {d.items[2]} {e.items[1]} {f.items[0]}")
+    println(f"{a.len()} {a.limit} {b.len()} {b.limit} {c.items[0]} {d.len()} {d.items[2]} {e.items[1]} {f.items[0]}")
     match Level.parse("high") {
-        Some(Level.High) => print("high")
-        _                => print("other")
+        Some(Level.High) => println("high")
+        _                => println("other")
     }
-    print(f"{Level.High as int} {Level.count()} {Celsius.freezing() as f64}")
+    println(f"{Level.High as int} {Level.count()} {Celsius.freezing() as f64}")
     let n = Noisy.named("kept")
     discard Noisy.named("temp")
     let q = apply(Point.at)
-    print(f"{n.name} {q.x} {q.y}")
+    println(f"{n.name} {q.x} {q.y}")
     // The prelude's own: a list made at its size.
     let mut xs = List[int].with_capacity(16)
     xs.push(1)
     let zeros = List.filled(4, 0 as u8)
     let m = Map[string, int].with_capacity(64)
-    print(f"{xs.len()} {zeros.len()} {zeros[3]} {m.len()}")
+    println(f"{xs.len()} {zeros.len()} {zeros[3]} {m.len()}")
 }

@@ -83,7 +83,7 @@ fn main() -> Result[(), Error] {
         }
         if held.len() > 10000 { panic("the descriptor limit was not lowered") }
     }
-    print(f"exhausted: {held.len() > 4} {refused}")
+    println(f"exhausted: {held.len() > 4} {refused}")
     // Long enough for accept to fail and for a first pause to pass, on
     // a machine that is busy too: at 100 ms the server's task had once
     // not run before the descriptors were given back, and no accept
@@ -93,22 +93,22 @@ fn main() -> Result[(), Error] {
         ctx.cancel()
         let before = time.now()
         let said = <-done or "nothing"
-        print(f"{said}, within two seconds: {time.since(before) < 2 * time.second}")
+        println(f"{said}, within two seconds: {time.since(before) < 2 * time.second}")
         return Ok
     }
     select {
-        said = <-done => print(said or "nothing")
-        _             => print("server still up")
+        said = <-done => println(said or "nothing")
+        _             => println("server still up")
     }
     while let Some(c) = held.pop() { c.close() }
     time.sleep(100 * time.millisecond)
     for _ in 0..3 {
         match http.get(f"http://{addr}/") {
-            Ok(resp) => print(f"{resp.status} {resp.body}")
-            Err(e)   => print(f"get: {e.message()}")
+            Ok(resp) => println(f"{resp.status} {resp.body}")
+            Err(e)   => println(f"get: {e.message()}")
         }
     }
     ctx.cancel()
-    print(<-done or "nothing")
+    println(<-done or "nothing")
     return Ok
 }

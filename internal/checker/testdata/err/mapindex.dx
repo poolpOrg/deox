@@ -26,7 +26,7 @@ fn main() {
         m[1].push(1)
         m.insert(3, [int][])
         m.clear()
-        print(f"{row.len()}")
+        println(f"{row.len()}")
     }
     m[1].push(grow(&m))  // ERROR "m is changed here while another operand of the same call borrows from it"
 
@@ -38,7 +38,7 @@ fn main() {
     let mut names = [string, int]{}
     let key = "k"
     names[key] = 1
-    print(key)
+    println(key)
     let other = "o"
     {
         let view = other[..1]

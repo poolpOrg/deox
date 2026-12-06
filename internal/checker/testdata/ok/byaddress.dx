@@ -74,7 +74,7 @@ fn fold_after_bump(b: Block) -> u64 {
 fn two(a: Block, b: Block, s: State, k: u64) -> u64 => a.fold() + b.fold() * 2 + sum(s) + k
 
 fn deferred(s: State) -> u64 {
-    onexit print(f"deferred {s.name}")
+    onexit println(f"deferred {s.name}")
     return sum(s)
 }
 
@@ -102,37 +102,37 @@ fn main() {
     let mut list = [State][]
     list.push(state(7))
     // Direct calls.
-    print(f"{sum(s)} {s.total()} {b.fold()} {h.b.fold()} {sum(h.s)} {arr[1].fold()} {sum(list[0])} {sum(state(8))} {block(9).fold()}")
-    print(f"{two(b, h.b, s, 1)} {two(arr[0], arr[1], h.s, 2)} {two(block(1), b, state(2), 3)}")
+    println(f"{sum(s)} {s.total()} {b.fold()} {h.b.fold()} {sum(h.s)} {arr[1].fold()} {sum(list[0])} {sum(state(8))} {block(9).fold()}")
+    println(f"{two(b, h.b, s, 1)} {two(arr[0], arr[1], h.s, 2)} {two(block(1), b, state(2), 3)}")
     // A package-level let mut is read at the call.
     for i in 0..16 as int { counter.w[i] = i as u64 }
-    print(f"{fold_after_bump(counter)} {counter.w[0]} {counter.fold()}")
+    println(f"{fold_after_bump(counter)} {counter.w[0]} {counter.fold()}")
     // Through handles.
     let r = ref state(10)
     let m = ref mut Holder{ s: state(11), b: block(12) }
-    print(f"{r.total()} {m.b.fold()} {sum(m.s)} {two(m.b, b, m.s, 4)}")
+    println(f"{r.total()} {m.b.fold()} {sum(m.s)} {two(m.b, b, m.s, 4)}")
     // Function values, method values, an interface, a closure.
     let f = sum
     let kept = state(20)
     let k = fn(x: State) -> u64 => sum(x) + sum(kept)
-    print(f"{f(s)} {k(h.s)} {apply(sum, s)} {apply(k, h.s)} {apply(fn(x) => x.total(), s)} {through(state(13))}")
+    println(f"{f(s)} {k(h.s)} {apply(sum, s)} {apply(k, h.s)} {apply(fn(x) => x.total(), s)} {through(state(13))}")
     // The helpers.
     let s2 = state(1)
     let mut keyed = [State, int]{}
     keyed[state(14)] = 1
     keyed[state(14)] = 2
-    print(f"{s == s2} {s == h.s} {s < h.s} {keyed.len()} {s} {h.s.name_of()} {pick(s, h.s, true).n}")
+    println(f"{s == s2} {s == h.s} {s < h.s} {keyed.len()} {s} {h.s.name_of()} {pick(s, h.s, true).n}")
     // A deferred statement, recursion, a generic instance, a task.
-    print(f"{deferred(h.s)} {walk(s, 50)} {pick(b, h.b, false).fold()}")
+    println(f"{deferred(h.s)} {walk(s, 50)} {pick(b, h.b, false).fold()}")
     let out = chan u64(1)
     with sc = task.scope() {
         sc.start(fn() {
             on_task(b, out)
             return Ok
         })
-        print(f"{<-out or 0}")
+        println(f"{<-out or 0}")
         sc.wait() or panic("on_task failed")
     }
     h.s.n += 1
-    print(f"{sum(h.s)} {h.s}")
+    println(f"{sum(h.s)} {h.s}")
 }

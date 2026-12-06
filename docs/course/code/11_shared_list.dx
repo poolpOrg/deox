@@ -1,0 +1,15 @@
+import "task"
+
+fn main() {
+    let mut squares = [int][]
+    with s = task.scope() {
+        for n in 1..=3 {
+            s.start(fn() {
+                squares.push(n * n)
+                return Ok
+            })
+        }
+        s.wait() or panic("a task failed")
+    }
+    println(f"{squares}")
+}

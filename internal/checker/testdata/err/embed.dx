@@ -31,5 +31,5 @@ let named: string
 fn f() {}
 
 fn main() {
-    print(words)
+    println(words)
 }

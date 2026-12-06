@@ -116,7 +116,7 @@ fn main() {
         }
         let mut instance: *mut vk.VkInstance_T = nil
         if vk.vkCreateInstance(&ici, nil, &instance) != vk.VK_SUCCESS {
-            print("no vulkan device")
+            println("no vulkan device")
             os.exit(3)
         }
 
@@ -125,7 +125,7 @@ fn main() {
         let mut phys: *mut vk.VkPhysicalDevice_T = nil
         let r = vk.vkEnumeratePhysicalDevices(instance, &count, &phys)
         if (r != vk.VK_SUCCESS && r != vk.VK_INCOMPLETE) || count == 0 {
-            print("no vulkan device")
+            println("no vulkan device")
             os.exit(3)
         }
 
@@ -139,7 +139,7 @@ fn main() {
             }
         }
         if family == nfam {
-            print("no vulkan device")
+            println("no vulkan device")
             os.exit(3)
         }
 
@@ -373,7 +373,7 @@ fn main() {
             let v = *ffi.ptr_at[u32](ffi.address(maps[2]) + (i * 4) as int)
             line = if i == 0 { f"{v}" } else { f"{line} {v}" }
         }
-        print(line)
+        println(line)
 
         vk.vkDestroyFence(device, fence, nil)
         vk.vkDestroyCommandPool(device, cmd_pool, nil)

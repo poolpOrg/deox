@@ -6,5 +6,5 @@ fn one() -> ffi.c_int {
 }
 
 fn main() {
-    print("never run")
+    println("never run")
 }

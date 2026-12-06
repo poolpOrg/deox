@@ -28,7 +28,7 @@ fn main() {
         b.prev = Some(weak a)
     }
     runtime.collect_cycles()
-    print(f"{runtime.live_boxes()}")
+    println(f"{runtime.live_boxes()}")
 
     let r = ring(50)
     let mut sum = 0
@@ -41,13 +41,13 @@ fn main() {
         }
         cur = next
     }
-    print(f"{sum} {runtime.live_boxes()}")
+    println(f"{sum} {runtime.live_boxes()}")
 
     let a = ref mut Node{ value: 7, next: None, prev: None }
     let w = weak a
     match w.upgrade() {
-        Some(n) => print(f"{n.value}")
-        None    => print("gone")
+        Some(n) => println(f"{n.value}")
+        None    => println("gone")
     }
     let mut w2: Option[weak mut Node] = None
     {
@@ -56,10 +56,10 @@ fn main() {
     }
     match w2 {
         Some(wk) => match wk.upgrade() {
-            Some(_) => print("alive")
-            None    => print("gone")
+            Some(_) => println("alive")
+            None    => println("gone")
         }
-        None     => print("none")
+        None     => println("none")
     }
-    print(f"{runtime.live_boxes()}")
+    println(f"{runtime.live_boxes()}")
 }

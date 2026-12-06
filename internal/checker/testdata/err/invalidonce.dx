@@ -7,24 +7,24 @@ struct Pair {
 }
 
 fn main() {
-    while let Some(v) = None { print(f"{v}") }  // ERROR "cannot infer the T of None here"
-    match None {                                // ERROR "cannot infer the T of None here"
-        Some(v) => print(f"{v + 1}")
+    while let Some(v) = None { println(f"{v}") }  // ERROR "cannot infer the T of None here"
+    match None {                                  // ERROR "cannot infer the T of None here"
+        Some(v) => println(f"{v + 1}")
         None    => { }
     }
     let y = Ok(1)  // ERROR "cannot infer the E of Ok(...) here"
     match y {
-        Err(e) => print(e)
-        Ok(n)  => print(f"{n}")
+        Err(e) => println(e)
+        Ok(n)  => println(f"{n}")
     }
     let x = nope()  // ERROR "undefined: nope"
     match x {
-        Err(s)          => print(s)
-        Some(Pair{ a, b: name }) if a > 0 => print(f"{a} {name}")
-        (p, q) | (q, p) => print(f"{p}{q}")
-        all @ Ok(_)     => print(f"{all}")
+        Err(s)          => println(s)
+        Some(Pair{ a, b: name }) if a > 0 => println(f"{a} {name}")
+        (p, q) | (q, p) => println(f"{p}{q}")
+        all @ Ok(_)     => println(f"{all}")
         _               => { }
     }
     let n = x + 1
-    print(f"{n} {x}")
+    println(f"{n} {x}")
 }

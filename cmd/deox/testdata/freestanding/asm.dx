@@ -572,17 +572,17 @@ fn countdown(n: u32) -> u32 {
 }
 
 fn main() {
-    print(f"swap64 {swap64(0x0102030405060708)}")
-    print(f"swap32 {swap32(0x01020304)}")
-    print(f"clz {clz(1)} {clz(0xff)} {clz(1 << 63)}")
-    print(f"popcount {popcount(0)} {popcount(0xff00ff)} {popcount(0xffffffffffffffff)}")
-    print(f"add {add8(250, 10)} {add16(65530, 10)} {add32(4294967290, 10)} {add64(1 << 63, 1 << 63)}")
-    print(f"modifiers {modifiers(0x1_0000_00ff, 0x1_0000_ff01)}")
-    print(f"mulhi {mulhi(1 << 63, 6)} {mulhi(0xffffffffffffffff, 0xffffffffffffffff)}")
+    println(f"swap64 {swap64(0x0102030405060708)}")
+    println(f"swap32 {swap32(0x01020304)}")
+    println(f"clz {clz(1)} {clz(0xff)} {clz(1 << 63)}")
+    println(f"popcount {popcount(0)} {popcount(0xff00ff)} {popcount(0xffffffffffffffff)}")
+    println(f"add {add8(250, 10)} {add16(65530, 10)} {add32(4294967290, 10)} {add64(1 << 63, 1 << 63)}")
+    println(f"modifiers {modifiers(0x1_0000_00ff, 0x1_0000_ff01)}")
+    println(f"mulhi {mulhi(1 << 63, 6)} {mulhi(0xffffffffffffffff, 0xffffffffffffffff)}")
     let mut x: u64 = 0
     unsafe { store(&x, 42) }
-    print(f"store {x}")
-    print(f"bits {bits(Flags.from_bits(1))} {declassify(next(41 as u64))}")
-    print(f"machine {machine()}")
-    print(f"labels {countdown(5)} {countdown(0)} {countdown(3)}")
+    println(f"store {x}")
+    println(f"bits {bits(Flags.from_bits(1))} {declassify(next(41 as u64))}")
+    println(f"machine {machine()}")
+    println(f"labels {countdown(5)} {countdown(0)} {countdown(3)}")
 }

@@ -12,16 +12,16 @@ fn first_digit(s: string) -> Option[int] {
 }
 
 fn main() {
-    print(f"{strings.parse_int("x")} {strings.parse_int("42")} {strings.parse_int_base("ff", 16)}")
-    print(f"{strings.index("abc", "z")} {strings.index("abc", "c")}")
-    print(f"{os.env("DEOX_SURELY_NOT_SET")}")
+    println(f"{strings.parse_int("x")} {strings.parse_int("42")} {strings.parse_int_base("ff", 16)}")
+    println(f"{strings.index("abc", "z")} {strings.index("abc", "c")}")
+    println(f"{os.env("DEOX_SURELY_NOT_SET")}")
     let big: u8 = 250
-    print(f"{u8.checked_add(big, 10)} {u8.checked_add(big, 5)}")
+    println(f"{u8.checked_add(big, 10)} {u8.checked_add(big, 5)}")
     let mut xs = [int][]
-    print(f"{xs.pop()} {xs.get(3)}")
+    println(f"{xs.pop()} {xs.get(3)}")
     xs.push(7)
-    print(f"{xs.pop()} {xs.pop()}")
-    print(f"{first_digit("a1b")} {first_digit("abc")}")
+    println(f"{xs.pop()} {xs.pop()}")
+    println(f"{first_digit("a1b")} {first_digit("abc")}")
     let o: Option[int] = None
-    print(f"{o or 9} {Some(1) or 9}")
+    println(f"{o or 9} {Some(1) or 9}")
 }

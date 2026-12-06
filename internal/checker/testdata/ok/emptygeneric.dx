@@ -36,5 +36,5 @@ fn main() {
     let b: Node[string] = hr()
     let c: Node[int] = div([br(), hr()])
     let d: Node[bool] = nest(2)
-    print(f"{a.tag} {b.tag} {c.kids.len()} {d.kids[0].kids[0].tag} {a.by_name.len()}")
+    println(f"{a.tag} {b.tag} {c.kids.len()} {d.kids[0].kids[0].tag} {a.by_name.len()}")
 }

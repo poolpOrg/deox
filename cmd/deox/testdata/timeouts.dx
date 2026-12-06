@@ -40,5 +40,5 @@ fn main() {
         if i % 64 == 0 { time.sleep(time.nanoseconds(0)) }
     }
     time.sleep(time.milliseconds(50))
-    print(f"{n} timeouts in {time.since(from).millis()} ms, {resident() / 1024} MB resident")
+    println(f"{n} timeouts in {time.since(from).millis()} ms, {resident() / 1024} MB resident")
 }

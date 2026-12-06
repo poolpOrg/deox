@@ -15,12 +15,12 @@ enum E {
 }
 
 fn t(name: string, v: int) -> int {
-    print(f"  {name}")
+    println(f"  {name}")
     return v
 }
 
 fn s(name: string) -> string {
-    print(f"  {name}")
+    println(f"  {name}")
     return f"<{name}>"
 }
 
@@ -39,7 +39,7 @@ fn three(a: int, b: int, c: int) -> int => a * 100 + b * 10 + c
 fn (p: P) sum(x: int) -> int => p.a + p.b + p.c + x
 
 fn mk(name: string) -> P {
-    print(f"  {name}")
+    println(f"  {name}")
     return P{ a: 1, b: 2, c: 3 }
 }
 
@@ -61,101 +61,101 @@ fn count_up(n: mut int) -> string {
 }
 
 fn main() {
-    print("binary")
-    print(f"{t("l", 1) + t("r", 2)}")
-    print(f"{t("a", 1) * t("b", 2) - t("c", 3)}")
-    print(f"{t("l", 1) < t("r", 2)}")
-    print(s("l") + s("m") + s("r"))
-    print(f"{s("l") == s("r")}")
+    println("binary")
+    println(f"{t("l", 1) + t("r", 2)}")
+    println(f"{t("a", 1) * t("b", 2) - t("c", 3)}")
+    println(f"{t("l", 1) < t("r", 2)}")
+    println(s("l") + s("m") + s("r"))
+    println(f"{s("l") == s("r")}")
     let mut n = 1
-    print(f"{n + bump(&n)}")
-    print(f"{bump(&n) + n}")
-    print(f"{n * 2 + bump(&n) * 3 + n}")
-    print(f"{n == bump(&n)}")
-    print(f"{n < bump(&n)}")
-    print(f"{n << 1 | bump(&n)}")
-    print("call arguments")
-    print(f"{three(t("a", 1), t("b", 2), t("c", 3))}")
-    print(f"{three(n, bump(&n), n)}")
-    print(f"{three(c: t("c", 3), a: t("a", 1), b: t("b", 2))}")
-    print(f"{mk("recv").sum(t("arg", 4))}")
-    print("literals")
+    println(f"{n + bump(&n)}")
+    println(f"{bump(&n) + n}")
+    println(f"{n * 2 + bump(&n) * 3 + n}")
+    println(f"{n == bump(&n)}")
+    println(f"{n < bump(&n)}")
+    println(f"{n << 1 | bump(&n)}")
+    println("call arguments")
+    println(f"{three(t("a", 1), t("b", 2), t("c", 3))}")
+    println(f"{three(n, bump(&n), n)}")
+    println(f"{three(c: t("c", 3), a: t("a", 1), b: t("b", 2))}")
+    println(f"{mk("recv").sum(t("arg", 4))}")
+    println("literals")
     let tup = (t("a", 1), t("b", 2), t("c", 3))
     let (ta, tb, tc) = tup
-    print(f"{ta}{tb}{tc}")
+    println(f"{ta}{tb}{tc}")
     let (u1, u2, u3) = (n, bump(&n), n)
-    print(f"{u1} {u2} {u3}")
+    println(f"{u1} {u2} {u3}")
     let arr = [t("a", 1), t("b", 2), t("c", 3)]
-    print(f"{arr[0]}{arr[1]}{arr[2]}")
+    println(f"{arr[0]}{arr[1]}{arr[2]}")
     let arr2 = [n, bump(&n), n]
-    print(f"{arr2[0]} {arr2[1]} {arr2[2]}")
+    println(f"{arr2[0]} {arr2[1]} {arr2[2]}")
     let p = P{ c: t("c", 3), a: t("a", 1), b: t("b", 2) }
-    print(f"{p.a}{p.b}{p.c}")
+    println(f"{p.a}{p.b}{p.c}")
     let p2 = P{ a: n, b: bump(&n), c: n }
-    print(f"{p2.a} {p2.b} {p2.c}")
+    println(f"{p2.a} {p2.b} {p2.c}")
     let e = E.V(x: n, y: bump(&n))
     match e {
-        V(x, y) => print(f"{x} {y}")
+        V(x, y) => println(f"{x} {y}")
         N       => { }
     }
-    print("interpolation")
-    print(f"{t("a", 1)} {t("b", 2)} {t("c", 3)}")
-    print(f"{n} {bump(&n)} {n}")
-    print("index")
+    println("interpolation")
+    println(f"{t("a", 1)} {t("b", 2)} {t("c", 3)}")
+    println(f"{n} {bump(&n)} {n}")
+    println("index")
     let mut xs = [int][]
     xs.push(7)
     xs.push(8)
-    print(f"{xs[t("i", 0) as int] + xs[t("j", 1) as int]}")
-    print(f"{xs.len() + grow(&xs)}")
-    print(f"{grow(&xs) + xs.len()}")
-    print(f"{xs[0] + grow(&xs) as int}")
+    println(f"{xs[t("i", 0) as int] + xs[t("j", 1) as int]}")
+    println(f"{xs.len() + grow(&xs)}")
+    println(f"{grow(&xs) + xs.len()}")
+    println(f"{xs[0] + grow(&xs) as int}")
     let mut grid = [[1, 2], [3, 4]]
-    print(f"{grid[t("row", 1) as int][t("col", 0) as int]}")
-    print("conditions")
-    if n < bump(&n) { print("then") } else { print("else") }
-    if t("a", 1) == t("b", 1) { print("eq") }
+    println(f"{grid[t("row", 1) as int][t("col", 0) as int]}")
+    println("conditions")
+    if n < bump(&n) { println("then") } else { println("else") }
+    if t("a", 1) == t("b", 1) { println("eq") }
     let w = if n > bump(&n) { t("then", 1) } else { t("else", 2) }
-    print(f"{w}")
-    while t("c1", n) > bump(&n) { print("never") }
+    println(f"{w}")
+    while t("c1", n) > bump(&n) { println("never") }
     match (n, bump(&n)) {
-        (a, b) => print(f"{a} {b}")
+        (a, b) => println(f"{a} {b}")
     }
     match (t("a", 1), t("b", 2)) {
-        (1, 2) => print("12")
-        _      => print("other")
+        (1, 2) => println("12")
+        _      => println("other")
     }
-    print("ranges and slices")
-    for i in t("lo", 0)..t("hi", 2) { print(f"{i}") }
-    print(f"{xs[(t("from", 1) as int)..t("to", 3) as int].len()}")
-    print("assignment")
+    println("ranges and slices")
+    for i in t("lo", 0)..t("hi", 2) { println(f"{i}") }
+    println(f"{xs[(t("from", 1) as int)..t("to", 3) as int].len()}")
+    println("assignment")
     let mut ys = [int][]
     ys.push(1)
     ys[t("target", 0) as int] = t("value", 5)
-    print(f"{ys[0]}")
+    println(f"{ys[0]}")
     ys[0] = grow(&ys) as int + ys[0]
-    print(f"{ys.len()} {ys[0]}")
+    println(f"{ys.len()} {ys[0]}")
     n = n + bump(&n)
-    print(f"{n}")
+    println(f"{n}")
     let mut q = P{ a: 0, b: 0, c: 0 }
     q.a = bump(&q.a) + q.a
-    print(f"{q.a}")
+    println(f"{q.a}")
     n += bump(&n)
-    print(f"{n}")
+    println(f"{n}")
     ys[t("ct", 0) as int] += t("cv", 1)
-    print(f"{ys[0]}")
-    print("or and short circuit")
-    print(f"{t("a", 0) > 0 && t("b", 1) > 0} {t("c", 1) > 0 || t("d", 1) > 0}")
-    print(f"{xs.get(t("k", 99) as int) or t("fallback", -1)}")
-    print("a change before a read, and reads that are copies")
+    println(f"{ys[0]}")
+    println("or and short circuit")
+    println(f"{t("a", 0) > 0 && t("b", 1) > 0} {t("c", 1) > 0 || t("d", 1) > 0}")
+    println(f"{xs.get(t("k", 99) as int) or t("fallback", -1)}")
+    println("a change before a read, and reads that are copies")
     let mut names = [string][]
     names.push(f"first-{n}")
     names.push(f"second-{n}")
-    print(f"{refill(&names) == names[0]}")
-    print(f"{names[0]} {refill(&names)} {names.len()}")
-    print(f"{names[0].len() == refill(&names).len()}")
-    print(f"{names[0].copy() == refill(&names)}")
+    println(f"{refill(&names) == names[0]}")
+    println(f"{names[0]} {refill(&names)} {names.len()}")
+    println(f"{names[0].len() == refill(&names).len()}")
+    println(f"{names[0].copy() == refill(&names)}")
     let mut pr = Pair{ name: f"pair-{n}", count: 0 }
-    print(f"{pr.name == count_up(&pr.count)}")
-    print("nested")
-    print(f"{three(t("a", 1) + t("b", 2), ([t("c", 3), t("d", 4)])[t("e", 1) as int], t("f", 5) * n)}")
+    println(f"{pr.name == count_up(&pr.count)}")
+    println("nested")
+    println(f"{three(t("a", 1) + t("b", 2), ([t("c", 3), t("d", 4)])[t("e", 1) as int], t("f", 5) * n)}")
 }

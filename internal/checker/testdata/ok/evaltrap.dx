@@ -6,7 +6,7 @@
 fn grow(n: u8) -> u8 => n * 2
 
 fn noisy(n: u8) -> u8 {
-    print(f"computing {n}")
+    println(f"computing {n}")
     return n + 1
 }
 
@@ -14,4 +14,4 @@ let fine: u8 = grow(100)
 let said: u8 = noisy(1)
 let trapped: u8 = grow(150)
 
-fn main() => print(f"{fine} {said} {trapped}")
+fn main() => println(f"{fine} {said} {trapped}")

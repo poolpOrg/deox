@@ -40,5 +40,5 @@ fn main() {
     let point = Point{ x: 3, y: 4, weight: 5.5, tag: [6, 7, 8, 9] }
     let r = Record{ head: head, point: point, count: 10 }
     let m = Mixed{ flag: true, small: 2, f: 1.5, wide: 3, last: -4 }
-    print(f"{r.head.len} {r.point.weight} {r.point.tag[3]} {r.count} {m.wide} {m.last}")
+    println(f"{r.head.len} {r.point.weight} {r.point.tag[3]} {r.count} {m.wide} {m.last}")
 }

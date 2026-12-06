@@ -24,8 +24,8 @@ fn count(xs: []int, limit: int) -> int {
 fn main() {
     let yes = 3 > 2
     let no = !yes
-    print(f"{yes as u8} {no as u8} {yes as i8} {no as int} {yes as u128} {yes as i128} {yes as int}")
-    print(f"{mask(yes):x} {mask(no):x} {choose(yes, 7, 9)} {choose(no, 7, 9)}")
-    print(f"{count([1, 5, 9, 2, 8], 4)} {yes as Flag as u16} {yes as u64 as Mask == 1 as Mask} {true as u32 + false as u32}")
-    print(f"{yes as int != 0} {(1 > 2) as u8 != 0}")
+    println(f"{yes as u8} {no as u8} {yes as i8} {no as int} {yes as u128} {yes as i128} {yes as int}")
+    println(f"{mask(yes):x} {mask(no):x} {choose(yes, 7, 9)} {choose(no, 7, 9)}")
+    println(f"{count([1, 5, 9, 2, 8], 4)} {yes as Flag as u16} {yes as u64 as Mask == 1 as Mask} {true as u32 + false as u32}")
+    println(f"{yes as int != 0} {(1 > 2) as u8 != 0}")
 }

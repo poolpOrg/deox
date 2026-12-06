@@ -29,8 +29,8 @@ fn ring(a: arena.Arena, n: int) -> int {
 fn main() {
     let mut a = arena.with_capacity(1 << 16)
     for round in 0..3 {
-        print(f"{ring(a, 2000)}")
+        println(f"{ring(a, 2000)}")
         a.reset()
     }
-    print(f"{ring(a, 10)}")
+    println(f"{ring(a, 10)}")
 }

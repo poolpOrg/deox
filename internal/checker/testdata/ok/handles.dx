@@ -19,7 +19,7 @@ struct Block {
 
 fn (b: own Block) drop() {
     freed += 1
-    print(f"free {b.tag}")
+    println(f"free {b.tag}")
     unsafe { free(b.p) }
 }
 
@@ -47,12 +47,12 @@ fn in_task(b: own Block, done: own chan int) {
 fn main() {
     let a = block(1)
     let moved = a
-    print(f"moved {moved.tag}")
-    print(f"consumed {consume(block(2))}")
-    print(f"early {early(block(3), true)}")
+    println(f"moved {moved.tag}")
+    println(f"consumed {consume(block(2))}")
+    println(f"early {early(block(3), true)}")
     {
         let pair = Pair{ first: block(4), second: block(5) }
-        print(f"pair {pair.first.tag} {pair.second.tag}")
+        println(f"pair {pair.first.tag} {pair.second.tag}")
     }
     let mut slot = block(6)
     slot = block(7)
@@ -65,9 +65,9 @@ fn main() {
     tasks.start(fn() {
         if let Some(b) = handed.take() { in_task(b, d.copy()) }
     })
-    print(f"task {<-done or 0}")
+    println(f"task {<-done or 0}")
     let mut list = [Block][]
     list.push(block(9))
     list.clear()
-    print(f"end {freed}")
+    println(f"end {freed}")
 }

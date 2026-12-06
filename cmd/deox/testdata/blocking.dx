@@ -35,7 +35,7 @@ fn timer() {
             return Ok
         })
         unsafe { discard usleep(1000000 as ffi.c_uint) }
-        print(f"woke after {<-late or -1} ms, call returned after {time.since(from).millis()} ms")
+        println(f"woke after {<-late or -1} ms, call returned after {time.since(from).millis()} ms")
         s.wait() or panic("timer: a task failed")
     }
 }
@@ -68,7 +68,7 @@ fn many(n: int) {
         done.wait()
         s.wait() or panic("many: a task failed")
     }
-    print(f"{n} calls took {time.since(from).millis()} ms on {threads()} threads")
+    println(f"{n} calls took {time.since(from).millis()} ms on {threads()} threads")
 }
 
 fn long_nap() {
@@ -133,7 +133,7 @@ fn callback() {
         stop.store(1)
         let late = <-worst or -1
         let ticks = <-worst or -1
-        print(f"sorted {sorted}, {compared / 65536} tasks started and {noted} ran, {ticks} ticks, the latest {late} ms late")
+        println(f"sorted {sorted}, {compared / 65536} tasks started and {noted} ran, {ticks} ticks, the latest {late} ms late")
         s.wait() or panic("callback: a task failed")
     }
 }
@@ -175,7 +175,7 @@ fn fsync() {
         s.wait() or panic("fsync: a task failed")
     }
     discard os.remove_all(dir)
-    print(f"{rounds} syncs in 300 ms, {ticks} ticks, the latest {late} ms late")
+    println(f"{rounds} syncs in 300 ms, {ticks} ticks, the latest {late} ms late")
 }
 
 fn calls(n: int) {
@@ -185,7 +185,7 @@ fn calls(n: int) {
         for i in 0..n { sum += abs((i & 1) as ffi.c_int - 1 as ffi.c_int) }
     }
     let took = time.since(from)
-    print(f"{n} calls, {took.nanos() / n} ns each ({sum})")
+    println(f"{n} calls, {took.nanos() / n} ns each ({sum})")
 }
 
 fn main() {
@@ -203,7 +203,7 @@ fn main() {
         let held = g.copy()
         g.start(fn() { if !held.is_cancelled() { long_nap() } })
         time.sleep(time.milliseconds(20))
-        print("main returns")
+        println("main returns")
     } else if mode == "callback" {
         callback()
     } else if mode == "fsync" {

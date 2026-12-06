@@ -18,5 +18,5 @@ fn main() {
     let e = takes(a)                    // ERROR "cannot use a value of type float as f64 in argument x of takes; write a as f64, which is exact"
     let n: int = a                      // ERROR "cannot use a value of type float as int in let"
     let v = Simd[float, 4].splat(a)     // ERROR "float is not a lane type: a lane is i8 to i64, u8 to u64, f16, bf16, f32 or f64; write Simd[f64, 4]"
-    print(f"{c} {d} {e} {n} {v}")
+    println(f"{c} {d} {e} {n} {v}")
 }
