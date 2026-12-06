@@ -10,7 +10,7 @@
 // Indented lines are code:
 //
 //   let p = shapes.origin()
-//   if p.x < 1.0 { print("<left>") }
+//   if p.x < 1.0 { println("<left>") }
 //
 // Markup in a comment stays text: <script>alert("x")</script> & `a < b`.
 import "io"
