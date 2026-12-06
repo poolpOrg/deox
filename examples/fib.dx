@@ -1,0 +1,17 @@
+// A closure keeps what it captured between calls: fib returns a function
+// that gives the next Fibonacci number each time it is called.
+fn fib() -> fn() -> int {
+    let mut a = 0
+    let mut b = 1
+    return fn() {
+        let value = a
+        a = b
+        b = value + b
+        return value
+    }
+}
+
+fn main() {
+    let next = fib()
+    for _ in 0..10 { print(f"{next()}") }
+}

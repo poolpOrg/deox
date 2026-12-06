@@ -1,0 +1,40 @@
+// A prime sieve made of tasks: one sends the numbers from 2, and each
+// prime found adds a task that lets through what it does not divide.
+// The first number to come out of the chain is the next prime.
+import "task"
+
+// numbers sends 2, 3, 4 ... up to limit, then closes the channel.
+fn numbers(limit: int, out: chan int) {
+    for n in 2..=limit { out <- n }
+    close(out)
+}
+
+// filter passes on the numbers that prime does not divide.
+fn filter(prime: int, from: chan int, to: chan int) {
+    for n in from {
+        if n % prime != 0 { to <- n }
+    }
+    close(to)
+}
+
+fn main() -> ()! {
+    with s = task.scope() {
+        let first = chan int()
+        s.start(fn() {
+            numbers(100, first)
+            return Ok
+        })
+        let mut source = first
+        while let Some(prime) = <-source {
+            print(f"{prime}")
+            let (from, to) = (source, chan int())
+            s.start(fn() {
+                filter(prime, from, to)
+                return Ok
+            })
+            source = to
+        }
+        s.wait()?
+    }
+    return Ok
+}

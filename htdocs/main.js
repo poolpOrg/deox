@@ -3,7 +3,7 @@
   "use strict";
 
   // --- a small highlighter for deox, enough for the samples ---
-  const KW = new Set("fn let mut pub if else for while loop match return break continue select chan onexit onerror unsafe asm extern own ref weak discard or true false nil import struct enum interface type in with from where borrow link unit const".split(" "));
+  const KW = new Set("fn let mut pub if else for while loop match return break continue select chan onexit onerror unsafe asm extern own ref weak discard or true false nil import struct enum interface type in as with from where borrow link unit const".split(" "));
   const TY = /^(int|float|u8|u16|u32|u64|u128|i8|i16|i32|i64|i128|f16|bf16|f32|f64|never|bool|string|rune|Option|Result|Error|Ok|Err|Some|None|[A-Z][A-Za-z0-9_]*)$/;
   const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const TOKEN = /(\/\/[^\n]*)|([rf]?"(?:\\.|[^"\\])*")|('(?:\\.|[^'\\])')|(\b\d[\d_]*(?:\.\d+)?\b)|([A-Za-z_][A-Za-z0-9_]*)(\s*\()?|([\s\S])/g;

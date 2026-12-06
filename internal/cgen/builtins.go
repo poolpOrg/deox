@@ -40,7 +40,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	}
 	var body string
 	switch key {
-	case "prelude..print":
+	case "prelude..print", "prelude..println":
 		body = "dx_print(p_s);"
 	case "prelude..panic":
 		body = "dx_panic(p_msg);"

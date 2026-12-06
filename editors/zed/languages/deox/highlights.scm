@@ -99,7 +99,7 @@
 
 ((call_expression
   function: (identifier) @function.builtin)
-  (#any-of? @function.builtin "print" "panic" "close" "swap" "replace"))
+  (#any-of? @function.builtin "print" "println" "panic" "close" "swap" "replace"))
 
 ((call_expression
   function: (identifier) @type.builtin)
