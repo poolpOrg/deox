@@ -230,16 +230,23 @@ fn send_into(cc: own ClientConn, req: own http.Request, out: chan string) {
     time.sleep(100 * time.millisecond)
     let made = rest.made.load()
     time.sleep(100 * time.millisecond)
-    // How many pieces were made before the stop is the server's
-    // timing, not a number of the protocol's: the stream's window is
-    // 64 of them, and a server that has dropped the body gives the
-    // window back as the rest arrives, until its answer and the reset
-    // that follows it are written. When the window's update reaches
-    // the client before the reset does, in a read of its own, a second
-    // window is made (128 pieces, seen in CI under load), and a third
-    // could be. What must hold is that the producer stops, and far
-    // short of its hundred thousand.
-    assert(rest.made.load() == made && made < 1000, f"{made} pieces made for a body nobody wanted")
+    // The stream's window holds this many pieces, and the producer
+    // may have one more ready.
+    let window = default_window / 1024 + 1
+    // The producer has stopped, and within a few windows. No count of
+    // pieces is the protocol's here: a server that has dropped a body
+    // gives its window back as the rest arrives (half a window at a
+    // time, on_data), until its answer and the reset after it are
+    // written, so what the client sends before it reads the reset is
+    // one window and whatever was given back meanwhile. With the
+    // update, the answer and the reset in one read that is one window;
+    // with the update in a read of its own it is two, which CI saw
+    // under load (128 pieces); each further read that brings an update
+    // and no reset adds half a window. Four windows leave room for
+    // four such reads, and are a long way from the hundred thousand
+    // pieces of a producer nobody stopped.
+    assert(rest.made.load() == made, f"{rest.made.load() - made} more pieces made after the answer")
+    assert(made <= 4 * window, f"{made} pieces made for a body nobody wanted, more than four windows of {window}")
     // The connection is still good.
     assert(cc.send(streaming(base, "/count", maker("pieces", 10, 2)), chan ()(1))?.body == "20", "after all that")
     cc.close()
