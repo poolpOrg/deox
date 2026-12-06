@@ -14,36 +14,36 @@ import "strings"
 import "tensor"
 import "time"
 
-fn re_at(j: size) -> f64 {
+fn re_at(j: int) -> f64 {
     return ((j * 7919) % 1009) as f64 / 1009.0 - 0.5
 }
 
-fn im_at(j: size) -> f64 {
+fn im_at(j: int) -> f64 {
     return ((j * 104729) % 997) as f64 / 997.0 - 0.5
 }
 
 // name, the shape as one number per axis.
-fn cases() -> List[(string, List[size])] {
-    let mut c = [(string, List[size])][]
-    for n in [1024 as size, 4096, 65536, 1048576, 1000, 6000, 1009, 65537] {
-        let mut s = [size][]
+fn cases() -> List[(string, List[int])] {
+    let mut c = [(string, List[int])][]
+    for n in [1024 as int, 4096, 65536, 1048576, 1000, 6000, 1009, 65537] {
+        let mut s = [int][]
         s.push(n)
         c.push(("complex", s))
     }
-    for n in [4096 as size, 1048576] {
-        let mut s = [size][]
+    for n in [4096 as int, 1048576] {
+        let mut s = [int][]
         s.push(n)
         c.push(("real", s))
     }
-    let mut a = [size][]
+    let mut a = [int][]
     a.push(512)
     a.push(512)
     c.push(("complex2", a))
-    let mut b = [size][]
+    let mut b = [int][]
     b.push(1024)
     b.push(1024)
     c.push(("real2", b))
-    let mut d = [size][]
+    let mut d = [int][]
     d.push(64)
     d.push(64)
     d.push(64)
@@ -62,8 +62,8 @@ struct Input {
     rp: fft.RealPlan[f64]
 }
 
-fn input(name: string, shape: []size) -> Input {
-    let mut n: size = 1
+fn input(name: string, shape: []int) -> Input {
+    let mut n: int = 1
     for d in shape { n *= d }
     let mut cs = [complex.Complex[f64]][]
     let mut rs = [f64][]
@@ -80,7 +80,7 @@ fn input(name: string, shape: []size) -> Input {
 }
 
 // The transform of a case, as (re, im) of every output.
-fn once(name: string, shape: []size, inp: Input) -> (List[f64], List[f64]) {
+fn once(name: string, shape: []int, inp: Input) -> (List[f64], List[f64]) {
     let mut re = [f64][]
     let mut im = [f64][]
     if name == "complex" {
@@ -111,7 +111,7 @@ fn once(name: string, shape: []size, inp: Input) -> (List[f64], List[f64]) {
     return (re, im)
 }
 
-fn shape_text(shape: []size) -> string {
+fn shape_text(shape: []int) -> string {
     let mut parts = [string][]
     for d in shape { parts.push(f"{d}") }
     return strings.join(parts, "x")

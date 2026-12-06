@@ -80,14 +80,14 @@ enum Operand {
     Group(inner: List[Expr])
 }
 
-fn Stmt.decode_peg(t: peg.Tree, n: size, input: string) -> Result[Stmt, peg.Error] { return peg.from_choice(t, n, input) }
-fn LetStmt.decode_peg(t: peg.Tree, n: size, input: string) -> Result[LetStmt, peg.Error] { return peg.from_node(t, n, input) }
-fn PrintStmt.decode_peg(t: peg.Tree, n: size, input: string) -> Result[PrintStmt, peg.Error] { return peg.from_node(t, n, input) }
-fn IfStmt.decode_peg(t: peg.Tree, n: size, input: string) -> Result[IfStmt, peg.Error] { return peg.from_node(t, n, input) }
-fn WhileStmt.decode_peg(t: peg.Tree, n: size, input: string) -> Result[WhileStmt, peg.Error] { return peg.from_node(t, n, input) }
+fn Stmt.decode_peg(t: peg.Tree, n: int, input: string) -> Result[Stmt, peg.Error] { return peg.from_choice(t, n, input) }
+fn LetStmt.decode_peg(t: peg.Tree, n: int, input: string) -> Result[LetStmt, peg.Error] { return peg.from_node(t, n, input) }
+fn PrintStmt.decode_peg(t: peg.Tree, n: int, input: string) -> Result[PrintStmt, peg.Error] { return peg.from_node(t, n, input) }
+fn IfStmt.decode_peg(t: peg.Tree, n: int, input: string) -> Result[IfStmt, peg.Error] { return peg.from_node(t, n, input) }
+fn WhileStmt.decode_peg(t: peg.Tree, n: int, input: string) -> Result[WhileStmt, peg.Error] { return peg.from_node(t, n, input) }
 
 // An operator's node, or an operand.
-fn Expr.decode_peg(t: peg.Tree, n: size, input: string) -> Result[Expr, peg.Error] {
+fn Expr.decode_peg(t: peg.Tree, n: int, input: string) -> Result[Expr, peg.Error] {
     if let Some((l, op, r)) = peg.from_binary[Expr](t, n, input)? { return Ok(Binary(left: ref l, op: op, right: ref r)) }
     return Ok(Leaf(peg.from_choice[Operand](t, n, input)?))
 }
@@ -246,7 +246,7 @@ fn (env: mut Env) run(body: List[Stmt]) -> Result[(), string] {
                 env.vars.insert(l.name.copy(), v)
             }
             Print(p) => {
-                let mut i: size = 0
+                let mut i: int = 0
                 for a in p.args {
                     if i > 0 { env.out.push(" ") }
                     let v = env.eval(a)?

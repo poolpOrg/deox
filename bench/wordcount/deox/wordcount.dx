@@ -16,7 +16,7 @@ fn (e: CountError) format() -> string {
     }
 }
 
-fn count_words(path: string) -> Result[size, CountError] {
+fn count_words(path: string) -> Result[int, CountError] {
     let f = os.open(path)?
     onexit f.close()
     let text = f.read_all()?
@@ -27,9 +27,9 @@ fn count_words(path: string) -> Result[size, CountError] {
 fn main() -> Result[(), Error] {
     let args = os.args()
     let paths = args[1..]
-    let results = chan (string, Result[size, CountError])(paths.len())
+    let results = chan (string, Result[int, CountError])(paths.len())
 
-    let mut total: size = 0
+    let mut total: int = 0
     with s = task.scope() {
         for p in paths {
             let path = p.copy()

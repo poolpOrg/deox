@@ -18,8 +18,8 @@ let SOLAR_MASS = 4.0 * PI * PI
 let DAYS_PER_YEAR = 365.24
 
 fn advance(bodies: mut [5]Body, dt: f64) {
-    for i in 0..5 as size {
-        for j in (i + 1)..5 as size {
+    for i in 0..5 as int {
+        for j in (i + 1)..5 as int {
             let dx = bodies[i].x - bodies[j].x
             let dy = bodies[i].y - bodies[j].y
             let dz = bodies[i].z - bodies[j].z
@@ -35,7 +35,7 @@ fn advance(bodies: mut [5]Body, dt: f64) {
             bodies[j].vz += dz * mi
         }
     }
-    for i in 0..5 as size {
+    for i in 0..5 as int {
         bodies[i].x += dt * bodies[i].vx
         bodies[i].y += dt * bodies[i].vy
         bodies[i].z += dt * bodies[i].vz
@@ -44,10 +44,10 @@ fn advance(bodies: mut [5]Body, dt: f64) {
 
 fn energy(bodies: [5]Body) -> f64 {
     let mut e = 0.0
-    for i in 0..5 as size {
+    for i in 0..5 as int {
         let b = bodies[i]
         e += 0.5 * b.mass * (b.vx * b.vx + b.vy * b.vy + b.vz * b.vz)
-        for j in (i + 1)..5 as size {
+        for j in (i + 1)..5 as int {
             let dx = b.x - bodies[j].x
             let dy = b.y - bodies[j].y
             let dz = b.z - bodies[j].z
@@ -61,7 +61,7 @@ fn offset_momentum(bodies: mut [5]Body) {
     let mut px = 0.0
     let mut py = 0.0
     let mut pz = 0.0
-    for i in 0..5 as size {
+    for i in 0..5 as int {
         px += bodies[i].vx * bodies[i].mass
         py += bodies[i].vy * bodies[i].mass
         pz += bodies[i].vz * bodies[i].mass

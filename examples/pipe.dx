@@ -187,7 +187,7 @@ fn run(src: own Source, opts: Options, parent: context.Context) -> Outcome {
     let forwarders = sync.wait_group()
     let jobs = chan string(16)
     let merged = chan Tested(16)
-    let errs = chan string(opts.workers as size)
+    let errs = chan string(opts.workers as int)
     wg.add(2 * opts.workers + 2)
     forwarders.add(opts.workers)
     // The stages are tasks of a group run owns: each closure captures
