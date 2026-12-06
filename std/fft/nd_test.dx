@@ -8,7 +8,7 @@ import "strings"
 import "tensor"
 
 fn sizes(s: string) -> List[size] {
-    let mut out = List[size]()
+    let mut out = [size][]
     for w in strings.split(s, ",") { out.push(int_of(w)) }
     return out
 }
@@ -131,7 +131,7 @@ fn worst_complex(z: ComplexTensor[f64], w: []string, at: size, len: size) -> f64
                 let re = x.re.data()
                 let im = x.im.data()
                 for k in 0..ls.count {
-                    let mut line = List[complex.Complex[f64]]()
+                    let mut line = [complex.Complex[f64]][]
                     for j in 0..ls.l { line.push(complex.of(re[ls.at(k, j)], im[ls.at(k, j)])) }
                     if inverse { p.inverse(&line[..]) } else { p.forward(&line[..]) }
                     for j in 0..ls.l {
@@ -151,7 +151,7 @@ fn worst_complex(z: ComplexTensor[f64], w: []string, at: size, len: size) -> f64
     for sh in [[300 as size, 256], [40, 7]] {
         let mut g = Lcg{ s: 5 }
         let n = sh[0] * sh[1]
-        let mut data = List[f64]()
+        let mut data = [f64][]
         for _ in 0..n { data.push(g.next()) }
         let x = tensor.from_list[f64](data.copy(), sh[..])
         let z = forward_real_axes(x, [1])
@@ -165,7 +165,7 @@ fn worst_complex(z: ComplexTensor[f64], w: []string, at: size, len: size) -> f64
         }
         let back = inverse_real_axes(z, [1], sh[1])
         for k in 0..sh[0] {
-            let mut spec = List[complex.Complex[f64]]()
+            let mut spec = [complex.Complex[f64]][]
             for j in 0..bins { spec.push(complex.of(z.re.data()[k * bins + j], z.im.data()[k * bins + j])) }
             let want = inverse_real(spec[..], sh[1])
             for j in 0..sh[1] { assert(back.data()[k * sh[1] + j] == want[j], f"irfft of row {k}, value {j}") }
@@ -176,7 +176,7 @@ fn worst_complex(z: ComplexTensor[f64], w: []string, at: size, len: size) -> f64
 // One dimension: the vector passes against the scalar ones, f64 and
 // f32, every length to 300 and a few long ones.
 @test fn vector_passes_are_the_scalar_ones() {
-    let mut lengths = List[size]()
+    let mut lengths = [size][]
     for n in (1 as size)..301 { lengths.push(n) }
     for n in [1000, 1009, 4096, 6000, 65536] { lengths.push(n as size) }
     for n in lengths {
@@ -190,7 +190,7 @@ fn worst_complex(z: ComplexTensor[f64], w: []string, at: size, len: size) -> f64
         for k in 0..n {
             assert(f64.to_bits(a[k].re) == f64.to_bits(b[k].re) && f64.to_bits(a[k].im) == f64.to_bits(b[k].im), f"f64 at {n}, bin {k}")
         }
-        let mut a32 = List[complex.Complex[f32]]()
+        let mut a32 = [complex.Complex[f32]][]
         for x in xs { a32.push(complex.of(x.re as f32, x.im as f32)) }
         let mut b32 = a32.copy()
         Plan[f32].new(n).forward(&a32[..])
@@ -240,8 +240,8 @@ fn bench_line(n: size, vector: bool, times: int) {
 fn bench_groups(n: size, vector: bool, times: int) {
     let p = if vector { Plan[f64].new(n) } else { Plan[f64].new(n).scalar() }
     let x = complexes(n * group, 0)
-    let mut re = List[f64]()
-    let mut im = List[f64]()
+    let mut re = [f64][]
+    let mut im = [f64][]
     for c in x {
         re.push(c.re)
         im.push(c.im)
