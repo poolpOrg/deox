@@ -257,9 +257,8 @@ Each step stands alone, with its own test.
    changed file or name is not, a refused build is a 422, a slow one a
    504, and a body that is not an exercise is a 400. The tests were run
    in a browser by hand: chapter 1's starters fail every test and its
-   solutions pass them. nginx's rate limit in deploy/ names
-   `/api/compile` and `/api/fmt` only; `/api/test` is to be added to it
-   there.
+   solutions pass them. nginx limits `/api/test` as it limits
+   `/api/compile` and `/api/fmt` (deploy/README.md).
 
 5. **The chapters,** in three PRs of four chapters each, every
    exercise with its starter, grader and solution, and the teacher's
