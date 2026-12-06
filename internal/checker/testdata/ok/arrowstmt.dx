@@ -1,6 +1,7 @@
 // An if, an else, a for and a while take `=> stmt` for a body of one
 // statement, the block of that statement (#900): what follows => is
-// what a match arm takes, an expression, an assignment or a send.
+// what a match arm takes, an expression, an assignment or a send, or
+// a loop, which is a statement as an if is.
 
 fn sign(n: int) -> string {
     if n < 0 => return "neg"
@@ -39,6 +40,12 @@ fn main() {
     for x in xs {
         for y in xs => if x * y == 6 => break outer else => hits += 1
     }
+    // A loop in a loop, an if in a loop, and a loop in an if.
+    let mut pairs = 0
+    for x in xs => for y in xs => if x < y => pairs += 1
+    let mut left = 3
+    if pairs > 10 => while left > 0 => left -= 1 else => loop { break }
+    for x in xs => while pairs % 2 == 1 => pairs += x
     let ch = chan int(1)
     if true => ch <- 7
     let d = match total {
@@ -51,6 +58,6 @@ fn main() {
     shout(false)
     shout(true)
     if false => print("no")
-    else => print(f"{sign(-1)} {sign(0)} {sign(1)} {total} {i} {v} {w} {d} {hits}")
+    else => print(f"{sign(-1)} {sign(0)} {sign(1)} {total} {i} {v} {w} {d} {hits} {pairs} {left}")
     print(f"{nearest(true, true)} {nearest(true, false)} {nearest(false, true)} {pick(1)} {pick(0)}")
 }

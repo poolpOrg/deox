@@ -373,12 +373,31 @@ func TestArrowBodies(t *testing.T) {
 	for _, st := range loop.Body.Stmts {
 		arrow(st.(*ast.IfStmt).Then)
 	}
-	// A loop is not: it is written in a block.
+	// A loop is a statement too, and follows the => of a loop or an if:
+	// a loop in a loop, an if in a loop, a loop in an if.
+	nest := body("for x in xs => for y in ys => g(x, y)")[0].(*ast.ForStmt)
+	in2, ok := arrow(nest.Body).(*ast.ForStmt)
+	if !ok {
+		t.Fatalf("a loop in a loop: %s", ast.Sprint(nest))
+	}
+	arrow(in2.Body)
+	if _, ok := arrow(body("while a => if b => g()")[0].(*ast.WhileStmt).Body).(*ast.IfStmt); !ok {
+		t.Error("an if in a loop should be the statement")
+	}
+	cond := body("if a => while b => g() else => loop { break }")[0].(*ast.IfStmt)
+	if _, ok := arrow(cond.Then).(*ast.WhileStmt); !ok {
+		t.Fatalf("a loop in an if: %s", ast.Sprint(cond))
+	}
+	if _, ok := arrow(cond.Else.(*ast.Block)).(*ast.LoopStmt); !ok {
+		t.Fatalf("a loop in an else: %s", ast.Sprint(cond))
+	}
+	// A function's => and an arm's take what they took: no loop, and
+	// nothing follows => on the next line, nor a let.
 	for src, want := range map[string]string{
-		"fn f() {\n    for x in xs => for y in ys => g(x, y)\n}": "a loop does not follow =>",
-		"fn f() {\n    if a => while b { }\n}":                   "a loop does not follow =>",
-		"fn f() {\n    if a =>\n}":                               "expected expression",
-		"fn f() {\n    if a => let x = 1\n}":                     "expected expression",
+		"fn f() => for x in xs { }":                                       "a loop does not follow a function's =>",
+		"fn f() {\n    if a =>\n}":                                        "expected expression",
+		"fn f() {\n    if a => let x = 1\n}":                              "expected expression",
+		"fn f() {\n    match v {\n        _ => for x in xs { }\n    }\n}": "expected expression",
 	} {
 		_, err := ParseFile("test.dx", []byte(src))
 		if err == nil || !strings.Contains(err.Error(), want) {

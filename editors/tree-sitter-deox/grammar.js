@@ -587,10 +587,17 @@ module.exports = grammar({
     ),
 
     // The body of an if, an else, a for or a while written => stmt: one
-    // statement, what a match arm takes (SYNTAX §8).
+    // statement, what a match arm takes or a loop (SYNTAX §8).
     arrow_body: $ => prec.right(seq(
       '=>',
-      choice($._expression, $.assignment_statement, $.send_statement),
+      choice(
+        $._expression,
+        $.assignment_statement,
+        $.send_statement,
+        $.for_statement,
+        $.while_statement,
+        $.loop_statement,
+      ),
     )),
 
     loop_statement: $ => seq(loopAttributes($), 'loop', field('body', $.block)),

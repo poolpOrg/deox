@@ -749,10 +749,12 @@ match code {
 The body of an `if`, an `else`, a `for` or a `while` is a block or
 `=> statement`, as a function's is (§3): the block of that one
 statement, checked and compiled as it. What follows `=>` is what a
-`match` arm takes: an expression (a call, a `return`, a `break`, a
-`continue`, another `if`), one assignment or one send. A loop does not
-follow `=>`, nor a `let`: they are written in a block, and after `=>`,
-a `{` opens one. The two forms mix, `if c { ... } else => x`, and an
+`match` arm takes, an expression (a call, a `return`, a `break`, a
+`continue`), one assignment or one send, or a statement that has a
+body of its own, an `if`, a `for`, a `while` or a `loop`:
+`for x in xs => for y in ys => f(x, y)`. A `let` does not follow `=>`:
+it is written in a block, and after `=>`, a `{` opens one. A function's
+`=>` and an arm's take what they took, and so no loop. The two forms mix, `if c { ... } else => x`, and an
 `else` may begin the next line after either. An `else` belongs to the
 nearest `if` that has none: in `if a => if b => x else => y`, the inner
 one. `loop`, `with` and `unsafe` take a block only.

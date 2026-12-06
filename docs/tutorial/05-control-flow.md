@@ -123,8 +123,9 @@ A body that is one statement may be written after `=>` instead, as a
 function's may (chapter 2): `if n < 0 => return "neg"`,
 `for x in xs => total += x`, `while n > 0 => n -= 1`, and
 `if c => a() else => b()`. What follows `=>` is an expression, an
-assignment or a send; anything longer, a `let` or a loop takes the
-braces. `deox fmt` keeps whichever form you wrote.
+assignment, a send, or another `if` or loop,
+`for x in xs => for y in ys => f(x, y)`; a `let` or anything longer
+takes the braces. `deox fmt` keeps whichever form you wrote.
 
 Used where a value is wanted, `if` is an expression and must have an
 `else`: `let sign = if t < 0 { "-" } else { "+" }`. Each branch yields

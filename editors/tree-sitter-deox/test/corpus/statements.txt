@@ -684,6 +684,8 @@ fn main() {
     if done => out <- 1
     else => return
     let v = if c => 1 else => 2
+    for x in xs => for y in ys => g(x, y)
+    if a => while b => n -= 1 else => loop { break }
 }
 
 ---
@@ -760,4 +762,33 @@ fn main() {
             (integer_literal))
           (else_clause
             (arrow_body
-              (integer_literal))))))))
+              (integer_literal)))))
+      (for_statement
+        (binding_pattern)
+        (identifier)
+        (arrow_body
+          (for_statement
+            (binding_pattern)
+            (identifier)
+            (arrow_body
+              (call_expression
+                (identifier)
+                (arguments
+                  (identifier)
+                  (identifier)))))))
+      (expression_statement
+        (if_expression
+          (identifier)
+          (arrow_body
+            (while_statement
+              (identifier)
+              (arrow_body
+                (assignment_statement
+                  (identifier)
+                  (integer_literal)))))
+          (else_clause
+            (arrow_body
+              (loop_statement
+                (block
+                  (expression_statement
+                    (break_expression)))))))))))

@@ -741,9 +741,10 @@ fn (p: mut Parser) parse_arrow_stmt(result: bool) -> Result[Stmt, Bail] {
 fn (p: mut Parser) arrow_stmt(result: bool) -> Result[Stmt, Bail] {
     let at = p.tok.pos
     if p.is(Kind.For) || p.is(Kind.While) || p.is(Kind.Loop) {
-        // A loop is a statement and not an expression, so not what
-        // follows =>, here as in a match arm.
-        p.error_here(f"a loop does not follow =>, which takes an expression, an assignment or a send: write it in a block, => {{ {p.tok.kind.name()} ... }}")
+        // A loop is a statement and not an expression, so not what a
+        // function's => or an arm's takes; a loop's and an if's do
+        // (parse_body).
+        p.error_here(f"a loop does not follow a function's =>, which takes an expression, an assignment or a send: write it in a block, {{ {p.tok.kind.name()} ... }}")
         return bail()
     }
     if p.is(Kind.If) {
@@ -775,7 +776,13 @@ fn (p: mut Parser) parse_body() -> Result[Block, Bail] {
     let arrow = p.tok.pos
     p.next()
     if p.is(Kind.Lbrace) { return p.parse_block() }
-    let st = p.parse_arrow_stmt(false)?
+    // What a match arm takes, or a loop, which is a statement as an if
+    // is: for x in xs => for y in ys => f(x, y).
+    let st = if p.is(Kind.For) || p.is(Kind.While) || p.is(Kind.Loop) {
+        p.parse_loop("", Pos{ line: 0, col: 0, offset: 0 }, [Attr][])?
+    } else {
+        p.parse_arrow_stmt(false)?
+    }
     return Ok(Block{ at: arrow, stmts: [st], end: p.prev, arrow: true })
 }
 

@@ -3541,6 +3541,18 @@
               {
                 "type": "SYMBOL",
                 "name": "send_statement"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "for_statement"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "while_statement"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "loop_statement"
               }
             ]
           }

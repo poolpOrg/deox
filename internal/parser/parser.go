@@ -739,9 +739,10 @@ func (p *Parser) parseArrowStmt(result bool) ast.Stmt {
 	at := p.tok.Pos
 	switch p.tok.Kind {
 	case token.FOR, token.WHILE, token.LOOP:
-		// A loop is a statement and not an expression, so not what
-		// follows =>, here as in a match arm.
-		p.errorf(at, "a loop does not follow =>, which takes an expression, an assignment or a send: write it in a block, => { %s ... }", p.tok.Kind)
+		// A loop is a statement and not an expression, so not what a
+		// function's => or an arm's takes; a loop's and an if's do
+		// (parseBody).
+		p.errorf(at, "a loop does not follow a function's =>, which takes an expression, an assignment or a send: write it in a block, { %s ... }", p.tok.Kind)
 		panic(bailout{})
 	case token.IF:
 		// The statement it is in a block, which needs no else; where a
@@ -769,7 +770,9 @@ func (p *Parser) parseArrowStmt(result bool) ast.Stmt {
 
 // parseBody reads the body of an if, an else, a for or a while: a
 // block, or `=> stmt`, the block of that one statement (SYNTAX §8).
-// After =>, a { opens a block, as in a match arm.
+// The statement is what a match arm takes, or a loop, which is a
+// statement as an if is: for x in xs => for y in ys => f(x, y). After
+// =>, a { opens a block, as in a match arm.
 func (p *Parser) parseBody() *ast.Block {
 	if !p.is(token.FATARROW) {
 		return p.parseBlock()
@@ -779,7 +782,13 @@ func (p *Parser) parseBody() *ast.Block {
 	if p.is(token.LBRACE) {
 		return p.parseBlock()
 	}
-	st := p.parseArrowStmt(false)
+	var st ast.Stmt
+	switch p.tok.Kind {
+	case token.FOR, token.WHILE, token.LOOP:
+		st = p.parseLoop("", token.Pos{})
+	default:
+		st = p.parseArrowStmt(false)
+	}
 	return &ast.Block{At: arrow, Stmts: []ast.Stmt{st}, End: p.prev, Arrow: true}
 }
 
