@@ -147,6 +147,10 @@ pub interface Backend {
     fn add_into(acc: mut Array, t: own Array) -> ()!
     /// v - lr * d, into v.
     fn step(v: mut Array, d: Array, lr: Elem) -> ()!
+    /// The square root of each element.
+    fn sqrt(a: Array) -> Array!
+    /// x as an element, rounded to it.
+    fn elem(x: float) -> Elem
 }
 
 /// The gradient of a custom operation's inputs, from the inputs, its
@@ -892,3 +896,9 @@ pub fn (h: Host[T]) step(v: mut tensor.Tensor[T], d: tensor.Tensor[T], lr: T) ->
     v.sub_from(d * lr)
     return Ok(())
 }
+
+/// The square root of each element.
+pub fn (h: Host[T]) sqrt(a: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(a.sqrt())
+
+/// x as an element, rounded to it.
+pub fn (h: Host[T]) elem(x: float) -> T => x as T
