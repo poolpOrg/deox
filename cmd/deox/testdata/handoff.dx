@@ -16,7 +16,7 @@ fn spin(d: time.Duration) -> u64 {
     let from = time.now()
     let mut x: u64 = 1
     while time.since(from).nanos() < d.nanos() {
-        for k in 0..1000 as size { x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), k as u64) }
+        for k in 0..1000 as int { x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), k as u64) }
     }
     return x
 }
@@ -89,7 +89,7 @@ fn echo(in_: chan int, out: chan int) {
     for v in in_ {
         // Now and then for longer than a next slot keeps its task.
         let mut x = v as u64
-        let work = if v % 97 == 0 { 30000 as size } else { 50 as size }
+        let work = if v % 97 == 0 { 30000 as int } else { 50 as int }
         for k in 0..work { x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), k as u64) }
         // The loop is kept by what it could decide; it never does.
         out <- if x == 1 { 0 } else { v }
@@ -101,7 +101,7 @@ fn source(a: chan int, rounds: int) {
     for i in 0..rounds {
         a <- i
         let mut x = i as u64
-        let work = if i % 64 == 0 { 30000 as size } else { 30 as size }
+        let work = if i % 64 == 0 { 30000 as int } else { 30 as int }
         for k in 0..work { x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), k as u64) }
         if x == 1 { a <- 0 }
     }

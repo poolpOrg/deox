@@ -5,11 +5,11 @@ import "time"
 // ends, a CRLF among them, straddle the reads of the source.
 struct Trickle {
     data: string
-    pos: size
-    step: size
+    pos: int
+    step: int
 }
 
-fn (t: mut Trickle) read(max: size) -> Result[string, io.Error] {
+fn (t: mut Trickle) read(max: int) -> Result[string, io.Error] {
     if t.pos >= t.data.len() { return Ok("") }
     let mut n = if t.step < max { t.step } else { max }
     if t.pos + n > t.data.len() { n = t.data.len() - t.pos }
@@ -31,7 +31,7 @@ fn (k: mut Kept) write(data: string) -> Result[(), io.Error] {
 // The events of stream, read in pieces of one byte and whole, which
 // must agree, each shown as type, data and id.
 fn events(stream: string) -> List[string]! {
-    let mut out = List[string]()
+    let mut out = [string][]
     let mut whole = reader(io.string_reader(stream))
     while let Some(e) = whole.next()? {
         let id = match e.id {
@@ -41,7 +41,7 @@ fn events(stream: string) -> List[string]! {
         out.push(f"{e.event}|{e.data}|{id}")
     }
     let mut bytes = reader(Trickle{ data: stream.copy(), pos: 0, step: 1 })
-    let mut i: size = 0
+    let mut i: int = 0
     while let Some(e) = bytes.next()? {
         let id = match e.id {
             Some(i) => i
@@ -135,7 +135,7 @@ fn same(got: List[string], want: []string) {
 }
 
 @test fn what_is_written_reads_back() -> ()! {
-    let mut sent = List[Event]()
+    let mut sent = [Event][]
     sent.push(event("one"))
     sent.push(Event{ event: "update", data: "a\r\nb\rc\nd", id: Some("42"), retry: Some(time.milliseconds(3000)) })
     sent.push(event(""))

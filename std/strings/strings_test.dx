@@ -36,7 +36,7 @@ fn third_field(n: size) -> string {
     // tab, a letter and a byte past ASCII, from every offset an
     // iterator can be at.
     let alphabet = [" ", "\t", "\x0b", "a", "\xff"]
-    let mut texts = List[string]()
+    let mut texts = [string][]
     texts.push("")
     let mut from: size = 0
     for _ in 0..6 {
@@ -148,7 +148,7 @@ fn at(s: string, sub: string) -> int {
     assert((it.next() or ' ') == 'a' && (it.next() or ' ') == 'é' && (it.next() or ' ') == 0x1F600 as rune, "decoded runes")
     assert((it.next() or ' ') == 0xFFFD as rune && (it.next() or ' ') == '!', "invalid byte becomes U+FFFD")
     assert(rune_count("aé😀") == 3 && rune_len('😀') == 4 && rune_len('é') == 2 && rune_len('a') == 1, "counts and lengths")
-    let mut rs = List[rune]()
+    let mut rs = [rune][]
     rs.push('o')
     rs.push('k')
     assert(from_runes(rs) == "ok", "from_runes")

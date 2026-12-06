@@ -275,17 +275,17 @@ fn (cfg: Server) serve_with[S: http.Stream, D: Dispatch](stream: own S, d: D, w:
     c.stream_requests = d.streams()
     // The bodies of streamed requests, by stream, and how they reach
     // this task.
-    let mut inbound = Map[u32, Inbound]()
+    let mut inbound = [u32, Inbound]{}
     let back = Back{ nudge: w.reading(), cancels: sync.atomic(0) }
     let mut seen_cancels = 0
     let results = chan Out(16)
     // The streams whose body a handler's task makes, the channel that
     // tells it to make the next piece, and the one closed when the
     // stream is over.
-    let mut feeds = Map[u32, Feeding]()
+    let mut feeds = [u32, Feeding]{}
     // A streamed request's channel that its body's ended() hands out,
     // closed when the stream is over.
-    let mut overs = Map[u32, chan ()]()
+    let mut overs = [u32, chan ()]{}
     let gone = chan ()(1)
     let wake = w.reading()
     let patience = if cfg.http.write_timeout > 0 as time.Duration { cfg.http.write_timeout } else { 30 * time.second }
@@ -297,7 +297,7 @@ fn (cfg: Server) serve_with[S: http.Stream, D: Dispatch](stream: own S, d: D, w:
     // How many handlers run; whether the Watch is over, by a deadline
     // or the server's stop, after which it keeps no deadline; and
     // whether the task that keeps time from then on has been started.
-    let mut running: size = 0
+    let mut running: int = 0
     let mut winding_down = false
     let mut ticking = false
     loop {
@@ -479,7 +479,7 @@ struct Replay[S: http.Stream] {
     inner: S
 }
 
-fn (r: mut Replay[S]) read(max: size) -> Result[string, io.Error] {
+fn (r: mut Replay[S]) read(max: int) -> Result[string, io.Error] {
     if max == 0 { return Ok("") }
     if r.first.len() > 0 {
         let n = if max < r.first.len() { max } else { r.first.len() }

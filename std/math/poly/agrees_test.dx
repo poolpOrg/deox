@@ -46,21 +46,21 @@ fn qq_coeff(r: mut Xor) -> rational.Rational {
 
 fn zz_poly(r: mut Xor, maxdeg: u64) -> Poly[bigint.Int] {
     let n = r.below(maxdeg + 2)
-    let mut v = List[bigint.Int]()
+    let mut v = [bigint.Int][]
     for _ in 0..n { v.push(zz_coeff(&r)) }
     return from_list(v)
 }
 
 fn qq_poly(r: mut Xor, maxdeg: u64) -> Poly[rational.Rational] {
     let n = r.below(maxdeg + 2)
-    let mut v = List[rational.Rational]()
+    let mut v = [rational.Rational][]
     for _ in 0..n { v.push(qq_coeff(&r)) }
     return from_list(v)
 }
 
 fn gf_poly[M: u64](r: mut Xor, maxdeg: u64) -> Poly[ntheory.Mod[M]] {
     let n = r.below(maxdeg + 2)
-    let mut v = List[ntheory.Mod[M]]()
+    let mut v = [ntheory.Mod[M]][]
     for _ in 0..n { v.push(ntheory.of[M](r.next() % M)) }
     return from_list(v)
 }
@@ -71,7 +71,7 @@ fn zz_case(r: mut Xor) -> string {
     let a = zz_poly(&r, 8)
     let b = zz_poly(&r, 6)
     let v = r.int(16)
-    let mut p = List[string]()
+    let mut p = [string][]
     p.push(f"{a}")
     p.push(f"{b}")
     p.push(f"{a * b}")
@@ -94,7 +94,7 @@ fn zz_case(r: mut Xor) -> string {
 fn qq_case(r: mut Xor) -> string {
     let a = qq_poly(&r, 7)
     let b = qq_poly(&r, 5)
-    let mut p = List[string]()
+    let mut p = [string][]
     p.push(f"{a}")
     p.push(f"{b}")
     p.push(f"{a * b}")
@@ -116,7 +116,7 @@ fn qq_case(r: mut Xor) -> string {
 fn gf_case[M: u64](r: mut Xor) -> string {
     let a = gf_poly[M](&r, 8)
     let b = gf_poly[M](&r, 6)
-    let mut p = List[string]()
+    let mut p = [string][]
     p.push(f"{a * b}")
     p.push(f"{a.derivative()}")
     if !b.is_zero() {
@@ -177,14 +177,14 @@ fn agree(name: string, seed: u64, count: size, sums: []u64, draw: fn(mut Xor) ->
 
 fn small_poly(r: mut Xor, maxdeg: u64) -> Poly[bigint.Int] {
     let n = 1 + r.below(maxdeg)
-    let mut v = List[bigint.Int]()
+    let mut v = [bigint.Int][]
     for _ in 0..n { v.push(bigint.from_int((r.below(19) as int) - 9)) }
     v.push(bigint.from_u64(1 + r.below(5)))
     return from_list(v)
 }
 
 fn factors_text[T: ring + equatable + copyable + formattable](fs: List[(Poly[T], u32)]) -> string {
-    let mut parts = List[string]()
+    let mut parts = [string][]
     for (g, k) in fs { parts.push(f"({g})^{k}") }
     return strings.join(parts, " ")
 }
@@ -227,7 +227,7 @@ fn roots_case(r: mut Xor) -> string {
         f = f * g.pow(1 + r.below(2))
     }
     let fq = f.map(fn(c: bigint.Int) -> rational.Rational { return rational.from_bigint(c) })
-    let mut rs = List[string]()
+    let mut rs = [string][]
     for x in rational_roots(fq) { rs.push(f"{x}") }
     return f"{f} | {strings.join(rs, " ")} | {real_roots(fq).len()}"
 }
@@ -252,10 +252,10 @@ fn roots_case(r: mut Xor) -> string {
     let slack = rational.parse("1e-27") or panic("slack")
     for line in hard_roots {
         let parts = strings.split(line, " | ")
-        let mut cs = List[rational.Rational]()
+        let mut cs = [rational.Rational][]
         for t in strings.split(parts[1], " ") { cs.push(rational.parse(t) or panic(f"not a rational: {t}")) }
         let f = from_list(cs)
-        let mut want = List[rational.Rational]()
+        let mut want = [rational.Rational][]
         for t in strings.split(parts[2], " ") { want.push(rational.parse(t) or panic(f"not a number: {t}")) }
         let ivs = real_roots(f)
         assert(ivs.len() == want.len(), f"{parts[0]}: {ivs.len()} real roots, not {want.len()}")

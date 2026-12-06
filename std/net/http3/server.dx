@@ -263,7 +263,7 @@ fn request_task[H: http.Handler](slot: mut quic.Stream?, h: H, lim: Limits, c: q
 
 // Writes a response on a request's stream and ends it.
 fn respond(f: mut Frames[quic.Stream], resp: http.Response, head_only: bool, p: Peer) -> ()! {
-    let mut fields = List[Field]()
+    let mut fields = [Field][]
     fields.push(Field{ name: ":status", value: f"{resp.status}" })
     regular_fields(&fields, resp.headers)
     let bodiless = head_only || resp.status == 204 || resp.status == 304 || (resp.status >= 100 && resp.status < 200)
@@ -302,7 +302,7 @@ fn respond(f: mut Frames[quic.Stream], resp: http.Response, head_only: bool, p: 
         more.each(fn(n, v) { trailers.add(n, v) })
     }
     if trailers.len() > 0 && !bodiless {
-        let mut tf = List[Field]()
+        let mut tf = [Field][]
         regular_fields(&tf, trailers)
         match f.s.write(frame(frame_headers, p.q.encode(tf))) {
             Ok(_)  => { }
@@ -315,7 +315,7 @@ fn respond(f: mut Frames[quic.Stream], resp: http.Response, head_only: bool, p: 
 
 // A body as DATA frames of at most 16 KB each.
 fn put_data(sb: mut string, body: string) {
-    let mut at: size = 0
+    let mut at: int = 0
     while at < body.len() {
         let n = if body.len() - at > 16384 { 16384 } else { body.len() - at }
         put_frame(&sb, frame_data, body[at..at + n])

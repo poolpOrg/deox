@@ -279,15 +279,15 @@ struct Huffman {
 }
 
 fn huffman() -> Huffman {
-    let mut tree = List[i32]()
+    let mut tree = [i32][]
     tree.push(0)
     tree.push(0)
-    for sym in 0..257 as size {
+    for sym in 0..257 as int {
         let code = huff_codes[sym]
-        let n = huff_lens[sym] as size
-        let mut node: size = 0
+        let n = huff_lens[sym] as int
+        let mut node: int = 0
         for k in 0..n {
-            let bit = ((code >> (n - 1 - k) as u32) & 1) as size
+            let bit = ((code >> (n - 1 - k) as u32) & 1) as int
             if k == n - 1 {
                 tree[2 * node + bit] = -(sym as i32 + 1)
             } else {
@@ -296,17 +296,17 @@ fn huffman() -> Huffman {
                     tree.push(0)
                     tree.push(0)
                 }
-                node = tree[2 * node + bit] as size
+                node = tree[2 * node + bit] as int
             }
         }
     }
-    let mut fast = List[u16]()
+    let mut fast = [u16][]
     for _ in 0..256 { fast.push(0xffff) }
-    for sym in 0..256 as size {
-        let n = huff_lens[sym] as size
+    for sym in 0..256 as int {
+        let n = huff_lens[sym] as int
         if n > 8 { continue }
-        let first = huff_codes[sym] as size << (8 - n)
-        for rest in 0..(1 as size << (8 - n)) { fast[first + rest] = (sym << 4 | n) as u16 }
+        let first = huff_codes[sym] as int << (8 - n)
+        for rest in 0..(1 as int << (8 - n)) { fast[first + rest] = (sym << 4 | n) as u16 }
     }
     return Huffman{ tree: tree, fast: fast }
 }
@@ -318,7 +318,7 @@ fn (h: Huffman) decode(data: string) -> Result[string, string] {
     let mut out = ""
     let mut acc: u64 = 0
     let mut have: u64 = 0
-    let mut node: size = 0
+    let mut node: int = 0
     // Since the last symbol: how many bits were walked, and whether
     // all of them were ones.
     let mut depth = 0
@@ -328,7 +328,7 @@ fn (h: Huffman) decode(data: string) -> Result[string, string] {
         have += 8
         while have > 0 {
             if node == 0 && have >= 8 {
-                let f = h.fast[((acc >> (have - 8)) & 0xff) as size]
+                let f = h.fast[((acc >> (have - 8)) & 0xff) as int]
                 if f != 0xffff {
                     out.push_byte((f >> 4) as u8)
                     have -= (f & 15) as u64
@@ -340,7 +340,7 @@ fn (h: Huffman) decode(data: string) -> Result[string, string] {
                 break
             }
             have -= 1
-            let bit = ((acc >> have) & 1) as size
+            let bit = ((acc >> have) & 1) as int
             depth += 1
             if bit == 0 { ones = false }
             let next = h.tree[2 * node + bit]
@@ -354,7 +354,7 @@ fn (h: Huffman) decode(data: string) -> Result[string, string] {
             } else if next == 0 {
                 return Err("huffman: no such code")
             } else {
-                node = next as size
+                node = next as int
             }
         }
         acc &= (1 as u64 << have) - 1
@@ -369,7 +369,7 @@ fn (h: Huffman) decode(data: string) -> Result[string, string] {
     // Fewer than eight bits may still hold a last symbol: they are
     // looked up as if ones followed, which is what padding is.
     while have > 0 {
-        let f = h.fast[(((acc << (8 - have)) | ((1 as u64 << (8 - have)) - 1)) & 0xff) as size]
+        let f = h.fast[(((acc << (8 - have)) | ((1 as u64 << (8 - have)) - 1)) & 0xff) as int]
         if f == 0xffff || (f & 15) as u64 > have { break }
         out.push_byte((f >> 4) as u8)
         have -= (f & 15) as u64
@@ -380,9 +380,9 @@ fn (h: Huffman) decode(data: string) -> Result[string, string] {
 }
 
 // How many bytes the Huffman code of s takes.
-fn huffman_len(s: string) -> size {
-    let mut bits: size = 0
-    for i in 0..s.len() { bits += huff_lens[s[i] as size] as size }
+fn huffman_len(s: string) -> int {
+    let mut bits: int = 0
+    for i in 0..s.len() { bits += huff_lens[s[i] as int] as int }
     return (bits + 7) / 8
 }
 
@@ -391,7 +391,7 @@ fn huffman_encode(sb: mut string, s: string) {
     let mut acc: u64 = 0
     let mut have: u64 = 0
     for i in 0..s.len() {
-        let sym = s[i] as size
+        let sym = s[i] as int
         acc = (acc << huff_lens[sym] as u64) | huff_codes[sym] as u64
         have += huff_lens[sym] as u64
         while have >= 8 {
@@ -411,13 +411,13 @@ struct Field {
 
 // What a field takes against the limit of a section (RFC 9114 §4.2.2,
 // as RFC 9110's: its name, its value and 32).
-fn field_size(name: string, value: string) -> size {
+fn field_size(name: string, value: string) -> int {
     return name.len() + value.len() + 32
 }
 
 // An integer with a prefix of n bits at block[at] (RFC 9204 §4.1.1)
 // and where it ends. Past 2^62 it is nothing QUIC counts.
-fn read_int(block: string, at: size, n: u8) -> Result[(u64, size), string] {
+fn read_int(block: string, at: int, n: u8) -> Result[(u64, int), string] {
     if at >= block.len() { return Err("a field section that ends inside a field line") }
     let full = (1 as u64 << n as u64) - 1
     let mut value = block[at] as u64 & full
@@ -453,14 +453,14 @@ fn write_int(sb: mut string, first: u8, n: u8, value: u64) {
 
 // A string literal at block[at] whose Huffman flag is the bit above an
 // n-bit prefix of its length (§4.1.2), and where it ends.
-fn read_string(h: Huffman, block: string, at: size, n: u8) -> Result[(string, size), string] {
+fn read_string(h: Huffman, block: string, at: int, n: u8) -> Result[(string, int), string] {
     if at >= block.len() { return Err("a field section that ends inside a field line") }
     let coded = block[at] & (1 << n) != 0
     let (len, start) = read_int(block, at, n)?
     if len > (block.len() - start) as u64 { return Err("a string longer than its field section") }
-    let raw = block[start..start + len as size]
-    if coded { return Ok((h.decode(raw)?, start + len as size)) }
-    return Ok((raw.copy(), start + len as size))
+    let raw = block[start..start + len as int]
+    if coded { return Ok((h.decode(raw)?, start + len as int)) }
+    return Ok((raw.copy(), start + len as int))
 }
 
 // A string literal, Huffman-coded when that is shorter: first holds the
@@ -478,9 +478,9 @@ fn write_string(sb: mut string, first: u8, n: u8, s: string) {
 
 // Where a field is in the static table: an entry with its name and
 // value, or else one with its name.
-fn static_find(name: string, value: string) -> (size?, size?) {
-    let mut named: size? = None
-    for i in 0..(99 as size) {
+fn static_find(name: string, value: string) -> (int?, int?) {
+    let mut named: int? = None
+    for i in 0..(99 as int) {
         if static_names[i] == name {
             if static_values[i] == value { return (Some(i), named) }
             if named == None { named = Some(i) }
@@ -518,13 +518,13 @@ fn encode_section(fields: List[Field]) -> string {
 // closes the connection with QPACK_DECOMPRESSION_FAILED: a reference
 // to a dynamic table this side does not have, a section that ends
 // short, or one past max bytes of fields.
-fn decode_section(h: Huffman, block: string, max: size) -> Result[List[Field], string] {
+fn decode_section(h: Huffman, block: string, max: int) -> Result[List[Field], string] {
     let (ric, after) = read_int(block, 0, 8)?
     if ric != 0 { return Err(f"a Required Insert Count of {ric}, with no dynamic table") }
     let (_, start) = read_int(block, after, 7)?
     let mut at = start
-    let mut out = List[Field]()
-    let mut total: size = 0
+    let mut out = [Field][]
+    let mut total: int = 0
     while at < block.len() {
         let b = block[at]
         let mut name = ""
@@ -533,14 +533,14 @@ fn decode_section(h: Huffman, block: string, max: size) -> Result[List[Field], s
             if b & 0x40 == 0 { return Err("an indexed field line into the dynamic table") }
             let (i, next) = read_int(block, at, 6)?
             if i >= 99 { return Err(f"static table index {i}, past 98") }
-            name = static_names[i as size].copy()
-            value = static_values[i as size].copy()
+            name = static_names[i as int].copy()
+            value = static_values[i as int].copy()
             at = next
         } else if b & 0xc0 == 0x40 {
             if b & 0x10 == 0 { return Err("a field line with a name from the dynamic table") }
             let (i, next) = read_int(block, at, 4)?
             if i >= 99 { return Err(f"static table index {i}, past 98") }
-            name = static_names[i as size].copy()
+            name = static_names[i as int].copy()
             let (v, end) = read_string(h, block, next, 7)?
             value = v
             at = end
@@ -569,16 +569,16 @@ struct DynTable {
     entries: List[Field]
     dropped: u64
     inserted: u64
-    size: size
-    capacity: size
-    max_capacity: size
+    size: int
+    capacity: int
+    max_capacity: int
 }
 
-fn dyn_table(max_capacity: size) -> DynTable {
-    return DynTable{ entries: List[Field](), dropped: 0, inserted: 0, size: 0, capacity: 0, max_capacity: max_capacity }
+fn dyn_table(max_capacity: int) -> DynTable {
+    return DynTable{ entries: [Field][], dropped: 0, inserted: 0, size: 0, capacity: 0, max_capacity: max_capacity }
 }
 
-fn (t: mut DynTable) evict_to(room: size) {
+fn (t: mut DynTable) evict_to(room: int) {
     while t.size > room && t.entries.len() > 0 {
         let e = t.entries.remove(0)
         t.size -= field_size(e.name, e.value)
@@ -589,7 +589,7 @@ fn (t: mut DynTable) evict_to(room: size) {
 // Set Dynamic Table Capacity (§4.3.1): past the maximum is an error.
 fn (t: mut DynTable) set_capacity(cap: u64) -> Result[(), string] {
     if cap > t.max_capacity as u64 { return Err(f"a dynamic table capacity of {cap}, past the {t.max_capacity} allowed") }
-    t.capacity = cap as size
+    t.capacity = cap as int
     t.evict_to(t.capacity)
     return Ok(())
 }
@@ -609,7 +609,7 @@ fn (t: mut DynTable) insert(name: string, value: string) -> Result[(), string] {
 // The entry at an absolute index, if it is still in the table.
 fn (t: DynTable) at(abs: u64) -> Field? {
     if abs < t.dropped || abs >= t.inserted { return None }
-    return Some(t.entries[(abs - t.dropped) as size].copy())
+    return Some(t.entries[(abs - t.dropped) as int].copy())
 }
 
 // The entry an encoder instruction's relative index names (§3.2.5):
@@ -620,13 +620,13 @@ fn (t: DynTable) relative(rel: u64) -> Field? {
 }
 
 // The entries a table of this capacity can hold at most (§4.5.1.1).
-fn max_entries(capacity: size) -> u64 {
+fn max_entries(capacity: int) -> u64 {
     return (capacity / 32) as u64
 }
 
 // The Required Insert Count an encoded one stands for (§4.5.1.1), given
 // the decoder's maximum capacity and the insertions it has seen.
-fn decode_ric(encoded: u64, max_capacity: size, inserted: u64) -> Result[u64, string] {
+fn decode_ric(encoded: u64, max_capacity: int, inserted: u64) -> Result[u64, string] {
     if encoded == 0 { return Ok(0) }
     let me = max_entries(max_capacity)
     let full = 2 * me
@@ -643,7 +643,7 @@ fn decode_ric(encoded: u64, max_capacity: size, inserted: u64) -> Result[u64, st
 }
 
 // The encoded form of a Required Insert Count (§4.5.1.1).
-fn encode_ric(ric: u64, max_capacity: size) -> u64 {
+fn encode_ric(ric: u64, max_capacity: int) -> u64 {
     if ric == 0 { return 0 }
     return ric % (2 * max_entries(max_capacity)) + 1
 }
@@ -671,14 +671,14 @@ struct Waiter {
     wake: chan ()
 }
 
-fn qdecoder(max_capacity: size, max_blocked: u64) -> QDecoder {
-    return QDecoder{ table: dyn_table(max_capacity), max_blocked: max_blocked, blocked: Set[u64](), known: 0, pending: "", huff: huffman(), waiting: List[Waiter]() }
+fn qdecoder(max_capacity: int, max_blocked: u64) -> QDecoder {
+    return QDecoder{ table: dyn_table(max_capacity), max_blocked: max_blocked, blocked: [u64]{}, known: 0, pending: "", huff: huffman(), waiting: [Waiter][] }
 }
 
 // The waiters the insertions so far let go, taken off the list.
 fn (d: mut QDecoder) ready() -> List[chan ()] {
-    let mut out = List[chan ()]()
-    let mut kept = List[Waiter]()
+    let mut out = [chan ()][]
+    let mut kept = [Waiter][]
     for w in d.waiting {
         if w.ric <= d.table.inserted { out.push(w.wake.copy()) } else { kept.push(w.copy()) }
     }
@@ -703,7 +703,7 @@ fn (d: mut QDecoder) on_encoder(data: string) -> Result[(), string] {
 
 // One instruction at the start of pending: how many bytes it took, or
 // None if it is not whole yet.
-fn (d: mut QDecoder) instruction() -> Result[size?, string] {
+fn (d: mut QDecoder) instruction() -> Result[int?, string] {
     let b = d.pending[0]
     let p = d.pending.copy()
     if b & 0x80 != 0 {
@@ -721,7 +721,7 @@ fn (d: mut QDecoder) instruction() -> Result[size?, string] {
         }
         let name = if b & 0x40 != 0 {
             if idx >= 99 { return Err(f"static table index {idx}, past 98") }
-            static_names[idx as size].copy()
+            static_names[idx as int].copy()
         } else {
             match d.table.relative(idx) {
                 Some(e) => e.name.copy()
@@ -771,7 +771,7 @@ fn (d: mut QDecoder) instruction() -> Result[size?, string] {
 
 // Whether a string literal at at is cut short by the end of s, rather
 // than wrong.
-fn incomplete(s: string, at: size, n: u8) -> bool {
+fn incomplete(s: string, at: int, n: u8) -> bool {
     match read_int(s, at, n) {
         Ok((len, start)) => return len > (s.len() - start) as u64
         Err(_)           => return true
@@ -788,7 +788,7 @@ enum Decoded {
 // A field section, with the dynamic table: Blocked if it needs
 // insertions that have not come. An Err closes the connection with
 // QPACK_DECOMPRESSION_FAILED.
-fn (d: QDecoder) decode(block: string, max: size) -> Result[Decoded, string] {
+fn (d: QDecoder) decode(block: string, max: int) -> Result[Decoded, string] {
     let (enc, after) = read_int(block, 0, 8)?
     let ric = decode_ric(enc, d.table.max_capacity, d.table.inserted)?
     if ric > d.table.inserted { return Ok(Decoded.Blocked(ric: ric)) }
@@ -802,8 +802,8 @@ fn (d: QDecoder) decode(block: string, max: size) -> Result[Decoded, string] {
         ric + delta
     }
     let mut at = start
-    let mut out = List[Field]()
-    let mut total: size = 0
+    let mut out = [Field][]
+    let mut total: int = 0
     while at < block.len() {
         let b = block[at]
         let mut name = ""
@@ -812,8 +812,8 @@ fn (d: QDecoder) decode(block: string, max: size) -> Result[Decoded, string] {
             let (i, next) = read_int(block, at, 6)?
             if b & 0x40 != 0 {
                 if i >= 99 { return Err(f"static table index {i}, past 98") }
-                name = static_names[i as size].copy()
-                value = static_values[i as size].copy()
+                name = static_names[i as int].copy()
+                value = static_values[i as int].copy()
             } else {
                 if i + 1 > base { return Err("a relative index below 0") }
                 let e = d.dynamic(base - 1 - i, ric)?
@@ -825,7 +825,7 @@ fn (d: QDecoder) decode(block: string, max: size) -> Result[Decoded, string] {
             let (i, next) = read_int(block, at, 4)?
             if b & 0x10 != 0 {
                 if i >= 99 { return Err(f"static table index {i}, past 98") }
-                name = static_names[i as size].copy()
+                name = static_names[i as int].copy()
             } else {
                 if i + 1 > base { return Err("a relative index below 0") }
                 name = d.dynamic(base - 1 - i, ric)?.name
@@ -916,8 +916,8 @@ fn qencoder() -> QEncoder {
 
 // The peer's SETTINGS: the capacity this side uses, the lower of the
 // peer's maximum and its own choice.
-fn (e: mut QEncoder) allow(peer_max: u64, mine: size) {
-    let cap = if peer_max < mine as u64 { peer_max as size } else { mine }
+fn (e: mut QEncoder) allow(peer_max: u64, mine: int) {
+    let cap = if peer_max < mine as u64 { peer_max as int } else { mine }
     e.table.max_capacity = cap
 }
 
@@ -983,8 +983,8 @@ fn (e: mut QEncoder) encode(fields: List[Field]) -> (string, string) {
 
 // The peer's decoder stream (§4.4): what it acknowledged. An Err closes
 // with QPACK_DECODER_STREAM_ERROR.
-fn (e: mut QEncoder) on_decoder(buf: string) -> Result[size, string] {
-    let mut at: size = 0
+fn (e: mut QEncoder) on_decoder(buf: string) -> Result[int, string] {
+    let mut at: int = 0
     while at < buf.len() {
         let b = buf[at]
         let prefix: u8 = if b & 0x80 != 0 { 7 } else { 6 }

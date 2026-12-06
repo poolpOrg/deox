@@ -210,7 +210,7 @@ fn join_all_is(elems: []string, expected: string) {
 }
 
 @test fn joins_many() {
-    join_all_is(List[string](), "")
+    join_all_is([string][], "")
     join_all_is([r"C:", r"a", r"b"], r"C:a\b")
     join_all_is([r"C:", "", r"b"], r"C:b")
     join_all_is([r"C:", "", "", r"b"], r"C:b")

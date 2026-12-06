@@ -40,7 +40,7 @@ fn show(re: regex.Regex, text: string) -> string {
 }
 
 fn selftest() -> ()! {
-    let mut cases = List[(string, string)]()
+    let mut cases = [(string, string)][]
     cases.push(("abc", "xxabcxx"))
     cases.push(("a.c", "abc"))
     cases.push(("a*", "aaab"))
@@ -68,7 +68,7 @@ fn selftest() -> ()! {
             Err(e) => print(f"{pat} ~ {text}: {e.message()}")
         }
     }
-    let mut bad = List[string]()
+    let mut bad = [string][]
     bad.push("(ab")
     bad.push("ab)")
     bad.push("[ab")

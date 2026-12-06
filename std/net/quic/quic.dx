@@ -37,7 +37,7 @@ pub let version1: u32 = 1
 pub let max_varint: u64 = 0x3fffffffffffffff
 
 /// The longest connection ID of version 1, in bytes.
-pub let max_cid_len: size = 20
+pub let max_cid_len: int = 20
 
 /// An endpoint closes with this when nothing went wrong.
 pub let no_error: u64 = 0x0
@@ -123,7 +123,7 @@ fn fail(code: u64, frame_type: u64, reason: own string) -> Error {
 }
 
 /// How many bytes put_varint writes for v: 1, 2, 4 or 8.
-pub fn varint_len(v: u64) -> size {
+pub fn varint_len(v: u64) -> int {
     if v < 0x40 { return 1 }
     if v < 0x4000 { return 2 }
     if v < 0x40000000 { return 4 }
@@ -138,7 +138,7 @@ pub fn put_varint(sb: mut string, v: u64) {
 
 // v in n bytes, 1, 2, 4 or 8, which may be more than it needs: a
 // packet's Length is written in two so that it can be known late.
-fn put_varint_in(sb: mut string, v: u64, n: size) {
+fn put_varint_in(sb: mut string, v: u64, n: int) {
     if v > max_varint { panic(f"quic: {v} is past the largest variable-length integer, 2^62 - 1") }
     if n < varint_len(v) { panic(f"quic: {v} does not fit a variable-length integer of {n} bytes") }
     if n == 1 {
@@ -155,9 +155,9 @@ fn put_varint_in(sb: mut string, v: u64, n: size) {
 /// The variable-length integer at s[at] and where it ends, or None if
 /// s ends inside it. A value is taken in any of its lengths, as §16
 /// allows; a frame's type is the one place that must be shortest.
-pub fn read_varint(s: string, at: size) -> (u64, size)? {
+pub fn read_varint(s: string, at: int) -> (u64, int)? {
     if at >= s.len() { return None }
-    let n = (1 as size) << (s[at] >> 6) as size
+    let n = (1 as int) << (s[at] >> 6) as int
     if n > s.len() - at { return None }
     let mut v = (s[at] & 0x3f) as u64
     for i in 1..n {
@@ -171,8 +171,8 @@ pub fn read_varint(s: string, at: size) -> (u64, size)? {
 // what is being read.
 struct Cursor {
     buf: string
-    at: size
-    end: size
+    at: int
+    end: int
     code: u64
     frame_type: u64
 }
@@ -185,13 +185,13 @@ fn (c: Cursor) fail(reason: own string) -> Error {
     return fail(c.code, c.frame_type, reason)
 }
 
-fn (c: Cursor) left() -> size {
+fn (c: Cursor) left() -> int {
     return c.end - c.at
 }
 
 fn (c: mut Cursor) varint(what: string) -> u64! {
     if c.at < c.end {
-        let n = (1 as size) << (c.buf[c.at] >> 6) as size
+        let n = (1 as int) << (c.buf[c.at] >> 6) as int
         if n <= c.end - c.at {
             let (v, next) = read_varint(c.buf, c.at) or (0, 0)
             c.at = next
@@ -210,8 +210,8 @@ fn (c: mut Cursor) byte(what: string) -> u8! {
 
 fn (c: mut Cursor) bytes(n: u64, what: string) -> string! {
     if n > c.left() as u64 { return Err(c.fail(f"{what} is longer than what is left of it")) }
-    let s = c.buf[c.at..c.at + n as size].copy()
-    c.at += n as size
+    let s = c.buf[c.at..c.at + n as int].copy()
+    c.at += n as int
     return Ok(s)
 }
 

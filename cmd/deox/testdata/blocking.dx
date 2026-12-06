@@ -19,7 +19,7 @@ import "time"
 extern "c" fn usleep(us: ffi.c_uint) -> ffi.c_int
 extern "c" fn sleep(seconds: u32) -> u32
 extern "c" fn abs(x: ffi.c_int) -> ffi.c_int
-extern "c" fn qsort(base: *ffi.c_void, n: size, width: size, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
+extern "c" fn qsort(base: *ffi.c_void, n: int, width: int, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
 
 fn due(at: int, late: chan int) {
     time.sleep(time.milliseconds(50))
@@ -111,7 +111,7 @@ fn ticker(stop: sync.AtomicInt, worst: chan int) {
 }
 
 fn callback() {
-    let n = 2000000 as size
+    let n = 2000000 as int
     let stop = sync.atomic(0)
     let worst = chan int(2)
     with s = task.scope() {
@@ -119,7 +119,7 @@ fn callback() {
             ticker(stop, worst)
             return Ok
         })
-        let mut xs = List[ffi.c_int]()
+        let mut xs = [ffi.c_int][]
         let mut x: u32 = 12345
         for _ in 0..n {
             x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)

@@ -58,7 +58,7 @@ pub enum Error {
     /// A buffer of no elements: Vulkan has none.
     Empty
     /// A write of a length other than the buffer's.
-    Length(want: size, got: size)
+    Length(want: int, got: int)
     /// A Vulkan call failed.
     Vulkan(call: string, result: int)
     /// The device cannot do what was asked: why, and what does.
@@ -186,7 +186,7 @@ fn instance_extensions() -> List[VkExtensionProperties] {
         for _ in 0..n { out.push(VkExtensionProperties()) }
         let r = vkEnumerateInstanceExtensionProperties(nil, &n, &out[0])
         if r != VK_SUCCESS && r != VK_INCOMPLETE { return List[VkExtensionProperties]() }
-        while out.len() > n as size { discard out.pop() }
+        while out.len() > n as int { discard out.pop() }
     }
     return out
 }
@@ -200,7 +200,7 @@ fn device_extensions(phys: *mut VkPhysicalDevice_T) -> List[VkExtensionPropertie
         for _ in 0..n { out.push(VkExtensionProperties()) }
         let r = vkEnumerateDeviceExtensionProperties(phys, nil, &n, &out[0])
         if r != VK_SUCCESS && r != VK_INCOMPLETE { return List[VkExtensionProperties]() }
-        while out.len() > n as size { discard out.pop() }
+        while out.len() > n as int { discard out.pop() }
     }
     return out
 }
@@ -229,7 +229,7 @@ fn candidates(inst: *mut VkInstance_T) -> List[Candidate]! {
         for _ in 0..count { physs.push(nil) }
         let r2 = vkEnumeratePhysicalDevices(inst, &count, &physs[0])
         if r2 != VK_SUCCESS && r2 != VK_INCOMPLETE { return Err(failed("vkEnumeratePhysicalDevices", r2)) }
-        for k in 0..count as size {
+        for k in 0..count as int {
             let phys = physs[k]
             let mut props = VkPhysicalDeviceProperties()
             vkGetPhysicalDeviceProperties(phys, &props)
@@ -241,7 +241,7 @@ fn candidates(inst: *mut VkInstance_T) -> List[Candidate]! {
             if nfam > 0 {
                 vkGetPhysicalDeviceQueueFamilyProperties(phys, &nfam, &families[0])
                 for f in 0..nfam {
-                    if family == None && (families[f as size].queueFlags & VK_QUEUE_COMPUTE_BIT as u32) != 0 {
+                    if family == None && (families[f as int].queueFlags & VK_QUEUE_COMPUTE_BIT as u32) != 0 {
                         family = Some(f)
                     }
                 }
@@ -254,7 +254,7 @@ fn candidates(inst: *mut VkInstance_T) -> List[Candidate]! {
 
 // The device to open: the one named, or the first discrete GPU, then
 // the first integrated one, then the first that computes.
-fn choose(cands: []Candidate, name: string?) -> size! {
+fn choose(cands: []Candidate, name: string?) -> int! {
     match name {
         Some(want) => {
             for k in 0..cands.len() {
@@ -350,7 +350,7 @@ fn open_device(name: string?) -> Device! {
             n_exts = 1
         }
         if offered(offers[..], "VK_KHR_shader_float_controls") {
-            exts[n_exts as size] = controls.ptr()
+            exts[n_exts as int] = controls.ptr()
             n_exts += 1
         }
         let mut dci = VkDeviceCreateInfo{
@@ -403,7 +403,7 @@ fn (d: Device) is_cpu() -> bool {
 // binding 0 and the arguments binding 1; when a check failed, its site
 // and the invocation are in the status, and the program panics with
 // them, as the check would have on the processor.
-fn (d: Device) kernel_dispatch(code: *u32, words: size, args: *u8, nargs: size, n: size, buffers: []Binding, sites: []string, floats: bool, float64: bool, local: size) -> ()! {
+fn (d: Device) kernel_dispatch(code: *u32, words: int, args: *u8, nargs: int, n: int, buffers: []Binding, sites: []string, floats: bool, float64: bool, local: int) -> ()! {
     if floats && !d.core.flushing {
         return Err(Error.Unsupported(why: "a kernel on floats runs on a device opened with gpu.open_flushing(), which accepts that the device may flush a subnormal float to zero; gpu.cpu() runs it as the processor does"))
     }
@@ -415,7 +415,7 @@ fn (d: Device) kernel_dispatch(code: *u32, words: size, args: *u8, nargs: size, 
     }
     if local > 0 && n % local != 0 { return d.kernel_uneven(n, local) }
     if n == 0 { return Ok(()) }
-    let group: size = if local > 0 { local } else { 64 }
+    let group: int = if local > 0 { local } else { 64 }
     let groups = (n + group - 1) / group
     if groups > 65535 {
         return Err(Error.Unsupported(why: f"{n} invocations are more than the 65535 workgroups of {group} a device is sure to run: split the dispatch"))
@@ -435,14 +435,14 @@ fn (d: Device) kernel_dispatch(code: *u32, words: size, args: *u8, nargs: size, 
     let st = status.read()?
     if st[0] != 0 {
         let inv = ((st[3] as u64) << 32) | (st[2] as u64)
-        panic(f"{sites[st[1] as size - 1]}{inv}")
+        panic(f"{sites[st[1] as int - 1]}{inv}")
     }
     return Ok(())
 }
 
 // What run does with a `@kernel(workgroup: local)` given n invocations
 // that do not make whole groups.
-fn (d: Device) kernel_uneven(n: size, local: size) -> ()! {
+fn (d: Device) kernel_uneven(n: int, local: int) -> ()! {
     return Err(Error.Unsupported(why: f"run's kernel runs in workgroups of {local}, and {n} invocations are not a whole number of them: round n up to a multiple of {local}, and have the invocations past the end do nothing but reach the barriers"))
 }
 
@@ -458,7 +458,7 @@ fn (d: Device) kernel_unsupported(why: string) -> ()! {
 /// as itself, a []T parameter a Buffer[T], a mut []T one &b of a
 /// Buffer[T]. The checker types the call against the kernel's
 /// parameters, which this declaration cannot say (SPEC §6.5).
-@builtin pub fn (d: Device) run(kernel: fn(size), n: size) -> ()!
+@builtin pub fn (d: Device) run(kernel: fn(int), n: int) -> ()!
 
 /// The device's name, as the driver gives it.
 pub fn (d: Device) name() -> string {
@@ -486,7 +486,7 @@ extern "c" fn calloc(n: ffi.c_size_t, size: ffi.c_size_t) -> *mut ffi.c_void
 extern "c" fn free(p: *mut ffi.c_void)
 
 // The size of a T; p is never read.
-@builtin fn size_of[T](p: *T) -> size
+@builtin fn size_of[T](p: *T) -> int
 
 /// n elements of T in memory the device and the host both see. T is a
 /// plain value: a number, or a struct of numbers.
@@ -494,8 +494,8 @@ pub struct Buffer[T: trivial] {
     core: ref mut Core
     raw: *mut VkBuffer_T
     mem: *mut VkDeviceMemory_T
-    data: size
-    n: size
+    data: int
+    n: int
     // The bytes of the elements, and those allocated for them, which
     // the driver may round up.
     used: u64
@@ -527,7 +527,7 @@ pub struct Binding {
 }
 
 // A buffer of n elements of T, its contents undefined.
-fn (d: Device) alloc[T: trivial](n: size) -> Buffer[T]! {
+fn (d: Device) alloc[T: trivial](n: int) -> Buffer[T]! {
     if n == 0 { return Err(Error.Empty) }
     unsafe {
         let used = (n * size_of[T](ffi.ptr_at[T](0))) as u64
@@ -561,7 +561,7 @@ fn (d: Device) alloc[T: trivial](n: size) -> Buffer[T]! {
         let mut index = types
         for t in 0..types {
             let fits = (req.memoryTypeBits & ((1 as u32) << t)) != 0
-            if index == types && fits && (d.core.memory.memoryTypes[t as size].propertyFlags & want) == want {
+            if index == types && fits && (d.core.memory.memoryTypes[t as int].propertyFlags & want) == want {
                 index = t
             }
         }
@@ -595,7 +595,7 @@ pub fn (d: Device) upload[T: trivial](xs: []T) -> Buffer[T]! {
 }
 
 /// A buffer of n elements whose bytes are all zero.
-pub fn (d: Device) zeroed[T: trivial](n: size) -> Buffer[T]! {
+pub fn (d: Device) zeroed[T: trivial](n: int) -> Buffer[T]! {
     let b = d.alloc[T](n)?
     unsafe {
         discard memset(ffi.ptr_at[ffi.c_void](b.data), 0, b.used as ffi.c_size_t)
@@ -604,7 +604,7 @@ pub fn (d: Device) zeroed[T: trivial](n: size) -> Buffer[T]! {
 }
 
 /// The number of elements.
-pub fn (b: Buffer[T]) len() -> size {
+pub fn (b: Buffer[T]) len() -> int {
     return b.n
 }
 
@@ -673,7 +673,7 @@ fn check(call: string, r: ffi.c_int) -> ()! {
 /// Buffer k is binding k of descriptor set 0, a storage buffer. Nothing
 /// checks what the module does with them; code is a raw pointer, so
 /// the call is made in unsafe code, whose author vouches for it.
-pub fn (d: Device) run_spirv(code: *u32, words: size, entry: string, groups: u32, buffers: ..Binding) -> ()! {
+pub fn (d: Device) run_spirv(code: *u32, words: int, entry: string, groups: u32, buffers: ..Binding) -> ()! {
     if d.is_cpu() { return Err(Error.Unsupported(why: "gpu.cpu() runs kernels, not SPIR-V modules: open a Vulkan device, gpu.open()")) }
     let device = d.core.device
     let name = ffi.to_cstring(entry)
@@ -863,25 +863,25 @@ pub fn (d: Device) run_spirv(code: *u32, words: size, entry: string, groups: u32
 @noalloc @nopanic @noblock @builtin pub fn fast_log(x: f32) -> f32
 
 /// Adds v to xs[k]; what xs[k] was.
-@noalloc @noblock @builtin pub fn atomic_add[T: numeric](xs: mut []T, k: size, v: T) -> T
+@noalloc @noblock @builtin pub fn atomic_add[T: numeric](xs: mut []T, k: int, v: T) -> T
 /// Subtracts v from xs[k]; what xs[k] was.
-@noalloc @noblock @builtin pub fn atomic_sub[T: numeric](xs: mut []T, k: size, v: T) -> T
+@noalloc @noblock @builtin pub fn atomic_sub[T: numeric](xs: mut []T, k: int, v: T) -> T
 /// The smaller of xs[k] and v into xs[k]; what xs[k] was.
-@noalloc @noblock @builtin pub fn atomic_min[T: numeric](xs: mut []T, k: size, v: T) -> T
+@noalloc @noblock @builtin pub fn atomic_min[T: numeric](xs: mut []T, k: int, v: T) -> T
 /// The larger of xs[k] and v into xs[k]; what xs[k] was.
-@noalloc @noblock @builtin pub fn atomic_max[T: numeric](xs: mut []T, k: size, v: T) -> T
+@noalloc @noblock @builtin pub fn atomic_max[T: numeric](xs: mut []T, k: int, v: T) -> T
 /// xs[k] & v into xs[k]; what xs[k] was.
-@noalloc @noblock @builtin pub fn atomic_and[T: numeric](xs: mut []T, k: size, v: T) -> T
+@noalloc @noblock @builtin pub fn atomic_and[T: numeric](xs: mut []T, k: int, v: T) -> T
 /// xs[k] | v into xs[k]; what xs[k] was.
-@noalloc @noblock @builtin pub fn atomic_or[T: numeric](xs: mut []T, k: size, v: T) -> T
+@noalloc @noblock @builtin pub fn atomic_or[T: numeric](xs: mut []T, k: int, v: T) -> T
 /// xs[k] ^ v into xs[k]; what xs[k] was.
-@noalloc @noblock @builtin pub fn atomic_xor[T: numeric](xs: mut []T, k: size, v: T) -> T
+@noalloc @noblock @builtin pub fn atomic_xor[T: numeric](xs: mut []T, k: int, v: T) -> T
 /// v into xs[k]; what xs[k] was.
-@noalloc @noblock @builtin pub fn atomic_exchange[T: numeric](xs: mut []T, k: size, v: T) -> T
+@noalloc @noblock @builtin pub fn atomic_exchange[T: numeric](xs: mut []T, k: int, v: T) -> T
 /// What xs[k] holds.
-@noalloc @noblock @builtin pub fn atomic_load[T: numeric](xs: mut []T, k: size) -> T
+@noalloc @noblock @builtin pub fn atomic_load[T: numeric](xs: mut []T, k: int) -> T
 /// v into xs[k].
-@noalloc @noblock @builtin pub fn atomic_store[T: numeric](xs: mut []T, k: size, v: T)
+@noalloc @noblock @builtin pub fn atomic_store[T: numeric](xs: mut []T, k: int, v: T)
 
 // ---------------------------------------------------------------------
 // Workgroups
@@ -894,9 +894,9 @@ pub fn (d: Device) run_spirv(code: *u32, words: size, entry: string, groups: u32
 // any element. These are called in the kernel's own body (SPEC §6.5).
 
 /// The invocation's place in its group: from 0 to N - 1.
-@noalloc @nopanic @noblock @builtin pub fn local_index() -> size
+@noalloc @nopanic @noblock @builtin pub fn local_index() -> int
 /// The group's number: from 0 to n / N - 1.
-@noalloc @nopanic @noblock @builtin pub fn group_index() -> size
+@noalloc @nopanic @noblock @builtin pub fn group_index() -> int
 /// Waits until every invocation of the group is here, and makes what
 /// each wrote to its shared parameters before it visible to all after
 /// it. Every invocation reaches each barrier: one is written at the

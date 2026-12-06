@@ -32,7 +32,7 @@
 
 @test fn shuffle_and_pick() {
     let mut r = seed(1)
-    let mut xs = List[int]()
+    let mut xs = [int][]
     for i in 0..20 { xs.push(i) }
     r.shuffle(&xs)
     let mut sum = 0
@@ -45,7 +45,7 @@
     assert(sum == 190 && moved, "a permutation that is not the identity")
     let p = r.pick(xs) or -1
     assert(p >= 0 && p < 20, "pick from the list")
-    let mut empty = List[int]()
+    let mut empty = [int][]
     assert((r.pick(empty) or -1) == -1, "pick from nothing")
 }
 
@@ -89,7 +89,7 @@ fn is_hex_digit(c: u8) -> bool {
 // cryptographic generator: a UUID is version 4 in the variant of RFC
 // 9562, its other 122 bits vary, and no two are the same.
 @test fn uuids_and_bytes_from_the_system() {
-    let mut seen = Map[string, bool]()
+    let mut seen = [string, bool]{}
     // Which digits turned up where: a bit per digit, for each position.
     let mut digits = [36]u32{}
     for _ in 0..2000 {

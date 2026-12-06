@@ -44,13 +44,13 @@ fn main() {
     discard a - b                                   // ERROR "Vec has a method sub, declared at 17:1, that an operator cannot call"
     discard a / b                                   // ERROR "cannot apply / to values of type Vec; a method fn (a: Vec) div(b: Vec) -> Vec defines / on it"
     discard -a                                      // ERROR "cannot negate Vec; a method fn (a: Vec) neg() -> Vec defines - on it"
-    let mut bag = Bag{ items: List[int]() }
-    let other = Bag{ items: List[int]() }
+    let mut bag = Bag{ items: [int][] }
+    let other = Bag{ items: [int][] }
     discard bag + other                             // ERROR "Bag has a method add, declared at 26:1, that an operator cannot call"
     let p = Plain{ n: 1 }
     discard p + p                                   // ERROR "cannot add values of type Plain; a method fn (a: Plain) add(b: Plain) -> Plain defines + on it"
     b += a                                          // ERROR "cannot assign to b: it was declared with let; declare it with let mut"
-    let mut vs = List[Vec]()
+    let mut vs = [Vec][]
     vs.push(a)
     vs[0] += b                                      // ERROR "+= on a Vec is the assignment x = x + y, which reads its target twice; write it out here"
     a %= b                                          // ERROR "%= needs a numeric target, not Vec; a method fn (a: Vec) rem(b: Vec) -> Vec defines % on it"
@@ -214,11 +214,11 @@ fn swap(a: mut f64, b: mut f64) {
 }
 
 fn changes(r: ref Grid) {
-    let mut g = Grid{ data: List[f64]() }
+    let mut g = Grid{ data: [f64][] }
     let p = g.index_mut(0)                          // ERROR "index_mut is called by m[i, j] where an element is changed"
     swap(&g[0], &g[1])                              // ERROR "g is borrowed mutably and used again in the same call"
     r[0] = 1.0                                      // ERROR "cannot change r[0] through ref Grid"
-    let fixed = Grid{ data: List[f64]() }
+    let fixed = Grid{ data: [f64][] }
     fixed[0] = 1.0                                  // ERROR "cannot assign through fixed: it is immutable; declare it with let mut"
 }
 
@@ -227,16 +227,16 @@ fn take(n: own Names) {
 }
 
 fn indexing() {
-    let names = Names{ items: List[string]() }
+    let names = Names{ items: [string][] }
     let who = names[0]
-    take(names)                                     // ERROR "cannot move names while who borrows from it"
+    take(names)
     print(who)
-    let again = Names{ items: List[string]() }
+    let again = Names{ items: [string][] }
     again[0] = "x"                                  // ERROR "Names has index but no index_mut, so again[0] is read and not assigned; declare fn (m: mut Names) index_mut(i: int) -> borrow mut string"
     discard again[0, 1]                             // ERROR "again[0, 1]: Names's index takes 1 index, (i: int), not 2"
     discard again[0..1]                             // ERROR "a range slices an array, a slice, a string or a List"
     let p = Plain{ n: 1 }
     discard p[0]                                    // ERROR "cannot index Plain; a method fn (m: Plain) index(i: int) -> borrow E defines m[i] on it"
-    let o = Owned{ items: List[string]() }
+    let o = Owned{ items: [string][] }
     discard o[0]                                    // ERROR "Owned has a method index, declared at"
 }

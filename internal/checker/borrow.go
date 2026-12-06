@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"github.com/poolpOrg/deox/internal/ast"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/token"
@@ -286,6 +287,15 @@ type activeBorrow struct {
 	// that is no variable.
 	xlKeys []string
 	label  string
+	// init is the value a let bound the holder to, when it is a value
+	// (#608 step 9c): what would conflict with the borrow makes it a
+	// copy instead (copyBorrow).
+	init ast.Expr
+	// loop is the for loop over a collection that is a value, when the
+	// borrow is the loop's own or one of its pattern's (#608 step 9c):
+	// what would change the collection makes the loop walk a copy of it
+	// instead, and all of the loop's borrows end (copyBorrow).
+	loop *ast.ForStmt
 }
 
 // who names the borrower in an error.
@@ -438,6 +448,9 @@ func (c *Checker) checkMutablePlaces(places []borrowPlace, what string, pos toke
 			c.scopeUse(p.root, pos, true)
 		}
 		b, q := c.borrowedBy(p)
+		for b != nil && c.copyBorrow(b) {
+			b, q = c.borrowedBy(p)
+		}
 		if b == nil {
 			continue
 		}

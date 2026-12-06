@@ -53,22 +53,41 @@ on:
     types: [checks_requested]
 
 # A newer push to the same branch or pull request makes the older run
-# pointless, and so does a newer merge to main: only main's newest
-# commit needs its run, since each pull request was tested on its merge
-# ref. Merges that stacked a full run each kept the runners busy.
+# pointless, and it is cancelled. Not on main: a pull request need not
+# be up to date to merge, so main's run is the only one that tests the
+# merges together, and when each merge cancelled the run before it, no
+# run on main finished while merges came faster than a run takes.
+# Main's run in progress always finishes. Merges that land meanwhile
+# queue one run, of main's newest commit (GitHub replaces a pending run
+# of the group with the newer one), so at most one run of main runs and
+# one waits.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
 
 # Where the Linux x86-64 jobs run: on the self-hosted runners labelled
 # deox-local (an Ubuntu 24.04 container with 8 CPUs and 14 GB, no Docker
-# and no KVM) when the repository variable LOCAL_RUNNER is 1, for a push,
-# a merge group and a pull request from a branch of this repository; on
-# GitHub's ubuntu-24.04 otherwise, and always for a fork's pull request.
-# Unsetting LOCAL_RUNNER sends everything back to GitHub. The jobs install
+# and no KVM) when the repository variable LOCAL_RUNNER is 1, for a merge
+# group and a pull request from a branch of this repository; on GitHub's
+# ubuntu-24.04 otherwise, and always for a fork's pull request and a push.
+# A push to main runs every job there: queued behind the pull requests on
+# the local runners, its jobs waited an hour, and a break on main was
+# seen an hour late. GitHub's runners are no slower at the driver and
+# the backends (6.3 to 9.2 min against 7.2 to 10.5), and run 20 at once.
+# Unsetting LOCAL_RUNNER sends everything back to GitHub.
+#
+# Even then, each run sends part of its jobs to GitHub's runners (20 at
+# once for a public repository) alongside the 12 local ones: the fast
+# shards, lint, the front end, blas, ct-msan and windows-cross. They read
+# nothing only the local runners have, and they are the share that
+# balances the two pools: a run already gives GitHub about 48 job-minutes
+# (arm64, Android) and gave the local runners about 79, of which these
+# are about 28. The driver and the backends stay: GitHub's runners are no
+# faster at them. Setting the repository variable LOCAL_RUNNER_ALL to 1
+# keeps every one of these jobs local again. The jobs install
 # what they use through ./.github/actions/apt and setup-node, so neither
 # image's own tools matter, but for the driver's browser: the runners'
 # image has Chrome for Testing as google-chrome (Ubuntu's chromium is a
@@ -99,6 +118,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       android: ${{ steps.jobs.outputs.android }}
+      ios: ${{ steps.jobs.outputs.ios }}
       arm64: ${{ steps.jobs.outputs.arm64 }}
       windows_cross: ${{ steps.jobs.outputs.windows_cross }}
       blas: ${{ steps.jobs.outputs.blas }}
@@ -118,13 +138,13 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             scripts/ci-changes.sh --jobs "$BEFORE" "$AFTER" >> "$GITHUB_OUTPUT"
           else
-            for job in android arm64 windows_cross blas ct_msan; do echo "$job=true" >> "$GITHUB_OUTPUT"; done
+            for job in android ios arm64 windows_cross blas ct_msan; do echo "$job=true" >> "$GITHUB_OUTPUT"; done
           fi
 
   lint:
     name: gofmt, vet, shellcheck
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
-    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -140,7 +160,7 @@ jobs:
   fast:
     name: test (all but the driver and the backends, ${{ matrix.shard }}/3)
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') }}
-    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 30
     # Three shards, run at once (SHARD in scripts/test.sh): together
     # they run the job's tests, each test in one of them.
@@ -211,7 +231,7 @@ jobs:
   frontend:
     name: the front end in deox
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') }}
-    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -253,7 +273,7 @@ jobs:
   driver:
     name: test ./cmd/deox (${{ matrix.shard }}/3)
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') }}
-    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     # The tests took twelve minutes here in one job, four in each of
     # three. The job once took 38: not the tests but `apt-get`, silent
     # on a stalled mirror for half an hour, which is why the packages
@@ -452,7 +472,7 @@ jobs:
   backends:
     name: test ./internal/cgen (${{ matrix.half }})
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') }}
-    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -577,7 +597,7 @@ jobs:
     name: -with blas (std/linalg, std/tensor, std/ode on OpenBLAS)
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') && needs.changes.outputs.blas != 'false' }}
     needs: changes
-    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -602,7 +622,7 @@ jobs:
     name: constant time on the real CPU (MemorySanitizer)
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') && needs.changes.outputs.ct_msan != 'false' }}
     needs: changes
-    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 20
     # TestCtMsan: std/crypto's memcheck_ tests under MemorySanitizer
     # (docs/secrets.md), with the image's clang 18, which runs them
@@ -635,7 +655,7 @@ jobs:
   sdl:
     name: SDL3 (the main thread, the game)
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name == 'ci') }}
-    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -792,7 +812,7 @@ jobs:
     name: Windows, cross-built on Linux
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.changes.outputs.windows_cross != 'false' }}
     needs: changes
-    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 25
     # How a program is shipped to Windows from Linux: `deox build
     # -target windows/amd64` with the mingw-w64 cross compiler. The
@@ -1046,6 +1066,10 @@ jobs:
           # avdmanager and the emulator look for the AVD in different
           # places unless told the one.
           ANDROID_AVD_HOME: /home/runner/.android/avd
+          # The emulated sound card stays, for AAudio to have an output
+          # device (#742), and plays into nothing: the runner has no
+          # sound server for the emulator's default backend.
+          QEMU_AUDIO_DRV: none
         run: |
           set -eu
           # The emulator wants /dev/kvm, which the runner's user may not open.
@@ -1058,7 +1082,7 @@ jobs:
           "$sdk/sdkmanager" platform-tools emulator "$image" > /dev/null
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$sdk/avdmanager" create avd -n deox -k "$image" --force
-          nohup "$ANDROID_HOME/emulator/emulator" -avd deox -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          nohup "$ANDROID_HOME/emulator/emulator" -avd deox -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
           adb="$ANDROID_HOME/platform-tools/adb"
           ls "$ANDROID_AVD_HOME"
           timeout 600 "$adb" wait-for-device
@@ -1067,6 +1091,8 @@ jobs:
             sleep 5
           done
           "$adb" shell getprop sys.boot_completed
+          # The sound devices the guest sees, for the log.
+          "$adb" shell ls /dev/snd || true
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - run: scripts/test.sh ci-job android-emulator
       # docs/mobile.md, step 6: the sample app built with Gradle and its
@@ -1095,12 +1121,19 @@ jobs:
     # without failing the workflow until it has been seen to pass.
     # Like the macOS job, it runs on a macOS runner, of which a public
     # repository has only a few: on every pull request it held the
-    # required check for an hour in the queue. It runs for a push to main
-    # or `platforms`, or everywhere once CI_PLATFORMS is `on`.
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on') }}
+    # required check for an hour in the queue. It runs whole for a push
+    # to main or `platforms`, or everywhere once CI_PLATFORMS is `on`.
+    # For a pull request whose paths it tests (scripts/ci-changes.sh
+    # --jobs, as for Android), it builds the examples and the sample app
+    # for iOS, a few minutes, and leaves the simulator's half hour to
+    # main: the app's Swift against the library's C header is where a
+    # change to the C a library exports breaks it (#697, seen on main
+    # only, at #776). That part fails the pull request.
+    needs: changes
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on' || github.event_name == 'pull_request' && needs.changes.outputs.ios != 'false') }}
     runs-on: macos-15
     timeout-minutes: 90
-    continue-on-error: true
+    continue-on-error: ${{ github.event_name != 'pull_request' || vars.CI_PLATFORMS == 'on' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1114,16 +1147,21 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-path
           xcrun --sdk iphonesimulator --show-sdk-path
       - run: scripts/test.sh ci-job ios
+      - if: ${{ github.event_name == 'pull_request' && vars.CI_PLATFORMS != 'on' }}
+        run: scripts/test.sh ci-job ios-app-build
       - name: Boot an iPhone simulator
+        if: ${{ github.event_name != 'pull_request' || vars.CI_PLATFORMS == 'on' }}
         run: |
           set -eu
           udid=$(xcrun simctl list devices available | grep -m1 -E '^ +iPhone' | grep -oE '[0-9A-F-]{36}')
           echo "booting $udid"
           xcrun simctl bootstatus "$udid" -b
-      - run: scripts/test.sh ci-job ios-simulator
+      - if: ${{ github.event_name != 'pull_request' || vars.CI_PLATFORMS == 'on' }}
+        run: scripts/test.sh ci-job ios-simulator
       # docs/mobile.md, step 6: the sample app built with xcodebuild for
       # a device and the simulator, and its XCTest run in the simulator.
-      - run: scripts/test.sh ci-job ios-app
+      - if: ${{ github.event_name != 'pull_request' || vars.CI_PLATFORMS == 'on' }}
+        run: scripts/test.sh ci-job ios-app
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

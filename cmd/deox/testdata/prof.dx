@@ -155,11 +155,11 @@ fn by_value(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {
     }
 }
 
-extern "c" fn qsort(base: *ffi.c_void, n: size, width: size, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
+extern "c" fn qsort(base: *ffi.c_void, n: int, width: int, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
 
 // The time is libc's: qsort, and the comparisons it calls back for.
 fn sort_rounds(rounds: int) -> int {
-    let mut xs = List[ffi.c_int]()
+    let mut xs = [ffi.c_int][]
     for i in 0..4096 {
         xs.push(0 as ffi.c_int)
     }
@@ -168,7 +168,7 @@ fn sort_rounds(rounds: int) -> int {
     for r in 0..rounds {
         for i in 0..4096 {
             seed = (seed * 1103515245 + 12345) % 2147483648
-            xs[i as size] = (seed % 100000) as ffi.c_int
+            xs[i as int] = (seed % 100000) as ffi.c_int
         }
         unsafe {
             qsort(ffi.as_void[ffi.c_int](&xs[0]), 4096, 4, by_value)
@@ -185,7 +185,7 @@ struct Node {
 
 // The dominant allocation site of what stays in use.
 fn keep(n: int) -> List[ref Node] {
-    let mut out = List[ref Node]()
+    let mut out = [ref Node][]
     for i in 0..n {
         out.push(ref Node{ id: i, payload: strings.repeat("x", 1000) })
     }

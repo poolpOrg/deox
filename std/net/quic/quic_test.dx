@@ -13,7 +13,7 @@ fn varint_bytes(v: u64) -> string {
     return sb
 }
 
-fn zeros(n: size) -> string {
+fn zeros(n: int) -> string {
     let mut sb = ""
     for _ in 0..n { sb.push_byte(0) }
     return sb
@@ -33,7 +33,7 @@ fn zeros(n: size) -> string {
         assert(varint_bytes(v) == b, f"{v} writes as {text}")
         assert(varint_len(v) == b.len(), f"{v} takes {b.len()} bytes")
     }
-    assert(read_varint(hx("4025"), 0) == Some((37 as u64, 2 as size)), "37 in two bytes")
+    assert(read_varint(hx("4025"), 0) == Some((37 as u64, 2 as int)), "37 in two bytes")
     assert(read_varint(hx("9d7f3e"), 0) == None, "a varint cut short")
     assert(read_varint("", 0) == None, "nothing")
     assert(varint_bytes(max_varint) == hx("ffffffffffffffff"), "the largest")
@@ -119,7 +119,7 @@ fn zeros(n: size) -> string {
 }
 
 fn two_versions() -> List[u32] {
-    let mut vs = List[u32]()
+    let mut vs = [u32][]
     vs.push(version1)
     vs.push(0x6b3343cf)
     return vs
@@ -148,14 +148,14 @@ fn header_refused(d: string, why: string) {
 }
 
 fn every_frame() -> List[Frame] {
-    let mut fs = List[Frame]()
+    let mut fs = [Frame][]
     fs.push(Ping)
-    let mut ranges = List[AckRange]()
+    let mut ranges = [AckRange][]
     ranges.push(AckRange{ gap: 0, len: 5 })
     ranges.push(AckRange{ gap: 900, len: 80 })
     let no_ecn: Ecn? = None
     fs.push(Ack(1000, 25, 3, ranges, no_ecn))
-    fs.push(Ack(7, 0, 7, List[AckRange](), Some(Ecn{ ect0: 1, ect1: 2, ce: 3 })))
+    fs.push(Ack(7, 0, 7, [AckRange][], Some(Ecn{ ect0: 1, ect1: 2, ce: 3 })))
     fs.push(ResetStream(4, 0x10c, 70000))
     fs.push(StopSending(8, 0))
     fs.push(Crypto(0, "client hello"))
@@ -228,7 +228,7 @@ fn every_frame() -> List[Frame] {
     }
     assert(Frame.Stream(0, 0, "", false).kind() == 0x0a && Frame.Stream(0, 1, "", true).kind() == 0x0f, "STREAM types")
     let no_ecn: Ecn? = None
-    assert(Frame.Ping.is_ack_eliciting() && !Frame.Padding(1).is_ack_eliciting() && !Frame.Ack(0, 0, 0, List[AckRange](), no_ecn).is_ack_eliciting(), "ack-eliciting")
+    assert(Frame.Ping.is_ack_eliciting() && !Frame.Padding(1).is_ack_eliciting() && !Frame.Ack(0, 0, 0, [AckRange][], no_ecn).is_ack_eliciting(), "ack-eliciting")
 }
 
 fn frame_refused(payload: string, code: u64, frame_type: u64, why: string) {

@@ -120,7 +120,7 @@ fn must(y: int, m: int, d: int) -> Day {
 }
 
 @test fn days_are_keys() {
-    let mut seen = Set[Day]()
+    let mut seen = [Day]{}
     seen.insert(must(2026, 1, 1))
     seen.insert(day_from_days(must(2026, 1, 1).days()))
     seen.insert(must(2026, 1, 2))

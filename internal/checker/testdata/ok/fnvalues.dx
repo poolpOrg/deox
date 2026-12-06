@@ -34,7 +34,7 @@ fn main() {
     print(f"[{twice(strings.trim_space, "  x  ")}]")
     let upper = strings.to_upper
     print(upper("abc"))
-    let mut steps = List[fn(string) -> string]()
+    let mut steps = [fn(string) -> string][]
     steps.push(shout)
     steps.push(strings.to_lower)
     steps.push(fn(s) => s + s)
@@ -43,17 +43,17 @@ fn main() {
     let ch = chan int(8)
     run(3, ch.copy())
     print(f"{<-ch or 0} {<-ch or 0} {<-ch or 0}")
-    let mut xs = List[string]()
+    let mut xs = [string][]
     for w in ["pear", "fig", "banana"] { xs.push(w.copy()) }
     xs.sort(by_len)
     print(strings.join(xs, ","))
     let out = chan string(8)
-    let mut ws = List[string]()
+    let mut ws = [string][]
     ws.push("a")
     let tasks = task.group()
     let o1 = out.copy()
     tasks.start(fn() { run_all(shout, ws, o1) })
-    let mut ws2 = List[string]()
+    let mut ws2 = [string][]
     ws2.push("c")
     let question = fn(s: string) => s + "?"
     let o2 = out.copy()

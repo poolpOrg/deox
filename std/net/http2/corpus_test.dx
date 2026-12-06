@@ -13,7 +13,7 @@ import "strings"
 
 // The fields of one case, in order.
 fn case_headers(c: json.Value) -> List[Field] {
-    let mut out = List[Field]()
+    let mut out = [Field][]
     let headers = c.get("headers") or return out
     for i in 0..headers.len() {
         let one = headers.at(i) or break
@@ -53,7 +53,7 @@ fn story(path: string) -> json.Value {
     let mut implementations = 0
     let mut stories = 0
     let mut cases = 0
-    let mut fields: size = 0
+    let mut fields: int = 0
     for dir in dirs {
         if dir == "raw-data" || !os.is_dir(root + "/" + dir) { continue }
         let mut names = os.list_dir(root + "/" + dir) or panic("listing " + dir)
@@ -70,7 +70,7 @@ fn story(path: string) -> json.Value {
                 let c = list.at(i) or break
                 if let Some(n) = c.get("header_table_size") {
                     // What a SETTINGS frame allowed before this block.
-                    d.allow((n.as_number() or 4096.0) as size)
+                    d.allow((n.as_number() or 4096.0) as int)
                 }
                 let wire = hex.decode((c.get("wire") or panic("no wire")).as_string() or "") or panic(f"{dir}/{name} case {i}: wire that is not hex")
                 let want = case_headers(c)
@@ -91,15 +91,15 @@ fn story(path: string) -> json.Value {
     let mut raw = os.list_dir(root + "/raw-data") or panic("listing raw-data")
     raw.sort(fn(a, b) => a < b)
     let mut encoded = 0
-    let mut wire_bytes: size = 0
-    let mut plain_bytes: size = 0
+    let mut wire_bytes: int = 0
+    let mut plain_bytes: int = 0
     for name in raw {
         if !strings.ends_with(name, ".json") { continue }
         let s = story(f"{root}/raw-data/{name}")
         let list = s.get("cases") or panic("no cases")
         let mut e = encoder(4096)
         let mut d = decoder(4096)
-        let mut lines = List[string]()
+        let mut lines = [string][]
         for i in 0..list.len() {
             let want = case_headers(list.at(i) or break)
             let wire = e.encode(want)

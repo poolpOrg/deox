@@ -24,7 +24,7 @@ pub struct Options {
     /// The relative tolerance, 1.49e-8 by default.
     pub epsrel: f64
     /// The most pieces the interval is cut into, 50 by default.
-    pub limit: size
+    pub limit: int
 }
 
 /// SciPy's defaults: `epsabs` and `epsrel` of 1.49e-8, 50 pieces.
@@ -41,7 +41,7 @@ pub fn (o: own Options) with_tol(epsabs: f64, epsrel: f64) -> Options {
 }
 
 /// The options with this many pieces at most.
-pub fn (o: own Options) with_limit(limit: size) -> Options {
+pub fn (o: own Options) with_limit(limit: int) -> Options {
     let mut p = o
     p.limit = limit
     return p
@@ -54,9 +54,9 @@ pub struct Quad {
     /// QUADPACK's estimate of the absolute error of `value`.
     pub error: f64
     /// The evaluations of the integrand.
-    pub evals: size
+    pub evals: int
     /// The pieces the interval was cut into.
-    pub intervals: size
+    pub intervals: int
 }
 
 /// Why `quad` has no integral within the tolerances. All but `NotFinite`
@@ -267,7 +267,7 @@ fn (k: mut Kernel) qk21(f: fn(f64) -> f64, a: f64, b: f64) -> Est {
     let fc = k.call(f, centr)
     let mut resk = wgk21[10] * fc
     let mut resabs = math.abs(resk)
-    for j in 0..(5 as size) {
+    for j in 0..(5 as int) {
         let jtw = 2 * j + 1
         let absc = hlgth * xgk21[jtw]
         let fval1 = k.call(f, centr - absc)
@@ -279,7 +279,7 @@ fn (k: mut Kernel) qk21(f: fn(f64) -> f64, a: f64, b: f64) -> Est {
         resk = resk + wgk21[jtw] * fsum
         resabs = resabs + wgk21[jtw] * (math.abs(fval1) + math.abs(fval2))
     }
-    for j in 0..(5 as size) {
+    for j in 0..(5 as int) {
         let jtwm1 = 2 * j
         let absc = hlgth * xgk21[jtwm1]
         let fval1 = k.call(f, centr - absc)
@@ -292,7 +292,7 @@ fn (k: mut Kernel) qk21(f: fn(f64) -> f64, a: f64, b: f64) -> Est {
     }
     let reskh = resk * 0.5
     let mut resasc = wgk21[10] * math.abs(fc - reskh)
-    for j in 0..(10 as size) {
+    for j in 0..(10 as int) {
         resasc = resasc + wgk21[j] * (math.abs(k.fv1[j] - reskh) + math.abs(k.fv2[j] - reskh))
     }
     return finish(resk, resg, hlgth, resabs * dhlgth, resasc * dhlgth)
@@ -311,7 +311,7 @@ fn (k: mut Kernel) qk15i(f: fn(f64) -> f64, a: f64, b: f64) -> Est {
     let mut resg = wg7[7] * fc
     let mut resk = wgk15[7] * fc
     let mut resabs = math.abs(resk)
-    for j in 0..(7 as size) {
+    for j in 0..(7 as int) {
         let absc = hlgth * xgk15[j]
         let absc1 = centr - absc
         let absc2 = centr + absc
@@ -332,7 +332,7 @@ fn (k: mut Kernel) qk15i(f: fn(f64) -> f64, a: f64, b: f64) -> Est {
     }
     let reskh = resk * 0.5
     let mut resasc = wgk15[7] * math.abs(fc - reskh)
-    for j in 0..(7 as size) {
+    for j in 0..(7 as int) {
         resasc = resasc + wgk15[j] * (math.abs(k.fv1[j] - reskh) + math.abs(k.fv2[j] - reskh))
     }
     return finish(resk, resg, hlgth, resabs * hlgth, resasc * hlgth)
@@ -355,7 +355,7 @@ fn qags(f: fn(f64) -> f64, k: mut Kernel, a: f64, b: f64, opts: Options) -> Quad
     let mut blist = List[f64].with_capacity(limit + 1)
     let mut rlist = List[f64].with_capacity(limit + 1)
     let mut elist = List[f64].with_capacity(limit + 1)
-    let mut iord = List[size].with_capacity(limit + 1)
+    let mut iord = List[int].with_capacity(limit + 1)
     for _ in 0..(limit + 1) {
         alist.push(0.0)
         blist.push(0.0)
@@ -380,7 +380,7 @@ fn qags(f: fn(f64) -> f64, k: mut Kernel, a: f64, b: f64, opts: Options) -> Quad
     let resabs0 = e0.resasc
     let dres = math.abs(result)
     let mut errbnd = math.fmax(epsabs, epsrel * dres)
-    let mut last: size = 1
+    let mut last: int = 1
     rlist[1] = result
     elist[1] = abserr
     iord[1] = 1
@@ -393,19 +393,19 @@ fn qags(f: fn(f64) -> f64, k: mut Kernel, a: f64, b: f64, opts: Options) -> Quad
     // Initialization.
     rlist2[1] = result
     let mut errmax = abserr
-    let mut maxerr: size = 1
+    let mut maxerr: int = 1
     let mut area = result
     let mut errsum = abserr
     abserr = oflow
-    let mut nrmax: size = 1
-    let mut nres: size = 0
-    let mut numrl2: size = 2
-    let mut ktmin: size = 0
+    let mut nrmax: int = 1
+    let mut nres: int = 0
+    let mut numrl2: int = 2
+    let mut ktmin: int = 0
     let mut extrap = false
     let mut noext = false
-    let mut iroff1: size = 0
-    let mut iroff2: size = 0
-    let mut iroff3: size = 0
+    let mut iroff1: int = 0
+    let mut iroff2: int = 0
+    let mut iroff3: int = 0
     let mut ksgn: int = -1
     if dres >= (1.0 - 50.0 * epmach) * defabs { ksgn = 1 }
     let mut small = 0.0
@@ -589,7 +589,7 @@ fn qags(f: fn(f64) -> f64, k: mut Kernel, a: f64, b: f64, opts: Options) -> Quad
 
 // The result, with QUADPACK's ier, shifted down past 2 as its label
 // 130 does, as an Error.
-fn done(k: Kernel, ier0: int, result: f64, abserr: f64, last: size) -> Quad! {
+fn done(k: Kernel, ier0: int, result: f64, abserr: f64, last: int) -> Quad! {
     let mut evals = 42 * last - 21
     if k.infinite {
         evals = 30 * last - 15
@@ -610,7 +610,7 @@ fn done(k: Kernel, ier0: int, result: f64, abserr: f64, last: size) -> Quad! {
 // of error, as far as the pieces that can still be bisected before
 // the limit, after piece maxerr's error fell and piece last was
 // added. Returns the new maxerr, its error, and nrmax.
-fn qpsrt(limit: size, last: size, maxerr0: size, nrmax0: size, elist: []f64, iord: mut List[size]) -> (size, f64, size) {
+fn qpsrt(limit: int, last: int, maxerr0: int, nrmax0: int, elist: []f64, iord: mut List[int]) -> (int, f64, int) {
     let mut nrmax = nrmax0
     if last <= 2 {
         iord[1] = 1
@@ -672,8 +672,8 @@ fn qpsrt(limit: size, last: size, maxerr0: size, nrmax0: size, elist: []f64, ior
 // What qelg gives back: the table's new length, the count of calls,
 // and the extrapolated limit with its error.
 struct Elg {
-    n: size
-    nres: size
+    n: int
+    nres: int
     result: f64
     abserr: f64
 }
@@ -681,7 +681,7 @@ struct Elg {
 // QUADPACK's dqelg: Wynn's epsilon algorithm on the sums
 // epstab[1..n], the table kept in epstab and the last three results
 // in res3la[1..3].
-fn qelg(n0: size, epstab: mut List[f64], res3la: mut [4]f64, nres0: size) -> Elg {
+fn qelg(n0: int, epstab: mut List[f64], res3la: mut [4]f64, nres0: int) -> Elg {
     let epmach = f64.epsilon
     let oflow = f64.max
     let mut n = n0
@@ -692,7 +692,7 @@ fn qelg(n0: size, epstab: mut List[f64], res3la: mut [4]f64, nres0: size) -> Elg
         abserr = math.fmax(abserr, 5.0 * epmach * math.abs(result))
         return Elg{ n: n, nres: nres, result: result, abserr: abserr }
     }
-    let limexp: size = 50
+    let limexp: int = 50
     epstab[n + 2] = epstab[n]
     let newelm = (n - 1) / 2
     epstab[n] = oflow
@@ -749,7 +749,7 @@ fn qelg(n0: size, epstab: mut List[f64], res3la: mut [4]f64, nres0: size) -> Elg
     }
     // Shift the table.
     if n == limexp { n = 2 * (limexp / 2) - 1 }
-    let mut ib: size = 1
+    let mut ib: int = 1
     if (num / 2) * 2 == num { ib = 2 }
     let ie = newelm + 1
     for _ in 0..ie {

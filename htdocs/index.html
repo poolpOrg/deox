@@ -180,7 +180,7 @@ fn number(s: string) -> Result[int, NumError] {
 }
 
 // wrap attaches a sentence and boxes, ? propagates.
-fn report(name: string, text: string) -> Result[string, Error] {
+fn report(name: string, text: string) -> string! {
     onexit print(f"  {name}: done")
     onerror print(f"  {name}: giving up")
     let cfg = load(text).wrap(f"loading {name}")?

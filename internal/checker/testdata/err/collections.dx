@@ -5,7 +5,7 @@
 struct Job { name: string, run: fn() -> int }
 
 fn keep[T: copyable](a: T) -> List[T] {
-    return [T][a]  // ERROR "cannot build a list with a borrow of a"
+    return [T][a]
 }
 
 fn main() {

@@ -1,5 +1,5 @@
 fn words(n: int) -> List[string] {
-    let mut ws = List[string]()
+    let mut ws = [string][]
     for i in 0..n {
         let mut b = ""
         for _ in 0..(i % 7) { b.push("x") }
@@ -26,11 +26,11 @@ fn expected(ws: List[string]) -> List[size] {
 }
 
 @test fn few_or_no_workers() {
-    let mut ws = List[string]()
+    let mut ws = [string][]
     ws.push("héllo")
     ws.push("")
     let got = word_lengths(ws, 0)
     assert(got.len() == 2 && got[0] == 6 && got[1] == 0, "bytes, with no workers asked for")
-    assert(word_lengths(List[string](), 3).len() == 0, "no words")
+    assert(word_lengths([string][], 3).len() == 0, "no words")
     assert(word_lengths(words(5), 50).len() == 5, "more workers than words")
 }

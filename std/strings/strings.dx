@@ -298,7 +298,7 @@ pub fn trim_suffix(s: string, suffix: string) -> string {
 ///     let ls = strings.lines("one\r\ntwo\n")
 ///     assert(ls.len() == 2 && ls[0] == "one" && ls[1] == "two", f"{ls.len()} lines")
 pub fn lines(s: string) -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     let mut start: size = 0
     for i in 0..s.len() {
         if s[i] == 10 {
@@ -339,7 +339,7 @@ pub fn count(s: string, sub: string) -> size {
 ///     let kv = strings.split_n("key=a=b", "=", 2)
 ///     assert(kv.len() == 2 && kv[0] == "key" && kv[1] == "a=b", "the rest in the last piece")
 pub fn split_n(s: string, sep: string, n: size) -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     if n == 0 { return out }
     let mut pos: size = 0
     if sep.len() == 0 {
@@ -395,7 +395,7 @@ pub fn pad_right(s: string, width: size, pad: string) -> string {
 
 /// The runes of s in reverse order.
 pub fn reverse(s: string) -> string {
-    let mut rs = List[rune]()
+    let mut rs = [rune][]
     let mut it = runes(s)
     while let Some(r) = it.next() { rs.push(r) }
     let mut sb = ""

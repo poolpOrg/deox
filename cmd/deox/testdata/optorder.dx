@@ -17,7 +17,7 @@ fn main() {
     print(f"{os.env("DEOX_SURELY_NOT_SET")}")
     let big: u8 = 250
     print(f"{u8.checked_add(big, 10)} {u8.checked_add(big, 5)}")
-    let mut xs = List[int]()
+    let mut xs = [int][]
     print(f"{xs.pop()} {xs.get(3)}")
     xs.push(7)
     print(f"{xs.pop()} {xs.pop()}")

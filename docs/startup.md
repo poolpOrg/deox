@@ -40,7 +40,7 @@ a line: the case where the program itself costs nothing.
 #!/usr/bin/env deox
 import "os/process"
 fn main() -> Result[(), Error] {
-    let o = process.run("true", List[string]())?
+    let o = process.run("true", [string][])?
     print(o.stdout + "c")
     return Ok
 }

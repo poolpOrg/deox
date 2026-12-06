@@ -5,7 +5,7 @@ pub struct Cache {
 }
 
 pub fn Cache.new(capacity: size) -> Cache {
-    return Cache{ capacity: capacity, values: Map[string, int](), order: List[string]() }
+    return Cache{ capacity: capacity, values: [string, int]{}, order: [string][] }
 }
 
 fn (c: mut Cache) touch(key: string) {

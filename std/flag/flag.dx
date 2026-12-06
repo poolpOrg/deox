@@ -68,7 +68,7 @@ pub struct Flags {
 
 /// A set of flags for a program, with a line about it for the usage.
 pub fn set(program: string, about: string) -> Flags {
-    return Flags{ program: program.copy(), about: about.copy(), specs: List[Spec](), values: Map[string, string](), positional: List[string]() }
+    return Flags{ program: program.copy(), about: about.copy(), specs: [Spec][], values: [string, string]{}, positional: [string][] }
 }
 
 fn (f: mut Flags) declare(name: string, short: string, kind: Kind, default_: string, help: string) {

@@ -21,7 +21,7 @@ struct Image {
 
 fn new_image(w: int, h: int) -> Image {
     let mut pix = List[u8]()
-    for _ in 0..(w * h * 3) as size { pix.push(255) }
+    for _ in 0..(w * h * 3) as int { pix.push(255) }
     return Image{ w: w, h: h, pix: pix }
 }
 
@@ -133,13 +133,13 @@ fn fill(img: mut Image, contours: List[List[Pt]], color: Rgb, alpha: int, clip: 
                 add_span(&cov, xa - px0 * 16, xb - px0 * 16)
             }
         }
-        let row = (py as size) * (img.w as size) * 3
+        let row = (py as int) * (img.w as int) * 3
         for k in 0..cov.len() {
             if cov[k] == 0 { continue }
             // 256 samples at most: a is 0 to 255.
             let c = if cov[k] > 255 { 255 } else { cov[k] }
             let a = (c as int * alpha + 127) / 255
-            let at = row + ((px0 as size) + k) * 3
+            let at = row + ((px0 as int) + k) * 3
             img.pix[at] = blend(img.pix[at], color.r, a)
             img.pix[at + 1] = blend(img.pix[at + 1], color.g, a)
             img.pix[at + 2] = blend(img.pix[at + 2], color.b, a)
@@ -154,12 +154,12 @@ fn add_span(cov: mut List[i64], xa: i64, xb: i64) {
     let pa = xa / 16
     let pb = (xb - 1) / 16
     if pa == pb {
-        cov[pa as size] += xb - xa
+        cov[pa as int] += xb - xa
         return
     }
-    cov[pa as size] += 16 - xa % 16
-    for p in pa + 1..pb { cov[p as size] += 16 }
-    cov[pb as size] += xb - pb * 16
+    cov[pa as int] += 16 - xa % 16
+    for p in pa + 1..pb { cov[p as int] += 16 }
+    cov[pb as int] += xb - pb * 16
 }
 
 fn blend(dst: u8, src: int, a: int) -> u8 {
@@ -181,7 +181,7 @@ let quarter: [9]f64 = [
     0.0,
 ]
 
-fn cos32(i: size) -> f64 {
+fn cos32(i: int) -> f64 {
     let k = i % 32
     if k <= 8 { return quarter[k] }
     if k <= 16 { return -quarter[16 - k] }
@@ -189,13 +189,13 @@ fn cos32(i: size) -> f64 {
     return quarter[32 - k]
 }
 
-fn sin32(i: size) -> f64 {
+fn sin32(i: int) -> f64 {
     return cos32(i + 24)
 }
 
 // A circle of radius r at (x, y), in n steps (a divisor of 32),
 // counterclockwise on the screen.
-fn circle(x: f64, y: f64, r: f64, n: size) -> List[Pt] {
+fn circle(x: f64, y: f64, r: f64, n: int) -> List[Pt] {
     let step = 32 / n
     let mut c = List[Pt]()
     for i in 0..n {
@@ -233,7 +233,7 @@ fn oriented(c: own List[Pt]) -> List[Pt] {
 fn stroke(pts: List[Pt], w: f64, round: bool) -> List[List[Pt]] {
     let h = w / 2.0
     let mut out = List[List[Pt]]()
-    let steps: size = if h < 1.0 { 8 } else if h < 3.0 { 16 } else { 32 }
+    let steps: int = if h < 1.0 { 8 } else if h < 3.0 { 16 } else { 32 }
     for i in 0..pts.len() {
         if round { out.push(circle(pts[i].x, pts[i].y, h, steps)) }
         if i + 1 == pts.len() { break }

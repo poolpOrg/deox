@@ -104,8 +104,8 @@ fn cases() -> List[string] {
 
 @test fn every_case_of_toml_test() {
     let mut failed = List[string]()
-    let mut valid: size = 0
-    let mut invalid: size = 0
+    let mut valid: int = 0
+    let mut invalid: int = 0
     for name in cases() {
         let text = os.read_file(f"{suite}/{name}") or panic(f"{name} is listed and not there")
         if strings.starts_with(name, "valid/") {

@@ -11,14 +11,14 @@ import "tensor"
 struct Binned {
     edges: List[f64]
     counts: List[f64]
-    dropped: size
+    dropped: int
 }
 
 // The bins of a histogram, counted by stats.histogram: Auto is NumPy's
 // "auto" rule, which std/stats has. What plot refuses it says in its
 // own words first.
 fn count_bins(values: []f64, bins: Bins) -> Binned! {
-    let mut finite_values: size = 0
+    let mut finite_values: int = 0
     for v in values {
         if finite(v) { finite_values += 1 }
     }

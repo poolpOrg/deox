@@ -91,7 +91,7 @@ fn leaves_early(tty: own os.File) -> bool {
 
 @test fn a_window_change_is_heard() -> Result[(), io.Error] {
     let changes = window_changes()
-    let mut args = List[string]()
+    let mut args = [string][]
     args.push("-WINCH")
     args.push(f"{os.pid()}")
     discard process.command("kill", args).run()?

@@ -11,7 +11,7 @@ import "task"
 import "time"
 
 fn server_cfg(p: Pki) -> ServerConfig {
-    let mut chain = List[x509.Certificate]()
+    let mut chain = [x509.Certificate][]
     chain.push(p.leaf.copy())
     return ServerConfig{ chain: chain, key: p.key.clone(), alpn: h3(), params: params() }
 }
@@ -76,7 +76,7 @@ fn serve_task(c: own Conn) {
 
 fn round_trip(c: Conn, k: int) -> Result[int, io.Error] {
     let mut s = c.open_stream() or return Err(io.Error.data("no stream"))
-    let msg = pattern(k as u64, 20000 + 997 * k as size, false)
+    let msg = pattern(k as u64, 20000 + 997 * k as int, false)
     s.write(msg)?
     s.close_write()
     let back = io.read_all(&s)?

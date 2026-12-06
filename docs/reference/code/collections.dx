@@ -1,7 +1,7 @@
 import "strings"
 
 fn main() {
-    let mut xs = List[int]()
+    let mut xs = [int][]
     xs.push(3)
     xs.push(1)
     xs.push(2)
@@ -13,7 +13,7 @@ fn main() {
     let view: []u8 = fixed[1..]   // a slice borrows part of it
     print(f"{view.len()}")
 
-    let mut ages = Map[string, int]()
+    let mut ages = [string, int]{}
     ages["ada"] = 36  // insert or replace
     ages.insert("alan", 41)
     ages["ada"] += 1  // a key that is there is a place
@@ -23,7 +23,7 @@ fn main() {
     for k in keys { print(f"{k}={ages[k]}") }
     for (k, v) in ages { if v > 40 { print(f"{k} is over 40") } }
 
-    let mut seen = Set[string]()
+    let mut seen = [string]{}
     discard seen.insert("x")
 
     let mut sb = ""

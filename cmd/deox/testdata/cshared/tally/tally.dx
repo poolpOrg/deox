@@ -3,7 +3,7 @@
 import "task"
 
 fn primes(n: int) -> List[int] {
-    let mut out = List[int]()
+    let mut out = [int][]
     for i in 2..n {
         let mut prime = true
         for d in 2..i {
@@ -28,7 +28,7 @@ fn count() -> int {
 }
 
 fn add(from: int, out: chan int) {
-    out <- table[from as size] + table[(from + 1) as size]
+    out <- table[from as int] + table[(from + 1) as int]
 }
 
 // Adds the primes in pairs in five tasks, which send their sums on a

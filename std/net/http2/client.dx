@@ -329,16 +329,16 @@ fn client_task[S: http.Stream](slot: mut S?, cc: ClientConn, cfg: Client) {
     let mut c = new_core(false, settings)
     // The calls that have a stream, by its number, and those that wait
     // for one.
-    let mut active = Map[u32, Call]()
+    let mut active = [u32, Call]{}
     let mut queued = Deque[Call]()
     // The streaming requests' producers, each in a task of its own, and
     // what they make.
-    let mut pulls = Map[u32, Pull]()
+    let mut pulls = [u32, Pull]{}
     let made = chan Out(16)
     let mut seen_cancels = 0
     let mut busy_at = time.now()
     // The PINGs sent and not answered yet, by payload.
-    let mut pinged = Map[string, chan ()]()
+    let mut pinged = [string, chan ()]{}
     c.start()
     loop {
         c.now = time.now()
@@ -600,7 +600,7 @@ pub struct Body {
     ended_ch: chan ()
     // The piece being handed out, from pos on.
     held: string
-    pos: size
+    pos: int
     over: bool
     trailers: http.Headers
     // Read and not yet told to the connection's task.
@@ -624,7 +624,7 @@ enum Step {
 /// connection, fails with the error that ended it; stop, receiving or
 /// closing while a read waits, with http's Cancelled, and the body is
 /// given up as a drop gives it up. A request's stop is the server's.
-pub fn (b: mut Body) next(max: size) -> string! {
+pub fn (b: mut Body) next(max: int) -> string! {
     if max == 0 { return Ok("") }
     loop {
         if b.pos < b.held.len() {
@@ -682,7 +682,7 @@ pub fn (b: mut Body) next(max: size) -> string! {
 
 /// next as an io.Reader: http's Io error is the stream's, any other
 /// is io.Error.Data with the message.
-pub fn (b: mut Body) read(max: size) -> Result[string, io.Error] {
+pub fn (b: mut Body) read(max: int) -> Result[string, io.Error] {
     return match own b.next(max) {
         Ok(piece) => Ok(piece)
         Err(e)    => Err(match e {

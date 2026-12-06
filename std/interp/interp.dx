@@ -18,13 +18,13 @@ import "math"
 /// Why there is no interpolant.
 pub enum Error {
     /// The xs and ys are of these lengths, not one.
-    Lengths(nx: size, ny: size)
+    Lengths(nx: int, ny: int)
     /// Fewer points than the interpolant needs, 2.
-    TooFew(n: size)
+    TooFew(n: int)
     /// xs[i] is not above xs[i - 1]: they are strictly increasing.
-    Unsorted(i: size)
+    Unsorted(i: int)
     /// xs[i] or ys[i] is NaN or infinite.
-    NotFinite(i: size)
+    NotFinite(i: int)
 }
 
 /// The error as a sentence.
@@ -44,7 +44,7 @@ pub struct Piecewise {
     x: List[f64]
     // Piece i's k + 1 coefficients at c[i (k + 1) ..].
     c: List[f64]
-    k: size
+    k: int
 }
 
 /// The breakpoints.
@@ -53,12 +53,12 @@ pub fn (p: Piecewise) breakpoints() -> borrow []f64 {
 }
 
 /// The degree of the pieces: 1 for linear, 3 for the cubics.
-pub fn (p: Piecewise) degree() -> size {
+pub fn (p: Piecewise) degree() -> int {
     return p.k
 }
 
 /// The coefficients of piece i, the highest power first.
-pub fn (p: Piecewise) coefficients(i: size) -> borrow []f64 {
+pub fn (p: Piecewise) coefficients(i: int) -> borrow []f64 {
     return p.c[(i * (p.k + 1))..((i + 1) * (p.k + 1))]
 }
 
@@ -87,7 +87,7 @@ pub fn (p: Piecewise) at_all(xs: []f64, out: mut []f64) {
 
 // SciPy's find_interval: i with x[i] <= v < x[i + 1], the last piece at
 // x[n - 1], and beyond the ends the end pieces; none for NaN.
-fn (p: Piecewise) interval(v: f64) -> size? {
+fn (p: Piecewise) interval(v: f64) -> int? {
     let n = p.x.len()
     let a = p.x[0]
     let b = p.x[n - 1]
@@ -97,8 +97,8 @@ fn (p: Piecewise) interval(v: f64) -> size? {
         return None
     }
     if v == b { return Some(n - 2) }
-    let mut low: size = 0
-    let mut high: size = n - 2
+    let mut low: int = 0
+    let mut high: int = n - 2
     while low < high {
         let mid = (low + high) / 2
         if v < p.x[mid] {
@@ -113,7 +113,7 @@ fn (p: Piecewise) interval(v: f64) -> size? {
     return Some(low)
 }
 
-fn (p: Piecewise) eval(v: f64, dx: size) -> f64 {
+fn (p: Piecewise) eval(v: f64, dx: int) -> f64 {
     match p.interval(v) {
         None    => return math.nan()
         Some(i) => return p.poly(i, v - p.x[i], dx as int)
@@ -123,13 +123,13 @@ fn (p: Piecewise) eval(v: f64, dx: size) -> f64 {
 // SciPy's evaluate_poly1: piece i's derivative of order dx at s, or
 // for dx -1 its antiderivative from 0, as the sum of the terms in
 // ascending powers, the power of s built by multiplying.
-fn (p: Piecewise) poly(i: size, s: f64, dx: int) -> f64 {
+fn (p: Piecewise) poly(i: int, s: f64, dx: int) -> f64 {
     let n = p.k + 1
     let base = i * n
     let mut res = 0.0
     let mut z = 1.0
     if dx < 0 {
-        for _ in 0..((-dx) as size) { z = z * s }
+        for _ in 0..((-dx) as int) { z = z * s }
     }
     for kpu in 0..n {
         let kp = kpu as int
@@ -219,7 +219,7 @@ pub fn (p: Piecewise) roots() -> List[f64] {
 }
 
 // The roots of piece i's derivative strictly inside (0, h), ascending.
-fn (p: Piecewise) turning(i: size, h: f64) -> List[f64] {
+fn (p: Piecewise) turning(i: int, h: f64) -> List[f64] {
     let mut out = List[f64]()
     if p.k < 2 { return out }
     let base = i * (p.k + 1)
@@ -251,7 +251,7 @@ fn (p: Piecewise) turning(i: size, h: f64) -> List[f64] {
 
 // Bisection on [lo, hi] of piece i, where f(lo), of sign flo, and f(hi)
 // differ in sign, until the bracket is two neighbours.
-fn (p: Piecewise) bisect(i: size, lo0: f64, hi0: f64, flo: f64) -> f64 {
+fn (p: Piecewise) bisect(i: int, lo0: f64, hi0: f64, flo: f64) -> f64 {
     let mut lo = lo0
     let mut hi = hi0
     let neg = flo < 0.0

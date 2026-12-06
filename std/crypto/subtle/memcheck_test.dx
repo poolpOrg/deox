@@ -13,7 +13,7 @@ import "internal/ct"
     assert(!equal(a, b) && equal(a, a), "equal answers, and the answer is public")
     ct.unpoison(a)
     ct.unpoison(b)
-    let mut table = List[Secret[u64]]()
+    let mut table = [Secret[u64]][]
     for r in 0..16 as u64 {
         for k in 0..3 as u64 { table.push(100 * r + k) }
     }

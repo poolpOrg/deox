@@ -8,11 +8,11 @@ import "time"
 // A Reader that hands out fixed pieces, so lines and bodies straddle reads.
 struct Fixed {
     data: string
-    pos: size
-    step: size
+    pos: int
+    step: int
 }
 
-fn (f: mut Fixed) read(max: size) -> Result[string, io.Error] {
+fn (f: mut Fixed) read(max: int) -> Result[string, io.Error] {
     if f.pos >= f.data.len() { return Ok("") }
     let mut n = if f.step < max { f.step } else { max }
     if f.pos + n > f.data.len() { n = f.data.len() - f.pos }
@@ -21,7 +21,7 @@ fn (f: mut Fixed) read(max: size) -> Result[string, io.Error] {
     return Ok(out)
 }
 
-fn fixed(data: string, step: size) -> io.BufReader[Fixed] {
+fn fixed(data: string, step: int) -> io.BufReader[Fixed] {
     return io.buffered(Fixed{ data: data.copy(), pos: 0, step: step })
 }
 
@@ -614,7 +614,7 @@ fn fetch_canned(c: Client, reply: string, hold: time.Duration) -> string {
 // A server that sends the start of a response and then holds the
 // connection without a word.
 fn stall(l: net.Listener) {
-    let mut held = List[net.Conn]()
+    let mut held = [net.Conn][]
     loop {
         let conn = l.accept() or return
         discard conn.write("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nsome of it")
@@ -667,7 +667,7 @@ fn answer(addr: string, text: string, wait: time.Duration) -> string {
     let mut drip = net.dial(addr)?
     drip.set_stop(time.after(wait))
     let request = "GET /drip HTTP/1.1\r\nHost: h\r\nX-A: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n\r\n"
-    let mut sent: size = 0
+    let mut sent: int = 0
     while sent < request.len() {
         match drip.write(request[sent..sent + 1]) {
             Ok(_)  => { }
@@ -695,7 +695,7 @@ fn answer(addr: string, text: string, wait: time.Duration) -> string {
     lazy.set_stop(time.after(wait))
     lazy.write("GET /big HTTP/1.1\r\nHost: h\r\n\r\n")?
     time.sleep(600 * time.millisecond)
-    let mut got: size = 0
+    let mut got: int = 0
     loop {
         let chunk = lazy.read(65536) or panic("the server kept the connection of a peer that would not read")
         if chunk.len() == 0 { break }
@@ -998,11 +998,11 @@ fn with_status(req: Request) -> Response {
 // answers from a script.
 struct Scripted {
     answer: string
-    pos: size
+    pos: int
     asked: string
 }
 
-fn (s: mut Scripted) read(max: size) -> Result[string, io.Error] {
+fn (s: mut Scripted) read(max: int) -> Result[string, io.Error] {
     if s.pos >= s.answer.len() { return Ok("") }
     let mut n = s.answer.len() - s.pos
     if n > max { n = max }

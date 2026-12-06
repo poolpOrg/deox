@@ -17,19 +17,19 @@ import "crypto/hmac"
 import "crypto/rand"
 
 // The length of the connection IDs this side issues.
-let local_cid_len: size = 8
+let local_cid_len: int = 8
 
 // The datagrams this side sends are at most this, and those that
 // carry an Initial at least: RFC 9000 §14's smallest maximum, with no
 // path MTU discovery yet.
-let datagram_size: size = 1200
+let datagram_size: int = 1200
 
 // What sealing adds to a payload.
-let seal_len: size = 16
+let seal_len: int = 16
 
 // How many ranges of received packet numbers a space remembers, and so
 // acknowledges at most.
-let kept_ranges: size = 32
+let kept_ranges: int = 32
 
 // How long an ack-eliciting packet may wait to be acknowledged, as
 // max_ack_delay says: the default of 25 ms.
@@ -48,7 +48,7 @@ struct Limits {
     stream_window: u64
     conn_window: u64
     /// Ranges an ACK frame may carry, past which PROTOCOL_VIOLATION.
-    max_ack_ranges: size
+    max_ack_ranges: int
     /// CRYPTO bytes held at a level ahead of what the handshake took,
     /// past which CRYPTO_BUFFER_EXCEEDED.
     max_crypto_buffer: u64
@@ -58,8 +58,8 @@ struct Limits {
     /// PATH_CHALLENGE frames, and frames that carry nothing (a STREAM
     /// or CRYPTO frame without data or FIN), a peer may send in a
     /// second, past which PROTOCOL_VIOLATION.
-    max_challenges: size
-    max_empty: size
+    max_challenges: int
+    max_empty: int
     /// The idle timeout announced, in milliseconds, 0 for none.
     idle_timeout: u64
     /// Packets sealed under one key phase before a key update, and
@@ -133,7 +133,7 @@ enum StreamError {
 struct Sent {
     pn: u64
     time: int
-    size: size
+    size: int
     frames: List[Frame]
     eliciting: bool
     phase: bool
@@ -159,7 +159,7 @@ struct Reasm {
 }
 
 fn reasm() -> Reasm {
-    return Reasm{ contig: 0, chunks: List[Chunk]() }
+    return Reasm{ contig: 0, chunks: [Chunk][] }
 }
 
 // Takes data at off, and returns what is now in order past contig.
@@ -170,14 +170,14 @@ fn (r: mut Reasm) insert(off: u64, data: string) -> string {
     let mut moved = true
     while moved {
         moved = false
-        let mut i: size = 0
+        let mut i: int = 0
         while i < r.chunks.len() {
             let c_off = r.chunks[i].off
             let c_end = c_off + r.chunks[i].data.len() as u64
             if c_end <= r.contig {
                 discard r.chunks.remove(i)
             } else if c_off <= r.contig {
-                let from = (r.contig - c_off) as size
+                let from = (r.contig - c_off) as int
                 out.push(r.chunks[i].data[from..])
                 r.contig = c_end
                 discard r.chunks.remove(i)
@@ -200,7 +200,7 @@ struct Space {
     received: List[Span]
     largest_recv_time: int
     ack_pending: bool
-    eliciting_unacked: size
+    eliciting_unacked: int
     ack_deadline: int?
     sent: List[Sent]
     loss_time: int?
@@ -215,8 +215,8 @@ struct Space {
 fn space() -> Space {
     return Space{
         read: None, write: None, discarded: false, next_pn: 0, largest_acked: None,
-        received: List[Span](), largest_recv_time: 0, ack_pending: false, eliciting_unacked: 0,
-        ack_deadline: None, sent: List[Sent](), loss_time: None, last_eliciting: None, resend: List[Frame](), ping: false,
+        received: [Span][], largest_recv_time: 0, ack_pending: false, eliciting_unacked: 0,
+        ack_deadline: None, sent: [Sent][], loss_time: None, last_eliciting: None, resend: [Frame][], ping: false,
         crypto_out: "", crypto_sent: 0, crypto_in: reasm(),
     }
 }
@@ -240,7 +240,7 @@ fn (s: Space) seen(pn: u64) -> bool {
 
 // Records pn as received, keeping the spans highest first and merged.
 fn (s: mut Space) record(pn: u64) {
-    let mut i: size = 0
+    let mut i: int = 0
     while i < s.received.len() && s.received[i].lo > pn + 1 { i += 1 }
     if i < s.received.len() && s.received[i].hi + 1 >= pn {
         // pn touches span i: from below its lo or above its hi.
@@ -264,7 +264,7 @@ fn (s: mut Space) record(pn: u64) {
 // The ACK frame of what the space received.
 fn (s: Space) ack_frame(now: int, exponent: u64) -> Frame {
     let first = s.received[0]
-    let mut ranges = List[AckRange]()
+    let mut ranges = [AckRange][]
     for i in 1..s.received.len() {
         let prev = s.received[i - 1]
         let cur = s.received[i]
@@ -287,7 +287,7 @@ struct StreamState {
     send_max: u64
     fin_queued: bool
     fin_sent: bool
-    unacked: size
+    unacked: int
     reset_sent: bool
     stopped: u64?
     // Receiving: what came in order and is not read, what the peer
@@ -310,9 +310,9 @@ struct StreamState {
 fn stream(id: u64, can_send: bool, can_recv: bool, send_max: u64, recv_max: u64) -> StreamState {
     return StreamState{
         id: id, can_send: can_send, can_recv: can_recv,
-        out: List[string](), out_len: 0, sent: 0, send_max: send_max, fin_queued: false, fin_sent: false,
+        out: [string][], out_len: 0, sent: 0, send_max: send_max, fin_queued: false, fin_sent: false,
         unacked: 0, reset_sent: false, stopped: None,
-        in_order: reasm(), ready: List[string](), ready_len: 0, read_off: 0, recv_max: recv_max, recv_highest: 0,
+        in_order: reasm(), ready: [string][], ready_len: 0, read_off: 0, recv_max: recv_max, recv_highest: 0,
         final_size: None, peer_reset: None, reset_seen: false, fin_seen: false, stop_sent: false, max_pending: false, signaled: false,
     }
 }
@@ -360,7 +360,7 @@ struct Machine {
     is_client: bool
     lim: Limits
     hs: Handshake
-    random: fn(size) -> string
+    random: fn(int) -> string
     state: State
     complete: bool
     confirmed: bool
@@ -435,29 +435,29 @@ struct Machine {
     paced_until: int
     in_flight: u64
     pto_count: u32
-    probes: size
+    probes: int
     peer_max_ack_delay: int
     first_sample_at: int
     stats: Stats
     // Floods: what came in the current second.
     flood_start: int
-    challenges: size
-    empties: size
+    challenges: int
+    empties: int
 }
 
-fn machine(is_client: bool, lim: Limits, hs: own Handshake, random: own fn(size) -> string, now: int) -> Machine {
-    let mut spaces = List[Space]()
-    for _ in 0..(3 as size) { spaces.push(space()) }
+fn machine(is_client: bool, lim: Limits, hs: own Handshake, random: own fn(int) -> string, now: int) -> Machine {
+    let mut spaces = [Space][]
+    for _ in 0..(3 as int) { spaces.push(space()) }
     return Machine{
         is_client: is_client, lim: lim.copy(), hs: hs, random: random, state: State.Handshaking,
         complete: false, confirmed: false, now: now, peer: "", spaces: spaces,
-        local_cids: List[Cid](), next_local_seq: 0, peer_cids: List[Cid](), retire_prior_to: 0,
+        local_cids: [Cid][], next_local_seq: 0, peer_cids: [Cid][], retire_prior_to: 0,
         dcid: "", odcid: "", peer_scid: "", started: false, retried: false, token: "", retry_scid: "", initial_dcid: "",
         validated: is_client, bytes_recv: 0, bytes_sent: 0, params_checked: false, peer_params: None, peer_ack_exponent: 3,
         send_max_data: 0, sent_data: 0, recv_max_data: lim.conn_window, recv_data: 0, consumed: 0, max_data_pending: false,
-        streams: Map[u64, StreamState](), opened_bidi: 0, opened_uni: 0, peer_max_bidi: 0, peer_max_uni: 0,
+        streams: [u64, StreamState]{}, opened_bidi: 0, opened_uni: 0, peer_max_bidi: 0, peer_max_uni: 0,
         allow_bidi: lim.max_streams_bidi, allow_uni: lim.max_streams_uni, peer_bidi: 0, peer_uni: 0,
-        max_streams_pending: false, blocked_pending: false, next_rr: 0, control: List[Frame](), events: List[ConnEvent](),
+        max_streams_pending: false, blocked_pending: false, next_rr: 0, control: [Frame][], events: [ConnEvent][],
         closure: None, close_send: false, close_deadline: 0,
         idle_timeout: (lim.idle_timeout * 1000000) as int, idle_deadline: 0, eliciting_since_recv: false,
         phase: false, read_prev: None, phase_sent: 0, phase_first_pn: 0, phase_acked: false, failures: 0,
@@ -486,7 +486,7 @@ fn local_params(lim: Limits, scid: string) -> Params {
 
 /// A client's end, which dials peer: its first Initial is ready to
 /// poll_send.
-fn client_machine(config: own ClientConfig, lim: Limits, random: own fn(size) -> string, peer: string, now: int) -> Machine! {
+fn client_machine(config: own ClientConfig, lim: Limits, random: own fn(int) -> string, peer: string, now: int) -> Machine! {
     let scid = random(local_cid_len)
     let odcid = random(8)
     let mut c = config
@@ -508,7 +508,7 @@ fn client_machine(config: own ClientConfig, lim: Limits, random: own fn(size) ->
 }
 
 /// A server's end, which waits for a client's first Initial.
-fn server_machine(config: own ServerConfig, lim: Limits, random: own fn(size) -> string, now: int) -> Machine! {
+fn server_machine(config: own ServerConfig, lim: Limits, random: own fn(int) -> string, now: int) -> Machine! {
     let hs = server_handshake(config)?
     let mut m = machine(false, lim, hs, random, now)
     m.idle_deadline = now + m.idle_timeout
@@ -542,7 +542,7 @@ fn (m: Machine) closing() -> bool {
 
 /// This side's connection IDs, which datagrams for it are sent to.
 fn (m: Machine) cids() -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     for c in m.local_cids { out.push(c.cid.copy()) }
     return out
 }
@@ -622,7 +622,7 @@ fn (m: Machine) wants_to_send() -> bool {
 
 // The probe timeout of a space, with its backoff (RFC 9002 §6.2.1):
 // 1-RTT's waits for the peer's max_ack_delay too.
-fn (m: Machine) pto(i: size) -> int {
+fn (m: Machine) pto(i: int) -> int {
     let mut d = m.rtt.pto()
     if i == 2 { d += m.peer_max_ack_delay }
     let shift = if m.pto_count > 16 { 16 } else { m.pto_count }
@@ -632,9 +632,9 @@ fn (m: Machine) pto(i: size) -> int {
 // When the loss detection timer fires and for which space (§6.2.1,
 // Appendix A.8): the earliest loss time, else the probe timeout of the
 // space whose last ack-eliciting packet is oldest.
-fn (m: Machine) loss_timer() -> (int, size)? {
-    let mut best: (int, size)? = None
-    for i in 0..(3 as size) {
+fn (m: Machine) loss_timer() -> (int, int)? {
+    let mut best: (int, int)? = None
+    for i in 0..(3 as int) {
         if m.spaces[i].discarded { continue }
         if let Some(t) = m.spaces[i].loss_time {
             let earlier = match best {
@@ -649,7 +649,7 @@ fn (m: Machine) loss_timer() -> (int, size)? {
         // A client keeps the handshake going until its address is
         // proved to the server (§6.2.2.1): the anti-deadlock timer.
         if m.is_client && !m.confirmed && m.started {
-            let i: size = if m.spaces[1].write.is_some() && !m.spaces[1].discarded { 1 } else { 0 }
+            let i: int = if m.spaces[1].write.is_some() && !m.spaces[1].discarded { 1 } else { 0 }
             if m.spaces[i].discarded { return None }
             let from = match m.spaces[i].last_eliciting {
                 Some(t) => t
@@ -659,7 +659,7 @@ fn (m: Machine) loss_timer() -> (int, size)? {
         }
         return None
     }
-    for i in 0..(3 as size) {
+    for i in 0..(3 as int) {
         if m.spaces[i].discarded { continue }
         // 1-RTT probes wait for the handshake to be confirmed.
         if i == 2 && !m.confirmed { continue }
@@ -676,7 +676,7 @@ fn (m: Machine) loss_timer() -> (int, size)? {
     return best
 }
 
-fn (m: Machine) space_has_eliciting(i: size) -> bool {
+fn (m: Machine) space_has_eliciting(i: int) -> bool {
     for p in m.spaces[i].sent {
         if p.eliciting { return true }
     }
@@ -684,7 +684,7 @@ fn (m: Machine) space_has_eliciting(i: size) -> bool {
 }
 
 fn (m: Machine) has_eliciting_in_flight() -> bool {
-    for i in 0..(3 as size) {
+    for i in 0..(3 as int) {
         if !m.spaces[i].discarded && m.space_has_eliciting(i) { return true }
     }
     return false
@@ -720,7 +720,7 @@ fn (m: mut Machine) on_timeout(now: int) {
     m.stats.ptos += 1
     m.pto_count += 1
     m.probes = 2
-    let mut again = List[Frame]()
+    let mut again = [Frame][]
     for p in m.spaces[i].sent {
         if !p.eliciting { continue }
         for f in p.frames { again.push(f.copy()) }
@@ -736,7 +736,7 @@ fn (m: mut Machine) on_timeout(now: int) {
 
 // A frame of a packet that is still in flight, sent again as a probe:
 // unlike requeue, its own packet keeps its count.
-fn (m: mut Machine) probe_copy(i: size, f: Frame) {
+fn (m: mut Machine) probe_copy(i: int, f: Frame) {
     match f {
         Padding(_)          => { }
         Ping                => { }
@@ -753,7 +753,7 @@ fn (m: mut Machine) probe_copy(i: size, f: Frame) {
 // The packets of a space acknowledged packets after, or too long
 // before, one that was: lost (RFC 9002 §6.1), what they carried queued
 // again and the window told.
-fn (m: mut Machine) detect_lost(i: size) {
+fn (m: mut Machine) detect_lost(i: int) {
     m.spaces[i].loss_time = None
     let largest = match m.spaces[i].largest_acked {
         Some(l) => l
@@ -761,8 +761,8 @@ fn (m: mut Machine) detect_lost(i: size) {
     }
     let delay = m.rtt.loss_delay()
     let lost_before = m.now - delay
-    let mut kept = List[Sent]()
-    let mut lost = List[Sent]()
+    let mut kept = [Sent][]
+    let mut lost = [Sent][]
     let mut loss_time: int? = None
     for p in m.spaces[i].sent {
         if p.pn > largest {
@@ -809,7 +809,7 @@ fn (m: Machine) persistent_duration() -> int {
 
 // A frame of a packet given up on, to go again if it still means
 // something.
-fn (m: mut Machine) requeue(i: size, f: Frame) {
+fn (m: mut Machine) requeue(i: int, f: Frame) {
     match f {
         Padding(_)            => { }
         Ping                  => { }
@@ -848,7 +848,7 @@ fn (m: mut Machine) feed(datagram: string, from: string, now: int) {
     }
     m.bytes_recv += datagram.len() as u64
     m.stats.received += 1
-    let mut at: size = 0
+    let mut at: int = 0
     while at < datagram.len() && !m.closing() {
         let h = match parse_header(datagram, at, local_cid_len) {
             Ok(h)  => h
@@ -862,7 +862,7 @@ fn (m: mut Machine) feed(datagram: string, from: string, now: int) {
 
 // One packet of a datagram; false to drop the rest of the datagram.
 fn (m: mut Machine) packet(datagram: string, h: Header, from: string) -> bool {
-    let i: size = match h.kind {
+    let i: int = match h.kind {
         Initial            => 0
         Handshake          => 1
         OneRtt             => 2
@@ -974,7 +974,7 @@ fn (m: mut Machine) on_retry(datagram: string, h: Header) {
     let (client, server) = initial_keys(h.scid)
     m.spaces[0].write = Some(client)
     m.spaces[0].read = Some(server)
-    let mut again = List[Frame]()
+    let mut again = [Frame][]
     for p in m.spaces[0].sent {
         m.in_flight -= p.size as u64
         for f in p.frames { again.push(f.copy()) }
@@ -1092,7 +1092,7 @@ fn (m: Machine) is_stateless_reset(datagram: string) -> bool {
 }
 
 // Which frames a packet type may carry (§12.4, Table 3).
-fn allowed(i: size, f: Frame) -> bool {
+fn allowed(i: int, f: Frame) -> bool {
     if i == 2 { return true }
     return match f {
         Padding(_)               => true
@@ -1104,7 +1104,7 @@ fn allowed(i: size, f: Frame) -> bool {
     }
 }
 
-fn (m: mut Machine) frame(i: size, f: Frame) -> ()! {
+fn (m: mut Machine) frame(i: int, f: Frame) -> ()! {
     if !allowed(i, f) { return Err(fail(protocol_violation, f.kind(), f"a frame of type 0x{f.kind():x} in a packet of the {space_name(i)} space")) }
     match f {
         Padding(_)                  => { }
@@ -1152,7 +1152,7 @@ fn (m: mut Machine) frame(i: size, f: Frame) -> ()! {
     return Ok(())
 }
 
-fn space_name(i: size) -> string {
+fn space_name(i: int) -> string {
     return if i == 0 { "Initial" } else if i == 1 { "Handshake" } else { "1-RTT" }
 }
 
@@ -1173,7 +1173,7 @@ fn (m: mut Machine) empty_frame(kind: u64) -> ()! {
 }
 
 // Keys of a level are no longer used (RFC 9001 §4.9).
-fn (m: mut Machine) drop_keys(i: size) {
+fn (m: mut Machine) drop_keys(i: int) {
     if m.spaces[i].discarded { return }
     m.spaces[i].discarded = true
     m.spaces[i].read = None
@@ -1191,10 +1191,10 @@ fn (m: mut Machine) drop_keys(i: size) {
     m.spaces[i].ping = false
 }
 
-fn (m: mut Machine) on_ack(i: size, largest: u64, delay: u64, first: u64, ranges: List[AckRange]) -> ()! {
+fn (m: mut Machine) on_ack(i: int, largest: u64, delay: u64, first: u64, ranges: List[AckRange]) -> ()! {
     if largest >= m.spaces[i].next_pn { return Err(fail(protocol_violation, 0x02, f"an ACK of packet {largest}, which was not sent")) }
     if ranges.len() > m.lim.max_ack_ranges { return Err(fail(protocol_violation, 0x02, f"an ACK of {ranges.len() + 1} ranges, past {m.lim.max_ack_ranges + 1}")) }
-    let mut spans = List[Span]()
+    let mut spans = [Span][]
     spans.push(Span{ lo: largest - first, hi: largest })
     let mut lo = largest - first
     for r in ranges {
@@ -1207,8 +1207,8 @@ fn (m: mut Machine) on_ack(i: size, largest: u64, delay: u64, first: u64, ranges
         None    => true
     }
     if raise { m.spaces[i].largest_acked = Some(largest) }
-    let mut kept = List[Sent]()
-    let mut acked = List[Sent]()
+    let mut kept = [Sent][]
+    let mut acked = [Sent][]
     for p in m.spaces[i].sent {
         let mut hit = false
         for s in spans {
@@ -1252,7 +1252,7 @@ fn (m: mut Machine) on_ack(i: size, largest: u64, delay: u64, first: u64, ranges
     return Ok(())
 }
 
-fn (m: mut Machine) on_crypto(i: size, off: u64, data: string) -> ()! {
+fn (m: mut Machine) on_crypto(i: int, off: u64, data: string) -> ()! {
     if data.len() == 0 { return m.empty_frame(0x06) }
     if m.spaces[i].discarded { return Ok(()) }
     if off + data.len() as u64 > m.spaces[i].crypto_in.contig + m.lim.max_crypto_buffer {
@@ -1363,7 +1363,7 @@ fn (m: mut Machine) on_new_cid(seq: u64, retire: u64, cid: string, token: string
     m.peer_cids.push(Cid{ seq: seq, cid: cid.copy(), token: token.copy() })
     if retire > m.retire_prior_to {
         m.retire_prior_to = retire
-        let mut kept = List[Cid]()
+        let mut kept = [Cid][]
         for c in m.peer_cids {
             if c.seq < retire { m.control.push(Frame.RetireConnectionId(seq: c.seq)) } else { kept.push(c.copy()) }
         }
@@ -1380,7 +1380,7 @@ fn (m: mut Machine) on_new_cid(seq: u64, retire: u64, cid: string, token: string
 
 fn (m: mut Machine) on_retire_cid(seq: u64) -> ()! {
     if seq >= m.next_local_seq { return Err(fail(protocol_violation, 0x19, f"a retirement of connection ID {seq}, which was not issued")) }
-    let mut kept = List[Cid]()
+    let mut kept = [Cid][]
     for c in m.local_cids {
         if c.seq != seq { kept.push(c.copy()) }
     }
@@ -1638,7 +1638,7 @@ fn (m: mut Machine) release(id: u64) {
 
 /// Up to max bytes of a stream, in order: Some("") at its end, None
 /// while nothing is there yet.
-fn (m: mut Machine) read(id: u64, max: size) -> Result[string?, StreamError] {
+fn (m: mut Machine) read(id: u64, max: int) -> Result[string?, StreamError] {
     if !m.streams.contains(id) || !m.streams[id].can_recv || m.streams[id].stop_sent { return Err(StreamError.NoStream) }
     if let Some(code) = m.streams[id].peer_reset {
         m.streams[id].reset_seen = true
@@ -1656,7 +1656,7 @@ fn (m: mut Machine) read(id: u64, max: size) -> Result[string?, StreamError] {
         return Ok(None)
     }
     let mut out = ""
-    let mut n: size = 0
+    let mut n: int = 0
     while n < max && m.streams[id].ready.len() > 0 {
         let piece = m.streams[id].ready.remove(0)
         let take = if piece.len() > max - n { max - n } else { piece.len() }
@@ -1707,7 +1707,7 @@ fn (m: mut Machine) poll_send(now: int) -> (string, string)? {
         // (§8.1).
         let allowed = 3 * m.bytes_recv
         if m.bytes_sent >= allowed { return None }
-        if allowed - m.bytes_sent < budget as u64 { budget = (allowed - m.bytes_sent) as size }
+        if allowed - m.bytes_sent < budget as u64 { budget = (allowed - m.bytes_sent) as int }
     }
     let closing = m.state == State.Closing
     if closing && !m.close_send { return None }
@@ -1726,9 +1726,9 @@ fn (m: mut Machine) poll_send(now: int) -> (string, string)? {
         }
     }
     // What each space has to send, then the packets sealed.
-    let mut plans = List[(size, List[Frame], bool)]()
-    let mut used: size = 0
-    for i in 0..(3 as size) {
+    let mut plans = [(int, List[Frame], bool)][]
+    let mut used: int = 0
+    for i in 0..(3 as int) {
         if m.spaces[i].discarded || !m.spaces[i].write.is_some() { continue }
         let overhead = m.header_len(i) + seal_len
         if used + overhead + 8 > budget { break }
@@ -1765,7 +1765,7 @@ fn (m: mut Machine) poll_send(now: int) -> (string, string)? {
     return Some((out, m.peer.copy()))
 }
 
-fn frame_len(f: Frame) -> size {
+fn frame_len(f: Frame) -> int {
     let mut sb = ""
     f.encode(&sb)
     return sb.len()
@@ -1773,7 +1773,7 @@ fn frame_len(f: Frame) -> size {
 
 // The length of the next packet's header in a space, its packet number
 // included.
-fn (m: Machine) header_len(i: size) -> size {
+fn (m: Machine) header_len(i: int) -> int {
     let n = pn_len(m.spaces[i].next_pn, m.spaces[i].largest_acked)
     if i == 2 { return 1 + m.dcid.len() + n }
     let scid = m.local_cids[0].cid.len()
@@ -1781,8 +1781,8 @@ fn (m: Machine) header_len(i: size) -> size {
     return 1 + 4 + 1 + m.dcid.len() + 1 + scid + token + 2 + n
 }
 
-fn (m: Machine) close_frames(i: size) -> List[Frame] {
-    let mut out = List[Frame]()
+fn (m: Machine) close_frames(i: int) -> List[Frame] {
+    let mut out = [Frame][]
     match m.closure {
         Some(c) => match c {
             Local(code, ft, reason, app) => {
@@ -1804,8 +1804,8 @@ fn (m: Machine) close_frames(i: size) -> List[Frame] {
 }
 
 // The frames of the next packet of a space, in room bytes.
-fn (m: mut Machine) gather(i: size, room: size, data_ok: bool) -> List[Frame] {
-    let mut out = List[Frame]()
+fn (m: mut Machine) gather(i: int, room: int, data_ok: bool) -> List[Frame] {
+    let mut out = [Frame][]
     let mut left = room
     let mut eliciting = false
     // Acknowledgements: at once at the handshake's levels, and in 1-RTT
@@ -1863,7 +1863,7 @@ fn (m: mut Machine) gather(i: size, room: size, data_ok: bool) -> List[Frame] {
     }
     // A payload long enough to sample (RFC 9001 §5.4.2).
     if out.len() > 0 {
-        let mut payload: size = 0
+        let mut payload: int = 0
         for f in out { payload += frame_len(f) }
         let n = pn_len(m.spaces[i].next_pn, m.spaces[i].largest_acked)
         if payload + n < 4 { out.push(Frame.Padding(n: 4 - n - payload)) }
@@ -1871,7 +1871,7 @@ fn (m: mut Machine) gather(i: size, room: size, data_ok: bool) -> List[Frame] {
     return out
 }
 
-fn (m: mut Machine) gather_control(out: mut List[Frame], left: mut size) {
+fn (m: mut Machine) gather_control(out: mut List[Frame], left: mut int) {
     if m.max_data_pending {
         m.control.push(Frame.MaxData(max: m.recv_max_data))
         m.max_data_pending = false
@@ -1902,12 +1902,12 @@ fn (m: mut Machine) gather_control(out: mut List[Frame], left: mut size) {
 }
 
 // STREAM frames, the streams taken in turn, as the windows allow.
-fn (m: mut Machine) gather_streams(out: mut List[Frame], left: mut size) {
+fn (m: mut Machine) gather_streams(out: mut List[Frame], left: mut int) {
     let mut ids = m.streams.keys()
     ids.sort(fn(a: u64, b: u64) -> bool { return a < b })
     let n = ids.len()
     if n == 0 { return }
-    let mut start: size = 0
+    let mut start: int = 0
     while start < n && ids[start] < m.next_rr { start += 1 }
     for k in 0..n {
         if left < 32 { return }
@@ -1928,7 +1928,7 @@ fn (m: mut Machine) gather_streams(out: mut List[Frame], left: mut size) {
         let mut data = ""
         while (data.len() as u64) < take {
             let piece = m.streams[id].out.remove(0)
-            let want = (take - data.len() as u64) as size
+            let want = (take - data.len() as u64) as int
             if piece.len() > want {
                 data.push(piece[..want])
                 m.streams[id].out.insert(0, piece[want..].copy())
@@ -1951,7 +1951,7 @@ fn (m: mut Machine) gather_streams(out: mut List[Frame], left: mut size) {
 
 // The packet of a space with frames, sealed, and recorded until it is
 // acknowledged.
-fn (m: mut Machine) seal(i: size, frames: List[Frame], eliciting: bool) -> string {
+fn (m: mut Machine) seal(i: int, frames: List[Frame], eliciting: bool) -> string {
     let pn = m.spaces[i].next_pn
     m.spaces[i].next_pn += 1
     let n = pn_len(pn, m.spaces[i].largest_acked)
@@ -1984,7 +1984,7 @@ fn (m: mut Machine) seal(i: size, frames: List[Frame], eliciting: bool) -> strin
 
 /// A stateless reset (§10.3) of n bytes, at least 21, ending in token:
 /// what a server sends for a connection it no longer has.
-fn stateless_reset(token: string, n: size, random: fn(size) -> string) -> string {
+fn stateless_reset(token: string, n: int, random: fn(int) -> string) -> string {
     if n < 21 || token.len() != 16 { panic("quic: a stateless reset is 21 bytes at least, with a token of 16") }
     let r = random(n - 16)
     let mut sb = ""
@@ -2001,6 +2001,6 @@ fn (m: Machine) reset_token() -> string {
 }
 
 /// The default source of randomness, the system's.
-fn system_random(n: size) -> string {
+fn system_random(n: int) -> string {
     return rand.bytes(n)
 }

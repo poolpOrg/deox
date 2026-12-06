@@ -241,7 +241,7 @@ struct Walked {
 fn walked(weekend: []int) -> Walked {
     let first = day("2024-01-01")
     let last = day("2029-12-31")
-    let mut hs = List[time.Day]()
+    let mut hs = [time.Day][]
     for y in 2024..2030 {
         for (m, d) in [
             (1, 1),
@@ -259,8 +259,8 @@ fn walked(weekend: []int) -> Walked {
         }
     }
     let cal = calendar("W", weekend, hs, first, last) or panic("made")
-    let mut before = List[size]()
-    let mut open = List[time.Day]()
+    let mut before = [size][]
+    let mut open = [time.Day][]
     let mut d = first
     while d <= last {
         before.push(open.len())
@@ -275,7 +275,7 @@ fn walked(weekend: []int) -> Walked {
     // Saturday and Sunday, and all but Monday and Friday, as bits of
     // the weekdays.
     for mask in [65, 93] {
-        let mut weekend = List[int]()
+        let mut weekend = [int][]
         for b in 0..7 {
             if mask & (1 << b) != 0 { weekend.push(b) }
         }
@@ -302,14 +302,14 @@ fn walked(weekend: []int) -> Walked {
 }
 
 @test fn arithmetic_against_numpy() {
-    let mut cals = Map[string, Calendar]()
+    let mut cals = [string, Calendar]{}
     for text in [target_vectors_text.copy(), drawn_vectors_text.copy()] {
         let c = parse(text) or panic("the vectors' calendar")
         cals.insert(c.name(), c)
     }
     let mut cases = 0
     for line in strings.lines(busday_vectors) {
-        let mut f = List[string]()
+        let mut f = [string][]
         for w in strings.fields(line) { f.push(w.copy()) }
         if f.len() != 5 { continue }
         let c = cals[f[1]]

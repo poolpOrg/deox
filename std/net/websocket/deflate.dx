@@ -13,7 +13,7 @@ let extension_name = "permessage-deflate"
 let flush_tail = "\x00\x00\xff\xff"
 
 // The window of DEFLATE: how far back a match may reach.
-let window: size = 32768
+let window: int = 32768
 
 // What the two sides agreed on.
 struct Agreed {
@@ -33,13 +33,13 @@ struct Extension {
 // The extensions a header's values list, in order; None when they
 // cannot be read as a list of extensions.
 fn parse_extensions(values: List[string]) -> List[Extension]? {
-    let mut out = List[Extension]()
+    let mut out = [Extension][]
     for value in values {
         for item in strings.split(value, ",") {
             let parts = strings.split(item, ";")
             let name = strings.to_lower(strings.trim(parts.get(0) or "", " \t"))
             if !is_token(name) { return None }
-            let mut params = List[(string, string)]()
+            let mut params = [(string, string)][]
             for i in 1..parts.len() {
                 let p = strings.trim(parts.get(i) or "", " \t")
                 let mut key = p.copy()
@@ -91,7 +91,7 @@ fn window_bits(v: string) -> int? {
 // needs no limit, since this side reads any.
 fn accept_offer(offer: Extension, no_takeover: bool) -> Agreed? {
     let mut agreed = Agreed{ server_no_takeover: no_takeover, client_no_takeover: no_takeover }
-    let mut seen = List[string]()
+    let mut seen = [string][]
     for (key, val) in offer.params {
         if seen.contains(key) { return None }
         seen.push(key.copy())
@@ -131,7 +131,7 @@ fn offer_header(no_takeover: bool) -> string {
 // wrong with the answer.
 fn check_answer(answer: Extension, asked_no_takeover: bool) -> Result[Agreed, string] {
     let mut agreed = Agreed{ server_no_takeover: false, client_no_takeover: false }
-    let mut seen = List[string]()
+    let mut seen = [string][]
     for (key, val) in answer.params {
         if seen.contains(key) { return Err(f"extension parameter {key} twice") }
         seen.push(key.copy())
@@ -199,7 +199,7 @@ fn unpacker(takeover: bool) -> Unpacker {
 // The message that data is the compressed form of, or what is wrong:
 // TooLarge when it would be longer than max, which is found out
 // without producing more than max bytes and a few.
-fn (u: mut Unpacker) message(data: string, max: size) -> string! {
+fn (u: mut Unpacker) message(data: string, max: int) -> string! {
     let mut out = ""
     out.push(u.tail)
     let base = out.len()

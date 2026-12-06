@@ -39,7 +39,7 @@ fn main() {
     print(f"{hash.of(Key.Nothing):016x}")
     print(f"{hash.of(1 as u128 << 100):016x}")
 
-    let mut m = Map[string, int]()
+    let mut m = [string, int]{}
     for i in 0..40 { m.insert(f"k{i}", i) }
     let mut order = ""
     for (k, _) in m {

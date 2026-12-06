@@ -76,7 +76,7 @@ fn kind(e: Error) -> string {
     assert(text_of(c.read()?) == "T:κόσμε \u{1F600}", "text past ASCII")
     // Sizes around the three forms of a length.
     for n in [125, 126, 127, 65535, 65536, 300000] {
-        let data = strings.repeat("a", n as size)
+        let data = strings.repeat("a", n as int)
         c.write(Binary(data: data.copy()))?
         match c.read()? {
             Binary(b) => assert(b == data, f"{n} bytes came back as {b.len()}")
@@ -328,9 +328,9 @@ fn send_numbers(tx: own Sender, who: int, n: int, wg: own sync.WaitGroup) {
         let parts = strings.split_n(m, ":", 3)
         let who = strings.parse_int(parts.get(0) or "") or panic("who")
         let i = strings.parse_int(parts.get(1) or "") or panic("which")
-        assert(i == next[who as size], f"sender {who}: message {i} when {next[who as size]} was due")
+        assert(i == next[who as int], f"sender {who}: message {i} when {next[who as int]} was due")
         assert((parts.get(2) or "") == strings.repeat("p", 2000), "a message cut by another")
-        next[who as size] += 1
+        next[who as int] += 1
     }
     wg.wait()
     // A read that is stopped loses nothing.
@@ -369,10 +369,10 @@ fn upgrade_request(extra: string) -> http.Request {
 
 struct Fixed {
     data: string
-    pos: size
+    pos: int
 }
 
-fn (f: mut Fixed) read(max: size) -> Result[string, io.Error] {
+fn (f: mut Fixed) read(max: int) -> Result[string, io.Error] {
     let n = if f.data.len() - f.pos < max { f.data.len() - f.pos } else { max }
     let out = f.data[f.pos..f.pos + n].copy()
     f.pos += n

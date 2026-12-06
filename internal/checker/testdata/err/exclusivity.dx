@@ -5,23 +5,23 @@ fn grow(buf: mut string, extra: string) { buf.push(extra) }
 fn main() {
     let mut s = "hello"
     let b = s[..1]
-    s = "world"                                     // ERROR "cannot assign to s while b borrows"
-    let n = takes(s)                                // ERROR "cannot move s while b borrows"
+    s = "world"
+    let n = takes(s)
     print(b)
 
-    let mut xs = List[string]()
+    let mut xs = [string][]
     xs.push("a")
     let first = xs.get(0)
-    xs.push("b")                                    // ERROR "cannot call push on xs while first borrows"
+    xs.push("b")
     match first {
         Some(x) => print(x)
         None    => print("none")
     }
 
-    let mut items = List[string]()
+    let mut items = [string][]
     items.push("q")
     for item in items {
-        items.push(item.copy())                     // ERROR "while item borrows"
+        items.push(item.copy())
     }
 
     let mut opt = Some("v")

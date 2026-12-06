@@ -56,7 +56,7 @@ fn excluded() -> Map[string, string] {
 // The JSON values of a stream of them, one after another.
 fn json_stream(text: string) -> Result[List[json.Value], json.Error] {
     let mut out = List[json.Value]()
-    let mut i: size = 0
+    let mut i: int = 0
     while i < text.len() {
         while i < text.len() && (text[i] == ' ' || text[i] == '\n' || text[i] == '\r' || text[i] == '\t') { i += 1 }
         if i >= text.len() { break }

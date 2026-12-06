@@ -43,6 +43,6 @@ pub struct Regs[T] {
 /// The registers of the device T at addr: the claim that a device of
 /// that shape is mapped there, made once and inside unsafe, after
 /// which every access through them is safe.
-pub fn at[T](addr: size) -> Regs[T] {
+pub fn at[T](addr: int) -> Regs[T] {
     return Regs[T]{ base: ffi.ptr_at[u8](addr) }
 }

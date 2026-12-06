@@ -38,31 +38,31 @@ fn either(cats: List[Cat], n: int) -> string {
 fn main() {
     let c = Cat{ name: "tim" }
     print(keep(c))
-    print(show(c))                       // ERROR "c was moved"
+    print(show(c))
     let d = Cat{ name: "tom" }
     let n: Named = d
-    print(d.name)                        // ERROR "d was moved"
+    print(d.name)
     print(n.title())
     let e = Cat{ name: "tam" }
     let o: Option[Named] = Some(e)
-    print(e.name)                        // ERROR "e was moved"
+    print(e.name)
     let mut f = Cat{ name: "tum" }
     twice(&f)                            // ERROR "cannot pass &f of type Cat as mut Counter"
     let g = Cat{ name: "tem" }
     let xs: [1]Named = [g]
-    print(show(g))                       // ERROR "g was moved"
+    print(show(g))
     print(show(xs[0]))
     let h = Cat{ name: "tym" }
     let s = Slot.Full(h)
-    print(h.name)                        // ERROR "h was moved"
+    print(h.name)
     let i = Cat{ name: "tom" }
     let t: (Named, int) = (i, 1)
-    print(i.name)                        // ERROR "i was moved"
+    print(i.name)
     let mut v: Named = Cat{ name: "tem" }
     let j = Cat{ name: "tim" }
     v = j
-    print(j.name)                        // ERROR "j was moved"
-    let mut cats = List[Cat]()
+    print(j.name)
+    let mut cats = [Cat][]
     cats.push(Cat{ name: "tum" })
     let k: Named = cats[0]               // ERROR "cannot use a borrowed Cat as the value of this let"
     let m: Named = if cats.len() > 1 { same(v) } else { Cat{ name: "new" } }  // ERROR "one branch yields a borrow and another a new value"

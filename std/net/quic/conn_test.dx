@@ -14,7 +14,7 @@ struct Pair {
     now: int
     // Datagrams from the server dropped before they reach the client:
     // the first drop_server of them.
-    drop_server: size
+    drop_server: int
 }
 
 fn pair_with(cl: Limits, sl: Limits) -> Pair {
@@ -24,7 +24,7 @@ fn pair_with(cl: Limits, sl: Limits) -> Pair {
     let mut config = client_config("www.example.test", h3(), params())
     config.roots = roots
     let c = client_machine(config, cl, system_random, "server:443", 0) or panic("the client")
-    let mut chain = List[x509.Certificate]()
+    let mut chain = [x509.Certificate][]
     chain.push(p.leaf.copy())
     let sc = ServerConfig{ chain: chain, key: p.key.clone(), alpn: h3(), params: params() }
     let s = server_machine(sc, sl, system_random, 0) or panic("the server")
@@ -88,7 +88,7 @@ fn connected_with(cl: Limits, sl: Limits) -> Pair {
 }
 
 fn events(m: mut Machine) -> List[ConnEvent] {
-    let mut out = List[ConnEvent]()
+    let mut out = [ConnEvent][]
     while let Some(e) = m.poll_event() { out.push(e) }
     return out
 }
@@ -111,7 +111,7 @@ fn events(m: mut Machine) -> List[ConnEvent] {
 }
 
 // A pattern for stream id, n bytes of it.
-fn pattern(id: u64, n: size, from_server: bool) -> string {
+fn pattern(id: u64, n: int, from_server: bool) -> string {
     let mut sb = ""
     let salt: u64 = if from_server { 0x5a } else { 0x33 }
     for i in 0..n { sb.push_byte(u8.truncate((i as u64 * 7 + id * 13 + salt) % 251)) }
@@ -136,19 +136,19 @@ fn read_all(m: mut Machine, id: u64, into: mut string) -> bool {
 
 // Opens n streams from the client, writes size bytes on each and has
 // the server answer with size bytes of its own, then checks both.
-fn transfer(p: mut Pair, n: size, size: size) {
-    let mut ids = List[u64]()
+fn transfer(p: mut Pair, n: int, size: int) {
+    let mut ids = [u64][]
     for _ in 0..n {
         let id = p.c.open_stream(true) or panic("a stream")
         p.c.write(id, pattern(id, size, false)) or panic("written")
         p.c.close_write(id) or panic("closed")
         ids.push(id)
     }
-    let mut at_server = Map[u64, string]()
-    let mut at_client = Map[u64, string]()
-    let mut server_done = Set[u64]()
-    let mut client_done = Set[u64]()
-    let mut answered = Set[u64]()
+    let mut at_server = [u64, string]{}
+    let mut at_client = [u64, string]{}
+    let mut server_done = [u64]{}
+    let mut client_done = [u64]{}
+    let mut answered = [u64]{}
     let mut steps = 0
     while (client_done.len() < n || server_done.len() < n) && steps < 100000 {
         steps += 1
@@ -209,7 +209,7 @@ fn (p: mut Pair) tick() {
 
 // The last acknowledgements and what they free, past the ack delay.
 fn (p: mut Pair) settle() {
-    for _ in 0..(4 as size) {
+    for _ in 0..(4 as int) {
         p.exchange()
         p.now += 2 * ack_delay
         p.c.on_timeout(p.now)
@@ -265,7 +265,7 @@ fn (p: mut Pair) settle() {
     transfer(&p, 3, 1000)
     // Three more, as the server's MAX_STREAMS allows.
     transfer(&p, 3, 1000)
-    for _ in 0..(3 as size) { discard p.c.open_stream(true) or panic("one of three") }
+    for _ in 0..(3 as int) { discard p.c.open_stream(true) or panic("one of three") }
     match p.c.open_stream(true) {
         Ok(_)  => assert(false, "a fourth stream")
         Err(e) => assert(e == StreamError.Blocked, "Blocked")
@@ -384,13 +384,13 @@ fn forged(from: mut Machine, frames: List[Frame]) -> string {
 }
 
 fn one(f: own Frame) -> List[Frame] {
-    let mut l = List[Frame]()
+    let mut l = [Frame][]
     l.push(f)
     return l
 }
 
-fn many(f: Frame, n: size) -> List[Frame] {
-    let mut l = List[Frame]()
+fn many(f: Frame, n: int) -> List[Frame] {
+    let mut l = [Frame][]
     for _ in 0..n { l.push(f.copy()) }
     return l
 }
@@ -427,13 +427,13 @@ fn closes(sl: Limits, frames: List[Frame], code: u64, what: string) {
     closes(sl2, one(Frame.Stream(id: 0, offset: 1000, data: "x", fin: false)), flow_control_error, "past a stream's window")
     let mut sl3 = limits()
     sl3.conn_window = 1000
-    let mut two = List[Frame]()
+    let mut two = [Frame][]
     two.push(Frame.Stream(id: 0, offset: 0, data: pattern(0, 600, false), fin: false))
     two.push(Frame.Stream(id: 4, offset: 0, data: pattern(4, 600, false), fin: false))
     closes(sl3, two, flow_control_error, "past the connection's window")
     let mut sl4 = limits()
     sl4.active_cid_limit = 2
-    let mut cids = List[Frame]()
+    let mut cids = [Frame][]
     for i in 1..(3 as u64) { cids.push(Frame.NewConnectionId(seq: 10 + i, retire_prior_to: 0, cid: system_random(8), reset_token: system_random(16))) }
     closes(sl4, cids, connection_id_limit_error, "more connection IDs than active_connection_id_limit")
     closes(limits(), many(Frame.PathChallenge(data: "12345678"), 17), protocol_violation, "a flood of PATH_CHALLENGE")
@@ -447,8 +447,8 @@ fn closes(sl: Limits, frames: List[Frame], code: u64, what: string) {
     transfer(&p, 2, 20000)
     let largest = p.s.spaces[2].next_pn - 1
     assert(largest >= 6, f"the server sent {largest + 1} packets")
-    let mut ranges = List[AckRange]()
-    for _ in 0..(3 as size) { ranges.push(AckRange{ gap: 0, len: 0 }) }
+    let mut ranges = [AckRange][]
+    for _ in 0..(3 as int) { ranges.push(AckRange{ gap: 0, len: 0 }) }
     let d = forged(&p.c, one(Frame.Ack(largest: largest, delay: 0, first_range: 0, ranges: ranges, ecn: Option[Ecn].None)))
     p.s.feed(d, "client:5000", p.now)
     match p.s.closure() {
@@ -465,8 +465,8 @@ fn closes(sl: Limits, frames: List[Frame], code: u64, what: string) {
     closes(limits(), one(Frame.Stream(id: 1, offset: 0, data: "x", fin: false)), stream_state_error, "a server stream it never opened")
     closes(limits(), one(Frame.HandshakeDone), protocol_violation, "HANDSHAKE_DONE from a client")
     closes(limits(), one(Frame.NewToken(token: "t")), protocol_violation, "NEW_TOKEN from a client")
-    closes(limits(), one(Frame.Ack(largest: 100000, delay: 0, first_range: 0, ranges: List[AckRange](), ecn: Option[Ecn].None)), protocol_violation, "an ACK of a packet never sent")
-    let mut fin = List[Frame]()
+    closes(limits(), one(Frame.Ack(largest: 100000, delay: 0, first_range: 0, ranges: [AckRange][], ecn: Option[Ecn].None)), protocol_violation, "an ACK of a packet never sent")
+    let mut fin = [Frame][]
     fin.push(Frame.Stream(id: 0, offset: 0, data: "abc", fin: true))
     fin.push(Frame.Stream(id: 0, offset: 3, data: "d", fin: false))
     closes(limits(), fin, final_size_error, "data past the final size")
@@ -499,7 +499,7 @@ fn closes(sl: Limits, frames: List[Frame], code: u64, what: string) {
     sl.integrity_limit = 3
     let mut p = connected_with(limits(), sl)
     let cid = p.s.local_cids[0].cid.copy()
-    for _ in 0..(3 as size) {
+    for _ in 0..(3 as int) {
         let mut sb = ""
         sb.push_byte(0x40)
         sb.push(cid)

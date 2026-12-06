@@ -8,7 +8,7 @@ import "math/rational"
 /// its factors of degree one over the rationals. A zero f panics.
 pub fn rational_roots(f: Poly[rational.Rational]) -> List[rational.Rational] {
     if f.is_zero() { panic("poly: the roots of the zero polynomial are every number") }
-    let mut out = List[rational.Rational]()
+    let mut out = [rational.Rational][]
     let (_, fs) = factor_q(f)
     for (g, _) in fs {
         if g.degree() == 1 { out.push(-g.coeff(0)) }
@@ -63,7 +63,7 @@ fn descartes(h: Poly[bigint.Int], a: rational.Rational, b: rational.Rational) ->
 /// Descartes' rule of signs, so every endpoint is exact. A zero f panics.
 pub fn real_roots(f: Poly[rational.Rational]) -> List[(rational.Rational, rational.Rational)] {
     if f.is_zero() { panic("poly: the roots of the zero polynomial are every number") }
-    let mut out = List[(rational.Rational, rational.Rational)]()
+    let mut out = [(rational.Rational, rational.Rational)][]
     if f.degree() < 1 { return out }
     let h = simple(f)
     // Cauchy: every root is below 1 + max |a_i / a_n| in magnitude.
@@ -74,7 +74,7 @@ pub fn real_roots(f: Poly[rational.Rational]) -> List[(rational.Rational, ration
         if r > m { m = r }
     }
     let bound = m + q(1)
-    let mut work = List[(rational.Rational, rational.Rational)]()
+    let mut work = [(rational.Rational, rational.Rational)][]
     work.push((-bound, bound.copy()))
     while work.len() > 0 {
         let (a, b) = work.pop() or panic("unreachable")

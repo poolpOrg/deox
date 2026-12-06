@@ -7,7 +7,7 @@ fn field(name: string, value: string) -> Field {
 }
 
 fn show(fields: List[Field]) -> string {
-    let mut parts = List[string]()
+    let mut parts = [string][]
     for f in fields { parts.push(f.name + "=" + f.value + if f.sensitive { "!" } else { "" }) }
     return strings.join(parts, "&")
 }
@@ -57,9 +57,9 @@ fn bytes(digits: string) -> string {
             0x7fffffff,
         ] {
             let mut sb = ""
-            write_int(&sb, 0, n as u8, v as size)
+            write_int(&sb, 0, n as u8, v as int)
             let wire = sb
-            assert((read_int(wire, 0, n as u8) or panic("round trip")) == (v as size, wire.len()), f"{v} with a prefix of {n} bits")
+            assert((read_int(wire, 0, n as u8) or panic("round trip")) == (v as int, wire.len()), f"{v} with a prefix of {n} bits")
         }
     }
     // What is no integer: one that never ends, one that ends the block,
@@ -217,9 +217,9 @@ fn bytes(digits: string) -> string {
         "x-long",
     ]
     for round in 0..300 {
-        let mut fields = List[Field]()
+        let mut fields = [Field][]
         for _ in 0..r.between(1, 12) {
-            let name = names[r.below(10) as size]
+            let name = names[r.below(10) as int]
             let mut value = ""
             for _ in 0..r.below(if name == "x-long" { 5000 } else { 30 }) { value.push_byte(r.between(32, 126) as u8) }
             // A value from a few, so that entries repeat and are found.
@@ -227,7 +227,7 @@ fn bytes(digits: string) -> string {
             fields.push(Field{ name: name.copy(), value: v, sensitive: name == "authorization" })
         }
         if round % 37 == 5 {
-            let n = r.below(4097) as size
+            let n = r.below(4097) as int
             e.resize(n)
         }
         let wire = e.encode(fields)

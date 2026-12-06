@@ -90,10 +90,10 @@ fn to_rat(e: Expr, gens: []Expr) -> (poly.MPoly, poly.MPoly) {
 /// The expression of a polynomial in the generators: a sum of products,
 /// each formed at once.
 fn from_poly(p: poly.MPoly, gens: []Expr) -> Expr {
-    let mut ts = List[Expr]()
+    let mut ts = [Expr][]
     for i in 0..p.len() {
         let (e, c) = p.term(i)
-        let mut v = List[Expr]()
+        let mut v = [Expr][]
         v.push(num(c))
         for j in 0..gens.len() {
             if e[j] > 0 { v.push(make_pow(gens[j], integer(e[j] as int))) }
@@ -130,7 +130,7 @@ fn quotient(p: poly.MPoly, d: poly.MPoly, gens: []Expr) -> Expr {
 }
 
 fn rat_of(e: Expr) -> (List[Expr], poly.MPoly, poly.MPoly) {
-    let mut found = List[Expr]()
+    let mut found = [Expr][]
     collect_gens(e, &found)
     // In the sort key's order, as SymPy sorts its generators, so the
     // normal form does not depend on where a generator is met first.
@@ -165,7 +165,7 @@ pub fn together(e: Expr) -> Expr {
 /// factor's other part.
 fn x_power(t: Expr, x: Expr) -> (Expr, Expr) {
     let mut k = numi(0)
-    let mut rest = List[Expr]()
+    let mut rest = [Expr][]
     for f in factors_with_coeff(t) {
         if f == x {
             k = add2(k, numi(1))
@@ -182,23 +182,23 @@ fn x_power(t: Expr, x: Expr) -> (Expr, Expr) {
 /// e's terms grouped by their power of x: a x**2 + b x**2 + c is
 /// x**2*(a + b) + c. e is not expanded first.
 pub fn collect(e: Expr, x: Expr) -> Expr {
-    let mut ts = List[Expr]()
+    let mut ts = [Expr][]
     if is_add(e) { ts = parts(e) } else { ts.push(e.copy()) }
-    let mut ks = List[Expr]()
-    let mut cs = List[List[Expr]]()
+    let mut ks = [Expr][]
+    let mut cs = [List[Expr]][]
     for t in ts {
         let (k, r) = x_power(t, x)
         match find(ks[..], k) {
             Some(i) => cs[i].push(r)
             None    => {
                 ks.push(k)
-                let mut v = List[Expr]()
+                let mut v = [Expr][]
                 v.push(r)
                 cs.push(v)
             }
         }
     }
-    let mut out = List[Expr]()
+    let mut out = [Expr][]
     for i in 0..ks.len() {
         let c = make_add(cs[i][..])
         if is_numi(ks[i], 0) {
@@ -259,13 +259,13 @@ fn factor_one(p: poly.MPoly) -> (rational.Rational, List[(poly.Poly[bigint.Int],
         cs[e[0] as size] = v.num().copy()
     }
     let f = poly.from_list(cs)
-    if f.degree() < 1 { return (rational.from_bigint(f.lead()) / rational.from_bigint(l), List[(poly.Poly[bigint.Int], u32)]()) }
+    if f.degree() < 1 { return (rational.from_bigint(f.lead()) / rational.from_bigint(l), [(poly.Poly[bigint.Int], u32)][]) }
     let (c, fs) = poly.factor(f)
     return (rational.from_bigint(c) / rational.from_bigint(l), fs)
 }
 
 fn poly1_expr(f: poly.Poly[bigint.Int], x: Expr) -> Expr {
-    let mut ts = List[Expr]()
+    let mut ts = [Expr][]
     for i in 0..f.coeffs().len() {
         let c = f.coeff(i)
         if c.is_zero() { continue }
@@ -279,7 +279,7 @@ fn poly1_expr(f: poly.Poly[bigint.Int], x: Expr) -> Expr {
 /// algorithm in the first variable it uses and the same, recursively,
 /// for its content in the others.
 fn sqf_multi(p: poly.MPoly) -> (rational.Rational, List[(poly.MPoly, u32)]) {
-    let mut out = List[(poly.MPoly, u32)]()
+    let mut out = [(poly.MPoly, u32)][]
     let c = p.content()
     let f = p.primitive()
     sqf_into(f, &out)
@@ -360,7 +360,7 @@ pub fn factor(e: Expr) -> Expr {
     let (gens, p0, d0) = rat_of(e)
     let g = poly.mgcd(p0, d0)
     let (p, d) = normalize(p0.divide(g) or panic("unreachable"), d0.divide(g) or panic("unreachable"))
-    let mut fs = List[Expr]()
+    let mut fs = [Expr][]
     let mut coeff = q(1)
     if gens.len() == 1 && is_sym(gens[0]) {
         let (cp, ps) = factor_one(p)

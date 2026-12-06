@@ -22,7 +22,7 @@ fn agree(key: string, first: string, data: string) {
     fast.update(first)
     let mut slow = fast
     let n = data.len() / 16
-    let mut buf = List[u8]()
+    let mut buf = [u8][]
     for i in 0..16 * n { buf.push(data[i]) }
     blocks_bytes(&fast, buf[..], 0, n)
     let mut h = slow.h

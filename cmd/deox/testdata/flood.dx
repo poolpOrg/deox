@@ -31,11 +31,11 @@ fn fill(n: int, shift: int, step: int) -> int {
     let mut best = 0
     for round in 0..3 {
         let t0 = time.now()
-        let mut m = Map[int, int]()
+        let mut m = [int, int]{}
         for i in 0..n { m.insert((i * step) << shift, i) }
         let mut sum = 0
         for i in 0..n { sum += m.get((i * step) << shift) or 0 }
-        if m.len() != n as size || sum != n * (n - 1) / 2 { panic("the map lost keys") }
+        if m.len() != n as int || sum != n * (n - 1) / 2 { panic("the map lost keys") }
         let took = time.since(t0).nanos()
         if round == 0 || took < best { best = took }
     }

@@ -199,21 +199,21 @@ pub interface DriverConn {
 /// frees what the database holds for it.
 pub interface DriverStmt {
     /// How many parameters the statement takes.
-    fn param_count() -> size
+    fn param_count() -> int
     /// The position, from 0, of the parameter with this name.
-    fn param_index(name: string) -> size?
+    fn param_index(name: string) -> int?
     /// Binds parameter i, from 0.
-    fn bind(mut, i: size, v: Value) -> ()!
+    fn bind(mut, i: int, v: Value) -> ()!
     /// Runs the statement to its next row: true when there is one,
     /// false when it has finished. With a context, gives up when it is
     /// done.
     fn step(mut, ctx: context.Context?) -> bool!
     /// How many columns a row has.
-    fn column_count() -> size
+    fn column_count() -> int
     /// The name of column i.
-    fn column_name(i: size) -> string
+    fn column_name(i: int) -> string
     /// Column i of the current row.
-    fn column(i: size) -> Value
+    fn column(i: int) -> Value
     /// Makes the statement ready to run again, its parameters unbound.
     fn reset(mut)
     /// What the statement did, once step has returned false.
@@ -232,7 +232,7 @@ struct Cached {
 struct State {
     driver: DriverConn
     cache: Map[string, ref mut Cached]
-    cache_limit: size
+    cache_limit: int
     // How many transactions and savepoints are open, one inside
     // another.
     depth: int
@@ -386,13 +386,13 @@ pub fn (c: Conn) prepare(query: string) -> Stmt! {
 
 /// How many statements the connection keeps prepared, by their text;
 /// 64 unless set. 0 keeps none.
-pub fn (c: Conn) set_statement_cache(limit: size) {
+pub fn (c: Conn) set_statement_cache(limit: int) {
     c.state.cache_limit = limit
     c.state.cache.clear()
 }
 
 /// How many statements are kept prepared now.
-pub fn (c: Conn) cached_statements() -> size {
+pub fn (c: Conn) cached_statements() -> int {
     return c.state.cache.len()
 }
 
@@ -437,7 +437,7 @@ pub fn (s: Stmt) query(args: []Value) -> Rows! {
 }
 
 /// How many parameters the statement takes.
-pub fn (s: Stmt) param_count() -> size {
+pub fn (s: Stmt) param_count() -> int {
     return s.cached.stmt.param_count()
 }
 
@@ -510,37 +510,37 @@ fn kind_name(v: Value) -> string {
     }
 }
 
-fn (r: Row) wrong(i: size, want: string) -> Error {
+fn (r: Row) wrong(i: int, want: string) -> Error {
     if i >= r.values.len() { return error(Column, f"the row has {r.values.len()} columns and column {i} was asked for") }
     return error(Column, f"column {i} ({r.names.list[i]}) is {kind_name(r.values[i])}, not {want}")
 }
 
 /// How many columns the row has.
-pub fn (r: Row) len() -> size {
+pub fn (r: Row) len() -> int {
     return r.values.len()
 }
 
 /// The position of the column with this name, compared without regard
 /// to ASCII case, as SQL compares names.
-pub fn (r: Row) index(name: string) -> size? {
+pub fn (r: Row) index(name: string) -> int? {
     for i in 0..r.names.list.len() {
         if strings.to_lower(r.names.list[i]) == strings.to_lower(name) { return Some(i) }
     }
     return None
 }
 
-fn (r: Row) named(name: string) -> size! {
+fn (r: Row) named(name: string) -> int! {
     let i = r.index(name) or return Err(error(Column, f"the row has no column named {name}"))
     return Ok(i)
 }
 
 /// Column i as it came, or None when there is no such column.
-pub fn (r: Row) value(i: size) -> borrow Value? {
+pub fn (r: Row) value(i: int) -> borrow Value? {
     return r.values.get(i)
 }
 
 /// Whether column i is NULL. A column that does not exist is not.
-pub fn (r: Row) is_null(i: size) -> bool {
+pub fn (r: Row) is_null(i: int) -> bool {
     return match r.values.get(i) {
         Some(Null) => true
         _          => false
@@ -548,7 +548,7 @@ pub fn (r: Row) is_null(i: size) -> bool {
 }
 
 /// Column i as an integer: an integer or a boolean column.
-pub fn (r: Row) int(i: size) -> i64! {
+pub fn (r: Row) int(i: int) -> i64! {
     return match r.values.get(i) {
         Some(Int(v))  => Ok(v)
         Some(Bool(v)) => Ok(v as i64)
@@ -557,7 +557,7 @@ pub fn (r: Row) int(i: size) -> i64! {
 }
 
 /// Column i as a float: a float or an integer column.
-pub fn (r: Row) float(i: size) -> f64! {
+pub fn (r: Row) float(i: int) -> f64! {
     return match r.values.get(i) {
         Some(Float(v)) => Ok(v)
         Some(Int(v))   => Ok(v as f64)
@@ -567,7 +567,7 @@ pub fn (r: Row) float(i: size) -> f64! {
 
 /// Column i as a boolean: a boolean column, or an integer that is 0 or
 /// 1.
-pub fn (r: Row) bool(i: size) -> bool! {
+pub fn (r: Row) bool(i: int) -> bool! {
     return match r.values.get(i) {
         Some(Bool(v)) => Ok(v)
         Some(Int(0))  => Ok(false)
@@ -577,7 +577,7 @@ pub fn (r: Row) bool(i: size) -> bool! {
 }
 
 /// Column i as text.
-pub fn (r: Row) text(i: size) -> string! {
+pub fn (r: Row) text(i: int) -> string! {
     return match r.values.get(i) {
         Some(Text(v)) => Ok(v.copy())
         _             => Err(r.wrong(i, "text"))
@@ -585,7 +585,7 @@ pub fn (r: Row) text(i: size) -> string! {
 }
 
 /// Column i as bytes: a blob, or the bytes of a text.
-pub fn (r: Row) blob(i: size) -> string! {
+pub fn (r: Row) blob(i: int) -> string! {
     return match r.values.get(i) {
         Some(Blob(v)) => Ok(v.copy())
         Some(Text(v)) => Ok(v.copy())
@@ -595,7 +595,7 @@ pub fn (r: Row) blob(i: size) -> string! {
 
 /// Column i as a decimal: a decimal or an integer column, or text
 /// that is one, which is how SQLite keeps them exact.
-pub fn (r: Row) decimal(i: size) -> dec.Decimal! {
+pub fn (r: Row) decimal(i: int) -> dec.Decimal! {
     return match r.values.get(i) {
         Some(Decimal(v)) => Ok(v)
         Some(Int(v))     => Ok(dec.from_i64(v))
@@ -608,7 +608,7 @@ pub fn (r: Row) decimal(i: size) -> dec.Decimal! {
 }
 
 /// Column i as an instant: a time column, or RFC 3339 text.
-pub fn (r: Row) time(i: size) -> clock.Date! {
+pub fn (r: Row) time(i: int) -> clock.Date! {
     return match r.values.get(i) {
         Some(Time(v)) => Ok(v.copy())
         Some(Text(v)) => match clock.parse(v) {
@@ -620,25 +620,25 @@ pub fn (r: Row) time(i: size) -> clock.Date! {
 }
 
 /// Column i as an integer, or None when it is NULL.
-pub fn (r: Row) opt_int(i: size) -> i64?! {
+pub fn (r: Row) opt_int(i: int) -> i64?! {
     if r.is_null(i) { return Ok(None) }
     return Ok(Some(r.int(i)?))
 }
 
 /// Column i as a float, or None when it is NULL.
-pub fn (r: Row) opt_float(i: size) -> f64?! {
+pub fn (r: Row) opt_float(i: int) -> f64?! {
     if r.is_null(i) { return Ok(None) }
     return Ok(Some(r.float(i)?))
 }
 
 /// Column i as text, or None when it is NULL.
-pub fn (r: Row) opt_text(i: size) -> string?! {
+pub fn (r: Row) opt_text(i: int) -> string?! {
     if r.is_null(i) { return Ok(None) }
     return Ok(Some(r.text(i)?))
 }
 
 /// Column i as bytes, or None when it is NULL.
-pub fn (r: Row) opt_blob(i: size) -> string?! {
+pub fn (r: Row) opt_blob(i: int) -> string?! {
     if r.is_null(i) { return Ok(None) }
     return Ok(Some(r.blob(i)?))
 }

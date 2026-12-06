@@ -27,13 +27,13 @@ fn (g: own Guard) drop() {
 }
 
 fn main() {
-    let mut counts = Map[string, int]()
+    let mut counts = [string, int]{}
     for w in strings.fields("a b a c b a") {
         let n = counts.get(w) or 0
         counts[w] = n + 1
     }
     print(f"a={counts.get("a") or 0} b={counts.get("b") or 0} n={counts.len()}")
-    let mut xs = List[int]()
+    let mut xs = [int][]
     for i in 0..10 { xs.push(i * i) }
     print(f"len={xs.len()} last={xs[9]}")
     let v = json.parse("{\"name\": \"deox\", \"tags\": [\"a\", \"b\"], \"n\": 42.5}") or panic("bad json")

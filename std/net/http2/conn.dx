@@ -15,14 +15,14 @@ import "net/url"
 
 // How much output is made ahead of the socket: past this, DATA waits
 // for what is queued to be written.
-let out_ahead: size = 262144
+let out_ahead: int = 262144
 
 // How long the counts of a flood are kept before they start again.
 let flood_window: time.Duration = 10 * time.second
 
 // How many closed streams are remembered, to tell a frame for one of
 // them from a frame for a stream that never was.
-let closed_kept: size = 256
+let closed_kept: int = 256
 
 // One stream.
 struct Stream {
@@ -44,7 +44,7 @@ struct Stream {
     status: int
     headers: http.Headers
     body: List[string]
-    body_len: size
+    body_len: int
     declared: int
     // A client's: the trailers of the response.
     trailers: http.Headers
@@ -54,7 +54,7 @@ struct Stream {
     // The body going out, how much of it has gone, and the trailers
     // that follow it.
     out: string
-    out_pos: size
+    out_pos: int
     out_trailers: List[Field]
     // A server's: the handler is running. A client's: the request was
     // a HEAD.
@@ -87,14 +87,14 @@ fn new_stream(id: u32, send_window: int) -> Stream {
         target: url.Url{ scheme: "", user: "", host: "", port: 0, path: "", query: "", fragment: "" },
         status: 0,
         headers: http.headers(),
-        body: List[string](),
+        body: [string][],
         body_len: 0,
         declared: -1,
         trailers: http.headers(),
         dropped: false,
         out: "",
         out_pos: 0,
-        out_trailers: List[Field](),
+        out_trailers: [Field][],
         handling: false,
         head_only: false,
         streamed: false,
@@ -128,22 +128,22 @@ struct Core {
 
     // Input not yet parsed, from inpos on.
     inbuf: string
-    inpos: size
+    inpos: int
     // A server's: how much of the client's preface is still to come.
-    preface_left: size
+    preface_left: int
     got_settings: bool
 
     // Output not yet taken.
     outq: List[string]
-    out_bytes: size
+    out_bytes: int
 
     dec: Decoder
     enc: Encoder
 
     // The peer's settings.
-    peer_frame: size
+    peer_frame: int
     peer_window: int
-    peer_streams: size
+    peer_streams: int
 
     // The connection's windows: what this side may send, what the peer
     // may, and what was received and not yet given back.
@@ -157,7 +157,7 @@ struct Core {
     last_peer: u32
     next_id: u32
     // A server's: handlers still running for streams that are gone.
-    lingering: size
+    lingering: int
     // Streams that were closed, the last closed_kept of them: true
     // for one this side reset, whose late frames are let pass.
     closed: Map[u32, bool]
@@ -168,7 +168,7 @@ struct Core {
     // The header block in progress: its stream, 0 for none.
     cont_stream: u32
     cont_parts: List[string]
-    cont_len: size
+    cont_len: int
     cont_end: bool
     cont_selfish: bool
 
@@ -224,7 +224,7 @@ fn new_core(server: bool, cfg: Server) -> Core {
         inpos: 0,
         preface_left: if server { preface.len() } else { 0 },
         got_settings: false,
-        outq: List[string](),
+        outq: [string][],
         out_bytes: 0,
         dec: decoder(default_table_size),
         enc: encoder(default_table_size),
@@ -234,15 +234,15 @@ fn new_core(server: bool, cfg: Server) -> Core {
         send_window: default_window,
         conn_avail: default_window,
         conn_credit: 0,
-        streams: Map[u32, Stream](),
+        streams: [u32, Stream]{},
         last_peer: 0,
         next_id: 1,
         lingering: 0,
-        closed: Map[u32, bool](),
+        closed: [u32, bool]{},
         closed_order: Deque[u32](),
-        sendq: List[u32](),
+        sendq: [u32][],
         cont_stream: 0,
-        cont_parts: List[string](),
+        cont_parts: [string][],
         cont_len: 0,
         cont_end: false,
         cont_selfish: false,
@@ -294,7 +294,7 @@ fn (c: mut Core) take_output() -> string {
 // of this side, and a connection window of lim.window.
 fn (c: mut Core) start() {
     if !c.server { c.put(preface.copy()) }
-    let mut pairs = List[(u16, u32)]()
+    let mut pairs = [(u16, u32)][]
     pairs.push((setting_enable_push, 0))
     if c.server { pairs.push((setting_max_concurrent_streams, c.lim.max_streams as u32)) }
     pairs.push((setting_max_header_list_size, c.lim.max_header_list as u32))
@@ -363,7 +363,7 @@ fn (c: Core) is_idle(id: u32) -> bool {
 }
 
 // How many streams the peer has open.
-fn (c: Core) open_streams() -> size {
+fn (c: Core) open_streams() -> int {
     return c.streams.len()
 }
 
@@ -407,7 +407,7 @@ fn (c: mut Core) stream_error(id: u32, code: int) {
 // it is longer than the peer's frames.
 fn (c: mut Core) send_headers(id: u32, fields: List[Field], end_stream: bool) {
     let block = c.enc.encode(fields)
-    let mut at: size = 0
+    let mut at: int = 0
     let mut first = true
     loop {
         let end = if block.len() - at > c.peer_frame { at + c.peer_frame } else { block.len() }
@@ -453,7 +453,7 @@ fn (c: mut Core) pump() {
     let mut moved = true
     while moved && c.out_bytes < out_ahead && c.send_window > 0 && c.sendq.len() > 0 {
         moved = false
-        let mut i: size = 0
+        let mut i: int = 0
         while i < c.sendq.len() {
             let id = c.sendq.get(i) or break
             let mut st = match c.streams.remove(id) {
@@ -468,8 +468,8 @@ fn (c: mut Core) pump() {
             if st.send_window <= 0 || c.send_window <= 0 {
                 n = 0
             } else {
-                if n > st.send_window as size { n = st.send_window as size }
-                if n > c.send_window as size { n = c.send_window as size }
+                if n > st.send_window as int { n = st.send_window as int }
+                if n > c.send_window as int { n = c.send_window as int }
             }
             if n == 0 {
                 c.streams.insert(id, st)
@@ -554,7 +554,7 @@ fn (c: mut Core) feed(data: string) {
         let avail = c.inbuf.len() - c.inpos
         if avail < frame_head { break }
         let at = c.inpos
-        let length = c.inbuf[at] as size << 16 | c.inbuf[at + 1] as size << 8 | c.inbuf[at + 2] as size
+        let length = c.inbuf[at] as int << 16 | c.inbuf[at + 1] as int << 8 | c.inbuf[at + 2] as int
         // Refused by its length alone, before its payload is waited for.
         if length > default_frame_size {
             c.die(frame_size_error, f"a frame of {length} bytes")
@@ -633,11 +633,11 @@ fn (c: mut Core) on_data(flags: u8, id: u32, payload: string) {
     c.conn_credit += n
     let mut data = payload.copy()
     if flags & flag_padded != 0 {
-        if payload.len() == 0 || payload[0] as size >= payload.len() {
+        if payload.len() == 0 || payload[0] as int >= payload.len() {
             c.die(protocol_error, "padding longer than its frame")
             return
         }
-        data = payload[1..payload.len() - payload[0] as size].copy()
+        data = payload[1..payload.len() - payload[0] as int].copy()
     }
     let end = flags & flag_end_stream != 0
     let mut st = match c.streams.remove(id) {
@@ -718,7 +718,7 @@ fn (c: mut Core) message_end(st: own Stream) {
         if s.send_closed { c.retire(s, false) } else { c.streams.insert(s.id, s) }
         return
     }
-    let whole = s.declared < 0 || s.declared as size == s.body_len || (!c.server && (s.head_only || s.status == 304))
+    let whole = s.declared < 0 || s.declared as int == s.body_len || (!c.server && (s.head_only || s.status == 304))
     if !whole {
         // A length that is not the body's: two readings of one message.
         let id = s.id
@@ -770,15 +770,15 @@ fn (c: mut Core) on_headers(flags: u8, id: u32, payload: string) {
         c.die(protocol_error, "HEADERS on stream 0")
         return
     }
-    let mut from: size = 0
-    let mut pad: size = 0
+    let mut from: int = 0
+    let mut pad: int = 0
     if flags & flag_padded != 0 {
         if payload.len() == 0 {
             c.die(protocol_error, "padding longer than its frame")
             return
         }
         from = 1
-        pad = payload[0] as size
+        pad = payload[0] as int
     }
     c.cont_selfish = false
     if flags & flag_priority != 0 {
@@ -892,21 +892,21 @@ fn (c: mut Core) on_settings(flags: u8, id: u32, payload: string) {
     }
     c.count(1)
     if c.dead { return }
-    let mut at: size = 0
+    let mut at: int = 0
     while at < payload.len() {
         let key = binary.u16_be(payload, at)
         let value = binary.u32_be(payload, at + 2)
         at += 6
         if key == setting_header_table_size {
             // This side's table is never larger than the default.
-            c.enc.resize(if value as size < default_table_size { value as size } else { default_table_size })
+            c.enc.resize(if value as int < default_table_size { value as int } else { default_table_size })
         } else if key == setting_enable_push {
             if value > 1 || (value == 1 && !c.server) {
                 c.die(protocol_error, "SETTINGS_ENABLE_PUSH that is not allowed")
                 return
             }
         } else if key == setting_max_concurrent_streams {
-            c.peer_streams = value as size
+            c.peer_streams = value as int
         } else if key == setting_initial_window_size {
             if value > 0x7fffffff {
                 c.die(flow_control_error, "SETTINGS_INITIAL_WINDOW_SIZE past 2^31-1")
@@ -927,7 +927,7 @@ fn (c: mut Core) on_settings(flags: u8, id: u32, payload: string) {
                 c.die(protocol_error, "SETTINGS_MAX_FRAME_SIZE out of range")
                 return
             }
-            c.peer_frame = value as size
+            c.peer_frame = value as int
         }
         // SETTINGS_MAX_HEADER_LIST_SIZE is advice, and a setting nobody
         // knows is ignored.
@@ -1083,10 +1083,10 @@ struct Head {
 
 fn read_head(fields: List[Field], lim: http.Limits, allowed: string) -> Result[Head, string] {
     let mut h = http.headers()
-    let mut pseudo = Map[string, string]()
+    let mut pseudo = [string, string]{}
     let mut declared = -1
     let mut regular = false
-    let mut cookies = List[string]()
+    let mut cookies = [string][]
     for f in fields {
         if f.name.len() + f.value.len() > lim.max_line { return Err("a header field longer than a line may be") }
         if !valid_value(f.value) { return Err(f"the value of {f.name}") }
@@ -1207,7 +1207,7 @@ fn (c: mut Core) request_head(id: u32, fields: List[Field], end: bool, overflow:
         }
         return
     }
-    if (if st.declared < 0 { 0 } else { st.declared }) as size > c.http.max_body {
+    if (if st.declared < 0 { 0 } else { st.declared }) as int > c.http.max_body {
         st.dropped = true
         c.answer(st, http.response(413, "payload too large\n"))
         return
@@ -1331,7 +1331,7 @@ fn (c: mut Core) response_head(id: u32, fields: List[Field], end: bool, overflow
         resp.headers = head.headers.copy()
         c.heads.push_back((id, resp))
     }
-    if st.declared > 0 && st.declared as size > c.http.max_body && !st.head_only && !st.streamed {
+    if st.declared > 0 && st.declared as int > c.http.max_body && !st.head_only && !st.streamed {
         c.rst(id, cancel)
         c.done.push_back((id, Err(Http(err: http.Error.BodyTooLarge(limit: c.http.max_body)))))
         c.retire(st, true)
@@ -1361,13 +1361,13 @@ fn (c: mut Core) answer(st: own Stream, resp: http.Response) {
         c.answer_fed(s, r, bodiless)
         return
     }
-    let mut fields = List[Field]()
+    let mut fields = [Field][]
     fields.push(Field{ name: ":status", value: f"{r.status}", sensitive: false })
     push_headers(&fields, r.headers)
     if !r.headers.contains("Content-Length") && !bodiless { fields.push(Field{ name: "content-length", value: f"{r.body.len()}", sensitive: false }) }
     if r.body.len() > 0 && !r.headers.contains("Content-Type") { fields.push(Field{ name: "content-type", value: "text/plain; charset=utf-8", sensitive: false }) }
     // Trailers follow a body, so a HEAD, a 204 and a 304 go without.
-    let mut trailers = List[Field]()
+    let mut trailers = [Field][]
     if !bodiless && !s.head_only { push_headers(&trailers, r.trailers) }
     let empty = r.body.len() == 0 || bodiless || s.head_only
     c.send_headers(s.id, fields, empty && trailers.len() == 0)
@@ -1392,7 +1392,7 @@ fn (c: mut Core) answer(st: own Stream, resp: http.Response) {
 // (starved).
 fn (c: mut Core) answer_fed(st: own Stream, r: http.Response, bodiless: bool) {
     let mut s = st
-    let mut fields = List[Field]()
+    let mut fields = [Field][]
     fields.push(Field{ name: ":status", value: f"{r.status}", sensitive: false })
     push_headers(&fields, r.headers)
     if bodiless || s.head_only {
@@ -1507,7 +1507,7 @@ fn (c: mut Core) open_stream(req: http.Request, streamed: bool) -> u32! {
         let standard = (req.url.scheme == "http" && req.url.port == 80) || (req.url.scheme == "https" && req.url.port == 443)
         authority = if req.url.port != 0 && !standard { f"{req.url.host}:{req.url.port}" } else { req.url.host.copy() }
     }
-    let mut fields = List[Field]()
+    let mut fields = [Field][]
     fields.push(Field{ name: ":method", value: req.method.copy(), sensitive: false })
     fields.push(Field{ name: ":scheme", value: if req.url.scheme == "http" { "http" } else { "https" }, sensitive: false })
     fields.push(Field{ name: ":authority", value: authority, sensitive: false })

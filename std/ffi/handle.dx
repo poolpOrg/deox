@@ -36,7 +36,7 @@ pub struct Handle[T] {
 
 // What a handle names: the type key and the record of into_raw. Numbers
 // alone, so the table is shareable.
-let handles = sync.mutex(Map[u64, (u64, size)]())
+let handles = sync.mutex([u64, (u64, size)]{})
 let next = sync.atomic(0)
 
 /// Keeps v for C and returns the handle that names it.
