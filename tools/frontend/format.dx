@@ -434,7 +434,7 @@ pub fn unit_text(e: UnitExpr) -> string {
     return match e {
         UnitName(x)  => strings.join(x.path, ".")
         UnitOne(_)   => "1"
-        UnitNum(x)   => x.lit.copy()
+        UnitNum(x)   => x.lit
         UnitOp(x)    => opt_unit(x.x) + " " + x.op.name() + " " + opt_unit(x.y)
         UnitPow(x)   => opt_unit(x.x) + "**" + x.lit
         UnitParen(x) => "(" + opt_unit(x.x) + ")"
@@ -665,7 +665,7 @@ fn (p: mut Printer) typ(t: Type) -> string {
             for alt in x.alts { alts.push(p.bound_list(alt)) }
             strings.join(alts, " | ")
         }
-        ConstType(x)    => x.lit.copy()
+        ConstType(x)    => x.lit
         UnitArgType(x)  => opt_unit(x.unit)
         NamedType(x)    => p.typ_named(x)
         ArrayType(x)    => "[" + p.opt_expr(x.len) + "]" + p.opt_type(x.elem)
@@ -710,7 +710,7 @@ fn (p: mut Printer) pattern(pt: Pattern) -> string {
             for t in x.types { ts.push(p.typ(t)) }
             strings.join(ts, " | ")
         }
-        BindPat(x)     => x.name.copy()
+        BindPat(x)     => x.name
         LitPat(x)      => lit_pat(x)
         RangePat(x)    => {
             let op = if x.inclusive { "..=" } else { ".." }
@@ -731,7 +731,7 @@ fn (p: mut Printer) pattern(pt: Pattern) -> string {
                         _          => { }
                     }
                 }
-                parts.push(if short { f.name.copy() } else { f.name + ": " + p.opt_pattern(f.pat) })
+                parts.push(if short { f.name } else { f.name + ": " + p.opt_pattern(f.pat) })
             }
             strings.join(x.path, ".") + "{ " + strings.join(parts, ", ") + " }"
         }
@@ -750,7 +750,7 @@ fn (p: mut Printer) pattern(pt: Pattern) -> string {
             strings.join(parts, " | ")
         }
         AtPat(x)       => {
-            let name = if let Some(b) = x.bind { b.name.copy() } else { "" }
+            let name = if let Some(b) = x.bind { b.name } else { "" }
             name + " @ " + p.opt_pattern(x.pat)
         }
     }
@@ -776,7 +776,7 @@ fn lit_text(l: BasicLit) -> string {
         String    => "\"" + l.lit + "\""
         Rawstring => "r\"" + l.lit + "\""
         Rune      => "'" + l.lit + "'"
-        _         => l.lit.copy()
+        _         => l.lit
     }
 }
 
@@ -1088,7 +1088,7 @@ fn opt_start(e: Option[ref Expr]) -> int {
 
 fn (p: mut Printer) expr(e: Expr) -> string {
     return match e {
-        Ident(x)         => x.name.copy()
+        Ident(x)         => x.name
         BasicLit(x)      => lit_text(x)
         FString(x)       => {
             let mut sb = ""
@@ -1308,7 +1308,7 @@ struct Elem {
 
 fn (p: mut Printer) render(r: Render) -> string {
     return match r {
-        Text(s)      => s.copy()
+        Text(s)      => s
         Param(prm)   => p.param(prm)
         Expr(e)      => p.expr(e)
         Arg(a)       => {
