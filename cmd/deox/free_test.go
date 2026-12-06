@@ -183,16 +183,18 @@ func TestFreestanding(t *testing.T) {
 					buildErrs = errs
 					if re := noAtomicInsns[c.name]; re != nil {
 						// No instruction of the atomics the core lacks.
-						if objdump := objdumpFor(arch); objdump == "" {
-							t.Logf("no objdump for %s to look for the atomics %s lacks", arch, c.name)
-						} else {
-							dis, err := exec.Command(objdump, "-d", obj).Output()
-							if err != nil {
-								t.Fatalf("%s: %v", objdump, err)
-							}
-							if m := re.Find(dis); m != nil {
-								t.Errorf("the object of %s for %s has an atomic instruction it lacks: %s", filepath.Base(src), c.name, m)
-							}
+						// A skip, not a log: scripts/test.sh fails the
+						// driver job on a skip it does not list.
+						objdump := objdumpFor(arch)
+						if objdump == "" {
+							t.Skipf("no objdump for %s to look for the atomics %s lacks", arch, c.name)
+						}
+						dis, err := exec.Command(objdump, "-d", obj).Output()
+						if err != nil {
+							t.Fatalf("%s: %v", objdump, err)
+						}
+						if m := re.Find(dis); m != nil {
+							t.Errorf("the object of %s for %s has an atomic instruction it lacks: %s", filepath.Base(src), c.name, m)
 						}
 					}
 					nm := "nm"
