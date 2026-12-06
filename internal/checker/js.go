@@ -136,6 +136,8 @@ func JSKind(t types.Type) string {
 		return "i64"
 	case types.Uint:
 		return "u64"
+	case types.Float:
+		return "f64"
 	case types.Bool, types.I8, types.I16, types.I32, types.I64,
 		types.U8, types.U16, types.U32, types.U64, types.F32, types.F64, types.String:
 		return b.Name
