@@ -69,7 +69,7 @@ fn text_at(c: Chunk, i: int) -> string {
             Decimal(_, s) => dec_text(xs[i] as i128, s)
             _             => f"{xs[i] as i128 * unit as i128}"
         }
-        Floats(xs)       => f"{f64.to_bits(xs[i])}"
+        Floats(xs)       => f"{float.to_bits(xs[i])}"
         Text(text, offs) => {
             let s = text[offs[i] as int..offs[i + 1] as int]
             match c.column.kind {
@@ -100,7 +100,7 @@ fn expected() -> Map[string, List[string]] {
             let tab = strings.index(line, "\t") or panic(line)
             let name = line[0..tab]
             let mut v = line[tab + 1..]
-            if (name == "f32" || name == "f64") && v != "null" { v = f"{f64.to_bits(strings.parse_float(v) or panic(v))}" }
+            if (name == "f32" || name == "f64") && v != "null" { v = f"{float.to_bits(strings.parse_float(v) or panic(v))}" }
             if !out.contains(name) { out.insert(name, [string][]) }
             discard out.update(name, fn(xs) { xs.push(v) })
         }
