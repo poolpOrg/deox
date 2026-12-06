@@ -5,8 +5,9 @@ ones, `linux/386`, `linux/arm`, the Cortex-Ms and `none/riscv32`,
 under both backends. The ten steps of "How it would be built" are
 done, and their *Done* paragraphs say what was built and how it is
 tested. The open questions at the end are not part of any step. A
-further design, "A whole function in assembly" (#963), is proposed at
-the end and not built: it waits for the user's review. It was
+further design, "A whole function in assembly" (#963), is at the end:
+the user took its recommendations, and it is being built step by
+step. It was
 written to find out whether deox can let unsafe code write a few
 instructions in place, with every register it reads and writes named
 and typed, so that the checker knows what the block touches, both
@@ -873,9 +874,11 @@ The steps:
 
 ## A whole function in assembly
 
-Issue: [#963](https://github.com/poolpOrg/deox/issues/963), step 1.
-Proposed, not built: this section is the design, for the user's review
-before any code. Its choices are listed at its end.
+Issue: [#963](https://github.com/poolpOrg/deox/issues/963). Designed
+here first, for the user's review. The user took every recommendation
+of "Choices for the user" at its end (2026-12-06), so what this section
+proposes is what is being built, in the steps of its "How it would be
+built".
 
 ### Why a block is not enough
 
@@ -1204,6 +1207,9 @@ Each step is one pull request, with its tests.
    systems persona's "not yet a fit if" line, and #963 closed.
 
 ### Choices for the user
+
+The user's answer (2026-12-06): "Yes, all seven", the recommendation of
+each.
 
 1. **The spelling.** (A, recommended) `extern "c" fn f(...) asm
    { blocks }`: the convention is stated first, and it is `extern`'s
