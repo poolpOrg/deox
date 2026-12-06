@@ -49,3 +49,15 @@ fn stmt(n: int) {
 }
 
 fn written() -> int => 1
+
+// A value that is itself a block keeps the body's braces, and a block
+// in an arm's block the arm's: after =>, a { opens a block, so the
+// short form would say something else.
+fn unit() -> () { return { } }
+
+fn nested(v: int) {
+    match v {
+        1 => { { step() } }
+        _ => step()
+    }
+}

@@ -46,14 +46,14 @@ fn main() {
     let b = Vec{ x: 0.5, y: 0.5 }
     let c = a + -b   // a.add(b.neg())
     let d = 2.0 * c  // c.scale(2.0)
-    print(f"{c.x} {d.y}")
+    println(f"{c.x} {d.y}")
     let mut data = [f64][]
     data.push(1.0)
     data.push(2.0)
     let mat = Matrix{ cols: 1, data: data }
-    print(f"{mat[1, 0]}")
+    println(f"{mat[1, 0]}")
     let xs = [16]f32{}
-    print(f"{dot(xs, xs)} {speed(100.0, 9.58)}")
+    println(f"{dot(xs, xs)} {speed(100.0, 9.58)}")
 }
 
 // m[i, j] = x calls index_mut: a mut receiver, a mutable borrow back.

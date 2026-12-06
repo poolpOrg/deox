@@ -3,15 +3,16 @@
 This page is what an agent needs to write deox: the
 syntax, the types and ownership, errors, concurrency, the library
 functions most programs call, the toolchain, and the mistakes that
-come from Go, Rust, Python and C. SPEC.md (semantics) and SYNTAX.md
-(spelling) are the full texts; a pointer such as SPEC §2.9 names the
-section that says more. Every program here is compiled and run by the
-tests, and every error shown is the compiler's.
+come from Go, Rust, Python and C. It is a reference, not a tutorial.
+SPEC.md (semantics) and SYNTAX.md (spelling) are the full texts; a
+pointer such as SPEC §2.9 names the section that says more. Every
+program here is compiled and run by the test suite, and every error
+shown is the compiler's.
 
 Work in a loop: write the file, run `deox check`, and apply the fix
 the error states. Errors are written as instructions, most with the
-edit that fixes them, and `deox fix PATH` applies them. `deox fmt`
-formats.
+edit that fixes them, and `deox fix PATH` applies those edits. `deox
+fmt` formats; it has no options.
 
 ## 1. A program
 
@@ -198,8 +199,8 @@ The keywords are `fn let mut pub if else for while loop match return
 break continue select chan onexit onerror unsafe asm extern
 own ref weak discard or in as with where true false nil`, and `var` is
 reserved. These are keywords only where a declaration or clause expects
-them, and names elsewhere: `type struct enum interface import unit from
-link borrow default`.
+them, and names elsewhere: `type struct enum interface import unit
+const from link borrow default`.
 
 Operators, highest first; one line binds equally and associates left:
 
@@ -557,8 +558,8 @@ timeout
 A package is imported by path, `import "encoding/json"`, and used by
 its last element, `json.parse`. `deox doc PKG` prints a package's
 documentation and `deox doc PKG NAME` one declaration; `deox doc std`
-lists the packages. Always in scope (the prelude): `print`, `eprint`,
-`panic`, `assert`, `replace`, `swap`, `close`, the collections, `Option`,
+lists the packages. Always in scope (the prelude): `println`, `print`,
+`eprintln`, `eprint`, `panic`, `assert`, `replace`, `swap`, `close`, the collections, `Option`,
 `Result`, `Error`, a `mut` string's pushes, and the iterator functions.
 
 Beyond what the signatures say: `m[k] = v` sets a key, `opt or default`
