@@ -44,18 +44,18 @@ fn d(e: Expr, s: string) -> Expr {
         Num(_) | Const(_) => return numi(0)
         Sym(n)            => return if n == s { numi(1) } else { numi(0) }
         Add(ts)           => {
-            let mut v = List[Expr]()
+            let mut v = [Expr][]
             for t in ts { v.push(d(t, s)) }
             return make_add(v[..])
         }
         Mul(fs)           => {
             // Each term one product of all the factors, the i-th
             // differentiated, so a sum among them keeps its parentheses.
-            let mut terms = List[Expr]()
+            let mut terms = [Expr][]
             for i in 0..fs.len() {
                 let di = d(fs[i], s)
                 if is_numi(di, 0) { continue }
-                let mut v = List[Expr]()
+                let mut v = [Expr][]
                 for j in 0..fs.len() { v.push(if j == i { di.copy() } else { fs[j].copy() }) }
                 terms.push(make_mul(v[..]))
             }
@@ -116,7 +116,7 @@ pub fn subs(e: Expr, m: Map[string, Expr]) -> Expr {
         _                 => { }
     }
     let ps = parts(e)
-    let mut v = List[Expr]()
+    let mut v = [Expr][]
     let mut changed = false
     for p in ps {
         let r = subs(p, m)
@@ -139,7 +139,7 @@ pub fn subs1(e: Expr, x: Expr, v: Expr) -> Expr {
         Sym(n) => n.copy()
         _      => panic(f"sym: subs replaces a symbol, not {x}")
     }
-    let mut m = Map[string, Expr]()
+    let mut m = [string, Expr]{}
     m[name] = v.copy()
     return subs(e, m)
 }

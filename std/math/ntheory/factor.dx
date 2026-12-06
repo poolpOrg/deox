@@ -9,7 +9,7 @@ import "math/bigint"
 /// list. Panics when n is zero.
 pub fn factor_u64(n: u64) -> List[(u64, u32)] {
     if n == 0 { panic("ntheory: factor of zero") }
-    let mut ps = List[u64]()
+    let mut ps = [u64][]
     let m = trial_u64(n, &ps)
     if m > 1 { split_u64(m, &ps) }
     return group_u64(ps)
@@ -105,7 +105,7 @@ fn rho_u64(n: u64, c: u64) -> u64 {
 fn group_u64(ps: own List[u64]) -> List[(u64, u32)] {
     let mut s = ps
     s.sort(fn(a, b) { return a < b })
-    let mut out = List[(u64, u32)]()
+    let mut out = [(u64, u32)][]
     for p in s {
         let k = out.len()
         if k > 0 && out[k - 1].0 == p {
@@ -128,7 +128,7 @@ fn group_u64(ps: own List[u64]) -> List[(u64, u32)] {
 pub fn factor(n: bigint.Int) -> List[(bigint.Int, u32)] {
     if n.is_zero() { panic("ntheory: factor of zero") }
     let mut m = n.abs()
-    let mut ps = List[bigint.Int]()
+    let mut ps = [bigint.Int][]
     for p in small_primes {
         let bp = big(p)
         if bp.mul(bp) > m { break }
@@ -139,9 +139,9 @@ pub fn factor(n: bigint.Int) -> List[(bigint.Int, u32)] {
             m = q
         }
     }
-    let mut work = List[(bigint.Int, u32)]()
+    let mut work = [(bigint.Int, u32)][]
     if m != bigint.one() { work.push((m, 1)) }
-    let mut out = List[(bigint.Int, u32)]()
+    let mut out = [(bigint.Int, u32)][]
     for p in ps { out.push((p.copy(), 1)) }
     while work.len() > 0 {
         let (c, e) = work.pop() or panic("unreachable")
@@ -167,7 +167,7 @@ pub fn factor(n: bigint.Int) -> List[(bigint.Int, u32)] {
         work.push((other, e))
     }
     out.sort(fn(a, b) { return a.0 < b.0 })
-    let mut grouped = List[(bigint.Int, u32)]()
+    let mut grouped = [(bigint.Int, u32)][]
     for (p, e) in out {
         let k = grouped.len()
         if k > 0 && grouped[k - 1].0 == p {
@@ -364,8 +364,8 @@ fn ecm_curve(n: bigint.Int, sigma: u64, b1: u64) -> bigint.Int? {
     let b2 = 50 * b1
     let w: u64 = 210
     let q2 = c.dbl(p)
-    let mut js = List[u64]()
-    let mut jp = List[Pt]()
+    let mut js = [u64][]
+    let mut jp = [Pt][]
     let mut prev = p.copy()  // (j - 2) Q, starting at -Q's X, Z = Q's
     let mut cur = p.copy()   // j Q
     let mut j: u64 = 1

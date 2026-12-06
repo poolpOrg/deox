@@ -64,7 +64,7 @@ import "strings"
     assert((all.get(4) or "") == root + "/sub/deep", "the nested directory")
     let lines = read_lines(root + "/a.txt")?
     assert(lines.len() == 2 && (lines.get(1) or "") == "two", "read_lines strips the newlines")
-    let mut out = List[string]()
+    let mut out = [string][]
     out.push("x")
     out.push("y")
     write_lines(root + "/l.txt", out)?

@@ -115,13 +115,13 @@ fn sqrt_case(r: mut Xor) -> string {
 fn crt_case(r: mut Xor) -> string {
     let k = 1 + (r.next() % 4) as size
     let common = if r.next() % 3 == 0 { r.bits(1 + (r.next() % 8) as size) } else { bigint.one() }
-    let mut ms = List[bigint.Int]()
+    let mut ms = [bigint.Int][]
     for _ in 0..k { ms.push(r.bits(r.pick(crt_bits[..])).mul(common)) }
-    let mut rs = List[bigint.Int]()
+    let mut rs = [bigint.Int][]
     for _ in 0..k { rs.push(r.signed(r.bits(r.pick(crt_bits[..])))) }
     if r.next() % 2 == 0 {
         let x = r.bits(80)
-        rs = List[bigint.Int]()
+        rs = [bigint.Int][]
         for m in ms { rs.push(x.rem_euclid(m)) }
     }
     let mut sb = ""
@@ -190,7 +190,7 @@ fn agree(name: string, seed: u64, count: size, sums: []u64, draw: fn(mut Xor) ->
         let n = bigint.parse(parts[0]) or panic(f"not an integer: {parts[0]}")
         let want_prime = parts[1] == "true"
         assert(is_prime(n.copy()) == want_prime, f"is_prime({n}) is {want_prime}")
-        let mut ws = List[string]()
+        let mut ws = [string][]
         for k in 2..parts.len() { ws.push(parts[k].copy()) }
         let want = strings.join(ws, " ")
         let got = factor_text(n.copy())
