@@ -1047,6 +1047,7 @@ pub struct FuncDecl {
     pub from: string
     pub where: List[Constraint]
     pub body: Option[ref Block]
+    pub arrow: Pos
 }
 
 /// A FuncDecl whose fields are all zero, nil or empty, for the parser to
@@ -1071,6 +1072,7 @@ pub fn FuncDecl.empty() -> FuncDecl {
         from: "",
         where: [Constraint][],
         body: None,
+        arrow: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
 
@@ -1091,6 +1093,7 @@ fn (n: FuncDecl) walk_lines(s: mut Span) {
     if let Some(c) = n.result { c.walk_lines(&s) }
     for c in n.where { c.walk_lines(&s) }
     if let Some(c) = n.body { c.walk_lines(&s) }
+    s.see(n.arrow.line)
 }
 
 /// The first and last source lines the FuncDecl spans.

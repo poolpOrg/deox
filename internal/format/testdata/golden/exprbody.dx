@@ -1,0 +1,24 @@
+// An expression body (#835) is printed as it is written: `=> expr`
+// stays, and so does `=> { ... }`. Which form a one-expression body
+// takes is not the formatter's to decide yet.
+
+/// The area of a circle.
+fn area(r: f64) -> f64 => 3.14159 * r * r  // pi r squared
+
+fn (c: Circle) diameter() -> f64 => 2.0 * c.r
+
+fn log(s: string) => print(s)
+
+fn twice(x: int) -> int => {
+    let y = x * 2
+    return y
+}
+
+fn kept(x: int) -> int {
+    return x + 1
+}
+
+fn pick(n: int) -> string => match n {
+    0 => "none"
+    _ => "some"
+}

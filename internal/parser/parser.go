@@ -682,6 +682,32 @@ func (p *Parser) parseFunc(pos token.Pos, attrs []*ast.Attr, pub bool, inInterfa
 			p.errorf(p.tok.Pos, "extern function cannot have a body")
 		}
 		d.Body = p.parseBlock()
+	} else if p.is(token.FATARROW) {
+		// fn f(x: int) -> int => x * 2: an expression body, the block
+		// { return x * 2 } written short; after =>, a { opens a block.
+		if d.Extern != "" {
+			p.errorf(p.tok.Pos, "extern function cannot have a body")
+		}
+		d.Arrow = p.tok.Pos
+		p.next()
+		if p.is(token.FN) && p.peek(1).Kind == token.IDENT {
+			// The next declaration, not a closure: the body is missing.
+			p.errorf(d.Arrow, "=> is followed by the body of %s, an expression or a block: write fn %s(...) => expr", d.Name, d.Name)
+			return d
+		}
+		if p.is(token.LBRACE) {
+			d.Body = p.parseBlock()
+		} else {
+			old := p.exprLevel
+			p.exprLevel = 0
+			x := p.parseExpr()
+			p.exprLevel = old
+			var st ast.Stmt = &ast.ExprStmt{X: x}
+			if d.Result != nil {
+				st = &ast.ReturnStmt{At: x.Pos(), Value: x}
+			}
+			d.Body = &ast.Block{At: d.Arrow, Stmts: []ast.Stmt{st}, End: p.prev}
+		}
 	}
 	return d
 }

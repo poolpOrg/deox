@@ -156,6 +156,28 @@ type FuncDecl struct {
 	From         string    // parameter the returned borrow derives from
 	Where        []*Constraint
 	Body         *Block
+	// Arrow is the => of a body written after it: `=> expr`, whose Body
+	// the parser makes at Arrow as `{ return expr }`, or `{ expr }` for a
+	// function with no result, so that it is checked and compiled as the
+	// block it stands for; or `=> { ... }`, whose Body is the block
+	// written, opening after Arrow. It is not valid for a body written
+	// as a block alone.
+	Arrow token.Pos
+}
+
+// ExprBody reports whether d's body is written `=> expr`, and returns
+// the expression.
+func (d *FuncDecl) ExprBody() (Expr, bool) {
+	if !d.Arrow.IsValid() || d.Body == nil || d.Body.At != d.Arrow || len(d.Body.Stmts) != 1 {
+		return nil, false
+	}
+	switch s := d.Body.Stmts[0].(type) {
+	case *ReturnStmt:
+		return s.Value, s.Value != nil
+	case *ExprStmt:
+		return s.X, true
+	}
+	return nil, false
 }
 
 // Field is a struct field or an enum variant payload field.

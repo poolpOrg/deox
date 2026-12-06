@@ -506,7 +506,32 @@ fn (p: mut Printer) func_decl(d: FuncDecl, in_interface: bool) -> string {
         }
         sb.push(" where " + strings.join(cs, ", "))
     }
-    if let Some(b) = d.body { sb.push(" " + b.show(&p)) }
+    if let Some(b) = d.body {
+        // => expr is a body the parser made at the =>, { return expr } or
+        // { expr }; => { ... } is a block written after one (#835).
+        let arrow = d.arrow.line > 0
+        let mut done = false
+        if arrow && b.at.offset == d.arrow.offset && b.stmts.len() == 1 {
+            match b.stmts[0] {
+                ReturnStmt(r) => {
+                    if let Some(v) = r.value {
+                        sb.push(" => " + v.show(&p))
+                        done = true
+                    }
+                }
+                ExprStmt(e)   => {
+                    if let Some(v) = e.x {
+                        sb.push(" => " + v.show(&p))
+                        done = true
+                    }
+                }
+                _             => { }
+            }
+        }
+        if !done {
+            if arrow { sb.push(" => " + b.show(&p)) } else { sb.push(" " + b.show(&p)) }
+        }
+    }
     return sb
 }
 
