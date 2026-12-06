@@ -7,8 +7,8 @@ fn main() {
             log.push("from the task")
             return Ok
         })
-        print(f"{log.len()}")
+        println(f"{log.len()}")
         s.wait() or panic("the task failed")
     }
-    print(f"{log.len()}")
+    println(f"{log.len()}")
 }

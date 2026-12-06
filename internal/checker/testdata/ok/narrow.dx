@@ -14,5 +14,5 @@ fn main() {
     let h = fl as u8
     let i = big as f64
     let j = 9223372036854775807 as u64 as i64
-    print(f"{a} {b} {c} {d} {e} {f} {g} {h} {i} {j}")
+    println(f"{a} {b} {c} {d} {e} {f} {g} {h} {i} {j}")
 }

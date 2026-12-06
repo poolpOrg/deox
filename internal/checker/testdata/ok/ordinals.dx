@@ -27,15 +27,15 @@ fn main() {
     let b = Op.Jump as u8
     let op = Op.Sub
     let s: int = op as int
-    print(f"{n} {b} {s} {Wide.B as i8} {op as u128}")
-    print(f"count {Op.count()} {Wide.count()}")
+    println(f"{n} {b} {s} {Wide.B as i8} {op as u128}")
+    println(f"count {Op.count()} {Wide.count()}")
     for i in 0..Op.count() {
         let o = Op.from_ordinal(i) or Op.Halt
-        print(f"{i} {name(o)} {o as int}")
+        println(f"{i} {name(o)} {o as int}")
     }
     let mut table = [4]int{}
     table[Op.Sub as int] = 7
-    print(f"{table[2]}")
+    println(f"{table[2]}")
     let neg = -1
     let big: u64 = 0xFFFF_FFFF_0000_0001
     let w: i128 = 3
@@ -52,9 +52,9 @@ fn main() {
     ]
     for h in hits {
         match h {
-            Some(o) => print(name(o))
-            None    => print("none")
+            Some(o) => println(name(o))
+            None    => println("none")
         }
     }
-    if let Some(o) = Op.from_ordinal(Op.Jump as u8) { print(f"round trip {name(o)}") }
+    if let Some(o) = Op.from_ordinal(Op.Jump as u8) { println(f"round trip {name(o)}") }
 }

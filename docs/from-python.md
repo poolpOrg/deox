@@ -46,7 +46,7 @@ the test suite compiles.
 | `class Colour(Enum):` | `enum Colour {` |
 | `raise LookupError(name)` | `return Err(NoSuchUser(name: name.copy()))` |
 | `found = lookup(users, "ada")` (may raise) | `let found = lookup(users, "ada")?` |
-| `try: ... except LookupError as e:` | `match lookup(users, "bob") {` with `Err(e)    => print(e.message())` |
+| `try: ... except LookupError as e:` | `match lookup(users, "bob") {` with `Err(e)    => println(e.message())` |
 | `f"{name} is {age}, pi is {pi:.2f}"` | `f"{name} is {found.age}, pi is {pi:.2f}"` |
 | `"a,b,c".split(",")` | `strings.split("a,b,c", ",")` |
 | `"-".join(parts)` | `strings.join(parts, "-")` |

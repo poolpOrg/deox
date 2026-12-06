@@ -58,18 +58,18 @@ fn largest[T: ordered + copyable](xs: []T) -> Option[T] {
 
 fn main() {
     let players = [Player{ nick: "ada", points: 31 }, Player{ nick: "grace", points: 47 }]
-    if let Some(p) = best(players) { print(f"best player: {p.name()}") }
+    if let Some(p) = best(players) { println(f"best player: {p.name()}") }
 
-    print(f"{largest([3, 9, 4]) or 0} {largest(["pear", "apple"]) or ""}")
+    println(f"{largest([3, 9, 4]) or 0} {largest(["pear", "apple"]) or ""}")
 
     let mut s = Stack[string]{ items: [] }
     s.push("first")
     s.push("second")
-    print(s.pop() or "empty")
+    println(s.pop() or "empty")
 
     // An interface is also a type: different types behind it, dispatch at run time.
     let mut all = [Scored][]
     all.push(Player{ nick: "edsger", points: 12 })
     all.push(Team{ members: [] })
-    for x in all { print(f"{x.name()}: {x.score()}") }
+    for x in all { println(f"{x.name()}: {x.score()}") }
 }

@@ -30,25 +30,25 @@ fn total(items: []i64[eur_cent]) -> i64[eur_cent] {
 fn main() {
     let trip: f64[km] = 12.5
     let metres = f64[m].rescale(trip)
-    print(f"{metres} {metres + 500.0}")
+    println(f"{metres} {metres + 500.0}")
     let speed: f64[km / h] = 90.0
     let ms = f64[m / s].rescale(speed)
     let named: f64[kmh] = speed
-    print(f"{ms} {f64[m / s].rescale(named)} {f64[kmh].rescale(ms)}")
+    println(f"{ms} {f64[m / s].rescale(named)} {f64[kmh].rescale(ms)}")
     let heading: f64[deg] = 90.0
     let turn = math.sin(f64.rescale(heading))
-    print(f"{turn} {f64[rad].rescale(heading) as f64 == math.pi / 2.0}")
+    println(f"{turn} {f64[rad].rescale(heading) as f64 == math.pi / 2.0}")
     let fine: f32[mm] = 2.5
-    print(f"{f32[m].rescale(fine)} {f32[km].rescale(f32[m].rescale(fine))}")
+    println(f"{f32[m].rescale(fine)} {f32[km].rescale(f32[m].rescale(fine))}")
     let price: i64[EUR] = 12
     let cents = i64[eur_cent].rescale(price)
-    print(f"{cents} {total([1999, 450]) + cents} {i64[eur_cent].rescale(5 * EUR)}")
+    println(f"{cents} {total([1999, 450]) + cents} {i64[eur_cent].rescale(5 * EUR)}")
     let same = f64[m].rescale(metres)
     let p: f64[percent] = 25.0
-    print(f"{same} {f64.rescale(p)} {f64[km * km].rescale(f64[m * m].rescale(3.0 as f64[km * km]))}")
+    println(f"{same} {f64.rescale(p)} {f64[km * km].rescale(f64[m * m].rescale(3.0 as f64[km * km]))}")
     let args = os.args()
     if args.len() > 1 && args[1] == "overflow" {
         let fortune: i64[EUR] = 922_337_203_685_477_581
-        print(f"{i64[eur_cent].rescale(fortune)}")
+        println(f"{i64[eur_cent].rescale(fortune)}")
     }
 }

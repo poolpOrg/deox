@@ -4,19 +4,19 @@ fn main() {
     let mut m = ordered_map[int, string]()
     for i in [50, 20, 70, 10, 30, 60, 80, 25, 35, 65] { m.insert(i, f"v{i}") }
     m.insert(30, "thirty")
-    print(f"{m.len()} {m.get(30) or "none"} {m.get(99) or "none"} {m.contains(65)} {m.first() or "-"} {m.last() or "-"}")
+    println(f"{m.len()} {m.get(30) or "none"} {m.get(99) or "none"} {m.contains(65)} {m.first() or "-"} {m.last() or "-"}")
     let mut keys = [int][]
     m.each(fn(k, v) { keys.push(k) })
     let mut line = ""
     for k in keys { line = line + f"{k} " }
-    print(line)
+    println(line)
     let mut inrange = ""
     m.each_range(25, 65, fn(k, v) { inrange = inrange + f"{k}:{v} " })
-    print(inrange)
-    print(f"{m.remove(50) or "none"} {m.remove(10) or "none"} {m.remove(99) or "none"} {m.len()}")
+    println(inrange)
+    println(f"{m.remove(50) or "none"} {m.remove(10) or "none"} {m.remove(99) or "none"} {m.len()}")
     let mut after = ""
     m.each(fn(k, v) { after = after + f"{k} " })
-    print(after)
+    println(after)
     let mut big = ordered_map[int, int]()
     let mut seed = 7
     for _ in 0..2000 {
@@ -38,5 +38,5 @@ fn main() {
     let mut still = true
     let mut left = 0
     big.each(fn(k, v) { if k <= prev2 { still = false }; prev2 = k; left += 1 })
-    print(f"{n == big.len() as int + removed} {ordered} {still} {left == big.len() as int}")
+    println(f"{n == big.len() as int + removed} {ordered} {still} {left == big.len() as int}")
 }

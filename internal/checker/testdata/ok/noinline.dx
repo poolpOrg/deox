@@ -27,5 +27,5 @@ fn main() {
     let mut c = Counter{ n: 0 }
     c.bump(steps)
     c.bump(1)
-    print(f"{steps} {c.n} {pick("a", "b", false)} {pick(1, 2, true)}")
+    println(f"{steps} {c.n} {pick("a", "b", false)} {pick(1, 2, true)}")
 }

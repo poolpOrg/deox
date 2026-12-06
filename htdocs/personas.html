@@ -474,10 +474,11 @@ fn order() -&gt; decimal.Decimal {
 <li>Errors written as the edit that fixes them: <a href="#agents-errors-written-instructions">errors as instructions</a>, <a href="#agents-fixes-applied-one-style">deox fix</a>.</li>
 <li>One formatter, no options: <a href="#agents-fixes-applied-one-style">one style</a>.</li>
 <li>A tutorial, and guides from C, Go, Rust and Python: <a href="#tools-material-teach-from">material to teach from</a>.</li>
+<li>A first course in programming, its exercises graded by their tests: <a href="#tools-course-graded-exercises">a course with graded exercises</a>.</li>
 <li>A REPL, and a Jupyter kernel: <a href="#maths-repl-runs"><code>deox repl</code></a>.</li>
 <li>Code run in the browser, with nothing to install: <a href="playground.html">the playground</a>.</li>
   </ul>
-  <p class="notfit"><b>Not yet:</b> a textbook or graded exercises; the language still changes.</p>
+  <p class="notfit"><b>Not yet:</b> a textbook, or a course a class has been through; the language still changes.</p>
   </div>
   <div class="jobbox" id="job-student">
   <h4>Student</h4>
@@ -550,6 +551,7 @@ struct Num {
 const _ = peg.check[Num](adder, &quot;Num&quot;)</pre><p class="src">Source: <a href="docs/parsers.html">docs/parsers.md, steps 1 to 3</a> · <a href="std/peg.html">std/peg</a></p></li>
 <li class="claim" id="tools-worked-examples-read"><h4>Worked examples to read.</h4><p>A Lisp with closures, <code>mini</code>, a small language made from a grammar with deox's operators by precedence, a Pratt calculator, an assembler and its virtual machine, regular expressions on a Pike VM, and a CHIP-8 emulator.</p><pre class="code sh"><span class="p">$</span> deox run examples/lisp.dx</pre><p class="src">Source: <a href="examples/lisp.dx.html">lisp.dx</a> · <a href="examples/mini.dx.html">mini.dx</a> · <a href="examples/calc.dx.html">calc.dx</a> · <a href="examples/asm.dx.html">asm.dx</a> · <a href="examples/rx.dx.html">rx.dx</a> · <a href="examples/chip8.dx.html">chip8.dx</a></p></li>
 <li class="claim" id="tools-material-teach-from"><h4>Material to teach from.</h4><p>A tutorial and four pages of equivalents, for readers of Go, Rust, Python and C.</p><p class="figure"><b>14</b> tutorial chapters, <b>4</b> from-X pages.</p><p class="src">Source: <a href="docs/tutorial/README.html">docs/tutorial</a> · <a href="docs/from-go.html">Go</a> · <a href="docs/from-rust.html">Rust</a> · <a href="docs/from-python.html">Python</a> · <a href="docs/from-c.html">C</a></p></li>
+<li class="claim" id="tools-course-graded-exercises"><h4>A course with graded exercises.</h4><p>A first course in programming, written in deox: each chapter is a short lesson and its exercises, and each exercise comes with the tests that grade it, which a student runs with <code>deox test</code> or in the playground, with nothing to install. The test suite runs every solution against its tests, and checks that an answer that does nothing passes none, so the course cannot rot as the language changes. <code>deox test -json</code> grades a class of answers.</p><p class="figure"><b>12</b> chapters, <b>45</b> exercises, a teacher's note a chapter.</p><p class="src">Source: <a href="docs/course/README.html">docs/course</a> · <a href="docs/course.html">docs/course.md</a></p></li>
   </ul>
   
   <p class="notfit" id="tools-not-yet"><b>Not yet a fit if</b> you want macros: there are none, and reflection does not write new declarations; <a href="docs/parsers.html">docs/parsers.md</a> says what stands in their place.</p>

@@ -13,5 +13,5 @@ fn post(out: chan int, stop: chan ()) -> bool {
 fn main() {
     let out = chan int(1)
     let stop = chan ()(1)
-    print(f"{post(out, stop)}")
+    println(f"{post(out, stop)}")
 }
