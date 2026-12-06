@@ -558,6 +558,9 @@ job_cgen_c() {
 # fails with a heap-use-after-free without #967. About 3 minutes on
 # four cores.
 job_cgen_asan() {
+	# Leaks fail it too (LeakSanitizer, on with ASan on Linux), but for
+	# what GTK keeps of its display (scripts/lsan.supp).
+	export LSAN_OPTIONS="suppressions=$PWD/scripts/lsan.supp${LSAN_OPTIONS:+ $LSAN_OPTIONS}"
 	DEOX_CFLAGS="-fsanitize=address,undefined -g" run_tests cgen-asan "$skips_cgen" ./internal/cgen -run '^TestPrograms$' -timeout 20m
 }
 

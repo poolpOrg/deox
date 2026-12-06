@@ -1,0 +1,10 @@
+# LeakSanitizer's suppressions for scripts/test.sh's cgen-asan job
+# (LSAN_OPTIONS=suppressions=...): what libraries keep for the life of
+# the process, and do not free at exit, as leaks they are not ours.
+#
+# GTK 4 opening its display: gdk sets up EGL through Mesa, whose
+# allocations it keeps (gtkwindow.dx, 95 KB in 751 allocations, every
+# stack through gtk_init_check). By function, not by library, so that
+# an allocation of deox's own made inside a GTK callback still counts.
+leak:gtk_init_check
+leak:gdk_display_prepare_gl
