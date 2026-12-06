@@ -2631,8 +2631,10 @@ what it uses and which step brings it, and it runs on `gpu.cpu()`.
 round once and are never fused; `/` and `math.sqrt` are correctly
 rounded in software, since Vulkan lets a device's own be inexact, and
 `gpu.fast_div(a, b)` and `gpu.fast_sqrt(x)` are the device's own, for a
-program that asks for them by name; the rest of `math` does not run in
-a kernel on a GPU. A device may flush a subnormal operand or result to
+program that asks for them by name. `math.exp_f32` and `math.log_f32`,
+written with `+ - *` alone, give the processor's bits there too, and
+`gpu.fast_exp` and `gpu.fast_log` are the device's; the rest of `math`
+does not run in a kernel on a GPU. A device may flush a subnormal operand or result to
 zero, as most do: a float kernel runs only on a device opened with
 `gpu.open_flushing()`, which accepts that, and `run` on another is an
 `Error` that says so.
@@ -3774,7 +3776,8 @@ invocations share a `mut []u32` or `mut []i32` through, each returning
 what the element held, the arithmetic wrapping. `open_flushing` is the
 device `open` takes, for float kernels, accepting that it may flush
 subnormals; `fast_div` and `fast_sqrt` are the hardware's division and
-square root, and `div_f32`, `div_f64`, `sqrt_f32` and `sqrt_f64` the
+square root, `fast_exp` and `fast_log` its exponential and logarithm
+on f32s, and `div_f32`, `div_f64`, `sqrt_f32` and `sqrt_f64` the
 correctly rounded ones a kernel's `/` and `math.sqrt` are on a device.
 `term` is the terminal a program runs in: `is_terminal`, `size` and
 `set_size`, `window_changes` (a channel fed by SIGWINCH), `make_raw`,
