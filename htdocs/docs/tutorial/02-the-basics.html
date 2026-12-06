@@ -155,8 +155,9 @@ caller keeps them. Chapter 7 covers the two other modes, <code>mut</code> and
 <code>own</code>, and chapter 6 covers methods.</p>
 <h2 id="printing"><a href="#printing">Printing</a></h2>
 <p><code>println(s)</code> writes a string and a newline to standard output, and
-<code>eprint(s)</code> writes them to standard error. <code>print(s)</code> does today what
-<code>println</code> does, and will soon write the string alone (#899). Both take a string, so
+<code>eprintln(s)</code> writes them to standard error. <code>print(s)</code> and
+<code>eprint(s)</code> do today what those two do, and will soon write the string
+alone (#899). All four take a string, so
 anything else goes through an f-string: <code>print(f"{n}")</code>. The braces
 hold any expression, followed by a format after a colon if you want
 one: <code>{x:.2f}</code>, <code>{n:08b}</code>, <code>{s:-10}</code>.</p>

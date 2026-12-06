@@ -49,6 +49,7 @@ target has, and to a loop over the lanes where it has none.</p>
 <ul class="index">
 <li><a href="#println"><code>pub fn println(s: string)</code></a></li>
 <li><a href="#print"><code>pub fn print(s: string)</code></a></li>
+<li><a href="#eprintln"><code>pub fn eprintln(s: string)</code></a></li>
 <li><a href="#eprint"><code>pub fn eprint(s: string)</code></a></li>
 <li><a href="#assert"><code>pub fn assert(cond: bool, msg: string = &#34;assertion failed&#34;)</code></a></li>
 <li><a href="#close"><code>pub fn close[T](ch: chan T)</code></a></li>
@@ -318,9 +319,15 @@ program that must know calls write itself and reads its result.</p>
 println does. For now it adds a newline too, as it always has; it
 will stop (#899), and print(&#34;a&#34;) then print(&#34;b&#34;) will write ab.
 Write println where the newline is wanted.</p>
+<h3 id="eprintln"><a href="#eprintln">fn eprintln</a></h3>
+<pre>pub fn eprintln(s: string)</pre>
+<p>Writes s and a newline to standard error, at once and whole, as
+println does to standard output.</p>
 <h3 id="eprint"><a href="#eprint">fn eprint</a></h3>
 <pre>pub fn eprint(s: string)</pre>
-<p>Prints a line to standard error.</p>
+<p>Writes s to standard error. For now it adds a newline too, as it
+always has; it will stop when print does (#899). Write eprintln
+where the newline is wanted.</p>
 <h3 id="assert"><a href="#assert">fn assert</a></h3>
 <pre>@noalloc @noblock
 pub fn assert(cond: bool, msg: string = &#34;assertion failed&#34;)</pre>

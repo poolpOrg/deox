@@ -1862,11 +1862,13 @@ the shell gives it as <code>$0</code>, <code>$1</code>, and so on.</p>
 <p><code>println(s)</code> writes the string <code>s</code> and a newline to standard output,
 in one piece: lines printed by different tasks do not interleave, and
 nothing is buffered. <code>print(s)</code> writes <code>s</code> alone, so that two calls
-write on one line. <code>eprint(s)</code> writes a line to standard error.</p>
-<p>Implementation status: <code>print</code> still adds the newline, as it did
-before <code>println</code> existed, so that the programs written with it keep
-their output while they move to <code>println</code> (#899). It stops when they
-have. New code writes <code>println</code> for a line.</p>
+write on one line. <code>eprintln(s)</code> and <code>eprint(s)</code> are the same pair for
+standard error.</p>
+<p>Implementation status: <code>print</code> and <code>eprint</code> still add the newline, as
+they did before <code>println</code> and <code>eprintln</code> existed, so that the programs
+written with them keep their output while they move to the new names
+(#899). They stop when the programs have. New code writes <code>println</code>
+and <code>eprintln</code> for a line.</p>
 <p><code>println(s, to: w)</code> and <code>print(s, to: w)</code> write to <code>w</code> instead, by one
 call of its <code>write</code>, with <code>s</code> and the newline as one string for
 <code>println</code>. The destination is anything with a method <code>write(data:
@@ -3018,7 +3020,7 @@ builder they replace, which #608 step 6 removes once std pushes to
 strings,
 the Iterator interface with range, into_iter and the adapters map,
 filter, take, enumerate, zip, fold, count, collect, any and all, print,
-println, eprint, assert, panic; a for loop also walks a map's pairs and a set's
+println, eprint, eprintln, assert, panic; a for loop also walks a map's pairs and a set's
 members). The order in which a Map or a Set is walked, by a for loop,
 <code>keys</code> or <code>values</code>, is unspecified and differs from one run of a
 program to the next, deliberately, as in Go: code that needs an order

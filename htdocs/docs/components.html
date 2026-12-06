@@ -36,8 +36,9 @@
 <h1 id="components-for-large-front-ends-a-design-sketch"><a href="#components-for-large-front-ends-a-design-sketch">Components for large front ends: a design sketch</a></h1>
 <p>Status: a sketch, decided, being built step by step. Step 1, this page
 and the answers to its design questions, step 2, the nodes and
-their HTML in <code>std/ui</code>, step 3, the diff, and step 4, the runtime that
-runs a component in a page, are done; steps 5 to 8 are not started. It was written to find out what a front end of many
+their HTML in <code>std/ui</code>, step 3, the diff, step 4, the runtime that
+runs a component in a page, and step 5, components inside components,
+are done; steps 6 to 8 are not started. It was written to find out what a front end of many
 screens needs above <code>std/dom</code>, how components hold their state,
 render and handle events in deox's ownership model, and how a page
 built with them compares with one built with a JavaScript framework.</p>
@@ -213,7 +214,8 @@ and <code>ui.stop()</code> ends the loop. <code>f</code> is a function by its na
 checker holds a closure written in a <code>@noblock</code> function to
 <code>@noblock</code> too, whatever is done with it, so
 <code>ui.task(fn() =&gt; Loaded(r: web.get(url)))</code> in an update is refused
-today (see "Open questions").</p>
+today. The user chose to keep it so for now and to change the checker
+later (see "Open questions").</p>
 <h3 id="components-inside-components"><a href="#components-inside-components">Components inside components</a></h3>
 <p>A large page is many components. A child is a function from its own
 state to <code>ui.Node[ChildMsg]</code>, and its parent maps the messages up with
@@ -380,9 +382,31 @@ milliseconds later. The page's final document is compared with the
 expected one. Not exercised in the page: the <code>Clear</code> and <code>Replace</code>
 patches, which the native diff tests cover against a model.</p>
 </li>
-<li><strong>Child components.</strong> <code>ui.map</code> in the runtime, and a component's
+<li>
+<p><strong>Child components.</strong> <code>ui.map</code> in the runtime, and a component's
 local state if the open question on it is answered yes. Tests: a page of three nested
-components whose messages reach their own update.</li>
+components whose messages reach their own update.</p>
+<p><em>Done.</em> Nothing more was needed in <code>std/ui</code>: <code>ui.map</code> rewrites a
+child's handlers when the parent's view is built, so the runtime of
+step 4 finds a mapped handler as it finds any other, and what it
+sends is already the parent's message. A child component is a
+state held in a field of its parent's, a view the parent maps, and
+an update the parent calls with the message it took out of its
+own; a child's update is a function of the program's, with any
+result it likes, and only the outermost is the <code>ui.App</code> that runs.
+A child's local state, kept where its parent does not hold it,
+stays an open question below: it was not answered, so it is not
+built.</p>
+<p>Tested natively by a tree of three levels, each mapped into the
+next: a click in the innermost sends its message wrapped twice,
+then each parent's own as the event rises, and an input's text is
+lifted through both. Tested in a headless Chromium by
+<code>TestUINestedBrowser</code>, whose page (cmd/deox/testdata/uinested) is a
+board of teams of counters: its task clicks counters of two teams,
+renames a team and adds a member to it, and checks after each that
+the message reached its own component and no other, and that every
+click rose to the board.</p>
+</li>
 <li><strong>TodoMVC.</strong> examples/todo, the TodoMVC specification's behaviour
 (add, edit, toggle, toggle all, filter by the address's fragment,
 clear completed, storage in <code>localStorage</code>), with a native test of
@@ -483,12 +507,12 @@ n log n if step 7's timings ask for it.</li>
 <code>ui.task(fn() =&gt; Loaded(r: web.get(url)))</code>. The effects checker
 counts a closure's body as its function's, so a <code>@noblock</code> update
 cannot write a closure that waits, even to hand it to the runtime.
-Step 4 keeps <code>update</code> <code>@noblock</code>, as decided, and gives commands a
-function by its name, with <code>ui.task_for(arg, f)</code> for one text
-argument. The other ways out are the user's to choose: let the
-checker leave out of a function's reach a closure it only stores
-(a question for the effects' design), or drop <code>@noblock</code> from
-<code>update</code>.</li>
+The user decided (2026-12-06): <code>update</code> stays <code>@noblock</code>, and
+commands take a function by its name for now, with
+<code>ui.task_for(arg, f)</code> for one text argument; later the effects
+checker is to leave out of a function's reach a closure that is
+only stored, passed to an <code>own fn</code> parameter and never called
+there, and the example above will then be accepted as written.</li>
 <li><code>ui.stop()</code> ends the loop and <code>run</code> returns the state. A task that
 is still running then is left to end, and what it sends is
 dropped: the page's tasks are started as a promise's are, outside
