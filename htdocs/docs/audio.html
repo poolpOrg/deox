@@ -520,7 +520,8 @@ are: a sound device is the system's.</p>
 </li>
 </ol>
 <ol>
-<li><strong>Input on Android through AAudio:</strong> <code>input</code> opens an AAudio input
+<li>
+<p><strong>Input on Android through AAudio:</strong> <code>input</code> opens an AAudio input
 stream and calls <code>Capture</code> with each block, as on Linux. Recording
 needs the <code>RECORD_AUDIO</code> permission, which a test binary run by
 <code>adb shell</code> may not hold: without it AAudio refuses to open the
@@ -529,7 +530,21 @@ shell in CI's emulator: an input stream that captures blocks of the
 emulator's microphone where the shell may record, and the error
 where it may not. Only if the shell can never record does the test
 move to the sample app's instrumented test (examples/mobile), which
-declares the permission and grants it.</li>
+declares the permission and grants it.</p>
+<p><em>Done.</em> <code>aaudio_android.dx</code> opens an input stream as it does an
+output one, in the same mode, with its own data callback, which
+copies AAudio's frames into the block and calls <code>Capture</code> each time
+the block is full; the callback also records whether its thread is
+<code>SCHED_FIFO</code>, and a disconnected input stream is opened again as an
+output one is. Where AAudio will not open or start an input stream,
+<code>input</code>'s <code>Error</code> gives AAudio's reason and says that recording
+needs the <code>RECORD_AUDIO</code> permission, which the process may not hold.
+A device by name is <code>Unsupported</code>, as for output.
+<code>stream_test_android.dx</code>'s input test takes either outcome: a stream
+that captures at least four blocks of <code>Config.frames</code> frames, or
+that error. It prints which, so that CI's log of the emulator's run
+shows whether the shell may record there.</p>
+</li>
 </ol>
 <ol>
 <li><strong>A tone everywhere, and the persona's line:</strong> the example that
