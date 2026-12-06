@@ -40,10 +40,10 @@ fn touch(m: mut Machine) { m.count += 1 }
 fn rename(a: mut Noisy, b: mut Noisy) { a.name = "a"; b.name = "b" }
 fn both(m: mut Machine, n: mut Noisy) { m.count += 1; n.name = "n" }
 fn grow(xs: mut List[int], n: mut int) { xs.push(n) }
-fn show(s: string, f: fn() -> size) { print(f"{s}{f()}") }
-fn run(xs: mut List[Noisy], f: fn() -> size) { print(f"{f()}") }
-fn wipe(xs: mut List[Noisy]) -> size { xs.clear(); return 0 }
-fn keep(xs: own List[Noisy], f: fn() -> size) { discard xs; print(f"{f()}") }
+fn show(s: string, f: fn() -> int) { print(f"{s}{f()}") }
+fn run(xs: mut List[Noisy], f: fn() -> int) { print(f"{f()}") }
+fn wipe(xs: mut List[Noisy]) -> int { xs.clear(); return 0 }
+fn keep(xs: own List[Noisy], f: fn() -> int) { discard xs; print(f"{f()}") }
 fn drain(xs: own List[Noisy], n: Noisy) { discard xs; print(n.name) }
 
 // A borrow into a variant's payload holds the field the enum is in.
@@ -203,7 +203,7 @@ fn loops(m: mut Machine) {
         m.nums.clear()
     }
     for i in 0..3 {
-        let e = m.list.get(i as size) or break
+        let e = m.list.get(i as int) or break
         m.list.push(Noisy{ name: "next" })
         print(e.name)
     }

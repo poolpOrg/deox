@@ -1,0 +1,30 @@
+// size, offset and uint are gone (#608 step 5): each is refused where a
+// type or a value is named, with what to write instead.
+
+fn a(n: size) { }                                   // ERROR "undefined type size: size is gone, a length, an index or a count is an int"
+
+fn b(at: offset) { }                                // ERROR "undefined type offset: offset is gone, a position or a distance is an int"
+
+fn c(bits: uint) { }                                // ERROR "undefined type uint: uint is gone: write u64 for bits, int for a count"
+
+fn d() -> int {
+    return size.max                                 // ERROR "undefined: size: size is gone"
+}
+
+fn e(n: int) -> u64 {
+    return n as uint                                // ERROR "undefined type uint: uint is gone"
+}
+
+fn f() -> List[offset] {                            // ERROR "undefined type offset"
+    return []
+}
+
+// A local, a field or a function may still be called size.
+struct Window {
+    size: int
+}
+
+fn g(w: Window) -> int {
+    let size = w.size
+    return size
+}

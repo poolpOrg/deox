@@ -195,7 +195,7 @@ fn main() {
             let mut index: u32 = mem_props.memoryTypeCount
             for t in 0..mem_props.memoryTypeCount {
                 let fits = (req.memoryTypeBits & ((1 as u32) << t)) != 0
-                if index == mem_props.memoryTypeCount && fits && (mem_props.memoryTypes[t as size].propertyFlags & want) == want {
+                if index == mem_props.memoryTypeCount && fits && (mem_props.memoryTypes[t as int].propertyFlags & want) == want {
                     index = t
                 }
             }

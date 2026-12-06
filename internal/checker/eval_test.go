@@ -141,7 +141,7 @@ fn spin(n: u64) -> u64 {
     return x
 }
 fn reads() -> int { return counter + 1 }
-fn index(i: size) -> u8 {
+fn index(i: int) -> u8 {
     let t: [3]u8 = [1, 2, 3]
     return t[i]
 }
@@ -240,10 +240,10 @@ fn main() {}
 func TestEvalSecrets(t *testing.T) {
 	vals, why, _ := evalAll(t, `struct State {
     a: [3]Secret[u64]
-    n: size
+    n: int
 }
 
-fn fresh(n: size) -> State { return State{ a: [3]Secret[u64]{}, n: n } }
+fn fresh(n: int) -> State { return State{ a: [3]Secret[u64]{}, n: n } }
 fn seeded() -> State {
     let x: Secret[u64] = 7
     return State{ a: [x, 0, x], n: 1 }
@@ -447,7 +447,7 @@ fn main() {}
 	}
 }
 
-// TestEvalSizeParam evaluates a constant parameter, N in [N: size], as
+// TestEvalSizeParam evaluates a constant parameter, N in [N: int], as
 // the number the instance binds it to: in a generic function called
 // with it, and in a from_literal of a type generic over it (the
 // digits of 1234 times 5), which is how std/math/bigfloat's Float[P]
@@ -455,20 +455,20 @@ fn main() {}
 func TestEvalSizeParam(t *testing.T) {
 	vals, why, _ := evalAll(t, `import "literal"
 
-fn twice[N: size]() -> int { return N as int * 2 }
+fn twice[N: int]() -> int { return N as int * 2 }
 
 pub enum E { Bad }
 
 pub fn (e: E) message() -> string { return "bad" }
 
-struct Scaled[N: size] { v: int }
+struct Scaled[N: int] { v: int }
 
 fn Scaled[N].from_literal(lit: literal.Integer) -> Result[Scaled[N], E] {
     if lit.neg { return Err(E.Bad) }
     return Ok(Scaled[N]{ v: lit.digits.len() as int * N as int })
 }
 
-fn value[N: size](s: Scaled[N]) -> int { return s.v }
+fn value[N: int](s: Scaled[N]) -> int { return s.v }
 
 let a: int = twice[21]()
 let b: int = value[5](1234)

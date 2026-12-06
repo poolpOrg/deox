@@ -146,7 +146,7 @@ struct Names {
     items: List[string]
 }
 
-fn (n: Names) index(i: size) -> borrow string {
+fn (n: Names) index(i: int) -> borrow string {
     return n.items[i]
 }
 
@@ -154,7 +154,7 @@ struct Owned {
     items: List[string]
 }
 
-fn (o: Owned) index(i: size) -> string {
+fn (o: Owned) index(i: int) -> string {
     return o.items[i].copy()
 }
 
@@ -162,11 +162,11 @@ struct Grid {
     data: List[f64]
 }
 
-fn (g: Grid) index(i: size) -> borrow f64 {
+fn (g: Grid) index(i: int) -> borrow f64 {
     return g.data[i]
 }
 
-fn (g: mut Grid) index_mut(i: size) -> borrow mut f64 {
+fn (g: mut Grid) index_mut(i: int) -> borrow mut f64 {
     return g.data[i]
 }
 
@@ -174,11 +174,11 @@ struct Stray {
     data: List[f64]
 }
 
-fn (s: Stray) index(i: size) -> borrow f64 {
+fn (s: Stray) index(i: int) -> borrow f64 {
     return s.data[i]
 }
 
-fn (s: mut Stray) index_mut(i: size) -> borrow mut f64 {
+fn (s: mut Stray) index_mut(i: int) -> borrow mut f64 {
     let mut x = 0.0
     return x                                        // ERROR "index_mut returns a place in its receiver, a field or an element reached from s"
 }
@@ -187,7 +187,7 @@ struct NoIndex {
     data: List[f64]
 }
 
-fn (n: mut NoIndex) index_mut(i: size) -> borrow mut f64 { // ERROR "NoIndex has index_mut but no index, and every m[i, j] that only reads calls index; declare fn (m: NoIndex) index(i: int) -> borrow f64 beside it"
+fn (n: mut NoIndex) index_mut(i: int) -> borrow mut f64 { // ERROR "NoIndex has index_mut but no index, and every m[i, j] that only reads calls index; declare fn (m: NoIndex) index(i: int) -> borrow f64 beside it"
     return n.data[i]
 }
 
@@ -195,12 +195,12 @@ struct Odd {
     data: List[f64]
 }
 
-fn (o: Odd) index(i: size) -> borrow f64 {
+fn (o: Odd) index(i: int) -> borrow f64 {
     return o.data[i]
 }
 
 fn (o: mut Odd) index_mut(i: u32) -> borrow mut f64 { // ERROR "index_mut and index of Odd disagree"
-    return o.data[i as size]
+    return o.data[i as int]
 }
 
 fn (o: mut Odd) first() -> borrow mut f64 {         // ERROR "-> borrow mut is the result of index_mut only"

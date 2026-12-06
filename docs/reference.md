@@ -264,8 +264,8 @@ fn(int) -> bool     a function type
 type Port = u16     a distinct named type: x as Port converts
 ```
 
-Numbers never convert implicitly, not even `int` to `size`: write
-`x as size`. `as` widens, and traps when a value does not fit; to
+Numbers never convert implicitly, not even `int` to `i64`: write
+`x as i64`. `as` widens, and traps when a value does not fit; to
 change a value, call the type: `u8.truncate(x)`, `u8.saturate(x)`.
 Integer overflow panics in every build; arithmetic that wraps is a
 call, `u64.wrapping_add(a, b)`, as are `saturating_` and `checked_`.

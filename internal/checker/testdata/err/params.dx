@@ -28,15 +28,15 @@ fn first(xs: ..int, n: int) -> int {                       // ERROR "the variadi
     return n
 }
 
-fn owned(xs: own ..string) -> size {                       // ERROR "the variadic parameter xs is a borrow of the arguments the call packs; it cannot be own"
+fn owned(xs: own ..string) -> int {                       // ERROR "the variadic parameter xs is a borrow of the arguments the call packs; it cannot be own"
     return 0
 }
 
-fn both(sep: string = ",", parts: ..string) -> size {      // ERROR "the variadic parameter parts cannot follow sep, which has a default"
+fn both(sep: string = ",", parts: ..string) -> int {      // ERROR "the variadic parameter parts cannot follow sep, which has a default"
     return parts.len()
 }
 
-fn views(xs: ..[]int) -> size {                            // ERROR "the variadic parameter xs cannot hold slices"
+fn views(xs: ..[]int) -> int {                            // ERROR "the variadic parameter xs cannot hold slices"
     return xs.len()
 }
 
@@ -44,11 +44,11 @@ fn generic[T](x: own T, y: T = 0) -> T {                   // ERROR "parameter y
     return x
 }
 
-fn window(xs: []int = [1, 2]) -> size {                    // ERROR "parameter xs is a slice and takes no default"
+fn window(xs: []int = [1, 2]) -> int {                    // ERROR "parameter xs is a slice and takes no default"
     return xs.len()
 }
 
-fn pad(text: string, width: size = text.len()) -> size {   // ERROR "the default of width cannot read text: a default is evaluated for the call, in the package's scope, and sees no parameter"
+fn pad(text: string, width: int = text.len()) -> int {   // ERROR "the default of width cannot read text: a default is evaluated for the call, in the package's scope, and sees no parameter"
     return width
 }
 
@@ -70,7 +70,7 @@ fn sum(xs: ..int) -> int {
     return s
 }
 
-fn join(sep: string, parts: ..string) -> size {
+fn join(sep: string, parts: ..string) -> int {
     return sep.len() + parts.len()
 }
 

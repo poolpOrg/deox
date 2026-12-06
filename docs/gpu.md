@@ -156,7 +156,7 @@ parameter is the invocation's index:
 
 ```
 /// ys[i] = a * xs[i] + ys[i], one element an invocation.
-@kernel fn saxpy(i: size, a: f32, xs: []f32, ys: mut []f32) {
+@kernel fn saxpy(i: int, a: f32, xs: []f32, ys: mut []f32) {
     if i >= xs.len() || i >= ys.len() { return }
     ys[i] = a * xs[i] + ys[i]
 }
@@ -197,7 +197,7 @@ settled on the issue (#78) as follows:
 
 ```
 /// Each invocation's sums[i] is the total of its group of 64.
-@kernel(workgroup: 64) fn partial(i: size, xs: []f32, sums: mut []f32, tile: shared [64]f32) {
+@kernel(workgroup: 64) fn partial(i: int, xs: []f32, sums: mut []f32, tile: shared [64]f32) {
     let l = gpu.local_index()
     tile[l] = if i < xs.len() { xs[i] } else { 0.0 }
     gpu.barrier()
@@ -293,7 +293,7 @@ Each says what to write:
 
 ```
 error: a kernel's first parameter is its invocation's index: write
-       @kernel fn saxpy(i: size, ...)
+       @kernel fn saxpy(i: int, ...)
 error: ys is a mut []f32 of a kernel, indexed at its own invocation only:
        write ys[i], or make ys a []f32 and write the result elsewhere
 error: hist is used through gpu.atomic_add and indexed: use one or the
@@ -463,7 +463,7 @@ Each step stands alone, with its own test:
    A check that fails in a callee sets a Private flag that each call
    site tests and returns on. The device's `shaderInt64` is enabled
    when it has it, and a device without it refuses kernels: the index
-   is a `size`. The C backend writes the module as static data at the
+   is an `int`. The C backend writes the module as static data at the
    dispatch, the argument buffer's bytes, the bindings and the sites'
    messages, and calls `Device.kernel_dispatch`, which runs the module
    through `run_spirv`, reads the status and panics with the site and

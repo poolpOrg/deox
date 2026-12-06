@@ -22,7 +22,7 @@ fn take_all(xs: mut List[string]) -> string {
     return "taken"
 }
 
-fn reset(xs: mut List[string]) -> size {
+fn reset(xs: mut List[string]) -> int {
     xs.clear()
     xs.push("only")
     return 0

@@ -104,7 +104,7 @@ second tool runs.
 | --- | --- | --- |
 | `bool` | `boolean` | none |
 | `i8`…`i32`, `u8`…`u32`, `f32`, `f64` | `number` | none |
-| `i64`, `u64`, `int`, `uint` | `bigint` | none: the JS API maps wasm's i64 to BigInt |
+| `i64`, `u64`, `int` | `bigint` | none: the JS API maps wasm's i64 to BigInt |
 | `string` | `string` | a copy and a UTF-8 decode, O(n), each way |
 | `[]u8` | `Uint8Array` | none: a view of the slice in the module's memory |
 | `mut []u8` | `Uint8Array` | none; what JS writes into it is in the slice |
@@ -276,7 +276,7 @@ Each step is one pull request, with its tests:
 
 1. **`extern "js"` with numbers.** The ABI `"js"` in the checker: the
    signature's types limited to `bool`, the fixed-width integers,
-   `int`, `uint` and the floats; the declaration only in a file built
+   `int` and the floats; the declaration only in a file built
    for `wasi`; the call in `unsafe`; charged `ffi`. The C backend
    emits it as an import with `import_module` set to the paired file's
    path. `deox web` copies the paired `.js` files under `js/`, and the

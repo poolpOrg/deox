@@ -285,13 +285,13 @@ func TestFieldsLoops(t *testing.T) {
     sides: int
 }
 
-pub fn count[T: fields[formattable]]() -> size {
-    let mut n: size = 0
+pub fn count[T: fields[formattable]]() -> int {
+    let mut n: int = 0
     for f in fields[T] { n += 1 }
     return n
 }
 
-pub fn own_count() -> size { return count[Shape]() }
+pub fn own_count() -> int { return count[Shape]() }
 
 pub fn square() -> Shape { return Shape{ name: "square", sides: 4 } }
 `,
@@ -1256,7 +1256,7 @@ func TestEffectsCommands(t *testing.T) {
 import "strings"
 
 /// Renders.
-pub fn render(out: mut List[int], names: List[string]) -> size {
+pub fn render(out: mut List[int], names: List[string]) -> int {
     voice(&out)
     return strings.join(names, ",").len()
 }

@@ -1,4 +1,4 @@
-fn rows(m: [][2]u8) -> size {
+fn rows(m: [][2]u8) -> int {
     return m.len()
 }
 

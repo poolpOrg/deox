@@ -241,12 +241,12 @@ pub fn (p: own Promise[T]) wait() -> T! => take(p.id)
 /// Func is dropped, and throws when called after.
 pub struct Func {
     value: Value
-    closure: uint
+    closure: u64
 }
 
-@noblock @builtin fn func_new(f: own fn(Value) -> Value) -> uint
-@noblock @builtin fn func_value(closure: uint) -> i32
-@noblock @builtin fn func_free(closure: uint)
+@noblock @builtin fn func_new(f: own fn(Value) -> Value) -> u64
+@noblock @builtin fn func_value(closure: u64) -> i32
+@noblock @builtin fn func_free(closure: u64)
 
 /// A function of f.
 @noblock pub fn func(f: own fn(Value) -> Value) -> Func {

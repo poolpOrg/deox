@@ -83,8 +83,8 @@ broadcasting, and no BLAS call.
 
 ```
 pub struct Matrix[T: ring + equatable + copyable] {
-    rows: size
-    cols: size
+    rows: int
+    cols: int
     es: List[T]       // row-major, rows * cols entries
 }
 ```

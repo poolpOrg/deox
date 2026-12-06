@@ -479,7 +479,7 @@ let d = a.matmul_dense(t)              // by a Tensor[f64] of rank 2
   the order they were pushed, as SciPy's `tocsr` adds them. A format is built and then read: there is no
   `a[i, j] = v` on a `Csr`, which would move every element after it;
   a program edits a `Coo` and converts again.
-- **The indices are `u32`, the row pointers `size`.** A product with
+- **The indices are `u32`, the row pointers `int`.** A product with
   a vector is bound by memory, not arithmetic: each element is a
   number and an index read once, and an index of four bytes instead
   of eight reads a quarter less memory. A dimension past 2³² - 1 is

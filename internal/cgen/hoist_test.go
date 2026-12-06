@@ -18,7 +18,7 @@ func TestHoistedListTests(t *testing.T) {
 fn main() {
     let mut fill = [bool][]
     for _ in 0..100 { fill.push(false) }
-    let mut j: size = 0
+    let mut j: int = 0
     while j < 100 {
         fill[j] = true
         j += 3

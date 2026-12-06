@@ -349,9 +349,9 @@ func TestTrustBoundary(t *testing.T) {
 			root := t.TempDir()
 			files := map[string]string{
 				"wrap/deox.mod": "module example.com/wrap\n",
-				"wrap/wrap.dx":  "import \"ffi\"\n\nextern \"c\" fn strlen(s: *ffi.c_char) -> ffi.c_size_t\n\npub fn clen(s: string) -> size {\n    unsafe {\n        let cs = ffi.to_cstring(s)\n        return strlen(cs.ptr()) as size\n    }\n}\n",
+				"wrap/wrap.dx":  "import \"ffi\"\n\nextern \"c\" fn strlen(s: *ffi.c_char) -> ffi.c_size_t\n\npub fn clen(s: string) -> int {\n    unsafe {\n        let cs = ffi.to_cstring(s)\n        return strlen(cs.ptr()) as int\n    }\n}\n",
 				"user/deox.mod": "module example.com/user\nrequire example.com/wrap ../wrap\n",
-				"user/user.dx":  "import \"example.com/wrap\"\n\npub fn count(s: string) -> size {\n    return wrap.clen(s) + 1\n}\n",
+				"user/user.dx":  "import \"example.com/wrap\"\n\npub fn count(s: string) -> int {\n    return wrap.clen(s) + 1\n}\n",
 				"app/deox.mod":  "module example.com/app\nrequire example.com/user ../user\n" + c.allow,
 				"app/main.dx":   "import \"example.com/user\"\n\nfn main() {\n    print(f\"{user.count(\"abc\")}\")\n}\n",
 			}

@@ -78,6 +78,6 @@ run time; it does not compile. Share through a channel, or wrap the
 value in a `sync.Mutex`.
 
 Smaller differences: integer overflow panics instead of wrapping,
-`int` and `size` do not mix without a conversion, a string index gives
+`int` and `i64` do not mix without a conversion, a string index gives
 a `u8` as in Go but there is no `rune` loop without asking
 (`strings.runes(s)`), and `match` must cover every case.

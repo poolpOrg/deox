@@ -404,7 +404,7 @@ type Opaque struct {
 }
 
 // TypeParam is a generic parameter. Bounds holds interface types, or one
-// basic type for a constant parameter (`N: size`). Assoc records the
+// basic type for a constant parameter (`N: int`). Assoc records the
 // bindings of its associated types from `where P.Item == T`.
 type TypeParam struct {
 	Name   string
@@ -421,7 +421,7 @@ type TypeParam struct {
 	Narrow Type
 }
 
-// IsConst reports whether the parameter is a constant (`N: size`).
+// IsConst reports whether the parameter is a constant (`N: int`).
 func (tp *TypeParam) IsConst() bool {
 	if len(tp.Bounds) != 1 {
 		return false
@@ -1100,7 +1100,7 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 	return t
 }
 
-// ConstValue is the binding of a constant type parameter (`N: size`,
+// ConstValue is the binding of a constant type parameter (`N: int`,
 // `M: u64`). A value that fits an int64 is Val, and Big is nil; one
 // that does not, past 2^63 - 1 for a u64 or an i128 or u128, is Big,
 // and Val is 0. Lengths and lanes, which are small, read Val; a value

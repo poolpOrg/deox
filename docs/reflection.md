@@ -100,7 +100,7 @@ describe(Point{ x: 1, y: 2, label: "origin" })   // Point{x: 1, y: 2, label: ori
 - `f.get(v)` is a borrow of that field of `v`, derived from `v` (§2.9),
   of type `f.type`. Inside the body `f.type` is a type parameter; the
   bound on `T` says what it can do.
-- `f.index` is the field's position, a constant `size`.
+- `f.index` is the field's position, a constant `int`.
 - Inside the body the field's type is named `f.type` in messages. It
   is a type parameter of its own, bounded as `fields[B]` says: `formattable`
   admits the built-in types, which no interface of the program can.
@@ -258,7 +258,7 @@ evaluates it at build time:
 - The evaluator is an interpreter over the checked program, not
   generated code run on the build machine, so it gives the same answer
   for every target: integers wrap or trap as the target's would,
-  `size` is the target's.
+  `int` is the same on every target.
 - Results are part of the unit's hash (SPEC §8.7), so a change to the
   function evaluated rebuilds what used its value.
 

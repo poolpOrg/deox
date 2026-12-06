@@ -17,7 +17,7 @@ fn main() {
     print(f"{u8.min} {u8.max} {i8.min} {i8.max}")
     print(f"{u16.max} {i16.min} {u32.max} {i32.min} {i32.max}")
     print(f"{u64.max} {i64.min} {i64.max}")
-    print(f"{int.min} {int.max} {uint.max} {int.max} {int.min}")
+    print(f"{int.min} {int.max} {u64.max} {int.max} {int.min}")
     print(f"{u128.max} {i128.min} {i128.max}")
     print(f"{Port.max} {Port.min} {top} {table[0]} {table[2]}")
     print(f"{clamp_add(200, 100)} {clamp_add(1, 2)}")

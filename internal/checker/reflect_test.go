@@ -22,13 +22,13 @@ func TestFieldsLoops(t *testing.T) {
     sides: int
 }
 
-pub fn count[T: fields[formattable]]() -> size {
-    let mut n: size = 0
+pub fn count[T: fields[formattable]]() -> int {
+    let mut n: int = 0
     for f in fields[T] { n += 1 }
     return n
 }
 
-pub fn own_count() -> size { return count[Shape]() }
+pub fn own_count() -> int { return count[Shape]() }
 
 pub fn square() -> Shape { return Shape{ name: "square", sides: 4 } }
 `,
@@ -43,7 +43,7 @@ fn loose[T](v: T) -> List[string] { return names(v) }
 fn handle[T: fields[formattable]](v: T) {
     for f in fields[T] {
         let k = f
-        let g = fn() -> size { return f.index }
+        let g = fn() -> int { return f.index }
         discard f.colour
         discard f.get(3)
     }
@@ -517,7 +517,7 @@ fn misuse[T: variants[int]](x: T, y: int) {
         discard v.is
         discard v.is(y)
         for p in fields[v] { discard p.get(y) }
-        let g = fn() -> size { return v.index }
+        let g = fn() -> int { return v.index }
     }
 }
 fn structs[T: fields[int]](x: T) { for v in variants[T] { } }
