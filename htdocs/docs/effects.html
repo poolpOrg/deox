@@ -40,7 +40,9 @@ the attributes with the inference of <code>@noblock</code>, <code>@noalloc</code
 <code>@nopanic</code> and <code>@realtime</code>, the sanitizer, generics, function values
 and interfaces, foreign functions, <code>deox check -why</code> with <code>deox fix
 -effects</code>, and the standard library's computation packages annotated.
-The open questions below remain open. It is
+The open questions below remain open, and a change to how a closure
+counts, "A closure that is handed over" (#918), is proposed below and
+not built: it waits for the user's review. It is
 written to find out whether a function can promise not to allocate,
 not to panic, not to block, or all three and more, and have the
 checker hold it to that through every call it makes, including the
@@ -684,6 +686,180 @@ interrupt may come before the program starts, and prints
 <code>irq 78</code>; the test reads the bound the build reported. The
 annotated packages' tests pass, under <code>-effects</code> too.</p>
 </li>
+</ol>
+<h2 id="a-closure-that-is-handed-over"><a href="#a-closure-that-is-handed-over">A closure that is handed over</a></h2>
+<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/918">#918</a>, step 1.
+Proposed, not built: this section is the design, for the user's review
+before any code. Its choices are listed at its end.</p>
+<h3 id="what-is-wrong-today"><a href="#what-is-wrong-today">What is wrong today</a></h3>
+<p>A closure written in a function is part of that function's reach,
+"whether or not the body calls it" (step 1). So a function that only
+makes a closure and gives it away is held to what the closure does:</p>
+<pre class="code">@noblock
+fn (c: mut Counter) update(m: Msg) -&gt; ui.Cmd[Msg] {
+    match m {
+        Load =&gt; return ui.task(fn() =&gt; Loaded(r: web.get(c.url)))
+        ...
+    }
+}</pre>
+<p><code>update</code> does not wait: it builds a command and returns. <code>web.get</code>
+runs later, in a task the runtime starts. The checker refuses it all
+the same, "update is <code>@noblock</code>, but it receives from a channel", and
+std/ui works around it with functions passed by name
+(docs/components.md, "Open questions"). The rule was right for the
+closures the effects were built for, those a function calls or lends
+to what calls them (<code>xs.sort(fn(a, b) =&gt; a &lt; b)</code>), and wrong for one
+that leaves.</p>
+<p>Four places already had to say so by hand: what <code>js.promise</code>, std/js's
+<code>run</code>, a task scope's <code>start</code> and a task group's <code>start</code> are given is
+"not this function's reach" in the pass, a list of names in the
+checker. Each of them takes its function as an <code>own fn</code> parameter. The
+rule below is that list made general.</p>
+<h3 id="the-rule"><a href="#the-rule">The rule</a></h3>
+<p>**A closure written as the argument of an <code>own</code> parameter of <code>fn</code> type
+is not in the reach of the function it is written in.** The function
+that takes it owns it from there, and what happens during the call is
+what that function does, which the checker knows already.</p>
+<p>Nothing has to be proved about the callee to make this sound, and
+"never called there" is not a new analysis. It falls out of two rules
+the pass has:</p>
+<ul>
+<li>A function that <strong>calls</strong> a function value it owns keeps no effect:
+"calls a function value, whose effects are not known". Only a
+borrowed <code>fn</code> parameter is transparent, and only because it cannot be
+stored.</li>
+<li>A caller keeps an effect only if its callee does.</li>
+</ul>
+<p>So there are two cases, and the checker tells them apart today:</p>
+<table>
+<thead>
+<tr><th>The callee, given <code>f: own fn()</code></th><th>What it keeps</th><th>The writer of the closure</th></tr>
+</thead>
+<tbody>
+<tr><td>stores it: in a field, a variant, a list, a channel</td><td>its own effects, the closure's body not among them</td><td>keeps them too: the body does not run during the call</td></tr>
+<tr><td>calls it, or passes it to something that calls it</td><td>nothing</td><td>keeps nothing either, by the call, as now</td></tr>
+</tbody>
+</table>
+<p>Checked on main with a probe: <code>@noblock fn keep(f: own fn() -&gt; int) -&gt;
+Cmd =&gt; Cmd{ f: f }</code> is accepted, and <code>@noblock fn call_it(f: own fn()
+-&gt; int) -&gt; int =&gt; f()</code> is refused, as is a <code>@noblock</code> function that
+reaches <code>call_it</code> through a third. What changes is only that the
+closure's body stops being added to its writer a second time.</p>
+<p>The closure is still checked, by itself: the pass infers every
+closure's reach as a function's (step 6), and whoever calls a stored
+function value is the one that keeps nothing for it. No effect is lost;
+it is counted where the closure runs.</p>
+<h3 id="what-handed-over-covers-and-what-it-does-not"><a href="#what-handed-over-covers-and-what-it-does-not">What "handed over" covers, and what it does not</a></h3>
+<p>Covered by the rule as proposed:</p>
+<ul>
+<li>a closure literal passed directly for an <code>own fn</code> parameter of a
+function or a method written in deox, generic or not, in this
+package or another: <code>ui.task(fn() =&gt; ...)</code>, <code>group.start(fn() =&gt; ...)</code>,
+<code>ui.on_input(fn(s) =&gt; Typed(text: s))</code>, <code>ui.map(node, fn(a) =&gt; Wrap(a))</code>.</li>
+</ul>
+<p>Still in the writer's reach, as today:</p>
+<ul>
+<li>**a closure passed for a borrowed <code>fn</code> parameter.** It runs during
+the call; that is what transparent means. <code>xs.sort(less)</code>, <code>xs.map(f)</code>.</li>
+<li><strong>a closure passed for a type parameter with an effect bound,</strong>
+<code>F: fn(f32) -&gt; f32 + realtime</code>. It is checked against the bound by
+its own reach, where the instance is made; nothing changes.</li>
+<li><strong>a closure the function calls,</strong> directly, <code>(fn() =&gt; x)()</code>, or
+through a local, <code>let f = fn() =&gt; ...; f()</code>. A closure bound to a
+local stays counted whatever is done with the local afterwards: the
+rule reads the argument, not the flow of a variable (see choice 1).</li>
+<li><strong>a closure given to C or to a builtin.</strong> An <code>extern "c"</code> function
+and a builtin have no body for the checker to read, so nothing shows
+that they do not call it at once. They keep what their declaration
+says, and the closure stays the writer's.</li>
+<li><strong>what making the closure costs.</strong> A closure that outlives the call
+and captures is boxed: "makes a closure that outlives the call, whose
+captures are boxed" stays an error under <code>@noalloc</code>, <code>@nopanic</code> and
+<code>@realtime</code>. Handing a closure over is free under <code>@noblock</code> and
+never under the three others, unless it captures nothing. So std/ui's
+<code>update</code> gains from this and an audio callback does not, which is as
+it should be: a callback that queues work allocates.</li>
+</ul>
+<p>Not decided by the rule, and listed as choices below: a closure put
+straight into a field or a variant, sent on a channel, or returned.
+Each is as much "only stored" as an argument is, and each is refused
+today.</p>
+<h3 id="what-it-costs-the-checker"><a href="#what-it-costs-the-checker">What it costs the checker</a></h3>
+<p>One condition in one place. <code>collect</code> (internal/checker/effects.go)
+already skips the closures it calls detached; the set is filled from
+four names. It would be filled instead from every call whose
+parameter is <code>own</code> and of <code>fn</code> type and whose callee is a deox
+function, read from the call's signature (<code>Info.Calls</code>), which the
+pass has. No new pass, no change to the fixed point over the call
+graph, and no change to the sanitizer: <code>deox test -effects</code> marks what
+runs inside a function that carries an effect, and a closure the
+runtime runs later is outside it. A closure that some <code>@noblock</code>
+function wrongly ran would trap there, which is the check behind the
+check.</p>
+<p>The stack bound of a <code>@nopanic</code> function (see "Stacks") is taken over
+its reach, so a handed-over closure leaves it too. That is right for
+the same reason: it runs on another call's stack.</p>
+<p><code>deox check -why</code> gains a line for the case, so that a reader sees
+where the effect went: "the closure is handed to task, which owns it:
+it is not counted here".</p>
+<h3 id="how-stdui-then-reads"><a href="#how-stdui-then-reads">How std/ui then reads</a></h3>
+<p><code>update</code> stays <code>@noblock</code>, as the user decided, and the page's first
+example is accepted as written:</p>
+<pre class="code">Load =&gt; return ui.task(fn() =&gt; Loaded(r: web.get(c.url)))</pre>
+<p><code>ui.task</code> is <code>@noblock pub fn task[M](f: own fn() -&gt; M) -&gt; Cmd[M]</code>
+already, and it only stores <code>f</code> in the command; the runtime's loop
+starts it. A named function still works where it reads better,
+<code>ui.task(load)</code>.</p>
+<p><code>ui.task_for(arg, f)</code> exists only because a closure could not carry
+the argument. With the rule it has no use a closure does not cover
+(choice 4).</p>
+<h3 id="tests-the-change-would-come-with"><a href="#tests-the-change-would-come-with">Tests the change would come with</a></h3>
+<p>In internal/checker/testdata/err/fneffects.dx, beside step 6's: a
+closure that waits, handed to a function that stores it, accepted
+under <code>@noblock</code>; the same closure handed to a function that calls it,
+refused, with the chain through the callee; handed to a function that
+passes it on to one that calls it, refused; passed for a borrowed
+parameter, refused as now; bound to a local and then handed over,
+refused under choice 1's recommendation; a capturing closure handed
+over under <code>@noalloc</code>, refused for its box. And std/ui's example with
+a closure, run under <code>-effects</code>.</p>
+<h3 id="choices-for-the-user"><a href="#choices-for-the-user">Choices for the user</a></h3>
+<ol>
+<li>
+<p><strong>Which places hand a closure over.</strong></p>
+<ul>
+<li>(A, recommended) An argument for an <code>own fn</code> parameter, and
+nothing else. It is #918's wording, it needs no flow analysis, and
+it covers std/ui, tasks and std/js.</li>
+<li>(B) Also a closure written straight into a field or a variant of
+<code>fn</code> type, <code>Cmd{ f: fn() =&gt; ... }</code>, and one sent on a channel.
+Sound for the same reason (whoever calls a stored function value
+keeps nothing), and it would let a package build its own commands
+without a helper function. It is a second and third place to
+explain.</li>
+<li>(C) Also a closure that is returned, <code>return fn() =&gt; ...</code>.</li>
+<li>(D) Any closure the function does not itself call, wherever it
+goes, a local included. The most permissive, and the only one
+that needs the checker to follow a local through the body.</li>
+</ul>
+</li>
+<li><strong>Closures given to builtins and to C stay counted</strong> (recommended),
+since nothing shows they are not called at once. The alternative is
+an attribute on the declaration that says a parameter is only
+stored, which is a promise the checker cannot hold a C function to.</li>
+<li><strong>The names in the checker go where the rule covers them</strong>
+(recommended): <code>js.promise</code> and a scope's and a group's <code>start</code>, when
+they are functions written in deox, since one rule is easier to
+trust than a rule and a list. std/js's <code>run</code> is a builtin, which
+choice 2 leaves counted, so it stays on the list, as the one
+builtin known to run its function as a task. A spawned call is not
+a closure argument and keeps its own treatment.</li>
+<li>**<code>ui.task_for</code> is removed** (recommended), since std/ui has no
+users to break yet and a closure says the same with one function
+fewer; or kept as a shorthand for the case of one text argument.</li>
+<li><strong>Where it is written down.</strong> SPEC's effects section gains the rule
+and the cases above, and docs/chapters/effects.md a paragraph and an
+example, in the PR that builds it.</li>
 </ol>
 <h2 id="bounded-time"><a href="#bounded-time">Bounded time</a></h2>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/464">#464</a>, step 3.
