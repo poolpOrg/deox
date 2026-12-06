@@ -85,8 +85,8 @@ fn load(text: string) -> Result[Config, LoadError] {
 // The caller that does not care which error it was returns the boxed
 // Error: wrap attaches a sentence and boxes, ? propagates.
 fn report(name: string, text: string) -> string! {
-    onexit print(f"  {name}: done")
-    onerror print(f"  {name}: giving up")
+    onexit println(f"  {name}: done")
+    onerror println(f"  {name}: giving up")
     let cfg = load(text).wrap(f"loading {name}")?
     // or with a value: the default.
     let retries = cfg.retries or 3
@@ -106,8 +106,8 @@ fn main() -> ()! {
     ]
     for i in 0..names.len() {
         match report(names[i], texts[i]) {
-            Ok(line) => print(f"{names[i]}: {line}")
-            Err(e)   => print(f"{names[i]}: error: {e}")
+            Ok(line) => println(f"{names[i]}: {line}")
+            Err(e)   => println(f"{names[i]}: error: {e}")
         }
     }
 
@@ -122,14 +122,14 @@ fn main() -> ()! {
                 Missing(key) => f"missing {key}"
             }
         }
-        print(f"{strings.replace(text, "\n", " / ")} => {verdict}")
+        println(f"{strings.replace(text, "\n", " / ")} => {verdict}")
     }
 
     // or with a panic: failure here would be a bug in this program.
     let answer = number("42") or panic("42 is a number")
     // A Result cannot be dropped on the floor; discard says it is meant.
     discard number("forty-two")
-    print(f"answer {answer}")
+    println(f"answer {answer}")
 
     // The first row with a bad cell ends the search for both loops.
     let rows = ["1 2 3", "4 x 6", "7 8 9"]
@@ -141,11 +141,11 @@ fn main() -> ()! {
             sum += number(cell) or break outer
         }
     }
-    print(f"sum before the bad cell: {sum}")
+    println(f"sum before the bad cell: {sum}")
 
     // An error returned from main is printed with its chain, and the
     // program exits non-zero; this one ends well.
     let last = report("last", "host=::1\nport=22")?
-    print(f"last: {last}")
+    println(f"last: {last}")
     return Ok
 }

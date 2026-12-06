@@ -324,10 +324,10 @@ fn selftest() {
         "csv --limit 3",
     ]
     for q in queries {
-        print(f"$ {q}")
+        println(f"$ {q}")
         match try_line(q, crew) {
-            Ok(text) => print(strings.trim_right(text, "\n"))
-            Err(e)   => print(f"csv: {e.message()}")
+            Ok(text) => println(strings.trim_right(text, "\n"))
+            Err(e)   => println(f"csv: {e.message()}")
         }
     }
     let broken = [
@@ -339,10 +339,10 @@ fn selftest() {
         "a,b\r\n\"1\"\"\",\"\"\"2\"\r\n",
     ]
     for text in broken {
-        print(f"$ csv < [{shown(strings.replace(text, "\r", "\\r"))}]")
+        println(f"$ csv < [{shown(strings.replace(text, "\r", "\\r"))}]")
         match try_line("csv", text) {
-            Ok(out) => print(strings.trim_right(out, "\n"))
-            Err(e)  => print(f"csv: {e.message()}")
+            Ok(out) => println(strings.trim_right(out, "\n"))
+            Err(e)  => println(f"csv: {e.message()}")
         }
     }
 }

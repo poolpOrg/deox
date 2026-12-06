@@ -328,7 +328,7 @@ fn main() {
         "let i = 0; while true { i = i + 1; }",
         "print 1 / (2 - 2);",
     ] {
-        print(f"$ {broken}")
+        println(f"$ {broken}")
         discard os.stdout().write(run(broken))
     }
 }

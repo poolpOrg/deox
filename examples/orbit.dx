@@ -86,10 +86,10 @@ fn orbit(altitude: f64[si.km]) {
     let back: f64[si.m] = r.sub(start).norm()
     let drift = (energy(r, v) - e0) / e0
     let minutes: f64[si.min] = f64[si.min].rescale(period)
-    print(f"orbit at {altitude:.0f} {units.name(altitude)}: {speed:.1f} {units.name(speed)}, once every {minutes:.2f} {units.name(minutes)}")
-    print(f"  after {steps + 1} steps: back within {back:.1f} {units.name(back)} of the start, never more than {wobble:.1f} {units.name(wobble)} off the circle")
+    println(f"orbit at {altitude:.0f} {units.name(altitude)}: {speed:.1f} {units.name(speed)}, once every {minutes:.2f} {units.name(minutes)}")
+    println(f"  after {steps + 1} steps: back within {back:.1f} {units.name(back)} of the start, never more than {wobble:.1f} {units.name(wobble)} off the circle")
     let kept = if math.abs(drift) < 1e-9 { "kept to a part in a billion" } else { f"drifted by {drift:.1e}" }
-    print(f"  energy {e0:.4e} {units.name(e0)}, {kept}")
+    println(f"  energy {e0:.4e} {units.name(e0)}, {kept}")
 }
 
 fn throw(speed: f64[si.m / si.s], angle: f64[si.deg]) {
@@ -112,8 +112,8 @@ fn throw(speed: f64[si.m / si.s], angle: f64[si.deg]) {
     }
     // Drag left out, the range is v**2 sin(2 theta) / g.
     let formula: f64[si.m] = speed * speed * math.sin(2.0 * (theta as f64)) / si.g0
-    print(f"throw at {speed:.0f} {units.name(speed)}, {angle:.0f} {units.name(angle)}: lands {r.x:.2f} {units.name(r.x)} away after {flight:.3f} {units.name(flight)}, {top:.2f} {units.name(top)} at the top")
-    print(f"  the formula says {formula:.2f} {units.name(formula)}")
+    println(f"throw at {speed:.0f} {units.name(speed)}, {angle:.0f} {units.name(angle)}: lands {r.x:.2f} {units.name(r.x)} away after {flight:.3f} {units.name(flight)}, {top:.2f} {units.name(top)} at the top")
+    println(f"  the formula says {formula:.2f} {units.name(formula)}")
 }
 
 fn main() {
