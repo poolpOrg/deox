@@ -1,0 +1,230 @@
+// Datagrams (RFC 9221, docs/quic.md step 14): the parameter and the
+// frame on the wire; two machines that take them, and the refusals of
+// those that do not; what is lost is not sent again; and the queues;
+// then two ends over the loopback, and under the simulator with loss.
+
+import "crypto/pkey"
+import "crypto/x509"
+import "runtime/sim"
+import "strings"
+import "task"
+import "time"
+
+@test fn the_parameter_and_the_frame_round_trip() {
+    let mut p = params()
+    p.max_datagram_frame_size = 1200
+    let back = decode_params(encode_params(p), false) or panic("decoded")
+    assert(back.max_datagram_frame_size == 1200, f"{back.max_datagram_frame_size}")
+    assert((decode_params(encode_params(params()), false) or panic("decoded")).max_datagram_frame_size == 0, "absent is 0")
+    // Type 0x31 carries its length; 0x30 takes the rest of the packet.
+    let mut sb = ""
+    Frame.Datagram(data: "hello").encode(&sb)
+    assert(sb == "\x31\x05hello", f"{sb:?}")
+    let fs = parse_frames(sb + "\x30world") or panic("parsed")
+    assert(fs.len() == 2 && fs[0] == Frame.Datagram(data: "hello") && fs[1] == Frame.Datagram(data: "world"), "both kinds")
+    assert(Frame.Datagram(data: "x").is_ack_eliciting(), "ack-eliciting")
+}
+
+fn dgram_limits(max: u64) -> Limits {
+    let mut l = limits()
+    l.max_datagram = max
+    return l
+}
+
+// What a machine received, in order.
+fn taken(m: mut Machine) -> List[string] {
+    let mut out = [string][]
+    while let Some(d) = m.recv_datagram() { out.push(d) }
+    return out
+}
+
+@test fn datagrams_go_both_ways_between_ends_that_take_them() {
+    let mut p = connected_with(dgram_limits(1200), dgram_limits(1200))
+    for i in 0..5 { p.c.send_datagram(f"to the server {i}") or panic("queued") }
+    for i in 0..3 { p.s.send_datagram(f"to the client {i}") or panic("queued") }
+    p.settle()
+    let at_s = taken(&p.s)
+    let at_c = taken(&p.c)
+    assert(at_s.len() == 5 && at_s[0] == "to the server 0" && at_s[4] == "to the server 4", f"{at_s.len()} at the server")
+    assert(at_c.len() == 3 && at_c[2] == "to the client 2", f"{at_c.len()} at the client")
+    // The longest that goes: within the peer's limit and one packet.
+    let max = p.c.max_datagram_out()
+    assert(max > 1100 && max < 1200, f"{max}")
+    p.c.send_datagram(strings.repeat("m", max)) or panic("the longest")
+    match p.c.send_datagram(strings.repeat("m", max + 1)) {
+        Ok(_)  => assert(false, "one byte past the longest")
+        Err(r) => assert(r == DatagramRefusal.Long(max: max), "too long")
+    }
+    p.settle()
+    let longest = taken(&p.s)
+    assert(longest.len() == 1 && longest[0].len() == max, "the longest arrives whole")
+}
+
+@test fn a_peer_that_takes_none_gets_none() {
+    // The server takes none: the client refuses to send.
+    let mut p = connected_with(dgram_limits(1200), limits())
+    match p.c.send_datagram("x") {
+        Ok(_)  => assert(false, "sent to a peer that takes none")
+        Err(r) => assert(r == DatagramRefusal.Off, "off")
+    }
+    // A small limit is the peer's to say.
+    let mut q = connected_with(limits(), dgram_limits(40))
+    match q.c.send_datagram(strings.repeat("y", 100)) {
+        Ok(_)  => assert(false, "past the peer's 40 bytes")
+        Err(r) => assert(r == DatagramRefusal.Long(max: 37), "the frame's 40 bytes, less its type and length")
+    }
+    // A DATAGRAM to an end that takes none, or past what it takes,
+    // closes with PROTOCOL_VIOLATION.
+    closes(limits(), one(Frame.Datagram(data: "x")), protocol_violation, "a datagram to an end that takes none")
+    closes(dgram_limits(10), one(Frame.Datagram(data: strings.repeat("z", 20))), protocol_violation, "a datagram past the limit")
+}
+
+@test fn a_lost_datagram_is_not_sent_again() {
+    let mut p = connected_with(dgram_limits(1200), dgram_limits(1200))
+    // Ten of 700 bytes: one a packet. The first three the server sends
+    // are lost.
+    for i in 0..10 { p.s.send_datagram(f"{i} " + strings.repeat("d", 700)) or panic("queued") }
+    p.drop_server = 3
+    p.settle()
+    let got = taken(&p.c)
+    assert(got.len() == 7, f"{got.len()} arrived")
+    assert(strings.starts_with(got[0], "3 ") && strings.starts_with(got[6], "9 "), "the first three lost, and not sent again")
+    assert(p.s.dgram_out.len() == 0 && p.s.spaces[2].resend.len() == 0, "nothing left to send again")
+    assert(p.c.is_established() && p.s.is_established(), "the connection goes on")
+}
+
+@test fn a_full_queue_drops_its_oldest() {
+    let mut p = connected_with(dgram_limits(1200), dgram_limits(1200))
+    for i in 0..100 { p.c.send_datagram(f"{i}") or panic("queued") }
+    assert(p.c.dgram_out.len() == 64 && p.c.dgram_out[0] == "36", "the newest 64 wait")
+    p.settle()
+    let got = taken(&p.s)
+    assert(got.len() == 64 && got[0] == "36" && got[63] == "99", f"{got.len()} arrived")
+    // The receiver's queue holds 64 too.
+    for i in 0..100 { p.c.send_datagram(f"again {i}") or panic("queued") }
+    p.settle()
+    for i in 0..30 { p.c.send_datagram(f"more {i}") or panic("queued") }
+    p.settle()
+    let late = taken(&p.s)
+    assert(late.len() == 64 && late[63] == "more 29", f"{late.len()} kept, the last {late.get(63) or "-"}")
+}
+
+// ---------------------------------------------------------------------------
+// Two ends over the loopback
+
+fn dgram_server_cfg(p: Pki, max: u64) -> ServerConfig {
+    let mut cfg = server_cfg(p)
+    cfg.params.max_datagram_frame_size = max
+    return cfg
+}
+
+fn dgram_client_cfg(p: Pki, max: u64) -> ClientConfig {
+    let mut cfg = client_cfg(p)
+    cfg.params.max_datagram_frame_size = max
+    return cfg
+}
+
+@test fn datagrams_between_two_ends() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let l = listen("127.0.0.1:0", dgram_server_cfg(p, 1200)) or panic("listen")
+    let c = dial(l.addr(), dgram_client_cfg(p, 1200)) or panic("dial")
+    let srv = l.accept() or panic("accept")
+    match c.send_datagram("ping") {
+        Ok(_)  => { }
+        Err(e) => panic(e.message())
+    }
+    assert((srv.recv_datagram() or panic("received")) == "ping", "the server's")
+    srv.send_datagram("pong") or panic("sent")
+    assert((c.recv_datagram() or panic("received")) == "pong", "the client's")
+    match c.send_datagram(strings.repeat("x", 5000)) {
+        Ok(_)  => assert(false, "a datagram past one packet")
+        Err(e) => assert(strings.starts_with(e.message(), "quic: a datagram longer than the "), e.message())
+    }
+    // A wait ends with the connection.
+    c.close(0, "")
+    match srv.recv_datagram() {
+        Ok(d)  => assert(false, f"a datagram {d} after the close")
+        Err(_) => { }
+    }
+    l.close()
+}
+
+@test fn a_server_that_takes_none_refuses_them() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let l = listen("127.0.0.1:0", server_cfg(p)) or panic("listen")
+    let c = dial(l.addr(), dgram_client_cfg(p, 1200)) or panic("dial")
+    match c.send_datagram("x") {
+        Ok(_)  => assert(false, "sent to a server that takes none")
+        Err(e) => assert(e.message() == "quic: the peer takes no datagrams", e.message())
+    }
+    c.close(0, "")
+    l.close()
+}
+
+// ---------------------------------------------------------------------------
+// Under the simulator
+
+// The server's end: every datagram it takes, by its number, until the
+// connection ends; what it saw goes on out.
+fn dgram_sim_server(leaf: own string, key: own string, ready: own chan string, out: own chan (int, int)) {
+    let mut chain = [x509.Certificate][]
+    chain.push(x509.parse(leaf) or panic("the server's certificate"))
+    let k = pkey.private_from_der(key) or panic("the server's key")
+    let mut ps = params()
+    ps.max_datagram_frame_size = 1200
+    let cfg = ServerConfig{ chain: chain, key: k, alpn: h3(), params: ps }
+    let l = listen("0.0.0.0:4433", cfg) or panic("listen")
+    ready <- l.addr()
+    let c = l.accept() or panic("accept")
+    let mut seen = [int]{}
+    let mut twice = 0
+    loop {
+        let d = c.recv_datagram() or break
+        let n = strings.parse_int(d) or -1
+        if !seen.insert(n) { twice += 1 }
+    }
+    out <- (seen.len(), twice)
+}
+
+fn dgram_sim_client(addr: own string, root: own string) {
+    let mut roots = x509.pool()
+    roots.add(x509.parse(root) or panic("the root"))
+    let mut cfg = config(h3())
+    cfg.name = "www.example.test"
+    cfg.roots = roots
+    cfg.verify_at = time.unix()
+    cfg.params.max_datagram_frame_size = 1200
+    let c = dial(addr, cfg) or panic("dial")
+    for i in 0..100 {
+        c.send_datagram(f"{i}") or panic("sent")
+        time.sleep(2 * time.millisecond)
+    }
+    time.sleep(time.second)
+    c.close(0, "done")
+}
+
+@test(seeds: 20)
+fn datagrams_under_loss() {
+    let nw = sim.network()
+    nw.latency(2 * time.millisecond, 20 * time.millisecond)
+    nw.faults(sim.NetFaults{ reset: 0.0, partial_read: 0.0, loss: 0.2 })
+    let p = ed25519_pki()
+    let leaf = p.leaf.der()
+    let key = p.key.private_der() or panic("the key's DER")
+    let root = p.root.der()
+    let ready = chan string(1)
+    let out = chan (int, int)(1)
+    let g = task.group()
+    sim.host("server", fn() {
+        let (lf, k, r, o) = (leaf.copy(), key.copy(), ready.copy(), out.copy())
+        g.start(fn() { dgram_sim_server(lf.copy(), k.copy(), r.copy(), o.copy()) })
+    })
+    let addr = (<-ready) or panic("the server's address")
+    sim.host("client", fn() {
+        let (a, r) = (addr.copy(), root.copy())
+        g.start(fn() { dgram_sim_client(a.copy(), r.copy()) })
+    })
+    let (got, twice) = (<-out) or panic("no outcome")
+    assert(got > 0 && got < 100, f"{got} of 100 arrived over a network that loses a fifth")
+    assert(twice == 0, f"{twice} arrived twice")
+}

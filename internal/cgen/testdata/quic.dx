@@ -1,14 +1,16 @@
 // The QUIC interop test's program (quic_test.go): an echo server over
-// std/net/quic, and a client that checks one.
+// std/net/quic, of streams and datagrams (RFC 9221), and a client that
+// checks one.
 //
-//   quic serve ADDR CERT KEY     echoes every stream; prints "listening ADDR"
-//   quic echo ADDR CA NAME       four streams through a server; "ok N" each
+//   quic serve ADDR CERT KEY     echoes every stream and datagram; prints "listening ADDR"
+//   quic echo ADDR CA NAME       four streams and a datagram through a server; "ok ..." each
 
 import "crypto/x509"
 import "io"
 import "net/quic"
 import "os"
 import "task"
+import "time"
 
 fn alpn() -> List[string] {
     let mut l = List[string]()
@@ -32,10 +34,20 @@ fn echo(st: mut quic.Stream) {
     }
 }
 
+// Every datagram sent back as it came.
+fn echo_datagrams(c: quic.Conn) {
+    loop {
+        let d = c.recv_datagram() or return
+        discard c.send_datagram(d)
+    }
+}
+
 // Every stream is a task of the connection's group, every connection a
 // task of the server's.
 fn serve_conn(c: mut quic.Conn) {
     let streams = task.group()
+    let dc = c.copy()
+    streams.start(fn() { echo_datagrams(dc) })
     loop {
         match c.accept_stream() {
             Ok(s)  => {
@@ -48,7 +60,8 @@ fn serve_conn(c: mut quic.Conn) {
 }
 
 fn serve(addr: string, cert: string, key: string) {
-    let cfg = quic.load_server_config(cert, key, alpn()) or panic("the server's certificate")
+    let mut cfg = quic.load_server_config(cert, key, alpn()) or panic("the server's certificate")
+    cfg.params.max_datagram_frame_size = 1200
     let l = quic.listen(addr, cfg) or panic("listen")
     print(f"listening {l.addr()}")
     let conns = task.group()
@@ -83,6 +96,7 @@ fn client(addr: string, ca: string, name: string) {
     let mut cfg = quic.config(alpn())
     cfg.name = name.copy()
     cfg.roots = roots
+    cfg.params.max_datagram_frame_size = 1200
     let c = match quic.dial(addr, cfg) {
         Ok(c)  => c
         Err(e) => {
@@ -95,6 +109,19 @@ fn client(addr: string, ca: string, name: string) {
             Ok(n)  => print(f"ok {n}")
             Err(e) => print(f"FAIL stream {k}: {e.message()}")
         }
+    }
+    // Datagrams may be lost, even here: a few go, and one back will do.
+    for _ in 0..5 {
+        match c.send_datagram("a datagram") {
+            Ok(_)  => { }
+            Err(e) => print(f"FAIL datagram: {e.message()}")
+        }
+    }
+    let mut w = c.copy()
+    w.set_stop(time.after(5 * time.second))
+    match w.recv_datagram() {
+        Ok(d)  => if d == "a datagram" { print("ok datagram") } else { print(f"FAIL datagram: {d:?}") }
+        Err(e) => print(f"FAIL datagram: {e.message()}")
     }
     c.close(0, "done")
 }
