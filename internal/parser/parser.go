@@ -166,7 +166,7 @@ func declKind(t token.Token) token.Kind {
 // checker refuses a unit on the ones that are no number.
 func numberName(name string) bool {
 	switch name {
-	case "int", "uint", "size", "offset", "bool", "string", "bytes", "rune":
+	case "int", "bool", "string", "bytes", "rune":
 		return true
 	}
 	return unitCallName(name)
@@ -836,7 +836,7 @@ func (p *Parser) parseTypeArg() ast.Type {
 		return &ast.BoundParam{At: pos, Name: name, Bounds: p.parseBounds()}
 	}
 	if p.is(token.INT) {
-		// Simd[f32, 4]: a constant for a parameter N: size.
+		// Simd[f32, 4]: a constant for a parameter N: int.
 		lit := p.tok.Lit
 		p.next()
 		return &ast.ConstType{At: pos, Lit: lit}

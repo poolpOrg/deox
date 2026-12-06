@@ -12,7 +12,7 @@ struct Pair {
     b: string
 }
 
-fn fresh_or_borrowed(s: string, c: bool) -> size {
+fn fresh_or_borrowed(s: string, c: bool) -> int {
     let t = if c { s } else { f"{s}!" }             // ERROR "would not outlive this statement"
     return t.len()
 }

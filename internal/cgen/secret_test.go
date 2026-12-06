@@ -29,9 +29,8 @@ func secretOpsSource() (string, map[string]int) {
 	}
 	tys := []ty{
 		{"u8", false, "u128"}, {"u16", false, "u128"}, {"u32", false, "u128"}, {"u64", false, "u128"}, {"u128", false, "u128"},
-		{"uint", false, "u128"},
 		{"i8", true, "i128"}, {"i16", true, "i128"}, {"i32", true, "i128"}, {"i64", true, "i128"}, {"i128", true, "i128"},
-		{"int", true, "i128"}, {"offset", true, "i128"},
+		{"int", true, "i128"},
 	}
 	// The comparisons on secrets beside each other, and beside a public
 	// value on either side.

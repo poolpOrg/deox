@@ -156,6 +156,12 @@ jobs:
       - name: shellcheck, if the runner has none
         run: command -v shellcheck || scripts/ci-apt.sh shellcheck
       - run: scripts/test.sh ci-job lint
+      # What this runner had, in the log, for scripts/ci-pools.sh
+      # (pools.yml), which compares GitHub's runners with the local ones.
+      - name: What this runner has
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/ci-inventory.sh | sed 's/^/inventory: /'
 
   fast:
     name: test (all but the driver and the backends, ${{ matrix.shard }}/4)
@@ -232,6 +238,12 @@ jobs:
           name: test-fast-${{ matrix.shard }}-log
           path: test-*.log
           retention-days: 7
+      # What this runner had, in the log, for scripts/ci-pools.sh
+      # (pools.yml), which compares GitHub's runners with the local ones.
+      - name: What this runner has
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/ci-inventory.sh | sed 's/^/inventory: /'
 
   # The front end in deox against the Go one (docs/front-end-in-deox.md):
   # the comparisons, then dxfront's time and peak memory in the job's
@@ -279,6 +291,12 @@ jobs:
           name: test-frontend-log
           path: test-*.log
           retention-days: 7
+      # What this runner had, in the log, for scripts/ci-pools.sh
+      # (pools.yml), which compares GitHub's runners with the local ones.
+      - name: What this runner has
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/ci-inventory.sh | sed 's/^/inventory: /'
 
   driver:
     name: test ./cmd/deox (${{ matrix.shard }}/3)
@@ -441,6 +459,12 @@ jobs:
           path: ${{ runner.temp }}/web-site
           if-no-files-found: ignore
           retention-days: 1
+      # What this runner had, in the log, for scripts/ci-pools.sh
+      # (pools.yml), which compares GitHub's runners with the local ones.
+      - name: What this runner has
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/ci-inventory.sh | sed 's/^/inventory: /'
 
   safari:
     name: Safari (TestWebBrowser's page)
@@ -602,6 +626,12 @@ jobs:
           name: test-backends-${{ matrix.half }}-log
           path: test-*.log
           retention-days: 7
+      # What this runner had, in the log, for scripts/ci-pools.sh
+      # (pools.yml), which compares GitHub's runners with the local ones.
+      - name: What this runner has
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/ci-inventory.sh | sed 's/^/inventory: /'
 
   # A build with -with blas on Ubuntu's OpenBLAS, which holds BLAS,
   # CBLAS and LAPACK in libopenblas (docs/numerics.md). Linux only:
@@ -631,6 +661,12 @@ jobs:
           name: test-blas-log
           path: test-*.log
           retention-days: 7
+      # What this runner had, in the log, for scripts/ci-pools.sh
+      # (pools.yml), which compares GitHub's runners with the local ones.
+      - name: What this runner has
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/ci-inventory.sh | sed 's/^/inventory: /'
 
   ct-msan:
     name: constant time on the real CPU (MemorySanitizer)
@@ -665,6 +701,12 @@ jobs:
           name: test-ct-msan-log
           path: test-*.log
           retention-days: 7
+      # What this runner had, in the log, for scripts/ci-pools.sh
+      # (pools.yml), which compares GitHub's runners with the local ones.
+      - name: What this runner has
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/ci-inventory.sh | sed 's/^/inventory: /'
 
   sdl:
     name: SDL3 (the main thread, the game)
@@ -704,6 +746,12 @@ jobs:
           name: test-sdl-log
           path: test-*.log
           retention-days: 7
+      # What this runner had, in the log, for scripts/ci-pools.sh
+      # (pools.yml), which compares GitHub's runners with the local ones.
+      - name: What this runner has
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/ci-inventory.sh | sed 's/^/inventory: /'
 
   macos:
     name: macOS
@@ -758,6 +806,12 @@ jobs:
           name: test-windows-cross-log
           path: test-*.log
           retention-days: 7
+      # What this runner had, in the log, for scripts/ci-pools.sh
+      # (pools.yml), which compares GitHub's runners with the local ones.
+      - name: What this runner has
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/ci-inventory.sh | sed 's/^/inventory: /'
 
   windows:
     name: Windows (build, check, std tests, selftests)

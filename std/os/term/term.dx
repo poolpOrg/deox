@@ -93,7 +93,7 @@ pub fn make_raw(f: own os.File) -> Result[Raw, io.Error] {
 
 /// Up to max bytes typed at the terminal, as they come: one key is
 /// one or a few bytes.
-pub fn (r: Raw) read(max: size) -> Result[string, io.Error] => r.file.read(max)
+pub fn (r: Raw) read(max: int) -> Result[string, io.Error] => r.file.read(max)
 
 /// Writes to the terminal. In raw mode a line break is only a line
 /// feed: write "\r\n" to start a line.

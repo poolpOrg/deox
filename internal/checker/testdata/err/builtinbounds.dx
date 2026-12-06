@@ -32,7 +32,7 @@ fn has[T](xs: List[T], x: T) -> bool {
     return xs.contains(x)  // ERROR "contains() compares the elements with ==, and T cannot be compared; bound it: [T: equatable]"
 }
 
-fn where_is[T](xs: List[T], x: T) -> Option[size] {
+fn where_is[T](xs: List[T], x: T) -> Option[int] {
     return xs.index_of(x)  // ERROR "index_of() compares the elements with ==, and T cannot be compared; bound it: [T: equatable]"
 }
 

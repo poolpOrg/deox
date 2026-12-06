@@ -25,7 +25,7 @@ fn (f: mut Biquad) run(buf: mut []f32) {
 fn helper(x: u64) -> u64 { return u64.wrapping_mul(x, 3) }
 
 @nopanic
-fn fine(xs: List[u64], a: [8]u64, x: u64, j: size, d: u64, s: i64, n: u32) -> u64 {
+fn fine(xs: List[u64], a: [8]u64, x: u64, j: int, d: u64, s: i64, n: u32) -> u64 {
     let mut r = u64.wrapping_add(helper(x), 1 + 2)
     r = u64.wrapping_add(r, a[j & 7])
     r = u64.wrapping_add(r, x / 3)
@@ -90,36 +90,36 @@ fn floors(x: f64) -> int {
 }
 
 @nopanic
-fn picks(xs: []u8, i: size) -> u8 {
+fn picks(xs: []u8, i: int) -> u8 {
     return xs[i]                                    // ERROR "picks is @nopanic, but it indexes xs with i, which the checker cannot prove in range; loop over 0..xs.len(), or write if i < 0 || i >= xs.len() { return } before it"
 }
 
 @nopanic
-fn guarded(xs: []u8, i: size) -> u8 {
+fn guarded(xs: []u8, i: int) -> u8 {
     if i < 0 || i >= xs.len() { return 0 }
     return xs[i]
 }
 
 @nopanic
-fn above(xs: []u8, i: size) -> u8 {
+fn above(xs: []u8, i: int) -> u8 {
     if i >= xs.len() { return 0 }
     return xs[i]                                    // ERROR "above is @nopanic, but it indexes xs with i, which the checker cannot prove in range"
 }
 
 @nopanic
-fn widened(xs: []u8, i: size) -> (u64, u64) {
+fn widened(xs: []u8, i: int) -> (u64, u64) {
     let n = xs.len() as u64
     if i < 0 { return (n, 0) }
     return (n, i as u64)
 }
 
 @nopanic
-fn widened_below(i: size) -> u64 {
+fn widened_below(i: int) -> u64 {
     return i as u64                                 // ERROR "widened_below is @nopanic, but it converts i to u64, which traps when it does not fit"
 }
 
 @nopanic
-fn slices(xs: []u8) -> size {
+fn slices(xs: []u8) -> int {
     return xs[1..].len()                            // ERROR "slices is @nopanic, but it slices xs, and the bounds of a slice are checked"
 }
 
@@ -165,15 +165,15 @@ fn through(h: Hook) -> int {
 }
 
 @nopanic
-fn finds(s: string) -> size {
+fn finds(s: string) -> int {
     return strings.index(s, "c") or 0               // ERROR "finds is @nopanic, but it calls strings.index, a builtin that is not declared @nopanic"
 }
 
 // A generic function is bounded per instance (step 6).
-fn first[T](xs: []T) -> size { return xs.len() }
+fn first[T](xs: []T) -> int { return xs.len() }
 
 @nopanic
-fn generic(xs: []int) -> size {
+fn generic(xs: []int) -> int {
     return first(xs)
 }
 

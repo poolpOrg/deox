@@ -42,7 +42,7 @@ fn lanes(a: [8]f32, small: [2]f32) {
     discard Simd[f32, 4].load(small, 0)             // ERROR "load at 0 is out of range: small has 2 elements, fewer than the 4 lanes"
 }
 
-fn shuffles(v: Simd[f32, 4], i: Simd[i32, 4], n: Simd[u32, 4], k: size, idx: [4]size, b8: Simd[u8, 8]) {
+fn shuffles(v: Simd[f32, 4], i: Simd[i32, 4], n: Simd[u32, 4], k: int, idx: [4]int, b8: Simd[u8, 8]) {
     discard v.shuffle(idx)                          // ERROR "the lanes of a shuffle are a literal, [3, 2, 1, 0]: the instruction is chosen when the program is compiled"
     discard v.shuffle([0, k])                       // ERROR "the lanes of a shuffle are a literal"
     discard v.shuffle([0, 4])                       // ERROR "lane 4 is not there: a Simd[f32, 4] has lanes 0 to 3"

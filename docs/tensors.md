@@ -1,6 +1,6 @@
 # Tensors, autodiff and inference: a design sketch
 
-Status: being built. Steps 1 to 19 of "How it would be built" are
+Status: being built. Steps 1 to 20 of "How it would be built" are
 done, and their *Done* paragraphs say what was built and how it is
 tested; steps 9 to 12 added broadcasting, tensors on the GPU and a
 training run on either
@@ -1316,6 +1316,44 @@ and are listed in the open questions for the user's review.
     another axis than the last to the host. Test: as step 13's, every
     input against libm's `f64` `tanh` rounded, a sample pinned, the
     edges; the device's bit for bit against the processor's.
+
+    *Done.* std/math/tanhf.dx holds `tanh_f32` and, for it,
+    `expm1_f32`, fdlibm's `expm1f` in `f32` alone. fdlibm's `tanhf`,
+    `-t / (t + 2)` with `t = expm1(-2|x|)` below 1, is up to 2.19 ulps
+    off there, and `1 - 2 / (t + 2)` with `t = expm1(2|x|)` from 0.625
+    still 1.31: the error of `t` and two roundings add up where the
+    result is in a binade below `t`'s. So `tanh_f32` is Cephes's odd
+    polynomial below 0.625; from 0.625 to 1 a polynomial of degree 6
+    in `d = |x| - 0.8125`, fitted with mpmath and rounded to `f32`,
+    whose constant term `tanh(0.8125)` is in two parts so that the sum
+    rounds once; `1 - 2 / (expm1_f32(2|x|) + 2)` from 1 to 9; and 1
+    past 9, with `x`'s sign. Its `/` is correctly rounded on a device
+    as on the processor (std/gpu's `division_is_correctly_rounded`).
+
+    Every `f32` input, run under `-O` on the processor against glibc's
+    `f64` `tanh` and `expm1`, in ulps of the exact result's binade:
+    `tanh_f32` is at most 0.9466 ulps from the exact result, at
+    1.000133037567138671875, and differs from the rounded `f64` at
+    4,877,236 inputs; `expm1_f32` at most 0.8128, at
+    0.3628464639186859130859375, and differs at 12,920,593. None is an
+    ulp off. A C version of the same code, built with
+    `-ffp-contract=off`, gave the same bits for all 2^32.
+
+    std/math/tanhf_test.dx samples and pins both as expf_test.dx does
+    `exp_f32`, and checks the special values: the zeros' signs, the
+    infinities, NaN, the switches at 0.625, 1 and 9, `expm1`'s largest
+    finite result and -1 past `-27 ln 2`, and that `tanh` is odd.
+    std/gpu/expf_test.dx runs both in a kernel over its sample on
+    `gpu.cpu()` and `open_flushing()`. `tensor.Tensor`'s `tanh` of an
+    `f32`, `f16` or `bf16` is `tanh_f32`'s, as `exp` is `exp_f32`'s;
+    std/tensor/device's `tanh` is code 6 of the map kernel, and
+    `device.Backend`'s runs on the device but for an `f64` tensor,
+    which the host's `f64` `tanh` takes. std/tensor/device's
+    `tanh_is_the_processors` holds the device's to the host's bit for
+    bit over three shapes spread over -6 to 6 and the edges of each
+    range, and its half-precision test adds `tanh`. std/math,
+    std/gpu, std/tensor, std/tensor/device and std/tensor/grad pass
+    under both backends and `-effects` on the Radeon 8060S.
 21. **Several dispatches in one submission.** std/tensor/device records
     its operations into the device's open command buffer, with a
     barrier between each, and submits and waits only when the program

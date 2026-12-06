@@ -13,11 +13,11 @@ enum E {
     C
 }
 
-fn value_form() -> size {
+fn value_form() -> int {
     return if let Some(p) = make(0) { p.len() } else { p.len() }  // ERROR "undefined: p"
 }
 
-fn value_chain() -> size {
+fn value_chain() -> int {
     return if let Some(p) = make(0) {
         p.len()
     } else if let Some(q) = make(1) {
@@ -47,7 +47,7 @@ fn after_loop() {
     print(w)  // ERROR "undefined: w"
 }
 
-fn arms(e: E) -> size {
+fn arms(e: E) -> int {
     return match e {
         A(x) => x.len()
         B(y) => x.len()  // ERROR "undefined: x"

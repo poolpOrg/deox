@@ -267,7 +267,7 @@ the declaration is trusted as its signature is (§9):
 
 ```
 @noalloc @nopanic @noblock
-extern "c" fn memchr(s: *ffi.c_void, c: ffi.c_int, n: size) -> *ffi.c_void
+extern "c" fn memchr(s: *ffi.c_void, c: ffi.c_int, n: int) -> *ffi.c_void
 ```
 
 A C function pointer type carries effects the same way, written before
@@ -721,7 +721,7 @@ without a bound or recurse:
 - A function that calls itself is refused, as `@nopanic` refuses it,
   and so are two that call each other.
 
-`@bound(n)` is the way out, `n` a constant `size` above 0: a literal,
+`@bound(n)` is the way out, `n` a constant `int` above 0: a literal,
 or a package-level `const` or `let` that holds one. Before a loop, on
 its line or the lines above it and before its label, it promises at
 most `n` rounds:

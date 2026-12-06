@@ -74,7 +74,7 @@ pub fn Rat.from_literal(lit: literal.Rational) -> Result[Rat, Fault] {
 }
 
 struct Text {
-    n: size
+    n: int
 }
 
 pub fn Text.from_literal(lit: string) -> Result[Text, Fault] {

@@ -118,7 +118,7 @@ type Param struct {
 
 func (p *Param) Pos() token.Pos { return p.At }
 
-// TypeParam is a generic parameter: `T`, `T: Bound`, `T: A + B`, `N: size`.
+// TypeParam is a generic parameter: `T`, `T: Bound`, `T: A + B`, `N: int`.
 type TypeParam struct {
 	At     token.Pos
 	Name   string
@@ -340,7 +340,7 @@ type Type interface {
 }
 
 // ConstType is an integer constant written as a type argument, the 4 of
-// `Simd[f32, 4]`: what a constant parameter `N: size` takes.
+// `Simd[f32, 4]`: what a constant parameter `N: int` takes.
 type ConstType struct {
 	At  token.Pos
 	Lit string

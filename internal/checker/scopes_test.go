@@ -80,7 +80,7 @@ fn named() -> Result[int, Fail] { return Ok(1) }
         s.wait()?
     }`, "the task borrows counter, of type ref mut List[int], which is not shareable (SPEC §6.3): tasks run on other threads at once. Put it in a sync.mutex, or move it into one task"},
 		{"a closure value is refused", `let name = owned.copy()
-    let work = fn() -> Result[size, Error] { return Ok(name.len()) }
+    let work = fn() -> Result[int, Error] { return Ok(name.len()) }
     with s = task.scope() {
         s.start(work)
         s.wait()?
@@ -326,7 +326,7 @@ fn fold(xs: []u8) -> u64 { return xs.len() as u64 }
 	}
 	// A pub function states its bounds; a private one's are inferred.
 	const generic = `import "task"
-pub fn count[T](xs: List[T]) -> Result[size, Error] {
+pub fn count[T](xs: List[T]) -> Result[int, Error] {
     with s = task.scope() {
         let h = s.start(fn() { return Ok(xs.len()) })
         s.wait()?

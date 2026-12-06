@@ -3,7 +3,7 @@
 // release the same resource a second time.
 import "ffi"
 
-extern "c" fn malloc(n: size) -> *ffi.c_void
+extern "c" fn malloc(n: int) -> *ffi.c_void
 extern "c" fn free(p: *ffi.c_void)
 
 struct Block {

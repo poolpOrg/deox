@@ -291,6 +291,38 @@ fn of(xs: []f32) -> tensor.Tensor[f32] {
     return Ok(())
 }
 
+@test fn tanh_is_the_processors() -> Result[(), gpu.Error] {
+    let inf = f32.from_bits(0x7f800000)
+    let nan = f32.from_bits(0x7fc00000)
+    // The edges of each of math.tanh_f32's four ranges.
+    let edges = of([
+        0.0,
+        -0.0,
+        inf,
+        0.0 - inf,
+        nan,
+        0.0001,
+        0.625,
+        -0.6249999,
+        0.8125,
+        1.0,
+        -1.0000001,
+        3.5,
+        9.0,
+        -9.5,
+    ])
+    for dev in devices()? {
+        for shape in [sh([1]), sh([7, 3]), sh([4097])] {
+            // Spread over -6..6, across every range.
+            let a = random(shape[..], 80 + shape.len() as u64) * 6.0
+            let what = f"{dev.name()}: {a.shape_text()}"
+            same_bits_or_nan(f"{what}: tanh", upload(dev, a)?.tanh()?.to_host()?, a.tanh())
+        }
+        same_bits_or_nan(f"{dev.name()}: tanh's edges", upload(dev, edges)?.tanh()?.to_host()?, edges.tanh())
+    }
+    return Ok(())
+}
+
 @test fn softmax_is_the_processors() -> Result[(), gpu.Error] {
     let inf = f32.from_bits(0x7f800000)
     let nan = f32.from_bits(0x7fc00000)
@@ -362,6 +394,7 @@ fn half_ops[T: numeric](dev: gpu.Device, name: string) -> Result[(), gpu.Error] 
     same_half(f"{what}: relu", dt.relu()?.to_host()?, t.relu())
     same_half(f"{what}: exp", dt.exp()?.to_host()?, t.exp())
     same_half(f"{what}: log", upload(dev, t.relu())?.log()?.to_host()?, t.relu().log())
+    same_half(f"{what}: tanh", dt.tanh()?.to_host()?, t.tanh())
     same_half(f"{what}: softmax", dt.softmax(1)?.to_host()?, t.softmax(1))
     same_half(f"{what}: sum_to [1, 11]", dt.sum_to([1, 11])?.to_host()?, t.sum_to([1, 11]))
     same_half(f"{what}: sum_to [6, 1]", dt.sum_to([6, 1])?.to_host()?, t.sum_to([6, 1]))

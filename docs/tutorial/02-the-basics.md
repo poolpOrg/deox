@@ -137,9 +137,12 @@ every task of the program can reach it.
 ## Functions
 
 `fn name(param: Type, ...) -> Result` declares a function, and one with
-no arrow returns nothing. A value is returned with `return`, which is
-always written. Several values come back as a tuple, `-> (int, int)`,
-which the caller takes apart with `let (q, r) = ...`.
+no arrow returns nothing. In a block, a value is returned with
+`return`, which is always written. A body that is one expression may be
+written `=> expression` instead, as `add` is above: it is the block
+`{ return a + b }`, and `deox fmt` writes it that way when the
+declaration fits on one line. Several values come back as a tuple,
+`-> (int, int)`, which the caller takes apart with `let (q, r) = ...`.
 
 Parameters are borrowed by default: the function reads them and the
 caller keeps them. Chapter 7 covers the two other modes, `mut` and

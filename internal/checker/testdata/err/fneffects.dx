@@ -37,10 +37,10 @@ fn sorts(xs: mut List[int]) {
 // An effect is a marker bound: dropping a T, comparing two, keeps what
 // the bounds name.
 @noalloc
-fn keep[T: noalloc](x: own T) -> size { return 1 }
+fn keep[T: noalloc](x: own T) -> int { return 1 }
 
 @noalloc
-fn drops[T](x: own T) -> size { return 1 }          // ERROR "drops is @noalloc, but it owns a T in x, and dropping it may free it"
+fn drops[T](x: own T) -> int { return 1 }          // ERROR "drops is @noalloc, but it owns a T in x, and dropping it may free it"
 
 @noalloc
 fn same[T: equatable + noalloc](a: T, b: T) -> bool { return a == b }

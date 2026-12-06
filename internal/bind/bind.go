@@ -840,7 +840,7 @@ var ffiTypedefs = map[string]string{
 	"size_t": "ffi.c_size_t", "ssize_t": "ffi.c_ssize_t",
 	"int8_t": "i8", "int16_t": "i16", "int32_t": "i32", "int64_t": "i64",
 	"uint8_t": "u8", "uint16_t": "u16", "uint32_t": "u32", "uint64_t": "u64",
-	"intptr_t": "offset", "uintptr_t": "size", "ptrdiff_t": "offset",
+	"intptr_t": "int", "uintptr_t": "int", "ptrdiff_t": "int",
 	"bool": "bool", "suseconds_t": "ffi.c_suseconds_t",
 }
 

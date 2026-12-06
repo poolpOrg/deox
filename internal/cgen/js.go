@@ -330,5 +330,5 @@ func (g *Gen) jsFuncNew(t types.Type) string {
 		fmt.Fprintf(&g.funcs, "__attribute__((export_name(\"dx_js_invoke\"))) int32_t dx_js_invoke(void *p, int32_t a) {\n\t%s *c = p;\n\tuintptr_t lim = dx_js_enter();\n\t%s r = c->fn(c->env, (%s){ .%s = a });\n\tdx_js_leave(lim);\n\tdx_js_release(a);\n\treturn r.%s;\n}\n\n",
 			ct, g.cType(fs.Result), vt, fieldC("slot"), fieldC("slot"))
 	}
-	return fmt.Sprintf("%s *c = malloc(sizeof *c);\n\tif (c == NULL) dx_panic_cstr(\"out of memory\");\n\t*c = p_f;\n\treturn (dx_uint)(uintptr_t)c;", ct)
+	return fmt.Sprintf("%s *c = malloc(sizeof *c);\n\tif (c == NULL) dx_panic_cstr(\"out of memory\");\n\t*c = p_f;\n\treturn (dx_u64)(uintptr_t)c;", ct)
 }

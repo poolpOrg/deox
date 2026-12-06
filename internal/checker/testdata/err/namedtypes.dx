@@ -16,7 +16,7 @@ fn first(p: Pair) -> int {
     return n
 }
 
-fn length(t: Text) -> size {
+fn length(t: Text) -> int {
     return t.len()
 }
 
