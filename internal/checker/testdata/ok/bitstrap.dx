@@ -11,7 +11,7 @@ import "os"
 
 fn main() {
     let args = os.args()
-    let what = if args.len() > 1 { args[1].copy() } else { "" }
+    let what = if args.len() > 1 { args[1] } else { "" }
     let n = args.len() as u8  // 2 when an argument is given
     let mut f = Fields.from_bits(0)
     f.small = 7

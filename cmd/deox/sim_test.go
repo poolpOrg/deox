@@ -264,7 +264,7 @@ fn main() {
     })
     let done = chan ()()
     sim.host("b", fn() {
-        let d = done.copy()
+        let d = done
         tasks.start(fn() { client(t0, d) })
     })
     time.sleep(50 * time.millisecond)
@@ -545,7 +545,7 @@ fn wait_on(c: chan int) {
 fn main() {
     let c = chan int()
     let g = task.group()
-    let w = c.copy()
+    let w = c
     g.start(fn() { wait_on(w) })
     print(f"{<-c or -1}")
 }
@@ -838,14 +838,14 @@ fn main() {
     // A task started in sim.host's function is a task of that host.
     let tasks = task.group()
     sim.host("server", fn() {
-        let (leaf, key, r) = (leaf_der.copy(), key_der.copy(), ready.copy())
+        let (leaf, key, r) = (leaf_der, key_der, ready)
         tasks.start(fn() { server(leaf, key, r) })
     })
     let addr = (<-ready) or panic("no address")
     let done = chan ()(1)
     let t0 = time.now()
     sim.host("client", fn() {
-        let (a, root, d) = (addr.copy(), root_der.copy(), done.copy())
+        let (a, root, d) = (addr, root_der, done)
         tasks.start(fn() { client(a, root, t0, d) })
     })
     time.sleep(150 * time.millisecond)

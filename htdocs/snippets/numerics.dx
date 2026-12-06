@@ -28,5 +28,5 @@ fn main() {
     let hs: [3]f64[si.m] = [0.0 * si.m, 15.0 * si.m, 20.0 * si.m]
     let e = energy() or panic("quad")
     let v = speed(ts[..], hs[..], 1.0 * si.s) or panic("interp")
-    print(f"{e / si.J} J, {v / (si.m / si.s)} m/s")
+    println(f"{e / si.J} J, {v / (si.m / si.s)} m/s")
 }

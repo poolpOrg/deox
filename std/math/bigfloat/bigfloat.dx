@@ -160,13 +160,13 @@ pub fn Float[P].from_rational_round(r: rational.Rational, mode: Rounding) -> (Fl
 
 /// The double x, exact when P is 53 or more: NaN, the infinities and
 /// -0 included.
-pub fn Float[P].from_f64(x: f64) -> Float[P] {
+pub fn Float[P].from_f64(x: float) -> Float[P] {
     let (y, _) = Float[P].from_f64_round(x, Rounding.HalfEven)
     return y
 }
 
 /// x rounded in mode, and the ternary value.
-pub fn Float[P].from_f64_round(x: f64, mode: Rounding) -> (Float[P], int) {
+pub fn Float[P].from_f64_round(x: float, mode: Rounding) -> (Float[P], int) {
     let p = prec_of[P]()
     let b = f64.to_bits(x)
     let neg = b >> 63 == 1
@@ -410,13 +410,13 @@ pub fn (x: Float[P]) hash() -> u64 {
 
 /// The double nearest x, ties to even, a subnormal rounded once at its
 /// own precision; an infinity beyond the largest double.
-pub fn (x: Float[P]) to_f64() -> f64 {
+pub fn (x: Float[P]) to_f64() -> float {
     let (d, _) = x.to_f64_round(Rounding.HalfEven)
     return d
 }
 
 /// x rounded to a double in mode, and the ternary value.
-pub fn (x: Float[P]) to_f64_round(mode: Rounding) -> (f64, int) {
+pub fn (x: Float[P]) to_f64_round(mode: Rounding) -> (float, int) {
     let sign: u64 = if x.neg { 1 << 63 } else { 0 }
     match x.kind {
         NaN    => { return (math.nan(), 0) }

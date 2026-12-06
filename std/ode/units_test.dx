@@ -7,14 +7,14 @@ import si "units/si"
 @test fn units_one_unit() {
     let w = 2.0 / (1.0 * si.s)
     let ref_t = 1.0 * si.s
-    let spring = fn(t: f64[si.s], x: []f64[si.m], dx: mut []f64[si.m / si.s]) {
+    let spring = fn(t: float[si.s], x: []float[si.m], dx: mut []float[si.m / si.s]) {
         dx[0] = x[1] / ref_t
         dx[1] = 0.0 - w * w * x[0] * ref_t
     }
     let opts = options_in[si.m, si.s](1e-12 * si.m).with_rtol(1e-10)
     let sol = solve_in(spring, 0.0 * si.s, 1.0 * si.s, [1.0 * si.m, 0.0 * si.m], opts) or panic("solve")
     let want = math.cos(2.0)
-    let got = sol.last()[0] as f64
+    let got = sol.last()[0] as float
     assert(math.abs(got - want) < 1e-8, f"x(1 s) = {got} m, want {want}")
-    assert(sol.t(sol.len() - 1) as f64 == 1.0, "the last time is 1 s")
+    assert(sol.t(sol.len() - 1) as float == 1.0, "the last time is 1 s")
 }

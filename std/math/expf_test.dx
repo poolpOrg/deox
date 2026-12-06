@@ -4,7 +4,7 @@
 // would fail here. The run over all 2^32 inputs is docs/tensors.md's.
 
 // How far got is from want, in ulps of the f32 nearest want.
-fn ulps(got: f32, want: f64) -> f64 {
+fn ulps(got: f32, want: float) -> float {
     let w = want as f32
     let a = f32.to_bits(w) & 0x7fffffff
     // 2^-149 for a subnormal, else 2^(its exponent - 23).
@@ -12,11 +12,11 @@ fn ulps(got: f32, want: f64) -> f64 {
     if a >= 0x00800000 {
         ulp = f64.from_bits((((a >> 23) as u64) + 1023 - 127 - 23) << 52)
     }
-    let d = got as f64 - want
+    let d = got as float - want
     return if d < 0.0 { 0.0 - d / ulp } else { d / ulp }
 }
 
-fn check(name: string, f: fn(f32) -> f32, g: fn(f64) -> f64) -> u64 {
+fn check(name: string, f: fn(f32) -> f32, g: fn(float) -> float) -> u64 {
     let mut h: u64 = 0
     let mut worst = 0.0
     let mut i: u64 = 0
@@ -26,7 +26,7 @@ fn check(name: string, f: fn(f32) -> f32, g: fn(f64) -> f64) -> u64 {
         if x != x { continue }
         let y = f(x)
         h = u64.wrapping_add(u64.wrapping_mul(h, 1099511628211), f32.to_bits(y) as u64)
-        let want = g(x as f64)
+        let want = g(x as float)
         if want != want {
             assert(y != y, f"{name}({x}) is NaN, not {y}")
             continue

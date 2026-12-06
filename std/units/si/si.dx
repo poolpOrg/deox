@@ -93,8 +93,8 @@ pub unit kW = 1000 * W
 pub unit deg = (math.pi / 180.0) * rad
 
 /// The standard gravity at the Earth's surface.
-pub let g0: f64[m / s**2] = 9.80665
+pub let g0: float[m / s**2] = 9.80665
 /// The speed of light in vacuum.
-pub let c: f64[m / s] = 299792458.0
+pub let c: float[m / s] = 299792458.0
 /// The Newtonian constant of gravitation.
-pub let G: f64[m**3 / (kg * s**2)] = 6.6743e-11
+pub let G: float[m**3 / (kg * s**2)] = 6.6743e-11

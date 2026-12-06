@@ -852,9 +852,9 @@ already, and it only stores `f` in the command; the runtime's loop
 starts it. A named function still works where it reads better,
 `ui.task(load)`.
 
-`ui.task_for(arg, f)` exists only because a closure could not carry
-the argument. With the rule it has no use a closure does not cover
-(choice 4).
+`ui.task_for(arg, f)` existed only because a closure could not carry
+the argument. With the rule it had no use a closure does not cover, and
+it was removed (choice 4, #960).
 
 ### Tests the change would come with
 
@@ -898,9 +898,10 @@ each.
    choice 2 leaves counted, so it stays on the list, as the one
    builtin known to run its function as a task. A spawned call is not
    a closure argument and keeps its own treatment.
-4. **`ui.task_for` is removed** (recommended), since std/ui has no
+4. **`ui.task_for` is removed** (recommended), since std/ui had no
    users to break yet and a closure says the same with one function
    fewer; or kept as a shorthand for the case of one text argument.
+   Taken: #960 removed it.
 5. **Where it is written down.** SPEC's effects section gains the rule
    and the cases above, and docs/chapters/effects.md a paragraph and an
    example, in the PR that builds it.
@@ -924,9 +925,9 @@ field, each refused as before. internal/checker/testdata/ok/handover.dx
 is std/ui's shape in small, a `@noblock` update that returns a command
 around a closure that waits: it runs under both backends
 (internal/cgen's `TestPrograms` and `TestLLVMBackend`). SPEC's effects
-section and docs/chapters/effects.md state the rule. std/ui's own
-change, `ui.task` given a closure in an update and `ui.task_for`
-removed, is the main lane's, on the files of #743.
+section and docs/chapters/effects.md state the rule (#947). std/ui's
+own change followed in #960, by the main lane: `ui.task` is given a
+closure in an update, and `ui.task_for` is gone.
 
 ## Bounded time
 

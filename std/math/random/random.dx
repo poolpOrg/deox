@@ -51,10 +51,10 @@ pub fn (r: mut Rng) between(lo: int, hi: int) -> int {
 }
 
 /// A number in [0, 1).
-pub fn (r: mut Rng) float() -> f64 => (r.next() >> 11) as f64 * (1.0 / 9007199254740992.0)
+pub fn (r: mut Rng) float() -> float => (r.next() >> 11) as float * (1.0 / 9007199254740992.0)
 
 /// True with probability p.
-pub fn (r: mut Rng) chance(p: f64) -> bool => r.float() < p
+pub fn (r: mut Rng) chance(p: float) -> bool => r.float() < p
 
 /// Puts xs in a uniformly random order.
 pub fn (r: mut Rng) shuffle[T](xs: mut List[T]) {
@@ -73,7 +73,7 @@ pub fn (r: mut Rng) pick[T](xs: List[T]) -> borrow T? from xs {
 }
 
 /// A normally distributed number with mean 0 and deviation 1.
-pub fn (r: mut Rng) gaussian() -> f64 {
+pub fn (r: mut Rng) gaussian() -> float {
     let mut u1 = r.float()
     while u1 == 0.0 { u1 = r.float() }
     let u2 = r.float()

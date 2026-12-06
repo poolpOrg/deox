@@ -6,16 +6,16 @@ import "math/complex"
 import "math/rational"
 import "strings"
 
-fn point() -> Map[string, f64] {
-    let mut m = [string, f64]{}
+fn point() -> Map[string, float] {
+    let mut m = [string, float]{}
     m["x"] = 0.75
     m["y"] = -1.25
     m["z"] = 2.5
     return m
 }
 
-fn cpoint() -> Map[string, complex.Complex[f64]] {
-    let mut m = [string, complex.Complex[f64]]{}
+fn cpoint() -> Map[string, complex.Complex[float]] {
+    let mut m = [string, complex.Complex[float]]{}
     m["x"] = complex.of(0.75, 0.0)
     m["y"] = complex.of(-1.25, 0.0)
     m["z"] = complex.of(2.5, 0.0)
@@ -29,11 +29,11 @@ fn swap() -> Map[string, Expr] {
     return m
 }
 
-fn real(s: string) -> f64 => (rational.parse(s) or panic(f"not a number: {s}")).to_f64()
+fn real(s: string) -> float => (rational.parse(s) or panic(f"not a number: {s}")).to_f64()
 
-let unit_roundoff: f64 = 1.1102230246251565e-16
+let unit_roundoff: float = 1.1102230246251565e-16
 
-fn dfunc(f: Func, z: f64) -> f64 {
+fn dfunc(f: Func, z: float) -> float {
     return match f {
         Exp   => math.exp(z)
         Log   => 1.0 / z
@@ -56,7 +56,7 @@ fn dfunc(f: Func, z: f64) -> f64 {
 /// rounding error: each operation's own rounding, half a unit in the
 /// last place, or one for a library function, and its operands' errors
 /// carried through its derivatives.
-fn bound(e: Expr, env: Map[string, f64]) -> (f64, f64) {
+fn bound(e: Expr, env: Map[string, float]) -> (float, float) {
     let u = unit_roundoff
     match e.node {
         Num(r)   => {
@@ -107,7 +107,7 @@ fn bound(e: Expr, env: Map[string, f64]) -> (f64, f64) {
 }
 
 /// The error of got against want, in units of want's last place.
-fn ulps(got: f64, want: f64) -> f64 {
+fn ulps(got: float, want: float) -> float {
     if got == want { return 0.0 }
     let u = math.abs(want) * 2.220446049250313e-16
     let unit = if u > 0.0 { u } else { 4.9e-324 }
@@ -245,7 +245,7 @@ fn derives(s: string, want: string) {
         Err(e) => assert(e.message() == "sym: eval_f64 met i; a complex value needs eval_c64", e.message())
     }
     // On the cuts, the side SymPy takes: asin(2) = pi/2 - 1.3169...i.
-    let cuts: [3](string, f64, f64) = [
+    let cuts: [3](string, float, float) = [
         ("asin(2)", 1.5707963267948966, -1.3169578969248166),
         ("acos(-2)", 3.141592653589793, -1.3169578969248166),
         ("atanh(-2)", -0.5493061443340548, 1.5707963267948966),
