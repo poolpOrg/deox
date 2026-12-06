@@ -1605,9 +1605,11 @@ func (l *llGen) consume(v llVal, e ast.Expr) llVal {
 	if v.t == nil || isTrivial(v.t) {
 		return v
 	}
-	if e != nil && l.g.valueCopy(e) && v.tmp == nil && v.part == nil {
+	if e != nil && l.g.valueCopy(e) && (v.tmp == nil || v.tmp.cond != "") && v.part == nil {
 		// A value taken where its source stays: a copy of its own
-		// (checker.Info.ValueCopies).
+		// (checker.Info.ValueCopies). The result of an if or a match
+		// that may have borrowed is copied too, and its temporary left
+		// to be dropped where a branch made it.
 		src := v.v
 		if l.isScalar(v.t) {
 			src = l.allocaFor(v.t, "vcsrc")
