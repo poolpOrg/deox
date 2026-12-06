@@ -36,4 +36,4 @@ fn thrice(x: f32) -> f32 {
     return y
 }
 
-fn main() => print(f"asmfpu {twice(1.5) == 3.0} {thrice(0.25) == 0.75}")
+fn main() => println(f"asmfpu {twice(1.5) == 3.0} {thrice(0.25) == 0.75}")

@@ -44,5 +44,5 @@ fn main() {
         done.wait()
         s.wait() or panic("barge: a task failed")
     }
-    print(cell.get(fn(log) { return strings.join(log, ", ") }))
+    println(cell.get(fn(log) { return strings.join(log, ", ") }))
 }

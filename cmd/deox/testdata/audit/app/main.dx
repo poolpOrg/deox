@@ -9,7 +9,7 @@ fn main() {
         Ok(s)  => s
         Err(_) => ""
     }
-    print(f"{fast.sum(text)}")
-    print(f"{fast.clen(text)}")
-    print(f"{fetch.ping("localhost:80")}")
+    println(f"{fast.sum(text)}")
+    println(f"{fast.clen(text)}")
+    println(f"{fetch.ping("localhost:80")}")
 }
