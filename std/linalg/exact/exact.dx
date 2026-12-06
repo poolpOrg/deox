@@ -43,7 +43,7 @@ pub struct Matrix[T: ring + equatable + copyable + formattable] {
     es: List[T]
 }
 
-fn shaped[T: ring + equatable + copyable + formattable](rows: int, cols: int, es: own List[T]) -> Matrix[T] {
+fn shaped[T: ring + equatable + copyable + formattable](rows: int, cols: int, es: List[T]) -> Matrix[T] {
     return Matrix[T]{ nr: rows, nc: cols, es: es }
 }
 
@@ -54,13 +54,13 @@ fn shaped[T: ring + equatable + copyable + formattable](rows: int, cols: int, es
 /// there are not rows * cols of them.
 pub fn from[T: ring + equatable + copyable + formattable](rows: int, cols: int, es: []T) -> Matrix[T] {
     let mut v = List[T].with_capacity(es.len())
-    for e in es { v.push(e.copy()) }
+    for e in es { v.push(e) }
     return from_list(rows, cols, v)
 }
 
 /// The rows x cols matrix over these entries, row by row, taken. Panics
 /// when there are not rows * cols of them.
-pub fn from_list[T: ring + equatable + copyable + formattable](rows: int, cols: int, es: own List[T]) -> Matrix[T] {
+pub fn from_list[T: ring + equatable + copyable + formattable](rows: int, cols: int, es: List[T]) -> Matrix[T] {
     if es.len() != rows * cols { panic(f"exact: {es.len()} entries do not fill a {rows}x{cols} matrix") }
     return shaped(rows, cols, es)
 }
@@ -71,7 +71,7 @@ pub fn from_rows[T: ring + equatable + copyable + formattable](rs: List[List[T]]
     let mut v = List[T].with_capacity(rs.len() * cols)
     for i in 0..rs.len() {
         if rs[i].len() != cols { panic(f"exact: row {i} has {rs[i].len()} entries, and row 0 has {cols}") }
-        for e in rs[i] { v.push(e.copy()) }
+        for e in rs[i] { v.push(e) }
     }
     return shaped(rs.len(), cols, v)
 }
@@ -94,7 +94,7 @@ pub fn identity[T: ring + equatable + copyable + formattable](n: int) -> Matrix[
 pub fn diagonal[T: ring + equatable + copyable + formattable](ds: []T) -> Matrix[T] {
     let n = ds.len()
     let mut m = zeros[T](n, n)
-    for i in 0..n { m.es[i * n + i] = ds[i].copy() }
+    for i in 0..n { m.es[i * n + i] = ds[i] }
     return m
 }
 
@@ -131,13 +131,13 @@ fn (m: Matrix[T]) check(what: string, i: int, j: int) {
 /// The entry in row i and column j, counted from 0.
 pub fn (m: Matrix[T]) at(i: int, j: int) -> T {
     m.check("at", i, j)
-    return m.es[i * m.nc + j].copy()
+    return m.es[i * m.nc + j]
 }
 
 /// Sets the entry in row i and column j to x.
 pub fn (m: mut Matrix[T]) set(i: int, j: int, x: T) {
     m.check("set", i, j)
-    m.es[i * m.nc + j] = x.copy()
+    m.es[i * m.nc + j] = x
 }
 
 /// The entries, row by row.
@@ -153,7 +153,7 @@ pub fn (m: Matrix[T]) row(i: int) -> Matrix[T] {
 pub fn (m: Matrix[T]) col(j: int) -> Matrix[T] {
     if j >= m.nc { panic(f"exact: column {j} of a {m.nr}x{m.nc} matrix") }
     let mut v = List[T].with_capacity(m.nr)
-    for i in 0..m.nr { v.push(m.es[i * m.nc + j].copy()) }
+    for i in 0..m.nr { v.push(m.es[i * m.nc + j]) }
     return shaped(m.nr, 1, v)
 }
 
@@ -161,7 +161,7 @@ pub fn (m: Matrix[T]) col(j: int) -> Matrix[T] {
 pub fn (m: Matrix[T]) transpose() -> Matrix[T] {
     let mut v = List[T].with_capacity(m.es.len())
     for j in 0..m.nc {
-        for i in 0..m.nr { v.push(m.es[i * m.nc + j].copy()) }
+        for i in 0..m.nr { v.push(m.es[i * m.nc + j]) }
     }
     return shaped(m.nc, m.nr, v)
 }
@@ -172,7 +172,7 @@ pub fn (m: Matrix[T]) submatrix(rs: []int, cs: []int) -> Matrix[T] {
     for i in rs {
         for j in cs {
             m.check("submatrix", i, j)
-            v.push(m.es[i * m.nc + j].copy())
+            v.push(m.es[i * m.nc + j])
         }
     }
     return shaped(rs.len(), cs.len(), v)
@@ -182,7 +182,7 @@ pub fn (m: Matrix[T]) submatrix(rs: []int, cs: []int) -> Matrix[T] {
 /// reduced modulo a prime, or lifted to the rationals.
 pub fn (m: Matrix[T]) map[U: ring + equatable + copyable + formattable](f: fn(T) -> U) -> Matrix[U] {
     let mut v = List[U].with_capacity(m.es.len())
-    for e in m.es { v.push(f(e.copy())) }
+    for e in m.es { v.push(f(e)) }
     return shaped(m.nr, m.nc, v)
 }
 
@@ -220,14 +220,14 @@ pub fn (m: Matrix[T]) sub(o: Matrix[T]) -> Matrix[T] {
 /// -m.
 pub fn (m: Matrix[T]) neg() -> Matrix[T] {
     let mut v = List[T].with_capacity(m.es.len())
-    for e in m.es { v.push(-e.copy()) }
+    for e in m.es { v.push(-e) }
     return shaped(m.nr, m.nc, v)
 }
 
 /// Each entry times k.
 pub fn (m: Matrix[T]) scale(k: T) -> Matrix[T] {
     let mut v = List[T].with_capacity(m.es.len())
-    for e in m.es { v.push(e.copy() * k.copy()) }
+    for e in m.es { v.push(e * k) }
     return shaped(m.nr, m.nc, v)
 }
 
@@ -256,7 +256,7 @@ pub fn (m: Matrix[T]) mul(o: Matrix[T]) -> Matrix[T] {
 pub fn (m: Matrix[T]) pow(n: u64) -> Matrix[T] {
     square(m, "pow", "a power")
     let mut r = identity[T](m.nr)
-    let mut b = m.copy()
+    let mut b = m
     let mut e = n
     while e > 0 {
         if e & 1 == 1 { r = r.mul(b) }

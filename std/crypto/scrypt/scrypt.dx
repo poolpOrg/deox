@@ -399,21 +399,21 @@ fn salsa(b: mut [16]u32) {
 
 // block_mix is BlockMix of the RFC over 2 r blocks of sixteen words in
 // m: the input is the block of words at `a`, xored with the one at
-// `b` when `with` is set, and the output goes to `dst`. Each of the
+// `b` when `xor` is set, and the output goes to `dst`. Each of the
 // 2 r blocks is xored into a running state that goes through the
 // Salsa20 core; the states come out with the even ones first and the
 // odd ones after.
-fn block_mix(m: mut List[u32], a: int, b: int, with: bool, dst: int, r: int) {
+fn block_mix(m: mut List[u32], a: int, b: int, xor: bool, dst: int, r: int) {
     let mut x = [16]u32{}
     let last = 16 * (2 * r - 1)
-    if with {
+    if xor {
         for k in 0..16 as int { x[k] = m[a + last + k] ^ m[b + last + k] }
     } else {
         for k in 0..16 as int { x[k] = m[a + last + k] }
     }
     for i in 0..2 * r {
         let at = 16 * i
-        if with {
+        if xor {
             for k in 0..16 as int { x[k] = x[k] ^ m[a + at + k] ^ m[b + at + k] }
         } else {
             for k in 0..16 as int { x[k] = x[k] ^ m[a + at + k] }

@@ -341,8 +341,8 @@ fn main() -> Result[(), io.Error] {
     for i in 1..args.len() {
         print(args[i])
     }
-    let mut in = os.stdin()
-    let text = io.read_all(&in)?
+    let mut input = os.stdin()
+    let text = io.read_all(&input)?
     if text.len() > 0 {
         print(strings.trim(text, "\n"))
     }
@@ -389,8 +389,8 @@ import "os"
 
 fn main() -> Result[(), io.Error] {
     print("ready")
-    let mut in = os.stdin()
-    let text = io.read_all(&in)?
+    let mut input = os.stdin()
+    let text = io.read_all(&input)?
     print(text)
     return Ok(())
 }

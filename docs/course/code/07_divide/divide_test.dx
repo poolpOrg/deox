@@ -1,0 +1,13 @@
+@test fn divides() => assert(divide(12, 4) == Ok(3), "divide(12, 4)")
+
+@test fn drops_the_remainder() => assert(divide(7, 2) == Ok(3), "divide(7, 2)")
+
+@test fn refuses_to_divide_by_zero() {
+    assert(divide(7, 0) == Err(MathError.DivideByZero), "divide(7, 0)")
+}
+
+@test fn a_quarter_is_25_percent() => assert(percent(1, 4) == Ok(25), "percent(1, 4)")
+
+@test fn a_percentage_of_nothing_is_an_error() {
+    assert(percent(3, 0) == Err(MathError.DivideByZero), "percent(3, 0)")
+}

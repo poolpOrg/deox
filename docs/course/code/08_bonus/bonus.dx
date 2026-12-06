@@ -1,0 +1,11 @@
+/// with_bonus returns a new list, each score with the bonus added. The
+/// caller's list stays as it is.
+fn with_bonus(scores: List[int], bonus: int) -> List[int] {
+    panic("todo: with_bonus")
+}
+
+/// drop_lowest takes the lowest score out of the caller's list, once,
+/// and returns it. An empty list stays empty and gives None.
+fn drop_lowest(scores: mut List[int]) -> int? {
+    panic("todo: drop_lowest")
+}

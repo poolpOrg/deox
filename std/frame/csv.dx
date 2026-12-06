@@ -55,7 +55,7 @@ fn filler(name: string, kind: Type) -> Filler {
         Dec(s) => s > 0
         _      => false
     }
-    return Filler{ name: name.copy(), kind: kind, fixed: fixed, scale: dec_scale(kind), b: builder() }
+    return Filler{ name: name, kind: kind, fixed: fixed, scale: dec_scale(kind), b: builder() }
 }
 
 fn (f: mut Filler) push(t: string, line: int) -> ()! {
@@ -93,12 +93,12 @@ fn (f: mut Filler) push(t: string, line: int) -> ()! {
                 // A larger scale: the values read so far gain zeros.
                 let k = pow10(d.scale() - f.scale)
                 for i in 0..f.b.buf.coeffs.len() {
-                    f.b.buf.coeffs[i] = i128.checked_mul(f.b.buf.coeffs[i], k) or return Err(Overflow(column: f.name.copy(), row: i))
-                    if f.b.buf.coeffs[i] > dec_limit || f.b.buf.coeffs[i] < -dec_limit { return Err(Overflow(column: f.name.copy(), row: i)) }
+                    f.b.buf.coeffs[i] = i128.checked_mul(f.b.buf.coeffs[i], k) or return Err(Overflow(column: f.name, row: i))
+                    if f.b.buf.coeffs[i] > dec_limit || f.b.buf.coeffs[i] < -dec_limit { return Err(Overflow(column: f.name, row: i)) }
                 }
                 f.scale = d.scale()
             }
-            let q = d.quantize(f.scale, decimal.Rounding.HalfEven) or return Err(Overflow(column: f.name.copy(), row: f.b.n))
+            let q = d.quantize(f.scale, decimal.Rounding.HalfEven) or return Err(Overflow(column: f.name, row: f.b.n))
             f.b.coeff(q.coefficient(), true)
         }
         Time   => {
@@ -121,16 +121,16 @@ fn (f: own Filler) finish() -> Column {
 // Where each field of the schema is in the header.
 fn places(header: csv.Record, schema: []Field) -> List[int]! {
     let mut names = [string][]
-    for i in 0..header.len() { names.push(header.field(i).copy()) }
+    for i in 0..header.len() { names.push(header.field(i)) }
     let mut at = [int][]
     for s in schema {
         let mut found: int? = None
         for i in 0..names.len() {
             if names[i] == s.name && found.is_none() { found = Some(i) }
         }
-        let i = found or return Err(NoColumn(name: s.name.copy(), columns: strings.join(names, ", ")))
+        let i = found or return Err(NoColumn(name: s.name, columns: strings.join(names, ", ")))
         for c in at {
-            if c == i { return Err(Duplicate(name: s.name.copy())) }
+            if c == i { return Err(Duplicate(name: s.name)) }
         }
         at.push(i)
     }
@@ -263,9 +263,9 @@ pub fn read_csv_infer[R: io.Reader](src: own R, rows: int = 1000, delimiter: u8 
     let mut names = [string][]
     for c in cols {
         for m in names {
-            if m == c.name { return Err(Duplicate(name: c.name.copy())) }
+            if m == c.name { return Err(Duplicate(name: c.name)) }
         }
-        names.push(c.name.copy())
+        names.push(c.name)
     }
     return Ok(Frame{ cols: cols, height: n })
 }

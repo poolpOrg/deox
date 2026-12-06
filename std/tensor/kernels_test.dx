@@ -30,7 +30,7 @@ fn noise_f32(n: int, seed: u64) -> List[f32] {
 }
 
 // The lanes added as reduce_sum adds them: adjacent pairs, as a tree.
-fn tree_f32(lanes: own List[f32]) -> f32 {
+fn tree_f32(lanes: List[f32]) -> f32 {
     let mut t = lanes
     let mut w = t.len()
     while w > 1 {
@@ -191,7 +191,7 @@ fn noise_f64(n: int, seed: u64) -> List[f64] {
 }
 
 // The lanes added as reduce_sum adds them: adjacent pairs, as a tree.
-fn tree_f64(lanes: own List[f64]) -> f64 {
+fn tree_f64(lanes: List[f64]) -> f64 {
     let mut t = lanes
     let mut w = t.len()
     while w > 1 {
