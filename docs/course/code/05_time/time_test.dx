@@ -1,0 +1,19 @@
+@test fn writes_two_digits_each() {
+    assert(Time{ hour: 9, minute: 5 }.format() == "09:05", Time{ hour: 9, minute: 5 }.format())
+    assert(Time{ hour: 23, minute: 40 }.format() == "23:40", Time{ hour: 23, minute: 40 }.format())
+}
+
+@test fn later_in_the_same_hour() {
+    let t = Time{ hour: 9, minute: 5 }
+    assert(t.later(20) == Time{ hour: 9, minute: 25 }, f"{t.later(20)}")
+}
+
+@test fn later_in_another_hour() {
+    let t = Time{ hour: 9, minute: 50 }
+    assert(t.later(75) == Time{ hour: 11, minute: 5 }, f"{t.later(75)}")
+}
+
+@test fn later_past_midnight() {
+    let t = Time{ hour: 23, minute: 30 }
+    assert(t.later(45) == Time{ hour: 0, minute: 15 }, f"{t.later(45)}")
+}
