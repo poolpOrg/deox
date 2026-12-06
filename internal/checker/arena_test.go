@@ -103,7 +103,7 @@ fn (r: own Res) drop() { }
 fn keep(s: own string) { }
 fn main() {
     let a = arena.new()
-    let n = a.make(Node{ name: "n", tags: List[int](), count: ref Counter{ n: 1 }, names: Map[string, int](), next: None })
+    let n = a.make(Node{ name: "n", tags: [int][], count: ref Counter{ n: 1 }, names: [string, int]{}, next: None })
     let s = n.name
     keep(n.name)
     print(f"{s} {n.tags.len()} {n.count.n}")

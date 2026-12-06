@@ -78,7 +78,7 @@ pub fn constant[T: ring + equatable + copyable + formattable](c: T) -> Poly[T] {
 }
 
 /// c x^n.
-pub fn monomial[T: ring + equatable + copyable + formattable](c: T, n: size) -> Poly[T] {
+pub fn monomial[T: ring + equatable + copyable + formattable](c: T, n: int) -> Poly[T] {
     let mut v = [T][]
     for _ in 0..n { v.push(T.zero()) }
     v.push(c.copy())
@@ -111,7 +111,7 @@ pub fn (p: Poly[T]) degree() -> int {
 }
 
 /// The coefficient of x^i, zero past the degree.
-pub fn (p: Poly[T]) coeff(i: size) -> T {
+pub fn (p: Poly[T]) coeff(i: int) -> T {
     if i < p.cs.len() { return p.cs[i].copy() }
     return T.zero()
 }
@@ -168,7 +168,7 @@ pub fn (p: Poly[T]) scale(k: T) -> Poly[T] {
 
 /// The degree below which multiplication is the schoolbook product,
 /// and above which Karatsuba's.
-let karatsuba_from: size = 32
+let karatsuba_from: int = 32
 
 /// p q.
 pub fn (p: Poly[T]) mul(q: Poly[T]) -> Poly[T] {
@@ -225,7 +225,7 @@ fn product[T: ring + equatable + copyable + formattable](a: []T, b: []T) -> List
     return v
 }
 
-fn split[T: ring + equatable + copyable + formattable](a: []T, m: size) -> (List[T], List[T]) {
+fn split[T: ring + equatable + copyable + formattable](a: []T, m: int) -> (List[T], List[T]) {
     let mut lo = [T][]
     let mut hi = [T][]
     for i in 0..a.len() {
@@ -285,7 +285,7 @@ pub fn (p: Poly[T]) compose(q: Poly[T]) -> Poly[T] {
 
 /// n c: c added to itself n times, by doubling, as a ring has no
 /// conversion from an integer.
-fn times[T: ring + equatable + copyable + formattable](c: T, n: size) -> T {
+fn times[T: ring + equatable + copyable + formattable](c: T, n: int) -> T {
     let mut r = T.zero()
     let mut b = c.copy()
     let mut k = n

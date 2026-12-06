@@ -45,7 +45,7 @@ let rfc5649: [2]string = [
     }
 }
 
-fn noise(seed: u64, n: size) -> string {
+fn noise(seed: u64, n: int) -> string {
     let mut sb = ""
     let mut x = seed
     for _ in 0..n {
@@ -62,7 +62,7 @@ fn integrity(r: string!) -> bool {
     }
 }
 
-fn flip(s: string, bit: size) -> string {
+fn flip(s: string, bit: int) -> string {
     let mut b = ""
     for i in 0..s.len() {
         let x = if i == bit / 8 { s[i] ^ u8.truncate(1 << (bit % 8)) } else { s[i] }
@@ -72,18 +72,18 @@ fn flip(s: string, bit: size) -> string {
 }
 
 @test fn round_trips_and_refusals() {
-    let sizes: [3]size = [16, 24, 32]
+    let sizes: [3]int = [16, 24, 32]
     for kl in sizes {
         let kek = noise(kl as u64, kl)
         let other = noise(kl as u64 + 100, kl)
-        for len in 1..70 as size {
+        for len in 1..70 as int {
             let secret = noise(len as u64, len)
             let p = wrap_pad(kek, secret) or panic("wrap_pad")
             assert(p.len() == (len + 7) / 8 * 8 + 8, f"wrap_pad of {len} bytes is {p.len()}")
             assert((unwrap_pad(kek, p) or "") == secret, f"unwrap_pad of {len} bytes")
             assert(integrity(unwrap_pad(other, p)), "another key refuses it")
             for bit in [0, 63, 64, 8 * p.len() - 1] {
-                assert(integrity(unwrap_pad(kek, flip(p, bit as size))), f"a bit flipped at {bit} is refused")
+                assert(integrity(unwrap_pad(kek, flip(p, bit as int))), f"a bit flipped at {bit} is refused")
             }
             if len >= 16 && len % 8 == 0 {
                 let w = wrap(kek, secret) or panic("wrap")

@@ -6,7 +6,7 @@ import "crypto/internal/aesgcm_hw"
 // under DEOX_CPU=-clmul, clmul_hw() says so and there is nothing to
 // compare.
 
-fn noise_bytes(seed: u32, n: size) -> string {
+fn noise_bytes(seed: u32, n: int) -> string {
     let mut sb = ""
     let mut x = seed
     for _ in 0..n {
@@ -17,7 +17,7 @@ fn noise_bytes(seed: u32, n: size) -> string {
 }
 
 // GHASH of the whole blocks of data from at on, one mix at a time.
-fn portable(c: Cipher, start: [2]u64, data: string, at: size) -> [2]u64 {
+fn portable(c: Cipher, start: [2]u64, data: string, at: int) -> [2]u64 {
     let mut y = start
     let mut off = at
     while data.len() - off >= 16 {
@@ -27,16 +27,16 @@ fn portable(c: Cipher, start: [2]u64, data: string, at: size) -> [2]u64 {
     return y
 }
 
-fn hw_path(c: Cipher, start: [2]u64, data: string, at: size) -> [2]u64 {
+fn hw_path(c: Cipher, start: [2]u64, data: string, at: int) -> [2]u64 {
     let mut y = start
     let n = (data.len() - at) / 16
-    let mut wide: size = 0
+    let mut wide: int = 0
     if let Some(p) = c.wide { wide = aesgcm_hw.ghash(p, &y, data, at, n) }
     ghash_hw(c.hp, &y, data, at + 16 * wide, n - wide)
     return y
 }
 
-fn agree(key: string, data: string, at: size) {
+fn agree(key: string, data: string, at: int) {
     let c = new(key) or panic("a key of 16, 24 or 32 bytes")
     let start: [2]u64 = [word(key, 0), word(key, 8)]
     let a = portable(c, start, data, at)
@@ -46,16 +46,16 @@ fn agree(key: string, data: string, at: size) {
 
 @fuzz fn ghash_paths_agree(data: string) {
     if !clmul_hw() || data.len() < 33 { return }
-    agree(data[0..16].copy(), data[16..].copy(), data[16] as size % 4)
+    agree(data[0..16].copy(), data[16..].copy(), data[16] as int % 4)
 }
 
 @test fn ghash_paths_agree_at_every_length() {
     if !clmul_hw() { return }
-    let sizes: [3]size = [16, 24, 32]
+    let sizes: [3]int = [16, 24, 32]
     for kl in sizes {
         let key = noise_bytes(u32.truncate(kl), kl)
-        for at in 0..4 as size {
-            for len in 0..40 as size {
+        for at in 0..4 as int {
+            for len in 0..40 as int {
                 agree(key, noise_bytes(u32.truncate(len + 100 * at), at + 16 * len + 7), at)
             }
         }
@@ -86,8 +86,8 @@ fn two_passes(c: Cipher, nonce: string, plaintext: string, aad: string) -> strin
 }
 
 @test fn seal_agrees_with_two_passes() {
-    let sizes: [3]size = [16, 24, 32]
-    let lens: [46]size = [
+    let sizes: [3]int = [16, 24, 32]
+    let lens: [46]int = [
         0,
         1,
         15,
@@ -140,7 +140,7 @@ fn two_passes(c: Cipher, nonce: string, plaintext: string, aad: string) -> strin
         for len in lens {
             for al in [0, 5, 16, 40] {
                 let pt = noise_bytes(u32.truncate(len + 7), len)
-                let aad = noise_bytes(u32.truncate(al + 3), al as size)
+                let aad = noise_bytes(u32.truncate(al + 3), al as int)
                 let nonce = noise_bytes(u32.truncate(len), 12)
                 let sealed = c.seal(nonce, pt, aad) or panic("seal")
                 assert(sealed == two_passes(c, nonce, pt, aad), f"seal of {len} bytes with {al} of aad under a key of {kl}")
@@ -187,9 +187,9 @@ fn two_passes(c: Cipher, nonce: string, plaintext: string, aad: string) -> strin
     if !clmul_hw() { return }
     let high = 0x0102_0304_0506_0708 as u64
     let lows: [2]u64 = [0x1111_1111_FFFF_FFFC, 0x1111_1111_FFFF_FFDF]
-    let lens: [9]size = [0, 15, 16, 47, 64, 100, 600, 1100, 4133]
+    let lens: [9]int = [0, 15, 16, 47, 64, 100, 600, 1100, 4133]
     for kl in [16, 32] {
-        let c = new(noise_bytes(u32.truncate(kl), kl as size)) or panic("key")
+        let c = new(noise_bytes(u32.truncate(kl), kl as int)) or panic("key")
         if let Some(k) = c.keys {
             for low in lows {
                 for len in lens {
@@ -198,7 +198,7 @@ fn two_passes(c: Cipher, nonce: string, plaintext: string, aad: string) -> strin
                     let want = ct + c.tag(c.ctr32(high, low, zero_block) or panic("ctr32"), ct, "")
                     let mut y: [2]u64 = [0, 0]
                     let mut out = ""
-                    let mut done: size = 0
+                    let mut done: int = 0
                     if let Some(p) = c.wide { done = aesgcm_hw.seal(k, p, high, next_block(low), &y, data, &out) }
                     // Where there is no four-block kernel (arm64 for now, and
                     // the other architectures) gcm does nothing and says so.
@@ -221,16 +221,16 @@ fn two_passes(c: Cipher, nonce: string, plaintext: string, aad: string) -> strin
 // another mix of kernels: a byte of the ciphertext changed at its start,
 // middle or end, either end of the tag, or other associated data.
 @test fn the_one_pass_open_refuses_forgeries() {
-    let lens: [11]size = [0, 1, 63, 64, 65, 255, 256, 257, 1024, 1100, 4133]
+    let lens: [11]int = [0, 1, 63, 64, 65, 255, 256, 257, 1024, 1100, 4133]
     for kl in [16, 24, 32] {
-        let c = new(noise_bytes(u32.truncate(kl + 9), kl as size)) or panic("key")
+        let c = new(noise_bytes(u32.truncate(kl + 9), kl as int)) or panic("key")
         for len in lens {
             let nonce = noise_bytes(u32.truncate(len + 2), 12)
             let aad = noise_bytes(5, 16)
             let sealed = c.seal(nonce, noise_bytes(u32.truncate(len), len), aad) or panic("seal")
             let n = sealed.len()
-            let at: [5]size = [0, len / 2, len - (if len > 0 { 1 } else { 0 }), len, n - 1]
-            for i in 0..5 as size {
+            let at: [5]int = [0, len / 2, len - (if len > 0 { 1 } else { 0 }), len, n - 1]
+            for i in 0..5 as int {
                 if at[i] >= n { continue }
                 let mut sb = ""
                 sb.push(sealed[..at[i]])

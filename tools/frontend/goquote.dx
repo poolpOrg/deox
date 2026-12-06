@@ -69,7 +69,7 @@ fn push_escaped(sb: mut string, r: rune, quote: u8) {
 
 // The UTF-8 of one rune.
 fn rune_text(r: rune) -> string {
-    let mut l = List[rune]()
+    let mut l = [rune][]
     l.push(r)
     return strings.from_runes(l)
 }

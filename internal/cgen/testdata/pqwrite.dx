@@ -26,7 +26,7 @@ fn dec(s: string) -> decimal.Decimal {
 fn main() {
     let args = os.args()
     let dir = args.get(1) or panic("usage: pqwrite DIR")
-    let mut rows = List[Row]()
+    let mut rows = [Row][]
     for i in 0..2500 as size {
         let k = i as i64
         rows.push(Row{

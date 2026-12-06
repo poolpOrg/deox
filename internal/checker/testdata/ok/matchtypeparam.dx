@@ -12,13 +12,13 @@ fn kind[T: numeric](x: T) -> string {
 }
 
 fn half_f32(xs: []f32) -> List[f32] {
-    let mut out = List[f32]()
+    let mut out = [f32][]
     for x in xs { out.push(x * 0.5) }
     return out
 }
 
 fn double_any[T: numeric](xs: []T) -> List[T] {
-    let mut out = List[T]()
+    let mut out = [T][]
     for x in xs { out.push(x + x) }
     return out
 }

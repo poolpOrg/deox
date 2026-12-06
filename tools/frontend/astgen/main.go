@@ -318,7 +318,7 @@ func (g *gen) zero(t ast.Expr) string {
 	case strings.HasPrefix(ty, "Option["):
 		return "None"
 	case strings.HasPrefix(ty, "List["):
-		return ty + "()"
+		return "[" + strings.TrimSuffix(strings.TrimPrefix(ty, "List["), "]") + "][]"
 	}
 	panic("astgen: no zero for " + ty)
 }

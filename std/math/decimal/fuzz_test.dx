@@ -6,7 +6,7 @@
 // has a result the operator is that result, and comparing them never
 // panics.
 @fuzz fn operators_agree_with_methods(data: string) {
-    let mut i: size = 0
+    let mut i: int = 0
     while i < data.len() && data[i] != ' ' { i += 1 }
     if i >= data.len() { return }
     let a = parse(data[0..i]) or return

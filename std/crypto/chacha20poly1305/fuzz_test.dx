@@ -7,13 +7,13 @@ fn holds(a: aead.Aead, data: string) {
     let key = data[..a.key_size]
     let nonce = data[a.key_size..head]
     let rest = data[head + 1..]
-    let n = (data[head] as size) % (rest.len() + 1)
+    let n = (data[head] as int) % (rest.len() + 1)
     let aad = rest[..n]
     let msg = rest[n..]
     let sealed = must(a.seal(key, nonce, msg, aad))
     assert(sealed.len() == msg.len() + a.overhead, f"{msg.len()} bytes seal to {sealed.len()}")
     assert(must(a.open(key, nonce, sealed, aad)) == msg, "seal then open gives the message back")
-    let bit = (data[head] as size * 131 + msg.len()) % (sealed.len() * 8)
+    let bit = (data[head] as int * 131 + msg.len()) % (sealed.len() * 8)
     assert(rejected(a.open(key, nonce, flip(sealed, bit), aad)), f"bit {bit} of the sealed message flipped is refused")
     if aad.len() > 0 {
         assert(rejected(a.open(key, nonce, sealed, flip(aad, bit % (aad.len() * 8)))), "a bit of the associated data flipped is refused")

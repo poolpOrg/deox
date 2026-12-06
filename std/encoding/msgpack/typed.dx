@@ -429,7 +429,7 @@ pub fn from_value[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | 
                     }
                 }
                 List[E: Decode]   => {
-                    let mut out = List[E]()
+                    let mut out = [E][]
                     for (i, x) in enumerate(elements(raw, key)?.into_iter()) {
                         match E.decode_msgpack(x) {
                             Ok(y)  => out.push(y)
@@ -448,37 +448,37 @@ pub fn from_value[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | 
                 bytes?            => if present(raw).is_none() { None } else { Some(want_bytes(raw, key)?) }
                 time.Date?        => if present(raw).is_none() { None } else { Some(want_date(raw, key)?) }
                 List[int]         => {
-                    let mut out = List[int]()
+                    let mut out = [int][]
                     for (i, x) in enumerate(elements(raw, key)?.into_iter()) { out.push(want_int(Some(x), f"{key}[{i}]", 64)? as int) }
                     out
                 }
                 List[i64]         => {
-                    let mut out = List[i64]()
+                    let mut out = [i64][]
                     for (i, x) in enumerate(elements(raw, key)?.into_iter()) { out.push(want_int(Some(x), f"{key}[{i}]", 64)? as i64) }
                     out
                 }
                 List[u32]         => {
-                    let mut out = List[u32]()
+                    let mut out = [u32][]
                     for (i, x) in enumerate(elements(raw, key)?.into_iter()) { out.push(want_uint(Some(x), f"{key}[{i}]", 32)? as u32) }
                     out
                 }
                 List[u64]         => {
-                    let mut out = List[u64]()
+                    let mut out = [u64][]
                     for (i, x) in enumerate(elements(raw, key)?.into_iter()) { out.push(want_uint(Some(x), f"{key}[{i}]", 64)? as u64) }
                     out
                 }
                 List[f64]         => {
-                    let mut out = List[f64]()
+                    let mut out = [f64][]
                     for (i, x) in enumerate(elements(raw, key)?.into_iter()) { out.push(want_f64(Some(x), f"{key}[{i}]")?) }
                     out
                 }
                 List[string]      => {
-                    let mut out = List[string]()
+                    let mut out = [string][]
                     for (i, x) in enumerate(elements(raw, key)?.into_iter()) { out.push(want_string(Some(x), f"{key}[{i}]")?) }
                     out
                 }
                 List[bytes]       => {
-                    let mut out = List[bytes]()
+                    let mut out = [bytes][]
                     for (i, x) in enumerate(elements(raw, key)?.into_iter()) { out.push(want_bytes(Some(x), f"{key}[{i}]")?) }
                     out
                 }
@@ -537,7 +537,7 @@ pub fn from_array[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | 
                     }
                 }
                 List[E: Decode]   => {
-                    let mut out = List[E]()
+                    let mut out = [E][]
                     for (i, x) in enumerate(elements(raw, path)?.into_iter()) {
                         match E.decode_msgpack(x) {
                             Ok(y)  => out.push(y)
@@ -556,37 +556,37 @@ pub fn from_array[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | 
                 bytes?            => if present(raw).is_none() { None } else { Some(want_bytes(raw, path)?) }
                 time.Date?        => if present(raw).is_none() { None } else { Some(want_date(raw, path)?) }
                 List[int]         => {
-                    let mut out = List[int]()
+                    let mut out = [int][]
                     for (i, x) in enumerate(elements(raw, path)?.into_iter()) { out.push(want_int(Some(x), f"{path}[{i}]", 64)? as int) }
                     out
                 }
                 List[i64]         => {
-                    let mut out = List[i64]()
+                    let mut out = [i64][]
                     for (i, x) in enumerate(elements(raw, path)?.into_iter()) { out.push(want_int(Some(x), f"{path}[{i}]", 64)? as i64) }
                     out
                 }
                 List[u32]         => {
-                    let mut out = List[u32]()
+                    let mut out = [u32][]
                     for (i, x) in enumerate(elements(raw, path)?.into_iter()) { out.push(want_uint(Some(x), f"{path}[{i}]", 32)? as u32) }
                     out
                 }
                 List[u64]         => {
-                    let mut out = List[u64]()
+                    let mut out = [u64][]
                     for (i, x) in enumerate(elements(raw, path)?.into_iter()) { out.push(want_uint(Some(x), f"{path}[{i}]", 64)? as u64) }
                     out
                 }
                 List[f64]         => {
-                    let mut out = List[f64]()
+                    let mut out = [f64][]
                     for (i, x) in enumerate(elements(raw, path)?.into_iter()) { out.push(want_f64(Some(x), f"{path}[{i}]")?) }
                     out
                 }
                 List[string]      => {
-                    let mut out = List[string]()
+                    let mut out = [string][]
                     for (i, x) in enumerate(elements(raw, path)?.into_iter()) { out.push(want_string(Some(x), f"{path}[{i}]")?) }
                     out
                 }
                 List[bytes]       => {
-                    let mut out = List[bytes]()
+                    let mut out = [bytes][]
                     for (i, x) in enumerate(elements(raw, path)?.into_iter()) { out.push(want_bytes(Some(x), f"{path}[{i}]")?) }
                     out
                 }
@@ -650,7 +650,7 @@ fn within(path: string, e: own Error) -> Error {
 
 fn elements(raw: Value?, path: string) -> List[Value]! {
     return match present(raw) {
-        None    => Ok(List[Value]())
+        None    => Ok([Value][])
         Some(x) => match x {
             Array(xs) => Ok(xs.copy())
             _         => Err(wrong(path, x, "an array"))

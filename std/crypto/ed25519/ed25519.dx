@@ -86,26 +86,26 @@ import "crypto/sha512"
 import "crypto/subtle"
 
 /// The size in bytes of a seed, the private key.
-pub let seed_size: size = 32
+pub let seed_size: int = 32
 /// The size in bytes of a public key.
-pub let public_key_size: size = 32
+pub let public_key_size: int = 32
 /// The size in bytes of the long form of a private key: the seed
 /// followed by the public key.
-pub let private_key_size: size = 64
+pub let private_key_size: int = 64
 /// The size in bytes of a signature.
-pub let signature_size: size = 64
+pub let signature_size: int = 64
 
 /// What can be wrong with a key or a context.
 pub enum Error {
     /// A private key is neither a 32-byte seed nor 64 bytes, or a
     /// public key is not 32 bytes; `got` is its length.
-    KeyLength(got: size)
+    KeyLength(got: int)
     /// The second half of a 64-byte private key is not the public key
     /// of its first half.
     Mismatch
     /// A context is longer than 255 bytes, or empty where Ed25519ctx
     /// wants one; `got` is its length.
-    ContextLength(got: size)
+    ContextLength(got: int)
     /// The bytes are not the encoding of an Ed25519 key that this
     /// package reads: PKCS #8 without attributes for a private key,
     /// SubjectPublicKeyInfo for a public key.
@@ -127,13 +127,13 @@ pub fn (e: Error) message() -> string {
 
 fn text32(b: [32]u8) -> string {
     let mut sb = ""
-    for i in 0..32 as size { sb.push_byte(b[i]) }
+    for i in 0..32 as int { sb.push_byte(b[i]) }
     return sb
 }
 
 fn array32(s: string) -> [32]u8 {
     let mut out = [32]u8{}
-    for i in 0..32 as size { out[i] = s[i] }
+    for i in 0..32 as int { out[i] = s[i] }
     return out
 }
 
@@ -155,7 +155,7 @@ fn expand(seed: string) -> Signer {
     hasher.sum_into(&h)
     let mut wide = [64]u8{}
     let mut prefix = [32]u8{}
-    for i in 0..32 as size {
+    for i in 0..32 as int {
         wide[i] = h[i]
         prefix[i] = h[32 + i]
     }
@@ -236,7 +236,7 @@ fn (s: Signer) sign_variant(variant: int, context: string, msg: string) -> strin
     // S = r + ka is public: it is half of the signature.
     let sb = curve25519.scalar_mul_add(k, s.a, r).bytes()
     let mut out = [32]u8{}
-    for i in 0..32 as size { out[i] = declassify(sb[i]) }
+    for i in 0..32 as int { out[i] = declassify(sb[i]) }
     return big_r + text32(out)
 }
 
@@ -269,7 +269,7 @@ fn verify_variant(public: string, variant: int, context: string, msg: string, si
     let k = curve25519.scalar_reduce(digest)
     // [S]B - [k]A, which is R for a signature that holds.
     let r = curve25519.double_base_mul(k, a.negate(), s).encode()
-    for i in 0..32 as size {
+    for i in 0..32 as int {
         if r[i] != sig[i] { return false }
     }
     return true

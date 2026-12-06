@@ -41,7 +41,7 @@ fn copy_mag(a: []u64) -> List[u64] {
 }
 
 // The length of a without its zero limbs at the top.
-fn used(a: []u64) -> size {
+fn used(a: []u64) -> int {
     let mut n = a.len()
     while n > 0 && a[n - 1] == 0 { n -= 1 }
     return n
@@ -96,9 +96,9 @@ fn sub_mag(a: []u64, b: []u64) -> List[u64] {
 }
 
 // r += x << (64 * at); r has the room.
-fn add_into(r: mut List[u64], x: []u64, at: size) {
+fn add_into(r: mut List[u64], x: []u64, at: int) {
     let mut carry: u64 = 0
-    let mut i: size = 0
+    let mut i: int = 0
     while i < x.len() || carry != 0 {
         let mut y: u64 = 0
         if i < x.len() { y = x[i] }
@@ -112,7 +112,7 @@ fn add_into(r: mut List[u64], x: []u64, at: size) {
 // r -= x, for r >= x.
 fn sub_from(r: mut List[u64], x: []u64) {
     let mut borrow: u64 = 0
-    let mut i: size = 0
+    let mut i: int = 0
     while i < x.len() || borrow != 0 {
         let mut y: u64 = 0
         if i < x.len() { y = x[i] }
@@ -165,7 +165,7 @@ fn divrem_small(a: []u64, d: u64) -> (List[u64], u64) {
     return (q, rem)
 }
 
-fn shl_mag(a: []u64, bits: size) -> List[u64] {
+fn shl_mag(a: []u64, bits: int) -> List[u64] {
     if a.len() == 0 { return [u64][] }
     let words = bits / 64
     let s = (bits % 64) as u64
@@ -183,7 +183,7 @@ fn shl_mag(a: []u64, bits: size) -> List[u64] {
     return r
 }
 
-fn shr_mag(a: []u64, bits: size) -> List[u64] {
+fn shr_mag(a: []u64, bits: int) -> List[u64] {
     let words = bits / 64
     if words >= a.len() { return [u64][] }
     let s = (bits % 64) as u64
@@ -202,7 +202,7 @@ fn shr_mag(a: []u64, bits: size) -> List[u64] {
 }
 
 // Whether any of the low bits of a is set.
-fn any_low_bits(a: []u64, bits: size) -> bool {
+fn any_low_bits(a: []u64, bits: int) -> bool {
     let words = bits / 64
     for i in 0..words {
         if i < a.len() && a[i] != 0 { return true }
@@ -212,9 +212,9 @@ fn any_low_bits(a: []u64, bits: size) -> bool {
     return false
 }
 
-fn bit_len_mag(a: []u64) -> size {
+fn bit_len_mag(a: []u64) -> int {
     if a.len() == 0 { return 0 }
-    return a.len() * 64 - math.leading_zeros(a[a.len() - 1]) as size
+    return a.len() * 64 - math.leading_zeros(a[a.len() - 1]) as int
 }
 
 fn mul_school(a: []u64, b: []u64) -> List[u64] {
@@ -238,7 +238,7 @@ fn mul_school(a: []u64, b: []u64) -> List[u64] {
 // split in three half-size ones (Karatsuba) instead of taken limb by
 // limb. Measured with the benchmark in bigint_test.dx: below it the
 // schoolbook loop wins.
-let karatsuba_limbs: size = 40
+let karatsuba_limbs: int = 40
 
 // a * b, trimmed.
 fn mul_mag(a: []u64, b: []u64) -> List[u64] {
@@ -255,7 +255,7 @@ fn mul_mag(a: []u64, b: []u64) -> List[u64] {
     if la >= 2 * lb {
         // Very different sizes: the long one in pieces of the short
         // one's length, each product balanced.
-        let mut at: size = 0
+        let mut at: int = 0
         while at < la {
             let mut end = at + lb
             if end > la { end = la }
@@ -306,7 +306,7 @@ fn divrem_mag(a: []u64, b: []u64) -> (List[u64], List[u64]) {
     let m = a.len() - n
     // D1: shift so that the divisor's top bit is set; the estimate of
     // each quotient limb is then off by two at most.
-    let s = math.leading_zeros(b[n - 1]) as size
+    let s = math.leading_zeros(b[n - 1]) as int
     let v = shl_mag(b, s)
     let mut u = shl_mag(a, s)
     while u.len() < a.len() + 1 { u.push(0) }
@@ -398,7 +398,7 @@ struct Mont {
 }
 
 // a with zero limbs up to k.
-fn padded(a: []u64, k: size) -> List[u64] {
+fn padded(a: []u64, k: int) -> List[u64] {
     let mut r = List[u64].with_capacity(k)
     for i in 0..a.len() { r.push(a[i]) }
     while r.len() < k { r.push(0) }
@@ -481,7 +481,7 @@ fn (m: Mont) pow(base: []u64, e: []u64) -> List[u64] {
     table.push(first)
     for i in 2..16 {
         let mut next = List[u64].filled(k, 0)
-        m.mul(table[i as size - 1], table[1], &next)
+        m.mul(table[i as int - 1], table[1], &next)
         table.push(next)
     }
     let mut acc = m.one.copy()
@@ -493,7 +493,7 @@ fn (m: Mont) pow(base: []u64, e: []u64) -> List[u64] {
             m.mul(acc, acc, &tmp)
             swap(&acc, &tmp)
         }
-        let nibble = ((e[i / 16] >> (4 * (i % 16)) as u64) & 0xF) as size
+        let nibble = ((e[i / 16] >> (4 * (i % 16)) as u64) & 0xF) as int
         if nibble != 0 {
             m.mul(acc, table[nibble], &tmp)
             swap(&acc, &tmp)

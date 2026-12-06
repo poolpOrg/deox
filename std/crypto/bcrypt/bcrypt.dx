@@ -51,25 +51,25 @@
 import "crypto/subtle"
 
 /// The lowest cost: 2^4 key setups.
-pub let min_cost: size = 4
+pub let min_cost: int = 4
 /// The highest cost the format holds: 2^31 key setups, which is days.
-pub let max_cost: size = 31
+pub let max_cost: int = 31
 /// A cost that takes about a quarter of a second: what `password`
 /// compares against.
-pub let default_cost: size = 12
+pub let default_cost: int = 12
 /// The longest password bcrypt can tell from its prefix, in bytes.
-pub let max_password: size = 72
+pub let max_password: int = 72
 /// The size of a salt in bytes.
-pub let salt_size: size = 16
+pub let salt_size: int = 16
 
 /// What can be wrong with a request or with an encoded hash.
 pub enum Error {
     /// A cost outside 4 to 31.
-    Cost(got: size)
+    Cost(got: int)
     /// A password longer than 72 bytes, which bcrypt would cut.
-    PasswordTooLong(got: size)
+    PasswordTooLong(got: int)
     /// A salt that is not 16 bytes.
-    SaltLength(got: size)
+    SaltLength(got: int)
     /// A scheme that is not `$2a$`, `$2b$` or `$2y$`; `got` is what
     /// stood between the first two `$`.
     Scheme(got: string)
@@ -290,13 +290,13 @@ struct State {
 fn encipher(st: mut State, x: u64) -> u64 {
     let mut l = u32.truncate(x >> 32) ^ st.p[0]
     let mut r = u32.truncate(x)
-    for i in 0..8 as size {
+    for i in 0..8 as int {
         r = r ^ st.p[2 * i + 1] ^
-            (u32.wrapping_add(u32.wrapping_add(st.s[(l >> 24) as size], st.s[256 + ((l >> 16) & 0xFF) as size]) ^
-                st.s[512 + ((l >> 8) & 0xFF) as size], st.s[768 + (l & 0xFF) as size]))
+            (u32.wrapping_add(u32.wrapping_add(st.s[(l >> 24) as int], st.s[256 + ((l >> 16) & 0xFF) as int]) ^
+                st.s[512 + ((l >> 8) & 0xFF) as int], st.s[768 + (l & 0xFF) as int]))
         l = l ^ st.p[2 * i + 2] ^
-            (u32.wrapping_add(u32.wrapping_add(st.s[(r >> 24) as size], st.s[256 + ((r >> 16) & 0xFF) as size]) ^
-                st.s[512 + ((r >> 8) & 0xFF) as size], st.s[768 + (r & 0xFF) as size]))
+            (u32.wrapping_add(u32.wrapping_add(st.s[(r >> 24) as int], st.s[256 + ((r >> 16) & 0xFF) as int]) ^
+                st.s[512 + ((r >> 8) & 0xFF) as int], st.s[768 + (r & 0xFF) as int]))
     }
     return ((r ^ st.p[17]) as u64 << 32) | l as u64
 }
@@ -308,17 +308,17 @@ fn encipher(st: mut State, x: u64) -> u64 {
 // the halves of the salt are xored into the block in turn before each
 // encryption, which is what the Eks of EksBlowfish adds.
 fn expand(st: mut State, key: [18]u32, salt0: u64, salt1: u64, salted: bool) {
-    for i in 0..18 as size { st.p[i] = st.p[i] ^ key[i] }
+    for i in 0..18 as int { st.p[i] = st.p[i] ^ key[i] }
     let mut x: u64 = 0
     let mut odd = false
-    for i in 0..9 as size {
+    for i in 0..9 as int {
         if salted { x = x ^ (if odd { salt1 } else { salt0 }) }
         odd = !odd
         x = encipher(&st, x)
         st.p[2 * i] = u32.truncate(x >> 32)
         st.p[2 * i + 1] = u32.truncate(x)
     }
-    for i in 0..512 as size {
+    for i in 0..512 as int {
         if salted { x = x ^ (if odd { salt1 } else { salt0 }) }
         odd = !odd
         x = encipher(&st, x)
@@ -329,10 +329,10 @@ fn expand(st: mut State, key: [18]u32, salt0: u64, salt1: u64, salted: bool) {
 
 // The eighteen big-endian words that the first n bytes of key make
 // when they are repeated end to end.
-fn key_words(key: [72]u8, n: size) -> [18]u32 {
+fn key_words(key: [72]u8, n: int) -> [18]u32 {
     let mut words = [18]u32{}
-    let mut j: size = 0
-    for i in 0..18 as size {
+    let mut j: int = 0
+    for i in 0..18 as int {
         let mut w: u32 = 0
         for _ in 0..4 {
             w = (w << 8) | key[j] as u32
@@ -349,7 +349,7 @@ fn key_words(key: [72]u8, n: size) -> [18]u32 {
 // password and with the salt in turn, and the hash is a fixed text
 // encrypted 64 times under it. The key is the password and a zero
 // byte after it, as far as 72 bytes.
-fn raw(password: string, salt: [16]u8, cost: size) -> [23]u8 {
+fn raw(password: string, salt: [16]u8, cost: int) -> [23]u8 {
     let mut key = [72]u8{}
     let mut n = password.len() + 1
     if n > 72 { n = 72 }
@@ -358,17 +358,17 @@ fn raw(password: string, salt: [16]u8, cost: size) -> [23]u8 {
     }
     let mut kw = key_words(key, n)
     let mut salt_key = [72]u8{}
-    for i in 0..16 as size { salt_key[i] = salt[i] }
+    for i in 0..16 as int { salt_key[i] = salt[i] }
     let sw = key_words(salt_key, 16)
     let mut s0: u64 = 0
     let mut s1: u64 = 0
-    for i in 0..8 as size {
+    for i in 0..8 as int {
         s0 = (s0 << 8) | salt[i] as u64
         s1 = (s1 << 8) | salt[8 + i] as u64
     }
     let mut st = State{ p: pi_p, s: pi_s }
     expand(&st, kw, s0, s1, true)
-    for _ in 0..1 as size << cost {
+    for _ in 0..1 as int << cost {
         expand(&st, kw, 0, 0, false)
         expand(&st, sw, 0, 0, false)
     }
@@ -380,7 +380,7 @@ fn raw(password: string, salt: [16]u8, cost: size) -> [23]u8 {
         text[2] = encipher(&st, text[2])
     }
     let mut out = [23]u8{}
-    for i in 0..23 as size { out[i] = u8.truncate(text[i / 8] >> (56 - 8 * (i % 8)) as u64) }
+    for i in 0..23 as int { out[i] = u8.truncate(text[i / 8] >> (56 - 8 * (i % 8)) as u64) }
     subtle.wipe(&st)
     subtle.wipe(&key)
     subtle.wipe(&kw)
@@ -400,10 +400,10 @@ fn encode64(data: []u8, out: mut string) {
         held += 8
         while held >= 6 {
             held -= 6
-            out.push_byte(alphabet[((bits >> held) & 63) as size])
+            out.push_byte(alphabet[((bits >> held) & 63) as int])
         }
     }
-    if held > 0 { out.push_byte(alphabet[((bits << (6 - held)) & 63) as size]) }
+    if held > 0 { out.push_byte(alphabet[((bits << (6 - held)) & 63) as int]) }
 }
 
 // The value of a character of the alphabet.
@@ -425,7 +425,7 @@ fn value(c: u8) -> u32? {
 fn decode64(text: string, out: mut [23]u8, strict: bool) -> bool {
     let mut bits: u32 = 0
     let mut held: u32 = 0
-    let mut n: size = 0
+    let mut n: int = 0
     for i in 0..text.len() {
         let v = value(text[i]) or return false
         bits = ((bits << 6) | v) & 0xFFFF
@@ -441,7 +441,7 @@ fn decode64(text: string, out: mut [23]u8, strict: bool) -> bool {
 
 // An encoded hash, taken apart.
 struct Parsed {
-    cost: size
+    cost: int
     salt: [16]u8
     hash: [23]u8
 }
@@ -453,7 +453,7 @@ fn malformed[T](why: string) -> T! {
 fn parse(encoded: string) -> Parsed! {
     if encoded.len() < 4 || encoded[0] != '$' { return malformed("it does not begin with $2b$") }
     // The scheme: what stands between the first two $.
-    let mut close: size = 1
+    let mut close: int = 1
     while close < encoded.len() && close < 8 && encoded[close] != '$' { close += 1 }
     if close >= encoded.len() || encoded[close] != '$' { return malformed("it does not begin with $2b$") }
     let scheme = encoded[1..close]
@@ -462,7 +462,7 @@ fn parse(encoded: string) -> Parsed! {
     let c0 = encoded[4]
     let c1 = encoded[5]
     if c0 < '0' || c0 > '9' || c1 < '0' || c1 > '9' || encoded[6] != '$' { return malformed("the cost is not two digits and a $") }
-    let cost = (c0 - '0') as size * 10 + (c1 - '0') as size
+    let cost = (c0 - '0') as int * 10 + (c1 - '0') as int
     if cost < min_cost || cost > max_cost { return Err(Cost(got: cost)) }
     let mut buf = [23]u8{}
     // The last character of a salt carries four bits that are not
@@ -471,12 +471,12 @@ fn parse(encoded: string) -> Parsed! {
     // ignored here too.
     if !decode64(encoded[7..29], &buf, false) { return malformed("the salt has a character outside ./A-Za-z0-9") }
     let mut p = Parsed{ cost: cost, salt: [16]u8{}, hash: [23]u8{} }
-    for i in 0..16 as size { p.salt[i] = buf[i] }
+    for i in 0..16 as int { p.salt[i] = buf[i] }
     if !decode64(encoded[29..60], &p.hash, true) { return malformed("the hash is not 31 characters of ./A-Za-z0-9 that end a whole byte") }
     return Ok(p)
 }
 
-fn encode(salt: [16]u8, cost: size, digest: [23]u8) -> string {
+fn encode(salt: [16]u8, cost: int, digest: [23]u8) -> string {
     let mut out = ""
     out.push(f"$2b${cost:02}$")
     encode64(salt, &out)
@@ -487,16 +487,16 @@ fn encode(salt: [16]u8, cost: size, digest: [23]u8) -> string {
 /// hash under a salt that is given, 16 bytes: for tests and for
 /// reproducing a stored hash. A salt must never serve twice
 /// otherwise.
-pub fn hash_with_salt(password: string, cost: size, salt: string) -> string! {
+pub fn hash_with_salt(password: string, cost: int, salt: string) -> string! {
     if password.len() > max_password { return Err(PasswordTooLong(got: password.len())) }
     return hash_cut(password, cost, salt)
 }
 
-fn hash_cut(password: string, cost: size, salt: string) -> string! {
+fn hash_cut(password: string, cost: int, salt: string) -> string! {
     if cost < min_cost || cost > max_cost { return Err(Cost(got: cost)) }
     if salt.len() != salt_size { return Err(SaltLength(got: salt.len())) }
     let mut s = [16]u8{}
-    for i in 0..16 as size { s[i] = salt[i] }
+    for i in 0..16 as int { s[i] = salt[i] }
     let mut digest = raw(password, s, cost)
     let encoded = encode(s, cost, digest)
     subtle.wipe(&digest)
@@ -527,6 +527,6 @@ pub fn verify_truncated(password: string, encoded: string) -> bool! {
 /// The cost an encoded hash was made at, 4 to 31, or the error that
 /// `verify` would report for the string: for deciding whether a hash
 /// is worth verifying and whether it should be replaced.
-pub fn cost_of(encoded: string) -> size! {
+pub fn cost_of(encoded: string) -> int! {
     return Ok(parse(encoded)?.cost)
 }

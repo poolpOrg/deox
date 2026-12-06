@@ -26,7 +26,7 @@ fn main() {
     let yes: bool = bool > 2
     let p = Pair{ lo: u64(), hi: widen(1) }
     let name: string = string(p.lo)
-    let mut xs = List[u64]()
+    let mut xs = [u64][]
     xs.push(p.lo)
     xs.push(p.hi)
     print(f"{name} {total(xs)} {p.hi} {yes}")

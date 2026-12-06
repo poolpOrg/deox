@@ -18,7 +18,7 @@ fn powers(h0: u64, h1: u64) -> [4]Simd[u64, 2] {
 // The whole blocks, as many groups of four as the first n of data hold,
 // folded into the state on the instructions where the CPU has them: how
 // many blocks it did.
-fn blocks_fast(p: mut Polyval, data: string, n: size) -> size {
+fn blocks_fast(p: mut Polyval, data: string, n: int) -> int {
     if cpu.clmul() { return blocks_clmul(&p, data, 0, n) }
     return 0
 }
@@ -50,7 +50,7 @@ fn powers_wide(h0: u64, h1: u64) -> ref Wide? {
 @cpu("clmul") fn powers_clmul(h0: u64, h1: u64, p: mut [4]Simd[u64, 2]) {
     let h: Simd[u64, 2] = [h0, h1]
     p[0] = h
-    for i in 1..4 as size {
+    for i in 1..4 as int {
         let mut lo: Simd[u64, 2] = [0, 0]
         let mut mid: Simd[u64, 2] = [0, 0]
         let mut hi: Simd[u64, 2] = [0, 0]
@@ -59,14 +59,14 @@ fn powers_wide(h0: u64, h1: u64) -> ref Wide? {
     }
 }
 
-@cpu("clmul") fn blocks_clmul(p: mut Polyval, data: string, at0: size, n: size) -> size {
+@cpu("clmul") fn blocks_clmul(p: mut Polyval, data: string, at0: int, n: int) -> int {
     let groups = n / 4
     let mut s: Simd[u64, 2] = [p.s0, p.s1]
     for g in 0..groups {
         let mut lo: Simd[u64, 2] = [0, 0]
         let mut mid: Simd[u64, 2] = [0, 0]
         let mut hi: Simd[u64, 2] = [0, 0]
-        for k in 0..4 as size {
+        for k in 0..4 as int {
             let at = at0 + 64 * g + 16 * k
             let mut x: Simd[u64, 2] = [binary.u64_le(data, at), binary.u64_le(data, at + 8)]
             if k == 0 { x = x ^ s }

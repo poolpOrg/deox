@@ -85,7 +85,7 @@ fn cancel_soon(ctx: own context.Context) {
 
 // Text that does not repeat with the period of a pipe's buffer, so a
 // lost or doubled piece changes it.
-fn pattern(n: size) -> string {
+fn pattern(n: int) -> string {
     let mut sb = ""
     let mut i = 0
     while sb.len() < n {

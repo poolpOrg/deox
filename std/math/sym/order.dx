@@ -252,7 +252,7 @@ fn print_order(ts: []Expr) -> List[Expr] {
     // A positive number and a negative multiple of one other factor,
     // 1 - 2*x, keep that order.
     if ts.len() == 2 {
-        let (n, m): (size, size) = if is_number_symbol(ts[0]) { (0, 1) } else { (1, 0) }
+        let (n, m): (int, int) = if is_number_symbol(ts[0]) { (0, 1) } else { (1, 0) }
         if is_number_symbol(ts[n]) && !is_number_symbol(ts[m]) && is_mul(ts[m]) {
             let fs = parts(ts[m])
             if fs.len() == 2 && is_num(fs[0]) && positive_number(ts[n]) && (num_of(fs[0]) or panic("unreachable")).sign() < 0 {
@@ -289,7 +289,7 @@ fn print_order(ts: []Expr) -> List[Expr] {
         }
         vecs.push(v)
     }
-    let mut idx = [size][]
+    let mut idx = [int][]
     for i in 0..ts.len() { idx.push(i) }
     for i in 1..idx.len() {
         let mut j = i
@@ -306,7 +306,7 @@ fn print_order(ts: []Expr) -> List[Expr] {
 }
 
 /// Whether term a prints after term b.
-fn term_after(ts: []Expr, vecs: []List[i64], coeffs: []complex.Complex[f64], a: size, b: size) -> bool {
+fn term_after(ts: []Expr, vecs: []List[i64], coeffs: []complex.Complex[f64], a: int, b: int) -> bool {
     for k in 0..vecs[a].len() {
         if vecs[a][k] != vecs[b][k] { return vecs[a][k] < vecs[b][k] }
     }

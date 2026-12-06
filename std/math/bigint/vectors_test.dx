@@ -40,7 +40,7 @@ let edge_values: [28]string = [
 
 // The number of cases: 784 pairs of edge values, then 3000 drawn ones, of
 // which the divisions take the add-back branch of algorithm D 19 times.
-let case_count: size = 3784
+let case_count: int = 3784
 
 // The checksum of each block of cases.
 let block_sums: [76]u64 = [

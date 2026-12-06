@@ -124,9 +124,9 @@ pub fn extract(a: Archive, dest: string, o: Options) -> Report! {
         if total > o.max_bytes { return Err(Limit(why: f"the archive announces more than {o.max_bytes} bytes")) }
     }
     os.mkdir_all(dest)?
-    let mut rep = Report{ entries: 0, bytes: 0, failed: List[Failure]() }
-    let mut dirs = List[(string, int, int)]()
-    let mut touched = Set[string]()
+    let mut rep = Report{ entries: 0, bytes: 0, failed: [Failure][] }
+    let mut dirs = [(string, int, int)][]
+    let mut touched = [string]{}
     for i in 0..a.entries.len() {
         let why = place(a, i, dest, o, &rep, &dirs, &touched)
         if why.len() == 0 {

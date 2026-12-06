@@ -10,7 +10,7 @@ fn main() {
     names[2] = "last"
     let mut grid = List.filled(2, List.filled(2, 0.25))
     grid[1][0] = 4.0
-    let mut ages = Map[string, int]()
+    let mut ages = [string, int]{}
     ages.insert("ada", 36)
     print(f"{xs.len()} {xs[9]} {zeros.len()} {zeros[0]} {zeros[99999]} {names[0]} {names[2]} {grid[0][0]} {grid[1][0]} {ages.get("ada") or 0}")
 }

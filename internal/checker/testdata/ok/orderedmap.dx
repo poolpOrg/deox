@@ -5,7 +5,7 @@ fn main() {
     for i in [50, 20, 70, 10, 30, 60, 80, 25, 35, 65] { m.insert(i, f"v{i}") }
     m.insert(30, "thirty")
     print(f"{m.len()} {m.get(30) or "none"} {m.get(99) or "none"} {m.contains(65)} {m.first() or "-"} {m.last() or "-"}")
-    let mut keys = List[int]()
+    let mut keys = [int][]
     m.each(fn(k, v) { keys.push(k) })
     let mut line = ""
     for k in keys { line = line + f"{k} " }

@@ -10,7 +10,7 @@ import "strings"
 import "time"
 
 // The text of a field that does not fit its column, and the fix.
-fn bad_field(line: size, column: string, text: string, want: string) -> Error {
+fn bad_field(line: int, column: string, text: string, want: string) -> Error {
     return Unreadable(why: f"line {line}, column \"{column}\": \"{text}\" is not {want}; read the column as str, with read_csv and a schema, and cast it")
 }
 
@@ -58,7 +58,7 @@ fn filler(name: string, kind: Type) -> Filler {
     return Filler{ name: name.copy(), kind: kind, fixed: fixed, scale: dec_scale(kind), b: builder() }
 }
 
-fn (f: mut Filler) push(t: string, line: size) -> ()! {
+fn (f: mut Filler) push(t: string, line: int) -> ()! {
     if t.len() == 0 {
         match f.kind {
             I64 | Time => f.b.int(0, false)
@@ -119,12 +119,12 @@ fn (f: own Filler) finish() -> Column {
 }
 
 // Where each field of the schema is in the header.
-fn places(header: csv.Record, schema: []Field) -> List[size]! {
+fn places(header: csv.Record, schema: []Field) -> List[int]! {
     let mut names = [string][]
     for i in 0..header.len() { names.push(header.field(i).copy()) }
-    let mut at = [size][]
+    let mut at = [int][]
     for s in schema {
-        let mut found: size? = None
+        let mut found: int? = None
         for i in 0..names.len() {
             if names[i] == s.name && found.is_none() { found = Some(i) }
         }
@@ -153,7 +153,7 @@ pub fn read_csv[R: io.Reader](src: own R, schema: []Field, delimiter: u8 = ',') 
     let mut fill = [Filler][]
     for s in schema { fill.push(filler(s.name, s.kind)) }
     let mut rec = csv.record()
-    let mut n: size = 0
+    let mut n: int = 0
     while next(&r, &rec)? {
         for k in 0..fill.len() { fill[k].push(rec.field(at[k]), r.line())? }
         n += 1
@@ -214,13 +214,13 @@ fn widen(a: Guess, b: Guess) -> Guess {
 /// nan F64; true and false Bool; anything else Str; a column of empty
 /// fields Str. A later row that does not fit its column is Unreadable,
 /// with the edit: a schema, given to read_csv.
-pub fn read_csv_infer[R: io.Reader](src: own R, rows: size = 1000, delimiter: u8 = ',') -> Frame! {
+pub fn read_csv_infer[R: io.Reader](src: own R, rows: int = 1000, delimiter: u8 = ',') -> Frame! {
     let mut r = csv.reader(src)
     r.delimiter = delimiter
     let mut header = csv.record()
     if !next(&r, &header)? { return Err(Unreadable(why: "the text has no header; its first record names the columns")) }
     let mut first = [csv.Record][]
-    let mut lines = [size][]
+    let mut lines = [int][]
     let mut guesses = [Guess][]
     for _ in 0..header.len() { guesses.push(Empty) }
     while first.len() < rows {
@@ -283,7 +283,7 @@ fn float_field(x: f64) -> string {
 }
 
 // The value at row i as a CSV field: empty for a null.
-fn (c: Column) field_text(i: size) -> string {
+fn (c: Column) field_text(i: int) -> string {
     if c.null(i) { return "" }
     return match c.kind {
         F64  => float_field(c.fval(i))

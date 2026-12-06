@@ -140,9 +140,9 @@ const tsanCowProgram = `import "task"
 import "time"
 
 fn main() {
-    let mut xs = List[string]()
+    let mut xs = [string][]
     for i in 0..64 { xs.push(f"s{i}") }
-    let mut m = Map[int, string]()
+    let mut m = [int, string]{}
     for i in 0..64 { m.insert(i, f"v{i}") }
     let out = chan int(8)
     let g = task.group()

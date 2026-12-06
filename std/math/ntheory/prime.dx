@@ -11,8 +11,8 @@ const small_primes: [564]u64 = sieve_small()
 fn sieve_small() -> [564]u64 {
     let mut out: [564]u64 = [564]u64{}
     let mut composite = List[bool].filled(4096, false)
-    let mut k: size = 0
-    let mut i: size = 2
+    let mut k: int = 0
+    let mut i: int = 2
     while i < 4096 {
         if !composite[i] {
             out[k] = i as u64
@@ -33,7 +33,7 @@ fn sieve_small() -> [564]u64 {
 pub fn is_prime_u64(n: u64) -> bool {
     if n < 2 { return false }
     for i in 0..15 {
-        let p = small_primes[i as size]
+        let p = small_primes[i as int]
         if n == p { return true }
         if n % p == 0 { return false }
     }
@@ -189,9 +189,9 @@ pub fn primes_below(n: u64) -> List[u64] {
     // Segment [lo, lo + 2*seg) holds the odd numbers lo, lo + 2, ...
     let seg: u64 = 32768
     let mut lo: u64 = 3
-    let mut marks = List[bool].filled(seg as size, false)
+    let mut marks = List[bool].filled(seg as int, false)
     while lo < n {
-        for i in 0..seg as size { marks[i] = false }
+        for i in 0..seg as int { marks[i] = false }
         let hi = lo + 2 * seg  // exclusive
         for p in base {
             let p2 = p * p
@@ -200,14 +200,14 @@ pub fn primes_below(n: u64) -> List[u64] {
             let mut m = if p2 >= lo { p2 } else { ((lo + p - 1) / p) * p }
             if m % 2 == 0 { m += p }
             while m < hi {
-                marks[((m - lo) / 2) as size] = true
+                marks[((m - lo) / 2) as int] = true
                 m += 2 * p
             }
         }
         for i in 0..seg {
             let v = lo + 2 * i
             if v >= n { break }
-            if !marks[i as size] { out.push(v) }
+            if !marks[i as int] { out.push(v) }
         }
         lo = hi
     }

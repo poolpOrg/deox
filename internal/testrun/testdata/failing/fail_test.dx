@@ -1,7 +1,7 @@
 @test fn passes() { assert(1 + 1 == 2, "arithmetic") }
 
 @test fn panics() {
-    let xs = List[int]()
+    let xs = [int][]
     let i: size = 3
     print(f"{xs[i]}")
 }

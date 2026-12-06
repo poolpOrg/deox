@@ -686,7 +686,7 @@ variant, as a literal a loop fills makes a struct:
 fn describe[T: variants[formattable]](x: T) -> string {
     for v in variants[T] {
         if v.is(x) {
-            let mut parts = List[string]()
+            let mut parts = [string][]
             for p in fields[v] { parts.push(f"{p.name}={p.get(x)}") }
             return f"{v.name}({strings.join(parts, ", ")})"
         }

@@ -34,7 +34,7 @@ import "strings"
 @test fn of_tells_keys_of_every_shape_apart() {
     // Not one collision among a few thousand keys of each shape: with
     // 64 bits a single one would be a broken hash, whatever the key.
-    let mut seen = Set[u64]()
+    let mut seen = [u64]{}
     for i in 0..2000 { seen.insert(of(i)) }
     for i in 1..2001 { seen.insert(of(i << 32)) }
     for i in 0..2000 { seen.insert(of(f"k{i}")) }

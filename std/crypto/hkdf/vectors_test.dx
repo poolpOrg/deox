@@ -13,7 +13,7 @@ struct Rfc {
     ikm: string
     salt: string
     info: string
-    n: size
+    n: int
     prk: string
     okm: string
 }

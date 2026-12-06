@@ -21,7 +21,7 @@ fn must(r: string!) -> string {
 
 // One case of the RFC over the hash it names: extract, expand, and
 // the two in one.
-fn rfc_case[H: hash.Hash + copyable](h: H, c: Rfc, i: size) {
+fn rfc_case[H: hash.Hash + copyable](h: H, c: Rfc, i: int) {
     let ikm = unhex(c.ikm)
     let salt = unhex(c.salt)
     let info = unhex(c.info)
@@ -40,7 +40,7 @@ fn rfc_case[H: hash.Hash + copyable](h: H, c: Rfc, i: size) {
 
 // The test input: n bytes of a 32-bit linear congruential generator,
 // the same that the script behind vectors_test.dx runs.
-fn input(n: size) -> string {
+fn input(n: int) -> string {
     let mut sb = ""
     let mut x: u32 = 0x20261119
     for _ in 0..n {
@@ -53,9 +53,9 @@ fn input(n: size) -> string {
 // The SHA-256 of the outputs over the lengths vectors_test.dx lists.
 fn grid[H: hash.Hash + copyable](h: H, data: string) -> string {
     let hlen = h.digest_size()
-    let keys: [4]size = [1, 22, 80, 200]
-    let salts: [4]size = [0, 13, 80, 200]
-    let infos: [3]size = [0, 10, 80]
+    let keys: [4]int = [1, 22, 80, 200]
+    let salts: [4]int = [0, 13, 80, 200]
+    let infos: [3]int = [0, 10, 80]
     let outs = [1, hlen - 1, hlen, hlen + 1, 2 * hlen, 5 * hlen + 7, 255 * hlen]
     let mut acc = sha256.new()
     // One loop over every combination, and not four nested ones: the C
@@ -98,7 +98,7 @@ fn check[H: hash.Hash + copyable](h: H, name: string) {
 @test fn awkward_lengths_sha3_256() { check(sha3.hash, "sha3_256") }
 @test fn awkward_lengths_sha3_512() { check(sha3.hash512, "sha3_512") }
 
-fn too_long(r: string!, asked: size, max: size) -> bool {
+fn too_long(r: string!, asked: int, max: int) -> bool {
     return match r {
         Ok(_)                    => false
         Err(OutputTooLong(a, m)) => a == asked && m == max

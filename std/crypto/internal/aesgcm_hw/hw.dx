@@ -18,7 +18,7 @@
 /// The round keys of an AES key as the kernels take them, each repeated
 /// in every 128-bit lane of the wide ones: made by keys.
 pub struct Keys {
-    rounds: size
+    rounds: int
     rk128: [15]Simd[u8, 16]
     rk256: [15]Simd[u8, 32]
     rk512: [15]Simd[u8, 64]

@@ -47,7 +47,7 @@ pub struct Rational {
 /// Why a text is not a rational.
 pub enum Error {
     /// The byte at offset at is not where a rational can have it.
-    Syntax(at: size)
+    Syntax(at: int)
     /// The text is a fraction over zero: "3/0".
     ZeroDenominator
     /// The exponent of a decimal text is beyond what is taken, plus or
@@ -131,7 +131,7 @@ pub fn from_f64(x: f64) -> Rational? {
     // Doubling a double is exact, and after at most 1074 of them it is
     // an integer.
     let mut m = x
-    let mut shift: size = 0
+    let mut shift: int = 0
     while m != math.floor(m) {
         m = m * 2.0
         shift += 1
@@ -158,7 +158,7 @@ fn is_digit(b: u8) -> bool {
 }
 
 // The end of the run of digits that starts at i.
-fn digits_end(s: string, i: size) -> size {
+fn digits_end(s: string, i: int) -> int {
     let mut j = i
     while j < s.len() && is_digit(s[j]) { j += 1 }
     return j
@@ -171,7 +171,7 @@ fn digits_end(s: string, i: size) -> size {
 /// most max_exponent either way.
 pub fn parse(s: string) -> Rational! {
     let n = s.len()
-    let mut i: size = 0
+    let mut i: int = 0
     let mut neg = false
     if i < n && (s[i] == '-' || s[i] == '+') {
         neg = s[i] == '-'
@@ -191,7 +191,7 @@ pub fn parse(s: string) -> Rational! {
         if end < n { return Err(Syntax(end)) }
         if den.is_zero() { return Err(ZeroDenominator) }
     } else {
-        let mut scale: size = 0
+        let mut scale: int = 0
         if i < n && s[i] == '.' {
             let end = digits_end(s, i + 1)
             scale = end - (i + 1)
@@ -391,7 +391,7 @@ pub fn (r: Rational) to_f64() -> f64 {
     let a = r.num.abs()
     // e = floor(log2(a / den)).
     let mut e = a.bit_len() as int - r.den.bit_len() as int
-    let below = if e >= 0 { a < r.den.shl(e as size) } else { a.shl((-e) as size) < r.den }
+    let below = if e >= 0 { a < r.den.shl(e as int) } else { a.shl((-e) as int) < r.den }
     if below { e -= 1 }
     let mut f: f64 = 0.0
     if e > 1023 {
@@ -403,7 +403,7 @@ pub fn (r: Rational) to_f64() -> f64 {
         if lsb < -1074 { lsb = -1074 }
         let mut n = a.copy()
         let mut d = r.den.copy()
-        if lsb < 0 { n = n.shl((-lsb) as size) } else { d = d.shl(lsb as size) }
+        if lsb < 0 { n = n.shl((-lsb) as int) } else { d = d.shl(lsb as int) }
         let (q, rem) = n.div_rem(d)
         let c = rem.shl(1).compare(d)
         let mut m = q

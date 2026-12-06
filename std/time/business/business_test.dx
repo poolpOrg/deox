@@ -233,7 +233,7 @@ struct Walked {
     cal: Calendar
     first: time.Day
     // before[i] is how many business days come before first + i.
-    before: List[size]
+    before: List[int]
     // The business days, in order.
     open: List[time.Day]
 }
@@ -259,7 +259,7 @@ fn walked(weekend: []int) -> Walked {
         }
     }
     let cal = calendar("W", weekend, hs, first, last) or panic("made")
-    let mut before = [size][]
+    let mut before = [int][]
     let mut open = [time.Day][]
     let mut d = first
     while d <= last {
@@ -282,14 +282,14 @@ fn walked(weekend: []int) -> Walked {
         let w = walked(weekend)
         let mut d = day("2025-01-01")
         while d <= day("2028-12-31") {
-            let i = d.days_since(w.first) as size
+            let i = d.days_since(w.first) as int
             for n in -30..31 {
-                let want = if n > 0 { w.open[w.before[i + 1] + n as size - 1] } else if n < 0 { w.open[w.before[i] - (-n) as size] } else { w.open[w.before[i]] }
+                let want = if n > 0 { w.open[w.before[i + 1] + n as int - 1] } else if n < 0 { w.open[w.before[i] - (-n) as int] } else { w.open[w.before[i]] }
                 let got = must(w.cal.add_business_days(d, n))
                 if got != want { assert(false, f"{d} + {n}: {got}, not {want}") }
                 let e = d.add_days(n)
                 let count = w.cal.business_days_between(d, e) or panic("covered")
-                let j = e.days_since(w.first) as size
+                let j = e.days_since(w.first) as int
                 // From d to e, d counted; back from d to e, d counted.
                 let walk = if n >= 0 { w.before[j] as int - w.before[i] as int } else { w.before[j + 1] as int - w.before[i + 1] as int }
                 if count != walk { assert(false, f"{d} to {e}: {count}, not {walk}") }

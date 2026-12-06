@@ -62,7 +62,7 @@ extern "c" fn pthread_create(t: *mut u64, attr: *ffi.c_void, f: extern "c" fn(*m
 extern "c" fn pthread_join(t: u64, ret: *mut *mut ffi.c_void) -> ffi.c_int
 
 fn on_thread(arg: *mut ffi.c_void) -> *mut ffi.c_void {
-    let mut l = List[int]()
+    let mut l = [int][]
     for i in 0..100 { l.push(i) }
     return arg
 }

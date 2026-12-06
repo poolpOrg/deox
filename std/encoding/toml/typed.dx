@@ -70,7 +70,7 @@ pub interface Decode {
 /// The TOML document for v: its fields as keys, each named by its toml
 /// tag or its own name, a tag of "-" leaving it out.
 pub fn encode[T: fields[int | i64 | f64 | bool | string | Value | Datetime | time.Date | time.Day | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[time.Date] | Option[time.Day] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: T) -> string {
-    let mut w = Writer{ out: "", path: List[string]() }
+    let mut w = Writer{ out: "", path: [string][] }
     encode_to(v, &w)
     let Writer{ out, path: _ } = w
     return out
@@ -159,17 +159,17 @@ pub fn encode_to[T: fields[int | i64 | f64 | bool | string | Value | Datetime | 
                     None    => { }
                 }
                 List[int] | List[i64] | List[bool] => {
-                    let mut texts = List[string]()
+                    let mut texts = [string][]
                     for x in f.get(v) { texts.push(f"{x}") }
                     plain(&out, key, array_text(texts))
                 }
                 List[f64]           => {
-                    let mut texts = List[string]()
+                    let mut texts = [string][]
                     for x in f.get(v) { texts.push(float_text(x)) }
                     plain(&out, key, array_text(texts))
                 }
                 List[string]        => {
-                    let mut texts = List[string]()
+                    let mut texts = [string][]
                     for x in f.get(v) { texts.push(string_text(x)) }
                     plain(&out, key, array_text(texts))
                 }
@@ -272,7 +272,7 @@ pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Datetime |
                     }
                 }
                 List[E: Decode]   => {
-                    let mut out = List[E]()
+                    let mut out = [E][]
                     for (i, x) in enumerate(elements(raw, key, line)?.into_iter()) {
                         match E.decode_toml(x) {
                             Ok(y)  => out.push(y)
@@ -289,27 +289,27 @@ pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Datetime |
                 time.Date?        => if raw.is_none() { None } else { Some(want_date(raw, key, line)?) }
                 time.Day?         => if raw.is_none() { None } else { Some(want_day(raw, key, line)?) }
                 List[int]         => {
-                    let mut out = List[int]()
+                    let mut out = [int][]
                     for (i, x) in enumerate(elements(raw, key, line)?.into_iter()) { out.push(want_int(Some(x), f"{key}[{i}]", line)?) }
                     out
                 }
                 List[i64]         => {
-                    let mut out = List[i64]()
+                    let mut out = [i64][]
                     for (i, x) in enumerate(elements(raw, key, line)?.into_iter()) { out.push(want_i64(Some(x), f"{key}[{i}]", line)?) }
                     out
                 }
                 List[f64]         => {
-                    let mut out = List[f64]()
+                    let mut out = [f64][]
                     for (i, x) in enumerate(elements(raw, key, line)?.into_iter()) { out.push(want_f64(Some(x), f"{key}[{i}]", line)?) }
                     out
                 }
                 List[bool]        => {
-                    let mut out = List[bool]()
+                    let mut out = [bool][]
                     for (i, x) in enumerate(elements(raw, key, line)?.into_iter()) { out.push(want_bool(Some(x), f"{key}[{i}]", line)?) }
                     out
                 }
                 List[string]      => {
-                    let mut out = List[string]()
+                    let mut out = [string][]
                     for (i, x) in enumerate(elements(raw, key, line)?.into_iter()) { out.push(want_string(Some(x), f"{key}[{i}]", line)?) }
                     out
                 }
@@ -371,7 +371,7 @@ fn present(raw: Value?, path: string, line: int) -> Value! {
 
 fn elements(raw: Value?, path: string, line: int) -> List[Value]! {
     return match raw {
-        None    => Ok(List[Value]())
+        None    => Ok([Value][])
         Some(x) => match x {
             Array(xs) => Ok(xs.copy())
             _         => Err(wrong(path, line, x, "an array"))

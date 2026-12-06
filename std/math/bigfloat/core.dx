@@ -87,8 +87,8 @@ fn ternary(moved: bool, neg: bool) -> int {
 
 // A shift as the size the bigint shifts take: n is at least 0, and a
 // number of bits that fits in memory.
-fn bits(n: i128) -> size {
-    return n as size
+fn bits(n: i128) -> int {
+    return n as int
 }
 
 // m × 2^e, plus something below m's last bit when sticky, rounded to
@@ -96,7 +96,7 @@ fn bits(n: i128) -> size {
 // exactly prec bits, its power of two, and the ternary value. When
 // sticky, m has at least prec + 2 bits, so that what is below its last
 // bit is less than a quarter of the result's last.
-fn round_bits(neg: bool, m: bigint.Int, e: i128, sticky: bool, prec: size, mode: Rounding) -> (bigint.Int, i128, int) {
+fn round_bits(neg: bool, m: bigint.Int, e: i128, sticky: bool, prec: int, mode: Rounding) -> (bigint.Int, i128, int) {
     let n = m.bit_len()
     if sticky {
         assert(n >= prec + 2, "bigfloat: a sticky value with too few bits")
@@ -131,12 +131,12 @@ fn round_bits(neg: bool, m: bigint.Int, e: i128, sticky: bool, prec: size, mode:
 }
 
 // The largest magnitude of prec bits: all ones at emax.
-fn max_num(neg: bool, prec: size) -> Num {
+fn max_num(neg: bool, prec: int) -> Num {
     return finite(neg, bigint.one().shl(prec).sub(bigint.one()), emax - prec as i128)
 }
 
 // The smallest: one bit at emin.
-fn min_num(neg: bool, prec: size) -> Num {
+fn min_num(neg: bool, prec: int) -> Num {
     return finite(neg, bigint.one().shl(prec - 1), emin - prec as i128)
 }
 
@@ -144,7 +144,7 @@ fn min_num(neg: bool, prec: size) -> Num {
 // an infinity or the largest value, as the mode says; below emin a
 // zero or the smallest, as MPFR's mpfr_check_range has it, which in
 // the modes to nearest rounds to zero what is at most 2^(emin - 2).
-fn finish(neg: bool, q: own bigint.Int, ex: i128, t: int, prec: size, mode: Rounding) -> Rounded {
+fn finish(neg: bool, q: own bigint.Int, ex: i128, t: int, prec: int, mode: Rounding) -> Rounded {
     let x = ex + prec as i128
     if x > emax {
         let to_inf = match mode {
@@ -181,7 +181,7 @@ fn finish(neg: bool, q: own bigint.Int, ex: i128, t: int, prec: size, mode: Roun
 
 // m × 2^e (with sticky, as round_bits) rounded to prec bits in the
 // exponent range.
-fn round(neg: bool, m: bigint.Int, e: i128, sticky: bool, prec: size, mode: Rounding) -> Rounded {
+fn round(neg: bool, m: bigint.Int, e: i128, sticky: bool, prec: int, mode: Rounding) -> Rounded {
     if m.is_zero() {
         assert(!sticky, "bigfloat: a sticky zero")
         return exact(special(Kind.Zero, neg))
@@ -191,7 +191,7 @@ fn round(neg: bool, m: bigint.Int, e: i128, sticky: bool, prec: size, mode: Roun
 }
 
 // A value rounded to prec bits.
-fn round_num(x: Num, prec: size, mode: Rounding) -> Rounded {
+fn round_num(x: Num, prec: int, mode: Rounding) -> Rounded {
     if !is_finite_k(x.kind) { return exact(special(x.kind, x.neg)) }
     return round(x.neg, x.m, x.e, false, prec, mode)
 }
@@ -207,7 +207,7 @@ fn zero_sum(a_neg: bool, b_neg: bool, mode: Rounding) -> Num {
 // other's last bit that it cannot reach the rounding, it is replaced by
 // a sticky bit under the larger, which keeps the work to the size of
 // the operands whatever their exponents.
-fn add_finite(a: Num, b: Num, prec: size, mode: Rounding) -> Rounded {
+fn add_finite(a: Num, b: Num, prec: int, mode: Rounding) -> Rounded {
     let ta = top(a)
     let tb = top(b)
     if ta > tb || (ta == tb && a.e >= b.e) { return add_ordered(a, b, prec, mode) }
@@ -215,9 +215,9 @@ fn add_finite(a: Num, b: Num, prec: size, mode: Rounding) -> Rounded {
 }
 
 // add_finite with big the one whose top bit is higher.
-fn add_ordered(big: Num, small: Num, prec: size, mode: Rounding) -> Rounded {
+fn add_ordered(big: Num, small: Num, prec: int, mode: Rounding) -> Rounded {
     let blen = big.m.bit_len()
-    let mut k: size = 3
+    let mut k: int = 3
     if prec + 3 > blen { k = prec + 3 - blen }
     if top(small) <= big.e - k as i128 {
         let m = big.m.shl(k)
@@ -237,7 +237,7 @@ fn add_ordered(big: Num, small: Num, prec: size, mode: Rounding) -> Rounded {
 }
 
 // a + b rounded, with IEEE 754's values for the special ones.
-fn add_num(a: Num, b: Num, prec: size, mode: Rounding) -> Rounded {
+fn add_num(a: Num, b: Num, prec: int, mode: Rounding) -> Rounded {
     if is_nan_k(a.kind) || is_nan_k(b.kind) { return exact(nan_num()) }
     if is_inf_k(a.kind) {
         if is_inf_k(b.kind) && b.neg != a.neg { return exact(nan_num()) }
@@ -258,7 +258,7 @@ fn negate(a: Num) -> Num {
 }
 
 // a × b rounded.
-fn mul_num(a: Num, b: Num, prec: size, mode: Rounding) -> Rounded {
+fn mul_num(a: Num, b: Num, prec: int, mode: Rounding) -> Rounded {
     if is_nan_k(a.kind) || is_nan_k(b.kind) { return exact(nan_num()) }
     let neg = a.neg != b.neg
     if is_inf_k(a.kind) || is_inf_k(b.kind) {
@@ -276,7 +276,7 @@ fn product(a: Num, b: Num) -> Num {
 
 // a / b rounded: the quotient to prec + 2 bits or more, the remainder
 // as the sticky bit.
-fn div_num(a: Num, b: Num, prec: size, mode: Rounding) -> Rounded {
+fn div_num(a: Num, b: Num, prec: int, mode: Rounding) -> Rounded {
     if is_nan_k(a.kind) || is_nan_k(b.kind) { return exact(nan_num()) }
     let neg = a.neg != b.neg
     if is_inf_k(a.kind) {
@@ -293,22 +293,22 @@ fn div_num(a: Num, b: Num, prec: size, mode: Rounding) -> Rounded {
 }
 
 // (x × 2^xe) / (y × 2^ye) rounded, x and y above zero.
-fn div_mag(neg: bool, x: bigint.Int, xe: i128, y: bigint.Int, ye: i128, prec: size, mode: Rounding) -> Rounded {
+fn div_mag(neg: bool, x: bigint.Int, xe: i128, y: bigint.Int, ye: i128, prec: int, mode: Rounding) -> Rounded {
     let want = (prec + 2 + y.bit_len()) as i128 - x.bit_len() as i128
-    let k: size = if want > 0 { want as size } else { 0 }
+    let k: int = if want > 0 { want as int } else { 0 }
     let (q, r) = x.shl(k).div_rem(y)
     return round(neg, q, xe - ye - k as i128, !r.is_zero(), prec, mode)
 }
 
 // The square root rounded: the integer root of the significand,
 // shifted to an even power of two and to 2 (prec + 2) bits or more.
-fn sqrt_num(a: Num, prec: size, mode: Rounding) -> Rounded {
+fn sqrt_num(a: Num, prec: int, mode: Rounding) -> Rounded {
     if is_nan_k(a.kind) { return exact(nan_num()) }
     if is_zero_k(a.kind) { return exact(special(Kind.Zero, a.neg)) }
     if a.neg { return exact(nan_num()) }
     if is_inf_k(a.kind) { return exact(special(Kind.Inf, false)) }
     let n = a.m.bit_len()
-    let mut s: size = 0
+    let mut s: int = 0
     if 2 * (prec + 2) > n { s = 2 * (prec + 2) - n }
     if (a.e - s as i128) % 2 != 0 { s += 1 }
     let m = a.m.shl(s)
@@ -318,7 +318,7 @@ fn sqrt_num(a: Num, prec: size, mode: Rounding) -> Rounded {
 }
 
 // a × b + c rounded once.
-fn fma_num(a: Num, b: Num, c: Num, prec: size, mode: Rounding) -> Rounded {
+fn fma_num(a: Num, b: Num, c: Num, prec: int, mode: Rounding) -> Rounded {
     if is_nan_k(a.kind) || is_nan_k(b.kind) || is_nan_k(c.kind) { return exact(nan_num()) }
     let neg = a.neg != b.neg
     if is_inf_k(a.kind) || is_inf_k(b.kind) {
@@ -338,7 +338,7 @@ fn fma_num(a: Num, b: Num, c: Num, prec: size, mode: Rounding) -> Rounded {
 
 // The result of an exponent known to be beyond the range: what an
 // overflow or an underflow of a value of that sign gives in mode.
-fn out_of_range(neg: bool, over: bool, prec: size, mode: Rounding) -> Rounded {
+fn out_of_range(neg: bool, over: bool, prec: int, mode: Rounding) -> Rounded {
     let one = bigint.one().shl(prec - 1)
     if over { return finish(neg, one, emax + 4, 1, prec, mode) }
     // Far below 2^(emin - 2): no mode to nearest rounds it up.
@@ -348,7 +348,7 @@ fn out_of_range(neg: bool, over: bool, prec: size, mode: Rounding) -> Rounded {
 // x ** n for a magnitude x = m × 2^e, each product rounded to w bits
 // towards zero (down) or away from it: a bound below or above the
 // exact power, with no exponent range.
-fn pow_bound(m: bigint.Int, e: i128, n: u64, w: size, up: bool) -> (bigint.Int, i128) {
+fn pow_bound(m: bigint.Int, e: i128, n: u64, w: int, up: bool) -> (bigint.Int, i128) {
     let mode = if up { Rounding.Up } else { Rounding.Down }
     let mut rm = bigint.one()
     let mut re: i128 = 0
@@ -373,15 +373,15 @@ fn pow_bound(m: bigint.Int, e: i128, n: u64, w: size, up: bool) -> (bigint.Int, 
 // just inside it, since the exact value is strictly inside: an end
 // that is itself representable, 1 below 1 + 2^-1000, must not decide
 // a rounding up.
-fn decide(neg: bool, lo: bigint.Int, lo_e: i128, hi: bigint.Int, hi_e: i128, prec: size, mode: Rounding) -> (bigint.Int, i128, int)? {
+fn decide(neg: bool, lo: bigint.Int, lo_e: i128, hi: bigint.Int, hi_e: i128, prec: int, mode: Rounding) -> (bigint.Int, i128, int)? {
     if lo == hi && lo_e == hi_e {
         // Exact: every operation fitted.
         return Some(round_bits(neg, lo, lo_e, false, prec, mode))
     }
     // Shifted so that each has prec + 2 bits or more under the sticky
     // bit, however few bits the end has.
-    let sa: size = if lo.bit_len() + 2 >= prec + 2 { 2 } else { prec + 2 - lo.bit_len() }
-    let sb: size = if hi.bit_len() >= prec { 3 } else { prec + 3 - hi.bit_len() }
+    let sa: int = if lo.bit_len() + 2 >= prec + 2 { 2 } else { prec + 2 - lo.bit_len() }
+    let sb: int = if hi.bit_len() >= prec { 3 } else { prec + 3 - hi.bit_len() }
     let (a, ae, _) = round_bits(neg, lo.shl(sa), lo_e - sa as i128, true, prec, mode)
     let (b, be, _) = round_bits(neg, hi.shl(sb).sub(bigint.one()), hi_e - sb as i128, true, prec, mode)
     if a != b || ae != be { return None }
@@ -396,7 +396,7 @@ fn decide(neg: bool, lo: bigint.Int, lo_e: i128, hi: bigint.Int, hi_e: i128, pre
 // a ** n rounded once, by Ziv's strategy: bounds of the power at
 // w bits, w doubled until both round alike. The power of a value
 // whose odd part is small is computed exactly instead.
-fn pow_num(a: Num, n: u64, prec: size, mode: Rounding) -> Rounded {
+fn pow_num(a: Num, n: u64, prec: int, mode: Rounding) -> Rounded {
     if n == 0 { return round(false, bigint.one(), 0, false, prec, mode) }
     if is_nan_k(a.kind) { return exact(nan_num()) }
     let neg = a.neg && n % 2 == 1
