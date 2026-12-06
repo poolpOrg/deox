@@ -28,7 +28,7 @@ fn main() {
         let took = atomic.compare_swap(&owner, 0, 7, atomic.Order.Release)
         let was = atomic.swap(&owner, 0, atomic.Order.Acquire)
         let seen = atomic.load(&count, atomic.Order.SeqCst)
-        print(f"{tx} {x} {small} {old} {took} {was} {seen}")
+        println(f"{tx} {x} {small} {old} {took} {was} {seen}")
     }
     atomic.fence(atomic.Order.Acquire)
     atomic.fence(atomic.Order.Release)

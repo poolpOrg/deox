@@ -9,7 +9,7 @@ struct Probe {
     name: string
 }
 
-fn (p: own Probe) drop() => print(f"drop {p.name}")
+fn (p: own Probe) drop() => println(f"drop {p.name}")
 
 fn get(h: ref Probe) -> Option[ref Probe] => Some(h.copy())
 
@@ -31,10 +31,10 @@ fn main() {
     {
         let h = ref Probe{ name: "a" }
         for i in 0..3 { kept.push(take(h)) }
-        print(f"kept {kept.len()} {name(h)}")
+        println(f"kept {kept.len()} {name(h)}")
     }
-    print("scope left")
-    for p in kept { print(p.name) }
+    println("scope left")
+    for p in kept { println(p.name) }
     kept.clear()
-    print("cleared")
+    println("cleared")
 }

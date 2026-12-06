@@ -10,8 +10,8 @@ fn main() {
     let mut xs = [int][]
     xs.push(7)
     let pair = (1, xs)
-    print(f"{first(pair)}")
-    print(f"{first(pair)}")
+    println(f"{first(pair)}")
+    println(f"{first(pair)}")
     let (_, ys) = pair
-    print(f"{ys.len()}")
+    println(f"{ys.len()}")
 }

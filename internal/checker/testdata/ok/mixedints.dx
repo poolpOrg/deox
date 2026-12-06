@@ -17,28 +17,28 @@ fn main() {
     let low: i64 = i64.min
     let wide: i128 = -3
     // A negative value is below every length, and no conversion wraps it.
-    print(f"{yes(neg < xs.len())} {yes(two < xs.len())} {yes(wneg < xs.len())} {yes(xs.len() > neg)}")
-    print(f"{yes(small < big)} {yes(big > small)} {yes(small == big)} {yes(small != big)}")
-    print(f"{yes(low < huge)} {yes(huge > low)} {yes(huge <= low)} {yes(low >= huge)}")
+    println(f"{yes(neg < xs.len())} {yes(two < xs.len())} {yes(wneg < xs.len())} {yes(xs.len() > neg)}")
+    println(f"{yes(small < big)} {yes(big > small)} {yes(small == big)} {yes(small != big)}")
+    println(f"{yes(low < huge)} {yes(huge > low)} {yes(huge <= low)} {yes(low >= huge)}")
     let one: i64 = 1
     let unit: u128 = 1
-    print(f"{yes(one == unit)} {yes(unit <= one)} {yes(wide < unit)} {yes(wide < big)}")
+    println(f"{yes(one == unit)} {yes(unit <= one)} {yes(wide < unit)} {yes(wide < big)}")
     let b: u8 = 200
     let c: i16 = 200
-    print(f"{yes(b == c)} {yes(c >= b)}")
+    println(f"{yes(b == c)} {yes(c >= b)}")
     // An int indexes and slices.
     let mut ys = [int][]
     for i in 0..5 { ys.push(i * 10) }
-    print(f"{ys[two]} {ys[two..two + 2].len()}")
+    println(f"{ys[two]} {ys[two..two + 2].len()}")
     let at = 3
-    print(f"{at + two} {at + neg} {at - two} {at - neg}")
+    println(f"{at + two} {at + neg} {at - two} {at - neg}")
     let mut pos = 1
     pos += two
     pos -= neg
     pos += neg
-    print(f"{pos} {ys[at + neg]}")
-    if two >= 0 && two < ys.len() { print(f"{ys[two]}") }
+    println(f"{pos} {ys[at + neg]}")
+    if two >= 0 && two < ys.len() { println(f"{ys[two]}") }
     // A length less more than it is is below zero, and no trap.
     let short = xs.len() - 5
-    print(f"{short} {yes(short < 0)}")
+    println(f"{short} {yes(short < 0)}")
 }
