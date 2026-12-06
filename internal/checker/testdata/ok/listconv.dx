@@ -1,0 +1,14 @@
+// A collection literal converted with as: the word after the brackets
+// is not an element type, so [string][] as Names is the empty list
+// converted, not an array of arrays.
+type Names = List[string]
+
+fn count(n: own Names) -> int {
+    return (n as List[string]).len() as int
+}
+
+fn main() {
+    let empty = [string][] as Names
+    let two = [string]["a", "b"] as Names
+    print(f"{count(empty)} {count(two)}")
+}

@@ -2244,7 +2244,12 @@ fn (p: mut Parser) array_type_at(start: size) -> bool {
         i = j
     }
     let k = p.kind_at(i)
-    if k == Kind.Ident || k == Kind.Ref || k == Kind.Weak || k == Kind.Chan || k == Kind.Fn { return true }
+    if k == Kind.Ident {
+        // `as` is a word, not a type: [int][] as Names converts a list.
+        if i == 0 { return p.tok.lit != "as" }
+        return p.peek(i).lit != "as"
+    }
+    if k == Kind.Ref || k == Kind.Weak || k == Kind.Chan || k == Kind.Fn { return true }
     if k == Kind.Lparen {
         // A tuple type is followed by the elements; a call is not.
         let (j, ok) = p.skip_group(i)

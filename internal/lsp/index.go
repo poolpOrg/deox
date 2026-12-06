@@ -337,7 +337,7 @@ func (b *indexer) visit(n any, parents []any) {
 			})
 		}
 	case *ast.NamedType:
-		b.typePath(n.At, n.Path)
+		b.typePathUse(n.At, n.Path, b.typeUse(n))
 	case *ast.StructLit:
 		for _, f := range n.Fields {
 			name := f.Name
@@ -508,17 +508,36 @@ func scopeOf(n any, parents []any) (lo, hi int, ok bool) {
 
 // typePath records the names of a type written as `Name` or `pkg.Name`.
 func (b *indexer) typePath(pos token.Pos, path []string) {
+	b.typePathUse(pos, path, nil)
+}
+
+// typePathUse is typePath with what the checker resolved a lone name
+// to, which goes where the declaration's type parameters and the
+// package's scope do not: a name a match type's arm binds.
+func (b *indexer) typePathUse(pos token.Pos, path []string, use types.Object) {
 	offs := b.pathOffsets(pos, path)
 	if offs == nil {
 		return
 	}
 	if len(path) == 1 {
-		name, tparams := path[0], b.tparams
+		name, tparams, sn, file := path[0], b.tparams, b.sn, b.fi.path
 		b.add(offs[0], name, func() *target {
 			if at, ok := tparams[name]; ok {
 				return b.typeParamTarget(name, at)
 			}
-			return b.scopeTarget(name)
+			if tg := b.scopeTarget(name); tg != nil || use == nil {
+				return tg
+			}
+			// Only where the declaration spells the name: an associated
+			// type or Self is placed at what declares it, not at a name.
+			tg := sn.objTarget(use, name, file)
+			if tg == nil || tg.file == "" {
+				return nil
+			}
+			if dt := sn.text(tg.file); dt == nil || !strings.HasPrefix(string(dt.src[dt.offsetOf(tg.pos):]), name) {
+				return nil
+			}
+			return tg
 		})
 		return
 	}
@@ -1025,4 +1044,12 @@ func fieldNamePos(toks []token.Token, f *ast.Field) (token.Pos, bool) {
 		return toks[i].Pos, true
 	}
 	return token.Pos{}, false
+}
+
+// typeUse is what the checker resolved a type's name to, or nil.
+func (b *indexer) typeUse(n *ast.NamedType) types.Object {
+	if b.sn.info == nil {
+		return nil
+	}
+	return b.sn.info.TypeUses[n]
 }
