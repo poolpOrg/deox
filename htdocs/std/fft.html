@@ -114,17 +114,17 @@ the sequences past the last full vector, are scalar.</p>
 written by scripts/fftsimd.py; edit this one and run it.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#good_size"><code>pub fn good_size(n: size) -&gt; size</code></a></li>
+<li><a href="#good_size"><code>pub fn good_size(n: int) -&gt; int</code></a></li>
 <li><a href="#forward"><code>pub fn forward[T: floating](xs: []complex.Complex[T]) -&gt; List[complex.Complex[T]]</code></a></li>
 <li><a href="#inverse"><code>pub fn inverse[T: floating](xs: []complex.Complex[T]) -&gt; List[complex.Complex[T]]</code></a></li>
 <li><a href="#forward_norm"><code>pub fn forward_norm[T: floating](xs: []complex.Complex[T], norm: Norm) -&gt; List[complex.Complex[T]]</code></a></li>
 <li><a href="#inverse_norm"><code>pub fn inverse_norm[T: floating](xs: []complex.Complex[T], norm: Norm) -&gt; List[complex.Complex[T]]</code></a></li>
 <li><a href="#forward_real"><code>pub fn forward_real[T: floating](xs: []T) -&gt; List[complex.Complex[T]]</code></a></li>
-<li><a href="#inverse_real"><code>pub fn inverse_real[T: floating](bins: []complex.Complex[T], n: size) -&gt; List[T]</code></a></li>
+<li><a href="#inverse_real"><code>pub fn inverse_real[T: floating](bins: []complex.Complex[T], n: int) -&gt; List[T]</code></a></li>
 <li><a href="#forward_real_norm"><code>pub fn forward_real_norm[T: floating](xs: []T, norm: Norm) -&gt; List[complex.Complex[T]]</code></a></li>
-<li><a href="#inverse_real_norm"><code>pub fn inverse_real_norm[T: floating](bins: []complex.Complex[T], n: size, norm: Norm) -&gt; List[T]</code></a></li>
-<li><a href="#freqs"><code>pub fn freqs[T: floating](n: size, d: T) -&gt; List[T]</code></a></li>
-<li><a href="#real_freqs"><code>pub fn real_freqs[T: floating](n: size, d: T) -&gt; List[T]</code></a></li>
+<li><a href="#inverse_real_norm"><code>pub fn inverse_real_norm[T: floating](bins: []complex.Complex[T], n: int, norm: Norm) -&gt; List[T]</code></a></li>
+<li><a href="#freqs"><code>pub fn freqs[T: floating](n: int, d: T) -&gt; List[T]</code></a></li>
+<li><a href="#real_freqs"><code>pub fn real_freqs[T: floating](n: int, d: T) -&gt; List[T]</code></a></li>
 <li><a href="#shift"><code>pub fn shift[T](xs: []T) -&gt; List[T] where T: copyable</code></a></li>
 <li><a href="#unshift"><code>pub fn unshift[T](xs: []T) -&gt; List[T] where T: copyable</code></a></li>
 <li><a href="#convolve"><code>pub fn convolve[T: floating](a: []T, b: []T) -&gt; List[T]</code></a></li>
@@ -146,21 +146,21 @@ written by scripts/fftsimd.py; edit this one and run it.</p>
 <li><a href="#idst_axes_norm"><code>pub fn idst_axes_norm[T: floating](x: tensor.Tensor[T], axes: []int, kind: Kind, norm: Norm) -&gt; tensor.Tensor[T]</code></a></li>
 <li><a href="#of_parts"><code>pub fn of_parts[T: floating](re: own tensor.Tensor[T], im: own tensor.Tensor[T]) -&gt; ComplexTensor[T]</code></a></li>
 <li><a href="#of_real"><code>pub fn of_real[T: floating](re: own tensor.Tensor[T]) -&gt; ComplexTensor[T]</code></a></li>
-<li><a href="#forward_axes"><code>pub fn forward_axes[T: floating](x: ComplexTensor[T], axes: []size) -&gt; ComplexTensor[T]</code></a></li>
-<li><a href="#inverse_axes"><code>pub fn inverse_axes[T: floating](x: ComplexTensor[T], axes: []size) -&gt; ComplexTensor[T]</code></a></li>
+<li><a href="#forward_axes"><code>pub fn forward_axes[T: floating](x: ComplexTensor[T], axes: []int) -&gt; ComplexTensor[T]</code></a></li>
+<li><a href="#inverse_axes"><code>pub fn inverse_axes[T: floating](x: ComplexTensor[T], axes: []int) -&gt; ComplexTensor[T]</code></a></li>
 <li><a href="#forward_n"><code>pub fn forward_n[T: floating](x: ComplexTensor[T]) -&gt; ComplexTensor[T]</code></a></li>
 <li><a href="#inverse_n"><code>pub fn inverse_n[T: floating](x: ComplexTensor[T]) -&gt; ComplexTensor[T]</code></a></li>
-<li><a href="#forward_real_axes"><code>pub fn forward_real_axes[T: floating](x: tensor.Tensor[T], axes: []size) -&gt; ComplexTensor[T]</code></a></li>
-<li><a href="#inverse_real_axes"><code>pub fn inverse_real_axes[T: floating](x: ComplexTensor[T], axes: []size, n: size) -&gt; tensor.Tensor[T]</code></a></li>
+<li><a href="#forward_real_axes"><code>pub fn forward_real_axes[T: floating](x: tensor.Tensor[T], axes: []int) -&gt; ComplexTensor[T]</code></a></li>
+<li><a href="#inverse_real_axes"><code>pub fn inverse_real_axes[T: floating](x: ComplexTensor[T], axes: []int, n: int) -&gt; tensor.Tensor[T]</code></a></li>
 <li><a href="#forward_real_n"><code>pub fn forward_real_n[T: floating](x: tensor.Tensor[T]) -&gt; ComplexTensor[T]</code></a></li>
-<li><a href="#inverse_real_n"><code>pub fn inverse_real_n[T: floating](x: ComplexTensor[T], shape: []size) -&gt; tensor.Tensor[T]</code></a></li>
+<li><a href="#inverse_real_n"><code>pub fn inverse_real_n[T: floating](x: ComplexTensor[T], shape: []int) -&gt; tensor.Tensor[T]</code></a></li>
 <li><a href="#Norm"><code>pub enum Norm { ... }</code></a></li>
 <li><a href="#Plan"><code>pub struct Plan[T: floating] { ... }</code></a>
 <ul>
-<li><a href="#Plan.new"><code>pub fn Plan[T].new(n: size) -&gt; Plan[T]</code></a></li>
+<li><a href="#Plan.new"><code>pub fn Plan[T].new(n: int) -&gt; Plan[T]</code></a></li>
 <li><a href="#Plan.normalized"><code>pub fn (p: own Plan[T]) normalized(norm: Norm) -&gt; Plan[T]</code></a></li>
-<li><a href="#Plan.len"><code>pub fn (p: Plan[T]) len() -&gt; size</code></a></li>
-<li><a href="#Plan.scratch_len"><code>pub fn (p: Plan[T]) scratch_len() -&gt; size</code></a></li>
+<li><a href="#Plan.len"><code>pub fn (p: Plan[T]) len() -&gt; int</code></a></li>
+<li><a href="#Plan.scratch_len"><code>pub fn (p: Plan[T]) scratch_len() -&gt; int</code></a></li>
 <li><a href="#Plan.forward_with"><code>pub fn (p: Plan[T]) forward_with(buf: mut []complex.Complex[T], scratch: mut []T)</code></a></li>
 <li><a href="#Plan.inverse_with"><code>pub fn (p: Plan[T]) inverse_with(buf: mut []complex.Complex[T], scratch: mut []T)</code></a></li>
 <li><a href="#Plan.forward"><code>pub fn (p: Plan[T]) forward(buf: mut []complex.Complex[T])</code></a></li>
@@ -169,11 +169,11 @@ written by scripts/fftsimd.py; edit this one and run it.</p>
 </li>
 <li><a href="#RealPlan"><code>pub struct RealPlan[T: floating] { ... }</code></a>
 <ul>
-<li><a href="#RealPlan.new"><code>pub fn RealPlan[T].new(n: size) -&gt; RealPlan[T]</code></a></li>
+<li><a href="#RealPlan.new"><code>pub fn RealPlan[T].new(n: int) -&gt; RealPlan[T]</code></a></li>
 <li><a href="#RealPlan.normalized"><code>pub fn (p: own RealPlan[T]) normalized(norm: Norm) -&gt; RealPlan[T]</code></a></li>
-<li><a href="#RealPlan.len"><code>pub fn (p: RealPlan[T]) len() -&gt; size</code></a></li>
-<li><a href="#RealPlan.bins"><code>pub fn (p: RealPlan[T]) bins() -&gt; size</code></a></li>
-<li><a href="#RealPlan.scratch_len"><code>pub fn (p: RealPlan[T]) scratch_len() -&gt; size</code></a></li>
+<li><a href="#RealPlan.len"><code>pub fn (p: RealPlan[T]) len() -&gt; int</code></a></li>
+<li><a href="#RealPlan.bins"><code>pub fn (p: RealPlan[T]) bins() -&gt; int</code></a></li>
+<li><a href="#RealPlan.scratch_len"><code>pub fn (p: RealPlan[T]) scratch_len() -&gt; int</code></a></li>
 <li><a href="#RealPlan.forward_with"><code>pub fn (p: RealPlan[T]) forward_with(xs: []T, bins: mut []complex.Complex[T], scratch: mut []T)</code></a></li>
 <li><a href="#RealPlan.inverse_with"><code>pub fn (p: RealPlan[T]) inverse_with(bins: []complex.Complex[T], xs: mut []T, scratch: mut []T)</code></a></li>
 <li><a href="#RealPlan.forward"><code>pub fn (p: RealPlan[T]) forward(xs: []T, bins: mut []complex.Complex[T])</code></a></li>
@@ -209,7 +209,7 @@ written by scripts/fftsimd.py; edit this one and run it.</p>
 </li>
 <li><a href="#ComplexTensor"><code>pub struct ComplexTensor[T: floating] { ... }</code></a>
 <ul>
-<li><a href="#ComplexTensor.shape"><code>pub fn (z: ComplexTensor[T]) shape() -&gt; borrow []size</code></a></li>
+<li><a href="#ComplexTensor.shape"><code>pub fn (z: ComplexTensor[T]) shape() -&gt; borrow []int</code></a></li>
 <li><a href="#ComplexTensor.mul"><code>pub fn (a: ComplexTensor[T]) mul(b: ComplexTensor[T]) -&gt; ComplexTensor[T]</code></a></li>
 <li><a href="#ComplexTensor.mul_real"><code>pub fn (a: ComplexTensor[T]) mul_real(t: tensor.Tensor[T]) -&gt; ComplexTensor[T]</code></a></li>
 <li><a href="#ComplexTensor.scale"><code>pub fn (a: ComplexTensor[T]) scale(k: T) -&gt; ComplexTensor[T]</code></a></li>
@@ -221,7 +221,7 @@ written by scripts/fftsimd.py; edit this one and run it.</p>
 </ul>
 <h2>Functions</h2>
 <h3 id="good_size"><a href="#good_size">fn good_size</a></h3>
-<pre>pub fn good_size(n: size) -&gt; size</pre>
+<pre>pub fn good_size(n: int) -&gt; int</pre>
 <p>The smallest length of at least n whose only prime factors are 2, 3
 and 5, which the transforms are fastest at: what to pad a signal to
 when its length is free.</p>
@@ -242,7 +242,7 @@ when its length is free.</p>
 <p>The n/2 + 1 bins of the transform of the n real values xs,
 <code>numpy.fft.rfft</code>.</p>
 <h3 id="inverse_real"><a href="#inverse_real">fn inverse_real</a></h3>
-<pre>pub fn inverse_real[T: floating](bins: []<a href="math.complex.html#Complex">complex.Complex</a>[T], n: size) -&gt; <a href="prelude.html#List">List</a>[T]</pre>
+<pre>pub fn inverse_real[T: floating](bins: []<a href="math.complex.html#Complex">complex.Complex</a>[T], n: int) -&gt; <a href="prelude.html#List">List</a>[T]</pre>
 <p>The n real values whose spectrum&#39;s first n/2 + 1 bins are bins,
 <code>numpy.fft.irfft</code> with n: n/2 + 1 bins are the spectrum of 2m and of
 2m + 1 values, so n says which.</p>
@@ -250,15 +250,15 @@ when its length is free.</p>
 <pre>pub fn forward_real_norm[T: floating](xs: []T, norm: <a href="#Norm">Norm</a>) -&gt; <a href="prelude.html#List">List</a>[<a href="math.complex.html#Complex">complex.Complex</a>[T]]</pre>
 <p><code>forward_real</code>, scaled as norm.</p>
 <h3 id="inverse_real_norm"><a href="#inverse_real_norm">fn inverse_real_norm</a></h3>
-<pre>pub fn inverse_real_norm[T: floating](bins: []<a href="math.complex.html#Complex">complex.Complex</a>[T], n: size, norm: <a href="#Norm">Norm</a>) -&gt; <a href="prelude.html#List">List</a>[T]</pre>
+<pre>pub fn inverse_real_norm[T: floating](bins: []<a href="math.complex.html#Complex">complex.Complex</a>[T], n: int, norm: <a href="#Norm">Norm</a>) -&gt; <a href="prelude.html#List">List</a>[T]</pre>
 <p><code>inverse_real</code>, scaled as norm.</p>
 <h3 id="freqs"><a href="#freqs">fn freqs</a></h3>
-<pre>pub fn freqs[T: floating](n: size, d: T) -&gt; <a href="prelude.html#List">List</a>[T]</pre>
+<pre>pub fn freqs[T: floating](n: int, d: T) -&gt; <a href="prelude.html#List">List</a>[T]</pre>
 <p>The frequency of each of the n bins of a transform of values spaced
 d apart, in the order the transform returns them: 0, 1, ... up to
 below n/2, then −n/2 to −1, each over n·d. <code>numpy.fft.fftfreq</code>.</p>
 <h3 id="real_freqs"><a href="#real_freqs">fn real_freqs</a></h3>
-<pre>pub fn real_freqs[T: floating](n: size, d: T) -&gt; <a href="prelude.html#List">List</a>[T]</pre>
+<pre>pub fn real_freqs[T: floating](n: int, d: T) -&gt; <a href="prelude.html#List">List</a>[T]</pre>
 <p>The frequency of each of the n/2 + 1 bins of a real transform of n
 values spaced d apart. <code>numpy.fft.rfftfreq</code>.</p>
 <h3 id="shift"><a href="#shift">fn shift</a></h3>
@@ -332,12 +332,12 @@ axis of length 1.</p>
 <pre>pub fn of_real[T: floating](re: own <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="#ComplexTensor">ComplexTensor</a>[T]</pre>
 <p>The complex tensor of re, with imaginary parts of zero.</p>
 <h3 id="forward_axes"><a href="#forward_axes">fn forward_axes</a></h3>
-<pre>pub fn forward_axes[T: floating](x: <a href="#ComplexTensor">ComplexTensor</a>[T], axes: []size) -&gt; <a href="#ComplexTensor">ComplexTensor</a>[T]</pre>
+<pre>pub fn forward_axes[T: floating](x: <a href="#ComplexTensor">ComplexTensor</a>[T], axes: []int) -&gt; <a href="#ComplexTensor">ComplexTensor</a>[T]</pre>
 <p>The forward transform of x along the axes named, in their order,
 as <code>numpy.fft.fftn(x, axes=axes)</code>. An axis past the rank, or one
 named twice, panics.</p>
 <h3 id="inverse_axes"><a href="#inverse_axes">fn inverse_axes</a></h3>
-<pre>pub fn inverse_axes[T: floating](x: <a href="#ComplexTensor">ComplexTensor</a>[T], axes: []size) -&gt; <a href="#ComplexTensor">ComplexTensor</a>[T]</pre>
+<pre>pub fn inverse_axes[T: floating](x: <a href="#ComplexTensor">ComplexTensor</a>[T], axes: []int) -&gt; <a href="#ComplexTensor">ComplexTensor</a>[T]</pre>
 <p>The inverse transform of x along the axes named, each divided by
 its length, as <code>numpy.fft.ifftn(x, axes=axes)</code>.</p>
 <h3 id="forward_n"><a href="#forward_n">fn forward_n</a></h3>
@@ -347,13 +347,13 @@ its length, as <code>numpy.fft.ifftn(x, axes=axes)</code>.</p>
 <pre>pub fn inverse_n[T: floating](x: <a href="#ComplexTensor">ComplexTensor</a>[T]) -&gt; <a href="#ComplexTensor">ComplexTensor</a>[T]</pre>
 <p>The inverse transform of x along every axis, <code>numpy.fft.ifftn</code>.</p>
 <h3 id="forward_real_axes"><a href="#forward_real_axes">fn forward_real_axes</a></h3>
-<pre>pub fn forward_real_axes[T: floating](x: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], axes: []size) -&gt; <a href="#ComplexTensor">ComplexTensor</a>[T]</pre>
+<pre>pub fn forward_real_axes[T: floating](x: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], axes: []int) -&gt; <a href="#ComplexTensor">ComplexTensor</a>[T]</pre>
 <p>The transform of the real tensor x along the axes named: a real
 transform along the last of them, which keeps its n/2 + 1 bins, then
 complex transforms along the others, as <code>numpy.fft.rfftn(x,
 axes=axes)</code>.</p>
 <h3 id="inverse_real_axes"><a href="#inverse_real_axes">fn inverse_real_axes</a></h3>
-<pre>pub fn inverse_real_axes[T: floating](x: <a href="#ComplexTensor">ComplexTensor</a>[T], axes: []size, n: size) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]</pre>
+<pre>pub fn inverse_real_axes[T: floating](x: <a href="#ComplexTensor">ComplexTensor</a>[T], axes: []int, n: int) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]</pre>
 <p>The real tensor whose transform along the axes named is x, with n
 values along the last of them: complex inverse transforms along the
 others, then a real one along the last, as <code>numpy.fft.irfftn(x, s,
@@ -363,7 +363,7 @@ axes=axes)</code> with n the last of s.</p>
 <p>The transform of the real tensor x along every axis,
 <code>numpy.fft.rfftn</code>: the last axis has n/2 + 1 bins.</p>
 <h3 id="inverse_real_n"><a href="#inverse_real_n">fn inverse_real_n</a></h3>
-<pre>pub fn inverse_real_n[T: floating](x: <a href="#ComplexTensor">ComplexTensor</a>[T], shape: []size) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]</pre>
+<pre>pub fn inverse_real_n[T: floating](x: <a href="#ComplexTensor">ComplexTensor</a>[T], shape: []int) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]</pre>
 <p>The real tensor of the given shape whose transform along every axis
 is x, <code>numpy.fft.irfftn(x, shape)</code>. A shape whose axes but the last
 are not x&#39;s panics.</p>
@@ -396,7 +396,7 @@ let mut buf = List[complex.Complex[f64]].filled(1000, complex.of(1.0, 0.0))
 p.forward(&amp;buf[..])               // 1000 at bin 0, and zeros</code></pre>
 <h4 id="Plan.new"><a href="#Plan.new">fn Plan.new</a></h4>
 <div class="method">
-<pre>pub fn <a href="#Plan">Plan</a>[T].new(n: size) -&gt; <a href="#Plan">Plan</a>[T]</pre>
+<pre>pub fn <a href="#Plan">Plan</a>[T].new(n: int) -&gt; <a href="#Plan">Plan</a>[T]</pre>
 <p>The plan for transforms of length n, scaled as Norm.Backward. A
 length of zero panics.</p>
 </div>
@@ -407,12 +407,12 @@ length of zero panics.</p>
 </div>
 <h4 id="Plan.len"><a href="#Plan.len">fn (Plan) len</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#Plan">Plan</a>[T]) len() -&gt; size</pre>
+<pre>pub fn (p: <a href="#Plan">Plan</a>[T]) len() -&gt; int</pre>
 <p>The length the plan transforms.</p>
 </div>
 <h4 id="Plan.scratch_len"><a href="#Plan.scratch_len">fn (Plan) scratch_len</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#Plan">Plan</a>[T]) scratch_len() -&gt; size</pre>
+<pre>pub fn (p: <a href="#Plan">Plan</a>[T]) scratch_len() -&gt; int</pre>
 <p>How many elements of T the scratch of <code>forward_with</code> and
 <code>inverse_with</code> must have at least: four times n, or for a length
 Bluestein transforms, four times the length it convolves at.</p>
@@ -452,7 +452,7 @@ n/2, the even values as real parts and the odd as imaginary, and one
 pass that separates them; an odd n is a complex transform of n.</p>
 <h4 id="RealPlan.new"><a href="#RealPlan.new">fn RealPlan.new</a></h4>
 <div class="method">
-<pre>pub fn <a href="#RealPlan">RealPlan</a>[T].new(n: size) -&gt; <a href="#RealPlan">RealPlan</a>[T]</pre>
+<pre>pub fn <a href="#RealPlan">RealPlan</a>[T].new(n: int) -&gt; <a href="#RealPlan">RealPlan</a>[T]</pre>
 <p>The plan for real transforms of length n, scaled as Norm.Backward.</p>
 </div>
 <h4 id="RealPlan.normalized"><a href="#RealPlan.normalized">fn (RealPlan) normalized</a></h4>
@@ -462,17 +462,17 @@ pass that separates them; an odd n is a complex transform of n.</p>
 </div>
 <h4 id="RealPlan.len"><a href="#RealPlan.len">fn (RealPlan) len</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#RealPlan">RealPlan</a>[T]) len() -&gt; size</pre>
+<pre>pub fn (p: <a href="#RealPlan">RealPlan</a>[T]) len() -&gt; int</pre>
 <p>The number of real values the plan transforms.</p>
 </div>
 <h4 id="RealPlan.bins"><a href="#RealPlan.bins">fn (RealPlan) bins</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#RealPlan">RealPlan</a>[T]) bins() -&gt; size</pre>
+<pre>pub fn (p: <a href="#RealPlan">RealPlan</a>[T]) bins() -&gt; int</pre>
 <p>The number of bins of its spectrum, n/2 + 1.</p>
 </div>
 <h4 id="RealPlan.scratch_len"><a href="#RealPlan.scratch_len">fn (RealPlan) scratch_len</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#RealPlan">RealPlan</a>[T]) scratch_len() -&gt; size</pre>
+<pre>pub fn (p: <a href="#RealPlan">RealPlan</a>[T]) scratch_len() -&gt; int</pre>
 <p>How many elements the scratch of <code>forward_with</code> and <code>inverse_with</code>
 must have at least.</p>
 </div>
@@ -649,7 +649,7 @@ real tensors of one shape. Every operation of std/tensor applies to
 each part; the methods here are those that need both.</p>
 <h4 id="ComplexTensor.shape"><a href="#ComplexTensor.shape">fn (ComplexTensor) shape</a></h4>
 <div class="method">
-<pre>pub fn (z: <a href="#ComplexTensor">ComplexTensor</a>[T]) shape() -&gt; borrow []size</pre>
+<pre>pub fn (z: <a href="#ComplexTensor">ComplexTensor</a>[T]) shape() -&gt; borrow []int</pre>
 <p>The shape of both parts.</p>
 </div>
 <h4 id="ComplexTensor.mul"><a href="#ComplexTensor.mul">fn (ComplexTensor) mul</a></h4>
