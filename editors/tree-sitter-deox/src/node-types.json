@@ -1207,6 +1207,10 @@
           "named": true
         },
         {
+          "type": "fallible_type",
+          "named": true
+        },
+        {
           "type": "function_type",
           "named": true
         },
