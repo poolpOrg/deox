@@ -284,7 +284,7 @@ func TestComplexLiterals(t *testing.T) {
 		{"let z: complex.Complex[u8] = -1", "-1 is not a complex.Complex[u8]"},
 		{"let z: complex.Complex[f64] = 1 / 3", "1 / 3 has no exact decimal, and complex.Complex[f64] takes decimal literals"},
 	} {
-		src := "import \"math/complex\"\n\nfn main() {\n    " + c.decl + "\n    print(f\"{z}\")\n}\n"
+		src := "import \"math/complex\"\n\nfn main() {\n    " + c.decl + "\n    println(f\"{z}\")\n}\n"
 		_, errs := Check(Config{StdRoot: stdRoot}, "lit.dx", []byte(src))
 		found := false
 		for _, e := range errs {

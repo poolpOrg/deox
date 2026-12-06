@@ -167,7 +167,7 @@ func TestConcurrentBasicMethods(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	src := []byte("fn main() {\n    let n = 7\n    let d = n.describe()\n    print(f\"{d}\")\n}\n")
+	src := []byte("fn main() {\n    let n = 7\n    let d = n.describe()\n    println(f\"{d}\")\n}\n")
 	describe := func(v variant) (string, error) {
 		info, errs := Check(Config{StdRoot: v.std}, "t.dx", src)
 		if len(errs) > 0 {

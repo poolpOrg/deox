@@ -29,7 +29,7 @@ var chapteredFiles = map[string]string{
 // TestErrorChapter checks that an error about a chaptered feature names
 // its chapter, which the command line prints after the message.
 func TestErrorChapter(t *testing.T) {
-	src := "import \"arena\"\n\n@arena struct Cell {\n    n: int\n}\n\nfn main() {\n    let c = Cell{ n: 1 }\n    print(f\"{c.n}\")\n}\n"
+	src := "import \"arena\"\n\n@arena struct Cell {\n    n: int\n}\n\nfn main() {\n    let c = Cell{ n: 1 }\n    println(f\"{c.n}\")\n}\n"
 	dir := t.TempDir()
 	path := filepath.Join(dir, "main.dx")
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {

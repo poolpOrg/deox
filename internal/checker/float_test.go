@@ -18,7 +18,7 @@ fn half[T: floating](x: T) -> T {
     let mut acc = T()
     acc += x * h
     if acc < x { acc = acc + (x as f64 * 0.25) as T }
-    print(f"{acc}")
+    println(f"{acc}")
     return acc
 }
 fn sum[T: numeric](a: T, b: T) -> T { return a + b }
