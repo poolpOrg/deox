@@ -51,7 +51,7 @@ pub fn new() -> Arena {
 /// A new arena whose first chunk, taken now, holds at least n bytes,
 /// and which a reset starts again from: an arena that knows what a
 /// round needs asks the allocator for it once.
-pub fn with_capacity(n: size) -> Arena {
+pub fn with_capacity(n: int) -> Arena {
     return Arena{ raw: raw_with_capacity(n) }
 }
 
@@ -74,12 +74,12 @@ pub fn (a: mut Arena) reset() {
 }
 
 /// The bytes the arena has handed out since it was made or reset.
-pub fn (a: Arena) used() -> size {
+pub fn (a: Arena) used() -> int {
     return raw_used(a.raw)
 }
 
 @builtin fn raw_new() -> u64
-@builtin fn raw_with_capacity(n: size) -> u64
+@builtin fn raw_with_capacity(n: int) -> u64
 @builtin fn raw_release(raw: u64)
 @builtin fn raw_reset(raw: u64)
-@builtin fn raw_used(raw: u64) -> size
+@builtin fn raw_used(raw: u64) -> int

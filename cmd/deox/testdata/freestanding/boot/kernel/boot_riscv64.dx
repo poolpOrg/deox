@@ -4,14 +4,14 @@
 import "ffi"
 import "volatile"
 
-let UART: size = 0x1000_0000
+let UART: int = 0x1000_0000
 /// The line status register's bit for an empty transmit register.
 let THRE: u8 = 0x20
 
 /// The root page table the boot code fills and points satp at.
 @align(4096) @export("boot_l1") let mut boot_l1: [512]u64 = [512]u64{}
 
-fn reg(off: size) -> *mut u8 {
+fn reg(off: int) -> *mut u8 {
     unsafe { return ffi.ptr_at[u8](UART + off) }
 }
 

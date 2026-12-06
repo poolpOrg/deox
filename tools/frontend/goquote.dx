@@ -21,7 +21,7 @@ fn push_hex(sb: mut string, v: u32, digits: int) {
     let mut i = digits - 1
     while i >= 0 {
         let d = (v >> (4 * i as u32)) & 0xf
-        sb.push(hex_digits[d as size..d as size + 1])
+        sb.push(hex_digits[d as int..d as int + 1])
         i -= 1
     }
 }
@@ -79,7 +79,7 @@ fn rune_text(r: rune) -> string {
 pub fn go_quote(s: string) -> string {
     let mut sb = ""
     sb.push("\"")
-    let mut i: size = 0
+    let mut i: int = 0
     while i < s.len() {
         let (r, n) = strings.decode_rune(s, i)
         if n == 1 && r as u32 == 0xfffd {
