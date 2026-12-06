@@ -1,11 +1,11 @@
 import "path"
 
 fn banner(text: string, width: size = 20, fill: string = "-") -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(text)
     sb.push(" ")
     while sb.len() < width { sb.push(fill) }
-    return sb.into_string()
+    return sb
 }
 
 fn longest(first: string, rest: ..string) -> size {

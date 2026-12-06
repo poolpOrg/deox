@@ -114,9 +114,9 @@ fn dial(addr: string, timeout: int = 30) -> int {
 }
 
 fn join(parts: ..string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for p in parts { sb.push(p) }
-    return sb.into_string()
+    return sb
 }
 
 fn arguments() -> string {

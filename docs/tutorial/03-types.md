@@ -30,13 +30,13 @@ fn main() {
     let r = 'é'
     print(f"{pi:.2f} {half} {yes && !false} {r} is U+{r as u32:04X}")
 
-    // Text: string is immutable bytes, strbuf builds one, bytes is not text.
+    // Text: string is immutable bytes, string builds one, bytes is not text.
     let s = "héllo"
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(s)
     sb.push_rune('!')
     let raw = strings.to_bytes(s)
-    print(f"{s.len()} bytes, {sb.into_string()}, the first is {raw[0]}")
+    print(f"{s.len()} bytes, {sb}, the first is {raw[0]}")
 
     // Arrays, slices and tuples.
     let grid: [3]int = [1, 2, 3]
@@ -141,8 +141,7 @@ is how a byte of a string is compared to a character.
 
 | Type | What |
 |---|---|
-| `string` | immutable text: bytes, UTF-8 by convention. `s.len()` counts bytes, `s[i]` is a `u8` |
-| `strbuf` | a builder: `push`, `push_rune`, `push_byte`, then `into_string()` |
+| `string` | text: bytes, UTF-8 by convention. `s.len()` counts bytes, `s[i]` is a `u8`; a `let mut` one grows: `s += t`, `push_byte`, `push_rune` |
 | `bytes` | immutable bytes that are not text. `strings.to_bytes(s)` and `strings.from_bytes(b)` cross over without copying |
 
 A string literal is `"..."` with escapes such as `\n`, `\t`, `\"`,
