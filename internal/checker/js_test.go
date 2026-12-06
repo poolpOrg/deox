@@ -52,7 +52,7 @@ extern "js" fn maybe() -> Result[js.Promise[js.Value], js.Error]
 fn main() {
     unsafe {
         tick()
-        print(f"{add(1, 2)} {flags(true, 1, 2, 3, 4.0, 5.0)}")
+        println(f"{add(1, 2)} {flags(true, 1, 2, 3, 4.0, 5.0)}")
     }
 }
 `, js)

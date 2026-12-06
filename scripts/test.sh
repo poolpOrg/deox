@@ -613,8 +613,8 @@ job_ct_msan() {
 job_sanitizer() {
 	local driver
 	driver=$(build_driver)
-	echo "+ DEOX_CFLAGS='-fsanitize=address,undefined' $driver test -p 2 std/..." >&2
-	DEOX_CFLAGS="-fsanitize=address,undefined" "$driver" test -p 2 std/...
+	echo "+ DEOX_CFLAGS='-fsanitize=address,undefined' $driver test -p 4 std/..." >&2
+	DEOX_CFLAGS="-fsanitize=address,undefined" "$driver" test -p 4 std/...
 }
 
 # The packages of the standard library whose tests run tasks, under

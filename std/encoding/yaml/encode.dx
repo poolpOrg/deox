@@ -97,7 +97,7 @@ fn write_text(s: string, sb: mut string) {
 
 // The shortest text of x that reads back as x, and as a float: with a
 // point, which 1.1 wants too.
-fn float_text(x: f64) -> string {
+fn float_text(x: float) -> string {
     if x != x { return ".nan" }
     if x == 1.0 / 0.0 { return ".inf" }
     if x == -1.0 / 0.0 { return "-.inf" }

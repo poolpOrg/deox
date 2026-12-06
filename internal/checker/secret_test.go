@@ -121,7 +121,7 @@ fn f(a: Secret[u64], b: Secret[u64], p: u64, q: u32, n: int, x: Secret[i32], k: 
 		{"checked form", `let r = u64.checked_add(a, 1)`, "u64.checked_add tests the result, a branch on a secret; write u64.wrapping_add"},
 		{"wrapping form of another width", `let r = u32.wrapping_add(a, q)`, "cannot use Secret[u64] as an operand of u32.wrapping_add: both operands are u32, or Secret[u32]"},
 		{"other public type", `let r = a & q`, "mismatched types Secret[u64] and u32; beside a Secret[u64] only another one, a u64, which is taken as secret, or a constant can stand"},
-		{"formatting", `print(f"{a}")`, "a is a Secret[u64], and formatting it writes the secret out; declassify(a) first, where it is meant to be seen"},
+		{"formatting", `println(f"{a}")`, "a is a Secret[u64], and formatting it writes the secret out; declassify(a) first, where it is meant to be seen"},
 		{"numeric bound", `let r = widen(a)`, "Secret[u64] does not satisfy numeric: it is not numeric"},
 		{"equatable bound", `let r = same(a, b)`, "Secret[u64] does not satisfy equatable: it is not equatable"},
 		{"map key", `let r = [Secret[u8], int]{}`, "Secret[u8] cannot be hashed: it holds secrets, and a table finds a key by comparing it, which shows the secret in the time taken; key by a public value, or declassify where the key is meant to be public"},

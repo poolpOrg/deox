@@ -54,12 +54,12 @@ pub interface Decode {
 /// The YAML document for v: its fields as keys, in declaration order,
 /// each named by its yaml tag or its own name, a tag of "-" leaving it
 /// out.
-pub fn encode[T: fields[int | i64 | f64 | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: T) -> string {
+pub fn encode[T: fields[int | i64 | float | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string] | List[int] | List[i64] | List[float] | List[bool] | List[string]]](v: T) -> string {
     return to_value(v).encode()
 }
 
 /// v as a Map: its fields as keys, as encode writes them.
-pub fn to_value[T: fields[int | i64 | f64 | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: T) -> Value {
+pub fn to_value[T: fields[int | i64 | float | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string] | List[int] | List[i64] | List[float] | List[bool] | List[string]]](v: T) -> Value {
     let mut m = mapping()
     for f in fields[T] {
         let key = f.tag("yaml") or f.name
@@ -67,7 +67,7 @@ pub fn to_value[T: fields[int | i64 | f64 | bool | string | Value | Encode | Opt
             match type f.type {
                 int               => m.insert(key, Int(f.get(v) as i64))
                 i64               => m.insert(key, Int(f.get(v)))
-                f64               => m.insert(key, Float(f.get(v)))
+                float             => m.insert(key, Float(f.get(v)))
                 bool              => m.insert(key, Bool(f.get(v)))
                 string            => m.insert(key, String(f.get(v)))
                 Value             => m.insert(key, f.get(v))
@@ -89,7 +89,7 @@ pub fn to_value[T: fields[int | i64 | f64 | bool | string | Value | Encode | Opt
                     Some(x) => m.insert(key, Int(x))
                     None    => { }
                 }
-                f64?              => match f.get(v) {
+                float?            => match f.get(v) {
                     Some(x) => m.insert(key, Float(x))
                     None    => { }
                 }
@@ -111,7 +111,7 @@ pub fn to_value[T: fields[int | i64 | f64 | bool | string | Value | Encode | Opt
                     for x in f.get(v) { xs.push(Int(x)) }
                     m.insert(key, Seq(xs))
                 }
-                List[f64]         => {
+                List[float]       => {
                     let mut xs = [Value][]
                     for x in f.get(v) { xs.push(Float(x)) }
                     m.insert(key, Seq(xs))
@@ -133,7 +133,7 @@ pub fn to_value[T: fields[int | i64 | f64 | bool | string | Value | Encode | Opt
 }
 
 /// The T that the YAML document text describes: parse, then from_value.
-pub fn decode[T: fields[int | i64 | f64 | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](text: string) -> T! {
+pub fn decode[T: fields[int | i64 | float | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string] | List[int] | List[i64] | List[float] | List[bool] | List[string]]](text: string) -> T! {
     let v = parse(text)?
     return from_value(v)
 }
@@ -141,7 +141,7 @@ pub fn decode[T: fields[int | i64 | f64 | bool | string | Value | Decode | Optio
 /// The T that a Map describes, each field from the key its yaml tag or
 /// its own name names. A key that is missing or of another type is a
 /// Mismatch that names its path from v, "spec.replicas", and its line.
-pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: Value) -> T! {
+pub fn from_value[T: fields[int | i64 | float | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string] | List[int] | List[i64] | List[float] | List[bool] | List[string]]](v: Value) -> T! {
     let m = match v {
         Map(m) => m.copy()
         _      => return Err(Mismatch(path: "", line: 0, msg: f"is {kind(v)} where a mapping was wanted"))
@@ -154,7 +154,7 @@ pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Decode | O
             f: match type f.type {
                 int               => want_int(raw, key, line)?
                 i64               => want_i64(raw, key, line)?
-                f64               => want_f64(raw, key, line)?
+                float             => want_f64(raw, key, line)?
                 bool              => want_bool(raw, key, line)?
                 string            => want_string(raw, key, line)?
                 Value             => {
@@ -188,7 +188,7 @@ pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Decode | O
                 }
                 int?              => if raw.is_none() { None } else { Some(want_int(raw, key, line)?) }
                 i64?              => if raw.is_none() { None } else { Some(want_i64(raw, key, line)?) }
-                f64?              => if raw.is_none() { None } else { Some(want_f64(raw, key, line)?) }
+                float?            => if raw.is_none() { None } else { Some(want_f64(raw, key, line)?) }
                 bool?             => if raw.is_none() { None } else { Some(want_bool(raw, key, line)?) }
                 string?           => if raw.is_none() { None } else { Some(want_string(raw, key, line)?) }
                 List[int]         => {
@@ -201,8 +201,8 @@ pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Decode | O
                     for (i, x) in enumerate(elements(raw, key, line)?.into_iter()) { out.push(want_i64(Some(x), f"{key}[{i}]", line)?) }
                     out
                 }
-                List[f64]         => {
-                    let mut out = [f64][]
+                List[float]       => {
+                    let mut out = [float][]
                     for (i, x) in enumerate(elements(raw, key, line)?.into_iter()) { out.push(want_f64(Some(x), f"{key}[{i}]", line)?) }
                     out
                 }
@@ -286,12 +286,12 @@ fn want_int(raw: Value?, path: string, line: int) -> int! {
     return Ok(n as int)
 }
 
-fn want_f64(raw: Value?, path: string, line: int) -> f64! {
+fn want_f64(raw: Value?, path: string, line: int) -> float! {
     let x = present(raw, path, line)?
     return match x.as_float() {
         Some(f) => Ok(f)
         None    => match x {
-            Int(n) => Err(Mismatch(path: path, line: line, msg: f"is {n}, which an f64 does not hold exactly"))
+            Int(n) => Err(Mismatch(path: path, line: line, msg: f"is {n}, which a float does not hold exactly"))
             _      => Err(wrong(path, line, x, "a number"))
         }
     }

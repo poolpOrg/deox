@@ -3,8 +3,8 @@ import "math/decimal"
 struct Wide {
     pub i: i64?
     pub j: i64
-    pub x: f64?
-    pub y: f64
+    pub x: float?
+    pub y: float
     pub d: decimal.Decimal?
 }
 
@@ -24,7 +24,7 @@ fn wide(n: int) -> List[Wide] {
     for k in 0..n {
         let r = g.next()
         let i = (r % 2000000) as i64 - 1000000
-        let x = (g.next() % 1000000) as f64 / 7.0 - 70000.0
+        let x = (g.next() % 1000000) as float / 7.0 - 70000.0
         let d = match decimal.from_parts((g.next() % 100000) as i128 - 50000, 2) {
             Ok(v)  => v
             Err(e) => panic(e.message())
@@ -33,7 +33,7 @@ fn wide(n: int) -> List[Wide] {
             i: if k % 7 == 3 { None } else { Some(i) },
             j: (g.next() % 1000) as i64 - 500,
             x: if k % 5 == 1 { None } else { Some(x) },
-            y: (g.next() % 1000) as f64 / 3.0 + 0.5,
+            y: (g.next() % 1000) as float / 3.0 + 0.5,
             d: if k % 11 == 0 { None } else { Some(d) },
         })
     }
@@ -84,8 +84,8 @@ fn wide_frame(n: int) -> Frame {
             }
             match w.x {
                 Some(x) => {
-                    assert(f64.to_bits(g.cols[3].fval(r)) == f64.to_bits(x + w.y), f"x + y at row {r}")
-                    assert(f64.to_bits(g.cols[4].fval(r)) == f64.to_bits(x * w.y) && f64.to_bits(g.cols[5].fval(r)) == f64.to_bits(x / w.y), f"x * y and x / y at row {r}")
+                    assert(float.to_bits(g.cols[3].fval(r)) == float.to_bits(x + w.y), f"x + y at row {r}")
+                    assert(float.to_bits(g.cols[4].fval(r)) == float.to_bits(x * w.y) && float.to_bits(g.cols[5].fval(r)) == float.to_bits(x / w.y), f"x * y and x / y at row {r}")
                     assert(g.cols[9].bval(r) == (x >= w.y), f"x >= y at row {r}")
                 }
                 None    => assert(g.cols[3].null(r) && g.cols[3].fval(r) == 0.0 && g.cols[9].null(r), f"x at row {r}")
@@ -148,8 +148,8 @@ struct Pair {
 }
 
 // The order of a float sum: four lanes, a tree, then the tail.
-fn sum_by_hand(xs: []f64) -> f64 {
-    let mut s: [4]f64 = [-0.0, -0.0, -0.0, -0.0]
+fn sum_by_hand(xs: []float) -> float {
+    let mut s: [4]float = [-0.0, -0.0, -0.0, -0.0]
     let mut i: int = 0
     while i + 4 <= xs.len() {
         for k in 0..4 as int { s[k] = s[k] + xs[i + k] }
@@ -164,13 +164,13 @@ fn sum_by_hand(xs: []f64) -> f64 {
 }
 
 @test fn float_sums_have_one_order() {
-    let mut xs = [f64][]
+    let mut xs = [float][]
     let mut g = Lcg{ s: 1 }
     // 1e16 + 1 rounds back to 1e16, so the ones survive in their own
     // lanes and not added one after another.
-    for k in 0..1003 as int { xs.push(if k % 4 == 0 { 1e16 } else { 1.0 + (g.next() % 8) as f64 / 8.0 }) }
+    for k in 0..1003 as int { xs.push(if k % 4 == 0 { 1e16 } else { 1.0 + (g.next() % 8) as float / 8.0 }) }
     let s = sum_f64(xs)
-    assert(f64.to_bits(s) == f64.to_bits(sum_by_hand(xs)), f"{s} where the order fixed gives {sum_by_hand(xs)}")
+    assert(float.to_bits(s) == float.to_bits(sum_by_hand(xs)), f"{s} where the order fixed gives {sum_by_hand(xs)}")
     let mut seq = 0.0
     for x in xs { seq += x }
     assert(seq != s, "a sum whose sequential order differs, so that the test sees the order")
@@ -186,9 +186,9 @@ fn sum_by_hand(xs: []f64) -> f64 {
         Ok(c)  => c.copy()
         Err(e) => panic(e.message())
     }
-    assert(f64.to_bits(c.float_sum()) == f64.to_bits(-0.0), "the sum of -0.0 and a null")
-    let ys: [3]f64 = [-0.0, -0.0, -0.0]
-    assert(f64.to_bits(sum_f64(ys[..])) == f64.to_bits(-0.0) && sum_f64(ys[0..0]) == 0.0, "sums of nothing and of negative zeros")
+    assert(float.to_bits(c.float_sum()) == float.to_bits(-0.0), "the sum of -0.0 and a null")
+    let ys: [3]float = [-0.0, -0.0, -0.0]
+    assert(float.to_bits(sum_f64(ys[..])) == float.to_bits(-0.0) && sum_f64(ys[0..0]) == 0.0, "sums of nothing and of negative zeros")
 }
 
 @test fn integer_sums() {

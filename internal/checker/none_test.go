@@ -81,7 +81,7 @@ fn main() {
     select {
         v = <-c => { discard v }
     }
-    print(f"{n}")
+    println(f"{n}")
 }
 `)
 	_, errs := Check(Config{StdRoot: stdRoot, Target: target.Target{OS: "none", Arch: "amd64"}}, "m.dx", src)
