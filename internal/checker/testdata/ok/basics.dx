@@ -30,8 +30,8 @@ fn classify(code: int) -> string {
     }
 }
 
-fn loops(n: size) -> size {
-    let mut total: size = 0
+fn loops(n: int) -> int {
+    let mut total: int = 0
     for i in 0..n { total += i }
     let mut k = 0
     while k < 10 { k += 1 }

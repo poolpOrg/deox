@@ -435,3 +435,38 @@ fn message[T](r: T!) -> string {
     assert(dev.core.built == first + 1, "and keeps it")
     return Ok
 }
+
+// A dropped buffer is kept by its device and handed to the next of its
+// size class (docs/tensors.md, step 19): allocated() counts the live
+// ones alone, pooled() the kept ones, at most eight of a class, and a
+// zeroed buffer is zeros whatever its last owner wrote.
+@test fn a_device_reuses_the_buffers_dropped() -> ()! {
+    let dev = open()?
+    let live = dev.allocated()
+    let pooled = dev.pooled()
+    let ones: List[u32] = List.filled(1000, 1 as u32)
+    {
+        let b = dev.upload(ones[..])?
+        assert(dev.allocated() > live, "a live buffer is allocated")
+        assert(b.read()?[999] == 1, "its contents")
+    }
+    assert(dev.allocated() == live, f"allocated() is {dev.allocated()} once it is dropped, not {live}")
+    let kept = dev.pooled()
+    assert(kept > pooled, "and pooled() holds it")
+    {
+        // 3,000 bytes and 4,000 are one class, 4,096.
+        let z = dev.zeroed[u8](3000)?
+        assert(dev.pooled() == pooled, "the kept buffer is handed out again")
+        for x in z.read()? { assert(x == 0, "zeroed is zeros") }
+    }
+    assert(dev.pooled() == kept, "and kept again")
+    // Twelve of one class at once, dropped: eight kept.
+    {
+        let mut many: List[Buffer[u32]] = []
+        for _ in 0..12 { many.push(dev.zeroed[u32](1000)?) }
+    }
+    assert(dev.allocated() == live, "every one dropped")
+    let per = kept - pooled
+    assert(dev.pooled() - pooled == 8 * per, f"{(dev.pooled() - pooled) / per} kept of one class, not 8")
+    return Ok
+}

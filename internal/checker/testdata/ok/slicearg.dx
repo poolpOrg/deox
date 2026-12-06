@@ -19,12 +19,12 @@ fn bytes(xs: []u8) -> int {
     return t
 }
 
-fn count[T](xs: []T) -> size {
+fn count[T](xs: []T) -> int {
     return xs.len()
 }
 
-fn longest(xs: []string) -> size {
-    let mut best: size = 0
+fn longest(xs: []string) -> int {
+    let mut best: int = 0
     for i in 0..xs.len() {
         if xs[i].len() > xs[best].len() { best = i }
     }

@@ -152,7 +152,7 @@ fn loops(m: mut Machine) {
     }
     for i in 0..2 {
         {
-            let item = m.list.get(i as size) or break
+            let item = m.list.get(i as int) or break
             print(f"loop {item.name}")
         }
         m.list.push(noisy("item", i + 2))

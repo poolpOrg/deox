@@ -58,7 +58,7 @@ const root2: f64 = math.sqrt(2.0)
 const third32: f32 = third(1.0)
 
 fn same_bits(name: string, built: [28]f64, run: [28]f64) {
-    for i in 0..28 as size {
+    for i in 0..28 as int {
         let x = built[i]
         let y = run[i]
         if f64.to_bits(x) == f64.to_bits(y) || (x != x && y != y) { continue }

@@ -7,7 +7,7 @@
 (identifier) @variable
 
 ; A capitalised name in an expression is a type or a variant: Point{..},
-; Shape.Circle(..), List[int]().
+; Shape.Circle(..), List[int].with_capacity(n).
 ((identifier) @type
   (#match? @type "^[A-Z]"))
 

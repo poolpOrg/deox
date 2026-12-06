@@ -70,7 +70,7 @@ fn Big.of(n: u64, tag: string) -> Big {
 fn (a: Big) add(b: Big) -> Big {
     let mut out = [u8][]
     let mut carry: u8 = 0
-    let mut i: size = 0
+    let mut i: int = 0
     while i < a.digits.len() || i < b.digits.len() || carry > 0 {
         let s = (a.digits.get(i) or 0) + (b.digits.get(i) or 0) + carry
         out.push(s % 10)
@@ -121,7 +121,7 @@ type Rgb = [3]u8
 fn (a: Rgb) add(b: Rgb) -> Rgb {
     let mut out: Rgb = [0, 0, 0]
     for i in 0..3 {
-        out[i as size] = u8.saturating_add(a[i as size], b[i as size])
+        out[i as int] = u8.saturating_add(a[i as int], b[i as int])
     }
     return out
 }
@@ -130,12 +130,12 @@ fn (a: Rgb) add(b: Rgb) -> Rgb {
 // result is a borrow of the receiver: read where it lies, as an element
 // of a list is.
 struct Matrix {
-    rows: size
-    cols: size
+    rows: int
+    cols: int
     data: List[f64]
 }
 
-fn Matrix.of(rows: size, cols: size, data: []f64) -> Matrix {
+fn Matrix.of(rows: int, cols: int, data: []f64) -> Matrix {
     let mut d = [f64][]
     for x in data {
         d.push(x)
@@ -143,14 +143,14 @@ fn Matrix.of(rows: size, cols: size, data: []f64) -> Matrix {
     return Matrix{ rows: rows, cols: cols, data: d }
 }
 
-fn (m: Matrix) index(i: size, j: size) -> borrow f64 {
+fn (m: Matrix) index(i: int, j: int) -> borrow f64 {
     assert(i < m.rows && j < m.cols, "matrix index out of range")
     return m.data[i * m.cols + j]
 }
 
 // index_mut, from a mut receiver, returns the place m[i, j] changes:
 // assigned, added to, passed by &.
-fn (m: mut Matrix) index_mut(i: size, j: size) -> borrow mut f64 {
+fn (m: mut Matrix) index_mut(i: int, j: int) -> borrow mut f64 {
     assert(i < m.rows && j < m.cols, "matrix index out of range")
     return m.data[i * m.cols + j]
 }
@@ -169,11 +169,11 @@ fn trace(m: Matrix) -> f64 {
 
 // An index may return any borrow: here a row, which is indexed in turn.
 struct Grid {
-    cols: size
+    cols: int
     data: List[f64]
 }
 
-fn (g: Grid) index(i: size) -> borrow []f64 {
+fn (g: Grid) index(i: int) -> borrow []f64 {
     return g.data[i * g.cols..(i + 1) * g.cols]
 }
 
@@ -182,7 +182,7 @@ struct Names {
     items: List[string]
 }
 
-fn (n: Names) index(i: size) -> borrow string {
+fn (n: Names) index(i: int) -> borrow string {
     return n.items[i]
 }
 
@@ -191,15 +191,15 @@ struct Bins {
     bins: List[List[int]]
 }
 
-fn (b: Bins) index(i: size) -> borrow List[int] {
+fn (b: Bins) index(i: int) -> borrow List[int] {
     return b.bins[i]
 }
 
-fn (b: mut Bins) index_mut(i: size) -> borrow mut List[int] {
+fn (b: mut Bins) index_mut(i: int) -> borrow mut List[int] {
     return b.bins[i]
 }
 
-fn at(name: string, i: size) -> size {
+fn at(name: string, i: int) -> int {
     print(f"  {name}")
     return i
 }

@@ -286,35 +286,42 @@ fn leaves_early(db: sql.Conn) -> Result[(), sql.Error] {
     return Ok
 }
 
-fn tick_until(stop: own sync.AtomicInt, ticks: own chan int) {
-    let mut n = 0
+// Ticks every 2 ms until stopped, counting into ticks; says it is done
+// on over.
+fn tick_until(stop: own sync.AtomicInt, ticks: own sync.AtomicInt, over: own chan ()) {
     while stop.load() == 0 {
         time.sleep(time.milliseconds(2))
-        n += 1
+        discard ticks.add(1)
     }
-    ticks <- n
+    over <- ()
 }
 
 @test fn other_tasks_run_beside_a_long_statement() -> Result[(), sql.Error] {
     let db = open_memory()?
-    // Counts for 300 ms and is then stopped; a task that sleeps 2 ms at
-    // a time ticks all the while, with one worker too (SPEC §6.2).
+    // Runs until its 300 ms deadline stops it. A task that sleeps 2 ms
+    // at a time keeps ticking all the while, with one worker too (SPEC
+    // §6.2): its count goes up between the statement's start and its
+    // end. How far it goes depends on the machine, so a few ticks are
+    // enough to say that it ran.
     let slow = "with recursive c(x) as (select 1 union all select x + 1 from c where x < 2000000000) select count(*) from c"
     let stop = sync.atomic(0)
-    let ticks = chan int(1)
+    let ticks = sync.atomic(0)
+    let over = chan ()(1)
     let g = task.group()
-    let (s, t) = (stop.copy(), ticks.copy())
-    g.start(fn() { tick_until(s.copy(), t.copy()) })
+    let (s, t, o) = (stop.copy(), ticks.copy(), over.copy())
+    g.start(fn() { tick_until(s.copy(), t.copy(), o.copy()) })
     let ctx = context.with_timeout(context.background(), time.milliseconds(300))
     let started = time.now()
     let mut rows = db.query_ctx(ctx, slow, [])?
+    let before = ticks.load()
     let r = rows.next()
+    let during = ticks.load() - before
     let took = time.since(started).millis()
     stop.store(1)
-    let n = <-ticks or 0
+    discard <-over
     assert(outcome(r) == "cancelled", f"stopped by its deadline ({outcome(r)})")
     assert(took >= 290 && took < 2000, f"at the deadline, not long after ({took} ms)")
-    assert(n >= 20, f"the ticker ran beside the statement ({n} ticks in {took} ms)")
+    assert(during >= 3, f"the ticker ran beside the statement ({during} ticks in {took} ms)")
     return Ok
 }
 

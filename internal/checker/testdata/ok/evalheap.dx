@@ -51,7 +51,7 @@ fn table() -> List[Entry] {
     return out
 }
 
-fn squares(n: size) -> List[u64] {
+fn squares(n: int) -> List[u64] {
     let mut out = List[u64].with_capacity(n)
     for i in 0..n { out.push(i as u64 * i as u64) }
     let mut xs = List.filled(3, 7 as u64)
