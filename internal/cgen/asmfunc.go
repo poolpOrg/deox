@@ -1,0 +1,94 @@
+package cgen
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/poolpOrg/deox/internal/ast"
+)
+
+// A whole function in assembly (docs/asm.md, #963):
+//
+//	extern "c" fn ctx_switch(from: *mut Ctx, to: *Ctx) asm { amd64 { ... } }
+//
+// is emitted as a top-level __asm__ in the unit of its package: the
+// symbol's directives, its label, and the template of the target's
+// block, line for line. Nothing else: no prologue, no epilogue, no
+// stack check, no return. Callers reach it as they reach any extern
+// "c" function, by the prototype its declaration gives.
+//
+// A top-level assembly and not __attribute__((naked)): the first is
+// read the same by gcc and clang on every target, and is exactly what
+// was written.
+
+// asmFuncArches are the architectures whose functions in assembly are
+// emitted so far, with the alignment of a function's first instruction
+// as a power of two.
+var asmFuncArches = map[string]int{"amd64": 4, "arm64": 2}
+
+// asmFuncRefusal says why a function written in assembly is not
+// emitted for this build yet, or "".
+func (g *Gen) asmFuncRefusal(d *ast.FuncDecl) string {
+	arch := g.info.Target.Resolve().Arch
+	switch {
+	case d.Extern == "interrupt":
+		return fmt.Sprintf("%s is an interrupt entry written in assembly, which is checked and not compiled yet (#963): keep it in a .S file beside the program for now", d.Name)
+	case d.Extern != "c":
+		return fmt.Sprintf("%s is written in assembly with no convention the compiler emits", d.Name)
+	}
+	if _, ok := asmFuncArches[arch]; !ok {
+		return fmt.Sprintf("%s is written in assembly, which is compiled for amd64 and arm64 so far and not for %s (#963): keep it in a .S file beside the program for now", d.Name, arch)
+	}
+	return ""
+}
+
+// asmFuncs is the top-level assembly of the functions written in
+// assembly that this unit holds: its package's, or every package's in
+// a build of one unit.
+func (g *Gen) asmFuncs() string {
+	arch := g.info.Target.Resolve().Arch
+	var sb strings.Builder
+	for _, p := range g.info.Packages {
+		if g.pkg != nil && p != g.pkg {
+			continue
+		}
+		for _, di := range g.info.Decls[p] {
+			d, ok := di.Decl.(*ast.FuncDecl)
+			if !ok || d.Asm == nil || g.asmFuncRefusal(d) != "" {
+				continue
+			}
+			var block *ast.AsmBlock
+			for _, b := range d.Asm.Blocks {
+				if b.Arch == arch {
+					block = b
+				}
+			}
+			if block == nil {
+				continue // refused by the checker
+			}
+			if sb.Len() == 0 {
+				// The symbol as the C compiler spells it: a leading
+				// underscore on Apple's systems.
+				sb.WriteString("#if defined(__APPLE__)\n#define DX_FN_SYM(x) \"_\" #x\n#else\n#define DX_FN_SYM(x) #x\n#endif\n")
+			}
+			fmt.Fprintf(&sb, "/* %s: a function written in assembly */\n", d.Name)
+			fmt.Fprintf(&sb, "%s __asm__(\n", AsmMark)
+			sb.WriteString("\t\".text\\n\"\n")
+			fmt.Fprintf(&sb, "\t\".globl \" DX_FN_SYM(%s) \"\\n\"\n", d.Name)
+			fmt.Fprintf(&sb, "\t\".p2align %d\\n\"\n", asmFuncArches[arch])
+			fmt.Fprintf(&sb, "\tDX_FN_SYM(%s) \":\\n\"\n", d.Name)
+			for _, it := range block.Items {
+				if it.Kind != ast.AsmTemplate {
+					continue
+				}
+				for _, line := range strings.Split(it.Text.Lit, "\n") {
+					// {{ and }} are a template's braces.
+					line = strings.NewReplacer("{{", "{", "}}", "}").Replace(line)
+					fmt.Fprintf(&sb, "\t%s\n", cString("\t"+line+"\n"))
+				}
+			}
+			sb.WriteString(");\n")
+		}
+	}
+	return sb.String()
+}
