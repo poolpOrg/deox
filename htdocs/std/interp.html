@@ -55,14 +55,14 @@ Units are erased, so these are the plain interpolants themselves,
 one instance whatever the units.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#linear"><code>pub fn linear(xs: []f64, ys: []f64) -&gt; Piecewise!</code></a></li>
-<li><a href="#pchip"><code>pub fn pchip(xs: []f64, ys: []f64) -&gt; Piecewise!</code></a></li>
-<li><a href="#cubic"><code>pub fn cubic(xs: []f64, ys: []f64, bc: Bc = Bc.NotAKnot) -&gt; Piecewise!</code></a></li>
-<li><a href="#linear_in"><code>pub fn linear_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -&gt; PiecewiseIn[X, Y]!</code></a></li>
-<li><a href="#pchip_in"><code>pub fn pchip_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -&gt; PiecewiseIn[X, Y]!</code></a></li>
-<li><a href="#cubic_in"><code>pub fn cubic_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -&gt; PiecewiseIn[X, Y]!</code></a></li>
-<li><a href="#natural_in"><code>pub fn natural_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -&gt; PiecewiseIn[X, Y]!</code></a></li>
-<li><a href="#clamped_in"><code>pub fn clamped_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y], d0: f64[Y / X], dn: f64[Y / X]) -&gt; PiecewiseIn[X, Y]!</code></a></li>
+<li><a href="#linear"><code>pub fn linear(xs: []float, ys: []float) -&gt; Piecewise!</code></a></li>
+<li><a href="#pchip"><code>pub fn pchip(xs: []float, ys: []float) -&gt; Piecewise!</code></a></li>
+<li><a href="#cubic"><code>pub fn cubic(xs: []float, ys: []float, bc: Bc = Bc.NotAKnot) -&gt; Piecewise!</code></a></li>
+<li><a href="#linear_in"><code>pub fn linear_in[X: unit, Y: unit](xs: []float[X], ys: []float[Y]) -&gt; PiecewiseIn[X, Y]!</code></a></li>
+<li><a href="#pchip_in"><code>pub fn pchip_in[X: unit, Y: unit](xs: []float[X], ys: []float[Y]) -&gt; PiecewiseIn[X, Y]!</code></a></li>
+<li><a href="#cubic_in"><code>pub fn cubic_in[X: unit, Y: unit](xs: []float[X], ys: []float[Y]) -&gt; PiecewiseIn[X, Y]!</code></a></li>
+<li><a href="#natural_in"><code>pub fn natural_in[X: unit, Y: unit](xs: []float[X], ys: []float[Y]) -&gt; PiecewiseIn[X, Y]!</code></a></li>
+<li><a href="#clamped_in"><code>pub fn clamped_in[X: unit, Y: unit](xs: []float[X], ys: []float[Y], d0: float[Y / X], dn: float[Y / X]) -&gt; PiecewiseIn[X, Y]!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -70,61 +70,61 @@ one instance whatever the units.</p>
 </li>
 <li><a href="#Piecewise"><code>pub struct Piecewise { ... }</code></a>
 <ul>
-<li><a href="#Piecewise.breakpoints"><code>pub fn (p: Piecewise) breakpoints() -&gt; borrow []f64</code></a></li>
+<li><a href="#Piecewise.breakpoints"><code>pub fn (p: Piecewise) breakpoints() -&gt; borrow []float</code></a></li>
 <li><a href="#Piecewise.degree"><code>pub fn (p: Piecewise) degree() -&gt; int</code></a></li>
-<li><a href="#Piecewise.coefficients"><code>pub fn (p: Piecewise) coefficients(i: int) -&gt; borrow []f64</code></a></li>
-<li><a href="#Piecewise.at"><code>pub fn (p: Piecewise) at(x: f64) -&gt; f64</code></a></li>
-<li><a href="#Piecewise.deriv"><code>pub fn (p: Piecewise) deriv(x: f64) -&gt; f64</code></a></li>
-<li><a href="#Piecewise.deriv2"><code>pub fn (p: Piecewise) deriv2(x: f64) -&gt; f64</code></a></li>
-<li><a href="#Piecewise.at_all"><code>pub fn (p: Piecewise) at_all(xs: []f64, out: mut []f64)</code></a></li>
-<li><a href="#Piecewise.integral"><code>pub fn (p: Piecewise) integral(a0: f64, b0: f64) -&gt; f64</code></a></li>
-<li><a href="#Piecewise.roots"><code>pub fn (p: Piecewise) roots() -&gt; List[f64]</code></a></li>
+<li><a href="#Piecewise.coefficients"><code>pub fn (p: Piecewise) coefficients(i: int) -&gt; borrow []float</code></a></li>
+<li><a href="#Piecewise.at"><code>pub fn (p: Piecewise) at(x: float) -&gt; float</code></a></li>
+<li><a href="#Piecewise.deriv"><code>pub fn (p: Piecewise) deriv(x: float) -&gt; float</code></a></li>
+<li><a href="#Piecewise.deriv2"><code>pub fn (p: Piecewise) deriv2(x: float) -&gt; float</code></a></li>
+<li><a href="#Piecewise.at_all"><code>pub fn (p: Piecewise) at_all(xs: []float, out: mut []float)</code></a></li>
+<li><a href="#Piecewise.integral"><code>pub fn (p: Piecewise) integral(a0: float, b0: float) -&gt; float</code></a></li>
+<li><a href="#Piecewise.roots"><code>pub fn (p: Piecewise) roots() -&gt; List[float]</code></a></li>
 </ul>
 </li>
 <li><a href="#Bc"><code>pub enum Bc { ... }</code></a></li>
 <li><a href="#PiecewiseIn"><code>pub struct PiecewiseIn[X: unit, Y: unit] { ... }</code></a>
 <ul>
 <li><a href="#PiecewiseIn.plain"><code>pub fn (p: PiecewiseIn[X, Y]) plain() -&gt; borrow Piecewise</code></a></li>
-<li><a href="#PiecewiseIn.at"><code>pub fn (p: PiecewiseIn[X, Y]) at(x: f64[X]) -&gt; f64[Y]</code></a></li>
-<li><a href="#PiecewiseIn.deriv"><code>pub fn (p: PiecewiseIn[X, Y]) deriv(x: f64[X]) -&gt; f64[Y / X]</code></a></li>
-<li><a href="#PiecewiseIn.deriv2"><code>pub fn (p: PiecewiseIn[X, Y]) deriv2(x: f64[X]) -&gt; f64[Y / X / X]</code></a></li>
-<li><a href="#PiecewiseIn.integral"><code>pub fn (p: PiecewiseIn[X, Y]) integral(a: f64[X], b: f64[X]) -&gt; f64[Y * X]</code></a></li>
-<li><a href="#PiecewiseIn.roots"><code>pub fn (p: PiecewiseIn[X, Y]) roots() -&gt; List[f64[X]]</code></a></li>
+<li><a href="#PiecewiseIn.at"><code>pub fn (p: PiecewiseIn[X, Y]) at(x: float[X]) -&gt; float[Y]</code></a></li>
+<li><a href="#PiecewiseIn.deriv"><code>pub fn (p: PiecewiseIn[X, Y]) deriv(x: float[X]) -&gt; float[Y / X]</code></a></li>
+<li><a href="#PiecewiseIn.deriv2"><code>pub fn (p: PiecewiseIn[X, Y]) deriv2(x: float[X]) -&gt; float[Y / X / X]</code></a></li>
+<li><a href="#PiecewiseIn.integral"><code>pub fn (p: PiecewiseIn[X, Y]) integral(a: float[X], b: float[X]) -&gt; float[Y * X]</code></a></li>
+<li><a href="#PiecewiseIn.roots"><code>pub fn (p: PiecewiseIn[X, Y]) roots() -&gt; List[float[X]]</code></a></li>
 </ul>
 </li>
 </ul>
 <h2>Functions</h2>
 <h3 id="linear"><a href="#linear">fn linear</a></h3>
-<pre>pub fn linear(xs: []f64, ys: []f64) -&gt; <a href="#Piecewise">Piecewise</a>!</pre>
+<pre>pub fn linear(xs: []float, ys: []float) -&gt; <a href="#Piecewise">Piecewise</a>!</pre>
 <p>The broken line through the points, each piece y[i] + slope (x -
 x[i]), extended past the ends.</p>
 <h3 id="pchip"><a href="#pchip">fn pchip</a></h3>
-<pre>pub fn pchip(xs: []f64, ys: []f64) -&gt; <a href="#Piecewise">Piecewise</a>!</pre>
+<pre>pub fn pchip(xs: []float, ys: []float) -&gt; <a href="#Piecewise">Piecewise</a>!</pre>
 <p>The monotone cubic of SciPy&#39;s PchipInterpolator: each slope the
 weighted harmonic mean of the secants around it, 0 where they
 change sign or one is 0, and SciPy&#39;s one-sided slopes at the ends,
 so that monotone data give a monotone curve with no overshoot.</p>
 <h3 id="cubic"><a href="#cubic">fn cubic</a></h3>
-<pre>pub fn cubic(xs: []f64, ys: []f64, bc: <a href="#Bc">Bc</a> = Bc.NotAKnot) -&gt; <a href="#Piecewise">Piecewise</a>!</pre>
+<pre>pub fn cubic(xs: []float, ys: []float, bc: <a href="#Bc">Bc</a> = Bc.NotAKnot) -&gt; <a href="#Piecewise">Piecewise</a>!</pre>
 <p>The cubic spline through the points, with continuous first and
 second derivatives, its ends by bc, as SciPy&#39;s CubicSpline: its
 slopes from a tridiagonal system solved as LAPACK&#39;s dgtsv does, with
 partial pivoting, and for three points with not-a-knot ends, the
 one parabola through them.</p>
 <h3 id="linear_in"><a href="#linear_in">fn linear_in</a></h3>
-<pre>pub fn linear_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -&gt; <a href="#PiecewiseIn">PiecewiseIn</a>[X, Y]!</pre>
+<pre>pub fn linear_in[X: unit, Y: unit](xs: []float[X], ys: []float[Y]) -&gt; <a href="#PiecewiseIn">PiecewiseIn</a>[X, Y]!</pre>
 <p><code>linear</code> over units.</p>
 <h3 id="pchip_in"><a href="#pchip_in">fn pchip_in</a></h3>
-<pre>pub fn pchip_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -&gt; <a href="#PiecewiseIn">PiecewiseIn</a>[X, Y]!</pre>
+<pre>pub fn pchip_in[X: unit, Y: unit](xs: []float[X], ys: []float[Y]) -&gt; <a href="#PiecewiseIn">PiecewiseIn</a>[X, Y]!</pre>
 <p><code>pchip</code> over units.</p>
 <h3 id="cubic_in"><a href="#cubic_in">fn cubic_in</a></h3>
-<pre>pub fn cubic_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -&gt; <a href="#PiecewiseIn">PiecewiseIn</a>[X, Y]!</pre>
+<pre>pub fn cubic_in[X: unit, Y: unit](xs: []float[X], ys: []float[Y]) -&gt; <a href="#PiecewiseIn">PiecewiseIn</a>[X, Y]!</pre>
 <p><code>cubic</code> over units, with not-a-knot ends.</p>
 <h3 id="natural_in"><a href="#natural_in">fn natural_in</a></h3>
-<pre>pub fn natural_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -&gt; <a href="#PiecewiseIn">PiecewiseIn</a>[X, Y]!</pre>
+<pre>pub fn natural_in[X: unit, Y: unit](xs: []float[X], ys: []float[Y]) -&gt; <a href="#PiecewiseIn">PiecewiseIn</a>[X, Y]!</pre>
 <p><code>cubic</code> over units with natural ends.</p>
 <h3 id="clamped_in"><a href="#clamped_in">fn clamped_in</a></h3>
-<pre>pub fn clamped_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y], d0: f64[Y / X], dn: f64[Y / X]) -&gt; <a href="#PiecewiseIn">PiecewiseIn</a>[X, Y]!</pre>
+<pre>pub fn clamped_in[X: unit, Y: unit](xs: []float[X], ys: []float[Y], d0: float[Y / X], dn: float[Y / X]) -&gt; <a href="#PiecewiseIn">PiecewiseIn</a>[X, Y]!</pre>
 <p><code>cubic</code> over units with the slopes d0 and dn at the ends, in Y / X.</p>
 <h2>Types</h2>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
@@ -153,7 +153,7 @@ x[n - 1]: on [x[i], x[i + 1]], Σ c[i][m] (x - x[i])^(k - m), the
 highest power first, as SciPy&#39;s PPoly.</p>
 <h4 id="Piecewise.breakpoints"><a href="#Piecewise.breakpoints">fn (Piecewise) breakpoints</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#Piecewise">Piecewise</a>) breakpoints() -&gt; borrow []f64</pre>
+<pre>pub fn (p: <a href="#Piecewise">Piecewise</a>) breakpoints() -&gt; borrow []float</pre>
 <p>The breakpoints.</p>
 </div>
 <h4 id="Piecewise.degree"><a href="#Piecewise.degree">fn (Piecewise) degree</a></h4>
@@ -163,38 +163,38 @@ highest power first, as SciPy&#39;s PPoly.</p>
 </div>
 <h4 id="Piecewise.coefficients"><a href="#Piecewise.coefficients">fn (Piecewise) coefficients</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#Piecewise">Piecewise</a>) coefficients(i: int) -&gt; borrow []f64</pre>
+<pre>pub fn (p: <a href="#Piecewise">Piecewise</a>) coefficients(i: int) -&gt; borrow []float</pre>
 <p>The coefficients of piece i, the highest power first.</p>
 </div>
 <h4 id="Piecewise.at"><a href="#Piecewise.at">fn (Piecewise) at</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#Piecewise">Piecewise</a>) at(x: f64) -&gt; f64</pre>
+<pre>pub fn (p: <a href="#Piecewise">Piecewise</a>) at(x: float) -&gt; float</pre>
 <p>The value at x; beyond the breakpoints, the end piece&#39;s. NaN at NaN.</p>
 </div>
 <h4 id="Piecewise.deriv"><a href="#Piecewise.deriv">fn (Piecewise) deriv</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#Piecewise">Piecewise</a>) deriv(x: f64) -&gt; f64</pre>
+<pre>pub fn (p: <a href="#Piecewise">Piecewise</a>) deriv(x: float) -&gt; float</pre>
 <p>The first derivative at x.</p>
 </div>
 <h4 id="Piecewise.deriv2"><a href="#Piecewise.deriv2">fn (Piecewise) deriv2</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#Piecewise">Piecewise</a>) deriv2(x: f64) -&gt; f64</pre>
+<pre>pub fn (p: <a href="#Piecewise">Piecewise</a>) deriv2(x: float) -&gt; float</pre>
 <p>The second derivative at x.</p>
 </div>
 <h4 id="Piecewise.at_all"><a href="#Piecewise.at_all">fn (Piecewise) at_all</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#Piecewise">Piecewise</a>) at_all(xs: []f64, out: mut []f64)</pre>
+<pre>pub fn (p: <a href="#Piecewise">Piecewise</a>) at_all(xs: []float, out: mut []float)</pre>
 <p>The values at xs, into out, of the same length.</p>
 </div>
 <h4 id="Piecewise.integral"><a href="#Piecewise.integral">fn (Piecewise) integral</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#Piecewise">Piecewise</a>) integral(a0: f64, b0: f64) -&gt; f64</pre>
+<pre>pub fn (p: <a href="#Piecewise">Piecewise</a>) integral(a0: float, b0: float) -&gt; float</pre>
 <p>The integral from a to b, the end pieces extended beyond the
 breakpoints; negated for b &lt; a, as SciPy&#39;s PPoly.integrate.</p>
 </div>
 <h4 id="Piecewise.roots"><a href="#Piecewise.roots">fn (Piecewise) roots</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#Piecewise">Piecewise</a>) roots() -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
+<pre>pub fn (p: <a href="#Piecewise">Piecewise</a>) roots() -&gt; <a href="prelude.html#List">List</a>[float]</pre>
 <p>The xs in [x[0], x[n - 1]] where the polynomial is 0, ascending, each
 once: on each piece, the real roots of its polynomial, by bisection
 between the turning points of the piece to the last bit. A piece
@@ -209,7 +209,7 @@ that is 0 throughout has none.</p>
     Natural
     /// The first derivative given at the start and at the end; 0 and 0
     /// is SciPy&#39;s &#34;clamped&#34;.
-    Clamped(d0: f64, dn: f64)
+    Clamped(d0: float, dn: float)
 }</pre>
 <p>How a cubic spline ends.</p>
 <h3 id="PiecewiseIn"><a href="#PiecewiseIn">struct PiecewiseIn</a></h3>
@@ -224,27 +224,27 @@ that is 0 throughout has none.</p>
 </div>
 <h4 id="PiecewiseIn.at"><a href="#PiecewiseIn.at">fn (PiecewiseIn) at</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#PiecewiseIn">PiecewiseIn</a>[X, Y]) at(x: f64[X]) -&gt; f64[Y]</pre>
+<pre>pub fn (p: <a href="#PiecewiseIn">PiecewiseIn</a>[X, Y]) at(x: float[X]) -&gt; float[Y]</pre>
 <p>The value at x.</p>
 </div>
 <h4 id="PiecewiseIn.deriv"><a href="#PiecewiseIn.deriv">fn (PiecewiseIn) deriv</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#PiecewiseIn">PiecewiseIn</a>[X, Y]) deriv(x: f64[X]) -&gt; f64[Y / X]</pre>
+<pre>pub fn (p: <a href="#PiecewiseIn">PiecewiseIn</a>[X, Y]) deriv(x: float[X]) -&gt; float[Y / X]</pre>
 <p>The slope at x.</p>
 </div>
 <h4 id="PiecewiseIn.deriv2"><a href="#PiecewiseIn.deriv2">fn (PiecewiseIn) deriv2</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#PiecewiseIn">PiecewiseIn</a>[X, Y]) deriv2(x: f64[X]) -&gt; f64[Y / X / X]</pre>
+<pre>pub fn (p: <a href="#PiecewiseIn">PiecewiseIn</a>[X, Y]) deriv2(x: float[X]) -&gt; float[Y / X / X]</pre>
 <p>The curvature at x.</p>
 </div>
 <h4 id="PiecewiseIn.integral"><a href="#PiecewiseIn.integral">fn (PiecewiseIn) integral</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#PiecewiseIn">PiecewiseIn</a>[X, Y]) integral(a: f64[X], b: f64[X]) -&gt; f64[Y * X]</pre>
+<pre>pub fn (p: <a href="#PiecewiseIn">PiecewiseIn</a>[X, Y]) integral(a: float[X], b: float[X]) -&gt; float[Y * X]</pre>
 <p>The integral from a to b.</p>
 </div>
 <h4 id="PiecewiseIn.roots"><a href="#PiecewiseIn.roots">fn (PiecewiseIn) roots</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#PiecewiseIn">PiecewiseIn</a>[X, Y]) roots() -&gt; <a href="prelude.html#List">List</a>[f64[X]]</pre>
+<pre>pub fn (p: <a href="#PiecewiseIn">PiecewiseIn</a>[X, Y]) roots() -&gt; <a href="prelude.html#List">List</a>[float[X]]</pre>
 <p>The xs where it is 0.</p>
 </div>
 </main>

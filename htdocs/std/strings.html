@@ -62,7 +62,7 @@ strings.parse_int(&#34;42&#34;)        // Some(42)</code></pre>
 <li><a href="#repeat"><code>pub fn repeat(s: string, n: int) -&gt; string</code></a></li>
 <li><a href="#parse_int"><code>pub fn parse_int(s: string) -&gt; int?</code></a></li>
 <li><a href="#parse_int_base"><code>pub fn parse_int_base(s: string, base: int) -&gt; int?</code></a></li>
-<li><a href="#parse_float"><code>pub fn parse_float(s: string) -&gt; f64?</code></a></li>
+<li><a href="#parse_float"><code>pub fn parse_float(s: string) -&gt; float?</code></a></li>
 <li><a href="#parse_f16"><code>pub fn parse_f16(s: string) -&gt; f16?</code></a></li>
 <li><a href="#parse_bf16"><code>pub fn parse_bf16(s: string) -&gt; bf16?</code></a></li>
 <li><a href="#parse_f32"><code>pub fn parse_f32(s: string) -&gt; f32?</code></a></li>
@@ -176,8 +176,8 @@ underscores between digits; base 0 reads a 0x, 0o or 0b prefix and
 is otherwise 10.</p>
 <h3 id="parse_float"><a href="#parse_float">fn parse_float</a></h3>
 <pre>@noblock
-pub fn parse_float(s: string) -&gt; f64?</pre>
-<p>A float in the usual syntax, including exponents, inf and nan; the
+pub fn parse_float(s: string) -&gt; float?</pre>
+<p>A float in the usual syntax, with exponents, inf and nan; the
 whole string must be the number.</p>
 <h3 id="parse_f16"><a href="#parse_f16">fn parse_f16</a></h3>
 <pre>@noalloc @noblock

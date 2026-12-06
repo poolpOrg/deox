@@ -66,18 +66,18 @@ minimize_scalar themselves, one instance whatever the units.</p>
 <ul class="index">
 <li><a href="#nelder_mead"><code>pub fn nelder_mead() -&gt; MinOptions</code></a></li>
 <li><a href="#bfgs"><code>pub fn bfgs() -&gt; MinOptions</code></a></li>
-<li><a href="#minimize"><code>pub fn minimize(f: fn([]f64) -&gt; f64, x0: []f64, opts: MinOptions = nelder_mead()) -&gt; Minimum!</code></a></li>
-<li><a href="#minimize_grad"><code>pub fn minimize_grad(f: fn([]f64) -&gt; f64, grad: fn([]f64, mut []f64), x0: []f64, opts: MinOptions = bfgs()) -&gt; Minimum!</code></a></li>
+<li><a href="#minimize"><code>pub fn minimize(f: fn([]float) -&gt; float, x0: []float, opts: MinOptions = nelder_mead()) -&gt; Minimum!</code></a></li>
+<li><a href="#minimize_grad"><code>pub fn minimize_grad(f: fn([]float) -&gt; float, grad: fn([]float, mut []float), x0: []float, opts: MinOptions = bfgs()) -&gt; Minimum!</code></a></li>
 <li><a href="#hybr"><code>pub fn hybr() -&gt; RootOptions</code></a></li>
 <li><a href="#newton"><code>pub fn newton() -&gt; RootOptions</code></a></li>
-<li><a href="#root"><code>pub fn root(f: fn([]f64, mut []f64), x0: []f64, opts: RootOptions = hybr()) -&gt; Root!</code></a></li>
-<li><a href="#root_jac"><code>pub fn root_jac(f: fn([]f64, mut []f64), jac: fn([]f64, mut []f64), x0: []f64, opts: RootOptions = hybr()) -&gt; Root!</code></a></li>
+<li><a href="#root"><code>pub fn root(f: fn([]float, mut []float), x0: []float, opts: RootOptions = hybr()) -&gt; Root!</code></a></li>
+<li><a href="#root_jac"><code>pub fn root_jac(f: fn([]float, mut []float), jac: fn([]float, mut []float), x0: []float, opts: RootOptions = hybr()) -&gt; Root!</code></a></li>
 <li><a href="#root_scalar_options"><code>pub fn root_scalar_options() -&gt; RootScalarOptions</code></a></li>
-<li><a href="#root_scalar"><code>pub fn root_scalar(f: fn(f64) -&gt; f64, a: f64, b: f64, opts: RootScalarOptions = root_scalar_options()) -&gt; Scalar!</code></a></li>
+<li><a href="#root_scalar"><code>pub fn root_scalar(f: fn(float) -&gt; float, a: float, b: float, opts: RootScalarOptions = root_scalar_options()) -&gt; Scalar!</code></a></li>
 <li><a href="#minimize_scalar_options"><code>pub fn minimize_scalar_options() -&gt; MinScalarOptions</code></a></li>
-<li><a href="#minimize_scalar"><code>pub fn minimize_scalar(f: fn(f64) -&gt; f64, x1: f64, x2: f64, opts: MinScalarOptions = minimize_scalar_options()) -&gt; Scalar!</code></a></li>
-<li><a href="#root_scalar_in"><code>pub fn root_scalar_in[X: unit, Y: unit](f: fn(f64[X]) -&gt; f64[Y], a: f64[X], b: f64[X], xtol: f64[X], rtol: f64 = 4.0 * f64.epsilon) -&gt; ScalarIn[X, Y]!</code></a></li>
-<li><a href="#minimize_scalar_in"><code>pub fn minimize_scalar_in[X: unit, Y: unit](f: fn(f64[X]) -&gt; f64[Y], a: f64[X], b: f64[X], xatol: f64[X]) -&gt; ScalarIn[X, Y]!</code></a></li>
+<li><a href="#minimize_scalar"><code>pub fn minimize_scalar(f: fn(float) -&gt; float, x1: float, x2: float, opts: MinScalarOptions = minimize_scalar_options()) -&gt; Scalar!</code></a></li>
+<li><a href="#root_scalar_in"><code>pub fn root_scalar_in[X: unit, Y: unit](f: fn(float[X]) -&gt; float[Y], a: float[X], b: float[X], xtol: float[X], rtol: float = 4.0 * float.epsilon) -&gt; ScalarIn[X, Y]!</code></a></li>
+<li><a href="#minimize_scalar_in"><code>pub fn minimize_scalar_in[X: unit, Y: unit](f: fn(float[X]) -&gt; float[Y], a: float[X], b: float[X], xatol: float[X]) -&gt; ScalarIn[X, Y]!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -87,8 +87,8 @@ minimize_scalar themselves, one instance whatever the units.</p>
 <li><a href="#Method"><code>pub enum Method { ... }</code></a></li>
 <li><a href="#MinOptions"><code>pub struct MinOptions { ... }</code></a>
 <ul>
-<li><a href="#MinOptions.with_tol"><code>pub fn (o: own MinOptions) with_tol(xatol: f64, fatol: f64) -&gt; MinOptions</code></a></li>
-<li><a href="#MinOptions.with_gtol"><code>pub fn (o: own MinOptions) with_gtol(gtol: f64) -&gt; MinOptions</code></a></li>
+<li><a href="#MinOptions.with_tol"><code>pub fn (o: own MinOptions) with_tol(xatol: float, fatol: float) -&gt; MinOptions</code></a></li>
+<li><a href="#MinOptions.with_gtol"><code>pub fn (o: own MinOptions) with_gtol(gtol: float) -&gt; MinOptions</code></a></li>
 <li><a href="#MinOptions.with_adaptive"><code>pub fn (o: own MinOptions) with_adaptive() -&gt; MinOptions</code></a></li>
 <li><a href="#MinOptions.with_max_iter"><code>pub fn (o: own MinOptions) with_max_iter(n: int) -&gt; MinOptions</code></a></li>
 <li><a href="#MinOptions.with_max_evals"><code>pub fn (o: own MinOptions) with_max_evals(n: int) -&gt; MinOptions</code></a></li>
@@ -98,20 +98,20 @@ minimize_scalar themselves, one instance whatever the units.</p>
 <li><a href="#RootMethod"><code>pub enum RootMethod { ... }</code></a></li>
 <li><a href="#RootOptions"><code>pub struct RootOptions { ... }</code></a>
 <ul>
-<li><a href="#RootOptions.with_xtol"><code>pub fn (o: own RootOptions) with_xtol(xtol: f64) -&gt; RootOptions</code></a></li>
+<li><a href="#RootOptions.with_xtol"><code>pub fn (o: own RootOptions) with_xtol(xtol: float) -&gt; RootOptions</code></a></li>
 <li><a href="#RootOptions.with_max_evals"><code>pub fn (o: own RootOptions) with_max_evals(n: int) -&gt; RootOptions</code></a></li>
 </ul>
 </li>
 <li><a href="#Root"><code>pub struct Root { ... }</code></a></li>
 <li><a href="#RootScalarOptions"><code>pub struct RootScalarOptions { ... }</code></a>
 <ul>
-<li><a href="#RootScalarOptions.with_tol"><code>pub fn (o: own RootScalarOptions) with_tol(xtol: f64, rtol: f64) -&gt; RootScalarOptions</code></a></li>
+<li><a href="#RootScalarOptions.with_tol"><code>pub fn (o: own RootScalarOptions) with_tol(xtol: float, rtol: float) -&gt; RootScalarOptions</code></a></li>
 <li><a href="#RootScalarOptions.with_max_iter"><code>pub fn (o: own RootScalarOptions) with_max_iter(n: int) -&gt; RootScalarOptions</code></a></li>
 </ul>
 </li>
 <li><a href="#MinScalarOptions"><code>pub struct MinScalarOptions { ... }</code></a>
 <ul>
-<li><a href="#MinScalarOptions.with_xatol"><code>pub fn (o: own MinScalarOptions) with_xatol(xatol: f64) -&gt; MinScalarOptions</code></a></li>
+<li><a href="#MinScalarOptions.with_xatol"><code>pub fn (o: own MinScalarOptions) with_xatol(xatol: float) -&gt; MinScalarOptions</code></a></li>
 <li><a href="#MinScalarOptions.with_max_evals"><code>pub fn (o: own MinScalarOptions) with_max_evals(n: int) -&gt; MinScalarOptions</code></a></li>
 </ul>
 </li>
@@ -125,11 +125,11 @@ minimize_scalar themselves, one instance whatever the units.</p>
 <pre>pub fn bfgs() -&gt; <a href="#MinOptions">MinOptions</a></pre>
 <p>BFGS with SciPy&#39;s defaults.</p>
 <h3 id="minimize"><a href="#minimize">fn minimize</a></h3>
-<pre>pub fn minimize(f: fn([]f64) -&gt; f64, x0: []f64, opts: <a href="#MinOptions">MinOptions</a> = nelder_mead()) -&gt; <a href="#Minimum">Minimum</a>!</pre>
+<pre>pub fn minimize(f: fn([]float) -&gt; float, x0: []float, opts: <a href="#MinOptions">MinOptions</a> = nelder_mead()) -&gt; <a href="#Minimum">Minimum</a>!</pre>
 <p>A local minimum of f from x0, by Nelder–Mead or, with <code>bfgs()</code>,
 BFGS on a gradient by forward differences.</p>
 <h3 id="minimize_grad"><a href="#minimize_grad">fn minimize_grad</a></h3>
-<pre>pub fn minimize_grad(f: fn([]f64) -&gt; f64, grad: fn([]f64, mut []f64), x0: []f64, opts: <a href="#MinOptions">MinOptions</a> = bfgs()) -&gt; <a href="#Minimum">Minimum</a>!</pre>
+<pre>pub fn minimize_grad(f: fn([]float) -&gt; float, grad: fn([]float, mut []float), x0: []float, opts: <a href="#MinOptions">MinOptions</a> = bfgs()) -&gt; <a href="#Minimum">Minimum</a>!</pre>
 <p>A local minimum of f from x0 by BFGS, with the gradient of f that
 grad writes into its second argument. Panics on Nelder–Mead options,
 as it takes no gradient.</p>
@@ -140,19 +140,19 @@ as it takes no gradient.</p>
 <pre>pub fn newton() -&gt; <a href="#RootOptions">RootOptions</a></pre>
 <p>Newton&#39;s method with the same tolerance.</p>
 <h3 id="root"><a href="#root">fn root</a></h3>
-<pre>pub fn root(f: fn([]f64, mut []f64), x0: []f64, opts: <a href="#RootOptions">RootOptions</a> = hybr()) -&gt; <a href="#Root">Root</a>!</pre>
+<pre>pub fn root(f: fn([]float, mut []float), x0: []float, opts: <a href="#RootOptions">RootOptions</a> = hybr()) -&gt; <a href="#Root">Root</a>!</pre>
 <p>A root of the n residuals f writes from n unknowns, from x0, by the
 hybrid method or, with <code>newton()</code>, Newton&#39;s, the Jacobian by forward
 differences.</p>
 <h3 id="root_jac"><a href="#root_jac">fn root_jac</a></h3>
-<pre>pub fn root_jac(f: fn([]f64, mut []f64), jac: fn([]f64, mut []f64), x0: []f64, opts: <a href="#RootOptions">RootOptions</a> = hybr()) -&gt; <a href="#Root">Root</a>!</pre>
+<pre>pub fn root_jac(f: fn([]float, mut []float), jac: fn([]float, mut []float), x0: []float, opts: <a href="#RootOptions">RootOptions</a> = hybr()) -&gt; <a href="#Root">Root</a>!</pre>
 <p><code>root</code> with the Jacobian jac writes, n × n row by row: row i the
 derivatives of residual i, as std/ode&#39;s solve_jac takes it.</p>
 <h3 id="root_scalar_options"><a href="#root_scalar_options">fn root_scalar_options</a></h3>
 <pre>pub fn root_scalar_options() -&gt; <a href="#RootScalarOptions">RootScalarOptions</a></pre>
 <p>SciPy&#39;s brentq defaults.</p>
 <h3 id="root_scalar"><a href="#root_scalar">fn root_scalar</a></h3>
-<pre>pub fn root_scalar(f: fn(f64) -&gt; f64, a: f64, b: f64, opts: <a href="#RootScalarOptions">RootScalarOptions</a> = root_scalar_options()) -&gt; <a href="#Scalar">Scalar</a>!</pre>
+<pre>pub fn root_scalar(f: fn(float) -&gt; float, a: float, b: float, opts: <a href="#RootScalarOptions">RootScalarOptions</a> = root_scalar_options()) -&gt; <a href="#Scalar">Scalar</a>!</pre>
 <p>A root of f in [a, b], where f(a) and f(b) have opposite signs, by
 Brent&#39;s method, as SciPy&#39;s brentq: inverse quadratic interpolation
 or the secant where it is safe, bisection where not. Panics on an
@@ -161,37 +161,37 @@ or the secant where it is safe, bisection where not. Panics on an
 <pre>pub fn minimize_scalar_options() -&gt; <a href="#MinScalarOptions">MinScalarOptions</a></pre>
 <p>SciPy&#39;s bounded defaults.</p>
 <h3 id="minimize_scalar"><a href="#minimize_scalar">fn minimize_scalar</a></h3>
-<pre>pub fn minimize_scalar(f: fn(f64) -&gt; f64, x1: f64, x2: f64, opts: <a href="#MinScalarOptions">MinScalarOptions</a> = minimize_scalar_options()) -&gt; <a href="#Scalar">Scalar</a>!</pre>
+<pre>pub fn minimize_scalar(f: fn(float) -&gt; float, x1: float, x2: float, opts: <a href="#MinScalarOptions">MinScalarOptions</a> = minimize_scalar_options()) -&gt; <a href="#Scalar">Scalar</a>!</pre>
 <p>A local minimum of f on [a, b] by Brent&#39;s method, golden sections
 with parabolic steps, as SciPy&#39;s minimize_scalar with the bounded
 method (fminbound). Its iterations are its evaluations, as SciPy
 counts them. Panics on bounds not finite or a &gt; b.</p>
 <h3 id="root_scalar_in"><a href="#root_scalar_in">fn root_scalar_in</a></h3>
-<pre>pub fn root_scalar_in[X: unit, Y: unit](f: fn(f64[X]) -&gt; f64[Y], a: f64[X], b: f64[X], xtol: f64[X], rtol: f64 = 4.0 * f64.epsilon) -&gt; <a href="#ScalarIn">ScalarIn</a>[X, Y]!</pre>
+<pre>pub fn root_scalar_in[X: unit, Y: unit](f: fn(float[X]) -&gt; float[Y], a: float[X], b: float[X], xtol: float[X], rtol: float = 4.0 * float.epsilon) -&gt; <a href="#ScalarIn">ScalarIn</a>[X, Y]!</pre>
 <p><code>root_scalar</code> over units: a root of f in [a, b], the tolerance
 <code>xtol</code> in x&#39;s unit and <code>rtol</code> a plain number. An <code>Error</code>&#39;s numbers
 are plain, as std/ode&#39;s errors carry times.</p>
 <h3 id="minimize_scalar_in"><a href="#minimize_scalar_in">fn minimize_scalar_in</a></h3>
-<pre>pub fn minimize_scalar_in[X: unit, Y: unit](f: fn(f64[X]) -&gt; f64[Y], a: f64[X], b: f64[X], xatol: f64[X]) -&gt; <a href="#ScalarIn">ScalarIn</a>[X, Y]!</pre>
+<pre>pub fn minimize_scalar_in[X: unit, Y: unit](f: fn(float[X]) -&gt; float[Y], a: float[X], b: float[X], xatol: float[X]) -&gt; <a href="#ScalarIn">ScalarIn</a>[X, Y]!</pre>
 <p><code>minimize_scalar</code> over units: a minimum of f on [a, b], the
 tolerance <code>xatol</code> in x&#39;s unit.</p>
 <h2>Types</h2>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {
     /// f(a) and f(b) have the same sign, so [a, b] brackets no root.
-    NoBracket(fa: f64, fb: f64)
+    NoBracket(fa: float, fb: float)
     /// The limit of iterations or evaluations was reached; x is the
     /// last point, or the best.
-    NotConverged(evals: int, x: <a href="prelude.html#List">List</a>[f64])
+    NotConverged(evals: int, x: <a href="prelude.html#List">List</a>[float])
     /// The method stopped making progress before the tolerance, after
     /// this many evaluations: the line search found no step, or the
     /// hybrid method&#39;s steps no longer reduce the residuals. x is the
     /// last point.
-    NoProgress(evals: int, x: <a href="prelude.html#List">List</a>[f64])
+    NoProgress(evals: int, x: <a href="prelude.html#List">List</a>[float])
     /// Newton&#39;s linear system was singular at this iteration.
     Singular(iteration: int)
     /// f was NaN or infinite at x.
-    NotFinite(x: <a href="prelude.html#List">List</a>[f64])
+    NotFinite(x: <a href="prelude.html#List">List</a>[float])
 }</pre>
 <p>Why there is no root or minimum.</p>
 <h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
@@ -202,9 +202,9 @@ tolerance <code>xatol</code> in x&#39;s unit.</p>
 <h3 id="Scalar"><a href="#Scalar">struct Scalar</a></h3>
 <pre>pub struct Scalar {
     /// The point.
-    pub x: f64
+    pub x: float
     /// f at it.
-    pub f: f64
+    pub f: float
     /// The iterations taken.
     pub iterations: int
     /// The evaluations of f.
@@ -226,14 +226,14 @@ tolerance <code>xatol</code> in x&#39;s unit.</p>
     /// The method.
     pub method: <a href="#Method">Method</a>
     /// Nelder–Mead: the simplex&#39;s spread in x, 1e-4 by default.
-    pub xatol: f64
+    pub xatol: float
     /// Nelder–Mead: its spread in f, 1e-4 by default.
-    pub fatol: f64
+    pub fatol: float
     /// Nelder–Mead: coefficients adapted to the dimension, Gao and
     /// Han&#39;s, for many variables. Off by default.
     pub adaptive: bool
     /// BFGS: the gradient&#39;s largest component to stop at, 1e-5.
-    pub gtol: f64
+    pub gtol: float
     /// The most iterations; 0, the default, is 200 n.
     pub max_iter: int
     /// Nelder–Mead: the most evaluations; 0, the default, is 200 n.
@@ -242,12 +242,12 @@ tolerance <code>xatol</code> in x&#39;s unit.</p>
 <p>How <code>minimize</code> stops.</p>
 <h4 id="MinOptions.with_tol"><a href="#MinOptions.with_tol">fn (MinOptions) with_tol</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#MinOptions">MinOptions</a>) with_tol(xatol: f64, fatol: f64) -&gt; <a href="#MinOptions">MinOptions</a></pre>
+<pre>pub fn (o: own <a href="#MinOptions">MinOptions</a>) with_tol(xatol: float, fatol: float) -&gt; <a href="#MinOptions">MinOptions</a></pre>
 <p>The options with these tolerances on the simplex.</p>
 </div>
 <h4 id="MinOptions.with_gtol"><a href="#MinOptions.with_gtol">fn (MinOptions) with_gtol</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#MinOptions">MinOptions</a>) with_gtol(gtol: f64) -&gt; <a href="#MinOptions">MinOptions</a></pre>
+<pre>pub fn (o: own <a href="#MinOptions">MinOptions</a>) with_gtol(gtol: float) -&gt; <a href="#MinOptions">MinOptions</a></pre>
 <p>The options with this tolerance on the gradient.</p>
 </div>
 <h4 id="MinOptions.with_adaptive"><a href="#MinOptions.with_adaptive">fn (MinOptions) with_adaptive</a></h4>
@@ -268,9 +268,9 @@ tolerance <code>xatol</code> in x&#39;s unit.</p>
 <h3 id="Minimum"><a href="#Minimum">struct Minimum</a></h3>
 <pre>pub struct Minimum {
     /// The point.
-    pub x: <a href="prelude.html#List">List</a>[f64]
+    pub x: <a href="prelude.html#List">List</a>[float]
     /// f at it.
-    pub f: f64
+    pub f: float
     /// The iterations taken.
     pub iterations: int
     /// The evaluations of f, those of the differences included.
@@ -298,18 +298,18 @@ tolerance <code>xatol</code> in x&#39;s unit.</p>
     /// The method.
     pub method: <a href="#RootMethod">RootMethod</a>
     /// The relative tolerance on x, 1.49012e-8 by default, as SciPy&#39;s.
-    pub xtol: f64
+    pub xtol: float
     /// The most evaluations of f; 0, the default, is SciPy&#39;s 200 (n + 1)
     /// by differences and 100 (n + 1) with a Jacobian, and for Newton
     /// 100 iterations.
     pub max_evals: int
     /// Hybr: the first step bound, factor times the scaled x, 100.
-    pub factor: f64
+    pub factor: float
 }</pre>
 <p>How <code>root</code> stops.</p>
 <h4 id="RootOptions.with_xtol"><a href="#RootOptions.with_xtol">fn (RootOptions) with_xtol</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#RootOptions">RootOptions</a>) with_xtol(xtol: f64) -&gt; <a href="#RootOptions">RootOptions</a></pre>
+<pre>pub fn (o: own <a href="#RootOptions">RootOptions</a>) with_xtol(xtol: float) -&gt; <a href="#RootOptions">RootOptions</a></pre>
 <p>The options with this tolerance.</p>
 </div>
 <h4 id="RootOptions.with_max_evals"><a href="#RootOptions.with_max_evals">fn (RootOptions) with_max_evals</a></h4>
@@ -320,9 +320,9 @@ tolerance <code>xatol</code> in x&#39;s unit.</p>
 <h3 id="Root"><a href="#Root">struct Root</a></h3>
 <pre>pub struct Root {
     /// The point.
-    pub x: <a href="prelude.html#List">List</a>[f64]
+    pub x: <a href="prelude.html#List">List</a>[float]
     /// The residuals at it.
-    pub f: <a href="prelude.html#List">List</a>[f64]
+    pub f: <a href="prelude.html#List">List</a>[float]
     /// The steps taken that were accepted.
     pub iterations: int
     /// The evaluations of f, those of the differences included.
@@ -334,9 +334,9 @@ tolerance <code>xatol</code> in x&#39;s unit.</p>
 <h3 id="RootScalarOptions"><a href="#RootScalarOptions">struct RootScalarOptions</a></h3>
 <pre>pub struct RootScalarOptions {
     /// The absolute tolerance, 2e-12 by default, as SciPy&#39;s brentq.
-    pub xtol: f64
+    pub xtol: float
     /// The relative tolerance, 4 ε by default, and at least that.
-    pub rtol: f64
+    pub rtol: float
     /// The most iterations, 100 by default.
     pub max_iter: int
 }</pre>
@@ -344,7 +344,7 @@ tolerance <code>xatol</code> in x&#39;s unit.</p>
 or after <code>max_iter</code> iterations.</p>
 <h4 id="RootScalarOptions.with_tol"><a href="#RootScalarOptions.with_tol">fn (RootScalarOptions) with_tol</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#RootScalarOptions">RootScalarOptions</a>) with_tol(xtol: f64, rtol: f64) -&gt; <a href="#RootScalarOptions">RootScalarOptions</a></pre>
+<pre>pub fn (o: own <a href="#RootScalarOptions">RootScalarOptions</a>) with_tol(xtol: float, rtol: float) -&gt; <a href="#RootScalarOptions">RootScalarOptions</a></pre>
 <p>The options with these tolerances.</p>
 </div>
 <h4 id="RootScalarOptions.with_max_iter"><a href="#RootScalarOptions.with_max_iter">fn (RootScalarOptions) with_max_iter</a></h4>
@@ -355,7 +355,7 @@ or after <code>max_iter</code> iterations.</p>
 <h3 id="MinScalarOptions"><a href="#MinScalarOptions">struct MinScalarOptions</a></h3>
 <pre>pub struct MinScalarOptions {
     /// The absolute tolerance on x, 1e-5 by default, as SciPy&#39;s.
-    pub xatol: f64
+    pub xatol: float
     /// The most evaluations of f, 500 by default.
     pub max_evals: int
 }</pre>
@@ -363,7 +363,7 @@ or after <code>max_iter</code> iterations.</p>
 within about <code>xatol</code>, or after <code>max_evals</code> evaluations.</p>
 <h4 id="MinScalarOptions.with_xatol"><a href="#MinScalarOptions.with_xatol">fn (MinScalarOptions) with_xatol</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#MinScalarOptions">MinScalarOptions</a>) with_xatol(xatol: f64) -&gt; <a href="#MinScalarOptions">MinScalarOptions</a></pre>
+<pre>pub fn (o: own <a href="#MinScalarOptions">MinScalarOptions</a>) with_xatol(xatol: float) -&gt; <a href="#MinScalarOptions">MinScalarOptions</a></pre>
 <p>The options with this tolerance.</p>
 </div>
 <h4 id="MinScalarOptions.with_max_evals"><a href="#MinScalarOptions.with_max_evals">fn (MinScalarOptions) with_max_evals</a></h4>
@@ -374,9 +374,9 @@ within about <code>xatol</code>, or after <code>max_evals</code> evaluations.</p
 <h3 id="ScalarIn"><a href="#ScalarIn">struct ScalarIn</a></h3>
 <pre>pub struct ScalarIn[X: unit, Y: unit] {
     /// The point.
-    pub x: f64[X]
+    pub x: float[X]
     /// f at it.
-    pub f: f64[Y]
+    pub f: float[Y]
     /// The iterations taken.
     pub iterations: int
     /// The evaluations of f.

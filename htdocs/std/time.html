@@ -101,10 +101,10 @@ Unix time, as everywhere else in this package.</p>
 <li><a href="#Duration"><code>pub type Duration = int</code></a>
 <ul>
 <li><a href="#Duration.nanos"><code>pub fn (d: Duration) nanos() -&gt; int</code></a></li>
-<li><a href="#Duration.minutes"><code>pub fn (d: Duration) minutes() -&gt; f64</code></a></li>
-<li><a href="#Duration.hours"><code>pub fn (d: Duration) hours() -&gt; f64</code></a></li>
+<li><a href="#Duration.minutes"><code>pub fn (d: Duration) minutes() -&gt; float</code></a></li>
+<li><a href="#Duration.hours"><code>pub fn (d: Duration) hours() -&gt; float</code></a></li>
 <li><a href="#Duration.millis"><code>pub fn (d: Duration) millis() -&gt; int</code></a></li>
-<li><a href="#Duration.seconds"><code>pub fn (d: Duration) seconds() -&gt; f64</code></a></li>
+<li><a href="#Duration.seconds"><code>pub fn (d: Duration) seconds() -&gt; float</code></a></li>
 <li><a href="#Duration.format"><code>pub fn (d: Duration) format() -&gt; string</code></a></li>
 </ul>
 </li>
@@ -363,12 +363,12 @@ milliseconds cannot be passed where a Duration is wanted.</p>
 </div>
 <h4 id="Duration.minutes"><a href="#Duration.minutes">fn (Duration) minutes</a></h4>
 <div class="method">
-<pre>pub fn (d: <a href="#Duration">Duration</a>) minutes() -&gt; f64</pre>
+<pre>pub fn (d: <a href="#Duration">Duration</a>) minutes() -&gt; float</pre>
 <p>The duration in minutes, with its fraction: 1.5 for 90 seconds.</p>
 </div>
 <h4 id="Duration.hours"><a href="#Duration.hours">fn (Duration) hours</a></h4>
 <div class="method">
-<pre>pub fn (d: <a href="#Duration">Duration</a>) hours() -&gt; f64</pre>
+<pre>pub fn (d: <a href="#Duration">Duration</a>) hours() -&gt; float</pre>
 <p>The duration in hours, with its fraction.</p>
 </div>
 <h4 id="Duration.millis"><a href="#Duration.millis">fn (Duration) millis</a></h4>
@@ -378,7 +378,7 @@ milliseconds cannot be passed where a Duration is wanted.</p>
 </div>
 <h4 id="Duration.seconds"><a href="#Duration.seconds">fn (Duration) seconds</a></h4>
 <div class="method">
-<pre>pub fn (d: <a href="#Duration">Duration</a>) seconds() -&gt; f64</pre>
+<pre>pub fn (d: <a href="#Duration">Duration</a>) seconds() -&gt; float</pre>
 <p>The duration in seconds, with its fraction: 1.5 for 1500ms.</p>
 </div>
 <h4 id="Duration.format"><a href="#Duration.format">fn (Duration) format</a></h4>

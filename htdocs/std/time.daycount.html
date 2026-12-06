@@ -64,7 +64,7 @@ the program names.</p>
 <li><a href="#Fraction.numerator"><code>pub fn (f: Fraction) numerator() -&gt; int</code></a></li>
 <li><a href="#Fraction.denominator"><code>pub fn (f: Fraction) denominator() -&gt; int</code></a></li>
 <li><a href="#Fraction.add"><code>pub fn (f: Fraction) add(g: Fraction) -&gt; Fraction</code></a></li>
-<li><a href="#Fraction.to_f64"><code>pub fn (f: Fraction) to_f64() -&gt; f64</code></a></li>
+<li><a href="#Fraction.to_f64"><code>pub fn (f: Fraction) to_f64() -&gt; float</code></a></li>
 <li><a href="#Fraction.of"><code>pub fn (f: Fraction) of(amount: decimal.Decimal, scale: u32, mode: decimal.Rounding) -&gt; Result[decimal.Decimal, decimal.Error]</code></a></li>
 <li><a href="#Fraction.format"><code>pub fn (f: Fraction) format() -&gt; string</code></a></li>
 </ul>
@@ -165,7 +165,7 @@ over two periods.</p>
 </div>
 <h4 id="Fraction.to_f64"><a href="#Fraction.to_f64">fn (Fraction) to_f64</a></h4>
 <div class="method">
-<pre>pub fn (f: <a href="#Fraction">Fraction</a>) to_f64() -&gt; f64</pre>
+<pre>pub fn (f: <a href="#Fraction">Fraction</a>) to_f64() -&gt; float</pre>
 <p>The fraction as a float, for a rate quoted as one; of keeps money
 exact.</p>
 </div>

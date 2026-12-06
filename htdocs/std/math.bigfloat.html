@@ -104,8 +104,8 @@ is found by Ziv&#39;s strategy over bounds of the power of ten.</p>
 <li><a href="#Float.from_bigint_round"><code>pub fn Float[P].from_bigint_round(n: bigint.Int, mode: Rounding) -&gt; (Float[P], int)</code></a></li>
 <li><a href="#Float.from_rational"><code>pub fn Float[P].from_rational(r: rational.Rational) -&gt; Float[P]</code></a></li>
 <li><a href="#Float.from_rational_round"><code>pub fn Float[P].from_rational_round(r: rational.Rational, mode: Rounding) -&gt; (Float[P], int)</code></a></li>
-<li><a href="#Float.from_f64"><code>pub fn Float[P].from_f64(x: f64) -&gt; Float[P]</code></a></li>
-<li><a href="#Float.from_f64_round"><code>pub fn Float[P].from_f64_round(x: f64, mode: Rounding) -&gt; (Float[P], int)</code></a></li>
+<li><a href="#Float.from_f64"><code>pub fn Float[P].from_f64(x: float) -&gt; Float[P]</code></a></li>
+<li><a href="#Float.from_f64_round"><code>pub fn Float[P].from_f64_round(x: float, mode: Rounding) -&gt; (Float[P], int)</code></a></li>
 <li><a href="#Float.from_literal"><code>pub fn Float[P].from_literal(lit: literal.Rational) -&gt; Float[P]!</code></a></li>
 <li><a href="#Float.bits"><code>pub fn (x: Float[P]) bits() -&gt; int</code></a></li>
 <li><a href="#Float.exponent"><code>pub fn (x: Float[P]) exponent() -&gt; i64</code></a></li>
@@ -138,8 +138,8 @@ is found by Ziv&#39;s strategy over bounds of the power of ten.</p>
 <li><a href="#Float.compare"><code>pub fn (x: Float[P]) compare(y: Float[P]) -&gt; int</code></a></li>
 <li><a href="#Float.total_compare"><code>pub fn (x: Float[P]) total_compare(y: Float[P]) -&gt; int</code></a></li>
 <li><a href="#Float.hash"><code>pub fn (x: Float[P]) hash() -&gt; u64</code></a></li>
-<li><a href="#Float.to_f64"><code>pub fn (x: Float[P]) to_f64() -&gt; f64</code></a></li>
-<li><a href="#Float.to_f64_round"><code>pub fn (x: Float[P]) to_f64_round(mode: Rounding) -&gt; (f64, int)</code></a></li>
+<li><a href="#Float.to_f64"><code>pub fn (x: Float[P]) to_f64() -&gt; float</code></a></li>
+<li><a href="#Float.to_f64_round"><code>pub fn (x: Float[P]) to_f64_round(mode: Rounding) -&gt; (float, int)</code></a></li>
 <li><a href="#Float.to_bigint"><code>pub fn (x: Float[P]) to_bigint(mode: Rounding) -&gt; bigint.Int?</code></a></li>
 <li><a href="#Float.to_rational"><code>pub fn (x: Float[P]) to_rational() -&gt; rational.Rational!</code></a></li>
 <li><a href="#Float.exp"><code>pub fn (x: Float[P]) exp() -&gt; Float[P]</code></a></li>
@@ -259,13 +259,13 @@ names and meanings are decimal.Rounding&#39;s.</p>
 </div>
 <h4 id="Float.from_f64"><a href="#Float.from_f64">fn Float.from_f64</a></h4>
 <div class="method">
-<pre>pub fn <a href="#Float">Float</a>[P].from_f64(x: f64) -&gt; <a href="#Float">Float</a>[P]</pre>
+<pre>pub fn <a href="#Float">Float</a>[P].from_f64(x: float) -&gt; <a href="#Float">Float</a>[P]</pre>
 <p>The double x, exact when P is 53 or more: NaN, the infinities and
 -0 included.</p>
 </div>
 <h4 id="Float.from_f64_round"><a href="#Float.from_f64_round">fn Float.from_f64_round</a></h4>
 <div class="method">
-<pre>pub fn <a href="#Float">Float</a>[P].from_f64_round(x: f64, mode: <a href="#Rounding">Rounding</a>) -&gt; (<a href="#Float">Float</a>[P], int)</pre>
+<pre>pub fn <a href="#Float">Float</a>[P].from_f64_round(x: float, mode: <a href="#Rounding">Rounding</a>) -&gt; (<a href="#Float">Float</a>[P], int)</pre>
 <p>x rounded in mode, and the ternary value.</p>
 </div>
 <h4 id="Float.from_literal"><a href="#Float.from_literal">fn Float.from_literal</a></h4>
@@ -439,13 +439,13 @@ comparing one panics; total_compare orders it.</p>
 </div>
 <h4 id="Float.to_f64"><a href="#Float.to_f64">fn (Float) to_f64</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Float">Float</a>[P]) to_f64() -&gt; f64</pre>
+<pre>pub fn (x: <a href="#Float">Float</a>[P]) to_f64() -&gt; float</pre>
 <p>The double nearest x, ties to even, a subnormal rounded once at its
 own precision; an infinity beyond the largest double.</p>
 </div>
 <h4 id="Float.to_f64_round"><a href="#Float.to_f64_round">fn (Float) to_f64_round</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Float">Float</a>[P]) to_f64_round(mode: <a href="#Rounding">Rounding</a>) -&gt; (f64, int)</pre>
+<pre>pub fn (x: <a href="#Float">Float</a>[P]) to_f64_round(mode: <a href="#Rounding">Rounding</a>) -&gt; (float, int)</pre>
 <p>x rounded to a double in mode, and the ternary value.</p>
 </div>
 <h4 id="Float.to_bigint"><a href="#Float.to_bigint">fn (Float) to_bigint</a></h4>

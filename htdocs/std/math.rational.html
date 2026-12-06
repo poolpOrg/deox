@@ -71,7 +71,7 @@ all of theirs together.</p>
 <li><a href="#from_int"><code>pub fn from_int(n: int) -&gt; Rational</code></a></li>
 <li><a href="#from_bigint"><code>pub fn from_bigint(n: bigint.Int) -&gt; Rational</code></a></li>
 <li><a href="#from_ratio"><code>pub fn from_ratio(num: bigint.Int, den: bigint.Int) -&gt; Rational?</code></a></li>
-<li><a href="#from_f64"><code>pub fn from_f64(x: f64) -&gt; Rational?</code></a></li>
+<li><a href="#from_f64"><code>pub fn from_f64(x: float) -&gt; Rational?</code></a></li>
 <li><a href="#parse"><code>pub fn parse(s: string) -&gt; Rational!</code></a></li>
 <li><a href="#Rational"><code>pub struct Rational { ... }</code></a>
 <ul>
@@ -100,7 +100,7 @@ all of theirs together.</p>
 <li><a href="#Rational.ceil"><code>pub fn (r: Rational) ceil() -&gt; bigint.Int</code></a></li>
 <li><a href="#Rational.trunc"><code>pub fn (r: Rational) trunc() -&gt; bigint.Int</code></a></li>
 <li><a href="#Rational.round"><code>pub fn (r: Rational) round() -&gt; bigint.Int</code></a></li>
-<li><a href="#Rational.to_f64"><code>pub fn (r: Rational) to_f64() -&gt; f64</code></a></li>
+<li><a href="#Rational.to_f64"><code>pub fn (r: Rational) to_f64() -&gt; float</code></a></li>
 <li><a href="#Rational.limit_denominator"><code>pub fn (r: Rational) limit_denominator(max: bigint.Int) -&gt; Rational</code></a></li>
 </ul>
 </li>
@@ -132,7 +132,7 @@ that a short text cannot ask for a number of any size.</p>
 <pre>pub fn from_ratio(num: <a href="math.bigint.html#Int">bigint.Int</a>, den: <a href="math.bigint.html#Int">bigint.Int</a>) -&gt; <a href="#Rational">Rational</a>?</pre>
 <p>num / den in lowest terms; None when den is zero.</p>
 <h3 id="from_f64"><a href="#from_f64">fn from_f64</a></h3>
-<pre>pub fn from_f64(x: f64) -&gt; <a href="#Rational">Rational</a>?</pre>
+<pre>pub fn from_f64(x: float) -&gt; <a href="#Rational">Rational</a>?</pre>
 <p>The exact value of the double x, as Python&#39;s Fraction(x): 0.1 is
 3602879701896397/36028797018963968. None for a NaN or an infinity.</p>
 <h3 id="parse"><a href="#parse">fn parse</a></h3>
@@ -279,7 +279,7 @@ round(): 5/2 is 2, 7/2 is 4, -5/2 is -2.</p>
 </div>
 <h4 id="Rational.to_f64"><a href="#Rational.to_f64">fn (Rational) to_f64</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Rational">Rational</a>) to_f64() -&gt; f64</pre>
+<pre>pub fn (r: <a href="#Rational">Rational</a>) to_f64() -&gt; float</pre>
 <p>The double nearest r, ties to even, as Python&#39;s float(r); an
 infinity beyond the largest double, a zero below the smallest.</p>
 </div>

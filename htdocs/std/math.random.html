@@ -60,11 +60,11 @@ generator, <code>uuid</code> and <code>entropy_bytes</code>, do the same.</p>
 <li><a href="#Rng.next"><code>pub fn (r: mut Rng) next() -&gt; u64</code></a></li>
 <li><a href="#Rng.below"><code>pub fn (r: mut Rng) below(n: int) -&gt; int</code></a></li>
 <li><a href="#Rng.between"><code>pub fn (r: mut Rng) between(lo: int, hi: int) -&gt; int</code></a></li>
-<li><a href="#Rng.float"><code>pub fn (r: mut Rng) float() -&gt; f64</code></a></li>
-<li><a href="#Rng.chance"><code>pub fn (r: mut Rng) chance(p: f64) -&gt; bool</code></a></li>
+<li><a href="#Rng.float"><code>pub fn (r: mut Rng) float() -&gt; float</code></a></li>
+<li><a href="#Rng.chance"><code>pub fn (r: mut Rng) chance(p: float) -&gt; bool</code></a></li>
 <li><a href="#Rng.shuffle"><code>pub fn (r: mut Rng) shuffle[T](xs: mut List[T])</code></a></li>
 <li><a href="#Rng.pick"><code>pub fn (r: mut Rng) pick[T](xs: List[T]) -&gt; borrow T? from xs</code></a></li>
-<li><a href="#Rng.gaussian"><code>pub fn (r: mut Rng) gaussian() -&gt; f64</code></a></li>
+<li><a href="#Rng.gaussian"><code>pub fn (r: mut Rng) gaussian() -&gt; float</code></a></li>
 <li><a href="#Rng.bytes"><code>pub fn (r: mut Rng) bytes(n: int) -&gt; bytes</code></a></li>
 <li><a href="#Rng.uuid"><code>pub fn (r: mut Rng) uuid() -&gt; string</code></a></li>
 </ul>
@@ -114,12 +114,12 @@ pub struct Rng {
 </div>
 <h4 id="Rng.float"><a href="#Rng.float">fn (Rng) float</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#Rng">Rng</a>) float() -&gt; f64</pre>
+<pre>pub fn (r: mut <a href="#Rng">Rng</a>) float() -&gt; float</pre>
 <p>A number in [0, 1).</p>
 </div>
 <h4 id="Rng.chance"><a href="#Rng.chance">fn (Rng) chance</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#Rng">Rng</a>) chance(p: f64) -&gt; bool</pre>
+<pre>pub fn (r: mut <a href="#Rng">Rng</a>) chance(p: float) -&gt; bool</pre>
 <p>True with probability p.</p>
 </div>
 <h4 id="Rng.shuffle"><a href="#Rng.shuffle">fn (Rng) shuffle</a></h4>
@@ -134,7 +134,7 @@ pub struct Rng {
 </div>
 <h4 id="Rng.gaussian"><a href="#Rng.gaussian">fn (Rng) gaussian</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#Rng">Rng</a>) gaussian() -&gt; f64</pre>
+<pre>pub fn (r: mut <a href="#Rng">Rng</a>) gaussian() -&gt; float</pre>
 <p>A normally distributed number with mean 0 and deviation 1.</p>
 </div>
 <h4 id="Rng.bytes"><a href="#Rng.bytes">fn (Rng) bytes</a></h4>

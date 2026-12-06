@@ -95,7 +95,7 @@ Products of two limbs are formed in 128 bits.</p>
 <li><a href="#from_u32"><code>pub fn from_u32(x: u32) -&gt; Int</code></a></li>
 <li><a href="#from_u16"><code>pub fn from_u16(x: u16) -&gt; Int</code></a></li>
 <li><a href="#from_u8"><code>pub fn from_u8(x: u8) -&gt; Int</code></a></li>
-<li><a href="#from_f64"><code>pub fn from_f64(x: f64) -&gt; Int?</code></a></li>
+<li><a href="#from_f64"><code>pub fn from_f64(x: float) -&gt; Int?</code></a></li>
 <li><a href="#parse_base"><code>pub fn parse_base(s: string, base: int) -&gt; Int!</code></a></li>
 <li><a href="#parse"><code>pub fn parse(s: string) -&gt; Int!</code></a></li>
 <li><a href="#parse_hex"><code>pub fn parse_hex(s: string) -&gt; Int!</code></a></li>
@@ -127,7 +127,7 @@ Products of two limbs are formed in 128 bits.</p>
 <li><a href="#Int.to_u32"><code>pub fn (x: Int) to_u32() -&gt; u32!</code></a></li>
 <li><a href="#Int.to_u16"><code>pub fn (x: Int) to_u16() -&gt; u16!</code></a></li>
 <li><a href="#Int.to_u8"><code>pub fn (x: Int) to_u8() -&gt; u8!</code></a></li>
-<li><a href="#Int.to_f64"><code>pub fn (x: Int) to_f64() -&gt; f64</code></a></li>
+<li><a href="#Int.to_f64"><code>pub fn (x: Int) to_f64() -&gt; float</code></a></li>
 <li><a href="#Int.sign"><code>pub fn (x: Int) sign() -&gt; int</code></a></li>
 <li><a href="#Int.is_zero"><code>pub fn (x: Int) is_zero() -&gt; bool</code></a></li>
 <li><a href="#Int.is_negative"><code>pub fn (x: Int) is_negative() -&gt; bool</code></a></li>
@@ -225,7 +225,7 @@ Products of two limbs are formed in 128 bits.</p>
 <pre>pub fn from_u8(x: u8) -&gt; <a href="#Int">Int</a></pre>
 <p>The Int of a u8.</p>
 <h3 id="from_f64"><a href="#from_f64">fn from_f64</a></h3>
-<pre>pub fn from_f64(x: f64) -&gt; <a href="#Int">Int</a>?</pre>
+<pre>pub fn from_f64(x: float) -&gt; <a href="#Int">Int</a>?</pre>
 <p>The integer part of x, towards zero; None for a NaN or an infinity.</p>
 <h3 id="parse_base"><a href="#parse_base">fn parse_base</a></h3>
 <pre>pub fn parse_base(s: string, base: int) -&gt; <a href="#Int">Int</a>!</pre>
@@ -379,7 +379,7 @@ large for an int.</p>
 </div>
 <h4 id="Int.to_f64"><a href="#Int.to_f64">fn (Int) to_f64</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) to_f64() -&gt; f64</pre>
+<pre>pub fn (x: <a href="#Int">Int</a>) to_f64() -&gt; float</pre>
 <p>The f64 nearest to x, ties to even; an infinity when x is beyond
 the largest float. Lossy above 2^53.</p>
 </div>

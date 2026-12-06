@@ -127,9 +127,9 @@ SymPy&#39;s latex, each following SymPy 1.14&#39;s printer.</p>
 <li><a href="#subs"><code>pub fn subs(e: Expr, m: Map[string, Expr]) -&gt; Expr</code></a></li>
 <li><a href="#subs1"><code>pub fn subs1(e: Expr, x: Expr, v: Expr) -&gt; Expr</code></a></li>
 <li><a href="#eval_exact"><code>pub fn eval_exact(e: Expr) -&gt; rational.Rational?</code></a></li>
-<li><a href="#eval_f64"><code>pub fn eval_f64(e: Expr, env: Map[string, f64]) -&gt; f64!</code></a></li>
-<li><a href="#eval_c64"><code>pub fn eval_c64(e: Expr, env: Map[string, complex.Complex[f64]]) -&gt; complex.Complex[f64]!</code></a></li>
-<li><a href="#lambdify"><code>pub fn lambdify(e: Expr, vars: []string) -&gt; fn([]f64) -&gt; f64</code></a></li>
+<li><a href="#eval_f64"><code>pub fn eval_f64(e: Expr, env: Map[string, float]) -&gt; float!</code></a></li>
+<li><a href="#eval_c64"><code>pub fn eval_c64(e: Expr, env: Map[string, complex.Complex[float]]) -&gt; complex.Complex[float]!</code></a></li>
+<li><a href="#lambdify"><code>pub fn lambdify(e: Expr, vars: []string) -&gt; fn([]float) -&gt; float</code></a></li>
 <li><a href="#expand"><code>pub fn expand(e: Expr) -&gt; Expr</code></a></li>
 <li><a href="#cancel"><code>pub fn cancel(e: Expr) -&gt; Expr</code></a></li>
 <li><a href="#together"><code>pub fn together(e: Expr) -&gt; Expr</code></a></li>
@@ -281,20 +281,20 @@ None for one with a symbol, a function or an irrational power. The
 canonical form evaluates every rational expression, so that is a
 number node.</p>
 <h3 id="eval_f64"><a href="#eval_f64">fn eval_f64</a></h3>
-<pre>pub fn eval_f64(e: <a href="#Expr">Expr</a>, env: <a href="prelude.html#Map">Map</a>[string, f64]) -&gt; f64!</pre>
+<pre>pub fn eval_f64(e: <a href="#Expr">Expr</a>, env: <a href="prelude.html#Map">Map</a>[string, float]) -&gt; float!</pre>
 <p>The value of e in f64, each symbol&#39;s value from env: the terms of a
 sum added and the factors of a product multiplied in order, the
 functions by std/math. A symbol env has no value for, and i, which
 needs eval_c64, are errors; a real power or function of a value
 outside its domain is NaN.</p>
 <h3 id="eval_c64"><a href="#eval_c64">fn eval_c64</a></h3>
-<pre>pub fn eval_c64(e: <a href="#Expr">Expr</a>, env: <a href="prelude.html#Map">Map</a>[string, <a href="math.complex.html#Complex">complex.Complex</a>[f64]]) -&gt; <a href="math.complex.html#Complex">complex.Complex</a>[f64]!</pre>
+<pre>pub fn eval_c64(e: <a href="#Expr">Expr</a>, env: <a href="prelude.html#Map">Map</a>[string, <a href="math.complex.html#Complex">complex.Complex</a>[float]]) -&gt; <a href="math.complex.html#Complex">complex.Complex</a>[float]!</pre>
 <p>The value of e in Complex[f64], each symbol&#39;s value from env, the
 functions on their principal branches by std/math/complex, and on a
 cut along the real axis on the side SymPy takes. A symbol env has no
 value for is an error.</p>
 <h3 id="lambdify"><a href="#lambdify">fn lambdify</a></h3>
-<pre>pub fn lambdify(e: <a href="#Expr">Expr</a>, vars: []string) -&gt; fn([]f64) -&gt; f64</pre>
+<pre>pub fn lambdify(e: <a href="#Expr">Expr</a>, vars: []string) -&gt; fn([]float) -&gt; float</pre>
 <p>e as a function of the variables named, in that order: the tree
 flattened once into a stack program, which evaluates as eval_f64
 does, to the same bits, without walking the tree. Panics on a

@@ -78,13 +78,13 @@ of f and calls <code>solve</code>.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#options"><code>pub fn options() -&gt; Options</code></a></li>
-<li><a href="#solve"><code>pub fn solve(f: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: Options = options()) -&gt; Solution!</code></a></li>
-<li><a href="#solve_jac"><code>pub fn solve_jac(f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: Options = options()) -&gt; Solution!</code></a></li>
-<li><a href="#rk4"><code>pub fn rk4(f: fn(f64, []f64, mut []f64), t0: f64, y0: []f64, h: f64, n: int) -&gt; List[f64]</code></a></li>
-<li><a href="#stepper"><code>pub fn stepper(f: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: Options = options()) -&gt; Stepper!</code></a></li>
-<li><a href="#stepper_jac"><code>pub fn stepper_jac(f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: Options = options()) -&gt; Stepper!</code></a></li>
-<li><a href="#options_in"><code>pub fn options_in[U: unit, T: unit](atol: f64[U]) -&gt; OptionsIn[U, T]</code></a></li>
-<li><a href="#solve_in"><code>pub fn solve_in[U: unit, T: unit](f: fn(f64[T], []f64[U], mut []f64[U / T]), t0: f64[T], t1: f64[T], y0: []f64[U], opts: OptionsIn[U, T]) -&gt; SolutionIn[U, T]!</code></a></li>
+<li><a href="#solve"><code>pub fn solve(f: fn(float, []float, mut []float), t0: float, t1: float, y0: []float, opts: Options = options()) -&gt; Solution!</code></a></li>
+<li><a href="#solve_jac"><code>pub fn solve_jac(f: fn(float, []float, mut []float), jac: fn(float, []float, mut []float), t0: float, t1: float, y0: []float, opts: Options = options()) -&gt; Solution!</code></a></li>
+<li><a href="#rk4"><code>pub fn rk4(f: fn(float, []float, mut []float), t0: float, y0: []float, h: float, n: int) -&gt; List[float]</code></a></li>
+<li><a href="#stepper"><code>pub fn stepper(f: fn(float, []float, mut []float), t0: float, t1: float, y0: []float, opts: Options = options()) -&gt; Stepper!</code></a></li>
+<li><a href="#stepper_jac"><code>pub fn stepper_jac(f: fn(float, []float, mut []float), jac: fn(float, []float, mut []float), t0: float, t1: float, y0: []float, opts: Options = options()) -&gt; Stepper!</code></a></li>
+<li><a href="#options_in"><code>pub fn options_in[U: unit, T: unit](atol: float[U]) -&gt; OptionsIn[U, T]</code></a></li>
+<li><a href="#solve_in"><code>pub fn solve_in[U: unit, T: unit](f: fn(float[T], []float[U], mut []float[U / T]), t0: float[T], t1: float[T], y0: []float[U], opts: OptionsIn[U, T]) -&gt; SolutionIn[U, T]!</code></a></li>
 <li><a href="#Method"><code>pub enum Method { ... }</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
@@ -95,50 +95,50 @@ of f and calls <code>solve</code>.</p>
 <li><a href="#Options"><code>pub struct Options { ... }</code></a>
 <ul>
 <li><a href="#Options.bdf"><code>pub fn (o: own Options) bdf() -&gt; Options</code></a></li>
-<li><a href="#Options.sparse_jac"><code>pub fn (o: own Options) sparse_jac(pattern: own sparse.Csr[f64]) -&gt; Options</code></a></li>
+<li><a href="#Options.sparse_jac"><code>pub fn (o: own Options) sparse_jac(pattern: own sparse.Csr[float]) -&gt; Options</code></a></li>
 <li><a href="#Options.radau"><code>pub fn (o: own Options) radau() -&gt; Options</code></a></li>
-<li><a href="#Options.tol"><code>pub fn (o: own Options) tol(rtol: f64, atol: f64) -&gt; Options</code></a></li>
+<li><a href="#Options.tol"><code>pub fn (o: own Options) tol(rtol: float, atol: float) -&gt; Options</code></a></li>
 <li><a href="#Options.dense_output"><code>pub fn (o: own Options) dense_output() -&gt; Options</code></a></li>
-<li><a href="#Options.at_times"><code>pub fn (o: own Options) at_times(ts: []f64) -&gt; Options</code></a></li>
-<li><a href="#Options.with_max_step"><code>pub fn (o: own Options) with_max_step(h: f64) -&gt; Options</code></a></li>
+<li><a href="#Options.at_times"><code>pub fn (o: own Options) at_times(ts: []float) -&gt; Options</code></a></li>
+<li><a href="#Options.with_max_step"><code>pub fn (o: own Options) with_max_step(h: float) -&gt; Options</code></a></li>
 </ul>
 </li>
 <li><a href="#Solution"><code>pub struct Solution { ... }</code></a>
 <ul>
 <li><a href="#Solution.len"><code>pub fn (s: Solution) len() -&gt; int</code></a></li>
 <li><a href="#Solution.dim"><code>pub fn (s: Solution) dim() -&gt; int</code></a></li>
-<li><a href="#Solution.t"><code>pub fn (s: Solution) t(i: int) -&gt; f64</code></a></li>
-<li><a href="#Solution.y"><code>pub fn (s: Solution) y(i: int) -&gt; borrow []f64</code></a></li>
-<li><a href="#Solution.last"><code>pub fn (s: Solution) last() -&gt; borrow []f64</code></a></li>
-<li><a href="#Solution.at"><code>pub fn (s: Solution) at(t: f64, out: mut []f64)</code></a></li>
+<li><a href="#Solution.t"><code>pub fn (s: Solution) t(i: int) -&gt; float</code></a></li>
+<li><a href="#Solution.y"><code>pub fn (s: Solution) y(i: int) -&gt; borrow []float</code></a></li>
+<li><a href="#Solution.last"><code>pub fn (s: Solution) last() -&gt; borrow []float</code></a></li>
+<li><a href="#Solution.at"><code>pub fn (s: Solution) at(t: float, out: mut []float)</code></a></li>
 </ul>
 </li>
 <li><a href="#Stepper"><code>pub struct Stepper { ... }</code></a>
 <ul>
-<li><a href="#Stepper.t"><code>pub fn (s: Stepper) t() -&gt; f64</code></a></li>
-<li><a href="#Stepper.y"><code>pub fn (s: Stepper) y() -&gt; borrow []f64</code></a></li>
+<li><a href="#Stepper.t"><code>pub fn (s: Stepper) t() -&gt; float</code></a></li>
+<li><a href="#Stepper.y"><code>pub fn (s: Stepper) y() -&gt; borrow []float</code></a></li>
 <li><a href="#Stepper.done"><code>pub fn (s: Stepper) done() -&gt; bool</code></a></li>
 <li><a href="#Stepper.stats"><code>pub fn (s: Stepper) stats() -&gt; Stats</code></a></li>
-<li><a href="#Stepper.step"><code>pub fn (s: mut Stepper) step(f: fn(f64, []f64, mut []f64)) -&gt; ()!</code></a></li>
-<li><a href="#Stepper.step_jac"><code>pub fn (s: mut Stepper) step_jac(f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64)) -&gt; ()!</code></a></li>
-<li><a href="#Stepper.at"><code>pub fn (s: Stepper) at(t: f64, out: mut []f64)</code></a></li>
+<li><a href="#Stepper.step"><code>pub fn (s: mut Stepper) step(f: fn(float, []float, mut []float)) -&gt; ()!</code></a></li>
+<li><a href="#Stepper.step_jac"><code>pub fn (s: mut Stepper) step_jac(f: fn(float, []float, mut []float), jac: fn(float, []float, mut []float)) -&gt; ()!</code></a></li>
+<li><a href="#Stepper.at"><code>pub fn (s: Stepper) at(t: float, out: mut []float)</code></a></li>
 </ul>
 </li>
 <li><a href="#OptionsIn"><code>pub struct OptionsIn[U: unit, T: unit] { ... }</code></a>
 <ul>
 <li><a href="#OptionsIn.radau"><code>pub fn (o: own OptionsIn[U, T]) radau() -&gt; OptionsIn[U, T]</code></a></li>
-<li><a href="#OptionsIn.with_rtol"><code>pub fn (o: own OptionsIn[U, T]) with_rtol(rtol: f64) -&gt; OptionsIn[U, T]</code></a></li>
+<li><a href="#OptionsIn.with_rtol"><code>pub fn (o: own OptionsIn[U, T]) with_rtol(rtol: float) -&gt; OptionsIn[U, T]</code></a></li>
 <li><a href="#OptionsIn.dense_output"><code>pub fn (o: own OptionsIn[U, T]) dense_output() -&gt; OptionsIn[U, T]</code></a></li>
 </ul>
 </li>
 <li><a href="#SolutionIn"><code>pub struct SolutionIn[U: unit, T: unit] { ... }</code></a>
 <ul>
 <li><a href="#SolutionIn.len"><code>pub fn (s: SolutionIn[U, T]) len() -&gt; int</code></a></li>
-<li><a href="#SolutionIn.t"><code>pub fn (s: SolutionIn[U, T]) t(i: int) -&gt; f64[T]</code></a></li>
-<li><a href="#SolutionIn.y"><code>pub fn (s: SolutionIn[U, T]) y(i: int) -&gt; borrow []f64[U]</code></a></li>
-<li><a href="#SolutionIn.last"><code>pub fn (s: SolutionIn[U, T]) last() -&gt; borrow []f64[U]</code></a></li>
+<li><a href="#SolutionIn.t"><code>pub fn (s: SolutionIn[U, T]) t(i: int) -&gt; float[T]</code></a></li>
+<li><a href="#SolutionIn.y"><code>pub fn (s: SolutionIn[U, T]) y(i: int) -&gt; borrow []float[U]</code></a></li>
+<li><a href="#SolutionIn.last"><code>pub fn (s: SolutionIn[U, T]) last() -&gt; borrow []float[U]</code></a></li>
 <li><a href="#SolutionIn.stats"><code>pub fn (s: SolutionIn[U, T]) stats() -&gt; Stats</code></a></li>
-<li><a href="#SolutionIn.at"><code>pub fn (s: SolutionIn[U, T]) at(t: f64[T], out: mut []f64[U])</code></a></li>
+<li><a href="#SolutionIn.at"><code>pub fn (s: SolutionIn[U, T]) at(t: float[T], out: mut []float[U])</code></a></li>
 </ul>
 </li>
 </ul>
@@ -147,7 +147,7 @@ of f and calls <code>solve</code>.</p>
 <pre>pub fn options() -&gt; <a href="#Options">Options</a></pre>
 <p>The default options: Dormand–Prince, rtol 1e-3, atol 1e-6.</p>
 <h3 id="solve"><a href="#solve">fn solve</a></h3>
-<pre>pub fn solve(f: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: <a href="#Options">Options</a> = options()) -&gt; <a href="#Solution">Solution</a>!</pre>
+<pre>pub fn solve(f: fn(float, []float, mut []float), t0: float, t1: float, y0: []float, opts: <a href="#Options">Options</a> = options()) -&gt; <a href="#Solution">Solution</a>!</pre>
 <p>Solves dy/dt = f(t, y) from y(t0) = y0 to t1, which may be before
 t0. f writes the derivative at (t, y) into its third argument. With
 Radau the Jacobian is formed by differences of f; <code>solve_jac</code> takes
@@ -157,30 +157,30 @@ let f = fn(t: f64, y: []f64, dy: mut []f64) { dy[0] = y[1]; dy[1] = 0.0 - y[0] }
 let sol = ode.solve(f, 0.0, math.pi, [0.0, 1.0], ode.options().tol(1e-9, 1e-12)) or panic(&#34;solve&#34;)
 assert(math.abs(sol.last()[0]) &lt; 1e-8, &#34;sin(pi) is 0&#34;)</p>
 <h3 id="solve_jac"><a href="#solve_jac">fn solve_jac</a></h3>
-<pre>pub fn solve_jac(f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: <a href="#Options">Options</a> = options()) -&gt; <a href="#Solution">Solution</a>!</pre>
+<pre>pub fn solve_jac(f: fn(float, []float, mut []float), jac: fn(float, []float, mut []float), t0: float, t1: float, y0: []float, opts: <a href="#Options">Options</a> = options()) -&gt; <a href="#Solution">Solution</a>!</pre>
 <p>As <code>solve</code>, with the Jacobian of f for Radau: jac writes df[i]/dy[j]
 at (t, y) into its third argument, row by row, n * n numbers.
 Dormand–Prince does not call it.</p>
 <h3 id="rk4"><a href="#rk4">fn rk4</a></h3>
-<pre>pub fn rk4(f: fn(f64, []f64, mut []f64), t0: f64, y0: []f64, h: f64, n: int) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
+<pre>pub fn rk4(f: fn(float, []float, mut []float), t0: float, y0: []float, h: float, n: int) -&gt; <a href="prelude.html#List">List</a>[float]</pre>
 <p>n steps of the classical fourth-order Runge–Kutta method of size h
 from y(t0) = y0, with no error control: the n + 1 states, n of
 y0&#39;s length each, y0 first.</p>
 <h3 id="stepper"><a href="#stepper">fn stepper</a></h3>
-<pre>pub fn stepper(f: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: <a href="#Options">Options</a> = options()) -&gt; <a href="#Stepper">Stepper</a>!</pre>
+<pre>pub fn stepper(f: fn(float, []float, mut []float), t0: float, t1: float, y0: []float, opts: <a href="#Options">Options</a> = options()) -&gt; <a href="#Stepper">Stepper</a>!</pre>
 <p>A stepper from y(t0) = y0 towards t1. f is called once for the
 derivative at t0 and once more to choose the first step, and with
 Radau n times more for the Jacobian by differences.</p>
 <h3 id="stepper_jac"><a href="#stepper_jac">fn stepper_jac</a></h3>
-<pre>pub fn stepper_jac(f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: <a href="#Options">Options</a> = options()) -&gt; <a href="#Stepper">Stepper</a>!</pre>
+<pre>pub fn stepper_jac(f: fn(float, []float, mut []float), jac: fn(float, []float, mut []float), t0: float, t1: float, y0: []float, opts: <a href="#Options">Options</a> = options()) -&gt; <a href="#Stepper">Stepper</a>!</pre>
 <p>As <code>stepper</code>, with the Jacobian of f for Radau.</p>
 <h3 id="options_in"><a href="#options_in">fn options_in</a></h3>
-<pre>pub fn options_in[U: unit, T: unit](atol: f64[U]) -&gt; <a href="#OptionsIn">OptionsIn</a>[U, T]</pre>
+<pre>pub fn options_in[U: unit, T: unit](atol: float[U]) -&gt; <a href="#OptionsIn">OptionsIn</a>[U, T]</pre>
 <p>The default options with this absolute tolerance, whose unit is the
 state&#39;s; the time&#39;s unit is written, <code>ode.options_in[si.m, si.s](1e-9 * si.m)</code>,
 or taken from where the options are passed.</p>
 <h3 id="solve_in"><a href="#solve_in">fn solve_in</a></h3>
-<pre>pub fn solve_in[U: unit, T: unit](f: fn(f64[T], []f64[U], mut []f64[U / T]), t0: f64[T], t1: f64[T], y0: []f64[U], opts: <a href="#OptionsIn">OptionsIn</a>[U, T]) -&gt; <a href="#SolutionIn">SolutionIn</a>[U, T]!</pre>
+<pre>pub fn solve_in[U: unit, T: unit](f: fn(float[T], []float[U], mut []float[U / T]), t0: float[T], t1: float[T], y0: []float[U], opts: <a href="#OptionsIn">OptionsIn</a>[U, T]) -&gt; <a href="#SolutionIn">SolutionIn</a>[U, T]!</pre>
 <p>Solves dy/dt = f(t, y) as <code>solve</code> does, over a state in the unit U
 and a time in the unit T: f writes a derivative in U / T, and a
 derivative in another unit is a compile error. With Radau the
@@ -216,11 +216,11 @@ assert(math.abs((sol.last()[0] - want) as f64) &lt; 1e-9, &#34;the height after 
 <pre>pub enum Error {
     /// The step size fell below what an f64 can step from t: the
     /// problem may be stiff, or singular at t.
-    StepTooSmall(t: f64, h: f64)
+    StepTooSmall(t: float, h: float)
     /// More steps than `Options.max_steps` were taken, reaching t.
-    TooManySteps(t: f64, n: int)
+    TooManySteps(t: float, n: int)
     /// f wrote a NaN or an infinity at t.
-    NotFinite(t: f64)
+    NotFinite(t: float)
     /// The arguments are not a problem: a negative tolerance, an
     /// `atol_each` of the wrong length, a `t_eval` outside the span.
     BadInput(msg: string)
@@ -250,27 +250,27 @@ assert(math.abs((sol.last()[0] - want) as f64) &lt; 1e-9, &#34;the height after 
     /// The method, `Method.Dopri5` by default.
     pub method: <a href="#Method">Method</a>
     /// The relative tolerance, 1e-3 by default.
-    pub rtol: f64
+    pub rtol: float
     /// The absolute tolerance of every component, 1e-6 by default.
-    pub atol: f64
+    pub atol: float
     /// One absolute tolerance per component, if not empty.
-    pub atol_each: <a href="prelude.html#List">List</a>[f64]
+    pub atol_each: <a href="prelude.html#List">List</a>[float]
     /// The largest step, infinity by default.
-    pub max_step: f64
+    pub max_step: float
     /// The most steps a solve takes, 100000 by default.
     pub max_steps: int
     /// The first step&#39;s size, chosen by Hairer&#39;s rule if 0.
-    pub first_step: f64
+    pub first_step: float
     /// Keep each step&#39;s interpolant, for `Solution.at`.
     pub dense: bool
     /// The times to report the states at, in order, in place of each
     /// step&#39;s; from the interpolants.
-    pub t_eval: <a href="prelude.html#List">List</a>[f64]
+    pub t_eval: <a href="prelude.html#List">List</a>[float]
     /// The pattern of the Jacobian, for BDF: its values are ignored. A
     /// Jacobian the program gives writes the pattern&#39;s elements in its
     /// CSR order; without one, they are found by differences in groups
     /// of columns that share no row.
-    pub jac_pattern: <a href="linalg.sparse.html#Csr">sparse.Csr</a>[f64]?
+    pub jac_pattern: <a href="linalg.sparse.html#Csr">sparse.Csr</a>[float]?
 }</pre>
 <p>How to solve: the method, the tolerances and the limits. Start from
 <code>options()</code> and change what differs.</p>
@@ -281,7 +281,7 @@ assert(math.abs((sol.last()[0] - want) as f64) &lt; 1e-9, &#34;the height after 
 </div>
 <h4 id="Options.sparse_jac"><a href="#Options.sparse_jac">fn (Options) sparse_jac</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#Options">Options</a>) sparse_jac(pattern: own <a href="linalg.sparse.html#Csr">sparse.Csr</a>[f64]) -&gt; <a href="#Options">Options</a></pre>
+<pre>pub fn (o: own <a href="#Options">Options</a>) sparse_jac(pattern: own <a href="linalg.sparse.html#Csr">sparse.Csr</a>[float]) -&gt; <a href="#Options">Options</a></pre>
 <p>The options with BDF&#39;s Jacobian sparse, of pattern&#39;s pattern.</p>
 </div>
 <h4 id="Options.radau"><a href="#Options.radau">fn (Options) radau</a></h4>
@@ -291,7 +291,7 @@ assert(math.abs((sol.last()[0] - want) as f64) &lt; 1e-9, &#34;the height after 
 </div>
 <h4 id="Options.tol"><a href="#Options.tol">fn (Options) tol</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#Options">Options</a>) tol(rtol: f64, atol: f64) -&gt; <a href="#Options">Options</a></pre>
+<pre>pub fn (o: own <a href="#Options">Options</a>) tol(rtol: float, atol: float) -&gt; <a href="#Options">Options</a></pre>
 <p>The options with these tolerances.</p>
 </div>
 <h4 id="Options.dense_output"><a href="#Options.dense_output">fn (Options) dense_output</a></h4>
@@ -301,12 +301,12 @@ assert(math.abs((sol.last()[0] - want) as f64) &lt; 1e-9, &#34;the height after 
 </div>
 <h4 id="Options.at_times"><a href="#Options.at_times">fn (Options) at_times</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#Options">Options</a>) at_times(ts: []f64) -&gt; <a href="#Options">Options</a></pre>
+<pre>pub fn (o: own <a href="#Options">Options</a>) at_times(ts: []float) -&gt; <a href="#Options">Options</a></pre>
 <p>The options with the states reported at these times.</p>
 </div>
 <h4 id="Options.with_max_step"><a href="#Options.with_max_step">fn (Options) with_max_step</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#Options">Options</a>) with_max_step(h: f64) -&gt; <a href="#Options">Options</a></pre>
+<pre>pub fn (o: own <a href="#Options">Options</a>) with_max_step(h: float) -&gt; <a href="#Options">Options</a></pre>
 <p>The options with this largest step.</p>
 </div>
 <h3 id="Solution"><a href="#Solution">struct Solution</a></h3>
@@ -329,22 +329,22 @@ with <code>Options.dense</code> the interpolants.</p>
 </div>
 <h4 id="Solution.t"><a href="#Solution.t">fn (Solution) t</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Solution">Solution</a>) t(i: int) -&gt; f64</pre>
+<pre>pub fn (s: <a href="#Solution">Solution</a>) t(i: int) -&gt; float</pre>
 <p>The i-th time.</p>
 </div>
 <h4 id="Solution.y"><a href="#Solution.y">fn (Solution) y</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Solution">Solution</a>) y(i: int) -&gt; borrow []f64</pre>
+<pre>pub fn (s: <a href="#Solution">Solution</a>) y(i: int) -&gt; borrow []float</pre>
 <p>The state at the i-th time.</p>
 </div>
 <h4 id="Solution.last"><a href="#Solution.last">fn (Solution) last</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Solution">Solution</a>) last() -&gt; borrow []f64</pre>
+<pre>pub fn (s: <a href="#Solution">Solution</a>) last() -&gt; borrow []float</pre>
 <p>The state at the last time.</p>
 </div>
 <h4 id="Solution.at"><a href="#Solution.at">fn (Solution) at</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Solution">Solution</a>) at(t: f64, out: mut []f64)</pre>
+<pre>pub fn (s: <a href="#Solution">Solution</a>) at(t: float, out: mut []float)</pre>
 <p>Writes the state at t, any time in the span, into out, from the
 interpolant of the step that holds t. It panics unless the solve
 kept them, <code>Options.dense</code>.</p>
@@ -357,12 +357,12 @@ kept them, <code>Options.dense</code>.</p>
 between steps. f is passed to each step, not kept.</p>
 <h4 id="Stepper.t"><a href="#Stepper.t">fn (Stepper) t</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Stepper">Stepper</a>) t() -&gt; f64</pre>
+<pre>pub fn (s: <a href="#Stepper">Stepper</a>) t() -&gt; float</pre>
 <p>The time reached.</p>
 </div>
 <h4 id="Stepper.y"><a href="#Stepper.y">fn (Stepper) y</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Stepper">Stepper</a>) y() -&gt; borrow []f64</pre>
+<pre>pub fn (s: <a href="#Stepper">Stepper</a>) y() -&gt; borrow []float</pre>
 <p>The state at the time reached.</p>
 </div>
 <h4 id="Stepper.done"><a href="#Stepper.done">fn (Stepper) done</a></h4>
@@ -377,18 +377,18 @@ between steps. f is passed to each step, not kept.</p>
 </div>
 <h4 id="Stepper.step"><a href="#Stepper.step">fn (Stepper) step</a></h4>
 <div class="method">
-<pre>pub fn (s: mut <a href="#Stepper">Stepper</a>) step(f: fn(f64, []f64, mut []f64)) -&gt; ()!</pre>
+<pre>pub fn (s: mut <a href="#Stepper">Stepper</a>) step(f: fn(float, []float, mut []float)) -&gt; ()!</pre>
 <p>Takes one step with f, the f the stepper was made with. With a
 Jacobian, pass the same one to <code>step_jac</code>.</p>
 </div>
 <h4 id="Stepper.step_jac"><a href="#Stepper.step_jac">fn (Stepper) step_jac</a></h4>
 <div class="method">
-<pre>pub fn (s: mut <a href="#Stepper">Stepper</a>) step_jac(f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64)) -&gt; ()!</pre>
+<pre>pub fn (s: mut <a href="#Stepper">Stepper</a>) step_jac(f: fn(float, []float, mut []float), jac: fn(float, []float, mut []float)) -&gt; ()!</pre>
 <p>Takes one step with f and its Jacobian.</p>
 </div>
 <h4 id="Stepper.at"><a href="#Stepper.at">fn (Stepper) at</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Stepper">Stepper</a>) at(t: f64, out: mut []f64)</pre>
+<pre>pub fn (s: <a href="#Stepper">Stepper</a>) at(t: float, out: mut []float)</pre>
 <p>Writes the state at t, within the last step, into out, from that
 step&#39;s interpolant.</p>
 </div>
@@ -397,17 +397,17 @@ step&#39;s interpolant.</p>
     /// The method, `Method.Dopri5` by default.
     pub method: <a href="#Method">Method</a>
     /// The relative tolerance, a plain number, 1e-3 by default.
-    pub rtol: f64
+    pub rtol: float
     /// The absolute tolerance, in the state&#39;s unit.
-    pub atol: f64[U]
+    pub atol: float[U]
     /// The largest step, infinity by default.
-    pub max_step: f64[T]
+    pub max_step: float[T]
     /// The most steps a solve takes, 100000 by default.
     pub max_steps: int
     /// Keep each step&#39;s interpolant, for `SolutionIn.at`.
     pub dense: bool
     /// The times to report the states at, in place of each step&#39;s.
-    pub t_eval: <a href="prelude.html#List">List</a>[f64[T]]
+    pub t_eval: <a href="prelude.html#List">List</a>[float[T]]
 }</pre>
 <p>How to solve with units: as <code>Options</code>, with the absolute tolerance
 in the state&#39;s unit and the times in the time&#39;s.</p>
@@ -418,7 +418,7 @@ in the state&#39;s unit and the times in the time&#39;s.</p>
 </div>
 <h4 id="OptionsIn.with_rtol"><a href="#OptionsIn.with_rtol">fn (OptionsIn) with_rtol</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#OptionsIn">OptionsIn</a>[U, T]) with_rtol(rtol: f64) -&gt; <a href="#OptionsIn">OptionsIn</a>[U, T]</pre>
+<pre>pub fn (o: own <a href="#OptionsIn">OptionsIn</a>[U, T]) with_rtol(rtol: float) -&gt; <a href="#OptionsIn">OptionsIn</a>[U, T]</pre>
 <p>The options with this relative tolerance.</p>
 </div>
 <h4 id="OptionsIn.dense_output"><a href="#OptionsIn.dense_output">fn (OptionsIn) dense_output</a></h4>
@@ -438,17 +438,17 @@ in the state&#39;s unit and the times in the time&#39;s.</p>
 </div>
 <h4 id="SolutionIn.t"><a href="#SolutionIn.t">fn (SolutionIn) t</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#SolutionIn">SolutionIn</a>[U, T]) t(i: int) -&gt; f64[T]</pre>
+<pre>pub fn (s: <a href="#SolutionIn">SolutionIn</a>[U, T]) t(i: int) -&gt; float[T]</pre>
 <p>The i-th time.</p>
 </div>
 <h4 id="SolutionIn.y"><a href="#SolutionIn.y">fn (SolutionIn) y</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#SolutionIn">SolutionIn</a>[U, T]) y(i: int) -&gt; borrow []f64[U]</pre>
+<pre>pub fn (s: <a href="#SolutionIn">SolutionIn</a>[U, T]) y(i: int) -&gt; borrow []float[U]</pre>
 <p>The state at the i-th time.</p>
 </div>
 <h4 id="SolutionIn.last"><a href="#SolutionIn.last">fn (SolutionIn) last</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#SolutionIn">SolutionIn</a>[U, T]) last() -&gt; borrow []f64[U]</pre>
+<pre>pub fn (s: <a href="#SolutionIn">SolutionIn</a>[U, T]) last() -&gt; borrow []float[U]</pre>
 <p>The state at the last time.</p>
 </div>
 <h4 id="SolutionIn.stats"><a href="#SolutionIn.stats">fn (SolutionIn) stats</a></h4>
@@ -458,7 +458,7 @@ in the state&#39;s unit and the times in the time&#39;s.</p>
 </div>
 <h4 id="SolutionIn.at"><a href="#SolutionIn.at">fn (SolutionIn) at</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#SolutionIn">SolutionIn</a>[U, T]) at(t: f64[T], out: mut []f64[U])</pre>
+<pre>pub fn (s: <a href="#SolutionIn">SolutionIn</a>[U, T]) at(t: float[T], out: mut []float[U])</pre>
 <p>Writes the state at t into out, from the interpolants; it panics
 unless the solve kept them.</p>
 </div>

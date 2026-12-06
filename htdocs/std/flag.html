@@ -58,14 +58,14 @@ flags; what follows, and anything that is not a flag, is positional.</p>
 <ul>
 <li><a href="#Flags.bool"><code>pub fn (f: mut Flags) bool(name: string, short: string, help: string)</code></a></li>
 <li><a href="#Flags.int"><code>pub fn (f: mut Flags) int(name: string, short: string, default_: int, help: string)</code></a></li>
-<li><a href="#Flags.float"><code>pub fn (f: mut Flags) float(name: string, short: string, default_: f64, help: string)</code></a></li>
+<li><a href="#Flags.float"><code>pub fn (f: mut Flags) float(name: string, short: string, default_: float, help: string)</code></a></li>
 <li><a href="#Flags.string"><code>pub fn (f: mut Flags) string(name: string, short: string, default_: string, help: string)</code></a></li>
 <li><a href="#Flags.duration"><code>pub fn (f: mut Flags) duration(name: string, short: string, default_: time.Duration, help: string)</code></a></li>
 <li><a href="#Flags.parse"><code>pub fn (f: mut Flags) parse(args: List[string]) -&gt; ()!</code></a></li>
 <li><a href="#Flags.parse_or_exit"><code>pub fn (f: mut Flags) parse_or_exit(args: List[string])</code></a></li>
 <li><a href="#Flags.get_bool"><code>pub fn (f: Flags) get_bool(name: string) -&gt; bool</code></a></li>
 <li><a href="#Flags.get_int"><code>pub fn (f: Flags) get_int(name: string) -&gt; int</code></a></li>
-<li><a href="#Flags.get_float"><code>pub fn (f: Flags) get_float(name: string) -&gt; f64</code></a></li>
+<li><a href="#Flags.get_float"><code>pub fn (f: Flags) get_float(name: string) -&gt; float</code></a></li>
 <li><a href="#Flags.get_string"><code>pub fn (f: Flags) get_string(name: string) -&gt; string</code></a></li>
 <li><a href="#Flags.get_duration"><code>pub fn (f: Flags) get_duration(name: string) -&gt; time.Duration</code></a></li>
 <li><a href="#Flags.rest"><code>pub fn (f: Flags) rest() -&gt; List[string]</code></a></li>
@@ -114,7 +114,7 @@ positional arguments.</p>
 </div>
 <h4 id="Flags.float"><a href="#Flags.float">fn (Flags) float</a></h4>
 <div class="method">
-<pre>pub fn (f: mut <a href="#Flags">Flags</a>) float(name: string, short: string, default_: f64, help: string)</pre>
+<pre>pub fn (f: mut <a href="#Flags">Flags</a>) float(name: string, short: string, default_: float, help: string)</pre>
 <p>A flag holding a number as strings.parse_float reads it; short may
 be &#34;&#34;.</p>
 </div>
@@ -156,7 +156,7 @@ value is not an integer.</p>
 </div>
 <h4 id="Flags.get_float"><a href="#Flags.get_float">fn (Flags) get_float</a></h4>
 <div class="method">
-<pre>pub fn (f: <a href="#Flags">Flags</a>) get_float(name: string) -&gt; f64</pre>
+<pre>pub fn (f: <a href="#Flags">Flags</a>) get_float(name: string) -&gt; float</pre>
 <p>The value of a float flag by its full name, else its default.
 Panics on a name that was not declared or that holds no number.</p>
 </div>
