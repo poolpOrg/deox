@@ -36,7 +36,9 @@
 <h1 id="tensors-autodiff-and-inference-a-design-sketch"><a href="#tensors-autodiff-and-inference-a-design-sketch">Tensors, autodiff and inference: a design sketch</a></h1>
 <p>Status: being built. Steps 1 to 21 of "How it would be built" are
 done, and their <em>Done</em> paragraphs say what was built and how it is
-tested; steps 9 to 12 added broadcasting, tensors on the GPU and a
+tested; steps 22 to 26 are the plan of
+<a href="https://github.com/poolpOrg/deox/issues/965">#965</a>, training beyond
+SGD, not built; steps 9 to 12 added broadcasting, tensors on the GPU and a
 training run on either
 (<a href="https://github.com/poolpOrg/deox/issues/459">#459</a>). It was written
 to find out what deox needs to give a machine-learning programmer
@@ -1463,6 +1465,109 @@ dispatches in 13 submissions. Since step 17 a step of it went from
 27 to 66 ms to 2 to 4; the larger ones are the kernels' own time.</p>
 </li>
 </ol>
+<p>Steps 22 to 26 are the plan of
+<a href="https://github.com/poolpOrg/deox/issues/965">#965</a>, training beyond
+SGD. None is built. The choices they take are listed for the user
+under "Open questions"; a step changes if an answer differs.</p>
+<ol>
+<li><strong>Momentum and Adam.</strong> <code>std/tensor/grad</code> gains optimisers, values
+that hold what a rule keeps from one step to the next and are
+generic over the backend as the tape is: <code>grad.sgd(lr, momentum)</code>
+keeps a velocity per parameter, <code>v = momentum * v + g</code> then
+<code>p -= lr * v</code>, and <code>grad.adam(lr)</code> the two moments and the count
+of steps of Kingma and Ba's Algorithm 1, with its bias correction
+and <code>eps</code> added outside the square root. <code>opt.step(&amp;g)</code> is what
+<code>g.step_sgd(lr)</code> is today, and <code>step_sgd</code> stays, as the optimiser
+with no state. The rules are written once, over the backend's
+operations; Adam needs one the interface lacks, the square root of
+each element. On the host it is the processor's; on the device it
+goes to the host and back until step 25, as <code>slice</code> does today,
+and a parameter's update is a new tensor, as <code>step_sgd</code>'s is.
+Test: three steps of each rule on a parameter of four elements,
+against numbers worked by hand from the formulas, exact in <code>f64</code>
+and to a rounding in <code>f32</code>; momentum 0 is <code>step_sgd</code> bit for bit;
+a state made for one tape and given another is an error that says
+so; and the perceptron of step 12 reaches its loss in fewer steps
+with each than with SGD, on the host.</li>
+</ol>
+<ol>
+<li><strong>Checkpoints.</strong> <code>std/tensor/checkpoint</code> writes named tensors to
+a file and reads them back: a model's parameters, and an
+optimiser's state, which is tensors too and a few numbers. The
+format is the one of safetensors, which this page then documents
+in full: eight bytes, the length of a header; the header, a JSON
+object from each name to its element type, its shape and where
+its bytes begin and end, with a <code>__metadata__</code> object of strings
+for the rest (the step count, the rates); then the elements,
+little-endian, in order. std has what it needs, <code>encoding/json</code>
+and <code>encoding/binary</code>, and files written so are read by the
+Python libraries that read that format. <code>checkpoint.save(path,
+names, tensors, metadata)</code> and <code>checkpoint.load(path)</code> work on
+host tensors; <code>grad.Tape</code> gains <code>values()</code> and <code>set_values()</code> for
+its parameters, and each optimiser <code>state()</code> and <code>restore()</code>. A
+device's tensors are saved through <code>to_host</code> and loaded through
+<code>upload</code>. Test: a file's bytes spelled out in the test load as
+the tensors they say; what is saved loads bit for bit, for <code>f32</code>,
+<code>f64</code>, <code>f16</code> and <code>bf16</code>; a header that lies about a length, a
+shape or an element type is an error and not a panic; and a
+training run stopped after ten steps, saved, loaded and continued
+for ten gives the bits of twenty steps run at once, with SGD,
+momentum and Adam.</li>
+</ol>
+<ol>
+<li><strong>A data loader.</strong> <code>std/tensor/data</code> cuts a dataset into batches:
+<code>data.loader(features, labels, batch)</code> over two host tensors
+whose first axis is the examples, with <code>shuffle(&amp;rng)</code> to draw a
+new order from a <code>random.Rng</code> the program seeded, a Fisher-Yates
+shuffle of the indices, and <code>drop_last()</code> for a last batch that
+is short. A <code>for</code> loop over it gives each batch as two tensors, a
+copy of its rows; an epoch is one loop. <code>data.from_frame(f,
+feature_columns, label_column)</code> makes the two tensors from a
+<code>frame.Frame</code>'s numeric columns, so a CSV or a Parquet file is
+read as std/frame reads it, and nothing here parses a file. The
+batches are host tensors: a program that trains on a device
+uploads each. Test: the same seed gives the same batches and
+another seed others; every example is in exactly one batch of an
+epoch; the last batch is short, or dropped; a frame with a null
+or a text column among those asked for is an error that names
+it; and the perceptron trains from a frame read from a CSV file
+of the test's own.</li>
+</ol>
+<ol>
+<li>**<code>concat</code>, <code>slice</code>, a softmax along any axis and Adam's step, on
+the device.** What <code>device.Backend</code> still sends to the host, each
+as kernels over the elements of its result. <code>slice</code> gathers
+through a buffer of strides, as the transpose kernel does.
+<code>concat</code> is a kernel that reads two sources and picks by index,
+folded for more operands, since a kernel writes a buffer only at
+its own index and takes a fixed number of them. The softmax of
+step 14 takes the stride and the length of its lines, and sums in
+the host's order, eight lanes of every eighth element, then the
+tree, then the tail: another order would differ in the last bit.
+The square root is std/gpu's <code>sqrt_f32</code>, correctly rounded in
+software as <code>div_f32</code> is, and Adam's step is one kernel that
+writes the parameter and the two moments, each at its own index:
+one dispatch and no intermediate buffer, where the rule written
+over the backend's operations is a dozen. Test: each against the
+host's, bit for bit, on every axis of a tensor of rank 3, for
+<code>f32</code>, <code>f16</code> and <code>bf16</code>; their gradients against the host
+tape's; a step of Adam on the device against the host's, bit for
+bit; and <code>submissions()</code> shows that the step no longer reads a
+tensor back.</li>
+</ol>
+<ol>
+<li><strong>Dispatches of any length.</strong> <code>gpu.Device.run</code> refuses more than
+65,535 workgroups, so an element-wise operation stops at
+4,194,240 elements and <code>matmul</code> at 65,535 blocks of 16 by 16.
+<code>run</code> stays one dispatch, which is its contract; std/tensor/device
+splits an operation of more into several, recorded into one
+submission (step 21), each kernel given the index its first
+invocation has, and <code>matmul</code> split by rows of blocks. Test: an
+element-wise operation and a sum over 5,000,000 elements, and a
+<code>matmul</code> past the limit, against the host's; an operation of
+exactly the limit and of one more; and bench/train at a size that
+did not run.</li>
+</ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
 <li>
@@ -1502,13 +1607,47 @@ tensors borrowed from the mapping, a borrow of something that is not
 a value, which the arenas sketch is the nearest design to.</li>
 <li>**<code>t[i, j]</code> for every rank** would need an <code>index</code> that takes a
 variadic list of indices (§3.4).</li>
-<li><strong>Training at scale</strong>: optimisers beyond SGD (Adam is a page),
-checkpoints, data loaders, and data-parallel training across tasks.
-None is needed to answer the persona; each is a library.</li>
+<li>
+<p><strong>Steps 22 to 26, proposed (#965).</strong> For the user's review, each
+with what the plan takes and what it leaves:</p>
+<ul>
+<li><em>Momentum's form</em>: PyTorch's, <code>v = momentum * v + g</code> and
+<code>p -= lr * v</code>, rather than Sutskever's, where the rate is inside
+the velocity. The two differ when the rate changes during a run.</li>
+<li><em>Adam</em>: the paper's, with bias correction and <code>eps</code> outside the
+square root, defaults 0.9, 0.999 and 1e-8. No weight decay yet:
+AdamW is a line more, as a later option of the same value.</li>
+<li><em>Where the state lives</em>: in an optimiser value the program holds,
+not in the tape, so that a tape is still only values and
+gradients and two optimisers can be compared on one model.</li>
+<li><em>The checkpoint's format</em>: safetensors' layout, written with
+<code>encoding/json</code> and <code>encoding/binary</code>, over MessagePack (std has
+a typed encoder, and no other tool reads the result), Parquet
+(columnar, for tables) and GGUF (examples/llama reads it; it is a
+format for inference, with no place for an optimiser's state).
+The test spells a file's bytes out and needs no download; reading
+a file with the Python library would be one, asked for first.</li>
+<li><em>A loader of host tensors</em>, uploaded by the program, rather than
+one that uploads: a device tensor is another type (step 11), and
+the copy stays visible.</li>
+<li><em>Files</em>: through std/frame, so no reader of images or of a
+dataset's own format; those are libraries over <code>data.loader</code>.</li>
+<li><em>Adam on the device</em>: one fused kernel in step 25, rather than
+only the rule over the backend's operations, which allocates a
+result per operation; the rule stays, as what the kernel is
+tested against.</li>
+<li><em>Where a long operation is split</em>: in std/tensor/device, not in
+<code>gpu.Device.run</code>, whose callers count on one dispatch.</li>
+<li><em>The order</em>: 22, 23 and 24 are on the host and stand alone; 25
+and 26 are on the device and can follow in either order.</li>
+</ul>
+</li>
+<li><strong>Data-parallel training across tasks</strong>, a batch split over the
+processor's cores or over devices, is left after #965.</li>
 <li>**<code>math</code> on the device.** Steps 13 to 15 bring <code>exp</code>, <code>log</code> and the
 softmax, and step 20 <code>tanh</code>. <code>concat</code>, <code>slice</code> and a softmax along
 another axis than the last still go to the host and back in
-<code>device.Backend</code>.</li>
+<code>device.Backend</code>: step 25.</li>
 <li>**<code>fma</code> on the device.** The processor's <code>f32</code> product uses it and
 the device's cannot, so the two agree to a tolerance. A software
 <code>fma</code> would make them agree bit for bit at a cost per product that
@@ -1520,7 +1659,7 @@ workgroups, the count a device is sure to run on one axis, so an
 element-wise operation of std/tensor/device stops at 4,194,240
 elements and <code>matmul</code> at 65,535 blocks of 16 by 16. Splitting a
 dispatch into several, each told its first index, or a dispatch over
-two axes, would lift it; step 12's timings stop there.</li>
+two axes, would lift it; step 12's timings stop there. Step 26.</li>
 <li><strong>Asynchrony on the device.</strong> Step 21 records a tensor's operations
 and submits them together, but the program still waits for a
 submission where it reads. Not waiting, a read that is a value the
