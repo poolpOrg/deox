@@ -5,36 +5,36 @@ fn main() {
     // Integer division truncates toward zero; % keeps the dividend's sign.
     let a = -7
     let b = 2
-    print(f"{a / b} {a % b} {7 / b} {7 % b}")
+    println(f"{a / b} {a % b} {7 / b} {7 % b}")
 
     // Bits.
     let m = 0b1100
-    print(f"{m & 0b1010:04b} {m | 0b1010:04b} {m ^ 0b1010:04b} {~m} {1 << 4} {-16 >> 2}")
+    println(f"{m & 0b1010:04b} {m | 0b1010:04b} {m ^ 0b1010:04b} {~m} {1 << 4} {-16 >> 2}")
 
     // Comparison and logic give a bool.
-    print(f"{3 < 5 && !(2 == 3)} {false || 1 >= 1}")
+    println(f"{3 < 5 && !(2 == 3)} {false || 1 >= 1}")
 
     // Floats never trap.
     let one = 1.0
     let zero = 0.0
     let nan = zero / zero
-    print(f"{one / zero} {-one / zero} {nan == nan}")
+    println(f"{one / zero} {-one / zero} {nan == nan}")
 
     // Conversions are calls on the target type.
     let small: u8 = 200
     let big = 300
     let price = 2.9
-    print(f"{small as int + 100} {u8.truncate(big)} {u8.saturate(big)} {u8.saturate(-5)}")
-    print(f"{price as int} {big as f64 / 7.0:.3f} {true as int} {(a < b) as u64}")
+    println(f"{small as int + 100} {u8.truncate(big)} {u8.saturate(big)} {u8.saturate(-5)}")
+    println(f"{price as int} {big as f64 / 7.0:.3f} {true as int} {(a < b) as u64}")
 
     // Arithmetic that does not trap is asked for by name.
     let sum = u8.checked_add(small, 100)
-    print(f"{u8.wrapping_add(small, 100)} {u8.saturating_add(small, 100)} {sum == None}")
+    println(f"{u8.wrapping_add(small, 100)} {u8.saturating_add(small, 100)} {sum == None}")
 
     // Constants are exact until they land in a type.
     let k: u8 = 200 + 100 - 100
     let w: int = (1 << 70) >> 68
-    print(f"{k} {w}")
+    println(f"{k} {w}")
 }
 ```
 
@@ -96,7 +96,7 @@ fn main() {
     for _ in 0..10 {
         x += 1
     }
-    print(f"{x}")
+    println(f"{x}")
 }
 ```
 
@@ -128,12 +128,12 @@ Nothing converts by itself, not even a `u32` to an `int`:
 fn main() {
     let count: u32 = 3
     let total: int = 10
-    print(f"{total / count}")
+    println(f"{total / count}")
 }
 ```
 
 ```text error
-code/04_convert.dx:4:20: mismatched types int and u32; there are no implicit conversions, convert one side explicitly
+code/04_convert.dx:4:22: mismatched types int and u32; there are no implicit conversions, convert one side explicitly
 1 error(s)
 ```
 
