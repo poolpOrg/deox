@@ -487,7 +487,7 @@ fn none(p: [4]Secret[u8], x: u64) -> u64 {
 // A List of secrets grows by dx_list_grow_wipe and is wiped when
 // dropped; a channel of them wipes the slot a value is received from.
 fn lists() -> u32 {
-    let mut l = List[Secret[u32]]()
+    let mut l = [Secret[u32]][]
     for i in 0..20 { l.push(i as u32) }
     return declassify(l[19])
 }
