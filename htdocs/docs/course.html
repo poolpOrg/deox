@@ -34,9 +34,10 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>course.md</b></nav>
 <main>
 <h1 id="a-course-with-graded-exercises-a-design-sketch"><a href="#a-course-with-graded-exercises-a-design-sketch">A course with graded exercises: a design sketch</a></h1>
-<p>Status: being built. Steps 1 and 2 are done: docs/course/ holds the
+<p>Status: being built. Steps 1 to 3 are done: docs/course/ holds the
 course's README and chapter 1 with two exercises, which
-internal/tutorial checks. The page finds out what a teacher needs in order to hand
+internal/tutorial checks, and <code>deox web -test</code> runs a package's tests
+in a page. The page finds out what a teacher needs in order to hand
 out a deox course: chapters to read, exercises whose tests a student
 runs with <code>deox test</code>, each opening in the playground, all of it kept
 working by the same checks that keep the tutorial working.</p>
@@ -218,12 +219,31 @@ each reported, and the correct exercise is not.</p>
 </li>
 </ol>
 <ol>
-<li><strong>Tests in a page.</strong> <code>deox web -test DIR</code> builds a package's tests
+<li>
+<p><strong>Tests in a page.</strong> <code>deox web -test DIR</code> builds a package's tests
 into a page that runs each in a fresh module instance and prints
 <code>deox test</code>'s report. Test: cmd/deox builds the tutorial's
 textkit/slug and a package with a failing and a panicking test, runs
 each page's module under node with the host it writes, and compares
-what it prints with <code>deox test</code>'s report, times aside.</li>
+what it prints with <code>deox test</code>'s report, times aside.</p>
+<p><em>Done.</em> <code>deox web -test DIR</code> checks the package with its tests and
+builds them into <code>tests.wasm</code>, the module <code>deox test -target
+wasi/wasm32</code> builds, which lists its tests with <code>--list</code> and runs
+one with <code>--run NAME</code>. It writes <code>deox_test.js</code> beside
+<code>deox_host.js</code> and a page. <code>runTests(wasm, options)</code> compiles the
+module once and runs each test in an instance of its own, so a
+panic ends that instance and fails one test; the host's <code>run</code> now
+takes a compiled module as well as its bytes. The report is
+<code>deox test</code>'s, without a panic's backtrace, which a module in a page
+has no means to print. A test that never ends holds the page, which
+has no process to kill; running each instance in a worker would
+lift that, and is left until a course exercise needs it.
+TestWebTests, in cmd/deox, builds the tutorial's textkit/slug and
+testdata/webtests (a passing test, a failing one, and one that
+prints and then panics) under both backends, runs each under node,
+and compares the report with <code>deox test</code>'s, times and backtraces
+aside.</p>
+</li>
 </ol>
 <ol>
 <li><strong>Exercises in the playground.</strong> <code>/api/test</code> in cmd/deox-play, the
