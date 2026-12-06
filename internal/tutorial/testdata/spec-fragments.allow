@@ -1,0 +1,31 @@
+# Blocks of SPEC.md and SYNTAX.md that are not meant to parse
+# (TestSpecFragments in internal/tutorial): a signature with no body, a
+# piece of grammar, a table of types or of operators, a program's
+# output, the spelling of a step of #608 that is not built yet.
+# One per line: PAGE: the block's first line. A block that starts to
+# parse, or that leaves its page, must leave this list: the test says.
+SPEC.md: let n = shared Node{ value: 1, next: None }
+SPEC.md: fn length(s: string) -> int             // reads s
+SPEC.md: panic: index out of range
+SPEC.md: panic: index out of range
+SPEC.md: module example.com/app
+SYNTAX.md: type Pair = (int, string)
+SYNTAX.md: int  float       // the defaults: 64 bits on every target; every length and index is an int
+SYNTAX.md: [int][1, 2, 3]            // List[int]
+SYNTAX.md: fn length(s: string) -> int               // reads s
+SYNTAX.md: fn (l: List[T]) get(i: int) -> T?         // a copy of the element, in practice a count
+SYNTAX.md: fn connect(addr: string, timeout: Duration = 30 * time.second, retries: int = 3) -> Result[Conn, Error]
+SYNTAX.md: fn join(first: string, rest: ..string) -> string { for part in rest { ... } }
+SYNTAX.md: fn show(x: Named) -> string            // borrows an interface value
+SYNTAX.md: fn describe[T: fields[formattable]](v: T) -> string {
+SYNTAX.md: pattern  = alt { "|" alt }
+SYNTAX.md: let a = shared Node{ value: 1, next: None, prev: None }
+SYNTAX.md: fn sum(t: shared Tree) -> int {
+SYNTAX.md: fn compare(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int { ... }
+SYNTAX.md: import "atomic"
+SYNTAX.md: import "zlib.h"                        // the package zlib: zlib.crc32, zlib.Z_OK
+SYNTAX.md: postfix   x.f   t.0   x[i]   f(x)   x?
+SYNTAX.md: @c struct timeval { ... }              // C layout
+SYNTAX.md: @kernel(workgroup: 64) fn sums(i: int, xs: []f32, out: mut []f32, tile: group [64]f32) { }
+SYNTAX.md: enum Op {
+SYNTAX.md: const HALT: u8 = 3

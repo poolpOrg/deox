@@ -145,7 +145,7 @@ fn main() -> Result[(), Error] {
     let args = os.args()
     let mode = (args.get(1) or "").copy()
     if mode != "serve" && mode != "ws" && mode != "h2" {
-        eprint("usage: web serve | web ws URL | web h2 HOST:PORT")
+        eprintln("usage: web serve | web ws URL | web h2 HOST:PORT")
         os.exit(2)
     }
     if mode == "serve" { return serve() }

@@ -200,7 +200,7 @@ break continue select chan onexit onerror unsafe asm extern
 own ref weak discard or in as with where true false nil`, and `var` is
 reserved. These are keywords only where a declaration or clause expects
 them, and names elsewhere: `type struct enum interface import unit
-const from link borrow default`.
+const from link borrow`.
 
 Operators, highest first; one line binds equally and associates left:
 
@@ -651,7 +651,7 @@ fn repeat(s: string, n: int) -> string  // s repeated n times.
 fn to_upper(s: string) -> string  // s in upper case.
 fn to_lower(s: string) -> string  // s in lower case, by unicode.to_lower when it is not all ASCII.
 fn parse_int(s: string) -> int?  // A decimal integer with an optional sign, or None.
-fn parse_float(s: string) -> float?  // A float in the usual syntax, with exponents, inf and nan; the whole string must be the number.
+fn parse_float(s: string) -> float?  // A float in the usual syntax, including exponents, inf and nan; the whole string must be the number.
 fn runes(s: string) -> Runes  // An iterator over the runes of s, as decode_rune reads them: each invalid byte comes out as U+FFFD.
 fn rune_count(s: string) -> int  // The number of runes in s.
 fn pad_left(s: string, width: int, pad: string) -> string  // s padded on the left with pad to width runes.
@@ -784,11 +784,11 @@ fn (m: Mutex[T]) get[U](f: fn(mut T) -> U) -> U  // Like lock, returning what f 
 ```text
 package math
 fn sqrt[U: unit](x: float[U**2]) -> float[U]  // The square root of x; NaN for a negative x.
-fn pow(x: float, y: float) -> float  // x to the power y.
+fn pow(x: float, y: float) -> float  // x raised to the power y.
 fn abs(x: float) -> float  // x without its sign.
 fn floor(x: float) -> float  // The largest whole number not above x: floor(-2.7) is -3.
 fn ceil(x: float) -> float  // The smallest whole number not below x: ceil(-2.7) is -2.
-fn round(x: float) -> float  // The whole number nearest x, halves away from zero: round(-2.5) is -3.
+fn round(x: float) -> float  // The whole number nearest x, halves away from zero: round(2.5) is 3 and round(-2.5) is -3.
 fn fmin(x: float, y: float) -> float  // The smaller of x and y; when one is NaN, the other.
 fn fmax(x: float, y: float) -> float  // The larger of x and y; when one is NaN, the other.
 fn imin(a: int, b: int) -> int  // The smaller of a and b.

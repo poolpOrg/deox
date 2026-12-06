@@ -39,7 +39,7 @@ fn apart(n: int) -> Noisy {
 
 fn copied(n: int) -> string {
     return match page(n) {
-        Some(p) => p.text.copy()
+        Some(p) => p.text
         None    => "no page"
     }
 }
@@ -55,7 +55,7 @@ fn whole(n: int) -> Reply {
     }
 }
 
-fn longer(a: own string, b: own string) -> string => if a.len() > b.len() { a } else { b }
+fn longer(a: string, b: string) -> string => if a.len() > b.len() { a } else { b }
 
 fn shorter(a: string, b: string) -> int {
     let pick = if a.len() < b.len() { a } else { b }

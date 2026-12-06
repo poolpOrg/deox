@@ -125,7 +125,7 @@ fn main() {
     match run(os.args()) {
         Ok(_)  => { }
         Err(e) => {
-            eprint(f"hashes: {e.why}")
+            eprintln(f"hashes: {e.why}")
             os.exit(1)
         }
     }

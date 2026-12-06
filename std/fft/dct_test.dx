@@ -24,9 +24,9 @@ fn dct_seed(func: string, typ: int, norm: string, n: int) -> u64 {
     return 4398046511104 + n as u64 * 64 + code
 }
 
-fn dct_input(func: string, typ: int, norm: string, n: int) -> List[f64] {
+fn dct_input(func: string, typ: int, norm: string, n: int) -> List[float] {
     let mut g = Lcg{ s: dct_seed(func, typ, norm, n) }
-    let mut out = List[f64].with_capacity(n)
+    let mut out = List[float].with_capacity(n)
     for _ in 0..n { out.push(g.next()) }
     return out
 }
@@ -54,14 +54,14 @@ fn norm_of(s: string) -> Norm {
     return Norm.Backward
 }
 
-fn run_case(func: string, xs: []f64, kind: Kind, norm: Norm) -> List[f64] {
+fn run_case(func: string, xs: []float, kind: Kind, norm: Norm) -> List[float] {
     if func == "dct" { return dct_norm(xs, kind, norm) }
     if func == "idct" { return idct_norm(xs, kind, norm) }
     if func == "dst" { return dst_norm(xs, kind, norm) }
     return idst_norm(xs, kind, norm)
 }
 
-fn rms_of_values(w: []string) -> f64 {
+fn rms_of_values(w: []string) -> float {
     let mut s = 0.0
     let mut c = 0.0
     let mut i: int = 4
@@ -76,10 +76,10 @@ fn rms_of_values(w: []string) -> f64 {
 
 // The bound of a type's error: the DCT-IV of an odd n turns its input,
 // transforms 2n and turns again, and rounds most.
-fn dct_bound(typ: int) -> f64 => if typ == 4 { 4.0 } else { bound_radix }
+fn dct_bound(typ: int) -> float => if typ == 4 { 4.0 } else { bound_radix }
 
 @test fn cosine_and_sine_against_scipy() {
-    let mut worst = List[f64].filled(5, 0.0)
+    let mut worst = List[float].filled(5, 0.0)
     let mut worst_at = List[string].filled(5, "")
     let mut cases = 0
     for line in strings.lines(dct_vectors) {
@@ -166,8 +166,8 @@ fn lengths_to(top: int) -> List[int] {
 @test fn sine_is_the_cosine_bits() {
     for n in lengths_to(130) {
         let xs = reals(n, 1)
-        let mut alt = [f64][]
-        let mut rev = [f64][]
+        let mut alt = [float][]
+        let mut rev = [float][]
         for j in 0..n {
             alt.push(if j % 2 == 1 { -xs[j] } else { xs[j] })
             rev.push(xs[n - 1 - j])
@@ -180,11 +180,11 @@ fn lengths_to(top: int) -> List[int] {
             let s4 = dst_norm(xs[..], Kind.IV, norm)
             let c4 = dct_norm(rev[..], Kind.IV, norm)
             for k in 0..n {
-                assert(f64.to_bits(s2[k]) == f64.to_bits(c2[n - 1 - k]), f"dst-ii of {n} at {k}")
+                assert(float.to_bits(s2[k]) == float.to_bits(c2[n - 1 - k]), f"dst-ii of {n} at {k}")
                 let c = if k % 2 == 1 { -c3[k] } else { c3[k] }
-                assert(f64.to_bits(s3[k]) == f64.to_bits(c), f"dst-iii of {n} at {k}")
+                assert(float.to_bits(s3[k]) == float.to_bits(c), f"dst-iii of {n} at {k}")
                 let d = if k % 2 == 1 { -c4[k] } else { c4[k] }
-                assert(f64.to_bits(s4[k]) == f64.to_bits(d), f"dst-iv of {n} at {k}")
+                assert(float.to_bits(s4[k]) == float.to_bits(d), f"dst-iv of {n} at {k}")
             }
         }
     }
@@ -196,7 +196,7 @@ fn lengths_to(top: int) -> List[int] {
     let mut worst = 0.0
     for n in (1 as int)..64 {
         for j in 0..n {
-            let mut xs = List[f64].filled(n, 0.0)
+            let mut xs = List[float].filled(n, 0.0)
             xs[j] = 1.0
             let y2 = dct(xs[..], Kind.II)
             let y3 = dct(xs[..], Kind.III)
@@ -223,17 +223,17 @@ fn lengths_to(top: int) -> List[int] {
     for n in (1 as int)..300 {
         let xs = reals(n, 1)
         let mut x32 = [f32][]
-        let mut x64 = [f64][]
+        let mut x64 = [float][]
         for x in xs {
             x32.push(x as f32)
-            x64.push((x as f32) as f64)
+            x64.push((x as f32) as float)
         }
         for kind in kinds {
             if !defined(kind, n) { continue }
             let y32 = dct(x32[..], kind)
             let y64 = dct(x64[..], kind)
             let scale = eps32 * rms_real(y64[..]) * logn(n)
-            for k in 0..n { worst = math.fmax(worst, math.abs(y32[k] as f64 - y64[k]) / scale) }
+            for k in 0..n { worst = math.fmax(worst, math.abs(y32[k] as float - y64[k]) / scale) }
         }
     }
     // Makhoul's turn and the separating pass round twice more than the
@@ -243,10 +243,10 @@ fn lengths_to(top: int) -> List[int] {
 }
 
 @test fn cosine_plans() {
-    let p = DctPlan[f64].new(8, Kind.II).normalized(Norm.Ortho)
-    assert(p.len() == 8 && p.scratch_len() == Plan[f64].new(4).scratch_len(), "the plan's lengths")
-    let mut block = List[f64].filled(8, 1.0)
-    let mut scratch = List[f64].filled(p.scratch_len(), 0.0)
+    let p = DctPlan[float].new(8, Kind.II).normalized(Norm.Ortho)
+    assert(p.len() == 8 && p.scratch_len() == Plan[float].new(4).scratch_len(), "the plan's lengths")
+    let mut block = List[float].filled(8, 1.0)
+    let mut scratch = List[float].filled(p.scratch_len(), 0.0)
     p.forward_with(&block[..], &scratch[..])
     assert(math.abs(block[0] - math.sqrt(8.0)) < 1e-15, f"the DC of a constant block: {block[0]}")
     for k in 1..8 { assert(math.abs(block[k]) < 1e-15, f"bin {k} of a constant block: {block[k]}") }
@@ -267,8 +267,8 @@ fn lengths_to(top: int) -> List[int] {
         let xs = reals(n, 1)
         for kind in [Kind.II, Kind.III] {
             for norm in [Norm.Backward, Norm.Ortho, Norm.Forward] {
-                for y in dct_norm(xs[..], kind, norm) { h = u64.wrapping_mul(h ^ f64.to_bits(y), 1099511628211) }
-                for y in idst_norm(xs[..], kind, norm) { h = u64.wrapping_mul(h ^ f64.to_bits(y), 1099511628211) }
+                for y in dct_norm(xs[..], kind, norm) { h = u64.wrapping_mul(h ^ float.to_bits(y), 1099511628211) }
+                for y in idst_norm(xs[..], kind, norm) { h = u64.wrapping_mul(h ^ float.to_bits(y), 1099511628211) }
             }
         }
     }
@@ -287,9 +287,9 @@ fn lengths_to(top: int) -> List[int] {
         for kind in [Kind.I, Kind.IV] {
             for norm in [Norm.Backward, Norm.Ortho, Norm.Forward] {
                 if defined(kind, n) {
-                    for y in dct_norm(xs[..], kind, norm) { h = u64.wrapping_mul(h ^ f64.to_bits(y), 1099511628211) }
+                    for y in dct_norm(xs[..], kind, norm) { h = u64.wrapping_mul(h ^ float.to_bits(y), 1099511628211) }
                 }
-                for y in idst_norm(xs[..], kind, norm) { h = u64.wrapping_mul(h ^ f64.to_bits(y), 1099511628211) }
+                for y in idst_norm(xs[..], kind, norm) { h = u64.wrapping_mul(h ^ float.to_bits(y), 1099511628211) }
             }
         }
     }

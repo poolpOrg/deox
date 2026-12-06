@@ -10,9 +10,9 @@ struct Style {
     fill: Rgb?
     fill_alpha: int
     stroke: Rgb?
-    stroke_width: f64
+    stroke_width: float
     round: bool
-    font_px: f64
+    font_px: float
     clip: Box
 }
 
@@ -28,7 +28,7 @@ struct Elem {
 
 // v, written with at most two decimals and maybe a minus, as a number:
 // read as hundredths, which is exact.
-fn coord(v: string) -> f64 {
+fn coord(v: string) -> float {
     let mut i: int = 0
     let mut neg = false
     if v.len() > 0 && v[0] == '-' {
@@ -52,7 +52,7 @@ fn coord(v: string) -> f64 {
     }
     if digits == 1 { frac *= 10 }
     let h = whole * 100 + frac
-    let x = h as f64 / 100.0
+    let x = h as float / 100.0
     return if neg { -x } else { x }
 }
 
@@ -63,7 +63,7 @@ fn attr(e: Elem, name: string) -> string {
     }
 }
 
-fn num_attr(e: Elem, name: string) -> f64 => coord(attr(e, name))
+fn num_attr(e: Elem, name: string) -> float => coord(attr(e, name))
 
 fn hex(b: u8) -> int {
     if b >= '0' && b <= '9' { return (b - '0') as int }
@@ -182,7 +182,7 @@ fn restyle(s: Style, e: Elem, clips: Map[string, Box]) -> Style {
 
 // A line one pixel wide along an axis is moved to the middle of its
 // pixels, so that it is sharp.
-fn snap(v: f64, w: f64) -> f64 {
+fn snap(v: float, w: float) -> float {
     if w != 1.0 { return v }
     return math.floor(v) + 0.5
 }
@@ -339,7 +339,7 @@ fn rasterize(svg: string, w: int, h: int) -> Image {
     return img
 }
 
-fn rect_pts(x: f64, y: f64, w: f64, h: f64) -> List[Pt] {
+fn rect_pts(x: float, y: float, w: float, h: float) -> List[Pt] {
     let mut c = [Pt][]
     c.push(Pt{ x: x, y: y })
     c.push(Pt{ x: x, y: y + h })

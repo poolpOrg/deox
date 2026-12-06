@@ -79,11 +79,11 @@ fn main() -> Result[(), gpu.Error] {
         let h = hout.read()?
         for i in 0..n {
             if !same(d[i], h[i]) {
-                if bad < 10 { print(f"op {op} on {xs[i]:.17g}, {ys[i]:.17g}: {d[i]:.17g} on the device, {h[i]:.17g} on the processor") }
+                if bad < 10 { println(f"op {op} on {xs[i]:.17g}, {ys[i]:.17g}: {d[i]:.17g} on the device, {h[i]:.17g} on the processor") }
                 bad += 1
             }
         }
     }
-    print(f"{OPS} operations, {n} pairs: {bad} differ")
+    println(f"{OPS} operations, {n} pairs: {bad} differ")
     return Ok(())
 }

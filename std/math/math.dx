@@ -9,7 +9,7 @@
 /// The square root of x; NaN for a negative x. It keeps units: the
 /// root of an f64[m**2] is an f64[m], and of an f64 an f64.
 @noalloc @nopanic @noblock @realtime @builtin pub fn sqrt[U: unit](x: float[U**2]) -> float[U]
-/// x to the power y. pow(x, 0.0) is 1 for every x, and a
+/// x raised to the power y. pow(x, 0.0) is 1 for every x, and a
 /// negative x with a y that is not a whole number gives NaN.
 @noalloc @nopanic @noblock @realtime @builtin pub fn pow(x: float, y: float) -> float
 /// x without its sign. For an int, iabs.
@@ -18,8 +18,8 @@
 @noalloc @nopanic @noblock @realtime @builtin pub fn floor(x: float) -> float
 /// The smallest whole number not below x: ceil(-2.7) is -2.
 @noalloc @nopanic @noblock @realtime @builtin pub fn ceil(x: float) -> float
-/// The whole number nearest x, halves away from zero: round(-2.5) is
-/// -3.
+/// The whole number nearest x, halves away from zero: round(2.5) is 3
+/// and round(-2.5) is -3.
 @noalloc @nopanic @noblock @realtime @builtin pub fn round(x: float) -> float
 /// The sine of x, x in radians.
 @noalloc @nopanic @noblock @realtime @builtin pub fn sin(x: float) -> float

@@ -253,7 +253,7 @@ fn one[P: int](op: int, mode: Rounding, r: mut Rng) -> string {
         return at_text[P](a, r.next() % 7, mode)
     }
     if op == 8 {
-        let d = f64.from_bits(r.next())
+        let d = float.from_bits(r.next())
         let (x, t) = Float[P].from_f64_round(d, mode)
         return text[P](x, t)
     }

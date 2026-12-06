@@ -28,13 +28,13 @@ import "tensor"
 // A generator of the same numbers on every machine: no libm.
 struct Lcg { s: u64 }
 
-fn (g: mut Lcg) next() -> f64 {
+fn (g: mut Lcg) next() -> float {
     g.s = u64.wrapping_add(u64.wrapping_mul(g.s, 6364136223846793005), 1442695040888963407)
-    return (g.s >> 11) as f64 / 9007199254740992.0
+    return (g.s >> 11) as float / 9007199254740992.0
 }
 
 // About normal, mean mu and deviation sigma: twelve uniforms summed.
-fn (g: mut Lcg) normal(mu: f64, sigma: f64) -> f64 {
+fn (g: mut Lcg) normal(mu: float, sigma: float) -> float {
     let mut t = 0.0
     for _ in 0..12 { t += g.next() }
     return mu + sigma * (t - 6.0)
@@ -88,11 +88,11 @@ fn golden(name: string, c: Chart, want: string, want_png: string) {
 // Two curves of polynomials, so that no libm function is in the data,
 // with a title, axis labels and a legend.
 fn line_chart() -> Chart {
-    let mut xs = [f64][]
-    let mut a = [f64][]
-    let mut b = [f64][]
+    let mut xs = [float][]
+    let mut a = [float][]
+    let mut b = [float][]
     for i in 0..41 {
-        let x = i as f64 / 4.0
+        let x = i as float / 4.0
         xs.push(x)
         a.push(x * x / 10.0 - x + 3.0)
         b.push(0.5 * x - 1.0)
@@ -104,10 +104,10 @@ fn line_chart() -> Chart {
 
 fn scatter_chart() -> Chart {
     let mut g = Lcg{ s: 7 }
-    let mut xs = [f64][]
-    let mut ys = [f64][]
-    let mut us = [f64][]
-    let mut vs = [f64][]
+    let mut xs = [float][]
+    let mut ys = [float][]
+    let mut us = [float][]
+    let mut vs = [float][]
     for _ in 0..60 {
         let x = g.next() * 100.0
         xs.push(x)
@@ -147,8 +147,8 @@ fn stacked_chart() -> Chart {
 
 fn histogram_chart() -> Chart {
     let mut g = Lcg{ s: 42 }
-    let mut a = [f64][]
-    let mut b = [f64][]
+    let mut a = [float][]
+    let mut b = [float][]
     for _ in 0..500 { a.push(g.normal(10.0, 2.0)) }
     for _ in 0..300 { b.push(g.normal(14.0, 1.5)) }
     return histogram(a, Bins.Auto).name("control").histogram(b, Bins.Width(0.5)).name("treated").title("Distribution").x_label("value").y_label("count")
@@ -159,11 +159,11 @@ fn histogram_chart() -> Chart {
 }
 
 fn log_chart() -> Chart {
-    let mut xs = [f64][]
-    let mut ys = [f64][]
+    let mut xs = [float][]
+    let mut ys = [float][]
     let mut y = 0.002
     for i in 0..30 {
-        xs.push(i as f64)
+        xs.push(i as float)
         ys.push(y)
         y *= 1.9
     }
@@ -196,7 +196,7 @@ fn turned_chart() -> Chart {
 @test fn turned_labels_are_their_golden_file() => golden("turned", turned_chart(), turned_svg, turned_png)
 
 @test fn ticks_are_round_numbers() {
-    let cases: [6](f64, f64, string) = [
+    let cases: [6](float, float, string) = [
         (0.0, 10.0, "0 2 4 6 8 10"),
         (0.0, 1.0, "0 0.2 0.4 0.6 0.8 1"),
         (-3.2, 7.9, "\u{2212}4 \u{2212}2 0 2 4 6 8"),
@@ -298,7 +298,7 @@ fn message_of(c: Chart) -> string {
     let pts = tensor.from([1, 2, 3, 4], [2, 2])
     let s = scatter_of_tensor(pts)?
     assert(s.series[0].xs == to_list([1.0, 3.0]) && s.series[0].ys == to_list([2.0, 4.0]), "the rows of [n, 2] are points")
-    match line_of_tensor(tensor.zeros[f64]([2, 3])) {
+    match line_of_tensor(tensor.zeros[float]([2, 3])) {
         Ok(_)  => panic("a [2, 3] tensor was plotted")
         Err(e) => assert(e.message() == "plot: a tensor of shape [2, 3]; plot one of shape [n], the values over 0..n, or [n, 2], the points", e.message())
     }
