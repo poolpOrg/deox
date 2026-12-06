@@ -48,7 +48,7 @@ fn secret() -> string {
 // A table indexed by a poisoned byte.
 @test fn leaks_by_index() {
     let s = secret()
-    let mut table = List[u8]()
+    let mut table = [u8][]
     for i in 0..256 as size { table.push(u8.truncate(i * 7)) }
     poison(s)
     let v = table[s[5] as size]

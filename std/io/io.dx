@@ -519,7 +519,7 @@ pub struct BufWriter[W: Writer] {
 /// Wraps a Writer, which it owns from then on, behind a buffer of
 /// 65536 bytes.
 pub fn buffered_writer[W: Writer](w: own W) -> BufWriter[W] {
-    return BufWriter[W]{ dst: w, chunks: List[string](), held: 0, cap: 65536, closing: false }
+    return BufWriter[W]{ dst: w, chunks: [string][], held: 0, cap: 65536, closing: false }
 }
 
 /// Adds data to the buffer, writing the buffer out when it is full. A

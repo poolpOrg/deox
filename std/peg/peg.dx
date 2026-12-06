@@ -356,7 +356,7 @@ fn (p: mut Parser) prec() -> ref Expr! {
     p.pos += 1
     let operand = p.choice()?
     p.skip()
-    let mut levels = List[Level]()
+    let mut levels = [Level][]
     while p.peek() == ';' {
         p.pos += 1
         p.skip()
@@ -365,8 +365,8 @@ fn (p: mut Parser) prec() -> ref Expr! {
         if let Some(k) = p.name() {
             if k == "right" && p.peek() != ':' { right = true } else { p.pos = lat }
         }
-        let mut ops = List[ref Expr]()
-        let mut ats = List[size]()
+        let mut ops = [ref Expr][]
+        let mut ats = [size][]
         loop {
             p.skip()
             let c = p.peek()
@@ -427,7 +427,7 @@ fn (p: mut Parser) item() -> ref Expr! {
 }
 
 fn (p: mut Parser) sequence() -> ref Expr! {
-    let mut items = List[ref Expr]()
+    let mut items = [ref Expr][]
     loop {
         p.skip()
         let c = p.peek()
@@ -443,7 +443,7 @@ fn (p: mut Parser) sequence() -> ref Expr! {
 }
 
 fn (p: mut Parser) choice() -> ref Expr! {
-    let mut alts = List[ref Expr]()
+    let mut alts = [ref Expr][]
     alts.push(p.sequence()?)
     loop {
         p.skip()
@@ -457,7 +457,7 @@ fn (p: mut Parser) choice() -> ref Expr! {
 
 fn parse_rules(src: string) -> List[Rule]! {
     let mut p = Parser{ src: src.copy(), pos: 0, depth: 0 }
-    let mut rules = List[Rule]()
+    let mut rules = [Rule][]
     loop {
         p.skip()
         if p.at_end() { break }
@@ -495,10 +495,10 @@ fn rule_index(rules: List[Rule], name: string) -> int {
 }
 
 fn distance(a: string, b: string) -> size {
-    let mut prev = List[size]()
+    let mut prev = [size][]
     for j in 0..=b.len() { prev.push(j) }
     for i in 1..=a.len() {
-        let mut cur = List[size]()
+        let mut cur = [size][]
         cur.push(i)
         for j in 1..=b.len() {
             let cost: size = if a[i - 1] == b[j - 1] { 0 } else { 1 }
@@ -623,9 +623,9 @@ fn check_prec(src: string, rules: List[Rule], nul: List[bool], operand: ref Expr
         return fail(src, at, f"the operand of the %prec at {pos_text(src, at)} can match nothing, so its operators could repeat forever; make it consume input")
     }
     // The literal operators met so far, as text and as written.
-    let mut texts = List[string]()
-    let mut descs = List[string]()
-    let mut ats = List[size]()
+    let mut texts = [string][]
+    let mut descs = [string][]
+    let mut ats = [size][]
     for l in levels {
         let first = texts.len()
         for i in 0..l.ops.len() {
@@ -672,7 +672,7 @@ fn seq_labels(e: ref Expr, out: mut List[(string, size)]) {
 fn check_labels(src: string, e: ref Expr) -> ()! {
     match e {
         Seq(items)               => {
-            let mut seen = List[(string, size)]()
+            let mut seen = [(string, size)][]
             seq_labels(e, &seen)
             for i in 0..seen.len() {
                 let (name, at) = seen.get(i) or panic("label")
@@ -720,9 +720,9 @@ fn first_calls(rules: List[Rule], nul: List[bool], e: ref Expr, out: mut List[si
 }
 
 fn check_left_recursion(src: string, rules: List[Rule], nul: List[bool]) -> ()! {
-    let mut firsts = List[List[size]]()
+    let mut firsts = [List[size]][]
     for r in rules {
-        let mut out = List[size]()
+        let mut out = [size][]
         first_calls(rules, nul, r.body, &out)
         firsts.push(out)
     }
@@ -730,7 +730,7 @@ fn check_left_recursion(src: string, rules: List[Rule], nul: List[bool]) -> ()! 
         // A search for a path from start back to start; from[i] is the
         // rule the search reached i from, or -1.
         let mut from = List.filled(rules.len(), -1)
-        let mut work = List[size]()
+        let mut work = [size][]
         work.push(start)
         let mut found = false
         let mut last: size = 0
@@ -749,7 +749,7 @@ fn check_left_recursion(src: string, rules: List[Rule], nul: List[bool]) -> ()! 
             if found { break }
         }
         if found {
-            let mut path = List[size]()
+            let mut path = [size][]
             let mut k = last
             while k != start {
                 path.push(k)
@@ -945,7 +945,7 @@ fn (c: mut Compiler) prec_operand(rules: List[Rule], base: size, i: size, n: siz
 }
 
 fn (c: mut Compiler) compile_choice(rules: List[Rule], alts: List[ref Expr]) {
-    let mut commits = List[int]()
+    let mut commits = [int][]
     for i in 0..alts.len() {
         let x = alts.get(i) or panic("alt")
         if i + 1 < alts.len() {
@@ -1024,9 +1024,9 @@ pub fn compile(grammar: string) -> Grammar! {
     let nul = nullables(rules)
     for r in rules { check_reps(grammar, rules, nul, r.body)? }
     check_left_recursion(grammar, rules, nul)?
-    let mut names = List[string]()
+    let mut names = [string][]
     for r in rules { names.push(r.name.copy()) }
-    let mut c = Compiler{ insts: List[Inst](), labels: List[string](), sets: List[List[bool]](), descs: List[string](), rule: 0, nrules: rules.len(), levels: List[int]() }
+    let mut c = Compiler{ insts: [Inst][], labels: [string][], sets: [List[bool]][], descs: [string][], rule: 0, nrules: rules.len(), levels: [int][] }
     // The start rule's node is the root, silent or not, and the input
     // must end where it does.
     discard c.emit(Open(rule: 0, label: -1))
@@ -1038,7 +1038,7 @@ pub fn compile(grammar: string) -> Grammar! {
     discard c.emit(FailTwice(desc: c.desc("the end of the input") as int))
     c.insts[ch as size] = Choice(alt: c.here())
     discard c.emit(End)
-    let mut entry = List[int]()
+    let mut entry = [int][]
     for i in 0..rules.len() {
         entry.push(c.here())
         c.rule = i as int
@@ -1046,7 +1046,7 @@ pub fn compile(grammar: string) -> Grammar! {
         discard c.emit(Ret)
     }
     for x in c.levels { entry.push(x) }
-    let mut shapes = List[List[Shape]]()
+    let mut shapes = [List[Shape]][]
     for i in 0..rules.len() {
         let mut busy = List.filled(rules.len(), false)
         let mut again = List.filled(rules.len(), false)
@@ -1097,12 +1097,12 @@ fn shape(rules: List[Rule], e: ref Expr, busy: mut List[bool], again: mut List[b
     return match e {
         Ref(name, _)        => {
             let i = rule_index(rules, name)
-            if i < 0 { return List[Shape]() }
+            if i < 0 { return [Shape][] }
             let r = rules.get(i as size) or panic("rule")
-            if r.name[0] != '_' { return List[Shape]() }
+            if r.name[0] != '_' { return [Shape][] }
             if busy[i as size] {
                 again[i as size] = true
-                return List[Shape]()
+                return [Shape][]
             }
             busy[i as size] = true
             let mut xs = shape(rules, r.body, &busy, &again)
@@ -1111,12 +1111,12 @@ fn shape(rules: List[Rule], e: ref Expr, busy: mut List[bool], again: mut List[b
             xs
         }
         Seq(items)          => {
-            let mut xs = List[Shape]()
+            let mut xs = [Shape][]
             for x in items { xs = both(xs, shape(rules, x, &busy, &again)) }
             xs
         }
         Choice(alts)        => {
-            let mut xs = List[Shape]()
+            let mut xs = [Shape][]
             let mut first = true
             for x in alts {
                 let ys = shape(rules, x, &busy, &again)
@@ -1130,19 +1130,19 @@ fn shape(rules: List[Rule], e: ref Expr, busy: mut List[bool], again: mut List[b
             if op == '?' { optional_shape(xs) } else { repeat(xs, op == '+') }
         }
         Label(name, _, _)   => {
-            let mut xs = List[Shape]()
+            let mut xs = [Shape][]
             xs.push(Shape{ label: name.copy(), min: 1, max: 1 })
             xs
         }
         Prec(operand, _, _) => {
             // The operand alone, or an operator's three children.
-            let mut op = List[Shape]()
+            let mut op = [Shape][]
             op.push(Shape{ label: "left", min: 1, max: 1 })
             op.push(Shape{ label: "op", min: 1, max: 1 })
             op.push(Shape{ label: "right", min: 1, max: 1 })
             either(shape(rules, operand, &busy, &again), op)
         }
-        _                   => List[Shape]()
+        _                   => [Shape][]
     }
 }
 
@@ -1166,7 +1166,7 @@ fn both(xs: List[Shape], ys: List[Shape]) -> List[Shape] {
 
 // xs or ys: a label one of them lacks may be missing.
 fn either(xs: List[Shape], ys: List[Shape]) -> List[Shape] {
-    let mut out = List[Shape]()
+    let mut out = [Shape][]
     for x in xs {
         let j = find_shape(ys, x.label)
         if j < 0 {
@@ -1185,14 +1185,14 @@ fn either(xs: List[Shape], ys: List[Shape]) -> List[Shape] {
 }
 
 fn optional_shape(xs: List[Shape]) -> List[Shape] {
-    let mut out = List[Shape]()
+    let mut out = [Shape][]
     for x in xs { out.push(Shape{ label: x.label.copy(), min: 0, max: x.max }) }
     return out
 }
 
 // xs any number of times, or at least once.
 fn repeat(xs: List[Shape], once: bool) -> List[Shape] {
-    let mut out = List[Shape]()
+    let mut out = [Shape][]
     for x in xs {
         out.push(Shape{ label: x.label.copy(), min: if once { x.min } else { 0 }, max: if x.max > 0 { many_times } else { 0 } })
     }
@@ -1294,7 +1294,7 @@ fn quoted_at(text: string, pos: size) -> string {
 /// bounded time and memory.
 pub fn (g: Grammar) parse(text: string, max_depth: size = default_depth, max_steps: size = 0) -> Result[Tree, ParseError] {
     let budget = if max_steps > 0 { max_steps } else { 1000 * text.len() + 100000 }
-    let mut m = Machine{ stack: List[Frame](), log: List[Event](), calls: 0, quiet: 0, far: 0, expected: List[size]() }
+    let mut m = Machine{ stack: [Frame][], log: [Event][], calls: 0, quiet: 0, far: 0, expected: [size][] }
     let mut pc: int = 0
     let mut pos: size = 0
     let mut steps: size = 0
@@ -1388,7 +1388,7 @@ pub fn (g: Grammar) parse(text: string, max_depth: size = default_depth, max_ste
         pc = m.backtrack(&pos)
         if pc < 0 {
             let (line, col) = line_col(text, m.far)
-            let mut expected = List[string]()
+            let mut expected = [string][]
             for d in m.expected { expected.push((g.descs.get(d) or "").copy()) }
             return Err(Syntax(at: m.far, line: line, col: col, expected: expected, found: quoted_at(text, m.far)))
         }
@@ -1417,10 +1417,10 @@ pub struct Tree {
 }
 
 fn (g: Grammar) tree(log: List[Event]) -> Tree {
-    let mut nodes = List[Node]()
-    let mut open = List[size]()
+    let mut nodes = [Node][]
+    let mut open = [size][]
     // The index in the log of the event that made each node.
-    let mut made = List[size]()
+    let mut made = [size][]
     for k in 0..log.len() {
         let ev = log.get(k) or panic("peg: event")
         if ev.open && ev.from >= 0 {
@@ -1430,7 +1430,7 @@ fn (g: Grammar) tree(log: List[Event]) -> Tree {
             let n = nodes[parent].children.len()
             let mut cut = n
             while cut > 0 && (made.get(nodes[parent].children[cut - 1]) or 0) >= ev.from as size { cut -= 1 }
-            let mut kids = List[size]()
+            let mut kids = [size][]
             for j in cut..n { kids.push(nodes[parent].children[j]) }
             nodes[parent].children.truncate(cut)
             let i = nodes.len()
@@ -1443,7 +1443,7 @@ fn (g: Grammar) tree(log: List[Event]) -> Tree {
             made.push(k)
             let i = nodes.len()
             if let Some(parent) = open.last() { nodes[parent].children.push(i) }
-            nodes.push(Node{ rule: ev.rule, label: ev.label, start: ev.pos, end: ev.pos, children: List[size]() })
+            nodes.push(Node{ rule: ev.rule, label: ev.label, start: ev.pos, end: ev.pos, children: [size][] })
             open.push(i)
         } else {
             let i = open.pop() or panic("peg: close without open")
@@ -1505,7 +1505,7 @@ pub fn (t: Tree) child(n: size, label: string) -> size? {
 
 /// Every child of node n with the label, in order.
 pub fn (t: Tree) children_labelled(n: size, label: string) -> List[size] {
-    let mut out = List[size]()
+    let mut out = [size][]
     for c in (t.nodes.get(n) or panic("peg: no such node")).children {
         if t.label(c) == label { out.push(c) }
     }
@@ -1517,7 +1517,7 @@ pub fn (t: Tree) children_labelled(n: size, label: string) -> List[size] {
 /// tests and for reading a grammar's output.
 pub fn (t: Tree) dump(input: string) -> string {
     let mut sb = ""
-    let mut work = List[(size, size)]()
+    let mut work = [(size, size)][]
     work.push((0, 0))
     while let Some((n, depth)) = work.pop() {
         for _ in 0..depth { sb.push("  ") }
