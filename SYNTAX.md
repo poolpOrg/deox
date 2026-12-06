@@ -173,6 +173,9 @@ fn log(msg: string) {             // no arrow: returns nothing, cannot fail
     ...
 }
 
+fn area(r: f64) -> f64 => 3.14159 * r * r   // an expression body
+fn greet(name: string) => print(f"hello, {name}")
+
 pub type Port = u16               // distinct named type, not an alias
 
 pub unit m                        // a base unit: a dimension of its own (docs/units.md)
@@ -181,6 +184,13 @@ unit rad = 1                      // an alias of no unit at all
 unit km = 1000 * m                // a scaled unit: a symbol of its own, 1000 m
 unit deg = (math.pi / 180.0) * rad // a factor: literals and lets of constants
 ```
+
+After a function's or a method's signature, the body is a block or
+`=> expression`, as a closure's is (§15). `=> e` is the block
+`{ return e }`, or `{ e }` in a function with no result, and is checked
+and compiled as that block; after `=>`, a `{` opens a block, as in a
+`match` arm. An assignment is a statement, not an expression, so a
+body that assigns is a block.
 
 A binding is declared with `let`, and one that changes with `let mut`:
 `mut` is the word for a place that changes in a `mut` parameter and
@@ -1321,7 +1331,7 @@ fallback  or
 ## 15. Closures
 
 One form, Go's `fn` literal, with an expression-bodied short form that
-reuses `=>` from `match`:
+reuses `=>` from `match`, as a named function's body may (§3):
 
 ```
 xs.sort(fn(a, b) { return a.key < b.key })

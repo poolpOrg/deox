@@ -1782,7 +1782,7 @@
         "required": false,
         "types": [
           {
-            "type": "block",
+            "type": "_expression",
             "named": true
           }
         ]

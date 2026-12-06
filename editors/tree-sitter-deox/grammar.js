@@ -284,7 +284,11 @@ module.exports = grammar({
       optional(seq('->', optional($.borrow_modifier), field('result', $._type))),
       optional($.from_clause),
       optional($.where_clause),
-      optional(field('body', $.block)),
+      optional(choice(
+        field('body', $.block),
+        // fn area(r: f64) -> f64 => 3.14 * r * r: an expression body.
+        seq('=>', field('body', $._expression)),
+      )),
     ),
 
     receiver: $ => seq('(', $.parameter, ')'),

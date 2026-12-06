@@ -632,7 +632,11 @@ func (p *printer) funcDecl(d *ast.FuncDecl, inInterface bool) string {
 		}
 		sb.WriteString(" where " + strings.Join(cs, ", "))
 	}
-	if d.Body != nil {
+	if x, ok := d.ExprBody(); ok {
+		sb.WriteString(" => " + p.expr(x))
+	} else if d.Body != nil && d.Arrow.IsValid() {
+		sb.WriteString(" => " + p.block(d.Body))
+	} else if d.Body != nil {
 		sb.WriteString(" " + p.block(d.Body))
 	}
 	return sb.String()
