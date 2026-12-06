@@ -3,7 +3,7 @@
 Status: a sketch, not a decision. Its design questions were decided by
 the worker who wrote it while the user was away, and are listed under
 "Decided while the user was away" for the user to confirm or change.
-Steps 1 and 2 of "How it would be built" are done; their *Done*
+Steps 1 to 3 of "How it would be built" are done; their *Done*
 paragraphs say what was built and how it is tested.
 
 Issue: [#608](https://github.com/poolpOrg/deox/issues/608).
@@ -170,6 +170,22 @@ Each step is one pull request, with its tests.
    (internal/lsp); the source test that arena.go makes no error
    without its chapter; internal/checker's err tests unchanged, since
    they match a substring of the message.
+
+   *Done.* `Error.Chapter` (internal/checker/checker.go) names the
+   chapter, and `ChapterPath` its page; `Error()` prints the message,
+   then `; see docs/chapters/arenas.md`. Every error of arena.go, and
+   the arena errors of checker.go, expr.go, stmt.go and view.go, 25 in
+   all, are made by `chapterf` with the arenas chapter, and their
+   hand-written "(docs/arenas.md)" is gone. The language server gives
+   such a diagnostic the chapter as its `code` and a `codeDescription`
+   whose `href` is the chapter on the repository's main branch on
+   GitHub, a link every editor can open, until the website gives the
+   chapters pages of their own. `TestErrorChapter` checks the field and
+   the printed link, `TestChapteredSources` that arena.go makes no
+   error without its chapter, that no message points at the sketch of
+   a chaptered feature, and that every chapter the checker names
+   exists, and internal/lsp's `TestDiagnosticChapter` the diagnostic.
+   The arenas chapter's error blocks show the link.
 4. **Units, and layout.** The two chapters, their errors moved to
    `chapterf`, the core's paragraphs on them moved out. Tests: as in
    step 2 and 3, for units.go, bits.go, layout.go and mmio.go.
