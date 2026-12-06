@@ -7,7 +7,7 @@
 // A program is statements: let x = e; x = e; print e, e; if e { }
 // else { } and while e { }. Expressions are integers, true and false,
 // strings in single quotes, variables, unary - and !, and the binary operators of
-// deoxlang from || to *, by precedence (docs/parsers.md). The grammar
+// deox from || to *, by precedence (docs/parsers.md). The grammar
 // is compiled while mini is built, and the AST types are checked
 // against it there: a label the grammar lacks is a build error.
 import "os"

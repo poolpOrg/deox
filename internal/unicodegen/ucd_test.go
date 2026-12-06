@@ -18,7 +18,7 @@ import (
 
 // pythonSums is the other side of the comparison with Python: for
 // every block of 256 code points and for every line of a file of
-// random strings it prints the checksums the deoxlang program
+// random strings it prints the checksums the deox program
 // prints. Python may know a later Unicode than the tables: the code
 // points the tables do not know are told to it as a list of assigned
 // ranges, and outside them it answers what a library that does not

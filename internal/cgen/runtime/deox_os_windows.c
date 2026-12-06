@@ -1,4 +1,4 @@
-/* deoxlang runtime: the system's half for Windows (deox_os.h,
+/* deox runtime: the system's half for Windows (deox_os.h,
  * deox_os_windows.h). Included by deox.c; not a unit of its own.
  *
  * What is here: the table of descriptors and the POSIX calls deox.c

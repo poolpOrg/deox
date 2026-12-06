@@ -1,4 +1,4 @@
-# deoxlang — syntax
+# deox — syntax
 
 Status: draft. Semantics are in SPEC.md; this document only decides how they
 are spelled. It describes the language after #608, whose steps bring the

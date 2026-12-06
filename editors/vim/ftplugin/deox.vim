@@ -1,4 +1,4 @@
-" Buffer settings for deoxlang: the layout `deox fmt` writes (four
+" Buffer settings for deox: the layout `deox fmt` writes (four
 " spaces), and the three comment forms.
 if exists("b:did_ftplugin")
   finish

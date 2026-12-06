@@ -1,7 +1,7 @@
 # Benchmark results
 
 Program: `wordcount`, one task per file, count whitespace-separated fields,
-print per-file counts and a total. The deoxlang source is
+print per-file counts and a total. The deox source is
 `examples/wordcount.dx`; each other version is its idiomatic transliteration
 in `bench/wordcount/<lang>/`.
 
@@ -133,7 +133,7 @@ bridge, which keeps the test.
 #608 step 9a. A List's buffer and a Map's table are counted, so a
 `.copy()` raises a count where it used to copy every element. A
 change through a list or map whose buffer is shared copies it first,
-so every change now tests the count. The suite's deoxlang programs,
+so every change now tests the count. The suite's deox programs,
 under both backends, in millions of user-mode instructions (`perf
 stat -e instructions:u`). The machine's load average was 60 to 90
 from other work, which made wall times vary by 2x, so instruction
@@ -988,7 +988,7 @@ gcc 16.2.1, the C backend at `-O`, the C program at `-O2`, load average
 - NumPy 2.3.5 and SciPy 1.16.3, on Python 3.14.7, call the OpenBLAS
   0.3.30 bundled in NumPy's wheel (`scipy-openblas`), with its threads
   on all 32.
-- `deox` and `C` use no BLAS: std/linalg's deoxlang code, and C's own
+- `deox` and `C` use no BLAS: std/linalg's deox code, and C's own
   loops.
 
 | case | size | deox | deox -with blas | NumPy / SciPy | C | C, CBLAS and LAPACK | deox / C |
@@ -1033,9 +1033,9 @@ What the tables show:
   time on the same CBLAS at 4096, because std/linalg copies the 128 MiB
   matrix before the call (docs/numerics.md, step 3), as long a pass
   over memory as gemv's own. gemm's n³ work hides its copy.
-- **LU in deoxlang takes 1.5 times as long as the same loop in C.**
+- **LU in deox takes 1.5 times as long as the same loop in C.**
   Neither uses vector instructions. LAPACK's eigh is 6.6 times as fast
-  as the deoxlang QL at 512. One likely cause, not measured: `tql2`
+  as the deox QL at 512. One likely cause, not measured: `tql2`
   updates the eigenvectors a column at a time in a row-major matrix,
   a stride of n between each element and the next.
 
@@ -1231,10 +1231,10 @@ between 20 and 60:
 |---|---:|
 | C (cc -O2) | 1116.0 |
 | Go | 810.0 |
-| deoxlang (C backend) | 878.9 |
-| deoxlang (LLVM backend) | 1374.5 |
-| deoxlang, Simd (C backend) | 246.4 |
-| deoxlang, Simd (LLVM backend) | 276.7 |
+| deox (C backend) | 878.9 |
+| deox (LLVM backend) | 1374.5 |
+| deox, Simd (C backend) | 246.4 |
+| deox, Simd (LLVM backend) | 276.7 |
 
 Four lanes of `f64` in two NEON registers, and the loop left when no
 lane is live: 3.6 times the scalar program's speed with the C backend
@@ -1376,7 +1376,7 @@ each case for 500 ms. Apple M5, macOS (Darwin 25.6), Apple clang 21.0,
 with some thirty builds and test runs sharing the machine (load
 average 13):
 
-| algorithm | size | OpenSSL (MB/s) | deoxlang C backend (MB/s) | deoxlang LLVM backend (MB/s) | OpenSSL / C backend |
+| algorithm | size | OpenSSL (MB/s) | deox C backend (MB/s) | deox LLVM backend (MB/s) | OpenSSL / C backend |
 |---|---:|---:|---:|---:|---:|
 | SHA-256 | 64 B | 472.0 | 67.2 | 32.2 | 7.0× |
 | SHA-256 | 1 KiB | 2,415.3 | 199.4 | 120.7 | 12.1× |
@@ -1423,7 +1423,7 @@ is where it was.
 
 ## 2026-11-29, ML-DSA-65 against OpenSSL
 
-std/crypto/mldsa (docs/postquantum.md, step 3) is portable deoxlang
+std/crypto/mldsa (docs/postquantum.md, step 3) is portable deox
 over `Secret[u32]` with no SIMD. Each figure is one run of `deox test
 -bench std/crypto/mldsa` and of `openssl speed -seconds 2 ML-DSA-65`
 (OpenSSL 4.1, with its NEON code), one after the other on the M4 Pro
@@ -1432,7 +1432,7 @@ figures. Go's ML-DSA is in its FIPS module, `crypto/internal/fips140/mldsa`,
 which nothing outside the standard library can import, and has no
 benchmark of the three operations to run.
 
-| ML-DSA-65, µs per operation | deoxlang | OpenSSL |
+| ML-DSA-65, µs per operation | deox | OpenSSL |
 |---|---:|---:|
 | key generation | 263 | 184 |
 | signing | 2301 | 1054 |
@@ -1447,7 +1447,7 @@ signing is to be faster.
 
 ## 2026-11-28, ML-KEM-768 against OpenSSL and Go
 
-std/crypto/mlkem (docs/postquantum.md, step 2) is portable deoxlang
+std/crypto/mlkem (docs/postquantum.md, step 2) is portable deox
 over `Secret[u16]` with no SIMD. Each figure is one run of `deox test
 -bench std/crypto/mlkem`, of `openssl speed -seconds 2 -kem-algorithms
 ML-KEM-768` (OpenSSL 4.1, with its NEON code) and of `go test -bench
@@ -1456,7 +1456,7 @@ portable), one after the other on the M4 Pro above while some thirty
 other builds and test runs shared it (load average 90 to 140), so
 read the ratios and not the figures:
 
-| ML-KEM-768, µs per operation | deoxlang | OpenSSL | Go |
+| ML-KEM-768, µs per operation | deox | OpenSSL | Go |
 |---|---:|---:|---:|
 | key generation | 237 | 76 | 187 |
 | encapsulation | 135 | 49 | 591 |
@@ -1510,8 +1510,8 @@ gcc 16.2) while the machine was busy with other work:
 
 | language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
 |---|---:|---:|---:|---:|
-| deoxlang (C backend) | 0.08 | 129 | 218.4 | 78 |
-| deoxlang, arenas (C backend) | 0.07 | 121 | 90.4 | 176 |
+| deox (C backend) | 0.08 | 129 | 218.4 | 78 |
+| deox, arenas (C backend) | 0.07 | 121 | 90.4 | 176 |
 
 Allocations, counted by the heap profile with every one sampled
 (`DEOX_MEMPROFILE_RATE=1`), and the cycle collector's work, counted by
@@ -1607,14 +1607,14 @@ sieve's inner loop keeps the list in registers, as the C backend's does.
 wordcount called for: a field starts at a byte that is not white space
 after one that is, and the loop over the text has no branch that
 depends on it, so the C compiler vectorises it. The benchmark's
-deoxlang program now counts with it, as Rust's counts
+deox program now counts with it, as Rust's counts
 `split_whitespace()`.
 
 `python3 bench/suite.py --only wordcount,sieve,hashmap,strings,dispatch`,
 same machine and method (V's wordcount and strings stalled again, as in
 the seven-compiler run):
 
-| benchmark | C | Rust | Go | Zig | V | deoxlang C backend | deoxlang LLVM backend |
+| benchmark | C | Rust | Go | Zig | V | deox C backend | deox LLVM backend |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | wordcount | 60.7 | 51.8 | 90.7 | 45.7 | (2439.4) | 16.1 | 16.8 |
 | sieve | 115.4 | 134.0 | 143.7 | 123.2 | 281.1 | 127.8 | 143.8 |
@@ -1654,11 +1654,11 @@ the copy of each match.
 
 ## 2026-11-28, binarytrees over arenas
 
-`bench/binarytrees/arena` is the benchmark's deoxlang program written
+`bench/binarytrees/arena` is the benchmark's deox program written
 over arenas (docs/arenas.md): `@arena struct Node` with
 `Option[borrow Node]` links, each tree made in an arena that is reset
 after it is checked, and the long-lived tree in an arena of its own.
-The suite has a column for it, "deoxlang arenas", where a benchmark has
+The suite has a column for it, "deox arenas", where a benchmark has
 such a version. Three changes to the arena made it pay:
 
 - a reset kept only the first chunk and freed the others, so every
@@ -1679,9 +1679,9 @@ such a version. Three changes to the arena made it pay:
 | Go (go build) | 1.58 | 1496 | 712.1 | 47 |
 | Zig (ReleaseFast) | 11.89 | 563 | 904.8 | 16 |
 | V (-prod) | 2.04 | 139 | 1094.1 | 183 |
-| deoxlang (C backend) | 0.17 | 87 | 395.0 | 66 |
-| deoxlang (LLVM backend) | 0.14 | 87 | 442.1 | 66 |
-| deoxlang, arenas (C backend) | 0.04 | 87 | 172.8 | 20 |
+| deox (C backend) | 0.17 | 87 | 395.0 | 66 |
+| deox (LLVM backend) | 0.14 | 87 | 442.1 | 66 |
+| deox, arenas (C backend) | 0.04 | 87 | 172.8 | 20 |
 
 Over arenas the program runs in a quarter of C's time and in 20 MiB, a
 little over Zig's 16, where its counted boxes take 66: no header, no
@@ -1706,7 +1706,7 @@ Same machine, toolchains and method as the section below, one run of
 
 ### Summary (run time, ms)
 
-| benchmark | C | Rust | Go | Zig | V | deoxlang C backend | deoxlang LLVM backend | C backend / C | LLVM backend / C | LLVM / C backend |
+| benchmark | C | Rust | Go | Zig | V | deox C backend | deox LLVM backend | C backend / C | LLVM backend / C | LLVM / C backend |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | wordcount | 60.5 | 49.4 | 95.5 | 46.8 | 2452.7 | 36.9 | 49.3 | 0.61× | 0.82× | 1.33× |
 | binarytrees | 684.3 | 1083.8 | 652.4 | 900.1 | 1093.1 | 382.6 | 436.7 | 0.56× | 0.64× | 1.14× |
@@ -1742,13 +1742,13 @@ Same machine, toolchains and method as the section below, one run of
 | Go (go build) | 0.08 | 1496 | 652.4 | 43 |
 | Zig (ReleaseFast) | 11.37 | 563 | 900.1 | 16 |
 | V (-prod) | 1.99 | 139 | 1093.1 | 191 |
-| deoxlang (C backend) | 0.05 | 87 | 382.6 | 66 |
-| deoxlang (LLVM backend) | 0.04 | 87 | 436.7 | 66 |
+| deox (C backend) | 0.05 | 87 | 382.6 | 66 |
+| deox (LLVM backend) | 0.04 | 87 | 436.7 | 66 |
 
-## 2026-11-28, seven compilers: C, Rust, Go, Zig, V and both deoxlang backends
+## 2026-11-28, seven compilers: C, Rust, Go, Zig, V and both deox backends
 
 Every benchmark in `bench/` now has a Zig and a V version beside the C,
-Rust, Go and deoxlang ones, each the idiomatic program in its language
+Rust, Go and deox ones, each the idiomatic program in its language
 that reads the same input and prints the same output; the suite checks
 the outputs agree before it reports a time. `python3 bench/suite.py
 --runs 5 --micro`, with `$ZIG` and `$V` naming the compilers.
@@ -1757,7 +1757,7 @@ Machine: AMD Ryzen AI MAX+ 395 (16 cores, 32 threads), 125 GiB, Arch
 Linux (kernel 7.2), load average under 1. Toolchains: gcc 16.2.1 as
 `cc -O2`, rustc 1.100.1 `-O`, go 1.27.1, zig 0.17.1 `-O ReleaseFast`,
 V 0.5.2 `-prod` (its C at `-O3`, with its default garbage collector),
-deoxlang at this commit, release builds. Run time is the best of 5
+deox at this commit, release builds. Run time is the best of 5
 wall-clock runs of the whole process; peak RSS is the worst of 5, read
 from `wait4`; a run over 120 s is stopped. Compile time is one cold
 build: an empty cache for Go and for Zig, whose standard library is
@@ -1765,7 +1765,7 @@ compiled each time, which is most of its 11 s.
 
 ### Summary (run time, ms)
 
-| benchmark | C | Rust | Go | Zig | V | deoxlang C backend | deoxlang LLVM backend | C backend / C | LLVM backend / C | LLVM / C backend |
+| benchmark | C | Rust | Go | Zig | V | deox C backend | deox LLVM backend | C backend / C | LLVM backend / C | LLVM / C backend |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | wordcount | 59.5 | 64.1 | 94.1 | 47.0 | 2402.5 | 38.9 | 49.6 | 0.65× | 0.83× | 1.28× |
 | binarytrees | 701.4 | 1095.0 | 696.4 | 902.5 | 1060.5 | 2319.7 | 2348.6 | 3.31× | 3.35× | 1.01× |
@@ -1779,7 +1779,7 @@ compiled each time, which is most of its 11 s.
 
 ### Reading it
 
-- **deoxlang** runs at C's speed in `nbody` and `mandelbrot`, within
+- **deox** runs at C's speed in `nbody` and `mandelbrot`, within
   15% of it in `sieve` and `hashmap`, and ahead of it in `wordcount` and
   `dispatch` (where Rust and Zig are ahead of both). `binarytrees` is its one
   outlier, 3.3× C: every node is a counted box, allocated, counted and
@@ -1807,7 +1807,7 @@ compiled each time, which is most of its 11 s.
   terms: C makes an OS thread per task and hands off through a mutex
   and a condition variable; Rust uses `std::thread` and `mpsc`; Go its
   goroutines; Zig `std.Io`'s concurrent tasks and queues; V OS threads
-  and its channels; deoxlang its own scheduler. Its output is the
+  and its channels; deox its own scheduler. Its output is the
   program's own timing.
 
 ### Details
@@ -1821,8 +1821,8 @@ compiled each time, which is most of its 11 s.
 | Go (go build) | 1.56 | 1577 | 94.1 | 1001 |
 | Zig (ReleaseFast) | 11.74 | 576 | 47.0 | 271 |
 | V (-prod) | 2.56 | 168 | 2402.5 | 2610 |
-| deoxlang (C backend) | 0.05 | 95 | 38.9 | 257 |
-| deoxlang (LLVM backend) | 0.21 | 95 | 49.6 | 258 |
+| deox (C backend) | 0.05 | 95 | 38.9 | 257 |
+| deox (LLVM backend) | 0.21 | 95 | 49.6 | 258 |
 
 outputs agree: `total: 35799047`
 
@@ -1835,8 +1835,8 @@ outputs agree: `total: 35799047`
 | Go (go build) | 0.09 | 1496 | 696.4 | 42 |
 | Zig (ReleaseFast) | 11.24 | 563 | 902.5 | 16 |
 | V (-prod) | 1.98 | 139 | 1060.5 | 183 |
-| deoxlang (C backend) | 0.16 | 87 | 2319.7 | 98 |
-| deoxlang (LLVM backend) | 0.15 | 87 | 2348.6 | 98 |
+| deox (C backend) | 0.16 | 87 | 2319.7 | 98 |
+| deox (LLVM backend) | 0.15 | 87 | 2348.6 | 98 |
 
 outputs agree: `long lived tree of depth 18	 check: 524287`
 
@@ -1849,8 +1849,8 @@ outputs agree: `long lived tree of depth 18	 check: 524287`
 | Go (go build) | 0.08 | 1496 | 270.5 | 16 |
 | Zig (ReleaseFast) | 11.20 | 580 | 126.2 | 16 |
 | V (-prod) | 2.93 | 226 | 204.9 | 16 |
-| deoxlang (C backend) | 0.17 | 91 | 195.7 | 16 |
-| deoxlang (LLVM backend) | 0.15 | 91 | 151.9 | 16 |
+| deox (C backend) | 0.17 | 91 | 195.7 | 16 |
+| deox (LLVM backend) | 0.15 | 91 | 151.9 | 16 |
 
 outputs agree: `-0.169083134`
 
@@ -1863,8 +1863,8 @@ outputs agree: `-0.169083134`
 | Go (go build) | 0.08 | 1492 | 161.6 | 16 |
 | Zig (ReleaseFast) | 11.24 | 560 | 159.7 | 16 |
 | V (-prod) | 1.86 | 131 | 162.8 | 16 |
-| deoxlang (C backend) | 0.14 | 83 | 162.9 | 16 |
-| deoxlang (LLVM backend) | 0.14 | 83 | 162.0 | 16 |
+| deox (C backend) | 0.14 | 83 | 162.9 | 16 |
+| deox (LLVM backend) | 0.14 | 83 | 162.0 | 16 |
 
 outputs agree: `2000x2000 iterations: 97631088`
 
@@ -1877,8 +1877,8 @@ outputs agree: `2000x2000 iterations: 97631088`
 | Go (go build) | 0.08 | 1492 | 142.4 | 126 |
 | Zig (ReleaseFast) | 11.42 | 573 | 120.1 | 48 |
 | V (-prod) | 1.87 | 131 | 275.7 | 50 |
-| deoxlang (C backend) | 0.05 | 87 | 128.7 | 50 |
-| deoxlang (LLVM backend) | 0.04 | 83 | 148.7 | 50 |
+| deox (C backend) | 0.05 | 87 | 128.7 | 50 |
+| deox (LLVM backend) | 0.04 | 83 | 148.7 | 50 |
 
 outputs agree: `primes up to 50000000: 3001134`
 
@@ -1891,8 +1891,8 @@ outputs agree: `primes up to 50000000: 3001134`
 | Go (go build) | 0.08 | 1496 | 309.0 | 114 |
 | Zig (ReleaseFast) | 11.71 | 585 | 162.0 | 102 |
 | V (-prod) | 2.20 | 151 | 224.0 | 115 |
-| deoxlang (C backend) | 0.22 | 91 | 196.7 | 106 |
-| deoxlang (LLVM backend) | 0.20 | 91 | 245.0 | 106 |
+| deox (C backend) | 0.22 | 91 | 196.7 | 106 |
+| deox (LLVM backend) | 0.20 | 91 | 245.0 | 106 |
 
 outputs agree: `strings: 250000 hits 31249875000`
 
@@ -1905,8 +1905,8 @@ outputs agree: `strings: 250000 hits 31249875000`
 | Go (go build) | 0.08 | 1514 | 224.9 | 90 |
 | Zig (ReleaseFast) | 11.60 | 583 | 523.9 | 75 |
 | V (-prod) | 2.18 | 152 | over 120 s | — |
-| deoxlang (C backend) | 0.21 | 99 | 248.5 | 91 |
-| deoxlang (LLVM backend) | 0.19 | 95 | 331.7 | 90 |
+| deox (C backend) | 0.21 | 99 | 248.5 | 91 |
+| deox (LLVM backend) | 0.19 | 95 | 331.7 | 90 |
 
 outputs agree: `14888890 2000001 12888890 14888890 14888890 100`
 
@@ -1919,8 +1919,8 @@ outputs agree: `14888890 2000001 12888890 14888890 14888890 100`
 | Go (go build) | 0.12 | 1512 | 158.1 | 83 |
 | Zig (ReleaseFast) | 12.40 | 617 | 82.0 | 33 |
 | V (-prod) | 2.95 | 226 | 166.4 | 68 |
-| deoxlang (C backend) | 0.21 | 91 | 127.8 | 73 |
-| deoxlang (LLVM backend) | 0.20 | 87 | 164.5 | 74 |
+| deox (C backend) | 0.21 | 91 | 127.8 | 73 |
+| deox (LLVM backend) | 0.20 | 87 | 164.5 | 74 |
 
 outputs agree: `34962334951.7 181 2147482401 431054001`
 
@@ -1933,8 +1933,8 @@ outputs agree: `34962334951.7 181 2147482401 431054001`
 | Go (go build) | 0.09 | 1496 | 134.1 | 276 |
 | Zig (ReleaseFast) | 11.35 | 576 | 545.8 | 19 |
 | V (-prod) | 2.32 | 152 | 8560.0 | 1284 |
-| deoxlang (C backend) | 0.23 | 87 | 305.8 | 413 |
-| deoxlang (LLVM backend) | 0.17 | 87 | 236.8 | 412 |
+| deox (C backend) | 0.23 | 87 | 305.8 | 413 |
+| deox (LLVM backend) | 0.17 | 87 | 236.8 | 412 |
 
 C (cc -O2):
 
@@ -1971,14 +1971,14 @@ pingpong 200000 round trips: 86 ms
 spawn storm 100000 tasks: 8943 ms (sum 100000)
 ```
 
-deoxlang (C backend):
+deox (C backend):
 
 ```
 pingpong 200000 round trips: 26 ms
 spawn storm 100000 tasks: 269 ms (sum 100000)
 ```
 
-deoxlang (LLVM backend):
+deox (LLVM backend):
 
 ```
 pingpong 200000 round trips: 28 ms
@@ -2584,10 +2584,10 @@ of 3, sources in the session's scratch and not kept:
 | Rust `regex` 1 | 1 900 |
 | C, PCRE2 10 (no JIT) | 5 900 |
 | Go `regexp` | 19 000 |
-| deoxlang `regex`, C backend | 56 000 |
+| deox `regex`, C backend | 56 000 |
 | C, libc POSIX `regexec` | 85 000 |
-| deoxlang `regex`, LLVM backend | 108 000 |
-| deoxlang `regex` before today | 187 000 |
+| deox `regex`, LLVM backend | 108 000 |
+| deox `regex` before today | 187 000 |
 
 Rust and PCRE2 find the literal class with vector instructions and
 run a DFA or a backtracker on the rest; Go runs a one-pass NFA. Ours
@@ -2830,7 +2830,7 @@ a recursion that deep.
 
 ## 2026-11-18, the two backends
 
-`bench/suite.py` now builds every deoxlang program with both
+`bench/suite.py` now builds every deox program with both
 backends. Run time in ms, best of 5, same machine and toolchains; the
 C backend is `deox build`, the LLVM backend `deox build
 -backend=llvm` (clang 21 on the IR).
@@ -2876,7 +2876,7 @@ ask for yet. Peak memory is the same under both backends.
 The same nine programs, rerun once every weak point but the last had
 been worked on. Run time in ms, best of 5, same machine and toolchains.
 
-| benchmark | C | Rust | Go | deoxlang before | deoxlang now | now / C |
+| benchmark | C | Rust | Go | deox before | deox now | now / C |
 |---|---:|---:|---:|---:|---:|---:|
 | wordcount | 33.4 | 67.9 | 108.1 | 59.6 | 47.3 | 1.42× |
 | binarytrees | 968.4 | 1152.1 | 843.2 | 1186.9 | 1116.1 | 1.15× |
@@ -2923,7 +2923,7 @@ checksum. Apple M4 Pro, macOS, 14 workers; Apple clang 21, rustc 1.92,
 go 1.26. Compile times are warm except Go's first, which builds the
 standard library.
 
-| benchmark | what it stresses | C | Rust | Go | deoxlang | deox / C |
+| benchmark | what it stresses | C | Rust | Go | deox | deox / C |
 |---|---|---:|---:|---:|---:|---:|
 | wordcount | I/O, field scanning, tasks | 32.0 | 64.2 | 100.2 | 59.6 | 1.86× |
 | binarytrees | allocation and release | 971 | 1154 | 824 | 1187 | 1.22× |
@@ -2938,13 +2938,13 @@ standard library.
 Run time in ms. Peak RSS, where it differs: binarytrees 17 / 18 / 40 /
 98 MiB; hashmap 199 / 144 / 133 / 205; tasks 1565 / 10 / 266 / 1584;
 sieve 49 / 49 / 126 / 51. Stripped binaries: C 32 KiB, Rust 345–397,
-Go 2.3 MiB, deoxlang 69. Warm compile: C 0.06 s, Rust 0.11–0.19, Go
-0.11–0.33, deoxlang 0.08–0.10.
+Go 2.3 MiB, deox 69. Warm compile: C 0.06 s, Rust 0.11–0.19, Go
+0.11–0.33, deox 0.08–0.10.
 
 The C rows are what a C programmer gets from the platform: `qsort`,
 `strstr`, a hand-rolled open-addressing map, pthreads with a condition
 variable per hand-off. The tasks row shows a thread per task costing
-30 s in C and 1.5 s in Rust; deoxlang's 257 ms is 14 ms of ping-pong
+30 s in C and 1.5 s in Rust; deox's 257 ms is 14 ms of ping-pong
 and 160 ms of storm, against Go's 35 and 63.
 
 ### What the suite found and what was fixed
@@ -3105,9 +3105,9 @@ ok/tasks.dx` chain two thousand tasks through unbuffered channels in
 | C (clang -O2) | 0.08 | 33 | 33 | 32.3 | 257 |
 | Rust (rustc -O) | 0.50 | 484 | 364 | 62.9 | 257 |
 | Go (go build) | 1.60 | 2467 | 2361 | 95.9 | 1002 |
-| deoxlang (deox build) | 0.42 | 53 | 51 | 55.5 | 257 |
+| deox (deox build) | 0.42 | 53 | 51 | 55.5 | 257 |
 
-The deoxlang row is `examples/wordcount.dx` compiled by the first C
+The deox row is `examples/wordcount.dx` compiled by the first C
 backend (`internal/cgen`) with the version 0 runtime: reference counting
 with a per-object shared flag, tasks as OS threads, channels as mutex and
 condition variable. Against the targets set in the baseline:
@@ -3131,34 +3131,34 @@ condition variable. Against the targets set in the baseline:
 Compile time measures `deox build` end to end: check, generate, and
 `cc -O2`. The deox binary itself is built beforehand and not timed.
 
-## 2026-11-16, baseline before any deoxlang backend exists
+## 2026-11-16, baseline before any deox backend exists
 
 | language | compile (s) | binary (KiB) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
 |---|---:|---:|---:|---:|---:|
 | C (clang -O2) | 0.10 | 33 | 33 | 35.6 | 257 |
 | Rust (rustc -O) | 0.17 | 484 | 364 | 68.2 | 257 |
 | Go (go build) | 1.65 | 2467 | 2361 | 99.4 | 969 |
-| deoxlang | — | — | — | — | — |
+| deox | — | — | — | — | — |
 
 Reading the baseline:
 
 - **Peak RSS of 257 MiB for C and Rust is the corpus itself**: every file is
   read whole and all eight are in memory at once. That is the floor for this
-  program shape. deoxlang's target is to sit on that floor.
+  program shape. deox's target is to sit on that floor.
 - **Go uses 3.8× that** because the transliteration calls `strings.Fields`,
   which allocates a slice header for every word, and because `string(data)`
-  copies the file. The deoxlang source has the same `strings.fields` call,
+  copies the file. The deox source has the same `strings.fields` call,
   so whether it lands at 257 or 969 MiB depends on whether that function
   returns a lazily iterated view or an allocated list. The spec's borrow
   rules make the lazy form the natural one; this row will tell.
 - **Rust is 2× slower than C** here because `read_to_string` validates
-  UTF-8 over the whole buffer before counting. deoxlang strings are not
+  UTF-8 over the whole buffer before counting. deox strings are not
   validated (SPEC §5.1), so it should not pay this.
 - **Go's compile time** includes building the standard library from a cold
   cache; its warm rebuild of just this file is around a tenth of that. The
-  deoxlang column will report the same cold number for fairness.
+  deox column will report the same cold number for fairness.
 
-Targets for the deoxlang row, in order of importance: RSS at the C floor,
+Targets for the deox row, in order of importance: RSS at the C floor,
 run time within 1.5× of C, binary under 500 KiB stripped, compile time under
 Rust's.
 

@@ -1,4 +1,4 @@
-/* deoxlang runtime: what it asks of the operating system.
+/* deox runtime: what it asks of the operating system.
  *
  * deox.c is written against POSIX: descriptors, read and write, sockets,
  * errno, pthreads. What POSIX does not say, or says differently from
@@ -27,7 +27,7 @@
 #elif defined(__APPLE__) || defined(__OpenBSD__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__DragonFly__)
 #include <sys/event.h>
 #else
-#error "deoxlang runtime: no readiness poller for this system (epoll on Linux, kqueue on macOS and the BSDs)"
+#error "deox runtime: no readiness poller for this system (epoll on Linux, kqueue on macOS and the BSDs)"
 #endif
 
 /* The name of a C symbol as the assembler sees it. */
@@ -84,7 +84,7 @@ typedef struct dx_ctx {
 	uint32_t ebx, esi, edi, ebp; /* 0..12 */
 	uint32_t esp;                /* 16    */
 #else
-#error "deoxlang runtime: unsupported architecture"
+#error "deox runtime: unsupported architecture"
 #endif
 } dx_ctx;
 

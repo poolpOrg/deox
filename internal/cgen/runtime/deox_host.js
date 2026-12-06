@@ -1,4 +1,4 @@
-// The host of a deoxlang WebAssembly program (-target wasi/wasm32) in a
+// The host of a deox WebAssembly program (-target wasi/wasm32) in a
 // web page, or in node: WASI preview 1 over what a page has, and the
 // browser's fetch (std/web). `deox web` writes it beside the module and
 // a page that runs it; anything else may import it:

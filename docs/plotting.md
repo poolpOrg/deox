@@ -4,7 +4,7 @@ Status: built. Steps 1 to 4 of "How it would be built" are done:
 `std/plot` draws the four kinds of chart as SVG and as PNG, a chart
 shows as its SVG in the deox kernel, and each step's *Done* paragraph
 says how it is tested. It is
-written to find out what deoxlang needs so that someone who has just
+written to find out what deox needs so that someone who has just
 computed something, a column of a frame, a tensor or a list of
 numbers, can look at it without leaving the language: a line, scatter,
 bar or histogram chart, written as SVG or PNG, and shown inline in a

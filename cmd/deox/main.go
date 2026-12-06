@@ -1,4 +1,4 @@
-// Command deox is the deoxlang compiler driver.
+// Command deox is the deox compiler driver.
 //
 // Usage:
 //
@@ -18,7 +18,7 @@
 //	deox fmt PATH...                 rewrite the .dx files at PATH (files or directories) in the canonical style; -l lists instead,
 //	                                 -d prints what would change as a diff, and - formats standard input to standard output
 //	deox fix PATH...                 make the fixes the errors of the packages at PATH spell out; DIR/... for every package below DIR
-//	deox bind HEADER                 print the deoxlang declarations of a C header, read by clang: functions, structs, types, constants
+//	deox bind HEADER                 print the deox declarations of a C header, read by clang: functions, structs, types, constants
 //	deox expand PATH NAME[TYPE]      print a function that walks the fields of a type as it is for TYPE, unrolled, and check it
 //	deox web PATH                    build the program for wasi/wasm32 into a directory with a page that runs it in a browser: app.wasm, deox_host.js, index.html
 //	deox get DIR                     fetch the git dependencies of the module above DIR and write deox.lock and deox.sum
@@ -68,7 +68,7 @@ import (
 	"strings"
 	"sync"
 
-	deoxlang "github.com/poolpOrg/deox"
+	stdlib "github.com/poolpOrg/deox"
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/cgen"
 	"github.com/poolpOrg/deox/internal/checker"
@@ -511,7 +511,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	}
 	// A fast build compiles them with tcc when it can: ucc and uflags
 	// are the units' compiler and flags, tccRT the runtime it compiled.
-	// The units are deoxlang, whose accesses are checked: they get the
+	// The units are deox, whose accesses are checked: they get the
 	// stack protector for arrays alone, the runtime the strong one
 	// (docs/hardening.md, step 1).
 	unitFlags, unitOwn := unitProtector(cflags), unitProtector(ownFlags)
@@ -1241,7 +1241,7 @@ func stdRoot() string {
 	if s := os.Getenv("DEOX_STD"); s != "" {
 		return s
 	}
-	root, err := deoxlang.StdRoot(cacheDir())
+	root, err := stdlib.StdRoot(cacheDir())
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "cannot unpack the standard library: %v\n", err)
 		os.Exit(1)

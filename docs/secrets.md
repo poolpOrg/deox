@@ -15,7 +15,7 @@ Issue: [#16](https://github.com/poolpOrg/deox/issues/16).
 
 ## Why
 
-The standard library's cryptography is written in deoxlang, and most
+The standard library's cryptography is written in deox, and most
 of it promises to take the same time whatever its secrets hold:
 `chacha20`, `poly1305`, the bitsliced `aes`, `curve25519` under
 `x25519` and `ed25519` (SPEC §8.2). The promise is kept by
@@ -50,7 +50,7 @@ secret memory as uninitialised and report the branches that read it,
 on the paths a test runs. dudect measures time and compares
 statistically. C has nothing in the language at all.
 
-deoxlang is placed to do better because it already has the pieces: a
+deox is placed to do better because it already has the pieces: a
 checker that knows every operator and every trap it inserts, named
 types with the representation of what they wrap (§3.3), a wipe that
 no optimiser may drop (`dx_rt_wipe`, behind `subtle.wipe`), and both
@@ -601,7 +601,7 @@ Each step stands alone, with its own test:
    or dropped by a mask into `out`, which holds zeros when `i` is past
    the end; a row of fifteen limbs is curve25519's precomputed point,
    width one a single entry. The three are generic over `T` and written
-   in deoxlang, over two builtins both backends open-code at each call,
+   in deox, over two builtins both backends open-code at each call,
    as they do `volatile` and `atomic`: `barrier(x)`, the value barrier
    of step 2 on a secret of any width, and `mask_of[T](m)`, a mask of
    `Secret[size]` carried to `Secret[T]` through a barrier, narrowed or,
