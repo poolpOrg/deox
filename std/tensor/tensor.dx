@@ -26,7 +26,12 @@
 // by a number of the element type. The element functions, exp, log,
 // tanh, sqrt and softmax, are meant for the float types: exp, log, tanh
 // and softmax of an f32, f16 or bf16 are math.exp_f32's, log_f32's and
-// tanh_f32's, and the others compute in f64 and round to T.
+// tanh_f32's, and the others compute in float and round to T.
+//
+// The vector kernels and BLAS are reached by float and f32 elements. A
+// Tensor[f64] is correct and takes the scalar path until #955: its
+// sums are added in another order than the kernels', so the last bits
+// of a product may differ from a Tensor[float]'s.
 //
 // The kernels here are written once over T, scalar, and matmul, sum,
 // max and softmax take vector ones for f32 and f64, in kernels.dx.
