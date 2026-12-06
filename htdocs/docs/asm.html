@@ -1174,10 +1174,33 @@ ordinary function is twenty lines and is what kernels do.</li>
 <h3 id="how-it-would-be-built-1"><a href="#how-it-would-be-built-1">How it would be built</a></h3>
 <p>Each step is one pull request, with its tests.</p>
 <ol>
-<li><strong>Syntax and the checker</strong>, in both front ends and the editors'
+<li>
+<p><strong>Syntax and the checker</strong>, in both front ends and the editors'
 grammar: <code>extern "c" fn ... asm { }</code> and <code>extern "interrupt" fn</code>,
 the checks above but <code>sym</code> and <code>const</code>. Tests: an err file with
-each refusal; the two front ends agree; <code>deox fmt</code> prints it.</li>
+each refusal; the two front ends agree; <code>deox fmt</code> prints it.</p>
+<p><em>Done.</em> <code>FuncDecl.Asm</code> holds the blocks of a function written
+<code>fn ... asm { }</code>, read by both parsers and printed by both
+formatters as an <code>asm</code> statement's are; the tree-sitter grammar
+takes it. internal/checker/asmfunc.go holds the declaration to what
+this section says: the convention stated, <code>"c"</code> or <code>"interrupt"</code>
+(an entry has no parameters and no result, and a call of one is
+refused); a top-level function, not generic, not variadic, without
+<code>@inline</code>, and without <code>@nopanic</code> or <code>@realtime</code>; one block per
+architecture and one for the target; no operands; options
+<code>noreturn</code> and <code>switches</code> only; a <code>clobber</code> of a register C's
+convention keeps refused unless the block says <code>switches</code>, any
+clobber refused in an entry, and a register the compiled code
+around a block keeps for itself (<code>rbx</code>, <code>x19</code>, the stack pointer)
+nameable here. A <code>{name}</code> in a template is refused until step 3
+gives it <code>sym</code> and <code>const</code>. **Neither backend emits such a function
+yet:** a program that declares one checks, and a build of it is
+refused by name, saying to keep the <code>.S</code> file for now, rather than
+built without it. Tested by internal/checker/testdata/err/asmfunc.dx,
+every refusal above; <code>TestAsmFunc</code> in internal/parser; the golden
+pair asmfunc of internal/format, which the comparison of the two
+formatters reads too; and a case of the grammar's corpus.</p>
+</li>
 <li>**Both backends, amd64 and arm64, <code>"c"</code>.** Test: a program that
 runs two contexts on two stacks, each switching to the other a
 thousand times, with every kept register holding a value it checks
