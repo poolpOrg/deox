@@ -196,6 +196,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "nothing to do\n/todos.json: 3 items\n",
 		},
 		{
+			file:    "infermode.dx",
+			wantOut: "1 1\n4\nclose 4\nclose 5\n2 2\n1 2 true 6 9 10\nclose 10\nclose 9\nclose 7\nclose 8\nclose 6\nclose 3\nclose 2\nclose 1\n",
+		},
+		{
 			file:    "shortforms.dx",
 			wantOut: "2 12 none 2 7 none 3\ntrue true true 5 2\nerr: not a number\n",
 		},
@@ -2010,6 +2014,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/names.dx", must: true},
 		{file: "../checker/testdata/ok/backendsagree.dx", must: true},
 		{file: "../checker/testdata/ok/shortforms.dx", must: true},
+		{file: "../checker/testdata/ok/infermode.dx", must: true},
 		{file: "../checker/testdata/ok/handover.dx", must: true},
 		{file: "../checker/testdata/ok/arrowstmt.dx", must: true},
 		{file: "../checker/testdata/ok/matchtempnull.dx", must: true},

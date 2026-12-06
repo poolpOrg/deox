@@ -60,6 +60,7 @@ func (c *Checker) checkBodyOnce(p *pkg, fd *funcDecl) {
 		v.Borrowed = isView(prm.Type)
 		c.declare(scope, prm.Name, v, d.Params[i].At)
 		c.info.Defs[d.Params[i]] = v
+		c.modeParam(fd, i, v)
 		c.scopeParam(p, prm, d.Params[i].At)
 	}
 	if a := attrOf(d.Attrs, "bound"); a != nil {
@@ -774,6 +775,9 @@ func (c *Checker) sendStmt(s *ast.SendStmt) {
 	}
 	if v.borrowed && !types.IsTrivial(ct.Elem) {
 		c.errorf(v.pos, "cannot send a borrow; the receiver would outlive it. Send an owned value, copying with .copy() if needed")
+		if !v.field {
+			c.keeps(v.v)
+		}
 		return
 	}
 	c.consume(v, "send")
@@ -860,6 +864,9 @@ func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
 		if op.borrowed {
 			if op.v != nil && op.v.IsParam {
 				c.errorf(pos, "cannot return a borrow of parameter %s as an owned value; declare the result '-> borrow %s', or return %s.copy()", op.v.Name(), sig.Result, op.v.Name())
+				if !op.field {
+					c.keeps(op.v)
+				}
 			} else {
 				c.errorf(pos, "cannot return a borrow as an owned value; return a .copy(), or declare the result '-> borrow %s'", sig.Result)
 			}
