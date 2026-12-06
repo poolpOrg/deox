@@ -1,0 +1,20 @@
+/// A day of the week.
+enum Day {
+    Monday
+    Tuesday
+    Wednesday
+    Thursday
+    Friday
+    Saturday
+    Sunday
+}
+
+/// is_weekend says whether d is a Saturday or a Sunday.
+fn is_weekend(d: Day) -> bool {
+    panic("todo: is_weekend")
+}
+
+/// tomorrow returns the day after d.
+fn tomorrow(d: Day) -> Day {
+    panic("todo: tomorrow")
+}

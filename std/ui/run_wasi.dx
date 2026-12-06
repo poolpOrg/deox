@@ -1,0 +1,266 @@
+// A component run in a page (docs/components.md, step 4): its view
+// shown in an element of the document, its handlers heard, and after
+// each message the document patched with what changed.
+
+import "dom"
+import "js"
+import "time"
+
+// What reaches the loop: an event of the document, as the listener
+// read it, or a message a command sends.
+enum In[M] {
+    Event(name: string, path: List[int], text: string, key: string)
+    Sent(m: M)
+}
+
+// The properties a page shows now, which an attribute only starts:
+// they are set with the attribute and cleared with it.
+fn is_flag_property(name: string) -> bool {
+    return name == "checked" || name == "disabled" || name == "selected"
+}
+
+fn set_attr(e: dom.Element, name: string, value: string, bare: bool) {
+    e.set_attr(name, value)
+    if name == "value" {
+        e.set_property("value", js.Value.from_string(value))
+    } else if bare && is_flag_property(name) {
+        e.set_property(name, js.Value.from_bool(true))
+    }
+}
+
+fn remove_attr(e: dom.Element, name: string) {
+    e.remove_attr(name)
+    if name == "value" {
+        e.set_property("value", js.Value.from_string(""))
+    } else if is_flag_property(name) {
+        e.set_property(name, js.Value.from_bool(false))
+    }
+}
+
+// The document's nodes for n.
+fn build[M](n: Node[M]) -> dom.Element {
+    if n.tag == "" { return dom.create_text(n.text) }
+    let e = dom.create(n.tag)
+    for w in written(n.attrs) { set_attr(e, w.name, w.value, w.bare) }
+    for i in 0..n.children.len() { e.append(build(n.children[i])) }
+    return e
+}
+
+// The document's nodes for the node of n at path, then its child last,
+// or itself when last is negative.
+fn build_at[M](n: Node[M], path: List[int], depth: int, last: int) -> dom.Element {
+    if depth == path.len() {
+        if last < 0 { return build(n) }
+        return build(n.children[last])
+    }
+    return build_at(n.children[path[depth]], path, depth + 1, last)
+}
+
+// The document's node at path below top, the node of the tree's root.
+fn node_at(top: dom.Element, path: List[int]) -> dom.Element {
+    let mut e = dom.Element.of(top.value())
+    for k in path {
+        e = e.child(k) or panic(f"ui: the document has no node at {path}: something else changed it")
+    }
+    return e
+}
+
+// Applies p to the document under mount, whose first node is the
+// tree's root; new is the tree the patches lead to.
+fn apply[M](mount: dom.Element, p: Patch, new: Node[M]) {
+    let top = mount.child(0) or panic("ui: the element the component is shown in was emptied")
+    match p {
+        Replace(path)                    => node_at(top, path).replace_with(build_at(new, path, 0, -1))
+        SetText(path, text)              => node_at(top, path).set_text(text)
+        SetAttr(path, name, value, bare) => set_attr(node_at(top, path), name, value, bare)
+        RemoveAttr(path, name)           => remove_attr(node_at(top, path), name)
+        // One listener on mount hears every element's events of a name
+        // (listen), so an element that starts or stops handling one
+        // changes nothing of the document.
+        AddHandler(_, _)                 => { }
+        RemoveHandler(_, _)              => { }
+        Clear(path)                      => node_at(top, path).clear()
+        Remove(path, at)                 => {
+            let child = node_at(top, path).child(at) or panic(f"ui: the document has no child {at} to remove")
+            child.remove()
+        }
+        Move(path, from, to)             => {
+            let e = node_at(top, path)
+            let child = e.child(from) or panic(f"ui: the document has no child {from} to move")
+            child.remove()
+            e.insert(to, child)
+        }
+        Insert(path, at, node)           => node_at(top, path).insert(at, build_at(new, path, 0, node))
+    }
+}
+
+// The events the tree handles, each once.
+fn heard[M](n: Node[M], out: mut List[string]) {
+    for name in events(n.attrs) {
+        if !out.contains(name) { out.push(name) }
+    }
+    for i in 0..n.children.len() { heard(n.children[i], &out) }
+}
+
+// A listener on mount for the events named name of everything in it,
+// taken as they go down to their target, so that those that do not
+// rise back (focus, blur) are heard too. It sends the loop where the
+// event happened and what a handler may ask of it, and never waits: an
+// event that finds the loop's queue full is dropped.
+fn listen[M](mount: dom.Element, name: string, ch: chan In[M]) -> js.Func {
+    let here = mount.value()
+    let event = name
+    let f = js.func(fn(args: js.Value) -> js.Value {
+        let ev = args.index(0)
+        let target = ev.get("target")
+        let at = dom.Element.of(here.copy()).path_to(target)
+        if let Some(path) = at {
+            let text = target.get("value").as_string() or ""
+            let key = ev.get("key").as_string() or ""
+            select {
+                ch <- In.Event(name: event, path: path, text: text, key: key) => {}
+                _ => {}
+            }
+        }
+        if event == "submit" {
+            // A form that is handled is not also sent by the browser.
+            let none = [js.Value][]
+            let _ = ev.call("preventDefault", none[..])
+        }
+        return js.undefined()
+    })
+    let mut args = [js.Value][]
+    args.push(js.Value.from_string(name))
+    args.push(f.value())
+    args.push(js.Value.from_bool(true))
+    match mount.value().call("addEventListener", args[..]) {
+        Ok(_)    => { }
+        Err(err) => panic(f"ui: cannot listen to {name}: {err.message()}")
+    }
+    return f
+}
+
+// Starts what cmd asks for: each of its tasks runs as a task of the
+// page's, as a promise's does, and sends its message to ch. Reports
+// whether it asks to stop.
+fn start[M](cmd: own Cmd[M], ch: chan In[M]) -> bool {
+    let Cmd{ op } = cmd
+    match own op {
+        Nothing         => return false
+        Task(f)         => {
+            discard js.promise(fn() -> Result[(), Error] {
+                ch <- In.Sent(m: f())
+                return Ok(())
+            })
+            return false
+        }
+        TaskFor(arg, f) => {
+            discard js.promise(fn() -> Result[(), Error] {
+                ch <- In.Sent(m: f(arg))
+                return Ok(())
+            })
+            return false
+        }
+        After(ms, m)    => {
+            discard js.promise(fn() -> Result[(), Error] {
+                time.sleep(time.milliseconds(ms))
+                ch <- In.Sent(m: m.copy())
+                return Ok(())
+            })
+            return false
+        }
+        Batch(cmds)     => {
+            let mut stop = false
+            for c in cmds.into_iter() {
+                if start(c, ch) { stop = true }
+            }
+            return stop
+        }
+        Stop            => return true
+    }
+}
+
+/// Runs a component in the page: shows state's view in mount, in place
+/// of what mount held, then waits for messages, from the handlers of
+/// the view and from the commands update returns, until a command is
+/// stop. Each message goes to update, and at the next animation frame
+/// the view is rendered once for every message received since and the
+/// document patched with what changed, so a child with a key keeps its
+/// element. It returns the state once stopped, after the last changes
+/// are shown. A task a command started that is still running then is
+/// left to end, and what it sends is dropped.
+///
+/// The calling task waits here, and only it: the page goes on, and the
+/// program's other tasks run. Nothing else should change what mount
+/// holds meanwhile.
+///
+/// An event is handled by the element it happened in and then by each
+/// element around it, as it rises. A form whose submit is handled is
+/// not also sent by the browser.
+pub fn run[A: App, M: shareable + copyable](mount: dom.Element, state: own A) -> A where A.Msg == M {
+    let mut s = state
+    let ch = chan In[M](256)
+    let mut tree = s.view()
+    mount.clear()
+    mount.append(build(tree))
+    // The listeners, kept for as long as the loop runs, and the events
+    // they hear.
+    let mut funcs = [js.Func][]
+    let mut names = [string][]
+    heard(tree, &names)
+    for name in names { funcs.push(listen(mount, name, ch)) }
+    let mut stopped = false
+    while !stopped {
+        let first = <-ch or break
+        let mut pending = [In[M]][]
+        pending.push(first)
+        // Every message before the frame, and those that come while
+        // it is waited for, are one render.
+        for round in 0..2 {
+            loop {
+                while pending.len() > 0 {
+                    let next = pending.remove(0)
+                    let mut msgs = [M][]
+                    match own next {
+                        Event(name, path, text, key) => {
+                            // The listener's path starts at mount, whose
+                            // first node is the tree's root.
+                            if path.len() > 0 && path[0] == 0 {
+                                let mut below = [int][]
+                                for i in 1..path.len() { below.push(path[i]) }
+                                sends(tree, below, 0, name, text, key, &msgs)
+                            }
+                        }
+                        Sent(m)                      => msgs.push(m)
+                    }
+                    for m in msgs.into_iter() {
+                        if start(s.update(m), ch) { stopped = true }
+                    }
+                }
+                select {
+                    more = <-ch => {
+                        match own more {
+                            Some(x) => pending.push(x)
+                            None    => break
+                        }
+                    }
+                    _ => break
+                }
+            }
+            if round == 0 && !stopped { discard dom.frame().wait() }
+        }
+        let next = s.view()
+        let patches = diff(tree, next)
+        for p in patches { apply(mount, p, next) }
+        let mut now = [string][]
+        heard(next, &now)
+        for name in now {
+            if !names.contains(name) {
+                funcs.push(listen(mount, name, ch))
+                names.push(name)
+            }
+        }
+        tree = next
+    }
+    return s
+}

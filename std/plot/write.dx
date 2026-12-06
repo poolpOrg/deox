@@ -15,10 +15,10 @@ pub fn (c: Chart) write(path: string) -> ()! {
     } else if strings.ends_with(path, ".png") {
         text = c.png()?
     } else {
-        return Err(Extension(path.copy()))
+        return Err(Extension(path))
     }
     match os.write_file(path, text) {
         Ok(_)  => return Ok(())
-        Err(e) => return Err(Write(path.copy(), e.message()))
+        Err(e) => return Err(Write(path, e.message()))
     }
 }

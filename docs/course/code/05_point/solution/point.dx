@@ -1,0 +1,16 @@
+/// A point on a grid.
+struct Point {
+    x: int
+    y: int
+}
+
+/// moved returns the point dx to the right of p and dy above it.
+fn (p: Point) moved(dx: int, dy: int) -> Point => Point{ x: p.x + dx, y: p.y + dy }
+
+/// distance counts the steps from p to q along the grid's lines: the
+/// steps across plus the steps up or down.
+fn (p: Point) distance(q: Point) -> int {
+    let across = if p.x > q.x { p.x - q.x } else { q.x - p.x }
+    let up = if p.y > q.y { p.y - q.y } else { q.y - p.y }
+    return across + up
+}

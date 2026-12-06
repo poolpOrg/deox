@@ -10,7 +10,7 @@
 //   }
 //
 //   let mut rows = db.query("SELECT user_id, name, email FROM users", &[])?
-//   while let Some(u) = rows.scan[User]()? { print(u.name) }
+//   while let Some(u) = rows.scan[User]()? { println(u.name) }
 //   let all = db.query("SELECT * FROM users", &[])?.scan_all[User]()?
 //
 // A column is found by name, compared without regard to ASCII case as

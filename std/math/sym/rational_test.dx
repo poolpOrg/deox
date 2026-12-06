@@ -14,7 +14,7 @@ import "strings"
         let want = parse(fs[1]) or panic(f"{fs[1]}: does not parse")
         if got != want || got.format() != fs[1] {
             bad += 1
-            if bad <= 15 { print(f"expand {fs[0]}: {got.format()}, SymPy's {fs[1]}") }
+            if bad <= 15 { println(f"expand {fs[0]}: {got.format()}, SymPy's {fs[1]}") }
         }
     }
     assert(bad == 0, f"{bad} of {rational_cases.len()} expansions differ from SymPy's")
@@ -115,10 +115,10 @@ fn same_gens(a: Expr, b: Expr) -> bool {
         if why == "" && together(outs[1]) != outs[1] { why = "together is not idempotent" }
         if why != "" {
             bad += 1
-            if bad <= 15 { print(f"{f[0]}: {why}") }
+            if bad <= 15 { println(f"{f[0]}: {why}") }
         }
     }
-    print(f"of {ratfunc_cases.len()}, SymPy's text: cancel {same[0]}, together {same[1]}, factor {same[2]}, collect {same[3]}; {other_atoms} of SymPy's results in other atoms")
+    println(f"of {ratfunc_cases.len()}, SymPy's text: cancel {same[0]}, together {same[1]}, factor {same[2]}, collect {same[3]}; {other_atoms} of SymPy's results in other atoms")
     assert(bad == 0, f"{bad} of {ratfunc_cases.len()} cases fail")
 }
 
@@ -130,7 +130,7 @@ fn same_gens(a: Expr, b: Expr) -> bool {
         let got = factor(rp(f[0]))
         if got.format() != f[1] {
             bad += 1
-            if bad <= 15 { print(f"factor {f[0]}: {got.format()}, SymPy's {f[1]}") }
+            if bad <= 15 { println(f"factor {f[0]}: {got.format()}, SymPy's {f[1]}") }
         }
     }
     assert(bad == 0, f"{bad} of {factor1_cases.len()} factorizations differ from SymPy's")

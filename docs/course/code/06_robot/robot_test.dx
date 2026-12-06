@@ -1,0 +1,19 @@
+@test fn forward_adds_steps() {
+    assert(apply(3, Move.Forward(steps: 4)) == 7, f"{apply(3, Move.Forward(steps: 4))}")
+}
+
+@test fn back_takes_steps_away() {
+    assert(apply(3, Move.Back(steps: 5)) == -2, f"{apply(3, Move.Back(steps: 5))}")
+}
+
+@test fn home_is_zero() => assert(apply(12, Move.Home) == 0, f"{apply(12, Move.Home)}")
+
+@test fn runs_the_moves_in_order() {
+    let moves = [Move.Forward(steps: 5), Move.Back(steps: 2), Move.Forward(steps: 1)]
+    assert(run(moves) == 4, f"{run(moves)}")
+}
+
+@test fn home_forgets_what_came_before() {
+    let moves = [Move.Forward(steps: 9), Move.Home, Move.Back(steps: 3)]
+    assert(run(moves) == -3, f"{run(moves)}")
+}

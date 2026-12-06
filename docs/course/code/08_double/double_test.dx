@@ -1,0 +1,19 @@
+@test fn doubles_each_number() {
+    let mut xs = [1, 2, 3]
+    double_all(&xs)
+    assert(xs == [2, 4, 6], f"{xs}")
+}
+
+@test fn doubles_again() {
+    let mut xs = [5, -4]
+    double_all(&xs)
+    double_all(&xs)
+    assert(xs == [20, -16], f"{xs}")
+}
+
+@test fn leaves_a_copy_made_before_alone() {
+    let mut xs = [7, 8]
+    let before = xs
+    double_all(&xs)
+    assert(before == [7, 8] && xs == [14, 16], f"before {before}, after {xs}")
+}

@@ -1,0 +1,27 @@
+/// total adds up the prices of a list, in cents.
+fn total(prices: []int) -> int {
+    let mut sum = 0
+    for p in prices { sum += p }
+    return sum
+}
+
+fn main() {
+    // A list grows: push adds at the end.
+    let mut basket = [string][]
+    basket.push("pear")
+    basket.push("fig")
+    basket.push("pear")
+    print(f"{basket.len()} items, the first is a {basket[0]}")
+
+    // A map finds a value by its key.
+    let mut price = [string, int]{}
+    price["pear"] = 40
+    price["fig"] = 65
+
+    let mut prices = [int][]
+    for item in basket { prices.push(price.get(item) or 0) }
+    print(f"to pay: {total(prices)} cents")
+
+    // get answers with a value or with nothing, and or gives the default.
+    print(f"a plum costs {price.get("plum") or 0} cents here")
+}

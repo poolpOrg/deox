@@ -163,8 +163,9 @@ var stdRoots = map[string]map[Cap]string{
 			sqlite3_reset sqlite3_step`,
 	},
 	"dom": {
-		// Through std/js's global, which is charged ffi.
-		0: `next_frame`,
+		// Through std/js's global, which is charged ffi. path_to reads
+		// the two nodes it is given, which came through it too.
+		0: `next_frame path_to`,
 	},
 	"encoding/binary": {
 		0: `get_u16_be get_u16_le get_u32_be get_u32_le get_u64_be
@@ -306,7 +307,7 @@ var stdRoots = map[string]map[Cap]string{
 			Simd.floor Simd.fma Simd.max Simd.min Simd.reduce_max
 			Simd.reduce_min Simd.reduce_sum Simd.reverse Simd.round
 			Simd.sqrt Simd.trunc assert close declassify
-			eprint panic print replace string.as_bytes
+			eprint panic print println replace string.as_bytes
 			string.copy_within string.get string.push string.push_byte
 			string.push_bytes string.push_repeat string.push_rune
 			string.remove_front string.reserve string.truncate swap`,

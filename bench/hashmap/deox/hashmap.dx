@@ -11,12 +11,12 @@ fn main() {
     for i in 0..n { sum += ints.get(i) or 0 }
     let mut misses = 0
     for i in n..(2 * n) { if !ints.contains(i) { misses += 1 } }
-    print(f"ints: {ints.len()} sum {sum} misses {misses}")
+    println(f"ints: {ints.len()} sum {sum} misses {misses}")
 
     let m = n / 8
     let mut strs = [string, int]{}
     for i in 0..m { strs.insert(f"key-{i}", i) }
     let mut hits = 0
     for i in 0..m { hits += strs.get(f"key-{i}") or 0 }
-    print(f"strings: {strs.len()} hits {hits}")
+    println(f"strings: {strs.len()} hits {hits}")
 }

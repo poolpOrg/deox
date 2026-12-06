@@ -84,16 +84,16 @@ pub fn gemm_t[T: numeric](
     if blas.linked() {
         match type T {
             f64 => {
-                let mut ad = a.copy().into_list()
-                let mut bd = b.copy().into_list()
-                let mut cd = c.copy().into_list()
+                let mut ad = a.into_list()
+                let mut bd = b.into_list()
+                let mut cd = c.into_list()
                 blas.dgemm(ta, tb, m, n, k, alpha, &ad[..], a.shape()[1], &bd[..], b.shape()[1], beta, &cd[..], n)
                 return tensor.from_list(cd, [m, n])
             }
             f32 => {
-                let mut ad = a.copy().into_list()
-                let mut bd = b.copy().into_list()
-                let mut cd = c.copy().into_list()
+                let mut ad = a.into_list()
+                let mut bd = b.into_list()
+                let mut cd = c.into_list()
                 blas.sgemm(ta, tb, m, n, k, alpha, &ad[..], a.shape()[1], &bd[..], b.shape()[1], beta, &cd[..], n)
                 return tensor.from_list(cd, [m, n])
             }
@@ -140,16 +140,16 @@ pub fn gemv[T: numeric](alpha: T, a: tensor.Tensor[T], x: tensor.Tensor[T], beta
     if blas.linked() {
         match type T {
             f64 => {
-                let mut ad = a.copy().into_list()
-                let mut xd = x.copy().into_list()
-                let mut yd = y.copy().into_list()
+                let mut ad = a.into_list()
+                let mut xd = x.into_list()
+                let mut yd = y.into_list()
                 blas.dgemv(false, m, n, alpha, &ad[..], &xd[..], beta, &yd[..])
                 return tensor.from_list(yd, [m])
             }
             f32 => {
-                let mut ad = a.copy().into_list()
-                let mut xd = x.copy().into_list()
-                let mut yd = y.copy().into_list()
+                let mut ad = a.into_list()
+                let mut xd = x.into_list()
+                let mut yd = y.into_list()
                 blas.sgemv(false, m, n, alpha, &ad[..], &xd[..], beta, &yd[..])
                 return tensor.from_list(yd, [m])
             }
@@ -187,7 +187,7 @@ pub struct LU {
 /// pivot is zero.
 pub fn lu(a: tensor.Tensor[f64]) -> LU! {
     let n = want_square(a, "lu's a")
-    let mut f = LU{ n: n, lu: a.copy().into_list(), piv: List[int].filled(n, 0) }
+    let mut f = LU{ n: n, lu: a.into_list(), piv: List[int].filled(n, 0) }
     match lu_in(&f.lu[..], &f.piv[..], n) {
         Some(p) => return Err(Error.Singular(p))
         None    => return Ok(f)
@@ -202,7 +202,7 @@ pub fn (f: LU) solve(b: tensor.Tensor[f64]) -> tensor.Tensor[f64] {
         panic(f"linalg: solve: a is [{n}, {n}] and b is {b.shape_text()}")
     }
     let r = if b.rank() == 1 { one } else { b.shape()[1] }
-    let mut x = b.copy().into_list()
+    let mut x = b.into_list()
     let mut col = List[f64].filled(n, 0.0)
     for k in 0..r {
         for i in 0..n { col[i] = x[i * r + k] }
@@ -226,8 +226,8 @@ pub fn solve(a: tensor.Tensor[f64], b: tensor.Tensor[f64]) -> tensor.Tensor[f64]
     }
     if blas.linked() {
         let r = if b.rank() == 1 { one } else { b.shape()[1] }
-        let mut ad = a.copy().into_list()
-        let mut x = b.copy().into_list()
+        let mut ad = a.into_list()
+        let mut x = b.into_list()
         let info = blas.dgesv(n, r, &ad[..], &x[..])
         if info > 0 { return Err(Error.Singular(info as int - 1)) }
         return Ok(tensor.from_list(x, b.shape()))

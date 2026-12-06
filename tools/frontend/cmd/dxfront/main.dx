@@ -22,7 +22,7 @@ fn main() {
         discard os.stderr().write("usage: dxfront tokens|dump|errors|fmt FILE, or all parse|fmt FILE...\n")
         os.exit(2)
     }
-    let name = args[2].copy()
+    let name = args[2]
     let src = match os.read_file(name) {
         Ok(s)  => s
         Err(e) => {
@@ -89,7 +89,7 @@ fn all(args: List[string]) {
     let mut files = 0
     let mut lines = 0
     for i in 3..args.len() {
-        let name = args[i].copy()
+        let name = args[i]
         let src = match os.read_file(name) {
             Ok(s)  => s
             Err(e) => {

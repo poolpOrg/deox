@@ -181,7 +181,7 @@ fn describe_bound(what: string) -> f64 {
     for k in keys {
         let v = worst.get(k) or 0.0
         let where = at.get(k) or ""
-        print(f"{k}: worst {v:.3} ulps at {where}")
+        println(f"{k}: worst {v:.3} ulps at {where}")
         assert(v <= describe_bound(k), f"{k}: {v} ulps over the bound {describe_bound(k)}")
     }
 }

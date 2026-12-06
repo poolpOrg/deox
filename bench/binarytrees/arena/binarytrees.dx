@@ -31,7 +31,7 @@ fn main() {
     let min_depth = 4
     let max_depth = if n > min_depth + 2 { n } else { min_depth + 2 }
     with a = arena.new() {
-        print(f"stretch tree of depth {max_depth + 1}\t check: {check(make(a, max_depth + 1))}")
+        println(f"stretch tree of depth {max_depth + 1}\t check: {check(make(a, max_depth + 1))}")
     }
     with long = arena.new() {
         let long_lived = make(long, max_depth)
@@ -44,9 +44,9 @@ fn main() {
                 sum += check(make(a, d))
                 a.reset()
             }
-            print(f"{iterations}\t trees of depth {d}\t check: {sum}")
+            println(f"{iterations}\t trees of depth {d}\t check: {sum}")
             d += 2
         }
-        print(f"long lived tree of depth {max_depth}\t check: {check(long_lived)}")
+        println(f"long lived tree of depth {max_depth}\t check: {check(long_lived)}")
     }
 }

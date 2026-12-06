@@ -8,7 +8,7 @@ struct Holder {
     names: List[string]
 }
 
-fn keep(h: mut Holder, xs: own List[string], depth: int) {
+fn keep(h: mut Holder, xs: List[string], depth: int) {
     if depth == 0 {
         h.names = xs
         return
@@ -29,7 +29,7 @@ fn main() {
     }
     let mut sum = 0
     for x in xs { sum += x }
-    print(f"ints: {xs.len()} sum {sum}")
+    println(f"ints: {xs.len()} sum {sum}")
 
     // A list of strings, copied and the copy changed, many times.
     let m = n / 100
@@ -37,19 +37,19 @@ fn main() {
     for i in 0..m { names.push(f"name-{i}") }
     let mut total = 0
     for round in 0..200 {
-        let mut c = names.copy()
+        let mut c = names
         c[c.len() - 1] = "changed"
         c.push("one more")
         if c.len() > names.len() { total += 1 }
     }
-    print(f"copies: {total}")
+    println(f"copies: {total}")
 
     // A list handed down ten calls and kept in a struct.
     let mut h = Holder{ names: [string][] }
     for round in 0..2000 {
-        keep(&h, names.copy(), 10)
+        keep(&h, names, 10)
     }
-    print(f"kept: {h.names.len()}")
+    println(f"kept: {h.names.len()}")
 
     // Pops and pushes on a stack.
     let mut stack = [int][]
@@ -58,7 +58,7 @@ fn main() {
         stack.push(i)
         if i % 3 == 0 { popped += stack.pop() or 0 }
     }
-    print(f"stack: {stack.len()} popped {popped}")
+    println(f"stack: {stack.len()} popped {popped}")
 
     // Sorting.
     let mut ys = [int][]
@@ -68,7 +68,7 @@ fn main() {
         ys.push(v)
     }
     ys.sort(fn(a, b) { return a < b })
-    print(f"sorted: {ys[0]} {ys[ys.len() - 1]}")
+    println(f"sorted: {ys[0]} {ys[ys.len() - 1]}")
 
     // Lists of lists, grown in place.
     let mut grid = [List[int]][]
@@ -80,5 +80,5 @@ fn main() {
     for row in grid {
         for x in row { cells += x }
     }
-    print(f"grid: {cells}")
+    println(f"grid: {cells}")
 }

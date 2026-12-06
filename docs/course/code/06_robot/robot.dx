@@ -1,0 +1,18 @@
+/// What a robot on a line can be told: go so many steps forward or
+/// back, or go home, which is position 0.
+enum Move {
+    Forward(steps: int)
+    Back(steps: int)
+    Home
+}
+
+/// apply returns where a robot at position is after one move.
+fn apply(position: int, m: Move) -> int {
+    panic("todo: apply")
+}
+
+/// run returns where a robot that starts at home is after all the moves,
+/// in order.
+fn run(moves: []Move) -> int {
+    panic("todo: run")
+}

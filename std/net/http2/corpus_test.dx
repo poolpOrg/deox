@@ -45,7 +45,7 @@ fn story(path: string) -> json.Value {
 @test fn the_hpack_test_case_corpus_decodes() {
     let root = os.env("DEOX_HPACK_CORPUS") or ""
     if root.len() == 0 {
-        print("skipped: DEOX_HPACK_CORPUS names no checkout of http2jp/hpack-test-case")
+        println("skipped: DEOX_HPACK_CORPUS names no checkout of http2jp/hpack-test-case")
         return
     }
     let mut dirs = os.list_dir(root) or panic("listing " + root)
@@ -84,7 +84,7 @@ fn story(path: string) -> json.Value {
             }
         }
     }
-    print(f"hpack-test-case: {implementations} implementations, {stories} stories, {cases} header blocks, {fields} fields decoded and compared")
+    println(f"hpack-test-case: {implementations} implementations, {stories} stories, {cases} header blocks, {fields} fields decoded and compared")
 
     let out = os.env("DEOX_HPACK_OUT") or ""
     if out.len() == 0 { return }
@@ -112,5 +112,5 @@ fn story(path: string) -> json.Value {
         }
         os.write_lines(f"{out}/{name}.hex", lines) or panic("writing " + out)
     }
-    print(f"hpack-test-case: {encoded} header blocks of raw-data encoded, {plain_bytes} bytes of names and values in {wire_bytes}")
+    println(f"hpack-test-case: {encoded} header blocks of raw-data encoded, {plain_bytes} bytes of names and values in {wire_bytes}")
 }

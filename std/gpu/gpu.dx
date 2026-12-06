@@ -82,7 +82,7 @@ fn failed(call: string, r: ffi.c_int) -> Error {
     if r == VK_ERROR_OUT_OF_HOST_MEMORY || r == VK_ERROR_OUT_OF_DEVICE_MEMORY {
         return Error.OutOfMemory(bytes: 0)
     }
-    return Error.Vulkan(call: call.copy(), result: r as int)
+    return Error.Vulkan(call: call, result: r as int)
 }
 
 // ---------------------------------------------------------------------
@@ -403,7 +403,7 @@ fn choose(cands: []Candidate, name: string?) -> int! {
 pub fn devices() -> List[string]! {
     let core = core_of(instance()?)
     let mut names = [string][]
-    for c in candidates(core.instance)? { names.push(c.name.copy()) }
+    for c in candidates(core.instance)? { names.push(c.name) }
     return Ok(names)
 }
 
@@ -424,14 +424,14 @@ pub fn open_flushing() -> Device! {
 }
 
 /// The device of that name, as devices() lists it.
-pub fn open_named(name: string) -> Device! => open_device(Some(name.copy()))
+pub fn open_named(name: string) -> Device! => open_device(Some(name))
 
 fn open_device(name: string?) -> Device! {
     let mut core = core_of(instance()?)
     let cands = candidates(core.instance)?
     let k = choose(cands[..], name)?
     core.phys = cands[k].phys
-    core.name = cands[k].name.copy()
+    core.name = cands[k].name
     core.family = cands[k].family or 0
     unsafe {
         let mut priority: ffi.c_float = 1.0
@@ -583,7 +583,7 @@ fn (d: Device) kernel_uneven(n: int, local: int) -> ()! {
 
 // What run does on a Vulkan device with a kernel the compiler cannot
 // write SPIR-V for yet: why not.
-fn (d: Device) kernel_unsupported(why: string) -> ()! => Err(Error.Unsupported(why: why.copy()))
+fn (d: Device) kernel_unsupported(why: string) -> ()! => Err(Error.Unsupported(why: why))
 
 /// Runs kernel, a function marked `@kernel`, n times, each invocation
 /// with its index first, and waits for the last; through a handle that
@@ -595,7 +595,7 @@ fn (d: Device) kernel_unsupported(why: string) -> ()! => Err(Error.Unsupported(w
 @builtin pub fn (d: Device) run(kernel: fn(int), n: int) -> ()!
 
 /// The device's name, as the driver gives it.
-pub fn (d: Device) name() -> string => d.core.name.copy()
+pub fn (d: Device) name() -> string => d.core.name
 
 /// The same device, through a handle whose runs are recorded and not
 /// waited for: they are submitted together, in order, when a buffer of
@@ -1164,9 +1164,9 @@ fn (d: Device) pipe(code: *u32, words: int, entry: string, count: u32, kernel: b
 }
 
 // A Pipe of nothing built yet.
-fn empty_pipe(words: own List[u32], entry: string, count: u32) -> Pipe {
+fn empty_pipe(words: List[u32], entry: string, count: u32) -> Pipe {
     unsafe {
-        return Pipe{ words: words, entry: entry.copy(), count: count, module: nil, set_layout: nil, layout: nil, pipeline: nil }
+        return Pipe{ words: words, entry: entry, count: count, module: nil, set_layout: nil, layout: nil, pipeline: nil }
     }
 }
 

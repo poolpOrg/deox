@@ -1,0 +1,27 @@
+@test fn adds_the_bonus_to_each() {
+    assert(with_bonus([12, 18, 9], 2) == [14, 20, 11], f"{with_bonus([12, 18, 9], 2)}")
+}
+
+@test fn leaves_the_callers_list_alone() {
+    let scores = [12, 18, 9]
+    let better = with_bonus(scores, 5)
+    assert(scores == [12, 18, 9] && better == [17, 23, 14], f"scores {scores}, better {better}")
+}
+
+@test fn takes_the_lowest_out() {
+    let mut scores = [12, 18, 9, 15]
+    assert(drop_lowest(&scores) == Some(9), "the lowest of 12, 18, 9 and 15")
+    assert(scores == [12, 18, 15], f"{scores}")
+}
+
+@test fn takes_one_of_two_equal_lowest() {
+    let mut scores = [7, 3, 3]
+    assert(drop_lowest(&scores) == Some(3), "the lowest of 7, 3 and 3")
+    assert(scores == [7, 3], f"{scores}")
+}
+
+@test fn an_empty_list_has_no_lowest() {
+    let mut scores = [int][]
+    assert(drop_lowest(&scores) == None, "the lowest of nothing")
+    assert(scores.len() == 0, f"{scores}")
+}

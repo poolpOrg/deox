@@ -769,7 +769,7 @@ pub fn (h: Host[T]) shape_text(a: tensor.Tensor[T]) -> string => a.shape_text()
 /// The number of elements of a.
 pub fn (h: Host[T]) len(a: tensor.Tensor[T]) -> int => a.len()
 /// A copy of a.
-pub fn (h: Host[T]) copy(a: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(a.copy())
+pub fn (h: Host[T]) copy(a: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(a)
 /// A new array of ones.
 pub fn (h: Host[T]) ones(shape: []int) -> tensor.Tensor[T]! => Ok(tensor.ones[T](shape))
 /// A new array of zeros.

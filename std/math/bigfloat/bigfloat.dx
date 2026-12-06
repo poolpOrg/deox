@@ -3,7 +3,7 @@
 // the exact result rounded once, as MPFR does (docs/bigfloat.md).
 //
 //   let third: bigfloat.Float[256] = 1 / 3      // the nearest Float[256]
-//   print(f"{third}")                           // 0.33333333333333333...
+//   println(f"{third}")                           // 0.33333333333333333...
 //   let one = bigfloat.Float[256].one()
 //   let three = bigfloat.Float[256].from_int(3)
 //   let (lo, _) = one.div_round(three, bigfloat.Rounding.Floor)

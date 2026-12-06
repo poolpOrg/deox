@@ -70,8 +70,8 @@ fn golden(name: string, c: Chart, want: string, want_png: string) {
         let b = strings.lines(want)
         let mut i: int = 0
         while i < a.len() && i < b.len() && a[i] == b[i] { i += 1 }
-        let ga = if i < a.len() { a[i].copy() } else { "(the end)" }
-        let wb = if i < b.len() { b[i].copy() } else { "(the end)" }
+        let ga = if i < a.len() { a[i] } else { "(the end)" }
+        let wb = if i < b.len() { b[i] } else { "(the end)" }
         panic(f"{name}.svg differs at line {i + 1}:\n got  {ga}\n want {wb}\nrun PLOT_UPDATE=$PWD/std/plot/testdata deox test std/plot, and look at the files before committing them")
     }
     let png = match c.png() {

@@ -63,7 +63,7 @@ fn tokenize(src: string) -> List[string] {
 
 fn parse(tokens: List[string], pos: mut int) -> ref Value {
     let tok = match tokens.get(pos) {
-        Some(t) => t.copy()
+        Some(t) => t
         None    => return ref Value.Fail("unexpected end of input")
     }
     pos += 1
@@ -111,7 +111,7 @@ fn lookup(env: ref mut Env, name: string) -> Option[ref Value] {
 }
 
 fn define(env: ref mut Env, name: string, v: ref Value) {
-    env.vars = Some(ref Binding{ name: name.copy(), value: v.copy(), next: env.vars.copy() })
+    env.vars = Some(ref Binding{ name: name, value: v.copy(), next: env.vars.copy() })
 }
 
 fn child_env(parent: ref mut Env) -> ref mut Env {
@@ -120,7 +120,7 @@ fn child_env(parent: ref mut Env) -> ref mut Env {
 
 // ---- evaluation
 
-fn fail(msg: own string) -> ref Value => ref Value.Fail(msg)
+fn fail(msg: string) -> ref Value => ref Value.Fail(msg)
 
 fn nth(v: ref Value, n: int) -> Option[ref Value] {
     let mut at = v.copy()
@@ -263,7 +263,7 @@ fn eval(expr: ref Value, env: ref mut Env) -> ref Value {
                         Pair(fname, params) => {
                             // (define (name params...) body)
                             let name = match fname {
-                                Sym(n) => n.copy()
+                                Sym(n) => n
                                 _      => return fail("define needs a name")
                             }
                             let body = nth(rest.copy(), 1) or return fail("define needs a body")
@@ -335,7 +335,7 @@ fn eval(expr: ref Value, env: ref mut Env) -> ref Value {
 fn global_env() -> ref mut Env {
     let env = ref mut Env{ vars: None, parent: None }
     for name in ["+", "-", "*", "<", "=", "car", "cdr", "cons", "list", "null?"] {
-        define(env.copy(), name, ref Value.Builtin(name.copy()))
+        define(env.copy(), name, ref Value.Builtin(name))
     }
     return env
 }
@@ -364,5 +364,5 @@ fn main() {
         f"(define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2))))) (fib {n})",
         f"(define (range a b) (if (< a b) (cons a (range (+ a 1) b)) (quote ()))) (define (map f xs) (if (null? xs) (quote ()) (cons (f (car xs)) (map f (cdr xs))))) (define (sum xs) (if (null? xs) 0 (+ (car xs) (sum (cdr xs))))) (sum (map (lambda (x) (* x x)) (range 0 {n * 100})))",
     ]
-    for p in programs { print(run(p)) }
+    for p in programs { println(run(p)) }
 }

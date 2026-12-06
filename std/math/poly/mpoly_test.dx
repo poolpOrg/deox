@@ -59,7 +59,7 @@ fn read(s: string) -> MPoly {
         if g != want.primitive() || a.divide(g).is_none() || b.divide(g).is_none() {
             bad += 1
             if bad <= 10 {
-                print(f"gcd: {g.format_in([
+                println(f"gcd: {g.format_in([
                     "x",
                     "y",
                     "z",
