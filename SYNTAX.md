@@ -131,8 +131,9 @@ earlier spelling and SPEC.md's implementation-status notes say which. Last updat
   `close`, `print`, `println`, `panic` and the like are ordinary
   functions, not keywords. `println(s)` writes a line and `print(s)`
   the text alone, each to standard output or, with `to: w`, to
-  anything with a `write` method (SPEC §5.5). Until #899 is done
-  `print` still adds a newline, as it always has.
+  anything with a `write` method (SPEC §5.5); `eprintln(s)` and
+  `eprint(s)` are the same pair for standard error. Until #899 is done
+  `print` and `eprint` still add a newline, as they always have.
 
 A doc comment is one or more `///` lines directly above what it
 documents, with no blank line between: a declaration, above its
