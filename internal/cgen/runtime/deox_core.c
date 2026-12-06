@@ -572,11 +572,15 @@ void dx_list_free(void *items) {
 /* Growth is a change: the list's buffer is its own (dx_list_unique)
  * when it is called, and its header moves with it. */
 /* The cells whose last count went while another cell was being freed,
- * per thread: freed by the outermost release, one after another. */
-#if defined(DX_FREESTANDING)
+ * per thread: freed by the outermost release, one after another. A
+ * hosted runtime (deox.c) defines DX_CELL_TLS as its thread-local
+ * storage before it includes the core; a freestanding one has one
+ * thread, and plain statics. The core alone has neither, and so no
+ * release: it reaches nothing through thread-local storage
+ * (TestCoreIsFreestanding). */
+#if defined(DX_CELL_TLS) || defined(DX_FREESTANDING)
+#ifndef DX_CELL_TLS
 #define DX_CELL_TLS
-#else
-#define DX_CELL_TLS __thread
 #endif
 typedef struct { dx_hdr *h; void (*free_cell)(dx_hdr *); } dx_cell_job;
 static DX_CELL_TLS dx_cell_job *dx_cell_jobs;
@@ -610,6 +614,7 @@ void dx_cell_release(dx_hdr *h, void (*free_cell)(dx_hdr *)) {
 	dx_cell_capjobs = 0;
 	dx_cell_freeing = false;
 }
+#endif
 
 void dx_list_grow(dx_list_raw *l, dx_size elem_size) {
 	dx_size cap = l->cap ? l->cap * 2 : 8;
