@@ -141,9 +141,9 @@ pub fn eval_c64(e: Expr, env: Map[string, complex.Complex[f64]]) -> complex.Comp
 
 enum Op {
     Push(f64)
-    Var(size)
-    Sum(size)
-    Prod(size)
+    Var(int)
+    Sum(int)
+    Prod(int)
     Power
     Call(Func)
 }

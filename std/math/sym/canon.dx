@@ -40,7 +40,7 @@ fn scaled(k: rational.Rational, rest: Expr) -> Expr {
     return raw_mul(v)
 }
 
-fn find(xs: []Expr, x: Expr) -> size? {
+fn find(xs: []Expr, x: Expr) -> int? {
     for i in 0..xs.len() {
         if xs[i] == x { return Some(i) }
     }
@@ -141,7 +141,7 @@ fn make_mul(xs: []Expr) -> Expr {
         }
         let (b, ex) = base_exp(f)
         let (k, t) = split_coeff(ex)
-        let mut at: size? = None
+        let mut at: int? = None
         for j in 0..bases.len() {
             if bases[j] == b && terms[j] == t {
                 at = Some(j)
@@ -405,7 +405,7 @@ fn minus_first(e: Expr) -> bool {
             }
         }
         Add(ts) => {
-            let mut negs: size = 0
+            let mut negs: int = 0
             for t in ts {
                 if minus_first(t) { negs += 1 }
             }

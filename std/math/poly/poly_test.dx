@@ -106,7 +106,7 @@ fn laws[T: ring + equatable + copyable + formattable](name: string, a: Poly[T], 
         let mut lc = 1
         for _ in 0..n { lc = lc * bi.lead() }
         assert(ai.scale(lc) == pq * bi + pr && pr.degree() < bi.degree(), f"lc^k a == q*b + r, {ai} by {bi}")
-        let monic_b = bi + monomial(1, (bi.degree() + 1) as size)
+        let monic_b = bi + monomial(1, (bi.degree() + 1) as int)
         let (mq, mr) = div_rem_monic(ai, monic_b)
         assert(mq * monic_b + mr == ai && mr.degree() < monic_b.degree(), "by a monic divisor")
     }

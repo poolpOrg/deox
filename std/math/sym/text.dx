@@ -226,7 +226,7 @@ fn digit_start(s: string) -> bool {
     // (\d|\\frac{\d+}{\d+}) at the start
     if s.len() > 0 && s[0] >= '0' as u8 && s[0] <= '9' as u8 { return true }
     if !strings.starts_with(s, "\\frac{") { return false }
-    let mut i: size = 6
+    let mut i: int = 6
     let d0 = i
     while i < s.len() && s[i] >= '0' as u8 && s[i] <= '9' as u8 { i += 1 }
     if i == d0 || i + 1 >= s.len() || s[i] != '}' as u8 || s[i + 1] != '{' as u8 { return false }
@@ -312,7 +312,7 @@ fn tex_mul_body(e: Expr) -> string {
 
 struct Parser {
     s: string
-    at: size
+    at: int
 }
 
 fn (p: mut Parser) skip() {

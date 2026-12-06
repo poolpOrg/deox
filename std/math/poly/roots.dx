@@ -42,7 +42,7 @@ fn descartes(h: Poly[bigint.Int], a: rational.Rational, b: rational.Rational) ->
     let one_x = constant(q(1)).add(x[rational.Rational]())
     let mut t = Poly[rational.Rational].zero()
     for i in 0..(n + 1) {
-        let c = rational.from_bigint(h.coeff(i as size))
+        let c = rational.from_bigint(h.coeff(i as int))
         if c.is_zero() { continue }
         t = t.add(lin.pow(i as u64).mul(one_x.pow((n - i) as u64)).scale(c))
     }

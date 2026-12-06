@@ -367,7 +367,7 @@ fn recombine(f: Poly[bigint.Int], lifted: own List[Poly[bigint.Int]], pk: bigint
     let mut out = [Poly[bigint.Int]][]
     let mut rest = f.copy()
     let mut us = lifted
-    let mut size: size = 1
+    let mut size: int = 1
     while 2 * size <= us.len() {
         let mut found = false
         let mut idx = [size][]
@@ -405,7 +405,7 @@ fn recombine(f: Poly[bigint.Int], lifted: own List[Poly[bigint.Int]], pk: bigint
 
 /// The next subset of the same size, in lexicographic order: false
 /// after the last.
-fn next_subset(idx: mut List[size], n: size) -> bool {
+fn next_subset(idx: mut List[int], n: int) -> bool {
     let k = idx.len()
     let mut i = k
     while i > 0 {

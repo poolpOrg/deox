@@ -121,7 +121,7 @@ fn text(fs: List[(bigint.Int, u32)]) -> string {
 }
 
 @test fn random_primes() {
-    for bits in [2 as size, 3, 17, 64, 65, 256] {
+    for bits in [2 as int, 3, 17, 64, 65, 256] {
         let p = random_prime(bits)
         assert(p.bit_len() == bits && is_prime(p.copy()), f"a prime of {bits} bits, {p}")
     }

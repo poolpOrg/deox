@@ -226,10 +226,10 @@ fn zsqf(f: []u64, p: u64) -> List[(List[u64], u32)] {
 /// g with g^p == f, for f whose terms are all of degrees p divides.
 fn proot(f: []u64, p: u64) -> List[u64] {
     let mut v = [u64][]
-    let mut i: size = 0
+    let mut i: int = 0
     while i < f.len() {
         v.push(f[i])
-        i += p as size
+        i += p as int
     }
     return ztrim(v)
 }

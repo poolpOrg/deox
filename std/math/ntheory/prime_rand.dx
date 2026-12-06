@@ -8,7 +8,7 @@ import "math/bigint"
 /// A prime of exactly `bits` bits, drawn uniformly among the odd
 /// numbers of that size by the operating system's generator until
 /// is_prime says yes. Panics when bits is below 2.
-pub fn random_prime(bits: size) -> bigint.Int {
+pub fn random_prime(bits: int) -> bigint.Int {
     if bits < 2 { panic(f"ntheory: a prime has at least 2 bits, not {bits}") }
     while true {
         let mut x = bigint.random_bits(bits).with_bit(bits - 1, true)

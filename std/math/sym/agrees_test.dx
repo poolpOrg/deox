@@ -6,7 +6,7 @@
 import "strings"
 
 @test fn expressions_agree_with_sympy() {
-    let mut bad: size = 0
+    let mut bad: int = 0
     for line in sym_cases {
         let f = strings.split(line, "\t")
         let e = parse(f[0]) or panic(f"{f[0]}: does not parse")
