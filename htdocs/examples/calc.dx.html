@@ -413,7 +413,7 @@ fn main() -&gt; ()! {
         return Ok
     }
     if args.len() &gt; 1 {
-        eprint("usage: calc | calc selftest")
+        eprintln("usage: calc | calc selftest")
         os.exit(2)
     }
     let mut s = Session{ vars: [string, f64]{}, funcs: [string, Func]{} }

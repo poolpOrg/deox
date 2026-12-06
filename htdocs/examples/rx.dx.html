@@ -126,7 +126,7 @@ fn main() -&gt; ()! {
         return Ok
     }
     if args.len() &lt; 2 {
-        eprint("usage: rx PATTERN [FILE...] | rx selftest")
+        eprintln("usage: rx PATTERN [FILE...] | rx selftest")
         os.exit(2)
     }
     let re = regex.compile(args.get(1) or "")?

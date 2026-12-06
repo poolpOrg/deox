@@ -195,14 +195,14 @@ fn main() {
     let o = match parse(args[1..]) {
         Ok(o)  =&gt; o
         Err(e) =&gt; {
-            eprint(e)
+            eprintln(e)
             os.exit(2)
         }
     }
     match generate(o) {
         Ok(_)  =&gt; { }
         Err(e) =&gt; {
-            eprint(f"llama: {e}")
+            eprintln(f"llama: {e}")
             os.exit(1)
         }
     }

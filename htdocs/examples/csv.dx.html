@@ -399,15 +399,15 @@ fn main() {
     match run(args) {
         Ok(text)         =&gt; { discard os.stdout().write(text) }
         Err(Usage(Help)) =&gt; {
-            eprint(declare().usage())
+            eprintln(declare().usage())
             os.exit(2)
         }
         Err(Usage(e))    =&gt; {
-            eprint(f"csv: {e.message()}")
+            eprintln(f"csv: {e.message()}")
             os.exit(2)
         }
         Err(e)           =&gt; {
-            eprint(f"csv: {e.message()}")
+            eprintln(f"csv: {e.message()}")
             os.exit(1)
         }
     }

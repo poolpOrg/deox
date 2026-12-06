@@ -101,7 +101,7 @@ fn sine(freq: audio.Param) -&gt; Sine {
 fn hz(arg: string) -&gt; f32 {
     let f = strings.parse_float(arg) or 0.0
     if !(f &gt; 0.0 &amp;&amp; f &lt; rate as f64 / 2.0) {
-        eprint(f"tone: {arg} is not a frequency between 0 and {rate / 2} Hz")
+        eprintln(f"tone: {arg} is not a frequency between 0 and {rate / 2} Hz")
         os.exit(2)
     }
     return f as f32
@@ -147,7 +147,7 @@ fn extremes(samples: []f32) -&gt; (f64, f64) {
 
 fn check(ok: bool, what: string) {
     if !ok {
-        eprint(f"tone: selftest: {what}")
+        eprintln(f"tone: selftest: {what}")
         os.exit(1)
     }
 }
@@ -229,11 +229,11 @@ fn main() {
     } else if args.len() &gt;= 2 &amp;&amp; cmd != "selftest" {
         play(args[1..])
     } else {
-        eprint("usage: tone HZ... | tone selftest")
+        eprintln("usage: tone HZ... | tone selftest")
         os.exit(2)
     }
     if let Err(e) = done {
-        eprint(f"tone: {e.message()}")
+        eprintln(f"tone: {e.message()}")
         os.exit(1)
     }
 }

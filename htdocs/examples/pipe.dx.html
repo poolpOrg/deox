@@ -353,7 +353,7 @@ fn main() -&gt; ()! {
     flags.parse_or_exit(args)
     let workers = flags.get_int("workers")
     if workers &lt; 1 || flags.rest().len() &gt; 1 {
-        eprint(flags.usage())
+        eprintln(flags.usage())
         os.exit(2)
     }
     let src = match flags.rest().get(0) {
@@ -369,12 +369,12 @@ fn main() -&gt; ()! {
     match out.ended {
         Complete =&gt; { }
         _        =&gt; {
-            eprint(f"pipe: stopped early: {out.ended.message()}")
+            eprintln(f"pipe: stopped early: {out.ended.message()}")
             os.exit(1)
         }
     }
     if !out.drained {
-        eprint("pipe: a stage did not stop")
+        eprintln("pipe: a stage did not stop")
         os.exit(1)
     }
     return Ok

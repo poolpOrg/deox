@@ -366,13 +366,13 @@ fn main() {
         return
     }
     if args.len() != 3 {
-        eprint("usage: tpl TEMPLATE.txt DATA.json | tpl selftest")
+        eprintln("usage: tpl TEMPLATE.txt DATA.json | tpl selftest")
         os.exit(2)
     }
     match run(args.get(1) or "", args.get(2) or "") {
         Ok(text) =&gt; { discard os.stdout().write(text) }
         Err(e)   =&gt; {
-            eprint(f"tpl: {e.message()}")
+            eprintln(f"tpl: {e.message()}")
             os.exit(1)
         }
     }

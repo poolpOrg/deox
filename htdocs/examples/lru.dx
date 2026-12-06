@@ -348,7 +348,7 @@ fn main() -> ()! {
         match selftest() {
             Ok(_)    => return Ok
             Err(why) => {
-                eprint(f"lru: {why}")
+                eprintln(f"lru: {why}")
                 os.exit(1)
             }
         }
@@ -358,14 +358,14 @@ fn main() -> ()! {
     flags.parse_or_exit(args)
     let cap = flags.get_int("cap")
     if flags.rest().len() != 1 || cap < 1 {
-        eprint(flags.usage())
+        eprintln(flags.usage())
         os.exit(2)
     }
     let text = os.read_file(flags.rest().get(0) or "").wrap("reading the trace")?
     let ops = match parse_trace(text) {
         Ok(ops)  => ops
         Err(why) => {
-            eprint(f"lru: {why}")
+            eprintln(f"lru: {why}")
             os.exit(1)
         }
     }

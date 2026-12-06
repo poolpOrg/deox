@@ -199,11 +199,11 @@ fn main() -&gt; ()! {
         if let Err(e) = if cmd == "c" { pack(src, dst) } else { unpack(src, dst) } {
             // A partial output is worse than none.
             discard os.remove(dst)
-            eprint(f"gz: {src}: {e.message()}")
+            eprintln(f"gz: {src}: {e.message()}")
             os.exit(1)
         }
     } else {
-        eprint("usage: gz c IN OUT | gz d IN OUT | gz selftest")
+        eprintln("usage: gz c IN OUT | gz d IN OUT | gz selftest")
         os.exit(2)
     }
     return Ok

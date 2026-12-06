@@ -301,7 +301,7 @@ fn main() {
     }
     let n = strings.parse_int(args.get(2) or "") or -1
     if args.len() != 3 || n < 0 || n > 100000 {
-        eprint("usage: big fact N | fib N | pow2 N | e N | pi N | selftest")
+        eprintln("usage: big fact N | fib N | pow2 N | e N | pi N | selftest")
         os.exit(2)
     }
     match cmd {
@@ -311,7 +311,7 @@ fn main() {
         "e"    => println(e_digits(n as int))
         "pi"   => println(pi_digits(n as int))
         _      => {
-            eprint(f"big: unknown command {cmd}")
+            eprintln(f"big: unknown command {cmd}")
             os.exit(2)
         }
     }

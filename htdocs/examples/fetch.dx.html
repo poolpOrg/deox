@@ -293,7 +293,7 @@ fn main() -&gt; ()! {
     flags.parse_or_exit(args)
     let opts = Options{ jobs: flags.get_int("jobs"), timeout: flags.get_duration("timeout"), tries: flags.get_int("tries"), backoff: flags.get_duration("backoff") }
     if opts.jobs &lt; 1 || opts.tries &lt; 1 || flags.rest().len() == 0 {
-        eprint(flags.usage())
+        eprintln(flags.usage())
         os.exit(2)
     }
     let (rows, _) = check_all(flags.rest(), opts)

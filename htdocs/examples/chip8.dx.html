@@ -295,7 +295,7 @@ fn main() -&gt; ()! {
         return Ok
     }
     if args.len() &lt; 2 {
-        eprint("usage: chip8 ROM [CYCLES] | chip8 selftest")
+        eprintln("usage: chip8 ROM [CYCLES] | chip8 selftest")
         os.exit(2)
     }
     let rom = os.read_file(args.get(1) or "")?

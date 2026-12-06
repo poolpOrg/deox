@@ -313,7 +313,7 @@ fn main() {
         match os.read_file(path) {
             Ok(text) => { discard os.stdout().write(run(text)) }
             Err(e)   => {
-                eprint(f"mini: {path}: {e.message()}")
+                eprintln(f"mini: {path}: {e.message()}")
                 os.exit(1)
             }
         }

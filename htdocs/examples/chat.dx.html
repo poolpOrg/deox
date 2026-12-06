@@ -451,7 +451,7 @@ fn main() -&gt; ()! {
     let mode = (args.get(1) or "")
     if args.len() == 2 &amp;&amp; mode == "selftest" { return selftest() }
     if args.len() != 3 || mode != "serve" {
-        eprint("usage: chat serve PORT | chat selftest")
+        eprintln("usage: chat serve PORT | chat selftest")
         os.exit(2)
     }
     let ctx = context.with_cancel(context.background())

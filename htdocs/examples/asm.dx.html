@@ -443,7 +443,7 @@ fn main() -&gt; ()! {
     let cmd = (args.get(1) or "")
     if cmd == "selftest" &amp;&amp; args.len() == 2 { selftest(); return Ok }
     if (cmd != "run" &amp;&amp; cmd != "dis") || args.len() != 3 {
-        eprint("usage: asm run FILE.s | asm dis FILE.s | asm selftest")
+        eprintln("usage: asm run FILE.s | asm dis FILE.s | asm selftest")
         os.exit(2)
     }
     let name = args.get(2) or ""
@@ -452,7 +452,7 @@ fn main() -&gt; ()! {
     let mut m = machine(code)
     let outcome = m.run(10_000_000)
     for line in m.printed { println(line) }
-    if let Err(why) = outcome { eprint(f"asm: {why}"); os.exit(1) }
+    if let Err(why) = outcome { eprintln(f"asm: {why}"); os.exit(1) }
     return Ok
 }
 </pre>

@@ -275,7 +275,7 @@ fn number(args: List[string], i: int, default_: int) -&gt; int {
     let text = args.get(i) or return default_
     let n = strings.parse_int(text) or 0
     if n &lt; 1 || n &gt; 200 {
-        eprint(f"maze: {text} is not a size between 1 and 200")
+        eprintln(f"maze: {text} is not a size between 1 and 200")
         os.exit(2)
     }
     return n as int
