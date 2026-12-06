@@ -195,9 +195,11 @@ fn main() {
 <pre class="code">code/07_field.dx:2:13: field window is a slice, which is a borrow; a struct cannot hold a borrow (SPEC §2.2). Store a List or an owned array instead
 code/07_field.dx:7:31: a slice is a borrow of the storage it views and cannot be kept in a struct (SPEC §2.2); keep a List or an array, or the bounds, and slice where the view is used
 2 error(s)</pre>
-<h2 id="what-is-borrowed-cannot-change-underneath"><a href="#what-is-borrowed-cannot-change-underneath">What is borrowed cannot change underneath</a></h2>
-<p>While <code>n</code> borrows from <code>names</code>, the list is read-only. A <code>push</code> could
-move its storage and leave <code>n</code> pointing nowhere.</p>
+<h2 id="a-loop-walks-what-it-began-with"><a href="#a-loop-walks-what-it-began-with">A loop walks what it began with</a></h2>
+<p><code>for n in names</code> walks <code>names</code> as it was when the loop began. While
+the body only reads, <code>n</code> borrows each element for free. When the body
+changes <code>names</code>, the loop walks a copy instead, taken when it began:
+the <code>push</code> is not walked, and it is seen after the loop.</p>
 <pre class="code" data-lang="dx">fn main() {
     let mut names = List[string]()
     names.push("ada")
@@ -209,13 +211,11 @@ move its storage and leave <code>n</code> pointing nowhere.</p>
     }
     print(f"{names.len()}")
 }</pre>
-<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/07_loop.dx">See the error in the playground</a></p>
-<pre class="code">code/07_loop.dx:7:13: cannot call push on names while n borrows from it (declared at line 5); names is read-only until n goes out of scope
-1 error(s)</pre>
-<p>Collect what to add in a second list and append after the loop, or
-loop over indices.</p>
-<p>The same rule covers one call: a value cannot be passed both to change
-and to read.</p>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/07_loop.dx">Run in the playground</a></p>
+<pre class="code">3</pre>
+<p>What cannot be copied stays borrowed, and is read-only while the
+borrow lasts: a list of resources, a slice, an array. The same rule
+covers one call: a value cannot be passed both to change and to read.</p>
 <pre class="code" data-lang="dx">fn append_all(dst: mut List[int], src: List[int]) {
     for x in src {
         dst.push(x)
