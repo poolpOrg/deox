@@ -86,7 +86,7 @@ fn dct_bound(typ: int) -> f64 {
     let mut cases = 0
     for line in strings.lines(dct_vectors) {
         let w = strings.split(line, " ")
-        if w.len() < 4 || w[0] == "#" || w[0] == "scipy" { continue }
+        if w.len() < 4 || w[0] == "#" || w[0] == "scipy" || w[0] == "T" { continue }
         let func = w[0]
         let typ = int_of(w[1])
         let n = int_of(w[3])

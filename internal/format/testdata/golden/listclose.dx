@@ -33,7 +33,7 @@ fn main() {
         x: 1,
         y: 2,
     }
-    let m: Map[string, int] = Map()
+    let m: Map[string, int] = [string, int]{}
     let e = E.A(
         1,
         2,

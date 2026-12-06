@@ -62,7 +62,7 @@ fn same(a: f32, b: f32) -> bool {
 }
 
 fn histograms(dev: gpu.Device, host: gpu.Device) -> Result[bool, gpu.Error] {
-    let mut v = List[u32]()
+    let mut v = [u32][]
     let mut s: u32 = 3
     for _ in 0..1_000_000 {
         s = u32.wrapping_add(u32.wrapping_mul(s, 1664525), 1013904223)
@@ -94,8 +94,8 @@ fn main() -> Result[(), gpu.Error] {
     let host = gpu.cpu()
     print(f"histogram: {histograms(dev, host)?}")
 
-    let mut xs = List[Simd[f32, 4]]()
-    let mut ys = List[Simd[f32, 4]]()
+    let mut xs = [Simd[f32, 4]][]
+    let mut ys = [Simd[f32, 4]][]
     let mut s: u64 = 11
     for k in 0..300 {
         let mut l: [8]f32 = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
@@ -133,8 +133,8 @@ fn main() -> Result[(), gpu.Error] {
             }
         }
     }
-    let mut ws = List[Simd[f64, 2]]()
-    let mut ns = List[Simd[i64, 2]]()
+    let mut ws = [Simd[f64, 2]][]
+    let mut ns = [Simd[i64, 2]][]
     for k in 0..200 {
         ws.push(Simd[f64, 2].splat(k as f64 * 0.731 - 40.0) + Simd[f64, 2].splat(0.5).max(Simd[f64, 2].splat(k as f64)))
         ns.push(Simd[i64, 2].splat(k as i64 - 100) - Simd[i64, 2].splat((k % 7) as i64))

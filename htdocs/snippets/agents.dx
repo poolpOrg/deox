@@ -10,7 +10,7 @@ fn find(names: List[string], wanted: string) -> size? {
 }
 
 fn main() {
-    let mut names = List[string]()
+    let mut names = [string][]
     names.push("ada")
     print(f"{find(names, "ada") or 0}")
 }

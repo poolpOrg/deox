@@ -78,12 +78,12 @@ pub fn lu_with(a: Csc[f64], ordering: Ordering, threshold: f64) -> Lu! {
     let q = match ordering {
         Ordering.Amd     => amd(a)
         Ordering.Natural => {
-            let mut l = List[int]()
+            let mut l = [int][]
             for k in 0..rows { l.push(k) }
             l
         }
     }
-    let mut f = Lu{ n: rows, q: q, pinv: List[int](), lp: List[int](), li: List[int](), lx: List[f64](), up: List[int](), ui: List[int](), ux: List[f64](), threshold: threshold }
+    let mut f = Lu{ n: rows, q: q, pinv: [int][], lp: [int][], li: [int][], lx: [f64][], up: [int][], ui: [int][], ux: [f64][], threshold: threshold }
     f.factor(a)?
     return Ok(f)
 }
@@ -250,7 +250,7 @@ fn (f: Lu) reach(ap: []int, ai: []u32, col: int, xi: mut List[int], marked: mut 
         // as cs_dfs keeps them.
         let mut head: int = 0
         xi[n] = start
-        let mut resume = List[int]()
+        let mut resume = [int][]
         resume.push(0)
         while true {
             let j = xi[n + head]

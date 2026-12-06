@@ -37,18 +37,18 @@ import "encoding/hex"
 import "io"
 
 /// The size of the default digest in bytes.
-pub let digest_size: size = 32
+pub let digest_size: int = 32
 /// The size of a key for the keyed mode in bytes.
-pub let key_size: size = 32
+pub let key_size: int = 32
 /// The size in bytes of the blocks the compression function works on.
-pub let block_size: size = 64
+pub let block_size: int = 64
 /// The size in bytes of the chunks at the leaves of the hash tree.
-pub let chunk_size: size = 1024
+pub let chunk_size: int = 1024
 
 /// What can be wrong with a key.
 pub enum Error {
     /// The key is not 32 bytes long; `got` is its length.
-    KeyLength(got: size)
+    KeyLength(got: int)
 }
 
 /// The error as one line.
@@ -88,7 +88,7 @@ let schedule: [112]u8 = [
 ]
 
 // The four bytes of s at `at` as a little-endian word.
-fn word(s: string, at: size) -> u32 {
+fn word(s: string, at: int) -> u32 {
     return binary.u32_le(s, at)
 }
 
@@ -114,101 +114,101 @@ fn mix(s: mut [16]u32, m: [16]u32) {
     let mut s13 = s[13]
     let mut s14 = s[14]
     let mut s15 = s[15]
-    for r in 0..7 as size {
+    for r in 0..7 as int {
         let k = 16 * r
         // The columns.
-        s0 = u32.wrapping_add(u32.wrapping_add(s0, s4), m[schedule[k] as size])
+        s0 = u32.wrapping_add(u32.wrapping_add(s0, s4), m[schedule[k] as int])
         s12 = s12 ^ s0
         s12 = (s12 >> 16) | (s12 << 16)
         s8 = u32.wrapping_add(s8, s12)
         s4 = s4 ^ s8
         s4 = (s4 >> 12) | (s4 << 20)
-        s0 = u32.wrapping_add(u32.wrapping_add(s0, s4), m[schedule[k + 1] as size])
+        s0 = u32.wrapping_add(u32.wrapping_add(s0, s4), m[schedule[k + 1] as int])
         s12 = s12 ^ s0
         s12 = (s12 >> 8) | (s12 << 24)
         s8 = u32.wrapping_add(s8, s12)
         s4 = s4 ^ s8
         s4 = (s4 >> 7) | (s4 << 25)
-        s1 = u32.wrapping_add(u32.wrapping_add(s1, s5), m[schedule[k + 2] as size])
+        s1 = u32.wrapping_add(u32.wrapping_add(s1, s5), m[schedule[k + 2] as int])
         s13 = s13 ^ s1
         s13 = (s13 >> 16) | (s13 << 16)
         s9 = u32.wrapping_add(s9, s13)
         s5 = s5 ^ s9
         s5 = (s5 >> 12) | (s5 << 20)
-        s1 = u32.wrapping_add(u32.wrapping_add(s1, s5), m[schedule[k + 3] as size])
+        s1 = u32.wrapping_add(u32.wrapping_add(s1, s5), m[schedule[k + 3] as int])
         s13 = s13 ^ s1
         s13 = (s13 >> 8) | (s13 << 24)
         s9 = u32.wrapping_add(s9, s13)
         s5 = s5 ^ s9
         s5 = (s5 >> 7) | (s5 << 25)
-        s2 = u32.wrapping_add(u32.wrapping_add(s2, s6), m[schedule[k + 4] as size])
+        s2 = u32.wrapping_add(u32.wrapping_add(s2, s6), m[schedule[k + 4] as int])
         s14 = s14 ^ s2
         s14 = (s14 >> 16) | (s14 << 16)
         s10 = u32.wrapping_add(s10, s14)
         s6 = s6 ^ s10
         s6 = (s6 >> 12) | (s6 << 20)
-        s2 = u32.wrapping_add(u32.wrapping_add(s2, s6), m[schedule[k + 5] as size])
+        s2 = u32.wrapping_add(u32.wrapping_add(s2, s6), m[schedule[k + 5] as int])
         s14 = s14 ^ s2
         s14 = (s14 >> 8) | (s14 << 24)
         s10 = u32.wrapping_add(s10, s14)
         s6 = s6 ^ s10
         s6 = (s6 >> 7) | (s6 << 25)
-        s3 = u32.wrapping_add(u32.wrapping_add(s3, s7), m[schedule[k + 6] as size])
+        s3 = u32.wrapping_add(u32.wrapping_add(s3, s7), m[schedule[k + 6] as int])
         s15 = s15 ^ s3
         s15 = (s15 >> 16) | (s15 << 16)
         s11 = u32.wrapping_add(s11, s15)
         s7 = s7 ^ s11
         s7 = (s7 >> 12) | (s7 << 20)
-        s3 = u32.wrapping_add(u32.wrapping_add(s3, s7), m[schedule[k + 7] as size])
+        s3 = u32.wrapping_add(u32.wrapping_add(s3, s7), m[schedule[k + 7] as int])
         s15 = s15 ^ s3
         s15 = (s15 >> 8) | (s15 << 24)
         s11 = u32.wrapping_add(s11, s15)
         s7 = s7 ^ s11
         s7 = (s7 >> 7) | (s7 << 25)
         // The diagonals.
-        s0 = u32.wrapping_add(u32.wrapping_add(s0, s5), m[schedule[k + 8] as size])
+        s0 = u32.wrapping_add(u32.wrapping_add(s0, s5), m[schedule[k + 8] as int])
         s15 = s15 ^ s0
         s15 = (s15 >> 16) | (s15 << 16)
         s10 = u32.wrapping_add(s10, s15)
         s5 = s5 ^ s10
         s5 = (s5 >> 12) | (s5 << 20)
-        s0 = u32.wrapping_add(u32.wrapping_add(s0, s5), m[schedule[k + 9] as size])
+        s0 = u32.wrapping_add(u32.wrapping_add(s0, s5), m[schedule[k + 9] as int])
         s15 = s15 ^ s0
         s15 = (s15 >> 8) | (s15 << 24)
         s10 = u32.wrapping_add(s10, s15)
         s5 = s5 ^ s10
         s5 = (s5 >> 7) | (s5 << 25)
-        s1 = u32.wrapping_add(u32.wrapping_add(s1, s6), m[schedule[k + 10] as size])
+        s1 = u32.wrapping_add(u32.wrapping_add(s1, s6), m[schedule[k + 10] as int])
         s12 = s12 ^ s1
         s12 = (s12 >> 16) | (s12 << 16)
         s11 = u32.wrapping_add(s11, s12)
         s6 = s6 ^ s11
         s6 = (s6 >> 12) | (s6 << 20)
-        s1 = u32.wrapping_add(u32.wrapping_add(s1, s6), m[schedule[k + 11] as size])
+        s1 = u32.wrapping_add(u32.wrapping_add(s1, s6), m[schedule[k + 11] as int])
         s12 = s12 ^ s1
         s12 = (s12 >> 8) | (s12 << 24)
         s11 = u32.wrapping_add(s11, s12)
         s6 = s6 ^ s11
         s6 = (s6 >> 7) | (s6 << 25)
-        s2 = u32.wrapping_add(u32.wrapping_add(s2, s7), m[schedule[k + 12] as size])
+        s2 = u32.wrapping_add(u32.wrapping_add(s2, s7), m[schedule[k + 12] as int])
         s13 = s13 ^ s2
         s13 = (s13 >> 16) | (s13 << 16)
         s8 = u32.wrapping_add(s8, s13)
         s7 = s7 ^ s8
         s7 = (s7 >> 12) | (s7 << 20)
-        s2 = u32.wrapping_add(u32.wrapping_add(s2, s7), m[schedule[k + 13] as size])
+        s2 = u32.wrapping_add(u32.wrapping_add(s2, s7), m[schedule[k + 13] as int])
         s13 = s13 ^ s2
         s13 = (s13 >> 8) | (s13 << 24)
         s8 = u32.wrapping_add(s8, s13)
         s7 = s7 ^ s8
         s7 = (s7 >> 7) | (s7 << 25)
-        s3 = u32.wrapping_add(u32.wrapping_add(s3, s4), m[schedule[k + 14] as size])
+        s3 = u32.wrapping_add(u32.wrapping_add(s3, s4), m[schedule[k + 14] as int])
         s14 = s14 ^ s3
         s14 = (s14 >> 16) | (s14 << 16)
         s9 = u32.wrapping_add(s9, s14)
         s4 = s4 ^ s9
         s4 = (s4 >> 12) | (s4 << 20)
-        s3 = u32.wrapping_add(u32.wrapping_add(s3, s4), m[schedule[k + 15] as size])
+        s3 = u32.wrapping_add(u32.wrapping_add(s3, s4), m[schedule[k + 15] as int])
         s14 = s14 ^ s3
         s14 = (s14 >> 8) | (s14 << 24)
         s9 = u32.wrapping_add(s9, s14)
@@ -250,7 +250,7 @@ fn state(cv: [8]u32, counter: u64, len: u32, flags: u32) -> [16]u32 {
 fn compress(cv: mut [8]u32, m: [16]u32, counter: u64, len: u32, flags: u32) {
     let mut s = state(cv, counter, len, flags)
     mix(&s, m)
-    for i in 0..8 as size { cv[i] = s[i] ^ s[i + 8] }
+    for i in 0..8 as int { cv[i] = s[i] ^ s[i + 8] }
 }
 
 // The whole 64-byte output of the compression function, which the root
@@ -258,7 +258,7 @@ fn compress(cv: mut [8]u32, m: [16]u32, counter: u64, len: u32, flags: u32) {
 fn compress_wide(cv: [8]u32, m: [16]u32, counter: u64, len: u32, flags: u32) -> [16]u32 {
     let mut s = state(cv, counter, len, flags)
     mix(&s, m)
-    for i in 0..8 as size {
+    for i in 0..8 as int {
         s[i] = s[i] ^ s[i + 8]
         s[i + 8] = s[i + 8] ^ cv[i]
     }
@@ -297,12 +297,12 @@ pub struct Hasher {
     // here, full or not, because how it is compressed depends on
     // whether more follows.
     buf: [64]u8
-    held: size
+    held: int
     // The chaining values of the completed subtrees, eight words each,
     // largest subtree first. There is room for 54, one per bit of the
     // chunk count: 2^54 chunks are 2^64 bytes.
     stack: [432]u32
-    depth: size
+    depth: int
 }
 
 fn start(key: [8]u32, flags: u32) -> Hasher {
@@ -321,7 +321,7 @@ fn start(key: [8]u32, flags: u32) -> Hasher {
 
 fn key_words(key: string) -> [8]u32 {
     let mut words = [8]u32{}
-    for i in 0..8 as size { words[i] = word(key, 4 * i) }
+    for i in 0..8 as int { words[i] = word(key, 4 * i) }
     return words
 }
 
@@ -381,7 +381,7 @@ pub fn derive_key(context: string, material: string) -> string {
 }
 
 /// derive_key with an output of n bytes.
-pub fn derive_key_len(context: string, material: string, n: size) -> string {
+pub fn derive_key_len(context: string, material: string, n: int) -> string {
     let mut h = new_derive_key(context)
     h.update(material)
     return h.sum_len(n)
@@ -415,7 +415,7 @@ fn (h: mut Hasher) push_chunk() {
         h.depth -= 1
         let at = 8 * h.depth
         let mut m = [16]u32{}
-        for i in 0..8 as size {
+        for i in 0..8 as int {
             m[i] = h.stack[at + i]
             m[i + 8] = cv[i]
         }
@@ -424,14 +424,14 @@ fn (h: mut Hasher) push_chunk() {
         total = total >> 1
     }
     let at = 8 * h.depth
-    for i in 0..8 as size { h.stack[at + i] = cv[i] }
+    for i in 0..8 as int { h.stack[at + i] = cv[i] }
     h.depth += 1
 }
 
 /// Feeds data to the hash.
 pub fn (h: mut Hasher) update(data: string) {
     let n = data.len()
-    let mut at: size = 0
+    let mut at: int = 0
     if h.held > 0 {
         while h.held < 64 && at < n {
             h.buf[h.held] = data[at]
@@ -441,7 +441,7 @@ pub fn (h: mut Hasher) update(data: string) {
         if at == n { return }
         // The buffer is full and more follows it.
         let mut m = [16]u32{}
-        for i in 0..16 as size {
+        for i in 0..16 as int {
             let j = 4 * i
             m[i] = h.buf[j] as u32 | (h.buf[j + 1] as u32 << 8) | (h.buf[j + 2] as u32 << 16) | (h.buf[j + 3] as u32 << 24)
         }
@@ -453,7 +453,7 @@ pub fn (h: mut Hasher) update(data: string) {
     while at + 64 < n {
         let b = data[at..at + 64]
         let mut m = [16]u32{}
-        for i in 0..16 as size { m[i] = word(b, 4 * i) }
+        for i in 0..16 as int { m[i] = word(b, 4 * i) }
         h.block(m)
         at += 64
     }
@@ -471,7 +471,7 @@ pub fn (h: mut Hasher) update_bytes(data: []u8) {
         if h.held == 64 {
             // The buffer is full and more follows it.
             let mut m = [16]u32{}
-            for k in 0..16 as size {
+            for k in 0..16 as int {
                 let j = 4 * k
                 m[k] = h.buf[j] as u32 | (h.buf[j + 1] as u32 << 8) | (h.buf[j + 2] as u32 << 16) | (h.buf[j + 3] as u32 << 24)
             }
@@ -502,7 +502,7 @@ fn (h: Hasher) root_node() -> Node {
         left -= 1
         let right = node.chaining()
         let mut pm = [16]u32{}
-        for i in 0..8 as size {
+        for i in 0..8 as int {
             pm[i] = h.stack[8 * left + i]
             pm[i + 8] = right[i]
         }
@@ -533,19 +533,19 @@ pub fn (h: Hasher) hex_sum() -> string {
 
 /// The size in bytes of the blocks the compression function works on:
 /// 64. It is what HMAC pads its key to.
-pub fn (h: Hasher) block_size() -> size {
+pub fn (h: Hasher) block_size() -> int {
     return block_size
 }
 
 /// The size in bytes of the digest `sum` returns: 32.
-pub fn (h: Hasher) digest_size() -> size {
+pub fn (h: Hasher) digest_size() -> int {
     return digest_size
 }
 
 /// The first n bytes of the output for everything fed so far, for any
 /// n: `sum_len(32)` is `sum()`, and a shorter output is the start of a
 /// longer one. The hasher is unchanged and can take more.
-pub fn (h: Hasher) sum_len(n: size) -> string {
+pub fn (h: Hasher) sum_len(n: int) -> string {
     let mut out = h.xof()
     return out.take(n)
 }
@@ -577,9 +577,9 @@ let stream_end: u64 = 0xFFFF_FFFF_FFFF_FFFF
 
 /// The next n bytes of the output. The stream ends 2^64 - 1 bytes
 /// from its start, and only there is the result shorter than n.
-pub fn (o: mut Output) take(n: size) -> string {
+pub fn (o: mut Output) take(n: int) -> string {
     let mut left = n
-    if left as u64 > stream_end - o.pos { left = (stream_end - o.pos) as size }
+    if left as u64 > stream_end - o.pos { left = (stream_end - o.pos) as int }
     let mut out = ""
     while left > 0 {
         let index = o.pos / 64
@@ -588,8 +588,8 @@ pub fn (o: mut Output) take(n: size) -> string {
             o.cached_at = index
             o.fresh = true
         }
-        let mut i = (o.pos % 64) as size
-        let mut took: size = 0
+        let mut i = (o.pos % 64) as int
+        let mut took: int = 0
         while i < 64 && took < left {
             let w = o.cached[i / 4]
             if i % 4 == 0 && left - took >= 4 {
@@ -610,7 +610,7 @@ pub fn (o: mut Output) take(n: size) -> string {
 
 /// take, as the io.Reader interface spells it: max bytes each time,
 /// never fewer before the end of the stream and never an error.
-pub fn (o: mut Output) read(max: size) -> Result[string, io.Error] {
+pub fn (o: mut Output) read(max: int) -> Result[string, io.Error] {
     return Ok(o.take(max))
 }
 

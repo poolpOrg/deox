@@ -86,7 +86,7 @@ fn authentication(r: Result[string, aead.Error]) -> bool {
     }
 }
 
-fn flip(s: string, bit: size) -> string {
+fn flip(s: string, bit: int) -> string {
     let mut b = ""
     for i in 0..s.len() {
         b.push_byte(if i == bit / 8 { s[i] ^ u8.truncate(1 << (bit % 8)) } else { s[i] })
@@ -99,7 +99,7 @@ fn flip(s: string, bit: size) -> string {
     let nonce = unhex("752abad3e0afb5f434dc4310")
     let sealed = seal(key, nonce, "Hello world", "example") or panic("seal")
     for bit in [0, 87, 88, 8 * sealed.len() - 1] {
-        assert(authentication(open(key, nonce, flip(sealed, bit as size), "example")), f"a bit flipped at {bit}")
+        assert(authentication(open(key, nonce, flip(sealed, bit as int), "example")), f"a bit flipped at {bit}")
     }
     assert(authentication(open(key, nonce, sealed, "examplf")), "other associated data")
     assert(authentication(open(key, flip(nonce, 3), sealed, "example")), "another nonce")
@@ -130,8 +130,8 @@ fn flip(s: string, bit: size) -> string {
     let b = seal(key, nonce, "the same message", "") or panic("seal")
     let c = seal(key, nonce, "the same massage", "") or panic("seal")
     assert(a == b, "the same message seals the same")
-    let mut equal: size = 0
-    for i in 0..16 as size { if a[i] == c[i] { equal += 1 } }
+    let mut equal: int = 0
+    for i in 0..16 as int { if a[i] == c[i] { equal += 1 } }
     assert(equal < 8, "a message one letter apart shares no keystream")
 }
 

@@ -109,7 +109,7 @@ pub fn largest[T: Sized + copyable](xs: []T) -> Option[T] {
 
 /// Drains a source into a list.
 pub fn collect_all[S, T](it: own S) -> List[T] where S: Source, S.Item == T {
-    return List()
+    return []
 }
 
 /// N zero bytes.

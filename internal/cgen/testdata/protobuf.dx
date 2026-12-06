@@ -119,10 +119,10 @@ fn empty() -> M {
         i32v: 0, i64v: 0, u32v: 0, u64v: 0, s32: 0, s64: 0, f32v: 0, f64v: 0, sf32: 0, sf64: 0,
         fl: 0.0, db: 0.0, flag: false, name: "", blob: strings.to_bytes(""), color: 0 as Color,
         child: Inner{ a: 0, s: "" }, maybe: None, label: None, sub: None, shade: None,
-        nums: List[i32](), deltas: List[i64](), words: List[u32](), reals: List[f64](), names: List[string](),
-        kids: List[Inner](), colors: List[Color](), loose: List[u64](), attrs: Map[string, string](),
-        counts: Map[string, i64](), byid: Map[i32, Inner](), names_by: Map[u64, string](), bits: List[bool](),
-        floats: List[f32](), zz: Map[string, i32](), body: None,
+        nums: [i32][], deltas: [i64][], words: [u32][], reals: [f64][], names: [string][],
+        kids: [Inner][], colors: [Color][], loose: [u64][], attrs: [string, string]{},
+        counts: [string, i64]{}, byid: [i32, Inner]{}, names_by: [u64, string]{}, bits: [bool][],
+        floats: [f32][], zz: [string, i32]{}, body: None,
     }
 }
 
@@ -330,7 +330,7 @@ fn mistake(n: string) {
         "twicedec" => { discard protobuf.decode[Twice]("") }
         "zero"     => { discard protobuf.encode(Zero{ a: 1 }) }
         "large"    => { discard protobuf.encode(TooLarge{ a: 1 }) }
-        "unknown"  => { discard protobuf.encode(Unknown{ a: List[i32]() }) }
+        "unknown"  => { discard protobuf.encode(Unknown{ a: [i32][] }) }
         "unpacked" => { discard protobuf.decode[UnpackedString]("") }
         "vnotag"   => { discard protobuf.encode(VariantNoTag{ o: None }) }
         "vtwo"     => { discard protobuf.decode[VariantTwo]("") }

@@ -45,7 +45,7 @@ fn class(v: u32) -> u32 {
 
 fn run_both(dev: gpu.Device, n: size) -> Result[bool, gpu.Error] {
     let host = gpu.cpu()
-    let mut xs = List[i32]()
+    let mut xs = [i32][]
     for i in 0..n { xs.push((i as i32) - 50) }
     let gx = dev.upload(xs[..])?
     let mut gy = dev.zeroed[i32](n)?

@@ -1622,15 +1622,27 @@ fn (m: mut Machine) stop_sending(id: u64, code: u64) -> Result[(), StreamError] 
 /// A stream its handle let go of before it was finished: what this
 /// side sends is reset, and the peer asked to stop sending, with code
 /// 0, so that the peer does not wait for it.
-fn (m: mut Machine) release(id: u64) {
+fn (m: mut Machine) release(id: u64, code: u64) {
+    m.release_send(id, code)
+    m.release_recv(id, code)
+}
+
+// The sending half of a split stream is gone: what it had not
+// finished is reset.
+fn (m: mut Machine) release_send(id: u64, code: u64) {
     if !m.streams.contains(id) { return }
     let s = m.streams[id].copy()
-    if s.can_send && !s.fin_queued && !s.reset_sent { discard m.reset(id, 0) }
+    if s.can_send && !s.fin_queued && !s.reset_sent { discard m.reset(id, code) }
+    m.retire_if_done(id)
+}
+
+// The reading half of a split stream is gone: the peer is asked to stop
+// sending, and nobody is left to tell how the stream ended.
+fn (m: mut Machine) release_recv(id: u64, code: u64) {
     if !m.streams.contains(id) { return }
     let r = m.streams[id].copy()
-    if r.can_recv && !r.recv_done() && !r.stop_sent && r.peer_reset == None { discard m.stop_sending(id, 0) }
+    if r.can_recv && !r.recv_done() && !r.stop_sent && r.peer_reset == None { discard m.stop_sending(id, code) }
     if !m.streams.contains(id) { return }
-    // No reader is left to tell how the stream ended.
     m.streams[id].fin_seen = true
     m.streams[id].reset_seen = true
     m.retire_if_done(id)

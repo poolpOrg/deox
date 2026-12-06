@@ -10,4 +10,4 @@ fn powers(h1: u64, h0: u64) -> [4]Simd[u64, 2] {
     return [4]Simd[u64, 2]{}
 }
 
-fn ghash_hw(p: [4]Simd[u64, 2], y: mut [2]u64, data: string, at: size, n: size) { }
+fn ghash_hw(p: [4]Simd[u64, 2], y: mut [2]u64, data: string, at: int, n: int) { }
