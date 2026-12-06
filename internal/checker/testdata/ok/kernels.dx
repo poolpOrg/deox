@@ -33,7 +33,7 @@ fn main() -> Result[(), gpu.Error] {
     for i in 0..zs.len() { saxpy(i, 3.0, x[..], &zs[..]) }
     print(f"{zs[4]} {(ys.read()?)[4]}")
 
-    let mut v = List[u32]()
+    let mut v = [u32][]
     for i in 0..1000 { v.push((i * 7) as u32) }
     let vs = dev.upload(v[..])?
     let mut hist = dev.zeroed[u32](10)?
