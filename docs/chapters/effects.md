@@ -38,6 +38,19 @@ that makes the promise is restricted.
   allowed, which is what a lock-free queue to the rest of the program
   is built on.
 
+A closure counts against the function it is written in, called there
+or lent to what calls it, `xs.sort(fn(a, b) => a < b)`. One handed
+over does not: written as the argument of an `own fn` parameter, it
+belongs to the function that takes it, which may only store it if it
+is to keep an effect itself.
+
+```dx fragment
+@noblock
+fn (p: Page) update(m: Msg) -> Cmd {
+    return task(fn() => Loaded(r: fetch(p.url)))  // waits later, in the task
+}
+```
+
 Within a package effects are inferred from the bodies; across packages
 only what is written counts, so a `pub` function's effects are part of
 its API. `deox check -why noalloc PATH NAME` prints everything in a
