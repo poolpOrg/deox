@@ -845,6 +845,15 @@ pub fn (d: Device) run_spirv(code: *u32, words: size, entry: string, groups: u32
 /// what its driver makes it, faster than math.sqrt, which is correctly
 /// rounded there; on the processor, math.sqrt(x). T is f32 or f64.
 @noalloc @nopanic @noblock @builtin pub fn fast_sqrt[T: floating](x: T) -> T
+/// e raised to the power x as the device computes it: on a Vulkan
+/// device GLSL's exp, faster than math.exp_f32 and what its driver
+/// makes it, within a few ulps; on the processor, the C library's
+/// expf. There is no f64 form, as GLSL's exp has none.
+@noalloc @nopanic @noblock @builtin pub fn fast_exp(x: f32) -> f32
+/// The natural logarithm of x as the device computes it: on a Vulkan
+/// device GLSL's log, faster than math.log_f32 and what its driver
+/// makes it; on the processor, the C library's logf. f32 only.
+@noalloc @nopanic @noblock @builtin pub fn fast_log(x: f32) -> f32
 
 /// Adds v to xs[k]; what xs[k] was.
 @noalloc @noblock @builtin pub fn atomic_add[T: numeric](xs: mut []T, k: size, v: T) -> T
