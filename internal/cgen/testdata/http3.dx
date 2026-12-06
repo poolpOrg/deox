@@ -1,27 +1,63 @@
 // The HTTP/3 interop test's program (quic_test.go): a server over
 // std/net/http3 that answers every request with its method, its path
-// and its body, and a client that checks one.
+// and its body, and echoes /stream's body as it arrives; and a client
+// that checks a GET, a POST and a streamed exchange.
 //
 //   http3 serve ADDR CERT KEY    prints "listening ADDR"
-//   http3 get ADDR CA NAME       a GET and a POST; "ok" each
+//   http3 get ADDR CA NAME       a GET, a POST, a stream; "ok" each
 
 import "crypto/x509"
 import "net/http"
 import "net/http3"
 import "net/quic"
 import "os"
+import "strings"
 
-struct Answer { }
+// A body sent back a piece at a time, as it arrives.
+struct Echo : http.Producer {
+    body: http3.Body
+}
 
-fn (a: Answer) handle(req: http.Request) -> http.Response {
-    return http.typed(200, "text/plain", f"{req.method} {req.url.path} {req.body}")
+fn (e: mut Echo) next(stop: chan ()) -> Result[string?, http.Error] {
+    let piece = match e.body.next(65536) {
+        Ok(p)  => p
+        Err(_) => return Err(http.Error.Malformed(what: "the request ended short"))
+    }
+    if piece.len() == 0 { return Ok(None) }
+    return Ok(Some(piece))
+}
+
+struct Answer : http3.StreamHandler { }
+
+fn (a: Answer) open(req: http.Request, body: own http3.Body) -> http.Response {
+    let mut b = body
+    if req.url.path == "/stream" { return http.streaming(200, "text/plain", Echo{ body: b }) }
+    if req.url.path == "/count" { return http.streaming(200, "text/plain", Count{ n: 0 }) }
+    let mut whole = ""
+    loop {
+        let piece = b.next(65536) or return http.response(400, "the request ended short\n")
+        if piece.len() == 0 { break }
+        whole.push(piece)
+    }
+    return http.typed(200, "text/plain", f"{req.method} {req.url.path} {whole}")
+}
+
+// Three lines, made as they are sent.
+struct Count : http.Producer {
+    n: int
+}
+
+fn (c: mut Count) next(stop: chan ()) -> Result[string?, http.Error] {
+    if c.n == 3 { return Ok(None) }
+    c.n += 1
+    return Ok(Some(f"{c.n}\n"))
 }
 
 fn serve(addr: string, cert: string, key: string) {
     let cfg = quic.load_server_config(cert, key, http3.alpn()) or panic("the server's certificate")
     let l = quic.listen(addr, cfg) or panic("listen")
     print(f"listening {l.addr()}")
-    match http3.serve(l, Answer{}) {
+    match http3.serve_streams(l, Answer{}) {
         Ok(_)  => { }
         Err(e) => print(f"FAIL serve: {e.message()}")
     }
@@ -38,6 +74,67 @@ fn check(cc: http3.ClientConn, method: string, target: string, body: string, wan
             }
         }
         Err(e)   => print(f"FAIL {method}: {e.message()}")
+    }
+}
+
+// A request's lines, each made once the test lets it.
+struct Lines : http.Producer {
+    turn: chan ()
+    n: int
+}
+
+fn (l: mut Lines) next(stop: chan ()) -> Result[string?, http.Error] {
+    if l.n == 3 { return Ok(None) }
+    select {
+        <-l.turn => {}
+        <-stop => {
+            return Ok(None)
+        }
+    }
+    l.n += 1
+    return Ok(Some(f"line {l.n}\n"))
+}
+
+// A streamed request whose lines come back one at a time: each is
+// sent only once the one before has been read back, so both bodies
+// stream at once.
+fn stream(cc: http3.ClientConn, target: string) {
+    let turn = chan ()(1)
+    let req = http.streaming_request("POST", target, "text/plain", Lines{ turn: turn.copy(), n: 0 }) or panic("a request")
+    let (head, body) = match cc.open(req, chan ()(1)) {
+        Ok(pair) => pair
+        Err(e)   => {
+            print(f"FAIL STREAM: {e.message()}")
+            return
+        }
+    }
+    if head.status != 200 {
+        print(f"FAIL STREAM: {head.status}")
+        return
+    }
+    let mut b = body
+    for i in 1..=3 {
+        turn <- ()
+        let mut got = ""
+        while !strings.ends_with(got, "\n") {
+            let piece = match b.next(100) {
+                Ok(p)  => p
+                Err(e) => {
+                    print(f"FAIL STREAM: {e.message()}")
+                    return
+                }
+            }
+            if piece.len() == 0 { break }
+            got.push(piece)
+        }
+        if got != f"line {i}\n" {
+            print(f"FAIL STREAM: line {i} came back as {got:?}")
+            return
+        }
+    }
+    match b.next(100) {
+        Ok(p)  => if p.len() == 0 { print("ok STREAM") } else { print(f"FAIL STREAM: {p.len()} bytes after the end") }
+        Err(e) => print(f"FAIL STREAM: {e.message()}")
     }
 }
 
@@ -60,6 +157,7 @@ fn get(addr: string, ca: string, name: string) {
     for _ in 0..30000 { big.push_byte('x') }
     let body = big
     check(cc, "POST", f"https://{name}/echo", body, f"POST /echo {body}")
+    stream(cc, f"https://{name}/stream")
     cc.close()
 }
 
