@@ -85,7 +85,7 @@ fn largest[T: Shape + copyable](xs: []T) -> T? {
             Some(b) => x.area() > b.area()
             None    => true
         }
-        if better { best = Some(x.copy()) }
+        if better { best = Some(x) }
     }
     return best
 }
