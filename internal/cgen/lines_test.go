@@ -152,7 +152,7 @@ func TestDebugLineOfStatement(t *testing.T) {
 		{"3", "dx_sb_new()"},
 		{"3", "dx_sb_push_int("},
 		{"3", "dx_sb_into_string("},
-		{"4", "dxf_print("},
+		{"4", "dxf_println("},
 	} {
 		if !has(want.line, want.text) {
 			t.Errorf("line %s lacks %q; it has %q", want.line, want.text, on[want.line])
