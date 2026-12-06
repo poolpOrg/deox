@@ -1,0 +1,41 @@
+@build(os == "android")
+
+// Recording, which the Android app's test calls (docs/audio.md,
+// step 6): std/audio's input on AAudio needs the RECORD_AUDIO
+// permission, which a test binary run by adb shell does not hold and
+// the app declares and is granted. Built for Android only, where
+// std/audio's input is AAudio's.
+import "audio"
+import "ffi"
+import "time"
+
+// Counts the blocks it captures.
+struct Blocks : audio.Capture {
+    n: u64
+}
+
+@realtime
+fn (b: mut Blocks) capture(input: []f32, channels: int) {
+    b.n = u64.wrapping_add(b.n, 1)
+}
+
+/// Records from the default input until it has captured want blocks of
+/// 256 frames of mono at 48 kHz, or for five seconds: the result is the
+/// blocks captured, or -1 where the stream would not open.
+pub fn record(want: u64) -> i64 {
+    let stream = match audio.input(audio.config(48000, 1), Blocks{ n: 0 }) {
+        Ok(s)  => s
+        Err(_) => return -1
+    }
+    let mut waited = 0
+    while stream.blocks() < want && waited < 5000 {
+        time.sleep(time.millisecond)
+        waited += 1
+    }
+    return stream.stop().n as i64
+}
+
+@export("Java_org_deox_greet_Greet_record")
+fn jni_record(env: *ffi.c_void, class: *ffi.c_void, want: i64) -> i64 {
+    return record(want as u64)
+}

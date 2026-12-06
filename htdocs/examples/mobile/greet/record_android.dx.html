@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>examples/mobile/greet/record_android.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../../index.html"><img src="../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../index.html#features">Features</a>
+    <a href="../../../personas.html">Who for</a>
+    <a href="../../../playground.html">Playground</a>
+    <a href="../../../security.html">Security</a>
+    <a href="../../../performance.html">Performance</a>
+    <a href="../../../targets.html">Targets</a>
+    <a href="../../../compare.html">Compare</a>
+    <a href="../../../docs/README.html">Docs</a>
+    <a href="../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../index.html">deox</a> › examples › mobile › greet › <b>record_android.dx</b></nav>
+<main>
+<p class="actions"><a class="btn btn-primary" href="../../../playground.html?example=examples/mobile/greet/record_android.dx">Run in the playground</a> <a class="btn" href="record_android.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">@build(os == "android")
+
+// Recording, which the Android app's test calls (docs/audio.md,
+// step 6): std/audio's input on AAudio needs the RECORD_AUDIO
+// permission, which a test binary run by adb shell does not hold and
+// the app declares and is granted. Built for Android only, where
+// std/audio's input is AAudio's.
+import "audio"
+import "ffi"
+import "time"
+
+// Counts the blocks it captures.
+struct Blocks : audio.Capture {
+    n: u64
+}
+
+@realtime
+fn (b: mut Blocks) capture(input: []f32, channels: int) {
+    b.n = u64.wrapping_add(b.n, 1)
+}
+
+/// Records from the default input until it has captured want blocks of
+/// 256 frames of mono at 48 kHz, or for five seconds: the result is the
+/// blocks captured, or -1 where the stream would not open.
+pub fn record(want: u64) -&gt; i64 {
+    let stream = match audio.input(audio.config(48000, 1), Blocks{ n: 0 }) {
+        Ok(s)  =&gt; s
+        Err(_) =&gt; return -1
+    }
+    let mut waited = 0
+    while stream.blocks() &lt; want &amp;&amp; waited &lt; 5000 {
+        time.sleep(time.millisecond)
+        waited += 1
+    }
+    return stream.stop().n as i64
+}
+
+@export("Java_org_deox_greet_Greet_record")
+fn jni_record(env: *ffi.c_void, class: *ffi.c_void, want: i64) -&gt; i64 {
+    return record(want as u64)
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../main.js" defer></script>
+</body>
+</html>

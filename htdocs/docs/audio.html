@@ -542,8 +542,14 @@ needs the <code>RECORD_AUDIO</code> permission, which the process may not hold.
 A device by name is <code>Unsupported</code>, as for output.
 <code>stream_test_android.dx</code>'s input test takes either outcome: a stream
 that captures at least four blocks of <code>Config.frames</code> frames, or
-that error. It prints which, so that CI's log of the emulator's run
-shows whether the shell may record there.</p>
+that error. In CI's emulator the shell may not record: on #831's
+run, the test took 19 ms, against 17 ms for each test that opens no
+stream and 149 ms for the output stream's four blocks. So the
+capture test is the sample app's: examples/mobile's library exports
+<code>record</code> on Android, which captures blocks from <code>input</code> and counts
+them, the app's manifest declares <code>RECORD_AUDIO</code>, and its
+instrumented test grants it through the shell, puts the activity in
+front and asserts that four blocks are captured.</p>
 </li>
 </ol>
 <ol>
