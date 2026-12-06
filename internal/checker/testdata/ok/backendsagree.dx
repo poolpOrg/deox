@@ -6,7 +6,7 @@ fn wide(n: u64) -> u128 => n as u128 << 64 | n as u128
 
 fn first[T: copyable](xs: List[T]) -> Option[T] {
     return match xs.get(0) {
-        Some(x) => Some(x.copy())
+        Some(x) => Some(x)
         None    => None
     }
 }

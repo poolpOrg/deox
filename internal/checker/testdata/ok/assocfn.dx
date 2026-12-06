@@ -30,7 +30,7 @@ fn Stack[T].of(x: own T) -> Stack[T] {
 fn Stack[T].repeat(x: T, n: int) -> Stack[T] where T: copyable {
     let mut s = Stack[T].with_limit(n)
     for _ in 0..n {
-        s.items.push(x.copy())
+        s.items.push(x)
     }
     return s
 }
@@ -69,7 +69,7 @@ struct Noisy {
 
 fn (n: own Noisy) drop() => println(f"drop {n.name}")
 
-fn Noisy.named(name: string) -> Noisy => Noisy{ name: name.copy() }
+fn Noisy.named(name: string) -> Noisy => Noisy{ name: name }
 
 fn apply(make: fn(int, int) -> Point) -> Point => make(3, 4)
 
