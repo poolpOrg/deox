@@ -28,12 +28,12 @@ fn weighted(g: mut Tape[Host[f64]], out: Var) -> Var {
 fn run(inputs: []tensor.Tensor[f64], build: fn(mut Tape[Host[f64]], []Var) -> Var) -> (f64, List[tensor.Tensor[f64]]) {
     let mut g = host[f64]()
     let mut vs = [Var][]
-    for t in inputs { vs.push(g.param(t.copy())) }
+    for t in inputs { vs.push(g.param(t)) }
     let out = build(&g, vs[..])
     let loss = weighted(&g, out)
     must(g.backward(loss))
     let mut grads = [tensor.Tensor[f64]][]
-    for v in vs { grads.push(g.grad(v).copy()) }
+    for v in vs { grads.push(g.grad(v)) }
     return (g.value(loss).data()[0], grads)
 }
 
@@ -47,8 +47,8 @@ fn check(name: string, inputs: []tensor.Tensor[f64], build: fn(mut Tape[Host[f64
             let mut plus = [tensor.Tensor[f64]][]
             let mut minus = [tensor.Tensor[f64]][]
             for j in 0..inputs.len() {
-                let mut p = inputs[j].copy().into_list()
-                let mut m = inputs[j].copy().into_list()
+                let mut p = inputs[j].into_list()
+                let mut m = inputs[j].into_list()
                 if j == i {
                     p[e] = p[e] + h
                     m[e] = m[e] - h
@@ -67,14 +67,14 @@ fn check(name: string, inputs: []tensor.Tensor[f64], build: fn(mut Tape[Host[f64
     }
 }
 
-fn pair(a: own tensor.Tensor[f64], b: own tensor.Tensor[f64]) -> List[tensor.Tensor[f64]] {
+fn pair(a: tensor.Tensor[f64], b: tensor.Tensor[f64]) -> List[tensor.Tensor[f64]] {
     let mut l = [tensor.Tensor[f64]][]
     l.push(a)
     l.push(b)
     return l
 }
 
-fn one(a: own tensor.Tensor[f64]) -> List[tensor.Tensor[f64]] {
+fn one(a: tensor.Tensor[f64]) -> List[tensor.Tensor[f64]] {
     let mut l = [tensor.Tensor[f64]][]
     l.push(a)
     return l
@@ -151,10 +151,10 @@ fn one(a: own tensor.Tensor[f64]) -> List[tensor.Tensor[f64]] {
     let mut last: f32 = 0.0
     for step in 0..2000 {
         g.rewind(start)
-        let x = g.input(xs.copy())
+        let x = g.input(xs)
         let h = g.tanh(g.add_rows(g.matmul(x, w1), b1))
         let out = g.add_rows(g.matmul(h, w2), b2)
-        let loss = g.mse(out, g.input(ys.copy()))
+        let loss = g.mse(out, g.input(ys))
         must(g.backward(loss))
         must(g.step_sgd(0.2))
         last = g.value(loss).data()[0]

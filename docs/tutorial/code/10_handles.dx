@@ -22,7 +22,7 @@ struct Folder {
 }
 
 fn add_child(parent: ref mut Folder, name: string) -> ref mut Folder {
-    let child = ref mut Folder{ name: name.copy(), parent: Some(weak parent), children: [] }
+    let child = ref mut Folder{ name: name, parent: Some(weak parent), children: [] }
     parent.children.push(child.copy())
     return child
 }

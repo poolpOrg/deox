@@ -108,21 +108,21 @@ fn main() -> Result[(), Error] {
     let cpu = (args.get(4) or "") == "cpu"
     let (xs, labels) = points(n)
     let ws = weights(width)
-    print(f"a perceptron 2-{width}-3, a batch of {n}, {steps} steps of SGD")
+    println(f"a perceptron 2-{width}-3, a batch of {n}, {steps} steps of SGD")
 
     let mut h = grad.host[f32]()
     let mut hp = [grad.Var][]
-    for w in ws { hp.push(h.param(w.copy())) }
+    for w in ws { hp.push(h.param(w)) }
     let (hl, hms) = train(&h, hp[..], xs, labels[..], steps, 0.5)?
     let want = h.value(hl).data()[0]
-    print(f"the processor: loss {want}, {ms(hms)} ms a step")
+    println(f"the processor: loss {want}, {ms(hms)} ms a step")
 
     let dev = gpu.open_flushing()?
     let (got, dms) = on_device(dev, xs, labels[..], ws[..], steps)?
-    print(f"{dev.name()}: loss {got}, {ms(dms)} ms a step")
+    println(f"{dev.name()}: loss {got}, {ms(dms)} ms a step")
     if cpu {
         let (c, cms) = on_device(gpu.cpu(), xs, labels[..], ws[..], steps)?
-        print(f"gpu.cpu(): loss {c}, {ms(cms)} ms a step")
+        println(f"gpu.cpu(): loss {c}, {ms(cms)} ms a step")
     }
     return Ok(())
 }

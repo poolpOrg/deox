@@ -1029,7 +1029,7 @@ pub struct FuncDecl {
     pub result_borrow: bool
     pub result_mut: bool
     pub from: string
-    pub where: List[Constraint]
+    pub where_: List[Constraint]
     pub body: Option[ref Block]
     pub arrow: Pos
 }
@@ -1054,7 +1054,7 @@ pub fn FuncDecl.empty() -> FuncDecl {
         result_borrow: false,
         result_mut: false,
         from: "",
-        where: [Constraint][],
+        where_: [Constraint][],
         body: None,
         arrow: Pos{ line: 0, col: 0, offset: 0 },
     }
@@ -1073,7 +1073,7 @@ fn (n: FuncDecl) walk_lines(s: mut Span) {
     for c in n.params { c.walk_lines(&s) }
     s.see(n.params_end.line)
     if let Some(c) = n.result { c.walk_lines(&s) }
-    for c in n.where { c.walk_lines(&s) }
+    for c in n.where_ { c.walk_lines(&s) }
     if let Some(c) = n.body { c.walk_lines(&s) }
     s.see(n.arrow.line)
 }
@@ -1148,11 +1148,11 @@ fn (n: FuncDecl) dump(depth: int, sb: mut string) {
         sb.push(" From=")
         sb.push(go_quote(n.from))
     }
-    if n.where.len() > 0 {
+    if n.where_.len() > 0 {
         line(&sb, depth + 1)
         sb.push("Where: ")
         sb.push("[")
-        for e0 in n.where {
+        for e0 in n.where_ {
             line(&sb, (depth + 1) + 1)
             e0.dump((depth + 1) + 1, &sb)
         }
@@ -4410,7 +4410,7 @@ pub struct CallExpr {
     pub fun: Option[ref Expr]
     pub args: List[Arg]
     pub end: Pos
-    pub as: bool
+    pub as_: bool
     pub defaults: List[Expr]
 }
 
@@ -4422,7 +4422,7 @@ pub fn CallExpr.empty() -> CallExpr {
         fun: None,
         args: [Arg][],
         end: Pos{ line: 0, col: 0, offset: 0 },
-        as: false,
+        as_: false,
         defaults: [Expr][],
     }
 }
@@ -4462,7 +4462,7 @@ fn (n: CallExpr) dump(depth: int, sb: mut string) {
         }
         sb.push("]")
     }
-    if n.as { sb.push(" As=true") }
+    if n.as_ { sb.push(" As=true") }
     if n.defaults.len() > 0 {
         line(&sb, depth + 1)
         sb.push("Defaults: ")

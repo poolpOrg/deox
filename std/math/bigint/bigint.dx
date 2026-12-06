@@ -4,7 +4,7 @@
 //   let a: bigint.Int = 123456789012345678901234567890
 //   let p: bigint.Int = (1 << 255) - 19       // the prime of curve25519
 //   let b = bigint.from_int(42).pow(100)
-//   print(f"{a * b + 1}")
+//   println(f"{a * b + 1}")
 //   a.mod_pow(e, m)                      // a^e mod m
 //   a.is_prime()
 //

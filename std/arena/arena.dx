@@ -30,7 +30,7 @@
 //         let root = a.make(Node{ value: 2, left: Some(leaf), right: None, parent: None })
 //         leaf.parent = Some(root)
 //         let e = a.make(Add(a.make(Num(1)), a.make(Num(2))))
-//         print(f"{sum(root)}")
+//         println(f"{sum(root)}")
 //     }   // released at once
 //
 // What a function is given of arenas, an Arena and borrows of what

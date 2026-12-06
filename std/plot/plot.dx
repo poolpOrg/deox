@@ -136,7 +136,7 @@ fn to_list(xs: []f64) -> List[f64] {
     return out
 }
 
-fn new_series(kind: Kind, xs: own List[f64], ys: own List[f64]) -> Series {
+fn new_series(kind: Kind, xs: List[f64], ys: List[f64]) -> Series {
     return Series{ kind: kind, label: "", paint: "", xs: xs, ys: ys, names: [string][], shape: Circle, radius: 3.0 }
 }
 
@@ -181,7 +181,7 @@ pub fn (c: own Chart) scatter(xs: []f64, ys: []f64) -> Chart {
 pub fn (c: own Chart) bar(labels: []string, values: []f64) -> Chart {
     if labels.len() != values.len() { return c.fail(Invalid(f"plot.bar: labels has {labels.len()} values and values has {values.len()}: a bar needs one value for each label")) }
     let mut s = new_series(Bar, [f64][], to_list(values))
-    for l in labels { s.names.push(l.copy()) }
+    for l in labels { s.names.push(l) }
     let mut d = c
     d.series.push(s)
     return d
@@ -209,7 +209,7 @@ pub fn (c: own Chart) name(name: string) -> Chart {
     let mut d = c
     let n = d.series.len()
     if n == 0 { return d.fail(Invalid("plot.Chart.name: the chart has no series to name")) }
-    d.series[n - 1].label = name.copy()
+    d.series[n - 1].label = name
     return d
 }
 
@@ -247,21 +247,21 @@ pub fn (c: own Chart) radius(r: f64) -> Chart {
 /// The chart, with title above it.
 pub fn (c: own Chart) title(title: string) -> Chart {
     let mut d = c
-    d.heading = title.copy()
+    d.heading = title
     return d
 }
 
 /// The chart, with label under its x axis.
 pub fn (c: own Chart) x_label(label: string) -> Chart {
     let mut d = c
-    d.xname = label.copy()
+    d.xname = label
     return d
 }
 
 /// The chart, with label beside its y axis.
 pub fn (c: own Chart) y_label(label: string) -> Chart {
     let mut d = c
-    d.yname = label.copy()
+    d.yname = label
     return d
 }
 
@@ -383,8 +383,8 @@ let palette: [8]string = [
 ]
 
 fn (s: Series) color_at(i: int) -> string {
-    if s.paint != "" { return s.paint.copy() }
-    return palette[i % 8].copy()
+    if s.paint != "" { return s.paint }
+    return palette[i % 8]
 }
 
 fn finite(x: f64) -> bool => !math.is_nan(x) && !math.is_inf(x)

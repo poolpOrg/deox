@@ -28,7 +28,7 @@ fn count_bins(values: []f64, bins: Bins) -> Binned! {
             for k in 1..e.len() {
                 if !(e[k] > e[k - 1]) { return Err(Invalid(f"plot.histogram: edge {k} is {e[k]}, not above edge {k - 1}, {e[k - 1]}: edges must increase")) }
             }
-            stats.Bins.Edges(e.copy())
+            stats.Bins.Edges(e)
         }
         Count(k) => {
             if finite_values == 0 { return Err(Empty(f"plot.histogram: all {values.len()} values are NaN: there is nothing to count")) }
@@ -51,7 +51,7 @@ fn count_bins(values: []f64, bins: Bins) -> Binned! {
     }
     let mut counts = List[f64].with_capacity(h.counts.len())
     for c in h.counts { counts.push(c as f64) }
-    return Ok(Binned{ edges: h.edges.copy(), counts: counts, dropped: h.dropped })
+    return Ok(Binned{ edges: h.edges, counts: counts, dropped: h.dropped })
 }
 
 // The values of a column of numbers, a null as NaN.
@@ -85,7 +85,7 @@ fn column_labels(f: frame.Frame, name: string) -> Result[List[string], frame.Err
         _   => return Err(frame.Error.Mistyped(f"plot: column \"{name}\" is {col.kind().name()}, and a bar chart's labels are text; give a str column"))
     }
     let mut out = [string][]
-    for i in 0..col.len() { out.push(col.str_at(i).copy()) }
+    for i in 0..col.len() { out.push(col.str_at(i)) }
     return Ok(out)
 }
 
@@ -93,8 +93,8 @@ fn column_labels(f: frame.Frame, name: string) -> Result[List[string], frame.Err
 // labelled already, and its last series named y.
 fn (c: own Chart) labelled(x: string, y: string) -> Chart {
     let mut d = c
-    if d.xname == "" { d.xname = x.copy() }
-    if d.yname == "" { d.yname = y.copy() }
+    if d.xname == "" { d.xname = x }
+    if d.yname == "" { d.yname = y }
     return d.name(y)
 }
 

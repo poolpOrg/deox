@@ -347,7 +347,7 @@ fn agrees_with_mpfr(names: []string) {
         blocks += 1
         if f"{sum:016x}" != f[4] {
             bad += 1
-            if bad <= 3 { print(f"{line}: {sum:016x}\n{s}") }
+            if bad <= 3 { println(f"{line}: {sum:016x}\n{s}") }
         }
     }
     assert(bad == 0, f"{bad} of {blocks} blocks differ from MPFR's")

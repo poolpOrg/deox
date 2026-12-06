@@ -236,7 +236,7 @@ pub fn (c: Column) str_at(i: int) -> borrow string {
 
 // The same column under another name, sharing the buffers.
 fn (c: Column) named(name: string) -> Column {
-    return Column{ name: name.copy(), kind: c.kind, buf: c.buf.copy(), start: c.start, len: c.len, nulls: c.nulls }
+    return Column{ name: name, kind: c.kind, buf: c.buf.copy(), start: c.start, len: c.len, nulls: c.nulls }
 }
 
 // The n values from start, sharing the buffers.
@@ -247,7 +247,7 @@ fn (c: Column) view(start: int, n: int) -> Column {
             if !bit(c.buf.valid, i) { nulls += 1 }
         }
     }
-    return Column{ name: c.name.copy(), kind: c.kind, buf: c.buf.copy(), start: c.start + start, len: n, nulls: nulls }
+    return Column{ name: c.name, kind: c.kind, buf: c.buf.copy(), start: c.start + start, len: n, nulls: nulls }
 }
 
 fn same_kind(a: Type, b: Type) -> bool {
@@ -290,14 +290,14 @@ pub fn (f: Frame) width() -> int => f.cols.len()
 /// The names of the columns, in order.
 pub fn (f: Frame) columns() -> List[string] {
     let mut out = [string][]
-    for c in f.cols { out.push(c.name.copy()) }
+    for c in f.cols { out.push(c.name) }
     return out
 }
 
 /// The name and type of each column, in order.
 pub fn (f: Frame) schema() -> List[Field] {
     let mut out = [Field][]
-    for c in f.cols { out.push(Field{ name: c.name.copy(), kind: c.kind }) }
+    for c in f.cols { out.push(Field{ name: c.name, kind: c.kind }) }
     return out
 }
 
@@ -309,7 +309,7 @@ fn (f: Frame) index_of(name: string) -> int? {
 }
 
 fn (f: Frame) no_column(name: string) -> Error {
-    return NoColumn(name: name.copy(), columns: strings.join(f.columns(), ", "))
+    return NoColumn(name: name, columns: strings.join(f.columns(), ", "))
 }
 
 /// The column named name, sharing its buffers with the frame.
@@ -324,7 +324,7 @@ pub fn (f: Frame) pick(names: []string) -> Frame! {
     for n in names {
         let i = f.index_of(n) or return Err(f.no_column(n))
         for c in cols {
-            if c.name == n { return Err(Duplicate(name: n.copy())) }
+            if c.name == n { return Err(Duplicate(name: n)) }
         }
         cols.push(f.cols[i].copy())
     }
@@ -350,7 +350,7 @@ pub fn (f: Frame) without(names: []string) -> Frame! {
 /// The frame with the column from named to.
 pub fn (f: Frame) rename(from: string, to: string) -> Frame! {
     let at = f.index_of(from) or return Err(f.no_column(from))
-    if from != to && f.index_of(to).is_some() { return Err(Duplicate(name: to.copy())) }
+    if from != to && f.index_of(to).is_some() { return Err(Duplicate(name: to)) }
     let mut cols = [Column][]
     for i in 0..f.cols.len() {
         if i == at { cols.push(f.cols[i].named(to)) } else { cols.push(f.cols[i].copy()) }
@@ -470,7 +470,7 @@ fn (b: own Builder) finish(name: string, kind: Type) -> Column {
     let mut out = buf
     out.text = text
     if nulls == 0 { out.valid = [u64][] }
-    return Column{ name: name.copy(), kind: kind, buf: ref out, start: 0, len: n, nulls: nulls }
+    return Column{ name: name, kind: kind, buf: ref out, start: 0, len: n, nulls: nulls }
 }
 
 /// The frame as text, as Polars prints it: the shape, then a box of
@@ -509,7 +509,7 @@ pub fn (f: Frame) format() -> string {
     let mut dashes = [string][]
     let mut types = [string][]
     for c in f.cols {
-        names.push(c.name.copy())
+        names.push(c.name)
         dashes.push("---")
         types.push(c.kind.name())
     }
@@ -520,13 +520,13 @@ pub fn (f: Frame) format() -> string {
     let shown = rows.len() + if cut { 1 } else { 0 }
     for k in 0..shown {
         let mut row = [string][]
-        for col in cells { row.push(col[k].copy()) }
+        for col in cells { row.push(col[k]) }
         out.push(line(row, widths))
     }
     out.push(rule("└", "┴", "┘", "─", widths))
     let s = out
     // No newline after the last line, as Polars prints it.
-    return s[0..s.len() - 1].copy()
+    return s[0..s.len() - 1]
 }
 
 fn rule(left: string, mid: string, right: string, fill: string, widths: []int) -> string {

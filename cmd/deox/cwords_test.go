@@ -25,14 +25,14 @@ var cMacros = strings.Fields(`errno EOF NULL unix linux stdin stdout stderr asse
 	EINVAL ENOENT EMFILE SIGINT BUFSIZ RAND_MAX INT_MAX SIZE_MAX M_PI M_PI_2 st_atime st_mtime
 	sa_handler si_pid s6_addr h_addr d_fileno alloca offsetof va_start va_arg sun i386 __x _X
 	__func__ __LINE__ __FILE__ NAN INFINITY isnan fd_set FD_SET timeradd WNOHANG
-	S_ISDIR O_RDONLY PATH_MAX CHAR_BIT TRUE FALSE environ main link borrow where`)
+	S_ISDIR O_RDONLY PATH_MAX CHAR_BIT TRUE FALSE environ main link borrow`)
 
-// dxKeywords cannot be names in deox at all. link, borrow, default
-// and where are keywords only where the grammar expects them, so they
-// are names here: default is C's too, and the others join the lists.
+// dxKeywords cannot be names in deox at all. link, borrow and default
+// are keywords only where the grammar expects them, so they are names
+// here: default is C's too, and the others join the lists.
 var dxKeywords = strings.Fields(`fn let var pub struct enum interface type import if else for while loop
 	match return break continue select chan onexit onerror unsafe asm extern
-	own mut ref mut weak discard or true false nil`)
+	own mut ref mut weak discard or in as with where true false nil`)
 
 // cWordsProgram writes a program in which every name of the two lists
 // that the language allows is a struct field, an enum variant, a named

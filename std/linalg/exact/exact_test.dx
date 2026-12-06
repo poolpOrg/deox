@@ -37,7 +37,7 @@ fn gf7(rows: int, cols: int, es: []u64) -> Matrix[ntheory.Mod[7]] {
     rs.push(r0)
     rs.push(r1)
     assert(from_rows(rs) == from[int](2, 2, [1, 2, 3, 4]), "from_rows")
-    let mut b = a.copy()
+    let mut b = a
     b.set(0, 0, 9)
     assert(b.at(0, 0) == 9 && a.at(0, 0) == 1, "set changes the copy only")
     let half = a.map[rational.Rational](fn(x: int) -> rational.Rational { return q(x) / q(2) })
@@ -145,7 +145,7 @@ fn hilbert(n: int) -> Matrix[rational.Rational] {
 @test fn charpoly_is_det_of_x_minus_a() {
     let a = qm(3, 3, [2, -1, 0, 1, 3, 4, -2, 0, 5])
     let x = poly.x[rational.Rational]()
-    let xi = diagonal([x.copy(), x.copy(), x])
+    let xi = diagonal([x, x, x])
     let lifted = a.map(fn(c: rational.Rational) -> poly.Poly[rational.Rational] { return poly.constant(c) })
     assert(det_ring(xi - lifted) == charpoly(a), "det(x I - a) over Q[x]")
     assert(charpoly(a).coeff(0) == -det(a), "the constant term is (-1)^3 det")

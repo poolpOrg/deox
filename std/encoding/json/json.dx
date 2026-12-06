@@ -2,7 +2,7 @@
 // encoder that writes object keys in sorted order so output is stable.
 //
 //   let v = json.parse(text)?
-//   if let Some(name) = v.get("name") { print(name.as_string() or "") }
+//   if let Some(name) = v.get("name") { println(name.as_string() or "") }
 //   let out = v.encode()
 //
 // The parser is meant for text from anywhere. Whatever the input, it

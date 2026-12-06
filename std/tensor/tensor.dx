@@ -60,7 +60,7 @@ pub fn from[T: numeric](data: []T, shape: []int) -> Tensor[T] {
 /// A tensor of the given shape over the list, which it takes without
 /// copying. Panics when the list does not have as many elements as the
 /// shape.
-pub fn from_list[T: numeric](elems: own List[T], shape: []int) -> Tensor[T] {
+pub fn from_list[T: numeric](elems: List[T], shape: []int) -> Tensor[T] {
     let n = count(shape)
     if n != elems.len() {
         panic(from_message(elems.len(), shape))
@@ -320,20 +320,20 @@ pub fn (t: Tensor[T]) to[U: numeric]() -> Tensor[U] {
     match type T {
         f16  => {
             match type U {
-                f32 => return Tensor[U]{ dims: t.dims.copy(), elems: widen_f16(t.elems[..]) }
+                f32 => return Tensor[U]{ dims: t.dims, elems: widen_f16(t.elems[..]) }
                 _   => { }
             }
         }
         bf16 => {
             match type U {
-                f32 => return Tensor[U]{ dims: t.dims.copy(), elems: widen_bf16(t.elems[..]) }
+                f32 => return Tensor[U]{ dims: t.dims, elems: widen_bf16(t.elems[..]) }
                 _   => { }
             }
         }
         f32  => {
             match type U {
-                f16  => return Tensor[U]{ dims: t.dims.copy(), elems: narrow_f16(t.elems[..]) }
-                bf16 => return Tensor[U]{ dims: t.dims.copy(), elems: narrow_bf16(t.elems[..]) }
+                f16  => return Tensor[U]{ dims: t.dims, elems: narrow_f16(t.elems[..]) }
+                bf16 => return Tensor[U]{ dims: t.dims, elems: narrow_bf16(t.elems[..]) }
                 _    => { }
             }
         }
@@ -341,7 +341,7 @@ pub fn (t: Tensor[T]) to[U: numeric]() -> Tensor[U] {
     }
     let mut elems = List[U].with_capacity(t.elems.len())
     for x in t.elems { elems.push(x as U) }
-    return Tensor[U]{ dims: t.dims.copy(), elems: elems }
+    return Tensor[U]{ dims: t.dims, elems: elems }
 }
 
 // --- Arithmetic -----------------------------------------------------
@@ -353,7 +353,7 @@ pub fn (a: Tensor[T]) add(b: Tensor[T]) -> Tensor[T] {
     if !same_shape(a.dims[..], b.dims[..]) { return a.zip("+", b, 0) }
     let mut elems = List[T].with_capacity(a.elems.len())
     for i in 0..a.elems.len() { elems.push(a.elems[i] + b.elems[i]) }
-    return Tensor[T]{ dims: a.dims.copy(), elems: elems }
+    return Tensor[T]{ dims: a.dims, elems: elems }
 }
 
 /// a - b, element by element, the shapes broadcast as add's. Panics
@@ -362,7 +362,7 @@ pub fn (a: Tensor[T]) sub(b: Tensor[T]) -> Tensor[T] {
     if !same_shape(a.dims[..], b.dims[..]) { return a.zip("-", b, 1) }
     let mut elems = List[T].with_capacity(a.elems.len())
     for i in 0..a.elems.len() { elems.push(a.elems[i] - b.elems[i]) }
-    return Tensor[T]{ dims: a.dims.copy(), elems: elems }
+    return Tensor[T]{ dims: a.dims, elems: elems }
 }
 
 /// a * b, element by element, the shapes broadcast as add's; the
@@ -372,7 +372,7 @@ pub fn (a: Tensor[T]) mul(b: Tensor[T]) -> Tensor[T] {
     if !same_shape(a.dims[..], b.dims[..]) { return a.zip("*", b, 2) }
     let mut elems = List[T].with_capacity(a.elems.len())
     for i in 0..a.elems.len() { elems.push(a.elems[i] * b.elems[i]) }
-    return Tensor[T]{ dims: a.dims.copy(), elems: elems }
+    return Tensor[T]{ dims: a.dims, elems: elems }
 }
 
 /// a / b, element by element, the shapes broadcast as add's. Panics
@@ -381,7 +381,7 @@ pub fn (a: Tensor[T]) div(b: Tensor[T]) -> Tensor[T] {
     if !same_shape(a.dims[..], b.dims[..]) { return a.zip("/", b, 3) }
     let mut elems = List[T].with_capacity(a.elems.len())
     for i in 0..a.elems.len() { elems.push(a.elems[i] / b.elems[i]) }
-    return Tensor[T]{ dims: a.dims.copy(), elems: elems }
+    return Tensor[T]{ dims: a.dims, elems: elems }
 }
 
 /// -a, each element negated: a float's sign flipped, so that -0 is
@@ -389,21 +389,21 @@ pub fn (a: Tensor[T]) div(b: Tensor[T]) -> Tensor[T] {
 pub fn (a: Tensor[T]) neg() -> Tensor[T] {
     let mut elems = List[T].with_capacity(a.elems.len())
     for x in a.elems { elems.push(-x) }
-    return Tensor[T]{ dims: a.dims.copy(), elems: elems }
+    return Tensor[T]{ dims: a.dims, elems: elems }
 }
 
 /// a * k and k * a: each element times k.
 pub fn (a: Tensor[T]) scale(k: T) -> Tensor[T] {
     let mut elems = List[T].with_capacity(a.elems.len())
     for x in a.elems { elems.push(x * k) }
-    return Tensor[T]{ dims: a.dims.copy(), elems: elems }
+    return Tensor[T]{ dims: a.dims, elems: elems }
 }
 
 /// a / k: each element divided by k.
 pub fn (a: Tensor[T]) unscale(k: T) -> Tensor[T] {
     let mut elems = List[T].with_capacity(a.elems.len())
     for x in a.elems { elems.push(x / k) }
-    return Tensor[T]{ dims: a.dims.copy(), elems: elems }
+    return Tensor[T]{ dims: a.dims, elems: elems }
 }
 
 /// Adds b to a in place, element by element, allocating nothing. b is
@@ -489,7 +489,7 @@ pub fn same_shape(a: []int, b: []int) -> bool {
 ///     assert(t.sum_to([2, 1]) == tensor.from[int]([6, 15], [2, 1]), "the rows")
 pub fn (t: Tensor[T]) sum_to(shape: []int) -> Tensor[T] {
     if same_shape(t.dims[..], shape) {
-        return t.copy()
+        return t
     }
     if !fits(shape, t.dims[..]) {
         panic(f"sum_to of {shape_string(t.dims[..])} to {shape_string(shape)}: the target must broadcast to the tensor's shape, matched from the last axis, each axis the tensor's or 1")
@@ -638,7 +638,7 @@ pub fn (a: Tensor[T]) add_rows(b: Tensor[T]) -> Tensor[T] {
     let n = b.dims[0]
     let mut elems = List[T].with_capacity(a.elems.len())
     for i in 0..a.elems.len() { elems.push(a.elems[i] + b.elems[i % n]) }
-    return Tensor[T]{ dims: a.dims.copy(), elems: elems }
+    return Tensor[T]{ dims: a.dims, elems: elems }
 }
 
 /// The product of matrices, [m, k] by [k, n] giving [m, n], or of a
@@ -832,7 +832,7 @@ pub fn (t: Tensor[T]) max_along(axis: int) -> Tensor[T] {
         let i = j % inner
         elems.push(t.elems[(o * n + at.elems[j]) * inner + i])
     }
-    return Tensor[T]{ dims: at.dims.copy(), elems: elems }
+    return Tensor[T]{ dims: at.dims, elems: elems }
 }
 
 /// The sums along an axis, kept as an axis of 1: a [2, 3] summed along
@@ -882,7 +882,7 @@ pub fn (t: Tensor[T]) argmax_along(axis: int) -> Tensor[int] {
 pub fn (t: Tensor[T]) map(f: fn(T) -> T) -> Tensor[T] {
     let mut elems = List[T].with_capacity(t.elems.len())
     for x in t.elems { elems.push(f(x)) }
-    return Tensor[T]{ dims: t.dims.copy(), elems: elems }
+    return Tensor[T]{ dims: t.dims, elems: elems }
 }
 
 /// e to the power of each element. An f32 is math.exp_f32's, which a
@@ -943,10 +943,10 @@ pub fn (t: Tensor[T]) softmax(axis: int) -> Tensor[T] {
     let inner = count(t.dims[axis + 1..])
     if inner == 1 {
         match type T {
-            f32  => return Tensor[T]{ dims: t.dims.copy(), elems: softmax_f32(t.elems[..], n) }
-            f64  => return Tensor[T]{ dims: t.dims.copy(), elems: softmax_f64(t.elems[..], n) }
-            f16  => return Tensor[T]{ dims: t.dims.copy(), elems: narrow_f16(softmax_f32(widen_f16(t.elems[..])[..], n)[..]) }
-            bf16 => return Tensor[T]{ dims: t.dims.copy(), elems: narrow_bf16(softmax_f32(widen_bf16(t.elems[..])[..], n)[..]) }
+            f32  => return Tensor[T]{ dims: t.dims, elems: softmax_f32(t.elems[..], n) }
+            f64  => return Tensor[T]{ dims: t.dims, elems: softmax_f64(t.elems[..], n) }
+            f16  => return Tensor[T]{ dims: t.dims, elems: narrow_f16(softmax_f32(widen_f16(t.elems[..])[..], n)[..]) }
+            bf16 => return Tensor[T]{ dims: t.dims, elems: narrow_bf16(softmax_f32(widen_bf16(t.elems[..])[..], n)[..]) }
             _    => { }
         }
     }
@@ -968,7 +968,7 @@ pub fn (t: Tensor[T]) softmax(axis: int) -> Tensor[T] {
             }
         }
     }
-    return Tensor[T]{ dims: t.dims.copy(), elems: elems }
+    return Tensor[T]{ dims: t.dims, elems: elems }
 }
 
 // --- Formatting -----------------------------------------------------
@@ -985,7 +985,7 @@ pub fn (t: Tensor[T]) format() -> string {
         texts.push(s)
     }
     if t.dims.len() == 0 {
-        return texts[0].copy()
+        return texts[0]
     }
     let mut out = ""
     let mut k: int = 0

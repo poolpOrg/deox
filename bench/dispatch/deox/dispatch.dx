@@ -48,5 +48,5 @@ fn main() {
     xs.sort(fn(a, b) => a < b)
     let mut checksum = 0
     for x in xs { checksum = (checksum * 31 + x) % 1000000007 }
-    print(f"{total:.1f} {xs.get(0) or 0} {xs.get((n - 1) as int) or 0} {checksum}")
+    println(f"{total:.1f} {xs.get(0) or 0} {xs.get((n - 1) as int) or 0} {checksum}")
 }

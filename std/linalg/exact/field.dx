@@ -39,8 +39,8 @@ pub fn det[T: field + equatable + copyable + formattable](a: Matrix[T]) -> T {
 
 fn swap_rows[T: ring + equatable + copyable + formattable](m: mut List[T], cols: int, a: int, b: int) {
     for j in 0..cols {
-        let t = m[a * cols + j].copy()
-        m[a * cols + j] = m[b * cols + j].copy()
+        let t = m[a * cols + j]
+        m[a * cols + j] = m[b * cols + j]
         m[b * cols + j] = t
     }
 }
@@ -53,7 +53,7 @@ fn swap_rows[T: ring + equatable + copyable + formattable](m: mut List[T], cols:
 pub fn rref[T: field + equatable + copyable + formattable](a: Matrix[T]) -> (Matrix[T], List[int]) {
     let nr = a.nr
     let nc = a.nc
-    let mut m = a.es.copy()
+    let mut m = a.es
     let mut pivots = [int][]
     let mut r: int = 0
     for c in 0..nc {
@@ -70,7 +70,7 @@ pub fn rref[T: field + equatable + copyable + formattable](a: Matrix[T]) -> (Mat
         }
         for i in 0..nr {
             if i == r { continue }
-            let f = m[i * nc + c].copy()
+            let f = m[i * nc + c]
             if f == T.zero() { continue }
             m[i * nc + c] = T.zero()
             for j in c + 1..nc {
@@ -106,7 +106,7 @@ pub fn nullspace[T: field + equatable + copyable + formattable](a: Matrix[T]) ->
         }
         let mut v = zeros[T](a.nc, 1)
         v.es[f] = T.one()
-        for i in 0..pivots.len() { v.es[pivots[i]] = -r.es[i * a.nc + f].copy() }
+        for i in 0..pivots.len() { v.es[pivots[i]] = -r.es[i * a.nc + f] }
         out.push(v)
     }
     return out
@@ -117,8 +117,8 @@ fn beside[T: ring + equatable + copyable + formattable](a: Matrix[T], b: Matrix[
     let nc = a.nc + b.nc
     let mut v = List[T].with_capacity(a.nr * nc)
     for i in 0..a.nr {
-        for j in 0..a.nc { v.push(a.es[i * a.nc + j].copy()) }
-        for j in 0..b.nc { v.push(b.es[i * b.nc + j].copy()) }
+        for j in 0..a.nc { v.push(a.es[i * a.nc + j]) }
+        for j in 0..b.nc { v.push(b.es[i * b.nc + j]) }
     }
     return shaped(a.nr, nc, v)
 }
@@ -132,7 +132,7 @@ pub fn inverse[T: field + equatable + copyable + formattable](a: Matrix[T]) -> M
     if n > 0 && (pivots.len() < n || pivots[n - 1] != n - 1) { return None }
     let mut v = List[T].with_capacity(n * n)
     for i in 0..n {
-        for j in 0..n { v.push(r.es[i * 2 * n + n + j].copy()) }
+        for j in 0..n { v.push(r.es[i * 2 * n + n + j]) }
     }
     return Some(shaped(n, n, v))
 }
@@ -148,7 +148,7 @@ pub fn solve[T: field + equatable + copyable + formattable](a: Matrix[T], b: Mat
     for i in 0..pivots.len() {
         // A pivot in b's columns is a row 0 = 1: no solution.
         if pivots[i] >= a.nc { return None }
-        for j in 0..b.nc { x.es[pivots[i] * b.nc + j] = r.es[i * w + a.nc + j].copy() }
+        for j in 0..b.nc { x.es[pivots[i] * b.nc + j] = r.es[i * w + a.nc + j] }
     }
     return Some(x)
 }

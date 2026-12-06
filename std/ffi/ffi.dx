@@ -7,7 +7,7 @@
 //
 //   extern "c" fn strlen(s: *ffi.c_char) -> ffi.c_size_t
 //   let c = ffi.to_cstring("hello")
-//   unsafe { print(f"{strlen(c.ptr())}") }
+//   unsafe { println(f"{strlen(c.ptr())}") }
 
 /// C's `char`, taken as signed: 8 bits.
 pub type c_char = i8

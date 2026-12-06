@@ -7,7 +7,7 @@
 //   let mut events = sse.reader(resp.into_body())
 //   while let Some(e) = events.next()? {
 //       if e.data == "[DONE]" { break }
-//       print(e.data)
+//       println(e.data)
 //   }
 //
 // Lines end in CR, LF or CRLF, and a leading BOM is dropped. A line
