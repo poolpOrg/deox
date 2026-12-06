@@ -100,7 +100,7 @@ pub fn det_multimodular(a: Matrix[bigint.Int]) -> bigint.Int {
         p = prime_below(p)
         rs.push(bigint.from_u64(det_mod(a, p)))
         let bp = bigint.from_u64(p)
-        ms.push(bp.copy())
+        ms.push(bp)
         prod = prod.mul(bp)
     }
     let (x, m) = ntheory.crt(rs[..], ms[..]) or panic("exact: distinct primes are coprime")
@@ -170,7 +170,7 @@ fn rows_of(a: Matrix[bigint.Int]) -> List[List[bigint.Int]] {
     let mut out = [List[bigint.Int]][]
     for i in 0..a.nr {
         let mut r = [bigint.Int][]
-        for j in 0..a.nc { r.push(a.es[i * a.nc + j].copy()) }
+        for j in 0..a.nc { r.push(a.es[i * a.nc + j]) }
         out.push(r)
     }
     return out
@@ -179,7 +179,7 @@ fn rows_of(a: Matrix[bigint.Int]) -> List[List[bigint.Int]] {
 fn matrix_of(rows: List[List[bigint.Int]], nc: int) -> Matrix[bigint.Int] {
     let mut es = [bigint.Int][]
     for r in rows {
-        for e in r { es.push(e.copy()) }
+        for e in r { es.push(e) }
     }
     return from_list(rows.len(), nc, es)
 }
@@ -198,7 +198,7 @@ fn ident_rows(n: int) -> List[List[bigint.Int]] {
 // d·(col j), as SymPy's add_columns: with i = j, the column is c·e.
 fn add_columns(m: mut List[List[bigint.Int]], i: int, j: int, a: bigint.Int, b: bigint.Int, c: bigint.Int, d: bigint.Int) {
     for k in 0..m.len() {
-        let e = m[k][i].copy()
+        let e = m[k][i]
         m[k][i] = a.mul(e).add(b.mul(m[k][j]))
         m[k][j] = c.mul(e).add(d.mul(m[k][j]))
     }
@@ -206,7 +206,7 @@ fn add_columns(m: mut List[List[bigint.Int]], i: int, j: int, a: bigint.Int, b: 
 
 fn add_rows(m: mut List[List[bigint.Int]], i: int, j: int, a: bigint.Int, b: bigint.Int, c: bigint.Int, d: bigint.Int) {
     for k in 0..m[0].len() {
-        let e = m[i][k].copy()
+        let e = m[i][k]
         m[i][k] = a.mul(e).add(b.mul(m[j][k]))
         m[j][k] = c.mul(e).add(d.mul(m[j][k]))
     }
@@ -241,11 +241,11 @@ fn hnf_rows(a: Matrix[bigint.Int], u: mut List[List[bigint.Int]], track: bool) -
                 let (uu, vv, d) = gcdex(x[i][k], x[i][j])
                 let r = x[i][k].div_floor(d)
                 let s = x[i][j].div_floor(d)
-                add_columns(&x, k, j, uu.copy(), vv.copy(), s.neg(), r.copy())
+                add_columns(&x, k, j, uu, vv, s.neg(), r)
                 if track { add_columns(&u, k, j, uu, vv, s.neg(), r) }
             }
         }
-        let mut b = x[i][k].copy()
+        let mut b = x[i][k]
         if b.is_negative() {
             add_columns(&x, k, k, bigint.from_int(-1), bigint.zero(), bigint.from_int(-1), bigint.zero())
             if track { add_columns(&u, k, k, bigint.from_int(-1), bigint.zero(), bigint.from_int(-1), bigint.zero()) }
@@ -268,7 +268,7 @@ fn hnf_rows(a: Matrix[bigint.Int], u: mut List[List[bigint.Int]], track: bool) -
 fn columns_from(x: List[List[bigint.Int]], k: int, n: int) -> Matrix[bigint.Int] {
     let mut es = [bigint.Int][]
     for r in x {
-        for j in k..n { es.push(r[j].copy()) }
+        for j in k..n { es.push(r[j]) }
     }
     return from_list(x.len(), n - k, es)
 }
@@ -305,7 +305,7 @@ fn symmetric_residue(a: bigint.Int, m: bigint.Int) -> bigint.Int {
 
 fn add_columns_mod(m: mut List[List[bigint.Int]], md: bigint.Int, i: int, j: int, a: bigint.Int, b: bigint.Int, c: bigint.Int, d: bigint.Int) {
     for k in 0..m.len() {
-        let e = m[k][i].copy()
+        let e = m[k][i]
         m[k][i] = symmetric_residue(a.mul(e).add(b.mul(m[k][j])), md)
         m[k][j] = symmetric_residue(c.mul(e).add(d.mul(m[k][j])), md)
     }
@@ -326,7 +326,7 @@ pub fn hnf_modulo(a: Matrix[bigint.Int], d: bigint.Int) -> Matrix[bigint.Int] {
     let mut w = [List[bigint.Int]][]
     for _ in 0..m { w.push(List[bigint.Int].filled(m, bigint.zero())) }
     let mut k = n
-    let mut r = d.copy()
+    let mut r = d
     let mut i = m
     while i > 0 {
         i -= 1
@@ -338,17 +338,17 @@ pub fn hnf_modulo(a: Matrix[bigint.Int], d: bigint.Int) -> Matrix[bigint.Int] {
                 let (uu, vv, g) = gcdex(x[i][k], x[i][j])
                 let rr = x[i][k].div_floor(g)
                 let s = x[i][j].div_floor(g)
-                add_columns_mod(&x, r.copy(), k, j, uu, vv, s.neg(), rr)
+                add_columns_mod(&x, r, k, j, uu, vv, s.neg(), rr)
             }
         }
-        let mut b = x[i][k].copy()
+        let mut b = x[i][k]
         if b.is_zero() {
-            x[i][k] = r.copy()
-            b = r.copy()
+            x[i][k] = r
+            b = r
         }
         let (uu, _, g) = gcdex(b, r)
         for ii in 0..m { w[ii][i] = uu.mul(x[ii][k]).mod_floor(r) }
-        if w[i][i].is_zero() { w[i][i] = r.copy() }
+        if w[i][i].is_zero() { w[i][i] = r }
         for jj in i + 1..m {
             let q = w[i][jj].div_floor(w[i][i])
             add_columns(&w, jj, i, bigint.one(), q.neg(), bigint.zero(), bigint.one())
@@ -403,7 +403,7 @@ fn smith(m: mut List[List[bigint.Int]], rows: int, cols: int, full: bool) -> (Li
         }
         if !busy { break }
         // Clear the column, then the row.
-        let mut pivot = m[0][0].copy()
+        let mut pivot = m[0][0]
         for j in 1..rows {
             if m[j][0].is_zero() { continue }
             let (d, r) = m[j][0].div_rem_floor(pivot)
@@ -414,12 +414,12 @@ fn smith(m: mut List[List[bigint.Int]], rows: int, cols: int, full: bool) -> (Li
                 let (a, b, g) = zz_gcdex(pivot, m[j][0])
                 let d0 = m[j][0].div_trunc(g)
                 let dj = pivot.div_trunc(g)
-                add_rows(&m, 0, j, a.copy(), b.copy(), d0.copy(), dj.neg())
+                add_rows(&m, 0, j, a, b, d0, dj.neg())
                 if full { add_rows(&s, 0, j, a, b, d0, dj.neg()) }
                 pivot = g
             }
         }
-        pivot = m[0][0].copy()
+        pivot = m[0][0]
         for j in 1..cols {
             if m[0][j].is_zero() { continue }
             let (d, r) = m[0][j].div_rem_floor(pivot)
@@ -430,7 +430,7 @@ fn smith(m: mut List[List[bigint.Int]], rows: int, cols: int, full: bool) -> (Li
                 let (a, b, g) = zz_gcdex(pivot, m[0][j])
                 let d0 = m[0][j].div_trunc(g)
                 let dj = pivot.div_trunc(g)
-                add_columns(&m, 0, j, a.copy(), b.copy(), d0.copy(), dj.neg())
+                add_columns(&m, 0, j, a, b, d0, dj.neg())
                 if full { add_columns(&t, 0, j, a, b, d0, dj.neg()) }
                 pivot = g
             }
@@ -447,7 +447,7 @@ fn smith(m: mut List[List[bigint.Int]], rows: int, cols: int, full: bool) -> (Li
         let mut lower = [List[bigint.Int]][]
         for i in 1..rows {
             let mut r = [bigint.Int][]
-            for j in 1..cols { r.push(m[i][j].copy()) }
+            for j in 1..cols { r.push(m[i][j]) }
             lower.push(r)
         }
         let (iv, ss, ts) = smith(&lower, rows - 1, cols - 1, full)
@@ -455,7 +455,7 @@ fn smith(m: mut List[List[bigint.Int]], rows: int, cols: int, full: bool) -> (Li
         if full {
             // s = [[1, 0], [0, ss]] · s and t = t · [[1, 0], [0, ts]].
             let mut ns = [List[bigint.Int]][]
-            ns.push(s[0].copy())
+            ns.push(s[0])
             for i in 0..rows - 1 {
                 let mut r = [bigint.Int][]
                 for k in 0..rows {
@@ -469,7 +469,7 @@ fn smith(m: mut List[List[bigint.Int]], rows: int, cols: int, full: bool) -> (Li
             let mut nt = [List[bigint.Int]][]
             for i in 0..cols {
                 let mut r = [bigint.Int][]
-                r.push(t[i][0].copy())
+                r.push(t[i][0])
                 for k in 0..cols - 1 {
                     let mut acc = bigint.zero()
                     for l in 0..cols - 1 { acc = acc.add(t[i][l + 1].mul(ts[l][k])) }
@@ -482,12 +482,12 @@ fn smith(m: mut List[List[bigint.Int]], rows: int, cols: int, full: bool) -> (Li
     }
     let mut result = [bigint.Int][]
     if !m[0][0].is_zero() {
-        result.push(m[0][0].copy())
-        for v in invs { result.push(v.copy()) }
+        result.push(m[0][0])
+        for v in invs { result.push(v) }
         // One pass that makes each factor divide the next, as SymPy's.
         for i in 0..result.len() - 1 {
-            let a = result[i].copy()
-            let b = result[i + 1].copy()
+            let a = result[i]
+            let b = result[i + 1]
             if !b.is_zero() && !b.mod_floor(a).is_zero() {
                 let (x, y, d) = zz_gcdex(a, b)
                 let alpha = a.div_floor(d)
@@ -518,8 +518,8 @@ fn smith(m: mut List[List[bigint.Int]], rows: int, cols: int, full: bool) -> (Li
                 }
             }
         }
-        for v in invs { result.push(v.copy()) }
-        result.push(m[0][0].copy())
+        for v in invs { result.push(v) }
+        result.push(m[0][0])
     }
     return (result, s, t)
 }
@@ -596,7 +596,7 @@ pub fn lll_with_transform(a: Matrix[bigint.Int], delta: rational.Rational) -> (M
     let mut k: int = 1
     while k < m {
         if mu[k][k - 1].abs().compare(half) > 0 { lll_reduce(&y, &mu, &tr, k, k - 1, half) }
-        let lhs = gstar[k].copy()
+        let lhs = gstar[k]
         let rhs = (delta - mu[k][k - 1] * mu[k][k - 1]) * gstar[k - 1]
         if lhs.compare(rhs) >= 0 {
             let mut l = k - 1
@@ -606,7 +606,7 @@ pub fn lll_with_transform(a: Matrix[bigint.Int], delta: rational.Rational) -> (M
             }
             k += 1
         } else {
-            let nu = mu[k][k - 1].copy()
+            let nu = mu[k][k - 1]
             let alpha = gstar[k] + nu * nu * gstar[k - 1]
             if alpha.is_zero() { return None }
             let beta = gstar[k - 1] / alpha
@@ -616,12 +616,12 @@ pub fn lll_with_transform(a: Matrix[bigint.Int], delta: rational.Rational) -> (M
             y.swap(k, k - 1)
             tr.swap(k, k - 1)
             for z in 0..k - 1 {
-                let t = mu[k][z].copy()
-                mu[k][z] = mu[k - 1][z].copy()
+                let t = mu[k][z]
+                mu[k][z] = mu[k - 1][z]
                 mu[k - 1][z] = t
             }
             for i in k + 1..m {
-                let xi = mu[i][k].copy()
+                let xi = mu[i][k]
                 mu[i][k] = mu[i][k - 1] - nu * xi
                 mu[i][k - 1] = mu[k][k - 1] * mu[i][k] + xi
             }

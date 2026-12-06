@@ -35,7 +35,7 @@ fn num(x: f64) -> string {
     let t = trimmed(fixed(x, 2))
     // fixed writes U+2212 for a label; a coordinate takes ASCII.
     if strings.starts_with(t, "\u{2212}") { return f"-{t[3..t.len()]}" }
-    return t.copy()
+    return t
 }
 
 // s as the text of an XML element or attribute.
@@ -74,7 +74,7 @@ fn (s: mut Span) add(v: f64) {
 
 fn series_name(c: Chart, i: int) -> string {
     let s = c.series[i]
-    if s.label != "" { return s.label.copy() }
+    if s.label != "" { return s.label }
     return f"{s.kind.name()} {i}"
 }
 
@@ -101,7 +101,7 @@ fn make_axis(span: Span, log: bool, limits: (f64, f64)?) -> Axis {
                 let t = log_ticks(lo, hi)
                 let mut kept = [f64][]
                 for v in t.values { if v >= lo * (1.0 - 1e-9) && v <= hi * (1.0 + 1e-9) { kept.push(v) } }
-                let labels = log_labels(Ticks{ values: kept.copy(), step: 0.0 })
+                let labels = log_labels(Ticks{ values: kept, step: 0.0 })
                 return Axis{ lo: lo, hi: hi, log: true, ticks: kept, labels: labels }
             }
             let t = linear_ticks(lo, hi, 6, true)
@@ -130,7 +130,7 @@ fn make_axis(span: Span, log: bool, limits: (f64, f64)?) -> Axis {
 // The chart's SVG, or why it cannot be drawn.
 fn render(c: Chart) -> string! {
     match c.err {
-        Some(e) => return Err(e.copy())
+        Some(e) => return Err(e)
         None    => { }
     }
     let n = c.series.len()

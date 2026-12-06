@@ -206,7 +206,7 @@ fn area2(c: List[Pt]) -> f64 {
     return -a
 }
 
-fn oriented(c: own List[Pt]) -> List[Pt] {
+fn oriented(c: List[Pt]) -> List[Pt] {
     if area2(c) >= 0.0 { return c }
     let mut r = [Pt][]
     let mut i = c.len()

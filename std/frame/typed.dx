@@ -13,7 +13,7 @@ pub fn from_rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | strin
         let name = f.tag("frame") or f.name
         if name != "-" {
             for c in cols {
-                if c.name == name { return Err(Duplicate(name: name.copy())) }
+                if c.name == name { return Err(Duplicate(name: name)) }
             }
             let mut b = builder()
             let mut decs = [Option[decimal.Decimal]][]
@@ -77,7 +77,7 @@ fn fill_decimals(b: mut Builder, decs: []Option[decimal.Decimal], name: string) 
     for i in 0..decs.len() {
         match decs[i] {
             Some(x) => {
-                let q = x.quantize(scale, decimal.Rounding.HalfEven) or return Err(Overflow(column: name.copy(), row: i))
+                let q = x.quantize(scale, decimal.Rounding.HalfEven) or return Err(Overflow(column: name, row: i))
                 b.coeff(q.coefficient(), true)
             }
             None    => b.coeff(0, false)
@@ -90,9 +90,9 @@ fn fill_decimals(b: mut Builder, decs: []Option[decimal.Decimal], name: string) 
 fn nanos_of(d: time.Date, name: string, row: int) -> i64! {
     let s = d.unix()
     // i64 nanoseconds reach from 1677-09-21T00:12:43Z to 2262-04-11T23:47:16Z.
-    if s < -9223372036 || s > 9223372035 { return Err(Overflow(column: name.copy(), row: row)) }
+    if s < -9223372036 || s > 9223372035 { return Err(Overflow(column: name, row: row)) }
     let n = s * 1000000000
-    if (n > 0 && d.nanos > 9223372036854775807 - n) || (n < 0 && d.nanos < -9223372036854775807 - 1 - n) { return Err(Overflow(column: name.copy(), row: row)) }
+    if (n > 0 && d.nanos > 9223372036854775807 - n) || (n < 0 && d.nanos < -9223372036854775807 - 1 - n) { return Err(Overflow(column: name, row: row)) }
     return Ok((n + d.nanos) as i64)
 }
 
@@ -104,7 +104,7 @@ pub fn schema[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string |
     for f in fields[T] {
         let name = f.tag("frame") or f.name
         if name != "-" {
-            out.push(Field{ name: name.copy(), kind: match type f.type {
+            out.push(Field{ name: name, kind: match type f.type {
                 int | i64 | i32 | i16 | i8 | int? | i64? | i32? | i16? | i8? => Type.I64
                 f64 | f32 | f64? | f32?            => Type.F64
                 bool | bool?                       => Type.Bool
@@ -153,7 +153,7 @@ pub fn (fr: Frame) rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool 
             time.Date?       => (Type.Time, true, "time.Date")
         }
         let field = f"field {f.name}"
-        let shown = if opt { f"Option[{label}]" } else { label.copy() }
+        let shown = if opt { f"Option[{label}]" } else { label }
         at.push(0)
         if name == "-" {
             if !opt { why.push(f"{field} is tagged \"-\", which leaves out only an Option; declare it Option[{label}]") }
@@ -230,7 +230,7 @@ fn (c: Column) bval(i: int) -> bool => bit(c.buf.bits, c.start + i)
 
 fn (c: Column) sval(i: int) -> string {
     let j = c.start + i
-    return c.buf.text[c.buf.offsets[j] as int..c.buf.offsets[j + 1] as int].copy()
+    return c.buf.text[c.buf.offsets[j] as int..c.buf.offsets[j + 1] as int]
 }
 
 fn (c: Column) dval(i: int) -> decimal.Decimal! {
@@ -240,7 +240,7 @@ fn (c: Column) dval(i: int) -> decimal.Decimal! {
     }
     return match decimal.from_parts(c.buf.coeffs[c.start + i], s) {
         Ok(d)  => Ok(d)
-        Err(_) => Err(Overflow(column: c.name.copy(), row: i))
+        Err(_) => Err(Overflow(column: c.name, row: i))
     }
 }
 
@@ -248,18 +248,18 @@ fn (c: Column) tval(i: int) -> time.Date => time.from_unix_nanos(c.buf.ints[c.st
 
 fn narrow32(c: Column, i: int) -> i32! {
     let x = c.ival(i)
-    if x < -2147483648 || x > 2147483647 { return Err(Overflow(column: c.name.copy(), row: i)) }
+    if x < -2147483648 || x > 2147483647 { return Err(Overflow(column: c.name, row: i)) }
     return Ok(x as i32)
 }
 
 fn narrow16(c: Column, i: int) -> i16! {
     let x = c.ival(i)
-    if x < -32768 || x > 32767 { return Err(Overflow(column: c.name.copy(), row: i)) }
+    if x < -32768 || x > 32767 { return Err(Overflow(column: c.name, row: i)) }
     return Ok(x as i16)
 }
 
 fn narrow8(c: Column, i: int) -> i8! {
     let x = c.ival(i)
-    if x < -128 || x > 127 { return Err(Overflow(column: c.name.copy(), row: i)) }
+    if x < -128 || x > 127 { return Err(Overflow(column: c.name, row: i)) }
     return Ok(x as i8)
 }
