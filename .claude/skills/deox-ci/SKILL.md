@@ -1,6 +1,6 @@
 ---
 name: deox-ci
-description: The deox CI optimizer. Watch the CI runs, find waste (jobs a change cannot affect, queue time, flakes, uneven shards, cold caches), and ship small, evidenced PRs that cut it without losing coverage at merge. Start it with `/loop /deox-ci leader=<id>`.
+description: The deox CI optimizer. Watch the CI runs, find waste (jobs a change cannot affect, queue time, flakes, uneven shards, cold caches), and ship small, evidenced PRs that cut it without losing coverage at merge. Start it with `/loop /deox-ci leader=<name>`.
 disable-model-invocation: true
 ---
 
@@ -12,7 +12,7 @@ language suites. A change to the checker does not build Android. A
 flake is fixed, not rerun forever.
 
 First read `.claude/skills/deox-lead/PROTOCOL.md`, and write your
-session id to `$AGENTS/ci`. These files are yours, and no worker edits
+session name to `$AGENTS/ci`. These files are yours, and no worker edits
 them: `.github/workflows/*`, `.github/actions/*`, `scripts/ci-*.sh` and
 the `ci-job` part of `scripts/test.sh`. You keep one CI PR in flight at
 a time, since they all touch `ci.yml`, and you carry it to its merge

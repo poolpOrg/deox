@@ -20,7 +20,8 @@ of turn this is.
 Only a turn the user started can start sessions. Later ticks of the
 loop can only propose them. So do all the starting now:
 
-1. Write your session id to `$AGENTS/leader`.
+1. Write your session name, as `ListAgents` shows it to others, to
+   `$AGENTS/leader`.
 2. **Take stock.** Read what already exists before adding anything:
    - `gh pr list --state open --json number,title,headRefName,isDraft,author,mergeStateStatus`
    - `git worktree list`
@@ -36,14 +37,14 @@ loop can only propose them. So do all the starting now:
 4. **Start the CI optimizer**, unless `$AGENTS/ci` names a session that
    is still running. Use `mcp__ccd_session__start_session` with
    `initiation: "user_asked"`, `context: "fresh"`, `use_worktree: true`,
-   and the prompt `/deox-ci` followed by `leader=<your id>`.
+   and the prompt `/deox-ci` followed by `leader=<your name>`.
 5. **Adopt, then start the workers.** Sessions listed in
    `$AGENTS/workers` that are still alive are workers already: send
    each one the line `Read .claude/skills/deox-worker/SKILL.md and
-   PROTOCOL.md; you are a deox worker; leader=<your id>`, with its
+   PROTOCOL.md; you are a deox worker; leader=<your name>`, with its
    claims. Start new ones only up to `workers=N` (default 3) counting
    these. Each one gets the same
-   `start_session` options, the prompt `/deox-worker leader=<your id>`,
+   `start_session` options, the prompt `/deox-worker leader=<your name>`,
    and a short `name` (`w1`, `w2`, ...).
 
 Load `start_session` with `ToolSearch` first if it is deferred. More

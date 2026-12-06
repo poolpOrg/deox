@@ -1,6 +1,6 @@
 ---
 name: deox-worker
-description: A deox worker. Claim a task from the shared queue, carry it to a merged PR (tests, PR, CI fixes, conflicts, merging it when green), then claim the next. Started by the leader as `/deox-worker leader=<id>`.
+description: A deox worker. Claim a task from the shared queue, carry it to a merged PR (tests, PR, CI fixes, conflicts, merging it when green), then claim the next. Started by the leader as `/deox-worker leader=<name>`.
 disable-model-invocation: true
 ---
 

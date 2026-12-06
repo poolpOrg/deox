@@ -16,8 +16,8 @@ mkdir -p "$AGENTS/claims"
 
 | Path | Owner | What |
 | --- | --- | --- |
-| `$AGENTS/leader` | leader | the leader's session id (`local_...`), one line |
-| `$AGENTS/ci` | CI optimizer | the CI optimizer's session id |
+| `$AGENTS/leader` | leader | the leader's session name, as `ListAgents` prints it |
+| `$AGENTS/ci` | CI optimizer | the CI optimizer's session name |
 | `$AGENTS/queue.md` | leader | the tasks waiting to be taken, in order |
 | `$AGENTS/claims/<slug>/` | the worker that made it | one task taken: see below |
 | `$AGENTS/ci-notes.md` | anyone appends, the CI optimizer reads | CI waste and flakes seen in passing |
@@ -26,7 +26,7 @@ mkdir -p "$AGENTS/claims"
 | `$AGENTS/sweep` | leader | the one to three areas the team is finishing now, and why |
 | `$AGENTS/gaps.md` | leader | each persona's "not yet a fit if", and the issue tracking it |
 | `$AGENTS/surveys.md` | leader | each area and the date it was last surveyed |
-| `$AGENTS/workers` | leader | one line per worker session: id, name, its usual areas |
+| `$AGENTS/workers` | leader | one line per worker session: its name, its usual areas |
 | `$AGENTS/scope.md` | leader | what the user put out of scope, and the design answers they gave, in their words |
 
 ### The queue
@@ -62,7 +62,7 @@ current:
 
 | File | Content |
 | --- | --- |
-| `owner` | the worker's session id |
+| `owner` | the worker's session name |
 | `line` | the queue line, as it was |
 | `branch` | `poolpOrg/<slug>` |
 | `worktree` | the absolute path of the task's worktree |
@@ -75,9 +75,10 @@ the claim directory together.
 
 ## Messages between sessions
 
-Sessions message each other with `SendMessage`, addressed to the
-`local_...` id read from `$AGENTS/leader`, `$AGENTS/ci` or a claim's
-`owner`. A message is one line that starts with a verb:
+Sessions message each other with `SendMessage`. The name in
+`$AGENTS/leader`, `$AGENTS/ci` or a claim's `owner` says who; check it
+against `ListAgents` and send to the name as it lists it, never to an
+id read from a file. A message is one line that starts with a verb:
 
 | From | Message | Meaning |
 | --- | --- | --- |
