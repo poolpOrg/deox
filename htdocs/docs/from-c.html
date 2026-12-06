@@ -65,7 +65,7 @@ suite compiles.</p>
 <tr><td>returning <code>-1</code> or an index</td><td><code>fn find(xs: []int, want: int) -&gt; Option[int]</code></td></tr>
 <tr><td><code>struct point { int32_t x, y; };</code></td><td><code>struct Point {</code></td></tr>
 <tr><td><code>struct point p = { .x = 1, .y = 2 };</code></td><td><code>let mut p = Point{ x: 1, y: 2 }</code></td></tr>
-<tr><td><code>struct point q = p;</code></td><td><code>let q = p.copy()</code></td></tr>
+<tr><td><code>struct point q = p;</code></td><td><code>let q = p</code></td></tr>
 <tr><td><code>enum op { HALT, ADD, JUMP };</code></td><td><code>enum Op {</code></td></tr>
 <tr><td><code>(uint8_t)JUMP</code></td><td><code>Op.Jump as u8</code></td></tr>
 <tr><td><code>(enum op)code</code>, unchecked</td><td><code>Op.from_ordinal(code) or Halt</code></td></tr>

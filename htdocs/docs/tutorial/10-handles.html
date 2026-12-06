@@ -85,7 +85,7 @@ fn path(f: ref mut Folder) -&gt; string {
     }
     return match up {
         Some(p) =&gt; f"{path(p)}/{f.name}"
-        None    =&gt; f.name.copy()
+        None    =&gt; f.name
     }
 }
 
@@ -123,8 +123,9 @@ cycles, but a weak back-pointer says what you mean and costs nothing.</p>
 object can both do this, so the exclusivity the compiler proves for
 plain values is checked while the program runs: changing an object
 through one handle while a borrow taken through another is still alive
-panics. Keep borrows through handles short, or copy what you read
-(<code>h.name.copy()</code>).</p>
+panics. A <code>let</code> of a value read through a handle is a copy from the
+start (<code>let name = h.name</code>) and is never in the way; the bindings of a
+<code>match</code> and a <code>for</code> loop through a handle are borrows, to keep short.</p>
 <h2 id="when-to-reach-for-one"><a href="#when-to-reach-for-one">When to reach for one</a></h2>
 <p>Start without. A struct that owns its fields, passed by borrow or
 <code>mut</code>, needs no handle and has no count to maintain.</p>

@@ -49,7 +49,7 @@ fn main() {
 
     // A List grows.
     let mut names = [string][]
-    for n in ["grace", "ada", "edsger"] { names.push(n.copy()) }
+    for n in ["grace", "ada", "edsger"] { names.push(n) }
     names.sort(fn(a, b) { return a &lt; b })
     println(strings.join(names, ", "))
     let lengths = names.map(fn(n) =&gt; n.len())
@@ -120,9 +120,9 @@ prelude too; <code>deox doc prelude</code> lists them.</p>
 is the long form and <code>fn(n) =&gt; n.len()</code> the short one, for a body that
 is one expression. Parameter types are inferred from what the closure
 is passed to.</p>
-<p>The loop <code>for n in [...] { names.push(n.copy()) }</code> copies each string
-because <code>push</code> takes its argument by <code>own</code> and <code>n</code> is a borrow. The
-compiler says so if you forget.</p>
+<p>The loop <code>for n in [...] { names.push(n) }</code> gives the list a copy of
+each string: <code>push</code> keeps its argument, and a value is copied where it
+is taken. Nobody writes the copy, and for a string it costs a count.</p>
 <h2 id="taking-out-and-putting-back"><a href="#taking-out-and-putting-back">Taking out and putting back</a></h2>
 <pre class="code" data-lang="dx">struct Worker {
     name: string

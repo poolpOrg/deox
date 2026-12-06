@@ -77,7 +77,7 @@ suite compiles.</p>
 <tr><td><code>int(b)</code></td><td><code>b as int</code></td></tr>
 <tr><td><code>func(x int) int { return x * 2 }</code></td><td><code>fn(x) =&gt; x * 2</code></td></tr>
 <tr><td><code>ch := make(chan int, 1)</code></td><td><code>let ch = chan int(1)</code></td></tr>
-<tr><td><code>go worker(ch)</code></td><td><code>g.start(fn() { worker(tx) })</code>, with <code>let g = task.group()</code> and <code>let tx = ch.copy()</code></td></tr>
+<tr><td><code>go worker(ch)</code></td><td><code>g.start(fn() { worker(tx) })</code>, with <code>let g = task.group()</code> and <code>let tx = ch</code></td></tr>
 <tr><td><code>v, ok := &lt;-ch</code></td><td><code>let got = &lt;-ch or 0</code></td></tr>
 <tr><td><code>case n := &lt;-ch:</code></td><td><code>n = &lt;-ch =&gt;</code></td></tr>
 <tr><td><code>defer fmt.Println("done")</code></td><td><code>onexit println("done")</code></td></tr>
@@ -87,14 +87,16 @@ suite compiles.</p>
 test DIR</code>; <code>deox.mod</code> and <code>deox.sum</code> play the parts of <code>go.mod</code> and
 <code>go.sum</code>, with the dependency's URL written in full.</p>
 <h2 id="three-things-that-will-surprise-you"><a href="#three-things-that-will-surprise-you">Three things that will surprise you</a></h2>
-<p><strong>There is no garbage collector, and values move.</strong> <code>b := a</code> on a slice
-gives Go two names for one array. Here <code>let b = a</code> moves the value: <code>a</code>
-is gone, and the compiler says so if you use it. Parameters borrow by
-default, so most calls look the same as in Go; a function that changes
-its argument says <code>mut</code> and the call says <code>&amp;x</code>; a function that keeps
-its argument says <code>own</code>. A copy is always written, <code>x.copy()</code>. When
-something really has several owners, there are counted handles, <code>ref</code>
-and <code>ref mut</code>. <a href="tutorial/07-ownership.html">Chapter 7</a> is the compiler's
+<p><strong>There is no garbage collector, and assignment copies.</strong> <code>b := a</code> on a
+slice gives Go two names for one array. Here <code>let b = a</code> gives <code>b</code> a
+value of its own: a string, a list or a map is copied where it is
+taken, the copy costs a count, and the buffer is duplicated only when
+one of the two is changed. Parameters borrow by default, so most calls
+look the same as in Go; a function that changes its argument says
+<code>mut</code> and the call says <code>&amp;x</code>. A resource, a type with a destructor
+such as a file, has one owner and moves; a function that takes one
+says <code>own</code>. When something really has several owners, there are
+counted handles, <code>ref</code> and <code>ref mut</code>. <a href="tutorial/07-ownership.html">Chapter 7</a> is the compiler's
 side of this.</p>
 <p><strong>There is no nil.</strong> A value that may be
 absent is an <code>Option</code>, a call that may fail returns a <code>Result</code>, and the

@@ -53,7 +53,7 @@ fn (e: ParseError) message() -&gt; string {
 fn parse(text: string) -&gt; Result[int, ParseError] {
     let t = strings.trim_space(text)
     if t.len() == 0 { return Err(Empty) }
-    let n = strings.parse_int(t) or return Err(NotANumber(t.copy()))
+    let n = strings.parse_int(t) or return Err(NotANumber(t))
     return Ok(n)
 }
 

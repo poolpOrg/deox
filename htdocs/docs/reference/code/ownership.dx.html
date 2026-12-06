@@ -39,9 +39,15 @@
     next: Option[ref mut Node]
 }
 
+struct File {
+    name: string
+}
+
+fn (f: own File) drop() =&gt; println(f"closed {f.name}")
+
 fn length(s: string) -&gt; int =&gt; s.len()                // borrows s
 fn append(buf: mut string, s: string) =&gt; buf.push(s)  // lent to change it
-fn consume(s: own string) -&gt; int =&gt; s.len()           // moved in
+fn close(f: own File) -&gt; int =&gt; f.name.len()          // moved in
 fn first(xs: []string) -&gt; borrow string =&gt; xs[0]      // a borrow out of xs
 
 fn main() {
@@ -50,9 +56,10 @@ fn main() {
     append(&amp;buf, s)  // &amp; marks the mutable borrow at the call
     println(f"{length(s)} {buf.len()}")
 
-    let kept = s.copy()  // the one explicit copy
-    let n = consume(s)   // s is moved: using it now is an error
-    println(f"{n} {kept}")
+    let kept = s  // a value: kept is a copy, and s stays
+    let f = File{ name: s }
+    let n = close(f)  // f is moved: using it now is an error
+    println(f"{n} {kept} {s}")
 
     let names = ["ada", "grace"]
     println(first(names[..]))

@@ -70,7 +70,7 @@ fn path(f: ref mut Folder) -&gt; string {
     }
     return match up {
         Some(p) =&gt; f"{path(p)}/{f.name}"
-        None    =&gt; f.name.copy()
+        None    =&gt; f.name
     }
 }
 

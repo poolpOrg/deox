@@ -85,7 +85,7 @@ fn length(s: string) -&gt; int =&gt; s.len()
 
 fn append(buf: mut string, s: string) =&gt; buf.push(s)
 
-fn consume(s: own string) -&gt; int =&gt; s.len()
+fn consume(s: string) -&gt; int =&gt; s.len()
 
 fn first(xs: []string) -&gt; borrow string =&gt; xs[0]
 
@@ -97,9 +97,9 @@ fn total[T: Area](xs: []T) -&gt; f64 {
 
 fn largest[T: ordered + copyable](xs: []T) -&gt; Option[T] {
     if xs.len() == 0 { return None }
-    let mut m = xs[0].copy()
+    let mut m = xs[0]
     for x in xs {
-        if x &gt; m { m = x.copy() }
+        if x &gt; m { m = x }
     }
     return Some(m)
 }
@@ -130,8 +130,8 @@ fn main() {
     let mut count = 0
     let ratio: f64 = 0.5
 
-    let s = "hello".copy()
-    let t = s.copy()
+    let s = "hello"
+    let t = s
     let mut buf = ""
     append(&amp;buf, s)
     println(f"{length(t)} {consume(s)} {buf.len()}")

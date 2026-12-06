@@ -282,20 +282,23 @@ Division by zero, an index out of range and a failed <code>as</code> panic too.
 <code>T.max</code>, <code>T.min</code> are constants. SPEC §4.</p>
 <p>There is no garbage collector and no lifetime annotation:</p>
 <ul>
-<li><strong>A value has one owner.</strong> <code>let b = a</code> and passing <code>a</code> to an <code>own</code>
-parameter move it, and <code>a</code> cannot be used afterwards. <code>x.copy()</code> is
-the one explicit copy. Numbers, bools and other plain values copy
-by themselves.</li>
+<li><strong>A value is copied where it is taken.</strong> A number, a string, a list,
+a map, a struct of them: <code>let b = a</code>, an argument that is kept, a
+field, a return each copy it, which costs a count and not the
+bytes, and <code>a</code> stays.</li>
+<li><strong>A resource has one owner.</strong> A type with a destructor moves:
+<code>let b = a</code> or an <code>own</code> parameter takes it, and <code>a</code> cannot be used
+afterwards.</li>
 <li><strong>A parameter borrows by default.</strong> <code>mut</code> lends it to be changed and
-the call says <code>&amp;x</code>; <code>own</code> moves it in. A receiver takes the same
-modes.</li>
+the call says <code>&amp;x</code>; <code>own</code> takes a resource. A receiver takes the
+same modes.</li>
 <li><strong>A borrow cannot escape.</strong> It lasts to the end of its block. A struct,
 a list or a channel cannot hold one, so a struct owns its strings
 (a substring shares the buffer, so this is cheap). A function returns
 a borrow only when it says so, <code>-&gt; borrow T</code>.</li>
-<li>**Bindings of <code>match</code>, <code>if let</code> and <code>for</code> borrow.** To keep one, call
-<code>.copy()</code>; <code>match own x</code> moves the payloads out instead, and
-<code>match mut x</code> changes them in place.</li>
+<li>**Bindings of <code>match</code>, <code>if let</code> and <code>for</code> borrow.** A <code>let</code> of one
+that is a value keeps a copy; <code>match own x</code> moves the payloads out
+instead, and <code>match mut x</code> changes them in place.</li>
 <li><strong>A field is not moved out of its struct.</strong> Exchange it:
 <code>opt.take()</code>, <code>opt.replace(v)</code>, <code>replace(&amp;s.f, new)</code>, <code>swap(&amp;a, &amp;b)</code>.</li>
 <li><strong>Shared ownership</strong> is a handle: <code>ref x</code> makes a <code>ref T</code>, <code>ref mut x</code>
@@ -310,9 +313,15 @@ ends, in reverse order.</li>
     next: Option[ref mut Node]
 }
 
+struct File {
+    name: string
+}
+
+fn (f: own File) drop() =&gt; println(f"closed {f.name}")
+
 fn length(s: string) -&gt; int =&gt; s.len()                // borrows s
 fn append(buf: mut string, s: string) =&gt; buf.push(s)  // lent to change it
-fn consume(s: own string) -&gt; int =&gt; s.len()           // moved in
+fn close(f: own File) -&gt; int =&gt; f.name.len()          // moved in
 fn first(xs: []string) -&gt; borrow string =&gt; xs[0]      // a borrow out of xs
 
 fn main() {
@@ -321,9 +330,10 @@ fn main() {
     append(&amp;buf, s)  // &amp; marks the mutable borrow at the call
     println(f"{length(s)} {buf.len()}")
 
-    let kept = s.copy()  // the one explicit copy
-    let n = consume(s)   // s is moved: using it now is an error
-    println(f"{n} {kept}")
+    let kept = s  // a value: kept is a copy, and s stays
+    let f = File{ name: s }
+    let n = close(f)  // f is moved: using it now is an error
+    println(f"{n} {kept} {s}")
 
     let names = ["ada", "grace"]
     println(first(names[..]))
@@ -339,7 +349,8 @@ fn main() {
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../playground.html?example=docs/reference/code/ownership.dx">Run in the playground</a></p>
 <pre class="code">5 5
-5 hello
+closed hello
+5 hello hello
 ada
 2
 job true</pre>
@@ -430,7 +441,7 @@ fn (e: ParseError) message() -&gt; string {
 fn parse(text: string) -&gt; Result[int, ParseError] {
     let t = strings.trim_space(text)
     if t.len() == 0 { return Err(Empty) }
-    let n = strings.parse_int(t) or return Err(NotANumber(t.copy()))
+    let n = strings.parse_int(t) or return Err(NotANumber(t))
     return Ok(n)
 }
 
@@ -497,9 +508,7 @@ fn main() -&gt; Result[(), Error] {
     let results = chan int(10)
     let g = task.group()  // its tasks end when g is dropped
     for _ in 0..3 {
-        let jobs = jobs.copy()
-        let results = results.copy()
-        g.start(fn() {  // captures by move
+        g.start(fn() {  // each task captures an end of its own
             while let Some(j) = &lt;-jobs { results &lt;- j * 10 }
         })
     }
@@ -532,7 +541,7 @@ timeout
 there is no <code>async</code> or <code>await</code>. Only <code>shareable</code> values may cross.</li>
 <li><code>chan T(n)</code> is buffered, <code>chan T()</code> not. <code>ch &lt;- v</code> sends,
 <code>&lt;-ch</code> receives an <code>Option</code> that is <code>None</code> once the channel is closed
-and drained, <code>close(ch)</code> closes, and <code>ch.copy()</code> is another end.</li>
+and drained, <code>close(ch)</code> closes, and <code>let tx = ch</code> is another end.</li>
 <li><code>select</code> waits on several arms; a <code>_ =&gt;</code> arm makes it not wait.</li>
 <li>A task scope joins its children at the brace:
 <code>s.start(fn() { ... })</code> returns a handle whose <code>take()</code> is the

@@ -122,7 +122,7 @@ fn main() -&gt; Result[(), Error] {
 
     let mut p = Point{ x: 1, y: 2 }
     p.x += 1
-    let q = p.copy()
+    let q = p
     let code = Op.Jump as u8
     let op = Op.from_ordinal(code) or Halt
 

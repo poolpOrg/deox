@@ -68,7 +68,7 @@ the test suite compiles.</p>
 <tr><td><code>seen = set()</code></td><td><code>let mut seen = [string]{}</code></td></tr>
 <tr><td><code>for i in range(5):</code></td><td><code>for i in 0..5 {</code></td></tr>
 <tr><td><code>for v in xs:</code></td><td><code>for v in xs {</code></td></tr>
-<tr><td><code>for i, v in enumerate(xs):</code></td><td><code>for (i, v) in enumerate(xs.copy().into_iter()) {</code></td></tr>
+<tr><td><code>for i, v in enumerate(xs):</code></td><td><code>for (i, v) in enumerate(xs.into_iter()) {</code></td></tr>
 <tr><td><code>while total &gt; 100:</code></td><td><code>while total &gt; 100 {</code></td></tr>
 <tr><td><code>num, word = pair</code></td><td><code>let (num, word) = pair</code></td></tr>
 <tr><td><code>"several" if n &gt; 1 else "one"</code></td><td><code>if n &gt; 1 { "several" } else { "one" }</code></td></tr>
@@ -78,7 +78,7 @@ the test suite compiles.</p>
 <tr><td>a method that changes <code>self</code></td><td><code>fn (u: mut User) birthday()</code></td></tr>
 <tr><td><code>u = User(name="ada", age=36)</code></td><td><code>let mut u = User{ name: "ada", age: 36 }</code></td></tr>
 <tr><td><code>class Colour(Enum):</code></td><td><code>enum Colour {</code></td></tr>
-<tr><td><code>raise LookupError(name)</code></td><td><code>return Err(NoSuchUser(name: name.copy()))</code></td></tr>
+<tr><td><code>raise LookupError(name)</code></td><td><code>return Err(NoSuchUser(name: name))</code></td></tr>
 <tr><td><code>found = lookup(users, "ada")</code> (may raise)</td><td><code>let found = lookup(users, "ada")?</code></td></tr>
 <tr><td><code>try: ... except LookupError as e:</code></td><td><code>match lookup(users, "bob") {</code> with <code>Err(e)    =&gt; println(e.message())</code></td></tr>
 <tr><td><code>f"{name} is {age}, pi is {pi:.2f}"</code></td><td><code>f"{name} is {found.age}, pi is {pi:.2f}"</code></td></tr>
@@ -97,12 +97,12 @@ the test suite compiles.</p>
 </tbody>
 </table>
 <h2 id="three-things-that-will-surprise-you"><a href="#three-things-that-will-surprise-you">Three things that will surprise you</a></h2>
-<p><strong>Assignment moves; it does not alias.</strong> In Python <code>b = a</code> gives one
-list two names, and a change through <code>b</code> shows through <code>a</code>. Here a
-value has one owner. <code>let b = a</code> moves the list to <code>b</code>, and using <code>a</code>
-afterwards is a compile error that tells you to write <code>a.copy()</code> if you
-want two lists. Passing a value to a function lends it for the call and
-you keep it, unless the function's parameter says <code>own</code>. Nothing is
+<p><strong>Assignment copies; it does not alias.</strong> In Python <code>b = a</code> gives one
+list two names, and a change through <code>b</code> shows through <code>a</code>. Here
+<code>let b = a</code> gives <code>b</code> a list of its own, and changing one never shows
+through the other. The copy costs a count: the elements are duplicated
+only when one of the two lists is changed. Passing a value to a
+function lends it for the call and you keep it. Nothing is
 freed late and nothing is collected: a value is released when its owner
 goes out of scope. <a href="tutorial/07-ownership.html">Chapter 7</a> walks through
 the compiler's messages.</p>

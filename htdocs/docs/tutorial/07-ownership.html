@@ -242,13 +242,16 @@ fn main() {
     sent: int
 }
 
+// A destructor makes Conn a resource: it is closed once, by its owner.
+fn (c: own Conn) drop() =&gt; println(f"closed {c.name}")
+
 // Borrow, the default: the function reads and the caller keeps the value.
 fn label(c: Conn) -&gt; string =&gt; f"{c.name} ({c.sent} sent)"
 
 // mut: the function changes the caller's value. The call says so with &amp;.
 fn send(c: mut Conn, msg: string) =&gt; c.sent += msg.len() as int
 
-// own: the function takes the value. The caller cannot use it afterwards.
+// own: the function takes the resource. The caller cannot use it afterwards.
 fn finish(c: own Conn) =&gt; println(f"closing {c.name}")
 
 // A result that is a borrow says so; it borrows from the one parameter.
@@ -265,41 +268,46 @@ fn main() {
     send(&amp;c, "hello")
     println(label(c))
 
-    let spare = c.copy()   // an explicit copy: two values now
-    finish(c)              // c is gone
-    println(label(spare))  // spare is not
+    let name = c.name  // a string is a value: name is a copy of its own
+    finish(c)          // c is gone, and closed
+    println(name)      // name is not
 
     let mut words = [string][]
     words.push("borrow")
     words.push("own")
-    {
-        let w = longest(words)  // a borrow of words, until the block ends
-        println(w)
-    }
-    let kept = longest(words).copy()  // an owned string
-    words.push("mut")                 // fine: nothing borrows words any more
+    let kept = longest(words)  // reads words where it lies
+    println(kept)
+    words.push("mut")  // fine: kept is a value, and keeps its own copy
     println(f"{kept} is still here; {words.len()} words")
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/07_modes.dx">Run in the playground</a></p>
 <pre class="code">db (5 sent)
 closing db
-db (5 sent)
+closed db
+db
 borrow
 borrow is still here; 3 words</pre>
-<p>A function that returns a borrow says <code>-&gt; borrow T</code>. The caller's
-borrow lasts until the end of the block it was made in, which is why
-<code>w</code> sits in a block of its own here: once that block ends, <code>words</code> may
-change again. <code>longest(words).copy()</code> is the other way out.</p>
+<p><code>Conn</code> has a destructor, so it is a resource: <code>finish</code> takes it with
+<code>own</code>, and after the call <code>c</code> is gone. Its name is a string, a value:
+<code>let name = c.name</code> is a copy of its own, and outlives the connection.</p>
+<p>A function that returns a borrow says <code>-&gt; borrow T</code>. What <code>longest</code>
+returns is a string too, so <code>kept</code> reads <code>words</code> where it lies until
+<code>words</code> changes, and keeps a copy of its own from then on. A borrow of
+something that is not a value, a resource or a slice, lasts until the
+end of the block it was made in, and what it borrows from is read-only
+until then.</p>
 <p>The rules in one place:</p>
 <ul>
-<li>A value has one owner. Passing it to an <code>own</code> parameter, assigning it
-to another name, or returning it moves it.</li>
-<li>A parameter borrows by default, changes with <code>mut</code> (and <code>&amp;</code> at the
-call), takes with <code>own</code>.</li>
-<li>A borrow lasts until the end of its block. While it lasts, what it
-borrows from is read-only.</li>
+<li>A value (a number, a string, a list, a map, a struct of them) is
+copied where it is taken: by a <code>let</code>, an argument a function keeps,
+a field, a return. Nobody writes the copy.</li>
+<li>A resource has one owner. Passing it to an <code>own</code> parameter,
+assigning it to another name, or returning it moves it.</li>
+<li>A parameter borrows by default and changes with <code>mut</code> (and <code>&amp;</code> at
+the call). <code>own</code> takes a resource.</li>
+<li>A borrow of a resource or a slice lasts until the end of its block.
+While it lasts, what it borrows from is read-only.</li>
 <li>A struct, a list or a channel holds owned values, never borrows.</li>
-<li><code>.copy()</code> is the only thing that copies, and you always see it.</li>
 </ul>
 <p>When data really has several owners, or points back at its parent, you
 want a handle: <a href="10-handles.html">chapter 10</a>.</p>
