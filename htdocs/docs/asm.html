@@ -34,14 +34,13 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>asm.md</b></nav>
 <main>
 <h1 id="inline-assembly-a-design-sketch"><a href="#inline-assembly-a-design-sketch">Inline assembly: a design sketch</a></h1>
-<p>Status: built for the 64-bit CPUs, <code>linux/386</code> and <code>linux/arm</code>, and
-being built for the other 32-bit ones. Steps 1 to 8 of "How it would
-be built" are done, and their <em>Done</em> paragraphs say what was built and
-how it is tested: the checker takes the 32-bit CPUs' blocks, both
-backends compile <code>386</code>'s and <code>linux/arm</code>'s, and they refuse a
-Cortex-M's <code>arm</code> block and <code>riscv32</code>'s until step 9 compiles them.
-Steps 9 and 10 bring inline assembly to <code>none/arm</code> and <code>none/riscv32</code>
-under both backends, as "Decided for the 32-bit CPUs" says. The open questions at the end are not part of any step. It was
+<p>Status: being built. It is built for the 64-bit CPUs and for the
+32-bit ones, <code>linux/386</code>, <code>linux/arm</code>, the Cortex-Ms and
+<code>none/riscv32</code>, under both backends. Steps 1 to 9 of "How it would be
+built" are done, and their <em>Done</em> paragraphs say what was built and
+how it is tested. Step 10 is left: a firmware block on qemu's
+machines, and the persona page. The open questions at the end are
+not part of any step. It was
 written to find out whether deox can let unsafe code write a few
 instructions in place, with every register it reads and writes named
 and typed, so that the checker knows what the block touches, both
@@ -804,7 +803,8 @@ host's lines under <code>qemu-arm -cpu cortex-m4</code> with both backends;
 and the C of the two <code>dreg</code> blocks was compiled by clang for armv7
 and gave the host's sums under qemu-arm.</p>
 </li>
-<li>**The Cortex-Ms and <code>none/riscv32</code>, both backends.** <code>none/arm</code>
+<li>
+<p>**The Cortex-Ms and <code>none/riscv32</code>, both backends.** <code>none/arm</code>
 takes the <code>arm</code> block of step 8 for each core (decision 2), and the
 float classes the core has: <code>s0</code> to <code>s31</code> for f32 on the M4 and the
 M33, none on the M0+, where a block in the classes refused by step
@@ -818,7 +818,42 @@ built by both backends for each core and for <code>none/riscv32</code>, prints
 what the host prints, under <code>qemu-arm -cpu cortex-m4</code>, <code>cortex-m33</code>
 and <code>cortex-m0</code> and under <code>qemu-riscv32</code>, as <code>TestArmAtomics</code> runs
 atomics.dx; the M0+'s run needs libgcc's division, so it is CI's.
-<code>TestFreestanding</code> gains the program for each <code>none</code> case.</li>
+<code>TestFreestanding</code> gains the program for each <code>none</code> case.</p>
+<p><em>Done.</em> The lowering takes a Cortex-M's <code>arm</code> block as it takes
+<code>linux/arm</code>'s, and a <code>riscv32</code> block as a riscv64 one, with <code>_</code> in
+a word of 32 bits and no float register. Neither backend refuses a
+block any more.</p>
+<p><strong>The test program is not inlineasm.dx</strong>, as the step first said,
+since the checker holds every block of a file to the core it is
+built for:</p>
+<ul>
+<li>its <code>arm</code> blocks for <code>fadd</code> and <code>twice</code> are in <code>dreg</code>, which the
+M4 and the M33 do not have (decision 6), so the file does not
+check for a Cortex-M;</li>
+<li>one <code>arm</code> block serves every core (decision 2), and the M0+'s
+ARMv6-M lacks what step 8's blocks use: <code>clz</code>, <code>umull</code>, <code>it</code>, and
+the instructions that leave the flags alone.</li>
+</ul>
+<p>So cmd/deox/testdata/freestanding/asm.dx holds the program's
+functions without the two float ones, with <code>arm</code> blocks written in
+what ARMv6-M has, which the M4 and the M33 assemble too, and
+<code>riscv32</code> blocks in rv32imc. <code>clz</code> and <code>popcount</code> loop, <code>mul32</code>
+shifts and adds on arm and uses <code>mulhu</code> on rv32, and a carry on rv32
+is <code>sltu</code>'s. asmfpu.dx holds a float in <code>sreg</code> and in named s
+registers, for the M4 and the M33.</p>
+<p>Tested by:</p>
+<ul>
+<li><code>TestFreeAsm</code>, which builds asm.dx under both backends for the
+M4, the M33, the M0+, <code>none/riscv32</code> and the three ESP32 chips,
+runs each under qemu's CPU of it, and holds it to inlineasm.dx's
+lines; and asmfpu.dx on the M4 and the M33. The M0+'s link needs
+the bare-metal libgcc, so its run is CI's.</li>
+<li><code>TestAsm32Compiled</code>, the C and the IR of an <code>arm</code> and a <code>riscv32</code>
+block for each <code>none</code> target, in place of <code>TestAsm32Refused</code>.</li>
+</ul>
+<p><code>TestFreestanding</code> is left as it was: <code>TestFreeAsm</code> covers each
+<code>none</code> case it would have added.</p>
+</li>
 <li><strong>A firmware block, and the persona page.</strong> The Cortex-M and
 RISC-V firmware of docs/microcontrollers.md, step 4, reads a
 register that no store reaches: blink.dx gains a function that
