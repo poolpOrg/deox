@@ -206,7 +206,7 @@ var llBasicDebug = map[string][2]string{
 	"uint": {"64", "DW_ATE_unsigned"}, "u64": {"64", "DW_ATE_unsigned"},
 	"i8": {"8", "DW_ATE_signed_char"}, "i16": {"16", "DW_ATE_signed"}, "i32": {"32", "DW_ATE_signed"}, "i128": {"128", "DW_ATE_signed"},
 	"u8": {"8", "DW_ATE_unsigned_char"}, "u16": {"16", "DW_ATE_unsigned"}, "u32": {"32", "DW_ATE_unsigned"}, "u128": {"128", "DW_ATE_unsigned"},
-	"f32": {"32", "DW_ATE_float"}, "f64": {"64", "DW_ATE_float"},
+	"f32": {"32", "DW_ATE_float"}, "f64": {"64", "DW_ATE_float"}, "float": {"64", "DW_ATE_float"},
 	// A 16-bit float is a struct of its bits in C; to a debugger both
 	// are the 16-bit float DWARF has, which reads a bf16 as an f16
 	// (docs/f16.md, step 4).

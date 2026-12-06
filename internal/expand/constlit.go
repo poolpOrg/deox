@@ -134,7 +134,7 @@ func writeBasic(sb *strings.Builder, b *types.Basic, v *checker.Value) error {
 		sb.WriteString(quote(v.S, '"'))
 	case b.Kind == types.Rune:
 		sb.WriteString(quote(string(rune(v.Bits)), '\''))
-	case b.Kind == types.F32 || b.Kind == types.F64:
+	case b.Kind == types.F32 || b.IsDouble():
 		f := math.Float64frombits(v.Bits)
 		if math.IsNaN(f) || math.IsInf(f, 0) {
 			return fmt.Errorf("%v has no literal; compute it with math.nan() or math.inf() where it is used", f)

@@ -411,7 +411,7 @@ func (l *llGen) scalar(t types.Type) string {
 		return "i128"
 	case types.F32:
 		return "float"
-	case types.F64:
+	case types.F64, types.Float:
 		return "double"
 	}
 	return "i64"
@@ -449,7 +449,7 @@ func intBits(b *types.Basic) int {
 }
 
 func isFloatKind(b *types.Basic) bool {
-	return b != nil && (b.Kind == types.F32 || b.Kind == types.F64 || b.Kind == types.UntypedFloat)
+	return b != nil && (b.Kind == types.F32 || b.IsDouble() || b.Kind == types.UntypedFloat)
 }
 
 type llField struct {

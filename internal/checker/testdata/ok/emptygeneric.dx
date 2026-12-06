@@ -1,0 +1,40 @@
+// An empty literal passed to a generic function takes its type from the
+// result that is wanted, when that result is of the type parameters of
+// the function the call is written in (#865): el's M is br's, so its
+// lists are of br's M. An expression body and the block it stands for
+// check alike. An empty map has no such form: it says its types.
+
+struct Node[M] {
+    tag: string
+    attrs: List[string]
+    kids: List[Node[M]]
+    by_name: Map[string, M]
+}
+
+fn el[M](tag: string, attrs: own List[string], kids: own List[Node[M]], by_name: own Map[string, M]) -> Node[M] {
+    return Node[M]{ tag: tag, attrs: attrs, kids: kids, by_name: by_name }
+}
+
+fn br[M]() -> Node[M] => el("br", [], [], [string, M]{})
+
+// A block, which deox fmt keeps for its two statements.
+fn hr[M]() -> Node[M] {
+    let tag = "hr"
+    return el(tag, [], [], [string, M]{})
+}
+
+fn div[M](kids: own List[Node[M]]) -> Node[M] => el("div", ["class"], kids, [string, M]{})
+
+// A function that calls itself: its own M, bound by the result wanted.
+fn nest[M](depth: int) -> Node[M] {
+    if depth == 0 { return el("leaf", [], [], [string, M]{}) }
+    return div([nest(depth - 1)])
+}
+
+fn main() {
+    let a: Node[int] = br()
+    let b: Node[string] = hr()
+    let c: Node[int] = div([br(), hr()])
+    let d: Node[bool] = nest(2)
+    print(f"{a.tag} {b.tag} {c.kids.len()} {d.kids[0].kids[0].tag} {a.by_name.len()}")
+}

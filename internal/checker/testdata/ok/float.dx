@@ -1,0 +1,73 @@
+// float is the default float (#608 step 5d): 64 bits as f64 is, and a
+// type of its own, as int is beside i64. Each line prints what the
+// same line prints with f64 written for float.
+
+unit m
+unit s
+
+struct P {
+    x: float
+    y: float
+}
+
+enum Shape {
+    Circle(float)
+    Rect(float, float)
+}
+
+fn sum3[T: floating](x: T) -> T => x + x + x
+
+fn total(xs: []float) -> float {
+    let mut t: float = 0.0
+    for x in xs { t = t + x }
+    return t
+}
+
+let scale: float = 2.5
+
+fn area(sh: Shape) -> float {
+    match sh {
+        Circle(r)  => return 3.0 * r * r
+        Rect(w, h) => return w * h
+    }
+}
+
+fn speed(d: float[m], t: float[s]) -> float[m / s] => d / t
+
+fn main() {
+    let a: float = 1.5
+    let b: float = 2.25
+    let c = a * b + 1.0
+    print(f"{c} {a / b} {-a} {a < b} {a == a} {a ** 2.0}")
+    print(f"{float.max} {float.min} {float.epsilon}")
+    print(f"{float.max == (f64.max as float)} {float.epsilon == (f64.epsilon as float)}")
+    let bits = float.to_bits(a)
+    print(f"{bits} {float.from_bits(bits)} {bits == f64.to_bits(a as f64)}")
+    let d: f64 = c as f64
+    let e: float = d as float
+    let i: int = e as int
+    let f: f32 = e as f32
+    let h: f16 = a as f16
+    print(f"{d} {e} {i} {f} {7 as float} {(3 as u8) as float} {h} {h as float} {(1 as i128) as float} {e as u128} {u8.saturate(300.7 as float)}")
+    print(f"{c:.3} {c:10.2}| {c:e}")
+    let p = P{ x: a, y: b }
+    print(f"{p} {p == p}")
+    let xs: List[float] = [1.0, 2.5, 3.25]
+    print(f"{total(xs[..])} {xs} {sum3(a)} {scale * a}")
+    let zero: float = 0.0
+    let nan = zero / zero
+    print(f"{nan == nan} {nan} {a / zero} {area(Circle(a))} {area(Rect(a, b))}")
+    let prices: Map[string, float] = [string, float]{"a": 1.0}
+    let seen: Set[float] = [float]{1.0, 2.0}
+    let o: float? = Some(a)
+    print(f"{prices} {seen.len()} {o} {(a, b)}")
+    let arr: [3]float = [1.0, 2.0, 3.0]
+    print(f"{arr[1]} {arr}")
+    let v = speed(100.0, 8.0)
+    print(f"{v} {v as f64[m / s]} {v as float}")
+    // An untyped float constant with no type wanted is still an f64:
+    // the default moves in step 5e.
+    let k = 0.5
+    let kk: f64 = k
+    print(f"{kk}")
+}

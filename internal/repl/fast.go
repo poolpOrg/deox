@@ -174,7 +174,7 @@ func fastType(t types.Type, let bool) bool {
 			return true
 		case u.Kind == types.Rune:
 			return !let
-		case u.Kind == types.F32 || u.Kind == types.F64:
+		case u.Kind == types.F32 || u.IsDouble():
 			return !let || u.Unit == nil
 		case u.Kind == types.I128 || u.Kind == types.U128 || u.Unit != nil:
 			return false
