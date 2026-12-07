@@ -879,16 +879,15 @@ reference/code/mistakes/forc.dx:3:1: expected declaration, found }
     let m = [string, int]{}
     println(f"{m.get("a").unwrap()}")
 }</pre>
-<pre class="code">reference/code/mistakes/unwrap.dx:3:26: int? has no method unwrap
+<pre class="code">reference/code/mistakes/unwrap.dx:3:26: int? has no method unwrap: an Option gives its value with or, x or a default, x or panic("why"), or with if let Some(v) = x
 1 error(s)</pre>
 <p>There is no <code>nil</code> but for raw pointers: <code>None</code>.</p>
 <pre class="code" data-lang="dx">fn main() {
     let p: Option[int] = nil
     println(f"{p or 0}")
 }</pre>
-<pre class="code">reference/code/mistakes/nilopt.dx:2:26: nil exists only for raw pointers inside unsafe; use Option for an absent value
-reference/code/mistakes/nilopt.dx:2:26: cannot use untyped nil constant as int? in let
-2 error(s)</pre>
+<pre class="code">reference/code/mistakes/nilopt.dx:2:26: nil exists only for raw pointers inside unsafe; an absent value is an Option's None: write None
+1 error(s)</pre>
 <p>An index is an <code>int</code>: <code>xs[i as int]</code>, or declare <code>i: int</code>.</p>
 <pre class="code" data-lang="dx">fn main() {
     let xs = [1, 2, 3]
