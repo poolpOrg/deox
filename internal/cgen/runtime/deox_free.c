@@ -165,13 +165,29 @@ static void dx_unwind(void) {
 	}
 }
 
+char dx_panic_unwinding[256];
+size_t dx_panic_unwinding_len;
+
+/* Keeps the first panic's message while its cleanups run: copied, since
+ * a cleanup may free the string it was in. */
+static void dx_note_panic(const char *msg, size_t len) {
+	if (dx_panic_unwinding_len > 0) return;
+	if (len > sizeof dx_panic_unwinding) len = sizeof dx_panic_unwinding;
+	__builtin_memcpy(dx_panic_unwinding, msg, len);
+	dx_panic_unwinding_len = len;
+}
+
 __attribute__((noreturn)) void dx_panic(dx_string msg) {
+	dx_note_panic(dx_str_data(msg), msg.len);
 	dx_unwind();
+	dx_panic_unwinding_len = 0;
 	dx_host_panic(dx_str_data(msg), msg.len);
 }
 
 __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
+	dx_note_panic(msg, __builtin_strlen(msg));
 	dx_unwind();
+	dx_panic_unwinding_len = 0;
 	dx_host_panic(msg, __builtin_strlen(msg));
 }
 

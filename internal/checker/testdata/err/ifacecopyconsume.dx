@@ -1,0 +1,41 @@
+// A copy of an interface value shares its box. A method of the
+// interface that takes its receiver, `fn close(own)`, takes the value
+// out of the box and frees it, so a value of such an interface is not
+// copyable: two copies closed each dropped the one Conn twice, and the
+// second used the freed box.
+struct Conn {
+    id: string
+}
+
+fn (c: own Conn) drop() => println(f"drop {c.id}")
+
+interface Closer {
+    fn close(own) -> int
+}
+
+fn (c: Conn) close() -> int => c.id.len()
+
+// copyable inferred from the copy.
+fn dup[T](x: T) -> (T, T) {
+    let y = x
+    return (x, y)
+}
+
+// copyable written.
+pub fn dup2[T: copyable](x: T) -> (T, T) {
+    let y = x
+    return (x, y)
+}
+
+struct Holder {
+    c: Closer
+}
+
+fn main() {
+    let v: Closer = Conn{ id: "a" }
+    let (p, q) = dup(v)  // ERROR "Closer does not satisfy copyable: close takes its receiver"
+    let w: Closer = Conn{ id: "b" }
+    let (r, s) = dup2(w)  // ERROR "Closer does not satisfy copyable: close takes its receiver"
+    let h = Holder{ c: Conn{ id: "c" } }
+    let (i, j) = dup2(h)  // ERROR "Holder does not satisfy copyable"
+}

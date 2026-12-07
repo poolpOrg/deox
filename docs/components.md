@@ -5,7 +5,8 @@ and the answers to its design questions, step 2, the nodes and
 their HTML in `std/ui`, step 3, the diff, step 4, the runtime that
 runs a component in a page, step 5, components inside components,
 step 6, the to-do list of examples/todo, step 7, the comparison
-with Preact, and step 8, the persona page's line, are done. It was written to find out what a front end of many
+with Preact, step 8, the persona page's line, and step 9, the patch
+list that applies a frame's changes in one call, are done. It was written to find out what a front end of many
 screens needs above `std/dom`, how components hold their state,
 render and handle events in deox's ownership model, and how a page
 built with them compares with one built with a JavaScript framework.
@@ -542,8 +543,9 @@ Each step is one pull request with its tests.
    The times moved by half between runs on that machine; the ratios
    moved less: std/ui took 2.4 to 3.2 times Preact's time where rows
    are made, and 1.2 to 1.7 times where a few change. Where rows are
-   made the time is the document's: each element, attribute and text
-   is a call from WebAssembly into JavaScript, one at a time. The diff
+   made the time was the calls: each element, attribute and text was a
+   call from WebAssembly into JavaScript, one at a time, which step 9
+   measured and replaced. The diff
    itself is not what costs: a thousand rows swapped, updated or
    cleared stay near the floor. The download was twenty times
    Preact's, and is sixteen times since. It is not the runtime nor the
@@ -565,6 +567,79 @@ Each step is one pull request with its tests.
    figures, and its "Not yet" says what they show: slower than a
    JavaScript framework at making rows, a download twenty times
    larger, no hydration, no local state for a child.
+9. **The patch list** (#1102). The renderer writes a frame's changes
+   as one list of operations in the program's memory, and one call
+   into JavaScript applies it, where each element, attribute and text
+   was a call of its own.
+
+   Measured first, on `testdata/uibench` in Chromium: creating 1,000
+   rows made 335,082 calls from WebAssembly into JavaScript, 335 a
+   row, for about 25 DOM operations a row, most of them the
+   bookkeeping of `js.Value` handles (124,023 releases, 33,002 array
+   pushes, 22,001 strings). In Chrome's sampling profile the crossing
+   was 55% of the time, the DOM's own work 4%, WebAssembly 9%, and
+   style, layout and paint, which a JavaScript framework pays too,
+   30%. Where a few rows change the crossing was 2%.
+
+   The list (`std/ui/ui_wasi.dx` writes it, `ui_wasi.js` applies it,
+   and its comment is the format): an operation's byte and its
+   arguments, numbers in LEB128, strings as a length and UTF-8. A path
+   is resolved when its operation is applied, against the document as
+   the operations before it left it, which is diff.dx's order. A
+   subtree is a stack program (open an element, an attribute, a text,
+   close), whose result the next replace, insert or mount puts in
+   place. Tags and attributes' names are numbered the first time they
+   are written, up to 1,024 a run; past them a name is written out
+   each time. Event handlers cross nothing: one listener on the mount
+   for each event name, as before. A list past a megabyte is applied
+   and begun again wherever it stands, a subtree's middle included:
+   the applier keeps its stack for the mount between calls, and the
+   operation that starts a run or a frame clears it, with the names.
+   The applier makes nodes with `createElement`, `createElementNS`,
+   `createTextNode` and `setAttribute` only: no HTML is parsed, so a
+   text or a value holding markup stays text. It copies the list
+   before it applies it, since what it does to the document may run a
+   listener of the program's and grow its memory. `value`, `checked`,
+   `disabled` and `selected` are set as properties with their
+   attributes, as the per-call renderer did. `ui.html` shares the
+   rules, not the writer: `written`, `in_svg` and `holds_svg`, and the
+   order children are visited.
+
+   *Done.* `TestUIOpsBrowser`, in the four browsers of `uiBrowsers`,
+   holds the document after each frame to the HTML `ui.html` writes
+   for the tree (both serialized by the browser), and the form
+   properties to the tree's attributes, through a page that inserts,
+   removes, moves and replaces, changes and drops attributes and
+   texts, draws and drops an SVG subtree, puts markup in a text and in
+   an attribute's value, and shows a frame of more than a megabyte,
+   applied in parts from a subtree's middle; then a second component
+   on the same mount, with other names in another order, is held to
+   its own tree. The applier with attribute removal broken fails it.
+   std/ui's tests also run under `-target wasi/wasm32` now: the
+   per-call renderer's `set_attr` clashed with the diff tests' model.
+
+   `TestUIBench` before (two runs) and after (three runs), seven
+   repetitions each, on a machine whose load moved every figure by a
+   third between runs: std/ui's time against Preact's, and std/ui's
+   own median in ms.
+
+   | Operation | ratio before | ratio after | ms before | ms after |
+   |---|---:|---:|---:|---:|
+   | create 1,000 rows | 2.4 to 3.9 | 1.0 to 1.8 | 283 to 344 | 69 to 92 |
+   | replace 1,000 rows | 2.2 to 3.0 | 1.1 to 1.9 | 257 to 315 | 82 to 124 |
+   | update every 10th row | 1.4 to 2.5 | 1.4 to 2.4 | 73 to 92 | 41 to 62 |
+   | select a row | 1.4 to 1.6 | 1.5 to 2.8 | 50 to 52 | 52 |
+   | swap two rows | 1.7 to 2.4 | 1.4 to 1.8 | 50 to 55 | 39 to 48 |
+   | remove a row | 1.6 to 2.0 | 1.1 to 1.9 | 52 to 53 | 36 to 49 |
+   | create 10,000 rows | 2.4 to 2.6 | 0.7 to 1.1 | 2,339 to 2,364 | 527 to 603 |
+   | append 1,000 rows | 1.8 to 2.0 | 0.8 to 1.2 | 246 to 283 | 81 to 96 |
+   | clear 1,000 rows | 1.5 to 1.6 | 1.4 to 1.6 | 43 to 46 | 41 to 42 |
+
+   Where rows are made std/ui now takes about Preact's time, and
+   making 10,000 less. Where a few change nothing moved: those
+   operations are near the floor of a frame and the next, and std/ui
+   renders at the next animation frame where Preact renders in the
+   same turn, one frame on every line.
 
 ## Decided
 
@@ -672,7 +747,7 @@ The user's answers to the questions this page first left open:
   - What the figures point at, if the row-making times matter: fewer
     calls into the page for a subtree made whole (an element's HTML
     set once, or one call that builds a row), before any change to the
-    diff.
+    diff. Step 9 did it with one call a frame, and no HTML.
 - **Found by step 7's page, and fixed.** A page whose only task was
   `ui.run` stopped as soon as it was shown: the loop waited on a queue
   that the page's callbacks fill, and with no promise pending the
