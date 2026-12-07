@@ -139,7 +139,7 @@ would have.
   encoding, and `@tag("msgpack", "-")` leaves the field out in both
   directions.
 - A field's type may be any of i8 to i64, u8 to u64, int, f32, f64,
-  bool, string, bytes, Value, `time.Date` (the timestamp extension),
+  float, bool, string, bytes, Value, `time.Date` (the timestamp extension),
   an Option or a List of one of those, or a type that encodes and
   decodes itself.
 - A fixed-size byte array, such as kloset's MAC and UUID, is `bytes`
@@ -257,10 +257,10 @@ panics, in time linear in their length:
    *Done.* `encode_struct[T]`, `encode_to[T]`, `encode_array_to[T]`,
    `decode_struct[T]`, `from_value[T]` and `from_array[T]`, with the
    `Encode` and `Decode` interfaces and a `Writer`. A field's type is
-   i8 to i64, int, u8 to u64, f32, f64, bool, string, bytes, Value or
-   `time.Date`, an Option of int, i64, u32, u64, f64, bool, string,
-   bytes or `time.Date`, a List of int, i64, u32, u64, f64, string or
-   bytes, or a type that encodes and decodes itself, alone, in an
+   i8 to i64, int, u8 to u64, f32, f64, float, bool, string, bytes,
+   Value or `time.Date`, an Option of int, i64, u32, u64, f64, float,
+   bool, string, bytes or `time.Date`, a List of int, i64, u32, u64,
+   f64, float, string or bytes, or a type that encodes and decodes itself, alone, in an
    Option or in a List. Where it differs from the sketch above:
 
    - The names are `encode_struct` and `decode_struct`, because

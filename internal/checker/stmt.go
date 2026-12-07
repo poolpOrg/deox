@@ -449,6 +449,11 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		}
 		if v.Borrowed && s.Mutable {
 			c.errorf(s.At, "%s holds a borrow and cannot be mut; a borrow is read-only", bp.Name)
+			if !op.field {
+				// A parameter bound to a variable that changes is
+				// kept: the variable owns it.
+				c.keeps(op.v)
+			}
 		}
 		c.declare(c.fn.scope, bp.Name, v, bp.At)
 		c.fn.varLoop[v] = c.fn.loopDepth
@@ -456,6 +461,7 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		c.scopeHandle(v, s.Value)
 		n := len(c.fn.borrows)
 		c.recordBorrow(v, op, bp.At)
+		c.boundFrom(bp, op)
 		if len(c.fn.borrows) > n && types.IsValue(t) && !isView(t) && !op.mixed {
 			c.fn.borrows[n].init = s.Value // a value: may become a copy
 		}
@@ -476,6 +482,7 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 	}
 	c.pattern(s.Pattern, t, op.borrowed, c.placesOf(op))
 	c.patDerefs = nil
+	c.boundFrom(s.Pattern, op)
 	if s.Mutable {
 		c.errorf(s.At, "let mut cannot destructure; use let, or declare each name with let mut")
 	}
@@ -907,6 +914,9 @@ func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
 				}
 			} else {
 				c.errorf(pos, "cannot return a borrow as an owned value; return a .copy(), or declare the result '-> borrow %s'", sig.Result)
+				if !op.field {
+					c.keeps(op.v) // a name a let gave a parameter
+				}
 				c.needsCopy(op.typ)
 			}
 			return
@@ -1331,6 +1341,9 @@ func (c *Checker) whileStmt(s *ast.WhileStmt) {
 	if consumed != nil {
 		// The loop ends on the subject that did not match, already consumed.
 		c.fn.moved[consumed] = s.Cond.Pos()
+		if consumed.IsParam {
+			c.info.MovedParams[consumed] = true
+		}
 	}
 }
 

@@ -122,6 +122,34 @@ fn at(s: string, sub: string) -> int {
     assert(to_lower("HELLO, WORLD! ABCDEFGHIJKLMNOPQRSTUVWXYZ@[") == "hello, world! abcdefghijklmnopqrstuvwxyz@[", "lower across a block")
 }
 
+// join makes its result's buffer once, of the length the parts and
+// the separators add up to, and stores a separator of one byte: no
+// part, one part, empty parts, an empty, a one-byte and a longer
+// separator, and parts longer than the 32 bytes a short copy takes.
+@test fn join_sizes_its_result_once() {
+    let none = [string][]
+    assert(join(none, ",") == "" && join(none, "") == "", "no part")
+    assert(join(["one"], ", ") == "one", "one part has no separator")
+    assert(join(["a", "b", "c"], "") == "abc", "an empty separator")
+    assert(join(["a", "b", "c"], ";") == "a;b;c", "a separator of one byte")
+    assert(join(["a", "b", "c"], " and ") == "a and b and c", "a longer separator")
+    assert(join(["", "", ""], ",") == ",,", "empty parts keep their separators")
+    assert(join(["", "x", ""], "--") == "--x--", "empty parts at the ends")
+    let long = repeat("0123456789", 7)
+    let got = join([long, "s", long, "", long], "|")
+    assert(got == f"{long}|s|{long}||{long}", "parts longer than a short copy")
+    assert(got.len() == 3 * 70 + 1 + 4, f"its length is {got.len()}")
+    let mut parts = [string][]
+    let mut want = ""
+    for i in 0..500 {
+        parts.push(f"{i}")
+        if i > 0 { want.push(",") }
+        want.push(f"{i}")
+    }
+    assert(join(parts, ",") == want, "five hundred numbers")
+    assert(join(split(want, ","), ",") == want, "split and joined is the text again")
+}
+
 // plain_index is index a position at a time.
 fn plain_index(s: string, sub: string) -> int {
     let mut i = 0

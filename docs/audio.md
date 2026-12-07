@@ -80,8 +80,8 @@ import "std/math"
 import "std/time"
 
 struct Sine : audio.Render {
-    phase: f64,
-    step: f64,
+    phase: float,
+    step: float,
 }
 
 @realtime

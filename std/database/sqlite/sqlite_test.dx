@@ -638,3 +638,22 @@ fn expect_check(r: Result[(), sql.Error], kind: string, want: string) {
         Err(e) => assert(e.kind.format() == kind && strings.contains(e.text, ":\n    " + want), e.message())
     }
 }
+
+// A field of f64 binds and scans as one of float does (#955).
+struct Sized {
+    pub name: string
+    pub balance: f64
+    pub rate: f64?
+}
+
+@test fn an_f64_field_binds_and_scans() -> Result[(), sql.Error] {
+    let db = open_memory()?
+    discard db.exec("create table sized (name text, balance real, rate real)", [])?
+    discard db.exec_struct("insert into sized (name, balance, rate) values (:name, :balance, :rate)", Sized{ name: "ann", balance: 2.5, rate: Some(0.125) })?
+    discard db.exec_struct("insert into sized (name, balance, rate) values (:name, :balance, :rate)", Sized{ name: "bob", balance: -1e-3, rate: None })?
+    let mut rows = db.query("select name, balance, rate from sized order by name", [])?
+    let all = rows.scan_all[Sized]()?
+    assert(all.len() == 2 && all[0].balance == 2.5 && all[0].rate == Some(0.125 as f64), "the first row")
+    assert(all[1].balance == -1e-3 && all[1].rate == None, "the second row, its NULL as None")
+    return Ok(())
+}

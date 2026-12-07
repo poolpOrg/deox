@@ -86,11 +86,11 @@ golden file.
 ```dx fragment
 import "plot"
 
-let xs = [f64][]
-let ys = [f64][]
+let xs = [float][]
+let ys = [float][]
 for i in 0..100 {
-    xs.push(i as f64 / 10.0)
-    ys.push(math.sin(i as f64 / 10.0))
+    xs.push(i as float / 10.0)
+    ys.push(math.sin(i as float / 10.0))
 }
 let c = plot.line(xs, ys).title("sin x").x_label("x").y_label("sin x")
 c.write("sin.svg")?            // or sin.png, once step 3 is in: chosen by the extension
@@ -105,16 +105,16 @@ can take one, add to it and return it.
 
 ## Chart kinds
 
-- **Line**: `line(xs: []f64, ys: []f64)`. Points joined in the order
+- **Line**: `line(xs: []float, ys: []float)`. Points joined in the order
   given. A NaN in `ys` breaks the line, as in matplotlib, so a gap in a
   measurement stays a gap.
-- **Scatter**: `scatter(xs: []f64, ys: []f64)`. One marker per point:
+- **Scatter**: `scatter(xs: []float, ys: []float)`. One marker per point:
   a circle by default, or `.marker(Marker.Square)` and the others, and
   `.radius(r)`.
-- **Bar**: `bar(labels: []string, values: []f64)`. A category axis,
+- **Bar**: `bar(labels: []string, values: []float)`. A category axis,
   one bar per label, in the order given. Several bar series stand side
   by side in each category. `.stacked()` piles them up instead.
-- **Histogram**: `histogram(values: []f64, bins: Bins)`. `Bins` is
+- **Histogram**: `histogram(values: []float, bins: Bins)`. `Bins` is
   `Bins.Count(n)`, `Bins.Width(w)` or `Bins.Edges(e)`, and `Bins.Auto`
   by default, which is NumPy's "auto" rule, from std/stats: the
   narrower of the Freedman–Diaconis and Sturges widths. std/stats
@@ -164,19 +164,19 @@ let f = frame.read_csv_infer(os.open("runs.csv")?)?
 // A Result: the columns are checked at run time.
 let c = plot.line_of(f, "step", "loss")?.line_of(f, "step", "val_loss")?.y_log()
 
-let t: Tensor[f64] = ...                          // shape [n] or [n, 2]
+let t: Tensor[float] = ...                          // shape [n] or [n, 2]
 let h = plot.histogram(t.data(), plot.Bins.Auto)
 let l = plot.line_of_tensor(t)?
 ```
 
 - `line_of(f: Frame, x: string, y: string)`, `scatter_of` and
   `bar_of` read two columns. `histogram_of` reads one. A column of
-  `i64`, `f64` or `Decimal` is converted to `f64`; a string column is
+  `i64`, `float` or `Decimal` is converted to `float`; a string column is
   the labels of a bar chart; a null is a NaN. A missing column, or one
   of a type that is not a number, is `frame.Error`'s `NoColumn` or
   `Mistyped`, the first with the message that `f.column` gives. The series is named
   after the y column.
-- A `Tensor[T]` is read through `data()` and `to[f64]()`: shape `[n]`
+- A `Tensor[T]` is read through `data()` and `to[float]()`: shape `[n]`
   is ys over 0..n, and shape `[n, 2]` is the points. Any other rank is
   an error that names the shape (`shape_text()`).
 

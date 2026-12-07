@@ -26,7 +26,7 @@ fn main() {
     println(f"{a.id}")  // ERROR "a was moved into stores at line 25 (line 17 keeps it) and cannot be used again"
     let keep: fn(Conn) -> Holder = stores  // ERROR "stores has type fn(own Conn) -> Holder, not fn(Conn) -> Holder"
     let read: fn(Conn) -> int = reads
-    let g = fn(c: Conn) -> Holder => Holder{ c: c }  // ERROR "cannot initialize field c with a borrow of c"
+    let g: fn(Conn) -> Holder = fn(c) => Holder{ c: c }  // ERROR "cannot initialize field c with a borrow of c"
     let b = Conn{ id: 2 }
     let k = stores(b)
     let k2 = stores(b)  // ERROR "b was moved into stores at line 31 (line 17 keeps it) and cannot be used again"

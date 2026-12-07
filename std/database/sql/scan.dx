@@ -16,7 +16,7 @@
 // A column is found by name, compared without regard to ASCII case as
 // SQL compares names, so the order of the columns does not matter and
 // columns the struct has no field for are ignored. A field is int, i64,
-// f64, bool, string, a Decimal or a Date, read as Row.int, Row.float
+// float, f64, bool, string, a Decimal or a Date, read as Row.int, Row.float
 // and the others read them, or an Option of one of the first five, None
 // for NULL. A column a field names that the row does not have is an
 // error of kind Column, and so is NULL for a field that is not an
@@ -27,7 +27,7 @@
 
 /// The row as a T: each field from the column its sql tag or its own
 /// name names.
-pub fn (r: Row) scan[T: fields[int | i64 | float | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string]]]() -> T! {
+pub fn (r: Row) scan[T: fields[int | i64 | float | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[float] | Option[f64] | Option[bool] | Option[string]]]() -> T! {
     return Ok(T{
         for f in fields[T] {
             let name = f.tag("sql") or f.name
@@ -36,6 +36,7 @@ pub fn (r: Row) scan[T: fields[int | i64 | float | bool | string | dec.Decimal |
                 int         => narrow(r.int(i)?)
                 i64         => r.int(i)?
                 float       => r.float(i)?
+                f64         => r.float(i)? as f64
                 bool        => r.bool(i)?
                 string      => r.text(i)?
                 dec.Decimal => r.decimal(i)?
@@ -46,6 +47,10 @@ pub fn (r: Row) scan[T: fields[int | i64 | float | bool | string | dec.Decimal |
                 }
                 i64?        => r.opt_int(i)?
                 float?      => r.opt_float(i)?
+                f64?        => match r.opt_float(i)? {
+                    Some(x) => Some(x as f64)
+                    None    => None
+                }
                 bool?       => if r.is_null(i) { None } else { Some(r.bool(i)?) }
                 string?     => r.opt_text(i)?
             }
@@ -54,7 +59,7 @@ pub fn (r: Row) scan[T: fields[int | i64 | float | bool | string | dec.Decimal |
 }
 
 /// The next row as a T, or None after the last.
-pub fn (r: mut Rows) scan[T: fields[int | i64 | float | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string]]]() -> T?! {
+pub fn (r: mut Rows) scan[T: fields[int | i64 | float | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[float] | Option[f64] | Option[bool] | Option[string]]]() -> T?! {
     return match r.next()? {
         Some(row) => Ok(Some(row.scan[T]()?))
         None      => Ok(None)
@@ -62,7 +67,7 @@ pub fn (r: mut Rows) scan[T: fields[int | i64 | float | bool | string | dec.Deci
 }
 
 /// Every row that is left, each as a T.
-pub fn (r: mut Rows) scan_all[T: fields[int | i64 | float | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string]]]() -> List[T]! {
+pub fn (r: mut Rows) scan_all[T: fields[int | i64 | float | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[float] | Option[f64] | Option[bool] | Option[string]]]() -> List[T]! {
     let mut out = [T][]
     while let Some(row) = r.next()? { out.push(row.scan[T]()?) }
     return Ok(out)

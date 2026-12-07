@@ -1,0 +1,60 @@
+// What the modes read from a body refuse (#608 step 10): a use after
+// a move into a parameter of a type parameter's type or a function
+// value's, a closure whose type says it lends what its body keeps, and
+// a closure passed for a parameter that is found to keep it.
+
+struct Conn {
+    id: int
+}
+
+fn (c: own Conn) drop() => println(f"close {c.id}")
+
+struct Holder {
+    c: Conn
+}
+
+struct Box[T] {
+    v: T
+}
+
+fn boxed[T](x: T) -> Box[T] => Box[T]{ v: x }
+
+fn twice[T](x: T) -> (T, T) => (x, x)
+
+struct Later {
+    f: fn() -> int
+}
+
+fn later(f: fn() -> int) -> Later => Later{ f: f }
+
+fn lends(f: fn(Conn) -> Holder, c: Conn) -> Holder => f(c)
+
+fn held(c: Conn) -> fn() -> int => fn() => c.id
+
+fn renamed(c: Conn) -> Conn {
+    let d = c
+    return d
+}
+
+fn main() {
+    let a = Conn{ id: 1 }
+    let b = boxed(a)
+    println(a.id)  // ERROR "a was moved into boxed at line 41 (line 20 keeps it) and cannot be used again"
+    let c = Conn{ id: 2 }
+    let g = held(c)
+    println(c.id)  // ERROR "c was moved into held at line 44 (line 32 keeps it) and cannot be used again"
+    let d = Conn{ id: 3 }
+    let e = renamed(d)
+    println(d.id)  // ERROR "d was moved into renamed at line 47 (line 36 keeps it) and cannot be used again"
+    let h = lends(fn(c) => Holder{ c: c }, Conn{ id: 4 })  // ERROR "cannot initialize field c with a borrow of c"
+    let keep = fn(c: Conn) -> Holder => Holder{ c: c }
+    let k = Conn{ id: 5 }
+    let kept = keep(k)
+    println(k.id)  // ERROR "k was moved at line 52 and cannot be used again"
+    let wrong: fn(Conn) -> Holder = keep  // ERROR "fn(own Conn) -> Holder"
+    // Kept and used again: twice needs two of it, so it asks copyable
+    // and lends x, and a resource is refused; boxed keeps it once and
+    // takes a resource.
+    let two = twice(Conn{ id: 6 })  // ERROR "twice asks T: copyable at inferfn.dx:22, and Conn does not satisfy copyable"
+    let one = boxed(Conn{ id: 7 })
+}

@@ -139,14 +139,14 @@ pub interface Encode {
     fn encode(out: mut string)
 }
 
-pub fn encode[T: fields[int | f64 | bool | string | Encode]](v: T, out: mut string) {
+pub fn encode[T: fields[int | float | bool | string | Encode]](v: T, out: mut string) {
     out.push("{")
     for f in fields[T] {
         if f.index > 0 { out.push(",") }
         out.push(quote(f.tag("json") or f.name))
         out.push(":")
         match type f.type {
-            int | f64 | bool => out.push(f"{f.get(v)}")
+            int | float | bool => out.push(f"{f.get(v)}")
             string           => out.push(quote(f.get(v)))
             Encode           => f.get(v).encode(&out)
         }
@@ -384,7 +384,7 @@ Each step stands alone, with its own test:
    alternative gives. An arm of `match type f.type` names types joined
    by `|`, as a pattern's alternatives are (a comma would be read as
    the end of an arm on one line), or is `_`; `f.get(v)` in it has the
-   type its types give, worked out the same way, so `int | f64 | bool`
+   type its types give, worked out the same way, so `int | float | bool`
    formats and compares. An arm for a type outside the bound, one
    after `_`, a guard, and a bound some alternative of which no arm
    takes are errors. The C generator keeps, in each round, the first

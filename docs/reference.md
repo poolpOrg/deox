@@ -754,8 +754,8 @@ fn (v: Value) at(i: int) -> borrow Value?  // The element of an array, or None f
 fn (v: Value) as_string() -> string?  // A copy of the text of a String; None for any other kind of value, numbers included.
 fn (v: Value) as_number() -> float?  // The value of a Number; None for any other kind, including a String that holds digits.
 fn (v: Value) encode() -> string  // The JSON text for v, compact, with object keys sorted.
-fn encode[T: fields[int | i64 | float | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string] | List[int] | List[i64] | List[float] | List[bool] | List[string]]](v: T) -> string  // The JSON object for v: its fields as members, in declaration order, each named by its json tag or its own name, a tag of "-" leaving it out.
-fn decode[T: fields[int | i64 | float | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string] | List[int] | List[i64] | List[float] | List[bool] | List[string]]](text: string) -> T!  // The T that the JSON object text describes: parse, then from_value.
+fn encode[T: fields[int | i64 | float | f64 | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[float] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[float] | List[f64] | List[bool] | List[string]]](v: T) -> string  // The JSON object for v: its fields as members, in declaration order, each named by its json tag or its own name, a tag of "-" leaving it out.
+fn decode[T: fields[int | i64 | float | f64 | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[float] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[float] | List[f64] | List[bool] | List[string]]](text: string) -> T!  // The T that the JSON object text describes: parse, then from_value.
 ```
 
 <!-- std net/http: get post response listen_and_serve_fn Request.path Request.query

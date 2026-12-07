@@ -23,9 +23,9 @@ fn (c: mut Cat) bump() { c.name = f"{c.name}!" }
 
 fn show(x: Named) -> string { return x.title() }
 fn keep(x: own Named) -> string { return x.title() }
-fn stash(x: Named, xs: mut List[Named]) { xs.push(x) }           // ERROR "cannot pass x by own with a borrow of x"
-fn ret(x: Named) -> Named { return x }                             // ERROR "cannot return a borrow of parameter x as an owned value"
-fn later(x: Named) -> fn() -> string { return fn() => x.title() }  // ERROR "closure captures x, which is a borrow"
+fn stash(x: Named, xs: mut List[Named]) { xs.push(x) }           // keeps x: read from the body (#608 step 10)
+fn ret(x: Named) -> Named { return x }                             // keeps x
+fn later(x: Named) -> fn() -> string { return fn() => x.title() }  // keeps x
 fn poke(x: Counter) { x.bump() }                                   // ERROR "the method takes its receiver by mut and x is immutable"
 fn twice(x: mut Counter) { x.bump() }
 fn same(x: Named) -> borrow Named { return x }
@@ -74,4 +74,17 @@ fn main() {
     if let Full(x) = s { println(x.title()) }
     println(t.0.title())
     println(v.title())
+    // An interface value moves into what keeps it, as any value that is
+    // not copied does: the three above, by their bodies.
+    let mut kept = [Named][]
+    let w: Named = Cat{ name: "w" }
+    stash(w, &kept)
+    println(w.title())                   // ERROR "w was moved into stash at line 81 (line 26 keeps it) and cannot be used again"
+    let y: Named = Cat{ name: "y" }
+    let back = ret(y)
+    println(y.title())                   // ERROR "y was moved into ret at line 84 (line 27 keeps it) and cannot be used again"
+    let z: Named = Cat{ name: "z" }
+    let f2 = later(z)
+    println(z.title())                   // ERROR "z was moved into later at line 87 (line 28 keeps it) and cannot be used again"
+    println(show(back) + f2())
 }

@@ -125,7 +125,7 @@ println(f"{by_account.head(10)}")
 | Type tag | Buffer | From and to a field of type |
 | --- | --- | --- |
 | `I64` | `List[i64]` | `int`, `i64`, and `i32`, `i16`, `i8`, widened |
-| `F64` | `List[f64]` | `f64`, and `f32`, widened |
+| `F64` | `List[float]` | `float`, `f64`, and `f32`, widened |
 | `Bool` | a bitmap | `bool` |
 | `Str` | one byte buffer and `List[u32]` offsets | `string` |
 | `Dec(scale)` | `List[i128]` coefficients, one scale for the column | `decimal.Decimal` |
@@ -438,7 +438,7 @@ Each step stands alone, with its own test:
 
    *Done.* `std/frame` is written in deox. A `Column` is a name, a
    `Type`, and a view, start and length, of a `ref` to its buffers: one
-   list of values by the type (`i64` for `I64` and `Time`, `f64`, a
+   list of values by the type (`i64` for `I64` and `Time`, `float`, a
    bitmap for `Bool`, one string and `u32` offsets for `Str`, `i128`
    coefficients for `Dec`), and a validity bitmap that is empty when
    no value is null. `pick` (the `select` of names), `without` (the
@@ -449,7 +449,7 @@ Each step stands alone, with its own test:
    integers checked on the way back (`Overflow`), and a field tagged
    `"-"`, which must be an `Option`, left out. `rows` lists every
    field that does not fit, each with the declaration that does:
-   `column "price" is decimal[38,3] where field price is f64; declare
+   `column "price" is decimal[38,3] where field price is float; declare
    the field decimal.Decimal`; the struct's name is not in the message,
    since reflection has no `T.name` yet. `schema[T]` gives a `Decimal`
    field `Dec` of scale 0, the scale being its values'. The values are

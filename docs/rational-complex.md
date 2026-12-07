@@ -31,9 +31,9 @@ shows whether its numbers compose:
   denominator in two `bigint.Int`s and reduces them by hand.
 - **Complex arithmetic.** An FFT, a filter's transfer function, a
   quantum state, the roots of a polynomial, a Mandelbrot set. Today
-  each program declares its own `struct C { re: f64, im: f64 }` with
+  each program declares its own `struct C { re: float, im: float }` with
   its own `mul`, and gets `exp` and `sqrt` with the branch cuts wrong.
-- **Generic code.** The same Gaussian elimination over `f64`, over
+- **Generic code.** The same Gaussian elimination over `float`, over
   rationals exactly and over complex numbers, which is what
   docs/operators.md's `ring` and `field` are for, and which needs these
   two types to exist to be tested at all.
@@ -103,7 +103,7 @@ Construction and conversion:
 - `rational.from_int(n: int)`, `from_bigint(n: bigint.Int)`,
   `from_ratio(num: bigint.Int, den: bigint.Int) -> Option[Rational]`,
   `None` for a zero denominator, the result reduced.
-- `from_f64(x: f64) -> Option[Rational]`: the exact value of the double,
+- `from_f64(x: float) -> Option[Rational]`: the exact value of the double,
   as `Fraction(0.1)` is; `None` for a NaN or an infinity.
 - `parse(s: string) -> Result[Rational, Error]`: the forms Python's
   `Fraction(str)` takes, `"3/4"`, `"-7"`, `"1.25"`, `"1e-3"`, without
@@ -190,9 +190,9 @@ beyond `|b|` of 1e154 said in its comment. SPEC §11.8 allows no
 method for one instantiation, which is why `/` cannot be for floats
 only.
 
-`f32` has no functions in std/math, which is all `f64`. A `float`
-generic body computes in `f64` and converts the result back, `math.exp(x
-as f64) as T`, which is how many C libraries compute `expf` and is
+`f32` has no functions in std/math, which is all `float`. A `floating`
+generic body computes in `float` and converts the result back,
+`math.exp(x as float) as T`, which is how many C libraries compute `expf` and is
 within an ulp of the correctly rounded `f32`.
 
 ## Errors

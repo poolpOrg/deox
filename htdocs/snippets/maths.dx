@@ -29,7 +29,7 @@ fn total[T: numeric](xs: []T) -> T {
 // Big integers and complex numbers are written as numbers too.
 fn literals() -> bool {
     let p: bigint.Int = (1 << 255) - 19
-    let z: complex.Complex[f64] = 2.5
+    let z: complex.Complex[float] = 2.5
     return p.is_prime() && z * z + 1 == 7.25
 }
 
