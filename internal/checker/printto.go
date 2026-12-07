@@ -137,3 +137,88 @@ func (c *Checker) printDest(e *ast.CallExpr) {
 		c.errorf(sel.At, "%s's write does not change it, so the destination is written without &: print(x, to: w)", s.Recv)
 	}
 }
+
+// println, print, eprintln and eprint take any number of things to
+// print, joined by one space (SPEC §5.5): println("x =", x, "y =", y)
+// is println(f"{"x ="} {x} {"y ="} {y}"), and println() is
+// println(""). Each argument is what an f-string's braces accept, and
+// is written as they write it.
+//
+// printArgs rewrites such a call where it stands, before it is
+// checked, into the call of one string it has always been: several
+// arguments become that f-string, none becomes "", and one that is
+// not a string becomes f"{x}". One string stays as it is, so that
+// println(s) copies nothing and println("text") allocates nothing.
+// Whether the one argument is a string is found by checking it once
+// for its type alone: what that check moved and reported is put back,
+// and the call's own check does it again. A destination, to: w, stays
+// after what is printed, for printTo.
+func (c *Checker) printArgs(e *ast.CallExpr) {
+	id, ok := e.Fun.(*ast.Ident)
+	if !ok || c.trapIdents[id] || c.printJoined[e] {
+		return
+	}
+	name := id.Name
+	if name != "print" && name != "println" && name != "eprint" && name != "eprintln" {
+		return
+	}
+	fn, ok := c.fn.scope.Lookup(name).(*types.Func)
+	if !ok || fn != c.prelude.Scope.LookupLocal(name) {
+		// A function of the program's own by that name.
+		return
+	}
+	var texts, named []*ast.Arg
+	for _, a := range e.Args {
+		switch {
+		case a.Spread:
+			// A list spread is not a list of things to print: the
+			// call's own check says so.
+			return
+		case a.Name != "":
+			named = append(named, a)
+		case len(named) > 0:
+			// Something to print after a named argument: printTo and
+			// the call's check have the words for it.
+			return
+		default:
+			texts = append(texts, a)
+		}
+	}
+	at := e.At
+	var text ast.Expr
+	switch len(texts) {
+	case 0:
+		text = &ast.BasicLit{At: at, Kind: token.RAWSTRING, Lit: ""}
+	case 1:
+		x := texts[0].Value
+		switch x.(type) {
+		case *ast.FString:
+			return
+		case *ast.BasicLit:
+			if lit := x.(*ast.BasicLit); lit.Kind == token.STRING || lit.Kind == token.RAWSTRING {
+				return
+			}
+		}
+		// Is it a string? Checked for its type, then undone.
+		errs, before := len(c.errors), c.snapshot()
+		op := c.expr(x, nil)
+		isString := op.mode == invalid || op.typ == nil || types.Underlying(op.typ) == types.Typ[types.String]
+		c.errors = c.errors[:errs]
+		c.restore(before)
+		if isString {
+			return
+		}
+		text = &ast.FString{At: x.Pos(), Parts: []*ast.FStringPart{{X: x}}}
+	default:
+		f := &ast.FString{At: texts[0].Value.Pos()}
+		for i, a := range texts {
+			if i > 0 {
+				f.Parts = append(f.Parts, &ast.FStringPart{Text: " "})
+			}
+			f.Parts = append(f.Parts, &ast.FStringPart{X: a.Value})
+		}
+		text = f
+	}
+	c.printJoined[e] = true
+	e.Args = append([]*ast.Arg{{At: text.Pos(), Value: text}}, named...)
+}
