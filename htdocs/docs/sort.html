@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A sort that partitions where there are no runs: a design sketch · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>sort.md</b></nav>
+<main>
+<h1 id="a-sort-that-partitions-where-there-are-no-runs-a-design-sketch"><a href="#a-sort-that-partitions-where-there-are-no-runs-a-design-sketch">A sort that partitions where there are no runs: a design sketch</a></h1>
+<p>Status: a note. Nothing of it is built; it says what the list's sort
+does today, what is left against Rust's, how a stable partition would
+be added beside the merge, what bounds its worst case, and the parts
+in order.</p>
+<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/1038">#1038</a>.</p>
+<h2 id="why"><a href="#why">Why</a></h2>
+<p><code>List.sort(less)</code> promises three things, in the prelude's comment and
+nowhere else: the list is sorted in place, <code>less(b, a)</code> holds for no
+<code>a</code> before <code>b</code>, and equal elements keep their order. It promises
+nothing of allocation or of the number of comparisons.</p>
+<p>With #1085 it is a merge sort over the runs the list already has
+(<code>DX_SORT_BODY</code>, internal/cgen/runtime/deox_core.h): a stretch in
+order is taken whole, a strictly descending one is reversed, a short
+one is filled up to sixteen by insertion, and runs are merged two by
+two from both ends at once. Against Rust's <code>sort_by</code> on a million
+64-bit integers, the sort alone (bench/RESULTS.md, 2026-12-07;
+instructions are exact, cycles were read on a loaded machine):</p>
+<table>
+<thead>
+<tr><th>input</th><th style="text-align:right">deox</th><th style="text-align:right">Rust</th></tr>
+</thead>
+<tbody>
+<tr><td>random</td><td style="text-align:right">293 M instructions, 125 to 150 M cycles</td><td style="text-align:right">228 M, 75 to 90 M</td></tr>
+<tr><td>in order, or in reverse</td><td style="text-align:right">7 to 12 M</td><td style="text-align:right">8 to 10 M</td></tr>
+<tr><td>rising runs of 1,000</td><td style="text-align:right">157 M</td><td style="text-align:right">181 M</td></tr>
+<tr><td>sixteen keys, at random</td><td style="text-align:right">291 M, 120 to 145 M cycles</td><td style="text-align:right">54 M, 21 M</td></tr>
+</tbody>
+</table>
+<p>Where the input has runs, deox is level or ahead. Where it has none,
+Rust does not merge: it partitions. That is the first row's gap and
+all of the last row's, a list of few distinct keys sorted in a sixth
+of the instructions.</p>
+<h2 id="what-a-merge-cannot-do-and-a-partition-can"><a href="#what-a-merge-cannot-do-and-a-partition-can">What a merge cannot do, and a partition can</a></h2>
+<ul>
+<li><strong>Few distinct keys.</strong> A merge sort of n elements does about
+n log2(n/16) comparisons whatever the keys are. A partition around a
+pivot puts everything equal to the pivot in its final place at once,
+so k distinct keys cost about n log2 k.</li>
+<li><strong>No chain to wait on.</strong> A merge step needs the two heads loaded
+before it can choose, and the choice before it can load the next:
+each step waits on the one before, about 8 cycles an element in one
+chain, half that in the two chains of #1085. A partition reads the
+list in order, compares each element with one pivot it already
+holds, and writes it to one of two places; the next element's load
+does not depend on the answer. What depends on it is a count, which
+costs an addition.</li>
+</ul>
+<h2 id="the-design"><a href="#the-design">The design</a></h2>
+<p>The sort stays what it is for input with runs. A stretch without them
+is handed to a stable partition.</p>
+<p><strong>Finding the stretch.</strong> The cut into runs is already made from left
+to right. A run found shorter than a threshold (sixteen today, where
+insertion fills it) is evidence of no order; so is the next. Rather
+than fill each up to sixteen, the cut extends an <em>unsorted stretch</em>
+over consecutive short runs, up to a length bound, and gives it to the
+partition as one piece, which comes back as one run. Long runs on
+either side stay runs and are merged with it as now. Random input is
+one stretch; a list in order is one run and never sees the partition.</p>
+<p><strong>The partition.</strong> For a piece <code>a[lo .. hi)</code> and the scratch buffer
+of the same length that the merge already has:</p>
+<ol>
+<li>Pick a pivot: the median of three for a short piece, of nine (three
+medians of three) for a long one. Copy it out: the element itself
+will move.</li>
+<li>Walk the piece from the left. An element less than the pivot is
+written to the next place at the front of the piece; one that is
+not is written to the scratch, from its end downwards. Both writes
+are made and one index advances, so there is no branch on the
+answer. Elements less than the pivot keep their order because they
+are met and written in order.</li>
+<li>Copy the scratch part back behind the front part, reversed, which
+puts those elements in the order they were met.</li>
+<li>If the front part is empty, every element is at least the pivot:
+partition once more by "the pivot is not less than the element",
+which peels off everything equal to the pivot, in order, as done.
+This is the step that makes few distinct keys cheap.</li>
+<li>Sort the two parts the same way; a part of sixteen or fewer by the
+insertion the sort already has.</li>
+</ol>
+<p><strong>Stability.</strong> Each side of a partition keeps the order its elements
+were in, and nothing is exchanged across a distance, so equal elements
+never pass each other: on the first test equal elements all go right,
+on the second all go left.</p>
+<p><strong>A comparison that is no order.</strong> Each element of a piece is written
+exactly once per partition, to one side or the other, whatever the
+comparison answers: there is no state like the merge's two chains
+that needs a check. The result is the elements in some arrangement,
+each once.</p>
+<p><strong>The worst case.</strong> Pivots chosen badly on every level make a
+partition sort quadratic, and a comparison that lies can arrange it.
+The depth is counted: a piece that reaches twice the logarithm of the
+stretch's length without finishing is cut into runs of sixteen and
+merged, by the code that exists. So the sort is O(n log n) for every
+input and every comparison, as today.</p>
+<p><strong>Memory.</strong> None beyond what the merge has: the scratch buffer of n
+elements and the runs' ends. The recursion goes into the smaller part
+first and loops on the larger, so its depth is at most log2 n frames.</p>
+<h2 id="what-it-costs"><a href="#what-it-costs">What it costs</a></h2>
+<ul>
+<li><strong>Code size.</strong> <code>DX_SORT_BODY</code> is instantiated for each sort whose
+comparison is a closure literal, so that the comparison is inlined.
+The partition is perhaps eighty lines of the template more. A
+program with thirty sort sites carries thirty copies. If that
+shows, the partition can be instantiated once per element type and
+comparison signature with the comparison called through a pointer,
+as <code>DX_DEFINE_SORT</code> does for a comparison that is not a literal; the
+cost of that call is what part 1 measures.</li>
+<li><strong>Large elements.</strong> A partition moves each element once a level, as
+a merge does; nothing changes for a struct of several words.</li>
+<li><strong>A second algorithm to keep right</strong>, under every list of every
+program. It is tested as #1085 was: every short length, comparisons
+that are no order, elements that own memory, both backends, the
+sanitizers, a fuzz function.</li>
+</ul>
+<h2 id="alternatives-not-taken"><a href="#alternatives-not-taken">Alternatives not taken</a></h2>
+<ul>
+<li><strong>An unstable sort</strong> (pattern-defeating quicksort, as Rust's
+<code>sort_unstable</code>): faster again and no scratch, and it breaks the one
+thing the prelude promises beyond order. It could be a separate
+<code>sort_unstable</code> one day; it is not this.</li>
+<li><strong>Rust's merge policy for runs</strong> (powersort, which merges runs of
+unequal length in an order that keeps them balanced): it matters
+when run lengths are very uneven; the measured row with runs is
+already ahead of Rust. Left until a case shows it.</li>
+<li><strong>Sorting networks for small pieces.</strong> Rust uses them under twenty
+elements. Runs of 8, 24 and 32 by insertion were measured against
+16 and made no difference in cycles, so the small sort is not where
+the time is.</li>
+</ul>
+<h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
+<ol>
+<li>
+<p><strong>The partition in the C harness of #1085</strong>, on its five inputs
+and against Rust: instructions and cycles for the sort alone, with
+the comparison inlined and through a pointer. It goes on only if
+random input comes under 250 M instructions and the few-keys row
+under 100 M.</p>
+<p>Test: the harness's own check that every variant's output is in
+order with one checksum.</p>
+</li>
+</ol>
+<ol>
+<li>
+<p>**The partition in <code>DX_SORT_BODY</code>**, called for a stretch without
+runs, with the depth bound and its fall back to the merge.</p>
+<p>Tests: the prelude's sort tests, which already cover every length
+to 64, comparisons that are no order and stability across runs,
+under both backends and the sanitizers; new ones for few distinct
+keys (stability among thousands of equal keys), for a comparison
+built to choose bad pivots (the bound holds: a count of
+comparisons under a multiple of n log n), and the fuzz function of
+#1085.</p>
+</li>
+</ol>
+<ol>
+<li>
+<p><strong>The stretch found by the cut</strong>, in place of filling each short
+run: where the two sorts meet.</p>
+<p>Tests: lists that alternate long runs and stretches without order,
+each checked sorted and stable.</p>
+</li>
+</ol>
+<ol>
+<li><strong>bench/RESULTS.md</strong>, with the suite's rerun on a quiet machine,
+and <code>htdocs/performance.html</code> if <code>dispatch</code>'s line changes.</li>
+</ol>
+<h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
+<ol>
+<li><strong>How short is "no run"?</strong> Sixteen is the insertion's threshold,
+not a measured boundary between merging and partitioning; Rust
+scales its own with the square root of the length. Part 1 decides.</li>
+<li><strong>Inline or through a pointer?</strong> Decided by part 1's two columns
+and by what the template's size does to a program with many sort
+sites.</li>
+</ol>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
