@@ -7,7 +7,13 @@ time, the stripped binary size, the best-of-N run wall time and the
 peak resident set, checks that every implementation prints the same
 thing, and writes a Markdown report to bench/out/report.md.
 
-    python3 suite.py [--runs N] [--only a,b,c] [--micro]
+    python3 suite.py [--runs N] [--only a,b,c] [--micro] [--reuse]
+
+With --reuse, the binaries and the compiler a previous run left in
+bench/out are measured again and nothing is built: the compile times
+and sizes are that run's (bench/out/build.json). A first run under
+load can so check that everything builds and agrees, and a second one
+on a quiet machine only time the runs.
 
 With --micro, or --only micro, the library micro-benchmarks in
 bench/micro (@bench functions, see SPEC §8.5) run through
@@ -15,6 +21,7 @@ bench/micro (@bench functions, see SPEC §8.5) run through
 """
 import argparse
 import glob
+import json
 import os
 import platform
 import re
@@ -79,9 +86,19 @@ def wall(cmd, env=None, cwd=None):
     return t
 
 
-def build(name, lang, gocache):
+# What a run built: "name_lang" -> [compile seconds, stripped bytes],
+# kept in bench/out/build.json for --reuse.
+BUILT = {}
+
+
+def build(name, lang, gocache, reuse=False):
     src_dir = os.path.join(ROOT, name, SRC_LANG.get(lang, lang))
     binary = os.path.join(OUT, f"{name}_{lang}")
+    key = f"{name}_{lang}"
+    if reuse:
+        if key not in BUILT or not os.path.exists(binary):
+            sys.exit(f"--reuse: {binary} was not built by the run before; run the suite once without --reuse")
+        return binary, BUILT[key][0], BUILT[key][1]
     if lang == "c":
         src = glob.glob(os.path.join(src_dir, "*.c"))
         t = wall(["cc", "-std=gnu11", "-O2", "-o", binary, *src, "-lm", "-lpthread"])
@@ -111,6 +128,7 @@ def build(name, lang, gocache):
     stripped = binary + ".stripped"
     shutil.copy(binary, stripped)
     subprocess.run(["strip", stripped], check=True, capture_output=True)
+    BUILT[key] = [t, os.path.getsize(stripped)]
     return binary, t, os.path.getsize(stripped)
 
 
@@ -165,16 +183,22 @@ def main():
     ap.add_argument("--runs", type=int, default=5)
     ap.add_argument("--only", default="")
     ap.add_argument("--micro", action="store_true")
+    ap.add_argument("--reuse", action="store_true")
     a = ap.parse_args()
     names = [n for n in BENCHES if not a.only or n in a.only.split(",")]
     micro = a.micro or a.only == "micro"
-    shutil.rmtree(OUT, ignore_errors=True)
-    os.makedirs(OUT)
+    if a.reuse:
+        with open(os.path.join(OUT, "build.json")) as f:
+            BUILT.update(json.load(f))
+    else:
+        shutil.rmtree(OUT, ignore_errors=True)
+        os.makedirs(OUT)
     if "wordcount" in names:
         if not os.path.isdir(DATA):
             subprocess.run(["go", "run", ".", "-dir", DATA, "-n", "8", "-size", str(32 << 20)], cwd=os.path.join(ROOT, "gen"), check=True)
         BENCHES["wordcount"] = (sorted(glob.glob(os.path.join(DATA, "*.txt"))), True)
-    subprocess.run(["go", "build", "-o", os.path.join(OUT, "deox"), "./cmd/deox"], cwd=os.path.dirname(ROOT), check=True)
+    if not a.reuse:
+        subprocess.run(["go", "build", "-o", os.path.join(OUT, "deox"), "./cmd/deox"], cwd=os.path.dirname(ROOT), check=True)
     gocache = tempfile.mkdtemp()
     lines = []
     summary = []
@@ -193,7 +217,7 @@ def main():
                 continue
             if (name, lang) in SKIP:
                 continue
-            binary, ct, size = build(name, lang, gocache)
+            binary, ct, size = build(name, lang, gocache, a.reuse)
             t, rss, out = measure(binary, args, a.runs)
             if t is None:
                 lines.append(f"| {LABEL[lang]} | {ct:.2f} | {size // 1024} | over {TIMEOUT} s | — |")
@@ -218,6 +242,9 @@ def main():
                 lines.append("```\n" + out.strip() + "\n```")
         summary.append((name, times))
     shutil.rmtree(gocache, ignore_errors=True)
+    if not a.reuse:
+        with open(os.path.join(OUT, "build.json"), "w") as f:
+            json.dump(BUILT, f)
     head = ["| benchmark | C | Rust | Go | Zig | V | deox C backend | deox LLVM backend | deox arenas | deox Simd, C backend | deox Simd, LLVM backend | C backend / C | LLVM backend / C | LLVM / C backend |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for name, times in summary:
         row = f"| {name} |"

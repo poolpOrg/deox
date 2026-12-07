@@ -187,7 +187,7 @@ main { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
 .row span:nth-child(4), .row span:nth-child(5) { text-align: right; font-variant-numeric: tabular-nums; }
 .row.other { color: var(--dim); }
 .bar { height: 12px; }
-.bar i { display: block; height: 100%; width: calc(var(--v) / 1102.4 * 100%); background: var(--dither); opacity: .55; }
+.bar i { display: block; height: 100%; width: calc(var(--v) / 1109.2 * 100%); background: var(--dither); opacity: .55; }
 .row:not(.other):not(.head) .bar i { background: var(--ink); opacity: 1; }
 .row.gold { font-weight: 600; }
 
