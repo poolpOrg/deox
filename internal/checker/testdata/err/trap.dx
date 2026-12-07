@@ -7,15 +7,15 @@ struct N { v: int }
 struct M { v: int }
 struct P { v: int }
 
-@trap fn (a: N) add(b: N) -> Result[N, Oops] { return Ok(a.copy()) }
-@trap fn (a: N) neg() -> Result[N, Oops] { return Ok(a.copy()) }
+@trap fn (a: N) add(b: N) -> Result[N, Oops] { return Ok(a) }
+@trap fn (a: N) neg() -> Result[N, Oops] { return Ok(a) }
 
-@trap fn (a: M) add(b: M) -> M { return a.copy() }                    // ERROR "`@trap` is for a method that can fail, fn (a: M) add(b: M) -> Result[M, E], its operands borrowed and of the one type, and M.add is not; a method of the type itself needs no `@trap`"
-@trap fn (a: M) plus(b: M) -> Result[M, Oops] { return Ok(a.copy()) }  // ERROR "`@trap` goes before the method behind an operator, add, sub, mul, div, rem or neg, and plus is not one"
+@trap fn (a: M) add(b: M) -> M { return a }                    // ERROR "`@trap` is for a method that can fail, fn (a: M) add(b: M) -> Result[M, E], its operands borrowed and of the one type, and M.add is not; a method of the type itself needs no `@trap`"
+@trap fn (a: M) plus(b: M) -> Result[M, Oops] { return Ok(a) }  // ERROR "`@trap` goes before the method behind an operator, add, sub, mul, div, rem or neg, and plus is not one"
 @trap fn (a: M) mul(b: M) -> Option[M] { return None }                 // ERROR "`@trap` is for a method that can fail, fn (a: M) mul(b: M) -> Result[M, E]"
-@trap fn (a: P) add(b: P) -> Result[P, int] { return Ok(a.copy()) }    // ERROR "`@trap` panics with the error's message, and int has no message() -> string"
+@trap fn (a: P) add(b: P) -> Result[P, int] { return Ok(a) }    // ERROR "`@trap` panics with the error's message, and int has no message() -> string"
 @trap fn free() { }                                                     // ERROR "`@trap` goes before the method behind an operator, add, sub, mul, div, rem or neg, and free is not one"
-@trap(1) fn (a: M) sub(b: M) -> Result[M, Oops] { return Ok(a.copy()) } // ERROR "`@trap` takes no argument; remove (...)"
+@trap(1) fn (a: M) sub(b: M) -> Result[M, Oops] { return Ok(a) } // ERROR "`@trap` takes no argument; remove (...)"
 @trap struct Q { v: int }                                               // ERROR "@trap belongs before a function, not before a struct"
 
 @nopanic fn sum(a: N, b: N) -> N {

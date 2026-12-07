@@ -3238,6 +3238,10 @@ func (l *llGen) fstring(x *ast.FString) llVal {
 	sb := l.allocaFor(sbT, "sb")
 	l.scratch(sb, sbT)
 	l.memzero(sb, sbT)
+	if n, ok := l.g.fstringBound(x); ok {
+		l.declare("dx_sb_reserve_exact", "declare void @dx_sb_reserve_exact(ptr, i64)")
+		l.emit("call void @dx_sb_reserve_exact(ptr %s, i64 %d)", sb, n)
+	}
 	l.fstringInto(x, sb)
 	l.rtBridge("dxb_rt_sb_into_string", "void dxb_rt_sb_into_string(dx_string *out, dx_sb *sb) { *out = dx_sb_into_string(sb); }", "declare void @dxb_rt_sb_into_string(ptr, ptr)")
 	st := types.Typ[types.String]

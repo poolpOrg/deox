@@ -6,9 +6,8 @@ under both backends. The ten steps of "How it would be built" are
 done, and their *Done* paragraphs say what was built and how it is
 tested. The open questions at the end are not part of any step. A
 further design, "A whole function in assembly" (#963), is at the end:
-the user took its recommendations, and it is being built step by
-step. It was
-written to find out whether deox can let unsafe code write a few
+the user took its recommendations, and its six steps are done too. It
+was written to find out whether deox can let unsafe code write a few
 instructions in place, with every register it reads and writes named
 and typed, so that the checker knows what the block touches, both
 backends lower it, and `unsafe` still says where to look.
@@ -1483,10 +1482,11 @@ Each step is one pull request, with its tests.
    a toolchain for the target is installed: in CI, as the plan said.
    On `386` the arguments are on the stack and a `u64` comes back in
    `edx:eax`; on `arm` the switch is Thumb-2 and saves `d8` to `d15`
-   with the general registers. One thing the assembling found: in
-   Intel syntax clang reads `1b` as a number in binary when it
-   assembles for `386`, so a `jmp 1b` is refused there; the block's
-   label is `2`. Written where neither target can be built: the
+   with the general registers. One thing the assembling found: under
+   `-masm=intel` clang reads `1b` in a top-level assembly as a number
+   in binary and refuses a `jmp 1b`. The numeric labels of an x86
+   function's template are therefore emitted under names of the
+   function's own, as a block's already were (#823). Written where neither target can be built: the
    emitted assembly of both was assembled with clang and read, and CI
    is where the program first ran on them.
 
@@ -1545,6 +1545,30 @@ Each step is one pull request, with its tests.
 6. **The persona page and the docs.** SPEC §9 and §12, SYNTAX §12,
    docs/freestanding.md's "No interrupt calling convention", the
    systems persona's "not yet a fit if" line, and #963 closed.
+
+   *Done.* SPEC §2.7 says what a whole function in assembly is and
+   what the checker holds it to, beside inline assembly, where the
+   reference already had it; SYNTAX §12 has the form, an example of
+   each convention, `sym` and `const`, and the options.
+   docs/freestanding.md's "No interrupt calling convention" says the
+   stub is written in deox now. The systems persona's line no longer
+   says that such a routine is an assembly file; it says what a
+   kernel's author would meet next, the two limits found while
+   building this, which #1057 is about:
+   - **Two contexts of compiled deox code are not switched by this
+     alone.** Compiled code checks its stack against a limit the
+     runtime holds, one for the program on a freestanding target, so a
+     context on a stack of the program's own stops with "stack
+     overflow" where a board sets that limit. The tests' second
+     context is written in assembly for that reason. A kernel's tasks
+     need the limit switched with the stack: a hook of the runtime's,
+     not a matter of syntax.
+   - **An entry saves what its template saves.** The compiler adds
+     nothing to a function written in assembly, so the floating-point
+     and vector registers are the author's to save where the handler
+     is compiled code; the boot test's entries do, and the Cortex-M
+     and RISC-V switches of step 5 do not, their contexts computing
+     with no float.
 
 ### Choices for the user
 

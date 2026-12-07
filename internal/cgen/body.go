@@ -2783,8 +2783,56 @@ func unescape(s string) string { return lexer.Unescape(s) }
 func (g *Gen) genFString(x *ast.FString, consume bool) string {
 	sb := g.tmp("sb")
 	g.w("dx_sb %s = dx_sb_new();", sb)
+	if n, ok := g.fstringBound(x); ok {
+		g.w("dx_sb_reserve_exact(&%s, %d);", sb, n)
+	}
 	g.genFStringInto(x, sb)
 	return g.ownedTemp(types.Typ[types.String], fmt.Sprintf("dx_sb_into_string(&%s)", sb), consume)
+}
+
+// fstringFirstBlock is the room a builder's first block has when
+// nothing was reserved (dx_sb_reserve).
+const fstringFirstBlock = 64
+
+// fstringBound is the most bytes an f-string can come to, when its
+// parts say so before it runs: literal text, and integers, bools and
+// runes written without a spec. Such an f-string reserves that much
+// and its string keeps a block of that size, where the first block of
+// a builder is 64 bytes whatever is written to it: f"key-{i}" is 24
+// bytes at most. An f-string with a part of any length (a string, a
+// float, a value with its own format, a spec's width) has no bound, and
+// one whose bound reaches the first block's size gains nothing from it.
+func (g *Gen) fstringBound(x *ast.FString) (int, bool) {
+	n := 0
+	for _, part := range x.Parts {
+		if part.X == nil {
+			n += len(unescape(part.Text))
+			continue
+		}
+		if part.Spec != "" {
+			return 0, false
+		}
+		b, ok := g.typeOf(part.X).(*types.Basic)
+		if !ok {
+			return 0, false
+		}
+		switch {
+		case b.Kind == types.Bool:
+			n += len("false")
+		case b.Kind == types.Rune:
+			n += 4 // UTF-8's longest
+		case b.Kind == types.U128 || b.Kind == types.I128:
+			n += 40 // 39 digits and a sign
+		case b.IsInteger() && !b.IsUntyped():
+			n += 20 // 2^64 has 20 digits; -2^63 has 19 and a sign
+		default:
+			return 0, false
+		}
+	}
+	if n == 0 || n >= fstringFirstBlock {
+		return 0, false
+	}
+	return n, true
 }
 
 // genFStringInto appends the pieces of an f-string to the dx_sb at sb,

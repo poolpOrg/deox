@@ -179,7 +179,7 @@ func TestEffectsRealtime(t *testing.T) {
 	}
 	info, _ := Check(Config{StdRoot: stdRoot}, name, src)
 	keeps := map[string]bool{
-		"Biquad.run": true, "bump": true, "Copier.run": false, "polls": false,
+		"Biquad.run": true, "bump": true, "Copier.label": false, "polls": false,
 		"locks": false, "says": false, "naps": false, "adds": false,
 	}
 	seen := map[string]bool{}

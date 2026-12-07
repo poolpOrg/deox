@@ -20,8 +20,8 @@ fn reach(xs: List[string], p: P, c: bool) {
     println((if c { xs } else { strs(3) })[0])
     println(first(if c { xs } else { strs(4) }))
     let n = (if c { p } else { mk(3) }).items.len()
-    let name = (if c { p } else { mk(5) }).name.copy()
-    let last = (if c { xs } else { strs(3) })[1..][0].copy()
+    let name = (if c { p } else { mk(5) }).name
+    let last = (if c { xs } else { strs(3) })[1..][0]
     let both = if c { xs[0] } else { xs[1] }  // two borrows of one source: no temporary
     println(f"{n} {name} {last} {both}")
 }

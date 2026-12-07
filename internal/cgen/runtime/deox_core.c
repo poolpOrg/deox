@@ -242,6 +242,19 @@ void dx_sb_reserve(dx_sb *sb, dx_size extra) {
 	sb->cap = cap;
 }
 
+/* Room for n bytes in a builder that has none yet, and no more: for a
+ * text whose length the compiler has bounded, an f-string of literal
+ * bytes and integers say, whose string then keeps a block of its size
+ * and not dx_sb_reserve's first 64 bytes. A builder that already has a
+ * block is left as it is. */
+void dx_sb_reserve_exact(dx_sb *sb, dx_size n) {
+	if (sb->data != NULL || n <= 0) return;
+	char *blk = malloc(DX_SB_HDR + (size_t)n + 1);
+	if (blk == NULL) dx_panic_cstr("out of memory");
+	sb->data = blk + DX_SB_HDR;
+	sb->cap = n;
+}
+
 void dx_sb_copy_within_slow(dx_sb *sb, dx_size from, dx_size n) {
 	dx_size len = sb->len;
 	if ((uint64_t)from >= (uint64_t)len) {

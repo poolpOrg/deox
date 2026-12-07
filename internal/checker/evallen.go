@@ -20,11 +20,15 @@ import (
 // the length of is a cycle, refused with the chain.
 
 type lenState struct {
-	done    map[*types.Var]int64
-	failed  map[*types.Var]bool
-	pending map[*types.Var]*types.PendingLen
-	order   []*types.Var // the pending consts, in the order they were met
-	stack   []*types.Var // the consts being evaluated, outermost first
+	done   map[*types.Var]int64
+	failed map[*types.Var]bool
+	// failedAt is the index of the error that made each const fail: a
+	// body whose check is undone takes its errors with it, and the
+	// const is then computed, and refused, again (unfail).
+	failedAt map[*types.Var]int
+	pending  map[*types.Var]*types.PendingLen
+	order    []*types.Var // the pending consts, in the order they were met
+	stack    []*types.Var // the consts being evaluated, outermost first
 	// resolving is the package whose types and signatures are being
 	// resolved, where a length waits.
 	resolving *pkg
@@ -32,7 +36,7 @@ type lenState struct {
 
 func (c *Checker) lenState() *lenState {
 	if c.lens == nil {
-		c.lens = &lenState{done: map[*types.Var]int64{}, failed: map[*types.Var]bool{}, pending: map[*types.Var]*types.PendingLen{}}
+		c.lens = &lenState{done: map[*types.Var]int64{}, failed: map[*types.Var]bool{}, failedAt: map[*types.Var]int{}, pending: map[*types.Var]*types.PendingLen{}}
 	}
 	return c.lens
 }
@@ -155,6 +159,29 @@ func (c *Checker) resolvePendingLengths(p *pkg) {
 	ls.order = nil
 }
 
+// lengthFailed records that v cannot be a length, the last error
+// reported being why.
+func (c *Checker) lengthFailed(v *types.Var) {
+	ls := c.lenState()
+	ls.failed[v] = true
+	ls.failedAt[v] = len(c.errors) - 1
+}
+
+// unfailLengths forgets the consts found unfit to be a length by an
+// error at index from or later, which a rollback is removing: the
+// error is said once for a const, and would not be said again.
+func (c *Checker) unfailLengths(from int) {
+	if c.lens == nil {
+		return
+	}
+	for v, at := range c.lens.failedAt {
+		if at >= from {
+			delete(c.lens.failed, v)
+			delete(c.lens.failedAt, v)
+		}
+	}
+}
+
 // lengthOf computes the const v for the length at at, checking first
 // what its evaluation reaches.
 func (c *Checker) lengthOf(at ast.Expr, v *types.Var) int64 {
@@ -178,12 +205,12 @@ func (c *Checker) lengthOf(at ast.Expr, v *types.Var) int64 {
 	before := len(c.errors)
 	c.ensureValue(p, vd)
 	if len(c.errors) > before {
-		ls.failed[v] = true
+		c.lengthFailed(v)
 		return 0
 	}
 	if k, ok := intKindOf(v.Type); !ok || v.Type == nil {
 		c.errorf(at.Pos(), "%s is a %s, and an array length is an integer: declare it as a const of an integer type", v.Name(), v.Type)
-		ls.failed[v] = true
+		c.lengthFailed(v)
 		return 0
 	} else {
 		var busy string
@@ -193,18 +220,18 @@ func (c *Checker) lengthOf(at ast.Expr, v *types.Var) int64 {
 			return 0
 		}
 		if len(c.errors) > before {
-			ls.failed[v] = true
+			c.lengthFailed(v)
 			return 0
 		}
 		if err != nil {
 			c.errorf(at.Pos(), "%s cannot be the length: its value cannot be computed: %s%s", v.Name(), err.Msg, err.chain())
-			ls.failed[v] = true
+			c.lengthFailed(v)
 			return 0
 		}
 		n := k.toBig(val)
 		if n.Sign() < 0 || n.Cmp(big.NewInt(1<<40)) > 0 {
 			c.errorf(at.Pos(), "%s is %s, which is not an array length: a length is between 0 and 2^40", v.Name(), n)
-			ls.failed[v] = true
+			c.lengthFailed(v)
 			return 0
 		}
 		ls.done[v] = n.Int64()
@@ -309,5 +336,5 @@ func (c *Checker) lengthCycle(at ast.Expr, v *types.Var, fn string) {
 	}
 	chain = append(chain, "["+v.Name()+"]")
 	c.errorf(at.Pos(), "%s cannot be this length: its value needs the array type it sizes (%s); compute it without that type, or give the array a length of its own", v.Name(), strings.Join(chain, " needs "))
-	ls.failed[v] = true
+	c.lengthFailed(v)
 }

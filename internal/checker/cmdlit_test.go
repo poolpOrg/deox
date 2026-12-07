@@ -176,7 +176,7 @@ func TestCmdLiteralChecks(t *testing.T) {
 
 struct Host { name: string }
 
-fn (h: Host) format() -> string { return h.name.copy() }
+fn (h: Host) format() -> string { return h.name }
 
 fn main() -> Result[(), Error] {
     let cmd = "ls"
@@ -244,7 +244,7 @@ func TestCmdShellLint(t *testing.T) {
 // process.command(cmd, args) is still a Command; and a method command
 // on another value is an ordinary call, its string a plain one.
 func TestCommandLiteralSpelling(t *testing.T) {
-	head := "import p \"os/process\"\n\nstruct Db { name: string }\n\nfn (d: Db) command(q: string) -> string { return q.copy() }\n\nfn main() -> Result[(), Error] {\n    let x = \"ls\"\n    let d = Db{ name: \"db\" }\n    "
+	head := "import p \"os/process\"\n\nstruct Db { name: string }\n\nfn (d: Db) command(q: string) -> string { return q }\n\nfn main() -> Result[(), Error] {\n    let x = \"ls\"\n    let d = Db{ name: \"db\" }\n    "
 	for _, c := range []struct{ body, want string }{
 		{`let a: p.Pipeline = p.command("ls -l {x}")`, ""},
 		{`let a: p.Command = p.command("ls", [string][])`, ""},

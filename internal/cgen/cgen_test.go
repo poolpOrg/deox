@@ -214,6 +214,13 @@ func TestPrograms(t *testing.T) {
 			wantOut: "1 1\n4\nclose 4\nclose 5\n2 2\n1 2 true 6 9 10\nclose 10\nclose 9\nclose 7\nclose 8\nclose 6\nclose 3\nclose 2\nclose 1\n",
 		},
 		{
+			// A body checked twice, the second time owning what the
+			// first borrowed: no mark of the first check is left for
+			// the backends, and each Conn is closed once.
+			file:    "recheck.dx",
+			wantOut: "let 2\nclose 2\nafter let\nfull 4\nclose 4\nafter match\nused 6 6\nclose 6\nafter used\nwalk 8\nclose 8\nafter walk\nend 1 0 1 0 1 0\ntwo had 2\none two again 2 3\n5 4 6 7\n9 8\nclose 9\nclose 8\nclose 6\nclose 7\nclose 5\nclose 4\nclose 2\nclose 3\nclose 1\nclose 7\nclose 5\nclose 3\nclose 1\n",
+		},
+		{
 			// Methods' modes, read from their bodies and from the
 			// interfaces their types claim.
 			file:    "infermethod.dx",
@@ -2089,6 +2096,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/infermode.dx", must: true},
 		{file: "../checker/testdata/ok/infermethod.dx", must: true},
 		{file: "../checker/testdata/ok/inferfn.dx", must: true},
+		{file: "../checker/testdata/ok/recheck.dx", must: true},
 		{file: "../checker/testdata/ok/adapterpanic.dx", args: []string{"value"}, must: true},
 		{file: "../checker/testdata/ok/adapterpanic.dx", args: []string{"generic"}, must: true},
 		{file: "../checker/testdata/ok/handover.dx", must: true},

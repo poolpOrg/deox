@@ -25,7 +25,11 @@ fn handler() { }
 extern "interrupt" fn entry() asm {
     amd64 {
         "sub rsp, {frame}"
+        "1:"
         "call {h}"
+        "jnz 1b"
+        "jz 1f"
+        "1:"
         "add rsp, {frame}"
         "iretq"
         h = sym(handler)
@@ -112,7 +116,12 @@ fn main() {
 			}
 			switch arch {
 			case "amd64":
-				want = append(want, `"\011sub rsp, 40\012"`)
+				// The numeric labels are names of the function's own:
+				// 1b the one before, 1f the one after.
+				want = append(want, `"\011sub rsp, 40\012"`, `"\011.Ldx1_0_entry:\012"`, `"\011jnz .Ldx1_0_entry\012"`, `"\011jz .Ldx1_1_entry\012"`, `"\011.Ldx1_1_entry:\012"`)
+				if strings.Contains(c, "1b") || strings.Contains(c, "1f\\012") {
+					t.Errorf("the C for amd64 still has a numeric label reference")
+				}
 			case "arm":
 				// Thumb, marked so, and a template's braces as written.
 				want = append(want, `".syntax unified\n"`, `".thumb\n"`, `".thumb_func\n"`, `".type " DX_FN_SYM(entry) ", %function\n"`, `"\011push {r4, lr}\012"`)

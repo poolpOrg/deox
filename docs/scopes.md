@@ -362,7 +362,7 @@ error: the scope s is not waited for when the block ends here
   a sync.mutex, or move it into one task"
 - "the task borrows line, which derives from buf, declared inside this
   with block and dropped before the scope waits; declare buf before
-  the with, or capture an owned copy: let line = line.copy()"
+  the with, or capture an owned copy: let line = line"
 - "task.Scope[FetchError] needs FetchError to hold a cancellation: add
   a variant Cancelled(task.Error), or use task.scope(), whose errors
   are boxed"
