@@ -1,9 +1,11 @@
 # A sort that partitions where there are no runs: a design sketch
 
-Status: a note. Nothing of it is built; it says what the list's sort
-does today, what is left against Rust's, how a stable partition would
-be added beside the merge, what bounds its worst case, and the parts
-in order.
+Status: a note, stopped at its first part. The partition was measured
+in a C harness and did not pass the gate set for it (it runs more
+instructions than the merge on random input), so nothing of it is
+built. The page says what the list's sort does today, what is left
+against Rust's, how a stable partition would be added beside the
+merge, what was measured, and when it would be worth reopening.
 
 Issue: [#1038](https://github.com/poolpOrg/deox/issues/1038).
 
@@ -149,6 +151,34 @@ first and loops on the larger, so its depth is at most log2 n frames.
    Test: the harness's own check that every variant's output is in
    order with one checksum.
 
+   *Measured, gate not met* (2026-12-07). The partition of "The
+   design" was written in C beside #1085's merge and run on a million
+   64-bit integers, its output checked in order and under the address
+   and undefined-behaviour sanitizers. The sort alone, the run without
+   it subtracted; instructions are exact, cycles were read on a loaded
+   machine and moved by a fifth between batches:
+
+   | input | the merge of #1085 | the partition | Rust |
+   |---|---:|---:|---:|
+   | random | 292 M instructions, 150 to 195 M cycles | 334 to 381 M, 127 to 160 M | 228 M, 76 to 99 M |
+   | sixteen keys, at random | 290 M, 150 to 206 M | 103 M, 38 to 45 M | 52 M, 17 to 23 M |
+   | half in runs of 50,000, half random | 263 M, 158 to 169 M | 201 to 225 M, 86 to 100 M | 183 M, 75 to 86 M |
+
+   In order, in reverse and in rising runs of 1,000 nothing changes:
+   the partition is never reached. On random input it runs more
+   instructions than the merge, for fewer cycles, and the gate was 250
+   M; on sixteen keys it runs a third of the merge's, 3 M over the
+   gate of 100 M. What separates it from Rust on random input, 100 to
+   150 M instructions, is the quality of Rust's small sorts and
+   pivots, not the idea.
+
+   So the work stops here. A second algorithm at every sort site, for
+   the case of few distinct keys alone, is not worth its code size on
+   these figures. It would be worth reopening for a real program that
+   sorts records by a key of few values (a status, a category) and
+   spends its time there, measured on that program and on a quiet
+   machine.
+
 2. **The partition in `DX_SORT_BODY`**, called for a stretch without
    runs, with the depth bound and its fall back to the merge.
 
@@ -173,7 +203,14 @@ first and loops on the larger, so its depth is at most log2 n frames.
 
 1. **How short is "no run"?** Sixteen is the insertion's threshold,
    not a measured boundary between merging and partitioning; Rust
-   scales its own with the square root of the length. Part 1 decides.
-2. **Inline or through a pointer?** Decided by part 1's two columns
-   and by what the template's size does to a program with many sort
-   sites.
+   scales its own with the square root of the length. Part 1 shows no
+   boundary: handing the pieces of a partition back to the merge at
+   16, 64, 256, 2,048 and 16,384 elements, the instructions on random
+   input fall steadily (381, 368, 356, 344, 334 M) and the cycles do
+   not move. It is a tuning for a quiet machine, if the work goes on.
+2. **Inline or through a pointer?** Inline. With the comparison
+   called through a pointer the merge runs 473 M instructions on
+   random input where it runs 292 M inlined, and the partition 581 M
+   where it runs 381 M (158 M against 103 M on sixteen keys): a call a
+   comparison costs 50 to 60% more. The price is the template's size
+   at each sort site whose comparison is a closure literal.
