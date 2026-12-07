@@ -3574,8 +3574,9 @@ func (g *Gen) genArrayLit(x *ast.ArrayLit, consume bool) string {
 			// Nothing to zero: a 0 would be one element too many.
 			return g.ownedTemp(t, fmt.Sprintf("(%s){ }", g.cType(t)), consume)
 		}
-		if zeroNeedsInit(t) {
-			// [4]string{}: four empty strings, not four without a buffer.
+		if g.zeroNeedsInit(t) {
+			// [4]string{}: four empty strings, not four without a buffer;
+			// [4]Option[int]{}: four None, not four Some(0).
 			return g.ownedTemp(t, g.zeroValue(t), consume)
 		}
 		return g.ownedTemp(t, fmt.Sprintf("(%s){ 0 }", g.cType(t)), consume)
@@ -3603,6 +3604,18 @@ func (g *Gen) genArrayLit(x *ast.ArrayLit, consume bool) string {
 	parts := g.inOrder(x.Elems, func(i int) string {
 		return g.coerce(g.genExpr(x.Elems[i], true), g.typeOf(x.Elems[i]), elemT)
 	})
+	if at, ok := types.Underlying(g.subst(t)).(*types.Array); ok && at.Len > int64(len(parts)) && g.zeroNeedsInit(at.Elem) {
+		// [4]string{"a"}: the elements not given take the default, which
+		// is not zero bits (zeroNeedsInit): the array is the default,
+		// and the given elements are written over it, the default's
+		// owning nothing that would need a drop.
+		name := g.tmp("a")
+		g.w("%s %s = %s;", g.cType(t), name, g.zeroValue(t))
+		for i, p := range parts {
+			g.w("%s.a[%d] = %s;", name, i, p)
+		}
+		return g.ownedTemp(t, name, consume)
+	}
 	return g.ownedTemp(t, fmt.Sprintf("(%s){ .a = { %s } }", g.cType(t), strings.Join(parts, ", ")), consume)
 }
 
@@ -4194,25 +4207,34 @@ func (g *Gen) genBuiltinCall(x *ast.CallExpr, ci *checker.CallInfo, consume bool
 	return "0"
 }
 
-// zeroNeedsInit reports whether t's default value is not all zero bits:
-// a string, whose default is the empty literal, or an array, a tuple or
-// a struct that holds one where it lies. Zero bits there would be a
-// string with no buffer, which nothing reads safely.
-func zeroNeedsInit(t types.Type) bool {
+// zeroNeedsInit reports whether t's default value is not all zero bits
+// (SPEC §11.2): a string, whose default is the empty literal; an
+// Option with a tag, whose None is not the tag zero bits read as, Some
+// being variant 0; or an array, a tuple or a struct that holds either
+// where it lies, at any depth. Zero bits there would be a string with
+// no buffer, or Some of bytes nobody wrote, whose drop runs on them.
+// An Option in a pointer's niche is None as NULL, which zero bits are,
+// and the numbers, bools, runes, pointers and collections are zero
+// bits too: those stay a memset.
+func (g *Gen) zeroNeedsInit(t types.Type) bool {
+	if n, ok := t.(*types.Named); ok && g.optionType != nil && n.Origin() == g.optionType {
+		_, niche := g.optNiche(t)
+		return !niche
+	}
 	switch u := types.Underlying(t).(type) {
 	case *types.Basic:
 		return u.Kind == types.String || u.Kind == types.Bytes
 	case *types.Array:
-		return u.Len > 0 && zeroNeedsInit(u.Elem)
+		return u.Len > 0 && g.zeroNeedsInit(u.Elem)
 	case *types.Tuple:
 		for _, e := range u.Elems {
-			if zeroNeedsInit(e) {
+			if g.zeroNeedsInit(e) {
 				return true
 			}
 		}
 	case *types.Struct:
 		for _, f := range u.Fields {
-			if zeroNeedsInit(f.Type) {
+			if g.zeroNeedsInit(f.Type) {
 				return true
 			}
 		}
@@ -4228,7 +4250,7 @@ func (g *Gen) zeroValue(t types.Type) string {
 // zeroValueAt is zeroValue at a depth of nested arrays, which names the
 // loop of each.
 func (g *Gen) zeroValueAt(t types.Type, depth int) string {
-	if zeroNeedsInit(t) {
+	if g.zeroNeedsInit(t) {
 		switch u := types.Underlying(t).(type) {
 		case *types.Array:
 			// Element by element: the array may be long.
@@ -4238,7 +4260,7 @@ func (g *Gen) zeroValueAt(t types.Type, depth int) string {
 		case *types.Tuple:
 			var parts []string
 			for i, e := range u.Elems {
-				if zeroNeedsInit(e) {
+				if g.zeroNeedsInit(e) {
 					parts = append(parts, fmt.Sprintf("._%d = %s", i, g.zeroValueAt(e, depth)))
 				}
 			}
@@ -4246,7 +4268,7 @@ func (g *Gen) zeroValueAt(t types.Type, depth int) string {
 		case *types.Struct:
 			var parts []string
 			for i, f := range u.Fields {
-				if zeroNeedsInit(f.Type) {
+				if g.zeroNeedsInit(f.Type) {
 					parts = append(parts, fmt.Sprintf(".%s = %s", fieldName(f, i), g.zeroValueAt(f.Type, depth)))
 				}
 			}

@@ -6017,10 +6017,16 @@ names the element without one. A default is a valid value of its type
 in every respect: dropping it, copying it and matching on it behave as
 for any other value.
 
-Implementation status: not yet. The default is emitted as zeroed
-memory, which is right for the scalars and wrong elsewhere: a zeroed
-`Option` reads as `Some(0)`, since `Some` is variant 0, and a zeroed
-string inside a struct, a tuple or an array is not a valid string.
+Implementation status: in, in both backends. A default is zero bits
+where zero bits are it, which a `memset` writes: the numbers, `bool`,
+`rune`, a collection, a raw pointer, and an `Option` whose `None` is a
+null pointer (of a `ref`, a `weak`, a channel or an arena pointer).
+Where they are not, a string and an `Option` with a tag (whose `None`
+is not variant 0), the default is written member by member, at any
+depth of fields, tuple members and array elements, an array's in a
+loop; the LLVM backend calls one function per such type that the C
+backend writes. An array literal with fewer elements than its length
+is the default first, its elements written over it.
 
 ### 11.3 Declarations and definite assignment
 
