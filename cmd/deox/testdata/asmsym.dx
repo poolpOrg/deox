@@ -1,0 +1,86 @@
+// A function written in assembly that calls a function of the program
+// by its exported name, in a hosted program (docs/asm.md, #963). The
+// call of tick is a plain call, on the task's stack, and the exported
+// function is entered there, with no C in between. cmp does the same
+// while C is on the stack: qsort calls it, it calls tick, tick calls
+// the handler.
+
+import "ffi"
+
+const step: u64 = 3
+
+let mut ticks: u64 = 0
+let mut compared: u64 = 0
+
+/// The handler: called from assembly, by its exported name.
+@export("count_tick")
+fn on_tick(n: u64) -> u64 {
+    // Enough of a frame to be seen if it lay over another's.
+    let mut pad: [64]u64 = [64]u64{}
+    for i in 0..64 { pad[i] = n + i as u64 }
+    ticks += pad[0]
+    return ticks + pad[63] - n - 63
+}
+
+/// Calls the handler times times, with step.
+extern "c" fn tick(times: u64) -> u64 asm {
+    amd64 {
+        "push rbx"
+        "mov rbx, rdi"
+        "1:"
+        "mov rdi, {step}"
+        "call {handler}"
+        "dec rbx"
+        "jnz 1b"
+        "pop rbx"
+        "ret"
+        handler = sym(on_tick)
+        step = const(step)
+    }
+    arm64 {
+        "stp x29, x30, [sp, #-32]!"
+        "str x19, [sp, #16]"
+        "mov x19, x0"
+        "1:"
+        "mov x0, #{step}"
+        "bl {handler}"
+        "subs x19, x19, #1"
+        "b.ne 1b"
+        "ldr x19, [sp, #16]"
+        "ldp x29, x30, [sp], #32"
+        "ret"
+        handler = sym(on_tick)
+        step = const(step)
+    }
+}
+
+extern "c" fn qsort(base: *ffi.c_void, n: int, width: int, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
+
+/// Called by qsort, with C's frames between it and main.
+fn cmp(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {
+    // Locals that a frame laid over this one would change.
+    let mut keep: [32]u64 = [32]u64{}
+    for i in 0..32 { keep[i] = i as u64 * 7 }
+    compared += 1
+    let mut x: ffi.c_int = 0
+    let mut y: ffi.c_int = 0
+    unsafe {
+        discard tick(1)
+        x = *ffi.as_ptr[ffi.c_int](a)
+        y = *ffi.as_ptr[ffi.c_int](b)
+    }
+    for i in 0..32 { assert(keep[i] == i as u64 * 7, "cmp's frame was written over") }
+    if x < y { return -1 as ffi.c_int }
+    if x > y { return 1 as ffi.c_int }
+    return 0 as ffi.c_int
+}
+
+fn main() {
+    let mut first: u64 = 0
+    unsafe { first = tick(5) }
+    println(f"tick {first}, ticks {ticks}")
+    let mut xs: [8]ffi.c_int = [5, 3, 8, 1, 7, 2, 6, 4]
+    unsafe { qsort(ffi.as_void[ffi.c_int](&xs[0]), 8, 4, cmp) }
+    let after = ticks - 15
+    println(f"sorted {xs[0]} {xs[1]} {xs[2]} {xs[3]} {xs[4]} {xs[5]} {xs[6]} {xs[7]}, one tick a comparison: {after == compared * step}")
+}

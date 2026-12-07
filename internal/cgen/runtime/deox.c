@@ -2542,8 +2542,13 @@ static void dx_callback_enter(void (*fn)(void *), void *arg, bool noblock) {
 #endif
 		return;
 	}
-	if (t->foreign == 0) {
-		/* Not called from C after all: already on the task's stack. */
+	uintptr_t here = (uintptr_t)__builtin_frame_address(0);
+	if (t->foreign == 0 || here - (uintptr_t)t->stack < (uintptr_t)t->stack_size) {
+		/* Not called from C after all: already on the task's stack. A
+		 * function written in assembly is called where its caller
+		 * runs and may call an exported one, with a foreign call
+		 * open underneath when its caller is itself a callback: the
+		 * stack this runs on says it, and the count does not. */
 		fn(arg);
 		return;
 	}

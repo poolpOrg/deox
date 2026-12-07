@@ -273,13 +273,16 @@ struct Conn {
     sent: int
 }
 
+// A destructor makes Conn a resource: it is closed once, by its owner.
+fn (c: own Conn) drop() => println(f"closed {c.name}")
+
 // Borrow, the default: the function reads and the caller keeps the value.
 fn label(c: Conn) -> string => f"{c.name} ({c.sent} sent)"
 
 // mut: the function changes the caller's value. The call says so with &.
 fn send(c: mut Conn, msg: string) => c.sent += msg.len() as int
 
-// own: the function takes the value. The caller cannot use it afterwards.
+// own: the function takes the resource. The caller cannot use it afterwards.
 fn finish(c: own Conn) => println(f"closing {c.name}")
 
 // A result that is a borrow says so; it borrows from the one parameter.
@@ -296,19 +299,16 @@ fn main() {
     send(&c, "hello")
     println(label(c))
 
-    let spare = c.copy()   // an explicit copy: two values now
-    finish(c)              // c is gone
-    println(label(spare))  // spare is not
+    let name = c.name  // a string is a value: name is a copy of its own
+    finish(c)          // c is gone, and closed
+    println(name)      // name is not
 
     let mut words = [string][]
     words.push("borrow")
     words.push("own")
-    {
-        let w = longest(words)  // a borrow of words, until the block ends
-        println(w)
-    }
-    let kept = longest(words).copy()  // an owned string
-    words.push("mut")                 // fine: nothing borrows words any more
+    let kept = longest(words)  // reads words where it lies
+    println(kept)
+    words.push("mut")  // fine: kept is a value, and keeps its own copy
     println(f"{kept} is still here; {words.len()} words")
 }
 ```
@@ -316,26 +316,35 @@ fn main() {
 ```text output=code/07_modes.dx
 db (5 sent)
 closing db
-db (5 sent)
+closed db
+db
 borrow
 borrow is still here; 3 words
 ```
 
-A function that returns a borrow says `-> borrow T`. The caller's
-borrow lasts until the end of the block it was made in, which is why
-`w` sits in a block of its own here: once that block ends, `words` may
-change again. `longest(words).copy()` is the other way out.
+`Conn` has a destructor, so it is a resource: `finish` takes it with
+`own`, and after the call `c` is gone. Its name is a string, a value:
+`let name = c.name` is a copy of its own, and outlives the connection.
+
+A function that returns a borrow says `-> borrow T`. What `longest`
+returns is a string too, so `kept` reads `words` where it lies until
+`words` changes, and keeps a copy of its own from then on. A borrow of
+something that is not a value, a resource or a slice, lasts until the
+end of the block it was made in, and what it borrows from is read-only
+until then.
 
 The rules in one place:
 
-- A value has one owner. Passing it to an `own` parameter, assigning it
-  to another name, or returning it moves it.
-- A parameter borrows by default, changes with `mut` (and `&` at the
-  call), takes with `own`.
-- A borrow lasts until the end of its block. While it lasts, what it
-  borrows from is read-only.
+- A value (a number, a string, a list, a map, a struct of them) is
+  copied where it is taken: by a `let`, an argument a function keeps,
+  a field, a return. Nobody writes the copy.
+- A resource has one owner. Passing it to an `own` parameter,
+  assigning it to another name, or returning it moves it.
+- A parameter borrows by default and changes with `mut` (and `&` at
+  the call). `own` takes a resource.
+- A borrow of a resource or a slice lasts until the end of its block.
+  While it lasts, what it borrows from is read-only.
 - A struct, a list or a channel holds owned values, never borrows.
-- `.copy()` is the only thing that copies, and you always see it.
 
 When data really has several owners, or points back at its parent, you
 want a handle: [chapter 10](10-handles.md).

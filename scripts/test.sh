@@ -53,7 +53,7 @@ if [ -z "$strict" ]; then
 fi
 
 jobs="lint fast driver frontend windows-cross cgen-c cgen-llvm sdl"
-other_jobs="cgen-asan prose site native blas ct-msan sanitizer sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
+other_jobs="cgen-asan cross-targets prose site native blas ct-msan sanitizer sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
 
 # The tests that need the mingw-w64 cross compiler run in the
 # windows-cross job and nowhere else: one pattern, given to -run there
@@ -284,18 +284,16 @@ job_site() {
 # takes more than go test's default 10 minutes on a runner. In three
 # shards: the std packages' tests (TestStdPackages), the same under the
 # effects sanitizer (TestStdPackagesEffects), which are two thirds of
-# the job, and the rest. Or in five, where the rest is split in three:
-# TestCpuKernels's std/crypto/mldsa runs, internal/testrun's other
-# tests, and every other package. (Four shards, with internal/testrun's
-# tests in one, took 18 to 24 minutes for that one, main's longest job.)
-# The tests are the same either way.
+# the job, and the rest. Or in four, where the rest is split in two:
+# internal/testrun's other tests and every other package. (From #945
+# to #1004 a fifth shard ran TestCpuKernels's std/crypto/mldsa runs
+# apart: unoptimised AVX2 builds took them to 510-670 s on GitHub's
+# runners. Since #1004 the kernels' tests run in release builds, and
+# those runs took 25 s.) The tests are the same either way.
 std_tests='^TestStdPackages$'
 std_effects='^TestStdPackagesEffects$'
 # TestCtMsan runs in the ct-msan job and nowhere else.
 ct_msan='^TestCtMsan$'
-# TestCpuKernels's subtests of std/crypto/mldsa (go test's -run syntax:
-# one expression per level of the name).
-cpu_mldsa='^TestCpuKernels$/^crypto$/^mldsa$'
 job_fast() {
 	local pkgs part
 	pkgs=$(go list ./... | grep -v -e '/cmd/deox$' -e '/internal/cgen$' -e '/tools/frontend')
@@ -311,28 +309,16 @@ job_fast() {
 		# shellcheck disable=SC2086 # one word per package
 		run_tests fast-3 "$skips_fast" $pkgs -timeout 25m -skip "$std_tests|$std_effects|$ct_msan"
 		;;
-	"1 5") run_tests fast-1 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_tests" ;;
-	"2 5") run_tests fast-2 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_effects" ;;
-	# internal/testrun's other tests, in two: TestCpuKernels's
-	# std/crypto/mldsa runs (510-670 s of the 950-1250 the whole test
-	# took on GitHub's runners, one subtest after another), and the
-	# rest. Together they took 18-24 minutes as one shard, the longest
-	# job of main's runs.
-	"3 5") run_tests fast-3 "$skips_fast" ./internal/testrun -timeout 25m -run "$cpu_mldsa" ;;
-	"4 5")
-		# Both halves, even when the first fails.
-		local status=0
-		run_tests fast-4 "$skips_fast" ./internal/testrun -timeout 25m -skip "$std_tests|$std_effects|$ct_msan|^TestCpuKernels\$" || status=1
-		run_tests fast-4-cpu "$skips_fast" ./internal/testrun -timeout 25m -run '^TestCpuKernels$' -skip "$cpu_mldsa" || status=1
-		return "$status"
-		;;
-	"5 5")
+	"1 4") run_tests fast-1 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_tests" ;;
+	"2 4") run_tests fast-2 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_effects" ;;
+	"3 4") run_tests fast-3 "$skips_fast" ./internal/testrun -timeout 25m -skip "$std_tests|$std_effects|$ct_msan" ;;
+	"4 4")
 		pkgs=$(echo "$pkgs" | grep -v '/internal/testrun$')
 		# shellcheck disable=SC2086 # one word per package
-		run_tests fast-5 "$skips_fast" $pkgs -timeout 25m -skip "$std_tests|$std_effects|$ct_msan"
+		run_tests fast-4 "$skips_fast" $pkgs -timeout 25m -skip "$std_tests|$std_effects|$ct_msan"
 		;;
 	*)
-		echo "the fast job has three or five shards, not SHARD=$SHARD" >&2
+		echo "the fast job has three or four shards, not SHARD=$SHARD" >&2
 		exit 2
 		;;
 	esac
@@ -546,6 +532,14 @@ job_ios_app_build() {
 	examples/mobile/ios/build.sh "$driver"
 }
 
+# The standard library type-checked for every target, against the
+# failures scripts/cross-targets.txt expects (scripts/ci-cross-targets.sh).
+job_cross_targets() {
+	local driver
+	driver=$(build_driver)
+	scripts/ci-cross-targets.sh "$driver"
+}
+
 job_cgen_c() {
 	run_tests cgen-c "$skips_cgen" ./internal/cgen -timeout 30m -skip "TestLLVMBackend|$cgen_cross"
 }
@@ -729,6 +723,7 @@ run_job() {
 	windows-cross) job_windows_cross ;;
 	cgen-c) job_cgen_c ;;
 	cgen-asan) job_cgen_asan ;;
+	cross-targets) job_cross_targets ;;
 	cgen-llvm) job_cgen_llvm ;;
 	sdl) job_sdl ;;
 	blas) job_blas ;;

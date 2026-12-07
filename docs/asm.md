@@ -1217,7 +1217,8 @@ Each step is one pull request, with its tests.
    assembly was needed. Callers reach it by the prototype an
    `extern "c"` declaration gives. An interrupt entry, and a `"c"`
    function built for another architecture, are still refused by
-   name.
+   name. (riscv64 and the interrupt entry were added in step 4's
+   first part.)
 
    **The finding: a context switch belongs to a freestanding
    program.** Under the hosted runtime deox code runs on tasks'
@@ -1320,12 +1321,29 @@ Each step is one pull request, with its tests.
    internal/checker/testdata/err/asmfunc.dx holds each refusal,
    `TestAsmFunc` the parse, and the formatter's golden pair and the
    grammar's corpus the two lines. The program is freestanding, the
-   setting #963 is about and where the suite runs arm64. Built as a
-   hosted program it prints the same on amd64, which no test holds:
-   an exported function is entered there as a callback is (SPEC §9),
-   and what that entry does when it is reached from a task's stack,
-   by a function in assembly called directly, and not from C on the
-   thread's, has not been read through.
+   setting #963 is about and where the suite runs arm64.
+
+   **In a hosted program**, an exported function is entered as a
+   callback is (SPEC §9): its C face asks the runtime to run it on the
+   task's stack, which a call from C, on the thread's stack, needs. A
+   function written in assembly is called where its caller runs, so
+   its `call {handler}` reaches that entry on the task's stack
+   already, and the entry runs the function in place. It told the two
+   apart by whether the task had a call into C open, which was wrong
+   in one case: a callback from C that calls a function in assembly
+   that calls an exported one. A call into C is open underneath, the
+   entry took the call for one from C, and ran the function from where
+   the task's stack stood when it left for C, over the callback's own
+   frames. Found by the test below, where `qsort` then left its array
+   unsorted. The entry now asks which stack it is on
+   (`dx_callback_enter` in the runtime): on the task's own, it runs
+   the function in place, whatever is open underneath.
+
+   Tested by cmd/deox/testdata/asmsym.dx in `TestAsmFuncSym`, natively
+   on amd64 and arm64 under both backends: `tick` calls its handler
+   from main, and from a comparison function that `qsort` calls, which
+   checks its own locals after each call; the array is sorted and the
+   handler ran once a comparison.
 4. **`"interrupt"`, and the boot test without its `.S` files.** The
    boot test's entry and its early stack are written in deox; the
    three `.S` files go. It gains a timer and an entry for it, which no
@@ -1335,6 +1353,30 @@ Each step is one pull request, with its tests.
    kernel boots under QEMU on amd64, arm64 and riscv64 as it does
    today, takes timer interrupts through an entry written in deox, and
    counts them. No download is needed for any of it, to verify for the
+   timers.
+
+   *In parts. The first is done:* what the boot test needs of the
+   compiler before its files can go.
+   - **riscv64**, brought forward from step 5 since the third `.S`
+     file is its: a function written in assembly is emitted there as
+     on the other two. The step-2 and step-3 programs have riscv64
+     blocks and run under user-mode QEMU in `TestFreestanding`, under
+     both backends: the switch saves `ra`, `sp`, `s0` to `s11` and
+     `fs0` to `fs11`.
+   - **An interrupt entry is emitted**, as a function under C's
+     convention is: both are the symbol and the text that was written,
+     and what differs is what the checker holds each to (no
+     parameters, no clobbers, never called). Nothing runs one yet;
+     the boot test's timer will.
+   - **`@section` on a function written in assembly** places it:
+     `.pushsection NAME, "ax"` in place of `.text`. A kernel's entry
+     goes where its linker script wants it.
+
+   Tested by `TestAsmFuncEmitted` in internal/cgen, which holds the
+   emitted text on the three architectures (the section, the label, a
+   `sym`, a `const`), and by the two programs above. 32-bit targets
+   are still refused by name. Left for the next parts: the entries of
+   the boot test in deox with its three `.S` files removed, then its
    timers.
 5. **riscv64, `386`, `arm` and `riscv32`**, and the Cortex-Ms'
    switch. The step-2 program on each: `linux/386` and `linux/arm`

@@ -246,12 +246,12 @@ func siteSize(t *testing.T, dir string) (int, int) {
 // result, which is the test, and the time each took is logged, which
 // is the measurement. It fails on no number.
 //
-// DEOX_UI_BENCH_PREACT names a directory holding Preact's
-// preact.min.js and hooks.umd.js: the same operations are then run on
-// testdata/uibench-preact, the same page written with Preact, and the
-// two are logged side by side with each page's size. DEOX_UI_BENCH_REPEATS
-// is how many times each operation runs (3 without it), and
-// DEOX_UI_BENCH_OUT a file the figures are written to, as Markdown.
+// The same operations are then run on testdata/uibench-preact, the
+// same page written with Preact, whose two files are kept with their
+// licence in its third_party directory, and the two are logged side by
+// side with each page's size. DEOX_UI_BENCH_REPEATS is how many times
+// each operation runs (3 without it), and DEOX_UI_BENCH_OUT a file the
+// figures are written to, as Markdown.
 func TestUIBench(t *testing.T) {
 	chrome := browser(t)
 	wasmReady(t)
@@ -284,51 +284,50 @@ func TestUIBench(t *testing.T) {
 			}
 		}
 	}
-	var theirs map[string][]float64
-	theirSite := ""
-	if lib := os.Getenv("DEOX_UI_BENCH_PREACT"); lib != "" {
-		theirSite = filepath.Join(dir, "preact")
-		page, _ := filepath.Abs("testdata/uibench-preact")
-		copyTree(t, page, theirSite)
-		for _, name := range []string{"preact.min.js", "hooks.umd.js"} {
-			b, err := os.ReadFile(filepath.Join(lib, name))
-			if err != nil {
-				t.Fatalf("DEOX_UI_BENCH_PREACT is %s: %v", lib, err)
-			}
-			if err := os.WriteFile(filepath.Join(theirSite, name), b, 0o644); err != nil {
-				t.Fatal(err)
-			}
+	// The same page written with Preact, whose two files are kept
+	// beside it (testdata/uibench-preact/third_party/preact).
+	theirSite := filepath.Join(dir, "preact")
+	page, _ := filepath.Abs("testdata/uibench-preact")
+	if err := os.MkdirAll(theirSite, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, from := range map[string]string{
+		"index.html":    "index.html",
+		"main.js":       "main.js",
+		"preact.min.js": "third_party/preact/preact.min.js",
+		"hooks.umd.js":  "third_party/preact/hooks.umd.js",
+	} {
+		b, err := os.ReadFile(filepath.Join(page, from))
+		if err != nil {
+			t.Fatal(err)
 		}
-		psrv := httptest.NewServer(http.FileServer(http.Dir(theirSite)))
-		defer psrv.Close()
-		theirs = benchPage(t, chrome, filepath.Join(dir, "profile-preact"), psrv.URL+"/", repeats)
-		for _, op := range benchOps {
-			for _, ms := range theirs[op] {
-				if ms < 0 {
-					t.Errorf("Preact, %s: the page never showed its result", op)
-				}
+		if err := os.WriteFile(filepath.Join(theirSite, name), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	psrv := httptest.NewServer(http.FileServer(http.Dir(theirSite)))
+	defer psrv.Close()
+	theirs := benchPage(t, chrome, filepath.Join(dir, "profile-preact"), psrv.URL+"/", repeats)
+	for _, op := range benchOps {
+		if len(theirs[op]) != repeats {
+			t.Errorf("Preact, %s ran %d times, not %d", op, len(theirs[op]), repeats)
+		}
+		for _, ms := range theirs[op] {
+			if ms < 0 {
+				t.Errorf("Preact, %s: the page never showed its result", op)
 			}
 		}
 	}
 	var table strings.Builder
-	if theirs == nil {
-		table.WriteString("| Operation | std/ui, ms |\n|---|---:|\n")
-	} else {
-		table.WriteString("| Operation | std/ui, ms | Preact, ms |\n|---|---:|---:|\n")
-	}
+	table.WriteString("| Operation | std/ui, ms | Preact, ms | ratio |\n|---|---:|---:|---:|\n")
 	for _, op := range benchOps {
-		if theirs == nil {
-			fmt.Fprintf(&table, "| %s | %.1f |\n", op, median(ours[op]))
-		} else {
-			fmt.Fprintf(&table, "| %s | %.1f | %.1f |\n", op, median(ours[op]), median(theirs[op]))
-		}
+		a, b := median(ours[op]), median(theirs[op])
+		fmt.Fprintf(&table, "| %s | %.1f | %.1f | %.1f |\n", op, a, b, a/b)
 	}
 	raw, packed := siteSize(t, site)
 	fmt.Fprintf(&table, "\nThe std/ui page: %d bytes, %d gzipped.\n", raw, packed)
-	if theirSite != "" {
-		raw, packed := siteSize(t, theirSite)
-		fmt.Fprintf(&table, "The Preact page: %d bytes, %d gzipped.\n", raw, packed)
-	}
+	raw, packed = siteSize(t, theirSite)
+	fmt.Fprintf(&table, "The Preact page: %d bytes, %d gzipped.\n", raw, packed)
 	fmt.Fprintf(&table, "The median of %d runs of each operation, from the click to the frame after the document shows its result.\n", repeats)
 	t.Logf("\n%s", table.String())
 	if out := os.Getenv("DEOX_UI_BENCH_OUT"); out != "" {
