@@ -49,6 +49,7 @@ func (s *Server) hover(doc *document, pos Position) any {
 		}
 	}
 	if tg.fn != nil && sn.info != nil {
+		value += asksNote(sn.info.Asked[tg.fn])
 		value += keepsNote(sn.info.Keeps(tg.fn))
 	}
 	r := sn.index(doc.path).text.span(occ.lo, occ.hi)
@@ -58,6 +59,21 @@ func (s *Server) hover(doc *document, pos Position) any {
 // keepsNote is the paragraph of a function's hover that says which
 // parameters it keeps with no mode written (SPEC §2.9): the caller's
 // value moves into the call, and the declaration does not show it.
+// asksNote says which marker bounds a function's body asks of its type
+// parameters, with the line that asks for each: the declaration above
+// it is shown as written, which for a function that is not pub has
+// none (SPEC §3.1, #608 step 14).
+func asksNote(asked []checker.AskedBound) string {
+	if len(asked) == 0 {
+		return ""
+	}
+	var parts []string
+	for _, a := range asked {
+		parts = append(parts, fmt.Sprintf("`%s: %s` (line %d)", a.Param, a.Marker, a.Line))
+	}
+	return "\n\n" + strings.ToUpper(checker.AsksWord[:1]) + checker.AsksWord[1:] + " " + strings.Join(parts, ", ") + ": read from the body, and a call's type must meet it."
+}
+
 func keepsNote(keeps []checker.KeptParam) string {
 	if len(keeps) == 0 {
 		return ""

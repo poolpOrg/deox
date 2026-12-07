@@ -111,6 +111,11 @@ type Func struct {
 	// an interface its type claims (SPEC §2.9). The caller's value moves
 	// into the call. Empty when the package was not checked.
 	Keeps []string
+	// Asks are the marker bounds the body of a function that is not
+	// pub asks of its type parameters, "T: copyable + equatable" for
+	// each: read from the body, since such a function writes none
+	// (SPEC §3.1). Empty when the package was not checked.
+	Asks []string
 }
 
 // Type is a struct, an enum, an interface or a named type, with the
@@ -245,6 +250,7 @@ func (b *builder) uses(dir string) {
 	want := abs(dir)
 	sets := map[string]checker.Cap{}
 	keeps := map[string][]string{}
+	asks := map[string][]string{}
 	for fn, fc := range info.Caps.Funcs {
 		if fn.Pkg == nil || fn.Decl == nil || abs(fn.Pkg.Dir) != want {
 			continue
@@ -259,6 +265,7 @@ func (b *builder) uses(dir string) {
 		for _, k := range info.Keeps(fn) {
 			keeps[key] = append(keeps[key], k.Name)
 		}
+		asks[key] = info.Asks(fn)
 	}
 	set := func(f *Func) {
 		key := f.Name
@@ -269,6 +276,7 @@ func (b *builder) uses(dir string) {
 			f.Uses = c.String()
 		}
 		f.Keeps = keeps[key]
+		f.Asks = asks[key]
 	}
 	for _, f := range b.pkg.Funcs {
 		set(f)
