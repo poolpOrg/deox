@@ -979,9 +979,15 @@ func runWasm(opts Options, dir string, info *checker.Info, out io.Writer) (*Resu
 		}
 		return nil, listingError(err)
 	}
+	// Three minutes, not defaultTimeout's one: under wasmtime a test
+	// takes about twice its native time (std/math/poly's
+	// hard_real_roots, 12 s natively and 22 to 28 s under wasmtime on
+	// one machine), and on GitHub's four-core runners, four packages at
+	// once, it passed the minute and failed two pull requests (7
+	// December). The limit stops a test that hangs; it does not time one.
 	timeout := opts.Timeout
 	if timeout == 0 {
-		timeout = 60 * time.Second
+		timeout = 3 * time.Minute
 	}
 	abs, _ := filepath.Abs(dir)
 	// The simulator (docs/simulation.md, step 8): the same tests over

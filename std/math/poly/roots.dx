@@ -28,7 +28,24 @@ fn simple(f: Poly[rational.Rational]) -> Poly[bigint.Int] {
     return h
 }
 
-fn eval_q(h: Poly[bigint.Int], x: rational.Rational) -> rational.Rational => to_q(h).eval(x)
+/// The sign of h(x), -1, 0 or 1, in integers alone: with x = p / q and q
+/// above zero, q^n h(x) = sum of c_i p^i q^(n - i) has its sign. Horner's
+/// rule on the integers, with no rational made along the way.
+fn sign_at(h: Poly[bigint.Int], x: rational.Rational) -> int {
+    let n = h.degree()
+    if n < 0 { return 0 }
+    let p = x.num()
+    let d = x.den()
+    let mut acc = h.coeff(n as int)
+    let mut dk = bigint.one()
+    let mut i = n - 1
+    while i >= 0 {
+        dk = dk * d
+        acc = acc * p + h.coeff(i as int) * dk
+        i -= 1
+    }
+    return acc.sign()
+}
 
 /// The number of sign changes in the coefficients of (1 + x)^n h((a + b
 /// x) / (1 + x)), which bounds, and when 0 or 1 is, the number of roots
@@ -83,7 +100,7 @@ pub fn real_roots(f: Poly[rational.Rational]) -> List[(rational.Rational, ration
             continue
         }
         let mid = (a + b) / q(2)
-        if eval_q(h, mid).is_zero() { out.push((mid, mid)) }
+        if sign_at(h, mid) == 0 { out.push((mid, mid)) }
         work.push((a, mid))
         work.push((mid, b))
     }
@@ -100,10 +117,31 @@ pub fn refine(f: Poly[rational.Rational], iv: (rational.Rational, rational.Ratio
     let h = simple(f)
     let mut a = iv.0
     let mut b = iv.1
+    // (a, b) holds one root of h, which is square-free, so the root is
+    // simple and h changes sign there and nowhere else inside: the side
+    // that holds it is the one whose ends differ in sign. An end may be
+    // a root of h itself (an end of real_roots' bisection), so the other
+    // end's sign is the one compared then.
+    let mut sa = sign_at(h, a)
+    let mut sb = sign_at(h, b)
     while b - a > eps {
         let mid = (a + b) / q(2)
-        if eval_q(h, mid).is_zero() { return (mid, mid) }
-        if descartes(h, a, mid) == 1 { b = mid } else { a = mid }
+        let sm = sign_at(h, mid)
+        if sm == 0 { return (mid, mid) }
+        let left = if sa != 0 {
+            sm != sa
+        } else if sb != 0 {
+            sm == sb
+        } else {
+            descartes(h, a, mid) == 1
+        }
+        if left {
+            b = mid
+            sb = sm
+        } else {
+            a = mid
+            sa = sm
+        }
     }
     return (a, b)
 }
