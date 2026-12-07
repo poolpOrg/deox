@@ -12,3 +12,23 @@ fn main() {
     println(f"{x:-12.2147483648e}") // ERROR "precision is 2147483648"
     println(f"{x:0001000000.0000001000000f}")
 }
+
+// The grammar of a spec, [0|-][width][.prec][type], and its type for
+// the value: the runtime read what it could and dropped the rest.
+fn grammar() {
+    let x = 1.5
+    let n = 255
+    let s = "text"
+    println(f"{x:8.2f} {n:08x} {n:-6} {s:-8.3} {n:X} {n:b} {n:o} {x:e} {x:g} {s:?} {n:?}")
+    println(f"{x:^8.2f}") // ERROR "^8.2f"
+    println(f"{n:>8}") // ERROR ">8"
+    println(f"{n:+d}") // ERROR "+d"
+    println(f"{s:*<8}") // ERROR "*<8"
+    println(f"{x:08x}") // ERROR "writes float in base x, which is for an integer"
+    println(f"{n:.2f}") // ERROR "gives a precision to int, an integer, which has none"
+    println(f"{n:e}") // ERROR "writes int as a float (e); convert it, x as float"
+    println(f"{s:08}") // ERROR "pads string with zeros, which pad a number"
+    println(f"{x:.f}") // ERROR "has a dot with no precision after it"
+    println(f"{n:xx}") // ERROR "goes on after its type"
+    println(f"{n:0-8}") // ERROR "0-8"
+}
