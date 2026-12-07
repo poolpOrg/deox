@@ -19,7 +19,7 @@ import "sync"
 import "task"
 import "net/websocket"
 
-fn echo(conn: own websocket.Conn) {
+fn echo(conn: websocket.Conn) {
     let mut c = conn
     loop {
         let m = c.read() or break

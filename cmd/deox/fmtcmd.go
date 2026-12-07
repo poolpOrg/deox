@@ -49,7 +49,7 @@ func formatCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 		}
 		st, err := os.Stat(a)
 		if err != nil {
-			fmt.Fprintln(stderr, err)
+			fmt.Fprint(stderr, missingPath("fmt", a, err))
 			return 1
 		}
 		if !st.IsDir() {

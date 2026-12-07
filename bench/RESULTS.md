@@ -50,6 +50,39 @@ toolchain can read about two percent lower or higher. A change that
 grows either past its budget fails the test, and says so in this file
 and raises the number in the same change.
 
+## 2026-12-07, std/ui against Preact, main as built
+
+The quiet runs before were taken on #1193's first version, which
+rendered at once whatever came before. The loop that merged waits for
+the frame when it has already rendered in this one, and was measured
+only at a load up to 26.6. These are quiet runs of main as built.
+
+`TestUIBench` on main at bf29bc420 (with #1193 and #1209), in a
+headless Chromium 153 on Linux 7.2 (AMD Ryzen AI Max+ 395, 32
+threads). There were three runs, under the test lock, one before each
+run of #1220's, seven repetitions each. Each started at a one-minute
+load under 15: 14.7, 9.8 and 6.5. The ranges are over the three runs,
+and the medians are std/ui's and Preact's own, in ms.
+
+| Operation | std/ui, ms | Preact, ms | ratio |
+|---|---:|---:|---:|
+| create 1,000 rows | 45.2 to 49.2 | 44.9 to 46.8 | 1 to 1.1 |
+| replace 1,000 rows | 44.3 to 56.8 | 46.2 to 50.3 | 1 to 1.1 |
+| update every 10th row | 19.2 to 26.1 | 21.5 to 31.1 | 0.8 to 1.1 |
+| select a row | 34.2 to 34.4 | 27.8 to 34.5 | 1 to 1.2 |
+| swap two rows | 27.4 to 28.8 | 24.7 to 26.5 | 1 to 1.1 |
+| remove a row | 22.5 to 30.1 | 27 to 28.6 | 0.8 to 1.1 |
+| create 10,000 rows | 462 to 477.2 | 454.5 to 482.1 | 1 |
+| append 1,000 rows | 53.4 to 57.3 | 52.7 to 68.5 | 0.8 to 1.1 |
+| clear 1,000 rows | 22.3 to 22.7 | 22 to 22.8 | 1 |
+
+On every operation std/ui takes 0.8 to 1.2 times Preact's time; the
+loop as built keeps what the first version measured. Selecting a row
+was 1.2 in one run, where Preact's median was 27.8 ms against its
+usual 34.5, and 1.0 in the other two. The page is 123,514 bytes
+gzipped here (with #1209's list); #1220 takes it to 111,149 here and
+113,269 in CI (the entry above).
+
 ## 2026-12-07, rendering in the turn
 
 `TestUIBench` on main at c1a8f1dc and with std/ui's loop rendering as

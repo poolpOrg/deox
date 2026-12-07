@@ -25,7 +25,7 @@ fn hello(req: http.Request) -> http.Response {
     return http.response(200, "hello")
 }
 
-fn serve(l: own net.Listener) {
+fn serve(l: net.Listener) {
     discard http.serve_fn(l, hello)
 }
 
