@@ -194,11 +194,13 @@ begin with:
 2. it calls `update`, which may return commands;
 3. once the messages waiting are taken, it renders the view once for
    all of them, diffs it against the last tree, and applies the
-   patches, in the same turn of the page's event loop.
+   patches: in the same turn of the page's event loop when a frame
+   has passed since the last render, and at the next animation frame
+   otherwise, taking the messages that come meanwhile.
 
-Several messages waiting when the loop wakes render once. It waited
-for the next animation frame before step 10, which cost a frame on
-every click. The loop is a task
+So a click is drawn in its own frame, and messages faster than frames
+are a render a frame. Before step 10 every render waited for the next
+frame, which cost a frame on every click. The loop is a task
 like any other: a fetch elsewhere parks only its own task, and the
 page stays responsive because the scheduler's idle is the browser's
 (docs/web-event-loop.md).
@@ -683,11 +685,23 @@ Each step is one pull request with its tests.
     one frame later than it could have.
 
     *Done.* The loop renders as soon as it has taken the messages
-    waiting when it wakes, in the same turn of the page's event loop.
-    The messages of one task, a click's several events among them, are
-    already queued then, so they are still one render. What waiting
-    for the frame batched beyond that, messages from separate tasks
-    inside one frame, now renders once for each task, as Preact does.
+    waiting when it wakes, in the same turn of the page's event loop,
+    when an animation frame has begun since its last render. When none
+    has, it asks for a ring of its bell at the next frame and goes on
+    taking messages, each through `update`, until the bell rings, and
+    then renders once. A click is drawn in the frame Preact's would be.
+    Messages from separate tasks faster than frames, a socket's, a
+    timer's or a flood of the window's, are one render a frame, as
+    waiting for every frame made them, and not one each.
+
+    Rendering at once with no such check took a thousand messages
+    posted to the window in 999 renders, one each. Waiting for the
+    frame without taking messages meanwhile, as the loop did before,
+    lost most of them: the listener drops what does not fit in the
+    loop's queue of 256, and the page counted 257 or 513 of the
+    thousand. `TestUIFloodBrowser` holds the flood to a render a frame
+    and to every message counted. On this machine it was all thousand
+    in one render and one frame.
     `TestUIBench`, three runs each of main and of the change in turn,
     seven repetitions, at a one-minute load of 4 to 11
     (bench/RESULTS.md, "rendering in the turn"):
@@ -705,9 +719,15 @@ Each step is one pull request with its tests.
     in half a second of work, is a frame shorter, 16 to 19 ms. std/ui
     now takes 0.6 to 1.2 times Preact's time on every line. What is
     left, 2 to 4 ms on swap and remove, is std/ui's own work: the view
-    rebuilt and the thousand keyed rows diffed. The page is 329 bytes smaller
-    gzipped, 119,486 against 119,815 after #1177, and examples/todo's
-    module 132 bytes smaller, 140,899.
+    rebuilt and the thousand keyed rows diffed. Those runs rendered at
+    once with no check of the frame. Three more of each, main and the
+    loop as built, in turn, at a load that rose from 12.7 to 26.6,
+    give the same ratios. Select a row was 1.0 against main's 1.5,
+    swap two 0.8 to 1.3 against 1.7 to 2.0, clear 1.0 to 1.4 against
+    1.5 to 1.9, and create 1,000 rows 1.0 to 1.3 against 1.1 to 2.3.
+    The page is 313 bytes larger gzipped, 120,128 against 119,815
+    after #1177, most of it the applier's script. examples/todo's
+    module is 76 bytes larger, 141,107.
 
 ## Decided
 

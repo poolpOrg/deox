@@ -353,8 +353,10 @@ var stdRoots = map[string]map[Cap]string{
 	"ui": {
 		// Edits the document under the mount it is given, which came
 		// through std/js's global, charged ffi; the list it reads is
-		// the program's own.
-		0: `apply_ops`,
+		// the program's own. mark_rendered, frame_since and
+		// ring_at_frame keep a mark for that mount until its next
+		// animation frame, and ring the loop's own bell then.
+		0: `apply_ops frame_since mark_rendered ring_at_frame`,
 	},
 	"units": {
 		// name is a constant string the checker computes.

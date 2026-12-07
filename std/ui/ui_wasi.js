@@ -52,6 +52,34 @@ function removeAttr(e, name) {
   else if (FLAGS.has(name)) e[name] = false;
 }
 
+// Whether an animation frame has begun since mount's last render:
+// the loop renders a message at once when one has, and waits for the
+// frame otherwise, so that a flood of messages is a render a frame
+// (run_wasi.dx).
+const rendered = new WeakMap();
+
+export function mark_rendered(mount) {
+  const mark = { bell: null };
+  rendered.set(mount, mark);
+  requestAnimationFrame(() => {
+    if (rendered.get(mount) !== mark) return;
+    rendered.delete(mount);
+    if (mark.bell) mark.bell.dispatchEvent(new Event("ring"));
+  });
+}
+
+export function frame_since(mount) {
+  return !rendered.has(mount);
+}
+
+// The loop's bell, rung when the frame after mount's last render
+// begins: what a render that waits for it wakes to.
+export function ring_at_frame(mount, bell) {
+  const mark = rendered.get(mount);
+  if (mark) mark.bell = bell;
+  else bell.dispatchEvent(new Event("ring"));
+}
+
 export function apply_ops(mount, view) {
   // A copy: what applying does may run a listener of the program's,
   // which may grow its memory, and a grown memory leaves the view of

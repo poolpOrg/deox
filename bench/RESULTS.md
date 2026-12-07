@@ -42,6 +42,43 @@ than Preact's, which renders in a microtask after the click. The
 uibench page is 119,486 bytes gzipped (119,815 before), and
 examples/todo's module 140,899 (141,031).
 
+Those runs rendered at once, whatever came before. That makes a
+render for each message of a flood from separate tasks. A thousand
+messages posted to the window took 999 renders, while main lost most
+of them: its listener drops what does not fit in the loop's queue of
+256 while the loop waits for the frame, and the page counted 257 or
+513. The loop as built renders at once only when a frame has begun
+since its last render. Otherwise it takes messages until the next
+frame rings its bell, then renders once.
+
+Flood (`TestUIFloodBrowser`, 1,000 messages, three runs each):
+
+| | counted | renders | frames | ms |
+|---|---:|---:|---:|---:|
+| main | 257, 257, 513 | 1 to 2 | 300 to 301 | 5,000 (the page gave up) |
+| rendering at once | 1,000 | 999 | 1 | 50 to 57 |
+| the loop as built | 1,000 | 1 | 1 | 33 to 69 |
+
+`TestUIBench` for the loop as built: three runs of main and of it in
+turn, seven repetitions. The load rose from 12.7 to 26.6 during them.
+The ratios to Preact:
+
+| Operation | main | the loop as built |
+|---|---:|---:|
+| create 1,000 rows | 1.1 to 2.3 | 1.0 to 1.3 |
+| replace 1,000 rows | 1.1 to 2.0 | 0.8 to 1.3 |
+| update every 10th row | 1.1 to 1.3 | 0.9 to 2.1 |
+| select a row | 1.5 | 1.0 |
+| swap two rows | 1.7 to 2.0 | 0.8 to 1.3 |
+| remove a row | 1.1 to 1.6 | 1.1 to 1.2 |
+| create 10,000 rows | 0.9 to 1.0 | 1.0 to 1.1 |
+| append 1,000 rows | 1.1 to 1.2 | 0.9 to 1.1 |
+| clear 1,000 rows | 1.5 to 1.9 | 1.0 to 1.4 |
+
+The 2.1 for updating every tenth row is from the run at the highest
+load, 26.6. The page as built is 120,128 bytes gzipped, and
+examples/todo's module 141,107.
+
 ## 2026-12-07, a page after one instance per binding
 
 docs/web-page-size.md has what changed: a generic function had an

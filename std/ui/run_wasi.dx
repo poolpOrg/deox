@@ -229,9 +229,10 @@ fn launch[M](cmd: Cmd[M], ch: chan In[M], bell: js.Value, subs: mut List[fn() ->
 /// Runs a component in the page: shows state's view in mount, in place
 /// of what mount held, then waits for messages, from the handlers of
 /// the view and from the commands update returns, until a command is
-/// stop. Each message goes to update, and once the messages waiting
-/// are taken the view is rendered once for all of them and the
-/// document patched with what changed, so a child with a key keeps its
+/// stop. Each message goes to update, and the view is rendered once
+/// for every message waiting and the document patched with what
+/// changed: at once when a frame has passed since the last render, at
+/// the next animation frame otherwise, so a child with a key keeps its
 /// element. It returns the state once stopped, after the last changes
 /// are shown. A task a command started that is still running then is
 /// left to end, and what it sends is dropped.
@@ -269,11 +270,14 @@ pub fn start[A: App, M: shareable + copyable](mount: dom.Element, state: A, firs
     let mut subs = [fn() -> M][]
     let mut routes = [fn(string) -> M][]
     let mut stopped = launch(first, ch, bell, &subs, &routes, &funcs)
+    // Whether messages were taken since the last render.
+    let mut dirty = false
     while !stopped {
         // The queue, or the bell when the queue is empty: the wait is
-        // the page's, a promise, and the page goes on meanwhile.
+        // the page's, a promise, and the page goes on meanwhile. The
+        // bell also rings at the frame a render waits for.
         let mut pending = [In[M]][]
-        while pending.len() == 0 {
+        while pending.len() == 0 && !(dirty && ops.framed()) {
             select {
                 got = <-ch => {
                     match own got {
@@ -286,13 +290,16 @@ pub fn start[A: App, M: shareable + copyable](mount: dom.Element, state: A, firs
                 }
             }
         }
-        // Every message queued so far is one render, done now rather
-        // than at the next animation frame: the page shows a click's
-        // result in the frame it would show a JavaScript framework's,
-        // where waiting for the frame cost one more (docs/components.md,
-        // step 10). Messages of one task, as a click's several events,
-        // are already in the queue when the loop wakes, and are one
-        // render still.
+        // Every message waiting goes to update, and is one render. The
+        // render is done at once when a frame has passed since the last
+        // one, so that a click is drawn in the frame a JavaScript
+        // framework would draw it in, where waiting for the frame cost
+        // one more (docs/components.md, step 10). Otherwise it waits for
+        // the frame, which rings the bell, and the loop goes on taking
+        // messages meanwhile: messages from separate tasks faster than
+        // frames, a socket's or a timer's, are a render a frame, not one
+        // each, and the queue does not fill while a frame is waited for.
+        if pending.len() > 0 { dirty = true }
         loop {
             while pending.len() > 0 {
                 let next = pending.remove(0)
@@ -333,6 +340,11 @@ pub fn start[A: App, M: shareable + copyable](mount: dom.Element, state: A, firs
                 _ => break
             }
         }
+        if !stopped && !ops.framed() {
+            ops.ring_at_frame(bell)
+            continue
+        }
+        dirty = false
         let next = s.view()
         ops.frame(diff(tree, next), next)
         let mut now = [string][]

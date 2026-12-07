@@ -1,0 +1,63 @@
+// A flood of messages, each from a task of its own (cmd/deox's
+// TestUIFloodBrowser, docs/components.md step 10): the window is sent
+// TOTAL messages with postMessage, faster than frames come, and the
+// component counts them. A render is a mutation of the document
+// (page_wasi.js counts them with a MutationObserver), so the page
+// reports how many renders the flood cost and how many frames it
+// lasted: a render a frame at most, and not one for each message.
+
+import "dom"
+import "js"
+import "ui"
+
+@noblock extern "js" fn flood(n: f64)
+extern "js" fn tally() -> string
+
+const TOTAL = 1000
+
+enum Msg {
+    Tick
+    Go
+    // Five seconds have passed: the flood did not all arrive, as when
+    // the loop's queue filled and dropped messages; the page reports
+    // what did.
+    Late
+}
+
+struct Flood {
+    n: int
+}
+
+@noblock
+fn (s: mut Flood) update(m: Msg) -> ui.Cmd[Msg] {
+    match m {
+        Tick => {
+            s.n += 1
+            if s.n == TOTAL { return ui.stop() }
+        }
+        Go   => {
+            unsafe { flood(TOTAL as f64) }
+        }
+        Late => return ui.stop()
+    }
+    return ui.none()
+}
+
+fn (s: Flood) view() -> ui.Node[Msg] => ui.p([ui.id("n")], [ui.text(f"{s.n}")])
+
+fn main() {
+    let mount = dom.create("main")
+    mount.set_attr("id", "app")
+    dom.body().append(mount)
+    // The flood starts once the window's messages are heard.
+    let first = ui.batch([
+        ui.on_window("message", fn() => Msg.Tick),
+        ui.task(fn() => Msg.Go),
+        ui.after(5000, Msg.Late),
+    ])
+    let end = ui.start(mount, Flood{ n: 0 }, first)
+    let report = dom.create("p")
+    report.set_attr("id", "report")
+    unsafe { report.set_text(f"{end.n} {tally()}") }
+    dom.body().append(report)
+}
