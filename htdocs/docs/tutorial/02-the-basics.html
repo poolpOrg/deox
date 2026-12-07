@@ -151,8 +151,9 @@ written <code>=&gt; expression</code> instead, as <code>add</code> is above: it 
 declaration fits on one line. Several values come back as a tuple,
 <code>-&gt; (int, int)</code>, which the caller takes apart with <code>let (q, r) = ...</code>.</p>
 <p>Parameters are borrowed by default: the function reads them and the
-caller keeps them. Chapter 7 covers the two other modes, <code>mut</code> and
-<code>own</code>, and chapter 6 covers methods.</p>
+caller keeps them. Chapter 7 covers <code>mut</code>, which lets a function change
+the caller's value, and what happens when a body keeps a parameter, and
+chapter 6 covers methods.</p>
 <h2 id="printing"><a href="#printing">Printing</a></h2>
 <p><code>println(s)</code> writes a string and a newline to standard output, and
 <code>eprintln(s)</code> writes them to standard error. <code>print(s)</code> and

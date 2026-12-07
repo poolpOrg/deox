@@ -163,9 +163,9 @@ compiler. (SPEC §11.9)</li>
 <li><strong>Float to integer bounds are asymmetric.</strong> <code>255.9 as u8</code> is 255 but
 <code>-0.9 as u8</code> traps, <code>-128.9 as i8</code> traps: the check is made before the
 truncation it is about. (SPEC §11.11)</li>
-<li>**A deadlocked <code>main</code> hangs.** The runtime has a deadlock panic
-("every task is waiting"), but <code>let c = chan int(); discard &lt;-c</code>
-alone in <code>main</code> waits forever. (SPEC §11.16)</li>
+<li>~~**A deadlocked <code>main</code> hangs.**~~ Fixed: the native runtime
+reports it as wasm and the simulator do, when nothing outside the
+tasks could wake one (SPEC §11.16).</li>
 <li><strong>Closing a closed channel is silent.</strong> Go panics; deox should
 too, since only the sending side closes. (SPEC §11.16)</li>
 <li><strong>Polymorphic recursion hangs the compiler.</strong> <code>fn f[T](x: own T, n:

@@ -245,8 +245,11 @@ count.</p>
 <p><code>T()</code> is the default value of a type that has one: zero for numbers,
 <code>false</code>, an empty string or collection, <code>None</code> for an <code>Option</code>, and for
 an array, tuple or struct the defaults of what it holds. <code>[4]u8{}</code> is
-the array form. Enums other than <code>Option</code>, handles, channels and
-functions have none, and asking for one is an error.</p>
+the array form. Enums other than <code>Option</code>, handles, channels,
+functions and a type with a <code>drop</code> have none, nor has an array, a
+tuple or a struct that holds one, and asking for one is an error: the
+drop would run on a value nobody made. An <code>Option</code> of one is <code>None</code>,
+and a list of them is empty.</p>
 <h2 id="copies-and-moves"><a href="#copies-and-moves">Copies and moves</a></h2>
 <p>The numbers, <code>bool</code>, <code>rune</code> and structs or tuples made only of them are
 plain values: assigning one copies it. Everything else, a string, a

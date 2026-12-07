@@ -283,9 +283,10 @@ Division by zero, an index out of range and a failed <code>as</code> panic too.
 a map, a struct of them: <code>let b = a</code>, an argument that is kept, a
 field, a return each copy it, which costs a count and not the
 bytes, and <code>a</code> stays.</li>
-<li><strong>A resource has one owner.</strong> A type with a destructor moves:
-<code>let b = a</code> or a function that keeps it takes it, and <code>a</code> cannot be
-used again.</li>
+<li><strong>A resource has one owner.</strong> A type with a destructor, or a list,
+map or struct of them, moves, as does an interface with an <code>own</code>
+method: <code>let b = a</code> or a function that keeps it takes it, and <code>a</code>
+cannot be used again.</li>
 <li><strong>A parameter borrows unless its body keeps it</strong>: stores, returns,
 passes it on or <code>drop</code>s it (<code>deox doc</code> says so). <code>mut</code> lends it to
 change, the call says <code>&amp;x</code>.</li>
@@ -778,6 +779,7 @@ ok: 2 passed</pre>
 <p>The commands:</p>
 <pre class="code">deox check PATH         type-check a file or a package
 deox fix PATH           apply the fixes the errors spell out
+deox explain PATH       list the copies and kept parameters nobody wrote
 deox fmt PATH           format in place; -l lists the files it would change
 deox run PATH [ARG...]  build and run
 deox build -o NAME PATH build an executable

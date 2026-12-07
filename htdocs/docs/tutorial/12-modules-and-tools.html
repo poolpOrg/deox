@@ -293,7 +293,9 @@ that formats a buffer.</p>
 <p><code>deox fix PATH</code> makes the changes the compiler's errors spell out when
 there is one change to make: <code>mut</code> for <code>var</code>, <code>mut</code> on a <code>let</code> that is
 assigned, <code>&amp;</code> on an argument to a mut parameter, an import nothing
-uses removed. It checks again after each round and prints a line for
+uses removed, and what another language's spelling becomes in deox:
+<code>let</code> for <code>:=</code>, <code>None</code> for <code>nil</code>, <code>xs.len()</code> for <code>xs.len</code>, an f-string
+for <code>println("x = {}", x)</code>. It checks again after each round and prints a line for
 each fix; <code>deox fix -n</code> lists them and writes nothing. Your editor
 offers the same fixes, and the arms a match lacks, as quick fixes.</p>
 <p><code>deox test DIR/...</code> tests every package below <code>DIR</code>, a line each, and

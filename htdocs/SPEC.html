@@ -6157,9 +6157,25 @@ that opens the report (§7.6):</p>
 <tr><td><code>panic(msg)</code>, <code>x or panic(msg)</code>, <code>assert(c, msg)</code></td><td>the message given</td></tr>
 </tbody>
 </table>
-<p>Implementation status: in, except two: closing a closed channel does
-nothing, and a program whose only task is <code>main</code>, waiting on a channel
-no one else holds, hangs instead of reporting the deadlock. A frame
+<p>A deadlock is reported when every task waits on another and nothing
+outside the tasks could wake one: no timer is armed (a sleep,
+<code>time.after</code>, a ticker, a scope's deadline), no task waits on a
+descriptor (a socket, a pipe, stdin, a child process, a signal), no task
+is inside a C call, the program gives C no way in (an exported
+function, a deox function passed as an <code>extern "c" fn</code>), since a
+thread of C's own may call it at any time, and the program never asked
+for a signal (<code>os.notify</code>), which may come at any time too. Where any of those may still
+wake a task the program waits, as it was told to; it is never reported
+by guess. The task dump of <code>runtime.dump_tasks()</code> is printed first.</p>
+<p>Two consequences, plainly. A program with one unit that gives C a way
+in, through an export or a trampoline, gets no deadlock report at all,
+anywhere in it: programs that use <code>std/audio</code>, <code>std/ui</code> or <code>std/gpu</code>
+never get one. And a program that parks every task and waits to be
+ended by a signal's default action (SIGINT, SIGTERM) is reported as
+deadlocked: a daemon that only waits for a signal says so with
+<code>os.notify</code>, which also lets it end cleanly.</p>
+<p>Implementation status: in, except that closing a closed channel does
+nothing. A frame
 larger than the stack's guard margin (64 KiB) is not probed, so it
 overflows the stack without the <code>stack overflow</code> panic.</p>
 <h3 id="1117-initialisation-inside-a-package"><a href="#1117-initialisation-inside-a-package">11.17 Initialisation inside a package</a></h3>
