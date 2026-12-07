@@ -47,6 +47,16 @@ if [ -z "${DEOX_JOBS:-}" ] && [ -r /sys/fs/cgroup/cpu.max ]; then
 	fi
 fi
 
+# No core files from the programs the tests crash on purpose, on the
+# local CI runners: their host pipes cores to systemd-coredump, which
+# then ran for every panic (about 4,000 a hour). A pipe ignores the core
+# limit but for exactly 1 byte, which shell's ulimit cannot say (its
+# unit is 1024 bytes); prlimit can. The tests' own TestMain does the
+# same (noCoreDumps); this covers what else the jobs run.
+if [ "${RUNNER_ENVIRONMENT:-}" = self-hosted ] && command -v prlimit > /dev/null 2>&1; then
+	prlimit --pid $$ --core=1: || true
+fi
+
 strict=${TEST_STRICT:-}
 if [ -z "$strict" ]; then
 	if [ -n "${CI:-}" ]; then strict=1; else strict=0; fi

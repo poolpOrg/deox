@@ -984,6 +984,44 @@ pub struct Point {
 	}
 }
 
+// TestDocKeeps documents a package none of whose functions writes a
+// mode: what each keeps is read from its body by the checker, and the
+// three text forms say it beside the declaration, which stays as it is
+// written (SPEC §2.9). Not checked, the package says nothing of it.
+func TestDocKeeps(t *testing.T) {
+	t.Parallel()
+	const dir = "../checker/testdata/modules/keeps/store"
+	p, err := Build(dir, Options{StdRoot: "../../std"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := text(t, p)
+	for _, want := range []string{
+		"    pub fn (s: mut Server) serve(c: Conn)  // keeps c\n",
+		"    pub fn (s: Server) stop() -> Stopped  // keeps s\n",
+		"pub fn id(c: Conn) -> int\n",
+		"    pub fn (c: own Conn) drop()\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the page of store has no %q:\n%s", want, got)
+		}
+	}
+	if full := items(t, p, p.Find("Server.serve")); !strings.Contains(full, "    Serves c until the server stops.\n\n    Keeps c: the caller's value moves into the call.\n") {
+		t.Errorf("deox doc store Server.serve:\n%s", full)
+	}
+	var sb strings.Builder
+	if err := WriteBrief(&sb, p, []string{"Server.stop", "id"}); err != nil || !strings.Contains(sb.String(), "stop() -> Stopped  // Ends the server, with what it holds. Keeps s.\n") || strings.Contains(sb.String(), "The id of c. Keeps") {
+		t.Errorf("deox doc -brief store Server.stop id: %v\n%s", err, sb.String())
+	}
+	q, err := Build(dir, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain := text(t, q); strings.Contains(plain, "// keeps") {
+		t.Errorf("a package that was not checked says what it keeps:\n%s", plain)
+	}
+}
+
 // TestDocUses documents the package os, checked for linux/amd64, with
 // what each function uses (docs/capabilities.md), against the golden
 // os_uses.txt; and the same package, not checked, without it.

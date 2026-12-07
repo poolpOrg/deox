@@ -13,6 +13,71 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-07, strings: where the time goes, and a faster search
+
+#1038 asks why Rust takes a third of deox's time in `strings` (83.9 ms
+against 235.8 in the quiet run below). Profiled with `perf` on the AMD
+Ryzen AI Max+ 395 of the entries around this one, under a load average
+of 20 to 25: so instructions and cycles in user mode are what is given,
+five runs each (the instruction counts do not move, the cycles by a few
+percent), and times only as what one run beside another read.
+
+The program builds a text of 2,000,000 numbers and commas, splits it,
+joins it, upper-cases it, and searches it 100 times. Each part timed,
+in ms, three runs under that load:
+
+| part | deox, C backend | Rust |
+|---|---:|---:|
+| build, `buf.push(f"{i},")` | 23 to 28 | 35 to 44 |
+| `strings.split` | 36 to 39 | 18 to 25 |
+| `strings.join` | 12 to 13 | 7 to 11 |
+| `strings.to_upper` | 3 to 4 | 3 to 5 |
+| 100 `strings.contains` | 247 to 251 | 55 to 71 |
+
+The time was in the search: 100 needles such as `;1999999;`, each near
+the end of 15.9 MB. `strings.index` tests sixteen positions at once
+for two bytes of the needle, chosen as its two rarest by a fixed table
+of how common each byte is in text, and compares the needle in full
+where both match. Three things cost:
+
+- The table ranks `;` as rare, so the two bytes were the needle's two
+  semicolons, eight apart. In a text of fields every seven-digit field
+  has them there: more than one position in sixteen was compared in
+  full. The second byte is now the rarest one that is not the first
+  again, when the needle has another.
+- Each full compare was a call to `memcmp`. A candidate's first two,
+  four or eight bytes are now compared in place, and `memcmp` is
+  called for the rest only when they match.
+- gcc kept half of the loop's values on the stack, between the call
+  and the table Horspool's loop needs for the haystack's end. The
+  vector loop is now a function of its own for each width of that
+  first compare, not inlined, and stops while every position of a
+  block still has the needle's length after it, so no position is
+  tested for that.
+
+The whole program, before and after, five runs each:
+
+| build | instructions | cycles | wall, under load |
+|---|---:|---:|---:|
+| deox, C backend, before | 6,616 M | 1,185 to 1,383 M | 311 to 348 ms |
+| deox, C backend, after | 2,691 M | 560 to 572 M | 141 to 156 ms |
+| deox, LLVM backend, before | 7,145 M | 1,245 to 1,286 M | 292 to 566 ms |
+| deox, LLVM backend, after | 2,997 M | 632 to 673 M (one run 1,029 M) | 237 to 298 ms |
+| Rust | 2,398 M | 449 to 554 M | 139 to 181 ms |
+| C | 4,620 M | 1,224 to 1,310 M | 317 to 502 ms |
+| Go | 2,807 to 2,827 M | 1,317 to 1,390 M | 301 to 375 ms |
+
+The 100 searches went from about 250 ms to 80 to 88 ms on the C
+backend under that load (123 to 160 under LLVM), where Rust's took 55
+to 71. The figures of the quiet run are not taken again here: the
+table of 2026-12-07 below keeps what it measured, before this change.
+
+What is left against Rust, in the table of parts: `split` takes about
+twice Rust's time and `join` half as much again. `split` with a
+one-byte separator calls `memchr` once a field, eight bytes apart
+here, where Rust's scan is inlined; that is the next step, not taken
+here. deox builds the text faster than Rust does.
+
 ## 2026-12-07, sieve and hashmap: where the time goes
 
 #1038 asks why deox is behind C in `sieve` (10 to 20%) and in `hashmap`
@@ -64,11 +129,33 @@ Rust program pushes them as deox's does, and on the quiet machine of
 this date's rerun Rust's time is within 4% of deox's. The benchmark is "a large growable array
 with checked indexing", and the push loop is that; a deox program that
 wants a list of n equal values writes `List[T].filled(n, v)` and pays
-what C pays. Two things could still be done, neither measured as a
-change: a `push` whose slow path does not take the list's address, so
-that a loop of pushes keeps the length in a register; and the overflow
-test on an induction variable bounded by the loop's own condition,
-which the C backend's compiler removes and the LLVM backend's does not.
+what C pays. One thing could still be done and is not measured as a
+change: the overflow test on an induction variable bounded by the
+loop's own condition, which the C backend's compiler removes and the
+LLVM backend's does not.
+
+A `push` whose slow path does not take the list's address was tried,
+in plain C that has the shape of the generated code (a local list, 50
+million pushes through an inlined helper, gcc 16 and clang at `-O2`),
+and it is not what keeps the length in memory. Instructions a push:
+
+| the slow path | the list later passed by address | gcc | clang |
+|---|---|---:|---:|
+| `grow(&list)`, as today | yes | 11 | 9 |
+| the list copied in, grown by value, stored back | yes | 11 | 8 |
+| the same | no, nowhere in the function | 7 | 8 |
+
+Under gcc any later `&list` in the function does it: the variable is
+addressable for the whole function, so the call in the loop may change
+it, and the length is stored and the capacity read again on each push.
+The generated code passes a list's address to its drop, to the copy
+before a write to a shared list, and to other helpers, so changing
+`push` alone gains nothing; the seven instructions need every such
+helper to take the list by value or be inlined, which is how the C
+backend holds a list and not a detail of `push`. What it would be
+worth in time is not known: a push took 2.7 cycles as today, and the
+two builds of the seven-instruction shape took 1.5 and 2.6 on the
+loaded machine.
 
 ### hashmap: integer keys are level with C; string keys are not
 

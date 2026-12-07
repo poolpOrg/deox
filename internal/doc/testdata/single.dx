@@ -22,6 +22,6 @@ pub fn detached() { }
 pub fn dial(addr: string, timeout: int = 30 * 1000, retries: int = marked_count()) -> int => timeout
 
 /// Any number of parts.
-pub fn join(first: string, rest: ..string) -> string => first.copy()
+pub fn join(first: string, rest: ..string) -> string => first
 
 fn marked_count() -> int => 3

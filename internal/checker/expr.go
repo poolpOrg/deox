@@ -430,7 +430,8 @@ func (c *Checker) secondUse(v *types.Var, at string) string {
 func (c *Checker) checkNotMoved(v *types.Var, pos token.Pos) {
 	c.noteValueUse(v, pos)
 	if mp, ok := c.fn.moved[v]; ok {
-		c.errorf(pos, "%s was moved at line %d and cannot be used again; %s", v.Name(), mp.Line, c.secondUse(v, fmt.Sprintf("at line %d", mp.Line)))
+		moved, advice := c.movedText(v, mp)
+		c.errorf(pos, "%s was %s and cannot be used again; %s", v.Name(), moved, advice)
 		return
 	}
 	if mp, ok := c.fn.deferMoved[v]; ok {
@@ -4515,6 +4516,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 			if p.Mode == ast.Own {
 				c.assignTo(op, p.Type, c.argContext(bound[i], p.Name, name), op.pos)
 				c.consume(op, c.ownContext(bound[i], p.Name))
+				c.noteInto(op.v, op.pos, callee.fn, name, i)
 				if c.spawning && !types.IsShareable(op.typ) {
 					c.needf(op.typ, "shareable", op.pos, "cannot pass a value of type %s to a task started in a scope or group; it is not shareable (SPEC §6.3): tasks run on other threads at once", op.typ)
 				} else if _, lit := unparenExpr(bound[i]).(*ast.FuncLit); taskSpawn && !lit && !types.IsShareable(op.typ) {
@@ -5190,6 +5192,7 @@ func (c *Checker) checkReceiver(callee *operand, recv *types.Param) {
 		}
 	case ast.Own:
 		c.consume(x, "call "+mname+" which takes its receiver by own")
+		c.noteInto(x.v, x.pos, callee.fn, mname, recvIndex)
 	}
 }
 

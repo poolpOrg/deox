@@ -1,6 +1,6 @@
 struct Bad { why: string }
 
-fn (b: Bad) message() -> string => b.why.copy()
+fn (b: Bad) message() -> string => b.why
 
 pub fn parse_line(line: string) -> Result[List[string], Error] {
     let mut fields = [string][]

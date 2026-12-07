@@ -70,13 +70,13 @@ fn Keeper.peek(c: Conn) -> int => Holder.of(c).c.id
 fn main() {
     let a = Conn{ id: 1 }
     let h = Holder.of(a)
-    println(f"{a.id}")  // ERROR "a was moved at line 72 and cannot be used again"
+    println(f"{a.id}")  // ERROR "a was moved into Holder.of at line 72 (line 17 keeps it) and cannot be used again"
     let b = Conn{ id: 2 }
     let h2 = h.replaced(b)
-    println(f"{b.id}")  // ERROR "b was moved at line 75 and cannot be used again"
+    println(f"{b.id}")  // ERROR "b was moved into replaced at line 75 (line 19 keeps it) and cannot be used again"
     let c = Conn{ id: 3 }
     let h3 = c.held()
-    println(f"{c.id}")  // ERROR "c was moved at line 78 and cannot be used again"
+    println(f"{c.id}")  // ERROR "c was moved into held at line 78 (line 21 keeps it) and cannot be used again"
     println(f"{drain(Reader{ n: 1 }, Conn{ id: 4 })}")
     let d = Conn{ id: 5 }
     println(f"{gauge(Keeper{ n: 1 }, d)}")  // ERROR "Keeper does not satisfy Meter: method measure has the wrong type: fn(own Conn) -> int, the interface wants fn(Conn) -> int; the interface only lends c, and the method keeps it"

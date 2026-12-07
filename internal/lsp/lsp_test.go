@@ -1136,6 +1136,72 @@ func TestBrokenFile(t *testing.T) {
 	c.finish()
 }
 
+// TestHoverKeeps checks that hovering a function says which
+// parameters it keeps when its body says so and its declaration does
+// not, with the line that keeps each; that a parameter's own hover
+// says it too; and that a function that only reads, and a mode that is
+// written, are shown as they are.
+func TestHoverKeeps(t *testing.T) {
+	const src = `struct Conn {
+    id: int
+}
+
+fn (c: own Conn) drop() => println(f"closed {c.id}")
+
+struct Holder {
+    c: Conn
+}
+
+fn holds(conn: Conn, n: int) -> Holder {
+    println(n)
+    return Holder{ c: conn }
+}
+
+fn reads(seen: Conn) -> int => seen.id
+
+fn (taken: Conn) held() -> Holder => Holder{ c: taken }
+
+fn main() {
+    let a = Conn{ id: 1 }
+    println(reads(a))
+    let h = holds(a, 2)
+    let k = Conn{ id: 3 }.held()
+    println(h.c.id + k.c.id)
+}
+`
+	dir := write(t, map[string]string{"main.dx": src})
+	path := filepath.Join(dir, "main.dx")
+	c := start(t, stdRoot(t))
+	c.initialize()
+	c.open(path, src)
+	if ds := c.diagnostics(path); len(ds) != 0 {
+		t.Fatalf("the program does not check: %+v", ds)
+	}
+	for _, tc := range []struct {
+		marker string
+		want   string
+		not    string
+	}{
+		{"holds(a", "Keeps `conn` (line 13): the caller's value moves into the call.", "own"},
+		{"held()", "Keeps `taken` (line 18): the caller's value moves into the call.", "own"},
+		{"reads(a", "", "Keeps"},
+		{"conn }", "conn: Conn // parameter, kept (line 13 keeps it)", "own"},
+		{"seen.id", "seen: Conn // parameter", "kept"},
+		{"c.id}", "c: own Conn // parameter", "kept"},
+	} {
+		var h *Hover
+		c.must("textDocument/hover", where(path, at(t, src, tc.marker, 0, 0)), &h)
+		if h == nil {
+			t.Fatalf("no hover at %q", tc.marker)
+		}
+		got := h.Contents.Value
+		if !strings.Contains(got, tc.want) || strings.Contains(got, tc.not) {
+			t.Errorf("hover at %q: %q, want %q and no %q", tc.marker, got, tc.want, tc.not)
+		}
+	}
+	c.finish()
+}
+
 // TestHoverUses checks that hovering a function says what it uses of
 // the world outside the program, its own or the standard library's,
 // and says nothing for one that uses nothing.

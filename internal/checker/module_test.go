@@ -1,8 +1,10 @@
 package checker
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -66,6 +68,43 @@ func TestModuleErrors(t *testing.T) {
 	}
 	if !strings.Contains(all, "no module prefix matches; the manifest knows example.com/app, example.com/intruder") {
 		t.Errorf("expected an unresolved import error:\n%s", all)
+	}
+}
+
+// TestKeptAcrossPackages checks that a mode read from a body reaches
+// the packages that import it, with no export data but the checked
+// package itself (SPEC §8.7), and that a use after the move names the
+// call the value moved into and the line of the callee that keeps it:
+// in another package's file, in this one, and for a receiver.
+func TestKeptAcrossPackages(t *testing.T) {
+	info, errs := CheckDir(Config{StdRoot: stdRoot}, "testdata/modules/keeps")
+	var msgs []string
+	for _, e := range errs {
+		msgs = append(msgs, fmt.Sprintf("%d: %s", e.Pos.Line, e.Msg))
+	}
+	all := strings.Join(msgs, "\n")
+	for _, want := range []string{
+		"12: a was moved into serve at line 10 (store.dx:20 keeps it) and cannot be used again; serve keeps what it is given and store.Conn cannot be copied, so a can be used once: use it before the call, or make the call its last use",
+		"13: b was moved into keep at line 11 (line 3 keeps it) and cannot be used again",
+		"15: s was moved into stop at line 14 (store.dx:30 keeps it) and cannot be used again",
+	} {
+		if !strings.Contains(all, want) {
+			t.Errorf("no error %q in:\n%s", want, all)
+		}
+	}
+	if len(errs) != 3 {
+		t.Errorf("%d errors, want 3:\n%s", len(errs), all)
+	}
+	// What each function keeps, as deox doc and a hover say it.
+	kept := map[string]string{}
+	for fn := range info.Caps.Funcs {
+		for _, k := range info.Keeps(fn) {
+			kept[fn.Name()] += fmt.Sprintf("%s:%d:%v ", k.Name, k.Line, k.Recv)
+		}
+	}
+	want := map[string]string{"serve": "c:20:false ", "keep": "c:3:false ", "stop": "s:30:true "}
+	if !reflect.DeepEqual(kept, want) {
+		t.Errorf("kept: %v, want %v", kept, want)
 	}
 }
 
