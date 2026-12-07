@@ -2222,6 +2222,11 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 	if op := g.info.VariantOps[e]; op != nil {
 		return g.genVariantOp(op)
 	}
+	if lit := g.info.FnAdapts[e]; lit != nil {
+		// A function that lends, where one that keeps is wanted: the
+		// closure that stands for it (checker's fnadapt.go).
+		return g.genExpr(lit, consume)
+	}
 	if c, ok := e.(*ast.CallExpr); ok {
 		if am := g.info.ArenaMakes[c]; am != nil {
 			return g.genArenaMake(c, am)

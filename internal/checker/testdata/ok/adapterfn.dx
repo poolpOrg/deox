@@ -1,0 +1,78 @@
+// A function type that keeps a parameter, `fn(own Conn) -> int`, is met
+// by a function that only borrows it (#608 step 10, the adapter, as for
+// an interface's method): the value is dropped once the function has
+// returned. The function, named or held in a variable, is stood for by
+// the closure a program would have written, `fn(c: own Conn) => f(c)`,
+// whose parameter ends with it: where the type is written, in a let,
+// an argument, a list; and where it is the bound of a type parameter.
+// With "named" or "bound" as argument the function panics while it
+// holds the value, which is dropped once all the same. Each Conn is
+// closed once.
+import "os"
+
+struct Conn {
+    id: int
+    name: string
+}
+
+fn (c: own Conn) drop() => println(f"close {c.id} {c.name}")
+
+struct Holder {
+    c: Conn
+}
+
+// Lends its parameter.
+fn reads(c: Conn) -> int {
+    if c.id >= 100 { panic(f"conn {c.id} is refused") }
+    println(f"reading {c.id}")
+    return c.id
+}
+
+// Keeps it: given as it is.
+fn keeps(c: Conn) -> int {
+    let h = Holder{ c: c }
+    return h.c.id * 2
+}
+
+// Lends the first of two, and changes what the second names.
+fn tally(c: Conn, total: mut int) => total += c.id
+
+fn apply(f: fn(own Conn) -> int, c: Conn) -> int => f(c)
+
+fn each[F: fn(own Conn) -> int](f: F, id: int) -> int => f(conn(id))
+
+fn fold(f: fn(own Conn, mut int), ids: []int) -> int {
+    let mut total = 0
+    for id in ids { f(conn(id), &total) }
+    return total
+}
+
+struct Handlers {
+    hs: List[fn(own Conn) -> int]
+}
+
+fn conn(id: int) -> Conn => Conn{ id: id, name: f"conn number {id}, on the heap" }
+
+fn main() {
+    let how = os.args().get(1) or ""
+    println(apply(reads, conn(1)))
+    println("after apply")
+    println(apply(keeps, conn(2)))
+    let k: fn(own Conn) -> int = reads
+    println(k(conn(3)))
+    let base = 10
+    let adds = fn(c: Conn) -> int => c.id + base
+    let mut h = Handlers{ hs: [] }
+    h.hs.push(adds)
+    h.hs.push(reads)
+    h.hs.push(keeps)
+    let mut sum = 0
+    for i in 0..3 { sum += (h.hs[i])(conn(4 + i)) }
+    println(sum)
+    let more = fn(c: Conn) -> int => c.id + base + 1
+    println(each(reads, 7) + each(more, 8) + each(keeps, 9))
+    println(fold(tally, [10, 11]))
+    if how == "named" { println(apply(reads, conn(100))) }
+    if how == "bound" { println(each(reads, 200)) }
+    println("end")
+}
