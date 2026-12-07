@@ -664,12 +664,110 @@ Each step stands alone, with its own test, and is one pull request:
    no longer names the DCT and DST under "Not yet", and names the speed
    instead; for-you.html did not name them.
 
+## Toward pocketfft's speed (#964)
+
+The physicist's persona says std/fft is "1.1 to 2.5 times" pocketfft,
+"8 for an odd DCT-IV". This section says what each of the worst cases
+spends its time on, and the steps that would bring std/fft within 1.2
+times, each with the gain the profile predicts.
+
+**How it was measured.** One case at a time in a loop, built with
+`deox build -O` (C backend) and recorded with `perf record -g`, on
+the AMD Ryzen AI Max+ 395 of bench/RESULTS.md, on 2026-12-07. The
+machine was shared: the load average was 26 to 49 while these ran, so
+the times are inflated, by up to half, and are compared only with each
+other. A profile's shares hold up better than its times. The ratios to
+SciPy are bench/RESULTS.md's of 2026-12-06 (load 26 to 36), which this
+run did not repeat: no Python here has SciPy, and installing it waits
+for an approval. A `-g` build is unoptimised, and profiles of it show
+the checked arithmetic and the bounds checks as calls, which the
+optimised build inlines; none of what follows comes from one.
+
+### What the worst cases spend
+
+| case | SciPy ratio (12-06) | where the time goes |
+|---|---:|---|
+| DCT-IV of 4095 | 8.21× | its complex transform of 2n = 8190 (that transform alone takes as long as the whole DCT-IV); in it, 55% in the generic butterfly of the radix-7 and radix-13 passes, 26% in the scalar butterfly |
+| DCT-II of 4096 | 2.40× | 57% outside the FFT: Makhoul's reordering and the per-bin separation and turn (`DctPlan.apply`, `DctPlan.bin`), scalar, one complex value at a time; the FFT of 2048 is about a third |
+| DST-II of 4096 | 2.18× | the DCT-II's path and two exact passes |
+| real of 4096 | 1.70× (NumPy) | the radix-4 vector pass about 30%, the separating pass about 34%, scalar, the scalar butterfly 17% |
+| real of 2^20 | 2.15× (NumPy) | the radix-4 vector pass 54%, the separating pass 23%, the scalar butterfly 13% |
+| complex of 4096 | 2.23× (NumPy) | the radix-4 vector pass 49%, the scalar butterfly 22%, the pass's bookkeeping 12% |
+
+Three findings beyond the table:
+
+- **A length with a factor of 7, 11 or 13 is slow.** `radices` takes
+  4s, a 2, then odd primes; 2, 3, 4 and 5 have butterflies of their
+  own, and every other prime the generic one, which costs r complex
+  multiplications per output where a dedicated radix-7 butterfly,
+  using the symmetry of its roots, costs about half. A complex
+  transform of 4095 (3²·5·7·13) takes 2.5 times one of 4096, and one
+  of 8190 2.4 times one of 8192.
+- **The scalar butterfly is a fifth of nearly every case.** A pass is
+  vectorized across its s sequences, and the first pass of a single
+  line has s = 1: for 4096, one pass in six runs scalar, and the
+  sequences past the last full vector of every other pass too.
+- **A real transform of odd length is no cheaper than the complex
+  one** (4095: 153 µs against 145 µs): only an even length is halved.
+
+### The steps, with the gain each should bring
+
+A gain is computed from the profile: speeding up a share s of the time
+k times makes the whole 1/(1 − s(1 − 1/k)) times faster. Each assumes
+k of about 3 for scalar code made vector, and the measured ratio where
+there is one.
+
+1. **The odd DCT-IV through a transform of n, not 2n.** pocketfft
+   permutes the input of an odd DCT-IV into a real transform of n.
+   Measured here, a complex transform of 4095 takes 145 µs against
+   310 µs for 8190, so the odd DCT-IV gains about 2.1 times: 8.2 to
+   about 3.9 times SciPy. Small: the permutation and its tests; the
+   even path is untouched. It is the single clear step #964 names, and
+   comes first, as a PR of its own.
+2. **The DCT-II's and DCT-III's post-pass fused and vectorized.** The
+   separation of the half-length transform's bins and Makhoul's turn
+   in one pass over `Simd` lanes, without a call per bin. With 57% of
+   the time sped up 3 times, the DCT-II gains about 1.6 times: 2.4 to
+   about 1.5 times SciPy, and the DST-II with it. Medium.
+3. **Dedicated radix-7 and radix-11 butterflies**, scalar and vector,
+   as pocketfft has. With the generic butterfly's 55% of an odd
+   DCT-IV made about twice as fast, it gains 1.4 times more: about 2.8
+   times SciPy after step 1. Radix 13 stays generic, as in pocketfft.
+   Medium: two butterflies, their vector forms through
+   scripts/fftsimd.py, and the radix order.
+4. **The passes whose s is below the lanes made vector.** Vectorizing
+   the first passes across p instead of q, and the tails with a masked
+   or narrower vector, takes the scalar butterfly's fifth down to a
+   few percent: about 1.17 times on every case. Medium.
+5. **Radix-8 passes for the powers of two.** A Stockham pass reads and
+   writes the whole buffer; 4096 takes six radix-4 passes, and would
+   take four of radix 8. With the radix-4 pass at half the time and a
+   third of the passes gone, about 1.2 times on the complex transforms
+   of 4096 to 2^20. Medium.
+6. **The real transform's separating pass vectorized**, then
+   **dedicated real radices** (the open question below). The first,
+   with 23 to 34% of the time sped up 3 times, gives 1.2 to 1.3 times;
+   the second, pocketfft's real butterflies, is what remains of the
+   real transforms' gap. Medium, then large.
+
+Together, by these estimates:
+- **The odd DCT-IV** goes from 8.2 to about 2.5 times SciPy (steps 1, 3 and 4).
+- **The DCT-II** goes to about 1.3 times (steps 2 and 4).
+- **The complex power-of-two transforms** go to about 1.6 times (steps 4 and 5).
+- **The real transforms** go to about 1.1 to 1.5 times (steps 4 and 6).
+
+That is short of 1.2 times for the complex and odd cases. What would
+remain is the code the C compiler makes of a `Simd` butterfly, which a
+profile of instructions, not of functions, would show next. The
+figures are to be measured again against SciPy, at a low load, after
+each step.
+
 ## Open questions
 
 - **Dedicated real radices.** pocketfft's real butterflies. Step 3's
   benchmark has the real transforms at 1.7 to 2.2 times NumPy's time,
   the furthest of its cases, so they are the next thing to make
-  faster.
+  faster; "Toward pocketfft's speed" above, step 6, orders them.
 - **The serial part of a split.** Gathering the lines into groups and
   scattering them back takes about a quarter of a 512×512 transform,
   in one task. Each task could write its own lines, once a task can
@@ -685,7 +783,8 @@ Each step stands alone, with its own test, and is one pull request:
 - **A faster DCT-IV of odd length.** It transforms 2n complex values;
   pocketfft permutes the indices into a real transform of n. Step 8's
   benchmark has the odd 4095 at 8 times SciPy's time, against 1.1 for
-  the even 4096, so this is the DCT's first thing to make faster.
+  the even 4096, so this is the DCT's first thing to make faster: step
+  1 of "Toward pocketfft's speed" above.
 - **The DCT's lines in groups.** Along an axis the cosine and sine
   transforms take their lines one at a time. The FFT's groups of
   sixteen, with their `Simd` passes, would need the pre- and
