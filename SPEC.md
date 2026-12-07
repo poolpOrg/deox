@@ -459,7 +459,10 @@ part of the function's signature as the rest of the program sees it:
 it is written in the package's export data, so a caller in another
 package is checked against it, and `deox doc`, `deox explain` and the
 language server show it. A change to a `pub` function's body that
-changes the mode is a change of its API, and `deox doc` says so.
+changes the mode is a change of its API, and `deox doc` says so. A use
+of a value after the call it moved into names that call and the line
+of the callee that keeps it: "conn was moved into serve at line 9
+(line 3 keeps it)".
 
 A function value, an interface method and a type parameter's
 `fn` bound have no body to infer from. There a resource parameter moves
@@ -5291,7 +5294,10 @@ later steps.
   `@build`, without the tests; `-target OS/ARCH` documents another
   platform's. The text, the full and the `-brief` forms of one package
   also check it, and say after each function what it uses of the world
-  outside the program (`// uses fs`, `Uses fs.`, §8.3's capabilities);
+  outside the program (`// uses fs`, `Uses fs.`, §8.3's capabilities)
+  and which parameters it keeps where its body says so and no mode is
+  written (`// keeps conn`, `Keeps conn.`, §2.9): the declaration is
+  printed as it is written, and the mode beside it;
   a package that does not check is documented without them, and the
   site does not check.
   The standard library is documented throughout, and its tests keep it
@@ -5443,7 +5449,9 @@ later steps.
   workspace, when a use of it is, or when the document's package would
   no longer check as it did. Code actions are the edits the compiler's
   messages spell out, and no others. A hover on a function ends with
-  the capabilities it uses (§8.3). The setting `target` (`OS/ARCH`,
+  the capabilities it uses (§8.3) and the parameters it keeps where no
+  mode is written, each with the line of its body that keeps it
+  (§2.9); a hover on such a parameter says it is kept. The setting `target` (`OS/ARCH`,
   default `$DEOX_OS/$DEOX_ARCH`, else the host) is the platform
   packages are checked for (§8.5), as `-target` is for a build and for
   `deox doc`. Messages are read ahead of the handler, so a request

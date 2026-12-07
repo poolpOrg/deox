@@ -58,13 +58,13 @@ fn drain[S: Sink](s: S, c: own Conn) -> int => s.take(c)
 fn main() {
     let a = Conn{ id: 1 }
     let h = Holder.of(a)
-    println(f"{a.id}")  // ERROR "a was moved at line 60 and cannot be used again"
+    println(f"{a.id}")  // ERROR "a was moved into Holder.of at line 60 (line 17 keeps it) and cannot be used again"
     let b = Conn{ id: 2 }
     let h2 = h.replaced(b)
-    println(f"{b.id}")  // ERROR "b was moved at line 63 and cannot be used again"
+    println(f"{b.id}")  // ERROR "b was moved into replaced at line 63 (line 19 keeps it) and cannot be used again"
     let c = Conn{ id: 3 }
     let h3 = c.held()
-    println(f"{c.id}")  // ERROR "c was moved at line 66 and cannot be used again"
+    println(f"{c.id}")  // ERROR "c was moved into held at line 66 (line 21 keeps it) and cannot be used again"
     println(f"{drain(Reader{ n: 1 }, Conn{ id: 4 })}")  // ERROR "Reader does not satisfy Sink: method take has the wrong type: fn(Conn) -> int, the interface wants fn(own Conn) -> int"
     let m: Meter = Keeper{ n: 1 }  // ERROR "cannot use a value of type Keeper as Meter"
 }

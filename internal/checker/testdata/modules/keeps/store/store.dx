@@ -1,0 +1,30 @@
+// A server that keeps the connections it is given: nothing here writes
+// a mode, and what each function keeps is read from its body (#608,
+// step 10).
+
+pub struct Conn {
+    id: int
+}
+
+pub fn (c: own Conn) drop() => println(f"closed {c.id}")
+
+pub fn open(id: int) -> Conn => Conn{ id: id }
+
+pub struct Server {
+    conns: List[Conn]
+}
+
+pub fn server() -> Server => Server{ conns: [] }
+
+/// Serves c until the server stops.
+pub fn (s: mut Server) serve(c: Conn) => s.conns.push(c)
+
+/// The id of c.
+pub fn id(c: Conn) -> int => c.id
+
+pub struct Stopped {
+    was: Server
+}
+
+/// Ends the server, with what it holds.
+pub fn (s: Server) stop() -> Stopped => Stopped{ was: s }

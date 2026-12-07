@@ -26,7 +26,9 @@ sentence of its doc, a type with its methods below it.
 -all includes what is not exported. -target documents the files another
 platform builds (default: this machine, or $DEOX_OS/$DEOX_ARCH).
 A function is followed by the capabilities it uses (fs, net, ...;
-docs/capabilities.md) when the package checks; -html does not check.
+docs/capabilities.md) and by the parameters it keeps, which its body
+says and its declaration does not: the caller's value moves into the
+call. Both when the package checks; -html does not check.
 `
 
 // Main runs `deox doc` with the arguments after the subcommand and
