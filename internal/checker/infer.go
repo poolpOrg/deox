@@ -337,6 +337,19 @@ func (c *Checker) needf(t types.Type, marker string, pos token.Pos, format strin
 	c.attachNeeds(t, []string{marker}, nil)
 }
 
+// needsCopy marks the last error, met because a value of type t was
+// kept or used again where only a value may be, as asking copyable of
+// the parameters being inferred that t holds (#608 step 14): a bare T
+// is not known to be a value, and a body that keeps or reuses one says
+// that it is, as a call of .copy() does. Once learned, T is a value in
+// the body and the use is a copy.
+func (c *Checker) needsCopy(t types.Type) {
+	if t == nil {
+		return
+	}
+	c.attachNeeds(t, []string{"copyable"}, nil)
+}
+
 // attachNeeds marks the last error as asking markers of every
 // parameter being inferred that t holds.
 func (c *Checker) attachNeeds(t types.Type, markers []string, via *types.TypeParam) {
