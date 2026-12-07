@@ -21,7 +21,7 @@ struct Box[T] {
 fn main() {
     let s = Slots()
     let none: Option[Conn] = None
-    let w = [2]Conn{Conn{ id: 1, name: "a" }, Conn{ id: 2, name: "b" }}
+    let w = [2]Conn{ Conn{ id: 1, name: "a" }, Conn{ id: 2, name: "b" } }
     let p = Box[int]()
     let l = [2]List[Conn]{}
     println(f"{s.n} {s.all.len()} {none.is_some()} {w[1].id} {p.x} {l[0].len()}")
