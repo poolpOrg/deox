@@ -23,15 +23,14 @@ page cannot load a module from a `file://` address. A wait (a sleep, an
 event, a fetch) parks its task and returns to the browser's event loop,
 so the page goes on meanwhile.
 
-**What a page weighs.** The page of std/ui's benchmark is 120,128
-bytes gzipped, against 8,180 for the same page in Preact, and
-examples/todo's module 141,107 (2026-12-07, bench/RESULTS.md,
-"rendering in the turn"). Measured before the patch list and
-#1177, it was code, not the runtime (25 KB): the program and std/ui's
-generic functions made for its messages, about 157 KB each, and the
-cleanup handlers of a panic's unwinding, 67 KB; Asyncify, which lets a
-task park in a page, made all of that code 65% larger ("a std/ui page:
-what its module carries").
+**What a page weighs.** The page of std/ui's benchmark is 113,269
+bytes gzipped, against 8,180 for the same page in Preact (2026-12-07,
+bench/RESULTS.md, "a page's budget: events queued by the page").
+Measured before the patch list and #1177, it was code, not the runtime
+(25 KB): the program and std/ui's generic functions made for its
+messages, about 157 KB each, and the cleanup handlers of a panic's
+unwinding, 67 KB; Asyncify, which lets a task park in a page, made all
+of that code 65% larger ("a std/ui page: what its module carries").
 
 A file built for a page alone has the `_wasi` suffix, `page_wasi.dx`, or
 starts with `@build(os == "wasi")`. `deox check -target wasi/wasm32 PATH`
@@ -301,7 +300,7 @@ limit.
 - A page cannot take over the HTML a server rendered (hydration): it
   renders again.
 - A response's body is read whole, not streamed.
-- A page is fifteen times Preact's download (docs/components.md,
+- A page is fourteen times Preact's download (docs/components.md,
   step 10).
 
 [#1102](https://github.com/poolpOrg/deox/issues/1102) lists these and
