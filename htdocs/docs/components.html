@@ -706,7 +706,24 @@ lost most of them: the listener drops what does not fit in the
 loop's queue of 256, and the page counted 257 or 513 of the
 thousand. <code>TestUIFloodBrowser</code> holds the flood to a render a frame
 and to every message counted. On this machine it was all thousand
-in one render and one frame.
+in one render and one frame.</p>
+<p>One case still lost messages: more than 256 events in one turn of
+the page, as a script that clicks a button in a loop dispatches
+them. Each click's listener runs before the loop can take from its
+queue, and what did not fit was dropped: a thousand clicks were
+counted as 256. A listener cannot wait, since the event has
+happened, so back-pressure has no place to go. Counting the drops
+would tell a program it lost a click without giving it back. So
+what does not fit waits beside the queue, in a list kept with the
+loop's bell that the loop takes, in order, once the queue is
+empty. Once something waits there, everything after it does too,
+so the order holds. The list holds what one turn of the page
+dispatched and no more, events that are in the page's memory
+already. Commands' tasks send and wait, and are never put aside. A
+long render drops nothing: the page's events wait in the browser's
+own queue until the program gives the page back.
+<code>TestUIBurstBrowser</code> clicks a thousand times in one turn and counts
+all of them; ten thousand were all counted too.
 <code>TestUIBench</code>, three runs each of main and of the change in turn,
 seven repetitions, at a one-minute load of 4 to 11
 (bench/RESULTS.md, "rendering in the turn"):</p>
