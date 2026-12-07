@@ -34,10 +34,11 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>web-asyncify.md</b></nav>
 <main>
 <h1 id="asyncify-where-it-is-needed-a-design-sketch"><a href="#asyncify-where-it-is-needed-a-design-sketch">Asyncify where it is needed: a design sketch</a></h1>
-<p>Status: a sketch. Nothing of it is built; the figures come from
-<code>examples/todo</code> built by <code>deox web</code> (bench/RESULTS.md, "a std/ui page:
-what its module carries"), and from Asyncify run by hand on the same
-link with the lists written below.</p>
+<p>Status: a sketch, not built, and not to be built as first written:
+the proof it counted on does not hold (see "What the compiler already
+knows"). The figures come from <code>examples/todo</code> built by <code>deox web</code>
+(bench/RESULTS.md, "a std/ui page: what its module carries"), and from
+Asyncify run by hand on the same link with the lists written below.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p>A page's module is two fifths Asyncify. <code>examples/todo</code> is 158,916
 bytes gzipped (after #1122); the same link without Asyncify, optimised
@@ -77,47 +78,61 @@ when it reads Asyncify's state):</p>
 </table>
 <p>A drop that frees a string, a clone that copies a list, the cleanup
 handler that drops a frame's locals: almost none of them park, and
-each was instrumented because it calls a drop through a pointer.</p>
+each was instrumented because it reaches a call through a pointer.</p>
 <h2 id="what-the-compiler-already-knows"><a href="#what-the-compiler-already-knows">What the compiler already knows</a></h2>
-<p>The effects pass (docs/effects.md) proves <code>@noblock</code>, "nothing reached
-parks the task", for every function of a package, and records it in
-<code>Info.Effects</code> whether the function asks for it or not. It is
-conservative where it cannot see: a call through a function value
-keeps nothing, unless the value is a parameter checked at each call or
-a type parameter whose bound promises the effect; a call through an
-interface keeps what the interface method declares; a function of
-another package keeps what its declaration says, not what its body
-does. So <code>Info.Effects</code> is a list of functions that are proved not to
-park, and that is what a remove-list needs.</p>
-<h2 id="the-remove-list"><a href="#the-remove-list">The remove-list</a></h2>
-<p>The compiler writes the list beside the C it emits, and
-<code>internal/wasmbuild</code> passes it to Asyncify as
-<code>--pass-arg=asyncify-removelist@@FILE</code>: binaryen reads a list from a
-file, and the result is the same as the list written inline (measured
-on the todo module).</p>
-<p>What goes on it:</p>
-<ol>
-<li>**Every function that keeps <code>@noblock</code>**, by its C name: a function
-of the program or of a package, each instance of a generic one, and
-each closure, whose effects the pass infers as a function's.</li>
-<li><strong>The compiler's helpers of a type whose drop cannot park</strong>: its
-drop (<code>dxh_drop_T</code>), its clone, its formatting, and the cleanup
-handler of a frame whose locals are all of such types. A drop can
-park: <code>std/task</code>'s <code>Group</code> waits for its tasks when the last copy
-is dropped. So a helper is listed when every drop it can run, the
-type's own <code>drop()</code> and those of what it holds, keeps <code>@noblock</code>,
-and not because it is a helper.</li>
-<li>**Nothing reached through a function value or an interface whose
-effects are not known.** A function that makes such a call stays
-instrumented, which is what Asyncify does today. To list it, the
-value's type has to promise the effect (a bound
-<code>fn(...) + noblock</code>, an interface method declared <code>@noblock</code>), and
-the checker then holds every value passed for it to that promise,
-as it does for the other effects.</li>
-</ol>
-<p>Asyncify needs no list of callers: a function that is not listed
-but whose calls all go to listed functions, and that makes no indirect
-call, is found not to reach the park, and is left alone.</p>
+<p>Less than this sketch first said. The effects pass (docs/effects.md)
+infers <code>@noblock</code>, "nothing reached parks the task", for every function
+of a package, and records it in <code>Info.Effects</code>. It was taken here for
+a proof that a function cannot park. It is not one:</p>
+<ul>
+<li>**It does not see a drop behind an interface value or in a
+closure's environment.** It follows the drops of a type's fields,
+variants, handles, arrays, tuples and channels (<code>dropsOf</code>, in
+<code>internal/checker/effects.go</code>), but not the value an interface holds
+nor what a closure captured; dropping one of those counts against
+<code>@noalloc</code> and <code>@realtime</code>, not <code>@noblock</code>. A function declared
+<code>@noblock</code> that drops an interface value, or lets a closure go, whose
+concrete drop waits (a <code>task.Group</code> inside, or a drop that sleeps)
+is accepted, and parks. Three small programs show it, with what they
+print: <code>noblock-drop-iface.dx</code>, <code>noblock-drop-closure.dx</code> and the
+control <code>noblock-drop-control.dx</code>, kept with the agents' repros and
+given to the effects pass's owners as a fault of its own.</li>
+<li><strong>The compiler's helpers make their indirect calls exactly there.</strong>
+A generated drop calls the drops of what it holds directly, and goes
+through a pointer only for an interface value's method table and a
+closure's environment. std/ui's nodes hold their event handlers as
+closures, so most helpers of a page reach such a call.</li>
+</ul>
+<p>So <code>Info.Effects</code> cannot be the list's proof for the functions that
+matter, and the helpers' proof cannot come from it either.</p>
+<h2 id="a-proof-on-the-linked-module"><a href="#a-proof-on-the-linked-module">A proof on the linked module</a></h2>
+<p>A proof that does not depend on the effects pass is possible on the
+linked module: an indirect call can only reach a function in the
+module's table whose type is the call's, the table is not exported,
+and nothing writes it while the program runs. A function can then park
+when it calls the park, calls a function that can, or makes an
+indirect call of a type some parking function in the table has.
+<code>bench/wasmparks.py</code> computes it from the module's text form
+(<code>wasm-dis</code>).</p>
+<p>On the todo link it lists nothing: 299 functions can park by that
+proof, against the 294 Asyncify instruments by its own. Every common
+type of indirect call has a parking function in the table; the
+drop's, one pointer and no result, has the drop of a task group's
+state, which waits for its tasks. The proof is sound, and too coarse
+to give anything.</p>
+<h2 id="what-a-sound-list-would-need"><a href="#what-a-sound-list-would-need">What a sound list would need</a></h2>
+<p>A proof per indirect call site, made by the compiler: for each call
+through a method table, a closure or a closure's environment, the set
+of functions the program can reach there (the method tables of that
+interface emitted for the program, the closures of that function type,
+the drops of those environments), and a function listed only when
+every site's set is proved not to park. It is a design of its own, and
+its risk is the completeness of the sets: a target the compiler did
+not enumerate is a wrong entry, and a wrong entry is silent (below).
+For about 15 KB of the todo module, it is not worth owning now.</p>
+<p>The list's mechanics stay as measured: binaryen reads it from a file
+(<code>--pass-arg=asyncify-removelist@@FILE</code>), with the same result as the
+list written inline.</p>
 <h2 id="what-a-wrong-entry-does"><a href="#what-a-wrong-entry-does">What a wrong entry does</a></h2>
 <p>A listed function that a task parks under is not saved when the task
 unwinds and is not restored when it is rewound. Built by hand on a
@@ -130,21 +145,10 @@ shows up elsewhere, if at all.</p>
 correct list too: deox's scheduler is listed on purpose, below the
 tasks, and the asserts take it for a function unwound through. It
 cannot be turned on as it is.</p>
-<p>So a wrong entry is to be caught before it is written, and the tests
-are what show it was not:</p>
-<ul>
-<li><strong>The list is a subset of what is proved.</strong> A test of the compiler
-builds programs and the standard library's packages for a page and
-checks each listed name against <code>Info.Effects</code>: a function listed
-that does not keep <code>@noblock</code> fails it, whatever its origin.</li>
-<li><strong>Parking where it is allowed still works.</strong> Programs that park
-under a drop (a <code>Group</code> dropped at the end of a block), under a
-closure called through a bounded parameter, and through an
-interface method, built for a page with the list and run under node
-and wasmtime, give the output they give without it.</li>
-<li><strong>Everything else as today.</strong> <code>TestWeb</code>, the browser tests and the
-std tests run under node, with the list.</li>
-</ul>
+<p>Any list would need tests that fail closed: one that recomputes the
+proof and finds every listed name in it, and programs that park under
+a drop, under a closure and through an interface method, built with
+the list, giving the output they give without it.</p>
 <h2 id="or-a-second-module-with-jspi"><a href="#or-a-second-module-with-jspi">Or a second module, with JSPI</a></h2>
 <p>Where a browser has JavaScript Promise Integration, a module needs no
 Asyncify at all: a task's park is a suspension the engine makes, and
@@ -163,11 +167,9 @@ test of a page then runs twice.</li>
 it every browser on iOS, has been without JSPI. Which browsers ship
 it is to be checked when this is built, not taken from this page.</li>
 </ul>
-<p>It is a larger change than the list, its saving reaches only some
-visitors, and the list's saving reaches all of them. The list comes
-first; a second module is worth reconsidering once the list is
-measured.</p>
-<h2 id="expected-sizes"><a href="#expected-sizes">Expected sizes</a></h2>
+<p>It is a design of its own too, whose saving reaches only the visitors
+whose browser has JSPI.</p>
+<h2 id="sizes"><a href="#sizes">Sizes</a></h2>
 <p>The todo module, gzipped:</p>
 <table>
 <thead>
@@ -175,38 +177,22 @@ measured.</p>
 </thead>
 <tbody>
 <tr><td>today, after #1122</td><td style="text-align:right">158,916</td></tr>
-<tr><td>with the compiler's helpers listed (drops, clones, cleanup handlers: 157 functions)</td><td style="text-align:right">143,361</td></tr>
-<tr><td>with every function that keeps <code>@noblock</code> listed as well</td><td style="text-align:right">not measured: between the two rows around it</td></tr>
+<tr><td>with the sound proof on the linked module</td><td style="text-align:right">158,916: it lists nothing</td></tr>
+<tr><td>with all 157 helpers listed, unsafely</td><td style="text-align:right">143,361</td></tr>
 <tr><td>without Asyncify (a JSPI module)</td><td style="text-align:right">92,400</td></tr>
 </tbody>
 </table>
-<p>The second row lists all 157 helpers, the ones whose drops can park
-included, so it is the most the helpers can give: about 15.6 KB, a
-quarter of what Asyncify costs. With it, 158 functions are instrumented
-where 293 were. What the program's and std/ui's own functions give
-depends on how many of them the pass proves: a view that builds nodes
-and calls no closure parks nowhere, and a handler that fetches does.</p>
+<p>The third row lists every helper, the ones whose drops can park
+included: it is an upper bound on what helpers could give, not a
+build anyone could ship.</p>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
-<ol>
-<li><strong>Count.</strong> A test, or <code>deox web -why-async</code>, that prints for a
-page each function Asyncify instruments and whether <code>Info.Effects</code>
-proves it does not park. It says what the list would take before
-anything is listed.</li>
-<li><strong>The proof of a helper.</strong> The compiler decides, per type, whether
-its drop, clone and formatting can park, from the effects of the
-<code>drop()</code> methods they run; and per frame, whether its cleanup
-handler can.</li>
-<li><strong>The list.</strong> cgen writes the names of the listed C functions
-beside the C; <code>internal/wasmbuild</code> passes the file to Asyncify. The
-test that every listed name is proved, and the parking programs
-above.</li>
-<li><strong>Measure</strong> the todo page and the std/ui benchmark page, and their
-speed with the benchmark of docs/components.md.</li>
-<li>**<code>@noblock</code> on function types and interface methods where std/ui
-and std/dom can promise it**, so that their indirect calls stop
-counting as parks: the syntax lane's packages, done with it.</li>
-<li><strong>Reconsider a JSPI module</strong> with the sizes of step 4.</li>
-</ol>
+<p>Not built. The steps first written here (count, prove each helper from
+<code>Info.Effects</code>, write the list, measure) rested on the proof the
+section above takes back. What is left of proposal 1 is one of two
+designs, each its own: a per-site target analysis in the compiler
+("What a sound list would need"), or a second module with JSPI. Neither
+is started. <code>@noblock</code> on std/ui's and std/dom's function types and
+interface methods would help either; it is the syntax lane's to weigh.</p>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
 <li>Whether a frame's cleanup handler is needed at all on a page where a
