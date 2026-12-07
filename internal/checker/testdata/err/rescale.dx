@@ -30,7 +30,7 @@ fn main() {
     discard i64[EUR].rescale(c)                     // ERROR "cannot rescale i64[eur_cent] to i64[EUR] on an integer: 1 eur_cent is 0.01 EUR, and the division would drop the remainder; rescale to the smaller unit only, or divide explicitly, (x as i64) / 100"
     discard f64[m].rescale(e)                       // ERROR "f64[m].rescale rescales an f64, and this is i64[EUR]; rescale changes a unit's scale, not the number, so convert first, x as f64[EUR]"
     discard f64[m].rescale(d, d)                    // ERROR "f64[m].rescale takes exactly one argument, the number to rescale"
-    let x: f64[1000 * m] = 1.0                      // ERROR "a unit here holds no number but 1; a scale is declared as a unit of its own, unit km = 1000 * m, and named, f64[km]"
+    let x: f64[1000 * m] = 1.0                      // ERROR "a unit here holds no number but 1; a scale is declared as a unit of its own, unit km = 1000 * m, and named, float[km]"
     let z: f64[m] = k                               // ERROR "cannot use a value of type f64[km] as f64[m] in let: 1 km is 1000 m; rescale one side, f64[m].rescale(x)"
     let y: f64[hm] = 1.0
     discard f64[m].rescale(y) + d

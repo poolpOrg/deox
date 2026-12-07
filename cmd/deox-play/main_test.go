@@ -230,6 +230,47 @@ func TestPreflightAndHealth(t *testing.T) {
 	}
 }
 
+// TestRevision: /api/revision states the commit the updater recorded,
+// read at each request, with the commit of a build that failed beside
+// it; a service with no such file answers 404, and so does a file that
+// holds something else than a commit.
+func TestRevision(t *testing.T) {
+	dir := t.TempDir()
+	srv := newTestServer(t, options{Revision: filepath.Join(dir, "REVISION")})
+	get := func() (int, string) {
+		t.Helper()
+		resp, err := http.Get(srv.URL + "/api/revision")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, strings.TrimSpace(string(body))
+	}
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if code, _ := get(); code != http.StatusNotFound {
+		t.Errorf("no file: status %d, want 404", code)
+	}
+	write("REVISION", "<script>\n")
+	if code, body := get(); code != http.StatusNotFound || strings.Contains(body, "script") {
+		t.Errorf("not a commit: status %d, body %q", code, body)
+	}
+	const a, b = "25b48fb4c0ffee0000000000000000000000beef", "0123456789abcdef0123456789abcdef01234567"
+	write("REVISION", a+"\n")
+	if code, body := get(); code != http.StatusOK || body != `{"revision":"`+a+`"}` {
+		t.Errorf("revision: status %d, body %q", code, body)
+	}
+	write("FAILED", b+"\n")
+	if code, body := get(); code != http.StatusOK || body != `{"revision":"`+a+`","failed":"`+b+`"}` {
+		t.Errorf("revision and failed: status %d, body %q", code, body)
+	}
+}
+
 func TestHtdocs(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<p>site</p>"), 0o644); err != nil {

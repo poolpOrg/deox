@@ -52,15 +52,15 @@ fn pick32(s: mut u64) -> f32 {
     let mut s: u64 = 7
     for _ in 0..300_000 {
         let a = pick64(&s)
-        assert(same64(sqrt_f64(a), math.sqrt(a)), f"sqrt {f64.to_bits(a):x}: {sqrt_f64(a)}, not {math.sqrt(a)}")
+        assert(same64(sqrt_f64(a), (math.sqrt(a as float) as f64)), f"sqrt {f64.to_bits(a):x}: {sqrt_f64(a)}, not {(math.sqrt(a as float) as f64)}")
         let c = pick32(&s)
-        let want = math.sqrt(c as f64) as f32  // exact: an f64 root of an f32 rounds once
+        let want = math.sqrt(c as float) as f32  // exact: an f64 root of an f32 rounds once
         assert(same32(sqrt_f32(c), want), f"sqrt {f32.to_bits(c):x}: {sqrt_f32(c)}, not {want}")
     }
 }
 
 @test fn the_edges_divide_as_ieee_754_says() {
-    let inf = math.inf()
+    let inf = math.inf() as f64
     let cases: [14]f64 = [
         0.0,
         -0.0,
@@ -68,7 +68,7 @@ fn pick32(s: mut u64) -> f32 {
         -1.0,
         inf,
         -inf,
-        math.nan(),
+        math.nan() as f64,
         5e-324,
         -5e-324,
         2.2250738585072014e-308,
@@ -81,6 +81,6 @@ fn pick32(s: mut u64) -> f32 {
         for b in cases {
             assert(same64(div_f64(a, b), a / b), f"{a} / {b}: {div_f64(a, b)}, not {a / b}")
         }
-        assert(same64(sqrt_f64(a), math.sqrt(a)), f"sqrt {a}: {sqrt_f64(a)}")
+        assert(same64(sqrt_f64(a), (math.sqrt(a as float) as f64)), f"sqrt {a}: {sqrt_f64(a)}")
     }
 }

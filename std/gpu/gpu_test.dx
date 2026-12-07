@@ -334,7 +334,7 @@ fn message[T](r: T!) -> string {
     dev.run(quick, x.len(), gx, &gy)?
     let got = gy.read()?
     for k in 0..x.len() {
-        let want = math.sqrt(x[k])
+        let want = math.sqrt(x[k] as float) as f64
         assert(got[k] > want * 0.999999 && got[k] < want * 1.000001, f"{x[k]}: {got[k]}, near {want}")
     }
     return Ok

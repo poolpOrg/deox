@@ -127,7 +127,7 @@ func (c *Checker) unitFactorVec(e ast.UnitExpr, scope *types.Scope, scaled bool)
 		return one(), types.UnitVec{}, true
 	case *ast.UnitNum:
 		if !scaled {
-			c.chapterf(chapterUnits, x.At, "a unit here holds no number but 1; a scale is declared as a unit of its own, unit km = %s * m, and named, f64[km]", x.Lit)
+			c.chapterf(chapterUnits, x.At, "a unit here holds no number but 1; a scale is declared as a unit of its own, unit km = %s * m, and named, float[km]", x.Lit)
 			return nil, nil, false
 		}
 		r, ok := new(big.Rat).SetString(strings.ReplaceAll(x.Lit, "_", ""))
@@ -375,7 +375,7 @@ func (c *Checker) unitType(t *ast.NamedType, scope *types.Scope) types.Type {
 		b, _ = tn.Type.(*types.Basic)
 	}
 	if b == nil || !b.IsNumeric() {
-		c.chapterf(chapterUnits, t.At, "a unit goes on a built-in number, f64[m] or i64[eur_cent], and %s is not one", t.Path[0])
+		c.chapterf(chapterUnits, t.At, "a unit goes on a built-in number, float[m] or i64[eur_cent], and %s is not one", t.Path[0])
 		return types.Typ[types.Invalid]
 	}
 	v, ok := c.unitVecOf(t.Unit, scope)
@@ -536,7 +536,7 @@ func scaleHint(x, y types.Type) string {
 		}
 	}
 	if b == nil || b.IsUntyped() {
-		b = types.Typ[types.F64]
+		b = types.Typ[types.Float]
 	}
 	ratio := new(big.Rat).Quo(fy, fx)
 	rel := fmt.Sprintf("1 %s is %s", uy, ratString(ratio))
@@ -615,10 +615,10 @@ func (c *Checker) unitName(e *ast.CallExpr) *operand {
 	u := types.UnitOf(x.typ)
 	switch {
 	case x.mode != value || !isNumber(x.typ):
-		c.chapterf(chapterUnits, x.pos, "units.name of %s: it is not a number; units.name takes a number with a unit, an f64[m]", c.describe(x))
+		c.chapterf(chapterUnits, x.pos, "units.name of %s: it is not a number; units.name takes a number with a unit, a float[m]", c.describe(x))
 		return c.invalidOp(e.At)
 	case len(u) == 0:
-		c.chapterf(chapterUnits, x.pos, "units.name of %s: it has no unit; units.name takes a number with one, an f64[m]", c.describe(x))
+		c.chapterf(chapterUnits, x.pos, "units.name of %s: it has no unit; units.name takes a number with one, a float[m]", c.describe(x))
 		return c.invalidOp(e.At)
 	case u.HasParam():
 		c.chapterf(chapterUnits, x.pos, "units.name of %s is resolved at the call, and a function generic in units has one instance for every unit; take the name as a parameter, or ask for it where the unit is known", x.typ)
@@ -652,7 +652,7 @@ func (c *Checker) rescale(callee *operand, e *ast.CallExpr) *operand {
 	t := callee.typ
 	tb, _ := types.Underlying(t).(*types.Basic)
 	if tb == nil || !tb.IsNumeric() {
-		c.chapterf(chapterUnits, e.At, "rescale is named on a number with its unit, f64[m].rescale(x), and %s is not one", t)
+		c.chapterf(chapterUnits, e.At, "rescale is named on a number with its unit, float[m].rescale(x), and %s is not one", t)
 		return c.invalidOp(e.At)
 	}
 	if len(e.Args) != 1 || e.Args[0].Name != "" {

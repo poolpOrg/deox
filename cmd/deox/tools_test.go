@@ -1053,7 +1053,7 @@ struct Place {
     pub path: List[Point]
     pub home: Option[Point]
     pub visits: int
-    pub rating: f64
+    pub rating: float
     pub open: bool
     pub note: Option[string]
     pub tags: List[string]

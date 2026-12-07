@@ -35,11 +35,11 @@ func TestSessions(t *testing.T) {
 		name, in, out, errs string
 	}{
 		{"values and types", `import "math"
-fn area(r: f64) -> f64 { return math.pi * r * r }
+fn area(r: float) -> float { return math.pi * r * r }
 let a = area(2.0)
 a / 4.0
 let (n, ok) = (3, true)
-`, "fn area(r: f64) -> f64\na: f64\nf64\nn: int\nok: bool\n", ""},
+`, "fn area(r: float) -> float\na: float\nfloat\nn: int\nok: bool\n", ""},
 		{"a later input hides a name", `let x = 1
 let x = "one"
 x.len()
@@ -80,12 +80,12 @@ twice(4)
 		{"fn main is refused", `fn main() {}
 `, "", "[1]:1:1: fn main cannot be declared in a session: the session is main's body; enter its statements as inputs, or :save the session and add main to the file\n"},
 		{"a function cannot see a session value", `let rate = 2.0
-fn total(x: f64) -> f64 { return rate * x }
-`, "rate: f64\n", "[2]:1:34: rate is a value of the session (input 1), which a function cannot see; take it as a parameter\n"},
+fn total(x: float) -> float { return rate * x }
+`, "rate: float\n", "[2]:1:38: rate is a value of the session (input 1), which a function cannot see; take it as a parameter\n"},
 		{"declarations and statements in one input", `struct P { x: int }; let p = P{ x: 1 }
 `, "", "[1]: an input is declarations or statements, not both; enter each let as an input of its own, after the declarations\n"},
-		{"types and enums", `struct Point { x: f64, y: f64 }
-enum Shape { Dot, Disc(f64) }
+		{"types and enums", `struct Point { x: float, y: float }
+enum Shape { Dot, Disc(float) }
 let p = Point{ x: 1.0, y: 2.0 }
 Shape.Disc(p.x)
 `, "struct Point\nenum Shape\np: Point\nShape\n", ""},
@@ -120,7 +120,7 @@ func TestSave(t *testing.T) {
 	s := newSession(t)
 	file := filepath.Join(t.TempDir(), "session.dx")
 	_, errs := run(t, s, `import "math"
-fn area(r: f64) -> f64 => math.pi * r * r
+fn area(r: float) -> float => math.pi * r * r
 let a = area(2.0)
 a / 4.0
 let a = "s"
@@ -135,7 +135,7 @@ println(a)
 		t.Fatal(err)
 	}
 	want := `import "math"
-fn area(r: f64) -> f64 => math.pi * r * r
+fn area(r: float) -> float => math.pi * r * r
 fn main() -> Result[(), Error] {
     let a = area(2.0)
     // a / 4.0

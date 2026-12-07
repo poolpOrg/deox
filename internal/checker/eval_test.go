@@ -411,18 +411,18 @@ fn main() {}
 func TestEvalParseFloat(t *testing.T) {
 	vals, why, _ := evalAll(t, `import "strings"
 
-fn bits(s: string) -> f64 {
+fn bits(s: string) -> float {
     return strings.parse_float(s) or return 99.0
 }
 
-let a: f64 = bits("0.1")
-let b: f64 = bits("-2.5e10")
-let c: f64 = bits(".5")
-let d: f64 = bits("5.")
-let e: f64 = bits("2.2250738585072011e-308")
-let f: f64 = bits("1e")
-let g: f64 = bits("1..2")
-let h: f64 = bits("0x1p3")
+let a: float = bits("0.1")
+let b: float = bits("-2.5e10")
+let c: float = bits(".5")
+let d: float = bits("5.")
+let e: float = bits("2.2250738585072011e-308")
+let f: float = bits("1e")
+let g: float = bits("1..2")
+let h: float = bits("0x1p3")
 
 fn main() {}
 `)

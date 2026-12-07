@@ -16,12 +16,12 @@ fn op64(op: u32, a: f64, b: f64) -> f64 {
         3  => a / b
         4  => -a
         5  => a * b + a
-        6  => math.sqrt(a)
+        6  => math.sqrt(a as float) as f64
         7  => (fa + fb) as f64
         8  => (fa * fb) as f64
         9  => (fa / fb) as f64
         10 => (fa - fb) as f64
-        11 => math.sqrt(fa as f64) as f32 as f64
+        11 => math.sqrt(fa as float) as f32 as f64
         12 => if a < b { 1.0 } else if a == b { 0.0 } else if a > b { -1.0 } else { 2.0 }
         13 => if fa <= fb { 1.0 } else { 0.0 }
         14 => if a > -1000.0 && a < 1000.0 { (a * 1000.0) as i32 as f64 } else { 0.0 }
@@ -48,7 +48,10 @@ fn main() -> Result[(), gpu.Error] {
     let pairs: [12][2]f64 = [
         [0.1, 3.0], [-2.5, 0.7], [1.0e300, 10.0], [-0.0, 0.0], [2.5, -0.0],
         [1.0 + 1.0 / 134217728.0, 1.0 + 1.0 / 134217728.0], [-7.5, -2.0],
-        [math.inf(), 2.0], [math.nan(), -math.inf()], [1.0e-30, 7.0], [123456.789, -0.001], [
+        [math.inf() as f64, 2.0], [math.nan() as f64, -math.inf() as f64], [1.0e-30, 7.0], [
+            123456.789,
+            -0.001,
+        ], [
             2.0,
             2.0,
         ],

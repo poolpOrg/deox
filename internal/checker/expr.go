@@ -1711,7 +1711,7 @@ func (c *Checker) scalarOperator(e *ast.BinaryExpr, x, y *operand, before moveSt
 	if kb, ok := k.typ.(*types.Basic); ok && kb.IsUntyped() {
 		kt = types.Typ[types.Int]
 		if kb.Kind == types.UntypedFloat {
-			kt = types.Typ[types.F64]
+			kt = types.Typ[types.Float]
 		}
 	}
 	written := fmt.Sprintf("%s %s %s", exprString(e.X), e.Op, exprString(e.Y))
@@ -5599,7 +5599,7 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 		elem = types.Typ[types.Int]
 		for _, op := range numbers {
 			if untypedNumber(op) == types.UntypedFloat {
-				elem = types.Typ[types.F64]
+				elem = types.Typ[types.Float]
 			}
 		}
 	}
@@ -7004,9 +7004,11 @@ func floatPairHint(x, y *operand, op token.Kind) string {
 func fmodHint(t types.Type) string {
 	switch floatWidth(t) {
 	case 64:
-		return "; the remainder of two floats is math.fmod(a, b)"
+		if b := t.(*types.Basic); b.Kind == types.Float {
+			return "; the remainder of two floats is math.fmod(a, b)"
+		}
 	case 0:
 		return ""
 	}
-	return fmt.Sprintf("; the remainder of two floats is math.fmod(a as f64, b as f64) as %s, which is exact", t)
+	return fmt.Sprintf("; the remainder of two floats is math.fmod(a as float, b as float) as %s, which is exact", t)
 }

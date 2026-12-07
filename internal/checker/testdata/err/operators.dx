@@ -2,15 +2,15 @@
 // operand, one method per operator, and the operands are borrowed like
 // those of any call.
 struct Vec {
-    x: f64
-    y: f64
+    x: float
+    y: float
 }
 
 fn (a: Vec) add(b: Vec) -> Vec {
     return Vec{ x: a.x + b.x, y: a.y + b.y }
 }
 
-fn (a: Vec) mul(k: f64) -> Vec {
+fn (a: Vec) mul(k: float) -> Vec {
     return Vec{ x: a.x * k, y: a.y * k }
 }
 
@@ -103,7 +103,7 @@ fn (v: Od) scale(k: f32) -> Od {
     return Od{ x: v.x * k }
 }
 
-fn (v: Od) unscale(k: f64) -> Od {
+fn (v: Od) unscale(k: float) -> Od {
     return Od{ x: v.x / k as f32 }
 }
 
@@ -111,7 +111,7 @@ struct Pt {
     n: int
 }
 
-fn (p: mut Pt) scale(k: f64) {
+fn (p: mut Pt) scale(k: float) {
     p.n += 1
 }
 
@@ -123,15 +123,15 @@ fn (c: Cnt) scale(k: int) -> Cnt {
     return Cnt{ n: c.n * k }
 }
 
-fn scalars(v: Sc, k: f64, p: Pt, a: Vec, o: Od, c: Cnt) {
-    discard v * k                                   // ERROR "Sc is scaled by f32, its scale's parameter, not f64; convert the number: v * k as f32"
-    discard k * v                                   // ERROR "Sc is scaled by f32, its scale's parameter, not f64; convert the number: k as f32 * v"
+fn scalars(v: Sc, k: float, p: Pt, a: Vec, o: Od, c: Cnt) {
+    discard v * k                                   // ERROR "Sc is scaled by f32, its scale's parameter, not float; convert the number: v * k as f32"
+    discard k * v                                   // ERROR "Sc is scaled by f32, its scale's parameter, not float; convert the number: k as f32 * v"
     discard k / v                                   // ERROR "k / v: unscale divides a Sc by a number, v / k, and nothing divides a number by a Sc; call the method k / v stands for"
     discard v / 2.0                                 // ERROR "Sc has scale but no unscale, so v / 2.0 is not defined on it; a method fn (v: Sc) unscale(k: f32) -> Sc defines v / k, a division in each part"
     discard v % 2.0                                 // ERROR "v % 2.0: a number scales a Sc with * and divides it with /, and % has no one meaning between them; call a method for the remainder you mean"
     discard c * 1.5                                 // ERROR "untyped float constant cannot be used as int, which scales Cnt"
-    discard p * 2.0                                 // ERROR "Pt has a method scale, declared at 114:1, that p * 2.0 cannot call: the method behind v * k is fn (v: Pt) scale(k: f64) -> Pt, its receiver and k borrowed, k a number, its result a new value; call this one by name"
-    discard a * k                                   // ERROR "Vec has no scale(k: f64), which a * k calls; a method fn (v: Vec) scale(k: f64) -> Vec defines v * k and k * v on it"
+    discard p * 2.0                                 // ERROR "Pt has a method scale, declared at 114:1, that p * 2.0 cannot call: the method behind v * k is fn (v: Pt) scale(k: float) -> Pt, its receiver and k borrowed, k a number, its result a new value; call this one by name"
+    discard a * k                                   // ERROR "Vec has no scale(k: float), which a * k calls; a method fn (v: Vec) scale(k: float) -> Vec defines v * k and k * v on it"
     discard 2 * a                                   // ERROR "Vec has no scale(k: int), which 2 * a calls"
     discard o / 2.0                                 // ERROR "Od has a method unscale, declared at 106:1, that o / 2.0 cannot call: the method behind v / k is fn (v: Od) unscale(k: f32) -> Od, with the parameter of scale; call this one by name"
     discard (v * 2) * 0.5
@@ -159,66 +159,66 @@ fn (o: Owned) index(i: int) -> string {
 }
 
 struct Grid {
-    data: List[f64]
+    data: List[float]
 }
 
-fn (g: Grid) index(i: int) -> borrow f64 {
+fn (g: Grid) index(i: int) -> borrow float {
     return g.data[i]
 }
 
-fn (g: mut Grid) index_mut(i: int) -> borrow mut f64 {
+fn (g: mut Grid) index_mut(i: int) -> borrow mut float {
     return g.data[i]
 }
 
 struct Stray {
-    data: List[f64]
+    data: List[float]
 }
 
-fn (s: Stray) index(i: int) -> borrow f64 {
+fn (s: Stray) index(i: int) -> borrow float {
     return s.data[i]
 }
 
-fn (s: mut Stray) index_mut(i: int) -> borrow mut f64 {
+fn (s: mut Stray) index_mut(i: int) -> borrow mut float {
     let mut x = 0.0
     return x                                        // ERROR "index_mut returns a place in its receiver, a field or an element reached from s"
 }
 
 struct NoIndex {
-    data: List[f64]
+    data: List[float]
 }
 
-fn (n: mut NoIndex) index_mut(i: int) -> borrow mut f64 { // ERROR "NoIndex has index_mut but no index, and every m[i, j] that only reads calls index; declare fn (m: NoIndex) index(i: int) -> borrow f64 beside it"
+fn (n: mut NoIndex) index_mut(i: int) -> borrow mut float { // ERROR "NoIndex has index_mut but no index, and every m[i, j] that only reads calls index; declare fn (m: NoIndex) index(i: int) -> borrow float beside it"
     return n.data[i]
 }
 
 struct Odd {
-    data: List[f64]
+    data: List[float]
 }
 
-fn (o: Odd) index(i: int) -> borrow f64 {
+fn (o: Odd) index(i: int) -> borrow float {
     return o.data[i]
 }
 
-fn (o: mut Odd) index_mut(i: u32) -> borrow mut f64 { // ERROR "index_mut and index of Odd disagree"
+fn (o: mut Odd) index_mut(i: u32) -> borrow mut float { // ERROR "index_mut and index of Odd disagree"
     return o.data[i as int]
 }
 
-fn (o: mut Odd) first() -> borrow mut f64 {         // ERROR "-> borrow mut is the result of index_mut only"
+fn (o: mut Odd) first() -> borrow mut float {         // ERROR "-> borrow mut is the result of index_mut only"
     return o.data[0]
 }
 
-fn swap(a: mut f64, b: mut f64) {
+fn swap(a: mut float, b: mut float) {
     let t = a
     a = b
     b = t
 }
 
 fn changes(r: ref Grid) {
-    let mut g = Grid{ data: [f64][] }
+    let mut g = Grid{ data: [float][] }
     let p = g.index_mut(0)                          // ERROR "index_mut is called by m[i, j] where an element is changed"
     swap(&g[0], &g[1])                              // ERROR "g is borrowed mutably and used again in the same call"
     r[0] = 1.0                                      // ERROR "cannot change r[0] through ref Grid"
-    let fixed = Grid{ data: [f64][] }
+    let fixed = Grid{ data: [float][] }
     fixed[0] = 1.0                                  // ERROR "cannot assign through fixed: it is immutable; declare it with let mut"
 }
 
