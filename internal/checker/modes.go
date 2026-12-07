@@ -369,6 +369,15 @@ func (c *Checker) learnModes(fd *funcDecl, from int) bool {
 			continue
 		}
 		prm := modeOf(fd.obj.Sig, k.index)
+		if prm != nil && prm.Mode == ast.Own {
+			// Kept already, by an error before this one in the same
+			// check: a second path that keeps it teaches no bound
+			// either.
+			if _, inferred := c.info.Kept[prm]; inferred {
+				e.needs = nil
+			}
+			continue
+		}
 		if prm == nil || prm.Mode != ast.Borrow || c.modes.lent[prm] {
 			continue
 		}
