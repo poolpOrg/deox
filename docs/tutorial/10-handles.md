@@ -84,10 +84,12 @@ still there
 
 ## Reading the example
 
-`Expr` is recursive, so its children must be behind a handle: an enum
-cannot contain itself by value. `two` is shared by two nodes, which
-plain ownership could not express; `two.copy()` copies the handle, not
-the number. `match e` on a `ref Expr` looks through the handle.
+`Expr` is recursive, and it could hold its children by value,
+`Add(left: Expr, right: Expr)`: the compiler keeps a recursive field
+in a counted cell of its own (SPEC §11.7). It holds them behind a
+handle here because a node is an object that several parents share:
+`two` is one node used by two, and `two.copy()` copies the handle, not
+the node. `match e` on a `ref Expr` looks through the handle.
 
 `Folder` is the classic parent and child shape. The way down is strong
 and the way up is weak. If both were strong the two objects would keep
