@@ -1097,6 +1097,24 @@ func TestDocKeeps(t *testing.T) {
 	}
 }
 
+// TestDocKeepsOnce documents the prelude, which its check meets twice,
+// as every package's prelude and as the directory documented: what a
+// function keeps is said once.
+func TestDocKeepsOnce(t *testing.T) {
+	t.Parallel()
+	p, err := Build("../../std/prelude", Options{ImportPath: "prelude", StdRoot: "../../std"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sb strings.Builder
+	if err := WriteBrief(&sb, p, []string{"List.insert"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := sb.String(); !strings.Contains(got, "Keeps x.") || strings.Contains(got, "Keeps x, x") {
+		t.Errorf("deox doc -brief prelude List.insert:\n%s", got)
+	}
+}
+
 // TestDocUses documents the package os, checked for linux/amd64, with
 // what each function uses (docs/capabilities.md), against the golden
 // os_uses.txt; and the same package, not checked, without it.
