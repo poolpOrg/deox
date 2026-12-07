@@ -15,38 +15,38 @@ struct Node {
     n: int
 }
 
-fn twice(c: own Conn) -> (Conn, Conn) => (c, c)  // ERROR "c was moved at line 18 and cannot be used again"
+fn twice(c: Conn) -> (Conn, Conn) => (c, c)  // ERROR "c was moved at line 18 and cannot be used again"
 
-fn apart(c: own Conn) -> int {
+fn apart(c: Conn) -> int {
     let (a, b) = (c, c)  // ERROR "c was moved at line 21 and cannot be used again"
     return a.fd + b.fd
 }
 
-fn typed(c: own Conn) -> int {
+fn typed(c: Conn) -> int {
     let t: (Conn, Conn) = (c, c)  // ERROR "c was moved at line 26 and cannot be used again"
     return t.0.fd
 }
 
-fn matched(c: own Conn) -> int {
-    match (c, c) {  // ERROR "c was moved at line 31 and cannot be used again"
+fn matched(c: Conn) -> int {
+    match own (c, c) {  // ERROR "c was moved at line 31 and cannot be used again"
         (a, b) => return a.fd + b.fd
     }
 }
 
 // Taken first by an element written after it.
-fn inner(c: own Conn) -> (Conn, (Conn, int)) => (c, (c, 1))  // ERROR "c was moved at line 37 and cannot be used again"
+fn inner(c: Conn) -> (Conn, (Conn, int)) => (c, (c, 1))  // ERROR "c was moved at line 37 and cannot be used again"
 
-fn wrapped(c: own Conn) -> (Conn, Conn?) => (c, Some(c))  // ERROR "c was moved at line 39 and cannot be used again"
+fn wrapped(c: Conn) -> (Conn, Conn?) => (c, Some(c))  // ERROR "c was moved at line 39 and cannot be used again"
 
-fn apartness(c: own Conn) -> (Conn, Conn, Conn) => (c, Conn{ fd: 9 }, c)  // ERROR "c was moved at line 41 and cannot be used again"
+fn apartness(c: Conn) -> (Conn, Conn, Conn) => (c, Conn{ fd: 9 }, c)  // ERROR "c was moved at line 41 and cannot be used again"
 
-fn listed(c: own Conn) -> List[(Conn, Conn)] => [(c, c)]  // ERROR "c was moved at line 43 and cannot be used again"
+fn listed(c: Conn) -> List[(Conn, Conn)] => [(c, c)]  // ERROR "c was moved at line 43 and cannot be used again"
 
 // As before: the element after has taken it when the last is read.
-fn outer(c: own Conn) -> ((Conn, int), Conn) => ((c, 1), c)  // ERROR "c was moved at line 46 and cannot be used again"
+fn outer(c: Conn) -> ((Conn, int), Conn) => ((c, 1), c)  // ERROR "c was moved at line 46 and cannot be used again"
 
 // Moved before the tuple: said once, where it is read.
-fn before(c: own Conn) -> (Conn, Conn) {
+fn before(c: Conn) -> (Conn, Conn) {
     let d = c
     return (c, d)  // ERROR "c was moved at line 50 and cannot be used again"
 }

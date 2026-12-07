@@ -20,7 +20,7 @@ struct Stack[T] {
 
 fn Stack[T].with_limit(limit: int) -> Stack[T] => Stack[T]{ items: [T][], limit: limit }
 
-fn Stack[T].of(x: own T) -> Stack[T] {
+fn Stack[T].of(x: T) -> Stack[T] {
     let mut s = Stack[T].with_limit(8)
     s.items.push(x)
     return s

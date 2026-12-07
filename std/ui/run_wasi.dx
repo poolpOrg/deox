@@ -6,7 +6,7 @@ import "dom"
 import "js"
 import "time"
 
-// What reaches the loop: an event of the document, as the listener
+// What reaches the loop: an event of the document, as ui_wasi.js
 // read it, or a message a command sends.
 enum In[M] {
     Event(name: string, path: List[int], text: string, key: string)
@@ -18,6 +18,13 @@ enum In[M] {
     Moved
     // A link of the component's was clicked: the address to go to.
     Follow(url: string)
+}
+
+// A message a command sends, with its place among the page's events
+// (seq_now), so that the loop takes the two in the order they came.
+struct Sent[M] {
+    seq: int
+    m: M
 }
 
 // The loop's bell: a target of the page's that is rung each time
@@ -48,211 +55,63 @@ fn heard[M](n: Node[M], out: mut List[string]) {
     for i in 0..n.children.len() { heard(n.children[i], &out) }
 }
 
-// The address a click asks the page to go to: the href of the link of
-// the component's that the click is in, when the click is a plain one.
-// A click with a modifier key held or with another button than the
-// first, and a link that names a target or a download, are the
-// browser's: a new tab, a new window, a file.
-fn followed(ev: js.Value, target: js.Value) -> string? {
-    if (ev.get("button").as_f64() or 0.0) != 0.0 { return None }
-    for held in ["ctrlKey", "metaKey", "shiftKey", "altKey"] {
-        if ev.get(held).as_bool() or false { return None }
-    }
-    let sel = [js.Value.from_string("a[data-ui-link]")]
-    let a = match target.call("closest", sel[..]) {
-        Ok(v)  => v
-        Err(_) => return None
-    }
-    if a.kind() != "object" { return None }
-    let e = dom.Element.of(a)
-    if e.attr("target") != None || e.attr("download") != None { return None }
-    return e.attr("href")
-}
-
-// Puts x in the loop's queue, or, when the queue is full or something
-// is already waiting beside it, at the end of what waits beside it: a
-// list kept with the loop's bell, which the loop takes once the queue
-// is empty (take_aside). A listener cannot wait, since the event it
-// hears has happened, and dropping it would lose a message the program
-// was promised: a script that clicks a thousand times in one turn of
-// the page fills the queue before the loop can take from it. The list
-// holds what one turn of the page dispatched, no more. Commands' tasks
-// send to the queue and wait, and are never put aside.
-fn deliver[M](ch: chan In[M], bell: js.Value, x: In[M]) {
-    let aside = bell.get("aside")
-    let mut queued = false
-    if int_at_length(aside) == 0 {
+// What waits for the loop, from the commands' channel and from the
+// page's records (ui_wasi.js), put in pending in the order it came;
+// false when nothing waits. A listener is never the program's: an
+// event is a record of the page's until the loop takes it, so a turn
+// of the page that dispatches a thousand fills no queue of the
+// program's and drops nothing.
+fn take[M](ch: chan Sent[M], bell: js.Value, pending: mut List[In[M]]) -> bool {
+    let mut sent = [Sent[M]][]
+    loop {
         select {
-            ch <- x => queued = true
-            _       => {}
-        }
-    }
-    if !queued { aside.push(aside_of(x)) }
-}
-
-// x as the list beside the queue keeps it.
-@noblock
-fn aside_of[M](x: In[M]) -> js.Value {
-    let a = js.array()
-    match x {
-        Event(name, path, text, key) => {
-            a.push(js.Value.from_string("event"))
-            a.push(js.Value.from_string(name))
-            let p = js.array()
-            for k in path { p.push(js.Value.from_f64(k as f64)) }
-            a.push(p)
-            a.push(js.Value.from_string(text))
-            a.push(js.Value.from_string(key))
-        }
-        Follow(url)                  => {
-            a.push(js.Value.from_string("follow"))
-            a.push(js.Value.from_string(url))
-        }
-        Heard(at)                    => {
-            a.push(js.Value.from_string("heard"))
-            a.push(js.Value.from_f64(at as f64))
-        }
-        Moved                        => a.push(js.Value.from_string("moved"))
-        Sent(_)                      => panic("ui: a command's message is never put aside")
-    }
-    return a
-}
-
-// The string at a[j], or "".
-@noblock
-fn text_at(a: js.Value, j: int) -> string => a.index(j).as_string() or ""
-
-// The number at a[j] as an int, or 0.
-@noblock
-fn int_at(a: js.Value, j: int) -> int => (a.index(j).as_f64() or 0.0) as int
-
-// What was put aside, moved to pending in order; false when nothing was.
-@noblock
-fn take_aside[M](bell: js.Value, pending: mut List[In[M]]) -> bool {
-    let aside = bell.get("aside")
-    let n = int_at_length(aside)
-    if n == 0 { return false }
-    for i in 0..n {
-        let a = aside.index(i)
-        let what = text_at(a, 0)
-        if what == "event" {
-            let p = a.index(2)
-            let mut path = [int][]
-            for j in 0..int_at_length(p) { path.push(int_at(p, j)) }
-            pending.push(In.Event(name: text_at(a, 1), path: path, text: text_at(a, 3), key: text_at(a, 4)))
-        } else if what == "follow" {
-            pending.push(In.Follow(url: text_at(a, 1)))
-        } else if what == "heard" {
-            pending.push(In.Heard(at: int_at(a, 1)))
-        } else {
-            pending.push(In.Moved)
-        }
-    }
-    bell.set("aside", js.array())
-    return true
-}
-
-// The length of a JavaScript array.
-@noblock
-fn int_at_length(a: js.Value) -> int => (a.get("length").as_f64() or 0.0) as int
-
-// A listener on mount for the events named name of everything in it,
-// taken as they go down to their target, so that those that do not
-// rise back (focus, blur) are heard too. It sends the loop where the
-// event happened and what a handler may ask of it, and never waits: an
-// event that finds the loop's queue full waits beside it (deliver).
-fn listen[M](mount: dom.Element, name: string, ch: chan In[M], bell: js.Value) -> js.Func {
-    let here = mount.value()
-    let event = name
-    let b = bell.copy()
-    let f = js.func(fn(args: js.Value) -> js.Value {
-        let ev = args.index(0)
-        let target = ev.get("target")
-        if event == "click" {
-            if let Some(url) = followed(ev, target) {
-                // A link of the component's: the page's address
-                // changes and no page is loaded.
-                let none = [js.Value][]
-                let _ = ev.call("preventDefault", none[..])
-                deliver(ch, b, In.Follow(url: url))
-                ring(b)
+            x = <-ch => {
+                match own x {
+                    Some(v) => sent.push(v)
+                    None    => break
+                }
             }
+            _ => break
         }
-        let at = dom.Element.of(here.copy()).path_to(target)
-        if let Some(path) = at {
-            let text = target.get("value").as_string() or ""
-            let key = ev.get("key").as_string() or ""
-            deliver(ch, b, In.Event(name: event, path: path, text: text, key: key))
-            ring(b)
+    }
+    let mut i = 0
+    let mut any = false
+    loop {
+        let r = first_seq(bell)
+        if i < sent.len() && (r < 0 || sent[i].seq < r) {
+            pending.push(In.Sent(m: sent[i].m))
+            i += 1
+        } else if r >= 0 {
+            let kind = take_record(bell)
+            if kind == RECORD_EVENT {
+                pending.push(In.Event(name: record_field(bell, 0), path: record_path(bell), text: record_field(bell, 1), key: record_field(bell, 2)))
+            } else if kind == RECORD_FOLLOW {
+                pending.push(In.Follow(url: record_field(bell, 3)))
+            } else if kind == RECORD_HEARD {
+                pending.push(In.Heard(at: record_place(bell)))
+            } else {
+                pending.push(In.Moved)
+            }
+        } else {
+            break
         }
-        if event == "submit" {
-            // A form that is handled is not also sent by the browser.
-            let none = [js.Value][]
-            let _ = ev.call("preventDefault", none[..])
-        }
-        return js.undefined()
-    })
-    let mut args = [js.Value][]
-    args.push(js.Value.from_string(name))
-    args.push(f.value())
-    args.push(js.Value.from_bool(true))
-    match mount.value().call("addEventListener", args[..]) {
-        Ok(_)    => { }
-        Err(err) => panic(f"ui: cannot listen to {name}: {err.message()}")
+        any = true
     }
-    return f
-}
-
-// A listener on the window for its events named name, which sends the
-// loop the place at of what makes their message.
-fn listen_window[M](name: string, at: int, ch: chan In[M], bell: js.Value) -> js.Func {
-    let b = bell.copy()
-    let f = js.func(fn(args: js.Value) -> js.Value {
-        deliver(ch, b, In.Heard(at: at))
-        ring(b)
-        return js.undefined()
-    })
-    let mut args = [js.Value][]
-    args.push(js.Value.from_string(name))
-    args.push(f.value())
-    match js.global().call("addEventListener", args[..]) {
-        Ok(_)    => { }
-        Err(err) => panic(f"ui: cannot listen to the window's {name}: {err.message()}")
-    }
-    return f
-}
-
-// A listener on the window for popstate, the reader going back or
-// forward, which tells the loop that the address changed.
-fn listen_moved[M](ch: chan In[M], bell: js.Value) -> js.Func {
-    let b = bell.copy()
-    let f = js.func(fn(args: js.Value) -> js.Value {
-        deliver(ch, b, In.Moved)
-        ring(b)
-        return js.undefined()
-    })
-    let mut args = [js.Value][]
-    args.push(js.Value.from_string("popstate"))
-    args.push(f.value())
-    match js.global().call("addEventListener", args[..]) {
-        Ok(_)    => { }
-        Err(err) => panic(f"ui: cannot listen to the window's popstate: {err.message()}")
-    }
-    return f
+    return any
 }
 
 // Starts what cmd asks for: each of its tasks runs as a task of the
 // page's, as a promise's does, and sends its message to ch; what the
-// window is listened for goes to subs, with its listener in funcs.
-// Reports whether it asks to stop.
-fn launch[M](cmd: Cmd[M], ch: chan In[M], bell: js.Value, subs: mut List[fn() -> M], routes: mut List[fn(string) -> M], funcs: mut List[js.Func]) -> bool {
+// window is listened for goes to subs. Reports whether it asks to stop.
+fn launch[M](cmd: Cmd[M], ch: chan Sent[M], bell: js.Value, subs: mut List[fn() -> M], routes: mut List[fn(string) -> M]) -> bool {
     let Cmd{ op } = cmd
     match own op {
         Nothing                => return false
         Task(f)                => {
             let b = bell.copy()
             discard js.promise(fn() -> Result[(), Error] {
-                ch <- In.Sent(m: f())
+                let m = f()
+                ch <- Sent[M]{ seq: seq_now(), m: m }
                 ring(b)
                 return Ok(())
             })
@@ -262,27 +121,27 @@ fn launch[M](cmd: Cmd[M], ch: chan In[M], bell: js.Value, subs: mut List[fn() ->
             let b = bell.copy()
             discard js.promise(fn() -> Result[(), Error] {
                 time.sleep(time.milliseconds(ms))
-                ch <- In.Sent(m: m)
+                ch <- Sent[M]{ seq: seq_now(), m: m }
                 ring(b)
                 return Ok(())
             })
             return false
         }
         Window(event, f)       => {
-            funcs.push(listen_window(event, subs.len(), ch, bell))
+            hear_window(bell, event, subs.len())
             subs.push(f)
             return false
         }
         Batch(cmds)            => {
             let mut stop = false
             for c in cmds.into_iter() {
-                if launch(c, ch, bell, &subs, &routes, &funcs) { stop = true }
+                if launch(c, ch, bell, &subs, &routes) { stop = true }
             }
             return stop
         }
         Address(f)             => {
             // One listener hears the window for every one of them.
-            if routes.len() == 0 { funcs.push(listen_moved(ch, bell)) }
+            if routes.len() == 0 { hear_moved(bell) }
             routes.push(f)
             return false
         }
@@ -290,8 +149,7 @@ fn launch[M](cmd: Cmd[M], ch: chan In[M], bell: js.Value, subs: mut List[fn() ->
             if replace { dom.replace(url) } else { dom.push(url) }
             // The page hears nothing of an address it is given: the
             // loop is told as it is of one the reader went to.
-            deliver(ch, bell, In.Moved)
-            ring(bell)
+            moved(bell)
             return false
         }
         Stop                   => return true
@@ -325,24 +183,21 @@ pub fn run[A: App, M: shareable + copyable](mount: dom.Element, state: A) -> A w
 /// before any message, a first request, the window's events to hear.
 pub fn start[A: App, M: shareable + copyable](mount: dom.Element, state: A, first: Cmd[M]) -> A where A.Msg == M {
     let mut s = state
-    let ch = chan In[M](256)
+    let ch = chan Sent[M](256)
     let bell = js.global().get("EventTarget").new([js.Value][][..]) or panic("ui: the page has no EventTarget")
-    bell.set("aside", js.array())
     let mut rings = js.events(bell.copy(), "ring", 1)
     let mut tree = s.view()
     // The document is written by ops, a frame's changes a call
     // (ui_wasi.dx).
     let mut ops = ops_for(mount.value())
     ops.show(tree)
-    // The listeners, kept for as long as the loop runs, and the events
-    // they hear.
-    let mut funcs = [js.Func][]
+    // The events listened for, for as long as the loop runs.
     let mut names = [string][]
     heard(tree, &names)
-    for name in names { funcs.push(listen(mount, name, ch, bell)) }
+    for name in names { hear_events(mount.value(), bell, name) }
     let mut subs = [fn() -> M][]
     let mut routes = [fn(string) -> M][]
-    let mut stopped = launch(first, ch, bell, &subs, &routes, &funcs)
+    let mut stopped = launch(first, ch, bell, &subs, &routes)
     // Whether messages were taken since the last render.
     let mut dirty = false
     while !stopped {
@@ -351,17 +206,7 @@ pub fn start[A: App, M: shareable + copyable](mount: dom.Element, state: A, firs
         // bell also rings at the frame a render waits for.
         let mut pending = [In[M]][]
         while pending.len() == 0 && !(dirty && ops.framed()) {
-            select {
-                got = <-ch => {
-                    match own got {
-                        Some(x) => pending.push(x)
-                        None    => return s
-                    }
-                }
-                _ => {
-                    if !take_aside(bell, &pending) { discard rings.next() }
-                }
-            }
+            if !take(ch, bell, &pending) { discard rings.next() }
         }
         // Every message waiting goes to update, and is one render. The
         // render is done at once when a frame has passed since the last
@@ -400,20 +245,10 @@ pub fn start[A: App, M: shareable + copyable](mount: dom.Element, state: A, firs
                     }
                 }
                 for m in msgs.into_iter() {
-                    if launch(s.update(m), ch, bell, &subs, &routes, &funcs) { stopped = true }
+                    if launch(s.update(m), ch, bell, &subs, &routes) { stopped = true }
                 }
             }
-            select {
-                more = <-ch => {
-                    match own more {
-                        Some(x) => pending.push(x)
-                        None    => break
-                    }
-                }
-                _ => {
-                    if !take_aside(bell, &pending) { break }
-                }
-            }
+            if !take(ch, bell, &pending) { break }
         }
         if !stopped && !ops.framed() {
             ops.ring_at_frame(bell)
@@ -426,11 +261,12 @@ pub fn start[A: App, M: shareable + copyable](mount: dom.Element, state: A, firs
         heard(next, &now)
         for name in now {
             if !names.contains(name) {
-                funcs.push(listen(mount, name, ch, bell))
+                hear_events(mount.value(), bell, name)
                 names.push(name)
             }
         }
         tree = next
     }
+    stop_hearing(bell)
     return s
 }
