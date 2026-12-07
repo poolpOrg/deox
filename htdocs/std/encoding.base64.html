@@ -51,7 +51,10 @@ four characters, without line breaks. An empty s gives &#34;&#34;.</p>
 <h3 id="decode"><a href="#decode">fn decode</a></h3>
 <pre>pub fn decode(s: string) -&gt; string?</pre>
 <p>The bytes of a base64 string; None when the text is not valid,
-including a length that is not a multiple of four.</p>
+including a length that is not a multiple of four, and a last
+character before the padding whose bits past the last byte are not
+zero (RFC 4648 §3.5): one text for each string of bytes, so that
+&#34;QR==&#34; is not read as &#34;QQ==&#34; is.</p>
 </main>
 
 </div>
