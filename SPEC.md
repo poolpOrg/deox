@@ -6629,7 +6629,10 @@ call is an edge from the caller's type parameters it mentions to the
 callee's parameter, and a cycle of edges with one whose type is more
 than the bare parameter is refused. A cycle that passes its type
 parameters on as they are, and a type that grows on a call outside any
-cycle, are accepted.
+cycle, are accepted. The rule is conservative: an associated type
+(`T.Item`) passed round a cycle counts as growing, since it may be
+larger than `T`, and such a cycle is refused even where the
+instances would be finite.
 
 Behind the checker, the compiler stops an instance whose type
 arguments nest more than 64 deep, a type within a type, with an
