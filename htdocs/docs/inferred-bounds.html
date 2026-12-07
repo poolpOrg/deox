@@ -105,7 +105,8 @@ That is 14b, last.</li>
 <h2 id="the-parts-in-order"><a href="#the-parts-in-order">The parts, in order</a></h2>
 <p>Each is a PR that only accepts what was refused, until the last two.</p>
 <ol>
-<li>**<code>copyable</code> from an implicit copy.** Where a value typed by a
+<li>
+<p>**<code>copyable</code> from an implicit copy.** Where a value typed by a
 bare, inferred <code>T</code> is used in a way that is a copy for a value and
 a second move or a kept borrow for a resource (a second use, a
 <code>let</code>, a field, an element, a return of a borrowed parameter), the
@@ -117,13 +118,33 @@ its <code>T</code> once and uses it twice by mistake now compiles, for
 copyable arguments, where it was an error; that is the rule, and
 the error moves to the call with a resource. Tests: ok and err
 programs for each way a value is kept; both backends, since a <code>T</code>
-that becomes a value changes what is generated.</li>
-<li><strong>What 9e left refused there.</strong> <code>.copy()</code> on a value typed by a
+that becomes a value changes what is generated.</p>
+<p><em>Done</em> (#1080): the errors a kept or reused non-value gets carry
+the need, and the loop that infers the other markers learns it.
+Step 10's part for a parameter of a type parameter's type came
+after it: a parameter that is kept once is inferred as kept, with
+no bound, and <code>copyable</code> is asked where the value is used again or
+is no parameter. Tested by ok/infercopy.dx, under both backends,
+and err/infercopy.dx.</p>
+</li>
+<li>
+<p><strong>What 9e left refused there.</strong> <code>.copy()</code> on a value typed by a
 type parameter is refused in a private function once (1) infers
 the bound from the use, with the fix that removes it. A <code>pub</code>
 function's <code>T: copyable</code> is written, and <code>.copy()</code> on it is
 refused for the same reason as on any value. The values lane's
-#1070 is the model; this is its last case.</li>
+#1070 is the model; this is its last case.</p>
+<p><em>Done.</em> The exemption 9e left for a receiver typed by a type
+parameter is gone: once <code>T</code> is a value, by a bound written or by
+one read from a use, <code>.copy()</code> on it is "a T is a value, which is
+copied where it is taken: drop .copy()", and the language server's
+fix for that message removes it. The calls it reached were removed:
+two in std/ui and two in its test, the <code>largest</code> of the reference
+and of the course, and the checker's own fixtures. Not dropped:
+<code>own</code> on a parameter whose type is a type parameter
+(<code>fn hold[T: copyable](x: own T)</code>), 9e's other exemption, which
+belongs with step 10's modes.</p>
+</li>
 <li><strong>Methods and interface bounds</strong>, if question 1 says to infer
 them: a call <code>x.m(args)</code> on a bare <code>T</code> asks "T has a method m of
 this shape", learned as a bound without a name and checked
@@ -134,14 +155,30 @@ interface bound stays written.</li>
 <li><strong>The effects</strong>, after probing what is there: a private generic
 function's effect markers on its parameters come from the calls
 its body makes on them, with the call graph, as SPEC says.</li>
-<li>**<code>deox doc</code>, hovers, and the edit.** <code>deox doc -all</code> and a hover
+<li>
+<p>**<code>deox doc</code>, hovers, and the edit.** <code>deox doc -all</code> and a hover
 print a private function's inferred bounds, marked as inferred so
 that they are not read as written; the language server offers the
 edit that writes them out, which is how a function becomes <code>pub</code>
 (a <code>pub</code> function with a bare <code>T</code> whose body asks for more already
 says which bound to write). The rename lane's work on step 10's
 modes in <code>deox doc</code> is the model, and its record of where a mode
-was learned is the same idea as <code>boundOrigin</code> here.</li>
+was learned is the same idea as <code>boundOrigin</code> here.</p>
+<p><em>Done, but for the edit.</em> The checker gives out what each body
+asks (<code>Info.Asked</code>, with the line). <code>deox doc -all</code> says it in its
+three text forms, beside a declaration that stays as written:
+<code>fn twice[T](x: T) -&gt; (T, T)  // asks T: copyable</code> in a listing,
+"Asks T: copyable: read from the body, and a call's type must meet
+it." as the last paragraph of a function's doc, and "Asks T:
+copyable." in a brief line. A function's hover ends with the same
+sentence, each bound with its line. This is the form step 10 chose
+for an inferred mode (#1062): a note beside the signature, not a
+bound printed in it, so that it is not read as written. The word
+"asks" is one constant, <code>checker.AsksWord</code>, for question 5. Not
+done: the language server's edit that writes the bounds out, and
+bounds learned while a signature is checked, which are few and are
+not recorded yet.</p>
+</li>
 <li><strong>The migration (14a).</strong> Remove the written marker bounds of the
 138 private functions of std and its tests, and those of the
 examples, tools and test programs, by a rewriter: remove, check
