@@ -76,7 +76,7 @@ pub struct Logger[W: io.Writer] {
 }
 
 /// A logger writing to w at Info and above, stamped.
-pub fn new[W: io.Writer](w: own W, prefix: string) -> Logger[W] {
+pub fn new[W: io.Writer](w: W, prefix: string) -> Logger[W] {
     return Logger[W]{ dst: w, prefix: prefix, level: Info, stamped: true }
 }
 

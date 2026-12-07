@@ -692,7 +692,7 @@ interface Reader { ... }  // A source of bytes.
 interface Writer { ... }  // A sink of bytes.
 fn read_all[R: Reader](r: mut R) -> string!  // Reads a Reader to its end.
 fn copy[W: Writer, R: Reader](dst: mut W, src: mut R) -> int!  // Copies src to dst until src ends; returns the byte count.
-fn buffered[R: Reader](r: own R) -> BufReader[R]  // Wraps a Reader for buffered and line-wise reading.
+fn buffered[R: Reader](r: R) -> BufReader[R]  // Wraps a Reader for buffered and line-wise reading. Keeps r.
 fn (b: mut BufReader[R]) read_line() -> string?!  // The next line without its newline, or None at the end.
 fn (e: Error) message() -> string  // The error as lowercase text for NotFound, Permission and Cancelled, and as the system words it for the rest: describe(code).
 ```

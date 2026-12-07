@@ -438,7 +438,7 @@ pub struct Reader[R: io.Reader] {
 }
 
 /// Reads a bzip2 file from r.
-pub fn reader[R: io.Reader](r: own R) -> Reader[R] {
+pub fn reader[R: io.Reader](r: R) -> Reader[R] {
     return Reader[R]{ src: r, src_ended: false, buf: "", bit: 0, taken: 0, want: 65536, state: at_stream, most: 0, tt: [u32][], pos: 0, left: 0, last: 256, same: 0, crc: 0, block_crc: 0, stream_crc: 0, ready: "", streams: 0, blocks: 0, lenient: false, why: "" }
 }
 
