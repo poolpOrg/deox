@@ -109,9 +109,11 @@ grep -q '^<4>update-playground: the disk has 300M free, under the 1024M a build 
 [ "$(entries "$tmp/full")" -le 10 ] || fail "the cache was not cut back before the build was refused"
 
 # 6. `disk` says what holds the disk, and that a build would be refused.
+# The module cache holds a file of 2 MiB, which du counts as 2M on a
+# tmpfs and as 3M where its directories' blocks round it up (ext4).
 run "$tmp/full" 300 disk >"$tmp/out" 2>&1 || fail "update-playground disk failed"
 if ! { grep -q 'free on the disk' "$tmp/out" && grep -q 'the build cache' "$tmp/out" &&
-	grep -q 'the module cache.*: 2M (kept)' "$tmp/out"; }; then
+	grep -q 'the module cache.*: [23]M (kept)' "$tmp/out"; }; then
 	fail "update-playground disk lacks a line: $(cat "$tmp/out")"
 fi
 grep -q 'a build would be refused' "$tmp/out" || fail "update-playground disk does not say a build would be refused at 300M"
