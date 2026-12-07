@@ -262,9 +262,14 @@ func (b *builder) uses(dir string) {
 			key = fn.Decl.Owner.Path[len(fn.Decl.Owner.Path)-1] + "." + key
 		}
 		sets[key] = fc.Set
+		// The same function may be met twice: the prelude, checked as
+		// every package's and as the directory documented. Its names
+		// are said once.
+		var names []string
 		for _, k := range info.Keeps(fn) {
-			keeps[key] = append(keeps[key], k.Name)
+			names = append(names, k.Name)
 		}
+		keeps[key] = names
 		asks[key] = info.Asks(fn)
 	}
 	set := func(f *Func) {
