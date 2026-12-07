@@ -251,6 +251,3 @@ time.now_local clock
 time.now_utc clock
 time.unix clock
 time.unix_nanos clock
-web.get net
-web.post net
-web.request net

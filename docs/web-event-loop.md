@@ -130,7 +130,9 @@ in step 3 it is an eighth.
   another and there is neither a sleeper nor a fetch, nothing can wake
   one, as now.
 - `std/web`'s API does not change: `get`, `post`, `request`, a status
-  and a whole body.
+  and a whole body. (It has since become an HTTP client shaped as
+  std/net/http's, with any method, headers and a cancel:
+  docs/web-client.md.)
 
 ## Errors
 

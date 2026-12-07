@@ -232,7 +232,14 @@ a link followed, a button and the back button lead to the same view;
 an update that goes somewhere does not also change the state. The
 address given to `f` is the path, the query and the fragment. std/dom
 has what is under it: `dom.path()`, `dom.push(url)`,
-`dom.replace(url)` and `dom.popstates(cap)`. Not there: a table of
+`dom.replace(url)` and `dom.popstates(cap)`. `ui.link(url, attrs,
+children)` is the element for it: an `a` with `url` as its `href`,
+which the page follows by changing its address and not by loading a
+page. It stays a link for whoever reads it otherwise: a click with a
+modifier key held or with another button, and a link that names a
+target, are left to the browser, and `ui.html` on a server writes a
+link that works before the page's program runs. Its click sends no
+message; `on_address` hears where it led. Not there: a table of
 routes that turns an address into a value (a `match` on the address's
 parts does, in the component), and a server that answers every
 address of an application with its one page, which is the server's to
@@ -520,9 +527,12 @@ Each step is one pull request with its tests.
    | append 1,000 rows | 143.5 | 57.4 | 2.5 |
    | clear 1,000 rows | 40.8 | 23.9 | 1.7 |
 
-   The std/ui page is 576,837 bytes, 171,523 gzipped: the WebAssembly
+   The std/ui page was 576,837 bytes, 171,523 gzipped: the WebAssembly
    module, the host's JavaScript and the page. The Preact page is
-   19,720 bytes, 8,180 gzipped.
+   19,720 bytes, 8,180 gzipped. Since the module carries no debug
+   information it was not built with, the std/ui page is 417,360
+   bytes, 131,878 gzipped (bench/RESULTS.md, "a std/ui page: what its
+   module carries").
 
    How to read them. A time includes the frames the script waits for,
    which is why no operation is under about 24 ms on either page, and
@@ -534,9 +544,13 @@ Each step is one pull request with its tests.
    made the time is the document's: each element, attribute and text
    is a call from WebAssembly into JavaScript, one at a time. The diff
    itself is not what costs: a thousand rows swapped, updated or
-   cleared stay near the floor. The download is twenty times Preact's,
-   most of it the runtime and the standard library a module carries
-   whatever it uses of them.
+   cleared stay near the floor. The download was twenty times
+   Preact's, and is sixteen times since. It is not the runtime nor the
+   standard library carried whatever the program uses, as this page
+   first said: measured, the runtime and the C library are a tenth of
+   the code, and nothing unreached is linked. Most of it is the
+   program's and std/ui's own code, which Asyncify's instrumentation
+   makes two thirds larger (bench/RESULTS.md).
 
    What this does not measure: it is not js-framework-benchmark's own
    harness, which times paints from a trace, so these numbers are not

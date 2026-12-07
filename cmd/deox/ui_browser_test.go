@@ -182,6 +182,26 @@ func TestUIRouteBrowser(t *testing.T) {
 	uiBrowsers(t, "uiroute", filepath.Join("testdata", "uiroute"), "", wantApp(want))
 }
 
+// TestUILinkBrowser runs testdata/uilink in each browser of
+// uiBrowsers (#1102): ui.link is an a element the page follows by
+// changing its address. The page's task clicks a link, clicks inside
+// one, goes back, and then sends a click with the control key held and
+// a click on a link that names a target, which are the browser's: the
+// page must stop neither, and the address must stay. A mark on the
+// window shows that no page was loaded.
+func TestUILinkBrowser(t *testing.T) {
+	const want = `<main id="app">` +
+		`<a href="/items" data-ui-link="" id="items">items</a>` +
+		`<a href="/items/3?tab=notes" data-ui-link="" id="item" class="row"><span id="label">item 3</span></a>` +
+		`<a href="/elsewhere" data-ui-link="" id="tab" target="_blank">in a tab</a>` +
+		`<p id="at">/</p>` +
+		`<p id="moves">4</p>` +
+		`<input id="verdict">` +
+		`<p id="report">ok</p>` +
+		`</main>`
+	uiBrowsers(t, "uilink", filepath.Join("testdata", "uilink"), "", wantApp(want))
+}
+
 // TestUINestedBrowser runs testdata/uinested in each browser of
 // uiBrowsers (docs/components.md, step 5): a board of teams of
 // counters, three components each inside the other, a child's view

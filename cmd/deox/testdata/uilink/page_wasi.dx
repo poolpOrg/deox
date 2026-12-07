@@ -1,0 +1,179 @@
+// A component with links (cmd/deox's TestUILinkBrowser, #1102):
+// ui.link is an a element that the page follows by changing its
+// address, with no page loaded, and ui.on_address tells the component
+// where it is. A task clicks a link as a person does, then with the
+// control key held and with a link that names a target, which are the
+// browser's to follow: the page must leave those alone. What it finds
+// is the component's last message, and the page's final document is
+// what the test compares.
+
+import "dom"
+import "js"
+import "strings"
+import "ui"
+
+struct Page {
+    at: string
+    moves: int
+    verdict: string
+}
+
+enum Msg {
+    Went(to: string)
+    Verdict(text: string)
+}
+
+@noblock
+fn (p: mut Page) update(m: Msg) -> ui.Cmd[Msg] {
+    match m {
+        Went(to)      => {
+            p.at = to
+            p.moves += 1
+        }
+        Verdict(text) => {
+            p.verdict = text
+            return ui.stop()
+        }
+    }
+    return ui.none()
+}
+
+fn (p: Page) view() -> ui.Node[Msg] {
+    return ui.el("main", [ui.id("app")], [
+        ui.link("/items", [ui.id("items")], [ui.text("items")]),
+        // The click lands on the span, inside the link.
+        ui.link("/items/3?tab=notes", [ui.id("item"), ui.class("row")], [
+            ui.span([ui.id("label")], [ui.text("item 3")]),
+        ]),
+        ui.link("/elsewhere", [ui.id("tab"), ui.attr("target", "_blank")], [ui.text("in a tab")]),
+        ui.p([ui.id("at")], [ui.text(p.at)]),
+        ui.p([ui.id("moves")], [ui.text(f"{p.moves}")]),
+        ui.input([ui.id("verdict"), ui.on_input(fn(s) => Verdict(text: s))]),
+        ui.p([ui.id("report")], [ui.text(p.verdict)]),
+    ])
+}
+
+fn element(id: string) -> dom.Element => dom.by_id(id) or panic(f"the page has no #{id}")
+
+// Two animation frames: the one the component renders at, and one
+// more, so that what is read is what was patched.
+fn settle() {
+    discard dom.frame().wait()
+    discard dom.frame().wait()
+}
+
+fn click(id: string) {
+    let none = [js.Value][]
+    let _ = element(id).value().call("click", none[..])
+    settle()
+}
+
+// Goes back in the page's history, and waits until the component
+// shows want: the browser moves a little later.
+fn back(want: string) {
+    let none = [js.Value][]
+    let _ = js.global().get("history").call("back", none[..])
+    let mut waited = 0
+    while element("at").text() != want && waited < 600 {
+        discard dom.frame().wait()
+        waited += 1
+    }
+}
+
+fn event(name: string) -> js.Value {
+    let init = js.global().get("Object").new([js.Value][][..]) or panic("no Object")
+    init.set("bubbles", js.Value.from_bool(true))
+    let mut args = [js.Value][]
+    args.push(js.Value.from_string(name))
+    args.push(init)
+    return js.global().get("Event").new(args[..]) or panic("no Event")
+}
+
+// A click on #id with the control key held, or a plain one, sent as
+// the page sends a person's; whether something stopped the browser
+// from following it.
+fn clicked(id: string, control: bool) -> bool {
+    let init = js.global().get("Object").new([js.Value][][..]) or panic("no Object")
+    init.set("bubbles", js.Value.from_bool(true))
+    init.set("cancelable", js.Value.from_bool(true))
+    init.set("ctrlKey", js.Value.from_bool(control))
+    let mut args = [js.Value][]
+    args.push(js.Value.from_string("click"))
+    args.push(init)
+    let ev = js.global().get("MouseEvent").new(args[..]) or panic("no MouseEvent")
+    let mut sent = [js.Value][]
+    sent.push(ev.copy())
+    let _ = element(id).value().call("dispatchEvent", sent[..])
+    settle()
+    return ev.get("defaultPrevented").as_bool() or false
+}
+
+// What the page's address and the component's disagree on, or "".
+fn differs(step: string, want: string) -> string {
+    let shown = element("at").text()
+    if dom.path() != want { return f"{step}: the page is at {dom.path()}, not {want}" }
+    if shown != want { return f"{step}: the component shows {shown}, not {want}" }
+    return ""
+}
+
+// Uses the page, and returns what was not as it should be, or "ok".
+fn use_the_page() -> string {
+    let mut wrong = [string][]
+    let start = dom.path()
+    // A mark on the window, which a page loaded anew would not have.
+    js.global().set("stayed", js.Value.from_bool(true))
+    // The clicks this test sends are followed by the browser unless
+    // something stops them: what the page leaves alone is stopped
+    // here, after the page has had its say, so that nothing loads.
+    let stop = js.func(fn(args: js.Value) -> js.Value {
+        let none = [js.Value][]
+        let _ = args.index(0).call("preventDefault", none[..])
+        return js.undefined()
+    })
+    let mut listen = [js.Value][]
+    listen.push(js.Value.from_string("click"))
+    listen.push(stop.value())
+    let _ = js.global().call("addEventListener", listen[..])
+    settle()
+    let mut note = fn(s: string) {
+        if s != "" { wrong.push(s) }
+    }
+    click("items")
+    note(differs("a link clicked", "/items"))
+    // A click inside the link, on what it holds.
+    click("label")
+    note(differs("a click inside a link", "/items/3?tab=notes"))
+    back("/items")
+    note(differs("back", "/items"))
+    // The control key held: a new tab, which is the browser's.
+    let moves = element("moves").text()
+    clicked("item", true)
+    note(differs("a click with the control key", "/items"))
+    if element("moves").text() != moves { wrong.push("the component heard a click with the control key") }
+    // A link that names a target is the browser's too.
+    clicked("tab", false)
+    note(differs("a link with a target", "/items"))
+    back(start)
+    note(differs("back to the start", start))
+    if !(js.global().get("stayed").as_bool() or false) { wrong.push("the page was loaded anew") }
+    if (element("items").attr("href") or "") != "/items" { wrong.push("the link has no href") }
+    if wrong.len() == 0 { return "ok" }
+    return strings.join(wrong, "; ")
+}
+
+fn main() {
+    let mount = dom.create("div")
+    mount.set_attr("id", "mount")
+    dom.body().append(mount)
+    discard js.promise(fn() -> Result[(), Error] {
+        let verdict = use_the_page()
+        element("verdict").set_property("value", js.Value.from_string(verdict))
+        let mut args = [js.Value][]
+        args.push(event("input"))
+        let _ = element("verdict").value().call("dispatchEvent", args[..])
+        return Ok(())
+    })
+    let first: ui.Cmd[Msg] = ui.on_address(fn(a) => Went(to: a))
+    let page = ui.start(mount, Page{ at: dom.path(), moves: 0, verdict: "" }, first)
+    println(f"the component stopped at {page.at} after {page.moves} moves: {page.verdict}")
+}

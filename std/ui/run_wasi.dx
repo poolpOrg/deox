@@ -16,6 +16,8 @@ enum In[M] {
     // The page's address changed: the reader went back or forward, or
     // a command went somewhere.
     Moved
+    // A link of the component's was clicked: the address to go to.
+    Follow(url: string)
 }
 
 // The loop's bell: a target of the page's that is rung each time
@@ -133,6 +135,27 @@ fn heard[M](n: Node[M], out: mut List[string]) {
     for i in 0..n.children.len() { heard(n.children[i], &out) }
 }
 
+// The address a click asks the page to go to: the href of the link of
+// the component's that the click is in, when the click is a plain one.
+// A click with a modifier key held or with another button than the
+// first, and a link that names a target or a download, are the
+// browser's: a new tab, a new window, a file.
+fn followed(ev: js.Value, target: js.Value) -> string? {
+    if (ev.get("button").as_f64() or 0.0) != 0.0 { return None }
+    for held in ["ctrlKey", "metaKey", "shiftKey", "altKey"] {
+        if ev.get(held).as_bool() or false { return None }
+    }
+    let sel = [js.Value.from_string("a[data-ui-link]")]
+    let a = match target.call("closest", sel[..]) {
+        Ok(v)  => v
+        Err(_) => return None
+    }
+    if a.kind() != "object" { return None }
+    let e = dom.Element.of(a)
+    if e.attr("target") != None || e.attr("download") != None { return None }
+    return e.attr("href")
+}
+
 // A listener on mount for the events named name of everything in it,
 // taken as they go down to their target, so that those that do not
 // rise back (focus, blur) are heard too. It sends the loop where the
@@ -145,6 +168,19 @@ fn listen[M](mount: dom.Element, name: string, ch: chan In[M], bell: js.Value) -
     let f = js.func(fn(args: js.Value) -> js.Value {
         let ev = args.index(0)
         let target = ev.get("target")
+        if event == "click" {
+            if let Some(url) = followed(ev, target) {
+                // A link of the component's: the page's address
+                // changes and no page is loaded.
+                let none = [js.Value][]
+                let _ = ev.call("preventDefault", none[..])
+                select {
+                    ch <- In.Follow(url: url) => {}
+                    _                         => {}
+                }
+                ring(b)
+            }
+        }
         let at = dom.Element.of(here.copy()).path_to(target)
         if let Some(path) = at {
             let text = target.get("value").as_string() or ""
@@ -354,6 +390,11 @@ pub fn start[A: App, M: shareable + copyable](mount: dom.Element, state: own A, 
                         }
                         Sent(m)                      => msgs.push(m)
                         Heard(at)                    => msgs.push(subs[at]())
+                        Follow(url)                  => {
+                            dom.push(url)
+                            let now = dom.path()
+                            for i in 0..routes.len() { msgs.push(routes[i](now)) }
+                        }
                         Moved                        => {
                             let now = dom.path()
                             for i in 0..routes.len() { msgs.push(routes[i](now)) }

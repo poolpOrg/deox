@@ -1,6 +1,6 @@
 // A page program (docs/js.md): a counter that fetches its greeting
-// from the server beside the page and counts the clicks on its button,
-// with no JavaScript of its own. Built with
+// from the server beside the page, shows the type the server gave it,
+// and counts the clicks on its button, with no JavaScript of its own. Built with
 //
 //   deox web -o site examples/web
 //   python3 -m http.server -d site
@@ -9,6 +9,7 @@
 // clicks its own button three times and stops, which is how
 // cmd/deox's TestWebBrowser drives it in a headless browser.
 
+import "context"
 import "dom"
 import "js"
 import "os"
@@ -23,6 +24,8 @@ fn main() {
     let greeting = dom.create("p")
     greeting.set_attr("id", "greeting")
     greeting.set_text("…")
+    let kind = dom.create("p")
+    kind.set_attr("id", "kind")
     let count = dom.create("p")
     count.set_attr("id", "count")
     count.set_text("0")
@@ -31,6 +34,7 @@ fn main() {
     button.set_text("more")
     app.append(title)
     app.append(greeting)
+    app.append(kind)
     app.append(count)
     app.append(button)
     dom.body().append(app)
@@ -41,10 +45,23 @@ fn main() {
     let args = os.args()
     let selftest = (args.get(1) or "") == "selftest"
     match web.get("greeting.txt") {
-        Ok(r)  => greeting.set_text(strings.trim_space(r.body))
+        Ok(r)  => {
+            greeting.set_text(strings.trim_space(r.body))
+            kind.set_text(r.headers.get("content-type") or "no type")
+        }
         Err(e) => greeting.set_text(f"no greeting: {e.message()}")
     }
     if selftest {
+        // A request whose context is already done is cancelled, in
+        // every browser, before anything is asked of the server.
+        let done = context.with_cancel(context.background())
+        done.cancel()
+        match web.get_ctx(done, "greeting.txt") {
+            Ok(_)  => kind.set_text("a cancelled request answered")
+            Err(e) => {
+                if !web.is_cancelled(e) { kind.set_text(e.message()) }
+            }
+        }
         let none = [js.Value][]
         for _ in 0..3 {
             let _ = button.value().call("click", none[..])
