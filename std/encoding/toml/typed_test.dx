@@ -126,3 +126,30 @@ fn mismatch[T: fields[int | i64 | float | bool | string | Value | Datetime | tim
     mismatch[Event]("title = 't'\nat = 2026-11-29T10:00:00Z\non = 2026-11-30\nwhen = 07:30:00\nweights = [1.5]\ncount = 1.0", "toml: line 6: count is a float where an integer was wanted")
     mismatch[Hidden]("secret = 1", "toml: - is a field left out by its toml tag, and only an Option or a List can be decoded without a key")
 }
+
+// A field of f64 is taken as one of float is (#955): the same text,
+// and the same numbers back.
+struct Floats {
+    one: float
+    maybe: float?
+    none: float?
+    many: List[float]
+}
+
+struct Sized {
+    one: f64
+    maybe: f64?
+    none: f64?
+    many: List[f64]
+}
+
+@test fn an_f64_field_is_a_float_field() -> ()! {
+    let f = Floats{ one: 1.5, maybe: Some(-0.25), none: None, many: [2.0, 1e-3, 3.25] }
+    let s = Sized{ one: 1.5, maybe: Some(-0.25), none: None, many: [2.0, 1e-3, 3.25] }
+    let text = encode(s)
+    assert(text == encode(f), f"an f64 struct is written as {text}, and the float one as {encode(f)}")
+    let back = decode[Sized](text)?
+    assert(back.one == 1.5 && back.maybe == Some(-0.25 as f64) && back.none == None, "the f64 fields decoded")
+    assert(back.many.len() == 3 && back.many[1] == 1e-3 && back.many[2] == 3.25, "the list of f64 decoded")
+    return Ok(())
+}
