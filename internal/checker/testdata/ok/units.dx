@@ -12,19 +12,19 @@ unit N = kg * m / s**2
 unit J = N * m
 unit rad = 1
 
-type Speed = f64[m / s]
+type Speed = float[m / s]
 
 struct Body {
-    mass: f64[kg]
-    pos: f64[m]
-    vel: f64[m / s]
+    mass: float[kg]
+    pos: float[m]
+    vel: float[m / s]
 }
 
-fn speed(d: f64[m], t: f64[s]) -> f64[m / s] => d / t
+fn speed(d: float[m], t: float[s]) -> float[m / s] => d / t
 
-fn kinetic(mass: f64[kg], v: f64[m / s]) -> f64[J] => 0.5 * mass * v * v
+fn kinetic(mass: float[kg], v: float[m / s]) -> float[J] => 0.5 * mass * v * v
 
-fn step(b: mut Body, dt: f64[s], force: f64[N]) {
+fn step(b: mut Body, dt: float[s], force: float[N]) {
     let acc = force / b.mass
     b.vel += acc * dt
     b.pos += b.vel * dt
@@ -38,11 +38,11 @@ fn total(xs: []i64[m]) -> i64[m] {
     return sum
 }
 
-fn turn(angle: f64[rad]) -> f64 => angle as f64 * 2.0
+fn turn(angle: float[rad]) -> float => angle as float * 2.0
 
 fn main() {
-    let d: f64[m] = 100.0
-    let t: f64[s] = 9.58
+    let d: float[m] = 100.0
+    let t: float[s] = 9.58
     let v = speed(d, t)
     let fast: Speed = v as Speed
     let e = kinetic(80.0, v)
@@ -51,16 +51,16 @@ fn main() {
     step(&b, 0.5, 4.0)
     println(f"{b.pos} {b.vel} {b.vel * 2.0}")
     let g = 9.81 * m / (s * s)
-    let fall: f64[m / s**2] = g
-    let h: f64[m] = 0.5 * fall * (t * t)
-    println(f"{h} {h as f64 + 1.0} {3.0 as f64[m] + d}")
-    let x: f64 = 2.5
+    let fall: float[m / s**2] = g
+    let h: float[m] = 0.5 * fall * (t * t)
+    println(f"{h} {h as float + 1.0} {3.0 as float[m] + d}")
+    let x: float = 2.5
     let dist = x * m
-    let back = (dist / m) as f64
+    let back = (dist / m) as float
     println(f"{dist + d} {back} {total([1, 2, 3]) + 4}")
     let ratio = d / d
-    let one: f64 = ratio + 1.0
-    let r: f64[rad] = 1.5
+    let one: float = ratio + 1.0
+    let r: float[rad] = 1.5
     println(f"{one} {turn(r)} {d == 100.0} {d != 100.0}")
     let n: i64[m] = 7
     let k: i64 = 3

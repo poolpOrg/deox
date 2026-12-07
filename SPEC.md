@@ -1432,12 +1432,12 @@ length, an index, a count or an offset, and `u64` for bits. `float` is
 a type in the checker and both backends, an `f64` in all it does and
 distinct from it: the two convert with `as`, exactly. It is no lane of
 a `Simd`, no field of a `@wire` struct, and `float[m]` carries a unit.
-Not yet: a float literal with no type wanted is still an `f64`, and
-std's functions still take and return `f64`. While std is moved to
-`float`, package by package (step 5e), `float` is `f64` itself to the
-checker, as `size` was `int` in step 5b, so that a package moved and
-one not yet moved still meet; it is distinct again when the step
-closes.
+A float literal with no type wanted is a `float`, and std's
+functions take and return `float` (step 5e). `f64` stays where the
+width is the point: a lane of a `Simd`, a field of a `@wire` struct, a
+C signature, a file format's field. The kernels of `fft`, `tensor` and
+`linalg` are reached by `float` data alone for now (#955): an `f64`
+instantiation is correct and takes the scalar path.
 
 ### 4.2 Literals
 
@@ -1558,7 +1558,7 @@ literal, so that the copy is the program's own.
 is evaluated by the compiler, without rounding or overflow, in the
 arithmetic of the type it takes: an integer type divides as integers
 and a float type as rationals, so `7 / 2` is 3 as an `int` and 3.5 as
-an `f64`, and `0.1 + 0.2` as an `f64` is the double nearest 0.3. `%`,
+a `float`, and `0.1 + 0.2` as a `float` is the double nearest 0.3. `%`,
 the shifts and the bitwise operators take integers whatever the result
 becomes, and `~` flips the bits of the type it lands in, so `~0` is 255
 as a `u8`. Only the final value must fit: `(1 << 70) >> 68` is the
@@ -2022,6 +2022,19 @@ nothing is buffered. `print(s)` writes `s` alone, so that two calls
 write on one line. `eprintln(s)` and `eprint(s)` are the same pair for
 standard error.
 
+Each of the four takes any number of things to print, joined by one
+space: `println("x =", x, "y =", y)` writes `x = 3 y = 4.5`. A thing
+to print is anything the braces of an f-string accept (SYNTAX §19), written
+as they write it, so the call is `println(f"{"x ="} {x} {"y ="} {y}")`
+and is compiled as that: the arguments are evaluated from left to
+right, the line is one string and one write, and what the call
+allocates or may do is what the f-string does. One argument that is a
+string is printed as it is, with nothing copied; `println()` writes
+the newline alone, and `print()` nothing. No space is added to what a
+string holds, and none after the last. This is the four builtins'
+own: a function of the program's has `xs: ..T`, of one element type
+(§3.4).
+
 `println(s, to: w)` and `print(s, to: w)` write to `w` instead, by one
 call of its `write`: with `s` and the newline as one string for
 `println`, with `s` alone for `print`. The destination is anything with a method `write(data:
@@ -2030,15 +2043,15 @@ string)` that returns a `Result`, which is what an `io.Writer` has:
 the program's own.
 
 ```
-println("listening")
-println("cannot bind", to: os.stderr())
+println("listening on", port)
+println("cannot bind", addr, to: os.stderr())
 println("hello", to: conn)
 println("a line of the report", to: &buffer)
 ```
 
-- **The name is required and comes last.** A second argument without
-  it reads as a second thing to print, and is refused with the name it
-  needs.
+- **The name is required and comes last.** An argument without it is
+  one more thing to print, so the destination is always named, after
+  everything that is printed.
 - **`&` says the destination changes**, as it does for any argument:
   it is written `&w` when `w`'s `write` takes its receiver by `mut`,
   as a buffer's does, and without it when the write changes nothing of
@@ -3250,6 +3263,7 @@ with the first sentence of its documentation:
 - `task`: Task scopes: tasks that end before the block that started them (docs/scopes.md).
 - `tensor`: Dense n-dimensional arrays of numbers: Tensor[T], with the element type in the type and the shape a value.
 - `tensor/checkpoint`: Checkpoints: named tensors and a few strings in one file, written and read back bit for bit (docs/tensors.md, step 23).
+- `tensor/data`: Batches of a dataset, in an order a seed gives (docs/tensors.md, step 24).
 - `tensor/device`: Tensors on a GPU (docs/tensors.md, "On a device"): a device.Tensor[T] is a shape and a gpu.Buffer[T] on one device, row-major and contiguous as a tensor.Tensor[T] is on the host.
 - `tensor/grad`: Reverse-mode gradients over std/tensor, on a tape (docs/tensors.md, "Gradients").
 - `time`: Clocks, durations, sleeping, timers that deliver on channels, calendar dates with their RFC 3339 text, and days with no time of day (day.dx).

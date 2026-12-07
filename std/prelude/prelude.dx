@@ -52,6 +52,11 @@ fn trapped[T, E: Error](r: own Result[T, E], op: string) -> T {
 /// Writes s and a newline to standard output, at once and whole: lines
 /// from different tasks do not interleave, and nothing is buffered.
 ///
+/// It takes any number of things to print, joined by one space, each
+/// written as an f-string writes it: println("x =", x, "y =", y) is
+/// println(f"{"x ="} {x} {"y ="} {y}"), and println() is the newline
+/// alone.
+///
 /// With a destination, named to, the line goes there instead: to
 /// anything with a write method, as an io.Writer has, by one call of
 /// it. A destination that its write changes is written &w, as an
@@ -69,7 +74,8 @@ fn trapped[T, E: Error](r: own Result[T, E], op: string) -> T {
 @builtin pub fn println(s: string)
 /// Writes s to standard output, or to the destination named to, with
 /// nothing after it: print("a") then print("b") writes ab. println
-/// writes a line.
+/// writes a line. It takes several things to print as println does,
+/// joined by one space.
 @builtin pub fn print(s: string)
 
 // What println(s, to: w) is: printed(w.write(s + "\n")), and print's
@@ -78,10 +84,11 @@ fn trapped[T, E: Error](r: own Result[T, E], op: string) -> T {
 // it.
 fn printed[E](r: own Result[(), E]) { }
 /// Writes s and a newline to standard error, at once and whole, as
-/// println does to standard output.
+/// println does to standard output, and several things joined by one
+/// space as it does: eprintln("cannot bind", addr).
 @builtin pub fn eprintln(s: string)
 /// Writes s to standard error, with nothing after it. eprintln writes
-/// a line.
+/// a line. It takes several things to print, joined by one space.
 @builtin pub fn eprint(s: string)
 /// Panics with msg unless cond holds.
 @noalloc @noblock @builtin pub fn assert(cond: bool, msg: string = "assertion failed")

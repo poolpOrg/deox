@@ -3,9 +3,9 @@
 // a nest of four around a call to a generic function is not 360 copies
 // of the function. What the loops compute is the same either way.
 struct Body {
-    x: f64
-    v: f64
-    mass: f64
+    x: float
+    v: float
+    mass: float
 }
 
 fn mix[T: copyable](seed: T, rounds: int, f: fn(T, int) -> T) -> T {
@@ -35,7 +35,7 @@ fn grid() -> u64 {
 
 // advance is the nest that unrolling is for: two short loops over plain
 // arithmetic.
-fn advance(bodies: mut [5]Body, dt: f64) {
+fn advance(bodies: mut [5]Body, dt: float) {
     for i in 0..5 as int {
         for j in (i + 1)..5 as int {
             let d = bodies[i].x - bodies[j].x

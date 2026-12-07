@@ -175,6 +175,13 @@ func TestPrograms(t *testing.T) {
 		gtk       bool // the program imports gtk/gtk.h, and is skipped without GTK 4 or a display
 	}{
 		{
+			// println(a, b, c): several things to print, joined by a
+			// space, to standard output, standard error and a writer.
+			file:    "printmany.dx",
+			wantOut: "x = 3 y = 4.5\n1 2 true c ada\n3\nada\n4.5\nPoint{x: 1, y: 2} [1, 2, 3] Some(7) 21\u00b0C\n003 and 4.50\nstep 1\nstep 2\nstep 3\n1 2 3\na   b \n \nto a writer 7\n1 2\n3 writes\nto standard output 3\nthree 3\n1 then 2\n",
+			wantErr: "on standard error 3 4.5\n3 ada\n3\n",
+		},
+		{
 			// print(x, to: w): a buffer, a failing writer, a handle,
 			// standard output and error, a socket and a file.
 			file:    "printto.dx",
@@ -1314,6 +1321,11 @@ func TestPrograms(t *testing.T) {
 			wantOut: "1433 first 7 part 1 made 9 16 6 4\n",
 		},
 		{
+			// A let a task of a scope captures becomes a copy.
+			file:    "tasklet.dx",
+			wantOut: "410\n",
+		},
+		{
 			// A let a match binding borrows through becomes a copy.
 			file:    "letvia.dx",
 			wantOut: "5 15 ctx 1\n",
@@ -2077,6 +2089,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/mixedarms.dx", must: true},
 		{file: "../checker/testdata/ok/nestedarms.dx", must: true},
 		{file: "../checker/testdata/ok/letvia.dx", must: true},
+		{file: "../checker/testdata/ok/tasklet.dx", must: true},
 		{file: "../checker/testdata/ok/tempelem.dx", must: true},
 		{file: "../checker/testdata/ok/tempowner.dx", must: true},
 		{file: "../checker/testdata/ok/blockvalue.dx", must: true},
@@ -2127,6 +2140,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/structpat.dx", must: true},
 		{file: "../checker/testdata/ok/placeborrow.dx", must: true},
 		{file: "../checker/testdata/ok/printto.dx", must: true},
+		{file: "../checker/testdata/ok/printmany.dx", must: true},
 		{file: "../checker/testdata/ok/branchborrow.dx", must: true},
 		{file: "../checker/testdata/ok/ifborrow.dx", must: true},
 		{file: "../checker/testdata/ok/letifborrow.dx", must: true},

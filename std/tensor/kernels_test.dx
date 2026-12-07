@@ -182,7 +182,7 @@ fn in_order_f64(a: Tensor[float], b: Tensor[float]) -> Tensor[float] {
 
 // --- f64 -------------------------------------------------------------
 
-fn bits_f64(x: f64) -> u64 => Simd[f64, 1].splat(x).to_bits()[0]
+fn bits_f64(x: float) -> u64 => Simd[f64, 1].splat(x as f64).to_bits()[0]
 
 fn noise_f64(n: int, seed: u64) -> List[float] {
     let mut out = List[float].with_capacity(n)
@@ -225,7 +225,9 @@ fn sum_ref_f64(xs: []float) -> float {
     return s
 }
 
-fn max1_f64(x: f64, y: f64) -> f64 => Simd[f64, 1].splat(x).max(Simd[f64, 1].splat(y))[0]
+fn max1_f64(x: float, y: float) -> float {
+    return Simd[f64, 1].splat(x as f64).max(Simd[f64, 1].splat(y as f64))[0] as float
+}
 
 fn max_ref_f64(xs: []float) -> float {
     let whole = xs.len() / 4 * 4

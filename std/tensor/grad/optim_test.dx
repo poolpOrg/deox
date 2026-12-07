@@ -14,11 +14,11 @@ fn start_f64() -> tensor.Tensor[f64] => tensor.from[f64]([1.0, -2.0, 0.5, 3.0], 
 fn start_f32() -> tensor.Tensor[f32] => tensor.from[f32]([1.0, -2.0, 0.5, 3.0], [4])
 
 // got against want, each element to a relative tol.
-fn near(what: string, got: []f64, want: []f64, tol: f64) {
+fn near(what: string, got: []f64, want: []float, tol: f64) {
     assert(got.len() == want.len(), f"{what}: {got.len()} elements, want {want.len()}")
     for i in 0..got.len() {
-        let scale = if math.abs(want[i] as float) > 1.0 { math.abs(want[i] as float) as f64 } else { 1.0 }
-        let diff = got[i] - want[i]
+        let scale = if math.abs(want[i]) > 1.0 { math.abs(want[i]) as f64 } else { 1.0 }
+        let diff = got[i] - want[i] as f64
         let off = if diff < 0.0 { -diff } else { diff }
         assert(off <= tol * scale, f"{what}[{i}] is {got[i]}, want {want[i]}")
     }

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -102,7 +103,20 @@ func startWebDriver(t *testing.T, path string, portArgs func(int) []string, caps
 	var created struct {
 		SessionID string `json:"sessionId"`
 	}
-	if err := d.call("POST", "/session", map[string]any{"capabilities": map[string]any{"alwaysMatch": caps}}, &created); err != nil {
+	// The first session on a machine launches the browser and its
+	// automation, which on a fresh macOS runner has taken longer than
+	// the 30 s every other command gets: it has 90 s, and one more try
+	// when the driver did not answer in time.
+	open := func() error {
+		return d.callWithin(sessionTimeout, "POST", "/session", map[string]any{"capabilities": map[string]any{"alwaysMatch": caps}}, &created)
+	}
+	err := open()
+	var timeout interface{ Timeout() bool }
+	if err != nil && errors.As(err, &timeout) && timeout.Timeout() {
+		t.Logf("%s: the first session did not open in %v, trying once more: %v", path, sessionTimeout, err)
+		err = open()
+	}
+	if err != nil {
 		d.stop()
 		t.Fatalf("%s: no session: %v\n%s", path, err, d.stderr)
 	}
@@ -110,9 +124,17 @@ func startWebDriver(t *testing.T, path string, portArgs func(int) []string, caps
 	return d
 }
 
+// sessionTimeout is how long the driver has to open a session.
+const sessionTimeout = 90 * time.Second
+
 // call sends a command and decodes its value into out, or returns the
-// driver's error.
+// driver's error. The driver has 30 s to answer.
 func (d *webDriver) call(method, path string, body any, out any) error {
+	return d.callWithin(30*time.Second, method, path, body, out)
+}
+
+// callWithin is call with the time the driver has to answer.
+func (d *webDriver) callWithin(within time.Duration, method, path string, body any, out any) error {
 	var rd *bytes.Reader
 	if body != nil {
 		b, _ := json.Marshal(body)
@@ -125,7 +147,7 @@ func (d *webDriver) call(method, path string, body any, out any) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := &http.Client{Timeout: within}
 	resp, err := client.Do(req)
 	if err != nil {
 		return err

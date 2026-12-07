@@ -26,7 +26,7 @@ fn main() {
         None    => log("none")  // ERROR "this arm yields no value: it is a call that returns nothing, and the others yield string"
     }
     let e = match o {
-        Some(x) => ch <- x  // ERROR "this arm yields no value: it is a send, and the others yield f64"
+        Some(x) => ch <- x  // ERROR "this arm yields no value: it is a send, and the others yield float"
         None    => 1.5
     }
     let f = match o {

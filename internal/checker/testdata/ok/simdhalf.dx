@@ -110,11 +110,11 @@ fn check16(xs: [8]f16, ys: [8]f16) {
         if f16.to_bits(abs[i]) != f16.to_bits(x) & 0x7fff { fail("f16 abs", i) }
         if !same16(lo[i], min16(x, y)) { fail("f16 min", i) }
         if !same16(hi[i], max16(x, y)) { fail("f16 max", i) }
-        if !same16(sq[i], math.sqrt(x as f64) as f16) { fail("f16 sqrt", i) }
-        if !same16(fl[i], math.floor(x as f64) as f16) { fail("f16 floor", i) }
-        if !same16(ce[i], math.ceil(x as f64) as f16) { fail("f16 ceil", i) }
-        if !same16(tr[i], math.trunc(x as f64) as f16) { fail("f16 trunc", i) }
-        if !same16(ro[i], math.round(x as f64) as f16) { fail("f16 round", i) }
+        if !same16(sq[i], math.sqrt(x as float) as f16) { fail("f16 sqrt", i) }
+        if !same16(fl[i], math.floor(x as float) as f16) { fail("f16 floor", i) }
+        if !same16(ce[i], math.ceil(x as float) as f16) { fail("f16 ceil", i) }
+        if !same16(tr[i], math.trunc(x as float) as f16) { fail("f16 trunc", i) }
+        if !same16(ro[i], math.round(x as float) as f16) { fail("f16 round", i) }
         if !(wide[i] == x as f32) && !(x != x && wide[i] != wide[i]) { fail("f16 as f32", i) }
         if !sameb(other[i], x as bf16) { fail("f16 as bf16", i) }
         if enc[i] != f16.to_bits(x) { fail("f16 to_bits", i) }
@@ -170,8 +170,8 @@ fn checkb(xs: [16]bf16, ys: [16]bf16) {
         if bf16.to_bits(neg[i]) != bf16.to_bits(-x) { fail("bf16 neg", i) }
         if !sameb(lo[i], minb(x, y)) { fail("bf16 min", i) }
         if !sameb(hi[i], maxb(x, y)) { fail("bf16 max", i) }
-        if !sameb(sq[i], math.sqrt(x as f64) as bf16) { fail("bf16 sqrt", i) }
-        if !sameb(ro[i], math.round(x as f64) as bf16) { fail("bf16 round", i) }
+        if !sameb(sq[i], math.sqrt(x as float) as bf16) { fail("bf16 sqrt", i) }
+        if !sameb(ro[i], math.round(x as float) as bf16) { fail("bf16 round", i) }
         if !same16(narrow[i], x as f16) { fail("bf16 as f16", i) }
         if !(wide[i] == x as f32) && !(x != x && wide[i] != wide[i]) { fail("bf16 as f32", i) }
         if ((le >> i) & 1 == 1) != (x <= y) { fail("bf16 le", i) }

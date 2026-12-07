@@ -43,6 +43,17 @@ the server, and builds the playground.
   (below).
 - **The configuration** here: run `setup.sh` again (above).
 
+Whether all of it has reached deox.cc, `htdocs/live.py` says, from any
+checkout: it compares what the site serves with the branch `site` and
+with main, and names what is behind, the build of the site, the
+server's pull, or the playground's rebuild
+([`htdocs/README.md`](../htdocs/README.md), Publishing). For the last
+it reads `/api/revision`, where `deox-play` states what
+`update-playground` recorded in `/opt/deox/REVISION`, the commit whose
+build is in place, and in `/opt/deox/FAILED`, the commit of a build
+that did not compile a hello world. It finds the two files beside the
+directory of its own binary, or where `-revision` says.
+
 ## When the disk fills
 
 The server's disk is small, 7.9 GiB, and on 2026-12-06 it filled: the
