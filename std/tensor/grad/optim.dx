@@ -134,7 +134,7 @@ pub fn (o: Sgd[B]) velocity_of(v: Var) -> borrow B.Array? {
 }
 
 /// Gives a parameter the velocity a checkpoint kept for it.
-pub fn (o: mut Sgd[B]) set_velocity(v: Var, velocity: own B.Array) {
+pub fn (o: mut Sgd[B]) set_velocity(v: Var, velocity: B.Array) {
     while o.velocity.len() <= v.index { o.velocity.push(None) }
     o.velocity[v.index] = Some(velocity)
 }
@@ -237,7 +237,7 @@ pub fn (o: Adam[B]) second_moment(v: Var) -> borrow B.Array? {
 }
 
 /// Gives a parameter the two moments a checkpoint kept for it.
-pub fn (o: mut Adam[B]) set_moments(v: Var, first: own B.Array, second: own B.Array) {
+pub fn (o: mut Adam[B]) set_moments(v: Var, first: B.Array, second: B.Array) {
     while o.m.len() <= v.index {
         o.m.push(None)
         o.v.push(None)

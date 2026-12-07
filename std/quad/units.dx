@@ -20,7 +20,7 @@ pub fn options_in[V: unit]() -> OptionsIn[V] {
 }
 
 /// The options with these tolerances.
-pub fn (o: own OptionsIn[V]) with_tol(epsabs: float[V], epsrel: float) -> OptionsIn[V] {
+pub fn (o: OptionsIn[V]) with_tol(epsabs: float[V], epsrel: float) -> OptionsIn[V] {
     let mut p = o
     p.epsabs = epsabs
     p.epsrel = epsrel
@@ -28,7 +28,7 @@ pub fn (o: own OptionsIn[V]) with_tol(epsabs: float[V], epsrel: float) -> Option
 }
 
 /// The options with this many pieces at most.
-pub fn (o: own OptionsIn[V]) with_limit(limit: int) -> OptionsIn[V] {
+pub fn (o: OptionsIn[V]) with_limit(limit: int) -> OptionsIn[V] {
     let mut p = o
     p.limit = limit
     return p

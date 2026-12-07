@@ -185,7 +185,7 @@ pub fn (t: Tensor[T]) data() -> borrow []T => t.elems[..]
 
 /// The elements, moved out as a list in row-major order; from_list
 /// moves them back.
-pub fn (t: own Tensor[T]) into_list() -> List[T] {
+pub fn (t: Tensor[T]) into_list() -> List[T] {
     let Tensor{ dims, elems } = t
     return elems
 }
@@ -221,7 +221,7 @@ pub fn (t: Tensor[T]) row(i: int) -> borrow []T {
 /// Example:
 ///     let v = tensor.from[int]([1, 2, 3, 4, 5, 6], [6])
 ///     assert(v.reshape([2, 3]).at([1, 2]) == 6, "the last element")
-pub fn (t: own Tensor[T]) reshape(shape: []int) -> Tensor[T] {
+pub fn (t: Tensor[T]) reshape(shape: []int) -> Tensor[T] {
     if count(shape) != t.elems.len() {
         panic(f"reshape of {shape_string(t.dims[..])} ({t.elems.len()} elements) to {shape_string(shape)} ({count(shape)} elements)")
     }

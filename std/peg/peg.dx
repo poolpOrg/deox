@@ -829,7 +829,7 @@ struct Compiler {
     levels: List[int]
 }
 
-fn (c: mut Compiler) emit(i: own Inst) -> int {
+fn (c: mut Compiler) emit(i: Inst) -> int {
     c.insts.push(i)
     return c.insts.len() as int - 1
 }

@@ -285,7 +285,7 @@ struct Program {
     slots: int
 }
 
-fn (prog: mut Program) emit(i: own Inst) -> int {
+fn (prog: mut Program) emit(i: Inst) -> int {
     prog.insts.push(i)
     return prog.insts.len() as int - 1
 }

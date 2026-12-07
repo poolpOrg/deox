@@ -137,7 +137,7 @@ pub fn (t: Tensor[T]) len() -> int => count(t.dims[..])
 
 /// The same elements in another shape of as many, moved, not copied.
 /// Panics when the counts differ.
-pub fn (t: own Tensor[T]) reshape(shape: []int) -> Tensor[T] {
+pub fn (t: Tensor[T]) reshape(shape: []int) -> Tensor[T] {
     if count(shape) != count(t.dims[..]) {
         panic(f"reshape of {shape_string(t.dims[..])} ({count(t.dims[..])} elements) to {shape_string(shape)} ({count(shape)} elements)")
     }
@@ -475,7 +475,7 @@ pub fn (b: Backend[T]) matmul(x: Tensor[T], y: Tensor[T]) -> Tensor[T]! => Ok(x.
 /// a with its axes reversed.
 pub fn (b: Backend[T]) transpose(a: Tensor[T]) -> Tensor[T]! => Ok(a.transpose()?)
 /// a in another shape of as many elements, moved.
-pub fn (b: Backend[T]) reshape(a: own Tensor[T], shape: []int) -> Tensor[T] => a.reshape(shape)
+pub fn (b: Backend[T]) reshape(a: Tensor[T], shape: []int) -> Tensor[T] => a.reshape(shape)
 /// a summed to a shape that broadcasts to its own.
 pub fn (b: Backend[T]) sum_to(a: Tensor[T], shape: []int) -> Tensor[T]! => Ok(a.sum_to(shape)?)
 /// The sums along an axis, which the result does not have.
@@ -506,8 +506,10 @@ pub fn (b: Backend[T]) relu_grad(a: Tensor[T], d: Tensor[T]) -> Tensor[T]! {
 }
 
 /// acc + t, into acc.
-pub fn (b: Backend[T]) add_into(acc: mut Tensor[T], t: own Tensor[T]) -> ()! {
+pub fn (b: Backend[T]) add_into(acc: mut Tensor[T], t: Tensor[T]) -> ()! {
     acc = acc.add(t)?
+    // t is spent on the sum: its device memory goes now.
+    drop(t)
     return Ok(())
 }
 
