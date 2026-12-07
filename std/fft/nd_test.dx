@@ -172,11 +172,12 @@ fn worst_complex(z: ComplexTensor[float], w: []string, at: int, len: int) -> flo
 }
 
 // One dimension: the vector passes against the scalar ones, f64 and
-// f32, every length to 300 and a few long ones.
+// f32, every length to 300 and a few long ones, 4095 among them for
+// its narrow passes of radix 3.
 @test fn vector_passes_are_the_scalar_ones() {
     let mut lengths = [int][]
     for n in (1 as int)..301 { lengths.push(n) }
-    for n in [1000, 1009, 4096, 6000, 65536] { lengths.push(n as int) }
+    for n in [1000, 1009, 4095, 4096, 6000, 65536] { lengths.push(n as int) }
     for n in lengths {
         let xs = complexes(n, 0)
         let v = Plan[float].new(n)

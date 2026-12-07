@@ -296,7 +296,8 @@ tests hold them to the scalar kernels bit for bit, as
 docs/tensors.md's kernels are held, rather than to a tolerance. `f32`
 uses `Simd[f32, 8]` and `f64` `Simd[f64, 4]`. std/fft/simd_f32.dx is
 written from simd_f64.dx by scripts/fftsimd.py, so the two are one
-source.
+source, and first_f64.dx and first_f32.dx, the first pass of one
+line, by scripts/fftfirst.py, whose shuffles differ with the lanes.
 
 The 64-bit kernels take `[]f64`: a `Plan[f64]`'s data and twiddles
 as they are, and a `Plan[float]`'s viewed as `[]f64` (SPEC §4.4), so
@@ -813,6 +814,29 @@ there is one.
    36.6 µs (1.24 times), of 65536 1.17 times, of 1024 1.06 times, of
    6000 1.07 times, an even DCT-IV of 4096 1.11 times; a real transform
    of 4096 gains about 1.07 times by the median, within the noise.
+
+   *Then the other first radices.* The first pass of one line of radix
+   2, 3 or 5 runs in lanes too, and every first pass of f32, in
+   `Simd[f32, 8]`: std/fft/first_f64.dx and first_f32.dx are written by
+   scripts/fftfirst.py, which mirrors bf2 to bf5 and works out the
+   shuffles that interleave the outputs into place for four lanes and
+   for eight. The plan keeps the first pass's twiddles of u·p for u from
+   2 on, which twr holds u apart, so that every load is a vector's. The
+   bits are the scalar pass's, and the test that holds them to it now
+   has 4095 among its lengths. Measured at a load average of 4, as the
+   minimum of six runs taken alternately against main: f64 complex
+   transforms of 4095 1.11 times, of 8190 1.13 times, a real one of 4095
+   1.11 times, the odd DCT-IV of 4095 1.08 times; f32 complex transforms
+   of 4096 1.21 times, of 4095 1.18 times, of 65536 1.17 times; f64
+   lengths whose first radix is 4, already vector, unchanged. Tried
+   first and dropped: the passes of s below the lanes taken across
+   k = q + s·p with their twiddles and outputs taken lane by lane, which
+   covered every radix and every s but ran 1.6 times slower than the
+   scalar pass, a lane's index costing a division and a lane's access a
+   trip through memory. Not done: the passes of s 2 or 3 after a first
+   radix of 2 or 3, such as the second radix-3 pass of 4095, which stay
+   scalar; a first pass of radix 7 or more; and the sequences past a
+   pass's last whole vector.
 5. **Radix-8 passes for the powers of two.** A Stockham pass reads and
    writes the whole buffer; 4096 takes six radix-4 passes, and would
    take four of radix 8. With the radix-4 pass at half the time and a
