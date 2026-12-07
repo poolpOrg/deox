@@ -323,6 +323,9 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		// build and to MemorySanitizer in TestCtMsan's (docs/assurance.md),
 		// and nothing more anywhere else.
 		body = fmt.Sprintf("%s v = p_s;\n#if defined(DX_CT_VALGRIND) || defined(DX_CT_MSAN)\n\tdx_rt_ct_unpoison(&v, sizeof v);\n#endif\n\treturn v;", g.cType(sig.Result))
+	case "prelude..drop":
+		// The callee owns x: it ends here.
+		body = g.dropStmt(sig.Params[0].Type, "p_x")
 	case "prelude..replace":
 		body = fmt.Sprintf("%s old = *p_place; *p_place = p_v; return old;", g.cType(sig.Params[0].Type))
 	case "prelude.List.swap":
