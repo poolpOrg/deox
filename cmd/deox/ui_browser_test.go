@@ -86,6 +86,34 @@ func TestUIBrowser(t *testing.T) {
 	}
 }
 
+// TestUISVGBrowser runs testdata/uisvg in a headless Chromium (#1102):
+// a component whose tree holds an svg. A page makes an element SVG's
+// when it is an svg or stands in one, and HTML's again inside a
+// foreignObject, so that a drawing draws; the page's task reads each
+// element's namespace when the tree is built, when a shape is added
+// and when one is replaced, and its verdict is the last message. The
+// document compared here says it too: an element made as HTML's would
+// have its name and its attributes' in lower case, foreignobject and
+// viewbox.
+func TestUISVGBrowser(t *testing.T) {
+	app := uiPage(t, "uisvg")
+	const want = `<main id="app">` +
+		`<button id="more">more</button>` +
+		`<svg id="drawing" viewBox="0 0 10 10" class="sketch">` +
+		`<rect id="first" width="2" height="2"></rect>` +
+		`<circle id="dot-1" cx="2" r="1"></circle>` +
+		`<circle id="dot-2" cx="4" r="1"></circle>` +
+		`<circle id="dot-3" cx="6" r="1"></circle>` +
+		`<foreignObject id="fo" width="10" height="4"><p id="inside">in a drawing</p></foreignObject>` +
+		`</svg>` +
+		`<input id="verdict">` +
+		`<p id="report">ok</p>` +
+		`</main>`
+	if app != want {
+		t.Errorf("the page's component:\n%s\nwant:\n%s", app, want)
+	}
+}
+
 // TestUIRouteBrowser runs testdata/uiroute in a headless Chromium
 // (#1102): a component whose state follows the page's address. It goes
 // to an address with ui.push_url and refines one with ui.replace_url,
