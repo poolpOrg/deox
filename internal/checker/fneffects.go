@@ -386,6 +386,32 @@ func (e *effectsPass) conversions() {
 				e.c.errorf(cv.at, "%s is used as %s, whose %s is @%s, and %s.%s does not keep @%s; make it keep it, or take the effect off the interface",
 					n, cv.to, m.Name, markerNames[highest(want)], n.Obj.Name(), m.Name, markerNames[highest(missing)])
 			}
+			// A parameter the interface keeps and the method only
+			// borrows is dropped after the call, by the interface
+			// value's method table (#608 step 10, the adapter): that
+			// drop is part of the call, and keeps the effect or the
+			// conversion is refused.
+			if f.Sig == nil || m.Sig == nil {
+				continue
+			}
+			for i, wp := range m.Sig.Params {
+				if i >= len(f.Sig.Params) || wp.Mode != ast.Own || f.Sig.Params[i].Mode != ast.Borrow {
+					continue
+				}
+				pt := f.Sig.Params[i].Type
+				missing := Effect(0)
+				if mayFree(pt) {
+					missing |= want & (NoAlloc | NoPanic | Realtime)
+				}
+				for _, d := range e.dropsOf(pt) {
+					missing |= want &^ e.keepsOf(d)
+				}
+				if missing != 0 {
+					e.c.file = cv.ef.fileOf()
+					e.c.errorf(cv.at, "%s is used as %s, whose %s is @%s and keeps its %s: %s.%s only borrows it, so the %s is dropped after the call, which does not keep @%s; make the method keep it, or take the effect off the interface",
+						n, cv.to, m.Name, markerNames[highest(want)], wp.Type, n.Obj.Name(), m.Name, wp.Type, markerNames[highest(missing)])
+				}
+			}
 		}
 	}
 }

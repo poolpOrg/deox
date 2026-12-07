@@ -474,36 +474,42 @@ struct dx_waiter {
 	int index;
 	bool ok; /* set by the waker: a value arrived (false: closed) */
 	dx_waiter *next;
+	/* The queue is linked both ways, so that a select withdraws a waiter
+	 * without walking to it: a scope's stop channel has a waiter for
+	 * every task of the scope that is parked. queued says the waiter is
+	 * in a queue. */
+	dx_waiter *prev;
+	bool queued;
 };
 
 static void dx_wq_push(dx_waiter **head, dx_waiter **tail, dx_waiter *w) {
 	w->next = NULL;
+	w->prev = *tail;
+	w->queued = true;
 	if (*tail) (*tail)->next = w; else *head = w;
 	*tail = w;
 }
 
+/* dx_wq_remove takes w out of the queue it is in, if it is in one, in
+ * constant time. */
 static void dx_wq_remove(dx_waiter **head, dx_waiter **tail, dx_waiter *w) {
-	dx_waiter *prev = NULL;
-	for (dx_waiter *x = *head; x; prev = x, x = x->next) {
-		if (x != w) continue;
-		if (prev) prev->next = x->next; else *head = x->next;
-		if (*tail == x) *tail = prev;
-		return;
-	}
+	if (!w->queued) return;
+	if (w->prev) w->prev->next = w->next; else *head = w->next;
+	if (w->next) w->next->prev = w->prev; else *tail = w->prev;
+	w->next = w->prev = NULL;
+	w->queued = false;
 }
 
 /* dx_wq_claim pops the first waiter whose select (if any) has not fired. */
 static dx_waiter *dx_wq_claim(dx_waiter **head, dx_waiter **tail) {
-	dx_waiter *prev = NULL;
-	for (dx_waiter *w = *head; w; prev = w, w = w->next) {
+	for (dx_waiter *w = *head; w; w = w->next) {
 		if (w->sel) {
 			int expected = 0;
 			if (!__atomic_compare_exchange_n(&w->sel->fired, &expected, 1, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
 				continue;
 			w->sel->index = w->index;
 		}
-		if (prev) prev->next = w->next; else *head = w->next;
-		if (*tail == w) *tail = prev;
+		dx_wq_remove(head, tail, w);
 		return w;
 	}
 	return NULL;
