@@ -851,9 +851,11 @@ each way, and aioquic speaks every one of them.
     alone sends no ticket. `ClientConfig.tickets` keeps the last ticket
     of each name, shared by the copies of a configuration, with the
     server's chain, which a resumption does not send again; a
+    ClientHello names psk_dhe_ke alone in psk_key_exchange_modes, a
+    ticket offered or not, and a server gives tickets only to a client
+    that names it (RFC 8446 §4.2.9), as aioquic's does; a
     configuration offers the ticket of its name, under a suite it
-    offers, with psk_key_exchange_modes of psk_dhe_ke alone and
-    pre_shared_key last, its binder made over the ClientHello cut
+    offers, with pre_shared_key last, its binder made over the ClientHello cut
     before it. A server takes the first ticket that one of its keys
     opens, issued less than a day before and not after now, for the
     name asked for now and the protocol agreed now, under a suite of
