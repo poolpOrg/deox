@@ -5727,8 +5727,15 @@ column of §11.1 gives one: the numbers are zero, <code>bool</code> is false, a
 <code>rune</code> is U+0000, a string, a <code>bytes</code> and a collection are
 empty, <code>Option[T]</code> is <code>None</code> whatever <code>T</code> is, and an array, a tuple or
 a struct has one when each of its elements or fields has one, made of
-theirs. Asking for the default of any other type is an error that
-names the element without one. A default is a valid value of its type
+theirs. A type that declares a <code>drop</code> has none, and neither has an
+array, a tuple or a struct that holds one where a default would put
+it: its drop would run on a value nobody wrote, closing descriptor 0
+or removing the path "". Such a value is written out, <code>Conn{ id: 1,
+name: "db" }</code>; an <code>Option</code> of it defaults to <code>None</code> and a collection of
+it to empty, which hold nothing to drop. Asking for the default of any
+other type is an error that names the element without one, and an
+array literal with fewer elements than its length needs a default for
+the rest. A default is a valid value of its type
 in every respect: dropping it, copying it and matching on it behave as
 for any other value.</p>
 <p>Implementation status: in, in both backends. A default is zero bits
