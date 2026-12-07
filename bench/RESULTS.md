@@ -13,6 +13,47 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-07, strings: split and join against Rust
+
+What "strings: where the time goes" left written: `split` at about
+twice Rust's time and `join` at half as much again, both read from a
+clock under load. Counted instead, on the same AMD Ryzen AI Max+ 395
+under a load average of 23 to 29: instructions in user mode, which do
+not move from one run to the next, of `bench/strings` cut short after
+each stage, the stage being the difference. No time is given.
+
+| stage, instructions in user mode | deox, C backend | deox, LLVM backend | Rust |
+|---|---:|---:|---:|
+| the text built | 505 M | 511 M | 643 M |
+| `strings.split`, 2,000,001 pieces | 184 M | 178 M | 230 M |
+| `strings.join`, before | 182 M | 198 M | 80 M |
+| `strings.join`, after | 82 M | 77 M | 80 M |
+
+**split** was not behind: it runs fewer instructions than Rust's
+`split(',').collect()`. What a clock saw is the kernel's side. A piece
+is a `string`, three words where Rust's `&str` is two, so the list of
+2,000,001 is 48 MB where Rust's is 32 MB, and the kernel hands over
+and zeroes half as many pages again: system time for the stage read 4
+to 18 ms for deox and 6 to 10 for Rust, and the count of page faults
+moved from run to run by a factor of three, with what the kernel
+backed by huge pages. That is the price of a string that keeps its
+buffer alive, not a step to take in `split`.
+
+**join** ran more than twice Rust's instructions. It pushed each part
+and each separator onto a builder that grew by doubling, so the text
+was copied again at each step, and the one-byte separator, a literal
+too short for the builder's short copy, went through a call each
+time. It now adds the lengths up first, makes the buffer once, and
+stores a separator of one byte. 82 M instructions where it ran 182 M,
+level with Rust's 80 M.
+
+The whole of `bench/strings` goes from 2,693 M to 2,589 M instructions
+on the C backend and from 2,997 M to 2,876 M under LLVM; Rust's runs
+2,398 M. What is left between them is after the join, the upper-casing
+and the 100 searches together: 1,815 M instructions for deox against
+1,444 M for Rust, by subtraction and not split further here. The
+build of the text is deox's by a fifth.
+
 ## 2026-12-07, tasks: where a storm's end goes
 
 #1038's last line of numbers: after #1049, a group's 100,000 tasks take
