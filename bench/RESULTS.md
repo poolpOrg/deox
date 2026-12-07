@@ -13,6 +13,68 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-07, strings and dispatch measured again
+
+After the faster search (#1066) and the merge without a branch (#1067),
+the two sections below, with main's compiler at f1cad33c:
+`python3 bench/suite.py --only strings,dispatch --runs 5` over
+binaries a first run had just built and checked, every language built
+again, on the AMD Ryzen AI MAX+ 395 with the toolchains of the whole
+run of this date. No window this time: the 1-minute load average was
+4.46 when the five runs began and 4.78 when they ended, 04:43 local
+time, so a figure here can be a few percent above what a quiet machine
+would read. The other languages read within 4% of the window's, but
+for Go's `dispatch` (166.5 against 156.9) and V's (181.1 against
+169.6).
+
+| benchmark | C | Rust | Go | Zig | V | deox C backend | deox LLVM backend | C backend / C | LLVM backend / C | LLVM / C backend |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| strings | 242.7 | 84.3 | 229.5 | 535.8 | 1133.7 | 123.4 | 133.9 | 0.51× | 0.55× | 1.09× |
+| dispatch | 142.4 | 69.2 | 166.5 | 86.1 | 181.1 | 116.3 | 125.1 | 0.82× | 0.88× | 1.08× |
+| strings, in the window | 237.2 | 83.9 | 224.7 | 524.4 | 1119.9 | 235.8 | 246.2 | 0.99× | 1.04× | 1.04× |
+| dispatch, in the window | 145.0 | 68.2 | 156.9 | 83.2 | 169.6 | 141.2 | 134.2 | 0.97× | 0.93× | 0.95× |
+
+- **strings**: deox takes half the time it took, 123.4 ms (C backend)
+  and 133.9 ms (LLVM), and half of C's and Go's. Rust is still ahead,
+  84.3 ms: two thirds of deox's time, where it was a third. What is
+  left is `split`, about twice Rust's time (a `memchr` call a field),
+  and `join`.
+- **dispatch**: 116.3 ms and 125.1 ms, where it took 141.2 and 134.2;
+  ahead of C (142.4) and Go. Rust takes 69.2 ms, 0.6 of deox's time,
+  and Zig 86.1, 0.74. What is left is the sort, which is another
+  algorithm in Rust and twice as fast, the boxes made and freed, and
+  under LLVM the interface call. The LLVM backend's figure moved
+  though #1067 changed nothing for it: 134.2 in the window, 125.1
+  here; the two runs are not on the same footing to say why.
+
+### strings, measured again
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.10 | 14 | 242.7 | 137 |
+| Rust (rustc -O) | 0.35 | 348 | 84.3 | 77 |
+| Go (go build) | 2.30 | 1514 | 229.5 | 90 |
+| Zig (ReleaseFast) | 14.50 | 583 | 535.8 | 75 |
+| V (-prod) | 0.24 | 939 | 1133.7 | 167 |
+| deox (C backend) | 0.29 | 119 | 123.4 | 92 |
+| deox (LLVM backend) | 0.36 | 115 | 133.9 | 92 |
+
+outputs agree: `14888890 2000001 12888890 14888890 14888890 100`
+
+### dispatch, measured again
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.05 | 14 | 142.4 | 54 |
+| Rust (rustc -O) | 0.17 | 364 | 69.2 | 63 |
+| Go (go build) | 0.11 | 1512 | 166.5 | 84 |
+| Zig (ReleaseFast) | 14.95 | 617 | 86.1 | 34 |
+| V (-prod) | 0.20 | 939 | 181.1 | 59 |
+| deox (C backend) | 0.29 | 106 | 116.3 | 74 |
+| deox (LLVM backend) | 0.31 | 106 | 125.1 | 74 |
+
+outputs agree: `34962334951.7 181 2147482401 431054001`
+
 ## 2026-12-07, dispatch: where the time goes, and a merge without a branch
 
 #1038 asks why Rust takes half of deox's time in `dispatch` (68.2 ms
@@ -354,6 +416,11 @@ source changed.
 deox's two `tasks` figures are not the window's: they were taken two
 hours later, with the runtime of #1049, and the window's were 2299.3
 and 702.8 ms. See `tasks` below.
+
+`strings` and `dispatch` were measured again later that night, after
+#1066 and #1067: 123.4 and 133.9 ms, and 116.3 and 125.1 ms. This
+table keeps the window's; "strings and dispatch measured again",
+above, has the others.
 
 ### Reading it
 
