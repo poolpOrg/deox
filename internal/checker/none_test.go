@@ -23,6 +23,9 @@ var hostedStd = []string{
 	"tensor/device",
 	// Its tapes take their identities from a sync.AtomicInt.
 	"tensor/grad",
+	// A page's fetch: a request waits in a task scope, until a context or
+	// a stop channel (docs/web-client.md).
+	"web",
 }
 
 // TestStdSortsForNone checks every standard package for none/amd64,
@@ -36,7 +39,7 @@ func TestStdSortsForNone(t *testing.T) {
 	wasiStd := []string{}
 	for _, p := range hostedStd {
 		switch p {
-		case "context", "flag", "log", "os", "crypto/rand", "sync", "task", "tensor/checkpoint", "tensor/grad":
+		case "context", "flag", "log", "os", "crypto/rand", "sync", "task", "tensor/checkpoint", "tensor/grad", "web":
 		default:
 			wasiStd = append(wasiStd, p)
 		}

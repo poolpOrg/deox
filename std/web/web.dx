@@ -18,6 +18,8 @@
 // anything else, a request is an error that says there is no page;
 // std/net/http and std/net/https are the clients there.
 
+@build(os != "none")
+
 import "context"
 import "io"
 import "strings"
