@@ -745,6 +745,22 @@ there is one.
    in one pass over `Simd` lanes, without a call per bin. With 57% of
    the time sped up 3 times, the DCT-II gains about 1.6 times: 2.4 to
    about 1.5 times SciPy, and the DST-II with it. Medium.
+
+   *Done*, for the DCT-II of an even n, the DST-II with it, and
+   without `Simd`, which the gain did not need. The pass after the
+   transform reads bins k and h − k once each and computes twice bin k's
+   turn as sh[k]·(a + b) + post[k]·(a − b), the plan folding Makhoul's
+   turn, the separating twiddle and the rotation into post; the pass
+   before reads x[2m] and x[2n − 1 − 2m] directly, with no division by
+   index (std/fft/dct.dx, `ii`). Measured with one process, at a load
+   average of 27, alternately: the DCT-II of 4096 from 60.6 µs to
+   34.8 µs (1.74 times), the DST-II of 4096 from 69.2 µs to 42.0 µs
+   (1.65 times), the DCT-II of 2^20 from 23.3 ms to 16.5 ms (1.41
+   times). Against SciPy's 2026-12-06 figures that is about 1.4 times
+   for the DCT-II of 4096, where it was 2.4. Every accuracy test
+   passes with the worst c it had; the hash of the cosine transforms'
+   bits is pinned anew. The DCT-III, an odd n and the DCT-I keep the
+   path they had.
 3. **Dedicated radix-7 and radix-11 butterflies**, scalar and vector,
    as pocketfft has. With the generic butterfly's 55% of an odd
    DCT-IV made about twice as fast, it gains 1.4 times more: about 2.8
