@@ -5731,10 +5731,16 @@ theirs. Asking for the default of any other type is an error that
 names the element without one. A default is a valid value of its type
 in every respect: dropping it, copying it and matching on it behave as
 for any other value.</p>
-<p>Implementation status: not yet. The default is emitted as zeroed
-memory, which is right for the scalars and wrong elsewhere: a zeroed
-<code>Option</code> reads as <code>Some(0)</code>, since <code>Some</code> is variant 0, and a zeroed
-string inside a struct, a tuple or an array is not a valid string.</p>
+<p>Implementation status: in, in both backends. A default is zero bits
+where zero bits are it, which a <code>memset</code> writes: the numbers, <code>bool</code>,
+<code>rune</code>, a collection, a raw pointer, and an <code>Option</code> whose <code>None</code> is a
+null pointer (of a <code>ref</code>, a <code>weak</code>, a channel or an arena pointer).
+Where they are not, a string and an <code>Option</code> with a tag (whose <code>None</code>
+is not variant 0), the default is written member by member, at any
+depth of fields, tuple members and array elements, an array's in a
+loop; the LLVM backend calls one function per such type that the C
+backend writes. An array literal with fewer elements than its length
+is the default first, its elements written over it.</p>
 <h3 id="113-declarations-and-definite-assignment"><a href="#113-declarations-and-definite-assignment">11.3 Declarations and definite assignment</a></h3>
 <p><code>let name = e</code> and <code>let name: T = e</code> bind a value that is never
 assigned again. A <code>let</code> has a value, always.</p>
