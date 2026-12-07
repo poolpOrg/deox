@@ -13,6 +13,71 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-07, strings: where the time goes, and a faster search
+
+#1038 asks why Rust takes a third of deox's time in `strings` (83.9 ms
+against 235.8 in the quiet run below). Profiled with `perf` on the AMD
+Ryzen AI Max+ 395 of the entries around this one, under a load average
+of 20 to 25: so instructions and cycles in user mode are what is given,
+five runs each (the instruction counts do not move, the cycles by a few
+percent), and times only as what one run beside another read.
+
+The program builds a text of 2,000,000 numbers and commas, splits it,
+joins it, upper-cases it, and searches it 100 times. Each part timed,
+in ms, three runs under that load:
+
+| part | deox, C backend | Rust |
+|---|---:|---:|
+| build, `buf.push(f"{i},")` | 23 to 28 | 35 to 44 |
+| `strings.split` | 36 to 39 | 18 to 25 |
+| `strings.join` | 12 to 13 | 7 to 11 |
+| `strings.to_upper` | 3 to 4 | 3 to 5 |
+| 100 `strings.contains` | 247 to 251 | 55 to 71 |
+
+The time was in the search: 100 needles such as `;1999999;`, each near
+the end of 15.9 MB. `strings.index` tests sixteen positions at once
+for two bytes of the needle, chosen as its two rarest by a fixed table
+of how common each byte is in text, and compares the needle in full
+where both match. Three things cost:
+
+- The table ranks `;` as rare, so the two bytes were the needle's two
+  semicolons, eight apart. In a text of fields every seven-digit field
+  has them there: more than one position in sixteen was compared in
+  full. The second byte is now the rarest one that is not the first
+  again, when the needle has another.
+- Each full compare was a call to `memcmp`. A candidate's first two,
+  four or eight bytes are now compared in place, and `memcmp` is
+  called for the rest only when they match.
+- gcc kept half of the loop's values on the stack, between the call
+  and the table Horspool's loop needs for the haystack's end. The
+  vector loop is now a function of its own for each width of that
+  first compare, not inlined, and stops while every position of a
+  block still has the needle's length after it, so no position is
+  tested for that.
+
+The whole program, before and after, five runs each:
+
+| build | instructions | cycles | wall, under load |
+|---|---:|---:|---:|
+| deox, C backend, before | 6,616 M | 1,185 to 1,383 M | 311 to 348 ms |
+| deox, C backend, after | 2,691 M | 560 to 572 M | 141 to 156 ms |
+| deox, LLVM backend, before | 7,145 M | 1,245 to 1,286 M | 292 to 566 ms |
+| deox, LLVM backend, after | 2,997 M | 632 to 673 M (one run 1,029 M) | 237 to 298 ms |
+| Rust | 2,398 M | 449 to 554 M | 139 to 181 ms |
+| C | 4,620 M | 1,224 to 1,310 M | 317 to 502 ms |
+| Go | 2,807 to 2,827 M | 1,317 to 1,390 M | 301 to 375 ms |
+
+The 100 searches went from about 250 ms to 80 to 88 ms on the C
+backend under that load (123 to 160 under LLVM), where Rust's took 55
+to 71. The figures of the quiet run are not taken again here: the
+table of 2026-12-07 below keeps what it measured, before this change.
+
+What is left against Rust, in the table of parts: `split` takes about
+twice Rust's time and `join` half as much again. `split` with a
+one-byte separator calls `memchr` once a field, eight bytes apart
+here, where Rust's scan is inlined; that is the next step, not taken
+here. deox builds the text faster than Rust does.
+
 ## 2026-12-07, sieve and hashmap: where the time goes
 
 #1038 asks why deox is behind C in `sieve` (10 to 20%) and in `hashmap`
