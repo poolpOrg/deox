@@ -24,8 +24,8 @@ fn dedup[T](xs: []T) -> List[T] {
     let mut out = [T][]
     for x in xs {
         if !seen.contains(x) {
-            seen.insert(x.copy())
-            out.push(x.copy())
+            seen.insert(x)
+            out.push(x)
         }
     }
     return out
@@ -33,7 +33,7 @@ fn dedup[T](xs: []T) -> List[T] {
 
 fn keys[T](xs: []T) -> Set[T] {
     let mut s = [T]{}
-    for x in xs { s.insert(x.copy()) }
+    for x in xs { s.insert(x) }
     return s
 }
 
@@ -48,9 +48,9 @@ fn total[T](xs: []T) -> T {
 }
 
 fn largest[T](xs: []T) -> T {
-    let mut m = xs[0].copy()
+    let mut m = xs[0]
     for x in xs {
-        if x > m { m = x.copy() }
+        if x > m { m = x }
     }
     return m
 }
