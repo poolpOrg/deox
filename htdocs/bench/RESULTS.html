@@ -44,6 +44,75 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-12-07-strings-and-dispatch-measured-again"><a href="#2026-12-07-strings-and-dispatch-measured-again">2026-12-07, strings and dispatch measured again</a></h2>
+<p>After the faster search (#1066) and the merge without a branch (#1067),
+the two sections below, with main's compiler at f1cad33c:
+<code>python3 bench/suite.py --only strings,dispatch --runs 5</code> over
+binaries a first run had just built and checked, every language built
+again, on the AMD Ryzen AI MAX+ 395 with the toolchains of the whole
+run of this date. No window this time: the 1-minute load average was
+4.46 when the five runs began and 4.78 when they ended, 04:43 local
+time, so a figure here can be a few percent above what a quiet machine
+would read. The other languages read within 4% of the window's, but
+for Go's <code>dispatch</code> (166.5 against 156.9) and V's (181.1 against
+169.6).</p>
+<table>
+<thead>
+<tr><th>benchmark</th><th style="text-align:right">C</th><th style="text-align:right">Rust</th><th style="text-align:right">Go</th><th style="text-align:right">Zig</th><th style="text-align:right">V</th><th style="text-align:right">deox C backend</th><th style="text-align:right">deox LLVM backend</th><th style="text-align:right">C backend / C</th><th style="text-align:right">LLVM backend / C</th><th style="text-align:right">LLVM / C backend</th></tr>
+</thead>
+<tbody>
+<tr><td>strings</td><td style="text-align:right">242.7</td><td style="text-align:right">84.3</td><td style="text-align:right">229.5</td><td style="text-align:right">535.8</td><td style="text-align:right">1133.7</td><td style="text-align:right">123.4</td><td style="text-align:right">133.9</td><td style="text-align:right">0.51×</td><td style="text-align:right">0.55×</td><td style="text-align:right">1.09×</td></tr>
+<tr><td>dispatch</td><td style="text-align:right">142.4</td><td style="text-align:right">69.2</td><td style="text-align:right">166.5</td><td style="text-align:right">86.1</td><td style="text-align:right">181.1</td><td style="text-align:right">116.3</td><td style="text-align:right">125.1</td><td style="text-align:right">0.82×</td><td style="text-align:right">0.88×</td><td style="text-align:right">1.08×</td></tr>
+<tr><td>strings, in the window</td><td style="text-align:right">237.2</td><td style="text-align:right">83.9</td><td style="text-align:right">224.7</td><td style="text-align:right">524.4</td><td style="text-align:right">1119.9</td><td style="text-align:right">235.8</td><td style="text-align:right">246.2</td><td style="text-align:right">0.99×</td><td style="text-align:right">1.04×</td><td style="text-align:right">1.04×</td></tr>
+<tr><td>dispatch, in the window</td><td style="text-align:right">145.0</td><td style="text-align:right">68.2</td><td style="text-align:right">156.9</td><td style="text-align:right">83.2</td><td style="text-align:right">169.6</td><td style="text-align:right">141.2</td><td style="text-align:right">134.2</td><td style="text-align:right">0.97×</td><td style="text-align:right">0.93×</td><td style="text-align:right">0.95×</td></tr>
+</tbody>
+</table>
+<ul>
+<li><strong>strings</strong>: deox takes half the time it took, 123.4 ms (C backend)
+and 133.9 ms (LLVM), and half of C's and Go's. Rust is still ahead,
+84.3 ms: two thirds of deox's time, where it was a third. What is
+left is <code>split</code>, about twice Rust's time (a <code>memchr</code> call a field),
+and <code>join</code>.</li>
+<li><strong>dispatch</strong>: 116.3 ms and 125.1 ms, where it took 141.2 and 134.2;
+ahead of C (142.4) and Go. Rust takes 69.2 ms, 0.6 of deox's time,
+and Zig 86.1, 0.74. What is left is the sort, which is another
+algorithm in Rust and twice as fast, the boxes made and freed, and
+under LLVM the interface call. The LLVM backend's figure moved
+though #1067 changed nothing for it: 134.2 in the window, 125.1
+here; the two runs are not on the same footing to say why.</li>
+</ul>
+<h3 id="strings-measured-again"><a href="#strings-measured-again">strings, measured again</a></h3>
+<table>
+<thead>
+<tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
+</thead>
+<tbody>
+<tr><td>C (cc -O2)</td><td style="text-align:right">0.10</td><td style="text-align:right">14</td><td style="text-align:right">242.7</td><td style="text-align:right">137</td></tr>
+<tr><td>Rust (rustc -O)</td><td style="text-align:right">0.35</td><td style="text-align:right">348</td><td style="text-align:right">84.3</td><td style="text-align:right">77</td></tr>
+<tr><td>Go (go build)</td><td style="text-align:right">2.30</td><td style="text-align:right">1514</td><td style="text-align:right">229.5</td><td style="text-align:right">90</td></tr>
+<tr><td>Zig (ReleaseFast)</td><td style="text-align:right">14.50</td><td style="text-align:right">583</td><td style="text-align:right">535.8</td><td style="text-align:right">75</td></tr>
+<tr><td>V (-prod)</td><td style="text-align:right">0.24</td><td style="text-align:right">939</td><td style="text-align:right">1133.7</td><td style="text-align:right">167</td></tr>
+<tr><td>deox (C backend)</td><td style="text-align:right">0.29</td><td style="text-align:right">119</td><td style="text-align:right">123.4</td><td style="text-align:right">92</td></tr>
+<tr><td>deox (LLVM backend)</td><td style="text-align:right">0.36</td><td style="text-align:right">115</td><td style="text-align:right">133.9</td><td style="text-align:right">92</td></tr>
+</tbody>
+</table>
+<p>outputs agree: <code>14888890 2000001 12888890 14888890 14888890 100</code></p>
+<h3 id="dispatch-measured-again"><a href="#dispatch-measured-again">dispatch, measured again</a></h3>
+<table>
+<thead>
+<tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
+</thead>
+<tbody>
+<tr><td>C (cc -O2)</td><td style="text-align:right">0.05</td><td style="text-align:right">14</td><td style="text-align:right">142.4</td><td style="text-align:right">54</td></tr>
+<tr><td>Rust (rustc -O)</td><td style="text-align:right">0.17</td><td style="text-align:right">364</td><td style="text-align:right">69.2</td><td style="text-align:right">63</td></tr>
+<tr><td>Go (go build)</td><td style="text-align:right">0.11</td><td style="text-align:right">1512</td><td style="text-align:right">166.5</td><td style="text-align:right">84</td></tr>
+<tr><td>Zig (ReleaseFast)</td><td style="text-align:right">14.95</td><td style="text-align:right">617</td><td style="text-align:right">86.1</td><td style="text-align:right">34</td></tr>
+<tr><td>V (-prod)</td><td style="text-align:right">0.20</td><td style="text-align:right">939</td><td style="text-align:right">181.1</td><td style="text-align:right">59</td></tr>
+<tr><td>deox (C backend)</td><td style="text-align:right">0.29</td><td style="text-align:right">106</td><td style="text-align:right">116.3</td><td style="text-align:right">74</td></tr>
+<tr><td>deox (LLVM backend)</td><td style="text-align:right">0.31</td><td style="text-align:right">106</td><td style="text-align:right">125.1</td><td style="text-align:right">74</td></tr>
+</tbody>
+</table>
+<p>outputs agree: <code>34962334951.7 181 2147482401 431054001</code></p>
 <h2 id="2026-12-07-tasks-where-a-storms-end-goes"><a href="#2026-12-07-tasks-where-a-storms-end-goes">2026-12-07, tasks: where a storm's end goes</a></h2>
 <p>#1038's last line of numbers: after #1049, a group's 100,000 tasks take
 about 250 ms to end once <code>main</code> has their values, and the process uses
@@ -473,6 +542,10 @@ source changed.</p>
 <p>deox's two <code>tasks</code> figures are not the window's: they were taken two
 hours later, with the runtime of #1049, and the window's were 2299.3
 and 702.8 ms. See <code>tasks</code> below.</p>
+<p><code>strings</code> and <code>dispatch</code> were measured again later that night, after
+#1066 and #1067: 123.4 and 133.9 ms, and 116.3 and 125.1 ms. This
+table keeps the window's; "strings and dispatch measured again",
+above, has the others.</p>
 <h3 id="reading-it"><a href="#reading-it">Reading it</a></h3>
 <p>Where deox wins:</p>
 <ul>
