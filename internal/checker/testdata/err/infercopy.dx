@@ -24,7 +24,11 @@ fn four[T](x: T) -> List[T] {
     return [p.0, p.1]
 }
 
-pub fn stated[T](x: T) -> (T, T) => (x, x)  // ERROR "x was moved at line 27 and cannot be used again; T is not known to be copyable (bound it [T: copyable] to copy it)"
+// A copy that is written says nothing the use does not: the bound is
+// read from the use, and the call is refused as on any value.
+fn written[T](x: T) -> (T, T) => (x.copy(), x)  // ERROR "a T is a value, which is copied where it is taken: drop .copy()"
+
+pub fn stated[T](x: T) -> (T, T) => (x, x)  // ERROR "x was moved at line 31 and cannot be used again; T is not known to be copyable (bound it [T: copyable] to copy it)"
 
 fn main() {
     let a = dup(Conn{ fd: 1 })  // ERROR "dup asks T: copyable at infercopy.dx:16, and Conn does not satisfy copyable"

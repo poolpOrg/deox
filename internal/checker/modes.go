@@ -76,6 +76,8 @@ type modeState struct {
 	// whole or taken apart by a pattern, that parameter: what keeps
 	// the local keeps the parameter.
 	from map[*types.Var]*types.Var
+	// drops are the moves that are a drop(x) (dropcall.go).
+	drops map[moveAt]bool
 	// into is where a variable moved into a call, by the place of the
 	// move: the function called and the parameter that took it.
 	into map[moveAt]movedInto
@@ -124,6 +126,10 @@ func (c *Checker) noteInto(v *types.Var, pos token.Pos, fn *types.Func, name str
 // call lends the value instead.
 func (c *Checker) movedText(v *types.Var, pos token.Pos) (moved, advice string) {
 	advice = c.secondUse(v, fmt.Sprintf("at line %d", pos.Line))
+	if c.modes.drops[moveAt{v, pos}] {
+		// drop(x): said as what it is, with what can be done about it.
+		return fmt.Sprintf("dropped at line %d", pos.Line), fmt.Sprintf("drop(%s) ends %s there: use it before, or take the drop out and %s lives to the end of its scope", v.Name(), v.Name(), v.Name())
+	}
 	in, ok := c.modes.into[moveAt{v, pos}]
 	if !ok || in.fn == nil || in.fn.Sig == nil {
 		return fmt.Sprintf("moved at line %d", pos.Line), advice

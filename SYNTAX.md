@@ -334,7 +334,9 @@ conn.close()                              // error: conn was moved into serve (l
 A value passed to a function that keeps it is copied, and the caller
 keeps its own (SPEC §2.2). A resource, a type with a `drop` or one that
 holds one, moves when the function keeps it, which the compiler infers
-from the body; `deox explain` and the editor show it. There is no
+from the body; `deox explain` and the editor show it. A body that
+only reads a resource and means to take it says `drop(x)`, which ends
+x there. There is no
 `.copy()` and no `own` on a parameter. A function type, an interface
 method and a `fn` bound have no body, so they say `own` for a resource
 they keep: `fn(own Connection)`.

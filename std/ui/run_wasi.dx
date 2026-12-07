@@ -213,7 +213,7 @@ fn launch[M](cmd: own Cmd[M], ch: chan In[M], bell: js.Value, subs: mut List[fn(
             let b = bell.copy()
             discard js.promise(fn() -> Result[(), Error] {
                 time.sleep(time.milliseconds(ms))
-                ch <- In.Sent(m: m.copy())
+                ch <- In.Sent(m: m)
                 ring(b)
                 return Ok(())
             })

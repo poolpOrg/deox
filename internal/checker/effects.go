@@ -665,6 +665,18 @@ func (e *effectsPass) call(ef *effectFunc, x *ast.CallExpr) {
 	default:
 		return
 	}
+	if isDrop(ci.Fn) && ci.Sig != nil && len(ci.Sig.Params) == 1 {
+		// drop(x) is the drop of an x, written: it does what ending a
+		// value of that type does, here, and nothing of its own.
+		t := ci.Sig.Params[0].Type
+		if mayFree(t) {
+			ef.release(x.At, fmt.Sprintf("drops a %s, and releasing it may free it", t), "leave it to whoever owns it")
+		}
+		for _, d := range e.dropsOf(t) {
+			e.callee(ef, x.At, d, fmt.Sprintf("drops a %s, which calls %%s", t))
+		}
+		return
+	}
 	if ci.Sig != nil {
 		for i, a := range ci.Args {
 			if a == nil && i < len(ci.Sig.Params) && ci.Sig.Params[i].Default != nil {

@@ -34,7 +34,7 @@ fn first(p: own Point) -> int { return p.x }              // ERROR "p is a Point
 fn close(c: own Conn) -> int { return c.fd }
 
 // A parameter typed by a type parameter keeps its own, and its copy.
-fn hold[T: copyable](x: own T) -> T { return x.copy() }
+fn hold[T: copyable](x: own T) -> T { return x.copy() }  // ERROR "a T is a value, which is copied where it is taken: drop .copy()"
 
 fn main() {
     let s = "text"
