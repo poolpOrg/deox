@@ -246,7 +246,14 @@ a link followed, a button and the back button lead to the same view;
 an update that goes somewhere does not also change the state. The
 address given to <code>f</code> is the path, the query and the fragment. std/dom
 has what is under it: <code>dom.path()</code>, <code>dom.push(url)</code>,
-<code>dom.replace(url)</code> and <code>dom.popstates(cap)</code>. Not there: a table of
+<code>dom.replace(url)</code> and <code>dom.popstates(cap)</code>. <code>ui.link(url, attrs,
+children)</code> is the element for it: an <code>a</code> with <code>url</code> as its <code>href</code>,
+which the page follows by changing its address and not by loading a
+page. It stays a link for whoever reads it otherwise: a click with a
+modifier key held or with another button, and a link that names a
+target, are left to the browser, and <code>ui.html</code> on a server writes a
+link that works before the page's program runs. Its click sends no
+message; <code>on_address</code> hears where it led. Not there: a table of
 routes that turns an address into a value (a <code>match</code> on the address's
 parts does, in the component), and a server that answers every
 address of an application with its one page, which is the server's to

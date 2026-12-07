@@ -150,6 +150,7 @@ can be.</p>
 <li><a href="#strong"><code>pub fn strong[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
 <li><a href="#em"><code>pub fn em[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
 <li><a href="#svg"><code>pub fn svg[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#link"><code>pub fn link[M](url: string, attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
 <li><a href="#input"><code>pub fn input[M](attrs: own List[Attr[M]]) -&gt; Node[M]</code></a></li>
 <li><a href="#img"><code>pub fn img[M](attrs: own List[Attr[M]]) -&gt; Node[M]</code></a></li>
 <li><a href="#br"><code>pub fn br[M]() -&gt; Node[M]</code></a></li>
@@ -370,6 +371,16 @@ attr(&#34;viewBox&#34;, &#34;0 0 10 10&#34;), el(&#34;linearGradient&#34;, ...).
 an element is SVG&#39;s when it is an svg or stands in one, and HTML&#39;s
 again in a foreignObject, a desc or a title, which is how a browser
 reads the HTML that html writes of the same tree.</p>
+<h3 id="link"><a href="#link">fn link</a></h3>
+<pre>pub fn link[M](url: string, attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<p>A link to an address of the same site, which the page follows
+without loading a page: a click makes url the page&#39;s address, as
+push_url does, and what on_address hears is sent, so the component
+shows what the address asks. It is an a element with url as its
+href, so it is a link like any other to a reader who opens it in a
+new tab or copies it, to a page whose script has not run, and to
+html on a server: a click with a modifier key held or with another
+button, and a link given a target, are left to the browser.</p>
 <h3 id="input"><a href="#input">fn input</a></h3>
 <pre>pub fn input[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>An input, which holds nothing.</p>
