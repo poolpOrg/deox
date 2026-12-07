@@ -83,7 +83,7 @@
   "examples/md.dx": {
     "args": "page.md",
     "files": {
-      "page.md": "# A page\n\nA paragraph with `code`, **strong** words and *emphasis*,\nand a [link](https://deox.cc).\n\n- one\n- two\n\n1. first\n2. second\n\n> a quote\n\n```\nfn main() {\n    print(\"hello\")\n}\n```\n\n---\n\nA backslash hides a \\*star\\*.\n"
+      "page.md": "# A page\n\nA paragraph with `code`, **strong** words and *emphasis*,\nand a [link](https://deox.cc).\n\n- one\n- two\n\n1. first\n2. second\n\n> a quote\n\n```\nfn main() {\n    println(\"hello\")\n}\n```\n\n---\n\nA backslash hides a \\*star\\*.\n"
     }
   },
   "examples/pack.dx": { "args": "c notes.txt notes.pack", "use": ["notes.txt"] },
