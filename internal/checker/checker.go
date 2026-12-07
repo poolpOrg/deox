@@ -1048,8 +1048,12 @@ func (c *Checker) declare(scope *types.Scope, name string, obj types.Object, pos
 	}
 }
 
-// importInto loads an import and declares its name in the package.
+// importInto loads an import and declares its name in the package. What
+// it reports is reported at the file that imports, a test file's too.
 func (c *Checker) importInto(p *pkg, f *ast.File, d *ast.ImportDecl) {
+	saved := c.file
+	c.file = f.Name
+	defer func() { c.file = saved }()
 	imp, err := c.loadPackage(d.Path, d.At, p.Path)
 	if err != nil {
 		return
