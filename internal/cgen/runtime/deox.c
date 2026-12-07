@@ -1355,6 +1355,12 @@ static struct {
 	 * a few larger ones. */
 	void **free_stacks;
 	int nfree, cfree;
+	/* Those among them whose pages were given back to the system
+	 * (dx_stacks_trim), taken when no other is left; and whether a
+	 * worker is giving pages back now. */
+	void **cold_stacks;
+	int ncold, ccold;
+	bool trimming;
 	struct {
 		void *stack;
 		dx_size size;
@@ -1778,6 +1784,8 @@ static dx_task *dx_steal_any(dx_proc *p) {
 
 /* Finds the next task for w: its next slot, its ring, the global queue,
  * then other workers' rings and next slots; spins briefly, then parks. */
+static bool dx_stacks_trim(void);
+
 static dx_task *dx_next_task(dx_proc *p) {
 	int spins = 0;
 	/* Fairness, as Go keeps it: tasks that hand work to each other
@@ -1816,6 +1824,10 @@ static dx_task *dx_next_task(dx_proc *p) {
 			sched_yield();
 			continue;
 		}
+		/* Nothing to run: before it sleeps, the worker gives back some
+		 * of what a burst of tasks left in the pool of stacks, and
+		 * looks for work again. */
+		if (dx_stacks_trim()) continue;
 		/* Nothing anywhere. The worker counts itself idle, so that a
 		 * push from here on sends a wake-up, and looks once more for
 		 * what was pushed before and woke nobody. */
@@ -1942,6 +1954,12 @@ static void *dx_stack_alloc(dx_size size) {
 	dx_proc *p = w == NULL ? NULL : w->p;
 	if (p != NULL && p->nstacks > 0) return p->stacks[--p->nstacks];
 	pthread_mutex_lock(&dx_sched.mu);
+	if (dx_sched.nfree == 0 && dx_sched.ncold > 0) {
+		/* One whose pages were given back: they come back as it is used. */
+		void *s = dx_sched.cold_stacks[--dx_sched.ncold];
+		pthread_mutex_unlock(&dx_sched.mu);
+		return s;
+	}
 	if (dx_sched.nfree == 0) {
 		/* A slab is aligned to the stack size, so every stack in it is. */
 		char *m = size > SIZE_MAX / (DX_STACK_SLAB + 1) ? NULL : dx_os_stack_map(size * DX_STACK_SLAB, size);
@@ -1984,12 +2002,55 @@ static void dx_stack_free(void *stack, dx_size size) {
 		dx_sched.free_stacks = realloc(dx_sched.free_stacks, sizeof(void *) * (dx_size)dx_sched.cfree);
 	}
 	dx_sched.free_stacks[dx_sched.nfree++] = stack;
+#ifdef DX_SIM
 	bool crowded = dx_sched.nfree > DX_STACK_POOL_KEEP;
 	pthread_mutex_unlock(&dx_sched.mu);
-	/* The pool holds more than a burst of tasks will need again: give
-	 * this stack's pages back to the OS while keeping the mapping, so
-	 * the peak of a spawn storm does not stay resident. */
+	/* One thread runs everything and is never idle between tasks: the
+	 * pages go back here. */
 	if (crowded) dx_os_stack_release(stack, size);
+#else
+	/* Its pages stay for now, however many the pool holds: a worker
+	 * with nothing to do gives them back (dx_stacks_trim). */
+	pthread_mutex_unlock(&dx_sched.mu);
+#endif
+}
+
+/* How many stacks a worker gives back before it looks for work again. */
+#define DX_STACK_TRIM 64
+
+/* Gives the pages of some of the pool's stacks back to the system,
+ * keeping their mappings, when the pool holds more than a burst of
+ * tasks will need again, so that the peak of a spawn storm does not
+ * stay resident. A worker calls it when it has found nothing to run,
+ * and one worker at a time: giving a stack's pages back is a system
+ * call that interrupts every processor running the program, and done
+ * as each task of a storm ended (100,000 tasks ending at once, 32
+ * workers) it was a third of the time they took to end and half the
+ * processor time in the kernel (bench/RESULTS.md, 2026-12-07). Reports
+ * whether it gave any back: the caller then looks for work before it
+ * calls again or sleeps. */
+static bool dx_stacks_trim(void) {
+	void *took[DX_STACK_TRIM];
+	int n = 0;
+	pthread_mutex_lock(&dx_sched.mu);
+	if (!dx_sched.trimming) {
+		while (n < DX_STACK_TRIM && dx_sched.nfree > DX_STACK_POOL_KEEP) took[n++] = dx_sched.free_stacks[--dx_sched.nfree];
+		if (n > 0) dx_sched.trimming = true;
+	}
+	pthread_mutex_unlock(&dx_sched.mu);
+	if (n == 0) return false;
+	/* Out of the pool while their pages go: nobody is handed one. */
+	for (int i = 0; i < n; i++) dx_os_stack_release(took[i], dx_sched.stack_size);
+	pthread_mutex_lock(&dx_sched.mu);
+	if (dx_sched.ncold + n > dx_sched.ccold) {
+		dx_sched.ccold = dx_sched.ccold ? dx_sched.ccold * 2 : 64;
+		while (dx_sched.ccold < dx_sched.ncold + n) dx_sched.ccold *= 2;
+		dx_sched.cold_stacks = realloc(dx_sched.cold_stacks, sizeof(void *) * (dx_size)dx_sched.ccold);
+	}
+	for (int i = 0; i < n; i++) dx_sched.cold_stacks[dx_sched.ncold++] = took[i];
+	dx_sched.trimming = false;
+	pthread_mutex_unlock(&dx_sched.mu);
+	return true;
 }
 
 /* The first thing a new task runs. The worker it is on may change every
