@@ -195,13 +195,21 @@ and <code>ffi</code>) are never charged to a caller as <code>ffi</code> or <code
 <li>the methods of a type it converts to an interface, those the
 interface has;</li>
 <li>the methods a bound requires of a type argument it chooses, at a
-call or an instantiation of a generic;</li>
+call or an instantiation of a generic: an interface's methods and
+statics, those a marker reaches (<code>equals</code>, <code>compare</code>, <code>hash</code>,
+<code>format</code>, the arithmetic operators), and for <code>fields[...]</code> or
+<code>variants[...]</code> those its alternatives reach of each field's type;
+and at a call, the type argument's drop, since a generic may make a
+value from the type alone, a decoder, and let it go;</li>
 <li>the closures written in its body, which are its code;</li>
 <li>its own <code>unsafe</code> blocks, <code>extern "c"</code> declarations, header imports
 and <code>link</code> lines, for <code>unsafe</code> and <code>ffi</code>.</li>
 </ul>
 <p>A call through an interface, a function value or a bound names
-nothing: the code that runs was named by whoever made the value.</p>
+nothing: the code that runs was named by whoever made the value. The
+drop of a value is charged where the value is made, as its methods
+are where it is boxed: a library that lets go of an interface value,
+a closure or a <code>T</code> it was given uses nothing for it.</p>
 <p>Package-level initialisers and default arguments are code of the
 package that declares them: a default is evaluated at each call but
 written in the callee's scope (SYNTAX.md §5b), and charged there.</p>

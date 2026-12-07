@@ -600,7 +600,9 @@ from <code>deox web</code> even without tasks, whether or not the browser
 has JSPI:
 docs/web-event-loop.md.) A module imports
 <code>deox_web</code> only when its program fetches, so the others still run
-under wasmtime. <code>deox web PATH</code> writes <code>app.wasm</code>, the host and an
+under wasmtime. (Since #1116 a fetch is std/web's <code>extern "js"</code>
+module, imported only by a program that fetches, and <code>deox_web</code> is
+gone.) <code>deox web PATH</code> writes <code>app.wasm</code>, the host and an
 <code>index.html</code> that runs the program with <code>?arg=</code> for arguments.
 <code>TestWeb</code> runs <code>diff</code>'s selftest under node, where it prints what it
 prints under wasmtime, and a program that sleeps in tasks, reads and

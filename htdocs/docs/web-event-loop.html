@@ -258,6 +258,13 @@ linked with the scheduler and Asyncify, and is entered through
 the Errors section says. <code>TestWeb/page</code> now runs with and without
 JSPI, and <code>TestWeb/parks</code> runs two tasks whose fetches the server
 answers only once both are in, both ways.</p>
+<p><em>Since #1116</em> the fetch is no longer an import of its own: std/web
+calls the page's <code>fetch</code> through <code>extern "js"</code> and waits on its
+promise as std/js waits on any (docs/web-client.md), numbered and
+settled through <code>dx_web_settle</code> as above. <code>deox_web.fetch</code>,
+<code>deox_web.take</code> and the runtime's <code>dx_rt_web_fetch</code> are gone, and a
+program that fetches fails the plain link because the host built
+without the scheduler does not define std/js's wait.</p>
 </li>
 <li>
 <p><strong>Programs that wait and have no tasks.</strong> <code>deox web</code> links the

@@ -48,7 +48,9 @@ writes it beside a host, runtime/deox_host.js, that gives the module
 WASI over what a page has: memory files, the clocks, randomness, the
 standard streams. One thing of the page's own is there: <code>std/web</code>'s
 fetch, an import (<code>deox_web.fetch</code>) the runtime declares with clang's
-<code>import_module</code> and <code>import_name</code> and the host fills. That is the whole
+<code>import_module</code> and <code>import_name</code> and the host fills. (Since #1116
+std/web fetches through <code>extern "js"</code> itself, and that import is gone:
+docs/web-client.md.) That is the whole
 of what a program reaches of the browser. It cannot touch the
 document, listen to a click, draw on a canvas, read <code>localStorage</code>, or
 call a library the page already loaded; and nothing in the page can

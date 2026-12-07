@@ -135,10 +135,10 @@ for wasi), or both packages implement one interface.</li>
 <ol>
 <li><strong>Where the shared types live</strong> (step 2): a package of HTTP's
 messages both clients import, or an interface each implements.</li>
-<li><strong>The old fetch path.</strong> <code>deox_web.fetch</code>, the runtime's
-<code>dx_rt_web_fetch</code> and the host's <code>web.fetch</code> have no caller left:
-std/web no longer uses its builtin. They can go, with the sections
-of docs/web-event-loop.md that describe them.</li>
+<li><strong>The old fetch path.</strong> <em>Settled:</em> <code>deox_web.fetch</code> and
+<code>deox_web.take</code>, the runtime's <code>dx_rt_web_fetch</code>, the host's
+<code>web.fetch</code> and the compiler's builtin for the old <code>web.request</code>
+are removed, and docs/web-event-loop.md and docs/js.md say so.</li>
 </ol>
 </main>
 </div>
