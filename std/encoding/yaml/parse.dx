@@ -15,6 +15,10 @@ struct Parser {
     toks: List[Tok]
     pos: int
     anchors: List[Anchor]
+    // Each anchor's name and the index of its latest definition, so
+    // that an alias is found at once and not by a walk back over every
+    // anchor before it, which made a document of n aliases cost n².
+    by_name: Map[string, int]
     // The nodes made so far, aliases' copies included, against budget.
     nodes: int
     budget: int
@@ -100,19 +104,7 @@ fn (p: mut Parser) made(n: int) -> ()! {
     return Ok
 }
 
-fn (p: Parser) find_anchor(name: string) -> int? {
-    let mut i = p.anchors.len()
-    while i > 0 {
-        i -= 1
-        match p.anchors.get(i) {
-            Some(a) => {
-                if a.name == name { return Some(i) }
-            }
-            None    => { }
-        }
-    }
-    return None
-}
+fn (p: Parser) find_anchor(name: string) -> int? => p.by_name.get(name)
 
 // ---------------------------------------------------------------------
 // Scalars by the core schema
@@ -303,6 +295,7 @@ fn (p: mut Parser) node_text(block: bool, indentless: bool, depth: int) -> (Valu
     }
     p.made(1)?
     if let Some(a) = anchor {
+        p.by_name.insert(a.text, p.anchors.len())
         p.anchors.push(Anchor{ name: a.text, value: v, text: text, nodes: count(v) })
     }
     return Ok((v, text))
@@ -525,6 +518,7 @@ fn (p: mut Parser) documents() -> List[Value]! {
         }
         docs.push(v)
         p.anchors = [Anchor][]
+        p.by_name = [string, int]{}
         ended = false
         if p.is(t_doc_end) {
             p.next()
@@ -558,7 +552,7 @@ pub fn parse_all(s: string) -> List[Value]! {
         if (b < 0x20 && b != '\t' && b != '\n' && b != '\r') || b == 0x7F { return Err(syntax(s, i, "a control character; write it as an escape in a double-quoted scalar")) }
     }
     let toks = scan(s)?
-    let mut p = Parser{ s: s, toks: toks, pos: 0, anchors: [Anchor][], nodes: 0, budget: s.len() + 1024 }
+    let mut p = Parser{ s: s, toks: toks, pos: 0, anchors: [Anchor][], by_name: [string, int]{}, nodes: 0, budget: s.len() + 1024 }
     return p.documents()
 }
 

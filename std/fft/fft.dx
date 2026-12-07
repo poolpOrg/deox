@@ -112,11 +112,24 @@ fn root_t[T: floating](a: u64, d: u64) -> complex.Complex[T] {
 
 // ---- Factoring and costs ----
 
-// The radices of n, in the order the passes take them: 4s, a 2, 3s, 5s,
-// then the other primes in increasing order.
+// The longest transform that takes radix-8 passes. A radix-8 pass
+// does the work of one and a half radix-4 passes, reading and writing
+// the buffer once, and is faster up to here; past it, the 16 streams
+// it reads and the 16 it writes, a power of two apart, contend for the
+// same cache sets, and a transform of 2^18 took 1.7 times as long as
+// with radix 4 (docs/fft.md, step 5).
+let radix8_max: int = 4096
+
+// The radices of n, in the order the passes take them: 8s up to
+// radix8_max and otherwise 4s, then a 4 or a 2, 3s, 5s, then the other
+// primes in increasing order.
 fn radices(n: int) -> List[int] {
     let mut out = [int][]
     let mut m = n
+    while n <= radix8_max && m % 8 == 0 {
+        out.push(8)
+        m /= 8
+    }
     while m % 4 == 0 {
         out.push(4)
         m /= 4
@@ -143,7 +156,7 @@ fn radices(n: int) -> List[int] {
 fn cost(n: int) -> float {
     let mut sum = 0.0
     for r in radices(n) {
-        sum += if r <= 5 { r as float } else { 1.1 * r as float }
+        sum += if r <= 5 || r == 8 { r as float } else { 1.1 * r as float }
     }
     return sum * n as float
 }

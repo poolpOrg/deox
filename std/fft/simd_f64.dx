@@ -22,6 +22,8 @@ fn pass_f64(n: int, twr: []f64, twi: []f64, w: mut []f64, g: Pass, r: int, l: in
                 vbf2_f64(&w, g, p, q, twr[p * step], twi[p * step])
             } else if r == 4 {
                 vbf4_f64(&w, g, p, q, twr[p * step], twi[p * step], twr[2 * p * step], twi[2 * p * step], twr[3 * p * step], twi[3 * p * step])
+            } else if r == 8 {
+                vbf8_f64(twr, twi, &w, g, p, q, step, twr[n / 8])
             } else if r == 3 {
                 vbf3_f64(&w, g, p, q, twr[n / 3], twi[n / 3], twr[p * step], twi[p * step], twr[2 * p * step], twi[2 * p * step])
             } else if r == 5 {
@@ -114,6 +116,133 @@ fn vbf4_f64(w: mut []f64, g: Pass, p: int, q: int, w1r: f64, w1i: f64, w2r: f64,
         (y2r * v2i + y2i * v2r).store(&w, g.im + o + 2 * s)
         (y3r * v3r - y3i * v3i).store(&w, o + 3 * s)
         (y3r * v3i + y3i * v3r).store(&w, g.im + o + 3 * s)
+    }
+}
+
+// Radix 8, as bf8.
+fn vbf8_f64(twr: []f64, twi: []f64, w: mut []f64, g: Pass, p: int, q: int, step: int, k: f64) {
+    let h = Simd[f64, 4].splat(k)
+    let s = g.s
+    let sm = s * g.m
+    let i0 = g.xo + q + s * p
+    let a0r = Simd[f64, 4].load(w, i0)
+    let a0i = Simd[f64, 4].load(w, g.im + i0)
+    let a1r = Simd[f64, 4].load(w, i0 + sm)
+    let a1i = Simd[f64, 4].load(w, g.im + i0 + sm)
+    let a2r = Simd[f64, 4].load(w, i0 + 2 * sm)
+    let a2i = Simd[f64, 4].load(w, g.im + i0 + 2 * sm)
+    let a3r = Simd[f64, 4].load(w, i0 + 3 * sm)
+    let a3i = Simd[f64, 4].load(w, g.im + i0 + 3 * sm)
+    let a4r = Simd[f64, 4].load(w, i0 + 4 * sm)
+    let a4i = Simd[f64, 4].load(w, g.im + i0 + 4 * sm)
+    let a5r = Simd[f64, 4].load(w, i0 + 5 * sm)
+    let a5i = Simd[f64, 4].load(w, g.im + i0 + 5 * sm)
+    let a6r = Simd[f64, 4].load(w, i0 + 6 * sm)
+    let a6i = Simd[f64, 4].load(w, g.im + i0 + 6 * sm)
+    let a7r = Simd[f64, 4].load(w, i0 + 7 * sm)
+    let a7i = Simd[f64, 4].load(w, g.im + i0 + 7 * sm)
+    // The even inputs' radix 4, as bf4's.
+    let et0r = a0r + a4r
+    let et0i = a0i + a4i
+    let et1r = a0r - a4r
+    let et1i = a0i - a4i
+    let et2r = a2r + a6r
+    let et2i = a2i + a6i
+    let et3r = a2i - a6i
+    let et3i = -(a2r - a6r)
+    let e0r = et0r + et2r
+    let e0i = et0i + et2i
+    let e1r = et1r + et3r
+    let e1i = et1i + et3i
+    let e2r = et0r - et2r
+    let e2i = et0i - et2i
+    let e3r = et1r - et3r
+    let e3i = et1i - et3i
+    // The odd inputs'.
+    let ot0r = a1r + a5r
+    let ot0i = a1i + a5i
+    let ot1r = a1r - a5r
+    let ot1i = a1i - a5i
+    let ot2r = a3r + a7r
+    let ot2i = a3i + a7i
+    let ot3r = a3i - a7i
+    let ot3i = -(a3r - a7r)
+    let o0r = ot0r + ot2r
+    let o0i = ot0i + ot2i
+    let o1r = ot1r + ot3r
+    let o1i = ot1i + ot3i
+    let o2r = ot0r - ot2r
+    let o2i = ot0i - ot2i
+    let o3r = ot1r - ot3r
+    let o3i = ot1i - ot3i
+    // The odd ones turned by e^(−2πi·u/8).
+    let r1r = h * (o1r + o1i)
+    let r1i = h * (o1i - o1r)
+    let r2r = o2i
+    let r2i = -o2r
+    let r3r = h * (o3i - o3r)
+    let r3i = -(h * (o3r + o3i))
+    let o = g.yo + q + s * 8 * p
+    (e0r + o0r).store(&w, o)
+    (e0i + o0i).store(&w, g.im + o)
+    let y1r = e1r + r1r
+    let y1i = e1i + r1i
+    let y2r = e2r + r2r
+    let y2i = e2i + r2i
+    let y3r = e3r + r3r
+    let y3i = e3i + r3i
+    let y4r = e0r - o0r
+    let y4i = e0i - o0i
+    let y5r = e1r - r1r
+    let y5i = e1i - r1i
+    let y6r = e2r - r2r
+    let y6i = e2i - r2i
+    let y7r = e3r - r3r
+    let y7i = e3i - r3i
+    if p == 0 {
+        y1r.store(&w, o + 1 * s)
+        y1i.store(&w, g.im + o + 1 * s)
+        y2r.store(&w, o + 2 * s)
+        y2i.store(&w, g.im + o + 2 * s)
+        y3r.store(&w, o + 3 * s)
+        y3i.store(&w, g.im + o + 3 * s)
+        y4r.store(&w, o + 4 * s)
+        y4i.store(&w, g.im + o + 4 * s)
+        y5r.store(&w, o + 5 * s)
+        y5i.store(&w, g.im + o + 5 * s)
+        y6r.store(&w, o + 6 * s)
+        y6i.store(&w, g.im + o + 6 * s)
+        y7r.store(&w, o + 7 * s)
+        y7i.store(&w, g.im + o + 7 * s)
+    } else {
+        let v1r = Simd[f64, 4].splat(twr[p * step])
+        let v1i = Simd[f64, 4].splat(twi[p * step])
+        (y1r * v1r - y1i * v1i).store(&w, o + 1 * s)
+        (y1r * v1i + y1i * v1r).store(&w, g.im + o + 1 * s)
+        let v2r = Simd[f64, 4].splat(twr[2 * p * step])
+        let v2i = Simd[f64, 4].splat(twi[2 * p * step])
+        (y2r * v2r - y2i * v2i).store(&w, o + 2 * s)
+        (y2r * v2i + y2i * v2r).store(&w, g.im + o + 2 * s)
+        let v3r = Simd[f64, 4].splat(twr[3 * p * step])
+        let v3i = Simd[f64, 4].splat(twi[3 * p * step])
+        (y3r * v3r - y3i * v3i).store(&w, o + 3 * s)
+        (y3r * v3i + y3i * v3r).store(&w, g.im + o + 3 * s)
+        let v4r = Simd[f64, 4].splat(twr[4 * p * step])
+        let v4i = Simd[f64, 4].splat(twi[4 * p * step])
+        (y4r * v4r - y4i * v4i).store(&w, o + 4 * s)
+        (y4r * v4i + y4i * v4r).store(&w, g.im + o + 4 * s)
+        let v5r = Simd[f64, 4].splat(twr[5 * p * step])
+        let v5i = Simd[f64, 4].splat(twi[5 * p * step])
+        (y5r * v5r - y5i * v5i).store(&w, o + 5 * s)
+        (y5r * v5i + y5i * v5r).store(&w, g.im + o + 5 * s)
+        let v6r = Simd[f64, 4].splat(twr[6 * p * step])
+        let v6i = Simd[f64, 4].splat(twi[6 * p * step])
+        (y6r * v6r - y6i * v6i).store(&w, o + 6 * s)
+        (y6r * v6i + y6i * v6r).store(&w, g.im + o + 6 * s)
+        let v7r = Simd[f64, 4].splat(twr[7 * p * step])
+        let v7i = Simd[f64, 4].splat(twi[7 * p * step])
+        (y7r * v7r - y7i * v7i).store(&w, o + 7 * s)
+        (y7r * v7i + y7i * v7r).store(&w, g.im + o + 7 * s)
     }
 }
 

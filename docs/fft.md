@@ -160,14 +160,14 @@ for frame in frames {
 
 ## Algorithms
 
-- **Mixed radix Cooley-Tukey, Stockham's form.** n is factored into 4,
-  2, 3 and 5, then the other primes in increasing order. Each pass
-  reads one buffer and writes the other, so no bit-reversal pass is
-  needed and every access is in order. Butterflies of their own for 2,
-  3, 4 and 5, and a generic one, O(p²) per butterfly, for any other
-  prime factor p while it is cheaper than Bluestein. The generic one
-  pairs the inputs j and p − j, as pocketfft's does, and so takes a
-  quarter of the definition's products.
+- **Mixed radix Cooley-Tukey, Stockham's form.** n is factored into 8
+  (up to a length of 4096), 4, 2, 3 and 5, then the other primes in
+  increasing order. Each pass reads one buffer and writes the other, so
+  no bit-reversal pass is needed and every access is in order.
+  Butterflies of their own for 2, 3, 4, 5 and 8, and a generic one,
+  O(p²) per butterfly, for any other prime factor p while it is cheaper
+  than Bluestein. The generic one pairs the inputs j and p − j, as
+  pocketfft's does, and so takes a quarter of the definition's products.
 - **Bluestein** for a length with a prime factor past that bound: the
   transform is a convolution with the chirp `e^(−πi·k²/n)`, computed by
   transforms of the smallest m ≥ 2n − 1 whose factors are 2, 3 and 5
@@ -842,6 +842,29 @@ there is one.
    take four of radix 8. With the radix-4 pass at half the time and a
    third of the passes gone, about 1.2 times on the complex transforms
    of 4096 to 2^20. Medium.
+
+   *Done, up to 4096.* `bf8` is two radix-4 transforms, of the even
+   inputs and the odd ones, joined by e^(−2πi·u/8) with √2/2 from the
+   table; its vector forms are in simd_f64.dx (simd_f32.dx by
+   scripts/fftsimd.py) and in scripts/fftfirst.py's first passes. Not
+   past 4096 (`radix8_max`, std/fft/fft.dx): measured against radix 4,
+   radix 8 gained up to 2048, nothing from 4096 to 2^17, and lost from
+   2^18 on, a transform of 2^18 taking 1.7 times and one of 2^20 twice
+   as long. Its 16 streams read and 16 written, a power of two apart,
+   contend for the same cache sets, which the profile's estimate missed:
+   it took the passes as bound by the bytes they move. Measured at a
+   load average of 3, as the minimum of eight runs taken alternately
+   against main: f64 complex transforms of 512 1.12 times, of 1024
+   1.13 times, of 2048 1.07 times, of 4096 0.99 times; a real transform
+   of 4096 and the DCT-II of 4096 1.07 and 1.08 times; f32 complex
+   transforms of 1024 1.51 times and of 4096 1.44 times; lengths past
+   4096 unchanged. The bits of lengths up to 4096 with a factor of 8
+   change, so the three pinned hashes are pinned anew, the same under
+   both backends; every test against NumPy's and SciPy's vectors passes,
+   the f32 test's worst error going from 1.51 to 1.58 of its bound's
+   unit. The complex power-of-two transforms of 4096 and more stay where
+   step 4 left them: what would bring them toward 1.2 times is a pass
+   that keeps its streams apart in the cache, which is not this step.
 6. **The real transform's separating pass vectorized**, then
    **dedicated real radices** (the open question below). The first,
    with 23 to 34% of the time sped up 3 times, gives 1.2 to 1.3 times;
