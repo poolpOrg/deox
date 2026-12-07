@@ -1,0 +1,146 @@
+// A copy that a change in the same loop forces costs everything the
+// value holds on every turn: deox explain says so, and where it does
+// not happen, says nothing more.
+
+struct Node {
+    kids: List[int]
+    names: Map[string, int]
+}
+
+// Read out, still alive when the node changes: each turn copies it.
+fn grows(nodes: mut List[Node], n: int) -> int {
+    let mut seen = 0
+    for i in 0..n {
+        let x = nodes[0]
+        nodes[0].kids.push(i)
+        seen += x.kids.len()
+    }
+    return seen
+}
+
+// The copy ends in a block before the change: nothing is copied.
+fn scoped(nodes: mut List[Node], n: int) -> int {
+    let mut seen = 0
+    for i in 0..n {
+        {
+            let x = nodes[0]
+            seen += x.kids.len()
+        }
+        nodes[0].kids.push(i)
+    }
+    return seen
+}
+
+// A field read, not the node: nothing is copied.
+fn field(nodes: mut List[Node], n: int) -> int {
+    let mut seen = 0
+    for i in 0..n {
+        seen += nodes[0].kids.len()
+        nodes[0].kids.push(i)
+    }
+    return seen
+}
+
+// The copy in the outer loop's body, the change in the inner one: each
+// turn of the outer loop pays for it.
+fn nested(nodes: mut List[Node], n: int) -> int {
+    let mut seen = 0
+    for i in 0..n {
+        let x = nodes[0]
+        for j in 0..3 {
+            nodes[0].kids.push(i + j)
+        }
+        seen += x.kids.len()
+    }
+    return seen
+}
+
+// Copied in the loop, changed after it: once, not each turn.
+fn after(nodes: mut List[Node], n: int) -> int {
+    let mut seen = 0
+    let mut keep = [Node][]
+    for i in 0..n {
+        let x = nodes[0]
+        seen += x.kids.len()
+        keep.push(x)
+    }
+    nodes[0].kids.push(n)
+    return seen + keep.len()
+}
+
+// A string's buffer is copied the same way.
+fn texts(names: mut List[string], n: int) -> int {
+    let mut seen = 0
+    for i in 0..n {
+        let s = names[0]
+        names[0].push("x")
+        seen += s.len()
+    }
+    return seen
+}
+
+// A loop over a copy of a list it changes, inside another loop.
+fn walks(xs: mut List[int], n: int) -> int {
+    let mut total = 0
+    for round in 0..n {
+        for x in xs {
+            xs.push(x)
+            total += x
+        }
+    }
+    return total
+}
+
+// The first element copied, then taken off the list: the list
+// changes, the element's buffers do not, and nothing is copied whole.
+fn drains(queue: mut List[Node]) -> int {
+    let mut seen = 0
+    while queue.len() > 0 {
+        let first = queue[0]
+        discard queue.remove(0)
+        seen += first.kids.len()
+    }
+    return seen
+}
+
+// The place given a new value: the copy keeps the old one alive, and
+// that is all.
+fn replaces(nodes: mut List[Node], n: int) -> int {
+    let mut seen = 0
+    for i in 0..n {
+        let old = nodes[0]
+        nodes[0] = Node{ kids: [int][], names: [string, int]{} }
+        seen += old.kids.len()
+    }
+    return seen
+}
+
+struct Reader {
+    buf: string
+    done: int
+}
+
+fn (r: mut Reader) take(piece: string) => r.done += piece.len()
+
+// A slice of a buffer, then a change to the object that holds it,
+// which does not write the buffer.
+fn reads(r: mut Reader, n: int) {
+    for i in 0..n {
+        let piece = r.buf[0..1]
+        r.take(piece)
+    }
+}
+
+fn main() {
+    let mut nodes = [Node][]
+    nodes.push(Node{ kids: [int][], names: [string, int]{} })
+    let mut names = [string][]
+    names.push("a")
+    let mut xs = [int][]
+    xs.push(1)
+    println(f"{grows(&nodes, 3)} {scoped(&nodes, 3)} {field(&nodes, 3)} {nested(&nodes, 3)} {after(&nodes, 3)} {texts(&names, 3)} {walks(&xs, 2)}")
+    let mut queue = nodes
+    let mut r = Reader{ buf: "abc", done: 0 }
+    reads(&r, 2)
+    println(f"{drains(&queue)} {replaces(&nodes, 2)} {r.done}")
+}
