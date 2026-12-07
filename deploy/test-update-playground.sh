@@ -10,7 +10,11 @@
 # when it is over its cap and left alone when it is not, that the module
 # cache and what Go keeps beside the entries stay, and that a build is
 # refused, with a warning, on a disk under the margin that cutting the
-# cache back does not free.
+# cache back does not free. Then whole runs, on a checkout of a
+# repository made here: one whose fetch fails on a full disk, which
+# must cut the cache back before the fetch and say why it stopped, and
+# one whose build fails after adding to the cache, which the run's end
+# must cut back all the same.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -44,6 +48,7 @@ run() { # STATE FREE_MB ARGS...: the script, as it would run on that state
 	f=$2
 	shift 2
 	DEOX_BUILD_STATE=$s DEOX_BUILD_USER='' DEOX_TEST_FREE_MB=$f \
+		DEOX_SRC=$s/src DEOX_ROOT=$s/root \
 		DEOX_CACHE_CAP_MB=20 DEOX_CACHE_LOW_MB=10 DEOX_MIN_FREE_MB=1024 DEOX_WARN_FREE_MB=2048 \
 		sh "$here/update-playground.sh" "$@"
 }
@@ -107,6 +112,70 @@ grep -q 'free on the disk' "$tmp/out" && grep -q 'the build cache' "$tmp/out" &&
 grep -q 'a build would be refused' "$tmp/out" || fail "update-playground disk does not say a build would be refused at 300M"
 run "$tmp/room" 5000 disk >"$tmp/out" 2>&1
 ! grep -q 'refused' "$tmp/out" || fail "update-playground disk speaks of a refusal at 5000M"
+
+# A checkout of main as the server has one: src, cloned from a
+# repository of one commit, whose origin a test may take away.
+make_src() {
+	state=$1
+	mkdir -p "$state/root/bin"
+	git init -q --bare -b main "$state/origin.git"
+	git init -q -b main "$state/work"
+	mkdir -p "$state/work/cmd/deox"
+	echo 'package main' >"$state/work/cmd/deox/main.go"
+	git -C "$state/work" add cmd
+	git -C "$state/work" -c user.name=t -c user.email=t@t.invalid commit -q -m one
+	git -C "$state/work" push -q "$state/origin.git" main
+	git clone -q "$state/origin.git" "$state/src"
+}
+
+# 7. A full disk at fetch time: the cache is cut back first, and the
+# run stops on the fetch with a warning that says what is free.
+make_cache "$tmp/fetch" 30
+make_src "$tmp/fetch"
+git -C "$tmp/fetch/src" remote set-url origin "$tmp/fetch/gone.git"
+if run "$tmp/fetch" 300 >"$tmp/out" 2>&1; then
+	fail "a run whose fetch fails ended well"
+fi
+[ "$(entries "$tmp/fetch")" -le 10 ] || fail "the cache was not cut back before the fetch: $(entries "$tmp/fetch") entries"
+grep -q "^<4>update-playground: the fetch of main into $tmp/fetch/src failed, with 300M free on the disk" "$tmp/out" ||
+	fail "the failed fetch is not the warning expected: $(cat "$tmp/out")"
+
+# 8. A build that fails after adding to the cache: the run's end, the
+# trap, cuts the cache back, and the run fails. The go on the PATH here
+# writes 15 entries of 1 MiB, newer than any, and fails.
+make_cache "$tmp/build" 12
+make_src "$tmp/build"
+mkdir -p "$tmp/fakebin"
+cat >"$tmp/fakebin/go" <<EOF2
+#!/bin/sh
+i=0
+while [ "\$i" -lt 15 ]; do
+	head -c 1048576 /dev/zero >"$tmp/build/cache/03/built-\$i-d"
+	i=\$((i + 1))
+done
+echo "go: the build failed" >&2
+exit 1
+EOF2
+chmod +x "$tmp/fakebin/go"
+if PATH=$tmp/fakebin:$PATH run "$tmp/build" 5000 >"$tmp/out" 2>&1; then
+	fail "a run whose build fails ended well"
+fi
+grep -q 'go: the build failed' "$tmp/out" || fail "the fake build did not run: $(cat "$tmp/out")"
+n=$(entries "$tmp/build")
+[ "$n" -le 10 ] || fail "the cache was not cut back after the failed build: $n entries of 27"
+[ -e "$tmp/build/cache/03/built-14-d" ] || fail "the newest entry, the build's, was deleted"
+[ ! -e "$tmp/build/root/REVISION" ] && [ -z "$(ls "$tmp/build/root/bin")" ] ||
+	fail "a failed build installed something or recorded a revision"
+
+# 9. `disk` names the commit of deploy/ setup.sh installed from, or
+# says it was not recorded.
+run "$tmp/build" 5000 disk >"$tmp/out" 2>&1
+grep -q 'installed by deploy/setup.sh from deploy/ at an unrecorded commit' "$tmp/out" ||
+	fail "update-playground disk does not say DEPLOY is missing: $(cat "$tmp/out")"
+echo 6b09f13b47dea39a768b56c72f79b5da5b9de827 >"$tmp/build/root/DEPLOY"
+run "$tmp/build" 5000 disk >"$tmp/out" 2>&1
+grep -q 'from deploy/ at 6b09f13b47dea39a768b56c72f79b5da5b9de827' "$tmp/out" ||
+	fail "update-playground disk does not name DEPLOY: $(cat "$tmp/out")"
 
 [ "$failed" = 0 ] && echo "ok: update-playground.sh's disk logic"
 exit "$failed"
