@@ -1483,10 +1483,11 @@ Each step is one pull request, with its tests.
    a toolchain for the target is installed: in CI, as the plan said.
    On `386` the arguments are on the stack and a `u64` comes back in
    `edx:eax`; on `arm` the switch is Thumb-2 and saves `d8` to `d15`
-   with the general registers. One thing the assembling found: in
-   Intel syntax clang reads `1b` as a number in binary when it
-   assembles for `386`, so a `jmp 1b` is refused there; the block's
-   label is `2`. Written where neither target can be built: the
+   with the general registers. One thing the assembling found: under
+   `-masm=intel` clang reads `1b` in a top-level assembly as a number
+   in binary and refuses a `jmp 1b`. The numeric labels of an x86
+   function's template are therefore emitted under names of the
+   function's own, as a block's already were (#823). Written where neither target can be built: the
    emitted assembly of both was assembled with clang and read, and CI
    is where the program first ran on them.
 
