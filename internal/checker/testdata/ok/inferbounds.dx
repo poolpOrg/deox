@@ -58,7 +58,7 @@ fn largest[T](xs: []T) -> T {
 fn show[T](x: T) -> string => f"<{x}>"
 
 // A task's capture is shareable.
-fn send[T](x: own T) -> int {
+fn send[T](x: T) -> int {
     let g = task.group()
     g.start(fn() { println(f"sent {x}") })
     return 1

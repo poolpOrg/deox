@@ -2,7 +2,7 @@ import "strings"
 
 fn strings() -> int { return 1 }                   // ERROR "is the name of an import of this package"
 
-fn ident[T](x: own T) -> T { return x }
+fn ident[T](x: T) -> T { return x }
 fn shout(s: string) -> string { return strings.to_upper(s) }
 fn twice(f: fn(string) -> string, s: string) -> string { return f(f(s)) }
 fn apply(f: fn(int) -> int, x: int) -> int { return f(x) }
@@ -19,4 +19,4 @@ fn main() {
     discard f("ok")
 }
 
-fn run[F: fn(int) -> int + shareable](f: own F, out: chan int) { out <- f(1) }
+fn run[F: fn(int) -> int + shareable](f: F, out: chan int) { out <- f(1) }

@@ -3,9 +3,8 @@
 Status: being built. Steps 1 to 11, 14 and 15 of "How it would be
 built" are done: HTTP/3 bodies that stream, datagrams and connection
 migration among them, and their *Done* paragraphs say what was built
-and how it is tested. Step 12, session resumption, is done between this
-library's two ends, its interop with aioquic to come; step 13, 0-RTT,
-is planned ([#737](https://github.com/poolpOrg/deox/issues/737)), and
+and how it is tested. Step 12, session resumption, is done; step 13,
+0-RTT, is planned ([#737](https://github.com/poolpOrg/deox/issues/737)), and
 what comes later is listed after them. It is written to decide how deox
 should get QUIC (RFC 9000, 9001, 9002) and HTTP/3 (RFC 9114, with
 QPACK, RFC 9204): written in the language or bound from C, how its
@@ -852,9 +851,11 @@ each way, and aioquic speaks every one of them.
     alone sends no ticket. `ClientConfig.tickets` keeps the last ticket
     of each name, shared by the copies of a configuration, with the
     server's chain, which a resumption does not send again; a
+    ClientHello names psk_dhe_ke alone in psk_key_exchange_modes, a
+    ticket offered or not, and a server gives tickets only to a client
+    that names it (RFC 8446 §4.2.9), as aioquic's does; a
     configuration offers the ticket of its name, under a suite it
-    offers, with psk_key_exchange_modes of psk_dhe_ke alone and
-    pre_shared_key last, its binder made over the ClientHello cut
+    offers, with pre_shared_key last, its binder made over the ClientHello cut
     before it. A server takes the first ticket that one of its keys
     opens, issued less than a day before and not after now, for the
     name asked for now and the protocol agreed now, under a suite of
@@ -891,8 +892,16 @@ each way, and aioquic speaks every one of them.
     kept), of seven days, and past (illegal_parameter); a ticket key not
     of 32 bytes; strings that are not tickets; and over the loopback,
     a second dial with the same configuration that resumes, and one to
-    another listener that does not. The aioquic cases and RFC 8448's
-    resumed trace are to come.
+    another listener that does not. `Conn.resumed()` says whether a
+    connection's handshake resumed.
+
+    *Done, against aioquic.* `TestQuicInterop` gains a case each way:
+    aioquic's client keeps the ticket this library's server gives and
+    resumes with it, which aioquic's `session_resumed` confirms; and
+    the program's `quic resume` dials aioquic's server twice with one
+    configuration, the second connection resumed by the first's
+    ticket, which aioquic's server takes back once. RFC 8448's resumed
+    trace is not used: its download is not approved.
 13. **0-RTT.** A client with a ticket that allows it, and
     `ClientConfig.early_data` set, sends STREAM frames in 0-RTT
     packets before the handshake ends; a server with

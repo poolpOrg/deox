@@ -11,7 +11,7 @@ import "sync"
 import "net/websocket"
 import "task"
 
-fn shout(conn: own websocket.Conn) {
+fn shout(conn: websocket.Conn) {
     let mut c = conn
     loop {
         let m = c.read() or break
@@ -38,7 +38,7 @@ fn handle(req: http.Request) -> http.Response {
     return http.response(404, f"{req.proto}: no {req.path()}")
 }
 
-fn serve(l: own net.Listener, ctx: context.Context, over: chan ()) {
+fn serve(l: net.Listener, ctx: context.Context, over: chan ()) {
     discard http2.server().serve_ctx(l, http.fn_handler(handle), ctx.copy())
     over <- ()
 }

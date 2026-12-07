@@ -24,7 +24,7 @@ fn parse(s: string) -> int! {
 
 fn nested(n: int) -> int?! => Ok(half(n))
 
-fn some_of[T](x: own T) -> T? => Some(x)
+fn some_of[T](x: T) -> T? => Some(x)
 
 fn show(o: int?) -> string {
     return match o {

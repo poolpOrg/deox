@@ -883,7 +883,7 @@ fn main() {
 ```
 
 ```text error
-reference/code/mistakes/walrus.dx:2:7: expected end of statement, found :=
+reference/code/mistakes/walrus.dx:2:7: a binding is declared with let: let x = ..., or let mut x = ... to change it
 1 error(s)
 ```
 
@@ -958,9 +958,7 @@ impl P {
 
 ```text error
 reference/code/mistakes/impl.dx:3:1: expected declaration, found identifier "impl"
-reference/code/mistakes/impl.dx:4:16: expected ':', found )
-reference/code/mistakes/impl.dx:5:1: expected declaration, found }
-3 error(s)
+1 error(s)
 ```
 
 A closure is `fn(x: int) => x * 2`.
@@ -1001,10 +999,8 @@ fn main() {
 ```
 
 ```text error
-reference/code/mistakes/forc.dx:2:10: let is a keyword and cannot be used as a name; pick another
-reference/code/mistakes/forc.dx:2:38: expected end of statement, found )
-reference/code/mistakes/forc.dx:3:1: expected declaration, found }
-3 error(s)
+reference/code/mistakes/forc.dx:2:5: deox's for walks a range or a collection: for i in 0..n { ... }; a loop on a condition is while
+1 error(s)
 ```
 
 There is no `fmt`: `println(f"...")` and interpolation.

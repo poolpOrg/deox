@@ -43,6 +43,14 @@ type Copy struct {
 	InLoop int
 	Holds  string
 	Forced int
+	// Back is the line where the copy, bound to a let mut, is written
+	// back to the place it was read from in the same loop body, 0 for
+	// none: the change between copies all it holds on every turn.
+	Back int
+	// Var is that let's name, and Place the place it is read from and
+	// written back to.
+	Var   string
+	Place string
 }
 
 // String is the copy as deox explain prints it, after its position.
@@ -71,6 +79,13 @@ func (cp Copy) String() string {
 func (cp Copy) loopCost() string {
 	if cp.InLoop == 0 {
 		return ""
+	}
+	if cp.Back > 0 {
+		place := cp.Place
+		if place == "" {
+			place = "the place it came from"
+		}
+		return fmt.Sprintf("; inside the loop at line %d it is changed and written back at line %d: each turn copies all it holds (its %s) to change it, so the loop takes time in the square of their size; change %s in place instead of %s", cp.InLoop, cp.Back, cp.Holds, place, cp.Var)
 	}
 	if cp.Loop {
 		return fmt.Sprintf("; inside the loop at line %d: each turn copies all it holds (its %s) to walk it, so the loop takes time in the square of their size; walk it by index, or keep what is added and add it after the walk", cp.InLoop, cp.Holds)
@@ -128,6 +143,44 @@ func containerOf(e ast.Expr) string {
 	return ""
 }
 
+// readFrom names the collection and the key a value is read from:
+// xs and i for xs[i] or xs.get(i) (with an or after it), m and k for
+// m[k] or m.get(k); "" when it is not such a read or either has no
+// name.
+func readFrom(e ast.Expr) (from, key string) {
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+			continue
+		case *ast.OrExpr:
+			e = x.X
+			continue
+		}
+		break
+	}
+	switch x := e.(type) {
+	case *ast.IndexExpr:
+		if len(x.Index) == 1 {
+			return copyName(x.X), copyName(x.Index[0])
+		}
+	case *ast.CallExpr:
+		if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel == "get" && len(x.Args) == 1 {
+			return copyName(sel.X), copyName(x.Args[0].Value)
+		}
+	}
+	return "", ""
+}
+
+// isName says whether e is the name n, or own n.
+func isName(e ast.Expr, n string) bool {
+	if u, ok := e.(*ast.UnaryExpr); ok {
+		e = u.X
+	}
+	id, ok := e.(*ast.Ident)
+	return ok && id.Name == n
+}
+
 // under says whether the place on is at or inside the place at.
 func under(on, at string) bool {
 	return on == at || strings.HasPrefix(on, at+".") || strings.HasPrefix(on, at+"[")
@@ -136,6 +189,7 @@ func under(on, at string) bool {
 // span is a loop's body, by offset, and the loop's line.
 type span struct {
 	from, to, line int
+	body           *ast.Block
 }
 
 // innermost is the line of the innermost loop whose body holds the
@@ -230,11 +284,88 @@ func (info *Info) CopiesIn(n any) []Copy {
 			body, at = x.Body, x.At
 		}
 		if body != nil {
-			loops = append(loops, span{from: body.At.Offset, to: body.End.Offset, line: at.Line})
+			loops = append(loops, span{from: body.At.Offset, to: body.End.Offset, line: at.Line, body: body})
+		}
+		return true
+	})
+	// Read, changed, written back: let mut x = xs[i] (or xs.get(i), or
+	// m[k], m.get(k)), then xs[i] = x or m.insert(k, x), in one loop
+	// body. The copy shares its buffers with the place until the change,
+	// which then copies them all, on every turn.
+	type rmw struct {
+		back  int
+		name  string
+		loop  int
+		place string
+	}
+	backs := map[ast.Expr]rmw{}
+	walkChildren(n, func(n any) bool {
+		let, ok := n.(*ast.LetStmt)
+		if !ok || !let.Mutable || let.Value == nil {
+			return true
+		}
+		bind, ok := let.Pattern.(*ast.BindPat)
+		if !ok {
+			return true
+		}
+		l, in := innermost(loops, let.At.Offset)
+		if !in {
+			return true
+		}
+		place := copyName(let.Value)
+		from, key := readFrom(let.Value)
+		// The write back, later in the same loop body.
+		found := 0
+		walkChildren(l.body, func(m any) bool {
+			if found > 0 {
+				return false
+			}
+			switch w := m.(type) {
+			case *ast.AssignStmt:
+				if w.At.Offset <= let.At.Offset || w.Op != token.ASSIGN || !isName(w.RHS, bind.Name) {
+					return true
+				}
+				to := copyName(w.LHS)
+				if to != "" && (to == place || (from != "" && key != "" && to == from+"["+key+"]")) {
+					found = w.At.Line
+				}
+			case *ast.CallExpr:
+				if w.At.Offset <= let.At.Offset || from == "" || key == "" || len(w.Args) != 2 {
+					return true
+				}
+				sel, ok := w.Fun.(*ast.SelectorExpr)
+				if !ok || (sel.Sel != "insert" && sel.Sel != "set") || copyName(sel.X) != from {
+					return true
+				}
+				if copyName(w.Args[0].Value) == key && isName(w.Args[1].Value, bind.Name) {
+					found = w.At.Line
+				}
+			}
+			return true
+		})
+		if found > 0 {
+			at := place
+			if at == "" && from != "" && key != "" {
+				at = from + "[" + key + "]"
+			}
+			mark := func(m any) bool {
+				if e, ok := m.(ast.Expr); ok && info.ValueCopies[e] && !info.ValueMoves[e] {
+					backs[e] = rmw{back: found, name: bind.Name, loop: l.line, place: at}
+				}
+				return true
+			}
+			mark(let.Value)
+			walkChildren(let.Value, mark)
 		}
 		return true
 	})
 	cost := func(cp *Copy, node ast.Node, e ast.Expr) {
+		if b, ok := backs[e]; ok && e != nil {
+			if holds := holdsText(cp.Type); holds != "" {
+				cp.InLoop, cp.Holds, cp.Back, cp.Var, cp.Place = b.loop, holds, b.back, b.name, b.place
+				return
+			}
+		}
 		forced, ok := info.CopyForcedAt[node]
 		if !ok {
 			return

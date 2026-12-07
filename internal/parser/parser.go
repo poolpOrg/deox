@@ -304,6 +304,15 @@ func (p *Parser) fixf(pos token.Pos, title string, off, end int, text string, fo
 	p.errors[len(p.errors)-1].Fix = &token.Fix{Title: title, Edits: []token.Edit{{File: p.file, Off: off, End: end, New: text}}}
 }
 
+// fixEdits records an error with a fix of several edits.
+func (p *Parser) fixEdits(pos token.Pos, title string, edits []token.Edit, format string, args ...any) {
+	p.errorf(pos, format, args...)
+	for i := range edits {
+		edits[i].File = p.file
+	}
+	p.errors[len(p.errors)-1].Fix = &token.Fix{Title: title, Edits: edits}
+}
+
 func (p *Parser) errorExpected(what string) {
 	found := p.tok.Kind.String()
 	if p.tok.Kind.IsKeyword() && (what == "identifier" || what == "pattern") {
@@ -321,6 +330,11 @@ func (p *Parser) errorExpected(what string) {
 	}
 	if p.tok.Kind == token.PERIOD && what == "expression" {
 		p.errorf(p.tok.Pos, "a line that begins with . continues the line above it, with nothing between: move the comment above the statement")
+		return
+	}
+	if p.tok.Kind == token.FATARROW && what == "')'" {
+		// xs.map((x) => x * 2): another language's closure.
+		p.errorf(p.tok.Pos, "expected ')', found =>: a closure is written fn(x) => x * 2, with fn")
 		return
 	}
 	if p.tok.Lit != "" {
@@ -392,17 +406,32 @@ func (p *Parser) endStmt() {
 	}
 }
 
-// recover skips to the next statement or declaration boundary.
+// recover skips to the next statement or declaration boundary. What
+// the bad statement opened after the error, a brace, a parenthesis or
+// a bracket, is skipped to its close, so that `if a and b { ... }`
+// does not end its function at the if's own brace and leave the rest
+// to be read as declarations.
 func (p *Parser) recoverTo(stop ...token.Kind) {
+	depth := 0
 	for p.tok.Kind != token.EOF {
-		for _, k := range stop {
-			if declKind(p.tok) == k {
+		if depth == 0 {
+			for _, k := range stop {
+				if declKind(p.tok) == k {
+					return
+				}
+			}
+			if p.tok.Kind == token.NEWLINE || p.tok.Kind == token.SEMI {
+				p.next()
 				return
 			}
 		}
-		if p.tok.Kind == token.NEWLINE || p.tok.Kind == token.SEMI {
-			p.next()
-			return
+		switch p.tok.Kind {
+		case token.LBRACE, token.LPAREN, token.LBRACK:
+			depth++
+		case token.RBRACE, token.RPAREN, token.RBRACK:
+			if depth > 0 {
+				depth--
+			}
 		}
 		p.next()
 	}
@@ -621,6 +650,11 @@ func (p *Parser) parseDecl(attrs []*ast.Attr) ast.Decl {
 		d.Type = p.parseType()
 		return d
 	}
+	if p.is(token.IDENT) && (p.tok.Lit == "func" || p.tok.Lit == "def" || p.tok.Lit == "function") && p.peek(1).Kind == token.IDENT {
+		at := p.tok.Pos
+		p.fixf(at, "Write fn for "+p.tok.Lit, at.Offset, at.Offset+len(p.tok.Lit), "fn", "a function is declared with fn, not %s: fn %s(...)", p.tok.Lit, p.peek(1).Lit)
+		panic(bailout{})
+	}
 	p.errorExpected("declaration")
 	panic(bailout{})
 }
@@ -679,6 +713,19 @@ func (p *Parser) parseFunc(pos token.Pos, attrs []*ast.Attr, pub bool, inInterfa
 	}
 	d.Params, d.Variadic = p.parseParams(token.RPAREN)
 	d.ParamsEnd = p.expect(token.RPAREN)
+	if p.is(token.IDENT) && p.tok.Pos.Line == d.ParamsEnd.Line && (p.peek(1).Kind == token.LBRACE || p.peek(1).Kind == token.NEWLINE) {
+		// fn f(a: int) int {: Go's result, with no arrow.
+		at := p.tok.Pos
+		p.fixf(at, "Write -> before "+p.tok.Lit, at.Offset, at.Offset, "-> ", "a result type follows ->: fn %s(...) -> %s", d.Name, p.tok.Lit)
+		p.ahead = append([]token.Token{p.tok}, p.ahead...)
+		p.tok = token.Token{Kind: token.ARROW, Pos: at}
+	}
+	if p.is(token.COLON) && startsType(p.peek(1).Kind) {
+		// fn f(): int, another language's result.
+		at := p.tok.Pos
+		p.fixf(at, "Write -> for :", at.Offset, at.Offset+1, " ->", "a result type follows ->: fn %s(...) -> %s", d.Name, p.peek(1).Lit)
+		p.tok.Kind = token.ARROW
+	}
 	if p.got(token.ARROW) {
 		// `borrow` before a type is the keyword; alone it is a type's name.
 		if p.isWord("borrow") && startsType(p.peek(1).Kind) {
@@ -799,7 +846,13 @@ func (p *Parser) parseBody() *ast.Block {
 func (p *Parser) parseParam() *ast.Param {
 	prm := &ast.Param{At: p.tok.Pos}
 	prm.Name = p.expectIdent()
-	p.expect(token.COLON)
+	if p.is(token.IDENT) && startsType(p.peek(1).Kind) || p.is(token.IDENT) && (p.peek(1).Kind == token.COMMA || p.peek(1).Kind == token.RPAREN) {
+		// a int: Go's order, with no colon.
+		at := p.prev
+		p.fixf(p.tok.Pos, "Write a colon after "+prm.Name, at.Offset+len(prm.Name), at.Offset+len(prm.Name), ":", "a parameter is written name: Type, %s: %s", prm.Name, p.tok.Lit)
+	} else {
+		p.expect(token.COLON)
+	}
 	prm.Mode = p.parseMode()
 	if prm.Mode == ast.Borrow && p.is(token.IDENT) && p.tok.Lit == "shared" && p.peek(1).Kind == token.LBRACK {
 		// tile: shared [N]T, a kernel's workgroup memory: shared is a
@@ -1383,6 +1436,13 @@ func (p *Parser) parseHeaderExpr() ast.Expr {
 	old := p.exprLevel
 	p.exprLevel = -1
 	x := p.parseExpr()
+	if p.is(token.ASSIGN) {
+		// if x = 1: a comparison was meant.
+		at := p.tok.Pos
+		p.fixf(at, "Compare with ==", at.Offset, at.Offset+1, "==", "= assigns, and a condition compares: write ==")
+		p.next()
+		x = &ast.BinaryExpr{At: at, Op: token.EQL, X: x, Y: p.parseExpr()}
+	}
 	p.exprLevel = old
 	return x
 }
@@ -1403,6 +1463,17 @@ func (p *Parser) parseStmt() ast.Stmt {
 		// written inside a function.
 		p.errorf(pos, "%s opens a declaration, and declarations stand at package level; move this one out of the function", p.tok.Lit)
 		panic(bailout{})
+	}
+	if p.is(token.IDENT) && p.peek(1).Kind == token.DEFINE {
+		// x := 3, Go's declaration.
+		def := p.peek(1).Pos
+		p.fixEdits(def, "Write let x = for x :=", []token.Edit{{Off: pos.Offset, End: pos.Offset, New: "let "}, {Off: def.Offset, End: def.Offset + 2, New: "="}}, "a binding is declared with let: let %s = ..., or let mut %s = ... to change it", p.tok.Lit, p.tok.Lit)
+		// Read as the let it means, so that the uses of the name below
+		// are not errors too.
+		s := &ast.LetStmt{At: pos, Pattern: p.parsePattern()}
+		p.next() // :=
+		s.Value = p.parseExpr()
+		return s
 	}
 	switch p.tok.Kind {
 	case token.LET, token.MUT, token.VAR:
@@ -1529,6 +1600,13 @@ func (p *Parser) parseIf() *ast.IfStmt {
 	if p.is(token.NEWLINE) && p.peek(1).Kind == token.ELSE {
 		p.next()
 	}
+	if p.is(token.IDENT) && (p.tok.Lit == "elif" || p.tok.Lit == "elsif") {
+		at := p.tok.Pos
+		p.fixf(at, "Write else if for "+p.tok.Lit, at.Offset, at.Offset+len(p.tok.Lit), "else if", "%s is written else if", p.tok.Lit)
+		p.tok.Kind = token.IF
+		s.Else = p.parseIf()
+		return s
+	}
 	if p.got(token.ELSE) {
 		if p.is(token.IF) {
 			s.Else = p.parseIf()
@@ -1543,6 +1621,13 @@ func (p *Parser) parseLoop(label string, labelAt token.Pos) ast.Stmt {
 	pos := p.tok.Pos
 	switch p.tok.Kind {
 	case token.FOR:
+		a1, a2, a3 := p.peek(1).Kind, p.peek(2).Kind, p.peek(3).Kind
+		if a1 == token.LPAREN && (a2 == token.LET || a2 == token.VAR || a2 == token.IDENT && (a3 == token.ASSIGN || a3 == token.DEFINE)) || a1 == token.IDENT && a2 == token.DEFINE {
+			// for (let i = 0; i < n; i++), for i := 0; ...: C's and Go's
+			// three-part loop. (for (a, b) in pairs is a pattern.)
+			p.errorf(pos, "deox's for walks a range or a collection: for i in 0..n { ... }; a loop on a condition is while")
+			panic(bailout{})
+		}
 		p.next()
 		s := &ast.ForStmt{At: pos, Label: label, LabelAt: labelAt, Pattern: p.parsePattern()}
 		p.expect(token.IN)
@@ -1644,6 +1729,13 @@ func (p *Parser) parseBinary(minPrec int) ast.Expr {
 	x := p.parseAs()
 	for {
 		op := p.tok.Kind
+		if op == token.IDENT && p.tok.Lit == "and" && p.tok.Pos.Line == p.prev.Line && startsOperand(p.peek(1).Kind) {
+			// a and b: Python's &&.
+			at := p.tok.Pos
+			p.fixf(at, "Write && for and", at.Offset, at.Offset+3, "&&", "deox writes && for and")
+			p.tok.Kind = token.LAND
+			op = token.LAND
+		}
 		prec := op.Precedence()
 		if prec == 0 || prec < minPrec {
 			return x
@@ -1748,6 +1840,14 @@ func (p *Parser) parseAs() ast.Expr {
 func (p *Parser) parseUnary() ast.Expr {
 	pos := p.tok.Pos
 	p.splitPow()
+	if p.is(token.IDENT) && p.tok.Lit == "not" && p.peek(1).Pos.Line == pos.Line && startsOperand(p.peek(1).Kind) && p.peek(1).Kind != token.LPAREN && p.peek(1).Kind != token.LBRACK && p.peek(1).Kind != token.SUB && p.peek(1).Kind != token.NOT {
+		// not a: Python's !. not(x), not[i] and not - 1 stay a call, an
+		// index and a subtraction, of a name not.
+		end := p.peek(1).Pos.Offset
+		p.fixf(pos, "Write ! for not", pos.Offset, end, "!", "deox writes ! for not")
+		p.next()
+		return &ast.UnaryExpr{At: pos, Op: token.NOT, X: p.parseUnary()}
+	}
 	switch p.tok.Kind {
 	case token.SUB, token.NOT, token.TILDE, token.AND, token.MUL, token.LARROW:
 		op := p.tok.Kind
@@ -2880,4 +2980,17 @@ func (p *Parser) parseAsmItem() *ast.AsmItem {
 		it.Out = p.parseExpr()
 	}
 	return it
+}
+
+// startsOperand reports whether a token of kind k begins an operand: a
+// name, a literal, an opening bracket or a prefix operator. The hints
+// for another language's words (and, not) read their word as one only
+// when an operand follows.
+func startsOperand(k token.Kind) bool {
+	switch k {
+	case token.IDENT, token.INT, token.FLOAT, token.STRING, token.RAWSTRING, token.RUNE, token.FSTRING,
+		token.TRUE, token.FALSE, token.LPAREN, token.LBRACK, token.NOT, token.SUB:
+		return true
+	}
+	return false
 }

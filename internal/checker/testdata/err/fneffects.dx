@@ -37,10 +37,16 @@ fn sorts(xs: mut List[int]) {
 // An effect is a marker bound: dropping a T, comparing two, keeps what
 // the bounds name.
 @noalloc
-fn keep[T: noalloc](x: own T) -> int { return 1 }
+fn keep[T: noalloc](x: T) -> int {
+    drop(x)
+    return 1
+}
 
 @noalloc
-fn drops[T](x: own T) -> int { return 1 }          // ERROR "drops is @noalloc, but it owns a T in x, and dropping it may free it"
+fn drops[T](x: T) -> int {  // ERROR "drops is @noalloc, but it owns a T in x, and dropping it may free it"
+    drop(x)
+    return 1
+}
 
 @noalloc
 fn same[T: equatable + noalloc](a: T, b: T) -> bool { return a == b }
@@ -103,7 +109,7 @@ fn each(xs: []int, f: fn(int)) {
 }
 
 fn shout(x: int) {
-    println("shout")                                  // ERROR "shouts is @noalloc, but it passes shout, which it calls (line 118), which calls println, a builtin that is not declared @noalloc"
+    println("shout")                                  // ERROR "shouts is @noalloc, but it passes shout, which it calls (line 124), which calls println, a builtin that is not declared @noalloc"
 }
 
 @noalloc
@@ -131,12 +137,14 @@ fn later(f: fn() -> int) -> Later => Later{ f: f }
 
 // Calls what it is given, so it keeps none: calling a function value
 // it owns.
-fn now(f: own fn() -> int) -> int {
-    return f()                                      // ERROR "calls_it is @noblock, but it calls now" // ERROR "passed_on is @noblock, but it calls onward"
+fn now(f: fn() -> int) -> int {
+    let n = f()                                     // ERROR "calls_it is @noblock, but it calls now" // ERROR "passed_on is @noblock, but it calls onward"
+    drop(f)
+    return n
 }
 
 // Passes it on to one that calls it.
-fn onward(f: own fn() -> int) -> int => now(f)
+fn onward(f: fn() -> int) -> int => now(f)
 
 // The closure waits, and stores_it does not: it is handed over.
 @noblock
