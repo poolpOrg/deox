@@ -1,0 +1,7 @@
+// An anchor defined again names its latest node from there on.
+@test fn an_alias_takes_the_latest_anchor_of_its_name() -> ()! {
+    let v = parse("a: &x one\nb: *x\nc: &x two\nd: *x\n")?
+    let text = v.encode()
+    assert(text == parse("a: one\nb: one\nc: two\nd: two\n")?.encode(), text)
+    return Ok
+}
