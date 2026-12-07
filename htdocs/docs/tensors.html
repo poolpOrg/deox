@@ -38,7 +38,7 @@
 done, and their <em>Done</em> paragraphs say what was built and how it is
 tested; steps 22 to 26 are the plan of
 <a href="https://github.com/poolpOrg/deox/issues/965">#965</a>, training beyond
-SGD, of which steps 22 and 23 are done; steps 9 to 12 added broadcasting, tensors on the GPU and a
+SGD, of which steps 22 to 24 are done; steps 9 to 12 added broadcasting, tensors on the GPU and a
 training run on either
 (<a href="https://github.com/poolpOrg/deox/issues/459">#459</a>). It was written
 to find out what deox needs to give a machine-learning programmer
@@ -1595,7 +1595,8 @@ was not asked for.</p>
 </li>
 </ol>
 <ol>
-<li><strong>A data loader.</strong> <code>std/tensor/data</code> cuts a dataset into batches:
+<li>
+<p><strong>A data loader.</strong> <code>std/tensor/data</code> cuts a dataset into batches:
 <code>data.loader(features, labels, batch)</code> over two host tensors
 whose first axis is the examples, with <code>shuffle(&amp;rng)</code> to draw a
 new order from a <code>random.Rng</code> the program seeded, a Fisher-Yates
@@ -1611,7 +1612,36 @@ another seed others; every example is in exactly one batch of an
 epoch; the last batch is short, or dropped; a frame with a null
 or a text column among those asked for is an error that names
 it; and the perceptron trains from a frame read from a CSV file
-of the test's own.</li>
+of the test's own.</p>
+<p><em>Done.</em> std/tensor/data. <code>data.loader(features, labels, batch)</code>
+is an iterator of pairs of tensors, a copy of a batch's rows from
+each of the two, whose first axis is the examples and whose other
+axes are kept; <code>while let Some((x, y)) = batches.next()</code> is an
+epoch, and <code>shuffle(&amp;rng)</code> or <code>restart()</code> begins the next, in a
+new order drawn from the program's <code>random.Rng</code> or in the same.
+<code>drop_last()</code> leaves a short last batch out, <code>batches()</code> and
+<code>len()</code> count, and <code>order()</code> shows the epoch's order.
+<code>data.classes(y)</code> is a batch of labels as the whole numbers
+<code>cross_entropy</code> takes. <code>data.from_frame(f, features, label)</code>
+makes the two tensors from a frame's columns: <code>f64</code>, <code>i64</code>,
+<code>bool</code> as 1 or 0, and a decimal, which is what a CSV file's <code>1.5</code>
+is read as, as the float nearest it; a column the frame does not
+have, one of text or of instants, and one with a null are each
+an <code>Error</code> that names it.</p>
+<p>Tested by std/tensor/data's data_test.dx: ten examples in batches
+of four, 4, 4 and 2, in the dataset's order, each row with its
+label, again after <code>restart()</code>, and two batches after
+<code>drop_last()</code>; one seed gives two loaders the same three epochs
+and another seed others, every example once in each, and a second
+shuffle another order; rows of rank 3 and labels of rank 2 keep
+their axes; tensors that are not a dataset, and a batch of zero,
+are refused, and a batch larger than the dataset is the dataset;
+a frame read from a CSV text gives its numbers and refuses a text
+column, a missing one and a null by name; and a perceptron of
+2-4-2 trained with Adam on forty points read from a CSV text, in
+batches of eight shuffled each epoch, takes its loss below a
+tenth. It passes under both backends and <code>-effects</code>.</p>
+</li>
 </ol>
 <ol>
 <li>**<code>concat</code>, <code>slice</code>, a softmax along any axis and Adam's step, on

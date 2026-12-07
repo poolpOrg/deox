@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tensor/data · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package data</h1>
+<p><code>import &quot;tensor/data&quot;</code></p>
+<p>Batches of a dataset, in an order a seed gives (docs/tensors.md,
+step 24).</p>
+<pre><code>let mut rng = random.seed(1)
+let mut batches = data.loader(features, labels, 32)?
+for epoch in 0..10 {
+    batches.shuffle(&amp;rng)                // a new order, from the start
+    while let Some((x, y)) = batches.next() {
+        ...                              // x is [32, ...], y is [32, ...]
+    }
+}</code></pre>
+<p>A dataset is two tensors on the processor whose first axis is the
+examples: the features, [n, ...], and what each example should
+give, [n] or [n, ...]. A loader hands out the examples batch by
+batch, each batch two new tensors, a copy of its rows, and is over
+when every example was given once: an epoch. shuffle draws another
+order for the next one from a generator the program seeded, so that
+a run can be had again; without it the order is the dataset&#39;s. The
+last batch is short when the examples are not a whole number of
+batches, or left out after drop_last().</p>
+<p>from_frame makes the two tensors from a frame&#39;s numeric columns
+(std/frame), so a CSV or a Parquet file is read as std/frame reads
+it and nothing here parses a file. The batches are tensors on the
+processor: a program that trains on a device uploads each.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#loader"><code>pub fn loader[T: numeric](features: tensor.Tensor[T], labels: tensor.Tensor[T], batch: int) -&gt; Loader[T]!</code></a></li>
+<li><a href="#classes"><code>pub fn classes[T: numeric](y: tensor.Tensor[T]) -&gt; List[int]</code></a></li>
+<li><a href="#from_frame"><code>pub fn from_frame[T: numeric](f: frame.Frame, features: []string, label: string) -&gt; (tensor.Tensor[T], tensor.Tensor[T])!</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Loader"><code>pub struct Loader[T: numeric] { ... }</code></a>
+<ul>
+<li><a href="#Loader.len"><code>pub fn (l: Loader[T]) len() -&gt; int</code></a></li>
+<li><a href="#Loader.batches"><code>pub fn (l: Loader[T]) batches() -&gt; int</code></a></li>
+<li><a href="#Loader.drop_last"><code>pub fn (l: mut Loader[T]) drop_last()</code></a></li>
+<li><a href="#Loader.restart"><code>pub fn (l: mut Loader[T]) restart()</code></a></li>
+<li><a href="#Loader.shuffle"><code>pub fn (l: mut Loader[T]) shuffle(rng: mut random.Rng)</code></a></li>
+<li><a href="#Loader.order"><code>pub fn (l: Loader[T]) order() -&gt; borrow []int</code></a></li>
+<li><a href="#Loader.next"><code>pub fn (l: mut Loader[T]) next() -&gt; (tensor.Tensor[T], tensor.Tensor[T])?</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="loader"><a href="#loader">fn loader</a></h3>
+<pre>pub fn loader[T: numeric](features: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], labels: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], batch: int) -&gt; <a href="#Loader">Loader</a>[T]!</pre>
+<p>A loader of batches of <code>batch</code> examples, in the dataset&#39;s order.
+An Error when the two tensors do not have the same number of
+examples, when one has no axis, or when batch is not at least 1.</p>
+<h3 id="classes"><a href="#classes">fn classes</a></h3>
+<pre>pub fn classes[T: numeric](y: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="prelude.html#List">List</a>[int]</pre>
+<p>The class of each example of a batch of labels, for a loss that
+takes them as whole numbers: y is [n] or [n, 1], and each element
+is rounded to the nearest.</p>
+<h3 id="from_frame"><a href="#from_frame">fn from_frame</a></h3>
+<pre>pub fn from_frame[T: numeric](f: <a href="frame.html#Frame">frame.Frame</a>, features: []string, label: string) -&gt; (<a href="tensor.html#Tensor">tensor.Tensor</a>[T], <a href="tensor.html#Tensor">tensor.Tensor</a>[T])!</pre>
+<p>The dataset of a frame: the columns named as features, one column
+of the tensor each, [height, features.len()], and the label column,
+[height]. A bool is 1 or 0, and a decimal, which is what a CSV
+file&#39;s 1.5 is read as, the float nearest it. An Error for a column
+the frame does not have, one that is not numbers, or one with a
+null.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// The two tensors are not a dataset: what is wrong with them.
+    Shape(msg: string)
+    /// A column asked for cannot be numbers: its name and why.
+    Column(name: string, why: string)
+    /// The frame has no column of that name.
+    NoColumn(name: string)
+}</pre>
+<p>Why a dataset or a loader was not made.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line.</p>
+</div>
+<h3 id="Loader"><a href="#Loader">struct Loader</a></h3>
+<pre>pub struct Loader[T: numeric] {
+    // private fields omitted
+}</pre>
+<p>The batches of a dataset: an iterator of pairs, the features of a
+batch and what they should give.</p>
+<h4 id="Loader.len"><a href="#Loader.len">fn (Loader) len</a></h4>
+<div class="method">
+<pre>pub fn (l: <a href="#Loader">Loader</a>[T]) len() -&gt; int</pre>
+<p>The number of examples.</p>
+</div>
+<h4 id="Loader.batches"><a href="#Loader.batches">fn (Loader) batches</a></h4>
+<div class="method">
+<pre>pub fn (l: <a href="#Loader">Loader</a>[T]) batches() -&gt; int</pre>
+<p>The number of batches of an epoch.</p>
+</div>
+<h4 id="Loader.drop_last"><a href="#Loader.drop_last">fn (Loader) drop_last</a></h4>
+<div class="method">
+<pre>pub fn (l: mut <a href="#Loader">Loader</a>[T]) drop_last()</pre>
+<p>Leaves out the last batch of an epoch when it is short, so that
+every batch has the same shape.</p>
+</div>
+<h4 id="Loader.restart"><a href="#Loader.restart">fn (Loader) restart</a></h4>
+<div class="method">
+<pre>pub fn (l: mut <a href="#Loader">Loader</a>[T]) restart()</pre>
+<p>Starts an epoch over, in the same order.</p>
+</div>
+<h4 id="Loader.shuffle"><a href="#Loader.shuffle">fn (Loader) shuffle</a></h4>
+<div class="method">
+<pre>pub fn (l: mut <a href="#Loader">Loader</a>[T]) shuffle(rng: mut <a href="math.random.html#Rng">random.Rng</a>)</pre>
+<p>Starts an epoch in a new order drawn from rng: every example once,
+in a uniformly random order (a Fisher-Yates shuffle of the order
+before it).</p>
+</div>
+<h4 id="Loader.order"><a href="#Loader.order">fn (Loader) order</a></h4>
+<div class="method">
+<pre>pub fn (l: <a href="#Loader">Loader</a>[T]) order() -&gt; borrow []int</pre>
+<p>The examples of this epoch in the order they are given, by their
+place in the dataset.</p>
+</div>
+<h4 id="Loader.next"><a href="#Loader.next">fn (Loader) next</a></h4>
+<div class="method">
+<pre>pub fn (l: mut <a href="#Loader">Loader</a>[T]) next() -&gt; (<a href="tensor.html#Tensor">tensor.Tensor</a>[T], <a href="tensor.html#Tensor">tensor.Tensor</a>[T])?</pre>
+<p>The next batch of the epoch, its features and its labels, or None
+when the epoch is over: restart() or shuffle(&amp;rng) begins another.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
