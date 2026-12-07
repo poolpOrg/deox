@@ -1,0 +1,116 @@
+// A body is checked again after it learns that it keeps a parameter
+// (#608 step 10), and the second check owns what the first borrowed.
+// What the first check recorded for the body is undone with it: a
+// mark left behind had the backends bind a pattern's names as borrows
+// of a struct the function takes apart, and free its parts under
+// their new owner. Each function below keeps its parameter on one
+// path, which is what makes its body checked twice, and uses it on
+// the other in a way the first check saw as a borrow. Each Conn is
+// closed once.
+
+struct Conn {
+    id: int
+}
+
+fn (c: own Conn) drop() => println(f"close {c.id}")
+
+struct Holder {
+    c: Conn
+}
+
+enum Slot {
+    Full(c: Conn)
+    Empty
+}
+
+fn stores(c: Conn) -> Holder => Holder{ c: c }
+
+// Kept on one path; on the other a let takes it.
+fn let_takes(c: Conn, keep: bool) -> Holder? {
+    if keep { return Some(stores(c)) }
+    let d = c
+    println(f"let {d.id}")
+    return None
+}
+
+// Kept on one path; on the other it is matched.
+fn matched(s: Slot, keep: bool) -> List[Slot] {
+    if keep { return [s] }
+    match s {
+        Full(c) => println(f"full {c.id}")
+        Empty   => println("empty")
+    }
+    return []
+}
+
+// Kept on one path; on the other it is a statement's value, an
+// argument of a call that lends, and a field read.
+fn used(h: Holder, keep: bool) -> List[Holder] {
+    if keep { return [h] }
+    let n = h.c.id
+    println(f"used {n} {reads(h)}")
+    return []
+}
+
+fn reads(h: Holder) -> int => h.c.id
+
+// Kept on one path; on the other a for loop goes through it.
+fn walked(cs: List[Conn], keep: bool) -> List[List[Conn]] {
+    if keep { return [cs] }
+    for c in cs { println(f"walk {c.id}") }
+    return []
+}
+
+struct Server {
+    conns: List[Conn]
+    name: string
+}
+
+struct Pair {
+    a: Conn
+    b: Conn
+}
+
+// Kept whole on one path, taken apart by a let on the other.
+fn apart(s: Server, whole: bool) -> List[Server] {
+    if whole { return [s] }
+    let Server{ conns, name } = s
+    println(f"{name} had {conns.len()}")
+    return [Server{ conns: conns, name: name + " again" }]
+}
+
+fn swapped(p: Pair, same: bool) -> Pair {
+    if same { return p }
+    let Pair{ a, b } = p
+    return Pair{ a: b, b: a }
+}
+
+fn halves(t: (Conn, Conn), same: bool) -> List[(Conn, Conn)] {
+    if same { return [t] }
+    let (x, y) = t
+    return [(y, x)]
+}
+
+fn main() {
+    let a = let_takes(Conn{ id: 1 }, true)
+    let b = let_takes(Conn{ id: 2 }, false)
+    println("after let")
+    let c = matched(Full(c: Conn{ id: 3 }), true)
+    let d = matched(Full(c: Conn{ id: 4 }), false)
+    println("after match")
+    let e = used(Holder{ c: Conn{ id: 5 } }, true)
+    let f = used(Holder{ c: Conn{ id: 6 } }, false)
+    println("after used")
+    let g = walked([Conn{ id: 7 }], true)
+    let h = walked([Conn{ id: 8 }], false)
+    println("after walk")
+    println(f"end {c.len()} {d.len()} {e.len()} {f.len()} {g.len()} {h.len()}")
+    let one = apart(Server{ conns: [Conn{ id: 1 }], name: "one" }, true)
+    let two = apart(Server{ conns: [Conn{ id: 2 }, Conn{ id: 3 }], name: "two" }, false)
+    println(f"{one[0].name} {two[0].name} {two[0].conns.len()} {two[0].conns[1].id}")
+    let sw = swapped(Pair{ a: Conn{ id: 4 }, b: Conn{ id: 5 } }, false)
+    let q = swapped(Pair{ a: Conn{ id: 6 }, b: Conn{ id: 7 } }, true)
+    println(f"{sw.a.id} {sw.b.id} {q.a.id} {q.b.id}")
+    let hs = halves((Conn{ id: 8 }, Conn{ id: 9 }), false)
+    println(f"{hs[0].0.id} {hs[0].1.id}")
+}
