@@ -34,6 +34,15 @@ type Copy struct {
 	Why string
 	// Loop says the copy is the collection a for loop walks.
 	Loop bool
+	// InLoop is the line of the loop whose body holds both the copy and
+	// the change that forced it, 0 for none; Holds is what the copied
+	// value holds that the change then copies whole ("List and Map"),
+	// and Forced the change's line. Each turn of that loop pays for a
+	// copy of all it holds: the loop takes time in the square of their
+	// size.
+	InLoop int
+	Holds  string
+	Forced int
 }
 
 // String is the copy as deox explain prints it, after its position.
@@ -53,39 +62,224 @@ func (cp Copy) String() string {
 		} else {
 			what = cp.What
 		}
-		return fmt.Sprintf("the loop walks a copy of %s, %s", what, cp.Why)
+		return fmt.Sprintf("the loop walks a copy of %s, %s", what, cp.Why) + cp.loopCost()
 	}
-	return fmt.Sprintf("%s is copied %s", what, cp.Why)
+	return fmt.Sprintf("%s is copied %s", what, cp.Why) + cp.loopCost()
+}
+
+// loopCost is what a copy forced in a loop costs, when it is in one.
+func (cp Copy) loopCost() string {
+	if cp.InLoop == 0 {
+		return ""
+	}
+	if cp.Loop {
+		return fmt.Sprintf("; inside the loop at line %d: each turn copies all it holds (its %s) to walk it, so the loop takes time in the square of their size; walk it by index, or keep what is added and add it after the walk", cp.InLoop, cp.Holds)
+	}
+	return fmt.Sprintf("; inside the loop at line %d: each turn copies all it holds (its %s), so the loop takes time in the square of their size; end the copy in a block before line %d, read the field you need, or change it in place", cp.InLoop, cp.Holds, cp.Forced)
+}
+
+// copyName is how deox explain names what is copied, or changed: a
+// name or a path of fields, with indexes that are names or literals,
+// "nodes[0].kids"; "" for anything else.
+func copyName(e ast.Expr) string {
+	if sel, ok := e.(*ast.SelectorExpr); ok {
+		// nodes[0].kids: a field of what has a name.
+		if x := copyName(sel.X); x != "" {
+			return x + "." + sel.Sel
+		}
+		return ""
+	}
+	if ix, ok := e.(*ast.IndexExpr); ok && len(ix.Index) == 1 {
+		// xs[0], xs[i]: an index that is a name or a literal.
+		x, i := copyName(ix.X), copyName(ix.Index[0])
+		if x == "" || i == "" {
+			return ""
+		}
+		return x + "[" + i + "]"
+	}
+	if s := exprString(e); s != "value" {
+		return s
+	}
+	return ""
+}
+
+// containerOf names the collection an unnamed copy was taken from: xs
+// for xs.get(i) or xs[a..b], "" for anything else.
+func containerOf(e ast.Expr) string {
+	for {
+		p, ok := e.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		e = p.X
+	}
+	switch x := e.(type) {
+	case *ast.OrExpr:
+		// xs.get(i) or a default
+		return containerOf(x.X)
+	case *ast.CallExpr:
+		if sel, ok := x.Fun.(*ast.SelectorExpr); ok {
+			return copyName(sel.X)
+		}
+	case *ast.IndexExpr:
+		// xs[i], or a slice xs[a..b]
+		return copyName(x.X)
+	}
+	return ""
+}
+
+// under says whether the place on is at or inside the place at.
+func under(on, at string) bool {
+	return on == at || strings.HasPrefix(on, at+".") || strings.HasPrefix(on, at+"[")
+}
+
+// span is a loop's body, by offset, and the loop's line.
+type span struct {
+	from, to, line int
+}
+
+// innermost is the line of the innermost loop whose body holds the
+// offset at, and its span; 0 for none.
+func innermost(loops []span, at int) (span, bool) {
+	var best span
+	found := false
+	for _, l := range loops {
+		if l.from <= at && at < l.to && (!found || l.to-l.from < best.to-best.from) {
+			best, found = l, true
+		}
+	}
+	return best, found
+}
+
+// buffersOf names what a value of t holds that a copy shares and a
+// change to its source copies whole: "List", "Map", "Set", "string".
+func buffersOf(t types.Type, seen map[types.Type]bool, out map[string]bool) {
+	if t == nil || seen[t] {
+		return
+	}
+	seen[t] = true
+	switch x := t.(type) {
+	case *types.Basic:
+		if x.Kind == types.String || x.Kind == types.Bytes {
+			out["string"] = true
+		}
+	case *types.Named:
+		if x.Obj != nil && x.Obj.Pkg != nil && x.Obj.Pkg.Name == "prelude" {
+			switch x.Obj.Name() {
+			case "List", "Map", "Set":
+				out[x.Obj.Name()] = true
+				return
+			}
+		}
+		buffersOf(x.Underlying(), seen, out)
+	case *types.Struct:
+		for _, f := range x.Fields {
+			buffersOf(f.Type, seen, out)
+		}
+	case *types.Tuple:
+		for _, e := range x.Elems {
+			buffersOf(e, seen, out)
+		}
+	case *types.Array:
+		buffersOf(x.Elem, seen, out)
+	case *types.Enum:
+		for _, v := range x.Variants {
+			for _, f := range v.Fields {
+				buffersOf(f.Type, seen, out)
+			}
+		}
+	}
+}
+
+// holdsText is buffersOf as words: "List and Map", "string".
+func holdsText(t types.Type) string {
+	out := map[string]bool{}
+	buffersOf(t, map[types.Type]bool{}, out)
+	var names []string
+	for _, n := range []string{"List", "Map", "Set", "string"} {
+		if out[n] {
+			names = append(names, n)
+		}
+	}
+	switch len(names) {
+	case 0:
+		return ""
+	case 1:
+		return names[0]
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
 // CopiesIn lists the copies made in n, a declaration or a body, in the
 // order of the source.
 func (info *Info) CopiesIn(n any) []Copy {
 	var out []Copy
-	var name func(e ast.Expr) string
-	name = func(e ast.Expr) string {
-		if ix, ok := e.(*ast.IndexExpr); ok && len(ix.Index) == 1 {
-			// xs[0], xs[i]: an index that is a name or a literal.
-			x, i := name(ix.X), name(ix.Index[0])
-			if x == "" || i == "" {
-				return ""
+	name := copyName
+	// The loops' bodies, for a copy that a change in the same body
+	// forced: it is paid on every turn.
+	var loops []span
+	walkChildren(n, func(n any) bool {
+		var body *ast.Block
+		var at token.Pos
+		switch x := n.(type) {
+		case *ast.ForStmt:
+			body, at = x.Body, x.At
+		case *ast.WhileStmt:
+			body, at = x.Body, x.At
+		case *ast.LoopStmt:
+			body, at = x.Body, x.At
+		}
+		if body != nil {
+			loops = append(loops, span{from: body.At.Offset, to: body.End.Offset, line: at.Line})
+		}
+		return true
+	})
+	cost := func(cp *Copy, node ast.Node, e ast.Expr) {
+		forced, ok := info.CopyForcedAt[node]
+		if !ok {
+			return
+		}
+		// What the copy holds is copied whole only where the change
+		// writes inside it: nodes[0].kids.push while nodes[0] is copied,
+		// xs.push while a loop walks xs. A change that puts a new value
+		// in the place, or that changes the collection the copy was
+		// taken from (remove, clear), leaves the copy's buffers alone:
+		// it took a count on them, and that is all.
+		on := info.CopyForcedOn[node]
+		switch {
+		case on == "":
+			return
+		case cp.What != "":
+			if !under(on, cp.What) || (on == cp.What && strings.Contains(cp.Why, " would assign ")) {
+				return
 			}
-			return x + "[" + i + "]"
+		default:
+			from := containerOf(e)
+			if from == "" || on == from || !under(on, from) {
+				return
+			}
 		}
-		if s := exprString(e); s != "value" {
-			return s
+		l, in := innermost(loops, cp.Pos.Offset)
+		if !in || forced.Offset < l.from || forced.Offset >= l.to {
+			return
 		}
-		return ""
+		if holds := holdsText(cp.Type); holds != "" {
+			cp.InLoop, cp.Holds, cp.Forced = l.line, holds, forced.Line
+		}
 	}
 	walkChildren(n, func(n any) bool {
 		switch x := n.(type) {
 		case *ast.ForStmt:
 			if info.ForCopies[x] && x.Iter != nil {
-				out = append(out, Copy{Pos: x.Iter.Pos(), What: name(x.Iter), Type: info.Types[x.Iter], Why: info.CopyWhy[x], Loop: true})
+				cp := Copy{Pos: x.Iter.Pos(), What: name(x.Iter), Type: info.Types[x.Iter], Why: info.CopyWhy[x], Loop: true}
+				cost(&cp, x, x.Iter)
+				out = append(out, cp)
 			}
 		case ast.Expr:
 			if info.ValueCopies[x] && !info.ValueMoves[x] {
-				out = append(out, Copy{Pos: x.Pos(), What: name(x), Type: info.Types[x], Why: info.CopyWhy[x]})
+				cp := Copy{Pos: x.Pos(), What: name(x), Type: info.Types[x], Why: info.CopyWhy[x]}
+				cost(&cp, x, x)
+				out = append(out, cp)
 			}
 		}
 		return true
