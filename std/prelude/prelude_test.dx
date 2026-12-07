@@ -590,3 +590,226 @@ fn carry_chains_take_the_same_time(x: string) {
     }
     discard declassify(acc ^ c)
 }
+
+// A step of the generator the sort's tests draw from.
+fn sort_step(seed: int) -> int => (seed * 1103515245 + 12345) % 2147483648
+
+// Whether xs is in order and has n elements that sum to sum.
+fn sort_in_order(xs: List[int], n: int, sum: int) -> bool {
+    let mut prev = xs.get(0) or 0
+    let mut total = 0
+    for x in xs {
+        if x < prev { return false }
+        prev = x
+        total += x
+    }
+    return xs.len() == n && total == sum
+}
+
+@test fn sort_takes_runs_as_they_are() {
+    // What is in order already, what is in reverse, and runs of each
+    // of many lengths one after the other: the sort cuts the list into
+    // the runs it finds, reverses a descending one, and fills a short
+    // one up by insertion.
+    for n in [0, 1, 2, 3, 15, 16, 17, 31, 32, 33, 1000, 4097] {
+        let mut up = [int][]
+        let mut down = [int][]
+        let mut saw = [int][]
+        let mut sum = 0
+        let mut saw_sum = 0
+        for i in 0..n {
+            up.push(i)
+            down.push(n - 1 - i)
+            sum += i
+            // Runs of 37 up, then 5 down, again and again.
+            let v = if i % 42 < 37 { i % 42 } else { 100 - i % 42 }
+            saw.push(v)
+            saw_sum += v
+        }
+        up.sort(fn(a, b) => a < b)
+        down.sort(fn(a, b) => a < b)
+        saw.sort(fn(a, b) => a < b)
+        assert(sort_in_order(up, n, sum), f"{n} in order")
+        assert(sort_in_order(down, n, sum), f"{n} in reverse")
+        assert(sort_in_order(saw, n, saw_sum), f"{n} in runs")
+        // By the opposite order, which meets each of them the other way.
+        up.sort(fn(a, b) => a > b)
+        assert((up.get(0) or -1) == n - 1 || n == 0, f"{n} downwards")
+    }
+}
+
+@test fn sort_is_stable_across_runs() {
+    // Keys that never rise: a run in reverse only where it falls
+    // strictly, so the equal ones must stay as they were. Then keys in
+    // rising runs with ties, and random ones, each element marked with
+    // where it was.
+    let n = 20000
+    let mut falling = [Keyed][]
+    let mut rising = [Keyed][]
+    let mut mixed = [Keyed][]
+    let mut seed = 11
+    for i in 0..n {
+        falling.push(Keyed{ k: (n - i) / 9, i: i })
+        rising.push(Keyed{ k: (i % 300) / 7, i: i })
+        seed = sort_step(seed)
+        mixed.push(Keyed{ k: (seed >> 16) % 50, i: i })
+    }
+    for which in 0..3 {
+        let mut ps = match which {
+            0 => falling
+            1 => rising
+            _ => mixed
+        }
+        ps.sort(fn(a, b) => a.k < b.k)
+        let mut ok = ps.len() == n
+        let mut last_key = -1
+        let mut last_pos = -1
+        for p in ps {
+            if p.k < last_key || (p.k == last_key && p.i < last_pos) { ok = false }
+            last_key = p.k
+            last_pos = p.i
+        }
+        assert(ok, f"list {which}: in order, and equal keys as they were")
+    }
+}
+
+@test fn sort_of_random_lengths_matches_a_count() {
+    // Lists of every length up to 200 and a few long ones, of few
+    // distinct values: sorted, each must be its values counted out in
+    // order.
+    let mut seed = 5
+    let mut lengths = [int][]
+    for n in 0..200 { lengths.push(n) }
+    for n in [1023, 1024, 1025, 50000] { lengths.push(n) }
+    for n in lengths {
+        let mut xs = [int][]
+        let mut counts = List[int].filled(64, 0)
+        for _ in 0..n {
+            seed = sort_step(seed)
+            let v = (seed >> 12) % 64
+            xs.push(v)
+            counts[v] += 1
+        }
+        xs.sort(fn(a, b) => a < b)
+        let mut at = 0
+        let mut ok = xs.len() == n
+        for v in 0..64 {
+            for _ in 0..counts[v] {
+                if (xs.get(at) or -1) != v { ok = false }
+                at += 1
+            }
+        }
+        assert(ok, f"{n} elements")
+    }
+}
+
+struct Tagged {
+    name: string
+    i: int
+}
+
+@test fn sort_by_no_order_keeps_every_element() {
+    // A comparison that is not an order: it answers by a number drawn
+    // at each call, differently for the same pair as it pleases. The
+    // result is in no order anyone could name, and every element of
+    // the list is in it once: none lost, and none twice, which would
+    // free its string twice.
+    let n = 5000
+    let mut seed = 3
+    let mut xs = [Tagged][]
+    for i in 0..n { xs.push(Tagged{ name: f"element number {i}", i: i }) }
+    for round in 0..4 {
+        xs.sort(fn(a, b) {
+            seed = sort_step(seed)
+            return (seed >> 9) % (round + 2) == 0
+        })
+        assert(xs.len() == n, "as many as before")
+        let mut seen = List[bool].filled(n, false)
+        let mut wrong = 0
+        for x in xs {
+            if x.i < 0 || x.i >= n || seen[x.i] || x.name != f"element number {x.i}" {
+                wrong += 1
+            } else {
+                seen[x.i] = true
+            }
+        }
+        assert(wrong == 0, f"round {round}: each element once")
+    }
+}
+
+// Sorts n elements that each own a string by a comparison that is no
+// order, and reports whether every element is in the result once.
+// The comparison answers by kind: 0 always true, 1 always false, 2
+// true and false in turn, 3 a bit drawn from the seed at each call, 4
+// true one call in eight, 5 false one call in eight; the last two cut
+// the list into long runs before the merges are lied to.
+fn sort_keeps_all(n: int, kind: int, seed0: int) -> bool {
+    let mut xs = [Tagged][]
+    for i in 0..n { xs.push(Tagged{ name: f"element number {i}", i: i }) }
+    let mut seed = seed0
+    let mut calls = 0
+    xs.sort(fn(a, b) {
+        calls += 1
+        seed = sort_step(seed)
+        let draw = seed >> 13
+        if kind == 0 { return true }
+        if kind == 1 { return false }
+        if kind == 2 { return calls % 2 == 0 }
+        if kind == 3 { return draw % 2 == 0 }
+        if kind == 4 { return draw % 8 == 0 }
+        return draw % 8 != 0
+    })
+    if xs.len() != n { return false }
+    let mut seen = List[bool].filled(n, false)
+    for x in xs {
+        if x.i < 0 || x.i >= n || seen[x.i] || x.name != f"element number {x.i}" { return false }
+        seen[x.i] = true
+    }
+    return true
+}
+
+@test fn sort_by_no_order_at_every_length() {
+    // Every length from 0 to 64, around the run of sixteen and the
+    // first merges, by each constant and alternating answer and by
+    // three hundred seeds of each random one; then longer lists, whose
+    // merges are of runs of unequal lengths, several levels deep.
+    for n in 0..65 {
+        for kind in 0..3 { assert(sort_keeps_all(n, kind, 1), f"{n} elements, answer of kind {kind}") }
+        for kind in 3..6 {
+            for seed in 0..300 {
+                assert(sort_keeps_all(n, kind, seed * 7919 + n), f"{n} elements, kind {kind}, seed {seed}")
+            }
+        }
+    }
+    for n in [65, 100, 127, 128, 129, 257, 1000, 4097] {
+        for kind in 0..3 { assert(sort_keeps_all(n, kind, 1), f"{n} elements, answer of kind {kind}") }
+        for kind in 3..6 {
+            for seed in 0..40 {
+                assert(sort_keeps_all(n, kind, seed * 104729 + n), f"{n} elements, kind {kind}, seed {seed}")
+            }
+        }
+    }
+}
+
+// The same, with the answers read from the input: its first byte is
+// the length, up to 255 elements, and the bits of the rest are what
+// the comparison says, call after call, round and round.
+@fuzz fn sort_by_any_answers(data: string) {
+    if data.len() < 2 { return }
+    let n = data[0] as int
+    let bits = (data.len() - 1) * 8
+    let mut xs = [Tagged][]
+    for i in 0..n { xs.push(Tagged{ name: f"element number {i}", i: i }) }
+    let mut calls = 0
+    xs.sort(fn(a, b) {
+        let at = calls % bits
+        calls += 1
+        return ((data[1 + at / 8] as int) >> (at % 8)) % 2 == 1
+    })
+    assert(xs.len() == n, "as many as before")
+    let mut seen = List[bool].filled(n, false)
+    for x in xs {
+        assert(x.i >= 0 && x.i < n && !seen[x.i] && x.name == f"element number {x.i}", f"element {x.i} of {n} is there twice or is not one of them")
+        seen[x.i] = true
+    }
+}

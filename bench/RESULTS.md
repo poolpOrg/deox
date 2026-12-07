@@ -13,6 +13,109 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-07, the sort: runs taken as they are, and a merge from both ends
+
+After the branch-free merge of the dispatch entry below, the sort of
+`bench/dispatch` still took about twice Rust's time, and Rust's is
+another algorithm. This entry says what the prelude promises of `sort`,
+what Rust's stable sort does that deox's did not, what was tried, with
+counts, and what is built.
+
+**What is promised** (the prelude's comment on `List.sort`, which is
+all SPEC has of it): the list is sorted in place, so that `less(b, a)`
+holds for no `a` before `b`, and the sort is stable. Nothing is said
+of allocation (`sort` is not `@noalloc`) nor of how many comparisons.
+
+**What it was**: runs of sixteen made by insertion, then merged
+bottom-up between the list and a scratch buffer of its size, whatever
+the input.
+
+**What Rust's `sort_by` does** (driftsort, since 1.81) that it did
+not: it takes runs that are already in order, or in reverse, as they
+are; it merges runs of unequal lengths in an order that keeps them
+balanced; and where the input has no runs it does not merge at all but
+partitions (a stable quicksort, whose inner loop reads the list in
+order and waits on nothing but a counter), with fixed networks for
+small pieces, and it sorts few distinct keys in less than n log n.
+
+Measured on a C program that has deox's sort as it is generated, with
+variants, and Rust's on the same inputs: a million 64-bit integers,
+the sort alone (the program without the sort subtracted), instructions
+exact and cycles from three runs on the loaded machine of the entries
+around this one (gcc 16.2.1 `-O2`, rustc 1.100.1 `-O`).
+
+| input | deox, as it was | runs taken as they are, merged from both ends | Rust |
+|---|---:|---:|---:|
+| the benchmark's, random | 337 M instructions, about 210 M cycles | 293 M, 125 to 150 M | 228 M, 75 to 90 M |
+| in order already | 202 M, 104 M | 7 M, under 5 M | 8 M, 2 M |
+| in reverse | 265 M, 106 M | 12 M, about 5 M | 10 M, 2 M |
+| rising runs of 1,000 | 272 M, 148 M | 157 M, 55 to 65 M | 181 M, 89 M |
+| sixteen keys, at random | 329 M, 217 M | 291 M, 120 to 145 M | 54 M, 21 M |
+
+**Where the time was.** On random input deox ran 1.5 times Rust's
+instructions in 2.3 to 2.8 times its cycles. The branch-free merge
+has no branch to miss and one chain to wait on: the next comparison
+needs the two elements loaded, which needs the two indices, which need
+the last comparison. An element merged costs that chain once, about 8
+cycles, in each of sixteen passes over a million.
+
+**What is built** (`DX_SORT_BODY`, the one template both backends
+compile):
+
+- *Runs taken as they are.* The list is cut where its order breaks: a
+  stretch in order is one run, a strictly descending one is reversed
+  where it lies, and a run shorter than sixteen is filled up by
+  insertion as before. A list in order costs its n - 1 comparisons and
+  no buffer. The runs' ends are kept in an array of at most n/16 + 1
+  indices; a list of sixteen elements or fewer is sorted by insertion
+  alone and allocates nothing, as it always was.
+- *A merge from both ends.* Two chains at once: the front takes the
+  smaller head, the back takes the larger tail, for as many steps as
+  the shorter run is long, and the middle is finished from the front.
+  Each chain waits only on itself, so the processor runs them side by
+  side. Equal elements keep their order: the front takes the left of
+  two equals, the back the right.
+- *A comparison that is no order* could make the two chains take the
+  same element, and an element copied twice is, for a string, freed
+  twice. The chains take one element each a step, so the counts of
+  what is left then go below zero; the merge is done again from the
+  front alone, which copies each element once whatever it is told.
+  The result is the list's elements in some arrangement, each once,
+  as before. The template's comment argues it for every comparison,
+  and it is attacked by tests: every length from 0 to 64 under six
+  kinds of comparison that are no order, a fuzz function fed the
+  answers, and the template itself in a C program, 9 million sorts of
+  up to 300 elements and 100,000 of up to 20,000, by eight kinds of
+  comparison, and 420,000 more under the address and
+  undefined-behaviour sanitizers, with no element lost or twice.
+
+`bench/dispatch` whole, five runs: under the C backend 1,064 M
+instructions and about 560 M cycles before, 1,028 M and about 510 M
+after; under the LLVM backend 1,107 M and about 610 M before, 1,104 M
+and about 595 M after (clang gains less from the two chains than gcc).
+Less than the table promises for the sort alone, and the machine's
+load is in both.
+
+**Tried and not kept.** Runs of 8, 24 or 32 in place of 16: the same
+cycles within noise (270 to 274 M for the whole program), more
+instructions above 16. The same merges in an order that keeps a block
+in the cache until it is sorted: no gain (282 M against 271 M); a
+million integers is 8 MiB and the passes read it in order.
+
+**What would be worth building next, and is not small**: for input
+with no runs, a stable partition in place of merging, as Rust has;
+it is what the last row shows (few distinct keys in a sixth of the
+time) and most of what is left of the first. It is another sort
+beside this one, with its own worst case to bound, and a proposal
+before it is code. The scratch buffer is still the list's size, where
+Rust's is half; with runs of unequal length, merging the shorter of
+two into the buffer would halve it, at a branch a merge.
+
+How these were measured: `perf stat -e instructions:u,cycles:u` on
+each variant and input, the generation of the input measured alone
+and subtracted; the output of every variant checked sorted, with one
+checksum.
+
 ## 2026-12-07, strings: split and join against Rust
 
 What "strings: where the time goes" left written: `split` at about
