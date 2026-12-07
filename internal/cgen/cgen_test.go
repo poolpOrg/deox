@@ -753,6 +753,13 @@ func TestPrograms(t *testing.T) {
 			wantOut: "43 43 64570064 129140128 59 193710192 91 99 290565288\n322850364 548845605 161425214\n10761672 1000 14359668672\n116 387420384 124 516560640\n43 255 43 255 43 140\ntrue false true 1 <state-1 1> state-3 1\ndeferred state-3\n59 93 64570064\n64570064\n59 <state-3 4>\n",
 		},
 		{
+			// An index past the length is refused, not appended.
+			file:      "listinsert.dx",
+			wantOut:   "[0, 1, 2, 3, 4]\n",
+			wantExit:  -1,
+			wantPanic: "insert: index 6 out of range for length 5",
+		},
+		{
 			file:      "boundsproof.dx",
 			wantOut:   "897 39 360 90 360 3 36\n",
 			wantExit:  -1,
