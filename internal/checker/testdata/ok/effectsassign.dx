@@ -1,0 +1,30 @@
+// An assignment whose old value's drop keeps the effect: a value, and
+// a resource whose drop is declared @noblock (docs/effects.md).
+struct Tag {
+    n: int
+}
+
+struct Quiet {
+    n: int
+}
+
+@noblock
+fn (q: own Quiet) drop() { }
+
+struct Holder {
+    t: Tag
+    q: Quiet
+}
+
+@noblock
+fn retag(h: mut Holder, n: int) => h.t = Tag{ n: n }
+
+@noblock
+fn requiet(h: mut Holder, q: own Quiet) => h.q = q
+
+fn main() {
+    let mut h = Holder{ t: Tag{ n: 1 }, q: Quiet{ n: 1 } }
+    retag(&h, 2)
+    requiet(&h, Quiet{ n: 2 })
+    println(f"{h.t.n} {h.q.n}")
+}
