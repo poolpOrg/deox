@@ -122,6 +122,7 @@ functions are declared. Errors carry the library&#39;s own reason.</p>
 <li><a href="#Certificate.public_key"><code>pub fn (c: Certificate) public_key() -&gt; PublicKey!</code></a></li>
 <li><a href="#Certificate.matches"><code>pub fn (c: Certificate) matches(name: string) -&gt; bool</code></a></li>
 <li><a href="#Certificate.verify"><code>pub fn (c: Certificate) verify(options: VerifyOptions) -&gt; ()!</code></a></li>
+<li><a href="#Certificate.verify_at"><code>pub fn (c: Certificate) verify_at(options: VerifyOptions) -&gt; ()!</code></a></li>
 </ul>
 </li>
 <li><a href="#Pool"><code>pub struct Pool { ... }</code></a>
@@ -407,6 +408,16 @@ certificate within its validity at the time asked, every issuer
 allowed to issue, the usage allowed, and the name matched. Ok when
 all of it holds; otherwise the error says which part did not.
 Revocation is not checked.</p>
+<p>The time is options.at, or the clock&#39;s when it is 0, so verify uses
+the clock capability whatever options.at holds: verify_at, which
+never reads the clock, is for a program that gives the time itself.</p>
+</div>
+<h4 id="Certificate.verify_at"><a href="#Certificate.verify_at">fn (Certificate) verify_at</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Certificate">Certificate</a>) verify_at(options: <a href="#VerifyOptions">VerifyOptions</a>) -&gt; ()!</pre>
+<p>Verifies the certificate as verify does, at options.at, which must
+be set: it never reads the clock, and uses no capability. Revocation
+is not checked.</p>
 </div>
 <h3 id="Pool"><a href="#Pool">struct Pool</a></h3>
 <pre>pub struct Pool {

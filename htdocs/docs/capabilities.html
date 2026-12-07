@@ -169,9 +169,16 @@ is:</p>
 <tr><td><code>env</code></td><td><code>os</code>: <code>env</code></td></tr>
 <tr><td><code>process</code></td><td><code>os/process</code> and <code>os/pty</code>: the builtin <code>rt_spawn</code>, which <code>Command.start</code> and <code>pty.start</code> call; <code>os</code>: <code>kill</code>, <code>notify</code>; <code>os/term</code>: <code>window_changes</code></td></tr>
 <tr><td><code>clock</code></td><td><code>time</code>: <code>unix_nanos</code>, <code>local_offset</code></td></tr>
-<tr><td><code>random</code></td><td><code>crypto/rand</code>: <code>bytes</code>; <code>math/random</code>: <code>entropy</code>; <code>os</code>: <code>entropy</code></td></tr>
+<tr><td><code>random</code></td><td><code>crypto/rand</code>: <code>bytes</code>; <code>math/random</code>: <code>entropy</code>; <code>os</code>: <code>entropy</code>; OpenSSL's own draws, in the C functions that make a key, sign (an ECDSA nonce, RSA's blinding) or pad OAEP (<code>crypto/pkey</code>), that sign a certificate or a request (<code>crypto/x509</code>), and that run a TLS handshake (<code>crypto/tls</code>); <code>crypto/pkey</code>: <code>Key.private_encrypted_der</code>, an encrypted key's salt and IV</td></tr>
 </tbody>
 </table>
+<p>Where OpenSSL would read the clock inside C, the library reads it in
+deox and passes it: <code>x509.Certificate.verify</code> and a TLS context that
+verifies call <code>time.unix</code> and give OpenSSL the time, so they are
+<code>clock</code> by that call. <code>verify</code> is <code>clock</code> whatever its options say,
+since a function's set does not depend on its arguments;
+<code>Certificate.verify_at</code>, which takes the time from the options and
+never reads the clock, uses nothing.</p>
 <p>Everything else in the library is computed from these: <code>os.walk</code>,
 <code>os.glob</code>, <code>os.copy_file</code> and <code>time.load_zone</code> use <code>fs</code> because they
 call <code>list_dir</code> and <code>open</code>; <code>net/http.get</code> uses <code>net</code> because
@@ -318,6 +325,27 @@ would need checks at run time, which this sketch avoids; OpenBSD's
 process as a whole, and compose with this.</li>
 <li>It trusts the standard library and the compiler, whose roots table
 is reviewed with them.</li>
+<li>What the C libraries of the standard library read by themselves to
+find the system's configuration is not charged, as the trust store
+OpenSSL finds is not: OpenSSL reads <code>OPENSSL_CONF</code> and <code>openssl.cnf</code>
+when it starts, and <code>SSL_CERT_FILE</code> and <code>SSL_CERT_DIR</code> where a
+verification uses the system's roots (<code>x509.system_roots</code>, a
+<code>tls.Config</code> with no roots); the Vulkan loader under <code>gpu</code> reads
+<code>VK_ICD_FILENAMES</code>, <code>VK_DRIVER_FILES</code>, <code>VK_LAYER_PATH</code>,
+<code>VK_INSTANCE_LAYERS</code> and the drivers' JSON files; OpenBLAS under
+<code>linalg/blas</code> reads <code>OPENBLAS_NUM_THREADS</code> and <code>OMP_NUM_THREADS</code>;
+ALSA under <code>audio</code> reads <code>ALSA_CONFIG_PATH</code>, <code>alsa.conf</code> and
+<code>$HOME/.asoundrc</code>; the C library reads <code>TZ</code> and <code>/etc/localtime</code>
+for <code>time.local_offset</code> (which is <code>clock</code>, the time zone included)
+and <code>/etc/hosts</code>, <code>/etc/resolv.conf</code>, <code>/etc/nsswitch.conf</code>,
+<code>RES_OPTIONS</code> and <code>HOSTALIASES</code> for a name <code>net</code> resolves.</li>
+<li>SQL that SQLite runs reads the clock (<code>date('now')</code>,
+<code>CURRENT_TIMESTAMP</code>) and the system's entropy (<code>random()</code>,
+<code>randomblob()</code>), and may spill a temporary file under <code>TMPDIR</code>,
+inside <code>sqlite3_step</code>, which is charged none: a query is not <code>clock</code>
+or <code>random</code>. An <code>ATTACH</code> from a database <code>sqlite.open_memory</code> made
+opens another in memory, not a file; one from a file database is
+behind the <code>fs</code> of <code>sqlite.open</code>.</li>
 <li>It says nothing about what a dependency computes. A <code>none</code> package
 can still return a wrong answer, panic, or loop.</li>
 </ul>
@@ -411,7 +439,10 @@ so. <code>crypto/tls.build</code> loads the files a <code>tls.Config</code> name
 (<code>SSL_CTX_load_verify_locations</code> and the certificate and key files,
 classified <code>fs</code>), and every context is made by it, so <code>tls.client</code>,
 <code>tls.dial</code>, <code>https.get</code> and <code>wss.dial</code> are <code>fs net</code> where
-<code>http.get</code> is <code>net</code>. Splitting <code>build</code> so that a context with no
+<code>http.get</code> is <code>net</code>. (Later, OpenSSL's own clock and randomness
+were found and charged: a TLS handshake verifies at a time read in
+deox and draws random hellos and key shares, so <code>tls.dial</code> and
+<code>https.get</code> are <code>fs net clock random</code>.) Splitting <code>build</code> so that a context with no
 files names none would make them <code>net</code> again.
 <code>Command.start</code> is written over the builtin <code>rt_spawn</code>, which is the
 root; a stream of a <code>Command</code> or a <code>Pipeline</code> may name a file, so
