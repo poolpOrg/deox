@@ -839,10 +839,25 @@ static void dx_roots_push(dx_roots *t, dx_hdr *h) {
 }
 
 void dx_cbox_release(dx_hdr *h) {
+	if (h->flags & DX_WHITE) {
+		/* A member of the cycle being collected: its count is the
+		 * collector's to read once the members' drops have run, which
+		 * this release is part of. */
+		h->count--;
+		return;
+	}
 	if (dx_dec(h)) {
 		/* Gone for good: drop the value (which releases its children) and
-		 * free, unless the root buffer or a weak handle still names it. */
-		dx_desc(h)->drop(h);
+		 * free, unless the root buffer or a weak handle still names it.
+		 * A value a collection kept has had its drop: its fields only. */
+		if (h->flags & DX_RELEASED) {
+			/* Taken apart by its own drop in a collection that then
+			 * kept it: nothing of it is left to release. */
+		} else if (h->flags & DX_DROPPED) {
+			dx_desc(h)->fields(h);
+		} else {
+			dx_desc(h)->drop(h);
+		}
 		dx_box_dead(h);
 		return;
 	}
@@ -851,7 +866,7 @@ void dx_cbox_release(dx_hdr *h) {
 	h->flags |= DX_BUFFERED;
 	dx_roots *t = dx_current_roots();
 	dx_roots_push(t, h);
-	if (t->nroots > t->threshold) dx_collect_cycles();
+	if (t->nroots > t->threshold && !t->collecting) dx_collect_cycles();
 }
 
 /* Trial deletion (Bacon and Rajan, 2001), synchronous, over the current
@@ -917,8 +932,28 @@ static void dx_collect_white(dx_hdr *h) {
 	dx_desc(h)->trace(h, dx_collect_white_child, NULL);
 }
 
+static void dx_count_child(dx_hdr *c, void *ctx) {
+	DX_UNUSED(ctx);
+	c->count++;
+}
+
+/* A member a destructor made reachable again: kept, with what it
+ * reaches, and the counts its handles held restored. */
+static void dx_keep(dx_hdr *h);
+static void dx_keep_child(dx_hdr *c, void *ctx) {
+	DX_UNUSED(ctx);
+	c->count++;
+	dx_keep(c);
+}
+static void dx_keep(dx_hdr *h) {
+	if (!(h->flags & DX_WHITE)) return;
+	h->flags &= ~DX_WHITE;
+	dx_desc(h)->trace(h, dx_keep_child, NULL);
+}
+
 void dx_collect_cycles(void) {
 	dx_roots *t = dx_current_roots();
+	if (t->collecting) return; /* asked from a destructor it runs */
 	dx_size before = t->nroots;
 	dx_nwhite = 0;
 	/* Mark: drop dead entries, trial-delete from the live ones. */
@@ -937,17 +972,63 @@ void dx_collect_cycles(void) {
 	for (dx_size i = 0; i < t->nroots; i++) dx_scan(t->roots[i]);
 	for (dx_size i = 0; i < t->nroots; i++) t->roots[i]->flags &= ~DX_BUFFERED;
 	for (dx_size i = 0; i < t->nroots; i++) dx_collect_white(t->roots[i]);
-	/* Garbage: release what each value owns except its candidate children,
-	 * which are in this list themselves, then free. */
-	for (dx_size i = 0; i < dx_nwhite; i++) {
-		dx_hdr *h = dx_white[i];
-		dx_desc(h)->drop_shallow(h);
+	/* The garbage is this collection's own list: what its destructors
+	 * do (release, buffer roots) cannot touch it. */
+	dx_hdr **w = dx_white;
+	dx_size n = dx_nwhite, cap = dx_cwhite;
+	dx_white = NULL, dx_nwhite = 0, dx_cwhite = 0;
+	t->nroots = 0;
+	t->collecting = true;
+	/* The members, marked; each count is now the handles from outside
+	 * the cycle, none. */
+	for (dx_size i = 0; i < n; i++) w[i]->flags |= DX_WHITE;
+	/* Phase 1: every member's own drop, the whole cycle intact (SPEC
+	 * 2.4), once; a drop that takes its receiver apart runs after the
+	 * others, since it releases its fields as it goes. */
+	for (int pass = 0; pass < 2; pass++) {
+		for (dx_size i = 0; i < n; i++) {
+			dx_hdr *h = w[i];
+			const dx_box_desc *d = dx_desc(h);
+			if ((h->flags & DX_DROPPED) || d->consumes != (pass == 1)) continue;
+			if (d->consumes) {
+				/* Its drop releases every field, its handles to the
+				 * other members too, which trial deletion has
+				 * counted out already: counted back first. */
+				h->flags |= DX_DROPPED | DX_RELEASED;
+				d->trace(h, dx_count_child, NULL);
+				d->drop_shallow(h);
+			} else if (d->user_drop != NULL) {
+				h->flags |= DX_DROPPED;
+				d->user_drop(h);
+			}
+		}
+	}
+	/* Phase 2: a destructor may have kept a handle to a member, which
+	 * is then alive with what it reaches. Its drop has run: it is not
+	 * dropped again (DX_DROPPED). */
+	for (dx_size i = 0; i < n; i++) {
+		if (w[i]->count > 0) dx_keep(w[i]);
+	}
+	/* Phase 3: what the rest own but one another; phase 4: free. */
+	dx_size freed = 0;
+	for (dx_size i = 0; i < n; i++) {
+		dx_hdr *h = w[i];
+		if ((h->flags & DX_WHITE) && !(h->flags & DX_RELEASED)) dx_desc(h)->fields_shallow(h);
+	}
+	for (dx_size i = 0; i < n; i++) {
+		dx_hdr *h = w[i];
+		if (!(h->flags & DX_WHITE)) continue;
+		h->flags &= ~DX_WHITE;
 		h->count = 0;
 		dx_box_dead(h);
+		freed++;
 	}
-	dx_size freed = dx_nwhite;
-	dx_nwhite = 0;
-	t->nroots = 0;
+	t->collecting = false;
+	if (dx_white == NULL) {
+		dx_white = w, dx_cwhite = cap;
+	} else {
+		free(w);
+	}
 	/* Adapt: a collection that found little raises the bar, one that
 	 * found much lowers it. */
 	if (freed * 4 < before) {

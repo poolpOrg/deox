@@ -292,7 +292,11 @@ enum {
 	DX_WHITE = 32u,
 	DX_LENT = 64u,    /* the box of an interface value that borrows a plain value: in
 	                   * the lender's frame, never counted, never dropped (SPEC 3.1) */
-	DX_GROW = 128u    /* a string's buffer made to grow: its cap is the room it has */
+	DX_GROW = 128u,   /* a string's buffer made to grow: its cap is the room it has */
+	DX_DROPPED = 256u, /* the value's own drop has run (a cycle's member the
+	                    * collector kept): it never runs again (SPEC 2.4) */
+	DX_RELEASED = 512u /* its fields are released too (a drop that took its
+	                    * receiver): the collector frees it without more */
 };
 
 /* A box's count of handles is a pointer's width: no more handles than
@@ -414,6 +418,16 @@ typedef struct dx_box_desc {
 	void (*drop)(dx_hdr *);         /* the value's full drop */
 	void (*drop_shallow)(dx_hdr *); /* everything but candidate children */
 	void (*trace)(dx_hdr *, void (*visit)(dx_hdr *, void *), void *ctx);
+	/* The three phases of a collected cycle (SPEC 2.4): the value's own
+	 * drop with its fields left in place, NULL for a type with none;
+	 * its fields but candidate children, without the drop; and all of
+	 * its fields without the drop, for a value whose drop has run. */
+	void (*user_drop)(dx_hdr *);
+	void (*fields_shallow)(dx_hdr *);
+	void (*fields)(dx_hdr *);
+	/* The drop takes its receiver whole (let T{...} = x): it cannot
+	 * leave the fields in place, and runs, fused, after the others. */
+	bool consumes;
 } dx_box_desc;
 
 typedef struct dx_cbox {
@@ -478,6 +492,9 @@ void dx_collect_cycles(void);
 typedef struct dx_roots {
 	dx_hdr **roots;
 	dx_size nroots, croots, threshold;
+	/* A collection is running: a release of one of its members only
+	 * counts, and no collection starts inside it. */
+	bool collecting;
 } dx_roots;
 dx_roots *dx_current_roots(void);
 
