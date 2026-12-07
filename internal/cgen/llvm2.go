@@ -1024,7 +1024,7 @@ func (l *llGen) dynCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		out = l.allocaFor(sig.Result, "dyn")
 		args = append(args, "ptr "+out)
 	}
-	args = append(args, "ptr "+l.exprBase(ci.Recv))
+	args = append(args, "ptr "+l.dynRecv(ci, sig))
 	vals := make([]string, len(sig.Params))
 	for _, i := range writtenOrder(ci.Args[:len(sig.Params)]) {
 		vals[i] = l.bridgeArg(sig.Params[i], ci.Args[i])
@@ -1042,6 +1042,18 @@ func (l *llGen) dynCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	}
 	l.emit("call void @%s(%s)", name, strings.Join(args, ", "))
 	return llVal{t: types.Unit, v: "undef"}
+}
+
+// dynRecv is the interface value a dynamic call is made on, by
+// address. A method the interface gives the value to (`fn close(own)`)
+// takes it out of its box, which the table's entry frees (vtable): the
+// interface value is given up here, and nothing of it is dropped.
+func (l *llGen) dynRecv(ci *checker.CallInfo, sig *types.Signature) string {
+	if sig.Recv == nil || sig.Recv.Mode != ast.Own {
+		return l.exprBase(ci.Recv)
+	}
+	v := l.expr(ci.Recv, nil)
+	return l.consume(v, ci.Recv).v
 }
 
 // bridgeArg renders an argument as a bridge takes it.
