@@ -190,7 +190,7 @@ fn dgram_sim_server(leaf: string, key: string, ready: chan string, out: chan (in
     let k = pkey.private_from_der(key) or panic("the server's key")
     let mut ps = params()
     ps.max_datagram_frame_size = 1200
-    let cfg = ServerConfig{ chain: chain, key: k, alpn: h3(), params: ps, ticket_keys: [string][] }
+    let cfg = ServerConfig{ chain: chain, key: k, alpn: h3(), params: ps, ticket_keys: [string][], early_data: false }
     let l = listen("0.0.0.0:4433", cfg) or panic("listen")
     ready <- l.addr()
     let c = l.accept() or panic("accept")

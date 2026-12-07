@@ -144,8 +144,11 @@ fn qpack_writer(st: mut quic.SendStream, ch: chan string, done: chan ()) {
 // encoder and decoder streams, and serves the peer's unidirectional
 // streams until the connection ends. The control stream is held there,
 // and so open, for as long.
+// A client's control and QPACK streams go in 0-RTT where its early
+// data can (RFC 9114 §6.2.1: SETTINGS is safe to replay), so that its
+// early requests are not held behind them.
 fn start(c: quic.Conn, lim: Limits, is_server: bool, p: Peer) -> Result[(), quic.ConnError] {
-    let mut ctl = c.open_uni()?
+    let mut ctl = if is_server { c.open_uni()? } else { c.open_uni_early()? }
     let mut first = ""
     quic.put_varint(&first, stream_control)
     first.push(settings_frame(lim))
@@ -154,8 +157,8 @@ fn start(c: quic.Conn, lim: Limits, is_server: bool, p: Peer) -> Result[(), quic
         Err(_) => return Err(c.closure() or quic.ConnError.Cancelled)
     }
     if lim.qpack_capacity > 0 {
-        let mut enc = c.open_uni()?
-        let mut dec = c.open_uni()?
+        let mut enc = if is_server { c.open_uni()? } else { c.open_uni_early()? }
+        let mut dec = if is_server { c.open_uni()? } else { c.open_uni_early()? }
         let mut t = ""
         quic.put_varint(&t, stream_qpack_encoder)
         match enc.write(t) {

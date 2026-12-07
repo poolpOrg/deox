@@ -1,0 +1,129 @@
+// Requests in 0-RTT (#737 step 13): a safe one answered before the
+// handshake ends, marked Early-Data: 1; any other held until it ends,
+// even from a client that sends it early against the rules; and a
+// client of this library that refuses to send one early.
+
+@build(os != "none" && os != "wasi")
+import "crypto/pkey"
+import "crypto/x509"
+import "net/http"
+import "net/quic"
+import "runtime/sim"
+import "strings"
+import "sync"
+import "task"
+import "time"
+
+// What a handler saw of each request: its method, whether its
+// connection's handshake was done, and its Early-Data.
+struct Watch {
+    conn: quic.Conn
+    seen: sync.Mutex[List[string]]
+}
+
+fn (w: Watch) handle(req: http.Request) -> http.Response {
+    let line = f"{req.method} done={w.conn.handshake_done()} early={req.headers.get("Early-Data") or "-"}"
+    w.seen.lock(fn(l) { l.push(line) })
+    return http.response(200, "ok")
+}
+
+fn early_server_cfg(t: Tls) -> quic.ServerConfig {
+    let mut chain = [x509.Certificate][]
+    chain.push(x509.parse(t.leaf) or panic("the leaf"))
+    let key = pkey.private_from_der(t.key) or panic("the key")
+    return quic.ServerConfig{ chain: chain, key: key, alpn: alpn(), params: quic.params(), ticket_keys: [string][], early_data: true }
+}
+
+// Serves each connection with a Watch of its own, all writing to seen.
+fn watch_task(l: quic.Listener, seen: sync.Mutex[List[string]]) {
+    let g = task.group()
+    loop {
+        let c = l.accept() or return
+        let w = Watch{ conn: c.copy(), seen: seen.copy() }
+        let cc = c.copy()
+        g.start(fn() { serve_conn(cc.copy(), w) })
+    }
+}
+
+fn early_sim_server(leaf: string, key: string, ready: chan string, seen: sync.Mutex[List[string]]) {
+    let t = Tls{ leaf: leaf, key: key, root: "" }
+    let l = quic.listen("0.0.0.0:4433", early_server_cfg(t)) or panic("listen")
+    ready <- l.addr()
+    watch_task(l, seen)
+}
+
+// A first connection for a ticket; then a second whose POST, sent early
+// against the rules from a task, and GET, sent early as allowed, both
+// leave in 0-RTT at once.
+fn early_sim_client(addr: string, root: string, out: chan string) {
+    let mut roots = x509.pool()
+    roots.add(x509.parse(root) or panic("the root"))
+    let mut cfg = quic.config(alpn())
+    cfg.name = "www.example.test"
+    cfg.roots = roots
+    cfg.verify_at = time.unix()
+    cfg.early_data = true
+    let first = dial(addr, cfg.copy()) or panic("the first dial")
+    discard (first.send(http.request("GET", f"https://{addr}/first", "") or panic("a request")) or panic("the first request"))
+    first.close()
+    time.sleep(100 * time.millisecond)
+    let second = dial(addr, cfg.copy()) or panic("the second dial")
+    let posted = chan int(1)
+    let g = task.group()
+    let (cc, pa, po) = (second.copy(), addr, posted)
+    g.start(fn() {
+        let r = cc.send_with(http.request("POST", f"https://{pa}/early", "x") or panic("a request"), true) or panic("the early POST")
+        po <- r.status
+    })
+    let got = second.send_early(http.request("GET", f"https://{addr}/early", "") or panic("a request")) or panic("the early GET")
+    let ps = (<-posted) or 0
+    out <- f"{got.status} {ps}"
+    second.close()
+}
+
+@test(seeds: 3)
+fn early_requests_safe_at_once_others_after_the_handshake() {
+    let nw = sim.network()
+    nw.latency(10 * time.millisecond, 10 * time.millisecond)
+    let t = tls()
+    let seen = sync.mutex([string][])
+    let ready = chan string(1)
+    let out = chan string(1)
+    let g = task.group()
+    sim.host("server", fn() {
+        let (lf, k, r, sc) = (t.leaf, t.key, ready, seen.copy())
+        g.start(fn() { early_sim_server(lf, k, r, sc.copy()) })
+    })
+    let addr = (<-ready) or panic("the server's address")
+    sim.host("client", fn() {
+        let (a, r, o) = (addr, t.root, out)
+        g.start(fn() { early_sim_client(a, r, o) })
+    })
+    let statuses = (<-out) or "none"
+    assert(statuses == "200 200", statuses)
+    let lines = seen.get(fn(l) -> List[string] { return l })
+    assert(lines.len() == 3 && lines[0] == "GET done=true early=-", f"{lines.len()}: {lines.get(0) or ""}")
+    let mut get = ""
+    let mut post = ""
+    for line in lines[1..] {
+        if strings.starts_with(line, "GET") { get = line } else { post = line }
+    }
+    assert(get == "GET done=false early=1", f"the early GET: {get}")
+    assert(post == "POST done=true early=-", f"the early POST, held: {post}")
+}
+
+@test fn a_client_refuses_to_send_an_unsafe_request_early() {
+    let t = tls()
+    let (l, h, g) = start_server(t)
+    let cc = dial(l.addr(), client_cfg(t)) or panic("dial")
+    for m in ["POST", "PUT", "DELETE", "PATCH"] {
+        match cc.send_early((http.request(m, url_of(l, "/x"), "x") or panic("a request"))) {
+            Ok(_)  => assert(false, f"a {m} sent early")
+            Err(e) => assert(e.message() != "", m)
+        }
+    }
+    assert(h.seen.load() == 0, "a request reached the server")
+    cc.close()
+    l.close()
+    discard g
+}

@@ -44,7 +44,7 @@ fn ticket_client(p: Pki, name: string, alpn: List[string], store: Tickets) -> Ha
 fn ticket_server(p: Pki, alpn: List[string], keys: List[string], now: int) -> Handshake {
     let mut chain = [x509.Certificate][]
     chain.push(p.leaf)
-    let config = ServerConfig{ chain: chain, key: p.key.clone(), alpn: alpn, params: server_params(), ticket_keys: keys }
+    let config = ServerConfig{ chain: chain, key: p.key.clone(), alpn: alpn, params: server_params(), ticket_keys: keys, early_data: false }
     let mut s = server_handshake(config) or panic("the server")
     s.now_at = now
     return s
@@ -111,6 +111,8 @@ fn shake(c: mut Handshake, s: mut Handshake) -> Outcome {
                 }
                 Secrets(level, suite, read, write) => record(&ce, level, suite, read, write)
                 Complete          => ce.complete = true
+                Early(_, secret)  => ce.early = secret
+                EarlyOutcome(ok)  => ce.outcome = if ok { "taken" } else { "declined" }
             }
         }
         while let Some(ev) = s.poll() {
@@ -127,6 +129,8 @@ fn shake(c: mut Handshake, s: mut Handshake) -> Outcome {
                 }
                 Secrets(level, suite, read, write) => record(&se, level, suite, read, write)
                 Complete          => se.complete = true
+                Early(_, secret)  => se.early = secret
+                EarlyOutcome(_)   => { }
             }
         }
         if !moved || failed != "" { break }
@@ -465,7 +469,7 @@ fn with_modes(c: mut Handshake, modes: string) -> string {
     let p = pki(p256_key(), "www.example.test", 30)
     let mut chain = [x509.Certificate][]
     chain.push(p.leaf)
-    match server_handshake(ServerConfig{ chain: chain, key: p.key.clone(), alpn: h3(), params: server_params(), ticket_keys: keys_of("short") }) {
+    match server_handshake(ServerConfig{ chain: chain, key: p.key.clone(), alpn: h3(), params: server_params(), ticket_keys: keys_of("short"), early_data: false }) {
         Ok(_)  => assert(false, "a ticket key of 5 bytes")
         Err(e) => assert(e.code == crypto_error(internal_alert), e.message())
     }
@@ -473,7 +477,7 @@ fn with_modes(c: mut Handshake, modes: string) -> string {
 
 @test fn what_is_not_a_ticket_opens_to_nothing() {
     let keys = keys_of(key_a())
-    let st = TicketState{ suite: 0x1301, psk: strings.repeat("p", 32), issued: issued_at, name: "n", alpn: "h3" }
+    let st = TicketState{ id: strings.repeat("i", 16), suite: 0x1301, psk: strings.repeat("p", 32), issued: issued_at, age_add: 7, name: "n", alpn: "h3", early: true, params: "" }
     let t = seal_ticket(key_a(), st)
     let back = open_ticket(keys, t, issued_at) or panic("the ticket opens")
     assert(back.psk == st.psk && back.name == "n" && back.alpn == "h3" && back.suite == 0x1301 && back.issued == issued_at, "what was sealed")

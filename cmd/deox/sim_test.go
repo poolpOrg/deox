@@ -789,7 +789,7 @@ fn server(leaf: string, key: string, ready: chan string) {
     let mut chain = [x509.Certificate][]
     chain.push(x509.parse(leaf) or panic("the certificate"))
     let k = pkey.private_from_der(key) or panic("the key")
-    let cfg = quic.ServerConfig{ chain: chain, key: k, alpn: alpn(), params: quic.params(), ticket_keys: [string][] }
+    let cfg = quic.ServerConfig{ chain: chain, key: k, alpn: alpn(), params: quic.params(), ticket_keys: [string][], early_data: false }
     let l = quic.listen("0.0.0.0:4433", cfg) or panic("listen")
     ready <- l.addr()
     let conns = task.group()

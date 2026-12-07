@@ -7,6 +7,9 @@
 //                                to a new socket, through a server; "ok ..." each
 //   quic resume ADDR CA NAME     two connections of one configuration, the second
 //                                resumed by the ticket of the first; "ok resumed"
+//   quic serve-early ADDR CERT KEY   serve, taking early data (0-RTT)
+//   quic resume-early ADDR CA NAME   resume, the second connection's stream in
+//                                0-RTT; "ok early", or "ok declined" in 1-RTT
 
 import "crypto/x509"
 import "io"
@@ -62,9 +65,10 @@ fn serve_conn(c: mut quic.Conn) {
     }
 }
 
-fn serve(addr: string, cert: string, key: string) {
+fn serve(addr: string, cert: string, key: string, early: bool) {
     let mut cfg = quic.load_server_config(cert, key, alpn()) or panic("the server's certificate")
     cfg.params.max_datagram_frame_size = 1200
+    cfg.early_data = early
     let l = quic.listen(addr, cfg) or panic("listen")
     println(f"listening {l.addr()}")
     let conns = task.group()
@@ -170,16 +174,67 @@ fn resume(addr: string, ca: string, name: string) {
     }
 }
 
+// Two connections of one configuration whose early data is on: the
+// first leaves a ticket, the second sends its stream in 0-RTT with it.
+// "ok early" when the server took it, "ok declined" when it answered
+// in 1-RTT; the answer checked either way.
+fn resume_early(addr: string, ca: string, name: string) {
+    let pem = os.read_file(ca) or panic("the CA file")
+    let mut roots = x509.pool()
+    discard roots.add_pem(pem)
+    let mut cfg = quic.config(alpn())
+    cfg.name = name
+    cfg.roots = roots
+    cfg.early_data = true
+    let first = match quic.dial(addr, cfg.copy()) {
+        Ok(c)  => c
+        Err(e) => {
+            println(f"FAIL dial 1: {e.message()}")
+            os.exit(1)
+        }
+    }
+    match one(first, 0) {
+        Ok(_)  => { }
+        Err(e) => println(f"FAIL stream 0: {e.message()}")
+    }
+    first.close(0, "done")
+    if cfg.tickets.len() == 0 { println("FAIL no ticket after the first connection") }
+    let c = match quic.dial(addr, cfg.copy()) {
+        Ok(c)  => c
+        Err(e) => {
+            println(f"FAIL dial 2: {e.message()}")
+            os.exit(1)
+        }
+    }
+    let mut s = c.open_stream_early() or panic("an early stream")
+    let msg = pattern(9, 1000)
+    discard s.write(msg)
+    s.close_write()
+    match io.read_all(&s) {
+        Ok(back) => {
+            if back != msg { println(f"FAIL {back.len()} bytes back, not {msg.len()}") }
+        }
+        Err(e)   => println(f"FAIL the early stream: {e.message()}")
+    }
+    if !c.resumed() { println("FAIL the second connection did not resume") }
+    println(if s.early() { "ok early" } else { "ok declined" })
+    c.close(0, "done")
+}
+
 fn main() {
     let args = os.args()
     if args.len() == 5 && args[1] == "serve" {
-        serve(args[2], args[3], args[4])
+        serve(args[2], args[3], args[4], false)
+    } else if args.len() == 5 && args[1] == "serve-early" {
+        serve(args[2], args[3], args[4], true)
+    } else if args.len() == 5 && args[1] == "resume-early" {
+        resume_early(args[2], args[3], args[4])
     } else if args.len() == 5 && args[1] == "echo" {
         client(args[2], args[3], args[4])
     } else if args.len() == 5 && args[1] == "resume" {
         resume(args[2], args[3], args[4])
     } else {
-        println("usage: quic serve ADDR CERT KEY | quic echo ADDR CA NAME | quic resume ADDR CA NAME")
+        println("usage: quic serve|serve-early ADDR CERT KEY | quic echo|resume|resume-early ADDR CA NAME")
         os.exit(2)
     }
 }

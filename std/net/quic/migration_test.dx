@@ -149,7 +149,7 @@ fn mig_sim_server(leaf: string, key: string, ready: chan string) {
     let mut chain = [x509.Certificate][]
     chain.push(x509.parse(leaf) or panic("the server's certificate"))
     let k = pkey.private_from_der(key) or panic("the server's key")
-    let cfg = ServerConfig{ chain: chain, key: k, alpn: h3(), params: params(), ticket_keys: [string][] }
+    let cfg = ServerConfig{ chain: chain, key: k, alpn: h3(), params: params(), ticket_keys: [string][], early_data: false }
     let l = listen("0.0.0.0:4433", cfg) or panic("listen")
     ready <- l.addr()
     let c = l.accept() or panic("accept")

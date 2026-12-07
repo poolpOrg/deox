@@ -1,0 +1,316 @@
+// 0-RTT (#737 step 13), between two machines: early data taken once per
+// ticket, before any of it is read, within the window and the ticket's
+// limits; declined otherwise, and then sent again in 1-RTT, once.
+
+@build(os != "none" && os != "wasi")
+import "crypto/rand"
+import "crypto/x509"
+import "encoding/binary"
+import "strings"
+import "time"
+
+fn early_server(p: Pki, keys: List[string], early: bool, r: Replay, sl: Limits, now_at: int) -> Machine {
+    let mut chain = [x509.Certificate][]
+    chain.push(p.leaf)
+    let sc = ServerConfig{ chain: chain, key: p.key.clone(), alpn: h3(), params: params(), ticket_keys: keys, early_data: early }
+    let mut s = server_machine(sc, sl, system_random, 0) or panic("the server")
+    s.hs.early_ok = early
+    s.hs.replay = Some(r.copy())
+    s.hs.now_at = now_at
+    return s
+}
+
+fn early_client(p: Pki, store: Tickets, early: bool, cl: Limits) -> Machine {
+    let mut roots = x509.pool()
+    roots.add(p.root)
+    let mut config = client_config("www.example.test", h3(), params())
+    config.roots = roots
+    config.tickets = store.copy()
+    config.early_data = early
+    return client_machine(config, cl, system_random, "server:443", 0) or panic("the client")
+}
+
+fn pair_of(c: Machine, s: Machine) -> Pair {
+    return Pair{ c: c, s: s, now: 0, drop_server: 0, from: "client:5000", lost_to: "" }
+}
+
+// A full handshake that leaves an early ticket in store, issued at now_at
+// by a server of keys and limits sl.
+fn early_first(p: Pki, store: Tickets, keys: List[string], r: Replay, sl: Limits, now_at: int) {
+    let mut q = pair_of(early_client(p, store, false, limits()), early_server(p, keys, true, r, sl, now_at))
+    q.run_until(both_established, 1000)
+    q.settle()
+    assert(both_established(q), "the first handshake")
+    let held = store.for_name("www.example.test", time.unix()) or panic("a ticket kept")
+    assert(held.early && held.params != "", "a ticket that allows early data, with the server's parameters")
+}
+
+fn early_keys_of(k: string) -> List[string] {
+    let mut l = [string][]
+    l.push(k)
+    return l
+}
+
+fn key_e() -> string => strings.repeat("E", 32)
+
+// Everything the server has read on stream id so far.
+fn read_now(m: mut Machine, id: u64) -> string {
+    let mut got = ""
+    discard read_all(&m, id, &got)
+    return got
+}
+
+@test fn early_data_is_read_before_the_handshake_ends() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let store = tickets()
+    let r = replay(max_early_tickets)
+    let at = time.unix()
+    early_first(p, store, early_keys_of(key_e()), r, limits(), at)
+    let mut q = pair_of(early_client(p, store, true, limits()), early_server(p, early_keys_of(key_e()), true, r, limits(), at + 1))
+    assert(q.c.early_state == 1, "early data offered")
+    let id = q.c.open_stream_early(true) or panic("an early stream")
+    q.c.write(id, "GET /index") or panic("written")
+    q.c.close_write(id) or panic("closed")
+    // The client's first datagram: its Initial and its 0-RTT.
+    let (d, _) = q.c.poll_send(q.now) or panic("the first datagram")
+    q.s.feed(d, q.from, q.now)
+    assert(q.s.hs.early_accepted && !q.s.complete, "taken before the handshake ends")
+    assert(r.len() == 1, "the ticket in the store before any early byte is read")
+    assert(read_now(&q.s, id) == "GET /index" && q.s.stream_early(id), "read early")
+    q.run_until(both_established, 1000)
+    assert(both_established(q) && q.c.early_state == 2 && q.c.stream_early(id), "the client's early data taken")
+}
+
+@test fn a_ticket_s_early_data_is_taken_once_and_a_declined_request_goes_again_once() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let store = tickets()
+    let r = replay(max_early_tickets)
+    let at = time.unix()
+    early_first(p, store, early_keys_of(key_e()), r, limits(), at)
+    let held = store.for_name("www.example.test", time.unix()) or panic("the ticket")
+    for n in 0..2 {
+        store.keep("www.example.test", held)
+        let mut q = pair_of(early_client(p, store, true, limits()), early_server(p, early_keys_of(key_e()), true, r, limits(), at + 1))
+        let id = q.c.open_stream_early(true) or panic("an early stream")
+        q.c.write(id, f"GET /{n}") or panic("written")
+        q.c.close_write(id) or panic("closed")
+        q.run_until(fn(q: Pair) -> bool { return both_established(q) && q.s.streams.contains(id) && q.s.streams[id].final_size != None }, 1000)
+        assert(both_established(q), f"use {n + 1}: the handshake completes")
+        assert(q.s.hs.resumed, f"use {n + 1}: resumed")
+        if n == 0 {
+            assert(q.s.hs.early_accepted && q.c.early_state == 2, "the first use's early data taken")
+        } else {
+            assert(!q.s.hs.early_accepted && q.c.early_state == 3, "the second use's declined")
+            assert(strings.contains(q.s.hs.early_declined, "taken before"), q.s.hs.early_declined)
+        }
+        // Read once, whether it came early or again in 1-RTT.
+        let got = read_now(&q.s, id)
+        assert(got == f"GET /{n}", f"use {n + 1}: {got:?}")
+        assert(q.s.stream_early(id) == (n == 0), f"use {n + 1}: early {q.s.stream_early(id)}")
+    }
+}
+
+@test fn a_replayed_client_hello_s_early_data_is_never_read() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let store = tickets()
+    let r = replay(max_early_tickets)
+    let at = time.unix()
+    early_first(p, store, early_keys_of(key_e()), r, limits(), at)
+    let mut q = pair_of(early_client(p, store, true, limits()), early_server(p, early_keys_of(key_e()), true, r, limits(), at + 1))
+    let id = q.c.open_stream_early(true) or panic("an early stream")
+    q.c.write(id, "GET /once") or panic("written")
+    let (d, _) = q.c.poll_send(q.now) or panic("the first datagram")
+    q.s.feed(d, q.from, q.now)
+    assert(q.s.hs.early_accepted, "the real one taken")
+    // The same datagram, byte for byte, to another server of the same
+    // listener: its early data is declined and none of it read.
+    let mut other = early_server(p, early_keys_of(key_e()), true, r, limits(), at + 1)
+    other.feed(d, "attacker:6000", 0)
+    assert(!other.hs.early_accepted && other.streams.len() == 0, "the replay's early data read")
+    assert(strings.contains(other.hs.early_declined, "taken before"), other.hs.early_declined)
+    // The real connection completes.
+    q.run_until(both_established, 1000)
+    assert(both_established(q) && read_now(&q.s, id) == "GET /once", "the real one")
+}
+
+@test fn a_full_store_declines_and_drops_nothing() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let r = replay(1)
+    let at = time.unix()
+    let a = tickets()
+    let b = tickets()
+    early_first(p, a, early_keys_of(key_e()), r, limits(), at)
+    early_first(p, b, early_keys_of(key_e()), r, limits(), at)
+    let ha = a.for_name("www.example.test", time.unix()) or panic("a")
+    let hb = b.for_name("www.example.test", time.unix()) or panic("b")
+    for (store, held, want) in [(a.copy(), ha, true), (b.copy(), hb, false), (a.copy(), ha, false)] {
+        store.keep("www.example.test", held)
+        let mut q = pair_of(early_client(p, store, true, limits()), early_server(p, early_keys_of(key_e()), true, r, limits(), at + 1))
+        q.run_until(both_established, 1000)
+        assert(both_established(q) && q.s.hs.early_accepted == want, f"taken {q.s.hs.early_accepted}: {q.s.hs.early_declined}")
+    }
+    assert(r.len() == 1, "the store kept its one ticket")
+}
+
+@test fn a_ticket_used_early_then_plainly_then_early_again() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let store = tickets()
+    let r = replay(max_early_tickets)
+    let at = time.unix()
+    early_first(p, store, early_keys_of(key_e()), r, limits(), at)
+    let held = store.for_name("www.example.test", time.unix()) or panic("the ticket")
+    for (early, taken) in [(true, true), (false, false), (true, false)] {
+        store.keep("www.example.test", held)
+        let mut q = pair_of(early_client(p, store, early, limits()), early_server(p, early_keys_of(key_e()), true, r, limits(), at + 1))
+        q.run_until(both_established, 1000)
+        assert(both_established(q) && q.s.hs.resumed, f"early {early}: resumed")
+        assert(q.s.hs.early_accepted == taken, f"early {early}: taken {q.s.hs.early_accepted}, {q.s.hs.early_declined}")
+    }
+}
+
+@test fn an_age_outside_the_window_or_a_clock_step_declines() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let at = time.unix()
+    // The server's view of the age 9 s and 11 s past the client's, and
+    // the client's 20 s past the server's; then the server's clock
+    // stepped back to before the ticket was issued.
+    for (server_at, client_back, taken, resumed) in [
+        (at + 9, 0, true, true),
+        (at + 11, 0, false, true),
+        (at, 20, false, true),
+        (at - 5, 0, false, false),
+    ] {
+        let store = tickets()
+        let r = replay(max_early_tickets)
+        early_first(p, store, early_keys_of(key_e()), r, limits(), at)
+        if client_back > 0 {
+            let mut h = store.for_name("www.example.test", time.unix()) or panic("the ticket")
+            h.received -= client_back
+            store.keep("www.example.test", h)
+        }
+        let mut q = pair_of(early_client(p, store, true, limits()), early_server(p, early_keys_of(key_e()), true, r, limits(), server_at))
+        q.run_until(both_established, 1000)
+        assert(both_established(q), f"{server_at - at}/{client_back}: completes")
+        assert(q.s.hs.early_accepted == taken && q.s.hs.resumed == resumed, f"{server_at - at}/{client_back}: taken {q.s.hs.early_accepted}, resumed {q.s.hs.resumed}: {q.s.hs.early_declined}")
+    }
+}
+
+@test fn a_server_that_restarted_or_allows_less_declines() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let at = time.unix()
+    let store = tickets()
+    let r = replay(max_early_tickets)
+    early_first(p, store, early_keys_of(key_e()), r, limits(), at)
+    let held = store.for_name("www.example.test", time.unix()) or panic("the ticket")
+    // A restarted listener has a key of its own, new: the ticket does not
+    // open, and the handshake is a full one.
+    let mut q = pair_of(early_client(p, store, true, limits()), early_server(p, early_keys_of(strings.repeat("N", 32)), true, replay(max_early_tickets), limits(), at + 1))
+    q.run_until(both_established, 1000)
+    assert(both_established(q) && !q.s.hs.resumed && !q.s.hs.early_accepted, q.s.hs.early_declined)
+    // A server whose limits are lower than the ticket's server's.
+    store.keep("www.example.test", held)
+    let mut lower = limits()
+    lower.conn_window = lower.conn_window / 2
+    let mut q2 = pair_of(early_client(p, store, true, limits()), early_server(p, early_keys_of(key_e()), true, r, lower, at + 1))
+    q2.run_until(both_established, 1000)
+    assert(both_established(q2) && q2.s.hs.resumed && !q2.s.hs.early_accepted, "lower limits")
+    assert(strings.contains(q2.s.hs.early_declined, "allows less"), q2.s.hs.early_declined)
+    // A server that takes no early data.
+    store.keep("www.example.test", held)
+    let mut q3 = pair_of(early_client(p, store, true, limits()), early_server(p, early_keys_of(key_e()), false, r, limits(), at + 1))
+    q3.run_until(both_established, 1000)
+    assert(both_established(q3) && !q3.s.hs.early_accepted && q3.c.early_state == 3, "off")
+}
+
+@test fn early_bytes_past_the_server_s_limits_close_the_connection() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let at = time.unix()
+    let store = tickets()
+    let r = replay(max_early_tickets)
+    let mut small = limits()
+    small.stream_window = 2000
+    early_first(p, store, early_keys_of(key_e()), r, small, at)
+    // A client that remembers more than the server allowed.
+    let mut h = store.for_name("www.example.test", time.unix()) or panic("the ticket")
+    let mut more = decode_params(h.params, true) or panic("the parameters")
+    more.initial_max_stream_data_bidi_remote = 1 << 20
+    h.params = encode_params(more)
+    store.keep("www.example.test", h)
+    let mut q = pair_of(early_client(p, store, true, limits()), early_server(p, early_keys_of(key_e()), true, r, small, at + 1))
+    let id = q.c.open_stream_early(true) or panic("an early stream")
+    q.c.write(id, strings.repeat("x", 6000)) or panic("written")
+    q.run_until(fn(q: Pair) -> bool { return q.s.closing() }, 1000)
+    match q.s.closure() {
+        Some(c) => match c {
+            Local(code, _, _, _) => assert(code == flow_control_error, f"closed with {code}")
+            _                    => assert(false, "closed otherwise")
+        }
+        None    => assert(false, "early bytes past the limits taken")
+    }
+}
+
+@test fn a_0rtt_packet_before_the_client_hello_is_held_and_after_the_handshake_dropped() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let at = time.unix()
+    let store = tickets()
+    let r = replay(max_early_tickets)
+    early_first(p, store, early_keys_of(key_e()), r, limits(), at)
+    let mut q = pair_of(early_client(p, store, true, limits()), early_server(p, early_keys_of(key_e()), true, r, limits(), at + 1))
+    let id = q.c.open_stream_early(true) or panic("an early stream")
+    q.c.write(id, "GET /held") or panic("written")
+    q.c.close_write(id) or panic("closed")
+    let (d, _) = q.c.poll_send(q.now) or panic("the first datagram")
+    // The 0-RTT packet alone first, then the whole datagram.
+    let h = parse_header(d, 0, local_cid_len) or panic("the Initial")
+    assert(h.kind == PacketType.Initial && h.end < d.len(), "a 0-RTT packet after the Initial")
+    let early_pkt = d[h.end..]
+    q.s.feed(early_pkt, q.from, q.now)
+    assert(q.s.streams.len() == 0 && q.s.early_held.len() == 1, "held, not read")
+    q.s.feed(d, q.from, q.now)
+    assert(read_now(&q.s, id) == "GET /held", "read once the ClientHello took it")
+    q.run_until(both_established, 1000)
+    q.settle()
+    // After the handshake: dropped, and nothing read twice.
+    q.s.feed(early_pkt, q.from, q.now)
+    assert(q.s.early_held.len() == 0 && read_now(&q.s, id) == "", "a 0-RTT packet after the handshake read")
+}
+
+@test fn a_ticket_s_early_data_size_other_than_quic_s_closes() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let store = tickets()
+    let mut c = ticket_client(p, "www.example.test", h3(), store)
+    let mut s = ticket_server(p, h3(), [string][], issued_at)
+    let o = shake(&c, &s)
+    assert(o.failed == "" && o.complete, o.failed)
+    let mut body = ""
+    binary.push_u32_be(&body, 86400)
+    body.push("\x00\x00\x00\x01")
+    put_vec8(&body, "")
+    put_vec16(&body, rand.bytes(64))
+    let mut ed = ""
+    put_ext(&ed, ext_early_data, "\x00\x00\x40\x00")
+    put_vec16(&body, ed)
+    let mut m = ""
+    put_message(&m, new_session_ticket, body)
+    match c.feed(Level.Application, m) {
+        Ok(_)  => assert(false, "a ticket's early data size of 16384 taken")
+        Err(e) => assert(e.code == protocol_violation, f"{e.code}: {e.message()}")
+    }
+}
+
+@test fn an_early_resumption_s_psk_is_wiped_where_it_lies() {
+    // The client's early secret is made from the PSK while h.offered
+    // holds it; the ServerHello's wipe still finds it with one holder.
+    let p = pki(p256_key(), "www.example.test", 30)
+    let store = tickets()
+    let r = replay(max_early_tickets)
+    let at = time.unix()
+    early_first(p, store, early_keys_of(key_e()), r, limits(), at)
+    let mut q = pair_of(early_client(p, store, true, limits()), early_server(p, early_keys_of(key_e()), true, r, limits(), at + 1))
+    assert(q.c.early_state == 1, "early data offered")
+    let pat = live_at(q.c.hs.offered_psk())
+    q.run_until(both_established, 1000)
+    assert(both_established(q) && q.s.hs.early_accepted, "resumed with early data")
+    let why = wiped_at(q.c.hs.offered_psk(), pat, "the PSK offered with early data")
+    assert(why == "", why)
+}

@@ -149,6 +149,8 @@ struct Dgram {
 // What a handle asks of a connection's task.
 enum Req {
     Open(bidi: bool, reply: chan Result[u64, ConnError])
+    OpenEarly(bidi: bool, reply: chan Result[u64, ConnError])
+    StreamEarly(id: u64, reply: chan bool)
     Accept(bidi: bool, reply: chan Result[u64, ConnError])
     Read(id: u64, max: int, reply: chan Result[string, io.Error])
     Write(id: u64, data: string, reply: chan Result[(), io.Error])
@@ -184,6 +186,9 @@ pub struct Conn {
     reqs: chan Req
     gone: chan ()
     ready: chan ()
+    // Closed once the handshake is complete, or the connection over:
+    // ready closes before it where early data went (0-RTT).
+    done: chan ()
     info: sync.Mutex[Info]
     stop: chan ()
     // A client's: the tasks of its socket and its protocol. A server's
@@ -357,10 +362,49 @@ pub fn (c: Conn) open_stream() -> Result[Stream, ConnError] {
     return Ok(Stream{ id: id, conn: c.copy(), read_done: false, write_done: false, half: false, drop_code: 0 })
 }
 
+/// Opens a bidirectional stream whose first bytes may go in 0-RTT,
+/// before the handshake ends: on a client whose config has early_data
+/// set, resuming with a ticket that allows it. Otherwise, or when the
+/// server declines early data, it is open_stream, and its bytes go in
+/// 1-RTT, once. Write to it only what is safe to replay: a request that
+/// changes nothing (RFC 8446 §8).
+pub fn (c: Conn) open_stream_early() -> Result[Stream, ConnError] {
+    let reply = chan Result[u64, ConnError](1)
+    let id = c.ask_u64(Req.OpenEarly(bidi: true, reply: reply), reply)?
+    return Ok(Stream{ id: id, conn: c.copy(), read_done: false, write_done: false, half: false, drop_code: 0 })
+}
+
+/// Whether the handshake is complete. A connection that sent or took
+/// early data is in use before it is.
+pub fn (c: Conn) handshake_done() -> bool {
+    select {
+        <-c.done => return true
+        _        => return false
+    }
+}
+
+/// Waits for the handshake to complete: at once where it did; an
+/// Error when the connection ended first.
+pub fn (c: Conn) wait_handshake() -> Result[(), ConnError] {
+    select {
+        <-c.done => {}
+        <-c.stop => return Err(ConnError.Cancelled)
+    }
+    if let Some(e) = c.info.get(fn(i) -> ConnError? { return i.closure }) { return Err(e) }
+    return Ok(())
+}
+
 /// Opens a stream this side only sends on.
 pub fn (c: Conn) open_uni() -> Result[SendStream, ConnError] {
     let reply = chan Result[u64, ConnError](1)
     let id = c.ask_u64(Req.Open(bidi: false, reply: reply), reply)?
+    return Ok(SendStream{ s: Stream{ id: id, conn: c.copy(), read_done: true, write_done: false, half: false, drop_code: 0 } })
+}
+
+/// open_uni, whose first bytes may go in 0-RTT as open_stream_early's.
+pub fn (c: Conn) open_uni_early() -> Result[SendStream, ConnError] {
+    let reply = chan Result[u64, ConnError](1)
+    let id = c.ask_u64(Req.OpenEarly(bidi: false, reply: reply), reply)?
     return Ok(SendStream{ s: Stream{ id: id, conn: c.copy(), read_done: true, write_done: false, half: false, drop_code: 0 } })
 }
 
@@ -406,6 +450,22 @@ pub struct Stream {
 
 /// The stream's ID (§2.1).
 pub fn (s: Stream) id() -> u64 => s.id
+
+/// Whether the stream's data went in 0-RTT: on a client, opened with
+/// open_stream_early and taken by the server; on a server, come before
+/// the handshake was complete, which a replay could have sent again
+/// (RFC 8446 §8), and which is to be acted on only where that is safe.
+pub fn (s: Stream) early() -> bool {
+    let reply = chan bool(1)
+    select {
+        s.conn.reqs <- Req.StreamEarly(id: s.id, reply: reply) => {}
+        <-s.conn.gone => return false
+    }
+    select {
+        got = <-reply => return got or false
+        <-s.conn.gone => return false
+    }
+}
 
 /// Up to max bytes, waiting until at least one is there; "" at the
 /// peer's FIN. A reset stream is an error.
@@ -731,6 +791,8 @@ struct WriteWait {
 
 struct StreamWait {
     bidi: bool
+    // An open of a stream whose first bytes may go in 0-RTT.
+    early: bool
     reply: chan Result[u64, ConnError]
 }
 
@@ -772,15 +834,17 @@ fn waits() -> Waits {
 // the client's proof of address, if a Retry asked for one.
 enum Setup {
     Client(cfg: ClientConfig, addr: string, lim: Limits)
-    Server(cfg: ServerConfig, lim: Limits, retried: (string, string)?)
+    Server(cfg: ServerConfig, lim: Limits, retried: (string, string)?, early: bool, replay: Replay)
 }
 
 fn machine_of(setup: Setup) -> Machine! {
     match own setup {
-        Client(cfg, addr, lim)    => return client_machine(cfg, lim, system_random, addr, time.now())
-        Server(cfg, lim, retried) => {
+        Client(cfg, addr, lim)                   => return client_machine(cfg, lim, system_random, addr, time.now())
+        Server(cfg, lim, retried, early, replay) => {
             let mut m = server_machine(cfg, lim, system_random, time.now())?
             if let Some((odcid, rscid)) = retried { m.retried_from(odcid, rscid) }
+            m.hs.early_ok = early
+            m.hs.replay = Some(replay)
             return Ok(m)
         }
     }
@@ -790,7 +854,7 @@ fn machine_of(setup: Setup) -> Machine! {
 // connection by before it chooses its own, that of the client's first
 // Initial: it is the connection's until it ends, and taken out of the
 // table with the rest.
-fn conn_task(setup: Setup, o: Outlet, inbox: chan Dgram, reqs: chan Req, gone: chan (), ready: chan (), info: sync.Mutex[Info], reg: Registry?, first: string, quit: chan ()?, rebind: chan net.Udp?) {
+fn conn_task(setup: Setup, o: Outlet, inbox: chan Dgram, reqs: chan Req, gone: chan (), ready: chan (), done: chan (), info: sync.Mutex[Info], reg: Registry?, first: string, quit: chan ()?, rebind: chan net.Udp?) {
     let mut m = match machine_of(setup) {
         Ok(m)  => m
         Err(e) => {
@@ -801,6 +865,7 @@ fn conn_task(setup: Setup, o: Outlet, inbox: chan Dgram, reqs: chan Req, gone: c
                 o.poke()
             }
             close(ready)
+            close(done)
             close(gone)
             return
         }
@@ -809,6 +874,7 @@ fn conn_task(setup: Setup, o: Outlet, inbox: chan Dgram, reqs: chan Req, gone: c
     w.rebind = rebind
     let mut registered = [string][]
     let mut was_ready = false
+    let mut was_done = false
     let mut counted = reg != None
     // Why the connection ended; None when the task's scope was
     // cancelled, which ends the loop where it waits.
@@ -878,8 +944,12 @@ fn conn_task(setup: Setup, o: Outlet, inbox: chan Dgram, reqs: chan Req, gone: c
             }
         }
         if sent { o.poke() }
-        if !was_ready && (m.complete || m.closing()) {
-            was_ready = true
+        // Ready for its handles at the end of the handshake, or once
+        // early data goes (a client's offered, a server's taken): then
+        // before it, and done says when it ends (RFC 9001 §4.6).
+        let early_ready = !m.closing() && (m.is_client && m.early_state == 1 || !m.is_client && m.hs.early_accepted)
+        let over = m.complete || m.closing()
+        if (!was_ready && (over || early_ready)) || (!was_done && over) {
             let alpn = m.hs.alpn()
             let remote = m.peer
             let retried = m.retried
@@ -897,7 +967,14 @@ fn conn_task(setup: Setup, o: Outlet, inbox: chan Dgram, reqs: chan Req, gone: c
                 i.resumed = resumed
                 if why != None { i.closure = why }
             })
-            close(ready)
+            if !was_ready {
+                was_ready = true
+                close(ready)
+            }
+            if over && !was_done {
+                was_done = true
+                close(done)
+            }
         }
         if counted && (m.complete || m.closing()) {
             counted = false
@@ -965,6 +1042,7 @@ fn conn_task(setup: Setup, o: Outlet, inbox: chan Dgram, reqs: chan Req, gone: c
         close(q)
         o.poke()
     }
+    if !was_done { close(done) }
     close(gone)
 }
 
@@ -978,8 +1056,10 @@ fn closed_error(m: Machine) -> ConnError {
 
 fn take_req(m: mut Machine, w: mut Waits, r: Req) {
     match own r {
-        Open(bidi, reply)         => w.opens.push(StreamWait{ bidi: bidi, reply: reply })
-        Accept(bidi, reply)       => w.accepts.push(StreamWait{ bidi: bidi, reply: reply })
+        Open(bidi, reply)         => w.opens.push(StreamWait{ bidi: bidi, early: false, reply: reply })
+        OpenEarly(bidi, reply)    => w.opens.push(StreamWait{ bidi: bidi, early: true, reply: reply })
+        StreamEarly(id, reply)    => reply <- m.stream_early(id)
+        Accept(bidi, reply)       => w.accepts.push(StreamWait{ bidi: bidi, early: false, reply: reply })
         Read(id, max, reply)      => w.reads.insert(id, ReadWait{ max: max, reply: reply })
         Write(id, data, reply)    => w.writes.insert(id, WriteWait{ data: data, reply: reply })
         CloseWrite(id)            => { discard m.close_write(id) }
@@ -1058,11 +1138,17 @@ fn serve(m: mut Machine, w: mut Waits) {
     let mut kept = [StreamWait][]
     for sw in w.opens {
         let reply = sw.reply
-        if !m.complete && !m.closing() {
+        // Before the handshake ends, only an early open, while the
+        // client's early data is offered (0-RTT); and a server's open,
+        // once it took early data, in 1-RTT (0.5-RTT, RFC 9001 §4.1.1).
+        let early_now = sw.early && m.is_client && m.early_state == 1
+        let server_early = !m.is_client && m.hs.early_accepted && m.spaces[2].write.is_some()
+        if !m.complete && !m.closing() && !early_now && !server_early {
             kept.push(sw)
             continue
         }
-        match m.open_stream(sw.bidi) {
+        let opened = if early_now { m.open_stream_early(sw.bidi) } else { m.open_stream(sw.bidi) }
+        match opened {
             Ok(id) => reply <- Ok(id)
             Err(e) => {
                 if e == StreamError.Blocked {
@@ -1134,13 +1220,14 @@ fn fail_all(w: mut Waits, why: ConnError) {
     w.stops.clear()
 }
 
-fn new_conn() -> (Conn, chan Req, chan (), chan (), sync.Mutex[Info]) {
+fn new_conn() -> (Conn, chan Req, chan (), chan (), chan (), sync.Mutex[Info]) {
     let reqs = chan Req(64)
     let gone = chan ()(1)
     let ready = chan ()(1)
+    let done = chan ()(1)
     let info = sync.mutex(Info{ alpn: "", remote: "", established: false, retried: false, resumed: false, closure: None })
-    let c = Conn{ reqs: reqs, gone: gone, ready: ready, info: info.copy(), stop: never(), tasks: task.group() }
-    return (c, reqs, gone, ready, info)
+    let c = Conn{ reqs: reqs, gone: gone, ready: ready, done: done, info: info.copy(), stop: never(), tasks: task.group() }
+    return (c, reqs, gone, ready, done, info)
 }
 
 /// Dials a server at "host:port" and waits for the handshake: the
@@ -1164,7 +1251,7 @@ fn dial_with(addr: string, cfg: ClientConfig, lim: Limits, stop: chan ()) -> Res
         Ok(s)  => s
         Err(e) => return Err(ConnError.Io(err: e))
     }
-    let (conn, reqs, gone, ready, info) = new_conn()
+    let (conn, reqs, gone, ready, done, info) = new_conn()
     let inbox = chan Dgram(256)
     let quit = chan ()(1)
     let o = outlet()
@@ -1180,9 +1267,10 @@ fn dial_with(addr: string, cfg: ClientConfig, lim: Limits, stop: chan ()) -> Res
     let mut setup = Some(Setup.Client(cfg: c, addr: addr, lim: lim))
     let to_gone = gone
     let to_ready = ready
+    let to_done = done
     let to_info = info.copy()
     conn.tasks.start(fn() {
-        if let Some(st) = setup.take() { conn_task(st, o, inbox, reqs, to_gone, to_ready, to_info.copy(), None, "", Some(quit), Some(rebind)) }
+        if let Some(st) = setup.take() { conn_task(st, o, inbox, reqs, to_gone, to_ready, to_done, to_info.copy(), None, "", Some(quit), Some(rebind)) }
     })
     select {
         <-ready => {}
@@ -1334,6 +1422,10 @@ fn listen_task(sock: net.Udp, cfg: ServerConfig, lim: Limits, retry_after: int, 
     let mut ticket_keys = [string][]
     for k in cfg.ticket_keys { ticket_keys.push(k) }
     if ticket_keys.len() == 0 { ticket_keys.push(rand.bytes(32)) }
+    // Early data: only under the listener's own key, whose tickets no
+    // other server opens, so that this store sees every use of them.
+    let early = cfg.early_data && cfg.ticket_keys.len() == 0
+    let replays = replay(max_early_tickets)
     loop {
         let dg = match recv_or_quit(inbox, quit) {
             Some(d) => d
@@ -1391,20 +1483,21 @@ fn listen_task(sock: net.Udp, cfg: ServerConfig, lim: Limits, retry_after: int, 
         // config's, the datagrams' size alone is read.
         let mut ps = params()
         ps.max_datagram_frame_size = cfg.params.max_datagram_frame_size
-        let sc = ServerConfig{ chain: chain, key: cfg.key.clone(), alpn: cfg.alpn, params: ps, ticket_keys: ticket_keys }
-        let (conn, reqs, gone, ready, info) = new_conn()
+        let sc = ServerConfig{ chain: chain, key: cfg.key.clone(), alpn: cfg.alpn, params: ps, ticket_keys: ticket_keys, early_data: cfg.early_data }
+        let (conn, reqs, gone, ready, done, info) = new_conn()
         let cinbox = chan Dgram(256)
         reg.table.lock(fn(t) { t.conns.insert(h.dcid, cinbox) })
         discard reg.handshaking.add(1)
-        let mut setup = Some(Setup.Server(cfg: sc, lim: lim, retried: retried))
+        let mut setup = Some(Setup.Server(cfg: sc, lim: lim, retried: retried, early: early, replay: replays.copy()))
         let to_o = o
         let to_inbox = cinbox
         let to_gone = gone
         let to_ready = ready
+        let to_done = done
         let to_reg = reg.copy()
         let to_first = h.dcid
         kids.start(fn() {
-            if let Some(st) = setup.take() { conn_task(st, to_o, to_inbox, reqs, to_gone, to_ready, info.copy(), Some(to_reg.copy()), to_first, None, None) }
+            if let Some(st) = setup.take() { conn_task(st, to_o, to_inbox, reqs, to_gone, to_ready, to_done, info.copy(), Some(to_reg.copy()), to_first, None, None) }
         })
         let to_accepted = accepted
         let to_quit = quit

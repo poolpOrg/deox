@@ -31,7 +31,7 @@ fn wiped_at(s: string, at: int, what: string) -> string {
 @test fn a_ticket_s_state_holds_no_piece_of_its_plaintext() {
     // The PSK, the name and the protocol are copies: a piece of the
     // plaintext would keep it, PSK and all, past its wipe.
-    let st = TicketState{ suite: 0x1301, psk: strings.repeat("P", 32), issued: issued_at, name: "www.example.test", alpn: "h3" }
+    let st = TicketState{ id: strings.repeat("i", ticket_id_len), suite: 0x1301, psk: strings.repeat("P", 32), issued: issued_at, age_add: 7, name: "www.example.test", alpn: "h3", early: true, params: "params" }
     let mut plain = st.encode()
     let mut got = decode_ticket_state(plain) or panic("the state")
     assert(got.psk == st.psk && got.name == st.name && got.alpn == st.alpn, "decoded")

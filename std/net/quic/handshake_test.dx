@@ -65,7 +65,7 @@ fn client_for(p: Pki, name: string) -> Handshake {
 fn server_for(p: Pki, alpn: List[string]) -> Handshake {
     let mut chain = [x509.Certificate][]
     chain.push(p.leaf)
-    let config = ServerConfig{ chain: chain, key: p.key.clone(), alpn: alpn, params: server_params(), ticket_keys: [string][] }
+    let config = ServerConfig{ chain: chain, key: p.key.clone(), alpn: alpn, params: server_params(), ticket_keys: [string][], early_data: false }
     return server_handshake(config) or panic("the server")
 }
 
@@ -77,10 +77,14 @@ struct End {
     ap_write: string
     suite: Suite
     complete: bool
+    // The client's early traffic secret, as this end has it, and a
+    // client's outcome of its early data: "" none, "taken", "declined".
+    early: string
+    outcome: string
 }
 
 fn end() -> End {
-    return End{ hs_read: "", hs_write: "", ap_read: "", ap_write: "", suite: Suite.Aes128Gcm, complete: false }
+    return End{ hs_read: "", hs_write: "", ap_read: "", ap_write: "", suite: Suite.Aes128Gcm, complete: false, early: "", outcome: "" }
 }
 
 fn keep(level: Level, data: string) -> string => data
@@ -102,6 +106,8 @@ fn pump(c: mut Handshake, s: mut Handshake, ce: mut End, se: mut End, tamper: fn
                         }
                         Secrets(level, suite, read, write) => record(&ce, level, suite, read, write)
                         Complete          => ce.complete = true
+                        Early(_, secret)  => ce.early = secret
+                        EarlyOutcome(ok)  => ce.outcome = if ok { "taken" } else { "declined" }
                     }
                 }
                 None     => break
@@ -118,6 +124,8 @@ fn pump(c: mut Handshake, s: mut Handshake, ce: mut End, se: mut End, tamper: fn
                         }
                         Secrets(level, suite, read, write) => record(&se, level, suite, read, write)
                         Complete          => se.complete = true
+                        Early(_, secret)  => se.early = secret
+                        EarlyOutcome(_)   => { }
                     }
                 }
                 None     => break
