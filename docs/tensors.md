@@ -4,7 +4,7 @@ Status: being built. Steps 1 to 21 of "How it would be built" are
 done, and their *Done* paragraphs say what was built and how it is
 tested; steps 22 to 26 are the plan of
 [#965](https://github.com/poolpOrg/deox/issues/965), training beyond
-SGD, of which steps 22 to 24 are done; steps 9 to 12 added broadcasting, tensors on the GPU and a
+SGD, of which steps 22 to 24 are done and 25 but for one part; steps 9 to 12 added broadcasting, tensors on the GPU and a
 training run on either
 ([#459](https://github.com/poolpOrg/deox/issues/459)). It was written
 to find out what deox needs to give a machine-learning programmer
@@ -1662,6 +1662,50 @@ are listed under "Open questions".
     tape's; a step of Adam on the device against the host's, bit for
     bit; and `submissions()` shows that the step no longer reads a
     tensor back.
+
+    *Begun: `slice`, `concat`, the square root and Adam's step.*
+    `device.Tensor` gains `slice(axis, start, end)`, `sqrt()`
+    and the function `device.concat(ts, axis)`, and `device.Backend`
+    calls them where it copied to the processor and back.
+    `slice_kernel` is one invocation a word of the result, which is
+    where it was in the source: blocks of the result from blocks of
+    the tensor, at an offset, with no buffer of strides. `concat` is
+    `concat_kernel`, two tensors' blocks in turn, folded for more
+    operands. Both move words, so an `f64` tensor's two words go as
+    they are; an `f16` or `bf16` one goes through its `f32` widening,
+    as its other operations do. The square root is code 7 of the map
+    kernels, `gpu.sqrt_f32` and `gpu.sqrt_f64`. A slice of no
+    elements is the device's error, since a buffer holds at least
+    one. Adam's step is `adam_kernel`, behind a new operation of
+    `grad.Backend`, `adam_step`, the whole step where a backend has
+    it as one: the device's writes the parameter and the two moments,
+    each at its own index, in one dispatch with no buffer between,
+    and returns false for another element type than `f32`, as the
+    processor always does, and then the rule over the other
+    operations runs.
+
+    Tested by std/tensor/device's shape_test.dx and optim_test.dx, on
+    `gpu.cpu()` and the Vulkan device: every slice and every concat,
+    of one, two and three tensors, along each axis of a tensor of
+    rank 3 against the processor's bit for bit, in `f32`, `f16`,
+    `bf16` and, where the device has them, `f64`; the root of 500
+    numbers and of zeros of both signs, a subnormal, an infinity and
+    a negative number; a tape's concat, a slice and a root with no
+    submission before a read, and the gradients through concat to the
+    processor's; five steps of Adam whose parameter and both moments
+    are the processor's bit for bit, but for a zero's sign, with no
+    submission in a step; and an `f16` parameter, which takes the
+    rule. The package's 22 tests and std/tensor/grad's 20 pass under
+    both backends and `-effects` on the Radeon 8060S.
+
+    *Left: the softmax along another axis than the last.* The
+    processor has two: along the last axis its `f32` kernel, eight
+    lanes, which step 14's device kernels give bit for bit; along
+    another, each line in `float`, in order, rounded to the element
+    type, which a device without `f64` cannot give. Whether the
+    processor's becomes the one kernel along every axis, or the
+    device's is held to a tolerance there, is the user's to say; it
+    still goes to the processor and back.
 
 26. **Dispatches of any length.** `gpu.Device.run` refuses more than
     65,535 workgroups, so an element-wise operation stops at
