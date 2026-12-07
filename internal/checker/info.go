@@ -3,6 +3,7 @@ package checker
 import (
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/target"
+	"github.com/poolpOrg/deox/internal/token"
 	"github.com/poolpOrg/deox/internal/types"
 )
 
@@ -252,6 +253,14 @@ type Info struct {
 	// FuncFiles is the file each function of a checked package is
 	// declared in.
 	FuncFiles map[*types.Func]string
+	// Kept is where the body of a function keeps each parameter whose
+	// mode was inferred as kept: what a message about a use after the
+	// move, a hover and deox doc point at.
+	Kept map[*types.Param]Kept
+	// modeVars are the variables of the parameters whose mode a body
+	// may learn, with the function and the parameter each stands for
+	// (modes.go).
+	modeVars map[*types.Var]keep
 	// IfaceBoxes marks each value used where an interface is wanted:
 	// boxed into an interface value, which allocates the box unless
 	// the value is lent to a borrowed parameter (effects.go). Unlike
@@ -556,6 +565,8 @@ func newInfo() *Info {
 		NoPanicCalls:  map[*types.Func][]*types.Func{},
 		EffectSteps:   map[*types.Func][]EffectStep{},
 		FuncFiles:     map[*types.Func]string{},
+		Kept:          map[*types.Param]Kept{},
+		modeVars:      map[*types.Var]keep{},
 		SafeOps:       map[ast.Node]bool{},
 		IndexAdds:     map[*ast.BinaryExpr]bool{},
 		IfaceBoxes:    map[ast.Expr]*types.Named{},
@@ -574,4 +585,60 @@ func newInfo() *Info {
 type CtTest struct {
 	Func *types.Func
 	N    int64
+}
+
+// Kept is where a function's body was found to keep a parameter whose
+// mode it infers (modes.go): the first use that keeps it.
+type Kept struct {
+	File string
+	Pos  token.Pos
+}
+
+// KeptParam is a parameter a function keeps with no mode written: the
+// mode was read from its body, or from the interface its type claims.
+type KeptParam struct {
+	// Name is the parameter's; Recv is set for a method's receiver.
+	Name string
+	Recv bool
+	// Line is the line of the function's file that keeps it, or 0 when
+	// an interface the type claims says so.
+	Line int
+}
+
+// KeptVar reports whether v is a parameter its function keeps with no
+// mode written, and the line of the body that keeps it: 0 when an
+// interface the type claims says so.
+func (info *Info) KeptVar(v *types.Var) (line int, ok bool) {
+	k, is := info.modeVars[v]
+	if !is || k.fn == nil || k.fn.Sig == nil {
+		return 0, false
+	}
+	prm := modeOf(k.fn.Sig, k.index)
+	if prm == nil || prm.Mode != ast.Own {
+		return 0, false
+	}
+	return info.Kept[prm].Pos.Line, true
+}
+
+// Keeps lists the parameters fn keeps that its source writes no mode
+// for, the receiver first: what a caller gives up and the declaration
+// does not show.
+func (info *Info) Keeps(fn *types.Func) []KeptParam {
+	if fn == nil || fn.Sig == nil || fn.Decl == nil || fn.Decl.Body == nil {
+		return nil
+	}
+	var out []KeptParam
+	add := func(prm *types.Param, d *ast.Param, recv bool) {
+		if prm == nil || d == nil || prm.Mode != ast.Own || d.Mode != ast.Borrow {
+			return
+		}
+		out = append(out, KeptParam{Name: d.Name, Recv: recv, Line: info.Kept[prm].Pos.Line})
+	}
+	add(fn.Sig.Recv, fn.Decl.Receiver, true)
+	for i, prm := range fn.Sig.Params {
+		if i < len(fn.Decl.Params) {
+			add(prm, fn.Decl.Params[i], false)
+		}
+	}
+	return out
 }

@@ -23,12 +23,12 @@ fn parts(h: Holder) -> Conn => h.c  // ERROR "cannot return a borrow of paramete
 fn main() {
     let a = Conn{ id: 1 }
     let h = stores(a)
-    println(f"{a.id}")  // ERROR "a was moved at line 25 and cannot be used again"
+    println(f"{a.id}")  // ERROR "a was moved into stores at line 25 (line 17 keeps it) and cannot be used again"
     let keep: fn(Conn) -> Holder = stores  // ERROR "stores has type fn(own Conn) -> Holder, not fn(Conn) -> Holder"
     let read: fn(Conn) -> int = reads
     let g = fn(c: Conn) -> Holder => Holder{ c: c }  // ERROR "cannot initialize field c with a borrow of c"
     let b = Conn{ id: 2 }
     let k = stores(b)
-    let k2 = stores(b)  // ERROR "b was moved at line 31 and cannot be used again"
-    println(f"{reads(b)}")  // ERROR "b was moved at line 32 and cannot be used again"
+    let k2 = stores(b)  // ERROR "b was moved into stores at line 31 (line 17 keeps it) and cannot be used again"
+    println(f"{reads(b)}")  // ERROR "b was moved into stores at line 32 (line 17 keeps it) and cannot be used again; stores keeps what it is given and Conn cannot be copied, so b can be used once: use it before the call, or make the call its last use"
 }

@@ -738,6 +738,18 @@ func (sn *snapshot) objTargetPlain(obj types.Object, name, cur string) *target {
 	return nil
 }
 
+// keptLine is the line that keeps v, a parameter kept with no mode
+// written; 0 when an interface says so, and -1 for any other variable.
+func (sn *snapshot) keptLine(v *types.Var) int {
+	if sn.info == nil {
+		return -1
+	}
+	if line, ok := sn.info.KeptVar(v); ok {
+		return line
+	}
+	return -1
+}
+
 // localTarget describes a local variable or a parameter.
 func (sn *snapshot) localTarget(v *types.Var, cur string) *target {
 	typ := "?"
@@ -748,6 +760,13 @@ func (sn *snapshot) localTarget(v *types.Var, cur string) *target {
 	switch {
 	case v.MutBind:
 		code = v.Name() + ": mut " + typ + " // names a part of the subject of match mut"
+	case v.IsParam && sn.keptLine(v) >= 0:
+		// Kept with no mode written: the declaration is shown as it is
+		// written, and the mode read from the body is said beside it.
+		code = v.Name() + ": " + typ + " // parameter, kept"
+		if line := sn.keptLine(v); line > 0 {
+			code += fmt.Sprintf(" (line %d keeps it)", line)
+		}
 	case v.IsParam && v.Mode != ast.Borrow:
 		code = v.Name() + ": " + v.Mode.String() + " " + typ + " // parameter"
 	case v.IsParam:
