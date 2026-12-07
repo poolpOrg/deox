@@ -5379,6 +5379,7 @@ func (c *Checker) tupleLit(e *ast.TupleLit, want types.Type) *operand {
 	c.subjectTuple = nil
 	tt := &types.Tuple{}
 	var ops []*operand
+	var gone []bool
 	for i, el := range e.Elems {
 		var ew types.Type
 		if wt != nil {
@@ -5393,6 +5394,13 @@ func (c *Checker) tupleLit(e *ast.TupleLit, want types.Type) *operand {
 		t := c.assignTo(op, ew, "tuple element", el.Pos())
 		ops = append(ops, op)
 		tt.Elems = append(tt.Elems, t)
+		// gone are the elements whose variable had moved when it was
+		// read, which reading it has said.
+		was := false
+		if op.v != nil {
+			_, was = c.fn.moved[op.v]
+		}
+		gone = append(gone, was)
 	}
 	if view {
 		// The subject of a match: when an element cannot be moved and
@@ -5426,21 +5434,16 @@ func (c *Checker) tupleLit(e *ast.TupleLit, want types.Type) *operand {
 		}
 	}
 	// The elements were all read before any is taken, so a variable
-	// named twice was not yet moved when its second mention was read:
-	// it is held to the rule here, where the first has taken it.
-	var taken map[*types.Var]bool
-	for _, op := range ops {
-		if v := op.v; v != nil && op.mode == value && !op.borrowed && !op.field {
-			if _, moved := c.fn.moved[v]; taken[v] && moved {
-				// A value is copied where it is taken and is not
-				// moved; what moved cannot be taken twice.
+	// named twice was not yet moved when its mentions were read, here
+	// or in an element that has since taken it: (c, c), (c, Some(c)).
+	// Each is held to the rule where it is taken: one that has moved
+	// since it was read cannot be taken again.
+	for i, op := range ops {
+		if v := op.v; v != nil && op.mode == value && !op.borrowed && !op.field && !gone[i] {
+			if _, moved := c.fn.moved[v]; moved {
 				c.checkNotMoved(v, op.pos)
 				continue
 			}
-			if taken == nil {
-				taken = map[*types.Var]bool{}
-			}
-			taken[v] = true
 		}
 		c.consume(op, "build a tuple")
 		if op.mode == value {

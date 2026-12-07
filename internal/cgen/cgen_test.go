@@ -227,6 +227,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "1 9 3 k a 6 6\nabab 12 3 7 x 34 10 4\n",
 		},
 		{
+			// A tuple that names a variable twice where nothing moves
+			// twice: values, a field read, a copied handle.
+			file:    "tupletwice.dx",
+			wantOut: "6 texttext 3 p text p\n6\n1 one 2 4\ntexts texts\n7\nclose 4 four\nclose 3 three\nclose 2 two!\nclose 1 one\n",
+		},
+		{
 			// Methods' modes, read from their bodies and from the
 			// interfaces their types claim.
 			file:    "infermethod.dx",
@@ -2096,6 +2102,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/infermethod.dx", must: true},
 		{file: "../checker/testdata/ok/infercopy.dx", must: true},
 		{file: "../checker/testdata/ok/recheck.dx", must: true},
+		{file: "../checker/testdata/ok/tupletwice.dx", must: true},
 		{file: "../checker/testdata/ok/adapterpanic.dx", args: []string{"value"}, must: true},
 		{file: "../checker/testdata/ok/adapterpanic.dx", args: []string{"generic"}, must: true},
 		{file: "../checker/testdata/ok/handover.dx", must: true},
