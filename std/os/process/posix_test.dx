@@ -267,3 +267,19 @@ fn scratch(name: string) -> string => os.temp_dir() + f"/deox_process_{os.pid()}
     }
     return Ok
 }
+
+// A variable's name that is empty or holds an = names no variable: the
+// = would end it and set another, PATH for "PATH=/tmp/x:". The pipeline
+// refuses to run, and one with a name that is one sets it.
+@test fn an_environment_name_with_an_equals_sign_is_refused() {
+    match pipeline([command("sh", ["-c", "echo $PATH"])]).env("PATH=/tmp/x:", "y").output() {
+        Ok(out) => assert(false, f"ran, with PATH {out}")
+        Err(e)  => assert(strings.contains(e.message(), "cannot be named"), e.message())
+    }
+    match pipeline([command("true", [])]).env("", "y").run() {
+        Ok(_)  => assert(false, "ran with an empty name")
+        Err(e) => assert(strings.contains(e.message(), "cannot be named"), e.message())
+    }
+    let out = pipeline([command("sh", ["-c", "echo $DEOX_TEST_VAR"])]).env("DEOX_TEST_VAR", "a=b").output() or panic("run")
+    assert(out == "a=b", out)
+}
