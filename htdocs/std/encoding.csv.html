@@ -51,7 +51,8 @@ is kept as it is, line ends included, so that every record the
 writer writes reads back as itself. An empty line is skipped. A last
 line without a line end is a record like the others. A byte order
 mark at the start of the input, which spreadsheets write, is skipped
-too.</p>
+too; one inside quotes is kept, and the writer quotes a field that
+begins with one.</p>
 <p>The reader is strict by default and says where it stopped, by line
 and by column, both from 1, the column counted in bytes: a quote
 inside a field that is not quoted, text after a closing quote, a
