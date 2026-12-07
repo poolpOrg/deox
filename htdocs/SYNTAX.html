@@ -1162,7 +1162,8 @@ and floats under the rules of §4.4. <code>b as u64</code> of a <code>bool</code
 the way back is <code>x != 0</code>. <code>xs as []f64</code> views a <code>[]float</code> as a
 <code>[]f64</code>, and <code>xs as []i64</code> a <code>[]int</code>, either way and for free;
 <code>&amp;(w as []f64)</code> passes a mutable slice <code>w</code> to a <code>mut []f64</code>
-parameter. No other slices convert.</li>
+parameter. In an arm of <code>match type T</code> that names one type, a <code>[]T</code>
+is viewed as that type's slice is. No other slices convert.</li>
 </ul>
 <h2 id="15-closures"><a href="#15-closures">15. Closures</a></h2>
 <p>One form, Go's <code>fn</code> literal, with an expression-bodied short form that

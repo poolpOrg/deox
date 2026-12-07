@@ -1657,6 +1657,14 @@ slice <code>w</code> that has a name, is passed to a <code>mut []f64</code> para
 elements, and if it narrows the slice it was given it narrows the
 view, not <code>w</code>. A view of a view, <code>&amp;(xs[a..b] as []f64)</code>, is not
 taken: the slice is bound first, <code>let mut w = xs[a..b]</code>.</li>
+<li>*A slice of a type parameter is viewed where the parameter is one
+type.* In an arm of <code>match type T</code> that names one type (§3.1),
+<code>float =&gt; ...</code>, a <code>[]T</code> is a <code>[]float</code> and <code>xs as []f64</code> is its
+view, as <code>&amp;(out as []f64)</code> is of a mutable one; so a function
+generic over <code>float</code> and <code>f64</code> reaches one kernel over <code>f64</code> from
+two arms, viewing in the one and passing the slice as it is in the
+other. Outside such an arm, in <code>_</code> and in an arm that names several
+types, <code>T</code> is not one type and a <code>[]T</code> is not viewed.</li>
 </ul>
 </li>
 </ul>
