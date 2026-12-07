@@ -1,0 +1,42 @@
+import "time"
+
+// A document of n anchors, then an alias to each.
+fn aliased(n: int) -> string {
+    let mut sb = ""
+    for i in 0..n { sb.push(f"a{i}: &x{i} v{i}\n") }
+    for i in 0..n { sb.push(f"b{i}: *x{i}\n") }
+    return sb
+}
+
+// The fastest of three parses of text, in nanoseconds.
+fn best_parse(text: string) -> int {
+    let mut best: int = 0
+    for i in 0..3 {
+        let t0 = time.now()
+        match parse(text) {
+            Ok(_)  => { }
+            Err(e) => assert(false, e.message())
+        }
+        let ns = time.now() - t0
+        if i == 0 || ns < best { best = ns }
+    }
+    return best
+}
+
+// An alias is found by its name at once: four times the anchors and
+// aliases, about four times the time, where a walk back over every
+// anchor for each alias made it sixteen.
+@test fn aliases_grow_with_the_text_not_its_square() {
+    let small = best_parse(aliased(10000))
+    let large = best_parse(aliased(40000))
+    let ratio = large as float / (if small > 0 { small } else { 1 }) as float
+    assert(ratio < 9.0, f"40000 aliases take {ratio:.1f} times as long as 10000")
+}
+
+// An anchor defined again names its latest node from there on.
+@test fn an_alias_takes_the_latest_anchor_of_its_name() -> ()! {
+    let v = parse("a: &x one\nb: *x\nc: &x two\nd: *x\n")?
+    let text = v.encode()
+    assert(text == parse("a: one\nb: one\nc: two\nd: two\n")?.encode(), text)
+    return Ok
+}
