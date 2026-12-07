@@ -871,6 +871,22 @@ there is one.
    the second, pocketfft's real butterflies, is what remains of the
    real transforms' gap. Medium, then large.
 
+   *The first done, forward.* For an even n, the bins 1 to h − 1 of the
+   separation run in lanes (`separate_f64`, and `separate_f32` by
+   scripts/fftsimd.py): Z[h−k] for consecutive k is a vector loaded and
+   reversed, the twiddles come from a split copy of the plan's, and the
+   bins go to the scratch's free half and then into place, which a slice
+   of `Complex[T]`, not one of numbers, has to be. The bits are those of
+   the scalar separation, which a test holds in float, f64 and f32 for
+   every even length to 300. Measured at a load average of 5 to 10, as
+   the minimum of six to eight runs taken alternately against main: f64
+   real transforms of 1024 1.24 times, of 4096 1.27 times, of 65536
+   1.17 times, of 2^20 1.09 times; f32 of 4096 1.51 times and of 65536
+   1.28 times; odd lengths, which have no such pass, unchanged. The
+   inverse's combining pass was done the same way and gained nothing,
+   0.97 to 1.01 times: its bins must first be copied apart into re and
+   im, which costs what the lanes save, so it stays scalar.
+
 Together, by these estimates:
 - **The odd DCT-IV** goes from 8.2 to about 2.5 times SciPy (steps 1, 3 and 4).
 - **The DCT-II** goes to about 1.3 times (steps 2 and 4).
