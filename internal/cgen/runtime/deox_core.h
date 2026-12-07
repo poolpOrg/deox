@@ -1615,7 +1615,11 @@ static inline bool dx_all_zero(const void *p, dx_size n) {
 			dx_size hi = lo + 2 * width < n ? lo + 2 * width : n; \
 			dx_size i = lo, j = mid, k = lo; \
 			while (i < mid && j < hi) { \
-				if (LESS(ctx, &src[j], &src[i])) dst[k++] = src[j++]; else dst[k++] = src[i++]; \
+				bool r_ = LESS(ctx, &src[j], &src[i]); \
+				const T *p_ = r_ ? &src[j] : &src[i]; \
+				dst[k++] = *p_; \
+				j += r_; \
+				i += !r_; \
 			} \
 			while (i < mid) dst[k++] = src[i++]; \
 			while (j < hi) dst[k++] = src[j++]; \

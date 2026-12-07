@@ -13,6 +13,53 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-07, dispatch: where the time goes, and a merge without a branch
+
+#1038 asks why Rust takes half of deox's time in `dispatch` (68.2 ms
+against 141.2 and 134.2 in the quiet run below). Profiled with `perf`
+on the same AMD Ryzen AI Max+ 395, under a load average of 20 to 40,
+so counts in user mode are what is given, five runs each, and times
+only as what one run beside another read.
+
+The program makes 1,000,000 shapes behind an interface, calls `area`
+on each ten times, then sorts 1,000,000 integers with a closure. Each
+part timed, in ms:
+
+| part | deox, C backend | deox, LLVM backend | Rust |
+|---|---:|---:|---:|
+| the shapes made | 40 to 45 | 43 to 47 | 27 to 31 |
+| 10,000,000 calls through the interface | 30 to 31 | 52 to 56 | 35 to 39 |
+| the sort | 78 to 86 | 53 to 55 | 25 to 27 |
+| the rest of the process: its start, and the boxes freed at the end | about 35 | about 35 | about 25 |
+
+The calls are not the cost: the C backend's are faster than Rust's.
+The sort is. It is a merge sort, runs of sixteen by insertion and then
+merged, with the closure inlined. Its merge step chose which side to
+copy with a branch, which no predictor can learn on random data: the C
+backend's program missed 9.0 million branches where Rust's missed 0.9
+million. The step now reads the comparison as a number: it picks the
+element's address, copies it and advances one index by it and the
+other by its complement. clang had already compiled the LLVM backend's
+merge that way.
+
+| build | instructions | cycles | branches missed |
+|---|---:|---:|---:|
+| deox, C backend, before | 959 M | 629 to 670 M | 9.0 M |
+| deox, C backend, after | 1,062 M | 547 to 562 M | 1.1 M |
+| deox, LLVM backend | 1,106 M | 576 to 601 M | 1.1 M |
+| Rust | 808 M | 354 to 389 M | 0.9 M |
+
+The sort went from about 80 ms to about 58 on the C backend under
+that load. The figures of the quiet run are not taken again here.
+
+What is left against Rust: its sort is still twice as fast, 26 ms: it
+is not a merge sort from runs of sixteen but one that partitions
+(`sort_by` is stable, driftsort) with sorting networks for small
+runs; a different algorithm is a step of its own. Making the shapes
+takes a third more than Rust's `Box::new`, and freeing them at the end
+as much. And the LLVM backend's interface call takes 52 to 56 ms where
+the C backend's takes 30, which nobody has looked at yet.
+
 ## 2026-12-07, sieve and hashmap: where the time goes
 
 #1038 asks why deox is behind C in `sieve` (10 to 20%) and in `hashmap`
