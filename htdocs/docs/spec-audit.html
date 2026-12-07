@@ -120,7 +120,8 @@ it is a segfault too, on a <code>List</code> an empty list. (SPEC §11.17)</li>
 <code>{ 0 }</code>. For <code>struct P { s: string }</code>, <code>(int, string)()</code> and
 <code>[2]string{}</code> the elements segfault on use. A zeroed <code>Option</code> is
 <code>Some(0)</code>, because <code>Some</code> is variant 0: <code>[2]Option[int]{}[0] == None</code>
-is false. (SPEC §11.2)</li>
+is false. (SPEC §11.2) Fixed by #1136: both backends write a
+string and an <code>Option</code> with a tag member by member, at any depth.</li>
 <li>**Use after free through <code>defer</code>.** The deferred statement is
 checked where it is written and nothing stops a later move:
 <code>let s = ...; defer println(s); take(s)</code> compiles, and the defer reads

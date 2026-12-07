@@ -156,7 +156,8 @@ output is the file itself).</p>
 so none should appear. A place that needs one anyway gets an issue.</li>
 <li><strong>Defaults</strong> (SPEC §11.2): the AST's structs are built whole, never
 by <code>T()</code>, so the zeroed-<code>Option</code> hole should not be met. If it is, an
-issue rather than a workaround.</li>
+issue rather than a workaround. (The hole is closed since #1136: a
+default <code>Option</code> is <code>None</code> at any depth.)</li>
 <li><strong>A large enum and large matches</strong>: the token kinds and the
 expression variants. Their compile time and code size are a finding
 in themselves.</li>

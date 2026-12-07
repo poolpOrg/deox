@@ -354,9 +354,9 @@ pattern but a struct's, calls of functions and of methods by value,
 by <code>mut</code> (the caller's storage, changed in place) and by <code>own</code>,
 generic instances with their bindings, operators a type defines,
 and units erased. Reading another package-level value evaluates it
-on its own budget, once. A struct's default is its fields'; an
-enum's is left alone, since the backends still emit it as zeroed
-memory (SPEC §11.2).</p>
+on its own budget, once. A struct's default is its fields'; one
+that holds an Option is not evaluated at build time yet, though the
+backends write it as None since #1136 (SPEC §11.2).</p>
 <p>Purity is not computed ahead: the interpreter implements only pure
 operations, and anything else ends the evaluation, which is sound
 because with constant arguments the path taken is the one the
