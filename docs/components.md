@@ -553,10 +553,12 @@ Each step is one pull request with its tests.
    Preact's time (step 9). The diff
    itself is not what costs: a thousand rows swapped, updated or
    cleared stay near the floor. The download was twenty times
-   Preact's, and is sixteen times since: 132,768 bytes gzipped after
-   step 9, once #1159 took out a `snprintf` that had linked the C
-   library's printf into every page (bench/RESULTS.md, "a page's
-   size"). It is not the runtime nor the
+   Preact's. It is fifteen times since: 119,815 bytes gzipped, after
+   #1159 took out a `snprintf` that had linked the C library's printf
+   into every page, and after #1177 made one instance of a generic
+   function per type where each generic caller had its own
+   (bench/RESULTS.md, "a page's size" and "a page after one instance
+   per binding"; docs/web-page-size.md). It is not the runtime nor the
    standard library carried whatever the program uses, as this page
    first said: measured, the runtime and the C library are a tenth of
    the code, and nothing unreached is linked. Most of it is the
@@ -657,54 +659,55 @@ Each step is one pull request with its tests.
    1.2, with one outlier run at 1.8. The operations that touch a row or
    two took 1.4 to 1.9 times. The page was 143,479 bytes gzipped in
    those runs, 10 KB of it a `snprintf` that #1141 had linked. Without
-   it (#1159) the page is 132,768, 16.2 times Preact's 8,180; the
-   applier itself made the module 4.3 KB smaller.
+   it (#1159) the page was 132,768. With one instance of a generic
+   function per type (#1177) it is 119,815, 14.6 times Preact's
+   8,180. The applier itself made the module 4.3 KB smaller.
+
 10. **Rendering in the turn** (#1102). After step 9, the operations
-   that change a row or two still took 1.4 to 1.9 times Preact's time.
-   Each was the same frame longer. The diff walking the whole list,
-   the view rebuilt before it, the crossing and the applier all fit
-   inside one frame, as Preact's work does. The extra frame was the
-   loop's own wait: it waited for the next animation frame before
-   rendering.
+    that change a row or two still took 1.4 to 1.9 times Preact's time.
+    Each was the same frame longer. The diff walking the whole list,
+    the view rebuilt before it, the crossing and the applier all fit
+    inside one frame, as Preact's work does. The extra frame was the
+    loop's own wait: it waited for the next animation frame before
+    rendering.
 
-   Shown by taking the wait out and changing nothing else: select a
-   row went from 52.0 ms to 34.9 against Preact's 34.5, and swap,
-   remove and clear came within Preact's time. How `TestUIBench`
-   times it explains why. The benchmark clicks and then looks for the
-   result at each animation frame. Preact renders in a microtask after
-   the click, so its result is there at the first frame. std/ui
-   rendered in an animation-frame callback asked for after the
-   benchmark's own, so it found nothing at that frame and waited for
-   the next. A person's click pays the same frame: the page drew it
-   one frame later than it could have.
+    Shown by taking the wait out and changing nothing else: select a
+    row went from 52.0 ms to 34.9 against Preact's 34.5, and swap,
+    remove and clear came within Preact's time. How `TestUIBench`
+    times it explains why. The benchmark clicks and then looks for the
+    result at each animation frame. Preact renders in a microtask after
+    the click, so its result is there at the first frame. std/ui
+    rendered in an animation-frame callback asked for after the
+    benchmark's own, so it found nothing at that frame and waited for
+    the next. A person's click pays the same frame: the page drew it
+    one frame later than it could have.
 
-   *Done.* The loop renders as soon as it has taken the messages
-   waiting when it wakes, in the same turn of the page's event loop.
-   The messages of one task, a click's several events among them, are
-   already queued then, so they are still one render. What waiting
-   for the frame batched beyond that, messages from separate tasks
-   inside one frame, now renders once for each task, as Preact does.
-   `TestUIBench`, three runs each of main and of the change in turn,
-   seven repetitions, at a one-minute load of 4 to 11
-   (bench/RESULTS.md, "rendering in the turn"):
+    *Done.* The loop renders as soon as it has taken the messages
+    waiting when it wakes, in the same turn of the page's event loop.
+    The messages of one task, a click's several events among them, are
+    already queued then, so they are still one render. What waiting
+    for the frame batched beyond that, messages from separate tasks
+    inside one frame, now renders once for each task, as Preact does.
+    `TestUIBench`, three runs each of main and of the change in turn,
+    seven repetitions, at a one-minute load of 4 to 11
+    (bench/RESULTS.md, "rendering in the turn"):
 
-   | Operation | main, ratio | rendering in the turn, ratio | ms |
-   |---|---:|---:|---:|
-   | create 1,000 rows | 1.4 to 1.5 | 0.9 to 1.1 | 61.3 to 63.1, 42.1 to 47.3 |
-   | update every 10th row | 1.1 to 1.2 | 0.6 to 0.9 | 36.3 to 38.3, 18.6 to 21.3 |
-   | select a row | 1.5 | 1.0 | 51.1 to 51.8, 34.3 to 34.4 |
-   | swap two rows | 1.7 to 2.0 | 1.1 to 1.2 | 44.6 to 46.6, 27.6 to 28.3 |
-   | remove a row | 1.7 to 1.9 | 1.1 | 47.6 to 49.5, 28.8 to 31.2 |
-   | clear 1,000 rows | 1.8 to 1.9 | 0.9 to 1.0 | 39.2 to 40.4, 21.9 to 23.1 |
+    | Operation | main, ratio | rendering in the turn, ratio | ms |
+    |---|---:|---:|---:|
+    | create 1,000 rows | 1.4 to 1.5 | 0.9 to 1.1 | 61.3 to 63.1, 42.1 to 47.3 |
+    | update every 10th row | 1.1 to 1.2 | 0.6 to 0.9 | 36.3 to 38.3, 18.6 to 21.3 |
+    | select a row | 1.5 | 1.0 | 51.1 to 51.8, 34.3 to 34.4 |
+    | swap two rows | 1.7 to 2.0 | 1.1 to 1.2 | 44.6 to 46.6, 27.6 to 28.3 |
+    | remove a row | 1.7 to 1.9 | 1.1 | 47.6 to 49.5, 28.8 to 31.2 |
+    | clear 1,000 rows | 1.8 to 1.9 | 0.9 to 1.0 | 39.2 to 40.4, 21.9 to 23.1 |
 
-   Every operation but creating 10,000 rows, where the frame is lost
-   in half a second of work, is a frame shorter, 16 to 19 ms. std/ui
-   now takes
-   0.6 to 1.2 times Preact's time on every line. What is left, 2 to
-   4 ms on swap and remove, is std/ui's own work: the view rebuilt
-   and the thousand keyed rows diffed. The page is 329 bytes smaller
-   gzipped (119,486) and examples/todo's module 132 bytes smaller
-   (140,899).
+    Every operation but creating 10,000 rows, where the frame is lost
+    in half a second of work, is a frame shorter, 16 to 19 ms. std/ui
+    now takes 0.6 to 1.2 times Preact's time on every line. What is
+    left, 2 to 4 ms on swap and remove, is std/ui's own work: the view
+    rebuilt and the thousand keyed rows diffed. The page is 329 bytes smaller
+    gzipped, 119,486 against 119,815 after #1177, and examples/todo's
+    module 132 bytes smaller, 140,899.
 
 ## Decided
 
