@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,10 +23,14 @@ import (
 // a subprotocol, text and binary echoed, a read cancelled by a context
 // that loses nothing, a write from another task through a sender, a
 // close code the browser refuses, its own close and the server's, a
-// handshake that times out and a port that refuses. It prints what it
-// sees; a page shows that in its #out.
+// handshake that times out and a port that refuses, its second
+// argument: a port no server listens on, which the test picks, since a
+// browser refuses some ports itself (port 1, among the Fetch standard's
+// "bad ports", never settles in WebKitGTK). It prints what it sees; a
+// page shows that in its #out.
 const wsProgram = `import "context"
 import "os"
+import "strings"
 import "task"
 import "time"
 import "web"
@@ -92,9 +97,9 @@ fn main() -> Result[(), Error] {
         Ok(_)  => println("a silent server answered")
         Err(e) => println(f"timeout {web.is_timeout(e)}")
     }
-    match web.dial("ws://127.0.0.1:1/", web.options()) {
+    match web.dial(os.args().get(2) or "ws://127.0.0.1:9/", web.options()) {
         Ok(_)  => println("a closed port answered")
-        Err(e) => println(e.message())
+        Err(e) => println(f"refused {strings.ends_with(e.message(), "the page could not open it")}")
     }
     return Ok
 }
@@ -114,7 +119,7 @@ text bye
 web: closed (4000: done)
 web: closed (1006)
 timeout true
-web: ws://127.0.0.1:1/: the page could not open it
+refused true
 `
 
 // wsServer answers WebSocket handshakes (RFC 6455) by hand, the
@@ -236,6 +241,18 @@ func wsWrite(w *bufio.ReadWriter, op byte, payload []byte) {
 	w.Flush()
 }
 
+// closedPort is a ws:// URL of a loopback port nothing listens on: one
+// the system gave a listener, closed again.
+func closedPort(t *testing.T) string {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	l.Close()
+	return "ws://" + addr + "/"
+}
+
 // wsSite builds wsProgram with deox web into a directory of its own,
 // with node's runners beside it.
 func wsSite(t *testing.T, backend string) string {
@@ -273,8 +290,9 @@ func TestWebSocket(t *testing.T) {
 			srv := wsServer(t, site)
 			defer srv.Close()
 			base := "ws" + strings.TrimPrefix(srv.URL, "http")
+			closed := closedPort(t)
 			for _, runner := range []string{"run.mjs", "nojspi.mjs"} {
-				cmd := exec.Command("node", runner, "app.wasm", base)
+				cmd := exec.Command("node", runner, "app.wasm", base, closed)
 				cmd.Dir = site
 				out, err := cmd.CombinedOutput()
 				if err != nil || string(out) != wsWant {
@@ -309,7 +327,7 @@ func TestWebSocketBrowser(t *testing.T) {
 	}
 	srv := wsServer(t, site)
 	defer srv.Close()
-	url := srv.URL + "/?arg=" + "ws" + strings.TrimPrefix(srv.URL, "http")
+	url := srv.URL + "/?arg=" + "ws" + strings.TrimPrefix(srv.URL, "http") + "&arg=" + closedPort(t)
 	check := func(t *testing.T, dom, logged string) {
 		// The page shows each line in a span of its own.
 		out := regexp.MustCompile(`(?s)<pre id="out">(.*?)</pre>`).FindStringSubmatch(dom)

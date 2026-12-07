@@ -20,6 +20,7 @@ export function ws_open(url, protocols, timeoutMs) {
     code: 1006, reason: "", timer: null, closedWaiters: [],
     opened: new Promise((r) => { opened = r; }),
   };
+  s.settle = (v) => opened(v);
   sockets.set(id, s);
   try {
     s.ws = new WebSocket(url, protocols === "" ? [] : protocols.split("\n"));
@@ -32,8 +33,13 @@ export function ws_open(url, protocols, timeoutMs) {
   if (timeoutMs > 0) {
     s.timer = setTimeout(() => {
       if (s.state !== "connecting") return;
+      // Settled here, not by the close event, which a browser may not
+      // fire for a connection it never made (WebKitGTK, for a port it
+      // refuses to dial).
       s.why = "timeout";
+      s.state = "closed";
       s.ws.close();
+      opened({ error: "timeout" });
     }, timeoutMs);
   }
   s.ws.onopen = () => {
@@ -71,7 +77,9 @@ export function ws_abort_open(id) {
   const s = sockets.get(id);
   if (!s || s.state !== "connecting") return;
   s.why = "cancelled";
+  s.state = "closed";
   s.ws.close();
+  s.settle({ error: "cancelled" });
 }
 
 export function ws_next(id) {
