@@ -267,13 +267,15 @@ func handsOver(ci *CallInfo, i int) bool {
 	if ci.Fn == nil || ci.Fn.Builtin || ci.Fn.Extern != "" || ci.Sig == nil || i >= len(ci.Sig.Params) {
 		return false
 	}
+	// The parameter as declared: one of type F is not a plain fn, and
+	// the mode read from the body is the declaration's, learned
+	// perhaps after this call was checked (modes.go).
 	p := ci.Sig.Params[i]
-	if p.Mode != ast.Own {
-		return false
-	}
-	// The parameter as declared: one of type F is not a plain fn.
 	if d := ci.Fn.Sig; d != nil && i < len(d.Params) {
 		p = d.Params[i]
+	}
+	if p.Mode != ast.Own {
+		return false
 	}
 	_, ok := p.Type.(*types.Signature)
 	return ok

@@ -924,6 +924,15 @@ the reach it walks, while still counting its box against `@noalloc`.
 the pass: the rule covers them. std/js's `run`, a builtin, stays named.
 Nothing else in the pass changed, and neither backend.
 
+Since #608's step 10 the mode of a function value's parameter is read
+from the callee's body where none is written: a function that stores
+`f`, returns it or passes it to one that keeps it is one that keeps
+it, and the rule reads that. `handsOver` takes the mode from the
+callee's declaration, which is final when the effects are judged, and
+not from the call as it was checked. It is the same set of functions,
+found instead of declared: `later` in the test below and `task` in
+handover.dx no longer write `own`.
+
 Tested by internal/checker/testdata/err/fneffects.dx: a closure that
 waits, handed to a function that stores it, accepted under `@noblock`;
 handed to a function that calls it, and to one that passes it on to

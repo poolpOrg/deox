@@ -160,7 +160,7 @@ func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
 	c.inferInit()
 	c.infer.checkedLog = append(c.infer.checkedLog, fd)
 	params := c.inferredParams(p, fd)
-	if len(params) == 0 && !c.infersModes(fd) {
+	if len(params) == 0 && !c.infersModes(fd) && !hasFuncLit(fd.decl) {
 		c.checkBodyOnce(p, fd)
 		return
 	}

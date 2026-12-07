@@ -220,6 +220,13 @@ func TestPrograms(t *testing.T) {
 			wantOut: "1 1\nclose 6\ntake 16\nmeasure 7 7\nclose 8\ndrain 18\nclose 9\ndrain 109\nclose 10\nsink 30\nclose 11\ndrain 211\nclose 12\nsink 312\nclose 13\nopen 26\nclose 14\nafter take\ndrain 14\nclose 15\nclose 16\nsink 315 316\n2 3 4 5\nclose 7\nclose 5\nclose 4\nclose 3\nclose 2\nclose 1\n",
 		},
 		{
+			// The modes with no resource type to go by: a type
+			// parameter's, a function value's, a closure's parameter
+			// and capture, and a parameter a let names or takes apart.
+			file:    "inferfn.dx",
+			wantOut: "1 again again 7 3\nclose 3\nfirst 2\n7\n12\n22\n12\n6\nserver\n1\n10\nclose 10\nclose 9\nclose 8\nclose 7\nclose 6\nclose 5\nclose 4\nclose 2\nclose 1\n",
+		},
+		{
 			// The adapter when the method panics: the value an
 			// interface keeps and the method borrowed is dropped by
 			// the method table entry's handler.
@@ -2081,6 +2088,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/shortforms.dx", must: true},
 		{file: "../checker/testdata/ok/infermode.dx", must: true},
 		{file: "../checker/testdata/ok/infermethod.dx", must: true},
+		{file: "../checker/testdata/ok/inferfn.dx", must: true},
 		{file: "../checker/testdata/ok/adapterpanic.dx", args: []string{"value"}, must: true},
 		{file: "../checker/testdata/ok/adapterpanic.dx", args: []string{"generic"}, must: true},
 		{file: "../checker/testdata/ok/handover.dx", must: true},
