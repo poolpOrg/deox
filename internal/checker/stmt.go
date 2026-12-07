@@ -1331,6 +1331,9 @@ func (c *Checker) whileStmt(s *ast.WhileStmt) {
 	if consumed != nil {
 		// The loop ends on the subject that did not match, already consumed.
 		c.fn.moved[consumed] = s.Cond.Pos()
+		if consumed.IsParam {
+			c.info.MovedParams[consumed] = true
+		}
 	}
 }
 

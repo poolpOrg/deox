@@ -293,18 +293,28 @@ func (e *effectsPass) collect(ef *effectFunc) {
 	// value borrows without a box.
 	placed := map[ast.Expr]bool{}
 	lent := map[ast.Expr]bool{}
+	// handed are those of placed that leave the function whole: what
+	// is returned, stored, sent, put in a field or an element, or
+	// given to a parameter that keeps it. The subject of a ?, an or
+	// and a match is placed and not handed: the part of it the
+	// function does not take is dropped here.
+	handed := map[ast.Expr]bool{}
 	walkChildren(ef.body(), func(n any) bool {
 		switch x := n.(type) {
 		case *ast.LetStmt:
 			placed[unparenExpr(x.Value)] = true
 		case *ast.ReturnStmt:
 			placed[unparenExpr(x.Value)] = true
+			handed[unparenExpr(x.Value)] = true
 		case *ast.AssignStmt:
 			placed[unparenExpr(x.RHS)] = true
+			handed[unparenExpr(x.RHS)] = true
 		case *ast.SendStmt:
 			placed[unparenExpr(x.Value)] = true
+			handed[unparenExpr(x.Value)] = true
 		case *ast.FieldInit:
 			placed[unparenExpr(x.Value)] = true
+			handed[unparenExpr(x.Value)] = true
 		case *ast.TryExpr:
 			placed[unparenExpr(x.X)] = true
 		case *ast.OrExpr:
@@ -313,15 +323,18 @@ func (e *effectsPass) collect(ef *effectFunc) {
 		case *ast.TupleLit:
 			for _, el := range x.Elems {
 				placed[unparenExpr(el)] = true
+				handed[unparenExpr(el)] = true
 			}
 		case *ast.ArrayLit:
 			for _, el := range x.Elems {
 				placed[unparenExpr(el)] = true
+				handed[unparenExpr(el)] = true
 			}
 		case *ast.MatchExpr:
 			placed[unparenExpr(x.Subject)] = true
 		case *ast.FuncLit:
 			placed[unparenExpr(x.Expr)] = true
+			handed[unparenExpr(x.Expr)] = true
 		case *ast.CallExpr:
 			if ci := c.info.Calls[x]; ci != nil {
 				for i, a := range ci.Args {
@@ -333,6 +346,7 @@ func (e *effectsPass) collect(ef *effectFunc) {
 						placed[unparenExpr(a)] = true
 					case ci.Sig.Params[i].Mode == ast.Own:
 						placed[unparenExpr(a)] = true
+						handed[unparenExpr(a)] = true
 					case ci.Sig.Params[i].Mode == ast.Borrow:
 						lent[unparenExpr(a)] = true
 					}
@@ -345,6 +359,27 @@ func (e *effectsPass) collect(ef *effectFunc) {
 		for i, prm := range sig.Params {
 			if prm.Mode == ast.Own && mayFree(prm.Type) && i < len(ef.fd.decl.Params) {
 				ef.release(ef.fd.decl.Params[i].At, fmt.Sprintf("owns a %s in %s, and dropping it may free it", prm.Type, prm.Name), "borrow it instead")
+			}
+			if prm.Mode != ast.Own || i >= len(ef.fd.decl.Params) {
+				continue
+			}
+			// An own parameter the body moves nowhere is the function's
+			// at its end, which drops it as it does a local: its
+			// destructor is a call the source does not show. One that
+			// some path moves away is not counted here.
+			if v := c.info.Defs[ef.fd.decl.Params[i]]; v != nil && !c.info.MovedParams[v] {
+				for _, d := range e.dropsOf(prm.Type) {
+					e.callee(ef, ef.fd.decl.Params[i].At, d, fmt.Sprintf("drops a %s, which calls %%s", prm.Type))
+				}
+			}
+		}
+		// So is a receiver taken by own, but the destructor's, which is
+		// the drop itself.
+		if d := ef.fd.decl; sig.Recv != nil && sig.Recv.Mode == ast.Own && d.Receiver != nil && d.Name != "drop" {
+			if v := c.info.Defs[d.Receiver]; v != nil && !c.info.MovedParams[v] {
+				for _, dr := range e.dropsOf(sig.Recv.Type) {
+					e.callee(ef, d.Receiver.At, dr, fmt.Sprintf("drops a %s, which calls %%s", sig.Recv.Type))
+				}
 			}
 		}
 	}
@@ -507,7 +542,10 @@ func (e *effectsPass) collect(ef *effectFunc) {
 		var at token.Pos
 		switch x := n.(type) {
 		case *ast.CallExpr, *ast.StructLit, *ast.ArrayLit, *ast.CollectionLit, *ast.TupleLit:
-			if t := c.info.Types[x.(ast.Expr)]; t != nil {
+			// What leaves the function whole where it is made is not a
+			// temporary of this function (handed): whoever it went to
+			// drops it.
+			if t := c.info.Types[x.(ast.Expr)]; t != nil && !handed[x.(ast.Expr)] {
 				owned, at = t, x.(ast.Expr).Pos()
 			}
 		}

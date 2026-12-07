@@ -73,6 +73,12 @@ type inferState struct {
 	// again with what it was found to need undoes the bodies its first
 	// check reached.
 	checkedLog []*funcDecl
+	// valueLog lists the package-level values a body's check reached
+	// before their pass did and checked there (ensureValue), in order.
+	// What such a check said and recorded is undone with the body's,
+	// so the value is checked again: by the body when it reaches it
+	// again, or by its own pass.
+	valueLog []*valueDecl
 	// recursive are the calls of a body that was being checked when
 	// the call was reached, whose bounds were not all known then; they
 	// are checked once every body is.
@@ -211,7 +217,7 @@ func (c *Checker) probeOf(fd *funcDecl, m stateMark) []string {
 // stateMark is how far the checker's lists reached before a body's
 // check, to undo it.
 type stateMark struct {
-	errors, warnings, literals, fnPtrConvs, fieldArgs, pending, checked, recursive int
+	errors, warnings, literals, fnPtrConvs, fieldArgs, pending, checked, recursive, values int
 }
 
 func (c *Checker) markState() stateMark {
@@ -223,6 +229,7 @@ func (c *Checker) markState() stateMark {
 		fieldArgs:  len(c.fieldArgs),
 		pending:    len(c.pendingBounds),
 		checked:    len(c.infer.checkedLog),
+		values:     len(c.infer.valueLog),
 		recursive:  len(c.infer.recursive),
 	}
 }
@@ -246,6 +253,10 @@ func (c *Checker) rollback(m stateMark, fd *funcDecl) {
 			c.clearMarks(other.decl.Body)
 		}
 	}
+	for _, vd := range c.infer.valueLog[m.values:] {
+		vd.checked = false
+	}
+	c.infer.valueLog = c.infer.valueLog[:m.values]
 	c.infer.checkedLog = c.infer.checkedLog[:m.checked]
 	c.infer.checkedLog = append(c.infer.checkedLog, fd)
 }

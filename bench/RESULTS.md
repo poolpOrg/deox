@@ -116,10 +116,52 @@ each variant and input, the generation of the input measured alone
 and subtracted; the output of every variant checked sorted, with one
 checksum.
 
+## 2026-12-07, strings: split and join against Rust
+
+What "strings: where the time goes" left written: `split` at about
+twice Rust's time and `join` at half as much again, both read from a
+clock under load. Counted instead, on the same AMD Ryzen AI Max+ 395
+under a load average of 23 to 29: instructions in user mode, which do
+not move from one run to the next, of `bench/strings` cut short after
+each stage, the stage being the difference. No time is given.
+
+| stage, instructions in user mode | deox, C backend | deox, LLVM backend | Rust |
+|---|---:|---:|---:|
+| the text built | 505 M | 511 M | 643 M |
+| `strings.split`, 2,000,001 pieces | 184 M | 178 M | 230 M |
+| `strings.join`, before | 182 M | 198 M | 80 M |
+| `strings.join`, after | 82 M | 77 M | 80 M |
+
+**split** was not behind: it runs fewer instructions than Rust's
+`split(',').collect()`. What a clock saw is the kernel's side. A piece
+is a `string`, three words where Rust's `&str` is two, so the list of
+2,000,001 is 48 MB where Rust's is 32 MB, and the kernel hands over
+and zeroes half as many pages again: system time for the stage read 4
+to 18 ms for deox and 6 to 10 for Rust, and the count of page faults
+moved from run to run by a factor of three, with what the kernel
+backed by huge pages. That is the price of a string that keeps its
+buffer alive, not a step to take in `split`.
+
+**join** ran more than twice Rust's instructions. It pushed each part
+and each separator onto a builder that grew by doubling, so the text
+was copied again at each step, and the one-byte separator, a literal
+too short for the builder's short copy, went through a call each
+time. It now adds the lengths up first, makes the buffer once, and
+stores a separator of one byte. 82 M instructions where it ran 182 M,
+level with Rust's 80 M.
+
+The whole of `bench/strings` goes from 2,693 M to 2,589 M instructions
+on the C backend and from 2,997 M to 2,876 M under LLVM; Rust's runs
+2,398 M. What is left between them is after the join, the upper-casing
+and the 100 searches together: 1,815 M instructions for deox against
+1,444 M for Rust, by subtraction and not split further here. The
+build of the text is deox's by a fifth.
+
 ## 2026-12-07, strings and dispatch measured again
 
 After the faster search (#1066) and the merge without a branch (#1067),
-the two sections below, with main's compiler at f1cad33c:
+which the sections on `strings` and on `dispatch` further down
+describe, with main's compiler at f1cad33c:
 `python3 bench/suite.py --only strings,dispatch --runs 5` over
 binaries a first run had just built and checked, every language built
 again, on the AMD Ryzen AI MAX+ 395 with the toolchains of the whole
@@ -139,9 +181,10 @@ for Go's `dispatch` (166.5 against 156.9) and V's (181.1 against
 
 - **strings**: deox takes half the time it took, 123.4 ms (C backend)
   and 133.9 ms (LLVM), and half of C's and Go's. Rust is still ahead,
-  84.3 ms: two thirds of deox's time, where it was a third. What is
-  left is `split`, about twice Rust's time (a `memchr` call a field),
-  and `join`.
+  84.3 ms: two thirds of deox's time, where it was a third. What was
+  thought left here, `split` and `join`, was counted since ("strings:
+  split and join against Rust", above): `split` does less work than
+  Rust's, and `join` was fixed.
 - **dispatch**: 116.3 ms and 125.1 ms, where it took 141.2 and 134.2;
   ahead of C (142.4) and Go. Rust takes 69.2 ms, 0.6 of deox's time,
   and Zig 86.1, 0.74. What is left is the sort, which is another
@@ -458,6 +501,11 @@ twice Rust's time and `join` half as much again. `split` with a
 one-byte separator calls `memchr` once a field, eight bytes apart
 here, where Rust's scan is inlined; that is the next step, not taken
 here. deox builds the text faster than Rust does.
+
+(Counted since, in "strings: split and join against Rust" above: that
+reading of `split` was wrong. It runs fewer instructions than Rust's,
+and the clock's difference is the memory of its list. `join` was
+behind, and is fixed there.)
 
 ## 2026-12-07, sieve and hashmap: where the time goes
 
