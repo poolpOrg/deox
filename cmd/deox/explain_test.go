@@ -15,11 +15,13 @@ import (
 // that decided it, and none for what the source writes; the copies of
 // testdata/explain/loopcopy.dx that a change in the same loop forces,
 // with what each turn costs, and none where the copy ends before the
-// change, a field is read, or the change is after the loop; a program that
+// change, a field is read, or the change is after the loop; those of
+// testdata/explain/rmwcopy.dx that are read, changed and written back
+// in one loop, and none written back after it or elsewhere; a program that
 // makes none; one that does not check; and the usage.
 func TestExplain(t *testing.T) {
 	cache := t.TempDir()
-	for _, name := range []string{"copies", "inferred", "loopcopy"} {
+	for _, name := range []string{"copies", "inferred", "loopcopy", "rmwcopy"} {
 		want, err := os.ReadFile(filepath.Join("testdata", "explain", name+".txt"))
 		if err != nil {
 			t.Fatal(err)
