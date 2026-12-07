@@ -1,0 +1,44 @@
+// What the adapter for a function does not do (#608 step 10): a
+// function type that only lends is not met by a function that keeps,
+// and where a bound asks an effect, the drop of the value after a
+// function that only borrowed it keeps the effect, or the function is
+// not passed.
+
+struct Conn {
+    id: int
+    name: string
+}
+
+struct Flag {
+    on: bool
+}
+
+struct Holder {
+    c: Conn
+}
+
+fn (c: own Conn) drop() => println(f"close {c.id}")
+
+fn keeps(c: Conn) -> Holder => Holder{ c: c }
+
+@realtime
+fn reads(c: Conn) -> int => c.id
+
+@realtime
+fn tests(f: Flag) -> int => 1
+
+fn lend(f: fn(Conn) -> Holder) -> int => 0
+
+fn bound[F: fn(Conn) -> Holder](f: F) -> int => 0
+
+fn each[F: fn(own Conn) -> int + realtime](f: F) -> int => f(Conn{ id: 1, name: "one" })
+
+fn flags[F: fn(own Flag) -> int + realtime](f: F) -> int => f(Flag{ on: true })
+
+fn main() {
+    println(lend(keeps))  // ERROR "keeps has type fn(own Conn) -> Holder, not fn(Conn) -> Holder; the type only lends c, and the function keeps it"
+    println(bound(keeps))  // ERROR "fn(own Conn) -> Holder does not satisfy the bound fn(Conn) -> Holder"
+    let k: fn(Conn) -> Holder = keeps  // ERROR "keeps has type fn(own Conn) -> Holder, not fn(Conn) -> Holder; the type only lends c, and the function keeps it"
+    println(each(reads))  // ERROR "reads is passed to each for F, which is bounded by realtime and keeps its Conn: reads only borrows it, so the Conn is dropped after the call, which does not keep @realtime; pass a function that keeps it, or take the bound off F"
+    println(flags(tests))
+}

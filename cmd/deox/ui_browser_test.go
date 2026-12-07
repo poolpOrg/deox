@@ -161,12 +161,34 @@ func TestUISVGBrowser(t *testing.T) {
 	uiBrowsers(t, "uisvg", filepath.Join("testdata", "uisvg"), "", wantApp(want))
 }
 
+// TestUIRouteBrowser runs testdata/uiroute in each browser of
+// uiBrowsers (#1102): a component whose state follows the page's address. It goes
+// to an address with ui.push_url and refines one with ui.replace_url,
+// and ui.on_address tells it of every change, its own and the
+// reader's. The page's task clicks, goes back and forward through the
+// history, and after each move compares the address the page has with
+// the one the component shows; its verdict is the last message. At the
+// end it has gone back to where it started, having heard seven moves.
+func TestUIRouteBrowser(t *testing.T) {
+	const want = `<main id="app">` +
+		`<button id="items">items</button>` +
+		`<button id="item">item 3</button>` +
+		`<button id="refine">files</button>` +
+		`<p id="at">/</p>` +
+		`<p id="moves">7</p>` +
+		`<input id="verdict">` +
+		`<p id="report">ok</p>` +
+		`</main>`
+	uiBrowsers(t, "uiroute", filepath.Join("testdata", "uiroute"), "", wantApp(want))
+}
+
 // TestUINestedBrowser runs testdata/uinested in each browser of
 // uiBrowsers (docs/components.md, step 5): a board of teams of
 // counters, three components each inside the other, a child's view
 // mapped into its parent's messages with ui.map. The page's task
-// clicks a counter, renames a team and adds a member to it, and checks after each that the message reached its own
-// component and no other, and that every click rose to the board.
+// clicks a counter, renames a team and adds a member to it, and checks
+// after each that the message reached its own component and no other,
+// and that every click rose to the board.
 func TestUINestedBrowser(t *testing.T) {
 	// The second counter of the first team was clicked up twice and the
 	// first of the second down once; the second team was renamed, once,
