@@ -153,7 +153,7 @@ t0. f writes the derivative at (t, y) into its third argument. With
 Radau the Jacobian is formed by differences of f; <code>solve_jac</code> takes
 it from the program.</p>
 <p>Example:
-let f = fn(t: f64, y: []f64, dy: mut []f64) { dy[0] = y[1]; dy[1] = 0.0 - y[0] }
+let f = fn(t: float, y: []float, dy: mut []float) { dy[0] = y[1]; dy[1] = 0.0 - y[0] }
 let sol = ode.solve(f, 0.0, math.pi, [0.0, 1.0], ode.options().tol(1e-9, 1e-12)) or panic(&#34;solve&#34;)
 assert(math.abs(sol.last()[0]) &lt; 1e-8, &#34;sin(pi) is 0&#34;)</p>
 <h3 id="solve_jac"><a href="#solve_jac">fn solve_jac</a></h3>
@@ -189,13 +189,13 @@ Jacobian is formed by differences of f.</p>
 // A body falling from rest, for one second: y is the height and
 // the speed, so both are metres here, as the speed&#39;s time is
 // the solve&#39;s.
-let fall = fn(t: f64[si.s], x: []f64[si.m], dx: mut []f64[si.m / si.s]) {
+let fall = fn(t: float[si.s], x: []float[si.m], dx: mut []float[si.m / si.s]) {
 dx[0] = 0.0 - si.g0 * t
 }
 let opts = ode.options_in[si.m, si.s](1e-9 * si.m).with_rtol(1e-9)
 let sol = ode.solve_in(fall, 0.0 * si.s, 1.0 * si.s, [10.0 * si.m], opts) or panic(&#34;solve&#34;)
 let want = 10.0 * si.m - 0.5 * si.g0 * (1.0 * si.s) * (1.0 * si.s)
-assert(math.abs((sol.last()[0] - want) as f64) &lt; 1e-9, &#34;the height after a second&#34;)</p>
+assert(math.abs((sol.last()[0] - want) as float) &lt; 1e-9, &#34;the height after a second&#34;)</p>
 <h2>Types</h2>
 <h3 id="Method"><a href="#Method">enum Method</a></h3>
 <pre>pub enum Method {

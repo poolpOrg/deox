@@ -37,7 +37,7 @@
 <p><code>import &quot;fft&quot;</code></p>
 <p>The discrete Fourier transform of any length, complex and real, by
 mixed radix Cooley-Tukey and Bluestein&#39;s algorithm (docs/fft.md).</p>
-<pre><code>let ys = fft.forward(xs[..])            // xs: List[complex.Complex[f64]]
+<pre><code>let ys = fft.forward(xs[..])            // xs: List[complex.Complex[float]]
 let back = fft.inverse(ys[..])          // xs, within the bound below
 let bins = fft.forward_real(samples[..]) // n/2 + 1 bins</code></pre>
 <p>The conventions are NumPy&#39;s: the forward transform is
@@ -49,6 +49,9 @@ place; the free functions make one for each call. A transform is the
 same bits on every target and under both backends: its twiddle
 factors come from a polynomial of this package&#39;s own, not from the C
 library, and its operations and their order are fixed.</p>
+<p>The vector kernels are reached by float and f32 data. A Plan[f64] is
+correct, the same bits as a Plan[float], and takes the scalar path
+until #955.</p>
 <p>The mixed radix transform: Stockham&#39;s passes over split real and
 imaginary parts, for b lines at once.</p>
 <p>A Core of n transforms b sequences of n interleaved in memory, the
@@ -385,14 +388,14 @@ are not x&#39;s panics.</p>
     // private fields omitted
 }</pre>
 <p>A plan for the transforms of one length n of <code>complex.Complex[T]</code>,
-T <code>f32</code> or <code>f64</code>: the factors of n and the twiddles, and for a length
+T <code>float</code>, <code>f32</code> or <code>f64</code>: the factors of n and the twiddles, and for a length
 with a large prime factor, Bluestein&#39;s chirp and the transform of the
 length it convolves at. It is made once, never changes, and can be
 shared by the tasks of a scope: the scratch a transform needs is the
 caller&#39;s.</p>
 <p>Example:</p>
-<pre><code>let p = fft.Plan[f64].new(1000)
-let mut buf = List[complex.Complex[f64]].filled(1000, complex.of(1.0, 0.0))
+<pre><code>let p = fft.Plan[float].new(1000)
+let mut buf = List[complex.Complex[float]].filled(1000, complex.of(1.0, 0.0))
 p.forward(&amp;buf[..])               // 1000 at bin 0, and zeros</code></pre>
 <h4 id="Plan.new"><a href="#Plan.new">fn Plan.new</a></h4>
 <div class="method">
@@ -522,8 +525,8 @@ T, of one type, scaled as one <code>Norm</code>. It is made once, never
 changes, and can be shared by the tasks of a scope: the scratch a
 transform needs is the caller&#39;s.</p>
 <p>Example:</p>
-<pre><code>let p = fft.DctPlan[f64].new(8, fft.Kind.II).normalized(fft.Norm.Ortho)
-let mut block = List[f64].filled(8, 1.0)
+<pre><code>let p = fft.DctPlan[float].new(8, fft.Kind.II).normalized(fft.Norm.Ortho)
+let mut block = List[float].filled(8, 1.0)
 p.forward(&amp;block[..])             // √8 at 0, and zeros</code></pre>
 <h4 id="DctPlan.new"><a href="#DctPlan.new">fn DctPlan.new</a></h4>
 <div class="method">

@@ -40,7 +40,7 @@ script: the declaration is the binding.</p>
 <pre class="code" data-lang="dx">import "ffi"
 link "m"
 
-extern "c" fn hypot(x: f64, y: f64) -&gt; f64
+extern "c" fn hypot(x: float, y: float) -&gt; float
 extern "c" fn strlen(s: *ffi.c_char) -&gt; ffi.c_size_t
 extern "c" fn toupper(c: ffi.c_int) -&gt; ffi.c_int
 extern "c" fn getenv(name: *ffi.c_char) -&gt; *ffi.c_char
@@ -99,7 +99,7 @@ toupper('a') = 65
 sorted by C: 5 4 3 1 1
 NO_SUCH_VARIABLE is set: no</pre>
 <h2 id="declarations"><a href="#declarations">Declarations</a></h2>
-<p><code>extern "c" fn hypot(x: f64, y: f64) -&gt; f64</code> says that a C function of
+<p><code>extern "c" fn hypot(x: float, y: float) -&gt; float</code> says that a C function of
 that name and shape exists. The compiler believes you; it does not read
 C headers, so a wrong signature is yours to find.</p>
 <p>C's own types are in the <code>ffi</code> package under C's names: <code>ffi.c_int</code>,

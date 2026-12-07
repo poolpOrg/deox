@@ -38,10 +38,10 @@
 their rules, and the errors they raise. Why they are built this way,
 and how, is in their design sketch, docs/units.md.</p>
 <h2 id="what-they-are-for"><a href="#what-they-are-for">What they are for</a></h2>
-<p>A number can carry a unit, <code>f64[m/s]</code>, and the checker then refuses
+<p>A number can carry a unit, <code>float[m/s]</code>, and the checker then refuses
 adding metres to seconds, or kilometres to metres without saying how.
-The units are erased before code is generated: an <code>f64[m/s]</code> is an
-<code>f64</code> to the program, to C and to a debugger, so they cost nothing at
+The units are erased before code is generated: a <code>float[m/s]</code> is an
+<code>float</code> to the program, to C and to a debugger, so they cost nothing at
 run time.</p>
 <p>Use them where a mix-up of dimensions or scales is a real bug: physics,
 engineering, games, money in two currencies or in cents and euros.</p>
@@ -52,27 +52,27 @@ engineering, games, money in two currencies or in cents and euros.</p>
 <code>unit km = 1000 * m</code> a scaled unit, a type of its own. <code>std/units/si</code>
 declares the SI's base units, the common derived ones (<code>N</code>, <code>J</code>, <code>W</code>,
 <code>Pa</code>, <code>Hz</code>, <code>V</code>, ...) and scales (<code>km</code>, <code>g</code>, <code>ms</code>, <code>h</code>, ...).</li>
-<li><strong>A unit is written after a numeric type</strong>, in brackets: <code>f64[si.m]</code>,
-<code>i64[eur_cent]</code>, <code>f64[si.m / si.s**2]</code>.</li>
+<li><strong>A unit is written after a numeric type</strong>, in brackets: <code>float[si.m]</code>,
+<code>i64[eur_cent]</code>, <code>float[si.m / si.s**2]</code>.</li>
 <li>**<code>+</code>, <code>-</code>, <code>%</code> and the comparisons** need one unit on both sides.
 **<code>*</code> and <code>/</code>** combine them: metres over seconds is <code>m/s</code>, and a
 unit divided by itself is a plain number.</li>
 <li><strong>A literal takes the unit it is used with</strong>: beside <code>+</code> or a
 comparison, or where a type is wanted, it takes that unit; beside <code>*</code>
 or <code>/</code> it is a plain scale, so <code>2.0 * v</code> keeps <code>v</code>'s unit.</li>
-<li>**<code>x as f64</code> strips a unit and <code>x as f64[m]</code> attaches one**; neither
+<li>**<code>x as float</code> strips a unit and <code>x as float[m]</code> attaches one**; neither
 changes the number. Changing scale multiplies, and says so:
-<code>f64[si.m].rescale(trip)</code> turns kilometres into metres.</li>
+<code>float[si.m].rescale(trip)</code> turns kilometres into metres.</li>
 <li><strong>A function can be generic in a unit</strong>, <code>fn mean[U: unit](xs:
-[]f64[U]) -&gt; f64[U]</code>: the body is checked once, the unit is inferred
+[]float[U]) -&gt; float[U]</code>: the body is checked once, the unit is inferred
 from the arguments, and the function is compiled once whatever units
 it is called with. A number with a unit is not <code>numeric</code>.</li>
 <li><strong>A library that takes plain numbers takes no unit:</strong> <code>math.round</code>
-and <code>math.sin</code> take an <code>f64</code>, so strip the unit with <code>as f64</code> where
+and <code>math.sin</code> take a <code>float</code>, so strip the unit with <code>as float</code> where
 the number is no longer a quantity.</li>
 <li>**Stripping is right when the number is already in the unit its
 reader expects.** <code>math.sin</code> reads radians, so an angle in <code>si.deg</code>
-is rescaled first, <code>math.sin(f64[si.rad].rescale(heading) as f64)</code>:
+is rescaled first, <code>math.sin(float[si.rad].rescale(heading) as float)</code>:
 the cast alone would pass 90 degrees as 90 radians. The error for a
 scaled unit, <code>deg</code> or <code>km</code>, names that conversion before the cast.</li>
 <li><code>{d}</code> in an f-string prints the number alone.</li>
@@ -85,26 +85,26 @@ import si "units/si"
 
 pub unit kmh = si.km / si.h
 
-fn speed(d: f64[si.m], t: f64[si.s]) -&gt; f64[si.m / si.s] =&gt; d / t
+fn speed(d: float[si.m], t: float[si.s]) -&gt; float[si.m / si.s] =&gt; d / t
 
-fn kinetic(mass: f64[si.kg], v: f64[si.m / si.s]) -&gt; f64[si.J] =&gt; 0.5 * mass * v * v
+fn kinetic(mass: float[si.kg], v: float[si.m / si.s]) -&gt; float[si.J] =&gt; 0.5 * mass * v * v
 
-fn mean[U: unit](xs: []f64[U]) -&gt; f64[U] {
-    let mut sum: f64[U] = 0.0
+fn mean[U: unit](xs: []float[U]) -&gt; float[U] {
+    let mut sum: float[U] = 0.0
     for x in xs {
         sum += x
     }
-    return sum / xs.len() as f64
+    return sum / xs.len() as float
 }
 
 fn main() {
     let v = speed(100.0, 9.58)
-    println(f"{math.round(v as f64 * 100.0) / 100.0} m/s")
-    println(f"{math.round(kinetic(94.0, v) as f64)} J")
-    let limit: f64[kmh] = 50.0
-    let in_si = f64[si.m / si.s].rescale(limit)
-    println(f"{math.round(in_si as f64 * 100.0) / 100.0} m/s")
-    let laps: [3]f64[si.s] = [61.0, 59.5, 60.5]
+    println(f"{math.round(v as float * 100.0) / 100.0} m/s")
+    println(f"{math.round(kinetic(94.0, v) as float)} J")
+    let limit: float[kmh] = 50.0
+    let in_si = float[si.m / si.s].rescale(limit)
+    println(f"{math.round(in_si as float * 100.0) / 100.0} m/s")
+    let laps: [3]float[si.s] = [61.0, 59.5, 60.5]
     println(f"{mean(laps[..])} s")
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/chapters/code/units_trip.dx">Run in the playground</a></p>
@@ -121,23 +121,23 @@ multiplication by a time looks like:</p>
 <pre class="code" data-lang="dx">import si "units/si"
 
 fn main() {
-    let d: f64[si.m] = 100.0
-    let t: f64[si.s] = 9.58
+    let d: float[si.m] = 100.0
+    let t: float[si.s] = 9.58
     println(f"{d + t}")
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/chapters/code/units_mixed.dx">See the error in the playground</a></p>
-<pre class="code">code/units_mixed.dx:6:18: cannot add f64[m] and f64[s]: the units differ by m/s; + needs one unit on both sides; see docs/chapters/units.md
+<pre class="code">code/units_mixed.dx:6:18: cannot add float[m] and float[s]: the units differ by m/s; + needs one unit on both sides; see docs/chapters/units.md
 1 error(s)</pre>
 <p>Two scales of one dimension added without a rescale:</p>
 <pre class="code" data-lang="dx">import si "units/si"
 
 fn main() {
-    let run: f64[si.km] = 5.0
-    let walk: f64[si.m] = 800.0
+    let run: float[si.km] = 5.0
+    let walk: float[si.m] = 800.0
     println(f"{run + walk}")
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/chapters/code/units_scale.dx">See the error in the playground</a></p>
-<pre class="code">code/units_scale.dx:6:20: cannot add f64[km] and f64[m]: 1 m is 0.001 km; rescale one side, f64[km].rescale(x); see docs/chapters/units.md
+<pre class="code">code/units_scale.dx:6:20: cannot add float[km] and float[m]: 1 m is 0.001 km; rescale one side, float[km].rescale(x); see docs/chapters/units.md
 1 error(s)</pre>
 </main>
 </div>

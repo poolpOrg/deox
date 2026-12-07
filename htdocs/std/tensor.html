@@ -59,7 +59,11 @@ matrices, matmul is), -t negates, and t * k, k * t and t / k scale
 by a number of the element type. The element functions, exp, log,
 tanh, sqrt and softmax, are meant for the float types: exp, log, tanh
 and softmax of an f32, f16 or bf16 are math.exp_f32&#39;s, log_f32&#39;s and
-tanh_f32&#39;s, and the others compute in f64 and round to T.</p>
+tanh_f32&#39;s, and the others compute in float and round to T.</p>
+<p>The vector kernels and BLAS are reached by float and f32 elements. A
+Tensor[f64] is correct and takes the scalar path until #955: its
+sums are added in another order than the kernels&#39;, so the last bits
+of a product may differ from a Tensor[float]&#39;s.</p>
 <p>The kernels here are written once over T, scalar, and matmul, sum,
 max and softmax take vector ones for f32 and f64, in kernels.dx.</p>
 <p>The f32 and f64 kernels (docs/tensors.md, &#34;Kernels&#34;), which the
@@ -175,7 +179,7 @@ standard normal distribution, mean 0 and deviation 1, in f64 and
 rounded to T: the same elements for the same seed.</p>
 <p>Example:
 let mut rng = random.seed(7)
-let w = tensor.randn[f64]([2, 3], &amp;rng)
+let w = tensor.randn[float]([2, 3], &amp;rng)
 assert(w.shape_text() == &#34;[2, 3]&#34;, &#34;the shape&#34;)</p>
 <h3 id="concat"><a href="#concat">fn concat</a></h3>
 <pre>pub fn concat[T: numeric](ts: []<a href="#Tensor">Tensor</a>[T], axis: int) -&gt; <a href="#Tensor">Tensor</a>[T]</pre>

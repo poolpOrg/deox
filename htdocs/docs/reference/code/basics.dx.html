@@ -40,13 +40,13 @@
 type Celsius = int
 
 pub struct Point {
-    pub x: f64
-    pub y: f64
+    pub x: float
+    pub y: float
 }
 
 enum Shape {
-    Circle(r: f64)
-    Rect(w: f64, h: f64)
+    Circle(r: float)
+    Rect(w: float, h: float)
     Empty
 }
 
@@ -54,11 +54,11 @@ interface Named {
     fn name() -&gt; string
 }
 
-fn (p: Point) norm2() -&gt; f64 =&gt; p.x * p.x + p.y * p.y
-fn (p: mut Point) scale(k: f64) { p.x *= k; p.y *= k }
+fn (p: Point) norm2() -&gt; float =&gt; p.x * p.x + p.y * p.y
+fn (p: mut Point) scale(k: float) { p.x *= k; p.y *= k }
 fn Point.origin() -&gt; Point =&gt; Point{ x: 0.0, y: 0.0 }
 
-fn (s: Shape) area() -&gt; f64 {
+fn (s: Shape) area() -&gt; float {
     return match s {
         Circle(r)  =&gt; 3.0 * r * r
         Rect(w, h) =&gt; w * h

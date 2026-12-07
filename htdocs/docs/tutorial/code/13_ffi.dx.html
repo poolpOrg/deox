@@ -36,7 +36,7 @@
 <pre class="code source" data-lang="dx">import "ffi"
 link "m"
 
-extern "c" fn hypot(x: f64, y: f64) -&gt; f64
+extern "c" fn hypot(x: float, y: float) -&gt; float
 extern "c" fn strlen(s: *ffi.c_char) -&gt; ffi.c_size_t
 extern "c" fn toupper(c: ffi.c_int) -&gt; ffi.c_int
 extern "c" fn getenv(name: *ffi.c_char) -&gt; *ffi.c_char

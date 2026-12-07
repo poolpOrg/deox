@@ -120,7 +120,7 @@ let spec = fft.forward_real(signal[..]) // 24001 bins, 0 Hz to Nyquist
 let hz = fft.real_freqs(48000, 1.0 / 48000.0)</pre>
 <ul>
 <li><strong>Complex numbers are std's.</strong> A transform takes and returns
-<code>complex.Complex[T]</code> with <code>T</code> of <code>f32</code> or <code>f64</code>, the type
+<code>complex.Complex[T]</code> with <code>T</code> of <code>float</code>, <code>f32</code> or <code>f64</code>, the type
 std/linalg's eigenvalues already return, laid out as its two fields,
 real then imaginary, as C's <code>double complex</code> and NumPy's
 <code>complex128</code> are.</li>
@@ -308,6 +308,10 @@ docs/tensors.md's kernels are held, rather than to a tolerance. <code>f32</code>
 uses <code>Simd[f32, 8]</code> and <code>f64</code> <code>Simd[f64, 4]</code>. std/fft/simd_f32.dx is
 written from simd_f64.dx by scripts/fftsimd.py, so the two are one
 source.</p>
+<p>Since <code>float</code> is a type of its own (#608 step 5), the 64-bit kernels
+are reached by <code>float</code> data, which they view as <code>[]f64</code>. A
+<code>Plan[f64]</code> is correct, the same bits as a <code>Plan[float]</code>, and takes
+the scalar path until #955 lets both types reach them.</p>
 <h2 id="helpers"><a href="#helpers">Helpers</a></h2>
 <ul>
 <li><code>fft.freqs(n, d)</code> and <code>fft.real_freqs(n, d)</code>: the frequency of each

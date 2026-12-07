@@ -39,13 +39,15 @@
 linear system by LU, and the eigenvalues of a symmetric or any square
 matrix, in deox, or on BLAS and LAPACK in a build with -with blas
 (docs/numerics.md).</p>
-<pre><code>let a = tensor.from[f64]([4.0, 1.0, 1.0, 3.0], [2, 2])
-let x = linalg.solve(a, tensor.from[f64]([1.0, 2.0], [2]))?</code></pre>
+<pre><code>let a = tensor.from[float]([4.0, 1.0, 1.0, 3.0], [2, 2])
+let x = linalg.solve(a, tensor.from[float]([1.0, 2.0], [2]))?</code></pre>
 <p>A matrix is a row-major Tensor of rank 2, a vector one of rank 1. The
 deox code gives the same bits on every target and under both
 backends; a build with -with blas gives BLAS&#39;s, which differ in the
 last places from one library or processor to the next. LU and the
-eigenvalues are over f64, as LAPACK&#39;s d routines are.</p>
+eigenvalues are over float, as LAPACK&#39;s d routines are. The products
+take any numeric type: of a Tensor[f64] they are correct and take
+the scalar path, not the kernels or BLAS, until #955.</p>
 <p>Eigenvalues and eigenvectors in deox: EISPACK&#39;s tred2 and tql2
 for a symmetric matrix, Householder&#39;s reduction to a tridiagonal one
 and the implicit QL algorithm, and orthes and hqr2 for any square
@@ -88,8 +90,8 @@ algorithms count down past 0.</p>
 <p>alpha a b + beta c: BLAS&#39;s gemm, on new storage. a is m by k, b k by
 n and c m by n.</p>
 <p>Example:
-let a = tensor.from[f64]([1.0, 2.0, 3.0, 4.0], [2, 2])
-let c = linalg.gemm(1.0, a, a, 0.0, tensor.zeros[f64]([2, 2]))
+let a = tensor.from[float]([1.0, 2.0, 3.0, 4.0], [2, 2])
+let c = linalg.gemm(1.0, a, a, 0.0, tensor.zeros[float]([2, 2]))
 assert(c.at([1, 1]) == 22.0, &#34;3 * 2 + 4 * 4&#34;)</p>
 <h3 id="gemm_t"><a href="#gemm_t">fn gemm_t</a></h3>
 <pre>pub fn gemm_t[T: numeric](ta: bool, tb: bool, alpha: T, a: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], b: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], beta: T, c: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]</pre>
@@ -108,8 +110,8 @@ pivot is zero.</p>
 <p>x with a x = b, a square and b a vector or a matrix of columns: by
 LU with partial pivoting, LAPACK&#39;s dgesv in a build with -with blas.</p>
 <p>Example:
-let a = tensor.from[f64]([2.0, 1.0, 1.0, 3.0], [2, 2])
-let x = linalg.solve(a, tensor.from[f64]([3.0, 4.0], [2])) or panic(&#34;singular&#34;)
+let a = tensor.from[float]([2.0, 1.0, 1.0, 3.0], [2, 2])
+let x = linalg.solve(a, tensor.from[float]([3.0, 4.0], [2])) or panic(&#34;singular&#34;)
 assert(math.abs(x.at([0]) - 1.0) &lt; 1e-12 &amp;&amp; math.abs(x.at([1]) - 1.0) &lt; 1e-12, &#34;x = (1, 1)&#34;)</p>
 <h3 id="lu_in"><a href="#lu_in">fn lu_in</a></h3>
 <pre>pub fn lu_in(a: mut []float, piv: mut []int, n: int) -&gt; int?</pre>
@@ -136,7 +138,7 @@ imaginary parts in two slices.</p>
 a build with -with blas. Only a&#39;s lower triangle is read by dsyev,
 and all of it by the deox code, so a should be symmetric.</p>
 <p>Example:
-let a = tensor.from[f64]([2.0, 1.0, 1.0, 2.0], [2, 2])
+let a = tensor.from[float]([2.0, 1.0, 1.0, 2.0], [2, 2])
 let e = linalg.eigh(a) or panic(&#34;eigh&#34;)
 assert(math.abs(e.values.at([0]) - 1.0) &lt; 1e-12 &amp;&amp; math.abs(e.values.at([1]) - 3.0) &lt; 1e-12, &#34;1 and 3&#34;)</p>
 <h3 id="eig"><a href="#eig">fn eig</a></h3>
@@ -146,7 +148,7 @@ a build with -with blas. Each vector is of unit length; one of a
 complex eigenvalue is defined up to a complex factor, which differs
 between the two builds.</p>
 <p>Example:
-let r = tensor.from[f64]([0.0, -1.0, 1.0, 0.0], [2, 2])
+let r = tensor.from[float]([0.0, -1.0, 1.0, 0.0], [2, 2])
 let e = linalg.eig(r) or panic(&#34;eig&#34;)
 assert(math.abs(e.values[0].im - 1.0) &lt; 1e-12 &amp;&amp; math.abs(e.values[1].im + 1.0) &lt; 1e-12, &#34;i and -i&#34;)</p>
 <h2>Types</h2>

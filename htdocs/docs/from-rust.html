@@ -47,7 +47,7 @@ which the test suite compiles.</p>
 <tbody>
 <tr><td><code>let x = 5;</code></td><td><code>let x = 5</code></td></tr>
 <tr><td><code>let mut count = 0;</code></td><td><code>let mut count = 0</code></td></tr>
-<tr><td><code>let ratio: f64 = 0.5;</code></td><td><code>let ratio: f64 = 0.5</code></td></tr>
+<tr><td><code>let ratio: f64 = 0.5;</code></td><td><code>let ratio: float = 0.5</code></td></tr>
 <tr><td><code>fn length(s: &amp;str) -&gt; usize</code></td><td><code>fn length(s: string) -&gt; int</code></td></tr>
 <tr><td><code>fn append(buf: &amp;mut String, s: &amp;str)</code></td><td><code>fn append(buf: mut string, s: string)</code></td></tr>
 <tr><td><code>append(&amp;mut buf, &amp;s)</code></td><td><code>append(&amp;buf, s)</code></td></tr>
@@ -56,15 +56,15 @@ which the test suite compiles.</p>
 <tr><td>a builder or <code>Option&lt;Duration&gt;</code> for an argument most callers leave out</td><td><code>fn dial(addr: string, timeout: int = 30)</code></td></tr>
 <tr><td>a macro, or <code>&amp;[&amp;str]</code>, for any number of arguments</td><td><code>fn join(parts: ..string) -&gt; string</code>, <code>join(a, b)</code>, <code>join(..list)</code></td></tr>
 <tr><td><code>let t = s.clone();</code></td><td><code>let t = s</code></td></tr>
-<tr><td><code>impl Point { fn norm2(&amp;self) -&gt; f64 }</code></td><td><code>fn (p: Point) norm2() -&gt; f64</code></td></tr>
-<tr><td><code>fn scale(&amp;mut self, k: f64)</code></td><td><code>fn (p: mut Point) scale(k: f64)</code></td></tr>
-<tr><td><code>fn into_tuple(self) -&gt; (f64, f64)</code></td><td><code>fn (p: own Point) into_tuple() -&gt; (f64, f64)</code></td></tr>
-<tr><td><code>enum Shape { Circle { r: f64 }, ... }</code></td><td><code>Circle(r: f64)</code></td></tr>
+<tr><td><code>impl Point { fn norm2(&amp;self) -&gt; f64 }</code></td><td><code>fn (p: Point) norm2() -&gt; float</code></td></tr>
+<tr><td><code>fn scale(&amp;mut self, k: f64)</code></td><td><code>fn (p: mut Point) scale(k: float)</code></td></tr>
+<tr><td><code>fn into_tuple(self) -&gt; (f64, f64)</code></td><td><code>fn (p: own Point) into_tuple() -&gt; (float, float)</code></td></tr>
+<tr><td><code>enum Shape { Circle { r: f64 }, ... }</code></td><td><code>Circle(r: float)</code></td></tr>
 <tr><td><code>Shape::Circle { r: 1.0 }</code></td><td><code>Shape.Circle(r: 1.0)</code></td></tr>
 <tr><td><code>Shape::Circle { r } =&gt; ...</code></td><td><code>Circle(r)  =&gt; 3.14159 * r * r</code></td></tr>
-<tr><td><code>trait Area { fn area(&amp;self) -&gt; f64; }</code></td><td><code>interface Area {</code> with <code>fn area() -&gt; f64</code> inside</td></tr>
-<tr><td><code>impl Area for Shape</code></td><td>nothing: having <code>fn (s: Shape) area() -&gt; f64</code> is enough</td></tr>
-<tr><td><code>fn total&lt;T: Area&gt;(xs: &amp;[T]) -&gt; f64</code></td><td><code>fn total[T: Area](xs: []T) -&gt; f64</code></td></tr>
+<tr><td><code>trait Area { fn area(&amp;self) -&gt; f64; }</code></td><td><code>interface Area {</code> with <code>fn area() -&gt; float</code> inside</td></tr>
+<tr><td><code>impl Area for Shape</code></td><td>nothing: having <code>fn (s: Shape) area() -&gt; float</code> is enough</td></tr>
+<tr><td><code>fn total&lt;T: Area&gt;(xs: &amp;[T]) -&gt; f64</code></td><td><code>fn total[T: Area](xs: []T) -&gt; float</code></td></tr>
 <tr><td><code>T: PartialOrd + Clone</code></td><td><code>fn largest[T: ordered + copyable](xs: []T) -&gt; Option[T]</code></td></tr>
 <tr><td><code>Result&lt;i32, ParseError&gt;</code></td><td><code>Result[int, ParseError]</code></td></tr>
 <tr><td><code>let x = digits(a)?;</code></td><td><code>let x = digits(a)?</code></td></tr>

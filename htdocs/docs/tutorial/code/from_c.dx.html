@@ -38,7 +38,7 @@ import "ffi"
 import "os"
 link "m"
 
-extern "c" fn sqrt(x: f64) -&gt; f64
+extern "c" fn sqrt(x: float) -&gt; float
 extern "c" fn puts(s: *ffi.c_char) -&gt; ffi.c_int
 
 let max_users: int = 64
@@ -109,7 +109,7 @@ fn main() -&gt; Result[(), Error] {
     let mut y = 7
     let big: u64 = 1 &lt;&lt; 40
     let c: u8 = 'A'
-    let ratio = x as f64 / 2.0
+    let ratio = x as float / 2.0
     let low = u8.truncate(big + 300)
     let port: Port = 8080
 

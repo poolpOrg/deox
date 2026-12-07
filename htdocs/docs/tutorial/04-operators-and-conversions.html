@@ -58,7 +58,7 @@
     let big = 300
     let price = 2.9
     println(f"{small as int + 100} {u8.truncate(big)} {u8.saturate(big)} {u8.saturate(-5)}")
-    println(f"{price as int} {big as f64 / 7.0:.3f} {true as int} {(a &lt; b) as u64}")
+    println(f"{price as int} {big as float / 7.0:.3f} {true as int} {(a &lt; b) as u64}")
 
     // Arithmetic that does not trap is asked for by name.
     let sum = u8.checked_add(small, 100)
@@ -135,7 +135,7 @@ and <code>checked_</code> returns an <code>Option</code> that is <code>None</cod
 would have had to change the answer. Each comes in <code>add</code>, <code>sub</code> and
 <code>mul</code>.</p>
 <h2 id="floats"><a href="#floats">Floats</a></h2>
-<p><code>f32</code> and <code>f64</code> follow IEEE 754 and never trap: dividing by zero gives
+<p><code>float</code>, <code>f32</code> and <code>f64</code> follow IEEE 754 and never trap: dividing by zero gives
 an infinity, <code>0.0 / 0.0</code> is NaN, and a NaN is not equal to anything,
 itself included, which is how <code>nan != nan</code> tests for one. There is no
 <code>%</code> on floats; <code>math.fmod</code> is the remainder. <code>math</code> has the rest:
@@ -163,11 +163,11 @@ From a float it truncates toward zero, so <code>2.9 as int</code> is 2.</li>
 <li><code>u8.truncate(x)</code> keeps the low bits of an integer, and
 <code>u8.saturate(x)</code> clamps to the range. Every integer type has both.
 They are calls, not conversions, because they change the value.</li>
-<li><code>x as f64</code> turns an integer into a float, rounding if it must.</li>
+<li><code>x as float</code> turns an integer into a float, rounding if it must.</li>
 <li><code>b as int</code> of a <code>bool</code> is 0 or 1. The way back is a comparison, <code>n != 0</code>.</li>
 <li><code>r as u32</code> is a rune's code point and <code>n as rune</code> the rune of one.</li>
 <li>A named type converts to what it is declared over and back:
-<code>t as f64</code>, <code>x as Celsius</code>.</li>
+<code>t as float</code>, <code>x as Celsius</code>.</li>
 </ul>
 <p>Text is not a conversion: <code>f"{n}"</code> makes a string of a number, and
 <code>strings.parse_int(s)</code> reads one back, as an <code>Option</code>.</p>

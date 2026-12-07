@@ -50,7 +50,7 @@ suite compiles.</p>
 <tr><td><code>long y = 7;</code></td><td><code>let mut y = 7</code></td></tr>
 <tr><td><code>uint64_t big = 1ULL &lt;&lt; 40;</code></td><td><code>let big: u64 = 1 &lt;&lt; 40</code></td></tr>
 <tr><td><code>unsigned char c = 'A';</code></td><td><code>let c: u8 = 'A'</code></td></tr>
-<tr><td><code>(double)x / 2.0</code></td><td><code>x as f64 / 2.0</code></td></tr>
+<tr><td><code>(double)x / 2.0</code></td><td><code>x as float / 2.0</code></td></tr>
 <tr><td><code>(uint8_t)(big + 300)</code></td><td><code>u8.truncate(big + 300)</code></td></tr>
 <tr><td><code>#define MAX_USERS 64</code></td><td><code>let max_users: int = 64</code></td></tr>
 <tr><td><code>typedef uint16_t port_t;</code> (an alias)</td><td><code>type Port = u16</code> (a distinct type)</td></tr>
@@ -76,7 +76,7 @@ suite compiles.</p>
 <tr><td><code>FILE *f = fopen(path, "w"); if (!f) return -1;</code></td><td><code>let f = os.create("/tmp/deox-from-c.txt")?</code></td></tr>
 <tr><td><code>goto cleanup;</code></td><td><code>onexit discard os.remove("/tmp/deox-from-c.txt")</code></td></tr>
 <tr><td><code>c = (uint8_t)(c + data[i]);</code></td><td><code>c = u8.wrapping_add(c, data[i])</code></td></tr>
-<tr><td><code>#include &lt;math.h&gt;</code> and <code>-lm</code></td><td><code>link "m"</code> and <code>extern "c" fn sqrt(x: f64) -&gt; f64</code></td></tr>
+<tr><td><code>#include &lt;math.h&gt;</code> and <code>-lm</code></td><td><code>link "m"</code> and <code>extern "c" fn sqrt(x: float) -&gt; float</code></td></tr>
 <tr><td><code>struct timeval</code> from a header</td><td><code>@c struct Timeval {</code></td></tr>
 <tr><td><code>puts(msg);</code></td><td><code>discard puts(msg.ptr())</code></td></tr>
 <tr><td><code>NULL</code></td><td><code>nil</code>, only inside <code>unsafe {</code></td></tr>

@@ -60,22 +60,22 @@ import "strings"
 import "time"
 
 const rate: u32 = 48000
-const gain: f64 = 0.2
+const gain: float = 0.2
 
 struct Sine : audio.Render {
-    phase: f64
+    phase: float
     // Radians a frame for each hertz: 2π over the rate.
-    turn: f64
+    turn: float
     // The peak, of 1. It and turn are fields because render cannot
     // read a package constant yet (#854).
-    gain: f64
+    gain: float
     freq: audio.Param
     frames: u64
 }
 
 @realtime
 fn (s: mut Sine) render(out: mut []f32, channels: int) {
-    let step = s.turn * s.freq.get() as f64
+    let step = s.turn * s.freq.get() as float
     let mut c = 0
     let mut sample: f32 = 0.0
     for i in 0..out.len() {
@@ -93,14 +93,14 @@ fn (s: mut Sine) render(out: mut []f32, channels: int) {
 }
 
 fn sine(freq: audio.Param) -&gt; Sine {
-    return Sine{ phase: 0.0, turn: 2.0 * math.pi / rate as f64, gain: gain, freq: freq.copy(), frames: 0 }
+    return Sine{ phase: 0.0, turn: 2.0 * math.pi / rate as float, gain: gain, freq: freq.copy(), frames: 0 }
 }
 
 // A frequency a stream of this rate can play: above 0 and below half
 // the rate.
 fn hz(arg: string) -&gt; f32 {
     let f = strings.parse_float(arg) or 0.0
-    if !(f &gt; 0.0 &amp;&amp; f &lt; rate as f64 / 2.0) {
+    if !(f &gt; 0.0 &amp;&amp; f &lt; rate as float / 2.0) {
         eprintln(f"tone: {arg} is not a frequency between 0 and {rate / 2} Hz")
         os.exit(2)
     }
@@ -131,14 +131,14 @@ fn rises(samples: []f32) -&gt; int {
 }
 
 // The largest step between two samples, and the largest sample.
-fn extremes(samples: []f32) -&gt; (f64, f64) {
+fn extremes(samples: []f32) -&gt; (float, float) {
     let mut jump = 0.0
     let mut peak = 0.0
     for i in 0..samples.len() {
-        let x = math.abs(samples[i] as f64)
+        let x = math.abs(samples[i] as float)
         if x &gt; peak { peak = x }
         if i &gt; 0 {
-            let d = math.abs(samples[i] as f64 - samples[i - 1] as f64)
+            let d = math.abs(samples[i] as float - samples[i - 1] as float)
             if d &gt; jump { jump = d }
         }
     }
@@ -175,7 +175,7 @@ fn offline() -&gt; ()! {
     check(peak &gt; 0.199 &amp;&amp; peak &lt;= 0.2001, f"the peak is {peak}, not 0.2")
     // No step larger than the faster sine's own, where the note changes
     // or anywhere else.
-    let most = gain * 2.0 * math.pi * 880.0 / rate as f64
+    let most = gain * 2.0 * math.pi * 880.0 / rate as float
     check(jump &lt;= most * 1.001, f"a step of {jump} between two samples, above {most}: a click")
     println("440 Hz, then 880 Hz from the same phase: the samples are a sine's")
     // Two channels hold the same sample.

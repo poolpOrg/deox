@@ -36,7 +36,7 @@
 <p class="actions"><a class="btn btn-primary" href="../../../playground.html?example=docs/tutorial/code/03_types.dx">Run in the playground</a> <a class="btn" href="03_types.dx" download>Download</a></p>
 <pre class="code source" data-lang="dx">import "strings"
 
-type Celsius = f64  // a type of its own, stored as an f64
+type Celsius = float  // a type of its own, stored as a float
 
 fn twice(f: fn(int) -&gt; int, x: int) -&gt; int =&gt; f(f(x))
 
@@ -53,7 +53,7 @@ fn main() {
     println(f"a u8 holds {u8.min} to {u8.max}; i64.max is {i64.max}")
 
     // Floats, booleans and runes.
-    let pi: f64 = 3.14159
+    let pi: float = 3.14159
     let half: f32 = 0.5
     let yes = true
     let r = 'é'
@@ -96,7 +96,7 @@ fn main() {
 
     // A named type converts both ways, and only on request.
     let t: Celsius = 21.5
-    println(f"{t as f64 + 0.5}")
+    println(f"{t as float + 0.5}")
 
     // Default values are asked for.
     let zero = int()

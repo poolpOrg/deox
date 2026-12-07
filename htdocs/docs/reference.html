@@ -56,13 +56,13 @@ prints the error and exits with 1.</p>
 type Celsius = int
 
 pub struct Point {
-    pub x: f64
-    pub y: f64
+    pub x: float
+    pub y: float
 }
 
 enum Shape {
-    Circle(r: f64)
-    Rect(w: f64, h: f64)
+    Circle(r: float)
+    Rect(w: float, h: float)
     Empty
 }
 
@@ -70,11 +70,11 @@ interface Named {
     fn name() -&gt; string
 }
 
-fn (p: Point) norm2() -&gt; f64 =&gt; p.x * p.x + p.y * p.y
-fn (p: mut Point) scale(k: f64) { p.x *= k; p.y *= k }
+fn (p: Point) norm2() -&gt; float =&gt; p.x * p.x + p.y * p.y
+fn (p: mut Point) scale(k: float) { p.x *= k; p.y *= k }
 fn Point.origin() -&gt; Point =&gt; Point{ x: 0.0, y: 0.0 }
 
-fn (s: Shape) area() -&gt; f64 {
+fn (s: Shape) area() -&gt; float {
     return match s {
         Circle(r)  =&gt; 3.0 * r * r
         Rect(w, h) =&gt; w * h
@@ -172,7 +172,7 @@ literal, <code>return</code>, <code>break</code>, <code>continue</code>, <code>n
 operator or a comma, and a line never starts with <code>.</code> or a binary
 operator. <code>;</code> joins two statements on one line. SYNTAX §2.</li>
 <li>**<code>name: Type</code> order** everywhere: <code>let x: int</code>, <code>fn f(a: int) -&gt; int</code>,
-fields <code>x: f64</code>. No arrow means the function returns nothing.</li>
+fields <code>x: float</code>. No arrow means the function returns nothing.</li>
 <li><strong>A body</strong> is a block or <code>=&gt; expr</code>: <code>fn sq(x: int) -&gt; int =&gt; x * x</code>
 is <code>{ return x * x }</code>; <code>if</code>, <code>for</code>, <code>while</code> too. SYNTAX §3, §8.</li>
 <li><strong>Generics in square brackets</strong>: <code>List[int]</code>, <code>Map[string, int]</code>,
@@ -182,7 +182,7 @@ is <code>{ return x * x }</code>; <code>if</code>, <code>for</code>, <code>while
 the compiler computes when the program is built, or refuses saying
 why (docs/consteval.md).</li>
 <li><strong>Methods</strong> are written Go's way, outside the type:
-<code>fn (p: Point) norm2() -&gt; f64</code>, with the receiver's mode, <code>mut</code> to
+<code>fn (p: Point) norm2() -&gt; float</code>, with the receiver's mode, <code>mut</code> to
 change it or <code>own</code> to consume it. <code>fn Point.origin()</code> is a function
 on the type, the usual constructor. No <code>impl</code>, no <code>self</code> keyword.</li>
 <li><strong>Export</strong> with <code>pub</code>, per declaration and per field. A package is a
@@ -260,6 +260,7 @@ The layout attributes, <code>@arena</code>, the effects and <code>@kernel</code>
 in their chapters (section 10).</p>
 <h2 id="2-types-and-ownership"><a href="#2-types-and-ownership">2. Types and ownership</a></h2>
 <pre class="code">int                 64 bits, the ordinary integer: lengths, indices, counts, file offsets
+float               64 bits, the ordinary float: 1.5 with no type wanted is one
 i8..i128 u8..u128   fixed widths;  f32 f64;  bool;  rune;  never
 string              UTF-8 bytes; s.len() is bytes, s[i] a u8, s[a..b] a substring;
                     a mut one grows: s += t, s.push_byte(b), s.push_rune(r)
@@ -979,7 +980,7 @@ code.</li>
 <li><a href="chapters/simd.html">SIMD vectors</a>: <code>Simd[T, N]</code>, several numbers
 operated on together, for inner loops.</li>
 <li><a href="chapters/units.html">Units of measure</a>: numbers that carry a unit,
-<code>f64[m/s]</code>, checked and then erased.</li>
+<code>float[m/s]</code>, checked and then erased.</li>
 </ul>
 </main>
 </div>

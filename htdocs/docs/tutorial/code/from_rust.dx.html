@@ -38,13 +38,13 @@ import "strings"
 import "task"
 
 struct Point {
-    x: f64
-    y: f64
+    x: float
+    y: float
 }
 
 enum Shape {
-    Circle(r: f64)
-    Rect(w: f64, h: f64)
+    Circle(r: float)
+    Rect(w: float, h: float)
     Empty
 }
 
@@ -61,10 +61,10 @@ fn (e: ParseError) message() -&gt; string {
 }
 
 interface Area {
-    fn area() -&gt; f64
+    fn area() -&gt; float
 }
 
-fn (s: Shape) area() -&gt; f64 {
+fn (s: Shape) area() -&gt; float {
     return match s {
         Circle(r)  =&gt; 3.14159 * r * r
         Rect(w, h) =&gt; w * h
@@ -72,14 +72,14 @@ fn (s: Shape) area() -&gt; f64 {
     }
 }
 
-fn (p: Point) norm2() -&gt; f64 =&gt; p.x * p.x + p.y * p.y
+fn (p: Point) norm2() -&gt; float =&gt; p.x * p.x + p.y * p.y
 
-fn (p: mut Point) scale(k: f64) {
+fn (p: mut Point) scale(k: float) {
     p.x *= k
     p.y *= k
 }
 
-fn (p: own Point) into_tuple() -&gt; (f64, f64) =&gt; (p.x, p.y)
+fn (p: own Point) into_tuple() -&gt; (float, float) =&gt; (p.x, p.y)
 
 fn length(s: string) -&gt; int =&gt; s.len()
 
@@ -89,7 +89,7 @@ fn consume(s: string) -&gt; int =&gt; s.len()
 
 fn first(xs: []string) -&gt; borrow string =&gt; xs[0]
 
-fn total[T: Area](xs: []T) -&gt; f64 {
+fn total[T: Area](xs: []T) -&gt; float {
     let mut sum = 0.0
     for x in xs { sum += x.area() }
     return sum
@@ -128,7 +128,7 @@ struct Node {
 fn main() {
     let x = 5
     let mut count = 0
-    let ratio: f64 = 0.5
+    let ratio: float = 0.5
 
     let s = "hello"
     let t = s

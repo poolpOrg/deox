@@ -1327,12 +1327,12 @@ length, an index, a count or an offset, and <code>u64</code> for bits. <code>flo
 a type in the checker and both backends, an <code>f64</code> in all it does and
 distinct from it: the two convert with <code>as</code>, exactly. It is no lane of
 a <code>Simd</code>, no field of a <code>@wire</code> struct, and <code>float[m]</code> carries a unit.
-Not yet: a float literal with no type wanted is still an <code>f64</code>, and
-std's functions still take and return <code>f64</code>. While std is moved to
-<code>float</code>, package by package (step 5e), <code>float</code> is <code>f64</code> itself to the
-checker, as <code>size</code> was <code>int</code> in step 5b, so that a package moved and
-one not yet moved still meet; it is distinct again when the step
-closes.</p>
+A float literal with no type wanted is a <code>float</code>, and std's
+functions take and return <code>float</code> (step 5e). <code>f64</code> stays where the
+width is the point: a lane of a <code>Simd</code>, a field of a <code>@wire</code> struct, a
+C signature, a file format's field. The kernels of <code>fft</code>, <code>tensor</code> and
+<code>linalg</code> are reached by <code>float</code> data alone for now (#955): an <code>f64</code>
+instantiation is correct and takes the scalar path.</p>
 <h3 id="42-literals"><a href="#42-literals">4.2 Literals</a></h3>
 <p>Literals are <strong>untyped</strong> until context gives them a type, Go style. <code>x + 1</code>
 works for any integer type without a conversion; <code>1 &lt;&lt; 70</code> is a valid
@@ -1435,7 +1435,7 @@ literal, so that the copy is the program's own.</p>
 is evaluated by the compiler, without rounding or overflow, in the
 arithmetic of the type it takes: an integer type divides as integers
 and a float type as rationals, so <code>7 / 2</code> is 3 as an <code>int</code> and 3.5 as
-an <code>f64</code>, and <code>0.1 + 0.2</code> as an <code>f64</code> is the double nearest 0.3. <code>%</code>,
+a <code>float</code>, and <code>0.1 + 0.2</code> as a <code>float</code> is the double nearest 0.3. <code>%</code>,
 the shifts and the bitwise operators take integers whatever the result
 becomes, and <code>~</code> flips the bits of the type it lands in, so <code>~0</code> is 255
 as a <code>u8</code>. Only the final value must fit: <code>(1 &lt;&lt; 70) &gt;&gt; 68</code> is the

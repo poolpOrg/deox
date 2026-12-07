@@ -322,7 +322,7 @@ fn run_line(s: mut Session, line: string) -> Result[string, CalcError] {
     }
     if !defines {
         p.finish()?
-        return Ok(f"{eval(head, s, [string, f64]{}, 0)?:.10g}")
+        return Ok(f"{eval(head, s, [string, float]{}, 0)?:.10g}")
     }
     p.at += 1
     let body = p.expr(0)?
