@@ -643,6 +643,53 @@ fn socket_task(s: mut net.Udp, deliver: chan Dgram, o: Outlet, quit: chan (), re
 // connection a datagram is for.
 struct Table {
     conns: Map[string, chan Dgram]
+    // The IDs of connections that ended before their handshake did,
+    // until when an Initial to one is dropped, and in the order they
+    // came, at most retired_max: see retire.
+    retired: Map[string, int]
+    retired_order: Deque[(string, int)]
+}
+
+fn table() -> Table {
+    return Table{ conns: [string, chan Dgram]{}, retired: [string, int]{}, retired_order: Deque[(string, int)]() }
+}
+
+let retired_max: int = 256
+
+// How long the IDs of a connection that ended in its handshake are kept
+// from a new client's Initial: the client of that connection may still
+// send its Initial again, until its idle timeout, and a datagram it
+// sends to them is not a new client's. Ten seconds take the first of
+// those sent again, which the probe timeout's doubling spaces from
+// about one second (recovery.dx's initial_rtt) to 1, 3 and 7 s after
+// the first, and what is past them waits on the client's idle timeout.
+let retired_for: int = 10000000000
+
+// Keeps id from a new client's Initial until until, now being now; the
+// oldest go first, those past their time before any, so that at most
+// retired_max are kept.
+fn (t: mut Table) retire(id: string, until: int, now: int) {
+    loop {
+        let (old, at) = match t.retired_order.pop_front() {
+            Some(e) => e
+            None    => break
+        }
+        if at > now && t.retired_order.len() + 2 <= retired_max {
+            t.retired_order.push_front((old, at))
+            break
+        }
+        // An ID retired again is kept until its later time.
+        if (t.retired.get(old) or 0) == at { discard t.retired.remove(old) }
+    }
+    t.retired.insert(id, until)
+    t.retired_order.push_back((id, until))
+}
+
+fn (t: Table) is_retired(id: string, now: int) -> bool {
+    return match t.retired.get(id) {
+        Some(at) => at > now
+        None     => false
+    }
 }
 
 // What a connection's task tells the listener, if it has one: the IDs
@@ -889,9 +936,18 @@ fn conn_task(setup: Setup, o: Outlet, inbox: chan Dgram, reqs: chan Req, gone: c
     info.lock(fn(i) { i.closure = Some(why) })
     if let Some(r) = reg {
         let old = registered
+        // A connection that ended in its handshake: its client may send
+        // its Initial again, to these IDs, which is not a new client's.
+        let gave_up = !m.complete
+        let now = time.now()
+        let until = now + (if m.idle_timeout > 0 && m.idle_timeout < retired_for { m.idle_timeout } else { retired_for })
         r.table.lock(fn(t) {
-            for c in old { discard t.conns.remove(c) }
+            for c in old {
+                discard t.conns.remove(c)
+                if gave_up { t.retire(c, until, now) }
+            }
             discard t.conns.remove(first)
+            if gave_up && first != "" { t.retire(first, until, now) }
         })
     }
     if let Some(q) = quit {
@@ -1165,7 +1221,7 @@ fn listen_watched(addr: string, cfg: ServerConfig, lim: Limits, retry_after: int
     let local = sock.addr()
     let accepted = chan Conn(64)
     let quit = chan ()(1)
-    let reg = Registry{ table: sync.mutex(Table{ conns: [string, chan Dgram]{} }), handshaking: sync.atomic(0), watch: watch }
+    let reg = Registry{ table: sync.mutex(table()), handshaking: sync.atomic(0), watch: watch }
     let kept = reg.copy()
     let tasks = task.group()
     let mut slot = Some((sock, cfg))
@@ -1297,6 +1353,8 @@ fn listen_task(sock: net.Udp, cfg: ServerConfig, lim: Limits, retry_after: int, 
         }
         if h.kind != PacketType.Initial || dg.data.len() < datagram_size || h.dcid.len() < 8 { continue }
         let now = time.now()
+        // An Initial sent again to a connection that gave up.
+        if reg.table.get(fn(t) -> bool { return t.is_retired(h.dcid, now) }) { continue }
         let mut retried: (string, string)? = None
         if h.token.len() > 0 {
             retried = minter.check(dg.from, h.token, now)
