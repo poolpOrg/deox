@@ -81,6 +81,82 @@ main.dx:12: Pass it as a mutable borrow: add &
 	}
 }
 
+// TestFixNewcomer checks deox fix on what a newcomer from another
+// language writes (errors-newcomer): nil, null and True for None and
+// true, a struct built with parentheses, a method read where it was
+// meant to be called, and println given a format and its arguments,
+// which is valid and warned of, and written as the f-string.
+func TestFixNewcomer(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	const before = `struct P {
+    x: int
+    y: int
+}
+
+fn find(xs: List[int], v: int) -> int? {
+    for x in xs {
+        if x == v { return Some(x) }
+    }
+    return nil
+}
+
+fn main() {
+    let xs = [1, 2]
+    let n = 3
+    let s: string? = null
+    let ok = True
+    let p = P(x: 1, y: 2)
+    let m = xs.len
+    println("n = {} of {}", n, m)
+    println(f"{p.x} {ok} {s or "none"} {find(xs, 2) or 0} {xs.len}")
+}
+`
+	const after = `struct P {
+    x: int
+    y: int
+}
+
+fn find(xs: List[int], v: int) -> int? {
+    for x in xs {
+        if x == v { return Some(x) }
+    }
+    return None
+}
+
+fn main() {
+    let xs = [1, 2]
+    let n = 3
+    let s: string? = None
+    let ok = true
+    let p = P{ x: 1, y: 2 }
+    let m = xs.len()
+    println(f"n = {n} of {m}")
+    println(f"{p.x} {ok} {s or "none"} {find(xs, 2) or 0} {xs.len()}")
+}
+`
+	const notes = `main.dx:10: Write None for nil
+main.dx:16: Write None for null
+main.dx:17: Write true for True
+main.dx:18: Write the struct literal
+main.dx:19: Call len
+main.dx:20: Write the f-string
+main.dx:21: Call len
+`
+	path := filepath.Join(dir, "main.dx")
+	if err := os.WriteFile(path, []byte(before), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "fix", "main.dx"); code != 0 || out != notes {
+		t.Errorf("deox fix: exit %d\n%s%s", code, out, errs)
+	}
+	if now, _ := os.ReadFile(path); string(now) != after {
+		t.Errorf("deox fix wrote:\n%s", now)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "run", "main.dx"); code != 0 || out != "n = 3 of 2\n1 true none 2 2\n" {
+		t.Errorf("the fixed file: exit %d\n%s%s", code, out, errs)
+	}
+}
+
 // TestFixKeepsImportsUsedInFStrings checks that a package used only
 // inside an f-string is not taken for an unused import.
 func TestFixKeepsImportsUsedInFStrings(t *testing.T) {
