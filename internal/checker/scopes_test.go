@@ -199,7 +199,7 @@ fn one() -> Result[int, Error] { return Ok(1) }
     }`, "s.start(one).take() reads the result of a task that may still be running; call s.wait()? before it"},
 		{"a scope bound by let", "", `let s = task.scope()`,
 			"a task.Scope is bound by with, so that its tasks end at a brace: write with s = task.scope() { ... }"},
-		{"a scope taken by own", "fn run(s: own task.Scope[Error]) {}\n", `with s = task.scope() {
+		{"a scope taken by own", "fn run(s: task.Scope[Error]) { drop(s) }\n", `with s = task.scope() {
         s.wait()?
     }`, "a task.Scope is bound by with, so that its tasks end at a brace, and s would take it out of its block: take it by borrow, s: task.Scope[Error], which lets the function start tasks in the caller's scope"},
 		{"a scope taken by borrow", "fn run(s: task.Scope[Error]) { s.start(one) }\n", `with s = task.scope() {

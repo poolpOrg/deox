@@ -27,7 +27,7 @@ fn (g: own Guard) drop() { }
 
 pub fn guard() -> Guard => Guard{ n: 1 }
 
-pub fn (g: own Guard) into_n() -> int {
+pub fn (g: Guard) into_n() -> int {
     let Guard{ n } = g
     return n
 }

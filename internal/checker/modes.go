@@ -144,7 +144,7 @@ func (c *Checker) movedText(v *types.Var, pos token.Pos) (moved, advice string) 
 	}
 	moved = fmt.Sprintf("moved into %s at line %d (%s keeps it)", in.name, pos.Line, where)
 	if t := v.Type; t != nil && !types.IsCopyable(t) {
-		advice = fmt.Sprintf("%s keeps what it is given and %s cannot be copied, so %s can be used once: use it before the call, or make the call its last use", in.name, t, v.Name())
+		advice = fmt.Sprintf("%s keeps what it is given and %s, so %s can be used once: use it before the call, or make the call its last use", in.name, cannotCopy(t), v.Name())
 	}
 	return moved, advice
 }

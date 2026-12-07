@@ -13,7 +13,7 @@ pub fn largest[T: ordered + copyable](a: T, b: T) -> T {
 
 /// A generic function nothing instantiates: no C is generated for it,
 /// and it is listed as not run all the same.
-pub fn never[T](x: own T) -> T {
+pub fn never[T](x: T) -> T {
     return x  // cov: -1
 }
 
