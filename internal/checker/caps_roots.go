@@ -147,7 +147,7 @@ var stdRoots = map[string]map[Cap]string{
 			X509_STORE_set_default_paths X509_VERIFY_PARAM_set1_host
 			X509_VERIFY_PARAM_set1_ip X509_VERIFY_PARAM_set_flags
 			X509_VERIFY_PARAM_set_hostflags X509_VERIFY_PARAM_set_purpose
-			X509_VERIFY_PARAM_set_time X509_add_ext X509_free
+			X509_VERIFY_PARAM_set_time X509_add_ext X509_check_host X509_check_ip X509_free
 			X509_get0_authority_key_id X509_get0_notAfter
 			X509_get0_notBefore X509_get0_serialNumber
 			X509_get0_subject_key_id X509_get_X509_PUBKEY X509_get_ext_d2i
@@ -369,8 +369,12 @@ var stdRoots = map[string]map[Cap]string{
 		// through std/js's global, charged ffi; the list it reads is
 		// the program's own. mark_rendered, frame_since and
 		// ring_at_frame keep a mark for that mount until its next
-		// animation frame, and ring the loop's own bell then.
-		0: `apply_ops frame_since mark_rendered ring_at_frame`,
+		// animation frame, and ring the loop's own bell then. The
+		// listeners and the records hear the mount's and the window's
+		// events and queue them for the loop, as the program's own
+		// listeners did through std/js.
+		0: `apply_ops frame_since listen_events listen_moved listen_window_events mark_rendered next_seq put_moved
+			record_at record_path_at record_path_len record_seq record_take record_text ring_at_frame stop_listening`,
 	},
 	"units": {
 		// name is a constant string the checker computes.

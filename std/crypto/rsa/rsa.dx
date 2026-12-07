@@ -30,9 +30,12 @@
 // offered either.
 //
 // Keys. `generate` makes keys of 2048 bits and up and refuses smaller
-// ones with the error `KeySize`; 3072 is the size to pick today. Keys
-// read from elsewhere are taken as they are, small ones included: what
-// to accept from others is the caller's policy. A private key reads
+// ones with the error `KeySize`; 3072 is the size to pick today. A key
+// read from elsewhere is held to a lower floor, 1024 bits, so that old
+// signatures still verify, and to a public exponent that is odd and 3
+// or more: a smaller modulus is factored in hours, and with e = 1 a
+// "signature" is the padded message itself. Whether 1024 is enough for
+// what is accepted from others is still the caller's policy. A private key reads
 // from PKCS #8 ("PRIVATE KEY"), encrypted PKCS #8 ("ENCRYPTED PRIVATE
 // KEY", with a passphrase) and PKCS #1 ("RSA PRIVATE KEY"), DER or
 // PEM, and writes as PKCS #8, encrypted or not. A public key reads
@@ -74,19 +77,45 @@ pub fn generate(bits: int) -> Result[PrivateKey, pkey.Error] {
     return Ok(PrivateKey{ key: pkey.generate_rsa(bits)? })
 }
 
+// The smallest modulus a key read from elsewhere may have, in bits:
+// generate's floor is 2048, this one lets old signatures verify.
+let min_import_bits = 1024
+
+// A key read from elsewhere: a modulus of min_import_bits or more, and
+// a public exponent that is odd and 3 or more.
+fn sound(k: PublicKey) -> Result[(), pkey.Error] {
+    let bits = k.bits()?
+    if bits < min_import_bits {
+        return Err(pkey.Error.WrongKey(want: f"an RSA key of at least {min_import_bits} bits", got: f"{bits} bits long"))
+    }
+    let e = k.exponent()?
+    let odd = e[e.len() - 1] & 1 == 1
+    if !odd || (e.len() == 1 && e[0] < 3) {
+        let what = if e.len() == 1 { f"an RSA key with e = {e[0]}" } else { "an RSA key with an even public exponent" }
+        return Err(pkey.Error.WrongKey(want: "an RSA key whose public exponent is odd and 3 or more", got: what))
+    }
+    return Ok
+}
+
 /// The PrivateKey of a key of the library, which must be an RSA
-/// private key: how `x509` and the other packages hand one over.
+/// private key: how `x509` and the other packages hand one over. It is
+/// refused when its modulus is under 1024 bits, or its public exponent
+/// even or under 3.
 pub fn private_from_key(key: pkey.Key) -> Result[PrivateKey, pkey.Error] {
     want_rsa(key)?
     if !key.is_private() { return Err(pkey.Error.WrongKey(want: "an RSA private key", got: "a public key")) }
+    sound(PublicKey{ key: key.public_key()? })?
     return Ok(PrivateKey{ key: key })
 }
 
-/// The PublicKey of a key of the library, which must be an RSA key.
+/// The PublicKey of a key of the library, which must be an RSA key. It
+/// is refused when its modulus is under 1024 bits, or its public
+/// exponent even or under 3.
 pub fn public_from_key(key: pkey.Key) -> Result[PublicKey, pkey.Error] {
     want_rsa(key)?
-    if key.is_private() { return Ok(PublicKey{ key: key.public_key()? }) }
-    return Ok(PublicKey{ key: key })
+    let k = if key.is_private() { PublicKey{ key: key.public_key()? } } else { PublicKey{ key: key } }
+    sound(k)?
+    return Ok(k)
 }
 
 /// The key of the library under the PrivateKey, for the packages that

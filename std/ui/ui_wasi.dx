@@ -249,3 +249,83 @@ fn (o: mut Ops) frame[M](patches: List[Patch], new: Node[M]) {
     o.flush()
     o.rendered()
 }
+
+// The page's events, heard and queued by ui_wasi.js, which does what
+// must be done while an event is dispatched, and taken by the loop of
+// run_wasi.dx a record at a time.
+@noblock extern "js" fn listen_events(mount: js.Value, bell: js.Value, name: string)
+@noblock extern "js" fn listen_window_events(bell: js.Value, name: string, at: f64)
+@noblock extern "js" fn listen_moved(bell: js.Value)
+@noblock extern "js" fn put_moved(bell: js.Value)
+@noblock extern "js" fn next_seq() -> f64
+@noblock extern "js" fn record_seq(bell: js.Value) -> f64
+@noblock extern "js" fn record_take(bell: js.Value) -> f64
+@noblock extern "js" fn record_text(bell: js.Value, i: f64) -> string
+@noblock extern "js" fn record_path_len(bell: js.Value) -> f64
+@noblock extern "js" fn record_path_at(bell: js.Value, i: f64) -> f64
+@noblock extern "js" fn record_at(bell: js.Value) -> f64
+@noblock extern "js" fn stop_listening(bell: js.Value)
+
+// The kinds of record ui_wasi.js queues.
+const RECORD_EVENT = 1
+const RECORD_FOLLOW = 2
+const RECORD_HEARD = 3
+
+// The events named name of what mount holds, for the loop of bell.
+fn hear_events(mount: js.Value, bell: js.Value, name: string) {
+    unsafe { listen_events(mount, bell, name) }
+}
+
+// The window's events named name, for the command at.
+fn hear_window(bell: js.Value, name: string, at: int) {
+    unsafe { listen_window_events(bell, name, at as f64) }
+}
+
+// The reader going back or forward.
+fn hear_moved(bell: js.Value) {
+    unsafe { listen_moved(bell) }
+}
+
+// The page's address changed by a command.
+fn moved(bell: js.Value) {
+    unsafe { put_moved(bell) }
+}
+
+// The order of a message a command sends, among the page's records.
+fn seq_now() -> int {
+    unsafe { return next_seq() as int }
+}
+
+// The order of the first record waiting, or -1.
+fn first_seq(bell: js.Value) -> int {
+    unsafe { return record_seq(bell) as int }
+}
+
+// Takes the first record waiting; its kind.
+fn take_record(bell: js.Value) -> int {
+    unsafe { return record_take(bell) as int }
+}
+
+// A text field of the record taken: 0 the event's name, 1 the target's
+// value, 2 the key, 3 a link's address.
+fn record_field(bell: js.Value, i: int) -> string {
+    unsafe { return record_text(bell, i as f64) }
+}
+
+// The path of the record taken.
+fn record_path(bell: js.Value) -> List[int] {
+    let mut out = [int][]
+    unsafe {
+        let n = record_path_len(bell) as int
+        for i in 0..n { out.push(record_path_at(bell, i as f64) as int) }
+    }
+    return out
+}
+
+fn record_place(bell: js.Value) -> int {
+    unsafe { return record_at(bell) as int }
+}
+
+fn stop_hearing(bell: js.Value) {
+    unsafe { stop_listening(bell) }
+}

@@ -40,7 +40,7 @@ that makes the promise is restricted.
 
 A closure counts against the function it is written in, called there
 or lent to what calls it, `xs.sort(fn(a, b) => a < b)`. One handed
-over does not: written as the argument of an `own fn` parameter, it
+over does not: passed to a `fn` parameter that the body keeps, it
 belongs to the function that takes it, which may only store it if it
 is to keep an effect itself.
 
