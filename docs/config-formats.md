@@ -106,7 +106,7 @@ is not UTF-8.
 pub enum Value {
     String(string)
     Integer(i64)
-    Float(f64)
+    Float(float)
     Bool(bool)
     Datetime(Datetime)
     Array(List[Value])
@@ -141,8 +141,8 @@ is, so `1979-05-27` stays a date and does not become midnight UTC.
 
 **Numbers.** An integer is an i64. One outside it is an error, which
 the spec requires. A typed field of type int or i64 takes an Integer,
-and one of type f64 takes a Float or an Integer (an Integer that an
-f64 holds exactly). A Float does not go into an int field.
+and one of type float takes a Float or an Integer (an Integer that an
+float holds exactly). A Float does not go into an int field.
 
 **Encoding** writes a struct as a TOML document. Scalars and arrays of
 scalars come first, as `key = value` lines, because keys after a
@@ -210,7 +210,7 @@ pub enum Value {
     Null
     Bool(bool)
     Int(i64)
-    Float(f64)
+    Float(float)
     String(string)
     Seq(List[Value])
     Map(Mapping)
@@ -287,7 +287,7 @@ As with json:
   written as YAML carries both, and `@tag("json", ...)` changes
   neither. Falling back from one format's tag to another's would make
   a field's name depend on which tags happen to be present.
-- The types a field may have are json's list: int, i64, f64, bool,
+- The types a field may have are json's list: int, i64, float, bool,
   string, the format's Value, an Option or a List of one of them, or a
   type that encodes and decodes itself. TOML adds `toml.Datetime`,
   `time.Date` and `time.Day`.

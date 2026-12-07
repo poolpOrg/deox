@@ -217,8 +217,8 @@ multivariate type.
   rewriting is left out.
 - `eval_exact(e) -> Option[Rational]`: the value of an expression of
   numbers only, without functions or irrational powers, else `None`.
-- `eval_f64(e, env: Map[string, f64]) -> Result[f64, Error]` and
-  `eval_c64` over `Complex[f64]`, the functions by std/math and
+- `eval_f64(e, env: Map[string, float]) -> Result[float, Error]` and
+  `eval_c64` over `Complex[float]`, the functions by std/math and
   std/math/complex. `lambdify(e, vars)` returns a closure for a hot
   loop, evaluating a tree flattened once into a stack program.
 - `series(e, x, at: Expr, n: u32) -> Series`: the Taylor or Laurent
@@ -254,7 +254,7 @@ does the same. Nothing in the REPL or the kernel changes.
 - `simplify` beyond `cancel` and `factor`: trigonometric, power and
   logarithm heuristics.
 - Pattern matching and rewriting rules, and SymPy's algebraic `subs`.
-- Floats in expressions, and evaluation to more digits than `f64`.
+- Floats in expressions, and evaluation to more digits than `float`.
 - Matrices of expressions beyond what `exact.Matrix[Expr]` gives.
 
 Each is an extension that could build on this core.
@@ -397,12 +397,12 @@ prints its version, in a scratchpad venv.
      y = -5/4, z = 5/2.
 
    Of the 4,000 values:
-   - **3,661 are real in f64.** Each is within its own first-order
+   - **3,661 are real in float.** Each is within its own first-order
      rounding-error bound of SymPy's 30-digit value: the bound carries
      every operand's error through each operation, in the order
      `eval_f64` computes, as the test computes it. 3,638 are within 4
      ulps. The rest lose digits to cancellation, as any evaluation in
-     f64 in that order does.
+     float in that order does.
    - **333 are complex.** `eval_c64` gives them to 1e-12.
    - **6 are real through a complex value,** `acos(3/2)**2` for one.
      `eval_f64` gives NaN for them, and `eval_c64` the value.
@@ -567,7 +567,7 @@ prints its version, in a scratchpad venv.
 ## Open questions
 
 - **Floats in expressions.** SymPy has `Float` nodes of any precision.
-  An `f64` node would make the canonical form depend on rounding:
+  A `float` node would make the canonical form depend on rounding:
   `0.1 + 0.2` and `0.3`. Leaving floats out keeps `==` exact; `eval_f64`
   is where floats enter.
 - **`exp(a + b)` and `log(a*b)`.** Expanding them is right for `exp`

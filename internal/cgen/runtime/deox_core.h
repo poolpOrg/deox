@@ -76,15 +76,29 @@ _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "deox needs a little-e
 #define DX_CPU_TARGET(t)
 #endif
 /* Intel's SHA-512 instructions (cpu.sha512rnds2, sha512msg1,
- * sha512msg2) are gcc 14's and clang 18's, Apple's clang 17's: with an
- * older compiler a @cpu function that needs sha512 on amd64 is its
- * panic, and cpu.sha512() answers false there (dx_cpu_x86), so that
- * nothing calls it. Its target attribute names sha512 through
- * DX_T_SHA512, which such a compiler does not see. */
-#if DX_CPU_KERNELS && defined(__x86_64__) && \
-	((defined(__apple_build_version__) && __clang_major__ >= 17) || \
-	 (defined(__clang__) && !defined(__apple_build_version__) && __clang_major__ >= 18) || \
-	 (!defined(__clang__) && __GNUC__ >= 14))
+ * sha512msg2) are gcc 14's and clang 18's, Apple's clang 17's: with a
+ * compiler that has not their builtins a @cpu function that needs
+ * sha512 on amd64 is its panic, and cpu.sha512() answers false there
+ * (dx_cpu_x86), so that nothing calls it. Its target attribute names
+ * sha512 through DX_T_SHA512, which such a compiler does not see.
+ *
+ * Whether the compiler has them is told by the header that wraps
+ * them, sha512intrin.h, which comes with exactly those compilers, and
+ * not by its version: Apple's clang reports 17 as its major version
+ * and was told apart from an upstream clang 17, which has them not,
+ * by __apple_build_version__, which seemingly it does not define
+ * when it builds for another system than Apple's (the test of the
+ * kernels' registers builds for x86_64 Linux on macOS, and found the
+ * kernels to be their panics). Nor by __has_builtin, which answers
+ * no for a builtin whose target feature the whole unit does not
+ * enable, as here, where only the @cpu function does. A freestanding
+ * build keeps the compiler's own headers (cmd/deox, -isystem). */
+#if defined(__has_include)
+#if __has_include(<sha512intrin.h>)
+#define DX_SHA512_HEADER 1
+#endif
+#endif
+#if DX_CPU_KERNELS && defined(__x86_64__) && defined(DX_SHA512_HEADER)
 #define DX_CPU_SHA512_X86 1
 #define DX_T_SHA512 ",sha512"
 #define DX_VSHA512RNDS2(a, b, c) __builtin_ia32_vsha512rnds2((dx_v4di)(a), (dx_v4di)(b), (dx_v2di)(c))

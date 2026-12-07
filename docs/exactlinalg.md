@@ -19,7 +19,7 @@ and `bigint.Int` has no `/` (SPEC §11.1).
 
 ## Why
 
-std/linalg solves, factors and finds eigenvalues over `f64`, which is
+std/linalg solves, factors and finds eigenvalues over `float`, which is
 what a physicist or a data scientist wants. A mathematician wants the
 other thing: the determinant of an integer matrix as an integer, the
 nullspace of a matrix over the rationals as rational vectors, the rank
@@ -29,7 +29,7 @@ of 10^30 to sixteen digits.
 
 Today a deox program does this by hand. std/math/rational's
 gauss_test.dx is one Gaussian elimination written once over `field`,
-which solves the same systems over `Rational`, `f64` and `Complex[f64]`.
+which solves the same systems over `Rational`, `float` and `Complex[float]`.
 So the generic code works, but it is a test, over lists of lists, with
 no rank, no nullspace, no determinant, and nothing for the integers.
 
@@ -358,7 +358,7 @@ scratchpad venv.
 - **Exact matrices over `Complex[Rational]`.** Out while `Complex` is
   bounded by `numeric` (docs/rational-complex.md's last open question).
 - **Interop with `Tensor`.** `from_tensor` and `to_tensor` copy. A
-  float matrix solved exactly, by converting each `f64` to its exact
+  float matrix solved exactly, by converting each `float` to its exact
   `Rational`, is one line with `map`. Whether std/linalg should offer
   it as `solve_exact` is left to users' asking.
 - **Eigenvalues.** Exact eigenvalues are the roots of `charpoly`, so

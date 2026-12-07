@@ -14,8 +14,8 @@ A program that wants its numbers kept apart declares named types over
 them (SPEC §3.3):
 
 ```
-type Meters = f64
-type Seconds = f64
+type Meters = float
+type Seconds = float
 
 let d: Meters = 3.0
 let t: Seconds = 2.0
@@ -26,7 +26,7 @@ let v = d / t                      // refused, though a speed is what was meant
 
 That keeps a distance from a time, and stops there. A product of two
 `Meters` is a `Meters`; a quotient of a `Meters` and a `Seconds` is
-refused, or is converted to `f64` and loses what it was. The standard
+refused, or is converted to `float` and loses what it was. The standard
 library has the same shape: `time.Duration` is a named `int`, so
 `30 * time.second` is a `Duration` and so is `time.second *
 time.second`. Named types say what a number is, not how numbers
@@ -60,12 +60,12 @@ written (§3.1), which a unit parameter needs.
 ## The idea
 
 1. **A unit is declared**, `unit m`, and is a name in its package.
-2. **A number type may carry one**: `f64[m/s]`, `f32[K]`, `i64[eur_cent]`,
+2. **A number type may carry one**: `float[m/s]`, `f32[K]`, `i64[eur_cent]`,
    written after any built-in numeric type.
 3. **A unit is a vector of integer exponents** over the units the
    program declares. `m/s**2` is `{m: 1, s: -2}`. Every rule below is
    arithmetic on such vectors.
-4. **Units are erased** before code generation. `f64[m/s]` is an `f64`
+4. **Units are erased** before code generation. `float[m/s]` is a `float`
    to both backends, to C and to a debugger's layout.
 
 ## Declaring units
@@ -93,18 +93,18 @@ numbers whose initialisers are constants, joined by arithmetic. Such a
 `let` is what the C backend already treats as a constant (`scalarConst`
 in internal/cgen/static.go).
 
-An alias is the same unit under another name: `f64[N]` and
-`f64[kg*m/s**2]` are one type. A scaled unit is a symbol of its own:
-`f64[km]` and `f64[m]` are two types, related by a factor that one
+An alias is the same unit under another name: `float[N]` and
+`float[kg*m/s**2]` are one type. A scaled unit is a symbol of its own:
+`float[km]` and `float[m]` are two types, related by a factor that one
 conversion reads, below.
 
 In a type, the brackets after a numeric type hold a unit expression,
 and nothing else can stand there, since a built-in number takes no
-type arguments. In an expression, `f64[m].rescale(x)` parses as
-`List[int].with_capacity(8)` does, and `x as f64[m]` as any `as` does.
+type arguments. In an expression, `float[m].rescale(x)` parses as
+`List[int].with_capacity(8)` does, and `x as float[m]` as any `as` does.
 
 Units are exported with `pub` and named across packages as types are,
-`f64[si.m / si.s]`. A standard package, `std/units/si`, declares the
+`float[si.m / si.s]`. A standard package, `std/units/si`, declares the
 seven base units of the SI, the common derived ones (`N`, `J`, `W`,
 `Pa`, `Hz`, `V`) and a few scales (`km`, `g`, `ms`, `min`, `h`).
 
@@ -116,7 +116,7 @@ rule on units:
 - `a + b`, `a - b`, `a % b`, `==`, `<` and the rest: both operands
   have the same unit, and the result of `+ - %` has it too.
 - `a * b` adds the vectors, `a / b` subtracts them. A result whose
-  vector is empty is a plain number: `f64[m] / f64[m]` is an `f64`.
+  vector is empty is a plain number: `float[m] / float[m]` is a `float`.
 - `-a` keeps the unit. A shift keeps the left operand's unit and takes
   a count with none.
 - `x ** n`, once docs/operators.md is in, multiplies the vector by `n`,
@@ -129,11 +129,11 @@ rule on units:
 ```dx fragment
 import si "units/si"
 
-fn speed(d: f64[si.m], t: f64[si.s]) -> f64[si.m / si.s] {
+fn speed(d: float[si.m], t: float[si.s]) -> float[si.m / si.s] {
     return d / t
 }
 
-fn kinetic(mass: f64[si.kg], v: f64[si.m / si.s]) -> f64[si.J] {
+fn kinetic(mass: float[si.kg], v: float[si.m / si.s]) -> float[si.J] {
     return 0.5 * mass * v * v              // kg*m**2/s**2, which J is
 }
 ```
@@ -151,7 +151,7 @@ decides what it becomes:
 - Beside `+`, `-`, `%` or a comparison, and wherever a type is wanted
   (a `let` with a type, an argument, a field, a `return`), it takes
   the unit wanted: `d < 3.0` compares with three metres, `let g:
-  f64[m/s**2] = 9.81`.
+  float[m/s**2] = 9.81`.
 - Beside `*` or `/` it has no unit: it is a scale, and `2.0 * v` is
   `v`'s unit.
 
@@ -160,7 +160,7 @@ unit, so a value can be written as a product: `9.81 * m / s**2` is an
 untyped float constant with a unit, and takes `f32` or `f64` from its
 context. Until docs/operators.md's `**` is built, a power in an
 expression is written out, `9.81 * m / s / s`; in a type, `s**2` is
-read already. `x * m`, for an `x: f64`, attaches the unit to a value;
+read already. `x * m`, for an `x: float`, attaches the unit to a value;
 the multiplication by one is not compiled.
 
 That `d + 1.0` means one metre is the price of §4.2's rule; F#
@@ -172,19 +172,19 @@ the same line, and the literal adapts as `port + 1` already does.
 `x as T` is the conversion of §4.4 and does not change a unit into
 another:
 
-- `x as f64[m]` with `x: f64` attaches the unit; `d as f64` with
-  `d: f64[m]` strips it. Both are explicit and both cost nothing.
-- `n as f64[m]` with `n: i32[m]` converts the number and keeps the unit.
-- `t as f64[m]` with `t: f64[s]` is refused.
+- `x as float[m]` with `x: float` attaches the unit; `d as float` with
+  `d: float[m]` strips it. Both are explicit and both cost nothing.
+- `n as float[m]` with `n: i32[m]` converts the number and keeps the unit.
+- `t as float[m]` with `t: float[s]` is refused.
 
 A change of scale multiplies, and says so in its name, as `truncate`
 and `saturate` do (§4.4):
 
 ```dx fragment
-let trip: f64[km] = 12.5
-let metres = f64[m].rescale(trip)            // 12500.0
-let heading: f64[deg] = 90.0
-let turn = math.sin(f64[rad].rescale(heading) as f64)    // sin takes f64, and reads radians
+let trip: float[km] = 12.5
+let metres = float[m].rescale(trip)            // 12500.0
+let heading: float[deg] = 90.0
+let turn = math.sin(float[rad].rescale(heading) as float)    // sin takes float, and reads radians
 ```
 
 `rescale` is allowed between two units whose vectors are equal once
@@ -197,10 +197,10 @@ multiplication traps on overflow: `i64[eur_cent].rescale(e)` of an
 `i64[EUR]` multiplies by 100, and the way back is refused, since it
 would drop the remainder.
 
-`math.sin` and the rest keep taking an `f64`, and an `f64[deg]` is
+`math.sin` and the rest keep taking a `float`, and a `float[deg]` is
 refused until it is rescaled to radians and stripped: the mistake games
 make, caught where it is made. The error names that conversion before
-the cast, since `heading as f64` alone is a number of degrees (#833).
+the cast, since `heading as float` alone is a number of degrees (#833).
 
 ## Money
 
@@ -222,7 +222,7 @@ let wrong = cart + fee                       // refused: eur_cent and usd_cent
 let in_cents = i64[eur_cent].rescale(5 * EUR) // 500
 ```
 
-An exchange rate is a value of its own unit, `f64[USD/EUR]`, and
+An exchange rate is a value of its own unit, `float[USD/EUR]`, and
 `rate * amount` is in dollars. A rate held in floats is for a quote,
 not a ledger; units on `decimal.Decimal` are below, under the type
 system.
@@ -233,25 +233,25 @@ A **unit parameter** is a compile-time parameter, as an integer
 constant parameter is (§3.1), bounded by `unit`:
 
 ```dx fragment
-fn mean[U: unit](xs: []f64[U]) -> f64[U] {
-    let mut sum: f64[U] = 0.0
+fn mean[U: unit](xs: []float[U]) -> float[U] {
+    let mut sum: float[U] = 0.0
     for x in xs { sum += x }
-    return sum / xs.len() as f64               // f64[U] / f64 is f64[U]
+    return sum / xs.len() as float               // float[U] / float is float[U]
 }
 
 struct Vec3[U: unit] {
-    x: f64[U]
-    y: f64[U]
-    z: f64[U]
+    x: float[U]
+    y: float[U]
+    z: float[U]
 }
 
-fn (a: Vec3[U]) dot(b: Vec3[U]) -> f64[U**2] {
+fn (a: Vec3[U]) dot(b: Vec3[U]) -> float[U**2] {
     return a.x * b.x + a.y * b.y + a.z * b.z
 }
 ```
 
 - The body is checked once, with `U` a symbol of its own: `sum + x` is
-  `f64[U] + f64[U]`, and `sum + 1.0 * si.m` is refused, for any `U`.
+  `float[U] + float[U]`, and `sum + 1.0 * si.m` is refused, for any `U`.
 - `U` is inferred from the arguments. An argument whose unit is `U`
   times known units, or `U**k`, determines it; anything else asks for
   it to be written, `mean[si.m](xs)`. That is matching, not solving,
@@ -259,8 +259,8 @@ fn (a: Vec3[U]) dot(b: Vec3[U]) -> f64[U**2] {
 - Units are erased, so a function generic only in units is compiled
   once, whatever units it is called with: the instance key
   (`instKey` in internal/cgen/gen.go) leaves unit arguments out.
-- `math.sqrt` becomes `fn sqrt[U: unit](x: f64[U**2]) -> f64[U]`. An
-  `f64` is `U = 1`, so every call written today means what it did. An
+- `math.sqrt` becomes `fn sqrt[U: unit](x: float[U**2]) -> float[U]`. An
+  `float` is `U = 1`, so every call written today means what it did. An
   odd exponent has no square root and is refused.
 
 A number with a unit is **not** `numeric`. Today a named number is:
@@ -272,11 +272,11 @@ what lets the checker see the product.
 
 ## The type system
 
-- **Named types (§3.3).** `type Speed = f64[m/s]` is a distinct type
+- **Named types (§3.3).** `type Speed = float[m/s]` is a distinct type
   with methods of its own, as `Port` is over `u16`. `+`, `-`, `%` and
   the comparisons keep `Speed`; `*` and `/` give the computed unit,
   unnamed, since the unit has changed, and `x as Speed` names it again.
-  A plain `type Meters = f64` keeps working, and means what it means.
+  A plain `type Meters = float` keeps working, and means what it means.
 - **User types.** Units are on built-in numbers only: a user type's
   `mul` has one type (§3.1), and cannot combine two. A user type
   carries a unit as a parameter, `struct Money[U: unit] { amount:
@@ -295,7 +295,7 @@ has no `U`.
 
 ## Calling C
 
-A unit is not part of C's representation. `f64[m]` is a `double` to
+A unit is not part of C's representation. `float[m]` is a `double` to
 C, and `@c struct Reading { temp: f32[K], ticks: u32[ms] }` has the
 layout of the same struct without units.
 
@@ -307,8 +307,8 @@ extern "c" fn set_throttle(v: f64[m/s]) -> ffi.c_int
 ```
 
 A value with a unit passed to a C parameter that has none is refused,
-as a `Meters` is today (`cannot use a value of type Meters as f64 in
-argument x of fabs`), and the fix is `x as f64`. A header imported as a
+as a `Meters` is today (`cannot use a value of type Meters as float in
+argument x of fabs`), and the fix is `x as float`. A header imported as a
 package (SYNTAX.md §12) has none; a binding that wants them wraps it.
 
 ## Errors
@@ -316,10 +316,10 @@ package (SYNTAX.md §12) has none; a binding that wants them wraps it.
 Each refusal says which units differ and how, and the edit:
 
 ```
-orbit.dx:14:17: cannot add f64[m] and f64[s]: the units differ by m/s; + needs one unit on both sides
-orbit.dx:20:12: cannot add f64[m] and f64[km]: 1 km is 1000 m; rescale one side, f64[m].rescale(x)
-orbit.dx:31:12: kinetic returns f64[J] and this is f64[kg*m/s]: the units differ by m/s; multiply by a velocity, or change the result type
-orbit.dx:40:21: math.sqrt of f64[m**3] has no unit that fits f64[U**2]: the exponent of m is odd; pass a quantity whose exponents are, or strip the unit with x as f64
+orbit.dx:14:17: cannot add float[m] and float[s]: the units differ by m/s; + needs one unit on both sides
+orbit.dx:20:12: cannot add float[m] and float[km]: 1 km is 1000 m; rescale one side, float[m].rescale(x)
+orbit.dx:31:12: kinetic returns float[J] and this is float[kg*m/s]: the units differ by m/s; multiply by a velocity, or change the result type
+orbit.dx:40:21: math.sqrt of float[m**3] has no unit that fits float[U**2]: the exponent of m is odd; pass a quantity whose exponents are, or strip the unit with x as float
 orbit.dx:52:15: cannot infer U in zero: no argument has it and nothing here wants a unit; write it, zero[m](...)
 ```
 
@@ -327,7 +327,7 @@ The difference of the two vectors, "differ by m/s", is what finds
 the bug: it is what a missing multiplication by a time looks like.
 Steps 1 to 3 give it for the operators, `as`, `rescale` and unit
 parameters; a `return` or a `let` of another dimension is still the
-general `cannot use a value of type f64[kg*m/s] as f64[kg*m**2/s**2]
+general `cannot use a value of type float[kg*m/s] as float[kg*m**2/s**2]
 in return`, without it.
 
 ## What it costs the checker
@@ -361,7 +361,7 @@ in return`, without it.
 Each step stands alone, with its own test:
 
 1. **`unit` declarations, numbers with units, and the arithmetic.**
-   Base units and aliases; `f64[m/s]` in types; `+ - * /`, comparisons
+   Base units and aliases; `float[m/s]` in types; `+ - * /`, comparisons
    and shifts; literals that adapt; conversions that attach and strip;
    erasure in both backends (`cType` and `mangle` in
    internal/cgen/gen.go see the base type). Touches internal/parser,
@@ -376,7 +376,7 @@ Each step stands alone, with its own test:
    (names, `*`, `/`, `**` with an integer, `1`, parentheses), and the
    bracket after a built-in number's name holds a unit expression
    (`ast.NamedType.Unit`), in a type, after `as`, and, as
-   `f64[m].checked_add(a, b)`, in an expression, where the name is a
+   `float[m].checked_add(a, b)`, in an expression, where the name is a
    fixed-width number's or a float's, since `size` and `offset`, types
    then, may be a list a program indexes. A unit is a
    `types.UnitSym` of its package's scope, resolved to a
@@ -394,7 +394,7 @@ Each step stands alone, with its own test:
    unit for another; a number with a unit does not satisfy the
    `numeric` marker; a shift count may carry none. A scaled unit was
    refused at the parser until step 2. The tree-sitter grammar reads
-   `unit` declarations and `f64[m/s]`. Tested by `TestUnits` in
+   `unit` declarations and `float[m/s]`. Tested by `TestUnits` in
    internal/cgen, which generates the C and the IR of a program with
    units and of the same program without them and holds them equal
    byte for byte; by ok/units.dx under both backends in `TestPrograms`
@@ -412,10 +412,10 @@ Each step stands alone, with its own test:
    other than one makes a scaled unit: a `types.UnitSym` with `Factor`,
    a `big.Rat` with the scales of the units it names folded in, and
    `Def`, its vector over units that are not scaled; its own vector is
-   itself, so `f64[km]` and `f64[m]` are two types.
+   itself, so `float[km]` and `float[m]` are two types.
    `types.UnitVec.Expand` replaces the scaled units of a vector by
    their definitions. A factor that is not positive, not constant, or
-   written anywhere but a unit's declaration (`f64[1000 * m]`) is
+   written anywhere but a unit's declaration (`float[1000 * m]`) is
    refused. `T.rescale(x)` is a conversion named on the type
    (`Checker.rescale`): the two units expand to one vector, the ratio
    of their factors is computed exactly and rounded once to `T`, and
@@ -440,7 +440,7 @@ Each step stands alone, with its own test:
    *Done.* A type parameter bounded by the word `unit` is a unit
    parameter: `types.TypeParam.Unit` is a `types.UnitSym` with
    `Param` set, declared in the function's scope as a unit, so that
-   `f64[U]` and `f64[U**2]` are numbers whose vectors hold it and the
+   `float[U]` and `float[U**2]` are numbers whose vectors hold it and the
    body is checked once with `U` a dimension of its own. A call binds
    it to a `types.UnitArg`: `types.MatchUnit`, from `types.Unify`,
    divides the known units of a parameter's type out of the
@@ -457,13 +457,13 @@ Each step stands alone, with its own test:
    are dropped before an instance is keyed or named (`eraseUnits`), a
    function generic only in units is plain to both backends
    (`generic`), and a type's key leaves units out (`types.KeyString`),
-   so `[]f64[m]` and `[]f64[U]` are one C type. `math.sqrt` in
-   std/math/math.dx is `fn sqrt[U: unit](x: f64[U**2]) -> f64[U]`. A
+   so `[]float[m]` and `[]float[U]` are one C type. `math.sqrt` in
+   std/math/math.dx is `fn sqrt[U: unit](x: float[U**2]) -> float[U]`. A
    type generic in units is refused until step 4. `deox doc` prints
-   a number's unit as written, so sqrt's page shows `f64[U**2]`. Tested by
+   a number's unit as written, so sqrt's page shows `float[U**2]`. Tested by
    `TestUnitParams` in internal/cgen, which generates the C and the IR
    of a program calling `mean` over metres and seconds and `math.sqrt`
-   of an area and of an `f64`, and of the same program with plain
+   of an area and of a `float`, and of the same program with plain
    functions, and holds them equal byte for byte with one definition
    of `mean`; by ok/unitparams.dx under both backends in
    `TestPrograms` and `TestLLVMBackend`; and by err/unitparams.dx for
@@ -478,13 +478,13 @@ Each step stands alone, with its own test:
    *Done.* A struct, an enum or a named type may have unit
    parameters, `struct Vec3[U: unit]`: `declareType` makes each a unit
    parameter before any use of the type is resolved, and its fields,
-   `x: f64[U]`, are numbers whose vectors hold it. A unit argument is
+   `x: float[U]`, are numbers whose vectors hold it. A unit argument is
    held as a `types.UnitArg`, in an instance's `Args` as in a call's
    bindings, and a type's own parameters passed on, the `Vec3[U]` of
    its methods, are one too (`types.ParamArg`); `types.Subst`,
    `types.Unify` (by `MatchUnit`) and `types.Identical` read it, so
    `Vec3[m]` and `Vec3[s]` are two types and a call infers `U` from a
-   `Vec3[m]` as from an `f64[m]`. A type's argument is written as a
+   `Vec3[m]` as from a `float[m]`. A type's argument is written as a
    unit expression, `Vec3[m / s]`, which the parser reads as one
    (`ast.UnitArgType`) when it holds `*` or `/`, and which the checker
    reads as a unit wherever the parameter is one (`unitTypeArg` in
@@ -492,7 +492,7 @@ Each step stands alone, with its own test:
    `Vec3[m].zero()`, in an expression; a type given for a unit is
    refused, as is a unit given for a type. A receiver `Vec3[U]` binds
    `U` as a unit in the method, so the body is checked once, and a
-   method returns `f64[U**2]` or `Vec3[U / s]`. The checker's instances
+   method returns `float[U**2]` or `Vec3[U / s]`. The checker's instances
    are keyed with their units, unit parameters told apart by identity,
    while `types.KeyString` leaves units out, so `Vec3[m]` and
    `Vec3[s]` are one C type, spelled as `Vec3` (`mangle`), and a method
@@ -507,13 +507,13 @@ Each step stands alone, with its own test:
    `per`, a function on the type, a body generic in `U` summing
    vectors, and a type generic in a type and a unit); and by
    err/unittypes.dx for the refusals: `Vec3[m]` and `Vec3[s]` passed
-   or assigned together, `Vec3[f64]` in a type and in an expression,
+   or assigned together, `Vec3[float]` in a type and in an expression,
    a unit given for a type, `U` plus a known unit in a method, and
    `U**2` returned as `U`.
 5. **C and debuggers.** Units on `extern "c"` parameters and `@c`
    fields; the type's name with its unit in the debug information
    (internal/cgen/debuginfo.go). Test: a C function called with a unit
-   and refused without one; gdb printing `f64[m/s]` for a local.
+   and refused without one; gdb printing `float[m/s]` for a local.
 
    *Done.* Units on an `extern "c"` declaration's parameters and
    result and on an `@c` struct's fields are checked as anywhere else
@@ -521,20 +521,20 @@ Each step stands alone, with its own test:
    call passes the number. A number with a unit used where the same
    number without one is wanted, or the reverse, is refused with the
    cast that fixes it (`unitOnlyHint` in internal/checker/units.go),
-   `strip the unit with d as f64`. For a scaled unit, `deg` or `km`,
+   `strip the unit with d as float`. For a scaled unit, `deg` or `km`,
    the edit names the rescale to the unit it is a scale of first
    (`scaledStripHint`), and the cast as what keeps the number in the
    scale it has. In a debug build `cType` spells a
    number with a unit as a typedef of the number, `typedef dx_f64
    dxu_f64_m_per_s;` (`unitTypedef` in internal/cgen/debuginfo.go),
-   which the unit's description names `f64[m/s]` with the kind `unit`,
+   which the unit's description names `float[m/s]` with the kind `unit`,
    and the LLVM backend's debug information is the same typedef over
    the number; the scripts of internal/debugger print the number and
    then its unit, `speed = 2.5 meter/second`. A build without `-g`
    spells the number `dx_f64`, so the code with and without units is
    still the same. Tested by ok/unitc.dx under both backends in
    `TestPrograms` and `TestLLVMBackend` (libm's `hypot` declared over
-   `f64[m]`, `fabs` passed `b as f64`, `cabsf` taking an `@c` struct of
+   `float[m]`, `fabs` passed `b as float`, `cabsf` taking an `@c` struct of
    `f32[m]` fields by value), by err/unitc.dx for the two refusals and
    their edits, by `TestUnitDebug` in internal/cgen (the typedef, the
    field of an `@c` struct declared with it, its description, the IR's
@@ -557,12 +557,12 @@ Each step stands alone, with its own test:
    internal/checker/units.go) to the unit's text as `UnitVec.String`
    writes it, compiled as that string (`Info.Erased`) without
    evaluating its argument; it refuses a number with no unit, a value
-   that is not a number, and an `f64[U]`, whose function has one
+   that is not a number, and a `float[U]`, whose function has one
    instance for every unit. `deox doc` lists a package's units,
    `pub unit N = kg * m / s**2`, in its text and HTML (`Package.Units`
    in internal/doc). examples/orbit.dx integrates the ISS's orbit for
    one period and a throw at 45 degrees with a `Vec2[U: unit]`, a
-   method generic in a second unit, `mul[V: unit](k: f64[V]) ->
+   method generic in a second unit, `mul[V: unit](k: float[V]) ->
    Vec2[U * V]`, rescales and `units.name`. Tested by its selftest under
    both backends in `TestPrograms` and `TestLLVMBackend`; by
    internal/cgen/testdata/orbit_plain.dx, the same program without
@@ -585,6 +585,6 @@ Each step stands alone, with its own test:
 - **Units on `decimal.Decimal`.** `Money[U]` covers currencies. A
   library number with products of units would need operators of more
   than one type, which §3.1 refuses.
-- **Names of computed units.** `Speed * 2.0` is an unnamed `f64[m/s]`;
+- **Names of computed units.** `Speed * 2.0` is an unnamed `float[m/s]`;
   keeping the name when the factor has no unit may be what people
   expect.
