@@ -4594,6 +4594,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	if op := MemOp(callee.fn); op != "" {
 		c.checkMemOp(op, callee.fn, binds, bound, e.At)
 	}
+	if isDrop(callee.fn) && len(bound) == 1 {
+		c.dropped(bound[0])
+	}
 	c.checkMmioAt(callee.fn, binds, e.At)
 	c.checkFromRaw(callee.fn, binds, e.At)
 	if gpuAtomic(callee.fn) {

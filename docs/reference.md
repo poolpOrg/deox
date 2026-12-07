@@ -1,9 +1,7 @@
 # deox: a reference for agents
 
-This page is what an agent needs to write deox: the
-syntax, the types and ownership, errors, concurrency, the library
-functions most programs call, the toolchain, and the mistakes that
-come from Go, Rust, Python and C. It is a reference, not a tutorial.
+This page is what an agent needs to write deox. It is a reference,
+not a tutorial.
 SPEC.md (semantics) and SYNTAX.md (spelling) are the full texts; a
 pointer such as SPEC §2.9 names the section that says more. Every
 program here is compiled and run by the test suite, and every error
@@ -152,15 +150,14 @@ The rules the program above follows:
 - **A body** is a block or `=> expr`: `fn sq(x: int) -> int => x * x`
   is `{ return x * x }`; `if`, `for`, `while` too. SYNTAX §3, §8.
 - **Generics in square brackets**: `List[int]`, `Map[string, int]`,
-  `fn f[T: ordered](xs: []T)`. Never `<T>`.
-- **`let` is immutable, `let mut` changes.** There is no `var` and no
-  `:=`. Package-level `let` and `let mut` exist, and `const`, a `let`
-  the compiler computes when the program is built, or refuses saying
-  why (docs/consteval.md).
+  `fn f[T: ordered](xs: []T)`.
+- **`let` is immutable, `let mut` changes.** Package-level `let` and
+  `let mut` exist, and `const`, a `let` the compiler computes when the
+  program is built, or refuses saying why (docs/consteval.md).
 - **Methods** are written Go's way, outside the type:
   `fn (p: Point) norm2() -> float`, with the receiver's mode, `mut` to
   change it or `own` to consume it. `fn Point.origin()` is a function
-  on the type, the usual constructor. No `impl`, no `self` keyword.
+  on the type, the usual constructor.
 - **Export** with `pub`, per declaration and per field. A package is a
   directory; a name is used as `pkg.name` after `import "pkg"`.
 - **Interfaces** are satisfied by having the methods, as in Go.
@@ -177,10 +174,10 @@ The rules the program above follows:
 - **Loops**: `for x in xs`, `for i in 0..n` (exclusive), `0..=n`
   (inclusive), `for (k, v) in m`, `while cond`, `loop`, `while let`,
   labels before a loop with `break outer` and `continue outer`. No
-  C-style `for`, no `++`.
+  `++`.
 - **Closures**: `fn(x) => x * 2` or `fn(a, b) { return a < b }`.
   Parameter types come from where the closure is passed, or are
-  written: `fn(x: int) => x * 2`. No `|x|` and no `lambda`.
+  written: `fn(x: int) => x * 2`. No `lambda`.
 - **Arguments** may be named after the positional ones,
   `greet("bob", greeting: "hi")`; a parameter may have a default,
   `greeting: string = "hello"`; the last may be variadic,
@@ -217,13 +214,13 @@ range     ..  ..=
 fallback  or
 ```
 
-`!` is logical not, `~` bitwise not, `^` xor. Assignments, `= += -=
-*= /= %= <<= >>= &= |= ^=`, are statements. `&x` appears only at a
-call site (and as a raw pointer inside `unsafe`), `*p` only inside
-`unsafe`. `x or y` is the fallback of section 4, the lowest operator
-and right-associative. On a type of the program's own, `+ - * / %`
-and unary `-` call its methods `add sub mul div rem neg`, and `==`
-and `<` call `equals` and `compare`. SYNTAX §14.
+`!` is logical not, `~` bitwise not, `^` xor. Assignments, `= += -= *=
+/= %= <<= >>= &= |= ^=`, are statements. `&x` appears only at a call
+site (and as a raw pointer inside `unsafe`), `*p` only inside
+`unsafe`. `or` (section 4) is right-associative. On a type of the
+program's own, `+ - * / %` and unary `-` call its methods `add sub mul
+div rem neg`, and `==` and `<` call `equals` and `compare`.
+SYNTAX §14.
 
 Attributes stand before a declaration; the set is closed:
 `@test`, `@bench`, `@fuzz`, `@ct_test(n)` (test functions), `@inline`, `@noinline`,
@@ -248,7 +245,6 @@ int                 64 bits, the ordinary integer: lengths, indices, counts, fil
 float               64 bits, the ordinary float: 1.5 with no type wanted is one
 i8..i128 u8..u128   fixed widths;  f32 f64;  bool;  rune;  never
 string              UTF-8 bytes; s.len() is bytes, s[i] a u8, s[a..b] a substring;
-                    a mut one grows: s += t, s.push_byte(b), s.push_rune(r)
 bytes               bytes that need not be text
 [4]u8  []u8         an array (length in the type), a slice (a borrowed view)
 List[T]  Map[K, V]  Set[T]  Deque[T]  Heap[T]  OrderedMap[K, V]
@@ -492,7 +488,6 @@ deferred: runs at the end of the block
 - `x or y` takes the value of an `Ok` or a `Some`, or else `y`, which
   may be `return ...`, `break`, `continue` or `panic(...)`.
 - `.wrap("context")` boxes an error with a prefix.
-- **An ignored `Result` is a compile error.** Use it, or write `discard`.
 - `return Ok` is `Ok(())`.
 - `panic("why")` is for bugs: the program stops with the message and
   a trace.
@@ -572,9 +567,7 @@ lists the packages. Always in scope (the prelude): `println`, `print`,
 `eprintln`, `eprint`, `panic`, `assert`, `replace`, `swap`, `close`, the collections, `Option`,
 `Result`, `Error`, a `mut` string's pushes, and the iterator functions.
 
-Beyond what the signatures say: `m[k] = v` sets a key, `opt or default`
-and `r or default` unwrap with a fallback, `r?` returns the error. The
-blocks below are what `deox doc -brief PKG NAME...` prints for the
+The blocks below are what `deox doc -brief PKG NAME...` prints for the
 declarations agents use most.
 
 <!-- std prelude: List.push List.pop List.get List.len List.first List.last
@@ -851,7 +844,7 @@ ok: 2 passed
 The commands:
 
 ```text
-deox check PATH         type-check a file or a package: run this after every edit
+deox check PATH         type-check a file or a package
 deox fix PATH           apply the fixes the errors spell out
 deox fmt PATH           format in place; -l lists the files it would change
 deox run PATH [ARG...]  build and run

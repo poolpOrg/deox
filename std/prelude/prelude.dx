@@ -123,6 +123,17 @@ pub type Secret[T] = T
 /// `ref mut` handle. Nothing is copied or dropped.
 @noalloc @nopanic @noblock @realtime @builtin pub fn swap[T](a: mut T, b: mut T)
 
+/// Ends x here: the function that calls drop keeps x no longer, and x
+/// is destroyed now, where it would otherwise live to the end of its
+/// scope. It is how a body says that it consumes a parameter it only
+/// reads: `fn close(c: Conn) { c.flush(); drop(c) }` takes c from its
+/// caller, where the same body without the last statement borrows it.
+/// A resource is destroyed (its `drop` method runs); a value is this
+/// one's no more, and the memory it shares with its copies is released
+/// when the last of them goes. Using x after it is an error, as after
+/// any move.
+@builtin pub fn drop[T](x: own T)
+
 /// Puts v in a place and returns what was there, which the caller now
 /// owns: the way to move a value out of a field, or of the object
 /// behind a `ref mut` handle, where a plain move would leave nothing.

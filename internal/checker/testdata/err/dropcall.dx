@@ -1,0 +1,64 @@
+// After drop(x) the name x is gone (#608 step 10): a use of it is a
+// use after a move, said as a drop, for a resource and for a value
+// alike. A closure that may be called again cannot drop what it
+// captured, and drop takes one thing.
+
+struct Conn {
+    id: int
+}
+
+fn (c: own Conn) drop() => println(f"close {c.id}")  // ERROR "ends is @noblock, but it drops a Conn, which calls Conn.drop (line 55), which calls println"
+
+fn close(c: Conn) {
+    drop(c)
+    println(c.id)  // ERROR "c was dropped at line 13 and cannot be used again; drop(c) ends c there: use it before, or take the drop out and c lives to the end of its scope"
+}
+
+fn value(s: string) -> int {
+    drop(s)
+    return s.len()  // ERROR "s was dropped at line 18 and cannot be used again"
+}
+
+fn main() {
+    let a = Conn{ id: 1 }
+    close(a)
+    println(a.id)  // ERROR "a was moved into close at line 24 (line 13 keeps it) and cannot be used again"
+    let s = "text"
+    drop(s)
+    println(s)  // ERROR "s was dropped at line 27 and cannot be used again"
+    let l = [1, 2]
+    drop(l)
+    drop(l)  // ERROR "l was dropped at line 30 and cannot be used again"
+    let b = Conn{ id: 2 }
+    let f = fn() { drop(b) }  // ERROR "cannot move b out of a closure that may be called again"
+    f()
+    drop()  // ERROR "missing argument x in call to drop"
+    drop(Conn{ id: 3 }, Conn{ id: 4 })  // ERROR "too many arguments to drop: it takes 1"
+}
+
+// Under a checked effect drop(x) is the drop of an x, no more and no
+// less: it runs the type's destructor, and it may free what a value
+// holds.
+struct Quiet {
+    id: int
+    name: string
+}
+
+struct Fd {
+    n: int
+}
+
+@noblock @noalloc
+fn (f: own Fd) drop() {}
+
+@noblock
+fn ends(c: Conn) => drop(c)
+
+@noalloc
+fn frees(q: Quiet) => drop(q)  // ERROR "frees is @noalloc, but it drops a Quiet, and releasing it may free it"
+
+@noblock @noalloc
+fn shuts(f: Fd) => drop(f)
+
+@noalloc
+fn nothing(n: int) => drop(n)

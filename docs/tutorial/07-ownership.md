@@ -47,6 +47,50 @@ The fix is in the message: use `c` before giving it away, or let
 Without the `drop` method, `Conn` would be a value, and `finish(c)`
 would take a copy.
 
+## drop ends a value early
+
+A resource ends with its scope. `drop(x)` ends it where the call is
+written: the connection below is closed in the middle of `main`, and
+`cache` is gone from that line on. A function that means to take
+something from its caller and finish it says so the same way, with
+`drop` as the last thing it does: `finish` only reads `c`, and without
+its last line it would borrow it and `db` would live to the end of
+`main`.
+
+```dx file=code/07_drop.dx
+struct Conn {
+    name: string
+}
+
+fn (c: own Conn) drop() => println(f"closed {c.name}")
+
+fn finish(c: Conn) {
+    println(f"finishing {c.name}")
+    drop(c)
+}
+
+fn main() {
+    let db = Conn{ name: "db" }
+    let cache = Conn{ name: "cache" }
+    finish(db)
+    println("db is finished")
+    drop(cache)
+    println("end of main")
+}
+```
+
+```text output=code/07_drop.dx
+finishing db
+closed db
+db is finished
+closed cache
+end of main
+```
+
+Using `db` or `cache` after those lines is the error of the section
+above, said as a drop. For a value, a string or a list, `drop` ends
+the name, and the memory goes when its last copy does.
+
 ## Parameters borrow unless they say otherwise
 
 A parameter with no keyword is a read-only borrow: the function looks,
