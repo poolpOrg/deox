@@ -298,8 +298,9 @@ Where deox loses:
   to 18. Rust's are 332 to 406 KiB, Zig's 560 to 617, V's 939 to 1253
   and Go's 1.5 MiB.
 - **The LLVM backend against the C one**: slower in `binarytrees`
-  (1.18 times) and `hashmap` (1.23 times), faster in `nbody` (0.78)
-  and `lists` (0.81), within 6% elsewhere but for `tasks` (1.11).
+  (1.18 times), `hashmap` (1.23) and `matmul` (1.27), faster in
+  `nbody` (0.78), `lists` (0.81), `wordcount` (0.92) and `dot` (0.93),
+  within 6% elsewhere but for `tasks` (1.11).
 
 Against the last full run (2026-11-28), by more than 15%: `tasks`, as
 said. `strings` and `dispatch` under LLVM went from 326.6 to 246.2 ms
