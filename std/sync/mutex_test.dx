@@ -1,7 +1,7 @@
 import "task"
 import "time"
 
-fn count_many(cell: own Mutex[int], rounds: int, done: own WaitGroup) {
+fn count_many(cell: Mutex[int], rounds: int, done: WaitGroup) {
     for _ in 0..rounds { cell.lock(fn(n) { n += 1 }) }
     done.done()
 }
@@ -21,7 +21,7 @@ fn count_many(cell: own Mutex[int], rounds: int, done: own WaitGroup) {
     assert(cell.get(fn(n) { return n }) == 400000, "a count was lost")
 }
 
-fn count_slowly(cell: own Mutex[int], inside: own AtomicInt, rounds: int, done: own WaitGroup) {
+fn count_slowly(cell: Mutex[int], inside: AtomicInt, rounds: int, done: WaitGroup) {
     for i in 0..rounds {
         cell.lock(fn(n) {
             assert(inside.add(1) == 1, "two tasks hold the lock")
@@ -48,7 +48,7 @@ fn count_slowly(cell: own Mutex[int], inside: own AtomicInt, rounds: int, done: 
     assert(cell.get(fn(n) { return n }) == 2400, "a count was lost")
 }
 
-fn hog(cell: own Mutex[u64], over: own AtomicInt, done: own WaitGroup) {
+fn hog(cell: Mutex[u64], over: AtomicInt, done: WaitGroup) {
     while over.load() == 0 {
         // Held for most of the time, and taken again at once.
         cell.lock(fn(x) {
@@ -88,7 +88,7 @@ fn hog(cell: own Mutex[u64], over: own AtomicInt, done: own WaitGroup) {
     assert(longest < 250 * time.millisecond, f"waited {longest.format()} for a lock three tasks keep taking")
 }
 
-fn write_names(names: own Mutex[List[string]], rounds: int, done: own WaitGroup) {
+fn write_names(names: Mutex[List[string]], rounds: int, done: WaitGroup) {
     for i in 0..rounds {
         // A string made by this task, which others copy out.
         let s = f"name number {i} made by the writer"
@@ -100,7 +100,7 @@ fn write_names(names: own Mutex[List[string]], rounds: int, done: own WaitGroup)
     done.done()
 }
 
-fn copy_names(names: own Mutex[List[string]], rounds: int, done: own WaitGroup) {
+fn copy_names(names: Mutex[List[string]], rounds: int, done: WaitGroup) {
     for _ in 0..rounds {
         // Copied out under the lock, dropped outside it.
         let got = names.get(fn(l) -> List[string] { return l })
@@ -133,7 +133,7 @@ struct Person { first: string, last: string }
 // A copy of a string the box holds, which counts it.
 fn (p: Person) name() -> string => p.first
 
-fn write_people(people: own Mutex[List[Named]], rounds: int, done: own WaitGroup) {
+fn write_people(people: Mutex[List[Named]], rounds: int, done: WaitGroup) {
     for i in 0..rounds {
         // An interface over strings made by this task, which others copy out.
         let p: Named = Person{ first: f"person number {i}", last: f"made by the writer {i}" }
@@ -145,7 +145,7 @@ fn write_people(people: own Mutex[List[Named]], rounds: int, done: own WaitGroup
     done.done()
 }
 
-fn copy_people(people: own Mutex[List[Named]], rounds: int, done: own WaitGroup) {
+fn copy_people(people: Mutex[List[Named]], rounds: int, done: WaitGroup) {
     for _ in 0..rounds {
         // Copied out under the lock, read and dropped outside it.
         let got = people.get(fn(l) -> List[Named] { return l.copy() })

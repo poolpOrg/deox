@@ -199,7 +199,7 @@ pub struct SectionReader[R: ReaderAt] {
 
 /// The n bytes of r from offset on, as a source. It owns r;
 /// into_source gives it back.
-pub fn section[R: ReaderAt](r: own R, offset: u64, n: u64) -> SectionReader[R] {
+pub fn section[R: ReaderAt](r: R, offset: u64, n: u64) -> SectionReader[R] {
     return SectionReader[R]{ src: r, base: offset, len: n, pos: 0 }
 }
 
@@ -237,7 +237,7 @@ pub fn (s: mut SectionReader[R]) seek(off: int, whence: Whence) -> u64! {
 pub fn (s: SectionReader[R]) size() -> u64 => s.len
 
 /// Gives the source behind the window back.
-pub fn (s: own SectionReader[R]) into_source() -> R {
+pub fn (s: SectionReader[R]) into_source() -> R {
     let SectionReader{ src, base: _, len: _, pos: _ } = s
     return src
 }
@@ -267,7 +267,7 @@ pub struct LimitReader[R: Reader] {
 
 /// Reads at most n bytes from r, then reports the end. It owns r;
 /// into_source gives it back.
-pub fn limit[R: Reader](r: own R, n: u64) -> LimitReader[R] => LimitReader[R]{ src: r, left: n }
+pub fn limit[R: Reader](r: R, n: u64) -> LimitReader[R] => LimitReader[R]{ src: r, left: n }
 
 /// Up to max bytes, and never past the limit; "" once the limit is
 /// reached or the source ends.
@@ -283,7 +283,7 @@ pub fn (l: mut LimitReader[R]) read(max: int) -> string! {
 pub fn (l: LimitReader[R]) remaining() -> u64 => l.left
 
 /// Gives the source back, at the position reading left it.
-pub fn (l: own LimitReader[R]) into_source() -> R {
+pub fn (l: LimitReader[R]) into_source() -> R {
     let LimitReader{ src, left: _ } = l
     return src
 }
@@ -297,9 +297,7 @@ pub struct TeeReader[R: Reader, W: Writer] {
 
 /// Reads from r, writing what is read to w. It owns both; into_parts
 /// gives them back.
-pub fn tee[R: Reader, W: Writer](r: own R, w: own W) -> TeeReader[R, W] {
-    return TeeReader[R, W]{ src: r, dst: w }
-}
+pub fn tee[R: Reader, W: Writer](r: R, w: W) -> TeeReader[R, W] => TeeReader[R, W]{ src: r, dst: w }
 
 /// Up to max bytes from the source, written to the Writer before
 /// they are returned; a write that fails is the read's error.
@@ -313,7 +311,7 @@ pub fn (t: mut TeeReader[R, W]) read(max: int) -> string! {
 pub fn (t: TeeReader[R, W]) sink() -> borrow W => t.dst
 
 /// Gives the source and the Writer back.
-pub fn (t: own TeeReader[R, W]) into_parts() -> (R, W) {
+pub fn (t: TeeReader[R, W]) into_parts() -> (R, W) {
     let TeeReader{ src, dst } = t
     return (src, dst)
 }
@@ -326,9 +324,7 @@ pub struct MultiReader[R: Reader] {
 }
 
 /// Reads rs one after another.
-pub fn multi_reader[R: Reader](rs: own List[R]) -> MultiReader[R] {
-    return MultiReader[R]{ srcs: rs, at: 0 }
-}
+pub fn multi_reader[R: Reader](rs: List[R]) -> MultiReader[R] => MultiReader[R]{ srcs: rs, at: 0 }
 
 /// Up to max bytes from the Reader in turn; "" when the last has
 /// ended.
@@ -367,7 +363,7 @@ pub struct BufReader[R: Reader] {
 }
 
 /// Wraps a Reader for buffered and line-wise reading.
-pub fn buffered[R: Reader](r: own R) -> BufReader[R] {
+pub fn buffered[R: Reader](r: R) -> BufReader[R] {
     return BufReader[R]{ src: r, buf: "", pos: 0, eof: false }
 }
 
@@ -462,7 +458,7 @@ pub fn (b: BufReader[R]) buffered() -> string {
 
 /// Gives the reader behind the buffer back. What the buffer holds
 /// unread is lost.
-pub fn (b: own BufReader[R]) into_source() -> R {
+pub fn (b: BufReader[R]) into_source() -> R {
     let BufReader{ src, buf: _, pos: _, eof: _ } = b
     return src
 }
@@ -498,7 +494,7 @@ pub struct BufWriter[W: Writer] {
 
 /// Wraps a Writer, which it owns from then on, behind a buffer of
 /// 65536 bytes.
-pub fn buffered_writer[W: Writer](w: own W) -> BufWriter[W] {
+pub fn buffered_writer[W: Writer](w: W) -> BufWriter[W] {
     return BufWriter[W]{ dst: w, chunks: [string][], held: 0, cap: 65536, closing: false }
 }
 

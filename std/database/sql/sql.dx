@@ -243,7 +243,7 @@ pub struct Conn {
 }
 
 /// The Conn over a driver's connection: what a driver's `open` calls.
-pub fn connect(driver: own DriverConn) -> Conn {
+pub fn connect(driver: DriverConn) -> Conn {
     return Conn{ state: ref mut State{ driver: driver, cache: [string, ref mut Cached]{}, cache_limit: 64, depth: 0, closed: false } }
 }
 
@@ -314,7 +314,7 @@ struct Names {
     list: List[string]
 }
 
-fn rows_of(c: own ref mut Cached, ctx: own context.Context?) -> Rows {
+fn rows_of(c: ref mut Cached, ctx: context.Context?) -> Rows {
     c.busy = true
     let mut names = [string][]
     for i in 0..c.stmt.column_count() { names.push(c.stmt.column_name(i)) }
@@ -394,7 +394,7 @@ pub fn (c: Conn) cached_statements() -> int => c.state.cache.len()
 /// a Stmt still in hand keeps what it needs alive until it is dropped,
 /// and every later call on the Conn is an error of kind Connection.
 /// Dropping the last copy of a Conn closes it too.
-pub fn (c: own Conn) close() {
+pub fn (c: Conn) close() {
     c.state.closed = true
     c.state.cache.clear()
 }
@@ -705,7 +705,7 @@ pub fn (c: Conn) begin() -> Tx! {
 
 /// Makes what the transaction did permanent, or releases the
 /// savepoint into the transaction around it.
-pub fn (t: own Tx) commit() -> ()! {
+pub fn (t: Tx) commit() -> ()! {
     if t.level == 0 {
         t.state.command("COMMIT")?
     } else {
@@ -719,7 +719,7 @@ pub fn (t: own Tx) commit() -> ()! {
 }
 
 /// Undoes what the transaction, or the savepoint, did.
-pub fn (t: own Tx) rollback() -> ()! {
+pub fn (t: Tx) rollback() -> ()! {
     if t.level == 0 {
         t.state.command("ROLLBACK")?
     } else {

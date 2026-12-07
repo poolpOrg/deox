@@ -37,7 +37,7 @@ import "time"
     assert(main_thread_get(fn() -> int => base + 2) == 42, "the result")
 }
 
-fn take_turn(inside: own sync.AtomicInt, done: own sync.WaitGroup) {
+fn take_turn(inside: sync.AtomicInt, done: sync.WaitGroup) {
     main_thread(fn() {
         assert(inside.add(1) == 1, "two tasks hold the main thread")
         time.sleep(500 * time.microsecond)
@@ -58,7 +58,7 @@ fn take_turn(inside: own sync.AtomicInt, done: own sync.WaitGroup) {
     }
 }
 
-fn spin_until(flag: own sync.AtomicInt, done: own sync.WaitGroup) {
+fn spin_until(flag: sync.AtomicInt, done: sync.WaitGroup) {
     flag.store(1)
     done.done()
 }

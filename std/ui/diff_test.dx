@@ -359,7 +359,7 @@ fn bench_rows(first: int, count: int) -> List[Node[int]] {
     return rs
 }
 
-fn body(rs: own List[Node[int]]) -> Node[int] => table([], [tbody([], rs)])
+fn body(rs: List[Node[int]]) -> Node[int] => table([], [tbody([], rs)])
 
 @test fn the_benchmark_creates_and_clears_rows() {
     let empty = body(bench_rows(0, 0))

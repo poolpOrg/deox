@@ -82,7 +82,7 @@ fn (r: own Raw) drop() {
 /// or restored. The file is kept by the result, which reads and
 /// writes it: `term.make_raw(os.stdin())?`. An error when the file is
 /// not a terminal.
-pub fn make_raw(f: own os.File) -> Result[Raw, io.Error] {
+pub fn make_raw(f: os.File) -> Result[Raw, io.Error] {
     let saved = rt_get_attrs(fd(f))?
     let n = fd(f)
     // The guard exists before the change: a failure half way restores.
@@ -101,7 +101,7 @@ pub fn (r: Raw) write(data: string) -> Result[(), io.Error] => r.file.write(data
 
 /// Puts the terminal back as it was, now, and says whether that
 /// worked; dropping the Raw does the same without saying.
-pub fn (r: own Raw) restore() -> Result[(), io.Error] {
+pub fn (r: Raw) restore() -> Result[(), io.Error] {
     let mut done = r
     done.active = false
     return rt_set_attrs(fd(done.file), done.saved)

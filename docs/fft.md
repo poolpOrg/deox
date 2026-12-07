@@ -771,6 +771,22 @@ there is one.
    the first passes across p instead of q, and the tails with a masked
    or narrower vector, takes the scalar butterfly's fifth down to a
    few percent: about 1.17 times on every case. Medium.
+
+   *Done, in part.* The first pass of one line, when it is of radix 4,
+   runs in `Simd[f64, 4]` lanes across four butterflies p at once,
+   their outputs transposed into place (std/fft/first_f64.dx); the
+   plan keeps the twiddles of 2p and 3p beside those of p for it.
+   Butterflies 0 to 3 stay scalar, so that the twiddle-free butterfly
+   keeps its −0s, and each lane does what `bf4` does in the same
+   order, so the bits are the scalar pass's: the test that holds the
+   vector passes to the scalar ones passes as it was. Not done: a first
+   pass of another radix, the sequences past the last full vector, and
+   the f32 passes, which keep their scalar first pass. Measured on a
+   shared machine at a load average of 26 to 30, as the minimum of six
+   runs taken alternately: a complex transform of 4096 from 45.5 µs to
+   36.6 µs (1.24 times), of 65536 1.17 times, of 1024 1.06 times, of
+   6000 1.07 times, an even DCT-IV of 4096 1.11 times; a real transform
+   of 4096 gains about 1.07 times by the median, within the noise.
 5. **Radix-8 passes for the powers of two.** A Stockham pass reads and
    writes the whole buffer; 4096 takes six radix-4 passes, and would
    take four of radix 8. With the radix-4 pass at half the time and a

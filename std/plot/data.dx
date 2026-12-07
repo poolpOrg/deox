@@ -91,7 +91,7 @@ fn column_labels(f: frame.Frame, name: string) -> Result[List[string], frame.Err
 
 // The chart, its axes labelled with the column names unless they are
 // labelled already, and its last series named y.
-fn (c: own Chart) labelled(x: string, y: string) -> Chart {
+fn (c: Chart) labelled(x: string, y: string) -> Chart {
     let mut d = c
     if d.xname == "" { d.xname = x }
     if d.yname == "" { d.yname = y }
@@ -121,21 +121,21 @@ pub fn histogram_of(f: frame.Frame, column: string, bins: Bins) -> Result[Chart,
 }
 
 /// The chart, with a line through the columns x and y of f added.
-pub fn (c: own Chart) line_of(f: frame.Frame, x: string, y: string) -> Result[Chart, frame.Error] {
+pub fn (c: Chart) line_of(f: frame.Frame, x: string, y: string) -> Result[Chart, frame.Error] {
     let xs = column_values(f, x)?
     let ys = column_values(f, y)?
     return Ok(c.line(xs, ys).labelled(x, y))
 }
 
 /// The chart, with a marker at each row's columns x and y of f added.
-pub fn (c: own Chart) scatter_of(f: frame.Frame, x: string, y: string) -> Result[Chart, frame.Error] {
+pub fn (c: Chart) scatter_of(f: frame.Frame, x: string, y: string) -> Result[Chart, frame.Error] {
     let xs = column_values(f, x)?
     let ys = column_values(f, y)?
     return Ok(c.scatter(xs, ys).labelled(x, y))
 }
 
 /// The chart, with a bar for each row of f added.
-pub fn (c: own Chart) bar_of(f: frame.Frame, labels: string, values: string) -> Result[Chart, frame.Error] {
+pub fn (c: Chart) bar_of(f: frame.Frame, labels: string, values: string) -> Result[Chart, frame.Error] {
     let ls = column_labels(f, labels)?
     let vs = column_values(f, values)?
     return Ok(c.bar(ls, vs).labelled(labels, values))
@@ -143,7 +143,7 @@ pub fn (c: own Chart) bar_of(f: frame.Frame, labels: string, values: string) -> 
 
 /// The chart, with the values of the column of f counted into bins
 /// added.
-pub fn (c: own Chart) histogram_of(f: frame.Frame, column: string, bins: Bins) -> Result[Chart, frame.Error] {
+pub fn (c: Chart) histogram_of(f: frame.Frame, column: string, bins: Bins) -> Result[Chart, frame.Error] {
     let vs = column_values(f, column)?
     let d = c.histogram(vs, bins)
     if d.xname == "" { return Ok(d.x_label(column).name(column)) }

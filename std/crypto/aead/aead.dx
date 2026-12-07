@@ -76,8 +76,8 @@ pub fn new(
     key_size: int,
     nonce_size: int,
     overhead: int,
-    seal: own fn(string, string, string, string) -> string!,
-    open: own fn(string, string, string, string) -> string!,
+    seal: fn(string, string, string, string) -> string!,
+    open: fn(string, string, string, string) -> string!,
 ) -> Aead {
     return Aead{
         name: name,

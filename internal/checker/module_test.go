@@ -95,9 +95,13 @@ func TestKeptAcrossPackages(t *testing.T) {
 	if len(errs) != 3 {
 		t.Errorf("%d errors, want 3:\n%s", len(errs), all)
 	}
-	// What each function keeps, as deox doc and a hover say it.
+	// What each function of the module keeps, as deox doc and a hover
+	// say it; std's own are std's tests'.
 	kept := map[string]string{}
 	for fn := range info.Caps.Funcs {
+		if fn.Pkg == nil || !(fn.Pkg.Path == "main" || strings.HasPrefix(fn.Pkg.Path, "example.com/keeps")) {
+			continue
+		}
 		for _, k := range info.Keeps(fn) {
 			kept[fn.Name()] += fmt.Sprintf("%s:%d:%v ", k.Name, k.Line, k.Recv)
 		}

@@ -208,33 +208,33 @@ pub fn disabled[M](on: bool) -> Attr[M] => flag("disabled", on)
 
 /// A handler: the event named sends m. An event's name is a name as an
 /// attribute's is.
-pub fn on[M](event: string, m: own M) -> Attr[M] {
+pub fn on[M](event: string, m: M) -> Attr[M] {
     must_name("the event", event)
     return Attr[M]{ kind: Kind.On, name: event, value: "", handler: Some(Handler.Send(m: m)) }
 }
 
 /// A click sends m.
-pub fn on_click[M](m: own M) -> Attr[M] => on("click", m)
+pub fn on_click[M](m: M) -> Attr[M] => on("click", m)
 
 /// A change of a checkbox, or of an input once it is left, sends m.
-pub fn on_change[M](m: own M) -> Attr[M] => on("change", m)
+pub fn on_change[M](m: M) -> Attr[M] => on("change", m)
 
 /// The form's submission sends m.
-pub fn on_submit[M](m: own M) -> Attr[M] => on("submit", m)
+pub fn on_submit[M](m: M) -> Attr[M] => on("submit", m)
 
 /// Each change of an input's text sends what f makes of the text.
-pub fn on_input[M](f: own fn(string) -> M) -> Attr[M] {
+pub fn on_input[M](f: fn(string) -> M) -> Attr[M] {
     return Attr[M]{ kind: Kind.On, name: "input", value: "", handler: Some(Handler.Text(f: f)) }
 }
 
 /// Pressing the key named, as the keyboard event's key names it
 /// ("Enter", "Escape", "a"), sends m.
-pub fn on_key[M](key: string, m: own M) -> Attr[M] {
+pub fn on_key[M](key: string, m: M) -> Attr[M] {
     return Attr[M]{ kind: Kind.On, name: "keydown", value: "", handler: Some(Handler.Key(key: key, m: m)) }
 }
 
 /// Pressing Enter sends m.
-pub fn on_enter[M](m: own M) -> Attr[M] => on_key("Enter", m)
+pub fn on_enter[M](m: M) -> Attr[M] => on_key("Enter", m)
 
 // ---------------------------------------------------------------------
 // Nodes
@@ -268,7 +268,7 @@ fn key_error[M](tag: string, children: List[Node[M]]) -> Option[string] {
 /// nothing (br, hr, img, input and the like) to be given a child, and
 /// for two children to have the same key: the message names the key
 /// and the element.
-pub fn el[M](tag: string, attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+pub fn el[M](tag: string, attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
     must_name("the element", tag)
     if is_void(tag) && children.len() > 0 { panic(f"ui: <{tag}> holds nothing, and was given {children.len()} children") }
     if let Some(why) = key_error(tag, children) { panic(why) }
@@ -279,7 +279,7 @@ pub fn el[M](tag: string, attrs: own List[Attr[M]], children: own List[Node[M]])
 /// of a key keeps its element, wherever it moves. A key is written as
 /// an f-string writes it, so 7 and "7" are one key. Keys are unique
 /// among the children of an element.
-pub fn keyed[K: formattable, M](key: K, node: own Node[M]) -> Node[M] {
+pub fn keyed[K: formattable, M](key: K, node: Node[M]) -> Node[M] {
     let mut n = node
     n.key = Some(f"{key}")
     return n
@@ -291,7 +291,7 @@ struct Lift[A, B] {
     f: fn(A) -> B
 }
 
-fn map_attr[A, B](a: own Attr[A], lift: ref Lift[A, B]) -> Attr[B] {
+fn map_attr[A, B](a: Attr[A], lift: ref Lift[A, B]) -> Attr[B] {
     let Attr{ kind, name, value, handler } = a
     let h: Option[Handler[B]] = match own handler {
         Some(Send(m))   => Some(Handler.Send(m: lift.f(m)))
@@ -306,7 +306,7 @@ fn map_attr[A, B](a: own Attr[A], lift: ref Lift[A, B]) -> Attr[B] {
     return Attr[B]{ kind: kind, name: name, value: value, handler: h }
 }
 
-fn map_node[A, B](node: own Node[A], lift: ref Lift[A, B]) -> Node[B] {
+fn map_node[A, B](node: Node[A], lift: ref Lift[A, B]) -> Node[B] {
     let Node{ tag, text, key, attrs, children } = node
     let mut mapped = List[Attr[B]].with_capacity(attrs.len())
     for a in attrs.into_iter() { mapped.push(map_attr(a, lift)) }
@@ -318,152 +318,126 @@ fn map_node[A, B](node: own Node[A], lift: ref Lift[A, B]) -> Node[B] {
 /// node with every message its handlers send passed through f: a child
 /// component's tree, of messages of its own, made one of its parent's.
 /// The elements, attributes, texts and keys are node's.
-pub fn map[A, B](node: own Node[A], f: own fn(A) -> B) -> Node[B] {
-    return map_node(node, ref Lift[A, B]{ f: f })
-}
+pub fn map[A, B](node: Node[A], f: fn(A) -> B) -> Node[B] => map_node(node, ref Lift[A, B]{ f: f })
 
 // ---------------------------------------------------------------------
 // The common elements
 
 /// A div.
-pub fn div[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+pub fn div[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
     return el("div", attrs, children)
 }
 
 /// A span.
-pub fn span[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+pub fn span[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
     return el("span", attrs, children)
 }
 
 /// A paragraph.
-pub fn p[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
-    return el("p", attrs, children)
-}
+pub fn p[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] => el("p", attrs, children)
 
 /// A link.
-pub fn a[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
-    return el("a", attrs, children)
-}
+pub fn a[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] => el("a", attrs, children)
 
 /// A button.
-pub fn button[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+pub fn button[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
     return el("button", attrs, children)
 }
 
 /// A list without an order.
-pub fn ul[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
-    return el("ul", attrs, children)
-}
+pub fn ul[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] => el("ul", attrs, children)
 
 /// A list in order.
-pub fn ol[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
-    return el("ol", attrs, children)
-}
+pub fn ol[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] => el("ol", attrs, children)
 
 /// An item of a list.
-pub fn li[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
-    return el("li", attrs, children)
-}
+pub fn li[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] => el("li", attrs, children)
 
 /// A heading of the first level.
-pub fn h1[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
-    return el("h1", attrs, children)
-}
+pub fn h1[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] => el("h1", attrs, children)
 
 /// A heading of the second level.
-pub fn h2[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
-    return el("h2", attrs, children)
-}
+pub fn h2[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] => el("h2", attrs, children)
 
 /// A heading of the third level.
-pub fn h3[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
-    return el("h3", attrs, children)
-}
+pub fn h3[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] => el("h3", attrs, children)
 
 /// A section.
-pub fn section[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+pub fn section[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
     return el("section", attrs, children)
 }
 
 /// A header.
-pub fn header[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+pub fn header[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
     return el("header", attrs, children)
 }
 
 /// A footer.
-pub fn footer[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+pub fn footer[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
     return el("footer", attrs, children)
 }
 
 /// A navigation block.
-pub fn nav[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+pub fn nav[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
     return el("nav", attrs, children)
 }
 
 /// A form.
-pub fn form[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+pub fn form[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
     return el("form", attrs, children)
 }
 
 /// A label.
-pub fn label[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+pub fn label[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
     return el("label", attrs, children)
 }
 
 /// A text area; its text is its child.
-pub fn textarea[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+pub fn textarea[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
     return el("textarea", attrs, children)
 }
 
 /// A table.
-pub fn table[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+pub fn table[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
     return el("table", attrs, children)
 }
 
 /// A table's head.
-pub fn thead[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+pub fn thead[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
     return el("thead", attrs, children)
 }
 
 /// A table's body.
-pub fn tbody[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+pub fn tbody[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
     return el("tbody", attrs, children)
 }
 
 /// A table's row.
-pub fn tr[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
-    return el("tr", attrs, children)
-}
+pub fn tr[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] => el("tr", attrs, children)
 
 /// A heading cell of a table.
-pub fn th[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
-    return el("th", attrs, children)
-}
+pub fn th[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] => el("th", attrs, children)
 
 /// A cell of a table.
-pub fn td[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
-    return el("td", attrs, children)
-}
+pub fn td[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] => el("td", attrs, children)
 
 /// Text kept as written, spaces and lines.
-pub fn pre[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+pub fn pre[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
     return el("pre", attrs, children)
 }
 
 /// Code.
-pub fn code[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+pub fn code[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
     return el("code", attrs, children)
 }
 
 /// Strong importance.
-pub fn strong[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+pub fn strong[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
     return el("strong", attrs, children)
 }
 
 /// Emphasis.
-pub fn em[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
-    return el("em", attrs, children)
-}
+pub fn em[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] => el("em", attrs, children)
 
 /// An svg element: a drawing. What it holds is made as SVG's own
 /// elements, each by its name with el, whose case is kept as its
@@ -472,7 +446,7 @@ pub fn em[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
 /// an element is SVG's when it is an svg or stands in one, and HTML's
 /// again in a foreignObject, a desc or a title, which is how a browser
 /// reads the HTML that html writes of the same tree.
-pub fn svg[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+pub fn svg[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
     return el("svg", attrs, children)
 }
 
@@ -484,7 +458,7 @@ pub fn svg[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] 
 /// new tab or copies it, to a page whose script has not run, and to
 /// html on a server: a click with a modifier key held or with another
 /// button, and a link given a target, are left to the browser.
-pub fn link[M](url: string, attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+pub fn link[M](url: string, attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
     let mut all = [Attr[M]][]
     all.push(href(url))
     // What the page's listener looks for, and what makes it listen.
@@ -495,10 +469,10 @@ pub fn link[M](url: string, attrs: own List[Attr[M]], children: own List[Node[M]
 }
 
 /// An input, which holds nothing.
-pub fn input[M](attrs: own List[Attr[M]]) -> Node[M] => el("input", attrs, [])
+pub fn input[M](attrs: List[Attr[M]]) -> Node[M] => el("input", attrs, [])
 
 /// An image, which holds nothing.
-pub fn img[M](attrs: own List[Attr[M]]) -> Node[M] => el("img", attrs, [])
+pub fn img[M](attrs: List[Attr[M]]) -> Node[M] => el("img", attrs, [])
 
 /// A line break.
 pub fn br[M]() -> Node[M] => el("br", [], [])
@@ -507,7 +481,7 @@ pub fn br[M]() -> Node[M] => el("br", [], [])
 pub fn hr[M]() -> Node[M] => el("hr", [], [])
 
 /// A checkbox, ticked when on is true, whose change sends m.
-pub fn checkbox[M](on: bool, m: own M) -> Node[M] {
+pub fn checkbox[M](on: bool, m: M) -> Node[M] {
     return el("input", [input_type("checkbox"), checked(on), on_change(m)], [])
 }
 

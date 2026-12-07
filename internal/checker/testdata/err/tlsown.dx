@@ -26,7 +26,7 @@ fn main() -> Result[(), tls.Error] {
     let version = conn.version()                    // ERROR "was moved at line 22"
     let mut other = ctx.client(net.dial("localhost:443")?, "localhost")?
     other.close()
-    discard other.recv(1)                           // ERROR "was moved at line 28"
+    discard other.recv(1)                           // ERROR "other was moved into close at line 28"
     let l = tls.listen(":0", tls.config())?
     let second = l.copy()                           // ERROR "tls.Listener cannot be copied"
     return Ok(())

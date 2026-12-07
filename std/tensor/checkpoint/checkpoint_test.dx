@@ -8,7 +8,7 @@ import "os"
 import "tensor"
 import "tensor/grad"
 
-fn must[T](r: own Result[T, Error]) -> T {
+fn must[T](r: Result[T, Error]) -> T {
     match own r {
         Ok(v)  => return v
         Err(e) => panic(e.message())
@@ -17,7 +17,7 @@ fn must[T](r: own Result[T, Error]) -> T {
 
 // A step of the tape, which on the processor does not fail. Its error
 // is the prelude's, which this package's own Error hides by name.
-fn step[E](r: own Result[(), E]) {
+fn step[E](r: Result[(), E]) {
     match own r {
         Ok(_)  => { }
         Err(_) => panic("a step of the tape failed")

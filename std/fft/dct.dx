@@ -174,7 +174,7 @@ fn makhoul_plan[T: floating](n: int, kind: Kind, sine: bool) -> DctPlan[T] {
 
 /// The plan, scaled as norm: `Ortho` is scipy's `norm="ortho"` with
 /// `orthogonalize=True`, which makes the transform's matrix orthogonal.
-pub fn (p: own DctPlan[T]) normalized(norm: Norm) -> DctPlan[T] {
+pub fn (p: DctPlan[T]) normalized(norm: Norm) -> DctPlan[T] {
     let mut q = p
     q.norm = norm
     return q
@@ -547,7 +547,7 @@ pub fn DstPlan[T].new(n: int, kind: Kind) -> DstPlan[T] {
 }
 
 /// The plan, scaled as norm.
-pub fn (p: own DstPlan[T]) normalized(norm: Norm) -> DstPlan[T] {
+pub fn (p: DstPlan[T]) normalized(norm: Norm) -> DstPlan[T] {
     let mut q = p
     q.dct.norm = norm
     return q

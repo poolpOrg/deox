@@ -465,7 +465,7 @@ fn (b: mut Builder) push_row(c: Column, i: int) {
     }
 }
 
-fn (b: own Builder) finish(name: string, kind: Type) -> Column {
+fn (b: Builder) finish(name: string, kind: Type) -> Column {
     let Builder{ buf, n, nulls, text } = b
     let mut out = buf
     out.text = text

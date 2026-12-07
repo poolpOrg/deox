@@ -83,10 +83,13 @@ func roundTrip(t *testing.T, path string, src []byte) []byte {
 }
 
 // Every source file in the repository formats to something that parses
-// to the same tree, keeps every comment, and formats to itself.
+// to the same tree, keeps every comment, and formats to itself: the
+// canonical trees, and the driver's test programs, the code of the
+// documentation and the site's snippets, which need not be canonical
+// but must survive a `deox fmt`.
 func TestRoundTrip(t *testing.T) {
 	var files []string
-	for _, root := range treeRoots(t) {
+	for _, root := range append(treeRoots(t), "../../cmd", "../../docs", "../../htdocs") {
 		files = append(files, sources(t, root)...)
 	}
 	if len(files) < 20 {
@@ -98,6 +101,38 @@ func TestRoundTrip(t *testing.T) {
 			t.Fatal(err)
 		}
 		roundTrip(t, path, src)
+	}
+}
+
+// The awkward shapes under testdata/roundtrip, as written and not as the
+// formatter would write them (.dxin, so that TestTreeIsFormatted leaves
+// them alone): comments inside signatures, expressions, calls and match
+// arms, stacked attributes, long chains and nested closures, braces in
+// plain, interpolated and raw strings, tabs and non-ASCII text, `=>`
+// bodies that are a match or a block, trailing commas, and a file with
+// no final newline; and each again with CRLF line ends, made here since
+// the repository checks text out with LF (.gitattributes). Each must
+// round-trip. Where a comment lands on its line is not asserted, only
+// that it is kept, in order.
+func TestRoundTripAwkward(t *testing.T) {
+	files, err := filepath.Glob("testdata/roundtrip/*.dxin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) < 6 {
+		t.Fatalf("found only %d files", len(files))
+	}
+	for _, path := range files {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		crlf := []byte(strings.ReplaceAll(string(src), "\n", "\r\n"))
+		for _, text := range [][]byte{src, crlf} {
+			if roundTrip(t, path, text) == nil && !t.Failed() {
+				t.Errorf("%s does not parse", path)
+			}
+		}
 	}
 }
 

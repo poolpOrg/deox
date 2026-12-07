@@ -29,7 +29,7 @@ fn near(what: string, x: tensor.Tensor[f32], y: tensor.Tensor[f32], tol: float) 
 // A loss through every operation of the tape but custom, over three
 // parameters, a [4, 3], b [3] and c [3, 2], positive where log and div
 // want it; half is scale's factor.
-fn every[B: grad.Backend](g: mut grad.Tape[B], a: grad.Var, b: grad.Var, c: grad.Var, half: own B.Elem) -> grad.Var {
+fn every[B: grad.Backend](g: mut grad.Tape[B], a: grad.Var, b: grad.Var, c: grad.Var, half: B.Elem) -> grad.Var {
     let h = g.add_rows(g.matmul(a, c), g.matmul(g.transpose(c), b))
     let t = g.tanh(g.scale(h, half))
     let e = g.exp(g.neg(t))

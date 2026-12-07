@@ -84,7 +84,7 @@ pub fn writer() -> Writer => Writer{ buf: "" }
 pub fn (w: Writer) len() -> int => w.buf.len()
 
 /// Everything written, as a string of bytes.
-pub fn (w: own Writer) into_string() -> string {
+pub fn (w: Writer) into_string() -> string {
     let Writer{ buf } = w
     return buf
 }

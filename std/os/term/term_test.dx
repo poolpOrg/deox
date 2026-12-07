@@ -73,7 +73,7 @@ fn differ(a: string, b: string) -> string {
     return Ok
 }
 
-fn leaves_early(tty: own os.File) -> bool {
+fn leaves_early(tty: os.File) -> bool {
     let raw = make_raw(tty) or return false
     if raw.active { return true }
     return false

@@ -77,7 +77,7 @@ let max_plaintext: u64 = 64 * ((1 << 32) - 1)
 
 let zeros = "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
 
-fn convert[T](r: own Result[T, chacha20.Error]) -> Result[T, aead.Error] {
+fn convert[T](r: Result[T, chacha20.Error]) -> Result[T, aead.Error] {
     return match own r {
         Ok(v)  => Ok(v)
         Err(e) => match e {

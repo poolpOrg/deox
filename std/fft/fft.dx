@@ -273,7 +273,7 @@ pub fn Plan[T].new(n: int) -> Plan[T] {
 }
 
 /// The plan, scaled as norm.
-pub fn (p: own Plan[T]) normalized(norm: Norm) -> Plan[T] {
+pub fn (p: Plan[T]) normalized(norm: Norm) -> Plan[T] {
     let mut q = p
     q.norm = norm
     return q
@@ -281,7 +281,7 @@ pub fn (p: own Plan[T]) normalized(norm: Norm) -> Plan[T] {
 
 // The plan with its vector passes off, for the tests that hold them to
 // the scalar ones.
-fn (p: own Plan[T]) scalar() -> Plan[T] {
+fn (p: Plan[T]) scalar() -> Plan[T] {
     let mut q = p
     q.core.vector = false
     return q
@@ -431,7 +431,7 @@ pub fn RealPlan[T].new(n: int) -> RealPlan[T] {
 }
 
 /// The plan, scaled as norm.
-pub fn (p: own RealPlan[T]) normalized(norm: Norm) -> RealPlan[T] {
+pub fn (p: RealPlan[T]) normalized(norm: Norm) -> RealPlan[T] {
     let mut q = p
     q.norm = norm
     return q

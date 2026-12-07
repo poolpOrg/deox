@@ -674,7 +674,7 @@ fn bare_name(name: string) -> string {
     return name
 }
 
-fn attach(ctx: Context, conn: own net.Conn, given_name: string) -> Conn! {
+fn attach(ctx: Context, conn: net.Conn, given_name: string) -> Conn! {
     let server_name = bare_name(given_name)
     let ssl = new_ssl(ctx.inner.ctx)?
     let buf = scratch() or return Err(Config(detail: "out of memory"))
@@ -720,7 +720,7 @@ fn attach(ctx: Context, conn: own net.Conn, given_name: string) -> Conn! {
 /// pick one (an IP address is verified and not sent; an IPv6 one may
 /// be in brackets, "[::1]", or not). conn's stop
 /// channel, if it has one, ends the handshake.
-pub fn (ctx: Context) client(conn: own net.Conn, server_name: string) -> Conn! {
+pub fn (ctx: Context) client(conn: net.Conn, server_name: string) -> Conn! {
     if ctx.inner.server { return Err(Config(detail: "a server's context cannot make a client")) }
     let mut c = attach(ctx, conn, server_name)?
     c.handshake()?
@@ -728,7 +728,7 @@ pub fn (ctx: Context) client(conn: own net.Conn, server_name: string) -> Conn! {
 }
 
 /// A server's session over an accepted conn, the handshake done.
-pub fn (ctx: Context) server(conn: own net.Conn) -> Conn! {
+pub fn (ctx: Context) server(conn: net.Conn) -> Conn! {
     let mut c = ctx.accepted(conn)?
     c.handshake()?
     return Ok(c)
@@ -738,21 +738,21 @@ pub fn (ctx: Context) server(conn: own net.Conn) -> Conn! {
 /// handshake() or the first read or write: for a loop that accepts and
 /// hands the connection to a task, which a slow client must not hold
 /// up.
-pub fn (ctx: Context) accepted(conn: own net.Conn) -> Conn! {
+pub fn (ctx: Context) accepted(conn: net.Conn) -> Conn! {
     if !ctx.inner.server { return Err(Config(detail: "a client's context cannot make a server")) }
     return attach(ctx, conn, "")
 }
 
 /// A client's session over conn: client_context(config), then its
 /// client(). For many connections make the context once.
-pub fn client(conn: own net.Conn, config: Config, server_name: string) -> Conn! {
+pub fn client(conn: net.Conn, config: Config, server_name: string) -> Conn! {
     return client_context(config)?.client(conn, server_name)
 }
 
 /// A server's session over an accepted conn: server_context(config),
 /// then its server(). For many connections make the context once, or
 /// listen().
-pub fn server(conn: own net.Conn, config: Config) -> Conn! => server_context(config)?.server(conn)
+pub fn server(conn: net.Conn, config: Config) -> Conn! => server_context(config)?.server(conn)
 
 // The host of "host:port", an IPv6 address without its brackets; ""
 // for what net.dial refuses anyway.
@@ -792,7 +792,7 @@ pub fn dial_ctx(addr: string, config: Config, ctx: context.Context) -> Conn! {
 
 // Remembers why the connection is dead; every later call answers the
 // same.
-fn (c: mut Conn) fail(e: own Error) -> Error {
+fn (c: mut Conn) fail(e: Error) -> Error {
     c.err = Some(e)
     return e
 }
@@ -1076,7 +1076,7 @@ pub fn (c: mut Conn) close_write() {
 /// connection, one closed while the peer is still sending may lose the
 /// end of what it sent itself: when both sides talk, the side that
 /// reads last closes last.
-pub fn (c: own Conn) close() {
+pub fn (c: Conn) close() {
     let mut closing = c
     let sound = match (closing.err, closing.werr) {
         (None, None) => true
@@ -1271,7 +1271,7 @@ pub fn listen(addr: string, config: Config) -> Listener! {
 }
 
 /// A net.Listener as a TLS one.
-pub fn (ctx: Context) listener(l: own net.Listener) -> Listener => Listener{ l: l, ctx: ctx.copy() }
+pub fn (ctx: Context) listener(l: net.Listener) -> Listener => Listener{ l: l, ctx: ctx.copy() }
 
 /// Waits for a connection. The handshake is not done here but by the
 /// connection's handshake(), or its first read or write, so that the
