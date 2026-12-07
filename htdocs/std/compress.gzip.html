@@ -51,9 +51,9 @@ let mut r = gzip.reader(file)</code></pre>
 <li><a href="#compress"><code>pub fn compress(data: string, level: int) -&gt; string</code></a></li>
 <li><a href="#compress_with"><code>pub fn compress_with(data: string, level: int, h: Header) -&gt; string!</code></a></li>
 <li><a href="#decompress"><code>pub fn decompress(data: string, max: int = flate.default_max_output) -&gt; string!</code></a></li>
-<li><a href="#reader"><code>pub fn reader[R: io.Reader](r: own R) -&gt; Reader[R]</code></a></li>
-<li><a href="#writer"><code>pub fn writer[W: io.Writer](w: own W, level: int) -&gt; Writer[W]</code></a></li>
-<li><a href="#writer_with"><code>pub fn writer_with[W: io.Writer](w: own W, level: int, h: Header) -&gt; Writer[W]!</code></a></li>
+<li><a href="#reader"><code>pub fn reader[R: io.Reader](r: R) -&gt; Reader[R]</code></a></li>
+<li><a href="#writer"><code>pub fn writer[W: io.Writer](w: W, level: int) -&gt; Writer[W]</code></a></li>
+<li><a href="#writer_with"><code>pub fn writer_with[W: io.Writer](w: W, level: int, h: Header) -&gt; Writer[W]!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -101,13 +101,13 @@ Fails only when the header cannot be written.</p>
 member&#39;s CRC-32 and length. Anything after the last member is an
 error. The output is limited to max bytes in all.</p>
 <h3 id="reader"><a href="#reader">fn reader</a></h3>
-<pre>pub fn reader[R: <a href="io.html#Reader">io.Reader</a>](r: own R) -&gt; <a href="#Reader">Reader</a>[R]</pre>
+<pre>pub fn reader[R: <a href="io.html#Reader">io.Reader</a>](r: R) -&gt; <a href="#Reader">Reader</a>[R]</pre>
 <p>Reads a gzip file from r.</p>
 <h3 id="writer"><a href="#writer">fn writer</a></h3>
-<pre>pub fn writer[W: <a href="io.html#Writer">io.Writer</a>](w: own W, level: int) -&gt; <a href="#Writer">Writer</a>[W]</pre>
+<pre>pub fn writer[W: <a href="io.html#Writer">io.Writer</a>](w: W, level: int) -&gt; <a href="#Writer">Writer</a>[W]</pre>
 <p>Writes a gzip file to w at the given level, with an empty header.</p>
 <h3 id="writer_with"><a href="#writer_with">fn writer_with</a></h3>
-<pre>pub fn writer_with[W: <a href="io.html#Writer">io.Writer</a>](w: own W, level: int, h: <a href="#Header">Header</a>) -&gt; <a href="#Writer">Writer</a>[W]!</pre>
+<pre>pub fn writer_with[W: <a href="io.html#Writer">io.Writer</a>](w: W, level: int, h: <a href="#Header">Header</a>) -&gt; <a href="#Writer">Writer</a>[W]!</pre>
 <p>writer with a header to record. Fails only when the header cannot
 be written.</p>
 <h2>Types</h2>

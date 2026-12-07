@@ -74,8 +74,8 @@ Error.</p>
 <li><a href="#dir"><code>pub fn dir(name: string) -&gt; Header</code></a></li>
 <li><a href="#symlink"><code>pub fn symlink(name: string, target: string) -&gt; Header</code></a></li>
 <li><a href="#hardlink"><code>pub fn hardlink(name: string, target: string) -&gt; Header</code></a></li>
-<li><a href="#reader"><code>pub fn reader[R: io.Reader](r: own R) -&gt; Reader[R]</code></a></li>
-<li><a href="#writer"><code>pub fn writer[W: io.Writer](w: own W) -&gt; Writer[W]</code></a></li>
+<li><a href="#reader"><code>pub fn reader[R: io.Reader](r: R) -&gt; Reader[R]</code></a></li>
+<li><a href="#writer"><code>pub fn writer[W: io.Writer](w: W) -&gt; Writer[W]</code></a></li>
 <li><a href="#create_options"><code>pub fn create_options() -&gt; CreateOptions</code></a></li>
 <li><a href="#options"><code>pub fn options() -&gt; Options</code></a></li>
 <li><a href="#create"><code>pub fn create[W: io.Writer](w: mut Writer[W], dir: string, o: CreateOptions) -&gt; int!</code></a></li>
@@ -104,7 +104,7 @@ Error.</p>
 <li><a href="#Writer.sink"><code>pub fn (w: Writer[W]) sink() -&gt; borrow W</code></a></li>
 <li><a href="#Writer.add"><code>pub fn (w: mut Writer[W]) add(h: Header, data: string) -&gt; ()!</code></a></li>
 <li><a href="#Writer.close"><code>pub fn (w: mut Writer[W]) close() -&gt; ()!</code></a></li>
-<li><a href="#Writer.into_inner"><code>pub fn (w: own Writer[W]) into_inner() -&gt; W!</code></a></li>
+<li><a href="#Writer.into_inner"><code>pub fn (w: Writer[W]) into_inner() -&gt; W!</code></a></li>
 <li><a href="#Writer.drop"><code>pub fn (w: own Writer[W]) drop()</code></a></li>
 <li><a href="#Writer.add_tree"><code>pub fn (w: mut Writer[W]) add_tree(path: string, name: string, o: CreateOptions) -&gt; int!</code></a></li>
 </ul>
@@ -134,10 +134,10 @@ accepts, in bytes: 1 MiB.</p>
 <pre>pub fn hardlink(name: string, target: string) -&gt; <a href="#Header">Header</a></pre>
 <p>A header for a hard link to the member called target.</p>
 <h3 id="reader"><a href="#reader">fn reader</a></h3>
-<pre>pub fn reader[R: <a href="io.html#Reader">io.Reader</a>](r: own R) -&gt; <a href="#Reader">Reader</a>[R]</pre>
+<pre>pub fn reader[R: <a href="io.html#Reader">io.Reader</a>](r: R) -&gt; <a href="#Reader">Reader</a>[R]</pre>
 <p>Reads a tar archive from r.</p>
 <h3 id="writer"><a href="#writer">fn writer</a></h3>
-<pre>pub fn writer[W: <a href="io.html#Writer">io.Writer</a>](w: own W) -&gt; <a href="#Writer">Writer</a>[W]</pre>
+<pre>pub fn writer[W: <a href="io.html#Writer">io.Writer</a>](w: W) -&gt; <a href="#Writer">Writer</a>[W]</pre>
 <p>Writes a tar archive to w.</p>
 <h3 id="create_options"><a href="#create_options">fn create_options</a></h3>
 <pre>pub fn create_options() -&gt; <a href="#CreateOptions">CreateOptions</a></pre>
@@ -341,7 +341,7 @@ member is short of its bytes. Writes after it are refused.</p>
 </div>
 <h4 id="Writer.into_inner"><a href="#Writer.into_inner">fn (Writer) into_inner</a></h4>
 <div class="method">
-<pre>pub fn (w: own <a href="#Writer">Writer</a>[W]) into_inner() -&gt; W!</pre>
+<pre>pub fn (w: <a href="#Writer">Writer</a>[W]) into_inner() -&gt; W!</pre>
 <p>Ends the archive, as close does, and gives back what it was written
 to: a compressor in front of a file, which the caller then closes
 itself and so learns whether its last bytes were written.</p>

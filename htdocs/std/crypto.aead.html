@@ -57,7 +57,7 @@ nonce must never be used twice under one key, and XChaCha20-Poly1305
 is the one whose nonces are long enough to be drawn at random.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#new"><code>pub fn new(name: string, key_size: int, nonce_size: int, overhead: int, seal: own fn(string, string, string, string) -&gt; string!, open: own fn(string, string, string, string) -&gt; string!) -&gt; Aead</code></a></li>
+<li><a href="#new"><code>pub fn new(name: string, key_size: int, nonce_size: int, overhead: int, seal: fn(string, string, string, string) -&gt; string!, open: fn(string, string, string, string) -&gt; string!) -&gt; Aead</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -72,7 +72,7 @@ is the one whose nonces are long enough to be drawn at random.</p>
 </ul>
 <h2>Functions</h2>
 <h3 id="new"><a href="#new">fn new</a></h3>
-<pre>pub fn new(name: string, key_size: int, nonce_size: int, overhead: int, seal: own fn(string, string, string, string) -&gt; string!, open: own fn(string, string, string, string) -&gt; string!) -&gt; <a href="#Aead">Aead</a></pre>
+<pre>pub fn new(name: string, key_size: int, nonce_size: int, overhead: int, seal: fn(string, string, string, string) -&gt; string!, open: fn(string, string, string, string) -&gt; string!) -&gt; <a href="#Aead">Aead</a></pre>
 <p>An Aead from its parts, for the package that implements one: <code>seal</code>
 and <code>open</code> take the key, the nonce, the text and the associated
 data, in that order.</p>

@@ -143,7 +143,7 @@ a struct with any other is refused where scan is called.</p>
 <li><a href="#opt_int"><code>pub fn opt_int(v: int?) -&gt; Value</code></a></li>
 <li><a href="#named"><code>pub fn named(name: string, value: Value) -&gt; Named</code></a></li>
 <li><a href="#error"><code>pub fn error(kind: Kind, text: string) -&gt; Error</code></a></li>
-<li><a href="#connect"><code>pub fn connect(driver: own DriverConn) -&gt; Conn</code></a></li>
+<li><a href="#connect"><code>pub fn connect(driver: DriverConn) -&gt; Conn</code></a></li>
 <li><a href="#migration"><code>pub fn migration(version: int, name: string, text: string) -&gt; Migration</code></a></li>
 <li><a href="#migrate"><code>pub fn migrate(db: Conn, list: []Migration) -&gt; ()!</code></a></li>
 <li><a href="#query"><code>pub fn query[P: fields[int | i64 | float | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string]], R: fields[int | i64 | float | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string]]](text: string) -&gt; Query[P, R]</code></a></li>
@@ -175,7 +175,7 @@ a struct with any other is refused where scan is called.</p>
 <li><a href="#Conn.prepare"><code>pub fn (c: Conn) prepare(query: string) -&gt; Stmt!</code></a></li>
 <li><a href="#Conn.set_statement_cache"><code>pub fn (c: Conn) set_statement_cache(limit: int)</code></a></li>
 <li><a href="#Conn.cached_statements"><code>pub fn (c: Conn) cached_statements() -&gt; int</code></a></li>
-<li><a href="#Conn.close"><code>pub fn (c: own Conn) close()</code></a></li>
+<li><a href="#Conn.close"><code>pub fn (c: Conn) close()</code></a></li>
 <li><a href="#Conn.begin"><code>pub fn (c: Conn) begin() -&gt; Tx!</code></a></li>
 <li><a href="#Conn.transaction"><code>pub fn (c: Conn) transaction[T](f: fn(Tx) -&gt; T!) -&gt; T!</code></a></li>
 <li><a href="#Conn.exec_struct"><code>pub fn (c: Conn) exec_struct[T: fields[int | i64 | float | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[float] | Option[f64] | Option[bool] | Option[string]]](query: string, v: T) -&gt; ExecResult!</code></a></li>
@@ -232,8 +232,8 @@ a struct with any other is refused where scan is called.</p>
 </li>
 <li><a href="#Tx"><code>pub struct Tx { ... }</code></a>
 <ul>
-<li><a href="#Tx.commit"><code>pub fn (t: own Tx) commit() -&gt; ()!</code></a></li>
-<li><a href="#Tx.rollback"><code>pub fn (t: own Tx) rollback() -&gt; ()!</code></a></li>
+<li><a href="#Tx.commit"><code>pub fn (t: Tx) commit() -&gt; ()!</code></a></li>
+<li><a href="#Tx.rollback"><code>pub fn (t: Tx) rollback() -&gt; ()!</code></a></li>
 <li><a href="#Tx.nested"><code>pub fn (t: Tx) nested[T](f: fn(Tx) -&gt; T!) -&gt; T!</code></a></li>
 <li><a href="#Tx.exec"><code>pub fn (t: Tx) exec(query: string, args: []Value) -&gt; ExecResult!</code></a></li>
 <li><a href="#Tx.exec_named"><code>pub fn (t: Tx) exec_named(query: string, args: []Named) -&gt; ExecResult!</code></a></li>
@@ -309,7 +309,7 @@ a struct with any other is refused where scan is called.</p>
 <p>An Error of this kind with this text, for a driver or a caller to
 return.</p>
 <h3 id="connect"><a href="#connect">fn connect</a></h3>
-<pre>pub fn connect(driver: own <a href="#DriverConn">DriverConn</a>) -&gt; <a href="#Conn">Conn</a></pre>
+<pre>pub fn connect(driver: <a href="#DriverConn">DriverConn</a>) -&gt; <a href="#Conn">Conn</a></pre>
 <p>The Conn over a driver&#39;s connection: what a driver&#39;s <code>open</code> calls.</p>
 <h3 id="migration"><a href="#migration">fn migration</a></h3>
 <pre>pub fn migration(version: int, name: string, text: string) -&gt; <a href="#Migration">Migration</a></pre>
@@ -515,7 +515,7 @@ none.</p>
 </div>
 <h4 id="Conn.close"><a href="#Conn.close">fn (Conn) close</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Conn">Conn</a>) close()</pre>
+<pre>pub fn (c: <a href="#Conn">Conn</a>) close()</pre>
 <p>Closes the connection. Its prepared statements are freed; a Rows or
 a Stmt still in hand keeps what it needs alive until it is dropped,
 and every later call on the Conn is an error of kind Connection.
@@ -784,13 +784,13 @@ name names.</p>
 rollback; dropped without either, it is rolled back.</p>
 <h4 id="Tx.commit"><a href="#Tx.commit">fn (Tx) commit</a></h4>
 <div class="method">
-<pre>pub fn (t: own <a href="#Tx">Tx</a>) commit() -&gt; ()!</pre>
+<pre>pub fn (t: <a href="#Tx">Tx</a>) commit() -&gt; ()!</pre>
 <p>Makes what the transaction did permanent, or releases the
 savepoint into the transaction around it.</p>
 </div>
 <h4 id="Tx.rollback"><a href="#Tx.rollback">fn (Tx) rollback</a></h4>
 <div class="method">
-<pre>pub fn (t: own <a href="#Tx">Tx</a>) rollback() -&gt; ()!</pre>
+<pre>pub fn (t: <a href="#Tx">Tx</a>) rollback() -&gt; ()!</pre>
 <p>Undoes what the transaction, or the savepoint, did.</p>
 </div>
 <h4 id="Tx.nested"><a href="#Tx.nested">fn (Tx) nested</a></h4>

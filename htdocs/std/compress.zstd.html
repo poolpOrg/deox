@@ -87,10 +87,10 @@ most, and the block in hand.</p>
 <li><a href="#decompress"><code>pub fn decompress(data: string) -&gt; string!</code></a></li>
 <li><a href="#decompress_max"><code>pub fn decompress_max(data: string, max: int) -&gt; string!</code></a></li>
 <li><a href="#decompress_with"><code>pub fn decompress_with(data: string, max: int, window_max: int, d: Dict) -&gt; string!</code></a></li>
-<li><a href="#reader"><code>pub fn reader[R: io.Reader](r: own R) -&gt; Reader[R]</code></a></li>
-<li><a href="#reader_with"><code>pub fn reader_with[R: io.Reader](r: own R, window_max: int, d: Dict) -&gt; Reader[R]</code></a></li>
+<li><a href="#reader"><code>pub fn reader[R: io.Reader](r: R) -&gt; Reader[R]</code></a></li>
+<li><a href="#reader_with"><code>pub fn reader_with[R: io.Reader](r: R, window_max: int, d: Dict) -&gt; Reader[R]</code></a></li>
 <li><a href="#compress"><code>pub fn compress(data: string, level: int) -&gt; string</code></a></li>
-<li><a href="#writer"><code>pub fn writer[W: io.Writer](w: own W, level: int) -&gt; Writer[W]</code></a></li>
+<li><a href="#writer"><code>pub fn writer[W: io.Writer](w: W, level: int) -&gt; Writer[W]</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -158,11 +158,11 @@ the string returned: nothing else of that size is held, unless a
 dictionary is given, whose frames are decoded behind a copy of it
 and then moved.</p>
 <h3 id="reader"><a href="#reader">fn reader</a></h3>
-<pre>pub fn reader[R: <a href="io.html#Reader">io.Reader</a>](r: own R) -&gt; <a href="#Reader">Reader</a>[R]</pre>
+<pre>pub fn reader[R: <a href="io.html#Reader">io.Reader</a>](r: R) -&gt; <a href="#Reader">Reader</a>[R]</pre>
 <p>Reads Zstandard data from r, with the default window limit and no
 dictionary.</p>
 <h3 id="reader_with"><a href="#reader_with">fn reader_with</a></h3>
-<pre>pub fn reader_with[R: <a href="io.html#Reader">io.Reader</a>](r: own R, window_max: int, d: <a href="#Dict">Dict</a>) -&gt; <a href="#Reader">Reader</a>[R]</pre>
+<pre>pub fn reader_with[R: <a href="io.html#Reader">io.Reader</a>](r: R, window_max: int, d: <a href="#Dict">Dict</a>) -&gt; <a href="#Reader">Reader</a>[R]</pre>
 <p>reader with a window limit and a dictionary (no_dict() for none).</p>
 <h3 id="compress"><a href="#compress">fn compress</a></h3>
 <pre>pub fn compress(data: string, level: int) -&gt; string</pre>
@@ -170,7 +170,7 @@ dictionary.</p>
 its content. Levels run from 1, fastest, to 9, smallest; any other
 level is default_level, 3.</p>
 <h3 id="writer"><a href="#writer">fn writer</a></h3>
-<pre>pub fn writer[W: <a href="io.html#Writer">io.Writer</a>](w: own W, level: int) -&gt; <a href="#Writer">Writer</a>[W]</pre>
+<pre>pub fn writer[W: <a href="io.html#Writer">io.Writer</a>](w: W, level: int) -&gt; <a href="#Writer">Writer</a>[W]</pre>
 <p>Writes Zstandard data to w at the given level, 1 to 9.</p>
 <h2>Types</h2>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>

@@ -67,10 +67,10 @@ adaptive probabilities, and matches into the bytes decoded before.</p>
 <ul class="index">
 <li><a href="#default_max_output"><code>pub let default_max_output: int = 1073741824</code></a></li>
 <li><a href="#default_dict_max"><code>pub let default_dict_max: int = 134217728</code></a></li>
-<li><a href="#reader"><code>pub fn reader[R: io.Reader](r: own R) -&gt; Reader[R]</code></a></li>
-<li><a href="#reader_with"><code>pub fn reader_with[R: io.Reader](r: own R, dict_max: int) -&gt; Reader[R]</code></a></li>
-<li><a href="#lzma_reader"><code>pub fn lzma_reader[R: io.Reader](r: own R) -&gt; Reader[R]</code></a></li>
-<li><a href="#lzma_reader_with"><code>pub fn lzma_reader_with[R: io.Reader](r: own R, dict_max: int) -&gt; Reader[R]</code></a></li>
+<li><a href="#reader"><code>pub fn reader[R: io.Reader](r: R) -&gt; Reader[R]</code></a></li>
+<li><a href="#reader_with"><code>pub fn reader_with[R: io.Reader](r: R, dict_max: int) -&gt; Reader[R]</code></a></li>
+<li><a href="#lzma_reader"><code>pub fn lzma_reader[R: io.Reader](r: R) -&gt; Reader[R]</code></a></li>
+<li><a href="#lzma_reader_with"><code>pub fn lzma_reader_with[R: io.Reader](r: R, dict_max: int) -&gt; Reader[R]</code></a></li>
 <li><a href="#decompress"><code>pub fn decompress(data: string) -&gt; string!</code></a></li>
 <li><a href="#decompress_max"><code>pub fn decompress_max(data: string, max: int) -&gt; string!</code></a></li>
 <li><a href="#decompress_with"><code>pub fn decompress_with(data: string, max: int, dict_max: int) -&gt; string!</code></a></li>
@@ -100,18 +100,18 @@ TooLarge: 1 GiB.</p>
 with Dictionary: 128 MiB.</p>
 <h2>Functions</h2>
 <h3 id="reader"><a href="#reader">fn reader</a></h3>
-<pre>pub fn reader[R: <a href="io.html#Reader">io.Reader</a>](r: own R) -&gt; <a href="#Reader">Reader</a>[R]</pre>
+<pre>pub fn reader[R: <a href="io.html#Reader">io.Reader</a>](r: R) -&gt; <a href="#Reader">Reader</a>[R]</pre>
 <p>Reads an .xz file from r, with the default dictionary limit.</p>
 <h3 id="reader_with"><a href="#reader_with">fn reader_with</a></h3>
-<pre>pub fn reader_with[R: <a href="io.html#Reader">io.Reader</a>](r: own R, dict_max: int) -&gt; <a href="#Reader">Reader</a>[R]</pre>
+<pre>pub fn reader_with[R: <a href="io.html#Reader">io.Reader</a>](r: R, dict_max: int) -&gt; <a href="#Reader">Reader</a>[R]</pre>
 <p>reader with a limit on the dictionary a file may ask for.</p>
 <h3 id="lzma_reader"><a href="#lzma_reader">fn lzma_reader</a></h3>
-<pre>pub fn lzma_reader[R: <a href="io.html#Reader">io.Reader</a>](r: own R) -&gt; <a href="#Reader">Reader</a>[R]</pre>
+<pre>pub fn lzma_reader[R: <a href="io.html#Reader">io.Reader</a>](r: R) -&gt; <a href="#Reader">Reader</a>[R]</pre>
 <p>Reads an .lzma file from r: the bare LZMA stream with its
 thirteen-byte header, as <code>xz --format=lzma</code> and the old lzma
 command write it.</p>
 <h3 id="lzma_reader_with"><a href="#lzma_reader_with">fn lzma_reader_with</a></h3>
-<pre>pub fn lzma_reader_with[R: <a href="io.html#Reader">io.Reader</a>](r: own R, dict_max: int) -&gt; <a href="#Reader">Reader</a>[R]</pre>
+<pre>pub fn lzma_reader_with[R: <a href="io.html#Reader">io.Reader</a>](r: R, dict_max: int) -&gt; <a href="#Reader">Reader</a>[R]</pre>
 <p>lzma_reader with a limit on the dictionary a file may ask for.</p>
 <h3 id="decompress"><a href="#decompress">fn decompress</a></h3>
 <pre>pub fn decompress(data: string) -&gt; string!</pre>

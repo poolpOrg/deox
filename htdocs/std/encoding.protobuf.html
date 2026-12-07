@@ -139,7 +139,7 @@ with by hand.</p>
 <li><a href="#Writer"><code>pub struct Writer { ... }</code></a>
 <ul>
 <li><a href="#Writer.len"><code>pub fn (w: Writer) len() -&gt; int</code></a></li>
-<li><a href="#Writer.into_string"><code>pub fn (w: own Writer) into_string() -&gt; string</code></a></li>
+<li><a href="#Writer.into_string"><code>pub fn (w: Writer) into_string() -&gt; string</code></a></li>
 <li><a href="#Writer.tag"><code>pub fn (w: mut Writer) tag(num: u32, t: Wire)</code></a></li>
 <li><a href="#Writer.varint"><code>pub fn (w: mut Writer) varint(v: u64)</code></a></li>
 <li><a href="#Writer.fixed32"><code>pub fn (w: mut Writer) fixed32(v: u32)</code></a></li>
@@ -319,7 +319,7 @@ let wire = w.into_string()</code></pre>
 </div>
 <h4 id="Writer.into_string"><a href="#Writer.into_string">fn (Writer) into_string</a></h4>
 <div class="method">
-<pre>pub fn (w: own <a href="#Writer">Writer</a>) into_string() -&gt; string</pre>
+<pre>pub fn (w: <a href="#Writer">Writer</a>) into_string() -&gt; string</pre>
 <p>Everything written, as a string of bytes.</p>
 </div>
 <h4 id="Writer.tag"><a href="#Writer.tag">fn (Writer) tag</a></h4>

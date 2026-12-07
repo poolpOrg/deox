@@ -175,7 +175,7 @@ written by scripts/fftsimd.py; edit this one and run it.</p>
 <li><a href="#Plan"><code>pub struct Plan[T: floating] { ... }</code></a>
 <ul>
 <li><a href="#Plan.new"><code>pub fn Plan[T].new(n: int) -&gt; Plan[T]</code></a></li>
-<li><a href="#Plan.normalized"><code>pub fn (p: own Plan[T]) normalized(norm: Norm) -&gt; Plan[T]</code></a></li>
+<li><a href="#Plan.normalized"><code>pub fn (p: Plan[T]) normalized(norm: Norm) -&gt; Plan[T]</code></a></li>
 <li><a href="#Plan.len"><code>pub fn (p: Plan[T]) len() -&gt; int</code></a></li>
 <li><a href="#Plan.scratch_len"><code>pub fn (p: Plan[T]) scratch_len() -&gt; int</code></a></li>
 <li><a href="#Plan.forward_with"><code>pub fn (p: Plan[T]) forward_with(buf: mut []complex.Complex[T], scratch: mut []T)</code></a></li>
@@ -187,7 +187,7 @@ written by scripts/fftsimd.py; edit this one and run it.</p>
 <li><a href="#RealPlan"><code>pub struct RealPlan[T: floating] { ... }</code></a>
 <ul>
 <li><a href="#RealPlan.new"><code>pub fn RealPlan[T].new(n: int) -&gt; RealPlan[T]</code></a></li>
-<li><a href="#RealPlan.normalized"><code>pub fn (p: own RealPlan[T]) normalized(norm: Norm) -&gt; RealPlan[T]</code></a></li>
+<li><a href="#RealPlan.normalized"><code>pub fn (p: RealPlan[T]) normalized(norm: Norm) -&gt; RealPlan[T]</code></a></li>
 <li><a href="#RealPlan.len"><code>pub fn (p: RealPlan[T]) len() -&gt; int</code></a></li>
 <li><a href="#RealPlan.bins"><code>pub fn (p: RealPlan[T]) bins() -&gt; int</code></a></li>
 <li><a href="#RealPlan.scratch_len"><code>pub fn (p: RealPlan[T]) scratch_len() -&gt; int</code></a></li>
@@ -201,7 +201,7 @@ written by scripts/fftsimd.py; edit this one and run it.</p>
 <li><a href="#DctPlan"><code>pub struct DctPlan[T: floating] { ... }</code></a>
 <ul>
 <li><a href="#DctPlan.new"><code>pub fn DctPlan[T].new(n: int, kind: Kind) -&gt; DctPlan[T]</code></a></li>
-<li><a href="#DctPlan.normalized"><code>pub fn (p: own DctPlan[T]) normalized(norm: Norm) -&gt; DctPlan[T]</code></a></li>
+<li><a href="#DctPlan.normalized"><code>pub fn (p: DctPlan[T]) normalized(norm: Norm) -&gt; DctPlan[T]</code></a></li>
 <li><a href="#DctPlan.len"><code>pub fn (p: DctPlan[T]) len() -&gt; int</code></a></li>
 <li><a href="#DctPlan.kind"><code>pub fn (p: DctPlan[T]) kind() -&gt; Kind</code></a></li>
 <li><a href="#DctPlan.scratch_len"><code>pub fn (p: DctPlan[T]) scratch_len() -&gt; int</code></a></li>
@@ -214,7 +214,7 @@ written by scripts/fftsimd.py; edit this one and run it.</p>
 <li><a href="#DstPlan"><code>pub struct DstPlan[T: floating] { ... }</code></a>
 <ul>
 <li><a href="#DstPlan.new"><code>pub fn DstPlan[T].new(n: int, kind: Kind) -&gt; DstPlan[T]</code></a></li>
-<li><a href="#DstPlan.normalized"><code>pub fn (p: own DstPlan[T]) normalized(norm: Norm) -&gt; DstPlan[T]</code></a></li>
+<li><a href="#DstPlan.normalized"><code>pub fn (p: DstPlan[T]) normalized(norm: Norm) -&gt; DstPlan[T]</code></a></li>
 <li><a href="#DstPlan.len"><code>pub fn (p: DstPlan[T]) len() -&gt; int</code></a></li>
 <li><a href="#DstPlan.kind"><code>pub fn (p: DstPlan[T]) kind() -&gt; Kind</code></a></li>
 <li><a href="#DstPlan.scratch_len"><code>pub fn (p: DstPlan[T]) scratch_len() -&gt; int</code></a></li>
@@ -419,7 +419,7 @@ length of zero panics.</p>
 </div>
 <h4 id="Plan.normalized"><a href="#Plan.normalized">fn (Plan) normalized</a></h4>
 <div class="method">
-<pre>pub fn (p: own <a href="#Plan">Plan</a>[T]) normalized(norm: <a href="#Norm">Norm</a>) -&gt; <a href="#Plan">Plan</a>[T]</pre>
+<pre>pub fn (p: <a href="#Plan">Plan</a>[T]) normalized(norm: <a href="#Norm">Norm</a>) -&gt; <a href="#Plan">Plan</a>[T]</pre>
 <p>The plan, scaled as norm.</p>
 </div>
 <h4 id="Plan.len"><a href="#Plan.len">fn (Plan) len</a></h4>
@@ -474,7 +474,7 @@ pass that separates them; an odd n is a complex transform of n.</p>
 </div>
 <h4 id="RealPlan.normalized"><a href="#RealPlan.normalized">fn (RealPlan) normalized</a></h4>
 <div class="method">
-<pre>pub fn (p: own <a href="#RealPlan">RealPlan</a>[T]) normalized(norm: <a href="#Norm">Norm</a>) -&gt; <a href="#RealPlan">RealPlan</a>[T]</pre>
+<pre>pub fn (p: <a href="#RealPlan">RealPlan</a>[T]) normalized(norm: <a href="#Norm">Norm</a>) -&gt; <a href="#RealPlan">RealPlan</a>[T]</pre>
 <p>The plan, scaled as norm.</p>
 </div>
 <h4 id="RealPlan.len"><a href="#RealPlan.len">fn (RealPlan) len</a></h4>
@@ -551,7 +551,7 @@ length 1, which is not defined.</p>
 </div>
 <h4 id="DctPlan.normalized"><a href="#DctPlan.normalized">fn (DctPlan) normalized</a></h4>
 <div class="method">
-<pre>pub fn (p: own <a href="#DctPlan">DctPlan</a>[T]) normalized(norm: <a href="#Norm">Norm</a>) -&gt; <a href="#DctPlan">DctPlan</a>[T]</pre>
+<pre>pub fn (p: <a href="#DctPlan">DctPlan</a>[T]) normalized(norm: <a href="#Norm">Norm</a>) -&gt; <a href="#DctPlan">DctPlan</a>[T]</pre>
 <p>The plan, scaled as norm: <code>Ortho</code> is scipy&#39;s <code>norm=&#34;ortho&#34;</code> with
 <code>orthogonalize=True</code>, which makes the transform&#39;s matrix orthogonal.</p>
 </div>
@@ -613,7 +613,7 @@ scaled as Norm.Backward. A length of zero panics.</p>
 </div>
 <h4 id="DstPlan.normalized"><a href="#DstPlan.normalized">fn (DstPlan) normalized</a></h4>
 <div class="method">
-<pre>pub fn (p: own <a href="#DstPlan">DstPlan</a>[T]) normalized(norm: <a href="#Norm">Norm</a>) -&gt; <a href="#DstPlan">DstPlan</a>[T]</pre>
+<pre>pub fn (p: <a href="#DstPlan">DstPlan</a>[T]) normalized(norm: <a href="#Norm">Norm</a>) -&gt; <a href="#DstPlan">DstPlan</a>[T]</pre>
 <p>The plan, scaled as norm.</p>
 </div>
 <h4 id="DstPlan.len"><a href="#DstPlan.len">fn (DstPlan) len</a></h4>

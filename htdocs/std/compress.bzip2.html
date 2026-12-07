@@ -61,7 +61,7 @@ it is given, and holds its output twice while it joins the pieces.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#default_max_output"><code>pub let default_max_output: int = 1073741824</code></a></li>
-<li><a href="#reader"><code>pub fn reader[R: io.Reader](r: own R) -&gt; Reader[R]</code></a></li>
+<li><a href="#reader"><code>pub fn reader[R: io.Reader](r: R) -&gt; Reader[R]</code></a></li>
 <li><a href="#decompress"><code>pub fn decompress(data: string) -&gt; string!</code></a></li>
 <li><a href="#decompress_max"><code>pub fn decompress_max(data: string, max: int) -&gt; string!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
@@ -85,7 +85,7 @@ it is given, and holds its output twice while it joins the pieces.</p>
 TooLarge: 1 GiB.</p>
 <h2>Functions</h2>
 <h3 id="reader"><a href="#reader">fn reader</a></h3>
-<pre>pub fn reader[R: <a href="io.html#Reader">io.Reader</a>](r: own R) -&gt; <a href="#Reader">Reader</a>[R]</pre>
+<pre>pub fn reader[R: <a href="io.html#Reader">io.Reader</a>](r: R) -&gt; <a href="#Reader">Reader</a>[R]</pre>
 <p>Reads a bzip2 file from r.</p>
 <h3 id="decompress"><a href="#decompress">fn decompress</a></h3>
 <pre>pub fn decompress(data: string) -&gt; string!</pre>

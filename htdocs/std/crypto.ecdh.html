@@ -65,7 +65,7 @@ OpenSSL&#39;s.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#generate"><code>pub fn generate(curve: Curve) -&gt; Result[PrivateKey, pkey.Error]</code></a></li>
-<li><a href="#private_from_key"><code>pub fn private_from_key(key: own pkey.Key) -&gt; Result[PrivateKey, pkey.Error]</code></a></li>
+<li><a href="#private_from_key"><code>pub fn private_from_key(key: pkey.Key) -&gt; Result[PrivateKey, pkey.Error]</code></a></li>
 <li><a href="#private_from_der"><code>pub fn private_from_der(der: string) -&gt; Result[PrivateKey, pkey.Error]</code></a></li>
 <li><a href="#private_from_pem"><code>pub fn private_from_pem(text: string, passphrase: string) -&gt; Result[PrivateKey, pkey.Error]</code></a></li>
 <li><a href="#private_from_scalar"><code>pub fn private_from_scalar(curve: Curve, scalar: string) -&gt; Result[PrivateKey, pkey.Error]</code></a></li>
@@ -94,7 +94,7 @@ OpenSSL&#39;s.</p>
 <pre>pub fn generate(curve: <a href="#Curve">Curve</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PrivateKey">PrivateKey</a>, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
 <p>A fresh private key on the curve.</p>
 <h3 id="private_from_key"><a href="#private_from_key">fn private_from_key</a></h3>
-<pre>pub fn private_from_key(key: own <a href="crypto.pkey.html#Key">pkey.Key</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PrivateKey">PrivateKey</a>, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<pre>pub fn private_from_key(key: <a href="crypto.pkey.html#Key">pkey.Key</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PrivateKey">PrivateKey</a>, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
 <p>The PrivateKey of a key of the library, which must be a private
 key on one of the three curves.</p>
 <h3 id="private_from_der"><a href="#private_from_der">fn private_from_der</a></h3>

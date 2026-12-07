@@ -44,7 +44,7 @@ l.warn(&#34;retrying&#34;)</code></pre>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#format"><code>pub fn format(level: Level, prefix: string, msg: string, stamped: bool) -&gt; string</code></a></li>
-<li><a href="#new"><code>pub fn new[W: io.Writer](w: own W, prefix: string) -&gt; Logger[W]</code></a></li>
+<li><a href="#new"><code>pub fn new[W: io.Writer](w: W, prefix: string) -&gt; Logger[W]</code></a></li>
 <li><a href="#set_level"><code>pub fn set_level(level: Level)</code></a></li>
 <li><a href="#set_stamped"><code>pub fn set_stamped(on: bool)</code></a></li>
 <li><a href="#log"><code>pub fn log(level: Level, msg: string)</code></a></li>
@@ -74,7 +74,7 @@ l.warn(&#34;retrying&#34;)</code></pre>
 <p>One line: the time in RFC 3339 when stamped, the level, the prefix
 and the message.</p>
 <h3 id="new"><a href="#new">fn new</a></h3>
-<pre>pub fn new[W: <a href="io.html#Writer">io.Writer</a>](w: own W, prefix: string) -&gt; <a href="#Logger">Logger</a>[W]</pre>
+<pre>pub fn new[W: <a href="io.html#Writer">io.Writer</a>](w: W, prefix: string) -&gt; <a href="#Logger">Logger</a>[W]</pre>
 <p>A logger writing to w at Info and above, stamped.</p>
 <h3 id="set_level"><a href="#set_level">fn set_level</a></h3>
 <pre>pub fn set_level(level: <a href="#Level">Level</a>)</pre>

@@ -125,7 +125,7 @@ for are ignored. An error names the key&#39;s path and its line.</p>
 </li>
 <li><a href="#Mapping"><code>pub struct Mapping { ... }</code></a>
 <ul>
-<li><a href="#Mapping.insert"><code>pub fn (m: mut Mapping) insert(key: string, v: own Value)</code></a></li>
+<li><a href="#Mapping.insert"><code>pub fn (m: mut Mapping) insert(key: string, v: Value)</code></a></li>
 <li><a href="#Mapping.get"><code>pub fn (m: Mapping) get(key: string) -&gt; borrow Value?</code></a></li>
 <li><a href="#Mapping.len"><code>pub fn (m: Mapping) len() -&gt; int</code></a></li>
 <li><a href="#Mapping.keys"><code>pub fn (m: Mapping) keys() -&gt; List[string]</code></a></li>
@@ -256,7 +256,7 @@ key. A key is the text of a scalar after its quoting is undone, so
 1: and &#34;1&#34;: are the same key. Build one with mapping() and insert().</p>
 <h4 id="Mapping.insert"><a href="#Mapping.insert">fn (Mapping) insert</a></h4>
 <div class="method">
-<pre>pub fn (m: mut <a href="#Mapping">Mapping</a>) insert(key: string, v: own <a href="#Value">Value</a>)</pre>
+<pre>pub fn (m: mut <a href="#Mapping">Mapping</a>) insert(key: string, v: <a href="#Value">Value</a>)</pre>
 <p>Sets key to v: in its place when the mapping has it, else last.</p>
 </div>
 <h4 id="Mapping.get"><a href="#Mapping.get">fn (Mapping) get</a></h4>

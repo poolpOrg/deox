@@ -50,15 +50,15 @@ the adapters limit, tee, multi_reader, copy_n and discard_writer.</p>
 <li><a href="#read_all"><code>pub fn read_all[R: Reader](r: mut R) -&gt; string!</code></a></li>
 <li><a href="#copy"><code>pub fn copy[W: Writer, R: Reader](dst: mut W, src: mut R) -&gt; int!</code></a></li>
 <li><a href="#string_reader"><code>pub fn string_reader(s: string) -&gt; StringReader</code></a></li>
-<li><a href="#section"><code>pub fn section[R: ReaderAt](r: own R, offset: u64, n: u64) -&gt; SectionReader[R]</code></a></li>
+<li><a href="#section"><code>pub fn section[R: ReaderAt](r: R, offset: u64, n: u64) -&gt; SectionReader[R]</code></a></li>
 <li><a href="#copy_n"><code>pub fn copy_n[W: Writer, R: Reader](dst: mut W, src: mut R, n: u64) -&gt; u64!</code></a></li>
-<li><a href="#limit"><code>pub fn limit[R: Reader](r: own R, n: u64) -&gt; LimitReader[R]</code></a></li>
-<li><a href="#tee"><code>pub fn tee[R: Reader, W: Writer](r: own R, w: own W) -&gt; TeeReader[R, W]</code></a></li>
-<li><a href="#multi_reader"><code>pub fn multi_reader[R: Reader](rs: own List[R]) -&gt; MultiReader[R]</code></a></li>
+<li><a href="#limit"><code>pub fn limit[R: Reader](r: R, n: u64) -&gt; LimitReader[R]</code></a></li>
+<li><a href="#tee"><code>pub fn tee[R: Reader, W: Writer](r: R, w: W) -&gt; TeeReader[R, W]</code></a></li>
+<li><a href="#multi_reader"><code>pub fn multi_reader[R: Reader](rs: List[R]) -&gt; MultiReader[R]</code></a></li>
 <li><a href="#discard_writer"><code>pub fn discard_writer() -&gt; Discard</code></a></li>
-<li><a href="#buffered"><code>pub fn buffered[R: Reader](r: own R) -&gt; BufReader[R]</code></a></li>
+<li><a href="#buffered"><code>pub fn buffered[R: Reader](r: R) -&gt; BufReader[R]</code></a></li>
 <li><a href="#write_source"><code>pub fn write_source[R: Reader + Writer](b: mut BufReader[R], data: string) -&gt; ()!</code></a></li>
-<li><a href="#buffered_writer"><code>pub fn buffered_writer[W: Writer](w: own W) -&gt; BufWriter[W]</code></a></li>
+<li><a href="#buffered_writer"><code>pub fn buffered_writer[W: Writer](w: W) -&gt; BufWriter[W]</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -85,21 +85,21 @@ the adapters limit, tee, multi_reader, copy_n and discard_writer.</p>
 <li><a href="#SectionReader.read_at"><code>pub fn (s: SectionReader[R]) read_at(max: int, offset: u64) -&gt; string!</code></a></li>
 <li><a href="#SectionReader.seek"><code>pub fn (s: mut SectionReader[R]) seek(off: int, whence: Whence) -&gt; u64!</code></a></li>
 <li><a href="#SectionReader.size"><code>pub fn (s: SectionReader[R]) size() -&gt; u64</code></a></li>
-<li><a href="#SectionReader.into_source"><code>pub fn (s: own SectionReader[R]) into_source() -&gt; R</code></a></li>
+<li><a href="#SectionReader.into_source"><code>pub fn (s: SectionReader[R]) into_source() -&gt; R</code></a></li>
 </ul>
 </li>
 <li><a href="#LimitReader"><code>pub struct LimitReader[R: Reader] { ... }</code></a>
 <ul>
 <li><a href="#LimitReader.read"><code>pub fn (l: mut LimitReader[R]) read(max: int) -&gt; string!</code></a></li>
 <li><a href="#LimitReader.remaining"><code>pub fn (l: LimitReader[R]) remaining() -&gt; u64</code></a></li>
-<li><a href="#LimitReader.into_source"><code>pub fn (l: own LimitReader[R]) into_source() -&gt; R</code></a></li>
+<li><a href="#LimitReader.into_source"><code>pub fn (l: LimitReader[R]) into_source() -&gt; R</code></a></li>
 </ul>
 </li>
 <li><a href="#TeeReader"><code>pub struct TeeReader[R: Reader, W: Writer] { ... }</code></a>
 <ul>
 <li><a href="#TeeReader.read"><code>pub fn (t: mut TeeReader[R, W]) read(max: int) -&gt; string!</code></a></li>
 <li><a href="#TeeReader.sink"><code>pub fn (t: TeeReader[R, W]) sink() -&gt; borrow W</code></a></li>
-<li><a href="#TeeReader.into_parts"><code>pub fn (t: own TeeReader[R, W]) into_parts() -&gt; (R, W)</code></a></li>
+<li><a href="#TeeReader.into_parts"><code>pub fn (t: TeeReader[R, W]) into_parts() -&gt; (R, W)</code></a></li>
 </ul>
 </li>
 <li><a href="#MultiReader"><code>pub struct MultiReader[R: Reader] { ... }</code></a>
@@ -118,7 +118,7 @@ the adapters limit, tee, multi_reader, copy_n and discard_writer.</p>
 <li><a href="#BufReader.read_until"><code>pub fn (b: mut BufReader[R]) read_until(delim: u8, max: int) -&gt; (string, bool)!</code></a></li>
 <li><a href="#BufReader.source"><code>pub fn (b: BufReader[R]) source() -&gt; borrow R</code></a></li>
 <li><a href="#BufReader.buffered"><code>pub fn (b: BufReader[R]) buffered() -&gt; string</code></a></li>
-<li><a href="#BufReader.into_source"><code>pub fn (b: own BufReader[R]) into_source() -&gt; R</code></a></li>
+<li><a href="#BufReader.into_source"><code>pub fn (b: BufReader[R]) into_source() -&gt; R</code></a></li>
 <li><a href="#BufReader.read"><code>pub fn (b: mut BufReader[R]) read(max: int) -&gt; string!</code></a></li>
 <li><a href="#BufReader.read_all"><code>pub fn (b: mut BufReader[R]) read_all() -&gt; string!</code></a></li>
 </ul>
@@ -145,7 +145,7 @@ the adapters limit, tee, multi_reader, copy_n and discard_writer.</p>
 <pre>pub fn string_reader(s: string) -&gt; <a href="#StringReader">StringReader</a></pre>
 <p>Reads from s.</p>
 <h3 id="section"><a href="#section">fn section</a></h3>
-<pre>pub fn section[R: <a href="#ReaderAt">ReaderAt</a>](r: own R, offset: u64, n: u64) -&gt; <a href="#SectionReader">SectionReader</a>[R]</pre>
+<pre>pub fn section[R: <a href="#ReaderAt">ReaderAt</a>](r: R, offset: u64, n: u64) -&gt; <a href="#SectionReader">SectionReader</a>[R]</pre>
 <p>The n bytes of r from offset on, as a source. It owns r;
 into_source gives it back.</p>
 <h3 id="copy_n"><a href="#copy_n">fn copy_n</a></h3>
@@ -154,28 +154,28 @@ into_source gives it back.</p>
 copied: fewer than n only when src ended first. Nothing past the
 n bytes is read from src.</p>
 <h3 id="limit"><a href="#limit">fn limit</a></h3>
-<pre>pub fn limit[R: <a href="#Reader">Reader</a>](r: own R, n: u64) -&gt; <a href="#LimitReader">LimitReader</a>[R]</pre>
+<pre>pub fn limit[R: <a href="#Reader">Reader</a>](r: R, n: u64) -&gt; <a href="#LimitReader">LimitReader</a>[R]</pre>
 <p>Reads at most n bytes from r, then reports the end. It owns r;
 into_source gives it back.</p>
 <h3 id="tee"><a href="#tee">fn tee</a></h3>
-<pre>pub fn tee[R: <a href="#Reader">Reader</a>, W: <a href="#Writer">Writer</a>](r: own R, w: own W) -&gt; <a href="#TeeReader">TeeReader</a>[R, W]</pre>
+<pre>pub fn tee[R: <a href="#Reader">Reader</a>, W: <a href="#Writer">Writer</a>](r: R, w: W) -&gt; <a href="#TeeReader">TeeReader</a>[R, W]</pre>
 <p>Reads from r, writing what is read to w. It owns both; into_parts
 gives them back.</p>
 <h3 id="multi_reader"><a href="#multi_reader">fn multi_reader</a></h3>
-<pre>pub fn multi_reader[R: <a href="#Reader">Reader</a>](rs: own <a href="prelude.html#List">List</a>[R]) -&gt; <a href="#MultiReader">MultiReader</a>[R]</pre>
+<pre>pub fn multi_reader[R: <a href="#Reader">Reader</a>](rs: <a href="prelude.html#List">List</a>[R]) -&gt; <a href="#MultiReader">MultiReader</a>[R]</pre>
 <p>Reads rs one after another.</p>
 <h3 id="discard_writer"><a href="#discard_writer">fn discard_writer</a></h3>
 <pre>pub fn discard_writer() -&gt; <a href="#Discard">Discard</a></pre>
 <p>A Writer that throws away what it is given.</p>
 <h3 id="buffered"><a href="#buffered">fn buffered</a></h3>
-<pre>pub fn buffered[R: <a href="#Reader">Reader</a>](r: own R) -&gt; <a href="#BufReader">BufReader</a>[R]</pre>
+<pre>pub fn buffered[R: <a href="#Reader">Reader</a>](r: R) -&gt; <a href="#BufReader">BufReader</a>[R]</pre>
 <p>Wraps a Reader for buffered and line-wise reading.</p>
 <h3 id="write_source"><a href="#write_source">fn write_source</a></h3>
 <pre>pub fn write_source[R: <a href="#Reader">Reader</a> + <a href="#Writer">Writer</a>](b: mut <a href="#BufReader">BufReader</a>[R], data: string) -&gt; ()!</pre>
 <p>Writes data to the reader behind the buffer, for one that is a
 Writer as well: the answer on a connection that is read by line.</p>
 <h3 id="buffered_writer"><a href="#buffered_writer">fn buffered_writer</a></h3>
-<pre>pub fn buffered_writer[W: <a href="#Writer">Writer</a>](w: own W) -&gt; <a href="#BufWriter">BufWriter</a>[W]</pre>
+<pre>pub fn buffered_writer[W: <a href="#Writer">Writer</a>](w: W) -&gt; <a href="#BufWriter">BufWriter</a>[W]</pre>
 <p>Wraps a Writer, which it owns from then on, behind a buffer of
 65536 bytes.</p>
 <h2>Types</h2>
@@ -330,7 +330,7 @@ error, Other(22).</p>
 </div>
 <h4 id="SectionReader.into_source"><a href="#SectionReader.into_source">fn (SectionReader) into_source</a></h4>
 <div class="method">
-<pre>pub fn (s: own <a href="#SectionReader">SectionReader</a>[R]) into_source() -&gt; R</pre>
+<pre>pub fn (s: <a href="#SectionReader">SectionReader</a>[R]) into_source() -&gt; R</pre>
 <p>Gives the source behind the window back.</p>
 </div>
 <h3 id="LimitReader"><a href="#LimitReader">struct LimitReader</a></h3>
@@ -353,7 +353,7 @@ reached or the source ends.</p>
 </div>
 <h4 id="LimitReader.into_source"><a href="#LimitReader.into_source">fn (LimitReader) into_source</a></h4>
 <div class="method">
-<pre>pub fn (l: own <a href="#LimitReader">LimitReader</a>[R]) into_source() -&gt; R</pre>
+<pre>pub fn (l: <a href="#LimitReader">LimitReader</a>[R]) into_source() -&gt; R</pre>
 <p>Gives the source back, at the position reading left it.</p>
 </div>
 <h3 id="TeeReader"><a href="#TeeReader">struct TeeReader</a></h3>
@@ -375,7 +375,7 @@ they are returned; a write that fails is the read&#39;s error.</p>
 </div>
 <h4 id="TeeReader.into_parts"><a href="#TeeReader.into_parts">fn (TeeReader) into_parts</a></h4>
 <div class="method">
-<pre>pub fn (t: own <a href="#TeeReader">TeeReader</a>[R, W]) into_parts() -&gt; (R, W)</pre>
+<pre>pub fn (t: <a href="#TeeReader">TeeReader</a>[R, W]) into_parts() -&gt; (R, W)</pre>
 <p>Gives the source and the Writer back.</p>
 </div>
 <h3 id="MultiReader"><a href="#MultiReader">struct MultiReader</a></h3>
@@ -439,7 +439,7 @@ them, so a caller that goes on with the source takes them first.</p>
 </div>
 <h4 id="BufReader.into_source"><a href="#BufReader.into_source">fn (BufReader) into_source</a></h4>
 <div class="method">
-<pre>pub fn (b: own <a href="#BufReader">BufReader</a>[R]) into_source() -&gt; R</pre>
+<pre>pub fn (b: <a href="#BufReader">BufReader</a>[R]) into_source() -&gt; R</pre>
 <p>Gives the reader behind the buffer back. What the buffer holds
 unread is lost.</p>
 </div>

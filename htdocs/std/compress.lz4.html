@@ -71,9 +71,9 @@ the largest block size, and about 600 KiB at the smallest.</p>
 <li><a href="#compress_with"><code>pub fn compress_with(data: string, o: Options) -&gt; string</code></a></li>
 <li><a href="#decompress"><code>pub fn decompress(data: string) -&gt; string!</code></a></li>
 <li><a href="#decompress_max"><code>pub fn decompress_max(data: string, max: int) -&gt; string!</code></a></li>
-<li><a href="#reader"><code>pub fn reader[R: io.Reader](r: own R) -&gt; Reader[R]</code></a></li>
-<li><a href="#writer"><code>pub fn writer[W: io.Writer](w: own W) -&gt; Writer[W]</code></a></li>
-<li><a href="#writer_with"><code>pub fn writer_with[W: io.Writer](w: own W, o: Options) -&gt; Writer[W]</code></a></li>
+<li><a href="#reader"><code>pub fn reader[R: io.Reader](r: R) -&gt; Reader[R]</code></a></li>
+<li><a href="#writer"><code>pub fn writer[W: io.Writer](w: W) -&gt; Writer[W]</code></a></li>
+<li><a href="#writer_with"><code>pub fn writer_with[W: io.Writer](w: W, o: Options) -&gt; Writer[W]</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -135,13 +135,13 @@ limited to default_max_output bytes.</p>
 <p>decompress with a limit of max bytes of output in all. The frames
 are decoded into one buffer, which becomes the string returned.</p>
 <h3 id="reader"><a href="#reader">fn reader</a></h3>
-<pre>pub fn reader[R: <a href="io.html#Reader">io.Reader</a>](r: own R) -&gt; <a href="#Reader">Reader</a>[R]</pre>
+<pre>pub fn reader[R: <a href="io.html#Reader">io.Reader</a>](r: R) -&gt; <a href="#Reader">Reader</a>[R]</pre>
 <p>Reads LZ4 frames from r.</p>
 <h3 id="writer"><a href="#writer">fn writer</a></h3>
-<pre>pub fn writer[W: <a href="io.html#Writer">io.Writer</a>](w: own W) -&gt; <a href="#Writer">Writer</a>[W]</pre>
+<pre>pub fn writer[W: <a href="io.html#Writer">io.Writer</a>](w: W) -&gt; <a href="#Writer">Writer</a>[W]</pre>
 <p>Writes an LZ4 frame to w, as the lz4 command does by default.</p>
 <h3 id="writer_with"><a href="#writer_with">fn writer_with</a></h3>
-<pre>pub fn writer_with[W: <a href="io.html#Writer">io.Writer</a>](w: own W, o: <a href="#Options">Options</a>) -&gt; <a href="#Writer">Writer</a>[W]</pre>
+<pre>pub fn writer_with[W: <a href="io.html#Writer">io.Writer</a>](w: W, o: <a href="#Options">Options</a>) -&gt; <a href="#Writer">Writer</a>[W]</pre>
 <p>writer with the block size, the dependence of blocks and the
 checksums chosen.</p>
 <h2>Types</h2>

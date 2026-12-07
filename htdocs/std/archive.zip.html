@@ -80,9 +80,9 @@ size to its compressed size.</p>
 <li><a href="#stored"><code>pub let stored: int = 0</code></a></li>
 <li><a href="#deflated"><code>pub let deflated: int = 8</code></a></li>
 <li><a href="#read"><code>pub fn read(data: string) -&gt; Archive!</code></a></li>
-<li><a href="#read_from"><code>pub fn read_from[R: io.ReaderAt](r: own R, n: u64) -&gt; Archive!</code></a></li>
+<li><a href="#read_from"><code>pub fn read_from[R: io.ReaderAt](r: R, n: u64) -&gt; Archive!</code></a></li>
 <li><a href="#member"><code>pub fn member(name: string) -&gt; Member</code></a></li>
-<li><a href="#writer"><code>pub fn writer[W: io.Writer](w: own W) -&gt; Writer[W]</code></a></li>
+<li><a href="#writer"><code>pub fn writer[W: io.Writer](w: W) -&gt; Writer[W]</code></a></li>
 <li><a href="#options"><code>pub fn options() -&gt; Options</code></a></li>
 <li><a href="#open"><code>pub fn open(path: string) -&gt; Archive!</code></a></li>
 <li><a href="#extract"><code>pub fn extract(a: Archive, dest: string, o: Options) -&gt; Report!</code></a></li>
@@ -136,7 +136,7 @@ size to its compressed size.</p>
 directory and every member&#39;s local header, and decompresses
 nothing yet.</p>
 <h3 id="read_from"><a href="#read_from">fn read_from</a></h3>
-<pre>pub fn read_from[R: <a href="io.html#ReaderAt">io.ReaderAt</a>](r: own R, n: u64) -&gt; <a href="#Archive">Archive</a>!</pre>
+<pre>pub fn read_from[R: <a href="io.html#ReaderAt">io.ReaderAt</a>](r: R, n: u64) -&gt; <a href="#Archive">Archive</a>!</pre>
 <p>Reads the archive in the first n bytes of src, which it keeps to
 read the members from: a file, a string, a section of either. The
 directory is read and checked now, with every member&#39;s local
@@ -145,7 +145,7 @@ header; nothing is decompressed yet.</p>
 <pre>pub fn member(name: string) -&gt; <a href="#Member">Member</a></pre>
 <p>A member called name: deflated at level 6, mode 0644, no time.</p>
 <h3 id="writer"><a href="#writer">fn writer</a></h3>
-<pre>pub fn writer[W: <a href="io.html#Writer">io.Writer</a>](w: own W) -&gt; <a href="#Writer">Writer</a>[W]</pre>
+<pre>pub fn writer[W: <a href="io.html#Writer">io.Writer</a>](w: W) -&gt; <a href="#Writer">Writer</a>[W]</pre>
 <p>Writes a zip archive to w.</p>
 <h3 id="options"><a href="#options">fn options</a></h3>
 <pre>pub fn options() -&gt; <a href="#Options">Options</a></pre>

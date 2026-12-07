@@ -116,8 +116,8 @@ overview says what a field may be.</p>
 <ul class="index">
 <li><a href="#empty"><code>pub fn empty() -&gt; Frame</code></a></li>
 <li><a href="#concat"><code>pub fn concat(frames: []Frame) -&gt; Frame!</code></a></li>
-<li><a href="#read_csv"><code>pub fn read_csv[R: io.Reader](src: own R, schema: []Field, delimiter: u8 = &#39;,&#39;) -&gt; Frame!</code></a></li>
-<li><a href="#read_csv_infer"><code>pub fn read_csv_infer[R: io.Reader](src: own R, rows: int = 1000, delimiter: u8 = &#39;,&#39;) -&gt; Frame!</code></a></li>
+<li><a href="#read_csv"><code>pub fn read_csv[R: io.Reader](src: R, schema: []Field, delimiter: u8 = &#39;,&#39;) -&gt; Frame!</code></a></li>
+<li><a href="#read_csv_infer"><code>pub fn read_csv_infer[R: io.Reader](src: R, rows: int = 1000, delimiter: u8 = &#39;,&#39;) -&gt; Frame!</code></a></li>
 <li><a href="#col"><code>pub fn col(name: string) -&gt; Expr</code></a></li>
 <li><a href="#lit_i64"><code>pub fn lit_i64(x: i64) -&gt; Expr</code></a></li>
 <li><a href="#lit_f64"><code>pub fn lit_f64(x: float) -&gt; Expr</code></a></li>
@@ -125,8 +125,8 @@ overview says what a field may be.</p>
 <li><a href="#lit_bool"><code>pub fn lit_bool(x: bool) -&gt; Expr</code></a></li>
 <li><a href="#lit_dec"><code>pub fn lit_dec(text: string) -&gt; Result[Expr, decimal.Error]</code></a></li>
 <li><a href="#when"><code>pub fn when(mask: Expr) -&gt; When</code></a></li>
-<li><a href="#read_parquet"><code>pub fn read_parquet[R: io.ReaderAt](src: own R, size: u64) -&gt; Frame!</code></a></li>
-<li><a href="#read_parquet_columns"><code>pub fn read_parquet_columns[R: io.ReaderAt](src: own R, size: u64, columns: []string) -&gt; Frame!</code></a></li>
+<li><a href="#read_parquet"><code>pub fn read_parquet[R: io.ReaderAt](src: R, size: u64) -&gt; Frame!</code></a></li>
+<li><a href="#read_parquet_columns"><code>pub fn read_parquet_columns[R: io.ReaderAt](src: R, size: u64, columns: []string) -&gt; Frame!</code></a></li>
 <li><a href="#from_rows"><code>pub fn from_rows[T: fields[int | i64 | i32 | i16 | i8 | float | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[float] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]](rows: []T) -&gt; Frame!</code></a></li>
 <li><a href="#schema"><code>pub fn schema[T: fields[int | i64 | i32 | i16 | i8 | float | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[float] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -&gt; List[Field]</code></a></li>
 <li><a href="#Type"><code>pub enum Type { ... }</code></a>
@@ -253,7 +253,7 @@ overview says what a field may be.</p>
 <p>The rows of frames one after another. Every frame has the same
 column names and types, in the same order.</p>
 <h3 id="read_csv"><a href="#read_csv">fn read_csv</a></h3>
-<pre>pub fn read_csv[R: <a href="io.html#Reader">io.Reader</a>](src: own R, schema: []<a href="#Field">Field</a>, delimiter: u8 = &#39;,&#39;) -&gt; <a href="#Frame">Frame</a>!</pre>
+<pre>pub fn read_csv[R: <a href="io.html#Reader">io.Reader</a>](src: R, schema: []<a href="#Field">Field</a>, delimiter: u8 = &#39;,&#39;) -&gt; <a href="#Frame">Frame</a>!</pre>
 <p>The frame of the CSV that src reads, its first record the header:
 a column for each field of schema, by name, of that field&#39;s type;
 columns the schema does not name are left out. An empty field is a
@@ -262,7 +262,7 @@ of its values; one of another scale refuses a value with more
 digits. A Time is what time.parse reads. A field that does not fit
 is Unreadable, with its line and column.</p>
 <h3 id="read_csv_infer"><a href="#read_csv_infer">fn read_csv_infer</a></h3>
-<pre>pub fn read_csv_infer[R: <a href="io.html#Reader">io.Reader</a>](src: own R, rows: int = 1000, delimiter: u8 = &#39;,&#39;) -&gt; <a href="#Frame">Frame</a>!</pre>
+<pre>pub fn read_csv_infer[R: <a href="io.html#Reader">io.Reader</a>](src: R, rows: int = 1000, delimiter: u8 = &#39;,&#39;) -&gt; <a href="#Frame">Frame</a>!</pre>
 <p>The frame of the CSV that src reads, with the types guessed from
 the first rows: an integer is I64; a number with a point and no
 exponent a Dec, of the largest scale seen, and never an F64, since
@@ -293,7 +293,7 @@ decimal[38,2].</p>
 <pre>pub fn when(mask: <a href="#Expr">Expr</a>) -&gt; <a href="#When">When</a></pre>
 <p>a where mask is true and b where it is false or null.</p>
 <h3 id="read_parquet"><a href="#read_parquet">fn read_parquet</a></h3>
-<pre>pub fn read_parquet[R: <a href="io.html#ReaderAt">io.ReaderAt</a>](src: own R, size: u64) -&gt; <a href="#Frame">Frame</a>!</pre>
+<pre>pub fn read_parquet[R: <a href="io.html#ReaderAt">io.ReaderAt</a>](src: R, size: u64) -&gt; <a href="#Frame">Frame</a>!</pre>
 <p>The frame of every column of the Parquet file of size bytes that
 src reads. A column of a Parquet type maps to: BOOLEAN to Bool, the
 integers to I64, FLOAT and DOUBLE to F64, strings and bytes to Str,
@@ -302,7 +302,7 @@ TIMESTAMP and INT96 to Time, a timestamp not adjusted to UTC read
 as if it were. A nested column is Unreadable, naming it; pick the
 others with read_parquet_columns.</p>
 <h3 id="read_parquet_columns"><a href="#read_parquet_columns">fn read_parquet_columns</a></h3>
-<pre>pub fn read_parquet_columns[R: <a href="io.html#ReaderAt">io.ReaderAt</a>](src: own R, size: u64, columns: []string) -&gt; <a href="#Frame">Frame</a>!</pre>
+<pre>pub fn read_parquet_columns[R: <a href="io.html#ReaderAt">io.ReaderAt</a>](src: R, size: u64, columns: []string) -&gt; <a href="#Frame">Frame</a>!</pre>
 <p>The frame of the columns named, in that order, of a Parquet file:
 only their chunks are read.</p>
 <h3 id="from_rows"><a href="#from_rows">fn from_rows</a></h3>

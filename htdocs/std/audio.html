@@ -90,8 +90,8 @@ ALSA backend (alsa_linux.dx).</p>
 <ul class="index">
 <li><a href="#config"><code>pub fn config(rate: u32, channels: u32) -&gt; Config</code></a></li>
 <li><a href="#render_offline"><code>pub fn render_offline[R: Render](r: mut R, cfg: Config, frames: int) -&gt; List[f32]!</code></a></li>
-<li><a href="#output"><code>pub fn output[R: Render + shareable](cfg: Config, r: own R) -&gt; Stream[R]!</code></a></li>
-<li><a href="#input"><code>pub fn input[R: Capture + shareable](cfg: Config, r: own R) -&gt; Stream[R]!</code></a></li>
+<li><a href="#output"><code>pub fn output[R: Render + shareable](cfg: Config, r: R) -&gt; Stream[R]!</code></a></li>
+<li><a href="#input"><code>pub fn input[R: Capture + shareable](cfg: Config, r: R) -&gt; Stream[R]!</code></a></li>
 <li><a href="#param"><code>pub fn param(v: f32) -&gt; Param</code></a></li>
 <li><a href="#ring"><code>pub fn ring[T: trivial](capacity: int) -&gt; (Producer[T], Consumer[T])</code></a></li>
 <li><a href="#backend"><code>pub fn backend() -&gt; string</code></a></li>
@@ -105,7 +105,7 @@ ALSA backend (alsa_linux.dx).</p>
 <li><a href="#Capture"><code>pub interface Capture { ... }</code></a></li>
 <li><a href="#Stream"><code>pub struct Stream[R] { ... }</code></a>
 <ul>
-<li><a href="#Stream.stop"><code>pub fn (s: own Stream[R]) stop() -&gt; R</code></a></li>
+<li><a href="#Stream.stop"><code>pub fn (s: Stream[R]) stop() -&gt; R</code></a></li>
 <li><a href="#Stream.realtime"><code>pub fn (s: Stream[R]) realtime() -&gt; bool</code></a></li>
 <li><a href="#Stream.blocks"><code>pub fn (s: Stream[R]) blocks() -&gt; u64</code></a></li>
 </ul>
@@ -118,7 +118,7 @@ ALSA backend (alsa_linux.dx).</p>
 </li>
 <li><a href="#Producer"><code>pub struct Producer[T: trivial] { ... }</code></a>
 <ul>
-<li><a href="#Producer.push"><code>pub fn (p: Producer[T]) push(v: own T) -&gt; bool</code></a></li>
+<li><a href="#Producer.push"><code>pub fn (p: Producer[T]) push(v: T) -&gt; bool</code></a></li>
 </ul>
 </li>
 <li><a href="#Consumer"><code>pub struct Consumer[T: trivial] { ... }</code></a>
@@ -138,11 +138,11 @@ default device.</p>
 a block of cfg.frames at a time, as a device would, and returns the
 samples, interleaved. The last block is cut to what was asked.</p>
 <h3 id="output"><a href="#output">fn output</a></h3>
-<pre>pub fn output[R: <a href="#Render">Render</a> + shareable](cfg: <a href="#Config">Config</a>, r: own R) -&gt; <a href="#Stream">Stream</a>[R]!</pre>
+<pre>pub fn output[R: <a href="#Render">Render</a> + shareable](cfg: <a href="#Config">Config</a>, r: R) -&gt; <a href="#Stream">Stream</a>[R]!</pre>
 <p>Opens an output stream of cfg on its device and starts it: r&#39;s
 render fills every block from now until stop.</p>
 <h3 id="input"><a href="#input">fn input</a></h3>
-<pre>pub fn input[R: <a href="#Capture">Capture</a> + shareable](cfg: <a href="#Config">Config</a>, r: own R) -&gt; <a href="#Stream">Stream</a>[R]!</pre>
+<pre>pub fn input[R: <a href="#Capture">Capture</a> + shareable](cfg: <a href="#Config">Config</a>, r: R) -&gt; <a href="#Stream">Stream</a>[R]!</pre>
 <p>Opens an input stream of cfg on its device and starts it: r&#39;s
 capture takes every block from now until stop.</p>
 <h3 id="param"><a href="#param">fn param</a></h3>
@@ -214,7 +214,7 @@ interleaved, every one of which it writes; it is @realtime.</p>
 stops it, and stop hands its state back.</p>
 <h4 id="Stream.stop"><a href="#Stream.stop">fn (Stream) stop</a></h4>
 <div class="method">
-<pre>pub fn (s: own <a href="#Stream">Stream</a>[R]) stop() -&gt; R</pre>
+<pre>pub fn (s: <a href="#Stream">Stream</a>[R]) stop() -&gt; R</pre>
 <p>Stops the stream, waiting for the audio thread to leave the state,
 and hands the state back.</p>
 </div>
@@ -258,7 +258,7 @@ there is one.</p>
 <h4 id="Producer.push"><a href="#Producer.push">fn (Producer) push</a></h4>
 <div class="method">
 <pre>@realtime
-pub fn (p: <a href="#Producer">Producer</a>[T]) push(v: own T) -&gt; bool</pre>
+pub fn (p: <a href="#Producer">Producer</a>[T]) push(v: T) -&gt; bool</pre>
 <p>Pushes v; false, and v not pushed, when the ring is full.</p>
 </div>
 <h3 id="Consumer"><a href="#Consumer">struct Consumer</a></h3>

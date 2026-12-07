@@ -65,7 +65,7 @@ it is given.</p>
 <li><a href="#settle"><code>pub fn settle(target: string, want_dir: bool) -&gt; Result[(), string]</code></a></li>
 <li><a href="#settle_replace"><code>pub fn settle_replace(target: string) -&gt; Result[(), string]</code></a></li>
 <li><a href="#begin_file"><code>pub fn begin_file(target: string, atomic: bool) -&gt; Result[(os.File, string), io.Error]</code></a></li>
-<li><a href="#finish_file"><code>pub fn finish_file(f: own os.File, written: string, target: string, atomic: bool) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#finish_file"><code>pub fn finish_file(f: os.File, written: string, target: string, atomic: bool) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#give"><code>pub fn give(path: string, uid: int, gid: int) -&gt; Result[(), string]</code></a></li>
 <li><a href="#Format"><code>pub enum Format { ... }</code></a>
 <ul>
@@ -118,7 +118,7 @@ is set, a new temporary file beside target that finish_file renames
 over it. Mode, owner and time are set on the path returned, before
 finish_file.</p>
 <h3 id="finish_file"><a href="#finish_file">fn finish_file</a></h3>
-<pre>pub fn finish_file(f: own <a href="os.html#File">os.File</a>, written: string, target: string, atomic: bool) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<pre>pub fn finish_file(f: <a href="os.html#File">os.File</a>, written: string, target: string, atomic: bool) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
 <p>Ends a member&#39;s file. Written in place, it is closed. Written
 beside its target (atomic), it is synced, closed and renamed over
 the target, which until then is what it was and from then on is

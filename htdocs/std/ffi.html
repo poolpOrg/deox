@@ -88,7 +88,7 @@ fn on_click(w: *ffi.c_void, data: *ffi.c_void) {
 <li><a href="#c_suseconds_t"><code>pub type c_suseconds_t = i64</code></a></li>
 <li><a href="#Handle"><code>pub struct Handle[T] { ... }</code></a>
 <ul>
-<li><a href="#Handle.new"><code>pub fn Handle[T].new(v: own ref mut T) -&gt; Handle[T]</code></a></li>
+<li><a href="#Handle.new"><code>pub fn Handle[T].new(v: ref mut T) -&gt; Handle[T]</code></a></li>
 <li><a href="#Handle.ptr"><code>pub fn (h: Handle[T]) ptr() -&gt; *c_void</code></a></li>
 <li><a href="#Handle.get"><code>pub fn Handle[T].get(p: *c_void) -&gt; ref mut T</code></a></li>
 <li><a href="#Handle.from_ptr"><code>pub fn Handle[T].from_ptr(p: *c_void) -&gt; Handle[T]</code></a></li>
@@ -226,7 +226,7 @@ handle is a number: nothing is released when one goes out of scope,
 since C may still hold it.</p>
 <h4 id="Handle.new"><a href="#Handle.new">fn Handle.new</a></h4>
 <div class="method">
-<pre>pub fn <a href="#Handle">Handle</a>[T].new(v: own ref mut T) -&gt; <a href="#Handle">Handle</a>[T]</pre>
+<pre>pub fn <a href="#Handle">Handle</a>[T].new(v: ref mut T) -&gt; <a href="#Handle">Handle</a>[T]</pre>
 <p>Keeps v for C and returns the handle that names it.</p>
 </div>
 <h4 id="Handle.ptr"><a href="#Handle.ptr">fn (Handle) ptr</a></h4>

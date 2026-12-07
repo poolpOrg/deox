@@ -58,8 +58,8 @@ differ are marked where the C functions are declared.</p>
 <li><a href="#server_config"><code>pub fn server_config(cert_file: string, key_file: string) -&gt; Config</code></a></li>
 <li><a href="#client_context"><code>pub fn client_context(config: Config) -&gt; Context!</code></a></li>
 <li><a href="#server_context"><code>pub fn server_context(config: Config) -&gt; Context!</code></a></li>
-<li><a href="#client"><code>pub fn client(conn: own net.Conn, config: Config, server_name: string) -&gt; Conn!</code></a></li>
-<li><a href="#server"><code>pub fn server(conn: own net.Conn, config: Config) -&gt; Conn!</code></a></li>
+<li><a href="#client"><code>pub fn client(conn: net.Conn, config: Config, server_name: string) -&gt; Conn!</code></a></li>
+<li><a href="#server"><code>pub fn server(conn: net.Conn, config: Config) -&gt; Conn!</code></a></li>
 <li><a href="#dial"><code>pub fn dial(addr: string, config: Config) -&gt; Conn!</code></a></li>
 <li><a href="#dial_until"><code>pub fn dial_until(addr: string, config: Config, stop: chan ()) -&gt; Conn!</code></a></li>
 <li><a href="#dial_ctx"><code>pub fn dial_ctx(addr: string, config: Config, ctx: context.Context) -&gt; Conn!</code></a></li>
@@ -75,10 +75,10 @@ differ are marked where the C functions are declared.</p>
 <li><a href="#Config"><code>pub struct Config { ... }</code></a></li>
 <li><a href="#Context"><code>pub struct Context { ... }</code></a>
 <ul>
-<li><a href="#Context.client"><code>pub fn (ctx: Context) client(conn: own net.Conn, server_name: string) -&gt; Conn!</code></a></li>
-<li><a href="#Context.server"><code>pub fn (ctx: Context) server(conn: own net.Conn) -&gt; Conn!</code></a></li>
-<li><a href="#Context.accepted"><code>pub fn (ctx: Context) accepted(conn: own net.Conn) -&gt; Conn!</code></a></li>
-<li><a href="#Context.listener"><code>pub fn (ctx: Context) listener(l: own net.Listener) -&gt; Listener</code></a></li>
+<li><a href="#Context.client"><code>pub fn (ctx: Context) client(conn: net.Conn, server_name: string) -&gt; Conn!</code></a></li>
+<li><a href="#Context.server"><code>pub fn (ctx: Context) server(conn: net.Conn) -&gt; Conn!</code></a></li>
+<li><a href="#Context.accepted"><code>pub fn (ctx: Context) accepted(conn: net.Conn) -&gt; Conn!</code></a></li>
+<li><a href="#Context.listener"><code>pub fn (ctx: Context) listener(l: net.Listener) -&gt; Listener</code></a></li>
 </ul>
 </li>
 <li><a href="#Conn"><code>pub struct Conn { ... }</code></a>
@@ -92,7 +92,7 @@ differ are marked where the C functions are declared.</p>
 <li><a href="#Conn.set_stop"><code>pub fn (c: mut Conn) set_stop(stop: chan ())</code></a></li>
 <li><a href="#Conn.key_update"><code>pub fn (c: mut Conn) key_update() -&gt; ()!</code></a></li>
 <li><a href="#Conn.close_write"><code>pub fn (c: mut Conn) close_write()</code></a></li>
-<li><a href="#Conn.close"><code>pub fn (c: own Conn) close()</code></a></li>
+<li><a href="#Conn.close"><code>pub fn (c: Conn) close()</code></a></li>
 <li><a href="#Conn.version"><code>pub fn (c: Conn) version() -&gt; string</code></a></li>
 <li><a href="#Conn.cipher"><code>pub fn (c: Conn) cipher() -&gt; string</code></a></li>
 <li><a href="#Conn.group"><code>pub fn (c: Conn) group() -&gt; string</code></a></li>
@@ -126,11 +126,11 @@ files.</p>
 <p>A Config made ready for a server: it must name a certificate and
 its key.</p>
 <h3 id="client"><a href="#client">fn client</a></h3>
-<pre>pub fn client(conn: own <a href="net.html#Conn">net.Conn</a>, config: <a href="#Config">Config</a>, server_name: string) -&gt; <a href="#Conn">Conn</a>!</pre>
+<pre>pub fn client(conn: <a href="net.html#Conn">net.Conn</a>, config: <a href="#Config">Config</a>, server_name: string) -&gt; <a href="#Conn">Conn</a>!</pre>
 <p>A client&#39;s session over conn: client_context(config), then its
 client(). For many connections make the context once.</p>
 <h3 id="server"><a href="#server">fn server</a></h3>
-<pre>pub fn server(conn: own <a href="net.html#Conn">net.Conn</a>, config: <a href="#Config">Config</a>) -&gt; <a href="#Conn">Conn</a>!</pre>
+<pre>pub fn server(conn: <a href="net.html#Conn">net.Conn</a>, config: <a href="#Config">Config</a>) -&gt; <a href="#Conn">Conn</a>!</pre>
 <p>A server&#39;s session over an accepted conn: server_context(config),
 then its server(). For many connections make the context once, or
 listen().</p>
@@ -257,7 +257,7 @@ once, for any number of connections. A Context copies and crosses
 tasks; every copy is the same context.</p>
 <h4 id="Context.client"><a href="#Context.client">fn (Context) client</a></h4>
 <div class="method">
-<pre>pub fn (ctx: <a href="#Context">Context</a>) client(conn: own <a href="net.html#Conn">net.Conn</a>, server_name: string) -&gt; <a href="#Conn">Conn</a>!</pre>
+<pre>pub fn (ctx: <a href="#Context">Context</a>) client(conn: <a href="net.html#Conn">net.Conn</a>, server_name: string) -&gt; <a href="#Conn">Conn</a>!</pre>
 <p>A client&#39;s session over conn, the handshake done: the server&#39;s
 chain is verified against the context&#39;s roots and server_name
 against its certificate, and server_name is sent so the server can
@@ -267,12 +267,12 @@ channel, if it has one, ends the handshake.</p>
 </div>
 <h4 id="Context.server"><a href="#Context.server">fn (Context) server</a></h4>
 <div class="method">
-<pre>pub fn (ctx: <a href="#Context">Context</a>) server(conn: own <a href="net.html#Conn">net.Conn</a>) -&gt; <a href="#Conn">Conn</a>!</pre>
+<pre>pub fn (ctx: <a href="#Context">Context</a>) server(conn: <a href="net.html#Conn">net.Conn</a>) -&gt; <a href="#Conn">Conn</a>!</pre>
 <p>A server&#39;s session over an accepted conn, the handshake done.</p>
 </div>
 <h4 id="Context.accepted"><a href="#Context.accepted">fn (Context) accepted</a></h4>
 <div class="method">
-<pre>pub fn (ctx: <a href="#Context">Context</a>) accepted(conn: own <a href="net.html#Conn">net.Conn</a>) -&gt; <a href="#Conn">Conn</a>!</pre>
+<pre>pub fn (ctx: <a href="#Context">Context</a>) accepted(conn: <a href="net.html#Conn">net.Conn</a>) -&gt; <a href="#Conn">Conn</a>!</pre>
 <p>A server&#39;s session over an accepted conn, the handshake left for
 handshake() or the first read or write: for a loop that accepts and
 hands the connection to a task, which a slow client must not hold
@@ -280,7 +280,7 @@ up.</p>
 </div>
 <h4 id="Context.listener"><a href="#Context.listener">fn (Context) listener</a></h4>
 <div class="method">
-<pre>pub fn (ctx: <a href="#Context">Context</a>) listener(l: own <a href="net.html#Listener">net.Listener</a>) -&gt; <a href="#Listener">Listener</a></pre>
+<pre>pub fn (ctx: <a href="#Context">Context</a>) listener(l: <a href="net.html#Listener">net.Listener</a>) -&gt; <a href="#Listener">Listener</a></pre>
 <p>A net.Listener as a TLS one.</p>
 </div>
 <h3 id="Conn"><a href="#Conn">struct Conn</a></h3>
@@ -358,7 +358,7 @@ close() takes it off the socket.</p>
 </div>
 <h4 id="Conn.close"><a href="#Conn.close">fn (Conn) close</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Conn">Conn</a>) close()</pre>
+<pre>pub fn (c: <a href="#Conn">Conn</a>) close()</pre>
 <p>Ends the session: sends close_notify, so the peer reads a clean
 end, and closes the connection. It does not wait for the peer&#39;s
 answer, nor for a peer that has stopped reading. Like any TCP
