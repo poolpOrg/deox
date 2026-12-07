@@ -178,8 +178,10 @@ func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
 	for {
 		m := c.markState()
 		c.checkBodyOnce(p, fd)
-		learned := c.learn(fd, params, m.errors)
-		if c.learnModes(fd, m.errors) {
+		// The modes first: an error that makes a parameter kept asks
+		// nothing more of the parameter's type (learnModes).
+		learned := c.learnModes(fd, m.errors)
+		if c.learn(fd, params, m.errors) {
 			learned = true
 		}
 		if !learned {

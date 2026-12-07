@@ -314,7 +314,9 @@ func (c *Checker) boundFrom(pat ast.Pattern, op *operand) {
 
 // learnModes makes kept the parameters of fd that the errors from
 // index from on found its body to keep, and reports whether any is
-// new.
+// new. An error it learns from teaches no bound: it is the same error
+// that asks `copyable` of a type parameter whose value is kept, and a
+// parameter that is kept needs none.
 func (c *Checker) learnModes(fd *funcDecl, from int) bool {
 	learned := false
 	for _, e := range c.errors[from:] {
@@ -330,6 +332,7 @@ func (c *Checker) learnModes(fd *funcDecl, from int) bool {
 				c.modes.lits[k.lit][k.index] = true
 				learned = true
 			}
+			e.needs = nil
 			continue
 		}
 		if k == nil || k.fn != fd.obj {
@@ -342,6 +345,10 @@ func (c *Checker) learnModes(fd *funcDecl, from int) bool {
 		prm.Mode = ast.Own
 		c.info.Kept[prm] = Kept{File: e.File, Pos: e.Pos}
 		learned = true
+		// The body keeps the parameter, so the value moves in, and the
+		// error no longer says that its type must be one that is
+		// copied (#608 step 14): a use of it after the move does.
+		e.needs = nil
 	}
 	return learned
 }
