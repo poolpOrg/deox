@@ -1,0 +1,80 @@
+// What deox explain lists beyond copies (#608 step 15): a parameter a
+// body keeps, a bound a body asks, and a function or a value an adapter
+// stands for. What the source writes is not listed: own written on a
+// parameter, a bound written on a type parameter.
+
+struct Conn {
+    id: int
+    name: string
+}
+
+fn (c: own Conn) drop() => println(f"close {c.id}")
+
+struct Pool {
+    held: List[Conn]
+}
+
+// Keeps c: it goes into the pool.
+fn (p: mut Pool) add(c: Conn) => p.held.push(c)
+
+// Keeps its receiver.
+fn (c: Conn) into(p: mut Pool) => p.held.push(c)
+
+// Writes own: nothing to say.
+fn (p: mut Pool) put(c: own Conn) => p.held.push(c)
+
+// Asks T: copyable, for the second element.
+fn twice[T](x: T) -> List[T] {
+    let y = x
+    return [x, y]
+}
+
+struct Tag {
+    name: string
+}
+
+struct Cell[T] {
+    v: T
+}
+
+// Asks T: copyable of its receiver's type.
+fn (c: Cell[T]) pair() -> List[T] => [c.v, c.v]
+
+interface Show {
+    fn show() -> string
+}
+
+// Writes Show and asks copyable.
+fn both[T: Show](x: T) -> List[T] {
+    let y = x
+    return [x, y]
+}
+
+fn (t: Tag) show() -> string => t.name
+
+// Lends c.
+fn reads(c: Conn) -> int => c.id
+
+fn apply(f: fn(own Conn) -> int, c: own Conn) -> int => f(c)
+
+interface Closer {
+    fn close(own) -> int
+}
+
+// Lends its receiver.
+fn (c: Conn) close() -> int => c.id
+
+fn shut(x: own Closer) -> int => x.close()
+
+fn main() {
+    let mut p = Pool{ held: [] }
+    p.add(Conn{ id: 1, name: f"a{1}" })
+    p.put(Conn{ id: 2, name: f"b{2}" })
+    let xs = twice(3)
+    let ys = both(Tag{ name: f"c{3}" })
+    Conn{ id: 6, name: f"f{6}" }.into(&p)
+    let zs = Cell{ v: 7 }.pair()
+    let n = apply(reads, Conn{ id: 4, name: f"d{4}" })
+    let m = shut(Conn{ id: 5, name: f"e{5}" })
+    println(f"{p.held.len()} {xs.len()} {ys.len()} {zs.len()} {n} {m}")
+}

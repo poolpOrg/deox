@@ -18,7 +18,7 @@
 //	deox fmt PATH...                 rewrite the .dx files at PATH (files or directories) in the canonical style; -l lists instead,
 //	                                 -d prints what would change as a diff, and - formats standard input to standard output
 //	deox fix PATH...                 make the fixes the errors of the packages at PATH spell out; DIR/... for every package below DIR
-//	deox explain PATH                list what the checker decided that the source does not write: each copy of a value that keeps its source, and why
+//	deox explain PATH                list what the checker decided that the source does not write: copies, kept parameters, asked bounds, adapters, and why
 //	deox bind HEADER                 print the deox declarations of a C header, read by clang: functions, structs, types, constants
 //	deox expand PATH NAME[TYPE]      print a function that walks the fields of a type as it is for TYPE, unrolled, and check it
 //	deox web PATH                    build the program for wasi/wasm32 into a directory with a page that runs it in a browser: app.wasm, deox_host.js, index.html
