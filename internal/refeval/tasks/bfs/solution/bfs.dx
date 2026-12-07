@@ -4,9 +4,7 @@ pub struct Graph {
 
 pub fn Graph.new() -> Graph => Graph{ edges: [string, List[string]]{} }
 
-fn (g: mut Graph) add(a: string, b: string) {
-    g.edges.upsert(a.copy(), [string][], fn(l) { l.push(b.copy()) })
-}
+fn (g: mut Graph) add(a: string, b: string) => g.edges.upsert(a, [string][], fn(l) { l.push(b) })
 
 pub fn (g: mut Graph) connect(a: string, b: string) {
     g.add(a, b)
@@ -17,25 +15,25 @@ pub fn (g: Graph) path(from: string, to: string) -> Option[List[string]] {
     let mut prev = [string, string]{}
     let mut seen = [string]{}
     let mut queue = Deque[string]()
-    discard seen.insert(from.copy())
-    queue.push_back(from.copy())
+    discard seen.insert(from)
+    queue.push_back(from)
     while let Some(node) = queue.pop_front() {
         if node == to {
             let mut out = [string][]
-            let mut cur = node.copy()
+            let mut cur = node
             loop {
-                out.push(cur.copy())
+                out.push(cur)
                 let p = prev.get(cur) or break
-                cur = p.copy()
+                cur = p
             }
             out.reverse()
             return Some(out)
         }
         if let Some(next) = g.edges.get(node) {
             for n in next {
-                if seen.insert(n.copy()) {
-                    prev.insert(n.copy(), node.copy())
-                    queue.push_back(n.copy())
+                if seen.insert(n) {
+                    prev.insert(n, node)
+                    queue.push_back(n)
                 }
             }
         }

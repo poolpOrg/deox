@@ -55,7 +55,7 @@ if p.x &lt; 1.0 { println(&#34;&lt;left&gt;&#34;) }</code></pre>
 <li><a href="#collect_all"><code>pub fn collect_all[S, T](it: own S) -&gt; List[T] where S: Source, S.Item == T</code></a></li>
 <li><a href="#zeroed"><code>pub fn zeroed[N: int]() -&gt; [N]u8</code></a></li>
 <li><a href="#pick"><code>pub fn pick(a: Grid[int], b: Grid[int], i: int) -&gt; borrow Option[int] from a</code></a></li>
-<li><a href="#fill"><code>pub fn fill(g: mut Grid[int], v: int, done: own chan ())</code></a></li>
+<li><a href="#fill"><code>pub fn fill(g: mut Grid[int], v: int, done: chan ())</code></a></li>
 <li><a href="#apply"><code>pub fn apply[F: fn(Point) -&gt; Point + shareable + copyable](f: own F, p: Point) -&gt; Point</code></a></li>
 <li><a href="#handles"><code>pub fn handles(a: ref Point, b: ref mut Point, c: weak Point, d: weak mut Point) -&gt; (ref Point, bool)</code></a></li>
 <li><a href="#write_to"><code>pub fn write_to[W: io.Writer](w: mut W, s: Shape) -&gt; Result[(), io.Error]</code></a></li>
@@ -122,7 +122,7 @@ if p.x &lt; 1.0 { println(&#34;&lt;left&gt;&#34;) }</code></pre>
 <pre>pub fn pick(a: <a href="#Grid">Grid</a>[int], b: <a href="#Grid">Grid</a>[int], i: int) -&gt; borrow Option[int] from a</pre>
 <p>A cell of a, never of b.</p>
 <h3 id="fill"><a href="#fill">fn fill</a></h3>
-<pre>pub fn fill(g: mut <a href="#Grid">Grid</a>[int], v: int, done: own chan ())</pre>
+<pre>pub fn fill(g: mut <a href="#Grid">Grid</a>[int], v: int, done: chan ())</pre>
 <p>Fills g with v, then signals done.</p>
 <h3 id="apply"><a href="#apply">fn apply</a></h3>
 <pre>pub fn apply[F: fn(<a href="#Point">Point</a>) -&gt; <a href="#Point">Point</a> + shareable + copyable](f: own F, p: <a href="#Point">Point</a>) -&gt; <a href="#Point">Point</a></pre>
