@@ -98,7 +98,7 @@ fn helper() -> int => hidden_limit + cache_hits
 pub fn largest[T: Sized + copyable](xs: []T) -> Option[T] => None
 
 /// Drains a source into a list.
-pub fn collect_all[S, T](it: own S) -> List[T] where S: Source, S.Item == T => []
+pub fn collect_all[S, T](it: S) -> List[T] where S: Source, S.Item == T => []
 
 /// N zero bytes.
 pub fn zeroed[N: int]() -> [N]u8 => [N]u8{}
@@ -110,7 +110,7 @@ pub fn pick(a: Grid[int], b: Grid[int], i: int) -> borrow Option[int] from a => 
 pub fn fill(g: mut Grid[int], v: int, done: chan ()) => done <- ()
 
 /// Applies a function that can cross tasks.
-pub fn apply[F: fn(Point) -> Point + shareable + copyable](f: own F, p: Point) -> Point => f(p)
+pub fn apply[F: fn(Point) -> Point + shareable + copyable](f: F, p: Point) -> Point => f(p)
 
 /// Every kind of handle in one signature.
 pub fn handles(a: ref Point, b: ref mut Point, c: weak Point, d: weak mut Point) -> (ref Point, bool) {
@@ -138,8 +138,8 @@ pub fn (p: mut Point) scale(k: f64) {
     p.y *= k
 }
 
-/// Consumes the point.
-pub fn (p: own Point) into_tuple() -> (f64, f64) => (p.x, p.y)
+/// The point's coordinates, as a tuple.
+pub fn (p: Point) into_tuple() -> (f64, f64) => (p.x, p.y)
 
 fn (p: Point) private_method() -> bool => p.x == p.y
 

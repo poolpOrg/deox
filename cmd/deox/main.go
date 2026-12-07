@@ -104,6 +104,12 @@ func check(name string, src []byte) *checker.Info {
 		info, errs = checker.Check(checker.Config{StdRoot: stdRoot(), Target: tgt, With: withNames}, name, src)
 	}
 	printWarnings(info)
+	if len(errs) == 1 && src == nil && strings.HasPrefix(errs[0].Msg, "no .dx files in ") {
+		// Not an error of the source: there is none.
+		// The words scripts/ci-cross-targets.sh looks for, after a colon.
+		fmt.Fprintf(os.Stderr, "deox check: no .dx files in %s for %s\n", name, tgt)
+		os.Exit(1)
+	}
 	for _, e := range errs {
 		fmt.Fprintln(os.Stderr, e)
 	}
@@ -208,9 +214,17 @@ var profileFlags = []string{"-fno-omit-frame-pointer", "-mno-omit-leaf-frame-poi
 
 // fatal reports err and exits.
 func fatal(err error) {
+	if err.Error() == "no main function" && buildPath != "" {
+		// A package with no main is a library, or its tests.
+		fmt.Fprintf(os.Stderr, "%s has no fn main: a program starts at fn main(); for a package of tests, deox test %s\n", buildPath, buildPath)
+		os.Exit(1)
+	}
 	fmt.Fprintln(os.Stderr, err)
 	os.Exit(1)
 }
+
+// buildPath is the PATH build was given, for fatal's words.
+var buildPath string
 
 // buildMode is the mode a command builds in, "fast" or "release": what
 // its flags say (flag, "" for nothing), else $DEOX_MODE, else the
@@ -244,6 +258,7 @@ func buildMode(cmd, flag string) (string, error) {
 // itself, so that a program that did not change is the same file from
 // one run to the next. Otherwise build writes out and returns it.
 func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFlags) string {
+	buildPath = name
 	if library {
 		libraryRefusal(cov != nil || profile)
 	}
@@ -325,8 +340,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	} else if backend == "llvm" {
 		c, ir, err := cgen.GenerateLLVM(info)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			fatal(err)
 		}
 		units = []cgen.Unit{{Pkg: info.Packages[len(info.Packages)-1], C: c}}
 		ll = ir
@@ -341,8 +355,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 			units, err = cgen.GeneratePackages(info, false)
 		}
 		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			fatal(err)
 		}
 	}
 	if debug && trimPath {
@@ -1391,6 +1404,13 @@ func main() {
 		os.Exit(serveLSP())
 	}
 	if len(os.Args) < 3 {
+		if len(os.Args) == 2 {
+			if line := usageLine(os.Args[1]); line != "" {
+				// A command without its PATH: its own usage, not all.
+				fmt.Fprint(os.Stderr, line)
+				os.Exit(2)
+			}
+		}
 		usage()
 	}
 	cmd := os.Args[1]
@@ -1477,6 +1497,10 @@ func main() {
 		os.Exit(2)
 	}
 	if len(rest) != 1 {
+		if line := usageLine(cmd); line != "" {
+			fmt.Fprint(os.Stderr, line)
+			os.Exit(2)
+		}
 		usage()
 	}
 	name := rest[0]
@@ -1497,7 +1521,7 @@ func main() {
 	var st os.FileInfo
 	st, err = os.Stat(name)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprint(os.Stderr, missingPath(cmd, name, err))
 		os.Exit(1)
 	}
 	var src []byte // nil for a directory
@@ -1520,7 +1544,8 @@ func main() {
 	}
 	if cmd == "test" {
 		if !st.IsDir() {
-			fmt.Fprintln(os.Stderr, "test takes a package directory")
+			dir := filepath.Dir(name)
+			fmt.Fprintf(os.Stderr, "deox test: %s is a file; deox test DIR runs the tests of the package in DIR: deox test %s\n", name, dir)
 			os.Exit(2)
 		}
 		opts := testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), CFlags: strings.Fields(os.Getenv("DEOX_CFLAGS")), Verbose: verbose, Bench: bench,

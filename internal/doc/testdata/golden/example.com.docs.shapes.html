@@ -52,11 +52,11 @@ if p.x &lt; 1.0 { println(&#34;&lt;left&gt;&#34;) }</code></pre>
 <li><a href="#origin"><code>pub fn origin() -&gt; Point</code></a></li>
 <li><a href="#undocumented"><code>pub fn undocumented(a: int, b: int) -&gt; int</code></a></li>
 <li><a href="#largest"><code>pub fn largest[T: Sized + copyable](xs: []T) -&gt; Option[T]</code></a></li>
-<li><a href="#collect_all"><code>pub fn collect_all[S, T](it: own S) -&gt; List[T] where S: Source, S.Item == T</code></a></li>
+<li><a href="#collect_all"><code>pub fn collect_all[S, T](it: S) -&gt; List[T] where S: Source, S.Item == T</code></a></li>
 <li><a href="#zeroed"><code>pub fn zeroed[N: int]() -&gt; [N]u8</code></a></li>
 <li><a href="#pick"><code>pub fn pick(a: Grid[int], b: Grid[int], i: int) -&gt; borrow Option[int] from a</code></a></li>
 <li><a href="#fill"><code>pub fn fill(g: mut Grid[int], v: int, done: chan ())</code></a></li>
-<li><a href="#apply"><code>pub fn apply[F: fn(Point) -&gt; Point + shareable + copyable](f: own F, p: Point) -&gt; Point</code></a></li>
+<li><a href="#apply"><code>pub fn apply[F: fn(Point) -&gt; Point + shareable + copyable](f: F, p: Point) -&gt; Point</code></a></li>
 <li><a href="#handles"><code>pub fn handles(a: ref Point, b: ref mut Point, c: weak Point, d: weak mut Point) -&gt; (ref Point, bool)</code></a></li>
 <li><a href="#write_to"><code>pub fn write_to[W: io.Writer](w: mut W, s: Shape) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#zero"><code>pub fn zero() -&gt; Point</code></a></li>
@@ -66,7 +66,7 @@ if p.x &lt; 1.0 { println(&#34;&lt;left&gt;&#34;) }</code></pre>
 <ul>
 <li><a href="#Point.norm2"><code>pub fn (p: Point) norm2() -&gt; f64</code></a></li>
 <li><a href="#Point.scale"><code>pub fn (p: mut Point) scale(k: f64)</code></a></li>
-<li><a href="#Point.into_tuple"><code>pub fn (p: own Point) into_tuple() -&gt; (f64, f64)</code></a></li>
+<li><a href="#Point.into_tuple"><code>pub fn (p: Point) into_tuple() -&gt; (f64, f64)</code></a></li>
 <li><a href="#Point.is_origin"><code>pub fn (p: Point) is_origin() -&gt; bool</code></a></li>
 </ul>
 </li>
@@ -113,7 +113,7 @@ if p.x &lt; 1.0 { println(&#34;&lt;left&gt;&#34;) }</code></pre>
 <pre>pub fn largest[T: <a href="#Sized">Sized</a> + copyable](xs: []T) -&gt; Option[T]</pre>
 <p>The largest of xs by area, or None when there is none.</p>
 <h3 id="collect_all"><a href="#collect_all">fn collect_all</a></h3>
-<pre>pub fn collect_all[S, T](it: own S) -&gt; List[T] where S: <a href="#Source">Source</a>, S.Item == T</pre>
+<pre>pub fn collect_all[S, T](it: S) -&gt; List[T] where S: <a href="#Source">Source</a>, S.Item == T</pre>
 <p>Drains a source into a list.</p>
 <h3 id="zeroed"><a href="#zeroed">fn zeroed</a></h3>
 <pre>pub fn zeroed[N: int]() -&gt; [N]u8</pre>
@@ -125,7 +125,7 @@ if p.x &lt; 1.0 { println(&#34;&lt;left&gt;&#34;) }</code></pre>
 <pre>pub fn fill(g: mut <a href="#Grid">Grid</a>[int], v: int, done: chan ())</pre>
 <p>Fills g with v, then signals done.</p>
 <h3 id="apply"><a href="#apply">fn apply</a></h3>
-<pre>pub fn apply[F: fn(<a href="#Point">Point</a>) -&gt; <a href="#Point">Point</a> + shareable + copyable](f: own F, p: <a href="#Point">Point</a>) -&gt; <a href="#Point">Point</a></pre>
+<pre>pub fn apply[F: fn(<a href="#Point">Point</a>) -&gt; <a href="#Point">Point</a> + shareable + copyable](f: F, p: <a href="#Point">Point</a>) -&gt; <a href="#Point">Point</a></pre>
 <p>Applies a function that can cross tasks.</p>
 <h3 id="handles"><a href="#handles">fn handles</a></h3>
 <pre>pub fn handles(a: ref <a href="#Point">Point</a>, b: ref mut <a href="#Point">Point</a>, c: weak <a href="#Point">Point</a>, d: weak mut <a href="#Point">Point</a>) -&gt; (ref <a href="#Point">Point</a>, bool)</pre>
@@ -162,8 +162,8 @@ pub fn zero() -&gt; <a href="#Point">Point</a></pre>
 </div>
 <h4 id="Point.into_tuple"><a href="#Point.into_tuple">fn (Point) into_tuple</a></h4>
 <div class="method">
-<pre>pub fn (p: own <a href="#Point">Point</a>) into_tuple() -&gt; (f64, f64)</pre>
-<p>Consumes the point.</p>
+<pre>pub fn (p: <a href="#Point">Point</a>) into_tuple() -&gt; (f64, f64)</pre>
+<p>The point&#39;s coordinates, as a tuple.</p>
 </div>
 <h4 id="Point.is_origin"><a href="#Point.is_origin">fn (Point) is_origin</a></h4>
 <div class="method">

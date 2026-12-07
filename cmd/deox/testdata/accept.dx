@@ -19,7 +19,7 @@ fn hello(req: http.Request) -> http.Response {
     return http.response(200, "hello\n")
 }
 
-fn run(l: own net.Listener, ctx: context.Context, done: chan string) {
+fn run(l: net.Listener, ctx: context.Context, done: chan string) {
     match http.serve_ctx(l, http.fn_handler(hello), ctx.copy()) {
         Ok(_)  => done <- "server stopped"
         Err(e) => done <- f"server failed: {e.message()}"
