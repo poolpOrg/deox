@@ -1439,8 +1439,7 @@ A float literal with no type wanted is a `float`, and std's
 functions take and return `float` (step 5e). `f64` stays where the
 width is the point: a lane of a `Simd`, a field of a `@wire` struct, a
 C signature, a file format's field. The kernels of `fft`, `tensor` and
-`linalg` are reached by `float` data alone for now (#955): an `f64`
-instantiation is correct and takes the scalar path.
+`linalg` are reached by `float` and by `f64` data, with the same bits.
 
 ### 4.2 Literals
 

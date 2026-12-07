@@ -266,12 +266,12 @@ pub fn (a: Tensor[T]) matmul(b: Tensor[T]) -> Tensor[T] {
 }
 ```
 
-Since `float` is a type of its own (#608 step 5), the arm that
-reaches the 64-bit kernels and BLAS is `float`, whose slices the
-kernels view as `[]f64`. A `Tensor[f64]` is correct and takes the scalar path, the
-`_` arm, until #955 lets both types reach them: its sums are added
-in another order than the kernels', so the last bits of a product may
-differ from a `Tensor[float]`'s. The same holds for
+Since `float` is a type of its own (#608 step 5), the 64-bit kernels
+and BLAS are reached from two arms, `float` and `f64` (#955): the
+kernels are written over `float` slices, which they view as `[]f64`
+lanes, and the `f64` arm hands them its elements viewed as `[]float`
+(SPEC §4.4), with one pass over a result to make it a `List[f64]`.
+A `Tensor[f64]` gives the bits of a `Tensor[float]`, and so do
 `linalg`'s products.
 
 `match type f.type` exists for a field's type (docs/reflection.md);
