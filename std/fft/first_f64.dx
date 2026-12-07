@@ -1,0 +1,80 @@
+// The first pass of one line in radix 4, in Simd[f64, 4] lanes across
+// its butterflies (#964, docs/fft.md step 4). A pass is vectorized
+// across its s sequences (simd_f64.dx), and the first pass of a single
+// line has s = 1, which fills no vector: here four butterflies p are
+// computed at once instead. Their inputs, at p + t·m, are contiguous;
+// their twiddles e^(−2πi·p·u/n) come from twr for u = 1 and from the
+// plan's tables t2 and t3 for u = 2 and 3; their outputs, at 4p + u,
+// are transposed from the lanes into place. Each lane computes what
+// bf4 computes for its p, with the same operations in the same order,
+// so the bits are the scalar pass's.
+//
+// Written by hand, not by scripts/fftsimd.py: a transpose of four lanes
+// is not one of eight, and the f32 passes keep their scalar first pass.
+
+// The butterflies p0 to p1 of the first radix-4 pass, p1 − p0 a
+// multiple of four and p0 above zero, whose butterfly takes no twiddle.
+fn first4_f64(twr: []f64, twi: []f64, t2r: []f64, t2i: []f64, t3r: []f64, t3i: []f64, w: mut []f64, g: Pass, p0: int, p1: int) {
+    let m = g.m
+    let mut p = p0
+    while p + 4 <= p1 {
+        let i0 = g.xo + p
+        let i1 = i0 + m
+        let i2 = i1 + m
+        let i3 = i2 + m
+        let a0r = Simd[f64, 4].load(w, i0)
+        let a0i = Simd[f64, 4].load(w, g.im + i0)
+        let a1r = Simd[f64, 4].load(w, i1)
+        let a1i = Simd[f64, 4].load(w, g.im + i1)
+        let a2r = Simd[f64, 4].load(w, i2)
+        let a2i = Simd[f64, 4].load(w, g.im + i2)
+        let a3r = Simd[f64, 4].load(w, i3)
+        let a3i = Simd[f64, 4].load(w, g.im + i3)
+        let t0r = a0r + a2r
+        let t0i = a0i + a2i
+        let t1r = a0r - a2r
+        let t1i = a0i - a2i
+        let t2sr = a1r + a3r
+        let t2si = a1i + a3i
+        let t3sr = a1i - a3i
+        let t3si = -(a1r - a3r)
+        let y0r = t0r + t2sr
+        let y0i = t0i + t2si
+        let y1r = t1r + t3sr
+        let y1i = t1i + t3si
+        let y2r = t0r - t2sr
+        let y2i = t0i - t2si
+        let y3r = t1r - t3sr
+        let y3i = t1i - t3si
+        let v1r = Simd[f64, 4].load(twr, p)
+        let v1i = Simd[f64, 4].load(twi, p)
+        let v2r = Simd[f64, 4].load(t2r, p)
+        let v2i = Simd[f64, 4].load(t2i, p)
+        let v3r = Simd[f64, 4].load(t3r, p)
+        let v3i = Simd[f64, 4].load(t3i, p)
+        let z1r = y1r * v1r - y1i * v1i
+        let z1i = y1r * v1i + y1i * v1r
+        let z2r = y2r * v2r - y2i * v2i
+        let z2i = y2r * v2i + y2i * v2r
+        let z3r = y3r * v3r - y3i * v3i
+        let z3i = y3r * v3i + y3i * v3r
+        let o = g.yo + 4 * p
+        transposed(&w, o, y0r, z1r, z2r, z3r)
+        transposed(&w, g.im + o, y0i, z1i, z2i, z3i)
+        p += 4
+    }
+}
+
+// Stores the four vectors a, b, c and d, each of four butterflies,
+// transposed: the outputs of the butterfly in lane k, a_k b_k c_k d_k,
+// at o + 4k.
+fn transposed(w: mut []f64, o: int, a: Simd[f64, 4], b: Simd[f64, 4], c: Simd[f64, 4], d: Simd[f64, 4]) {
+    let ab0 = a.shuffle_with(b, [0, 4, 1, 5])
+    let ab1 = a.shuffle_with(b, [2, 6, 3, 7])
+    let cd0 = c.shuffle_with(d, [0, 4, 1, 5])
+    let cd1 = c.shuffle_with(d, [2, 6, 3, 7])
+    ab0.shuffle_with(cd0, [0, 1, 4, 5]).store(&w, o)
+    ab0.shuffle_with(cd0, [2, 3, 6, 7]).store(&w, o + 4)
+    ab1.shuffle_with(cd1, [0, 1, 4, 5]).store(&w, o + 8)
+    ab1.shuffle_with(cd1, [2, 3, 6, 7]).store(&w, o + 12)
+}
