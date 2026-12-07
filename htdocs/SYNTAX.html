@@ -1700,7 +1700,9 @@ own stays above the declaration, statement, field, variant, arm, case or
 row that follows it. One that ends a line stays at the end of that line,
 two spaces after the code, including after an opening brace and after a
 block written on one line. Trailing comments on adjacent lines at the
-same indentation align on the longest of those lines.</p>
+same indentation align on the longest of those lines. A block comment
+written before something on its line stays before it, a space between:
+<code>a + /* inside */ b</code>, <code>/* between */ Green</code>, <code>/* x */ Blue =&gt; 3</code>.</p>
 <pre class="code">struct Machine {
     mem: [4096]u8        // the program starts at 0x200
     display: [2048]bool  // 64 x 32, row-major
