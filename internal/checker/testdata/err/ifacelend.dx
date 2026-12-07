@@ -31,7 +31,7 @@ fn twice(x: mut Counter) { x.bump() }
 fn same(x: Named) -> borrow Named { return x }
 fn inner(cats: List[Cat]) -> borrow Named { return cats[0] }      // ERROR "cannot return a Cat as a borrowed Named"
 fn either(cats: List[Cat], n: int) -> string {
-    let r: Named = if n > 0 { cats[0] } else { cats[1] }           // ERROR "cannot use a borrowed Cat as the value of this branch"
+    let r: Named = if n > 0 { cats[0] } else { cats[1] }           // a value: the box holds a copy (ok/boxcopy.dx)
     return r.title()
 }
 
@@ -64,7 +64,7 @@ fn main() {
     println(j.name)
     let mut cats = [Cat][]
     cats.push(Cat{ name: "tum" })
-    let k: Named = cats[0]               // ERROR "cannot use a borrowed Cat as the value of this let"
+    let k: Named = cats[0]               // a value: the box holds a copy (ok/boxcopy.dx)
     let m: Named = if cats.len() > 1 { same(v) } else { Cat{ name: "new" } }  // ERROR "one branch yields a borrow and another a new value"
     println(k.title())
     println(m.title())

@@ -1325,6 +1325,11 @@ func TestPrograms(t *testing.T) {
 			wantOut: "1433 first 7 part 1 made 9 16 6 4\n",
 		},
 		{
+			// A borrowed value kept as an interface value is copied.
+			file:    "boxcopy.dx",
+			wantOut: "cat t1m cat t2m 560 cat changed 3\n",
+		},
+		{
 			// A let a task of a scope captures becomes a copy.
 			file:    "tasklet.dx",
 			wantOut: "410\n",
@@ -2094,6 +2099,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/mixedarms.dx", must: true},
 		{file: "../checker/testdata/ok/nestedarms.dx", must: true},
 		{file: "../checker/testdata/ok/letvia.dx", must: true},
+		{file: "../checker/testdata/ok/boxcopy.dx", must: true},
 		{file: "../checker/testdata/ok/tasklet.dx", must: true},
 		{file: "../checker/testdata/ok/tempelem.dx", must: true},
 		{file: "../checker/testdata/ok/tempowner.dx", must: true},
