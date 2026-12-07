@@ -13,7 +13,7 @@ import "task"
 @noblock extern "js" fn web_abort(id: f64)
 
 /// send, given up with Cancelled once stop receives or closes.
-pub fn (c: Client) send_until(req: own Request, stop: own chan ()) -> Response! {
+pub fn (c: Client) send_until(req: Request, stop: chan ()) -> Response! {
     check(req)?
     let ms = if c.timeout > 0 { c.timeout.millis() as f64 } else { 0.0 }
     let mut data = List[u8].filled(req.body.len(), 0)

@@ -75,7 +75,7 @@ fn (l: mut Lru[K, V]) unlink(node: ref mut Node[K, V]) {
 }
 
 // push_front makes a node the newest.
-fn (l: mut Lru[K, V]) push_front(node: own ref mut Node[K, V]) {
+fn (l: mut Lru[K, V]) push_front(node: ref mut Node[K, V]) {
     match l.newest {
         Some(first) => first.prev = Some(weak node)
         None        => l.oldest = Some(weak node)
@@ -95,7 +95,7 @@ fn (l: mut Lru[K, V]) get(k: K) -> V? {
     return Some(value)
 }
 
-fn (l: mut Lru[K, V]) put(k: own K, v: own V) {
+fn (l: mut Lru[K, V]) put(k: K, v: V) {
     if let Some(node) = l.find(k) {
         node.value = v
         l.unlink(node)
@@ -141,7 +141,7 @@ struct Unbounded[K: hashable + equatable + copyable, V: copyable] : Cache {
 
 fn (u: mut Unbounded[K, V]) get(k: K) -> V? => Some((u.entries.get(k) or return None))
 
-fn (u: mut Unbounded[K, V]) put(k: own K, v: own V) => u.entries.insert(k, v)
+fn (u: mut Unbounded[K, V]) put(k: K, v: V) => u.entries.insert(k, v)
 
 fn (u: Unbounded[K, V]) len() -> int => u.entries.len()
 
@@ -213,7 +213,7 @@ fn (t: Trie[V]) walk(key: string) -> int? {
     return Some(at)
 }
 
-fn (t: mut Trie[V]) insert(key: string, value: own V) {
+fn (t: mut Trie[V]) insert(key: string, value: V) {
     let mut at: int = 0
     for i in 0..key.len() {
         let next = t.nodes[at].kids.get(key[i]) or t.nodes.len()

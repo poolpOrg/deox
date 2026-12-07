@@ -111,7 +111,7 @@ struct Server {
     conns: task.Group
 }
 
-fn (s: Server) accept_one(conn: own Conn) {
+fn (s: Server) accept_one(conn: Conn) {
     s.conns.start(fn() { serve(conn) })
 }
 ```
@@ -271,7 +271,7 @@ scope that is cancelled when `ctx` is done. Code that threads contexts
 keeps working.
 
 ```
-fn serve(l: own net.Listener, h: Handler) -> Result[(), Error] {
+fn serve(l: net.Listener, h: Handler) -> Result[(), Error] {
     with s = task.scope() {
         loop {
             let conn = l.accept()?   // Cancelled when this task's own scope is

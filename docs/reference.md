@@ -155,8 +155,8 @@ The rules the program above follows:
   `let mut` exist, and `const`, a `let` the compiler computes when the
   program is built, or refuses saying why (docs/consteval.md).
 - **Methods** are written Go's way, outside the type:
-  `fn (p: Point) norm2() -> float`, with the receiver's mode, `mut` to
-  change it or `own` to consume it. `fn Point.origin()` is a function
+  `fn (p: Point) norm2() -> float`, with `mut` on a receiver it
+  changes. `fn Point.origin()` is a function
   on the type, the usual constructor.
 - **Export** with `pub`, per declaration and per field. A package is a
   directory; a name is used as `pkg.name` after `import "pkg"`.
@@ -272,11 +272,11 @@ There is no garbage collector and no lifetime annotation:
   field, a return each copy it, which costs a count and not the
   bytes, and `a` stays.
 - **A resource has one owner.** A type with a destructor moves:
-  `let b = a` or an `own` parameter takes it, and `a` cannot be used
-  again.
-- **A parameter borrows by default.** `mut` lends it to be changed and
-  the call says `&x`; `own` takes a resource. A receiver takes the
-  same modes.
+  `let b = a` or a function that keeps it takes it, and `a` cannot be
+  used again.
+- **A parameter borrows unless its body keeps it**: stores, returns,
+  passes it on or `drop`s it (`deox doc` says so). `mut` lends it to
+  change, the call says `&x`.
 - **A borrow cannot escape.** It lasts to the end of its block. A struct,
   a list or a channel cannot hold one, so a struct owns its strings
   (cheap: a substring shares the buffer). A function returns
@@ -307,7 +307,7 @@ fn (f: own File) drop() => println(f"closed {f.name}")
 
 fn length(s: string) -> int => s.len()                // borrows s
 fn append(buf: mut string, s: string) => buf.push(s)  // lent to change it
-fn close(f: own File) -> int => f.name.len()          // moved in
+fn close(f: File) => drop(f)                          // kept: moved in
 fn first(xs: []string) -> borrow string => xs[0]      // a borrow out of xs
 
 fn main() {
@@ -318,8 +318,8 @@ fn main() {
 
     let kept = s  // a value: kept is a copy, and s stays
     let f = File{ name: s }
-    let n = close(f)  // f is moved: using it now is an error
-    println(f"{n} {kept} {s}")
+    close(f)  // f is moved: using it now is an error
+    println(f"{kept} {s}")
 
     let names = ["ada", "grace"]
     println(first(names[..]))
@@ -338,7 +338,7 @@ fn main() {
 ```text output=reference/code/ownership.dx
 5 5
 closed hello
-5 hello hello
+hello hello
 ada
 2
 job true
