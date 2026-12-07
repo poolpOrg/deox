@@ -103,6 +103,13 @@ fn main() {
 				`".text\n"`,
 				`DX_FN_SYM(plain) ":\n"`,
 			}
+			if arch == "amd64" || arch == "386" {
+				// The text says its dialect, since not every clang
+				// gives -masm=intel to a top-level assembly.
+				want = append(want, "\tDX_ASM_INTEL\n", "\tDX_ASM_END\n", `#define DX_ASM_INTEL ".intel_syntax noprefix\n"`)
+			} else if strings.Contains(c, "DX_ASM_INTEL") {
+				t.Errorf("the C for %s names a dialect of x86", arch)
+			}
 			switch arch {
 			case "amd64":
 				want = append(want, `"\011sub rsp, 40\012"`)
