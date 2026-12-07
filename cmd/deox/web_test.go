@@ -172,22 +172,41 @@ func testWeb(t *testing.T, backend string) {
 	t.Run("page", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			body, _ := io.ReadAll(r.Body)
-			if r.URL.Path == "/missing" {
+			switch r.URL.Path {
+			case "/missing":
 				http.NotFound(w, r)
+				return
+			case "/slow":
+				// Longer than the program waits: its timeout, its
+				// context or its stop channel ends the request first.
+				select {
+				case <-r.Context().Done():
+				case <-time.After(5 * time.Second):
+				}
+				return
+			case "/moved":
+				http.Redirect(w, r, "/hello", http.StatusFound)
+				return
+			case "/headers":
+				w.Header().Set("X-Reply", "got "+r.Header.Get("X-Token"))
+				w.Header().Add("X-Many", "one")
+				w.Header().Add("X-Many", "two")
+				w.WriteHeader(http.StatusCreated)
+				fmt.Fprintf(w, "%s %s", r.Method, body)
 				return
 			}
 			fmt.Fprintf(w, "%s %s %s %s", r.Method, r.URL.Path, r.Header.Get("Content-Type"), body)
 		}))
 		defer srv.Close()
 		src := filepath.Join(dir, "page.dx")
-		text := `import "io"
+		text := `import "context"
 import "os"
 import "strings"
 import "task"
 import "time"
 import "web"
 
-fn main() -> Result[(), io.Error] {
+fn main() -> Result[(), Error] {
     let c = chan int()
     let g = task.group()
     for i in 0..3 {
@@ -212,7 +231,49 @@ fn main() -> Result[(), io.Error] {
     println(f"missing: {web.get(base + "/missing")?.status}")
     match web.get("http://127.0.0.1:1/") {
         Ok(_)  => println("a closed port answered")
-        Err(e) => println(f"refused: {e}")
+        Err(e) => println(f"refused: {e.message()}")
+    }
+    // Any method, headers both ways, the status and the URL that answered.
+    let mut req = web.request("put", base + "/headers", "payload")
+    req.headers.set("X-Token", "t1")
+    let r = web.client().send(req)?
+    println(f"put: {r.status} {r.ok()} {r.body} {r.headers.get("x-reply") or "none"} {r.headers.get_all("X-Many").len()}")
+    let h = web.client().head(base + "/hello")?
+    println(f"head: {h.status} {h.body.len()}")
+    let moved = web.get(base + "/moved")?
+    println(f"moved: {moved.status} {strings.ends_with(moved.url, "/hello")}")
+    let mut strict = web.client()
+    strict.follow_redirects = false
+    match strict.get(base + "/moved") {
+        Ok(_)  => println("a refused redirect was followed")
+        Err(e) => println(f"not followed: {web.is_cancelled(e)} {web.is_timeout(e)}")
+    }
+    match web.client().send(web.request("GET", base + "/hello", "a body")) {
+        Ok(_)  => println("a GET with a body was sent")
+        Err(e) => println(e.message())
+    }
+    // Ended three ways: the client's timeout, a context, a stop channel.
+    let mut quick = web.client()
+    quick.timeout = time.milliseconds(100)
+    match quick.get(base + "/slow") {
+        Ok(_)  => println("the slow one answered")
+        Err(e) => println(f"timeout: {web.is_timeout(e)} {e.message()}")
+    }
+    let ctx = context.with_timeout(context.background(), time.milliseconds(100))
+    match web.get_ctx(ctx, base + "/slow") {
+        Ok(_)  => println("the slow one answered")
+        Err(e) => println(f"context: {web.is_cancelled(e)} {e.message()}")
+    }
+    let stop = chan ()()
+    let g2 = task.group()
+    let closer = stop
+    g2.start(fn() {
+        time.sleep(time.milliseconds(100))
+        close(closer)
+    })
+    match web.client().send_until(web.request("GET", base + "/slow", ""), stop) {
+        Ok(_)  => println("the slow one answered")
+        Err(e) => println(f"stopped: {web.is_cancelled(e)}")
     }
     return Ok
 }
@@ -221,7 +282,9 @@ fn main() -> Result[(), io.Error] {
 			t.Fatal(err)
 		}
 		s := site(t, src, "page")
-		want := "woke in order 210\ngiven: from the page\nlisted: 2\nget: 200 GET /hello  \npost: 200 POST /echo application/json {}\nmissing: 404\nrefused: I/O error\n"
+		want := "woke in order 210\ngiven: from the page\nlisted: 2\nget: 200 GET /hello  \npost: 200 POST /echo application/json {}\nmissing: 404\nrefused: web: GET http://127.0.0.1:1/: the page could not fetch it\n" +
+			"put: 201 true PUT payload got t1 1\nhead: 200 0\nmoved: 200 true\nnot followed: false false\n" +
+			"web: malformed request: a GET has no body\ntimeout: true web: timeout\ncontext: true web: cancelled\nstopped: true\n"
 		for _, runner := range []string{"run.mjs", "nojspi.mjs"} {
 			got, err := nodeWith(runner, s, srv.URL)
 			if err != nil || got != want {

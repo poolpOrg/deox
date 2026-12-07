@@ -1,0 +1,116 @@
+# A page's HTTP client: a design sketch
+
+Status: step 1 is built: `std/web` sends any method with headers and a
+body, gives the status, headers and URL of the response, and ends a
+request with a timeout, a context or a stop channel, shaped as
+std/net/http's client is. One client on both sides, a body read as it
+arrives, and a WebSocket are later steps.
+
+Issue: [#1102](https://github.com/poolpOrg/deox/issues/1102).
+
+## Why
+
+The web persona's survey (#1102) found `std/web` to be GET and POST
+only: no other method, no request header, no response header, the
+body read whole, and no way to give up on a request. A page that talks
+to an API needs every one of these: a `PUT` or a `DELETE`, an
+`Authorization` header, a `Location` or an `ETag` read back, and a
+request abandoned when the user moves on.
+
+The second gap the survey names is one client on both sides: code that
+calls an HTTP API compiled once for a server (std/net/http) and once
+for a page (std/web). What this step chooses decides how far apart the
+two stay, so it keeps every name and type it can as std/net/http's
+client has them, and the differences are written down below.
+
+## The idea
+
+`std/web` has std/net/http's client shapes: `Headers`, `Request`,
+`Response`, `Client`, `Error`, the functions `get`, `post`, `get_ctx`,
+and the methods `send`, `send_ctx`, `send_until`, `get`, `get_ctx`,
+`head`, `post` and `post_ctx`, with the same meaning:
+
+```
+let mut req = web.request("PUT", "/items/7", body)
+req.headers.set("Content-Type", "application/json")
+req.headers.set("Authorization", f"Bearer {token}")
+let resp = web.client().send_ctx(ctx, req)?
+if !resp.ok() { return Err(...) }
+let tag = resp.headers.get("etag") or ""
+```
+
+- **A request parks its task alone**, as a fetch did: the program's
+  other tasks run and the page goes on.
+- **It ends three ways.** The client's `timeout` (30 seconds by
+  default, as std/net/http's) fails it with `Timeout`; a context
+  (`send_ctx`) or a stop channel (`send_until`) fails it with `Io` of
+  `Cancelled`, which `is_cancelled` tells; inside a task scope, `send`
+  ends with the scope, by `task.done()`. Each aborts the page's fetch,
+  so the browser stops the request too.
+- **What a page cannot send is refused before it is asked**: a body on
+  a `GET` or a `HEAD`, and a header that fetch rejects, are `Malformed`.
+- **It is deox over `extern "js"`.** std/web/web_wasi.js, beside the
+  package, starts the fetch with an `AbortController`, and the program
+  waits on its promise with std/js's `Promise.wait`. A second task of
+  the call waits on the stop channel and aborts. Nothing in the
+  compiler, the runtime or the host changes.
+
+## Where std/web and std/net/http differ
+
+| | std/net/http | std/web | Why |
+| --- | --- | --- | --- |
+| `Request.url` | a `url.Url`, absolute | a `string`, absolute or relative to the page | fetch resolves a relative URL against the page; `url.Url` has no relative form |
+| `request(method, target, body)` | `Request!`, the URL parsed | `Request`, nothing to fail | the URL is fetch's to read |
+| Redirects | `max_redirects`, counted, 10 | `follow_redirects: bool`; the browser follows up to 20 | a page cannot count them: fetch follows, or refuses with `redirect: "error"` |
+| `Response.url` | none | where the redirects ended | fetch says it, and a page cannot see the redirects themselves |
+| `Response.reason` | the server's phrase | fetch's `statusText`: the same over HTTP/1.1, `""` over HTTP/2 | |
+| Response headers | every field, in order, repeats apart | those the origin exposes (CORS); names in lower case; a repeated field joined by `, ` into one | fetch's `Headers` give them so |
+| Request headers | all sent as given; `Host` and `Content-Length` added | the browser drops those a page may not set (`Host`, `Cookie`, `Content-Length` …) and adds its own | the Fetch standard's forbidden names |
+| `user_agent`, `limits` | the client's | none | the browser sets the User-Agent and reads what it reads |
+| Error | `http.Error`: `Io`, `Url`, `Malformed`, `Unsupported`, `TooManyRedirects`, `HeadersTooLarge`, `UriTooLong`, `BodyTooLarge`, `Timeout` | `web.Error`: `Io`, `Malformed`, `Timeout` | a page is told no more than that a fetch failed: a refused connection, CORS and a refused redirect are one `Io` error |
+| A body as it arrives | `open`, `Incoming`, `Body` | none yet | step 3 |
+| A body as it is sent | `streaming_request` | none | fetch's streamed upload is not in every browser |
+
+`is_cancelled` and `is_timeout` are the same functions, and an error
+message starts with `web: ` where std/net/http's starts with `http: `.
+
+## What changes for a program that used std/web
+
+`get` and `post` keep their names, their arguments and their
+`Response`, which has three more fields. Their error is now a
+`web.Error`, as std/net/http's is an `http.Error`, where it was an
+`io.Error`: a program that returned `Result[T, io.Error]` and used `?`
+on a fetch writes `Result[T, Error]`, or matches. `request` no longer
+sends: it builds a `Request`, which `client().send` sends. A program
+that never set a timeout now has one of 30 seconds.
+
+## How it would be built
+
+1. **Methods, headers, the status and a cancel.** As above.
+   *Done.* std/web/web.dx holds the types, the client and the checks;
+   web_wasi.dx sends through web_wasi.js; web_other.dx is the error
+   outside a page. Tested by cmd/deox's TestWeb under node, with JSPI
+   and without, on both backends: a `PUT` with a header and a body, a
+   `201` and its headers back, a `HEAD`, a redirect followed and one
+   refused, a `GET` with a body refused, and a request to a server
+   that does not answer ended by the client's timeout, by a context's
+   and by a stop channel. TestWebBrowser's page shows the
+   `Content-Type` it read and refuses a request on a context already
+   cancelled, in Chromium, WebKitGTK and Safari.
+2. **One client on both sides.** `Headers`, the client's methods and
+   the two predicates in one place, so that code over an HTTP API
+   builds for a server and for a page: either std/net/http's types
+   move to a package std/web can import (std/net/http does not build
+   for wasi), or both packages implement one interface.
+3. **A body read as it arrives**, as `Client.open` gives one: fetch's
+   `ReadableStream`, read by a task.
+4. **A WebSocket in a page** is a separate step of its own (#1102).
+
+## Open questions
+
+1. **Where the shared types live** (step 2): a package of HTTP's
+   messages both clients import, or an interface each implements.
+2. **The old fetch path.** `deox_web.fetch`, the runtime's
+   `dx_rt_web_fetch` and the host's `web.fetch` have no caller left:
+   std/web no longer uses its builtin. They can go, with the sections
+   of docs/web-event-loop.md that describe them.

@@ -1,0 +1,16 @@
+// A page that fetches both ways std/web has (docs/web-client.md): the
+// audit charges net where each request is sent, for wasi/wasm32.
+import "web"
+
+fn main() {
+    match web.get("/data.json") {
+        Ok(r)  => println(r.body)
+        Err(e) => println(e.message())
+    }
+    let mut req = web.request("PUT", "/items/7", "{}")
+    req.headers.set("Authorization", "Bearer t")
+    match web.client().send(req) {
+        Ok(r)  => println(f"{r.status}")
+        Err(e) => println(e.message())
+    }
+}
