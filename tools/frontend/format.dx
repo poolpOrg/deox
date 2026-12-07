@@ -37,6 +37,8 @@ pub fn format_source(name: string, src: string) -> Result[string, string] {
         mk_body: body_mark,
         cands: [Cand][],
         forced: [int, bool]{},
+        peek: false,
+        inline: inline_comments(src, comments),
     }
     p.file(f)
     while p.ci < p.comments.len() { p.flush_comments_before(1 << 30) }
@@ -89,6 +91,12 @@ struct Printer {
     // The list literals a too-long line condemned to a line each, by
     // the offset they start at.
     forced: Map[int, bool]
+    // lead reads comments without taking them (match_expr).
+    peek: bool
+    // The block comments, by index, written before a token on their line
+    // that is not a closing delimiter: lead places them, and trailing
+    // leaves them alone.
+    inline: List[bool]
 }
 
 fn (p: mut Printer) write(s: string) => p.buf.push(s)
@@ -117,7 +125,7 @@ fn (p: mut Printer) line(text: string, end: int) {
 // The next comment, when it is on source line n, as the end of an
 // output line, marked for alignment.
 fn (p: mut Printer) trailing(n: int) -> string {
-    if p.ci < p.comments.len() && p.comments[p.ci].pos.line == n {
+    if p.ci < p.comments.len() && p.comments[p.ci].pos.line == n && !(p.ci < p.inline.len() && p.inline[p.ci]) {
         let text = p.comments[p.ci].text
         p.ci += 1
         return p.mk_comment + text
@@ -196,16 +204,62 @@ fn (p: mut Printer) flush_comments_before(n: int) {
 // printed, as they were, each followed by a space: /* a */ b stays
 // /* a */ b. One on an earlier line, or one that spans lines, is left
 // to the line-level machinery.
+//
+// While p.peek is set, as when a match measures its patterns before it
+// prints them, the comments are read and not taken, and those on
+// earlier lines, which will be out by then, are passed over.
 fn (p: mut Printer) lead(pos: Pos) -> string {
     let mut sb = ""
-    while p.ci < p.comments.len() {
-        let c = p.comments[p.ci]
+    let mut i = p.ci
+    while p.peek && i < p.comments.len() && p.comments[i].pos.line < pos.line { i += 1 }
+    while i < p.comments.len() {
+        let c = p.comments[i]
         if !c.block || strings.contains(c.text, "\n") || c.pos.line != pos.line || !before(c.pos, pos) { break }
         sb.push(c.text + " ")
-        p.ci += 1
+        i += 1
     }
+    if !p.peek { p.ci = i }
     return sb
 }
+
+// The block comments, on one line, that have a token after them on
+// that line other than a closing delimiter.
+fn inline_comments(src: string, comments: List[Comment]) -> List[bool] {
+    let mut marks = [bool][]
+    let (all, _) = tokens(src)
+    let mut toks = [Token][]
+    for t in all {
+        if t.kind == Kind.Eof || t.kind == Kind.Illegal { break }
+        if t.kind != Kind.Newline { toks.push(t) }
+    }
+    let mut k = 0
+    for c in comments {
+        let mut mark = false
+        if c.block && !strings.contains(c.text, "\n") {
+            let end = Pos{ line: c.pos.line, col: c.pos.col + c.text.len() as int, offset: c.pos.offset + c.text.len() as int }
+            while k < toks.len() && before(toks[k].pos, end) { k += 1 }
+            if k < toks.len() && toks[k].pos.line == end.line {
+                mark = match toks[k].kind {
+                    Rparen => false
+                    Rbrack => false
+                    Rbrace => false
+                    _      => true
+                }
+            }
+        }
+        marks.push(mark)
+    }
+    return marks
+}
+
+// The first source line of a member that may have attributes above it:
+// the comments before that line are its leads.
+fn first_line(at: Pos, attrs: List[Attr]) -> int {
+    if attrs.len() > 0 && attrs[0].at.line < at.line { return attrs[0].at.line }
+    return at.line
+}
+
+fn (p: mut Printer) stmt(s: Stmt) -> string => p.lead(s.pos()) + p.stmt_bare(s)
 
 fn (p: mut Printer) expr(e: Expr) -> string => p.lead(e.pos()) + p.expr_bare(e)
 
@@ -300,7 +354,7 @@ fn (p: mut Printer) attrs(attrs: List[Attr], decl_line: int) -> string {
 }
 
 fn (p: mut Printer) field_text(f: Field) -> string {
-    let mut s = p.attrs(f.attrs, f.at.line) + pub_word(f.pub_)
+    let mut s = p.lead(f.at) + p.attrs(f.attrs, f.at.line) + pub_word(f.pub_)
     if f.mut_ { s = s + "mut " }
     return s + f.name + ": " + p.opt_type(f.type)
 }
@@ -381,6 +435,7 @@ fn (p: mut Printer) struct_decl(d: StructDecl) {
     p.indent += 1
     p.last_line = d.at.line
     for f in d.fields {
+        p.flush_comments_before(first_line(f.at, f.attrs))
         let text = p.field_text(f)
         p.item(f.at.line, f.lines().last, text)
     }
@@ -412,9 +467,7 @@ fn (p: mut Printer) enum_decl(d: EnumDecl) {
     for v in d.variants {
         // The comments on the lines above go out first, so that one
         // written before the variant on its line is its own.
-        let mut first = v.at.line
-        if v.attrs.len() > 0 && v.attrs[0].at.line < first { first = v.attrs[0].at.line }
-        p.flush_comments_before(first)
+        p.flush_comments_before(first_line(v.at, v.attrs))
         let text = p.variant_text(v)
         p.item(v.at.line, v.lines().last, text)
     }
@@ -887,7 +940,7 @@ fn (p: mut Printer) opt_stmt(s: Option[ref Stmt]) -> string {
     return ""
 }
 
-fn (p: mut Printer) stmt(s: Stmt) -> string {
+fn (p: mut Printer) stmt_bare(s: Stmt) -> string {
     return match s {
         ExprStmt(x)     => p.opt_expr(x.x)
         LetStmt(x)      => {
@@ -1343,7 +1396,7 @@ fn (p: mut Printer) render(r: Render) -> string {
             let spread = if a.spread { ".." } else { "" }
             if a.name.len() > 0 { a.name + ": " + spread + p.opt_expr(a.value) } else { spread + p.opt_expr(a.value) }
         }
-        FieldInit(f) => f.name + ": " + p.opt_expr(f.value)
+        FieldInit(f) => p.lead(f.at) + f.name + ": " + p.opt_expr(f.value)
         Entry(k, v)  => p.expr(k) + ": " + p.expr(v)
     }
 }
@@ -1371,6 +1424,12 @@ fn (p: mut Printer) list(open: string, close: string, spaced: bool, open_line: i
     if !broken && !forced {
         let mut parts = [string][]
         for e in elems { parts.push(p.render(e.what)) }
+        // A block comment written before the closer stays before it.
+        let tail = p.lead(close_at)
+        if tail.len() > 0 {
+            let last = parts.len() - 1
+            parts[last] = parts[last] + " " + strings.trim_suffix(tail, " ")
+        }
         let text = if spaced { open + " " + strings.join(parts, ", ") + " " + close } else { open + strings.join(parts, ", ") + close }
         if key != -1 && !strings.contains(text, "\n") { p.cands.push(Cand{ key: key, text: text }) }
         return text
@@ -1520,13 +1579,19 @@ fn (p: mut Printer) match_expr(e: MatchExpr) -> string {
     let first = if e.arms.len() > 0 { e.arms[0].at.line } else { 0 }
     head = head + p.open_trail(open, first)
     // One arm to a line, the arrows aligned, a much longer pattern apart.
-    let mut pats = [string][]
+    // The widths are measured with the comments each head will take once
+    // the comments above its arm are out (peek); each head is then
+    // rendered in its turn.
     let mut widths = [int][]
-    for arm in e.arms {
-        let h = p.arm_head(arm)
-        widths.push(strings.rune_count(h) as int)
-        pats.push(h)
-    }
+    let ci = p.ci
+    let last = p.last_line
+    let nc = p.cands.len()
+    p.peek = true
+    for arm in e.arms { widths.push(strings.rune_count(p.arm_head(arm)) as int) }
+    p.peek = false
+    p.ci = ci
+    p.last_line = last
+    p.cands.truncate(nc)
     let cols = columns(widths, align_span)
     let mark = p.buf.len()
     p.indent += 1
@@ -1534,7 +1599,9 @@ fn (p: mut Printer) match_expr(e: MatchExpr) -> string {
     for i in 0..e.arms.len() {
         let arm = e.arms[i].copy()
         p.begin(arm.at.line)
-        let pat = pats[i] + strings.repeat(" ", (cols[i] - widths[i]) as int)
+        let h = p.arm_head(arm)
+        let w = strings.rune_count(h) as int
+        let pat = h + strings.repeat(" ", if cols[i] > w { (cols[i] - w) as int } else { 0 })
         let body = p.arm_body(arm)
         p.line(pat + " => " + body, arm.lines().last)
     }
