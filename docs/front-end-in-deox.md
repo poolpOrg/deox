@@ -147,7 +147,8 @@ output is the file itself).
   so none should appear. A place that needs one anyway gets an issue.
 - **Defaults** (SPEC §11.2): the AST's structs are built whole, never
   by `T()`, so the zeroed-`Option` hole should not be met. If it is, an
-  issue rather than a workaround.
+  issue rather than a workaround. (The hole is closed since #1136: a
+  default `Option` is `None` at any depth.)
 - **A large enum and large matches**: the token kinds and the
   expression variants. Their compile time and code size are a finding
   in themselves.

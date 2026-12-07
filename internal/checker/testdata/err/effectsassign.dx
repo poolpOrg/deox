@@ -1,0 +1,57 @@
+// A plain assignment drops the old value it replaces: a field, an
+// element, a map's entry, an interface value. The drop is a call the
+// source does not show, counted for every effect as at the end of a
+// scope (docs/effects.md). Each of these was accepted before, and the
+// old value's drop slept under the promise. A blocking drop is
+// reported where it blocks, after the line of the assignment.
+import "time"
+
+interface Named {
+    fn name() -> string
+}
+
+struct InField {
+    n: int
+}
+
+fn (s: own InField) drop() {
+    time.sleep(time.millisecond)  // ERROR "replace is @noblock, but it replaces a InField, and dropping the old one calls InField.drop (line 42)"
+}
+
+struct InList {
+    n: int
+}
+
+fn (s: own InList) drop() {
+    time.sleep(time.millisecond)  // ERROR "set_elem is @noblock, but it replaces a InList, and dropping the old one calls InList.drop (line 45)"
+}
+
+struct InMap {
+    n: int
+}
+
+fn (s: own InMap) drop() {
+    time.sleep(time.millisecond)  // ERROR "set_key is @noblock, but it replaces a InMap, and dropping the old one calls InMap.drop (line 48)"
+}
+
+struct Holder {
+    s: InField
+}
+
+@noblock
+fn replace(h: mut Holder, s: own InField) => h.s = s
+
+@noblock
+fn set_elem(xs: mut List[InList], s: own InList) => xs[0] = s
+
+@noblock
+fn set_key(m: mut Map[int, InMap], s: own InMap) => m[1] = s
+
+struct IHolder {
+    v: Named
+}
+
+@noblock
+fn replace_iface(h: mut IHolder, v: own Named) {
+    h.v = v  // ERROR "replace_iface is @noblock, but it drops a Named, an interface value whose drop is not known here"
+}

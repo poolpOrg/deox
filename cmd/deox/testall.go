@@ -85,7 +85,7 @@ var (
 	treeSummary = regexp.MustCompile(`(?m)^(?:ok|FAIL): (?:([0-9]+) passed)?(?:, )?(?:([0-9]+) failed)?(?:, (coverage: .*))?$`)
 	treeNoTests = regexp.MustCompile(`(?m)^no tests in `)
 	treeNoFiles = regexp.MustCompile(`(?m)^no files for (\S+) in `)
-	treeNeeds   = regexp.MustCompile(`(?m)^no tests run for (\S+) in `)
+	treeJSHost  = regexp.MustCompile(`(?m)^needs a JavaScript host for (\S+) in `)
 )
 
 // timing is -ct and -cttime, which each package's run is given.
@@ -210,8 +210,8 @@ func testTree(root string, jobs int, verbose, bench, asJSON bool, ct timing, mod
 				r.coverage = string(m[3])
 			} else if m := treeNoFiles.FindSubmatch(r.output); m != nil {
 				r.noTests, r.skipped = true, "not for "+string(m[1])
-			} else if m := treeNeeds.FindSubmatch(r.output); m != nil {
-				r.noTests, r.skipped = true, "its tests need what "+string(m[1])+" does not have"
+			} else if treeJSHost.Match(r.output) {
+				r.noTests, r.skipped = true, "needs a JavaScript host: run deox web -test"
 			} else if treeNoTests.Match(r.output) {
 				r.noTests = true
 			}

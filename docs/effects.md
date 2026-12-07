@@ -456,8 +456,10 @@ Each step stands alone, with its own test:
    an allocation in the reach before any release. The destructor of
    what the function owns is a call the source does not show, counted
    for every effect: of a variable, of a call's result or a literal
-   that is a temporary, and of an `own` parameter or receiver the body
-   moves nowhere, which the function drops at its end. What leaves
+   that is a temporary, of the old value a plain assignment replaces
+   (a field, an element, a map's entry), and of an `own` parameter or
+   receiver the body moves nowhere, which the function drops at its
+   end. What leaves
    the function whole where it is made, returned, stored, put in a
    field or an element, or given to a parameter that keeps it, is not
    dropped by it; the subject of a `?` or an `or` is, for the part the

@@ -469,6 +469,17 @@ func (e *effectsPass) collect(ef *effectFunc) {
 			case x.Op == token.ASSIGN && mayFree(t):
 				ef.release(x.At, fmt.Sprintf("replaces a %s, and releasing the old one may free it", t), "change it in place, or swap it out to the caller")
 			}
+			// The old value a plain assignment replaces is dropped
+			// there: a field, an element, a variable, and a map's entry
+			// when the key is there already, which is not known here.
+			// Its destructor is a call the source does not show, as at
+			// the end of a scope, and an opaque one is not known.
+			if t != nil && x.Op == token.ASSIGN {
+				ef.opaque(x.At, t)
+				for _, d := range e.dropsOf(t) {
+					e.callee(ef, x.At, d, fmt.Sprintf("replaces a %s, and dropping the old one calls %%s", t))
+				}
+			}
 		case *ast.SendStmt:
 			ef.add(x.At, NoBlock, "sends on a channel, and a send may park the task", "send in a select with a `_` arm")
 		case *ast.SelectStmt:

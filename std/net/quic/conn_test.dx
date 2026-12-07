@@ -4,6 +4,8 @@
 // updates, what goes again after a loss, and each limit hit by a peer
 // that exceeds it, which closes the connection with its code.
 
+// crypto/x509 is not built where crypto/pkey is not.
+@build(os != "none" && os != "wasi")
 import "crypto/x509"
 import "strings"
 

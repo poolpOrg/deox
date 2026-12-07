@@ -350,6 +350,12 @@ var stdRoots = map[string]map[Cap]string{
 		CapClock: `local_offset unix_nanos`,
 		0:        `now sleep_ns sleep_or_ns timer_start timer_stop`,
 	},
+	"ui": {
+		// Edits the document under the mount it is given, which came
+		// through std/js's global, charged ffi; the list it reads is
+		// the program's own.
+		0: `apply_ops`,
+	},
 	"units": {
 		// name is a constant string the checker computes.
 		0: `name`,

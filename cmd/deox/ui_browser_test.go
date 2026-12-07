@@ -227,6 +227,22 @@ func TestUINestedBrowser(t *testing.T) {
 	uiBrowsers(t, "uinested", filepath.Join("testdata", "uinested"), "", wantApp(want))
 }
 
+// TestUIOpsBrowser runs testdata/uiops in each browser of uiBrowsers
+// (docs/components.md, the patch list): a component steps through trees
+// whose changes are every kind of patch, an SVG subtree, markup in a
+// text and in a value, and a frame larger than the list's buffer, and
+// the page's task holds the document after each frame to what ui.html
+// writes for the tree, and the form properties to what its attributes
+// say; then a second component on the same mount, with other names, is
+// held to its own tree. The verdict is the last component's report.
+func TestUIOpsBrowser(t *testing.T) {
+	uiBrowsers(t, "uiops", filepath.Join("testdata", "uiops"), "", func(t *testing.T, app, dom string) {
+		if report := regexp.MustCompile(`<p id="report">[^<]*</p>`).FindString(app); report != `<p id="report">ok</p>` {
+			t.Errorf("the page's verdict: %s", report)
+		}
+	})
+}
+
 // TestTodoBrowser runs examples/todo's selftest in each browser of
 // uiBrowsers (docs/components.md, step 6): a task of the page adds, ticks, filters
 // by the address's fragment, edits with a double click (Enter, Escape,

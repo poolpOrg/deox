@@ -26,6 +26,13 @@ void dx_host_free(void *p, size_t size);
 void *dx_host_realloc(void *p, size_t old, size_t size, size_t align);
 __attribute__((noreturn)) void dx_host_panic(const char *msg, size_t len);
 void dx_host_write(int fd, const char *p, size_t len);
+/* The message of the panic whose frames' cleanups are running, its
+ * first bytes, and its length; 0 while none is. A cleanup can wait
+ * (a task group's drop waits for its tasks), and a scheduler that then
+ * finds every task waiting says it was that panic's cleanup, not a
+ * deadlock of the program's own (deox_tasks.c). */
+extern char dx_panic_unwinding[256];
+extern size_t dx_panic_unwinding_len;
 
 #if (defined(__riscv) && __riscv_xlen == 32) || defined(__arm__)
 /* A critical section, which the runtime's atomics on rv32 and the
