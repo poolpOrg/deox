@@ -73,6 +73,48 @@ extern "c" fn tick(times: u64) -> u64 asm {
         step = const(step)
         bonus = const(8 * 5)
     }
+    // Thumb, in the instructions a Cortex-M0+ has. A u64 is a pair of
+    // registers, r0 and r1.
+    arm {
+        "push {{r4, lr}}"
+        "mov r4, r0"
+        "1:"
+        "movs r0, #{step}"
+        "movs r1, #0"
+        "bl {handler}"
+        "subs r4, r4, #1"
+        "bne 1b"
+        "adds r0, r0, #{bonus}"
+        "movs r2, #0"
+        "adcs r1, r2"
+        "pop {{r4, pc}}"
+        handler = sym(on_tick)
+        step = const(step)
+        bonus = const(8 * 5)
+    }
+    riscv32 {
+        "addi sp, sp, -16"
+        "sw ra, 12(sp)"
+        "sw s1, 8(sp)"
+        "mv s1, a0"
+        "1:"
+        "li a0, {step}"
+        "li a1, 0"
+        "call {handler}"
+        "addi s1, s1, -1"
+        "bnez s1, 1b"
+        "addi a2, a0, {bonus}"
+        "sltu a3, a2, a0"
+        "add a1, a1, a3"
+        "mv a0, a2"
+        "lw s1, 8(sp)"
+        "lw ra, 12(sp)"
+        "addi sp, sp, 16"
+        "ret"
+        handler = sym(on_tick)
+        step = const(step)
+        bonus = const(8 * 5)
+    }
 }
 
 /// The handler's total, read where the program keeps it.
@@ -91,6 +133,24 @@ extern "c" fn total() -> u64 asm {
     riscv64 {
         "la t0, {t}"
         "ld a0, 0(t0)"
+        "ret"
+        t = sym(ticks)
+    }
+    // The address is a word after the code, which a Cortex-M0+ loads.
+    arm {
+        "ldr r2, 2f"
+        "ldr r0, [r2, #0]"
+        "ldr r1, [r2, #4]"
+        "bx lr"
+        ".p2align 2"
+        "2:"
+        ".word {t}"
+        t = sym(ticks)
+    }
+    riscv32 {
+        "la t0, {t}"
+        "lw a0, 0(t0)"
+        "lw a1, 4(t0)"
         "ret"
         t = sym(ticks)
     }
@@ -120,6 +180,41 @@ extern "c" fn again(times: u64) -> u64 asm {
         "ld t1, 0(t0)"
         "addi t1, t1, {n}"
         "sd t1, 0(t0)"
+        "tail {next}"
+        next = sym(tick)
+        t = sym(ticks)
+        n = const(twice)
+    }
+    arm {
+        "ldr r2, 2f"
+        "ldr r3, [r2, #0]"
+        "adds r3, r3, #{n}"
+        "str r3, [r2, #0]"
+        "bcc 3f"
+        "ldr r3, [r2, #4]"
+        "adds r3, r3, #1"
+        "str r3, [r2, #4]"
+        "3:"
+        "ldr r3, 4f"
+        "bx r3"
+        ".p2align 2"
+        "2:"
+        ".word {t}"
+        "4:"
+        ".word {next}"
+        next = sym(tick)
+        t = sym(ticks)
+        n = const(twice)
+    }
+    riscv32 {
+        "la t0, {t}"
+        "lw t1, 0(t0)"
+        "addi t2, t1, {n}"
+        "sltu t1, t2, t1"
+        "sw t2, 0(t0)"
+        "lw t2, 4(t0)"
+        "add t2, t2, t1"
+        "sw t2, 4(t0)"
         "tail {next}"
         next = sym(tick)
         t = sym(ticks)

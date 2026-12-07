@@ -1,5 +1,6 @@
 // print's destination is named, comes last, has a write that returns
-// a Result, and is written with & exactly when that write changes it.
+// a Result, and is written with & exactly when that write changes it;
+// what is printed is anything an f-string can write.
 import "os"
 
 struct Count {
@@ -18,7 +19,9 @@ fn (l: mut Lines) write(data: string) -> Result[(), string] {
 }
 
 fn main() {
-    print("a", "b")                                 // ERROR "print prints one value; to print to something else than standard output, name it: print(x, to: w)"
+    print("a", fn() => 1)                           // ERROR "cannot format a value of type fn() -> int in an f-string"
+    eprintln("a", to: os.stderr())                  // ERROR "eprintln has no parameter named to"
+    println(1, 2, sep: ",")                         // ERROR "println has no parameter sep; it takes what to print and, by name, where: println(x, to: w)"
     print("a", to: 3)                               // ERROR "print writes its line with the destination's write(data: string), as an io.Writer has, and untyped int has no write"
     print("a", into: os.stderr())                   // ERROR "print has no parameter into; it takes what to print and, by name, where: print(x, to: w)"
     let f = os.stderr()
@@ -31,9 +34,6 @@ fn main() {
     print("a", to: &g)                              // ERROR "os.File's write does not change it, so the destination is written without &: print(x, to: w)"
     let fixed = Lines{ text: "" }
     print("a", to: &fixed)                          // ERROR "cannot call write on fixed: the method takes its receiver by mut and fixed is immutable; declare it with let mut"
-    println("a", "b")                               // ERROR "println prints one value; to print to something else than standard output, name it: println(x, to: w)"
     println("a", to: lines)                         // ERROR "Lines's write changes it, so the destination is written with &"
     println("a", out: f)                            // ERROR "println has no parameter out; it takes what to print and, by name, where: println(x, to: w)"
-    print(3, to: f)                                 // ERROR "cannot use untyped int constant as string in what is printed: write an f-string for anything but a string"
-    println(3, to: f)                               // ERROR "untyped int constant cannot be used as string"
 }

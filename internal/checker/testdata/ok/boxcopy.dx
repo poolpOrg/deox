@@ -1,0 +1,32 @@
+// A value that becomes an interface value where the interface value is
+// kept is copied into the box, borrowed or not: the box owns its copy,
+// and what it was read from stays and may change.
+interface Named {
+    fn title() -> string
+}
+
+struct Cat {
+    name: string
+}
+
+fn (c: Cat) title() -> string => f"cat {c.name}"
+
+fn pick(cats: List[Cat], i: int) -> Named {
+    let n: Named = cats[i]
+    return n
+}
+
+fn main() {
+    let mut cats = [Cat{ name: f"t{1}m" }, Cat{ name: f"t{2}m" }]
+    let a: Named = cats[0]
+    let c = cats[1]
+    let d: Named = c
+    let mut total = 0
+    for i in 0..40 {
+        let e: Named = if i % 2 == 0 { cats[0] } else { cats[1] }
+        total += pick(cats, i % 2).title().len() + e.title().len()
+    }
+    cats[0].name = "changed"
+    cats.push(Cat{ name: "new" })
+    println(f"{a.title()} {d.title()} {total} {cats[0].title()} {cats.len()}")
+}

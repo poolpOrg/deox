@@ -137,7 +137,9 @@ earlier spelling and SPEC.md's implementation-status notes say which. Last updat
   functions, not keywords. `println(s)` writes a line and `print(s)`
   the text alone, each to standard output or, with `to: w`, to
   anything with a `write` method (SPEC §5.5); `eprintln(s)` and
-  `eprint(s)` are the same pair for standard error.
+  `eprint(s)` are the same pair for standard error. Each takes any
+  number of things to print, joined by one space and written as an
+  f-string writes them: `println("x =", x)`.
 
 A doc comment is one or more `///` lines directly above what it
 documents, with no blank line between: a declaration, above its
@@ -1362,7 +1364,8 @@ fallback  or
   the way back is `x != 0`. `xs as []f64` views a `[]float` as a
   `[]f64`, and `xs as []i64` a `[]int`, either way and for free;
   `&(w as []f64)` passes a mutable slice `w` to a `mut []f64`
-  parameter. No other slices convert.
+  parameter. In an arm of `match type T` that names one type, a `[]T`
+  is viewed as that type's slice is. No other slices convert.
 
 ## 15. Closures
 
