@@ -732,10 +732,15 @@ fn machine_of(setup: Setup) -> Machine! {
     }
 }
 
-fn conn_task(setup: Setup, o: Outlet, inbox: chan Dgram, reqs: chan Req, gone: chan (), ready: chan (), info: sync.Mutex[Info], reg: Registry?, quit: chan ()?, rebind: chan net.Udp?) {
+// A connection's task. first is the ID a listener knows a server's
+// connection by before it chooses its own, that of the client's first
+// Initial: it is the connection's until it ends, and taken out of the
+// table with the rest.
+fn conn_task(setup: Setup, o: Outlet, inbox: chan Dgram, reqs: chan Req, gone: chan (), ready: chan (), info: sync.Mutex[Info], reg: Registry?, first: string, quit: chan ()?, rebind: chan net.Udp?) {
     let mut m = match machine_of(setup) {
         Ok(m)  => m
         Err(e) => {
+            if let Some(r) = reg { r.table.lock(fn(t) { discard t.conns.remove(first) }) }
             info.lock(fn(i) { i.closure = Some(ConnError.LocalClosed(code: e.code, reason: e.reason, app: false)) })
             if let Some(q) = quit {
                 close(q)
@@ -886,6 +891,7 @@ fn conn_task(setup: Setup, o: Outlet, inbox: chan Dgram, reqs: chan Req, gone: c
         let old = registered
         r.table.lock(fn(t) {
             for c in old { discard t.conns.remove(c) }
+            discard t.conns.remove(first)
         })
     }
     if let Some(q) = quit {
@@ -1109,7 +1115,7 @@ fn dial_with(addr: string, cfg: ClientConfig, lim: Limits, stop: chan ()) -> Res
     let to_ready = ready
     let to_info = info.copy()
     conn.tasks.start(fn() {
-        if let Some(st) = setup.take() { conn_task(st, o, inbox, reqs, to_gone, to_ready, to_info.copy(), None, Some(quit), Some(rebind)) }
+        if let Some(st) = setup.take() { conn_task(st, o, inbox, reqs, to_gone, to_ready, to_info.copy(), None, "", Some(quit), Some(rebind)) }
     })
     select {
         <-ready => {}
@@ -1322,8 +1328,9 @@ fn listen_task(sock: net.Udp, cfg: ServerConfig, lim: Limits, retry_after: int, 
         let to_gone = gone
         let to_ready = ready
         let to_reg = reg.copy()
+        let to_first = h.dcid
         kids.start(fn() {
-            if let Some(st) = setup.take() { conn_task(st, to_o, to_inbox, reqs, to_gone, to_ready, info.copy(), Some(to_reg.copy()), None, None) }
+            if let Some(st) = setup.take() { conn_task(st, to_o, to_inbox, reqs, to_gone, to_ready, info.copy(), Some(to_reg.copy()), to_first, None, None) }
         })
         let to_accepted = accepted
         let to_quit = quit

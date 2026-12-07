@@ -2022,7 +2022,9 @@ own stays above the declaration, statement, field, variant, arm, case or
 row that follows it. One that ends a line stays at the end of that line,
 two spaces after the code, including after an opening brace and after a
 block written on one line. Trailing comments on adjacent lines at the
-same indentation align on the longest of those lines.
+same indentation align on the longest of those lines. A block comment
+written before something on its line stays before it, a space between:
+`a + /* inside */ b`, `/* between */ Green`, `/* x */ Blue => 3`.
 
 ```
 struct Machine {
