@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IP address classification in std/net: a design sketch · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>net-ip-classification.md</b></nav>
+<main>
+<h1 id="ip-address-classification-in-stdnet-a-design-sketch"><a href="#ip-address-classification-in-stdnet-a-design-sketch">IP address classification in std/net: a design sketch</a></h1>
+<p>Status: proposed. Nothing of it is built. It answers a gap that soundness
+hunt 14 found beside its U4: std gives a program no way to ask whether
+an address is an internal one. Every program that must refuse internal
+addresses writes its own string test, and those tests are easy to get
+around.</p>
+<h2 id="why"><a href="#why">Why</a></h2>
+<p><code>url.parse</code> keeps a numeric host as it is written. <code>net.dial</code> resolves
+the host through the C library, which reads <code>127.1</code>, <code>0x7f.1</code>,
+<code>2130706433</code>, <code>0177.0.0.1</code> and <code>0x7f000001</code> as 127.0.0.1. Suppose a
+server fetches URLs on a user's behalf and refuses internal addresses
+by comparing <code>u.host</code> with <code>"127.0.0.1"</code> or <code>"localhost"</code>, or with a
+prefix such as <code>"10."</code>. All of these spellings pass the test and still
+reach the loopback.</p>
+<p>A sound filter needs two things std lacks:</p>
+<ol>
+<li>A strict parser and a classification of addresses, so that the
+question is asked of an address, not of a string.</li>
+<li>A way to dial exactly the addresses that were checked. Otherwise a
+name can resolve to a public address for the check and to an
+internal one for the dial (DNS rebinding).</li>
+</ol>
+<p>U4 itself, making <code>url.parse</code> and <code>net.dial</code> agree on what a numeric
+host names, is a separate and smaller change. This page assumes it is
+done or decided, and builds the rest on top.</p>
+<h2 id="what-std-has-to-build-on"><a href="#what-std-has-to-build-on">What std has to build on</a></h2>
+<ul>
+<li><code>x509.ip_bytes</code> (std/crypto/x509) already parses strictly. It takes
+only four dotted decimal numbers, with no leading zero, and RFC 4291
+hex groups with one <code>::</code> at most. It has no IPv4 tail
+(<code>::ffff:1.2.3.4</code>) and no zone. It is the seed of <code>parse_ip</code> below
+and would move to std/net, with x509 calling it there.</li>
+<li><code>net.split_host_port</code> and <code>net.join_host_port</code> handle the
+<code>host:port</code> text.</li>
+<li><code>net.dial</code> and <code>net.dial_ctx</code> take <code>host:port</code> and resolve the name
+themselves. std has no call that resolves without dialing, and none
+that dials an address it was given.</li>
+<li>std/net/http's client follows redirects, and https, http3 and wss
+each dial on their own. None of them takes a hook that sees the
+address before it connects.</li>
+</ul>
+<h2 id="the-design"><a href="#the-design">The design</a></h2>
+<h3 id="1-an-address-type-and-a-strict-parser"><a href="#1-an-address-type-and-a-strict-parser">1. An address type and a strict parser</a></h3>
+<pre class="code">/// An IPv4 or IPv6 address: 4 or 16 bytes.
+pub struct Ip { ... }
+
+/// The address s spells, or None. IPv4 is four decimal numbers from 0
+/// to 255 joined by dots, with no leading zero ("010.0.0.1" is refused,
+/// not read as octal), and nothing else: not "127.1", "0x7f.0.0.1" or
+/// "2130706433", which C's inet_aton accepts. IPv6 is RFC 4291's text
+/// form, with at most one "::" and an optional IPv4 tail. A zone
+/// ("%eth0") is refused: an address with a zone names a link-local
+/// address on one interface.
+pub fn parse_ip(s: string) -&gt; Ip?
+
+pub fn (ip: Ip) is_v4() -&gt; bool
+pub fn (ip: Ip) bytes() -&gt; string          // 4 or 16 bytes
+pub fn (ip: Ip) format() -&gt; string         // dotted decimal; RFC 5952 for v6</pre>
+<h3 id="2-classification"><a href="#2-classification">2. Classification</a></h3>
+<p>Each function asks a question about the address. IPv4 carried inside
+IPv6 is unwrapped first (see 3).</p>
+<table>
+<thead>
+<tr><th>function</th><th>IPv4</th><th>IPv6</th></tr>
+</thead>
+<tbody>
+<tr><td><code>is_unspecified</code></td><td>0.0.0.0</td><td><code>::</code></td></tr>
+<tr><td><code>is_loopback</code></td><td>127.0.0.0/8</td><td><code>::1</code></td></tr>
+<tr><td><code>is_private</code></td><td>10/8, 172.16/12, 192.168/16 (RFC 1918)</td><td>fc00::/7 (unique local)</td></tr>
+<tr><td><code>is_link_local</code></td><td>169.254/16</td><td>fe80::/10</td></tr>
+<tr><td><code>is_multicast</code></td><td>224/4</td><td>ff00::/8</td></tr>
+<tr><td><code>is_shared</code></td><td>100.64/10 (carrier-grade NAT)</td><td>–</td></tr>
+<tr><td><code>is_documentation</code></td><td>192.0.2/24, 198.51.100/24, 203.0.113/24</td><td>2001:db8::/32</td></tr>
+<tr><td><code>is_reserved</code></td><td>0/8, 240/4, 255.255.255.255, 192.0.0/24, 198.18/15</td><td>100::/64 (discard), IANA's other special-purpose blocks</td></tr>
+</tbody>
+</table>
+<p>An SSRF filter wants this one:</p>
+<pre class="code">/// Whether the address is an ordinary address of the public internet:
+/// none of the above, after IPv4 carried in IPv6 is unwrapped. This is
+/// what a server fetching a URL on a user's behalf should be allowed
+/// to reach.
+pub fn (ip: Ip) is_public() -&gt; bool</pre>
+<p>The tables follow IANA's IPv4 and IPv6 special-purpose address
+registries. These change rarely, and a change is a std release note.</p>
+<h3 id="3-ipv4-inside-ipv6"><a href="#3-ipv4-inside-ipv6">3. IPv4 inside IPv6</a></h3>
+<p>A filter that classifies only the IPv6 form can be bypassed by an IPv4
+address written as IPv6. So each function first unwraps:</p>
+<ul>
+<li><code>::ffff:a.b.c.d</code>, IPv4-mapped (what a dual-stack socket reports);</li>
+<li><code>::a.b.c.d</code>, the deprecated IPv4-compatible form;</li>
+<li><code>64:ff9b::/96</code>, NAT64, with the IPv4 address in the low 32 bits;</li>
+<li><code>2002::/16</code>, 6to4, with the IPv4 address in bits 16 to 48.</li>
+</ul>
+<pre class="code">/// The IPv4 address this IPv6 one carries (mapped, compatible, NAT64
+/// or 6to4), or None.
+pub fn (ip: Ip) embedded_v4() -&gt; Ip?</pre>
+<p>So <code>::ffff:127.0.0.1</code> is a loopback address, and <code>64:ff9b::a00:1</code> is a
+private one.</p>
+<h3 id="4-check-what-is-dialed-not-what-is-named"><a href="#4-check-what-is-dialed-not-what-is-named">4. Check what is dialed, not what is named</a></h3>
+<p>DNS can undo a check made on a name. The name resolves to a public
+address when it is checked and to 127.0.0.1 when it is dialed, and a
+redirect can move the client to a new name. So the filter has to see
+the addresses the dial uses, and the dial has to use only those:</p>
+<pre class="code">/// The addresses host resolves to, in the order net.dial tries them.
+pub fn resolve(host: string) -&gt; List[Ip]!
+
+/// A dial to one checked address, with no resolution in between.
+pub fn dial_ip(ip: Ip, port: int) -&gt; Conn!
+
+/// A dialer that asks allow about each address before it connects,
+/// for http's client and its redirects.
+pub struct Dialer { pub allow: fn(Ip) -&gt; bool ... }</pre>
+<p>http's client, and https, http3 and wss, would each take a <code>Dialer</code>.
+Then every connection passes the check, including each redirect's.
+Go's <code>net.Dialer.Control</code> plays the same part.</p>
+<h2 id="cases-a-test-should-hold"><a href="#cases-a-test-should-hold">Cases a test should hold</a></h2>
+<table>
+<thead>
+<tr><th>input</th><th><code>parse_ip</code></th><th>classification</th></tr>
+</thead>
+<tbody>
+<tr><td><code>127.0.0.1</code></td><td>127.0.0.1</td><td>loopback</td></tr>
+<tr><td><code>127.1</code>, <code>0x7f.1</code>, <code>2130706433</code>, <code>0177.0.0.1</code>, <code>0x7f000001</code></td><td>None</td><td>not an address (and, after U4, not dialed as one)</td></tr>
+<tr><td><code>010.0.0.1</code></td><td>None (leading zero)</td><td>–</td></tr>
+<tr><td><code>10.1.2.3</code></td><td>ok</td><td>private</td></tr>
+<tr><td><code>172.31.255.255</code> / <code>172.32.0.0</code></td><td>ok / ok</td><td>private / public</td></tr>
+<tr><td><code>169.254.169.254</code></td><td>ok</td><td>link-local (cloud metadata)</td></tr>
+<tr><td><code>100.64.0.1</code></td><td>ok</td><td>shared</td></tr>
+<tr><td><code>0.0.0.0</code></td><td>ok</td><td>unspecified</td></tr>
+<tr><td><code>::1</code>, <code>0:0:0:0:0:0:0:1</code></td><td>ok</td><td>loopback</td></tr>
+<tr><td><code>::ffff:127.0.0.1</code>, <code>::ffff:7f00:1</code></td><td>ok</td><td>loopback (mapped)</td></tr>
+<tr><td><code>64:ff9b::7f00:1</code></td><td>ok</td><td>loopback (NAT64)</td></tr>
+<tr><td><code>2002:7f00:1::</code></td><td>ok</td><td>loopback (6to4)</td></tr>
+<tr><td><code>fe80::1%eth0</code></td><td>None (zone)</td><td>–</td></tr>
+<tr><td><code>fd00::1</code></td><td>ok</td><td>private</td></tr>
+<tr><td><code>2001:db8::1</code></td><td>ok</td><td>documentation</td></tr>
+<tr><td><code>8.8.8.8</code>, <code>2606:4700::1111</code></td><td>ok</td><td>public</td></tr>
+</tbody>
+</table>
+<h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
+<p>Each step is one pull request.</p>
+<ol>
+<li><strong>This page.</strong></li>
+<li>**<code>Ip</code>, <code>parse_ip</code> and the classification**, in std/net, with the
+case table as a test. <code>x509.ip_bytes</code> moves here and gains the IPv4
+tail, and x509 calls it from std/net.</li>
+<li>**<code>resolve</code> and <code>dial_ip</code>**, with a test that dials a loopback
+listener by address and checks that <code>resolve("localhost")</code> holds a
+loopback address.</li>
+<li>**The <code>Dialer</code> hook** in http's client and its redirects, then in
+https, http3 and wss. Tests: a redirect to a loopback URL is refused
+when <code>allow</code> refuses loopback, and a name that resolves to loopback
+is refused just as its numeric form is.</li>
+</ol>
+<h2 id="choices-for-the-user"><a href="#choices-for-the-user">Choices for the user</a></h2>
+<ol>
+<li><strong>Build it at all, or stop at U4?</strong> Recommended: **build steps 2
+and 3 with U4**, and step 4 after them. U4 alone makes <code>u.host</code> name
+what is dialed, but every program still writes its own range test,
+and it gets IPv4-in-IPv6 wrong. Steps 2 and 3 are small and have no
+callers to change.</li>
+<li>**What <code>parse_ip</code> does with a zone**: refuse it, or keep it as a
+field? Recommended: <strong>refuse it</strong>. A zone matters only for
+link-local addresses, which a filter refuses anyway, and a program
+that needs one can split it off itself.</li>
+<li>**Where <code>Dialer</code> lives**: in std/net, taken by each client, or a
+field of <code>http.Client</code> alone? Recommended: <strong>std/net</strong>, so that
+https, http3 and wss can take the same hook. The http clients are
+where SSRF happens, but wss dials user-supplied URLs too.</li>
+<li>**<code>is_public</code> for IPv4-in-IPv6 forms that are only formats** (6to4,
+NAT64): unwrap them, or count them as public IPv6? Recommended:
+<strong>unwrap</strong>. A host behind NAT64 really reaches the IPv4 address
+they carry, and a filter that misses this is exactly the hole this
+page closes.</li>
+</ol>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

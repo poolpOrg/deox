@@ -211,6 +211,7 @@ under a suite of the same hash, within a day of its issue.</p>
 <ul>
 <li><a href="#Conn.set_stop"><code>pub fn (c: mut Conn) set_stop(stop: chan ())</code></a></li>
 <li><a href="#Conn.alpn"><code>pub fn (c: Conn) alpn() -&gt; string</code></a></li>
+<li><a href="#Conn.resumed"><code>pub fn (c: Conn) resumed() -&gt; bool</code></a></li>
 <li><a href="#Conn.remote_addr"><code>pub fn (c: Conn) remote_addr() -&gt; string</code></a></li>
 <li><a href="#Conn.closure"><code>pub fn (c: Conn) closure() -&gt; ConnError?</code></a></li>
 <li><a href="#Conn.send_datagram"><code>pub fn (c: Conn) send_datagram(data: string) -&gt; Result[(), DatagramError]</code></a></li>
@@ -638,6 +639,13 @@ when stop receives or closes, as net.Conn.set_stop does a read.</p>
 <pre>pub fn (c: <a href="#Conn">Conn</a>) alpn() -&gt; string</pre>
 <p>The application protocol agreed by ALPN.</p>
 </div>
+<h4 id="Conn.resumed"><a href="#Conn.resumed">fn (Conn) resumed</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) resumed() -&gt; bool</pre>
+<p>Whether the handshake resumed an earlier connection&#39;s session by a
+ticket (<code>ClientConfig.tickets</code>), rather than run in full: the server
+then sent no certificate.</p>
+</div>
 <h4 id="Conn.remote_addr"><a href="#Conn.remote_addr">fn (Conn) remote_addr</a></h4>
 <div class="method">
 <pre>pub fn (c: <a href="#Conn">Conn</a>) remote_addr() -&gt; string</pre>
@@ -1015,8 +1023,11 @@ packets carry its messages and which keys protect them.</p>
     /// This side&#39;s transport parameters.
     pub params: <a href="#Params">Params</a>
     /// The tickets servers gave, which a handshake with the same name
-    /// offers to resume with; client_config makes an empty store, and
-    /// configurations that share one resume each other&#39;s.
+    /// offers to resume with, once this configuration has verified the
+    /// server&#39;s chain again. client_config makes an empty store. A copy
+    /// of a configuration shares its store, and so resumes the other&#39;s
+    /// sessions: to keep a copy apart, give it a store of its own,
+    /// `cfg.tickets = quic.tickets()`.
     pub tickets: <a href="#Tickets">Tickets</a>
     // private fields omitted
 }</pre>
