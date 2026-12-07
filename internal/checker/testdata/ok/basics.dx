@@ -12,7 +12,7 @@ pub enum Shape {
 
 fn (p: Point) norm() -> f64 => p.x * p.x + p.y * p.y
 fn (p: mut Point) scale(k: f64) { p.x *= k; p.y *= k }
-fn (p: own Point) into_tuple() -> (f64, f64) => (p.x, p.y)
+fn (p: Point) into_tuple() -> (f64, f64) => (p.x, p.y)
 
 fn (s: Shape) area() -> f64 {
     return match s {
