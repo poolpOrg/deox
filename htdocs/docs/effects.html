@@ -933,6 +933,103 @@ around a closure that waits: it runs under both backends
 section and docs/chapters/effects.md state the rule (#947). std/ui's
 own change followed in #960, by the main lane: <code>ui.task</code> is given a
 closure in an update, and <code>ui.task_for</code> is gone.</p>
+<h2 id="an-effect-on-a-plain-function-type-a-sketch-1102"><a href="#an-effect-on-a-plain-function-type-a-sketch-1102">An effect on a plain function type (a sketch, #1102)</a></h2>
+<p>Status: a sketch for the user's choice; nothing is built.</p>
+<h3 id="what-is-wrong-today-1"><a href="#what-is-wrong-today-1">What is wrong today</a></h3>
+<p>std/ui runs a component's handlers in the loop's task: <code>on_input</code>'s
+function maps a field's text to a message, <code>map</code>'s lifts a child's
+message, <code>on_address</code> and <code>on_window</code> make one from an event of the
+window. docs/components.md says a handler makes a message and nothing
+else. Nothing checks it. A handler that receives on a channel or calls
+a function that parks holds the page's loop, and every event after it
+waits.</p>
+<p>Only two things can promise an effect about a function value today: a
+C function pointer type, <code>@noblock extern "c" fn(...)</code>, and a type
+parameter bounded by one, <code>F: fn(f32) -&gt; f32 + realtime</code>. Neither
+fits. The bound cannot be stored: `fn on_input[M, F: fn(string) -&gt; M</p>
+<ul>
+<li>noblock](f: own F)<code>cannot put</code>f<code>into</code>Handler.Text(f: fn(string)
+-&gt; M)<code>, which is refused as "cannot use a value of type F as
+fn(string) -&gt; M", and </code>M<code>cannot be inferred through the bound. A
+plain</code>fn` type refuses the attribute ("an attribute in a type is an
+effect of a C function pointer type").</li>
+</ul>
+<h3 id="the-rule-1"><a href="#the-rule-1">The rule</a></h3>
+<p>A plain function type may carry the checked effects, as a C function
+pointer type does: <code>@noblock fn(string) -&gt; M</code>. The effects are part of
+the type (<code>types.Signature.Effects</code>, which C pointer types use already).</p>
+<ul>
+<li><strong>Where a marked type is wanted</strong>, a function named there is held to
+its effects once its package's are known (the <code>fnPtrConvs</code> check of
+C pointer types). A closure written there is checked as a function
+declared with them, its callees inferred within its package as any
+function's are. Across packages only what is written counts.</li>
+<li><strong>A value of an unmarked type does not convert to a marked one.</strong>
+The error says where to write the effect. A marked value converts
+to the unmarked type, and to a type marked with fewer effects: it
+keeps more than either promises. (C pointer types stay as they are,
+two types, since C sees no conversion.)</li>
+<li><strong>A call through a marked value keeps its effects.</strong> A call through
+an unmarked one keeps none, as today.</li>
+<li><strong>Handing over is unchanged.</strong> A closure given to an <code>own @noblock
+fn</code> parameter is still out of its writer's reach; it is checked
+against the type in its place.</li>
+</ul>
+<p>It is not an effect system with variables (see "Alternatives not
+taken"): there is no effect polymorphism, only a fixed promise written
+on a type. A generic function over a function value keeps its bound,
+<code>F: fn(f32) -&gt; f32 + realtime</code>, and is transparent as before.</p>
+<h3 id="how-stdui-then-reads-1"><a href="#how-stdui-then-reads-1">How std/ui then reads</a></h3>
+<p><code>on_input[M](f: own @noblock fn(string) -&gt; M)</code>,
+<code>map[A, B](node: own Node[A], f: own @noblock fn(A) -&gt; B)</code>,
+<code>on_address[M](f: own @noblock fn(string) -&gt; M)</code> and
+<code>on_window[M](event: string, f: own @noblock fn() -&gt; M)</code>. The
+<code>Handler</code> and <code>Op</code> variants and the loop's lists hold the marked types.
+The events of #1102 (<code>on_event</code>, <code>on_pointer_down</code>) would be written
+the same way. <code>task</code> stays unmarked: its closure is the one that may
+wait. A handler that parks is refused where it is passed: "on_input's
+handler must not park: slow receives on a channel (line 12)".</p>
+<h3 id="what-it-costs-measured-on-main-2026-12-07"><a href="#what-it-costs-measured-on-main-2026-12-07">What it costs, measured on main (2026-12-07)</a></h3>
+<ul>
+<li><strong>Programs.</strong> Every function given to <code>on_input</code> (18 places in the
+todo example, cmd/deox's pages and std/ui's tests; the docs show the
+same shapes), <code>on_address</code> (4), <code>map</code> (4) and <code>on_window</code> (2) was
+read. All but
+one build a message from what they are given, or call <code>len()</code>.
+The one, the todo example's <code>route</code>, reads <code>dom.location()</code>: std/dom
+writes no effect on it, so it would be refused until it does.
+Writing <code>@noblock</code> on <code>dom.location</code> and <code>dom.path</code> was tried, and
+both keep it as written. So the cost is an annotation on the std/dom
+getters a handler may call, and no change to a program.</li>
+<li><strong>The checker.</strong> The parser accepts the attributes on a plain <code>fn</code>
+type. The assignment rule gains the conversion above. A closure is
+checked against the type where one is wanted, and <code>valueCall</code> keeps
+a marked type's effects (today it does so for C pointer types alone).</li>
+<li><strong>The backends.</strong> Nothing at run time: the effects are erased. The
+type's mangled name carries them (<code>eff1.</code>), so a marked type and its
+unmarked twin must name one C type, or the conversion must be a
+cast. To settle in the PR.</li>
+</ul>
+<h3 id="alternatives"><a href="#alternatives">Alternatives</a></h3>
+<ul>
+<li><strong>(B) Generic constructors with a marker bound,</strong> <code>F: fn(string) -&gt;
+M + noblock</code>. They need a conversion of <code>F</code> to a plain <code>fn</code> type and
+inference of <code>M</code> through a bound, two changes that serve only this.
+The handler stays unmarked once stored, so the loop's call keeps
+nothing.</li>
+<li><strong>(C) Leave it.</strong> A blocking handler blocks the loop's task; the docs
+say so, and nothing checks it.</li>
+</ul>
+<h3 id="choices-for-the-user-1"><a href="#choices-for-the-user-1">Choices for the user</a></h3>
+<ol>
+<li>(A), (B) or (C). Recommended: (A).</li>
+<li>Which effects a plain function type may carry: all the checked ones
+(<code>@noblock</code>, <code>@noalloc</code>, <code>@nopanic</code>, <code>@realtime</code>), as a C pointer
+type may. Recommended: all, since the rule is the same for each.
+Or <code>@noblock</code> alone for now.</li>
+<li>Whether a marked value converts to the unmarked type silently.
+Recommended: yes, since it keeps more than the unmarked type asks.</li>
+</ol>
 <h2 id="bounded-time"><a href="#bounded-time">Bounded time</a></h2>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/464">#464</a>, step 3.
 What the four effects refuse makes the time of each operation
