@@ -1,0 +1,28 @@
+import "dom"
+import "time"
+import "web"
+
+// Sends a note, and says what the server answered.
+fn send(note: string) -> string {
+    let mut req = web.request("PUT", "/notes/today", note)
+    req.headers.set("Content-Type", "text/plain")
+    let mut c = web.client()
+    c.timeout = 5 * time.second
+    return match c.send(req) {
+        Ok(r) if r.ok() => f"kept: {r.status} {r.reason}"
+        Ok(r)           => f"refused: {r.status} {r.reason}"
+        Err(e)          => e.message()
+    }
+}
+
+fn main() {
+    let p = dom.create("p")
+    dom.body().append(p)
+    match web.get("greeting.txt") {
+        Ok(r)  => p.set_text(r.body)
+        Err(e) => p.set_text(e.message())
+    }
+    let out = dom.create("p")
+    dom.body().append(out)
+    out.set_text(send("milk"))
+}
