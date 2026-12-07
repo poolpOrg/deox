@@ -166,7 +166,9 @@ and <code>from</code> and <code>borrow</code> are contextual, in a borrowed resu
 functions, not keywords. <code>println(s)</code> writes a line and <code>print(s)</code>
 the text alone, each to standard output or, with <code>to: w</code>, to
 anything with a <code>write</code> method (SPEC §5.5); <code>eprintln(s)</code> and
-<code>eprint(s)</code> are the same pair for standard error.</li>
+<code>eprint(s)</code> are the same pair for standard error. Each takes any
+number of things to print, joined by one space and written as an
+f-string writes them: <code>println("x =", x)</code>.</li>
 </ul>
 <p>A doc comment is one or more <code>///</code> lines directly above what it
 documents, with no blank line between: a declaration, above its

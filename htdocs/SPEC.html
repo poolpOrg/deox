@@ -1889,20 +1889,32 @@ in one piece: lines printed by different tasks do not interleave, and
 nothing is buffered. <code>print(s)</code> writes <code>s</code> alone, so that two calls
 write on one line. <code>eprintln(s)</code> and <code>eprint(s)</code> are the same pair for
 standard error.</p>
+<p>Each of the four takes any number of things to print, joined by one
+space: <code>println("x =", x, "y =", y)</code> writes <code>x = 3 y = 4.5</code>. A thing
+to print is anything the braces of an f-string accept (SYNTAX §19), written
+as they write it, so the call is <code>println(f"{"x ="} {x} {"y ="} {y}")</code>
+and is compiled as that: the arguments are evaluated from left to
+right, the line is one string and one write, and what the call
+allocates or may do is what the f-string does. One argument that is a
+string is printed as it is, with nothing copied; <code>println()</code> writes
+the newline alone, and <code>print()</code> nothing. No space is added to what a
+string holds, and none after the last. This is the four builtins'
+own: a function of the program's has <code>xs: ..T</code>, of one element type
+(§3.4).</p>
 <p><code>println(s, to: w)</code> and <code>print(s, to: w)</code> write to <code>w</code> instead, by one
 call of its <code>write</code>: with <code>s</code> and the newline as one string for
 <code>println</code>, with <code>s</code> alone for <code>print</code>. The destination is anything with a method <code>write(data:
 string)</code> that returns a <code>Result</code>, which is what an <code>io.Writer</code> has:
 <code>os.stderr()</code> and <code>os.stdout()</code>, a file, a socket, a buffer, a type of
 the program's own.</p>
-<pre class="code">println("listening")
-println("cannot bind", to: os.stderr())
+<pre class="code">println("listening on", port)
+println("cannot bind", addr, to: os.stderr())
 println("hello", to: conn)
 println("a line of the report", to: &amp;buffer)</pre>
 <ul>
-<li><strong>The name is required and comes last.</strong> A second argument without
-it reads as a second thing to print, and is refused with the name it
-needs.</li>
+<li><strong>The name is required and comes last.</strong> An argument without it is
+one more thing to print, so the destination is always named, after
+everything that is printed.</li>
 <li>**<code>&amp;</code> says the destination changes**, as it does for any argument:
 it is written <code>&amp;w</code> when <code>w</code>'s <code>write</code> takes its receiver by <code>mut</code>,
 as a buffer's does, and without it when the write changes nothing of

@@ -302,6 +302,10 @@ target has, and to a loop over the lanes where it has none.</p>
 <pre>pub fn println(s: string)</pre>
 <p>Writes s and a newline to standard output, at once and whole: lines
 from different tasks do not interleave, and nothing is buffered.</p>
+<p>It takes any number of things to print, joined by one space, each
+written as an f-string writes it: println(&#34;x =&#34;, x, &#34;y =&#34;, y) is
+println(f&#34;{&#34;x =&#34;} {x} {&#34;y =&#34;} {y}&#34;), and println() is the newline
+alone.</p>
 <p>With a destination, named to, the line goes there instead: to
 anything with a write method, as an io.Writer has, by one call of
 it. A destination that its write changes is written &amp;w, as an
@@ -317,15 +321,17 @@ program that must know calls write itself and reads its result.</p>
 <pre>pub fn print(s: string)</pre>
 <p>Writes s to standard output, or to the destination named to, with
 nothing after it: print(&#34;a&#34;) then print(&#34;b&#34;) writes ab. println
-writes a line.</p>
+writes a line. It takes several things to print as println does,
+joined by one space.</p>
 <h3 id="eprintln"><a href="#eprintln">fn eprintln</a></h3>
 <pre>pub fn eprintln(s: string)</pre>
 <p>Writes s and a newline to standard error, at once and whole, as
-println does to standard output.</p>
+println does to standard output, and several things joined by one
+space as it does: eprintln(&#34;cannot bind&#34;, addr).</p>
 <h3 id="eprint"><a href="#eprint">fn eprint</a></h3>
 <pre>pub fn eprint(s: string)</pre>
 <p>Writes s to standard error, with nothing after it. eprintln writes
-a line.</p>
+a line. It takes several things to print, joined by one space.</p>
 <h3 id="assert"><a href="#assert">fn assert</a></h3>
 <pre>@noalloc @noblock
 pub fn assert(cond: bool, msg: string = &#34;assertion failed&#34;)</pre>

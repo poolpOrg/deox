@@ -157,10 +157,12 @@ caller keeps them. Chapter 7 covers the two other modes, <code>mut</code> and
 <p><code>println(s)</code> writes a string and a newline to standard output, and
 <code>eprintln(s)</code> writes them to standard error. <code>print(s)</code> and
 <code>eprint(s)</code> write the string alone, for a line made of several pieces.
-All four take a string, so
-anything else goes through an f-string: <code>println(f"{n}")</code>. The braces
-hold any expression, followed by a format after a colon if you want
-one: <code>{x:.2f}</code>, <code>{n:08b}</code>, <code>{s:-10}</code>.</p>
+All four take as many things to print as you give them and put one
+space between them: <code>println("total:", n, "of", max)</code>. A number, a
+bool, a list or a struct of yours is written as an f-string writes
+it. An f-string is for the rest: text without the spaces, or a format,
+<code>println(f"{n}/{max}")</code>. The braces hold any expression, followed by a
+format after a colon if you want one: <code>{x:.2f}</code>, <code>{n:08b}</code>, <code>{s:-10}</code>.</p>
 <p><code>println</code> and <code>print</code> take a destination too, by name: <code>to:</code> is
 anything with a <code>write</code> method, as a file, a socket and standard error
 have. The line is written there by one call of it.</p>
