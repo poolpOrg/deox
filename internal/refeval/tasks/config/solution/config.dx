@@ -29,8 +29,8 @@ fn entries(text: string) -> Result[Map[string, Entry], ConfigError] {
         let eq = strings.index(l, "=") or return Err(Syntax(n))
         let key = strings.trim_space(l[..eq])
         if key.len() == 0 { return Err(Syntax(n)) }
-        if m.contains(key) { return Err(Duplicate(n, key.copy())) }
-        m.insert(key.copy(), Entry{ value: strings.trim_space(l[eq + 1..]), line: n })
+        if m.contains(key) { return Err(Duplicate(n, key)) }
+        m.insert(key, Entry{ value: strings.trim_space(l[eq + 1..]), line: n })
     }
     return Ok(m)
 }
@@ -38,7 +38,7 @@ fn entries(text: string) -> Result[Map[string, Entry], ConfigError] {
 pub fn parse(text: string) -> Result[Map[string, string], ConfigError] {
     let es = entries(text)?
     let mut m = [string, string]{}
-    for (k, e) in es { m.insert(k.copy(), e.value.copy()) }
+    for (k, e) in es { m.insert(k, e.value) }
     return Ok(m)
 }
 
@@ -47,8 +47,8 @@ pub fn port(text: string) -> Result[int, ConfigError] {
     match es.get("port") {
         None    => return Ok(8080)
         Some(e) => {
-            let p = strings.parse_int(e.value) or return Err(BadPort(e.line, e.value.copy()))
-            if p < 1 || p > 65535 { return Err(BadPort(e.line, e.value.copy())) }
+            let p = strings.parse_int(e.value) or return Err(BadPort(e.line, e.value))
+            if p < 1 || p > 65535 { return Err(BadPort(e.line, e.value)) }
             return Ok(p)
         }
     }

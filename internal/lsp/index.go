@@ -262,6 +262,25 @@ func (b *indexer) visit(n any, parents []any) {
 	switch n := n.(type) {
 	case *ast.Ident:
 		tparams := b.tparams // of this declaration: the resolution runs later
+		if n.Name == "printed" {
+			// print(x, to: w) and println(x, to: w): the checker made
+			// the call one of the prelude's printed, a name no program
+			// writes, placed where the call is, at its parenthesis
+			// (internal/checker/printto.go). The name before it is
+			// still print's in the file, and it is the prelude's: a
+			// print of the program's own is not rewritten.
+			end := b.t.offsetOf(n.At)
+			for end > 0 && end <= len(b.t.src) && (b.t.src[end-1] == ' ' || b.t.src[end-1] == '\t') {
+				end--
+			}
+			for _, name := range []string{"println", "print"} {
+				lo := end - len(name)
+				if lo >= 0 && end <= len(b.t.src) && string(b.t.src[lo:end]) == name && (lo == 0 || !isIdentByte(b.t.src[lo-1])) {
+					b.add(lo, name, func() *target { return b.scopeTarget(name) })
+					return
+				}
+			}
+		}
 		b.add(b.t.offsetOf(n.At), n.Name, func() *target { return b.identTarget(n, tparams) })
 	case *ast.BasicLit:
 		if n.Kind != token.INT && n.Kind != token.TRUE && n.Kind != token.FALSE {
@@ -738,6 +757,18 @@ func (sn *snapshot) objTargetPlain(obj types.Object, name, cur string) *target {
 	return nil
 }
 
+// keptLine is the line that keeps v, a parameter kept with no mode
+// written; 0 when an interface says so, and -1 for any other variable.
+func (sn *snapshot) keptLine(v *types.Var) int {
+	if sn.info == nil {
+		return -1
+	}
+	if line, ok := sn.info.KeptVar(v); ok {
+		return line
+	}
+	return -1
+}
+
 // localTarget describes a local variable or a parameter.
 func (sn *snapshot) localTarget(v *types.Var, cur string) *target {
 	typ := "?"
@@ -748,6 +779,13 @@ func (sn *snapshot) localTarget(v *types.Var, cur string) *target {
 	switch {
 	case v.MutBind:
 		code = v.Name() + ": mut " + typ + " // names a part of the subject of match mut"
+	case v.IsParam && sn.keptLine(v) >= 0:
+		// Kept with no mode written: the declaration is shown as it is
+		// written, and the mode read from the body is said beside it.
+		code = v.Name() + ": " + typ + " // parameter, kept"
+		if line := sn.keptLine(v); line > 0 {
+			code += fmt.Sprintf(" (line %d keeps it)", line)
+		}
 	case v.IsParam && v.Mode != ast.Borrow:
 		code = v.Name() + ": " + v.Mode.String() + " " + typ + " // parameter"
 	case v.IsParam:

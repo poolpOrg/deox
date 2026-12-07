@@ -122,6 +122,42 @@ fn at(s: string, sub: string) -> int {
     assert(to_lower("HELLO, WORLD! ABCDEFGHIJKLMNOPQRSTUVWXYZ@[") == "hello, world! abcdefghijklmnopqrstuvwxyz@[", "lower across a block")
 }
 
+// plain_index is index a position at a time.
+fn plain_index(s: string, sub: string) -> int {
+    let mut i = 0
+    while i + sub.len() <= s.len() {
+        if s[i..i + sub.len()] == sub { return i }
+        i += 1
+    }
+    return -1
+}
+
+// index scans sixteen positions at once for two bytes of the needle,
+// compares a candidate's first two, four or eight bytes in place, and
+// leaves the end of the haystack to another loop: every length of
+// needle from 2 to 23, taken from every part of a text of fields
+// between separators, is found where a plain search finds it, and a
+// needle one byte off is not found.
+@test fn index_agrees_with_a_plain_search() {
+    let mut text = ""
+    for i in 0..200 { text.push(f"{i * 7919 % 100003};") }
+    text.push("zz;abab;;q")
+    for m in 2..24 {
+        let mut at = 0
+        while at + m <= text.len() {
+            let needle = text[at..at + m]
+            let got = index(text, needle) or -1
+            assert(got == plain_index(text, needle), f"index of {needle} is {got}, a plain search says {plain_index(text, needle)}")
+            let miss = f"{needle[..m - 1]}!"
+            assert(!contains(text, miss), f"{miss} is not in the text and was found")
+            at += 5
+        }
+        // The last m bytes, which no block of sixteen holds whole.
+        let tail = text[text.len() - m..]
+        assert((index(text, tail) or -1) == plain_index(text, tail), f"the last {m} bytes")
+    }
+}
+
 @test fn last_index_finds_the_final_match() {
     assert((last_index("a/b/c", "/") or 99) == 3, "last slash")
     assert((last_index("abc", "z") or 99) == 99, "no match")

@@ -1,0 +1,25 @@
+// An f-string whose parts bound its length reserves that much: the
+// values that fill each part's bound to the last byte, and f-strings
+// that have no bound.
+fn main() {
+    let lo: int = -9223372036854775807 - 1
+    let hi: u64 = 18446744073709551615
+    let small: i8 = -128
+    let wide: u128 = 340282366920938463463374607431768211455
+    let deep: i128 = -170141183460469231731687303715884105727 - 1
+    let yes = false
+    let r = '\u{10FFFF}'
+    let name = "a name of any length"
+    let mut keys = [string][]
+    for i in 0..3 { keys.push(f"key-{i}") }
+    println(keys[0], keys[1], keys[2])
+    println(f"{lo}")
+    println(f"{hi}|{lo}|{small}")
+    println(f"{wide}")
+    println(f"{deep}")
+    println(f"{yes}{r}{yes}")
+    println(f"{lo}{hi}{lo}{hi}")
+    println(f"{name}: {lo}")
+    println(f"{hi:x}")
+    println(f"{1.5}")
+}

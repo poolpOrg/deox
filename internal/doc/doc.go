@@ -106,6 +106,11 @@ type Func struct {
 	// writes them (fs net); empty for none, or when the package was not
 	// checked.
 	Uses string
+	// Keeps names the parameters, the receiver among them, that the
+	// function keeps with no mode written: read from its body, or from
+	// an interface its type claims (SPEC §2.9). The caller's value moves
+	// into the call. Empty when the package was not checked.
+	Keeps []string
 }
 
 // Type is a struct, an enum, an interface or a named type, with the
@@ -221,7 +226,8 @@ func Build(path string, opts Options) (*Package, error) {
 	return pkg, nil
 }
 
-// uses checks the package in dir and sets what each function uses.
+// uses checks the package in dir and sets what each function uses and
+// what it keeps.
 func (b *builder) uses(dir string) {
 	info, errs := checker.CheckDir(checker.Config{StdRoot: b.opts.StdRoot, Target: b.opts.Target}, dir)
 	if len(errs) > 0 || info.Caps == nil {
@@ -238,6 +244,7 @@ func (b *builder) uses(dir string) {
 	}
 	want := abs(dir)
 	sets := map[string]checker.Cap{}
+	keeps := map[string][]string{}
 	for fn, fc := range info.Caps.Funcs {
 		if fn.Pkg == nil || fn.Decl == nil || abs(fn.Pkg.Dir) != want {
 			continue
@@ -249,6 +256,9 @@ func (b *builder) uses(dir string) {
 			key = fn.Decl.Owner.Path[len(fn.Decl.Owner.Path)-1] + "." + key
 		}
 		sets[key] = fc.Set
+		for _, k := range info.Keeps(fn) {
+			keeps[key] = append(keeps[key], k.Name)
+		}
 	}
 	set := func(f *Func) {
 		key := f.Name
@@ -258,6 +268,7 @@ func (b *builder) uses(dir string) {
 		if c := sets[key]; c != 0 {
 			f.Uses = c.String()
 		}
+		f.Keeps = keeps[key]
 	}
 	for _, f := range b.pkg.Funcs {
 		set(f)

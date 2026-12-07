@@ -8,11 +8,11 @@
 
 @test fn returns_error() -> Result[(), Error] {
     let r: Result[int, string] = Err("the error value")
-    return Err(Boxed{ msg: "wrapped: " + (match r { Ok(_) => "none", Err(e) => e.copy() }) })
+    return Err(Boxed{ msg: "wrapped: " + (match r { Ok(_) => "none", Err(e) => e }) })
 }
 
 struct Boxed { msg: string }
-fn (b: Boxed) message() -> string => b.msg.copy()
+fn (b: Boxed) message() -> string => b.msg
 
 enum ParseError {
     Empty

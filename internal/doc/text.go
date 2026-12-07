@@ -149,7 +149,7 @@ func WriteBrief(w io.Writer, p *Package, names []string) error {
 			case *Value:
 				brief(&sb, "", it.Decl, it.Doc, "")
 			case *Func:
-				brief(&sb, "", it.Decl, it.Doc, it.Uses)
+				brief(&sb, "", it.Decl, it.Doc, it.Uses, it.Keeps...)
 			case *Type:
 				if it.Kind == "" {
 					sb.WriteString("// methods on " + it.Name + "\n")
@@ -157,7 +157,7 @@ func WriteBrief(w io.Writer, p *Package, names []string) error {
 					brief(&sb, "", it.Summary, it.Doc, "")
 				}
 				for _, m := range it.Methods {
-					brief(&sb, textIndent, m.Decl, m.Doc, m.Uses)
+					brief(&sb, textIndent, m.Decl, m.Doc, m.Uses, m.Keeps...)
 				}
 			default:
 				return fmt.Errorf("doc: cannot print an item of type %T", it)
@@ -174,9 +174,12 @@ func WriteBrief(w io.Writer, p *Package, names []string) error {
 // brief writes a declaration on one line, without its attributes and
 // its pub, and the first sentence of its doc as a comment after it,
 // with what it uses.
-func brief(sb *strings.Builder, indent string, d Decl, doc, uses string) {
+func brief(sb *strings.Builder, indent string, d Decl, doc, uses string, keeps ...string) {
 	sb.WriteString(indent + strings.TrimPrefix(lastLine(d.String()), "pub "))
 	s := FirstSentence(doc)
+	if len(keeps) > 0 {
+		s = strings.TrimSpace(s + " Keeps " + strings.Join(keeps, ", ") + ".")
+	}
 	if uses != "" {
 		s = strings.TrimSpace(s + " Uses " + uses + ".")
 	}
@@ -189,22 +192,54 @@ func brief(sb *strings.Builder, indent string, d Decl, doc, uses string) {
 // usesNote is what a listing writes after a function that uses
 // something.
 func usesNote(f *Func) string {
-	if f.Uses == "" {
+	var notes []string
+	if len(f.Keeps) > 0 {
+		notes = append(notes, "keeps "+strings.Join(f.Keeps, ", "))
+	}
+	if f.Uses != "" {
+		notes = append(notes, "uses "+f.Uses)
+	}
+	if len(notes) == 0 {
 		return ""
 	}
-	return "  // uses " + f.Uses
+	return "  // " + strings.Join(notes, "; ")
+}
+
+// keepsLine says which parameters a function keeps, as a sentence of
+// its doc: the declaration is printed as it is written, and a mode
+// read from the body is not written.
+func keepsLine(f *Func) string {
+	switch n := len(f.Keeps); n {
+	case 0:
+		return ""
+	case 1:
+		return "Keeps " + f.Keeps[0] + ": the caller's value moves into the call."
+	default:
+		return "Keeps " + strings.Join(f.Keeps[:n-1], ", ") + " and " + f.Keeps[n-1] + ": the caller's values move into the call."
+	}
+}
+
+// withKeeps is a function's doc with what it keeps as its last
+// paragraph.
+func withKeeps(f *Func) string {
+	line := keepsLine(f)
+	if line == "" || f.Doc == "" {
+		return f.Doc + line
+	}
+	return strings.TrimRight(f.Doc, "\n") + "\n\n" + line
 }
 
 // withUses is a function's doc with what it uses as its last paragraph.
 func withUses(f *Func) string {
+	doc := withKeeps(f)
 	if f.Uses == "" {
-		return f.Doc
+		return doc
 	}
 	line := "Uses " + f.Uses + " (docs/capabilities.md)."
-	if f.Doc == "" {
+	if doc == "" {
 		return line
 	}
-	return strings.TrimRight(f.Doc, "\n") + "\n\n" + line
+	return strings.TrimRight(doc, "\n") + "\n\n" + line
 }
 
 // FirstSentence is the doc text up to the first period that ends a

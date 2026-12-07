@@ -104,14 +104,22 @@ __attribute__((noreturn)) void board_reset(void) {
 	board_exit(0);
 }
 
+/* PendSV and SysTick, the two exceptions a program may take for its
+ * own: one that defines PendSV_Handler or SysTick_Handler, in C's
+ * names for them, has its function in the table, and one that does not
+ * has the fault. */
+__attribute__((weak, noreturn)) void PendSV_Handler(void) { board_fault(); }
+__attribute__((weak, noreturn)) void SysTick_Handler(void) { board_fault(); }
+
 /* The vector table: the initial stack pointer, then reset, NMI,
  * HardFault and the system exceptions of ARMv6-M and ARMv8-M, which
- * end in board_fault. No interrupt is enabled, so none has a vector. */
+ * end in board_fault but for the two above. No interrupt is enabled,
+ * so none has a vector. */
 __attribute__((section(".vectors"), used)) void *const board_vectors[16] = {
 	_stack_top,
 	board_reset,
 	board_fault, board_fault, board_fault, board_fault, board_fault, board_fault,
 	0, 0, 0,
 	board_fault, board_fault, 0,
-	board_fault, board_fault,
+	PendSV_Handler, SysTick_Handler,
 };

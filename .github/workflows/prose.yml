@@ -157,7 +157,7 @@ jobs:
   # ci.yml's tests still run, merging the change before they finish.
   all:
     name: ${{ needs.prose.outputs.heavy == 'true' && 'prose gate (ci.yml decides)' || 'all checks' }}
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (always()) }}
+    if: ${{ always() }}
     needs: [prose]
     # Seconds of work, and the required check: where ci.yml's "all
     # checks" runs, on the verdict runner (deox-verdict) when
@@ -166,6 +166,15 @@ jobs:
     runs-on: ${{ (vars.VERDICT_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-verdict"]') || 'ubuntu-24.04' }}
     timeout-minutes: 5
     steps:
+      # Never skipped: GitHub counts a skipped required check as passed,
+      # and on 7 December #1051 merged on its draft run's skipped
+      # "all checks" while the real run had not started. A draft's
+      # verdict fails instead; marking it ready runs everything.
+      - name: Not a draft
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
+        run: |
+          echo "a draft is not checked: mark the pull request ready for review"
+          exit 1
       - name: The prose job passed
         env:
           RESULT: ${{ needs.prose.result }}

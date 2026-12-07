@@ -1,6 +1,9 @@
 package checker
 
 import (
+	"fmt"
+	"path/filepath"
+
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/token"
 	"github.com/poolpOrg/deox/internal/types"
@@ -52,15 +55,13 @@ const recvIndex = -1
 
 // modeState is the checker's state for inferred modes.
 type modeState struct {
-	// vars are the variables of the parameters whose mode the body
-	// being checked may learn.
-	vars map[*types.Var]keep
 	// decls finds a function's declaration; inferable caches whether
 	// it has a parameter to infer.
 	decls     map[*types.Func]declOf
 	inferable map[*funcDecl]bool
-	// keptAt is where a body was found to keep each parameter.
-	keptAt map[*types.Param]keptAt
+	// into is where a variable moved into a call, by the place of the
+	// move: the function called and the parameter that took it.
+	into map[moveAt]movedInto
 	// lent are the parameters an interface their type claims says are
 	// lent: their method's body does not make them kept.
 	lent map[*types.Param]bool
@@ -71,9 +72,58 @@ type declOf struct {
 	p  *pkg
 }
 
-type keptAt struct {
-	file string
-	pos  token.Pos
+// moveAt is a move of a variable, by where it is.
+type moveAt struct {
+	v   *types.Var
+	pos token.Pos
+}
+
+// movedInto is the call a variable moved into: fn's parameter index
+// (recvIndex for the receiver) took it. fn is nil for a call of a
+// function value.
+type movedInto struct {
+	fn    *types.Func
+	name  string
+	index int
+}
+
+// noteInto records, after the argument or the receiver v of a call was
+// consumed at pos, that the call is where v moved.
+func (c *Checker) noteInto(v *types.Var, pos token.Pos, fn *types.Func, name string, index int) {
+	if v == nil || c.fn == nil || c.fn.moved[v] != pos {
+		return
+	}
+	if c.modes.into == nil {
+		c.modes.into = map[moveAt]movedInto{}
+	}
+	c.modes.into[moveAt{v, pos}] = movedInto{fn: fn, name: name, index: index}
+}
+
+// movedText says where v, moved at pos, went, and how to use it twice:
+// "moved at line 3" with secondUse's advice, or for a move into a call
+// whose callee was found to keep the value by its body, "moved into
+// serve at line 3 (line 12 keeps it)", the line being the callee's
+// (SYNTAX §5). There the callee's body decides, and no word at the
+// call lends the value instead.
+func (c *Checker) movedText(v *types.Var, pos token.Pos) (moved, advice string) {
+	advice = c.secondUse(v, fmt.Sprintf("at line %d", pos.Line))
+	in, ok := c.modes.into[moveAt{v, pos}]
+	if !ok || in.fn == nil || in.fn.Sig == nil {
+		return fmt.Sprintf("moved at line %d", pos.Line), advice
+	}
+	k, ok := c.info.Kept[modeOf(in.fn.Sig, in.index)]
+	if !ok {
+		return fmt.Sprintf("moved at line %d", pos.Line), advice
+	}
+	where := fmt.Sprintf("line %d", k.Pos.Line)
+	if k.File != c.file {
+		where = fmt.Sprintf("%s:%d", filepath.Base(k.File), k.Pos.Line)
+	}
+	moved = fmt.Sprintf("moved into %s at line %d (%s keeps it)", in.name, pos.Line, where)
+	if t := v.Type; t != nil && !types.IsCopyable(t) {
+		advice = fmt.Sprintf("%s keeps what it is given and %s cannot be copied, so %s can be used once: use it before the call, or make the call its last use", in.name, t, v.Name())
+	}
+	return moved, advice
 }
 
 // inferableType reports whether a parameter of type t has a mode to
@@ -177,10 +227,7 @@ func (c *Checker) modeParam(fd *funcDecl, i int, v *types.Var) {
 	if !inferableParam(fd, i) {
 		return
 	}
-	if c.modes.vars == nil {
-		c.modes.vars = map[*types.Var]keep{}
-	}
-	c.modes.vars[v] = keep{fn: fd.obj, index: i}
+	c.info.modeVars[v] = keep{fn: fd.obj, index: i}
 }
 
 // modeRecv is modeParam for a method's receiver.
@@ -188,10 +235,7 @@ func (c *Checker) modeRecv(fd *funcDecl, v *types.Var) {
 	if !inferableRecv(fd) {
 		return
 	}
-	if c.modes.vars == nil {
-		c.modes.vars = map[*types.Var]keep{}
-	}
-	c.modes.vars[v] = keep{fn: fd.obj, index: recvIndex}
+	c.info.modeVars[v] = keep{fn: fd.obj, index: recvIndex}
 }
 
 // keeps marks the last error as one the body met for keeping v, a
@@ -201,7 +245,7 @@ func (c *Checker) keeps(v *types.Var) {
 	if v == nil || len(c.errors) == 0 || c.fn == nil || v.Depth != c.fn.depth {
 		return
 	}
-	if k, ok := c.modes.vars[v]; ok && v.Mode == ast.Borrow {
+	if k, ok := c.info.modeVars[v]; ok && v.Mode == ast.Borrow {
 		c.errors[len(c.errors)-1].keeps = &k
 	}
 }
@@ -221,10 +265,7 @@ func (c *Checker) learnModes(fd *funcDecl, from int) bool {
 			continue
 		}
 		prm.Mode = ast.Own
-		if c.modes.keptAt == nil {
-			c.modes.keptAt = map[*types.Param]keptAt{}
-		}
-		c.modes.keptAt[prm] = keptAt{file: e.File, pos: e.Pos}
+		c.info.Kept[prm] = Kept{File: e.File, Pos: e.Pos}
 		learned = true
 	}
 	return learned

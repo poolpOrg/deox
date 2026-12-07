@@ -1,0 +1,16 @@
+import "example.com/keeps/store"
+
+fn keep(s: mut store.Server, c: store.Conn) => s.serve(c)
+
+fn main() {
+    let mut s = store.server()
+    let a = store.open(1)
+    let b = store.open(2)
+    println(store.id(a))
+    s.serve(a)
+    keep(&s, b)
+    println(store.id(a))
+    println(store.id(b))
+    let stopped = s.stop()
+    let again = s.stop()
+}

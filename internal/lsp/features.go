@@ -2,8 +2,10 @@ package lsp
 
 import (
 	"bytes"
+	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/checker"
@@ -46,8 +48,33 @@ func (s *Server) hover(doc *document, pos Position) any {
 			value += "\n\nUses `" + fc.Set.String() + "`."
 		}
 	}
+	if tg.fn != nil && sn.info != nil {
+		value += keepsNote(sn.info.Keeps(tg.fn))
+	}
 	r := sn.index(doc.path).text.span(occ.lo, occ.hi)
 	return &Hover{Contents: MarkupContent{Kind: "markdown", Value: value}, Range: &r}
+}
+
+// keepsNote is the paragraph of a function's hover that says which
+// parameters it keeps with no mode written (SPEC §2.9): the caller's
+// value moves into the call, and the declaration does not show it.
+func keepsNote(keeps []checker.KeptParam) string {
+	if len(keeps) == 0 {
+		return ""
+	}
+	var names []string
+	for _, k := range keeps {
+		n := "`" + k.Name + "`"
+		if k.Line > 0 {
+			n += fmt.Sprintf(" (line %d)", k.Line)
+		}
+		names = append(names, n)
+	}
+	moves := "value moves"
+	if len(names) > 1 {
+		moves = "values move"
+	}
+	return "\n\nKeeps " + strings.Join(names, ", ") + ": the caller's " + moves + " into the call."
 }
 
 // location is where a target is declared, as the protocol wants it.
