@@ -97,6 +97,91 @@ peak RSS) for the median run of five, at `DEOX_WORKERS` 1, 4 and
 unset; `perf record -g -e cycles:u` on a `-profile` build for the
 user-mode share.
 
+## 2026-12-07, dispatch under the LLVM backend: the call is not slower, the sum is
+
+The entry below left one thing unlooked at: the 10 million calls
+through an interface of `bench/dispatch` take 30 ms under the C
+backend and 52 to 56 under the LLVM backend. The call is the same
+under both. What costs is where clang keeps the float the loop adds
+the results to.
+
+Same machine and the same load as the entries around this one, so
+instruction counts are what is exact here, and times are only what one
+run beside another read, five runs each (gcc 16.2.1, clang 23.1.5).
+
+**One call, compared.** The loop is `for s in shapes { total +=
+s.area() }`. Both backends load the box and the table from the
+interface value and call the table's slot: three loads and an indirect
+call. The slot holds a small function written in C that unpacks the
+struct and runs the method. Under the C backend the method is in the
+same unit and gcc inlines it there (`dxv_Shape_Tri_area` is two
+multiplications and a return); under the LLVM backend the method is in
+the IR unit, and the small function loads the two fields and jumps to
+it. That is the whole difference in the call: about 18.7 instructions a
+call against 20.4, counted on a program that is only this loop, 100 times
+over a million shapes, and no difference in cycles there: 14.3 a call
+under both.
+
+**The 22 ms are two stores and two loads.** In the benchmark itself
+clang compiles the same IR to this, for each call:
+
+```
+movsd  %xmm0,0x20(%rsp)     ; total, saved for the call
+mov    -0x8(%r12),%rdi
+mov    (%r12),%rax
+call   *0x8(%rax)
+movsd  0x20(%rsp),%xmm1     ; total, back
+addsd  %xmm0,%xmm1
+movsd  %xmm1,0x20(%rsp)     ; the sum, stored
+movsd  0x20(%rsp),%xmm0     ; and read again, into the other register
+```
+
+No floating-point register survives a call on this ABI, so `total`
+must be in memory across it: one store and one load a call is the
+least, and it is what gcc emits for the C backend (`addsd
+0x8(%rsp),%xmm0; movsd %xmm0,0x8(%rsp)`) and what clang itself emits
+for the loop-only program above. Here the sum comes out in `xmm1`, the
+loop wants it in `xmm0`, and the register allocator moves it through
+the stack slot: a second store and a second load, each waiting on the
+one before it, about ten cycles a call. The IR has none of this: in it
+`total` is a plain `alloca double` that nothing takes the address of,
+loaded once and stored once a round, which `mem2reg` turns into a
+value.
+
+What shows that this is the cause and not the call:
+
+| the call phase, 10 million calls, ms as read | C backend | LLVM backend |
+|---|---:|---:|
+| the benchmark as it is | 29 to 37 | 47 to 66 |
+| the two loops moved into a function of their own | 31 to 38 | 52 to 58 |
+| the number of passes read from the arguments, so the outer loop is not unrolled | 30 to 35 | 49 to 60 |
+| the results added as integers, `count += s.area() as int` | 28 to 30 | 24 to 28 |
+
+With an integer sum, which lives in a register a call preserves, the
+LLVM backend's calls are the faster of the two, with the conversion
+and its range test in the loop. Moving the loops to a small function
+or stopping the unrolling changes nothing: the eight instructions
+above are in each of those builds.
+
+So there is no fix in the IR deox emits: it is the same value in the
+same order as the C the other backend writes, and which register the
+sum lands in is the code generator's choice. Two things were looked at
+and left:
+
+- The table's small function could be given the method's body under
+  the LLVM backend too (the method emitted where the C unit can inline
+  it, or the unpacking written in IR). It would take the two
+  instructions a call back, which no counter of cycles shows.
+- A program that sums floats across calls in a hot loop gets the good
+  code or the other from clang depending on things it does not
+  control. Nothing in deox's source says which.
+
+How these were measured: `perf stat -e instructions:u,cycles:u` on
+the benchmark and on a copy that is only the call loop; the benchmark
+with `time.now()` around the call phase, as the entry below timed it,
+and three variants of that copy; `objdump -d` of each build's loop;
+`deox emit -backend=llvm` for the IR.
+
 ## 2026-12-07, dispatch: where the time goes, and a merge without a branch
 
 #1038 asks why Rust takes half of deox's time in `dispatch` (68.2 ms
