@@ -1,0 +1,53 @@
+// A tuple may name a variable twice where nothing moves twice: a value
+// is copied where it is taken, a field read is a read, and a handle
+// copied is a second handle. (What moves, named twice, is refused:
+// err/tupletwice.dx.) Each Conn is closed once.
+
+struct Conn {
+    fd: int
+    name: string
+}
+
+fn (c: own Conn) drop() => println(f"close {c.fd} {c.name}")
+
+struct Point {
+    x: int
+    label: string
+}
+
+struct Node {
+    n: int
+}
+
+fn with_fd(c: own Conn) -> (int, Conn) => (c.fd, c)
+
+fn with_name(c: own Conn) -> (Conn, int) {
+    let n = c.name.len()
+    return (c, n)
+}
+
+fn both[T: copyable](x: T) -> (T, T) => (x, x)
+
+fn main() {
+    let n = 3
+    let s = "text"
+    let p = Point{ x: 1, label: "p" }
+    let a = (n, n)
+    let b = (s, s)
+    let c = (p, p, p.x)
+    println(f"{a.0 + a.1} {b.0}{b.1} {c.0.x + c.1.x + c.2} {c.1.label} {s} {p.label}")
+    let h = ref mut Node{ n: 5 }
+    let hs = (h.copy(), h)
+    hs.0.n += 1
+    println(hs.1.n)
+    let (fd, conn) = with_fd(Conn{ fd: 1, name: "one" })
+    let (other, len) = with_name(Conn{ fd: 2, name: "two!" })
+    println(f"{fd} {conn.name} {other.fd} {len}")
+    let (l, r) = both(f"{s}s")
+    match (l, r) {
+        (x, y) => println(f"{x} {y}")
+    }
+    let pair = (Conn{ fd: 3, name: "three" }, Conn{ fd: 4, name: "four" })
+    let (first, second) = pair
+    println(first.fd + second.fd)
+}
