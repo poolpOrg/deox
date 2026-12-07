@@ -111,10 +111,12 @@ root/src/lib
 1 child, 1 grandchild
 still there</pre>
 <h2 id="reading-the-example"><a href="#reading-the-example">Reading the example</a></h2>
-<p><code>Expr</code> is recursive, so its children must be behind a handle: an enum
-cannot contain itself by value. <code>two</code> is shared by two nodes, which
-plain ownership could not express; <code>two.copy()</code> copies the handle, not
-the number. <code>match e</code> on a <code>ref Expr</code> looks through the handle.</p>
+<p><code>Expr</code> is recursive, and it could hold its children by value,
+<code>Add(left: Expr, right: Expr)</code>: the compiler keeps a recursive field
+in a counted cell of its own (SPEC §11.7). It holds them behind a
+handle here because a node is an object that several parents share:
+<code>two</code> is one node used by two, and <code>two.copy()</code> copies the handle, not
+the node. <code>match e</code> on a <code>ref Expr</code> looks through the handle.</p>
 <p><code>Folder</code> is the classic parent and child shape. The way down is strong
 and the way up is weak. If both were strong the two objects would keep
 each other alive. For <code>ref mut</code> the runtime does find and free such
