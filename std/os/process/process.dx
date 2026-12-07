@@ -243,7 +243,7 @@ pub fn (c: Command) run_ctx(ctx: context.Context) -> Result[Output, io.Error] {
 
 /// Runs the command like run(), but ends it with Terminate once stop
 /// receives or closes.
-pub fn (c: Command) run_until(stop: own chan ()) -> Result[Output, io.Error] {
+pub fn (c: Command) run_until(stop: chan ()) -> Result[Output, io.Error] {
     let mut child = c.start()?
     let pid = child.pid()
     let input = child.stdin()
@@ -337,14 +337,14 @@ pub fn pipeline(stages: List[Command]) -> Pipeline {
 }
 
 /// The pipeline, with c as its last stage.
-pub fn (p: own Pipeline) pipe(c: own Command) -> Pipeline {
+pub fn (p: Pipeline) pipe(c: Command) -> Pipeline {
     let mut q = p
     q.stages.push(c)
     return q
 }
 
 /// The pipeline, with text as its first stage's standard input.
-pub fn (p: own Pipeline) input(text: string) -> Pipeline {
+pub fn (p: Pipeline) input(text: string) -> Pipeline {
     let mut q = p
     q.text = Some(text)
     return q
@@ -352,7 +352,7 @@ pub fn (p: own Pipeline) input(text: string) -> Pipeline {
 
 /// The pipeline, run in the directory at path, unless a stage says its
 /// own.
-pub fn (p: own Pipeline) dir(path: string) -> Pipeline {
+pub fn (p: Pipeline) dir(path: string) -> Pipeline {
     let mut q = p
     q.workdir = path
     return q
@@ -360,7 +360,7 @@ pub fn (p: own Pipeline) dir(path: string) -> Pipeline {
 
 /// The pipeline, with the variable name set to value in every stage's
 /// environment, unless the stage sets it itself.
-pub fn (p: own Pipeline) env(name: string, value: string) -> Pipeline {
+pub fn (p: Pipeline) env(name: string, value: string) -> Pipeline {
     let mut q = p
     q.vars.push(f"{name}={value}")
     return q
@@ -368,7 +368,7 @@ pub fn (p: own Pipeline) env(name: string, value: string) -> Pipeline {
 
 /// The pipeline, each of its stages ended with Terminate if they have
 /// not all ended once limit has passed; a stage so ended has failed.
-pub fn (p: own Pipeline) timeout(limit: time.Duration) -> Pipeline {
+pub fn (p: Pipeline) timeout(limit: time.Duration) -> Pipeline {
     let mut q = p
     q.limit = Some(limit)
     return q
@@ -577,7 +577,7 @@ fn (p: Pipeline) exec(keep_out: bool, tee: bool) -> Ran! {
 // the stage's place in the pipeline makes them, prev the read end of
 // the pipe from the stage before and next the write end of the pipe to
 // the stage after. Both are closed here once the stage holds its own.
-fn start_stage(c: Command, first: bool, last: bool, has_text: bool, keep_out: bool, prev: own os.File?, next: own os.File?) -> Result[Child, io.Error] {
+fn start_stage(c: Command, first: bool, last: bool, has_text: bool, keep_out: bool, prev: os.File?, next: os.File?) -> Result[Child, io.Error] {
     let fin = open_stream(c.stdin, 0)?
     let fout = open_stream(c.stdout, 1)?
     let ferr = open_stream(c.stderr, 2)?
@@ -596,7 +596,11 @@ fn start_stage(c: Command, first: bool, last: bool, has_text: bool, keep_out: bo
             None    => if last && keep_out { -1 } else { -2 }
         }
     }
-    return rt_spawn(c, in_code, out_code, err_code)
+    let child = rt_spawn(c, in_code, out_code, err_code)
+    // The stage holds its own ends now: these are closed.
+    drop(prev)
+    drop(next)
+    return child
 }
 
 // The error of a stage that did not start.
@@ -642,7 +646,7 @@ fn stop_all(pids: List[int]) {
 }
 
 // Reaps the stages already started.
-fn reap(kids: own List[Child]) {
+fn reap(kids: List[Child]) {
     let mut ks = kids
     while let Some(k) = ks.pop() { discard k.wait() }
 }

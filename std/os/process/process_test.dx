@@ -61,7 +61,7 @@ import "task"
     return Ok
 }
 
-fn cancel_soon(ctx: own context.Context) {
+fn cancel_soon(ctx: context.Context) {
     time.sleep(50 * time.millisecond)
     ctx.cancel()
 }

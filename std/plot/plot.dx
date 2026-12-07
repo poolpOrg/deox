@@ -154,14 +154,14 @@ pub fn histogram(values: []float, bins: Bins) -> Chart => empty_chart().histogra
 
 // The chart, with err kept if it has none yet: the first error is the
 // one svg and write return.
-fn (c: own Chart) fail(e: own Error) -> Chart {
+fn (c: Chart) fail(e: Error) -> Chart {
     let mut d = c
     if d.err.is_none() { d.err = Some(e) }
     return d
 }
 
 /// The chart, with a line through (xs[i], ys[i]) added.
-pub fn (c: own Chart) line(xs: []float, ys: []float) -> Chart {
+pub fn (c: Chart) line(xs: []float, ys: []float) -> Chart {
     if xs.len() != ys.len() { return c.fail(Lengths(what: "line", xs: xs.len(), ys: ys.len())) }
     let mut d = c
     d.series.push(new_series(Line, to_list(xs), to_list(ys)))
@@ -169,7 +169,7 @@ pub fn (c: own Chart) line(xs: []float, ys: []float) -> Chart {
 }
 
 /// The chart, with a marker at each (xs[i], ys[i]) added.
-pub fn (c: own Chart) scatter(xs: []float, ys: []float) -> Chart {
+pub fn (c: Chart) scatter(xs: []float, ys: []float) -> Chart {
     if xs.len() != ys.len() { return c.fail(Lengths(what: "scatter", xs: xs.len(), ys: ys.len())) }
     let mut d = c
     d.series.push(new_series(Scatter, to_list(xs), to_list(ys)))
@@ -178,7 +178,7 @@ pub fn (c: own Chart) scatter(xs: []float, ys: []float) -> Chart {
 
 /// The chart, with a bar for each label added: beside the bars of the
 /// series before it, or on them once stacked is called.
-pub fn (c: own Chart) bar(labels: []string, values: []float) -> Chart {
+pub fn (c: Chart) bar(labels: []string, values: []float) -> Chart {
     if labels.len() != values.len() { return c.fail(Invalid(f"plot.bar: labels has {labels.len()} values and values has {values.len()}: a bar needs one value for each label")) }
     let mut s = new_series(Bar, [float][], to_list(values))
     for l in labels { s.names.push(l) }
@@ -190,7 +190,7 @@ pub fn (c: own Chart) bar(labels: []string, values: []float) -> Chart {
 /// The chart, with the values counted into bins added. A NaN is not
 /// counted, nor is a value outside Bins.Edges; dropped says how many
 /// were left out.
-pub fn (c: own Chart) histogram(values: []float, bins: Bins) -> Chart {
+pub fn (c: Chart) histogram(values: []float, bins: Bins) -> Chart {
     let mut d = c
     match count_bins(values, bins) {
         Ok(hb) => {
@@ -205,7 +205,7 @@ pub fn (c: own Chart) histogram(values: []float, bins: Bins) -> Chart {
 
 /// The chart, its last series named name, which is its entry in the
 /// legend.
-pub fn (c: own Chart) name(name: string) -> Chart {
+pub fn (c: Chart) name(name: string) -> Chart {
     let mut d = c
     let n = d.series.len()
     if n == 0 { return d.fail(Invalid("plot.Chart.name: the chart has no series to name")) }
@@ -215,7 +215,7 @@ pub fn (c: own Chart) name(name: string) -> Chart {
 
 /// The chart, its last series drawn in color, written #rrggbb. A
 /// series without one takes the next of the Okabe-Ito palette.
-pub fn (c: own Chart) color(color: string) -> Chart {
+pub fn (c: Chart) color(color: string) -> Chart {
     let mut d = c
     let n = d.series.len()
     if n == 0 { return d.fail(Invalid("plot.Chart.color: the chart has no series to color")) }
@@ -225,7 +225,7 @@ pub fn (c: own Chart) color(color: string) -> Chart {
 }
 
 /// The chart, its last series drawn with markers of shape m.
-pub fn (c: own Chart) marker(m: Marker) -> Chart {
+pub fn (c: Chart) marker(m: Marker) -> Chart {
     let mut d = c
     let n = d.series.len()
     if n == 0 { return d.fail(Invalid("plot.Chart.marker: the chart has no series")) }
@@ -235,7 +235,7 @@ pub fn (c: own Chart) marker(m: Marker) -> Chart {
 
 /// The chart, its last series' markers r pixels in radius (3 by
 /// default).
-pub fn (c: own Chart) radius(r: float) -> Chart {
+pub fn (c: Chart) radius(r: float) -> Chart {
     let mut d = c
     let n = d.series.len()
     if n == 0 { return d.fail(Invalid("plot.Chart.radius: the chart has no series")) }
@@ -245,21 +245,21 @@ pub fn (c: own Chart) radius(r: float) -> Chart {
 }
 
 /// The chart, with title above it.
-pub fn (c: own Chart) title(title: string) -> Chart {
+pub fn (c: Chart) title(title: string) -> Chart {
     let mut d = c
     d.heading = title
     return d
 }
 
 /// The chart, with label under its x axis.
-pub fn (c: own Chart) x_label(label: string) -> Chart {
+pub fn (c: Chart) x_label(label: string) -> Chart {
     let mut d = c
     d.xname = label
     return d
 }
 
 /// The chart, with label beside its y axis.
-pub fn (c: own Chart) y_label(label: string) -> Chart {
+pub fn (c: Chart) y_label(label: string) -> Chart {
     let mut d = c
     d.yname = label
     return d
@@ -267,7 +267,7 @@ pub fn (c: own Chart) y_label(label: string) -> Chart {
 
 /// The chart, its x axis in powers of ten. A value at or below zero
 /// on it is an error.
-pub fn (c: own Chart) x_log() -> Chart {
+pub fn (c: Chart) x_log() -> Chart {
     let mut d = c
     d.xlog = true
     return d
@@ -275,7 +275,7 @@ pub fn (c: own Chart) x_log() -> Chart {
 
 /// The chart, its y axis in powers of ten. A value at or below zero
 /// on it is an error.
-pub fn (c: own Chart) y_log() -> Chart {
+pub fn (c: Chart) y_log() -> Chart {
     let mut d = c
     d.ylog = true
     return d
@@ -283,7 +283,7 @@ pub fn (c: own Chart) y_log() -> Chart {
 
 /// The chart, its x axis from lo to hi whatever the data; what falls
 /// outside is clipped.
-pub fn (c: own Chart) x_range(lo: float, hi: float) -> Chart {
+pub fn (c: Chart) x_range(lo: float, hi: float) -> Chart {
     if !(lo < hi) { return c.fail(Invalid(f"plot.Chart.x_range: from {lo} to {hi}; give lo below hi")) }
     let mut d = c
     d.xlimits = Some((lo, hi))
@@ -292,7 +292,7 @@ pub fn (c: own Chart) x_range(lo: float, hi: float) -> Chart {
 
 /// The chart, its y axis from lo to hi whatever the data; what falls
 /// outside is clipped.
-pub fn (c: own Chart) y_range(lo: float, hi: float) -> Chart {
+pub fn (c: Chart) y_range(lo: float, hi: float) -> Chart {
     if !(lo < hi) { return c.fail(Invalid(f"plot.Chart.y_range: from {lo} to {hi}; give lo below hi")) }
     let mut d = c
     d.ylimits = Some((lo, hi))
@@ -300,7 +300,7 @@ pub fn (c: own Chart) y_range(lo: float, hi: float) -> Chart {
 }
 
 /// The chart, width by height pixels (640 by 480 by default).
-pub fn (c: own Chart) resize(width: int, height: int) -> Chart {
+pub fn (c: Chart) resize(width: int, height: int) -> Chart {
     if width < 100 || height < 100 { return c.fail(Invalid(f"plot.Chart.resize: {width}x{height} leaves no room to draw; give at least 100x100")) }
     let mut d = c
     d.w = width
@@ -310,7 +310,7 @@ pub fn (c: own Chart) resize(width: int, height: int) -> Chart {
 
 /// The chart, its bar series piled on each other in each category
 /// instead of side by side.
-pub fn (c: own Chart) stacked() -> Chart {
+pub fn (c: Chart) stacked() -> Chart {
     let mut d = c
     d.piled = true
     return d

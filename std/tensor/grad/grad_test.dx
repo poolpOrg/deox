@@ -216,7 +216,7 @@ fn eq_msg(got: string?, want: string) {
 
 // What a host tape's backward and step_sgd return, which is never an
 // error.
-fn must(r: own ()!) {
+fn must(r: ()!) {
     match own r {
         Ok(_)  => { }
         Err(e) => panic(e.message())

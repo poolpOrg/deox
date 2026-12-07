@@ -572,7 +572,7 @@ pub fn write_file_atomic_mode(path: string, data: string, mode: int) -> Result[(
     return done
 }
 
-fn finish_atomic(f: own File, tmp: string, path: string, dir: string, data: string, mode: int) -> Result[(), io.Error] {
+fn finish_atomic(f: File, tmp: string, path: string, dir: string, data: string, mode: int) -> Result[(), io.Error] {
     f.write(data)?
     // The mode before the rename: the file never appears under its
     // name with the wrong one. A new file gets what create would

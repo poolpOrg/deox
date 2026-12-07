@@ -46,14 +46,14 @@ pub fn newton() -> RootOptions {
 }
 
 /// The options with this tolerance.
-pub fn (o: own RootOptions) with_xtol(xtol: float) -> RootOptions {
+pub fn (o: RootOptions) with_xtol(xtol: float) -> RootOptions {
     let mut p = o
     p.xtol = xtol
     return p
 }
 
 /// The options with this many evaluations at most.
-pub fn (o: own RootOptions) with_max_evals(n: int) -> RootOptions {
+pub fn (o: RootOptions) with_max_evals(n: int) -> RootOptions {
     let mut p = o
     p.max_evals = n
     return p
