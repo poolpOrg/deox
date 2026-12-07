@@ -688,7 +688,9 @@ The user's answers to the questions this page first left open:
   use, or Leptos, for another language compiled to WebAssembly.
 - **Local state.** Whether a component may keep state its parent does
   not hold (a dropdown's open flag), and how, without shared mutable
-  cells.
+  cells. docs/ui-local-state.md sets out three shapes and recommends
+  a keyed store in `std/ui` that keeps the state in the parent's
+  value; the choices are the user's.
 - **Decided in step 2, for review.**
   - The `type` attribute's builder is `ui.input_type`, since `type` is
     a word of the language; `ui.label_for` is `for`'s.
