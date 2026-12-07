@@ -63,7 +63,7 @@ if [ -z "$strict" ]; then
 fi
 
 jobs="lint fast driver frontend windows-cross cgen-c cgen-llvm sdl"
-other_jobs="cgen-asan cross-targets prose site native blas ct-msan sanitizer sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
+other_jobs="cgen-asan cross-targets wasi prose site native blas ct-msan sanitizer sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
 
 # The tests that need the mingw-w64 cross compiler run in the
 # windows-cross job and nowhere else: one pattern, given to -run there
@@ -550,6 +550,22 @@ job_cross_targets() {
 	scripts/ci-cross-targets.sh "$driver"
 }
 
+# The standard library's own tests built for wasi/wasm32 by the LLVM
+# backend and run under wasmtime (.github/actions/wasm), the packages
+# that need a JavaScript host (std/js) excepted, as the driver says.
+# Nothing else runs std for wasm: four packages whose errors there read
+# as "no files" (std/ui, std/net/sse, std/net/quic, std/ffi) and
+# std/task out of memory on wasm, reported as a deadlock (#1141), were
+# found by hand. About two minutes at four at once; the C backend took
+# longer and finds the same.
+job_wasi() {
+	local driver
+	driver=$(build_driver)
+	# -backend before -p: the flags of `deox test` are read in order.
+	echo "+ $driver test -target wasi/wasm32 -backend=llvm -p 4 std/..." >&2
+	"$driver" test -target wasi/wasm32 -backend=llvm -p 4 std/...
+}
+
 job_cgen_c() {
 	run_tests cgen-c "$skips_cgen" ./internal/cgen -timeout 30m -skip "TestLLVMBackend|$cgen_cross"
 }
@@ -734,6 +750,7 @@ run_job() {
 	cgen-c) job_cgen_c ;;
 	cgen-asan) job_cgen_asan ;;
 	cross-targets) job_cross_targets ;;
+	wasi) job_wasi ;;
 	cgen-llvm) job_cgen_llvm ;;
 	sdl) job_sdl ;;
 	blas) job_blas ;;
