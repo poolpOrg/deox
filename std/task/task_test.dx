@@ -614,3 +614,44 @@ fn checksum(data: []u8) -> Result[u64, prelude.Error] {
     }
     discard <-done
 }
+
+// #1040: a task of a group or a scope that parks also waits on its
+// stop channel, and withdraws from it when it is woken. Withdrawing
+// walked the stop channel's queue from its head, so tasks woken in
+// another order than they parked took n^2 steps between them. Here n
+// tasks park in turn, each on a channel of its own, and are woken
+// from the last: the walk took 174 s for 50,000 of them and 28 s for
+// these, where it now takes a tenth of a second. The bound is wide,
+// for a build under a sanitizer on a busy machine.
+@test fn tasks_woken_in_another_order_than_they_parked_end_in_time() {
+    let n = 20000
+    let g = group()
+    let mut ins = [chan int][]
+    let started = chan int(n)
+    let got = chan int(n)
+    for _ in 0..n {
+        let c = chan int()
+        ins.push(c)
+        let (s, o) = (started, got)
+        g.start(fn() {
+            s <- 1
+            o <- (<-c) or 0
+        })
+    }
+    for _ in 0..n { discard <-started }
+    // Every task has run up to its receive; give the last ones the
+    // time to park on it.
+    time.sleep(50 * time.millisecond)
+    let t0 = time.now()
+    let mut i = n
+    while i > 0 {
+        i -= 1
+        ins[i] <- 1
+    }
+    g.wait()
+    let ms = time.millis(time.now() - t0)
+    let mut sum = 0
+    for _ in 0..n { sum += <-got or 0 }
+    assert(sum == n, f"{n} tasks were sent to and {sum} answered")
+    assert(ms < 10000, f"waking {n} parked tasks of a group from the last took {ms} ms")
+}
