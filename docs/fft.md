@@ -899,12 +899,81 @@ profile of instructions, not of functions, would show next. The
 figures are to be measured again against SciPy, at a low load, after
 each step.
 
+### Step 6b, real radices for odd n: the plan
+
+A real transform of odd length is a complex transform whose imaginary
+parts are zero, so half of its arithmetic is on zeros. Measured on
+2026-12-07 at a load average of 11, as the minimum of five runs: a real
+transform of 4095 takes 41.4 µs and a complex one 43.9 µs; of 2187,
+17.4 µs and 18.1 µs. The DCT-II of odd n takes a complex transform of n
+for the same reason: 61.1 µs for 4095 against 17.8 µs for 4096.
+FFTPACK's real transform (Swarztrauber, 1982), which pocketfft keeps as
+its rfftp, works on the n real values and does about half the work: it
+promises up to 1.9 times on the real transforms of odd n, the one class
+of sizes no earlier step moved, and a part of that on the odd DCT-II and
+DCT-III.
+
+- **Which radices.** Forward passes of radix 3 and 5 and a generic one
+  for any odd prime, which pairs the inputs j and p − j as step 3's
+  does, and their backward passes: FFTPACK's radf3, radf5 and radfg and
+  radb3, radb5 and radbg, written from the algorithm in deox's style.
+  Not 2 or 4: an even n keeps the complex transform of n/2 and step 6a's
+  separation. No 7, 11 or 13 of their own: pocketfft has none either,
+  and step 3 found the paired generic butterfly as fast as unrolled
+  ones. A length whose plan chooses Bluestein keeps the complex path.
+
+- **The data.** One buffer of n real values and a second one, the passes
+  going between them as the complex passes do, over FFTPACK's (ido, l1,
+  ip) geometry. The result is in FFTPACK's half-complex order, r0, r1,
+  i1, r2, i2 …, which the copy into bins that forward_with already makes
+  reads in place. The twiddles of each pass, (ip − 1)·(ido − 1)/2 of
+  them, are taken from root, as exact as today's. The scratch is 2n
+  where it is 4n now.
+
+- **How the plans use it.** RealPlan of odd n gets a real core in place
+  of its inner complex Plan; forward_with and inverse_with copy in, run
+  the passes and copy out, scaling as now. DctPlan's Makhoul plan of odd
+  n, for the DCT-II and DCT-III and through it the DST-II and DST-III,
+  takes the same core: its pre-pass writes the real Makhoul sequence
+  into it and its post-pass reads bins up to n/2 and their conjugates
+  past it. The n-dimensional real transforms get it through RealPlan.
+  The odd DCT-IV, whose transform is of complex data, and the DCT-I,
+  whose real transform is of even length, are unchanged.
+
+- **What a script writes.** Nothing in the first two PRs, which are
+  scalar. A third, only if the first's profile says the passes are the
+  bulk and lanes would pay, would vectorize each pass across its l1
+  sequences where l1 is at least the lanes, in rsimd_f64.dx, with
+  rsimd_f32.dx written by scripts/fftsimd.py as simd_f32.dx is. The
+  first pass, whose l1 is 1, stays scalar.
+
+- **Size.** The first PR about 900 lines: the six passes about 550, the
+  core and the plan's changes about 150, tests about 200. The second
+  about 100. The third, if it comes, about 400 in f64 and as many
+  written for f32.
+
+- **Accuracy.** The 71 odd lengths with NumPy's vectors in
+  testdata/fft.txt hold the forward and inverse transforms to today's
+  bounds, and the DCT tests' SciPy vectors of odd length the DCT-II and
+  DCT-III; a new test holds the real core to the complex path at every
+  odd length to 301, within the bound, and the f32 tests hold f32. No
+  new vectors are needed.
+
+- **The pinned hashes.** The bits of the real transforms of odd n change
+  in the first PR and those of the odd DCT-II and DCT-III in the second:
+  the hashes that cover them are pinned anew in the PR that changes
+  them, once C and LLVM agree, as every step has done.
+
+- **The PRs.** One, the real core and RealPlan of odd n, forward and
+  inverse, with its tests and the time against the complex path. Two,
+  the odd DCT-II, DCT-III, DST-II and DST-III through it. Three, the
+  passes in lanes, only if they pay. Each is timed against main at a low
+  load, and one that gains less than 1.1 times is not merged.
+
 ## Open questions
 
-- **Dedicated real radices.** pocketfft's real butterflies. Step 3's
-  benchmark has the real transforms at 1.7 to 2.2 times NumPy's time,
-  the furthest of its cases, so they are the next thing to make
-  faster; "Toward pocketfft's speed" above, step 6, orders them.
+- **Dedicated real radices.** pocketfft's real butterflies, for odd
+  n: planned in "Step 6b" above, and to be built in the PRs it lists.
 - **The serial part of a split.** Gathering the lines into groups and
   scattering them back takes about a quarter of a 512×512 transform,
   in one task. Each task could write its own lines, once a task can
