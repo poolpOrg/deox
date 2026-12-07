@@ -181,7 +181,11 @@ pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
     // private fields omitted
 }</pre>
 <p>A keystream in progress: what <code>new</code> returns, to encrypt or decrypt
-data that arrives in pieces, or from a block in the middle.</p>
+data that arrives in pieces, or from a block in the middle. It
+cannot be copied: two copies would XOR the same keystream into two
+messages. A function that encrypts through one takes it as
+<code>mut Cipher</code>; <code>seek</code> is the way back to a block. Its state is zeroed
+when it is dropped.</p>
 <h4 id="Cipher.xor"><a href="#Cipher.xor">fn (Cipher) xor</a></h4>
 <div class="method">
 <pre>@noblock

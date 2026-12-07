@@ -325,7 +325,12 @@ key pair authenticates it (<code>sender_private</code> for the sender,
     // private fields omitted
 }</pre>
 <p>A context: the keys of one exchange, on the sender&#39;s side or the
-recipient&#39;s, and the sequence number of its next message.</p>
+recipient&#39;s, and the sequence number of its next message. It cannot
+be copied: two copies would seal two messages under one nonce, which
+gives away both plaintexts&#39; XOR and, with AES-GCM, the means to
+forge. A function that seals or opens through one takes it as
+<code>mut Context</code>, or as <code>own Context</code> to keep it; its keys are zeroed
+when it is dropped.</p>
 <h4 id="Context.seal"><a href="#Context.seal">fn (Context) seal</a></h4>
 <div class="method">
 <pre>pub fn (c: mut <a href="#Context">Context</a>) seal(aad: string, plaintext: string) -&gt; string!</pre>
