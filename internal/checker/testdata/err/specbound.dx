@@ -1,0 +1,14 @@
+// A width or a precision in a format spec is at most a million
+// (SYNTAX §19): the runtime's arithmetic on them stays in range, and
+// no text is meant to be padded or a float printed further.
+
+fn main() {
+    let x = 0.1
+    let s = "text"
+    println(f"{x:.1000000f}")
+    println(f"{s:1000000}")
+    println(f"{x:.1000001f}") // ERROR "the format spec's precision is 1000001, past the 1000000 a precision may be"
+    println(f"{s:99999999999999999999}") // ERROR "the format spec's width is 99999999999999999999, past the 1000000 a width may be"
+    println(f"{x:-12.2147483648e}") // ERROR "precision is 2147483648"
+    println(f"{x:0001000000.0000001000000f}")
+}

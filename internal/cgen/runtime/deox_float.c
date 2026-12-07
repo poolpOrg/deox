@@ -1,11 +1,13 @@
-/* Exact conversions between doubles and text, for a build with no C
- * library (deox_free.c includes this). A hosted build has snprintf and
- * strtod; these give what glibc's give, digit for digit and bit for
- * bit, by doing the arithmetic exactly on big numbers rather than by
- * any shortcut: a double is m * 2^e exactly, and so is its decimal
- * expansion, which is at most 767 significant digits. They are slow
- * next to Ryu or Eisel-Lemire, and they are short and plainly right.
- * TestFreestandingMath holds them to the C library's. */
+/* Exact conversion of doubles to text, for every build: deox_free.c
+ * and deox.c both include this, so that a float is printed with the
+ * same digits on every backend and target, and no C library formats
+ * into a buffer of a fixed size (a %f of 1e300 is 308 bytes). These
+ * give what glibc's printf gives, digit for digit, by doing the
+ * arithmetic exactly on big numbers rather than by any shortcut: a
+ * double is m * 2^e exactly, and so is its decimal expansion, which is
+ * at most 767 significant digits. They are slow next to Ryu, and they
+ * are short and plainly right. TestFreestandingMath holds them to the
+ * C library's. */
 
 /* ------------------------------------------------------------------ */
 /* Decimal digits of a double, exactly: a big number in base 10^9. */
@@ -263,7 +265,3 @@ void dx_sb_push_fmt_f64(dx_sb *sb, dx_f64 v, const char *spec, dx_size speclen) 
 	dx_sb_drop(&tmp);
 }
 
-#include "deox_parse.c"
-
-/* strtod in the C locale, held to consuming all of s. */
-bool dx_rt_parse_float(dx_string s, dx_f64 *out) { return dx_parse_exact(s, out, false); }

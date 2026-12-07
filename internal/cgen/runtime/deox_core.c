@@ -694,6 +694,20 @@ uint64_t dx_hash_a0, dx_hash_a1, dx_hash_b0, dx_hash_b1;
 /* ------------------------------------------------------------------ */
 /* Format specs                                                        */
 
+/* The checker refuses a width or a precision past a million (SYNTAX
+ * §19); one that reaches here anyway stops there rather than overflow
+ * an int. */
+#define DX_SPEC_MAX 1000000
+
+static int dx_spec_number(const char *s, dx_size n, dx_size *i) {
+	int v = 0;
+	while (*i < n && s[*i] >= '0' && s[*i] <= '9') {
+		v = v * 10 + (s[(*i)++] - '0');
+		if (v > DX_SPEC_MAX) v = DX_SPEC_MAX;
+	}
+	return v;
+}
+
 dx_spec dx_parse_spec(const char *s, dx_size n) {
 	dx_spec sp = { false, false, -1, -1, 0 };
 	dx_size i = 0;
@@ -701,14 +715,10 @@ dx_spec dx_parse_spec(const char *s, dx_size n) {
 		if (s[i] == '0') sp.zero = true; else sp.left = true;
 		i++;
 	}
-	if (i < n && s[i] >= '0' && s[i] <= '9') {
-		sp.width = 0;
-		while (i < n && s[i] >= '0' && s[i] <= '9') sp.width = sp.width * 10 + (s[i++] - '0');
-	}
+	if (i < n && s[i] >= '0' && s[i] <= '9') sp.width = dx_spec_number(s, n, &i);
 	if (i < n && s[i] == '.') {
 		i++;
-		sp.prec = 0;
-		while (i < n && s[i] >= '0' && s[i] <= '9') sp.prec = sp.prec * 10 + (s[i++] - '0');
+		sp.prec = dx_spec_number(s, n, &i);
 	}
 	if (i < n) sp.type = s[i];
 	return sp;
