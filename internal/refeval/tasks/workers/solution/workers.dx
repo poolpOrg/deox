@@ -21,7 +21,7 @@ pub fn word_lengths(words: List[string], workers: int) -> List[int] {
         s.start(fn() {
             let mut i: int = 0
             for w in words {
-                jobs <- Job{ index: i, word: w.copy() }
+                jobs <- Job{ index: i, word: w }
                 i += 1
             }
             close(jobs)

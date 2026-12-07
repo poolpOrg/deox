@@ -2,7 +2,7 @@ import "strings"
 
 fn show(ps: []string) -> string {
     let mut l = [string][]
-    for p in ps { l.push(p.copy()) }
+    for p in ps { l.push(p) }
     return strings.join(by_extension(l), "\n")
 }
 

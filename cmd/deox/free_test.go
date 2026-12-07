@@ -653,6 +653,11 @@ const blinkWant = "blink true\nblink false\nblink true\nmasked true false\npanic
 // unit, which the board turns on at reset, where they link without
 // libgcc, or with the bare-metal gcc's (docs/microcontrollers.md,
 // step 4).
+// irqSwitchWant is what testdata/freestanding/irqswitch prints: two
+// contexts were switched twenty times by a timer's interrupt, the
+// second counted meanwhile, and the first kept what it held.
+const irqSwitchWant = "switched true, the worker counted true, main kept its locals true\n"
+
 func TestCortexMBlink(t *testing.T) {
 	for _, tool := range []string{"clang", "ld.lld", "qemu-system-arm"} {
 		if _, err := exec.LookPath(tool); err != nil {
@@ -665,6 +670,7 @@ func TestCortexMBlink(t *testing.T) {
 	fpu, _ := filepath.Abs("testdata/freestanding/fpu.dx")
 	symConst, _ := filepath.Abs("testdata/freestanding/symconst.dx")
 	asmSwitch, _ := filepath.Abs("testdata/asmswitch.dx")
+	irqSwitch, _ := filepath.Abs("testdata/freestanding/irqswitch")
 	// Where each machine's core finds its vector table at reset (qemu's
 	// model: INITSVTOR0 on the AN505, address 0 on the micro:bit).
 	for core, vtor := range map[string]uint32{"cortexm33": 0x1000_0000, "cortexm0p": 0} {
@@ -723,6 +729,13 @@ func TestCortexMBlink(t *testing.T) {
 				}
 				if out, code := run(blink, "blink"); out != blinkWant || code != 1 {
 					t.Errorf("blink.dx on %s: exit %d\n%s\nwant exit 1 and\n%s", chip.Machine, code, out, blinkWant)
+				}
+				// Two contexts switched by the system timer through
+				// PendSV, whose handlers are interrupt entries written in
+				// assembly that the board's vector table names. It prints
+				// no integer, so the M0+ runs it without libgcc.
+				if out, code := run(irqSwitch, "irqswitch"); out != irqSwitchWant || code != 0 {
+					t.Errorf("irqswitch on %s: exit %d\n%s\nwant exit 0 and\n%s", chip.Machine, code, out, irqSwitchWant)
 				}
 				if core == "cortexm0p" && freestandingLibgcc(tg) == "" {
 					t.Skip("no arm-none-eabi-gcc for the M0+'s libgcc, which atomics.dx's digits and fpu.dx's soft floats need")
@@ -795,6 +808,9 @@ func TestRV32VirtBlink(t *testing.T) {
 			run := func(name string) (string, int) {
 				t.Helper()
 				src, _ := filepath.Abs("testdata/freestanding/" + name + ".dx")
+				if _, err := os.Stat(src); err != nil {
+					src = strings.TrimSuffix(src, ".dx") // a package
+				}
 				obj, bin := filepath.Join(dir, backend+"-"+name+".o"), filepath.Join(dir, backend+"-"+name+".elf")
 				if out, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-target", tg.String(), "-o", obj, src); code != 0 {
 					t.Fatalf("deox build %s: exit %d\n%s%s", name, code, out, errs)
@@ -833,6 +849,11 @@ func TestRV32VirtBlink(t *testing.T) {
 			// by its symbol, in machine mode (docs/asm.md, #963 step 5).
 			if out, code := run("symconst"); out != symConstWant || code != 0 {
 				t.Errorf("symconst.dx on virt: exit %d\n%s\nwant exit 0 and\n%s", code, out, symConstWant)
+			}
+			// Two contexts switched by the machine timer's interrupt,
+			// whose entry is written in assembly.
+			if out, code := run("irqswitch"); out != irqSwitchWant || code != 0 {
+				t.Errorf("irqswitch on virt: exit %d\n%s\nwant exit 0 and\n%s", code, out, irqSwitchWant)
 			}
 		})
 	}

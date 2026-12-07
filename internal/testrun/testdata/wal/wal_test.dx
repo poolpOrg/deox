@@ -24,10 +24,10 @@ fn scan(data: string) -> (List[string], int) {
     let mut good: int = 0
     for i in 0..data.len() {
         if data[i] != '\n' { continue }
-        let line = data[good..i].copy()
+        let line = data[good..i]
         let bar = strings.last_index(line, "|") or break
-        let payload = line[0..bar].copy()
-        if line[bar + 1..].copy() != f"{hash.fnv64(payload)}" { break }
+        let payload = line[0..bar]
+        if line[bar + 1..] != f"{hash.fnv64(payload)}" { break }
         out.push(payload)
         good = i + 1
     }

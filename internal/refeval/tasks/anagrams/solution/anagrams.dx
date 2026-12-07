@@ -16,11 +16,11 @@ pub fn groups(words: List[string]) -> List[List[string]] {
     for w in words {
         let k = key(w)
         match index.get(k) {
-            Some(i) => out[i].push(w.copy())
+            Some(i) => out[i].push(w)
             None    => {
-                index.insert(k.copy(), out.len())
+                index.insert(k, out.len())
                 let mut g = [string][]
-                g.push(w.copy())
+                g.push(w)
                 out.push(g)
             }
         }

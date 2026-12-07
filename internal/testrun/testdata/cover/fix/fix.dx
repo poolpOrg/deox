@@ -152,7 +152,7 @@ fn double(x: int) -> int {
 /// Code that only a task of a group runs.
 pub fn in_task(x: int) -> int {
     let out = chan int(1)  // cov: +3
-    let (g, tx) = (task.group(), out.copy())
+    let (g, tx) = (task.group(), out)
     g.start(fn() {
         tx <- double(x)  // cov: +1
     })

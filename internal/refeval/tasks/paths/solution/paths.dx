@@ -6,17 +6,17 @@ pub fn by_extension(paths: List[string]) -> List[string] {
     let mut groups = [string, List[string]]{}
     for p in paths {
         let c = path.clean(p)
-        if !seen.insert(c.copy()) { continue }
+        if !seen.insert(c) { continue }
         let e = path.ext(c)
         let key = if e.len() == 0 { "none" } else { e }
         let name = path.base(c)
-        groups.upsert(key.copy(), [string][], fn(l) { l.push(name.copy()) })
+        groups.upsert(key, [string][], fn(l) { l.push(name) })
     }
     let mut exts = groups.keys()
     exts.sort(fn(a, b) { return a < b })
     let mut out = [string][]
     for ext in exts {
-        let mut names = groups[ext].copy()
+        let mut names = groups[ext]
         names.sort(fn(a, b) { return a < b })
         out.push(f"{ext}: {strings.join(names, " ")}")
     }
