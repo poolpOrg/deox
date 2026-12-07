@@ -1424,10 +1424,14 @@ Each step is one pull request, with its tests.
      is done.
    - **amd64**: gate 32 of an interrupt table names the entry; the
      interval timer raises it through the two interrupt controllers,
-     which the deox half sets up over its port I/O. The plan named the
-     LAPIC's timer; the interval timer is what the first GiB the boot
-     code maps can reach, the LAPIC's registers being at 4 GiB less 18
-     MiB. The entry saves the vector state with `fxsave`.
+     which the deox half sets up over its port I/O. The entry saves
+     the vector state with `fxsave`. The plan named the LAPIC's timer.
+     The interval timer was taken because this is a boot test, there
+     to show that an interrupt entry written in deox runs, and not a
+     kernel's choice of timer: the LAPIC's registers are at 4 GiB less
+     18 MiB and the boot code maps the first GiB. Nothing in the
+     language stands in the way; the LAPIC's timer needs one more
+     page-table entry and the same entry.
    The functions that touch a control register, set the vector, arm
    the timer, mask interrupts or wait for one are functions written
    in assembly too, of two or three instructions each.
