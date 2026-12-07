@@ -40,3 +40,76 @@ fn three_steps[B: grad.Backend](g: mut grad.Tape[B], p: grad.Var, rule: string) 
     }
     return Ok(())
 }
+
+// Adam's step on an f32 device tensor is one kernel (step 25), whose
+// operations and their order are the rule's over the backend's others:
+// the parameter and both moments after five steps are the processor's
+// bit for bit, but for a zero's sign, and a step submits nothing by
+// itself, where the rule read the square root back.
+@test fn adams_step_on_a_device_is_one_kernel_with_the_rules_bits() -> ()! {
+    let init = tensor.from[f32]([1.0, -2.0, 0.5, 3.0, -0.25, 4.0, 1e-3, -7.5], [2, 4])
+    let mut h = grad.host[f32]()
+    let hp = h.param(init)
+    let mut hopt = h.adam(0.1)
+    let hm = h.mark()
+    for _ in 0..5 {
+        h.rewind(hm)
+        h.backward(h.sum(h.mul(hp, hp)))?
+        hopt.step(&h)?
+    }
+    for dev in devices()? {
+        let b = backend[f32](dev)
+        let on_dev = b.upload(init)?
+        let mut g = grad.on(b)
+        let gp = g.param(on_dev)
+        let mut opt = g.adam(0.1)
+        let m = g.mark()
+        for _ in 0..5 {
+            g.rewind(m)
+            g.backward(g.sum(g.mul(gp, gp)))?
+            let before = dev.submissions()
+            opt.step(&g)?
+            assert(dev.submissions() == before, f"{dev.name()}: a step of Adam submitted {dev.submissions() - before} times: its kernel is recorded, and nothing is read")
+        }
+        same_bits_but_zero_sign(f"{dev.name()}: the parameter", g.value(gp).to_host()?, h.value(hp))
+        match (opt.first_moment(gp), hopt.first_moment(hp)) {
+            (Some(x), Some(y)) => same_bits_but_zero_sign(f"{dev.name()}: the first moment", x.to_host()?, y)
+            _                  => panic("no first moment")
+        }
+        match (opt.second_moment(gp), hopt.second_moment(hp)) {
+            (Some(x), Some(y)) => same_bits_but_zero_sign(f"{dev.name()}: the second moment", x.to_host()?, y)
+            _                  => panic("no second moment")
+        }
+    }
+    return Ok(())
+}
+
+// Another element type has no fused step: the rule runs, to the
+// processor's result within a rounding of the type.
+@test fn adam_on_half_tensors_takes_the_rule() -> ()! {
+    let init = tensor.from[f32]([1.0, -2.0, 0.5, 3.0], [4]).to[f16]()
+    let mut h = grad.host[f16]()
+    let hp = h.param(init)
+    let mut hopt = h.adam(0.1)
+    let hm = h.mark()
+    for _ in 0..3 {
+        h.rewind(hm)
+        h.backward(h.sum(h.mul(hp, hp)))?
+        hopt.step(&h)?
+    }
+    for dev in devices()? {
+        let b = backend[f16](dev)
+        let on_dev = b.upload(init)?
+        let mut g = grad.on(b)
+        let gp = g.param(on_dev)
+        let mut opt = g.adam(0.1)
+        let m = g.mark()
+        for _ in 0..3 {
+            g.rewind(m)
+            g.backward(g.sum(g.mul(gp, gp)))?
+            opt.step(&g)?
+        }
+        near(f"{dev.name()}: f16", g.value(gp).to_host()?.to[f32](), h.value(hp).to[f32](), 2e-3)
+    }
+    return Ok(())
+}

@@ -523,6 +523,23 @@ pub fn (b: Backend[T]) sqrt(a: Tensor[T]) -> Tensor[T]! => Ok(a.sqrt()?)
 /// x as an element, rounded to it.
 pub fn (b: Backend[T]) elem(x: float) -> T => x as T
 
+/// One step of Adam on an f32 parameter, in one dispatch: a kernel
+/// that writes the parameter and its two moments, each at its own
+/// index, with no buffer in between, where the rule over the other
+/// operations is a dozen dispatches and as many results. Its
+/// operations and their order are the rule's, so its bits are. False
+/// for another element type, which takes the rule.
+pub fn (b: Backend[T]) adam_step(p: mut Tensor[T], m: mut Tensor[T], v: mut Tensor[T], d: Tensor[T], b1: T, c1: T, b2: T, c2: T, root: T, eps: T, rate: T) -> bool! {
+    match type T {
+        f32 => {
+            if m.len() != p.len() || v.len() != p.len() || d.len() != p.len() { return Ok(false) }
+            p.dev.run(adam_kernel, p.len(), b1, c1, b2, c2, root, eps, rate, d.buf, &p.buf, &m.buf, &v.buf)?
+            return Ok(true)
+        }
+        _   => return Ok(false)
+    }
+}
+
 // On the host, with tensor.Tensor's and grad.Host's own.
 
 /// The hyperbolic tangent of each element: on the device, but an f64
@@ -1051,6 +1068,20 @@ fn lane_max(x: f32, y: f32) -> f32 {
     let col = i % n
     let g = (row / 16) * cols + col / 16
     out[i] = fw(fv(blocked[g * 256 + (row % 16) * 16 + col % 16]))
+}
+
+// Adam's step on element i (std/tensor/grad's rule, operation for
+// operation): the moments, then the parameter less the first moment
+// over the root of the second, scaled.
+@kernel fn adam_kernel(i: int, b1: f32, c1: f32, b2: f32, c2: f32, root: f32, eps: f32, rate: f32, d: []u32, p: mut []u32, m: mut []u32, v: mut []u32) {
+    if i >= p.len() || i >= m.len() || i >= v.len() || i >= d.len() { return }
+    let g = fv(d[i])
+    let m1 = fv(m[i]) * b1 + g * c1
+    let v1 = fv(v[i]) * b2 + (g * g) * c2
+    let by = m1 / (gpu.sqrt_f32(v1) * root + eps)
+    p[i] = fw(fv(p[i]) - by * rate)
+    m[i] = fw(m1)
+    v[i] = fw(v1)
 }
 
 // Word i of a slice: the words of the result come in blocks of
