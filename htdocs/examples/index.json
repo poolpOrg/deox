@@ -1133,6 +1133,13 @@
   "fails": true
  },
  {
+  "name": "07_drop",
+  "file": "docs/tutorial/code/07_drop.dx",
+  "title": "7. Ownership, told by the compiler",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
   "name": "07_mut",
   "file": "docs/tutorial/code/07_mut.dx",
   "title": "7. Ownership, told by the compiler",

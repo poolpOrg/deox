@@ -71,6 +71,42 @@ fn main() {
 <code>finish</code> borrow it. A plain <code>let b = a</code> moves a resource as well.
 Without the <code>drop</code> method, <code>Conn</code> would be a value, and <code>finish(c)</code>
 would take a copy.</p>
+<h2 id="drop-ends-a-value-early"><a href="#drop-ends-a-value-early">drop ends a value early</a></h2>
+<p>A resource ends with its scope. <code>drop(x)</code> ends it where the call is
+written: the connection below is closed in the middle of <code>main</code>, and
+<code>cache</code> is gone from that line on. A function that means to take
+something from its caller and finish it says so the same way, with
+<code>drop</code> as the last thing it does: <code>finish</code> only reads <code>c</code>, and without
+its last line it would borrow it and <code>db</code> would live to the end of
+<code>main</code>.</p>
+<pre class="code" data-lang="dx">struct Conn {
+    name: string
+}
+
+fn (c: own Conn) drop() =&gt; println(f"closed {c.name}")
+
+fn finish(c: Conn) {
+    println(f"finishing {c.name}")
+    drop(c)
+}
+
+fn main() {
+    let db = Conn{ name: "db" }
+    let cache = Conn{ name: "cache" }
+    finish(db)
+    println("db is finished")
+    drop(cache)
+    println("end of main")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/07_drop.dx">Run in the playground</a></p>
+<pre class="code">finishing db
+closed db
+db is finished
+closed cache
+end of main</pre>
+<p>Using <code>db</code> or <code>cache</code> after those lines is the error of the section
+above, said as a drop. For a value, a string or a list, <code>drop</code> ends
+the name, and the memory goes when its last copy does.</p>
 <h2 id="parameters-borrow-unless-they-say-otherwise"><a href="#parameters-borrow-unless-they-say-otherwise">Parameters borrow unless they say otherwise</a></h2>
 <p>A parameter with no keyword is a read-only borrow: the function looks,
 the caller keeps the value and nothing is copied. A function that

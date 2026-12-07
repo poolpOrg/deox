@@ -56,6 +56,7 @@ target has, and to a loop over the lanes where it has none.</p>
 <li><a href="#panic"><code>pub fn panic(msg: string) -&gt; never</code></a></li>
 <li><a href="#declassify"><code>pub fn declassify[T](s: Secret[T]) -&gt; T</code></a></li>
 <li><a href="#swap"><code>pub fn swap[T](a: mut T, b: mut T)</code></a></li>
+<li><a href="#drop"><code>pub fn drop[T](x: own T)</code></a></li>
 <li><a href="#replace"><code>pub fn replace[T](place: mut T, v: own T) -&gt; T</code></a></li>
 <li><a href="#range"><code>pub fn range(lo: int, hi: int) -&gt; RangeIter</code></a></li>
 <li><a href="#map"><code>pub fn map[I: Iterator, U](it: own I, f: own fn(I.Item) -&gt; U) -&gt; Mapped[I, U]</code></a></li>
@@ -360,6 +361,17 @@ pub fn swap[T](a: mut T, b: mut T)</pre>
 <p>Exchanges the values of two places: <code>swap(&amp;a, &amp;b)</code>, two fields,
 <code>swap(&amp;p.left, &amp;p.right)</code>, or two fields of the object behind a
 <code>ref mut</code> handle. Nothing is copied or dropped.</p>
+<h3 id="drop"><a href="#drop">fn drop</a></h3>
+<pre>pub fn drop[T](x: own T)</pre>
+<p>Ends x here: the function that calls drop keeps x no longer, and x
+is destroyed now, where it would otherwise live to the end of its
+scope. It is how a body says that it consumes a parameter it only
+reads: <code>fn close(c: Conn) { c.flush(); drop(c) }</code> takes c from its
+caller, where the same body without the last statement borrows it.
+A resource is destroyed (its <code>drop</code> method runs); a value is this
+one&#39;s no more, and the memory it shares with its copies is released
+when the last of them goes. Using x after it is an error, as after
+any move.</p>
 <h3 id="replace"><a href="#replace">fn replace</a></h3>
 <pre>@noalloc @nopanic @noblock @realtime
 pub fn replace[T](place: mut T, v: own T) -&gt; T</pre>

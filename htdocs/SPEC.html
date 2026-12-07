@@ -457,6 +457,20 @@ changes the mode is a change of its API, and <code>deox doc</code> says so. A us
 of a value after the call it moved into names that call and the line
 of the callee that keeps it: "conn was moved into serve at line 9
 (line 3 keeps it)".</p>
+<p>**<code>drop(x)</code> ends x where it is written.** It is a builtin of the
+prelude, <code>drop[T](x: own T)</code>, and the way a body says that it consumes
+a parameter it does nothing else with: <code>fn close(c: Conn) { c.flush();
+drop(c) }</code> keeps <code>c</code>, where the same body without its last statement
+borrows it and the caller's <code>c</code> lives on. A resource is destroyed at
+the call, its <code>drop</code> method run, and not at the end of its scope. A
+value's name ends there too: the memory it shares with its copies is
+released when the last of them goes. A use of x after <code>drop(x)</code> is a
+use after a move, for a value as for a resource: "c was dropped at
+line 13 and cannot be used again". <code>drop</code> is not a reserved word: a
+function, a method (<code>c.drop()</code>, a type's destructor), a field or a
+variable of that name is what it was, and a program's own <code>drop</code> hides
+the prelude's as any name of its own does. A trivial value has nothing
+to end, and <code>drop(n)</code> of an integer does nothing.</p>
 <p>A function value, an interface method and a type parameter's
 <code>fn</code> bound have no body to infer from. There a resource parameter moves
 when the type says <code>own</code>: <code>fn(own Connection)</code>, or <code>fn serve(conn: own Connection)</code>
