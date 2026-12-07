@@ -6012,8 +6012,15 @@ column of §11.1 gives one: the numbers are zero, `bool` is false, a
 `rune` is U+0000, a string, a `bytes` and a collection are
 empty, `Option[T]` is `None` whatever `T` is, and an array, a tuple or
 a struct has one when each of its elements or fields has one, made of
-theirs. Asking for the default of any other type is an error that
-names the element without one. A default is a valid value of its type
+theirs. A type that declares a `drop` has none, and neither has an
+array, a tuple or a struct that holds one where a default would put
+it: its drop would run on a value nobody wrote, closing descriptor 0
+or removing the path "". Such a value is written out, `Conn{ id: 1,
+name: "db" }`; an `Option` of it defaults to `None` and a collection of
+it to empty, which hold nothing to drop. Asking for the default of any
+other type is an error that names the element without one, and an
+array literal with fewer elements than its length needs a default for
+the rest. A default is a valid value of its type
 in every respect: dropping it, copying it and matching on it behave as
 for any other value.
 
@@ -6021,6 +6028,9 @@ Implementation status: not yet. The default is emitted as zeroed
 memory, which is right for the scalars and wrong elsewhere: a zeroed
 `Option` reads as `Some(0)`, since `Some` is variant 0, and a zeroed
 string inside a struct, a tuple or an array is not a valid string.
+Until the backends write `None`, a default that is or holds an
+`Option` is refused, but for the `Option` of a handle, a weak handle,
+a channel or an arena pointer, which is null; `None` is written out.
 
 ### 11.3 Declarations and definite assignment
 

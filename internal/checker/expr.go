@@ -3468,6 +3468,14 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 			c.errorf(e.At, "%s has no default value; construct it with its fields", t)
 			return c.invalidOp(e.At)
 		}
+		if nd := c.droppedDefault(t); nd != nil {
+			if nd.option {
+				c.errorf(e.At, "%s() cannot be made here: %s; write None, or the value out with None in it", t, nd.why)
+			} else {
+				c.errorf(e.At, "%s() has no default value: %s; write the value out", t, nd.why)
+			}
+			return c.invalidOp(e.At)
+		}
 		c.info.Calls[e] = &CallInfo{Kind: CallDefault, ConvType: t}
 		return &operand{mode: value, typ: t, pos: e.At}
 	}
@@ -3677,6 +3685,67 @@ func (c *Checker) hasDefault(t types.Type) bool {
 		}
 	}
 	return false
+}
+
+// noDefault is why a type that has a default by SPEC §11.2 cannot be
+// given one here: a drop that would run on it, or an Option the
+// backends cannot yet write as None.
+type noDefault struct {
+	why    string
+	option bool // the implementation's limit, not the language's rule
+}
+
+// droppedDefault says why t, whose parts each have a default, cannot
+// be given one; nil when it can. It, or a field, element or tuple
+// member of it, may be of a type that declares a drop, which would run
+// on a value nobody wrote (a file's drop closing descriptor 0, say). Or
+// it may hold an Option: its default is None, which the backends still
+// write as zeroed memory, read as Some (SPEC §11.2, "not yet"), but for
+// a handle's Option, which is null. A collection's default is empty,
+// and holds nothing to drop.
+func (c *Checker) droppedDefault(t types.Type) *noDefault {
+	return c.droppedIn(t, t, map[*types.Named]bool{})
+}
+
+func (c *Checker) droppedIn(top, t types.Type, seen map[*types.Named]bool) *noDefault {
+	if n, ok := t.(*types.Named); ok {
+		if n.Origin() == c.optionType {
+			if types.IsNiche(n) {
+				return nil
+			}
+			if types.Identical(n, top) {
+				return &noDefault{why: fmt.Sprintf("its default is None, which this implementation still writes as Some of zeroed memory (SPEC §11.2, not yet)"), option: true}
+			}
+			return &noDefault{why: fmt.Sprintf("it holds a %s, whose default is None, which this implementation still writes as Some of zeroed memory (SPEC §11.2, not yet)", n), option: true}
+		}
+		if seen[n] {
+			return nil
+		}
+		seen[n] = true
+		if n.Method("drop") != nil {
+			if types.Identical(n, top) {
+				return &noDefault{why: fmt.Sprintf("%s has a drop, which would run on a %s nobody wrote", n, n)}
+			}
+			return &noDefault{why: fmt.Sprintf("it holds a %s, which has a drop that would run on one nobody wrote", n)}
+		}
+	}
+	switch u := types.Underlying(t).(type) {
+	case *types.Array:
+		return c.droppedIn(top, u.Elem, seen)
+	case *types.Tuple:
+		for _, e := range u.Elems {
+			if why := c.droppedIn(top, e, seen); why != nil {
+				return why
+			}
+		}
+	case *types.Struct:
+		for _, f := range u.Fields {
+			if why := c.droppedIn(top, f.Type, seen); why != nil {
+				return why
+			}
+		}
+	}
+	return nil
 }
 
 // unitOk is a bare Ok: Ok(()), the success of a Result[(), E] (SYNTAX
@@ -5651,6 +5720,20 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 	}
 	if length >= 0 && len(e.Elems) == 0 && elem != nil && !c.hasDefault(elem) {
 		c.errorf(e.At, "[%d]%s{} needs every element; %s has no default value", length, elem, elem)
+	} else if length >= 0 && int64(len(e.Elems)) < length && elem != nil && !c.hasDefault(elem) {
+		c.errorf(e.At, "this [%d]%s needs every element, and has %d; %s has no default value for the rest", length, elem, len(e.Elems), elem)
+	} else if length >= 0 && int64(len(e.Elems)) < length && elem != nil {
+		if nd := c.droppedDefault(elem); nd != nil {
+			has := "has none"
+			if nd.option {
+				has = "cannot be given one here"
+			}
+			if len(e.Elems) == 0 {
+				c.errorf(e.At, "[%d]%s{} gives every element its default, and %s %s: %s; write every element out", length, elem, elem, has, nd.why)
+			} else {
+				c.errorf(e.At, "this [%d]%s gives %d of its elements their default, and %s %s: %s; write every element out", length, elem, length-int64(len(e.Elems)), elem, has, nd.why)
+			}
+		}
 	}
 	// With nothing wanted the first element that has a type decides it.
 	// A None before that one waits for it, and so does an untyped

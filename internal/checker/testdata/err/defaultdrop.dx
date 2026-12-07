@@ -1,0 +1,46 @@
+// A type with a drop has no default value (SPEC §11.2): its drop would
+// run on a value nobody wrote. Neither has what holds one where a
+// default would put it.
+
+struct Conn {
+    id: int
+    name: string
+}
+
+fn (c: own Conn) drop() => println(f"close {c.id} {c.name}")
+
+struct Pair {
+    left: Conn
+    n: int
+}
+
+struct Slot {
+    n: int
+    one: Option[Conn]
+}
+
+struct Box[T] {
+    x: T
+}
+
+enum Color {
+    Red
+    Green
+}
+
+fn main() {
+    let a = [2]Conn{}  // ERROR "[2]Conn{} gives every element its default, and Conn has none: Conn has a drop, which would run on a Conn nobody wrote; write every element out"
+    let b = Conn()  // ERROR "Conn() has no default value: Conn has a drop, which would run on a Conn nobody wrote; write the value out"
+    let c = Pair()  // ERROR "Pair() has no default value: it holds a Conn, which has a drop that would run on one nobody wrote"
+    let d = [3]Conn{Conn{ id: 1, name: "db" }}  // ERROR "this [3]Conn gives 2 of its elements their default"
+    let e = [2](int, Pair){}  // ERROR "it holds a Conn"
+    let f = Box[Conn]()  // ERROR "Box[Conn]() has no default value: it holds a Conn"
+    // An Option's default is None, which the backends still write as
+    // Some of zeroed memory (SPEC §11.2, not yet): refused until they
+    // write None, but for a handle's Option, which is null.
+    let h = Slot()  // ERROR "Slot() cannot be made here: it holds a Conn?, whose default is None, which this implementation still writes as Some of zeroed memory (SPEC §11.2, not yet); write None, or the value out with None in it"
+    let i = [2]Option[Conn]{}  // ERROR "[2]Conn?{} gives every element its default, and Conn? cannot be given one here"
+    let j = Option[int]()  // ERROR "int?() cannot be made here: its default is None"
+    let k = [2]Option[int]{Some(1)}  // ERROR "this [2]int? gives 1 of its elements their default"
+    let g = [3]Color{Color.Red}  // ERROR "this [3]Color needs every element, and has 1; Color has no default value for the rest"
+}
