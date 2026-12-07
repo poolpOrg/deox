@@ -44,8 +44,33 @@ pub fn (l: Level) name() -> string {
     }
 }
 
+// Appends s as one line holds it: a line break or another control
+// character in it, which would end the line or start another that a
+// reader takes for the logger's, is written as an escape, \n, \r, \t
+// is kept, and \xNN for the rest; a backslash is \\, so that an
+// escape is never ambiguous.
+fn push_line(sb: mut string, s: string) {
+    for i in 0..s.len() {
+        let b = s[i]
+        if b == '\n' {
+            sb.push("\\n")
+        } else if b == '\r' {
+            sb.push("\\r")
+        } else if b == '\\' {
+            sb.push("\\\\")
+        } else if (b < 0x20 && b != '\t') || b == 0x7f {
+            sb.push(f"\\x{b:02x}")
+        } else {
+            sb.push_byte(b)
+        }
+    }
+}
+
 /// One line: the time in RFC 3339 when stamped, the level, the prefix
-/// and the message.
+/// and the message. A line break or another control character in the
+/// prefix or the message is written escaped (\n, \r, \xNN, and a
+/// backslash as \\), so that a value logged cannot end the line and
+/// forge one of its own.
 pub fn format(level: Level, prefix: string, msg: string, stamped: bool) -> string {
     let mut sb = ""
     if stamped {
@@ -55,10 +80,10 @@ pub fn format(level: Level, prefix: string, msg: string, stamped: bool) -> strin
     sb.push(level.name())
     sb.push(" ")
     if prefix.len() > 0 {
-        sb.push(prefix)
+        push_line(&sb, prefix)
         sb.push(": ")
     }
-    sb.push(msg)
+    push_line(&sb, msg)
     sb.push("\n")
     return sb
 }
