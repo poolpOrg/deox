@@ -1028,7 +1028,7 @@ fn main() {
 ```
 
 ```text error
-reference/code/mistakes/unwrap.dx:3:26: int? has no method unwrap
+reference/code/mistakes/unwrap.dx:3:26: int? has no method unwrap: an Option gives its value with or, x or a default, x or panic("why"), or with if let Some(v) = x
 1 error(s)
 ```
 
@@ -1042,9 +1042,8 @@ fn main() {
 ```
 
 ```text error
-reference/code/mistakes/nilopt.dx:2:26: nil exists only for raw pointers inside unsafe; use Option for an absent value
-reference/code/mistakes/nilopt.dx:2:26: cannot use untyped nil constant as int? in let
-2 error(s)
+reference/code/mistakes/nilopt.dx:2:26: nil exists only for raw pointers inside unsafe; an absent value is an Option's None: write None
+1 error(s)
 ```
 
 An index is an `int`: `xs[i as int]`, or declare `i: int`.
