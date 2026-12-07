@@ -21,19 +21,19 @@ unit s
 unit kg
 unit N = kg * m / s**2
 
-type Speed = f64[m / s]
+type Speed = float[m / s]
 
 struct Body {
-    mass: f64[kg]
-    pos: f64[m]
-    vel: f64[m / s]
+    mass: float[kg]
+    pos: float[m]
+    vel: float[m / s]
 }
 
-fn speed(d: f64[m], t: f64[s]) -> f64[m / s] {
+fn speed(d: float[m], t: float[s]) -> float[m / s] {
     return d / t
 }
 
-fn step(b: mut Body, dt: f64[s], force: f64[N]) {
+fn step(b: mut Body, dt: float[s], force: float[N]) {
     let acc = force / b.mass
     b.vel += acc * dt
     b.pos += b.vel * dt
@@ -48,34 +48,34 @@ fn total(xs: []i64[m]) -> i64[m] {
 }
 
 fn main() {
-    let d: f64[m] = 100.0
-    let t: f64[s] = 9.58
+    let d: float[m] = 100.0
+    let t: float[s] = 9.58
     let v: Speed = speed(d, t) as Speed
     let mut b = Body{ mass: 2.0, pos: 0.0, vel: 1.0 }
     step(&b, 0.5, 4.0)
     let g = 9.81 * m / (s * s)
-    let h: f64[m] = 0.5 * g * (t * t)
-    let x: f64 = 2.5
+    let h: float[m] = 0.5 * g * (t * t)
+    let x: float = 2.5
     let dist = x * m
-    println(f"{v > 10.0} {b.pos} {h} {(dist / m) as f64 + h as f64} {3.0 as f64[m] + d} {total([1, 2, 3])}")
+    println(f"{v > 10.0} {b.pos} {h} {(dist / m) as float + h as float} {3.0 as float[m] + d} {total([1, 2, 3])}")
 }
 `
 	// The same program with every unit taken out: a type is its number,
 	// a unit's name is gone, and the conversions that attached one are
 	// the number itself.
-	withoutUnits := `type Speed = f64
+	withoutUnits := `type Speed = float
 
 struct Body {
-    mass: f64
-    pos: f64
-    vel: f64
+    mass: float
+    pos: float
+    vel: float
 }
 
-fn speed(d: f64, t: f64) -> f64 {
+fn speed(d: float, t: float) -> float {
     return d / t
 }
 
-fn step(b: mut Body, dt: f64, force: f64) {
+fn step(b: mut Body, dt: float, force: float) {
     let acc = force / b.mass
     b.vel += acc * dt
     b.pos += b.vel * dt
@@ -90,16 +90,16 @@ fn total(xs: []i64) -> i64 {
 }
 
 fn main() {
-    let d: f64 = 100.0
-    let t: f64 = 9.58
+    let d: float = 100.0
+    let t: float = 9.58
     let v: Speed = speed(d, t) as Speed
     let mut b = Body{ mass: 2.0, pos: 0.0, vel: 1.0 }
     step(&b, 0.5, 4.0)
     let g = 9.81
-    let h: f64 = 0.5 * g * (t * t)
-    let x: f64 = 2.5
+    let h: float = 0.5 * g * (t * t)
+    let x: float = 2.5
     let dist = x
-    println(f"{v > 10.0} {b.pos} {h} {dist as f64 + h as f64} {3.0 as f64 + d} {total([1, 2, 3])}")
+    println(f"{v > 10.0} {b.pos} {h} {dist as float + h as float} {3.0 as float + d} {total([1, 2, 3])}")
 }
 `
 	gen := func(name, src string) (string, string) {
@@ -141,39 +141,39 @@ func TestUnitParams(t *testing.T) {
 unit m
 unit s
 
-fn mean[U: unit](xs: []f64[U]) -> f64[U] {
-    let mut sum: f64[U] = 0.0
+fn mean[U: unit](xs: []float[U]) -> float[U] {
+    let mut sum: float[U] = 0.0
     for x in xs {
         sum += x
     }
-    return sum / xs.len() as f64
+    return sum / xs.len() as float
 }
 
 fn main() {
-    let ds: [3]f64[m] = [1.0, 2.0, 6.0]
-    let ts: [2]f64[s] = [0.5, 1.5]
+    let ds: [3]float[m] = [1.0, 2.0, 6.0]
+    let ts: [2]float[s] = [0.5, 1.5]
     let d = mean(ds)
     let t = mean[s](ts)
-    let area: f64[m**2] = d * d
+    let area: float[m**2] = d * d
     println(f"{d} {t} {math.sqrt(area)} {math.sqrt(2.0)}")
 }
 `
 	withoutUnits := `import "math"
 
-fn mean(xs: []f64) -> f64 {
-    let mut sum: f64 = 0.0
+fn mean(xs: []float) -> float {
+    let mut sum: float = 0.0
     for x in xs {
         sum += x
     }
-    return sum / xs.len() as f64
+    return sum / xs.len() as float
 }
 
 fn main() {
-    let ds: [3]f64 = [1.0, 2.0, 6.0]
-    let ts: [2]f64 = [0.5, 1.5]
+    let ds: [3]float = [1.0, 2.0, 6.0]
+    let ts: [2]float = [0.5, 1.5]
     let d = mean(ds)
     let t = mean(ts)
-    let area: f64 = d * d
+    let area: float = d * d
     println(f"{d} {t} {math.sqrt(area)} {math.sqrt(2.0)}")
 }
 `
@@ -195,7 +195,7 @@ fn main() {
 	cWith, llWith := gen(withUnits)
 	cWithout, llWithout := gen(withoutUnits)
 	// One definition, under the name a plain function has.
-	if n := strings.Count(cWith, "static dx_f64 dxe_main_f_mean(dxt_slice_f64 p_xs) {"); n != 1 {
+	if n := strings.Count(cWith, "static dx_float dxe_main_f_mean(dxt_slice_float p_xs) {"); n != 1 {
 		t.Errorf("mean is defined %d times in the C, want once", n)
 	}
 	if n := strings.Count(llWith, "define internal double @ll_dxe_main_f_mean("); n != 1 {

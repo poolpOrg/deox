@@ -7,7 +7,7 @@ a program that uses each kind once.
 ```dx file=code/03_types.dx
 import "strings"
 
-type Celsius = f64  // a type of its own, stored as an f64
+type Celsius = float  // a type of its own, stored as a float
 
 fn twice(f: fn(int) -> int, x: int) -> int => f(f(x))
 
@@ -24,7 +24,7 @@ fn main() {
     println(f"a u8 holds {u8.min} to {u8.max}; i64.max is {i64.max}")
 
     // Floats, booleans and runes.
-    let pi: f64 = 3.14159
+    let pi: float = 3.14159
     let half: f32 = 0.5
     let yes = true
     let r = 'é'
@@ -67,7 +67,7 @@ fn main() {
 
     // A named type converts both ways, and only on request.
     let t: Celsius = 21.5
-    println(f"{t as f64 + 0.5}")
+    println(f"{t as float + 0.5}")
 
     // Default values are asked for.
     let zero = int()
@@ -98,9 +98,11 @@ a u8 holds 0 to 255; i64.max is 9223372036854775807
 | `i8` `i16` `i32` `i64` `i128` | signed integers of that many bits | `i8.min` to `i8.max`, and so on |
 | `u8` `u16` `u32` `u64` `u128` | unsigned integers | 0 to `u8.max`, and so on |
 | `int` | the everyday signed integer, and lengths, indices and counts, 64 bits | `int.min` to `int.max` |
-| `f32` `f64` | IEEE 754 floats, 32 and 64 bits | `f64.max`, `f64.epsilon` |
+| `float` | the everyday float, IEEE 754, 64 bits | `float.max`, `float.epsilon` |
+| `f32` `f64` | IEEE 754 floats of 32 and 64 bits, for a layout that fixes the width | `f64.max`, `f64.epsilon` |
 
-`int` is a distinct type, not a name for `i64`. There is no everyday
+`int` is a distinct type, not a name for `i64`, and `float` one,
+not a name for `f64`: `x as f64` converts, exactly. There is no everyday
 unsigned type: bits, masks and hashes are a `u64`.
 A length is an `int`: `xs.len()` is one, and `for i in 0..xs.len()`
 makes `i` one, so indexing needs no conversion. An index below zero
@@ -122,9 +124,9 @@ code/03_fit.dx:2:21: the constant 300 does not fit in u8, which holds 0 to 255; 
 ```
 
 With nothing to say, a whole number is an `int` and one with a point
-or an exponent an `f64`. `0xff`, `0o755`, `0b1010` and `1_000_000`
+or an exponent a `float`. `0xff`, `0o755`, `0b1010` and `1_000_000`
 are integers; `1.5`, `2.5e-3` are floats. Every number type has its
-limits as constants: `u8.max`, `i64.min`, `f64.epsilon`.
+limits as constants: `u8.max`, `i64.min`, `float.epsilon`.
 
 ## bool and rune
 
@@ -223,9 +225,9 @@ it (chapter 9).
 
 ## Named types
 
-`type Celsius = f64` makes a new type stored as an `f64`. It has the
-arithmetic of an `f64` and none of its methods, and it does not mix
-with one: `t as f64` converts, and `x as Celsius` goes back. A literal
+`type Celsius = float` makes a new type stored as a `float`. It has the
+arithmetic of a `float` and none of its methods, and it does not mix
+with one: `t as float` converts, and `x as Celsius` goes back. A literal
 needs no conversion, which is why `let t: Celsius = 21.5` is written
 plainly. A distinct type is how a port number stays out of a byte
 count.

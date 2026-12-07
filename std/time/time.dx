@@ -116,9 +116,9 @@ pub fn (d: Duration) format() -> string {
         if s > 0 { sb.push(f"{s}s") }
         return sb
     }
-    if n >= 1000000000 { return f"{n as f64 / 1000000000.0:.3g}s" }
-    if n >= 1000000 { return f"{n as f64 / 1000000.0:.3g}ms" }
-    if n >= 1000 { return f"{n as f64 / 1000.0:.3g}us" }
+    if n >= 1000000000 { return f"{n as float / 1000000000.0:.3g}s" }
+    if n >= 1000000 { return f"{n as float / 1000000.0:.3g}ms" }
+    if n >= 1000 { return f"{n as float / 1000.0:.3g}us" }
     return f"{n}ns"
 }
 

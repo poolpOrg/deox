@@ -12,7 +12,7 @@ fn main() {
     let b = small == [1, 300]                       // ERROR "the constant 300 does not fit in u8"
     let c = small == [1, -1]                        // ERROR "the constant -1 does not fit in u8"
     let d = w == [1, n]                             // ERROR "mismatched types [2]u32 and List[int]"
-    let e = w == [1.5, 2.0]                         // ERROR "mismatched types [2]u32 and List[f64]"
+    let e = w == [1.5, 2.0]                         // ERROR "mismatched types [2]u32 and List[float]"
     let f = w == small                              // ERROR "mismatched types [2]u32 and [2]u8"
     let g = match opt() {
         Some(x) => x

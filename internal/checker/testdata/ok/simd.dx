@@ -109,7 +109,7 @@ fn lane_functions() {
     let tree = ((e[0] + e[1]) + (e[2] + e[3])) + ((e[4] + e[5]) + (e[6] + e[7]))
     println(f"{eight.reduce_sum()} {f64.to_bits(eight.reduce_sum()) == f64.to_bits(tree)} {eight.reduce_min()} {eight.reduce_max()}")
 
-    let nan = 0.0 / 0.0
+    let nan: f64 = 0.0 / 0.0
     let p: Simd[f64, 4] = [nan, 3.0, -2.5, 2.5]
     let q: Simd[f64, 4] = [1.0, nan, 0.5, -7.25]
     let pf = p as [4]f64
@@ -118,9 +118,9 @@ fn lane_functions() {
     let mut hi: [4]f64 = [4]f64{}
     let mut fused: [4]f64 = [4]f64{}
     for i in 0 as int..4 {
-        lo[i] = math.fmin(pf[i], qf[i])
-        hi[i] = math.fmax(pf[i], qf[i])
-        fused[i] = math.fma(pf[i], qf[i], pf[i])
+        lo[i] = (math.fmin(pf[i] as float, qf[i] as float) as f64)
+        hi[i] = (math.fmax(pf[i] as float, qf[i] as float) as f64)
+        fused[i] = (math.fma(pf[i] as float, qf[i] as float, pf[i] as float) as f64)
     }
     println(f"{p.min(q)} {same_f64(p.min(q), lo)} {p.max(q)} {same_f64(p.max(q), hi)} {p.fma(q, p)} {same_f64(p.fma(q, p), fused)}")
     println(f"{p.reduce_min()} {p.reduce_max()} {Simd[f64, 2].splat(nan).reduce_min()} {q.shuffle([
@@ -142,12 +142,12 @@ fn lane_functions() {
     let wf = w as [4]f64
     let mut want: [6][4]f64 = [6][4]f64{}
     for i in 0 as int..4 {
-        want[0][i] = math.abs(wf[i])
-        want[1][i] = math.sqrt(wf[i])
-        want[2][i] = math.floor(wf[i])
-        want[3][i] = math.ceil(wf[i])
-        want[4][i] = math.trunc(wf[i])
-        want[5][i] = math.round(wf[i])
+        want[0][i] = (math.abs(wf[i] as float) as f64)
+        want[1][i] = (math.sqrt(wf[i] as float) as f64)
+        want[2][i] = (math.floor(wf[i] as float) as f64)
+        want[3][i] = (math.ceil(wf[i] as float) as f64)
+        want[4][i] = (math.trunc(wf[i] as float) as f64)
+        want[5][i] = (math.round(wf[i] as float) as f64)
     }
     println(f"{w.abs()} {w.sqrt()} {w.floor()} {w.ceil()} {w.trunc()} {w.round()}")
     println(f"{same_f64(w.abs(), want[0])} {same_f64(w.sqrt(), want[1])} {same_f64(w.floor(), want[2])} {same_f64(w.ceil(), want[3])} {same_f64(w.trunc(), want[4])} {same_f64(w.round(), want[5])}")
@@ -156,7 +156,7 @@ fn lane_functions() {
     let root = s.sqrt() as [4]f32
     let mut roots = true
     for i in 0 as int..4 {
-        roots = roots && root[i] == math.sqrt(sf[i] as f64) as f32
+        roots = roots && root[i] == math.sqrt(sf[i] as float) as f32
     }
     println(f"{s.sqrt()} {roots} {s.to_bits()} {Simd[f32, 4].from_bits(s.to_bits()) == s} {f32.to_bits(sf[2]) == (s.to_bits() as [4]u32)[2]}")
     // The same 128 bits under other lanes, in little-endian order.

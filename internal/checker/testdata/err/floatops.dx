@@ -3,9 +3,9 @@
 // format from its low 64 bits.
 fn main() {
     let mut f = 7.5
-    f %= 2.0  // ERROR "%= needs an integer target, not f64"
-    f <<= 1   // ERROR "<<= needs an integer target, not f64"
-    f &= 1    // ERROR "&= needs an integer target, not f64"
+    f %= 2.0  // ERROR "%= needs an integer target, not float"
+    f <<= 1   // ERROR "<<= needs an integer target, not float"
+    f &= 1    // ERROR "&= needs an integer target, not float"
     f *= 2.0
     let mut n = 7
     n %= 4

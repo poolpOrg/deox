@@ -122,7 +122,7 @@ a
 		{"an import in the middle of a session", `let x = 2.0
 import "math"
 math.sqrt(x * 8.0)
-`, "x: f64 = 2\nf64 = 4\n", ""},
+`, "x: float = 2\nfloat = 4\n", ""},
 		{"a task scope in an input", `import "task"
 let mut total = 0
 with s = task.scope() {
@@ -153,10 +153,10 @@ n
 `, "fn bump(n: mut int)\nn: int = 1\nint = 2\n", ""},
 		{"a type is not redefined while a value holds one", `struct P { x: int }
 let p = P{x: 1}
-struct P { x: f64 }
+struct P { x: float }
 :reset
 struct P { x: int }
-struct P { x: f64 }
+struct P { x: float }
 let p = P{x: 1.5}
 `, "struct P\np: P = P{x: 1}\nstruct P\nstruct P\np: P = P{x: 1.5}\n",
 			"[3]: P cannot be redefined while p holds one: its bytes are laid out for the old P; choose another name, or :reset\n"},
@@ -216,7 +216,7 @@ i64.min
 `, 10},
 		{"a rune", `'é'
 `, 1},
-		{"aggregates", `struct P { x: int, y: f64 }
+		{"aggregates", `struct P { x: int, y: float }
 (1, 2.5, true)
 [1, 2, 3]
 P{x: 1, y: 0.5}
@@ -229,10 +229,10 @@ P{x: 1, y: 0.5}
 }
 squares()
 `, 1},
-		{"session functions and lets, read by compiled inputs", `fn area(r: f64) -> f64 { return 3.14159 * r * r }
+		{"session functions and lets, read by compiled inputs", `fn area(r: float) -> float { return 3.14159 * r * r }
 let a = area(2.0)
 let b = a / 4.0; let n = 3
-struct P { x: int, y: f64 }
+struct P { x: int, y: float }
 let p = P{x: n, y: b}
 println(f"{a} {b} {n} {p.x}")
 (a, p)
@@ -298,29 +298,29 @@ func TestRedefine(t *testing.T) {
 	cases := []struct {
 		name, in, out string
 	}{
-		{"a closure reaches the new body", `fn area(r: f64) -> f64 { return r }
-let f = fn(x: f64) -> f64 { return area(x) }
+		{"a closure reaches the new body", `fn area(r: float) -> float { return r }
+let f = fn(x: float) -> float { return area(x) }
 f(2.0)
-fn area(r: f64) -> f64 { return 3.0 * r * r }
+fn area(r: float) -> float { return 3.0 * r * r }
 f(2.0)
-`, "fn area(r: f64) -> f64\nf: fn(f64) -> f64 = <fn(f64) -> f64>\nf64 = 2\nfn area(r: f64) -> f64\nf64 = 12\n"},
+`, "fn area(r: float) -> float\nf: fn(float) -> float = <fn(float) -> float>\nfloat = 2\nfn area(r: float) -> float\nfloat = 12\n"},
 		{"a function value of a caller reaches the new callee", `fn inc(x: int) -> int { return x + 1 }
 fn twice(x: int) -> int { return inc(inc(x)) }
 let h = twice
 fn inc(x: int) -> int { return x + 10 }
 h(1)
 `, "fn inc(x: int) -> int\nfn twice(x: int) -> int\nh: fn(int) -> int = <fn(int) -> int>\nfn inc(x: int) -> int\nint = 21\n"},
-		{"a method table reaches the new method", `interface Shape { fn area() -> f64 }
-struct Sq { s: f64 }
-fn (q: Sq) area() -> f64 { return q.s }
+		{"a method table reaches the new method", `interface Shape { fn area() -> float }
+struct Sq { s: float }
+fn (q: Sq) area() -> float { return q.s }
 let sh: Shape = Sq{s: 3.0}
-fn (q: Sq) area() -> f64 { return q.s * q.s }
+fn (q: Sq) area() -> float { return q.s * q.s }
 sh.area()
-`, "interface Shape\nstruct Sq\nfn (q: Sq) area() -> f64\nsh: Shape = <Shape>\nfn (q: Sq) area() -> f64\nf64 = 9\n"},
+`, "interface Shape\nstruct Sq\nfn (q: Sq) area() -> float\nsh: Shape = <Shape>\nfn (q: Sq) area() -> float\nfloat = 9\n"},
 		{"a value made before a type was redefined keeps the old body", `struct P { x: int }
 fn px(p: P) -> int { return p.x as int }
 let g = fn() -> int { return px(P{x: 7}) }
-struct P { x: f64 }
+struct P { x: float }
 fn px(p: P) -> int { return (p.x * 2.0) as int }
 g()
 px(P{x: 1.5})
@@ -448,14 +448,14 @@ func (l *lockedBuffer) String() string {
 func TestShown(t *testing.T) {
 	slow(t, "the text of every kind of value, from a running session")
 	t.Parallel()
-	in := `struct Point { x: int, y: f64 }
-enum Shape { Dot, Circle(r: f64), Poly(List[Point]) }
+	in := `struct Point { x: int, y: float }
+enum Shape { Dot, Circle(r: float), Poly(List[Point]) }
 fn square() -> List[Point] {
     let mut ps = [Point][]
     ps.push(Point{x: 0, y: 0.0})
     return ps
 }
-struct Temp { c: f64 }
+struct Temp { c: float }
 fn (t: Temp) format() -> string { return f"{t.c} °C" }
 42
 -7 as i8
@@ -491,11 +491,11 @@ struct Temp
 fn (t: Temp) format() -> string
 int = 42
 i8 = -7
-f64 = 3.5
+float = 3.5
 bool = true
 rune = é
 string = "a \"quoted\"\n\tline"
-(int, string, List[f64]) = (1, "two", [3, 4])
+(int, string, List[float]) = (1, "two", [3, 4])
 List[int] = [1, 2, 3]
 List[string] = []
 Point = Point{x: 1, y: 2.5}

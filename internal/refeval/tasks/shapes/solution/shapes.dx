@@ -1,14 +1,14 @@
 import "math"
 
 pub enum Shape {
-    Circle(r: f64)
-    Rect(w: f64, h: f64)
-    Triangle(a: f64, b: f64, c: f64)
+    Circle(r: float)
+    Rect(w: float, h: float)
+    Triangle(a: float, b: float, c: float)
 }
 
 let pi = 3.141592653589793
 
-pub fn area(s: Shape) -> f64 {
+pub fn area(s: Shape) -> float {
     return match s {
         Circle(r)         => pi * r * r
         Rect(w, h)        => w * h
@@ -16,12 +16,12 @@ pub fn area(s: Shape) -> f64 {
     }
 }
 
-fn heron(a: f64, b: f64, c: f64) -> f64 {
+fn heron(a: float, b: float, c: float) -> float {
     let p = (a + b + c) / 2.0
     return math.sqrt(p * (p - a) * (p - b) * (p - c))
 }
 
-pub fn perimeter(s: Shape) -> f64 {
+pub fn perimeter(s: Shape) -> float {
     return match s {
         Circle(r)         => 2.0 * pi * r
         Rect(w, h)        => 2.0 * (w + h)

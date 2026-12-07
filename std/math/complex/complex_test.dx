@@ -66,7 +66,7 @@ fn laws[T: numeric](name: string) {
 
 @test fn text() {
     assert(f"{of(1, 2)}" == "1+2i" && f"{of(1, -2)}" == "1-2i" && f"{of(-1, 0)}" == "-1+0i", "integers")
-    assert(f"{of(1.5, -0.25)}" == "1.5-0.25i" && f"{Complex[f64].zero()}" == "0+0i", "floats")
+    assert(f"{of(1.5, -0.25)}" == "1.5-0.25i" && f"{Complex[float].zero()}" == "0+0i", "floats")
     let inf = 1.0 / 0.0
     assert(f"{of(1.0, -0.0)}" == "1-0i" && f"{of(0.0 / 0.0, 1.0)}" == "nan+1i" && f"{of(inf, -inf)}" == "inf-infi", "signed zero, NaN, infinities")
     assert(f"{of(2.0 as f32, 0.5 as f32)}" == "2+0.5i", "f32")

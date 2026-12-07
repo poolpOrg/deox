@@ -13,23 +13,23 @@ unit ms = s / 1000
 unit deg = (math.pi / 180.0) * rad
 unit pct = 1 / 100
 
-fn plain(x: f64) -> f64 => x
+fn plain(x: float) -> float => x
 
 fn count(n: i64) -> i64 => n
 
 fn main() {
-    let heading: f64[deg] = 90.0
-    let turn: f64[rad] = 1.5
-    let trip: f64[km] = 12.5
-    let share: f64[pct] = 40.0
+    let heading: float[deg] = 90.0
+    let turn: float[rad] = 1.5
+    let trip: float[km] = 12.5
+    let share: float[pct] = 40.0
     let wait: i64[ms] = 1500
     let far: i64[km] = 3
-    discard math.sin(heading) // ERROR "cannot use a value of type f64[deg] as f64 in argument x of sin; heading is in deg, and 1 deg is 0.017453292519943295 rad: convert it with f64[rad].rescale(heading) as f64, or keep the number of deg with heading as f64"
-    discard math.sin(turn) // ERROR "in argument x of sin; strip the unit with turn as f64"
-    discard plain(trip) // ERROR "trip is in km, and 1 km is 1000 m: convert it with f64[m].rescale(trip) as f64, or keep the number of km with trip as f64"
-    discard plain(share) // ERROR "cannot use a value of type f64[pct] as f64 in argument x of plain: 1 pct is 0.01; rescale one side, f64.rescale(x)"
+    discard math.sin(heading) // ERROR "cannot use a value of type float[deg] as float in argument x of sin; heading is in deg, and 1 deg is 0.017453292519943295 rad: convert it with float[rad].rescale(heading) as float, or keep the number of deg with heading as float"
+    discard math.sin(turn) // ERROR "in argument x of sin; strip the unit with turn as float"
+    discard plain(trip) // ERROR "trip is in km, and 1 km is 1000 m: convert it with float[m].rescale(trip) as float, or keep the number of km with trip as float"
+    discard plain(share) // ERROR "cannot use a value of type float[pct] as float in argument x of plain: 1 pct is 0.01; rescale one side, float.rescale(x)"
     discard count(wait) // ERROR "in argument n of count; strip the unit with wait as i64"
     discard count(far) // ERROR "far is in km, and 1 km is 1000 m: convert it with i64[m].rescale(far) as i64, or keep the number of km with far as i64"
-    discard math.sin(f64[rad].rescale(heading) as f64)
-    discard plain(f64.rescale(share))
+    discard math.sin(float[rad].rescale(heading) as float)
+    discard plain(float.rescale(share))
 }

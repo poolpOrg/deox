@@ -248,7 +248,7 @@ func (c *Checker) lowerCollection(e *ast.CollectionLit, want types.Type) *ast.Bl
 						t = types.Default(b)
 					}
 				case floats[k]:
-					t = types.Typ[types.F64]
+					t = types.Typ[types.Float]
 				case len(cols[k]) > 0 && !deferredNone(cols[k][0]):
 					t = types.Typ[types.Int]
 				}

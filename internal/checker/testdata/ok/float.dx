@@ -70,9 +70,8 @@ fn main() {
     // unit, as f64[m] is.
     let far: float[km] = 1.5
     println(f"{float[m].rescale(far)}")
-    // An untyped float constant with no type wanted is still an f64:
-    // the default moves in step 5e.
+    // An untyped float constant with no type wanted is a float.
     let k = 0.5
-    let kk: f64 = k
+    let kk: float = k
     println(f"{kk}")
 }

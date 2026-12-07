@@ -8,8 +8,8 @@ link "m"
 unit m
 unit K
 
-extern "c" fn hypot(x: f64[m], y: f64[m]) -> f64[m]
-extern "c" fn fabs(x: f64) -> f64
+extern "c" fn hypot(x: float[m], y: float[m]) -> float[m]
+extern "c" fn fabs(x: float) -> float
 
 @c struct Offset {
     x: f32[m]
@@ -25,14 +25,14 @@ extern "c" fn fabs(x: f64) -> f64
 extern "c" fn cabsf(z: Offset) -> f32[m]
 
 fn main() {
-    let a: f64[m] = 3.0
-    let b: f64[m] = -4.0
-    let mut d: f64[m] = 0.0
+    let a: float[m] = 3.0
+    let b: float[m] = -4.0
+    let mut d: float[m] = 0.0
     let mut flat = 0.0
     let mut len: f32[m] = 0.0
     unsafe {
         d = hypot(a, b)
-        flat = fabs(b as f64)
+        flat = fabs(b as float)
         len = cabsf(Offset{ x: 6.0, y: 8.0 })
     }
     let r = Reading{ temp: 293.5, ticks: 7 }
