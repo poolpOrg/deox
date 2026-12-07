@@ -124,3 +124,182 @@ extern "c" fn _start() asm {
         options(noreturn)
     }
 }
+
+/// The timer's entry, which the vector of an interrupt taken at EL1
+/// branches to: the registers a function under C's convention may
+/// change are saved, the handler is called, they are restored, and
+/// eret goes back to what was interrupted.
+extern "interrupt" fn timer_entry() asm {
+    arm64 {
+        "sub sp, sp, #544"
+        "stp x0, x1, [sp, #0]"
+        "stp x2, x3, [sp, #16]"
+        "stp x4, x5, [sp, #32]"
+        "stp x6, x7, [sp, #48]"
+        "stp x8, x9, [sp, #64]"
+        "stp x10, x11, [sp, #80]"
+        "stp x12, x13, [sp, #96]"
+        "stp x14, x15, [sp, #112]"
+        "stp x16, x17, [sp, #128]"
+        "stp x18, x30, [sp, #144]"
+        "stp q0, q1, [sp, #160]"
+        "stp q2, q3, [sp, #192]"
+        "stp q4, q5, [sp, #224]"
+        "stp q6, q7, [sp, #256]"
+        "stp q16, q17, [sp, #288]"
+        "stp q18, q19, [sp, #320]"
+        "stp q20, q21, [sp, #352]"
+        "stp q22, q23, [sp, #384]"
+        "stp q24, q25, [sp, #416]"
+        "stp q26, q27, [sp, #448]"
+        "stp q28, q29, [sp, #480]"
+        "stp q30, q31, [sp, #512]"
+        "bl {handler}"
+        "ldp x0, x1, [sp, #0]"
+        "ldp x2, x3, [sp, #16]"
+        "ldp x4, x5, [sp, #32]"
+        "ldp x6, x7, [sp, #48]"
+        "ldp x8, x9, [sp, #64]"
+        "ldp x10, x11, [sp, #80]"
+        "ldp x12, x13, [sp, #96]"
+        "ldp x14, x15, [sp, #112]"
+        "ldp x16, x17, [sp, #128]"
+        "ldp x18, x30, [sp, #144]"
+        "ldp q0, q1, [sp, #160]"
+        "ldp q2, q3, [sp, #192]"
+        "ldp q4, q5, [sp, #224]"
+        "ldp q6, q7, [sp, #256]"
+        "ldp q16, q17, [sp, #288]"
+        "ldp q18, q19, [sp, #320]"
+        "ldp q20, q21, [sp, #352]"
+        "ldp q22, q23, [sp, #384]"
+        "ldp q24, q25, [sp, #416]"
+        "ldp q26, q27, [sp, #448]"
+        "ldp q28, q29, [sp, #480]"
+        "ldp q30, q31, [sp, #512]"
+        "add sp, sp, #544"
+        "eret"
+        handler = sym(on_timer)
+    }
+}
+
+/// Points VBAR_EL1 at the vectors below and lets interrupts in. The
+/// table has sixteen vectors of 128 bytes; the sixth is an interrupt
+/// taken at EL1 on its own stack, and the others stop where they are.
+extern "c" fn timer_on() asm {
+    arm64 {
+        "adr x0, 9f"
+        "msr vbar_el1, x0"
+        "isb"
+        "msr daifclr, #2"
+        "ret"
+        ".balign 0x800"
+        "9:"
+        "b ."
+        ".balign 0x80"
+        "b ."
+        ".balign 0x80"
+        "b ."
+        ".balign 0x80"
+        "b ."
+        ".balign 0x80"
+        "b ."
+        ".balign 0x80"
+        "b {entry}"
+        ".balign 0x80"
+        "b ."
+        ".balign 0x80"
+        "b ."
+        ".balign 0x80"
+        "b ."
+        ".balign 0x80"
+        "b ."
+        ".balign 0x80"
+        "b ."
+        ".balign 0x80"
+        "b ."
+        ".balign 0x80"
+        "b ."
+        ".balign 0x80"
+        "b ."
+        ".balign 0x80"
+        "b ."
+        ".balign 0x80"
+        "b ."
+        entry = sym(timer_entry)
+    }
+}
+
+/// Lets no interrupt in.
+extern "c" fn timer_off() asm {
+    arm64 {
+        "msr daifset, #2"
+        "ret"
+    }
+}
+
+/// Sets the EL1 physical timer to fire delta ticks of the counter from
+/// now, which also takes back the interrupt that is pending.
+extern "c" fn timer_arm(delta: u64) asm {
+    arm64 {
+        "msr cntp_tval_el0, x0"
+        "mov x0, #1"  // enabled, not masked
+        "msr cntp_ctl_el0, x0"
+        "ret"
+    }
+}
+
+/// The counter's frequency.
+extern "c" fn timer_hz() -> u64 asm {
+    arm64 {
+        "mrs x0, cntfrq_el0"
+        "ret"
+    }
+}
+
+/// Waits for an interrupt.
+extern "c" fn idle() asm {
+    arm64 {
+        "wfi"
+        "ret"
+    }
+}
+
+/// qemu's virt machine has a GICv2: the distributor, and this CPU's
+/// interface to it. The EL1 physical timer is its interrupt 30.
+let GICD: int = 0x0800_0000
+let GICC: int = 0x0801_0000
+let TIMER_IRQ: u32 = 30
+
+fn gic(base: int, off: int) -> *mut u32 {
+    unsafe { return ffi.ptr_at[u32](base + off) }
+}
+
+fn timer_start() {
+    unsafe {
+        volatile.write(gic(GICD, 0x000), 1 as u32)                 // the distributor, on
+        volatile.write(gic(GICD, 0x100), (1 << TIMER_IRQ) as u32)  // interrupt 30, enabled
+        volatile.write(gic(GICC, 0x004), 0xff as u32)              // every priority let through
+        volatile.write(gic(GICC, 0x000), 1 as u32)                 // the CPU interface, on
+        timer_arm(timer_hz() / 100)
+        timer_on()
+    }
+}
+
+/// The handler's part that is the machine's: the interrupt is taken
+/// from the GIC, the timer set again, and the GIC told it is done.
+fn timer_again() {
+    unsafe {
+        let id = volatile.read(gic(GICC, 0x00c))
+        timer_arm(timer_hz() / 100)
+        volatile.write(gic(GICC, 0x010), id)
+    }
+}
+
+fn timer_stop() {
+    unsafe { timer_off() }
+}
+
+fn wait() {
+    unsafe { idle() }
+}
