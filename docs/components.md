@@ -5,8 +5,10 @@ and the answers to its design questions, step 2, the nodes and
 their HTML in `std/ui`, step 3, the diff, step 4, the runtime that
 runs a component in a page, step 5, components inside components,
 step 6, the to-do list of examples/todo, step 7, the comparison
-with Preact, step 8, the persona page's line, and step 9, the patch
-list that applies a frame's changes in one call, are done. It was written to find out what a front end of many
+with Preact, step 8, the persona page's line, step 9, the patch
+list that applies a frame's changes in one call, and step 10,
+rendering in the turn of the event rather than at the next frame, are
+done. It was written to find out what a front end of many
 screens needs above `std/dom`, how components hold their state,
 render and handle events in deox's ownership model, and how a page
 built with them compares with one built with a JavaScript framework.
@@ -190,11 +192,15 @@ begin with:
 
 1. it waits for the next message, from a handler or from a command;
 2. it calls `update`, which may return commands;
-3. it marks the component dirty, and at the next animation frame
-   (`dom.frame()`) renders the view once for every message received
-   since, diffs it against the last tree, and applies the patches.
+3. once the messages waiting are taken, it renders the view once for
+   all of them, diffs it against the last tree, and applies the
+   patches: in the same turn of the page's event loop when a frame
+   has passed since the last render, and at the next animation frame
+   otherwise, taking the messages that come meanwhile.
 
-Several messages between two frames render once. The loop is a task
+So a click is drawn in its own frame, and messages faster than frames
+are a render a frame. Before step 10 every render waited for the next
+frame, which cost a frame on every click. The loop is a task
 like any other: a fetch elsewhere parks only its own task, and the
 page stays responsive because the scheduler's idle is the browser's
 (docs/web-event-loop.md).
@@ -385,8 +391,8 @@ Each step is one pull request with its tests.
    is an `ui.App`: a type with `update(mut, m: Msg) -> ui.Cmd[Msg]`,
    which is `@noblock`, and `view() -> ui.Node[Msg]`. The loop is the
    calling task: it waits for a message, hands it and every other that
-   is waiting to `update`, waits for the next animation frame, takes
-   what came meanwhile, then renders the view once, diffs it against
+   is waiting to `update`, waited for the next animation frame (until
+   step 10), takes what came meanwhile, then renders the view once, diffs it against
    the last and applies the patches through `std/dom`. An `input`'s
    `value` and the flags `checked`, `disabled` and `selected` are set
    as properties as well as attributes, so that what the page shows
@@ -658,6 +664,70 @@ Each step is one pull request with its tests.
    it (#1159) the page was 132,768. With one instance of a generic
    function per type (#1177) it is 119,815, 14.6 times Preact's
    8,180. The applier itself made the module 4.3 KB smaller.
+
+10. **Rendering in the turn** (#1102). After step 9, the operations
+    that change a row or two still took 1.4 to 1.9 times Preact's time.
+    Each was the same frame longer. The diff walking the whole list,
+    the view rebuilt before it, the crossing and the applier all fit
+    inside one frame, as Preact's work does. The extra frame was the
+    loop's own wait: it waited for the next animation frame before
+    rendering.
+
+    Shown by taking the wait out and changing nothing else: select a
+    row went from 52.0 ms to 34.9 against Preact's 34.5, and swap,
+    remove and clear came within Preact's time. How `TestUIBench`
+    times it explains why. The benchmark clicks and then looks for the
+    result at each animation frame. Preact renders in a microtask after
+    the click, so its result is there at the first frame. std/ui
+    rendered in an animation-frame callback asked for after the
+    benchmark's own, so it found nothing at that frame and waited for
+    the next. A person's click pays the same frame: the page drew it
+    one frame later than it could have.
+
+    *Done.* The loop renders as soon as it has taken the messages
+    waiting when it wakes, in the same turn of the page's event loop,
+    when an animation frame has begun since its last render. When none
+    has, it asks for a ring of its bell at the next frame and goes on
+    taking messages, each through `update`, until the bell rings, and
+    then renders once. A click is drawn in the frame Preact's would be.
+    Messages from separate tasks faster than frames, a socket's, a
+    timer's or a flood of the window's, are one render a frame, as
+    waiting for every frame made them, and not one each.
+
+    Rendering at once with no such check took a thousand messages
+    posted to the window in 999 renders, one each. Waiting for the
+    frame without taking messages meanwhile, as the loop did before,
+    lost most of them: the listener drops what does not fit in the
+    loop's queue of 256, and the page counted 257 or 513 of the
+    thousand. `TestUIFloodBrowser` holds the flood to a render a frame
+    and to every message counted. On this machine it was all thousand
+    in one render and one frame.
+    `TestUIBench`, three runs each of main and of the change in turn,
+    seven repetitions, at a one-minute load of 4 to 11
+    (bench/RESULTS.md, "rendering in the turn"):
+
+    | Operation | main, ratio | rendering in the turn, ratio | ms |
+    |---|---:|---:|---:|
+    | create 1,000 rows | 1.4 to 1.5 | 0.9 to 1.1 | 61.3 to 63.1, 42.1 to 47.3 |
+    | update every 10th row | 1.1 to 1.2 | 0.6 to 0.9 | 36.3 to 38.3, 18.6 to 21.3 |
+    | select a row | 1.5 | 1.0 | 51.1 to 51.8, 34.3 to 34.4 |
+    | swap two rows | 1.7 to 2.0 | 1.1 to 1.2 | 44.6 to 46.6, 27.6 to 28.3 |
+    | remove a row | 1.7 to 1.9 | 1.1 | 47.6 to 49.5, 28.8 to 31.2 |
+    | clear 1,000 rows | 1.8 to 1.9 | 0.9 to 1.0 | 39.2 to 40.4, 21.9 to 23.1 |
+
+    Every operation but creating 10,000 rows, where the frame is lost
+    in half a second of work, is a frame shorter, 16 to 19 ms. std/ui
+    now takes 0.6 to 1.2 times Preact's time on every line. What is
+    left, 2 to 4 ms on swap and remove, is std/ui's own work: the view
+    rebuilt and the thousand keyed rows diffed. Those runs rendered at
+    once with no check of the frame. Three more of each, main and the
+    loop as built, in turn, at a load that rose from 12.7 to 26.6,
+    give the same ratios. Select a row was 1.0 against main's 1.5,
+    swap two 0.8 to 1.3 against 1.7 to 2.0, clear 1.0 to 1.4 against
+    1.5 to 1.9, and create 1,000 rows 1.0 to 1.3 against 1.1 to 2.3.
+    The page is 313 bytes larger gzipped, 120,128 against 119,815
+    after #1177, most of it the applier's script. examples/todo's
+    module is 76 bytes larger, 141,107.
 
 ## Decided
 

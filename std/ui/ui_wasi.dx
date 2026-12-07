@@ -11,6 +11,17 @@ import "js"
 // listener of the program's; ops is read from a copy.
 @noblock extern "js" fn apply_ops(mount: js.Value, ops: []u8)
 
+// Marks a render of mount's: until the next animation frame, framed
+// says false (ui_wasi.js).
+@noblock extern "js" fn mark_rendered(mount: js.Value)
+
+// Whether an animation frame has begun since mount's last render, or
+// mount has had none.
+@noblock extern "js" fn frame_since(mount: js.Value) -> bool
+
+// Rings bell (a "ring" event) at the frame after mount's last render.
+@noblock extern "js" fn ring_at_frame(mount: js.Value, bell: js.Value)
+
 const OP_START = 1
 const OP_FRAME = 2
 const OP_NAME = 5
@@ -102,6 +113,22 @@ fn (o: mut Ops) flush() {
     o.buf = ""
 }
 
+// Whether a frame has passed since the last render: the loop renders
+// at once then, and waits for the frame otherwise (run_wasi.dx).
+fn (o: Ops) framed() -> bool {
+    unsafe { return frame_since(o.target) }
+}
+
+fn (o: Ops) rendered() {
+    unsafe { mark_rendered(o.target) }
+}
+
+// The loop's bell is rung when the frame the next render waits for
+// begins.
+fn (o: Ops) ring_at_frame(bell: js.Value) {
+    unsafe { ring_at_frame(o.target, bell) }
+}
+
 fn (o: mut Ops) full() {
     if o.buf.len() >= FLUSH_AT { o.flush() }
 }
@@ -156,6 +183,7 @@ fn (o: mut Ops) show[M](tree: Node[M]) {
     o.node(tree, false)
     o.op(OP_MOUNT)
     o.flush()
+    o.rendered()
 }
 
 // The patches that lead to new, in diff's order, applied in one call
@@ -219,4 +247,5 @@ fn (o: mut Ops) frame[M](patches: List[Patch], new: Node[M]) {
         o.full()
     }
     o.flush()
+    o.rendered()
 }
