@@ -758,7 +758,7 @@ package http // import "net/http"
 fn get(target: string) -> Response!  // GET with the default client. Uses net.
 fn post(target: string, content_type: string, body: string) -> Response!  // POST with the default client. Uses net.
 fn response(status: int, body: string) -> Response  // A response with the standard reason phrase for the status.
-fn listen_and_serve_fn[F: fn(Request) -> Response + shareable + copyable](addr: string, f: own F) -> ()!  // listen_and_serve with a function as the handler. Uses net clock.
+fn listen_and_serve_fn[F: fn(Request) -> Response + shareable + copyable](addr: string, f: F) -> ()!  // listen_and_serve with a function as the handler. Uses net clock.
 fn (r: Request) path() -> string  // The decoded path of the target.
 fn (r: Request) query(key: string) -> string?  // The first value of a query key.
 fn (r: Response) ok() -> bool  // Whether the status is 2xx.
