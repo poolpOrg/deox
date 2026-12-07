@@ -545,10 +545,12 @@ Each step is one pull request with its tests.
    are made, and 1.2 to 1.7 times where a few change. Where rows are
    made the time was the calls: each element, attribute and text was a
    call from WebAssembly into JavaScript, one at a time, which step 9
-   measured and replaced. The diff
+   measured and replaced: rows are now made in 1.0 to 1.3 times
+   Preact's time (step 9). The diff
    itself is not what costs: a thousand rows swapped, updated or
    cleared stay near the floor. The download was twenty times
-   Preact's, and is sixteen times since. It is not the runtime nor the
+   Preact's. It came down to sixteen times, and is 17.5 times after
+   step 9 (#1102 holds the page size). It is not the runtime nor the
    standard library carried whatever the program uses, as this page
    first said: measured, the runtime and the C library are a tenth of
    the code, and nothing unreached is linked. Most of it is the
@@ -640,6 +642,15 @@ Each step is one pull request with its tests.
    operations are near the floor of a frame and the next, and std/ui
    renders at the next animation frame where Preact renders in the
    same turn, one frame on every line.
+
+   Three more runs after the merge, on main, each run after the one
+   before at a one-minute load under 15 (bench/RESULTS.md, "std/ui
+   against Preact after the patch list"). Making rows took 1.0 to 1.3
+   times Preact's time: 1.3 to create 1,000 rows, 1.0 to 1.1 to
+   replace them, and 0.9 to 1.1 to create 10,000. Append was 1.1 and
+   1.2, with one outlier run at 1.8. The operations that touch a row or
+   two took 1.4 to 1.9 times. The page is 143,479 bytes gzipped, 17.5
+   times Preact's 8,180.
 
 ## Decided
 

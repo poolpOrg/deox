@@ -216,7 +216,7 @@ Step 2 measured c on the lengths of its tests:
 | DCT, II and III, `f32` | 1 to 299 | 3.65 |
 | DCT and DST round trips, every norm | 1 to 256, and to 65537 | 4.62 |
 | DCT and DST I, every norm and inverse (step 6) | as for II and III | 2.91 |
-| DCT and DST IV, every norm and inverse (step 6) | as for II and III | 3.51 |
+| DCT and DST IV, every norm and inverse (step 6) | as for II and III | 2.67 |
 
 NumPy's own transform in double, measured the same way by
 scripts/fftref.py on the complex lengths, reaches 1.96 (at 65537) with
@@ -371,8 +371,9 @@ lengths, Bluestein, `Simd` passes and accuracy:
   backwards, and a post-pass that multiplies bin k by
   `e^(−πi·k / 2n)`. The DCT-III is that run backwards.
 - **DCT-IV**: for even n, a complex transform of n/2 between a twiddle
-  before and one after; for odd n, a complex transform of 2n of the
-  input turned and padded with zeros (step 6, below).
+  before and one after; for odd n, a complex transform of n of the
+  input permuted and signed by the characters mod 8, whose outputs are
+  read permuted (#964; step 6, below, did 2n first).
 - **DCT-I and DST-I**: the real transform of the even extension of
   length 2(n − 1), and of the odd extension of length 2(n + 1).
 - **DST-II, III and IV** are the DCT of the same type with the input
@@ -610,10 +611,11 @@ Each step stands alone, with its own test, and is one pull request:
 
    Three things differ from the plan:
    - the DCT-IV of an odd n transforms 2n, four times the work of an
-     even n, rather than pocketfft's permuted real transform of n,
-     which is an open question below;
+     even n, rather than pocketfft's permuted real transform of n
+     (since #964, a complex transform of n, below);
    - the DCT-IV is held to c ≤ 4: its worst, 3.51, is at n = 3, where
-     the odd path's two turns weigh most;
+     the odd path's two turns weigh most (since #964's transform of n
+     for an odd n, the worst is 2.67, at n = 2);
    - the refusals of the DCT-I at n = 1 and of a length of zero were
      checked by hand, since a test cannot expect a panic.
 7. **Over tensor axes.** `dct_axes`, `idct_axes`,
@@ -722,6 +724,22 @@ there is one.
    about 3.9 times SciPy. Small: the permutation and its tests; the
    even path is untouched. It is the single clear step #964 names, and
    comes first, as a PR of its own.
+
+   *Done.* Not pocketfft's real transform, since a real transform of
+   odd length is no cheaper here: a complex one of n, exact. With
+   a = 2j + 1 and b = 2k + 1, and 8u + nv = 1, the kernel cos(2π·ab/8n)
+   is (√2/2)·(χ₁(vab)·cos(2π·uab/n) − χ₂(vab)·sin(2π·uab/n)), χ₁ and
+   χ₂ being the two sign characters mod 8. Both are multiplicative, so
+   each splits into a sign of the input's index and one of the output's,
+   and the input, permuted by a mod n and signed, is one complex
+   transform of n whose output is read at u·b mod n and −u·b mod n
+   (std/fft/dct.dx, `oddiv`). Measured with one process, at a load
+   average of 8: the DCT-IV of 4095 from 152 µs to 78.5 µs (1.94
+   times), of 1001 from 51 µs to 27.6 µs, the even 4096 unchanged. Against
+   SciPy's 18.5 µs of 2026-12-06, the odd 4095 goes from 8.2 to about
+   4.2 times. Every accuracy test against SciPy's vectors passes as it
+   was, under both backends; the DCT-IV's worst c falls from 3.51 to
+   2.67, and the hash of the types I and IV's bits is pinned anew.
 2. **The DCT-II's and DCT-III's post-pass fused and vectorized.** The
    separation of the half-length transform's bins and Makhoul's turn
    in one pass over `Simd` lanes, without a call per bin. With 57% of
@@ -778,11 +796,9 @@ each step.
   that unit times the spacing's when scaled by d, and in that unit
   when not, which is NumPy's convention and confuses everyone; this
   waits for a user who asks.
-- **A faster DCT-IV of odd length.** It transforms 2n complex values;
-  pocketfft permutes the indices into a real transform of n. Step 8's
-  benchmark has the odd 4095 at 8 times SciPy's time, against 1.1 for
-  the even 4096, so this is the DCT's first thing to make faster: step
-  1 of "Toward pocketfft's speed" above.
+- **A faster DCT-IV of odd length.** *Settled* by step 1 of "Toward
+  pocketfft's speed" above: one complex transform of n, where it took
+  2n. What remains of its gap is the radix-7, 11 and 13 passes (step 3).
 - **The DCT's lines in groups.** Along an axis the cosine and sine
   transforms take their lines one at a time. The FFT's groups of
   sixteen, with their `Simd` passes, would need the pre- and
