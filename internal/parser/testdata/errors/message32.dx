@@ -1,0 +1,7 @@
+fn main() {
+    let a = true
+    if a and a {
+        println("both")
+    }
+    println("after")
+}
