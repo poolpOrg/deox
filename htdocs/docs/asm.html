@@ -1485,10 +1485,11 @@ cmd/deox/testdata/asmswitch.dx, has <code>386</code> and <code>arm</code> blocks
 a toolchain for the target is installed: in CI, as the plan said.
 On <code>386</code> the arguments are on the stack and a <code>u64</code> comes back in
 <code>edx:eax</code>; on <code>arm</code> the switch is Thumb-2 and saves <code>d8</code> to <code>d15</code>
-with the general registers. One thing the assembling found: in
-Intel syntax clang reads <code>1b</code> as a number in binary when it
-assembles for <code>386</code>, so a <code>jmp 1b</code> is refused there; the block's
-label is <code>2</code>. Written where neither target can be built: the
+with the general registers. One thing the assembling found: under
+<code>-masm=intel</code> clang reads <code>1b</code> in a top-level assembly as a number
+in binary and refuses a <code>jmp 1b</code>. The numeric labels of an x86
+function's template are therefore emitted under names of the
+function's own, as a block's already were (#823). Written where neither target can be built: the
 emitted assembly of both was assembled with clang and read, and CI
 is where the program first ran on them.</p>
 <p>The <code>arm</code> blocks did run where they were written, on a core and
