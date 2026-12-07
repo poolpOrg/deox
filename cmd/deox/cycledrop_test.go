@@ -42,6 +42,10 @@ func TestCycleDropPhases(t *testing.T) {
 		{file: "chain.dx", out: "end\ndrop head h, leaf l\ndrop leaf l\n"},
 		// A cycle a live object holds is not collected until it lets go.
 		{file: "held.dx", out: "collected while held\ndrop a -> b\ndrop b -> a\nlive 0\n"},
+		// One pair of a type with a drop that reads nothing, collected
+		// twice: the smallest program that ended in a segmentation fault
+		// (and a use after free in dx_dec under the sanitizer).
+		{file: "twice.dx", out: "live 0\n"},
 	}
 	backends := []string{"c"}
 	if _, err := llvmClang(); err == nil {

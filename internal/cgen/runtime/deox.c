@@ -3554,6 +3554,14 @@ static bool dx_bt_demangle(const char *sym, dx_bt_buf *b) {
 		whole[cold - sym] = '\0';
 		sym = whole;
 	}
+	/* A drop method compiled to run where its value is, for the cycle
+	 * collector's first phase (gen.go, inPlaceDrop): it is the drop. */
+	const char *inplace = strstr(sym, "_inplace");
+	if (inplace != NULL && inplace[8] == '\0' && (size_t)(inplace - sym) < sizeof whole) {
+		memmove(whole, sym, (size_t)(inplace - sym));
+		whole[inplace - sym] = '\0';
+		sym = whole;
+	}
 	dx_bt_prefix(&sym, "ll_"); /* the LLVM backend's definitions */
 	if (strcmp(sym, "dxf_panic") == 0) return false; /* says nothing the message has not */
 	if (dx_bt_prefix(&sym, "dxc_fn")) {
