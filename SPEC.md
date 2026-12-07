@@ -6028,9 +6028,6 @@ Implementation status: not yet. The default is emitted as zeroed
 memory, which is right for the scalars and wrong elsewhere: a zeroed
 `Option` reads as `Some(0)`, since `Some` is variant 0, and a zeroed
 string inside a struct, a tuple or an array is not a valid string.
-Until the backends write `None`, a default that is or holds an
-`Option` is refused, but for the `Option` of a handle, a weak handle,
-a channel or an arena pointer, which is null; `None` is written out.
 
 ### 11.3 Declarations and definite assignment
 

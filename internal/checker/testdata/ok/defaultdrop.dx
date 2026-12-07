@@ -1,6 +1,6 @@
 // What a type with a drop may still be made of by default: a
-// collection of it is empty, and holds nothing to drop; an Option of a
-// handle is null. Written out, it is any value.
+// collection of it is empty, and holds nothing to drop. Written out, it
+// is any value.
 
 struct Conn {
     id: int
@@ -21,9 +21,8 @@ struct Box[T] {
 fn main() {
     let s = Slots()
     let none: Option[Conn] = None
-    let handles = [2]Option[ref Conn]{}
     let w = [2]Conn{Conn{ id: 1, name: "a" }, Conn{ id: 2, name: "b" }}
     let p = Box[int]()
     let l = [2]List[Conn]{}
-    println(f"{s.n} {s.all.len()} {none.is_some()} {handles[0].is_some()} {w[1].id} {p.x} {l[0].len()}")
+    println(f"{s.n} {s.all.len()} {none.is_some()} {w[1].id} {p.x} {l[0].len()}")
 }
