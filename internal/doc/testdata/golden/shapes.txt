@@ -26,11 +26,11 @@ pub mut drawn = 0
 pub fn origin() -> Point
 pub fn undocumented(a: int, b: int) -> int
 pub fn largest[T: Sized + copyable](xs: []T) -> Option[T]
-pub fn collect_all[S, T](it: own S) -> List[T] where S: Source, S.Item == T
+pub fn collect_all[S, T](it: S) -> List[T] where S: Source, S.Item == T
 pub fn zeroed[N: int]() -> [N]u8
 pub fn pick(a: Grid[int], b: Grid[int], i: int) -> borrow Option[int] from a
 pub fn fill(g: mut Grid[int], v: int, done: chan ())
-pub fn apply[F: fn(Point) -> Point + shareable + copyable](f: own F, p: Point) -> Point
+pub fn apply[F: fn(Point) -> Point + shareable + copyable](f: F, p: Point) -> Point
 pub fn handles(a: ref Point, b: ref mut Point, c: weak Point, d: weak mut Point) -> (ref Point, bool)
 pub fn write_to[W: io.Writer](w: mut W, s: Shape) -> Result[(), io.Error]
 pub fn zero() -> Point
@@ -40,7 +40,7 @@ pub extern "c" fn qsort(base: *mut u8, n: int, width: int, cmp: extern "c" fn(*u
 pub struct Point { ... }
     pub fn (p: Point) norm2() -> f64
     pub fn (p: mut Point) scale(k: f64)
-    pub fn (p: own Point) into_tuple() -> (f64, f64)
+    pub fn (p: Point) into_tuple() -> (f64, f64)
     pub fn (p: Point) is_origin() -> bool
 
 pub struct Grid[T: copyable] : Sized { ... }

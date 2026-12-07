@@ -1,0 +1,29 @@
+// A ChaCha20 keystream in progress cannot be copied: two copies would
+// XOR the same keystream into two messages. A helper that encrypts
+// through one takes it by mut, so the stream moves on for its caller.
+// Nor can a Poly1305 authenticator: two copies would tag two messages
+// under one one-time key.
+import "crypto/chacha20"
+import "crypto/poly1305"
+
+fn encrypt_one(c: chacha20.Cipher, msg: string) -> string {
+    let mut mine = c
+    return mine.xor(msg) or panic("xor")
+}
+
+fn encrypt(c: mut chacha20.Cipher, msg: string) -> string => c.xor(msg) or panic("xor")
+
+fn main() {
+    let key = "0123456789abcdef0123456789abcdef"
+    let nonce = "0123456789ab"
+    let c = chacha20.new(key, nonce, 0) or panic("new")
+    let a = encrypt_one(c, "attack at dawn")
+    let b = encrypt_one(c, "retreat at noon")  // ERROR "c was moved into encrypt_one at line 20"
+    let twin = c.copy()                        // ERROR "chacha20.Cipher cannot be copied"
+    let mut s = chacha20.new(key, nonce, 0) or panic("new")
+    let d = encrypt(&s, "one")
+    let e = encrypt(&s, "two")
+    let m = poly1305.new(key) or panic("new")
+    let mac_twin = m.copy()  // ERROR "poly1305.Mac cannot be copied"
+    println(f"{a.len()} {b.len()} {d.len()} {e.len()}")
+}
