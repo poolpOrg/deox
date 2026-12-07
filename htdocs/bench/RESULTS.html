@@ -44,6 +44,88 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-12-07-tasks-where-a-storms-end-goes"><a href="#2026-12-07-tasks-where-a-storms-end-goes">2026-12-07, tasks: where a storm's end goes</a></h2>
+<p>#1038's last line of numbers: after #1049, a group's 100,000 tasks take
+about 250 ms to end once <code>main</code> has their values, and the process uses
+more processor time than the program of detached tasks it replaced.
+This entry says where that goes, and what one change to the runtime
+takes of it.</p>
+<p>The program is the storm of <code>bench/tasks</code> alone, on a group, printing
+its own clock at three points: all started, all values received, all
+ended (after <code>tasks.wait()</code>). Same machine as the entries above, loaded
+as they say (load average 30 to 40), so the phases are given as ratios
+and the rest as counts: each line is the median of five runs, and the
+batches moved by tens of percent between them.</p>
+<p><strong>The end phase is the scheduler's, not the tasks'.</strong> With one worker
+(<code>DEOX_WORKERS=1</code>) there is no end phase at all: each task ends when
+<code>main</code> takes its value, and the whole run costs a third to a tenth
+of the processor time.</p>
+<table>
+<thead>
+<tr><th>workers</th><th style="text-align:right">end phase</th><th style="text-align:right">user + kernel time</th><th style="text-align:right">voluntary context switches</th><th style="text-align:right">page faults</th></tr>
+</thead>
+<tbody>
+<tr><td>1</td><td style="text-align:right">0 ms</td><td style="text-align:right">0.1 + 0.2 to 0.3 s</td><td style="text-align:right">200 to 300</td><td style="text-align:right">108,551</td></tr>
+<tr><td>4</td><td style="text-align:right">about as long as the start phase</td><td style="text-align:right">0.4 to 0.6 + 0.7 to 0.9 s</td><td style="text-align:right">53,000 to 88,000</td><td style="text-align:right">106,700</td></tr>
+<tr><td>32 (the default here)</td><td style="text-align:right">about as long as the start phase</td><td style="text-align:right">0.3 to 0.9 + 0.4 to 1.4 s</td><td style="text-align:right">12,000 to 219,000</td><td style="text-align:right">107,200</td></tr>
+</tbody>
+</table>
+<p>A task is one page fault whatever the workers (its stack's first
+page); what multiplies is the kernel's share and the switches. <code>main</code>
+runs on, receiving, while the tasks it wakes wait in its worker's
+queue for another worker to take them; each is taken, run for a few
+instructions and ended by a worker that then looks for the next. In
+user mode <code>perf</code> has that as locks: <code>pthread_mutex_lock</code> 16% (a
+channel's lock from <code>dx_select_in</code> and <code>dx_chan_send</code> for two thirds
+of it, then the scheduler's from <code>dx_stack_free</code> and
+<code>dx_local_push</code>), an address in libc called from the same places,
+taken for the lock's slow path, 11%, libc's allocator 14%,
+<code>dx_global_take</code> 4.5%. But user mode is a quarter to a half of the
+time: the rest is in the kernel, which <code>perf</code> could not sample here
+(<code>perf_event_paranoid</code> is 2).</p>
+<p><strong>One part of the kernel's share is the stacks, and it could move.</strong> A
+task's stack went back to a pool when the task ended, and once the
+pool held more than 256 the stack's pages were given back to the
+system there and then: one <code>madvise</code> a task, 100,000 in a storm, each
+of which interrupts every processor running the program so that it
+forgets the pages. A runtime that never gives the pages back
+(a scratch build) ends its tasks in 0.55 to 0.7 of the time and
+spends a third less in the kernel, or more. And giving them back at
+once bought nothing that keeping them would lose: the peak is the
+same (418 MiB resident with 100,000 tasks alive, either way), and
+Linux counts pages released with <code>MADV_FREE</code> as resident until it
+wants them.</p>
+<p>So the runtime now gives a stack's pages back when a worker has
+nothing to do, not when a task ends (<code>dx_stacks_trim</code>): one worker at
+a time, 64 stacks between two looks for work, until the pool is back
+to 256 warm ones. The storm's tasks end with no <code>madvise</code> among them,
+and the pages go once the workers are idle.</p>
+<table>
+<thead>
+<tr><th>workers</th><th style="text-align:right">end phase, after / before</th><th style="text-align:right">kernel time, after / before</th></tr>
+</thead>
+<tbody>
+<tr><td>1</td><td style="text-align:right">no end phase; the receive phase is 0.4 of what it was</td><td style="text-align:right">0.65</td></tr>
+<tr><td>4</td><td style="text-align:right">0.45 to 0.6</td><td style="text-align:right">0.6 to 0.7</td></tr>
+<tr><td>32</td><td style="text-align:right">0.3 to 0.4</td><td style="text-align:right">0.7 to 0.95</td></tr>
+</tbody>
+</table>
+<p>With one worker the tasks end while <code>main</code> receives, so it is the
+receive phase that had the <code>madvise</code> calls and loses them.</p>
+<p><strong>What is left</strong> is the first cause: a task woken by a receive is run
+by a worker other than the one that woke it, at the price of a wake-up
+and a lock or two each, where one worker alone runs the 100,000 in a
+fraction of the processor time. Whether a worker should take more than
+one woken task at a time, or the waker run them itself when they are
+this short, is a change to the scheduler that the ping-pong half of
+this same benchmark measures in the other direction, and needs a
+quiet machine and the kernel's side of the profile. It is not done
+here.</p>
+<p>How these were measured: the program's own three times and <code>wait4</code>'s
+resource use (user and kernel time, context switches, page faults,
+peak RSS) for the median run of five, at <code>DEOX_WORKERS</code> 1, 4 and
+unset; <code>perf record -g -e cycles:u</code> on a <code>-profile</code> build for the
+user-mode share.</p>
 <h2 id="2026-12-07-dispatch-where-the-time-goes-and-a-merge-without-a-branch"><a href="#2026-12-07-dispatch-where-the-time-goes-and-a-merge-without-a-branch">2026-12-07, dispatch: where the time goes, and a merge without a branch</a></h2>
 <p>#1038 asks why Rust takes half of deox's time in <code>dispatch</code> (68.2 ms
 against 141.2 and 134.2 in the quiet run below). Profiled with <code>perf</code>
