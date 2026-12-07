@@ -67,7 +67,8 @@ compile):
   where it lies, and a run shorter than sixteen is filled up by
   insertion as before. A list in order costs its n - 1 comparisons and
   no buffer. The runs' ends are kept in an array of at most n/16 + 1
-  indices.
+  indices; a list of sixteen elements or fewer is sorted by insertion
+  alone and allocates nothing, as it always was.
 - *A merge from both ends.* Two chains at once: the front takes the
   smaller head, the back takes the larger tail, for as many steps as
   the shorter run is long, and the middle is finished from the front.
@@ -80,7 +81,13 @@ compile):
   what is left then go below zero; the merge is done again from the
   front alone, which copies each element once whatever it is told.
   The result is the list's elements in some arrangement, each once,
-  as before.
+  as before. The template's comment argues it for every comparison,
+  and it is attacked by tests: every length from 0 to 64 under six
+  kinds of comparison that are no order, a fuzz function fed the
+  answers, and the template itself in a C program, 9 million sorts of
+  up to 300 elements and 100,000 of up to 20,000, by eight kinds of
+  comparison, and 420,000 more under the address and
+  undefined-behaviour sanitizers, with no element lost or twice.
 
 `bench/dispatch` whole, five runs: under the C backend 1,064 M
 instructions and about 560 M cycles before, 1,028 M and about 510 M
