@@ -1455,7 +1455,9 @@ are not escaped: <code>{f(\"a\")}</code> is an error that says so. A format spec
 [type]</code>, where <code>0</code> pads numbers with zeros after the sign, <code>-</code> aligns
 left, and the type is <code>x</code>, <code>X</code>, <code>o</code>, or <code>b</code> for integers in another base,
 <code>f</code>, <code>e</code>, or <code>g</code> for floats; <code>.prec</code> is digits for floats and a maximum
-length for strings. <code>{255:08x}</code> is <code>000000ff</code>, <code>{3.14159:.2f}</code> is <code>3.14</code>,
+length for strings. A string's width and length count runes, as
+<code>strings.pad_left</code> does, and a length never cuts one; a byte that is
+not UTF-8 counts as one. <code>{255:08x}</code> is <code>000000ff</code>, <code>{3.14159:.2f}</code> is <code>3.14</code>,
 <code>{"ab":-4}</code> is <code>ab  </code>. Anything else in a spec is an error: an
 alignment other than <code>-</code> (<code>&gt;</code>, <code>^</code>), a fill, a sign, a precision on an
 integer, zeros padding a string, a base on a float or <code>e</code>, <code>f</code>, <code>g</code>
