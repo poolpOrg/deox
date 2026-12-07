@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,51 +12,103 @@ import (
 	"testing"
 )
 
-// uiPage builds the page program in testdata/NAME with deox web, serves
-// it with a greeting beside it, runs it in a headless Chromium until
-// its program ends, and returns the component it shows, <main
-// id="app">, as the document then holds it. The page's status must say
-// that the program exited with 0.
-func uiPage(t *testing.T, name string) string {
-	app, _ := uiSite(t, filepath.Join("testdata", name), "")
-	return app
-}
-
-// uiSite is uiPage for the page program in the directory src, opened
-// with query after its address; it returns the whole document too.
-func uiSite(t *testing.T, from, query string) (string, string) {
-	chrome := browser(t)
-	wasmReady(t)
-	if _, err := exec.LookPath("wasm-opt"); err != nil {
-		t.Skip("no binaryen, for Asyncify")
-	}
+// uiBrowsers builds the page program in the directory from with deox
+// web, serves it with a greeting beside it, and opens it, with query
+// after its address, in each browser TestWebBrowser uses: a headless
+// Chromium over DevTools, and WebKitGTK, a headless Firefox and Safari
+// through their WebDrivers. The page drives itself (a task of the
+// program uses the component as a person would), so each browser is
+// only waited on until the page's status says how the program ended,
+// which must be with 0; check then gets the component it shows, <main
+// id="app">, and the whole document.
+//
+// Chromium is driven over DevTools rather than chromedriver, as in
+// TestWebBrowser: the runners have Chrome but no chromedriver to match
+// it, and DevTools hands back the page's console and exceptions, which
+// say why a page that failed did. A WebDriver gives its own log only.
+//
+// The site is copied under $DEOX_WEB_SITE_OUT/ui/NAME when that is set,
+// and taken from $DEOX_WEB_SITE/ui/NAME instead of built when that is:
+// the safari job, on macOS, has no WebAssembly toolchain and runs the
+// pages the driver job built.
+func uiBrowsers(t *testing.T, name, from, query string, check func(t *testing.T, app, dom string)) {
 	dir := t.TempDir()
-	src, err := filepath.Abs(from)
-	if err != nil {
-		t.Fatal(err)
-	}
-	site := filepath.Join(dir, "site")
-	if o, errs, code := cli(t, t.TempDir(), dir, "", "web", "-o", site, src); code != 0 {
-		t.Fatalf("deox web: exit %d\n%s%s", code, o, errs)
-	}
-	if err := os.WriteFile(filepath.Join(site, "greeting.txt"), []byte("hello from the server\n"), 0o644); err != nil {
-		t.Fatal(err)
+	var site string
+	if have := os.Getenv("DEOX_WEB_SITE"); have != "" {
+		site = filepath.Join(have, "ui", name)
+		if _, err := os.Stat(filepath.Join(site, "greeting.txt")); err != nil {
+			t.Fatalf("DEOX_WEB_SITE is %s, with no page %s: %v", have, name, err)
+		}
+	} else {
+		wasmReady(t)
+		if _, err := exec.LookPath("wasm-opt"); err != nil {
+			t.Skip("no binaryen, for Asyncify")
+		}
+		src, err := filepath.Abs(from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		site = filepath.Join(dir, "site")
+		if o, errs, code := cli(t, t.TempDir(), dir, "", "web", "-o", site, src); code != 0 {
+			t.Fatalf("deox web: exit %d\n%s%s", code, o, errs)
+		}
+		if err := os.WriteFile(filepath.Join(site, "greeting.txt"), []byte("hello from the server\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if out := os.Getenv("DEOX_WEB_SITE_OUT"); out != "" {
+			copyTree(t, site, filepath.Join(out, "ui", name))
+		}
 	}
 	srv := httptest.NewServer(http.FileServer(http.Dir(site)))
 	defer srv.Close()
-	dom, logged := drive(t, chrome, filepath.Join(dir, "profile"), srv.URL+"/"+query)
-	if status := regexp.MustCompile(`<div id="status">[^<]*</div>`).FindString(dom); status != `<div id="status">exited with status 0</div>` {
-		t.Errorf("the page's status: %s\nthe page logged:\n%s\nthe whole DOM:\n%s", status, logged, dom)
+	url := srv.URL + "/" + query
+	look := func(t *testing.T, dom, logged string) {
+		if status := regexp.MustCompile(`<div id="status">[^<]*</div>`).FindString(dom); status != `<div id="status">exited with status 0</div>` {
+			t.Errorf("the page's status: %s\nthe page logged:\n%s\nthe whole DOM:\n%s", status, logged, dom)
+		}
+		app := regexp.MustCompile(`(?s)<main id="app"[^>]*>.*?</main>`).FindString(dom)
+		if app == "" {
+			t.Errorf("the page shows no <main id=\"app\">; it logged:\n%s\nthe whole DOM:\n%s", logged, dom)
+		}
+		check(t, app, dom)
 	}
-	app := regexp.MustCompile(`(?s)<main id="app"[^>]*>.*?</main>`).FindString(dom)
-	if app == "" {
-		t.Errorf("the page shows no <main id=\"app\">; it logged:\n%s\nthe whole DOM:\n%s", logged, dom)
-	}
-	return app, dom
+	t.Run("chromium", func(t *testing.T) {
+		chrome := browser(t)
+		dom, logged := drive(t, chrome, filepath.Join(dir, "profile"), url)
+		look(t, dom, logged)
+	})
+	t.Run("safari", func(t *testing.T) {
+		wd := startWebDriver(t, safariDriver(t), func(port int) []string { return []string{"--port", fmt.Sprint(port)} }, map[string]any{"browserName": "safari"}, false)
+		defer wd.stop()
+		dom, logged := driveWebDriver(t, wd, url)
+		look(t, dom, logged)
+	})
+	t.Run("webkitgtk", func(t *testing.T) {
+		wd := startWebDriver(t, webkitDriver(t), func(port int) []string { return []string{fmt.Sprintf("--port=%d", port)} }, map[string]any{}, true)
+		defer wd.stop()
+		dom, logged := driveWebDriver(t, wd, url)
+		look(t, dom, logged)
+	})
+	t.Run("firefox", func(t *testing.T) {
+		caps := map[string]any{"browserName": "firefox", "moz:firefoxOptions": map[string]any{"args": []string{"-headless"}}}
+		wd := startWebDriver(t, firefoxDriver(t), func(port int) []string { return []string{"--port", fmt.Sprint(port)} }, caps, false)
+		defer wd.stop()
+		dom, logged := driveWebDriver(t, wd, url)
+		look(t, dom, logged)
+	})
 }
 
-// TestUIBrowser builds testdata/uipage with deox web and runs it in a
-// headless Chromium (docs/components.md, step 4): a component shown by
+// wantApp is a check of uiBrowsers that the component is want.
+func wantApp(want string) func(t *testing.T, app, dom string) {
+	return func(t *testing.T, app, dom string) {
+		if app != want {
+			t.Errorf("the page's component:\n%s\nwant:\n%s", app, want)
+		}
+	}
+}
+
+// TestUIBrowser builds testdata/uipage with deox web and runs it in
+// each browser of uiBrowsers (docs/components.md, step 4): a component shown by
 // ui.run, and a task of the page that uses it as a person would. It
 // types in an input and presses Enter, clicks, reverses a keyed list
 // and checks that a row that moved is the element it was, with the
@@ -63,7 +116,6 @@ func uiSite(t *testing.T, from, query string) (string, string) {
 // answer comes back as a message. Its verdict is the component's last
 // message, and the page's final document is compared here.
 func TestUIBrowser(t *testing.T) {
-	app := uiPage(t, "uipage")
 	// Two rows are left, in the order the reversal gave them, each the
 	// element it was; the draft is empty again, so add is disabled; the
 	// greeting was fetched and the later message counted.
@@ -81,19 +133,16 @@ func TestUIBrowser(t *testing.T) {
 		`<input id="verdict">` +
 		`<p id="report">ok</p>` +
 		`</main>`
-	if app != want {
-		t.Errorf("the page's component:\n%s\nwant:\n%s", app, want)
-	}
+	uiBrowsers(t, "uipage", filepath.Join("testdata", "uipage"), "", wantApp(want))
 }
 
-// TestUINestedBrowser runs testdata/uinested (docs/components.md, step
-// 5): a board of teams of counters, three components each inside the
+// TestUINestedBrowser runs testdata/uinested in each browser of
+// uiBrowsers (docs/components.md, step 5): a board of teams of counters, three components each inside the
 // other, a child's view mapped into its parent's messages with ui.map.
 // The page's task clicks a counter, renames a team and adds a member
 // to it, and checks after each that the message reached its own
 // component and no other, and that every click rose to the board.
 func TestUINestedBrowser(t *testing.T) {
-	app := uiPage(t, "uinested")
 	// The second counter of the first team was clicked up twice and the
 	// first of the second down once; the second team was renamed, once,
 	// and gained a member, clicked once; the board counted the five
@@ -108,22 +157,16 @@ func TestUINestedBrowser(t *testing.T) {
 		`<li><span id="t1-m1" class="counter"><button id="t1-m1-less">-</button><span id="t1-m1-n">1</span><button id="t1-m1-more">+</button></span></li>` +
 		`</ul></section>` +
 		`</div><p id="clicks">5 clicks</p><input id="verdict"><p id="report">ok</p></main>`
-	if app != want {
-		t.Errorf("the page's component:\n%s\nwant:\n%s", app, want)
-	}
+	uiBrowsers(t, "uinested", filepath.Join("testdata", "uinested"), "", wantApp(want))
 }
 
-// TestTodoBrowser runs examples/todo's selftest in a headless Chromium
-// (docs/components.md, step 6): a task of the page adds, ticks, filters
+// TestTodoBrowser runs examples/todo's selftest in each browser of
+// uiBrowsers (docs/components.md, step 6): a task of the page adds, ticks, filters
 // by the address's fragment, edits with a double click (Enter, Escape,
 // leaving the field, an empty title), ticks all and clears what is
 // done, checking the list shown and what localStorage keeps after
 // each; its verdict is written below the component.
 func TestTodoBrowser(t *testing.T) {
-	app, dom := uiSite(t, "../../examples/todo", "?arg=selftest")
-	if verdict := regexp.MustCompile(`<p id="selftest">[^<]*</p>`).FindString(dom); verdict != `<p id="selftest">ok</p>` {
-		t.Errorf("the selftest's verdict: %s", verdict)
-	}
 	// One todo is left, not done, with nothing to clear: what the
 	// selftest ends on.
 	const want = `<main id="app" class="todoapp">` +
@@ -133,9 +176,12 @@ func TestTodoBrowser(t *testing.T) {
 		`<footer class="footer"><span class="todo-count" id="todo-count"><strong>1</strong> item left</span>` +
 		`<ul class="filters"><li><a href="#/" class="selected">All</a></li><li><a href="#/active">Active</a></li><li><a href="#/completed">Completed</a></li></ul></footer>` +
 		`</main>`
-	if app != want {
-		t.Errorf("the page's component:\n%s\nwant:\n%s", app, want)
-	}
+	uiBrowsers(t, "todo", "../../examples/todo", "?arg=selftest", func(t *testing.T, app, dom string) {
+		if verdict := regexp.MustCompile(`<p id="selftest">[^<]*</p>`).FindString(dom); verdict != `<p id="selftest">ok</p>` {
+			t.Errorf("the selftest's verdict: %s", verdict)
+		}
+		wantApp(want)(t, app, dom)
+	})
 }
 
 // TestTodoExample runs examples/todo's own tests: its update and its

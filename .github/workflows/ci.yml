@@ -521,8 +521,9 @@ jobs:
       - run: scripts/test.sh ci-job driver
         env:
           SHARD: ${{ matrix.shard }}/3
-          # TestWebBrowser copies the page it built here, for the
-          # safari job, which has no WebAssembly toolchain.
+          # TestWebBrowser copies the page it built here, and the
+          # component tests theirs under ui/, for the safari job, which
+          # has no WebAssembly toolchain.
           DEOX_WEB_SITE_OUT: ${{ runner.temp }}/web-site
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -530,8 +531,8 @@ jobs:
           name: test-driver-${{ matrix.shard }}-log
           path: test-*.log
           retention-days: 7
-      # The shard that ran TestWebBrowser has the page; the others have
-      # nothing to upload.
+      # The shards that ran TestWebBrowser and the component tests have
+      # their pages; a shard with none has nothing to upload.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-site-${{ matrix.shard }}
@@ -546,9 +547,10 @@ jobs:
           scripts/ci-inventory.sh | sed 's/^/inventory: /'
 
   safari:
-    name: Safari (TestWebBrowser's page)
-    # The page the driver job built, run in Safari through safaridriver
-    # (#467): the browser half of TestWebBrowser, with DEOX_WEB_SITE. A
+    name: Safari (the pages of TestWebBrowser and the component tests)
+    # The pages the driver job built, run in Safari through safaridriver
+    # (#467): the Safari half of TestWebBrowser, TestUIBrowser,
+    # TestUINestedBrowser and TestTodoBrowser, with DEOX_WEB_SITE. A
     # macOS runner, so when the macos job runs.
     if: ${{ needs.changes.outputs.ready == 'true' && (github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on') }}
     needs: [driver, changes]
@@ -574,13 +576,15 @@ jobs:
           ls "$RUNNER_TEMP/web-site"
           /usr/bin/safaridriver --version
           sudo /usr/bin/safaridriver --enable
-      - name: TestWebBrowser in Safari
+      - name: The pages in Safari
         env:
           DEOX_WEB_SITE: ${{ runner.temp }}/web-site
           DEOX_SAFARI_DRIVER: /usr/bin/safaridriver
         run: |
-          go test ./cmd/deox -run 'TestWebBrowser$/safari$' -count=1 -v 2>&1 | tee safari.log
-          grep -q -- '--- PASS: TestWebBrowser/safari' safari.log
+          go test ./cmd/deox -run '^(TestWebBrowser|TestUIBrowser|TestUINestedBrowser|TestTodoBrowser)$/^safari$' -count=1 -v 2>&1 | tee safari.log
+          for t in TestWebBrowser TestUIBrowser TestUINestedBrowser TestTodoBrowser; do
+            grep -q -- "--- PASS: $t/safari" safari.log
+          done
 
   backends:
     name: test ./internal/cgen (${{ matrix.half }})
