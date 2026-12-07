@@ -127,8 +127,8 @@ overview says what a field may be.</p>
 <li><a href="#when"><code>pub fn when(mask: Expr) -&gt; When</code></a></li>
 <li><a href="#read_parquet"><code>pub fn read_parquet[R: io.ReaderAt](src: own R, size: u64) -&gt; Frame!</code></a></li>
 <li><a href="#read_parquet_columns"><code>pub fn read_parquet_columns[R: io.ReaderAt](src: own R, size: u64, columns: []string) -&gt; Frame!</code></a></li>
-<li><a href="#from_rows"><code>pub fn from_rows[T: fields[int | i64 | i32 | i16 | i8 | float | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[float] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]](rows: []T) -&gt; Frame!</code></a></li>
-<li><a href="#schema"><code>pub fn schema[T: fields[int | i64 | i32 | i16 | i8 | float | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[float] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -&gt; List[Field]</code></a></li>
+<li><a href="#from_rows"><code>pub fn from_rows[T: fields[int | i64 | i32 | i16 | i8 | float | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[float] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]](rows: []T) -&gt; Frame!</code></a></li>
+<li><a href="#schema"><code>pub fn schema[T: fields[int | i64 | i32 | i16 | i8 | float | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[float] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -&gt; List[Field]</code></a></li>
 <li><a href="#Type"><code>pub enum Type { ... }</code></a>
 <ul>
 <li><a href="#Type.name"><code>pub fn (t: Type) name() -&gt; string</code></a></li>
@@ -180,7 +180,7 @@ overview says what a field may be.</p>
 <li><a href="#Frame.join"><code>pub fn (f: Frame) join(other: Frame, on: []string, how: How = Inner) -&gt; Frame!</code></a></li>
 <li><a href="#Frame.to_parquet"><code>pub fn (f: Frame) to_parquet(codec: parquet.Codec = parquet.Codec.Snappy) -&gt; string!</code></a></li>
 <li><a href="#Frame.write_parquet"><code>pub fn (f: Frame) write_parquet[W: io.Writer](dst: mut W, codec: parquet.Codec = parquet.Codec.Snappy) -&gt; ()!</code></a></li>
-<li><a href="#Frame.rows"><code>pub fn (fr: Frame) rows[T: fields[int | i64 | i32 | i16 | i8 | float | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[float] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -&gt; List[T]!</code></a></li>
+<li><a href="#Frame.rows"><code>pub fn (fr: Frame) rows[T: fields[int | i64 | i32 | i16 | i8 | float | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[float] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -&gt; List[T]!</code></a></li>
 </ul>
 </li>
 <li><a href="#Expr"><code>pub struct Expr { ... }</code></a>
@@ -306,14 +306,14 @@ others with read_parquet_columns.</p>
 <p>The frame of the columns named, in that order, of a Parquet file:
 only their chunks are read.</p>
 <h3 id="from_rows"><a href="#from_rows">fn from_rows</a></h3>
-<pre>pub fn from_rows[T: fields[int | i64 | i32 | i16 | i8 | float | f32 | bool | string | decimal.Decimal | time.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[i32] | <a href="prelude.html#Option">Option</a>[i16] | <a href="prelude.html#Option">Option</a>[i8] | <a href="prelude.html#Option">Option</a>[float] | <a href="prelude.html#Option">Option</a>[f32] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[decimal.Decimal] | <a href="prelude.html#Option">Option</a>[time.Date]]](rows: []T) -&gt; <a href="#Frame">Frame</a>!</pre>
+<pre>pub fn from_rows[T: fields[int | i64 | i32 | i16 | i8 | float | f64 | f32 | bool | string | decimal.Decimal | time.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[i32] | <a href="prelude.html#Option">Option</a>[i16] | <a href="prelude.html#Option">Option</a>[i8] | <a href="prelude.html#Option">Option</a>[float] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[f32] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[decimal.Decimal] | <a href="prelude.html#Option">Option</a>[time.Date]]](rows: []T) -&gt; <a href="#Frame">Frame</a>!</pre>
 <p>The frame of rows, a column for each field of T that is not tagged
 &#34;-&#34;, named by its frame tag or its own name. A Decimal column takes
 the largest scale of its values; Overflow when a value does not fit
 38 digits at that scale, or a Date is outside the years 1677 to
 2262.</p>
 <h3 id="schema"><a href="#schema">fn schema</a></h3>
-<pre>pub fn schema[T: fields[int | i64 | i32 | i16 | i8 | float | f32 | bool | string | decimal.Decimal | time.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[i32] | <a href="prelude.html#Option">Option</a>[i16] | <a href="prelude.html#Option">Option</a>[i8] | <a href="prelude.html#Option">Option</a>[float] | <a href="prelude.html#Option">Option</a>[f32] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[decimal.Decimal] | <a href="prelude.html#Option">Option</a>[time.Date]]]() -&gt; <a href="prelude.html#List">List</a>[<a href="#Field">Field</a>]</pre>
+<pre>pub fn schema[T: fields[int | i64 | i32 | i16 | i8 | float | f64 | f32 | bool | string | decimal.Decimal | time.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[i32] | <a href="prelude.html#Option">Option</a>[i16] | <a href="prelude.html#Option">Option</a>[i8] | <a href="prelude.html#Option">Option</a>[float] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[f32] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[decimal.Decimal] | <a href="prelude.html#Option">Option</a>[time.Date]]]() -&gt; <a href="prelude.html#List">List</a>[<a href="#Field">Field</a>]</pre>
 <p>The names and types of the columns from_rows makes of a T. A
 Decimal field is Dec of scale 0 here, since its scale is its
 values&#39;.</p>
@@ -588,7 +588,7 @@ rows. What read_parquet reads back as this frame.</p>
 </div>
 <h4 id="Frame.rows"><a href="#Frame.rows">fn (Frame) rows</a></h4>
 <div class="method">
-<pre>pub fn (fr: <a href="#Frame">Frame</a>) rows[T: fields[int | i64 | i32 | i16 | i8 | float | f32 | bool | string | decimal.Decimal | time.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[i32] | <a href="prelude.html#Option">Option</a>[i16] | <a href="prelude.html#Option">Option</a>[i8] | <a href="prelude.html#Option">Option</a>[float] | <a href="prelude.html#Option">Option</a>[f32] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[decimal.Decimal] | <a href="prelude.html#Option">Option</a>[time.Date]]]() -&gt; <a href="prelude.html#List">List</a>[T]!</pre>
+<pre>pub fn (fr: <a href="#Frame">Frame</a>) rows[T: fields[int | i64 | i32 | i16 | i8 | float | f64 | f32 | bool | string | decimal.Decimal | time.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[i32] | <a href="prelude.html#Option">Option</a>[i16] | <a href="prelude.html#Option">Option</a>[i8] | <a href="prelude.html#Option">Option</a>[float] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[f32] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[decimal.Decimal] | <a href="prelude.html#Option">Option</a>[time.Date]]]() -&gt; <a href="prelude.html#List">List</a>[T]!</pre>
 <p>The rows of the frame as Ts, each field from the column its frame
 tag or its own name names; a field tagged &#34;-&#34;, which must be an
 Option, is None. Schema, before any row is built, when a field has
