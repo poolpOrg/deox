@@ -92,6 +92,38 @@ static uint64_t dx_wasi_splitmix(uint64_t *state) {
 	return z ^ (z >> 31);
 }
 
+/* strtoull(s, NULL, 0), for the seeds a native build reads with it: space
+ * skipped, a sign (a minus wraps), 0x for hexadecimal, a leading 0 for
+ * octal, up to the first character that is not a digit, the largest
+ * value past it. By hand: strtoull links the C library's scanner,
+ * 3.7 KB of code in every page (docs/web-page-size.md). */
+static uint64_t dx_wasi_seed_of(const char *s) {
+	while (*s == ' ' || (*s >= '\t' && *s <= '\r')) s++;
+	bool neg = *s == '-';
+	if (*s == '+' || *s == '-') s++;
+	unsigned base = 10;
+	if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X') &&
+	    ((s[2] >= '0' && s[2] <= '9') || ((s[2] | 32) >= 'a' && (s[2] | 32) <= 'f'))) {
+		base = 16;
+		s += 2;
+	} else if (s[0] == '0') {
+		base = 8;
+	}
+	uint64_t v = 0;
+	bool over = false;
+	for (;; s++) {
+		unsigned d;
+		if (*s >= '0' && *s <= '9') d = (unsigned)(*s - '0');
+		else if ((*s | 32) >= 'a' && (*s | 32) <= 'z') d = (unsigned)((*s | 32) - 'a' + 10);
+		else break;
+		if (d >= base) break;
+		if (v > (UINT64_MAX - d) / base) over = true;
+		v = v * base + d;
+	}
+	if (over) return UINT64_MAX;
+	return neg ? -v : v;
+}
+
 #ifdef DX_SIM
 /* The simulator under WebAssembly (docs/simulation.md, step 8): the
  * scheduler of deox_tasks.c with the next task and select's first case
@@ -107,7 +139,7 @@ static struct {
 
 static void dx_wsim_seed(void) {
 	const char *seed = getenv("DEOX_SCHED");
-	dx_wsim.seed = seed != NULL ? (uint64_t)strtoull(seed, NULL, 0) : 0;
+	dx_wsim.seed = seed != NULL ? dx_wasi_seed_of(seed) : 0;
 	uint64_t state = dx_wsim.seed;
 	dx_wsim.sched = dx_wasi_splitmix(&state);
 	dx_wsim.choice = dx_wasi_splitmix(&state);
@@ -964,7 +996,7 @@ static int dx_wasi_init(int argc, char **argv) {
 	uint64_t *keys[6] = { &dx_hash_k0, &dx_hash_k1, &dx_hash_a0, &dx_hash_a1, &dx_hash_b0, &dx_hash_b1 };
 	const char *env = getenv("DEOX_HASH_SEED");
 	if (env != NULL && *env != '\0') {
-		uint64_t state = strtoull(env, NULL, 0);
+		uint64_t state = dx_wasi_seed_of(env);
 		for (int i = 0; i < 6; i++) *keys[i] = dx_wasi_splitmix(&state);
 	} else {
 		uint64_t words[6];

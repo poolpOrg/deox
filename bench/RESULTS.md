@@ -13,6 +13,43 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-07, a page after one instance per binding
+
+docs/web-page-size.md has what changed: a generic function had an
+instance for each generic caller, and `strtoull` is parsed by hand on
+a page. The pages were built with `deox web` on main at cd157ff7 and
+with the change. Each file was gzipped one by one, as `TestUIBench`
+counts them; a module alone is `gzip -9`.
+
+| | main | one instance per binding | and no strtoull |
+|---|---:|---:|---:|
+| uibench page, gzipped | 132,768 | 121,551 | 119,815 |
+| uibench `app.wasm`, gzipped | 117,916 | 106,896 | 105,263 |
+| examples/todo `app.wasm`, gzipped | 155,783 | 142,429 | 141,031 |
+
+The uibench page is 14.6 times Preact's 8,180 bytes gzipped.
+`TestUIBench` ran six times on each, one run of main and one of the
+change in turn. Three runs were at a one-minute load of 9.5 to 14 with
+three repetitions each, and three at 2.5 to 6.6 with seven. std/ui's
+own times overlap between the two on every operation:
+
+| operation | main, ms | the change, ms |
+|---|---:|---:|
+| create 1,000 rows | 58.5 to 76.1 | 63.7 to 100 |
+| replace 1,000 rows | 60.9 to 74.2 | 65.0 to 72.1 |
+| create 10,000 rows | 457 to 564 | 468 to 661 |
+| append 1,000 rows | 65.8 to 78.5 | 63.0 to 78.7 |
+| swap two rows | 44.9 to 50.0 | 44.7 to 49.6 |
+| clear 1,000 rows | 39.5 to 42.5 | 40.3 to 42.5 |
+
+The change's highest figures (100 and 661) are from its first run,
+the first of all, at a load of 14. Without that run, the medians to
+create 1,000 rows are 65.3 ms for main and 69.3 for the change. The
+4 ms is inside both ranges, and at the lower load the two medians
+are 59.4 and 64.0. If it is real, it is the call to the one `el`,
+where each element function had its own copy inlined: about seven
+calls a row.
+
 ## 2026-12-07, std/ui against Preact after the patch list
 
 `TestUIBench` (cmd/deox/ui_bench_test.go) on main at b1af7377, after

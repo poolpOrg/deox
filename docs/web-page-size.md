@@ -148,20 +148,43 @@ Asyncify module.
    before 153. The choice is the user's, since it changes which
    browsers a page runs in. The work is the host's wait and the
    park, the build's second pass, and running the tests in each mode.
-2. **std/ui's code and its instantiation: 121 KB of code, 35%.** This
-   needs a measurement of its own. How much of `start`,
-   `diff_children` and the builders is generic in `M` only through
-   their types, and could be written once, over a message's index, as
-   `launch` would be once and not twice? A view's builders, inlined
-   into it, are 44 KB for the benchmark's view. That is a question
-   for the compiler's inliner as much as for std/ui.
+2. **std/ui's code and its instantiation: 121 KB of code, 35%.**
+   *Measured and cut.* Most of the duplication was the compiler's,
+   not std/ui's. A call made in a generic body was recorded with the
+   caller's own type parameters beside the callee's, and both went
+   into the instance's key. So every generic caller had an instance
+   of its own:
+   - `el` once for each element function (`div`, `td`, `a`, up to 14
+     in examples/todo), each with its cleanup handler;
+   - `launch` twice;
+   - `start` keyed on its parameter twice.
+
+   The instance now keys on the callee's own parameters alone
+   (`TestInstanceOncePerBinding`). On the uibench module (gzipped):
+   std/ui's code went from 121,060 bytes to 107,227 and the view's
+   from 82,316 to 68,885, and the module from 117,916 bytes to 106,896.
+   What std/ui's 107 KB is now, by role:
+   - the run loop (`start`, `launch`, the listeners): 65 KB;
+   - building (`el`, the element functions, the attributes and the
+     key checks): 28 KB;
+   - the diff: 28 KB;
+   - the applier's encoder: 11 KB.
+
+   `ui.html`'s renderer is not linked into a page.
+   Writing `start` or the diff over a message's index rather than
+   generic in `M` is what is left. It would save one copy for each
+   message type a page has, and the benchmark has one.
 3. **The cleanup handlers: 49.7 KB of code, 14%,** 26 KB of it
    without Asyncify. #1122 left it as a question of the panic rules:
    on a page a panic ends the program unless a task's scope catches
    it.
 4. **The small things:** `strtoull` and the environment on a page, about
-   1.5 KB gzipped. They are worth doing only when something else
-   touches those lines.
+   1.5 KB gzipped. *Done for `strtoull`*: the runtime parses the two
+   seeds by hand, as wasi-libc's `strtoull` did, and
+   `TestWasmPageNoPrintf` fails when `__intscan` is linked again. The
+   module went from 106,896 bytes gzipped to 105,263.
 
-The first is the largest, and the only one that is a known quantity.
-The second may be as large, but it has not been measured.
+After items 2 and 4, the uibench page is 119,815 bytes gzipped,
+14.6 times Preact's (bench/RESULTS.md, "one instance per binding").
+JSPI is now the largest item, and the only one that waits on a
+decision.
