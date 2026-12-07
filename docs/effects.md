@@ -258,6 +258,26 @@ A type parameter bounded by a `fn` type is instantiated with that
 type, so the call is indirect (`p_f.fn(p_f.env, ...)` in the C); the
 bound, checked at the instantiation, is what the checker trusts.
 
+A drop the checker cannot see is counted as a drop of something
+unknown. Where a value ends behind an interface, in a closure's
+environment, or as a value of a type parameter, the code its drop runs
+is the concrete type's, and nothing at that place says which: it may
+park (a `task.Group` waits for its tasks), allocate, panic or take
+unbounded time. Such a drop breaks every checked effect, except those
+a type parameter's bound says its drop keeps (`T: noblock`, or a value
+bound, `trivial` or `copyable`, whose drop runs no code of its own),
+and the error names the value: "drops a Named, an interface value
+whose drop is not known here; borrow it or hand it on". The same holds
+for an aggregate that holds one, for the drop after a call that an
+interface or a `fn` type keeps and the function only lends, and for a
+type argument bound to a type parameter bounded by the effect. The way
+out is to borrow the value, to hand it on, or to bound the type
+parameter. An interface or a `fn` type cannot yet promise anything
+about its drop: a `@noblock` drop declared on an interface, checked
+where a value is boxed or a closure made, is an option for later. When this was built (2026-12-07) no
+function of std, the examples, the tools or the tests was newly
+refused by it.
+
 ## Tasks
 
 Starting a task and `chan` allocate, and a send, a receive and a `select`
