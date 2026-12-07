@@ -3,8 +3,9 @@
 Status: being built. Steps 1 to 11, 14 and 15 of "How it would be
 built" are done: HTTP/3 bodies that stream, datagrams and connection
 migration among them, and their *Done* paragraphs say what was built
-and how it is tested. Steps 12 and 13, session resumption and 0-RTT,
-are planned ([#737](https://github.com/poolpOrg/deox/issues/737)), and
+and how it is tested. Step 12, session resumption, is done between this
+library's two ends, its interop with aioquic to come; step 13, 0-RTT,
+is planned ([#737](https://github.com/poolpOrg/deox/issues/737)), and
 what comes later is listed after them. It is written to decide how deox
 should get QUIC (RFC 9000, 9001, 9002) and HTTP/3 (RFC 9114, with
 QPACK, RFC 9204): written in the language or bound from C, how its
@@ -835,6 +836,63 @@ each way, and aioquic speaks every one of them.
     certificate not sent the second time; a ticket from a key that
     rotated out declined and the full handshake done; aioquic's client
     resuming against this library's server and the other way.
+
+    *Done, between this library's two ends.* `std/net/quic/ticket.dx`
+    and the PSK path of `handshake.dx`. A server whose handshake is
+    done sends one NewSessionTicket at the 1-RTT level: a lifetime of a
+    day, a random ticket_age_add, a nonce, and the ticket. A ticket is
+    the ID of the key that sealed it (the first 8 bytes of the key's
+    SHA-256), a nonce, and under AES-256-GCM, with the ID as associated
+    data: a version, the suite, the PSK (from the resumption master
+    secret and the nonce), the Unix second it was issued, the
+    server_name the client asked for and the protocol agreed; the
+    server keeps nothing. `ServerConfig.ticket_keys` gives keys of 32
+    bytes, the first sealing and every one opening; empty, a listener
+    makes one of its own, and a handshake made by `server_handshake`
+    alone sends no ticket. `ClientConfig.tickets` keeps the last ticket
+    of each name, shared by the copies of a configuration, with the
+    server's chain, which a resumption does not send again; a
+    configuration offers the ticket of its name, under a suite it
+    offers, with psk_key_exchange_modes of psk_dhe_ke alone and
+    pre_shared_key last, its binder made over the ClientHello cut
+    before it. A server takes the first ticket that one of its keys
+    opens, issued less than a day before and not after now, for the
+    name asked for now and the protocol agreed now, under a suite of
+    the same hash; then a binder that does not verify is a
+    decrypt_error, and anything else not taken is a full handshake. A
+    resumption runs a fresh key exchange, its early secret from the PSK,
+    and sends no Certificate or CertificateVerify; it gives a ticket of
+    its own. A ticket is not single-use: with psk_dhe_ke a second use
+    makes keys of its own. The master secret, a server's resumption
+    secret and the PSKs are wiped (`subtle.wipe_string`) once used, as
+    far as a string can be, copies the program made along the way not;
+    a client keeps its resumption secret while the connection lives,
+    for the tickets that may come, and wipes it when it ends. The store
+    is shared by every configuration that holds it, keyed by name
+    alone: before a ticket is offered, the server's chain it keeps is
+    verified again with the offering configuration's roots, name and
+    time, as a full handshake would, and no ticket is offered where
+    that fails, past the leaf's expiry included. The server reads no
+    ticket's obfuscated_ticket_age: that is safe without 0-RTT, and
+    step 13 must check it before it takes early data (RFC 8446 §8.3).
+    Left for later: a client offers the same ticket from every
+    connection until the next replaces it, which links them (RFC 8446
+    Appendix C.4); and a long-lived ticket key's random nonces, bounded
+    by the advice on `ticket_keys`. Tested by
+    `std/net/quic/resume_test.dx`: a resumption without a certificate,
+    the chain kept and the next ticket in place of the first; a ticket
+    used again; another listener's key, a second before the day ends,
+    as it ends, and before it was issued; a key moved behind a new one
+    still taking its tickets, then dropped; a ticket cut short at each
+    part and a bit changed in each; another protocol and another name;
+    a wrong binder (decrypt_error); psk_ke alone (a full handshake);
+    pre_shared_key without its modes (missing_extension) and not last
+    (illegal_parameter); a client's ticket of a lifetime of 0 (not
+    kept), of seven days, and past (illegal_parameter); a ticket key not
+    of 32 bytes; strings that are not tickets; and over the loopback,
+    a second dial with the same configuration that resumes, and one to
+    another listener that does not. The aioquic cases and RFC 8448's
+    resumed trace are to come.
 13. **0-RTT.** A client with a ticket that allows it, and
     `ClientConfig.early_data` set, sends STREAM frames in 0-RTT
     packets before the handshake ends; a server with

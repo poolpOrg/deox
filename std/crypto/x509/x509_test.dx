@@ -146,6 +146,9 @@ fn options(a: Authority, name: string) -> VerifyOptions {
         "www.example.test",
         "WWW.Example.Test",
         "a.wild.example.test",
+        // A fully qualified name's trailing dot.
+        "www.example.test.",
+        "a.wild.example.test.",
         "192.0.2.7",
         "2001:db8::1",
         "2001:DB8:0:0:0:0:0:1",
@@ -154,6 +157,8 @@ fn options(a: Authority, name: string) -> VerifyOptions {
         assert(outcome(a.leaf.verify(options(a, name))) == "ok", f"{name}: {outcome(a.leaf.verify(options(a, name)))}")
     }
     assert(a.leaf.matches("www.example.test") && a.leaf.matches("x.wild.example.test"), "matches")
+    assert(a.leaf.matches("www.example.test.") && a.leaf.matches("x.wild.example.test."), "a trailing dot")
+    assert(!a.leaf.matches("www.example.test..") && !a.leaf.matches(".") && !a.leaf.matches(".."), "two dots, or one alone")
     assert(!a.leaf.matches("example.test") && !a.leaf.matches("a.b.wild.example.test") && !a.leaf.matches("wild.example.test"), "a wildcard is one label")
     // The authorities verify too, as what they are.
     let mut o = options(a, "")
@@ -190,6 +195,10 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     for name in [
         "example.test",
         "other.example.test",
+        // One trailing dot is a fully qualified name's; two are not.
+        "www.example.test..",
+        ".www.example.test",
+        "example.test.",
         "a.b.wild.example.test",
         "192.0.2.8",
         "2001:db8::2",

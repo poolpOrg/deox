@@ -907,10 +907,11 @@ pub fn (c: Certificate) public_key() -> PublicKey! => typed_key(c.spki)
 
 /// Whether the certificate is for the DNS name, by its subjectAltName
 /// alone: a wildcard stands for one whole label, the leftmost. The
-/// comparison ignores case. `verify` does this, and the library's own
-/// matching, when given a name; this is for a look without a chain.
+/// comparison ignores case, and a fully qualified name's trailing dot.
+/// `verify` does this, and the library's own matching, when given a
+/// name; this is for a look without a chain.
 pub fn (c: Certificate) matches(name: string) -> bool {
-    let want = strings.to_lower(name)
+    let want = strings.to_lower(dns_name(name))
     for n in c.dns_names {
         let have = strings.to_lower(n)
         if have == want { return true }
@@ -924,6 +925,15 @@ pub fn (c: Certificate) matches(name: string) -> bool {
         }
     }
     return false
+}
+
+// A DNS name as a certificate's are written: without the one trailing
+// dot of a fully qualified name ("example.com." is "example.com"). A
+// name of a dot alone, or of two at its end, is left as it is, and
+// matches nothing.
+fn dns_name(name: string) -> string {
+    if name.len() > 1 && strings.ends_with(name, ".") && !strings.ends_with(name, "..") { return name[..name.len() - 1] }
+    return name
 }
 
 // ---------------------------------------------------------------------------
@@ -972,7 +982,8 @@ pub struct VerifyOptions {
     /// root: the rest of the chain a peer sent. They are not trusted.
     pub intermediates: List[Certificate]
     /// The DNS name or the IP address the certificate must be for, or
-    /// "" to check none.
+    /// "" to check none. A DNS name's one trailing dot, of a fully
+    /// qualified name, is not part of the match.
     pub name: string
     /// The time to verify at, in Unix seconds, or 0 for now.
     pub at: int
@@ -1076,8 +1087,9 @@ fn (c: Certificate) verify_in(options: VerifyOptions, at: int) -> ()! {
                     }
                 }
                 None     => {
-                    let name = ffi.to_cstring(options.name)
-                    if X509_VERIFY_PARAM_set1_host(param, name.ptr(), options.name.len() as ffi.c_size_t) != 1 as ffi.c_int {
+                    let host = dns_name(options.name)
+                    let name = ffi.to_cstring(host)
+                    if X509_VERIFY_PARAM_set1_host(param, name.ptr(), host.len() as ffi.c_size_t) != 1 as ffi.c_int {
                         return Err(library("setting the name to verify"))
                     }
                     X509_VERIFY_PARAM_set_hostflags(param, x509_check_flag_no_partial_wildcards as ffi.c_uint)

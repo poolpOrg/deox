@@ -21,14 +21,12 @@ struct Core[T: floating] {
     rs: List[int]
     twr: List[T]
     twi: List[T]
-    // For n a multiple of 4, the twiddles of the first radix-4 pass's
-    // butterfly p for its outputs 2 and 3, e^(−2πi·2p/n) and
-    // e^(−2πi·3p/n), for p < n/4: what first4_f64 loads four at a time
-    // where twr holds them two and three apart.
-    t2r: List[T]
-    t2i: List[T]
-    t3r: List[T]
-    t3i: List[T]
+    // For a first radix r of 3, 4 or 5, the twiddles of the first
+    // pass's butterfly p for its outputs u from 2 on, e^(−2πi·u·p/n) at
+    // (u − 2)·m + p, m = n/r: what first_f64 and first_f32 load a
+    // vector at a time where twr holds them u apart.
+    ftr: List[T]
+    fti: List[T]
     vector: bool
 }
 
@@ -40,19 +38,19 @@ fn core[T: floating](n: int) -> Core[T] {
         twr.push(w.re as T)
         twi.push(w.im as T)
     }
-    let mut t2r = [T][]
-    let mut t2i = [T][]
-    let mut t3r = [T][]
-    let mut t3i = [T][]
-    if n % 4 == 0 {
-        for p in 0..n / 4 {
-            t2r.push(twr[2 * p])
-            t2i.push(twi[2 * p])
-            t3r.push(twr[3 * p])
-            t3i.push(twi[3 * p])
+    let rs = radices(n)
+    let mut ftr = [T][]
+    let mut fti = [T][]
+    if rs.len() > 0 && rs[0] >= 3 && rs[0] <= 5 {
+        let r = rs[0]
+        for u in 2..r {
+            for p in 0..n / r {
+                ftr.push(twr[u * p])
+                fti.push(twi[u * p])
+            }
         }
     }
-    return Core[T]{ n: n, rs: radices(n), twr: twr, twi: twi, t2r: t2r, t2i: t2i, t3r: t3r, t3i: t3i, vector: true }
+    return Core[T]{ n: n, rs: rs, twr: twr, twi: twi, ftr: ftr, fti: fti, vector: true }
 }
 
 // The geometry of one pass: x's real parts at xo and y's at yo, the
@@ -80,10 +78,10 @@ fn run_core[T: floating](c: Core[T], w: mut []T, b: int) {
         // twiddles are viewed as the f64 they are in memory.
         match type T {
             float => {
-                if c.vector && first4(c, g, r) {
-                    let e = g.m - g.m % 4
-                    first4_f64(c.twr[..] as []f64, c.twi[..] as []f64, c.t2r[..] as []f64, c.t2i[..] as []f64, c.t3r[..] as []f64, c.t3i[..] as []f64, &(w as []f64), g, 4, e)
-                    edges(c, &w, g, l, e)
+                if c.vector && first(c, g, r, lanes_f64) {
+                    let e = g.m - g.m % lanes_f64
+                    first_f64(c.n, c.twr[..] as []f64, c.twi[..] as []f64, c.ftr[..] as []f64, c.fti[..] as []f64, &(w as []f64), g, r, lanes_f64, e)
+                    edges(c, &w, g, r, l, lanes_f64, e)
                 } else if c.vector && g.s >= lanes_f64 {
                     pass_f64(c.n, c.twr[..] as []f64, c.twi[..] as []f64, &(w as []f64), g, r, l)
                     tail(c, &w, g, r, l, g.s - g.s % lanes_f64)
@@ -92,10 +90,10 @@ fn run_core[T: floating](c: Core[T], w: mut []T, b: int) {
                 }
             }
             f64   => {
-                if c.vector && first4(c, g, r) {
-                    let e = g.m - g.m % 4
-                    first4_f64(c.twr[..], c.twi[..], c.t2r[..], c.t2i[..], c.t3r[..], c.t3i[..], &w, g, 4, e)
-                    edges(c, &w, g, l, e)
+                if c.vector && first(c, g, r, lanes_f64) {
+                    let e = g.m - g.m % lanes_f64
+                    first_f64(c.n, c.twr[..], c.twi[..], c.ftr[..], c.fti[..], &w, g, r, lanes_f64, e)
+                    edges(c, &w, g, r, l, lanes_f64, e)
                 } else if c.vector && g.s >= lanes_f64 {
                     pass_f64(c.n, c.twr[..], c.twi[..], &w, g, r, l)
                     tail(c, &w, g, r, l, g.s - g.s % lanes_f64)
@@ -104,7 +102,11 @@ fn run_core[T: floating](c: Core[T], w: mut []T, b: int) {
                 }
             }
             f32   => {
-                if c.vector && g.s >= lanes_f32 {
+                if c.vector && first(c, g, r, lanes_f32) {
+                    let e = g.m - g.m % lanes_f32
+                    first_f32(c.n, c.twr[..], c.twi[..], c.ftr[..], c.fti[..], &w, g, r, lanes_f32, e)
+                    edges(c, &w, g, r, l, lanes_f32, e)
+                } else if c.vector && g.s >= lanes_f32 {
                     pass_f32(c.n, c.twr[..], c.twi[..], &w, g, r, l)
                     tail(c, &w, g, r, l, g.s - g.s % lanes_f32)
                 } else {
@@ -138,19 +140,20 @@ fn pass[T: floating](c: Core[T], w: mut []T, g: Pass, r: int, l: int) {
     }
 }
 
-// Whether a pass is the first radix-4 pass of one line, which
-// first4_f64 computes across its butterflies: s is 1, and there are at
-// least two vectors' worth of them.
-fn first4[T: floating](c: Core[T], g: Pass, r: int) -> bool {
-    return r == 4 && g.s == 1 && g.m >= 8 && c.t2r.len() == g.m
+// Whether a pass is the first pass of one line, of radix 2 to 5, which
+// first_f64 and first_f32 compute across its butterflies: s is 1, the
+// plan has the twiddles' table for it, and there are at least two
+// vectors' worth of butterflies.
+fn first[T: floating](c: Core[T], g: Pass, r: int, lanes: int) -> bool {
+    return r <= 5 && g.s == 1 && g.m >= 2 * lanes && (r == 2 || c.ftr.len() == (r - 2) * g.m)
 }
 
-// What first4_f64 leaves of a first pass: the butterflies 0 to 3,
-// whose first takes no twiddle, and those from e on, past the last
-// whole vector.
-fn edges[T: floating](c: Core[T], w: mut []T, g: Pass, l: int, e: int) {
-    for p in 0..4 { butterfly(c, &w, g, 4, l, p, 0) }
-    for p in e..g.m { butterfly(c, &w, g, 4, l, p, 0) }
+// What a vector first pass leaves: the butterflies of the first vector,
+// the first of which takes no twiddle, and those from e on, past the
+// last whole vector.
+fn edges[T: floating](c: Core[T], w: mut []T, g: Pass, r: int, l: int, lanes: int, e: int) {
+    for p in 0..lanes { butterfly(c, &w, g, r, l, p, 0) }
+    for p in e..g.m { butterfly(c, &w, g, r, l, p, 0) }
 }
 
 // The sequences from q0 on, of every p: what a vector pass leaves, the
