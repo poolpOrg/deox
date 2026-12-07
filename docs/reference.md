@@ -1,7 +1,7 @@
 # deox: a reference for agents
 
-This page is what an agent needs to write deox. It is a reference,
-not a tutorial.
+This page is what an agent needs to write deox: a reference, not a
+tutorial.
 SPEC.md (semantics) and SYNTAX.md (spelling) are the full texts; a
 pointer like SPEC §2.9 names the section that says more. Every
 program here is compiled and run by the tests, and every error
@@ -9,7 +9,7 @@ shown is the compiler's.
 
 Work in a loop: write the file, run `deox check`, and apply the fix
 the error states. Errors are written as instructions, most with the
-edit that fixes them, and `deox fix PATH` applies those edits. `deox
+edit that fixes them, and `deox fix PATH` applies them. `deox
 fmt` formats, with no options.
 
 ## 1. A program
@@ -146,7 +146,7 @@ The rules the program above follows:
   operator or a comma, and a line never starts with `.` or a binary
   operator. `;` joins two statements on one line. SYNTAX §2.
 - **`name: Type` order** everywhere: `let x: int`, `fn f(a: int) -> int`,
-  fields `x: float`. No arrow means the function returns nothing.
+  fields `x: float`. No arrow: it returns nothing.
 - **A body** is a block or `=> expr`: `fn sq(x: int) -> int => x * x`
   is `{ return x * x }`; `if`, `for`, `while` too. SYNTAX §3, §8.
 - **Generics in square brackets**: `List[int]`, `Map[string, int]`,
@@ -279,11 +279,11 @@ There is no garbage collector and no lifetime annotation:
   same modes.
 - **A borrow cannot escape.** It lasts to the end of its block. A struct,
   a list or a channel cannot hold one, so a struct owns its strings
-  (a substring shares the buffer, so this is cheap). A function returns
+  (cheap: a substring shares the buffer). A function returns
   a borrow only when it says so, `-> borrow T`.
 - **Bindings of `match`, `if let` and `for` borrow.** A `let` of one
-  that is a value keeps a copy; `match own x` moves the payloads out
-  instead, and `match mut x` changes them in place.
+  that is a value keeps a copy; `match own x` moves the payloads out,
+  and `match mut x` changes them in place.
 - **A field is not moved out of its struct.** Exchange it:
   `opt.take()`, `opt.replace(v)`, `replace(&s.f, new)`, `swap(&a, &b)`.
 - **Shared ownership** is a handle: `ref x` makes a `ref T`, `ref mut x`
@@ -483,9 +483,9 @@ deferred: runs at the end of the block
   package's own or `Error`, the boxed interface any type with `fn
   message() -> string` converts into.
 - `x?` returns the `Err` from the enclosing function, converting it to
-  that function's error type when it is `Error` or an enum with a
+  its error type when it is `Error` or an enum with a
   variant that holds it.
-- `x or y` takes the value of an `Ok` or a `Some`, or else `y`, which
+- `x or y` takes the value of an `Ok` or a `Some`, else `y`, which
   may be `return ...`, `break`, `continue` or `panic(...)`.
 - `.wrap("context")` boxes an error with a prefix.
 - `return Ok` is `Ok(())`.
@@ -542,7 +542,7 @@ timeout
 ```
 
 - Every task is started in a task scope or a task group, both from
-  `import "task"`. Tasks are green: a blocking call parks the task, and
+  `import "task"`. Tasks are green: a blocking call parks the task;
   there is no `async` or `await`. Only `shareable` values may cross.
 - `chan T(n)` is buffered, `chan T()` not. `ch <- v` sends,
   `<-ch` receives an `Option` that is `None` once the channel is closed
