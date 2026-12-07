@@ -399,6 +399,11 @@ one-byte separator calls `memchr` once a field, eight bytes apart
 here, where Rust's scan is inlined; that is the next step, not taken
 here. deox builds the text faster than Rust does.
 
+(Counted since, in "strings: split and join against Rust" above: that
+reading of `split` was wrong. It runs fewer instructions than Rust's,
+and the clock's difference is the memory of its list. `join` was
+behind, and is fixed there.)
+
 ## 2026-12-07, sieve and hashmap: where the time goes
 
 #1038 asks why deox is behind C in `sieve` (10 to 20%) and in `hashmap`
