@@ -1639,7 +1639,10 @@ static inline bool dx_all_zero(const void *p, dx_size n) {
  * are equal, so their order is not at stake), and a run shorter than
  * DX_SORT_RUN is filled up to it by insertion. A list in order, or in
  * reverse, is then one run and costs its n - 1 comparisons; a random
- * one is runs of DX_SORT_RUN, as it was when they were cut blindly.
+ * one is runs of DX_SORT_RUN, as it was when they were cut blindly. A
+ * list of DX_SORT_RUN elements or fewer is sorted by insertion alone
+ * and allocates nothing: the index of the runs' ends is for the longer
+ * ones.
  *
  * The runs are merged two by two, pass after pass, between two buffers
  * in turn, so each pass copies every element once, and the result is
@@ -1657,11 +1660,60 @@ static inline bool dx_all_zero(const void *p, dx_size n) {
  *
  * A comparison that is not an order (it answers differently for the
  * same pair, or in a circle) can make the two chains claim the same
- * element. They take one element each a step, so the counts of what is
- * left then go below zero, and the merge is done again from the front
- * alone, which copies every element once whatever it is told. The
- * result is then some arrangement of the list's elements, each there
- * once, as it was before. */
+ * element, and an element copied twice is, for a string, freed twice.
+ * That every element is in the result exactly once, whatever the
+ * comparison answers, rests on this:
+ *
+ * 1. Nothing is read or written out of its run. In each of its m steps
+ *    the front chain reads src[i] and src[j] and then advances one of
+ *    them by one; i starts at lo and j at mid, so at step s (from 0)
+ *    i <= lo + s and j <= mid + s. m is the length of the shorter run,
+ *    so i < mid and j < hi at every read. The back chain is the mirror
+ *    image: ib >= mid - 1 - s >= lo and jb >= hi - 1 - s >= mid. The
+ *    front writes dst[lo .. lo + m), the back dst[hi - m .. hi), and
+ *    2m <= hi - lo, so they write apart.
+ *
+ * 2. Each chain takes exactly one element a step, whatever it is told:
+ *    the front takes the first i - lo elements of the left run and the
+ *    first j - mid of the right, in order; the back takes the last
+ *    mid - 1 - ib of the left and the last hi - 1 - jb of the right.
+ *    So what the two have taken of a run is a stretch from its start
+ *    and a stretch from its end.
+ *
+ * 3. Two such stretches share an element exactly when their lengths add
+ *    up to more than the run: for the left run when
+ *    (i - lo) + (mid - 1 - ib) > mid - lo, that is when i > ib + 1, and
+ *    for the right run when j > jb + 1. Those are the two tests made
+ *    after the chains (ie < i, je < j, with ie = ib + 1 and
+ *    je = jb + 1), and they are exact: a run whose test holds has an
+ *    element both chains took, and a run whose test does not hold has
+ *    none. If neither holds, no element
+ *    was taken twice, and the elements not yet taken are exactly
+ *    src[i .. ib] and src[j .. jb].
+ *
+ * 4. There are then as many of those as there are slots unwritten:
+ *    the chains took 2m elements and wrote 2m slots, so
+ *    (ib - i + 1) + (jb - j + 1) = (hi - lo) - 2m, the size of
+ *    dst[lo + m .. hi - m). The loop from the front (DX_SORT_MERGE1)
+ *    copies one element not yet taken into the next slot at each step
+ *    and advances past it, whatever the comparison says, until both
+ *    stretches are used up: each is copied once and the slots are
+ *    filled exactly.
+ *
+ * 5. If one of the two tests holds, nothing of what the chains wrote
+ *    is kept: src is untouched by a merge, and the whole merge is done
+ *    again by the loop from the front over src[lo .. mid) and
+ *    src[mid .. hi) into dst[lo .. hi), which by the argument of 4
+ *    copies each element once.
+ *
+ * Cutting the list into runs only exchanges elements of the list (the
+ * reversal) or shifts them and puts the one taken out back (the
+ * insertion), and a run without a partner is copied across whole. So
+ * with a comparison that is no order the result is the list's
+ * elements in some arrangement, each there once, as it was with the
+ * sort this one replaces; and with one that is an order the two tests
+ * never hold, since the front has then taken the m smallest and the
+ * back the m largest, which are different elements. */
 #define DX_SORT_RUN 16
 #define DX_SORT_MERGE1(T, LESS, i_, ie_, j_, je_, k_) \
 	while (i_ < ie_ && j_ < je_) { \
@@ -1673,8 +1725,23 @@ static inline bool dx_all_zero(const void *p, dx_size n) {
 	} \
 	while (i_ < ie_) dst[k_++] = src[i_++]; \
 	while (j_ < je_) dst[k_++] = src[j_++];
+/* a[from .. to) put in its place, one after the other, in the run that
+ * starts at lo and is in order up to from. */
+#define DX_SORT_INSERT(T, LESS, lo_, from_, to_) \
+	for (dx_size i = from_; i < to_; i++) { \
+		T x = a[i]; \
+		dx_size j = i; \
+		while (j > lo_ && LESS(ctx, &x, &a[j - 1])) { a[j] = a[j - 1]; j--; } \
+		a[j] = x; \
+	}
 #define DX_SORT_BODY(T, LESS) \
 	if (n < 2) return; \
+	if (n <= DX_SORT_RUN) { \
+		/* One run at most: by insertion, with nothing allocated, as a \
+		 * short list was always sorted. */ \
+		DX_SORT_INSERT(T, LESS, 0, 1, n) \
+		return; \
+	} \
 	dx_size *ends = malloc(((size_t)n / DX_SORT_RUN + 2) * sizeof *ends); \
 	if (ends == NULL) dx_panic_cstr("out of memory"); \
 	dx_size nr = 0; \
@@ -1690,12 +1757,7 @@ static inline bool dx_all_zero(const void *p, dx_size n) {
 		} \
 		if (hi - lo < DX_SORT_RUN) { \
 			dx_size want = lo + DX_SORT_RUN < n ? lo + DX_SORT_RUN : n; \
-			for (dx_size i = hi; i < want; i++) { \
-				T x = a[i]; \
-				dx_size j = i; \
-				while (j > lo && LESS(ctx, &x, &a[j - 1])) { a[j] = a[j - 1]; j--; } \
-				a[j] = x; \
-			} \
+			DX_SORT_INSERT(T, LESS, lo, hi, want) \
 			hi = want; \
 		} \
 		ends[nr++] = hi; \

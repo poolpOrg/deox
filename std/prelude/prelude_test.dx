@@ -736,3 +736,80 @@ struct Tagged {
         assert(wrong == 0, f"round {round}: each element once")
     }
 }
+
+// Sorts n elements that each own a string by a comparison that is no
+// order, and reports whether every element is in the result once.
+// The comparison answers by kind: 0 always true, 1 always false, 2
+// true and false in turn, 3 a bit drawn from the seed at each call, 4
+// true one call in eight, 5 false one call in eight; the last two cut
+// the list into long runs before the merges are lied to.
+fn sort_keeps_all(n: int, kind: int, seed0: int) -> bool {
+    let mut xs = [Tagged][]
+    for i in 0..n { xs.push(Tagged{ name: f"element number {i}", i: i }) }
+    let mut seed = seed0
+    let mut calls = 0
+    xs.sort(fn(a, b) {
+        calls += 1
+        seed = sort_step(seed)
+        let draw = seed >> 13
+        if kind == 0 { return true }
+        if kind == 1 { return false }
+        if kind == 2 { return calls % 2 == 0 }
+        if kind == 3 { return draw % 2 == 0 }
+        if kind == 4 { return draw % 8 == 0 }
+        return draw % 8 != 0
+    })
+    if xs.len() != n { return false }
+    let mut seen = List[bool].filled(n, false)
+    for x in xs {
+        if x.i < 0 || x.i >= n || seen[x.i] || x.name != f"element number {x.i}" { return false }
+        seen[x.i] = true
+    }
+    return true
+}
+
+@test fn sort_by_no_order_at_every_length() {
+    // Every length from 0 to 64, around the run of sixteen and the
+    // first merges, by each constant and alternating answer and by
+    // three hundred seeds of each random one; then longer lists, whose
+    // merges are of runs of unequal lengths, several levels deep.
+    for n in 0..65 {
+        for kind in 0..3 { assert(sort_keeps_all(n, kind, 1), f"{n} elements, answer of kind {kind}") }
+        for kind in 3..6 {
+            for seed in 0..300 {
+                assert(sort_keeps_all(n, kind, seed * 7919 + n), f"{n} elements, kind {kind}, seed {seed}")
+            }
+        }
+    }
+    for n in [65, 100, 127, 128, 129, 257, 1000, 4097] {
+        for kind in 0..3 { assert(sort_keeps_all(n, kind, 1), f"{n} elements, answer of kind {kind}") }
+        for kind in 3..6 {
+            for seed in 0..40 {
+                assert(sort_keeps_all(n, kind, seed * 104729 + n), f"{n} elements, kind {kind}, seed {seed}")
+            }
+        }
+    }
+}
+
+// The same, with the answers read from the input: its first byte is
+// the length, up to 255 elements, and the bits of the rest are what
+// the comparison says, call after call, round and round.
+@fuzz fn sort_by_any_answers(data: string) {
+    if data.len() < 2 { return }
+    let n = data[0] as int
+    let bits = (data.len() - 1) * 8
+    let mut xs = [Tagged][]
+    for i in 0..n { xs.push(Tagged{ name: f"element number {i}", i: i }) }
+    let mut calls = 0
+    xs.sort(fn(a, b) {
+        let at = calls % bits
+        calls += 1
+        return ((data[1 + at / 8] as int) >> (at % 8)) % 2 == 1
+    })
+    assert(xs.len() == n, "as many as before")
+    let mut seen = List[bool].filled(n, false)
+    for x in xs {
+        assert(x.i >= 0 && x.i < n && !seen[x.i] && x.name == f"element number {x.i}", f"element {x.i} of {n} is there twice or is not one of them")
+        seen[x.i] = true
+    }
+}
