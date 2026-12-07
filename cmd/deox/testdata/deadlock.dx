@@ -15,6 +15,8 @@
 //   deadlock child      the output of a child that sleeps, then writes
 //   deadlock childwait  the exit of a child that sleeps
 //   deadlock signal     a WaitGroup that a task waiting for SIGUSR1 finishes
+//   deadlock sigstuck   main waits for ever, having asked for SIGINT: a signal
+//                       may come at any time, so it is never reported
 //   deadlock stdin      a read of stdin, which the test writes to late
 //   deadlock socket A   a read on a socket whose peer never writes
 //   deadlock foreign    a task in a C call that blocks, while main waits for it
@@ -79,7 +81,7 @@ fn main() {
     } else if mode == "after" {
         let quiet = chan int(0)
         select {
-            v = <-quiet => { discard v }
+            v = <-quiet => discard v
             <-time.after(time.milliseconds(200)) => println("ok")
         }
     } else if mode == "deadline" {
@@ -116,6 +118,12 @@ fn main() {
         println("ready")
         w.wait()
         println("ok")
+    } else if mode == "sigstuck" {
+        let sig = os.notify(os.Signal.Interrupt)
+        let never = chan int(0)
+        println("ready")
+        discard <-never
+        discard sig
     } else if mode == "stdin" {
         println("ready")
         let mut f = os.stdin()

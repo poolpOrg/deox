@@ -6832,6 +6832,9 @@ static void dx_mon_kick(void) {
  *   the program's first thread    asleep, with nothing for it
  *   a thread of C's own           never, once a unit gave C a way in
  *                                 (dx_note_c_faces)
+ *   a signal                      never, once the program asked for one
+ *                                 (os.notify, dx_signals_heard), on every
+ *                                 platform
  *
  * A new way to park or to wake a task from outside the tasks registers
  * here: a condition in dx_dl_check that holds only while nothing of it
@@ -6843,6 +6846,11 @@ static void dx_mon_kick(void) {
  * library, whose host may call in, there is none. */
 static _Atomic int dx_c_faces;
 void dx_note_c_faces(void) { atomic_store(&dx_c_faces, 1); }
+
+/* Set for good by the first os.notify, on every platform: a signal may
+ * come at any time, and where it comes in on a thread of the system's
+ * own (a console handler on Windows) no wait of a task's shows it. */
+static _Atomic int dx_signals_heard;
 
 #define DX_DL_DELAY_NS 20000000 /* from the ask to the check */
 
@@ -6863,7 +6871,7 @@ static void dx_dump_run(void);
  * in turn: what each reading proves holds until a task runs, and the
  * generation read first and last says none did. */
 static void dx_dl_check(void) {
-	if (atomic_load(&dx_c_faces) || dx_stopping() || dx_dump_active()) return;
+	if (atomic_load(&dx_c_faces) || atomic_load(&dx_signals_heard) || dx_stopping() || dx_dump_active()) return;
 	pthread_mutex_unlock(&dx_timer_mu);
 	bool dead = false;
 	pthread_mutex_lock(&dx_sched.mu);

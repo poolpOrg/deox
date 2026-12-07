@@ -127,6 +127,9 @@ func TestDeadlock(t *testing.T) {
 			if out := silent("stuck with a C thread possible", exec.Command(cbin, "stuck"), nil); strings.Contains(out, "deadlock") {
 				t.Errorf("a program that gave C a way in reported a deadlock:\n%s", out)
 			}
+			if out := silent("stuck with a signal asked for", exec.Command(bin, "sigstuck"), nil); strings.Contains(out, "deadlock") {
+				t.Errorf("a program that asked for a signal reported a deadlock:\n%s", out)
+			}
 			// A signal that finishes a WaitGroup through a task.
 			sig := exec.Command(bin, "signal")
 			if out := silent("signal", sig, func() { sig.Process.Signal(syscall.SIGUSR1) }); strings.Contains(out, "deadlock") || !strings.Contains(out, "ok\n") {

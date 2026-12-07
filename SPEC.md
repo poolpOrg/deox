@@ -6490,9 +6490,10 @@ A deadlock is reported when every task waits on another and nothing
 outside the tasks could wake one: no timer is armed (a sleep,
 `time.after`, a ticker, a scope's deadline), no task waits on a
 descriptor (a socket, a pipe, stdin, a child process, a signal), no task
-is inside a C call, and the program gives C no way in (an exported
+is inside a C call, the program gives C no way in (an exported
 function, a deox function passed as an `extern "c" fn`), since a
-thread of C's own may call it at any time. Where any of those may still
+thread of C's own may call it at any time, and the program never asked
+for a signal (`os.notify`), which may come at any time too. Where any of those may still
 wake a task the program waits, as it was told to; it is never reported
 by guess. The task dump of `runtime.dump_tasks()` is printed first.
 
