@@ -13,6 +13,136 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-07, what a box costs, against Rust's Box and Rc
+
+#1038's dispatch profile found the shapes made and freed a third
+dearer than Rust's `Box::new`, and binarytrees twice C's peak memory.
+Measured in instructions in user mode (`perf stat -e instructions:u`),
+since the machine's load went from 6 to 58 during the runs: each
+figure per box is the count for 2,000,000 boxes less the count for
+1,000,000, over 1,000,000, so the process's start and end cancel out.
+Same AMD Ryzen AI Max+ 395, rustc 1.100.1 `-O`, gcc 16.2 `-O2`.
+
+### Where it went: interface boxes skipped the box cache
+
+The cache of boxes of each thread (2026-11-28, below) served `ref T`
+and the cells of recursive values. The box of an interface value,
+`let s: Shape = Circle{ r: k }`, was still `malloc` and `free` from the
+C library, in both backends: about 350 of the 485 instructions each
+shape cost, in glibc. It now comes from the same cache
+(`dx_box_raw`, internal/cgen/runtime/deox.c), without being counted
+among the live boxes, which are the handles' (`runtime.live_boxes`),
+and its method table's drop gives it back with `dx_box_free`. Under
+the address sanitizer and the memory profiler it is still the C
+library's, as every box is.
+
+Each shape of bench/dispatch, made behind an interface, kept in a
+list, called once and dropped (the benchmark's first part alone):
+
+| build | instructions per shape | peak RSS, 2,000,000 shapes |
+|---|---:|---:|
+| deox, C backend, before | 485 | 114 MiB |
+| deox, C backend, after | 132 | 93 MiB |
+| deox, LLVM backend, before | 485 | |
+| deox, LLVM backend, after | 133 | |
+| Rust, `Box<dyn Shape>` | 420 | 93 MiB |
+| Rust, `Rc<dyn Shape>` | 452 | |
+| Rust, `Arc<dyn Shape>` | 452 | |
+| the same loop with no box, deox / Rust | 36 / 34 | |
+
+Of the 132, by `perf record`: the loop and the list's push 57, the
+box's memory and header 26 (`dx_box_raw`: the size class, a pop from
+the free list, the header's four stores), its free 12 (`dx_box_free`:
+a push back), the list's drop walking the elements 12, the method
+table's drop, an indirect call, 12, and the call of `area` 6. Rust's
+`Box` pays about 350 in glibc's `malloc` and `free` for the same
+24-byte value; `Rc` adds its two counts and `drop_slow`, `Arc` the
+same with atomics, which cost no more instructions here, uncontended.
+
+The whole of bench/dispatch, best of 7 under a load of 10:
+
+| build | instructions | run (ms) |
+|---|---:|---:|
+| deox, C backend, before | 1,063 M | 157.2 |
+| deox, C backend, after | 712 M | 123.4 |
+| deox, LLVM backend, before | 1,107 M | 173.3 |
+| deox, LLVM backend, after | 756 M | 138.6 |
+| Rust | 810 M | 111.3 |
+
+deox now runs fewer instructions than Rust on dispatch. These figures
+were taken before the new sort (the sort's section below) was on main:
+what was left of Rust's lead in time was the sort, not the boxes.
+
+### A counted box against Rc and Box
+
+1,000,000 `ref P{ x: i }` of one `int`, kept in a list, read and
+dropped, against Rust's `Rc<P>` and `Box<P>`:
+
+| build | instructions per box | peak RSS, 2,000,000 |
+|---|---:|---:|
+| deox `ref P` | 106 | 79 MiB |
+| Rust `Rc<P>` | 387 | 78 MiB |
+| Rust `Box<P>` | 365 | 78 MiB |
+
+Where a box's cost goes, piece by piece:
+
+- **The size class with the header.** A box is its value and a 16-byte
+  header, rounded to 16: an `int` takes 32 bytes, as glibc's smallest
+  chunk does for Rust's `Rc` (two counts and the value, 24) and for a
+  `Box` of 8 bytes. So the peaks are equal here. The header is dearer
+  than `Rc`'s only for a value of more than 16 bytes, where `Rc` has
+  8 bytes left over in its chunk and deox none.
+- **The count's initialisation**: four stores (count, flags, the
+  exclusivity count, the weak count), against `Rc`'s two. Two stores
+  each box, a few percent of the 106.
+- **Its updates** are plain increments and decrements, one test of the
+  flags each for the atomic case (`DX_SHARED`, set when the box crosses
+  to another task) and one for an immortal literal. `Arc`'s atomics
+  cost Rust nothing more in instructions on one core; in cycles a
+  `lock`ed add is several times a plain one, which deox pays only once
+  a box has crossed.
+- **The drop's indirect call**: a counted box of a struct is dropped
+  by a direct call; an interface value's through its method table, as
+  Rust's `dyn` is. 12 instructions a shape above.
+- **The cache** is what makes the difference: a pop and a push on a
+  list of the thread, against glibc's arena, bins and checks. It saved
+  about 300 instructions a box for `ref`, and now does for interface
+  values.
+
+Not built, described: a box's count need never be tested for
+`DX_SHARED` where the checker knows the box never crosses a task. Since
+`shared T` will never cross one (docs/shared.md), its count could be
+plain with no test at all, and the flag would stay only for the boxes
+of values that do cross. It saves one load and one branch, well
+predicted, per count update; the design question is whether the
+checker's knowledge reaches every place a count is updated (a generic
+instance, a box reached through an interface), which is step 12's
+work, not this one's.
+
+### binarytrees: the stretch tree outlived its use
+
+binarytrees peaked at 66 MiB against C's 34, which the earlier section
+put on the 16-byte header. It is not: a node, two pointers and a
+header, is 32 bytes, the size of glibc's chunk for C's 16-byte node,
+and a counted node costs about 400 instructions less than a `malloc`ed
+one (8.55 G instructions for the run against C's 21.4 G). The memory
+went to the stretch tree: C, Rust, Go and Zig free it before they make
+the long-lived tree, and deox's program kept it to the end of `main`,
+where its `let` ended. Both deox programs (counted and value) now make
+it in a block of its own, which drops it there.
+
+| build | peak RSS (MiB) | instructions |
+|---|---:|---:|
+| deox, counted, before | 66 | 8.56 G |
+| deox, counted, after | 34 | 8.55 G |
+| deox, value, before | 98 | |
+| deox, value, after | 50 | |
+| C | 34 | 21.4 G |
+| Rust `Box` | 34 | 27.5 G |
+| Rust `Rc` | 50 | 26.7 G |
+
+Run times were not taken from these runs: the load reached 58 during
+them. The suite's next run reads them.
 ## 2026-12-07, the sieve under LLVM: the overflow test is not the cost
 
 The sieve entry below says the LLVM backend's marking loop keeps an

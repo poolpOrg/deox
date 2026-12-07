@@ -119,10 +119,10 @@ fn sends[M](n: Node[M], path: List[int], depth: int, event: string, text: string
     for i in 0..n.attrs.len() {
         if n.attrs[i].name != event { continue }
         match n.attrs[i].handler {
-            Some(Send(m))   => out.push(m.copy())
+            Some(Send(m))   => out.push(m)
             Some(Text(f))   => out.push(f(text))
             Some(Key(k, m)) => {
-                if k == key { out.push(m.copy()) }
+                if k == key { out.push(m) }
             }
             None            => { }
         }

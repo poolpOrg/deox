@@ -22,14 +22,14 @@ import sys
 import tempfile
 import time
 
-KINDS = ["int", "string", "f64", "bool", "Option[string]", "List[int]"]
+KINDS = ["int", "string", "float", "bool", "Option[string]", "List[int]"]
 
 
 def value(kind, i):
     return {
         "int": str(i),
         "string": f'"s{i}"',
-        "f64": f"{i}.5",
+        "float": f"{i}.5",
         "bool": "true" if i % 2 else "false",
         "Option[string]": f'Some("o{i}")' if i % 2 else "None",
         "List[int]": f"ints({i % 4})",
@@ -74,16 +74,16 @@ def by_hand(n):
         enc.append(f'    out.push("{sep}\\"f{i}\\":")')
         enc.append({
             "int": f'    out.push(f"{{s.f{i}}}")',
-            "string": f"    out.push(json.Value.String(s.f{i}.copy()).encode())",
-            "f64": f"    out.push(json.Value.Number(s.f{i}).encode())",
+            "string": f"    out.push(json.Value.String(s.f{i}).encode())",
+            "float": f"    out.push(json.Value.Number(s.f{i}).encode())",
             "bool": f'    out.push(if s.f{i} {{ "true" }} else {{ "false" }})',
-            "Option[string]": f'    match s.f{i} {{\n        Some(x) => out.push(json.Value.String(x.copy()).encode())\n        None    => out.push("null")\n    }}',
+            "Option[string]": f'    match s.f{i} {{\n        Some(x) => out.push(json.Value.String(x).encode())\n        None    => out.push("null")\n    }}',
             "List[int]": f'    out.push("[")\n    for j in 0..s.f{i}.len() {{\n        if j > 0 {{ out.push(",") }}\n        out.push(f"{{s.f{i}.get(j) or 0}}")\n    }}\n    out.push("]")',
         }[k])
         dec.append({
-            "int": f'        f{i}: int(num(v, "f{i}")?),',
+            "int": f'        f{i}: num(v, "f{i}")? as int,',
             "string": f'        f{i}: text(v, "f{i}")?,',
-            "f64": f'        f{i}: num(v, "f{i}")?,',
+            "float": f'        f{i}: num(v, "f{i}")?,',
             "bool": f'        f{i}: flag(v, "f{i}")?,',
             "Option[string]": f'        f{i}: opt_text(v, "f{i}")?,',
             "List[int]": f'        f{i}: int_list(v, "f{i}")?,',
@@ -91,9 +91,9 @@ def by_hand(n):
     enc_body = "\n".join(enc)
     dec_body = "\n".join(dec)
     return header(n) + f"""
-fn bad(key: string) -> json.Error {{ return json.Error.Mismatch(path: key.copy(), msg: "is wrong") }}
+fn bad(key: string) -> json.Error {{ return json.Error.Mismatch(path: key, msg: "is wrong") }}
 
-fn num(v: json.Value, key: string) -> Result[f64, json.Error] {{
+fn num(v: json.Value, key: string) -> Result[float, json.Error] {{
     return match v.get(key) {{
         Some(x) => match x.as_number() {{
             Some(n) => Ok(n)
@@ -141,7 +141,7 @@ fn int_list(v: json.Value, key: string) -> Result[List[int], json.Error] {{
     for i in 0..x.len() {{
         match x.at(i) {{
             Some(e) => match e.as_number() {{
-                Some(n) => out.push(int(n))
+                Some(n) => out.push(n as int)
                 None    => return Err(bad(key))
             }}
             None    => {{ }}

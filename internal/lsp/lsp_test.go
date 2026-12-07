@@ -1202,6 +1202,54 @@ fn main() {
 	c.finish()
 }
 
+// TestHoverAsks checks that hovering a function that is not pub says
+// which marker bounds its body asks of its type parameters, with the
+// line that asks for each, beside a declaration shown as written; and
+// that a pub function, which states its bounds, has nothing added.
+func TestHoverAsks(t *testing.T) {
+	const src = `fn twice[T](x: T) -> (T, T) => (x, x)
+
+fn both[T](x: T, y: T) -> (T, T) {
+    if x == y { return (y, y) }
+    return (x, x)
+}
+
+pub fn two[T: copyable](x: T) -> (T, T) => twice(x)
+
+fn main() {
+    println(f"{two(1).0} {both(1, 2).0}")
+}
+`
+	dir := write(t, map[string]string{"main.dx": src})
+	path := filepath.Join(dir, "main.dx")
+	c := start(t, stdRoot(t))
+	c.initialize()
+	c.open(path, src)
+	if ds := c.diagnostics(path); len(ds) != 0 {
+		t.Fatalf("the program does not check: %+v", ds)
+	}
+	for _, tc := range []struct {
+		marker string
+		want   string
+		not    string
+	}{
+		{"twice(x)", "Asks `T: copyable` (line 1): read from the body, and a call's type must meet it.", "[T: copyable]"},
+		{"both(1", "Asks `T: equatable` (line 4), `T: copyable` (line 4): read from the body", "[T: "},
+		{"two(1)", "pub fn two[T: copyable]", "Asks"},
+	} {
+		var h *Hover
+		c.must("textDocument/hover", where(path, at(t, src, tc.marker, 0, 0)), &h)
+		if h == nil {
+			t.Fatalf("no hover at %q", tc.marker)
+		}
+		got := h.Contents.Value
+		if !strings.Contains(got, tc.want) || strings.Contains(got, tc.not) {
+			t.Errorf("hover at %q: %q, want %q and no %q", tc.marker, got, tc.want, tc.not)
+		}
+	}
+	c.finish()
+}
+
 // TestHoverUses checks that hovering a function says what it uses of
 // the world outside the program, its own or the standard library's,
 // and says nothing for one that uses nothing.

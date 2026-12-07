@@ -5,6 +5,7 @@ import (
 	"github.com/poolpOrg/deox/internal/target"
 	"github.com/poolpOrg/deox/internal/token"
 	"github.com/poolpOrg/deox/internal/types"
+	"strings"
 )
 
 // Info is what the checker records for later phases. Every type in it may
@@ -271,6 +272,12 @@ type Info struct {
 	// (fnadapt.go). The backends compile the closure where the
 	// expression is.
 	FnAdapts map[ast.Expr]*ast.FuncLit
+	// Asked are the marker bounds the body of a function that is not
+	// pub was found to ask of its type parameters, and of its receiver
+	// type's for a method, each with the line that asks (#608 step
+	// 14): what deox doc and a hover say beside the declaration, which
+	// writes none of them.
+	Asked map[*types.Func][]AskedBound
 	// Kept is where the body of a function keeps each parameter whose
 	// mode was inferred as kept: what a message about a use after the
 	// move, a hover and deox doc point at.
@@ -527,6 +534,7 @@ type IterInfo struct {
 func newInfo() *Info {
 	return &Info{
 		Types:         map[ast.Expr]types.Type{},
+		Asked:         map[*types.Func][]AskedBound{},
 		Consts:        map[ast.Expr]*Folded{},
 		AsmFuncArgs:   map[*ast.AsmItem]string{},
 		Values:        map[ast.Expr]*Value{},
@@ -613,6 +621,41 @@ type CtTest struct {
 type Kept struct {
 	File string
 	Pos  token.Pos
+}
+
+// AsksWord is how the tools introduce a bound read from a body, "asks
+// T: copyable": one word, so that the mark of an inferred bound is
+// changed in one place.
+const AsksWord = "asks"
+
+// AskedBound is a marker bound read from a function's body: the type
+// parameter, the marker, and where the body asks for it.
+type AskedBound struct {
+	Param  string
+	Marker string
+	// Recv is set for a parameter of a method's receiver type: the
+	// bound narrows the method, not the type.
+	Recv bool
+	File string
+	Line int
+}
+
+// Asks are the bounds fn's body asks, grouped by type parameter in the
+// order the body asked for each: "T: copyable + equatable".
+func (info *Info) Asks(fn *types.Func) []string {
+	var order []string
+	by := map[string][]string{}
+	for _, a := range info.Asked[fn] {
+		if by[a.Param] == nil {
+			order = append(order, a.Param)
+		}
+		by[a.Param] = append(by[a.Param], a.Marker)
+	}
+	var out []string
+	for _, p := range order {
+		out = append(out, p+": "+strings.Join(by[p], " + "))
+	}
+	return out
 }
 
 // KeptParam is a parameter a function keeps with no mode written: the

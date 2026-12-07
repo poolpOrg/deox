@@ -4340,7 +4340,7 @@ func (g *Gen) boxInto(iface *types.Named, concrete types.Type, val string) strin
 	box := g.boxName(concrete)
 	vt := g.vtable(iface, concrete)
 	b := g.tmp("bx")
-	g.w("%s *%s = malloc(sizeof *%s); dx_hdr_init(&%s->hdr); %s->val = %s;", box, b, b, b, b, val)
+	g.w("%s *%s = (%s *)dx_box_raw(sizeof *%s); %s->val = %s;", box, b, box, b, b, val)
 	return fmt.Sprintf("(%s){ &%s->hdr, &%s }", g.cType(iface), b, vt)
 }
 
@@ -4359,7 +4359,7 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 	var sb strings.Builder
 	// drop: destroy the boxed value and free the box.
 	dropName := name + "_drop"
-	fmt.Fprintf(&sb, "static void %s(dx_hdr *h) { %s *b = (%s *)h; %s free(b); }\n", dropName, box, box, g.dropStmt(concrete, "b->val"))
+	fmt.Fprintf(&sb, "static void %s(dx_hdr *h) { %s *b = (%s *)h; %s dx_box_free(&b->hdr); }\n", dropName, box, box, g.dropStmt(concrete, "b->val"))
 	var entries []string
 	entries = append(entries, dropName)
 	for _, m := range it.Methods {
@@ -4430,7 +4430,7 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 		if !isTrivial(concrete) {
 			init = fmt.Sprintf("%s(&b->val)", g.copyFn(concrete))
 		}
-		fmt.Fprintf(&sb, "static dx_hdr *%s(dx_hdr *h) { %s *b = (%s *)h; %s *n = malloc(sizeof *n); dx_hdr_init(&n->hdr); n->val = %s; return &n->hdr; }\n", cloneName, box, box, box, init)
+		fmt.Fprintf(&sb, "static dx_hdr *%s(dx_hdr *h) { %s *b = (%s *)h; %s *n = (%s *)dx_box_raw(sizeof *n); n->val = %s; return &n->hdr; }\n", cloneName, box, box, box, box, init)
 		entries = append(entries, cloneName)
 	} else {
 		entries = append(entries, "NULL")

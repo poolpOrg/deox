@@ -897,10 +897,7 @@ static inline dx_box_cache *dx_bcache_get(void) {
 	return __builtin_expect(c != NULL, 1) ? c : dx_bcache_make();
 }
 
-dx_hdr *dx_box_new(size_t n) {
-	DX_FX_CHECK(2, "allocates a box");
-	dx_box_cache *c = dx_bcache_get();
-	__atomic_store_n(&c->live, c->live + 1, __ATOMIC_RELAXED);
+static inline dx_hdr *dx_box_mem(dx_box_cache *c, size_t n) {
 	dx_hdr *h;
 #ifndef DX_ASAN
 	if (__builtin_expect(n <= 16 * DX_BOX_STEPS && !dx_memprof_on, 1)) {
@@ -927,6 +924,20 @@ dx_hdr *dx_box_new(size_t n) {
 	if (h == NULL) dx_panic_cstr("out of memory");
 	dx_hdr_init(h);
 	return h;
+}
+
+dx_hdr *dx_box_new(size_t n) {
+	DX_FX_CHECK(2, "allocates a box");
+	dx_box_cache *c = dx_bcache_get();
+	__atomic_store_n(&c->live, c->live + 1, __ATOMIC_RELAXED);
+	return dx_box_mem(c, n);
+}
+
+/* The box of an interface value (deox_core.h): the cache's memory, not
+ * counted among the live boxes, which are the handles' (runtime.live_boxes). */
+dx_hdr *dx_box_raw(size_t n) {
+	DX_FX_CHECK(2, "allocates a box");
+	return dx_box_mem(dx_bcache_get(), n);
 }
 
 void dx_box_free(dx_hdr *h) {
@@ -1586,20 +1597,30 @@ static void dx_global_push(dx_task *t) {
 }
 
 /* Pushes onto the worker's ring; when it is full, half moves to the
- * global queue so stealers and idle workers can find it. */
+ * global queue so stealers and idle workers can find it. That half is
+ * taken out under the ring's lock and handed to the global queue once
+ * the lock is let go: the ring's lock is never held while the
+ * scheduler's is taken. dx_global_take holds them the other way round,
+ * the scheduler's and then the ring's, and though one worker does both
+ * and so cannot wait on itself, the two orders are a cycle to a tool
+ * that sees only the order of the locks (ThreadSanitizer, for which a
+ * task is a thread of its own). Only p's thread fills p's ring, so the
+ * room made stays. */
 static void dx_local_push(dx_proc *p, dx_task *t) {
+	dx_task *moved[DX_LOCAL_CAP / 2];
+	uint32_t n = 0;
 	pthread_mutex_lock(&p->mu);
 	if (p->tail - p->head == DX_LOCAL_CAP) {
-		uint32_t n = DX_LOCAL_CAP / 2;
-		pthread_mutex_lock(&dx_sched.mu);
-		for (uint32_t i = 0; i < n; i++) dx_global_push_locked(p->local[(p->head++) % DX_LOCAL_CAP]);
-		pthread_mutex_unlock(&dx_sched.mu);
-		pthread_mutex_unlock(&p->mu);
-		dx_wake_one();
-		pthread_mutex_lock(&p->mu);
+		n = DX_LOCAL_CAP / 2;
+		for (uint32_t i = 0; i < n; i++) moved[i] = p->local[(p->head++) % DX_LOCAL_CAP];
 	}
 	p->local[(p->tail++) % DX_LOCAL_CAP] = t;
 	pthread_mutex_unlock(&p->mu);
+	if (n == 0) return;
+	pthread_mutex_lock(&dx_sched.mu);
+	for (uint32_t i = 0; i < n; i++) dx_global_push_locked(moved[i]);
+	pthread_mutex_unlock(&dx_sched.mu);
+	dx_wake_one();
 }
 
 static dx_task *dx_local_pop(dx_proc *p) {

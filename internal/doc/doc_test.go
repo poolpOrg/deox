@@ -984,6 +984,81 @@ pub struct Point {
 	}
 }
 
+// TestDocAsks documents a package whose private generic functions
+// write no bound: what each body asks of its type parameters is read
+// by the checker, and the three text forms say it beside the
+// declaration, which stays as it is written (SPEC §3.1, #608 step 14).
+// A pub function states its bounds and has nothing added; a package
+// that is not checked says nothing of it.
+func TestDocAsks(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	const src = `/// Two of x.
+fn twice[T](x: T) -> (T, T) => (x, x)
+
+/// Whether xs has x.
+fn has[T](xs: List[T], x: T) -> bool {
+    for y in xs {
+        if y == x { return true }
+    }
+    return false
+}
+
+/// The same twice, if they differ from y.
+fn both[T](x: T, y: T) -> (T, T) {
+    if x == y { return (y, y) }
+    return (x, x)
+}
+
+struct Box[T] {
+    items: List[T]
+}
+
+/// Whether the box has x.
+fn (b: Box[T]) holds(x: T) -> bool => has(b.items, x)
+
+/// Stated.
+pub fn two[T: copyable](x: T) -> (T, T) => twice(x)
+
+fn main() {
+    println(f"{two(1).0} {has([1], 1)} {Box{ items: [2] }.holds(2)} {both(1, 2).0}")
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "asks.dx"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p, err := Build(dir, Options{StdRoot: "../../std", All: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := text(t, p)
+	for _, want := range []string{
+		"fn twice[T](x: T) -> (T, T)  // asks T: copyable\n",
+		"fn has[T](xs: List[T], x: T) -> bool  // asks T: equatable\n",
+		"fn both[T](x: T, y: T) -> (T, T)  // asks T: equatable + copyable\n",
+		"    fn (b: Box[T]) holds(x: T) -> bool  // asks T: equatable\n",
+		"pub fn two[T: copyable](x: T) -> (T, T)\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the page has no %q:\n%s", want, got)
+		}
+	}
+	if full := items(t, p, p.Find("twice")); !strings.Contains(full, "    Two of x.\n\n    Asks T: copyable: read from the body, and a call's type must meet it.\n") {
+		t.Errorf("deox doc -all twice:\n%s", full)
+	}
+	var sb strings.Builder
+	if err := WriteBrief(&sb, p, []string{"has", "two"}); err != nil || !strings.Contains(sb.String(), "-> bool  // Whether xs has x. Asks T: equatable.\n") || strings.Contains(sb.String(), "Stated. Asks") {
+		t.Errorf("deox doc -brief has two: %v\n%s", err, sb.String())
+	}
+	q, err := Build(dir, Options{All: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain := text(t, q); strings.Contains(plain, "// asks") {
+		t.Errorf("a package that is not checked says what a body asks:\n%s", plain)
+	}
+}
+
 // TestDocKeeps documents a package none of whose functions writes a
 // mode: what each keeps is read from its body by the checker, and the
 // three text forms say it beside the declaration, which stays as it is
