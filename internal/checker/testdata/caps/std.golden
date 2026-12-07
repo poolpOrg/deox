@@ -16,6 +16,14 @@ context.with_deadline clock
 context.with_timeout clock
 crypto/bcrypt.hash random
 crypto/bcrypt.hash_truncated random
+crypto/ecdh.PrivateKey.pem random
+crypto/ecdh.generate random
+crypto/ecdsa.PrivateKey.encrypted_der random
+crypto/ecdsa.PrivateKey.encrypted_pem random
+crypto/ecdsa.PrivateKey.pem random
+crypto/ecdsa.PrivateKey.sign random
+crypto/ecdsa.PrivateKey.sign_raw random
+crypto/ecdsa.generate random
 crypto/ed25519.generate random
 crypto/ed448.generate random
 crypto/hpke.generate random
@@ -35,6 +43,13 @@ crypto/mlkem.generate512 random
 crypto/mlkem.generate768 random
 crypto/password.hash random
 crypto/password.hash_with random
+crypto/pkey.Key.oaep_encrypt random
+crypto/pkey.Key.private_encrypted_der random
+crypto/pkey.Key.private_pem random
+crypto/pkey.Key.sign random
+crypto/pkey.generate_ec random
+crypto/pkey.generate_on random
+crypto/pkey.generate_rsa random
 crypto/rand.Reader.read random
 crypto/rand.below random
 crypto/rand.bytes random
@@ -42,19 +57,40 @@ crypto/rand.fill random
 crypto/rand.hex random
 crypto/rand.uint32 random
 crypto/rand.uint64 random
+crypto/rsa.PrivateKey.encrypted_der random
+crypto/rsa.PrivateKey.encrypted_pem random
+crypto/rsa.PrivateKey.pem random
+crypto/rsa.PrivateKey.sign_pkcs1 random
+crypto/rsa.PrivateKey.sign_pss random
+crypto/rsa.PrivateKey.sign_pss_with random
+crypto/rsa.PublicKey.encrypt_oaep random
+crypto/rsa.PublicKey.encrypt_oaep_with random
+crypto/rsa.generate random
 crypto/slhdsa.PrivateKey.sign random
 crypto/slhdsa.generate random
-crypto/tls.client fs
+crypto/tls.Conn.handshake random
+crypto/tls.Conn.key_update random
+crypto/tls.Conn.read random
+crypto/tls.Conn.recv random
+crypto/tls.Conn.send random
+crypto/tls.Conn.write random
+crypto/tls.Context.accepted clock
+crypto/tls.Context.client clock random
+crypto/tls.Context.server clock random
+crypto/tls.Listener.accept clock
+crypto/tls.client fs clock random
 crypto/tls.client_context fs
-crypto/tls.dial fs net
-crypto/tls.dial_ctx fs net
-crypto/tls.dial_until fs net
+crypto/tls.dial fs net clock random
+crypto/tls.dial_ctx fs net clock random
+crypto/tls.dial_until fs net clock random
 crypto/tls.listen fs net
-crypto/tls.server fs
+crypto/tls.server fs clock random
 crypto/tls.server_context fs
 crypto/x25519.generate random
 crypto/x448.generate random
+crypto/x509.Certificate.verify clock
 crypto/x509.ca_template clock
+crypto/x509.request random
 crypto/x509.self_signed random
 crypto/x509.server_template clock
 crypto/x509.sign random
@@ -120,41 +156,46 @@ net/http2.Server.serve_streams clock
 net/http2.Server.serve_streams_ctx clock
 net/http2.serve clock
 net/http2.serve_streams clock
-net/http3.dial net random
-net/https.Client.get net random
-net/https.Client.get_ctx net random
-net/https.Client.head net random
-net/https.Client.open net random
-net/https.Client.open_ctx net random
-net/https.Client.open_until net random
-net/https.Client.post net random
-net/https.Client.post_ctx net random
-net/https.Client.send net random
-net/https.Client.send_ctx net random
-net/https.Client.send_until net random
-net/https.Server.serve clock
-net/https.Server.serve_all clock
-net/https.Server.serve_ctx clock
+net/http3.dial net clock random
+net/https.Body.finished random
+net/https.Body.next random
+net/https.Body.read random
+net/https.Body.trailers random
+net/https.Client.get net clock random
+net/https.Client.get_ctx net clock random
+net/https.Client.head net clock random
+net/https.Client.open net clock random
+net/https.Client.open_ctx net clock random
+net/https.Client.open_until net clock random
+net/https.Client.post net clock random
+net/https.Client.post_ctx net clock random
+net/https.Client.send net clock random
+net/https.Client.send_ctx net clock random
+net/https.Client.send_until net clock random
+net/https.Incoming.text random
+net/https.Server.serve clock random
+net/https.Server.serve_all clock random
+net/https.Server.serve_ctx clock random
 net/https.client fs
 net/https.client_with fs
-net/https.get fs net random
-net/https.get_ctx fs net random
+net/https.get fs net clock random
+net/https.get_ctx fs net clock random
 net/https.listen fs net
-net/https.listen_and_serve fs net clock
+net/https.listen_and_serve fs net clock random
 net/https.listen_and_serve_all fs net clock random
-net/https.listen_and_serve_fn fs net clock
-net/https.listen_quic fs net random
-net/https.post fs net random
-net/https.serve clock
-net/https.serve_all clock
-net/https.serve_ctx clock
-net/https.serve_fn clock
+net/https.listen_and_serve_fn fs net clock random
+net/https.listen_quic fs net clock random
+net/https.post fs net clock random
+net/https.serve clock random
+net/https.serve_all clock random
+net/https.serve_ctx clock random
+net/https.serve_fn clock random
 net/quic.Conn.migrate net
-net/quic.Handshake.feed random
+net/quic.Handshake.feed clock random
 net/quic.client_handshake random
-net/quic.dial net random
-net/quic.dial_until net random
-net/quic.listen net random
+net/quic.dial net clock random
+net/quic.dial_until net clock random
+net/quic.listen net clock random
 net/quic.load_server_config fs
 net/websocket.Conn.close random
 net/websocket.Conn.ping random

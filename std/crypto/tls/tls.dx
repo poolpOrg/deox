@@ -26,6 +26,7 @@ import "ffi"
 import "io"
 import "net"
 import "strings"
+import "time"
 
 link "ssl"
 link "crypto"
@@ -92,6 +93,7 @@ extern "c" fn SSL_ctrl(ssl: *mut SSL, cmd: ffi.c_int, larg: ffi.c_long, parg: *f
 extern "c" fn SSL_set1_host(ssl: *mut SSL, name: *ffi.c_char) -> ffi.c_int
 extern "c" fn SSL_set_hostflags(ssl: *mut SSL, flags: ffi.c_uint)
 extern "c" fn SSL_get0_param(ssl: *mut SSL) -> *mut X509_VERIFY_PARAM
+extern "c" fn X509_VERIFY_PARAM_set_time(param: *mut X509_VERIFY_PARAM, at: ffi.c_time_t)
 extern "c" fn X509_VERIFY_PARAM_set1_ip_asc(param: *mut X509_VERIFY_PARAM, ip: *ffi.c_char) -> ffi.c_int
 extern "c" fn SSL_do_handshake(ssl: *mut SSL) -> ffi.c_int
 extern "c" fn SSL_read(ssl: *mut SSL, buf: *ffi.c_void, n: ffi.c_int) -> ffi.c_int
@@ -685,6 +687,12 @@ fn attach(ctx: Context, conn: net.Conn, given_name: string) -> Conn! {
     let server_name = bare_name(given_name)
     let ssl = new_ssl(ctx.inner.ctx)?
     let buf = scratch() or return Err(Config(detail: "out of memory"))
+    // The time the peer's certificate is checked at, read here: left
+    // unset, OpenSSL would read the clock inside C, where the capability
+    // audit does not see it.
+    if ctx.inner.verify {
+        unsafe { X509_VERIFY_PARAM_set_time(SSL_get0_param(ssl.raw), time.unix() as ffi.c_time_t) }
+    }
     if ctx.inner.server {
         unsafe { SSL_set_accept_state(ssl.raw) }
     } else {

@@ -64,19 +64,26 @@ var stdRoots = map[string]map[Cap]string{
 		0: `common_prefix equal from_string index_of to_string`,
 	},
 	"crypto/pkey": {
+		// OpenSSL draws its own randomness inside these: a key, an
+		// ECDSA signature's nonce or RSA's blinding, OAEP's padding.
+		// i2d_PKCS8PrivateKey_bio draws an encrypted key's salt and IV
+		// only when it is given a cipher, which private_encrypted_der
+		// alone does: it is charged here, and the C function is not.
+		CapRandom: `EVP_DigestSign EVP_PKEY_encrypt EVP_PKEY_keygen
+			Key.private_encrypted_der`,
 		0: `BIO_free BIO_new BIO_new_mem_buf BIO_read BIO_s_mem CRYPTO_free
 			CRYPTO_malloc ERR_clear_error ERR_error_string_n ERR_get_error
-			EVP_DigestSign EVP_DigestSignInit EVP_DigestVerify
+			EVP_DigestSignInit EVP_DigestVerify
 			EVP_DigestVerifyInit EVP_MD_CTX_free EVP_MD_CTX_new
 			EVP_PKEY_CTX_ctrl EVP_PKEY_CTX_free EVP_PKEY_CTX_new
 			EVP_PKEY_CTX_new_id EVP_PKEY_CTX_set0_rsa_oaep_label
 			EVP_PKEY_check EVP_PKEY_decrypt EVP_PKEY_decrypt_init
 			EVP_PKEY_derive EVP_PKEY_derive_init EVP_PKEY_derive_set_peer
-			EVP_PKEY_encrypt EVP_PKEY_encrypt_init EVP_PKEY_free
-			EVP_PKEY_get1_encoded_public_key EVP_PKEY_keygen
+			EVP_PKEY_encrypt_init EVP_PKEY_free
+			EVP_PKEY_get1_encoded_public_key
 			EVP_PKEY_keygen_init EVP_PKEY_up_ref EVP_aes_256_cbc
 			EVP_get_digestbyname d2i_AutoPrivateKey d2i_PKCS8PrivateKey_bio
-			d2i_PUBKEY free i2d_PKCS8PrivateKey_bio i2d_PUBKEY malloc memcpy`,
+			d2i_PUBKEY free i2d_PUBKEY malloc memcpy i2d_PKCS8PrivateKey_bio`,
 	},
 	"crypto/rand": {
 		CapRandom: `bytes`,
@@ -85,6 +92,11 @@ var stdRoots = map[string]map[Cap]string{
 		0: `barrier mask_of wipe wipe_bytes wipe_list wipe_string`,
 	},
 	"crypto/tls": {
+		// The handshake draws OpenSSL's randomness, the hellos' randoms
+		// and the key shares, and a read or a write may run it: a
+		// server's accepted connection shakes hands at its first. A key
+		// update derives its keys and draws none.
+		CapRandom: `SSL_do_handshake SSL_read SSL_write`,
 		CapFS: `SSL_CTX_load_verify_locations SSL_CTX_use_certificate_chain_file
 			SSL_CTX_use_PrivateKey_file`,
 		0: `ASN1_STRING_get0_data ASN1_STRING_length ASN1_TIME_to_tm
@@ -97,19 +109,21 @@ var stdRoots = map[string]map[Cap]string{
 			SSL_CTX_set_alpn_protos SSL_CTX_set_alpn_select_cb
 			SSL_CTX_set_default_verify_paths SSL_CTX_set_options
 			SSL_CTX_set_session_id_context SSL_CTX_set_verify SSL_ctrl
-			SSL_do_handshake SSL_free SSL_get0_alpn_selected SSL_get0_param
+			SSL_free SSL_get0_alpn_selected SSL_get0_param
 			SSL_get1_peer_certificate SSL_get_current_cipher SSL_get_error
-			SSL_get_verify_result SSL_get_version SSL_group_to_name SSL_key_update SSL_new
-			SSL_read SSL_select_next_proto SSL_set1_host
+			SSL_get_verify_result SSL_get_version SSL_group_to_name SSL_new
+			SSL_select_next_proto SSL_set1_host
 			SSL_set_accept_state SSL_set_bio SSL_set_connect_state
-			SSL_set_hostflags SSL_shutdown SSL_write TLS_client_method
+			SSL_set_hostflags SSL_shutdown TLS_client_method
 			TLS_server_method X509_NAME_print_ex X509_STORE_add_cert
 			X509_VERIFY_PARAM_set1_ip_asc X509_free X509_get0_notAfter
 			X509_get0_notBefore X509_get_ext_d2i X509_get_issuer_name
 			X509_get_subject_name X509_verify_cert_error_string d2i_X509
-			free malloc strlen`,
+			free malloc strlen X509_VERIFY_PARAM_set_time SSL_key_update`,
 	},
 	"crypto/x509": {
+		// OpenSSL draws an ECDSA or RSA-PSS signature's nonce itself.
+		CapRandom: `X509_REQ_sign X509_sign`,
 		0: `ASN1_OCTET_STRING_free ASN1_OCTET_STRING_new
 			ASN1_OCTET_STRING_set ASN1_STRING_get0_data ASN1_STRING_length
 			ASN1_STRING_set ASN1_STRING_to_UTF8 ASN1_STRING_type
@@ -126,7 +140,7 @@ var stdRoots = map[string]map[Cap]string{
 			X509_NAME_new X509_NAME_print_ex X509_REQ_add_extensions
 			X509_REQ_free X509_REQ_get_extensions X509_REQ_get_pubkey
 			X509_REQ_get_subject_name X509_REQ_new X509_REQ_set_pubkey
-			X509_REQ_set_subject_name X509_REQ_set_version X509_REQ_sign
+			X509_REQ_set_subject_name X509_REQ_set_version
 			X509_REQ_verify X509_STORE_CTX_free X509_STORE_CTX_get0_param
 			X509_STORE_CTX_get_error X509_STORE_CTX_init X509_STORE_CTX_new
 			X509_STORE_add_cert X509_STORE_free X509_STORE_new
@@ -142,7 +156,7 @@ var stdRoots = map[string]map[Cap]string{
 			X509_get_serialNumber X509_get_signature_nid
 			X509_get_subject_name X509_get_version X509_getm_notAfter
 			X509_getm_notBefore X509_new X509_set_issuer_name
-			X509_set_pubkey X509_set_subject_name X509_set_version X509_sign
+			X509_set_pubkey X509_set_subject_name X509_set_version
 			X509_verify_cert X509_verify_cert_error_string d2i_X509
 			d2i_X509_REQ free i2d_X509 i2d_X509_PUBKEY i2d_X509_REQ malloc`,
 	},

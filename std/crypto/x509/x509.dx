@@ -1009,7 +1009,25 @@ fn verdict(code: int) -> Error {
 /// allowed to issue, the usage allowed, and the name matched. Ok when
 /// all of it holds; otherwise the error says which part did not.
 /// Revocation is not checked.
+///
+/// The time is options.at, or the clock's when it is 0, so verify uses
+/// the clock capability whatever options.at holds: verify_at, which
+/// never reads the clock, is for a program that gives the time itself.
 pub fn (c: Certificate) verify(options: VerifyOptions) -> ()! {
+    let at = if options.at != 0 { options.at } else { time.unix() }
+    return c.verify_in(options, at)
+}
+
+/// Verifies the certificate as verify does, at options.at, which must
+/// be set: it never reads the clock, and uses no capability. Revocation
+/// is not checked.
+pub fn (c: Certificate) verify_at(options: VerifyOptions) -> ()! {
+    if options.at == 0 { return Err(Input(what: "verify_at with no time: set options.at, or call verify for now")) }
+    return c.verify_in(options, options.at)
+}
+
+// The verification of verify and verify_at, at the Unix second at.
+fn (c: Certificate) verify_in(options: VerifyOptions, at: int) -> ()! {
     if has_zero(options.name) { return Err(Input(what: "a name with a zero byte")) }
     let leaf = load(c.raw)?
     unsafe {
@@ -1038,7 +1056,10 @@ pub fn (c: Certificate) verify(options: VerifyOptions) -> ()! {
         }
         let param = X509_STORE_CTX_get0_param(ctx.raw)
         discard X509_VERIFY_PARAM_set_flags(param, x509_v_flag_partial_chain as ffi.c_ulong)
-        if options.at != 0 { X509_VERIFY_PARAM_set_time(param, options.at as ffi.c_time_t) }
+        // The time is always given: left unset, OpenSSL would read the
+        // clock inside C, where the capability audit does not see it;
+        // verify reads it with time.unix, and is charged clock.
+        X509_VERIFY_PARAM_set_time(param, at as ffi.c_time_t)
         let purpose = match options.usage {
             ServerAuth => x509_purpose_ssl_server
             ClientAuth => x509_purpose_ssl_client
