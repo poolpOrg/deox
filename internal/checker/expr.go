@@ -730,6 +730,11 @@ func (c *Checker) keepBoxed(op *operand, want types.Type, what string) bool {
 	}
 	if !types.IsTrivial(op.typ) {
 		c.errorf(op.pos, "cannot use a borrowed %s as %s: a %s kept there owns its value, and this one is only borrowed; call .copy() on it, or pass it where a function borrows a %s, which lends it for the call", op.typ, what, want, want)
+		if !op.field {
+			// A parameter boxed into an interface value that is kept is
+			// kept (SPEC §2.9).
+			c.keeps(op.v)
+		}
 		c.needsCopy(op.typ)
 		return true
 	}

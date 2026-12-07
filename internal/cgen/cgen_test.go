@@ -240,6 +240,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "6 texttext 3 p text p\n6\n1 one 2 4\ntexts texts\n7\nclose 4 four\nclose 3 three\nclose 2 two!\nclose 1 one\n",
 		},
 		{
+			// An interface value and a handle that are stored, returned
+			// or captured are kept, by their bodies.
+			file:    "inferhandle.dx",
+			wantOut: "12\n16\n90\n63\nclose 5\nclose 2\nclose 3\nclose 4\nclose 1\n",
+		},
+		{
 			// Methods' modes, read from their bodies and from the
 			// interfaces their types claim.
 			file:    "infermethod.dx",
@@ -2117,6 +2123,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/inferfn.dx", must: true},
 		{file: "../checker/testdata/ok/infercopy.dx", must: true},
 		{file: "../checker/testdata/ok/recheck.dx", must: true},
+		{file: "../checker/testdata/ok/inferhandle.dx", must: true},
 		{file: "../checker/testdata/ok/tupletwice.dx", must: true},
 		{file: "../checker/testdata/ok/undonevalue.dx", must: true},
 		{file: "../checker/testdata/ok/adapterpanic.dx", args: []string{"value"}, must: true},
