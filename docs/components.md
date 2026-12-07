@@ -747,6 +747,12 @@ Each step is one pull request with its tests.
     after #1177, most of it the applier's script. examples/todo's
     module is 76 bytes larger, 141,107.
 
+    Quiet runs of main as built, three of seven repetitions, each
+    started at a one-minute load under 15 (14.7, 9.8, 6.5), put
+    every operation at 0.8 to 1.2 times Preact's time: the loop as
+    built keeps what the first version measured (bench/RESULTS.md,
+    "std/ui against Preact, main as built").
+
 ## Decided
 
 The user's answers to the questions this page first left open:
