@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"sync"
 )
 
 //go:embed std
@@ -22,7 +23,30 @@ var std embed.FS
 // unpacking the embedded copy into cacheDir on first use. The directory
 // is named by a hash of the contents, so a new toolchain never reads an
 // old library and two toolchains can share a cache.
+//
+// It may be called by several goroutines and by several processes at
+// once: within a process the first call for a cache directory does the
+// work and the others wait for its answer, and each process unpacks
+// into a directory of its own before the rename.
 func StdRoot(cacheDir string) (string, error) {
+	rootsMu.Lock()
+	defer rootsMu.Unlock()
+	if root, ok := roots[cacheDir]; ok {
+		return root, nil
+	}
+	root, err := unpackStd(cacheDir)
+	if err == nil {
+		roots[cacheDir] = root
+	}
+	return root, err
+}
+
+var (
+	rootsMu sync.Mutex
+	roots   = map[string]string{}
+)
+
+func unpackStd(cacheDir string) (string, error) {
 	var paths []string
 	fs.WalkDir(std, "std", func(p string, d fs.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {
@@ -44,7 +68,13 @@ func StdRoot(cacheDir string) (string, error) {
 	}
 	// Unpack beside the final name and rename into place, so a concurrent
 	// build never sees a half-written tree.
-	tmp := fmt.Sprintf("%s.%d", root, os.Getpid())
+	if err := os.MkdirAll(filepath.Dir(root), 0o755); err != nil {
+		return "", err
+	}
+	tmp, err := os.MkdirTemp(filepath.Dir(root), key+".*")
+	if err != nil {
+		return "", err
+	}
 	for _, p := range paths {
 		rel, _ := filepath.Rel("std", filepath.FromSlash(p))
 		dst := filepath.Join(tmp, rel)
@@ -56,7 +86,10 @@ func StdRoot(cacheDir string) (string, error) {
 			return "", err
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(root), 0o755); err != nil {
+	// MkdirTemp's directory is the user's alone; the library is as
+	// readable as any directory of the cache.
+	if err := os.Chmod(tmp, 0o755); err != nil {
+		os.RemoveAll(tmp)
 		return "", err
 	}
 	if err := os.Rename(tmp, root); err != nil {
@@ -64,6 +97,7 @@ func StdRoot(cacheDir string) (string, error) {
 			os.RemoveAll(tmp) // another process won the race
 			return root, nil
 		}
+		os.RemoveAll(tmp)
 		return "", err
 	}
 	return root, nil
