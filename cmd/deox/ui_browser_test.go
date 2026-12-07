@@ -114,6 +114,30 @@ func TestUISVGBrowser(t *testing.T) {
 	}
 }
 
+// TestUIRouteBrowser runs testdata/uiroute in a headless Chromium
+// (#1102): a component whose state follows the page's address. It goes
+// to an address with ui.push_url and refines one with ui.replace_url,
+// and ui.on_address tells it of every change, its own and the
+// reader's. The page's task clicks, goes back and forward through the
+// history, and after each move compares the address the page has with
+// the one the component shows; its verdict is the last message. At the
+// end it has gone back to where it started, having heard seven moves.
+func TestUIRouteBrowser(t *testing.T) {
+	app := uiPage(t, "uiroute")
+	const want = `<main id="app">` +
+		`<button id="items">items</button>` +
+		`<button id="item">item 3</button>` +
+		`<button id="refine">files</button>` +
+		`<p id="at">/</p>` +
+		`<p id="moves">7</p>` +
+		`<input id="verdict">` +
+		`<p id="report">ok</p>` +
+		`</main>`
+	if app != want {
+		t.Errorf("the page's component:\n%s\nwant:\n%s", app, want)
+	}
+}
+
 // TestUINestedBrowser runs testdata/uinested (docs/components.md, step
 // 5): a board of teams of counters, three components each inside the
 // other, a child's view mapped into its parent's messages with ui.map.

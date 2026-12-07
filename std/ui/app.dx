@@ -45,14 +45,21 @@ enum Op[M] {
     // What f returns is sent each time the window has the event.
     Window(event: string, f: fn() -> M)
     Batch(cmds: List[Cmd[M]])
+    // What f returns for the page's address is sent each time the
+    // address changes.
+    Address(f: fn(string) -> M)
+    // The page's address becomes url, in place of the one before
+    // (replace) or after it.
+    Navigate(url: string, replace: bool)
     // The loop ends, once what has changed is shown.
     Stop
 }
 
 /// What an update asks the runtime to do besides changing the state:
 /// nothing, something that waits and sends a message when it is done,
-/// several of these, the window's events to hear, or to stop. It is made
-/// by none, task, after, on_window, batch and stop.
+/// several of these, the window's events or the page's address to
+/// hear, an address to go to, or to stop. It is made by none, task,
+/// after, on_window, on_address, push_url, replace_url, batch and stop.
 pub struct Cmd[M] {
     op: Op[M]
 }
@@ -83,6 +90,28 @@ pub struct Cmd[M] {
 @noblock pub fn on_window[M](event: string, f: own fn() -> M) -> Cmd[M] {
     return Cmd[M]{ op: Op.Window(event: event, f: f) }
 }
+
+/// From now on, sends what f returns for the page's address each time
+/// the address changes: when the reader goes back or forward, and when
+/// the component itself goes somewhere with push_url or replace_url.
+/// The address is the path, the query and the fragment,
+/// "/todos?done=1#top" (dom.path). It is the one place where an
+/// address becomes state, so that a link followed and the back button
+/// lead to the same view:
+///
+///     ui.start(mount, page, ui.on_address(fn(a) => Went(to: a)))
+@noblock pub fn on_address[M](f: own fn(string) -> M) -> Cmd[M] => Cmd[M]{ op: Op.Address(f: f) }
+
+/// Makes url the page's address, with no page loaded, and tells the
+/// component: what on_address hears is sent. The address before stays
+/// in the history, and the back button returns to it. url is a path,
+/// or relative to the address.
+@noblock pub fn push_url[M](url: string) -> Cmd[M] => Cmd[M]{ op: Op.Navigate(url: url, replace: false) }
+
+/// push_url, in place of the address before, which the back button
+/// then passes over: for an address that only refines the one before,
+/// a filter typed, a tab chosen.
+@noblock pub fn replace_url[M](url: string) -> Cmd[M] => Cmd[M]{ op: Op.Navigate(url: url, replace: true) }
 
 /// Every command of cmds.
 @noblock pub fn batch[M](cmds: own List[Cmd[M]]) -> Cmd[M] => Cmd[M]{ op: Op.Batch(cmds: cmds) }
