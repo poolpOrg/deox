@@ -62,6 +62,7 @@ call() { # STATE FREE_MB FUNCTION ARGS...
 		DEOX_CACHE_CAP_MB=20 DEOX_CACHE_LOW_MB=10 DEOX_MIN_FREE_MB=1024 DEOX_WARN_FREE_MB=2048
 		export DEOX_UPDATE_SOURCED DEOX_BUILD_STATE DEOX_BUILD_USER DEOX_TEST_FREE_MB
 		export DEOX_CACHE_CAP_MB DEOX_CACHE_LOW_MB DEOX_MIN_FREE_MB DEOX_WARN_FREE_MB
+		# shellcheck source=deploy/update-playground.sh
 		. "$here/update-playground.sh"
 		"$@"
 	)
@@ -71,7 +72,9 @@ call() { # STATE FREE_MB FUNCTION ARGS...
 make_cache "$tmp/over" 30
 call "$tmp/over" 5000 trim_cache 20 >"$tmp/out" 2>&1 || fail "trim_cache failed: $(cat "$tmp/out")"
 n=$(entries "$tmp/over")
-[ "$n" -le 10 ] && [ "$n" -ge 9 ] || fail "30 entries of 1M over a cap of 20M: $n are left, want 9 or 10 (10M)"
+if ! { [ "$n" -le 10 ] && [ "$n" -ge 9 ]; }; then
+	fail "30 entries of 1M over a cap of 20M: $n are left, want 9 or 10 (10M)"
+fi
 [ -e "$tmp/over/cache/01/entry-29-d" ] || fail "the newest entry was deleted"
 [ ! -e "$tmp/over/cache/00/entry-0-d" ] || fail "the oldest entry was kept"
 [ -e "$tmp/over/cache/README" ] || fail "the cache's README was deleted"
@@ -107,8 +110,10 @@ grep -q '^<4>update-playground: the disk has 300M free, under the 1024M a build 
 
 # 6. `disk` says what holds the disk, and that a build would be refused.
 run "$tmp/full" 300 disk >"$tmp/out" 2>&1 || fail "update-playground disk failed"
-grep -q 'free on the disk' "$tmp/out" && grep -q 'the build cache' "$tmp/out" && grep -q 'the module cache.*: 2M (kept)' "$tmp/out" ||
+if ! { grep -q 'free on the disk' "$tmp/out" && grep -q 'the build cache' "$tmp/out" &&
+	grep -q 'the module cache.*: 2M (kept)' "$tmp/out"; }; then
 	fail "update-playground disk lacks a line: $(cat "$tmp/out")"
+fi
 grep -q 'a build would be refused' "$tmp/out" || fail "update-playground disk does not say a build would be refused at 300M"
 run "$tmp/room" 5000 disk >"$tmp/out" 2>&1
 ! grep -q 'refused' "$tmp/out" || fail "update-playground disk speaks of a refusal at 5000M"
@@ -164,8 +169,9 @@ grep -q 'go: the build failed' "$tmp/out" || fail "the fake build did not run: $
 n=$(entries "$tmp/build")
 [ "$n" -le 10 ] || fail "the cache was not cut back after the failed build: $n entries of 27"
 [ -e "$tmp/build/cache/03/built-14-d" ] || fail "the newest entry, the build's, was deleted"
-[ ! -e "$tmp/build/root/REVISION" ] && [ -z "$(ls "$tmp/build/root/bin")" ] ||
+if [ -e "$tmp/build/root/REVISION" ] || [ -n "$(ls "$tmp/build/root/bin")" ]; then
 	fail "a failed build installed something or recorded a revision"
+fi
 
 # 9. `disk` names the commit of deploy/ setup.sh installed from, or
 # says it was not recorded.
