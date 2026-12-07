@@ -187,6 +187,10 @@ fn any_count() -> Opts {
     reads("\xEF\xBB\xBFa,b\n", plain(), "[a|b]")
     reads("\xEF\xBB\xBF", plain(), "")
     reads("a,\xEF\xBB\xBF\n", plain(), "[a|\xEF\xBB\xBF]")
+    // One inside quotes is the field's, at the start of the input too.
+    reads("\"\xEF\xBB\xBFx\"\n", plain(), "[\xEF\xBB\xBFx]")
+    reads("\xEF\xBB\xBF\xEF\xBB\xBFx\n", plain(), "[\xEF\xBB\xBFx]")
+    reads("\xEF\xBB\xBF\"\xEF\xBB\xBFx\"\n", plain(), "[\xEF\xBB\xBFx]")
 }
 
 @test fn errors_name_line_and_column() {
@@ -279,6 +283,13 @@ fn writes(text: string, want: string) {
     writes("x09\x41\xb4\x1c|aktau", "x09\x41\xb4\x1c,aktau\n")
     writes(",x09\x41\xb4\x1c|aktau", "\",x09\x41\xb4\x1c\",aktau\n")
     writes("a|b,c|d e", "a,\"b,c\",d e\n")
+    // A field that begins with a byte order mark is quoted, since a
+    // reader skips one at the start of the input.
+    writes("\xEF\xBB\xBFx|y", "\"\xEF\xBB\xBFx\",y\n")
+    writes("a/\xEF\xBB\xBF", "a\n\"\xEF\xBB\xBF\"\n")
+    let tsv = spec("\xEF\xBB\xBFx|y")
+    assert(written(tsv, '\t', false) == "\"\xEF\xBB\xBFx\"\ty\n", written(tsv, '\t', false))
+    reads(written(tsv, '\t', false), with_delimiter('\t'), show(tsv))
     let mut recs = spec("a|b;c")
     assert(written(recs, ';', true) == "a;\"b;c\"\r\n", written(recs, ';', true))
     assert(written(recs, '\n', false) == "options", "a line feed as delimiter")
