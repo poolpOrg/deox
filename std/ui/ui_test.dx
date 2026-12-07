@@ -224,6 +224,7 @@ fn sent[M](n: Node[M], at: int, text: string, key: string) -> Option[M] {
             if k == key { return Some(m) }
             return None
         }
+        Some(Follow)    => return None
         None            => return None
     }
 }
@@ -305,4 +306,13 @@ fn sent[M](n: Node[M], at: int, text: string, key: string) -> Option[M] {
         assert(!in_svg("p", holds_svg(back, true)), f"a p in a {back}")
         assert(in_svg("svg", holds_svg(back, true)), f"an svg in a {back}")
     }
+}
+
+// A link is an a element with its address, marked for the page, and
+// written by html as a link any reader can follow; what the component
+// adds to it comes after, and its click sends no message.
+@test fn a_link_is_a_link_wherever_it_is_read() {
+    let n: Node[Msg] = link("/items/3?tab=notes", [class("row"), id("item")], [text("item 3")])
+    same(html(n), "<a href=\"/items/3?tab=notes\" data-ui-link class=\"row\" id=\"item\">item 3</a>")
+    assert(sent(n, 2, "", "") == None, "a link's click sends no message")
 }
