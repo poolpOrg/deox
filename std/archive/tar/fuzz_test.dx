@@ -1,0 +1,67 @@
+@build(os != "windows" && os != "wasi" && os != "none")
+
+// The reader and the extractor on any input. Reading every member,
+// within a cap, returns or refuses and never panics; extracting into
+// dest, beside a directory outside that must stay empty, writes
+// nothing anywhere but under dest.
+
+import "io"
+import "os"
+import "strings"
+
+@fuzz fn read_never_panics(data: string) {
+    let mut r = reader(io.string_reader(data))
+    let mut total = 0
+    loop {
+        let h = match r.next() {
+            Ok(got) => got or break
+            Err(_)  => break
+        }
+        discard h
+        let mut ok = true
+        while ok {
+            match r.read_some(65536) {
+                Ok(piece) => {
+                    if piece.len() == 0 { break }
+                    total += piece.len()
+                    if total > 1 << 20 { ok = false }
+                }
+                Err(_)    => ok = false
+            }
+        }
+        if !ok { break }
+    }
+    let root = os.mkdir_temp("", "tar-fuzz-*") or panic("a temporary directory")
+    onexit discard os.remove_all(root)
+    os.mkdir(root + "/outside") or panic("outside")
+    let dest = root + "/dest"
+    let mut o = options()
+    o.max_bytes = 1 << 20
+    o.max_entries = 1000
+    let mut x = reader(io.string_reader(data))
+    discard extract(&x, dest, o)
+    let mut all = [string][]
+    opened(root, &all)
+    for p in all {
+        assert(p == root + "/outside" || p == dest || strings.starts_with(p, dest + "/"), f"{p} was written outside {dest}")
+    }
+}
+
+// Every path under dir, as os.walk lists them, each directory made
+// readable and searchable by its owner first: an archive may make a
+// directory of mode 0, which neither a walk nor remove_all could then
+// read.
+fn opened(dir: string, out: mut List[string]) {
+    discard os.chmod(dir, 0o700)
+    let names = os.list_dir(dir) or return
+    for name in names {
+        let p = dir + "/" + name
+        out.push(p)
+        match os.lstat(p) {
+            Ok(info) => {
+                if info.is_dir { opened(p, &out) }
+            }
+            Err(_)   => { }
+        }
+    }
+}
