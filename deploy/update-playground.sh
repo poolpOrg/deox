@@ -126,6 +126,14 @@ room() {
 	return 1
 }
 
+# on_exit is the trap of a run's end: it cuts the cache back to its
+# cap and ends with the status the run ended with.
+on_exit() {
+	st=$?
+	trim_cache "$cache_cap_mb" || true
+	exit "$st"
+}
+
 main() {
 	case "${1:-}" in
 	disk)
@@ -147,7 +155,7 @@ main() {
 
 	# However the run ends, a failed build or a refused fetch included,
 	# the cache is left under its cap; the status is the run's.
-	trap 'st=$?; trim_cache "$cache_cap_mb" || true; exit $st' EXIT
+	trap on_exit EXIT
 
 	# The cache is cut back first, before anything can need the disk:
 	# to its cap, and further when the disk is under the margin a build
@@ -170,9 +178,9 @@ main() {
 	fi
 	new=$(build git -C "$src" rev-parse FETCH_HEAD)
 	old=$(cat "$root/REVISION" 2>/dev/null || true)
-	failed=$(cat "$root/FAILED" 2>/dev/null || true)
+	failed_rev=$(cat "$root/FAILED" 2>/dev/null || true)
 	if [ "${1:-}" != -f ]; then
-		if [ "$new" = "$old" ] || [ "$new" = "$failed" ]; then
+		if [ "$new" = "$old" ] || [ "$new" = "$failed_rev" ]; then
 			return 0
 		fi
 		# What the pages, the docs, the examples, the scripts and CI
