@@ -111,7 +111,7 @@ fn ids_client(addr: string, root: string, done: chan string) {
         }
     }
     match round_trip(c, 0) {
-        Ok(_)  => {}
+        Ok(_)  => { }
         Err(e) => {
             done <- e.message()
             return
@@ -216,15 +216,11 @@ fn ids_case(hold: time.Duration) {
 // client's, or drops it. Each datagram the server sends is checked as
 // it is sent, whatever the seed makes of the schedule.
 @test(seeds: 20)
-fn a_server_sends_no_id_its_listener_does_not_know() {
-    ids_case(0 * time.millisecond)
-}
+fn a_server_sends_no_id_its_listener_does_not_know() => ids_case(0 * time.millisecond)
 
 // The server's first datagram is held where it was sent, long enough
 // for the client to answer it: the answer, led by a padded Initial to
 // the server's new ID, goes to the connection that chose it, and no
 // second connection is made of it.
 @test(seeds: 20)
-fn an_answer_to_the_first_flight_makes_no_second_connection() {
-    ids_case(50 * time.millisecond)
-}
+fn an_answer_to_the_first_flight_makes_no_second_connection() => ids_case(50 * time.millisecond)
