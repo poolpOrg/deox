@@ -23,10 +23,11 @@ import (
 // a subprotocol, text and binary echoed, a read cancelled by a context
 // that loses nothing, a write from another task through a sender, a
 // close code the browser refuses, its own close and the server's, a
-// handshake that times out and a port that refuses, its second
+// handshake that times out, a port that refuses, its second
 // argument: a port no server listens on, which the test picks, since a
 // browser refuses some ports itself (port 1, among the Fetch standard's
-// "bad ports", never settles in WebKitGTK). It prints what it sees; a
+// "bad ports", never settles in WebKitGTK), and port 1 itself, whose
+// dial its timeout must end. It prints what it sees; a
 // page shows that in its #out.
 const wsProgram = `import "context"
 import "os"
@@ -101,6 +102,20 @@ fn main() -> Result[(), Error] {
         Ok(_)  => println("a closed port answered")
         Err(e) => println(f"refused {strings.ends_with(e.message(), "the page could not open it")}")
     }
+    // Port 1, which browsers refuse to dial: WebKitGTK fires nothing for
+    // it, so only the handshake's timeout ends the dial there, and it
+    // must, within the timeout; a browser that refuses at once ends it
+    // sooner, with the error that says so.
+    let mut bad = web.options()
+    bad.handshake_timeout = time.milliseconds(1500)
+    let t0 = time.now()
+    match web.dial("ws://127.0.0.1:1/", bad) {
+        Ok(_)  => println("a bad port answered")
+        Err(e) => {
+            let ended = web.is_timeout(e) || strings.ends_with(e.message(), "the page could not open it")
+            println(f"bad port ended {ended} {time.since(t0) < time.milliseconds(3000)}")
+        }
+    }
     return Ok
 }
 `
@@ -120,6 +135,7 @@ web: closed (4000: done)
 web: closed (1006)
 timeout true
 refused true
+bad port ended true true
 `
 
 // wsServer answers WebSocket handshakes (RFC 6455) by hand, the
