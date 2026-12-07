@@ -1,0 +1,71 @@
+// drop(x), the prelude's builtin, ends x where it is called (#608 step
+// 10): a resource is destroyed there and not at the end of its scope,
+// and a function whose body drops a parameter it only reads takes it
+// from its caller. A value's name is gone after it, and the memory it
+// shares with its copies stays while one of them does. A program's own
+// drop, a method called drop and a variable called drop are what they
+// were. Each Conn is closed once, where the lines say.
+
+struct Conn {
+    id: int
+}
+
+fn (c: own Conn) drop() => println(f"close {c.id}")
+
+struct Holder {
+    c: Conn
+    tag: string
+}
+
+// Consumes c: its caller's c ends here.
+fn close(c: Conn) {
+    println(f"closing {c.id}")
+    drop(c)
+}
+
+// Only reads: its caller keeps c.
+fn reads(c: Conn) -> int => c.id
+
+// Consumes on one path.
+fn maybe(c: Conn, end: bool) -> int {
+    if end {
+        drop(c)
+        return 0
+    }
+    return c.id
+}
+
+fn generic[T](x: T) -> int {
+    drop(x)
+    return 1
+}
+
+fn rate(total: int, drop: int) -> int => total - drop
+
+fn main() {
+    let a = Conn{ id: 1 }
+    println(reads(a))
+    close(a)
+    println("after close")
+    let h = Holder{ c: Conn{ id: 2 }, tag: "h" }
+    drop(h)
+    println("after holder")
+    let s = "text" + "!"
+    let t = s
+    drop(s)
+    println(t)
+    let n = 3
+    drop(n)
+    println(n + generic(Conn{ id: 3 }) + generic("v") + generic(7))
+    println(maybe(Conn{ id: 4 }, false))
+    println(maybe(Conn{ id: 5 }, true))
+    drop(Conn{ id: 6 })
+    let mut xs = [Conn{ id: 7 }, Conn{ id: 8 }]
+    drop(xs)
+    println("after list")
+    let direct = Conn{ id: 9 }
+    direct.drop()
+    println(rate(10, 4))
+    let last = Conn{ id: 10 }
+    println("end")
+}
