@@ -259,6 +259,25 @@ fn gain[F: fn(f32) -&gt; f32 + realtime](buf: mut []f32, curve: F) {
 <p>A type parameter bounded by a <code>fn</code> type is instantiated with that
 type, so the call is indirect (<code>p_f.fn(p_f.env, ...)</code> in the C); the
 bound, checked at the instantiation, is what the checker trusts.</p>
+<p>A drop the checker cannot see is counted as a drop of something
+unknown. Where a value ends behind an interface, in a closure's
+environment, or as a value of a type parameter, the code its drop runs
+is the concrete type's, and nothing at that place says which: it may
+park (a <code>task.Group</code> waits for its tasks), allocate, panic or take
+unbounded time. Such a drop breaks every checked effect, except those
+a type parameter's bound says its drop keeps (<code>T: noblock</code>, or a value
+bound, <code>trivial</code> or <code>copyable</code>, whose drop runs no code of its own),
+and the error names the value: "drops a Named, an interface value
+whose drop is not known here; borrow it or hand it on". The same holds
+for an aggregate that holds one, for the drop after a call that an
+interface or a <code>fn</code> type keeps and the function only lends, and for a
+type argument bound to a type parameter bounded by the effect. The way
+out is to borrow the value, to hand it on, or to bound the type
+parameter. An interface or a <code>fn</code> type cannot yet promise anything
+about its drop: a <code>@noblock</code> drop declared on an interface, checked
+where a value is boxed or a closure made, is an option for later. When this was built (2026-12-07) no
+function of std, the examples, the tools or the tests was newly
+refused by it.</p>
 <h2 id="tasks"><a href="#tasks">Tasks</a></h2>
 <p>Starting a task and <code>chan</code> allocate, and a send, a receive and a <code>select</code>
 without a <code>_</code> arm may park, so code that carries an effect talks to
