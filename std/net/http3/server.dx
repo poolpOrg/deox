@@ -53,7 +53,7 @@ fn (d: Plain[H]) streams() -> bool => false
 
 // The body whole under max_body, then the handler; a 413 past
 // max_body.
-fn (d: Plain[H]) answer(req: own http.Request, body: own Body, lim: Limits) -> Result[http.Response, u64] {
+fn (d: Plain[H]) answer(req: http.Request, body: Body, lim: Limits) -> Result[http.Response, u64] {
     let mut b = body
     let whole = match own read_whole(&b, lim.http.max_body) {
         Ok(w)    => w
@@ -92,13 +92,13 @@ struct Streamed[H: StreamHandler + shareable + copyable] : Dispatch {
 
 fn (d: Streamed[H]) streams() -> bool => true
 
-fn (d: Streamed[H]) answer(req: own http.Request, body: own Body, lim: Limits) -> Result[http.Response, u64] {
+fn (d: Streamed[H]) answer(req: http.Request, body: Body, lim: Limits) -> Result[http.Response, u64] {
     return Ok(d.h.open(req, body))
 }
 
 /// Serves the connections of a listener whose ALPN is alpn(), each
 /// request with h, until the listener fails.
-pub fn serve[H: http.Handler + shareable + copyable](l: own quic.Listener, h: own H) -> ()! {
+pub fn serve[H: http.Handler + shareable + copyable](l: quic.Listener, h: H) -> ()! {
     return server().serve(l, h)
 }
 
@@ -107,22 +107,22 @@ pub fn serve[H: http.Handler + shareable + copyable](l: own quic.Listener, h: ow
 /// accept fails, serve waits for the connections in progress to end
 /// before it returns, and cancelling the scope serve is called in
 /// cancels them.
-pub fn (cfg: Server) serve[H: http.Handler + shareable + copyable](l: own quic.Listener, h: own H) -> ()! {
+pub fn (cfg: Server) serve[H: http.Handler + shareable + copyable](l: quic.Listener, h: H) -> ()! {
     return cfg.serve_with(l, Plain[H]{ h: h })
 }
 
 /// Serves the connections of a listener as serve does, each request
 /// with h as soon as its head has arrived, its body read as it comes.
-pub fn serve_streams[H: StreamHandler + shareable + copyable](l: own quic.Listener, h: own H) -> ()! {
+pub fn serve_streams[H: StreamHandler + shareable + copyable](l: quic.Listener, h: H) -> ()! {
     return server().serve_streams(l, h)
 }
 
 /// serve_streams with this server's limits.
-pub fn (cfg: Server) serve_streams[H: StreamHandler + shareable + copyable](l: own quic.Listener, h: own H) -> ()! {
+pub fn (cfg: Server) serve_streams[H: StreamHandler + shareable + copyable](l: quic.Listener, h: H) -> ()! {
     return cfg.serve_with(l, Streamed[H]{ h: h })
 }
 
-fn (cfg: Server) serve_with[D: Dispatch + shareable + copyable](l: own quic.Listener, d: own D) -> ()! {
+fn (cfg: Server) serve_with[D: Dispatch + shareable + copyable](l: quic.Listener, d: D) -> ()! {
     let conns = task.group()
     loop {
         match l.accept() {
@@ -144,20 +144,25 @@ fn (cfg: Server) serve_with[D: Dispatch + shareable + copyable](l: own quic.List
 }
 
 /// Serves one connection, whose handshake agreed on h3, until it ends.
-pub fn serve_conn[H: http.Handler + shareable + copyable](c: own quic.Conn, h: H) {
+pub fn serve_conn[H: http.Handler + shareable + copyable](c: quic.Conn, h: H) {
     serve_conn_with(limits(), c, Plain[H]{ h: h })
 }
 
 /// serve_conn, each request with a StreamHandler.
-pub fn serve_stream_conn[H: StreamHandler + shareable + copyable](c: own quic.Conn, h: H) {
+pub fn serve_stream_conn[H: StreamHandler + shareable + copyable](c: quic.Conn, h: H) {
     serve_conn_with(limits(), c, Streamed[H]{ h: h })
 }
 
-fn serve_conn_with[D: Dispatch + shareable + copyable](lim: Limits, c: own quic.Conn, d: own D) {
+// It takes c: the connection is done with when this returns, and
+// serve_conn and serve_stream_conn, which pass it on, take it too.
+fn serve_conn_with[D: Dispatch + shareable + copyable](lim: Limits, c: quic.Conn, d: D) {
     let p = peer(lim)
     match start(c, lim, true, p.copy()) {
         Ok(_)  => { }
-        Err(_) => return
+        Err(_) => {
+            drop(c)
+            return
+        }
     }
     // The requests' tasks: cancelled and waited for once the
     // connection accepts no more streams.
@@ -174,7 +179,10 @@ fn serve_conn_with[D: Dispatch + shareable + copyable](lim: Limits, c: own quic.
                 let peer = p.copy()
                 reqs.start(fn() { request_task(&slot, mine, limits, conn, peer) })
             }
-            Err(_) => return
+            Err(_) => {
+                drop(c)
+                return
+            }
         }
     }
 }

@@ -50,12 +50,12 @@ fn (l: Live) handle(req: http.Request) -> http.Response {
     return resp
 }
 
-fn serve_live(l: own tls.Listener, h: Live) {
+fn serve_live(l: tls.Listener, h: Live) {
     discard serve(l, h)
 }
 
 // Runs serve_live on l as a task of g.
-fn start_live(g: task.Group, l: own tls.Listener, h: Live) {
+fn start_live(g: task.Group, l: tls.Listener, h: Live) {
     let mut listener = Some(l)
     g.start(fn() { if let Some(l) = listener.take() { serve_live(l, h) } })
 }

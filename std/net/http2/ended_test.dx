@@ -16,7 +16,7 @@ struct Waiter : StreamHandler {
     tasks: task.Group
 }
 
-fn (w: Waiter) open(req: http.Request, body: own Body) -> http.Response {
+fn (w: Waiter) open(req: http.Request, body: Body) -> http.Response {
     if req.path() == "/wait" {
         select {
             <-body.ended()                 => discard w.heard.add(1)
@@ -30,7 +30,7 @@ fn (w: Waiter) open(req: http.Request, body: own Body) -> http.Response {
     return http.response(200, "ok")
 }
 
-fn count_end(ended: chan (), heard: own sync.AtomicInt) {
+fn count_end(ended: chan (), heard: sync.AtomicInt) {
     select {
         <-ended                        => discard heard.add(1)
         <-time.after(30 * time.second) => {}

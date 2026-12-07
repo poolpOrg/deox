@@ -30,7 +30,7 @@ pub fn dial(addr: string, cfg: quic.ClientConfig) -> ClientConn! {
 }
 
 /// HTTP/3 over a connection whose handshake agreed on h3.
-pub fn connect(conn: own quic.Conn) -> ClientConn! {
+pub fn connect(conn: quic.Conn) -> ClientConn! {
     let lim = limits()
     let p = peer(lim)
     match start(conn, lim, false, p.copy()) {

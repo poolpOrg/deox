@@ -11,7 +11,7 @@ import "time"
 // A server and its handlers
 
 // Sends back what it reads until the connection ends.
-fn echo(conn: own Conn) {
+fn echo(conn: Conn) {
     let mut c = conn
     loop {
         let m = c.read() or break
@@ -44,7 +44,7 @@ fn serve_echo(opts: Options) -> (string, context.Context, task.Group)! {
     return Ok((addr, ctx, g))
 }
 
-fn serve_until(l: own net.Listener, h: Echo, ctx: own context.Context) {
+fn serve_until(l: net.Listener, h: Echo, ctx: context.Context) {
     discard http.serve_ctx(l, h, ctx)
 }
 
@@ -181,7 +181,7 @@ fn close_first(p: Pending, seen: chan string) {
     }
 }
 
-fn serve_until_seen(l: own net.Listener, seen: chan string) {
+fn serve_until_seen(l: net.Listener, seen: chan string) {
     discard http.serve(l, Closer{ seen: seen, tasks: task.group() })
 }
 
@@ -302,7 +302,7 @@ fn serve_until_seen(l: own net.Listener, seen: chan string) {
 }
 
 // Sends n numbered messages.
-fn send_numbers(tx: own Sender, who: int, n: int, wg: own sync.WaitGroup) {
+fn send_numbers(tx: Sender, who: int, n: int, wg: sync.WaitGroup) {
     for i in 0..n { discard tx.write_text(f"{who}:{i}:" + strings.repeat("p", 2000)) }
     wg.done()
 }
@@ -546,13 +546,13 @@ fn (p: Proto) handle(req: http.Request) -> http.Response {
     return upgrade(req, o, name_proto)
 }
 
-fn name_proto(conn: own Conn) {
+fn name_proto(conn: Conn) {
     let c = conn
     discard c.write_text("speaking " + c.subprotocol())
     discard c.close(normal, "")
 }
 
-fn serve_proto(l: own net.Listener) {
+fn serve_proto(l: net.Listener) {
     discard http.serve(l, Proto{})
 }
 

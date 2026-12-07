@@ -262,7 +262,7 @@ fn (c: Client) exchange(req: http.Request, stop: chan ()) -> http.Response! {
 
 // The exchanges of one call: the request, then each redirect, by
 // http's rules.
-fn (c: Client) follow(req: own http.Request, stop: chan ()) -> http.Response! {
+fn (c: Client) follow(req: http.Request, stop: chan ()) -> http.Response! {
     let mut current = req
     let mut hops = 0
     loop {
@@ -282,15 +282,15 @@ fn (c: Client) follow(req: own http.Request, stop: chan ()) -> http.Response! {
 /// timeout has passed. Inside a task scope it ends with Cancelled when
 /// the scope is cancelled, by its deadline or a sibling's error
 /// (task.done()).
-pub fn (c: Client) send(req: own http.Request) -> http.Response! => c.send_until(req, task.done())
+pub fn (c: Client) send(req: http.Request) -> http.Response! => c.send_until(req, task.done())
 
 /// send, given up once ctx is done.
-pub fn (c: Client) send_ctx(ctx: context.Context, req: own http.Request) -> http.Response! {
+pub fn (c: Client) send_ctx(ctx: context.Context, req: http.Request) -> http.Response! {
     return c.send_until(req, ctx.done())
 }
 
 /// send, given up once stop receives or closes.
-pub fn (c: Client) send_until(req: own http.Request, stop: own chan ()) -> http.Response! {
+pub fn (c: Client) send_until(req: http.Request, stop: chan ()) -> http.Response! {
     let limit = c.http.deadline(stop)
     let out = c.follow(req, limit.stop())
     let late = limit.finish()
@@ -456,7 +456,7 @@ pub struct Incoming {
 pub fn (r: Incoming) ok() -> bool => r.status >= 200 && r.status < 300
 
 /// The body, to read on its own: `io.buffered(resp.into_body())`.
-pub fn (r: own Incoming) into_body() -> Body {
+pub fn (r: Incoming) into_body() -> Body {
     let Incoming{ status: _, reason: _, headers: _, body, max_body: _ } = r
     return body
 }
@@ -464,7 +464,7 @@ pub fn (r: own Incoming) into_body() -> Body {
 /// What is left of the body, read whole under the client's
 /// Limits.max_body as send reads it: http's BodyTooLarge past it,
 /// before a byte is read when the Content-Length says so.
-pub fn (r: own Incoming) text() -> string! {
+pub fn (r: Incoming) text() -> string! {
     let max = r.max_body
     if let Some(declared) = r.headers.get("Content-Length") {
         if declared.len() > 19 || (declared.len() > 0 && parse_size(declared) > max) { return Err(Http(err: http.Error.BodyTooLarge(limit: max))) }
@@ -555,7 +555,7 @@ fn (c: Client) exchange_head(req: http.Request, stop: chan ()) -> (http.Response
 
 // follow up to the head of the last response. The body of a redirect
 // is not read: it goes with its connection, or its stream.
-fn (c: Client) follow_head(req: own http.Request, stop: chan ()) -> (http.Response, Body)! {
+fn (c: Client) follow_head(req: http.Request, stop: chan ()) -> (http.Response, Body)! {
     let mut current = req
     let mut hops = 0
     loop {
@@ -576,17 +576,17 @@ fn (c: Client) follow_head(req: own http.Request, stop: chan ()) -> (http.Respon
 /// dropped. Inside a task scope the call and a read of the body that
 /// waits end with Cancelled when the scope is cancelled, by its
 /// deadline or a sibling's error (task.done()).
-pub fn (c: Client) open(req: own http.Request) -> Incoming! => c.open_until(req, task.done())
+pub fn (c: Client) open(req: http.Request) -> Incoming! => c.open_until(req, task.done())
 
 /// open, given up with Cancelled once ctx is done: a read of the body
 /// that waits then ends with io.Error.Cancelled.
-pub fn (c: Client) open_ctx(ctx: context.Context, req: own http.Request) -> Incoming! {
+pub fn (c: Client) open_ctx(ctx: context.Context, req: http.Request) -> Incoming! {
     return c.open_until(req, ctx.done())
 }
 
 /// open, given up with Cancelled once stop receives or closes, during
 /// the head or the body.
-pub fn (c: Client) open_until(req: own http.Request, stop: own chan ()) -> Incoming! {
+pub fn (c: Client) open_until(req: http.Request, stop: chan ()) -> Incoming! {
     let limit = c.http.deadline(stop)
     let got = c.follow_head(req, limit.stop())
     match own got {
@@ -631,7 +631,7 @@ pub fn server() -> Server => Server{ http: http.server(), http2: http2.limits() 
 // handshake agreed on, and a goodbye. The session waits on the channel
 // of its Watch, which is the channel of the connection under it: a
 // deadline that passes ends the handshake or the request in progress.
-fn connection[H: http.Handler + shareable + copyable](conn: own tls.Conn, h: own H, cfg: Server, w: own http.Watch) {
+fn connection[H: http.Handler + shareable + copyable](conn: tls.Conn, h: H, cfg: Server, w: http.Watch) {
     let mut c = conn
     c.set_stop(w.stop())
     // The handshake first, within the time a request's head has: what
@@ -669,7 +669,7 @@ pub fn listen(addr: string, config: tls.Config) -> tls.Listener! {
 /// fires, every connection's next wait ends too. The connections are
 /// tasks of a group (std/task) serve owns: it returns once they have
 /// wound down, and cancelling the scope serve is called in cancels them.
-pub fn (s: Server) serve[H: http.Handler + shareable + copyable](l: own tls.Listener, h: own H) -> ()! {
+pub fn (s: Server) serve[H: http.Handler + shareable + copyable](l: tls.Listener, h: H) -> ()! {
     let keeper = s.http.keeper()
     let mut pause = 0 as time.Duration
     let conns = task.group()
@@ -705,7 +705,7 @@ pub fn (s: Server) serve[H: http.Handler + shareable + copyable](l: own tls.List
 
 /// serve until ctx is done: accept stops, the listener closes, and
 /// every connection's next wait ends. Returns Ok then.
-pub fn (s: Server) serve_ctx[H: http.Handler + shareable + copyable](l: own tls.Listener, h: own H, ctx: own context.Context) -> ()! {
+pub fn (s: Server) serve_ctx[H: http.Handler + shareable + copyable](l: tls.Listener, h: H, ctx: context.Context) -> ()! {
     let mut stopping = l
     stopping.set_stop(ctx.done())
     return match s.serve(stopping, h) {
@@ -716,29 +716,29 @@ pub fn (s: Server) serve_ctx[H: http.Handler + shareable + copyable](l: own tls.
 
 /// Accepts connections until accept fails, with the limits and
 /// timeouts of server().
-pub fn serve[H: http.Handler + shareable + copyable](l: own tls.Listener, h: own H) -> ()! {
+pub fn serve[H: http.Handler + shareable + copyable](l: tls.Listener, h: H) -> ()! {
     return server().serve(l, h)
 }
 
 /// Listens on "host:port" with the Config's certificate and serves.
-pub fn listen_and_serve[H: http.Handler + shareable + copyable](addr: string, config: tls.Config, h: own H) -> ()! {
+pub fn listen_and_serve[H: http.Handler + shareable + copyable](addr: string, config: tls.Config, h: H) -> ()! {
     let l = listen(addr, config)?
     return serve(l, h)
 }
 
 /// serve until ctx is done: accept stops, the listener closes, and
 /// every connection's next wait ends. Returns Ok then.
-pub fn serve_ctx[H: http.Handler + shareable + copyable](l: own tls.Listener, h: own H, ctx: own context.Context) -> ()! {
+pub fn serve_ctx[H: http.Handler + shareable + copyable](l: tls.Listener, h: H, ctx: context.Context) -> ()! {
     return server().serve_ctx(l, h, ctx)
 }
 
 /// serve with a function as the handler.
-pub fn serve_fn[F: fn(http.Request) -> http.Response + shareable + copyable](l: own tls.Listener, f: own F) -> ()! {
+pub fn serve_fn[F: fn(http.Request) -> http.Response + shareable + copyable](l: tls.Listener, f: F) -> ()! {
     return serve(l, http.fn_handler(f))
 }
 
 /// listen_and_serve with a function as the handler.
-pub fn listen_and_serve_fn[F: fn(http.Request) -> http.Response + shareable + copyable](addr: string, config: tls.Config, f: own F) -> ()! {
+pub fn listen_and_serve_fn[F: fn(http.Request) -> http.Response + shareable + copyable](addr: string, config: tls.Config, f: F) -> ()! {
     let l = listen(addr, config)?
     return serve_fn(l, f)
 }

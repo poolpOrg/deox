@@ -50,7 +50,7 @@ fn pki() -> string? {
     return Some(dir)
 }
 
-fn echo(conn: own websocket.Conn) {
+fn echo(conn: websocket.Conn) {
     let mut c = conn
     loop {
         let m = c.read() or break
@@ -66,11 +66,11 @@ fn packed() -> websocket.Options {
 
 fn handle(req: http.Request) -> http.Response => websocket.upgrade(req, packed(), echo)
 
-fn serve_tls(l: own tls.Listener, ctx: own context.Context) {
+fn serve_tls(l: tls.Listener, ctx: context.Context) {
     discard https.server().serve_ctx(l, http.fn_handler(handle), ctx)
 }
 
-fn serve_plain(l: own net.Listener, ctx: own context.Context) {
+fn serve_plain(l: net.Listener, ctx: context.Context) {
     discard http.serve_ctx(l, http.fn_handler(handle), ctx)
 }
 
@@ -81,7 +81,7 @@ fn text_of(m: websocket.Message) -> string {
     }
 }
 
-fn send_numbers(tx: own websocket.Sender, n: int, wg: own sync.WaitGroup) {
+fn send_numbers(tx: websocket.Sender, n: int, wg: sync.WaitGroup) {
     for i in 0..n { discard tx.write_text(f"{i}:" + strings.repeat("p", 3000)) }
     wg.done()
 }

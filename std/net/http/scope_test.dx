@@ -30,7 +30,7 @@ fn quiet(l: net.Listener) {
     }
 }
 
-fn quiet_one(conn: own net.Conn) {
+fn quiet_one(conn: net.Conn) {
     let mut r = io.buffered(conn)
     loop {
         let (line, found) = r.read_until('\n', 4096) or return
