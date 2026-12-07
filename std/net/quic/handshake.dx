@@ -485,7 +485,9 @@ pub struct ClientConfig {
     pub params: Params
     /// The tickets servers gave, which a handshake with the same name
     /// offers to resume with, once this configuration has verified the
-    /// server's chain again. client_config makes an empty store. A copy
+    /// server's chain again, and each once: a connection that offers a
+    /// ticket takes it out, and the server's next takes its place.
+    /// client_config makes an empty store. A copy
     /// of a configuration shares its store, and so resumes the other's
     /// sessions: to keep a copy apart, give it a store of its own,
     /// `cfg.tickets = quic.tickets()`.
@@ -535,8 +537,9 @@ pub struct ServerConfig {
     /// The keys its tickets are sealed with, of 32 bytes each: the
     /// first seals, and every one opens, so that a key moved from first
     /// place still takes the tickets it sealed until it is dropped.
-    /// Each ticket's nonce is 12 random bytes, which a key can take
-    /// safely for some 2^32 tickets: rotate long before, daily say.
+    /// Each ticket is sealed under a key of its own, from this key and a
+    /// random salt of 16 bytes; rotate the keys all the same, as any
+    /// key that seals what resumes a session.
     /// Empty, a listener makes a random key of its own, and its tickets
     /// end with it; a handshake made by server_handshake sends none.
     pub ticket_keys: List[string]
@@ -695,6 +698,9 @@ pub fn client_handshake(config: ClientConfig) -> Handshake! {
     if let Some(t) = config.tickets.for_name(name, h.now()) {
         if config.suites.contains(t.suite) {
             if let Some(chain) = trusted_chain(t.chain, config.roots, name, config.verify_at) {
+                // Offered once: the next connection waits for the
+                // server's next ticket (RFC 8446 Appendix C.4).
+                config.tickets.take(name, t.ticket)
                 h.offered = Some(t)
                 h.offered_chain = chain
             }

@@ -3,16 +3,23 @@
 // that it keeps nothing, and the tickets a client keeps.
 //
 // A ticket is the ID of the key that sealed it (the first 8 bytes of
-// the key's SHA-256), a nonce of 12 bytes, and under AES-256-GCM with
-// that ID as associated data: a version, the suite, the PSK, the Unix
-// second it was issued, the server name the client asked for and the
-// application protocol agreed. A server takes it back only from a
+// the key's SHA-256), a random salt of 16 bytes, and under AES-256-GCM
+// with the ID and the salt as associated data: a version, the suite,
+// the PSK, the Unix second it was issued, the server name the client
+// asked for and the application protocol agreed. Each ticket is sealed
+// under a key and a nonce of its own, made by HKDF from the ticket key
+// and its salt, so that a ticket key that lives long never repeats a
+// nonce under one AES key. A server takes a ticket back only from a
 // client that asks for the same name and agrees on the same protocol,
-// under a suite of the same hash, within a day of its issue.
+// under a suite of the same hash, within a day of its issue. A client
+// offers a ticket once: it leaves the store when offered, and the
+// server's next ticket takes its place, so that two connections never
+// carry the same one (RFC 8446 Appendix C.4).
 
 @build(os != "none" && os != "wasi")
 
 import "crypto/aesgcm"
+import "crypto/hkdf"
 import "crypto/rand"
 import "crypto/sha256"
 import "crypto/subtle"
@@ -26,10 +33,10 @@ let ticket_lifetime: int = 86400
 // The longest lifetime a client takes from a server (RFC 8446 §4.6.1).
 let max_ticket_lifetime: int = 604800
 
-// The bytes before a ticket's sealed state: the ID of its key, then the
-// nonce; and the tag after it.
+// The bytes before a ticket's sealed state: the ID of its key, then its
+// salt; and the tag after it.
 let ticket_key_id_len: int = 8
-let ticket_nonce_len: int = 12
+let ticket_salt_len: int = 16
 let ticket_tag_len: int = 16
 
 // The version of a ticket's state, which a server that cannot read it
@@ -75,14 +82,33 @@ fn decode_ticket_state(s: string) -> TicketState? {
 // names the key that opens it.
 fn ticket_key_id(key: string) -> string => sha256.sum(key)[..ticket_key_id_len]
 
+// The AES-256-GCM key and nonce of one ticket, from the ticket key and
+// the ticket's salt.
+fn ticket_aead(key: string, salt: string) -> (string, string) {
+    let prk = hkdf.extract(sha256.hash, salt, key)
+    let mut okm = hkdf.expand(sha256.hash, prk, "deox quic ticket", 32 + 12) or panic("quic: 44 bytes of HKDF")
+    let out = (okm[..32], okm[32..])
+    subtle.wipe_string(&okm)
+    return out
+}
+
+// A ticket of the bytes plain, sealed under key, which is of 32 bytes.
+fn seal_bytes(key: string, plain: string) -> string {
+    let id = ticket_key_id(key)
+    let salt = rand.bytes(ticket_salt_len)
+    let (k, nonce) = ticket_aead(key, salt)
+    let mut kk = k
+    let sealed = aesgcm.seal(kk, nonce, plain, id + salt) or panic("quic: a ticket's key of 32 bytes")
+    subtle.wipe_string(&kk)
+    return id + salt + sealed
+}
+
 // A ticket of st, sealed under key, which is of 32 bytes.
 fn seal_ticket(key: string, st: TicketState) -> string {
-    let id = ticket_key_id(key)
-    let nonce = rand.bytes(ticket_nonce_len)
     let mut plain = st.encode()
-    let sealed = aesgcm.seal(key, nonce, plain, id) or panic("quic: a ticket key of 32 bytes")
+    let t = seal_bytes(key, plain)
     subtle.wipe_string(&plain)
-    return id + nonce + sealed
+    return t
 }
 
 // The state of a ticket that one of keys sealed, if it opens and was
@@ -90,13 +116,17 @@ fn seal_ticket(key: string, st: TicketState) -> string {
 // other: a key rotated out, a ticket cut short or changed, or one too
 // old or from the future.
 fn open_ticket(keys: List[string], ticket: string, now: int) -> TicketState? {
-    if ticket.len() < ticket_key_id_len + ticket_nonce_len + ticket_tag_len { return None }
+    if ticket.len() < ticket_key_id_len + ticket_salt_len + ticket_tag_len { return None }
     let id = ticket[..ticket_key_id_len]
-    let nonce = ticket[ticket_key_id_len..ticket_key_id_len + ticket_nonce_len]
-    let sealed = ticket[ticket_key_id_len + ticket_nonce_len..]
+    let salt = ticket[ticket_key_id_len..ticket_key_id_len + ticket_salt_len]
+    let sealed = ticket[ticket_key_id_len + ticket_salt_len..]
     for k in keys {
         if ticket_key_id(k) == id {
-            let mut plain = match aesgcm.open(k, nonce, sealed, id) {
+            let (tk, nonce) = ticket_aead(k, salt)
+            let mut kk = tk
+            let opened = aesgcm.open(kk, nonce, sealed, id + salt)
+            subtle.wipe_string(&kk)
+            let mut plain = match opened {
                 Ok(p)  => p
                 Err(_) => return None
             }
@@ -141,6 +171,18 @@ fn (t: Tickets) for_name(name: string, now: int) -> Held? {
         let h = m.get(name) or return None
         if h.received > now || now - h.received >= h.lifetime { return None }
         return Some(h)
+    })
+}
+
+// Takes the ticket out of the store, if it is still the one kept for
+// name: offered once, it is not offered again.
+fn (t: Tickets) take(name: string, ticket: string) {
+    t.held.lock(fn(m) {
+        let same = match m.get(name) {
+            Some(h) => h.ticket == ticket
+            None    => false
+        }
+        if same { discard m.remove(name) }
     })
 }
 

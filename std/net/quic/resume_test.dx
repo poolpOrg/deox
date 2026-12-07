@@ -4,7 +4,6 @@
 // or in a clean alert.
 
 @build(os != "none" && os != "wasi")
-import "crypto/aesgcm"
 import "crypto/rand"
 import "crypto/x509"
 import "encoding/binary"
@@ -154,6 +153,23 @@ fn resumed(o: Outcome, what: string) {
     assert(c.resumption != "" && c.resumption.len() == 32, "the resumption secret")
 }
 
+@test fn a_ticket_is_offered_once() {
+    // Two connections of one configuration, made together: the first
+    // offers the ticket and takes it out, the second offers none.
+    let p = pki(p256_key(), "www.example.test", 30)
+    let store = tickets()
+    first(p, store, keys_of(key_a()))
+    let c1 = ticket_client(p, "www.example.test", h3(), store)
+    let c2 = ticket_client(p, "www.example.test", h3(), store)
+    assert(c1.offered != None && c2.offered == None && store.len() == 0, "the ticket offered by the first alone")
+    // Put back, as the server's next ticket would be, it is offered.
+    store.keep("www.example.test", c1.offered or panic("the ticket"))
+    let mut c4 = ticket_client(p, "www.example.test", h3(), store)
+    let mut s4 = ticket_server(p, h3(), keys_of(key_a()), issued_at + 1)
+    resumed(shake(&c4, &s4), "with the ticket put back")
+    assert(store.len() == 1, "the server's next ticket kept")
+}
+
 @test fn a_ticket_can_be_used_again() {
     // Tickets are not single-use: each resumption runs a fresh key
     // exchange (psk_dhe_ke). 0-RTT, step 13, will refuse a second use
@@ -221,15 +237,15 @@ fn again(p: Pki, store: Tickets, keys: List[string], now: int) -> Outcome {
     let held = store.for_name("www.example.test", time_now()) or panic("the ticket")
     let t = held.ticket
     // Cut short, at each part of it.
-    for n in [t.len() - 1, 8 + 12 + 16, 8 + 12 + 15, 8, 1] {
+    for n in [t.len() - 1, 8 + 16 + 16, 8 + 16 + 15, 8, 1] {
         let mut h = held
         h.ticket = t[..n]
         store.keep("www.example.test", h)
         full(again(p, store, keys_of(key_a()), issued_at + 1), f"a ticket cut to {n} bytes")
     }
-    // A bit changed in the key's ID, the nonce, the sealed state and
+    // A bit changed in the key's ID, the salt, the sealed state and
     // the tag.
-    for at in [0, 9, 25, t.len() - 1] {
+    for at in [0, 9, 30, t.len() - 1] {
         let mut b = t[..at]
         b.push_byte(t[at] ^ 0x10)
         b.push(t[at + 1..])
@@ -325,6 +341,7 @@ fn with_modes(c: mut Handshake, modes: string) -> string {
     let p = pki(p256_key(), "www.example.test", 30)
     let store = tickets()
     first(p, store, keys_of(key_a()))
+    let held = store.for_name("www.example.test", time_now()) or panic("the ticket")
     // psk_key_exchange_modes renamed to an extension of no meaning.
     let mut c = ticket_client(p, "www.example.test", h3(), store)
     let hello = hello_of(&c)
@@ -339,6 +356,8 @@ fn with_modes(c: mut Handshake, modes: string) -> string {
     }
     // An extension after pre_shared_key: the hello's extensions block
     // made longer by one empty extension at its end.
+    // The ticket, offered once by the first, put back for the second.
+    store.keep("www.example.test", held)
     let mut c2 = ticket_client(p, "www.example.test", h3(), store)
     let h2 = hello_of(&c2)
     let mut longer = ""
@@ -416,11 +435,15 @@ fn with_modes(c: mut Handshake, modes: string) -> string {
     }
     // A state that does not decode, sealed under the key.
     for junk in ["", "\x02", "\x01\x13", "\x01\x13\x01\x20"] {
-        let id = ticket_key_id(key_a())
-        let nonce = rand.bytes(12)
-        let sealed = aesgcm.seal(key_a(), nonce, junk, id) or panic("sealed")
-        assert(open_ticket(keys, id + nonce + sealed, issued_at) == None, f"a state of {junk.len()} bytes")
+        assert(open_ticket(keys, seal_bytes(key_a(), junk), issued_at) == None, f"a state of {junk.len()} bytes")
     }
+    // Each ticket under a key of its own: two of one state differ past
+    // the key's ID, and the bytes of one do not open under the other's
+    // salt.
+    let t1 = seal_ticket(key_a(), st)
+    let t2 = seal_ticket(key_a(), st)
+    assert(t1[..8] == t2[..8] && t1[8..24] != t2[8..24] && t1[24..] != t2[24..], "salts and sealed bytes of their own")
+    assert(open_ticket(keys, t1[..8] + t2[8..24] + t1[24..], issued_at) == None, "one ticket's bytes under another's salt")
 }
 
 @test fn a_second_dial_with_the_same_config_resumes() {
