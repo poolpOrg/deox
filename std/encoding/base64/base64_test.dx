@@ -8,3 +8,20 @@
     let bytes = all
     assert((decode(encode(bytes)) or "") == bytes, "every byte value survives")
 }
+
+// One text for each string of bytes: the bits of a padded group past
+// its last byte are zero, or the text is refused (RFC 4648 §3.5).
+@test fn padding_bits_are_zero() {
+    assert(decode("QQ==") == Some("A"), "QQ==")
+    assert(decode("QR==") == None, "QR== has a bit past its byte")
+    assert(decode("QUI=") == Some("AB"), "QUI=")
+    assert(decode("QUJ=") == None, "QUJ= has a bit past its bytes")
+    assert(decode("QUJD") == Some("ABC"), "QUJD has no padding")
+    for i in 0..256 as int {
+        let mut one = ""
+        one.push_byte(i as u8)
+        assert(decode(encode(one)) == Some(one), f"byte {i}")
+        let two = one + "z"
+        assert(decode(encode(two)) == Some(two), f"bytes {i} z")
+    }
+}
