@@ -279,6 +279,11 @@ headers it exposes are seen.</li>
 there is no page, and <code>std/net/http</code> is the client there; a
 freestanding target has no <code>std/web</code>.</li>
 </ul>
+<p><code>web.dial(url, web.options())</code> opens the browser's WebSocket, shaped as
+std/net/websocket's client: <code>read</code> parks its task alone, <code>write_text</code>,
+<code>write_binary</code> and <code>close</code> send, and a <code>Sender</code> writes from another
+task. docs/web-client.md says where it differs, each a browser's
+limit.</p>
 <h2 id="not-there-yet"><a href="#not-there-yet">Not there yet</a></h2>
 <ul>
 <li>A handler gets a field's text or a key, not the event: <code>on(name, m)</code>
@@ -288,10 +293,10 @@ coordinates or its modifiers.</li>
 messages wrapped by <code>ui.map</code>: it has no state of its own.</li>
 <li>A page cannot take over the HTML a server rendered (hydration): it
 renders again.</li>
-<li>No WebSocket in a page, and a response's body is read whole, not
-streamed.</li>
-<li><code>std/ui</code> makes rows in 2.4 to 3.2 times Preact's time
-(docs/components.md), and a page is sixteen times Preact's download.</li>
+<li>A response's body is read whole, not streamed.</li>
+<li>A page is sixteen times Preact's download, and changing a row or two
+takes 1.4 to 1.9 times its time; making rows takes 1.0 to 1.3 times
+(docs/components.md, step 9).</li>
 </ul>
 <p><a href="https://github.com/poolpOrg/deox/issues/1102">#1102</a> lists these and
 the rest; examples/todo is a whole page to read.</p>
