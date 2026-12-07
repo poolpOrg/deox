@@ -1,0 +1,26 @@
+// An HPKE context cannot be copied: two copies would seal two messages
+// under one key and one nonce. A helper that takes one by value keeps
+// it, so a second call has no context to pass; a helper that seals
+// through one takes it by mut, and the sequence moves for every caller.
+import "crypto/hpke"
+
+fn send_one(c: hpke.Context, msg: string) -> string {
+    let mut mine = c
+    return mine.seal("", msg) or panic("seal")
+}
+
+fn send(c: mut hpke.Context, msg: string) -> string => c.seal("", msg) or panic("seal")
+
+fn main() {
+    let suite = hpke.Suite{ kem: hpke.Kem.X25519, kdf: hpke.Kdf.Sha256, aead: hpke.Aead.ChaCha20Poly1305 }
+    let (_, pk) = hpke.generate(suite.kem) or panic("generate")
+    let (_, ctx) = hpke.sender(suite, pk, "", hpke.base()) or panic("sender")
+    let a = send_one(ctx, "attack at dawn")
+    let b = send_one(ctx, "retreat at noon")  // ERROR "ctx was moved into send_one at line 18"
+    let twin = ctx.copy()                     // ERROR "hpke.Context cannot be copied"
+    let (_, other) = hpke.sender(suite, pk, "", hpke.base()) or panic("sender")
+    let mut s = other
+    let c = send(&s, "one")
+    let d = send(&s, "two")
+    println(f"{a.len()} {b.len()} {c.len()} {d.len()} {s.sequence()}")
+}

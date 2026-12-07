@@ -720,6 +720,26 @@ Each step is one pull request with its tests.
     own queue until the program gives the page back.
     `TestUIBurstBrowser` clicks a thousand times in one turn and counts
     all of them; ten thousand were all counted too.
+
+    That list cost the page 3.4 KB gzipped (#1209), and the listeners
+    were the program's: every event entered WebAssembly only to be read
+    and queued. So the listeners are now ui_wasi.js's (#1102). One does
+    what must be done while the event is dispatched, exactly as the
+    program's did: a followed link's and a handled form's
+    `preventDefault`, the target's path from the mount, its value and
+    the key. It queues a record of the event with the loop's bell, and
+    rings it. The loop takes the records when it runs, merged with the
+    commands' messages, which still come on the program's channel, by
+    an order both take from one counter. So nothing is put aside, since
+    no queue of the program's can fill, and no event enters
+    WebAssembly before the loop takes it. The page is 111,149 bytes
+    gzipped, from 123,514 with the list and 120,128 before it, built
+    with clang 23.1.5. CI builds it with clang 20.1.2 and wasi-sdk 26's
+    sysroot, and its page is 113,269 (bench/RESULTS.md, "a page's
+    budget"). `TestUIOrderBrowser`
+    dispatches a click, a window event, a popstate and a click in one
+    turn, and holds them, and a command's message after them, to the
+    order they came. `TestWebPageBudget` holds the page's size.
     `TestUIBench`, three runs each of main and of the change in turn,
     seven repetitions, at a one-minute load of 4 to 11
     (bench/RESULTS.md, "rendering in the turn"):
@@ -746,6 +766,12 @@ Each step is one pull request with its tests.
     The page is 313 bytes larger gzipped, 120,128 against 119,815
     after #1177, most of it the applier's script. examples/todo's
     module is 76 bytes larger, 141,107.
+
+    Quiet runs of main as built, three of seven repetitions, each
+    started at a one-minute load under 15 (14.7, 9.8, 6.5), put
+    every operation at 0.8 to 1.2 times Preact's time: the loop as
+    built keeps what the first version measured (bench/RESULTS.md,
+    "std/ui against Preact, main as built").
 
 ## Decided
 

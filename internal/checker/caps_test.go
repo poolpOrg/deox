@@ -541,11 +541,20 @@ pub interface Maker {
     fn Self.make() -> Self
 }
 
-pub fn forget(v: own Named) -> int => 1
+pub fn forget(v: Named) -> int {
+    drop(v)
+    return 1
+}
 
-pub fn forget_fn(f: own fn() -> int) -> int => 7
+pub fn forget_fn(f: fn() -> int) -> int {
+    drop(f)
+    return 7
+}
 
-pub fn let_go[T](x: own T) -> int => 1
+pub fn let_go[T](x: T) -> int {
+    drop(x)
+    return 1
+}
 
 pub fn churn[T: Maker]() -> int {
     let x = T.make()

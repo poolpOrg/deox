@@ -69,7 +69,7 @@ fn lines[H: hash.Hash + copyable](h: H, name: string, data: string, key: string)
     return Ok(())
 }
 
-fn shake(x: own sha3.Shake, name: string, data: string) -> Result[(), Problem] {
+fn shake(x: sha3.Shake, name: string, data: string) -> Result[(), Problem] {
     let mut whole = x.copy()
     whole.update(data)
     let mut pieces = x

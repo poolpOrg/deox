@@ -858,7 +858,7 @@ let sides: int = 4  // The number of sides of a rectangle.
 struct Point { ... }  // A point of the plane.
     fn (p: Point) norm2() -> f64  // The square of the distance from the origin.
     fn (p: mut Point) scale(k: f64)
-    fn (p: own Point) into_tuple() -> (f64, f64)  // Consumes the point.
+    fn (p: Point) into_tuple() -> (f64, f64)  // The point's coordinates, as a tuple.
     fn (p: Point) is_origin() -> bool  // A method declared in another file than its type.
 `
 	if got != want {

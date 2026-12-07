@@ -434,3 +434,34 @@ fn vbfr_f32(n: int, twr: []f32, twi: []f32, w: mut []f32, g: Pass, r: int, l: in
         }
     }
 }
+
+// The separating pass of a real transform of n = 2h, for the bins k0 to
+// k1, k1 − k0 a multiple of the lanes, 0 < k0 and k1 ≤ h: from the
+// transform Z of h at 0 and im, X[k] = E[k] + w^k·O[k] with E[k] =
+// (Z[k] + conj(Z[h−k]))/2 and O[k] = −i·(Z[k] − conj(Z[h−k]))/2, written
+// at h + k and im + h + k. Z[h−k] for four consecutive k is a vector
+// loaded at h − k − 3 and reversed. Each lane computes what
+// RealPlan.forward_with computes for its k, with the same operations
+// in the same order.
+fn separate_f32(twr: []f32, twi: []f32, w: mut []f32, h: int, im: int, k0: int, k1: int) {
+    let half = Simd[f32, 8].splat(0.5)
+    let mut k = k0
+    while k + lanes_f32 <= k1 {
+        let j = h - k - (lanes_f32 - 1)
+        let ar = Simd[f32, 8].load(w, k)
+        let ai = Simd[f32, 8].load(w, im + k)
+        let br = Simd[f32, 8].load(w, j).reverse()
+        let bi = -Simd[f32, 8].load(w, im + j).reverse()
+        let er = half * (ar + br)
+        let ei = half * (ai + bi)
+        let dr = ar - br
+        let di = ai - bi
+        let pr = half * di
+        let pi = half * -dr
+        let tr = Simd[f32, 8].load(twr, k)
+        let ti = Simd[f32, 8].load(twi, k)
+        (er + (pr * tr - pi * ti)).store(&w, h + k)
+        (ei + (pr * ti + pi * tr)).store(&w, im + h + k)
+        k += lanes_f32
+    }
+}
