@@ -262,6 +262,25 @@ func (b *indexer) visit(n any, parents []any) {
 	switch n := n.(type) {
 	case *ast.Ident:
 		tparams := b.tparams // of this declaration: the resolution runs later
+		if n.Name == "printed" {
+			// print(x, to: w) and println(x, to: w): the checker made
+			// the call one of the prelude's printed, a name no program
+			// writes, placed where the call is, at its parenthesis
+			// (internal/checker/printto.go). The name before it is
+			// still print's in the file, and it is the prelude's: a
+			// print of the program's own is not rewritten.
+			end := b.t.offsetOf(n.At)
+			for end > 0 && end <= len(b.t.src) && (b.t.src[end-1] == ' ' || b.t.src[end-1] == '\t') {
+				end--
+			}
+			for _, name := range []string{"println", "print"} {
+				lo := end - len(name)
+				if lo >= 0 && end <= len(b.t.src) && string(b.t.src[lo:end]) == name && (lo == 0 || !isIdentByte(b.t.src[lo-1])) {
+					b.add(lo, name, func() *target { return b.scopeTarget(name) })
+					return
+				}
+			}
+		}
 		b.add(b.t.offsetOf(n.At), n.Name, func() *target { return b.identTarget(n, tparams) })
 	case *ast.BasicLit:
 		if n.Kind != token.INT && n.Kind != token.TRUE && n.Kind != token.FALSE {
