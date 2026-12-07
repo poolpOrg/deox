@@ -110,6 +110,29 @@ func TestUIRouteBrowser(t *testing.T) {
 	}
 }
 
+// TestUILinkBrowser runs testdata/uilink in a headless Chromium
+// (#1102): ui.link is an a element the page follows by changing its
+// address. The page's task clicks a link, clicks inside one, goes
+// back, and then sends a click with the control key held and a click
+// on a link that names a target, which are the browser's: the page
+// must stop neither, and the address must stay. A mark on the window
+// shows that no page was loaded.
+func TestUILinkBrowser(t *testing.T) {
+	app := uiPage(t, "uilink")
+	const want = `<main id="app">` +
+		`<a href="/items" data-ui-link="" id="items">items</a>` +
+		`<a href="/items/3?tab=notes" data-ui-link="" id="item" class="row"><span id="label">item 3</span></a>` +
+		`<a href="/elsewhere" data-ui-link="" id="tab" target="_blank">in a tab</a>` +
+		`<p id="at">/</p>` +
+		`<p id="moves">4</p>` +
+		`<input id="verdict">` +
+		`<p id="report">ok</p>` +
+		`</main>`
+	if app != want {
+		t.Errorf("the page's component:\n%s\nwant:\n%s", app, want)
+	}
+}
+
 // TestUINestedBrowser runs testdata/uinested (docs/components.md, step
 // 5): a board of teams of counters, three components each inside the
 // other, a child's view mapped into its parent's messages with ui.map.

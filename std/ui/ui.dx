@@ -47,6 +47,9 @@ enum Handler[M] {
     Text(f: fn(string) -> M)
     // The message, when the event is of this key of the keyboard.
     Key(key: string, m: M)
+    // No message: the element is a link the page follows by changing
+    // its address (link).
+    Follow
 }
 
 enum Kind {
@@ -283,6 +286,7 @@ fn map_attr[A, B](a: own Attr[A], lift: ref Lift[A, B]) -> Attr[B] {
             Some(Handler.Text(f: fn(s: string) => l.f(g(s))))
         }
         Some(Key(k, m)) => Some(Handler.Key(key: k, m: lift.f(m)))
+        Some(Follow)    => Some(Handler.Follow)
         None            => None
     }
     return Attr[B]{ kind: kind, name: name, value: value, handler: h }
@@ -445,6 +449,24 @@ pub fn strong[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[
 /// Emphasis.
 pub fn em[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
     return el("em", attrs, children)
+}
+
+/// A link to an address of the same site, which the page follows
+/// without loading a page: a click makes url the page's address, as
+/// push_url does, and what on_address hears is sent, so the component
+/// shows what the address asks. It is an a element with url as its
+/// href, so it is a link like any other to a reader who opens it in a
+/// new tab or copies it, to a page whose script has not run, and to
+/// html on a server: a click with a modifier key held or with another
+/// button, and a link given a target, are left to the browser.
+pub fn link[M](url: string, attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    let mut all = [Attr[M]][]
+    all.push(href(url))
+    // What the page's listener looks for, and what makes it listen.
+    all.push(Attr[M]{ kind: Kind.Flag, name: "data-ui-link", value: "", handler: None })
+    all.push(Attr[M]{ kind: Kind.On, name: "click", value: "", handler: Some(Handler.Follow) })
+    for a in attrs.into_iter() { all.push(a) }
+    return el("a", all, children)
 }
 
 /// An input, which holds nothing.

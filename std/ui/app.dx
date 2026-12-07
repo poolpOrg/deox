@@ -153,6 +153,8 @@ fn sends[M](n: Node[M], path: List[int], depth: int, event: string, text: string
             Some(Key(k, m)) => {
                 if k == key { out.push(m) }
             }
+            // A link sends nothing: the page's listener follows it.
+            Some(Follow)    => { }
             None            => { }
         }
     }
