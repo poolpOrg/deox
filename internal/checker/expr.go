@@ -5755,8 +5755,19 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 			c.errorf(prm.At, "cannot infer the type of parameter %s; write %s: T", prm.Name, prm.Name)
 			pt = types.Typ[types.Invalid]
 		}
-		sig.Params = append(sig.Params, &types.Param{Name: prm.Name, Mode: mode, Type: pt})
 		v := types.NewVar(prm.Name, prm.At, pt)
+		if mode == ast.Borrow && prm.Type != nil && !prm.Variadic {
+			// No mode is written: it is the one the type the closure
+			// is given to says, or else what the body does.
+			if wsig != nil {
+				if wsig.Params[i].Mode == ast.Own {
+					mode = ast.Own
+				}
+			} else {
+				mode = c.litMode(e, i, v)
+			}
+		}
+		sig.Params = append(sig.Params, &types.Param{Name: prm.Name, Mode: mode, Type: pt})
 		v.IsParam = true
 		v.Mode = mode
 		v.Depth = fs.depth
@@ -5852,6 +5863,11 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 				continue
 			}
 			c.errorf(pos, "closure captures %s, which is a borrow, but the closure outlives this scope; capture an owned copy: let %s = %s.copy() before the closure", v.Name(), v.Name(), v.Name())
+			if v.IsParam && !v.Borrowed {
+				// A parameter captured by a closure that outlives the
+				// call is kept (SPEC §2.9).
+				c.keeps(v)
+			}
 			c.needsCopy(v.Type)
 			continue
 		}

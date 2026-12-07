@@ -166,7 +166,7 @@ func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
 	c.inferInit()
 	c.infer.checkedLog = append(c.infer.checkedLog, fd)
 	params := c.inferredParams(p, fd)
-	if len(params) == 0 && !c.infersModes(fd) && c.cfg.recheck == nil {
+	if len(params) == 0 && !c.infersModes(fd) && !hasFuncLit(fd.decl) && c.cfg.recheck == nil {
 		c.checkBodyOnce(p, fd)
 		return
 	}
@@ -184,8 +184,13 @@ func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
 	for {
 		m := c.markState()
 		c.checkBodyOnce(p, fd)
-		learned := c.learn(fd, params, m.errors)
-		if c.learnModes(fd, m.errors) {
+		// The modes first: an error that makes a parameter kept asks
+		// nothing more of the parameter's type (learnModes).
+		learned := c.learnModes(fd, m.errors)
+		if c.learn(fd, params, m.errors) {
+			learned = true
+		}
+		if c.unkeepValues(fd) {
 			learned = true
 		}
 		if !learned {
