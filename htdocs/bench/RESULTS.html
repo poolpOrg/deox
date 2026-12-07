@@ -81,6 +81,39 @@ is CI's, since CI is where the test is held; a run on another
 toolchain can read about two percent lower or higher. A change that
 grows either past its budget fails the test, and says so in this file
 and raises the number in the same change.</p>
+<h2 id="2026-12-07-stdui-against-preact-main-as-built"><a href="#2026-12-07-stdui-against-preact-main-as-built">2026-12-07, std/ui against Preact, main as built</a></h2>
+<p>The quiet runs before were taken on #1193's first version, which
+rendered at once whatever came before. The loop that merged waits for
+the frame when it has already rendered in this one, and was measured
+only at a load up to 26.6. These are quiet runs of main as built.</p>
+<p><code>TestUIBench</code> on main at bf29bc420 (with #1193 and #1209), in a
+headless Chromium 153 on Linux 7.2 (AMD Ryzen AI Max+ 395, 32
+threads). There were three runs, under the test lock, one before each
+run of #1220's, seven repetitions each. Each started at a one-minute
+load under 15: 14.7, 9.8 and 6.5. The ranges are over the three runs,
+and the medians are std/ui's and Preact's own, in ms.</p>
+<table>
+<thead>
+<tr><th>Operation</th><th style="text-align:right">std/ui, ms</th><th style="text-align:right">Preact, ms</th><th style="text-align:right">ratio</th></tr>
+</thead>
+<tbody>
+<tr><td>create 1,000 rows</td><td style="text-align:right">45.2 to 49.2</td><td style="text-align:right">44.9 to 46.8</td><td style="text-align:right">1 to 1.1</td></tr>
+<tr><td>replace 1,000 rows</td><td style="text-align:right">44.3 to 56.8</td><td style="text-align:right">46.2 to 50.3</td><td style="text-align:right">1 to 1.1</td></tr>
+<tr><td>update every 10th row</td><td style="text-align:right">19.2 to 26.1</td><td style="text-align:right">21.5 to 31.1</td><td style="text-align:right">0.8 to 1.1</td></tr>
+<tr><td>select a row</td><td style="text-align:right">34.2 to 34.4</td><td style="text-align:right">27.8 to 34.5</td><td style="text-align:right">1 to 1.2</td></tr>
+<tr><td>swap two rows</td><td style="text-align:right">27.4 to 28.8</td><td style="text-align:right">24.7 to 26.5</td><td style="text-align:right">1 to 1.1</td></tr>
+<tr><td>remove a row</td><td style="text-align:right">22.5 to 30.1</td><td style="text-align:right">27 to 28.6</td><td style="text-align:right">0.8 to 1.1</td></tr>
+<tr><td>create 10,000 rows</td><td style="text-align:right">462 to 477.2</td><td style="text-align:right">454.5 to 482.1</td><td style="text-align:right">1</td></tr>
+<tr><td>append 1,000 rows</td><td style="text-align:right">53.4 to 57.3</td><td style="text-align:right">52.7 to 68.5</td><td style="text-align:right">0.8 to 1.1</td></tr>
+<tr><td>clear 1,000 rows</td><td style="text-align:right">22.3 to 22.7</td><td style="text-align:right">22 to 22.8</td><td style="text-align:right">1</td></tr>
+</tbody>
+</table>
+<p>On every operation std/ui takes 0.8 to 1.2 times Preact's time; the
+loop as built keeps what the first version measured. Selecting a row
+was 1.2 in one run, where Preact's median was 27.8 ms against its
+usual 34.5, and 1.0 in the other two. The page is 123,514 bytes
+gzipped here (with #1209's list); #1220 takes it to 111,149 here and
+113,269 in CI (the entry above).</p>
 <h2 id="2026-12-07-rendering-in-the-turn"><a href="#2026-12-07-rendering-in-the-turn">2026-12-07, rendering in the turn</a></h2>
 <p><code>TestUIBench</code> on main at c1a8f1dc and with std/ui's loop rendering as
 soon as it has taken the messages waiting, rather than at the next
