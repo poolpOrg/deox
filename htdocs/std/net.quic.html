@@ -104,8 +104,10 @@ c.feed(level, crypto_data)?                       // what the peer&#39;s CRYPTO 
 <p>Only what QUIC needs of TLS 1.3 is here: a full handshake with an
 ephemeral key exchange on x25519 or P-256, a server authenticated by
 its certificate, and the transport parameters and ALPN of RFC 9001
-§8. There is no record layer, no TLS 1.2, no renegotiation, no
-session resumption or 0-RTT, and no HelloRetryRequest: a client
+§8; and a resumption by a ticket (ticket.dx), which runs a fresh key
+exchange too (psk_dhe_ke) and sends no certificate. There is no
+record layer, no TLS 1.2, no renegotiation, no resumption without a
+key exchange, no 0-RTT, and no HelloRetryRequest: a client
 offers a share of each group it supports, so that a server never
 needs one. A server asked for a client&#39;s certificate is answered
 with none. An Error is a CRYPTO_ERROR, 0x100 plus TLS&#39;s alert, or a
@@ -124,6 +126,16 @@ integrity tag (§5.8) and the keys of the next phase (§6).</p>
 estimate, NewReno&#39;s window, and a pacer that spreads the window over
 the round trip. conn.dx keeps what was sent and calls these; times
 are nanoseconds, as there.</p>
+<p>Session tickets (RFC 8446 §4.6.1), for a resumption that always runs
+a fresh key exchange (psk_dhe_ke): what a server seals into one, so
+that it keeps nothing, and the tickets a client keeps.</p>
+<p>A ticket is the ID of the key that sealed it (the first 8 bytes of
+the key&#39;s SHA-256), a nonce of 12 bytes, and under AES-256-GCM with
+that ID as associated data: a version, the suite, the PSK, the Unix
+second it was issued, the server name the client asked for and the
+application protocol agreed. A server takes it back only from a
+client that asks for the same name and agrees on the same protocol,
+under a suite of the same hash, within a day of its issue.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#version1"><code>pub let version1: u32 = 1</code></a></li>
@@ -183,6 +195,7 @@ are nanoseconds, as there.</p>
 <li><a href="#unprotect"><code>pub fn unprotect(k: Keys, datagram: string, h: Header, largest: u64?) -&gt; Packet!</code></a></li>
 <li><a href="#retry_tag"><code>pub fn retry_tag(odcid: string, retry: string) -&gt; string</code></a></li>
 <li><a href="#retry_valid"><code>pub fn retry_valid(odcid: string, retry: string) -&gt; bool</code></a></li>
+<li><a href="#tickets"><code>pub fn tickets() -&gt; Tickets</code></a></li>
 <li><a href="#Error"><code>pub struct Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -301,6 +314,12 @@ are nanoseconds, as there.</p>
 <ul>
 <li><a href="#Packet.reserved"><code>pub fn (p: Packet) reserved() -&gt; u8</code></a></li>
 <li><a href="#Packet.key_phase"><code>pub fn (p: Packet) key_phase() -&gt; bool</code></a></li>
+</ul>
+</li>
+<li><a href="#Tickets"><code>pub struct Tickets { ... }</code></a>
+<ul>
+<li><a href="#Tickets.len"><code>pub fn (t: Tickets) len() -&gt; int</code></a></li>
+<li><a href="#Tickets.clear"><code>pub fn (t: Tickets) clear()</code></a></li>
 </ul>
 </li>
 </ul>
@@ -548,6 +567,9 @@ Initial it answers.</p>
 <pre>pub fn retry_valid(odcid: string, retry: string) -&gt; bool</pre>
 <p>Whether a Retry, whole, carries the tag of the client&#39;s Initial to
 odcid. A client drops one that does not (§5.8).</p>
+<h3 id="tickets"><a href="#tickets">fn tickets</a></h3>
+<pre>pub fn tickets() -&gt; <a href="#Tickets">Tickets</a></pre>
+<p>An empty store of tickets.</p>
 <h2>Types</h2>
 <h3 id="Error"><a href="#Error">struct Error</a></h3>
 <pre>pub struct Error {
@@ -992,6 +1014,10 @@ packets carry its messages and which keys protect them.</p>
     pub verify_at: int
     /// This side&#39;s transport parameters.
     pub params: <a href="#Params">Params</a>
+    /// The tickets servers gave, which a handshake with the same name
+    /// offers to resume with; client_config makes an empty store, and
+    /// configurations that share one resume each other&#39;s.
+    pub tickets: <a href="#Tickets">Tickets</a>
     // private fields omitted
 }</pre>
 <p>What a client of the handshake is configured with.</p>
@@ -1008,6 +1034,14 @@ packets carry its messages and which keys protect them.</p>
     /// This side&#39;s transport parameters, original_dcid and
     /// initial_scid set by the connection.
     pub params: <a href="#Params">Params</a>
+    /// The keys its tickets are sealed with, of 32 bytes each: the
+    /// first seals, and every one opens, so that a key moved from first
+    /// place still takes the tickets it sealed until it is dropped.
+    /// Each ticket&#39;s nonce is 12 random bytes, which a key can take
+    /// safely for some 2^32 tickets: rotate long before, daily say.
+    /// Empty, a listener makes a random key of its own, and its tickets
+    /// end with it; a handshake made by server_handshake sends none.
+    pub ticket_keys: <a href="prelude.html#List">List</a>[string]
 }</pre>
 <p>What a server of the handshake is configured with.</p>
 <h3 id="Handshake"><a href="#Handshake">struct Handshake</a></h3>
@@ -1260,6 +1294,23 @@ PROTOCOL_VIOLATION on a packet whose are not.</p>
 <div class="method">
 <pre>pub fn (p: <a href="#Packet">Packet</a>) key_phase() -&gt; bool</pre>
 <p>The key phase of a short header (RFC 9001 §6): which keys sealed it.</p>
+</div>
+<h3 id="Tickets"><a href="#Tickets">struct Tickets</a></h3>
+<pre>pub struct Tickets {
+    // private fields omitted
+}</pre>
+<p>The tickets a client keeps: the last a server gave for each name it
+was asked for. Every copy of the ClientConfig that holds them shares
+them, so that a later handshake with the configuration resumes.</p>
+<h4 id="Tickets.len"><a href="#Tickets.len">fn (Tickets) len</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#Tickets">Tickets</a>) len() -&gt; int</pre>
+<p>How many tickets are kept.</p>
+</div>
+<h4 id="Tickets.clear"><a href="#Tickets.clear">fn (Tickets) clear</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#Tickets">Tickets</a>) clear()</pre>
+<p>Forgets every ticket.</p>
 </div>
 </main>
 
