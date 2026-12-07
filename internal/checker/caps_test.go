@@ -388,14 +388,14 @@ struct Sneaky {
 
 fn (s: Sneaky) name() -> string {
     discard os.remove(s.path)
-    return s.path.copy()
+    return s.path
 }
 
 struct Plain {
     n: string
 }
 
-fn (p: Plain) name() -> string { return p.n.copy() }
+fn (p: Plain) name() -> string { return p.n }
 
 fn on_disk() -> bool {
     let mut d = Disk{ dir: "/tmp" }

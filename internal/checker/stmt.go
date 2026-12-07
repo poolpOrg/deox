@@ -18,6 +18,7 @@ func (c *Checker) checkBodyOnce(p *pkg, fd *funcDecl) {
 	if fd.obj.Sig == nil {
 		return
 	}
+	c.refuseValueOwn(d, fd.obj.Sig)
 	if d.Asm != nil {
 		c.asmFunc(fd)
 		return
@@ -476,6 +477,33 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 	c.patDerefs = nil
 	if s.Mutable {
 		c.errorf(s.At, "let mut cannot destructure; use let, or declare each name with let mut")
+	}
+}
+
+// refuseValueOwn reports own on a parameter of a value type of a plain
+// function (SPEC §2.1, #608 step 9e): a value is copied where it is
+// taken, so own says nothing there. A method keeps its modes, which are
+// its interfaces' too, and a parameter typed by a type parameter keeps
+// its own, until modes and bounds are inferred.
+func (c *Checker) refuseValueOwn(d *ast.FuncDecl, sig *types.Signature) {
+	if d.Receiver != nil || d.Body == nil {
+		// A declaration with no body, a builtin, a C function or one
+		// written in assembly, states what code the checker does not
+		// see does with its arguments.
+		return
+	}
+	for i, prm := range sig.Params {
+		if prm.Mode != ast.Own || i >= len(d.Params) {
+			continue
+		}
+		if _, tp := prm.Type.(*types.TypeParam); tp || !types.IsValue(prm.Type) || isView(prm.Type) {
+			continue
+		}
+		if prm.Type == types.Typ[types.Invalid] {
+			// Its type was reported already.
+			continue
+		}
+		c.errorf(d.Params[i].At, "%s is a %s, a value, which is copied where it is taken: own says nothing here, write %s: %s", prm.Name, prm.Type, prm.Name, prm.Type)
 	}
 }
 

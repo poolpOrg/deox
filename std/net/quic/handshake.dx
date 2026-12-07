@@ -1302,7 +1302,8 @@ fn (h: mut Handshake) on_server_finished(msg: string, body: string) -> ()! {
     h.transcript = h.transcript + msg
     h.schedule.application(h.suite, h.transcript)
     let mut flight = ""
-    match h.cert_requested.copy() {
+    let requested = h.cert_requested
+    match requested {
         Some(context) => {
             // No certificate of the client's (RFC 8446 §4.4.2.4).
             let mut c = ""
@@ -1315,7 +1316,7 @@ fn (h: mut Handshake) on_server_finished(msg: string, body: string) -> ()! {
     let verify = finished_data(h.suite, h.schedule.client_hs, h.transcript)
     h.push_message(&flight, finished, verify)
     h.send(Level.Handshake, flight)
-    h.events.push(Event.Secrets(level: Level.Application, suite: h.suite, read: h.schedule.server_ap.copy(), write: h.schedule.client_ap.copy()))
+    h.events.push(Event.Secrets(level: Level.Application, suite: h.suite, read: h.schedule.server_ap, write: h.schedule.client_ap))
     h.expect = Expect.Done
     h.events.push(Event.Complete)
     return Ok(())

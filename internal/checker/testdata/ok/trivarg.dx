@@ -60,7 +60,13 @@ fn main() {
     // Another variable, a sibling field.
     println(f"{first(p, bump(&q.x))} {first(b.p, bump(&b.n))} {pair(b.t, bump(&b.p.x))}")
     // A copy is a value of its own: the callee sees the struct as it was.
-    println(f"{first(p.copy(), bump(&p.x))} {first_own(p.copy(), bump(&p.x))} {head(b.a.copy(), setb(&b))}")
+    let p1 = p
+    let r1 = first(p1, bump(&p.x))
+    let p2 = p
+    let r2 = first_own(p2, bump(&p.x))
+    let a1 = b.a
+    let r3 = head(a1, setb(&b))
+    println(f"{r1} {r2} {r3}")
     // A literal copies each element where it is evaluated.
     let t = (p, bump(&p.x))
     let arr = [q, setp(&q)]

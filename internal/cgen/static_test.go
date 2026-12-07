@@ -443,7 +443,7 @@ pub let mut hits: [2]int = [0, 0]
 
 pub fn name(i: int) -> string {
     hits[0] += 1
-    return names[i].copy()
+    return names[i]
 }
 `,
 		"cmd/show/main.dx": `import "example.com/tables/tab"

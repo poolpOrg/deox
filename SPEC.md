@@ -69,8 +69,13 @@ captures, and a `for` walks its collection as it was when it began
 (step 9c), and a `let` of a value read through a handle, from a
 temporary or from a block is a copy from the start. `.copy()` and `own`
 are gone from the standard library, the examples and the tools where
-the type is a value (step 9d). What remains: the checker still accepts
-both on a value, until step 9e refuses them. Step 10 is under way: the
+the type is a value (step 9d), and the checker refuses them there
+(step 9e): `.copy()` on a value, and `own` on a parameter of a value
+type of a function with a body. Both stay where they still say
+something: `.copy()` on a value whose type is a type parameter, which
+is how `copyable` is inferred until step 14; `own` on a method, whose
+modes are its interfaces' too, and on a declaration with no body, a
+builtin or a C function. Step 10 is under way: the
 mode of a resource is inferred from the body, as §2.9 says, where none
 is written, for a function's parameter, a method's and its receiver;
 an interface that a type claims decides for the methods that stand for

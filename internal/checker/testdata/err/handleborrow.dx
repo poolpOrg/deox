@@ -98,7 +98,7 @@ fn walk() -> string {
     while let Some(n) = cur.next {
         cur = n.copy()  // ERROR "cannot assign to cur while n borrows cur.next"
     }
-    return cur.name.copy()
+    return cur.name
 }
 
 fn temporary() {

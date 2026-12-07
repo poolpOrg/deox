@@ -106,7 +106,7 @@ fn enc[T: fields[int | string | Encode]](v: T) -> string {
     for f in fields[T] {
         out = out + match type f.type {
             int    => f"{f.get(v)}"
-            string => f.get(v).copy()
+            string => f.get(v)
             Encode => f.get(v).encode()
         }
     }
@@ -579,7 +579,7 @@ func TestPatterns(t *testing.T) {
 	dir := t.TempDir()
 	src := `interface Show { fn show() -> string }
 struct Tag { name: string }
-fn (t: Tag) show() -> string { return t.name.copy() }
+fn (t: Tag) show() -> string { return t.name }
 struct Point { x: int }
 fn shows[T: fields[List[E: Show + copyable] | Option[E: Show]]](v: T) -> int {
     let mut n = 0

@@ -16,7 +16,7 @@ struct Pair {
     right: string
 }
 
-fn keep(s: own string) { }
+fn keep(s: string) { }
 
 fn take(g: own Guard) { }
 

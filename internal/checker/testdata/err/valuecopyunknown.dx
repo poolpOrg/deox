@@ -1,0 +1,10 @@
+// What has no type was reported already: the refusals of own and
+// .copy() on a value say nothing more of it (#608 step 9e).
+
+fn lost(n: own Nowhere) -> int => 1  // ERROR "undefined type Nowhere"
+
+fn main() {
+    let v = nowhere()  // ERROR "undefined: nowhere"
+    let w = v.copy()
+    println(f"{lost(3)}")
+}
