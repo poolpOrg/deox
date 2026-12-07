@@ -90,3 +90,137 @@ fn an_echo_under_loss_latency_and_a_partition() {
     }
     assert(time.now() - t0 >= 2 * time.second.nanos(), "the transfer outlasted the partition")
 }
+
+// ---------------------------------------------------------------------------
+// A server's IDs are its listener's before they are sent
+
+// The client's end: a dial, one stream through the server and a close;
+// done gets "" when it is over, or why it failed.
+fn ids_client(addr: string, root: string, done: chan string) {
+    let mut roots = x509.pool()
+    roots.add(x509.parse(root) or panic("the root"))
+    let mut cfg = config(h3())
+    cfg.name = "www.example.test"
+    cfg.roots = roots
+    cfg.verify_at = time.unix()
+    let c = match dial(addr, cfg) {
+        Ok(c)  => c
+        Err(e) => {
+            done <- e.message()
+            return
+        }
+    }
+    match round_trip(c, 0) {
+        Ok(_)  => { }
+        Err(e) => {
+            done <- e.message()
+            return
+        }
+    }
+    c.close(0, "done")
+    done <- ""
+}
+
+// The server's end, its listener watched: each datagram one of its
+// connections sends is checked, as it is sent, for a source ID the
+// listener does not know, and the first is held there for hold. When
+// the client is done, what was wrong goes on out, "" when nothing: an
+// ID sent before it was known, or a handshake still counted, that of a
+// second connection.
+fn ids_server(leaf: string, key: string, hold: time.Duration, ready: chan string, done: chan string, out: chan string) {
+    let mut chain = [x509.Certificate][]
+    chain.push(x509.parse(leaf) or panic("the server's certificate"))
+    let k = pkey.private_from_der(key) or panic("the server's key")
+    let cfg = ServerConfig{ chain: chain, key: k, alpn: h3(), params: params() }
+    let wt = Watch{ sent: chan Dgram(64), go_on: chan ()(64) }
+    let l = listen_watched("0.0.0.0:4433", cfg, limits(), 64, Some(wt)) or panic("listen")
+    ready <- l.addr()
+    let stop = chan ()(1)
+    let misses = chan int(1)
+    let g = task.group()
+    let (w, r, st, ms) = (wt, l.reg.copy(), stop, misses)
+    g.start(fn() {
+        let mut missed = 0
+        let mut first = true
+        loop {
+            select {
+                d = <-w.sent => {
+                    let dg = d or break
+                    if let Ok(h) = parse_header(dg.data, 0, local_cid_len) {
+                        let id = h.scid
+                        if id.len() > 0 && !r.table.get(fn(t) -> bool { return t.conns.get(id) != None }) { missed += 1 }
+                    }
+                    if first {
+                        first = false
+                        time.sleep(hold)
+                    }
+                    w.go_on <- ()
+                }
+                <-st => break
+            }
+        }
+        // The connections' sends go on unwatched from here.
+        close(w.go_on)
+        ms <- missed
+    })
+    let c = match l.accept() {
+        Ok(c)  => c
+        Err(e) => {
+            out <- e.message()
+            return
+        }
+    }
+    let sc = c.copy()
+    g.start(fn() { serve_task(sc.copy()) })
+    let why = (<-done) or "no outcome"
+    let busy = l.reg.handshaking.load()
+    close(stop)
+    let missed = (<-misses) or -1
+    let mut wrong = why
+    if missed != 0 { wrong = also(wrong, f"{missed} datagrams carried a source ID the listener did not know yet") }
+    if busy != 0 { wrong = also(wrong, f"{busy} handshakes still counted after the one accepted is done") }
+    out <- wrong
+    c.close(0, "done")
+    l.close()
+}
+
+fn also(a: string, b: string) -> string => if a == "" { b } else { a + "; " + b }
+
+fn ids_case(hold: time.Duration) {
+    let nw = sim.network()
+    nw.latency(0 * time.millisecond, 0 * time.millisecond)
+    let p = ed25519_pki()
+    let leaf = p.leaf.der()
+    let key = p.key.private_der() or panic("the key's DER")
+    let root = p.root.der()
+    let ready = chan string(1)
+    let done = chan string(1)
+    let out = chan string(1)
+    let g = task.group()
+    sim.host("server", fn() {
+        let (lf, k, h, r, d, o) = (leaf, key, hold, ready, done, out)
+        g.start(fn() { ids_server(lf, k, h, r, d, o) })
+    })
+    let addr = (<-ready) or panic("the server's address")
+    sim.host("client", fn() {
+        let (a, r, d) = (addr, root, done)
+        g.start(fn() { ids_client(a, r, d) })
+    })
+    let why = (<-out) or "no outcome"
+    assert(why == "", why)
+}
+
+// A server's connection is known to its listener by the IDs it chose
+// before it sends them: the client answers its first flight to them,
+// and the listener takes a datagram to an ID it does not know for a new
+// client's, or drops it. Each datagram the server sends is checked as
+// it is sent, whatever the seed makes of the schedule.
+@test(seeds: 20)
+fn a_server_sends_no_id_its_listener_does_not_know() => ids_case(0 * time.millisecond)
+
+// The server's first datagram is held where it was sent, long enough
+// for the client to answer it: the answer, led by a padded Initial to
+// the server's new ID, goes to the connection that chose it, and no
+// second connection is made of it.
+@test(seeds: 20)
+fn an_answer_to_the_first_flight_makes_no_second_connection() => ids_case(50 * time.millisecond)

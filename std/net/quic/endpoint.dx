@@ -650,6 +650,17 @@ struct Table {
 struct Registry {
     table: sync.Mutex[Table]
     handshaking: sync.AtomicInt
+    // For the tests: each datagram a connection sends, as it sends it.
+    watch: Watch?
+}
+
+// A test's view of a listener's connections: each datagram one sends
+// is put on sent once it is on the socket's way, and the connection's
+// task waits for a unit on go_on before it goes on, so that the test
+// sees what was so at that moment, and can hold the task there.
+struct Watch {
+    sent: chan Dgram
+    go_on: chan ()
 }
 
 // A read waiting for data, a write for window, and an open or an
@@ -779,11 +790,33 @@ fn conn_task(setup: Setup, o: Outlet, inbox: chan Dgram, reqs: chan Req, gone: c
             }
         }
         serve(&m, &w)
+        // The IDs the listener knows this connection by, before any is
+        // sent: the peer answers to them, and the listener takes a
+        // datagram to an ID it does not know for a new client's.
+        if let Some(r) = reg {
+            let cids = m.cids()
+            if cids != registered {
+                let mine = inbox
+                let old = registered
+                r.table.lock(fn(t) {
+                    for c in old { discard t.conns.remove(c) }
+                    for c in cids { t.conns.insert(c, mine) }
+                })
+                registered = cids
+            }
+        }
         // What the machine has to send.
         let mut sent = false
         while let Some((d, to)) = m.poll_send(time.now()) {
             o.send(d, to)
             sent = true
+            if let Some(r) = reg {
+                if let Some(wt) = r.watch {
+                    o.poke()
+                    wt.sent <- Dgram{ data: d, from: to }
+                    discard <-wt.go_on
+                }
+            }
         }
         if sent { o.poke() }
         if !was_ready && (m.complete || m.closing()) {
@@ -808,19 +841,6 @@ fn conn_task(setup: Setup, o: Outlet, inbox: chan Dgram, reqs: chan Req, gone: c
         if counted && (m.complete || m.closing()) {
             counted = false
             if let Some(r) = reg { discard r.handshaking.add(-1) }
-        }
-        // The IDs the listener knows this connection by.
-        if let Some(r) = reg {
-            let cids = m.cids()
-            if cids != registered {
-                let mine = inbox
-                let old = registered
-                r.table.lock(fn(t) {
-                    for c in old { discard t.conns.remove(c) }
-                    for c in cids { t.conns.insert(c, mine) }
-                })
-                registered = cids
-            }
         }
         if m.is_closed() || (m.closing() && m.next_timeout() == None) {
             ended = Some(match m.closure() {
@@ -1112,6 +1132,8 @@ pub struct Listener {
     // connections: the drop of the last copy of the Listener cancels
     // and joins it, as close() ends it.
     tasks: task.Group
+    // What its connections tell it, for the tests.
+    reg: Registry
 }
 
 /// Listens on "host:port" (port 0 for any) with a server's
@@ -1125,6 +1147,11 @@ pub fn listen(addr: string, cfg: ServerConfig) -> Result[Listener, ConnError] {
 // which a client must prove its address with a Retry first (§8.1.2):
 // 0 for always.
 fn listen_with(addr: string, cfg: ServerConfig, lim: Limits, retry_after: int) -> Result[Listener, ConnError] {
+    return listen_watched(addr, cfg, lim, retry_after, None)
+}
+
+// listen_with, the datagrams its connections send put on watch.
+fn listen_watched(addr: string, cfg: ServerConfig, lim: Limits, retry_after: int, watch: Watch?) -> Result[Listener, ConnError] {
     let sock = match net.bind_udp(addr) {
         Ok(s)  => s
         Err(e) => return Err(ConnError.Io(err: e))
@@ -1132,7 +1159,8 @@ fn listen_with(addr: string, cfg: ServerConfig, lim: Limits, retry_after: int) -
     let local = sock.addr()
     let accepted = chan Conn(64)
     let quit = chan ()(1)
-    let reg = Registry{ table: sync.mutex(Table{ conns: [string, chan Dgram]{} }), handshaking: sync.atomic(0) }
+    let reg = Registry{ table: sync.mutex(Table{ conns: [string, chan Dgram]{} }), handshaking: sync.atomic(0), watch: watch }
+    let kept = reg.copy()
     let tasks = task.group()
     let mut slot = Some((sock, cfg))
     let limits = lim
@@ -1141,7 +1169,7 @@ fn listen_with(addr: string, cfg: ServerConfig, lim: Limits, retry_after: int) -
     tasks.start(fn() {
         if let Some((udp, sc)) = slot.take() { listen_task(udp, sc, limits, retry_after, to, stopped, reg.copy()) }
     })
-    return Ok(Listener{ accepted: accepted, quit: quit, local: local, stop: never(), tasks: tasks })
+    return Ok(Listener{ accepted: accepted, quit: quit, local: local, stop: never(), tasks: tasks, reg: kept })
 }
 
 /// The address the listener is bound to.
