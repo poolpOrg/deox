@@ -246,6 +246,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "1\nclosing 1\nclose 1\nafter close\nclose 2\nafter holder\ntext!\nclose 3\n6\nclose 4\n4\nclose 5\n0\nclose 6\nclose 7\nclose 8\nafter list\nclose 9\n6\nend\nclose 10\n",
 		},
 		{
+			// An interface value and a handle that are stored, returned
+			// or captured are kept, by their bodies.
+			file:    "inferhandle.dx",
+			wantOut: "12\n16\n90\n63\nclose 5\nclose 2\nclose 3\nclose 4\nclose 1\n",
+		},
+		{
 			// Methods' modes, read from their bodies and from the
 			// interfaces their types claim.
 			file:    "infermethod.dx",
@@ -256,7 +262,7 @@ func TestPrograms(t *testing.T) {
 			// parameter's, a function value's, a closure's parameter
 			// and capture, and a parameter a let names or takes apart.
 			file:    "inferfn.dx",
-			wantOut: "1 again again 7 3\nclose 3\nfirst 2\n3 3 again again again\n7\n12\n22\n12\n6\nserver\n1\n10\nclose 10\nclose 9\nclose 8\nclose 7\nclose 6\nclose 5\nclose 4\nclose 2\nclose 1\n",
+			wantOut: "1 again again 7 3\nclose 3\nfirst 2\neither 11 12\n3 3 again again again\n7\n12\n22\n12\n6\nserver\n1\n10\nclose 10\nclose 9\nclose 8\nclose 7\nclose 6\nclose 5\nclose 4\nclose 12\nclose 11\nclose 2\nclose 1\n",
 		},
 		{
 			// The adapter when the method panics: the value an
@@ -2124,6 +2130,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/infercopy.dx", must: true},
 		{file: "../checker/testdata/ok/recheck.dx", must: true},
 		{file: "../checker/testdata/ok/dropcall.dx", must: true},
+		{file: "../checker/testdata/ok/inferhandle.dx", must: true},
 		{file: "../checker/testdata/ok/tupletwice.dx", must: true},
 		{file: "../checker/testdata/ok/undonevalue.dx", must: true},
 		{file: "../checker/testdata/ok/adapterpanic.dx", args: []string{"value"}, must: true},
