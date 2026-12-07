@@ -11,3 +11,10 @@ import "strings"
         Err(e) => assert(strings.contains(e.message(), "no page to fetch from"), e.message())
     }
 }
+
+@test fn outside_a_page_a_websocket_is_an_error() {
+    match dial("ws://127.0.0.1/", options()) {
+        Ok(_)  => assert(false, "a WebSocket outside a page")
+        Err(e) => assert(strings.contains(e.message(), "no page to open a WebSocket from"), e.message())
+    }
+}

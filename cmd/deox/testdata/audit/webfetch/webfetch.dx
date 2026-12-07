@@ -1,5 +1,6 @@
-// A page that fetches both ways std/web has (docs/web-client.md): the
-// audit charges net where each request is sent, for wasi/wasm32.
+// A page that fetches both ways std/web has, and opens a WebSocket
+// (docs/web-client.md): the audit charges net where each request is
+// sent and the socket opened, for wasi/wasm32.
 import "web"
 
 fn main() {
@@ -11,6 +12,10 @@ fn main() {
     req.headers.set("Authorization", "Bearer t")
     match web.client().send(req) {
         Ok(r)  => println(f"{r.status}")
+        Err(e) => println(e.message())
+    }
+    match web.dial("/chat", web.options()) {
+        Ok(c)  => println(c.subprotocol())
         Err(e) => println(e.message())
     }
 }

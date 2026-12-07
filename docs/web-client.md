@@ -84,6 +84,53 @@ on a fetch writes `Result[T, Error]`, or matches. `request` no longer
 sends: it builds a `Request`, which `client().send` sends. A program
 that never set a timeout now has one of 30 seconds.
 
+## A WebSocket
+
+`web.dial` opens the browser's WebSocket, shaped as std/net/websocket's
+client, so that code over one is code over the other but for the
+package's name:
+
+```
+let mut conn = web.dial("wss://example.com/chat", web.options())?
+conn.write_text("hello")?
+match conn.read()? {
+    Text(s)   => println(s)
+    Binary(b) => println(f"{b.len()} bytes")
+}
+conn.close(web.normal, "")?
+```
+
+- `dial`, `dial_ctx`, `Options` with `subprotocols`, `handshake_timeout`
+  and `close_timeout`, `Conn` with `read`, `read_ctx`, `read_until`,
+  `write_text`, `write_binary`, `write`, `close`, `subprotocol`,
+  `is_compressed` and `sender`, a `Sender` with the writes and `close`,
+  `Message` with `Text` and `Binary`, and the close codes, are
+  std/net/websocket's names with its meaning.
+- **A read parks its task alone**, as a fetch does, with JSPI or
+  without. A read given up by its context or stop channel loses
+  nothing: the message that arrives meanwhile waits for the next read.
+- **Errors are `web.Error`**: `Closed(code, reason)` once the
+  connection is closed, `Closing` for a write after this side's close,
+  `Timeout` for the handshake or the peer's close, `Io` of `Cancelled`
+  for a context, `Malformed` for a URL or a close the browser refuses,
+  and `Io` for a handshake that failed, of which a page is told no more.
+
+Where it differs from std/net/websocket's, each because the browser
+does not let a page do it:
+
+| | std/net/websocket | std/web |
+| --- | --- | --- |
+| Handshake headers | `Options.headers` | none: the browser sends its own, its cookies among them |
+| A failed handshake | `Handshake(status, what)` | `Io`: the page is not told the status |
+| Compression | `compression` and its settings | the browser's choice with the server; `is_compressed` says what it was |
+| Limits | `max_message`, `max_frame`, `frame_size` | the browser's |
+| Ping and pong | `ping`, `pong`, `pongs` | none: the browser answers pings and sends none |
+| A message in parts | `text_writer`, `binary_writer` | none |
+| `write_timeout` | the peer's taking of a write | none: a write is queued by the browser at once |
+| Close codes | any a peer may send | 1000 and 3000 to 4999, as the browser allows a page |
+| A broken protocol | `Protocol`, `InvalidUtf8`, `TooLarge` | `Closed` with the code the browser gives, 1006 most often |
+| The server side | `accept`, `upgrade` | none: a page is a client |
+
 ## How it would be built
 
 1. **Methods, headers, the status and a cancel.** As above.
@@ -104,7 +151,16 @@ that never set a timeout now has one of 30 seconds.
    for wasi), or both packages implement one interface.
 3. **A body read as it arrives**, as `Client.open` gives one: fetch's
    `ReadableStream`, read by a task.
-4. **A WebSocket in a page** is a separate step of its own (#1102).
+4. **A WebSocket in a page**, as above.
+   *Done.* std/web/websocket.dx holds the names; websocket_wasi.dx
+   opens and reads the browser's WebSocket through websocket_wasi.js;
+   websocket_other.dx is the error outside a page. Tested by
+   cmd/deox's TestWebSocket under node, with JSPI and without, on both
+   backends, and TestWebSocketBrowser in Chromium, Firefox, WebKitGTK
+   and Safari, against an echo server: a subprotocol, text and binary
+   echoed, a read cancelled by a context that loses nothing, a write
+   from another task, a refused close code, this side's close and the
+   server's, a handshake that times out and a port that refuses.
 
 ## Open questions
 
