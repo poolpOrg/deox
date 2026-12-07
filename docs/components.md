@@ -168,6 +168,17 @@ no DOM.
   names the key and the element.
 - **Markup is plain functions.** No literal for HTML is added to the
   language (see "Alternatives not taken").
+- **A drawing is a subtree.** `ui.svg(attrs, children)` is an svg
+  element, and what it holds is named with `ui.el`: `ui.el("circle",
+  [ui.attr("r", "4")], [])`. A node carries no namespace. A page makes
+  an element SVG's when it is an svg or stands in one, and HTML's
+  again in what a `foreignObject`, a `desc` or a `title` holds, which
+  is how a browser reads HTML: so the tree a page shows and the same
+  tree sent by a server as `ui.html` are the same elements. SVG's
+  names keep their case (`viewBox`, `linearGradient`), in the page
+  and in the HTML written. std/dom has `dom.create_in(dom.SVG, tag)`
+  under it. Not there: MathML, and attributes in a namespace of their
+  own (`xlink:href`, which SVG 2 writes `href`).
 
 ### The loop
 

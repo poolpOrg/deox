@@ -136,11 +136,36 @@ func TestUIBrowser(t *testing.T) {
 	uiBrowsers(t, "uipage", filepath.Join("testdata", "uipage"), "", wantApp(want))
 }
 
+// TestUISVGBrowser runs testdata/uisvg in each browser of uiBrowsers
+// (#1102): a component whose tree holds an svg. A page makes an element SVG's
+// when it is an svg or stands in one, and HTML's again inside a
+// foreignObject, so that a drawing draws; the page's task reads each
+// element's namespace when the tree is built, when a shape is added
+// and when one is replaced, and its verdict is the last message. The
+// document compared here says it too: an element made as HTML's would
+// have its name and its attributes' in lower case, foreignobject and
+// viewbox.
+func TestUISVGBrowser(t *testing.T) {
+	const want = `<main id="app">` +
+		`<button id="more">more</button>` +
+		`<svg id="drawing" viewBox="0 0 10 10" class="sketch">` +
+		`<rect id="first" width="2" height="2"></rect>` +
+		`<circle id="dot-1" cx="2" r="1"></circle>` +
+		`<circle id="dot-2" cx="4" r="1"></circle>` +
+		`<circle id="dot-3" cx="6" r="1"></circle>` +
+		`<foreignObject id="fo" width="10" height="4"><p id="inside">in a drawing</p></foreignObject>` +
+		`</svg>` +
+		`<input id="verdict">` +
+		`<p id="report">ok</p>` +
+		`</main>`
+	uiBrowsers(t, "uisvg", filepath.Join("testdata", "uisvg"), "", wantApp(want))
+}
+
 // TestUINestedBrowser runs testdata/uinested in each browser of
-// uiBrowsers (docs/components.md, step 5): a board of teams of counters, three components each inside the
-// other, a child's view mapped into its parent's messages with ui.map.
-// The page's task clicks a counter, renames a team and adds a member
-// to it, and checks after each that the message reached its own
+// uiBrowsers (docs/components.md, step 5): a board of teams of
+// counters, three components each inside the other, a child's view
+// mapped into its parent's messages with ui.map. The page's task
+// clicks a counter, renames a team and adds a member to it, and checks after each that the message reached its own
 // component and no other, and that every click rose to the board.
 func TestUINestedBrowser(t *testing.T) {
 	// The second counter of the first team was clicked up twice and the

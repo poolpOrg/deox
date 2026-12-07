@@ -2762,10 +2762,13 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 			return fmt.Sprintf("it has no method %s", m.Name), false
 		}
 		want, have := m.Sig, ref.sig
-		if want.Recv != nil && have.Recv != nil && want.Recv.Mode != have.Recv.Mode && !(want.Recv.Mode == ast.Mut && have.Recv.Mode == ast.Borrow) {
+		if want.Recv != nil && have.Recv != nil && want.Recv.Mode != have.Recv.Mode && !(want.Recv.Mode == ast.Mut && have.Recv.Mode == ast.Borrow) && !(want.Recv.Mode == ast.Own && have.Recv.Mode == ast.Borrow) {
 			// A method that only borrows satisfies an interface that
 			// offers exclusive access: the caller gives more than it
-			// needs. The reverse would let a borrow mutate.
+			// needs. The reverse would let a borrow mutate. One that
+			// only borrows satisfies an interface that gives the value
+			// up, too: the value is dropped once the method has
+			// returned (#608 step 10, the adapter, as for a parameter).
 			return fmt.Sprintf("method %s takes its receiver by %s, the interface wants %s", m.Name, have.Recv.Mode, want.Recv.Mode), false
 		}
 		if len(want.Params) != len(have.Params) {

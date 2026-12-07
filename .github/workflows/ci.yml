@@ -498,7 +498,7 @@ jobs:
           echo "DEOX_WEBKIT_DRIVER=$webkit" >> "$GITHUB_ENV"
       - name: Restore the Jupyter modules
         id: jupyter
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/jupyter
           key: jupyter-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-jupyter.txt') }}
@@ -518,6 +518,15 @@ jobs:
           fi
           echo "$venv/bin" >> "$GITHUB_PATH"
           "$venv/bin/python3" -I -c "$modules"
+      # Saved from main only: a pull request's cache serves that pull
+      # request alone, and the repository's 10 GB of caches, full, then
+      # evicted what main's runs share (Gradle's, 7 December).
+      - name: Save the Jupyter modules
+        if: ${{ github.event_name != 'pull_request' && steps.jupyter.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/jupyter
+          key: jupyter-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-jupyter.txt') }}
       - run: scripts/test.sh ci-job driver
         env:
           SHARD: ${{ matrix.shard }}/3
@@ -549,9 +558,10 @@ jobs:
   safari:
     name: Safari (the pages of TestWebBrowser and the component tests)
     # The pages the driver job built, run in Safari through safaridriver
-    # (#467): the Safari half of TestWebBrowser, TestUIBrowser,
-    # TestUINestedBrowser and TestTodoBrowser, with DEOX_WEB_SITE. A
-    # macOS runner, so when the macos job runs.
+    # (#467): the Safari half of TestWebBrowser, TestTodoBrowser and
+    # every TestUI*Browser, with DEOX_WEB_SITE. Each test go lists must
+    # show a passing safari subtest, so none drops out unseen. A macOS
+    # runner, so when the macos job runs.
     if: ${{ needs.changes.outputs.ready == 'true' && (github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on') }}
     needs: [driver, changes]
     runs-on: macos-15
@@ -581,9 +591,11 @@ jobs:
           DEOX_WEB_SITE: ${{ runner.temp }}/web-site
           DEOX_SAFARI_DRIVER: /usr/bin/safaridriver
         run: |
-          go test ./cmd/deox -run '^(TestWebBrowser|TestUIBrowser|TestUINestedBrowser|TestTodoBrowser)$/^safari$' -count=1 -v 2>&1 | tee safari.log
-          for t in TestWebBrowser TestUIBrowser TestUINestedBrowser TestTodoBrowser; do
-            grep -q -- "--- PASS: $t/safari" safari.log
+          tests=$(go test ./cmd/deox -list '^(TestWebBrowser|TestUI[A-Za-z]*Browser|TestTodoBrowser)$' | grep '^Test')
+          [ -n "$tests" ]
+          go test ./cmd/deox -run "^($(echo $tests | tr ' ' '|'))\$/^safari\$" -count=1 -v 2>&1 | tee safari.log
+          for t in $tests; do
+            grep -q -- "--- PASS: $t/safari" safari.log || { echo "$t/safari did not pass"; exit 1; }
           done
 
   backends:
@@ -650,7 +662,7 @@ jobs:
       - name: Restore the Python modules
         if: matrix.half == 'c'
         id: venv
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/venv
           key: venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-requirements.txt') }}
@@ -673,6 +685,15 @@ jobs:
           fi
           echo "$venv/bin" >> "$GITHUB_PATH"
           "$venv/bin/python3" -I -c "$modules"
+      # Saved from main only: a pull request's cache serves that pull
+      # request alone, and the repository's 10 GB of caches, full, then
+      # evicted what main's runs share (Gradle's, 7 December).
+      - name: Save the Python modules
+        if: ${{ matrix.half == 'c' && github.event_name != 'pull_request' && steps.venv.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/venv
+          key: venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-requirements.txt') }}
       - name: Fetch the Wycheproof vectors
         if: matrix.half == 'c'
         # Pinned to a commit: the vectors are data this job trusts.
@@ -884,7 +905,8 @@ jobs:
       # Ubuntu 24.04 has no SDL3: a pinned release is built, and kept
       # until the script that builds it changes.
       - name: Restore SDL3
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: sdl3
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/sdl3
           key: sdl3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-sdl3.sh') }}
@@ -896,6 +918,15 @@ jobs:
             echo "LIBRARY_PATH=$RUNNER_TEMP/sdl3/lib"
             echo "LD_LIBRARY_PATH=$RUNNER_TEMP/sdl3/lib"
           } >> "$GITHUB_ENV"
+      # Saved from main only: a pull request's cache serves that pull
+      # request alone, and the repository's 10 GB of caches, full, then
+      # evicted what main's runs share (Gradle's, 7 December).
+      - name: Save SDL3
+        if: ${{ github.event_name != 'pull_request' && steps.sdl3.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sdl3
+          key: sdl3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-sdl3.sh') }}
       - run: scripts/test.sh ci-job sdl
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

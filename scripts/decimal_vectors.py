@@ -254,7 +254,7 @@ def vectors(out):
     out.write('//     python3 scripts/decimal_vectors.py > std/math/decimal/vectors_test.dx\n//\n')
     out.write('// decimal_test.dx draws the same operands and compares the checksum of\n')
     out.write('// each block of %d cases.\n\n' % BLOCK)
-    out.write('let case_count: size = %d\n\n' % CASES)
+    out.write('let case_count: int = %d\n\n' % CASES)
     out.write('// The checksum of each block of cases.\n')
     out.write('let block_sums: [%d]u64 = [\n' % len(sums))
     for s in sums:

@@ -1,0 +1,82 @@
+// An interface that gives its value to a method, `fn close(own)`, is
+// met by a method that only borrows its receiver (#608 step 10, the
+// adapter, as for a parameter): the value is dropped once the method
+// has returned. Through an interface value the method table's entry
+// takes the value out of its box, frees the box, and drops the value
+// after the call when the method lent it; a method that keeps its
+// receiver has it, and nothing is dropped twice. Through a bound the
+// value is the caller's local still, dropped where its scope ends.
+// With "value" or "generic" as argument the lending method panics
+// while it holds the value, which is dropped once all the same.
+import "os"
+
+struct Conn {
+    id: int
+    name: string
+}
+
+fn (c: own Conn) drop() => println(f"close {c.id} {c.name}")
+
+struct Bin {
+    held: List[Conn]
+}
+
+interface Closer {
+    fn close(own) -> int
+}
+
+interface Mover {
+    fn into(own, other: own Conn) -> int
+}
+
+// Lends its receiver.
+fn (c: Conn) close() -> int {
+    if c.id >= 100 { panic(f"conn {c.id} is refused") }
+    println(f"closing {c.id}")
+    return c.id
+}
+
+// Lends its receiver and its parameter.
+fn (c: Conn) into(other: Conn) -> int => c.id + other.id
+
+struct Keeper {
+    c: Conn
+}
+
+// Keeps its receiver: takes it apart.
+fn (k: Keeper) close() -> int {
+    let Keeper{ c } = k
+    let b = Bin{ held: [c] }
+    return b.held.len()
+}
+
+fn shut[C: Closer](c: C) -> int {
+    let n = c.close()
+    println("after the call, in shut")
+    return n
+}
+
+fn conn(id: int) -> Conn => Conn{ id: id, name: f"conn number {id}, on the heap" }
+
+fn main() {
+    let how = os.args().get(1) or ""
+    println(shut(conn(1)))
+    let v: Closer = conn(2)
+    println(v.close())
+    println("after the value's call")
+    let k: Closer = Keeper{ c: conn(3) }
+    println(k.close())
+    println(shut(Keeper{ c: conn(4) }))
+    let m: Mover = conn(5)
+    println(m.into(conn(6)))
+    let many: List[Closer] = [conn(7), Keeper{ c: conn(8) }]
+    let mut total = 0
+    for x in many.into_iter() { total += x.close() }
+    println(total)
+    if how == "value" {
+        let bad: Closer = conn(100)
+        println(bad.close())
+    }
+    if how == "generic" { println(shut(conn(200))) }
+    println("end")
+}

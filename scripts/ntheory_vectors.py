@@ -213,7 +213,7 @@ def main():
                 sums.append(h)
                 h = FNV0
         out.write('// %d drawn %s cases, seeded with 0x%x.\n' % (count, name, seed))
-        out.write('let %s_count: size = %d\n' % (name, count))
+        out.write('let %s_count: int = %d\n' % (name, count))
         out.write('let %s_sums: [%d]u64 = [\n' % (name, len(sums)))
         for s in sums:
             out.write('    0x%016x,\n' % s)
