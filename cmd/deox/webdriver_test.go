@@ -239,6 +239,9 @@ func startXvfb(t *testing.T) (*exec.Cmd, string) {
 // run's driver at path (driverFor), which takes the arguments portArgs
 // gives for its port. The session is the driver's alone until stop.
 func startWebDriver(t *testing.T, path string, portArgs func(int) []string, caps map[string]any, display bool) *webDriver {
+	if why := gaveUp(path); why != "" {
+		t.Fatal(why)
+	}
 	p := driverFor(t, path, portArgs, display)
 	p.busy.Lock()
 	d := &webDriver{base: p.base, proc: p, from: p.out.Len()}
@@ -260,10 +263,7 @@ func startWebDriver(t *testing.T, path string, portArgs func(int) []string, caps
 	var err error
 	for try := 1; ; try++ {
 		err = open()
-		if !retryLaunch(path, try, err) {
-			if err != nil && slowLaunch(err) && gaveUp(path) {
-				t.Logf("%s: the session did not open (%v); not tried again, as an earlier test's tries all failed", path, err)
-			}
+		if !retryLaunch(try, err) {
 			break
 		}
 		if try == 1 {
@@ -303,20 +303,28 @@ const sessionTries = 3
 var sessionRetryPause = 5 * time.Second
 
 // retryLaunch reports whether a session's try that ended in err is
-// followed by another: only a launch that timed out, only up to
-// sessionTries, and not in a driver whose browser timed out on every
-// try of an earlier test, which would make each test spend three
-// launches on it, nine of them more than the Safari job's 15 minutes.
-func retryLaunch(path string, try int, err error) bool {
-	return err != nil && try < sessionTries && slowLaunch(err) && !gaveUp(path)
+// followed by another: only a launch that timed out, and only up to
+// sessionTries.
+func retryLaunch(try int, err error) bool {
+	return err != nil && try < sessionTries && slowLaunch(err)
 }
 
 // gaveUpOn holds the drivers whose browser timed out on every try of a
-// session in this run: later sessions in them get one try.
+// session in this run. A later test in one fails at once, launching
+// nothing: a launch a test, 90 s each after the first test's three,
+// would pass the Safari job's 15 minutes before its log says which
+// test failed.
 var gaveUpOn sync.Map
 
-func giveUp(path string)      { gaveUpOn.Store(path, true) }
-func gaveUp(path string) bool { _, ok := gaveUpOn.Load(path); return ok }
+func giveUp(path string) { gaveUpOn.Store(path, true) }
+
+// gaveUp is why a session is not asked of the driver at path, or "".
+func gaveUp(path string) string {
+	if _, ok := gaveUpOn.Load(path); !ok {
+		return ""
+	}
+	return path + ": an earlier test's tries to open a session all timed out launching the browser; not launched again in this run"
+}
 
 // slowLaunch reports whether err is a session's launch timing out: the
 // client's own timeout, or a driver that says it timed out connecting
@@ -586,17 +594,21 @@ func TestWebDriverShared(t *testing.T) {
 	if slowLaunch(errors.New("POST /session: session not created: only one session at a time")) {
 		t.Error("a refusal that is not a timeout is taken for a slow launch")
 	}
-	// Once a test's tries all timed out, later sessions in that driver
-	// get one try, so that a browser that never launches costs the job
-	// one launch a test.
+	// A slow launch is tried sessionTries times; once a test's tries
+	// all timed out, a later test in that driver fails before launching
+	// anything, so that a browser that never launches costs the job one
+	// test's tries.
 	slow := errors.New("POST /session: session not created: The session timed out while connecting to a Safari instance.")
-	const other = "/no/such/driver"
-	if !retryLaunch(other, 1, slow) || !retryLaunch(other, 2, slow) || retryLaunch(other, sessionTries, slow) {
+	if !retryLaunch(1, slow) || !retryLaunch(2, slow) || retryLaunch(sessionTries, slow) {
 		t.Errorf("a slow launch is not tried %d times", sessionTries)
+	}
+	const other = "/no/such/driver"
+	if gaveUp(other) != "" {
+		t.Error("a driver gave up before any session failed")
 	}
 	giveUp(other)
 	defer gaveUpOn.Delete(other)
-	if retryLaunch(other, 1, slow) {
-		t.Error("a driver whose earlier tries all timed out is tried again")
+	if gaveUp(other) == "" {
+		t.Error("a driver whose earlier tries all timed out is launched again")
 	}
 }
