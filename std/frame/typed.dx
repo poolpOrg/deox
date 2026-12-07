@@ -7,7 +7,7 @@
 /// the largest scale of its values; Overflow when a value does not fit
 /// 38 digits at that scale, or a Date is outside the years 1677 to
 /// 2262.
-pub fn from_rows[T: fields[int | i64 | i32 | i16 | i8 | float | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[float] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]](rows: []T) -> Frame! {
+pub fn from_rows[T: fields[int | i64 | i32 | i16 | i8 | float | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[float] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]](rows: []T) -> Frame! {
     let mut cols = [Column][]
     for f in fields[T] {
         let name = f.tag("frame") or f.name
@@ -20,7 +20,7 @@ pub fn from_rows[T: fields[int | i64 | i32 | i16 | i8 | float | f32 | bool | str
             for r in rows {
                 match type f.type {
                     int | i64 | i32 | i16 | i8 => b.int(f.get(r) as i64, true)
-                    float | f32                => b.float(f.get(r) as float, true)
+                    float | f64 | f32          => b.float(f.get(r) as float, true)
                     bool                       => b.boolean(f.get(r), true)
                     string                     => b.str(f.get(r), true)
                     decimal.Decimal            => decs.push(Some(f.get(r)))
@@ -29,7 +29,7 @@ pub fn from_rows[T: fields[int | i64 | i32 | i16 | i8 | float | f32 | bool | str
                         Some(x) => b.int(x as i64, true)
                         None    => b.int(0, false)
                     }
-                    float? | f32?              => match f.get(r) {
+                    float? | f64? | f32?       => match f.get(r) {
                         Some(x) => b.float(x as float, true)
                         None    => b.float(0.0, false)
                     }
@@ -50,7 +50,7 @@ pub fn from_rows[T: fields[int | i64 | i32 | i16 | i8 | float | f32 | bool | str
             }
             let kind = match type f.type {
                 int | i64 | i32 | i16 | i8 | int? | i64? | i32? | i16? | i8? => Type.I64
-                float | f32 | float? | f32?        => Type.F64
+                float | f64 | f32 | float? | f64? | f32?                     => Type.F64
                 bool | bool?                       => Type.Bool
                 string | string?                   => Type.Str
                 decimal.Decimal | decimal.Decimal? => Type.Dec(scale: fill_decimals(&b, decs, name)?)
@@ -99,14 +99,14 @@ fn nanos_of(d: time.Date, name: string, row: int) -> i64! {
 /// The names and types of the columns from_rows makes of a T. A
 /// Decimal field is Dec of scale 0 here, since its scale is its
 /// values'.
-pub fn schema[T: fields[int | i64 | i32 | i16 | i8 | float | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[float] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -> List[Field] {
+pub fn schema[T: fields[int | i64 | i32 | i16 | i8 | float | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[float] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -> List[Field] {
     let mut out = [Field][]
     for f in fields[T] {
         let name = f.tag("frame") or f.name
         if name != "-" {
             out.push(Field{ name: name, kind: match type f.type {
                 int | i64 | i32 | i16 | i8 | int? | i64? | i32? | i16? | i8? => Type.I64
-                float | f32 | float? | f32?        => Type.F64
+                float | f64 | f32 | float? | f64? | f32?                     => Type.F64
                 bool | bool?                       => Type.Bool
                 string | string?                   => Type.Str
                 decimal.Decimal | decimal.Decimal? => Type.Dec(scale: 0)
@@ -123,7 +123,7 @@ pub fn schema[T: fields[int | i64 | i32 | i16 | i8 | float | f32 | bool | string
 /// no column, a column of another type, or nulls where the field is
 /// not an Option, with a line for each such field; Overflow when a
 /// value does not fit a narrow field.
-pub fn (fr: Frame) rows[T: fields[int | i64 | i32 | i16 | i8 | float | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[float] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -> List[T]! {
+pub fn (fr: Frame) rows[T: fields[int | i64 | i32 | i16 | i8 | float | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[float] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -> List[T]! {
     let mut at = [int][]
     let mut why = [string][]
     for f in fields[T] {
@@ -135,6 +135,7 @@ pub fn (fr: Frame) rows[T: fields[int | i64 | i32 | i16 | i8 | float | f32 | boo
             i16              => (Type.I64, false, "i16")
             i8               => (Type.I64, false, "i8")
             float            => (Type.F64, false, "float")
+            f64              => (Type.F64, false, "f64")
             f32              => (Type.F64, false, "f32")
             bool             => (Type.Bool, false, "bool")
             string           => (Type.Str, false, "string")
@@ -146,6 +147,7 @@ pub fn (fr: Frame) rows[T: fields[int | i64 | i32 | i16 | i8 | float | f32 | boo
             i16?             => (Type.I64, true, "i16")
             i8?              => (Type.I64, true, "i8")
             float?           => (Type.F64, true, "float")
+            f64?             => (Type.F64, true, "f64")
             f32?             => (Type.F64, true, "f32")
             bool?            => (Type.Bool, true, "bool")
             string?          => (Type.Str, true, "string")
@@ -187,6 +189,7 @@ pub fn (fr: Frame) rows[T: fields[int | i64 | i32 | i16 | i8 | float | f32 | boo
                     i16              => narrow16(fr.cols[k], i)?
                     i8               => narrow8(fr.cols[k], i)?
                     float            => fr.cols[k].fval(i)
+                    f64              => fr.cols[k].fval(i) as f64
                     f32              => fr.cols[k].fval(i) as f32
                     bool             => fr.cols[k].bval(i)
                     string           => fr.cols[k].sval(i)
@@ -198,6 +201,7 @@ pub fn (fr: Frame) rows[T: fields[int | i64 | i32 | i16 | i8 | float | f32 | boo
                     i16?             => if skip || fr.cols[k].null(i) { None } else { Some(narrow16(fr.cols[k], i)?) }
                     i8?              => if skip || fr.cols[k].null(i) { None } else { Some(narrow8(fr.cols[k], i)?) }
                     float?           => if skip || fr.cols[k].null(i) { None } else { Some(fr.cols[k].fval(i)) }
+                    f64?             => if skip || fr.cols[k].null(i) { None } else { Some(fr.cols[k].fval(i) as f64) }
                     f32?             => if skip || fr.cols[k].null(i) { None } else { Some(fr.cols[k].fval(i) as f32) }
                     bool?            => if skip || fr.cols[k].null(i) { None } else { Some(fr.cols[k].bval(i)) }
                     string?          => if skip || fr.cols[k].null(i) { None } else { Some(fr.cols[k].sval(i)) }

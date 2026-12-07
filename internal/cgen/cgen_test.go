@@ -221,6 +221,13 @@ func TestPrograms(t *testing.T) {
 			wantOut: "let 2\nclose 2\nafter let\nfull 4\nclose 4\nafter match\nused 6 6\nclose 6\nafter used\nwalk 8\nclose 8\nafter walk\nend 1 0 1 0 1 0\ntwo had 2\none two again 2 3\n5 4 6 7\n9 8\nclose 9\nclose 8\nclose 6\nclose 7\nclose 5\nclose 4\nclose 2\nclose 3\nclose 1\nclose 7\nclose 5\nclose 3\nclose 1\n",
 		},
 		{
+			// Package-level values checked in a check of a body that
+			// is undone are checked again, and a call's defaults are
+			// built once.
+			file:    "undonevalue.dx",
+			wantOut: "conn-1conn-4 x-7\nclose 1\n46 42 3 conn-4\nconn-5conn-4 x-7\nclose 5\n50\n",
+		},
+		{
 			// copyable inferred from an implicit copy of a T: the use is
 			// the copy.
 			file:    "infercopy.dx",
@@ -2103,6 +2110,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/infercopy.dx", must: true},
 		{file: "../checker/testdata/ok/recheck.dx", must: true},
 		{file: "../checker/testdata/ok/tupletwice.dx", must: true},
+		{file: "../checker/testdata/ok/undonevalue.dx", must: true},
 		{file: "../checker/testdata/ok/adapterpanic.dx", args: []string{"value"}, must: true},
 		{file: "../checker/testdata/ok/adapterpanic.dx", args: []string{"generic"}, must: true},
 		{file: "../checker/testdata/ok/handover.dx", must: true},

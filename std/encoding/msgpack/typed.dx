@@ -35,7 +35,7 @@
 // a u8 is a Mismatch that names the field's path. A str or a bin goes
 // into a string or a bytes field alike.
 //
-// A field's type is i8 to i64, int, u8 to u64, f32, f64, bool, string,
+// A field's type is i8 to i64, int, u8 to u64, f32, f64, float, bool, string,
 // bytes, Value or time.Date, an Option or a List of the common ones, or
 // a type that encodes and decodes itself: a nested struct says so with
 // a line each,
@@ -114,7 +114,7 @@ fn put_date(out: mut string, d: time.Date) => put_timestamp(&out, d.unix() as i6
 
 /// The MessagePack map for v: its fields as keys, in declaration order,
 /// as Go's library writes a struct with the same fields and tags.
-pub fn encode_struct[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f32 | f64 | bool | string | bytes | Value | time.Date | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[u32] | Option[u64] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[time.Date] | List[int] | List[i64] | List[u32] | List[u64] | List[f64] | List[string] | List[bytes]]](v: T) -> bytes {
+pub fn encode_struct[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f32 | f64 | float | bool | string | bytes | Value | time.Date | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[u32] | Option[u64] | Option[f64] | Option[float] | Option[bool] | Option[string] | Option[bytes] | Option[time.Date] | List[int] | List[i64] | List[u32] | List[u64] | List[f64] | List[float] | List[string] | List[bytes]]](v: T) -> bytes {
     let mut w = Writer{ out: "" }
     encode_to(v, &w)
     let Writer{ out } = w
@@ -122,7 +122,7 @@ pub fn encode_struct[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64
 }
 
 /// encode_struct, written into out.
-pub fn encode_to[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f32 | f64 | bool | string | bytes | Value | time.Date | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[u32] | Option[u64] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[time.Date] | List[int] | List[i64] | List[u32] | List[u64] | List[f64] | List[string] | List[bytes]]](v: T, out: mut Writer) {
+pub fn encode_to[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f32 | f64 | float | bool | string | bytes | Value | time.Date | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[u32] | Option[u64] | Option[f64] | Option[float] | Option[bool] | Option[string] | Option[bytes] | Option[time.Date] | List[int] | List[i64] | List[u32] | List[u64] | List[f64] | List[float] | List[string] | List[bytes]]](v: T, out: mut Writer) {
     let mut body = Writer{ out: "" }
     let mut n: int = 0
     for f in fields[T] {
@@ -140,6 +140,7 @@ pub fn encode_to[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f
                 u64               => f.get(v) == 0
                 f32               => f.get(v) == 0.0
                 f64               => f.get(v) == 0.0
+                float             => f.get(v) == 0.0
                 bool              => !f.get(v)
                 string            => f.get(v).len() == 0
                 bytes             => f.get(v).len() == 0
@@ -153,6 +154,7 @@ pub fn encode_to[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f
                 u32?              => f.get(v).is_none()
                 u64?              => f.get(v).is_none()
                 f64?              => f.get(v).is_none()
+                float?            => f.get(v).is_none()
                 bool?             => f.get(v).is_none()
                 string?           => f.get(v).is_none()
                 bytes?            => f.get(v).is_none()
@@ -162,6 +164,7 @@ pub fn encode_to[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f
                 List[u32]         => f.get(v).len() == 0
                 List[u64]         => f.get(v).len() == 0
                 List[f64]         => f.get(v).len() == 0
+                List[float]       => f.get(v).len() == 0
                 List[string]      => f.get(v).len() == 0
                 List[bytes]       => f.get(v).len() == 0
             }
@@ -180,6 +183,7 @@ pub fn encode_to[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f
                     u64               => put_fixed_uint(&body.out, f.get(v) as u64, 8)
                     f32               => write(Value.Float32(f.get(v)), &body.out)
                     f64               => write(Value.Float64(f.get(v)), &body.out)
+                    float             => write(Value.Float64(f.get(v) as f64), &body.out)
                     bool              => write(Value.Bool(f.get(v)), &body.out)
                     string            => put_str(&body.out, f.get(v))
                     bytes             => put_bin(&body.out, f.get(v))
@@ -212,6 +216,10 @@ pub fn encode_to[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f
                     }
                     f64?              => match f.get(v) {
                         Some(y) => write(Value.Float64(y), &body.out)
+                        None    => body.out.push_byte(0xC0)
+                    }
+                    float?            => match f.get(v) {
+                        Some(y) => write(Value.Float64(y as f64), &body.out)
                         None    => body.out.push_byte(0xC0)
                     }
                     bool?             => match f.get(v) {
@@ -250,6 +258,10 @@ pub fn encode_to[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f
                         put_array_header(&body.out, f.get(v).len())
                         for y in f.get(v) { write(Value.Float64(y), &body.out) }
                     }
+                    List[float]       => {
+                        put_array_header(&body.out, f.get(v).len())
+                        for y in f.get(v) { write(Value.Float64(y as f64), &body.out) }
+                    }
                     List[string]      => {
                         put_array_header(&body.out, f.get(v).len())
                         for y in f.get(v) { put_str(&body.out, y) }
@@ -270,7 +282,7 @@ pub fn encode_to[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f
 /// v as an array of its fields' values in declaration order, with no
 /// names and no omitempty: what Go's library writes for a struct tagged
 /// as_array.
-pub fn encode_array_to[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f32 | f64 | bool | string | bytes | Value | time.Date | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[u32] | Option[u64] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[time.Date] | List[int] | List[i64] | List[u32] | List[u64] | List[f64] | List[string] | List[bytes]]](v: T, out: mut Writer) {
+pub fn encode_array_to[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f32 | f64 | float | bool | string | bytes | Value | time.Date | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[u32] | Option[u64] | Option[f64] | Option[float] | Option[bool] | Option[string] | Option[bytes] | Option[time.Date] | List[int] | List[i64] | List[u32] | List[u64] | List[f64] | List[float] | List[string] | List[bytes]]](v: T, out: mut Writer) {
     let mut body = Writer{ out: "" }
     let mut n: int = 0
     for f in fields[T] {
@@ -289,6 +301,7 @@ pub fn encode_array_to[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u
                 u64               => put_fixed_uint(&body.out, f.get(v) as u64, 8)
                 f32               => write(Value.Float32(f.get(v)), &body.out)
                 f64               => write(Value.Float64(f.get(v)), &body.out)
+                float             => write(Value.Float64(f.get(v) as f64), &body.out)
                 bool              => write(Value.Bool(f.get(v)), &body.out)
                 string            => put_str(&body.out, f.get(v))
                 bytes             => put_bin(&body.out, f.get(v))
@@ -321,6 +334,10 @@ pub fn encode_array_to[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u
                 }
                 f64?              => match f.get(v) {
                     Some(y) => write(Value.Float64(y), &body.out)
+                    None    => body.out.push_byte(0xC0)
+                }
+                float?            => match f.get(v) {
+                    Some(y) => write(Value.Float64(y as f64), &body.out)
                     None    => body.out.push_byte(0xC0)
                 }
                 bool?             => match f.get(v) {
@@ -359,6 +376,10 @@ pub fn encode_array_to[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u
                     put_array_header(&body.out, f.get(v).len())
                     for y in f.get(v) { write(Value.Float64(y), &body.out) }
                 }
+                List[float]       => {
+                    put_array_header(&body.out, f.get(v).len())
+                    for y in f.get(v) { write(Value.Float64(y as f64), &body.out) }
+                }
                 List[string]      => {
                     put_array_header(&body.out, f.get(v).len())
                     for y in f.get(v) { put_str(&body.out, y) }
@@ -377,7 +398,7 @@ pub fn encode_array_to[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u
 
 /// The T that data, a MessagePack map, describes: decode, then
 /// from_value.
-pub fn decode_struct[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f32 | f64 | bool | string | bytes | Value | time.Date | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[u32] | Option[u64] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[time.Date] | List[int] | List[i64] | List[u32] | List[u64] | List[f64] | List[string] | List[bytes]]](data: bytes) -> T! {
+pub fn decode_struct[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f32 | f64 | float | bool | string | bytes | Value | time.Date | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[u32] | Option[u64] | Option[f64] | Option[float] | Option[bool] | Option[string] | Option[bytes] | Option[time.Date] | List[int] | List[i64] | List[u32] | List[u64] | List[f64] | List[float] | List[string] | List[bytes]]](data: bytes) -> T! {
     let v = decode(data)?
     return from_value(v)
 }
@@ -386,7 +407,7 @@ pub fn decode_struct[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64
 /// or its own name names, a key that is absent or nil as the field's
 /// zero value. Nil is a struct of zero values. A key of the wrong type
 /// is a Mismatch that names its path from v: "file_info.size".
-pub fn from_value[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f32 | f64 | bool | string | bytes | Value | time.Date | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[u32] | Option[u64] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[time.Date] | List[int] | List[i64] | List[u32] | List[u64] | List[f64] | List[string] | List[bytes]]](v: Value) -> T! {
+pub fn from_value[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f32 | f64 | float | bool | string | bytes | Value | time.Date | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[u32] | Option[u64] | Option[f64] | Option[float] | Option[bool] | Option[string] | Option[bytes] | Option[time.Date] | List[int] | List[i64] | List[u32] | List[u64] | List[f64] | List[float] | List[string] | List[bytes]]](v: Value) -> T! {
     match v {
         Map(_, _) => { }
         Nil       => { }
@@ -408,6 +429,7 @@ pub fn from_value[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | 
                 u64               => want_uint(raw, key, 64)? as u64
                 f32               => want_f32(raw, key)?
                 f64               => want_f64(raw, key)?
+                float             => want_f64(raw, key)? as float
                 bool              => want_bool(raw, key)?
                 string            => want_string(raw, key)?
                 bytes             => want_bytes(raw, key)?
@@ -439,6 +461,7 @@ pub fn from_value[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | 
                 u32?              => if present(raw).is_none() { None } else { Some(want_uint(raw, key, 32)? as u32) }
                 u64?              => if present(raw).is_none() { None } else { Some(want_uint(raw, key, 64)? as u64) }
                 f64?              => if present(raw).is_none() { None } else { Some(want_f64(raw, key)?) }
+                float?            => if present(raw).is_none() { None } else { Some(want_f64(raw, key)? as float) }
                 bool?             => if present(raw).is_none() { None } else { Some(want_bool(raw, key)?) }
                 string?           => if present(raw).is_none() { None } else { Some(want_string(raw, key)?) }
                 bytes?            => if present(raw).is_none() { None } else { Some(want_bytes(raw, key)?) }
@@ -468,6 +491,11 @@ pub fn from_value[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | 
                     for (i, x) in enumerate(elements(raw, key)?.into_iter()) { out.push(want_f64(Some(x), f"{key}[{i}]")?) }
                     out
                 }
+                List[float]       => {
+                    let mut out = [float][]
+                    for (i, x) in enumerate(elements(raw, key)?.into_iter()) { out.push(want_f64(Some(x), f"{key}[{i}]")? as float) }
+                    out
+                }
                 List[string]      => {
                     let mut out = [string][]
                     for (i, x) in enumerate(elements(raw, key)?.into_iter()) { out.push(want_string(Some(x), f"{key}[{i}]")?) }
@@ -486,7 +514,7 @@ pub fn from_value[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | 
 /// The T that an Array describes, its elements the fields in
 /// declaration order, as Go's library writes a struct tagged as_array.
 /// Elements past the end are zero values, and Nil is a struct of them.
-pub fn from_array[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f32 | f64 | bool | string | bytes | Value | time.Date | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[u32] | Option[u64] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[time.Date] | List[int] | List[i64] | List[u32] | List[u64] | List[f64] | List[string] | List[bytes]]](v: Value) -> T! {
+pub fn from_array[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f32 | f64 | float | bool | string | bytes | Value | time.Date | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[u32] | Option[u64] | Option[f64] | Option[float] | Option[bool] | Option[string] | Option[bytes] | Option[time.Date] | List[int] | List[i64] | List[u32] | List[u64] | List[f64] | List[float] | List[string] | List[bytes]]](v: Value) -> T! {
     match v {
         Array(_) => { }
         Nil      => { }
@@ -516,6 +544,7 @@ pub fn from_array[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | 
                 u64               => want_uint(raw, path, 64)? as u64
                 f32               => want_f32(raw, path)?
                 f64               => want_f64(raw, path)?
+                float             => want_f64(raw, path)? as float
                 bool              => want_bool(raw, path)?
                 string            => want_string(raw, path)?
                 bytes             => want_bytes(raw, path)?
@@ -547,6 +576,7 @@ pub fn from_array[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | 
                 u32?              => if present(raw).is_none() { None } else { Some(want_uint(raw, path, 32)? as u32) }
                 u64?              => if present(raw).is_none() { None } else { Some(want_uint(raw, path, 64)? as u64) }
                 f64?              => if present(raw).is_none() { None } else { Some(want_f64(raw, path)?) }
+                float?            => if present(raw).is_none() { None } else { Some(want_f64(raw, path)? as float) }
                 bool?             => if present(raw).is_none() { None } else { Some(want_bool(raw, path)?) }
                 string?           => if present(raw).is_none() { None } else { Some(want_string(raw, path)?) }
                 bytes?            => if present(raw).is_none() { None } else { Some(want_bytes(raw, path)?) }
@@ -574,6 +604,11 @@ pub fn from_array[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | 
                 List[f64]         => {
                     let mut out = [f64][]
                     for (i, x) in enumerate(elements(raw, path)?.into_iter()) { out.push(want_f64(Some(x), f"{path}[{i}]")?) }
+                    out
+                }
+                List[float]       => {
+                    let mut out = [float][]
+                    for (i, x) in enumerate(elements(raw, path)?.into_iter()) { out.push(want_f64(Some(x), f"{path}[{i}]")? as float) }
                     out
                 }
                 List[string]      => {
