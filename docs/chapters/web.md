@@ -23,9 +23,24 @@ page cannot load a module from a `file://` address. A wait (a sleep, an
 event, a fetch) parks its task and returns to the browser's event loop,
 so the page goes on meanwhile.
 
+**What a page weighs.** examples/todo's module is 517,251 bytes,
+158,916 gzipped, and the page of std/ui's benchmark 131,878 gzipped
+against 8,180 for the same page in Preact (2026-12-07). It is code,
+not the runtime (25 KB): the program and std/ui's generic functions
+made for its messages, about 157 KB each, and the cleanup handlers of
+a panic's unwinding, 67 KB; Asyncify, which lets a task park in a
+page, makes all of that code 65% larger. bench/RESULTS.md, "a std/ui
+page: what its module carries", has the tables and what could go next.
+
 A file built for a page alone has the `_wasi` suffix, `page_wasi.dx`, or
 starts with `@build(os == "wasi")`. `deox check -target wasi/wasm32 PATH`
 checks it without building.
+
+The programs of this chapter are checked by the test suite, for a page
+and for this machine, and what the component prints is compared with
+what is shown below; no test loads these pages in a browser. They were
+tried in one by hand. examples/web and examples/todo are the pages CI
+loads in browsers (cmd/deox's browser tests).
 
 ## A page with `std/dom`
 
@@ -152,11 +167,14 @@ fn (c: Counter) view() -> ui.Node[Msg] {
   `ui.batch`, `ui.stop()`, or `ui.none()`.
 - **A list's rows are `ui.keyed(key, node)`**, so that a row that moves
   keeps its element.
-- **A drawing is a subtree**: what stands in a `ui.svg` is made as
-  SVG's elements, by name.
+- **A drawing is a subtree**: what stands in an `svg` element
+  (`ui.svg`) is made as SVG's, by where it stands, except what a
+  `foreignObject`, a `desc` or a `title` holds, which is HTML again.
 - **The address is state.** `ui.push_url(url)` and `ui.replace_url(url)`
   change it with no page loaded, and `ui.on_address(f)` sends `f` of
-  the address each time it changes, the back button included.
+  the address each time it changes: by those two, and by the back and
+  forward buttons. It does not send the address the page starts at,
+  which the page reads itself, with `dom.path()`, below.
 
 ## In a page, and on a server
 
@@ -253,29 +271,32 @@ fn main() {
   client; `web.request(method, url, body)` makes any request, whose
   `headers` are set before `client.send(req)`.
 - A response is read whole: `status`, `reason`, `headers` and `body`.
-  A 404 is an `Ok` response whose `ok()` is false; an error is the
-  request that did not get an answer, `Io`, `Malformed` or `Timeout`.
+  A 404 is an `Ok` response whose `ok()` is false. An error is `Io`,
+  a request that got no answer; `Timeout`; or `Malformed`, one refused
+  before it is sent, a body on a GET or a header `fetch` rejects.
 - `web.client()` waits 30 seconds; its `timeout` and
   `follow_redirects` are fields. `get_ctx` and `send_ctx` give up
   when a context is done, and `web.is_cancelled(e)` tells that apart.
 - The request parks its task and the page goes on. The page's rules
   apply: another origin answers only as its CORS allows, and only the
   headers it exposes are seen.
-- Built for anything but `wasi`, a request is an error that says there
-  is no page; `std/net/http` is the client there.
+- Built for another hosted target, a request is an error that says
+  there is no page, and `std/net/http` is the client there; a
+  freestanding target has no `std/web`.
 
 ## Not there yet
 
-- A handler gets a field's text or a key, not the event: no
-  coordinates, no modifiers, no drag, wheel or pointer events.
+- A handler gets a field's text or a key, not the event: `on(name, m)`
+  hears any event, pointer and wheel ones included, but not its
+  coordinates or its modifiers.
 - A child component is a function from its part of the state, its
   messages wrapped by `ui.map`: it has no state of its own.
 - A page cannot take over the HTML a server rendered (hydration): it
   renders again.
 - No WebSocket in a page, and a response's body is read whole, not
   streamed.
-- `std/ui` makes rows slower than a JavaScript framework, and the
-  module is larger than one.
+- `std/ui` makes rows in 2.4 to 3.2 times Preact's time
+  (docs/components.md), and a page is sixteen times Preact's download.
 
 [#1102](https://github.com/poolpOrg/deox/issues/1102) lists these and
 the rest; examples/todo is a whole page to read.
