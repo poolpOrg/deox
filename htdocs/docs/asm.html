@@ -1405,11 +1405,46 @@ named by <code>sym</code>; the arm64 entry calls the deox half's <code>mmu_on</c
 the same way.</li>
 </ul>
 <p>Tested by <code>TestBoot</code>: the three kernels boot under QEMU and print
-what they printed, with no assembly file compiled or linked. Its
-build uses the C backend; the objects also build under the LLVM
-backend, which was checked by hand and is not in a test. Left for
-the last part: the timers, and with them the first interrupt entry
-that runs.</p>
+what they printed, with no assembly file compiled or linked.</p>
+<p><em>The last part is done:</em> each kernel takes timer interrupts through
+an entry written in deox. <code>timer_entry</code> in each boot_ARCH.dx is an
+<code>extern "interrupt"</code> function: it saves the registers a function
+under C's convention may change, the vector and floating-point ones
+among them since the handler is compiled code that may use them,
+calls the handler by <code>sym</code>, restores them and returns as the
+architecture returns from an interrupt. The handler, <code>on_timer</code> in
+kernel.dx, is an exported deox function: it counts the interrupt
+and has the machine raise the next. main takes three and goes on.</p>
+<ul>
+<li><strong>riscv64</strong>: <code>stvec</code> points at the entry, and the firmware raises
+the supervisor timer interrupt when asked through SBI's
+<code>set_timer</code>, which the handler asks again.</li>
+<li><strong>arm64</strong>: <code>VBAR_EL1</code> points at a table of sixteen vectors, laid
+out in the function that sets it, whose sixth branches to the
+entry; the EL1 physical timer is interrupt 30 of the machine's
+GICv2, which the deox half turns on, and the handler takes the
+interrupt from the GIC, sets the timer again and tells the GIC it
+is done.</li>
+<li><strong>amd64</strong>: gate 32 of an interrupt table names the entry; the
+interval timer raises it through the two interrupt controllers,
+which the deox half sets up over its port I/O. The entry saves
+the vector state with <code>fxsave</code>. The plan named the LAPIC's timer.
+The interval timer was taken because this is a boot test, there
+to show that an interrupt entry written in deox runs, and not a
+kernel's choice of timer: the LAPIC's registers are at 4 GiB less
+18 MiB and the boot code maps the first GiB. Nothing in the
+language stands in the way; the LAPIC's timer needs one more
+page-table entry and the same entry.
+The functions that touch a control register, set the vector, arm
+the timer, mask interrupts or wait for one are functions written
+in assembly too, of two or three instructions each.</li>
+</ul>
+<p>Tested by <code>TestBoot</code>, which now builds each kernel under both
+backends and boots both: the serial port must say "3 timer
+interrupts taken" between the listing and the panic, and main only
+gets there once the handler has run three times. No other
+interrupt or exception has an entry: one that arrived would stop
+the kernel, which the test's timeout would report.</p>
 </li>
 <li>**riscv64, <code>386</code>, <code>arm</code> and <code>riscv32</code>**, and the Cortex-Ms'
 switch. The step-2 program on each: <code>linux/386</code> and <code>linux/arm</code>
