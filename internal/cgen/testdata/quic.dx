@@ -5,6 +5,8 @@
 //   quic serve ADDR CERT KEY     echoes every stream and datagram; prints "listening ADDR"
 //   quic echo ADDR CA NAME       four streams, a datagram, and a stream after moving
 //                                to a new socket, through a server; "ok ..." each
+//   quic resume ADDR CA NAME     two connections of one configuration, the second
+//                                resumed by the ticket of the first; "ok resumed"
 
 import "crypto/x509"
 import "io"
@@ -135,14 +137,49 @@ fn client(addr: string, ca: string, name: string) {
     c.close(0, "done")
 }
 
+// Two connections of one configuration, a stream through each: the
+// first a full handshake that leaves a ticket, the second resumed by it.
+fn resume(addr: string, ca: string, name: string) {
+    let pem = os.read_file(ca) or panic("the CA file")
+    let mut roots = x509.pool()
+    discard roots.add_pem(pem)
+    let mut cfg = quic.config(alpn())
+    cfg.name = name
+    cfg.roots = roots
+    for k in 0..2 {
+        let c = match quic.dial(addr, cfg.copy()) {
+            Ok(c)  => c
+            Err(e) => {
+                println(f"FAIL dial {k}: {e.message()}")
+                os.exit(1)
+            }
+        }
+        match one(c, k) {
+            Ok(_)  => { }
+            Err(e) => println(f"FAIL stream {k}: {e.message()}")
+        }
+        if k == 0 {
+            if c.resumed() { println("FAIL the first connection resumed") }
+            if cfg.tickets.len() == 0 { println("FAIL no ticket after the first connection") }
+        } else if c.resumed() {
+            println("ok resumed")
+        } else {
+            println("FAIL the second connection did not resume")
+        }
+        c.close(0, "done")
+    }
+}
+
 fn main() {
     let args = os.args()
     if args.len() == 5 && args[1] == "serve" {
         serve(args[2], args[3], args[4])
     } else if args.len() == 5 && args[1] == "echo" {
         client(args[2], args[3], args[4])
+    } else if args.len() == 5 && args[1] == "resume" {
+        resume(args[2], args[3], args[4])
     } else {
-        println("usage: quic serve ADDR CERT KEY | quic echo ADDR CA NAME")
+        println("usage: quic serve ADDR CERT KEY | quic echo ADDR CA NAME | quic resume ADDR CA NAME")
         os.exit(2)
     }
 }

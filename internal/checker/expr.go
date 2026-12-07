@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"bytes"
 	"fmt"
 	"math/big"
 	"slices"
@@ -677,10 +678,19 @@ func (c *Checker) describeNonValue(op *operand, what string) {
 			if op.sig != nil && len(op.sig.Params) == 0 {
 				// xs.len where xs.len() was meant.
 				call := op.fn.Name() + "()"
+				var fix *token.Fix
 				if op.sel != nil {
 					call = exprText(op.sel.X, "x") + "." + call
+					// The name's end, found in the source from where the
+					// selector is said to be.
+					if src := c.srcs[c.file]; src != nil && op.sel.At.Offset < len(src) {
+						if i := bytes.Index(src[op.sel.At.Offset:], []byte(op.sel.Sel)); i >= 0 && i <= 2 {
+							end := op.sel.At.Offset + i + len(op.sel.Sel)
+							fix = c.edit("Call "+op.fn.Name(), end, end, "()")
+						}
+					}
 				}
-				c.errorf(op.pos, "%s is a method: call it, %s", op.fn.Name(), call)
+				c.fixf(op.pos, fix, "%s is a method: call it, %s", op.fn.Name(), call)
 				return
 			}
 			c.errorf(op.pos, "%s is a method: call it with its arguments, or wrap it in a closure to pass it", op.fn.Name())
@@ -1081,7 +1091,11 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 			return c.invalidOp(e.At)
 		}
 		if is := foreignNames[e.Name]; is != "" {
-			c.errorf(e.At, "undefined: %s; deox writes %s", e.Name, is)
+			var fix *token.Fix
+			if word := foreignWords[e.Name]; word != "" {
+				fix = c.edit("Write "+word+" for "+e.Name, e.At.Offset, e.At.Offset+len(e.Name), word)
+			}
+			c.fixf(e.At, fix, "undefined: %s; deox writes %s", e.Name, is)
 			return c.invalidOp(e.At)
 		}
 		c.errorf(e.At, "undefined: %s", e.Name)
@@ -1179,7 +1193,7 @@ func (c *Checker) basicLit(e *ast.BasicLit) *operand {
 		return &operand{mode: value, typ: types.Typ[types.Bool], pos: e.At}
 	case token.NIL:
 		if c.fn.unsafe == 0 {
-			c.errorf(e.At, "nil exists only for raw pointers inside unsafe; an absent value is an Option's None: write None")
+			c.fixf(e.At, c.edit("Write None for nil", e.At.Offset, e.At.Offset+len("nil"), "None"), "nil exists only for raw pointers inside unsafe; an absent value is an Option's None: write None")
 			return c.invalidOp(e.At)
 		}
 		return &operand{mode: value, typ: types.Typ[types.UntypedNil], pos: e.At, nilConst: true}
@@ -2573,6 +2587,35 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 	return c.invalidOp(e.At)
 }
 
+// bracesFix is the edit that makes P(x: 1, y: 2) the literal it means,
+// P{ x: 1, y: 2 }, or nil when the parentheses are not where the call
+// says.
+func (c *Checker) bracesFix(e *ast.CallExpr) *token.Fix {
+	src := c.srcs[c.file]
+	end := e.End.Offset
+	if src == nil || end >= len(src) || src[end] != ')' {
+		return nil
+	}
+	open := e.Args[0].At.Offset - 1
+	for open > 0 && (src[open] == ' ' || src[open] == '\t') {
+		open--
+	}
+	if open < 0 || src[open] != '(' {
+		return nil
+	}
+	return &token.Fix{Title: "Write the struct literal", Edits: []token.Edit{
+		{File: c.file, Off: open, End: open + 1, New: "{ "},
+		{File: c.file, Off: end, End: end + 1, New: " }"},
+	}}
+}
+
+// foreignWords are those of foreignNames that are one word in deox,
+// the edit deox fix makes.
+var foreignWords = map[string]string{
+	"null": "None", "NULL": "None", "nullptr": "None", "undefined": "None",
+	"True": "true", "False": "false",
+}
+
 // foreignNames are names other languages have for what deox writes
 // another way, as a newcomer types them: the word to write, for the
 // undefined-name error. Only exact spellings: a program's own name of
@@ -3667,7 +3710,7 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 	if len(e.Args) != 1 || e.Args[0].Name != "" {
 		if _, ok := types.Underlying(t).(*types.Struct); ok && len(e.Args) > 0 && e.Args[0].Name != "" {
 			// P(x: 1, y: 2): a struct is built with braces.
-			c.errorf(e.At, "a struct is built with braces, %s{ %s: ... }; %s(...) converts one value", t, e.Args[0].Name, t)
+			c.fixf(e.At, c.bracesFix(e), "a struct is built with braces, %s{ %s: ... }; %s(...) converts one value", t, e.Args[0].Name, t)
 			return c.invalidOp(e.At)
 		}
 		c.errorf(e.At, "a conversion takes exactly one argument")

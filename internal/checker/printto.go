@@ -215,7 +215,9 @@ func (c *Checker) printArgs(e *ast.CallExpr) {
 			texts = append(texts, a)
 		}
 	}
-	c.printFormatHint(name, texts)
+	if len(named) == 0 {
+		c.printFormatHint(e, name, texts)
+	}
 	at := e.At
 	var text ast.Expr
 	switch len(texts) {
@@ -261,7 +263,7 @@ func (c *Checker) printArgs(e *ast.CallExpr) {
 // something after it to print, is the sign; a literal alone says
 // nothing. When the pairs are all {} and as many as what follows, the
 // f-string is spelled out.
-func (c *Checker) printFormatHint(name string, texts []*ast.Arg) {
+func (c *Checker) printFormatHint(e *ast.CallExpr, name string, texts []*ast.Arg) {
 	if len(texts) < 2 {
 		return
 	}
@@ -288,6 +290,15 @@ func (c *Checker) printFormatHint(name string, texts []*ast.Arg) {
 			}
 		}
 		c.warnf(lit.At, "%s does not format: it prints its arguments joined by a space; write %s(f\"%s\")", name, name, sb.String())
+		// deox fix writes the f-string over the arguments, when they
+		// are the call's last and the literal is where it says.
+		if src := c.srcs[c.file]; src != nil && e.End.Offset < len(src) && src[e.End.Offset] == ')' && lit.At.Offset < len(src) && src[lit.At.Offset] == '"' {
+			for _, w := range c.info.Warnings {
+				if w.File == c.file && w.Pos == lit.At {
+					w.Fix = c.edit("Write the f-string", lit.At.Offset, e.End.Offset, "f\""+sb.String()+"\"")
+				}
+			}
+		}
 		return
 	}
 	c.warnf(lit.At, "%s does not format: it prints its arguments joined by a space; write an f-string, f\"... {x} ...\"", name)
