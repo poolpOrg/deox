@@ -1,4 +1,4 @@
-@build(os != "none" && os != "wasi")
+@build(os != "none" && os != "wasi" && (arch == "amd64" || arch == "arm64" || arch == "riscv64"))
 
 // The declarations of vulkan.h that this package uses, written by
 //

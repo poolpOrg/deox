@@ -1,4 +1,4 @@
-@build(os != "none" && os != "wasi")
+@build(os != "none" && os != "wasi" && (arch == "amd64" || arch == "arm64" || arch == "riscv64"))
 
 // Division and square root correctly rounded, on the bits of a float
 // (docs/gpu.md, step 5). Vulkan lets a device's OpFDiv be 2.5 ULP off

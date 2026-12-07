@@ -42,7 +42,7 @@
 // imports this package. One with a loader and no driver, or with no
 // device that computes, gets an Error that says which.
 
-@build(os != "none" && os != "wasi")
+@build(os != "none" && os != "wasi" && (arch == "amd64" || arch == "arm64" || arch == "riscv64"))
 
 import "ffi"
 
