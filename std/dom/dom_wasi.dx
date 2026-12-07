@@ -51,6 +51,20 @@ pub fn create(tag: string) -> Element {
     return element(document().call("createElement", args[..])) or panic(f"dom: no element <{tag}> can be made")
 }
 
+/// The namespace of SVG's elements, for create_in.
+pub let SVG = "http://www.w3.org/2000/svg"
+
+/// A new element of the tag in a namespace, in no place of the
+/// document yet: dom.create_in(dom.SVG, "circle"). An element made by
+/// create is HTML's, and a page draws no circle for one; its name and
+/// its attributes' names are also lowered there, where SVG's keep
+/// their case (viewBox, foreignObject).
+pub fn create_in(namespace: string, tag: string) -> Element {
+    let mut args = text_value(namespace)
+    args.push(js.Value.from_string(tag))
+    return element(document().call("createElementNS", args[..])) or panic(f"dom: no element <{tag}> can be made in {namespace}")
+}
+
 /// The document's body.
 pub fn body() -> Element => Element{ v: document().get("body") }
 
@@ -192,6 +206,39 @@ pub fn (e: Element) value() -> js.Value => e.v.copy()
 
 /// The page's address: location.href.
 pub fn location() -> string => js.global().get("location").get("href").as_string() or ""
+
+/// The page's address without its origin: the path, the query and the
+/// fragment, "/todos?done=1#top". It is what push and replace take.
+pub fn path() -> string {
+    let l = js.global().get("location")
+    return (l.get("pathname").as_string() or "") + (l.get("search").as_string() or "") + (l.get("hash").as_string() or "")
+}
+
+fn history(method: string, url: string) {
+    let mut args = [js.Value][]
+    args.push(js.null())
+    args.push(js.Value.from_string(""))
+    args.push(js.Value.from_string(url))
+    match js.global().get("history").call(method, args[..]) {
+        Ok(_)    => { }
+        Err(err) => panic(f"dom: {method} {url}: {err.message()}")
+    }
+}
+
+/// Makes url the page's address, with no page loaded: history's
+/// pushState. The address before stays in the history, and the back
+/// button returns to it. url is a path, or relative to the address; one
+/// of another site is a panic. No popstate is heard for it: the
+/// program knows what it asked.
+pub fn push(url: string) => history("pushState", url)
+
+/// push, in place of the address before, which the back button then
+/// passes over: history's replaceState.
+pub fn replace(url: string) => history("replaceState", url)
+
+/// The window's popstate events: one each time the reader goes back or
+/// forward among the addresses push made. path is the address then.
+pub fn popstates(cap: int) -> js.Events => js.events(js.global(), "popstate", cap)
 
 /// The page's localStorage, which outlives the page.
 pub struct Storage {

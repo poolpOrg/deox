@@ -284,6 +284,55 @@ func TestPrograms(t *testing.T) {
 			wantPanic: "conn 200 is refused",
 		},
 		{
+			// The adapter for a receiver: an interface gives its
+			// value to a method that only borrows it, through an
+			// interface value and through a bound; a method that
+			// keeps its receiver has it, once.
+			file:    "adapterrecv.dx",
+			wantOut: "closing 1\nafter the call, in shut\nclose 1 conn number 1, on the heap\n1\nclosing 2\nclose 2 conn number 2, on the heap\n2\nafter the value's call\nclose 3 conn number 3, on the heap\n1\nclose 4 conn number 4, on the heap\nafter the call, in shut\n1\nclose 5 conn number 5, on the heap\nclose 6 conn number 6, on the heap\n11\nclosing 7\nclose 7 conn number 7, on the heap\nclose 8 conn number 8, on the heap\n8\nend\n",
+		},
+		{
+			// When the method panics with the receiver it borrowed:
+			// dropped by the method table entry's handler.
+			file:      "adapterrecv.dx",
+			args:      []string{"value"},
+			wantOut:   "closing 1\nafter the call, in shut\nclose 1 conn number 1, on the heap\n1\nclosing 2\nclose 2 conn number 2, on the heap\n2\nafter the value's call\nclose 3 conn number 3, on the heap\n1\nclose 4 conn number 4, on the heap\nafter the call, in shut\n1\nclose 5 conn number 5, on the heap\nclose 6 conn number 6, on the heap\n11\nclosing 7\nclose 7 conn number 7, on the heap\nclose 8 conn number 8, on the heap\n8\nclose 100 conn number 100, on the heap\n",
+			wantExit:  -1,
+			wantPanic: "conn 100 is refused",
+		},
+		{
+			// And through a bound, where it is the local the panic
+			// drops.
+			file:      "adapterrecv.dx",
+			args:      []string{"generic"},
+			wantOut:   "closing 1\nafter the call, in shut\nclose 1 conn number 1, on the heap\n1\nclosing 2\nclose 2 conn number 2, on the heap\n2\nafter the value's call\nclose 3 conn number 3, on the heap\n1\nclose 4 conn number 4, on the heap\nafter the call, in shut\n1\nclose 5 conn number 5, on the heap\nclose 6 conn number 6, on the heap\n11\nclosing 7\nclose 7 conn number 7, on the heap\nclose 8 conn number 8, on the heap\n8\nclose 200 conn number 200, on the heap\n",
+			wantExit:  -1,
+			wantPanic: "conn 200 is refused",
+		},
+		{
+			// The adapter for a function: one that lends, where a
+			// function type keeps, is stood for by a closure whose
+			// parameter ends with it.
+			file:    "adapterfn.dx",
+			wantOut: "reading 1\nclose 1 conn number 1, on the heap\n1\nafter apply\nclose 2 conn number 2, on the heap\n4\nreading 3\nclose 3 conn number 3, on the heap\n3\nclose 4 conn number 4, on the heap\nreading 5\nclose 5 conn number 5, on the heap\nclose 6 conn number 6, on the heap\n31\nreading 7\nclose 7 conn number 7, on the heap\nclose 8 conn number 8, on the heap\nclose 9 conn number 9, on the heap\n44\nclose 10 conn number 10, on the heap\nclose 11 conn number 11, on the heap\n21\nend\n",
+		},
+		{
+			// When the function panics with the value it borrowed.
+			file:      "adapterfn.dx",
+			args:      []string{"named"},
+			wantOut:   "reading 1\nclose 1 conn number 1, on the heap\n1\nafter apply\nclose 2 conn number 2, on the heap\n4\nreading 3\nclose 3 conn number 3, on the heap\n3\nclose 4 conn number 4, on the heap\nreading 5\nclose 5 conn number 5, on the heap\nclose 6 conn number 6, on the heap\n31\nreading 7\nclose 7 conn number 7, on the heap\nclose 8 conn number 8, on the heap\nclose 9 conn number 9, on the heap\n44\nclose 10 conn number 10, on the heap\nclose 11 conn number 11, on the heap\n21\nclose 100 conn number 100, on the heap\n",
+			wantExit:  -1,
+			wantPanic: "conn 100 is refused",
+		},
+		{
+			// And given for a type parameter's bound.
+			file:      "adapterfn.dx",
+			args:      []string{"bound"},
+			wantOut:   "reading 1\nclose 1 conn number 1, on the heap\n1\nafter apply\nclose 2 conn number 2, on the heap\n4\nreading 3\nclose 3 conn number 3, on the heap\n3\nclose 4 conn number 4, on the heap\nreading 5\nclose 5 conn number 5, on the heap\nclose 6 conn number 6, on the heap\n31\nreading 7\nclose 7 conn number 7, on the heap\nclose 8 conn number 8, on the heap\nclose 9 conn number 9, on the heap\n44\nclose 10 conn number 10, on the heap\nclose 11 conn number 11, on the heap\n21\nclose 200 conn number 200, on the heap\n",
+			wantExit:  -1,
+			wantPanic: "conn 200 is refused",
+		},
+		{
 			file:    "shortforms.dx",
 			wantOut: "2 12 none 2 7 none 3\ntrue true true 5 2\nerr: not a number\n",
 		},
@@ -2135,6 +2184,12 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/undonevalue.dx", must: true},
 		{file: "../checker/testdata/ok/adapterpanic.dx", args: []string{"value"}, must: true},
 		{file: "../checker/testdata/ok/adapterpanic.dx", args: []string{"generic"}, must: true},
+		{file: "../checker/testdata/ok/adapterrecv.dx", must: true},
+		{file: "../checker/testdata/ok/adapterrecv.dx", args: []string{"value"}, must: true},
+		{file: "../checker/testdata/ok/adapterrecv.dx", args: []string{"generic"}, must: true},
+		{file: "../checker/testdata/ok/adapterfn.dx", must: true},
+		{file: "../checker/testdata/ok/adapterfn.dx", args: []string{"named"}, must: true},
+		{file: "../checker/testdata/ok/adapterfn.dx", args: []string{"bound"}, must: true},
 		{file: "../checker/testdata/ok/handover.dx", must: true},
 		{file: "../checker/testdata/ok/arrowstmt.dx", must: true},
 		{file: "../checker/testdata/ok/matchtempnull.dx", must: true},

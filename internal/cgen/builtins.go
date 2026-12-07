@@ -628,7 +628,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		switch u := types.Underlying(et).(type) {
 		case *types.Interface:
 			iface := et.(*types.Named)
-			body = fmt.Sprintf("%s *b = malloc(sizeof *b); dx_hdr_init(&b->hdr); b->val = p_e;\n\treturn (%s){ &b->hdr, &%s };", g.boxName(from), g.cType(iface), g.vtable(iface, from))
+			body = fmt.Sprintf("%s *b = (%s *)dx_box_raw(sizeof *b); b->val = p_e;\n\treturn (%s){ &b->hdr, &%s };", g.boxName(from), g.boxName(from), g.cType(iface), g.vtable(iface, from))
 		case *types.Enum:
 			if types.Identical(et, from) {
 				body = "return p_e;"

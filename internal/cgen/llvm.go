@@ -2482,6 +2482,11 @@ func (l *llGen) coerce(v llVal, want types.Type) llVal {
 }
 
 func (l *llGen) expr(e ast.Expr, want types.Type) llVal {
+	if lit := l.g.info.FnAdapts[e]; lit != nil {
+		// A function that lends, where one that keeps is wanted: the
+		// closure that stands for it (checker's fnadapt.go).
+		return l.expr(lit, want)
+	}
 	if lit := l.g.info.Literals[e]; lit != nil {
 		// The object the C unit defines: read in place where the type
 		// is trivial, copied into a temporary of its own where it owns
