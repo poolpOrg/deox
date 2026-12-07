@@ -60,3 +60,226 @@ fn uart_putc(c: u8) {
     port_out8(COM1, c)
     count_sent()
 }
+
+/// The stack the kernel starts on, which the host's prologue check
+/// bounds: 1 MiB, in .bss.
+@align(16) @export("boot_stack") let mut boot_stack: [1048576]u8 = [1048576]u8{}
+
+/// The multiboot headers, first in the image: multiboot 2's, which
+/// GRUB reads (magic, architecture, length, checksum, and the end
+/// tag), then multiboot 1's, the only one qemu's -kernel loads (magic,
+/// flags, checksum). Each checksum makes its header's words sum to 0.
+@section(".multiboot") @align(8) @export("boot_multiboot")
+let boot_multiboot: [9]u32 = [0xE85250D6, 0, 24, 0x17ADAF12, 0, 8, 0x1BADB002, 3, 0xE4524FFB]
+
+/// What the boot loader left in eax and ebx: its magic, and where its
+/// information is.
+@export("boot_magic") let mut boot_magic: u32 = 0
+@export("boot_info") let mut boot_info: u32 = 0
+
+/// The segments of long mode: none, 64-bit code, data.
+@align(16) @export("boot_gdt")
+let boot_gdt: [3]u64 = [0, 0x00AF9A000000FFFF, 0x00CF92000000FFFF]
+
+/// What lgdt reads: the table's last byte and its address, which the
+/// entry writes.
+@align(16) @export("boot_gdt_ptr") let mut boot_gdt_ptr: [2]u64 = [2]u64{}
+
+/// The host, in C: it sets the runtime up and runs main.
+extern "c" fn host_main(magic: u32, info: u32)
+
+/// The entry of the kernel. The boot loader enters it in 32-bit
+/// protected mode: it identity-maps the first GiB in 2 MiB pages over
+/// the tables above, turns on long mode and SSE, and calls the host in
+/// 64-bit code.
+@section(".text.boot")
+extern "c" fn _start() asm {
+    amd64 {
+        ".code32"
+        "cli"
+        "mov dword ptr [{magic}], eax"
+        "mov dword ptr [{info}], ebx"
+        "mov esp, offset {stack}"
+        "add esp, 0x100000"  // its top, 1 MiB up
+        "mov eax, offset {pdpt}"
+        "or eax, 3"
+        "mov dword ptr [{pml4}], eax"
+        "mov eax, offset {pd}"
+        "or eax, 3"
+        "mov dword ptr [{pdpt}], eax"
+        "xor ecx, ecx"
+        "1:"
+        "mov eax, ecx"
+        "shl eax, 21"
+        "or eax, 0x83"  // present, writable, 2 MiB
+        "mov dword ptr [{pd} + ecx*8], eax"
+        "mov dword ptr [{pd} + ecx*8 + 4], 0"
+        "inc ecx"
+        "cmp ecx, 512"
+        "jne 1b"
+        "mov eax, offset {pml4}"
+        "mov cr3, eax"
+        "mov eax, cr4"
+        "or eax, 0x620"  // PAE, OSFXSR, OSXMMEXCPT
+        "mov cr4, eax"
+        "mov ecx, 0xC0000080"  // EFER
+        "rdmsr"
+        "or eax, 0x100"  // LME
+        "wrmsr"
+        "mov eax, cr0"
+        "and eax, 0xFFFFFFFB"  // no x87 emulation
+        "or eax, 0x80000002"   // paging, MP
+        "mov cr0, eax"
+        "mov word ptr [{gdtp}], 23"
+        "mov dword ptr [{gdtp} + 2], offset {gdt}"
+        "lgdt [{gdtp}]"
+        ".byte 0xea"  // a far jump to 2 below, in the code segment
+        ".long 2f"
+        ".word 8"
+        ".code64"
+        "2:"
+        "mov ax, 16"
+        "mov ds, ax"
+        "mov es, ax"
+        "mov ss, ax"
+        "xor ax, ax"
+        "mov fs, ax"
+        "mov gs, ax"
+        "lea rsp, [rip + {stack} + 0x100000]"
+        "xor ebp, ebp"
+        "mov edi, dword ptr [rip + {magic}]"
+        "mov esi, dword ptr [rip + {info}]"
+        "call {host}"
+        "3:"
+        "hlt"
+        "jmp 3b"
+        magic = sym(boot_magic)
+        info = sym(boot_info)
+        stack = sym(boot_stack)
+        pml4 = sym(boot_pml4)
+        pdpt = sym(boot_pdpt)
+        pd = sym(boot_pd)
+        gdt = sym(boot_gdt)
+        gdtp = sym(boot_gdt_ptr)
+        host = sym(host_main)
+        options(noreturn)
+    }
+}
+
+/// The interrupt gates: 256 of 16 bytes. Only the timer's, 32, is set.
+@align(16) @export("boot_idt") let mut boot_idt: [512]u64 = [512]u64{}
+
+/// The timer's entry, which gate 32 names: the registers a function
+/// under C's convention may change are saved, the vector registers
+/// among them, the handler is called, they are restored, and iretq
+/// goes back to what was interrupted. The CPU aligned the stack before
+/// it pushed its five words, and nine more make it a multiple of 16.
+extern "interrupt" fn timer_entry() asm {
+    amd64 {
+        "push rax"
+        "push rcx"
+        "push rdx"
+        "push rsi"
+        "push rdi"
+        "push r8"
+        "push r9"
+        "push r10"
+        "push r11"
+        "sub rsp, 512"
+        "fxsave [rsp]"
+        "cld"
+        "call {handler}"
+        "fxrstor [rsp]"
+        "add rsp, 512"
+        "pop r11"
+        "pop r10"
+        "pop r9"
+        "pop r8"
+        "pop rdi"
+        "pop rsi"
+        "pop rdx"
+        "pop rcx"
+        "pop rax"
+        "iretq"
+        handler = sym(on_timer)
+    }
+}
+
+/// Writes gate 32, an interrupt gate in the 64-bit code segment that
+/// names the entry, loads the table and lets interrupts in.
+extern "c" fn timer_on() asm {
+    amd64 {
+        "lea rax, [rip + {entry}]"
+        "lea rcx, [rip + {idt}]"
+        "mov word ptr [rcx + 512], ax"
+        "mov word ptr [rcx + 514], 8"
+        "mov word ptr [rcx + 516], 0x8E00"  // present, an interrupt gate
+        "shr rax, 16"
+        "mov word ptr [rcx + 518], ax"
+        "shr rax, 16"
+        "mov dword ptr [rcx + 520], eax"
+        "mov dword ptr [rcx + 524], 0"
+        "sub rsp, 16"
+        "mov word ptr [rsp], 4095"  // the table's last byte
+        "mov qword ptr [rsp + 2], rcx"
+        "lidt [rsp]"
+        "add rsp, 16"
+        "sti"
+        "ret"
+        entry = sym(timer_entry)
+        idt = sym(boot_idt)
+    }
+}
+
+/// Lets no interrupt in.
+extern "c" fn timer_off() asm {
+    amd64 {
+        "cli"
+        "ret"
+    }
+}
+
+/// Waits for an interrupt.
+extern "c" fn idle() asm {
+    amd64 {
+        "hlt"
+        "ret"
+    }
+}
+
+/// The two interrupt controllers of a PC, and its interval timer.
+let PIC1: u16 = 0x20
+let PIC2: u16 = 0xa0
+let PIT: u16 = 0x40
+
+/// The controllers are told to raise their interrupts as vectors 32 to
+/// 47 and to let only the timer's through; the interval timer counts
+/// 11932 of its 1193182 Hz, a hundredth of a second, over and over.
+fn timer_start() {
+    port_out8(PIC1, 0x11)  // initialise, in cascade
+    port_out8(PIC2, 0x11)
+    port_out8(PIC1 + 1, 32)  // the first's vectors
+    port_out8(PIC2 + 1, 40)  // the second's
+    port_out8(PIC1 + 1, 4)   // the second is on the first's line 2
+    port_out8(PIC2 + 1, 2)
+    port_out8(PIC1 + 1, 1)  // 8086 mode
+    port_out8(PIC2 + 1, 1)
+    port_out8(PIC1 + 1, 0xfe)  // only line 0, the timer
+    port_out8(PIC2 + 1, 0xff)
+    port_out8(PIT + 3, 0x36)  // channel 0, a square wave
+    port_out8(PIT, 0x9c)      // 11932, low byte first
+    port_out8(PIT, 0x2e)
+    unsafe { timer_on() }
+}
+
+/// The handler's part that is the machine's: the controller is told
+/// the interrupt is done. The interval timer goes on by itself.
+fn timer_again() => port_out8(PIC1, 0x20)
+
+fn timer_stop() {
+    unsafe { timer_off() }
+}
+
+fn wait() {
+    unsafe { idle() }
+}

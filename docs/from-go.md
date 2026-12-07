@@ -43,7 +43,7 @@ suite compiles.
 | `int(b)` | `b as int` |
 | `func(x int) int { return x * 2 }` | `fn(x) => x * 2` |
 | `ch := make(chan int, 1)` | `let ch = chan int(1)` |
-| `go worker(ch)` | `g.start(fn() { worker(tx) })`, with `let g = task.group()` and `let tx = ch.copy()` |
+| `go worker(ch)` | `g.start(fn() { worker(tx) })`, with `let g = task.group()` and `let tx = ch` |
 | `v, ok := <-ch` | `let got = <-ch or 0` |
 | `case n := <-ch:` | `n = <-ch =>` |
 | `defer fmt.Println("done")` | `onexit println("done")` |
@@ -54,14 +54,16 @@ test DIR`; `deox.mod` and `deox.sum` play the parts of `go.mod` and
 
 ## Three things that will surprise you
 
-**There is no garbage collector, and values move.** `b := a` on a slice
-gives Go two names for one array. Here `let b = a` moves the value: `a`
-is gone, and the compiler says so if you use it. Parameters borrow by
-default, so most calls look the same as in Go; a function that changes
-its argument says `mut` and the call says `&x`; a function that keeps
-its argument says `own`. A copy is always written, `x.copy()`. When
-something really has several owners, there are counted handles, `ref`
-and `ref mut`. [Chapter 7](tutorial/07-ownership.md) is the compiler's
+**There is no garbage collector, and assignment copies.** `b := a` on a
+slice gives Go two names for one array. Here `let b = a` gives `b` a
+value of its own: a string, a list or a map is copied where it is
+taken, the copy costs a count, and the buffer is duplicated only when
+one of the two is changed. Parameters borrow by default, so most calls
+look the same as in Go; a function that changes its argument says
+`mut` and the call says `&x`. A resource, a type with a destructor
+such as a file, has one owner and moves; a function that takes one
+says `own`. When something really has several owners, there are
+counted handles, `ref` and `ref mut`. [Chapter 7](tutorial/07-ownership.md) is the compiler's
 side of this.
 
 **There is no nil.** A value that may be

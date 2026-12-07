@@ -3,7 +3,7 @@ import "ffi"
 import "os"
 link "m"
 
-extern "c" fn sqrt(x: f64) -> f64
+extern "c" fn sqrt(x: float) -> float
 extern "c" fn puts(s: *ffi.c_char) -> ffi.c_int
 
 let max_users: int = 64
@@ -74,7 +74,7 @@ fn main() -> Result[(), Error] {
     let mut y = 7
     let big: u64 = 1 << 40
     let c: u8 = 'A'
-    let ratio = x as f64 / 2.0
+    let ratio = x as float / 2.0
     let low = u8.truncate(big + 300)
     let port: Port = 8080
 
@@ -87,7 +87,7 @@ fn main() -> Result[(), Error] {
 
     let mut p = Point{ x: 1, y: 2 }
     p.x += 1
-    let q = p.copy()
+    let q = p
     let code = Op.Jump as u8
     let op = Op.from_ordinal(code) or Halt
 

@@ -676,6 +676,13 @@ Each step stands alone, with its own test:
 
 ## Open questions
 
+- **32-bit targets.** `std/gpu` and `std/tensor/device` are built for
+  the 64-bit CPUs alone, amd64, arm64 and riscv64 (#1022; the user's
+  choice, 2026-12-06): on `linux/386` or `linux/arm`, `import "gpu"`
+  says that the package has no files for the target, as `import "os"`
+  does on `none`. vk.dx declares Vulkan's structs with the sizes and
+  offsets of an 8-byte pointer, and nothing here tests a 32-bit Vulkan
+  driver. A layout per pointer size would bring it there.
 - **Asynchrony.** `run` waits, and a run through `dev.later()` is
   recorded and waited for with the others at the next read, write or
   `flush()` (docs/tensors.md, step 21; the user's choice, 2026-12-06:

@@ -6,27 +6,27 @@ import "math"
 unit m
 unit s
 
-fn mean[U: unit](xs: []f64[U]) -> f64[U] {
-    let mut sum: f64[U] = 0.0
+fn mean[U: unit](xs: []float[U]) -> float[U] {
+    let mut sum: float[U] = 0.0
     for x in xs {
         sum += x
     }
-    return sum / xs.len() as f64
+    return sum / xs.len() as float
 }
 
-fn bad[U: unit](x: f64[U]) -> f64[U] {
-    return x + 1.0 * m                              // ERROR "cannot add f64[U] and untyped float[m]: the units differ by U/m; + needs one unit on both sides"
+fn bad[U: unit](x: float[U]) -> float[U] {
+    return x + 1.0 * m                              // ERROR "cannot add float[U] and untyped float[m]: the units differ by U/m; + needs one unit on both sides"
 }
 
-fn same[U: unit](a: f64[U], b: f64[U]) -> f64[U] {
+fn same[U: unit](a: float[U], b: float[U]) -> float[U] {
     return a + b
 }
 
-fn cube[U: unit](x: f64[U**3]) -> f64[U] {
+fn cube[U: unit](x: float[U**3]) -> float[U] {
     return 0.0
 }
 
-fn zero[U: unit]() -> f64[U] {
+fn zero[U: unit]() -> float[U] {
     return 0.0
 }
 
@@ -35,16 +35,16 @@ fn first[T](xs: []T) -> int {
 }
 
 fn main() {
-    let d: f64[m] = 3.0
-    let t: f64[s] = 2.0
-    let v: f64[m**3] = 8.0
-    let a: f64[m**3] = 1.0
-    discard same(d, t)                              // ERROR "cannot use a value of type f64[s] as f64[m]"
-    discard math.sqrt(v)                            // ERROR "math.sqrt of f64[m**3] has no unit that fits f64[U**2]: the exponent of m is odd; pass a quantity whose exponents are, or strip the unit with x as f64"
-    discard cube(d * d)                             // ERROR "cube of f64[m**2] has no unit that fits f64[U**3]: the exponent of m is not a multiple of 3"
+    let d: float[m] = 3.0
+    let t: float[s] = 2.0
+    let v: float[m**3] = 8.0
+    let a: float[m**3] = 1.0
+    discard same(d, t)                              // ERROR "cannot use a value of type float[s] as float[m]"
+    discard math.sqrt(v)                            // ERROR "math.sqrt of float[m**3] has no unit that fits float[U**2]: the exponent of m is odd; pass a quantity whose exponents are, or strip the unit with x as float"
+    discard cube(d * d)                             // ERROR "cube of float[m**2] has no unit that fits float[U**3]: the exponent of m is not a multiple of 3"
     discard cube(a)
     discard zero()                                  // ERROR "cannot infer U in zero: no argument has it and nothing here wants a unit; write it, zero[m](...)"
-    discard mean[f64]([1.0])                        // ERROR "U is a unit parameter, and f64 is a type; pass a unit, f[m] or f[m / s]"
+    discard mean[float]([1.0])                        // ERROR "U is a unit parameter, and float is a type; pass a unit, f[m] or f[m / s]"
     discard first[m]([1])                           // ERROR "expected a type argument"
-    let ys: f64[m] = mean[s]([1.0])                 // ERROR "cannot use a value of type f64[s] as f64[m] in let"
+    let ys: float[m] = mean[s]([1.0])                 // ERROR "cannot use a value of type float[s] as float[m] in let"
 }

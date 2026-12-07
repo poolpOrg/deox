@@ -1,6 +1,6 @@
 import "dom"
 
-extern "js" fn now_ms() -> f64
+extern "js" fn now_ms() -> float
 
 fn main() {
     let mut t = 0.0

@@ -11,13 +11,13 @@ import "tensor"
 import "tensor/grad"
 
 // x and y agree to a relative tol.
-fn near(what: string, x: tensor.Tensor[f32], y: tensor.Tensor[f32], tol: f64) {
+fn near(what: string, x: tensor.Tensor[f32], y: tensor.Tensor[f32], tol: float) {
     if x.shape_text() != y.shape_text() {
         panic(f"{what}: the shape is {x.shape_text()} on the device, {y.shape_text()} on the processor")
     }
     for i in 0..x.len() {
-        let a = x.data()[i] as f64
-        let b = y.data()[i] as f64
+        let a = x.data()[i] as float
+        let b = y.data()[i] as float
         if math.abs(a - b) > tol * (1.0 + math.abs(b)) {
             panic(f"{what}: element {i} is {a} on the device, {b} on the processor")
         }
@@ -152,8 +152,8 @@ fn mlp[B: grad.Backend](g: mut grad.Tape[B], p: []grad.Var, x: grad.Var, labels:
             let x = g.input(ux.copy()?)
             let loss = mlp(&g, p[..], x, labels[..])
             let got = g.value(loss).to_host()?.data()[0]
-            let tol = 1e-3 * (1.0 + math.abs(want[s] as f64))
-            assert(math.abs((got - want[s]) as f64) <= tol, f"{dev.name()}: the loss of step {s} is {got}, and the processor's {want[s]}")
+            let tol = 1e-3 * (1.0 + math.abs(want[s] as float))
+            assert(math.abs((got - want[s]) as float) <= tol, f"{dev.name()}: the loss of step {s} is {got}, and the processor's {want[s]}")
             g.backward(loss)?
             g.step_sgd(1.0)?
         }

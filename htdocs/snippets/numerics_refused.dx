@@ -5,10 +5,10 @@ import "math"
 import "quad"
 import si "units/si"
 
-fn power(t: f64[si.s]) -> f64[si.W] => 100.0 * si.W * math.exp(-(t / si.s))
+fn power(t: float[si.s]) -> float[si.W] => 100.0 * si.W * math.exp(-(t / si.s))
 
 fn main() {
     let e = quad.quad_in(power, 0.0 * si.s, 1.0 * si.s, quad.options_in()) or panic("quad")
-    let w: f64[si.W] = e.value
+    let w: float[si.W] = e.value
     println(f"{w / si.W}")
 }

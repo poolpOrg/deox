@@ -34,8 +34,8 @@ const (
 var commands = []command{
 	{name: "tokens", args: "FILE", lines: []string{"print the token stream"}},
 	{name: "parse", args: "FILE", lines: []string{"print the syntax tree"}},
-	{name: "check", args: "PATH", lines: []string{"type-check the package at PATH (a file or a directory)"},
-		flags: []string{"-target", "-sysroot", "-with"}, long: "usage: deox check [-target OS/ARCH] [-sysroot DIR] [-with NAME] PATH\n       deox check -why noblock|noalloc|nopanic|realtime PATH NAME\n\n-why prints why the function NAME of the package at PATH (fn, or Type.method) does not keep the\neffect (docs/effects.md): every operation in its reach that breaks it, under the calls that\nreach it, each at its file and line.\n\n" + targetHelp + "\n\n" + withHelp},
+	{name: "check", args: "PATH", lines: []string{"type-check the package at PATH (a file or a directory); DIR/... for every package below DIR"},
+		flags: []string{"-target", "-sysroot", "-with"}, long: "usage: deox check [-target OS/ARCH] [-sysroot DIR] [-with NAME] PATH\n       deox check [-target OS/ARCH] [-with NAME] DIR/...\n       deox check -why noblock|noalloc|nopanic|realtime PATH NAME\n\nDIR/... checks every package below DIR in one process, for one target: each package's errors as\nfor one directory, then a line per package, ok, FAIL, or skip for a package that has no file for\nthe target (std/os for none), which is not a failure; the exit status is 1 when a package failed.\n\n-why prints why the function NAME of the package at PATH (fn, or Type.method) does not keep the\neffect (docs/effects.md): every operation in its reach that breaks it, under the calls that\nreach it, each at its file and line.\n\n" + targetHelp + "\n\n" + withHelp},
 	{name: "emit", args: "PATH", lines: []string{"print the generated C"},
 		flags: []string{"-backend=c", "-backend=llvm", "-target", "-sysroot", "-with"}, long: targetHelp + "\n\n" + withHelp},
 	{name: "build", args: "PATH", lines: []string{

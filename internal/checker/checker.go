@@ -124,6 +124,9 @@ type Checker struct {
 	printCalls map[*ast.Ident]bool
 	printDests map[*ast.SelectorExpr]bool
 	printAmps  map[*ast.SelectorExpr]bool
+	// printJoined are the calls of println and its three kin whose
+	// arguments printArgs has made one string.
+	printJoined map[*ast.CallExpr]bool
 	// fills are the loops filling a struct literal whose bodies are
 	// being checked, innermost last; builds the type parameters such a
 	// literal makes, with the function that makes them; fieldArgs the
@@ -401,6 +404,7 @@ func newChecker(cfg Config) *Checker {
 	c.printCalls = map[*ast.Ident]bool{}
 	c.printDests = map[*ast.SelectorExpr]bool{}
 	c.printAmps = map[*ast.SelectorExpr]bool{}
+	c.printJoined = map[*ast.CallExpr]bool{}
 	c.builds = map[*types.TypeParam]builder{}
 	c.declareUniverse()
 	return c
@@ -643,12 +647,6 @@ func (c *Checker) declareUniverse() {
 		tn := types.NewTypeName(b.Name, token.Pos{}, nil)
 		tn.Type = b
 		c.universe.Insert(b.Name, tn)
-	}
-	if types.FloatIsF64 {
-		// The window of step 5e: float names f64 itself.
-		tn := types.NewTypeName("float", token.Pos{}, nil)
-		tn.Type = types.Typ[types.F64]
-		c.universe.Insert("float", tn)
 	}
 	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "floating", "ring", "field", "formattable", "noblock", "noalloc", "nopanic", "realtime"} {
 		tn := types.NewTypeName(marker, token.Pos{}, nil)
@@ -1958,7 +1956,7 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 		case marker == "floating" && types.HasUnit(arg):
 			c.chapterf(chapterUnits, pos, "%s%s does not satisfy floating: a number with a unit is not floating, as it is not numeric; strip the unit, x as %s", asked, arg, types.WithUnit(types.Underlying(arg).(*types.Basic), nil))
 		case marker == "floating":
-			c.errorf(pos, "%s%s does not satisfy floating: floating is f16, bf16, f32, f64 and the types declared over them; convert the argument, x as f64, or write a constant with a point, 3.0", asked, arg)
+			c.errorf(pos, "%s%s does not satisfy floating: floating is float, f16, bf16, f32, f64 and the types declared over them; convert the argument, x as float, or write a constant with a point, 3.0", asked, arg)
 		default:
 			c.errorf(pos, "%s%s does not satisfy %s: %s", asked, arg, iface, missing)
 		}
@@ -2767,8 +2765,11 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 			return fmt.Sprintf("method %s has %d parameter(s), the interface wants %d", m.Name, len(have.Params), len(want.Params)), false
 		}
 		for i := range want.Params {
-			if want.Params[i].Mode != have.Params[i].Mode || !types.Unify(want.Params[i].Type, have.Params[i].Type, binds) {
+			if !types.Unify(want.Params[i].Type, have.Params[i].Type, binds) {
 				return fmt.Sprintf("method %s has the wrong type: %s, the interface wants %s", m.Name, have, want), false
+			}
+			if why := modeFits(want.Params[i], have.Params[i], "method"); why != "" {
+				return fmt.Sprintf("method %s has the wrong type: %s, the interface wants %s; %s", m.Name, have, want, why), false
 			}
 		}
 		if (want.Result == nil) != (have.Result == nil) || (want.Result != nil && !types.Unify(want.Result, have.Result, binds)) || want.ResultBorrow != have.ResultBorrow {
@@ -2788,6 +2789,27 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 		}
 	}
 	return "", true
+}
+
+// modeFits says why a method's parameter cannot stand for an
+// interface's, "" when it can: the modes are the same, or the
+// interface keeps the value, `own`, and the method only borrows it
+// (#608 step 10, "A, adapter"). The caller then gives the value up as
+// the interface says, and it is dropped after the call, by the
+// interface value's method table or at the call in a generic
+// instance (internal/cgen). The reverse is refused: an interface that
+// lends a value cannot be met by a method that keeps it.
+func modeFits(want, have *types.Param, what string) string {
+	if want.Mode == have.Mode {
+		return ""
+	}
+	if want.Mode == ast.Own && have.Mode == ast.Borrow {
+		return ""
+	}
+	if want.Mode == ast.Borrow && have.Mode == ast.Own {
+		return fmt.Sprintf("the interface only lends %s, and the %s keeps it", have.Name, what)
+	}
+	return fmt.Sprintf("%s is passed by %s there and by %s here", have.Name, want.Mode, have.Mode)
 }
 
 func (c *Checker) checkClaims(p *pkg, sd *ast.StructDecl) {

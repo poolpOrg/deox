@@ -1,7 +1,7 @@
 // The discrete Fourier transform of any length, complex and real, by
 // mixed radix Cooley-Tukey and Bluestein's algorithm (docs/fft.md).
 //
-//   let ys = fft.forward(xs[..])            // xs: List[complex.Complex[f64]]
+//   let ys = fft.forward(xs[..])            // xs: List[complex.Complex[float]]
 //   let back = fft.inverse(ys[..])          // xs, within the bound below
 //   let bins = fft.forward_real(samples[..]) // n/2 + 1 bins
 //
@@ -15,6 +15,10 @@
 // same bits on every target and under both backends: its twiddle
 // factors come from a polynomial of this package's own, not from the C
 // library, and its operations and their order are fixed.
+//
+// The vector kernels are reached by float and f32 data. A Plan[f64] is
+// correct, the same bits as a Plan[float], and takes the scalar path
+// until #955.
 
 import "math"
 import "math/complex"
@@ -193,7 +197,7 @@ fn scl[T: floating](k: T, a: complex.Complex[T]) -> complex.Complex[T] {
 // ---- Plans ----
 
 /// A plan for the transforms of one length n of `complex.Complex[T]`,
-/// T `f32` or `f64`: the factors of n and the twiddles, and for a length
+/// T `float`, `f32` or `f64`: the factors of n and the twiddles, and for a length
 /// with a large prime factor, Bluestein's chirp and the transform of the
 /// length it convolves at. It is made once, never changes, and can be
 /// shared by the tasks of a scope: the scratch a transform needs is the
@@ -201,8 +205,8 @@ fn scl[T: floating](k: T, a: complex.Complex[T]) -> complex.Complex[T] {
 ///
 /// Example:
 ///
-///     let p = fft.Plan[f64].new(1000)
-///     let mut buf = List[complex.Complex[f64]].filled(1000, complex.of(1.0, 0.0))
+///     let p = fft.Plan[float].new(1000)
+///     let mut buf = List[complex.Complex[float]].filled(1000, complex.of(1.0, 0.0))
 ///     p.forward(&buf[..])               // 1000 at bin 0, and zeros
 pub struct Plan[T: floating] {
     n: int

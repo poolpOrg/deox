@@ -48,7 +48,7 @@ func TestNegativeIndices(t *testing.T) {
 		{"binary-get", "let xs: [4]u8 = [1, 2, 3, 4]\n    println(f\"{binary.get_u16_le(xs[..], n)}\")", oob},
 		{"binary-put", "let mut xs: [4]u8 = [1, 2, 3, 4]\n    binary.put_u16_le(&xs[..], n, 7)", oob},
 		{"simd-load", "let xs = List.filled(8, 1 as u8)\n    println(f\"{Simd[u8, 4].load(xs[..], n)}\")", oob},
-		{"simd-store", "let mut xs = List.filled(8, 0.0)\n    Simd[f64, 2].splat(1.0).store(&xs[..], n)", oob},
+		{"simd-store", "let mut xs: List[f64] = List.filled(8, 0.0)\n    Simd[f64, 2].splat(1.0).store(&xs[..], n)", oob},
 		{"wire-get", "let xs: [8]u8 = [1, 2, 3, 4, 5, 6, 7, 8]\n    match Pair.get(xs[..], n) { None => println(\"ok\"), Some(p) => println(f\"{p.a}\") }", ""},
 		{"wire-read", "match Pair.read(\"abcdefgh\", n) { None => println(\"ok\"), Some(p) => println(f\"{p.a}\") }", ""},
 		{"wire-put", "let mut xs: [8]u8 = [1, 2, 3, 4, 5, 6, 7, 8]\n    Pair{ a: 1, b: 2 }.put(&xs[..], n)", oob},

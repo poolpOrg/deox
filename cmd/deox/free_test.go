@@ -295,7 +295,7 @@ func TestFreestanding(t *testing.T) {
 				if c.cflags != "" {
 					return
 				}
-				if c.name == "amd64" || c.name == "arm64" {
+				{
 					// A whole function in assembly (docs/asm.md, #963):
 					// two contexts on two stacks, switched by a function
 					// written in deox, with no .S file.
@@ -316,31 +316,6 @@ func TestFreestanding(t *testing.T) {
 			})
 		}
 	}
-	// What a function written in assembly is not compiled for yet is
-	// refused by name, not left out of the object (docs/asm.md, #963).
-	t.Run("asm-function-refused", func(t *testing.T) {
-		entry := filepath.Join(dir, "entry.dx")
-		other := filepath.Join(dir, "other.dx")
-		for path, src := range map[string]string{
-			entry: "extern \"interrupt\" fn tick() asm {\n    amd64 { \"iretq\" }\n    arm64 { \"eret\" }\n    riscv64 { \"mret\" }\n}\n\nfn main() { }\n",
-			other: "extern \"c\" fn nothing() asm {\n    riscv64 { \"ret\" }\n}\n\nfn main() { }\n",
-		} {
-			if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		for _, c := range []struct{ src, target, want string }{
-			{entry, "none/" + runtime.GOARCH, "tick is an interrupt entry written in assembly, which is checked and not compiled yet"},
-			{other, "none/riscv64", "nothing is written in assembly, which is compiled for amd64 and arm64 so far and not for riscv64"},
-		} {
-			for _, backend := range []string{"c", "llvm"} {
-				_, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-target", c.target, "-o", filepath.Join(dir, "refused.o"), c.src)
-				if code == 0 || !strings.Contains(errs, c.want) {
-					t.Errorf("deox build -backend=%s -target %s %s: exit %d, want a refusal with %q:\n%s", backend, c.target, filepath.Base(c.src), code, c.want, errs)
-				}
-			}
-		}
-	})
 	t.Run("small-margin", func(t *testing.T) {
 		t.Setenv("DEOX_CFLAGS", "-DDX_STACK_MARGIN=4096")
 		_, errs, code := cli(t, cache, dir, "", "build", "-target", "none/"+runtime.GOARCH, "-o", filepath.Join(dir, "small.o"), prog)
@@ -688,6 +663,8 @@ func TestCortexMBlink(t *testing.T) {
 	blink, _ := filepath.Abs("testdata/freestanding/blink.dx")
 	atomics, _ := filepath.Abs("testdata/freestanding/atomics.dx")
 	fpu, _ := filepath.Abs("testdata/freestanding/fpu.dx")
+	symConst, _ := filepath.Abs("testdata/freestanding/symconst.dx")
+	asmSwitch, _ := filepath.Abs("testdata/asmswitch.dx")
 	// Where each machine's core finds its vector table at reset (qemu's
 	// model: INITSVTOR0 on the AN505, address 0 on the micro:bit).
 	for core, vtor := range map[string]uint32{"cortexm33": 0x1000_0000, "cortexm0p": 0} {
@@ -755,6 +732,21 @@ func TestCortexMBlink(t *testing.T) {
 				}
 				if out, code := run(fpu, "fpu"); out != "fpu true true\n" || code != 0 {
 					t.Errorf("fpu.dx on %s: exit %d\n%s\nwant exit 0 and fpu true true", chip.Machine, code, out)
+				}
+				// Functions written in assembly, in Thumb (docs/asm.md,
+				// #963 step 5): one that calls a deox handler by its
+				// symbol, and, where the core has the instructions of
+				// the hosted program's arm blocks, two contexts switched
+				// by one, on the core itself and not under an emulated
+				// Linux.
+				if out, code := run(symConst, "symconst"); out != symConstWant || code != 0 {
+					t.Errorf("symconst.dx on %s: exit %d\n%s\nwant exit 0 and\n%s", chip.Machine, code, out, symConstWant)
+				}
+				if core == "cortexm33" {
+					const want = "1000 switches each way, counter 3000, main total 499500, 1 2\n"
+					if out, code := run(asmSwitch, "asmswitch"); out != want || code != 0 {
+						t.Errorf("asmswitch.dx on %s: exit %d\n%s\nwant exit 0 and\n%s", chip.Machine, code, out, want)
+					}
 				}
 			})
 		}
@@ -836,6 +828,11 @@ func TestRV32VirtBlink(t *testing.T) {
 			}
 			if out, code := run("atomics"); out != atomicsWant || code != 0 {
 				t.Errorf("atomics.dx on virt: exit %d\n%s\nwant exit 0 and\n%s", code, out, atomicsWant)
+			}
+			// A function written in assembly that calls a deox handler
+			// by its symbol, in machine mode (docs/asm.md, #963 step 5).
+			if out, code := run("symconst"); out != symConstWant || code != 0 {
+				t.Errorf("symconst.dx on virt: exit %d\n%s\nwant exit 0 and\n%s", code, out, symConstWant)
 			}
 		})
 	}

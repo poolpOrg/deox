@@ -3,25 +3,25 @@ import si "units/si"
 
 pub unit kmh = si.km / si.h
 
-fn speed(d: f64[si.m], t: f64[si.s]) -> f64[si.m / si.s] => d / t
+fn speed(d: float[si.m], t: float[si.s]) -> float[si.m / si.s] => d / t
 
-fn kinetic(mass: f64[si.kg], v: f64[si.m / si.s]) -> f64[si.J] => 0.5 * mass * v * v
+fn kinetic(mass: float[si.kg], v: float[si.m / si.s]) -> float[si.J] => 0.5 * mass * v * v
 
-fn mean[U: unit](xs: []f64[U]) -> f64[U] {
-    let mut sum: f64[U] = 0.0
+fn mean[U: unit](xs: []float[U]) -> float[U] {
+    let mut sum: float[U] = 0.0
     for x in xs {
         sum += x
     }
-    return sum / xs.len() as f64
+    return sum / xs.len() as float
 }
 
 fn main() {
     let v = speed(100.0, 9.58)
-    println(f"{math.round(v as f64 * 100.0) / 100.0} m/s")
-    println(f"{math.round(kinetic(94.0, v) as f64)} J")
-    let limit: f64[kmh] = 50.0
-    let in_si = f64[si.m / si.s].rescale(limit)
-    println(f"{math.round(in_si as f64 * 100.0) / 100.0} m/s")
-    let laps: [3]f64[si.s] = [61.0, 59.5, 60.5]
+    println(f"{math.round(v as float * 100.0) / 100.0} m/s")
+    println(f"{math.round(kinetic(94.0, v) as float)} J")
+    let limit: float[kmh] = 50.0
+    let in_si = float[si.m / si.s].rescale(limit)
+    println(f"{math.round(in_si as float * 100.0) / 100.0} m/s")
+    let laps: [3]float[si.s] = [61.0, 59.5, 60.5]
     println(f"{mean(laps[..])} s")
 }

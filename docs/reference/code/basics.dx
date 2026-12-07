@@ -4,13 +4,13 @@ import "strings"
 type Celsius = int
 
 pub struct Point {
-    pub x: f64
-    pub y: f64
+    pub x: float
+    pub y: float
 }
 
 enum Shape {
-    Circle(r: f64)
-    Rect(w: f64, h: f64)
+    Circle(r: float)
+    Rect(w: float, h: float)
     Empty
 }
 
@@ -18,11 +18,11 @@ interface Named {
     fn name() -> string
 }
 
-fn (p: Point) norm2() -> f64 => p.x * p.x + p.y * p.y
-fn (p: mut Point) scale(k: f64) { p.x *= k; p.y *= k }
+fn (p: Point) norm2() -> float => p.x * p.x + p.y * p.y
+fn (p: mut Point) scale(k: float) { p.x *= k; p.y *= k }
 fn Point.origin() -> Point => Point{ x: 0.0, y: 0.0 }
 
-fn (s: Shape) area() -> f64 {
+fn (s: Shape) area() -> float {
     return match s {
         Circle(r)  => 3.0 * r * r
         Rect(w, h) => w * h

@@ -9,5 +9,5 @@ fn main() {
     let c = [1, "one"]  // ERROR "cannot use untyped int constant as string in list element"
     let d = [1, 2.5]
     let e: [2]int = [1, 2.5]  // ERROR "cannot use untyped float constant as int in array element"
-    let f: int = d[0]  // ERROR "cannot use a value of type f64 as int in let"
+    let f: int = d[0]  // ERROR "cannot use a value of type float as int in let"
 }

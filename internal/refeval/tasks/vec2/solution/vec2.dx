@@ -1,14 +1,14 @@
 import "math"
 
 pub struct Vec2 {
-    pub x: f64
-    pub y: f64
+    pub x: float
+    pub y: float
 }
 
 pub fn (a: Vec2) add(b: Vec2) -> Vec2 => Vec2{ x: a.x + b.x, y: a.y + b.y }
 pub fn (a: Vec2) sub(b: Vec2) -> Vec2 => Vec2{ x: a.x - b.x, y: a.y - b.y }
 pub fn (a: Vec2) neg() -> Vec2 => Vec2{ x: -a.x, y: -a.y }
-pub fn (a: Vec2) scale(k: f64) -> Vec2 => Vec2{ x: a.x * k, y: a.y * k }
+pub fn (a: Vec2) scale(k: float) -> Vec2 => Vec2{ x: a.x * k, y: a.y * k }
 pub fn (a: Vec2) equals(b: Vec2) -> bool => a.x == b.x && a.y == b.y
 
 pub fn (a: Vec2) compare(b: Vec2) -> int {
@@ -20,6 +20,6 @@ pub fn (a: Vec2) compare(b: Vec2) -> int {
     return 0
 }
 
-pub fn dot(a: Vec2, b: Vec2) -> f64 => a.x * b.x + a.y * b.y
+pub fn dot(a: Vec2, b: Vec2) -> float => a.x * b.x + a.y * b.y
 
-pub fn (v: Vec2) len() -> f64 => math.sqrt(v.x * v.x + v.y * v.y)
+pub fn (v: Vec2) len() -> float => math.sqrt(v.x * v.x + v.y * v.y)

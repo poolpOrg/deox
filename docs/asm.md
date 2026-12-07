@@ -1217,7 +1217,8 @@ Each step is one pull request, with its tests.
    assembly was needed. Callers reach it by the prototype an
    `extern "c"` declaration gives. An interrupt entry, and a `"c"`
    function built for another architecture, are still refused by
-   name.
+   name. (riscv64 and the interrupt entry were added in step 4's
+   first part.)
 
    **The finding: a context switch belongs to a freestanding
    program.** Under the hosted runtime deox code runs on tasks'
@@ -1320,12 +1321,29 @@ Each step is one pull request, with its tests.
    internal/checker/testdata/err/asmfunc.dx holds each refusal,
    `TestAsmFunc` the parse, and the formatter's golden pair and the
    grammar's corpus the two lines. The program is freestanding, the
-   setting #963 is about and where the suite runs arm64. Built as a
-   hosted program it prints the same on amd64, which no test holds:
-   an exported function is entered there as a callback is (SPEC §9),
-   and what that entry does when it is reached from a task's stack,
-   by a function in assembly called directly, and not from C on the
-   thread's, has not been read through.
+   setting #963 is about and where the suite runs arm64.
+
+   **In a hosted program**, an exported function is entered as a
+   callback is (SPEC §9): its C face asks the runtime to run it on the
+   task's stack, which a call from C, on the thread's stack, needs. A
+   function written in assembly is called where its caller runs, so
+   its `call {handler}` reaches that entry on the task's stack
+   already, and the entry runs the function in place. It told the two
+   apart by whether the task had a call into C open, which was wrong
+   in one case: a callback from C that calls a function in assembly
+   that calls an exported one. A call into C is open underneath, the
+   entry took the call for one from C, and ran the function from where
+   the task's stack stood when it left for C, over the callback's own
+   frames. Found by the test below, where `qsort` then left its array
+   unsorted. The entry now asks which stack it is on
+   (`dx_callback_enter` in the runtime): on the task's own, it runs
+   the function in place, whatever is open underneath.
+
+   Tested by cmd/deox/testdata/asmsym.dx in `TestAsmFuncSym`, natively
+   on amd64 and arm64 under both backends: `tick` calls its handler
+   from main, and from a comparison function that `qsort` calls, which
+   checks its own locals after each call; the array is sorted and the
+   handler ran once a comparison.
 4. **`"interrupt"`, and the boot test without its `.S` files.** The
    boot test's entry and its early stack are written in deox; the
    three `.S` files go. It gains a timer and an entry for it, which no
@@ -1336,6 +1354,94 @@ Each step is one pull request, with its tests.
    today, takes timer interrupts through an entry written in deox, and
    counts them. No download is needed for any of it, to verify for the
    timers.
+
+   *In parts. The first is done:* what the boot test needs of the
+   compiler before its files can go.
+   - **riscv64**, brought forward from step 5 since the third `.S`
+     file is its: a function written in assembly is emitted there as
+     on the other two. The step-2 and step-3 programs have riscv64
+     blocks and run under user-mode QEMU in `TestFreestanding`, under
+     both backends: the switch saves `ra`, `sp`, `s0` to `s11` and
+     `fs0` to `fs11`.
+   - **An interrupt entry is emitted**, as a function under C's
+     convention is: both are the symbol and the text that was written,
+     and what differs is what the checker holds each to (no
+     parameters, no clobbers, never called). Nothing runs one yet;
+     the boot test's timer will.
+   - **`@section` on a function written in assembly** places it:
+     `.pushsection NAME, "ax"` in place of `.text`. A kernel's entry
+     goes where its linker script wants it.
+
+   Tested by `TestAsmFuncEmitted` in internal/cgen, which holds the
+   emitted text on the three architectures (the section, the label, a
+   `sym`, a `const`), and by the two programs above. 32-bit targets
+   are still refused by name.
+
+   *The second part is done:* the boot test has no `.S` file. Each
+   kernel's entry is `_start` in its boot_ARCH.dx, an `extern "c"`
+   function written in assembly, placed in `.text.boot` by `@section`,
+   with `options(noreturn)`; the linker script's `ENTRY(_start)` finds
+   it by its name, which is its symbol. What the three files held
+   besides instructions is deox too:
+   - **The early stack** is an exported array of a megabyte, aligned
+     to 16, which lands in `.bss`; the entry names it by `sym` and
+     adds its size.
+   - **The multiboot headers** of the amd64 kernel are an array of
+     nine `u32` in `@section(".multiboot")`, their checksums written
+     as the numbers they are; the GDT is an array of three `u64`, and
+     the six bytes `lgdt` reads are written by the entry, since a
+     value's address is not a constant an initialiser can hold.
+   - **The 32-bit start of the amd64 kernel** is in the same function:
+     the template says `.code32`, and `.code64` after the far jump,
+     which is written as its bytes (`.byte 0xea`, `.long 2f`,
+     `.word 8`), which every assembler reads the same; whether gas
+     and clang agree on an Intel-syntax spelling of a far jump to a
+     label was not tried. Absolute addresses are `offset {name}`.
+   - **The host's `host_main`**, in C, is declared `extern "c"` and
+     named by `sym`; the arm64 entry calls the deox half's `mmu_on`
+     the same way.
+
+   Tested by `TestBoot`: the three kernels boot under QEMU and print
+   what they printed, with no assembly file compiled or linked.
+
+   *The last part is done:* each kernel takes timer interrupts through
+   an entry written in deox. `timer_entry` in each boot_ARCH.dx is an
+   `extern "interrupt"` function: it saves the registers a function
+   under C's convention may change, the vector and floating-point ones
+   among them since the handler is compiled code that may use them,
+   calls the handler by `sym`, restores them and returns as the
+   architecture returns from an interrupt. The handler, `on_timer` in
+   kernel.dx, is an exported deox function: it counts the interrupt
+   and has the machine raise the next. main takes three and goes on.
+   - **riscv64**: `stvec` points at the entry, and the firmware raises
+     the supervisor timer interrupt when asked through SBI's
+     `set_timer`, which the handler asks again.
+   - **arm64**: `VBAR_EL1` points at a table of sixteen vectors, laid
+     out in the function that sets it, whose sixth branches to the
+     entry; the EL1 physical timer is interrupt 30 of the machine's
+     GICv2, which the deox half turns on, and the handler takes the
+     interrupt from the GIC, sets the timer again and tells the GIC it
+     is done.
+   - **amd64**: gate 32 of an interrupt table names the entry; the
+     interval timer raises it through the two interrupt controllers,
+     which the deox half sets up over its port I/O. The entry saves
+     the vector state with `fxsave`. The plan named the LAPIC's timer.
+     The interval timer was taken because this is a boot test, there
+     to show that an interrupt entry written in deox runs, and not a
+     kernel's choice of timer: the LAPIC's registers are at 4 GiB less
+     18 MiB and the boot code maps the first GiB. Nothing in the
+     language stands in the way; the LAPIC's timer needs one more
+     page-table entry and the same entry.
+   The functions that touch a control register, set the vector, arm
+   the timer, mask interrupts or wait for one are functions written
+   in assembly too, of two or three instructions each.
+
+   Tested by `TestBoot`, which now builds each kernel under both
+   backends and boots both: the serial port must say "3 timer
+   interrupts taken" between the listing and the panic, and main only
+   gets there once the handler has run three times. No other
+   interrupt or exception has an entry: one that arrived would stop
+   the kernel, which the test's timeout would report.
 5. **riscv64, `386`, `arm` and `riscv32`**, and the Cortex-Ms'
    switch. The step-2 program on each: `linux/386` and `linux/arm`
    under the user-mode QEMU the 32-bit steps use. A PendSV switch,
@@ -1344,6 +1450,59 @@ Each step is one pull request, with its tests.
    timer-driven one on `qemu-system-riscv32 -M virt`. The M4 and
    `none/riscv32` run only under user-mode QEMU in the suite, where
    there are no interrupts: there the step-2 program alone.
+   *In parts. The first is done, as far as this machine can show:*
+   a function written in assembly is emitted on `386`, `arm` and
+   `riscv32` as well, so on every architecture that has inline
+   assembly. Every `arm` target is Thumb, a Cortex-M's only code: the
+   emitted text says `.syntax unified` and `.thumb`, and marks the
+   symbol a Thumb function, so that its address has the bit a branch
+   to it needs. Nothing is refused by name any more but what the
+   checker refuses, wasm.
+
+   The step-2 and step-3 programs have `arm` and `riscv32` blocks, and
+   `TestFreestanding` builds and runs both on each of its 32-bit
+   cases: the Cortex-M4, the M0+ and the M33 under qemu-arm, and
+   `none/riscv32` and the ESP32-C3's under qemu-riscv32. The `arm`
+   blocks are written in the instructions a Cortex-M0+ has, so one
+   block serves the three cores; the switch does not save `d8` to
+   `d15`, which a function keeps where there is a floating-point
+   unit, since a block cannot ask which core it is built for and the
+   program computes with no float. A switch for a core with a unit
+   saves them, in a file of its own.
+
+   `TestAsmFuncEmitted` holds the emitted text on the six
+   architectures. Where this was written the bare-metal compilers
+   whose libgcc those cases link are not installed, so the objects
+   were assembled for each board and read, and CI is where the
+   programs first ran.
+
+   *The second part:* the hosted switch of step 2,
+   cmd/deox/testdata/asmswitch.dx, has `386` and `arm` blocks, and
+   `TestAsmFuncSwitch386` and `TestAsmFuncSwitchArm` build it for
+   `linux/386` and `linux/arm` under both backends and run it, where
+   a toolchain for the target is installed: in CI, as the plan said.
+   On `386` the arguments are on the stack and a `u64` comes back in
+   `edx:eax`; on `arm` the switch is Thumb-2 and saves `d8` to `d15`
+   with the general registers. One thing the assembling found: in
+   Intel syntax clang reads `1b` as a number in binary when it
+   assembles for `386`, so a `jmp 1b` is refused there; the block's
+   label is `2`. Written where neither target can be built: the
+   emitted assembly of both was assembled with clang and read, and CI
+   is where the program first ran on them.
+
+   The `arm` blocks did run where they were written, on a core and
+   not under an emulated Linux: `TestCortexMBlink` builds the same
+   program as firmware for the Cortex-M33 and runs it on qemu's
+   machine for it, under both backends, with the step-3 program
+   beside it; `TestRV32VirtBlink` runs the step-3 program in machine
+   mode on the riscv32 machine. The step-2 program of
+   `TestFreestanding` is not run as firmware: its second context is
+   compiled deox code on a stack of the program's, and a board's
+   host sets the limit the prologue checks, so it stops with "stack
+   overflow", as it should; the hosted program's second context is
+   written in assembly for that reason. Left for the last part:
+   the interrupt-driven switches on the Cortex-M machines and on
+   `qemu-system-riscv32`.
 6. **The persona page and the docs.** SPEC §9 and §12, SYNTAX §12,
    docs/freestanding.md's "No interrupt calling convention", the
    systems persona's "not yet a fit if" line, and #963 closed.

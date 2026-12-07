@@ -52,14 +52,14 @@ fn (r: mut Ramp) render(out: mut []f32, channels: int) {
 
 // A sine at a Param's frequency.
 struct Sine : Render {
-    phase: f64
-    rate: f64
+    phase: float
+    rate: float
     freq: Param
 }
 
 @realtime
 fn (s: mut Sine) render(out: mut []f32, channels: int) {
-    let step = 2.0 * math.pi * s.freq.get() as f64 / s.rate
+    let step = 2.0 * math.pi * s.freq.get() as float / s.rate
     for i in 0..out.len() {
         out[i] = math.sin(s.phase) as f32
         s.phase += step
@@ -76,8 +76,8 @@ fn (s: mut Sine) render(out: mut []f32, channels: int) {
     assert(s.freq.get() == 12000.0, "a copy of the Param sees the new value")
     let moving = match render_offline(&s, cfg, 4) { Ok(o) => o, Err(e) => panic(e.message()) }
     // A quarter turn a sample: 0, 1, 0, -1.
-    assert(math.abs(moving[1] as f64 - 1.0) < 1e-6, f"{moving[1]}")
-    assert(math.abs(moving[3] as f64 + 1.0) < 1e-6, f"{moving[3]}")
+    assert(math.abs(moving[1] as float - 1.0) < 1e-6, f"{moving[1]}")
+    assert(math.abs(moving[3] as float + 1.0) < 1e-6, f"{moving[3]}")
 }
 
 struct Note {

@@ -711,6 +711,13 @@ func (c *Checker) keepBoxed(op *operand, want types.Type, what string) bool {
 		op.boxed = true
 		return false
 	}
+	if types.IsValue(op.typ) && !types.IsTrivial(op.typ) && !isView(op.typ) && !op.mixed {
+		// A value is copied where it is taken (SPEC §2.1): the box
+		// owns the copy, and what it was read from stays.
+		c.consume(op, what)
+		op.boxed = true
+		return false
+	}
 	if !types.IsTrivial(op.typ) {
 		c.errorf(op.pos, "cannot use a borrowed %s as %s: a %s kept there owns its value, and this one is only borrowed; call .copy() on it, or pass it where a function borrows a %s, which lends it for the call", op.typ, what, want, want)
 		return true
@@ -1711,7 +1718,7 @@ func (c *Checker) scalarOperator(e *ast.BinaryExpr, x, y *operand, before moveSt
 	if kb, ok := k.typ.(*types.Basic); ok && kb.IsUntyped() {
 		kt = types.Typ[types.Int]
 		if kb.Kind == types.UntypedFloat {
-			kt = types.Typ[types.F64]
+			kt = types.Typ[types.Float]
 		}
 	}
 	written := fmt.Sprintf("%s %s %s", exprString(e.X), e.Op, exprString(e.Y))
@@ -3136,7 +3143,9 @@ func (c *Checker) call(e *ast.CallExpr, want types.Type) *operand {
 	// count itself until the call returns (holdOps).
 	c.openXl(XlOp{Expr: e})
 	defer c.closeXl()
-	// print(x, to: w) becomes the call it stands for (printto.go).
+	// println(a, b) becomes println of one string, and print(x, to: w)
+	// the call it stands for (printto.go).
+	c.printArgs(e)
 	printed := c.printTo(e)
 	op := c.call0(e, want)
 	if printed {
@@ -5597,7 +5606,7 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 		elem = types.Typ[types.Int]
 		for _, op := range numbers {
 			if untypedNumber(op) == types.UntypedFloat {
-				elem = types.Typ[types.F64]
+				elem = types.Typ[types.Float]
 			}
 		}
 	}
@@ -7002,9 +7011,11 @@ func floatPairHint(x, y *operand, op token.Kind) string {
 func fmodHint(t types.Type) string {
 	switch floatWidth(t) {
 	case 64:
-		return "; the remainder of two floats is math.fmod(a, b)"
+		if b := t.(*types.Basic); b.Kind == types.Float {
+			return "; the remainder of two floats is math.fmod(a, b)"
+		}
 	case 0:
 		return ""
 	}
-	return fmt.Sprintf("; the remainder of two floats is math.fmod(a as f64, b as f64) as %s, which is exact", t)
+	return fmt.Sprintf("; the remainder of two floats is math.fmod(a as float, b as float) as %s, which is exact", t)
 }

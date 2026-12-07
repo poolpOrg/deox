@@ -84,21 +84,25 @@ func sliceView(to, from types.Type) bool {
 	if !ok1 || !ok2 {
 		return false
 	}
-	tb, ok1 := ts.Elem.(*types.Basic)
-	fb, ok2 := fs.Elem.(*types.Basic)
+	tb, ok1 := narrowed(ts.Elem).(*types.Basic)
+	fb, ok2 := narrowed(fs.Elem).(*types.Basic)
 	if !ok1 || !ok2 || !tb.Unit.Equal(fb.Unit) {
 		return false
 	}
 	pair := func(a, b types.BasicKind) bool {
 		return (tb.Kind == a && fb.Kind == b) || (tb.Kind == b && fb.Kind == a)
 	}
-	if types.FloatIsF64 && tb.Kind == types.F64 && fb.Kind == types.F64 {
-		// The window of step 5e: []float is []f64 itself, and its
-		// view of itself is written already where float will be
-		// distinct again.
-		return true
-	}
 	return pair(types.Float, types.F64) || pair(types.Int, types.I64)
+}
+
+// narrowed is t, or the type an arm of a match type fixes it as when
+// t is the type parameter matched: in the arm `float =>` of a match
+// type T, a []T is a []float, and is viewed as one.
+func narrowed(t types.Type) types.Type {
+	if p, ok := t.(*types.TypeParam); ok && p.Narrow != nil {
+		return p.Narrow
+	}
+	return t
 }
 
 // sliceViewHint says why x as T, between two slices, is not a view,
@@ -114,8 +118,13 @@ func sliceViewHint(to, from types.Type) string {
 	if !ok1 || !ok2 {
 		return ""
 	}
-	if tb, ok := ts.Elem.(*types.Basic); ok {
-		if fb, ok := fs.Elem.(*types.Basic); ok && (tb.Kind == fb.Kind || sliceView(&types.Slice{Elem: types.Typ[tb.Kind]}, &types.Slice{Elem: types.Typ[fb.Kind]})) {
+	for _, side := range []types.Type{fs.Elem, ts.Elem} {
+		if p, ok := side.(*types.TypeParam); ok && p.Narrow == nil {
+			return "a []" + p.Name + " is viewed where " + p.Name + " is one type: in an arm of match type " + p.Name + " that names it alone, float => ... x as []f64"
+		}
+	}
+	if tb, ok := narrowed(ts.Elem).(*types.Basic); ok {
+		if fb, ok := narrowed(fs.Elem).(*types.Basic); ok && (tb.Kind == fb.Kind || sliceView(&types.Slice{Elem: types.Typ[tb.Kind]}, &types.Slice{Elem: types.Typ[fb.Kind]})) {
 			return "the elements' units differ, and a view changes no element; convert the elements one by one"
 		}
 	}

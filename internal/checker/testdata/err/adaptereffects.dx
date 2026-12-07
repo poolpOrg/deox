@@ -1,0 +1,45 @@
+// The adapter's drop is part of a call through an interface (#608 step
+// 10): where an interface keeps a parameter that a method only
+// borrows, the value is dropped after the call, by the interface
+// value's method table. Where the interface's method declares an
+// effect, that drop keeps it, or the type is not used as the
+// interface.
+
+struct Conn {
+    id: int
+    name: string
+}
+
+struct Flag {
+    on: bool
+}
+
+interface Sink {
+    @realtime fn take(c: own Conn) -> int
+}
+
+interface Gate {
+    @realtime fn pass(f: own Flag) -> bool
+}
+
+interface Plain {
+    fn take(c: own Conn) -> int
+}
+
+// Reader only reads the Conn, in real time; dropping the Conn frees
+// its name, which is not.
+struct Reader {
+    n: int
+}
+
+@realtime fn (r: Reader) take(c: Conn) -> int => c.id
+
+// A Flag has nothing to free: the drop after the call does nothing.
+@realtime fn (r: Reader) pass(f: Flag) -> bool => f.on
+
+fn main() {
+    let s: Sink = Reader{ n: 1 }  // ERROR "Reader is used as Sink, whose take is @realtime and keeps its Conn: Reader.take only borrows it, so the Conn is dropped after the call, which does not keep @realtime; make the method keep it, or take the effect off the interface"
+    let g: Gate = Reader{ n: 2 }
+    let p: Plain = Reader{ n: 3 }
+    println(f"{s.take(Conn{ id: 1, name: "a" })} {g.pass(Flag{ on: true })} {p.take(Conn{ id: 2, name: "b" })}")
+}

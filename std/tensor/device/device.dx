@@ -45,7 +45,7 @@
 // that grad.on(backend[f32](dev)) trains on dev with the rules the
 // host's tape runs; the operations with no kernel run on the host.
 
-@build(os != "none" && os != "wasi")
+@build(os != "none" && os != "wasi" && (arch == "amd64" || arch == "arm64" || arch == "riscv64"))
 
 import "gpu"
 import "math"
@@ -313,6 +313,79 @@ pub fn (a: Tensor[T]) matmul(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] {
 /// A copy of the tensor, in a new buffer on its device.
 pub fn (t: Tensor[T]) copy() -> Result[Tensor[T], gpu.Error] => t.unary(3, T())
 
+/// The square root of each element, correctly rounded, as
+/// tensor.Tensor's sqrt: std/gpu's sqrt_f32 and sqrt_f64, in software,
+/// since a device's own may be off by more than a rounding.
+pub fn (a: Tensor[T]) sqrt() -> Result[Tensor[T], gpu.Error] => a.unary(7, T())
+
+/// The part of t from start to end along an axis, as tensor.Tensor's
+/// slice: one invocation an element of the result, which is where it
+/// was in t. Panics as tensor.Tensor's does, for an axis t does not
+/// have or a range outside it. A slice of no elements is an Error, the
+/// device's: a buffer holds at least one.
+pub fn (t: Tensor[T]) slice(axis: int, start: int, end: int) -> Result[Tensor[T], gpu.Error] {
+    let r = t.dims.len()
+    if axis < 0 || axis >= r {
+        panic(f"slice along axis {axis} of a device tensor of shape {shape_string(t.dims[..])}: it has axes 0 to {r - 1}")
+    }
+    if start < 0 || start > end || end > t.dims[axis] {
+        panic(f"slice({axis}, {start}, {end}) of a device tensor of shape {shape_string(t.dims[..])}: axis {axis} has {t.dims[axis]} elements, and the range must be within them")
+    }
+    if t.kind() != 0 { return narrow[T](t.widen()?.slice(axis, start, end)?) }
+    let inner = count(t.dims[axis + 1..])
+    let mut dims = to_list(t.dims[..])
+    dims[axis] = end - start
+    // In words: an f64 element is two, which follow one another.
+    let w = t.wide()
+    let n = count(dims[..]) * w
+    let mut out = t.dev.zeroed[u32](n)?
+    t.dev.run(slice_kernel, n, (end - start) * inner * w, t.dims[axis] * inner * w, start * inner * w, t.buf, &out)?
+    return Ok(Tensor[T]{ dims: dims, buf: out, dev: t.dev.copy() })
+}
+
+/// The tensors joined along an axis, as tensor.concat: every axis but
+/// that one is the same in each. Two at a time, the result so far and
+/// the next, since a kernel reads a fixed number of buffers: one
+/// invocation an element of the result, taken from the one it falls
+/// in. Panics for no tensor, for an axis the first does not have, and
+/// for shapes that differ elsewhere.
+pub fn concat[T: numeric](ts: []Tensor[T], axis: int) -> Result[Tensor[T], gpu.Error] {
+    if ts.len() == 0 {
+        panic("concat of no device tensors: give at least one")
+    }
+    let first = ts[0].dims[..]
+    if axis < 0 || axis >= first.len() {
+        panic(f"concat along axis {axis} of device tensors of shape {shape_string(first)}: they have axes 0 to {first.len() - 1}")
+    }
+    for t in ts {
+        let mut same = t.dims.len() == first.len()
+        if same {
+            for k in 0..first.len() {
+                if k != axis && t.dims[k] != first[k] { same = false }
+            }
+        }
+        if !same {
+            panic(f"concat along axis {axis} of device tensors of shapes {shape_string(first)} and {shape_string(t.dims[..])}: every other axis is the same in each")
+        }
+    }
+    let mut acc = ts[0].copy()?
+    for k in 1..ts.len() { acc = acc.joined(ts[k], axis)? }
+    return Ok(acc)
+}
+
+// a then b along an axis, their other axes the same.
+fn (a: Tensor[T]) joined(b: Tensor[T], axis: int) -> Result[Tensor[T], gpu.Error] {
+    if a.kind() != 0 { return narrow[T](a.widen()?.joined(b.widen()?, axis)?) }
+    let inner = count(a.dims[axis + 1..])
+    let mut dims = to_list(a.dims[..])
+    dims[axis] = a.dims[axis] + b.dims[axis]
+    let w = a.wide()
+    let n = count(dims[..]) * w
+    let mut out = a.dev.zeroed[u32](n)?
+    a.dev.run(concat_kernel, n, a.dims[axis] * inner * w, b.dims[axis] * inner * w, a.buf, b.buf, &out)?
+    return Ok(Tensor[T]{ dims: dims, buf: out, dev: a.dev.copy() })
+}
+
 /// The tensor with its axes reversed, as tensor.Tensor's transpose: a
 /// matrix's rows become its columns.
 pub fn (t: Tensor[T]) transpose() -> Result[Tensor[T], gpu.Error] {
@@ -444,12 +517,28 @@ pub fn (b: Backend[T]) step(v: mut Tensor[T], d: Tensor[T], lr: T) -> ()! {
     return Ok(())
 }
 
-/// The square root of each element: on the host, a copy each way,
-/// until docs/tensors.md's step 25.
-pub fn (b: Backend[T]) sqrt(a: Tensor[T]) -> Tensor[T]! => Ok(b.upload(a.to_host()?.sqrt())?)
+/// The square root of each element.
+pub fn (b: Backend[T]) sqrt(a: Tensor[T]) -> Tensor[T]! => Ok(a.sqrt()?)
 
 /// x as an element, rounded to it.
 pub fn (b: Backend[T]) elem(x: float) -> T => x as T
+
+/// One step of Adam on an f32 parameter, in one dispatch: a kernel
+/// that writes the parameter and its two moments, each at its own
+/// index, with no buffer in between, where the rule over the other
+/// operations is a dozen dispatches and as many results. Its
+/// operations and their order are the rule's, so its bits are. False
+/// for another element type, which takes the rule.
+pub fn (b: Backend[T]) adam_step(p: mut Tensor[T], m: mut Tensor[T], v: mut Tensor[T], d: Tensor[T], b1: T, c1: T, b2: T, c2: T, root: T, eps: T, rate: T) -> bool! {
+    match type T {
+        f32 => {
+            if m.len() != p.len() || v.len() != p.len() || d.len() != p.len() { return Ok(false) }
+            p.dev.run(adam_kernel, p.len(), b1, c1, b2, c2, root, eps, rate, d.buf, &p.buf, &m.buf, &v.buf)?
+            return Ok(true)
+        }
+        _   => return Ok(false)
+    }
+}
 
 // On the host, with tensor.Tensor's and grad.Host's own.
 
@@ -472,14 +561,12 @@ pub fn (b: Backend[T]) softmax(a: Tensor[T], axis: int) -> Tensor[T]! {
     return Ok(b.upload(a.to_host()?.softmax(axis))?)
 }
 /// The part of a from start to end along an axis.
-pub fn (b: Backend[T]) slice(a: Tensor[T], axis: int, start: int, end: int) -> Tensor[T]! { return Ok(b.upload(a.to_host()?.slice(axis, start, end))?) }
+pub fn (b: Backend[T]) slice(a: Tensor[T], axis: int, start: int, end: int) -> Tensor[T]! {
+    return Ok(a.slice(axis, start, end)?)
+}
 
 /// The arrays joined along an axis.
-pub fn (b: Backend[T]) concat(xs: []Tensor[T], axis: int) -> Tensor[T]! {
-    let mut ts = [tensor.Tensor[T]][]
-    for x in xs { ts.push(x.to_host()?) }
-    return Ok(b.upload(tensor.concat(ts[..], axis))?)
-}
+pub fn (b: Backend[T]) concat(xs: []Tensor[T], axis: int) -> Tensor[T]! => Ok(concat(xs, axis)?)
 
 /// The mean cross entropy of logits [m, c] with a class per row, of
 /// shape []: the softmax of each row on the device, then one invocation
@@ -605,7 +692,7 @@ fn (a: Tensor[T]) unary(code: u32, k: T) -> Result[Tensor[T], gpu.Error] {
     match type T {
         f32 => a.dev.run(map_kernel, n, code, k, a.buf, &out)?
         f64 => {
-            if code >= 4 {
+            if code >= 4 && code != 7 {
                 panic("exp, log and tanh of an f64 device tensor: the device's are f32's, math.exp_f32, math.log_f32 and math.tanh_f32; take an f64 tensor's on the processor, or convert it to f32 (docs/tensors.md, step 17)")
             }
             a.dev.run(map64, 2 * n, code, k as f64, a.buf, &out)?
@@ -817,6 +904,7 @@ fn apply(code: u32, x: f32, y: f32) -> f32 {
         4 => out[i] = fw(math.exp_f32(x))
         5 => out[i] = fw(math.log_f32(x))
         6 => out[i] = fw(math.tanh_f32(x))
+        7 => out[i] = fw(gpu.sqrt_f32(x))
         _ => out[i] = fw(x)
     }
 }
@@ -982,6 +1070,45 @@ fn lane_max(x: f32, y: f32) -> f32 {
     out[i] = fw(fv(blocked[g * 256 + (row % 16) * 16 + col % 16]))
 }
 
+// Adam's step on element i (std/tensor/grad's rule, operation for
+// operation): the moments, then the parameter less the first moment
+// over the root of the second, scaled.
+@kernel fn adam_kernel(i: int, b1: f32, c1: f32, b2: f32, c2: f32, root: f32, eps: f32, rate: f32, d: []u32, p: mut []u32, m: mut []u32, v: mut []u32) {
+    if i >= p.len() || i >= m.len() || i >= v.len() || i >= d.len() { return }
+    let g = fv(d[i])
+    let m1 = fv(m[i]) * b1 + g * c1
+    let v1 = fv(v[i]) * b2 + (g * g) * c2
+    let by = m1 / (gpu.sqrt_f32(v1) * root + eps)
+    p[i] = fw(fv(p[i]) - by * rate)
+    m[i] = fw(m1)
+    v[i] = fw(v1)
+}
+
+// Word i of a slice: the words of the result come in blocks of
+// block_out, each from a block of block_in words of t, offset words
+// into it.
+@kernel fn slice_kernel(i: int, block_out: int, block_in: int, offset: int, t: []u32, out: mut []u32) {
+    if i >= out.len() || block_out == 0 { return }
+    let k = (i / block_out) * block_in + offset + i % block_out
+    if k >= t.len() { return }
+    out[i] = t[k]
+}
+
+// Word i of two tensors joined: the words of the result come in
+// blocks of block_a from a followed by block_b from b.
+@kernel fn concat_kernel(i: int, block_a: int, block_b: int, a: []u32, b: []u32, out: mut []u32) {
+    if i >= out.len() || block_a + block_b == 0 { return }
+    let o = i / (block_a + block_b)
+    let rem = i % (block_a + block_b)
+    if rem < block_a {
+        let k = o * block_a + rem
+        if k < a.len() { out[i] = a[k] }
+    } else {
+        let k = o * block_b + rem - block_a
+        if k < b.len() { out[i] = b[k] }
+    }
+}
+
 // meta: the result's r dims, then the stride in the source of each of
 // the result's axes.
 @kernel fn transpose_kernel(i: int, r: int, meta: []u32, t: []u32, out: mut []u32) {
@@ -1047,6 +1174,7 @@ fn apply64(code: u32, x: f64, y: f64) -> f64 {
         0 => out[i] = dw(-x, i)
         1 => out[i] = dw(x * k, i)
         2 => out[i] = dw(if x > 0.0 { x } else { 0.0 }, i)
+        7 => out[i] = dw(gpu.sqrt_f64(x), i)
         _ => out[i] = a[i]
     }
 }

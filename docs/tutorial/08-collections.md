@@ -16,7 +16,7 @@ fn main() {
 
     // A List grows.
     let mut names = [string][]
-    for n in ["grace", "ada", "edsger"] { names.push(n.copy()) }
+    for n in ["grace", "ada", "edsger"] { names.push(n) }
     names.sort(fn(a, b) { return a < b })
     println(strings.join(names, ", "))
     let lengths = names.map(fn(n) => n.len())
@@ -99,9 +99,9 @@ is the long form and `fn(n) => n.len()` the short one, for a body that
 is one expression. Parameter types are inferred from what the closure
 is passed to.
 
-The loop `for n in [...] { names.push(n.copy()) }` copies each string
-because `push` takes its argument by `own` and `n` is a borrow. The
-compiler says so if you forget.
+The loop `for n in [...] { names.push(n) }` gives the list a copy of
+each string: `push` keeps its argument, and a value is copied where it
+is taken. Nobody writes the copy, and for a string it costs a count.
 
 ## Taking out and putting back
 
