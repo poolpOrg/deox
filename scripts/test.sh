@@ -211,6 +211,22 @@ job_lint() {
 		actionlint
 	fi
 	check_paths
+	check_generated
+}
+
+# The files a generator in scripts/ writes are what it would write now:
+# each generator that takes -check (std/fft's, today) compares them and
+# fails if one drifted. They need python3 alone, no build, and take
+# hundredths of a second; nothing else ran them.
+check_generated() {
+	local g failed=""
+	for g in $(grep -l -F '== ["-check"]' scripts/*.py); do
+		python3 "$g" -check || failed="$failed $g"
+	done
+	if [ -n "$failed" ]; then
+		echo "generated files differ from what these write (run each without -check):$failed" >&2
+		return 1
+	fi
 }
 
 # The pushes ci.yml ignores are the pushes prose.yml runs for, and the
