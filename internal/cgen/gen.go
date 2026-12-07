@@ -59,6 +59,7 @@ type Gen struct {
 	bridge      bool                 // the LLVM backend: user functions are IR, this unit bridges to them
 	ll          *llGen
 	callbacks   map[*fnInst]string         // C-callable trampolines by target
+	cFaces      bool                       // the unit gives C a way in: an export or a trampoline
 	cbProtos    map[string]string          // a trampoline's prototype, by its name
 	cbEarly     map[string]bool            // trampolines declared ahead of static data
 	halfABI     bool                       // a 16-bit float crosses into C by value (halfabi.go)
@@ -516,6 +517,11 @@ func (g *Gen) writeUnit(out *strings.Builder) {
 	out.WriteString("\n")
 	out.WriteString(g.asmFuncs())
 	out.WriteString(g.funcs.String())
+	if g.cFaces && !g.info.Target.FreeRuntime() {
+		// A C thread may call in through this unit at any time: the
+		// runtime hears so before main, and reports no deadlock.
+		out.WriteString("\n__attribute__((constructor)) static void dx_unit_c_faces(void) { dx_note_c_faces(); }\n")
+	}
 	out.WriteString(g.debugData())
 }
 

@@ -1156,6 +1156,7 @@ static void dx_sig_pump(void *ctx) {
 }
 
 void dx_rt_signal_notify(int signo, dx_chan *c, uint32_t tag) {
+	atomic_store(&dx_signals_heard, 1);
 	pthread_mutex_lock(&dx_sig_mu);
 	if (dx_sig_pipe[0] < 0) {
 		if (pipe(dx_sig_pipe) != 0) dx_panic_cstr("cannot create the signal pipe");
