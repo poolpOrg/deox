@@ -3,14 +3,14 @@
 This page is what an agent needs to write deox. It is a reference,
 not a tutorial.
 SPEC.md (semantics) and SYNTAX.md (spelling) are the full texts; a
-pointer such as SPEC §2.9 names the section that says more. Every
-program here is compiled and run by the test suite, and every error
+pointer like SPEC §2.9 names the section that says more. Every
+program here is compiled and run by the tests, and every error
 shown is the compiler's.
 
 Work in a loop: write the file, run `deox check`, and apply the fix
 the error states. Errors are written as instructions, most with the
 edit that fixes them, and `deox fix PATH` applies those edits. `deox
-fmt` formats; it has no options.
+fmt` formats, with no options.
 
 ## 1. A program
 
@@ -273,7 +273,7 @@ There is no garbage collector and no lifetime annotation:
   bytes, and `a` stays.
 - **A resource has one owner.** A type with a destructor moves:
   `let b = a` or an `own` parameter takes it, and `a` cannot be used
-  afterwards.
+  again.
 - **A parameter borrows by default.** `mut` lends it to be changed and
   the call says `&x`; `own` takes a resource. A receiver takes the
   same modes.
@@ -491,7 +491,7 @@ deferred: runs at the end of the block
 - `return Ok` is `Ok(())`.
 - `panic("why")` is for bugs: the program stops with the message and
   a trace.
-  `assert(cond, "why")` panics when the condition is false.
+  `assert(cond, "why")` panics when `cond` is false.
 - `onexit f()` runs at the end of the block; `onerror` only when it
   leaves through an error. A value with a destructor, a file, is
   dropped when its block ends: `let f = os.open(p)?` closes `f` there.
@@ -555,13 +555,14 @@ timeout
 - A task group, `let g = task.group()`, holds tasks that run in the
   background: `g.start(fn() { ... })` captures by move, and the tasks
   are cancelled and joined when the last copy of `g` is dropped.
-- Shared mutable state is a `sync.mutex(v)`, or better a channel.
+- Shared mutable state is a `sync.mutex(v)`, or better a channel. Two
+  tasks changing one list does not compile.
 
 ## 6. The library
 
 A package is imported by path, `import "encoding/json"`, and used by
-its last element, `json.parse`. `deox doc PKG` prints a package's
-documentation and `deox doc PKG NAME` one declaration; `deox doc std`
+its last element, `json.parse`. `deox doc PKG` prints a package
+and `deox doc PKG NAME` one declaration; `deox doc std`
 lists the packages. Always in scope (the prelude): `println`, `print`,
 `eprintln`, `eprint`, `panic`, `assert`, `replace`, `swap`, `drop`, `close`, the collections, `Option`,
 `Result`, `Error`, a `mut` string's pushes, and the iterator functions.
