@@ -65,9 +65,9 @@ fn shout(x: Named) -> string => strings.to_upper(x.name())
 
 fn largest[T: ordered + copyable](xs: []T) -> Option[T] {
     if xs.len() == 0 { return None }
-    let mut best = xs[0].copy()
+    let mut best = xs[0]
     for x in xs {
-        if x > best { best = x.copy() }
+        if x > best { best = x }
     }
     return Some(best)
 }

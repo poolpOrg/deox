@@ -89,12 +89,31 @@ Each is a PR that only accepts what was refused, until the last two.
    the error moves to the call with a resource. Tests: ok and err
    programs for each way a value is kept; both backends, since a `T`
    that becomes a value changes what is generated.
+
+   *Done* (#1080): the errors a kept or reused non-value gets carry
+   the need, and the loop that infers the other markers learns it.
+   Step 10's part for a parameter of a type parameter's type came
+   after it: a parameter that is kept once is inferred as kept, with
+   no bound, and `copyable` is asked where the value is used again or
+   is no parameter. Tested by ok/infercopy.dx, under both backends,
+   and err/infercopy.dx.
 2. **What 9e left refused there.** `.copy()` on a value typed by a
    type parameter is refused in a private function once (1) infers
    the bound from the use, with the fix that removes it. A `pub`
    function's `T: copyable` is written, and `.copy()` on it is
    refused for the same reason as on any value. The values lane's
    #1070 is the model; this is its last case.
+
+   *Done.* The exemption 9e left for a receiver typed by a type
+   parameter is gone: once `T` is a value, by a bound written or by
+   one read from a use, `.copy()` on it is "a T is a value, which is
+   copied where it is taken: drop .copy()", and the language server's
+   fix for that message removes it. The calls it reached were removed:
+   two in std/ui and two in its test, the `largest` of the reference
+   and of the course, and the checker's own fixtures. Not dropped:
+   `own` on a parameter whose type is a type parameter
+   (`fn hold[T: copyable](x: own T)`), 9e's other exemption, which
+   belongs with step 10's modes.
 3. **Methods and interface bounds**, if question 1 says to infer
    them: a call `x.m(args)` on a bare `T` asks "T has a method m of
    this shape", learned as a bound without a name and checked
