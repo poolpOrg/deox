@@ -44,6 +44,49 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-12-07-the-sieve-under-llvm-the-overflow-test-is-not-the-cost"><a href="#2026-12-07-the-sieve-under-llvm-the-overflow-test-is-not-the-cost">2026-12-07, the sieve under LLVM: the overflow test is not the cost</a></h2>
+<p>The sieve entry below says the LLVM backend's marking loop keeps an
+overflow test on <code>j += i</code> that clang does not remove, and puts the
+backend's 10% on it. Why clang keeps it is found; that it costs the
+10% is not so.</p>
+<p><strong>Why it stays.</strong> Both backends check <code>j + i</code> the same way (gcc's
+<code>__builtin_add_overflow</code>, LLVM's <code>sadd.with.overflow</code>), and neither
+source says anything of <code>j</code> or <code>i</code> beyond the loop's own <code>j &lt;= limit</code>,
+which does not rule out an overflow: <code>limit</code> may be near the largest
+int. What lets gcc drop the test is a fact the C backend writes after
+each bounds check (<code>dx_bounds</code>, deox_core.h): a length is at most
+2^62, since no address space holds more. <code>i</code> and <code>j</code> both passed a
+check against a length, so both are below 2^62 and their sum fits.
+The LLVM backend's bounds check gives clang no such fact.</p>
+<p><strong>Given the fact, clang drops it, and nothing is gained.</strong> Two ways
+were tried in a scratch build:</p>
+<ul>
+<li>*<code>!range</code> metadata on the load of the length*, from 0 to 2^62 at
+each indexing of a list, a slice or a string. clang then removes
+the test: branches fall from 667 M to 498 M, the C backend's count.
+But loop strength reduction now carries three induction variables
+where it carried two, the loop is eight instructions where it was
+seven, and instructions rise from 1,661 M to 1,927 M. Cycles do not
+fall: 1,028 to 1,038 M against 984 to 1,038 M before, four rounds of
+three runs each, and on the variant filled in one call 898 to 929 M
+against 849 to 907 M.</li>
+<li>*<code>llvm.assume</code> after the check*, the C backend's own form: clang
+does not carry it to the add, and the code is the same as before.</li>
+</ul>
+<p>The test was a branch never taken, which the processor predicts and
+runs beside the store the loop waits on; removing it saves nothing
+there. What separates the backends on this loop is not found here:
+the C backend ran 829 to 975 M cycles in the same rounds, the LLVM
+backend 860 to 1,038 M, which on this loaded machine is within the
+spread of either.</p>
+<p>So no change is made. The <code>!range</code> on a length is correct and cheap,
+and may help a loop elsewhere whose overflow test is not hidden; it
+would be judged there, on a quiet machine, and with the instruction
+count of its loop, not on this one.</p>
+<p>How these were measured: <code>deox emit -backend=llvm</code> for the IR,
+<code>objdump -d</code> and <code>perf annotate</code> for the loop, <code>perf stat -e
+instructions:u,cycles:u,branches:u</code> on <code>bench/sieve</code> and on its
+variant that fills the list with <code>List.filled</code>, in interleaved rounds.</p>
 <h2 id="2026-12-07-the-sort-runs-taken-as-they-are-and-a-merge-from-both-ends"><a href="#2026-12-07-the-sort-runs-taken-as-they-are-and-a-merge-from-both-ends">2026-12-07, the sort: runs taken as they are, and a merge from both ends</a></h2>
 <p>After the branch-free merge of the dispatch entry below, the sort of
 <code>bench/dispatch</code> still took about twice Rust's time, and Rust's is
@@ -575,7 +618,9 @@ nothing: the cost is the pushes, not the growing.</li>
 <li><strong>The LLVM backend</strong> keeps about 10% more than the C backend after
 the fill: its marking loop is seven instructions with three branches,
 the bounds test and an overflow test on <code>j += i</code> that clang does not
-remove.</li>
+remove. (Later the same day: the test is not that cost;
+removed, it saves no cycle. See the entry on the sieve under LLVM
+above.)</li>
 </ul>
 <p>What this is: the C and Zig programs allocate their flags zeroed, the
 Rust program pushes them as deox's does, and on the quiet machine of
