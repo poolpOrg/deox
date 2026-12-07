@@ -55,6 +55,7 @@ import "crypto/sha256"
 import "crypto/sha3"
 import "crypto/sha512"
 import "crypto/x25519"
+import "crypto/subtle"
 
 /// A KEM of RFC 9180's registry, or of draft-ietf-hpke-pq-05's.
 pub enum Kem {
@@ -543,13 +544,31 @@ fn decap(kem: Kem, enc: string, sk_r: string, pk_s: string) -> string! {
 // --- The key schedule (RFC 9180, 5.1) ---------------------------------
 
 /// A context: the keys of one exchange, on the sender's side or the
-/// recipient's, and the sequence number of its next message.
+/// recipient's, and the sequence number of its next message. It cannot
+/// be copied: two copies would seal two messages under one nonce, which
+/// gives away both plaintexts' XOR and, with AES-GCM, the means to
+/// forge. A function that seals or opens through one takes it as
+/// `mut Context`, or as `own Context` to keep it; its keys are zeroed
+/// when it is dropped.
 pub struct Context {
     suite: Suite
     key: string
     base_nonce: string
     seq: u64
     exporter: string
+}
+
+fn (c: own Context) drop() {
+    // Wiped and emptied, the context dropped here again at the end of
+    // this function has nothing left to wipe, and stops.
+    if c.key.len() == 0 && c.base_nonce.len() == 0 && c.exporter.len() == 0 { return }
+    let mut keys = c
+    subtle.wipe_string(&keys.key)
+    subtle.wipe_string(&keys.base_nonce)
+    subtle.wipe_string(&keys.exporter)
+    keys.key = ""
+    keys.base_nonce = ""
+    keys.exporter = ""
 }
 
 /// The context as text: its suite and sequence number, and none of
