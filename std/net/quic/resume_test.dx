@@ -456,3 +456,52 @@ fn with_modes(c: mut Handshake, modes: string) -> string {
     other.close()
     l.close()
 }
+
+// A client config of name, trusting root, at verify_at, sharing store.
+fn trusting(root: x509.Certificate, name: string, verify_at: int, store: Tickets) -> Handshake {
+    let mut roots = x509.pool()
+    roots.add(root)
+    let mut config = client_config(name, h3(), client_params())
+    config.roots = roots
+    config.verify_at = verify_at
+    config.tickets = store.copy()
+    return client_handshake(config) or panic("the client")
+}
+
+@test fn a_ticket_is_offered_only_where_this_config_trusts_the_chain() {
+    // A store filled by a config that trusts the server's root, shared
+    // with one that trusts another root alone.
+    let p = pki(p256_key(), "www.example.test", 30)
+    let other = pki(p256_key(), "www.example.test", 30)
+    let store = tickets()
+    first(p, store, keys_of(key_a()))
+    let mut c = trusting(other.root, "www.example.test", 0, store)
+    assert(c.offered == None, "a ticket offered by a config that does not trust its chain")
+    let mut s = ticket_server(p, h3(), keys_of(key_a()), issued_at + 1)
+    let o = shake(&c, &s)
+    assert(!o.resumed && strings.contains(o.failed, "the client"), f"resumed on another config's trust: {o.failed}")
+}
+
+@test fn a_ticket_is_not_offered_past_its_chain_s_expiry() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let store = tickets()
+    first(p, store, keys_of(key_a()))
+    // Verified at a time past the leaf's thirty days.
+    let mut c = trusting(p.root, "www.example.test", time.unix() + 31 * 86400, store)
+    assert(c.offered == None, "a ticket offered past its chain's expiry")
+    let mut s = ticket_server(p, h3(), keys_of(key_a()), issued_at + 1)
+    let o = shake(&c, &s)
+    assert(!o.resumed && strings.contains(o.failed, "the client"), f"resumed past the chain's expiry: {o.failed}")
+}
+
+@test fn a_leaf_that_expires_inside_the_ticket_s_day_ends_its_resumptions() {
+    // A leaf of one day: a ticket is good for a day from when it came,
+    // which outlasts the leaf by the time the handshake took.
+    let p = pki(p256_key(), "www.example.test", 1)
+    let store = tickets()
+    first(p, store, keys_of(key_a()))
+    let mut before = trusting(p.root, "www.example.test", time.unix() + 86400 - 3600, store)
+    assert(before.offered != None, "a ticket withheld while its leaf is good")
+    let mut after = trusting(p.root, "www.example.test", time.unix() + 86400 + 3600, store)
+    assert(after.offered == None, "a ticket offered past its leaf's expiry")
+}

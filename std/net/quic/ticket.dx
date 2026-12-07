@@ -75,7 +75,7 @@ fn decode_ticket_state(s: string) -> TicketState? {
 // names the key that opens it.
 fn ticket_key_id(key: string) -> string => sha256.sum(key)[..ticket_key_id_len]
 
-// A ticket of st, sealed under key, of 32 bytes.
+// A ticket of st, sealed under key, which is of 32 bytes.
 fn seal_ticket(key: string, st: TicketState) -> string {
     let id = ticket_key_id(key)
     let nonce = rand.bytes(ticket_nonce_len)

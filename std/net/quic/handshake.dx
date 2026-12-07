@@ -522,6 +522,8 @@ pub struct ServerConfig {
     /// The keys its tickets are sealed with, of 32 bytes each: the
     /// first seals, and every one opens, so that a key moved from first
     /// place still takes the tickets it sealed until it is dropped.
+    /// Each ticket's nonce is 12 random bytes, which a key can take
+    /// safely for some 2^32 tickets: rotate long before, daily say.
     /// Empty, a listener makes a random key of its own, and its tickets
     /// end with it; a handshake made by server_handshake sends none.
     pub ticket_keys: List[string]
@@ -588,8 +590,10 @@ pub struct Handshake {
     peer_key: x509.PublicKey?
     cert_requested: string?
     tickets: Tickets?
-    // The ticket offered, and whether the server took it.
+    // The ticket offered, the server's chain it was verified with, and
+    // whether the server took it.
     offered: Held?
+    offered_chain: List[x509.Certificate]
     resumed: bool
     // The resumption master secret, which a ticket's PSK is made from.
     resumption: string
@@ -635,6 +639,7 @@ fn handshake(is_client: bool, params: Params) -> Handshake {
         cert_requested: None,
         tickets: None,
         offered: None,
+        offered_chain: [x509.Certificate][],
         resumed: false,
         resumption: "",
         chain: [string][],
@@ -663,9 +668,18 @@ pub fn client_handshake(config: ClientConfig) -> Handshake! {
     h.roots = config.roots
     h.verify_at = config.verify_at
     h.tickets = Some(config.tickets.copy())
-    // A ticket for this name, under a suite offered.
+    // A ticket for this name, under a suite offered, of a server whose
+    // chain this configuration trusts now: the store is shared, and a
+    // resumption sends no certificate, so the decision a full handshake
+    // would make is made here, with this configuration's roots, name
+    // and time.
     if let Some(t) = config.tickets.for_name(config.name, h.now()) {
-        if config.suites.contains(t.suite) { h.offered = Some(t) }
+        if config.suites.contains(t.suite) {
+            if let Some(chain) = trusted_chain(t.chain, config.roots, config.name, config.verify_at) {
+                h.offered = Some(t)
+                h.offered_chain = chain
+            }
+        }
     }
     let (secret, public) = x25519.generate()
     h.x25519_secret = secret
@@ -751,6 +765,27 @@ pub fn client_handshake(config: ClientConfig) -> Handshake! {
     h.transcript = hello
     h.send(Level.Initial, hello)
     return Ok(h)
+}
+
+// The chain of a ticket's handshake, as DER, the server's certificate
+// first, if it verifies for name under roots at verify_at (0 for now)
+// as a full handshake's would; None for any other.
+fn trusted_chain(ders: List[string], roots: x509.Pool, name: string, verify_at: int) -> List[x509.Certificate]? {
+    let mut chain = [x509.Certificate][]
+    for der in ders {
+        match x509.parse(der) {
+            Ok(c)  => chain.push(c)
+            Err(_) => return None
+        }
+    }
+    let leaf = chain.get(0) or return None
+    let mut options = x509.verify_options(roots, name)
+    options.at = verify_at
+    for i in 1..chain.len() { options.intermediates.push(chain.get(i) or return None) }
+    return match leaf.verify(options) {
+        Ok(_)  => Some(chain)
+        Err(_) => None
+    }
 }
 
 /// A server's handshake, which waits for a ClientHello. An Error is
@@ -839,6 +874,13 @@ pub fn (h: Handshake) peer_params() -> Params? => h.peer_params
 /// The server's chain as it sent it, its certificate first; a
 /// client's, once the Certificate is read.
 pub fn (h: Handshake) peer_certificates() -> List[x509.Certificate] => h.peer_chain
+
+// Wipes the secret a client keeps for the tickets that may come, once
+// the connection is over.
+fn (h: mut Handshake) forget() {
+    subtle.wipe_string(&h.resumption)
+    h.resumption = ""
+}
 
 /// The name a client asked for in server_name, or "" for none; a
 /// server's.
@@ -1462,15 +1504,9 @@ fn (h: mut Handshake) on_encrypted_extensions(msg: string, body: string) -> ()! 
     h.transcript = h.transcript + msg
     if h.resumed {
         // No certificate comes: the server's is the one the ticket's
-        // handshake verified.
-        if let Some(t) = h.offered {
-            for der in t.chain {
-                match x509.parse(der) {
-                    Ok(c)  => h.peer_chain.push(c)
-                    Err(_) => { }
-                }
-            }
-        }
+        // handshake verified, and this configuration verified again
+        // before it offered the ticket.
+        h.peer_chain = h.offered_chain
         h.expect = Expect.Finished
     } else {
         h.expect = Expect.CertificateOrRequest

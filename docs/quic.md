@@ -867,7 +867,18 @@ each way, and aioquic speaks every one of them.
     secret and the PSKs are wiped (`subtle.wipe_string`) once used, as
     far as a string can be, copies the program made along the way not;
     a client keeps its resumption secret while the connection lives,
-    for the tickets that may come. Tested by
+    for the tickets that may come, and wipes it when it ends. The store
+    is shared by every configuration that holds it, keyed by name
+    alone: before a ticket is offered, the server's chain it keeps is
+    verified again with the offering configuration's roots, name and
+    time, as a full handshake would, and no ticket is offered where
+    that fails, past the leaf's expiry included. The server reads no
+    ticket's obfuscated_ticket_age: that is safe without 0-RTT, and
+    step 13 must check it before it takes early data (RFC 8446 §8.3).
+    Left for later: a client offers the same ticket from every
+    connection until the next replaces it, which links them (RFC 8446
+    Appendix C.4); and a long-lived ticket key's random nonces, bounded
+    by the advice on `ticket_keys`. Tested by
     `std/net/quic/resume_test.dx`: a resumption without a certificate,
     the chain kept and the next ticket in place of the first; a ticket
     used again; another listener's key, a second before the day ends,
