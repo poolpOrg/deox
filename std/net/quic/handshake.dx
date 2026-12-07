@@ -1255,6 +1255,8 @@ fn names_dhe_ke(block: string) -> bool! {
     let mut r = reader(block)
     let modes = r.vec8("the PSK modes")?
     r.done("the PSK modes")?
+    // A list of one to 255 modes (RFC 8446 §4.2.9).
+    if modes.len() == 0 { return Err(alert(decode_error, "psk_key_exchange_modes that names no mode")) }
     for i in 0..modes.len() { if modes[i] == psk_dhe_ke { return Ok(true) } }
     return Ok(false)
 }
