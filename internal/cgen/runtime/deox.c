@@ -4081,7 +4081,13 @@ static void dx_bt_lines(const dx_bt_image *im, dx_bt_frame *fr, int n, bool sort
 #include <dlfcn.h>
 #endif
 
+/* Set by the deadlock check (dx_dl_check) before it panics: the stack
+ * then is the timer thread's, which says nothing of the program; the
+ * task dump printed before the panic is what does. */
+static _Atomic int dx_bt_none;
+
 static void dx_backtrace(void) {
+	if (atomic_load(&dx_bt_none)) return;
 	const char *env = getenv("DEOX_BACKTRACE");
 	if (env != NULL && strcmp(env, "0") == 0) return;
 	void *pcs[DX_BT_MAX];
@@ -6913,6 +6919,8 @@ out:
 		fflush(stdout);
 		dx_dump_run();
 #endif
+		/* The tasks are in the dump; this thread's stack is not theirs. */
+		atomic_store(&dx_bt_none, 1);
 		dx_panic_cstr("every task is waiting, and nothing can wake one: a deadlock");
 	}
 	pthread_mutex_lock(&dx_timer_mu);

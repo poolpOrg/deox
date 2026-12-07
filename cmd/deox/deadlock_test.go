@@ -50,6 +50,14 @@ func TestDeadlock(t *testing.T) {
 				if err == nil || !strings.Contains(out, deadlockReport) {
 					t.Errorf("%s: not reported: %v\n%s", mode, err, out)
 				}
+				// The task dump before it says where the tasks are; no
+				// backtrace after it, which would be the timer thread's.
+				if i := strings.Index(out, deadlockReport); i >= 0 && strings.Contains(out[i:], "  at ") {
+					t.Errorf("%s: a backtrace after the report:\n%s", mode, out)
+				}
+				if !strings.Contains(out, "task dump:") {
+					t.Errorf("%s: no task dump before the report:\n%s", mode, out)
+				}
 				if mode == "late" && !strings.Contains(out, "the third task ends\n") {
 					t.Errorf("late: reported before the task that was still running ended:\n%s", out)
 				}
