@@ -105,13 +105,26 @@ func (g *Gen) asmFuncs() string {
 			fmt.Fprintf(&sb, "\t\".globl \" DX_FN_SYM(%s) \"\\n\"\n", d.Name)
 			fmt.Fprintf(&sb, "\t\".p2align %d\\n\"\n", asmFuncArches[arch])
 			fmt.Fprintf(&sb, "\tDX_FN_SYM(%s) \":\\n\"\n", d.Name)
+			var lines []string
 			for _, it := range block.Items {
-				if it.Kind != ast.AsmTemplate {
-					continue
+				if it.Kind == ast.AsmTemplate {
+					lines = append(lines, strings.Split(it.Text.Lit, "\n")...)
 				}
-				for _, line := range strings.Split(it.Text.Lit, "\n") {
-					fmt.Fprintf(&sb, "\t%s\n", g.asmFuncLine(block, "\t"+line+"\n"))
+			}
+			if x86 {
+				// Numeric labels get names of their own, as a block's do
+				// (asmLocalLabels, #823): under -masm=intel clang reads
+				// 1b in a top-level assembly as the number 1 in binary
+				// and refuses a jump to it. A block's names end in a
+				// number per copy of the block; a function is emitted
+				// once, and its own name makes them the unit's only.
+				lines = asmLocalLabels(lines)
+				for i := range lines {
+					lines[i] = strings.ReplaceAll(lines[i], asmUID, d.Name)
 				}
+			}
+			for _, line := range lines {
+				fmt.Fprintf(&sb, "\t%s\n", g.asmFuncLine(block, "\t"+line+"\n"))
 			}
 			if pop {
 				sb.WriteString("\t\".popsection\\n\"\n")

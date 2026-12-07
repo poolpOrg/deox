@@ -26,7 +26,7 @@ fn main() -> ()! {
         })
         let mut source = first
         while let Some(prime) = <-source {
-            println(f"{prime}")
+            println(prime)
             let (from, to) = (source, chan int())
             s.start(fn() {
                 filter(prime, from, to)
