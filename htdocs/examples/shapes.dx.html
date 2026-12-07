@@ -43,8 +43,8 @@ struct Point {
     y: float
 }
 
-// A borrowed receiver reads, a mut receiver changes the caller's
-// value, an own receiver consumes it.
+// A receiver is borrowed unless the body keeps it, which deox doc
+// shows; a mut receiver changes the caller's value.
 fn (p: Point) norm() -&gt; float =&gt; math.sqrt(p.x * p.x + p.y * p.y)
 
 fn (p: mut Point) scale(k: float) {
