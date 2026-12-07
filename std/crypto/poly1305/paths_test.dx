@@ -20,7 +20,10 @@ fn noise_bytes(seed: u64, n: int) -> string {
 fn agree(key: string, first: string, data: string) {
     let mut fast = new(key) or panic("32 bytes")
     fast.update(first)
-    let mut slow = fast
+    // A Mac cannot be copied: the slow path starts from the same key
+    // and the same first block.
+    let mut slow = new(key) or panic("32 bytes")
+    slow.update(first)
     let n = data.len() / 16
     let mut buf = [u8][]
     for i in 0..16 * n { buf.push(data[i]) }
