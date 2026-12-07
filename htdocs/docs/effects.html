@@ -892,6 +892,14 @@ the reach it walks, while still counting its box against <code>@noalloc</code>.
 <code>js.promise</code> and a scope's and a group's <code>start</code> are no longer named in
 the pass: the rule covers them. std/js's <code>run</code>, a builtin, stays named.
 Nothing else in the pass changed, and neither backend.</p>
+<p>Since #608's step 10 the mode of a function value's parameter is read
+from the callee's body where none is written: a function that stores
+<code>f</code>, returns it or passes it to one that keeps it is one that keeps
+it, and the rule reads that. <code>handsOver</code> takes the mode from the
+callee's declaration, which is final when the effects are judged, and
+not from the call as it was checked. It is the same set of functions,
+found instead of declared: <code>later</code> in the test below and <code>task</code> in
+handover.dx no longer write <code>own</code>.</p>
 <p>Tested by internal/checker/testdata/err/fneffects.dx: a closure that
 waits, handed to a function that stores it, accepted under <code>@noblock</code>;
 handed to a function that calls it, and to one that passes it on to
