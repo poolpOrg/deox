@@ -1,0 +1,458 @@
+// Resumption by a ticket (#737 step 12), between this library's two
+// ends: a ticket taken and a handshake resumed without a certificate;
+// and each way a ticket must be refused, which ends in a full handshake
+// or in a clean alert.
+
+@build(os != "none" && os != "wasi")
+import "crypto/aesgcm"
+import "crypto/rand"
+import "crypto/x509"
+import "encoding/binary"
+import "strings"
+import "task"
+import "time"
+
+let issued_at: int = 1800000000
+
+fn key_a() -> string => strings.repeat("A", 32)
+
+fn key_b() -> string => strings.repeat("B", 32)
+
+fn keys_of(a: string) -> List[string] {
+    let mut l = [string][]
+    l.push(a)
+    return l
+}
+
+fn protocols(a: string, b: string) -> List[string] {
+    let mut l = [string][]
+    l.push(a)
+    if b != "" { l.push(b) }
+    return l
+}
+
+fn ticket_client(p: Pki, name: string, alpn: List[string], store: Tickets) -> Handshake {
+    let mut roots = x509.pool()
+    roots.add(p.root)
+    let mut config = client_config(name, alpn, client_params())
+    config.roots = roots
+    config.tickets = store.copy()
+    return client_handshake(config) or panic("the client")
+}
+
+fn ticket_server(p: Pki, alpn: List[string], keys: List[string], now: int) -> Handshake {
+    let mut chain = [x509.Certificate][]
+    chain.push(p.leaf)
+    let config = ServerConfig{ chain: chain, key: p.key.clone(), alpn: alpn, params: server_params(), ticket_keys: keys }
+    let mut s = server_handshake(config) or panic("the server")
+    s.now_at = now
+    return s
+}
+
+// The kinds of the handshake messages in what was sent, in order.
+fn kinds_of(data: string) -> List[u8] {
+    let mut out = [u8][]
+    let mut at = 0
+    while at + 4 <= data.len() {
+        out.push(data[at])
+        at += 4 + ((data[at + 1] as int << 16) | (data[at + 2] as int << 8) | data[at + 3] as int)
+    }
+    return out
+}
+
+// What a handshake between c and s came to: whether each completed and
+// resumed, the 1-RTT secrets each wrote with, and the kinds of the
+// messages the server sent at the Handshake level.
+struct Outcome {
+    complete: bool
+    resumed: bool
+    agreed: bool
+    server_sent: List[u8]
+    failed: string
+}
+
+fn shake(c: mut Handshake, s: mut Handshake) -> Outcome {
+    let mut ce = end()
+    let mut se = end()
+    let mut sent = [u8][]
+    let mut failed = ""
+    loop {
+        let mut moved = false
+        while let Some(ev) = c.poll() {
+            moved = true
+            match ev {
+                Send(level, data) => match s.feed(level, data) {
+                    Ok(_)  => { }
+                    Err(e) => failed = f"the server: {e.message()} ({e.code})"
+                }
+                Secrets(level, suite, read, write) => record(&ce, level, suite, read, write)
+                Complete          => ce.complete = true
+            }
+        }
+        while let Some(ev) = s.poll() {
+            moved = true
+            match ev {
+                Send(level, data) => {
+                    if level == Level.Handshake { for k in kinds_of(data) { sent.push(k) } }
+                    match c.feed(level, data) {
+                        Ok(_)  => { }
+                        Err(e) => failed = f"the client: {e.message()} ({e.code})"
+                    }
+                }
+                Secrets(level, suite, read, write) => record(&se, level, suite, read, write)
+                Complete          => se.complete = true
+            }
+        }
+        if !moved || failed != "" { break }
+    }
+    let agreed = ce.ap_write != "" && ce.ap_write == se.ap_read && ce.ap_read == se.ap_write
+    if c.resumed != s.resumed && failed == "" { failed = f"the client resumed {c.resumed}, the server {s.resumed}" }
+    return Outcome{ complete: ce.complete && se.complete, resumed: c.resumed && s.resumed, agreed: agreed, server_sent: sent, failed: failed }
+}
+
+// A full handshake that leaves a ticket in store, issued at issued_at
+// under keys.
+fn first(p: Pki, store: Tickets, keys: List[string]) {
+    let mut c = ticket_client(p, "www.example.test", h3(), store)
+    let mut s = ticket_server(p, h3(), keys, issued_at)
+    let o = shake(&c, &s)
+    assert(o.failed == "" && o.complete && !o.resumed, f"the first handshake: {o.failed}")
+    assert(store.len() == 1, f"{store.len()} tickets kept")
+}
+
+fn full(o: Outcome, what: string) {
+    assert(o.failed == "", f"{what}: {o.failed}")
+    assert(o.complete && o.agreed && !o.resumed, f"{what}: a full handshake, not a resumption")
+    assert(o.server_sent.contains(certificate) && o.server_sent.contains(certificate_verify), f"{what}: the server's certificate sent")
+}
+
+fn resumed(o: Outcome, what: string) {
+    assert(o.failed == "", f"{what}: {o.failed}")
+    assert(o.complete && o.agreed && o.resumed, f"{what}: resumed")
+    assert(!o.server_sent.contains(certificate) && !o.server_sent.contains(certificate_verify), f"{what}: no certificate sent")
+}
+
+@test fn a_ticket_resumes_without_a_certificate() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let store = tickets()
+    first(p, store, keys_of(key_a()))
+    let held = store.for_name("www.example.test", time_now()) or panic("the ticket")
+    assert(held.ticket.len() > 40 && held.ticket[..8] == ticket_key_id(key_a()), "sealed under the key, which it names")
+    assert(held.lifetime == ticket_lifetime && held.psk.len() == 32, "a day, and a PSK of SHA-256")
+    let mut c = ticket_client(p, "www.example.test", h3(), store)
+    let mut s = ticket_server(p, h3(), keys_of(key_a()), issued_at + 60)
+    let o = shake(&c, &s)
+    resumed(o, "the second handshake")
+    // The server's chain is the one the ticket's handshake verified.
+    assert(c.peer_certificates().len() == 1 && (c.peer_certificates().get(0) or panic("a certificate")).der() == p.leaf.der(), "the server's chain kept")
+    assert(c.alpn() == "h3" && s.alpn() == "h3" && s.server_name() == "www.example.test", "ALPN and name")
+    // A resumption gives a ticket of its own, in place of the first.
+    let next = store.for_name("www.example.test", time_now()) or panic("the next ticket")
+    assert(store.len() == 1 && next.ticket != held.ticket, "the next ticket kept in its place")
+    // The secrets of a resumption are not those of a full handshake:
+    // the key exchange ran again, and the PSK went in.
+    assert(c.resumption != "" && c.resumption.len() == 32, "the resumption secret")
+}
+
+@test fn a_ticket_can_be_used_again() {
+    // Tickets are not single-use: each resumption runs a fresh key
+    // exchange (psk_dhe_ke). 0-RTT, step 13, will refuse a second use
+    // of a ticket's early data.
+    let p = pki(p256_key(), "www.example.test", 30)
+    let store = tickets()
+    first(p, store, keys_of(key_a()))
+    let held = store.for_name("www.example.test", time_now()) or panic("the ticket")
+    for i in 0..2 {
+        store.keep("www.example.test", held)
+        let mut c = ticket_client(p, "www.example.test", h3(), store)
+        let mut s = ticket_server(p, h3(), keys_of(key_a()), issued_at + 10 + i)
+        resumed(shake(&c, &s), f"use {i + 1}")
+    }
+}
+
+// The client's clock, which keeps its tickets by the second they came.
+fn time_now() -> int => time.unix()
+
+// A second handshake offering the ticket of store, to a server of
+// keys at now; the ticket changed first by change.
+fn again(p: Pki, store: Tickets, keys: List[string], now: int) -> Outcome {
+    let mut c = ticket_client(p, "www.example.test", h3(), store)
+    let mut s = ticket_server(p, h3(), keys, now)
+    return shake(&c, &s)
+}
+
+@test fn a_ticket_of_another_key_or_out_of_its_day_is_declined() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let store = tickets()
+    first(p, store, keys_of(key_a()))
+    let held = store.for_name("www.example.test", time_now()) or panic("the ticket")
+    // Another listener's key.
+    full(again(p, store, keys_of(key_b()), issued_at + 1), "another key")
+    // At the edges of the day.
+    store.keep("www.example.test", held)
+    resumed(again(p, store, keys_of(key_a()), issued_at + ticket_lifetime - 1), "a second before the day ends")
+    store.keep("www.example.test", held)
+    full(again(p, store, keys_of(key_a()), issued_at + ticket_lifetime), "as the day ends")
+    store.keep("www.example.test", held)
+    full(again(p, store, keys_of(key_a()), issued_at - 1), "a second before it was issued")
+}
+
+@test fn a_rotated_key_takes_its_tickets_until_it_is_dropped() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let store = tickets()
+    first(p, store, keys_of(key_a()))
+    let held = store.for_name("www.example.test", time_now()) or panic("the ticket")
+    // B seals now; A still opens.
+    let mut both = [string][]
+    both.push(key_b())
+    both.push(key_a())
+    resumed(again(p, store, both, issued_at + 60), "A behind B")
+    let next = store.for_name("www.example.test", time_now()) or panic("the next ticket")
+    assert(next.ticket[..8] == ticket_key_id(key_b()), "the next ticket sealed under B")
+    // A dropped: its ticket is declined.
+    store.keep("www.example.test", held)
+    full(again(p, store, keys_of(key_b()), issued_at + 60), "A dropped")
+}
+
+@test fn a_ticket_cut_short_or_changed_is_declined() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let store = tickets()
+    first(p, store, keys_of(key_a()))
+    let held = store.for_name("www.example.test", time_now()) or panic("the ticket")
+    let t = held.ticket
+    // Cut short, at each part of it.
+    for n in [t.len() - 1, 8 + 12 + 16, 8 + 12 + 15, 8, 1] {
+        let mut h = held
+        h.ticket = t[..n]
+        store.keep("www.example.test", h)
+        full(again(p, store, keys_of(key_a()), issued_at + 1), f"a ticket cut to {n} bytes")
+    }
+    // A bit changed in the key's ID, the nonce, the sealed state and
+    // the tag.
+    for at in [0, 9, 25, t.len() - 1] {
+        let mut b = t[..at]
+        b.push_byte(t[at] ^ 0x10)
+        b.push(t[at + 1..])
+        let mut h = held
+        h.ticket = b
+        store.keep("www.example.test", h)
+        full(again(p, store, keys_of(key_a()), issued_at + 1), f"a bit changed at {at}")
+    }
+}
+
+@test fn a_ticket_for_another_name_or_protocol_is_declined() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let store = tickets()
+    // A ticket taken with h3, offered by a client of h3 and hq.
+    let mut c0 = ticket_client(p, "www.example.test", protocols("h3", "hq"), store)
+    let mut s0 = ticket_server(p, h3(), keys_of(key_a()), issued_at)
+    let o0 = shake(&c0, &s0)
+    assert(o0.failed == "" && o0.complete, o0.failed)
+    let held = store.for_name("www.example.test", time_now()) or panic("the ticket")
+    // A server that agrees on hq now.
+    let mut c1 = ticket_client(p, "www.example.test", protocols("h3", "hq"), store)
+    let mut s1 = ticket_server(p, protocols("hq", ""), keys_of(key_a()), issued_at + 1)
+    let o1 = shake(&c1, &s1)
+    full(o1, "another protocol")
+    assert(c1.alpn() == "hq", c1.alpn())
+    // The ticket offered for another name, to a server of a certificate
+    // for that name under the same keys.
+    let q = pki(p256_key(), "other.example.test", 30)
+    let mut roots = x509.pool()
+    roots.add(q.root)
+    let mut config = client_config("other.example.test", h3(), client_params())
+    config.roots = roots
+    config.tickets = tickets()
+    config.tickets.keep("other.example.test", held)
+    let mut c2 = client_handshake(config) or panic("the client")
+    let mut s2 = ticket_server(q, h3(), keys_of(key_a()), issued_at + 1)
+    full(shake(&c2, &s2), "another name")
+}
+
+// The ClientHello of c, which it has not sent yet.
+fn hello_of(c: mut Handshake) -> string {
+    let ev = c.poll() or panic("the ClientHello")
+    return match ev {
+        Send(_, data) => data
+        _             => panic("the ClientHello first")
+    }
+}
+
+@test fn a_wrong_binder_is_a_decrypt_error() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let store = tickets()
+    first(p, store, keys_of(key_a()))
+    let mut c = ticket_client(p, "www.example.test", h3(), store)
+    let hello = hello_of(&c)
+    let mut bad = hello[..hello.len() - 1]
+    bad.push_byte(hello[hello.len() - 1] ^ 1)
+    let mut s = ticket_server(p, h3(), keys_of(key_a()), issued_at + 1)
+    match s.feed(Level.Initial, bad) {
+        Ok(_)  => assert(false, "a wrong binder taken")
+        Err(e) => assert(e.code == crypto_error(decrypt_error), f"{e.code}: {e.message()}")
+    }
+}
+
+// The ClientHello of c with its PSK modes made modes, its binder made
+// again so that only the modes differ; c's transcript follows.
+fn with_modes(c: mut Handshake, modes: string) -> string {
+    let hello = hello_of(&c)
+    let i = strings.index(hello, "\x00\x2d\x00\x02\x01\x01") or panic("the PSK modes")
+    let mut h = hello[..i + 4]
+    h.push(modes)
+    h.push(hello[i + 6..])
+    let t = c.offered or panic("a ticket offered")
+    let cut = h[..h.len() - 35]
+    let mut sb = cut
+    binary.push_u16_be(&sb, 33)
+    put_vec8(&sb, binder(Suite.Aes128Gcm, t.psk, cut))
+    c.transcript = sb
+    return sb
+}
+
+@test fn psk_ke_alone_is_a_full_handshake() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let store = tickets()
+    first(p, store, keys_of(key_a()))
+    let mut c = ticket_client(p, "www.example.test", h3(), store)
+    let hello = with_modes(&c, "\x01\x00")
+    let mut s = ticket_server(p, h3(), keys_of(key_a()), issued_at + 1)
+    s.feed(Level.Initial, hello) or panic("the ClientHello")
+    full(shake(&c, &s), "psk_ke alone")
+}
+
+@test fn a_psk_without_its_modes_or_not_last_is_refused() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let store = tickets()
+    first(p, store, keys_of(key_a()))
+    // psk_key_exchange_modes renamed to an extension of no meaning.
+    let mut c = ticket_client(p, "www.example.test", h3(), store)
+    let hello = hello_of(&c)
+    let i = strings.index(hello, "\x00\x2d\x00\x02\x01\x01") or panic("the PSK modes")
+    let mut h = hello[..i]
+    h.push("\xfa\xfa")
+    h.push(hello[i + 2..])
+    let mut s = ticket_server(p, h3(), keys_of(key_a()), issued_at + 1)
+    match s.feed(Level.Initial, h) {
+        Ok(_)  => assert(false, "a PSK without its modes")
+        Err(e) => assert(e.code == crypto_error(missing_extension), f"{e.code}: {e.message()}")
+    }
+    // An extension after pre_shared_key: the hello's extensions block
+    // made longer by one empty extension at its end.
+    let mut c2 = ticket_client(p, "www.example.test", h3(), store)
+    let h2 = hello_of(&c2)
+    let mut longer = ""
+    longer.push_byte(client_hello)
+    put_u24(&longer, h2.len() - 4 + 4)
+    let body = h2[4..]
+    // The extensions' length comes after the version, the random, an
+    // empty session ID, three suites and the compression methods: at 2
+    // + 32 + 1 + 2 + 6 + 2 = 45.
+    longer.push(body[..45])
+    binary.push_u16_be(&longer, u16.truncate(binary.u16_be(body, 45) as int + 4))
+    longer.push(body[47..])
+    longer.push("\xfa\xfb\x00\x00")
+    let mut s2 = ticket_server(p, h3(), keys_of(key_a()), issued_at + 1)
+    match s2.feed(Level.Initial, longer) {
+        Ok(_)  => assert(false, "pre_shared_key not last")
+        Err(e) => assert(e.code == crypto_error(illegal_parameter), f"{e.code}: {e.message()}")
+    }
+}
+
+@test fn a_client_refuses_a_ticket_past_seven_days_and_keeps_none_of_zero() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    for (lifetime, code) in [
+        (0 as u32, 0 as u64),
+        (604800, 0),
+        (604801, crypto_error(illegal_parameter)),
+    ] {
+        let store = tickets()
+        let mut c = ticket_client(p, "www.example.test", h3(), store)
+        let mut s = ticket_server(p, h3(), [string][], issued_at)
+        let o = shake(&c, &s)
+        assert(o.failed == "" && o.complete && store.len() == 0, "a server without keys sends no ticket")
+        let mut body = ""
+        binary.push_u32_be(&body, lifetime)
+        body.push("\x00\x00\x00\x00")
+        put_vec8(&body, "\x00")
+        put_vec16(&body, rand.bytes(48))
+        put_vec16(&body, "")
+        let mut m = ""
+        put_message(&m, new_session_ticket, body)
+        match c.feed(Level.Application, m) {
+            Ok(_)  => {
+                assert(code == 0, f"a lifetime of {lifetime} s taken")
+                assert(store.len() == (if lifetime == 0 { 0 } else { 1 }), f"{store.len()} kept of a lifetime of {lifetime} s")
+            }
+            Err(e) => assert(e.code == code, f"{lifetime} s: {e.code}: {e.message()}")
+        }
+    }
+}
+
+@test fn a_server_refuses_a_ticket_key_not_of_32_bytes() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let mut chain = [x509.Certificate][]
+    chain.push(p.leaf)
+    match server_handshake(ServerConfig{ chain: chain, key: p.key.clone(), alpn: h3(), params: server_params(), ticket_keys: keys_of("short") }) {
+        Ok(_)  => assert(false, "a ticket key of 5 bytes")
+        Err(e) => assert(e.code == crypto_error(internal_alert), e.message())
+    }
+}
+
+@test fn what_is_not_a_ticket_opens_to_nothing() {
+    let keys = keys_of(key_a())
+    let st = TicketState{ suite: 0x1301, psk: strings.repeat("p", 32), issued: issued_at, name: "n", alpn: "h3" }
+    let t = seal_ticket(key_a(), st)
+    let back = open_ticket(keys, t, issued_at) or panic("the ticket opens")
+    assert(back.psk == st.psk && back.name == "n" && back.alpn == "h3" && back.suite == 0x1301 && back.issued == issued_at, "what was sealed")
+    assert(open_ticket(keys, seal_ticket(key_a(), st), issued_at) != None, "again, under another nonce")
+    // Strings of every length to 80, random, and the ticket with
+    // bytes of another; none opens.
+    for n in 0..80 {
+        assert(open_ticket(keys, rand.bytes(n), issued_at) == None, f"{n} random bytes")
+        let mut fake = ticket_key_id(key_a())
+        fake.push(rand.bytes(n))
+        assert(open_ticket(keys, fake, issued_at) == None, f"the key's ID and {n} random bytes")
+    }
+    // A state that does not decode, sealed under the key.
+    for junk in ["", "\x02", "\x01\x13", "\x01\x13\x01\x20"] {
+        let id = ticket_key_id(key_a())
+        let nonce = rand.bytes(12)
+        let sealed = aesgcm.seal(key_a(), nonce, junk, id) or panic("sealed")
+        assert(open_ticket(keys, id + nonce + sealed, issued_at) == None, f"a state of {junk.len()} bytes")
+    }
+}
+
+@test fn a_second_dial_with_the_same_config_resumes() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let l = listen("127.0.0.1:0", server_cfg(p)) or panic("listen")
+    let g = task.group()
+    let server = l.copy()
+    g.start(fn() { accept_and_serve(server.copy()) })
+    let cfg = client_cfg(p)
+    let first = dial(l.addr(), cfg.copy()) or panic("the first dial")
+    // The ticket comes in 1-RTT once the handshake is done: a stream's
+    // round trip is past it.
+    discard (round_trip(first, 1) or panic("a stream"))
+    assert(!first.info.get(fn(i) -> bool { return i.resumed }), "the first dial resumed")
+    assert(cfg.tickets.len() == 1, f"{cfg.tickets.len()} tickets kept")
+    first.close(0, "")
+    let second = dial(l.addr(), cfg.copy()) or panic("the second dial")
+    assert(second.info.get(fn(i) -> bool { return i.resumed }), "the second dial did not resume")
+    match round_trip(second, 2) {
+        Ok(n)  => assert(n > 20000, "echoed")
+        Err(e) => assert(false, e.message())
+    }
+    second.close(0, "")
+    // Another listener has a key of its own: the ticket is declined and
+    // the dial is a full handshake.
+    let other = listen("127.0.0.1:0", server_cfg(p)) or panic("listen")
+    let g2 = task.group()
+    let s2 = other.copy()
+    g2.start(fn() { accept_and_serve(s2.copy()) })
+    let third = dial(other.addr(), cfg.copy()) or panic("the third dial")
+    assert(!third.info.get(fn(i) -> bool { return i.resumed }), "a ticket of another listener taken")
+    third.close(0, "")
+    other.close()
+    l.close()
+}
