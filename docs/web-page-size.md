@@ -1,0 +1,167 @@
+# A page's size: a design sketch
+
+Status: a measurement, with nothing built. It starts from what is
+already known: #1122, docs/web-asyncify.md with #1124 and its
+correction #1126, and bench/RESULTS.md's entries of 2026-12-07. It says
+where it agrees with them or differs. The options are ranked at the
+end, and each would be a step of its own.
+
+Issue: [#1102](https://github.com/poolpOrg/deox/issues/1102).
+
+## What a page weighs now
+
+On main at ad1382c6, after #1159. Each page was built with `deox web`,
+and each of its files gzipped one by one, as `TestUIBench` counts
+them:
+
+| page | bytes | gzipped | its `app.wasm`, `gzip -9` |
+|---|---:|---:|---:|
+| cmd/deox/testdata/uibench (the benchmark's page) | 413,816 | 132,768 | 117,916 |
+| examples/todo | 545,746 | 171,449 | 155,783 |
+| Preact's benchmark page | 19,720 | 8,180 | |
+
+The module is 89% of the uibench page. The rest is the host's script
+(9,578 gzipped), std's scripts under `js/` (3,502: `ui_wasi.js`,
+the applier, is 2,376 of them) and the page (834).
+
+### Why it grew, and why it no longer has
+
+From 134,165 at #1122 to 143,479 by #1148, the whole growth was one
+`snprintf` that #1141 wrote into the wasm scheduler. It linked
+wasi-libc's printf into every page: 20.6 KB of code and 10 KB
+gzipped. #1159 took it out, and `TestWasmPageNoPrintf` fails when a
+page links the C library's formatted I/O again. Of the other changes
+of that span:
+- the applier (#1135) made the module 4.3 KB smaller gzipped;
+- the shared TextDecoder (#1129) made the host's script smaller;
+- std/web's WebSocket and client (#1116, #1148) are not linked into a
+  page that does not import them: no merge after #1141 changed the
+  module.
+
+bench/RESULTS.md, "a page's size", has the build at each merge.
+
+## What the module is made of
+
+The uibench module's code by origin, each function its own, read from
+the name section (`bench/wasmsize.py`). The first pair of columns is
+the module as shipped; the second is the same link optimised the same
+way without Asyncify, which cannot run but is the ceiling of any
+change to Asyncify.
+
+| origin | functions | code bytes | without Asyncify |
+|---|---:|---:|---:|
+| std/ui, instantiated for the page's messages | 28 | 121,060 | 72,904 |
+| the page's program, its closures included | 21 | 82,316 | 52,075 |
+| cleanup handlers a frame registers for a panic (`dxfu_`) | 71 | 49,680 | 25,969 |
+| the C library | 86 | 29,979 | 21,104 |
+| drops, clones and hashes of each type (`dxh_`) | 38 | 28,910 | 18,409 |
+| the runtime (`dx_`) | 60 | 21,173 | 12,480 |
+| std/dom | 5 | 7,398 | 4,549 |
+| std/js | 8 | 4,187 | 2,332 |
+| other std (List) | 2 | 2,264 | 1,159 |
+| in all | 319 | 346,967 | 210,981 |
+
+This agrees with #1122's table of examples/todo. The program's and
+std/ui's own code is most of it. The runtime and the C library are a
+sixth, and nothing unreached is linked. Some of the largest functions:
+- the page's `Bench.view`, 44,429 bytes, with std/ui's builders
+  inlined into it;
+- std/ui's `start`, instantiated for the page, 34,329;
+- `diff_children`, 16,078;
+- `launch`, 6,965, which is there twice, for `Msg` and for
+  `Msg, Msg`.
+
+### Asyncify
+
+| uibench `app.wasm` | bytes | gzipped |
+|---|---:|---:|
+| as shipped | 370,498 | 117,916 |
+| Asyncify, counting no indirect call as one that parks (unsound) | 242,062 | 73,169 |
+| no Asyncify (cannot run) | 234,503 | 69,549 |
+
+Asyncify is 48.4 KB of the module gzipped, 41%. #1122 found 66.5 KB
+of todo's 158.9 KB; todo now gives 65.1 of 155.8. Of the 48.4 KB,
+44.7 KB is there because binaryen counts every indirect call as one
+that can park. That is what #1124's remove-list was for. #1126 found
+that a sound list, proved on the linked module, lists nothing: a
+drop's type has a parking function in the table (a task group's
+state). Nothing measured here changes that finding: the gain is in
+the indirect calls, and no sound list reaches them without a per-site
+analysis.
+
+### What does not help
+
+- **`wasm-opt -Oz` in place of `-O2`** for the last pass: 117,546
+  bytes gzipped, 370 bytes less. #1122's 10.7 KB was clang's `-Oz` for
+  the C, a different change, whose speed cost is still unmeasured.
+- **The names:** 6.0 KB gzipped (111,921 without them), up from
+  #1122's 4.9. They are kept for wasmtime's traces (TestWasmTraceNames).
+- **What is left of the C library's stdio:** `fwrite` and its write
+  path are 3,917 bytes of code. `strtoull` is 3,754 bytes, which parses
+  `DEOX_HASH_SEED` and `DEOX_SCHED`, which a page never has.
+  `qsort` is 5,932 bytes, for a select's channel locks. Those are
+  2 to 3 KB gzipped in all.
+
+## JSPI: a page without Asyncify
+
+JavaScript Promise Integration lets a WebAssembly call wait on a
+promise with no instrumentation: an import wrapped in
+`WebAssembly.Suspending` suspends the module's stack, and an export
+wrapped in `WebAssembly.promising` returns a promise. A page built for
+it would be the "no Asyncify" row above, 48 KB lighter gzipped (the
+module 41% smaller, the page about 36% smaller). The host's script
+and the scheduler's park would change, and binaryen's `--jspi` pass
+or the host's own wrappers would replace `--asyncify`.
+
+Which browsers have it, from release notes and MDN's compatibility
+data, checked on 2026-12-07; only Chromium and node were probed here:
+
+| browser | JSPI |
+|---|---|
+| Chrome, Edge (Chromium) | since 137, May 2025. The headless Chromium 153 of this machine has `WebAssembly.Suspending` and `WebAssembly.promising`; so has node 26. |
+| Safari | 27.0. No 26.x has it. |
+| Firefox | Behind a preference before 153; on by default from 153, as Mozilla's plans and wasm-bindgen's guide say. Not confirmed shipped here. |
+| WebKitGTK | Not checked. CI installs Ubuntu's `webkit2gtk-driver`, older than Safari 27's WebKit. |
+
+**So a page built only for JSPI would lose:**
+- Safari before 27, which is every Safari released before this
+  autumn's;
+- Firefox before 153;
+- CI's WebKitGTK, very likely.
+
+`TestUIBrowser` and the others would then fail in two of the four
+browsers they run (`uiBrowsers`). A size-first build that is JSPI-only
+is possible today for Chromium alone.
+
+**Two modules**, Asyncify's for the others and JSPI's where
+`WebAssembly.Suspending` exists, picked by the host's script, is what
+#1124 described. It costs two links and two waits in the host, which
+docs/web-event-loop.md chose against. The JSPI module could not run
+in two of CI's four browsers, so they would keep testing the
+Asyncify module.
+
+## What could go, largest first
+
+1. **Asyncify, through JSPI: 48 KB gzipped of the module.** It is
+   either two modules (the reach of every browser stays) or a
+   JSPI-only flag for a page that can drop Safari before 27 and Firefox
+   before 153. The choice is the user's, since it changes which
+   browsers a page runs in. The work is the host's wait and the
+   park, the build's second pass, and running the tests in each mode.
+2. **std/ui's code and its instantiation: 121 KB of code, 35%.** This
+   needs a measurement of its own. How much of `start`,
+   `diff_children` and the builders is generic in `M` only through
+   their types, and could be written once, over a message's index, as
+   `launch` would be once and not twice? A view's builders, inlined
+   into it, are 44 KB for the benchmark's view. That is a question
+   for the compiler's inliner as much as for std/ui.
+3. **The cleanup handlers: 49.7 KB of code, 14%,** 26 KB of it
+   without Asyncify. #1122 left it as a question of the panic rules:
+   on a page a panic ends the program unless a task's scope catches
+   it.
+4. **The small things:** `strtoull` and the environment on a page, about
+   1.5 KB gzipped. They are worth doing only when something else
+   touches those lines.
+
+The first is the largest, and the only one that is a known quantity.
+The second may be as large, but it has not been measured.
