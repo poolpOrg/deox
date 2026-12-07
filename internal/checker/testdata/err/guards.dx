@@ -4,7 +4,7 @@ enum Msg {
     Num(n: int)
 }
 
-fn take(s: own string) -> bool {
+fn take(s: string) -> bool {
     return s.len() > 0
 }
 
@@ -36,7 +36,7 @@ fn guard_hides_nothing(m: Msg) -> int {
     }
 }
 
-fn moves(m: own Msg, other: own string) -> int {
+fn moves(m: Msg, other: string) -> int {
     return match own m {
         Text(s) if take(s) => 1
         Text(_) if take(other) => 2
@@ -57,7 +57,7 @@ fn leaves(m: Msg) -> Result[int, string] {
     }
 }
 
-fn at(m: own Msg, t: (int, int)) -> int {
+fn at(m: Msg, t: (int, int)) -> int {
     let whole @ (a, b) = t                          // ERROR "whole @ pattern belongs where a pattern may fail to match"
     match own m {
         all @ Text(s) => return s.len() as int        // ERROR "all takes the whole value, so the pattern after @ cannot take a part of it as well"

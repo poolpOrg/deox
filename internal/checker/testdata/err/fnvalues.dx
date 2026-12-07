@@ -19,4 +19,4 @@ fn main() {
     discard f("ok")
 }
 
-fn run[F: fn(int) -> int + shareable](f: own F, out: own chan int) { out <- f(1) }
+fn run[F: fn(int) -> int + shareable](f: own F, out: chan int) { out <- f(1) }

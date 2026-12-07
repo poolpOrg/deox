@@ -15,11 +15,11 @@ struct Plain {
     fd: int
 }
 
-fn guard() -> Guard { return Guard{ name: "g".copy(), fd: 3 } }
+fn guard() -> Guard { return Guard{ name: "g", fd: 3 } }
 
-fn plain() -> Plain { return Plain{ name: "p".copy(), fd: 3 } }
+fn plain() -> Plain { return Plain{ name: "p", fd: 3 } }
 
-fn keep(s: own string) -> int { return s.len() }
+fn keep(s: string) -> int { return s.len() }
 
 struct Owner {
     inner: Guard
@@ -37,7 +37,7 @@ fn kept() -> int {
 
 fn names() -> string {
     let a = plain().name
-    let b = guard().name.copy()
+    let b = guard().name
     let c = guard().fd
     let d = guard().name                      // a value: a copy, not a borrow (ok/tempowner.dx)
     discard keep(guard().name)

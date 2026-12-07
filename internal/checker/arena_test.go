@@ -100,7 +100,7 @@ struct Counter { n: int }
 }
 struct Res { fd: int }
 fn (r: own Res) drop() { }
-fn keep(s: own string) { }
+fn keep(s: string) { }
 fn main() {
     let a = arena.new()
     let n = a.make(Node{ name: "n", tags: [int][], count: ref Counter{ n: 1 }, names: [string, int]{}, next: None })

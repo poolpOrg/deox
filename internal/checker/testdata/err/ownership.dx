@@ -3,7 +3,7 @@ import "task"
 
 struct Holder { name: string }
 
-fn takes(s: own string) -> int { return s.len() }
+fn takes(s: string) -> int { return s.len() }
 fn borrows(s: string) -> int { return s.len() }
 fn grow(buf: mut string) { buf.push("x") }
 fn lend(s: string) -> int { return s.len() }
@@ -95,10 +95,10 @@ fn while_let_own_moves() {
     let again = b
 }
 
-fn long(s: own string) -> bool { return s.len() > 100 }
+fn long(s: string) -> bool { return s.len() > 100 }
 
 fn if_condition_moves() {
-    let s = "x".copy()
+    let s = "x"
     if long(s) {
         println("long")
     } else {
@@ -107,28 +107,28 @@ fn if_condition_moves() {
 }
 
 fn loop_move_reassigned_on_one_path(n: int) {
-    let mut s = "x".copy()
+    let mut s = "x"
     let mut i = 0
     while i < n {
         long(s)
-        if i == 1 { s = "y".copy() }
+        if i == 1 { s = "y" }
         i += 1
     }
 }
 
 fn loop_move_reaches_continue(n: int) {
-    let mut s = "x".copy()
+    let mut s = "x"
     let mut i = 0
     while i < n {
         i += 1
         long(s)
         if i == 1 { continue }
-        s = "y".copy()
+        s = "y"
     }
 }
 
 fn loop_move_reaches_break(n: int) {
-    let s = "x".copy()
+    let s = "x"
     let mut i = 0
     while i < n {
         i += 1
@@ -141,11 +141,11 @@ fn loop_move_reaches_break(n: int) {
 }
 
 fn loop_may_not_run(n: int) {
-    let mut s = "x".copy()
+    let mut s = "x"
     long(s)
     let mut i = 0
     while i < n {
-        s = "y".copy()
+        s = "y"
         i += 1
     }
     println(s)

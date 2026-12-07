@@ -16,7 +16,7 @@ fn grow(buf: mut string = "") {                    // ERROR "parameter buf is mu
     buf.push("x")
 }
 
-fn keep(s: own string = "x") -> string {                   // ERROR "parameter s is own and takes no default: the caller names the value it gives up"
+fn (c: Conn) keep(s: own string = "x") -> string {     // ERROR "parameter s is own and takes no default: the caller names the value it gives up"
     return s
 }
 
@@ -57,7 +57,7 @@ fn wrong(n: int = "three") -> int {                        // ERROR "cannot use"
 }
 
 fn (c: Conn) get(path: string = c.host) -> string {        // ERROR "the default of path cannot read c"
-    return path.copy()
+    return path
 }
 
 fn connect(addr: string, timeout: int = 30, retries: int = 3) -> int {

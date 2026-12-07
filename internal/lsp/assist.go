@@ -575,7 +575,9 @@ func fileFixes(path string, src []byte, errs []*checker.Error, candidates func(n
 					add(fmt.Sprintf("Import %q", p), line, len(paths) == 1, importEdit(t, file, p))
 				}
 			}
-		case copyUnnamed.MatchString(e.Msg):
+		case copyUnnamed.MatchString(e.Msg) && !strings.Contains(e.Msg, "drop .copy()"):
+			// Not for the refusal of .copy() on a value, whose
+			// message says to drop it.
 			name := ""
 			if m := copyNamed.FindStringSubmatch(e.Msg); m != nil {
 				name = m[1]

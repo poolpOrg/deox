@@ -4070,6 +4070,12 @@ func (c *Checker) builtinCall(callee *operand, e *ast.CallExpr) *operand {
 		if !types.IsCopyable(recv.typ) {
 			c.needf(recv.typ, "copyable", e.At, "%s cannot be copied; it owns a unique resource", recv.typ)
 		}
+		if _, tp := recv.typ.(*types.TypeParam); !tp && recv.typ != types.Typ[types.Invalid] && types.IsValue(recv.typ) && !isView(recv.typ) {
+			// A value is copied where it is taken (SPEC §2.1, #608
+			// step 9e). On a value typed by a type parameter the call
+			// stays: it is what says the type is copyable.
+			c.errorf(e.At, "a %s is a value, which is copied where it is taken: drop .copy()", recv.typ)
+		}
 		if recv.v != nil {
 			c.checkNotMoved(recv.v, recv.pos)
 		}

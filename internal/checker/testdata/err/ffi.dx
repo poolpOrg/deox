@@ -16,7 +16,7 @@ fn main() {
     }
 }
 
-fn takes_owned(s: own string) -> ffi.c_int { return 0 as ffi.c_int }
+fn takes_owned(s: string) -> ffi.c_int { return 0 as ffi.c_int }
 fn (p: Pair) method(x: *ffi.c_void) -> ffi.c_int { return p.a }
 extern "c" fn register(cb: extern "c" fn(*ffi.c_void) -> ffi.c_int)
 

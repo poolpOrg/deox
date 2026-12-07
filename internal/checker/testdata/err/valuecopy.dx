@@ -1,0 +1,54 @@
+// A value is copied where it is taken (SPEC §2.1, #608 step 9e): a
+// written .copy() on one, and own on a parameter of a value type of a
+// function with a body, say nothing more and are refused. Both stay
+// where they still say something.
+struct Point {
+    x: int
+    name: string
+}
+
+struct Conn {
+    fd: int
+}
+
+fn (c: own Conn) drop() { }
+
+interface Sink {
+    fn put(s: own string)
+}
+
+struct Log {
+    lines: List[string]
+}
+
+// A method keeps its modes: they are its interfaces' too.
+fn (l: mut Log) put(s: own string) { l.lines.push(s) }
+
+fn keep(s: own string) -> int { return s.len() }          // ERROR "s is a string, a value, which is copied where it is taken: own says nothing here, write s: string"
+
+fn size(xs: own List[int]) -> int { return xs.len() }     // ERROR "xs is a List[int], a value"
+
+fn first(p: own Point) -> int { return p.x }              // ERROR "p is a Point, a value"
+
+// A resource moves: own takes it.
+fn close(c: own Conn) -> int { return c.fd }
+
+// A parameter typed by a type parameter keeps its own, and its copy.
+fn hold[T: copyable](x: own T) -> T { return x.copy() }
+
+fn main() {
+    let s = "text"
+    let t = s.copy()                                      // ERROR "a string is a value, which is copied where it is taken: drop .copy()"
+    let p = Point{ x: 1, name: s }
+    let q = p.copy()                                      // ERROR "a Point is a value, which is copied where it is taken: drop .copy()"
+    let xs = [1, 2, 3]
+    let ys = xs.copy()                                    // ERROR "a List[int] is a value"
+    let ch = chan int(1)
+    let _tx = ch.copy()                                   // ERROR "a chan int is a value"
+    // A handle is not a value: .copy() is a second handle.
+    let h = ref mut Point{ x: 2, name: "h" }
+    let h2 = h.copy()
+    let mut log = Log{ lines: [string][] }
+    log.put(t)
+    println(f"{keep(s)} {size(ys)} {first(q)} {close(Conn{ fd: 3 })} {hold(p).x} {h2.x} {log.lines.len()}")
+}

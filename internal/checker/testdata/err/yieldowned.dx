@@ -21,7 +21,7 @@ fn fresh(n: int) -> string { return f"fresh {n}" }
 
 fn show(s: string) -> int { return s.len() }
 
-fn keep(s: own string) -> int { return s.len() }
+fn keep(s: string) -> int { return s.len() }
 
 fn arm() -> string {
     return match make(7) {

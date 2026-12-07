@@ -72,13 +72,13 @@ func TestStdSortsForNone(t *testing.T) {
 // channel made, a send, a receive and a select are errors, a
 // channel type alone is not, and on a system they are all fine.
 func TestNoneRefusesTasks(t *testing.T) {
-	src := []byte(`fn work(c: own chan int) {
+	src := []byte(`fn work(c: chan int) {
     c <- 1
 }
 
 fn main() {
     let c = chan int(1)
-    work(c.copy())
+    work(c)
     let n = <-c or 0
     select {
         v = <-c => { discard v }

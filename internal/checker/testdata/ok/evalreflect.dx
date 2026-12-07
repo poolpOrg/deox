@@ -40,10 +40,10 @@ fn describe[T: fields[int | string | List[string] | Option[string]]](v: T) -> st
         let key = f.tag("k") or f.name
         let text = match type f.type {
             int            => f"{f.get(v)}"
-            string         => f.get(v).copy()
+            string         => f.get(v)
             List[string]   => f"{f.get(v).len()} items"
             Option[string] => match f.get(v) {
-                Some(s) => s.copy()
+                Some(s) => s
                 None    => "-"
             }
         }
