@@ -939,8 +939,8 @@ func (l *llGen) boxBridge(iface *types.Named, concrete types.Type) string {
 	l.bridges[key] = name
 	box := l.g.boxName(concrete)
 	vt := l.g.vtable(iface, concrete)
-	fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s const *in) { %s *b = malloc(sizeof *b); dx_hdr_init(&b->hdr); b->val = *in; *out = (%s){ &b->hdr, &%s }; }\n",
-		name, l.g.cType(iface), l.g.cType(concrete), box, l.g.cType(iface), vt)
+	fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s const *in) { %s *b = (%s *)dx_box_raw(sizeof *b); b->val = *in; *out = (%s){ &b->hdr, &%s }; }\n",
+		name, l.g.cType(iface), l.g.cType(concrete), box, box, l.g.cType(iface), vt)
 	l.declare(name, fmt.Sprintf("declare void @%s(ptr, ptr)", name))
 	return name
 }
