@@ -1501,9 +1501,48 @@ mode on the riscv32 machine. The step-2 program of
 compiled deox code on a stack of the program's, and a board's
 host sets the limit the prologue checks, so it stops with "stack
 overflow", as it should; the hosted program's second context is
-written in assembly for that reason. Left for the last part:
-the interrupt-driven switches on the Cortex-M machines and on
-<code>qemu-system-riscv32</code>.</p>
+written in assembly for that reason.</p>
+<p><em>The last part is done:</em> two contexts switched by a timer's
+interrupt, with nothing asking for the switch, in
+cmd/deox/testdata/freestanding/irqswitch: main waits, a worker
+written in assembly counts for ever, and after twenty switches
+main says that they happened, that the worker counted meanwhile
+and that its own locals are what they were.</p>
+<ul>
+<li><strong>On a Cortex-M</strong> (switch_arm.dx) the system timer's exception
+pends PendSV, and PendSV's handler is the switch. The core has
+pushed eight words of what it interrupted; the handler pushes the
+rest, leaves the stack pointer in the context's slot, takes the
+other's, and returns into it. Both handlers are
+<code>extern "interrupt"</code> functions under the names C gives them,
+<code>PendSV_Handler</code> and <code>SysTick_Handler</code>, which the board's vector
+table now names when a program defines them
+(internal/board/files/cortexm_host.c: two weak functions that end
+in the board's fault when it does not). In the instructions an
+M0+ has, so one file serves both boards.</li>
+<li><strong>On RISC-V</strong> (switch_riscv32.dx), in machine mode on qemu's virt
+machine, <code>mtvec</code> points at an interrupt entry that saves every
+register on the stack of what it interrupted, switches the stack
+pointer, sets the machine timer again and returns with <code>mret</code>.</li>
+<li>The worker is written in assembly for the reason the hosted
+program's is: compiled deox code checks its stack against the
+board's, and the worker's stack is the program's own. A switch
+between two contexts of compiled code needs the limit switched
+with the stack, which is the runtime's to offer and is not built.</li>
+<li>It does not save the floating-point registers: neither context
+computes with a float. A switch between contexts that do saves
+them, and on a Cortex-M with a unit has the core's lazy saving
+of them to mind, which this does not show.</li>
+</ul>
+<p>Tested by <code>TestCortexMBlink</code>, on the M33 (mps2-an505) and the M0+
+(microbit) under both backends, and by <code>TestRV32VirtBlink</code> on
+riscv32 under both. All of these run where this was written, the
+M0+ among them, since the program prints no integer and so links
+without libgcc. Not done of the plan's list: <code>linux/386</code> and
+<code>linux/arm</code> have the hosted program and no interrupt-driven one,
+which a process under Linux cannot have; the Cortex-M4 and
+<code>none/riscv32</code> run the step-2 and step-3 programs under user-mode
+QEMU, as the plan said.</p>
 </li>
 <li><strong>The persona page and the docs.</strong> SPEC §9 and §12, SYNTAX §12,
 docs/freestanding.md's "No interrupt calling convention", the
