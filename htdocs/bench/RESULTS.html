@@ -44,6 +44,139 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-12-07-what-a-box-costs-against-rusts-box-and-rc"><a href="#2026-12-07-what-a-box-costs-against-rusts-box-and-rc">2026-12-07, what a box costs, against Rust's Box and Rc</a></h2>
+<p>#1038's dispatch profile found the shapes made and freed a third
+dearer than Rust's <code>Box::new</code>, and binarytrees twice C's peak memory.
+Measured in instructions in user mode (<code>perf stat -e instructions:u</code>),
+since the machine's load went from 6 to 58 during the runs: each
+figure per box is the count for 2,000,000 boxes less the count for
+1,000,000, over 1,000,000, so the process's start and end cancel out.
+Same AMD Ryzen AI Max+ 395, rustc 1.100.1 <code>-O</code>, gcc 16.2 <code>-O2</code>.</p>
+<h3 id="where-it-went-interface-boxes-skipped-the-box-cache"><a href="#where-it-went-interface-boxes-skipped-the-box-cache">Where it went: interface boxes skipped the box cache</a></h3>
+<p>The cache of boxes of each thread (2026-11-28, below) served <code>ref T</code>
+and the cells of recursive values. The box of an interface value,
+<code>let s: Shape = Circle{ r: k }</code>, was still <code>malloc</code> and <code>free</code> from the
+C library, in both backends: about 350 of the 485 instructions each
+shape cost, in glibc. It now comes from the same cache
+(<code>dx_box_raw</code>, internal/cgen/runtime/deox.c), without being counted
+among the live boxes, which are the handles' (<code>runtime.live_boxes</code>),
+and its method table's drop gives it back with <code>dx_box_free</code>. Under
+the address sanitizer and the memory profiler it is still the C
+library's, as every box is.</p>
+<p>Each shape of bench/dispatch, made behind an interface, kept in a
+list, called once and dropped (the benchmark's first part alone):</p>
+<table>
+<thead>
+<tr><th>build</th><th style="text-align:right">instructions per shape</th><th style="text-align:right">peak RSS, 2,000,000 shapes</th></tr>
+</thead>
+<tbody>
+<tr><td>deox, C backend, before</td><td style="text-align:right">485</td><td style="text-align:right">114 MiB</td></tr>
+<tr><td>deox, C backend, after</td><td style="text-align:right">132</td><td style="text-align:right">93 MiB</td></tr>
+<tr><td>deox, LLVM backend, before</td><td style="text-align:right">485</td><td style="text-align:right"></td></tr>
+<tr><td>deox, LLVM backend, after</td><td style="text-align:right">133</td><td style="text-align:right"></td></tr>
+<tr><td>Rust, <code>Box&lt;dyn Shape&gt;</code></td><td style="text-align:right">420</td><td style="text-align:right">93 MiB</td></tr>
+<tr><td>Rust, <code>Rc&lt;dyn Shape&gt;</code></td><td style="text-align:right">452</td><td style="text-align:right"></td></tr>
+<tr><td>Rust, <code>Arc&lt;dyn Shape&gt;</code></td><td style="text-align:right">452</td><td style="text-align:right"></td></tr>
+<tr><td>the same loop with no box, deox / Rust</td><td style="text-align:right">36 / 34</td><td style="text-align:right"></td></tr>
+</tbody>
+</table>
+<p>Of the 132, by <code>perf record</code>: the loop and the list's push 57, the
+box's memory and header 26 (<code>dx_box_raw</code>: the size class, a pop from
+the free list, the header's four stores), its free 12 (<code>dx_box_free</code>:
+a push back), the list's drop walking the elements 12, the method
+table's drop, an indirect call, 12, and the call of <code>area</code> 6. Rust's
+<code>Box</code> pays about 350 in glibc's <code>malloc</code> and <code>free</code> for the same
+24-byte value; <code>Rc</code> adds its two counts and <code>drop_slow</code>, <code>Arc</code> the
+same with atomics, which cost no more instructions here, uncontended.</p>
+<p>The whole of bench/dispatch, best of 7 under a load of 10:</p>
+<table>
+<thead>
+<tr><th>build</th><th style="text-align:right">instructions</th><th style="text-align:right">run (ms)</th></tr>
+</thead>
+<tbody>
+<tr><td>deox, C backend, before</td><td style="text-align:right">1,063 M</td><td style="text-align:right">157.2</td></tr>
+<tr><td>deox, C backend, after</td><td style="text-align:right">712 M</td><td style="text-align:right">123.4</td></tr>
+<tr><td>deox, LLVM backend, before</td><td style="text-align:right">1,107 M</td><td style="text-align:right">173.3</td></tr>
+<tr><td>deox, LLVM backend, after</td><td style="text-align:right">756 M</td><td style="text-align:right">138.6</td></tr>
+<tr><td>Rust</td><td style="text-align:right">810 M</td><td style="text-align:right">111.3</td></tr>
+</tbody>
+</table>
+<p>deox now runs fewer instructions than Rust on dispatch. These figures
+were taken before the new sort (the sort's section below) was on main:
+what was left of Rust's lead in time was the sort, not the boxes.</p>
+<h3 id="a-counted-box-against-rc-and-box"><a href="#a-counted-box-against-rc-and-box">A counted box against Rc and Box</a></h3>
+<p>1,000,000 <code>ref P{ x: i }</code> of one <code>int</code>, kept in a list, read and
+dropped, against Rust's <code>Rc&lt;P&gt;</code> and <code>Box&lt;P&gt;</code>:</p>
+<table>
+<thead>
+<tr><th>build</th><th style="text-align:right">instructions per box</th><th style="text-align:right">peak RSS, 2,000,000</th></tr>
+</thead>
+<tbody>
+<tr><td>deox <code>ref P</code></td><td style="text-align:right">106</td><td style="text-align:right">79 MiB</td></tr>
+<tr><td>Rust <code>Rc&lt;P&gt;</code></td><td style="text-align:right">387</td><td style="text-align:right">78 MiB</td></tr>
+<tr><td>Rust <code>Box&lt;P&gt;</code></td><td style="text-align:right">365</td><td style="text-align:right">78 MiB</td></tr>
+</tbody>
+</table>
+<p>Where a box's cost goes, piece by piece:</p>
+<ul>
+<li><strong>The size class with the header.</strong> A box is its value and a 16-byte
+header, rounded to 16: an <code>int</code> takes 32 bytes, as glibc's smallest
+chunk does for Rust's <code>Rc</code> (two counts and the value, 24) and for a
+<code>Box</code> of 8 bytes. So the peaks are equal here. The header is dearer
+than <code>Rc</code>'s only for a value of more than 16 bytes, where <code>Rc</code> has
+8 bytes left over in its chunk and deox none.</li>
+<li><strong>The count's initialisation</strong>: four stores (count, flags, the
+exclusivity count, the weak count), against <code>Rc</code>'s two. Two stores
+each box, a few percent of the 106.</li>
+<li><strong>Its updates</strong> are plain increments and decrements, one test of the
+flags each for the atomic case (<code>DX_SHARED</code>, set when the box crosses
+to another task) and one for an immortal literal. <code>Arc</code>'s atomics
+cost Rust nothing more in instructions on one core; in cycles a
+<code>lock</code>ed add is several times a plain one, which deox pays only once
+a box has crossed.</li>
+<li><strong>The drop's indirect call</strong>: a counted box of a struct is dropped
+by a direct call; an interface value's through its method table, as
+Rust's <code>dyn</code> is. 12 instructions a shape above.</li>
+<li><strong>The cache</strong> is what makes the difference: a pop and a push on a
+list of the thread, against glibc's arena, bins and checks. It saved
+about 300 instructions a box for <code>ref</code>, and now does for interface
+values.</li>
+</ul>
+<p>Not built, described: a box's count need never be tested for
+<code>DX_SHARED</code> where the checker knows the box never crosses a task. Since
+<code>shared T</code> will never cross one (docs/shared.md), its count could be
+plain with no test at all, and the flag would stay only for the boxes
+of values that do cross. It saves one load and one branch, well
+predicted, per count update; the design question is whether the
+checker's knowledge reaches every place a count is updated (a generic
+instance, a box reached through an interface), which is step 12's
+work, not this one's.</p>
+<h3 id="binarytrees-the-stretch-tree-outlived-its-use"><a href="#binarytrees-the-stretch-tree-outlived-its-use">binarytrees: the stretch tree outlived its use</a></h3>
+<p>binarytrees peaked at 66 MiB against C's 34, which the earlier section
+put on the 16-byte header. It is not: a node, two pointers and a
+header, is 32 bytes, the size of glibc's chunk for C's 16-byte node,
+and a counted node costs about 400 instructions less than a <code>malloc</code>ed
+one (8.55 G instructions for the run against C's 21.4 G). The memory
+went to the stretch tree: C, Rust, Go and Zig free it before they make
+the long-lived tree, and deox's program kept it to the end of <code>main</code>,
+where its <code>let</code> ended. Both deox programs (counted and value) now make
+it in a block of its own, which drops it there.</p>
+<table>
+<thead>
+<tr><th>build</th><th style="text-align:right">peak RSS (MiB)</th><th style="text-align:right">instructions</th></tr>
+</thead>
+<tbody>
+<tr><td>deox, counted, before</td><td style="text-align:right">66</td><td style="text-align:right">8.56 G</td></tr>
+<tr><td>deox, counted, after</td><td style="text-align:right">34</td><td style="text-align:right">8.55 G</td></tr>
+<tr><td>deox, value, before</td><td style="text-align:right">98</td><td style="text-align:right"></td></tr>
+<tr><td>deox, value, after</td><td style="text-align:right">50</td><td style="text-align:right"></td></tr>
+<tr><td>C</td><td style="text-align:right">34</td><td style="text-align:right">21.4 G</td></tr>
+<tr><td>Rust <code>Box</code></td><td style="text-align:right">34</td><td style="text-align:right">27.5 G</td></tr>
+<tr><td>Rust <code>Rc</code></td><td style="text-align:right">50</td><td style="text-align:right">26.7 G</td></tr>
+</tbody>
+</table>
+<p>Run times were not taken from these runs: the load reached 58 during
+them. The suite's next run reads them.</p>
 <h2 id="2026-12-07-the-sieve-under-llvm-the-overflow-test-is-not-the-cost"><a href="#2026-12-07-the-sieve-under-llvm-the-overflow-test-is-not-the-cost">2026-12-07, the sieve under LLVM: the overflow test is not the cost</a></h2>
 <p>The sieve entry below says the LLVM backend's marking loop keeps an
 overflow test on <code>j += i</code> that clang does not remove, and puts the
