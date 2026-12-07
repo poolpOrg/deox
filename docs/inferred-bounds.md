@@ -132,6 +132,21 @@ Each is a PR that only accepts what was refused, until the last two.
    says which bound to write). The rename lane's work on step 10's
    modes in `deox doc` is the model, and its record of where a mode
    was learned is the same idea as `boundOrigin` here.
+
+   *Done, but for the edit.* The checker gives out what each body
+   asks (`Info.Asked`, with the line). `deox doc -all` says it in its
+   three text forms, beside a declaration that stays as written:
+   `fn twice[T](x: T) -> (T, T)  // asks T: copyable` in a listing,
+   "Asks T: copyable: read from the body, and a call's type must meet
+   it." as the last paragraph of a function's doc, and "Asks T:
+   copyable." in a brief line. A function's hover ends with the same
+   sentence, each bound with its line. This is the form step 10 chose
+   for an inferred mode (#1062): a note beside the signature, not a
+   bound printed in it, so that it is not read as written. The word
+   "asks" is one constant, `checker.AsksWord`, for question 5. Not
+   done: the language server's edit that writes the bounds out, and
+   bounds learned while a signature is checked, which are few and are
+   not recorded yet.
 7. **The migration (14a).** Remove the written marker bounds of the
    138 private functions of std and its tests, and those of the
    examples, tools and test programs, by a rewriter: remove, check
