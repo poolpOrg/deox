@@ -1375,9 +1375,38 @@ Each step is one pull request, with its tests.
    Tested by `TestAsmFuncEmitted` in internal/cgen, which holds the
    emitted text on the three architectures (the section, the label, a
    `sym`, a `const`), and by the two programs above. 32-bit targets
-   are still refused by name. Left for the next parts: the entries of
-   the boot test in deox with its three `.S` files removed, then its
-   timers.
+   are still refused by name.
+
+   *The second part is done:* the boot test has no `.S` file. Each
+   kernel's entry is `_start` in its boot_ARCH.dx, an `extern "c"`
+   function written in assembly, placed in `.text.boot` by `@section`,
+   with `options(noreturn)`; the linker script's `ENTRY(_start)` finds
+   it by its name, which is its symbol. What the three files held
+   besides instructions is deox too:
+   - **The early stack** is an exported array of a megabyte, aligned
+     to 16, which lands in `.bss`; the entry names it by `sym` and
+     adds its size.
+   - **The multiboot headers** of the amd64 kernel are an array of
+     nine `u32` in `@section(".multiboot")`, their checksums written
+     as the numbers they are; the GDT is an array of three `u64`, and
+     the six bytes `lgdt` reads are written by the entry, since a
+     value's address is not a constant an initialiser can hold.
+   - **The 32-bit start of the amd64 kernel** is in the same function:
+     the template says `.code32`, and `.code64` after the far jump,
+     which is written as its bytes (`.byte 0xea`, `.long 2f`,
+     `.word 8`), which every assembler reads the same; whether gas
+     and clang agree on an Intel-syntax spelling of a far jump to a
+     label was not tried. Absolute addresses are `offset {name}`.
+   - **The host's `host_main`**, in C, is declared `extern "c"` and
+     named by `sym`; the arm64 entry calls the deox half's `mmu_on`
+     the same way.
+
+   Tested by `TestBoot`: the three kernels boot under QEMU and print
+   what they printed, with no assembly file compiled or linked. Its
+   build uses the C backend; the objects also build under the LLVM
+   backend, which was checked by hand and is not in a test. Left for
+   the last part: the timers, and with them the first interrupt entry
+   that runs.
 5. **riscv64, `386`, `arm` and `riscv32`**, and the Cortex-Ms'
    switch. The step-2 program on each: `linux/386` and `linux/arm`
    under the user-mode QEMU the 32-bit steps use. A PendSV switch,

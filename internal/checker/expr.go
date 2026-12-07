@@ -3136,7 +3136,9 @@ func (c *Checker) call(e *ast.CallExpr, want types.Type) *operand {
 	// count itself until the call returns (holdOps).
 	c.openXl(XlOp{Expr: e})
 	defer c.closeXl()
-	// print(x, to: w) becomes the call it stands for (printto.go).
+	// println(a, b) becomes println of one string, and print(x, to: w)
+	// the call it stands for (printto.go).
+	c.printArgs(e)
 	printed := c.printTo(e)
 	op := c.call0(e, want)
 	if printed {

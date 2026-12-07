@@ -175,18 +175,41 @@ pub fn (o: mut Adam[B]) step(g: mut Tape[B]) -> ()! {
 // moved by them.
 fn (o: mut Adam[B]) move_param(g: mut Tape[B], i: int, d: B.Array, rate: B.Elem, root: B.Elem) -> ()! {
     let shape = g.b.shape(d)
-    let m0 = match own o.m[i].take() {
+    let mut m0 = match own o.m[i].take() {
         Some(m) => m
         None    => g.b.zeros(shape[..])?
     }
-    let v0 = match own o.v[i].take() {
+    let mut v0 = match own o.v[i].take() {
         Some(v) => v
         None    => g.b.zeros(shape[..])?
     }
-    let m = g.b.add(g.b.scale(m0, g.b.elem(o.beta1))?, g.b.scale(d, g.b.elem(1.0 - o.beta1))?)?
-    let v = g.b.add(g.b.scale(v0, g.b.elem(o.beta2))?, g.b.scale(g.b.mul(d, d)?, g.b.elem(1.0 - o.beta2))?)?
-    let eps = g.b.scale(g.b.ones(shape[..])?, g.b.elem(o.eps))?
-    let by = g.b.div(m, g.b.add(g.b.scale(g.b.sqrt(v)?, root)?, eps)?)?
+    let (b1, c1) = (g.b.elem(o.beta1), g.b.elem(1.0 - o.beta1))
+    let (b2, c2) = (g.b.elem(o.beta2), g.b.elem(1.0 - o.beta2))
+    let eps = g.b.elem(o.eps)
+    // A backend that has the whole rule as one operation takes it: a
+    // device's kernel, which writes the parameter and both moments in
+    // one dispatch (docs/tensors.md, step 25).
+    let fused = match mut g.nodes[i].value {
+        Some(p) => g.b.adam_step(&p, &m0, &v0, d, b1, c1, b2, c2, root, eps, rate)
+        None    => Ok(true)
+    }
+    match own fused {
+        Ok(true)  => {
+            o.m[i] = Some(m0)
+            o.v[i] = Some(v0)
+            return Ok(())
+        }
+        Ok(false) => { }
+        Err(e)    => {
+            o.m[i] = Some(m0)
+            o.v[i] = Some(v0)
+            return Err(e)
+        }
+    }
+    let m = g.b.add(g.b.scale(m0, b1)?, g.b.scale(d, c1)?)?
+    let v = g.b.add(g.b.scale(v0, b2)?, g.b.scale(g.b.mul(d, d)?, c2)?)?
+    let floor = g.b.scale(g.b.ones(shape[..])?, eps)?
+    let by = g.b.div(m, g.b.add(g.b.scale(g.b.sqrt(v)?, root)?, floor)?)?
     let r = match mut g.nodes[i].value {
         Some(p) => g.b.step(&p, by, rate)
         None    => Ok(())

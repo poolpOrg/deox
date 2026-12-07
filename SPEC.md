@@ -2030,6 +2030,19 @@ nothing is buffered. `print(s)` writes `s` alone, so that two calls
 write on one line. `eprintln(s)` and `eprint(s)` are the same pair for
 standard error.
 
+Each of the four takes any number of things to print, joined by one
+space: `println("x =", x, "y =", y)` writes `x = 3 y = 4.5`. A thing
+to print is anything the braces of an f-string accept (SYNTAX §19), written
+as they write it, so the call is `println(f"{"x ="} {x} {"y ="} {y}")`
+and is compiled as that: the arguments are evaluated from left to
+right, the line is one string and one write, and what the call
+allocates or may do is what the f-string does. One argument that is a
+string is printed as it is, with nothing copied; `println()` writes
+the newline alone, and `print()` nothing. No space is added to what a
+string holds, and none after the last. This is the four builtins'
+own: a function of the program's has `xs: ..T`, of one element type
+(§3.4).
+
 `println(s, to: w)` and `print(s, to: w)` write to `w` instead, by one
 call of its `write`: with `s` and the newline as one string for
 `println`, with `s` alone for `print`. The destination is anything with a method `write(data:
@@ -2038,15 +2051,15 @@ string)` that returns a `Result`, which is what an `io.Writer` has:
 the program's own.
 
 ```
-println("listening")
-println("cannot bind", to: os.stderr())
+println("listening on", port)
+println("cannot bind", addr, to: os.stderr())
 println("hello", to: conn)
 println("a line of the report", to: &buffer)
 ```
 
-- **The name is required and comes last.** A second argument without
-  it reads as a second thing to print, and is refused with the name it
-  needs.
+- **The name is required and comes last.** An argument without it is
+  one more thing to print, so the destination is always named, after
+  everything that is printed.
 - **`&` says the destination changes**, as it does for any argument:
   it is written `&w` when `w`'s `write` takes its receiver by `mut`,
   as a buffer's does, and without it when the write changes nothing of

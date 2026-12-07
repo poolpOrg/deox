@@ -153,10 +153,12 @@ caller keeps them. Chapter 7 covers the two other modes, `mut` and
 `println(s)` writes a string and a newline to standard output, and
 `eprintln(s)` writes them to standard error. `print(s)` and
 `eprint(s)` write the string alone, for a line made of several pieces.
-All four take a string, so
-anything else goes through an f-string: `println(f"{n}")`. The braces
-hold any expression, followed by a format after a colon if you want
-one: `{x:.2f}`, `{n:08b}`, `{s:-10}`.
+All four take as many things to print as you give them and put one
+space between them: `println("total:", n, "of", max)`. A number, a
+bool, a list or a struct of yours is written as an f-string writes
+it. An f-string is for the rest: text without the spaces, or a format,
+`println(f"{n}/{max}")`. The braces hold any expression, followed by a
+format after a colon if you want one: `{x:.2f}`, `{n:08b}`, `{s:-10}`.
 
 `println` and `print` take a destination too, by name: `to:` is
 anything with a `write` method, as a file, a socket and standard error

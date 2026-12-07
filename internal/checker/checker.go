@@ -124,6 +124,9 @@ type Checker struct {
 	printCalls map[*ast.Ident]bool
 	printDests map[*ast.SelectorExpr]bool
 	printAmps  map[*ast.SelectorExpr]bool
+	// printJoined are the calls of println and its three kin whose
+	// arguments printArgs has made one string.
+	printJoined map[*ast.CallExpr]bool
 	// fills are the loops filling a struct literal whose bodies are
 	// being checked, innermost last; builds the type parameters such a
 	// literal makes, with the function that makes them; fieldArgs the
@@ -401,6 +404,7 @@ func newChecker(cfg Config) *Checker {
 	c.printCalls = map[*ast.Ident]bool{}
 	c.printDests = map[*ast.SelectorExpr]bool{}
 	c.printAmps = map[*ast.SelectorExpr]bool{}
+	c.printJoined = map[*ast.CallExpr]bool{}
 	c.builds = map[*types.TypeParam]builder{}
 	c.declareUniverse()
 	return c
