@@ -724,13 +724,47 @@ dx_spec dx_parse_spec(const char *s, dx_size n) {
 	return sp;
 }
 
+/* The bytes of the rune at s[i], s holding n: as unicode.decode_rune
+ * reads it, so that a spec counts what strings.rune_count counts. A
+ * byte that does not begin a whole, shortest, scalar sequence is a rune
+ * of one byte. */
+static dx_size dx_rune_step(const unsigned char *s, dx_size n, dx_size i) {
+	unsigned b0 = s[i];
+	if (b0 < 0x80) return 1;
+	dx_size need;
+	uint32_t cp, min;
+	if (b0 >= 0xC2 && b0 <= 0xDF) { need = 1; cp = b0 & 0x1F; min = 0x80; }
+	else if (b0 >= 0xE0 && b0 <= 0xEF) { need = 2; cp = b0 & 0x0F; min = 0x800; }
+	else if (b0 >= 0xF0 && b0 <= 0xF4) { need = 3; cp = b0 & 0x07; min = 0x10000; }
+	else return 1;
+	if (i + need >= n) return 1;
+	for (dx_size k = 1; k <= need; k++) {
+		unsigned b = s[i + k];
+		if (b < 0x80 || b > 0xBF) return 1;
+		cp = (cp << 6) | (b & 0x3F);
+	}
+	if (cp < min || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) return 1;
+	return need + 1;
+}
+
+/* The runes of text[0..len). */
+static dx_size dx_rune_count(const char *text, dx_size len) {
+	dx_size runes = 0;
+	for (dx_size i = 0; i < len; runes++) i += dx_rune_step((const unsigned char *)text, len, i);
+	return runes;
+}
+
+/* A spec's width counts runes: a number's text is ASCII, where a rune
+ * is a byte, and a string or a format()'s text pads to the columns
+ * strings.pad_left pads to. */
 void dx_pad_push_text(dx_sb *sb, const char *text, dx_size len, const dx_spec *sp, bool numeric) {
 	dx_size width = sp->width < 0 ? 0 : (dx_size)sp->width;
-	if (len >= width) {
+	dx_size shown = numeric ? len : dx_rune_count(text, len);
+	if (shown >= width) {
 		dx_sb_push_bytes(sb, text, len);
 		return;
 	}
-	dx_size pad = width - len;
+	dx_size pad = width - shown;
 	if (sp->left) {
 		dx_sb_push_bytes(sb, text, len);
 		for (dx_size i = 0; i < pad; i++) dx_sb_push_bytes(sb, " ", 1);
@@ -794,11 +828,18 @@ void dx_sb_push_fmt_int(dx_sb *sb, dx_int v, const char *spec, dx_size speclen) 
 	dx_pad_push_text(sb, buf, n, &sp, true);
 }
 
+/* A string's precision is its most runes, so that a cut never falls
+ * inside one: {"été":.1} is "é", not its first byte. */
 void dx_sb_push_fmt_str(dx_sb *sb, dx_string v, const char *spec, dx_size speclen) {
 	dx_spec sp = dx_parse_spec(spec, speclen);
+	const unsigned char *text = (const unsigned char *)dx_str_data(v);
 	dx_size len = v.len;
-	if (sp.prec >= 0 && (dx_size)sp.prec < len) len = (dx_size)sp.prec;
-	dx_pad_push_text(sb, dx_str_data(v), len, &sp, false);
+	if (sp.prec >= 0) {
+		dx_size at = 0;
+		for (dx_size runes = 0; at < len && runes < (dx_size)sp.prec; runes++) at += dx_rune_step(text, len, at);
+		len = at;
+	}
+	dx_pad_push_text(sb, (const char *)text, len, &sp, false);
 }
 
 /* ------------------------------------------------------------------ */
