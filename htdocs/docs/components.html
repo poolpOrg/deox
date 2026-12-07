@@ -234,6 +234,23 @@ that wrote it (docs/effects.md, "A closure that is handed over",
 #918). It takes what it needs of the state with it, by copy. A closure
 bound to a name first is still counted, so it is written where it is
 passed.</p>
+<p><strong>The page's address</strong> is state too, and follows the same loop.
+<code>ui.push_url(url)</code> is a command that makes <code>url</code> the address with no
+page loaded, the address before staying in the history;
+<code>ui.replace_url(url)</code> puts it in place of the one before, for an
+address that only refines it. <code>ui.on_address(f)</code> is a command that,
+from then on, sends <code>f(address)</code> each time the address changes: when
+the reader goes back or forward, and when the component itself went
+somewhere. So there is one place where an address becomes state, and
+a link followed, a button and the back button lead to the same view;
+an update that goes somewhere does not also change the state. The
+address given to <code>f</code> is the path, the query and the fragment. std/dom
+has what is under it: <code>dom.path()</code>, <code>dom.push(url)</code>,
+<code>dom.replace(url)</code> and <code>dom.popstates(cap)</code>. Not there: a table of
+routes that turns an address into a value (a <code>match</code> on the address's
+parts does, in the component), and a server that answers every
+address of an application with its one page, which is the server's to
+set up.</p>
 <h3 id="components-inside-components"><a href="#components-inside-components">Components inside components</a></h3>
 <p>A large page is many components. A child is a function from its own
 state to <code>ui.Node[ChildMsg]</code>, and its parent maps the messages up with

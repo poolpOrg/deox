@@ -160,6 +160,9 @@ can be.</p>
 <li><a href="#task"><code>pub fn task[M](f: own fn() -&gt; M) -&gt; Cmd[M]</code></a></li>
 <li><a href="#after"><code>pub fn after[M](ms: int, m: own M) -&gt; Cmd[M]</code></a></li>
 <li><a href="#on_window"><code>pub fn on_window[M](event: string, f: own fn() -&gt; M) -&gt; Cmd[M]</code></a></li>
+<li><a href="#on_address"><code>pub fn on_address[M](f: own fn(string) -&gt; M) -&gt; Cmd[M]</code></a></li>
+<li><a href="#push_url"><code>pub fn push_url[M](url: string) -&gt; Cmd[M]</code></a></li>
+<li><a href="#replace_url"><code>pub fn replace_url[M](url: string) -&gt; Cmd[M]</code></a></li>
 <li><a href="#batch"><code>pub fn batch[M](cmds: own List[Cmd[M]]) -&gt; Cmd[M]</code></a></li>
 <li><a href="#stop"><code>pub fn stop[M]() -&gt; Cmd[M]</code></a></li>
 <li><a href="#Attr"><code>pub struct Attr[M] { ... }</code></a></li>
@@ -419,6 +422,30 @@ pub fn on_window[M](event: string, f: own fn() -&gt; M) -&gt; <a href="#Cmd">Cmd
 <p>From now on, sends what f returns each time the page&#39;s window has
 the event named: &#34;hashchange&#34; when the address&#39;s fragment changes,
 &#34;resize&#34;, &#34;online&#34;. f reads what it needs of the page then.</p>
+<h3 id="on_address"><a href="#on_address">fn on_address</a></h3>
+<pre>@noblock
+pub fn on_address[M](f: own fn(string) -&gt; M) -&gt; <a href="#Cmd">Cmd</a>[M]</pre>
+<p>From now on, sends what f returns for the page&#39;s address each time
+the address changes: when the reader goes back or forward, and when
+the component itself goes somewhere with push_url or replace_url.
+The address is the path, the query and the fragment,
+&#34;/todos?done=1#top&#34; (dom.path). It is the one place where an
+address becomes state, so that a link followed and the back button
+lead to the same view:</p>
+<pre><code>ui.start(mount, page, ui.on_address(fn(a) =&gt; Went(to: a)))</code></pre>
+<h3 id="push_url"><a href="#push_url">fn push_url</a></h3>
+<pre>@noblock
+pub fn push_url[M](url: string) -&gt; <a href="#Cmd">Cmd</a>[M]</pre>
+<p>Makes url the page&#39;s address, with no page loaded, and tells the
+component: what on_address hears is sent. The address before stays
+in the history, and the back button returns to it. url is a path,
+or relative to the address.</p>
+<h3 id="replace_url"><a href="#replace_url">fn replace_url</a></h3>
+<pre>@noblock
+pub fn replace_url[M](url: string) -&gt; <a href="#Cmd">Cmd</a>[M]</pre>
+<p>push_url, in place of the address before, which the back button
+then passes over: for an address that only refines the one before,
+a filter typed, a tab chosen.</p>
 <h3 id="batch"><a href="#batch">fn batch</a></h3>
 <pre>@noblock
 pub fn batch[M](cmds: own <a href="prelude.html#List">List</a>[<a href="#Cmd">Cmd</a>[M]]) -&gt; <a href="#Cmd">Cmd</a>[M]</pre>
@@ -479,8 +506,9 @@ fn (c: Counter) view() -&gt; ui.Node[Msg] {
 }</pre>
 <p>What an update asks the runtime to do besides changing the state:
 nothing, something that waits and sends a message when it is done,
-several of these, the window&#39;s events to hear, or to stop. It is made
-by none, task, after, on_window, batch and stop.</p>
+several of these, the window&#39;s events or the page&#39;s address to
+hear, an address to go to, or to stop. It is made by none, task,
+after, on_window, on_address, push_url, replace_url, batch and stop.</p>
 <h4 id="Cmd.is_none"><a href="#Cmd.is_none">fn (Cmd) is_none</a></h4>
 <div class="method">
 <pre>pub fn (c: <a href="#Cmd">Cmd</a>[M]) is_none() -&gt; bool</pre>
