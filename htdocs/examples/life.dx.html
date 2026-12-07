@@ -84,7 +84,7 @@ fn main() {
     for (x, y) in [(1, 0), (2, 1), (0, 2), (1, 2), (2, 2)] { board.cells[y * width + x] = true }
     for generation in 0..=8 {
         if generation % 4 == 0 {
-            println(f"generation {generation}")
+            println("generation", generation)
             board.show()
         }
         board = board.next()

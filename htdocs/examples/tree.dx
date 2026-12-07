@@ -63,7 +63,7 @@ fn main() -> ()! {
     let a = build([4, 2, 6, 1, 3, 5, 7])
     let b = build([1, 2, 3, 4, 5, 6, 7])
     let c = build([4, 2, 6, 1, 3, 5, 8])
-    println(f"a balanced tree and a chain of 1 to 7: {same(a, b)?}")
-    println(f"the same with an 8 for the 7: {same(a, c)?}")
+    println("a balanced tree and a chain of 1 to 7:", same(a, b)?)
+    println("the same with an 8 for the 7:", same(a, c)?)
     return Ok
 }
