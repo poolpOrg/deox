@@ -170,6 +170,12 @@ type Info struct {
 	// of them that are the last use of an owned variable, which the
 	// backends move instead, as a copy that nothing reads afterwards.
 	ValueCopies map[ast.Expr]bool
+	// MovedParams are the parameters and receivers a body moves away
+	// on some path, to a call that keeps them, into a value, out of the
+	// function. One taken by own that is not here is still the
+	// function's at each of its ends, which drops it there
+	// (effects.go).
+	MovedParams map[*types.Var]bool
 	ValueMoves  map[ast.Expr]bool
 	// ForCopies are the for loops that walk a copy of their collection,
 	// a value the body changes: the loop walks it as it was when the
@@ -550,6 +556,7 @@ func newInfo() *Info {
 		FuncRefs:      map[ast.Expr]*types.Func{},
 		Borrowed:      map[ast.Expr]bool{},
 		ValueCopies:   map[ast.Expr]bool{},
+		MovedParams:   map[*types.Var]bool{},
 		ValueMoves:    map[ast.Expr]bool{},
 		ForCopies:     map[*ast.ForStmt]bool{},
 		CopyWhy:       map[ast.Node]string{},

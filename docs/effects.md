@@ -433,7 +433,18 @@ Each step stands alone, with its own test:
    or an aggregate holding one, `mayFree`), the result of a call
    dropped as a temporary, and the old value a plain assignment
    replaces; they are judged by type, not by count, and an error names
-   an allocation in the reach before any release. Operators on user
+   an allocation in the reach before any release. The destructor of
+   what the function owns is a call the source does not show, counted
+   for every effect: of a variable, of a call's result or a literal
+   that is a temporary, and of an `own` parameter or receiver the body
+   moves nowhere, which the function drops at its end. What leaves
+   the function whole where it is made, returned, stored, put in a
+   field or an element, or given to a parameter that keeps it, is not
+   dropped by it; the subject of a `?` or an `or` is, for the part the
+   function does not take. A parameter that only some path moves away
+   is not counted yet, and a variable is counted even when every path
+   moves it away: what a drop means there, and whether a panic's
+   unwinding counts, is not settled yet. Operators on user
    types are followed to their methods (`Info.OpCalls`), for
    `@noblock` too. `List.push_within(x) -> Result[(), T]` is a builtin
    of the C runtime, which both backends call. Declared `@noalloc`:
