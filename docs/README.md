@@ -55,7 +55,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Capabilities per package](capabilities.md) | [#19](https://github.com/poolpOrg/deox/issues/19) | built. | 7 of 7 |
 | [Kubernetes and a cloud SDK](cloud.md) | [#740](https://github.com/poolpOrg/deox/issues/740) | a sketch, being decided. | 0 of 6 |
 | [Commands as literals](commands.md) | [#20](https://github.com/poolpOrg/deox/issues/20) | built. | 6 of 6 |
-| [Components for large front ends](components.md) | [#743](https://github.com/poolpOrg/deox/issues/743) | a sketch, decided, being built step by step. | 7 of 8 |
+| [Components for large front ends](components.md) | [#743](https://github.com/poolpOrg/deox/issues/743) | built. | 8 of 8 |
 | [YAML and TOML](config-formats.md) | [#458](https://github.com/poolpOrg/deox/issues/458) | built. | 4 of 4 |
 | [Compile-time evaluation](consteval.md) | [#9](https://github.com/poolpOrg/deox/issues/9) | built but for step 7. | 6 of 7, 1 deferred |
 | [The core reference and its chapters](core-and-chapters.md) | [#608](https://github.com/poolpOrg/deox/issues/608) | done. | 8 of 8 |
@@ -100,7 +100,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Streaming HTTP bodies and server-sent events](streaming.md) | [#65](https://github.com/poolpOrg/deox/issues/65) | done. | 7 of 7 |
 | [Symbolic maths](symbolic.md) | [#469](https://github.com/poolpOrg/deox/issues/469) | built. | 5 of 5 |
 | [riscv64 and 32-bit targets](targets.md) | [#63](https://github.com/poolpOrg/deox/issues/63) | built. | 9 of 9 |
-| [Tensors, autodiff and inference](tensors.md) | [#86](https://github.com/poolpOrg/deox/issues/86) | being built. | 23 of 26 |
+| [Tensors, autodiff and inference](tensors.md) | [#86](https://github.com/poolpOrg/deox/issues/86) | being built. | 24 of 26 |
 | [Units of measure](units.md) | [#11](https://github.com/poolpOrg/deox/issues/11) | built. | 6 of 6 |
 | [WebAssembly without JSPI](web-event-loop.md) | [#83](https://github.com/poolpOrg/deox/issues/83) | built (issue #83): steps 1 to 4 are done; since #467 CI loads the page in WebKitGTK and Safari too (docs/js.md). | 4 of 4 |
 <!-- end generated: sketches -->

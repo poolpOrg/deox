@@ -38,7 +38,7 @@ fn clamp(x: f32, lo: f32, hi: f32) -> f32 {
     }
     var_free(i)
     ps[i] = p
-    out[i] = clamp(math.sqrt(math.fclamp(p.x as f64, 0.0, 4.0)) as f32, 0.0, 1.0)
+    out[i] = clamp(math.sqrt(math.fclamp(p.x as float, 0.0, 4.0)) as f32, 0.0, 1.0)
 }
 
 fn var_free(i: int) -> int {

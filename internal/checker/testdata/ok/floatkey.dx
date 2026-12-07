@@ -3,20 +3,20 @@
 // itself included, so it is never found again: each insert of one adds
 // an entry that only a walk of the map reaches (SPEC §8.2).
 struct Point {
-    x: f64
-    y: f64
+    x: float
+    y: float
 }
 
 fn main() {
     let zero = 0.0
     let neg = -zero
-    let mut m = [f64, string]{}
+    let mut m = [float, string]{}
     m.insert(zero, "zero")
     println(f"{m.get(neg) or "missing"} {m.contains(neg)} {neg == zero}")
     m.insert(neg, "negative zero")
     println(f"{m.len()} {m.get(zero) or "missing"}")
 
-    let mut pairs = [(f64, int), int]{}
+    let mut pairs = [(float, int), int]{}
     pairs.insert((zero, 1), 10)
     pairs.insert((neg, 1), 11)
     println(f"{pairs.len()} {pairs.get((zero, 1)) or 0}")

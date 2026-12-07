@@ -180,7 +180,7 @@ fn same(a: Tensor[int], b: Tensor[int]) -> bool => a == b
 @test fn format() {
     eqs(f"{from[int]([1, 2, 3], [3])}", "[1 2 3]")
     eqs(f"{from[int]([1, 20, 3, -4], [2, 2])}", "[[ 1 20]\n [ 3 -4]]")
-    eqs(f"{from[f64]([0.5, 1.0], [1, 2])}", "[[0.5   1]]")
+    eqs(f"{from[float]([0.5, 1.0], [1, 2])}", "[[0.5   1]]")
     eqs(f"{from[int]([1, 2, 3, 4, 5, 6, 7, 8], [2, 2, 2])}", "[[[1 2]\n  [3 4]]\n\n [[5 6]\n  [7 8]]]")
     eqs(f"{zeros[int]([0])}", "[]")
 }

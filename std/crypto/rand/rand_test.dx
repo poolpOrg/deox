@@ -79,11 +79,11 @@ fn counted[R: io.Reader](r: mut R, n: int) -> Result[int, io.Error] {
 }
 
 // The chi-square statistic of counts against a uniform expectation.
-fn chi_square(counts: List[int], draws: int) -> f64 {
-    let expected = draws as f64 / counts.len() as f64
+fn chi_square(counts: List[int], draws: int) -> float {
+    let expected = draws as float / counts.len() as float
     let mut chi = 0.0
     for c in counts {
-        let d = c as f64 - expected
+        let d = c as float - expected
         chi += d * d / expected
     }
     return chi
@@ -135,7 +135,7 @@ fn chi_square(counts: List[int], draws: int) -> f64 {
 @test fn below_is_uniform_enough() {
     // 3 is the bound a modulo would bias; 6 a die; 257 one past a byte.
     let bounds: [3]u64 = [3, 6, 257]
-    let limits: [3]f64 = [60.0, 80.0, 600.0]
+    let limits: [3]float = [60.0, 80.0, 600.0]
     for i in 0..bounds.len() {
         let n = bounds[i]
         let draws = 40000

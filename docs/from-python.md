@@ -34,7 +34,7 @@ the test suite compiles.
 | `seen = set()` | `let mut seen = [string]{}` |
 | `for i in range(5):` | `for i in 0..5 {` |
 | `for v in xs:` | `for v in xs {` |
-| `for i, v in enumerate(xs):` | `for (i, v) in enumerate(xs.copy().into_iter()) {` |
+| `for i, v in enumerate(xs):` | `for (i, v) in enumerate(xs.into_iter()) {` |
 | `while total > 100:` | `while total > 100 {` |
 | `num, word = pair` | `let (num, word) = pair` |
 | `"several" if n > 1 else "one"` | `if n > 1 { "several" } else { "one" }` |
@@ -44,7 +44,7 @@ the test suite compiles.
 | a method that changes `self` | `fn (u: mut User) birthday()` |
 | `u = User(name="ada", age=36)` | `let mut u = User{ name: "ada", age: 36 }` |
 | `class Colour(Enum):` | `enum Colour {` |
-| `raise LookupError(name)` | `return Err(NoSuchUser(name: name.copy()))` |
+| `raise LookupError(name)` | `return Err(NoSuchUser(name: name))` |
 | `found = lookup(users, "ada")` (may raise) | `let found = lookup(users, "ada")?` |
 | `try: ... except LookupError as e:` | `match lookup(users, "bob") {` with `Err(e)    => println(e.message())` |
 | `f"{name} is {age}, pi is {pi:.2f}"` | `f"{name} is {found.age}, pi is {pi:.2f}"` |
@@ -63,12 +63,12 @@ the test suite compiles.
 
 ## Three things that will surprise you
 
-**Assignment moves; it does not alias.** In Python `b = a` gives one
-list two names, and a change through `b` shows through `a`. Here a
-value has one owner. `let b = a` moves the list to `b`, and using `a`
-afterwards is a compile error that tells you to write `a.copy()` if you
-want two lists. Passing a value to a function lends it for the call and
-you keep it, unless the function's parameter says `own`. Nothing is
+**Assignment copies; it does not alias.** In Python `b = a` gives one
+list two names, and a change through `b` shows through `a`. Here
+`let b = a` gives `b` a list of its own, and changing one never shows
+through the other. The copy costs a count: the elements are duplicated
+only when one of the two lists is changed. Passing a value to a
+function lends it for the call and you keep it. Nothing is
 freed late and nothing is collected: a value is released when its owner
 goes out of scope. [Chapter 7](tutorial/07-ownership.md) walks through
 the compiler's messages.

@@ -8,7 +8,7 @@ script: the declaration is the binding.
 import "ffi"
 link "m"
 
-extern "c" fn hypot(x: f64, y: f64) -> f64
+extern "c" fn hypot(x: float, y: float) -> float
 extern "c" fn strlen(s: *ffi.c_char) -> ffi.c_size_t
 extern "c" fn toupper(c: ffi.c_int) -> ffi.c_int
 extern "c" fn getenv(name: *ffi.c_char) -> *ffi.c_char
@@ -73,7 +73,7 @@ NO_SUCH_VARIABLE is set: no
 
 ## Declarations
 
-`extern "c" fn hypot(x: f64, y: f64) -> f64` says that a C function of
+`extern "c" fn hypot(x: float, y: float) -> float` says that a C function of
 that name and shape exists. The compiler believes you; it does not read
 C headers, so a wrong signature is yours to find.
 

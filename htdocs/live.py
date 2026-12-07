@@ -1,0 +1,374 @@
+#!/usr/bin/env python3
+"""Check that the live site is main's.
+
+    git fetch origin main site
+    python3 -I htdocs/live.py          (from the repository's root)
+
+Three things stand between a commit on main and deox.cc, and each can
+fall behind on its own. This asks the site what it serves and says
+which of the three is stale, and by how much:
+
+site build
+    .github/workflows/site.yml builds the site from main and commits it
+    to the branch `site`. build.py writes the commit it built from in
+    revision.txt, so the branch's head says which commit of main it is:
+    it must be main's head, or main's head must be younger than the
+    grace, since a build takes minutes.
+
+server pull
+    The server pulls the branch `site` every minute. What it serves
+    must be the branch's head: its revision.txt, and the bytes of a
+    sample of its files, each compared with the blob the branch holds.
+
+playground rebuild
+    The server rebuilds the compiler and cmd/deox-play from main, and
+    records the commit once that build compiles a hello world
+    (deploy/update-playground.sh). /api/revision states it: it must be
+    main's head, within the grace. Then one program is compiled by the
+    service and run here under node, with the host of this tree: the
+    first of presets.json's "first" must print what is written there.
+
+A site built before revision.txt, and a service built before
+/api/revision, are reported as that, MISSING, and not as stale.
+
+It reads the refs of the checkout it is run in and sends nothing but
+GETs for pages and one program to compile. Options:
+
+    --site URL         the site, https://deox.cc
+    --main REF         main, origin/main
+    --branch REF       the built site, origin/site
+    --grace MIN        how long a build or a rebuild may take, 20
+    --pull-grace MIN   how long the server's pull may take, 5
+    --sample N         the files compared beyond the top directory's, 40
+    --no-run           compile the program but do not run it (no node)
+
+It exits 0 when all is current, 1 when something is stale or missing,
+2 when it could not tell (the site did not answer, a ref is not here).
+"""
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+AGENT = "deox-live-check"
+
+RUNNER = """import { run } from "./deox_host.js";
+import { readFileSync } from "node:fs";
+const r = await run(readFileSync("app.wasm"), {
+  args: ["app"],
+  stdout: (t) => process.stdout.write(t),
+  stderr: (t) => process.stderr.write(t),
+});
+process.exitCode = r.code;
+"""
+
+
+class CannotTell(Exception):
+    pass
+
+
+def git(*args, check=True):
+    r = subprocess.run(["git", "-C", ROOT, *args], capture_output=True)
+    if r.returncode != 0:
+        if check:
+            raise CannotTell(f"git {' '.join(args)}: {r.stderr.decode(errors='replace').strip()}")
+        return None
+    return r.stdout
+
+
+def fetch(url, data=None, timeout=60):
+    """The status and the body of url; a status that is an error is
+    returned, a site that does not answer is CannotTell."""
+    headers = {"User-Agent": AGENT, "Cache-Control": "no-cache"}
+    if data is not None:
+        headers["Content-Type"] = "text/plain"
+    req = urllib.request.Request(url, data=data, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, resp.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+    except (urllib.error.URLError, OSError) as e:
+        raise CannotTell(f"{url}: {e}")
+
+
+def short(rev):
+    return rev[:8] if rev else "nothing"
+
+
+def minutes(seconds):
+    m = int(seconds // 60)
+    if m < 120:
+        return f"{m} min"
+    if m < 48 * 60:
+        return f"{m // 60} h {m % 60} min"
+    return f"{m // (24 * 60)} days"
+
+
+def is_commit(text):
+    return 7 <= len(text) <= 64 and all(c in "0123456789abcdef" for c in text)
+
+
+def behind(old, new):
+    """How far the commit old is behind the commit new of main: the
+    count of commits and the age in seconds of the oldest of them, the
+    time for which old has not been main's head. A commit this checkout
+    does not hold (a shallow one) gives no count, and the age of new."""
+    now = time.time()
+    times = git("log", "--first-parent", "--format=%ct", f"{old}..{new}", check=False) if old else None
+    if times is None or not times.split():
+        return None, now - int(git("log", "-1", "--format=%ct", new))
+    times = times.split()
+    return len(times), now - int(times[-1])
+
+
+def commits(n):
+    if n is None:
+        return "an unknown number of commits (this checkout does not hold both)"
+    return f"{n} commit{'s' if n != 1 else ''}"
+
+
+class Report:
+    def __init__(self):
+        self.code = 0
+
+    def ok(self, what, text):
+        print(f"ok       {what}: {text}")
+
+    def stale(self, what, text):
+        print(f"STALE    {what}: {text}")
+        self.code = max(self.code, 1)
+
+    def missing(self, what, text):
+        print(f"MISSING  {what}: {text}")
+        self.code = max(self.code, 1)
+
+    def failed(self, what, text):
+        print(f"FAIL     {what}: {text}")
+        self.code = max(self.code, 1)
+
+
+def site_build(rep, opts, head):
+    """The branch's head is built from main's head. It returns the
+    commit the branch was built from, None when it does not say."""
+    blob = git("show", f"{opts.branch}:htdocs/revision.txt", check=False)
+    built = blob.decode(errors="replace").strip() if blob else ""
+    if not is_commit(built):
+        rep.missing("site build", f"{opts.branch} has no htdocs/revision.txt: it was built before build.py wrote one, "
+                    "and the next build of main adds it")
+        return None
+    if built == head:
+        rep.ok("site build", f"{opts.branch} is built from main's head, {short(head)}")
+        return built
+    n, age = behind(built, head)
+    text = (f"{opts.branch} is built from {short(built)} and main is at {short(head)}: {commits(n)} behind, "
+            f"for {minutes(age)}")
+    if age <= opts.grace * 60:
+        rep.ok("site build", f"{text}, within the {opts.grace} min a build may take")
+    else:
+        rep.stale("site build", f"{text}; .github/workflows/site.yml has not built main, or could not push")
+    return built
+
+
+def sample(opts):
+    """The files compared: every file of the branch's htdocs/ itself,
+    and one in so many of those below it. Each is a path under htdocs/
+    with its blob's name."""
+    out = git("ls-tree", "-r", "-z", f"{opts.branch}:htdocs").decode()
+    top, deep = [], []
+    for entry in out.split("\0"):
+        if not entry:
+            continue
+        meta, path = entry.split("\t", 1)
+        mode, kind, blob = meta.split()
+        # nginx serves no dotfile, and a link is not its target's bytes.
+        if kind != "blob" or mode == "120000" or any(p.startswith(".") for p in path.split("/")):
+            continue
+        (deep if "/" in path else top).append((path, blob))
+    if opts.sample <= 0:
+        return top
+    step = max(1, len(deep) // opts.sample)
+    return top + deep[::step][:opts.sample]
+
+
+def blob_name(data, like):
+    h = hashlib.new("sha1" if len(like) == 40 else "sha256")
+    h.update(b"blob %d\0" % len(data))
+    h.update(data)
+    return h.hexdigest()
+
+
+def differing(opts, files):
+    bad = []
+    for path, blob in files:
+        code, body = fetch(f"{opts.site}/{path}")
+        if code != 200:
+            bad.append(f"{path} (status {code})")
+        elif blob_name(body, blob) != blob:
+            bad.append(path)
+    return bad
+
+
+def server_pull(rep, opts, built, head):
+    """What the site serves is the branch's head."""
+    code, body = fetch(f"{opts.site}/revision.txt")
+    served = body.decode(errors="replace").strip() if code == 200 else ""
+    if not is_commit(served):
+        served = ""
+    age = time.time() - int(git("log", "-1", "--format=%ct", opts.branch))
+    pushed = f"the branch's head was pushed {minutes(age)} ago"
+    if built and served and served != built:
+        n, _ = behind(served, built)
+        text = (f"{opts.site} serves the site built from {short(served)} and {opts.branch} is built from "
+                f"{short(built)}: {commits(n)} of main behind; {pushed}")
+        if age <= opts.pull_grace * 60:
+            rep.ok("server pull", f"{text}, within the {opts.pull_grace} min a pull may take")
+        else:
+            rep.stale("server pull", f"{text}; on the server, `systemctl status deox-site` says why")
+        return
+    files = sample(opts)
+    bad = differing(opts, files)
+    if bad and age <= opts.pull_grace * 60:
+        # The pull may be under way: once more, after it.
+        time.sleep(20)
+        bad = differing(opts, files)
+    if bad:
+        shown = ", ".join(bad[:5]) + (f" and {len(bad) - 5} more" if len(bad) > 5 else "")
+        rep.stale("server pull", f"{len(bad)} of the {len(files)} files compared differ from {opts.branch}'s "
+                  f"head ({shown}); {pushed}; on the server, `systemctl status deox-site` says why")
+        return
+    if not served and built:
+        rep.missing("server pull", f"{opts.site}/revision.txt is not served (status {code}), though the "
+                    f"{len(files)} files compared are those of {opts.branch}'s head")
+        return
+    if not served:
+        rep.ok("server pull", f"the {len(files)} files compared are those of {opts.branch}'s head; "
+               "neither says which commit of main it was built from")
+        return
+    rep.ok("server pull", f"{opts.site} serves the site built from {short(served)}, and the {len(files)} files "
+           f"compared are those of {opts.branch}'s head")
+
+
+def playground_rebuild(rep, opts, head):
+    """The compiler the playground runs is built from main's head."""
+    code, body = fetch(f"{opts.site}/api/revision")
+    if code == 404:
+        rep.missing("playground rebuild", "revision endpoint missing: /api/revision answers 404, so the service was "
+                    "built before it had one, or was not installed by deploy/update-playground.sh; it rebuilds "
+                    "itself from main, and `/opt/deox/bin/update-playground -f` on the server does it now")
+        return
+    try:
+        state = json.loads(body) if code == 200 else None
+    except ValueError:
+        state = None
+    if not isinstance(state, dict):
+        raise CannotTell(f"{opts.site}/api/revision: status {code}, {body[:200]!r}")
+    rev, failed = str(state.get("revision", "")), str(state.get("failed", ""))
+    if rev == head:
+        rep.ok("playground rebuild", f"the playground's compiler is built from main's head, {short(head)}")
+        return
+    n, age = behind(rev, head)
+    text = f"the playground's compiler is built from {short(rev)} and main is at {short(head)}: {commits(n)} behind"
+    if failed:
+        m, _ = behind(failed, head)
+        where = "main's head" if failed == head else f"{short(failed)}, {commits(m)} before main's head"
+        rep.stale("playground rebuild", f"{text}; the build of {where} did not compile a hello world and the "
+                  "binaries before it were put back; `journalctl -u deox-play-update` on the server says more")
+    elif age <= opts.grace * 60:
+        rep.ok("playground rebuild", f"{text}, for {minutes(age)}, within the {opts.grace} min a rebuild may take")
+    else:
+        rep.stale("playground rebuild", f"{text}, for {minutes(age)}; on the server, `systemctl status "
+                  "deox-play-update` and `/opt/deox/bin/update-playground disk` say why")
+
+
+def playground_probe(rep, opts, head):
+    """One program of main, compiled by the service, prints here what
+    presets.json says."""
+    first = json.loads(git("show", f"{head}:htdocs/presets.json"))["first"][0]
+    source = git("show", f"{head}:{first['file']}")
+    what = f"{first['file']} of main"
+    for attempt in range(3):
+        code, body = fetch(f"{opts.site}/api/compile", data=source, timeout=90)
+        # 429 is nginx's limit of compiles for one address, or a
+        # service with every slot taken: both pass.
+        if code != 429:
+            break
+        time.sleep(10)
+    if code == 429:
+        raise CannotTell(f"{opts.site}/api/compile: refused three times as too many requests (429)")
+    if code != 200 or body[:4] != b"\0asm":
+        said = body[:300].decode(errors="replace").strip()
+        rep.failed("playground probe", f"the service did not compile {what}: status {code}, {said!r}")
+        return
+    if opts.no_run:
+        rep.ok("playground probe", f"the service compiles {what} (not run: --no-run)")
+        return
+    node = shutil.which("node")
+    if not node:
+        raise CannotTell("no node on PATH to run the module the service compiled (--no-run skips the run)")
+    with tempfile.TemporaryDirectory() as tmp:
+        with open(os.path.join(tmp, "app.wasm"), "wb") as fh:
+            fh.write(body)
+        with open(os.path.join(tmp, "deox_host.js"), "wb") as fh:
+            fh.write(git("show", f"{head}:internal/cgen/runtime/deox_host.js"))
+        with open(os.path.join(tmp, "run.mjs"), "w", encoding="utf-8") as fh:
+            fh.write(RUNNER)
+        try:
+            r = subprocess.run([node, "run.mjs"], cwd=tmp, capture_output=True, text=True, timeout=60)
+        except subprocess.TimeoutExpired:
+            rep.failed("playground probe", f"{what}, compiled by the service, did not end in 60 s under node")
+            return
+    if r.returncode != 0 or r.stdout != first["prints"]:
+        rep.failed("playground probe", f"{what}, compiled by the service, exits with {r.returncode} and prints "
+                   f"{r.stdout[:200]!r}, not {first['prints'][:200]!r}; {r.stderr[:300].strip()}")
+        return
+    rep.ok("playground probe", f"{what}, compiled by the service, prints {first['prints']!r}")
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Check that the live site is main's.")
+    ap.add_argument("--site", default="https://deox.cc")
+    ap.add_argument("--main", default="origin/main")
+    ap.add_argument("--branch", default="origin/site")
+    ap.add_argument("--grace", type=int, default=20)
+    ap.add_argument("--pull-grace", type=int, default=5)
+    ap.add_argument("--sample", type=int, default=40)
+    ap.add_argument("--no-run", action="store_true")
+    opts = ap.parse_args()
+    opts.site = opts.site.rstrip("/")
+
+    rep = Report()
+    cannot = []
+    try:
+        head = git("rev-parse", "--verify", f"{opts.main}^{{commit}}").decode().strip()
+        git("rev-parse", "--verify", f"{opts.branch}^{{commit}}")
+    except CannotTell as e:
+        print(f"CANNOT   tell: {e}; fetch main and the branch site first")
+        return 2
+    built = None
+    for check in (lambda: site_build(rep, opts, head),
+                  lambda: server_pull(rep, opts, built, head),
+                  lambda: playground_rebuild(rep, opts, head),
+                  lambda: playground_probe(rep, opts, head)):
+        try:
+            r = check()
+            if r is not None:
+                built = r
+        except CannotTell as e:
+            cannot.append(str(e))
+            print(f"CANNOT   tell: {e}")
+    if rep.code == 0 and cannot:
+        return 2
+    return rep.code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

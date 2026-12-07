@@ -352,7 +352,7 @@ fn params_from_text(p: *Plugin, id: u32, text: *ffi.c_char, out: *mut f64) -> bo
             return false
         }
         match strings.parse_float(strings.trim_space(ffi.from_cstring(text))) {
-            Some(v) => *out = v
+            Some(v) => *out = v as f64
             None    => return false
         }
     }

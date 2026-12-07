@@ -193,7 +193,7 @@ fn main() {
             }
             i += 1
         } else {
-            plain.push(args[i].copy())
+            plain.push(args[i])
         }
         i += 1
     }

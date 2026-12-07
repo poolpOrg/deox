@@ -151,6 +151,13 @@ pub interface Backend {
     fn sqrt(a: Array) -> Array!
     /// x as an element, rounded to it.
     fn elem(x: float) -> Elem
+    /// One step of Adam on a parameter p with its moments m and v and
+    /// its gradient d, in one operation, if the backend has one, and
+    /// whether it had: m = m * b1 + d * c1, v = v * b2 + (d * d) * c2,
+    /// then p = p - m / (sqrt(v) * root + eps) * rate, each element
+    /// with the operations and in the order the rule over the others
+    /// has. A backend with none returns false and changes nothing.
+    fn adam_step(p: mut Array, m: mut Array, v: mut Array, d: Array, b1: Elem, c1: Elem, b2: Elem, c2: Elem, root: Elem, eps: Elem, rate: Elem) -> bool!
 }
 
 /// The gradient of a custom operation's inputs, from the inputs, its
@@ -926,3 +933,9 @@ pub fn (h: Host[T]) sqrt(a: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(a.sqrt(
 
 /// x as an element, rounded to it.
 pub fn (h: Host[T]) elem(x: float) -> T => x as T
+
+/// The processor has no fused step of Adam: the rule over its other
+/// operations is the step.
+pub fn (h: Host[T]) adam_step(p: mut tensor.Tensor[T], m: mut tensor.Tensor[T], v: mut tensor.Tensor[T], d: tensor.Tensor[T], b1: T, c1: T, b2: T, c2: T, root: T, eps: T, rate: T) -> bool! {
+    return Ok(false)
+}

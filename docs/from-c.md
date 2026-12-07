@@ -16,7 +16,7 @@ suite compiles.
 | `long y = 7;` | `let mut y = 7` |
 | `uint64_t big = 1ULL << 40;` | `let big: u64 = 1 << 40` |
 | `unsigned char c = 'A';` | `let c: u8 = 'A'` |
-| `(double)x / 2.0` | `x as f64 / 2.0` |
+| `(double)x / 2.0` | `x as float / 2.0` |
 | `(uint8_t)(big + 300)` | `u8.truncate(big + 300)` |
 | `#define MAX_USERS 64` | `let max_users: int = 64` |
 | `typedef uint16_t port_t;` (an alias) | `type Port = u16` (a distinct type) |
@@ -31,7 +31,7 @@ suite compiles.
 | returning `-1` or an index | `fn find(xs: []int, want: int) -> Option[int]` |
 | `struct point { int32_t x, y; };` | `struct Point {` |
 | `struct point p = { .x = 1, .y = 2 };` | `let mut p = Point{ x: 1, y: 2 }` |
-| `struct point q = p;` | `let q = p.copy()` |
+| `struct point q = p;` | `let q = p` |
 | `enum op { HALT, ADD, JUMP };` | `enum Op {` |
 | `(uint8_t)JUMP` | `Op.Jump as u8` |
 | `(enum op)code`, unchecked | `Op.from_ordinal(code) or Halt` |
@@ -42,7 +42,7 @@ suite compiles.
 | `FILE *f = fopen(path, "w"); if (!f) return -1;` | `let f = os.create("/tmp/deox-from-c.txt")?` |
 | `goto cleanup;` | `onexit discard os.remove("/tmp/deox-from-c.txt")` |
 | `c = (uint8_t)(c + data[i]);` | `c = u8.wrapping_add(c, data[i])` |
-| `#include <math.h>` and `-lm` | `link "m"` and `extern "c" fn sqrt(x: f64) -> f64` |
+| `#include <math.h>` and `-lm` | `link "m"` and `extern "c" fn sqrt(x: float) -> float` |
 | `struct timeval` from a header | `@c struct Timeval {` |
 | `puts(msg);` | `discard puts(msg.ptr())` |
 | `NULL` | `nil`, only inside `unsafe {` |

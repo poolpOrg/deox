@@ -1,12 +1,12 @@
 # Units as distinct types
 
 Write one file, `temperature.dx`, a package with two distinct named
-types over `f64`, so that one cannot be passed where the other is
+types over `float`, so that one cannot be passed where the other is
 wanted:
 
 ```
-pub type Celsius = f64
-pub type Fahrenheit = f64
+pub type Celsius = float
+pub type Fahrenheit = float
 
 pub fn to_fahrenheit(c: Celsius) -> Fahrenheit
 pub fn to_celsius(f: Fahrenheit) -> Celsius

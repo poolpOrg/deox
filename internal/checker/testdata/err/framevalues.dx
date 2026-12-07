@@ -6,7 +6,7 @@ import "frame"
 
 struct Trade {
     pub qty: i64
-    pub price: f64
+    pub price: float
 }
 
 fn total(f: frame.Frame) -> Result[i64, frame.Error] {
@@ -29,7 +29,7 @@ fn kept(f: frame.Frame) -> Result[i64, frame.Error] {
     return Ok(qty[0])
 }
 
-fn replaced(f: frame.Frame) -> Result[f64, frame.Error] {
+fn replaced(f: frame.Frame) -> Result[float, frame.Error] {
     let mut c = f.column("price")?
     let xs = c.f64s()
     c = f.column("qty")?  // ERROR "while xs borrows"

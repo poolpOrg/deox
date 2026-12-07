@@ -13,24 +13,24 @@ which the test suite compiles.
 | --- | --- |
 | `let x = 5;` | `let x = 5` |
 | `let mut count = 0;` | `let mut count = 0` |
-| `let ratio: f64 = 0.5;` | `let ratio: f64 = 0.5` |
+| `let ratio: f64 = 0.5;` | `let ratio: float = 0.5` |
 | `fn length(s: &str) -> usize` | `fn length(s: string) -> int` |
 | `fn append(buf: &mut String, s: &str)` | `fn append(buf: mut string, s: string)` |
 | `append(&mut buf, &s)` | `append(&buf, s)` |
-| `fn consume(s: String) -> usize` | `fn consume(s: own string) -> int` |
+| `fn consume(s: String) -> usize` | `fn consume(s: string) -> int` |
 | `fn first<'a>(xs: &'a [String]) -> &'a str` | `fn first(xs: []string) -> borrow string` |
 | a builder or `Option<Duration>` for an argument most callers leave out | `fn dial(addr: string, timeout: int = 30)` |
 | a macro, or `&[&str]`, for any number of arguments | `fn join(parts: ..string) -> string`, `join(a, b)`, `join(..list)` |
-| `let t = s.clone();` | `let t = s.copy()` |
-| `impl Point { fn norm2(&self) -> f64 }` | `fn (p: Point) norm2() -> f64` |
-| `fn scale(&mut self, k: f64)` | `fn (p: mut Point) scale(k: f64)` |
-| `fn into_tuple(self) -> (f64, f64)` | `fn (p: own Point) into_tuple() -> (f64, f64)` |
-| `enum Shape { Circle { r: f64 }, ... }` | `Circle(r: f64)` |
+| `let t = s.clone();` | `let t = s` |
+| `impl Point { fn norm2(&self) -> f64 }` | `fn (p: Point) norm2() -> float` |
+| `fn scale(&mut self, k: f64)` | `fn (p: mut Point) scale(k: float)` |
+| `fn into_tuple(self) -> (f64, f64)` | `fn (p: own Point) into_tuple() -> (float, float)` |
+| `enum Shape { Circle { r: f64 }, ... }` | `Circle(r: float)` |
 | `Shape::Circle { r: 1.0 }` | `Shape.Circle(r: 1.0)` |
 | `Shape::Circle { r } => ...` | `Circle(r)  => 3.14159 * r * r` |
-| `trait Area { fn area(&self) -> f64; }` | `interface Area {` with `fn area() -> f64` inside |
-| `impl Area for Shape` | nothing: having `fn (s: Shape) area() -> f64` is enough |
-| `fn total<T: Area>(xs: &[T]) -> f64` | `fn total[T: Area](xs: []T) -> f64` |
+| `trait Area { fn area(&self) -> f64; }` | `interface Area {` with `fn area() -> float` inside |
+| `impl Area for Shape` | nothing: having `fn (s: Shape) area() -> float` is enough |
+| `fn total<T: Area>(xs: &[T]) -> f64` | `fn total[T: Area](xs: []T) -> float` |
 | `T: PartialOrd + Clone` | `fn largest[T: ordered + copyable](xs: []T) -> Option[T]` |
 | `Result<i32, ParseError>` | `Result[int, ParseError]` |
 | `let x = digits(a)?;` | `let x = digits(a)?` |
@@ -62,12 +62,14 @@ translation: the struct owns its string, which is cheap because a
 `string` is an immutable counted buffer and a substring shares it, or
 it holds a `ref`.
 
-**Borrowing is the default and it is unmarked.** `f(x)` borrows `x`;
-it moves only when the parameter says `own`. `&x` at a call site means
+**Borrowing is the default and it is unmarked.** `f(x)` borrows `x`.
+A value, such as a string or a list, is copied where it is kept, for a
+count; a resource, a type with a destructor, moves when the parameter
+says `own`. `&x` at a call site means
 what `&mut x` means in Rust. There is no `Copy` or `Clone` to derive:
 the compiler works out from a type's fields whether it is `copyable`,
 `equatable`, `ordered`, `hashable` and `shareable` (that last one is
-`Send`), and `.copy()` is the one explicit copy. There are no traits to
+`Send`), and nobody writes a copy: `let t = s` is one. There are no traits to
 implement for someone else's type and no `impl` blocks: an interface is
 satisfied by having its methods.
 

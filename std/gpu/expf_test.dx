@@ -112,10 +112,10 @@ fn fast_near(dev: Device) -> ()! {
     let ys = gy.read()?
     let zs = gz.read()?
     for k in 0..xs.len() {
-        let e = math.exp(xs[k] as f64)
-        let l = math.log((xs[k] * xs[k] + 0.5) as f64)
-        assert(math.abs(ys[k] as f64 - e) <= 0.00001 * e, f"fast_exp({xs[k]}) = {ys[k]}, near {e}")
-        assert(math.abs(zs[k] as f64 - l) <= 0.00001 * (1.0 + math.abs(l)), f"fast_log({xs[k] * xs[k] + 0.5}) = {zs[k]}, near {l}")
+        let e = math.exp(xs[k] as float)
+        let l = math.log((xs[k] * xs[k] + 0.5) as float)
+        assert(math.abs(ys[k] as float - e) <= 0.00001 * e, f"fast_exp({xs[k]}) = {ys[k]}, near {e}")
+        assert(math.abs(zs[k] as float - l) <= 0.00001 * (1.0 + math.abs(l)), f"fast_log({xs[k] * xs[k] + 0.5}) = {zs[k]}, near {l}")
     }
     return Ok
 }
