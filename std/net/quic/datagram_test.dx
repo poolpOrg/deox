@@ -3,6 +3,7 @@
 // those that do not; what is lost is not sent again; and the queues;
 // then two ends over the loopback, and under the simulator with loss.
 
+@build(os != "none" && os != "wasi")
 import "crypto/pkey"
 import "crypto/x509"
 import "runtime/sim"
