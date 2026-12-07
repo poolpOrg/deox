@@ -171,6 +171,8 @@ struct Info {
     remote: string
     established: bool
     retried: bool
+    // Whether the handshake resumed by a ticket.
+    resumed: bool
     closure: ConnError?
 }
 
@@ -876,6 +878,7 @@ fn conn_task(setup: Setup, o: Outlet, inbox: chan Dgram, reqs: chan Req, gone: c
             let alpn = m.hs.alpn()
             let remote = m.peer
             let retried = m.retried
+            let resumed = m.hs.resumed
             // A handshake that failed says why at once, to dial.
             let why = match m.closure() {
                 Some(c) => Some(conn_error(c))
@@ -886,6 +889,7 @@ fn conn_task(setup: Setup, o: Outlet, inbox: chan Dgram, reqs: chan Req, gone: c
                 i.remote = remote
                 i.established = true
                 i.retried = retried
+                i.resumed = resumed
                 if why != None { i.closure = why }
             })
             close(ready)
@@ -932,6 +936,8 @@ fn conn_task(setup: Setup, o: Outlet, inbox: chan Dgram, reqs: chan Req, gone: c
             ConnError.Cancelled
         }
     }
+    // The secret a client kept for later tickets.
+    m.hs.forget()
     fail_all(&w, why)
     info.lock(fn(i) { i.closure = Some(why) })
     if let Some(r) = reg {
@@ -1127,7 +1133,7 @@ fn new_conn() -> (Conn, chan Req, chan (), chan (), sync.Mutex[Info]) {
     let reqs = chan Req(64)
     let gone = chan ()(1)
     let ready = chan ()(1)
-    let info = sync.mutex(Info{ alpn: "", remote: "", established: false, retried: false, closure: None })
+    let info = sync.mutex(Info{ alpn: "", remote: "", established: false, retried: false, resumed: false, closure: None })
     let c = Conn{ reqs: reqs, gone: gone, ready: ready, info: info.copy(), stop: never(), tasks: task.group() }
     return (c, reqs, gone, ready, info)
 }
@@ -1318,6 +1324,11 @@ fn listen_task(sock: net.Udp, cfg: ServerConfig, lim: Limits, retry_after: int, 
     let stopped = quit
     kids.start(fn() { socket_task(&udp, deliver, outlet, stopped, chan net.Udp(1)) })
     let minter = Minter{ key: rand.bytes(32) }
+    // The keys its connections' tickets are sealed with: the config's,
+    // or one of the listener's own, which its tickets end with.
+    let mut ticket_keys = [string][]
+    for k in cfg.ticket_keys { ticket_keys.push(k) }
+    if ticket_keys.len() == 0 { ticket_keys.push(rand.bytes(32)) }
     loop {
         let dg = match recv_or_quit(inbox, quit) {
             Some(d) => d
@@ -1375,7 +1386,7 @@ fn listen_task(sock: net.Udp, cfg: ServerConfig, lim: Limits, retry_after: int, 
         // config's, the datagrams' size alone is read.
         let mut ps = params()
         ps.max_datagram_frame_size = cfg.params.max_datagram_frame_size
-        let sc = ServerConfig{ chain: chain, key: cfg.key.clone(), alpn: cfg.alpn, params: ps }
+        let sc = ServerConfig{ chain: chain, key: cfg.key.clone(), alpn: cfg.alpn, params: ps, ticket_keys: ticket_keys }
         let (conn, reqs, gone, ready, info) = new_conn()
         let cinbox = chan Dgram(256)
         reg.table.lock(fn(t) { t.conns.insert(h.dcid, cinbox) })
