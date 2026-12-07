@@ -1,0 +1,25 @@
+import "dom"
+
+// In web_page_wasi.js, beside this file.
+extern "js" fn page_title() -> string
+
+fn main() {
+    let title = dom.create("h1")
+    unsafe { title.set_text(page_title()) }
+    let count = dom.create("p")
+    count.set_attr("id", "count")
+    count.set_text("0")
+    let more = dom.create("button")
+    more.set_text("more")
+    let body = dom.body()
+    body.append(title)
+    body.append(count)
+    body.append(more)
+
+    let shown = dom.by_id("count") or panic("no #count")
+    let mut n = 0
+    for _ in more.events("click", 16) {
+        n += 1
+        shown.set_text(f"{n}")
+    }
+}

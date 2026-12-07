@@ -837,7 +837,7 @@ pub fn words(text: string) -> Map[string, int] {
 
 ```text test=reference/code/wordfreq/count
 ok   counts_repeats (2ms)
-ok   empty_text (2ms)
+ok   empty_text (1ms)
 ok: 2 passed
 ```
 
@@ -1182,3 +1182,4 @@ adds. A compiler error about one of these features names its chapter.
   operated on together, for inner loops.
 - [Units of measure](chapters/units.md): numbers that carry a unit,
   `float[m/s]`, checked and then erased.
+- [Web pages](chapters/web.md): `deox web`, `std/dom`, `std/ui`.
