@@ -1,0 +1,298 @@
+// The patch list against ui.html (cmd/deox's TestUIOpsBrowser,
+// docs/components.md): a component steps through trees, and after each
+// frame the page's task holds the document to what ui.html writes for
+// the tree it shows, and the properties of its inputs, buttons and
+// options to what the tree's attributes say. The steps insert, remove,
+// move and replace, change and drop attributes and texts, draw and drop
+// an SVG subtree, put markup in a text and in an attribute's value,
+// which must stay text, and make a frame larger than the list's buffer,
+// which is applied in parts from the middle of a subtree. Then a second
+// component runs on the same mount, with other names in another order,
+// and is held to its own tree: what the first run numbered must not be
+// read for it.
+
+import "dom"
+import "js"
+import "strings"
+import "ui"
+
+extern "js" fn same_html(el: js.Value, html: string) -> string
+extern "js" fn props(el: js.Value) -> string
+extern "js" fn count(el: js.Value, sel: string) -> f64
+
+// The checks of page_wasi.js, which read the document and nothing of
+// the program's memory.
+fn differs(el: js.Value, html: string) -> string {
+    unsafe { return same_html(el, html) }
+}
+
+fn props_in(el: js.Value) -> string {
+    unsafe { return props(el) }
+}
+
+fn count_in(el: js.Value, sel: string) -> f64 {
+    unsafe { return count(el, sel) }
+}
+
+const LAST = 5
+
+enum Msg {
+    Next
+    Verdict(text: string)
+}
+
+struct Steps {
+    step: int
+    verdict: string
+}
+
+@noblock
+fn (s: mut Steps) update(m: Msg) -> ui.Cmd[Msg] {
+    match m {
+        Next          => s.step += 1
+        Verdict(text) => {
+            s.verdict = text
+            return ui.stop()
+        }
+    }
+    return ui.none()
+}
+
+fn row(key: string, text: string) -> ui.Node[Msg] {
+    return ui.keyed(key, ui.li([ui.id(f"li-{key}")], [ui.text(text)]))
+}
+
+fn option(id: string, label: string, on: bool) -> ui.Node[Msg] {
+    return ui.el("option", [ui.id(id), ui.flag("selected", on)], [ui.text(label)])
+}
+
+// The step's tree.
+fn scene(step: int) -> ui.Node[Msg] {
+    if step == 1 {
+        return ui.div([ui.id("scene")], [
+            ui.ul([ui.id("list")], [
+                row("e", "epsilon"),
+                row("d", "delta"),
+                row("a", "alpha"),
+                row("c", "gamma, changed"),
+            ]),
+            ui.p([ui.id("markup")], [
+                ui.text("<script>document.title = 'ran'</script> and </p> too"),
+            ]),
+            ui.span([ui.id("attr"), ui.class("now a class")], [ui.text("t")]),
+            ui.input([ui.id("f"), ui.value("y")]),
+            ui.input([ui.id("c"), ui.input_type("checkbox"), ui.checked(false)]),
+            ui.button([ui.id("b"), ui.disabled(false)], [ui.text("b")]),
+            ui.el("select", [], [option("o1", "one", true), option("o2", "two", false)]),
+            ui.svg([ui.attr("viewBox", "0 0 10 10")], [
+                ui.el("rect", [ui.id("r"), ui.attr("width", "3")], []),
+                ui.el("circle", [ui.attr("r", "1")], []),
+                ui.el("foreignObject", [ui.attr("width", "10")], [ui.p([], [ui.text("in")])]),
+            ]),
+            ui.em([], [ui.text("now an element")]),
+        ])
+    }
+    if step == 2 {
+        let mut items = [ui.Node[Msg]][]
+        for i in 0..3 {
+            let mut inner = [ui.Node[Msg]][]
+            for j in 0..i + 1 { inner.push(row(f"{i}.{j}", f"item {i}.{j}")) }
+            items.push(ui.keyed(i, ui.li([], [ui.text(f"group {i}"), ui.ul([], inner)])))
+        }
+        return ui.div([ui.id("scene")], [
+            ui.ul([ui.id("list")], []),
+            ui.div([ui.id("markup")], [ui.text("a div now, & still text")]),
+            ui.span([ui.id("attr")], [ui.text("t")]),
+            ui.input([ui.id("f")]),
+            ui.input([ui.id("c"), ui.input_type("checkbox"), ui.checked(true)]),
+            ui.button([ui.id("b"), ui.disabled(true)], [ui.text("b")]),
+            ui.el("select", [], [option("o1", "one", false), option("o2", "two", true)]),
+            ui.text("text again"),
+            ui.el("ol", [], items),
+        ])
+    }
+    if step == 3 {
+        // Thirty keyed rows in an order a generator gives, some gone and
+        // some new, beside step 2's groups reordered.
+        let mut seed = 7
+        let mut keys = [int][]
+        for i in 0..40 { keys.push(i) }
+        for i in 0..keys.len() {
+            seed = (seed * 1103515245 + 12345) % 2147483648
+            let j = i + (seed >> 8) % (keys.len() - i)
+            keys.swap(i, j)
+        }
+        let mut rows = [ui.Node[Msg]][]
+        for k in keys[..30] { rows.push(row(f"k{k}", f"row {k}")) }
+        let mut items = [ui.Node[Msg]][]
+        for i in [2, 0, 1] {
+            let mut inner = [ui.Node[Msg]][]
+            for j in 0..i + 1 { inner.push(row(f"{i}.{j}", f"item {i}.{j}, moved")) }
+            items.push(ui.keyed(i, ui.li([], [ui.text(f"group {i}"), ui.ul([], inner)])))
+        }
+        return ui.div([ui.id("scene")], [
+            ui.ul([ui.id("list")], rows),
+            ui.el("ol", [], items),
+        ])
+    }
+    if step == 4 {
+        // More than the list's buffer of a megabyte: it is applied in
+        // parts, from the middle of this subtree.
+        let mut rows = [ui.Node[Msg]][]
+        for i in 0..12000 {
+            rows.push(ui.li([ui.class("row")], [
+                ui.text(f"row {i}: {strings.repeat("long text, ", 8)}"),
+            ]))
+        }
+        return ui.div([ui.id("scene")], [ui.ul([ui.id("big")], rows)])
+    }
+    // Steps 0 and LAST: the first tree, and back to it at the end.
+    return ui.div([ui.id("scene")], [
+        ui.ul([ui.id("list")], [
+            row("a", "alpha"),
+            row("b", "beta"),
+            row("c", "gamma"),
+            row("d", "delta"),
+        ]),
+        ui.p([ui.id("markup")], [
+            ui.text("<img src=x onerror=\"document.title = 'ran'\"> & <b>bold</b>"),
+        ]),
+        ui.span([ui.id("attr"), ui.title("<b class=\"x\">'&'</b>")], [ui.text("t")]),
+        ui.input([ui.id("f"), ui.value("x")]),
+        ui.input([ui.id("c"), ui.input_type("checkbox"), ui.checked(true)]),
+        ui.button([ui.id("b"), ui.disabled(true)], [ui.text("b")]),
+        ui.el("select", [], [option("o1", "one", false), option("o2", "two", true)]),
+        ui.svg([ui.attr("viewBox", "0 0 10 10")], [
+            ui.el("rect", [ui.id("r"), ui.attr("width", "2")], []),
+            ui.el("foreignObject", [ui.attr("width", "10")], [ui.p([], [ui.text("in")])]),
+        ]),
+        ui.text("loose text"),
+    ])
+}
+
+fn (s: Steps) view() -> ui.Node[Msg] {
+    return ui.el("main", [ui.id("app")], [
+        ui.div([ui.id("tree")], [scene(s.step)]),
+        ui.button([ui.id("next"), ui.on_click(Next)], [ui.text("next")]),
+        ui.input([ui.id("verdict"), ui.on_input(fn(t) => Verdict(text: t))]),
+        ui.p([ui.id("report")], [ui.text(s.verdict)]),
+    ])
+}
+
+fn element(id: string) -> dom.Element => dom.by_id(id) or panic(f"the page has no #{id}")
+
+fn settle() {
+    discard dom.frame().wait()
+    discard dom.frame().wait()
+}
+
+fn click(id: string) {
+    let none = [js.Value][]
+    let _ = element(id).value().call("click", none[..])
+    settle()
+}
+
+fn type_in(id: string, text: string) {
+    element(id).set_property("value", js.Value.from_string(text))
+    let init = js.global().get("Object").new([js.Value][][..]) or panic("no Object")
+    init.set("bubbles", js.Value.from_bool(true))
+    let mut args = [js.Value][]
+    args.push(js.Value.from_string("input"))
+    args.push(init)
+    let ev = js.global().get("Event").new(args[..]) or panic("no Event")
+    let mut one = [js.Value][]
+    one.push(ev)
+    let _ = element(id).value().call("dispatchEvent", one[..])
+    settle()
+}
+
+// What the step's tree says of the properties props reads.
+fn props_of(step: int) -> string {
+    if step == 1 { return "f value=y checked=false disabled=false selected=false; c value=on checked=false disabled=false selected=false; b value= checked=false disabled=false selected=false; o1 value= checked=false disabled=false selected=true; o2 value= checked=false disabled=false selected=false; next value= checked=false disabled=false selected=false; verdict value= checked=false disabled=false selected=false" }
+    if step == 2 { return "f value= checked=false disabled=false selected=false; c value=on checked=true disabled=false selected=false; b value= checked=false disabled=true selected=false; o1 value= checked=false disabled=false selected=false; o2 value= checked=false disabled=false selected=true; next value= checked=false disabled=false selected=false; verdict value= checked=false disabled=false selected=false" }
+    if step == 3 || step == 4 { return "next value= checked=false disabled=false selected=false; verdict value= checked=false disabled=false selected=false" }
+    return "f value=x checked=false disabled=false selected=false; c value=on checked=true disabled=false selected=false; b value= checked=false disabled=true selected=false; o1 value= checked=false disabled=false selected=false; o2 value= checked=false disabled=false selected=true; next value= checked=false disabled=false selected=false; verdict value= checked=false disabled=false selected=false"
+}
+
+// Holds the document to the step's tree; what is wrong goes to wrong.
+fn check(step: int, wrong: mut List[string]) {
+    let tree = element("tree").value()
+    let d = differs(tree.copy(), ui.html(scene(step)))
+    if d != "" { wrong.push(f"step {step}: {d}") }
+    let got = props_in(element("app").value())
+    if got != props_of(step) { wrong.push(f"step {step}: the properties read {got}, not {props_of(step)}") }
+    let made = count_in(tree.copy(), "img, script, b")
+    if made != 0.0 { wrong.push(f"step {step}: markup in a text or a value made {made} elements") }
+    if js.global().get("document").get("title").as_string() == Some("ran") { wrong.push(f"step {step}: markup ran") }
+}
+
+// Steps through every tree, and returns what was not as it should be,
+// or "ok".
+fn use_the_page() -> string {
+    let mut wrong = [string][]
+    settle()
+    for step in 0..LAST + 1 {
+        check(step, &wrong)
+        if step < LAST { click("next") }
+    }
+    if wrong.len() == 0 { return "ok" }
+    return strings.join(wrong, "; ")
+}
+
+// The second component: other names, met in another order, on the same
+// mount after the first stopped.
+struct Second {
+    first: string
+    verdict: string
+}
+
+@noblock
+fn (s: mut Second) update(m: Msg) -> ui.Cmd[Msg] {
+    match m {
+        Next          => { }
+        Verdict(text) => {
+            s.verdict = text
+            return ui.stop()
+        }
+    }
+    return ui.none()
+}
+
+fn second_tree() -> ui.Node[Msg] {
+    return ui.section([ui.id("second"), ui.attr("data-b", "2"), ui.attr("data-a", "1")], [
+        ui.h2([ui.attr("lang", "en")], [ui.text("a second run")]),
+        ui.table([], [
+            ui.tbody([], [ui.tr([], [ui.td([ui.attr("colspan", "2")], [ui.text("cell")])])]),
+        ]),
+    ])
+}
+
+fn (s: Second) view() -> ui.Node[Msg] {
+    return ui.el("main", [ui.id("app")], [
+        ui.div([ui.id("tree2")], [second_tree()]),
+        ui.input([ui.id("verdict"), ui.on_input(fn(t) => Verdict(text: t))]),
+        ui.p([ui.id("report")], [ui.text(s.verdict)]),
+    ])
+}
+
+fn main() {
+    let mount = dom.create("div")
+    dom.body().append(mount)
+    discard js.promise(fn() -> Result[(), Error] {
+        type_in("verdict", use_the_page())
+        return Ok(())
+    })
+    let first = ui.run(mount, Steps{ step: 0, verdict: "" })
+    discard js.promise(fn() -> Result[(), Error] {
+        settle()
+        let d = differs(element("tree2").value(), ui.html(second_tree()))
+        let mut verdict = first.verdict
+        if d != "" {
+            verdict = if verdict == "ok" => f"the second run: {d}" else => f"{verdict}; the second run: {d}"
+        }
+        type_in("verdict", verdict)
+        return Ok(())
+    })
+    let second = ui.run(mount, Second{ first: first.verdict, verdict: "" })
+    println(f"two runs: {second.verdict}")
+}

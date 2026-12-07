@@ -1,0 +1,222 @@
+// A frame's changes to the document as one list of operations, applied
+// by ui_wasi.js in one call (docs/components.md, the patch list): the
+// list's encoding is written there. Each element, attribute and text
+// was a call into JavaScript of its own before, and the calls, not the
+// DOM, were most of the time a page took to make rows.
+
+import "js"
+
+// Applies ops to the document under mount (ui_wasi.js). It never calls
+// back into the program, but what it does to the document may run a
+// listener of the program's; ops is read from a copy.
+@noblock extern "js" fn apply_ops(mount: js.Value, ops: []u8)
+
+const OP_START = 1
+const OP_FRAME = 2
+const OP_NAME = 5
+const OP_OPEN = 10
+const OP_ATTR = 11
+const OP_TEXT = 12
+const OP_CLOSE = 13
+const OP_REPLACE = 20
+const OP_INSERT = 21
+const OP_REMOVE = 22
+const OP_MOVE = 23
+const OP_CLEAR = 24
+const OP_SET_TEXT = 25
+const OP_SET_ATTR = 26
+const OP_REMOVE_ATTR = 27
+const OP_MOUNT = 30
+
+// How many names (tags, attributes' names) a run gives numbers to;
+// past them a name is written out each time, so that a page that makes
+// up names costs bytes, never a table that grows.
+const MAX_NAMES = 1024
+
+// Past this many bytes the list is applied and begun again, wherever
+// it stands, a subtree's middle included: the applier keeps its place.
+const FLUSH_AT = 1 << 20
+
+// The list being written for a mount, and the names it has numbered.
+struct Ops {
+    target: js.Value
+    buf: string
+    names: Map[string, int]
+}
+
+fn ops_for(mount: js.Value) -> Ops => Ops{ target: mount, buf: "", names: [string, int]{} }
+
+@noblock
+fn (o: mut Ops) op(code: int) => o.buf.push_byte(code as u8)
+
+@noblock
+fn (o: mut Ops) num(n: int) {
+    let mut v = n
+    while v >= 128 {
+        o.buf.push_byte((v % 128 + 128) as u8)
+        v = v / 128
+    }
+    o.buf.push_byte(v as u8)
+}
+
+@noblock
+fn (o: mut Ops) str(s: string) {
+    o.num(s.len())
+    o.buf.push(s)
+}
+
+// The reference to name, numbered here the first time when there is
+// room: 1 plus its number, or 0 when it is written out where it is
+// used (name_at). Called before the operation that uses it is begun,
+// since numbering writes an operation of its own.
+@noblock
+fn (o: mut Ops) name(s: string) -> int {
+    if let Some(i) = o.names.get(s) { return i + 1 }
+    if o.names.len() >= MAX_NAMES { return 0 }
+    let id = o.names.len()
+    o.names.insert(s, id)
+    o.op(OP_NAME)
+    o.num(id)
+    o.str(s)
+    return id + 1
+}
+
+@noblock
+fn (o: mut Ops) name_at(r: int, s: string) {
+    o.num(r)
+    if r == 0 { o.str(s) }
+}
+
+@noblock
+fn (o: mut Ops) path(p: List[int]) {
+    o.num(p.len())
+    for k in p { o.num(k) }
+}
+
+// Applies what is written and begins the list again.
+fn (o: mut Ops) flush() {
+    if o.buf.len() == 0 { return }
+    // ui_wasi.js reads ops and touches nothing else of the program's
+    // memory.
+    unsafe { apply_ops(o.target, o.buf.as_bytes()) }
+    o.buf = ""
+}
+
+fn (o: mut Ops) full() {
+    if o.buf.len() >= FLUSH_AT { o.flush() }
+}
+
+// n as a subtree, standing where its parent's children are SVG's (svg)
+// or HTML's: an element in the namespace its place gives it, as a
+// browser reading the tree's HTML would (in_svg, holds_svg), with its
+// attributes as html writes them (written).
+fn (o: mut Ops) node[M](n: Node[M], svg: bool) {
+    if n.tag == "" {
+        o.op(OP_TEXT)
+        o.str(n.text)
+        o.full()
+        return
+    }
+    let own_svg = in_svg(n.tag, svg)
+    let t = o.name(n.tag)
+    o.op(OP_OPEN)
+    o.buf.push_byte(if own_svg => 1 else => 0)
+    o.name_at(t, n.tag)
+    for w in written(n.attrs) {
+        let a = o.name(w.name)
+        o.op(OP_ATTR)
+        o.name_at(a, w.name)
+        o.str(w.value)
+        o.buf.push_byte(if w.bare => 1 else => 0)
+    }
+    let below = holds_svg(n.tag, own_svg)
+    for i in 0..n.children.len() { o.node(n.children[i], below) }
+    o.op(OP_CLOSE)
+    o.full()
+}
+
+// The subtree of the node of n at path, then its child last, or itself
+// when last is negative; svg is whether n stands among SVG's elements.
+fn (o: mut Ops) node_at[M](n: Node[M], path: List[int], depth: int, last: int, svg: bool) {
+    if depth == path.len() {
+        if last < 0 {
+            o.node(n, svg)
+        } else {
+            o.node(n.children[last], holds_svg(n.tag, in_svg(n.tag, svg)))
+        }
+        return
+    }
+    o.node_at(n.children[path[depth]], path, depth + 1, last, holds_svg(n.tag, in_svg(n.tag, svg)))
+}
+
+// The tree shown in mount, in place of what it held: the first frame of
+// a run, which also clears what a run before it left with the applier.
+fn (o: mut Ops) show[M](tree: Node[M]) {
+    o.op(OP_START)
+    o.node(tree, false)
+    o.op(OP_MOUNT)
+    o.flush()
+}
+
+// The patches that lead to new, in diff's order, applied in one call
+// or a few: each path is the node's place in the document as the
+// patches before it have left it.
+fn (o: mut Ops) frame[M](patches: List[Patch], new: Node[M]) {
+    o.op(OP_FRAME)
+    for p in patches {
+        match p {
+            Replace(path)                    => {
+                o.node_at(new, path, 0, -1, false)
+                o.op(OP_REPLACE)
+                o.path(path)
+            }
+            SetText(path, text)              => {
+                o.op(OP_SET_TEXT)
+                o.path(path)
+                o.str(text)
+            }
+            SetAttr(path, name, value, bare) => {
+                let r = o.name(name)
+                o.op(OP_SET_ATTR)
+                o.path(path)
+                o.name_at(r, name)
+                o.str(value)
+                o.buf.push_byte(if bare => 1 else => 0)
+            }
+            RemoveAttr(path, name)           => {
+                let r = o.name(name)
+                o.op(OP_REMOVE_ATTR)
+                o.path(path)
+                o.name_at(r, name)
+            }
+            // One listener on mount hears every element's events of a
+            // name (listen), so an element that starts or stops
+            // handling one changes nothing of the document.
+            AddHandler(_, _)                 => { }
+            RemoveHandler(_, _)              => { }
+            Clear(path)                      => {
+                o.op(OP_CLEAR)
+                o.path(path)
+            }
+            Remove(path, at)                 => {
+                o.op(OP_REMOVE)
+                o.path(path)
+                o.num(at)
+            }
+            Move(path, from, to)             => {
+                o.op(OP_MOVE)
+                o.path(path)
+                o.num(from)
+                o.num(to)
+            }
+            Insert(path, at, node)           => {
+                o.node_at(new, path, 0, node, false)
+                o.op(OP_INSERT)
+                o.path(path)
+                o.num(at)
+            }
+        }
+        o.full()
+    }
+    o.flush()
+}

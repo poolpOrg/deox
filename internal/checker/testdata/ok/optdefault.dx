@@ -1,0 +1,68 @@
+// A default holding an Option is None at any depth (SPEC §11.2): a
+// struct's field, an array's element, a tuple's member, a struct in a
+// struct, an array long enough to be filled by a loop, and the
+// elements a partial array literal leaves out. An Option whose None is
+// NULL (a ref's) is zero bits, and stays a memset. A default's Some
+// never appears, so no drop runs on bytes nobody wrote: the drops this
+// prints are of the values the program made.
+struct Conn {
+    id: int
+}
+
+fn (c: own Conn) drop() => println(f"drop {c.id}")
+
+struct Node {
+    v: int
+}
+
+struct Slot {
+    n: int
+    name: string
+    one: Option[Conn]
+    count: Option[int]
+    label: Option[string]
+}
+
+struct Outer {
+    inner: Slot
+    many: [3]Option[int]
+    pair: (int, Option[Conn])
+    link: Option[ref Node]
+}
+
+let table = [4]Option[int]{}
+let first = Slot()
+
+fn nones(xs: []Option[Conn]) -> int {
+    let mut n = 0
+    for x in xs {
+        if x.is_none() { n += 1 }
+    }
+    return n
+}
+
+fn main() {
+    let a = Option[int]()
+    let b = Option[Conn]()
+    let s = Slot()
+    println(f"{a} {b.is_none()} {s.n} '{s.name}' {s.one.is_none()} {s.count} {s.label}")
+    let o = Outer()
+    println(f"{o.inner.one.is_none()} {o.many[0]} {o.many[2]} {o.pair.0} {o.pair.1.is_none()} {o.link.is_none()}")
+    let big = [100]Option[Conn]{}
+    println(f"{nones(big[..])} of 100")
+    let slots = [50]Slot{}
+    let mut empty = 0
+    for x in slots {
+        if x.one.is_none() && x.count == None && x.name.len() == 0 { empty += 1 }
+    }
+    println(f"{empty} of 50")
+    let part = [5]Option[Conn]{ Some(Conn{ id: 7 }) }
+    println(f"{nones(part[..])} of 5")
+    let words = [3]string{ "a" }
+    println(f"{words[0]}|{words[1]}|{words[2].len()}")
+    let tup = [2](int, Option[int]){}
+    println(f"{tup[1].1} {table[3]} {first.count}")
+    let mut kept = Slot()
+    kept.one = Some(Conn{ id: 9 })
+    println(f"{kept.one.is_some()}")
+}

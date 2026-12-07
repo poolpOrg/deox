@@ -1565,6 +1565,28 @@ func isShareable(t Type, seen map[*Named]bool) bool {
 	return false
 }
 
+// ConsumingMethod is the name of a method of the interface t that
+// takes its receiver, `fn close(own)`, or "": through an interface
+// value it takes the value out of its box and frees the box, so a
+// value of such an interface is not copyable, since its copies would
+// share the one box.
+func ConsumingMethod(t Type) string {
+	n, ok := t.(*Named)
+	if !ok {
+		return ""
+	}
+	it, ok := n.Underlying().(*Interface)
+	if !ok {
+		return ""
+	}
+	for _, m := range it.Methods {
+		if m.Sig != nil && m.Sig.Recv != nil && m.Sig.Recv.Mode == ast.Own {
+			return m.Name
+		}
+	}
+	return ""
+}
+
 // IsCopyable reports whether t supports an explicit copy().
 func IsCopyable(t Type) bool { return isCopyable(t, map[*Named]bool{}) }
 
@@ -1594,6 +1616,11 @@ func isCopyable(t Type, seen map[*Named]bool) bool {
 			return true
 		}
 		seen[x] = true
+		// A copy of an interface value shares its box, which a method
+		// that takes the value out of it needs to own alone.
+		if ConsumingMethod(x) != "" {
+			return false
+		}
 		// A copy made field by field would run the destructor twice over
 		// one resource.
 		if x.Method("drop") != nil {

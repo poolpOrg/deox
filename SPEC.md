@@ -745,7 +745,10 @@ server writes them out as an edit, which is how a function becomes
 and shareable across tasks are nameable as bounds. A channel of `T`
 requires `T` shareable; a function that copies its argument requires
 it copyable. Inferred for concrete types, checked for generic ones,
-declared nowhere.
+declared nowhere. An interface value is copyable, its copies sharing one
+box, unless a method of the interface takes its receiver (`fn
+close(own)`): taking the value out of its box needs the box's one
+owner.
 `numeric` implies the three, since every type that meets it is a
 built-in number or a named one over a number, and a `numeric` parameter
 is the one type parameter with a default value (§11.2): `T()` is its
@@ -6024,10 +6027,16 @@ the rest. A default is a valid value of its type
 in every respect: dropping it, copying it and matching on it behave as
 for any other value.
 
-Implementation status: not yet. The default is emitted as zeroed
-memory, which is right for the scalars and wrong elsewhere: a zeroed
-`Option` reads as `Some(0)`, since `Some` is variant 0, and a zeroed
-string inside a struct, a tuple or an array is not a valid string.
+Implementation status: in, in both backends. A default is zero bits
+where zero bits are it, which a `memset` writes: the numbers, `bool`,
+`rune`, a collection, a raw pointer, and an `Option` whose `None` is a
+null pointer (of a `ref`, a `weak`, a channel or an arena pointer).
+Where they are not, a string and an `Option` with a tag (whose `None`
+is not variant 0), the default is written member by member, at any
+depth of fields, tuple members and array elements, an array's in a
+loop; the LLVM backend calls one function per such type that the C
+backend writes. An array literal with fewer elements than its length
+is the default first, its elements written over it.
 
 ### 11.3 Declarations and definite assignment
 
