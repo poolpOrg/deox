@@ -389,5 +389,5 @@ fn vector_lines(kind: string) -> List[List[string]] {
         }
     }
     println(f"bits: {h}")
-    assert(h == 6846298700391229321, f"the transforms' bits hash to {h}")
+    assert(h == 879155432663353150, f"the transforms' bits hash to {h}")
 }

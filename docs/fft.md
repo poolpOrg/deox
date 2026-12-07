@@ -165,7 +165,9 @@ for frame in frames {
   reads one buffer and writes the other, so no bit-reversal pass is
   needed and every access is in order. Butterflies of their own for 2,
   3, 4 and 5, and a generic one, O(p²) per butterfly, for any other
-  prime factor p while it is cheaper than Bluestein.
+  prime factor p while it is cheaper than Bluestein. The generic one
+  pairs the inputs j and p − j, as pocketfft's does, and so takes a
+  quarter of the definition's products.
 - **Bluestein** for a length with a prime factor past that bound: the
   transform is a convolution with the chirp `e^(−πi·k²/n)`, computed by
   transforms of the smallest m ≥ 2n − 1 whose factors are 2, 3 and 5
@@ -767,6 +769,30 @@ there is one.
    times SciPy after step 1. Radix 13 stays generic, as in pocketfft.
    Medium: two butterflies, their vector forms through
    scripts/fftsimd.py, and the radix order.
+
+   *Done, otherwise.* Not two dedicated butterflies: the generic one was
+   taking the definition's r² complex products, where pocketfft's
+   generic pass uses the symmetry of the roots. It now does too, for
+   every odd prime from 7 on (std/fft/core.dx, `bfr`, and its vector
+   form in simd_f64.dx): the inputs j and r − j are paired, the outputs
+   u and r − u computed together. Unrolled radix-7 and radix-11 vector
+   butterflies, written with the same operations in the same order, were
+   tried and measured: they gave the same bits and 0.96 to 1.07 times
+   more on the lengths of 4095 and 1001, within the noise, 1.0 to 1.17
+   on 2401 (7⁴), for about 300 lines in each of f64 and f32, and were
+   left out. Measured on a shared machine at a load average of 23 to 32,
+   as the minimum of six to eight runs taken alternately against main: a
+   complex transform of 1001 (7·11·13) from 29.4 µs to 13.1 µs (2.2
+   times), of 1331 (11³) 2.1 times, of 2401 2.0 times, of 4095 1.6
+   times, a real one of 4095 1.7 times; the odd DCT-IV of 4095 from
+   84.7 µs to 55.2 µs (1.5 times), of 1001 2.0 times. Against SciPy's
+   18.5 µs of 2026-12-06, the odd 4095, at 4.2 times after step 1, is
+   now about 2.7 times: an estimate from this run's ratio, not a
+   measurement against SciPy. The bits of every length with a factor
+   from 7 on change, so the three pinned hashes are pinned anew, the
+   same under both backends; every test against NumPy's and SciPy's
+   vectors passes as it was. pocketfft's cost estimate, which the choice
+   of Bluestein uses, assumed such a butterfly already.
 4. **The passes whose s is below the lanes made vector.** Vectorizing
    the first passes across p instead of q, and the tails with a masked
    or narrower vector, takes the scalar butterfly's fifth down to a
