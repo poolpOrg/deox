@@ -209,6 +209,24 @@ that wrote it (docs/effects.md, "A closure that is handed over",
 bound to a name first is still counted, so it is written where it is
 passed.
 
+**The page's address** is state too, and follows the same loop.
+`ui.push_url(url)` is a command that makes `url` the address with no
+page loaded, the address before staying in the history;
+`ui.replace_url(url)` puts it in place of the one before, for an
+address that only refines it. `ui.on_address(f)` is a command that,
+from then on, sends `f(address)` each time the address changes: when
+the reader goes back or forward, and when the component itself went
+somewhere. So there is one place where an address becomes state, and
+a link followed, a button and the back button lead to the same view;
+an update that goes somewhere does not also change the state. The
+address given to `f` is the path, the query and the fragment. std/dom
+has what is under it: `dom.path()`, `dom.push(url)`,
+`dom.replace(url)` and `dom.popstates(cap)`. Not there: a table of
+routes that turns an address into a value (a `match` on the address's
+parts does, in the component), and a server that answers every
+address of an application with its one page, which is the server's to
+set up.
+
 ### Components inside components
 
 A large page is many components. A child is a function from its own

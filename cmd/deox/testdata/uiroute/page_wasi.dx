@@ -1,0 +1,151 @@
+// A component whose state follows the page's address (cmd/deox's
+// TestUIRouteBrowser, #1102). A button goes to an address with
+// ui.push_url, another refines it with ui.replace_url, and
+// ui.on_address is the one place where an address becomes state: it
+// hears the component's own moves and the reader's, back and forward.
+// A task uses the page as a person would and reads, after each move,
+// the address the page has and the one the component shows. What it
+// finds is the component's last message, and the page's final document
+// is what the test compares.
+
+import "dom"
+import "js"
+import "strings"
+import "ui"
+
+struct Page {
+    at: string
+    moves: int
+    verdict: string
+}
+
+enum Msg {
+    Go(url: string)
+    Refine(url: string)
+    Went(to: string)
+    Verdict(text: string)
+}
+
+@noblock
+fn (p: mut Page) update(m: Msg) -> ui.Cmd[Msg] {
+    match m {
+        Go(url)       => return ui.push_url(url)
+        Refine(url)   => return ui.replace_url(url)
+        Went(to)      => {
+            p.at = to
+            p.moves += 1
+        }
+        Verdict(text) => {
+            p.verdict = text
+            return ui.stop()
+        }
+    }
+    return ui.none()
+}
+
+fn (p: Page) view() -> ui.Node[Msg] {
+    return ui.el("main", [ui.id("app")], [
+        ui.button([ui.id("items"), ui.on_click(Go(url: "/items"))], [ui.text("items")]),
+        ui.button([ui.id("item"), ui.on_click(Go(url: "/items/3?tab=notes#top"))], [
+            ui.text("item 3"),
+        ]),
+        ui.button([ui.id("refine"), ui.on_click(Refine(url: "/items/3?tab=files"))], [
+            ui.text("files"),
+        ]),
+        ui.p([ui.id("at")], [ui.text(p.at)]),
+        ui.p([ui.id("moves")], [ui.text(f"{p.moves}")]),
+        ui.input([ui.id("verdict"), ui.on_input(fn(s) => Verdict(text: s))]),
+        ui.p([ui.id("report")], [ui.text(p.verdict)]),
+    ])
+}
+
+fn element(id: string) -> dom.Element => dom.by_id(id) or panic(f"the page has no #{id}")
+
+// Two animation frames: the one the component renders at, and one
+// more, so that what is read is what was patched.
+fn settle() {
+    discard dom.frame().wait()
+    discard dom.frame().wait()
+}
+
+fn click(id: string) {
+    let none = [js.Value][]
+    let _ = element(id).value().call("click", none[..])
+    settle()
+}
+
+// Goes back or forward in the page's history, and waits until the
+// component shows want: the browser moves a little later.
+fn travel(method: string, want: string) {
+    let none = [js.Value][]
+    let _ = js.global().get("history").call(method, none[..])
+    let mut waited = 0
+    while element("at").text() != want && waited < 600 {
+        discard dom.frame().wait()
+        waited += 1
+    }
+}
+
+fn event(name: string) -> js.Value {
+    let init = js.global().get("Object").new([js.Value][][..]) or panic("no Object")
+    init.set("bubbles", js.Value.from_bool(true))
+    let mut args = [js.Value][]
+    args.push(js.Value.from_string(name))
+    args.push(init)
+    return js.global().get("Event").new(args[..]) or panic("no Event")
+}
+
+// What the page's address and the component's disagree on, or "".
+fn differs(step: string, want: string) -> string {
+    let shown = element("at").text()
+    if dom.path() != want { return f"{step}: the page is at {dom.path()}, not {want}" }
+    if shown != want { return f"{step}: the component shows {shown}, not {want}" }
+    return ""
+}
+
+// Uses the page, and returns what was not as it should be, or "ok".
+fn use_the_page() -> string {
+    let mut wrong = [string][]
+    let start = dom.path()
+    settle()
+    let mut note = fn(s: string) {
+        if s != "" { wrong.push(s) }
+    }
+    click("items")
+    note(differs("pushed", "/items"))
+    click("item")
+    note(differs("pushed again", "/items/3?tab=notes#top"))
+    // Back and forward are the reader's: the component hears them.
+    travel("back", "/items")
+    note(differs("back", "/items"))
+    travel("forward", "/items/3?tab=notes#top")
+    note(differs("forward", "/items/3?tab=notes#top"))
+    // A replaced address takes the place of the one before: back
+    // passes over what it replaced.
+    click("refine")
+    note(differs("replaced", "/items/3?tab=files"))
+    travel("back", "/items")
+    note(differs("back over the replaced one", "/items"))
+    travel("back", start)
+    note(differs("back to the start", start))
+    if element("moves").text() != "7" { wrong.push(f"the component heard {element("moves").text()} moves, not 7") }
+    if wrong.len() == 0 { return "ok" }
+    return strings.join(wrong, "; ")
+}
+
+fn main() {
+    let mount = dom.create("div")
+    mount.set_attr("id", "mount")
+    dom.body().append(mount)
+    discard js.promise(fn() -> Result[(), Error] {
+        let verdict = use_the_page()
+        element("verdict").set_property("value", js.Value.from_string(verdict))
+        let mut args = [js.Value][]
+        args.push(event("input"))
+        let _ = element("verdict").value().call("dispatchEvent", args[..])
+        return Ok(())
+    })
+    let first: ui.Cmd[Msg] = ui.on_address(fn(a) => Went(to: a))
+    let page = ui.start(mount, Page{ at: dom.path(), moves: 0, verdict: "" }, first)
+    println(f"the component stopped at {page.at} after {page.moves} moves: {page.verdict}")
+}
