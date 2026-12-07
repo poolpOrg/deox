@@ -1553,7 +1553,7 @@ Each step is one pull request, with its tests.
    stub is written in deox now. The systems persona's line no longer
    says that such a routine is an assembly file; it says what a
    kernel's author would meet next, the two limits found while
-   building this:
+   building this, which #1057 is about:
    - **Two contexts of compiled deox code are not switched by this
      alone.** Compiled code checks its stack against a limit the
      runtime holds, one for the program on a freestanding target, so a
