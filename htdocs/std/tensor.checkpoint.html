@@ -57,7 +57,12 @@ read that format read these files:</p>
 - the elements of every tensor, row-major, each little-endian, one
   tensor after another with no gap, in the order of their offsets.</code></pre>
 <p>A tensor&#39;s elements are read as F32, F64, F16 and BF16, which are
-tensor.Tensor&#39;s f32, f64, f16 and bf16. A file may hold the format&#39;s
+tensor.Tensor&#39;s f32, f64, f16 and bf16. A Tensor[float], the type a
+tensor has when none is written, is F64 too: a float is an IEEE
+binary64, so its file is an f64 tensor&#39;s bit for bit, and an F64
+tensor is read as float or as f64, whichever is asked for. Nothing
+is converted on the way: an F32 tensor is not read as float, nor an
+F64 one as f32. A file may hold the format&#39;s
 other types, I8 to I64, U8 to U64 and BOOL: decode checks them and
 names() and kind() show them, and tensor refuses to read them.</p>
 <p>A tape on the processor and its optimiser are put and taken whole:</p>
@@ -148,7 +153,7 @@ written beside its place and moved into it.</p>
 <div class="method">
 <pre>pub fn (c: mut <a href="#Checkpoint">Checkpoint</a>) put[T: numeric](name: string, t: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
 <p>Adds a tensor under a name, after those already there. An Error for
-a name already used, or for elements other than f32, f64, f16 and
+a name already used, or for elements other than float, f32, f64, f16 and
 bf16.</p>
 </div>
 <h4 id="Checkpoint.set"><a href="#Checkpoint.set">fn (Checkpoint) set</a></h4>
