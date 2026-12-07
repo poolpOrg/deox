@@ -45,7 +45,7 @@ func TestEffects(t *testing.T) {
 		"chans":   NoBlock,
 		"formats": NoBlock,
 		"concat":  NoBlock,
-		"owns":    NoBlock,
+		"owns":    0, // a closure's environment: its drop is not known
 		"stores":  NoBlock,
 		"keeps":   both,
 		"lend":    both,

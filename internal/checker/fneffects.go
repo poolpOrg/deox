@@ -327,6 +327,9 @@ func (e *effectsPass) fnValue(a ast.Expr, want Effect, tp *types.TypeParam, call
 		for _, d := range e.dropsOf(p.Type) {
 			missing |= want &^ e.keepsOf(d)
 		}
+		if part, _, breaks := opaqueDrop(p.Type); part != nil {
+			missing |= want & breaks
+		}
 		if missing != 0 {
 			e.c.errorf(a.Pos(), "%s is passed to %s for %s, which is bounded by %s and keeps its %s: %s only borrows it, so the %s is dropped after the call, which does not keep @%s; pass a function that keeps it, or take the bound off %s",
 				what, callee, tp, markerNames[highest(want)], p.Type, what, p.Type, markerNames[highest(missing)], tp)
@@ -365,6 +368,11 @@ func (e *effectsPass) typeArg(call *ast.CallExpr, arg types.Type, want Effect, t
 				fns = append(fns, f)
 			}
 		}
+	}
+	if part, what, breaks := opaqueDrop(arg); part != nil && want&breaks != 0 {
+		e.c.errorf(call.At, "%s is bound to %s for %s, which is bounded by %s, and its drop does not keep @%s: it drops %s; bind a type whose drop is known, or take the bound off %s",
+			arg, tp, callee, markerNames[highest(want)], markerNames[highest(want&breaks)], opaqueWhat(arg, part, what), tp)
+		return
 	}
 	for _, f := range fns {
 		if missing := want &^ e.keepsOf(f); missing != 0 {
@@ -453,6 +461,9 @@ func (e *effectsPass) conversions() {
 				for _, d := range e.dropsOf(n) {
 					missing |= want &^ e.keepsOf(d)
 				}
+				if part, _, breaks := opaqueDrop(n); part != nil {
+					missing |= want & breaks
+				}
 				if missing != 0 {
 					e.c.file = cv.ef.fileOf()
 					e.c.errorf(cv.at, "%s is used as %s, whose %s is @%s and takes the %s: %s.%s only borrows it, so the %s is dropped after the call, which does not keep @%s; make the method keep it, or take the effect off the interface",
@@ -470,6 +481,9 @@ func (e *effectsPass) conversions() {
 				}
 				for _, d := range e.dropsOf(pt) {
 					missing |= want &^ e.keepsOf(d)
+				}
+				if part, _, breaks := opaqueDrop(pt); part != nil {
+					missing |= want & breaks
 				}
 				if missing != 0 {
 					e.c.file = cv.ef.fileOf()
