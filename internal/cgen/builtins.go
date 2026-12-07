@@ -819,10 +819,25 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	}
 	return out;`, rt)
 	case "strings..join":
+		// The result's length is known before a byte is copied: the
+		// builder is made that long at once, where growing it by
+		// doubling copied the text again at each step, and a
+		// separator of one byte is stored, not copied through a call.
 		body = `dx_sb sb = dx_sb_new();
-	for (dx_size i = 0; i < p_parts.len; i++) {
-		if (i > 0) dx_sb_push_str(&sb, p_sep);
-		dx_sb_push_str(&sb, p_parts.items[i]);
+	dx_size total = p_parts.len > 1 ? (p_parts.len - 1) * p_sep.len : 0;
+	for (dx_size i = 0; i < p_parts.len; i++) total += p_parts.items[i].len;
+	dx_sb_reserve_exact(&sb, total);
+	if (p_sep.len == 1) {
+		char c = dx_str_data(p_sep)[0];
+		for (dx_size i = 0; i < p_parts.len; i++) {
+			if (i > 0) dx_sb_push_byte(&sb, c);
+			dx_sb_push_str(&sb, p_parts.items[i]);
+		}
+	} else {
+		for (dx_size i = 0; i < p_parts.len; i++) {
+			if (i > 0) dx_sb_push_str(&sb, p_sep);
+			dx_sb_push_str(&sb, p_parts.items[i]);
+		}
 	}
 	return dx_sb_into_string(&sb);`
 	case "strings..trim_space":

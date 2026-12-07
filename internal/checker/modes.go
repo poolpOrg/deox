@@ -29,10 +29,17 @@ import (
 // with what they learned kept. Modes only go from borrowed to kept, so
 // this ends.
 //
-// Inferred so far: the parameters of a resource type of a function, of
-// a method and of a function on a type, and a method's receiver. A
-// type parameter's and a function value's are steps of their own, and
-// a mode that is written stays as written.
+// Inferred: the parameters of a function, of a method and of a
+// function on a type, and a method's receiver, where the type is a
+// resource, a type parameter's or one that mentions one, a function
+// value's, an interface value's or a handle's; and a closure's own
+// parameters, where no type the closure
+// is given to says the mode (litMode). A parameter is kept, besides
+// the ways above, when a closure that outlives the call captures it,
+// and when a let that gave it another name, bound it to a variable
+// that changes or took it apart leads to one of them (boundFrom). A
+// channel's stays lent, being copied where it is kept, and a mode that
+// is written stays as written.
 //
 // A method that stands for an interface's has the modes the interface
 // says. Where a type claims the interface (implements), the interface
@@ -48,6 +55,8 @@ import (
 type keep struct {
 	fn    *types.Func
 	index int // recvIndex for the receiver
+	// lit is set, and fn is nil, for a closure's parameter.
+	lit *ast.FuncLit
 }
 
 // recvIndex is a method's receiver, where a parameter's index goes.
@@ -59,6 +68,14 @@ type modeState struct {
 	// it has a parameter to infer.
 	decls     map[*types.Func]declOf
 	inferable map[*funcDecl]bool
+	// lits are the parameters of each closure that its body was found
+	// to keep, by index: a closure has no declaration to hold them, and
+	// its body is checked again with the function's it is written in.
+	lits map[*ast.FuncLit]map[int]bool
+	// from gives a local that a let bound to a parameter still lent,
+	// whole or taken apart by a pattern, that parameter: what keeps
+	// the local keeps the parameter.
+	from map[*types.Var]*types.Var
 	// into is where a variable moved into a call, by the place of the
 	// move: the function called and the parameter that took it.
 	into map[moveAt]movedInto
@@ -127,19 +144,21 @@ func (c *Checker) movedText(v *types.Var, pos token.Pos) (moved, advice string) 
 }
 
 // inferableType reports whether a parameter of type t has a mode to
-// infer in this step: a resource, which moves when it is kept. A value
-// is copied where it is kept and a trivial one too; a view is a borrow
-// by what it is; a handle, an interface value, a function value and
-// anything of a type parameter's type are other steps'.
+// infer: a resource, which moves when it is kept, a function value,
+// which owns what it captured, a type parameter's type or one that
+// mentions one, which is a resource in some instance, an interface
+// value, which owns what it boxes, and a handle, of which a second is
+// made only by asking (h.copy()). A value is copied where it is kept
+// and a trivial one too; a view is a borrow by what it is; a channel
+// is copied where it is kept.
 func inferableType(t types.Type) bool {
 	if t == nil || types.IsTrivial(t) || types.IsValue(t) || isView(t) {
 		return false
 	}
-	switch types.Underlying(t).(type) {
-	case *types.TypeParam, *types.Signature, *types.Ref, *types.Weak, *types.Interface, *types.Chan:
+	if _, ok := types.Underlying(t).(*types.Chan); ok {
 		return false
 	}
-	return !mentionsParam(t, func(*types.TypeParam) bool { return true })
+	return true
 }
 
 // modeFixed names the methods the language calls by name, with the
@@ -230,6 +249,21 @@ func (c *Checker) modeParam(fd *funcDecl, i int, v *types.Var) {
 	c.info.modeVars[v] = keep{fn: fd.obj, index: i}
 }
 
+// litMode is the mode of parameter i of the closure e, whose variable
+// is v, where no mode is written and no type the closure is given to
+// says one: kept when its body was found to keep it, and otherwise a
+// borrow that the body may yet be found to keep (SPEC §2.9).
+func (c *Checker) litMode(e *ast.FuncLit, i int, v *types.Var) ast.Mode {
+	if !inferableType(v.Type) {
+		return ast.Borrow
+	}
+	if c.modes.lits[e][i] {
+		return ast.Own
+	}
+	c.info.modeVars[v] = keep{lit: e, index: i}
+	return ast.Borrow
+}
+
 // modeRecv is modeParam for a method's receiver.
 func (c *Checker) modeRecv(fd *funcDecl, v *types.Var) {
 	if !inferableRecv(fd) {
@@ -242,6 +276,9 @@ func (c *Checker) modeRecv(fd *funcDecl, v *types.Var) {
 // parameter that is still a borrow, in the function's own body and not
 // in a closure of it.
 func (c *Checker) keeps(v *types.Var) {
+	if p, ok := c.modes.from[v]; ok {
+		v = p
+	}
 	if v == nil || len(c.errors) == 0 || c.fn == nil || v.Depth != c.fn.depth {
 		return
 	}
@@ -250,23 +287,107 @@ func (c *Checker) keeps(v *types.Var) {
 	}
 }
 
+// unkeepValues lends again the parameters of fd that its body was
+// found to keep and whose type has since become a value: a type
+// parameter the body was found to need copyable (#608 step 14), by
+// using the parameter a second time. A value is copied where it is
+// kept, so the body needs no more than a borrow, and the caller keeps
+// its own; the next check of the body sees a value and infers no mode.
+func (c *Checker) unkeepValues(fd *funcDecl) bool {
+	sig := fd.obj.Sig
+	if sig == nil {
+		return false
+	}
+	changed := false
+	lend := func(prm *types.Param) {
+		if prm == nil || prm.Mode != ast.Own || inferableType(prm.Type) {
+			return
+		}
+		if _, inferred := c.info.Kept[prm]; !inferred {
+			return
+		}
+		prm.Mode = ast.Borrow
+		delete(c.info.Kept, prm)
+		changed = true
+	}
+	lend(sig.Recv)
+	for _, prm := range sig.Params {
+		lend(prm)
+	}
+	return changed
+}
+
+// boundFrom records that the let of pattern pat binds the parameter
+// of op, lent so far, or its parts: a body that keeps one of the names
+// keeps the parameter, which the let then moves or takes apart.
+func (c *Checker) boundFrom(pat ast.Pattern, op *operand) {
+	if op == nil || !op.borrowed || op.field || op.v == nil || !op.v.IsParam {
+		return
+	}
+	if _, ok := c.info.modeVars[op.v]; !ok {
+		return
+	}
+	bind := func(n any) bool {
+		if bp, ok := n.(*ast.BindPat); ok {
+			if v := c.info.Defs[bp]; v != nil && v.Borrowed {
+				if c.modes.from == nil {
+					c.modes.from = map[*types.Var]*types.Var{}
+				}
+				c.modes.from[v] = op.v
+			}
+		}
+		return true
+	}
+	bind(pat)
+	walkChildren(pat, bind)
+}
+
 // learnModes makes kept the parameters of fd that the errors from
 // index from on found its body to keep, and reports whether any is
-// new.
+// new. An error it learns from teaches no bound: it is the same error
+// that asks `copyable` of a type parameter whose value is kept, and a
+// parameter that is kept needs none.
 func (c *Checker) learnModes(fd *funcDecl, from int) bool {
 	learned := false
 	for _, e := range c.errors[from:] {
 		k := e.keeps
+		if k != nil && k.lit != nil {
+			if !c.modes.lits[k.lit][k.index] {
+				if c.modes.lits == nil {
+					c.modes.lits = map[*ast.FuncLit]map[int]bool{}
+				}
+				if c.modes.lits[k.lit] == nil {
+					c.modes.lits[k.lit] = map[int]bool{}
+				}
+				c.modes.lits[k.lit][k.index] = true
+				learned = true
+			}
+			e.needs = nil
+			continue
+		}
 		if k == nil || k.fn != fd.obj {
 			continue
 		}
 		prm := modeOf(fd.obj.Sig, k.index)
+		if prm != nil && prm.Mode == ast.Own {
+			// Kept already, by an error before this one in the same
+			// check: a second path that keeps it teaches no bound
+			// either.
+			if _, inferred := c.info.Kept[prm]; inferred {
+				e.needs = nil
+			}
+			continue
+		}
 		if prm == nil || prm.Mode != ast.Borrow || c.modes.lent[prm] {
 			continue
 		}
 		prm.Mode = ast.Own
 		c.info.Kept[prm] = Kept{File: e.File, Pos: e.Pos}
 		learned = true
+		// The body keeps the parameter, so the value moves in, and the
+		// error no longer says that its type must be one that is
+		// copied (#608 step 14): a use of it after the move does.
+		e.needs = nil
 	}
 	return learned
 }
@@ -329,4 +450,20 @@ func (c *Checker) claimModes(n *types.Named, iface *types.Interface) {
 			}
 		}
 	}
+}
+
+// hasFuncLit reports whether d's body writes a closure: its
+// parameters' modes are learned with the body's.
+func hasFuncLit(d *ast.FuncDecl) bool {
+	if d == nil || d.Body == nil {
+		return false
+	}
+	found := false
+	walkChildren(d.Body, func(n any) bool {
+		if _, ok := n.(*ast.FuncLit); ok {
+			found = true
+		}
+		return !found
+	})
+	return found
 }

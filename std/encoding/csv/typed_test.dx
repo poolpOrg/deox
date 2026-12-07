@@ -91,3 +91,30 @@ fn refused(text: string, want: string) {
     assert(r.decode[Pair]()?.is_none(), "past the end")
     return Ok(())
 }
+
+// A column of f64 is taken as one of float is (#955).
+struct FloatRow {
+    pub rate: float
+    pub x: float?
+}
+
+struct SizedRow {
+    pub rate: f64
+    pub x: f64?
+}
+
+@test fn an_f64_column_is_a_float_column() -> ()! {
+    let f: List[FloatRow] = [
+        FloatRow{ rate: 2.5, x: Some(-0.125) },
+        FloatRow{ rate: 1e-3, x: None },
+    ]
+    let s: List[SizedRow] = [
+        SizedRow{ rate: 2.5, x: Some(-0.125) },
+        SizedRow{ rate: 1e-3, x: None },
+    ]
+    let text = encode(s[..])
+    assert(text == encode(f[..]), f"f64 rows are written as {text}, and the float ones as {encode(f[..])}")
+    let back = decode[SizedRow](text)?
+    assert(back.len() == 2 && back[0].rate == 2.5 && back[0].x == Some(-0.125 as f64) && back[1].rate == 1e-3 && back[1].x == None, "the f64 rows decoded")
+    return Ok(())
+}

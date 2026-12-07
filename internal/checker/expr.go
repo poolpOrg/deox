@@ -402,6 +402,9 @@ func (c *Checker) markMoved(v *types.Var, pos token.Pos) {
 		}
 	}
 	c.fn.moved[v] = pos
+	if v.IsParam {
+		c.info.MovedParams[v] = true
+	}
 }
 
 // secondUse says how to use v where it was moved (at, as "at line 3" or
@@ -727,6 +730,11 @@ func (c *Checker) keepBoxed(op *operand, want types.Type, what string) bool {
 	}
 	if !types.IsTrivial(op.typ) {
 		c.errorf(op.pos, "cannot use a borrowed %s as %s: a %s kept there owns its value, and this one is only borrowed; call .copy() on it, or pass it where a function borrows a %s, which lends it for the call", op.typ, what, want, want)
+		if !op.field {
+			// A parameter boxed into an interface value that is kept is
+			// kept (SPEC §2.9).
+			c.keeps(op.v)
+		}
 		c.needsCopy(op.typ)
 		return true
 	}
@@ -3153,6 +3161,10 @@ func (c *Checker) call(e *ast.CallExpr, want types.Type) *operand {
 	defer c.closeXl()
 	// println(a, b) becomes println of one string, and print(x, to: w)
 	// the call it stands for (printto.go).
+	// The calls that stand for the arguments left to their defaults
+	// are built by each check of the call (defaultArg): a body checked
+	// again must not leave the first check's in the tree.
+	e.Defaults = nil
 	c.printArgs(e)
 	printed := c.printTo(e)
 	op := c.call0(e, want)
@@ -5379,6 +5391,7 @@ func (c *Checker) tupleLit(e *ast.TupleLit, want types.Type) *operand {
 	c.subjectTuple = nil
 	tt := &types.Tuple{}
 	var ops []*operand
+	var gone []bool
 	for i, el := range e.Elems {
 		var ew types.Type
 		if wt != nil {
@@ -5393,6 +5406,13 @@ func (c *Checker) tupleLit(e *ast.TupleLit, want types.Type) *operand {
 		t := c.assignTo(op, ew, "tuple element", el.Pos())
 		ops = append(ops, op)
 		tt.Elems = append(tt.Elems, t)
+		// gone are the elements whose variable had moved when it was
+		// read, which reading it has said.
+		was := false
+		if op.v != nil {
+			_, was = c.fn.moved[op.v]
+		}
+		gone = append(gone, was)
 	}
 	if view {
 		// The subject of a match: when an element cannot be moved and
@@ -5425,7 +5445,18 @@ func (c *Checker) tupleLit(e *ast.TupleLit, want types.Type) *operand {
 			return view
 		}
 	}
-	for _, op := range ops {
+	// The elements were all read before any is taken, so a variable
+	// named twice was not yet moved when its mentions were read, here
+	// or in an element that has since taken it: (c, c), (c, Some(c)).
+	// Each is held to the rule where it is taken: one that has moved
+	// since it was read cannot be taken again.
+	for i, op := range ops {
+		if v := op.v; v != nil && op.mode == value && !op.borrowed && !op.field && !gone[i] {
+			if _, moved := c.fn.moved[v]; moved {
+				c.checkNotMoved(v, op.pos)
+				continue
+			}
+		}
 		c.consume(op, "build a tuple")
 		if op.mode == value {
 			c.noViewIn(op.typ, "a tuple", op.pos)
@@ -5729,8 +5760,19 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 			c.errorf(prm.At, "cannot infer the type of parameter %s; write %s: T", prm.Name, prm.Name)
 			pt = types.Typ[types.Invalid]
 		}
-		sig.Params = append(sig.Params, &types.Param{Name: prm.Name, Mode: mode, Type: pt})
 		v := types.NewVar(prm.Name, prm.At, pt)
+		if mode == ast.Borrow && prm.Type != nil && !prm.Variadic {
+			// No mode is written: it is the one the type the closure
+			// is given to says, or else what the body does.
+			if wsig != nil {
+				if wsig.Params[i].Mode == ast.Own {
+					mode = ast.Own
+				}
+			} else {
+				mode = c.litMode(e, i, v)
+			}
+		}
+		sig.Params = append(sig.Params, &types.Param{Name: prm.Name, Mode: mode, Type: pt})
 		v.IsParam = true
 		v.Mode = mode
 		v.Depth = fs.depth
@@ -5826,6 +5868,11 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 				continue
 			}
 			c.errorf(pos, "closure captures %s, which is a borrow, but the closure outlives this scope; capture an owned copy: let %s = %s.copy() before the closure", v.Name(), v.Name(), v.Name())
+			if v.IsParam && !v.Borrowed {
+				// A parameter captured by a closure that outlives the
+				// call is kept (SPEC §2.9).
+				c.keeps(v)
+			}
 			c.needsCopy(v.Type)
 			continue
 		}

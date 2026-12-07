@@ -1,14 +1,15 @@
-// A closure handed to an own parameter of fn type is not counted in
-// the effects of the function that writes it (#918): update builds a
-// command around a closure that waits and does not wait itself, and
-// the closure runs when the command is started.
+// A closure handed to a parameter of fn type that the function keeps
+// is not counted in the effects of the function that writes it (#918):
+// update builds a command around a closure that waits and does not
+// wait itself, and the closure runs when the command is started. That
+// task keeps f is read from its body (#608 step 10).
 
 struct Cmd {
     f: fn() -> string
 }
 
 @noblock
-fn task(f: own fn() -> string) -> Cmd => Cmd{ f: f }
+fn task(f: fn() -> string) -> Cmd => Cmd{ f: f }
 
 struct Page {
     url: string
