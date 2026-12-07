@@ -254,6 +254,9 @@ func TestBlocks(t *testing.T) {
 	failing := map[string]bool{} // those of them a page shows failing to check
 	type key struct{ dir, unit string }
 	checks := map[key]string{} // unit to check, and the block that first showed it
+	// Units to check for wasi/wasm32 as well: those with a file a page
+	// shows that is built for a page alone, by its _wasi suffix.
+	pageChecks := map[key]string{}
 	type failure struct {
 		b    block // the program
 		want block // what the compiler says
@@ -270,10 +273,22 @@ func TestBlocks(t *testing.T) {
 		for i, b := range bs {
 			note := func(rel string) {
 				shown[filepath.Join(b.dir(), rel)] = true
-				if strings.HasSuffix(rel, ".dx") {
-					if _, ok := checks[key{b.dir(), unit(rel)}]; !ok {
-						checks[key{b.dir(), unit(rel)}] = b.where()
+				if !strings.HasSuffix(rel, ".dx") {
+					return
+				}
+				k := key{b.dir(), unit(rel)}
+				if strings.HasSuffix(rel, "_wasi.dx") {
+					if _, ok := pageChecks[k]; !ok {
+						pageChecks[k] = b.where()
 					}
+					if k.unit == rel {
+						// A page program of one file: this machine's
+						// build has nothing of it to check.
+						return
+					}
+				}
+				if _, ok := checks[k]; !ok {
+					checks[k] = b.where()
 				}
 			}
 			switch {
@@ -327,6 +342,19 @@ func TestBlocks(t *testing.T) {
 				_, stderr, ok := run(t, deox(t, k.dir, "check", k.unit))
 				if !ok {
 					t.Errorf("%s: deox check %s fails:\n%s", where, k.unit, stderr)
+				}
+			})
+		}
+	})
+	// A page program is checked as `deox web` builds it. No browser
+	// loads it here: cmd/deox's browser tests are where pages run.
+	t.Run("page", func(t *testing.T) {
+		for k, where := range pageChecks {
+			t.Run(k.unit, func(t *testing.T) {
+				t.Parallel()
+				_, stderr, ok := run(t, deox(t, k.dir, "check", "-target", "wasi/wasm32", k.unit))
+				if !ok {
+					t.Errorf("%s: deox check -target wasi/wasm32 %s fails:\n%s", where, k.unit, stderr)
 				}
 			})
 		}

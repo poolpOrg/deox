@@ -175,13 +175,21 @@ A function uses the capabilities of what it **names**, transitively:
 - the methods of a type it converts to an interface, those the
   interface has;
 - the methods a bound requires of a type argument it chooses, at a
-  call or an instantiation of a generic;
+  call or an instantiation of a generic: an interface's methods and
+  statics, those a marker reaches (`equals`, `compare`, `hash`,
+  `format`, the arithmetic operators), and for `fields[...]` or
+  `variants[...]` those its alternatives reach of each field's type;
+  and at a call, the type argument's drop, since a generic may make a
+  value from the type alone, a decoder, and let it go;
 - the closures written in its body, which are its code;
 - its own `unsafe` blocks, `extern "c"` declarations, header imports
   and `link` lines, for `unsafe` and `ffi`.
 
 A call through an interface, a function value or a bound names
-nothing: the code that runs was named by whoever made the value.
+nothing: the code that runs was named by whoever made the value. The
+drop of a value is charged where the value is made, as its methods
+are where it is boxed: a library that lets go of an interface value,
+a closure or a `T` it was given uses nothing for it.
 
 Package-level initialisers and default arguments are code of the
 package that declares them: a default is evaluated at each call but

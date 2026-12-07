@@ -520,11 +520,6 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return dx_js_func_new((void *)(uintptr_t)p_closure);"
 	case "js..func_free":
 		body = "struct { void *env; void *fn; void (*drop)(void *); } *c = (void *)(uintptr_t)p_closure;\n\tdx_js_func_drop(c);\n\tif (c->drop != NULL) c->drop(c->env);\n\tfree(c);"
-	case "web..request":
-		// The page's fetch, which suspends the module until it settles.
-		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("dx_int status; dx_string got; int e = dx_rt_web_fetch(p_method, p_url, p_content_type, p_body, &status, &got);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ .m_status = status, .m_body = got } } };",
-			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
 	case "os..cwd":
 		body = "return dx_rt_cwd();"
 	case "strings..last_index":

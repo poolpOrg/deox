@@ -1,0 +1,56 @@
+// What a function with an effect may do with a value whose drop it
+// cannot see (docs/effects.md): borrow it, hand it on, or take a type
+// parameter bounded by the effect. And `return v` written where an
+// expression goes, a match arm or an or's fallback, hands v over as
+// the statement does: nothing of it is dropped here.
+import "time"
+
+interface Named {
+    @noblock fn name() -> string
+}
+
+struct Sleeper : Named {
+    n: int
+}
+
+@noblock fn (s: Sleeper) name() -> string => "sleeper"
+
+fn (s: own Sleeper) drop() => time.sleep(time.millisecond)
+
+@noblock fn borrowed(v: Named) -> int => v.name().len()
+
+@noblock fn handed(v: own Named) -> Named => v
+
+@noblock fn call(f: fn() -> int) -> int => 7
+
+@noblock fn bounded[T: noblock](x: own T) -> int => 1
+
+@noblock fn value[T: copyable](x: own T) -> int => 1
+
+fn make(n: int) -> Sleeper => Sleeper{ n: n }
+
+@noblock fn or_return(o: Option[int]) -> Sleeper {
+    let n = o or return make(0)
+    return make(n)
+}
+
+enum Pick {
+    First
+    Second
+}
+
+@noblock fn arm(p: Pick) -> Sleeper {
+    match p {
+        First  => return make(1)
+        Second => { }
+    }
+    return make(2)
+}
+
+fn main() {
+    let v: Named = Sleeper{ n: 1 }
+    let w = handed(Sleeper{ n: 2 })
+    let x = or_return(Some(3))
+    let y = arm(Second)
+    println(f"{borrowed(v)} {w.name()} {call(fn() => 1)} {bounded(4)} {value(5)} {x.n} {y.n}")
+}
