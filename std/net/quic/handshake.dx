@@ -38,6 +38,7 @@ import "crypto/subtle"
 import "crypto/x25519"
 import "crypto/x509"
 import "encoding/binary"
+import "strings"
 import "time"
 
 /// An encryption level of the handshake (RFC 9001 §4.1.4): which
@@ -503,6 +504,15 @@ pub fn client_config(name: string, alpn: List[string], params: Params) -> Client
 
 fn (h: Handshake) now() -> int => if h.now_at != 0 { h.now_at } else { time.unix() }
 
+// A server's name as it is sent, verified and keyed: without the one
+// trailing dot of a fully qualified name, which server_name does not
+// carry (RFC 6066 §3), so that "host." and "host" are one server. A dot
+// alone, or two at the end, are left as they are.
+fn server_name_of(name: string) -> string {
+    if name.len() > 1 && strings.ends_with(name, ".") && !strings.ends_with(name, "..") { return name[..name.len() - 1] }
+    return name
+}
+
 fn suite_list() -> List[u16] {
     let mut l = [u16][]
     for s in suites { l.push(s) }
@@ -669,7 +679,9 @@ fn handshake(is_client: bool, params: Params) -> Handshake {
 pub fn client_handshake(config: ClientConfig) -> Handshake! {
     if config.alpn.len() == 0 { return Err(alert(internal_alert, "a client offers at least one application protocol")) }
     let mut h = handshake(true, config.params)
-    h.name = config.name
+    // One name for the server: sent, verified, and the tickets kept by.
+    let name = server_name_of(config.name)
+    h.name = name
     h.offered_alpn = config.alpn
     h.offered_suites = config.suites
     h.roots = config.roots
@@ -680,9 +692,9 @@ pub fn client_handshake(config: ClientConfig) -> Handshake! {
     // resumption sends no certificate, so the decision a full handshake
     // would make is made here, with this configuration's roots, name
     // and time.
-    if let Some(t) = config.tickets.for_name(config.name, h.now()) {
+    if let Some(t) = config.tickets.for_name(name, h.now()) {
         if config.suites.contains(t.suite) {
-            if let Some(chain) = trusted_chain(t.chain, config.roots, config.name, config.verify_at) {
+            if let Some(chain) = trusted_chain(t.chain, config.roots, name, config.verify_at) {
                 h.offered = Some(t)
                 h.offered_chain = chain
             }

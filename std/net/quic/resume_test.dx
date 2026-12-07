@@ -570,4 +570,28 @@ fn first_hello_with(c: mut Handshake, ext: string, modes: string) -> string {
     put_message(&m, new_session_ticket, body)
     c.feed(Level.Application, m) or panic("the ticket")
     assert(store.len() == 1, "the ticket kept")
+
+@test fn a_trailing_dot_is_not_sent_and_names_the_same_server() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    // The ClientHello's server_name carries no dot.
+    let mut c = trusting(p.root, "www.example.test.", 0, tickets())
+    let hello = hello_of(&c)
+    let parsed = read_client_hello(hello[4..]) or panic("the ClientHello")
+    let sni = find_ext(parsed.exts, ext_server_name) or panic("server_name")
+    assert(strings.ends_with(sni, "www.example.test") && !strings.contains(sni, "test."), f"server_name {sni:?}")
+    // A full handshake of "host." verifies "host", and its ticket is
+    // the one "host" resumes with, and the other way.
+    let store = tickets()
+    let mut c1 = trusting(p.root, "www.example.test.", 0, store)
+    let mut s1 = ticket_server(p, h3(), keys_of(key_a()), issued_at)
+    let o1 = shake(&c1, &s1)
+    assert(o1.failed == "" && o1.complete && store.len() == 1, f"a full handshake of the dotted name: {o1.failed}")
+    assert(s1.server_name() == "www.example.test", s1.server_name())
+    let mut c2 = trusting(p.root, "www.example.test", 0, store)
+    let mut s2 = ticket_server(p, h3(), keys_of(key_a()), issued_at + 1)
+    resumed(shake(&c2, &s2), "the undotted name, by the dotted one's ticket")
+    let mut c3 = trusting(p.root, "www.example.test.", 0, store)
+    let mut s3 = ticket_server(p, h3(), keys_of(key_a()), issued_at + 2)
+    resumed(shake(&c3, &s3), "the dotted name, by the undotted one's ticket")
+    assert(store.len() == 1, f"{store.len()} entries for one server")
 }

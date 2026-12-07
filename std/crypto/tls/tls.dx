@@ -674,12 +674,16 @@ fn is_ip(name: string) -> bool {
     return true
 }
 
-// The name as the certificate is asked about it: an IPv6 address
-// comes out of the brackets a URL or a "host:port" keeps it in.
+// The name as it is sent and the certificate is asked about it: an
+// IPv6 address comes out of the brackets a URL or a "host:port" keeps
+// it in, and a fully qualified name loses its one trailing dot, which
+// server_name does not carry (RFC 6066 §3) and a certificate's names do
+// not either. A dot alone, or two at the end, are left as they are.
 fn bare_name(name: string) -> string {
     if name.len() >= 2 && name[0] == '[' && name[name.len() - 1] == ']' && strings.contains(name, ":") {
         return name[1..name.len() - 1]
     }
+    if name.len() > 1 && strings.ends_with(name, ".") && !strings.ends_with(name, "..") { return name[..name.len() - 1] }
     return name
 }
 
