@@ -1621,6 +1621,15 @@ func isCopyable(t Type, seen map[*Named]bool) bool {
 		if ConsumingMethod(x) != "" {
 			return false
 		}
+		// A list or a map is copied with its elements: one that holds
+		// what cannot be copied cannot be copied either.
+		if o, ok := x.Underlying().(*Opaque); ok && (o.Name == "List" || o.Name == "Map") {
+			for _, a := range x.Args {
+				if !isCopyable(a, seen) {
+					return false
+				}
+			}
+		}
 		// A copy made field by field would run the destructor twice over
 		// one resource.
 		if x.Method("drop") != nil {
