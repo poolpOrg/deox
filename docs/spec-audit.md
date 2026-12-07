@@ -86,7 +86,8 @@ code.
    `{ 0 }`. For `struct P { s: string }`, `(int, string)()` and
    `[2]string{}` the elements segfault on use. A zeroed `Option` is
    `Some(0)`, because `Some` is variant 0: `[2]Option[int]{}[0] == None`
-   is false. (SPEC §11.2)
+   is false. (SPEC §11.2) Fixed by #1136: both backends write a
+   string and an `Option` with a tag member by member, at any depth.
 3. **Use after free through `defer`.** The deferred statement is
    checked where it is written and nothing stops a later move:
    `let s = ...; defer println(s); take(s)` compiles, and the defer reads
