@@ -878,11 +878,28 @@ unit. The complex power-of-two transforms of 4096 and more stay where
 step 4 left them: what would bring them toward 1.2 times is a pass
 that keeps its streams apart in the cache, which is not this step.</p>
 </li>
-<li><strong>The real transform's separating pass vectorized</strong>, then
+<li>
+<p><strong>The real transform's separating pass vectorized</strong>, then
 <strong>dedicated real radices</strong> (the open question below). The first,
 with 23 to 34% of the time sped up 3 times, gives 1.2 to 1.3 times;
 the second, pocketfft's real butterflies, is what remains of the
-real transforms' gap. Medium, then large.</li>
+real transforms' gap. Medium, then large.</p>
+<p><em>The first done, forward.</em> For an even n, the bins 1 to h − 1 of the
+separation run in lanes (<code>separate_f64</code>, and <code>separate_f32</code> by
+scripts/fftsimd.py): Z[h−k] for consecutive k is a vector loaded and
+reversed, the twiddles come from a split copy of the plan's, and the
+bins go to the scratch's free half and then into place, which a slice
+of <code>Complex[T]</code>, not one of numbers, has to be. The bits are those of
+the scalar separation, which a test holds in float, f64 and f32 for
+every even length to 300. Measured at a load average of 5 to 10, as
+the minimum of six to eight runs taken alternately against main: f64
+real transforms of 1024 1.24 times, of 4096 1.27 times, of 65536
+1.17 times, of 2^20 1.09 times; f32 of 4096 1.51 times and of 65536
+1.28 times; odd lengths, which have no such pass, unchanged. The
+inverse's combining pass was done the same way and gained nothing,
+0.97 to 1.01 times: its bins must first be copied apart into re and
+im, which costs what the lanes save, so it stays scalar.</p>
+</li>
 </ol>
 <p>Together, by these estimates:</p>
 <ul>
