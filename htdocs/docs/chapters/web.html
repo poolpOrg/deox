@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web pages · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../playground.html">Playground</a>
+    <a href="../../security.html">Security</a>
+    <a href="../../performance.html">Performance</a>
+    <a href="../../targets.html">Targets</a>
+    <a href="../../compare.html">Compare</a>
+    <a href="../../docs/README.html" aria-current="page">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › docs › chapters › <b>web.md</b></nav>
+<main>
+<h1 id="web-pages"><a href="#web-pages">Web pages</a></h1>
+<p>A chapter of the reference (docs/reference.md): a program built for a
+browser, the document it changes, the JavaScript it calls, and a
+component. Why these are built this way is in their design sketches:
+docs/js.md, docs/components.md, docs/web-client.md and
+docs/web-event-loop.md.</p>
+<h2 id="what-deox-web-builds"><a href="#what-deox-web-builds">What <code>deox web</code> builds</a></h2>
+<p><code>deox web -o site PATH</code> builds the program for <code>wasi/wasm32</code> and writes
+a directory any static server can serve:</p>
+<ul>
+<li><code>app.wasm</code>, the program;</li>
+<li><code>deox_host.js</code>, which runs it in a page;</li>
+<li><code>index.html</code>, a page that does, shows what the program prints, and
+passes <code>?arg=X</code> as its arguments;</li>
+<li><code>js/</code>, the JavaScript the program calls, the standard library's and
+its own.</li>
+</ul>
+<p>Serve it, <code>python3 -m http.server -d site</code>, and open the address: a
+page cannot load a module from a <code>file://</code> address. A wait (a sleep, an
+event, a fetch) parks its task and returns to the browser's event loop,
+so the page goes on meanwhile.</p>
+<p><strong>What a page weighs.</strong> examples/todo's module is 517,251 bytes,
+158,916 gzipped, and the page of std/ui's benchmark 131,878 gzipped
+against 8,180 for the same page in Preact (2026-12-07). It is code,
+not the runtime (25 KB): the program and std/ui's generic functions
+made for its messages, about 157 KB each, and the cleanup handlers of
+a panic's unwinding, 67 KB; Asyncify, which lets a task park in a
+page, makes all of that code 65% larger. bench/RESULTS.md, "a std/ui
+page: what its module carries", has the tables and what could go next.</p>
+<p>A file built for a page alone has the <code>_wasi</code> suffix, <code>page_wasi.dx</code>, or
+starts with <code>@build(os == "wasi")</code>. <code>deox check -target wasi/wasm32 PATH</code>
+checks it without building.</p>
+<p>The programs of this chapter are checked by the test suite, for a page
+and for this machine, and what the component prints is compared with
+what is shown below; no test loads these pages in a browser. They were
+tried in one by hand. examples/web and examples/todo are the pages CI
+loads in browsers (cmd/deox's browser tests).</p>
+<h2 id="a-page-with-stddom"><a href="#a-page-with-stddom">A page with <code>std/dom</code></a></h2>
+<p><code>std/dom</code> finds, makes and changes the document's elements, with no
+JavaScript of the program's own:</p>
+<pre class="code" data-lang="dx">import "dom"
+
+// In web_page_wasi.js, beside this file.
+extern "js" fn page_title() -&gt; string
+
+fn main() {
+    let title = dom.create("h1")
+    unsafe { title.set_text(page_title()) }
+    let count = dom.create("p")
+    count.set_attr("id", "count")
+    count.set_text("0")
+    let more = dom.create("button")
+    more.set_text("more")
+    let body = dom.body()
+    body.append(title)
+    body.append(count)
+    body.append(more)
+
+    let shown = dom.by_id("count") or panic("no #count")
+    let mut n = 0
+    for _ in more.events("click", 16) {
+        n += 1
+        shown.set_text(f"{n}")
+    }
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/chapters/code/web_page_wasi.dx">Run in the playground</a></p>
+<ul>
+<li><code>dom.by_id(id)</code> and <code>dom.query(selector)</code> find an element, or <code>None</code>.
+<code>dom.create(tag)</code> makes one, <code>append</code>, <code>insert</code> and <code>remove</code> place it,
+and <code>text</code>, <code>set_text</code>, <code>attr</code>, <code>set_attr</code> and <code>remove_attr</code> read and
+change it.</li>
+<li><code>e.events(name, cap)</code> is the element's events, received by a <code>for</code>
+loop: the task waits for each, and the page is not frozen. Up to
+<code>cap</code> wait to be received; beyond that the oldest is dropped.</li>
+<li><code>main</code> does not return while it listens, which is what a page wants.</li>
+<li><code>dom.storage()</code> is the page's <code>localStorage</code>, <code>dom.path()</code> its
+address, and <code>e.property(name)</code> anything else of an element, as a
+<code>js.Value</code> of <code>std/js</code>.</li>
+</ul>
+<h2 id="calling-javascript"><a href="#calling-javascript">Calling JavaScript</a></h2>
+<p>An <code>extern "js"</code> function is implemented in the JavaScript module
+beside the file that declares it, of the same name with <code>.js</code> for
+<code>.dx</code>:</p>
+<pre class="code">export function page_title() { return document.title; }</pre>
+<ul>
+<li>Numbers, <code>bool</code>, <code>string</code>, <code>[]u8</code>, <code>js.Value</code> and <code>js.Promise[T]</code>
+cross. A 64-bit integer is a <code>bigint</code>, and a string is copied.</li>
+<li>A throw is a panic, or the error of a <code>Result[T, js.Error]</code>.</li>
+<li><code>p.wait()</code> on a <code>js.Promise[T]</code> parks the task until it settles.</li>
+<li>The call is foreign: it stands in <code>unsafe</code>, as a C call does, and the
+program is charged <code>ffi</code>.</li>
+<li>The declaration is for <code>wasi/wasm32</code> alone. <code>deox web</code> copies the
+module under <code>js/</code>, and the page refuses to start without it.</li>
+</ul>
+<h2 id="a-component-with-stdui"><a href="#a-component-with-stdui">A component with <code>std/ui</code></a></h2>
+<p>A component is a state, the messages that change it, an <code>update</code> and a
+<code>view</code>:</p>
+<pre class="code" data-lang="dx">import "ui"
+
+struct Counter {
+    n: int
+    // The page's address, which chooses what is shown.
+    at: string
+}
+
+enum Msg {
+    More
+    Later
+    Open(path: string)
+    Went(to: string)
+}
+
+@noblock
+fn (c: mut Counter) update(m: Msg) -&gt; ui.Cmd[Msg] {
+    match m {
+        More       =&gt; c.n += 1
+        Later      =&gt; return ui.after(1000, More)
+        Open(path) =&gt; return ui.push_url(path)
+        Went(to)   =&gt; c.at = to
+    }
+    return ui.none()
+}
+
+fn (c: Counter) view() -&gt; ui.Node[Msg] {
+    if c.at == "/about" {
+        return ui.button([ui.on_click(Open(path: "/"))], [ui.text("back")])
+    }
+    return ui.div([ui.id("counter")], [
+        ui.p([], [ui.text(f"clicks: {c.n}")]),
+        ui.svg([ui.attr("viewBox", "0 0 100 4")], [
+            ui.el("rect", [ui.attr("width", f"{c.n}"), ui.attr("height", "4")], []),
+        ]),
+        ui.button([ui.on_click(More)], [ui.text("more")]),
+        ui.button([ui.on_click(Later)], [ui.text("more, in a second")]),
+        ui.button([ui.on_click(Open(path: "/about"))], [ui.text("about")]),
+    ])
+}</pre>
+<ul>
+<li><strong>The view is a value.</strong> <code>ui.div(attrs, children)</code> and its like make
+a tree and touch no document; <code>ui.el(tag, ...)</code> makes any element and
+<code>ui.attr(name, value)</code> any attribute. A handler names the message its
+event sends: <code>on_click</code>, <code>on_change</code>, <code>on_submit</code>, <code>on_input(fn(s) =&gt;
+...)</code> with the field's text, <code>on_key(key, m)</code>, and <code>on(event, m)</code> for
+any other event.</li>
+<li>**<code>update</code> is the one place the state changes**, and it is
+<code>@noblock</code>: a message never freezes the page. What must wait is a
+command it returns: <code>ui.after(ms, m)</code>, <code>ui.task(fn() =&gt; ...)</code>, which
+runs a function as a task and sends the message it returns,
+<code>ui.batch</code>, <code>ui.stop()</code>, or <code>ui.none()</code>.</li>
+<li>**A list's rows are <code>ui.keyed(key, node)</code>**, so that a row that moves
+keeps its element.</li>
+<li><strong>A drawing is a subtree</strong>: what stands in an <code>svg</code> element
+(<code>ui.svg</code>) is made as SVG's, by where it stands, except what a
+<code>foreignObject</code>, a <code>desc</code> or a <code>title</code> holds, which is HTML again.</li>
+<li><strong>The address is state.</strong> <code>ui.push_url(url)</code> and <code>ui.replace_url(url)</code>
+change it with no page loaded, and <code>ui.on_address(f)</code> sends <code>f</code> of
+the address each time it changes: by those two, and by the back and
+forward buttons. It does not send the address the page starts at,
+which the page reads itself, with <code>dom.path()</code>, below.</li>
+</ul>
+<h2 id="in-a-page-and-on-a-server"><a href="#in-a-page-and-on-a-server">In a page, and on a server</a></h2>
+<p>In a page, <code>ui.run(mount, state)</code> shows the component in an element
+and keeps the document as its view says, patching what changed.
+<code>ui.start</code> takes a first command as well:</p>
+<pre class="code" data-lang="dx">import "dom"
+import "ui"
+
+fn main() {
+    let mount = dom.create("div")
+    dom.body().append(mount)
+    let c = Counter{ n: 0, at: dom.path() }
+    let heard: ui.Cmd[Msg] = ui.on_address(fn(a) =&gt; Went(to: a))
+    discard ui.start(mount, c, heard)
+}</pre>
+<p>Nothing in the component touches a page, so every target builds it.
+<code>deox test</code> tests its <code>update</code> and its <code>view</code>:</p>
+<pre class="code" data-lang="dx">@test fn a_click_counts_and_starts_nothing() {
+    let mut c = Counter{ n: 0, at: "/" }
+    assert(c.update(More).is_none(), "a click starts nothing")
+    assert(!c.update(Later).is_none(), "later is a command")
+    assert(c.n == 1, f"{c.n}")
+}</pre>
+<pre class="code">ok   a_click_counts_and_starts_nothing (2ms)
+ok: 1 passed</pre>
+<p>And a server renders the same view with <code>ui.html</code>, its text and
+attributes escaped:</p>
+<pre class="code" data-lang="dx">@build(os != "wasi")
+
+import "ui"
+
+fn main() {
+    let mut c = Counter{ n: 0, at: "/" }
+    discard c.update(More)
+    discard c.update(More)
+    println(ui.html(c.view()))
+}</pre>
+<pre class="code">&lt;div id="counter"&gt;&lt;p&gt;clicks: 2&lt;/p&gt;&lt;svg viewBox="0 0 100 4"&gt;&lt;rect width="2" height="4"&gt;&lt;/rect&gt;&lt;/svg&gt;&lt;button&gt;more&lt;/button&gt;&lt;button&gt;more, in a second&lt;/button&gt;&lt;button&gt;about&lt;/button&gt;&lt;/div&gt;</pre>
+<h2 id="fetching-with-stdweb"><a href="#fetching-with-stdweb">Fetching with <code>std/web</code></a></h2>
+<p><code>std/web</code> is the page's <code>fetch</code>, shaped as std/net/http's client:</p>
+<pre class="code" data-lang="dx">import "dom"
+import "time"
+import "web"
+
+// Sends a note, and says what the server answered.
+fn send(note: string) -&gt; string {
+    let mut req = web.request("PUT", "/notes/today", note)
+    req.headers.set("Content-Type", "text/plain")
+    let mut c = web.client()
+    c.timeout = 5 * time.second
+    return match c.send(req) {
+        Ok(r) if r.ok() =&gt; f"kept: {r.status} {r.reason}"
+        Ok(r)           =&gt; f"refused: {r.status} {r.reason}"
+        Err(e)          =&gt; e.message()
+    }
+}
+
+fn main() {
+    let p = dom.create("p")
+    dom.body().append(p)
+    match web.get("greeting.txt") {
+        Ok(r)  =&gt; p.set_text(r.body)
+        Err(e) =&gt; p.set_text(e.message())
+    }
+    let out = dom.create("p")
+    dom.body().append(out)
+    out.set_text(send("milk"))
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/chapters/code/web_fetch_wasi.dx">Run in the playground</a></p>
+<ul>
+<li><code>web.get(url)</code> and <code>web.post(url, type, body)</code> send with the default
+client; <code>web.request(method, url, body)</code> makes any request, whose
+<code>headers</code> are set before <code>client.send(req)</code>.</li>
+<li>A response is read whole: <code>status</code>, <code>reason</code>, <code>headers</code> and <code>body</code>.
+A 404 is an <code>Ok</code> response whose <code>ok()</code> is false. An error is <code>Io</code>,
+a request that got no answer; <code>Timeout</code>; or <code>Malformed</code>, one refused
+before it is sent, a body on a GET or a header <code>fetch</code> rejects.</li>
+<li><code>web.client()</code> waits 30 seconds; its <code>timeout</code> and
+<code>follow_redirects</code> are fields. <code>get_ctx</code> and <code>send_ctx</code> give up
+when a context is done, and <code>web.is_cancelled(e)</code> tells that apart.</li>
+<li>The request parks its task and the page goes on. The page's rules
+apply: another origin answers only as its CORS allows, and only the
+headers it exposes are seen.</li>
+<li>Built for another hosted target, a request is an error that says
+there is no page, and <code>std/net/http</code> is the client there; a
+freestanding target has no <code>std/web</code>.</li>
+</ul>
+<h2 id="not-there-yet"><a href="#not-there-yet">Not there yet</a></h2>
+<ul>
+<li>A handler gets a field's text or a key, not the event: <code>on(name, m)</code>
+hears any event, pointer and wheel ones included, but not its
+coordinates or its modifiers.</li>
+<li>A child component is a function from its part of the state, its
+messages wrapped by <code>ui.map</code>: it has no state of its own.</li>
+<li>A page cannot take over the HTML a server rendered (hydration): it
+renders again.</li>
+<li>No WebSocket in a page, and a response's body is read whole, not
+streamed.</li>
+<li><code>std/ui</code> makes rows in 2.4 to 3.2 times Preact's time
+(docs/components.md), and a page is sixteen times Preact's download.</li>
+</ul>
+<p><a href="https://github.com/poolpOrg/deox/issues/1102">#1102</a> lists these and
+the rest; examples/todo is a whole page to read.</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>

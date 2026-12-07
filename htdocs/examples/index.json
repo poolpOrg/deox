@@ -861,6 +861,20 @@
   "fails": true
  },
  {
+  "name": "web_page_wasi",
+  "file": "docs/chapters/code/web_page_wasi.dx",
+  "title": "Web pages",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "web_fetch_wasi",
+  "file": "docs/chapters/code/web_fetch_wasi.dx",
+  "title": "Web pages",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
   "name": "01_hello_name",
   "file": "docs/course/code/01_hello_name.dx",
   "title": "1. Values, functions and printing",

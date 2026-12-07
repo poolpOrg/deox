@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>docs/chapters/code/web_counter/counter.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../../../index.html"><img src="../../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../../index.html#features">Features</a>
+    <a href="../../../../personas.html">Who for</a>
+    <a href="../../../../playground.html">Playground</a>
+    <a href="../../../../security.html">Security</a>
+    <a href="../../../../performance.html">Performance</a>
+    <a href="../../../../targets.html">Targets</a>
+    <a href="../../../../compare.html">Compare</a>
+    <a href="../../../../docs/README.html">Docs</a>
+    <a href="../../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../../index.html">deox</a> › docs › chapters › code › web_counter › <b>counter.dx</b></nav>
+<main>
+<pre class="code source" data-lang="dx">import "ui"
+
+struct Counter {
+    n: int
+    // The page's address, which chooses what is shown.
+    at: string
+}
+
+enum Msg {
+    More
+    Later
+    Open(path: string)
+    Went(to: string)
+}
+
+@noblock
+fn (c: mut Counter) update(m: Msg) -&gt; ui.Cmd[Msg] {
+    match m {
+        More       =&gt; c.n += 1
+        Later      =&gt; return ui.after(1000, More)
+        Open(path) =&gt; return ui.push_url(path)
+        Went(to)   =&gt; c.at = to
+    }
+    return ui.none()
+}
+
+fn (c: Counter) view() -&gt; ui.Node[Msg] {
+    if c.at == "/about" {
+        return ui.button([ui.on_click(Open(path: "/"))], [ui.text("back")])
+    }
+    return ui.div([ui.id("counter")], [
+        ui.p([], [ui.text(f"clicks: {c.n}")]),
+        ui.svg([ui.attr("viewBox", "0 0 100 4")], [
+            ui.el("rect", [ui.attr("width", f"{c.n}"), ui.attr("height", "4")], []),
+        ]),
+        ui.button([ui.on_click(More)], [ui.text("more")]),
+        ui.button([ui.on_click(Later)], [ui.text("more, in a second")]),
+        ui.button([ui.on_click(Open(path: "/about"))], [ui.text("about")]),
+    ])
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../../main.js" defer></script>
+</body>
+</html>
