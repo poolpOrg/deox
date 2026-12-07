@@ -480,7 +480,11 @@ page in WebKitGTK too, through WebKitWebDriver and a WebDriver
 client of its own (cmd/deox/webdriver_test.go), on an Xvfb display
 it starts where there is none: the driver job installs Ubuntu's
 <code>webkit2gtk-driver</code> and <code>xvfb</code> and sets <code>DEOX_WEBKIT_DRIVER</code>, so
-it requires that half as well. And in Safari, through safaridriver
+it requires that half as well. Since #1102 it loads it in a
+headless Firefox too, through geckodriver and the same client: the
+test takes <code>DEOX_FIREFOX_DRIVER</code> or geckodriver on the PATH, which
+GitHub's Ubuntu image has beside Firefox, and the driver job allows
+no skip of it. And in Safari, through safaridriver
 and the same client, where <code>DEOX_SAFARI_DRIVER</code> names it: the
 driver job keeps the page it built (<code>DEOX_WEB_SITE_OUT</code>) as an
 artifact, and ci.yml's safari job, on a macOS runner when the macos
@@ -503,9 +507,11 @@ target to test. The steps above work without it.</li>
 which is not a file or a socket; but setting an <code>img</code>'s <code>src</code> sends
 a request. Charging all of it <code>ffi</code>, as above, is safe and coarse;
 a <code>web</code> capability would need its own roots.</li>
-<li><strong>Which browser in CI.</strong> Chromium headless is in the runners'
-images; Firefox, which has JSPI since 2025, would test a second
-engine at the cost of a second job.</li>
+<li><strong>Which browser in CI.</strong> Answered: Chromium and Firefox headless,
+WebKitGTK on a display of its own on every pull request, and Safari
+on a macOS runner when the macos job runs. Only the first page,
+examples/web, runs in all four: the component pages of
+docs/components.md are driven over DevTools, Chromium alone.</li>
 <li><strong>Typed records across.</strong> A <code>@c</code> struct could cross as a JS object
 with its fields, read from memory by the wrapper; worth it when a
 user needs it, not before.</li>
