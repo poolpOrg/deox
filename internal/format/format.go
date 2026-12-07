@@ -238,6 +238,32 @@ func (p *printer) flushCommentsBefore(n int) {
 	}
 }
 
+// lead takes the block comments written on pos's line before pos, not
+// yet printed, and returns them as they were, each followed by a space:
+// /* a */ b stays /* a */ b, where the comment would otherwise go to
+// the end of the line. A comment on an earlier line, or one that spans
+// lines, is not taken here; the line-level machinery places those.
+func (p *printer) lead(pos token.Pos) string {
+	var sb strings.Builder
+	for p.ci < len(p.comments) {
+		c := p.comments[p.ci]
+		if !c.Block || strings.Contains(c.Text, "\n") || c.Pos.Line != pos.Line || !before(c.Pos, pos) {
+			break
+		}
+		sb.WriteString(c.Text + " ")
+		p.ci++
+	}
+	return sb.String()
+}
+
+func (p *printer) expr(e ast.Expr) string { return p.lead(e.Pos()) + p.exprBare(e) }
+
+func (p *printer) pattern(pt ast.Pattern) string { return p.lead(pt.Pos()) + p.patternBare(pt) }
+
+func (p *printer) typ(t ast.Type) string { return p.lead(t.Pos()) + p.typBare(t) }
+
+func (p *printer) param(prm *ast.Param) string { return p.lead(prm.At) + p.paramBare(prm) }
+
 // item prints one line-level item (a declaration, a statement, a field):
 // the comments before it, a blank line if the source had one, the text,
 // and its trailing comment.
@@ -474,7 +500,7 @@ func (p *printer) decl(d ast.Decl) {
 			return
 		}
 		variant := func(v *ast.Variant) string {
-			t := p.attrs(v.Attrs, v.At.Line) + v.Name
+			t := p.lead(v.At) + p.attrs(v.Attrs, v.At.Line) + v.Name
 			if len(v.Fields) > 0 {
 				var fs []string
 				for _, f := range v.Fields {
@@ -501,6 +527,13 @@ func (p *printer) decl(d ast.Decl) {
 			p.indent++
 			p.lastLine = d.At.Line
 			for _, v := range d.Variants {
+				// The comments on the lines above go out first, so that
+				// one written before the variant on its line is its own.
+				first := v.At.Line
+				if len(v.Attrs) > 0 && v.Attrs[0].At.Line < first {
+					first = v.Attrs[0].At.Line
+				}
+				p.flushCommentsBefore(first)
 				p.item(v.At.Line, endLine(v), variant(v))
 			}
 			p.flushCommentsBefore(endLine(d))
@@ -727,7 +760,7 @@ func shortArm(st ast.Stmt) bool {
 	return false
 }
 
-func (p *printer) param(prm *ast.Param) string {
+func (p *printer) paramBare(prm *ast.Param) string {
 	mode := ""
 	if prm.Shared {
 		mode = "shared "
@@ -784,7 +817,7 @@ func (p *printer) typeList(ts []ast.Type) string {
 // ---------------------------------------------------------------------------
 // Types
 
-func (p *printer) typ(t ast.Type) string {
+func (p *printer) typBare(t ast.Type) string {
 	switch t := t.(type) {
 	case *ast.BorrowType:
 		return "borrow " + p.typ(t.Elem)
@@ -871,7 +904,7 @@ func (p *printer) typ(t ast.Type) string {
 // ---------------------------------------------------------------------------
 // Patterns
 
-func (p *printer) pattern(pt ast.Pattern) string {
+func (p *printer) patternBare(pt ast.Pattern) string {
 	switch pt := pt.(type) {
 	case *ast.WildcardPat:
 		return "_"
@@ -1276,7 +1309,7 @@ func (p *printer) lit(l *ast.BasicLit) string {
 	return l.Lit
 }
 
-func (p *printer) expr(e ast.Expr) string {
+func (p *printer) exprBare(e ast.Expr) string {
 	switch e := e.(type) {
 	case *ast.Ident:
 		return e.Name
