@@ -44,8 +44,8 @@ pub enum Kind {
 ///
 /// Example:
 ///
-///     let p = fft.DctPlan[f64].new(8, fft.Kind.II).normalized(fft.Norm.Ortho)
-///     let mut block = List[f64].filled(8, 1.0)
+///     let p = fft.DctPlan[float].new(8, fft.Kind.II).normalized(fft.Norm.Ortho)
+///     let mut block = List[float].filled(8, 1.0)
 ///     p.forward(&block[..])             // √8 at 0, and zeros
 pub struct DctPlan[T: floating] {
     n: int

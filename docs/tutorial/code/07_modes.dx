@@ -3,13 +3,16 @@ struct Conn {
     sent: int
 }
 
+// A destructor makes Conn a resource: it is closed once, by its owner.
+fn (c: own Conn) drop() => println(f"closed {c.name}")
+
 // Borrow, the default: the function reads and the caller keeps the value.
 fn label(c: Conn) -> string => f"{c.name} ({c.sent} sent)"
 
 // mut: the function changes the caller's value. The call says so with &.
 fn send(c: mut Conn, msg: string) => c.sent += msg.len() as int
 
-// own: the function takes the value. The caller cannot use it afterwards.
+// own: the function takes the resource. The caller cannot use it afterwards.
 fn finish(c: own Conn) => println(f"closing {c.name}")
 
 // A result that is a borrow says so; it borrows from the one parameter.
@@ -26,18 +29,15 @@ fn main() {
     send(&c, "hello")
     println(label(c))
 
-    let spare = c.copy()   // an explicit copy: two values now
-    finish(c)              // c is gone
-    println(label(spare))  // spare is not
+    let name = c.name  // a string is a value: name is a copy of its own
+    finish(c)          // c is gone, and closed
+    println(name)      // name is not
 
     let mut words = [string][]
     words.push("borrow")
     words.push("own")
-    {
-        let w = longest(words)  // a borrow of words, until the block ends
-        println(w)
-    }
-    let kept = longest(words).copy()  // an owned string
-    words.push("mut")                 // fine: nothing borrows words any more
+    let kept = longest(words)  // reads words where it lies
+    println(kept)
+    words.push("mut")  // fine: kept is a value, and keeps its own copy
     println(f"{kept} is still here; {words.len()} words")
 }

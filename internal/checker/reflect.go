@@ -615,7 +615,7 @@ func (c *Checker) matchType(e *ast.MatchExpr, want types.Type) *operand {
 				alts = append(alts, []types.Type{t})
 			}
 		default:
-			c.errorf(arm.Pattern.Pos(), "an arm of a match type names types, int | f64, or interfaces, Encode, or is _")
+			c.errorf(arm.Pattern.Pos(), "an arm of a match type names types, int | float, or interfaces, Encode, or is _")
 		}
 		if wild {
 			for i := range covered {

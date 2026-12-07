@@ -101,17 +101,17 @@ fn report(checks: List[Check], with_times: bool) -> json.Value {
         row["url"] = json.Value.String(c.url)
         row["ok"] = json.Value.Bool(c.outcome.ok())
         match c.outcome {
-            Status(code) => row["status"] = json.Value.Number(code as f64)
+            Status(code) => row["status"] = json.Value.Number(code as float)
             TimedOut     => row["error"] = json.Value.String("timeout")
             Failed(why)  => row["error"] = json.Value.String(why)
         }
-        if with_times { row["millis"] = json.Value.Number(c.millis as f64) }
+        if with_times { row["millis"] = json.Value.Number(c.millis as float) }
         if !c.outcome.ok() { failed += 1 }
         rows.push(json.Value.Object(row))
     }
     let mut top = [string, json.Value]{}
-    top["checked"] = json.Value.Number(checks.len() as f64)
-    top["failed"] = json.Value.Number(failed as f64)
+    top["checked"] = json.Value.Number(checks.len() as float)
+    top["failed"] = json.Value.Number(failed as float)
     top["results"] = json.Value.Array(rows)
     return json.Value.Object(top)
 }

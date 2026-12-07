@@ -98,7 +98,7 @@ let hz = fft.real_freqs(48000, 1.0 / 48000.0)
 ```
 
 - **Complex numbers are std's.** A transform takes and returns
-  `complex.Complex[T]` with `T` of `f32` or `f64`, the type
+  `complex.Complex[T]` with `T` of `float`, `f32` or `f64`, the type
   std/linalg's eigenvalues already return, laid out as its two fields,
   real then imaginary, as C's `double complex` and NumPy's
   `complex128` are.
@@ -295,6 +295,11 @@ docs/tensors.md's kernels are held, rather than to a tolerance. `f32`
 uses `Simd[f32, 8]` and `f64` `Simd[f64, 4]`. std/fft/simd_f32.dx is
 written from simd_f64.dx by scripts/fftsimd.py, so the two are one
 source.
+
+Since `float` is a type of its own (#608 step 5), the 64-bit kernels
+are reached by `float` data, which they view as `[]f64`. A
+`Plan[f64]` is correct, the same bits as a `Plan[float]`, and takes
+the scalar path until #955 lets both types reach them.
 
 ## Helpers
 

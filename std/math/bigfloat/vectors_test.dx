@@ -261,7 +261,7 @@ fn one[P: int](op: int, mode: Rounding, r: mut Rng) -> string {
         let (d, t) = draw[P](&r).to_f64_round(mode)
         // A NaN's bits are the platform's: it is written nan.
         if d != d { return f"nan {t}" }
-        return f"{f64.to_bits(d):016x} {t}"
+        return f"{float.to_bits(d):016x} {t}"
     }
     if op == 10 {
         let mut a = draw[P](&r)

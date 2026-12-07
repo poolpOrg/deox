@@ -48,7 +48,7 @@ HTDOCS = os.path.join(ROOT, "htdocs")
 GITHUB = "https://github.com/poolpOrg/deox"
 
 # The hand-written site, which a build never touches and .gitignore keeps.
-SOURCES = {"README.md", "build.py", "check.py", "index.html", "personas.html",
+SOURCES = {"README.md", "build.py", "check.py", "live.py", "index.html", "personas.html",
            "security.html", "performance.html", "targets.html",
            "compare.html", "for-you.html",
            "playground.html", "playground.js", "presets.json", "data.json",
@@ -781,6 +781,12 @@ def main():
     examples = build_examples(site)
     site.render_all()
     shutil.copyfile(os.path.join(ROOT, "install.sh"), os.path.join(HTDOCS, "install.sh"))
+    # The commit the site was built from, for what checks the live site
+    # against main (live.py); a tree that is no checkout has none.
+    rev = subprocess.run(["git", "-C", ROOT, "rev-parse", "HEAD"], capture_output=True, text=True)
+    if rev.returncode == 0 and re.fullmatch(r"[0-9a-f]{40,64}", rev.stdout.strip()):
+        with open(os.path.join(HTDOCS, "revision.txt"), "w", encoding="utf-8") as fh:
+            fh.write(rev.stdout.strip() + "\n")
 
     # What still points at GitHub for something the repository holds.
     left = []

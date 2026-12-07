@@ -107,13 +107,13 @@ pub fn (s: SolutionIn[U, T]) at(t: float[T], out: mut []float[U]) {
 ///     // A body falling from rest, for one second: y is the height and
 ///     // the speed, so both are metres here, as the speed's time is
 ///     // the solve's.
-///     let fall = fn(t: f64[si.s], x: []f64[si.m], dx: mut []f64[si.m / si.s]) {
+///     let fall = fn(t: float[si.s], x: []float[si.m], dx: mut []float[si.m / si.s]) {
 ///         dx[0] = 0.0 - si.g0 * t
 ///     }
 ///     let opts = ode.options_in[si.m, si.s](1e-9 * si.m).with_rtol(1e-9)
 ///     let sol = ode.solve_in(fall, 0.0 * si.s, 1.0 * si.s, [10.0 * si.m], opts) or panic("solve")
 ///     let want = 10.0 * si.m - 0.5 * si.g0 * (1.0 * si.s) * (1.0 * si.s)
-///     assert(math.abs((sol.last()[0] - want) as f64) < 1e-9, "the height after a second")
+///     assert(math.abs((sol.last()[0] - want) as float) < 1e-9, "the height after a second")
 pub fn solve_in[U: unit, T: unit](
     f: fn(float[T], []float[U], mut []float[U / T]), t0: float[T], t1: float[T],
     y0: []float[U], opts: OptionsIn[U, T],

@@ -85,7 +85,7 @@ fn texts(c: Chunk) -> List[string] {
     let want: [9]string = [
         "4294967295 null 7 1",
         "-2147483648 2147483647 0 -1",
-        f"{f64.to_bits(0.5)} null {f64.to_bits(-1.25)} {f64.to_bits(3.0e38 as f32 as f64)}",
+        f"{float.to_bits(0.5)} null {float.to_bits(-1.25)} {float.to_bits(3.0e38 as f32 as float)}",
         "0 null -86400000000000 1728000000000000000",
         "1000000 null -1000000 1700000000000000000",
         "1000 null -1000 5000",

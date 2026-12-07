@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/types"
 )
 
@@ -25,20 +26,17 @@ import (
 // asmFuncArches are the architectures whose functions in assembly are
 // emitted so far, with the alignment of a function's first instruction
 // as a power of two.
-var asmFuncArches = map[string]int{"amd64": 4, "arm64": 2}
+var asmFuncArches = map[string]int{"amd64": 4, "arm64": 2, "riscv64": 2}
 
 // asmFuncRefusal says why a function written in assembly is not
 // emitted for this build yet, or "".
 func (g *Gen) asmFuncRefusal(d *ast.FuncDecl) string {
 	arch := g.info.Target.Resolve().Arch
-	switch {
-	case d.Extern == "interrupt":
-		return fmt.Sprintf("%s is an interrupt entry written in assembly, which is checked and not compiled yet (#963): keep it in a .S file beside the program for now", d.Name)
-	case d.Extern != "c":
+	if d.Extern != "c" && d.Extern != "interrupt" {
 		return fmt.Sprintf("%s is written in assembly with no convention the compiler emits", d.Name)
 	}
 	if _, ok := asmFuncArches[arch]; !ok {
-		return fmt.Sprintf("%s is written in assembly, which is compiled for amd64 and arm64 so far and not for %s (#963): keep it in a .S file beside the program for now", d.Name, arch)
+		return fmt.Sprintf("%s is written in assembly, which is compiled for amd64, arm64 and riscv64 so far and not for %s (#963): keep it in a .S file beside the program for now", d.Name, arch)
 	}
 	return ""
 }
@@ -72,9 +70,16 @@ func (g *Gen) asmFuncs() string {
 				// underscore on Apple's systems.
 				sb.WriteString("#if defined(__APPLE__)\n#define DX_FN_SYM(x) \"_\" #x\n#else\n#define DX_FN_SYM(x) #x\n#endif\n")
 			}
+			pop := false
 			fmt.Fprintf(&sb, "/* %s: a function written in assembly */\n", d.Name)
 			fmt.Fprintf(&sb, "%s __asm__(\n", AsmMark)
-			sb.WriteString("\t\".text\\n\"\n")
+			if sec, ok := checker.AttrString(d.Attrs, "section"); ok && hasAttrNamed(d.Attrs, "section") {
+				// @section: allocated and executable, as .text is.
+				fmt.Fprintf(&sb, "\t%s\n", cString(fmt.Sprintf(".pushsection %s, \"ax\"\n", sec)))
+				pop = true
+			} else {
+				sb.WriteString("\t\".text\\n\"\n")
+			}
 			fmt.Fprintf(&sb, "\t\".globl \" DX_FN_SYM(%s) \"\\n\"\n", d.Name)
 			fmt.Fprintf(&sb, "\t\".p2align %d\\n\"\n", asmFuncArches[arch])
 			fmt.Fprintf(&sb, "\tDX_FN_SYM(%s) \":\\n\"\n", d.Name)
@@ -85,6 +90,9 @@ func (g *Gen) asmFuncs() string {
 				for _, line := range strings.Split(it.Text.Lit, "\n") {
 					fmt.Fprintf(&sb, "\t%s\n", g.asmFuncLine(block, "\t"+line+"\n"))
 				}
+			}
+			if pop {
+				sb.WriteString("\t\".popsection\\n\"\n")
 			}
 			sb.WriteString(");\n")
 		}

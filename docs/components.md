@@ -1,11 +1,11 @@
 # Components for large front ends: a design sketch
 
-Status: a sketch, decided, being built step by step. Step 1, this page
+Status: built. Step 1, this page
 and the answers to its design questions, step 2, the nodes and
 their HTML in `std/ui`, step 3, the diff, step 4, the runtime that
 runs a component in a page, step 5, components inside components,
-step 6, the to-do list of examples/todo, and step 7, the comparison
-with Preact, are done; step 8, the persona page's line, is left. It was written to find out what a front end of many
+step 6, the to-do list of examples/todo, step 7, the comparison
+with Preact, and step 8, the persona page's line, are done. It was written to find out what a front end of many
 screens needs above `std/dom`, how components hold their state,
 render and handle events in deox's ownership model, and how a page
 built with them compares with one built with a JavaScript framework.
@@ -516,6 +516,11 @@ Each step is one pull request with its tests.
 8. **The persona page.** `htdocs/personas.html`'s web persona gets a
    claim for components and loses "no components" from its "Not yet"
    line; this page's Status is set to built.
+
+   *Done.* The web persona has a claim, "Components", with step 7's
+   figures, and its "Not yet" says what they show: slower than a
+   JavaScript framework at making rows, a download twenty times
+   larger, no hydration, no local state for a child.
 
 ## Decided
 

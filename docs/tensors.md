@@ -4,7 +4,7 @@ Status: being built. Steps 1 to 21 of "How it would be built" are
 done, and their *Done* paragraphs say what was built and how it is
 tested; steps 22 to 26 are the plan of
 [#965](https://github.com/poolpOrg/deox/issues/965), training beyond
-SGD, of which steps 22 and 23 are done; steps 9 to 12 added broadcasting, tensors on the GPU and a
+SGD, of which steps 22 to 24 are done and 25 but for one part; steps 9 to 12 added broadcasting, tensors on the GPU and a
 training run on either
 ([#459](https://github.com/poolpOrg/deox/issues/459)). It was written
 to find out what deox needs to give a machine-learning programmer
@@ -265,6 +265,14 @@ pub fn (a: Tensor[T]) matmul(b: Tensor[T]) -> Tensor[T] {
     }
 }
 ```
+
+Since `float` is a type of its own (#608 step 5), the arm that
+reaches the 64-bit kernels and BLAS is `float`, whose slices the
+kernels view as `[]f64`. A `Tensor[f64]` is correct and takes the scalar path, the
+`_` arm, until #955 lets both types reach them: its sums are added
+in another order than the kernels', so the last bits of a product may
+differ from a `Tensor[float]`'s. The same holds for
+`linalg`'s products.
 
 `match type f.type` exists for a field's type (docs/reflection.md);
 step 3 allows it on a type parameter of the function or its receiver,
@@ -1612,6 +1620,36 @@ are listed under "Open questions".
     it; and the perceptron trains from a frame read from a CSV file
     of the test's own.
 
+    *Done.* std/tensor/data. `data.loader(features, labels, batch)`
+    is an iterator of pairs of tensors, a copy of a batch's rows from
+    each of the two, whose first axis is the examples and whose other
+    axes are kept; `while let Some((x, y)) = batches.next()` is an
+    epoch, and `shuffle(&rng)` or `restart()` begins the next, in a
+    new order drawn from the program's `random.Rng` or in the same.
+    `drop_last()` leaves a short last batch out, `batches()` and
+    `len()` count, and `order()` shows the epoch's order.
+    `data.classes(y)` is a batch of labels as the whole numbers
+    `cross_entropy` takes. `data.from_frame(f, features, label)`
+    makes the two tensors from a frame's columns: `f64`, `i64`,
+    `bool` as 1 or 0, and a decimal, which is what a CSV file's `1.5`
+    is read as, as the float nearest it; a column the frame does not
+    have, one of text or of instants, and one with a null are each
+    an `Error` that names it.
+
+    Tested by std/tensor/data's data_test.dx: ten examples in batches
+    of four, 4, 4 and 2, in the dataset's order, each row with its
+    label, again after `restart()`, and two batches after
+    `drop_last()`; one seed gives two loaders the same three epochs
+    and another seed others, every example once in each, and a second
+    shuffle another order; rows of rank 3 and labels of rank 2 keep
+    their axes; tensors that are not a dataset, and a batch of zero,
+    are refused, and a batch larger than the dataset is the dataset;
+    a frame read from a CSV text gives its numbers and refuses a text
+    column, a missing one and a null by name; and a perceptron of
+    2-4-2 trained with Adam on forty points read from a CSV text, in
+    batches of eight shuffled each epoch, takes its loss below a
+    tenth. It passes under both backends and `-effects`.
+
 25. **`concat`, `slice`, a softmax along any axis and Adam's step, on
     the device.** What `device.Backend` still sends to the host, each
     as kernels over the elements of its result. `slice` gathers
@@ -1632,6 +1670,50 @@ are listed under "Open questions".
     tape's; a step of Adam on the device against the host's, bit for
     bit; and `submissions()` shows that the step no longer reads a
     tensor back.
+
+    *Begun: `slice`, `concat`, the square root and Adam's step.*
+    `device.Tensor` gains `slice(axis, start, end)`, `sqrt()`
+    and the function `device.concat(ts, axis)`, and `device.Backend`
+    calls them where it copied to the processor and back.
+    `slice_kernel` is one invocation a word of the result, which is
+    where it was in the source: blocks of the result from blocks of
+    the tensor, at an offset, with no buffer of strides. `concat` is
+    `concat_kernel`, two tensors' blocks in turn, folded for more
+    operands. Both move words, so an `f64` tensor's two words go as
+    they are; an `f16` or `bf16` one goes through its `f32` widening,
+    as its other operations do. The square root is code 7 of the map
+    kernels, `gpu.sqrt_f32` and `gpu.sqrt_f64`. A slice of no
+    elements is the device's error, since a buffer holds at least
+    one. Adam's step is `adam_kernel`, behind a new operation of
+    `grad.Backend`, `adam_step`, the whole step where a backend has
+    it as one: the device's writes the parameter and the two moments,
+    each at its own index, in one dispatch with no buffer between,
+    and returns false for another element type than `f32`, as the
+    processor always does, and then the rule over the other
+    operations runs.
+
+    Tested by std/tensor/device's shape_test.dx and optim_test.dx, on
+    `gpu.cpu()` and the Vulkan device: every slice and every concat,
+    of one, two and three tensors, along each axis of a tensor of
+    rank 3 against the processor's bit for bit, in `f32`, `f16`,
+    `bf16` and, where the device has them, `f64`; the root of 500
+    numbers and of zeros of both signs, a subnormal, an infinity and
+    a negative number; a tape's concat, a slice and a root with no
+    submission before a read, and the gradients through concat to the
+    processor's; five steps of Adam whose parameter and both moments
+    are the processor's bit for bit, but for a zero's sign, with no
+    submission in a step; and an `f16` parameter, which takes the
+    rule. The package's 22 tests and std/tensor/grad's 20 pass under
+    both backends and `-effects` on the Radeon 8060S.
+
+    *Left: the softmax along another axis than the last.* The
+    processor has two: along the last axis its `f32` kernel, eight
+    lanes, which step 14's device kernels give bit for bit; along
+    another, each line in `float`, in order, rounded to the element
+    type, which a device without `f64` cannot give. Whether the
+    processor's becomes the one kernel along every axis, or the
+    device's is held to a tolerance there, is the user's to say; it
+    still goes to the processor and back.
 
 26. **Dispatches of any length.** `gpu.Device.run` refuses more than
     65,535 workgroups, so an element-wise operation stops at

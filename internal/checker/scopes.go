@@ -231,6 +231,12 @@ func (c *Checker) scopeBorrow(ci *ClosureInfo, sv, v *types.Var, pos token.Pos, 
 		// A borrow made in the body, a loop variable say: it may be
 		// copied into the task when what it borrows outlives the with.
 		root := borrowRoot(v)
+		if (root == nil || root == v || !before(root)) && c.copyLet(v) {
+			// A let of a value, of what does not outlive the with:
+			// the let becomes a copy (SPEC §2.9), which the task
+			// captures as it does any variable of the body.
+			return false
+		}
 		switch {
 		case root == nil || root == v || (root.Borrowed && !root.IsParam):
 			c.errorf(pos, "the task borrows %s, which the checker cannot trace to a variable declared before the with; capture an owned copy: let %s = %s.copy() before %s.start", v.Name(), v.Name(), v.Name(), s)

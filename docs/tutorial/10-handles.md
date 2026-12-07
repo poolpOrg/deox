@@ -53,7 +53,7 @@ fn path(f: ref mut Folder) -> string {
     }
     return match up {
         Some(p) => f"{path(p)}/{f.name}"
-        None    => f.name.copy()
+        None    => f.name
     }
 }
 
@@ -98,8 +98,9 @@ cycles, but a weak back-pointer says what you mean and costs nothing.
 object can both do this, so the exclusivity the compiler proves for
 plain values is checked while the program runs: changing an object
 through one handle while a borrow taken through another is still alive
-panics. Keep borrows through handles short, or copy what you read
-(`h.name.copy()`).
+panics. A `let` of a value read through a handle is a copy from the
+start (`let name = h.name`) and is never in the way; the bindings of a
+`match` and a `for` loop through a handle are borrows, to keep short.
 
 ## When to reach for one
 

@@ -215,8 +215,8 @@ fn scalar_matmul(a: tensor.Tensor[f32], b: tensor.Tensor[f32]) -> tensor.Tensor[
             // tensor.Tensor's kernel adds eight lanes with fma.
             let near = a.matmul(b)
             for i in 0..near.len() {
-                let x = got.data()[i] as f64
-                let y = near.data()[i] as f64
+                let x = got.data()[i] as float
+                let y = near.data()[i] as float
                 assert(math.abs(x - y) <= 1e-4 * (1.0 + math.abs(y)), f"{what}: element {i} is {x}, and tensor.Tensor's {y}")
             }
         }
@@ -408,8 +408,8 @@ fn half_ops[T: numeric](dev: gpu.Device, name: string) -> Result[(), gpu.Error] 
     same_half(f"{dev.name()}: {name} matmul", got, scalar_matmul(a.to[f32](), b.to[f32]()).to[T]())
     let near = a.matmul(b)
     for i in 0..near.len() {
-        let x = got.data()[i] as f64
-        let y = near.data()[i] as f64
+        let x = got.data()[i] as float
+        let y = near.data()[i] as float
         assert(math.abs(x - y) <= 0.01 * (1.0 + math.abs(y)), f"{name} matmul element {i}: {x} on the device, {y} on the processor")
     }
     return Ok(())
@@ -498,7 +498,7 @@ fn scalar_matmul64(a: tensor.Tensor[f64], b: tensor.Tensor[f64]) -> tensor.Tenso
             same64(f"{dev.name()}: f64 matmul {a.shape_text()} by {b.shape_text()}", got, scalar_matmul64(a, b))
             let near = a.matmul(b)
             for i in 0..near.len() {
-                assert(math.abs(got.data()[i] - near.data()[i]) <= 1e-12 * (1.0 + math.abs(near.data()[i])), f"f64 matmul element {i}")
+                assert(math.abs((got.data()[i] - near.data()[i]) as float) <= 1e-12 * (1.0 + math.abs(near.data()[i] as float)), f"f64 matmul element {i}")
             }
         }
     }
