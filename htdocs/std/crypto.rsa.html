@@ -62,9 +62,12 @@ has no reason to use it. Signing a digest computed elsewhere, raw
 RSA without padding, and keys with more than two primes are not
 offered either.</p>
 <p>Keys. <code>generate</code> makes keys of 2048 bits and up and refuses smaller
-ones with the error <code>KeySize</code>; 3072 is the size to pick today. Keys
-read from elsewhere are taken as they are, small ones included: what
-to accept from others is the caller&#39;s policy. A private key reads
+ones with the error <code>KeySize</code>; 3072 is the size to pick today. A key
+read from elsewhere is held to a lower floor, 1024 bits, so that old
+signatures still verify, and to a public exponent that is odd and 3
+or more: a smaller modulus is factored in hours, and with e = 1 a
+&#34;signature&#34; is the padded message itself. Whether 1024 is enough for
+what is accepted from others is still the caller&#39;s policy. A private key reads
 from PKCS #8 (&#34;PRIVATE KEY&#34;), encrypted PKCS #8 (&#34;ENCRYPTED PRIVATE
 KEY&#34;, with a passphrase) and PKCS #1 (&#34;RSA PRIVATE KEY&#34;), DER or
 PEM, and writes as PKCS #8, encrypted or not. A public key reads
@@ -129,10 +132,14 @@ choice, 4096 a slow one.</p>
 <h3 id="private_from_key"><a href="#private_from_key">fn private_from_key</a></h3>
 <pre>pub fn private_from_key(key: <a href="crypto.pkey.html#Key">pkey.Key</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PrivateKey">PrivateKey</a>, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
 <p>The PrivateKey of a key of the library, which must be an RSA
-private key: how <code>x509</code> and the other packages hand one over.</p>
+private key: how <code>x509</code> and the other packages hand one over. It is
+refused when its modulus is under 1024 bits, or its public exponent
+even or under 3.</p>
 <h3 id="public_from_key"><a href="#public_from_key">fn public_from_key</a></h3>
 <pre>pub fn public_from_key(key: <a href="crypto.pkey.html#Key">pkey.Key</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PublicKey">PublicKey</a>, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
-<p>The PublicKey of a key of the library, which must be an RSA key.</p>
+<p>The PublicKey of a key of the library, which must be an RSA key. It
+is refused when its modulus is under 1024 bits, or its public
+exponent even or under 3.</p>
 <h3 id="private_from_der"><a href="#private_from_der">fn private_from_der</a></h3>
 <pre>pub fn private_from_der(der: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PrivateKey">PrivateKey</a>, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
 <p>The private key of DER that is not encrypted: PKCS #8, or PKCS #1
