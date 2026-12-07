@@ -52,7 +52,7 @@ func TestCheckTree(t *testing.T) {
 	if out, _, code := cli(t, cache, dir, "", "check", "tree/good"); code != 0 || out != "ok\n" {
 		t.Errorf("check tree/good: exit %d: %q", code, out)
 	}
-	if _, errs, code := cli(t, cache, dir, "", "check", "tree/bare"); code != 1 || !strings.Contains(errs, "holds no .dx file for ") {
+	if _, errs, code := cli(t, cache, dir, "", "check", "tree/bare"); code != 1 || !strings.Contains(errs, "deox check: no .dx files in ") {
 		t.Errorf("check tree/bare: exit %d\n%s", code, errs)
 	}
 	if _, errs, code := cli(t, cache, dir, "", "check", "nothing/..."); code != 1 || errs == "" {

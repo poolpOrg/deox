@@ -112,7 +112,7 @@ func TestCLIMistakes(t *testing.T) {
 		{[]string{"run", "hello"}, 1, "deox run: hello: no such file or directory; did you mean hello.dx?\n"},
 		{[]string{"check", "helo.dx"}, 1, "deox check: helo.dx: no such file or directory; did you mean hello.dx?\n"},
 		{[]string{"fmt", "nofile.dx"}, 1, "deox fmt: nofile.dx: no such file or directory\n"},
-		{[]string{"check", "empty"}, 1, "empty holds no .dx file for " + runtime.GOOS + "/" + runtime.GOARCH + "\n"},
+		{[]string{"check", "empty"}, 1, "deox check: no .dx files in empty for " + runtime.GOOS + "/" + runtime.GOARCH + "\n"},
 		{[]string{"run", "lib"}, 1, "lib has no fn main: a program starts at fn main(); for a package of tests, deox test lib\n"},
 		{[]string{"test", "hello.dx"}, 2, "deox test: hello.dx is a file; deox test DIR runs the tests of the package in DIR: deox test .\n"},
 	} {

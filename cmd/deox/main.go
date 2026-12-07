@@ -106,7 +106,8 @@ func check(name string, src []byte) *checker.Info {
 	printWarnings(info)
 	if len(errs) == 1 && src == nil && strings.HasPrefix(errs[0].Msg, "no .dx files in ") {
 		// Not an error of the source: there is none.
-		fmt.Fprintf(os.Stderr, "%s holds no .dx file for %s\n", name, tgt)
+		// The words scripts/ci-cross-targets.sh looks for, after a colon.
+		fmt.Fprintf(os.Stderr, "deox check: no .dx files in %s for %s\n", name, tgt)
 		os.Exit(1)
 	}
 	for _, e := range errs {
