@@ -1098,20 +1098,32 @@ func TestDocKeeps(t *testing.T) {
 }
 
 // TestDocKeepsOnce documents the prelude, which its check meets twice,
-// as every package's prelude and as the directory documented: what a
-// function keeps is said once.
+// as every package's prelude and as the directory documented: no
+// function says a kept parameter twice. (Once std's modes are read
+// from bodies, #608 step 10, List.insert keeps x and Set.insert keeps
+// x; before, the prelude writes every mode and nothing is said.)
 func TestDocKeepsOnce(t *testing.T) {
 	t.Parallel()
 	p, err := Build("../../std/prelude", Options{ImportPath: "prelude", StdRoot: "../../std"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var sb strings.Builder
-	if err := WriteBrief(&sb, p, []string{"List.insert"}); err != nil {
-		t.Fatal(err)
+	check := func(f *Func) {
+		seen := map[string]bool{}
+		for _, k := range f.Keeps {
+			if seen[k] {
+				t.Errorf("%s.%s keeps %v: %s twice", f.Recv, f.Name, f.Keeps, k)
+			}
+			seen[k] = true
+		}
 	}
-	if got := sb.String(); !strings.Contains(got, "Keeps x.") || strings.Contains(got, "Keeps x, x") {
-		t.Errorf("deox doc -brief prelude List.insert:\n%s", got)
+	for _, f := range p.Funcs {
+		check(f)
+	}
+	for _, ty := range p.Types {
+		for _, m := range ty.Methods {
+			check(m)
+		}
 	}
 }
 
