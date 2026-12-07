@@ -13,6 +13,34 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-07, a page's budget: events queued by the page
+
+std/ui's listeners were the program's: each event entered WebAssembly
+to be read, and was sent on the loop's channel. #1209 kept what did not
+fit in that channel beside it, and the uibench page grew 3,386 bytes
+gzipped for it, unmeasured until afterwards. Shrinking that list in
+deox made it larger still (124,569), so the listeners moved into
+ui_wasi.js instead. Each event is a record queued by the page, which
+the loop takes when it runs; docs/components.md, step 10, says how.
+
+Each page was built with `deox web`, and its files gzipped one by one
+by Go at its best compression, as `TestUIBench` and
+`TestWebPageBudget` count them:
+
+| | main at bf29bc420 (#1209) | events queued by the page |
+|---|---:|---:|
+| uibench page | 382,592 bytes, 123,514 gzipped | 339,913, 111,149 |
+| uibench `app.wasm`, `gzip -9` | 108,321 | 94,677 |
+| examples/todo `app.wasm`, as the budget counts it | | 133,474 |
+| examples/todo `app.wasm`, `gzip -9` | 144,535 | 131,872 |
+
+The page is 13.6 times Preact's 8,180 bytes gzipped, and smaller than
+before #1209 (120,128). `TestWebPageBudget` holds the uibench page to
+112,300 bytes and examples/todo's module to 134,800, each what it
+weighed here plus about one percent. A change that grows either past
+its budget fails the test, and says so in this file and raises the
+number in the same change.
+
 ## 2026-12-07, rendering in the turn
 
 `TestUIBench` on main at c1a8f1dc and with std/ui's loop rendering as
