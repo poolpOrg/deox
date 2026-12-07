@@ -119,7 +119,40 @@ pulls that branch on a timer and serves its `htdocs/` as it is, and
 runs the playground's service
 ([`deploy/README.md`](../deploy/README.md)). GitHub Pages is off for
 the repository; `CNAME` names deox.cc. `build.py`, `check.py`,
-`presets.json` and this file are in the directory but are not pages.
+`live.py`, `presets.json` and this file are in the directory but are
+not pages.
+
+### Is the live site main's?
+
+Three things stand between a commit on main and deox.cc: the build of
+the site, the server's pull of the branch `site`, and the server's
+rebuild of the playground's compiler. `live.py` asks the site what it
+serves and says which of them is behind, and by how much:
+
+    git fetch origin main site
+    python3 -I htdocs/live.py
+
+- **site build**: `build.py` writes the commit it builds from in
+  `revision.txt`, so the head of the branch `site` says which commit of
+  main it is. It must be main's head, or main's head must be younger
+  than the grace (20 minutes).
+- **server pull**: what deox.cc serves must be that head: its
+  `revision.txt`, and the bytes of every file at the top of `htdocs/`
+  and of forty below it, each compared with the blob the branch holds.
+- **playground rebuild**: `/api/revision` states the commit the
+  compiler was built from; it must be main's head, within the grace,
+  and no build may have failed since.
+- **playground probe**: the first program of `presets.json`'s `first`,
+  compiled by the service and run under node with this tree's host,
+  must print what is written there. It is the one compile the check
+  asks for.
+
+A line starts with `ok`, `STALE`, `MISSING` (a site built before
+`revision.txt`, a service built before `/api/revision`), `FAIL` or
+`CANNOT tell`; the status is 0 when all is current, 1 when something is
+stale or missing, 2 when the site did not answer. It sends nothing but
+GETs for pages and that one program, about seventy requests in a few
+seconds, and needs python3, git, and node for the probe.
 
 ## Keeping the code honest
 

@@ -312,10 +312,10 @@ fn fold(xs: []u8) -> u64 { return xs.len() as u64 }
         for w in mine { s.start(fn() { return Ok(w.len()) }) }
         s.wait()?
     }`, "the task borrows w, which derives from mine, declared inside this with block and dropped before the scope waits; declare mine before the with, or capture an owned copy: let w = w.copy()"},
-		{"an owned copy of it", `with s = task.scope() {
+		{"a let of it is a copy", `with s = task.scope() {
         let mine = [string][]
         for w in mine {
-            let word = w.copy()
+            let word = w
             s.start(fn() { return Ok(word.len()) })
         }
         s.wait()?

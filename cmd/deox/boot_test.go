@@ -21,7 +21,8 @@ import (
 // freestanding.md, step 5): a multiboot kernel for x86-64 under
 // qemu-system-x86_64, one for arm64's virt machine under
 // qemu-system-aarch64, and one for riscv64's under qemu-system-riscv64,
-// which OpenSBI starts in supervisor mode (docs/targets.md, step 3). The boot code is assembly that turns paging on
+// which OpenSBI starts in supervisor mode (docs/targets.md, step 3). The boot code is a function written in assembly in the deox half
+// (docs/asm.md, #963), with no .S file: it turns paging on
 // over page tables the deox half exports, with @align(4096) and
 // @export; the host is C with no library, which finds the initrd
 // where the boot loader put it and calls dx_start. The deox half
@@ -123,11 +124,13 @@ func TestBoot(t *testing.T) {
 			case "riscv64":
 				abi = append(abi, target.FreeArchFlags(target.Target{OS: "none", Arch: "riscv64"})...)
 			}
-			hostObj, bootObj := filepath.Join(dir, c.arch+"-host.o"), filepath.Join(dir, c.arch+"-boot.o")
+			// No assembly file: the entry is a function written in
+			// assembly in the deox half, boot_ARCH.dx (docs/asm.md,
+			// #963), and so are the early stack and the headers.
+			hostObj := filepath.Join(dir, c.arch+"-host.o")
 			run("clang", append(append(abi, cflags...), "-c", filepath.Join(boot, "host.c"), "-o", hostObj)...)
-			run("clang", append(abi, "-c", filepath.Join(boot, "boot_"+c.arch+".S"), "-o", bootObj)...)
 			kernel := filepath.Join(dir, c.arch+"-kernel.elf")
-			run("ld.lld", "-nostdlib", "-static", "-T", filepath.Join(boot, "link_"+c.arch+".ld"), "-o", kernel, bootObj, hostObj, obj)
+			run("ld.lld", "-nostdlib", "-static", "-T", filepath.Join(boot, "link_"+c.arch+".ld"), "-o", kernel, hostObj, obj)
 
 			checkPlacement(t, kernel, c.table)
 			checkAsm(t, kernel, c.arch)

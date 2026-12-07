@@ -65,6 +65,7 @@ type options struct {
 	MaxSource int64         // the largest source accepted, in bytes
 	Jobs      int           // compiles at once
 	Cache     int           // compiled programs kept in memory
+	Revision  string        // the file that holds the commit the compiler was built from
 	Log       *log.Logger   // one line per API request; log.Default when nil
 }
 
@@ -82,7 +83,16 @@ func main() {
 	flag.Int64Var(&o.MaxSource, "max-source", 65536, "largest source accepted, in bytes")
 	flag.IntVar(&o.Jobs, "jobs", 2, "compiles at once")
 	flag.IntVar(&o.Cache, "cache", 128, "compiled programs kept in memory")
+	flag.StringVar(&o.Revision, "revision", "", "the file that holds the commit the compiler was built from (REVISION beside the binary's directory)")
 	flag.Parse()
+	if o.Revision == "" {
+		// deploy/update-playground.sh installs this binary in
+		// /opt/deox/bin and writes /opt/deox/REVISION when a build of
+		// main is in place.
+		if exe, err := os.Executable(); err == nil {
+			o.Revision = filepath.Join(filepath.Dir(filepath.Dir(exe)), "REVISION")
+		}
+	}
 	o.Log = log.New(os.Stderr, "", log.LstdFlags)
 	// The write timeout covers a compile that waits for a slot and then
 	// runs to its timeout; the header timeout is what keeps an idle
@@ -129,6 +139,7 @@ func newServer(o options) http.Handler {
 	mux.Handle("/api/deox_host.js", s.api(s.hostJS))
 	mux.Handle("/api/deox_test.js", s.api(s.testsJS))
 	mux.Handle("/api/health", s.api(s.health))
+	mux.Handle("/api/revision", s.api(s.revision))
 	mux.Handle("/api/", s.api(http.NotFound))
 	if o.Htdocs != "" {
 		mux.Handle("/", http.FileServer(http.Dir(o.Htdocs)))
@@ -452,6 +463,45 @@ func (s *server) testsJS(w http.ResponseWriter, r *http.Request) {
 func (s *server) health(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	io.WriteString(w, "ok\n")
+}
+
+// revisionName is what a file of the updater holds: a commit's hash.
+var revisionName = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
+
+// revision is GET /api/revision: the commit of main the compiler here
+// was built from, as the updater wrote it (deploy/update-playground.sh)
+// once that build compiled a hello world, and, when the updater's last
+// build failed and the binaries before it were put back, the commit
+// that failed. The file is read at each request: the updater writes it
+// after it has restarted the service. It is what tells a playground
+// that is behind main from one that is not (htdocs/live.py); a service
+// nobody deployed that way has no such file, and says so.
+func (s *server) revision(w http.ResponseWriter, r *http.Request) {
+	read := func(path string) string {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return ""
+		}
+		if rev := strings.TrimSpace(string(b)); revisionName.MatchString(rev) {
+			return rev
+		}
+		return ""
+	}
+	var rev, failed string
+	if s.opts.Revision != "" {
+		rev = read(s.opts.Revision)
+		failed = read(filepath.Join(filepath.Dir(s.opts.Revision), "FAILED"))
+	}
+	if rev == "" && failed == "" {
+		http.Error(w, "no revision is recorded for this service", http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	json.NewEncoder(w).Encode(struct {
+		Revision string `json:"revision,omitempty"`
+		Failed   string `json:"failed,omitempty"`
+	}{rev, failed})
 }
 
 // wasmCache keeps the modules of the last programs compiled, by the

@@ -5,16 +5,16 @@ import "units"
 
 unit m
 
-fn name_of[U: unit](x: f64[U]) -> string {
-    return units.name(x)                // ERROR "units.name of f64[U] is resolved at the call, and a function generic in units has one instance for every unit; take the name as a parameter, or ask for it where the unit is known"
+fn name_of[U: unit](x: float[U]) -> string {
+    return units.name(x)                // ERROR "units.name of float[U] is resolved at the call, and a function generic in units has one instance for every unit; take the name as a parameter, or ask for it where the unit is known"
 }
 
 fn main() {
-    let d: f64[m] = 1.0
+    let d: float[m] = 1.0
     let plain = 2.0
     println(units.name(d))
-    println(units.name(plain))            // ERROR "units.name of a value of type f64: it has no unit; units.name takes a number with one, an f64[m]"
-    println(units.name("m"))              // ERROR "it is not a number; units.name takes a number with a unit, an f64[m]"
+    println(units.name(plain))            // ERROR "units.name of a value of type float: it has no unit; units.name takes a number with one, a float[m]"
+    println(units.name("m"))              // ERROR "it is not a number; units.name takes a number with a unit, a float[m]"
     println(units.name(d, d))             // ERROR "units.name takes one number with a unit, units.name(x)"
     println(name_of(d))
 }

@@ -1,11 +1,11 @@
 # Components for large front ends: a design sketch
 
-Status: a sketch, decided, being built step by step. Step 1, this page
+Status: built. Step 1, this page
 and the answers to its design questions, step 2, the nodes and
 their HTML in `std/ui`, step 3, the diff, step 4, the runtime that
-runs a component in a page, step 5, components inside components, and
-step 6, the to-do list of examples/todo, are done; steps 7 and 8 are
-not started. It was written to find out what a front end of many
+runs a component in a page, step 5, components inside components,
+step 6, the to-do list of examples/todo, step 7, the comparison
+with Preact, and step 8, the persona page's line, are done. It was written to find out what a front end of many
 screens needs above `std/dom`, how components hold their state,
 render and handle events in deox's ownership model, and how a page
 built with them compares with one built with a JavaScript framework.
@@ -458,9 +458,69 @@ Each step is one pull request with its tests.
    page; the step does not fail CI on a number, but its job keeps
    the timings as an artifact. The reference framework is a download,
    asked for when the step starts.
+
+   *Done.* The reference is Preact, the user's choice, 10.19.3.
+   `TestUIBench` (cmd/deox/ui_bench_test.go) builds
+   cmd/deox/testdata/uibench, the benchmark's page written with
+   `std/ui`, and serves beside it cmd/deox/testdata/uibench-preact, the
+   same page written by hand against Preact's `h` and hooks, without
+   JSX or a build, after the shape of js-framework-benchmark's keyed
+   Preact page: one component, rows drawn in place with a key each, no
+   memoisation. Preact's two minified files are kept with their
+   licence under that page's `third_party/preact`, with where they
+   came from and their hashes. One script, evaluated in each page over
+   DevTools, clicks through the nine operations, each from the state
+   it needs, and times it from the click to the animation frame after
+   the document shows its result. The test fails when an operation
+   never shows its result, and on no number; it logs the table, and
+   writes it to the file `DEOX_UI_BENCH_OUT` names.
+
+   The figures of one run, the median of ten of each operation, in a
+   headless Chromium 153 on Linux 7.2 (an AMD Ryzen AI Max+ 395, 32
+   threads, a machine that was building other things at the time):
+
+   | Operation | std/ui, ms | Preact, ms | ratio |
+   |---|---:|---:|---:|
+   | create 1,000 rows | 155.6 | 48.3 | 3.2 |
+   | replace 1,000 rows | 152.1 | 53.1 | 2.9 |
+   | update every 10th row | 43.1 | 29.8 | 1.5 |
+   | select a row | 51.6 | 34.6 | 1.5 |
+   | swap two rows | 40.5 | 24.7 | 1.6 |
+   | remove a row | 35.1 | 28.5 | 1.2 |
+   | create 10,000 rows | 1151.2 | 474.0 | 2.4 |
+   | append 1,000 rows | 143.5 | 57.4 | 2.5 |
+   | clear 1,000 rows | 40.8 | 23.9 | 1.7 |
+
+   The std/ui page is 576,837 bytes, 171,523 gzipped: the WebAssembly
+   module, the host's JavaScript and the page. The Preact page is
+   19,720 bytes, 8,180 gzipped.
+
+   How to read them. A time includes the frames the script waits for,
+   which is why no operation is under about 24 ms on either page, and
+   std/ui renders at the next animation frame where Preact renders in
+   the same turn, which is one frame of the difference on every line.
+   The times moved by half between runs on that machine; the ratios
+   moved less: std/ui took 2.4 to 3.2 times Preact's time where rows
+   are made, and 1.2 to 1.7 times where a few change. Where rows are
+   made the time is the document's: each element, attribute and text
+   is a call from WebAssembly into JavaScript, one at a time. The diff
+   itself is not what costs: a thousand rows swapped, updated or
+   cleared stay near the floor. The download is twenty times Preact's,
+   most of it the runtime and the standard library a module carries
+   whatever it uses of them.
+
+   What this does not measure: it is not js-framework-benchmark's own
+   harness, which times paints from a trace, so these numbers are not
+   to be set beside its published tables; one browser, one machine;
+   no memory figures; and the pages have no style sheet.
 8. **The persona page.** `htdocs/personas.html`'s web persona gets a
    claim for components and loses "no components" from its "Not yet"
    line; this page's Status is set to built.
+
+   *Done.* The web persona has a claim, "Components", with step 7's
+   figures, and its "Not yet" says what they show: slower than a
+   JavaScript framework at making rows, a download twenty times
+   larger, no hydration, no local state for a child.
 
 ## Decided
 
@@ -557,6 +617,18 @@ The user's answers to the questions this page first left open:
   - `run` replaces what the mount held, and nothing else may change
     the mount's contents while it runs: a patch that does not find its
     node is a panic that says so.
+- **Decided in step 7, for review.**
+  - Preact's `dist/preact.min.js`, `hooks/dist/hooks.umd.js` and
+    `LICENSE` are in the repository (the user's yes), so that the
+    comparison runs in CI without the network.
+  - The two pages draw their labels from word lists of their own, not
+    js-framework-benchmark's, and I copied none of its code: the
+    Preact page follows the shape of its keyed Preact page and says
+    which commit.
+  - What the figures point at, if the row-making times matter: fewer
+    calls into the page for a subtree made whole (an element's HTML
+    set once, or one call that builds a row), before any change to the
+    diff.
 - **Found by step 7's page, and fixed.** A page whose only task was
   `ui.run` stopped as soon as it was shown: the loop waited on a queue
   that the page's callbacks fill, and with no promise pending the

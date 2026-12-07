@@ -30,8 +30,8 @@ fn escape4(cr: Simd[f64, 4], ci: Simd[f64, 4]) -> Simd[i64, 4] {
 // The scalar count of one point, for the pixels of a row past the
 // last four.
 fn escape(cr: f64, ci: f64) -> int {
-    let mut zr = 0.0
-    let mut zi = 0.0
+    let mut zr: f64 = 0.0
+    let mut zi: f64 = 0.0
     let mut i = 0
     while i < 50 && zr * zr + zi * zi <= 4.0 {
         let t = zr * zr - zi * zi + cr

@@ -3,14 +3,16 @@
 // matrix, in deox, or on BLAS and LAPACK in a build with -with blas
 // (docs/numerics.md).
 //
-//   let a = tensor.from[f64]([4.0, 1.0, 1.0, 3.0], [2, 2])
-//   let x = linalg.solve(a, tensor.from[f64]([1.0, 2.0], [2]))?
+//   let a = tensor.from[float]([4.0, 1.0, 1.0, 3.0], [2, 2])
+//   let x = linalg.solve(a, tensor.from[float]([1.0, 2.0], [2]))?
 //
 // A matrix is a row-major Tensor of rank 2, a vector one of rank 1. The
 // deox code gives the same bits on every target and under both
 // backends; a build with -with blas gives BLAS's, which differ in the
 // last places from one library or processor to the next. LU and the
-// eigenvalues are over f64, as LAPACK's d routines are.
+// eigenvalues are over float, as LAPACK's d routines are. The products
+// take any numeric type: of a Tensor[f64] they are correct and take
+// the scalar path, not the kernels or BLAS, until #955.
 
 import "math"
 import "tensor"
@@ -58,8 +60,8 @@ fn op_dims[T: numeric](t: tensor.Tensor[T], tr: bool) -> (int, int) {
 /// n and c m by n.
 ///
 /// Example:
-///     let a = tensor.from[f64]([1.0, 2.0, 3.0, 4.0], [2, 2])
-///     let c = linalg.gemm(1.0, a, a, 0.0, tensor.zeros[f64]([2, 2]))
+///     let a = tensor.from[float]([1.0, 2.0, 3.0, 4.0], [2, 2])
+///     let c = linalg.gemm(1.0, a, a, 0.0, tensor.zeros[float]([2, 2]))
 ///     assert(c.at([1, 1]) == 22.0, "3 * 2 + 4 * 4")
 pub fn gemm[T: numeric](alpha: T, a: tensor.Tensor[T], b: tensor.Tensor[T], beta: T, c: tensor.Tensor[T]) -> tensor.Tensor[T] {
     return gemm_t(false, false, alpha, a, b, beta, c)
@@ -216,8 +218,8 @@ pub fn (f: LU) solve(b: tensor.Tensor[float]) -> tensor.Tensor[float] {
 /// LU with partial pivoting, LAPACK's dgesv in a build with -with blas.
 ///
 /// Example:
-///     let a = tensor.from[f64]([2.0, 1.0, 1.0, 3.0], [2, 2])
-///     let x = linalg.solve(a, tensor.from[f64]([3.0, 4.0], [2])) or panic("singular")
+///     let a = tensor.from[float]([2.0, 1.0, 1.0, 3.0], [2, 2])
+///     let x = linalg.solve(a, tensor.from[float]([3.0, 4.0], [2])) or panic("singular")
 ///     assert(math.abs(x.at([0]) - 1.0) < 1e-12 && math.abs(x.at([1]) - 1.0) < 1e-12, "x = (1, 1)")
 pub fn solve(a: tensor.Tensor[float], b: tensor.Tensor[float]) -> tensor.Tensor[float]! {
     let n = want_square(a, "solve's a")

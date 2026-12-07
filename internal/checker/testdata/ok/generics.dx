@@ -1,6 +1,6 @@
 // Generics, interfaces, associated types, closures.
 pub interface HasArea {
-    fn area() -> f64
+    fn area() -> float
 }
 
 pub interface Iterator {
@@ -9,9 +9,9 @@ pub interface Iterator {
 }
 
 struct Square : HasArea {
-    side: f64
+    side: float
 }
-fn (s: Square) area() -> f64 => s.side * s.side
+fn (s: Square) area() -> float => s.side * s.side
 
 struct Counter {
     n: int
@@ -42,7 +42,7 @@ fn collect[I, T](it: own I) -> List[T] where I: Iterator, I.Item == T {
     return out
 }
 
-fn sum_areas[T: HasArea](xs: []T) -> f64 {
+fn sum_areas[T: HasArea](xs: []T) -> float {
     let mut total = 0.0
     for x in xs { total += x.area() }
     return total

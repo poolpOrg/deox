@@ -21,7 +21,7 @@ fn say(name: string, n: u64) -> u64 {
     return n
 }
 
-@noinline fn hidden(x: f64) -> f64 => x * os.args().len() as f64
+@noinline fn hidden(x: float) -> float => x * os.args().len() as float
 
 fn main() {
     if os.args().len() > 1 {
