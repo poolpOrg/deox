@@ -25,9 +25,13 @@ fn classify(n: int) -> string {
     }
 }
 
-fn keep(n: own Noisy) -> string => n.name
+fn keep(n: Noisy) -> string {
+    let name = n.name
+    drop(n)
+    return name
+}
 
-fn route(m: own Msg) -> string {
+fn route(m: Msg) -> string {
     return match own m {
         Text(s) if s.len() == 0 => "empty"
         Text(s) if s[0] == '!'  => s

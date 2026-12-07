@@ -19,13 +19,19 @@ fn (s: own Sleeper) drop() => time.sleep(time.millisecond)
 
 @noblock fn borrowed(v: Named) -> int => v.name().len()
 
-@noblock fn handed(v: own Named) -> Named => v
+@noblock fn handed(v: Named) -> Named => v
 
 @noblock fn call(f: fn() -> int) -> int => 7
 
-@noblock fn bounded[T: noblock](x: own T) -> int => 1
+@noblock fn bounded[T: noblock](x: T) -> int {
+    drop(x)
+    return 1
+}
 
-@noblock fn value[T: copyable](x: own T) -> int => 1
+@noblock fn value[T: copyable](x: T) -> int {
+    drop(x)
+    return 1
+}
 
 fn make(n: int) -> Sleeper => Sleeper{ n: n }
 
