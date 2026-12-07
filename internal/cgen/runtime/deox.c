@@ -897,10 +897,7 @@ static inline dx_box_cache *dx_bcache_get(void) {
 	return __builtin_expect(c != NULL, 1) ? c : dx_bcache_make();
 }
 
-dx_hdr *dx_box_new(size_t n) {
-	DX_FX_CHECK(2, "allocates a box");
-	dx_box_cache *c = dx_bcache_get();
-	__atomic_store_n(&c->live, c->live + 1, __ATOMIC_RELAXED);
+static inline dx_hdr *dx_box_mem(dx_box_cache *c, size_t n) {
 	dx_hdr *h;
 #ifndef DX_ASAN
 	if (__builtin_expect(n <= 16 * DX_BOX_STEPS && !dx_memprof_on, 1)) {
@@ -927,6 +924,20 @@ dx_hdr *dx_box_new(size_t n) {
 	if (h == NULL) dx_panic_cstr("out of memory");
 	dx_hdr_init(h);
 	return h;
+}
+
+dx_hdr *dx_box_new(size_t n) {
+	DX_FX_CHECK(2, "allocates a box");
+	dx_box_cache *c = dx_bcache_get();
+	__atomic_store_n(&c->live, c->live + 1, __ATOMIC_RELAXED);
+	return dx_box_mem(c, n);
+}
+
+/* The box of an interface value (deox_core.h): the cache's memory, not
+ * counted among the live boxes, which are the handles' (runtime.live_boxes). */
+dx_hdr *dx_box_raw(size_t n) {
+	DX_FX_CHECK(2, "allocates a box");
+	return dx_box_mem(dx_bcache_get(), n);
 }
 
 void dx_box_free(dx_hdr *h) {

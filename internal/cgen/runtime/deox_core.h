@@ -409,7 +409,10 @@ typedef struct dx_cbox {
 
 /* The memory of a box: dx_box_new returns n bytes with an initialised
  * header, counted among the live boxes, and dx_box_free gives back the
- * memory of one that dx_box_dead has counted out. A hosted build keeps a
+ * memory of one that dx_box_dead has counted out. dx_box_raw is the
+ * same memory for a box that is not counted among them, the box of an
+ * interface value, which its method table's drop gives back with
+ * dx_box_free. A hosted build keeps a
  * cache of small blocks per thread (deox.c), and marks a block of it
  * with its size class in the header's flags; a box of the C library has
  * none. Elsewhere both are malloc and free. */
@@ -417,6 +420,7 @@ typedef struct dx_cbox {
 #define DX_CLASS_MASK (15u << DX_CLASS_SHIFT)
 #ifdef DX_BOX_CACHE
 dx_hdr *dx_box_new(size_t n);
+dx_hdr *dx_box_raw(size_t n);
 void dx_box_free(dx_hdr *h);
 void dx_box_live_dec(void);
 dx_size dx_box_live(void);
@@ -429,6 +433,12 @@ static inline dx_hdr *dx_box_new(size_t n) {
 	if (h == NULL) dx_panic_cstr("out of memory");
 	dx_hdr_init(h);
 	__atomic_fetch_add(&dx_live_boxes, 1, __ATOMIC_RELAXED);
+	return h;
+}
+static inline dx_hdr *dx_box_raw(size_t n) {
+	dx_hdr *h = malloc(n);
+	if (h == NULL) dx_panic_cstr("out of memory");
+	dx_hdr_init(h);
 	return h;
 }
 static inline void dx_box_free(dx_hdr *h) { free(h); }
