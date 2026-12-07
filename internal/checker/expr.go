@@ -1207,6 +1207,8 @@ func (c *Checker) fstring(e *ast.FString) *operand {
 		}
 		if what, n := specPastBound(part.Spec); what != "" {
 			c.errorf(part.X.Pos(), "the format spec's %s is %s, past the %d a %s may be (SYNTAX §19)", what, n, maxSpecNumber, what)
+		} else if why := specProblem(part.Spec, t); why != "" {
+			c.errorf(part.X.Pos(), "the format spec %q %s (SYNTAX §19: [0|-][width][.prec][type])", part.Spec, why)
 		}
 	}
 	return &operand{mode: value, typ: types.Typ[types.String], pos: e.At}
@@ -1246,6 +1248,67 @@ func specPastBound(spec string) (what, digits string) {
 		}
 	}
 	return "", ""
+}
+
+// specProblem says what is wrong with an f-string's spec for a value of
+// type t, or "" when nothing is. A spec is [0|-][width][.prec][type]
+// (SYNTAX §19): zeros pad a number, a minus aligns left, a precision
+// gives a float's digits or a string's length, and the type is x, X, o
+// or b for an integer, e, f or g for a float. The runtime read anything
+// else as far as it could and dropped the rest without a word: {1.5:^8.2f}
+// printed 1.5. "?" alone is left as it was, accepted and without
+// effect, until it is given a meaning or refused.
+func specProblem(spec string, t types.Type) string {
+	if spec == "" || spec == "?" {
+		return ""
+	}
+	b, _ := types.Underlying(t).(*types.Basic)
+	integer := b != nil && b.IsInteger()
+	float := b != nil && b.IsFloat()
+	i := 0
+	zero := false
+	if spec[0] == '0' || spec[0] == '-' {
+		zero = spec[0] == '0'
+		i++
+	}
+	for i < len(spec) && spec[i] >= '0' && spec[i] <= '9' {
+		i++
+	}
+	if i < len(spec) && spec[i] == '.' {
+		i++
+		j := i
+		for i < len(spec) && spec[i] >= '0' && spec[i] <= '9' {
+			i++
+		}
+		if i == j {
+			return "has a dot with no precision after it"
+		}
+		if integer {
+			return fmt.Sprintf("gives a precision to %s, an integer, which has none: a precision is a float's digits or a string's length", t)
+		}
+	}
+	if i < len(spec) {
+		switch c := spec[i]; {
+		case strings.IndexByte("xXob", c) >= 0:
+			if !integer {
+				return fmt.Sprintf("writes %s in base %c, which is for an integer", t, c)
+			}
+		case strings.IndexByte("efg", c) >= 0:
+			if !float {
+				return fmt.Sprintf("writes %s as a float (%c); convert it, x as float", t, c)
+			}
+		default:
+			return fmt.Sprintf("has %q where a type is, and the type is one of x, X, o, b (integers) or e, f, g (floats); an alignment other than the minus, a fill or a sign is not a spec", string(c))
+		}
+		i++
+	}
+	if i < len(spec) {
+		return fmt.Sprintf("goes on after its type, with %q", spec[i:])
+	}
+	if zero && !integer && !float {
+		return fmt.Sprintf("pads %s with zeros, which pad a number", t)
+	}
+	return ""
 }
 
 // isCollection reports whether t is a List, an array or a slice.

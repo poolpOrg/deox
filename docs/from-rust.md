@@ -24,7 +24,7 @@ which the test suite compiles.
 | `let t = s.clone();` | `let t = s` |
 | `impl Point { fn norm2(&self) -> f64 }` | `fn (p: Point) norm2() -> float` |
 | `fn scale(&mut self, k: f64)` | `fn (p: mut Point) scale(k: float)` |
-| `fn into_tuple(self) -> (f64, f64)` | `fn (p: own Point) into_tuple() -> (float, float)` |
+| `fn into_tuple(self) -> (f64, f64)` | `fn (p: Point) into_tuple() -> (float, float)` |
 | `enum Shape { Circle { r: f64 }, ... }` | `Circle(r: float)` |
 | `Shape::Circle { r: 1.0 }` | `Shape.Circle(r: 1.0)` |
 | `Shape::Circle { r } => ...` | `Circle(r)  => 3.14159 * r * r` |
@@ -64,8 +64,8 @@ it holds a `ref`.
 
 **Borrowing is the default and it is unmarked.** `f(x)` borrows `x`.
 A value, such as a string or a list, is copied where it is kept, for a
-count; a resource, a type with a destructor, moves when the parameter
-says `own`. `&x` at a call site means
+count; a resource, a type with a destructor, moves when the function
+keeps it, which the compiler reads from its body. `&x` at a call site means
 what `&mut x` means in Rust. There is no `Copy` or `Clone` to derive:
 the compiler works out from a type's fields whether it is `copyable`,
 `equatable`, `ordered`, `hashable` and `shareable` (that last one is

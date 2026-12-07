@@ -13,6 +13,58 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-07, a page after one instance per binding
+
+docs/web-page-size.md has what changed: a generic function had an
+instance for each generic caller, and `strtoull` is parsed by hand on
+a page. The pages were built with `deox web` on main at cd157ff7 and
+with the change. Each file was gzipped one by one, as `TestUIBench`
+counts them; a module alone is `gzip -9`.
+
+| | main | one instance per binding | and no strtoull |
+|---|---:|---:|---:|
+| uibench page, gzipped | 132,768 | 121,551 | 119,815 |
+| uibench `app.wasm`, gzipped | 117,916 | 106,896 | 105,263 |
+| examples/todo `app.wasm`, gzipped | 155,783 | 142,429 | 141,031 |
+
+The uibench page is 14.6 times Preact's 8,180 bytes gzipped.
+`TestUIBench` ran six times on each, one run of main and one of the
+change in turn. Three runs were at a one-minute load of 9.5 to 14 with
+three repetitions each, and three at 2.5 to 6.6 with seven. std/ui's
+own times overlap between the two on every operation:
+
+| operation | main, ms | the change, ms |
+|---|---:|---:|
+| create 1,000 rows | 58.5 to 76.1 | 63.7 to 100 |
+| replace 1,000 rows | 60.9 to 74.2 | 65.0 to 72.1 |
+| create 10,000 rows | 457 to 564 | 468 to 661 |
+| append 1,000 rows | 65.8 to 78.5 | 63.0 to 78.7 |
+| swap two rows | 44.9 to 50.0 | 44.7 to 49.6 |
+| clear 1,000 rows | 39.5 to 42.5 | 40.3 to 42.5 |
+
+The change's highest figures (100 and 661) are from its first run,
+the first of all, at a load of 14. Without that run, the medians to
+create 1,000 rows are 65.3 ms for main and 69.3 for the change. The
+4 ms is inside both ranges, and at the lower load the two medians
+are 59.4 and 64.0. To check whether it was the call to the one `el`
+(about seven a row, where each element function had its own copy
+inlined), `el` was marked `@inline` and run against the change: three
+runs each, in turn, at a load of 6 to 12.9, seven repetitions. It
+takes 62.2 to 66.8 ms to create 1,000 rows, median 63.6, against 59.8
+to 64.7, median 62.6, without it. It also makes the uibench module
+4.5 KB larger gzipped (109,720) and todo's 6.6 KB (147,651). The
+4 ms was the runs, not the call, and `el` is left as it is.
+
+A native build is unchanged. clang at `-O2` inlined each copy of `el`
+into its one caller, so the duplicates never reached the machine
+code. examples/todo, examples/http.dx, examples/lisp.dx and
+examples/chat.dx are byte for byte the same binaries. The generated
+C for examples/todo is 438,026 bytes, against 475,510 before, with 61
+generic instances in place of 77; examples/http.dx's is the same.
+The four built with a cold cache in 20.0 s against 20.6 s (the sum
+of three runs' medians, at a load of 29 to 37), which is within the
+runs' spread.
+
 ## 2026-12-07, std/ui against Preact after the patch list
 
 `TestUIBench` (cmd/deox/ui_bench_test.go) on main at b1af7377, after

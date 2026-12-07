@@ -10,7 +10,9 @@ import (
 	"testing"
 
 	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/lexer"
 	"github.com/poolpOrg/deox/internal/parser"
+	"github.com/poolpOrg/deox/internal/token"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files from what the formatter prints")
@@ -70,6 +72,15 @@ func roundTrip(t *testing.T, path string, src []byte) []byte {
 			return nil
 		}
 	}
+	// A block comment written before something on its line stays before
+	// it (SYNTAX §20b): what follows it on its line is the same token.
+	was, now := beforeTokens(src, comments), beforeTokens(out, comments2)
+	for i, tok := range was {
+		if now[i] != tok {
+			t.Errorf("%s: comment %d, %s, stood before %s and now before %s\n%s", path, i, comments[i].Text, tok, orEnd(now[i]), out)
+			return nil
+		}
+	}
 	again, err := Source(path, out)
 	if err != nil {
 		t.Errorf("%s: second pass: %v", path, err)
@@ -80,6 +91,49 @@ func roundTrip(t *testing.T, path string, src []byte) []byte {
 		return nil
 	}
 	return out
+}
+
+// beforeTokens is, for each block comment on one line that has code
+// after it on that line, by the comment's index, the token that follows
+// it there; a closing delimiter is not counted.
+func beforeTokens(src []byte, comments []lexer.Comment) map[int]string {
+	var toks []token.Token
+	lx := lexer.New(src)
+	for {
+		tok := lx.Next()
+		if tok.Kind == token.EOF {
+			break
+		}
+		if tok.Kind != token.NEWLINE {
+			toks = append(toks, tok)
+		}
+	}
+	out := map[int]string{}
+	for i, c := range comments {
+		if !c.Block || strings.Contains(c.Text, "\n") {
+			continue
+		}
+		end := token.Pos{Line: c.Pos.Line, Col: c.Pos.Col + len(c.Text)}
+		for _, tok := range toks {
+			if tok.Pos.Line < end.Line || tok.Pos.Line == end.Line && tok.Pos.Col < end.Col {
+				continue
+			}
+			// One before a closer goes to the end of the last element's
+			// line when the list is broken, the closer below it.
+			if tok.Pos.Line == end.Line && tok.Kind != token.RPAREN && tok.Kind != token.RBRACK && tok.Kind != token.RBRACE {
+				out[i] = tok.String()
+			}
+			break
+		}
+	}
+	return out
+}
+
+func orEnd(s string) string {
+	if s == "" {
+		return "the end of its line"
+	}
+	return s
 }
 
 // Every source file in the repository formats to something that parses

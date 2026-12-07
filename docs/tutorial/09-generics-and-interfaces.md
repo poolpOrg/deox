@@ -46,7 +46,7 @@ struct Stack[T] {
     items: List[T]
 }
 
-fn (s: mut Stack[T]) push(x: own T) => s.items.push(x)
+fn (s: mut Stack[T]) push(x: T) => s.items.push(x)
 fn (s: mut Stack[T]) pop() -> Option[T] => s.items.pop()
 
 // Comparing a T needs the bound that says it can be compared.

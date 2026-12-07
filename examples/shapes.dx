@@ -16,7 +16,7 @@ fn (p: mut Point) scale(k: float) {
     p.y *= k
 }
 
-fn (p: own Point) into_tuple() -> (float, float) => (p.x, p.y)
+fn (p: Point) into_tuple() -> (float, float) => (p.x, p.y)
 
 /// What the generic functions below ask of a type. It is structural: a
 /// type with these methods satisfies it, claimed or not.

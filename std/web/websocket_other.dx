@@ -30,4 +30,4 @@ pub fn (s: Sender) write_binary(data: string) -> ()! => Err(no_page("write"))
 pub fn (s: Sender) close(code: int, reason: string) -> ()! => Err(no_page("close"))
 
 /// The closing handshake, from this side.
-pub fn (c: own Conn) close(code: int, reason: string) -> ()! => Err(no_page("close"))
+pub fn (c: Conn) close(code: int, reason: string) -> ()! => Err(no_page("close"))

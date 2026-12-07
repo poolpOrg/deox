@@ -2198,6 +2198,46 @@ func eraseUnits(binds map[*types.TypeParam]types.Type) map[*types.TypeParam]type
 	return out
 }
 
+// ownBinds drops from a call's binds those of the calling function's
+// own type parameters that fn does not have. The checker records them
+// with a call made in a generic body, el's from div[M] holding div's M
+// beside el's; fn's body never names them, and with them in its key
+// every caller had an instance of its own: one el for each element
+// function, two of std/ui's launch (docs/web-page-size.md).
+func (g *Gen) ownBinds(fn *types.Func, binds map[*types.TypeParam]types.Type) map[*types.TypeParam]types.Type {
+	if len(binds) == 0 || g.fn == nil || g.fn.inst == nil || g.fn.inst.fn == nil || g.fn.inst.fn == fn {
+		return binds
+	}
+	caller := g.fn.inst.fn.Sig.TypeParams
+	if len(caller) == 0 {
+		return binds
+	}
+	owns := func(params []*types.TypeParam, tp *types.TypeParam) bool {
+		for _, p := range params {
+			if p == tp {
+				return true
+			}
+		}
+		return false
+	}
+	var out map[*types.TypeParam]types.Type
+	for tp := range binds {
+		if owns(caller, tp) && !owns(fn.Sig.TypeParams, tp) {
+			if out == nil {
+				out = make(map[*types.TypeParam]types.Type, len(binds))
+				for k, v := range binds {
+					out[k] = v
+				}
+			}
+			delete(out, tp)
+		}
+	}
+	if out == nil {
+		return binds
+	}
+	return out
+}
+
 func (g *Gen) instKey(fn *types.Func, binds map[*types.TypeParam]types.Type) string {
 	binds = eraseUnits(binds)
 	key := fmt.Sprintf("%p", fn)
@@ -2268,6 +2308,7 @@ func typeDepth(t types.Type) int {
 // instance returns the instance of fn under binds, queueing its emission.
 func (g *Gen) instance(fn *types.Func, binds map[*types.TypeParam]types.Type) *fnInst {
 	binds = eraseUnits(binds)
+	binds = g.ownBinds(fn, binds)
 	// Substitute the current function's bindings into the new ones so an
 	// instance inside a generic body is fully concrete.
 	if g.fn != nil && len(g.fn.inst.binds) > 0 {

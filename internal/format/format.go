@@ -41,7 +41,7 @@ func Source(name string, src []byte) ([]byte, error) {
 	if err != nil {
 		return src, fmt.Errorf("%s: %w", name, err)
 	}
-	p := &printer{comments: comments, mk: mk, forced: map[ast.Node]bool{}}
+	p := &printer{comments: comments, mk: mk, forced: map[ast.Node]bool{}, inline: inlineComments(src, comments)}
 	p.file(f)
 	for p.ci < len(p.comments) {
 		p.flushCommentsBefore(1 << 30)
@@ -96,6 +96,13 @@ type printer struct {
 	// ones a too-long line has condemned to one element per line.
 	cands  []cand
 	forced map[ast.Node]bool
+
+	// peek makes lead read comments without taking them (matchExpr).
+	peek bool
+	// inline marks, by index, the block comments written before a token
+	// on their line that is not a closing delimiter: lead places them,
+	// and trailing leaves them alone.
+	inline []bool
 }
 
 type cand struct {
@@ -122,7 +129,7 @@ func (p *printer) line(text string, end int) {
 // trailing takes the next comment when it sits on source line n and
 // returns it as the end of an output line, marked for alignment.
 func (p *printer) trailing(n int) string {
-	if p.ci < len(p.comments) && p.comments[p.ci].Pos.Line == n {
+	if p.ci < len(p.comments) && p.comments[p.ci].Pos.Line == n && !(p.ci < len(p.inline) && p.inline[p.ci]) {
 		c := p.comments[p.ci]
 		p.ci++
 		return p.mk.comment + c.Text
@@ -238,20 +245,66 @@ func (p *printer) flushCommentsBefore(n int) {
 	}
 }
 
+// inlineComments marks the block comments, on one line, that have a
+// token after them on that line other than a closing delimiter.
+func inlineComments(src []byte, comments []lexer.Comment) []bool {
+	marks := make([]bool, len(comments))
+	var toks []token.Token
+	lx := lexer.New(src)
+	for {
+		tok := lx.Next()
+		if tok.Kind == token.EOF || tok.Kind == token.ILLEGAL {
+			break
+		}
+		if tok.Kind != token.NEWLINE {
+			toks = append(toks, tok)
+		}
+	}
+	k := 0
+	for i, c := range comments {
+		if !c.Block || strings.Contains(c.Text, "\n") {
+			continue
+		}
+		end := token.Pos{Line: c.Pos.Line, Col: c.Pos.Col + len(c.Text)}
+		for k < len(toks) && before(toks[k].Pos, end) {
+			k++
+		}
+		if k < len(toks) && toks[k].Pos.Line == end.Line {
+			switch toks[k].Kind {
+			case token.RPAREN, token.RBRACK, token.RBRACE:
+			default:
+				marks[i] = true
+			}
+		}
+	}
+	return marks
+}
+
 // lead takes the block comments written on pos's line before pos, not
 // yet printed, and returns them as they were, each followed by a space:
 // /* a */ b stays /* a */ b, where the comment would otherwise go to
 // the end of the line. A comment on an earlier line, or one that spans
 // lines, is not taken here; the line-level machinery places those.
+//
+// While p.peek is set, as when a match measures its patterns before it
+// prints them, the comments are read and not taken, and those on
+// earlier lines, which will be out by then, are passed over.
 func (p *printer) lead(pos token.Pos) string {
 	var sb strings.Builder
-	for p.ci < len(p.comments) {
-		c := p.comments[p.ci]
+	i := p.ci
+	for p.peek && i < len(p.comments) && p.comments[i].Pos.Line < pos.Line {
+		i++
+	}
+	for i < len(p.comments) {
+		c := p.comments[i]
 		if !c.Block || strings.Contains(c.Text, "\n") || c.Pos.Line != pos.Line || !before(c.Pos, pos) {
 			break
 		}
 		sb.WriteString(c.Text + " ")
-		p.ci++
+		i++
+	}
+	if !p.peek {
+		p.ci = i
 	}
 	return sb.String()
 }
@@ -263,6 +316,17 @@ func (p *printer) pattern(pt ast.Pattern) string { return p.lead(pt.Pos()) + p.p
 func (p *printer) typ(t ast.Type) string { return p.lead(t.Pos()) + p.typBare(t) }
 
 func (p *printer) param(prm *ast.Param) string { return p.lead(prm.At) + p.paramBare(prm) }
+
+func (p *printer) stmt(s ast.Stmt) string { return p.lead(s.Pos()) + p.stmtBare(s) }
+
+// firstLine is the first source line of a member that may have
+// attributes above it: the comments before that line are its leads.
+func firstLine(at token.Pos, attrs []*ast.Attr) int {
+	if len(attrs) > 0 && attrs[0].At.Line < at.Line {
+		return attrs[0].At.Line
+	}
+	return at.Line
+}
 
 // item prints one line-level item (a declaration, a statement, a field):
 // the comments before it, a blank line if the source had one, the text,
@@ -466,7 +530,7 @@ func (p *printer) decl(d ast.Decl) {
 			return
 		}
 		field := func(f *ast.Field) string {
-			s := p.attrs(f.Attrs, f.At.Line) + pub(f.Pub)
+			s := p.lead(f.At) + p.attrs(f.Attrs, f.At.Line) + pub(f.Pub)
 			if f.Mut {
 				s += "mut "
 			}
@@ -485,6 +549,7 @@ func (p *printer) decl(d ast.Decl) {
 			p.indent++
 			p.lastLine = d.At.Line
 			for _, f := range d.Fields {
+				p.flushCommentsBefore(firstLine(f.At, f.Attrs))
 				p.item(f.At.Line, endLine(f), field(f))
 			}
 			p.flushCommentsBefore(endLine(d))
@@ -529,11 +594,7 @@ func (p *printer) decl(d ast.Decl) {
 			for _, v := range d.Variants {
 				// The comments on the lines above go out first, so that
 				// one written before the variant on its line is its own.
-				first := v.At.Line
-				if len(v.Attrs) > 0 && v.Attrs[0].At.Line < first {
-					first = v.Attrs[0].At.Line
-				}
-				p.flushCommentsBefore(first)
+				p.flushCommentsBefore(firstLine(v.At, v.Attrs))
 				p.item(v.At.Line, endLine(v), variant(v))
 			}
 			p.flushCommentsBefore(endLine(d))
@@ -1047,7 +1108,7 @@ func (p *printer) label(name string) string {
 	return name + ":\n" + p.pad()
 }
 
-func (p *printer) stmt(s ast.Stmt) string {
+func (p *printer) stmtBare(s ast.Stmt) string {
 	switch s := s.(type) {
 	case *ast.ExprStmt:
 		return p.expr(s.X)
@@ -1543,7 +1604,7 @@ func (p *printer) structFields(e *ast.StructLit) string {
 	var elems []elem
 	for _, f := range e.Fields {
 		first, last := lines(f)
-		elems = append(elems, elem{first, last, func() string { return f.Name + ": " + p.expr(f.Value) }})
+		elems = append(elems, elem{first, last, func() string { return p.lead(f.At) + f.Name + ": " + p.expr(f.Value) }})
 	}
 	return p.list("{", "}", true, endLine(e.Type), e.End, nil, elems)
 }
@@ -1583,6 +1644,10 @@ func (p *printer) list(open, close string, spaced bool, openLine int, closeAt to
 		var parts []string
 		for _, e := range elems {
 			parts = append(parts, e.text())
+		}
+		// A block comment written before the closer stays before it.
+		if tail := p.lead(closeAt); tail != "" {
+			parts[len(parts)-1] += " " + strings.TrimSuffix(tail, " ")
 		}
 		text := open + strings.Join(parts, ", ") + close
 		if spaced {
@@ -1750,19 +1815,26 @@ func (p *printer) matchExpr(e *ast.MatchExpr) string {
 	head += p.openTrail(open, first)
 	// One arm to a line, the arrows aligned. A pattern much longer than
 	// the shortest does not push the others out: see columns.
-	pats := make([]string, len(e.Arms))
+	// The widths are measured with the comments each head will take
+	// once the comments above its arm are out (peek), and each head is
+	// then rendered in its turn, so that a block comment before a
+	// pattern is that pattern's and not an earlier arm's body's.
 	widths := make([]int, len(e.Arms))
+	ci, last, nc := p.ci, p.lastLine, len(p.cands)
+	p.peek = true
 	for i, arm := range e.Arms {
-		pats[i] = armHead(arm)
-		widths[i] = utf8.RuneCountInString(pats[i])
+		widths[i] = utf8.RuneCountInString(armHead(arm))
 	}
+	p.peek = false
+	p.ci, p.lastLine, p.cands = ci, last, p.cands[:nc]
 	cols := columns(widths, alignSpan)
 	body := p.capture(func() {
 		p.indent++
 		p.lastLine = open
 		for i, arm := range e.Arms {
 			p.begin(arm.At.Line)
-			pat := pats[i] + strings.Repeat(" ", cols[i]-widths[i])
+			pat := armHead(arm)
+			pat += strings.Repeat(" ", max(0, cols[i]-utf8.RuneCountInString(pat)))
 			p.line(pat+" => "+armBody(arm), endLine(arm))
 		}
 		p.flushCommentsBefore(endLine(e))
