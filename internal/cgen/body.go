@@ -4411,7 +4411,7 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 		}
 		fmt.Fprintf(&sb, "static %s %s(dx_hdr *h%s) { %s *b = (%s *)h; ", g.resultCType(m.Sig), wrapper, prefixComma(params), box, box)
 		if takes {
-			fmt.Fprintf(&sb, "%s v_ = b->val; free(b); ", g.cType(concrete))
+			fmt.Fprintf(&sb, "%s v_ = b->val; dx_box_free(&b->hdr); ", g.cType(concrete))
 		}
 		call := fmt.Sprintf("%s(%s)", g.entryV(inst), strings.Join(args, ", "))
 		switch {
