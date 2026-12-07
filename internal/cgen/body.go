@@ -40,6 +40,9 @@ type fnState struct {
 	// xlTemps are the borrows counted so far for each operation that
 	// holds them until it has been evaluated (Info.XlBorrow, XlOp).
 	xlTemps map[checker.XlOp][]xlTemp
+	// posts are what the arguments of the calls being written leave
+	// to do once each has returned (afterCall).
+	posts []func()
 	// unwinding is set while the panic handler is rendered: the
 	// process is ending, and a deferred statement counts nothing.
 	unwinding bool
@@ -3834,6 +3837,10 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	// Function or method.
 	var inst *fnInst
 	var args []string
+	// What this call's arguments leave to do once it has returned
+	// (callArgs, the adapter); a call among the arguments has taken
+	// its own already.
+	posts := len(g.fn.posts)
 	var xlHandle string  // a ref mut receiver held exclusively for the call
 	var xlField ast.Expr // the handle a field receiver is reached through
 	if ci.Kind == checker.CallMethod {
@@ -3946,6 +3953,7 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		if inst.sig.Result == nil || isNever(inst.sig.Result) {
 			g.w("%s;", call)
 			g.w("dx_xl_end_n(&%s->hdr, %d);", xlHandle, g.info.XlHeld[x])
+			g.afterCall(posts)
 			return ""
 		}
 		call = fmt.Sprintf("({ %s r_ = %s; dx_xl_end_n(&%s->hdr, %d); r_; })", g.cType(inst.sig.Result), call, xlHandle, g.info.XlHeld[x])
@@ -3967,16 +3975,58 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	}
 	if inst.sig.Result == nil {
 		g.w("%s;", call)
+		g.afterCall(posts)
 		return ""
 	}
 	if isNever(inst.sig.Result) {
 		g.w("%s;", call)
+		g.fn.posts = g.fn.posts[:posts]
 		return ""
 	}
 	if isTrivial(inst.sig.Result) || inst.sig.ResultBorrow {
+		if len(g.fn.posts) > posts {
+			// The call is made now, so that what follows it does.
+			r := g.tmp("r")
+			g.w("%s %s = %s;", g.cType(inst.sig.Result), r, call)
+			g.afterCall(posts)
+			return r
+		}
 		return call
 	}
-	return g.ownedTemp(inst.sig.Result, call, consume)
+	r := g.ownedTemp(inst.sig.Result, call, consume)
+	g.afterCall(posts)
+	return r
+}
+
+// afterCall runs what the arguments of the call that has just been
+// written left for after it, those from index from on.
+func (g *Gen) afterCall(from int) {
+	todo := append([]func(){}, g.fn.posts[from:]...)
+	g.fn.posts = g.fn.posts[:from]
+	for _, f := range todo {
+		f()
+	}
+}
+
+// localVar is the local or parameter an argument names, nil for any
+// other expression.
+func (g *Gen) localVar(e ast.Expr) *types.Var {
+	for {
+		p, ok := e.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		e = p.X
+	}
+	id, ok := e.(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	v, ok := g.info.Uses[id].(*types.Var)
+	if !ok || v == nil || g.fn.vars[v] == nil {
+		return nil
+	}
+	return v
 }
 
 // callArgs generates the arguments of a call of inst, in the order they
@@ -3988,6 +4038,33 @@ func (g *Gen) callArgs(ci *checker.CallInfo, inst *fnInst, temps bool) []string 
 	return g.inOrder(ci.Args[:len(inst.sig.Params)], func(i int) string {
 		p := inst.sig.Params[i]
 		var a, ct string
+		if g.adapted(ci, inst, i) {
+			// The call was checked against a bound that keeps the
+			// argument, and this instance's method only borrows it
+			// (#608 step 10, the adapter). A local or a parameter is
+			// lent for the call, where it stays what a panic drops,
+			// then taken and dropped once the call has returned. Any
+			// other value is taken here, lent to the method, and
+			// dropped with the statement's temporaries, after the call.
+			t := g.subst(p.Type)
+			if !temps && g.localVar(ci.Args[i]) != nil && types.Identical(g.subst(g.typeOf(ci.Args[i])), t) {
+				arg := ci.Args[i]
+				g.fn.posts = append(g.fn.posts, func() {
+					if d := g.dropStmt(t, g.genExpr(arg, true)); d != "" {
+						g.w("%s", d)
+					}
+				})
+				if g.byPtr(inst, p) {
+					return g.addrArg(arg, p.Type, false)
+				}
+				return g.lend(g.genExpr(arg, false), g.typeOf(arg), p.Type)
+			}
+			owned := g.ownedTemp(t, g.coerce(g.genExpr(ci.Args[i], true), g.typeOf(ci.Args[i]), p.Type), false)
+			if g.byPtr(inst, p) {
+				return "&" + owned
+			}
+			return owned
+		}
 		switch p.Mode {
 		case ast.Mut:
 			a, ct = g.genExpr(ci.Args[i], false), g.cType(p.Type)+" *" // &place
@@ -4010,6 +4087,17 @@ func (g *Gen) callArgs(ci *checker.CallInfo, inst *fnInst, temps bool) []string 
 		}
 		return a
 	})
+}
+
+// adapted reports whether argument i of a call is one the checker
+// moved, under the signature the call was checked against, into a
+// parameter that the function this instance calls only borrows: a
+// method reached through a bound whose interface keeps the value.
+func (g *Gen) adapted(ci *checker.CallInfo, inst *fnInst, i int) bool {
+	if ci.Sig == nil || i >= len(ci.Sig.Params) || i >= len(inst.sig.Params) {
+		return false
+	}
+	return ci.Sig.Params[i].Mode == ast.Own && inst.sig.Params[i].Mode == ast.Borrow && !isTrivial(g.subst(inst.sig.Params[i].Type))
 }
 
 func (g *Gen) genIfaceCall(x *ast.CallExpr, ci *checker.CallInfo, iface *types.Named, consume bool) string {
@@ -4279,15 +4367,53 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 			recv = "&b->val"
 		}
 		args = append(args, recv)
+		// A parameter the interface keeps and the method only borrows
+		// (#608 step 10, the adapter): the caller gave the value up,
+		// so the wrapper drops it once the method has returned, and
+		// its handler does if the method panics.
+		var kept []int
 		for i, p := range m.Sig.Params {
 			params = append(params, fmt.Sprintf("%s a%d", g.paramCType(p), i))
-			args = append(args, fmt.Sprintf("a%d", i))
+			arg := fmt.Sprintf("a%d", i)
+			if i < len(inst.sig.Params) && p.Mode == ast.Own && inst.sig.Params[i].Mode == ast.Borrow && !isTrivial(g.subst(p.Type)) {
+				kept = append(kept, i)
+				arg = fmt.Sprintf("f_.a%d", i)
+				if g.byPtr(inst, inst.sig.Params[i]) {
+					arg = "&" + arg
+				}
+			}
+			args = append(args, arg)
 		}
 		fmt.Fprintf(&sb, "static %s %s(dx_hdr *h%s) { %s *b = (%s *)h; ", g.resultCType(m.Sig), wrapper, prefixComma(params), box, box)
-		if m.Sig.Result != nil {
-			fmt.Fprintf(&sb, "return %s(%s); }\n", g.entryV(inst), strings.Join(args, ", "))
-		} else {
-			fmt.Fprintf(&sb, "%s(%s); }\n", g.entryV(inst), strings.Join(args, ", "))
+		call := fmt.Sprintf("%s(%s)", g.entryV(inst), strings.Join(args, ", "))
+		switch {
+		case len(kept) == 0 && m.Sig.Result != nil:
+			fmt.Fprintf(&sb, "return %s; }\n", call)
+		case len(kept) == 0:
+			fmt.Fprintf(&sb, "%s; }\n", call)
+		default:
+			// The values wait in a frame the handler reaches.
+			frameT := wrapper + "_fr"
+			unwind := wrapper + "_unwind"
+			var fields, inits, drops, unwinds []string
+			for _, i := range kept {
+				t := g.subst(m.Sig.Params[i].Type)
+				fields = append(fields, fmt.Sprintf("%s a%d;", g.cType(t), i))
+				inits = append(inits, fmt.Sprintf("a%d", i))
+				drops = append(drops, g.dropStmt(t, fmt.Sprintf("f_.a%d", i)))
+				unwinds = append(unwinds, g.dropStmt(t, fmt.Sprintf("f->a%d", i)))
+			}
+			fmt.Fprintf(&g.typeDefs, "struct %s { %s };\n", frameT, strings.Join(fields, " "))
+			fmt.Fprintf(&g.protos, "static void %s(void *p);\n", unwind)
+			var ub strings.Builder
+			fmt.Fprintf(&ub, "static void %s(void *p) { struct %s *f = p; %s }\n", unwind, frameT, strings.Join(unwinds, " "))
+			g.funcs.WriteString(ub.String())
+			fmt.Fprintf(&sb, "struct %s f_ = { %s }; dx_pad pad_ = { %s, &f_, NULL }; dx_pad_push(&pad_); ", frameT, strings.Join(inits, ", "), unwind)
+			if m.Sig.Result != nil {
+				fmt.Fprintf(&sb, "%s r_ = %s; dx_pad_pop(); %s return r_; }\n", g.resultCType(m.Sig), call, strings.Join(drops, " "))
+			} else {
+				fmt.Fprintf(&sb, "%s; dx_pad_pop(); %s }\n", call, strings.Join(drops, " "))
+			}
 		}
 		entries = append(entries, wrapper)
 	}

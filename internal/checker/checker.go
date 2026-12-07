@@ -2765,8 +2765,11 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 			return fmt.Sprintf("method %s has %d parameter(s), the interface wants %d", m.Name, len(have.Params), len(want.Params)), false
 		}
 		for i := range want.Params {
-			if want.Params[i].Mode != have.Params[i].Mode || !types.Unify(want.Params[i].Type, have.Params[i].Type, binds) {
+			if !types.Unify(want.Params[i].Type, have.Params[i].Type, binds) {
 				return fmt.Sprintf("method %s has the wrong type: %s, the interface wants %s", m.Name, have, want), false
+			}
+			if why := modeFits(want.Params[i], have.Params[i], "method"); why != "" {
+				return fmt.Sprintf("method %s has the wrong type: %s, the interface wants %s; %s", m.Name, have, want, why), false
 			}
 		}
 		if (want.Result == nil) != (have.Result == nil) || (want.Result != nil && !types.Unify(want.Result, have.Result, binds)) || want.ResultBorrow != have.ResultBorrow {
@@ -2786,6 +2789,27 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 		}
 	}
 	return "", true
+}
+
+// modeFits says why a method's parameter cannot stand for an
+// interface's, "" when it can: the modes are the same, or the
+// interface keeps the value, `own`, and the method only borrows it
+// (#608 step 10, "A, adapter"). The caller then gives the value up as
+// the interface says, and it is dropped after the call, by the
+// interface value's method table or at the call in a generic
+// instance (internal/cgen). The reverse is refused: an interface that
+// lends a value cannot be met by a method that keeps it.
+func modeFits(want, have *types.Param, what string) string {
+	if want.Mode == have.Mode {
+		return ""
+	}
+	if want.Mode == ast.Own && have.Mode == ast.Borrow {
+		return ""
+	}
+	if want.Mode == ast.Borrow && have.Mode == ast.Own {
+		return fmt.Sprintf("the interface only lends %s, and the %s keeps it", have.Name, what)
+	}
+	return fmt.Sprintf("%s is passed by %s there and by %s here", have.Name, want.Mode, have.Mode)
 }
 
 func (c *Checker) checkClaims(p *pkg, sd *ast.StructDecl) {

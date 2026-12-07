@@ -120,6 +120,42 @@ func TestAsmTrapArm(t *testing.T) {
 	asmTrapCross(t, target.Target{OS: "linux", Arch: "arm"})
 }
 
+// TestAsmFuncSwitch386 builds testdata/asmswitch.dx for linux/386
+// (docs/asm.md, #963 step 5) under both backends and runs it as
+// TestAsmTrap386 runs its program: the switch, its second context and
+// the reading of the stack pointer are the program's 386 blocks, with
+// their arguments on the stack.
+func TestAsmFuncSwitch386(t *testing.T) {
+	asmSwitchCross(t, target.Target{OS: "linux", Arch: "386"})
+}
+
+// TestAsmFuncSwitchArm: the same for linux/arm, in Thumb, under
+// qemu-arm; its switch saves d8 to d15 as well.
+func TestAsmFuncSwitchArm(t *testing.T) {
+	asmSwitchCross(t, target.Target{OS: "linux", Arch: "arm"})
+}
+
+func asmSwitchCross(t *testing.T, tg target.Target) {
+	slow(t, "cross-builds for "+tg.String()+" and runs the result")
+	if target.Host().OS != "linux" {
+		t.Skip("cross-running is tested from Linux")
+	}
+	cache, dir := sharedCache(t), t.TempDir()
+	runner, runArgs := crossRunArgs(tg)
+	const want = "1000 switches each way, counter 3000, main total 499500, 1 2\n"
+	for _, backend := range []string{"c", "llvm"} {
+		bin := filepath.Join(dir, "switch-"+backend)
+		asmCrossBuild(t, cache, tg, backend, bin, "testdata/asmswitch.dx")
+		if runner == "" {
+			t.Skipf("built for %s, but nothing is installed to run it", tg)
+		}
+		out, err := exec.Command(runner, runArgs(bin)...).CombinedOutput()
+		if err != nil || string(out) != want {
+			t.Errorf("%s backend: %v\n%s\nwant\n%s", backend, err, out, want)
+		}
+	}
+}
+
 // asmCrossBuild builds src for tg with a backend, and skips where this
 // machine has no toolchain for tg.
 func asmCrossBuild(t *testing.T, cache string, tg target.Target, backend, bin, src string) {
