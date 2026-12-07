@@ -244,16 +244,20 @@ func (c *Checker) consume(op *operand, what string) {
 	}
 	if op.borrowed {
 		if op.v != nil && c.fn != nil && c.fn.guardVars[op.v] {
-			c.errorf(op.pos, "cannot %s in a guard: the arm owns %s only once its guard holds, and until then it is a borrow; call %s.copy(), or do this in the arm's body", what, op.v.Name(), op.v.Name())
+			c.errorf(op.pos, "cannot %s in a guard: the arm owns %s only once its guard holds, and until then it is a borrow; %s", what, op.v.Name(),
+				copyOr(op.typ, fmt.Sprintf("call %s.copy(), or do this in the arm's body", op.v.Name()), fmt.Sprintf("%s: do this in the arm's body", cannotCopy(op.typ))))
 			c.needsCopy(op.typ)
 		} else if op.v != nil {
-			c.errorf(op.pos, "cannot %s with a borrow of %s; call %s.copy() to get an owned value, or pass ownership of %s with own", what, op.v.Name(), op.v.Name(), op.v.Name())
+			c.errorf(op.pos, "cannot %s with a borrow of %s; %s", what, op.v.Name(),
+				copyOr(op.typ, fmt.Sprintf("call %s.copy() to get an owned value, or pass ownership of %s with own", op.v.Name(), op.v.Name()),
+					fmt.Sprintf("%s: pass ownership of %s with own, or borrow it where it is used", cannotCopy(op.typ), op.v.Name())))
 			if !op.field {
 				c.keeps(op.v)
 			}
 			c.needsCopy(op.typ)
 		} else {
-			c.errorf(op.pos, "cannot %s with a borrowed value; call .copy() to get an owned one", what)
+			c.errorf(op.pos, "cannot %s with a borrowed value; %s", what,
+				copyOr(op.typ, "call .copy() to get an owned one", cannotCopy(op.typ)+": give its owner's value, moved, or borrow it where it is used"))
 			c.needsCopy(op.typ)
 		}
 		return
@@ -261,12 +265,19 @@ func (c *Checker) consume(op *operand, what string) {
 	if op.v != nil {
 		if op.field {
 			part := partOf(op.v.Type)
-			c.errorf(op.pos, "cannot move %s out of %s to %s; call .copy() on the %s%s", withArticle(part), op.v.Name(), what, part, takeApart(op.v))
+			instead := strings.Replace(takeApart(op.v), ", or take", ": take", 1)
+			if instead == "" {
+				instead = ": borrow it where it is used"
+			}
+			c.errorf(op.pos, "cannot move %s out of %s to %s; %s", withArticle(part), op.v.Name(), what,
+				copyOr(op.typ, fmt.Sprintf("call .copy() on the %s%s", part, takeApart(op.v)), cannotCopy(op.typ)+instead))
 			c.needsCopy(op.typ)
 			return
 		}
 		if op.v.Pkg != nil {
-			c.errorf(op.pos, "cannot move the package-level value %s; call %s.copy()", op.v.Name(), op.v.Name())
+			c.errorf(op.pos, "cannot move the package-level value %s; %s", op.v.Name(),
+				copyOr(op.v.Type, fmt.Sprintf("call %s.copy()", op.v.Name()),
+					fmt.Sprintf("%s: borrow %s where it is used, share it through a ref, or make it a local that one owner moves", cannotCopy(op.v.Type), op.v.Name())))
 			return
 		}
 		c.markMoved(op.v, op.pos)
@@ -375,7 +386,9 @@ func (c *Checker) capture(v *types.Var, pos token.Pos) {
 
 func (c *Checker) markMoved(v *types.Var, pos token.Pos) {
 	if v.Mode == ast.Borrow && v.IsParam {
-		c.errorf(pos, "%s is a borrowed parameter and cannot be moved; declare it 'own %s' to take ownership, or call %s.copy()", v.Name(), v.Name(), v.Name())
+		c.errorf(pos, "%s is a borrowed parameter and cannot be moved; %s", v.Name(),
+			copyOr(v.Type, fmt.Sprintf("declare it 'own %s' to take ownership, or call %s.copy()", v.Name(), v.Name()),
+				fmt.Sprintf("declare it 'own %s' to take ownership (%s)", v.Name(), cannotCopy(v.Type))))
 		c.keeps(v)
 		c.needsCopy(v.Type)
 		return
@@ -406,6 +419,25 @@ func (c *Checker) markMoved(v *types.Var, pos token.Pos) {
 	if v.IsParam {
 		c.info.MovedParams[v] = true
 	}
+}
+
+// copyOr is the fix a message offers: copy when t can be copied, and
+// what to do instead when it cannot (a type with a drop, a handle that
+// is made only by asking, a type parameter not bound copyable), where
+// telling the reader to call .copy() would send them to a second error.
+func copyOr(t types.Type, copy, instead string) string {
+	if t == nil || types.IsCopyable(t) {
+		return copy
+	}
+	return instead
+}
+
+// cannotCopy names why t cannot be copied, for an instead of copyOr.
+func cannotCopy(t types.Type) string {
+	if tp, ok := t.(*types.TypeParam); ok {
+		return fmt.Sprintf("%s is not known to be copyable (bound it [%s: copyable] to copy it)", tp, tp)
+	}
+	return fmt.Sprintf("%s cannot be copied", t)
 }
 
 // secondUse says how to use v where it was moved (at, as "at line 3" or
@@ -5948,7 +5980,9 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 				c.chapterf(chapterArenas, pos, "closure captures %s, a borrow of what an arena made, but the closure outlives this scope; read what it needs from %s into a variable before the closure", v.Name(), v.Name())
 				continue
 			}
-			c.errorf(pos, "closure captures %s, which is a borrow, but the closure outlives this scope; capture an owned copy: let %s = %s.copy() before the closure", v.Name(), v.Name(), v.Name())
+			c.errorf(pos, "closure captures %s, which is a borrow, but the closure outlives this scope; %s", v.Name(),
+				copyOr(v.Type, fmt.Sprintf("capture an owned copy: let %s = %s.copy() before the closure", v.Name(), v.Name()),
+					fmt.Sprintf("%s: give the closure an owned value, moved into it, or keep the closure within this scope", cannotCopy(v.Type))))
 			if v.IsParam && !v.Borrowed {
 				// A parameter captured by a closure that outlives the
 				// call is kept (SPEC §2.9).

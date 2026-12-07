@@ -628,7 +628,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 				c.consume(rhs, "assign to "+id.Name) // copied
 			}
 			if rhs.borrowed && !types.IsTrivial(v.Type) && !v.Borrowed {
-				c.errorf(rhs.pos, "cannot store a borrow in %s; call .copy() for an owned value", id.Name)
+				c.errorf(rhs.pos, "cannot store a borrow in %s; %s", id.Name, copyOr(v.Type, "call .copy() for an owned value", cannotCopy(v.Type)+": store a value moved from its owner"))
 				c.needsCopy(v.Type)
 			}
 			c.consume(rhs, "assign to "+id.Name)
@@ -789,7 +789,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 		c.consume(rhs, "assign") // copied
 	}
 	if rhs.borrowed && !types.IsTrivial(lhs.typ) {
-		c.errorf(rhs.pos, "cannot store a borrow; call .copy() for an owned value")
+		c.errorf(rhs.pos, "cannot store a borrow; %s", copyOr(lhs.typ, "call .copy() for an owned value", cannotCopy(lhs.typ)+": store a value moved from its owner"))
 		c.needsCopy(lhs.typ)
 	}
 	c.consume(rhs, "assign")
@@ -817,7 +817,7 @@ func (c *Checker) sendStmt(s *ast.SendStmt) {
 		c.consume(v, "send") // copied
 	}
 	if v.borrowed && !types.IsTrivial(ct.Elem) {
-		c.errorf(v.pos, "cannot send a borrow; the receiver would outlive it. Send an owned value, copying with .copy() if needed")
+		c.errorf(v.pos, "cannot send a borrow; the receiver would outlive it. %s", copyOr(ct.Elem, "Send an owned value, copying with .copy() if needed", "Send a value moved from its owner: "+cannotCopy(ct.Elem)))
 		c.needsCopy(ct.Elem)
 		if !v.field {
 			c.keeps(v.v)
@@ -907,13 +907,14 @@ func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
 		}
 		if op.borrowed {
 			if op.v != nil && op.v.IsParam {
-				c.errorf(pos, "cannot return a borrow of parameter %s as an owned value; declare the result '-> borrow %s', or return %s.copy()", op.v.Name(), sig.Result, op.v.Name())
+				c.errorf(pos, "cannot return a borrow of parameter %s as an owned value; declare the result '-> borrow %s', or %s", op.v.Name(), sig.Result,
+					copyOr(op.typ, fmt.Sprintf("return %s.copy()", op.v.Name()), fmt.Sprintf("take %s by own and return it (%s)", op.v.Name(), cannotCopy(op.typ))))
 				c.needsCopy(op.typ)
 				if !op.field {
 					c.keeps(op.v)
 				}
 			} else {
-				c.errorf(pos, "cannot return a borrow as an owned value; return a .copy(), or declare the result '-> borrow %s'", sig.Result)
+				c.errorf(pos, "cannot return a borrow as an owned value; %s, or declare the result '-> borrow %s'", copyOr(op.typ, "return a .copy()", "return a value moved from its owner ("+cannotCopy(op.typ)+")"), sig.Result)
 				if !op.field {
 					c.keeps(op.v) // a name a let gave a parameter
 				}
