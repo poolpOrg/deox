@@ -75,7 +75,46 @@ a frame's floor, and std/ui renders at the next animation frame where
 Preact renders in the same turn.</p>
 <p>The std/ui page is 437,190 bytes, 143,479 gzipped. That is up from
 131,878 gzipped in the entry below, and the cause is not yet measured
-(#1102, the page size). The Preact page is 19,720 bytes, 8,180 gzipped.</p>
+(#1102, the page size). The Preact page is 19,720 bytes, 8,180 gzipped.
+The cause was one <code>snprintf</code>; the next entry has the page without it.</p>
+<h2 id="2026-12-07-a-pages-size-the-printf-1141-linked-and-without-it"><a href="#2026-12-07-a-pages-size-the-printf-1141-linked-and-without-it">2026-12-07, a page's size: the printf #1141 linked, and without it</a></h2>
+<p>The entry above found the std/ui benchmark page 11.6 KB larger
+gzipped than when #1122 measured it. The cause is #1141. It wrote one
+message of the wasm scheduler, for a panic whose cleanup waits, with
+<code>snprintf</code>, and every page links the scheduler. So wasi-libc's
+<code>printf_core</code>, <code>vfprintf</code>, <code>pop_arg</code>, <code>__fwritex</code>, <code>wcrtomb</code>, <code>frexp</code>
+and what they call came into every page: 20.6 KB of code and 2.4 KB of
+data. #1159 writes the message by hand, and <code>TestWasmPageNoPrintf</code>
+fails when a page's module links the C library's formatted I/O.</p>
+<p>Each page was built with <code>deox web</code> at the commit named, and its
+files were gzipped one by one, as <code>TestUIBench</code> counts them (Go's gzip
+at its best compression). <code>app.wasm</code> alone is <code>gzip -9</code>'s size, as in
+the entry below.</p>
+<table>
+<thead>
+<tr><th>main at</th><th style="text-align:right">uibench page, bytes</th><th style="text-align:right">gzipped</th><th style="text-align:right">its <code>app.wasm</code> gzipped</th><th style="text-align:right">examples/todo <code>app.wasm</code> gzipped</th></tr>
+</thead>
+<tbody>
+<tr><td>8c3f5938 (#1122)</td><td style="text-align:right">419,949</td><td style="text-align:right">134,165</td><td style="text-align:right">121,190</td><td style="text-align:right">158,916</td></tr>
+<tr><td>1a4610e5 (#1135 merged, before #1141)</td><td style="text-align:right"></td><td style="text-align:right"></td><td style="text-align:right">117,699</td><td style="text-align:right">155,575</td></tr>
+<tr><td>eeeeaede (#1141), to c54b5942</td><td style="text-align:right">437,190</td><td style="text-align:right">143,479</td><td style="text-align:right">128,088</td><td style="text-align:right">166,437</td></tr>
+<tr><td>ad1382c6 (#1159 merged)</td><td style="text-align:right">413,816</td><td style="text-align:right">132,768</td><td style="text-align:right">117,916</td><td style="text-align:right">155,783</td></tr>
+</tbody>
+</table>
+<p>The uibench page is 16.2 times Preact's 8,180 bytes gzipped, and the
+smallest it has been. Three more things the table shows:</p>
+<ul>
+<li>#1135's applier made the module 4.3 KB smaller gzipped, and its
+script, <code>ui_wasi.js</code>, is 2,376 bytes.</li>
+<li>No merge between #1141 and c54b5942 changed the module. std/web's
+WebSocket and client are not linked into a page that does not
+import them.</li>
+<li>The entry below gave 131,878 for #1122's page: <code>gzip -9</code> over the
+module, the host's script and the page, without std's scripts under
+<code>js/</code>. Counted as <code>TestUIBench</code> counts, the same page is 134,165.</li>
+</ul>
+<p>No time is quoted here. The builds ran at a one-minute load of about
+40, which changes no size.</p>
 <h2 id="2026-12-07-a-stdui-page-what-its-module-carries"><a href="#2026-12-07-a-stdui-page-what-its-module-carries">2026-12-07, a std/ui page: what its module carries</a></h2>
 <p>docs/components.md measured a std/ui page at twenty times Preact's
 download, and put it down to the runtime and the standard library a
