@@ -20,14 +20,14 @@ struct Writer {
     last: u8
 }
 
-fn (w: own Writer) finish() -> string {
+fn (w: Writer) finish() -> string {
     let Writer{ out, last } = w
     let mut o = out
     o.push_byte(last)
     return o
 }
 
-fn describe(t: own Timed) -> string {
+fn describe(t: Timed) -> string {
     let Timed{ at, seq: _, event } = t
     return match own event {
         Arrive(r) => f"{at}: {r.name} arrives"

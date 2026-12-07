@@ -25,7 +25,7 @@ fn (r: Reader) take(c: Conn) -> int {
     return c.id + r.n
 }
 
-fn drain[S: Sink](s: S, c: own Conn) -> int => s.take(c)
+fn drain[S: Sink](s: S, c: Conn) -> int => s.take(c)
 
 fn conn(id: int) -> Conn => Conn{ id: id, name: f"conn number {id}, on the heap" }
 

@@ -178,7 +178,8 @@ fn concat(a: string, b: string) -> int {
 }
 
 @noalloc
-fn owns(h: own Hook) -> int {  // ERROR "owns is @noalloc, but it owns a Hook in h, and dropping it may free it; borrow it instead, or remove @noalloc"
+fn owns(h: Hook) -> int {  // ERROR "owns is @noalloc, but it owns a Hook in h, and dropping it may free it; borrow it instead, or remove @noalloc"
+    drop(h)
     return 1
 }
 

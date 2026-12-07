@@ -1,0 +1,13 @@
+// The .xz and the .lzma decoders on any input: they return or refuse,
+// never panic, never give more than the limit they are handed, and
+// never take a dictionary past theirs.
+@fuzz fn decompress_never_panics(data: string) {
+    match decompress_with(data, 1 << 20, 1 << 20) {
+        Ok(out) => assert(out.len() <= 1 << 20, f"xz: {out.len()} bytes past the limit")
+        Err(_)  => { }
+    }
+    match decompress_lzma_with(data, 1 << 20, 1 << 20) {
+        Ok(out) => assert(out.len() <= 1 << 20, f"lzma: {out.len()} bytes past the limit")
+        Err(_)  => { }
+    }
+}

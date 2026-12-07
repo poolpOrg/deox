@@ -1,0 +1,8 @@
+rmwcopy.dx:18:26: nodes[0], a Node, is copied to be bound to a variable; inside the loop at line 17 it is changed and written back at line 20: each turn copies all it holds (its List and Map) to change it, so the loop takes time in the square of their size; change nodes[0] in place instead of x
+rmwcopy.dx:26:34: a Node is copied to be bound to a variable; inside the loop at line 25 it is changed and written back at line 28: each turn copies all it holds (its List and Map) to change it, so the loop takes time in the square of their size; change nodes[0] in place instead of x
+rmwcopy.dx:34:23: m[a], a List[int], is copied to be bound to a variable; inside the loop at line 33 it is changed and written back at line 36: each turn copies all it holds (its List) to change it, so the loop takes time in the square of their size; change m[a] in place instead of xs
+rmwcopy.dx:42:33: a List[int] is copied to be bound to a variable; inside the loop at line 41 it is changed and written back at line 44: each turn copies all it holds (its List) to change it, so the loop takes time in the square of their size; change m[a] in place instead of xs
+rmwcopy.dx:51:30: nodes[j], a Node, is copied to be bound to a variable; inside the loop at line 50 it is changed and written back at line 53: each turn copies all it holds (its List and Map) to change it, so the loop takes time in the square of their size; change nodes[j] in place instead of x
+rmwcopy.dx:60:22: nodes[0], a Node, is copied to be bound to a variable
+rmwcopy.dx:69:26: nodes[0], a Node, is copied to be bound to a variable
+rmwcopy.dx:89:26: nodes[0], a Node, is copied to be bound to a variable

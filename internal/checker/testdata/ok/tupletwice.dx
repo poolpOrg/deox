@@ -19,9 +19,9 @@ struct Node {
     n: int
 }
 
-fn with_fd(c: own Conn) -> (int, Conn) => (c.fd, c)
+fn with_fd(c: Conn) -> (int, Conn) => (c.fd, c)
 
-fn with_name(c: own Conn) -> (Conn, int) {
+fn with_name(c: Conn) -> (Conn, int) {
     let n = c.name.len()
     return (c, n)
 }

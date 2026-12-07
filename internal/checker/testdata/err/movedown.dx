@@ -1,0 +1,26 @@
+// The move error where the mode is written: a method of an interface
+// and a function type have no body to read, so `own` says they keep
+// what they are given, and the message says so.
+struct Guard {
+    name: string
+}
+
+fn (g: own Guard) drop() => println(g.name)
+
+interface Sink {
+    fn take(g: own Guard)
+}
+
+fn through(s: Sink) {
+    let g = Guard{ name: "g" }
+    s.take(g)
+    s.take(g)  // ERROR "g was moved at line 16 and cannot be used again; Guard cannot be copied, so g can be used once: borrow it at line 16 instead (pass it without own), or restructure so that the move is its last use"
+}
+
+fn called(f: fn(own Guard)) {
+    let g = Guard{ name: "f" }
+    f(g)
+    f(g)  // ERROR "g was moved at line 22 and cannot be used again; Guard cannot be copied, so g can be used once: borrow it at line 22 instead (pass it without own), or restructure so that the move is its last use"
+}
+
+fn main() { }
