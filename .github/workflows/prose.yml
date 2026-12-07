@@ -57,9 +57,36 @@ env:
   GOFLAGS: -buildvcs=false
 
 jobs:
+  # Whether the pull request is ready, asked of the API when the job
+  # runs, not read from the event (as ci.yml's changes job): a draft
+  # runs nothing else, and a rerun asks again.
+  ready:
+    name: is the pull request ready
+    runs-on: ${{ (vars.VERDICT_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-verdict"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      ready: ${{ steps.ready.outputs.ready }}
+    steps:
+      - id: ready
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -z "$PR" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          draft=$(gh api "repos/$REPO/pulls/$PR" --jq .draft) || draft=unknown
+          echo "pull request #$PR: draft=$draft"
+          if [ "$draft" = false ]; then echo "ready=true"; else echo "ready=false"; fi >> "$GITHUB_OUTPUT"
+
   prose:
     name: prose and editor support
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    needs: ready
+    if: ${{ needs.ready.outputs.ready == 'true' }}
     # Seconds to two minutes of work: on GitHub's runners, never queued
     # behind the local runners' test shards. A fork's pull request
     # always ran it there.
@@ -158,7 +185,7 @@ jobs:
   all:
     name: ${{ needs.prose.outputs.heavy == 'true' && 'prose gate (ci.yml decides)' || 'all checks' }}
     if: ${{ always() }}
-    needs: [prose]
+    needs: [ready, prose]
     # Seconds of work, and the required check: where ci.yml's "all
     # checks" runs, on the verdict runner (deox-verdict) when
     # VERDICT_RUNNER is 1, on GitHub's runners otherwise; never queued
@@ -171,9 +198,9 @@ jobs:
       # "all checks" while the real run had not started. A draft's
       # verdict fails instead; marking it ready runs everything.
       - name: Not a draft
-        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
+        if: ${{ needs.ready.outputs.ready != 'true' }}
         run: |
-          echo "a draft is not checked: mark the pull request ready for review"
+          echo "a draft is not checked: mark the pull request ready for review (or the API could not say: rerun)"
           exit 1
       - name: The prose job passed
         env:

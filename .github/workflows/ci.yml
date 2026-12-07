@@ -116,12 +116,20 @@ jobs:
   # a merge group run them all.
   changes:
     name: which heavy jobs run
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
-    # Seconds of work: on GitHub's runners, never queued behind the
-    # local runners' test shards.
-    runs-on: ubuntu-24.04
+    # Seconds of work, and every other job waits for it: where "all
+    # checks" runs (the verdict runner, or GitHub's), never queued behind
+    # test shards. It always runs, and says whether the pull request is
+    # ready: a draft runs nothing else. Asked of the API when the job
+    # runs, not read from the event: a pull request pushed and marked
+    # ready in the same seconds had its push's run read draft=true from
+    # that event, and a rerun replays the event (#1056, 7 December).
+    runs-on: ${{ (vars.VERDICT_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-verdict"]') || 'ubuntu-24.04' }}
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
+      ready: ${{ steps.ready.outputs.ready }}
       android: ${{ steps.jobs.outputs.android }}
       ios: ${{ steps.jobs.outputs.ios }}
       arm64: ${{ steps.jobs.outputs.arm64 }}
@@ -129,10 +137,28 @@ jobs:
       blas: ${{ steps.jobs.outputs.blas }}
       ct_msan: ${{ steps.jobs.outputs.ct_msan }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Is the pull request ready?
+        id: ready
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -z "$PR" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Not ready when the API cannot say: "all checks" then fails,
+          # and a rerun asks again.
+          draft=$(gh api "repos/$REPO/pulls/$PR" --jq .draft) || draft=unknown
+          echo "pull request #$PR: draft=$draft"
+          if [ "$draft" = false ]; then echo "ready=true"; else echo "ready=false"; fi >> "$GITHUB_OUTPUT"
+      - if: steps.ready.outputs.ready == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - id: jobs
+        if: steps.ready.outputs.ready == 'true'
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.pull_request.base.sha }}
@@ -152,7 +178,8 @@ jobs:
       contents: read
       # The pull request's commits, for scripts/ci-at-words.sh.
       pull-requests: read
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    needs: changes
+    if: ${{ needs.changes.outputs.ready == 'true' }}
     runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
@@ -184,7 +211,8 @@ jobs:
 
   fast:
     name: test (all but the driver and the backends, ${{ matrix.shard }}/4)
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') }}
+    needs: changes
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') }}
     runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || matrix.shard == 2 && (github.event_name == 'push' || (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)))) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 30
     # The second shard, the std packages' tests under the effects
@@ -274,7 +302,8 @@ jobs:
   # scripts/ci-changes.sh --frontend says a path it compares changed.
   frontend:
     name: the front end in deox
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') }}
+    needs: changes
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') }}
     runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
@@ -329,7 +358,8 @@ jobs:
     # it runs for every change ci.yml runs for, main's included;
     # prose.yml runs it for a change to htdocs/ alone. Half a minute of
     # work, on GitHub's runners: no C compiler, only the driver.
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') }}
+    needs: changes
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -343,7 +373,8 @@ jobs:
 
   driver:
     name: test ./cmd/deox (${{ matrix.shard }}/3)
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') }}
+    needs: changes
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') }}
     # On GitHub's runners, for pull requests as for main, whatever
     # LOCAL_RUNNER_ALL says: the driver's tests assemble asm blocks
     # with the runner's C compiler, clang there and gcc on the local
@@ -519,8 +550,8 @@ jobs:
     # The page the driver job built, run in Safari through safaridriver
     # (#467): the browser half of TestWebBrowser, with DEOX_WEB_SITE. A
     # macOS runner, so when the macos job runs.
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on') }}
-    needs: driver
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on') }}
+    needs: [driver, changes]
     runs-on: macos-15
     timeout-minutes: 15
     steps:
@@ -553,7 +584,8 @@ jobs:
 
   backends:
     name: test ./internal/cgen (${{ matrix.half }})
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') }}
+    needs: changes
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') }}
     runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 40
     strategy:
@@ -699,7 +731,7 @@ jobs:
   # and clang build and link it.
   blas:
     name: -with blas (std/linalg, std/tensor, std/ode on OpenBLAS)
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') && needs.changes.outputs.blas != 'false' }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.blas != 'false' }}
     needs: changes
     runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 20
@@ -730,7 +762,7 @@ jobs:
 
   ct-msan:
     name: constant time on the real CPU (MemorySanitizer)
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') && needs.changes.outputs.ct_msan != 'false' }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.ct_msan != 'false' }}
     needs: changes
     runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 20
@@ -810,7 +842,8 @@ jobs:
 
   cross-targets:
     name: std type-checks for every target
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') }}
+    needs: changes
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') }}
     # `deox check -target T` over every directory of std, for each of
     # the 17 targets (scripts/ci-cross-targets.sh): a file built only
     # for another target is type-checked by nobody's own machine. No
@@ -829,7 +862,8 @@ jobs:
 
   sdl:
     name: SDL3 (the main thread, the game)
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name == 'ci') }}
+    needs: changes
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name == 'ci') }}
     runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
@@ -878,14 +912,15 @@ jobs:
     # or `platforms`; here for every other push and pull request once
     # the repository variable CI_PLATFORMS is `on` (billed at a multiple
     # of a Linux minute).
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) }}
+    needs: changes
+    if: ${{ needs.changes.outputs.ready == 'true' && vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) }}
     uses: ./.github/workflows/apple.yml
     with:
       jobs: macos
 
   windows-cross:
     name: Windows, cross-built on Linux
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.changes.outputs.windows_cross != 'false' }}
+    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.windows_cross != 'false' }}
     needs: changes
     runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 25
@@ -939,7 +974,7 @@ jobs:
     # Billed at a multiple of a Linux minute: runs for a push to the
     # `platforms` branch or main, or on every push once the repository variable
     # CI_PLATFORMS is set to `on`.
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (!cancelled() && (github.ref_name == 'platforms' || vars.CI_PLATFORMS == 'on')) && needs.changes.outputs.windows_cross != 'false' }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (!cancelled() && (github.ref_name == 'platforms' || vars.CI_PLATFORMS == 'on')) && needs.changes.outputs.windows_cross != 'false' }}
     timeout-minutes: 45
     # The Windows port was written on Linux, where its programs compile
     # and link and cannot be run; this job is where they run. Every step
@@ -1119,7 +1154,7 @@ jobs:
 
   android:
     name: Android (builds, and the tests in an emulator)
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.changes.outputs.android != 'false' }}
+    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.android != 'false' }}
     needs: changes
     # docs/mobile.md, step 4: every example built for android/arm64 and
     # android/amd64 with the NDK the runner's image carries
@@ -1202,7 +1237,7 @@ jobs:
     # the examples and the sample app (#780), which fails the pull
     # request; and whole everywhere once CI_PLATFORMS is `on`.
     needs: changes
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'pull_request' && needs.changes.outputs.ios != 'false') }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'pull_request' && needs.changes.outputs.ios != 'false') }}
     uses: ./.github/workflows/apple.yml
     with:
       jobs: ios
@@ -1213,7 +1248,7 @@ jobs:
     # this one private the job would be skipped, and linux/arm64 covered
     # by the driver job, which cross-builds for it and runs the result
     # under qemu. A failure here fails "all checks".
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event.repository.private == false) && needs.changes.outputs.arm64 != 'false' }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.event.repository.private == false) && needs.changes.outputs.arm64 != 'false' }}
     needs: changes
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
@@ -1270,9 +1305,9 @@ jobs:
       # "all checks" while the real run had not started. A draft's
       # verdict fails instead; marking it ready runs everything.
       - name: Not a draft
-        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
+        if: ${{ needs.changes.outputs.ready != 'true' }}
         run: |
-          echo "a draft is not checked: mark the pull request ready for review"
+          echo "a draft is not checked: mark the pull request ready for review (or the API could not say: rerun)"
           exit 1
       - name: Every job passed or was skipped
         env:
