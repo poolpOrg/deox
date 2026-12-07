@@ -278,6 +278,36 @@ fn sent[M](n: Node[M], at: int, text: string, key: string) -> Option[M] {
     assert(out.len() == 200 * 11 + 4, f"{out.len()} bytes")
 }
 
+// A drawing is written as it is named: SVG's elements and attributes
+// keep their case, and an element that holds nothing has its end tag,
+// since only HTML's own are without one.
+@test fn a_drawing_is_written_as_it_is_named() {
+    let n: Node[Msg] = svg([attr("viewBox", "0 0 10 10"), class("sketch")], [
+        el("circle", [attr("cx", "5"), attr("cy", "5"), attr("r", "4")], []),
+        el("linearGradient", [id("g"), attr("gradientUnits", "userSpaceOnUse")], []),
+        el("foreignObject", [attr("width", "10")], [p([], [text("a < b")])]),
+    ])
+    same(html(n), "<svg viewBox=\"0 0 10 10\" class=\"sketch\">" + "<circle cx=\"5\" cy=\"5\" r=\"4\"></circle>" + "<linearGradient id=\"g\" gradientUnits=\"userSpaceOnUse\"></linearGradient>" + "<foreignObject width=\"10\"><p>a &lt; b</p></foreignObject>" + "</svg>")
+}
+
+// Where a page makes an element SVG's: an svg and what stands in one,
+// but not what a foreignObject, a desc or a title holds, where an svg
+// begins a drawing again.
+@test fn an_element_is_svg_where_it_stands() {
+    assert(in_svg("svg", false), "an svg among HTML")
+    assert(in_svg("circle", true), "a circle in a drawing")
+    assert(!in_svg("circle", false), "a circle among HTML")
+    assert(!in_svg("div", false), "a div")
+    assert(holds_svg("svg", true), "what an svg holds")
+    assert(holds_svg("g", true), "what a g holds")
+    assert(!holds_svg("div", false), "what a div holds")
+    for back in ["foreignObject", "desc", "title"] {
+        assert(!holds_svg(back, true), f"what a {back} holds")
+        assert(!in_svg("p", holds_svg(back, true)), f"a p in a {back}")
+        assert(in_svg("svg", holds_svg(back, true)), f"an svg in a {back}")
+    }
+}
+
 // A link is an a element with its address, marked for the page, and
 // written by html as a link any reader can follow; what the component
 // adds to it comes after, and its click sends no message.

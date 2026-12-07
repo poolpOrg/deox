@@ -26,8 +26,12 @@ fn main() {
     let n = strings.parse_int(args.get(1) or "18") or 18
     let min_depth = 4
     let max_depth = if n > min_depth + 2 { n } else { min_depth + 2 }
-    let stretch = make(max_depth + 1)
-    println(f"stretch tree of depth {max_depth + 1}\t check: {check(stretch)}")
+    {
+        // Freed before the long-lived tree is made, as C, Rust, Go and
+        // Zig free theirs: a tree is dropped at the end of its block.
+        let stretch = make(max_depth + 1)
+        println(f"stretch tree of depth {max_depth + 1}\t check: {check(stretch)}")
+    }
     let long_lived = make(max_depth)
     let mut d = min_depth
     while d <= max_depth {

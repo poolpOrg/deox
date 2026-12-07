@@ -116,6 +116,20 @@ fn is_void(tag: string) -> bool {
     return tag == "area" || tag == "base" || tag == "br" || tag == "col" || tag == "embed" || tag == "hr" || tag == "img" || tag == "input" || tag == "link" || tag == "meta" || tag == "source" || tag == "track" || tag == "wbr"
 }
 
+// Whether an element of the tag, written where its parent's children
+// are SVG's (svg) or HTML's, is itself an SVG element: svg begins a
+// drawing wherever it stands, and everything in one is SVG's. It is
+// the rule a browser reads HTML by, so a tree shown by a page and the
+// same tree sent as HTML by a server are the same elements.
+fn in_svg(tag: string, svg: bool) -> bool => svg || tag == "svg"
+
+// Whether the children of an element of the tag, itself SVG's or not
+// (own_svg), are SVG's: all are but those of foreignObject, desc and
+// title, which hold HTML inside a drawing.
+fn holds_svg(tag: string, own_svg: bool) -> bool {
+    return own_svg && tag != "foreignObject" && tag != "desc" && tag != "title"
+}
+
 // ---------------------------------------------------------------------
 // Attributes
 
@@ -449,6 +463,17 @@ pub fn strong[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[
 /// Emphasis.
 pub fn em[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
     return el("em", attrs, children)
+}
+
+/// An svg element: a drawing. What it holds is made as SVG's own
+/// elements, each by its name with el, whose case is kept as its
+/// attributes' is: el("circle", [attr("r", "4")], []),
+/// attr("viewBox", "0 0 10 10"), el("linearGradient", ...). In a page
+/// an element is SVG's when it is an svg or stands in one, and HTML's
+/// again in a foreignObject, a desc or a title, which is how a browser
+/// reads the HTML that html writes of the same tree.
+pub fn svg[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    return el("svg", attrs, children)
 }
 
 /// A link to an address of the same site, which the page follows

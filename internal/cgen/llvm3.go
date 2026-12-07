@@ -1129,7 +1129,7 @@ func (l *llGen) dynDirect(x *ast.CallExpr, ci *checker.CallInfo, iface *types.Na
 		l.errorf("internal: %s has no method %s", iface, method)
 		return llVal{t: types.Typ[types.Invalid], v: "undef"}
 	}
-	base := l.exprBase(ci.Recv)
+	base := l.dynRecv(ci, sig)
 	box := l.tmp()
 	l.emit("%s = load ptr, ptr %s", box, base)
 	vt := l.tmp()
