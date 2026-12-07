@@ -183,6 +183,7 @@ given to the backend as an element where an operation takes one.</p>
 <li><a href="#Host.step"><code>pub fn (h: Host[T]) step(v: mut tensor.Tensor[T], d: tensor.Tensor[T], lr: T) -&gt; ()!</code></a></li>
 <li><a href="#Host.sqrt"><code>pub fn (h: Host[T]) sqrt(a: tensor.Tensor[T]) -&gt; tensor.Tensor[T]!</code></a></li>
 <li><a href="#Host.elem"><code>pub fn (h: Host[T]) elem(x: float) -&gt; T</code></a></li>
+<li><a href="#Host.adam_step"><code>pub fn (h: Host[T]) adam_step(p: mut tensor.Tensor[T], m: mut tensor.Tensor[T], v: mut tensor.Tensor[T], d: tensor.Tensor[T], b1: T, c1: T, b2: T, c2: T, root: T, eps: T, rate: T) -&gt; bool!</code></a></li>
 </ul>
 </li>
 <li><a href="#Sgd"><code>pub struct Sgd[B: Backend] { ... }</code></a>
@@ -300,6 +301,13 @@ the node, which rewind ends. Trivial, so it is copied freely.</p>
     fn sqrt(a: Array) -&gt; Array!
     /// x as an element, rounded to it.
     fn elem(x: float) -&gt; Elem
+    /// One step of Adam on a parameter p with its moments m and v and
+    /// its gradient d, in one operation, if the backend has one, and
+    /// whether it had: m = m * b1 + d * c1, v = v * b2 + (d * d) * c2,
+    /// then p = p - m / (sqrt(v) * root + eps) * rate, each element
+    /// with the operations and in the order the rule over the others
+    /// has. A backend with none returns false and changes nothing.
+    fn adam_step(p: mut Array, m: mut Array, v: mut Array, d: Array, b1: Elem, c1: Elem, b2: Elem, c2: Elem, root: Elem, eps: Elem, rate: Elem) -&gt; bool!
 }</pre>
 <p>The arrays a tape computes with and the operations its rules call:
 Host[T] on the processor, std/tensor/device&#39;s Backend[T] on a GPU.
@@ -701,6 +709,12 @@ tensor.Tensor&#39;s, and none fails.</p>
 <div class="method">
 <pre>pub fn (h: <a href="#Host">Host</a>[T]) elem(x: float) -&gt; T</pre>
 <p>x as an element, rounded to it.</p>
+</div>
+<h4 id="Host.adam_step"><a href="#Host.adam_step">fn (Host) adam_step</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Host">Host</a>[T]) adam_step(p: mut <a href="tensor.html#Tensor">tensor.Tensor</a>[T], m: mut <a href="tensor.html#Tensor">tensor.Tensor</a>[T], v: mut <a href="tensor.html#Tensor">tensor.Tensor</a>[T], d: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], b1: T, c1: T, b2: T, c2: T, root: T, eps: T, rate: T) -&gt; bool!</pre>
+<p>The processor has no fused step of Adam: the rule over its other
+operations is the step.</p>
 </div>
 <h3 id="Sgd"><a href="#Sgd">struct Sgd</a></h3>
 <pre>pub struct Sgd[B: <a href="#Backend">Backend</a>] {

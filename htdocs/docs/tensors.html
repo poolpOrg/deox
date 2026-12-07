@@ -38,7 +38,7 @@
 done, and their <em>Done</em> paragraphs say what was built and how it is
 tested; steps 22 to 26 are the plan of
 <a href="https://github.com/poolpOrg/deox/issues/965">#965</a>, training beyond
-SGD, of which steps 22 to 24 are done; steps 9 to 12 added broadcasting, tensors on the GPU and a
+SGD, of which steps 22 to 24 are done and 25 but for one part; steps 9 to 12 added broadcasting, tensors on the GPU and a
 training run on either
 (<a href="https://github.com/poolpOrg/deox/issues/459">#459</a>). It was written
 to find out what deox needs to give a machine-learning programmer
@@ -1651,7 +1651,8 @@ tenth. It passes under both backends and <code>-effects</code>.</p>
 </li>
 </ol>
 <ol>
-<li>**<code>concat</code>, <code>slice</code>, a softmax along any axis and Adam's step, on
+<li>
+<p>**<code>concat</code>, <code>slice</code>, a softmax along any axis and Adam's step, on
 the device.** What <code>device.Backend</code> still sends to the host, each
 as kernels over the elements of its result. <code>slice</code> gathers
 through a buffer of strides, as the transpose kernel does.
@@ -1670,7 +1671,49 @@ host's, bit for bit, on every axis of a tensor of rank 3, for
 <code>f32</code>, <code>f16</code> and <code>bf16</code>; their gradients against the host
 tape's; a step of Adam on the device against the host's, bit for
 bit; and <code>submissions()</code> shows that the step no longer reads a
-tensor back.</li>
+tensor back.</p>
+<p>*Begun: <code>slice</code>, <code>concat</code>, the square root and Adam's step.*
+<code>device.Tensor</code> gains <code>slice(axis, start, end)</code>, <code>sqrt()</code>
+and the function <code>device.concat(ts, axis)</code>, and <code>device.Backend</code>
+calls them where it copied to the processor and back.
+<code>slice_kernel</code> is one invocation a word of the result, which is
+where it was in the source: blocks of the result from blocks of
+the tensor, at an offset, with no buffer of strides. <code>concat</code> is
+<code>concat_kernel</code>, two tensors' blocks in turn, folded for more
+operands. Both move words, so an <code>f64</code> tensor's two words go as
+they are; an <code>f16</code> or <code>bf16</code> one goes through its <code>f32</code> widening,
+as its other operations do. The square root is code 7 of the map
+kernels, <code>gpu.sqrt_f32</code> and <code>gpu.sqrt_f64</code>. A slice of no
+elements is the device's error, since a buffer holds at least
+one. Adam's step is <code>adam_kernel</code>, behind a new operation of
+<code>grad.Backend</code>, <code>adam_step</code>, the whole step where a backend has
+it as one: the device's writes the parameter and the two moments,
+each at its own index, in one dispatch with no buffer between,
+and returns false for another element type than <code>f32</code>, as the
+processor always does, and then the rule over the other
+operations runs.</p>
+<p>Tested by std/tensor/device's shape_test.dx and optim_test.dx, on
+<code>gpu.cpu()</code> and the Vulkan device: every slice and every concat,
+of one, two and three tensors, along each axis of a tensor of
+rank 3 against the processor's bit for bit, in <code>f32</code>, <code>f16</code>,
+<code>bf16</code> and, where the device has them, <code>f64</code>; the root of 500
+numbers and of zeros of both signs, a subnormal, an infinity and
+a negative number; a tape's concat, a slice and a root with no
+submission before a read, and the gradients through concat to the
+processor's; five steps of Adam whose parameter and both moments
+are the processor's bit for bit, but for a zero's sign, with no
+submission in a step; and an <code>f16</code> parameter, which takes the
+rule. The package's 22 tests and std/tensor/grad's 20 pass under
+both backends and <code>-effects</code> on the Radeon 8060S.</p>
+<p><em>Left: the softmax along another axis than the last.</em> The
+processor has two: along the last axis its <code>f32</code> kernel, eight
+lanes, which step 14's device kernels give bit for bit; along
+another, each line in <code>float</code>, in order, rounded to the element
+type, which a device without <code>f64</code> cannot give. Whether the
+processor's becomes the one kernel along every axis, or the
+device's is held to a tolerance there, is the user's to say; it
+still goes to the processor and back.</p>
+</li>
 </ol>
 <ol>
 <li><strong>Dispatches of any length.</strong> <code>gpu.Device.run</code> refuses more than

@@ -78,6 +78,7 @@ host&#39;s tape runs; the operations with no kernel run on the host.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#upload"><code>pub fn upload[T: numeric](dev: gpu.Device, t: tensor.Tensor[T]) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
+<li><a href="#concat"><code>pub fn concat[T: numeric](ts: []Tensor[T], axis: int) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
 <li><a href="#backend"><code>pub fn backend[T: numeric](dev: gpu.Device) -&gt; Backend[T]</code></a></li>
 <li><a href="#Tensor"><code>pub struct Tensor[T: numeric] { ... }</code></a>
 <ul>
@@ -102,6 +103,8 @@ host&#39;s tape runs; the operations with no kernel run on the host.</p>
 <li><a href="#Tensor.sum_along"><code>pub fn (t: Tensor[T]) sum_along(axis: int) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
 <li><a href="#Tensor.matmul"><code>pub fn (a: Tensor[T]) matmul(b: Tensor[T]) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
 <li><a href="#Tensor.copy"><code>pub fn (t: Tensor[T]) copy() -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
+<li><a href="#Tensor.sqrt"><code>pub fn (a: Tensor[T]) sqrt() -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
+<li><a href="#Tensor.slice"><code>pub fn (t: Tensor[T]) slice(axis: int, start: int, end: int) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
 <li><a href="#Tensor.transpose"><code>pub fn (t: Tensor[T]) transpose() -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
 </ul>
 </li>
@@ -134,6 +137,7 @@ host&#39;s tape runs; the operations with no kernel run on the host.</p>
 <li><a href="#Backend.step"><code>pub fn (b: Backend[T]) step(v: mut Tensor[T], d: Tensor[T], lr: T) -&gt; ()!</code></a></li>
 <li><a href="#Backend.sqrt"><code>pub fn (b: Backend[T]) sqrt(a: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
 <li><a href="#Backend.elem"><code>pub fn (b: Backend[T]) elem(x: float) -&gt; T</code></a></li>
+<li><a href="#Backend.adam_step"><code>pub fn (b: Backend[T]) adam_step(p: mut Tensor[T], m: mut Tensor[T], v: mut Tensor[T], d: Tensor[T], b1: T, c1: T, b2: T, c2: T, root: T, eps: T, rate: T) -&gt; bool!</code></a></li>
 <li><a href="#Backend.tanh"><code>pub fn (b: Backend[T]) tanh(a: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
 <li><a href="#Backend.exp"><code>pub fn (b: Backend[T]) exp(a: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
 <li><a href="#Backend.log"><code>pub fn (b: Backend[T]) log(a: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
@@ -156,6 +160,14 @@ has no elements, which a buffer cannot hold, or when T is not f32,
 f16 or bf16. An f16 or bf16 tensor is kept two elements to a word
 and computed in f32, each result rounded once, as tensor.Tensor&#39;s
 is, so that it needs nothing of the device for 16-bit floats.</p>
+<h3 id="concat"><a href="#concat">fn concat</a></h3>
+<pre>pub fn concat[T: numeric](ts: []<a href="#Tensor">Tensor</a>[T], axis: int) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tensor">Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
+<p>The tensors joined along an axis, as tensor.concat: every axis but
+that one is the same in each. Two at a time, the result so far and
+the next, since a kernel reads a fixed number of buffers: one
+invocation an element of the result, taken from the one it falls
+in. Panics for no tensor, for an axis the first does not have, and
+for shapes that differ elsewhere.</p>
 <h3 id="backend"><a href="#backend">fn backend</a></h3>
 <pre>pub fn backend[T: numeric](dev: <a href="gpu.html#Device">gpu.Device</a>) -&gt; <a href="#Backend">Backend</a>[T]</pre>
 <p>The backend of tensors on dev.</p>
@@ -289,6 +301,22 @@ with no fma. Panics when the shapes do not multiply.</p>
 <div class="method">
 <pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) copy() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tensor">Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
 <p>A copy of the tensor, in a new buffer on its device.</p>
+</div>
+<h4 id="Tensor.sqrt"><a href="#Tensor.sqrt">fn (Tensor) sqrt</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Tensor">Tensor</a>[T]) sqrt() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tensor">Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
+<p>The square root of each element, correctly rounded, as
+tensor.Tensor&#39;s sqrt: std/gpu&#39;s sqrt_f32 and sqrt_f64, in software,
+since a device&#39;s own may be off by more than a rounding.</p>
+</div>
+<h4 id="Tensor.slice"><a href="#Tensor.slice">fn (Tensor) slice</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) slice(axis: int, start: int, end: int) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tensor">Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
+<p>The part of t from start to end along an axis, as tensor.Tensor&#39;s
+slice: one invocation an element of the result, which is where it
+was in t. Panics as tensor.Tensor&#39;s does, for an axis t does not
+have or a range outside it. A slice of no elements is an Error, the
+device&#39;s: a buffer holds at least one.</p>
 </div>
 <h4 id="Tensor.transpose"><a href="#Tensor.transpose">fn (Tensor) transpose</a></h4>
 <div class="method">
@@ -438,13 +466,22 @@ zero, d times zero elsewhere.</p>
 <h4 id="Backend.sqrt"><a href="#Backend.sqrt">fn (Backend) sqrt</a></h4>
 <div class="method">
 <pre>pub fn (b: <a href="#Backend">Backend</a>[T]) sqrt(a: <a href="#Tensor">Tensor</a>[T]) -&gt; <a href="#Tensor">Tensor</a>[T]!</pre>
-<p>The square root of each element: on the host, a copy each way,
-until docs/tensors.md&#39;s step 25.</p>
+<p>The square root of each element.</p>
 </div>
 <h4 id="Backend.elem"><a href="#Backend.elem">fn (Backend) elem</a></h4>
 <div class="method">
 <pre>pub fn (b: <a href="#Backend">Backend</a>[T]) elem(x: float) -&gt; T</pre>
 <p>x as an element, rounded to it.</p>
+</div>
+<h4 id="Backend.adam_step"><a href="#Backend.adam_step">fn (Backend) adam_step</a></h4>
+<div class="method">
+<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) adam_step(p: mut <a href="#Tensor">Tensor</a>[T], m: mut <a href="#Tensor">Tensor</a>[T], v: mut <a href="#Tensor">Tensor</a>[T], d: <a href="#Tensor">Tensor</a>[T], b1: T, c1: T, b2: T, c2: T, root: T, eps: T, rate: T) -&gt; bool!</pre>
+<p>One step of Adam on an f32 parameter, in one dispatch: a kernel
+that writes the parameter and its two moments, each at its own
+index, with no buffer in between, where the rule over the other
+operations is a dozen dispatches and as many results. Its
+operations and their order are the rule&#39;s, so its bits are. False
+for another element type, which takes the rule.</p>
 </div>
 <h4 id="Backend.tanh"><a href="#Backend.tanh">fn (Backend) tanh</a></h4>
 <div class="method">
