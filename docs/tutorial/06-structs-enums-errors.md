@@ -237,7 +237,7 @@ compare with `==` and `<`, variant by variant and then field by field.
 a declared method replaces the derived one.
 
 Every numeric type has its limits as constants: `i8.min`, `u32.max`,
-`f64.epsilon`.
+`float.epsilon`.
 
 ## There is no null
 

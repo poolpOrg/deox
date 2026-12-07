@@ -115,7 +115,7 @@ let j = special.bessel_j(2, 3.7)        // J₂(3.7)
 let p = special.gamma_p(2.5, 1.0)       // the regularised lower incomplete gamma
 ```
 
-The functions, each over `f64`, with what they follow:
+The functions, each over `float`, with what they follow:
 
 | function | what it is |
 |---|---|
@@ -294,7 +294,7 @@ let r = stats.correlation(xs, ys)
 let h = stats.histogram(xs, stats.Bins.Count(20))?
 ```
 
-- **Over slices of `f64`** first: `sum` (Neumaier's compensated sum),
+- **Over slices of `float`** first: `sum` (Neumaier's compensated sum),
   `mean`, `variance(xs, ddof)` and `std_dev(xs, ddof)` (two passes,
   below), `min`, `max`, `median`, `quantile(xs, q)` and
   `quantiles(xs, qs)`, `covariance(xs, ys, ddof)` and `correlation`
@@ -482,7 +482,7 @@ Each step stands alone, with its own test, and is one pull request:
    small spread, and a million values.
 
    *Done.* std/stats/describe.dx has the functions over slices, their
-   `nan_` forms, the `_along` forms over a `Tensor[f64]`, the thirteen
+   `nan_` forms, the `_along` forms over a `Tensor[float]`, the thirteen
    methods of `numpy.quantile` as `Method`, and `histogram`.
    std/frame's `agg` takes `variance(ddof)`, `std_dev(ddof)`,
    `median()` and `quantile(q)`, and std/plot's histogram bins through
@@ -554,7 +554,7 @@ Each step stands alone, with its own test, and is one pull request:
   the multivariate normal. Each is small once the incomplete functions
   are in. The multivariate normal wants std/linalg's Cholesky.
 - **Units of measure.** A normal over metres has a pdf in 1/m. The
-  distributions are over plain `f64` until a form generic in units is
+  distributions are over plain `float` until a form generic in units is
   asked for, as `ode.solve_in` was.
 - **Weights,** as gonum's statistics take them, for a weighted mean,
   variance and quantile.

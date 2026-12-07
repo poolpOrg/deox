@@ -237,7 +237,7 @@ No checker error is new: every piece is a library.
   would be its only source and its release the only update.
 - **`is_business` as a bool that panics out of range**: a panic is a
   bug (SPEC §7.6), and a schedule longer than the data is not one.
-- **Year fractions as `f64`**: the double rounding above, in the one
+- **Year fractions as `float`**: the double rounding above, in the one
   place money code cannot have it.
 
 ## How it would be built

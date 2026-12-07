@@ -89,7 +89,8 @@ func (g *Gen) cpuBody(inst *fnInst, header, text string) string {
 	msg := fmt.Sprintf("this build has no kernels for @cpu functions, and %s is one: test %s before calling it", inst.fn.Name(), cpuTestText(mask))
 	cond := "DX_CPU_KERNELS"
 	if g.info.Target.Resolve().Arch == "amd64" && slices.Contains(checker.CpuNames(mask), "sha512") {
-		// Intel's SHA512 needs gcc 14 or clang 18 (deox_core.h).
+		// Intel's SHA512 needs a compiler with its builtins, gcc 14 or
+		// clang 18 (deox_core.h, DX_CPU_SHA512_X86).
 		cond += " && DX_CPU_SHA512_X86"
 	}
 	if g.cpuZeroUpper(inst, mask) {
