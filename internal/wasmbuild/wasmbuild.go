@@ -135,7 +135,16 @@ func Build(o Options) error {
 	// clang runs it only for a link given -O, which this one is not, and
 	// says so with --no-wasm-opt since clang 19; clang 18 refuses the
 	// flag, and needs none.
-	link := func(host, out string) ([]byte, error) {
+	// strip drops the debug information at the link: in a build that is
+	// not -g, the program and the runtime are compiled without it, so
+	// the only DWARF is the C library's, where its package was built
+	// with it (Arch's wasi-libc is), 178 KB of a page's 704
+	// (bench/RESULTS.md, a std/ui page). The names stay, for traces. A
+	// module that goes through binaryen keeps it until binaryen is done
+	// (asyncify): with no DWARF binaryen inlines more, and a page's
+	// trace then lost the program's main to the runtime's task, for 3
+	// KB gzipped.
+	link := func(host, out string, strip bool) ([]byte, error) {
 		args := []string{"--target=" + t.Triple(), "--sysroot=" + root}
 		if takesNoWasmOpt(clang) {
 			args = append(args, "--no-wasm-opt")
@@ -143,12 +152,7 @@ func Build(o Options) error {
 		args = append(args, "-o", out)
 		args = append(append(args, objs...), filepath.Join(tmp, host),
 			"-Wl,-z,stack-size=8388608", "-Wl,--stack-first", "-lwasi-emulated-getpid")
-		if !o.Debug {
-			// The program and the runtime are compiled without -g here,
-			// so the only DWARF is the C library's, where its package
-			// was built with it (Arch's wasi-libc is): 186 KB of a page's
-			// 704 (docs/components.md, the size of a page). The names
-			// stay, for traces.
+		if strip {
 			args = append(args, "-Wl,--strip-debug")
 		}
 		return exec.Command(clang, args...).CombinedOutput()
@@ -158,7 +162,7 @@ func Build(o Options) error {
 	// (docs/web-event-loop.md). One that fetches already is, since only
 	// the host with tasks defines the fetch.
 	plain := filepath.Join(tmp, "plain.wasm")
-	if _, err := link("host_plain.o", plain); err == nil {
+	if _, err := link("host_plain.o", plain, !o.Debug); err == nil {
 		data, err := os.ReadFile(plain)
 		if err != nil {
 			return err
@@ -172,7 +176,7 @@ func Build(o Options) error {
 		}
 	}
 	linked := filepath.Join(tmp, "linked.wasm")
-	if out, err := link("host_tasks.o", linked); err != nil {
+	if out, err := link("host_tasks.o", linked, false); err != nil {
 		return fmt.Errorf("linking for %s failed:\n%s", t, out)
 	}
 	return asyncify(linked, o.Out, tmp, o.Debug)

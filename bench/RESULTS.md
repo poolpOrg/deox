@@ -42,17 +42,11 @@ the last `wasm-opt`) are the build's own, kept for the measurement.
 **The DWARF is the C library's.** The program and the runtime are
 compiled without `-g`; all 92 compile units the debug information
 describes are wasi-libc's, whose Arch package is built with it. The
-link kept it, and the last `wasm-opt -g` kept it too. With DWARF in a
-module binaryen also optimises less, so as not to break it: stripped,
-the same `-O2` inlines further, and the module has 267 function bodies
-where it had 411. A wasi-libc built without debug information gives a
-smaller module than the one measured here, as it would have given
-on another system.
+link kept it, and the last `wasm-opt -g` kept it too. A wasi-libc
+built without debug information gives a smaller module than the one
+measured here, as it would have given on another system.
 
-**The code by origin**, from the module as it was, where each function
-is still its own (once the DWARF is gone, binaryen inlines the
-program's `main` and std/ui's start into the runtime's main task, and
-names no longer say where code comes from):
+**The code by origin**, each function being its own:
 
 | origin | functions | code bytes |
 |---|---:|---:|
@@ -87,14 +81,23 @@ taken, not because the link keeps what it should not.
 
 ### Done here
 
-The link strips debug information, and the last `wasm-opt` strips the
-DWARF, in a build that is not `-g`; the names stay, for traces. A build
-with `-g` keeps both.
+In a build that is not `-g`, a module with no scheduler is linked
+without debug information, and a page's, which binaryen rewrites,
+keeps it until binaryen's last pass, `--strip-dwarf` after its
+`-O2`. The names stay, for traces; a build with `-g` keeps both.
+
+Stripping at the link for a page too would make the todo module 3,474
+bytes smaller gzipped (155,442), since binaryen inlines further in a
+module with no DWARF, but it inlined the program's `main` into the
+runtime's main task: a panic's trace under wasmtime lost the
+program's frames (`dxe_main_f_main`, `dx_panic`) and kept the
+runtime's. TestWasmTraceNames holds that the trace of a page and of a
+module with no scheduler, built without `-g`, names them.
 
 | page | before | after |
 |---|---:|---:|
-| examples/todo, `app.wasm` | 703,947 bytes, 205,428 gzipped | 478,614, 155,442 |
-| the std/ui benchmark page (cmd/deox/testdata/uibench), module, script and page | 602,869, 177,765 | 388,016, 128,526 |
+| examples/todo, `app.wasm` | 703,947 bytes, 205,428 gzipped | 517,251, 158,916 |
+| the std/ui benchmark page (cmd/deox/testdata/uibench), module, script and page | 602,869, 177,765 | 417,360, 131,878 |
 
 The web tests pass with it (TestWeb, TestWebTests, TestTodoExample,
 and the browser tests in Chromium; Firefox, Safari and WebKitGTK were
@@ -102,9 +105,9 @@ not on the machine), and the WASI tests of cmd/deox.
 
 ### What else could go, largest first
 
-Against the 155,442 gzipped bytes the todo module is after this change:
+Against the 158,916 gzipped bytes the todo module is after this change:
 
-1. **Asyncify's instrumentation: about 63,000 bytes gzipped.** The
+1. **Asyncify's instrumentation: about 66,500 bytes gzipped.** The
    same module without Asyncify is 92,400 gzipped (326,418 raw); it
    cannot run, since a task parks through Asyncify, but that is the
    ceiling. Two ways at it, neither a flag: tell binaryen which
@@ -114,17 +117,17 @@ Against the 155,442 gzipped bytes the todo module is after this change:
    call through them is not counted as one that can park; or build
    a second module for browsers with JavaScript Promise Integration,
    which needs no instrumentation, and keep Asyncify's for the others.
-2. **The cleanup handlers: 35,924 bytes of code after this change**
-   (66,762 before), each frame's drops for a panic's unwinding. Where a
+2. **The cleanup handlers: 65,232 bytes of code**, each frame's drops
+   for a panic's unwinding, about half of it Asyncify's. Where a
    panic ends the program, as it does on a page unless a task's scope
    catches it, the handlers of frames no scope can catch above would
    not be needed; that is a question of the language's rules for
    panics, not a flag.
-3. **C compiled for size: 7,271 bytes gzipped.** `-Oz` in place of
-   `-O2` for the program and the runtime makes the stripped module
-   148,171 gzipped. What it costs in speed is not measured: the page
+3. **C compiled for size: 10,745 bytes gzipped.** `-Oz` in place of
+   `-O2` for the program and the runtime makes the module 148,171
+   gzipped. What it costs in speed is not measured: the page
    benchmark would say.
-4. **The names: 3,838 bytes gzipped.** Kept, for traces.
+4. **The names: 4,898 bytes gzipped.** Kept, for traces.
 
 A gzipped module of 92 KB would still be eleven times Preact's whole
 page: the program's and std/ui's own code is the rest, the view above

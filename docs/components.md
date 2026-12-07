@@ -523,8 +523,8 @@ Each step is one pull request with its tests.
    The std/ui page was 576,837 bytes, 171,523 gzipped: the WebAssembly
    module, the host's JavaScript and the page. The Preact page is
    19,720 bytes, 8,180 gzipped. Since the module carries no debug
-   information it was not built with, the std/ui page is 388,016
-   bytes, 128,526 gzipped (bench/RESULTS.md, "a std/ui page: what its
+   information it was not built with, the std/ui page is 417,360
+   bytes, 131,878 gzipped (bench/RESULTS.md, "a std/ui page: what its
    module carries").
 
    How to read them. A time includes the frames the script waits for,
@@ -538,7 +538,7 @@ Each step is one pull request with its tests.
    is a call from WebAssembly into JavaScript, one at a time. The diff
    itself is not what costs: a thousand rows swapped, updated or
    cleared stay near the floor. The download was twenty times
-   Preact's, and is fifteen times since. It is not the runtime nor the
+   Preact's, and is sixteen times since. It is not the runtime nor the
    standard library carried whatever the program uses, as this page
    first said: measured, the runtime and the C library are a tenth of
    the code, and nothing unreached is linked. Most of it is the
