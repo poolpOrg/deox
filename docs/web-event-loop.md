@@ -242,6 +242,14 @@ a page without JSPI as far as the host can tell.
    the Errors section says. `TestWeb/page` now runs with and without
    JSPI, and `TestWeb/parks` runs two tasks whose fetches the server
    answers only once both are in, both ways.
+
+   *Since #1116* the fetch is no longer an import of its own: std/web
+   calls the page's `fetch` through `extern "js"` and waits on its
+   promise as std/js waits on any (docs/web-client.md), numbered and
+   settled through `dx_web_settle` as above. `deox_web.fetch`,
+   `deox_web.take` and the runtime's `dx_rt_web_fetch` are gone, and a
+   program that fetches fails the plain link because the host built
+   without the scheduler does not define std/js's wait.
 3. **Programs that wait and have no tasks.** `deox web` links the
    scheduler when the plain module imports `poll_oneoff` or
    `deox_web`; the JSPI path and the spinning sleep leave the host, and
