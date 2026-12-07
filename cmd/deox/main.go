@@ -216,9 +216,10 @@ var profileFlags = []string{"-fno-omit-frame-pointer", "-mno-omit-leaf-frame-poi
 // folds them at -O2 (identical code folding, -fipa-icf): one body is
 // kept and both names point at it, so a panic's trace, a task dump and
 // a profile name one function for the other ("at main.left" where
-// right panicked). A build whose names are read by people, -profile,
-// keeps them apart; clang folds no functions and refuses the flag, so
-// it is given to a compiler that takes it (foldsFunctions).
+// right panicked). An optimised build, -O and -profile, keeps them
+// apart: on four examples that costs at most 64 bytes of code (#1242).
+// clang folds no functions and refuses the flag, so it is given to a
+// compiler that takes it (foldsFunctions).
 const noFoldFlag = "-fno-ipa-icf"
 
 var (
@@ -469,9 +470,9 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				cflags = append(cflags, f)
 			}
 		}
-		if len(tc.cc) > 0 && foldsFunctions(tc.cc) {
-			cflags = append(cflags, noFoldFlag)
-		}
+	}
+	if !debug && !fast && len(tc.cc) > 0 && foldsFunctions(tc.cc) {
+		cflags = append(cflags, noFoldFlag)
 	}
 	// A release build leaves out what the program does not reach: its
 	// objects are cut in sections and the link drops the unused ones.
