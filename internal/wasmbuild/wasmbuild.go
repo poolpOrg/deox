@@ -143,6 +143,14 @@ func Build(o Options) error {
 		args = append(args, "-o", out)
 		args = append(append(args, objs...), filepath.Join(tmp, host),
 			"-Wl,-z,stack-size=8388608", "-Wl,--stack-first", "-lwasi-emulated-getpid")
+		if !o.Debug {
+			// The program and the runtime are compiled without -g here,
+			// so the only DWARF is the C library's, where its package
+			// was built with it (Arch's wasi-libc is): 186 KB of a page's
+			// 704 (docs/components.md, the size of a page). The names
+			// stay, for traces.
+			args = append(args, "-Wl,--strip-debug")
+		}
 		return exec.Command(clang, args...).CombinedOutput()
 	}
 	// A page cannot block: a program for one that sleeps, even with no
@@ -167,14 +175,15 @@ func Build(o Options) error {
 	if out, err := link("host_tasks.o", linked); err != nil {
 		return fmt.Errorf("linking for %s failed:\n%s", t, out)
 	}
-	return asyncify(linked, o.Out, tmp)
+	return asyncify(linked, o.Out, tmp, o.Debug)
 }
 
 // asyncify makes a module whose tasks park (it imports dx.park) one a
 // WASI runtime runs: binaryen's Asyncify instruments what can reach the
 // park, the scheduler excepted, then the park's module is merged in and
-// the whole optimised. The names are kept, for wasmtime's traces.
-func asyncify(in, out, tmp string) error {
+// the whole optimised. The names are kept, for wasmtime's traces; the
+// DWARF only in a build with -g, as the link keeps it (Build).
+func asyncify(in, out, tmp string, debug bool) error {
 	for _, tool := range []string{"wasm-opt", "wasm-as", "wasm-merge"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			return fmt.Errorf("the program has tasks, which WebAssembly runs through binaryen's Asyncify, and there is no %s (binaryen)", tool)
@@ -197,7 +206,11 @@ func asyncify(in, out, tmp string) error {
 	if o, err := exec.Command("wasm-merge", "-g", async, "prog", park, "dx", "-o", merged).CombinedOutput(); err != nil {
 		return fmt.Errorf("merging the park failed:\n%s", o)
 	}
-	if o, err := exec.Command("wasm-opt", "-g", "-O2", merged, "-o", out).CombinedOutput(); err != nil {
+	opt := []string{"-g", "-O2"}
+	if !debug {
+		opt = append(opt, "--strip-dwarf")
+	}
+	if o, err := exec.Command("wasm-opt", append(opt, merged, "-o", out)...).CombinedOutput(); err != nil {
 		return fmt.Errorf("optimising failed:\n%s", o)
 	}
 	return nil

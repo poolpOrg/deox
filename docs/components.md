@@ -520,9 +520,12 @@ Each step is one pull request with its tests.
    | append 1,000 rows | 143.5 | 57.4 | 2.5 |
    | clear 1,000 rows | 40.8 | 23.9 | 1.7 |
 
-   The std/ui page is 576,837 bytes, 171,523 gzipped: the WebAssembly
+   The std/ui page was 576,837 bytes, 171,523 gzipped: the WebAssembly
    module, the host's JavaScript and the page. The Preact page is
-   19,720 bytes, 8,180 gzipped.
+   19,720 bytes, 8,180 gzipped. Since the module carries no debug
+   information it was not built with, the std/ui page is 388,016
+   bytes, 128,526 gzipped (bench/RESULTS.md, "a std/ui page: what its
+   module carries").
 
    How to read them. A time includes the frames the script waits for,
    which is why no operation is under about 24 ms on either page, and
@@ -534,9 +537,13 @@ Each step is one pull request with its tests.
    made the time is the document's: each element, attribute and text
    is a call from WebAssembly into JavaScript, one at a time. The diff
    itself is not what costs: a thousand rows swapped, updated or
-   cleared stay near the floor. The download is twenty times Preact's,
-   most of it the runtime and the standard library a module carries
-   whatever it uses of them.
+   cleared stay near the floor. The download was twenty times
+   Preact's, and is fifteen times since. It is not the runtime nor the
+   standard library carried whatever the program uses, as this page
+   first said: measured, the runtime and the C library are a tenth of
+   the code, and nothing unreached is linked. Most of it is the
+   program's and std/ui's own code, which Asyncify's instrumentation
+   makes two thirds larger (bench/RESULTS.md).
 
    What this does not measure: it is not js-framework-benchmark's own
    harness, which times paints from a trace, so these numbers are not
