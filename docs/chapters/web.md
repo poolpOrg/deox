@@ -23,10 +23,10 @@ page cannot load a module from a `file://` address. A wait (a sleep, an
 event, a fetch) parks its task and returns to the browser's event loop,
 so the page goes on meanwhile.
 
-**What a page weighs.** The page of std/ui's benchmark is 119,815
+**What a page weighs.** The page of std/ui's benchmark is 120,128
 bytes gzipped, against 8,180 for the same page in Preact, and
-examples/todo's module 141,031 (2026-12-07, bench/RESULTS.md, "a page
-after one instance per binding"). Measured before the patch list and
+examples/todo's module 141,107 (2026-12-07, bench/RESULTS.md,
+"rendering in the turn"). Measured before the patch list and
 #1177, it was code, not the runtime (25 KB): the program and std/ui's
 generic functions made for its messages, about 157 KB each, and the
 cleanup handlers of a panic's unwinding, 67 KB; Asyncify, which lets a
@@ -301,9 +301,8 @@ limit.
 - A page cannot take over the HTML a server rendered (hydration): it
   renders again.
 - A response's body is read whole, not streamed.
-- A page is fifteen times Preact's download, and changing a row or two
-  takes 1.4 to 1.9 times its time; making rows takes 1.0 to 1.3 times
-  (docs/components.md, step 9).
+- A page is fifteen times Preact's download (docs/components.md,
+  step 10).
 
 [#1102](https://github.com/poolpOrg/deox/issues/1102) lists these and
 the rest; examples/todo is a whole page to read.
