@@ -229,8 +229,8 @@ fn launch[M](cmd: Cmd[M], ch: chan In[M], bell: js.Value, subs: mut List[fn() ->
 /// Runs a component in the page: shows state's view in mount, in place
 /// of what mount held, then waits for messages, from the handlers of
 /// the view and from the commands update returns, until a command is
-/// stop. Each message goes to update, and at the next animation frame
-/// the view is rendered once for every message received since and the
+/// stop. Each message goes to update, and once the messages waiting
+/// are taken the view is rendered once for all of them and the
 /// document patched with what changed, so a child with a key keeps its
 /// element. It returns the state once stopped, after the last changes
 /// are shown. A task a command started that is still running then is
@@ -286,50 +286,52 @@ pub fn start[A: App, M: shareable + copyable](mount: dom.Element, state: A, firs
                 }
             }
         }
-        // Every message before the frame, and those that come while
-        // it is waited for, are one render.
-        for round in 0..2 {
-            loop {
-                while pending.len() > 0 {
-                    let next = pending.remove(0)
-                    let mut msgs = [M][]
-                    match own next {
-                        Event(name, path, text, key) => {
-                            // The listener's path starts at mount, whose
-                            // first node is the tree's root.
-                            if path.len() > 0 && path[0] == 0 {
-                                let mut below = [int][]
-                                for i in 1..path.len() { below.push(path[i]) }
-                                sends(tree, below, 0, name, text, key, &msgs)
-                            }
-                        }
-                        Sent(m)                      => msgs.push(m)
-                        Heard(at)                    => msgs.push(subs[at]())
-                        Follow(url)                  => {
-                            dom.push(url)
-                            let now = dom.path()
-                            for i in 0..routes.len() { msgs.push(routes[i](now)) }
-                        }
-                        Moved                        => {
-                            let now = dom.path()
-                            for i in 0..routes.len() { msgs.push(routes[i](now)) }
+        // Every message queued so far is one render, done now rather
+        // than at the next animation frame: the page shows a click's
+        // result in the frame it would show a JavaScript framework's,
+        // where waiting for the frame cost one more (docs/components.md,
+        // step 10). Messages of one task, as a click's several events,
+        // are already in the queue when the loop wakes, and are one
+        // render still.
+        loop {
+            while pending.len() > 0 {
+                let next = pending.remove(0)
+                let mut msgs = [M][]
+                match own next {
+                    Event(name, path, text, key) => {
+                        // The listener's path starts at mount, whose
+                        // first node is the tree's root.
+                        if path.len() > 0 && path[0] == 0 {
+                            let mut below = [int][]
+                            for i in 1..path.len() { below.push(path[i]) }
+                            sends(tree, below, 0, name, text, key, &msgs)
                         }
                     }
-                    for m in msgs.into_iter() {
-                        if launch(s.update(m), ch, bell, &subs, &routes, &funcs) { stopped = true }
+                    Sent(m)                      => msgs.push(m)
+                    Heard(at)                    => msgs.push(subs[at]())
+                    Follow(url)                  => {
+                        dom.push(url)
+                        let now = dom.path()
+                        for i in 0..routes.len() { msgs.push(routes[i](now)) }
+                    }
+                    Moved                        => {
+                        let now = dom.path()
+                        for i in 0..routes.len() { msgs.push(routes[i](now)) }
                     }
                 }
-                select {
-                    more = <-ch => {
-                        match own more {
-                            Some(x) => pending.push(x)
-                            None    => break
-                        }
-                    }
-                    _ => break
+                for m in msgs.into_iter() {
+                    if launch(s.update(m), ch, bell, &subs, &routes, &funcs) { stopped = true }
                 }
             }
-            if round == 0 && !stopped { discard dom.frame().wait() }
+            select {
+                more = <-ch => {
+                    match own more {
+                        Some(x) => pending.push(x)
+                        None    => break
+                    }
+                }
+                _ => break
+            }
         }
         let next = s.view()
         ops.frame(diff(tree, next), next)

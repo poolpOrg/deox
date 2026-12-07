@@ -13,6 +13,35 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-07, rendering in the turn
+
+`TestUIBench` on main at c1a8f1dc and with std/ui's loop rendering as
+soon as it has taken the messages waiting, rather than at the next
+animation frame (docs/components.md, step 10). The runs were three of
+each, in turn (main, then the change), seven repetitions each, at a
+one-minute load of 11.0, 8.3, 7.1, 6.1, 4.8 and 4.0. Times are
+std/ui's own medians in ms; the ranges are over the three runs.
+
+| Operation | main, ms | the change, ms | Preact, ms | main, ratio | the change, ratio |
+|---|---:|---:|---:|---:|---:|
+| create 1,000 rows | 61.3 to 63.1 | 42.1 to 47.3 | 42.5 to 46.9 | 1.4 to 1.5 | 0.9 to 1.1 |
+| replace 1,000 rows | 62.2 to 65.4 | 46.2 to 48 | 43.5 to 56.2 | 1.3 to 1.5 | 0.9 to 1 |
+| update every 10th row | 36.3 to 38.3 | 18.6 to 21.3 | 21.7 to 32.5 | 1.1 to 1.2 | 0.6 to 0.9 |
+| select a row | 51.1 to 51.8 | 34.3 to 34.4 | 34.4 to 34.9 | 1.5 to 1.5 | 1 to 1 |
+| swap two rows | 44.6 to 46.6 | 27.6 to 28.3 | 23.6 to 26.5 | 1.7 to 2 | 1.1 to 1.2 |
+| remove a row | 47.6 to 49.5 | 28.8 to 31.2 | 25.9 to 29.1 | 1.7 to 1.9 | 1.1 to 1.1 |
+| create 10,000 rows | 468.2 to 501.8 | 469.2 to 480.5 | 450.5 to 483 | 1 to 1.1 | 1 to 1.1 |
+| append 1,000 rows | 67.2 to 72.4 | 51.7 to 56 | 50.2 to 69 | 1.3 to 1.3 | 0.7 to 1.1 |
+| clear 1,000 rows | 39.2 to 40.4 | 21.9 to 23.1 | 21.6 to 23.7 | 1.8 to 1.9 | 0.9 to 1 |
+
+Every operation but creating 10,000 rows is about one frame shorter;
+there the frame is lost in half a second of work. Before the change,
+std/ui rendered in an animation-frame callback asked for after the
+benchmark's own, so the benchmark found the result one frame later
+than Preact's, which renders in a microtask after the click. The
+uibench page is 119,486 bytes gzipped (119,815 before), and
+examples/todo's module 140,899 (141,031).
+
 ## 2026-12-07, a page after one instance per binding
 
 docs/web-page-size.md has what changed: a generic function had an
