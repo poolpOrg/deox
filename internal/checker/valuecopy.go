@@ -156,3 +156,17 @@ func (c *Checker) copyBorrow(b *activeBorrow) bool {
 	b.init = nil
 	return true
 }
+
+// copyLet makes the let that bound v as a borrow of a value a copy,
+// when v is such a let: the variable owns its value from its
+// declaration on. It reports whether it did.
+func (c *Checker) copyLet(v *types.Var) bool {
+	for fs := c.fn; fs != nil; fs = fs.outer {
+		for i := range fs.borrows {
+			if b := &fs.borrows[i]; b.holder == v && b.init != nil {
+				return c.copyBorrow(b)
+			}
+		}
+	}
+	return false
+}
