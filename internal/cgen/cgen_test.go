@@ -340,6 +340,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "close 2 conn number 1, on the heap\n1\nend\n",
 		},
 		{
+			// X.command("...") in a body checked twice: the call it
+			// reads as is made.
+			file:    "recheckcmd.dx",
+			wantOut: "sent COMMIT\nclose 1: 1 commands\n1 sent\n",
+		},
+		{
 			file:    "shortforms.dx",
 			wantOut: "2 12 none 2 7 none 3\ntrue true true 5 2\nerr: not a number\n",
 		},
@@ -2185,6 +2191,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/inferfn.dx", must: true},
 		{file: "../checker/testdata/ok/infercopy.dx", must: true},
 		{file: "../checker/testdata/ok/recheck.dx", must: true},
+		{file: "../checker/testdata/ok/recheckcmd.dx", must: true},
 		{file: "../checker/testdata/ok/earlycheck.dx", must: true},
 		{file: "../checker/testdata/ok/dropcall.dx", must: true},
 		{file: "../checker/testdata/ok/inferhandle.dx", must: true},

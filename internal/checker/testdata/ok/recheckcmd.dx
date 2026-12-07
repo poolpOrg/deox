@@ -1,0 +1,38 @@
+// X.command("...") where X is not os/process is the call it reads as
+// (cmdlit.go), rewritten in the tree the first time its body is
+// checked. A body checked again, once it learned that it keeps a
+// parameter (#608 step 10), had the record of that call (Info.Erased)
+// undone with the rest of its first check and not written again, and
+// the backends found nothing there: the compiler crashed building
+// std/database's tests. The call is made; the Conn is closed once.
+
+struct Conn {
+    id: int
+    log: List[string]
+}
+
+fn (c: own Conn) drop() => println(f"close {c.id}: {c.log.len()} commands")
+
+struct State {
+    sent: int
+}
+
+fn (s: mut State) command(text: string) -> ()! {
+    s.sent += 1
+    println(f"sent {text}")
+    return Ok
+}
+
+// Keeps c: learned from the body, which is checked twice.
+fn finish(c: Conn, s: mut State) -> ()! {
+    s.command("COMMIT")?
+    let mut ended = c
+    ended.log.push("COMMIT")
+    return Ok
+}
+
+fn main() {
+    let mut s = State{ sent: 0 }
+    finish(Conn{ id: 1, log: [] }, &s) or panic("finish")
+    println(f"{s.sent} sent")
+}

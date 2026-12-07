@@ -459,6 +459,10 @@ func isEnvWord(it *cmdItem) bool {
 // ordinary call it reads as, with its text a plain string.
 func (c *Checker) cmdLit(e *ast.CmdLit, want types.Type) *operand {
 	if e.Call != nil {
+		// Read as a call by an earlier check of this body, which a
+		// rollback undid (marks.go): the tree keeps the call, and the
+		// backends are told again where it is.
+		c.info.Erased[e] = e.Call
 		return c.expr(e.Call, want)
 	}
 	at := func(off int) token.Pos {
