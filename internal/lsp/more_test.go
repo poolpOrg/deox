@@ -291,6 +291,40 @@ func TestSignatureHelp(t *testing.T) {
 		sh.Signatures[0].Label != "fn join(sep: string, parts: ..string) -> int" || sh.ActiveParameter != 1 {
 		t.Errorf("a signature with a variadic part: %+v", sh)
 	}
+	// println and its three kin take any number of things to print, and
+	// the first two a destination: each unnamed argument is the first
+	// parameter's, and to: selects the second. A function of the
+	// program's that has one of their names keeps its own signature.
+	prints := "import \"os\"\n\nfn main() {\n    let x = 3\n    println(\"x =\", x, \"y =\", 4.5)\n    print(\"cannot bind\", x, to: os.stderr())\n    eprintln(\"gone\", x)\n}\n"
+	c.change(path, 4, prints)
+	if sh := ask(prints, at(t, prints, "4.5", 0, 1)); sh == nil || len(sh.Signatures) != 1 ||
+		sh.Signatures[0].Label != "fn println(values..., to: writer)" || sh.ActiveParameter != 0 || len(sh.Signatures[0].Parameters) != 2 {
+		t.Errorf("println's fourth argument: %+v, want values... active", sh)
+	} else {
+		sig := sh.Signatures[0]
+		if got := sig.Label[sig.Parameters[0].Label[0]:sig.Parameters[0].Label[1]]; got != "values..." {
+			t.Errorf("println's first parameter covers %q", got)
+		}
+		if sig.Documentation == nil || !strings.Contains(sig.Documentation.Value, "joined by one space") {
+			t.Errorf("println's documentation: %+v", sig.Documentation)
+		}
+	}
+	if sh := ask(prints, at(t, prints, "os.stderr", 0, 2)); sh == nil || len(sh.Signatures) != 1 ||
+		sh.Signatures[0].Label != "fn print(values..., to: writer)" || sh.ActiveParameter != 1 {
+		t.Errorf("print's destination: %+v, want to: active", sh)
+	} else if p := sh.Signatures[0].Parameters[1].Label; sh.Signatures[0].Label[p[0]:p[1]] != "to: writer" {
+		t.Errorf("print's second parameter covers %q", sh.Signatures[0].Label[p[0]:p[1]])
+	}
+	if sh := ask(prints, at(t, prints, "\"gone\", x", 0, 8)); sh == nil || len(sh.Signatures) != 1 ||
+		sh.Signatures[0].Label != "fn eprintln(values...)" || sh.ActiveParameter != 0 || len(sh.Signatures[0].Parameters) != 1 {
+		t.Errorf("eprintln's second argument: %+v, want its one parameter", sh)
+	}
+	own := "fn print(a: int, b: int) -> int {\n    return a + b\n}\n\nfn main() {\n    let n = print(1, 2)\n}\n"
+	c.change(path, 5, own)
+	if sh := ask(own, at(t, own, "print(1, 2", 0, 9)); sh == nil || len(sh.Signatures) != 1 ||
+		sh.Signatures[0].Label != "fn print(a: int, b: int) -> int" || sh.ActiveParameter != 1 {
+		t.Errorf("a function named print: %+v, want its own signature", sh)
+	}
 	c.finish()
 }
 

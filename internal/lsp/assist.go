@@ -244,6 +244,49 @@ func enclosingCall(toks []token.Token, off int) (paren, arg int, name string, ok
 	return 0, 0, "", false
 }
 
+// printSignature is the signature of println, print, eprintln and
+// eprint, nil for anything else. The prelude declares each with one
+// string, and the checker makes of a call's arguments one f-string
+// (SPEC §5.5), so neither says what a call may hold: any number of
+// things to print, and for the first two a destination named to. The
+// label is written here. Every argument without a name is one more
+// thing to print, so the first parameter stays the active one; an
+// argument named to selects the destination.
+func printSignature(tg *target, argName string) *SignatureHelp {
+	if tg.fn == nil || !tg.fn.Builtin || tg.fn.Recv != nil {
+		return nil
+	}
+	var to bool
+	switch tg.name {
+	case "println", "print":
+		to = true
+	case "eprintln", "eprint":
+	default:
+		return nil
+	}
+	label := "fn " + tg.name + "("
+	info := SignatureInformation{}
+	param := func(text string) {
+		start := utf16Len([]byte(label))
+		label += text
+		info.Parameters = append(info.Parameters, ParameterInformation{Label: [2]int{start, utf16Len([]byte(label))}})
+	}
+	param("values...")
+	active := 0
+	if to {
+		label += ", "
+		param("to: writer")
+		if argName == "to" {
+			active = 1
+		}
+	}
+	info.Label = label + ")"
+	if tg.doc != "" {
+		info.Documentation = &MarkupContent{Kind: "markdown", Value: renderDoc(tg.doc)}
+	}
+	return &SignatureHelp{Signatures: []SignatureInformation{info}, ActiveParameter: active}
+}
+
 // signatureHelp answers textDocument/signatureHelp for the call whose
 // arguments the cursor is in.
 func (s *Server) signatureHelp(doc *document, pos Position) any {
@@ -297,6 +340,9 @@ func (s *Server) signatureHelp(doc *document, pos Position) any {
 	}
 	if tg == nil || tg.fn == nil || tg.fn.Sig == nil {
 		return nil
+	}
+	if sh := printSignature(tg, argName); sh != nil {
+		return sh
 	}
 	sig := tg.fn.Sig
 	var label strings.Builder
