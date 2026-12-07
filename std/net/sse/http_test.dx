@@ -1,3 +1,6 @@
+// Over net/http, which is not built where there is no network of the
+// system's.
+@build(os != "none" && os != "wasi")
 import "net"
 import "net/http"
 import "task"

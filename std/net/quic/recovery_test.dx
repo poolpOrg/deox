@@ -4,6 +4,7 @@
 // named tests. A failing run says its seed: rerun it with
 // `lossy(seed, loss)` in a test of its own.
 
+@build(os != "none" && os != "wasi")
 import "crypto/x509"
 
 // xorshift64*: the link's randomness, from a seed.
