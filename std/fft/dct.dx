@@ -55,7 +55,7 @@ pub struct DctPlan[T: floating] {
     sine: bool
     // The complex transform: for II and III, of n/2 for an even n and of
     // n for an odd one; for I, of n − 1 (n + 1 for the sine); for IV, of
-    // n/2 for an even n and of 2n for an odd one.
+    // n/2 for an even n and of n for an odd one.
     inner: Plan[T]
     // Whether inner is the half of a real transform of even length,
     // whose bins the separating pass makes.
@@ -65,9 +65,13 @@ pub struct DctPlan[T: floating] {
     tw: List[complex.Complex[T]]
     // e^(−πi·k / 2n) for k ≤ n/2: Makhoul's turn, for II and III.
     sh: List[complex.Complex[T]]
-    // The DCT-IV's turns, before and after its transform.
+    // The DCT-IV's turns, before and after its transform; for an odd
+    // n, the signs of its two characters instead (oddiv).
     pre: List[complex.Complex[T]]
     post: List[complex.Complex[T]]
+    // For an odd DCT-IV, where each input goes and where each output
+    // is read: n of each, inputs first.
+    perm: List[int]
 }
 
 /// The plan for discrete cosine transforms of type kind and length n,
@@ -96,27 +100,71 @@ fn cos_plan[T: floating](n: int, kind: Kind, sine: bool) -> DctPlan[T] {
             // The half of the even extension, of 2(n − 1), or of the odd
             // one, of 2(n + 1).
             let h = if sine { n + 1 } else { n - 1 }
-            return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, sine: sine, inner: Plan[T].new(h), halved: true, tw: roots[T](0, h + 1, 1, 2 * h), sh: [complex.Complex[T]][], pre: [complex.Complex[T]][], post: [complex.Complex[T]][] }
+            return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, sine: sine, inner: Plan[T].new(h), halved: true, tw: roots[T](0, h + 1, 1, 2 * h), sh: [complex.Complex[T]][], pre: [complex.Complex[T]][], post: [complex.Complex[T]][], perm: [int][] }
         }
         Kind.IV  => {
             if n % 2 == 0 {
                 // e^(−πi·j/n) before, e^(−πi·(4k + 1)/4n) after.
-                return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, sine: sine, inner: Plan[T].new(n / 2), halved: false, tw: [complex.Complex[T]][], sh: [complex.Complex[T]][], pre: roots[T](0, n / 2, 1, 2 * n), post: roots[T](1, 2 * n, 4, 8 * n) }
+                return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, sine: sine, inner: Plan[T].new(n / 2), halved: false, tw: [complex.Complex[T]][], sh: [complex.Complex[T]][], pre: roots[T](0, n / 2, 1, 2 * n), post: roots[T](1, 2 * n, 4, 8 * n), perm: [int][] }
             }
-            // e^(−πi·j/2n) before, e^(−πi·(2k + 1)/4n) after.
-            return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, sine: sine, inner: Plan[T].new(2 * n), halved: false, tw: [complex.Complex[T]][], sh: [complex.Complex[T]][], pre: roots[T](0, n, 1, 4 * n), post: roots[T](1, 2 * n, 2, 8 * n) }
+            return oddiv[T](n, kind, sine)
         }
         Kind.II  => return makhoul_plan[T](n, kind, sine)
         Kind.III => return makhoul_plan[T](n, kind, sine)
     }
 }
 
+// The plan of a DCT-IV of odd n, through one complex transform of n
+// (where the even one takes n/2 and the odd one took 2n before). With a
+// = 2j + 1 and b = 2k + 1, the DCT-IV is the sum of x_j cos(2π·ab/8n).
+// As 8 and n are coprime, 1/8n = u/n + v/8 with 8u + nv = 1, and
+//
+//   cos(2π·ab/8n) = (√2/2)·(χ₁(vab)·cos(2π·uab/n) − χ₂(vab)·sin(2π·uab/n))
+//
+// where χ₁ and χ₂ are the characters mod 8 that the 8th root of vab
+// gives the signs of: χ₁ is +1 on 1 and 7, χ₂ on 1 and 3. Both are
+// multiplicative, so each sum splits into a sign of a and one of b, and
+// as a mod n and u·b mod n run over all of 0 … n − 1, each is a DFT of
+// length n of the input permuted and signed: χ₁(a)·x_j and χ₂(a)·x_j,
+// the real and imaginary parts of one complex transform. pre holds the
+// signs of a, post χ(v)·χ(b), and perm where x_j goes and where X_k is
+// read. Exact: a permutation and signs, no recurrence.
+fn oddiv[T: floating](n: int, kind: Kind, sine: bool) -> DctPlan[T] {
+    let mut u: int = 0
+    while (8 * u) % n != 1 % n { u += 1 }
+    let v = (1 - 8 * u) / n
+    let mut perm = List[int].with_capacity(2 * n)
+    let mut pre = List[complex.Complex[T]].with_capacity(n)
+    let mut post = List[complex.Complex[T]].with_capacity(n)
+    for j in 0..n {
+        perm.push((2 * j + 1) % n)
+        pre.push(complex.Complex[T]{ re: chi1[T](2 * j + 1), im: chi2[T](2 * j + 1) })
+    }
+    for k in 0..n {
+        let b = 2 * k + 1
+        perm.push((u * b) % n)
+        post.push(complex.Complex[T]{ re: chi1[T](v) * chi1[T](b), im: chi2[T](v) * chi2[T](b) })
+    }
+    return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, sine: sine, inner: Plan[T].new(n), halved: false, tw: [complex.Complex[T]][], sh: [complex.Complex[T]][], pre: pre, post: post, perm: perm }
+}
+
+// The characters mod 8 of an odd t: χ₁ is +1 on 1 and 7, χ₂ on 1 and 3.
+fn chi1[T: floating](t: int) -> T {
+    let r = ((t % 8) + 8) % 8
+    return if r == 1 || r == 7 { lit[T](1.0) } else { lit[T](-1.0) }
+}
+
+fn chi2[T: floating](t: int) -> T {
+    let r = ((t % 8) + 8) % 8
+    return if r == 1 || r == 3 { lit[T](1.0) } else { lit[T](-1.0) }
+}
+
 fn makhoul_plan[T: floating](n: int, kind: Kind, sine: bool) -> DctPlan[T] {
     let sh = roots[T](0, n / 2 + 1, 1, 4 * n)
     if n % 2 == 0 {
-        return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, sine: sine, inner: Plan[T].new(n / 2), halved: true, tw: roots[T](0, n / 2 + 1, 1, n), sh: sh, pre: [complex.Complex[T]][], post: [complex.Complex[T]][] }
+        return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, sine: sine, inner: Plan[T].new(n / 2), halved: true, tw: roots[T](0, n / 2 + 1, 1, n), sh: sh, pre: [complex.Complex[T]][], post: [complex.Complex[T]][], perm: [int][] }
     }
-    return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, sine: sine, inner: Plan[T].new(n), halved: false, tw: [complex.Complex[T]][], sh: sh, pre: [complex.Complex[T]][], post: [complex.Complex[T]][] }
+    return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, sine: sine, inner: Plan[T].new(n), halved: false, tw: [complex.Complex[T]][], sh: sh, pre: [complex.Complex[T]][], post: [complex.Complex[T]][], perm: [int][] }
 }
 
 /// The plan, scaled as norm: `Ortho` is scipy's `norm="ortho"` with
@@ -404,20 +452,23 @@ fn (p: DctPlan[T]) iv(buf: mut []T, scratch: mut []T, inverse: bool) {
         }
         return
     }
-    for j in 0..2 * n {
-        if j < n {
-            let w = p.pre[j]
-            scratch[j] = buf[j] * w.re
-            scratch[im + j] = buf[j] * w.im
-        } else {
-            scratch[j] = T()
-            scratch[im + j] = T()
-        }
+    // n odd (oddiv): the input permuted and signed, one transform of n,
+    // and X_k = (√2/2)·(s₁(A + C) + s₂(C − A))/2 from the real parts A
+    // and C of its outputs q and −q.
+    for j in 0..n {
+        let at = p.perm[j]
+        let s = p.pre[j]
+        scratch[at] = buf[j] * s.re
+        scratch[im + at] = buf[j] * s.im
     }
     p.inner.raw(&scratch, 1)
+    let h = lit[T](0.35355339059327376220) * f
     for k in 0..n {
-        let t = mul(complex.Complex[T]{ re: scratch[k], im: scratch[im + k] }, p.post[k])
-        buf[k] = t.re * f
+        let q = p.perm[n + k]
+        let a = scratch[q]
+        let c = scratch[if q == 0 { 0 } else { n - q }]
+        let s = p.post[k]
+        buf[k] = (s.re * (a + c) + s.im * (c - a)) * h
     }
 }
 
