@@ -280,6 +280,394 @@ with <code>-D</code> switches for the hash and the layout, each half alone, the
 deox program with <code>List.filled</code> or <code>os.exit</code>), <code>perf annotate</code> for the
 loops and <code>perf record -e cache-misses:u --call-graph dwarf</code> for the
 misses.</p>
+<h2 id="2026-12-07-the-whole-suite-again-on-a-quiet-machine"><a href="#2026-12-07-the-whole-suite-again-on-a-quiet-machine">2026-12-07, the whole suite again, on a quiet machine</a></h2>
+<p>All thirteen programs of <code>bench/</code>, built ten ways: C, Rust, Go, Zig, V,
+deox under each backend, and deox's versions over arenas and over
+<code>Simd</code> where a program has one. Every other job on the machine was
+stopped for the fourteen minutes the two passes took.</p>
+<p>Machine: AMD Ryzen AI MAX+ 395 (16 cores, 32 threads), 125 GiB, Arch
+Linux (kernel 7.2.8). Toolchains: gcc 16.2.1 as <code>cc -O2</code>, rustc 1.100.1
+<code>-O</code>, go 1.27.1, Zig 0.17.1 <code>-O ReleaseFast</code>
+(<a href="https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz">https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz</a>,
+its minisign signature checked), V 0.5.3 <code>-prod</code>, its C at <code>-O3</code> with
+its default garbage collector
+(<a href="https://github.com/vlang/v/releases/download/0.5.3/v_linux.zip">https://github.com/vlang/v/releases/download/0.5.3/v_linux.zip</a>, the
+release's SHA-256 checked), clang 23.1.5 for deox's LLVM backend, deox
+at 19461626, release builds for baseline x86-64.</p>
+<p>Method. Two passes, both inside the quiet window, 01:05 to 01:13 local
+time:</p>
+<ul>
+<li><code>python3 bench/suite.py --reuse --runs 5</code> over binaries a pass under
+load had built and whose outputs it had checked: the run times, each
+the best of 5 wall-clock runs of the whole process, and the peak
+RSS, the worst of 5, read from <code>wait4</code>. A run over 120 s would be
+stopped; none was.</li>
+<li><code>python3 bench/suite.py --runs 1</code>, which builds everything again:
+the compile times, one cold build each (an empty cache for Go and
+for Zig, whose standard library is compiled each time, most of its
+11 s), and the stripped sizes. Its run times are not used.</li>
+</ul>
+<p>The load average was 2.45 over a minute when the first pass began,
+falling from the jobs just stopped. It read 404 at the end of that
+pass and 20 at the end of the second, and both are the suite's own:
+V's <code>tasks</code> starts 100,000 OS threads, and the kernel counts them.
+<code>wordcount</code> is the first program timed, a minute after the machine
+went quiet: deox's 20.0 ms there read 18.3 in the second pass and Rust's
+61.4 read 53.7, so those two are within a fifth of what they would
+read later.</p>
+<p><code>bench/dot/zig/dot.zig</code> no longer built: Zig 0.17 has no <code>**</code> on
+arrays, and its three accumulators are now <code>@splat(0)</code>. No other
+source changed.</p>
+<h3 id="summary-run-time-ms"><a href="#summary-run-time-ms">Summary (run time, ms)</a></h3>
+<table>
+<thead>
+<tr><th>benchmark</th><th style="text-align:right">C</th><th style="text-align:right">Rust</th><th style="text-align:right">Go</th><th style="text-align:right">Zig</th><th style="text-align:right">V</th><th style="text-align:right">deox C backend</th><th style="text-align:right">deox LLVM backend</th><th style="text-align:right">deox arenas</th><th style="text-align:right">deox Simd, C backend</th><th style="text-align:right">deox Simd, LLVM backend</th><th style="text-align:right">C backend / C</th><th style="text-align:right">LLVM backend / C</th><th style="text-align:right">LLVM / C backend</th></tr>
+</thead>
+<tbody>
+<tr><td>wordcount</td><td style="text-align:right">60.5</td><td style="text-align:right">61.4</td><td style="text-align:right">99.2</td><td style="text-align:right">47.9</td><td style="text-align:right">2526.3</td><td style="text-align:right">20.0</td><td style="text-align:right">18.4</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">0.33×</td><td style="text-align:right">0.30×</td><td style="text-align:right">0.92×</td></tr>
+<tr><td>binarytrees</td><td style="text-align:right">699.7</td><td style="text-align:right">1109.2</td><td style="text-align:right">602.9</td><td style="text-align:right">909.4</td><td style="text-align:right">784.0</td><td style="text-align:right">388.0</td><td style="text-align:right">456.6</td><td style="text-align:right">160.2</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">0.55×</td><td style="text-align:right">0.65×</td><td style="text-align:right">1.18×</td></tr>
+<tr><td>nbody</td><td style="text-align:right">197.6</td><td style="text-align:right">140.4</td><td style="text-align:right">272.7</td><td style="text-align:right">126.5</td><td style="text-align:right">1106.3</td><td style="text-align:right">197.6</td><td style="text-align:right">153.7</td><td style="text-align:right">—</td><td style="text-align:right">236.5</td><td style="text-align:right">195.5</td><td style="text-align:right">1.00×</td><td style="text-align:right">0.78×</td><td style="text-align:right">0.78×</td></tr>
+<tr><td>mandelbrot</td><td style="text-align:right">163.5</td><td style="text-align:right">159.4</td><td style="text-align:right">159.8</td><td style="text-align:right">159.0</td><td style="text-align:right">163.1</td><td style="text-align:right">163.5</td><td style="text-align:right">172.5</td><td style="text-align:right">—</td><td style="text-align:right">320.4</td><td style="text-align:right">101.4</td><td style="text-align:right">1.00×</td><td style="text-align:right">1.05×</td><td style="text-align:right">1.06×</td></tr>
+<tr><td>sieve</td><td style="text-align:right">114.0</td><td style="text-align:right">125.2</td><td style="text-align:right">137.6</td><td style="text-align:right">121.4</td><td style="text-align:right">238.4</td><td style="text-align:right">130.2</td><td style="text-align:right">134.8</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">1.14×</td><td style="text-align:right">1.18×</td><td style="text-align:right">1.04×</td></tr>
+<tr><td>hashmap</td><td style="text-align:right">174.8</td><td style="text-align:right">316.5</td><td style="text-align:right">343.5</td><td style="text-align:right">162.6</td><td style="text-align:right">288.5</td><td style="text-align:right">220.6</td><td style="text-align:right">271.3</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">1.26×</td><td style="text-align:right">1.55×</td><td style="text-align:right">1.23×</td></tr>
+<tr><td>strings</td><td style="text-align:right">237.2</td><td style="text-align:right">83.9</td><td style="text-align:right">224.7</td><td style="text-align:right">524.4</td><td style="text-align:right">1119.9</td><td style="text-align:right">235.8</td><td style="text-align:right">246.2</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">0.99×</td><td style="text-align:right">1.04×</td><td style="text-align:right">1.04×</td></tr>
+<tr><td>dispatch</td><td style="text-align:right">145.0</td><td style="text-align:right">68.2</td><td style="text-align:right">156.9</td><td style="text-align:right">83.2</td><td style="text-align:right">169.6</td><td style="text-align:right">141.2</td><td style="text-align:right">134.2</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">0.97×</td><td style="text-align:right">0.93×</td><td style="text-align:right">0.95×</td></tr>
+<tr><td>tasks</td><td style="text-align:right">1722.5</td><td style="text-align:right">1367.6</td><td style="text-align:right">136.8</td><td style="text-align:right">552.6</td><td style="text-align:right">17164.3</td><td style="text-align:right">417</td><td style="text-align:right">464</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">0.24×</td><td style="text-align:right">0.27×</td><td style="text-align:right">1.11×</td></tr>
+<tr><td>matmul</td><td style="text-align:right">12.2</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">62.6</td><td style="text-align:right">79.2</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">5.11×</td><td style="text-align:right">6.47×</td><td style="text-align:right">1.27×</td></tr>
+<tr><td>lisp</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">169.8</td><td style="text-align:right">169.4</td><td style="text-align:right">54.4</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">1.00×</td></tr>
+<tr><td>dot</td><td style="text-align:right">3084.4</td><td style="text-align:right">481.6</td><td style="text-align:right">—</td><td style="text-align:right">65.9</td><td style="text-align:right">—</td><td style="text-align:right">1038.8</td><td style="text-align:right">964.5</td><td style="text-align:right">—</td><td style="text-align:right">1251.3</td><td style="text-align:right">710.8</td><td style="text-align:right">0.34×</td><td style="text-align:right">0.31×</td><td style="text-align:right">0.93×</td></tr>
+<tr><td>lists</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">299.7</td><td style="text-align:right">241.7</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">—</td><td style="text-align:right">0.81×</td></tr>
+</tbody>
+</table>
+<p>deox's two <code>tasks</code> figures are not the window's: they were taken two
+hours later, with the runtime of #1049, and the window's were 2299.3
+and 702.8 ms. See <code>tasks</code> below.</p>
+<h3 id="reading-it"><a href="#reading-it">Reading it</a></h3>
+<p>Where deox wins:</p>
+<ul>
+<li><strong>wordcount</strong>: 20.0 ms (C backend) and 18.4 ms (LLVM), the fastest
+of the ten; Zig takes 47.9 and C 60.5.</li>
+<li><strong>binarytrees</strong>: 388.0 ms on counted boxes, the fastest without an
+arena (Go 602.9, C 699.7), and 160.2 ms over arenas in 20 MiB. On
+boxes it peaks at 66 MiB, twice C's 34.</li>
+<li>**mandelbrot over <code>Simd</code>, LLVM backend**: 101.4 ms, against 159 to
+164 for every scalar program.</li>
+<li><strong>dot</strong>, against C and only C: 1038.8 ms against 3084.4.</li>
+</ul>
+<p>Where it is level: <strong>nbody</strong> on the C backend (197.6 ms, C's time to
+the tenth), <strong>mandelbrot</strong> (163.5 against C's 163.5; 172.5 under
+LLVM), <strong>strings</strong> against C and Go (235.8 against 237.2 and 224.7),
+<strong>dispatch</strong> against C and Go (141.2 against 145.0 and 156.9).</p>
+<p>Where deox loses:</p>
+<ul>
+<li><strong>tasks</strong>: this run found a fault, since fixed. In the window deox
+took 2299.3 ms on the C backend and 702.8 ms under LLVM, where the
+run of 2026-11-28 read 310 and 281, though the program printed the
+same timings as then. The time went after <code>main</code>'s last line: five
+runs by hand took 0.7 to 4.7 s and 0.7 to 5.5 s. Two things had
+changed. The program: since 2026-12-02 its tasks are a
+<code>task.group()</code>'s, not detached ones, and a group waits for every
+task to end before the process does; the detached ones were left
+behind by the exit, so the earlier figure measured less. And that
+wait met a quadratic step in the runtime: a parked task of a group
+is also a waiter on the group's stop channel, and left that queue
+by walking it (#1040). With that fixed (#1049) the same program
+takes 417 ms (C backend) and 464 ms (LLVM), the best of 5 at a load
+average of 4.9, 03:24 the same night: 30 ms for 200,000 round
+trips, the fastest ping-pong of the six (Go's is 52), 206 to 528 ms
+for the storm of 100,000, and the rest waiting for the tasks to
+end. Go is the fastest here, 136.8 ms, and deox second.
+The six programs do not end alike: C joins its 100,000 threads, and
+Zig and V wait for their tasks, inside the time they print; Rust and
+Go do not wait for the storm's threads or goroutines, and their
+process ends when the main one has its values; deox's group waits
+after the time it prints. So deox has two figures, the 236 ms it
+prints in its best run and the 417 ms of the whole process.</li>
+<li><strong>dot</strong>: Zig takes 65.9 ms and Rust 481.6; deox takes 1038.8 (C
+backend), 964.5 (LLVM), and over <code>Simd</code> 1251.3 and 710.8. Sixteen
+times Zig's time, and twice Rust's.</li>
+<li><strong>strings</strong>: Rust takes 83.9 ms, a third of deox's 235.8.</li>
+<li><strong>dispatch</strong>: Rust takes 68.2 ms and Zig 83.2, about half of deox's
+141.2 and 134.2.</li>
+<li><strong>hashmap</strong>: Zig 162.6 ms and C 174.8; deox 220.6 (1.26 times C) and
+271.3 under LLVM (1.55 times). It read 196.5 and 238.3 on
+2026-11-28; the compiler of 2026-11-29 builds a program that runs
+level with today's, so the difference is between the runs.</li>
+<li><strong>sieve</strong>: C 114.0 ms, Zig 121.4, Rust 125.2; deox 130.2 and 134.8,
+14 and 18% behind C.</li>
+<li><strong>nbody</strong>: Zig 126.5 ms and Rust 140.4; deox's LLVM backend 153.7
+and its C backend 197.6. The version over <code>Simd</code> is slower than the
+scalar one under both backends (236.5 and 195.5).</li>
+<li>**mandelbrot over <code>Simd</code>, C backend**: 320.4 ms, twice the scalar
+program's 163.5. A release build is for baseline x86-64, where four
+<code>f64</code> lanes are two SSE2 registers, and gcc lowers the masks poorly
+there. Built with <code>-cpu=x86-64-v3</code> the same source runs faster than
+the LLVM backend's (about 100 ms against 155, side by side under
+load after the window). The compiler of 2026-11-29 gives today's
+time: the figure is new because the program had only been timed on
+an Apple M5.</li>
+<li><strong>matmul</strong>: 62.6 ms (C backend) and 79.2 ms (LLVM) against C's
+12.2. The programs do not do the same work: deox's makes the
+product twice, through std/tensor's vector kernel (16 ms; 17 under
+LLVM) and through the plain loop a tensor of a named <code>f32</code> takes (41
+ms; 59), where C's makes it once, in 11 ms, with an i-k-j loop that
+<code>-O2</code> vectorizes. Kernel against loop, deox takes 1.5 times C's time
+at 512 by 512.</li>
+<li><strong>Size</strong>: a stripped deox binary is 102 to 156 KiB where C's is 14
+to 18. Rust's are 332 to 406 KiB, Zig's 560 to 617, V's 939 to 1253
+and Go's 1.5 MiB.</li>
+<li><strong>The LLVM backend against the C one</strong>: slower in <code>binarytrees</code>
+(1.18 times), <code>hashmap</code> (1.23) and <code>matmul</code> (1.27), faster in
+<code>nbody</code> (0.78), <code>lists</code> (0.81), <code>wordcount</code> (0.92) and <code>dot</code> (0.93),
+within 6% elsewhere but for <code>tasks</code> (1.11).</li>
+</ul>
+<p>Against the last full run (2026-11-28), by more than 15%: <code>tasks</code>, as
+said. <code>strings</code> and <code>dispatch</code> under LLVM went from 326.6 to 246.2 ms
+and from 195.1 (noise then; 123 in a later run) to 134.2. <code>lisp</code> went
+from 218.4 to 169.8 ms and over arenas from 90.4 to 54.4. Go's <code>tasks</code>
+read 96.3 then and 136.8 now, as it had read 134.1 the run before.</p>
+<p>V 0.5.3 is not V 0.5.2: <code>strings</code>, which ran past 120 s, takes 1.1 s;
+<code>nbody</code> went from 205.6 to 1106.3 ms, <code>hashmap</code> from 227.3 to 288.5,
+<code>binarytrees</code> from 1093.1 to 784.0; <code>tasks</code> took 17.2 s, where it took
+8.8 to 10.0; and its binaries are 939 KiB and more where they were 139
+to 168. The V sources are the same.</p>
+<p><code>tasks</code> compares different models and <code>matmul</code> different work, as
+said; neither has an output for the suite to compare, and both print
+their own timings, shown below. <code>lisp</code> and <code>lists</code> have deox versions
+only.</p>
+<h3 id="details"><a href="#details">Details</a></h3>
+<h4 id="wordcount"><a href="#wordcount">wordcount</a></h4>
+<table>
+<thead>
+<tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
+</thead>
+<tbody>
+<tr><td>C (cc -O2)</td><td style="text-align:right">0.05</td><td style="text-align:right">14</td><td style="text-align:right">60.5</td><td style="text-align:right">257</td></tr>
+<tr><td>Rust (rustc -O)</td><td style="text-align:right">0.14</td><td style="text-align:right">370</td><td style="text-align:right">61.4</td><td style="text-align:right">257</td></tr>
+<tr><td>Go (go build)</td><td style="text-align:right">1.54</td><td style="text-align:right">1577</td><td style="text-align:right">99.2</td><td style="text-align:right">1001</td></tr>
+<tr><td>Zig (ReleaseFast)</td><td style="text-align:right">11.58</td><td style="text-align:right">576</td><td style="text-align:right">47.9</td><td style="text-align:right">269</td></tr>
+<tr><td>V (-prod)</td><td style="text-align:right">0.18</td><td style="text-align:right">1253</td><td style="text-align:right">2526.3</td><td style="text-align:right">2838</td></tr>
+<tr><td>deox (C backend)</td><td style="text-align:right">0.11</td><td style="text-align:right">130</td><td style="text-align:right">20.0</td><td style="text-align:right">257</td></tr>
+<tr><td>deox (LLVM backend)</td><td style="text-align:right">0.36</td><td style="text-align:right">122</td><td style="text-align:right">18.4</td><td style="text-align:right">258</td></tr>
+</tbody>
+</table>
+<p>outputs agree: <code>total: 35799047</code></p>
+<h4 id="binarytrees"><a href="#binarytrees">binarytrees</a></h4>
+<table>
+<thead>
+<tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
+</thead>
+<tbody>
+<tr><td>C (cc -O2)</td><td style="text-align:right">0.10</td><td style="text-align:right">18</td><td style="text-align:right">699.7</td><td style="text-align:right">34</td></tr>
+<tr><td>Rust (rustc -O)</td><td style="text-align:right">0.08</td><td style="text-align:right">333</td><td style="text-align:right">1109.2</td><td style="text-align:right">33</td></tr>
+<tr><td>Go (go build)</td><td style="text-align:right">0.09</td><td style="text-align:right">1496</td><td style="text-align:right">602.9</td><td style="text-align:right">44</td></tr>
+<tr><td>Zig (ReleaseFast)</td><td style="text-align:right">11.59</td><td style="text-align:right">563</td><td style="text-align:right">909.4</td><td style="text-align:right">17</td></tr>
+<tr><td>V (-prod)</td><td style="text-align:right">0.20</td><td style="text-align:right">943</td><td style="text-align:right">784.0</td><td style="text-align:right">102</td></tr>
+<tr><td>deox (C backend)</td><td style="text-align:right">0.09</td><td style="text-align:right">102</td><td style="text-align:right">388.0</td><td style="text-align:right">66</td></tr>
+<tr><td>deox (LLVM backend)</td><td style="text-align:right">0.10</td><td style="text-align:right">102</td><td style="text-align:right">456.6</td><td style="text-align:right">66</td></tr>
+<tr><td>deox, arenas (C backend)</td><td style="text-align:right">0.08</td><td style="text-align:right">106</td><td style="text-align:right">160.2</td><td style="text-align:right">20</td></tr>
+</tbody>
+</table>
+<p>outputs agree: <code>long lived tree of depth 18	 check: 524287</code></p>
+<h4 id="nbody"><a href="#nbody">nbody</a></h4>
+<table>
+<thead>
+<tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
+</thead>
+<tbody>
+<tr><td>C (cc -O2)</td><td style="text-align:right">0.06</td><td style="text-align:right">14</td><td style="text-align:right">197.6</td><td style="text-align:right">17</td></tr>
+<tr><td>Rust (rustc -O)</td><td style="text-align:right">0.10</td><td style="text-align:right">360</td><td style="text-align:right">140.4</td><td style="text-align:right">17</td></tr>
+<tr><td>Go (go build)</td><td style="text-align:right">0.08</td><td style="text-align:right">1496</td><td style="text-align:right">272.7</td><td style="text-align:right">17</td></tr>
+<tr><td>Zig (ReleaseFast)</td><td style="text-align:right">11.50</td><td style="text-align:right">580</td><td style="text-align:right">126.5</td><td style="text-align:right">17</td></tr>
+<tr><td>V (-prod)</td><td style="text-align:right">0.18</td><td style="text-align:right">993</td><td style="text-align:right">1106.3</td><td style="text-align:right">17</td></tr>
+<tr><td>deox (C backend)</td><td style="text-align:right">0.10</td><td style="text-align:right">110</td><td style="text-align:right">197.6</td><td style="text-align:right">17</td></tr>
+<tr><td>deox (LLVM backend)</td><td style="text-align:right">0.13</td><td style="text-align:right">106</td><td style="text-align:right">153.7</td><td style="text-align:right">17</td></tr>
+<tr><td>deox, Simd (C backend)</td><td style="text-align:right">0.10</td><td style="text-align:right">110</td><td style="text-align:right">236.5</td><td style="text-align:right">17</td></tr>
+<tr><td>deox, Simd (LLVM backend)</td><td style="text-align:right">0.11</td><td style="text-align:right">110</td><td style="text-align:right">195.5</td><td style="text-align:right">17</td></tr>
+</tbody>
+</table>
+<p>outputs agree: <code>-0.169083134</code></p>
+<h4 id="mandelbrot"><a href="#mandelbrot">mandelbrot</a></h4>
+<table>
+<thead>
+<tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
+</thead>
+<tbody>
+<tr><td>C (cc -O2)</td><td style="text-align:right">0.03</td><td style="text-align:right">14</td><td style="text-align:right">163.5</td><td style="text-align:right">17</td></tr>
+<tr><td>Rust (rustc -O)</td><td style="text-align:right">0.07</td><td style="text-align:right">332</td><td style="text-align:right">159.4</td><td style="text-align:right">17</td></tr>
+<tr><td>Go (go build)</td><td style="text-align:right">0.09</td><td style="text-align:right">1492</td><td style="text-align:right">159.8</td><td style="text-align:right">17</td></tr>
+<tr><td>Zig (ReleaseFast)</td><td style="text-align:right">11.47</td><td style="text-align:right">560</td><td style="text-align:right">159.0</td><td style="text-align:right">17</td></tr>
+<tr><td>V (-prod)</td><td style="text-align:right">0.13</td><td style="text-align:right">939</td><td style="text-align:right">163.1</td><td style="text-align:right">17</td></tr>
+<tr><td>deox (C backend)</td><td style="text-align:right">0.09</td><td style="text-align:right">102</td><td style="text-align:right">163.5</td><td style="text-align:right">17</td></tr>
+<tr><td>deox (LLVM backend)</td><td style="text-align:right">0.08</td><td style="text-align:right">102</td><td style="text-align:right">172.5</td><td style="text-align:right">17</td></tr>
+<tr><td>deox, Simd (C backend)</td><td style="text-align:right">0.08</td><td style="text-align:right">102</td><td style="text-align:right">320.4</td><td style="text-align:right">17</td></tr>
+<tr><td>deox, Simd (LLVM backend)</td><td style="text-align:right">0.09</td><td style="text-align:right">102</td><td style="text-align:right">101.4</td><td style="text-align:right">17</td></tr>
+</tbody>
+</table>
+<p>outputs agree: <code>2000x2000 iterations: 97631088</code></p>
+<h4 id="sieve"><a href="#sieve">sieve</a></h4>
+<table>
+<thead>
+<tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
+</thead>
+<tbody>
+<tr><td>C (cc -O2)</td><td style="text-align:right">0.03</td><td style="text-align:right">14</td><td style="text-align:right">114.0</td><td style="text-align:right">49</td></tr>
+<tr><td>Rust (rustc -O)</td><td style="text-align:right">0.08</td><td style="text-align:right">332</td><td style="text-align:right">125.2</td><td style="text-align:right">49</td></tr>
+<tr><td>Go (go build)</td><td style="text-align:right">0.08</td><td style="text-align:right">1492</td><td style="text-align:right">137.6</td><td style="text-align:right">149</td></tr>
+<tr><td>Zig (ReleaseFast)</td><td style="text-align:right">11.80</td><td style="text-align:right">573</td><td style="text-align:right">121.4</td><td style="text-align:right">48</td></tr>
+<tr><td>V (-prod)</td><td style="text-align:right">0.14</td><td style="text-align:right">939</td><td style="text-align:right">238.4</td><td style="text-align:right">51</td></tr>
+<tr><td>deox (C backend)</td><td style="text-align:right">0.09</td><td style="text-align:right">102</td><td style="text-align:right">130.2</td><td style="text-align:right">50</td></tr>
+<tr><td>deox (LLVM backend)</td><td style="text-align:right">0.10</td><td style="text-align:right">102</td><td style="text-align:right">134.8</td><td style="text-align:right">50</td></tr>
+</tbody>
+</table>
+<p>outputs agree: <code>primes up to 50000000: 3001134</code></p>
+<h4 id="hashmap"><a href="#hashmap">hashmap</a></h4>
+<table>
+<thead>
+<tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
+</thead>
+<tbody>
+<tr><td>C (cc -O2)</td><td style="text-align:right">0.08</td><td style="text-align:right">14</td><td style="text-align:right">174.8</td><td style="text-align:right">145</td></tr>
+<tr><td>Rust (rustc -O)</td><td style="text-align:right">0.13</td><td style="text-align:right">351</td><td style="text-align:right">316.5</td><td style="text-align:right">104</td></tr>
+<tr><td>Go (go build)</td><td style="text-align:right">0.08</td><td style="text-align:right">1496</td><td style="text-align:right">343.5</td><td style="text-align:right">114</td></tr>
+<tr><td>Zig (ReleaseFast)</td><td style="text-align:right">12.06</td><td style="text-align:right">585</td><td style="text-align:right">162.6</td><td style="text-align:right">102</td></tr>
+<tr><td>V (-prod)</td><td style="text-align:right">0.15</td><td style="text-align:right">939</td><td style="text-align:right">288.5</td><td style="text-align:right">135</td></tr>
+<tr><td>deox (C backend)</td><td style="text-align:right">0.09</td><td style="text-align:right">106</td><td style="text-align:right">220.6</td><td style="text-align:right">116</td></tr>
+<tr><td>deox (LLVM backend)</td><td style="text-align:right">0.10</td><td style="text-align:right">106</td><td style="text-align:right">271.3</td><td style="text-align:right">116</td></tr>
+</tbody>
+</table>
+<p>outputs agree: <code>strings: 250000 hits 31249875000</code></p>
+<h4 id="strings"><a href="#strings">strings</a></h4>
+<table>
+<thead>
+<tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
+</thead>
+<tbody>
+<tr><td>C (cc -O2)</td><td style="text-align:right">0.05</td><td style="text-align:right">14</td><td style="text-align:right">237.2</td><td style="text-align:right">139</td></tr>
+<tr><td>Rust (rustc -O)</td><td style="text-align:right">0.17</td><td style="text-align:right">348</td><td style="text-align:right">83.9</td><td style="text-align:right">77</td></tr>
+<tr><td>Go (go build)</td><td style="text-align:right">0.08</td><td style="text-align:right">1514</td><td style="text-align:right">224.7</td><td style="text-align:right">94</td></tr>
+<tr><td>Zig (ReleaseFast)</td><td style="text-align:right">11.73</td><td style="text-align:right">583</td><td style="text-align:right">524.4</td><td style="text-align:right">75</td></tr>
+<tr><td>V (-prod)</td><td style="text-align:right">0.16</td><td style="text-align:right">939</td><td style="text-align:right">1119.9</td><td style="text-align:right">153</td></tr>
+<tr><td>deox (C backend)</td><td style="text-align:right">0.09</td><td style="text-align:right">119</td><td style="text-align:right">235.8</td><td style="text-align:right">92</td></tr>
+<tr><td>deox (LLVM backend)</td><td style="text-align:right">0.10</td><td style="text-align:right">115</td><td style="text-align:right">246.2</td><td style="text-align:right">92</td></tr>
+</tbody>
+</table>
+<p>outputs agree: <code>14888890 2000001 12888890 14888890 14888890 100</code></p>
+<h4 id="dispatch"><a href="#dispatch">dispatch</a></h4>
+<table>
+<thead>
+<tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
+</thead>
+<tbody>
+<tr><td>C (cc -O2)</td><td style="text-align:right">0.04</td><td style="text-align:right">14</td><td style="text-align:right">145.0</td><td style="text-align:right">55</td></tr>
+<tr><td>Rust (rustc -O)</td><td style="text-align:right">0.16</td><td style="text-align:right">364</td><td style="text-align:right">68.2</td><td style="text-align:right">64</td></tr>
+<tr><td>Go (go build)</td><td style="text-align:right">0.10</td><td style="text-align:right">1512</td><td style="text-align:right">156.9</td><td style="text-align:right">76</td></tr>
+<tr><td>Zig (ReleaseFast)</td><td style="text-align:right">12.56</td><td style="text-align:right">617</td><td style="text-align:right">83.2</td><td style="text-align:right">33</td></tr>
+<tr><td>V (-prod)</td><td style="text-align:right">0.16</td><td style="text-align:right">939</td><td style="text-align:right">169.6</td><td style="text-align:right">59</td></tr>
+<tr><td>deox (C backend)</td><td style="text-align:right">0.10</td><td style="text-align:right">106</td><td style="text-align:right">141.2</td><td style="text-align:right">73</td></tr>
+<tr><td>deox (LLVM backend)</td><td style="text-align:right">0.10</td><td style="text-align:right">106</td><td style="text-align:right">134.2</td><td style="text-align:right">74</td></tr>
+</tbody>
+</table>
+<p>outputs agree: <code>34962334951.7 181 2147482401 431054001</code></p>
+<h4 id="tasks"><a href="#tasks">tasks</a></h4>
+<table>
+<thead>
+<tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
+</thead>
+<tbody>
+<tr><td>C (cc -O2)</td><td style="text-align:right">0.04</td><td style="text-align:right">14</td><td style="text-align:right">1722.5</td><td style="text-align:right">808</td></tr>
+<tr><td>Rust (rustc -O)</td><td style="text-align:right">0.20</td><td style="text-align:right">406</td><td style="text-align:right">1367.6</td><td style="text-align:right">17</td></tr>
+<tr><td>Go (go build)</td><td style="text-align:right">0.10</td><td style="text-align:right">1496</td><td style="text-align:right">136.8</td><td style="text-align:right">276</td></tr>
+<tr><td>Zig (ReleaseFast)</td><td style="text-align:right">11.86</td><td style="text-align:right">576</td><td style="text-align:right">552.6</td><td style="text-align:right">19</td></tr>
+<tr><td>V (-prod)</td><td style="text-align:right">0.15</td><td style="text-align:right">1055</td><td style="text-align:right">17164.3</td><td style="text-align:right">2030</td></tr>
+<tr><td>deox (C backend), after #1049</td><td style="text-align:right">0.13</td><td style="text-align:right">110</td><td style="text-align:right">417</td><td style="text-align:right">418</td></tr>
+<tr><td>deox (LLVM backend), after #1049</td><td style="text-align:right">0.13</td><td style="text-align:right">110</td><td style="text-align:right">464</td><td style="text-align:right">418</td></tr>
+<tr><td>deox (C backend), in the window</td><td style="text-align:right">0.13</td><td style="text-align:right">110</td><td style="text-align:right">2299.3</td><td style="text-align:right">418</td></tr>
+<tr><td>deox (LLVM backend), in the window</td><td style="text-align:right">0.13</td><td style="text-align:right">110</td><td style="text-align:right">702.8</td><td style="text-align:right">418</td></tr>
+</tbody>
+</table>
+<p>C (cc -O2):</p>
+<pre class="code">pingpong 200000 round trips: 700 ms
+spawn storm 100000 tasks: 1480 ms (sum 100000)</pre>
+<p>Rust (rustc -O):</p>
+<pre class="code">pingpong 200000 round trips: 760 ms
+spawn storm 100000 tasks: 997 ms (sum 100000)</pre>
+<p>Go (go build):</p>
+<pre class="code">pingpong 200000 round trips: 52 ms
+spawn storm 100000 tasks: 88 ms (sum 100000)</pre>
+<p>Zig (ReleaseFast):</p>
+<pre class="code">pingpong 200000 round trips: 535 ms
+spawn storm 100000 tasks: 71 ms (sum 100000)</pre>
+<p>V (-prod):</p>
+<pre class="code">pingpong 200000 round trips: 167 ms
+spawn storm 100000 tasks: 17883 ms (sum 100000)</pre>
+<p>deox (C backend), after #1049, the run of 417 ms:</p>
+<pre class="code">pingpong 200000 round trips: 30 ms
+spawn storm 100000 tasks: 206 ms (sum 100000)</pre>
+<p>deox (LLVM backend), after #1049, the run of 464 ms:</p>
+<pre class="code">pingpong 200000 round trips: 35 ms
+spawn storm 100000 tasks: 218 ms (sum 100000)</pre>
+<p>deox in the window printed 42 and 285 ms (C backend) and 43 and 330 ms
+(LLVM), and then took seconds to end.</p>
+<h4 id="matmul"><a href="#matmul">matmul</a></h4>
+<table>
+<thead>
+<tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
+</thead>
+<tbody>
+<tr><td>C (cc -O2)</td><td style="text-align:right">0.06</td><td style="text-align:right">14</td><td style="text-align:right">12.2</td><td style="text-align:right">17</td></tr>
+<tr><td>deox (C backend)</td><td style="text-align:right">0.15</td><td style="text-align:right">156</td><td style="text-align:right">62.6</td><td style="text-align:right">17</td></tr>
+<tr><td>deox (LLVM backend)</td><td style="text-align:right">0.15</td><td style="text-align:right">142</td><td style="text-align:right">79.2</td><td style="text-align:right">17</td></tr>
+</tbody>
+</table>
+<p>C (cc -O2):</p>
+<pre class="code">matmul 512x512 f32: 11 ms
+checksum 2266.95</pre>
+<p>deox (C backend):</p>
+<pre class="code">matmul 512x512 f32: kernel 16 ms, step 2 loop 41 ms
+checksum 2266.93 2266.95</pre>
+<p>deox (LLVM backend):</p>
+<pre class="code">matmul 512x512 f32: kernel 17 ms, step 2 loop 59 ms
+checksum 2266.93 2266.95</pre>
+<h4 id="lisp"><a href="#lisp">lisp</a></h4>
+<table>
+<thead>
+<tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
+</thead>
+<tbody>
+<tr><td>deox (C backend)</td><td style="text-align:right">0.09</td><td style="text-align:right">145</td><td style="text-align:right">169.8</td><td style="text-align:right">78</td></tr>
+<tr><td>deox (LLVM backend)</td><td style="text-align:right">0.46</td><td style="text-align:right">132</td><td style="text-align:right">169.4</td><td style="text-align:right">78</td></tr>
+<tr><td>deox, arenas (C backend)</td><td style="text-align:right">0.09</td><td style="text-align:right">137</td><td style="text-align:right">54.4</td><td style="text-align:right">176</td></tr>
+</tbody>
+</table>
+<p>outputs agree: <code>5205208750</code></p>
+<h4 id="dot"><a href="#dot">dot</a></h4>
+<table>
+<thead>
+<tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
+</thead>
+<tbody>
+<tr><td>C (cc -O2)</td><td style="text-align:right">0.05</td><td style="text-align:right">14</td><td style="text-align:right">3084.4</td><td style="text-align:right">17</td></tr>
+<tr><td>Rust (rustc -O)</td><td style="text-align:right">0.15</td><td style="text-align:right">335</td><td style="text-align:right">481.6</td><td style="text-align:right">17</td></tr>
+<tr><td>Zig (ReleaseFast)</td><td style="text-align:right">11.26</td><td style="text-align:right">564</td><td style="text-align:right">65.9</td><td style="text-align:right">17</td></tr>
+<tr><td>deox (C backend)</td><td style="text-align:right">0.09</td><td style="text-align:right">106</td><td style="text-align:right">1038.8</td><td style="text-align:right">17</td></tr>
+<tr><td>deox (LLVM backend)</td><td style="text-align:right">0.11</td><td style="text-align:right">106</td><td style="text-align:right">964.5</td><td style="text-align:right">17</td></tr>
+<tr><td>deox, Simd (C backend)</td><td style="text-align:right">0.08</td><td style="text-align:right">110</td><td style="text-align:right">1251.3</td><td style="text-align:right">17</td></tr>
+<tr><td>deox, Simd (LLVM backend)</td><td style="text-align:right">0.10</td><td style="text-align:right">110</td><td style="text-align:right">710.8</td><td style="text-align:right">17</td></tr>
+</tbody>
+</table>
+<p>outputs agree: <code>dot 4096 x 100000: f16 -30646056 bf16 -30646056 f32 -30646056</code></p>
+<h4 id="lists"><a href="#lists">lists</a></h4>
+<table>
+<thead>
+<tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
+</thead>
+<tbody>
+<tr><td>deox (C backend)</td><td style="text-align:right">0.08</td><td style="text-align:right">111</td><td style="text-align:right">299.7</td><td style="text-align:right">268</td></tr>
+<tr><td>deox (LLVM backend)</td><td style="text-align:right">0.10</td><td style="text-align:right">106</td><td style="text-align:right">241.7</td><td style="text-align:right">268</td></tr>
+</tbody>
+</table>
+<p>outputs agree: <code>grid: 49995000000</code></p>
 <h2 id="2026-12-06-the-dct-and-dst-stdfft-against-scipy"><a href="#2026-12-06-the-dct-and-dst-stdfft-against-scipy">2026-12-06, the DCT and DST: std/fft against SciPy</a></h2>
 <p>#741 step 5 (docs/fft.md, step 8). <code>bench/fft/run.py</code> gains the cosine
 and sine transforms of steps 5 to 7, beside the FFT's cases of
@@ -2036,7 +2424,7 @@ thread's own. Under the address sanitizer, and while the memory profiler
 records, a box is still the C library's.</p>
 <p>Same machine, toolchains and method as the section below, one run of
 <code>python3 bench/suite.py --runs 5</code>.</p>
-<h3 id="summary-run-time-ms"><a href="#summary-run-time-ms">Summary (run time, ms)</a></h3>
+<h3 id="summary-run-time-ms-1"><a href="#summary-run-time-ms-1">Summary (run time, ms)</a></h3>
 <table>
 <thead>
 <tr><th>benchmark</th><th style="text-align:right">C</th><th style="text-align:right">Rust</th><th style="text-align:right">Go</th><th style="text-align:right">Zig</th><th style="text-align:right">V</th><th style="text-align:right">deox C backend</th><th style="text-align:right">deox LLVM backend</th><th style="text-align:right">C backend / C</th><th style="text-align:right">LLVM backend / C</th><th style="text-align:right">LLVM / C backend</th></tr>
@@ -2069,7 +2457,7 @@ before it both run in 166 ms, so it is noise, and <code>dispatch</code> makes no
 times on its own it takes 8.8 to 10.0 s, as in the section below. One
 run of 100,000 OS threads stalled.</li>
 </ul>
-<h3 id="binarytrees"><a href="#binarytrees">binarytrees</a></h3>
+<h3 id="binarytrees-1"><a href="#binarytrees-1">binarytrees</a></h3>
 <table>
 <thead>
 <tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
@@ -2099,7 +2487,7 @@ wall-clock runs of the whole process; peak RSS is the worst of 5, read
 from <code>wait4</code>; a run over 120 s is stopped. Compile time is one cold
 build: an empty cache for Go and for Zig, whose standard library is
 compiled each time, which is most of its 11 s.</p>
-<h3 id="summary-run-time-ms-1"><a href="#summary-run-time-ms-1">Summary (run time, ms)</a></h3>
+<h3 id="summary-run-time-ms-2"><a href="#summary-run-time-ms-2">Summary (run time, ms)</a></h3>
 <table>
 <thead>
 <tr><th>benchmark</th><th style="text-align:right">C</th><th style="text-align:right">Rust</th><th style="text-align:right">Go</th><th style="text-align:right">Zig</th><th style="text-align:right">V</th><th style="text-align:right">deox C backend</th><th style="text-align:right">deox LLVM backend</th><th style="text-align:right">C backend / C</th><th style="text-align:right">LLVM backend / C</th><th style="text-align:right">LLVM / C backend</th></tr>
@@ -2116,7 +2504,7 @@ compiled each time, which is most of its 11 s.</p>
 <tr><td>tasks</td><td style="text-align:right">1728.3</td><td style="text-align:right">1428.4</td><td style="text-align:right">134.1</td><td style="text-align:right">545.8</td><td style="text-align:right">8560.0</td><td style="text-align:right">305.8</td><td style="text-align:right">236.8</td><td style="text-align:right">0.18×</td><td style="text-align:right">0.14×</td><td style="text-align:right">0.77×</td></tr>
 </tbody>
 </table>
-<h3 id="reading-it"><a href="#reading-it">Reading it</a></h3>
+<h3 id="reading-it-1"><a href="#reading-it-1">Reading it</a></h3>
 <ul>
 <li><strong>deox</strong> runs at C's speed in <code>nbody</code> and <code>mandelbrot</code>, within
 15% of it in <code>sieve</code> and <code>hashmap</code>, and ahead of it in <code>wordcount</code> and
@@ -2149,8 +2537,8 @@ goroutines; Zig <code>std.Io</code>'s concurrent tasks and queues; V OS threads
 and its channels; deox its own scheduler. Its output is the
 program's own timing.</li>
 </ul>
-<h3 id="details"><a href="#details">Details</a></h3>
-<h4 id="wordcount"><a href="#wordcount">wordcount</a></h4>
+<h3 id="details-1"><a href="#details-1">Details</a></h3>
+<h4 id="wordcount-1"><a href="#wordcount-1">wordcount</a></h4>
 <table>
 <thead>
 <tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
@@ -2166,7 +2554,7 @@ program's own timing.</li>
 </tbody>
 </table>
 <p>outputs agree: <code>total: 35799047</code></p>
-<h4 id="binarytrees-1"><a href="#binarytrees-1">binarytrees</a></h4>
+<h4 id="binarytrees-2"><a href="#binarytrees-2">binarytrees</a></h4>
 <table>
 <thead>
 <tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
@@ -2182,7 +2570,7 @@ program's own timing.</li>
 </tbody>
 </table>
 <p>outputs agree: <code>long lived tree of depth 18	 check: 524287</code></p>
-<h4 id="nbody"><a href="#nbody">nbody</a></h4>
+<h4 id="nbody-1"><a href="#nbody-1">nbody</a></h4>
 <table>
 <thead>
 <tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
@@ -2198,7 +2586,7 @@ program's own timing.</li>
 </tbody>
 </table>
 <p>outputs agree: <code>-0.169083134</code></p>
-<h4 id="mandelbrot"><a href="#mandelbrot">mandelbrot</a></h4>
+<h4 id="mandelbrot-1"><a href="#mandelbrot-1">mandelbrot</a></h4>
 <table>
 <thead>
 <tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
@@ -2214,7 +2602,7 @@ program's own timing.</li>
 </tbody>
 </table>
 <p>outputs agree: <code>2000x2000 iterations: 97631088</code></p>
-<h4 id="sieve"><a href="#sieve">sieve</a></h4>
+<h4 id="sieve-1"><a href="#sieve-1">sieve</a></h4>
 <table>
 <thead>
 <tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
@@ -2230,7 +2618,7 @@ program's own timing.</li>
 </tbody>
 </table>
 <p>outputs agree: <code>primes up to 50000000: 3001134</code></p>
-<h4 id="hashmap"><a href="#hashmap">hashmap</a></h4>
+<h4 id="hashmap-1"><a href="#hashmap-1">hashmap</a></h4>
 <table>
 <thead>
 <tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
@@ -2246,7 +2634,7 @@ program's own timing.</li>
 </tbody>
 </table>
 <p>outputs agree: <code>strings: 250000 hits 31249875000</code></p>
-<h4 id="strings"><a href="#strings">strings</a></h4>
+<h4 id="strings-1"><a href="#strings-1">strings</a></h4>
 <table>
 <thead>
 <tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
@@ -2262,7 +2650,7 @@ program's own timing.</li>
 </tbody>
 </table>
 <p>outputs agree: <code>14888890 2000001 12888890 14888890 14888890 100</code></p>
-<h4 id="dispatch"><a href="#dispatch">dispatch</a></h4>
+<h4 id="dispatch-1"><a href="#dispatch-1">dispatch</a></h4>
 <table>
 <thead>
 <tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>
@@ -2278,7 +2666,7 @@ program's own timing.</li>
 </tbody>
 </table>
 <p>outputs agree: <code>34962334951.7 181 2147482401 431054001</code></p>
-<h4 id="tasks"><a href="#tasks">tasks</a></h4>
+<h4 id="tasks-1"><a href="#tasks-1">tasks</a></h4>
 <table>
 <thead>
 <tr><th>language</th><th style="text-align:right">compile (s)</th><th style="text-align:right">stripped (KiB)</th><th style="text-align:right">run (ms, best of 5)</th><th style="text-align:right">peak RSS (MiB)</th></tr>

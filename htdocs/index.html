@@ -263,19 +263,19 @@ fn (f: Figure) area() -> float {
 <!-- ============ BENCHMARKS ============ -->
 <section id="bench" class="section">
   <h2 class="h2"><span>03</span> Benchmarks</h2>
-  <p class="lede"><code>binarytrees</code>, run time in ms, best of 5. 2026-11-28, AMD Ryzen AI MAX+ 395, Arch Linux. Lower is better.</p>
+  <p class="lede"><code>binarytrees</code>, run time in ms, best of 5. 2026-12-07, AMD Ryzen AI MAX+ 395, Arch Linux. Lower is better.</p>
   <div class="bench" role="table" aria-label="binarytrees benchmark">
     <div class="row head" role="row"><span role="columnheader">#</span><span role="columnheader">LANGUAGE</span><span role="columnheader" class="bar-h">TIME</span><span role="columnheader">MS</span><span role="columnheader">RSS</span></div>
-    <div class="row gold" role="row" style="--v:172.8"><span role="cell">1</span><span role="cell">DEOX ARENAS</span><span role="cell" class="bar"><i></i></span><span role="cell">172.8</span><span role="cell">20M</span></div>
-    <div class="row" role="row" style="--v:395.0"><span role="cell">2</span><span role="cell">DEOX · C</span><span role="cell" class="bar"><i></i></span><span role="cell">395.0</span><span role="cell">66M</span></div>
-    <div class="row" role="row" style="--v:442.1"><span role="cell">3</span><span role="cell">DEOX · LLVM</span><span role="cell" class="bar"><i></i></span><span role="cell">442.1</span><span role="cell">66M</span></div>
-    <div class="row other" role="row" style="--v:701.2"><span role="cell">4</span><span role="cell">C -O2</span><span role="cell" class="bar"><i></i></span><span role="cell">701.2</span><span role="cell">34M</span></div>
-    <div class="row other" role="row" style="--v:712.1"><span role="cell">5</span><span role="cell">GO</span><span role="cell" class="bar"><i></i></span><span role="cell">712.1</span><span role="cell">47M</span></div>
-    <div class="row other" role="row" style="--v:904.8"><span role="cell">6</span><span role="cell">ZIG</span><span role="cell" class="bar"><i></i></span><span role="cell">904.8</span><span role="cell">16M</span></div>
-    <div class="row other" role="row" style="--v:1094.1"><span role="cell">7</span><span role="cell">V -prod</span><span role="cell" class="bar"><i></i></span><span role="cell">1094.1</span><span role="cell">183M</span></div>
-    <div class="row other" role="row" style="--v:1102.4"><span role="cell">8</span><span role="cell">RUST -O</span><span role="cell" class="bar"><i></i></span><span role="cell">1102.4</span><span role="cell">33M</span></div>
+    <div class="row gold" role="row" style="--v:160.2"><span role="cell">1</span><span role="cell">DEOX ARENAS</span><span role="cell" class="bar"><i></i></span><span role="cell">160.2</span><span role="cell">20M</span></div>
+    <div class="row" role="row" style="--v:388.0"><span role="cell">2</span><span role="cell">DEOX · C</span><span role="cell" class="bar"><i></i></span><span role="cell">388.0</span><span role="cell">66M</span></div>
+    <div class="row" role="row" style="--v:456.6"><span role="cell">3</span><span role="cell">DEOX · LLVM</span><span role="cell" class="bar"><i></i></span><span role="cell">456.6</span><span role="cell">66M</span></div>
+    <div class="row other" role="row" style="--v:602.9"><span role="cell">4</span><span role="cell">GO</span><span role="cell" class="bar"><i></i></span><span role="cell">602.9</span><span role="cell">44M</span></div>
+    <div class="row other" role="row" style="--v:699.7"><span role="cell">5</span><span role="cell">C -O2</span><span role="cell" class="bar"><i></i></span><span role="cell">699.7</span><span role="cell">34M</span></div>
+    <div class="row other" role="row" style="--v:784.0"><span role="cell">6</span><span role="cell">V -prod</span><span role="cell" class="bar"><i></i></span><span role="cell">784.0</span><span role="cell">102M</span></div>
+    <div class="row other" role="row" style="--v:909.4"><span role="cell">7</span><span role="cell">ZIG</span><span role="cell" class="bar"><i></i></span><span role="cell">909.4</span><span role="cell">17M</span></div>
+    <div class="row other" role="row" style="--v:1109.2"><span role="cell">8</span><span role="cell">RUST -O</span><span role="cell" class="bar"><i></i></span><span role="cell">1109.2</span><span role="cell">33M</span></div>
   </div>
-  <p class="fine">One benchmark on one machine; the full method and the other programs (wordcount, nbody, mandelbrot, hashmap…) are in <a href="bench/RESULTS.html">bench/RESULTS.md</a>. <a href="performance.html">All nine against C, Rust, Go, Zig and V, and where deox is slower →</a></p>
+  <p class="fine">One benchmark on one machine; the full method and the other programs (wordcount, nbody, mandelbrot, hashmap…) are in <a href="bench/RESULTS.html">bench/RESULTS.md</a>. <a href="performance.html">All eleven against C, Rust, Go, Zig and V, and where deox is slower →</a></p>
 </section>
 
 <!-- ============ STANDARD LIBRARY ============ -->
