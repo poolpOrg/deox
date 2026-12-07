@@ -155,14 +155,14 @@ are nanoseconds, as there.</p>
 <li><a href="#load_server_config"><code>pub fn load_server_config(cert_file: string, key_file: string, alpn: List[string]) -&gt; Result[ServerConfig, ConnError]</code></a></li>
 <li><a href="#dial"><code>pub fn dial(addr: string, cfg: ClientConfig) -&gt; Result[Conn, ConnError]</code></a></li>
 <li><a href="#dial_until"><code>pub fn dial_until(addr: string, cfg: ClientConfig, stop: chan ()) -&gt; Result[Conn, ConnError]</code></a></li>
-<li><a href="#listen"><code>pub fn listen(addr: string, cfg: own ServerConfig) -&gt; Result[Listener, ConnError]</code></a></li>
+<li><a href="#listen"><code>pub fn listen(addr: string, cfg: ServerConfig) -&gt; Result[Listener, ConnError]</code></a></li>
 <li><a href="#encode_frames"><code>pub fn encode_frames(frames: List[Frame]) -&gt; string</code></a></li>
 <li><a href="#parse_frames"><code>pub fn parse_frames(payload: string) -&gt; List[Frame]!</code></a></li>
 <li><a href="#crypto_error"><code>pub fn crypto_error(alert: u64) -&gt; u64</code></a></li>
 <li><a href="#client_config"><code>pub fn client_config(name: string, alpn: List[string], params: Params) -&gt; ClientConfig</code></a></li>
 <li><a href="#server_config"><code>pub fn server_config(chain_pem: string, key_pem: string, alpn: List[string], params: Params) -&gt; ServerConfig!</code></a></li>
 <li><a href="#client_handshake"><code>pub fn client_handshake(config: ClientConfig) -&gt; Handshake!</code></a></li>
-<li><a href="#server_handshake"><code>pub fn server_handshake(config: own ServerConfig) -&gt; Handshake!</code></a></li>
+<li><a href="#server_handshake"><code>pub fn server_handshake(config: ServerConfig) -&gt; Handshake!</code></a></li>
 <li><a href="#parse_header"><code>pub fn parse_header(datagram: string, at: int, short_cid_len: int) -&gt; Header!</code></a></li>
 <li><a href="#long_header"><code>pub fn long_header(kind: PacketType, version: u32, dcid: string, scid: string, token: string, pn: u64, pn_len: int, payload_len: int) -&gt; string</code></a></li>
 <li><a href="#short_header"><code>pub fn short_header(dcid: string, spin: bool, key_phase: bool, pn: u64, pn_len: int) -&gt; string</code></a></li>
@@ -224,7 +224,7 @@ are nanoseconds, as there.</p>
 <li><a href="#Stream.close_write"><code>pub fn (s: mut Stream) close_write()</code></a></li>
 <li><a href="#Stream.reset"><code>pub fn (s: mut Stream) reset(code: u64)</code></a></li>
 <li><a href="#Stream.stop_sending"><code>pub fn (s: mut Stream) stop_sending(code: u64)</code></a></li>
-<li><a href="#Stream.split"><code>pub fn (s: own Stream) split() -&gt; (SendStream, RecvStream)</code></a></li>
+<li><a href="#Stream.split"><code>pub fn (s: Stream) split() -&gt; (SendStream, RecvStream)</code></a></li>
 <li><a href="#Stream.on_drop"><code>pub fn (s: mut Stream) on_drop(code: u64)</code></a></li>
 </ul>
 </li>
@@ -406,7 +406,7 @@ is cfg.name, or the host of addr when it is &#34;&#34;.</p>
 <pre>pub fn dial_until(addr: string, cfg: <a href="#ClientConfig">ClientConfig</a>, stop: chan ()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="#ConnError">ConnError</a>]</pre>
 <p>dial that gives up with Cancelled when stop receives or closes.</p>
 <h3 id="listen"><a href="#listen">fn listen</a></h3>
-<pre>pub fn listen(addr: string, cfg: own <a href="#ServerConfig">ServerConfig</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Listener">Listener</a>, <a href="#ConnError">ConnError</a>]</pre>
+<pre>pub fn listen(addr: string, cfg: <a href="#ServerConfig">ServerConfig</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Listener">Listener</a>, <a href="#ConnError">ConnError</a>]</pre>
 <p>Listens on &#34;host:port&#34; (port 0 for any) with a server&#39;s
 configuration. A client&#39;s first Initial makes a connection, which
 accept hands over once its handshake is done.</p>
@@ -438,7 +438,7 @@ and the PEM private key of that certificate, unencrypted.</p>
 configuration that cannot make one: no protocol offered, or a key
 share the library could not make.</p>
 <h3 id="server_handshake"><a href="#server_handshake">fn server_handshake</a></h3>
-<pre>pub fn server_handshake(config: own <a href="#ServerConfig">ServerConfig</a>) -&gt; <a href="#Handshake">Handshake</a>!</pre>
+<pre>pub fn server_handshake(config: <a href="#ServerConfig">ServerConfig</a>) -&gt; <a href="#Handshake">Handshake</a>!</pre>
 <p>A server&#39;s handshake, which waits for a ClientHello. An Error is
 a key it cannot sign with.</p>
 <h3 id="parse_header"><a href="#parse_header">fn parse_header</a></h3>
@@ -746,7 +746,7 @@ shut. A stream the peer stopped is an error.</p>
 </div>
 <h4 id="Stream.split"><a href="#Stream.split">fn (Stream) split</a></h4>
 <div class="method">
-<pre>pub fn (s: own <a href="#Stream">Stream</a>) split() -&gt; (<a href="#SendStream">SendStream</a>, <a href="#RecvStream">RecvStream</a>)</pre>
+<pre>pub fn (s: <a href="#Stream">Stream</a>) split() -&gt; (<a href="#SendStream">SendStream</a>, <a href="#RecvStream">RecvStream</a>)</pre>
 <p>The stream as two halves, the one that sends and the one that
 reads, which may go to different tasks: a response written while
 its request is still read. Each half dropped before its direction

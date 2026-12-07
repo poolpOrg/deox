@@ -98,8 +98,8 @@ check that text is UTF-8.</p>
 <li><a href="#internal_error"><code>pub let internal_error: int = 1011</code></a></li>
 <li><a href="#options"><code>pub fn options() -&gt; Options</code></a></li>
 <li><a href="#accept"><code>pub fn accept(req: http.Request, opts: Options) -&gt; (http.Response, Pending)!</code></a></li>
-<li><a href="#upgrade"><code>pub fn upgrade[F: fn(own Conn) + shareable + copyable](req: http.Request, opts: Options, f: own F) -&gt; http.Response</code></a></li>
-<li><a href="#client"><code>pub fn client[S: http.Stream + shareable](stream: own S, target: string, opts: Options) -&gt; Conn!</code></a></li>
+<li><a href="#upgrade"><code>pub fn upgrade[F: fn(own Conn) + shareable + copyable](req: http.Request, opts: Options, f: F) -&gt; http.Response</code></a></li>
+<li><a href="#client"><code>pub fn client[S: http.Stream + shareable](stream: S, target: string, opts: Options) -&gt; Conn!</code></a></li>
 <li><a href="#dial"><code>pub fn dial(target: string, opts: Options) -&gt; Conn!</code></a></li>
 <li><a href="#dial_ctx"><code>pub fn dial_ctx(ctx: context.Context, target: string, opts: Options) -&gt; Conn!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
@@ -125,7 +125,7 @@ check that text is UTF-8.</p>
 <li><a href="#MessageWriter"><code>pub struct MessageWriter { ... }</code></a>
 <ul>
 <li><a href="#MessageWriter.write"><code>pub fn (w: mut MessageWriter) write(data: string) -&gt; ()!</code></a></li>
-<li><a href="#MessageWriter.close"><code>pub fn (w: own MessageWriter) close() -&gt; ()!</code></a></li>
+<li><a href="#MessageWriter.close"><code>pub fn (w: MessageWriter) close() -&gt; ()!</code></a></li>
 </ul>
 </li>
 <li><a href="#Conn"><code>pub struct Conn { ... }</code></a>
@@ -144,12 +144,12 @@ check that text is UTF-8.</p>
 <li><a href="#Conn.read"><code>pub fn (c: mut Conn) read() -&gt; Message!</code></a></li>
 <li><a href="#Conn.read_ctx"><code>pub fn (c: mut Conn) read_ctx(ctx: context.Context) -&gt; Message!</code></a></li>
 <li><a href="#Conn.read_until"><code>pub fn (c: mut Conn) read_until(stop: chan ()) -&gt; Message!</code></a></li>
-<li><a href="#Conn.close"><code>pub fn (c: own Conn) close(code: int, reason: string) -&gt; ()!</code></a></li>
+<li><a href="#Conn.close"><code>pub fn (c: Conn) close(code: int, reason: string) -&gt; ()!</code></a></li>
 </ul>
 </li>
 <li><a href="#Pending"><code>pub struct Pending { ... }</code></a>
 <ul>
-<li><a href="#Pending.wait"><code>pub fn (p: own Pending) wait() -&gt; Conn?</code></a></li>
+<li><a href="#Pending.wait"><code>pub fn (p: Pending) wait() -&gt; Conn?</code></a></li>
 </ul>
 </li>
 </ul>
@@ -214,7 +214,7 @@ allowed; the errors are Handshake and Origin, whose response() is
 the answer to give instead. The subprotocol is the first of
 opts.subprotocols that the client offers.</p>
 <h3 id="upgrade"><a href="#upgrade">fn upgrade</a></h3>
-<pre>pub fn upgrade[F: fn(own <a href="#Conn">Conn</a>) + shareable + copyable](req: <a href="net.http.html#Request">http.Request</a>, opts: <a href="#Options">Options</a>, f: own F) -&gt; <a href="net.http.html#Response">http.Response</a></pre>
+<pre>pub fn upgrade[F: fn(own <a href="#Conn">Conn</a>) + shareable + copyable](req: <a href="net.http.html#Request">http.Request</a>, opts: <a href="#Options">Options</a>, f: F) -&gt; <a href="net.http.html#Response">http.Response</a></pre>
 <p>The response to a request that asks for a WebSocket connection:
 the 101 that accept makes, with a new task that calls f with the
 connection once the server has handed it over; or the refusal, when
@@ -222,7 +222,7 @@ accept refuses the request. f is a named function, or a closure
 without captures. It owns the connection: when it returns without
 close, the connection is dropped.</p>
 <h3 id="client"><a href="#client">fn client</a></h3>
-<pre>pub fn client[S: <a href="net.http.html#Stream">http.Stream</a> + shareable](stream: own S, target: string, opts: <a href="#Options">Options</a>) -&gt; <a href="#Conn">Conn</a>!</pre>
+<pre>pub fn client[S: <a href="net.http.html#Stream">http.Stream</a> + shareable](stream: S, target: string, opts: <a href="#Options">Options</a>) -&gt; <a href="#Conn">Conn</a>!</pre>
 <p>A client&#39;s handshake over a stream that is already connected to the
 target&#39;s host, for a transport other than dial&#39;s: a tls.Conn, which
 is how <code>wss</code> dials. The stream is closed when the connection is.
@@ -423,7 +423,7 @@ parts may cut a character in two; the whole must be UTF-8.</p>
 </div>
 <h4 id="MessageWriter.close"><a href="#MessageWriter.close">fn (MessageWriter) close</a></h4>
 <div class="method">
-<pre>pub fn (w: own <a href="#MessageWriter">MessageWriter</a>) close() -&gt; ()!</pre>
+<pre>pub fn (w: <a href="#MessageWriter">MessageWriter</a>) close() -&gt; ()!</pre>
 <p>Ends the message. A writer that is dropped without it leaves the
 message unfinished, and the connection of no use for another.</p>
 </div>
@@ -515,7 +515,7 @@ the next read goes on where this one stopped.</p>
 </div>
 <h4 id="Conn.close"><a href="#Conn.close">fn (Conn) close</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Conn">Conn</a>) close(code: int, reason: string) -&gt; ()!</pre>
+<pre>pub fn (c: <a href="#Conn">Conn</a>) close(code: int, reason: string) -&gt; ()!</pre>
 <p>The closing handshake, from this side: sends a close frame with
 code and reason (see Sender.close for what they may be), waits up
 to close_timeout for the peer&#39;s, dropping any message that arrives
@@ -531,7 +531,7 @@ way. On a connection that is over already it does nothing.</p>
 it over: wait() gives the Conn.</p>
 <h4 id="Pending.wait"><a href="#Pending.wait">fn (Pending) wait</a></h4>
 <div class="method">
-<pre>pub fn (p: own <a href="#Pending">Pending</a>) wait() -&gt; <a href="#Conn">Conn</a>?</pre>
+<pre>pub fn (p: <a href="#Pending">Pending</a>) wait() -&gt; <a href="#Conn">Conn</a>?</pre>
 <p>The connection, once the server has sent the response accept made;
 None when it could not: the client went away, or the server is not
 one that hands connections over (http.Response.take_over). It

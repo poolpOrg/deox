@@ -87,9 +87,9 @@ the same of a connection a client dialed.</p>
 <li><a href="#headers"><code>pub fn headers() -&gt; Headers</code></a></li>
 <li><a href="#request"><code>pub fn request(method: string, target: string, body: string) -&gt; Request!</code></a></li>
 <li><a href="#request_to"><code>pub fn request_to(method: string, u: url.Url, body: string) -&gt; Request</code></a></li>
-<li><a href="#streaming_request"><code>pub fn streaming_request[P: Producer + shareable](method: string, target: string, content_type: string, p: own P) -&gt; Request!</code></a></li>
-<li><a href="#streaming_trailed"><code>pub fn streaming_trailed[P: Trailing + shareable](status: int, content_type: string, p: own P) -&gt; Response</code></a></li>
-<li><a href="#streaming"><code>pub fn streaming[P: Producer + shareable](status: int, content_type: string, p: own P) -&gt; Response</code></a></li>
+<li><a href="#streaming_request"><code>pub fn streaming_request[P: Producer + shareable](method: string, target: string, content_type: string, p: P) -&gt; Request!</code></a></li>
+<li><a href="#streaming_trailed"><code>pub fn streaming_trailed[P: Trailing + shareable](status: int, content_type: string, p: P) -&gt; Response</code></a></li>
+<li><a href="#streaming"><code>pub fn streaming[P: Producer + shareable](status: int, content_type: string, p: P) -&gt; Response</code></a></li>
 <li><a href="#response"><code>pub fn response(status: int, body: string) -&gt; Response</code></a></li>
 <li><a href="#typed"><code>pub fn typed(status: int, content_type: string, body: string) -&gt; Response</code></a></li>
 <li><a href="#redirect"><code>pub fn redirect(status: int, location: string) -&gt; Response</code></a></li>
@@ -98,7 +98,7 @@ the same of a connection a client dialed.</p>
 <li><a href="#read_request_with"><code>pub fn read_request_with[R: io.Reader](r: mut io.BufReader[R], lim: Limits) -&gt; Request?!</code></a></li>
 <li><a href="#read_response"><code>pub fn read_response[R: io.Reader](r: mut io.BufReader[R], head: bool) -&gt; Response!</code></a></li>
 <li><a href="#read_response_with"><code>pub fn read_response_with[R: io.Reader](r: mut io.BufReader[R], head: bool, lim: Limits) -&gt; Response!</code></a></li>
-<li><a href="#read_response_head"><code>pub fn read_response_head[R: io.Reader](r: own io.BufReader[R], head: bool, lim: Limits) -&gt; (Response, Body[R])!</code></a></li>
+<li><a href="#read_response_head"><code>pub fn read_response_head[R: io.Reader](r: io.BufReader[R], head: bool, lim: Limits) -&gt; (Response, Body[R])!</code></a></li>
 <li><a href="#format_request"><code>pub fn format_request(req: Request) -&gt; string</code></a></li>
 <li><a href="#check_request"><code>pub fn check_request(req: Request) -&gt; ()!</code></a></li>
 <li><a href="#write_request"><code>pub fn write_request[W: io.Writer](w: mut W, req: Request) -&gt; ()!</code></a></li>
@@ -113,14 +113,14 @@ the same of a connection a client dialed.</p>
 <li><a href="#post"><code>pub fn post(target: string, content_type: string, body: string) -&gt; Response!</code></a></li>
 <li><a href="#get_ctx"><code>pub fn get_ctx(ctx: context.Context, target: string) -&gt; Response!</code></a></li>
 <li><a href="#server"><code>pub fn server() -&gt; Server</code></a></li>
-<li><a href="#hang_up"><code>pub fn hang_up[S: Stream](stream: own S)</code></a></li>
-<li><a href="#take"><code>pub fn take[S: Stream + shareable](stream: own S, first: string) -&gt; Raw</code></a></li>
-<li><a href="#serve"><code>pub fn serve[H: Handler + shareable + copyable](l: own net.Listener, h: own H) -&gt; ()!</code></a></li>
-<li><a href="#listen_and_serve"><code>pub fn listen_and_serve[H: Handler + shareable + copyable](addr: string, h: own H) -&gt; ()!</code></a></li>
-<li><a href="#serve_ctx"><code>pub fn serve_ctx[H: Handler + shareable + copyable](l: own net.Listener, h: own H, ctx: own context.Context) -&gt; ()!</code></a></li>
-<li><a href="#fn_handler"><code>pub fn fn_handler[F: fn(Request) -&gt; Response + shareable + copyable](f: own F) -&gt; FnHandler[F]</code></a></li>
-<li><a href="#serve_fn"><code>pub fn serve_fn[F: fn(Request) -&gt; Response + shareable + copyable](l: own net.Listener, f: own F) -&gt; ()!</code></a></li>
-<li><a href="#listen_and_serve_fn"><code>pub fn listen_and_serve_fn[F: fn(Request) -&gt; Response + shareable + copyable](addr: string, f: own F) -&gt; ()!</code></a></li>
+<li><a href="#hang_up"><code>pub fn hang_up[S: Stream](stream: S)</code></a></li>
+<li><a href="#take"><code>pub fn take[S: Stream + shareable](stream: S, first: string) -&gt; Raw</code></a></li>
+<li><a href="#serve"><code>pub fn serve[H: Handler + shareable + copyable](l: net.Listener, h: H) -&gt; ()!</code></a></li>
+<li><a href="#listen_and_serve"><code>pub fn listen_and_serve[H: Handler + shareable + copyable](addr: string, h: H) -&gt; ()!</code></a></li>
+<li><a href="#serve_ctx"><code>pub fn serve_ctx[H: Handler + shareable + copyable](l: net.Listener, h: H, ctx: context.Context) -&gt; ()!</code></a></li>
+<li><a href="#fn_handler"><code>pub fn fn_handler[F: fn(Request) -&gt; Response + shareable + copyable](f: F) -&gt; FnHandler[F]</code></a></li>
+<li><a href="#serve_fn"><code>pub fn serve_fn[F: fn(Request) -&gt; Response + shareable + copyable](l: net.Listener, f: F) -&gt; ()!</code></a></li>
+<li><a href="#listen_and_serve_fn"><code>pub fn listen_and_serve_fn[F: fn(Request) -&gt; Response + shareable + copyable](addr: string, f: F) -&gt; ()!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -166,21 +166,21 @@ the same of a connection a client dialed.</p>
 <li><a href="#Body.read"><code>pub fn (b: mut Body[R]) read(max: int) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#Body.finished"><code>pub fn (b: Body[R]) finished() -&gt; bool</code></a></li>
 <li><a href="#Body.trailers"><code>pub fn (b: Body[R]) trailers() -&gt; Headers</code></a></li>
-<li><a href="#Body.into_source"><code>pub fn (b: own Body[R]) into_source() -&gt; io.BufReader[R]</code></a></li>
+<li><a href="#Body.into_source"><code>pub fn (b: Body[R]) into_source() -&gt; io.BufReader[R]</code></a></li>
 </ul>
 </li>
 <li><a href="#Client"><code>pub struct Client { ... }</code></a>
 <ul>
 <li><a href="#Client.outgoing"><code>pub fn (c: Client) outgoing(req: Request) -&gt; Request!</code></a></li>
-<li><a href="#Client.exchange_on"><code>pub fn (c: Client) exchange_on[S: io.Reader + io.Writer](stream: own S, out: Request) -&gt; (Response!, S)</code></a></li>
+<li><a href="#Client.exchange_on"><code>pub fn (c: Client) exchange_on[S: io.Reader + io.Writer](stream: S, out: Request) -&gt; (Response!, S)</code></a></li>
 <li><a href="#Client.exchange"><code>pub fn (c: Client) exchange(req: Request, stop: chan ()) -&gt; Response!</code></a></li>
-<li><a href="#Client.deadline"><code>pub fn (c: Client) deadline(stop: own chan ()) -&gt; Deadline</code></a></li>
-<li><a href="#Client.send"><code>pub fn (c: Client) send(req: own Request) -&gt; Response!</code></a></li>
-<li><a href="#Client.send_ctx"><code>pub fn (c: Client) send_ctx(ctx: context.Context, req: own Request) -&gt; Response!</code></a></li>
-<li><a href="#Client.send_until"><code>pub fn (c: Client) send_until(req: own Request, stop: own chan ()) -&gt; Response!</code></a></li>
-<li><a href="#Client.open"><code>pub fn (c: Client) open(req: own Request) -&gt; Incoming[net.Conn]!</code></a></li>
-<li><a href="#Client.open_ctx"><code>pub fn (c: Client) open_ctx(ctx: context.Context, req: own Request) -&gt; Incoming[net.Conn]!</code></a></li>
-<li><a href="#Client.open_until"><code>pub fn (c: Client) open_until(req: own Request, stop: own chan ()) -&gt; Incoming[net.Conn]!</code></a></li>
+<li><a href="#Client.deadline"><code>pub fn (c: Client) deadline(stop: chan ()) -&gt; Deadline</code></a></li>
+<li><a href="#Client.send"><code>pub fn (c: Client) send(req: Request) -&gt; Response!</code></a></li>
+<li><a href="#Client.send_ctx"><code>pub fn (c: Client) send_ctx(ctx: context.Context, req: Request) -&gt; Response!</code></a></li>
+<li><a href="#Client.send_until"><code>pub fn (c: Client) send_until(req: Request, stop: chan ()) -&gt; Response!</code></a></li>
+<li><a href="#Client.open"><code>pub fn (c: Client) open(req: Request) -&gt; Incoming[net.Conn]!</code></a></li>
+<li><a href="#Client.open_ctx"><code>pub fn (c: Client) open_ctx(ctx: context.Context, req: Request) -&gt; Incoming[net.Conn]!</code></a></li>
+<li><a href="#Client.open_until"><code>pub fn (c: Client) open_until(req: Request, stop: chan ()) -&gt; Incoming[net.Conn]!</code></a></li>
 <li><a href="#Client.get"><code>pub fn (c: Client) get(target: string) -&gt; Response!</code></a></li>
 <li><a href="#Client.get_ctx"><code>pub fn (c: Client) get_ctx(ctx: context.Context, target: string) -&gt; Response!</code></a></li>
 <li><a href="#Client.post_ctx"><code>pub fn (c: Client) post_ctx(ctx: context.Context, target: string, content_type: string, body: string) -&gt; Response!</code></a></li>
@@ -198,18 +198,18 @@ the same of a connection a client dialed.</p>
 <li><a href="#Incoming"><code>pub struct Incoming[S: io.Reader] { ... }</code></a>
 <ul>
 <li><a href="#Incoming.ok"><code>pub fn (r: Incoming[S]) ok() -&gt; bool</code></a></li>
-<li><a href="#Incoming.into_body"><code>pub fn (r: own Incoming[S]) into_body() -&gt; Body[S]</code></a></li>
-<li><a href="#Incoming.text"><code>pub fn (r: own Incoming[S]) text() -&gt; string!</code></a></li>
+<li><a href="#Incoming.into_body"><code>pub fn (r: Incoming[S]) into_body() -&gt; Body[S]</code></a></li>
+<li><a href="#Incoming.text"><code>pub fn (r: Incoming[S]) text() -&gt; string!</code></a></li>
 </ul>
 </li>
 <li><a href="#Handler"><code>pub interface Handler { ... }</code></a></li>
 <li><a href="#Server"><code>pub struct Server { ... }</code></a>
 <ul>
-<li><a href="#Server.serve_stream"><code>pub fn (s: Server) serve_stream[S: io.Reader + io.Writer, H: Handler](stream: own S, h: H, w: own Watch) -&gt; S</code></a></li>
-<li><a href="#Server.serve_conn"><code>pub fn (s: Server) serve_conn[S: Stream, H: Handler](stream: own S, h: H, w: own Watch)</code></a></li>
+<li><a href="#Server.serve_stream"><code>pub fn (s: Server) serve_stream[S: io.Reader + io.Writer, H: Handler](stream: S, h: H, w: Watch) -&gt; S</code></a></li>
+<li><a href="#Server.serve_conn"><code>pub fn (s: Server) serve_conn[S: Stream, H: Handler](stream: S, h: H, w: Watch)</code></a></li>
 <li><a href="#Server.keeper"><code>pub fn (s: Server) keeper() -&gt; Keeper</code></a></li>
-<li><a href="#Server.serve"><code>pub fn (s: Server) serve[H: Handler + shareable + copyable](l: own net.Listener, h: own H) -&gt; ()!</code></a></li>
-<li><a href="#Server.serve_ctx"><code>pub fn (s: Server) serve_ctx[H: Handler + shareable + copyable](l: own net.Listener, h: own H, ctx: own context.Context) -&gt; ()!</code></a></li>
+<li><a href="#Server.serve"><code>pub fn (s: Server) serve[H: Handler + shareable + copyable](l: net.Listener, h: H) -&gt; ()!</code></a></li>
+<li><a href="#Server.serve_ctx"><code>pub fn (s: Server) serve_ctx[H: Handler + shareable + copyable](l: net.Listener, h: H, ctx: context.Context) -&gt; ()!</code></a></li>
 </ul>
 </li>
 <li><a href="#Watch"><code>pub struct Watch { ... }</code></a>
@@ -268,7 +268,7 @@ a body of 1 MiB. A message at its limits is under 2 MiB held.</p>
 <p>A request of method to u, as a server reads one or a client builds
 it from a URL it has: proto &#34;HTTP/1.1&#34;, no headers.</p>
 <h3 id="streaming_request"><a href="#streaming_request">fn streaming_request</a></h3>
-<pre>pub fn streaming_request[P: <a href="#Producer">Producer</a> + shareable](method: string, target: string, content_type: string, p: own P) -&gt; <a href="#Request">Request</a>!</pre>
+<pre>pub fn streaming_request[P: <a href="#Producer">Producer</a> + shareable](method: string, target: string, content_type: string, p: P) -&gt; <a href="#Request">Request</a>!</pre>
 <p>A request whose body p makes as it is sent, for as long as it
 likes: the messages of a call that streams them. Over HTTP/2
 (http2.ClientConn) each piece goes out in DATA frames once the one
@@ -278,13 +278,13 @@ The response may come before the body has ended, and ClientConn&#39;s
 open returns its head as soon as it arrives. HTTP/1.1 does not send
 one: write_request refuses it.</p>
 <h3 id="streaming_trailed"><a href="#streaming_trailed">fn streaming_trailed</a></h3>
-<pre>pub fn streaming_trailed[P: <a href="#Trailing">Trailing</a> + shareable](status: int, content_type: string, p: own P) -&gt; <a href="#Response">Response</a></pre>
+<pre>pub fn streaming_trailed[P: <a href="#Trailing">Trailing</a> + shareable](status: int, content_type: string, p: P) -&gt; <a href="#Response">Response</a></pre>
 <p>streaming, with trailers that p gives once its body has ended,
 after the response&#39;s own. Over HTTP/1.1 they follow the last chunk,
 over HTTP/2 they are the last header block; an HTTP/1.0 client, a
 HEAD, a 204 and a 304 get none.</p>
 <h3 id="streaming"><a href="#streaming">fn streaming</a></h3>
-<pre>pub fn streaming[P: <a href="#Producer">Producer</a> + shareable](status: int, content_type: string, p: own P) -&gt; <a href="#Response">Response</a></pre>
+<pre>pub fn streaming[P: <a href="#Producer">Producer</a> + shareable](status: int, content_type: string, p: P) -&gt; <a href="#Response">Response</a></pre>
 <p>A response whose body p makes after the head is written, for as
 long as it likes: progress, a log&#39;s tail, server-sent events. Each
 piece goes out as one chunk, at once; an empty piece sends
@@ -324,7 +324,7 @@ headers say.</p>
 <pre>pub fn read_response_with[R: <a href="io.html#Reader">io.Reader</a>](r: mut <a href="io.html#BufReader">io.BufReader</a>[R], head: bool, lim: <a href="#Limits">Limits</a>) -&gt; <a href="#Response">Response</a>!</pre>
 <p>read_response under limits of the caller&#39;s.</p>
 <h3 id="read_response_head"><a href="#read_response_head">fn read_response_head</a></h3>
-<pre>pub fn read_response_head[R: <a href="io.html#Reader">io.Reader</a>](r: own <a href="io.html#BufReader">io.BufReader</a>[R], head: bool, lim: <a href="#Limits">Limits</a>) -&gt; (<a href="#Response">Response</a>, <a href="#Body">Body</a>[R])!</pre>
+<pre>pub fn read_response_head[R: <a href="io.html#Reader">io.Reader</a>](r: <a href="io.html#BufReader">io.BufReader</a>[R], head: bool, lim: <a href="#Limits">Limits</a>) -&gt; (<a href="#Response">Response</a>, <a href="#Body">Body</a>[R])!</pre>
 <p>Reads a response up to the end of its headers, under limits of the
 caller&#39;s but for max_body, and gives it with an empty body and the
 Body that follows it, to read as it arrives. For a HEAD request, or
@@ -410,7 +410,7 @@ server&#39;s say-so.</p>
 is noticed within an eighth of the shortest one, a quarter of a
 second at most.</p>
 <h3 id="hang_up"><a href="#hang_up">fn hang_up</a></h3>
-<pre>pub fn hang_up[S: <a href="#Stream">Stream</a>](stream: own S)</pre>
+<pre>pub fn hang_up[S: <a href="#Stream">Stream</a>](stream: S)</pre>
 <p>Closes a stream this side has said its last word on while the peer
 may still be talking: a request refused on its first line, with
 megabytes of it on their way. The sending half is closed first, so
@@ -421,32 +421,32 @@ plain close over unread bytes makes the system reset the
 connection, and a reset can destroy the answer before the peer has
 read it.</p>
 <h3 id="take"><a href="#take">fn take</a></h3>
-<pre>pub fn take[S: <a href="#Stream">Stream</a> + shareable](stream: own S, first: string) -&gt; <a href="#Raw">Raw</a></pre>
+<pre>pub fn take[S: <a href="#Stream">Stream</a> + shareable](stream: S, first: string) -&gt; <a href="#Raw">Raw</a></pre>
 <p>A Raw over a stream the caller connected, with a task of its own
 that owns the stream from now on and closes it when the Raw is
 closed or the peer is gone. first is what was already read from the
 stream and not used, the buffered() of an io.BufReader for one; it
 is what the first recv returns.</p>
 <h3 id="serve"><a href="#serve">fn serve</a></h3>
-<pre>pub fn serve[H: <a href="#Handler">Handler</a> + shareable + copyable](l: own <a href="net.html#Listener">net.Listener</a>, h: own H) -&gt; ()!</pre>
+<pre>pub fn serve[H: <a href="#Handler">Handler</a> + shareable + copyable](l: <a href="net.html#Listener">net.Listener</a>, h: H) -&gt; ()!</pre>
 <p>Accepts connections until accept fails; each one is a task that
 serves requests with a copy of the handler, with the limits and
 timeouts of server().</p>
 <h3 id="listen_and_serve"><a href="#listen_and_serve">fn listen_and_serve</a></h3>
-<pre>pub fn listen_and_serve[H: <a href="#Handler">Handler</a> + shareable + copyable](addr: string, h: own H) -&gt; ()!</pre>
+<pre>pub fn listen_and_serve[H: <a href="#Handler">Handler</a> + shareable + copyable](addr: string, h: H) -&gt; ()!</pre>
 <p>Listens on &#34;host:port&#34; and serves.</p>
 <h3 id="serve_ctx"><a href="#serve_ctx">fn serve_ctx</a></h3>
-<pre>pub fn serve_ctx[H: <a href="#Handler">Handler</a> + shareable + copyable](l: own <a href="net.html#Listener">net.Listener</a>, h: own H, ctx: own <a href="context.html#Context">context.Context</a>) -&gt; ()!</pre>
+<pre>pub fn serve_ctx[H: <a href="#Handler">Handler</a> + shareable + copyable](l: <a href="net.html#Listener">net.Listener</a>, h: H, ctx: <a href="context.html#Context">context.Context</a>) -&gt; ()!</pre>
 <p>serve until ctx is done: accept stops, the listener closes, and
 every connection&#39;s next wait ends. Returns Ok then.</p>
 <h3 id="fn_handler"><a href="#fn_handler">fn fn_handler</a></h3>
-<pre>pub fn fn_handler[F: fn(<a href="#Request">Request</a>) -&gt; <a href="#Response">Response</a> + shareable + copyable](f: own F) -&gt; <a href="#FnHandler">FnHandler</a>[F]</pre>
+<pre>pub fn fn_handler[F: fn(<a href="#Request">Request</a>) -&gt; <a href="#Response">Response</a> + shareable + copyable](f: F) -&gt; <a href="#FnHandler">FnHandler</a>[F]</pre>
 <p>A function as a Handler, for serve and serve_ctx.</p>
 <h3 id="serve_fn"><a href="#serve_fn">fn serve_fn</a></h3>
-<pre>pub fn serve_fn[F: fn(<a href="#Request">Request</a>) -&gt; <a href="#Response">Response</a> + shareable + copyable](l: own <a href="net.html#Listener">net.Listener</a>, f: own F) -&gt; ()!</pre>
+<pre>pub fn serve_fn[F: fn(<a href="#Request">Request</a>) -&gt; <a href="#Response">Response</a> + shareable + copyable](l: <a href="net.html#Listener">net.Listener</a>, f: F) -&gt; ()!</pre>
 <p>serve with a function as the handler.</p>
 <h3 id="listen_and_serve_fn"><a href="#listen_and_serve_fn">fn listen_and_serve_fn</a></h3>
-<pre>pub fn listen_and_serve_fn[F: fn(<a href="#Request">Request</a>) -&gt; <a href="#Response">Response</a> + shareable + copyable](addr: string, f: own F) -&gt; ()!</pre>
+<pre>pub fn listen_and_serve_fn[F: fn(<a href="#Request">Request</a>) -&gt; <a href="#Response">Response</a> + shareable + copyable](addr: string, f: F) -&gt; ()!</pre>
 <p>listen_and_serve with a function as the handler.</p>
 <h2>Types</h2>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
@@ -721,7 +721,7 @@ empty before then and for a body of any other framing.</p>
 </div>
 <h4 id="Body.into_source"><a href="#Body.into_source">fn (Body) into_source</a></h4>
 <div class="method">
-<pre>pub fn (b: own <a href="#Body">Body</a>[R]) into_source() -&gt; <a href="io.html#BufReader">io.BufReader</a>[R]</pre>
+<pre>pub fn (b: <a href="#Body">Body</a>[R]) into_source() -&gt; <a href="io.html#BufReader">io.BufReader</a>[R]</pre>
 <p>The buffered stream the body came on. Once the body is finished,
 what the buffer holds is what follows it on the stream.</p>
 </div>
@@ -753,7 +753,7 @@ before anybody is connected to.</p>
 </div>
 <h4 id="Client.exchange_on"><a href="#Client.exchange_on">fn (Client) exchange_on</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Client">Client</a>) exchange_on[S: <a href="io.html#Reader">io.Reader</a> + <a href="io.html#Writer">io.Writer</a>](stream: own S, out: <a href="#Request">Request</a>) -&gt; (<a href="#Response">Response</a>!, S)</pre>
+<pre>pub fn (c: <a href="#Client">Client</a>) exchange_on[S: <a href="io.html#Reader">io.Reader</a> + <a href="io.html#Writer">io.Writer</a>](stream: S, out: <a href="#Request">Request</a>) -&gt; (<a href="#Response">Response</a>!, S)</pre>
 <p>One exchange over a stream that is already connected to the
 request&#39;s host, with no redirect followed: out, which outgoing made,
 is written, and the response is read within the client&#39;s limits.
@@ -769,14 +769,14 @@ with Cancelled.</p>
 </div>
 <h4 id="Client.deadline"><a href="#Client.deadline">fn (Client) deadline</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Client">Client</a>) deadline(stop: own chan ()) -&gt; <a href="#Deadline">Deadline</a></pre>
+<pre>pub fn (c: <a href="#Client">Client</a>) deadline(stop: chan ()) -&gt; <a href="#Deadline">Deadline</a></pre>
 <p>Starts the client&#39;s timeout: the result&#39;s stop() is done when stop
 receives or closes, or when the timeout passes. Without a timeout
 it is stop itself.</p>
 </div>
 <h4 id="Client.send"><a href="#Client.send">fn (Client) send</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Client">Client</a>) send(req: own <a href="#Request">Request</a>) -&gt; <a href="#Response">Response</a>!</pre>
+<pre>pub fn (c: <a href="#Client">Client</a>) send(req: <a href="#Request">Request</a>) -&gt; <a href="#Response">Response</a>!</pre>
 <p>Sends the request and follows redirects: 301, 302 and 303 turn a
 POST into a GET without its body; 307 and 308 repeat it as it was.
 A redirect to another scheme, host or port goes without the
@@ -787,17 +787,17 @@ cancelled, by its deadline or a sibling&#39;s error (task.done()).</p>
 </div>
 <h4 id="Client.send_ctx"><a href="#Client.send_ctx">fn (Client) send_ctx</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Client">Client</a>) send_ctx(ctx: <a href="context.html#Context">context.Context</a>, req: own <a href="#Request">Request</a>) -&gt; <a href="#Response">Response</a>!</pre>
+<pre>pub fn (c: <a href="#Client">Client</a>) send_ctx(ctx: <a href="context.html#Context">context.Context</a>, req: <a href="#Request">Request</a>) -&gt; <a href="#Response">Response</a>!</pre>
 <p>send, given up with Cancelled once ctx is done.</p>
 </div>
 <h4 id="Client.send_until"><a href="#Client.send_until">fn (Client) send_until</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Client">Client</a>) send_until(req: own <a href="#Request">Request</a>, stop: own chan ()) -&gt; <a href="#Response">Response</a>!</pre>
+<pre>pub fn (c: <a href="#Client">Client</a>) send_until(req: <a href="#Request">Request</a>, stop: chan ()) -&gt; <a href="#Response">Response</a>!</pre>
 <p>send, given up with Cancelled once stop receives or closes.</p>
 </div>
 <h4 id="Client.open"><a href="#Client.open">fn (Client) open</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Client">Client</a>) open(req: own <a href="#Request">Request</a>) -&gt; <a href="#Incoming">Incoming</a>[<a href="net.html#Conn">net.Conn</a>]!</pre>
+<pre>pub fn (c: <a href="#Client">Client</a>) open(req: <a href="#Request">Request</a>) -&gt; <a href="#Incoming">Incoming</a>[<a href="net.html#Conn">net.Conn</a>]!</pre>
 <p>send that returns once the head of the last response is in, with
 the body to read as it arrives (Body). Redirects are followed as
 send follows them. The client&#39;s timeout covers the connections, the
@@ -809,13 +809,13 @@ deadline or a sibling&#39;s error (task.done()).</p>
 </div>
 <h4 id="Client.open_ctx"><a href="#Client.open_ctx">fn (Client) open_ctx</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Client">Client</a>) open_ctx(ctx: <a href="context.html#Context">context.Context</a>, req: own <a href="#Request">Request</a>) -&gt; <a href="#Incoming">Incoming</a>[<a href="net.html#Conn">net.Conn</a>]!</pre>
+<pre>pub fn (c: <a href="#Client">Client</a>) open_ctx(ctx: <a href="context.html#Context">context.Context</a>, req: <a href="#Request">Request</a>) -&gt; <a href="#Incoming">Incoming</a>[<a href="net.html#Conn">net.Conn</a>]!</pre>
 <p>open, given up with Cancelled once ctx is done: a read of the body
 that waits then ends with io.Error.Cancelled.</p>
 </div>
 <h4 id="Client.open_until"><a href="#Client.open_until">fn (Client) open_until</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Client">Client</a>) open_until(req: own <a href="#Request">Request</a>, stop: own chan ()) -&gt; <a href="#Incoming">Incoming</a>[<a href="net.html#Conn">net.Conn</a>]!</pre>
+<pre>pub fn (c: <a href="#Client">Client</a>) open_until(req: <a href="#Request">Request</a>, stop: chan ()) -&gt; <a href="#Incoming">Incoming</a>[<a href="net.html#Conn">net.Conn</a>]!</pre>
 <p>open, given up with Cancelled once stop receives or closes, during
 the head or the body.</p>
 </div>
@@ -898,12 +898,12 @@ taken out with into_body, closes the connection.</p>
 </div>
 <h4 id="Incoming.into_body"><a href="#Incoming.into_body">fn (Incoming) into_body</a></h4>
 <div class="method">
-<pre>pub fn (r: own <a href="#Incoming">Incoming</a>[S]) into_body() -&gt; <a href="#Body">Body</a>[S]</pre>
+<pre>pub fn (r: <a href="#Incoming">Incoming</a>[S]) into_body() -&gt; <a href="#Body">Body</a>[S]</pre>
 <p>The body, to read on its own: <code>io.buffered(resp.into_body())</code>.</p>
 </div>
 <h4 id="Incoming.text"><a href="#Incoming.text">fn (Incoming) text</a></h4>
 <div class="method">
-<pre>pub fn (r: own <a href="#Incoming">Incoming</a>[S]) text() -&gt; string!</pre>
+<pre>pub fn (r: <a href="#Incoming">Incoming</a>[S]) text() -&gt; string!</pre>
 <p>What is left of the body, read whole under the client&#39;s
 Limits.max_body as send reads it; BodyTooLarge past it.</p>
 </div>
@@ -933,7 +933,7 @@ Limits.max_body as send reads it; BodyTooLarge past it.</p>
 <p>How a server reads and how long it waits: the settings of serve.</p>
 <h4 id="Server.serve_stream"><a href="#Server.serve_stream">fn (Server) serve_stream</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Server">Server</a>) serve_stream[S: <a href="io.html#Reader">io.Reader</a> + <a href="io.html#Writer">io.Writer</a>, H: <a href="#Handler">Handler</a>](stream: own S, h: H, w: own <a href="#Watch">Watch</a>) -&gt; S</pre>
+<pre>pub fn (s: <a href="#Server">Server</a>) serve_stream[S: <a href="io.html#Reader">io.Reader</a> + <a href="io.html#Writer">io.Writer</a>, H: <a href="#Handler">Handler</a>](stream: S, h: H, w: <a href="#Watch">Watch</a>) -&gt; S</pre>
 <p>Serves the requests of one connection with h, under the server&#39;s
 limits and timeouts, until the peer is done, asks for the connection
 to be closed, sends what cannot be served, or runs out of time. The
@@ -945,7 +945,7 @@ answered with 500. serve_conn is the one that can.</p>
 </div>
 <h4 id="Server.serve_conn"><a href="#Server.serve_conn">fn (Server) serve_conn</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Server">Server</a>) serve_conn[S: <a href="#Stream">Stream</a>, H: <a href="#Handler">Handler</a>](stream: own S, h: H, w: own <a href="#Watch">Watch</a>)</pre>
+<pre>pub fn (s: <a href="#Server">Server</a>) serve_conn[S: <a href="#Stream">Stream</a>, H: <a href="#Handler">Handler</a>](stream: S, h: H, w: <a href="#Watch">Watch</a>)</pre>
 <p>serve_stream for a connection that a handler may take over, which
 is what serve does with every connection it accepts: the requests
 are served as serve_stream serves them, and the stream is closed
@@ -965,7 +965,7 @@ and calls its stop() when accepting ends.</p>
 </div>
 <h4 id="Server.serve"><a href="#Server.serve">fn (Server) serve</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Server">Server</a>) serve[H: <a href="#Handler">Handler</a> + shareable + copyable](l: own <a href="net.html#Listener">net.Listener</a>, h: own H) -&gt; ()!</pre>
+<pre>pub fn (s: <a href="#Server">Server</a>) serve[H: <a href="#Handler">Handler</a> + shareable + copyable](l: <a href="net.html#Listener">net.Listener</a>, h: H) -&gt; ()!</pre>
 <p>Accepts connections until accept fails for good; each one is a task
 that serves requests with a copy of the handler, under these limits
 and timeouts. A temporary failure (io.Error.is_temporary: no file
@@ -980,7 +980,7 @@ a scope of its own, accept fails and the connections are cancelled.</p>
 </div>
 <h4 id="Server.serve_ctx"><a href="#Server.serve_ctx">fn (Server) serve_ctx</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Server">Server</a>) serve_ctx[H: <a href="#Handler">Handler</a> + shareable + copyable](l: own <a href="net.html#Listener">net.Listener</a>, h: own H, ctx: own <a href="context.html#Context">context.Context</a>) -&gt; ()!</pre>
+<pre>pub fn (s: <a href="#Server">Server</a>) serve_ctx[H: <a href="#Handler">Handler</a> + shareable + copyable](l: <a href="net.html#Listener">net.Listener</a>, h: H, ctx: <a href="context.html#Context">context.Context</a>) -&gt; ()!</pre>
 <p>serve until ctx is done: accept stops, the listener closes, and
 every connection&#39;s next wait ends. Returns Ok then.</p>
 </div>

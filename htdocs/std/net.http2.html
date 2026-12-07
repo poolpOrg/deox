@@ -134,19 +134,19 @@ symbol.</p>
 <li><a href="#limits"><code>pub fn limits() -&gt; Limits</code></a></li>
 <li><a href="#server"><code>pub fn server() -&gt; Server</code></a></li>
 <li><a href="#client"><code>pub fn client() -&gt; Client</code></a></li>
-<li><a href="#connect"><code>pub fn connect[S: http.Stream + shareable](stream: own S, cfg: Client) -&gt; ClientConn</code></a></li>
+<li><a href="#connect"><code>pub fn connect[S: http.Stream + shareable](stream: S, cfg: Client) -&gt; ClientConn</code></a></li>
 <li><a href="#code_name"><code>pub fn code_name(code: int) -&gt; string</code></a></li>
-<li><a href="#serve_streams"><code>pub fn serve_streams[H: StreamHandler + shareable + copyable](l: own net.Listener, h: own H) -&gt; Result[(), http.Error]</code></a></li>
-<li><a href="#serve"><code>pub fn serve[H: http.Handler + shareable + copyable](l: own net.Listener, h: own H) -&gt; Result[(), http.Error]</code></a></li>
+<li><a href="#serve_streams"><code>pub fn serve_streams[H: StreamHandler + shareable + copyable](l: net.Listener, h: H) -&gt; Result[(), http.Error]</code></a></li>
+<li><a href="#serve"><code>pub fn serve[H: http.Handler + shareable + copyable](l: net.Listener, h: H) -&gt; Result[(), http.Error]</code></a></li>
 <li><a href="#Limits"><code>pub struct Limits { ... }</code></a></li>
 <li><a href="#Server"><code>pub struct Server { ... }</code></a>
 <ul>
-<li><a href="#Server.serve_conn"><code>pub fn (cfg: Server) serve_conn[S: http.Stream, H: http.Handler + shareable + copyable](stream: own S, h: H, w: own http.Watch, first: string)</code></a></li>
-<li><a href="#Server.serve_stream_conn"><code>pub fn (cfg: Server) serve_stream_conn[S: http.Stream, H: StreamHandler + shareable + copyable](stream: own S, h: H, w: own http.Watch, first: string)</code></a></li>
-<li><a href="#Server.serve"><code>pub fn (cfg: Server) serve[H: http.Handler + shareable + copyable](l: own net.Listener, h: own H) -&gt; Result[(), http.Error]</code></a></li>
-<li><a href="#Server.serve_streams"><code>pub fn (cfg: Server) serve_streams[H: StreamHandler + shareable + copyable](l: own net.Listener, h: own H) -&gt; Result[(), http.Error]</code></a></li>
-<li><a href="#Server.serve_streams_ctx"><code>pub fn (cfg: Server) serve_streams_ctx[H: StreamHandler + shareable + copyable](l: own net.Listener, h: own H, ctx: own context.Context) -&gt; Result[(), http.Error]</code></a></li>
-<li><a href="#Server.serve_ctx"><code>pub fn (cfg: Server) serve_ctx[H: http.Handler + shareable + copyable](l: own net.Listener, h: own H, ctx: own context.Context) -&gt; Result[(), http.Error]</code></a></li>
+<li><a href="#Server.serve_conn"><code>pub fn (cfg: Server) serve_conn[S: http.Stream, H: http.Handler + shareable + copyable](stream: S, h: H, w: http.Watch, first: string)</code></a></li>
+<li><a href="#Server.serve_stream_conn"><code>pub fn (cfg: Server) serve_stream_conn[S: http.Stream, H: StreamHandler + shareable + copyable](stream: S, h: H, w: http.Watch, first: string)</code></a></li>
+<li><a href="#Server.serve"><code>pub fn (cfg: Server) serve[H: http.Handler + shareable + copyable](l: net.Listener, h: H) -&gt; Result[(), http.Error]</code></a></li>
+<li><a href="#Server.serve_streams"><code>pub fn (cfg: Server) serve_streams[H: StreamHandler + shareable + copyable](l: net.Listener, h: H) -&gt; Result[(), http.Error]</code></a></li>
+<li><a href="#Server.serve_streams_ctx"><code>pub fn (cfg: Server) serve_streams_ctx[H: StreamHandler + shareable + copyable](l: net.Listener, h: H, ctx: context.Context) -&gt; Result[(), http.Error]</code></a></li>
+<li><a href="#Server.serve_ctx"><code>pub fn (cfg: Server) serve_ctx[H: http.Handler + shareable + copyable](l: net.Listener, h: H, ctx: context.Context) -&gt; Result[(), http.Error]</code></a></li>
 </ul>
 </li>
 <li><a href="#Client"><code>pub struct Client { ... }</code></a></li>
@@ -226,7 +226,7 @@ control frames and 100 empty frames; no least time between PINGs.</p>
 <p>A client&#39;s defaults: the limits of http.client(), limits(), 60
 seconds for a write and 90 for an idle connection.</p>
 <h3 id="connect"><a href="#connect">fn connect</a></h3>
-<pre>pub fn connect[S: <a href="net.http.html#Stream">http.Stream</a> + shareable](stream: own S, cfg: <a href="#Client">Client</a>) -&gt; <a href="#ClientConn">ClientConn</a></pre>
+<pre>pub fn connect[S: <a href="net.http.html#Stream">http.Stream</a> + shareable](stream: S, cfg: <a href="#Client">Client</a>) -&gt; <a href="#ClientConn">ClientConn</a></pre>
 <p>Starts HTTP/2 on a stream that is connected to a server which
 speaks it: one that agreed on &#34;h2&#34; by ALPN, or a cleartext server
 known to take the preface. The task behind the connection owns the
@@ -237,10 +237,10 @@ the server goes away, or after cfg.idle_timeout without a request.</p>
 <p>The name of an error code as RFC 9113 §7 spells it, or the number
 for one it does not define.</p>
 <h3 id="serve_streams"><a href="#serve_streams">fn serve_streams</a></h3>
-<pre>pub fn serve_streams[H: <a href="#StreamHandler">StreamHandler</a> + shareable + copyable](l: own <a href="net.html#Listener">net.Listener</a>, h: own H) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="net.http.html#Error">http.Error</a>]</pre>
+<pre>pub fn serve_streams[H: <a href="#StreamHandler">StreamHandler</a> + shareable + copyable](l: <a href="net.html#Listener">net.Listener</a>, h: H) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="net.http.html#Error">http.Error</a>]</pre>
 <p>serve_streams with the settings of server().</p>
 <h3 id="serve"><a href="#serve">fn serve</a></h3>
-<pre>pub fn serve[H: <a href="net.http.html#Handler">http.Handler</a> + shareable + copyable](l: own <a href="net.html#Listener">net.Listener</a>, h: own H) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="net.http.html#Error">http.Error</a>]</pre>
+<pre>pub fn serve[H: <a href="net.http.html#Handler">http.Handler</a> + shareable + copyable](l: <a href="net.html#Listener">net.Listener</a>, h: H) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="net.http.html#Error">http.Error</a>]</pre>
 <p>serve with the settings of server().</p>
 <h2>Types</h2>
 <h3 id="Limits"><a href="#Limits">struct Limits</a></h3>
@@ -286,7 +286,7 @@ say of one message.</p>
 <p>How a server reads and how long it waits.</p>
 <h4 id="Server.serve_conn"><a href="#Server.serve_conn">fn (Server) serve_conn</a></h4>
 <div class="method">
-<pre>pub fn (cfg: <a href="#Server">Server</a>) serve_conn[S: <a href="net.http.html#Stream">http.Stream</a>, H: <a href="net.http.html#Handler">http.Handler</a> + shareable + copyable](stream: own S, h: H, w: own <a href="net.http.html#Watch">http.Watch</a>, first: string)</pre>
+<pre>pub fn (cfg: <a href="#Server">Server</a>) serve_conn[S: <a href="net.http.html#Stream">http.Stream</a>, H: <a href="net.http.html#Handler">http.Handler</a> + shareable + copyable](stream: S, h: H, w: <a href="net.http.html#Watch">http.Watch</a>, first: string)</pre>
 <p>Serves one connection that speaks HTTP/2 with h, each request in
 a task of its own on a copy of the handler, until the peer is done
 or goes wrong, the connection has been without a request for the
@@ -302,13 +302,13 @@ the preface.</p>
 </div>
 <h4 id="Server.serve_stream_conn"><a href="#Server.serve_stream_conn">fn (Server) serve_stream_conn</a></h4>
 <div class="method">
-<pre>pub fn (cfg: <a href="#Server">Server</a>) serve_stream_conn[S: <a href="net.http.html#Stream">http.Stream</a>, H: <a href="#StreamHandler">StreamHandler</a> + shareable + copyable](stream: own S, h: H, w: own <a href="net.http.html#Watch">http.Watch</a>, first: string)</pre>
+<pre>pub fn (cfg: <a href="#Server">Server</a>) serve_stream_conn[S: <a href="net.http.html#Stream">http.Stream</a>, H: <a href="#StreamHandler">StreamHandler</a> + shareable + copyable](stream: S, h: H, w: <a href="net.http.html#Watch">http.Watch</a>, first: string)</pre>
 <p>serve_conn for a StreamHandler: each request goes to a copy of h
 at its head, with its body to read as it arrives.</p>
 </div>
 <h4 id="Server.serve"><a href="#Server.serve">fn (Server) serve</a></h4>
 <div class="method">
-<pre>pub fn (cfg: <a href="#Server">Server</a>) serve[H: <a href="net.http.html#Handler">http.Handler</a> + shareable + copyable](l: own <a href="net.html#Listener">net.Listener</a>, h: own H) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="net.http.html#Error">http.Error</a>]</pre>
+<pre>pub fn (cfg: <a href="#Server">Server</a>) serve[H: <a href="net.http.html#Handler">http.Handler</a> + shareable + copyable](l: <a href="net.html#Listener">net.Listener</a>, h: H) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="net.http.html#Error">http.Error</a>]</pre>
 <p>Accepts cleartext connections until accept fails for good, and
 serves each with a copy of the handler: as HTTP/2 when the client
 starts with the HTTP/2 preface (&#34;prior knowledge&#34;: there is no
@@ -321,7 +321,7 @@ serve is called in cancels them.</p>
 </div>
 <h4 id="Server.serve_streams"><a href="#Server.serve_streams">fn (Server) serve_streams</a></h4>
 <div class="method">
-<pre>pub fn (cfg: <a href="#Server">Server</a>) serve_streams[H: <a href="#StreamHandler">StreamHandler</a> + shareable + copyable](l: own <a href="net.html#Listener">net.Listener</a>, h: own H) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="net.http.html#Error">http.Error</a>]</pre>
+<pre>pub fn (cfg: <a href="#Server">Server</a>) serve_streams[H: <a href="#StreamHandler">StreamHandler</a> + shareable + copyable](l: <a href="net.html#Listener">net.Listener</a>, h: H) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="net.http.html#Error">http.Error</a>]</pre>
 <p>serve for a StreamHandler: cleartext HTTP/2 only, each request
 handed to a copy of h at its head with its body to read as it
 arrives. A connection that does not open with the preface is
@@ -329,12 +329,12 @@ closed.</p>
 </div>
 <h4 id="Server.serve_streams_ctx"><a href="#Server.serve_streams_ctx">fn (Server) serve_streams_ctx</a></h4>
 <div class="method">
-<pre>pub fn (cfg: <a href="#Server">Server</a>) serve_streams_ctx[H: <a href="#StreamHandler">StreamHandler</a> + shareable + copyable](l: own <a href="net.html#Listener">net.Listener</a>, h: own H, ctx: own <a href="context.html#Context">context.Context</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="net.http.html#Error">http.Error</a>]</pre>
+<pre>pub fn (cfg: <a href="#Server">Server</a>) serve_streams_ctx[H: <a href="#StreamHandler">StreamHandler</a> + shareable + copyable](l: <a href="net.html#Listener">net.Listener</a>, h: H, ctx: <a href="context.html#Context">context.Context</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="net.http.html#Error">http.Error</a>]</pre>
 <p>serve_streams until ctx is done, as serve_ctx.</p>
 </div>
 <h4 id="Server.serve_ctx"><a href="#Server.serve_ctx">fn (Server) serve_ctx</a></h4>
 <div class="method">
-<pre>pub fn (cfg: <a href="#Server">Server</a>) serve_ctx[H: <a href="net.http.html#Handler">http.Handler</a> + shareable + copyable](l: own <a href="net.html#Listener">net.Listener</a>, h: own H, ctx: own <a href="context.html#Context">context.Context</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="net.http.html#Error">http.Error</a>]</pre>
+<pre>pub fn (cfg: <a href="#Server">Server</a>) serve_ctx[H: <a href="net.http.html#Handler">http.Handler</a> + shareable + copyable](l: <a href="net.html#Listener">net.Listener</a>, h: H, ctx: <a href="context.html#Context">context.Context</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="net.http.html#Error">http.Error</a>]</pre>
 <p>serve until ctx is done: accept stops, every connection is told
 that the server is going away, and its requests in progress have
 the time of a write to end. Returns Ok then.</p>

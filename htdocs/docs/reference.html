@@ -720,7 +720,7 @@ Response.ok --&gt;</p>
 fn get(target: string) -&gt; Response!  // GET with the default client. Uses net.
 fn post(target: string, content_type: string, body: string) -&gt; Response!  // POST with the default client. Uses net.
 fn response(status: int, body: string) -&gt; Response  // A response with the standard reason phrase for the status.
-fn listen_and_serve_fn[F: fn(Request) -&gt; Response + shareable + copyable](addr: string, f: own F) -&gt; ()!  // listen_and_serve with a function as the handler. Uses net clock.
+fn listen_and_serve_fn[F: fn(Request) -&gt; Response + shareable + copyable](addr: string, f: F) -&gt; ()!  // listen_and_serve with a function as the handler. Uses net clock.
 fn (r: Request) path() -&gt; string  // The decoded path of the target.
 fn (r: Request) query(key: string) -&gt; string?  // The first value of a query key.
 fn (r: Response) ok() -&gt; bool  // Whether the status is 2xx.</pre>
