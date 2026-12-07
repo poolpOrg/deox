@@ -3,7 +3,8 @@
 A chapter of the reference (docs/reference.md): a program built for a
 browser, the document it changes, the JavaScript it calls, and a
 component. Why these are built this way is in their design sketches:
-docs/js.md, docs/components.md and docs/web-event-loop.md.
+docs/js.md, docs/components.md, docs/web-client.md and
+docs/web-event-loop.md.
 
 ## What `deox web` builds
 
@@ -213,6 +214,56 @@ fn main() {
 <div id="counter"><p>clicks: 2</p><svg viewBox="0 0 100 4"><rect width="2" height="4"></rect></svg><button>more</button><button>more, in a second</button><button>about</button></div>
 ```
 
+## Fetching with `std/web`
+
+`std/web` is the page's `fetch`, shaped as std/net/http's client:
+
+```dx file=code/web_fetch_wasi.dx
+import "dom"
+import "time"
+import "web"
+
+// Sends a note, and says what the server answered.
+fn send(note: string) -> string {
+    let mut req = web.request("PUT", "/notes/today", note)
+    req.headers.set("Content-Type", "text/plain")
+    let mut c = web.client()
+    c.timeout = 5 * time.second
+    return match c.send(req) {
+        Ok(r) if r.ok() => f"kept: {r.status} {r.reason}"
+        Ok(r)           => f"refused: {r.status} {r.reason}"
+        Err(e)          => e.message()
+    }
+}
+
+fn main() {
+    let p = dom.create("p")
+    dom.body().append(p)
+    match web.get("greeting.txt") {
+        Ok(r)  => p.set_text(r.body)
+        Err(e) => p.set_text(e.message())
+    }
+    let out = dom.create("p")
+    dom.body().append(out)
+    out.set_text(send("milk"))
+}
+```
+
+- `web.get(url)` and `web.post(url, type, body)` send with the default
+  client; `web.request(method, url, body)` makes any request, whose
+  `headers` are set before `client.send(req)`.
+- A response is read whole: `status`, `reason`, `headers` and `body`.
+  A 404 is an `Ok` response whose `ok()` is false; an error is the
+  request that did not get an answer, `Io`, `Malformed` or `Timeout`.
+- `web.client()` waits 30 seconds; its `timeout` and
+  `follow_redirects` are fields. `get_ctx` and `send_ctx` give up
+  when a context is done, and `web.is_cancelled(e)` tells that apart.
+- The request parks its task and the page goes on. The page's rules
+  apply: another origin answers only as its CORS allows, and only the
+  headers it exposes are seen.
+- Built for anything but `wasi`, a request is an error that says there
+  is no page; `std/net/http` is the client there.
+
 ## Not there yet
 
 - A handler gets a field's text or a key, not the event: no
@@ -221,6 +272,8 @@ fn main() {
   messages wrapped by `ui.map`: it has no state of its own.
 - A page cannot take over the HTML a server rendered (hydration): it
   renders again.
+- No WebSocket in a page, and a response's body is read whole, not
+  streamed.
 - `std/ui` makes rows slower than a JavaScript framework, and the
   module is larger than one.
 
