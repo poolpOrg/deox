@@ -129,11 +129,33 @@ Rust program pushes them as deox's does, and on the quiet machine of
 this date's rerun Rust's time is within 4% of deox's. The benchmark is "a large growable array
 with checked indexing", and the push loop is that; a deox program that
 wants a list of n equal values writes `List[T].filled(n, v)` and pays
-what C pays. Two things could still be done, neither measured as a
-change: a `push` whose slow path does not take the list's address, so
-that a loop of pushes keeps the length in a register; and the overflow
-test on an induction variable bounded by the loop's own condition,
-which the C backend's compiler removes and the LLVM backend's does not.
+what C pays. One thing could still be done and is not measured as a
+change: the overflow test on an induction variable bounded by the
+loop's own condition, which the C backend's compiler removes and the
+LLVM backend's does not.
+
+A `push` whose slow path does not take the list's address was tried,
+in plain C that has the shape of the generated code (a local list, 50
+million pushes through an inlined helper, gcc 16 and clang at `-O2`),
+and it is not what keeps the length in memory. Instructions a push:
+
+| the slow path | the list later passed by address | gcc | clang |
+|---|---|---:|---:|
+| `grow(&list)`, as today | yes | 11 | 9 |
+| the list copied in, grown by value, stored back | yes | 11 | 8 |
+| the same | no, nowhere in the function | 7 | 8 |
+
+Under gcc any later `&list` in the function does it: the variable is
+addressable for the whole function, so the call in the loop may change
+it, and the length is stored and the capacity read again on each push.
+The generated code passes a list's address to its drop, to the copy
+before a write to a shared list, and to other helpers, so changing
+`push` alone gains nothing; the seven instructions need every such
+helper to take the list by value or be inlined, which is how the C
+backend holds a list and not a detail of `push`. What it would be
+worth in time is not known: a push took 2.7 cycles as today, and the
+two builds of the seven-instruction shape took 1.5 and 2.6 on the
+loaded machine.
 
 ### hashmap: integer keys are level with C; string keys are not
 
