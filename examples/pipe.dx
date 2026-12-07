@@ -87,7 +87,7 @@ fn is_prime(n: int) -> bool {
 }
 
 // emit sends v unless the context is done first.
-fn emit[T: shareable](out: chan T, v: own T, ctx: context.Context) -> bool {
+fn emit[T: shareable](out: chan T, v: T, ctx: context.Context) -> bool {
     let mut sent = false
     select {
         out <- v => {

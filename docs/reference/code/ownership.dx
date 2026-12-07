@@ -11,7 +11,7 @@ fn (f: own File) drop() => println(f"closed {f.name}")
 
 fn length(s: string) -> int => s.len()                // borrows s
 fn append(buf: mut string, s: string) => buf.push(s)  // lent to change it
-fn close(f: own File) -> int => f.name.len()          // moved in
+fn close(f: File) => drop(f)                          // kept: moved in
 fn first(xs: []string) -> borrow string => xs[0]      // a borrow out of xs
 
 fn main() {
@@ -22,8 +22,8 @@ fn main() {
 
     let kept = s  // a value: kept is a copy, and s stays
     let f = File{ name: s }
-    let n = close(f)  // f is moved: using it now is an error
-    println(f"{n} {kept} {s}")
+    close(f)  // f is moved: using it now is an error
+    println(f"{kept} {s}")
 
     let names = ["ada", "grace"]
     println(first(names[..]))

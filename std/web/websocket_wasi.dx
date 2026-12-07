@@ -159,7 +159,7 @@ pub fn (s: Sender) close(code: int, reason: string) -> ()! {
 /// message that arrives before it, and closes the connection. Ok when
 /// the peer answered, Timeout when it did not in time. On a connection
 /// that is over already it does nothing.
-pub fn (c: own Conn) close(code: int, reason: string) -> ()! {
+pub fn (c: Conn) close(code: int, reason: string) -> ()! {
     check_close(code, reason)?
     let mut said = ""
     unsafe { said = ws_close(c.id, code as f64, reason) }

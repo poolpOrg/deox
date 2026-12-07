@@ -56,7 +56,7 @@ pub struct Body[R: io.Reader] {
 pub fn (b: mut Body[R]) read(max: int) -> Result[string, io.Error]
 pub fn (b: mut Body[R]) next(max: int) -> Result[string, Error]
 pub fn (b: Body[R]) finished() -> bool
-pub fn (b: own Body[R]) into_source() -> io.BufReader[R]
+pub fn (b: Body[R]) into_source() -> io.BufReader[R]
 ```
 
 - **Framing.** A Length body ends after its `n` bytes, with
@@ -102,12 +102,12 @@ pub struct Incoming[S: io.Reader] {
     max_body: int         // for text
 }
 
-pub fn (c: Client) open(req: own Request) -> Result[Incoming[net.Conn], Error]
-pub fn (c: Client) open_ctx(ctx: context.Context, req: own Request) -> Result[Incoming[net.Conn], Error]
-pub fn (c: Client) open_until(req: own Request, stop: own chan ()) -> Result[Incoming[net.Conn], Error]
+pub fn (c: Client) open(req: Request) -> Result[Incoming[net.Conn], Error]
+pub fn (c: Client) open_ctx(ctx: context.Context, req: Request) -> Result[Incoming[net.Conn], Error]
+pub fn (c: Client) open_until(req: Request, stop: chan ()) -> Result[Incoming[net.Conn], Error]
 pub fn (r: Incoming[S]) ok() -> bool
-pub fn (r: own Incoming[S]) into_body() -> Body[S]
-pub fn (r: own Incoming[S]) text() -> Result[string, Error]   // the body whole, under max_body
+pub fn (r: Incoming[S]) into_body() -> Body[S]
+pub fn (r: Incoming[S]) text() -> Result[string, Error]   // the body whole, under max_body
 ```
 
 ```
@@ -151,7 +151,7 @@ pub interface Producer {
     fn next(mut, stop: chan ()) -> Result[Option[string], Error]
 }
 
-pub fn streaming[P: Producer + shareable](status: int, content_type: string, p: own P) -> Response
+pub fn streaming[P: Producer + shareable](status: int, content_type: string, p: P) -> Response
 ```
 
 - `serve_one` writes the head with `Transfer-Encoding: chunked` and no
@@ -189,7 +189,7 @@ pub struct Event {
     pub retry: Option[time.Duration]
 }
 
-pub fn reader[R: io.Reader](r: own R) -> Reader[R]
+pub fn reader[R: io.Reader](r: R) -> Reader[R]
 pub fn (r: mut Reader[R]) next() -> Result[Option[Event], Error]
 pub fn (r: Reader[R]) last_id() -> string
 pub fn format(e: Event) -> Result[string, Error]

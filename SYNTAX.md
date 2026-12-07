@@ -986,7 +986,7 @@ struct Server {
     conns: task.Group
 }
 
-fn (s: Server) accept_one(conn: own Conn) {
+fn (s: Server) accept_one(conn: Conn) {
     s.conns.start(fn() { serve(conn) })   // captures by move
 }
                                           // the last copy of conns dropped: its tasks are cancelled and joined
