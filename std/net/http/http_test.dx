@@ -1062,3 +1062,22 @@ fn (u: Upper) handle(req: Request) -> Response => response(200, strings.to_upper
     keeper.stop()
     return Ok
 }
+
+// A target in absolute form names the host, and the Host sent with it
+// is ignored for it (RFC 9112 §3.2.2): the request read has the
+// target's authority as its Host, so the URL and Host never disagree.
+@test fn an_absolute_target_is_the_host() -> ()! {
+    for (wire, want) in [
+        ("GET http://other:8080/p HTTP/1.1\r\nHost: x\r\n\r\n", "other:8080"),
+        ("GET http://other/p HTTP/1.1\r\nHost: x\r\n\r\n", "other"),
+        ("GET http://[::1]/p HTTP/1.1\r\nHost: x\r\n\r\n", "[::1]"),
+        ("GET /p HTTP/1.1\r\nHost: x\r\n\r\n", "x"),
+    ] {
+        let mut r = io.buffered(io.string_reader(wire))
+        let req = read_request(&r)? or panic("no request")
+        let host = req.headers.get("Host") or "(none)"
+        assert(host == want, f"{wire}: Host {host}, want {want}")
+        assert(req.headers.get_all("Host").len() == 1, f"{wire}: one Host")
+    }
+    return Ok
+}
