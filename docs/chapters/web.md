@@ -23,14 +23,14 @@ page cannot load a module from a `file://` address. A wait (a sleep, an
 event, a fetch) parks its task and returns to the browser's event loop,
 so the page goes on meanwhile.
 
-**What a page weighs.** examples/todo's module is 517,251 bytes,
-158,916 gzipped, and the page of std/ui's benchmark 131,878 gzipped
-against 8,180 for the same page in Preact (2026-12-07). It is code,
-not the runtime (25 KB): the program and std/ui's generic functions
-made for its messages, about 157 KB each, and the cleanup handlers of
-a panic's unwinding, 67 KB; Asyncify, which lets a task park in a
-page, makes all of that code 65% larger. bench/RESULTS.md, "a std/ui
-page: what its module carries", has the tables and what could go next.
+**What a page weighs.** The page of std/ui's benchmark is 132,768
+bytes gzipped, against 8,180 for the same page in Preact, and
+examples/todo's module 155,783 (2026-12-07, bench/RESULTS.md, "a
+page's size"). Measured before the patch list, it was code, not the
+runtime (25 KB): the program and std/ui's generic functions made for
+its messages, about 157 KB each, and the cleanup handlers of a panic's
+unwinding, 67 KB; Asyncify, which lets a task park in a page, made all
+of that code 65% larger ("a std/ui page: what its module carries").
 
 A file built for a page alone has the `_wasi` suffix, `page_wasi.dx`, or
 starts with `@build(os == "wasi")`. `deox check -target wasi/wasm32 PATH`
