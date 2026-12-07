@@ -394,8 +394,9 @@ its bytes.</p>
 <pre>pub fn (c: <a href="#Certificate">Certificate</a>) matches(name: string) -&gt; bool</pre>
 <p>Whether the certificate is for the DNS name, by its subjectAltName
 alone: a wildcard stands for one whole label, the leftmost. The
-comparison ignores case. <code>verify</code> does this, and the library&#39;s own
-matching, when given a name; this is for a look without a chain.</p>
+comparison ignores case, and a fully qualified name&#39;s trailing dot.
+<code>verify</code> does this, and the library&#39;s own matching, when given a
+name; this is for a look without a chain.</p>
 </div>
 <h4 id="Certificate.verify"><a href="#Certificate.verify">fn (Certificate) verify</a></h4>
 <div class="method">
@@ -441,7 +442,8 @@ were.</p>
     /// root: the rest of the chain a peer sent. They are not trusted.
     pub intermediates: <a href="prelude.html#List">List</a>[<a href="#Certificate">Certificate</a>]
     /// The DNS name or the IP address the certificate must be for, or
-    /// &#34;&#34; to check none.
+    /// &#34;&#34; to check none. A DNS name&#39;s one trailing dot, of a fully
+    /// qualified name, is not part of the match.
     pub name: string
     /// The time to verify at, in Unix seconds, or 0 for now.
     pub at: int
