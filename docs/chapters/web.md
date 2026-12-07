@@ -23,14 +23,14 @@ page cannot load a module from a `file://` address. A wait (a sleep, an
 event, a fetch) parks its task and returns to the browser's event loop,
 so the page goes on meanwhile.
 
-**What a page weighs.** examples/todo's module is 517,251 bytes,
-158,916 gzipped, and the page of std/ui's benchmark 131,878 gzipped
-against 8,180 for the same page in Preact (2026-12-07). It is code,
-not the runtime (25 KB): the program and std/ui's generic functions
-made for its messages, about 157 KB each, and the cleanup handlers of
-a panic's unwinding, 67 KB; Asyncify, which lets a task park in a
-page, makes all of that code 65% larger. bench/RESULTS.md, "a std/ui
-page: what its module carries", has the tables and what could go next.
+**What a page weighs.** The page of std/ui's benchmark is 113,269
+bytes gzipped, against 8,180 for the same page in Preact (2026-12-07,
+bench/RESULTS.md, "a page's budget: events queued by the page").
+Measured before the patch list and #1177, it was code, not the runtime
+(25 KB): the program and std/ui's generic functions made for its
+messages, about 157 KB each, and the cleanup handlers of a panic's
+unwinding, 67 KB; Asyncify, which lets a task park in a page, made all
+of that code 65% larger ("a std/ui page: what its module carries").
 
 A file built for a page alone has the `_wasi` suffix, `page_wasi.dx`, or
 starts with `@build(os == "wasi")`. `deox check -target wasi/wasm32 PATH`
@@ -284,6 +284,12 @@ fn main() {
   there is no page, and `std/net/http` is the client there; a
   freestanding target has no `std/web`.
 
+`web.dial(url, web.options())` opens the browser's WebSocket, shaped as
+std/net/websocket's client: `read` parks its task alone, `write_text`,
+`write_binary` and `close` send, and a `Sender` writes from another
+task. docs/web-client.md says where it differs, each a browser's
+limit.
+
 ## Not there yet
 
 - A handler gets a field's text or a key, not the event: `on(name, m)`
@@ -293,10 +299,9 @@ fn main() {
   messages wrapped by `ui.map`: it has no state of its own.
 - A page cannot take over the HTML a server rendered (hydration): it
   renders again.
-- No WebSocket in a page, and a response's body is read whole, not
-  streamed.
-- `std/ui` makes rows in 2.4 to 3.2 times Preact's time
-  (docs/components.md), and a page is sixteen times Preact's download.
+- A response's body is read whole, not streamed.
+- A page is fourteen times Preact's download (docs/components.md,
+  step 10).
 
 [#1102](https://github.com/poolpOrg/deox/issues/1102) lists these and
 the rest; examples/todo is a whole page to read.

@@ -1,16 +1,16 @@
 # deox: a reference for agents
 
-This page is what an agent needs to write deox. It is a reference,
-not a tutorial.
+This page is what an agent needs to write deox: a reference, not a
+tutorial.
 SPEC.md (semantics) and SYNTAX.md (spelling) are the full texts; a
-pointer such as SPEC §2.9 names the section that says more. Every
-program here is compiled and run by the test suite, and every error
+pointer like SPEC §2.9 names the section that says more. Every
+program here is compiled and run by the tests, and every error
 shown is the compiler's.
 
 Work in a loop: write the file, run `deox check`, and apply the fix
 the error states. Errors are written as instructions, most with the
-edit that fixes them, and `deox fix PATH` applies those edits. `deox
-fmt` formats; it has no options.
+edit that fixes them, and `deox fix PATH` applies them. `deox
+fmt` formats, with no options.
 
 ## 1. A program
 
@@ -146,7 +146,7 @@ The rules the program above follows:
   operator or a comma, and a line never starts with `.` or a binary
   operator. `;` joins two statements on one line. SYNTAX §2.
 - **`name: Type` order** everywhere: `let x: int`, `fn f(a: int) -> int`,
-  fields `x: float`. No arrow means the function returns nothing.
+  fields `x: float`. No arrow: it returns nothing.
 - **A body** is a block or `=> expr`: `fn sq(x: int) -> int => x * x`
   is `{ return x * x }`; `if`, `for`, `while` too. SYNTAX §3, §8.
 - **Generics in square brackets**: `List[int]`, `Map[string, int]`,
@@ -155,8 +155,8 @@ The rules the program above follows:
   `let mut` exist, and `const`, a `let` the compiler computes when the
   program is built, or refuses saying why (docs/consteval.md).
 - **Methods** are written Go's way, outside the type:
-  `fn (p: Point) norm2() -> float`, with the receiver's mode, `mut` to
-  change it or `own` to consume it. `fn Point.origin()` is a function
+  `fn (p: Point) norm2() -> float`, with `mut` on a receiver it
+  changes. `fn Point.origin()` is a function
   on the type, the usual constructor.
 - **Export** with `pub`, per declaration and per field. A package is a
   directory; a name is used as `pkg.name` after `import "pkg"`.
@@ -271,19 +271,20 @@ There is no garbage collector and no lifetime annotation:
   a map, a struct of them: `let b = a`, an argument that is kept, a
   field, a return each copy it, which costs a count and not the
   bytes, and `a` stays.
-- **A resource has one owner.** A type with a destructor moves:
-  `let b = a` or an `own` parameter takes it, and `a` cannot be used
-  afterwards.
-- **A parameter borrows by default.** `mut` lends it to be changed and
-  the call says `&x`; `own` takes a resource. A receiver takes the
-  same modes.
+- **A resource has one owner.** A type with a destructor, or a list,
+  map or struct of them, moves, as does an interface with an `own`
+  method: `let b = a` or a function that keeps it takes it, and `a`
+  cannot be used again.
+- **A parameter borrows unless its body keeps it**: stores, returns,
+  passes it on or `drop`s it (`deox doc` says so). `mut` lends it to
+  change, the call says `&x`.
 - **A borrow cannot escape.** It lasts to the end of its block. A struct,
   a list or a channel cannot hold one, so a struct owns its strings
-  (a substring shares the buffer, so this is cheap). A function returns
+  (cheap: a substring shares the buffer). A function returns
   a borrow only when it says so, `-> borrow T`.
 - **Bindings of `match`, `if let` and `for` borrow.** A `let` of one
-  that is a value keeps a copy; `match own x` moves the payloads out
-  instead, and `match mut x` changes them in place.
+  that is a value keeps a copy; `match own x` moves the payloads out,
+  and `match mut x` changes them in place.
 - **A field is not moved out of its struct.** Exchange it:
   `opt.take()`, `opt.replace(v)`, `replace(&s.f, new)`, `swap(&a, &b)`.
 - **Shared ownership** is a handle: `ref x` makes a `ref T`, `ref mut x`
@@ -307,7 +308,7 @@ fn (f: own File) drop() => println(f"closed {f.name}")
 
 fn length(s: string) -> int => s.len()                // borrows s
 fn append(buf: mut string, s: string) => buf.push(s)  // lent to change it
-fn close(f: own File) -> int => f.name.len()          // moved in
+fn close(f: File) => drop(f)                          // kept: moved in
 fn first(xs: []string) -> borrow string => xs[0]      // a borrow out of xs
 
 fn main() {
@@ -318,8 +319,8 @@ fn main() {
 
     let kept = s  // a value: kept is a copy, and s stays
     let f = File{ name: s }
-    let n = close(f)  // f is moved: using it now is an error
-    println(f"{n} {kept} {s}")
+    close(f)  // f is moved: using it now is an error
+    println(f"{kept} {s}")
 
     let names = ["ada", "grace"]
     println(first(names[..]))
@@ -338,7 +339,7 @@ fn main() {
 ```text output=reference/code/ownership.dx
 5 5
 closed hello
-5 hello hello
+hello hello
 ada
 2
 job true
@@ -483,15 +484,15 @@ deferred: runs at the end of the block
   package's own or `Error`, the boxed interface any type with `fn
   message() -> string` converts into.
 - `x?` returns the `Err` from the enclosing function, converting it to
-  that function's error type when it is `Error` or an enum with a
+  its error type when it is `Error` or an enum with a
   variant that holds it.
-- `x or y` takes the value of an `Ok` or a `Some`, or else `y`, which
+- `x or y` takes the value of an `Ok` or a `Some`, else `y`, which
   may be `return ...`, `break`, `continue` or `panic(...)`.
 - `.wrap("context")` boxes an error with a prefix.
 - `return Ok` is `Ok(())`.
 - `panic("why")` is for bugs: the program stops with the message and
   a trace.
-  `assert(cond, "why")` panics when the condition is false.
+  `assert(cond, "why")` panics when `cond` is false.
 - `onexit f()` runs at the end of the block; `onerror` only when it
   leaves through an error. A value with a destructor, a file, is
   dropped when its block ends: `let f = os.open(p)?` closes `f` there.
@@ -542,7 +543,7 @@ timeout
 ```
 
 - Every task is started in a task scope or a task group, both from
-  `import "task"`. Tasks are green: a blocking call parks the task, and
+  `import "task"`. Tasks are green: a blocking call parks the task;
   there is no `async` or `await`. Only `shareable` values may cross.
 - `chan T(n)` is buffered, `chan T()` not. `ch <- v` sends,
   `<-ch` receives an `Option` that is `None` once the channel is closed
@@ -561,14 +562,14 @@ timeout
 ## 6. The library
 
 A package is imported by path, `import "encoding/json"`, and used by
-its last element, `json.parse`. `deox doc PKG` prints a package's
-documentation and `deox doc PKG NAME` one declaration; `deox doc std`
+its last element, `json.parse`. `deox doc PKG` prints a package
+and `deox doc PKG NAME` one declaration; `deox doc std`
 lists the packages. Always in scope (the prelude): `println`, `print`,
-`eprintln`, `eprint`, `panic`, `assert`, `replace`, `swap`, `close`, the collections, `Option`,
+`eprintln`, `eprint`, `panic`, `assert`, `replace`, `swap`, `drop`, `close`, the collections, `Option`,
 `Result`, `Error`, a `mut` string's pushes, and the iterator functions.
 
-The blocks below are what `deox doc -brief PKG NAME...` prints for the
-declarations agents use most.
+Below, `deox doc -brief PKG NAME...` for the declarations agents use
+most.
 
 <!-- std prelude: List.push List.pop List.get List.len List.first List.last
 List.insert List.remove List.contains List.index_of List.sort
@@ -587,7 +588,7 @@ fn (l: List[T]) get(i: int) -> borrow Option[T]  // The element at i, borrowed f
 fn (l: List[T]) len() -> int  // The number of elements.
 fn (l: List[T]) first() -> borrow Option[T]  // The first element.
 fn (l: List[T]) last() -> borrow Option[T]  // The last element.
-fn (l: mut List[T]) insert(i: int, x: own T)  // Inserts x at i, shifting the rest up; i may be len().
+fn (l: mut List[T]) insert(i: int, x: T)  // Inserts x at i, shifting the rest up; i may be len(). Keeps x.
 fn (l: mut List[T]) remove(i: int) -> T  // Removes and returns the element at i, shifting the rest down.
 fn (l: List[T]) contains(x: T) -> bool  // Whether some element equals x by `==`, searching from the front: a linear scan.
 fn (l: List[T]) index_of(x: T) -> Option[int]  // The index of the first element equal to x.
@@ -597,7 +598,7 @@ fn (l: mut List[T]) extend(other: own List[T])  // Moves the elements of other o
 fn (l: mut List[T]) reverse()  // Reverses the order of the elements, in place.
 fn (l: mut List[T]) clear()  // Removes every element, keeping the list's storage for reuse.
 fn (l: mut List[T]) truncate(n: int)  // Drops the elements from index n on; a list of n or fewer is left alone.
-fn (l: own List[T]) into_iter() -> ListIter[T]  // Consumes the list into an iterator over its elements, in order.
+fn (l: List[T]) into_iter() -> ListIter[T]  // Consumes the list into an iterator over its elements, in order. Keeps l.
 fn (m: mut Map[K, V]) insert(k: own K, v: own V)  // Sets the value of k to v, replacing the value of a key already present.
 fn (m: Map[K, V]) get(k: K) -> borrow Option[V]  // The value of k, borrowed from the map, or None when k is not a key.
 fn (m: Map[K, V]) contains(k: K) -> bool  // Whether k is a key.
@@ -607,7 +608,7 @@ fn (m: Map[K, V]) keys() -> List[K]  // Copies of the keys, in no particular ord
 fn (m: Map[K, V]) values() -> List[V]  // Copies of the values, in no particular order.
 fn (m: mut Map[K, V]) update(k: K, f: fn(mut V)) -> bool  // Runs f on the value of k, in place; false when k is absent.
 fn (m: mut Map[K, V]) upsert(k: own K, init: own V, f: fn(mut V))  // Inserts init under k when k is absent, then runs f on the value of k, in place.
-fn (s: mut Set[T]) insert(x: own T) -> bool  // Adds x; false when it was already there.
+fn (s: mut Set[T]) insert(x: T) -> bool  // Adds x; false when it was already there. Keeps x.
 fn (s: Set[T]) contains(x: T) -> bool  // Whether x is a member.
 fn (s: mut Set[T]) remove(x: T) -> bool  // Removes x; false when it was not there.
 fn (s: Set[T]) len() -> int  // The number of members.
@@ -621,14 +622,14 @@ fn (o: Option[T]) is_none() -> bool  // Whether no value is there: `o == None`.
 fn (o: mut Option[T]) take() -> Option[T]  // Leaves None in the option and returns what it held: the payload moves out of a field without a flag or a copy.
 fn (r: own Result[T, E]) wrap(msg: string) -> Result[T, Error]  // Attach context to an error on the way out (SPEC §7.3).
 fn range(lo: int, hi: int) -> RangeIter  // An iterator over lo, lo + 1, and so on up to hi - 1; none at all when hi is not above lo.
-fn map[I: Iterator, U](it: own I, f: own fn(I.Item) -> U) -> Mapped[I, U]  // An iterator over f applied to each element of it.
-fn filter[I: Iterator](it: own I, keep: own fn(I.Item) -> bool) -> Filtered[I]  // An iterator over the elements of it for which keep returns true, in order.
-fn enumerate[I: Iterator](it: own I) -> Enumerated[I]  // An iterator over (index, element) pairs, the index counting from 0.
-fn zip[A: Iterator, B: Iterator](a: own A, b: own B) -> Zipped[A, B]  // An iterator over pairs of the elements of a and b, ending when either one ends.
-fn fold[I: Iterator, A](it: own I, init: own A, f: fn(A, I.Item) -> A) -> A  // fold(it, init, f): f over the elements, from init.
-fn collect[I, T](it: own I) -> List[T] where I: Iterator, I.Item == T  // The elements, in a list.
-fn any[I: Iterator](it: own I, pred: fn(I.Item) -> bool) -> bool  // Whether some element satisfies pred.
-fn all[I: Iterator](it: own I, pred: fn(I.Item) -> bool) -> bool  // Whether every element satisfies pred.
+fn map[I: Iterator, U](it: I, f: fn(I.Item) -> U) -> Mapped[I, U]  // An iterator over f applied to each element of it. Keeps it, f.
+fn filter[I: Iterator](it: I, keep: fn(I.Item) -> bool) -> Filtered[I]  // An iterator over the elements of it for which keep returns true, in order. Keeps it, keep.
+fn enumerate[I: Iterator](it: I) -> Enumerated[I]  // An iterator over (index, element) pairs, the index counting from 0. Keeps it.
+fn zip[A: Iterator, B: Iterator](a: A, b: B) -> Zipped[A, B]  // An iterator over pairs of the elements of a and b, ending when either one ends. Keeps a, b.
+fn fold[I: Iterator, A](it: I, init: A, f: fn(A, I.Item) -> A) -> A  // fold(it, init, f): f over the elements, from init. Keeps it, init.
+fn collect[I, T](it: I) -> List[T] where I: Iterator, I.Item == T  // The elements, in a list. Keeps it.
+fn any[I: Iterator](it: I, pred: fn(I.Item) -> bool) -> bool  // Whether some element satisfies pred. Keeps it.
+fn all[I: Iterator](it: I, pred: fn(I.Item) -> bool) -> bool  // Whether every element satisfies pred. Keeps it.
 ```
 
 <!-- std strings: split join fields lines trim_space trim trim_prefix trim_suffix
@@ -692,7 +693,7 @@ interface Reader { ... }  // A source of bytes.
 interface Writer { ... }  // A sink of bytes.
 fn read_all[R: Reader](r: mut R) -> string!  // Reads a Reader to its end.
 fn copy[W: Writer, R: Reader](dst: mut W, src: mut R) -> int!  // Copies src to dst until src ends; returns the byte count.
-fn buffered[R: Reader](r: own R) -> BufReader[R]  // Wraps a Reader for buffered and line-wise reading.
+fn buffered[R: Reader](r: R) -> BufReader[R]  // Wraps a Reader for buffered and line-wise reading. Keeps r.
 fn (b: mut BufReader[R]) read_line() -> string?!  // The next line without its newline, or None at the end.
 fn (e: Error) message() -> string  // The error as lowercase text for NotFound, Permission and Cancelled, and as the system words it for the rest: describe(code).
 ```
@@ -769,8 +770,8 @@ fn (r: Response) ok() -> bool  // Whether the status is 2xx.
 package task
 fn scope() -> Scope[prelude.Error]  // A scope whose tasks return any error, boxed: Scope[Error].new().
 fn cancelled() -> bool  // Whether the scope the current task belongs to has been cancelled; false outside a scope.
-fn (s: Scope[E]) start[T](f: own fn() -> Result[T, E]) -> Handle[T]  // Starts f as a task of the scope and returns the handle its result comes back through.
-fn (s: own Scope[E]) wait() -> Result[(), E]  // Parks until every task of the scope has ended, and returns the first error one of them returned, or Ok when none did.
+fn (s: Scope[E]) start[T](f: fn() -> Result[T, E]) -> Handle[T]  // Starts f as a task of the scope and returns the handle its result comes back through. Keeps f.
+fn (s: Scope[E]) wait() -> Result[(), E]  // Parks until every task of the scope has ended, and returns the first error one of them returned, or Ok when none did. Keeps s.
 fn (h: own Handle[T]) take() -> T  // The task's result.
 ```
 
@@ -846,6 +847,7 @@ The commands:
 ```text
 deox check PATH         type-check a file or a package
 deox fix PATH           apply the fixes the errors spell out
+deox explain PATH       list the copies and kept parameters nobody wrote
 deox fmt PATH           format in place; -l lists the files it would change
 deox run PATH [ARG...]  build and run
 deox build -o NAME PATH build an executable
@@ -883,7 +885,7 @@ fn main() {
 ```
 
 ```text error
-reference/code/mistakes/walrus.dx:2:7: expected end of statement, found :=
+reference/code/mistakes/walrus.dx:2:7: a binding is declared with let: let x = ..., or let mut x = ... to change it
 1 error(s)
 ```
 
@@ -958,9 +960,7 @@ impl P {
 
 ```text error
 reference/code/mistakes/impl.dx:3:1: expected declaration, found identifier "impl"
-reference/code/mistakes/impl.dx:4:16: expected ':', found )
-reference/code/mistakes/impl.dx:5:1: expected declaration, found }
-3 error(s)
+1 error(s)
 ```
 
 A closure is `fn(x: int) => x * 2`.
@@ -1001,10 +1001,8 @@ fn main() {
 ```
 
 ```text error
-reference/code/mistakes/forc.dx:2:10: let is a keyword and cannot be used as a name; pick another
-reference/code/mistakes/forc.dx:2:38: expected end of statement, found )
-reference/code/mistakes/forc.dx:3:1: expected declaration, found }
-3 error(s)
+reference/code/mistakes/forc.dx:2:5: deox's for walks a range or a collection: for i in 0..n { ... }; a loop on a condition is while
+1 error(s)
 ```
 
 There is no `fmt`: `println(f"...")` and interpolation.
@@ -1028,7 +1026,7 @@ fn main() {
 ```
 
 ```text error
-reference/code/mistakes/unwrap.dx:3:26: int? has no method unwrap
+reference/code/mistakes/unwrap.dx:3:26: int? has no method unwrap: an Option gives its value with or, x or a default, x or panic("why"), or with if let Some(v) = x
 1 error(s)
 ```
 
@@ -1042,9 +1040,8 @@ fn main() {
 ```
 
 ```text error
-reference/code/mistakes/nilopt.dx:2:26: nil exists only for raw pointers inside unsafe; use Option for an absent value
-reference/code/mistakes/nilopt.dx:2:26: cannot use untyped nil constant as int? in let
-2 error(s)
+reference/code/mistakes/nilopt.dx:2:26: nil exists only for raw pointers inside unsafe; an absent value is an Option's None: write None
+1 error(s)
 ```
 
 An index is an `int`: `xs[i as int]`, or declare `i: int`.

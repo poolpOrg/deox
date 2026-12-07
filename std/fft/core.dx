@@ -21,6 +21,12 @@ struct Core[T: floating] {
     rs: List[int]
     twr: List[T]
     twi: List[T]
+    // For a first radix r of 3, 4, 5 or 8, the twiddles of the first
+    // pass's butterfly p for its outputs u from 2 on, e^(−2πi·u·p/n) at
+    // (u − 2)·m + p, m = n/r: what first_f64 and first_f32 load a
+    // vector at a time where twr holds them u apart.
+    ftr: List[T]
+    fti: List[T]
     vector: bool
 }
 
@@ -32,7 +38,19 @@ fn core[T: floating](n: int) -> Core[T] {
         twr.push(w.re as T)
         twi.push(w.im as T)
     }
-    return Core[T]{ n: n, rs: radices(n), twr: twr, twi: twi, vector: true }
+    let rs = radices(n)
+    let mut ftr = [T][]
+    let mut fti = [T][]
+    if rs.len() > 0 && rs[0] >= 3 && (rs[0] <= 5 || rs[0] == 8) {
+        let r = rs[0]
+        for u in 2..r {
+            for p in 0..n / r {
+                ftr.push(twr[u * p])
+                fti.push(twi[u * p])
+            }
+        }
+    }
+    return Core[T]{ n: n, rs: rs, twr: twr, twi: twi, ftr: ftr, fti: fti, vector: true }
 }
 
 // The geometry of one pass: x's real parts at xo and y's at yo, the
@@ -60,7 +78,11 @@ fn run_core[T: floating](c: Core[T], w: mut []T, b: int) {
         // twiddles are viewed as the f64 they are in memory.
         match type T {
             float => {
-                if c.vector && g.s >= lanes_f64 {
+                if c.vector && first(c, g, r, lanes_f64) {
+                    let e = g.m - g.m % lanes_f64
+                    first_f64(c.n, c.twr[..] as []f64, c.twi[..] as []f64, c.ftr[..] as []f64, c.fti[..] as []f64, &(w as []f64), g, r, lanes_f64, e)
+                    edges(c, &w, g, r, l, lanes_f64, e)
+                } else if c.vector && g.s >= lanes_f64 {
                     pass_f64(c.n, c.twr[..] as []f64, c.twi[..] as []f64, &(w as []f64), g, r, l)
                     tail(c, &w, g, r, l, g.s - g.s % lanes_f64)
                 } else {
@@ -68,7 +90,11 @@ fn run_core[T: floating](c: Core[T], w: mut []T, b: int) {
                 }
             }
             f64   => {
-                if c.vector && g.s >= lanes_f64 {
+                if c.vector && first(c, g, r, lanes_f64) {
+                    let e = g.m - g.m % lanes_f64
+                    first_f64(c.n, c.twr[..], c.twi[..], c.ftr[..], c.fti[..], &w, g, r, lanes_f64, e)
+                    edges(c, &w, g, r, l, lanes_f64, e)
+                } else if c.vector && g.s >= lanes_f64 {
                     pass_f64(c.n, c.twr[..], c.twi[..], &w, g, r, l)
                     tail(c, &w, g, r, l, g.s - g.s % lanes_f64)
                 } else {
@@ -76,7 +102,11 @@ fn run_core[T: floating](c: Core[T], w: mut []T, b: int) {
                 }
             }
             f32   => {
-                if c.vector && g.s >= lanes_f32 {
+                if c.vector && first(c, g, r, lanes_f32) {
+                    let e = g.m - g.m % lanes_f32
+                    first_f32(c.n, c.twr[..], c.twi[..], c.ftr[..], c.fti[..], &w, g, r, lanes_f32, e)
+                    edges(c, &w, g, r, l, lanes_f32, e)
+                } else if c.vector && g.s >= lanes_f32 {
                     pass_f32(c.n, c.twr[..], c.twi[..], &w, g, r, l)
                     tail(c, &w, g, r, l, g.s - g.s % lanes_f32)
                 } else {
@@ -110,6 +140,22 @@ fn pass[T: floating](c: Core[T], w: mut []T, g: Pass, r: int, l: int) {
     }
 }
 
+// Whether a pass is the first pass of one line, of radix 2 to 5, which
+// first_f64 and first_f32 compute across its butterflies: s is 1, the
+// plan has the twiddles' table for it, and there are at least two
+// vectors' worth of butterflies.
+fn first[T: floating](c: Core[T], g: Pass, r: int, lanes: int) -> bool {
+    return (r <= 5 || r == 8) && g.s == 1 && g.m >= 2 * lanes && (r == 2 || c.ftr.len() == (r - 2) * g.m)
+}
+
+// What a vector first pass leaves: the butterflies of the first vector,
+// the first of which takes no twiddle, and those from e on, past the
+// last whole vector.
+fn edges[T: floating](c: Core[T], w: mut []T, g: Pass, r: int, l: int, lanes: int, e: int) {
+    for p in 0..lanes { butterfly(c, &w, g, r, l, p, 0) }
+    for p in e..g.m { butterfly(c, &w, g, r, l, p, 0) }
+}
+
 // The sequences from q0 on, of every p: what a vector pass leaves, the
 // ones past its last full vector. A butterfly reads the pass's input
 // and writes its output, which are apart, so the order they are done
@@ -129,6 +175,8 @@ fn butterfly[T: floating](c: Core[T], w: mut []T, g: Pass, r: int, l: int, p: in
         bf2(&w, g, p, q, c.twr[p * step], c.twi[p * step])
     } else if r == 4 {
         bf4(&w, g, p, q, c.twr[p * step], c.twi[p * step], c.twr[2 * p * step], c.twi[2 * p * step], c.twr[3 * p * step], c.twi[3 * p * step])
+    } else if r == 8 {
+        bf8(c.twr[..], c.twi[..], &w, g, p, q, step, c.twr[c.n / 8])
     } else if r == 3 {
         bf3(&w, g, p, q, c.twr[c.n / 3], c.twi[c.n / 3], c.twr[p * step], c.twi[p * step], c.twr[2 * p * step], c.twi[2 * p * step])
     } else if r == 5 {
@@ -211,6 +259,134 @@ fn bf4[T: floating](w: mut []T, g: Pass, p: int, q: int, w1r: T, w1i: T, w2r: T,
         w[g.im + o + 2 * s] = y2r * w2i + y2i * w2r
         w[o + 3 * s] = y3r * w3r - y3i * w3i
         w[g.im + o + 3 * s] = y3r * w3i + y3i * w3r
+    }
+}
+
+// Radix 8 as two radix-4 transforms, of the even inputs and of the odd
+// ones, joined by e^(−2πi·u/8): 1, h·(1 − i), −i and h·(−1 − i) for u
+// from 0 to 3, h = √2/2 from the table.
+fn bf8[T: floating](twr: []T, twi: []T, w: mut []T, g: Pass, p: int, q: int, step: int, h: T) {
+    let s = g.s
+    let sm = s * g.m
+    let i0 = g.xo + q + s * p
+    let a0r = w[i0]
+    let a0i = w[g.im + i0]
+    let a1r = w[i0 + sm]
+    let a1i = w[g.im + i0 + sm]
+    let a2r = w[i0 + 2 * sm]
+    let a2i = w[g.im + i0 + 2 * sm]
+    let a3r = w[i0 + 3 * sm]
+    let a3i = w[g.im + i0 + 3 * sm]
+    let a4r = w[i0 + 4 * sm]
+    let a4i = w[g.im + i0 + 4 * sm]
+    let a5r = w[i0 + 5 * sm]
+    let a5i = w[g.im + i0 + 5 * sm]
+    let a6r = w[i0 + 6 * sm]
+    let a6i = w[g.im + i0 + 6 * sm]
+    let a7r = w[i0 + 7 * sm]
+    let a7i = w[g.im + i0 + 7 * sm]
+    // The even inputs' radix 4, as bf4's.
+    let et0r = a0r + a4r
+    let et0i = a0i + a4i
+    let et1r = a0r - a4r
+    let et1i = a0i - a4i
+    let et2r = a2r + a6r
+    let et2i = a2i + a6i
+    let et3r = a2i - a6i
+    let et3i = -(a2r - a6r)
+    let e0r = et0r + et2r
+    let e0i = et0i + et2i
+    let e1r = et1r + et3r
+    let e1i = et1i + et3i
+    let e2r = et0r - et2r
+    let e2i = et0i - et2i
+    let e3r = et1r - et3r
+    let e3i = et1i - et3i
+    // The odd inputs'.
+    let ot0r = a1r + a5r
+    let ot0i = a1i + a5i
+    let ot1r = a1r - a5r
+    let ot1i = a1i - a5i
+    let ot2r = a3r + a7r
+    let ot2i = a3i + a7i
+    let ot3r = a3i - a7i
+    let ot3i = -(a3r - a7r)
+    let o0r = ot0r + ot2r
+    let o0i = ot0i + ot2i
+    let o1r = ot1r + ot3r
+    let o1i = ot1i + ot3i
+    let o2r = ot0r - ot2r
+    let o2i = ot0i - ot2i
+    let o3r = ot1r - ot3r
+    let o3i = ot1i - ot3i
+    // The odd ones turned by e^(−2πi·u/8).
+    let r1r = h * (o1r + o1i)
+    let r1i = h * (o1i - o1r)
+    let r2r = o2i
+    let r2i = -o2r
+    let r3r = h * (o3i - o3r)
+    let r3i = -(h * (o3r + o3i))
+    let o = g.yo + q + s * 8 * p
+    w[o] = e0r + o0r
+    w[g.im + o] = e0i + o0i
+    let y1r = e1r + r1r
+    let y1i = e1i + r1i
+    let y2r = e2r + r2r
+    let y2i = e2i + r2i
+    let y3r = e3r + r3r
+    let y3i = e3i + r3i
+    let y4r = e0r - o0r
+    let y4i = e0i - o0i
+    let y5r = e1r - r1r
+    let y5i = e1i - r1i
+    let y6r = e2r - r2r
+    let y6i = e2i - r2i
+    let y7r = e3r - r3r
+    let y7i = e3i - r3i
+    if p == 0 {
+        w[o + 1 * s] = y1r
+        w[g.im + o + 1 * s] = y1i
+        w[o + 2 * s] = y2r
+        w[g.im + o + 2 * s] = y2i
+        w[o + 3 * s] = y3r
+        w[g.im + o + 3 * s] = y3i
+        w[o + 4 * s] = y4r
+        w[g.im + o + 4 * s] = y4i
+        w[o + 5 * s] = y5r
+        w[g.im + o + 5 * s] = y5i
+        w[o + 6 * s] = y6r
+        w[g.im + o + 6 * s] = y6i
+        w[o + 7 * s] = y7r
+        w[g.im + o + 7 * s] = y7i
+    } else {
+        let v1r = twr[p * step]
+        let v1i = twi[p * step]
+        w[o + 1 * s] = y1r * v1r - y1i * v1i
+        w[g.im + o + 1 * s] = y1r * v1i + y1i * v1r
+        let v2r = twr[2 * p * step]
+        let v2i = twi[2 * p * step]
+        w[o + 2 * s] = y2r * v2r - y2i * v2i
+        w[g.im + o + 2 * s] = y2r * v2i + y2i * v2r
+        let v3r = twr[3 * p * step]
+        let v3i = twi[3 * p * step]
+        w[o + 3 * s] = y3r * v3r - y3i * v3i
+        w[g.im + o + 3 * s] = y3r * v3i + y3i * v3r
+        let v4r = twr[4 * p * step]
+        let v4i = twi[4 * p * step]
+        w[o + 4 * s] = y4r * v4r - y4i * v4i
+        w[g.im + o + 4 * s] = y4r * v4i + y4i * v4r
+        let v5r = twr[5 * p * step]
+        let v5i = twi[5 * p * step]
+        w[o + 5 * s] = y5r * v5r - y5i * v5i
+        w[g.im + o + 5 * s] = y5r * v5i + y5i * v5r
+        let v6r = twr[6 * p * step]
+        let v6i = twi[6 * p * step]
+        w[o + 6 * s] = y6r * v6r - y6i * v6i
+        w[g.im + o + 6 * s] = y6r * v6i + y6i * v6r
+        let v7r = twr[7 * p * step]
+        let v7i = twi[7 * p * step]
+        w[o + 7 * s] = y7r * v7r - y7i * v7i
+        w[g.im + o + 7 * s] = y7r * v7i + y7i * v7r
     }
 }
 
@@ -338,36 +514,82 @@ fn bf5[T: floating](w: mut []T, g: Pass, p: int, q: int, k: Twiddles5[T]) {
     }
 }
 
-// Any other radix: the r-point transform by its definition, with
-// ω^j = e^(−2πi·j/r) from the table.
+// Any other radix, an odd prime from 7 on: the r-point transform with
+// the symmetry of its roots, as bf5's. With ω = e^(−2πi/r), the inputs
+// j and r − j pair up: t_j = a_j + a_(r−j) and d_j = a_j − a_(r−j); for
+// u from 1 to h = (r − 1)/2, m_u = a0 + Σ cos(2π·uj/r)·t_j and n_u =
+// −i·Σ sin(2π·uj/r)·d_j, and the outputs u and r − u are m_u + n_u and
+// m_u − n_u. That is h² products of each kind where the definition
+// takes r², and the pairs are read again for each u rather than kept.
 fn bfr[T: floating](c: Core[T], w: mut []T, g: Pass, r: int, l: int, p: int, q: int) {
     let s = g.s
+    let sm = s * g.m
     let step = c.n / l
     let rstep = c.n / r
+    let h = (r - 1) / 2
     let x0 = g.xo + q + s * p
     let o = g.yo + q + s * r * p
-    for u in 0..r {
-        let mut accr = w[x0]
-        let mut acci = w[g.im + x0]
-        let mut e: int = 0
-        for t in 1..r {
+    let a0r = w[x0]
+    let a0i = w[g.im + x0]
+    let mut sumr = w[x0 + sm] + w[x0 + (r - 1) * sm]
+    let mut sumi = w[g.im + x0 + sm] + w[g.im + x0 + (r - 1) * sm]
+    for j in 2..h + 1 {
+        sumr = sumr + (w[x0 + j * sm] + w[x0 + (r - j) * sm])
+        sumi = sumi + (w[g.im + x0 + j * sm] + w[g.im + x0 + (r - j) * sm])
+    }
+    w[o] = a0r + sumr
+    w[g.im + o] = a0i + sumi
+    for u in 1..h + 1 {
+        // j = 1, then the rest, the exponent u·j taken mod r.
+        let xa = x0 + sm
+        let xb = x0 + (r - 1) * sm
+        let tr = w[xa] + w[xb]
+        let ti = w[g.im + xa] + w[g.im + xb]
+        let dr = w[xa] - w[xb]
+        let di = w[g.im + xa] - w[g.im + xb]
+        let cs = c.twr[u * rstep]
+        let sn = -c.twi[u * rstep]
+        let mut mr = cs * tr
+        let mut mi = cs * ti
+        let mut nr = sn * di
+        let mut ni = sn * dr
+        let mut e = u
+        for j in 2..h + 1 {
             e += u
             if e >= r { e -= r }
-            let xr = w[x0 + s * t * g.m]
-            let xi = w[g.im + x0 + s * t * g.m]
-            let tr = c.twr[e * rstep]
-            let ti = c.twi[e * rstep]
-            accr = accr + (xr * tr - xi * ti)
-            acci = acci + (xr * ti + xi * tr)
+            let ya = x0 + j * sm
+            let yb = x0 + (r - j) * sm
+            let jtr = w[ya] + w[yb]
+            let jti = w[g.im + ya] + w[g.im + yb]
+            let jdr = w[ya] - w[yb]
+            let jdi = w[g.im + ya] - w[g.im + yb]
+            let jcs = c.twr[e * rstep]
+            let jsn = -c.twi[e * rstep]
+            mr = mr + jcs * jtr
+            mi = mi + jcs * jti
+            nr = nr + jsn * jdi
+            ni = ni + jsn * jdr
         }
-        if p == 0 || u == 0 {
-            w[o + s * u] = accr
-            w[g.im + o + s * u] = acci
+        // n_u = −i·(Σ sin·d) = (Σ sin·di, −Σ sin·dr)
+        let y1r = (a0r + mr) + nr
+        let y1i = (a0i + mi) - ni
+        let y2r = (a0r + mr) - nr
+        let y2i = (a0i + mi) + ni
+        let v = r - u
+        if p == 0 {
+            w[o + s * u] = y1r
+            w[g.im + o + s * u] = y1i
+            w[o + s * v] = y2r
+            w[g.im + o + s * v] = y2i
         } else {
-            let tr = c.twr[p * u * step]
-            let ti = c.twi[p * u * step]
-            w[o + s * u] = accr * tr - acci * ti
-            w[g.im + o + s * u] = accr * ti + acci * tr
+            let w1r = c.twr[p * u * step]
+            let w1i = c.twi[p * u * step]
+            let w2r = c.twr[p * v * step]
+            let w2i = c.twi[p * v * step]
+            w[o + s * u] = y1r * w1r - y1i * w1i
+            w[g.im + o + s * u] = y1r * w1i + y1i * w1r
+            w[o + s * v] = y2r * w2r - y2i * w2i
+            w[g.im + o + s * v] = y2r * w2i + y2i * w2r
         }
     }
 }

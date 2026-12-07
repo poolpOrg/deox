@@ -10,7 +10,9 @@ import (
 	"testing"
 
 	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/lexer"
 	"github.com/poolpOrg/deox/internal/parser"
+	"github.com/poolpOrg/deox/internal/token"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files from what the formatter prints")
@@ -70,6 +72,15 @@ func roundTrip(t *testing.T, path string, src []byte) []byte {
 			return nil
 		}
 	}
+	// A block comment written before something on its line stays before
+	// it (SYNTAX §20b): what follows it on its line is the same token.
+	was, now := beforeTokens(src, comments), beforeTokens(out, comments2)
+	for i, tok := range was {
+		if now[i] != tok {
+			t.Errorf("%s: comment %d, %s, stood before %s and now before %s\n%s", path, i, comments[i].Text, tok, orEnd(now[i]), out)
+			return nil
+		}
+	}
 	again, err := Source(path, out)
 	if err != nil {
 		t.Errorf("%s: second pass: %v", path, err)
@@ -82,11 +93,57 @@ func roundTrip(t *testing.T, path string, src []byte) []byte {
 	return out
 }
 
+// beforeTokens is, for each block comment on one line that has code
+// after it on that line, by the comment's index, the token that follows
+// it there; a closing delimiter is not counted.
+func beforeTokens(src []byte, comments []lexer.Comment) map[int]string {
+	var toks []token.Token
+	lx := lexer.New(src)
+	for {
+		tok := lx.Next()
+		if tok.Kind == token.EOF {
+			break
+		}
+		if tok.Kind != token.NEWLINE {
+			toks = append(toks, tok)
+		}
+	}
+	out := map[int]string{}
+	for i, c := range comments {
+		if !c.Block || strings.Contains(c.Text, "\n") {
+			continue
+		}
+		end := token.Pos{Line: c.Pos.Line, Col: c.Pos.Col + len(c.Text)}
+		for _, tok := range toks {
+			if tok.Pos.Line < end.Line || tok.Pos.Line == end.Line && tok.Pos.Col < end.Col {
+				continue
+			}
+			// One before a closer goes to the end of the last element's
+			// line when the list is broken, the closer below it.
+			if tok.Pos.Line == end.Line && tok.Kind != token.RPAREN && tok.Kind != token.RBRACK && tok.Kind != token.RBRACE {
+				out[i] = tok.String()
+			}
+			break
+		}
+	}
+	return out
+}
+
+func orEnd(s string) string {
+	if s == "" {
+		return "the end of its line"
+	}
+	return s
+}
+
 // Every source file in the repository formats to something that parses
-// to the same tree, keeps every comment, and formats to itself.
+// to the same tree, keeps every comment, and formats to itself: the
+// canonical trees, and the driver's test programs, the code of the
+// documentation and the site's snippets, which need not be canonical
+// but must survive a `deox fmt`.
 func TestRoundTrip(t *testing.T) {
 	var files []string
-	for _, root := range treeRoots(t) {
+	for _, root := range append(treeRoots(t), "../../cmd", "../../docs", "../../htdocs") {
 		files = append(files, sources(t, root)...)
 	}
 	if len(files) < 20 {
@@ -98,6 +155,38 @@ func TestRoundTrip(t *testing.T) {
 			t.Fatal(err)
 		}
 		roundTrip(t, path, src)
+	}
+}
+
+// The awkward shapes under testdata/roundtrip, as written and not as the
+// formatter would write them (.dxin, so that TestTreeIsFormatted leaves
+// them alone): comments inside signatures, expressions, calls and match
+// arms, stacked attributes, long chains and nested closures, braces in
+// plain, interpolated and raw strings, tabs and non-ASCII text, `=>`
+// bodies that are a match or a block, trailing commas, and a file with
+// no final newline; and each again with CRLF line ends, made here since
+// the repository checks text out with LF (.gitattributes). Each must
+// round-trip. Where a comment lands on its line is not asserted, only
+// that it is kept, in order.
+func TestRoundTripAwkward(t *testing.T) {
+	files, err := filepath.Glob("testdata/roundtrip/*.dxin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) < 6 {
+		t.Fatalf("found only %d files", len(files))
+	}
+	for _, path := range files {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		crlf := []byte(strings.ReplaceAll(string(src), "\n", "\r\n"))
+		for _, text := range [][]byte{src, crlf} {
+			if roundTrip(t, path, text) == nil && !t.Failed() {
+				t.Errorf("%s does not parse", path)
+			}
+		}
 	}
 }
 

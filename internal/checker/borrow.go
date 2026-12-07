@@ -427,6 +427,8 @@ func viaHolder(p borrowPlace, h *types.Var) bool {
 // checkMutable reports a mutation or move of the whole of v while a
 // borrow of it, or of anything under it, lives.
 func (c *Checker) checkMutable(v *types.Var, what string, pos token.Pos) bool {
+	c.forcedOn = v.Name()
+	defer func() { c.forcedOn = "" }()
 	if v.MutBind {
 		// A binding of a match mut is the part of the subject it
 		// names: changing it changes that part, under whatever a
@@ -439,7 +441,12 @@ func (c *Checker) checkMutable(v *types.Var, what string, pos token.Pos) bool {
 // checkMutableOp reports a mutation through the place op while a borrow
 // that overlaps it lives. Sibling fields do not overlap.
 func (c *Checker) checkMutableOp(op *operand, what string, pos token.Pos) bool {
-	return c.checkMutablePlaces(c.placesOf(op), what, pos)
+	if op.expr != nil {
+		c.forcedOn = copyName(op.expr)
+	}
+	ok := c.checkMutablePlaces(c.placesOf(op), what, pos)
+	c.forcedOn = ""
+	return ok
 }
 
 func (c *Checker) checkMutablePlaces(places []borrowPlace, what string, pos token.Pos) bool {
@@ -450,9 +457,11 @@ func (c *Checker) checkMutablePlaces(places []borrowPlace, what string, pos toke
 		}
 		b, q := c.borrowedBy(p)
 		why := fmt.Sprintf("since line %d would %s %s", pos.Line, what, p)
+		c.forcedAt = pos
 		for b != nil && (c.copyBorrow(b, why) || c.copyVia(q, why)) {
 			b, q = c.borrowedBy(p)
 		}
+		c.forcedAt = token.Pos{}
 		if b == nil {
 			continue
 		}
@@ -545,7 +554,8 @@ func (c *Checker) checkEscape(op *operand, scope *types.Scope) {
 				c.consume(op, "be the value of this block")
 				return
 			}
-			c.errorf(op.pos, "this value borrows from %s, which is destroyed at the end of this block; call .copy() to get an owned value, or declare %s outside the block", p.root.Name(), p.root.Name())
+			c.errorf(op.pos, "this value borrows from %s, which is destroyed at the end of this block; %s", p.root.Name(),
+				copyOr(op.typ, fmt.Sprintf("call .copy() to get an owned value, or declare %s outside the block", p.root.Name()), fmt.Sprintf("declare %s outside the block (%s)", p.root.Name(), cannotCopy(op.typ))))
 			c.needsCopy(op.typ)
 			return
 		}

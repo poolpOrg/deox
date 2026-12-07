@@ -100,6 +100,10 @@ type Config struct {
 
 // Checker holds the state of one check run.
 type Checker struct {
+	// forcedAt is the change that is making a copy as it is checked
+	// (checkMutablePlaces), recorded with the copy (Info.CopyForcedAt).
+	forcedAt token.Pos
+	forcedOn string
 	// fnPtrConvs are the functions converted to a C function pointer
 	// type that declares effects, in the package being checked; its
 	// effects pass checks each keeps them (fneffects.go).
@@ -881,6 +885,7 @@ func (c *Checker) checkPackage(p *pkg) {
 		}
 	}
 	c.checkRecursive()
+	c.checkInstantiationCycles(p)
 	c.sayFaults()
 	// Pass 6: kernels and what they reach (kernel.go), and effects,
 	// over the package's call graph (effects.go).

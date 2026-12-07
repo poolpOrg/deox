@@ -64,7 +64,7 @@ pub fn mapping() -> Mapping {
 }
 
 /// Sets key to v: in its place when the mapping has it, else last.
-pub fn (m: mut Mapping) insert(key: string, v: own Value) {
+pub fn (m: mut Mapping) insert(key: string, v: Value) {
     match m.index.get(key) {
         Some(i) => {
             m.vals[i] = v

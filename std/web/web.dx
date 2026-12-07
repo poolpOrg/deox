@@ -228,10 +228,10 @@ pub fn client() -> Client => Client{ follow_redirects: true, timeout: 30 * time.
 /// Timeout once the client's timeout has passed. Inside a task scope it
 /// ends with Cancelled when the scope is cancelled, by its deadline or
 /// a sibling's error (task.done()).
-pub fn (c: Client) send(req: own Request) -> Response! => c.send_until(req, task.done())
+pub fn (c: Client) send(req: Request) -> Response! => c.send_until(req, task.done())
 
 /// send, given up with Cancelled once ctx is done.
-pub fn (c: Client) send_ctx(ctx: context.Context, req: own Request) -> Response! {
+pub fn (c: Client) send_ctx(ctx: context.Context, req: Request) -> Response! {
     return c.send_until(req, ctx.done())
 }
 

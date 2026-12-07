@@ -260,7 +260,7 @@ fn ks(xs: List[float], d: Continuous) -> float {
     }
 }
 
-fn failed[T](r: own T!) -> bool {
+fn failed[T](r: T!) -> bool {
     match r {
         Ok(_)  => return false
         Err(_) => return true

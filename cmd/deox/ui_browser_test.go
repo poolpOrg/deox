@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -239,6 +240,62 @@ func TestUIOpsBrowser(t *testing.T) {
 	uiBrowsers(t, "uiops", filepath.Join("testdata", "uiops"), "", func(t *testing.T, app, dom string) {
 		if report := regexp.MustCompile(`<p id="report">[^<]*</p>`).FindString(app); report != `<p id="report">ok</p>` {
 			t.Errorf("the page's verdict: %s", report)
+		}
+	})
+}
+
+// TestUIFloodBrowser: messages from tasks of their own, a thousand
+// posted to the window at once, faster than frames, cost a render a
+// frame at most (docs/components.md, step 10). The loop renders a
+// click's message at once, but not again before a frame has passed:
+// one render for each message would be a view and a diff each, most
+// of them never painted.
+func TestUIFloodBrowser(t *testing.T) {
+	uiBrowsers(t, "uiflood", filepath.Join("testdata", "uiflood"), "", func(t *testing.T, app, dom string) {
+		m := regexp.MustCompile(`<p id="report">(\d+) renders=(\d+) frames=(\d+) ms=(\d+)</p>`).FindStringSubmatch(dom)
+		if m == nil {
+			t.Fatalf("the page gave no report:\n%s", dom)
+		}
+		n, _ := strconv.Atoi(m[1])
+		renders, _ := strconv.Atoi(m[2])
+		frames, _ := strconv.Atoi(m[3])
+		t.Logf("%d messages: %d renders in %d frames, %s ms", n, renders, frames, m[4])
+		if n != 1000 {
+			t.Errorf("the component counted %d messages of 1000", n)
+		}
+		if renders > frames+1 {
+			t.Errorf("%d messages from tasks of their own cost %d renders in %d frames: more than one a frame", n, renders, frames)
+		}
+	})
+}
+
+// TestUIBurstBrowser: a thousand clicks in one turn of the page, a
+// script clicking a button in a loop, each click's listener run before
+// std/ui's loop can take one, are a thousand messages: none is dropped.
+func TestUIBurstBrowser(t *testing.T) {
+	uiBrowsers(t, "uiburst", filepath.Join("testdata", "uiburst"), "", func(t *testing.T, app, dom string) {
+		m := regexp.MustCompile(`<p id="report">(\d+)</p>`).FindStringSubmatch(dom)
+		if m == nil {
+			t.Fatalf("the page gave no report:\n%s", dom)
+		}
+		if m[1] != "1000" {
+			t.Errorf("a thousand clicks in one turn: the component counted %s", m[1])
+		}
+	})
+}
+
+// TestUIOrderBrowser: the page's events, of the mount, of the window
+// and the address's, dispatched in one turn, reach the component in
+// the order they happened, and a command's message after them, as it
+// was sent after them.
+func TestUIOrderBrowser(t *testing.T) {
+	uiBrowsers(t, "uiorder", filepath.Join("testdata", "uiorder"), "", func(t *testing.T, app, dom string) {
+		m := regexp.MustCompile(`<p id="report">([^<]*)</p>`).FindStringSubmatch(dom)
+		if m == nil {
+			t.Fatalf("the page gave no report:\n%s", dom)
+		}
+		if want := "click window address click task"; m[1] != want {
+			t.Errorf("the messages came as %q, want %q", m[1], want)
 		}
 	})
 }

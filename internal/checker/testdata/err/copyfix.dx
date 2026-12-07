@@ -1,0 +1,89 @@
+// The fix a move error offers is a copy only where the type can be
+// copied. Conn has a drop and cannot be: each message says what to do
+// instead, one case for each place that writes such a fix.
+struct Conn {
+    id: string
+}
+
+fn (c: own Conn) drop() => println(f"drop {c.id}")
+
+fn conn(id: string) -> Conn => Conn{ id: id }
+
+fn keep(c: Conn) -> int {
+    let n = c.id.len()
+    drop(c)
+    return n
+}
+
+struct Two {
+    a: Conn
+    b: Conn
+}
+
+struct Holder {
+    c: Conn
+}
+
+fn first(h: Holder) -> borrow Conn => h.c
+
+let G: Conn = Conn{ id: "g" }
+
+fn guarded() -> int {
+    let o = Some(conn("a"))
+    match own o {
+        Some(c) if keep(c) > 0 => return 1  // ERROR "cannot pass c by own in a guard: the arm owns c only once its guard holds, and until then it is a borrow; Conn cannot be copied: do this in the arm's body"
+        _                      => return 0
+    }
+}
+
+fn borrowed_of(o: Option[Conn]) -> int {
+    if let Some(c) = o { return keep(c) }  // ERROR "cannot pass c by own with a borrow of c; Conn cannot be copied: pass ownership of c with own, or borrow it where it is used"
+    return 0
+}
+
+fn field(t: Two) -> int {
+    let n = keep(t.a)  // ERROR "cannot move a field out of t to pass c by own; Conn cannot be copied: take t apart with let Two{ field, ... } = t"
+    drop(t)
+    return n
+}
+
+fn global() -> int => keep(G)  // ERROR "cannot move the package-level value G; Conn cannot be copied: borrow G where it is used, share it through a ref, or make it a local that one owner moves"
+
+fn closure(o: Option[Conn]) -> fn() -> int {
+    if let Some(c) = o {
+        return fn() -> int => c.id.len()  // ERROR "closure captures c, which is a borrow, but the closure outlives this scope; Conn cannot be copied: give the closure an owned value, moved into it, or keep the closure within this scope"
+    }
+    return fn() -> int => 0
+}
+
+fn store_local(o: Option[Conn]) {
+    if let Some(c) = o {
+        let mut y = conn("y")
+        y = c  // ERROR "cannot store a borrow in y; Conn cannot be copied: store a value moved from its owner" // ERROR "cannot assign to y with a borrow of c; Conn cannot be copied"
+    }
+}
+
+fn store_field(h: mut Holder, o: Option[Conn]) {
+    if let Some(c) = o { h.c = c }  // ERROR "cannot store a borrow; Conn cannot be copied: store a value moved from its owner" // ERROR "cannot assign with a borrow of c; Conn cannot be copied"
+}
+
+fn send(ch: chan Conn, o: Option[Conn]) {
+    if let Some(c) = o { ch <- c }  // ERROR "cannot send a borrow; the receiver would outlive it. Send a value moved from its owner: Conn cannot be copied"
+}
+
+fn parts(h: Holder) -> Conn => h.c  // ERROR "cannot return a borrow of parameter h as an owned value; declare the result '-> borrow Conn', or take h by own and return it (Conn cannot be copied)"
+
+fn ret(o: Option[Conn]) -> Conn {
+    if let Some(c) = o { return c }  // ERROR "cannot return a borrow as an owned value; return a value moved from its owner (Conn cannot be copied), or declare the result '-> borrow Conn'"
+    return conn("r")
+}
+
+fn block() -> int {
+    let y = {
+        let h = Holder{ c: conn("h") }
+        first(h)  // ERROR "this value borrows from h, which is destroyed at the end of this block; declare h outside the block (Conn cannot be copied)"
+    }
+    return y.id.len()
+}
+
+fn main() { }

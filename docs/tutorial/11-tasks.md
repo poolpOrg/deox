@@ -189,7 +189,7 @@ code/11_borrow.dx:15:13: conn was moved at line 13 and cannot be used again; Con
 
 The fix is to finish with `conn` before the start, or to lend it to a
 scope's task, below. A closure that moves a resource it captured out,
-to a function that takes it `own`, is refused too, since a task may
+to a function that keeps it, is refused too, since a task may
 not give away what it holds: hand the resource over in an `Option`
 the task takes it from (`let mut slot = Some(conn)`, then
 `slot.take()` in the closure).

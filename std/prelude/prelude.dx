@@ -42,7 +42,7 @@ pub interface Formattable {
 // What Ok holds, or a panic with op and the error's message: the call
 // an operator whose method is `@trap` is (SPEC §3.1). No program names
 // it; the checker writes it.
-fn trapped[T, E: Error](r: own Result[T, E], op: string) -> T {
+fn trapped[T, E: Error](r: Result[T, E], op: string) -> T {
     match own r {
         Ok(v)  => return v
         Err(e) => panic(f"{op}: {e.message()}")
@@ -82,7 +82,7 @@ fn trapped[T, E: Error](r: own Result[T, E], op: string) -> T {
 // without the newline. It takes the
 // write's result and drops it. No program names it; the checker writes
 // it.
-fn printed[E](r: own Result[(), E]) { }
+fn printed[E](r: Result[(), E]) => drop(r)
 /// Writes s and a newline to standard error, at once and whole, as
 /// println does to standard output, and several things joined by one
 /// space as it does: eprintln("cannot bind", addr).
@@ -155,7 +155,7 @@ pub fn (o: Option[T]) is_none() -> bool => o == None
 pub fn (o: mut Option[T]) take() -> Option[T] => replace(&o, None)
 
 /// Puts Some(v) in the option and returns what it held.
-pub fn (o: mut Option[T]) replace(v: own T) -> Option[T] => replace(&o, Some(v))
+pub fn (o: mut Option[T]) replace(v: T) -> Option[T] => replace(&o, Some(v))
 
 /// A growable sequence. Its buffer is counted: a copy shares it, and
 /// the first change made through one of the copies copies it (SPEC §2.2).
@@ -234,8 +234,10 @@ pub fn (l: mut List[T]) truncate(n: int) {
     while l.len() > n { discard l.pop() }
 }
 
-/// Inserts x at i, shifting the rest up; i may be len().
-pub fn (l: mut List[T]) insert(i: int, x: own T) {
+/// Inserts x at i, shifting the rest up; i may be len(). An i below 0
+/// or past len() panics.
+pub fn (l: mut List[T]) insert(i: int, x: T) {
+    if i < 0 || i > l.len() { panic(f"insert: index {i} out of range for length {l.len()}") }
     l.push(x)
     let mut j = l.len() - 1
     while j > i {
@@ -259,7 +261,7 @@ pub fn (l: List[T]) binary_search(x: T, less: fn(T, T) -> bool) -> Option[int] {
 }
 
 /// Inserts x where it keeps a list sorted by less, after equal elements.
-pub fn (l: mut List[T]) insert_sorted(x: own T, less: fn(T, T) -> bool) {
+pub fn (l: mut List[T]) insert_sorted(x: T, less: fn(T, T) -> bool) {
     let mut lo: int = 0
     let mut hi = l.len()
     while lo < hi {
@@ -286,7 +288,7 @@ pub fn (l: mut List[T]) dedup(eq: fn(T, T) -> bool) {
 }
 
 /// Consumes the list into an iterator over its elements, in order.
-pub fn (l: own List[T]) into_iter() -> ListIter[T] {
+pub fn (l: List[T]) into_iter() -> ListIter[T] {
     let mut items = l
     items.reverse()
     return ListIter[T]{ items: items }
@@ -336,7 +338,7 @@ pub struct Mapped[I: Iterator, U] {
 
 /// An iterator over f applied to each element of it. Nothing is
 /// computed until the result is driven, and then one element at a time.
-pub fn map[I: Iterator, U](it: own I, f: own fn(I.Item) -> U) -> Mapped[I, U] {
+pub fn map[I: Iterator, U](it: I, f: fn(I.Item) -> U) -> Mapped[I, U] {
     return Mapped[I, U]{ it: it, f: f }
 }
 
@@ -357,7 +359,7 @@ pub struct Filtered[I: Iterator] {
 
 /// An iterator over the elements of it for which keep returns true, in
 /// order.
-pub fn filter[I: Iterator](it: own I, keep: own fn(I.Item) -> bool) -> Filtered[I] {
+pub fn filter[I: Iterator](it: I, keep: fn(I.Item) -> bool) -> Filtered[I] {
     return Filtered[I]{ it: it, keep: keep }
 }
 
@@ -378,7 +380,7 @@ pub struct Taken[I: Iterator] {
 
 /// An iterator over the first n elements of it, or all of them when it
 /// has fewer. It asks it for no more than n.
-pub fn take[I: Iterator](it: own I, n: int) -> Taken[I] => Taken[I]{ it: it, left: n }
+pub fn take[I: Iterator](it: I, n: int) -> Taken[I] => Taken[I]{ it: it, left: n }
 
 /// The next element while fewer than n have been given; None after.
 pub fn (t: mut Taken[I]) next() -> Option[I.Item] {
@@ -394,7 +396,7 @@ pub struct Enumerated[I: Iterator] {
 }
 
 /// An iterator over (index, element) pairs, the index counting from 0.
-pub fn enumerate[I: Iterator](it: own I) -> Enumerated[I] => Enumerated[I]{ it: it, i: 0 }
+pub fn enumerate[I: Iterator](it: I) -> Enumerated[I] => Enumerated[I]{ it: it, i: 0 }
 
 /// The next element with its index, or None at the end.
 pub fn (e: mut Enumerated[I]) next() -> Option[(int, I.Item)] {
@@ -415,9 +417,7 @@ pub struct Zipped[A: Iterator, B: Iterator] {
 
 /// An iterator over pairs of the elements of a and b, ending when
 /// either one ends.
-pub fn zip[A: Iterator, B: Iterator](a: own A, b: own B) -> Zipped[A, B] {
-    return Zipped[A, B]{ a: a, b: b }
-}
+pub fn zip[A: Iterator, B: Iterator](a: A, b: B) -> Zipped[A, B] => Zipped[A, B]{ a: a, b: b }
 
 /// The next pair, or None once either iterator has ended.
 pub fn (z: mut Zipped[A, B]) next() -> Option[(A.Item, B.Item)] {
@@ -427,7 +427,7 @@ pub fn (z: mut Zipped[A, B]) next() -> Option[(A.Item, B.Item)] {
 }
 
 /// fold(it, init, f): f over the elements, from init.
-pub fn fold[I: Iterator, A](it: own I, init: own A, f: fn(A, I.Item) -> A) -> A {
+pub fn fold[I: Iterator, A](it: I, init: A, f: fn(A, I.Item) -> A) -> A {
     let mut i = it
     let mut acc = init
     while let Some(x) = i.next() {
@@ -437,7 +437,7 @@ pub fn fold[I: Iterator, A](it: own I, init: own A, f: fn(A, I.Item) -> A) -> A 
 }
 
 /// The number of elements.
-pub fn count[I: Iterator](it: own I) -> int {
+pub fn count[I: Iterator](it: I) -> int {
     let mut i = it
     let mut n: int = 0
     while let Some(_) = i.next() { n += 1 }
@@ -445,7 +445,7 @@ pub fn count[I: Iterator](it: own I) -> int {
 }
 
 /// The elements, in a list.
-pub fn collect[I, T](it: own I) -> List[T] where I: Iterator, I.Item == T {
+pub fn collect[I, T](it: I) -> List[T] where I: Iterator, I.Item == T {
     let mut i = it
     let mut out = [T][]
     while let Some(x) = i.next() { out.push(x) }
@@ -453,7 +453,7 @@ pub fn collect[I, T](it: own I) -> List[T] where I: Iterator, I.Item == T {
 }
 
 /// Whether some element satisfies pred.
-pub fn any[I: Iterator](it: own I, pred: fn(I.Item) -> bool) -> bool {
+pub fn any[I: Iterator](it: I, pred: fn(I.Item) -> bool) -> bool {
     let mut i = it
     while let Some(x) = i.next() {
         if pred(x) { return true }
@@ -462,7 +462,7 @@ pub fn any[I: Iterator](it: own I, pred: fn(I.Item) -> bool) -> bool {
 }
 
 /// Whether every element satisfies pred.
-pub fn all[I: Iterator](it: own I, pred: fn(I.Item) -> bool) -> bool {
+pub fn all[I: Iterator](it: I, pred: fn(I.Item) -> bool) -> bool {
     let mut i = it
     while let Some(x) = i.next() {
         if !pred(x) { return false }
@@ -568,7 +568,7 @@ pub struct Set[T: hashable + equatable] {
 pub fn Set[T].with_capacity(n: int) -> Set[T] => Set[T]{ m: Map[T, ()].with_capacity(n) }
 
 /// Adds x; false when it was already there.
-pub fn (s: mut Set[T]) insert(x: own T) -> bool {
+pub fn (s: mut Set[T]) insert(x: T) -> bool {
     if s.m.contains(x) { return false }
     s.m.insert(x, ())
     return true
@@ -599,10 +599,10 @@ pub struct Deque[T] {
 }
 
 /// Adds x at the back.
-pub fn (d: mut Deque[T]) push_back(x: own T) => d.tail.push(x)
+pub fn (d: mut Deque[T]) push_back(x: T) => d.tail.push(x)
 
 /// Adds x at the front.
-pub fn (d: mut Deque[T]) push_front(x: own T) => d.head.push(x)
+pub fn (d: mut Deque[T]) push_front(x: T) => d.head.push(x)
 
 /// Removes and returns the front element; None when the deque is
 /// empty.
@@ -648,7 +648,7 @@ pub struct Heap[T] {
 
 /// An empty heap ordered by less, which says whether its first
 /// argument comes out before its second.
-pub fn heap[T](less: own fn(T, T) -> bool) -> Heap[T] => Heap[T]{ items: [T][], less: less }
+pub fn heap[T](less: fn(T, T) -> bool) -> Heap[T] => Heap[T]{ items: [T][], less: less }
 
 fn (h: Heap[T]) before(i: int, j: int) -> bool {
     let a = h.items.get(i) or panic("heap: index")
@@ -657,7 +657,7 @@ fn (h: Heap[T]) before(i: int, j: int) -> bool {
 }
 
 /// Adds x, in time logarithmic in the heap's size.
-pub fn (h: mut Heap[T]) push(x: own T) {
+pub fn (h: mut Heap[T]) push(x: T) {
     h.items.push(x)
     let mut i = h.items.len() - 1
     while i > 0 {
@@ -781,7 +781,7 @@ pub fn (m: mut OrderedMap[K, V]) update(k: K, f: fn(mut V)) -> bool {
 /// Inserts init under k when k is absent, then runs f on the value of
 /// k, in place. A key that is there keeps its value, and k and init
 /// are dropped.
-pub fn (m: mut OrderedMap[K, V]) upsert(k: own K, init: own V, f: fn(mut V)) {
+pub fn (m: mut OrderedMap[K, V]) upsert(k: K, init: V, f: fn(mut V)) {
     let mut n = m.find(k)
     if n == tree_nil {
         // A new node is always the last of the list, wherever the
@@ -862,7 +862,7 @@ fn (m: mut OrderedMap[K, V]) rebalance(n: int) -> int {
 
 /// Inserts under n, returning the subtree's new root; a present key
 /// takes the new value.
-fn (m: mut OrderedMap[K, V]) insert_at(n: int, k: own K, v: own V) -> int {
+fn (m: mut OrderedMap[K, V]) insert_at(n: int, k: K, v: V) -> int {
     if n == tree_nil {
         let mut vals = [V][]
         vals.push(v)
@@ -886,7 +886,7 @@ fn (m: mut OrderedMap[K, V]) insert_at(n: int, k: own K, v: own V) -> int {
 }
 
 /// Inserts k with v, replacing the value of a key already present.
-pub fn (m: mut OrderedMap[K, V]) insert(k: own K, v: own V) {
+pub fn (m: mut OrderedMap[K, V]) insert(k: K, v: V) {
     let r = m.insert_at(m.root, k, v)
     m.root = r
 }

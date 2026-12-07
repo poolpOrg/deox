@@ -366,6 +366,8 @@ fn vector_lines(kind: string) -> List[List[string]] {
     assert(e[0] == 2 && e[3] == 1, "fftshift of 4")
     assert(good_size(1) == 1 && good_size(7) == 8 && good_size(11) == 12 && good_size(1001) == 1024 && good_size(1025) == 1080, "good sizes")
     assert(radices(240).len() == 4 && radices(1).len() == 0 && radices(1009).len() == 1, "radices")
+    // 8s up to radix8_max, 4s past it.
+    assert(radices(4096).len() == 4 && radices(4096)[0] == 8 && radices(8192).len() == 7 && radices(8192)[0] == 4, "radix 8")
 }
 
 // The bits of transforms of every kind, as one FNV-1a hash: the same on
@@ -389,5 +391,53 @@ fn vector_lines(kind: string) -> List[List[string]] {
         }
     }
     println(f"bits: {h}")
-    assert(h == 6846298700391229321, f"the transforms' bits hash to {h}")
+    assert(h == 12856524887816590382, f"the transforms' bits hash to {h}")
+}
+
+// The bins of an even n's real transform, scalar: the transform of h
+// and RealPlan.separated for every bin, which forward_with computes in
+// lanes for the bins between 0 and h.
+fn scalar_bins[T: floating](p: RealPlan[T], xs: []T) -> List[complex.Complex[T]] {
+    let h = p.n / 2
+    let im = p.inner.im_at(1)
+    let mut s = List[T].filled(p.scratch_len(), T())
+    for j in 0..h {
+        s[j] = xs[2 * j]
+        s[im + j] = xs[2 * j + 1]
+    }
+    p.inner.raw(&s[..], 1)
+    let mut out = [complex.Complex[T]][]
+    for k in 0..h + 1 { out.push(p.separated(s[..], h, im, k)) }
+    return out
+}
+
+// The separating pass in lanes against the scalar one, float, f64 and
+// f32, every even length to 300 and a few long ones.
+@test fn real_lanes_are_the_scalar_separation() {
+    let mut lengths = [int][]
+    for n in (1 as int)..151 { lengths.push(2 * n) }
+    for n in [1000, 4096, 6000, 65536] { lengths.push(n as int) }
+    for n in lengths {
+        let xs = reals(n, 3)
+        let mut a = List[complex.Complex[float]].filled(n / 2 + 1, complex.of(0.0, 0.0))
+        RealPlan[float].new(n).forward(xs[..], &a[..])
+        let b = scalar_bins(RealPlan[float].new(n), xs[..])
+        let mut x64 = [f64][]
+        let mut x32 = [f32][]
+        for x in xs {
+            x64.push(x as f64)
+            x32.push(x as f32)
+        }
+        let mut a64 = List[complex.Complex[f64]].filled(n / 2 + 1, complex.of(0.0 as f64, 0.0 as f64))
+        RealPlan[f64].new(n).forward(x64[..], &a64[..])
+        let b64 = scalar_bins(RealPlan[f64].new(n), x64[..])
+        let mut a32 = List[complex.Complex[f32]].filled(n / 2 + 1, complex.of(0.0 as f32, 0.0 as f32))
+        RealPlan[f32].new(n).forward(x32[..], &a32[..])
+        let b32 = scalar_bins(RealPlan[f32].new(n), x32[..])
+        for k in 0..n / 2 + 1 {
+            assert(float.to_bits(a[k].re) == float.to_bits(b[k].re) && float.to_bits(a[k].im) == float.to_bits(b[k].im), f"float at {n}, bin {k}")
+            assert(f64.to_bits(a64[k].re) == f64.to_bits(b64[k].re) && f64.to_bits(a64[k].im) == f64.to_bits(b64[k].im), f"f64 at {n}, bin {k}")
+            assert(f32.to_bits(a32[k].re) == f32.to_bits(b32[k].re) && f32.to_bits(a32[k].im) == f32.to_bits(b32[k].im), f"f32 at {n}, bin {k}")
+        }
+    }
 }

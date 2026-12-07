@@ -1183,6 +1183,10 @@ fn same_words(ws: []u32, base: int) -> bool {
 // The shader module, layouts and pipeline of p.
 fn (d: Device) build(p: mut Pipe, code: *u32, words: int, entry: string, count: u32) -> ()! {
     let device = d.core.device
+    // C would read the entry point up to a NUL: "main\0x" is not main.
+    for i in 0..entry.len() {
+        if entry[i] == 0 { return Err(Unsupported(why: "an entry point name with a NUL in it")) }
+    }
     let name = ffi.to_cstring(entry)
     unsafe {
         let mut smci = VkShaderModuleCreateInfo{
@@ -1241,13 +1245,16 @@ fn (d: Device) build(p: mut Pipe, code: *u32, words: int, entry: string, count: 
 }
 
 // What of p was built, destroyed.
-fn destroy_pipe(device: *mut VkDevice_T, p: own Pipe) {
+fn destroy_pipe(device: *mut VkDevice_T, p: Pipe) {
     unsafe {
         if p.pipeline != nil { vkDestroyPipeline(device, p.pipeline, nil) }
         if p.layout != nil { vkDestroyPipelineLayout(device, p.layout, nil) }
         if p.set_layout != nil { vkDestroyDescriptorSetLayout(device, p.set_layout, nil) }
         if p.module != nil { vkDestroyShaderModule(device, p.module, nil) }
     }
+    // It takes p: what it held is destroyed, and the caller holds none
+    // of it after.
+    drop(p)
 }
 
 // ---------------------------------------------------------------------

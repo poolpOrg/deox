@@ -81,6 +81,133 @@ main.dx:12: Pass it as a mutable borrow: add &
 	}
 }
 
+// TestCLIMistakes checks what deox says to the usual mistakes at the
+// command line (errors-firstrun): one line each, the command or file
+// it may have meant, the command's own usage when its PATH is missing,
+// and exit 2 for a usage mistake, 1 for a missing file or program.
+func TestCLIMistakes(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "hello.dx"), []byte("fn main() {\n    println(\"hi\")\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, sub := range []string{"lib", "empty"} {
+		if err := os.Mkdir(filepath.Join(dir, sub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "lib", "add.dx"), []byte("fn add(a: int, b: int) -> int => a + b\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		args []string
+		code int
+		want string // the whole of standard error
+	}{
+		{[]string{"rnu", "hello.dx"}, 2, "deox: there is no command \"rnu\"; did you mean run? `deox help` lists them\n"},
+		{[]string{"buidl", "hello.dx"}, 2, "deox: there is no command \"buidl\"; did you mean build? `deox help` lists them\n"},
+		{[]string{"zzz"}, 2, "deox: there is no command \"zzz\"; `deox help` lists them\n"},
+		{[]string{"help", "tset"}, 2, "deox help: there is no command \"tset\"; did you mean test? `deox help` lists them\n"},
+		{[]string{"fmt"}, 2, "usage: deox fmt [-l|-check|-d] PATH...\n       deox fmt -\n"},
+		{[]string{"run", "nofile.dx"}, 1, "deox run: nofile.dx: no such file or directory\n"},
+		{[]string{"run", "hello"}, 1, "deox run: hello: no such file or directory; did you mean hello.dx?\n"},
+		{[]string{"check", "helo.dx"}, 1, "deox check: helo.dx: no such file or directory; did you mean hello.dx?\n"},
+		{[]string{"fmt", "nofile.dx"}, 1, "deox fmt: nofile.dx: no such file or directory\n"},
+		{[]string{"check", "empty"}, 1, "deox check: no .dx files in empty for " + runtime.GOOS + "/" + runtime.GOARCH + "\n"},
+		{[]string{"run", "lib"}, 1, "lib has no fn main: a program starts at fn main(); for a package of tests, deox test lib\n"},
+		{[]string{"test", "hello.dx"}, 2, "deox test: hello.dx is a file; deox test DIR runs the tests of the package in DIR: deox test .\n"},
+	} {
+		out, errs, code := cli(t, cache, dir, "", c.args...)
+		if code != c.code || errs != c.want {
+			t.Errorf("deox %s: exit %d, want %d\n%s%s--- want\n%s", strings.Join(c.args, " "), code, c.code, out, errs, c.want)
+		}
+	}
+	for _, cmd := range []string{"build", "test", "check"} {
+		_, errs, code := cli(t, cache, dir, "", cmd)
+		if code != 2 || !strings.HasPrefix(errs, "usage: deox "+cmd+" ") || strings.Count(errs, "\n") > 4 {
+			t.Errorf("deox %s alone: exit %d\n%s", cmd, code, errs)
+		}
+	}
+	if _, errs, code := cli(t, cache, dir, "", "build", "-target", "linux/amd65", "hello.dx"); code != 2 || !strings.Contains(errs, "; did you mean amd64?") {
+		t.Errorf("a mistyped target: exit %d\n%s", code, errs)
+	}
+}
+
+// TestFixNewcomer checks deox fix on what a newcomer from another
+// language writes (errors-newcomer): nil, null and True for None and
+// true, a struct built with parentheses, a method read where it was
+// meant to be called, and println given a format and its arguments,
+// which is valid and warned of, and written as the f-string.
+func TestFixNewcomer(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	const before = `struct P {
+    x: int
+    y: int
+}
+
+fn find(xs: List[int], v: int) -> int? {
+    for x in xs {
+        if x == v { return Some(x) }
+    }
+    return nil
+}
+
+fn main() {
+    let xs = [1, 2]
+    let n = 3
+    let s: string? = null
+    let ok = True
+    let p = P(x: 1, y: 2)
+    let m = xs.len
+    println("n = {} of {}", n, m)
+    println(f"{p.x} {ok} {s or "none"} {find(xs, 2) or 0} {xs.len}")
+}
+`
+	const after = `struct P {
+    x: int
+    y: int
+}
+
+fn find(xs: List[int], v: int) -> int? {
+    for x in xs {
+        if x == v { return Some(x) }
+    }
+    return None
+}
+
+fn main() {
+    let xs = [1, 2]
+    let n = 3
+    let s: string? = None
+    let ok = true
+    let p = P{ x: 1, y: 2 }
+    let m = xs.len()
+    println(f"n = {n} of {m}")
+    println(f"{p.x} {ok} {s or "none"} {find(xs, 2) or 0} {xs.len()}")
+}
+`
+	const notes = `main.dx:10: Write None for nil
+main.dx:16: Write None for null
+main.dx:17: Write true for True
+main.dx:18: Write the struct literal
+main.dx:19: Call len
+main.dx:20: Write the f-string
+main.dx:21: Call len
+`
+	path := filepath.Join(dir, "main.dx")
+	if err := os.WriteFile(path, []byte(before), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "fix", "main.dx"); code != 0 || out != notes {
+		t.Errorf("deox fix: exit %d\n%s%s", code, out, errs)
+	}
+	if now, _ := os.ReadFile(path); string(now) != after {
+		t.Errorf("deox fix wrote:\n%s", now)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "run", "main.dx"); code != 0 || out != "n = 3 of 2\n1 true none 2 2\n" {
+		t.Errorf("the fixed file: exit %d\n%s%s", code, out, errs)
+	}
+}
+
 // TestFixKeepsImportsUsedInFStrings checks that a package used only
 // inside an f-string is not taken for an unused import.
 func TestFixKeepsImportsUsedInFStrings(t *testing.T) {

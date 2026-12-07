@@ -1,0 +1,54 @@
+// A burst of events in one turn of the page (cmd/deox's
+// TestUIBurstBrowser): page_wasi.js clicks a button of the component
+// TOTAL times in a loop, so that every click's listener runs before the
+// loop of std/ui can take one. The component counts the clicks and the
+// page reports how many it counted: all of them, none dropped.
+
+import "dom"
+import "ui"
+
+@noblock extern "js" fn burst(n: f64)
+
+const TOTAL = 1000
+
+enum Msg {
+    Click
+    Go
+    // Five seconds have passed without every click counted.
+    Late
+}
+
+struct Burst {
+    n: int
+}
+
+@noblock
+fn (s: mut Burst) update(m: Msg) -> ui.Cmd[Msg] {
+    match m {
+        Click => {
+            s.n += 1
+            if s.n == TOTAL { return ui.stop() }
+        }
+        Go    => {
+            unsafe { burst(TOTAL as f64) }
+        }
+        Late  => return ui.stop()
+    }
+    return ui.none()
+}
+
+fn (s: Burst) view() -> ui.Node[Msg] {
+    return ui.button([ui.id("b"), ui.on_click(Msg.Click)], [ui.text(f"{s.n}")])
+}
+
+fn main() {
+    let mount = dom.create("main")
+    mount.set_attr("id", "app")
+    dom.body().append(mount)
+    let first = ui.batch([ui.task(fn() => Msg.Go), ui.after(5000, Msg.Late)])
+    let end = ui.start(mount, Burst{ n: 0 }, first)
+    let report = dom.create("p")
+    report.set_attr("id", "report")
+    report.set_text(f"{end.n}")
+    dom.body().append(report)
+}

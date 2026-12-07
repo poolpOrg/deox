@@ -278,12 +278,12 @@ fn zip64_field(extra: string, q: int) -> int? {
 /// read the members from: a file, a string, a section of either. The
 /// directory is read and checked now, with every member's local
 /// header; nothing is decompressed yet.
-pub fn read_from[R: io.ReaderAt](r: own R, n: u64) -> Archive! {
+pub fn read_from[R: io.ReaderAt](r: R, n: u64) -> Archive! {
     let src: io.ReaderAt = r
     return parse(src, n as int)
 }
 
-fn parse(src: own io.ReaderAt, n: int) -> Archive! {
+fn parse(src: io.ReaderAt, n: int) -> Archive! {
     if n < 22 { return bad(0, "too short to be a zip file") }
     // The end record is the last thing in the file but for a comment
     // of at most 65535 bytes; the ZIP64 locator, when there is one,
@@ -593,7 +593,7 @@ fn central(m: Member, kind: int) -> Central {
 }
 
 /// Writes a zip archive to w.
-pub fn writer[W: io.Writer](w: own W) -> Writer[W] {
+pub fn writer[W: io.Writer](w: W) -> Writer[W] {
     return Writer[W]{ dst: w, at: 0, done: [Central][], open: false, cur: central(member(""), 0), d: flate.deflater(6), pending: [string][], held: 0, closed: false, why: "", comment: "" }
 }
 

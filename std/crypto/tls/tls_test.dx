@@ -266,12 +266,57 @@ fn greet(l: Listener, n: int) {
     assert(host_of("[::1]:443") == "::1" && host_of("[2001:db8::7]:8443") == "2001:db8::7", "an IPv6 host comes out of its brackets")
     assert(host_of("::1:443") == "" && host_of("example.com") == "", "what net.dial refuses has no host")
     assert(bare_name("[::1]") == "::1" && bare_name("::1") == "::1" && bare_name("example.com") == "example.com" && bare_name("[") == "[" && bare_name("") == "", "bare_name")
+    // A fully qualified name's trailing dot; a dot alone and two are
+    // left.
+    assert(bare_name("example.com.") == "example.com" && bare_name(".") == "." && bare_name("example.com..") == "example.com..", "a trailing dot")
     assert(is_ip("::1") && is_ip("2001:db8::7") && is_ip("127.0.0.1"), "addresses")
     assert(!is_ip("example.com") && !is_ip("localhost") && !is_ip("1.example") && !is_ip(""), "names")
     let mut cfg = config()
     assert(dial_name("[::1]:443", cfg) == "::1" && dial_name("example.com:443", cfg) == "example.com", "dial verifies the address's host")
     cfg.server_name = "other.example"
     assert(dial_name("[::1]:443", cfg) == "other.example", "unless the Config names one")
+}
+
+// The first bytes a client sends to a TCP listener, its ClientHello.
+fn first_bytes(l: net.Listener, out: chan string) {
+    let c = l.accept() or return
+    let mut sb = ""
+    while sb.len() < 200 {
+        let b = c.read(4096) or break
+        if b.len() == 0 { break }
+        sb.push(b)
+    }
+    out <- sb
+}
+
+fn hello_to(addr: string, cfg: Config, name: string) {
+    let tcp = net.dial(addr) or return
+    discard client(tcp, cfg, name)
+}
+
+@test fn a_trailing_dot_is_not_sent_and_the_name_verifies() -> ()! {
+    let dir = pki() or return Ok
+    // The ClientHello's server_name, read off the wire.
+    let raw = net.listen("127.0.0.1:0")?
+    let raw_addr = raw.addr()
+    let got = chan string(1)
+    let g = task.group()
+    let (rl, o) = (raw, got)
+    g.start(fn() { first_bytes(rl, o) })
+    let (ra, cfg) = (raw_addr, client_cfg(dir))
+    g.start(fn() { hello_to(ra, cfg, "localhost.") })
+    let hello = <-got or ""
+    assert(strings.contains(hello, "\x00\x09localhost") && !strings.contains(hello, "localhost."), f"the ClientHello names {hello.len()} bytes")
+    // And the certificate for localhost verifies for "localhost.".
+    let l = listen("127.0.0.1:0", server_cfg(dir, "server"))?
+    let addr = l.addr()
+    g.start(fn() { greet(l, 1) })
+    let mut cfg2 = client_cfg(dir)
+    cfg2.server_name = "localhost."
+    let mut c = dial(addr, cfg2)?
+    assert(c.recv(10)? == "hi", "greeting")
+    discard os.remove_all(dir)
+    return Ok
 }
 
 // ---------------------------------------------------------------------------
@@ -604,7 +649,7 @@ fn send_in_pieces(c: mut Conn, data: string) -> ()! {
 
 let transfer: int = 3 * 1024 * 1024
 
-fn big_serve(conn: own Conn) -> string! {
+fn big_serve(conn: Conn) -> string! {
     let mut c = conn
     let id = c.recv(1)?
     if id.len() != 1 { return Ok("no id") }
@@ -619,7 +664,7 @@ fn big_serve(conn: own Conn) -> string! {
     return Ok("fine")
 }
 
-fn big_serve_task(conn: own Conn, out: chan string) => out <- report(big_serve(conn))
+fn big_serve_task(conn: Conn, out: chan string) => out <- report(big_serve(conn))
 
 fn big_accept(l: Listener, n: int, out: chan string) {
     let conns = task.group()
@@ -637,7 +682,7 @@ fn big_accept(l: Listener, n: int, out: chan string) {
     conns.wait()
 }
 
-fn big_client(ctx: own Context, addr: string, seed: int) -> string! {
+fn big_client(ctx: Context, addr: string, seed: int) -> string! {
     let mut c = ctx.client(net.dial(addr)?, "localhost")?
     let mut id = ""
     id.push_byte(seed as u8)
@@ -649,7 +694,7 @@ fn big_client(ctx: own Context, addr: string, seed: int) -> string! {
     return Ok("fine")
 }
 
-fn big_client_task(ctx: own Context, addr: string, seed: int, out: chan string) {
+fn big_client_task(ctx: Context, addr: string, seed: int, out: chan string) {
     out <- report(big_client(ctx, addr, seed))
 }
 
@@ -1054,7 +1099,7 @@ fn group_server(l: Listener, out: chan string) {
 // Cancellation
 
 // Accepts connections and says nothing, until told to stop.
-fn mute(l: own net.Listener, stop: chan ()) {
+fn mute(l: net.Listener, stop: chan ()) {
     let mut held = [net.Conn][]
     let mut listening = l
     listening.set_stop(stop)

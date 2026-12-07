@@ -32,7 +32,7 @@ fn pair_with(cl: Limits, sl: Limits) -> Pair {
     let c = client_machine(config, cl, system_random, "server:443", 0) or panic("the client")
     let mut chain = [x509.Certificate][]
     chain.push(p.leaf)
-    let sc = ServerConfig{ chain: chain, key: p.key.clone(), alpn: h3(), params: params() }
+    let sc = ServerConfig{ chain: chain, key: p.key.clone(), alpn: h3(), params: params(), ticket_keys: [string][] }
     let s = server_machine(sc, sl, system_random, 0) or panic("the server")
     return Pair{ c: c, s: s, now: 0, drop_server: 0, from: "client:5000", lost_to: "" }
 }
@@ -554,4 +554,26 @@ fn closes(sl: Limits, frames: List[Frame], code: u64, what: string) {
     let mut q = pair()
     q.s.feed(system_random(1199), "client:5000", 0)
     assert(!q.s.started, "a short first datagram dropped")
+}
+
+// 10 MB queued on a stream at once, in writes of 1 KB, and drained to
+// the server: what sending costs a stream whose queue is long.
+@bench fn a_stream_of_10_mb_in_1_kb_writes_drains(n: int) {
+    for _ in 0..n {
+        let mut p = connected()
+        let id = p.c.open_stream(true) or panic("a stream")
+        let piece = strings.repeat("q", 1024)
+        for _ in 0..10240 { p.c.write(id, piece) or panic("written") }
+        p.c.close_write(id) or panic("closed")
+        let mut got = ""
+        let mut done = false
+        let mut steps = 0
+        while !done && steps < 1000000 {
+            p.exchange()
+            if p.s.streams.contains(id) { done = read_all(&p.s, id, &got) }
+            p.tick()
+            steps += 1
+        }
+        assert(done && got.len() == 10 << 20, f"{got.len()} bytes in {steps} steps")
+    }
 }

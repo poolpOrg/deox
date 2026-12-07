@@ -146,6 +146,9 @@ fn options(a: Authority, name: string) -> VerifyOptions {
         "www.example.test",
         "WWW.Example.Test",
         "a.wild.example.test",
+        // A fully qualified name's trailing dot.
+        "www.example.test.",
+        "a.wild.example.test.",
         "192.0.2.7",
         "2001:db8::1",
         "2001:DB8:0:0:0:0:0:1",
@@ -154,6 +157,8 @@ fn options(a: Authority, name: string) -> VerifyOptions {
         assert(outcome(a.leaf.verify(options(a, name))) == "ok", f"{name}: {outcome(a.leaf.verify(options(a, name)))}")
     }
     assert(a.leaf.matches("www.example.test") && a.leaf.matches("x.wild.example.test"), "matches")
+    assert(a.leaf.matches("www.example.test.") && a.leaf.matches("x.wild.example.test."), "a trailing dot")
+    assert(!a.leaf.matches("www.example.test..") && !a.leaf.matches(".") && !a.leaf.matches(".."), "two dots, or one alone")
     assert(!a.leaf.matches("example.test") && !a.leaf.matches("a.b.wild.example.test") && !a.leaf.matches("wild.example.test"), "a wildcard is one label")
     // The authorities verify too, as what they are.
     let mut o = options(a, "")
@@ -169,12 +174,31 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     return Ok
 }
 
+// verify_at verifies at the time its options give, and refuses to
+// verify with none: it is the one that never reads the clock.
+@test fn verify_at_takes_the_time_given() -> ()! {
+    let a = authority()?
+    let mut o = options(a, "www.example.test")
+    assert(strings.starts_with(outcome(a.leaf.verify_at(o)), "input: verify_at with no time"), outcome(a.leaf.verify_at(o)))
+    o.at = time.unix()
+    assert(outcome(a.leaf.verify_at(o)) == "ok", outcome(a.leaf.verify_at(o)))
+    o.at = time.unix() + 31 * 86400
+    assert(outcome(a.leaf.verify_at(o)) == "expired", outcome(a.leaf.verify_at(o)))
+    o.at = time.unix() - 365 * 86400
+    assert(outcome(a.leaf.verify_at(o)) == "not yet valid", outcome(a.leaf.verify_at(o)))
+    return Ok
+}
+
 @test fn each_failure_is_its_own_error() -> ()! {
     let a = authority()?
     // The name.
     for name in [
         "example.test",
         "other.example.test",
+        // One trailing dot is a fully qualified name's; two are not.
+        "www.example.test..",
+        ".www.example.test",
+        "example.test.",
         "a.b.wild.example.test",
         "192.0.2.8",
         "2001:db8::2",
@@ -437,5 +461,38 @@ fn outcome_of(r: Certificate!) -> string {
     let alg = pkey.tlv(der, tbs.end) or panic("an algorithm")
     let sig = pkey.tlv(der, alg.end) or panic("a signature")
     assert(ed448.verify(epub, der[outer.start..tbs.end], der[sig.start + 1..sig.end]), "the signature, by ed448")
+    return Ok
+}
+
+// matches applies verify's rules, by the library's own check: no
+// wildcard over a public suffix's one label, none against an address,
+// none inside an internationalized label.
+@test fn matches_follows_verify() -> ()! {
+    let key = ed25519_key("0123456789abcdef0123456789abcdef")?
+    let mut t = template_at("w", 30, 1790000000)
+    t.dns_names = ["*.com", "*.2.3.4", "*.xn--p1ai", "*.example.test"]
+    t.ip_addresses = ["192.0.2.7"]
+    let c = self_signed(t, key)?
+    let mut roots = pool()
+    roots.add(c)
+    for name in [
+        "example.com",
+        "1.2.3.4",
+        "xn--d1acufc.xn--p1ai",
+        "www.example.test",
+        "192.0.2.7",
+        "www.example.test.",
+        "192.0.2.8",
+    ] {
+        let mut o = verify_options(roots, name)
+        o.at = 1790000100
+        let verified = match c.verify_at(o) {
+            Ok(_)  => true
+            Err(_) => false
+        }
+        assert(c.matches(name) == verified, f"{name}: matches says {c.matches(name)}, verify {verified}")
+    }
+    assert(!c.matches("example.com") && !c.matches("1.2.3.4") && !c.matches("xn--d1acufc.xn--p1ai"), "the three wildcards match nothing")
+    assert(c.matches("www.example.test") && c.matches("192.0.2.7") && !c.matches("192.0.2.8"), "a name and an address")
     return Ok
 }

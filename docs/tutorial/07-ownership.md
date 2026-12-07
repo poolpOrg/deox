@@ -14,12 +14,15 @@ is copied wherever it is taken, so only a resource moves.
 ## A resource moves once
 
 A value is copied where it is taken: `let b = a`, a field of a
-literal, an `own` argument. For a string, a list or a map the copy
-costs a count increment, and `a` stays usable. A resource is a type
-with a destructor, such as a connection that is closed when its owner
-ends, or a type that holds one. It is never copied behind your back:
-a parameter marked `own` takes it, and after the call the caller no
-longer has it.
+literal, an argument a function keeps. For a string, a list or a map
+the copy costs a count increment, and `a` stays usable. A resource is
+a type with a destructor, such as a connection that is closed when its
+owner ends, or a type that holds one. It is never copied behind your
+back: a function that keeps it takes it, and after the call the caller
+no longer has it. Nobody writes which parameters a function keeps: the
+compiler reads it from the body, which keeps one it stores, returns,
+passes to a function that keeps it, or ends with `drop`, and `deox doc`
+and the editor show it ("keeps c").
 
 ```dx fails=code/07_moved.dx
 struct Conn {
@@ -28,22 +31,24 @@ struct Conn {
 
 fn (c: own Conn) drop() => println(f"closed {c.name}")
 
-fn finish(c: own Conn) => println(f"closing {c.name}")
+// Keeps c: it stores it in the pool.
+fn finish(c: Conn, pool: mut List[Conn]) => pool.push(c)
 
 fn main() {
+    let mut pool = [Conn][]
     let c = Conn{ name: "db" }
-    finish(c)
+    finish(c, &pool)
     println(c.name)
 }
 ```
 
 ```text error
-code/07_moved.dx:12:13: c was moved at line 11 and cannot be used again; Conn cannot be copied, so c can be used once: borrow it at line 11 instead (pass it without own), or restructure so that the move is its last use
+code/07_moved.dx:14:13: c was moved into finish at line 13 (line 8 keeps it) and cannot be used again; finish keeps what it is given and Conn cannot be copied, so c can be used once: use it before the call, or make the call its last use
 1 error(s)
 ```
 
-The fix is in the message: use `c` before giving it away, or let
-`finish` borrow it. A plain `let b = a` moves a resource as well.
+The fix is in the message: use `c` before giving it away, or make the
+call its last use. A plain `let b = a` moves a resource as well.
 Without the `drop` method, `Conn` would be a value, and `finish(c)`
 would take a copy.
 
@@ -174,9 +179,9 @@ other argument: `path.join(home, project, "todo.txt")` leaves `home`
 and `project` with their owner, which is why the next line can still
 print them.
 
-Both are for borrowed parameters. A `mut` or `own` argument is
-always written: the call is where a reader sees what may change and
-what is given away.
+Both are for borrowed parameters. A `mut` argument, or one the
+function keeps, is always written: the call is where a reader sees
+what may change and what is given away.
 
 ## let is not mut
 
@@ -326,8 +331,12 @@ fn label(c: Conn) -> string => f"{c.name} ({c.sent} sent)"
 // mut: the function changes the caller's value. The call says so with &.
 fn send(c: mut Conn, msg: string) => c.sent += msg.len() as int
 
-// own: the function takes the resource. The caller cannot use it afterwards.
-fn finish(c: own Conn) => println(f"closing {c.name}")
+// Keeps c, as its body says with drop: the function takes the resource.
+// The caller cannot use it afterwards.
+fn finish(c: Conn) {
+    println(f"closing {c.name}")
+    drop(c)
+}
 
 // A result that is a borrow says so; it borrows from the one parameter.
 fn longest(words: List[string]) -> borrow string {
@@ -366,8 +375,8 @@ borrow
 borrow is still here; 3 words
 ```
 
-`Conn` has a destructor, so it is a resource: `finish` takes it with
-`own`, and after the call `c` is gone. Its name is a string, a value:
+`Conn` has a destructor, so it is a resource: `finish` keeps it, as its
+body's `drop` says, and after the call `c` is gone. Its name is a string, a value:
 `let name = c.name` is a copy of its own, and outlives the connection.
 
 A function that returns a borrow says `-> borrow T`. What `longest`
@@ -381,11 +390,16 @@ The rules in one place:
 
 - A value (a number, a string, a list, a map, a struct of them) is
   copied where it is taken: by a `let`, an argument a function keeps,
-  a field, a return. Nobody writes the copy.
-- A resource has one owner. Passing it to an `own` parameter,
+  a field, a return. Nobody writes the copy; `deox explain PATH` lists
+  each one, and says when a change in a loop copies all a value holds
+  on every turn.
+- A resource has one owner. Passing it to a function that keeps it,
   assigning it to another name, or returning it moves it.
-- A parameter borrows by default and changes with `mut` (and `&` at
-  the call). `own` takes a resource.
+- A parameter borrows unless the function's body keeps it, and changes
+  with `mut` (and `&` at the call). The compiler reads which from the
+  body, and `deox doc` shows it. `own` is written only where the
+  compiler has no body to read, a method of an interface or a function
+  type, and on `drop`'s own receiver.
 - A borrow of a resource or a slice lasts until the end of its block.
   While it lasts, what it borrows from is read-only.
 - A struct, a list or a channel holds owned values, never borrows.

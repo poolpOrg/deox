@@ -56,7 +56,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Capabilities per package](capabilities.md) | [#19](https://github.com/poolpOrg/deox/issues/19) | built. | 7 of 7 |
 | [Kubernetes and a cloud SDK](cloud.md) | [#740](https://github.com/poolpOrg/deox/issues/740) | a sketch, being decided. | 0 of 6 |
 | [Commands as literals](commands.md) | [#20](https://github.com/poolpOrg/deox/issues/20) | built. | 6 of 6 |
-| [Components for large front ends](components.md) | [#743](https://github.com/poolpOrg/deox/issues/743) | built. | 9 of 9 |
+| [Components for large front ends](components.md) | [#743](https://github.com/poolpOrg/deox/issues/743) | built. | 10 of 10 |
 | [YAML and TOML](config-formats.md) | [#458](https://github.com/poolpOrg/deox/issues/458) | built. | 4 of 4 |
 | [Compile-time evaluation](consteval.md) | [#9](https://github.com/poolpOrg/deox/issues/9) | built but for step 7. | 6 of 7, 1 deferred |
 | [The core reference and its chapters](core-and-chapters.md) | [#608](https://github.com/poolpOrg/deox/issues/608) | done. | 8 of 8 |
@@ -82,6 +82,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [32-bit targets under LLVM, and more microcontrollers](microcontrollers.md) | [#462](https://github.com/poolpOrg/deox/issues/462) | being built. | 3 of 5 |
 | [iOS and Android libraries](mobile.md) | [#84](https://github.com/poolpOrg/deox/issues/84) | built. | 6 of 6 |
 | [MessagePack](msgpack.md) | [#482](https://github.com/poolpOrg/deox/issues/482) | built. | 4 of 4 |
+| [IP address classification in std/net](net-ip-classification.md) |  | proposed. | 0 of 4 |
 | [Numerics](numerics.md) | [#461](https://github.com/poolpOrg/deox/issues/461) | built. | 15 of 15 |
 | [Operators with a scalar](operators.md) | [#12](https://github.com/poolpOrg/deox/issues/12) | built. | 7 of 7 |
 | [Parser generators, and the macros question](parsers.md) | [#76](https://github.com/poolpOrg/deox/issues/76) | built. | 5 of 5 |
@@ -90,7 +91,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Polynomials and number theory](polynomials.md) | [#554](https://github.com/poolpOrg/deox/issues/554) | built. | 5 of 5 |
 | [Post-quantum cryptography](postquantum.md) | [#71](https://github.com/poolpOrg/deox/issues/71) | built. | 6 of 6 |
 | [Database access past rows](queries.md) | [#70](https://github.com/poolpOrg/deox/issues/70) | built. | 5 of 5 |
-| [QUIC and HTTP/3](quic.md) | [#66](https://github.com/poolpOrg/deox/issues/66) | being built. | 13 of 15 |
+| [QUIC and HTTP/3](quic.md) | [#66](https://github.com/poolpOrg/deox/issues/66) | being built. | 14 of 15 |
 | [Rational and complex numbers](rational-complex.md) | [#81](https://github.com/poolpOrg/deox/issues/81) | built. | 6 of 6 |
 | [Compile-time reflection](reflection.md) | [#8](https://github.com/poolpOrg/deox/issues/8) | built, whose steps are all in (below, "How it would be built"); what remains of constant evaluation is tracked by docs/consteval.md. | 7 of 7 |
 | [A REPL](repl.md) | [#82](https://github.com/poolpOrg/deox/issues/82) | a sketch, not a decision; steps 1 to 6 of "How it would be built" are done, and step 7 is built and waits on a run on Windows. | 7 of 7 |
@@ -106,10 +107,12 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Symbolic maths](symbolic.md) | [#469](https://github.com/poolpOrg/deox/issues/469) | built. | 5 of 5 |
 | [riscv64 and 32-bit targets](targets.md) | [#63](https://github.com/poolpOrg/deox/issues/63) | built. | 9 of 9 |
 | [Tensors, autodiff and inference](tensors.md) | [#86](https://github.com/poolpOrg/deox/issues/86) | being built. | 24 of 26 |
+| [A child component's local state](ui-local-state.md) | [#743](https://github.com/poolpOrg/deox/issues/743) | a sketch, with nothing built. |  |
 | [Units of measure](units.md) | [#11](https://github.com/poolpOrg/deox/issues/11) | built. | 6 of 6 |
 | [Asyncify where it is needed](web-asyncify.md) |  | a sketch, not built, and not to be built as first written: the proof it counted on does not hold (see "What the compiler already knows"). |  |
-| [A page's HTTP client](web-client.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | step 1 is built: `std/web` sends any method with headers and a body, gives the status, headers and URL of the response, and ends a request with a timeout, a context or a stop channel, shaped as std/net/http's client is. | 2 of 4 |
+| [A page's HTTP client](web-client.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | step 1 is built: `std/web` sends any method with headers and a body, gives the status, headers and URL of the response, and ends a request with a timeout, a context or a stop channel, shaped as std/net/http's client is; step 4 is built too: `web.dial` opens a WebSocket in a page, shaped as std/net/websocket's. | 2 of 4 |
 | [WebAssembly without JSPI](web-event-loop.md) | [#83](https://github.com/poolpOrg/deox/issues/83) | built (issue #83): steps 1 to 4 are done; since #467 CI loads the page in WebKitGTK and Safari too (docs/js.md). | 4 of 4 |
+| [A page's size](web-page-size.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | a measurement, with nothing built. |  |
 <!-- end generated: sketches -->
 
 Every program, compiler error and output shown in the tutorial and in

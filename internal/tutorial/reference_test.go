@@ -23,6 +23,10 @@ const referencePage = docsRoot + "/reference.md"
 // most programs never use are in the chapters, under their own budget.
 const referenceBudget = 50_000
 
+// referenceMargin is the room the page keeps under its budget: two
+// changes that each fit, merged together, still fit (#1179).
+const referenceMargin = 40
+
 // stdOnlyAttributes are refused outside the standard library, where
 // they declare its builtin types; a program never writes them.
 var stdOnlyAttributes = map[string]bool{"builtin": true, "shareable": true, "copyable": true, "ct": true}
@@ -37,8 +41,14 @@ func readReference(t *testing.T) string {
 }
 
 func TestReferenceBudget(t *testing.T) {
-	if n := len(readReference(t)); n > referenceBudget {
+	n := len(readReference(t))
+	switch left := referenceBudget - n; {
+	case left < 0:
 		t.Errorf("%s is %d bytes, over its budget of %d: cut what no task needs before adding", referencePage, n, referenceBudget)
+	case left < referenceMargin:
+		t.Errorf("%s is %d bytes, %d left under its budget of %d, less than the margin of %d: trim before merging", referencePage, n, left, referenceBudget, referenceMargin)
+	default:
+		t.Logf("%s: %d bytes, %d left", referencePage, n, left)
 	}
 }
 
@@ -221,7 +231,8 @@ func regenerateLibrary(page string) (out string, markers int, stale, problems []
 
 // TestReferenceLibrary regenerates every block of the library section
 // from the standard library and fails on a difference, or on a name the
-// library no longer declares; -update writes the blocks.
+// library no longer declares; -update writes the blocks and logs the
+// page's size (-v shows it).
 func TestReferenceLibrary(t *testing.T) {
 	out, markers, stale, problems := regenerateLibrary(readReference(t))
 	for _, p := range problems {
@@ -230,13 +241,16 @@ func TestReferenceLibrary(t *testing.T) {
 	if markers == 0 {
 		t.Errorf("%s has no <!-- std PKG: NAME... --> marker: the pattern no longer matches", referencePage)
 	}
-	if len(stale) == 0 {
+	if *update {
+		if len(stale) != 0 {
+			if err := os.WriteFile(referencePage, []byte(out), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Logf("%s: %d bytes, %d left", referencePage, len(out), referenceBudget-len(out))
 		return
 	}
-	if *update {
-		if err := os.WriteFile(referencePage, []byte(out), 0o644); err != nil {
-			t.Fatal(err)
-		}
+	if len(stale) == 0 {
 		return
 	}
 	for _, pkg := range stale {

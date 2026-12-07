@@ -26,6 +26,7 @@ import "ffi"
 import "io"
 import "net"
 import "strings"
+import "time"
 
 link "ssl"
 link "crypto"
@@ -92,6 +93,7 @@ extern "c" fn SSL_ctrl(ssl: *mut SSL, cmd: ffi.c_int, larg: ffi.c_long, parg: *f
 extern "c" fn SSL_set1_host(ssl: *mut SSL, name: *ffi.c_char) -> ffi.c_int
 extern "c" fn SSL_set_hostflags(ssl: *mut SSL, flags: ffi.c_uint)
 extern "c" fn SSL_get0_param(ssl: *mut SSL) -> *mut X509_VERIFY_PARAM
+extern "c" fn X509_VERIFY_PARAM_set_time(param: *mut X509_VERIFY_PARAM, at: ffi.c_time_t)
 extern "c" fn X509_VERIFY_PARAM_set1_ip_asc(param: *mut X509_VERIFY_PARAM, ip: *ffi.c_char) -> ffi.c_int
 extern "c" fn SSL_do_handshake(ssl: *mut SSL) -> ffi.c_int
 extern "c" fn SSL_read(ssl: *mut SSL, buf: *ffi.c_void, n: ffi.c_int) -> ffi.c_int
@@ -559,6 +561,13 @@ fn build(config: Config, server: bool) -> Context! {
     if (config.cert_file.len() == 0) != (config.key_file.len() == 0) {
         return Err(Config(detail: "a certificate and its key go together"))
     }
+    // A path with a NUL in it would name another file to C, the part
+    // before the NUL: refused, as a file operation refuses it.
+    for path in [config.roots_file, config.roots_dir, config.cert_file, config.key_file] {
+        for i in 0..path.len() {
+            if path[i] == 0 { return Err(Config(detail: f"the path {path} holds a NUL")) }
+        }
+    }
     let roots_file = ffi.to_cstring(config.roots_file)
     let roots_dir = ffi.to_cstring(config.roots_dir)
     let cert_file = ffi.to_cstring(config.cert_file)
@@ -665,19 +674,29 @@ fn is_ip(name: string) -> bool {
     return true
 }
 
-// The name as the certificate is asked about it: an IPv6 address
-// comes out of the brackets a URL or a "host:port" keeps it in.
+// The name as it is sent and the certificate is asked about it: an
+// IPv6 address comes out of the brackets a URL or a "host:port" keeps
+// it in, and a fully qualified name loses its one trailing dot, which
+// server_name does not carry (RFC 6066 §3) and a certificate's names do
+// not either. A dot alone, or two at the end, are left as they are.
 fn bare_name(name: string) -> string {
     if name.len() >= 2 && name[0] == '[' && name[name.len() - 1] == ']' && strings.contains(name, ":") {
         return name[1..name.len() - 1]
     }
+    if name.len() > 1 && strings.ends_with(name, ".") && !strings.ends_with(name, "..") { return name[..name.len() - 1] }
     return name
 }
 
-fn attach(ctx: Context, conn: own net.Conn, given_name: string) -> Conn! {
+fn attach(ctx: Context, conn: net.Conn, given_name: string) -> Conn! {
     let server_name = bare_name(given_name)
     let ssl = new_ssl(ctx.inner.ctx)?
     let buf = scratch() or return Err(Config(detail: "out of memory"))
+    // The time the peer's certificate is checked at, read here: left
+    // unset, OpenSSL would read the clock inside C, where the capability
+    // audit does not see it.
+    if ctx.inner.verify {
+        unsafe { X509_VERIFY_PARAM_set_time(SSL_get0_param(ssl.raw), time.unix() as ffi.c_time_t) }
+    }
     if ctx.inner.server {
         unsafe { SSL_set_accept_state(ssl.raw) }
     } else {
@@ -720,7 +739,7 @@ fn attach(ctx: Context, conn: own net.Conn, given_name: string) -> Conn! {
 /// pick one (an IP address is verified and not sent; an IPv6 one may
 /// be in brackets, "[::1]", or not). conn's stop
 /// channel, if it has one, ends the handshake.
-pub fn (ctx: Context) client(conn: own net.Conn, server_name: string) -> Conn! {
+pub fn (ctx: Context) client(conn: net.Conn, server_name: string) -> Conn! {
     if ctx.inner.server { return Err(Config(detail: "a server's context cannot make a client")) }
     let mut c = attach(ctx, conn, server_name)?
     c.handshake()?
@@ -728,7 +747,7 @@ pub fn (ctx: Context) client(conn: own net.Conn, server_name: string) -> Conn! {
 }
 
 /// A server's session over an accepted conn, the handshake done.
-pub fn (ctx: Context) server(conn: own net.Conn) -> Conn! {
+pub fn (ctx: Context) server(conn: net.Conn) -> Conn! {
     let mut c = ctx.accepted(conn)?
     c.handshake()?
     return Ok(c)
@@ -738,21 +757,21 @@ pub fn (ctx: Context) server(conn: own net.Conn) -> Conn! {
 /// handshake() or the first read or write: for a loop that accepts and
 /// hands the connection to a task, which a slow client must not hold
 /// up.
-pub fn (ctx: Context) accepted(conn: own net.Conn) -> Conn! {
+pub fn (ctx: Context) accepted(conn: net.Conn) -> Conn! {
     if !ctx.inner.server { return Err(Config(detail: "a client's context cannot make a server")) }
     return attach(ctx, conn, "")
 }
 
 /// A client's session over conn: client_context(config), then its
 /// client(). For many connections make the context once.
-pub fn client(conn: own net.Conn, config: Config, server_name: string) -> Conn! {
+pub fn client(conn: net.Conn, config: Config, server_name: string) -> Conn! {
     return client_context(config)?.client(conn, server_name)
 }
 
 /// A server's session over an accepted conn: server_context(config),
 /// then its server(). For many connections make the context once, or
 /// listen().
-pub fn server(conn: own net.Conn, config: Config) -> Conn! => server_context(config)?.server(conn)
+pub fn server(conn: net.Conn, config: Config) -> Conn! => server_context(config)?.server(conn)
 
 // The host of "host:port", an IPv6 address without its brackets; ""
 // for what net.dial refuses anyway.
@@ -792,7 +811,7 @@ pub fn dial_ctx(addr: string, config: Config, ctx: context.Context) -> Conn! {
 
 // Remembers why the connection is dead; every later call answers the
 // same.
-fn (c: mut Conn) fail(e: own Error) -> Error {
+fn (c: mut Conn) fail(e: Error) -> Error {
     c.err = Some(e)
     return e
 }
@@ -1076,7 +1095,7 @@ pub fn (c: mut Conn) close_write() {
 /// connection, one closed while the peer is still sending may lose the
 /// end of what it sent itself: when both sides talk, the side that
 /// reads last closes last.
-pub fn (c: own Conn) close() {
+pub fn (c: Conn) close() {
     let mut closing = c
     let sound = match (closing.err, closing.werr) {
         (None, None) => true
@@ -1271,7 +1290,7 @@ pub fn listen(addr: string, config: Config) -> Listener! {
 }
 
 /// A net.Listener as a TLS one.
-pub fn (ctx: Context) listener(l: own net.Listener) -> Listener => Listener{ l: l, ctx: ctx.copy() }
+pub fn (ctx: Context) listener(l: net.Listener) -> Listener => Listener{ l: l, ctx: ctx.copy() }
 
 /// Waits for a connection. The handshake is not done here but by the
 /// connection's handshake(), or its first read or write, so that the

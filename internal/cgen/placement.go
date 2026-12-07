@@ -137,6 +137,7 @@ func (g *Gen) exportFunc(inst *fnInst, name string, attrs []*ast.Attr, noblock b
 	if len(inits) == 0 {
 		inits = []string{"0"}
 	}
+	g.cFaces = true
 	tag := g.uniqueName("dxx_" + sanitize(name))
 	enter := "dx_callback_call"
 	if noblock && g.info.Library {

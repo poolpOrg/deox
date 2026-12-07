@@ -8,14 +8,14 @@ import "math/random"
 import "tensor"
 import "tensor/grad"
 
-fn must[T](r: own Result[T, Error]) -> T {
+fn must[T](r: Result[T, Error]) -> T {
     match own r {
         Ok(v)  => return v
         Err(e) => panic(e.message())
     }
 }
 
-fn refusal[T](r: own Result[T, Error]) -> string {
+fn refusal[T](r: Result[T, Error]) -> string {
     match own r {
         Ok(_)  => return "accepted"
         Err(e) => return e.message()
@@ -250,7 +250,7 @@ fn points_csv() -> string {
 
 // Whether a step of the tape went through; its error is the
 // prelude's, which this package's own Error hides by name.
-fn ok[E](r: own Result[(), E]) -> bool {
+fn ok[E](r: Result[(), E]) -> bool {
     match own r {
         Ok(_)  => return true
         Err(_) => return false

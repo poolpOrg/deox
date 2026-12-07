@@ -201,14 +201,14 @@ fn sum_by_hand(xs: []float) -> float {
     assert(sum_i64(over[..]).is_none(), "a sum past i64.max")
 }
 
-fn must(r: own Frame!) -> Frame {
+fn must(r: Frame!) -> Frame {
     return match r {
         Ok(f)  => f.copy()
         Err(e) => panic(e.message())
     }
 }
 
-fn must_col(r: own Column!) -> Column {
+fn must_col(r: Column!) -> Column {
     return match r {
         Ok(c)  => c.copy()
         Err(e) => panic(e.message())

@@ -187,6 +187,16 @@ type Info struct {
 	// would assign to xs". It is what deox explain and the language
 	// server's hints show (SPEC §10, explain.go).
 	CopyWhy map[ast.Node]string
+	// CopyForcedAt is, for a copy that a later change made (CopyWhy
+	// "since line 9 would ..."), where that change is: deox explain
+	// tells when the two are in one loop, where each turn pays for a
+	// copy of everything the value holds (explain.go).
+	CopyForcedAt map[ast.Node]token.Pos
+	// CopyForcedOn is the place that change writes, named as deox
+	// explain names a copy ("nodes[0].kids"), "" when it has no name:
+	// the copy costs a whole copy of what it holds only where the change
+	// writes inside it.
+	CopyForcedOn map[ast.Node]string
 	// MatchDeref marks a match, if-let or while-let subject that is a
 	// handle to an enum: the patterns apply to the object behind it and
 	// the bindings borrow through the handle.
@@ -575,6 +585,8 @@ func newInfo() *Info {
 		ValueMoves:    map[ast.Expr]bool{},
 		ForCopies:     map[*ast.ForStmt]bool{},
 		CopyWhy:       map[ast.Node]string{},
+		CopyForcedAt:  map[ast.Node]token.Pos{},
+		CopyForcedOn:  map[ast.Node]string{},
 		InBounds:      map[*ast.IndexExpr]bool{},
 		LanesInBounds: map[*ast.CallExpr]bool{},
 		CpuFeatures:   map[*types.Func]uint64{},

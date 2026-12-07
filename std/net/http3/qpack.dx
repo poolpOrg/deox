@@ -708,6 +708,7 @@ fn (d: mut QDecoder) instruction() -> Result[int?, string] {
             Ok(x)  => x
             Err(_) => return Ok(None)
         }
+        if d.past_capacity(p, a, 7) { return Err("an inserted value longer than the dynamic table's capacity") }
         let (value, end) = match read_string(d.huff, p, a, 7) {
             Ok(x)    => x
             Err(why) => {
@@ -729,6 +730,7 @@ fn (d: mut QDecoder) instruction() -> Result[int?, string] {
     }
     if b & 0x40 != 0 {
         // Insert with Literal Name.
+        if d.past_capacity(p, 0, 5) { return Err("an inserted name longer than the dynamic table's capacity") }
         let (name, a) = match read_string(d.huff, p, 0, 5) {
             Ok(x)    => x
             Err(why) => {
@@ -736,6 +738,7 @@ fn (d: mut QDecoder) instruction() -> Result[int?, string] {
                 return Err(why)
             }
         }
+        if d.past_capacity(p, a, 7) { return Err("an inserted value longer than the dynamic table's capacity") }
         let (value, end) = match read_string(d.huff, p, a, 7) {
             Ok(x)    => x
             Err(why) => {
@@ -763,6 +766,22 @@ fn (d: mut QDecoder) instruction() -> Result[int?, string] {
     let e = d.table.relative(idx) or return Err(f"a duplicate of relative index {idx}, past the dynamic table")
     d.table.insert(e.name, e.value)?
     return Ok(Some(end))
+}
+
+// Whether a string literal at at says it is longer than the table's
+// capacity: no entry that holds it can be inserted, so it is refused
+// once its length is read, not after its bytes have come and been
+// held, which a peer could make as many as it likes. A Huffman code
+// is at most 30 bits a byte, so a coded string of more than four
+// bytes for each of the capacity's decodes to more than the capacity.
+fn (d: QDecoder) past_capacity(s: string, at: int, n: u8) -> bool {
+    if at >= s.len() { return false }
+    let coded = s[at] & (1 << n) != 0
+    let limit = d.table.capacity as u64 * (if coded { 4 } else { 1 }) as u64
+    match read_int(s, at, n) {
+        Ok((len, _)) => return len > limit
+        Err(_)       => return false
+    }
 }
 
 // Whether a string literal at at is cut short by the end of s, rather

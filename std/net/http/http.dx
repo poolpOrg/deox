@@ -816,12 +816,20 @@ fn read_request_head[R: io.Reader](r: mut io.BufReader[R], lim: Limits) -> (Requ
     if proto == "HTTP/1.1" && hosts.len() == 0 { return Err(Malformed(what: "request without a Host")) }
     let host = hosts.get(0) or ""
     if host.len() > 0 && !is_host(host) { return Err(Malformed(what: f"Host {shown(host)}")) }
+    // A target in absolute form names the host itself, and the Host
+    // sent beside it is ignored for it (RFC 9112 §3.2.2): the request
+    // goes on with the target's authority as its Host, so that a
+    // handler that reads Host and one that reads the URL agree.
+    let mut fields = h
+    if u.scheme.len() > 0 {
+        fields.set("Host", if u.port != 0 { f"{u.host}:{u.port}" } else { u.host })
+    }
     // Chunks came with 1.1: a 1.0 peer that names them is not one.
     if proto == "HTTP/1.0" && h.contains("Transfer-Encoding") { return Err(Malformed(what: "Transfer-Encoding in an HTTP/1.0 request")) }
     let f = framing(h, lim, false)?
     let mut req = request_to(method, u, "")
     req.proto = proto
-    req.headers = h
+    req.headers = fields
     return Ok(Some((req, f)))
 }
 

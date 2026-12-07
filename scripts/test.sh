@@ -200,7 +200,7 @@ job_lint() {
 	fi
 	go vet ./...
 	if command -v shellcheck > /dev/null 2>&1; then
-		shellcheck install.sh scripts/*.sh
+		shellcheck install.sh scripts/*.sh deploy/*.sh
 	elif [ "$strict" -eq 1 ]; then
 		echo "shellcheck is not installed" >&2
 		return 1
@@ -211,6 +211,26 @@ job_lint() {
 		actionlint
 	fi
 	check_paths
+	check_generated
+	# The playground server's update script, on a state directory of its
+	# own: offline, no root, under a second. A change to deploy/ alone
+	# runs prose.yml, whose job runs this one.
+	sh deploy/test-update-playground.sh
+}
+
+# The files a generator in scripts/ writes are what it would write now:
+# each generator that takes -check (std/fft's, today) compares them and
+# fails if one drifted. They need python3 alone, no build, and take
+# hundredths of a second; nothing else ran them.
+check_generated() {
+	local g failed=""
+	while read -r g; do
+		python3 "$g" -check || failed="$failed $g"
+	done < <(grep -l -F '== ["-check"]' scripts/*.py)
+	if [ -n "$failed" ]; then
+		echo "generated files differ from what these write (run each without -check):$failed" >&2
+		return 1
+	fi
 }
 
 # The pushes ci.yml ignores are the pushes prose.yml runs for, and the

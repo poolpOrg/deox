@@ -5,8 +5,10 @@ and the answers to its design questions, step 2, the nodes and
 their HTML in `std/ui`, step 3, the diff, step 4, the runtime that
 runs a component in a page, step 5, components inside components,
 step 6, the to-do list of examples/todo, step 7, the comparison
-with Preact, step 8, the persona page's line, and step 9, the patch
-list that applies a frame's changes in one call, are done. It was written to find out what a front end of many
+with Preact, step 8, the persona page's line, step 9, the patch
+list that applies a frame's changes in one call, and step 10,
+rendering in the turn of the event rather than at the next frame, are
+done. It was written to find out what a front end of many
 screens needs above `std/dom`, how components hold their state,
 render and handle events in deox's ownership model, and how a page
 built with them compares with one built with a JavaScript framework.
@@ -190,11 +192,15 @@ begin with:
 
 1. it waits for the next message, from a handler or from a command;
 2. it calls `update`, which may return commands;
-3. it marks the component dirty, and at the next animation frame
-   (`dom.frame()`) renders the view once for every message received
-   since, diffs it against the last tree, and applies the patches.
+3. once the messages waiting are taken, it renders the view once for
+   all of them, diffs it against the last tree, and applies the
+   patches: in the same turn of the page's event loop when a frame
+   has passed since the last render, and at the next animation frame
+   otherwise, taking the messages that come meanwhile.
 
-Several messages between two frames render once. The loop is a task
+So a click is drawn in its own frame, and messages faster than frames
+are a render a frame. Before step 10 every render waited for the next
+frame, which cost a frame on every click. The loop is a task
 like any other: a fetch elsewhere parks only its own task, and the
 page stays responsive because the scheduler's idle is the browser's
 (docs/web-event-loop.md).
@@ -385,8 +391,8 @@ Each step is one pull request with its tests.
    is an `ui.App`: a type with `update(mut, m: Msg) -> ui.Cmd[Msg]`,
    which is `@noblock`, and `view() -> ui.Node[Msg]`. The loop is the
    calling task: it waits for a message, hands it and every other that
-   is waiting to `update`, waits for the next animation frame, takes
-   what came meanwhile, then renders the view once, diffs it against
+   is waiting to `update`, waited for the next animation frame (until
+   step 10), takes what came meanwhile, then renders the view once, diffs it against
    the last and applies the patches through `std/dom`. An `input`'s
    `value` and the flags `checked`, `disabled` and `selected` are set
    as properties as well as attributes, so that what the page shows
@@ -549,8 +555,12 @@ Each step is one pull request with its tests.
    Preact's time (step 9). The diff
    itself is not what costs: a thousand rows swapped, updated or
    cleared stay near the floor. The download was twenty times
-   Preact's. It came down to sixteen times, and is 17.5 times after
-   step 9 (#1102 holds the page size). It is not the runtime nor the
+   Preact's. It is fifteen times since: 119,815 bytes gzipped, after
+   #1159 took out a `snprintf` that had linked the C library's printf
+   into every page, and after #1177 made one instance of a generic
+   function per type where each generic caller had its own
+   (bench/RESULTS.md, "a page's size" and "a page after one instance
+   per binding"; docs/web-page-size.md). It is not the runtime nor the
    standard library carried whatever the program uses, as this page
    first said: measured, the runtime and the C library are a tenth of
    the code, and nothing unreached is linked. Most of it is the
@@ -649,8 +659,119 @@ Each step is one pull request with its tests.
    times Preact's time: 1.3 to create 1,000 rows, 1.0 to 1.1 to
    replace them, and 0.9 to 1.1 to create 10,000. Append was 1.1 and
    1.2, with one outlier run at 1.8. The operations that touch a row or
-   two took 1.4 to 1.9 times. The page is 143,479 bytes gzipped, 17.5
-   times Preact's 8,180.
+   two took 1.4 to 1.9 times. The page was 143,479 bytes gzipped in
+   those runs, 10 KB of it a `snprintf` that #1141 had linked. Without
+   it (#1159) the page was 132,768. With one instance of a generic
+   function per type (#1177) it is 119,815, 14.6 times Preact's
+   8,180. The applier itself made the module 4.3 KB smaller.
+
+10. **Rendering in the turn** (#1102). After step 9, the operations
+    that change a row or two still took 1.4 to 1.9 times Preact's time.
+    Each was the same frame longer. The diff walking the whole list,
+    the view rebuilt before it, the crossing and the applier all fit
+    inside one frame, as Preact's work does. The extra frame was the
+    loop's own wait: it waited for the next animation frame before
+    rendering.
+
+    Shown by taking the wait out and changing nothing else: select a
+    row went from 52.0 ms to 34.9 against Preact's 34.5, and swap,
+    remove and clear came within Preact's time. How `TestUIBench`
+    times it explains why. The benchmark clicks and then looks for the
+    result at each animation frame. Preact renders in a microtask after
+    the click, so its result is there at the first frame. std/ui
+    rendered in an animation-frame callback asked for after the
+    benchmark's own, so it found nothing at that frame and waited for
+    the next. A person's click pays the same frame: the page drew it
+    one frame later than it could have.
+
+    *Done.* The loop renders as soon as it has taken the messages
+    waiting when it wakes, in the same turn of the page's event loop,
+    when an animation frame has begun since its last render. When none
+    has, it asks for a ring of its bell at the next frame and goes on
+    taking messages, each through `update`, until the bell rings, and
+    then renders once. A click is drawn in the frame Preact's would be.
+    Messages from separate tasks faster than frames, a socket's, a
+    timer's or a flood of the window's, are one render a frame, as
+    waiting for every frame made them, and not one each.
+
+    Rendering at once with no such check took a thousand messages
+    posted to the window in 999 renders, one each. Waiting for the
+    frame without taking messages meanwhile, as the loop did before,
+    lost most of them: the listener drops what does not fit in the
+    loop's queue of 256, and the page counted 257 or 513 of the
+    thousand. `TestUIFloodBrowser` holds the flood to a render a frame
+    and to every message counted. On this machine it was all thousand
+    in one render and one frame.
+
+    One case still lost messages: more than 256 events in one turn of
+    the page, as a script that clicks a button in a loop dispatches
+    them. Each click's listener runs before the loop can take from its
+    queue, and what did not fit was dropped: a thousand clicks were
+    counted as 256. A listener cannot wait, since the event has
+    happened, so back-pressure has no place to go. Counting the drops
+    would tell a program it lost a click without giving it back. So
+    what does not fit waits beside the queue, in a list kept with the
+    loop's bell that the loop takes, in order, once the queue is
+    empty. Once something waits there, everything after it does too,
+    so the order holds. The list holds what one turn of the page
+    dispatched and no more, events that are in the page's memory
+    already. Commands' tasks send and wait, and are never put aside. A
+    long render drops nothing: the page's events wait in the browser's
+    own queue until the program gives the page back.
+    `TestUIBurstBrowser` clicks a thousand times in one turn and counts
+    all of them; ten thousand were all counted too.
+
+    That list cost the page 3.4 KB gzipped (#1209), and the listeners
+    were the program's: every event entered WebAssembly only to be read
+    and queued. So the listeners are now ui_wasi.js's (#1102). One does
+    what must be done while the event is dispatched, exactly as the
+    program's did: a followed link's and a handled form's
+    `preventDefault`, the target's path from the mount, its value and
+    the key. It queues a record of the event with the loop's bell, and
+    rings it. The loop takes the records when it runs, merged with the
+    commands' messages, which still come on the program's channel, by
+    an order both take from one counter. So nothing is put aside, since
+    no queue of the program's can fill, and no event enters
+    WebAssembly before the loop takes it. The page is 111,149 bytes
+    gzipped, from 123,514 with the list and 120,128 before it, built
+    with clang 23.1.5. CI builds it with clang 20.1.2 and wasi-sdk 26's
+    sysroot, and its page is 113,269 (bench/RESULTS.md, "a page's
+    budget"). `TestUIOrderBrowser`
+    dispatches a click, a window event, a popstate and a click in one
+    turn, and holds them, and a command's message after them, to the
+    order they came. `TestWebPageBudget` holds the page's size.
+    `TestUIBench`, three runs each of main and of the change in turn,
+    seven repetitions, at a one-minute load of 4 to 11
+    (bench/RESULTS.md, "rendering in the turn"):
+
+    | Operation | main, ratio | rendering in the turn, ratio | ms |
+    |---|---:|---:|---:|
+    | create 1,000 rows | 1.4 to 1.5 | 0.9 to 1.1 | 61.3 to 63.1, 42.1 to 47.3 |
+    | update every 10th row | 1.1 to 1.2 | 0.6 to 0.9 | 36.3 to 38.3, 18.6 to 21.3 |
+    | select a row | 1.5 | 1.0 | 51.1 to 51.8, 34.3 to 34.4 |
+    | swap two rows | 1.7 to 2.0 | 1.1 to 1.2 | 44.6 to 46.6, 27.6 to 28.3 |
+    | remove a row | 1.7 to 1.9 | 1.1 | 47.6 to 49.5, 28.8 to 31.2 |
+    | clear 1,000 rows | 1.8 to 1.9 | 0.9 to 1.0 | 39.2 to 40.4, 21.9 to 23.1 |
+
+    Every operation but creating 10,000 rows, where the frame is lost
+    in half a second of work, is a frame shorter, 16 to 19 ms. std/ui
+    now takes 0.6 to 1.2 times Preact's time on every line. What is
+    left, 2 to 4 ms on swap and remove, is std/ui's own work: the view
+    rebuilt and the thousand keyed rows diffed. Those runs rendered at
+    once with no check of the frame. Three more of each, main and the
+    loop as built, in turn, at a load that rose from 12.7 to 26.6,
+    give the same ratios. Select a row was 1.0 against main's 1.5,
+    swap two 0.8 to 1.3 against 1.7 to 2.0, clear 1.0 to 1.4 against
+    1.5 to 1.9, and create 1,000 rows 1.0 to 1.3 against 1.1 to 2.3.
+    The page is 313 bytes larger gzipped, 120,128 against 119,815
+    after #1177, most of it the applier's script. examples/todo's
+    module is 76 bytes larger, 141,107.
+
+    Quiet runs of main as built, three of seven repetitions, each
+    started at a one-minute load under 15 (14.7, 9.8, 6.5), put
+    every operation at 0.8 to 1.2 times Preact's time: the loop as
+    built keeps what the first version measured (bench/RESULTS.md,
+    "std/ui against Preact, main as built").
 
 ## Decided
 
@@ -681,7 +802,9 @@ The user's answers to the questions this page first left open:
   use, or Leptos, for another language compiled to WebAssembly.
 - **Local state.** Whether a component may keep state its parent does
   not hold (a dropdown's open flag), and how, without shared mutable
-  cells.
+  cells. docs/ui-local-state.md sets out three shapes and recommends
+  a keyed store in `std/ui` that keeps the state in the parent's
+  value; the choices are the user's.
 - **Decided in step 2, for review.**
   - The `type` attribute's builder is `ui.input_type`, since `type` is
     a word of the language; `ui.label_for` is `for`'s.

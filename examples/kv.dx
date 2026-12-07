@@ -147,7 +147,7 @@ fn execute(line: string, cmds: chan Cmd) -> string {
 
 // handle serves one connection: bytes are buffered until a newline
 // completes a command, and the connection closes with the task.
-fn handle(conn: own net.Conn, cmds: chan Cmd) {
+fn handle(conn: net.Conn, cmds: chan Cmd) {
     let mut pending = ""
     loop {
         let chunk = conn.read(4096) or break
@@ -167,7 +167,7 @@ fn handle(conn: own net.Conn, cmds: chan Cmd) {
 // serve runs every connection in a task of a group it owns: when
 // accept fails for good, or serve is cancelled, the group is dropped
 // and the connections with it.
-fn serve(l: own net.Listener, cmds: chan Cmd) {
+fn serve(l: net.Listener, cmds: chan Cmd) {
     let conns = task.group()
     loop {
         let conn = l.accept_retry() or break

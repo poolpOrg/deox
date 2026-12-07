@@ -21,7 +21,7 @@ pub fn root_scalar_options() -> RootScalarOptions {
 }
 
 /// The options with these tolerances.
-pub fn (o: own RootScalarOptions) with_tol(xtol: float, rtol: float) -> RootScalarOptions {
+pub fn (o: RootScalarOptions) with_tol(xtol: float, rtol: float) -> RootScalarOptions {
     let mut p = o
     p.xtol = xtol
     p.rtol = rtol
@@ -29,7 +29,7 @@ pub fn (o: own RootScalarOptions) with_tol(xtol: float, rtol: float) -> RootScal
 }
 
 /// The options with this many iterations at most.
-pub fn (o: own RootScalarOptions) with_max_iter(n: int) -> RootScalarOptions {
+pub fn (o: RootScalarOptions) with_max_iter(n: int) -> RootScalarOptions {
     let mut p = o
     p.max_iter = n
     return p
@@ -143,14 +143,14 @@ pub fn minimize_scalar_options() -> MinScalarOptions {
 }
 
 /// The options with this tolerance.
-pub fn (o: own MinScalarOptions) with_xatol(xatol: float) -> MinScalarOptions {
+pub fn (o: MinScalarOptions) with_xatol(xatol: float) -> MinScalarOptions {
     let mut p = o
     p.xatol = xatol
     return p
 }
 
 /// The options with this many evaluations at most.
-pub fn (o: own MinScalarOptions) with_max_evals(n: int) -> MinScalarOptions {
+pub fn (o: MinScalarOptions) with_max_evals(n: int) -> MinScalarOptions {
     let mut p = o
     p.max_evals = n
     return p

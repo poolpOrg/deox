@@ -8,29 +8,35 @@ struct Eaten {
 }
 
 fn (e: own Eaten) drop() {
-    e.done <- 1  // ERROR "eat is @noblock, but it drops a Eaten, which calls Eaten.drop (line 15), which sends on a channel"
+    e.done <- 1  // ERROR "eat is @noblock, but it drops a Eaten, which calls Eaten.drop (line 16), which sends on a channel"
 }
 
 @noblock
-fn eat(e: own Eaten) -> int => 1
+fn eat(e: Eaten) -> int {
+    drop(e)
+    return 1
+}
 
 struct Closed {
     done: chan int
 }
 
 fn (c: own Closed) drop() {
-    c.done <- 2  // ERROR "Closed.close is @noblock, but it drops a Closed, which calls Closed.drop (line 26), which sends on a channel"
+    c.done <- 2  // ERROR "Closed.close is @noblock, but it drops a Closed, which calls Closed.drop (line 30), which sends on a channel"
 }
 
 @noblock
-fn (c: own Closed) close() -> int => 2
+fn (c: Closed) close() -> int {
+    drop(c)
+    return 2
+}
 
 struct Spilled {
     done: chan int
 }
 
 fn (s: own Spilled) drop() {
-    s.done <- 3  // ERROR "spill is @noblock, but it drops a Result[(), Spilled], which calls Spilled.drop (line 38), which sends on a channel"
+    s.done <- 3  // ERROR "spill is @noblock, but it drops a Result[(), Spilled], which calls Spilled.drop (line 44), which sends on a channel"
 }
 
 @noblock

@@ -13,6 +13,194 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-07, a page's budget: events queued by the page
+
+std/ui's listeners were the program's: each event entered WebAssembly
+to be read, and was sent on the loop's channel. #1209 kept what did not
+fit in that channel beside it, and the uibench page grew 3,386 bytes
+gzipped for it, unmeasured until afterwards. Shrinking that list in
+deox made it larger still (124,569), so the listeners moved into
+ui_wasi.js instead. Each event is a record queued by the page, which
+the loop takes when it runs; docs/components.md, step 10, says how.
+
+Each page was built with `deox web`, and its files gzipped one by one
+by Go at its best compression, as `TestUIBench` and
+`TestWebPageBudget` count them. The table's figures are this
+machine's (clang 23.1.5, Arch's wasi-libc 0+659+2e6fb9d8, binaryen
+130). CI builds them with clang 20.1.2, wasi-sdk 26's sysroot and the
+same binaryen, and its pages are about two percent larger: the uibench
+page 113,269 bytes gzipped and examples/todo's module 136,098 as the
+budget counts it, against 111,149 and 133,474 here. Binaryen is the
+same on both, so the difference is clang's or wasi-libc's; which of
+the two was not separated.
+
+| | main at bf29bc420 (#1209) | events queued by the page |
+|---|---:|---:|
+| uibench page | 382,592 bytes, 123,514 gzipped | 339,913, 111,149 |
+| uibench `app.wasm`, `gzip -9` | 108,321 | 94,677 |
+| examples/todo `app.wasm`, as the budget counts it | | 133,474 |
+| examples/todo `app.wasm`, `gzip -9` | 144,535 | 131,872 |
+
+The page is 13.6 times Preact's 8,180 bytes gzipped here, 13.8 times
+in CI, and smaller than before #1209 (120,128 here). `TestWebPageBudget`
+holds the uibench page to 114,400 bytes and examples/todo's module to
+137,500, each what it weighed in CI plus about one percent. The budget
+is CI's, since CI is where the test is held; a run on another
+toolchain can read about two percent lower or higher. A change that
+grows either past its budget fails the test, and says so in this file
+and raises the number in the same change.
+
+## 2026-12-07, std/ui against Preact, main as built
+
+The quiet runs before were taken on #1193's first version, which
+rendered at once whatever came before. The loop that merged waits for
+the frame when it has already rendered in this one, and was measured
+only at a load up to 26.6. These are quiet runs of main as built.
+
+`TestUIBench` on main at bf29bc420 (with #1193 and #1209), in a
+headless Chromium 153 on Linux 7.2 (AMD Ryzen AI Max+ 395, 32
+threads). There were three runs, under the test lock, one before each
+run of #1220's, seven repetitions each. Each started at a one-minute
+load under 15: 14.7, 9.8 and 6.5. The ranges are over the three runs,
+and the medians are std/ui's and Preact's own, in ms.
+
+| Operation | std/ui, ms | Preact, ms | ratio |
+|---|---:|---:|---:|
+| create 1,000 rows | 45.2 to 49.2 | 44.9 to 46.8 | 1 to 1.1 |
+| replace 1,000 rows | 44.3 to 56.8 | 46.2 to 50.3 | 1 to 1.1 |
+| update every 10th row | 19.2 to 26.1 | 21.5 to 31.1 | 0.8 to 1.1 |
+| select a row | 34.2 to 34.4 | 27.8 to 34.5 | 1 to 1.2 |
+| swap two rows | 27.4 to 28.8 | 24.7 to 26.5 | 1 to 1.1 |
+| remove a row | 22.5 to 30.1 | 27 to 28.6 | 0.8 to 1.1 |
+| create 10,000 rows | 462 to 477.2 | 454.5 to 482.1 | 1 |
+| append 1,000 rows | 53.4 to 57.3 | 52.7 to 68.5 | 0.8 to 1.1 |
+| clear 1,000 rows | 22.3 to 22.7 | 22 to 22.8 | 1 |
+
+On every operation std/ui takes 0.8 to 1.2 times Preact's time; the
+loop as built keeps what the first version measured. Selecting a row
+was 1.2 in one run, where Preact's median was 27.8 ms against its
+usual 34.5, and 1.0 in the other two. The page is 123,514 bytes
+gzipped here (with #1209's list); #1220 takes it to 111,149 here and
+113,269 in CI (the entry above).
+
+## 2026-12-07, rendering in the turn
+
+`TestUIBench` on main at c1a8f1dc and with std/ui's loop rendering as
+soon as it has taken the messages waiting, rather than at the next
+animation frame (docs/components.md, step 10). The runs were three of
+each, in turn (main, then the change), seven repetitions each, at a
+one-minute load of 11.0, 8.3, 7.1, 6.1, 4.8 and 4.0. Times are
+std/ui's own medians in ms; the ranges are over the three runs.
+
+| Operation | main, ms | the change, ms | Preact, ms | main, ratio | the change, ratio |
+|---|---:|---:|---:|---:|---:|
+| create 1,000 rows | 61.3 to 63.1 | 42.1 to 47.3 | 42.5 to 46.9 | 1.4 to 1.5 | 0.9 to 1.1 |
+| replace 1,000 rows | 62.2 to 65.4 | 46.2 to 48 | 43.5 to 56.2 | 1.3 to 1.5 | 0.9 to 1 |
+| update every 10th row | 36.3 to 38.3 | 18.6 to 21.3 | 21.7 to 32.5 | 1.1 to 1.2 | 0.6 to 0.9 |
+| select a row | 51.1 to 51.8 | 34.3 to 34.4 | 34.4 to 34.9 | 1.5 to 1.5 | 1 to 1 |
+| swap two rows | 44.6 to 46.6 | 27.6 to 28.3 | 23.6 to 26.5 | 1.7 to 2 | 1.1 to 1.2 |
+| remove a row | 47.6 to 49.5 | 28.8 to 31.2 | 25.9 to 29.1 | 1.7 to 1.9 | 1.1 to 1.1 |
+| create 10,000 rows | 468.2 to 501.8 | 469.2 to 480.5 | 450.5 to 483 | 1 to 1.1 | 1 to 1.1 |
+| append 1,000 rows | 67.2 to 72.4 | 51.7 to 56 | 50.2 to 69 | 1.3 to 1.3 | 0.7 to 1.1 |
+| clear 1,000 rows | 39.2 to 40.4 | 21.9 to 23.1 | 21.6 to 23.7 | 1.8 to 1.9 | 0.9 to 1 |
+
+Every operation but creating 10,000 rows is about one frame shorter;
+there the frame is lost in half a second of work. Before the change,
+std/ui rendered in an animation-frame callback asked for after the
+benchmark's own, so the benchmark found the result one frame later
+than Preact's, which renders in a microtask after the click. The
+uibench page is 119,486 bytes gzipped (119,815 before), and
+examples/todo's module 140,899 (141,031).
+
+Those runs rendered at once, whatever came before. That makes a
+render for each message of a flood from separate tasks. A thousand
+messages posted to the window took 999 renders, while main lost most
+of them: its listener drops what does not fit in the loop's queue of
+256 while the loop waits for the frame, and the page counted 257 or
+513. The loop as built renders at once only when a frame has begun
+since its last render. Otherwise it takes messages until the next
+frame rings its bell, then renders once.
+
+Flood (`TestUIFloodBrowser`, 1,000 messages, three runs each):
+
+| | counted | renders | frames | ms |
+|---|---:|---:|---:|---:|
+| main | 257, 257, 513 | 1 to 2 | 300 to 301 | 5,000 (the page gave up) |
+| rendering at once | 1,000 | 999 | 1 | 50 to 57 |
+| the loop as built | 1,000 | 1 | 1 | 33 to 69 |
+
+`TestUIBench` for the loop as built: three runs of main and of it in
+turn, seven repetitions. The load rose from 12.7 to 26.6 during them.
+The ratios to Preact:
+
+| Operation | main | the loop as built |
+|---|---:|---:|
+| create 1,000 rows | 1.1 to 2.3 | 1.0 to 1.3 |
+| replace 1,000 rows | 1.1 to 2.0 | 0.8 to 1.3 |
+| update every 10th row | 1.1 to 1.3 | 0.9 to 2.1 |
+| select a row | 1.5 | 1.0 |
+| swap two rows | 1.7 to 2.0 | 0.8 to 1.3 |
+| remove a row | 1.1 to 1.6 | 1.1 to 1.2 |
+| create 10,000 rows | 0.9 to 1.0 | 1.0 to 1.1 |
+| append 1,000 rows | 1.1 to 1.2 | 0.9 to 1.1 |
+| clear 1,000 rows | 1.5 to 1.9 | 1.0 to 1.4 |
+
+The 2.1 for updating every tenth row is from the run at the highest
+load, 26.6. The page as built is 120,128 bytes gzipped, and
+examples/todo's module 141,107.
+
+## 2026-12-07, a page after one instance per binding
+
+docs/web-page-size.md has what changed: a generic function had an
+instance for each generic caller, and `strtoull` is parsed by hand on
+a page. The pages were built with `deox web` on main at cd157ff7 and
+with the change. Each file was gzipped one by one, as `TestUIBench`
+counts them; a module alone is `gzip -9`.
+
+| | main | one instance per binding | and no strtoull |
+|---|---:|---:|---:|
+| uibench page, gzipped | 132,768 | 121,551 | 119,815 |
+| uibench `app.wasm`, gzipped | 117,916 | 106,896 | 105,263 |
+| examples/todo `app.wasm`, gzipped | 155,783 | 142,429 | 141,031 |
+
+The uibench page is 14.6 times Preact's 8,180 bytes gzipped.
+`TestUIBench` ran six times on each, one run of main and one of the
+change in turn. Three runs were at a one-minute load of 9.5 to 14 with
+three repetitions each, and three at 2.5 to 6.6 with seven. std/ui's
+own times overlap between the two on every operation:
+
+| operation | main, ms | the change, ms |
+|---|---:|---:|
+| create 1,000 rows | 58.5 to 76.1 | 63.7 to 100 |
+| replace 1,000 rows | 60.9 to 74.2 | 65.0 to 72.1 |
+| create 10,000 rows | 457 to 564 | 468 to 661 |
+| append 1,000 rows | 65.8 to 78.5 | 63.0 to 78.7 |
+| swap two rows | 44.9 to 50.0 | 44.7 to 49.6 |
+| clear 1,000 rows | 39.5 to 42.5 | 40.3 to 42.5 |
+
+The change's highest figures (100 and 661) are from its first run,
+the first of all, at a load of 14. Without that run, the medians to
+create 1,000 rows are 65.3 ms for main and 69.3 for the change. The
+4 ms is inside both ranges, and at the lower load the two medians
+are 59.4 and 64.0. To check whether it was the call to the one `el`
+(about seven a row, where each element function had its own copy
+inlined), `el` was marked `@inline` and run against the change: three
+runs each, in turn, at a load of 6 to 12.9, seven repetitions. It
+takes 62.2 to 66.8 ms to create 1,000 rows, median 63.6, against 59.8
+to 64.7, median 62.6, without it. It also makes the uibench module
+4.5 KB larger gzipped (109,720) and todo's 6.6 KB (147,651). The
+4 ms was the runs, not the call, and `el` is left as it is.
+
+A native build is unchanged. clang at `-O2` inlined each copy of `el`
+into its one caller, so the duplicates never reached the machine
+code. examples/todo, examples/http.dx, examples/lisp.dx and
+examples/chat.dx are byte for byte the same binaries. The generated
+C for examples/todo is 438,026 bytes, against 475,510 before, with 61
+generic instances in place of 77; examples/http.dx's is the same.
+The four built with a cold cache in 20.0 s against 20.6 s (the sum
+of three runs' medians, at a load of 29 to 37), which is within the
+runs' spread.
+
 ## 2026-12-07, std/ui against Preact after the patch list
 
 `TestUIBench` (cmd/deox/ui_bench_test.go) on main at b1af7377, after
@@ -44,6 +232,44 @@ Preact renders in the same turn.
 The std/ui page is 437,190 bytes, 143,479 gzipped. That is up from
 131,878 gzipped in the entry below, and the cause is not yet measured
 (#1102, the page size). The Preact page is 19,720 bytes, 8,180 gzipped.
+The cause was one `snprintf`; the next entry has the page without it.
+
+## 2026-12-07, a page's size: the printf #1141 linked, and without it
+
+The entry above found the std/ui benchmark page 11.6 KB larger
+gzipped than when #1122 measured it. The cause is #1141. It wrote one
+message of the wasm scheduler, for a panic whose cleanup waits, with
+`snprintf`, and every page links the scheduler. So wasi-libc's
+`printf_core`, `vfprintf`, `pop_arg`, `__fwritex`, `wcrtomb`, `frexp`
+and what they call came into every page: 20.6 KB of code and 2.4 KB of
+data. #1159 writes the message by hand, and `TestWasmPageNoPrintf`
+fails when a page's module links the C library's formatted I/O.
+
+Each page was built with `deox web` at the commit named, and its
+files were gzipped one by one, as `TestUIBench` counts them (Go's gzip
+at its best compression). `app.wasm` alone is `gzip -9`'s size, as in
+the entry below.
+
+| main at | uibench page, bytes | gzipped | its `app.wasm` gzipped | examples/todo `app.wasm` gzipped |
+|---|---:|---:|---:|---:|
+| 8c3f5938 (#1122) | 419,949 | 134,165 | 121,190 | 158,916 |
+| 1a4610e5 (#1135 merged, before #1141) | | | 117,699 | 155,575 |
+| eeeeaede (#1141), to c54b5942 | 437,190 | 143,479 | 128,088 | 166,437 |
+| ad1382c6 (#1159 merged) | 413,816 | 132,768 | 117,916 | 155,783 |
+
+The uibench page is 16.2 times Preact's 8,180 bytes gzipped, and the
+smallest it has been. Three more things the table shows:
+- #1135's applier made the module 4.3 KB smaller gzipped, and its
+  script, `ui_wasi.js`, is 2,376 bytes.
+- No merge between #1141 and c54b5942 changed the module. std/web's
+  WebSocket and client are not linked into a page that does not
+  import them.
+- The entry below gave 131,878 for #1122's page: `gzip -9` over the
+  module, the host's script and the page, without std's scripts under
+  `js/`. Counted as `TestUIBench` counts, the same page is 134,165.
+
+No time is quoted here. The builds ran at a one-minute load of about
+40, which changes no size.
 
 ## 2026-12-07, a std/ui page: what its module carries
 

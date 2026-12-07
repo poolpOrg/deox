@@ -453,7 +453,7 @@ fn (s: mut Sink) read_chunk(data: string, base: int, codec: i64, values: i64) ->
     return Ok(())
 }
 
-fn (s: own Sink) finish() -> Chunk {
+fn (s: Sink) finish() -> Chunk {
     let Sink{ col, rep, out, dict: _, has_dict: _, valid, nulls, n: _ } = s
     let Vals{ bools, ints, floats, text, offsets, wide, n: _ } = out
     let values = if rep == rep_bools {

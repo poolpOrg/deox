@@ -1,6 +1,8 @@
 package checker
 
 import (
+	"strings"
+
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/token"
 	"github.com/poolpOrg/deox/internal/types"
@@ -213,6 +215,9 @@ func (c *Checker) printArgs(e *ast.CallExpr) {
 			texts = append(texts, a)
 		}
 	}
+	if len(named) == 0 {
+		c.printFormatHint(e, name, texts)
+	}
 	at := e.At
 	var text ast.Expr
 	switch len(texts) {
@@ -250,4 +255,51 @@ func (c *Checker) printArgs(e *ast.CallExpr) {
 	}
 	c.printJoined[e] = true
 	e.Args = append([]*ast.Arg{{At: text.Pos(), Value: text}}, named...)
+}
+
+// printFormatHint warns of println("x = {}", x): valid, the arguments
+// joined by a space, but written as another language's format, which
+// deox does not do. A string literal that holds a brace pair, with
+// something after it to print, is the sign; a literal alone says
+// nothing. When the pairs are all {} and as many as what follows, the
+// f-string is spelled out.
+func (c *Checker) printFormatHint(e *ast.CallExpr, name string, texts []*ast.Arg) {
+	if len(texts) < 2 {
+		return
+	}
+	lit, ok := texts[0].Value.(*ast.BasicLit)
+	if !ok || lit.Kind != token.STRING {
+		return
+	}
+	body := lit.Lit // as written, escapes and all
+	open := strings.Index(body, "{")
+	if open < 0 || !strings.Contains(body[open:], "}") {
+		return
+	}
+	rest := texts[1:]
+	if strings.Count(body, "{}") == len(rest) && strings.Count(body, "{") == len(rest) {
+		var sb strings.Builder
+		i := 0
+		for _, part := range strings.SplitAfter(body, "{}") {
+			if strings.HasSuffix(part, "{}") {
+				sb.WriteString(strings.TrimSuffix(part, "{}"))
+				sb.WriteString("{" + exprText(rest[i].Value, "x") + "}")
+				i++
+			} else {
+				sb.WriteString(part)
+			}
+		}
+		c.warnf(lit.At, "%s does not format: it prints its arguments joined by a space; write %s(f\"%s\")", name, name, sb.String())
+		// deox fix writes the f-string over the arguments, when they
+		// are the call's last and the literal is where it says.
+		if src := c.srcs[c.file]; src != nil && e.End.Offset < len(src) && src[e.End.Offset] == ')' && lit.At.Offset < len(src) && src[lit.At.Offset] == '"' {
+			for _, w := range c.info.Warnings {
+				if w.File == c.file && w.Pos == lit.At {
+					w.Fix = c.edit("Write the f-string", lit.At.Offset, e.End.Offset, "f\""+sb.String()+"\"")
+				}
+			}
+		}
+		return
+	}
+	c.warnf(lit.At, "%s does not format: it prints its arguments joined by a space; write an f-string, f\"... {x} ...\"", name)
 }

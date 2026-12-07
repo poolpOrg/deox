@@ -1,0 +1,154 @@
+// Session tickets (RFC 8446 §4.6.1), for a resumption that always runs
+// a fresh key exchange (psk_dhe_ke): what a server seals into one, so
+// that it keeps nothing, and the tickets a client keeps.
+//
+// A ticket is the ID of the key that sealed it (the first 8 bytes of
+// the key's SHA-256), a nonce of 12 bytes, and under AES-256-GCM with
+// that ID as associated data: a version, the suite, the PSK, the Unix
+// second it was issued, the server name the client asked for and the
+// application protocol agreed. A server takes it back only from a
+// client that asks for the same name and agrees on the same protocol,
+// under a suite of the same hash, within a day of its issue.
+
+@build(os != "none" && os != "wasi")
+
+import "crypto/aesgcm"
+import "crypto/rand"
+import "crypto/sha256"
+import "crypto/subtle"
+import "encoding/binary"
+import "sync"
+
+// How long a ticket is good for, in seconds: a day, where RFC 8446
+// allows seven.
+let ticket_lifetime: int = 86400
+
+// The longest lifetime a client takes from a server (RFC 8446 §4.6.1).
+let max_ticket_lifetime: int = 604800
+
+// The bytes before a ticket's sealed state: the ID of its key, then the
+// nonce; and the tag after it.
+let ticket_key_id_len: int = 8
+let ticket_nonce_len: int = 12
+let ticket_tag_len: int = 16
+
+// The version of a ticket's state, which a server that cannot read it
+// declines.
+let ticket_version: u8 = 1
+
+// What a server seals into a ticket.
+struct TicketState {
+    suite: u16
+    psk: string
+    // The Unix second it was issued.
+    issued: int
+    // The server_name the client asked for, "" for none.
+    name: string
+    alpn: string
+}
+
+fn (t: TicketState) encode() -> string {
+    let mut sb = ""
+    sb.push_byte(ticket_version)
+    binary.push_u16_be(&sb, t.suite)
+    put_vec8(&sb, t.psk)
+    binary.push_u64_be(&sb, t.issued as u64)
+    put_vec16(&sb, t.name)
+    put_vec8(&sb, t.alpn)
+    return sb
+}
+
+fn decode_ticket_state(s: string) -> TicketState? {
+    let mut r = reader(s)
+    let version = r.u8("the version") or return None
+    if version != ticket_version { return None }
+    let suite = r.u16("the suite") or return None
+    let psk = r.vec8("the PSK") or return None
+    let issued = binary.u64_be(r.bytes(8, "the time") or return None, 0)
+    let name = r.vec16("the name") or return None
+    let alpn = r.vec8("the protocol") or return None
+    if r.left() != 0 || issued > 0x7fffffffffffffff { return None }
+    return Some(TicketState{ suite: suite, psk: psk, issued: issued as int, name: name, alpn: alpn })
+}
+
+// A ticket key's ID: the first bytes of its hash, so that a ticket
+// names the key that opens it.
+fn ticket_key_id(key: string) -> string => sha256.sum(key)[..ticket_key_id_len]
+
+// A ticket of st, sealed under key, which is of 32 bytes.
+fn seal_ticket(key: string, st: TicketState) -> string {
+    let id = ticket_key_id(key)
+    let nonce = rand.bytes(ticket_nonce_len)
+    let mut plain = st.encode()
+    let sealed = aesgcm.seal(key, nonce, plain, id) or panic("quic: a ticket key of 32 bytes")
+    subtle.wipe_string(&plain)
+    return id + nonce + sealed
+}
+
+// The state of a ticket that one of keys sealed, if it opens and was
+// issued less than ticket_lifetime seconds before now; None for any
+// other: a key rotated out, a ticket cut short or changed, or one too
+// old or from the future.
+fn open_ticket(keys: List[string], ticket: string, now: int) -> TicketState? {
+    if ticket.len() < ticket_key_id_len + ticket_nonce_len + ticket_tag_len { return None }
+    let id = ticket[..ticket_key_id_len]
+    let nonce = ticket[ticket_key_id_len..ticket_key_id_len + ticket_nonce_len]
+    let sealed = ticket[ticket_key_id_len + ticket_nonce_len..]
+    for k in keys {
+        if ticket_key_id(k) == id {
+            let mut plain = match aesgcm.open(k, nonce, sealed, id) {
+                Ok(p)  => p
+                Err(_) => return None
+            }
+            let st = decode_ticket_state(plain)
+            subtle.wipe_string(&plain)
+            let s = st or return None
+            if s.issued > now || now - s.issued >= ticket_lifetime { return None }
+            return Some(s)
+        }
+    }
+    return None
+}
+
+/// The tickets a client keeps: the last a server gave for each name it
+/// was asked for. Every copy of the ClientConfig that holds them shares
+/// them, so that a later handshake with the configuration resumes.
+pub struct Tickets {
+    held: sync.Mutex[Map[string, Held]]
+}
+
+/// An empty store of tickets.
+pub fn tickets() -> Tickets => Tickets{ held: sync.mutex([string, Held]{}) }
+
+// A ticket as a client keeps it, with what a resumption needs of the
+// handshake that gave it.
+struct Held {
+    ticket: string
+    psk: string
+    suite: u16
+    // Its lifetime in seconds, and the Unix second it came.
+    lifetime: int
+    received: int
+    age_add: u32
+    // The server's chain from the full handshake, as DER: a resumption
+    // sends none.
+    chain: List[string]
+}
+
+// The ticket kept for name, if it is still good at now.
+fn (t: Tickets) for_name(name: string, now: int) -> Held? {
+    return t.held.get(fn(m) -> Held? {
+        let h = m.get(name) or return None
+        if h.received > now || now - h.received >= h.lifetime { return None }
+        return Some(h)
+    })
+}
+
+// Keeps h for name, in place of the one before.
+fn (t: Tickets) keep(name: string, h: Held) => t.held.lock(fn(m) { m.insert(name, h) })
+
+/// How many tickets are kept.
+pub fn (t: Tickets) len() -> int => t.held.get(fn(m) -> int { return m.len() })
+
+/// Forgets every ticket.
+pub fn (t: Tickets) clear() => t.held.lock(fn(m) { m.clear() })

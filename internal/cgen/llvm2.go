@@ -486,7 +486,12 @@ func (l *llGen) matchExpr(x *ast.MatchExpr, want types.Type) llVal {
 		}
 		l.block(next)
 		if i == len(x.Arms)-1 {
-			// The checker proved the arms exhaustive.
+			// The checker proved the arms exhaustive: a value no arm
+			// matches is a corrupt one, from unsafe code or C's memory,
+			// and stops there, as the C backend's __builtin_trap does,
+			// rather than run whatever follows.
+			l.declare("llvm.trap", "declare void @llvm.trap() cold noreturn nounwind")
+			l.emit("call void @llvm.trap()")
 			l.emit("unreachable")
 		}
 	}

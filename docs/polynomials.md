@@ -510,11 +510,17 @@ cleared before it is made. Every test runs under both backends.
    - **The factors' order.** Factors come by degree, then by their
      coefficients from the highest down, an order of this package's.
      The tests sort SymPy's lists the same way.
-   - **Real roots.** One Descartes test, on any rational interval
-     through the Möbius map, serves both isolation (bisection from
-     Cauchy's bound) and refinement. So an endpoint that is another
-     root, a midpoint met earlier, needs no care. `real_roots` gives
-     the distinct roots, without multiplicities.
+   - **Real roots.** A Descartes test, on any rational interval
+     through the Möbius map, isolates them (bisection from Cauchy's
+     bound). Refinement needs less: an isolating interval of the
+     square-free part holds one simple root, so the half whose ends
+     differ in sign holds it, and the sign of h(p/q) is that of
+     q^n h(p/q), Horner's rule in integers. An end that is another
+     root, a midpoint met earlier, has sign zero, and the other end is
+     compared then. The Descartes test, at each step, made refining
+     Wilkinson's ten roots to 10^-25 take 47 s; the sign takes 47 ms,
+     with the same intervals. `real_roots` gives the distinct roots,
+     without multiplicities.
 
    The tests:
    - std/math/poly/factor_test.dx holds known answers: the

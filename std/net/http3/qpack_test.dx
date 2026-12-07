@@ -2,6 +2,8 @@
 // Insert Count both ways, this side's encoder decoded by its decoder,
 // and what a peer's encoder or decoder stream does wrong refused.
 
+import "strings"
+
 fn fields_of(d: Decoded) -> List[Field] {
     return match d {
         Fields(fs, _) => fs
@@ -143,5 +145,54 @@ fn names(fs: List[Field]) -> string {
     match e.on_decoder(hx("01")) {
         Ok(_)  => assert(false, "an increment of nothing inserted")
         Err(_) => { }
+    }
+}
+
+// An insertion whose name or value says it is longer than the table's
+// capacity can never be made: it is an error once its length is read,
+// and its bytes are not held while they come (a peer could send them
+// without end).
+@test fn an_insert_past_the_capacity_is_refused_at_its_length() {
+    let mut d = qdecoder(4096, 16)
+    let mut cap = ""
+    write_int(&cap, 0x20, 5, 4096)
+    match d.on_encoder(cap) {
+        Ok(_)    => { }
+        Err(why) => assert(false, why)
+    }
+    // Insert with Literal Name, a name of 2^40 bytes.
+    let mut name = ""
+    write_int(&name, 0x40, 5, 1 as u64 << 40)
+    match d.on_encoder(name) {
+        Ok(_)    => assert(false, "a name of 2^40 bytes waited for")
+        Err(why) => assert(strings.contains(why, "longer than the dynamic table's capacity"), why)
+    }
+    // Insert with a static name reference, a value of 5000 bytes.
+    let mut d2 = qdecoder(4096, 16)
+    match d2.on_encoder(cap) {
+        Ok(_)    => { }
+        Err(why) => assert(false, why)
+    }
+    let mut value = ""
+    write_int(&value, 0xc0, 6, 0)
+    write_int(&value, 0, 7, 5000)
+    match d2.on_encoder(value) {
+        Ok(_)    => assert(false, "a value of 5000 bytes waited for")
+        Err(why) => assert(strings.contains(why, "longer than the dynamic table's capacity"), why)
+    }
+    // An insertion that fits is still made.
+    let mut d3 = qdecoder(4096, 16)
+    match d3.on_encoder(cap) {
+        Ok(_)    => { }
+        Err(why) => assert(false, why)
+    }
+    let mut ok = ""
+    write_int(&ok, 0x40, 5, 3)
+    ok.push("abc")
+    write_int(&ok, 0, 7, 3)
+    ok.push("xyz")
+    match d3.on_encoder(ok) {
+        Ok(_)    => assert(d3.table.inserted == 1, f"{d3.table.inserted} inserted")
+        Err(why) => assert(false, why)
     }
 }

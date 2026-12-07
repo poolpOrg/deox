@@ -1,0 +1,8 @@
+// The decoder on any input: it returns or refuses, never panics, and
+// never gives more than the limit it is handed.
+@fuzz fn decompress_never_panics(data: string) {
+    match decompress_max(data, 1 << 20) {
+        Ok(out) => assert(out.len() <= 1 << 20, f"{out.len()} bytes past the limit")
+        Err(_)  => { }
+    }
+}

@@ -858,7 +858,7 @@ let sides: int = 4  // The number of sides of a rectangle.
 struct Point { ... }  // A point of the plane.
     fn (p: Point) norm2() -> f64  // The square of the distance from the origin.
     fn (p: mut Point) scale(k: f64)
-    fn (p: own Point) into_tuple() -> (f64, f64)  // Consumes the point.
+    fn (p: Point) into_tuple() -> (f64, f64)  // The point's coordinates, as a tuple.
     fn (p: Point) is_origin() -> bool  // A method declared in another file than its type.
 `
 	if got != want {
@@ -1094,6 +1094,36 @@ func TestDocKeeps(t *testing.T) {
 	}
 	if plain := text(t, q); strings.Contains(plain, "// keeps") {
 		t.Errorf("a package that was not checked says what it keeps:\n%s", plain)
+	}
+}
+
+// TestDocKeepsOnce documents the prelude, which its check meets twice,
+// as every package's prelude and as the directory documented: no
+// function says a kept parameter twice. (Once std's modes are read
+// from bodies, #608 step 10, List.insert keeps x and Set.insert keeps
+// x; before, the prelude writes every mode and nothing is said.)
+func TestDocKeepsOnce(t *testing.T) {
+	t.Parallel()
+	p, err := Build("../../std/prelude", Options{ImportPath: "prelude", StdRoot: "../../std"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(f *Func) {
+		seen := map[string]bool{}
+		for _, k := range f.Keeps {
+			if seen[k] {
+				t.Errorf("%s.%s keeps %v: %s twice", f.Recv, f.Name, f.Keeps, k)
+			}
+			seen[k] = true
+		}
+	}
+	for _, f := range p.Funcs {
+		check(f)
+	}
+	for _, ty := range p.Types {
+		for _, m := range ty.Methods {
+			check(m)
+		}
 	}
 }
 

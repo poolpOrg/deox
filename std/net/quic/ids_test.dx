@@ -1,0 +1,134 @@
+// The IDs a listener's table holds: those of the connections it has,
+// and none of a connection that ended, under the simulator.
+
+@build(os != "none" && os != "wasi")
+import "crypto/pkey"
+import "crypto/x509"
+import "runtime/sim"
+import "task"
+import "time"
+
+// The server: it serves every connection that comes and, for each
+// channel it is sent, answers there with the count of IDs in its
+// listener's table.
+fn table_server(leaf: string, key: string, ready: chan string, asks: chan chan int) {
+    let mut chain = [x509.Certificate][]
+    chain.push(x509.parse(leaf) or panic("the server's certificate"))
+    let k = pkey.private_from_der(key) or panic("the server's key")
+    let cfg = ServerConfig{ chain: chain, key: k, alpn: h3(), params: params(), ticket_keys: [string][] }
+    let l = listen("0.0.0.0:4433", cfg) or panic("listen")
+    ready <- l.addr()
+    let g = task.group()
+    let lc = l.copy()
+    g.start(fn() { accept_and_serve(lc.copy()) })
+    loop {
+        let reply = (<-asks) or break
+        reply <- l.reg.table.get(fn(t) -> int { return t.conns.len() })
+    }
+    l.close()
+}
+
+fn table_size(asks: chan chan int) -> int {
+    let reply = chan int(1)
+    asks <- reply
+    return (<-reply) or -1
+}
+
+fn table_client_cfg(root: string) -> ClientConfig {
+    let mut roots = x509.pool()
+    roots.add(x509.parse(root) or panic("the root"))
+    let mut cfg = config(h3())
+    cfg.name = "www.example.test"
+    cfg.roots = roots
+    cfg.verify_at = time.unix()
+    return cfg
+}
+
+// Connections one after the other, each a stream through the server
+// and a close; then, past their draining, the count of IDs left.
+fn many_conns(addr: string, root: string, asks: chan chan int, out: chan string) {
+    for k in 0..5 {
+        let c = match dial(addr, table_client_cfg(root)) {
+            Ok(c)  => c
+            Err(e) => {
+                out <- e.message()
+                return
+            }
+        }
+        match round_trip(c, k) {
+            Ok(_)  => { }
+            Err(e) => {
+                out <- e.message()
+                return
+            }
+        }
+        c.close(0, "done")
+    }
+    time.sleep(5 * time.second)
+    let n = table_size(asks)
+    close(asks)
+    out <- if n == 0 { "" } else { f"{n} IDs left in the listener's table by five connections that ended" }
+}
+
+// One connection that moves three times: the IDs it gives up leave the
+// table, which holds as many as before.
+fn moving_conn(addr: string, root: string, asks: chan chan int, out: chan string) {
+    let c = match dial(addr, table_client_cfg(root)) {
+        Ok(c)  => c
+        Err(e) => {
+            out <- e.message()
+            return
+        }
+    }
+    // The server issues its spare IDs once the handshake is confirmed.
+    discard (round_trip(c, 0) or panic("a stream"))
+    time.sleep(50 * time.millisecond)
+    let before = table_size(asks)
+    for k in 1..4 {
+        c.migrate() or panic("migrated")
+        discard (round_trip(c, k) or panic("a stream after the move"))
+        time.sleep(50 * time.millisecond)
+    }
+    let after = table_size(asks)
+    c.close(0, "done")
+    time.sleep(5 * time.second)
+    let left = table_size(asks)
+    close(asks)
+    let mut wrong = ""
+    if after != before { wrong = f"{before} IDs before three moves, {after} after" }
+    if left != 0 { wrong = also(wrong, f"{left} IDs left once it ended") }
+    out <- wrong
+}
+
+fn table_case(moving: bool) {
+    let nw = sim.network()
+    nw.latency(1 * time.millisecond, 5 * time.millisecond)
+    let p = ed25519_pki()
+    let leaf = p.leaf.der()
+    let key = p.key.private_der() or panic("the key's DER")
+    let root = p.root.der()
+    let ready = chan string(1)
+    let asks = chan chan int(1)
+    let out = chan string(1)
+    let g = task.group()
+    sim.host("server", fn() {
+        let (lf, k, r, a) = (leaf, key, ready, asks)
+        g.start(fn() { table_server(lf, k, r, a) })
+    })
+    let addr = (<-ready) or panic("the server's address")
+    sim.host("client", fn() {
+        let (ad, r, a, o, mv) = (addr, root, asks, out, moving)
+        g.start(fn() { if mv { moving_conn(ad, r, a, o) } else { many_conns(ad, r, a, o) } })
+    })
+    let why = (<-out) or "no outcome"
+    assert(why == "", why)
+}
+
+// The ID a client's first Initial went to is the listener's too, from
+// before the connection chose its own: it goes with them when the
+// connection ends, and a datagram to it finds no inbox no one reads.
+@test(seeds: 10)
+fn connections_that_end_leave_no_id_behind() => table_case(false)
+
+@test(seeds: 10)
+fn the_ids_a_client_gives_up_leave_the_table() => table_case(true)

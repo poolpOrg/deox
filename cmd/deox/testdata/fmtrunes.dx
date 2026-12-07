@@ -1,0 +1,29 @@
+// A string's width and precision under a spec count runes, as
+// strings.pad_left and strings.rune_count do, and a cut never falls
+// inside one. A byte that is not UTF-8 is a rune of its own.
+
+import "strings"
+
+fn bytes_of(s: string) -> string {
+    let mut h = ""
+    for i in 0..s.len() {
+        if i > 0 { h += "." }
+        h += f"{s[i]}"
+    }
+    return h
+}
+
+fn main() {
+    let ete = "\u{E9}t\u{E9}"
+    let smile = "\u{1F600}x"
+    let lone = strings.to_bytes(ete)[0..1]
+    let bad = strings.from_bytes(lone) + "z"
+    println(bytes_of(f"{ete:.1}"))
+    println(bytes_of(f"{ete:.2}"))
+    println(bytes_of(f"{smile:.1}"))
+    println(bytes_of(f"{smile:.0}"))
+    println(f"[{ete:6}] [{ete:-6}] [{ete:6.2}] [{smile:-4.1}]")
+    println(f"[{strings.pad_left(ete, 6, " ")}]")
+    println(bytes_of(f"{bad:.1}|{bad:4}|"))
+    println(f"[{"ab":5}] [{"ab":-5}] [{"abc":.2}]")
+}

@@ -257,7 +257,8 @@ fn lengths_to(top: int) -> List[int] {
 }
 
 // The bits of every type and norm, as one FNV-1a hash: the same on
-// every target and under both backends.
+// every target and under both backends. Since #964 the DCT-II of an
+// even n folds its twiddles into one pass, which changed its bits.
 @test fn cosine_same_bits_everywhere() {
     let mut h: u64 = 14695981039346656037
     let mut lengths = [int][]
@@ -273,7 +274,7 @@ fn lengths_to(top: int) -> List[int] {
         }
     }
     println(f"dct bits: {h}")
-    assert(h == 5394734634807620861, f"the cosine transforms' bits hash to {h}")
+    assert(h == 3606342056202037391, f"the cosine transforms' bits hash to {h}")
 }
 
 // The bits of types I and IV, every norm, as one FNV-1a hash. Since
@@ -296,5 +297,5 @@ fn lengths_to(top: int) -> List[int] {
         }
     }
     println(f"dct i/iv bits: {h}")
-    assert(h == 14616403821689362982, f"the types I and IV's bits hash to {h}")
+    assert(h == 2134257615224107470, f"the types I and IV's bits hash to {h}")
 }

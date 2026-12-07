@@ -44,7 +44,10 @@ fn value(b: u8) -> int {
 }
 
 /// The bytes of a base64 string; None when the text is not valid,
-/// including a length that is not a multiple of four.
+/// including a length that is not a multiple of four, and a last
+/// character before the padding whose bits past the last byte are not
+/// zero (RFC 4648 §3.5): one text for each string of bytes, so that
+/// "QR==" is not read as "QQ==" is.
 pub fn decode(s: string) -> string? {
     if s.len() % 4 != 0 { return None }
     let mut sb = ""
@@ -65,6 +68,8 @@ pub fn decode(s: string) -> string? {
             }
         }
         if pad > 2 || (pad > 0 && i + 4 < s.len()) { return None }
+        // The bits a padded group does not use are zero.
+        if (pad == 2 && n & 0xffff != 0) || (pad == 1 && n & 0xff != 0) { return None }
         sb.push_byte(u8.truncate(n >> 16))
         if pad < 2 { sb.push_byte(u8.truncate(n >> 8)) }
         if pad < 1 { sb.push_byte(u8.truncate(n)) }

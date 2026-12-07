@@ -11,7 +11,7 @@ struct Writer {
     closed: bool
 }
 
-fn writer(sink: own Sink, label: string) -> Writer {
+fn writer(sink: Sink, label: string) -> Writer {
     return Writer{ sink: sink, pending: "", label: label, closed: false }
 }
 
@@ -33,14 +33,14 @@ fn (w: own Writer) drop() {
 }
 
 /// Flushes, and gives the sink back: the writer's destructor does not run.
-fn (w: own Writer) into_inner() -> Sink {
+fn (w: Writer) into_inner() -> Sink {
     let mut last = w
     last.flush()
     let Writer{ sink, pending: _, label: _, closed: _ } = last
     return sink
 }
 
-fn (w: own Writer) parts() -> (string, int) {
+fn (w: Writer) parts() -> (string, int) {
     return match own w {
         Writer{ sink: _, pending, label, closed: _ } => (label, pending.len())
     }

@@ -29,7 +29,7 @@ fn (e: mut Echo) next(stop: chan ()) -> Result[string?, http.Error] {
 
 struct Answer : http3.StreamHandler { }
 
-fn (a: Answer) open(req: http.Request, body: own http3.Body) -> http.Response {
+fn (a: Answer) open(req: http.Request, body: http3.Body) -> http.Response {
     let mut b = body
     if req.url.path == "/stream" { return http.streaming(200, "text/plain", Echo{ body: b }) }
     if req.url.path == "/count" { return http.streaming(200, "text/plain", Count{ n: 0 }) }

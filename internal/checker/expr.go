@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"bytes"
 	"fmt"
 	"math/big"
 	"slices"
@@ -114,6 +115,9 @@ type operand struct {
 	mode opMode
 	typ  types.Type
 	pos  token.Pos
+	// sel is the selector a method value was read from, for the error
+	// that says to call it.
+	sel *ast.SelectorExpr
 	// mmio is set on a register on the way to its read() or write(v)
 	// (mmio.go).
 	mmio *mmioRef
@@ -244,16 +248,20 @@ func (c *Checker) consume(op *operand, what string) {
 	}
 	if op.borrowed {
 		if op.v != nil && c.fn != nil && c.fn.guardVars[op.v] {
-			c.errorf(op.pos, "cannot %s in a guard: the arm owns %s only once its guard holds, and until then it is a borrow; call %s.copy(), or do this in the arm's body", what, op.v.Name(), op.v.Name())
+			c.errorf(op.pos, "cannot %s in a guard: the arm owns %s only once its guard holds, and until then it is a borrow; %s", what, op.v.Name(),
+				copyOr(op.typ, fmt.Sprintf("call %s.copy(), or do this in the arm's body", op.v.Name()), fmt.Sprintf("%s: do this in the arm's body", cannotCopy(op.typ))))
 			c.needsCopy(op.typ)
 		} else if op.v != nil {
-			c.errorf(op.pos, "cannot %s with a borrow of %s; call %s.copy() to get an owned value, or pass ownership of %s with own", what, op.v.Name(), op.v.Name(), op.v.Name())
+			c.errorf(op.pos, "cannot %s with a borrow of %s; %s", what, op.v.Name(),
+				copyOr(op.typ, fmt.Sprintf("call %s.copy() to get an owned value, or pass ownership of %s with own", op.v.Name(), op.v.Name()),
+					fmt.Sprintf("%s: pass ownership of %s with own, or borrow it where it is used", cannotCopy(op.typ), op.v.Name())))
 			if !op.field {
 				c.keeps(op.v)
 			}
 			c.needsCopy(op.typ)
 		} else {
-			c.errorf(op.pos, "cannot %s with a borrowed value; call .copy() to get an owned one", what)
+			c.errorf(op.pos, "cannot %s with a borrowed value; %s", what,
+				copyOr(op.typ, "call .copy() to get an owned one", cannotCopy(op.typ)+": give its owner's value, moved, or borrow it where it is used"))
 			c.needsCopy(op.typ)
 		}
 		return
@@ -261,12 +269,19 @@ func (c *Checker) consume(op *operand, what string) {
 	if op.v != nil {
 		if op.field {
 			part := partOf(op.v.Type)
-			c.errorf(op.pos, "cannot move %s out of %s to %s; call .copy() on the %s%s", withArticle(part), op.v.Name(), what, part, takeApart(op.v))
+			instead := strings.Replace(takeApart(op.v), ", or take", ": take", 1)
+			if instead == "" {
+				instead = ": borrow it where it is used"
+			}
+			c.errorf(op.pos, "cannot move %s out of %s to %s; %s", withArticle(part), op.v.Name(), what,
+				copyOr(op.typ, fmt.Sprintf("call .copy() on the %s%s", part, takeApart(op.v)), cannotCopy(op.typ)+instead))
 			c.needsCopy(op.typ)
 			return
 		}
 		if op.v.Pkg != nil {
-			c.errorf(op.pos, "cannot move the package-level value %s; call %s.copy()", op.v.Name(), op.v.Name())
+			c.errorf(op.pos, "cannot move the package-level value %s; %s", op.v.Name(),
+				copyOr(op.v.Type, fmt.Sprintf("call %s.copy()", op.v.Name()),
+					fmt.Sprintf("%s: borrow %s where it is used, share it through a ref, or make it a local that one owner moves", cannotCopy(op.v.Type), op.v.Name())))
 			return
 		}
 		c.markMoved(op.v, op.pos)
@@ -375,7 +390,9 @@ func (c *Checker) capture(v *types.Var, pos token.Pos) {
 
 func (c *Checker) markMoved(v *types.Var, pos token.Pos) {
 	if v.Mode == ast.Borrow && v.IsParam {
-		c.errorf(pos, "%s is a borrowed parameter and cannot be moved; declare it 'own %s' to take ownership, or call %s.copy()", v.Name(), v.Name(), v.Name())
+		c.errorf(pos, "%s is a borrowed parameter and cannot be moved; %s", v.Name(),
+			copyOr(v.Type, fmt.Sprintf("declare it 'own %s' to take ownership, or call %s.copy()", v.Name(), v.Name()),
+				fmt.Sprintf("declare it 'own %s' to take ownership (%s)", v.Name(), cannotCopy(v.Type))))
 		c.keeps(v)
 		c.needsCopy(v.Type)
 		return
@@ -406,6 +423,25 @@ func (c *Checker) markMoved(v *types.Var, pos token.Pos) {
 	if v.IsParam {
 		c.info.MovedParams[v] = true
 	}
+}
+
+// copyOr is the fix a message offers: copy when t can be copied, and
+// what to do instead when it cannot (a type with a drop, a handle that
+// is made only by asking, a type parameter not bound copyable), where
+// telling the reader to call .copy() would send them to a second error.
+func copyOr(t types.Type, copy, instead string) string {
+	if t == nil || types.IsCopyable(t) {
+		return copy
+	}
+	return instead
+}
+
+// cannotCopy names why t cannot be copied, for an instead of copyOr.
+func cannotCopy(t types.Type) string {
+	if tp, ok := t.(*types.TypeParam); ok {
+		return fmt.Sprintf("%s is not known to be copyable (bound it [%s: copyable] to copy it)", tp, tp)
+	}
+	return fmt.Sprintf("%s cannot be copied", t)
 }
 
 // secondUse says how to use v where it was moved (at, as "at line 3" or
@@ -639,7 +675,25 @@ func (c *Checker) describeNonValue(op *operand, what string) {
 		c.errorf(op.pos, "%s.%s needs arguments to construct a value: %s.%s(...)", op.enum, op.variant.Name, op.enum, op.variant.Name)
 	case funcref:
 		if op.method != nil || op.recv != nil {
-			c.errorf(op.pos, "%s is a method; wrap it in a closure to pass it", op.fn.Name())
+			if op.sig != nil && len(op.sig.Params) == 0 {
+				// xs.len where xs.len() was meant.
+				call := op.fn.Name() + "()"
+				var fix *token.Fix
+				if op.sel != nil {
+					call = exprText(op.sel.X, "x") + "." + call
+					// The name's end, found in the source from where the
+					// selector is said to be.
+					if src := c.srcs[c.file]; src != nil && op.sel.At.Offset < len(src) {
+						if i := bytes.Index(src[op.sel.At.Offset:], []byte(op.sel.Sel)); i >= 0 && i <= 2 {
+							end := op.sel.At.Offset + i + len(op.sel.Sel)
+							fix = c.edit("Call "+op.fn.Name(), end, end, "()")
+						}
+					}
+				}
+				c.fixf(op.pos, fix, "%s is a method: call it, %s", op.fn.Name(), call)
+				return
+			}
+			c.errorf(op.pos, "%s is a method: call it with its arguments, or wrap it in a closure to pass it", op.fn.Name())
 			return
 		}
 		if op.static != nil {
@@ -1036,6 +1090,14 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 			c.errorf(e.At, "undefined: %s: %s", e.Name, why)
 			return c.invalidOp(e.At)
 		}
+		if is := foreignNames[e.Name]; is != "" {
+			var fix *token.Fix
+			if word := foreignWords[e.Name]; word != "" {
+				fix = c.edit("Write "+word+" for "+e.Name, e.At.Offset, e.At.Offset+len(e.Name), word)
+			}
+			c.fixf(e.At, fix, "undefined: %s; deox writes %s", e.Name, is)
+			return c.invalidOp(e.At)
+		}
 		c.errorf(e.At, "undefined: %s", e.Name)
 		return c.invalidOp(e.At)
 	}
@@ -1131,7 +1193,8 @@ func (c *Checker) basicLit(e *ast.BasicLit) *operand {
 		return &operand{mode: value, typ: types.Typ[types.Bool], pos: e.At}
 	case token.NIL:
 		if c.fn.unsafe == 0 {
-			c.errorf(e.At, "nil exists only for raw pointers inside unsafe; use Option for an absent value")
+			c.fixf(e.At, c.edit("Write None for nil", e.At.Offset, e.At.Offset+len("nil"), "None"), "nil exists only for raw pointers inside unsafe; an absent value is an Option's None: write None")
+			return c.invalidOp(e.At)
 		}
 		return &operand{mode: value, typ: types.Typ[types.UntypedNil], pos: e.At, nilConst: true}
 	}
@@ -1173,8 +1236,110 @@ func (c *Checker) fstring(e *ast.FString) *operand {
 			// would lose its top half without a word.
 			c.errorf(part.X.Pos(), "a format spec is not applied to a 128-bit integer; write it without one, f\"{x}\", or convert the part to format with x as u64")
 		}
+		if what, n := specPastBound(part.Spec); what != "" {
+			c.errorf(part.X.Pos(), "the format spec's %s is %s, past the %d a %s may be (SYNTAX §19)", what, n, maxSpecNumber, what)
+		} else if why := specProblem(part.Spec, t); why != "" {
+			c.errorf(part.X.Pos(), "the format spec %q %s (SYNTAX §19: [0|-][width][.prec][type])", part.Spec, why)
+		}
 	}
 	return &operand{mode: value, typ: types.Typ[types.String], pos: e.At}
+}
+
+// maxSpecNumber is the largest width or precision a format spec may
+// give (SYNTAX §19), as in Go: it keeps the runtime's arithmetic on
+// them in range, and no text is meant to be padded or a float printed
+// to a million places.
+const maxSpecNumber = 1000000
+
+// specPastBound is which number of an f-string's spec, "width" or
+// "precision", is past maxSpecNumber, and its digits; "" when none is.
+func specPastBound(spec string) (what, digits string) {
+	i := 0
+	for i < len(spec) && (spec[i] == '0' || spec[i] == '-') {
+		i++
+	}
+	number := func() string {
+		j := i
+		for i < len(spec) && spec[i] >= '0' && spec[i] <= '9' {
+			i++
+		}
+		return spec[j:i]
+	}
+	over := func(d string) bool {
+		d = strings.TrimLeft(d, "0")
+		return len(d) > 7 || (len(d) == 7 && d > "1000000")
+	}
+	if w := number(); over(w) {
+		return "width", w
+	}
+	if i < len(spec) && spec[i] == '.' {
+		i++
+		if p := number(); over(p) {
+			return "precision", p
+		}
+	}
+	return "", ""
+}
+
+// specProblem says what is wrong with an f-string's spec for a value of
+// type t, or "" when nothing is. A spec is [0|-][width][.prec][type]
+// (SYNTAX §19): zeros pad a number, a minus aligns left, a precision
+// gives a float's digits or a string's length, and the type is x, X, o
+// or b for an integer, e, f or g for a float. The runtime read anything
+// else as far as it could and dropped the rest without a word: {1.5:^8.2f}
+// printed 1.5. "?" alone is left as it was, accepted and without
+// effect, until it is given a meaning or refused.
+func specProblem(spec string, t types.Type) string {
+	if spec == "" || spec == "?" {
+		return ""
+	}
+	b, _ := types.Underlying(t).(*types.Basic)
+	integer := b != nil && b.IsInteger()
+	float := b != nil && b.IsFloat()
+	i := 0
+	zero := false
+	if spec[0] == '0' || spec[0] == '-' {
+		zero = spec[0] == '0'
+		i++
+	}
+	for i < len(spec) && spec[i] >= '0' && spec[i] <= '9' {
+		i++
+	}
+	if i < len(spec) && spec[i] == '.' {
+		i++
+		j := i
+		for i < len(spec) && spec[i] >= '0' && spec[i] <= '9' {
+			i++
+		}
+		if i == j {
+			return "has a dot with no precision after it"
+		}
+		if integer {
+			return fmt.Sprintf("gives a precision to %s, an integer, which has none: a precision is a float's digits or a string's length", t)
+		}
+	}
+	if i < len(spec) {
+		switch c := spec[i]; {
+		case strings.IndexByte("xXob", c) >= 0:
+			if !integer {
+				return fmt.Sprintf("writes %s in base %c, which is for an integer", t, c)
+			}
+		case strings.IndexByte("efg", c) >= 0:
+			if !float {
+				return fmt.Sprintf("writes %s as a float (%c); convert it, x as float", t, c)
+			}
+		default:
+			return fmt.Sprintf("has %q where a type is, and the type is one of x, X, o, b (integers) or e, f, g (floats); an alignment other than the minus, a fill or a sign is not a spec", string(c))
+		}
+		i++
+	}
+	if i < len(spec) {
+		return fmt.Sprintf("goes on after its type, with %q", spec[i:])
+	}
+	if zero && !integer && !float {
+		return fmt.Sprintf("pads %s with zeros, which pad a number", t)
+	}
+	return ""
 }
 
 // isCollection reports whether t is a List, an array or a slice.
@@ -1534,6 +1699,27 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 			{op: y, expr: e.Y, typ: y.typ, chg: [2]int{m1, m2}},
 		}, false, true)
 		return &operand{mode: value, typ: types.Typ[types.Bool], pos: e.At}
+	}
+	if arith := e.Op == token.ADD || e.Op == token.SUB || e.Op == token.MUL || e.Op == token.QUO || e.Op == token.REM; arith {
+		// first + 1 with first an int?: the Option is the mistake, not
+		// the literal beside it. (Options compare, and order, as they
+		// are.)
+		for _, side := range []struct {
+			op *operand
+			x  ast.Expr
+		}{{x, e.X}, {y, e.Y}} {
+			n, ok := side.op.typ.(*types.Named)
+			if !ok || n.Origin() != c.optionType || len(n.Args) != 1 {
+				continue
+			}
+			name := exprText(side.x, "it")
+			alt := "a default"
+			if types.IsNumeric(n.Args[0]) {
+				alt = "0"
+			}
+			c.errorf(side.op.pos, "%s is of type %s, which may be None, and %s needs the %s inside: take it with %s or %s, or with if let Some(v) = %s", name, n, e.Op, n.Args[0], name, alt, name)
+			return c.invalidOp(e.At)
+		}
 	}
 	t, ok := c.sameType(x, y, e)
 	if !ok {
@@ -2381,7 +2567,7 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 			c.errorf(e.At, "method %s of %s is not exported by package %s; it can be called only there. Declare it pub fn, or call an exported method that does this", e.Sel, t, m.fn.Pkg.Name)
 		}
 		c.info.Selections[e] = &Selection{Kind: SelMethod, Recv: x.typ, Method: m.fn, Sig: m.sig, Dynamic: m.dynamic, Derefs: m.derefs}
-		return &operand{mode: funcref, fn: m.fn, sig: m.sig, typ: m.sig, recv: x, method: m, pos: e.At}
+		return &operand{mode: funcref, fn: m.fn, sig: m.sig, typ: m.sig, recv: x, method: m, pos: e.At, sel: e}
 	}
 	if b := c.builtinMethod(x.typ, e.Sel); b != "" {
 		c.info.Selections[e] = &Selection{Kind: SelBuiltin, Recv: x.typ, Builtin: b}
@@ -2389,6 +2575,8 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 	}
 	if c.printDests[e] {
 		c.errorf(e.At, "print writes its line with the destination's write(data: string), as an io.Writer has, and %s has no write; os.stderr(), a file and a socket have one", x.typ)
+	} else if n, ok := x.typ.(*types.Named); ok && n.Origin() == c.optionType && (e.Sel == "unwrap" || e.Sel == "expect" || e.Sel == "unwrap_or" || e.Sel == "get" || e.Sel == "value") {
+		c.errorf(e.At, "%s has no method %s: an Option gives its value with or, x or a default, x or panic(\"why\"), or with if let Some(v) = x", x.typ, e.Sel)
 	} else if why := c.unmetMethod(x.typ, e.Sel); why != "" {
 		c.errorf(e.At, "%s has no method %s: %s", x.typ, e.Sel, why)
 	} else if _, ok := types.Underlying(t).(*types.Struct); ok {
@@ -2397,6 +2585,50 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		c.errorf(e.At, "%s has no method %s", x.typ, e.Sel)
 	}
 	return c.invalidOp(e.At)
+}
+
+// bracesFix is the edit that makes P(x: 1, y: 2) the literal it means,
+// P{ x: 1, y: 2 }, or nil when the parentheses are not where the call
+// says.
+func (c *Checker) bracesFix(e *ast.CallExpr) *token.Fix {
+	src := c.srcs[c.file]
+	end := e.End.Offset
+	if src == nil || end >= len(src) || src[end] != ')' {
+		return nil
+	}
+	open := e.Args[0].At.Offset - 1
+	for open > 0 && (src[open] == ' ' || src[open] == '\t') {
+		open--
+	}
+	if open < 0 || src[open] != '(' {
+		return nil
+	}
+	return &token.Fix{Title: "Write the struct literal", Edits: []token.Edit{
+		{File: c.file, Off: open, End: open + 1, New: "{ "},
+		{File: c.file, Off: end, End: end + 1, New: " }"},
+	}}
+}
+
+// foreignWords are those of foreignNames that are one word in deox,
+// the edit deox fix makes.
+var foreignWords = map[string]string{
+	"null": "None", "NULL": "None", "nullptr": "None", "undefined": "None",
+	"True": "true", "False": "false",
+}
+
+// foreignNames are names other languages have for what deox writes
+// another way, as a newcomer types them: the word to write, for the
+// undefined-name error. Only exact spellings: a program's own name of
+// the same spelling is found before this is read.
+var foreignNames = map[string]string{
+	"null":      "None for an absent value (an Option)",
+	"NULL":      "None for an absent value (an Option)",
+	"nullptr":   "None for an absent value (an Option)",
+	"undefined": "None for an absent value (an Option)",
+	"True":      "true",
+	"False":     "false",
+	"self":      "the receiver's name, as fn (p: Point) norm() names p",
+	"this":      "the receiver's name, as fn (p: Point) norm() names p",
 }
 
 // isTuplePos reports whether the name of a selector is a tuple
@@ -3476,6 +3708,11 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 		return &operand{mode: value, typ: t, pos: e.At}
 	}
 	if len(e.Args) != 1 || e.Args[0].Name != "" {
+		if _, ok := types.Underlying(t).(*types.Struct); ok && len(e.Args) > 0 && e.Args[0].Name != "" {
+			// P(x: 1, y: 2): a struct is built with braces.
+			c.fixf(e.At, c.bracesFix(e), "a struct is built with braces, %s{ %s: ... }; %s(...) converts one value", t, e.Args[0].Name, t)
+			return c.invalidOp(e.At)
+		}
 		c.errorf(e.At, "a conversion takes exactly one argument")
 		return c.invalidOp(e.At)
 	}
@@ -5948,7 +6185,9 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 				c.chapterf(chapterArenas, pos, "closure captures %s, a borrow of what an arena made, but the closure outlives this scope; read what it needs from %s into a variable before the closure", v.Name(), v.Name())
 				continue
 			}
-			c.errorf(pos, "closure captures %s, which is a borrow, but the closure outlives this scope; capture an owned copy: let %s = %s.copy() before the closure", v.Name(), v.Name(), v.Name())
+			c.errorf(pos, "closure captures %s, which is a borrow, but the closure outlives this scope; %s", v.Name(),
+				copyOr(v.Type, fmt.Sprintf("capture an owned copy: let %s = %s.copy() before the closure", v.Name(), v.Name()),
+					fmt.Sprintf("%s: give the closure an owned value, moved into it, or keep the closure within this scope", cannotCopy(v.Type))))
 			if v.IsParam && !v.Borrowed {
 				// A parameter captured by a closure that outlives the
 				// call is kept (SPEC §2.9).

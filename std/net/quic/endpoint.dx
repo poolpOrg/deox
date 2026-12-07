@@ -171,6 +171,8 @@ struct Info {
     remote: string
     established: bool
     retried: bool
+    // Whether the handshake resumed by a ticket.
+    resumed: bool
     closure: ConnError?
 }
 
@@ -197,6 +199,11 @@ pub fn (c: mut Conn) set_stop(stop: chan ()) => c.stop = stop
 
 /// The application protocol agreed by ALPN.
 pub fn (c: Conn) alpn() -> string => c.info.get(fn(i) -> string { return i.alpn })
+
+/// Whether the handshake resumed an earlier connection's session by a
+/// ticket (`ClientConfig.tickets`), rather than run in full: the server
+/// then sent no certificate.
+pub fn (c: Conn) resumed() -> bool => c.info.get(fn(i) -> bool { return i.resumed })
 
 /// The peer's address.
 pub fn (c: Conn) remote_addr() -> string => c.info.get(fn(i) -> string { return i.remote })
@@ -643,6 +650,53 @@ fn socket_task(s: mut net.Udp, deliver: chan Dgram, o: Outlet, quit: chan (), re
 // connection a datagram is for.
 struct Table {
     conns: Map[string, chan Dgram]
+    // The IDs of connections that ended before their handshake did,
+    // until when an Initial to one is dropped, and in the order they
+    // came, at most retired_max: see retire.
+    retired: Map[string, int]
+    retired_order: Deque[(string, int)]
+}
+
+fn table() -> Table {
+    return Table{ conns: [string, chan Dgram]{}, retired: [string, int]{}, retired_order: Deque[(string, int)]() }
+}
+
+let retired_max: int = 256
+
+// How long the IDs of a connection that ended in its handshake are kept
+// from a new client's Initial: the client of that connection may still
+// send its Initial again, until its idle timeout, and a datagram it
+// sends to them is not a new client's. Ten seconds take the first of
+// those sent again, which the probe timeout's doubling spaces from
+// about one second (recovery.dx's initial_rtt) to 1, 3 and 7 s after
+// the first, and what is past them waits on the client's idle timeout.
+let retired_for: int = 10000000000
+
+// Keeps id from a new client's Initial until until, now being now; the
+// oldest go first, those past their time before any, so that at most
+// retired_max are kept.
+fn (t: mut Table) retire(id: string, until: int, now: int) {
+    loop {
+        let (old, at) = match t.retired_order.pop_front() {
+            Some(e) => e
+            None    => break
+        }
+        if at > now && t.retired_order.len() + 2 <= retired_max {
+            t.retired_order.push_front((old, at))
+            break
+        }
+        // An ID retired again is kept until its later time.
+        if (t.retired.get(old) or 0) == at { discard t.retired.remove(old) }
+    }
+    t.retired.insert(id, until)
+    t.retired_order.push_back((id, until))
+}
+
+fn (t: Table) is_retired(id: string, now: int) -> bool {
+    return match t.retired.get(id) {
+        Some(at) => at > now
+        None     => false
+    }
 }
 
 // What a connection's task tells the listener, if it has one: the IDs
@@ -650,6 +704,17 @@ struct Table {
 struct Registry {
     table: sync.Mutex[Table]
     handshaking: sync.AtomicInt
+    // For the tests: each datagram a connection sends, as it sends it.
+    watch: Watch?
+}
+
+// A test's view of a listener's connections: each datagram one sends
+// is put on sent once it is on the socket's way, and the connection's
+// task waits for a unit on go_on before it goes on, so that the test
+// sees what was so at that moment, and can hold the task there.
+struct Watch {
+    sent: chan Dgram
+    go_on: chan ()
 }
 
 // A read waiting for data, a write for window, and an open or an
@@ -721,10 +786,15 @@ fn machine_of(setup: Setup) -> Machine! {
     }
 }
 
-fn conn_task(setup: Setup, o: Outlet, inbox: chan Dgram, reqs: chan Req, gone: chan (), ready: chan (), info: sync.Mutex[Info], reg: Registry?, quit: chan ()?, rebind: chan net.Udp?) {
+// A connection's task. first is the ID a listener knows a server's
+// connection by before it chooses its own, that of the client's first
+// Initial: it is the connection's until it ends, and taken out of the
+// table with the rest.
+fn conn_task(setup: Setup, o: Outlet, inbox: chan Dgram, reqs: chan Req, gone: chan (), ready: chan (), info: sync.Mutex[Info], reg: Registry?, first: string, quit: chan ()?, rebind: chan net.Udp?) {
     let mut m = match machine_of(setup) {
         Ok(m)  => m
         Err(e) => {
+            if let Some(r) = reg { r.table.lock(fn(t) { discard t.conns.remove(first) }) }
             info.lock(fn(i) { i.closure = Some(ConnError.LocalClosed(code: e.code, reason: e.reason, app: false)) })
             if let Some(q) = quit {
                 close(q)
@@ -779,37 +849,9 @@ fn conn_task(setup: Setup, o: Outlet, inbox: chan Dgram, reqs: chan Req, gone: c
             }
         }
         serve(&m, &w)
-        // What the machine has to send.
-        let mut sent = false
-        while let Some((d, to)) = m.poll_send(time.now()) {
-            o.send(d, to)
-            sent = true
-        }
-        if sent { o.poke() }
-        if !was_ready && (m.complete || m.closing()) {
-            was_ready = true
-            let alpn = m.hs.alpn()
-            let remote = m.peer
-            let retried = m.retried
-            // A handshake that failed says why at once, to dial.
-            let why = match m.closure() {
-                Some(c) => Some(conn_error(c))
-                None    => Option[ConnError].None
-            }
-            info.lock(fn(i) {
-                i.alpn = alpn
-                i.remote = remote
-                i.established = true
-                i.retried = retried
-                if why != None { i.closure = why }
-            })
-            close(ready)
-        }
-        if counted && (m.complete || m.closing()) {
-            counted = false
-            if let Some(r) = reg { discard r.handshaking.add(-1) }
-        }
-        // The IDs the listener knows this connection by.
+        // The IDs the listener knows this connection by, before any is
+        // sent: the peer answers to them, and the listener takes a
+        // datagram to an ID it does not know for a new client's.
         if let Some(r) = reg {
             let cids = m.cids()
             if cids != registered {
@@ -821,6 +863,45 @@ fn conn_task(setup: Setup, o: Outlet, inbox: chan Dgram, reqs: chan Req, gone: c
                 })
                 registered = cids
             }
+        }
+        // What the machine has to send.
+        let mut sent = false
+        while let Some((d, to)) = m.poll_send(time.now()) {
+            o.send(d, to)
+            sent = true
+            if let Some(r) = reg {
+                if let Some(wt) = r.watch {
+                    o.poke()
+                    wt.sent <- Dgram{ data: d, from: to }
+                    discard <-wt.go_on
+                }
+            }
+        }
+        if sent { o.poke() }
+        if !was_ready && (m.complete || m.closing()) {
+            was_ready = true
+            let alpn = m.hs.alpn()
+            let remote = m.peer
+            let retried = m.retried
+            let resumed = m.hs.resumed
+            // A handshake that failed says why at once, to dial.
+            let why = match m.closure() {
+                Some(c) => Some(conn_error(c))
+                None    => Option[ConnError].None
+            }
+            info.lock(fn(i) {
+                i.alpn = alpn
+                i.remote = remote
+                i.established = true
+                i.retried = retried
+                i.resumed = resumed
+                if why != None { i.closure = why }
+            })
+            close(ready)
+        }
+        if counted && (m.complete || m.closing()) {
+            counted = false
+            if let Some(r) = reg { discard r.handshaking.add(-1) }
         }
         if m.is_closed() || (m.closing() && m.next_timeout() == None) {
             ended = Some(match m.closure() {
@@ -860,12 +941,24 @@ fn conn_task(setup: Setup, o: Outlet, inbox: chan Dgram, reqs: chan Req, gone: c
             ConnError.Cancelled
         }
     }
+    // The secret a client kept for later tickets.
+    m.hs.forget()
     fail_all(&w, why)
     info.lock(fn(i) { i.closure = Some(why) })
     if let Some(r) = reg {
         let old = registered
+        // A connection that ended in its handshake: its client may send
+        // its Initial again, to these IDs, which is not a new client's.
+        let gave_up = !m.complete
+        let now = time.now()
+        let until = now + (if m.idle_timeout > 0 && m.idle_timeout < retired_for { m.idle_timeout } else { retired_for })
         r.table.lock(fn(t) {
-            for c in old { discard t.conns.remove(c) }
+            for c in old {
+                discard t.conns.remove(c)
+                if gave_up { t.retire(c, until, now) }
+            }
+            discard t.conns.remove(first)
+            if gave_up && first != "" { t.retire(first, until, now) }
         })
     }
     if let Some(q) = quit {
@@ -1045,7 +1138,7 @@ fn new_conn() -> (Conn, chan Req, chan (), chan (), sync.Mutex[Info]) {
     let reqs = chan Req(64)
     let gone = chan ()(1)
     let ready = chan ()(1)
-    let info = sync.mutex(Info{ alpn: "", remote: "", established: false, retried: false, closure: None })
+    let info = sync.mutex(Info{ alpn: "", remote: "", established: false, retried: false, resumed: false, closure: None })
     let c = Conn{ reqs: reqs, gone: gone, ready: ready, info: info.copy(), stop: never(), tasks: task.group() }
     return (c, reqs, gone, ready, info)
 }
@@ -1089,7 +1182,7 @@ fn dial_with(addr: string, cfg: ClientConfig, lim: Limits, stop: chan ()) -> Res
     let to_ready = ready
     let to_info = info.copy()
     conn.tasks.start(fn() {
-        if let Some(st) = setup.take() { conn_task(st, o, inbox, reqs, to_gone, to_ready, to_info.copy(), None, Some(quit), Some(rebind)) }
+        if let Some(st) = setup.take() { conn_task(st, o, inbox, reqs, to_gone, to_ready, to_info.copy(), None, "", Some(quit), Some(rebind)) }
     })
     select {
         <-ready => {}
@@ -1112,6 +1205,8 @@ pub struct Listener {
     // connections: the drop of the last copy of the Listener cancels
     // and joins it, as close() ends it.
     tasks: task.Group
+    // What its connections tell it, for the tests.
+    reg: Registry
 }
 
 /// Listens on "host:port" (port 0 for any) with a server's
@@ -1125,6 +1220,11 @@ pub fn listen(addr: string, cfg: ServerConfig) -> Result[Listener, ConnError] {
 // which a client must prove its address with a Retry first (§8.1.2):
 // 0 for always.
 fn listen_with(addr: string, cfg: ServerConfig, lim: Limits, retry_after: int) -> Result[Listener, ConnError] {
+    return listen_watched(addr, cfg, lim, retry_after, None)
+}
+
+// listen_with, the datagrams its connections send put on watch.
+fn listen_watched(addr: string, cfg: ServerConfig, lim: Limits, retry_after: int, watch: Watch?) -> Result[Listener, ConnError] {
     let sock = match net.bind_udp(addr) {
         Ok(s)  => s
         Err(e) => return Err(ConnError.Io(err: e))
@@ -1132,7 +1232,8 @@ fn listen_with(addr: string, cfg: ServerConfig, lim: Limits, retry_after: int) -
     let local = sock.addr()
     let accepted = chan Conn(64)
     let quit = chan ()(1)
-    let reg = Registry{ table: sync.mutex(Table{ conns: [string, chan Dgram]{} }), handshaking: sync.atomic(0) }
+    let reg = Registry{ table: sync.mutex(table()), handshaking: sync.atomic(0), watch: watch }
+    let kept = reg.copy()
     let tasks = task.group()
     let mut slot = Some((sock, cfg))
     let limits = lim
@@ -1141,7 +1242,7 @@ fn listen_with(addr: string, cfg: ServerConfig, lim: Limits, retry_after: int) -
     tasks.start(fn() {
         if let Some((udp, sc)) = slot.take() { listen_task(udp, sc, limits, retry_after, to, stopped, reg.copy()) }
     })
-    return Ok(Listener{ accepted: accepted, quit: quit, local: local, stop: never(), tasks: tasks })
+    return Ok(Listener{ accepted: accepted, quit: quit, local: local, stop: never(), tasks: tasks, reg: kept })
 }
 
 /// The address the listener is bound to.
@@ -1228,6 +1329,11 @@ fn listen_task(sock: net.Udp, cfg: ServerConfig, lim: Limits, retry_after: int, 
     let stopped = quit
     kids.start(fn() { socket_task(&udp, deliver, outlet, stopped, chan net.Udp(1)) })
     let minter = Minter{ key: rand.bytes(32) }
+    // The keys its connections' tickets are sealed with: the config's,
+    // or one of the listener's own, which its tickets end with.
+    let mut ticket_keys = [string][]
+    for k in cfg.ticket_keys { ticket_keys.push(k) }
+    if ticket_keys.len() == 0 { ticket_keys.push(rand.bytes(32)) }
     loop {
         let dg = match recv_or_quit(inbox, quit) {
             Some(d) => d
@@ -1263,6 +1369,8 @@ fn listen_task(sock: net.Udp, cfg: ServerConfig, lim: Limits, retry_after: int, 
         }
         if h.kind != PacketType.Initial || dg.data.len() < datagram_size || h.dcid.len() < 8 { continue }
         let now = time.now()
+        // An Initial sent again to a connection that gave up.
+        if reg.table.get(fn(t) -> bool { return t.is_retired(h.dcid, now) }) { continue }
         let mut retried: (string, string)? = None
         if h.token.len() > 0 {
             retried = minter.check(dg.from, h.token, now)
@@ -1283,7 +1391,7 @@ fn listen_task(sock: net.Udp, cfg: ServerConfig, lim: Limits, retry_after: int, 
         // config's, the datagrams' size alone is read.
         let mut ps = params()
         ps.max_datagram_frame_size = cfg.params.max_datagram_frame_size
-        let sc = ServerConfig{ chain: chain, key: cfg.key.clone(), alpn: cfg.alpn, params: ps }
+        let sc = ServerConfig{ chain: chain, key: cfg.key.clone(), alpn: cfg.alpn, params: ps, ticket_keys: ticket_keys }
         let (conn, reqs, gone, ready, info) = new_conn()
         let cinbox = chan Dgram(256)
         reg.table.lock(fn(t) { t.conns.insert(h.dcid, cinbox) })
@@ -1294,8 +1402,9 @@ fn listen_task(sock: net.Udp, cfg: ServerConfig, lim: Limits, retry_after: int, 
         let to_gone = gone
         let to_ready = ready
         let to_reg = reg.copy()
+        let to_first = h.dcid
         kids.start(fn() {
-            if let Some(st) = setup.take() { conn_task(st, to_o, to_inbox, reqs, to_gone, to_ready, info.copy(), Some(to_reg.copy()), None, None) }
+            if let Some(st) = setup.take() { conn_task(st, to_o, to_inbox, reqs, to_gone, to_ready, info.copy(), Some(to_reg.copy()), to_first, None, None) }
         })
         let to_accepted = accepted
         let to_quit = quit

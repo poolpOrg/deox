@@ -391,7 +391,7 @@ pub struct Reader[R: io.Reader] {
 }
 
 /// Reads a tar archive from r.
-pub fn reader[R: io.Reader](r: own R) -> Reader[R] {
+pub fn reader[R: io.Reader](r: R) -> Reader[R] {
     return Reader[R]{ src: r, at: 0, left: 0, pad: 0, pieces: [(int, int)][], sparse: false, logical: 0, real: 0, cur: 0, done: false, why: "" }
 }
 
@@ -805,7 +805,7 @@ pub struct Writer[W: io.Writer] {
 }
 
 /// Writes a tar archive to w.
-pub fn writer[W: io.Writer](w: own W) -> Writer[W] {
+pub fn writer[W: io.Writer](w: W) -> Writer[W] {
     return Writer[W]{ dst: w, left: 0, pad: 0, closed: false, why: "", linked: [string, string]{} }
 }
 
@@ -1040,7 +1040,7 @@ pub fn (w: mut Writer[W]) close() -> ()! {
 /// Ends the archive, as close does, and gives back what it was written
 /// to: a compressor in front of a file, which the caller then closes
 /// itself and so learns whether its last bytes were written.
-pub fn (w: own Writer[W]) into_inner() -> W! {
+pub fn (w: Writer[W]) into_inner() -> W! {
     let mut last = w
     last.close()?
     let Writer{ dst, left: _, pad: _, closed: _, why: _, linked: _ } = last

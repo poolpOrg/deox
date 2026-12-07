@@ -160,12 +160,14 @@ for frame in frames {
 
 ## Algorithms
 
-- **Mixed radix Cooley-Tukey, Stockham's form.** n is factored into 4,
-  2, 3 and 5, then the other primes in increasing order. Each pass
-  reads one buffer and writes the other, so no bit-reversal pass is
-  needed and every access is in order. Butterflies of their own for 2,
-  3, 4 and 5, and a generic one, O(p²) per butterfly, for any other
-  prime factor p while it is cheaper than Bluestein.
+- **Mixed radix Cooley-Tukey, Stockham's form.** n is factored into 8
+  (up to a length of 4096), 4, 2, 3 and 5, then the other primes in
+  increasing order. Each pass reads one buffer and writes the other, so
+  no bit-reversal pass is needed and every access is in order.
+  Butterflies of their own for 2, 3, 4, 5 and 8, and a generic one,
+  O(p²) per butterfly, for any other prime factor p while it is cheaper
+  than Bluestein. The generic one pairs the inputs j and p − j, as
+  pocketfft's does, and so takes a quarter of the definition's products.
 - **Bluestein** for a length with a prime factor past that bound: the
   transform is a convolution with the chirp `e^(−πi·k²/n)`, computed by
   transforms of the smallest m ≥ 2n − 1 whose factors are 2, 3 and 5
@@ -294,7 +296,8 @@ tests hold them to the scalar kernels bit for bit, as
 docs/tensors.md's kernels are held, rather than to a tolerance. `f32`
 uses `Simd[f32, 8]` and `f64` `Simd[f64, 4]`. std/fft/simd_f32.dx is
 written from simd_f64.dx by scripts/fftsimd.py, so the two are one
-source.
+source, and first_f64.dx and first_f32.dx, the first pass of one
+line, by scripts/fftfirst.py, whose shuffles differ with the lanes.
 
 The 64-bit kernels take `[]f64`: a `Plan[f64]`'s data and twiddles
 as they are, and a `Plan[float]`'s viewed as `[]f64` (SPEC §4.4), so
@@ -745,26 +748,144 @@ there is one.
    in one pass over `Simd` lanes, without a call per bin. With 57% of
    the time sped up 3 times, the DCT-II gains about 1.6 times: 2.4 to
    about 1.5 times SciPy, and the DST-II with it. Medium.
+
+   *Done*, for the DCT-II of an even n, the DST-II with it, and
+   without `Simd`, which the gain did not need. The pass after the
+   transform reads bins k and h − k once each and computes twice bin k's
+   turn as sh[k]·(a + b) + post[k]·(a − b), the plan folding Makhoul's
+   turn, the separating twiddle and the rotation into post; the pass
+   before reads x[2m] and x[2n − 1 − 2m] directly, with no division by
+   index (std/fft/dct.dx, `ii`). Measured with one process, at a load
+   average of 27, alternately: the DCT-II of 4096 from 60.6 µs to
+   34.8 µs (1.74 times), the DST-II of 4096 from 69.2 µs to 42.0 µs
+   (1.65 times), the DCT-II of 2^20 from 23.3 ms to 16.5 ms (1.41
+   times). Against SciPy's 2026-12-06 figures that is about 1.4 times
+   for the DCT-II of 4096, where it was 2.4. Every accuracy test
+   passes with the worst c it had; the hash of the cosine transforms'
+   bits is pinned anew. The DCT-III, an odd n and the DCT-I keep the
+   path they had.
 3. **Dedicated radix-7 and radix-11 butterflies**, scalar and vector,
    as pocketfft has. With the generic butterfly's 55% of an odd
    DCT-IV made about twice as fast, it gains 1.4 times more: about 2.8
    times SciPy after step 1. Radix 13 stays generic, as in pocketfft.
    Medium: two butterflies, their vector forms through
    scripts/fftsimd.py, and the radix order.
+
+   *Done, otherwise.* Not two dedicated butterflies: the generic one was
+   taking the definition's r² complex products, where pocketfft's
+   generic pass uses the symmetry of the roots. It now does too, for
+   every odd prime from 7 on (std/fft/core.dx, `bfr`, and its vector
+   form in simd_f64.dx): the inputs j and r − j are paired, the outputs
+   u and r − u computed together. Unrolled radix-7 and radix-11 vector
+   butterflies, written with the same operations in the same order, were
+   tried and measured: they gave the same bits and 0.96 to 1.07 times
+   more on the lengths of 4095 and 1001, within the noise, 1.0 to 1.17
+   on 2401 (7⁴), for about 300 lines in each of f64 and f32, and were
+   left out. Measured on a shared machine at a load average of 23 to 32,
+   as the minimum of six to eight runs taken alternately against main: a
+   complex transform of 1001 (7·11·13) from 29.4 µs to 13.1 µs (2.2
+   times), of 1331 (11³) 2.1 times, of 2401 2.0 times, of 4095 1.6
+   times, a real one of 4095 1.7 times; the odd DCT-IV of 4095 from
+   84.7 µs to 55.2 µs (1.5 times), of 1001 2.0 times. Against SciPy's
+   18.5 µs of 2026-12-06, the odd 4095, at 4.2 times after step 1, is
+   now about 2.7 times: an estimate from this run's ratio, not a
+   measurement against SciPy. The bits of every length with a factor
+   from 7 on change, so the three pinned hashes are pinned anew, the
+   same under both backends; every test against NumPy's and SciPy's
+   vectors passes as it was. pocketfft's cost estimate, which the choice
+   of Bluestein uses, assumed such a butterfly already.
 4. **The passes whose s is below the lanes made vector.** Vectorizing
    the first passes across p instead of q, and the tails with a masked
    or narrower vector, takes the scalar butterfly's fifth down to a
    few percent: about 1.17 times on every case. Medium.
+
+   *Done, in part.* The first pass of one line, when it is of radix 4,
+   runs in `Simd[f64, 4]` lanes across four butterflies p at once,
+   their outputs transposed into place (std/fft/first_f64.dx); the
+   plan keeps the twiddles of 2p and 3p beside those of p for it.
+   Butterflies 0 to 3 stay scalar, so that the twiddle-free butterfly
+   keeps its −0s, and each lane does what `bf4` does in the same
+   order, so the bits are the scalar pass's: the test that holds the
+   vector passes to the scalar ones passes as it was. Not done: a first
+   pass of another radix, the sequences past the last full vector, and
+   the f32 passes, which keep their scalar first pass. Measured on a
+   shared machine at a load average of 26 to 30, as the minimum of six
+   runs taken alternately: a complex transform of 4096 from 45.5 µs to
+   36.6 µs (1.24 times), of 65536 1.17 times, of 1024 1.06 times, of
+   6000 1.07 times, an even DCT-IV of 4096 1.11 times; a real transform
+   of 4096 gains about 1.07 times by the median, within the noise.
+
+   *Then the other first radices.* The first pass of one line of radix
+   2, 3 or 5 runs in lanes too, and every first pass of f32, in
+   `Simd[f32, 8]`: std/fft/first_f64.dx and first_f32.dx are written by
+   scripts/fftfirst.py, which mirrors bf2 to bf5 and works out the
+   shuffles that interleave the outputs into place for four lanes and
+   for eight. The plan keeps the first pass's twiddles of u·p for u from
+   2 on, which twr holds u apart, so that every load is a vector's. The
+   bits are the scalar pass's, and the test that holds them to it now
+   has 4095 among its lengths. Measured at a load average of 4, as the
+   minimum of six runs taken alternately against main: f64 complex
+   transforms of 4095 1.11 times, of 8190 1.13 times, a real one of 4095
+   1.11 times, the odd DCT-IV of 4095 1.08 times; f32 complex transforms
+   of 4096 1.21 times, of 4095 1.18 times, of 65536 1.17 times; f64
+   lengths whose first radix is 4, already vector, unchanged. Tried
+   first and dropped: the passes of s below the lanes taken across
+   k = q + s·p with their twiddles and outputs taken lane by lane, which
+   covered every radix and every s but ran 1.6 times slower than the
+   scalar pass, a lane's index costing a division and a lane's access a
+   trip through memory. Not done: the passes of s 2 or 3 after a first
+   radix of 2 or 3, such as the second radix-3 pass of 4095, which stay
+   scalar; a first pass of radix 7 or more; and the sequences past a
+   pass's last whole vector.
 5. **Radix-8 passes for the powers of two.** A Stockham pass reads and
    writes the whole buffer; 4096 takes six radix-4 passes, and would
    take four of radix 8. With the radix-4 pass at half the time and a
    third of the passes gone, about 1.2 times on the complex transforms
    of 4096 to 2^20. Medium.
+
+   *Done, up to 4096.* `bf8` is two radix-4 transforms, of the even
+   inputs and the odd ones, joined by e^(−2πi·u/8) with √2/2 from the
+   table; its vector forms are in simd_f64.dx (simd_f32.dx by
+   scripts/fftsimd.py) and in scripts/fftfirst.py's first passes. Not
+   past 4096 (`radix8_max`, std/fft/fft.dx): measured against radix 4,
+   radix 8 gained up to 2048, nothing from 4096 to 2^17, and lost from
+   2^18 on, a transform of 2^18 taking 1.7 times and one of 2^20 twice
+   as long. Its 16 streams read and 16 written, a power of two apart,
+   contend for the same cache sets, which the profile's estimate missed:
+   it took the passes as bound by the bytes they move. Measured at a
+   load average of 3, as the minimum of eight runs taken alternately
+   against main: f64 complex transforms of 512 1.12 times, of 1024
+   1.13 times, of 2048 1.07 times, of 4096 0.99 times; a real transform
+   of 4096 and the DCT-II of 4096 1.07 and 1.08 times; f32 complex
+   transforms of 1024 1.51 times and of 4096 1.44 times; lengths past
+   4096 unchanged. The bits of lengths up to 4096 with a factor of 8
+   change, so the three pinned hashes are pinned anew, the same under
+   both backends; every test against NumPy's and SciPy's vectors passes,
+   the f32 test's worst error going from 1.51 to 1.58 of its bound's
+   unit. The complex power-of-two transforms of 4096 and more stay where
+   step 4 left them: what would bring them toward 1.2 times is a pass
+   that keeps its streams apart in the cache, which is not this step.
 6. **The real transform's separating pass vectorized**, then
    **dedicated real radices** (the open question below). The first,
    with 23 to 34% of the time sped up 3 times, gives 1.2 to 1.3 times;
    the second, pocketfft's real butterflies, is what remains of the
    real transforms' gap. Medium, then large.
+
+   *The first done, forward.* For an even n, the bins 1 to h − 1 of the
+   separation run in lanes (`separate_f64`, and `separate_f32` by
+   scripts/fftsimd.py): Z[h−k] for consecutive k is a vector loaded and
+   reversed, the twiddles come from a split copy of the plan's, and the
+   bins go to the scratch's free half and then into place, which a slice
+   of `Complex[T]`, not one of numbers, has to be. The bits are those of
+   the scalar separation, which a test holds in float, f64 and f32 for
+   every even length to 300. Measured at a load average of 5 to 10, as
+   the minimum of six to eight runs taken alternately against main: f64
+   real transforms of 1024 1.24 times, of 4096 1.27 times, of 65536
+   1.17 times, of 2^20 1.09 times; f32 of 4096 1.51 times and of 65536
+   1.28 times; odd lengths, which have no such pass, unchanged. The
+   inverse's combining pass was done the same way and gained nothing,
+   0.97 to 1.01 times: its bins must first be copied apart into re and
+   im, which costs what the lanes save, so it stays scalar.
 
 Together, by these estimates:
 - **The odd DCT-IV** goes from 8.2 to about 2.5 times SciPy (steps 1, 3 and 4).
@@ -778,12 +899,81 @@ profile of instructions, not of functions, would show next. The
 figures are to be measured again against SciPy, at a low load, after
 each step.
 
+### Step 6b, real radices for odd n: the plan
+
+A real transform of odd length is a complex transform whose imaginary
+parts are zero, so half of its arithmetic is on zeros. Measured on
+2026-12-07 at a load average of 11, as the minimum of five runs: a real
+transform of 4095 takes 41.4 µs and a complex one 43.9 µs; of 2187,
+17.4 µs and 18.1 µs. The DCT-II of odd n takes a complex transform of n
+for the same reason: 61.1 µs for 4095 against 17.8 µs for 4096.
+FFTPACK's real transform (Swarztrauber, 1982), which pocketfft keeps as
+its rfftp, works on the n real values and does about half the work: it
+promises up to 1.9 times on the real transforms of odd n, the one class
+of sizes no earlier step moved, and a part of that on the odd DCT-II and
+DCT-III.
+
+- **Which radices.** Forward passes of radix 3 and 5 and a generic one
+  for any odd prime, which pairs the inputs j and p − j as step 3's
+  does, and their backward passes: FFTPACK's radf3, radf5 and radfg and
+  radb3, radb5 and radbg, written from the algorithm in deox's style.
+  Not 2 or 4: an even n keeps the complex transform of n/2 and step 6a's
+  separation. No 7, 11 or 13 of their own: pocketfft has none either,
+  and step 3 found the paired generic butterfly as fast as unrolled
+  ones. A length whose plan chooses Bluestein keeps the complex path.
+
+- **The data.** One buffer of n real values and a second one, the passes
+  going between them as the complex passes do, over FFTPACK's (ido, l1,
+  ip) geometry. The result is in FFTPACK's half-complex order, r0, r1,
+  i1, r2, i2 …, which the copy into bins that forward_with already makes
+  reads in place. The twiddles of each pass, (ip − 1)·(ido − 1)/2 of
+  them, are taken from root, as exact as today's. The scratch is 2n
+  where it is 4n now.
+
+- **How the plans use it.** RealPlan of odd n gets a real core in place
+  of its inner complex Plan; forward_with and inverse_with copy in, run
+  the passes and copy out, scaling as now. DctPlan's Makhoul plan of odd
+  n, for the DCT-II and DCT-III and through it the DST-II and DST-III,
+  takes the same core: its pre-pass writes the real Makhoul sequence
+  into it and its post-pass reads bins up to n/2 and their conjugates
+  past it. The n-dimensional real transforms get it through RealPlan.
+  The odd DCT-IV, whose transform is of complex data, and the DCT-I,
+  whose real transform is of even length, are unchanged.
+
+- **What a script writes.** Nothing in the first two PRs, which are
+  scalar. A third, only if the first's profile says the passes are the
+  bulk and lanes would pay, would vectorize each pass across its l1
+  sequences where l1 is at least the lanes, in rsimd_f64.dx, with
+  rsimd_f32.dx written by scripts/fftsimd.py as simd_f32.dx is. The
+  first pass, whose l1 is 1, stays scalar.
+
+- **Size.** The first PR about 900 lines: the six passes about 550, the
+  core and the plan's changes about 150, tests about 200. The second
+  about 100. The third, if it comes, about 400 in f64 and as many
+  written for f32.
+
+- **Accuracy.** The 71 odd lengths with NumPy's vectors in
+  testdata/fft.txt hold the forward and inverse transforms to today's
+  bounds, and the DCT tests' SciPy vectors of odd length the DCT-II and
+  DCT-III; a new test holds the real core to the complex path at every
+  odd length to 301, within the bound, and the f32 tests hold f32. No
+  new vectors are needed.
+
+- **The pinned hashes.** The bits of the real transforms of odd n change
+  in the first PR and those of the odd DCT-II and DCT-III in the second:
+  the hashes that cover them are pinned anew in the PR that changes
+  them, once C and LLVM agree, as every step has done.
+
+- **The PRs.** One, the real core and RealPlan of odd n, forward and
+  inverse, with its tests and the time against the complex path. Two,
+  the odd DCT-II, DCT-III, DST-II and DST-III through it. Three, the
+  passes in lanes, only if they pay. Each is timed against main at a low
+  load, and one that gains less than 1.1 times is not merged.
+
 ## Open questions
 
-- **Dedicated real radices.** pocketfft's real butterflies. Step 3's
-  benchmark has the real transforms at 1.7 to 2.2 times NumPy's time,
-  the furthest of its cases, so they are the next thing to make
-  faster; "Toward pocketfft's speed" above, step 6, orders them.
+- **Dedicated real radices.** pocketfft's real butterflies, for odd
+  n: planned in "Step 6b" above, and to be built in the PRs it lists.
 - **The serial part of a split.** Gathering the lines into groups and
   scattering them back takes about a quarter of a 512×512 transform,
   in one task. Each task could write its own lines, once a task can

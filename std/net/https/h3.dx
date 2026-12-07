@@ -209,7 +209,7 @@ fn (c: Client) mark_broken(origin: string) {
 // origin on TCP.
 fn (c: Client) h3_conn(origin: string, host: string) -> http3.ClientConn? {
     if !c.http3 { return None }
-    let qcfg = (c.quic or return None)
+    let qcfg = (c.quic.copy() or return None)
     let authority = c.alt_for(origin) or return None
     let pooled = c.h3pool.get(fn(open) -> http3.ClientConn? { return open.get(origin).copy() })
     if let Some(cc) = pooled { return Some(cc.copy()) }

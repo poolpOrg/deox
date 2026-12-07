@@ -986,7 +986,7 @@ struct Server {
     conns: task.Group
 }
 
-fn (s: Server) accept_one(conn: own Conn) {
+fn (s: Server) accept_one(conn: Conn) {
     s.conns.start(fn() { serve(conn) })   // captures by move
 }
                                           // the last copy of conns dropped: its tasks are cancelled and joined
@@ -1715,8 +1715,15 @@ are not escaped: `{f(\"a\")}` is an error that says so. A format spec follows a 
 [type]`, where `0` pads numbers with zeros after the sign, `-` aligns
 left, and the type is `x`, `X`, `o`, or `b` for integers in another base,
 `f`, `e`, or `g` for floats; `.prec` is digits for floats and a maximum
-length for strings. `{255:08x}` is `000000ff`, `{3.14159:.2f}` is `3.14`,
-`{"ab":-4}` is `ab  `. An interpolated value must be a number, a string,
+length for strings. A string's width and length count runes, as
+`strings.pad_left` does, and a length never cuts one; a byte that is
+not UTF-8 counts as one. `{255:08x}` is `000000ff`, `{3.14159:.2f}` is `3.14`,
+`{"ab":-4}` is `ab  `. Anything else in a spec is an error: an
+alignment other than `-` (`>`, `^`), a fill, a sign, a precision on an
+integer, zeros padding a string, a base on a float or `e`, `f`, `g`
+on an integer. A width or a precision is at most 1000000, and a
+larger one is an error. A float prints its digits exactly, the same on
+every backend and target, at any precision. An interpolated value must be a number, a string,
 bytes, or satisfy `Formattable`, which a struct, an enum, a tuple, an
 array, a slice and a collection do when their parts do; the compiler
 reports the type that does not, and the part in the way.
@@ -2022,7 +2029,9 @@ own stays above the declaration, statement, field, variant, arm, case or
 row that follows it. One that ends a line stays at the end of that line,
 two spaces after the code, including after an opening brace and after a
 block written on one line. Trailing comments on adjacent lines at the
-same indentation align on the longest of those lines.
+same indentation align on the longest of those lines. A block comment
+written before something on its line stays before it, a space between:
+`a + /* inside */ b`, `/* between */ Green`, `/* x */ Blue => 3`.
 
 ```
 struct Machine {

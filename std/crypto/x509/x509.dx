@@ -205,6 +205,8 @@ extern "c" fn X509_VERIFY_PARAM_set1_host(param: *mut X509_VERIFY_PARAM, name: *
 extern "c" fn X509_VERIFY_PARAM_set_hostflags(param: *mut X509_VERIFY_PARAM, flags: ffi.c_uint)
 extern "c" fn X509_VERIFY_PARAM_set1_ip(param: *mut X509_VERIFY_PARAM, ip: *ffi.c_void, len: ffi.c_size_t) -> ffi.c_int
 extern "c" fn X509_verify_cert(ctx: *mut X509_STORE_CTX) -> ffi.c_int
+extern "c" fn X509_check_host(cert: *mut X509, name: *ffi.c_char, len: ffi.c_size_t, flags: ffi.c_uint, peername: *ffi.c_void) -> ffi.c_int
+extern "c" fn X509_check_ip(cert: *mut X509, ip: *ffi.c_void, len: ffi.c_size_t, flags: ffi.c_uint) -> ffi.c_int
 extern "c" fn X509_verify_cert_error_string(code: ffi.c_long) -> *ffi.c_char
 
 extern "c" fn EVP_PKEY_free(key: *mut EVP_PKEY)
@@ -905,25 +907,37 @@ fn typed_key(spki: string) -> PublicKey! {
 /// its bytes.
 pub fn (c: Certificate) public_key() -> PublicKey! => typed_key(c.spki)
 
-/// Whether the certificate is for the DNS name, by its subjectAltName
-/// alone: a wildcard stands for one whole label, the leftmost. The
-/// comparison ignores case. `verify` does this, and the library's own
-/// matching, when given a name; this is for a look without a chain.
+/// Whether the certificate is for the DNS name or the IP address, by
+/// the rules `verify` applies to options.name, through the same code
+/// of the library: a wildcard stands for the whole leftmost label and
+/// needs two labels after it ("*.com" matches nothing), is not matched
+/// against an IP address, and is not part of an internationalized
+/// ("xn--") label; an address is matched against the IP names alone.
+/// The comparison ignores case, and a fully qualified name's trailing
+/// dot. This is for a look without a chain; `verify` checks the chain
+/// as well.
 pub fn (c: Certificate) matches(name: string) -> bool {
-    let want = strings.to_lower(name)
-    for n in c.dns_names {
-        let have = strings.to_lower(n)
-        if have == want { return true }
-        if strings.starts_with(have, "*.") {
-            match strings.index(want, ".") {
-                Some(dot) => {
-                    if dot > 0 && want[dot..] == have[1..] { return true }
-                }
-                None      => { }
+    if name.len() == 0 || has_zero(name) { return false }
+    let cert = load(c.raw) or return false
+    unsafe {
+        match ip_bytes(name) {
+            Some(ip) => return X509_check_ip(cert.raw, ffi.string_data(ip), ip.len() as ffi.c_size_t, 0 as ffi.c_uint) == 1 as ffi.c_int
+            None     => {
+                let host = dns_name(name)
+                let text = ffi.to_cstring(host)
+                return X509_check_host(cert.raw, text.ptr(), host.len() as ffi.c_size_t, x509_check_flag_no_partial_wildcards as ffi.c_uint, nil) == 1 as ffi.c_int
             }
         }
     }
-    return false
+}
+
+// A DNS name as a certificate's are written: without the one trailing
+// dot of a fully qualified name ("example.com." is "example.com"). A
+// name of a dot alone, or of two at its end, is left as it is, and
+// matches nothing.
+fn dns_name(name: string) -> string {
+    if name.len() > 1 && strings.ends_with(name, ".") && !strings.ends_with(name, "..") { return name[..name.len() - 1] }
+    return name
 }
 
 // ---------------------------------------------------------------------------
@@ -972,7 +986,8 @@ pub struct VerifyOptions {
     /// root: the rest of the chain a peer sent. They are not trusted.
     pub intermediates: List[Certificate]
     /// The DNS name or the IP address the certificate must be for, or
-    /// "" to check none.
+    /// "" to check none. A DNS name's one trailing dot, of a fully
+    /// qualified name, is not part of the match.
     pub name: string
     /// The time to verify at, in Unix seconds, or 0 for now.
     pub at: int
@@ -1009,7 +1024,25 @@ fn verdict(code: int) -> Error {
 /// allowed to issue, the usage allowed, and the name matched. Ok when
 /// all of it holds; otherwise the error says which part did not.
 /// Revocation is not checked.
+///
+/// The time is options.at, or the clock's when it is 0, so verify uses
+/// the clock capability whatever options.at holds: verify_at, which
+/// never reads the clock, is for a program that gives the time itself.
 pub fn (c: Certificate) verify(options: VerifyOptions) -> ()! {
+    let at = if options.at != 0 { options.at } else { time.unix() }
+    return c.verify_in(options, at)
+}
+
+/// Verifies the certificate as verify does, at options.at, which must
+/// be set: it never reads the clock, and uses no capability. Revocation
+/// is not checked.
+pub fn (c: Certificate) verify_at(options: VerifyOptions) -> ()! {
+    if options.at == 0 { return Err(Input(what: "verify_at with no time: set options.at, or call verify for now")) }
+    return c.verify_in(options, options.at)
+}
+
+// The verification of verify and verify_at, at the Unix second at.
+fn (c: Certificate) verify_in(options: VerifyOptions, at: int) -> ()! {
     if has_zero(options.name) { return Err(Input(what: "a name with a zero byte")) }
     let leaf = load(c.raw)?
     unsafe {
@@ -1038,7 +1071,10 @@ pub fn (c: Certificate) verify(options: VerifyOptions) -> ()! {
         }
         let param = X509_STORE_CTX_get0_param(ctx.raw)
         discard X509_VERIFY_PARAM_set_flags(param, x509_v_flag_partial_chain as ffi.c_ulong)
-        if options.at != 0 { X509_VERIFY_PARAM_set_time(param, options.at as ffi.c_time_t) }
+        // The time is always given: left unset, OpenSSL would read the
+        // clock inside C, where the capability audit does not see it;
+        // verify reads it with time.unix, and is charged clock.
+        X509_VERIFY_PARAM_set_time(param, at as ffi.c_time_t)
         let purpose = match options.usage {
             ServerAuth => x509_purpose_ssl_server
             ClientAuth => x509_purpose_ssl_client
@@ -1055,8 +1091,9 @@ pub fn (c: Certificate) verify(options: VerifyOptions) -> ()! {
                     }
                 }
                 None     => {
-                    let name = ffi.to_cstring(options.name)
-                    if X509_VERIFY_PARAM_set1_host(param, name.ptr(), options.name.len() as ffi.c_size_t) != 1 as ffi.c_int {
+                    let host = dns_name(options.name)
+                    let name = ffi.to_cstring(host)
+                    if X509_VERIFY_PARAM_set1_host(param, name.ptr(), host.len() as ffi.c_size_t) != 1 as ffi.c_int {
                         return Err(library("setting the name to verify"))
                     }
                     X509_VERIFY_PARAM_set_hostflags(param, x509_check_flag_no_partial_wildcards as ffi.c_uint)
@@ -1284,6 +1321,8 @@ fn signing_hash(key: pkey.Key) -> string! {
 fn digest_of(name: string) -> *EVP_MD! {
     unsafe {
         if name.len() == 0 { return Ok(nil) }
+        // C would read "sha256\0x" as sha256.
+        if has_zero(name) { return Err(library(f"no hash named {name}")) }
         let md = EVP_get_digestbyname(ffi.to_cstring(name).ptr())
         if md == nil { return Err(library(f"no hash named {name}")) }
         return Ok(md)

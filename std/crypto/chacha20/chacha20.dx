@@ -50,6 +50,7 @@
 // A Cipher held in a local is wiped where its scope ends; the key, a
 // string, is not.
 import "crypto/internal/chacha"
+import "crypto/subtle"
 import "encoding/binary"
 import "strings"
 
@@ -94,17 +95,35 @@ fn push_word(out: mut string, w: Secret[u32]) {
 }
 
 /// A keystream in progress: what `new` returns, to encrypt or decrypt
-/// data that arrives in pieces, or from a block in the middle.
+/// data that arrives in pieces, or from a block in the middle. It
+/// cannot be copied: two copies would XOR the same keystream into two
+/// messages. A function that encrypts through one takes it as
+/// `mut Cipher`; `seek` is the way back to a block. Its state is zeroed
+/// when it is dropped.
 pub struct Cipher {
     // The state of the block function; word 12 is not used, the
     // counter is `next`.
     st: [16]Secret[u32]
     // The index of the next block to generate; `blocks` when the last
-    // one has been generated.
+    // one has been generated, and `wiped` once the drop has run.
     next: u64
     // The block generated last, and how many of its bytes are used.
     ks: [16]Secret[u32]
     used: int
+}
+
+// The `next` of a cipher whose state the drop has zeroed: past any a
+// keystream reaches.
+let wiped: u64 = blocks + 1
+
+fn (c: own Cipher) drop() {
+    // The cipher wiped here is dropped again at the end of this
+    // function, and stops.
+    if c.next == wiped { return }
+    let mut s = c
+    subtle.wipe(&s.st)
+    subtle.wipe(&s.ks)
+    s.next = wiped
 }
 
 /// A cipher under a 32-byte key and a 12-byte nonce, whose keystream

@@ -23,7 +23,7 @@ fn or_else[T: copyable](o: Option[T], d: T) -> T {
     }
 }
 
-fn first_ok[T, E](r: own Result[T, E], fallback: own Result[T, E]) -> Result[T, E] {
+fn first_ok[T, E](r: Result[T, E], fallback: Result[T, E]) -> Result[T, E] {
     return match own r {
         Ok(v)  => Ok(v)
         Err(_) => fallback

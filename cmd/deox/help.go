@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -68,7 +69,7 @@ var commands = []command{
 		flags: []string{"-n", "-d", "-effects"},
 		long:  "usage: deox fix [-n|-d] [-effects] PATH...\n       deox fix [-n|-d] [-effects] DIR/...\n\n-effects writes instead, before each pub function, the checked effects the checker infers for it\n(docs/effects.md): @realtime, or @nopanic or @noalloc and @noblock, the strongest that hold. A\nfunction of another package keeps only what it declares, so this is what makes them its API.\n\nChecks each package and makes the changes its errors call for when there is one change to make:\nlet mut for var and for a bare mut, mut on a let that is changed, & on an argument to a mut\nparameter, .copy() on a borrow that must be owned, the import of the one package a name can\nmean, the removal of an import nothing uses, and others the messages spell out. Then it checks\nagain, until a round fixes nothing, and writes the files. A line is printed for each fix.\nA choice, such as the arms a match lacks, is left to an editor, which offers it as a quick fix.\n\n-n lists the fixes and -d prints them as a unified diff; neither writes, and both exit with\nstatus 1 when there is anything to fix. Only the files of the packages named are changed."},
 	{name: "explain", args: "PATH", lines: []string{"list what the checker decided that the source does not write: copies, kept parameters, asked bounds, adapters, and why"},
-		long: "usage: deox explain PATH\n\nA value is copied where it is taken, and nothing in the source says so (SPEC §2.2). deox explain\nlists, for the package at PATH (a file or a directory), each place where a copy is made and its\nsource stays in use, which takes a count on its buffer: the file, line and column, what is copied,\nits type and why. A copy that is the last use of its variable is a move, costs nothing and is not\nlisted, nor is a copy of what holds no buffer, a number or a struct of numbers.\n\nIt also lists what the checker read from bodies and the source does not write: each parameter a\nfunction keeps with no mode written, each bound a body asks of a type parameter with none\nwritten, each with the line of the body that decided it, and each function or value that lends\nwhere a type that keeps is wanted, which an adapter stands for and drops what it was given after\nthe call.\n\nThe language server shows the same as inlay hints: copy, own, : copyable, adapter."},
+		long: "usage: deox explain PATH\n\nA value is copied where it is taken, and nothing in the source says so (SPEC §2.2). deox explain\nlists, for the package at PATH (a file or a directory), each place where a copy is made and its\nsource stays in use, which takes a count on its buffer: the file, line and column, what is copied,\nits type and why. A copy that is the last use of its variable is a move, costs nothing and is not\nlisted, nor is a copy of what holds no buffer, a number or a struct of numbers.\nA copy that a change inside it forces within one loop, of a value that holds a List, a Map, a\nSet or a string, also says so: each turn of that loop copies all it holds.\n\nIt also lists what the checker read from bodies and the source does not write: each parameter a\nfunction keeps with no mode written, each bound a body asks of a type parameter with none\nwritten, each with the line of the body that decided it, and each function or value that lends\nwhere a type that keeps is wanted, which an adapter stands for and drops what it was given after\nthe call.\n\nThe language server shows the same as inlay hints: copy, own, : copyable, adapter."},
 	{name: "bind", args: "HEADER", lines: []string{"print the deox declarations of a C header, read by clang: functions, structs, types, constants"},
 		flags: []string{"-l", "-prefix", "-all", "-effects", "-I", "-D", "-o"},
 		long:  "usage: deox bind [-l LIB] [-prefix NAME] [-all] [-effects] [-dir DIR] [-I DIR] [-D NAME[=VALUE]] [-o FILE] HEADER\n\nclang reads the header ($DEOX_CLANG, else clang on PATH) and what it declares, with the headers\nunder a directory named after it (foo/ for foo.h), is written as deox: extern \"c\" functions, @c structs, named types over the ffi\npackage's, enums as a type and constants, unions as their bytes, bit-fields as @bits structs, and\nthe macros whose value, as written or as expanded, is a number, a string or a constant expression\nof the others. What they use from other headers is written too. What deox cannot say, a long\ndouble, an inline function, is left out with a comment that says why.\n\n-l LIB adds link \"LIB\"; -prefix NAME binds only the names that start with NAME; -dir DIR binds\nthe headers under DIR as well, for an umbrella header such as SDL3/SDL.h; -all binds\nwhat every header declares, the system's too. -effects writes, commented above each function,\nthe checked effects it may be declared with (docs/effects.md), for its author to keep those the\nlibrary promises: a C function keeps none until it is declared with it. -I and -D go to clang. -o FILE writes the file\ninstead of printing it. The result is formatted and meant to be edited: a pointer that is a\nbuffer, an int that is a bool or a flag set, a struct that should be opaque are for its author\nto say."},
@@ -139,6 +140,123 @@ func usageText() string {
 	return "usage: deox COMMAND [FLAGS] [ARGUMENTS]\n\n" + commandList() + "\n`deox help COMMAND` or `deox COMMAND -h` prints the flags of a command.\n"
 }
 
+// usageLine is the line that says how to call the command name: the
+// usage lines its long help begins with, or deox NAME ARGS, and where
+// its flags are. "" for no such command.
+func usageLine(name string) string {
+	for _, c := range commands {
+		if c.name != name {
+			continue
+		}
+		var lines []string
+		for _, l := range strings.Split(c.long, "\n") {
+			if strings.HasPrefix(l, "usage: ") || strings.HasPrefix(l, "       deox ") {
+				lines = append(lines, l)
+			} else {
+				break
+			}
+		}
+		if len(lines) == 0 {
+			lines = []string{"usage: deox " + strings.TrimSpace(c.name+" "+c.args)}
+		}
+		return strings.Join(lines, "\n") + "\n`deox help " + name + "` says what each flag does.\n"
+	}
+	return ""
+}
+
+// commandNames are the names of the commands, once each.
+func commandNames() []string {
+	var names []string
+	seen := map[string]bool{}
+	for _, c := range commands {
+		if !seen[c.name] {
+			seen[c.name] = true
+			names = append(names, c.name)
+		}
+	}
+	return names
+}
+
+// didYouMean is the one of names closest to word, within two edits (a
+// swapped pair counts one), or "" when none is that close or two are.
+func didYouMean(word string, names []string) string {
+	best, bestD, ties := "", 3, 0
+	for _, n := range names {
+		d := editDistance(word, n)
+		switch {
+		case d < bestD:
+			best, bestD, ties = n, d, 0
+		case d == bestD:
+			ties++
+		}
+	}
+	if best == "" || ties > 0 || bestD >= len(word) {
+		return ""
+	}
+	return best
+}
+
+// editDistance is the optimal string alignment distance of a and b:
+// insertions, deletions, substitutions and swaps of two neighbours.
+func editDistance(a, b string) int {
+	d := make([][]int, len(a)+1)
+	for i := range d {
+		d[i] = make([]int, len(b)+1)
+		d[i][0] = i
+	}
+	for j := range d[0] {
+		d[0][j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			d[i][j] = min(d[i-1][j]+1, d[i][j-1]+1, d[i-1][j-1]+cost)
+			if i > 1 && j > 1 && a[i-1] == b[j-2] && a[i-2] == b[j-1] {
+				d[i][j] = min(d[i][j], d[i-2][j-2]+1)
+			}
+		}
+	}
+	return d[len(a)][len(b)]
+}
+
+// noCommand says that cmd is no command, with the one it may have
+// meant.
+func noCommand(prefix, cmd string) string {
+	if near := didYouMean(cmd, commandNames()); near != "" {
+		return fmt.Sprintf("%s: there is no command %q; did you mean %s? `deox help` lists them\n", prefix, cmd, near)
+	}
+	return fmt.Sprintf("%s: there is no command %q; `deox help` lists them\n", prefix, cmd)
+}
+
+// missingPath says that the PATH a command was given is not there, with
+// the file it may have meant: name.dx, or a .dx file or a directory
+// beside it within two edits.
+func missingPath(cmd, name string, err error) string {
+	if !os.IsNotExist(err) {
+		return fmt.Sprintf("deox %s: %v\n", cmd, err)
+	}
+	msg := fmt.Sprintf("deox %s: %s: no such file or directory", cmd, name)
+	if _, e := os.Stat(name + ".dx"); e == nil {
+		return msg + fmt.Sprintf("; did you mean %s.dx?\n", name)
+	}
+	dir, base := filepath.Split(name)
+	if entries, e := os.ReadDir(filepath.Clean(dir + ".")); e == nil && base != "" {
+		var names []string
+		for _, ent := range entries {
+			if ent.IsDir() || strings.HasSuffix(ent.Name(), ".dx") {
+				names = append(names, ent.Name())
+			}
+		}
+		if near := didYouMean(base, names); near != "" {
+			return msg + fmt.Sprintf("; did you mean %s?\n", filepath.Join(dir, near))
+		}
+	}
+	return msg + "\n"
+}
+
 // commandHelp is the text of `deox help name`, "" for no such command.
 func commandHelp(name string) string {
 	var b strings.Builder
@@ -182,7 +300,7 @@ func helpCommand(args []string, stdout, stderr io.Writer) int {
 	}
 	text := commandHelp(args[0])
 	if text == "" {
-		fmt.Fprintf(stderr, "deox help: there is no command %q; `deox help` lists them\n", args[0])
+		fmt.Fprint(stderr, noCommand("deox help", args[0]))
 		return 2
 	}
 	fmt.Fprint(stdout, text)
@@ -254,7 +372,7 @@ func dispatch(args []string) (int, bool) {
 	if text == "" && cmd != "-version" && cmd != "--version" {
 		// Before anything is read: a mistyped command is not a PATH
 		// that does not exist.
-		fmt.Fprintf(os.Stderr, "deox: there is no command %q\n\n%s", cmd, usageText())
+		fmt.Fprint(os.Stderr, noCommand("deox", cmd))
 		return 2, true
 	}
 	if text != "" && wantsHelp(cmd, rest) {

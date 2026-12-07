@@ -1,6 +1,6 @@
 import "task"
 
-fn count_up(m: own Mutex[int], w: own WaitGroup) {
+fn count_up(m: Mutex[int], w: WaitGroup) {
     for _ in 0..1000 {
         m.lock(fn(v) { v += 1 })
     }
@@ -32,7 +32,7 @@ fn count_up(m: own Mutex[int], w: own WaitGroup) {
     assert(joined == "ab", joined)
 }
 
-fn bump(a: own AtomicInt, w: own WaitGroup) {
+fn bump(a: AtomicInt, w: WaitGroup) {
     for _ in 0..1000 { a.add(1) }
     w.done()
 }
@@ -62,7 +62,7 @@ fn bump(a: own AtomicInt, w: own WaitGroup) {
     w.wait()
 }
 
-fn set_up(o: own Once, runs: own AtomicInt, seen: own AtomicInt, w: own WaitGroup) {
+fn set_up(o: Once, runs: AtomicInt, seen: AtomicInt, w: WaitGroup) {
     for _ in 0..100 {
         o.run(fn() {
             // Long enough for the other tasks to arrive while it runs.

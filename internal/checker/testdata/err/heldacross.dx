@@ -46,7 +46,8 @@ struct Res {
 
 fn (r: own Res) drop() { }
 
-fn eat_res(r: own Res) -> string {
+fn eat_res(r: Res) -> string {
+    drop(r)
     return "eaten"
 }
 

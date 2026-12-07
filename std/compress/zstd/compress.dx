@@ -41,7 +41,7 @@ fn (w: mut BitW) add(v: u64, bits: u64) {
 }
 
 // finish closes the stream with the bit that marks its end.
-fn (w: own BitW) finish() -> string {
+fn (w: BitW) finish() -> string {
     let mut last = w
     last.add(1, 1)
     let BitW{ sb, acc, n } = last
@@ -1122,7 +1122,7 @@ pub struct Writer[W: io.Writer] {
 }
 
 /// Writes Zstandard data to w at the given level, 1 to 9.
-pub fn writer[W: io.Writer](w: own W, level: int) -> Writer[W] {
+pub fn writer[W: io.Writer](w: W, level: int) -> Writer[W] {
     return Writer[W]{ dst: w, c: comp(level), closed: false, pending: [string][], held: 0 }
 }
 

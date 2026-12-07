@@ -62,6 +62,10 @@ fn alsa_error(call: string, err: ffi.c_int) -> Error {
 // Opens d's device as cfg asks and starts the thread that runs it.
 fn start(d: *mut Driver, cfg: Config) -> ()! {
     let name = if cfg.device == "" { "default" } else { cfg.device }
+    // C would open the device named by the part before a NUL.
+    for i in 0..name.len() {
+        if name[i] == 0 { return Err(Unsupported(why: "a device name with a NUL in it")) }
+    }
     unsafe {
         let mut pcm: *mut snd_pcm_t = nil
         let dir = if d.output { SND_PCM_STREAM_PLAYBACK } else { SND_PCM_STREAM_CAPTURE }
