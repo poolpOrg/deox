@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"fmt"
 	"github.com/poolpOrg/deox/internal/ast"
 	"strings"
 
@@ -448,7 +449,8 @@ func (c *Checker) checkMutablePlaces(places []borrowPlace, what string, pos toke
 			c.scopeUse(p.root, pos, true)
 		}
 		b, q := c.borrowedBy(p)
-		for b != nil && (c.copyBorrow(b) || c.copyVia(q)) {
+		why := fmt.Sprintf("since line %d would %s %s", pos.Line, what, p)
+		for b != nil && (c.copyBorrow(b, why) || c.copyVia(q, why)) {
 			b, q = c.borrowedBy(p)
 		}
 		if b == nil {
@@ -472,7 +474,7 @@ func (c *Checker) checkMutablePlaces(places []borrowPlace, what string, pos toke
 // h.f (SPEC §2.9): x becomes a copy from its let on (copyBorrow), and
 // what was borrowed through it now borrows from x itself. It reports
 // whether it did.
-func (c *Checker) copyVia(q borrowPlace) bool {
+func (c *Checker) copyVia(q borrowPlace, why string) bool {
 	for _, v := range q.via {
 		var let *activeBorrow
 		for fs := c.fn; fs != nil && let == nil; fs = fs.outer {
@@ -483,7 +485,7 @@ func (c *Checker) copyVia(q borrowPlace) bool {
 				}
 			}
 		}
-		if let == nil || !c.copyBorrow(let) {
+		if let == nil || !c.copyBorrow(let, why) {
 			continue
 		}
 		for fs := c.fn; fs != nil; fs = fs.outer {
