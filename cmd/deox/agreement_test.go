@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -442,7 +443,22 @@ type floatCase struct {
 }
 
 // fvals are the run-time values f(k) picks from.
-var fvals = []float64{0.0, math.Copysign(0, -1), 1.0, 0.1, 10.0, 3.9, -3.9, 1e30, 2147483647.0, 2147483648.0, -1.0, 9007199254740993.0, 16777217.0, 300.0, 3.0, 65504.0, 65520.0, 1.00390625, 1.01171875, 0.000000059604644775390625, 1e-8}
+var fvals = []float64{0.0, math.Copysign(0, -1), 1.0, 0.1, 10.0, 3.9, -3.9, 1e30, 2147483647.0, 2147483648.0, -1.0, 9007199254740993.0, 16777217.0, 300.0, 3.0, 65504.0, 65520.0, 1.00390625, 1.01171875, 0.000000059604644775390625, 1e-8,
+	1e300, -math.MaxFloat64, 5e-324, 2.2250738585072014e-308}
+
+// textVals are the values of fvals printed as text, by index: the
+// largest and the smallest magnitudes, whose digits run past any small
+// buffer (SYNTAX §19).
+var textVals = []int{3, 21, 22, 23, 24}
+
+// textSpecs are the f-string specs they are printed under, with Go's
+// format for each: strconv formats exactly at any precision, as the
+// runtime does.
+var textSpecs = []struct {
+	spec string
+	fmt  byte
+	prec int
+}{{"", 'g', 6}, {"f", 'f', 6}, {".200f", 'f', 200}, {".200e", 'e', 200}, {".17g", 'g', 17}, {".0e", 'e', 0}}
 
 func fbits(x float64) string { return fmt.Sprint(math.Float64bits(x)) }
 
@@ -591,10 +607,49 @@ func floatProbe() probe {
 		fmt.Fprintf(&constWant, "%d %s\n", k, c.want)
 	}
 	// -0.0 printed as text, the one line that is not bits.
-	prog.WriteString("    println(f\"text {f(1)} {f(2) / f(0)} {nan()}\")\n}\n")
+	prog.WriteString("    println(f\"text {f(1)} {f(2) / f(0)} {nan()}\")\n")
 	want.WriteString("text -0 inf nan\n")
+	// Floats as text at every precision: the same digits on every
+	// backend, and none read past a buffer (a hosted %f of 1e300 once
+	// read 308 bytes from one of 128).
+	for _, k := range textVals {
+		for _, sp := range textSpecs {
+			part := fmt.Sprintf("f(%d)", k)
+			if sp.spec != "" {
+				part += ":" + sp.spec
+			}
+			fmt.Fprintf(&prog, "    println(f\"text %d %s {%s}\")\n", k, sp.spec, part)
+			fmt.Fprintf(&want, "text %d %s %s\n", k, sp.spec, goText(fvals[k], sp.fmt, sp.prec))
+		}
+	}
+	// The largest precision a spec may give.
+	prog.WriteString("    println(f\"text max {f(3):.1000000f}\")\n}\n")
+	want.WriteString("text max " + strconv.FormatFloat(0.1, 'f', 1000000, 64) + "\n")
 	consts.WriteString("\nfn main() {\n" + cmain.String() + "}\n")
 	return probe{program: prog.String(), consts: consts.String(), want: want.String(), constWant: constWant.String(), traps: traps}
+}
+
+// goText is C's printf of x under %.<prec><fmt>, which Go's strconv
+// writes but for %g, where Go keeps the shortest exponent form's
+// trailing zeros apart and C takes them off.
+func goText(x float64, f byte, prec int) string {
+	if f != 'g' {
+		return strconv.FormatFloat(x, f, prec, 64)
+	}
+	e := strconv.FormatFloat(x, 'e', prec-1, 64)
+	mant, exp, _ := strings.Cut(e, "e")
+	x10, _ := strconv.Atoi(exp)
+	if x10 < -4 || x10 >= prec {
+		if strings.Contains(mant, ".") {
+			mant = strings.TrimRight(strings.TrimRight(mant, "0"), ".")
+		}
+		return mant + "e" + exp
+	}
+	s := strconv.FormatFloat(x, 'f', prec-1-x10, 64)
+	if strings.Contains(s, ".") {
+		s = strings.TrimRight(strings.TrimRight(s, "0"), ".")
+	}
+	return s
 }
 
 // strconvFloat writes a float64 as a deox literal that reads back to it.

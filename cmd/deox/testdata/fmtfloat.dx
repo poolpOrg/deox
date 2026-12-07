@@ -1,0 +1,17 @@
+// A float printed as text under a spec, from values known only at run
+// time: a %f of 1e300 is 308 bytes, and the hosted runtime once wrote
+// it into a buffer of 128 and copied out all 308.
+
+import "os"
+import "strings"
+
+fn main() {
+    for a in os.args()[1..] {
+        let x = strings.parse_float(a) or 0.0
+        println(f"{x:f}")
+        println(f"{x:.200f}")
+        println(f"{x:.200e}")
+        println(f"{x:.200g}")
+        println(f"{x} {x:30.2e}|{x:-12.1f}|")
+    }
+}
