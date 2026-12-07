@@ -226,39 +226,13 @@ export async function start(wasm, opts = {}) {
     return ERR.SUCCESS;
   }
 
-  // The fetches: each has a number, which the module's task parks on.
-  // A response that is in waits here, its status and body, until the
-  // task takes it; its settling waits in settled until the driver below
-  // tells the module, between two runs of its scheduler.
-  const responses = new Map();
+  // What the module's tasks wait on, std/js's promises: each has a
+  // number, which a task parks on, and its settling waits in settled
+  // until the driver below tells the module, between two runs of its
+  // scheduler.
   const settled = [];
-  let nextFetch = 1;
+  let nextWait = 1;
   let wake = null;
-  function webFetch(mPtr, mLen, uPtr, uLen, cPtr, cLen, bPtr, bLen) {
-    if (typeof fetch !== "function") return -ERR.NOTSUP;
-    const method = str(mPtr, mLen) || "GET";
-    const init = { method };
-    if (bLen > 0 || (method !== "GET" && method !== "HEAD")) {
-      init.body = u8().slice(bPtr, bPtr + bLen);
-      const type = str(cPtr, cLen);
-      if (type) init.headers = { "content-type": type };
-    }
-    const id = nextFetch++;
-    fetch(str(uPtr, uLen), init)
-      .then(async (r) => {
-        const body = new Uint8Array(await r.arrayBuffer());
-        responses.set(id, { status: r.status, body });
-        return body.length;
-      })
-      // What the page will not say (a refused connection, CORS): an
-      // error with no more than that.
-      .catch(() => -ERR.IO)
-      .then((len) => {
-        settled.push([id, len]);
-        wake?.();
-      });
-    return id;
-  }
 
   const wasi = {
     args_sizes_get(argcPtr, sizePtr) {
@@ -594,15 +568,6 @@ export async function start(wasm, opts = {}) {
     poll_oneoff: pollOneoff,
   };
 
-  const web = {
-    fetch: webFetch,
-    take(id, dst) {
-      const r = responses.get(id);
-      responses.delete(id);
-      u8().set(r.body, dst);
-      return r.status;
-    },
-  };
 
   // The page's values a program holds, std/js's js.Value (docs/js.md):
   // each is a slot of this table, which a value's drop releases and
@@ -664,13 +629,12 @@ export async function start(wasm, opts = {}) {
   let ended = false;
 
   // The promises the program holds, std/js's js.Promise: each is
-  // numbered as a fetch is, and settles as one does, which readies the
-  // task that waits on it; take_ gives the value it was resolved with,
+  // numbered, and each settles by readying the task that waits on it; take_ gives the value it was resolved with,
   // or throws the rejection, for the wrapper of the take_ import of the
   // promised type.
   const promises = new Map();
   const promise = (r) => {
-    const id = nextFetch++;
+    const id = nextWait++;
     const p = { done: false, js: Promise.resolve(r) };
     promises.set(id, p);
     p.js.then((v) => [true, v], (e) => [false, e]).then(([ok, v]) => {
@@ -763,7 +727,7 @@ export async function start(wasm, opts = {}) {
   // A module compiled once may be run many times, each in an instance
   // of its own, as deox_test.js runs a package's tests.
   const module = wasm instanceof WebAssembly.Module ? wasm : await WebAssembly.compile(wasm);
-  const imports = { wasi_snapshot_preview1: {}, deox_web: {}, deox_js: {} };
+  const imports = { wasi_snapshot_preview1: {}, deox_js: {} };
   const loaded = new Map();
   const jsModule = async (name) => {
     if (opts.js?.[name]) return opts.js[name];
@@ -790,7 +754,6 @@ export async function start(wasm, opts = {}) {
     if (imp.kind !== "function") continue;
     let have;
     if (imp.module === "wasi_snapshot_preview1") have = wasi[imp.name];
-    else if (imp.module === "deox_web") have = web[imp.name];
     else if (imp.module === "deox_js") {
       have = imp.name.startsWith("take_") ? take : imp.name.startsWith("resolve_") ? resolve : deoxJS[imp.name];
       const sig = sigs.get(imp.module + "\t" + imp.name);
