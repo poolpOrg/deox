@@ -1,0 +1,36 @@
+// copyable inferred from an implicit copy (#608 step 14): a call with
+// a type that cannot be copied is refused at the call, the message
+// naming the line of the body that keeps or reuses the value. A pub
+// function still states the bound.
+
+struct Conn {
+    fd: int
+}
+
+fn (c: own Conn) drop() {}
+
+struct Box[T] {
+    v: T
+}
+
+fn dup[T](x: T) -> (T, T) => (x, x)
+
+fn boxed[T](x: T) -> Box[T] => Box{ v: x }
+
+fn first[T](xs: List[T]) -> T => xs[0]
+
+fn four[T](x: T) -> List[T] {
+    let p = dup(x)
+    return [p.0, p.1]
+}
+
+pub fn stated[T](x: T) -> (T, T) => (x, x)  // ERROR "cannot build a tuple with a borrow of x" // ERROR "cannot build a tuple with a borrow of x"
+
+fn main() {
+    let a = dup(Conn{ fd: 1 })  // ERROR "dup asks T: copyable at infercopy.dx:16, and Conn does not satisfy copyable"
+    let b = boxed(Conn{ fd: 2 })  // ERROR "boxed asks T: copyable at infercopy.dx:18, and Conn does not satisfy copyable"
+    let cs: List[Conn] = []
+    let c = first(cs)  // ERROR "first asks T: copyable at infercopy.dx:20, and Conn does not satisfy copyable"
+    let d = four(Conn{ fd: 3 })  // ERROR "four asks T: copyable"
+    let ok = dup(1)
+}
