@@ -39,7 +39,8 @@ and the answers to its design questions, step 2, the nodes and
 their HTML in <code>std/ui</code>, step 3, the diff, step 4, the runtime that
 runs a component in a page, step 5, components inside components,
 step 6, the to-do list of examples/todo, step 7, the comparison
-with Preact, and step 8, the persona page's line, are done. It was written to find out what a front end of many
+with Preact, step 8, the persona page's line, and step 9, the patch
+list that applies a frame's changes in one call, are done. It was written to find out what a front end of many
 screens needs above <code>std/dom</code>, how components hold their state,
 render and handle events in deox's ownership model, and how a page
 built with them compares with one built with a JavaScript framework.</p>
@@ -547,8 +548,9 @@ the same turn, which is one frame of the difference on every line.
 The times moved by half between runs on that machine; the ratios
 moved less: std/ui took 2.4 to 3.2 times Preact's time where rows
 are made, and 1.2 to 1.7 times where a few change. Where rows are
-made the time is the document's: each element, attribute and text
-is a call from WebAssembly into JavaScript, one at a time. The diff
+made the time was the calls: each element, attribute and text was a
+call from WebAssembly into JavaScript, one at a time, which step 9
+measured and replaced. The diff
 itself is not what costs: a thousand rows swapped, updated or
 cleared stay near the floor. The download was twenty times
 Preact's, and is sixteen times since. It is not the runtime nor the
@@ -570,6 +572,80 @@ line; this page's Status is set to built.</p>
 figures, and its "Not yet" says what they show: slower than a
 JavaScript framework at making rows, a download twenty times
 larger, no hydration, no local state for a child.</p>
+</li>
+<li>
+<p><strong>The patch list</strong> (#1102). The renderer writes a frame's changes
+as one list of operations in the program's memory, and one call
+into JavaScript applies it, where each element, attribute and text
+was a call of its own.</p>
+<p>Measured first, on <code>testdata/uibench</code> in Chromium: creating 1,000
+rows made 335,082 calls from WebAssembly into JavaScript, 335 a
+row, for about 25 DOM operations a row, most of them the
+bookkeeping of <code>js.Value</code> handles (124,023 releases, 33,002 array
+pushes, 22,001 strings). In Chrome's sampling profile the crossing
+was 55% of the time, the DOM's own work 4%, WebAssembly 9%, and
+style, layout and paint, which a JavaScript framework pays too,
+30%. Where a few rows change the crossing was 2%.</p>
+<p>The list (<code>std/ui/ui_wasi.dx</code> writes it, <code>ui_wasi.js</code> applies it,
+and its comment is the format): an operation's byte and its
+arguments, numbers in LEB128, strings as a length and UTF-8. A path
+is resolved when its operation is applied, against the document as
+the operations before it left it, which is diff.dx's order. A
+subtree is a stack program (open an element, an attribute, a text,
+close), whose result the next replace, insert or mount puts in
+place. Tags and attributes' names are numbered the first time they
+are written, up to 1,024 a run; past them a name is written out
+each time. Event handlers cross nothing: one listener on the mount
+for each event name, as before. A list past a megabyte is applied
+and begun again wherever it stands, a subtree's middle included:
+the applier keeps its stack for the mount between calls, and the
+operation that starts a run or a frame clears it, with the names.
+The applier makes nodes with <code>createElement</code>, <code>createElementNS</code>,
+<code>createTextNode</code> and <code>setAttribute</code> only: no HTML is parsed, so a
+text or a value holding markup stays text. It copies the list
+before it applies it, since what it does to the document may run a
+listener of the program's and grow its memory. <code>value</code>, <code>checked</code>,
+<code>disabled</code> and <code>selected</code> are set as properties with their
+attributes, as the per-call renderer did. <code>ui.html</code> shares the
+rules, not the writer: <code>written</code>, <code>in_svg</code> and <code>holds_svg</code>, and the
+order children are visited.</p>
+<p><em>Done.</em> <code>TestUIOpsBrowser</code>, in the four browsers of <code>uiBrowsers</code>,
+holds the document after each frame to the HTML <code>ui.html</code> writes
+for the tree (both serialized by the browser), and the form
+properties to the tree's attributes, through a page that inserts,
+removes, moves and replaces, changes and drops attributes and
+texts, draws and drops an SVG subtree, puts markup in a text and in
+an attribute's value, and shows a frame of more than a megabyte,
+applied in parts from a subtree's middle; then a second component
+on the same mount, with other names in another order, is held to
+its own tree. The applier with attribute removal broken fails it.
+std/ui's tests also run under <code>-target wasi/wasm32</code> now: the
+per-call renderer's <code>set_attr</code> clashed with the diff tests' model.</p>
+<p><code>TestUIBench</code> before (two runs) and after (three runs), seven
+repetitions each, on a machine whose load moved every figure by a
+third between runs: std/ui's time against Preact's, and std/ui's
+own median in ms.</p>
+<table>
+<thead>
+<tr><th>Operation</th><th style="text-align:right">ratio before</th><th style="text-align:right">ratio after</th><th style="text-align:right">ms before</th><th style="text-align:right">ms after</th></tr>
+</thead>
+<tbody>
+<tr><td>create 1,000 rows</td><td style="text-align:right">2.4 to 3.9</td><td style="text-align:right">1.0 to 1.8</td><td style="text-align:right">283 to 344</td><td style="text-align:right">69 to 92</td></tr>
+<tr><td>replace 1,000 rows</td><td style="text-align:right">2.2 to 3.0</td><td style="text-align:right">1.1 to 1.9</td><td style="text-align:right">257 to 315</td><td style="text-align:right">82 to 124</td></tr>
+<tr><td>update every 10th row</td><td style="text-align:right">1.4 to 2.5</td><td style="text-align:right">1.4 to 2.4</td><td style="text-align:right">73 to 92</td><td style="text-align:right">41 to 62</td></tr>
+<tr><td>select a row</td><td style="text-align:right">1.4 to 1.6</td><td style="text-align:right">1.5 to 2.8</td><td style="text-align:right">50 to 52</td><td style="text-align:right">52</td></tr>
+<tr><td>swap two rows</td><td style="text-align:right">1.7 to 2.4</td><td style="text-align:right">1.4 to 1.8</td><td style="text-align:right">50 to 55</td><td style="text-align:right">39 to 48</td></tr>
+<tr><td>remove a row</td><td style="text-align:right">1.6 to 2.0</td><td style="text-align:right">1.1 to 1.9</td><td style="text-align:right">52 to 53</td><td style="text-align:right">36 to 49</td></tr>
+<tr><td>create 10,000 rows</td><td style="text-align:right">2.4 to 2.6</td><td style="text-align:right">0.7 to 1.1</td><td style="text-align:right">2,339 to 2,364</td><td style="text-align:right">527 to 603</td></tr>
+<tr><td>append 1,000 rows</td><td style="text-align:right">1.8 to 2.0</td><td style="text-align:right">0.8 to 1.2</td><td style="text-align:right">246 to 283</td><td style="text-align:right">81 to 96</td></tr>
+<tr><td>clear 1,000 rows</td><td style="text-align:right">1.5 to 1.6</td><td style="text-align:right">1.4 to 1.6</td><td style="text-align:right">43 to 46</td><td style="text-align:right">41 to 42</td></tr>
+</tbody>
+</table>
+<p>Where rows are made std/ui now takes about Preact's time, and
+making 10,000 less. Where a few change nothing moved: those
+operations are near the floor of a frame and the next, and std/ui
+renders at the next animation frame where Preact renders in the
+same turn, one frame on every line.</p>
 </li>
 </ol>
 <h2 id="decided"><a href="#decided">Decided</a></h2>
@@ -691,7 +767,7 @@ which commit.</li>
 <li>What the figures point at, if the row-making times matter: fewer
 calls into the page for a subtree made whole (an element's HTML
 set once, or one call that builds a row), before any change to the
-diff.</li>
+diff. Step 9 did it with one call a frame, and no HTML.</li>
 </ul>
 </li>
 <li><strong>Found by step 7's page, and fixed.</strong> A page whose only task was
