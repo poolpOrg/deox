@@ -369,6 +369,23 @@ Cortex-Ms, and `riscv32`. On `386` a byte is
 passed in a named register, `eax` to `edx`, since `reg` may be one
 with no byte part.
 
+A routine that cannot have a frame of the compiler's making, a context
+switch, a kernel's entry, an interrupt entry, is a whole function
+written in assembly: `extern "c" fn f(...) asm { blocks }`, or
+`extern "interrupt" fn f() asm { blocks }` for one the CPU enters
+(SYNTAX §12). The compiler emits its symbol and its template and
+nothing else, so the function owns its stack and its registers, and
+the checker holds the declaration to what it says: the convention, a
+block for the target, no operands, the names its template takes
+(`sym`, a symbol of the program; `const`, an integer the build knows),
+and the registers it lists as changed, which under C's convention are
+those a function may change unless the block says `switches`. An
+interrupt entry has no parameters and no result, and nothing calls
+it. A call of an `extern "c"` one is a plain call, made where the
+caller runs, in a hosted program too, and not on the thread's stack as
+a call into C is (§9): its author answers for the stack it uses and
+for not blocking. The checker cannot read the instructions.
+
 ### 2.8 Deterministic cleanup
 
 Because a resource is dropped when its owner leaves scope, cleanup is a
