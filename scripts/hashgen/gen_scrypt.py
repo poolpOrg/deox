@@ -32,8 +32,8 @@ def quarter(a, b, c, d):
 
 
 def salsa():
-    out = [f"var x{i} = b[{i}]" for i in range(16)]
-    out.append("var t: u32 = 0")
+    out = [f"let mut x{i} = b[{i}]" for i in range(16)]
+    out.append("let mut t: u32 = 0")
     for r in range(4):
         out.append(f"// Rounds {2 * r + 1} and {2 * r + 2}.")
         for q in COLUMNS + ROWS:
