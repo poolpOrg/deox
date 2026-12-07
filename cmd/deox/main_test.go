@@ -38,11 +38,16 @@ var (
 )
 
 // TestMain keeps the programs the tests run from writing core files
-// (noCoreDumps), and removes the directory the driver was built into
-// and the cache the tests shared.
+// (noCoreDumps), stops the browsers' WebDrivers the run started
+// (stopWebDrivers), and removes the directory the driver was built
+// into and the cache the tests shared.
 func TestMain(m *testing.M) {
+	if log := os.Getenv("DEOX_FAKE_WEBDRIVER"); log != "" {
+		fakeWebDriver(log)
+	}
 	noCoreDumps()
 	code := m.Run()
+	stopWebDrivers()
 	if driverDir != "" {
 		os.RemoveAll(driverDir)
 	}
