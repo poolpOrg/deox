@@ -41,21 +41,21 @@ pub fn options_in[U: unit, T: unit](atol: float[U]) -> OptionsIn[U, T] {
 }
 
 /// The options with Radau IIA as the method.
-pub fn (o: own OptionsIn[U, T]) radau() -> OptionsIn[U, T] {
+pub fn (o: OptionsIn[U, T]) radau() -> OptionsIn[U, T] {
     let mut p = o
     p.method = Method.Radau
     return p
 }
 
 /// The options with this relative tolerance.
-pub fn (o: own OptionsIn[U, T]) with_rtol(rtol: float) -> OptionsIn[U, T] {
+pub fn (o: OptionsIn[U, T]) with_rtol(rtol: float) -> OptionsIn[U, T] {
     let mut p = o
     p.rtol = rtol
     return p
 }
 
 /// The options with the interpolants kept, for `SolutionIn.at`.
-pub fn (o: own OptionsIn[U, T]) dense_output() -> OptionsIn[U, T] {
+pub fn (o: OptionsIn[U, T]) dense_output() -> OptionsIn[U, T] {
     let mut p = o
     p.dense = true
     return p

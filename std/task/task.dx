@@ -159,7 +159,7 @@ pub fn Scope[E].new() -> Scope[E] {
 /// comes back through. f is a closure, which captures what it uses by
 /// move. When f returns an error, the scope's other tasks are
 /// cancelled and wait() returns it, unless another task failed first.
-pub fn (s: Scope[E]) start[T](f: own fn() -> Result[T, E]) -> Handle[T] {
+pub fn (s: Scope[E]) start[T](f: fn() -> Result[T, E]) -> Handle[T] {
     let slot = cell[Slot[T]](Slot.Empty)
     let out = slot.copy()
     let node = s.sh.node.copy()
@@ -181,7 +181,7 @@ pub fn (s: Scope[E]) start[T](f: own fn() -> Result[T, E]) -> Handle[T] {
 /// cancelled by its deadline, or by the scope it was made in, returns
 /// DeadlineExceeded or Cancelled as its error type holds them. It
 /// consumes the scope: after it, the handles' results may be taken.
-pub fn (s: own Scope[E]) wait() -> Result[(), E] {
+pub fn (s: Scope[E]) wait() -> Result[(), E] {
     let Scope{ sh } = s
     sh.running.wait()
     let reason = sh.node.reason()
@@ -191,6 +191,9 @@ pub fn (s: own Scope[E]) wait() -> Result[(), E] {
         Some(err) => return Err(err)
         None      => { }
     }
+    // The scope is over: it is taken from the caller, and its state
+    // goes now.
+    drop(sh)
     if reason == 0 { return Ok }
     return Err(lift[E](why(reason)))
 }
@@ -211,7 +214,7 @@ pub fn (s: Scope[E]) within(d: time.Duration) {
 
 // follow cancels node when ctx is done, for the reason ctx gives,
 // unless node is cancelled or ends first.
-fn follow(node: own Node, ctx: own ctxs.Context) {
+fn follow(node: Node, ctx: ctxs.Context) {
     select {
         <-ctx.done() => {
             let reason = match ctx.err() {
@@ -280,7 +283,7 @@ struct GroupState {
 pub fn group() -> Group => Group{ st: ref GroupState{ running: sync.wait_group(), node: node() } }
 
 /// Starts f as a task of the group.
-pub fn (g: Group) start(f: own fn()) {
+pub fn (g: Group) start(f: fn()) {
     g.st.running.add(1)
     launch(g.st.running, g.st.node, f)
 }
@@ -342,7 +345,7 @@ pub fn check() -> ()! {
 // bridge cancels ctx when node is cancelled or ends, so that nothing of
 // ctx outlives the scope; a deadline is left to ctx's own, which says
 // DeadlineExceeded at the same time.
-fn bridge(node: own Node, ctx: own ctxs.Context) {
+fn bridge(node: Node, ctx: ctxs.Context) {
     select {
         <-node.stop() => if node.reason() != 2 { ctx.cancel() }
         <-ctx.done()  => {}

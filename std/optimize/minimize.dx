@@ -47,7 +47,7 @@ pub fn bfgs() -> MinOptions {
 }
 
 /// The options with these tolerances on the simplex.
-pub fn (o: own MinOptions) with_tol(xatol: float, fatol: float) -> MinOptions {
+pub fn (o: MinOptions) with_tol(xatol: float, fatol: float) -> MinOptions {
     let mut p = o
     p.xatol = xatol
     p.fatol = fatol
@@ -55,28 +55,28 @@ pub fn (o: own MinOptions) with_tol(xatol: float, fatol: float) -> MinOptions {
 }
 
 /// The options with this tolerance on the gradient.
-pub fn (o: own MinOptions) with_gtol(gtol: float) -> MinOptions {
+pub fn (o: MinOptions) with_gtol(gtol: float) -> MinOptions {
     let mut p = o
     p.gtol = gtol
     return p
 }
 
 /// The options with Nelder–Mead's adaptive coefficients.
-pub fn (o: own MinOptions) with_adaptive() -> MinOptions {
+pub fn (o: MinOptions) with_adaptive() -> MinOptions {
     let mut p = o
     p.adaptive = true
     return p
 }
 
 /// The options with this many iterations at most.
-pub fn (o: own MinOptions) with_max_iter(n: int) -> MinOptions {
+pub fn (o: MinOptions) with_max_iter(n: int) -> MinOptions {
     let mut p = o
     p.max_iter = n
     return p
 }
 
 /// The options with this many evaluations at most.
-pub fn (o: own MinOptions) with_max_evals(n: int) -> MinOptions {
+pub fn (o: MinOptions) with_max_evals(n: int) -> MinOptions {
     let mut p = o
     p.max_evals = n
     return p
