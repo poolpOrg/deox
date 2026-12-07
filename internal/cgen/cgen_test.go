@@ -508,6 +508,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "8 6.5\n[3, 5, 8] 16\n[3, 10, 8]\n50 [2, 3, 4, 41]\n0.75 3\n3 8 13\n3 [1, -1, 3]\n",
 		},
 		{
+			file:    "sliceasarm.dx",
+			wantOut: "4 4 3 0.75\n[2, 2] [3, 3] [4, 4] [0.5, 1]\n2 3 0\n7 3\n",
+		},
+		{
 			file:    "simdhalf.dx",
 			wantOut: simdHalfWant,
 		},
@@ -1321,6 +1325,11 @@ func TestPrograms(t *testing.T) {
 			wantOut: "1433 first 7 part 1 made 9 16 6 4\n",
 		},
 		{
+			// A borrowed value kept as an interface value is copied.
+			file:    "boxcopy.dx",
+			wantOut: "cat t1m cat t2m 560 cat changed 3\n",
+		},
+		{
 			// A let a task of a scope captures becomes a copy.
 			file:    "tasklet.dx",
 			wantOut: "410\n",
@@ -2018,6 +2027,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/half.dx", must: true},
 		{file: "../checker/testdata/ok/float.dx", must: true},
 		{file: "../checker/testdata/ok/sliceas.dx", must: true},
+		{file: "../checker/testdata/ok/sliceasarm.dx", must: true},
 		{file: "../checker/testdata/ok/simdhalf.dx", must: true},
 		{file: "../checker/testdata/ok/simdsecret.dx", must: true},
 		{file: "../checker/testdata/ok/halfparse.dx", must: true},
@@ -2089,6 +2099,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/mixedarms.dx", must: true},
 		{file: "../checker/testdata/ok/nestedarms.dx", must: true},
 		{file: "../checker/testdata/ok/letvia.dx", must: true},
+		{file: "../checker/testdata/ok/boxcopy.dx", must: true},
 		{file: "../checker/testdata/ok/tasklet.dx", must: true},
 		{file: "../checker/testdata/ok/tempelem.dx", must: true},
 		{file: "../checker/testdata/ok/tempowner.dx", must: true},

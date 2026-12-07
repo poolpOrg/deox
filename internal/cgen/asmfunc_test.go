@@ -14,7 +14,7 @@ import (
 // declaration names; an interrupt entry emitted as a function under
 // C's convention is, since both are the text that was written; a sym
 // printed as the C compiler spells a symbol and a const as its number;
-// and each of the three architectures compiled so far.
+// and each of the six architectures.
 func TestAsmFuncEmitted(t *testing.T) {
 	src := `const frame: u64 = 8 * 5
 
@@ -41,12 +41,31 @@ extern "interrupt" fn entry() asm {
         "sret"
         h = sym(handler)
     }
+    386 {
+        "call {h}"
+        "iretd"
+        h = sym(handler)
+    }
+    arm {
+        "push {{r4, lr}}"
+        "bl {h}"
+        "pop {{r4, pc}}"
+        h = sym(handler)
+    }
+    riscv32 {
+        "call {h}"
+        "mret"
+        h = sym(handler)
+    }
 }
 
 extern "c" fn plain() asm {
     amd64 { "ret" }
     arm64 { "ret" }
     riscv64 { "ret" }
+    386 { "ret" }
+    arm { "bx lr" }
+    riscv32 { "ret" }
 }
 
 fn main() {
@@ -57,9 +76,16 @@ fn main() {
 		"amd64":   `"\011call " DX_FN_SYM(on_timer) "\012"`,
 		"arm64":   `"\011bl " DX_FN_SYM(on_timer) "\012"`,
 		"riscv64": `"\011call " DX_FN_SYM(on_timer) "\012"`,
+		"386":     `"\011call " DX_FN_SYM(on_timer) "\012"`,
+		"arm":     `"\011bl " DX_FN_SYM(on_timer) "\012"`,
+		"riscv32": `"\011call " DX_FN_SYM(on_timer) "\012"`,
 	} {
 		t.Run(arch, func(t *testing.T) {
-			cfg := checker.Config{StdRoot: "../../std", Target: target.Target{OS: "none", Arch: arch}}
+			tg := target.Target{OS: "none", Arch: arch}
+			if arch == "386" {
+				tg.OS = "linux" // there is no none/386
+			}
+			cfg := checker.Config{StdRoot: "../../std", Target: tg}
 			info, errs := checker.Check(cfg, "entry.dx", []byte(src))
 			if len(errs) > 0 {
 				t.Fatalf("check: %v", errs[0])
@@ -77,15 +103,19 @@ fn main() {
 				`".text\n"`,
 				`DX_FN_SYM(plain) ":\n"`,
 			}
-			if arch == "amd64" {
+			switch arch {
+			case "amd64":
 				want = append(want, `"\011sub rsp, 40\012"`)
+			case "arm":
+				// Thumb, marked so, and a template's braces as written.
+				want = append(want, `".syntax unified\n"`, `".thumb\n"`, `".thumb_func\n"`, `".type " DX_FN_SYM(entry) ", %function\n"`, `"\011push {r4, lr}\012"`)
 			}
 			for _, w := range want {
 				if !strings.Contains(c, w) {
 					t.Errorf("the C for %s has no %s", arch, w)
 				}
 			}
-			if (arch == "amd64") != (len(AsmFlags(info.Target, c)) == 1) {
+			if (arch == "amd64" || arch == "386") != (len(AsmFlags(info.Target, c)) == 1) {
 				t.Errorf("AsmFlags for %s: %v", arch, AsmFlags(info.Target, c))
 			}
 		})

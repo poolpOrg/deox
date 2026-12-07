@@ -8,7 +8,8 @@ import "ffi"
 
 /// What is saved of a context that is not running. amd64: rsp, rbx,
 /// rbp, r12 to r15. arm64: x19 to x28, x29, x30, sp, d8 to d15.
-/// riscv64: ra, sp, s0 to s11, fs0 to fs11.
+/// riscv64: ra, sp, s0 to s11, fs0 to fs11. The 32-bit ones keep
+/// words: arm sp, lr, r4 to r11, and riscv32 ra, sp, s0 to s11.
 @c struct Ctx {
     regs: [26]u64
 }
@@ -118,6 +119,78 @@ extern "c" fn ctx_switch(from: *mut Ctx, to: *Ctx) asm {
         "ret"
         options(switches)
     }
+    // Thumb, in the instructions a Cortex-M0+ has: the words go through
+    // r2. The floating-point registers a function keeps where there is
+    // a unit, d8 to d15, are not saved: this program computes with
+    // none.
+    arm {
+        "mov r2, sp"
+        "str r2, [r0, #0]"
+        "mov r2, lr"
+        "str r2, [r0, #4]"
+        "str r4, [r0, #8]"
+        "str r5, [r0, #12]"
+        "str r6, [r0, #16]"
+        "str r7, [r0, #20]"
+        "mov r2, r8"
+        "str r2, [r0, #24]"
+        "mov r2, r9"
+        "str r2, [r0, #28]"
+        "mov r2, r10"
+        "str r2, [r0, #32]"
+        "mov r2, r11"
+        "str r2, [r0, #36]"
+        "ldr r2, [r1, #24]"
+        "mov r8, r2"
+        "ldr r2, [r1, #28]"
+        "mov r9, r2"
+        "ldr r2, [r1, #32]"
+        "mov r10, r2"
+        "ldr r2, [r1, #36]"
+        "mov r11, r2"
+        "ldr r4, [r1, #8]"
+        "ldr r5, [r1, #12]"
+        "ldr r6, [r1, #16]"
+        "ldr r7, [r1, #20]"
+        "ldr r2, [r1, #4]"
+        "mov lr, r2"
+        "ldr r2, [r1, #0]"
+        "mov sp, r2"
+        "bx lr"
+        options(switches)
+    }
+    riscv32 {
+        "sw ra, 0(a0)"
+        "sw sp, 4(a0)"
+        "sw s0, 8(a0)"
+        "sw s1, 12(a0)"
+        "sw s2, 16(a0)"
+        "sw s3, 20(a0)"
+        "sw s4, 24(a0)"
+        "sw s5, 28(a0)"
+        "sw s6, 32(a0)"
+        "sw s7, 36(a0)"
+        "sw s8, 40(a0)"
+        "sw s9, 44(a0)"
+        "sw s10, 48(a0)"
+        "sw s11, 52(a0)"
+        "lw ra, 0(a1)"
+        "lw sp, 4(a1)"
+        "lw s0, 8(a1)"
+        "lw s1, 12(a1)"
+        "lw s2, 16(a1)"
+        "lw s3, 20(a1)"
+        "lw s4, 24(a1)"
+        "lw s5, 28(a1)"
+        "lw s6, 32(a1)"
+        "lw s7, 36(a1)"
+        "lw s8, 40(a1)"
+        "lw s9, 44(a1)"
+        "lw s10, 48(a1)"
+        "lw s11, 52(a1)"
+        "ret"
+        options(switches)
+    }
 }
 
 /// Makes ctx a context that, switched to, begins entry on the stack
@@ -138,6 +211,20 @@ extern "c" fn ctx_start(ctx: *mut Ctx, top: u64, entry: extern "c" fn()) asm {
     riscv64 {
         "sd a2, 0(a0)"
         "sd a1, 8(a0)"
+        "ret"
+    }
+    // top is in r2 and r3, a u64 taking an even pair, and entry on the
+    // stack.
+    arm {
+        "str r2, [r0, #0]"
+        "ldr r2, [sp, #0]"
+        "str r2, [r0, #4]"
+        "bx lr"
+    }
+    // top is in a1 and a2, and entry in a3.
+    riscv32 {
+        "sw a3, 0(a0)"
+        "sw a1, 4(a0)"
         "ret"
     }
 }

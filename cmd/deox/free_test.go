@@ -295,7 +295,7 @@ func TestFreestanding(t *testing.T) {
 				if c.cflags != "" {
 					return
 				}
-				if c.name == "amd64" || c.name == "arm64" || c.name == "riscv64" {
+				{
 					// A whole function in assembly (docs/asm.md, #963):
 					// two contexts on two stacks, switched by a function
 					// written in deox, with no .S file.
@@ -316,31 +316,6 @@ func TestFreestanding(t *testing.T) {
 			})
 		}
 	}
-	// What a function written in assembly is not compiled for yet is
-	// refused by name, not left out of the object (docs/asm.md, #963).
-	t.Run("asm-function-refused", func(t *testing.T) {
-		entry := filepath.Join(dir, "entry.dx")
-		other := filepath.Join(dir, "other.dx")
-		for path, src := range map[string]string{
-			entry: "extern \"interrupt\" fn tick() asm {\n    riscv32 { \"mret\" }\n}\n\nfn main() { }\n",
-			other: "extern \"c\" fn nothing() asm {\n    riscv32 { \"ret\" }\n}\n\nfn main() { }\n",
-		} {
-			if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		for _, c := range []struct{ src, target, want string }{
-			{entry, "none/riscv32", "tick is written in assembly, which is compiled for amd64, arm64 and riscv64 so far and not for riscv32"},
-			{other, "none/riscv32", "nothing is written in assembly, which is compiled for amd64, arm64 and riscv64 so far and not for riscv32"},
-		} {
-			for _, backend := range []string{"c", "llvm"} {
-				_, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-target", c.target, "-o", filepath.Join(dir, "refused.o"), c.src)
-				if code == 0 || !strings.Contains(errs, c.want) {
-					t.Errorf("deox build -backend=%s -target %s %s: exit %d, want a refusal with %q:\n%s", backend, c.target, filepath.Base(c.src), code, c.want, errs)
-				}
-			}
-		}
-	})
 	t.Run("small-margin", func(t *testing.T) {
 		t.Setenv("DEOX_CFLAGS", "-DDX_STACK_MARGIN=4096")
 		_, errs, code := cli(t, cache, dir, "", "build", "-target", "none/"+runtime.GOARCH, "-o", filepath.Join(dir, "small.o"), prog)

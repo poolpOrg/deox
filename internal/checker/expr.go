@@ -711,6 +711,13 @@ func (c *Checker) keepBoxed(op *operand, want types.Type, what string) bool {
 		op.boxed = true
 		return false
 	}
+	if types.IsValue(op.typ) && !types.IsTrivial(op.typ) && !isView(op.typ) && !op.mixed {
+		// A value is copied where it is taken (SPEC §2.1): the box
+		// owns the copy, and what it was read from stays.
+		c.consume(op, what)
+		op.boxed = true
+		return false
+	}
 	if !types.IsTrivial(op.typ) {
 		c.errorf(op.pos, "cannot use a borrowed %s as %s: a %s kept there owns its value, and this one is only borrowed; call .copy() on it, or pass it where a function borrows a %s, which lends it for the call", op.typ, what, want, want)
 		return true
