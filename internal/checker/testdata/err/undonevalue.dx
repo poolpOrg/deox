@@ -1,0 +1,33 @@
+// A package-level value is checked where a body reaches it before its
+// own pass does: `first` calls uses, whose body is checked then and
+// reads `second` and `third`. That body is checked again once it has
+// learned that it keeps c (#608 step 10), and its first check is
+// undone, with every error said during it: those of the two values
+// too, which were then never said, the values counting as checked.
+// The program was accepted. A value checked in a check that is undone
+// is now checked again.
+
+struct Conn {
+    id: int
+}
+
+fn (c: own Conn) drop() => println(f"close {c.id}")
+
+struct Holder {
+    c: Conn
+}
+
+let first: int = uses(Conn{ id: 1 })
+
+let second = missing + 1  // ERROR "undefined: missing"
+
+let third: int = "three"  // ERROR "cannot use a value of type string as int in initializer of third"
+
+fn uses(c: Conn) -> int {
+    let h = Holder{ c: c }
+    return h.c.id + second + third
+}
+
+fn main() {
+    println(first)
+}

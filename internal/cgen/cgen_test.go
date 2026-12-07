@@ -221,16 +221,36 @@ func TestPrograms(t *testing.T) {
 			wantOut: "let 2\nclose 2\nafter let\nfull 4\nclose 4\nafter match\nused 6 6\nclose 6\nafter used\nwalk 8\nclose 8\nafter walk\nend 1 0 1 0 1 0\ntwo had 2\none two again 2 3\n5 4 6 7\n9 8\nclose 9\nclose 8\nclose 6\nclose 7\nclose 5\nclose 4\nclose 2\nclose 3\nclose 1\nclose 7\nclose 5\nclose 3\nclose 1\n",
 		},
 		{
+			// Package-level values checked in a check of a body that
+			// is undone are checked again, and a call's defaults are
+			// built once.
+			file:    "undonevalue.dx",
+			wantOut: "conn-1conn-4 x-7\nclose 1\n46 42 3 conn-4\nconn-5conn-4 x-7\nclose 5\n50\n",
+		},
+		{
 			// copyable inferred from an implicit copy of a T: the use is
 			// the copy.
 			file:    "infercopy.dx",
 			wantOut: "1 9 3 k a 6 6\nabab 12 3 7 x 34 10 4\n",
 		},
 		{
+			// A tuple that names a variable twice where nothing moves
+			// twice: values, a field read, a copied handle.
+			file:    "tupletwice.dx",
+			wantOut: "6 texttext 3 p text p\n6\n1 one 2 4\ntexts texts\n7\nclose 4 four\nclose 3 three\nclose 2 two!\nclose 1 one\n",
+		},
+		{
 			// Methods' modes, read from their bodies and from the
 			// interfaces their types claim.
 			file:    "infermethod.dx",
 			wantOut: "1 1\nclose 6\ntake 16\nmeasure 7 7\nclose 8\ndrain 18\nclose 9\ndrain 109\nclose 10\nsink 30\nclose 11\ndrain 211\nclose 12\nsink 312\nclose 13\nopen 26\nclose 14\nafter take\ndrain 14\nclose 15\nclose 16\nsink 315 316\n2 3 4 5\nclose 7\nclose 5\nclose 4\nclose 3\nclose 2\nclose 1\n",
+		},
+		{
+			// The modes with no resource type to go by: a type
+			// parameter's, a function value's, a closure's parameter
+			// and capture, and a parameter a let names or takes apart.
+			file:    "inferfn.dx",
+			wantOut: "1 again again 7 3\nclose 3\nfirst 2\neither 11 12\n3 3 again again again\n7\n12\n22\n12\n6\nserver\n1\n10\nclose 10\nclose 9\nclose 8\nclose 7\nclose 6\nclose 5\nclose 4\nclose 12\nclose 11\nclose 2\nclose 1\n",
 		},
 		{
 			// The adapter when the method panics: the value an
@@ -2094,8 +2114,11 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/shortforms.dx", must: true},
 		{file: "../checker/testdata/ok/infermode.dx", must: true},
 		{file: "../checker/testdata/ok/infermethod.dx", must: true},
+		{file: "../checker/testdata/ok/inferfn.dx", must: true},
 		{file: "../checker/testdata/ok/infercopy.dx", must: true},
 		{file: "../checker/testdata/ok/recheck.dx", must: true},
+		{file: "../checker/testdata/ok/tupletwice.dx", must: true},
+		{file: "../checker/testdata/ok/undonevalue.dx", must: true},
 		{file: "../checker/testdata/ok/adapterpanic.dx", args: []string{"value"}, must: true},
 		{file: "../checker/testdata/ok/adapterpanic.dx", args: []string{"generic"}, must: true},
 		{file: "../checker/testdata/ok/handover.dx", must: true},

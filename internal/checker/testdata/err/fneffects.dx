@@ -125,9 +125,9 @@ struct Later {
     f: fn() -> int
 }
 
-// Stores what it is given: it keeps its effects.
+// Stores what it is given, as its body says (#608 step 10): it keeps its effects.
 @noblock
-fn later(f: own fn() -> int) -> Later => Later{ f: f }
+fn later(f: fn() -> int) -> Later => Later{ f: f }
 
 // Calls what it is given, so it keeps none: calling a function value
 // it owns.

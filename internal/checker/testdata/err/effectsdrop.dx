@@ -1,0 +1,46 @@
+// What a function still owns at its end it drops, and the drop is a
+// call the source does not show (docs/effects.md): an own parameter
+// and an own receiver the body moves nowhere, and the part of a
+// Result the function does not take.
+
+struct Eaten {
+    done: chan int
+}
+
+fn (e: own Eaten) drop() {
+    e.done <- 1  // ERROR "eat is @noblock, but it drops a Eaten, which calls Eaten.drop (line 15), which sends on a channel"
+}
+
+@noblock
+fn eat(e: own Eaten) -> int => 1
+
+struct Closed {
+    done: chan int
+}
+
+fn (c: own Closed) drop() {
+    c.done <- 2  // ERROR "Closed.close is @noblock, but it drops a Closed, which calls Closed.drop (line 26), which sends on a channel"
+}
+
+@noblock
+fn (c: own Closed) close() -> int => 2
+
+struct Spilled {
+    done: chan int
+}
+
+fn (s: own Spilled) drop() {
+    s.done <- 3  // ERROR "spill is @noblock, but it drops a Result[(), Spilled], which calls Spilled.drop (line 38), which sends on a channel"
+}
+
+@noblock
+fn spill(all: mut List[Spilled], done: chan int) {
+    all.push_within(Spilled{ done: done }) or return
+}
+
+fn main() {
+    let done = chan int(8)
+    let mut all = [Spilled][]
+    spill(&all, done)
+    println(f"{eat(Eaten{ done: done })} {Closed{ done: done }.close()}")
+}

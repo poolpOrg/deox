@@ -1,0 +1,58 @@
+// A tuple reads all its elements before it takes any, so a variable
+// named twice had not moved when its second mention was read, and the
+// tuple took it twice: (c, c) was accepted, and c dropped twice when
+// the program ran. An element whose variable has moved since it was
+// read, taken by an element before it or inside one after it, is
+// refused, as a list, a struct and a call refuse it.
+
+struct Conn {
+    fd: int
+}
+
+fn (c: own Conn) drop() => println(f"close {c.fd}")
+
+struct Node {
+    n: int
+}
+
+fn twice(c: own Conn) -> (Conn, Conn) => (c, c)  // ERROR "c was moved at line 18 and cannot be used again"
+
+fn apart(c: own Conn) -> int {
+    let (a, b) = (c, c)  // ERROR "c was moved at line 21 and cannot be used again"
+    return a.fd + b.fd
+}
+
+fn typed(c: own Conn) -> int {
+    let t: (Conn, Conn) = (c, c)  // ERROR "c was moved at line 26 and cannot be used again"
+    return t.0.fd
+}
+
+fn matched(c: own Conn) -> int {
+    match (c, c) {  // ERROR "c was moved at line 31 and cannot be used again"
+        (a, b) => return a.fd + b.fd
+    }
+}
+
+// Taken first by an element written after it.
+fn inner(c: own Conn) -> (Conn, (Conn, int)) => (c, (c, 1))  // ERROR "c was moved at line 37 and cannot be used again"
+
+fn wrapped(c: own Conn) -> (Conn, Conn?) => (c, Some(c))  // ERROR "c was moved at line 39 and cannot be used again"
+
+fn apartness(c: own Conn) -> (Conn, Conn, Conn) => (c, Conn{ fd: 9 }, c)  // ERROR "c was moved at line 41 and cannot be used again"
+
+fn listed(c: own Conn) -> List[(Conn, Conn)] => [(c, c)]  // ERROR "c was moved at line 43 and cannot be used again"
+
+// As before: the element after has taken it when the last is read.
+fn outer(c: own Conn) -> ((Conn, int), Conn) => ((c, 1), c)  // ERROR "c was moved at line 46 and cannot be used again"
+
+// Moved before the tuple: said once, where it is read.
+fn before(c: own Conn) -> (Conn, Conn) {
+    let d = c
+    return (c, d)  // ERROR "c was moved at line 50 and cannot be used again"
+}
+
+fn main() {
+    // A handle is not copied by being named: a second one is asked for.
+    let h = ref mut Node{ n: 1 }
+    let hs = (h, h)  // ERROR "h was moved at line 57 and cannot be used again; call h.copy() at line 57 to pass a second handle"
+}
