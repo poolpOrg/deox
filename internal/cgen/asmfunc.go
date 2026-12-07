@@ -26,7 +26,7 @@ import (
 // asmFuncArches are the architectures whose functions in assembly are
 // emitted so far, with the alignment of a function's first instruction
 // as a power of two.
-var asmFuncArches = map[string]int{"amd64": 4, "arm64": 2, "riscv64": 2}
+var asmFuncArches = map[string]int{"amd64": 4, "arm64": 2, "riscv64": 2, "386": 4, "arm": 1, "riscv32": 2}
 
 // asmFuncRefusal says why a function written in assembly is not
 // emitted for this build yet, or "".
@@ -36,7 +36,7 @@ func (g *Gen) asmFuncRefusal(d *ast.FuncDecl) string {
 		return fmt.Sprintf("%s is written in assembly with no convention the compiler emits", d.Name)
 	}
 	if _, ok := asmFuncArches[arch]; !ok {
-		return fmt.Sprintf("%s is written in assembly, which is compiled for amd64, arm64 and riscv64 so far and not for %s (#963): keep it in a .S file beside the program for now", d.Name, arch)
+		return fmt.Sprintf("%s is written in assembly, which is compiled for amd64, arm64, riscv64, 386, arm and riscv32 and not for %s: keep it in a .S file beside the program", d.Name, arch)
 	}
 	return ""
 }
@@ -79,6 +79,13 @@ func (g *Gen) asmFuncs() string {
 				pop = true
 			} else {
 				sb.WriteString("\t\".text\\n\"\n")
+			}
+			if arch == "arm" {
+				// Every arm target is Thumb, a Cortex-M's only code: the
+				// symbol is marked a Thumb function, so that its address
+				// has the bit a branch to it needs.
+				sb.WriteString("\t\".syntax unified\\n\"\n\t\".thumb\\n\"\n")
+				fmt.Fprintf(&sb, "\t\".thumb_func\\n\"\n\t\".type \" DX_FN_SYM(%s) \", %%function\\n\"\n", d.Name)
 			}
 			fmt.Fprintf(&sb, "\t\".globl \" DX_FN_SYM(%s) \"\\n\"\n", d.Name)
 			fmt.Fprintf(&sb, "\t\".p2align %d\\n\"\n", asmFuncArches[arch])
