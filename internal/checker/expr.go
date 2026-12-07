@@ -494,6 +494,12 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 		c.describeNonValue(op, what)
 		return types.Typ[types.Invalid]
 	}
+	if ws, ok := want.(*types.Signature); ok {
+		// A function value that lends what the wanted type keeps.
+		if os, ok := op.typ.(*types.Signature); ok && lendsFor(ws, os) && c.adaptFn(op, ws) {
+			return op.typ
+		}
+	}
 	if want == nil {
 		if b, ok := op.typ.(*types.Basic); ok && b.IsUntyped() {
 			if b.Kind == types.UntypedNil {
@@ -672,8 +678,10 @@ func (c *Checker) funcValue(op *operand, want types.Type) bool {
 		c.errorf(op.pos, "%s is compiled at each call, with the order written there, and is not a value: call it where it is needed", MemOp(op.fn))
 	case op.fn.Extern != "":
 		c.errorf(op.pos, "%s is a C function; declare the parameter with an extern \"c\" fn type to pass it", op.fn.Name())
+	case want != nil && lendsFor(ws, op.sig) && c.adaptFn(op, ws):
+		return true
 	case want != nil && !types.Identical(op.sig, ws):
-		c.errorf(op.pos, "%s has type %s, not %s", op.fn.Name(), op.sig, ws)
+		c.errorf(op.pos, "%s has type %s, not %s%s", op.fn.Name(), op.sig, ws, keepsWhereLent(ws, op.sig))
 	default:
 		t := op.sig
 		if want != nil {
@@ -4355,6 +4363,18 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 			c.escaping = true
 			if ops[i].mode == invalid {
 				continue
+			}
+			if tp, ok := pt.(*types.TypeParam); ok && !isClosure && ops[i].mode == value {
+				// A function that lends, for a parameter whose bound
+				// is a fn type that keeps: the closure that stands for
+				// it (fnadapt.go), as where the type is written.
+				if sb := tp.SignatureBound(); sb != nil {
+					if ws, ok := types.Subst(sb, binds).(*types.Signature); ok {
+						if have, ok := ops[i].typ.(*types.Signature); ok && lendsFor(ws, have) {
+							c.adaptFn(ops[i], ws)
+						}
+					}
+				}
 			}
 			if generic {
 				ok := false

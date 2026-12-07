@@ -264,6 +264,13 @@ type Info struct {
 	// FuncFiles is the file each function of a checked package is
 	// declared in.
 	FuncFiles map[*types.Func]string
+	// FnAdapts gives each function, named or held in a variable, that
+	// lends a parameter and is used where a function type keeps it,
+	// `fn(own T)`, the closure that stands for it: it takes the value,
+	// calls the function with it lent, and drops it at its end
+	// (fnadapt.go). The backends compile the closure where the
+	// expression is.
+	FnAdapts map[ast.Expr]*ast.FuncLit
 	// Kept is where the body of a function keeps each parameter whose
 	// mode was inferred as kept: what a message about a use after the
 	// move, a hover and deox doc point at.
@@ -579,6 +586,7 @@ func newInfo() *Info {
 		EffectSteps:   map[*types.Func][]EffectStep{},
 		FuncFiles:     map[*types.Func]string{},
 		Kept:          map[*types.Param]Kept{},
+		FnAdapts:      map[ast.Expr]*ast.FuncLit{},
 		modeVars:      map[*types.Var]keep{},
 		SafeOps:       map[ast.Node]bool{},
 		IndexAdds:     map[*ast.BinaryExpr]bool{},

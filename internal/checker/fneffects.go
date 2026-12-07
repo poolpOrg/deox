@@ -301,7 +301,56 @@ func (e *effectsPass) fnValue(a ast.Expr, want Effect, tp *types.TypeParam, call
 	if missing := want &^ kept; missing != 0 {
 		e.c.errorf(a.Pos(), "%s is passed to %s for %s, which is bounded by %s, and it does not keep @%s; pass a function that keeps it, or take the bound off %s",
 			what, callee, tp, markerNames[highest(want)], markerNames[highest(missing)], tp)
+		return
 	}
+	// A function that lends a parameter the bound's fn type keeps is
+	// stood for by a closure that drops the value after the call
+	// (fnadapt.go, #608 step 10): that drop is part of the call, and
+	// keeps the effect or the function is not passed.
+	lit := e.c.info.FnAdapts[a]
+	if lit == nil {
+		return
+	}
+	cl := e.c.info.Closures[lit]
+	sb := tp.SignatureBound()
+	if cl == nil || cl.Sig == nil || sb == nil {
+		return
+	}
+	for i, p := range cl.Sig.Params {
+		if p.Mode != ast.Own || i >= len(sb.Params) || !adaptedParam(e.c.info, a, i) {
+			continue
+		}
+		missing := Effect(0)
+		if mayFree(p.Type) {
+			missing |= want & (NoAlloc | NoPanic | Realtime)
+		}
+		for _, d := range e.dropsOf(p.Type) {
+			missing |= want &^ e.keepsOf(d)
+		}
+		if missing != 0 {
+			e.c.errorf(a.Pos(), "%s is passed to %s for %s, which is bounded by %s and keeps its %s: %s only borrows it, so the %s is dropped after the call, which does not keep @%s; pass a function that keeps it, or take the bound off %s",
+				what, callee, tp, markerNames[highest(want)], p.Type, what, p.Type, markerNames[highest(missing)], tp)
+			return
+		}
+	}
+}
+
+// adaptedParam reports whether parameter i of the function a names is
+// one it only borrows: the one its adapter drops.
+func adaptedParam(info *Info, a ast.Expr, i int) bool {
+	var have *types.Signature
+	if id, ok := unparenExpr(a).(*ast.Ident); ok {
+		switch o := info.Uses[id].(type) {
+		case *types.Func:
+			have = o.Sig
+		case *types.Var:
+			have, _ = o.Type.(*types.Signature)
+		}
+	}
+	if have == nil {
+		return true // a function of another package: every kept parameter is dropped by the adapter or by it
+	}
+	return i < len(have.Params) && have.Params[i].Mode == ast.Borrow
 }
 
 // typeArg refuses the type arg bound to tp at call, which must keep
