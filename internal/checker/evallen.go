@@ -283,6 +283,8 @@ func (c *Checker) ensureValue(p *pkg, vd *valueDecl) {
 		return
 	}
 	vd.checked = true
+	c.inferInit()
+	c.infer.valueLog = append(c.infer.valueLog, vd)
 	savedFn, savedFile := c.fn, c.file
 	c.fn, c.file = nil, vd.file
 	c.checkValueDecl(p, vd)

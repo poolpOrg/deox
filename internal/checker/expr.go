@@ -3146,6 +3146,10 @@ func (c *Checker) call(e *ast.CallExpr, want types.Type) *operand {
 	defer c.closeXl()
 	// println(a, b) becomes println of one string, and print(x, to: w)
 	// the call it stands for (printto.go).
+	// The calls that stand for the arguments left to their defaults
+	// are built by each check of the call (defaultArg): a body checked
+	// again must not leave the first check's in the tree.
+	e.Defaults = nil
 	c.printArgs(e)
 	printed := c.printTo(e)
 	op := c.call0(e, want)
