@@ -1,0 +1,42 @@
+// The adapter on the panic path (#608 step 10): an interface keeps a
+// parameter that a method only borrows, and the method panics while it
+// holds it. The value is still dropped, once: by the handler of the
+// interface value's method table entry ("value"), or as the local it
+// still is at the call in a generic instance ("generic").
+import "os"
+
+struct Conn {
+    id: int
+    name: string
+}
+
+fn (c: own Conn) drop() => println(f"close {c.id} {c.name}")
+
+interface Sink {
+    fn take(c: own Conn) -> int
+}
+
+struct Reader {
+    n: int
+}
+
+fn (r: Reader) take(c: Conn) -> int {
+    if c.id >= 100 { panic(f"conn {c.id} is refused") }
+    return c.id + r.n
+}
+
+fn drain[S: Sink](s: S, c: own Conn) -> int => s.take(c)
+
+fn conn(id: int) -> Conn => Conn{ id: id, name: f"conn number {id}, on the heap" }
+
+fn main() {
+    let how = os.args().get(1) or "value"
+    let s: Sink = Reader{ n: 20 }
+    println(f"{s.take(conn(1))}")
+    if how == "value" {
+        println(f"{s.take(conn(100))}")
+    } else {
+        println(f"{drain(Reader{ n: 1 }, conn(200))}")
+    }
+    println("not reached")
+}

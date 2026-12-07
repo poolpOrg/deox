@@ -10,6 +10,8 @@ import "ffi"
 
 /// What is saved of a context that is not running. amd64: rsp, rbx,
 /// rbp, r12 to r15. arm64: x19 to x28, x29, x30, sp, d8 to d15.
+/// The 32-bit ones keep words: 386 esp, ebx, esi, edi, ebp, and arm
+/// sp, lr, r4 to r11, then d8 to d15.
 @c struct Ctx {
     regs: [21]u64
 }
@@ -63,6 +65,41 @@ extern "c" fn ctx_switch(from: *mut Ctx, to: *Ctx) asm {
         "ret"
         options(switches)
     }
+    // The arguments are on the stack.
+    386 {
+        "mov eax, [esp + 4]"
+        "mov ecx, [esp + 8]"
+        "mov [eax + 0], esp"
+        "mov [eax + 4], ebx"
+        "mov [eax + 8], esi"
+        "mov [eax + 12], edi"
+        "mov [eax + 16], ebp"
+        "mov ebp, [ecx + 16]"
+        "mov edi, [ecx + 12]"
+        "mov esi, [ecx + 8]"
+        "mov ebx, [ecx + 4]"
+        "mov esp, [ecx + 0]"
+        "ret"
+        options(switches)
+    }
+    arm {
+        "mov r2, sp"
+        "str r2, [r0, #0]"
+        "str lr, [r0, #4]"
+        "add r2, r0, #8"
+        "stmia r2, {{r4-r11}}"
+        "add r2, r0, #40"
+        "vstmia r2, {{d8-d15}}"
+        "add r2, r1, #40"
+        "vldmia r2, {{d8-d15}}"
+        "add r2, r1, #8"
+        "ldmia r2, {{r4-r11}}"
+        "ldr lr, [r1, #4]"
+        "ldr r2, [r1, #0]"
+        "mov sp, r2"
+        "bx lr"
+        options(switches)
+    }
 }
 
 /// What a second context is given: the stack that ends at top, an
@@ -111,6 +148,45 @@ extern "c" fn ctx_start(ctx: *mut Ctx, s: *Start) asm {
         "ret"
         clobber("x9")
     }
+    // In a Start of a 32-bit target the stack's top is 8 bytes and the
+    // four pointers after it 4 each. The entry finds the switch, the
+    // counter, ctx and the way back in ebx, esi, edi and ebp, or in r4
+    // to r7.
+    386 {
+        "push ebx"
+        "mov eax, [esp + 8]"
+        "mov ecx, [esp + 12]"
+        "mov edx, [ecx + 0]"
+        "sub edx, 8"  // where a call would have left the stack
+        "mov ebx, [ecx + 8]"
+        "mov [edx], ebx"
+        "mov [eax + 0], edx"
+        "mov ebx, [ecx + 12]"
+        "mov [eax + 4], ebx"
+        "mov ebx, [ecx + 16]"
+        "mov [eax + 8], ebx"
+        "mov [eax + 12], eax"
+        "mov ebx, [ecx + 20]"
+        "mov [eax + 16], ebx"
+        "pop ebx"
+        "ret"
+        clobber("eax", "ecx", "edx")
+    }
+    arm {
+        "ldr r2, [r1, #0]"
+        "str r2, [r0, #0]"
+        "ldr r2, [r1, #8]"
+        "str r2, [r0, #4]"
+        "ldr r2, [r1, #12]"
+        "str r2, [r0, #8]"
+        "ldr r2, [r1, #16]"
+        "str r2, [r0, #12]"
+        "str r0, [r0, #16]"
+        "ldr r2, [r1, #20]"
+        "str r2, [r0, #20]"
+        "bx lr"
+        clobber("r2")
+    }
 }
 
 /// The second context: it never returns. Each time it runs it adds 3
@@ -136,6 +212,34 @@ extern "c" fn worker() asm {
         "b 1b"
         options(noreturn)
     }
+    // The label is 2: clang reads 1b, in Intel syntax for this target,
+    // as a number in binary.
+    386 {
+        "2:"
+        "add dword ptr [esi], 3"
+        "adc dword ptr [esi + 4], 0"
+        "sub esp, 4"  // with the two arguments, a multiple of 16
+        "push ebp"
+        "push edi"
+        "call ebx"
+        "add esp, 12"
+        "jmp 2b"
+        options(noreturn)
+    }
+    arm {
+        "1:"
+        "ldr r0, [r5, #0]"
+        "ldr r1, [r5, #4]"
+        "adds r0, r0, #3"
+        "adc r1, r1, #0"
+        "str r0, [r5, #0]"
+        "str r1, [r5, #4]"
+        "mov r0, r6"
+        "mov r1, r7"
+        "blx r4"
+        "b 1b"
+        options(noreturn)
+    }
 }
 
 /// The stack pointer of whoever calls it.
@@ -149,6 +253,18 @@ extern "c" fn stack_pointer() -> u64 asm {
         "mov x0, sp"
         "ret"
         clobber("x0")
+    }
+    386 {
+        "lea eax, [esp + 4]"
+        "xor edx, edx"
+        "ret"
+        clobber("eax", "edx")
+    }
+    arm {
+        "mov r0, sp"
+        "movs r1, #0"
+        "bx lr"
+        clobber("r0", "r1")
     }
 }
 

@@ -1,0 +1,54 @@
+name: site-live
+
+# Whether deox.cc serves what main says it should (htdocs/live.py): the
+# pages against the branch `site`'s head, the server's pull of it, the
+# playground's stated revision against main, and one compile through
+# the playground. It tests the server, not a commit, so it is no check
+# of a pull request and "all checks" does not need it: a stale server
+# must not block a merge. On a schedule rather than after the site
+# workflow: live.py allows 20 minutes for a build and 5 for the
+# server's pull, so a run just after a push is always within them and
+# proves nothing about that push. A failed run is the alarm: it fails
+# this workflow, and the summary says which part is behind.
+on:
+  workflow_dispatch:
+  schedule:
+    # Every 30 minutes, off the hour.
+    - cron: '7,37 * * * *'
+
+concurrency:
+  group: site-live
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    name: deox.cc is up to date with main
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # main's recent history (how far behind the playground is), and
+      # the branch site's head (what the pages should be), as live.py
+      # reads them: origin/main and origin/site.
+      - run: |
+          git fetch -q --depth=50 origin +refs/heads/main:refs/remotes/origin/main
+          git fetch -q --depth=1 origin +refs/heads/site:refs/remotes/origin/site
+      - name: htdocs/live.py
+        run: |
+          set -o pipefail
+          python3 -I htdocs/live.py 2>&1 | tee live.txt
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo '## deox.cc against main'
+            echo
+            echo '```'
+            cat live.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
