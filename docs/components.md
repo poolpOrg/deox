@@ -275,7 +275,8 @@ send messages, check the state, check `ui.html(view)`, and check with
 `is_none()` that a message asked for no command. The diff is tested
 natively too, against a model of a document. Only what touches the
 page needs a browser, the patches applied and the events heard, and
-CI's headless Chromium runs those (cmd/deox/ui_browser_test.go).
+CI runs those in Chromium, Firefox and WebKitGTK on every pull request
+and in Safari on each push to main (cmd/deox/ui_browser_test.go).
 examples/todo/todo_test.dx is such a test.
 
 ## Alternatives not taken
