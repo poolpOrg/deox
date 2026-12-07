@@ -93,6 +93,18 @@ line of that axis, one line at a time, as the real FFTs along an axis
 are: a real tensor in and a real tensor out. A large one splits its
 lines across the tasks of a scope (nd_tasks.dx), each line computed as
 one task would compute it, so the split never changes its bits.</p>
+<p>The first pass of one line in radix 4, in Simd[f64, 4] lanes across
+its butterflies (#964, docs/fft.md step 4). A pass is vectorized
+across its s sequences (simd_f64.dx), and the first pass of a single
+line has s = 1, which fills no vector: here four butterflies p are
+computed at once instead. Their inputs, at p + t·m, are contiguous;
+their twiddles e^(−2πi·p·u/n) come from twr for u = 1 and from the
+plan&#39;s tables t2 and t3 for u = 2 and 3; their outputs, at 4p + u,
+are transposed from the lanes into place. Each lane computes what
+bf4 computes for its p, with the same operations in the same order,
+so the bits are the scalar pass&#39;s.</p>
+<p>Written by hand, not by scripts/fftsimd.py: a transpose of four lanes
+is not one of eight, and the f32 passes keep their scalar first pass.</p>
 <p>Transforms in several dimensions, over a pair of real tensors.</p>
 <pre><code>let rho = tensor.zeros[f64]([256, 256])
 let k = fft.forward_real_n(rho)                // [256, 129]
