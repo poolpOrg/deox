@@ -237,7 +237,7 @@ func (c *Checker) consume(op *operand, what string) {
 		// value of an if or a match one branch of which borrows and
 		// another makes: the copy is taken, and the statement drops
 		// what the branch made.
-		c.valueCopy(op)
+		c.valueCopy(op, what)
 		op.borrowed, op.tempRef, op.v, op.field, op.mixed = false, false, nil, false, false
 		op.path, op.closed, op.srcs, op.roots = nil, false, nil, nil
 		return
@@ -715,7 +715,7 @@ func (c *Checker) keepBoxed(op *operand, want types.Type, what string) bool {
 	if types.IsValue(op.typ) && !types.IsTrivial(op.typ) && !isView(op.typ) && !op.mixed {
 		// A value is copied where it is taken (SPEC §2.1): the box
 		// owns the copy, and what it was read from stays.
-		c.consume(op, what)
+		c.consume(op, "be "+what+", kept as "+withArticle(want.String()))
 		op.boxed = true
 		return false
 	}
