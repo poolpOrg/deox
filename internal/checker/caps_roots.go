@@ -306,7 +306,7 @@ var stdRoots = map[string]map[Cap]string{
 			Simd.wrapping_mul Simd.wrapping_sub Simd.abs Simd.ceil
 			Simd.floor Simd.fma Simd.max Simd.min Simd.reduce_max
 			Simd.reduce_min Simd.reduce_sum Simd.reverse Simd.round
-			Simd.sqrt Simd.trunc assert close declassify
+			Simd.sqrt Simd.trunc assert close declassify drop
 			eprint eprintln panic print println replace string.as_bytes
 			string.copy_within string.get string.push string.push_byte
 			string.push_bytes string.push_repeat string.push_rune

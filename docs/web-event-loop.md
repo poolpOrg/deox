@@ -280,7 +280,7 @@ a page without JSPI as far as the host can tell.
    it writes names either, which would be a second way to wait for a
    browser that has them. The help for `deox web` and the persona page
    say what is true now: a sleep and a fetch return to the page's event
-   loop, in any browser. The page `deox web` writes is
+   loop, whether or not the browser has JSPI. The page `deox web` writes is
    checked in Safari by hand, as Chrome is; what to check is on #83.
 
 SPEC.md §8.5's sentence on `wasi/wasm32` and docs/freestanding.md's

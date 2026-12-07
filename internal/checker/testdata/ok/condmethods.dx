@@ -12,7 +12,7 @@ struct Wrap[T] {
     v: T
 }
 
-fn (w: Wrap[T]) get() -> T where T: copyable => w.v.copy()
+fn (w: Wrap[T]) get() -> T where T: copyable => w.v
 
 fn (w: Wrap[T]) text() -> string where T: formattable => f"<{w.v}>"
 

@@ -67,6 +67,15 @@ fn store[T](xs: mut List[T], x: T) {
 // Captured by a closure that outlives the call.
 fn later[T](x: T) -> fn() -> T => fn() -> T => x
 
+// Taken out of a closure that may be called again.
+fn each_time[T](x: T) -> fn() -> List[T] {
+    return fn() -> List[T] {
+        let mut out = [T][]
+        out.push(x)
+        return out
+    }
+}
+
 // One branch borrows, the other makes.
 fn pick[T](xs: List[T], y: T, own_one: bool) -> T {
     let v = if own_one { y } else { xs[0] }
@@ -89,11 +98,13 @@ fn main() {
     store(&ns, 9)
     let k = later("k")
     let pk = pick(["a"], "b", false)
+    let et = each_time(4)
+    let twice_called = et().len() + et().len()
     // copyable is wider than a value: a handle is copied as a second
     // handle to the same object.
     let h = ref mut Node{ n: 5 }
     let two = dup(h)
     two.0.n += 1
-    println(f"{e} {ns[0]} {ns.len()} {k()} {pk} {two.1.n} {h.n}")
+    println(f"{e} {ns[0]} {ns.len()} {k()} {pk} {two.1.n} {h.n} {twice_called}")
     println(f"{d.0}{d.1} {p[0].x}{p[1].y} {b.v.len()} {s} {f} {i.x}{i.y} {got} {q.len()}")
 }

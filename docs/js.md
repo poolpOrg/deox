@@ -476,7 +476,11 @@ Each step is one pull request, with its tests:
    client of its own (cmd/deox/webdriver_test.go), on an Xvfb display
    it starts where there is none: the driver job installs Ubuntu's
    `webkit2gtk-driver` and `xvfb` and sets `DEOX_WEBKIT_DRIVER`, so
-   it requires that half as well. And in Safari, through safaridriver
+   it requires that half as well. Since #1102 it loads it in a
+   headless Firefox too, through geckodriver and the same client: the
+   test takes `DEOX_FIREFOX_DRIVER` or geckodriver on the PATH, which
+   GitHub's Ubuntu image has beside Firefox, and the driver job allows
+   no skip of it. And in Safari, through safaridriver
    and the same client, where `DEOX_SAFARI_DRIVER` names it: the
    driver job keeps the page it built (`DEOX_WEB_SITE_OUT`) as an
    artifact, and ci.yml's safari job, on a macOS runner when the macos
@@ -498,9 +502,11 @@ Each step is one pull request, with its tests:
   which is not a file or a socket; but setting an `img`'s `src` sends
   a request. Charging all of it `ffi`, as above, is safe and coarse;
   a `web` capability would need its own roots.
-- **Which browser in CI.** Chromium headless is in the runners'
-  images; Firefox, which has JSPI since 2025, would test a second
-  engine at the cost of a second job.
+- **Which browser in CI.** Answered: Chromium and Firefox headless,
+  WebKitGTK on a display of its own on every pull request, and Safari
+  on a macOS runner when the macos job runs. Only the first page,
+  examples/web, runs in all four: the component pages of
+  docs/components.md are driven over DevTools, Chromium alone.
 - **Typed records across.** A `@c` struct could cross as a JS object
   with its fields, read from memory by the wrapper; worth it when a
   user needs it, not before.

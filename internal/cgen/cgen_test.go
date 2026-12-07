@@ -231,13 +231,19 @@ func TestPrograms(t *testing.T) {
 			// copyable inferred from an implicit copy of a T: the use is
 			// the copy.
 			file:    "infercopy.dx",
-			wantOut: "1 9 3 k a 6 6\nabab 12 3 7 x 34 10 4\n",
+			wantOut: "1 9 3 k a 6 6 2\nabab 12 3 7 x 34 10 4\n",
 		},
 		{
 			// A tuple that names a variable twice where nothing moves
 			// twice: values, a field read, a copied handle.
 			file:    "tupletwice.dx",
 			wantOut: "6 texttext 3 p text p\n6\n1 one 2 4\ntexts texts\n7\nclose 4 four\nclose 3 three\nclose 2 two!\nclose 1 one\n",
+		},
+		{
+			// drop(x): a resource ends at the call, and a body that
+			// drops its parameter takes it from the caller.
+			file:    "dropcall.dx",
+			wantOut: "1\nclosing 1\nclose 1\nafter close\nclose 2\nafter holder\ntext!\nclose 3\n6\nclose 4\n4\nclose 5\n0\nclose 6\nclose 7\nclose 8\nafter list\nclose 9\n6\nend\nclose 10\n",
 		},
 		{
 			// An interface value and a handle that are stored, returned
@@ -2123,6 +2129,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/inferfn.dx", must: true},
 		{file: "../checker/testdata/ok/infercopy.dx", must: true},
 		{file: "../checker/testdata/ok/recheck.dx", must: true},
+		{file: "../checker/testdata/ok/dropcall.dx", must: true},
 		{file: "../checker/testdata/ok/inferhandle.dx", must: true},
 		{file: "../checker/testdata/ok/tupletwice.dx", must: true},
 		{file: "../checker/testdata/ok/undonevalue.dx", must: true},

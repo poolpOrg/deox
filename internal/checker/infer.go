@@ -295,6 +295,7 @@ func (c *Checker) learn(fd *funcDecl, params map[*types.TypeParam]ownedParam, fr
 			} else {
 				c.infer.origins[n.tp][n.marker] = &boundOrigin{file: e.File, pos: e.Pos, via: n.via}
 			}
+			c.info.Asked[fd.obj] = append(c.info.Asked[fd.obj], AskedBound{Param: n.tp.Name, Marker: n.marker, Recv: op.recv, File: e.File, Line: e.Pos.Line})
 			learned = true
 		}
 	}

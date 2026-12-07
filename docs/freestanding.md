@@ -596,7 +596,8 @@ The steps, after the first three of the freestanding build:
    without JSPI a sleep spins and a fetch fails. (Since then JSPI is
    gone: in a page the scheduler's idle is the event loop, a fetch
    parks its task alone, and a program that sleeps gets the scheduler
-   from `deox web` even without tasks, in any browser:
+   from `deox web` even without tasks, whether or not the browser
+   has JSPI:
    docs/web-event-loop.md.) A module imports
    `deox_web` only when its program fetches, so the others still run
    under wasmtime. `deox web PATH` writes `app.wasm`, the host and an

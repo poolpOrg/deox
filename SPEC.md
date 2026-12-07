@@ -486,6 +486,21 @@ of a value after the call it moved into names that call and the line
 of the callee that keeps it: "conn was moved into serve at line 9
 (line 3 keeps it)".
 
+**`drop(x)` ends x where it is written.** It is a builtin of the
+prelude, `drop[T](x: own T)`, and the way a body says that it consumes
+a parameter it does nothing else with: `fn close(c: Conn) { c.flush();
+drop(c) }` keeps `c`, where the same body without its last statement
+borrows it and the caller's `c` lives on. A resource is destroyed at
+the call, its `drop` method run, and not at the end of its scope. A
+value's name ends there too: the memory it shares with its copies is
+released when the last of them goes. A use of x after `drop(x)` is a
+use after a move, for a value as for a resource: "c was dropped at
+line 13 and cannot be used again". `drop` is not a reserved word: a
+function, a method (`c.drop()`, a type's destructor), a field or a
+variable of that name is what it was, and a program's own `drop` hides
+the prelude's as any name of its own does. A trivial value has nothing
+to end, and `drop(n)` of an integer does nothing.
+
 A function value, an interface method and a type parameter's
 `fn` bound have no body to infer from. There a resource parameter moves
 when the type says `own`: `fn(own Connection)`, or `fn serve(conn: own Connection)`
