@@ -32,7 +32,7 @@ pub fn largest[T: Sized + copyable](xs: []T) -> Option[T]
 pub fn collect_all[S, T](it: own S) -> List[T] where S: Source, S.Item == T
 pub fn zeroed[N: int]() -> [N]u8
 pub fn pick(a: Grid[int], b: Grid[int], i: int) -> borrow Option[int] from a
-pub fn fill(g: mut Grid[int], v: int, done: own chan ())
+pub fn fill(g: mut Grid[int], v: int, done: chan ())
 pub fn apply[F: fn(Point) -> Point + shareable + copyable](f: own F, p: Point) -> Point
 pub fn handles(a: ref Point, b: ref mut Point, c: weak Point, d: weak mut Point) -> (ref Point, bool)
 pub fn write_to[W: io.Writer](w: mut W, s: Shape) -> Result[(), io.Error]

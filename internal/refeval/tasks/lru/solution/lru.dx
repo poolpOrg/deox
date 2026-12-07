@@ -10,7 +10,7 @@ pub fn Cache.new(capacity: int) -> Cache {
 
 fn (c: mut Cache) touch(key: string) {
     if let Some(i) = c.order.index_of(key) { discard c.order.remove(i) }
-    c.order.push(key.copy())
+    c.order.push(key)
 }
 
 pub fn (c: mut Cache) get(key: string) -> Option[int] {
@@ -25,14 +25,14 @@ pub fn (c: mut Cache) put(key: string, value: int) {
         let old = c.order.remove(0)
         discard c.values.remove(old)
     }
-    c.values.insert(key.copy(), value)
+    c.values.insert(key, value)
     c.touch(key)
 }
 
 pub fn (c: Cache) len() -> int => c.values.len()
 
 pub fn (c: Cache) keys() -> List[string] {
-    let mut out = c.order.copy()
+    let mut out = c.order
     out.reverse()
     return out
 }

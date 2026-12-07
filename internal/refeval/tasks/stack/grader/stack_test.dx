@@ -34,7 +34,7 @@ struct Owned { name: string }
 
 @test fn strings() {
     let mut s = Stack[string].new()
-    for w in ["x", "y", "z"] { s.push(w.copy()) }
+    for w in ["x", "y", "z"] { s.push(w) }
     let mut out = ""
     while let Some(w) = s.pop() { out.push(w) }
     assert(out == "zyx", "last in, first out")

@@ -19,26 +19,26 @@ pub struct Bank {
 pub fn Bank.new() -> Bank => Bank{ accounts: [string, int]{} }
 
 pub fn (b: mut Bank) open(name: string) {
-    if !b.accounts.contains(name) { b.accounts.insert(name.copy(), 0) }
+    if !b.accounts.contains(name) { b.accounts.insert(name, 0) }
 }
 
 pub fn (b: Bank) balance(name: string) -> Result[int, BankError] {
-    let v = b.accounts.get(name) or return Err(NoAccount(name.copy()))
+    let v = b.accounts.get(name) or return Err(NoAccount(name))
     return Ok(v)
 }
 
 pub fn (b: mut Bank) deposit(name: string, amount: int) -> Result[(), BankError] {
     if amount <= 0 { return Err(Invalid(amount)) }
     let v = b.balance(name)?
-    b.accounts.insert(name.copy(), v + amount)
+    b.accounts.insert(name, v + amount)
     return Ok
 }
 
 pub fn (b: mut Bank) withdraw(name: string, amount: int) -> Result[(), BankError] {
     if amount <= 0 { return Err(Invalid(amount)) }
     let v = b.balance(name)?
-    if v < amount { return Err(Insufficient(name.copy(), v, amount)) }
-    b.accounts.insert(name.copy(), v - amount)
+    if v < amount { return Err(Insufficient(name, v, amount)) }
+    b.accounts.insert(name, v - amount)
     return Ok
 }
 
@@ -46,8 +46,8 @@ pub fn (b: mut Bank) transfer(from: string, to: string, amount: int) -> Result[(
     if amount <= 0 { return Err(Invalid(amount)) }
     let v = b.balance(from)?
     discard b.balance(to)?
-    if v < amount { return Err(Insufficient(from.copy(), v, amount)) }
-    b.accounts.insert(from.copy(), v - amount)
+    if v < amount { return Err(Insufficient(from, v, amount)) }
+    b.accounts.insert(from, v - amount)
     b.accounts[to] += amount
     return Ok
 }
