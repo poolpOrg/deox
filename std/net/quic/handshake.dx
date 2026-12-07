@@ -175,11 +175,18 @@ struct Schedule {
     server_ap: string
 }
 
-// The handshake secrets from the shared secret of the key exchange
-// and the transcript through the ServerHello.
-fn handshake_secrets(suite: Suite, shared: string, hello: string) -> Schedule {
+// The early secret (RFC 8446 §7.1), from a resumption's PSK, or from
+// zeros for a handshake without one ("").
+fn early_secret(suite: Suite, psk: string) -> string {
     let n = suite.secret_len()
-    let early = extract(suite, zeros_of(n), zeros_of(n))
+    return extract(suite, zeros_of(n), if psk == "" { zeros_of(n) } else { psk })
+}
+
+// The handshake secrets from the PSK, "" for none, the shared secret of
+// the key exchange and the transcript through the ServerHello.
+fn handshake_secrets(suite: Suite, psk: string, shared: string, hello: string) -> Schedule {
+    let n = suite.secret_len()
+    let early = early_secret(suite, psk)
     let hs = extract(suite, derive_secret(suite, early, "derived", ""), shared)
     let c = derive_secret(suite, hs, "c hs traffic", hello)
     let s = derive_secret(suite, hs, "s hs traffic", hello)
@@ -199,6 +206,26 @@ fn (s: mut Schedule) application(suite: Suite, transcript: string) {
 fn finished_data(suite: Suite, base: string, transcript: string) -> string {
     let key = expand_label(suite, base, "finished", "", suite.secret_len())
     return mac(suite, key, digest(suite, transcript))
+}
+
+// A PSK's binder (RFC 8446 §4.2.11.2): the MAC, under the binder key
+// of a resumption's PSK, of the transcript through the ClientHello cut
+// before its binders, as a Finished is made.
+fn binder(suite: Suite, psk: string, truncated: string) -> string {
+    let key = derive_secret(suite, early_secret(suite, psk), "res binder", "")
+    return finished_data(suite, key, truncated)
+}
+
+// The resumption master secret (RFC 8446 §7.1), from the master secret
+// and the transcript through the client's Finished.
+fn resumption_secret(suite: Suite, master: string, transcript: string) -> string {
+    return derive_secret(suite, master, "res master", transcript)
+}
+
+// A ticket's PSK (RFC 8446 §4.6.1), from the resumption master secret
+// and the ticket's nonce.
+fn ticket_psk(suite: Suite, resumption: string, nonce: string) -> string {
+    return expand_label(suite, resumption, "resumption", nonce, suite.secret_len())
 }
 
 // What a CertificateVerify signs (RFC 8446 §4.4.3).
@@ -1006,7 +1033,7 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> ()! {
     h.transcript = h.transcript + msg
     h.transcript = h.transcript + sh_msg
     h.send(Level.Initial, sh_msg)
-    h.schedule = handshake_secrets(suite, shared, h.transcript)
+    h.schedule = handshake_secrets(suite, "", shared, h.transcript)
     h.events.push(Event.Secrets(level: Level.Handshake, suite: suite, read: h.schedule.client_hs, write: h.schedule.server_hs))
 
     // EncryptedExtensions, Certificate, CertificateVerify and Finished,
@@ -1178,7 +1205,7 @@ fn (h: mut Handshake) on_server_hello(msg: string, body: string) -> ()! {
     h.p256 = None
     h.suite = suite
     h.transcript = h.transcript + msg
-    h.schedule = handshake_secrets(suite, shared, h.transcript)
+    h.schedule = handshake_secrets(suite, "", shared, h.transcript)
     h.events.push(Event.Secrets(level: Level.Handshake, suite: suite, read: h.schedule.server_hs, write: h.schedule.client_hs))
     h.expect = Expect.EncryptedExtensions
     return Ok(())

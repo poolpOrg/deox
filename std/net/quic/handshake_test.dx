@@ -12,6 +12,7 @@ import "crypto/pkey"
 import "crypto/rsa"
 import "crypto/x25519"
 import "crypto/x509"
+import "strings"
 
 // A root on Ed25519 and a server's certificate under it, on the key
 // given.
@@ -468,7 +469,7 @@ let rfc8448_client_finished = "14000020a8ec436d677634ae525ac1fcebe11a039ec17694f
     // The key exchange and the handshake secrets.
     let shared = x25519.shared(hx("b1580eeadf6dd589b8ef4f2d5652578cc810e9980191ec8d058308cea216a21e"), hx("99381de560e4bd43d23d8e435a7dbafeb3c06e51c13cae4d5413691e529aaf2c")) or panic("x25519")
     assert(shared == hx("8bd4054fb55b9d63fdfbacf9f04b9f0d35e6d63f537563efd46272900f89492d"), "the shared secret")
-    let mut s = handshake_secrets(Suite.Aes128Gcm, shared, ch + sh)
+    let mut s = handshake_secrets(Suite.Aes128Gcm, "", shared, ch + sh)
     assert(s.handshake == hx("1dc826e93606aa6fdc0aadc12f741b01046aa6b99f691ed221a9f0ca043fbeac"), "the handshake secret")
     assert(s.client_hs == hx("b3eddb126e067f35a780b3abf45e2d8f3b1a950738f52e9600746a0e27a55a21"), "c hs traffic")
     assert(s.server_hs == hx("b67b7d690cc16c4e75e54213cb2d37b4e9c912bcded9105d42befd59d391ad38"), "s hs traffic")
@@ -504,8 +505,30 @@ let rfc8448_client_finished = "14000020a8ec436d677634ae525ac1fcebe11a039ec17694f
     assert(expand_label(Suite.Aes128Gcm, s.server_ap, "iv", "", 12) == hx("cf782b88dd83549aadf1e984"), "the server's application iv")
 }
 
+@test fn a_psk_changes_every_secret_after_it() {
+    let shared = zeros_of(32)
+    let psk = strings.repeat("p", 32)
+    let plain = handshake_secrets(Suite.Aes128Gcm, "", shared, "hello")
+    let resumed = handshake_secrets(Suite.Aes128Gcm, psk, shared, "hello")
+    // No PSK is the PSK of zeros (RFC 8446 §7.1).
+    assert(handshake_secrets(Suite.Aes128Gcm, zeros_of(32), shared, "hello").handshake == plain.handshake, "no PSK is zeros")
+    assert(resumed.handshake != plain.handshake && resumed.client_hs != plain.client_hs && resumed.master != plain.master, "the PSK's secrets")
+    // A binder is the PSK's, over the ClientHello it is cut from.
+    let b = binder(Suite.Aes128Gcm, psk, "a ClientHello")
+    assert(b.len() == 32, f"a binder of {b.len()} bytes")
+    assert(b == binder(Suite.Aes128Gcm, psk, "a ClientHello"), "the same each time")
+    assert(b != binder(Suite.Aes128Gcm, strings.repeat("q", 32), "a ClientHello"), "another PSK's")
+    assert(b != binder(Suite.Aes128Gcm, psk, "a ClientHellp"), "another ClientHello's")
+    assert(binder(Suite.Aes256Gcm, strings.repeat("p", 48), "a ClientHello").len() == 48, "SHA-384's")
+    // The resumption secret, and a ticket's PSK by its nonce.
+    let res = resumption_secret(Suite.Aes128Gcm, resumed.master, "the transcript")
+    assert(res.len() == 32 && res != resumption_secret(Suite.Aes128Gcm, resumed.master, "another"), "the resumption secret")
+    let p0 = ticket_psk(Suite.Aes128Gcm, res, "\x00")
+    assert(p0.len() == 32 && p0 != ticket_psk(Suite.Aes128Gcm, res, "\x01"), "a PSK a nonce")
+}
+
 @test fn the_schedule_of_aes_256_gcm_is_over_sha_384() {
-    let s = handshake_secrets(Suite.Aes256Gcm, zeros_of(32), "hello")
+    let s = handshake_secrets(Suite.Aes256Gcm, "", zeros_of(32), "hello")
     assert(s.handshake.len() == 48 && s.client_hs.len() == 48 && s.server_hs.len() == 48 && s.master.len() == 48, "secrets of 48 bytes")
     let k = keys(Suite.Aes256Gcm, s.client_hs)
     assert(k.key.len() == 32, "a key of AES-256-GCM")
