@@ -1,3 +1,7 @@
+@build(os != "wasi")
+
+// A ratio of times, which a shared runner under wasmtime stretches past
+// any bound: native targets only.
 import "strings"
 import "time"
 
@@ -22,31 +26,39 @@ fn shaped(kind: string, n: int) -> string {
     return sb
 }
 
-// The fastest of three parses of text, in nanoseconds.
-fn best_parse(text: string) -> int {
-    let mut best: int = 0
-    for i in 0..3 {
-        let t0 = time.now()
-        match parse(text) {
-            Ok(_)  => { }
-            Err(e) => assert(false, e.message())
-        }
-        let ns = time.now() - t0
-        if i == 0 || ns < best { best = ns }
+// The fastest of five parses of each text, the two texts parsed in
+// turn so that a slow stretch of a busy machine falls on both: in
+// nanoseconds, the small one's and the large one's.
+fn best_parses(small: string, large: string) -> (int, int) {
+    let mut best_small: int = 0
+    let mut best_large: int = 0
+    for i in 0..5 {
+        let a = timed(small)
+        let b = timed(large)
+        if i == 0 || a < best_small { best_small = a }
+        if i == 0 || b < best_large { best_large = b }
     }
-    return best
+    return (best_small, best_large)
+}
+
+fn timed(text: string) -> int {
+    let t0 = time.now()
+    match parse(text) {
+        Ok(_)  => { }
+        Err(e) => assert(false, e.message())
+    }
+    return time.now() - t0
 }
 
 // Parsing takes time in proportion to the text: four times the lines,
 // about four times the time, where reading the text again from its
 // start for each value (to find its line) made it sixteen. The bound
-// is between the two, and the counts are large enough that the cost
-// of each line dominates.
+// is 12, between the two with room for the noise of a busy machine,
+// and the counts are large enough that the cost of each line dominates.
 @test fn parsing_grows_with_the_text_not_its_square() {
     for kind in ["keys", "tables", "aot", "aotkey", "inline"] {
-        let small = best_parse(shaped(kind, 10000))
-        let large = best_parse(shaped(kind, 40000))
+        let (small, large) = best_parses(shaped(kind, 10000), shaped(kind, 40000))
         let ratio = large as float / (if small > 0 { small } else { 1 }) as float
-        assert(ratio < 9.0, f"{kind}: 40000 lines take {ratio:.1f} times as long as 10000")
+        assert(ratio < 12.0, f"{kind}: 40000 lines take {ratio:.1f} times as long as 10000")
     }
 }

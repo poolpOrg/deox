@@ -205,6 +205,8 @@ extern "c" fn X509_VERIFY_PARAM_set1_host(param: *mut X509_VERIFY_PARAM, name: *
 extern "c" fn X509_VERIFY_PARAM_set_hostflags(param: *mut X509_VERIFY_PARAM, flags: ffi.c_uint)
 extern "c" fn X509_VERIFY_PARAM_set1_ip(param: *mut X509_VERIFY_PARAM, ip: *ffi.c_void, len: ffi.c_size_t) -> ffi.c_int
 extern "c" fn X509_verify_cert(ctx: *mut X509_STORE_CTX) -> ffi.c_int
+extern "c" fn X509_check_host(cert: *mut X509, name: *ffi.c_char, len: ffi.c_size_t, flags: ffi.c_uint, peername: *ffi.c_void) -> ffi.c_int
+extern "c" fn X509_check_ip(cert: *mut X509, ip: *ffi.c_void, len: ffi.c_size_t, flags: ffi.c_uint) -> ffi.c_int
 extern "c" fn X509_verify_cert_error_string(code: ffi.c_long) -> *ffi.c_char
 
 extern "c" fn EVP_PKEY_free(key: *mut EVP_PKEY)
@@ -905,26 +907,28 @@ fn typed_key(spki: string) -> PublicKey! {
 /// its bytes.
 pub fn (c: Certificate) public_key() -> PublicKey! => typed_key(c.spki)
 
-/// Whether the certificate is for the DNS name, by its subjectAltName
-/// alone: a wildcard stands for one whole label, the leftmost. The
-/// comparison ignores case, and a fully qualified name's trailing dot.
-/// `verify` does this, and the library's own matching, when given a
-/// name; this is for a look without a chain.
+/// Whether the certificate is for the DNS name or the IP address, by
+/// the rules `verify` applies to options.name, through the same code
+/// of the library: a wildcard stands for the whole leftmost label and
+/// needs two labels after it ("*.com" matches nothing), is not matched
+/// against an IP address, and is not part of an internationalized
+/// ("xn--") label; an address is matched against the IP names alone.
+/// The comparison ignores case, and a fully qualified name's trailing
+/// dot. This is for a look without a chain; `verify` checks the chain
+/// as well.
 pub fn (c: Certificate) matches(name: string) -> bool {
-    let want = strings.to_lower(dns_name(name))
-    for n in c.dns_names {
-        let have = strings.to_lower(n)
-        if have == want { return true }
-        if strings.starts_with(have, "*.") {
-            match strings.index(want, ".") {
-                Some(dot) => {
-                    if dot > 0 && want[dot..] == have[1..] { return true }
-                }
-                None      => { }
+    if name.len() == 0 || has_zero(name) { return false }
+    let cert = load(c.raw) or return false
+    unsafe {
+        match ip_bytes(name) {
+            Some(ip) => return X509_check_ip(cert.raw, ffi.string_data(ip), ip.len() as ffi.c_size_t, 0 as ffi.c_uint) == 1 as ffi.c_int
+            None     => {
+                let host = dns_name(name)
+                let text = ffi.to_cstring(host)
+                return X509_check_host(cert.raw, text.ptr(), host.len() as ffi.c_size_t, x509_check_flag_no_partial_wildcards as ffi.c_uint, nil) == 1 as ffi.c_int
             }
         }
     }
-    return false
 }
 
 // A DNS name as a certificate's are written: without the one trailing

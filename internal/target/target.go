@@ -229,10 +229,10 @@ func Parse(s string) (Target, error) {
 	}
 	osName, libc, hasLibc := strings.Cut(osPart, "-")
 	if !knownOS[osName] {
-		return Target{}, fmt.Errorf("target %q: unknown operating system %q (known: %s)", s, osName, strings.Join(OSNames(), ", "))
+		return Target{}, fmt.Errorf("target %q: unknown operating system %q%s (known: %s)", s, osName, meant(osName, OSNames()), strings.Join(OSNames(), ", "))
 	}
 	if !knownArch[arch] {
-		return Target{}, fmt.Errorf("target %q: unknown architecture %q (known: %s)", s, arch, strings.Join(ArchNames(), ", "))
+		return Target{}, fmt.Errorf("target %q: unknown architecture %q%s (known: %s)", s, arch, meant(arch, ArchNames()), strings.Join(ArchNames(), ", "))
 	}
 	if !Pairs(osName, arch) {
 		if arch == "riscv64" {
@@ -449,4 +449,51 @@ func (t Target) ZigTriple() string {
 		return "wasm32-wasi"
 	}
 	return ""
+}
+
+// meant is "; did you mean NAME?" for the one of names a single edit
+// from word (amd65, linx), or "".
+func meant(word string, names []string) string {
+	found := ""
+	for _, n := range names {
+		if oneEdit(word, n) {
+			if found != "" {
+				return ""
+			}
+			found = n
+		}
+	}
+	if found == "" {
+		return ""
+	}
+	return "; did you mean " + found + "?"
+}
+
+// oneEdit reports whether a and b differ by one insertion, deletion,
+// substitution or swap of neighbours.
+func oneEdit(a, b string) bool {
+	if a == b {
+		return false
+	}
+	if len(a) == len(b) {
+		diff := []int{}
+		for i := range a {
+			if a[i] != b[i] {
+				diff = append(diff, i)
+			}
+		}
+		return len(diff) == 1 || len(diff) == 2 && diff[1] == diff[0]+1 && a[diff[0]] == b[diff[1]] && a[diff[1]] == b[diff[0]]
+	}
+	if len(a) > len(b) {
+		a, b = b, a
+	}
+	if len(b)-len(a) != 1 {
+		return false
+	}
+	for i := 0; i < len(b); i++ {
+		if b[:i]+b[i+1:] == a {
+			return true
+		}
+	}
+	return false
 }

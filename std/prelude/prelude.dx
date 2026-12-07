@@ -234,8 +234,10 @@ pub fn (l: mut List[T]) truncate(n: int) {
     while l.len() > n { discard l.pop() }
 }
 
-/// Inserts x at i, shifting the rest up; i may be len().
+/// Inserts x at i, shifting the rest up; i may be len(). An i below 0
+/// or past len() panics.
 pub fn (l: mut List[T]) insert(i: int, x: T) {
+    if i < 0 || i > l.len() { panic(f"insert: index {i} out of range for length {l.len()}") }
     l.push(x)
     let mut j = l.len() - 1
     while j > i {

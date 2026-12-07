@@ -27,6 +27,8 @@
 // (a new run on this mount) and FRAME (a new frame) clear it, which
 // also drops what a run that stopped in a frame left there.
 
+import { path_to } from "../dom/dom_wasi.js";
+
 const START = 1, FRAME = 2, NAME = 5;
 const OPEN = 10, ATTR = 11, TEXT = 12, CLOSE = 13;
 const REPLACE = 20, INSERT = 21, REMOVE = 22, MOVE = 23, CLEAR = 24;
@@ -179,4 +181,151 @@ export function apply_ops(mount, view) {
       default: throw new Error(`ui: an operation ${op} the applier does not know, at byte ${i - 1}`);
     }
   }
+}
+
+// The page's events for the loop of run_wasi.dx. A listener does here
+// what must be done while the event is dispatched (a followed link's
+// and a handled form's preventDefault) and reads what a handler may ask
+// of the event, then puts a record of it in the loop's queue, kept
+// with the loop's bell, and rings the bell. No event enters the
+// program until the loop takes it, so a turn of the page that
+// dispatches many fills no queue of the program's and drops nothing.
+//
+// A record is an object, { seq, kind, ... }: kind EVENT with name,
+// path, value and key; FOLLOW with url; HEARD with at; MOVED. seq orders
+// it with the messages commands send (next_seq), which come through
+// the program's channel, so that the loop takes both in the order they
+// came. Fields that a handler may ask of an event are added to EVENT's
+// record and read with a field reader of their own.
+
+const EVENT = 1, FOLLOW = 2, HEARD = 3, MOVED = 4;
+let seq = 0;
+const queues = new WeakMap();
+
+function queue(bell) {
+  let q = queues.get(bell);
+  if (!q) queues.set(bell, q = { records: [], current: null, offs: [], stopped: false });
+  return q;
+}
+
+function put(bell, record) {
+  const q = queue(bell);
+  if (q.stopped) return;
+  record.seq = seq++;
+  q.records.push(record);
+  bell.dispatchEvent(new Event("ring"));
+}
+
+function hear(q, target, name, f, capture) {
+  target.addEventListener(name, f, capture);
+  q.offs.push(() => target.removeEventListener(name, f, capture));
+}
+
+// The address a click asks the page to go to: the href of the link of
+// the component's that the click is in, when the click is a plain one.
+// A click with a modifier key held or with another button than the
+// first, and a link that names a target or a download, are the
+// browser's: a new tab, a new window, a file.
+function followed(ev, target) {
+  if ((typeof ev.button === "number" ? ev.button : 0) !== 0) return null;
+  for (const held of ["ctrlKey", "metaKey", "shiftKey", "altKey"]) {
+    if (ev[held] === true) return null;
+  }
+  let a;
+  try { a = target.closest("a[data-ui-link]"); } catch { return null; }
+  if (a === null || typeof a !== "object") return null;
+  if (a.getAttribute("target") !== null || a.getAttribute("download") !== null) return null;
+  return a.getAttribute("href");
+}
+
+// The events named name of everything in mount, taken as they go down
+// to their target, so that those that do not rise back (focus, blur)
+// are heard too.
+export function listen_events(mount, bell, name) {
+  hear(queue(bell), mount, name, (ev) => {
+    const target = ev.target;
+    if (name === "click") {
+      const url = followed(ev, target);
+      if (url !== null) {
+        // A link of the component's: the page's address changes and
+        // no page is loaded.
+        ev.preventDefault();
+        put(bell, { kind: FOLLOW, url });
+      }
+    }
+    const path = path_to(mount, target);
+    if (path !== null) {
+      put(bell, {
+        kind: EVENT, name, path,
+        value: typeof target.value === "string" ? target.value : "",
+        key: typeof ev.key === "string" ? ev.key : "",
+      });
+    }
+    // A form that is handled is not also sent by the browser.
+    if (name === "submit") ev.preventDefault();
+  }, true);
+}
+
+// The window's events named name, for the command at.
+export function listen_window_events(bell, name, at) {
+  hear(queue(bell), window, name, () => put(bell, { kind: HEARD, at }), false);
+}
+
+// popstate: the reader went back or forward.
+export function listen_moved(bell) {
+  hear(queue(bell), window, "popstate", () => put(bell, { kind: MOVED }), false);
+}
+
+// The page's address was changed by a command: the loop is told as it
+// is of one the reader went to.
+export function put_moved(bell) {
+  put(bell, { kind: MOVED });
+}
+
+// The order of a message a command sends, among the records.
+export function next_seq() {
+  return seq++;
+}
+
+// The order of the first record waiting, or -1.
+export function record_seq(bell) {
+  const r = queue(bell).records;
+  return r.length > 0 ? r[0].seq : -1;
+}
+
+// Takes the first record waiting; its kind.
+export function record_take(bell) {
+  const q = queue(bell);
+  q.current = q.records.shift();
+  return q.current.kind;
+}
+
+// A field of the record taken: 0 its event's name, 1 the target's
+// value, 2 the key, 3 a link's address.
+export function record_text(bell, i) {
+  const c = queue(bell).current;
+  const v = i === 0 ? c.name : i === 1 ? c.value : i === 2 ? c.key : c.url;
+  return v ?? "";
+}
+
+export function record_path_len(bell) {
+  return queue(bell).current.path.length;
+}
+
+export function record_path_at(bell, i) {
+  return queue(bell).current.path[i];
+}
+
+export function record_at(bell) {
+  return queue(bell).current.at;
+}
+
+// The loop has stopped: its listeners are removed, and what waits is
+// dropped.
+export function stop_listening(bell) {
+  const q = queue(bell);
+  q.stopped = true;
+  for (const off of q.offs) off();
+  q.offs = [];
+  q.records = [];
 }
