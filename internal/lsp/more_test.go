@@ -237,7 +237,7 @@ func TestWorkspaceSymbols(t *testing.T) {
 }
 
 func TestSignatureHelp(t *testing.T) {
-	src := "/// The sum of the three.\nfn add3(a: int, b: own string, c: f64) -> int {\n    return a\n}\n\nfn main() {\n    let x = add3(1, \"two\", 3.0)\n    let y = add3(c: 1.0, a: 2, b: \"s\")\n}\n"
+	src := "/// The sum of the three.\nfn add3(a: int, b: string, c: f64) -> int {\n    return a\n}\n\nfn main() {\n    let x = add3(1, \"two\", 3.0)\n    let y = add3(c: 1.0, a: 2, b: \"s\")\n}\n"
 	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
@@ -254,10 +254,10 @@ func TestSignatureHelp(t *testing.T) {
 		t.Fatalf("signature help in a call: %+v", sh)
 	}
 	sig := sh.Signatures[0]
-	if sig.Label != "fn add3(a: int, b: own string, c: f64) -> int" || sh.ActiveParameter != 1 || len(sig.Parameters) != 3 {
+	if sig.Label != "fn add3(a: int, b: string, c: f64) -> int" || sh.ActiveParameter != 1 || len(sig.Parameters) != 3 {
 		t.Errorf("signature %+v active %d, want add3's with the second parameter active", sig, sh.ActiveParameter)
 	}
-	if got := sig.Label[sig.Parameters[1].Label[0]:sig.Parameters[1].Label[1]]; got != "b: own string" {
+	if got := sig.Label[sig.Parameters[1].Label[0]:sig.Parameters[1].Label[1]]; got != "b: string" {
 		t.Errorf("the second parameter's text is %q", got)
 	}
 	if sig.Documentation == nil || !strings.Contains(sig.Documentation.Value, "The sum of the three.") {

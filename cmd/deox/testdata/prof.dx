@@ -211,23 +211,25 @@ fn heap(path: string) {
     }
 }
 
-fn left(mine: chan int, theirs: chan int, wg: own sync.WaitGroup) {
+fn left(mine: chan int, theirs: chan int, wg: sync.WaitGroup) {
     let v = <-theirs or 0
     mine <- v
     wg.done()
+    drop(wg)
 }
 
-fn right(mine: chan int, theirs: chan int, wg: own sync.WaitGroup) {
+fn right(mine: chan int, theirs: chan int, wg: sync.WaitGroup) {
     let v = <-theirs or 0
     mine <- v
     wg.done()
+    drop(wg)
 }
 
 fn sleeper() {
     time.sleep(time.seconds(3600))
 }
 
-fn locker(m: own sync.Mutex[int]) {
+fn locker(m: sync.Mutex[int]) {
     m.lock(fn(v) { v += 1 })
 }
 

@@ -103,7 +103,7 @@ fn unpack(format: string, data: string, cap: int, d: zstd.Dict) -> string {
     return fail(f"unknown format {format}")
 }
 
-fn stream(format: string, src: own os.File, out: os.File) {
+fn stream(format: string, src: os.File, out: os.File) {
     if format == "zstd" {
         let mut r = zstd.reader_with(src, 1 << 31, zstd.no_dict())
         if !drain(&r, out) { fail(r.failure()) }
