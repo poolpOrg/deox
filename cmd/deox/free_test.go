@@ -663,6 +663,8 @@ func TestCortexMBlink(t *testing.T) {
 	blink, _ := filepath.Abs("testdata/freestanding/blink.dx")
 	atomics, _ := filepath.Abs("testdata/freestanding/atomics.dx")
 	fpu, _ := filepath.Abs("testdata/freestanding/fpu.dx")
+	symConst, _ := filepath.Abs("testdata/freestanding/symconst.dx")
+	asmSwitch, _ := filepath.Abs("testdata/asmswitch.dx")
 	// Where each machine's core finds its vector table at reset (qemu's
 	// model: INITSVTOR0 on the AN505, address 0 on the micro:bit).
 	for core, vtor := range map[string]uint32{"cortexm33": 0x1000_0000, "cortexm0p": 0} {
@@ -730,6 +732,21 @@ func TestCortexMBlink(t *testing.T) {
 				}
 				if out, code := run(fpu, "fpu"); out != "fpu true true\n" || code != 0 {
 					t.Errorf("fpu.dx on %s: exit %d\n%s\nwant exit 0 and fpu true true", chip.Machine, code, out)
+				}
+				// Functions written in assembly, in Thumb (docs/asm.md,
+				// #963 step 5): one that calls a deox handler by its
+				// symbol, and, where the core has the instructions of
+				// the hosted program's arm blocks, two contexts switched
+				// by one, on the core itself and not under an emulated
+				// Linux.
+				if out, code := run(symConst, "symconst"); out != symConstWant || code != 0 {
+					t.Errorf("symconst.dx on %s: exit %d\n%s\nwant exit 0 and\n%s", chip.Machine, code, out, symConstWant)
+				}
+				if core == "cortexm33" {
+					const want = "1000 switches each way, counter 3000, main total 499500, 1 2\n"
+					if out, code := run(asmSwitch, "asmswitch"); out != want || code != 0 {
+						t.Errorf("asmswitch.dx on %s: exit %d\n%s\nwant exit 0 and\n%s", chip.Machine, code, out, want)
+					}
 				}
 			})
 		}
@@ -811,6 +828,11 @@ func TestRV32VirtBlink(t *testing.T) {
 			}
 			if out, code := run("atomics"); out != atomicsWant || code != 0 {
 				t.Errorf("atomics.dx on virt: exit %d\n%s\nwant exit 0 and\n%s", code, out, atomicsWant)
+			}
+			// A function written in assembly that calls a deox handler
+			// by its symbol, in machine mode (docs/asm.md, #963 step 5).
+			if out, code := run("symconst"); out != symConstWant || code != 0 {
+				t.Errorf("symconst.dx on virt: exit %d\n%s\nwant exit 0 and\n%s", code, out, symConstWant)
 			}
 		})
 	}

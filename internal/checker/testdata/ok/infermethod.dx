@@ -64,7 +64,33 @@ fn (s: Store) take(c: Conn) -> int {
     return h.id() + s.base
 }
 
+// Reader only reads, and claims nothing: Sink keeps the Conn, and
+// Reader's take borrows it. It still is a Sink: the Conn is closed
+// once take has returned, by the interface value's method table or at
+// the call in drain's instance for Reader.
+struct Reader {
+    n: int
+}
+
+fn (r: Reader) take(c: Conn) -> int => c.id + r.n
+
+// A function on a type that an interface asks for, the same way.
+interface Opener {
+    fn Self.open(c: own Conn) -> int
+}
+
+fn Reader.open(c: Conn) -> int => c.id * 2
+
+fn opened[T: Opener](c: own Conn) -> int => T.open(c)
+
 fn drain[S: Sink](s: S, c: own Conn) -> int => s.take(c)
+
+// The Conn is closed after take and before the line that follows it.
+fn drained_then[S: Sink](s: S, c: own Conn) -> int {
+    let got = s.take(c)
+    println("after take")
+    return got
+}
 
 fn main() {
     let h = Holder.of(Conn{ id: 1 })
@@ -82,5 +108,12 @@ fn main() {
     println(f"drain {drain(s, Conn{ id: 9 })}")
     let k: Sink = Null{ seen: 20 }
     println(f"sink {k.take(Conn{ id: 10 })}")
+    println(f"drain {drain(Reader{ n: 200 }, Conn{ id: 11 })}")
+    let r: Sink = Reader{ n: 300 }
+    println(f"sink {r.take(Conn{ id: 12 })}")
+    println(f"open {opened[Reader](Conn{ id: 13 })}")
+    let mine = Conn{ id: 14 }
+    println(f"drain {drained_then(Reader{ n: 0 }, mine)}")
+    println(f"sink {r.take(Conn{ id: 15 })} {r.take(Conn{ id: 16 })}")
     println(f"{h2.id()} {h3.id()} {h4.id()} {h5.id()}")
 }

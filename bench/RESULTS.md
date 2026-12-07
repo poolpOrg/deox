@@ -13,6 +13,149 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-07, sieve and hashmap: where the time goes
+
+#1038 asks why deox is behind C in `sieve` (10 to 20%) and in `hashmap`
+(about 25%). Both were profiled with `perf` (`cycles:u`,
+`cache-misses:u`, `perf annotate`, and a call graph for the misses),
+under the C backend and the LLVM backend, on the AMD Ryzen AI Max+ 395
+of the entries above. The machine was loaded (load average 30 to 40),
+so no time is given here: what follows are counts of instructions,
+cycles and cache misses in user mode, five runs each, and ratios of
+them. A cycle count moved by 10 to 20% from one batch of runs to the
+next; an instruction count did not move.
+
+### sieve: the list is filled a flag at a time
+
+The guess was bounds or overflow checks in the inner loop. They are
+there and they are not the cost.
+
+| build | instructions | cycles / C |
+|---|---:|---:|
+| C | 742 M | 1.00 |
+| deox, C backend | 1,689 M | 1.21 |
+| deox, LLVM backend | 1,661 M | 1.35 |
+| deox, C backend, `List[bool].filled(limit + 1, false)` | 1,308 M | 1.03 |
+| deox, LLVM backend, the same | 1,261 M | 1.11 |
+| deox, C backend, `List[bool].with_capacity(limit + 1)` and the pushes | 1,639 M | 1.20 |
+
+- **The marking loop** (`composite[j] = true; j += i`) is four
+  instructions a store in C. The C backend's is six: the bounds test is
+  a compare and a branch never taken, and gcc proves that `j += i`
+  cannot overflow. The loop waits on its store, which lands a stride
+  away each time, and the two instructions cost it nothing that the
+  counters show: with the fill out of the way the whole program is
+  within 3% of C.
+- **The fill** is the difference. C asks `calloc` for 50 million zero
+  bytes and the kernel hands it zero pages. The deox program, as
+  written, pushes `false` 50 million times: eleven instructions a
+  push under the C backend, because the list's length and capacity are
+  read from and written to the frame on each (the slow path passes the
+  list's address to `dx_list_grow`, so gcc keeps it in memory). That
+  loop is 10% of the profile. Reserving the capacity first changes
+  nothing: the cost is the pushes, not the growing.
+- **The LLVM backend** keeps about 10% more than the C backend after
+  the fill: its marking loop is seven instructions with three branches,
+  the bounds test and an overflow test on `j += i` that clang does not
+  remove.
+
+What this is: the C and Zig programs allocate their flags zeroed, the
+Rust program pushes them as deox's does, and on the quiet machine of
+this date's rerun Rust's time is within 4% of deox's. The benchmark is "a large growable array
+with checked indexing", and the push loop is that; a deox program that
+wants a list of n equal values writes `List[T].filled(n, v)` and pays
+what C pays. Two things could still be done, neither measured as a
+change: a `push` whose slow path does not take the list's address, so
+that a loop of pushes keeps the length in a register; and the overflow
+test on an induction variable bounded by the loop's own condition,
+which the C backend's compiler removes and the LLVM backend's does not.
+
+### hashmap: integer keys are level with C; string keys are not
+
+The guesses were the hash function, the table's layout or the entry's
+representation. For integer keys none of them costs anything:
+
+| build, integer keys only (2 M inserts, 2 M hits, 2 M misses) | instructions | cycles / C |
+|---|---:|---:|
+| C | 249 M | 1.00 |
+| C with deox's keyed hash (two folded multiplications) | 273 M | 1.03 |
+| C with deox's layout (the `used` bytes apart from the entries) | 238 M | 0.67 |
+| C with both | 263 M | 0.82 |
+| deox, C backend | 360 M | 0.99 |
+| deox, LLVM backend | 430 M | 0.99 |
+
+deox's `Map[int, int]` takes C's cycles. Its keyed hash costs C 3%,
+and its layout is the faster one: a table of 16-byte entries and a
+byte each is two thirds of the memory of C's 24-byte entries, and the
+loop waits on memory.
+
+The gap of the whole benchmark is its second half, 250,000 string keys
+built with `f"key-{i}"`, inserted, then looked up. Alone, with 2 million
+keys so that it shows:
+
+| build, string keys only (2 M) | instructions | cycles / C | cache misses |
+|---|---:|---:|---:|
+| C | 3,454 M | 1.00 | 13.6 M |
+| C, freeing its keys and its table before it returns | 3,795 M | 1.12 | 15.0 M |
+| C, each key in a block of 97 bytes | 3,390 M | 1.10 | 16.2 M |
+| C, both | 3,731 M | 1.27 | 20.7 M |
+| deox, C backend | 3,399 M | 1.83 | 42.8 M |
+| deox, C backend, leaving through `os.exit(0)` | 3,007 M | 1.49 | 27.0 M |
+| deox, the same, a string's first block 23 bytes and not 64 | 3,004 M | 1.32 | 24.5 M |
+| deox, LLVM backend | 3,584 M | 1.75 | 44.6 M |
+
+deox runs C's number of instructions and takes 1.8 times its cycles:
+the time is in memory, three times C's cache misses. The call graph of
+the misses says where:
+
+- **36% are in `free`, called from the map's drop at the end of
+  `main`.** deox frees what it owns when `main` returns: two million
+  keys, one `free` each, in the table's order, which is not the order
+  they were allocated in. The C program returns without freeing
+  anything. Leaving through `os.exit(0)` takes 19% of the cycles away.
+- **20% are in `malloc`, called from the f-string's buffer.** A string
+  built by an f-string keeps the first block its buffer took: room for
+  64 bytes behind a 32-byte header, a 112-byte piece of the heap for a
+  key of ten bytes, where `strdup` takes 32. More memory is touched for
+  the first time and the keys lie further apart for every later
+  comparison. With a first block of 23 bytes (a 64-byte piece), tried
+  in a scratch build, between 2 and 20% of the cycles go, over three
+  pairs of runs: the spread is the machine's load.
+- **What is left**, about 1.3 times C: `dx_hash_str` is 22% of the
+  cycles (SipHash-1-3 under a key drawn per process, where the C
+  program's FNV-1a is a multiplication a byte and no key), and the
+  integer's digits 12% (`dx_sb_push_int`; C's `snprintf` is in its
+  profile too).
+
+Each of the three buys something. The drop at the end of `main` is the
+same drop as anywhere else: a program's last frees are useless to it,
+but they are what makes a leak checker's report empty, and a value with
+a `drop` of its own runs it. The keyed hash is what keeps a table whose
+keys a stranger chooses (a JSON object's names, a request's headers)
+from being driven to n squared; the C program's FNV-1a can be. The
+64-byte first block is what lets a string built a few bytes at a time
+grow without a `realloc` per append, and `into_string` keeps it because
+a shrinking `realloc` was measured at a fifth of the time of hashing
+64 bytes into a digest's string (the comment above
+`dx_sb_into_string`).
+
+Two changes are possible and are not made here, because their gain
+has to be measured on a quiet machine before it is claimed:
+
+- an f-string whose parts bound its length (literal bytes, 20 for an
+  integer) could reserve that much and not 64;
+- at the end of `main`, a drop that only returns memory could be
+  skipped, as `os.exit` skips it, in builds that are not checked for
+  leaks. That changes what a program does at its end and is a decision
+  about the language's guarantees, not a tuning.
+
+How these were measured: `perf stat -r 5 -e cycles:u,instructions:u,cache-misses:u`
+on the benchmark's own sources and on variants of them (the C program
+with `-D` switches for the hash and the layout, each half alone, the
+deox program with `List.filled` or `os.exit`), `perf annotate` for the
+loops and `perf record -e cache-misses:u --call-graph dwarf` for the
+misses.
+
 ## 2026-12-06, the DCT and DST: std/fft against SciPy
 
 #741 step 5 (docs/fft.md, step 8). `bench/fft/run.py` gains the cosine
