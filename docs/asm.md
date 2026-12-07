@@ -1474,9 +1474,22 @@ Each step is one pull request, with its tests.
    architectures. Where this was written the bare-metal compilers
    whose libgcc those cases link are not installed, so the objects
    were assembled for each board and read, and CI is where the
-   programs first ran. Left for the next parts: the step-2 program as
-   a hosted one on `linux/386` and `linux/arm`, and the
-   interrupt-driven switches on the Cortex-M machines and on
+   programs first ran.
+
+   *The second part:* the hosted switch of step 2,
+   cmd/deox/testdata/asmswitch.dx, has `386` and `arm` blocks, and
+   `TestAsmFuncSwitch386` and `TestAsmFuncSwitchArm` build it for
+   `linux/386` and `linux/arm` under both backends and run it, where
+   a toolchain for the target is installed: in CI, as the plan said.
+   On `386` the arguments are on the stack and a `u64` comes back in
+   `edx:eax`; on `arm` the switch is Thumb-2 and saves `d8` to `d15`
+   with the general registers. One thing the assembling found: in
+   Intel syntax clang reads `1b` as a number in binary when it
+   assembles for `386`, so a `jmp 1b` is refused there; the block's
+   label is `2`. Written where neither target can be built: the
+   emitted assembly of both was assembled with clang and read, and CI
+   is where the program first ran on them. Left for the last part:
+   the interrupt-driven switches on the Cortex-M machines and on
    `qemu-system-riscv32`.
 6. **The persona page and the docs.** SPEC §9 and §12, SYNTAX §12,
    docs/freestanding.md's "No interrupt calling convention", the
