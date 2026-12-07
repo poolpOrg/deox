@@ -24,11 +24,11 @@ fn four[T](x: T) -> List[T] {
     return [p.0, p.1]
 }
 
-pub fn stated[T](x: T) -> (T, T) => (x, x)  // ERROR "cannot build a tuple with a borrow of x" // ERROR "cannot build a tuple with a borrow of x"
+pub fn stated[T](x: T) -> (T, T) => (x, x)  // ERROR "x was moved at line 27 and cannot be used again; T is not known to be copyable (bound it [T: copyable] to copy it)"
 
 fn main() {
     let a = dup(Conn{ fd: 1 })  // ERROR "dup asks T: copyable at infercopy.dx:16, and Conn does not satisfy copyable"
-    let b = boxed(Conn{ fd: 2 })  // ERROR "boxed asks T: copyable at infercopy.dx:18, and Conn does not satisfy copyable"
+    let b = boxed(Conn{ fd: 2 })  // kept once: x moves in, and T is asked nothing (#608 step 10)
     let cs: List[Conn] = []
     let c = first(cs)  // ERROR "first asks T: copyable at infercopy.dx:20, and Conn does not satisfy copyable"
     let d = four(Conn{ fd: 3 })  // ERROR "four asks T: copyable"

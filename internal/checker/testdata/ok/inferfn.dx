@@ -25,6 +25,15 @@ fn boxed[T](x: T) -> Box[T] => Box[T]{ v: x }
 
 fn first[T](x: T, y: T) -> T => x
 
+// Kept and used again: the body needs two of it, so T is found
+// copyable (#608 step 14) and x is lent after all, copied where it is
+// kept. The caller's handle stays its own.
+fn twice[T](x: T) -> (T, T) => (x, x)
+
+struct Count {
+    n: int
+}
+
 struct Later {
     f: fn() -> int
 }
@@ -86,6 +95,12 @@ fn main() {
     println(f"{a.v.id} {b.v} {text} {n.v} {first(3, 4)}")
     let f = first(Conn{ id: 2 }, Conn{ id: 3 })
     println(f"first {f.id}")
+    let count = ref mut Count{ n: 1 }
+    let counts = twice(count)
+    counts.0.n += 1
+    count.n += 1
+    let words = twice(text)
+    println(f"{counts.1.n} {count.n} {words.0} {words.1} {text}")
 
     let base = 3
     let l = later(fn() => base + 1)
