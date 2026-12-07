@@ -2185,7 +2185,8 @@ fn first_block(h0: mut [72]u8, which: int, lane: int, words: mut List[u64], at: 
         for k in 0..8 as int { x = x | (bytes[8 * w + k] as u64 << (8 * k) as u64) }
         words[at + w] = x
     }
-    subtle.wipe_list(&bytes)
+    // bytes, tag and m are this function's alone: the wipe reaches them.
+    if !subtle.wipe_list(&bytes) { panic("argon2: a buffer to wipe is shared") }
 }
 
 // The tag: H' of the last blocks of the lanes xored together.
@@ -2200,7 +2201,7 @@ fn finish(last: mut [128]u64, n: int) -> string {
     for k in 0..n { out.push_byte(tag[k]) }
     subtle.wipe(&bytes)
     subtle.wipe(&last)
-    subtle.wipe_list(&tag)
+    if !subtle.wipe_list(&tag) { panic("argon2: a buffer to wipe is shared") }
     return out
 }
 
@@ -2223,7 +2224,7 @@ fn run_flat(s: Shape, h0: mut [72]u8, n: int) -> string {
         let at = 128 * (lane * s.q + s.q - 1)
         for k in 0..128 as int { last[k] = last[k] ^ m[at + k] }
     }
-    subtle.wipe_list(&m)
+    if !subtle.wipe_list(&m) { panic("argon2: a buffer to wipe is shared") }
     return finish(&last, n)
 }
 

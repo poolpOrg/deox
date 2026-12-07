@@ -900,7 +900,7 @@ pub fn (h: Handshake) peer_certificates() -> List[x509.Certificate] => h.peer_ch
 // Wipes the secret a client keeps for the tickets that may come, once
 // the connection is over.
 fn (h: mut Handshake) forget() {
-    subtle.wipe_string(&h.resumption)
+    discard subtle.wipe_string(&h.resumption)
     h.resumption = ""
 }
 
@@ -1191,7 +1191,7 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> ()! {
         None         => ""
     }
     h.schedule = handshake_secrets(suite, secret, shared, h.transcript)
-    subtle.wipe_string(&secret)
+    discard subtle.wipe_string(&secret)
     h.events.push(Event.Secrets(level: Level.Handshake, suite: suite, read: h.schedule.client_hs, write: h.schedule.server_hs))
 
     // EncryptedExtensions, Certificate, CertificateVerify and Finished,
@@ -1379,7 +1379,7 @@ fn (h: mut Handshake) on_client_finished(msg: string, body: string) -> ()! {
     h.expect = Expect.Done
     h.events.push(Event.Complete)
     if h.ticket_keys.len() > 0 && h.client_dhe_ke { h.send_ticket() }
-    subtle.wipe_string(&h.schedule.master)
+    discard subtle.wipe_string(&h.schedule.master)
     return Ok(())
 }
 
@@ -1392,8 +1392,8 @@ fn (h: mut Handshake) send_ticket() {
     let mut psk = ticket_psk(h.suite, res, nonce)
     let key = h.ticket_keys.get(0) or panic("quic: a ticket key")
     let ticket = seal_ticket(key, TicketState{ suite: suite_code(h.suite), psk: psk, issued: h.now(), name: h.client_name, alpn: h.alpn })
-    subtle.wipe_string(&res)
-    subtle.wipe_string(&psk)
+    discard subtle.wipe_string(&res)
+    discard subtle.wipe_string(&psk)
     let mut body = ""
     binary.push_u32_be(&body, u32.truncate(ticket_lifetime))
     // ticket_age_add, which hides a ticket's age on the wire.
@@ -1504,7 +1504,7 @@ fn (h: mut Handshake) on_server_hello(msg: string, body: string) -> ()! {
     h.suite = suite
     h.transcript = h.transcript + msg
     h.schedule = handshake_secrets(suite, psk, shared, h.transcript)
-    subtle.wipe_string(&psk)
+    discard subtle.wipe_string(&psk)
     h.events.push(Event.Secrets(level: Level.Handshake, suite: suite, read: h.schedule.server_hs, write: h.schedule.client_hs))
     h.expect = Expect.EncryptedExtensions
     return Ok(())
@@ -1651,7 +1651,7 @@ fn (h: mut Handshake) on_server_finished(msg: string, body: string) -> ()! {
     h.push_message(&flight, finished, verify)
     h.send(Level.Handshake, flight)
     if let Some(_) = h.tickets { h.resumption = resumption_secret(h.suite, h.schedule.master, h.transcript) }
-    subtle.wipe_string(&h.schedule.master)
+    discard subtle.wipe_string(&h.schedule.master)
     h.events.push(Event.Secrets(level: Level.Application, suite: h.suite, read: h.schedule.server_ap, write: h.schedule.client_ap))
     h.expect = Expect.Done
     h.events.push(Event.Complete)
