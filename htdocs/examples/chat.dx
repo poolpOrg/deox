@@ -174,7 +174,7 @@ fn (b: mut Broker) run(id: int, line: string) -> string {
     }
 }
 
-fn (b: mut Broker) apply(cmd: own Cmd) {
+fn (b: mut Broker) apply(cmd: Cmd) {
     match own cmd {
         Attach(id, out, ctx) => {
             b.members.insert(id, Member{ nick: f"guest{id}", out: out, ctx: ctx })
@@ -211,7 +211,7 @@ fn broker(cmds: chan Cmd, ctx: context.Context, wg: sync.WaitGroup) {
 }
 
 // post hands the broker a command unless the context is done first.
-fn post(cmds: chan Cmd, cmd: own Cmd, ctx: context.Context) -> bool {
+fn post(cmds: chan Cmd, cmd: Cmd, ctx: context.Context) -> bool {
     let mut sent = false
     select {
         cmds <- cmd => {
@@ -299,7 +299,7 @@ fn accept_loop(l: mut net.Listener, cmds: chan Cmd, ctx: context.Context, wg: sy
 // start runs a broker on the listener until ctx is done, its tasks in
 // the group tasks. The wait group counts every task, so wait() returns
 // once all of them have stopped.
-fn start(tasks: task.Group, l: own net.Listener, ctx: context.Context) -> (chan Cmd, sync.WaitGroup) {
+fn start(tasks: task.Group, l: net.Listener, ctx: context.Context) -> (chan Cmd, sync.WaitGroup) {
     let cmds = chan Cmd(64)
     let wg = sync.wait_group()
     let mut stopping = l

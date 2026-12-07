@@ -40,11 +40,13 @@
 
 fn (c: own Conn) drop() =&gt; println(f"closed {c.name}")
 
-fn finish(c: own Conn) =&gt; println(f"closing {c.name}")
+// Keeps c: it stores it in the pool.
+fn finish(c: Conn, pool: mut List[Conn]) =&gt; pool.push(c)
 
 fn main() {
+    let mut pool = [Conn][]
     let c = Conn{ name: "db" }
-    finish(c)
+    finish(c, &amp;pool)
     println(c.name)
 }
 </pre>

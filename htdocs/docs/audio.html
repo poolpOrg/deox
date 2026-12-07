@@ -129,7 +129,7 @@ fn main() -&gt; Result[(), audio.Error] {
 shape:</p>
 <ul>
 <li><strong>The state is moved in.</strong> <code>audio.output[R: Render + shareable](cfg,
-r: own R) -&gt; Result[Stream[R], Error]</code> takes the state as its owner
+r: R) -&gt; Result[Stream[R], Error]</code> takes the state as its owner
 and gives it to the audio thread, as a task group gives a task what
 its closure captures (SPEC §6.3). The callback borrows it, <code>mut</code>,
 for each buffer: a borrow moves no count, so <code>@realtime</code> keeps. <code>stop</code> waits

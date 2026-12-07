@@ -45,30 +45,35 @@ was made in, and a value such as a string, a list or a struct of them
 is copied wherever it is taken, so only a resource moves.</p>
 <h2 id="a-resource-moves-once"><a href="#a-resource-moves-once">A resource moves once</a></h2>
 <p>A value is copied where it is taken: <code>let b = a</code>, a field of a
-literal, an <code>own</code> argument. For a string, a list or a map the copy
-costs a count increment, and <code>a</code> stays usable. A resource is a type
-with a destructor, such as a connection that is closed when its owner
-ends, or a type that holds one. It is never copied behind your back:
-a parameter marked <code>own</code> takes it, and after the call the caller no
-longer has it.</p>
+literal, an argument a function keeps. For a string, a list or a map
+the copy costs a count increment, and <code>a</code> stays usable. A resource is
+a type with a destructor, such as a connection that is closed when its
+owner ends, or a type that holds one. It is never copied behind your
+back: a function that keeps it takes it, and after the call the caller
+no longer has it. Nobody writes which parameters a function keeps: the
+compiler reads it from the body, which keeps one it stores, returns,
+passes to a function that keeps it, or ends with <code>drop</code>, and <code>deox doc</code>
+and the editor show it ("keeps c").</p>
 <pre class="code" data-lang="dx">struct Conn {
     name: string
 }
 
 fn (c: own Conn) drop() =&gt; println(f"closed {c.name}")
 
-fn finish(c: own Conn) =&gt; println(f"closing {c.name}")
+// Keeps c: it stores it in the pool.
+fn finish(c: Conn, pool: mut List[Conn]) =&gt; pool.push(c)
 
 fn main() {
+    let mut pool = [Conn][]
     let c = Conn{ name: "db" }
-    finish(c)
+    finish(c, &amp;pool)
     println(c.name)
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/07_moved.dx">See the error in the playground</a></p>
-<pre class="code">code/07_moved.dx:12:13: c was moved at line 11 and cannot be used again; Conn cannot be copied, so c can be used once: borrow it at line 11 instead (pass it without own), or restructure so that the move is its last use
+<pre class="code">code/07_moved.dx:14:13: c was moved into finish at line 13 (line 8 keeps it) and cannot be used again; finish keeps what it is given and Conn cannot be copied, so c can be used once: use it before the call, or make the call its last use
 1 error(s)</pre>
-<p>The fix is in the message: use <code>c</code> before giving it away, or let
-<code>finish</code> borrow it. A plain <code>let b = a</code> moves a resource as well.
+<p>The fix is in the message: use <code>c</code> before giving it away, or make the
+call its last use. A plain <code>let b = a</code> moves a resource as well.
 Without the <code>drop</code> method, <code>Conn</code> would be a value, and <code>finish(c)</code>
 would take a copy.</p>
 <h2 id="drop-ends-a-value-early"><a href="#drop-ends-a-value-early">drop ends a value early</a></h2>
@@ -174,9 +179,9 @@ or spreads a list with <code>..words</code>. The elements are borrowed like any
 other argument: <code>path.join(home, project, "todo.txt")</code> leaves <code>home</code>
 and <code>project</code> with their owner, which is why the next line can still
 print them.</p>
-<p>Both are for borrowed parameters. A <code>mut</code> or <code>own</code> argument is
-always written: the call is where a reader sees what may change and
-what is given away.</p>
+<p>Both are for borrowed parameters. A <code>mut</code> argument, or one the
+function keeps, is always written: the call is where a reader sees
+what may change and what is given away.</p>
 <h2 id="let-is-not-mut"><a href="#let-is-not-mut">let is not mut</a></h2>
 <pre class="code" data-lang="dx">fn main() {
     let total = 0
@@ -287,8 +292,12 @@ fn label(c: Conn) -&gt; string =&gt; f"{c.name} ({c.sent} sent)"
 // mut: the function changes the caller's value. The call says so with &amp;.
 fn send(c: mut Conn, msg: string) =&gt; c.sent += msg.len() as int
 
-// own: the function takes the resource. The caller cannot use it afterwards.
-fn finish(c: own Conn) =&gt; println(f"closing {c.name}")
+// Keeps c, as its body says with drop: the function takes the resource.
+// The caller cannot use it afterwards.
+fn finish(c: Conn) {
+    println(f"closing {c.name}")
+    drop(c)
+}
 
 // A result that is a borrow says so; it borrows from the one parameter.
 fn longest(words: List[string]) -&gt; borrow string {
@@ -323,8 +332,8 @@ closed db
 db
 borrow
 borrow is still here; 3 words</pre>
-<p><code>Conn</code> has a destructor, so it is a resource: <code>finish</code> takes it with
-<code>own</code>, and after the call <code>c</code> is gone. Its name is a string, a value:
+<p><code>Conn</code> has a destructor, so it is a resource: <code>finish</code> keeps it, as its
+body's <code>drop</code> says, and after the call <code>c</code> is gone. Its name is a string, a value:
 <code>let name = c.name</code> is a copy of its own, and outlives the connection.</p>
 <p>A function that returns a borrow says <code>-&gt; borrow T</code>. What <code>longest</code>
 returns is a string too, so <code>kept</code> reads <code>words</code> where it lies until
@@ -337,10 +346,13 @@ until then.</p>
 <li>A value (a number, a string, a list, a map, a struct of them) is
 copied where it is taken: by a <code>let</code>, an argument a function keeps,
 a field, a return. Nobody writes the copy.</li>
-<li>A resource has one owner. Passing it to an <code>own</code> parameter,
+<li>A resource has one owner. Passing it to a function that keeps it,
 assigning it to another name, or returning it moves it.</li>
-<li>A parameter borrows by default and changes with <code>mut</code> (and <code>&amp;</code> at
-the call). <code>own</code> takes a resource.</li>
+<li>A parameter borrows unless the function's body keeps it, and changes
+with <code>mut</code> (and <code>&amp;</code> at the call). The compiler reads which from the
+body, and <code>deox doc</code> shows it. <code>own</code> is written only where the
+compiler has no body to read, a method of an interface or a function
+type, and on <code>drop</code>'s own receiver.</li>
 <li>A borrow of a resource or a slice lasts until the end of its block.
 While it lasts, what it borrows from is read-only.</li>
 <li>A struct, a list or a channel holds owned values, never borrows.</li>

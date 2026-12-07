@@ -179,8 +179,8 @@ is <code>{ return x * x }</code>; <code>if</code>, <code>for</code>, <code>while
 <code>let mut</code> exist, and <code>const</code>, a <code>let</code> the compiler computes when the
 program is built, or refuses saying why (docs/consteval.md).</li>
 <li><strong>Methods</strong> are written Go's way, outside the type:
-<code>fn (p: Point) norm2() -&gt; float</code>, with the receiver's mode, <code>mut</code> to
-change it or <code>own</code> to consume it. <code>fn Point.origin()</code> is a function
+<code>fn (p: Point) norm2() -&gt; float</code>, with <code>mut</code> on a receiver it
+changes. <code>fn Point.origin()</code> is a function
 on the type, the usual constructor.</li>
 <li><strong>Export</strong> with <code>pub</code>, per declaration and per field. A package is a
 directory; a name is used as <code>pkg.name</code> after <code>import "pkg"</code>.</li>
@@ -284,11 +284,11 @@ a map, a struct of them: <code>let b = a</code>, an argument that is kept, a
 field, a return each copy it, which costs a count and not the
 bytes, and <code>a</code> stays.</li>
 <li><strong>A resource has one owner.</strong> A type with a destructor moves:
-<code>let b = a</code> or an <code>own</code> parameter takes it, and <code>a</code> cannot be used
-again.</li>
-<li><strong>A parameter borrows by default.</strong> <code>mut</code> lends it to be changed and
-the call says <code>&amp;x</code>; <code>own</code> takes a resource. A receiver takes the
-same modes.</li>
+<code>let b = a</code> or a function that keeps it takes it, and <code>a</code> cannot be
+used again.</li>
+<li><strong>A parameter borrows unless its body keeps it</strong>: stores, returns,
+passes it on or <code>drop</code>s it (<code>deox doc</code> says so). <code>mut</code> lends it to
+change, the call says <code>&amp;x</code>.</li>
 <li><strong>A borrow cannot escape.</strong> It lasts to the end of its block. A struct,
 a list or a channel cannot hold one, so a struct owns its strings
 (cheap: a substring shares the buffer). A function returns
@@ -318,7 +318,7 @@ fn (f: own File) drop() =&gt; println(f"closed {f.name}")
 
 fn length(s: string) -&gt; int =&gt; s.len()                // borrows s
 fn append(buf: mut string, s: string) =&gt; buf.push(s)  // lent to change it
-fn close(f: own File) -&gt; int =&gt; f.name.len()          // moved in
+fn close(f: File) =&gt; drop(f)                          // kept: moved in
 fn first(xs: []string) -&gt; borrow string =&gt; xs[0]      // a borrow out of xs
 
 fn main() {
@@ -329,8 +329,8 @@ fn main() {
 
     let kept = s  // a value: kept is a copy, and s stays
     let f = File{ name: s }
-    let n = close(f)  // f is moved: using it now is an error
-    println(f"{n} {kept} {s}")
+    close(f)  // f is moved: using it now is an error
+    println(f"{kept} {s}")
 
     let names = ["ada", "grace"]
     println(first(names[..]))
@@ -347,7 +347,7 @@ fn main() {
 <p class="actions run"><a class="btn btn-small" href="../playground.html?example=docs/reference/code/ownership.dx">Run in the playground</a></p>
 <pre class="code">5 5
 closed hello
-5 hello hello
+hello hello
 ada
 2
 job true</pre>

@@ -83,7 +83,7 @@ writes it to a file, and <code>io.limit</code> bounds it.</p>
 pub fn (b: mut Body[R]) read(max: int) -&gt; Result[string, io.Error]
 pub fn (b: mut Body[R]) next(max: int) -&gt; Result[string, Error]
 pub fn (b: Body[R]) finished() -&gt; bool
-pub fn (b: own Body[R]) into_source() -&gt; io.BufReader[R]</pre>
+pub fn (b: Body[R]) into_source() -&gt; io.BufReader[R]</pre>
 <ul>
 <li><strong>Framing.</strong> A Length body ends after its <code>n</code> bytes, with
 <code>Malformed("body ended early")</code> if the stream ends first, as now. A
@@ -124,12 +124,12 @@ body whatever their headers say, as now.</p>
     max_body: int         // for text
 }
 
-pub fn (c: Client) open(req: own Request) -&gt; Result[Incoming[net.Conn], Error]
-pub fn (c: Client) open_ctx(ctx: context.Context, req: own Request) -&gt; Result[Incoming[net.Conn], Error]
-pub fn (c: Client) open_until(req: own Request, stop: own chan ()) -&gt; Result[Incoming[net.Conn], Error]
+pub fn (c: Client) open(req: Request) -&gt; Result[Incoming[net.Conn], Error]
+pub fn (c: Client) open_ctx(ctx: context.Context, req: Request) -&gt; Result[Incoming[net.Conn], Error]
+pub fn (c: Client) open_until(req: Request, stop: chan ()) -&gt; Result[Incoming[net.Conn], Error]
 pub fn (r: Incoming[S]) ok() -&gt; bool
-pub fn (r: own Incoming[S]) into_body() -&gt; Body[S]
-pub fn (r: own Incoming[S]) text() -&gt; Result[string, Error]   // the body whole, under max_body</pre>
+pub fn (r: Incoming[S]) into_body() -&gt; Body[S]
+pub fn (r: Incoming[S]) text() -&gt; Result[string, Error]   // the body whole, under max_body</pre>
 <pre class="code">let resp = http.client().open(http.request("GET", url, "")?)?
 if !resp.ok() { return Err(Status(resp.status)) }
 let mut lines = io.buffered(resp.into_body())
@@ -166,7 +166,7 @@ makes after the head, a piece at a time, as the server asks for it:</p>
     fn next(mut, stop: chan ()) -&gt; Result[Option[string], Error]
 }
 
-pub fn streaming[P: Producer + shareable](status: int, content_type: string, p: own P) -&gt; Response</pre>
+pub fn streaming[P: Producer + shareable](status: int, content_type: string, p: P) -&gt; Response</pre>
 <ul>
 <li><code>serve_one</code> writes the head with <code>Transfer-Encoding: chunked</code> and no
 Content-Length, then asks the producer for pieces on the
@@ -200,7 +200,7 @@ string:</p>
     pub retry: Option[time.Duration]
 }
 
-pub fn reader[R: io.Reader](r: own R) -&gt; Reader[R]
+pub fn reader[R: io.Reader](r: R) -&gt; Reader[R]
 pub fn (r: mut Reader[R]) next() -&gt; Result[Option[Event], Error]
 pub fn (r: Reader[R]) last_id() -&gt; string
 pub fn format(e: Event) -&gt; Result[string, Error]

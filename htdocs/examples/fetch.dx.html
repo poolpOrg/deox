@@ -148,7 +148,7 @@ fn check(url: string, opts: Options) -&gt; Row {
 }
 
 // checker waits for a slot, checks, and gives the slot back.
-fn checker(url: string, opts: Options, slots: chan (), gauge: own Gauge, rows: chan Row) {
+fn checker(url: string, opts: Options, slots: chan (), gauge: Gauge, rows: chan Row) {
     slots &lt;- ()
     gauge.enter()
     let row = check(url, opts)

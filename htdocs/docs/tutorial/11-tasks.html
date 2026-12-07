@@ -197,7 +197,7 @@ fn main() {
 1 error(s)</pre>
 <p>The fix is to finish with <code>conn</code> before the start, or to lend it to a
 scope's task, below. A closure that moves a resource it captured out,
-to a function that takes it <code>own</code>, is refused too, since a task may
+to a function that keeps it, is refused too, since a task may
 not give away what it holds: hand the resource over in an <code>Option</code>
 the task takes it from (<code>let mut slot = Some(conn)</code>, then
 <code>slot.take()</code> in the closure).</p>

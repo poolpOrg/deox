@@ -48,8 +48,12 @@ fn label(c: Conn) -&gt; string =&gt; f"{c.name} ({c.sent} sent)"
 // mut: the function changes the caller's value. The call says so with &amp;.
 fn send(c: mut Conn, msg: string) =&gt; c.sent += msg.len() as int
 
-// own: the function takes the resource. The caller cannot use it afterwards.
-fn finish(c: own Conn) =&gt; println(f"closing {c.name}")
+// Keeps c, as its body says with drop: the function takes the resource.
+// The caller cannot use it afterwards.
+fn finish(c: Conn) {
+    println(f"closing {c.name}")
+    drop(c)
+}
 
 // A result that is a borrow says so; it borrows from the one parameter.
 fn longest(words: List[string]) -&gt; borrow string {

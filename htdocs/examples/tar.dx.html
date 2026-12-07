@@ -117,7 +117,7 @@ fn open_archive(name: string) -&gt; Result[tar.Reader[io.Reader], TarError] {
 // pack writes the archive of paths to out, ends it, and gives out
 // back: a compressor in front of the file is then closed by the
 // caller, who sees whether its last bytes were written.
-fn pack[W: io.Writer](out: own W, paths: List[string]) -&gt; Result[W, TarError] {
+fn pack[W: io.Writer](out: W, paths: List[string]) -&gt; Result[W, TarError] {
     let mut w = tar.writer(out)
     // Each file's own time; the owner is whoever extracts.
     let mut o = tar.create_options()

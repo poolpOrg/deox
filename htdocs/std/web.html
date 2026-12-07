@@ -100,14 +100,14 @@ std/net/http and std/net/https are the clients there.</p>
 </li>
 <li><a href="#Client"><code>pub struct Client { ... }</code></a>
 <ul>
-<li><a href="#Client.send"><code>pub fn (c: Client) send(req: own Request) -&gt; Response!</code></a></li>
-<li><a href="#Client.send_ctx"><code>pub fn (c: Client) send_ctx(ctx: context.Context, req: own Request) -&gt; Response!</code></a></li>
+<li><a href="#Client.send"><code>pub fn (c: Client) send(req: Request) -&gt; Response!</code></a></li>
+<li><a href="#Client.send_ctx"><code>pub fn (c: Client) send_ctx(ctx: context.Context, req: Request) -&gt; Response!</code></a></li>
 <li><a href="#Client.get"><code>pub fn (c: Client) get(url: string) -&gt; Response!</code></a></li>
 <li><a href="#Client.get_ctx"><code>pub fn (c: Client) get_ctx(ctx: context.Context, url: string) -&gt; Response!</code></a></li>
 <li><a href="#Client.head"><code>pub fn (c: Client) head(url: string) -&gt; Response!</code></a></li>
 <li><a href="#Client.post"><code>pub fn (c: Client) post(url: string, content_type: string, body: string) -&gt; Response!</code></a></li>
 <li><a href="#Client.post_ctx"><code>pub fn (c: Client) post_ctx(ctx: context.Context, url: string, content_type: string, body: string) -&gt; Response!</code></a></li>
-<li><a href="#Client.send_until"><code>pub fn (c: Client) send_until(req: own Request, stop: own chan ()) -&gt; Response!</code></a></li>
+<li><a href="#Client.send_until"><code>pub fn (c: Client) send_until(req: Request, stop: chan ()) -&gt; Response!</code></a></li>
 </ul>
 </li>
 <li><a href="#Message"><code>pub enum Message { ... }</code></a></li>
@@ -123,7 +123,7 @@ std/net/http and std/net/https are the clients there.</p>
 <li><a href="#Conn.read"><code>pub fn (c: mut Conn) read() -&gt; Message!</code></a></li>
 <li><a href="#Conn.read_ctx"><code>pub fn (c: mut Conn) read_ctx(ctx: context.Context) -&gt; Message!</code></a></li>
 <li><a href="#Conn.read_until"><code>pub fn (c: mut Conn) read_until(stop: chan ()) -&gt; Message!</code></a></li>
-<li><a href="#Conn.close"><code>pub fn (c: own Conn) close(code: int, reason: string) -&gt; ()!</code></a></li>
+<li><a href="#Conn.close"><code>pub fn (c: Conn) close(code: int, reason: string) -&gt; ()!</code></a></li>
 </ul>
 </li>
 <li><a href="#Sender"><code>pub struct Sender { ... }</code></a>
@@ -334,7 +334,7 @@ the request is sent.</p>
 <p>A client: whether it follows redirects and how long it waits.</p>
 <h4 id="Client.send"><a href="#Client.send">fn (Client) send</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Client">Client</a>) send(req: own <a href="#Request">Request</a>) -&gt; <a href="#Response">Response</a>!</pre>
+<pre>pub fn (c: <a href="#Client">Client</a>) send(req: <a href="#Request">Request</a>) -&gt; <a href="#Response">Response</a>!</pre>
 <p>Sends req and reads the response whole. The whole call ends with
 Timeout once the client&#39;s timeout has passed. Inside a task scope it
 ends with Cancelled when the scope is cancelled, by its deadline or
@@ -342,7 +342,7 @@ a sibling&#39;s error (task.done()).</p>
 </div>
 <h4 id="Client.send_ctx"><a href="#Client.send_ctx">fn (Client) send_ctx</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Client">Client</a>) send_ctx(ctx: <a href="context.html#Context">context.Context</a>, req: own <a href="#Request">Request</a>) -&gt; <a href="#Response">Response</a>!</pre>
+<pre>pub fn (c: <a href="#Client">Client</a>) send_ctx(ctx: <a href="context.html#Context">context.Context</a>, req: <a href="#Request">Request</a>) -&gt; <a href="#Response">Response</a>!</pre>
 <p>send, given up with Cancelled once ctx is done.</p>
 </div>
 <h4 id="Client.get"><a href="#Client.get">fn (Client) get</a></h4>
@@ -373,7 +373,7 @@ an empty body.</p>
 </div>
 <h4 id="Client.send_until"><a href="#Client.send_until">fn (Client) send_until</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Client">Client</a>) send_until(req: own <a href="#Request">Request</a>, stop: own chan ()) -&gt; <a href="#Response">Response</a>!</pre>
+<pre>pub fn (c: <a href="#Client">Client</a>) send_until(req: <a href="#Request">Request</a>, stop: chan ()) -&gt; <a href="#Response">Response</a>!</pre>
 <p>send, given up with Cancelled once stop receives or closes. Outside
 a page there is no fetch, and this is an error.</p>
 </div>
@@ -455,7 +455,7 @@ the next read goes on where this one stopped.</p>
 </div>
 <h4 id="Conn.close"><a href="#Conn.close">fn (Conn) close</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Conn">Conn</a>) close(code: int, reason: string) -&gt; ()!</pre>
+<pre>pub fn (c: <a href="#Conn">Conn</a>) close(code: int, reason: string) -&gt; ()!</pre>
 <p>The closing handshake, from this side.</p>
 </div>
 <h3 id="Sender"><a href="#Sender">struct Sender</a></h3>

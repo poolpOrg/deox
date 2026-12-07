@@ -132,7 +132,7 @@ fn open_shop(cfg: Config) -&gt; Shop {
     return Shop{ cfg: cfg, rng: Rng{ state: seed }, events: events, seq: 0, now: time.seconds(0), opened: time.datetime(2026, 11, 19, 9, 0, 0), tills: tills, stats: stats, waits: [time.Duration][], made: 0 }
 }
 
-fn (s: mut Shop) schedule(after: time.Duration, event: own Event) {
+fn (s: mut Shop) schedule(after: time.Duration, event: Event) {
     s.seq += 1
     s.events.push((s.now + after, s.seq, event))
 }
@@ -174,7 +174,7 @@ fn (s: Shop) shortest() -&gt; int {
     return best
 }
 
-fn (s: mut Shop) serve(till: int, c: own Customer) {
+fn (s: mut Shop) serve(till: int, c: Customer) {
     s.waits.push(s.now - c.arrived)
     let took = time.seconds(20 + 4 * c.basket.len() as int + s.rng.between(0, 20))
     s.tills[till].busy = true
@@ -182,7 +182,7 @@ fn (s: mut Shop) serve(till: int, c: own Customer) {
     s.schedule(took, Finish(till: till, customer: c, took: took))
 }
 
-fn (s: mut Shop) arrive(c: own Customer) {
+fn (s: mut Shop) arrive(c: Customer) {
     let till = s.shortest()
     if !s.tills[till].busy {
         s.log(f"customer {c.id} arrives, till {till + 1} is free")
@@ -199,7 +199,7 @@ fn (s: mut Shop) arrive(c: own Customer) {
     s.next_arrival()
 }
 
-fn (s: mut Shop) finish(till: int, c: own Customer, took: time.Duration) {
+fn (s: mut Shop) finish(till: int, c: Customer, took: time.Duration) {
     let mut paid = 0
     for price in c.basket { paid += price }
     let known = s.stats.update(till + 1, fn(st) {

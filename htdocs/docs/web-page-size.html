@@ -185,23 +185,50 @@ JSPI-only flag for a page that can drop Safari before 27 and Firefox
 before 153. The choice is the user's, since it changes which
 browsers a page runs in. The work is the host's wait and the
 park, the build's second pass, and running the tests in each mode.</li>
-<li><strong>std/ui's code and its instantiation: 121 KB of code, 35%.</strong> This
-needs a measurement of its own. How much of <code>start</code>,
-<code>diff_children</code> and the builders is generic in <code>M</code> only through
-their types, and could be written once, over a message's index, as
-<code>launch</code> would be once and not twice? A view's builders, inlined
-into it, are 44 KB for the benchmark's view. That is a question
-for the compiler's inliner as much as for std/ui.</li>
+<li>
+<p><strong>std/ui's code and its instantiation: 121 KB of code, 35%.</strong>
+<em>Measured and cut.</em> Most of the duplication was the compiler's,
+not std/ui's. A call made in a generic body was recorded with the
+caller's own type parameters beside the callee's, and both went
+into the instance's key. So every generic caller had an instance
+of its own:</p>
+<ul>
+<li><code>el</code> once for each element function (<code>div</code>, <code>td</code>, <code>a</code>, up to 14
+in examples/todo), each with its cleanup handler;</li>
+<li><code>launch</code> twice;</li>
+<li><code>start</code> keyed on its parameter twice.</li>
+</ul>
+<p>The instance now keys on the callee's own parameters alone
+(<code>TestInstanceOncePerBinding</code>). On the uibench module (gzipped):
+std/ui's code went from 121,060 bytes to 107,227 and the view's
+from 82,316 to 68,885, and the module from 117,916 bytes to 106,896.
+What std/ui's 107 KB is now, by role:</p>
+<ul>
+<li>the run loop (<code>start</code>, <code>launch</code>, the listeners): 65 KB;</li>
+<li>building (<code>el</code>, the element functions, the attributes and the
+key checks): 28 KB;</li>
+<li>the diff: 28 KB;</li>
+<li>the applier's encoder: 11 KB.</li>
+</ul>
+<p><code>ui.html</code>'s renderer is not linked into a page.
+Writing <code>start</code> or the diff over a message's index rather than
+generic in <code>M</code> is what is left. It would save one copy for each
+message type a page has, and the benchmark has one.</p>
+</li>
 <li><strong>The cleanup handlers: 49.7 KB of code, 14%,</strong> 26 KB of it
 without Asyncify. #1122 left it as a question of the panic rules:
 on a page a panic ends the program unless a task's scope catches
 it.</li>
 <li><strong>The small things:</strong> <code>strtoull</code> and the environment on a page, about
-1.5 KB gzipped. They are worth doing only when something else
-touches those lines.</li>
+1.5 KB gzipped. *Done for <code>strtoull</code>*: the runtime parses the two
+seeds by hand, as wasi-libc's <code>strtoull</code> did, and
+<code>TestWasmPageNoPrintf</code> fails when <code>__intscan</code> is linked again. The
+module went from 106,896 bytes gzipped to 105,263.</li>
 </ol>
-<p>The first is the largest, and the only one that is a known quantity.
-The second may be as large, but it has not been measured.</p>
+<p>After items 2 and 4, the uibench page is 119,815 bytes gzipped,
+14.6 times Preact's (bench/RESULTS.md, "one instance per binding").
+JSPI is now the largest item, and the only one that waits on a
+decision.</p>
 </main>
 </div>
 

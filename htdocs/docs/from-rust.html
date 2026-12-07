@@ -58,7 +58,7 @@ which the test suite compiles.</p>
 <tr><td><code>let t = s.clone();</code></td><td><code>let t = s</code></td></tr>
 <tr><td><code>impl Point { fn norm2(&amp;self) -&gt; f64 }</code></td><td><code>fn (p: Point) norm2() -&gt; float</code></td></tr>
 <tr><td><code>fn scale(&amp;mut self, k: f64)</code></td><td><code>fn (p: mut Point) scale(k: float)</code></td></tr>
-<tr><td><code>fn into_tuple(self) -&gt; (f64, f64)</code></td><td><code>fn (p: own Point) into_tuple() -&gt; (float, float)</code></td></tr>
+<tr><td><code>fn into_tuple(self) -&gt; (f64, f64)</code></td><td><code>fn (p: Point) into_tuple() -&gt; (float, float)</code></td></tr>
 <tr><td><code>enum Shape { Circle { r: f64 }, ... }</code></td><td><code>Circle(r: float)</code></td></tr>
 <tr><td><code>Shape::Circle { r: 1.0 }</code></td><td><code>Shape.Circle(r: 1.0)</code></td></tr>
 <tr><td><code>Shape::Circle { r } =&gt; ...</code></td><td><code>Circle(r)  =&gt; 3.14159 * r * r</code></td></tr>
@@ -97,8 +97,8 @@ translation: the struct owns its string, which is cheap because a
 it holds a <code>ref</code>.</p>
 <p><strong>Borrowing is the default and it is unmarked.</strong> <code>f(x)</code> borrows <code>x</code>.
 A value, such as a string or a list, is copied where it is kept, for a
-count; a resource, a type with a destructor, moves when the parameter
-says <code>own</code>. <code>&amp;x</code> at a call site means
+count; a resource, a type with a destructor, moves when the function
+keeps it, which the compiler reads from its body. <code>&amp;x</code> at a call site means
 what <code>&amp;mut x</code> means in Rust. There is no <code>Copy</code> or <code>Clone</code> to derive:
 the compiler works out from a type's fields whether it is <code>copyable</code>,
 <code>equatable</code>, <code>ordered</code>, <code>hashable</code> and <code>shareable</code> (that last one is

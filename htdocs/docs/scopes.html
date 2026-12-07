@@ -130,7 +130,7 @@ held by <code>let</code> or in a field of what owns them:</p>
     conns: task.Group
 }
 
-fn (s: Server) accept_one(conn: own Conn) {
+fn (s: Server) accept_one(conn: Conn) {
     s.conns.start(fn() { serve(conn) })
 }</pre>
 <ul>
@@ -273,7 +273,7 @@ type, so <code>task.Scope[E].new()</code> asks that <code>task.Error</code> lift
 current task's scope is. The other way, <code>s.within_context(ctx)</code> makes a
 scope that is cancelled when <code>ctx</code> is done. Code that threads contexts
 keeps working.</p>
-<pre class="code">fn serve(l: own net.Listener, h: Handler) -&gt; Result[(), Error] {
+<pre class="code">fn serve(l: net.Listener, h: Handler) -&gt; Result[(), Error] {
     with s = task.scope() {
         loop {
             let conn = l.accept()?   // Cancelled when this task's own scope is
