@@ -74,7 +74,7 @@ the type is a value (step 9d), and the checker refuses them there
 (step 9e): `.copy()` on a value, and `own` on a parameter of a value
 type of a function with a body. `.copy()` stays on a value whose type
 is a type parameter, which is how `copyable` is inferred until step
-14. Step 10 is done but for two functions: the mode of a resource is inferred from the body, as §2.9
+14. Step 10 is done: the mode of a resource is inferred from the body, as §2.9
 says, for a function's parameter, a method's and its receiver; an
 interface that a type claims decides for the methods that stand for
 its own. `own` is written only where there is no body to read, a
@@ -82,8 +82,7 @@ function type, a method of an interface, a declaration with no body, a
 builtin or a C function, on the receivers of the methods the language
 calls by name, and on a closure's parameter. On a parameter or a
 receiver of a function with a body the checker refuses it, and
-`deox fix` removes it. `task.Handle.take` and `js.Promise.wait` keep
-theirs until it is decided whether they consume.
+`deox fix` removes it.
 
 ### 2.1 Values, resources and shared objects
 

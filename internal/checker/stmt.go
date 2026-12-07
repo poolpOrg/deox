@@ -489,14 +489,6 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 	}
 }
 
-// ownWritten names the functions with a body that keep a written own
-// until the user decides whether they consume (#608 step 10): a handle
-// that is taken once and a promise that is waited for once.
-var ownWritten = map[string]bool{
-	"task.Handle.take": true,
-	"js.Promise.wait":  true,
-}
-
 // refuseWrittenOwn reports own written on a parameter or a receiver of
 // a function with a body (SPEC §2.1, #608 step 10): the body says
 // whether it keeps what it is given, and own is written only where
@@ -511,9 +503,6 @@ func (c *Checker) refuseWrittenOwn(fd *funcDecl) {
 		// written in assembly, states what code the checker does not
 		// see does with its arguments. A kernel's parameters are
 		// borrowed, and its check says so.
-		return
-	}
-	if ownWritten[capFuncName(fd.obj)] {
 		return
 	}
 	refuse := func(p *ast.Param, t types.Type) {
