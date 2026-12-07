@@ -214,6 +214,10 @@ void dx_eprint_text(dx_string s) { dx_print_to(2, s, false); }
 /* Floats to text and back, exactly, as glibc's printf and strtod. */
 #if !defined(DX_GENERAL_REGS_ONLY)
 #include "deox_float.c"
+#include "deox_parse.c"
+
+/* strtod in the C locale, held to consuming all of s. */
+bool dx_rt_parse_float(dx_string s, dx_f64 *out) { return dx_parse_exact(s, out, false); }
 #endif
 
 

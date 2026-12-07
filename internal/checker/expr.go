@@ -1205,8 +1205,47 @@ func (c *Checker) fstring(e *ast.FString) *operand {
 			// would lose its top half without a word.
 			c.errorf(part.X.Pos(), "a format spec is not applied to a 128-bit integer; write it without one, f\"{x}\", or convert the part to format with x as u64")
 		}
+		if what, n := specPastBound(part.Spec); what != "" {
+			c.errorf(part.X.Pos(), "the format spec's %s is %s, past the %d a %s may be (SYNTAX §19)", what, n, maxSpecNumber, what)
+		}
 	}
 	return &operand{mode: value, typ: types.Typ[types.String], pos: e.At}
+}
+
+// maxSpecNumber is the largest width or precision a format spec may
+// give (SYNTAX §19), as in Go: it keeps the runtime's arithmetic on
+// them in range, and no text is meant to be padded or a float printed
+// to a million places.
+const maxSpecNumber = 1000000
+
+// specPastBound is which number of an f-string's spec, "width" or
+// "precision", is past maxSpecNumber, and its digits; "" when none is.
+func specPastBound(spec string) (what, digits string) {
+	i := 0
+	for i < len(spec) && (spec[i] == '0' || spec[i] == '-') {
+		i++
+	}
+	number := func() string {
+		j := i
+		for i < len(spec) && spec[i] >= '0' && spec[i] <= '9' {
+			i++
+		}
+		return spec[j:i]
+	}
+	over := func(d string) bool {
+		d = strings.TrimLeft(d, "0")
+		return len(d) > 7 || (len(d) == 7 && d > "1000000")
+	}
+	if w := number(); over(w) {
+		return "width", w
+	}
+	if i < len(spec) && spec[i] == '.' {
+		i++
+		if p := number(); over(p) {
+			return "precision", p
+		}
+	}
+	return "", ""
 }
 
 // isCollection reports whether t is a List, an array or a slice.

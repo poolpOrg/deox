@@ -28,8 +28,10 @@ func TestWasmPageNoPrintf(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// What formatted I/O, in or out, brings in: wasi-libc's names.
-	banned := []string{"printf_core", "vfprintf", "vsnprintf", "snprintf", "fprintf", "vfscanf", "sscanf", "strtod", "pop_arg"}
+	// What formatted I/O, in or out, brings in, and the scanner under
+	// strtoull and its kin (3.7 KB, for seeds a page never has):
+	// wasi-libc's names.
+	banned := []string{"printf_core", "vfprintf", "vsnprintf", "snprintf", "fprintf", "vfscanf", "sscanf", "strtod", "pop_arg", "__intscan"}
 	for _, backend := range wasmBackends {
 		for name, src := range map[string]string{"hello": "hello.dx", "uipage": ui} {
 			t.Run(backend+"/"+name, func(t *testing.T) {
@@ -57,7 +59,7 @@ func TestWasmPageNoPrintf(t *testing.T) {
 					}
 				}
 				if len(found) > 0 {
-					t.Errorf("the page's module links the C library's formatted I/O (%s): a printf-like call (snprintf, fprintf, sscanf, strtod) is reachable from the runtime or a package a page links; write the message by hand there",
+					t.Errorf("the page's module links the C library's formatted I/O (%s): a printf-like call (snprintf, fprintf, sscanf, strtod, strtoull) is reachable from the runtime or a package a page links; write the message, or parse the number, by hand there",
 						strings.Join(found, ", "))
 				}
 			})

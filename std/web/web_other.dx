@@ -4,6 +4,6 @@ import "io"
 
 /// send, given up with Cancelled once stop receives or closes. Outside
 /// a page there is no fetch, and this is an error.
-pub fn (c: Client) send_until(req: own Request, stop: own chan ()) -> Response! {
+pub fn (c: Client) send_until(req: Request, stop: chan ()) -> Response! {
     return Err(Io(err: io.Error.data(f"{req.method} {req.url}: there is no page to fetch from; std/web is for a WebAssembly program in a browser (deox web)")))
 }

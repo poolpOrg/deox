@@ -1,0 +1,32 @@
+// Recursion in generic code that asks for finitely many instances is
+// accepted (SPEC §11.21): a function that calls itself with the type it
+// was given, a cycle of functions that pass their types on as they are,
+// a type that grows once on a call outside any cycle, and a recursion
+// that carries what grows in a value.
+
+fn same[T](n: int, x: T) -> int {
+    if n == 0 { return 0 }
+    return 1 + same(n - 1, x)
+}
+
+fn ping[T](n: int, x: T) -> int {
+    if n == 0 { return 0 }
+    return pong(n - 1, x)
+}
+
+fn pong[U](n: int, y: U) -> int => 1 + ping(n, y)
+
+fn outer[T](x: T) -> int => same(3, (x, x))
+
+fn nest[T](n: int, x: T, acc: List[T]) -> int {
+    if n == 0 { return acc.len() }
+    let mut more = acc
+    more.push(x)
+    return nest(n - 1, x, more)
+}
+
+fn main() {
+    let word = "a"
+    let none: List[float] = []
+    println(f"{same(3, 1)} {ping(4, word)} {outer(1)} {nest(5, 1.5, none)}")
+}

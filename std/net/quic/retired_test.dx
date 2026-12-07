@@ -1,0 +1,139 @@
+// A late Initial to the IDs of a connection that ended in its
+// handshake: the listener drops it for a while, rather than make a
+// connection of it that would count as a handshake until its idle
+// timeout; past that, an Initial to the ID is a new client's.
+
+@build(os != "none" && os != "wasi")
+import "crypto/pkey"
+import "crypto/x509"
+import "net"
+import "runtime/sim"
+import "strings"
+import "task"
+import "time"
+
+@test fn the_retired_ids_are_bounded_oldest_out() {
+    let mut t = table()
+    for i in 0..retired_max + 44 { t.retire(f"id {i}", 1000 + i, 0) }
+    assert(t.retired.len() == retired_max && t.retired_order.len() == retired_max, f"{t.retired.len()} kept")
+    assert(!t.is_retired("id 0", 0) && t.is_retired(f"id {retired_max + 43}", 0), "the oldest out first")
+    // Those past their time go first, whatever the count.
+    t.retire("late", 5000, 2000)
+    assert(!t.is_retired(f"id {retired_max + 43}", 2000) && t.is_retired("late", 2000), "expired")
+    assert(t.retired_order.len() == 1, f"{t.retired_order.len()} left once the expired went")
+    // An ID retired again keeps its later time.
+    t.retire("late", 6000, 2100)
+    t.retire("other", 9000, 5500)
+    assert(t.is_retired("late", 5500), "its later time")
+}
+
+// An Initial of 1200 bytes to dcid, as a client's sent again would be
+// to the listener, which reads no more than its header.
+fn late_initial(dcid: string) -> string {
+    let mut sb = "\xc3\x00\x00\x00\x01"
+    sb.push_byte(u8.truncate(dcid.len()))
+    sb.push(dcid)
+    sb.push("\x08abcdefgh\x00")
+    let rest = 1200 - sb.len() - 2
+    sb.push_byte(u8.truncate(0x40 | (rest >> 8)))
+    sb.push_byte(u8.truncate(rest & 0xff))
+    sb.push(strings.repeat("\x00", rest))
+    return sb
+}
+
+// The client: a dial that fails, the server's certificate not under
+// its root; then an Initial to the server's ID 5 s later, and another
+// 20 s after the first.
+fn retired_client(addr: string, root: string, ids: chan string, sent: chan ()) {
+    let mut roots = x509.pool()
+    roots.add(x509.parse(root) or panic("the root"))
+    let mut cfg = config(h3())
+    cfg.name = "www.example.test"
+    cfg.roots = roots
+    cfg.verify_at = time.unix()
+    match dial(addr, cfg) {
+        Ok(_)  => panic("a dial to a server not under the root")
+        Err(_) => { }
+    }
+    let id = (<-ids) or panic("the server's ID")
+    let u = net.bind_udp("0.0.0.0:0") or panic("bind")
+    time.sleep(5 * time.second)
+    u.send_to(late_initial(id), addr) or panic("sent")
+    sent <- ()
+    time.sleep(20 * time.second)
+    u.send_to(late_initial(id), addr) or panic("sent")
+    sent <- ()
+}
+
+// The server: its first source ID to the client, then, a second after
+// each of the client's Initials, the count of handshakes.
+fn retired_server(leaf: string, key: string, ready: chan string, ids: chan string, sent: chan (), out: chan (int, int)) {
+    let mut chain = [x509.Certificate][]
+    chain.push(x509.parse(leaf) or panic("the server's certificate"))
+    let k = pkey.private_from_der(key) or panic("the server's key")
+    let cfg = ServerConfig{ chain: chain, key: k, alpn: h3(), params: params() }
+    let wt = Watch{ sent: chan Dgram(64), go_on: chan ()(64) }
+    let l = listen_watched("0.0.0.0:4433", cfg, limits(), 64, Some(wt)) or panic("listen")
+    ready <- l.addr()
+    let stop = chan ()(1)
+    let g = task.group()
+    let (w, st, to) = (wt, stop, ids)
+    g.start(fn() {
+        let mut told = false
+        loop {
+            select {
+                d = <-w.sent => {
+                    let dg = d or break
+                    if !told {
+                        if let Ok(h) = parse_header(dg.data, 0, local_cid_len) {
+                            if h.scid.len() > 0 {
+                                to <- h.scid
+                                told = true
+                            }
+                        }
+                    }
+                    w.go_on <- ()
+                }
+                <-st => break
+            }
+        }
+        close(w.go_on)
+    })
+    discard <-sent
+    time.sleep(time.second)
+    let within = l.reg.handshaking.load()
+    discard <-sent
+    time.sleep(time.second)
+    let past = l.reg.handshaking.load()
+    close(stop)
+    out <- (within, past)
+    l.close()
+}
+
+@test(seeds: 10)
+fn a_late_initial_to_an_id_given_up_makes_no_connection() {
+    let nw = sim.network()
+    nw.latency(1 * time.millisecond, 5 * time.millisecond)
+    let p = ed25519_pki()
+    let other = ed25519_pki()
+    let leaf = p.leaf.der()
+    let key = p.key.private_der() or panic("the key's DER")
+    let root = other.root.der()
+    let ready = chan string(1)
+    let ids = chan string(1)
+    let sent = chan ()(1)
+    let out = chan (int, int)(1)
+    let g = task.group()
+    sim.host("server", fn() {
+        let (lf, k, r, i, s, o) = (leaf, key, ready, ids, sent, out)
+        g.start(fn() { retired_server(lf, k, r, i, s, o) })
+    })
+    let addr = (<-ready) or panic("the server's address")
+    sim.host("client", fn() {
+        let (a, r, i, s) = (addr, root, ids, sent)
+        g.start(fn() { retired_client(a, r, i, s) })
+    })
+    let (within, past) = (<-out) or panic("no outcome")
+    assert(within == 0, f"{within} handshakes counted after an Initial to an ID of a connection that gave up 5 s before")
+    assert(past == 1, f"{past} handshakes counted after an Initial to that ID 25 s on: past the 10 s, it is a new client's")
+}

@@ -2198,6 +2198,46 @@ func eraseUnits(binds map[*types.TypeParam]types.Type) map[*types.TypeParam]type
 	return out
 }
 
+// ownBinds drops from a call's binds those of the calling function's
+// own type parameters that fn does not have. The checker records them
+// with a call made in a generic body, el's from div[M] holding div's M
+// beside el's; fn's body never names them, and with them in its key
+// every caller had an instance of its own: one el for each element
+// function, two of std/ui's launch (docs/web-page-size.md).
+func (g *Gen) ownBinds(fn *types.Func, binds map[*types.TypeParam]types.Type) map[*types.TypeParam]types.Type {
+	if len(binds) == 0 || g.fn == nil || g.fn.inst == nil || g.fn.inst.fn == nil || g.fn.inst.fn == fn {
+		return binds
+	}
+	caller := g.fn.inst.fn.Sig.TypeParams
+	if len(caller) == 0 {
+		return binds
+	}
+	owns := func(params []*types.TypeParam, tp *types.TypeParam) bool {
+		for _, p := range params {
+			if p == tp {
+				return true
+			}
+		}
+		return false
+	}
+	var out map[*types.TypeParam]types.Type
+	for tp := range binds {
+		if owns(caller, tp) && !owns(fn.Sig.TypeParams, tp) {
+			if out == nil {
+				out = make(map[*types.TypeParam]types.Type, len(binds))
+				for k, v := range binds {
+					out[k] = v
+				}
+			}
+			delete(out, tp)
+		}
+	}
+	if out == nil {
+		return binds
+	}
+	return out
+}
+
 func (g *Gen) instKey(fn *types.Func, binds map[*types.TypeParam]types.Type) string {
 	binds = eraseUnits(binds)
 	key := fmt.Sprintf("%p", fn)
@@ -2212,9 +2252,63 @@ func (g *Gen) instKey(fn *types.Func, binds map[*types.TypeParam]types.Type) str
 	return key
 }
 
+// maxInstanceDepth is how deeply the type arguments of an instance may
+// nest, a type within a type (SPEC §11.21): a stop for what the
+// checker's refusal of polymorphic recursion misses, never reached by a
+// program the checker accepts.
+const maxInstanceDepth = 64
+
+// typeDepth is how deeply t nests types within types: 0 for a basic
+// type or a type parameter, 1 more than its deepest part otherwise.
+func typeDepth(t types.Type) int {
+	most := func(ts ...types.Type) int {
+		d := 0
+		for _, x := range ts {
+			if x != nil {
+				if n := typeDepth(x); n > d {
+					d = n
+				}
+			}
+		}
+		return d + 1
+	}
+	switch x := t.(type) {
+	case *types.Named:
+		if len(x.Args) == 0 {
+			return 0
+		}
+		return most(x.Args...)
+	case *types.Tuple:
+		return most(x.Elems...)
+	case *types.Ref:
+		return most(x.Elem)
+	case *types.Weak:
+		return most(x.Elem)
+	case *types.Array:
+		return most(x.Elem)
+	case *types.Slice:
+		return most(x.Elem)
+	case *types.Chan:
+		return most(x.Elem)
+	case *types.Ptr:
+		return most(x.Elem)
+	case *types.Signature:
+		var ts []types.Type
+		for _, p := range x.Params {
+			ts = append(ts, p.Type)
+		}
+		if x.Result != nil {
+			ts = append(ts, x.Result)
+		}
+		return most(ts...)
+	}
+	return 0
+}
+
 // instance returns the instance of fn under binds, queueing its emission.
 func (g *Gen) instance(fn *types.Func, binds map[*types.TypeParam]types.Type) *fnInst {
 	binds = eraseUnits(binds)
+	binds = g.ownBinds(fn, binds)
 	// Substitute the current function's bindings into the new ones so an
 	// instance inside a generic body is fully concrete.
 	if g.fn != nil && len(g.fn.inst.binds) > 0 {
@@ -2227,6 +2321,16 @@ func (g *Gen) instance(fn *types.Func, binds map[*types.TypeParam]types.Type) *f
 	key := g.instKey(fn, binds)
 	if inst, ok := g.fnInsts[key]; ok {
 		return inst
+	}
+	for tp, t := range binds {
+		if d := typeDepth(t); d > maxInstanceDepth {
+			// The checker refuses a cycle of instantiations whose types
+			// grow (SPEC §11.21, instcycle.go); one that reaches here is
+			// a bug of the checker's, said rather than compiled without
+			// end.
+			g.errorf("internal: %s is instantiated with %s = %s, a type nested %d deep, past the %d instances may nest: the checker should have refused this as polymorphic recursion (SPEC §11.21)", fn.Name(), tp.Name, t, d, maxInstanceDepth)
+			return &fnInst{fn: fn, binds: binds, name: "dx_missing", sig: &types.Signature{}}
+		}
 	}
 	base := "dxf_" + g.pkgPrefix(fn.Pkg)
 	if fn.Recv != nil {

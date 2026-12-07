@@ -986,7 +986,7 @@ struct Server {
     conns: task.Group
 }
 
-fn (s: Server) accept_one(conn: own Conn) {
+fn (s: Server) accept_one(conn: Conn) {
     s.conns.start(fn() { serve(conn) })   // captures by move
 }
                                           // the last copy of conns dropped: its tasks are cancelled and joined
@@ -1716,7 +1716,9 @@ are not escaped: `{f(\"a\")}` is an error that says so. A format spec follows a 
 left, and the type is `x`, `X`, `o`, or `b` for integers in another base,
 `f`, `e`, or `g` for floats; `.prec` is digits for floats and a maximum
 length for strings. `{255:08x}` is `000000ff`, `{3.14159:.2f}` is `3.14`,
-`{"ab":-4}` is `ab  `. An interpolated value must be a number, a string,
+`{"ab":-4}` is `ab  `. A width or a precision is at most 1000000, and a
+larger one is an error. A float prints its digits exactly, the same on
+every backend and target, at any precision. An interpolated value must be a number, a string,
 bytes, or satisfy `Formattable`, which a struct, an enum, a tuple, an
 array, a slice and a collection do when their parts do; the compiler
 reports the type that does not, and the part in the way.
