@@ -250,7 +250,7 @@ func TestPrograms(t *testing.T) {
 			// parameter's, a function value's, a closure's parameter
 			// and capture, and a parameter a let names or takes apart.
 			file:    "inferfn.dx",
-			wantOut: "1 again again 7 3\nclose 3\nfirst 2\n3 3 again again again\n7\n12\n22\n12\n6\nserver\n1\n10\nclose 10\nclose 9\nclose 8\nclose 7\nclose 6\nclose 5\nclose 4\nclose 2\nclose 1\n",
+			wantOut: "1 again again 7 3\nclose 3\nfirst 2\neither 11 12\n3 3 again again again\n7\n12\n22\n12\n6\nserver\n1\n10\nclose 10\nclose 9\nclose 8\nclose 7\nclose 6\nclose 5\nclose 4\nclose 12\nclose 11\nclose 2\nclose 1\n",
 		},
 		{
 			// The adapter when the method panics: the value an

@@ -25,6 +25,14 @@ fn boxed[T](x: T) -> Box[T] => Box[T]{ v: x }
 
 fn first[T](x: T, y: T) -> T => x
 
+// Kept on either path, once on each: two places say that x is kept,
+// and neither asks more of T. A resource is taken.
+fn either[T](x: T, alone: bool) -> List[Box[T]] {
+    if alone { return [Box[T]{ v: x }] }
+    let b = Box[T]{ v: x }
+    return [b]
+}
+
 // Kept and used again: the body needs two of it, so T is found
 // copyable (#608 step 14) and x is lent after all, copied where it is
 // kept. The caller's handle stays its own.
@@ -95,6 +103,9 @@ fn main() {
     println(f"{a.v.id} {b.v} {text} {n.v} {first(3, 4)}")
     let f = first(Conn{ id: 2 }, Conn{ id: 3 })
     println(f"first {f.id}")
+    let one = either(Conn{ id: 11 }, true)
+    let other = either(Conn{ id: 12 }, false)
+    println(f"either {one[0].v.id} {other[0].v.id}")
     let count = ref mut Count{ n: 1 }
     let counts = twice(count)
     counts.0.n += 1
