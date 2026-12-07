@@ -109,6 +109,52 @@ message starts with <code>web: </code> where std/net/http's starts with <code>ht
 on a fetch writes <code>Result[T, Error]</code>, or matches. <code>request</code> no longer
 sends: it builds a <code>Request</code>, which <code>client().send</code> sends. A program
 that never set a timeout now has one of 30 seconds.</p>
+<h2 id="a-websocket"><a href="#a-websocket">A WebSocket</a></h2>
+<p><code>web.dial</code> opens the browser's WebSocket, shaped as std/net/websocket's
+client, so that code over one is code over the other but for the
+package's name:</p>
+<pre class="code">let mut conn = web.dial("wss://example.com/chat", web.options())?
+conn.write_text("hello")?
+match conn.read()? {
+    Text(s)   =&gt; println(s)
+    Binary(b) =&gt; println(f"{b.len()} bytes")
+}
+conn.close(web.normal, "")?</pre>
+<ul>
+<li><code>dial</code>, <code>dial_ctx</code>, <code>Options</code> with <code>subprotocols</code>, <code>handshake_timeout</code>
+and <code>close_timeout</code>, <code>Conn</code> with <code>read</code>, <code>read_ctx</code>, <code>read_until</code>,
+<code>write_text</code>, <code>write_binary</code>, <code>write</code>, <code>close</code>, <code>subprotocol</code>,
+<code>is_compressed</code> and <code>sender</code>, a <code>Sender</code> with the writes and <code>close</code>,
+<code>Message</code> with <code>Text</code> and <code>Binary</code>, and the close codes, are
+std/net/websocket's names with its meaning.</li>
+<li><strong>A read parks its task alone</strong>, as a fetch does, with JSPI or
+without. A read given up by its context or stop channel loses
+nothing: the message that arrives meanwhile waits for the next read.</li>
+<li>**Errors are <code>web.Error</code>**: <code>Closed(code, reason)</code> once the
+connection is closed, <code>Closing</code> for a write after this side's close,
+<code>Timeout</code> for the handshake or the peer's close, <code>Io</code> of <code>Cancelled</code>
+for a context, <code>Malformed</code> for a URL or a close the browser refuses,
+and <code>Io</code> for a handshake that failed, of which a page is told no more.</li>
+</ul>
+<p>Where it differs from std/net/websocket's, each because the browser
+does not let a page do it:</p>
+<table>
+<thead>
+<tr><th></th><th>std/net/websocket</th><th>std/web</th></tr>
+</thead>
+<tbody>
+<tr><td>Handshake headers</td><td><code>Options.headers</code></td><td>none: the browser sends its own, its cookies among them</td></tr>
+<tr><td>A failed handshake</td><td><code>Handshake(status, what)</code></td><td><code>Io</code>: the page is not told the status</td></tr>
+<tr><td>Compression</td><td><code>compression</code> and its settings</td><td>the browser's choice with the server; <code>is_compressed</code> says what it was</td></tr>
+<tr><td>Limits</td><td><code>max_message</code>, <code>max_frame</code>, <code>frame_size</code></td><td>the browser's</td></tr>
+<tr><td>Ping and pong</td><td><code>ping</code>, <code>pong</code>, <code>pongs</code></td><td>none: the browser answers pings and sends none</td></tr>
+<tr><td>A message in parts</td><td><code>text_writer</code>, <code>binary_writer</code></td><td>none</td></tr>
+<tr><td><code>write_timeout</code></td><td>the peer's taking of a write</td><td>none: a write is queued by the browser at once</td></tr>
+<tr><td>Close codes</td><td>any a peer may send</td><td>1000 and 3000 to 4999, as the browser allows a page</td></tr>
+<tr><td>A broken protocol</td><td><code>Protocol</code>, <code>InvalidUtf8</code>, <code>TooLarge</code></td><td><code>Closed</code> with the code the browser gives, 1006 most often</td></tr>
+<tr><td>The server side</td><td><code>accept</code>, <code>upgrade</code></td><td>none: a page is a client</td></tr>
+</tbody>
+</table>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
 <ol>
 <li><strong>Methods, headers, the status and a cancel.</strong> As above.
@@ -130,7 +176,16 @@ for wasi), or both packages implement one interface. docs/http-one-client.md
 weighs the ways.</li>
 <li><strong>A body read as it arrives</strong>, as <code>Client.open</code> gives one: fetch's
 <code>ReadableStream</code>, read by a task.</li>
-<li><strong>A WebSocket in a page</strong> is a separate step of its own (#1102).</li>
+<li><strong>A WebSocket in a page</strong>, as above.
+<em>Done.</em> std/web/websocket.dx holds the names; websocket_wasi.dx
+opens and reads the browser's WebSocket through websocket_wasi.js;
+websocket_other.dx is the error outside a page. Tested by
+cmd/deox's TestWebSocket under node, with JSPI and without, on both
+backends, and TestWebSocketBrowser in Chromium, Firefox, WebKitGTK
+and Safari, against an echo server: a subprotocol, text and binary
+echoed, a read cancelled by a context that loses nothing, a write
+from another task, a refused close code, this side's close and the
+server's, a handshake that times out and a port that refuses.</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ol>

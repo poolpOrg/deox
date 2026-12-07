@@ -54,6 +54,16 @@ anything else, a request is an error that says there is no page;
 std/net/http and std/net/https are the clients there.</p>
 <h2>Index</h2>
 <ul class="index">
+<li><a href="#normal"><code>pub let normal: int = 1000</code></a></li>
+<li><a href="#going_away"><code>pub let going_away: int = 1001</code></a></li>
+<li><a href="#protocol_error"><code>pub let protocol_error: int = 1002</code></a></li>
+<li><a href="#unsupported_data"><code>pub let unsupported_data: int = 1003</code></a></li>
+<li><a href="#no_status"><code>pub let no_status: int = 1005</code></a></li>
+<li><a href="#abnormal"><code>pub let abnormal: int = 1006</code></a></li>
+<li><a href="#invalid_payload"><code>pub let invalid_payload: int = 1007</code></a></li>
+<li><a href="#policy_violation"><code>pub let policy_violation: int = 1008</code></a></li>
+<li><a href="#too_big"><code>pub let too_big: int = 1009</code></a></li>
+<li><a href="#internal_error"><code>pub let internal_error: int = 1011</code></a></li>
 <li><a href="#is_cancelled"><code>pub fn is_cancelled(e: Error) -&gt; bool</code></a></li>
 <li><a href="#is_timeout"><code>pub fn is_timeout(e: Error) -&gt; bool</code></a></li>
 <li><a href="#headers"><code>pub fn headers() -&gt; Headers</code></a></li>
@@ -62,6 +72,9 @@ std/net/http and std/net/https are the clients there.</p>
 <li><a href="#get"><code>pub fn get(url: string) -&gt; Response!</code></a></li>
 <li><a href="#post"><code>pub fn post(url: string, content_type: string, body: string) -&gt; Response!</code></a></li>
 <li><a href="#get_ctx"><code>pub fn get_ctx(ctx: context.Context, url: string) -&gt; Response!</code></a></li>
+<li><a href="#options"><code>pub fn options() -&gt; Options</code></a></li>
+<li><a href="#dial"><code>pub fn dial(target: string, opts: Options) -&gt; Conn!</code></a></li>
+<li><a href="#dial_ctx"><code>pub fn dial_ctx(ctx: context.Context, target: string, opts: Options) -&gt; Conn!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -97,7 +110,62 @@ std/net/http and std/net/https are the clients there.</p>
 <li><a href="#Client.send_until"><code>pub fn (c: Client) send_until(req: own Request, stop: own chan ()) -&gt; Response!</code></a></li>
 </ul>
 </li>
+<li><a href="#Message"><code>pub enum Message { ... }</code></a></li>
+<li><a href="#Options"><code>pub struct Options { ... }</code></a></li>
+<li><a href="#Conn"><code>pub struct Conn { ... }</code></a>
+<ul>
+<li><a href="#Conn.subprotocol"><code>pub fn (c: Conn) subprotocol() -&gt; string</code></a></li>
+<li><a href="#Conn.is_compressed"><code>pub fn (c: Conn) is_compressed() -&gt; bool</code></a></li>
+<li><a href="#Conn.sender"><code>pub fn (c: Conn) sender() -&gt; Sender</code></a></li>
+<li><a href="#Conn.write_text"><code>pub fn (c: Conn) write_text(data: string) -&gt; ()!</code></a></li>
+<li><a href="#Conn.write_binary"><code>pub fn (c: Conn) write_binary(data: string) -&gt; ()!</code></a></li>
+<li><a href="#Conn.write"><code>pub fn (c: Conn) write(m: Message) -&gt; ()!</code></a></li>
+<li><a href="#Conn.read"><code>pub fn (c: mut Conn) read() -&gt; Message!</code></a></li>
+<li><a href="#Conn.read_ctx"><code>pub fn (c: mut Conn) read_ctx(ctx: context.Context) -&gt; Message!</code></a></li>
+<li><a href="#Conn.read_until"><code>pub fn (c: mut Conn) read_until(stop: chan ()) -&gt; Message!</code></a></li>
+<li><a href="#Conn.close"><code>pub fn (c: own Conn) close(code: int, reason: string) -&gt; ()!</code></a></li>
 </ul>
+</li>
+<li><a href="#Sender"><code>pub struct Sender { ... }</code></a>
+<ul>
+<li><a href="#Sender.write"><code>pub fn (s: Sender) write(m: Message) -&gt; ()!</code></a></li>
+<li><a href="#Sender.write_text"><code>pub fn (s: Sender) write_text(data: string) -&gt; ()!</code></a></li>
+<li><a href="#Sender.write_binary"><code>pub fn (s: Sender) write_binary(data: string) -&gt; ()!</code></a></li>
+<li><a href="#Sender.close"><code>pub fn (s: Sender) close(code: int, reason: string) -&gt; ()!</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Constants</h2>
+<h3 id="normal"><a href="#normal">let normal</a></h3>
+<pre>pub let normal: int = 1000</pre>
+<p>The close code of an ordinary end.</p>
+<h3 id="going_away"><a href="#going_away">let going_away</a></h3>
+<pre>pub let going_away: int = 1001</pre>
+<p>The peer is going away: a server shutting down, a page left.</p>
+<h3 id="protocol_error"><a href="#protocol_error">let protocol_error</a></h3>
+<pre>pub let protocol_error: int = 1002</pre>
+<p>The peer broke the protocol.</p>
+<h3 id="unsupported_data"><a href="#unsupported_data">let unsupported_data</a></h3>
+<pre>pub let unsupported_data: int = 1003</pre>
+<p>A message of a kind the peer does not take.</p>
+<h3 id="no_status"><a href="#no_status">let no_status</a></h3>
+<pre>pub let no_status: int = 1005</pre>
+<p>A close frame held no code.</p>
+<h3 id="abnormal"><a href="#abnormal">let abnormal</a></h3>
+<pre>pub let abnormal: int = 1006</pre>
+<p>The connection ended without a close frame.</p>
+<h3 id="invalid_payload"><a href="#invalid_payload">let invalid_payload</a></h3>
+<pre>pub let invalid_payload: int = 1007</pre>
+<p>A message was not what its kind says, text that is not UTF-8.</p>
+<h3 id="policy_violation"><a href="#policy_violation">let policy_violation</a></h3>
+<pre>pub let policy_violation: int = 1008</pre>
+<p>A message broke the peer&#39;s policy.</p>
+<h3 id="too_big"><a href="#too_big">let too_big</a></h3>
+<pre>pub let too_big: int = 1009</pre>
+<p>A message was too big for the peer.</p>
+<h3 id="internal_error"><a href="#internal_error">let internal_error</a></h3>
+<pre>pub let internal_error: int = 1011</pre>
+<p>The peer failed.</p>
 <h2>Functions</h2>
 <h3 id="is_cancelled"><a href="#is_cancelled">fn is_cancelled</a></h3>
 <pre>pub fn is_cancelled(e: <a href="#Error">Error</a>) -&gt; bool</pre>
@@ -125,6 +193,18 @@ std/net/http&#39;s does.</p>
 <h3 id="get_ctx"><a href="#get_ctx">fn get_ctx</a></h3>
 <pre>pub fn get_ctx(ctx: <a href="context.html#Context">context.Context</a>, url: string) -&gt; <a href="#Response">Response</a>!</pre>
 <p>GET with the default client, given up once ctx is done.</p>
+<h3 id="options"><a href="#options">fn options</a></h3>
+<pre>pub fn options() -&gt; <a href="#Options">Options</a></pre>
+<p>The defaults: no subprotocol, 30 seconds for the handshake and 5
+for the peer&#39;s close frame, as std/net/websocket&#39;s.</p>
+<h3 id="dial"><a href="#dial">fn dial</a></h3>
+<pre>pub fn dial(target: string, opts: <a href="#Options">Options</a>) -&gt; <a href="#Conn">Conn</a>!</pre>
+<p>Opens a connection to target, a ws:// or a wss:// URL or one
+relative to the page&#39;s, waiting for the handshake.</p>
+<h3 id="dial_ctx"><a href="#dial_ctx">fn dial_ctx</a></h3>
+<pre>pub fn dial_ctx(ctx: <a href="context.html#Context">context.Context</a>, target: string, opts: <a href="#Options">Options</a>) -&gt; <a href="#Conn">Conn</a>!</pre>
+<p>dial, given up with Cancelled once ctx is done. Outside a page this
+is an error.</p>
 <h2>Types</h2>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {
@@ -133,11 +213,21 @@ std/net/http&#39;s does.</p>
     /// ended the wait (is_cancelled).
     Io(err: <a href="io.html#Error">io.Error</a>)
     /// The request holds what a page cannot send: a header name or
-    /// value fetch refuses, or a body on a GET or a HEAD; what says
-    /// which part.
+    /// value fetch refuses, a body on a GET or a HEAD, a WebSocket URL
+    /// the browser refuses, or a close code or reason it does not take;
+    /// what says which part.
     Malformed(what: string)
-    /// The client&#39;s timeout passed before the response was complete.
+    /// The time allowed ran out: the client&#39;s timeout before the
+    /// response was complete, a WebSocket&#39;s handshake, or the wait for
+    /// its peer&#39;s close.
     Timeout
+    /// The WebSocket is closed. code and reason are its close&#39;s: the
+    /// peer&#39;s, or this side&#39;s once the peer answered; abnormal when it
+    /// ended without one.
+    Closed(code: int, reason: string)
+    /// A close was started from this side: nothing more can be written
+    /// to the WebSocket.
+    Closing
 }</pre>
 <p>Why a request failed. A response with an error status, 404 or 500,
 is not one of these: it is an Ok response whose ok() is false.</p>
@@ -286,6 +376,113 @@ an empty body.</p>
 <pre>pub fn (c: <a href="#Client">Client</a>) send_until(req: own <a href="#Request">Request</a>, stop: own chan ()) -&gt; <a href="#Response">Response</a>!</pre>
 <p>send, given up with Cancelled once stop receives or closes. Outside
 a page there is no fetch, and this is an error.</p>
+</div>
+<h3 id="Message"><a href="#Message">enum Message</a></h3>
+<pre>pub enum Message {
+    /// A text message.
+    Text(data: string)
+    /// A binary message: any bytes.
+    Binary(data: string)
+}</pre>
+<p>One message.</p>
+<h3 id="Options"><a href="#Options">struct Options</a></h3>
+<pre>pub struct Options {
+    /// The subprotocols, most wanted first. The server picks one, which
+    /// subprotocol() gives; a server that answers with none the page
+    /// offered is refused by the browser.
+    pub subprotocols: <a href="prelude.html#List">List</a>[string]
+    /// How long the connection and the handshake may take. Zero or
+    /// less is no limit but the context&#39;s.
+    pub handshake_timeout: <a href="time.html#Duration">time.Duration</a>
+    /// How long close waits for the peer&#39;s close frame.
+    pub close_timeout: <a href="time.html#Duration">time.Duration</a>
+}</pre>
+<p>What a connection is opened with. options() gives the defaults.</p>
+<h3 id="Conn"><a href="#Conn">struct Conn</a></h3>
+<pre>pub struct Conn {
+    // private fields omitted
+}</pre>
+<p>A connection, which one task reads. sender() gives a handle for the
+others to write through. Dropping it closes the connection, with no
+wait for the peer.</p>
+<h4 id="Conn.subprotocol"><a href="#Conn.subprotocol">fn (Conn) subprotocol</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) subprotocol() -&gt; string</pre>
+<p>The subprotocol the server picked; &#34;&#34; for none.</p>
+</div>
+<h4 id="Conn.is_compressed"><a href="#Conn.is_compressed">fn (Conn) is_compressed</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) is_compressed() -&gt; bool</pre>
+<p>Whether messages are compressed, which the browser decides with the
+server (permessage-deflate).</p>
+</div>
+<h4 id="Conn.sender"><a href="#Conn.sender">fn (Conn) sender</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) sender() -&gt; <a href="#Sender">Sender</a></pre>
+<p>A handle to write through, from any task.</p>
+</div>
+<h4 id="Conn.write_text"><a href="#Conn.write_text">fn (Conn) write_text</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) write_text(data: string) -&gt; ()!</pre>
+<p>Sends a text message.</p>
+</div>
+<h4 id="Conn.write_binary"><a href="#Conn.write_binary">fn (Conn) write_binary</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) write_binary(data: string) -&gt; ()!</pre>
+<p>Sends a binary message.</p>
+</div>
+<h4 id="Conn.write"><a href="#Conn.write">fn (Conn) write</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) write(m: <a href="#Message">Message</a>) -&gt; ()!</pre>
+<p>Sends m.</p>
+</div>
+<h4 id="Conn.read"><a href="#Conn.read">fn (Conn) read</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Conn">Conn</a>) read() -&gt; <a href="#Message">Message</a>!</pre>
+<p>The next message, waiting for it. Once the connection is closed, by
+either side, the result is Closed with the close&#39;s code and reason.</p>
+</div>
+<h4 id="Conn.read_ctx"><a href="#Conn.read_ctx">fn (Conn) read_ctx</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Conn">Conn</a>) read_ctx(ctx: <a href="context.html#Context">context.Context</a>) -&gt; <a href="#Message">Message</a>!</pre>
+<p>read, given up with Cancelled once ctx is done. Nothing is lost:
+the next read goes on where this one stopped.</p>
+</div>
+<h4 id="Conn.read_until"><a href="#Conn.read_until">fn (Conn) read_until</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Conn">Conn</a>) read_until(stop: chan ()) -&gt; <a href="#Message">Message</a>!</pre>
+<p>read, given up with Cancelled once stop receives or closes.</p>
+</div>
+<h4 id="Conn.close"><a href="#Conn.close">fn (Conn) close</a></h4>
+<div class="method">
+<pre>pub fn (c: own <a href="#Conn">Conn</a>) close(code: int, reason: string) -&gt; ()!</pre>
+<p>The closing handshake, from this side.</p>
+</div>
+<h3 id="Sender"><a href="#Sender">struct Sender</a></h3>
+<pre>pub struct Sender {
+    // private fields omitted
+}</pre>
+<p>A handle to write through, which copies: any task may write and
+start the close through it while the owner reads.</p>
+<h4 id="Sender.write"><a href="#Sender.write">fn (Sender) write</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Sender">Sender</a>) write(m: <a href="#Message">Message</a>) -&gt; ()!</pre>
+<p>Sends m.</p>
+</div>
+<h4 id="Sender.write_text"><a href="#Sender.write_text">fn (Sender) write_text</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Sender">Sender</a>) write_text(data: string) -&gt; ()!</pre>
+<p>Sends a text message.</p>
+</div>
+<h4 id="Sender.write_binary"><a href="#Sender.write_binary">fn (Sender) write_binary</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Sender">Sender</a>) write_binary(data: string) -&gt; ()!</pre>
+<p>Sends a binary message.</p>
+</div>
+<h4 id="Sender.close"><a href="#Sender.close">fn (Sender) close</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Sender">Sender</a>) close(code: int, reason: string) -&gt; ()!</pre>
+<p>Starts the closing handshake with code and reason.</p>
 </div>
 </main>
 
