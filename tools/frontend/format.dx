@@ -192,6 +192,29 @@ fn (p: mut Printer) flush_comments_before(n: int) {
     }
 }
 
+// The block comments written on pos's line before pos, not yet
+// printed, as they were, each followed by a space: /* a */ b stays
+// /* a */ b. One on an earlier line, or one that spans lines, is left
+// to the line-level machinery.
+fn (p: mut Printer) lead(pos: Pos) -> string {
+    let mut sb = ""
+    while p.ci < p.comments.len() {
+        let c = p.comments[p.ci]
+        if !c.block || strings.contains(c.text, "\n") || c.pos.line != pos.line || !before(c.pos, pos) { break }
+        sb.push(c.text + " ")
+        p.ci += 1
+    }
+    return sb
+}
+
+fn (p: mut Printer) expr(e: Expr) -> string => p.lead(e.pos()) + p.expr_bare(e)
+
+fn (p: mut Printer) pattern(pt: Pattern) -> string => p.lead(pt.pos()) + p.pattern_bare(pt)
+
+fn (p: mut Printer) typ(t: Type) -> string => p.lead(t.pos()) + p.typ_bare(t)
+
+fn (p: mut Printer) param(prm: Param) -> string => p.lead(prm.at) + p.param_bare(prm)
+
 // An item at source lines start to end: the comments before it, a blank
 // line if the source had one, the text and its trailing comment.
 fn (p: mut Printer) item(start: int, end: int, text: string) {
@@ -283,7 +306,7 @@ fn (p: mut Printer) field_text(f: Field) -> string {
 }
 
 fn (p: mut Printer) variant_text(v: Variant) -> string {
-    let mut t = p.attrs(v.attrs, v.at.line) + v.name
+    let mut t = p.lead(v.at) + p.attrs(v.attrs, v.at.line) + v.name
     if v.fields.len() > 0 {
         let mut fs = [string][]
         for f in v.fields { fs.push(if f.name.len() > 0 { f.name + ": " + p.opt_type(f.type) } else { p.opt_type(f.type) }) }
@@ -387,6 +410,11 @@ fn (p: mut Printer) enum_decl(d: EnumDecl) {
     p.indent += 1
     p.last_line = d.at.line
     for v in d.variants {
+        // The comments on the lines above go out first, so that one
+        // written before the variant on its line is its own.
+        let mut first = v.at.line
+        if v.attrs.len() > 0 && v.attrs[0].at.line < first { first = v.attrs[0].at.line }
+        p.flush_comments_before(first)
         let text = p.variant_text(v)
         p.item(v.at.line, v.lines().last, text)
     }
@@ -603,7 +631,7 @@ fn short_arm(st: Stmt) -> bool {
     }
 }
 
-fn (p: mut Printer) param(prm: Param) -> string {
+fn (p: mut Printer) param_bare(prm: Param) -> string {
     let mut mode = ""
     if prm.shared {
         mode = "shared "
@@ -656,7 +684,7 @@ fn (p: mut Printer) typ_named(t: NamedType) -> string {
     return s
 }
 
-fn (p: mut Printer) typ(t: Type) -> string {
+fn (p: mut Printer) typ_bare(t: Type) -> string {
     return match t {
         BorrowType(x)   => "borrow " + p.opt_type(x.elem)
         BoundParam(x)   => x.name + ": " + p.bound_list(x.bounds)
@@ -702,7 +730,7 @@ fn (p: mut Printer) opt_pattern(x: Option[ref Pattern]) -> string {
     return ""
 }
 
-fn (p: mut Printer) pattern(pt: Pattern) -> string {
+fn (p: mut Printer) pattern_bare(pt: Pattern) -> string {
     return match pt {
         WildcardPat(_) => "_"
         TypePat(x)     => {
@@ -1086,7 +1114,7 @@ fn opt_start(e: Option[ref Expr]) -> int {
     return 0
 }
 
-fn (p: mut Printer) expr(e: Expr) -> string {
+fn (p: mut Printer) expr_bare(e: Expr) -> string {
     return match e {
         Ident(x)         => x.name
         BasicLit(x)      => lit_text(x)
