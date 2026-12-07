@@ -1244,6 +1244,7 @@ typedef struct dx_sb {
 
 static inline dx_sb dx_sb_new(void) { return (dx_sb){NULL, 0, 0}; }
 void dx_sb_reserve(dx_sb *sb, dx_size extra);
+void dx_sb_reserve_exact(dx_sb *sb, dx_size n);
 void dx_sb_push_bytes(dx_sb *sb, const char *data, dx_size len);
 /* One byte, inline: code that builds its output a byte at a time (the
  * ciphers, the hashes' digests) otherwise pays a call and a memcpy each. */
