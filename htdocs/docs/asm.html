@@ -1378,9 +1378,38 @@ goes where its linker script wants it.</li>
 <p>Tested by <code>TestAsmFuncEmitted</code> in internal/cgen, which holds the
 emitted text on the three architectures (the section, the label, a
 <code>sym</code>, a <code>const</code>), and by the two programs above. 32-bit targets
-are still refused by name. Left for the next parts: the entries of
-the boot test in deox with its three <code>.S</code> files removed, then its
-timers.</p>
+are still refused by name.</p>
+<p><em>The second part is done:</em> the boot test has no <code>.S</code> file. Each
+kernel's entry is <code>_start</code> in its boot_ARCH.dx, an <code>extern "c"</code>
+function written in assembly, placed in <code>.text.boot</code> by <code>@section</code>,
+with <code>options(noreturn)</code>; the linker script's <code>ENTRY(_start)</code> finds
+it by its name, which is its symbol. What the three files held
+besides instructions is deox too:</p>
+<ul>
+<li><strong>The early stack</strong> is an exported array of a megabyte, aligned
+to 16, which lands in <code>.bss</code>; the entry names it by <code>sym</code> and
+adds its size.</li>
+<li><strong>The multiboot headers</strong> of the amd64 kernel are an array of
+nine <code>u32</code> in <code>@section(".multiboot")</code>, their checksums written
+as the numbers they are; the GDT is an array of three <code>u64</code>, and
+the six bytes <code>lgdt</code> reads are written by the entry, since a
+value's address is not a constant an initialiser can hold.</li>
+<li><strong>The 32-bit start of the amd64 kernel</strong> is in the same function:
+the template says <code>.code32</code>, and <code>.code64</code> after the far jump,
+which is written as its bytes (<code>.byte 0xea</code>, <code>.long 2f</code>,
+<code>.word 8</code>), which every assembler reads the same; whether gas
+and clang agree on an Intel-syntax spelling of a far jump to a
+label was not tried. Absolute addresses are <code>offset {name}</code>.</li>
+<li>**The host's <code>host_main</code>**, in C, is declared <code>extern "c"</code> and
+named by <code>sym</code>; the arm64 entry calls the deox half's <code>mmu_on</code>
+the same way.</li>
+</ul>
+<p>Tested by <code>TestBoot</code>: the three kernels boot under QEMU and print
+what they printed, with no assembly file compiled or linked. Its
+build uses the C backend; the objects also build under the LLVM
+backend, which was checked by hand and is not in a test. Left for
+the last part: the timers, and with them the first interrupt entry
+that runs.</p>
 </li>
 <li>**riscv64, <code>386</code>, <code>arm</code> and <code>riscv32</code>**, and the Cortex-Ms'
 switch. The step-2 program on each: <code>linux/386</code> and <code>linux/arm</code>
