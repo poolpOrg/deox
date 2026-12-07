@@ -1,0 +1,180 @@
+// slice, concat and the square root on a device against
+// tensor.Tensor's, bit for bit (docs/tensors.md, step 25): on every
+// axis of a tensor of rank 3, for f32, f16, bf16 and, where the device
+// has them, f64; and a tape's concat and slice no longer read a
+// tensor back.
+
+import "gpu"
+import "tensor"
+import "tensor/grad"
+
+// The ranges of an axis of n elements that a slice is tried on: all of
+// it, without its first, without its last, one from the middle.
+fn ranges(n: int) -> List[(int, int)] {
+    let mut out = [(int, int)][]
+    out.push((0, n))
+    out.push((1, n))
+    out.push((0, n - 1))
+    out.push((1, 2))
+    return out
+}
+
+// shape with its axis made n.
+fn with_axis(shape: []int, axis: int, n: int) -> List[int] {
+    let mut out = sh(shape)
+    out[axis] = n
+    return out
+}
+
+@test fn slice_and_concat_are_the_processors() -> ()! {
+    for dev in devices()? {
+        let shape = sh([3, 4, 5])
+        let t = random(shape[..], 21)
+        let d = upload(dev, t)?
+        for axis in 0..3 {
+            for (s, e) in ranges(shape[axis]) {
+                let what = f"{dev.name()}: slice({axis}, {s}, {e}) of {t.shape_text()}"
+                same_bits(what, d.slice(axis, s, e)?.to_host()?, t.slice(axis, s, e))
+            }
+            let u = random(with_axis(shape[..], axis, 2)[..], 22 + axis as u64)
+            let du = upload(dev, u)?
+            // A device tensor is not copied by naming it: each operand is
+            // a copy made on the device.
+            same_bits(f"{dev.name()}: concat of two along {axis}", concat([d.copy()?, du.copy()?], axis)?.to_host()?, tensor.concat([
+                t,
+                u,
+            ], axis))
+            same_bits(f"{dev.name()}: concat of three along {axis}", concat([
+                du.copy()?,
+                d.copy()?,
+                du.copy()?,
+            ], axis)?.to_host()?, tensor.concat([u, t, u], axis))
+            same_bits(f"{dev.name()}: concat of one along {axis}", concat([d.copy()?], axis)?.to_host()?, t)
+            // A slice and what is left of it put together are the tensor.
+            let head = d.slice(axis, 0, 1)?
+            let tail = d.slice(axis, 1, shape[axis])?
+            same_bits(f"{dev.name()}: a slice and the rest along {axis}", concat([head, tail], axis)?.to_host()?, t)
+        }
+        // A vector; and a slice of no elements, which a device cannot
+        // hold, as upload refuses a tensor of none.
+        let v = random(sh([7])[..], 30)
+        let dv = upload(dev, v)?
+        same_bits(f"{dev.name()}: a vector's slice", dv.slice(0, 2, 6)?.to_host()?, v.slice(0, 2, 6))
+        match dv.slice(0, 3, 3) {
+            Ok(_)  => panic(f"{dev.name()}: a slice of no elements was made")
+            Err(e) => assert(e.message() == "gpu: a buffer holds at least one element", e.message())
+        }
+    }
+    return Ok(())
+}
+
+@test fn the_square_root_is_correctly_rounded() -> ()! {
+    for dev in devices()? {
+        let mut xs = noise(500, 40)
+        for i in 0..xs.len() {
+            if xs[i] < 0.0 { xs[i] = -xs[i] }
+        }
+        // Zeros of both signs, a subnormal, the smallest normal, an
+        // infinity, a negative number, whose root is a NaN, and squares.
+        xs.push(0.0)
+        xs.push(-0.0)
+        xs.push(f32.from_bits(0x00000001))
+        xs.push(f32.from_bits(0x00800000))
+        xs.push(f32.from_bits(0x7f800000))
+        xs.push(-4.0)
+        xs.push(4.0)
+        xs.push(2.0)
+        xs.push(16777216.0)
+        let t = tensor.from_list(xs, sh([509])[..])
+        let got = upload(dev, t)?.sqrt()?.to_host()?
+        if paravirtual(dev) {
+            same_bits_or_nan(f"{dev.name()}: sqrt", got, t.sqrt())
+        } else {
+            same_bits_or_nan(f"{dev.name()}: sqrt", got, t.sqrt())
+            assert(f32.to_bits(got.data()[501]) == 0x80000000, f"{dev.name()}: the root of -0 is -0")
+        }
+    }
+    return Ok(())
+}
+
+fn halves[T: numeric](dev: gpu.Device, name: string) -> Result[(), gpu.Error] {
+    let shape = sh([2, 3, 5])
+    let t = random(shape[..], 50).to[T]()
+    let d = upload(dev, t)?
+    for axis in 0..3 {
+        let what = f"{dev.name()}: {name} along {axis}"
+        same_half(f"{what}: slice", d.slice(axis, 1, 2)?.to_host()?, t.slice(axis, 1, 2))
+        let u = random(with_axis(shape[..], axis, 3)[..], 51 + axis as u64).to[T]()
+        let du = upload(dev, u)?
+        same_half(f"{what}: concat", concat([du.copy()?, d.copy()?, du.copy()?], axis)?.to_host()?, tensor.concat([
+            u,
+            t,
+            u,
+        ], axis))
+    }
+    // An odd number of elements, so that the last word is half used.
+    let v = random(sh([7])[..], 55).to[T]()
+    let dv = upload(dev, v)?
+    same_half(f"{dev.name()}: {name}: an odd slice", dv.slice(0, 2, 5)?.to_host()?, v.slice(0, 2, 5))
+    let w = random(sh([9])[..], 56).map(fn(x) => if x < 0.0 { -x } else { x }).to[T]()
+    same_half(f"{dev.name()}: {name}: sqrt", upload(dev, w)?.sqrt()?.to_host()?, w.sqrt())
+    return Ok(())
+}
+
+@test fn half_and_double_tensors_too() -> ()! {
+    for dev in devices()? {
+        halves[f16](dev, "f16")?
+        halves[bf16](dev, "bf16")?
+        if !dev.has_f64() { continue }
+        let shape = sh([3, 2, 4])
+        let t = random(shape[..], 60).to[f64]()
+        let d = upload(dev, t)?
+        for axis in 0..3 {
+            let what = f"{dev.name()}: f64 along {axis}"
+            same64(f"{what}: slice", d.slice(axis, 1, 2)?.to_host()?, t.slice(axis, 1, 2))
+            let u = random(with_axis(shape[..], axis, 3)[..], 61 + axis as u64).to[f64]()
+            let du = upload(dev, u)?
+            same64(f"{what}: concat", concat([du.copy()?, d.copy()?, du.copy()?], axis)?.to_host()?, tensor.concat([
+                u,
+                t,
+                u,
+            ], axis))
+        }
+        let w = random(sh([33])[..], 65).map(fn(x) => if x < 0.0 { -x } else { x }).to[f64]()
+        same64(f"{dev.name()}: f64 sqrt", upload(dev, w)?.sqrt()?.to_host()?, w.sqrt())
+    }
+    return Ok(())
+}
+
+// A tape's concat and slice, and the square root Adam takes, are the
+// device's now: the gradient of a loss through them is the
+// processor's, and nothing is submitted before the result is read.
+@test fn a_tape_slices_and_joins_on_the_device() -> ()! {
+    let a = random(sh([4, 3])[..], 70)
+    let b = random(sh([2, 3])[..], 71)
+    let mut h = grad.host[f32]()
+    let (ha, hb) = (h.param(a), h.param(b))
+    let hj = h.concat([ha, hb], 0)
+    let hloss = h.sum(h.mul(hj, hj))
+    h.backward(hloss)?
+    for dev in devices()? {
+        let back = backend[f32](dev)
+        let mut g = grad.on(backend[f32](dev))
+        let (ga, gb) = (g.param(back.upload(a)?), g.param(back.upload(b)?))
+        // The values first: nothing is submitted until one is read.
+        let before = dev.submissions()
+        let gj = g.concat([ga, gb], 0)
+        let part = back.slice(g.value(gj), 0, 1, 5)?
+        let root = back.sqrt(back.mul(part, part)?)?
+        assert(dev.submissions() == before, f"{dev.name()}: {dev.submissions() - before} submissions before a read: something went to the processor and back")
+        same_bits(f"{dev.name()}: the joined value", g.value(gj).to_host()?, h.value(hj))
+        let hpart = h.value(hj).slice(0, 1, 5)
+        same_bits(f"{dev.name()}: the root of a slice's squares", root.to_host()?, (hpart * hpart).sqrt())
+        // Then the gradient, through concat's rule, which slices.
+        let gloss = g.sum(g.mul(gj, gj))
+        g.backward(gloss)?
+        near(f"{dev.name()}: a's gradient through concat", g.grad(ga).to_host()?, h.grad(ha), 1e-6)
+        near(f"{dev.name()}: b's gradient through concat", g.grad(gb).to_host()?, h.grad(hb), 1e-6)
+    }
+    return Ok(())
+}
