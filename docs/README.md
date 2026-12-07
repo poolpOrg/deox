@@ -55,7 +55,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Capabilities per package](capabilities.md) | [#19](https://github.com/poolpOrg/deox/issues/19) | built. | 7 of 7 |
 | [Kubernetes and a cloud SDK](cloud.md) | [#740](https://github.com/poolpOrg/deox/issues/740) | a sketch, being decided. | 0 of 6 |
 | [Commands as literals](commands.md) | [#20](https://github.com/poolpOrg/deox/issues/20) | built. | 6 of 6 |
-| [Components for large front ends](components.md) | [#743](https://github.com/poolpOrg/deox/issues/743) | a sketch, decided, being built step by step. | 7 of 8 |
+| [Components for large front ends](components.md) | [#743](https://github.com/poolpOrg/deox/issues/743) | built. | 8 of 8 |
 | [YAML and TOML](config-formats.md) | [#458](https://github.com/poolpOrg/deox/issues/458) | built. | 4 of 4 |
 | [Compile-time evaluation](consteval.md) | [#9](https://github.com/poolpOrg/deox/issues/9) | built but for step 7. | 6 of 7, 1 deferred |
 | [The core reference and its chapters](core-and-chapters.md) | [#608](https://github.com/poolpOrg/deox/issues/608) | done. | 8 of 8 |
