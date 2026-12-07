@@ -425,6 +425,8 @@ fn frame_header(data: string, at: int) -> Frame?! {
     let mut content: u64 = 0
     if flags & 8 != 0 {
         for k in 0..8 as int { content |= data[at + 6 + k] as u64 << (8 * k as u64) }
+        // A size no int holds is no content this decoder could give.
+        if content > int.max as u64 { return corrupt(at + 6, "a content size past what a length holds") }
     }
     return Ok(Some(Frame{ len: len, legacy: false, independent: flags & 0x20 != 0, block_checksum: flags & 0x10 != 0, content_checksum: flags & 4 != 0, has_size: flags & 8 != 0, content: content as int, block_max: block_bytes((bd >> 4) as int) }))
 }
