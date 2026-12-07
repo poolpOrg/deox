@@ -200,6 +200,11 @@ pub fn (c: mut Conn) set_stop(stop: chan ()) => c.stop = stop
 /// The application protocol agreed by ALPN.
 pub fn (c: Conn) alpn() -> string => c.info.get(fn(i) -> string { return i.alpn })
 
+/// Whether the handshake resumed an earlier connection's session by a
+/// ticket (`ClientConfig.tickets`), rather than run in full: the server
+/// then sent no certificate.
+pub fn (c: Conn) resumed() -> bool => c.info.get(fn(i) -> bool { return i.resumed })
+
 /// The peer's address.
 pub fn (c: Conn) remote_addr() -> string => c.info.get(fn(i) -> string { return i.remote })
 
