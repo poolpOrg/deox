@@ -1,0 +1,32 @@
+// A task's handle copied by a generic and taken through both copies:
+// the second take finds the result already taken and says so, and the
+// value is dropped once (the first take's, on the panic's way out).
+import "task"
+
+struct Conn {
+    id: string
+}
+
+fn (c: own Conn) drop() => println(f"drop {c.id}")
+
+fn dup[T](x: T) -> (T, T) {
+    let y = x
+    return (x, y)
+}
+
+fn main() {
+    let mut hs = [task.Handle[Conn]][]
+    with s = task.scope() {
+        hs.push(s.start(fn() -> Conn! => Ok(Conn{ id: "r" })))
+        match s.wait() {
+            Ok(_)  => { }
+            Err(e) => panic(e.message())
+        }
+    }
+    let h = hs.pop() or return
+    let (a, b) = dup(h)
+    let x = a.take()
+    println(f"took {x.id}")
+    let y = b.take()
+    println(f"took {y.id} again")
+}
