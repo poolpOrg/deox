@@ -284,3 +284,45 @@ fn test_key() -> PrivateKey => generate(2048) or panic("generating a key")
     let sig = key.sign_pss("sha256", "message") or panic("signing")
     for _ in 0..n { discard public.verify_pss("sha256", "message", sig) }
 }
+
+// A modulus of n bits, odd, with its top bit set: what an import
+// looks at, not a product of primes.
+fn modulus_of(bits: int) -> string {
+    let mut n = "\x80"
+    for _ in 1..bits / 8 { n.push_byte(0x5b) }
+    return n
+}
+
+// A key read from elsewhere is held to 1024 bits and to a public
+// exponent that is odd and 3 or more; generate's floor stays 2048.
+@test fn imports_refuse_small_moduli_and_exponents() {
+    for (bits, e, ok) in [
+        (512, "\x01\x00\x01", false),
+        (1016, "\x01\x00\x01", false),
+        (1024, "\x01\x00\x01", true),
+        (2048, "\x03", true),
+        (2048, "\x01", false),
+        (2048, "\x02", false),
+        (2048, "\x01\x00\x00", false),
+    ] {
+        let got = match public_from_components(modulus_of(bits), e) {
+            Ok(k)    => {
+                assert((k.bits() or 0) == bits, f"{bits} bits")
+                true
+            }
+            Err(err) => {
+                assert(match err { pkey.Error.WrongKey(_, _) => true, _ => false }, err.message())
+                false
+            }
+        }
+        assert(got == ok, f"{bits} bits, e of {e.len()} bytes: accepted {got}")
+    }
+    match public_from_components(modulus_of(512), "\x01\x00\x01") {
+        Err(e) => assert(e.message() == "the key is 512 bits long, not an RSA key of at least 1024 bits", e.message())
+        Ok(_)  => panic("a 512-bit key is refused")
+    }
+    match public_from_components(modulus_of(2048), "\x01") {
+        Err(e) => assert(e.message() == "the key is an RSA key with e = 1, not an RSA key whose public exponent is odd and 3 or more", e.message())
+        Ok(_)  => panic("e = 1 is refused")
+    }
+}
