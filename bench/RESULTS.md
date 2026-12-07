@@ -96,6 +96,7 @@ resource use (user and kernel time, context switches, page faults,
 peak RSS) for the median run of five, at `DEOX_WORKERS` 1, 4 and
 unset; `perf record -g -e cycles:u` on a `-profile` build for the
 user-mode share.
+
 ## 2026-12-07, dispatch: where the time goes, and a merge without a branch
 
 #1038 asks why Rust takes half of deox's time in `dispatch` (68.2 ms
