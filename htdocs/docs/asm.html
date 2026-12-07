@@ -1446,14 +1446,42 @@ gets there once the handler has run three times. No other
 interrupt or exception has an entry: one that arrived would stop
 the kernel, which the test's timeout would report.</p>
 </li>
-<li>**riscv64, <code>386</code>, <code>arm</code> and <code>riscv32</code>**, and the Cortex-Ms'
+<li>
+<p>**riscv64, <code>386</code>, <code>arm</code> and <code>riscv32</code>**, and the Cortex-Ms'
 switch. The step-2 program on each: <code>linux/386</code> and <code>linux/arm</code>
 under the user-mode QEMU the 32-bit steps use. A PendSV switch,
 driven by SysTick, on the two Cortex-M machines the firmware tests
 boot (<code>mps2-an505</code>, an M33, and <code>microbit</code>, an M0+), and a
 timer-driven one on <code>qemu-system-riscv32 -M virt</code>. The M4 and
 <code>none/riscv32</code> run only under user-mode QEMU in the suite, where
-there are no interrupts: there the step-2 program alone.</li>
+there are no interrupts: there the step-2 program alone.
+<em>In parts. The first is done, as far as this machine can show:</em>
+a function written in assembly is emitted on <code>386</code>, <code>arm</code> and
+<code>riscv32</code> as well, so on every architecture that has inline
+assembly. Every <code>arm</code> target is Thumb, a Cortex-M's only code: the
+emitted text says <code>.syntax unified</code> and <code>.thumb</code>, and marks the
+symbol a Thumb function, so that its address has the bit a branch
+to it needs. Nothing is refused by name any more but what the
+checker refuses, wasm.</p>
+<p>The step-2 and step-3 programs have <code>arm</code> and <code>riscv32</code> blocks, and
+<code>TestFreestanding</code> builds and runs both on each of its 32-bit
+cases: the Cortex-M4, the M0+ and the M33 under qemu-arm, and
+<code>none/riscv32</code> and the ESP32-C3's under qemu-riscv32. The <code>arm</code>
+blocks are written in the instructions a Cortex-M0+ has, so one
+block serves the three cores; the switch does not save <code>d8</code> to
+<code>d15</code>, which a function keeps where there is a floating-point
+unit, since a block cannot ask which core it is built for and the
+program computes with no float. A switch for a core with a unit
+saves them, in a file of its own.</p>
+<p><code>TestAsmFuncEmitted</code> holds the emitted text on the six
+architectures. Where this was written the bare-metal compilers
+whose libgcc those cases link are not installed, so the objects
+were assembled for each board and read, and CI is where the
+programs first ran. Left for the next parts: the step-2 program as
+a hosted one on <code>linux/386</code> and <code>linux/arm</code>, and the
+interrupt-driven switches on the Cortex-M machines and on
+<code>qemu-system-riscv32</code>.</p>
+</li>
 <li><strong>The persona page and the docs.</strong> SPEC §9 and §12, SYNTAX §12,
 docs/freestanding.md's "No interrupt calling convention", the
 systems persona's "not yet a fit if" line, and #963 closed.</li>
