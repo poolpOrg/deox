@@ -26,7 +26,7 @@ struct Node {
     next: Option[ref mut Node]
 }
 
-fn node(n: int, next: own Option[ref mut Node]) -> ref mut Node {
+fn node(n: int, next: Option[ref mut Node]) -> ref mut Node {
     return ref mut Node{ name: f"node-{n}", next: next }
 }
 

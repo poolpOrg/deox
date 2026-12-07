@@ -33,7 +33,7 @@ fn area(s: Shape) -> i64 {
     }
 }
 
-fn pick[T](a: own T, b: own T, left: bool) -> T {
+fn pick[T](a: T, b: T, left: bool) -> T {
     if left { return a }
     return b
 }

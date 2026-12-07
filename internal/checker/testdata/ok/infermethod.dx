@@ -81,12 +81,12 @@ interface Opener {
 
 fn Reader.open(c: Conn) -> int => c.id * 2
 
-fn opened[T: Opener](c: own Conn) -> int => T.open(c)
+fn opened[T: Opener](c: Conn) -> int => T.open(c)
 
-fn drain[S: Sink](s: S, c: own Conn) -> int => s.take(c)
+fn drain[S: Sink](s: S, c: Conn) -> int => s.take(c)
 
 // The Conn is closed after take and before the line that follows it.
-fn drained_then[S: Sink](s: S, c: own Conn) -> int {
+fn drained_then[S: Sink](s: S, c: Conn) -> int {
     let got = s.take(c)
     println("after take")
     return got

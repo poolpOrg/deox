@@ -11,7 +11,7 @@ struct Node[M] {
     by_name: Map[string, M]
 }
 
-fn el[M](tag: string, attrs: List[string], kids: own List[Node[M]], by_name: own Map[string, M]) -> Node[M] {
+fn el[M](tag: string, attrs: List[string], kids: List[Node[M]], by_name: Map[string, M]) -> Node[M] {
     return Node[M]{ tag: tag, attrs: attrs, kids: kids, by_name: by_name }
 }
 
@@ -23,7 +23,7 @@ fn hr[M]() -> Node[M] {
     return el(tag, [], [], [string, M]{})
 }
 
-fn div[M](kids: own List[Node[M]]) -> Node[M] => el("div", ["class"], kids, [string, M]{})
+fn div[M](kids: List[Node[M]]) -> Node[M] => el("div", ["class"], kids, [string, M]{})
 
 // A function that calls itself: its own M, bound by the result wanted.
 fn nest[M](depth: int) -> Node[M] {
