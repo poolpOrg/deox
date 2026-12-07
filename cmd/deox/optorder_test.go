@@ -51,6 +51,15 @@ func TestOptionOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, f := range files {
+		if f.IsDir() {
+			// What is not a source file, the fuzz corpus under
+			// testdata, is the real one's, linked as the other
+			// packages' files are.
+			if err := os.Symlink(filepath.Join(std, "prelude", f.Name()), filepath.Join(prelude, f.Name())); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
 		b, err := os.ReadFile(filepath.Join(std, "prelude", f.Name()))
 		if err != nil {
 			t.Fatal(err)
