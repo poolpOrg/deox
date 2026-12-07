@@ -120,8 +120,9 @@ func Build(o Options) error {
 	}
 	// The host twice: without tasks, for a program that has none, which
 	// then needs no Asyncify and no binaryen; and with them, for one
-	// that has tasks or fetches (a fetch parks its task, and only the
-	// host with tasks defines it).
+	// that has tasks or waits on the page (a wait on a promise, std/web's
+	// fetch among them, parks its task, and only the host with tasks
+	// defines it).
 	if err := compile("host.c", "host_plain.o", false, "-DDX_WASM_NO_TASKS=1"); err != nil {
 		return err
 	}
@@ -147,8 +148,8 @@ func Build(o Options) error {
 	}
 	// A page cannot block: a program for one that sleeps, even with no
 	// tasks, is linked with the scheduler, whose idle is the page's
-	// (docs/web-event-loop.md). One that fetches already is, since only
-	// the host with tasks defines the fetch.
+	// (docs/web-event-loop.md). One that waits on a promise already is,
+	// since only the host with tasks defines the wait.
 	plain := filepath.Join(tmp, "plain.wasm")
 	if _, err := link("host_plain.o", plain); err == nil {
 		data, err := os.ReadFile(plain)

@@ -600,7 +600,9 @@ The steps, after the first three of the freestanding build:
    has JSPI:
    docs/web-event-loop.md.) A module imports
    `deox_web` only when its program fetches, so the others still run
-   under wasmtime. `deox web PATH` writes `app.wasm`, the host and an
+   under wasmtime. (Since #1116 a fetch is std/web's `extern "js"`
+   module, imported only by a program that fetches, and `deox_web` is
+   gone.) `deox web PATH` writes `app.wasm`, the host and an
    `index.html` that runs the program with `?arg=` for arguments.
    `TestWeb` runs `diff`'s selftest under node, where it prints what it
    prints under wasmtime, and a program that sleeps in tasks, reads and
