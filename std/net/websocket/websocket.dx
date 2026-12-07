@@ -436,7 +436,7 @@ pub fn (w: mut MessageWriter) write(data: string) -> ()! => w.part(data, false)
 
 /// Ends the message. A writer that is dropped without it leaves the
 /// message unfinished, and the connection of no use for another.
-pub fn (w: own MessageWriter) close() -> ()! {
+pub fn (w: MessageWriter) close() -> ()! {
     let mut last = w
     return last.part("", true)
 }
@@ -499,7 +499,7 @@ fn watchdog(raw: http.Raw, limit: time.Duration) {
 }
 
 // A connection over raw, the handshake done.
-fn connect(raw: own http.Raw, server: bool, opts: Options, proto: string, agreed: Agreed?) -> Conn {
+fn connect(raw: http.Raw, server: bool, opts: Options, proto: string, agreed: Agreed?) -> Conn {
     let mut pack = packer(opts.compression_level, true)
     let mut unpack = unpacker(true)
     let mut compressed = false
@@ -664,7 +664,7 @@ fn code_for(e: Error) -> int {
 // why, when the error is the peer's doing and none went out yet, and
 // then the connection itself. A read that was only stopped ends
 // nothing.
-fn (c: mut Conn) fail(e: own Error) -> Error {
+fn (c: mut Conn) fail(e: Error) -> Error {
     match e {
         Cancelled => return e
         _         => { }
@@ -787,7 +787,7 @@ pub fn (c: mut Conn) read_until(stop: chan ()) -> Message! {
 /// before it, and closes the connection. Ok when the peer answered;
 /// Timeout when it did not in time; the connection is closed either
 /// way. On a connection that is over already it does nothing.
-pub fn (c: own Conn) close(code: int, reason: string) -> ()! {
+pub fn (c: Conn) close(code: int, reason: string) -> ()! {
     let mut conn = c
     match conn.failed {
         Some(_) => return Ok
@@ -862,7 +862,7 @@ pub struct Pending {
 /// one that hands connections over (http.Response.take_over). It
 /// waits for the response to be returned from the handler, so the
 /// handler gives the Pending to another task and returns.
-pub fn (p: own Pending) wait() -> Conn? {
+pub fn (p: Pending) wait() -> Conn? {
     let raw = p.taking.wait()?
     return Some(connect(raw, true, p.opts, p.proto, p.agreed))
 }
@@ -946,7 +946,7 @@ fn list_of_exact(h: http.Headers, name: string) -> List[string] {
     return out
 }
 
-fn serve_with[F: fn(own Conn) + shareable + copyable](p: Pending, f: own F) {
+fn serve_with[F: fn(own Conn) + shareable + copyable](p: Pending, f: F) {
     let conn = p.wait() or return
     f(conn)
 }
@@ -957,7 +957,7 @@ fn serve_with[F: fn(own Conn) + shareable + copyable](p: Pending, f: own F) {
 /// accept refuses the request. f is a named function, or a closure
 /// without captures. It owns the connection: when it returns without
 /// close, the connection is dropped.
-pub fn upgrade[F: fn(own Conn) + shareable + copyable](req: http.Request, opts: Options, f: own F) -> http.Response {
+pub fn upgrade[F: fn(own Conn) + shareable + copyable](req: http.Request, opts: Options, f: F) -> http.Response {
     match accept(req, opts) {
         Ok((resp, pending)) => {
             // The task outlives the handler, which returns the 101 before
@@ -989,7 +989,7 @@ fn reserved(name: string) -> bool {
 /// target is the ws:// or wss:// URL, of which the host and the path
 /// are sent. The stream's own stop channel bounds the handshake, and
 /// opts.handshake_timeout does not.
-pub fn client[S: http.Stream + shareable](stream: own S, target: string, opts: Options) -> Conn! {
+pub fn client[S: http.Stream + shareable](stream: S, target: string, opts: Options) -> Conn! {
     let u = parse_target(target)?
     return shake(stream, u, opts)
 }
@@ -1022,7 +1022,7 @@ fn handshake_failed(e: http.Error) -> Error {
 }
 
 // The opening handshake of a client on stream, and the connection.
-fn shake[S: http.Stream + shareable](stream: own S, u: url.Url, opts: Options) -> Conn! {
+fn shake[S: http.Stream + shareable](stream: S, u: url.Url, opts: Options) -> Conn! {
     // The request goes out through http, which refuses a header that
     // could be read as two.
     let mut as_http = u

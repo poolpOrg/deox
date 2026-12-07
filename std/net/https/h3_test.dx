@@ -11,7 +11,7 @@ import "os"
 import "task"
 import "time"
 
-fn serve_all_task(l: own tls.Listener, q: own quic.Listener, h: Versions) {
+fn serve_all_task(l: tls.Listener, q: quic.Listener, h: Versions) {
     discard serve_all(l, q, h)
 }
 
@@ -74,7 +74,7 @@ fn serve_all_task(l: own tls.Listener, q: own quic.Listener, h: Versions) {
     return Ok
 }
 
-fn serve_alt(l: own tls.Listener, h: AltSvc[Versions]) {
+fn serve_alt(l: tls.Listener, h: AltSvc[Versions]) {
     discard serve(l, h)
 }
 

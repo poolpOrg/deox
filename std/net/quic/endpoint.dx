@@ -215,7 +215,7 @@ fn (c: Conn) ended_io() -> io.Error {
 }
 
 // Hands a request to the task: false if it is gone.
-fn (c: Conn) post(r: own Req) -> bool {
+fn (c: Conn) post(r: Req) -> bool {
     select {
         c.reqs <- r => {
             return true
@@ -226,7 +226,7 @@ fn (c: Conn) post(r: own Req) -> bool {
     }
 }
 
-fn (c: Conn) ask_u64(r: own Req, reply: chan Result[u64, ConnError]) -> Result[u64, ConnError] {
+fn (c: Conn) ask_u64(r: Req, reply: chan Result[u64, ConnError]) -> Result[u64, ConnError] {
     if !c.post(r) { return Err(c.ended()) }
     select {
         got = <-reply => {
@@ -485,7 +485,7 @@ pub fn (s: mut Stream) stop_sending(code: u64) {
 /// its request is still read. Each half dropped before its direction
 /// is finished lets go of that direction alone, as a whole stream
 /// lets go of both: what it sends is reset, what it reads is stopped.
-pub fn (s: own Stream) split() -> (SendStream, RecvStream) {
+pub fn (s: Stream) split() -> (SendStream, RecvStream) {
     let mut whole = s
     let send = Stream{ id: whole.id, conn: whole.conn.copy(), read_done: true, write_done: whole.write_done, half: true, drop_code: whole.drop_code }
     let recv = Stream{ id: whole.id, conn: whole.conn.copy(), read_done: whole.read_done, write_done: true, half: true, drop_code: whole.drop_code }
@@ -575,7 +575,7 @@ struct Outlet {
 
 fn outlet() -> Outlet => Outlet{ out: chan Dgram(1024), nudge: chan ()(1) }
 
-fn (o: Outlet) send(data: own string, to: own string) {
+fn (o: Outlet) send(data: string, to: string) {
     select {
         o.out <- Dgram{ data: data, from: to } => {}
         _ => {}
@@ -710,7 +710,7 @@ enum Setup {
     Server(cfg: ServerConfig, lim: Limits, retried: (string, string)?)
 }
 
-fn machine_of(setup: own Setup) -> Machine! {
+fn machine_of(setup: Setup) -> Machine! {
     match own setup {
         Client(cfg, addr, lim)    => return client_machine(cfg, lim, system_random, addr, time.now())
         Server(cfg, lim, retried) => {
@@ -721,7 +721,7 @@ fn machine_of(setup: own Setup) -> Machine! {
     }
 }
 
-fn conn_task(setup: own Setup, o: Outlet, inbox: chan Dgram, reqs: chan Req, gone: chan (), ready: chan (), info: own sync.Mutex[Info], reg: own Registry?, quit: chan ()?, rebind: chan net.Udp?) {
+fn conn_task(setup: Setup, o: Outlet, inbox: chan Dgram, reqs: chan Req, gone: chan (), ready: chan (), info: sync.Mutex[Info], reg: Registry?, quit: chan ()?, rebind: chan net.Udp?) {
     let mut m = match machine_of(setup) {
         Ok(m)  => m
         Err(e) => {
@@ -883,7 +883,7 @@ fn closed_error(m: Machine) -> ConnError {
     }
 }
 
-fn take_req(m: mut Machine, w: mut Waits, r: own Req) {
+fn take_req(m: mut Machine, w: mut Waits, r: Req) {
     match own r {
         Open(bidi, reply)         => w.opens.push(StreamWait{ bidi: bidi, reply: reply })
         Accept(bidi, reply)       => w.accepts.push(StreamWait{ bidi: bidi, reply: reply })
@@ -1117,14 +1117,14 @@ pub struct Listener {
 /// Listens on "host:port" (port 0 for any) with a server's
 /// configuration. A client's first Initial makes a connection, which
 /// accept hands over once its handshake is done.
-pub fn listen(addr: string, cfg: own ServerConfig) -> Result[Listener, ConnError] {
+pub fn listen(addr: string, cfg: ServerConfig) -> Result[Listener, ConnError] {
     return listen_with(addr, cfg, limits(), 64)
 }
 
 // listen with limits, and the count of handshakes in progress past
 // which a client must prove its address with a Retry first (§8.1.2):
 // 0 for always.
-fn listen_with(addr: string, cfg: own ServerConfig, lim: Limits, retry_after: int) -> Result[Listener, ConnError] {
+fn listen_with(addr: string, cfg: ServerConfig, lim: Limits, retry_after: int) -> Result[Listener, ConnError] {
     let sock = match net.bind_udp(addr) {
         Ok(s)  => s
         Err(e) => return Err(ConnError.Io(err: e))
@@ -1218,7 +1218,7 @@ fn (t: Minter) check(addr: string, token: string, now: int) -> (string, string)?
 // speak. The tasks of the socket and of the connections are its own,
 // cancelled and joined when it returns: when the listener is closed,
 // or its task cancelled.
-fn listen_task(sock: own net.Udp, cfg: own ServerConfig, lim: Limits, retry_after: int, accepted: chan Conn, quit: chan (), reg: own Registry) {
+fn listen_task(sock: net.Udp, cfg: ServerConfig, lim: Limits, retry_after: int, accepted: chan Conn, quit: chan (), reg: Registry) {
     let inbox = chan Dgram(1024)
     let o = outlet()
     let kids = task.group()

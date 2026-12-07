@@ -27,7 +27,7 @@ import "time"
     assert(!open.arm(time.second) && !open.timed_out(), "stopped with its server")
 }
 
-fn nudge_soon(w: own Watch) {
+fn nudge_soon(w: Watch) {
     time.sleep(20 * time.millisecond)
     w.nudge()
 }

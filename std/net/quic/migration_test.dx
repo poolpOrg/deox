@@ -92,7 +92,7 @@ fn (m: mut Machine) send_datagram_ping() => m.spaces[2].ping = true
 // ---------------------------------------------------------------------------
 // Two ends over the loopback
 
-fn echo_conn(c: own Conn) {
+fn echo_conn(c: Conn) {
     let streams = task.group()
     loop {
         match c.accept_stream() {

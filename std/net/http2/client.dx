@@ -53,13 +53,13 @@ fn (f: Feed) poke() {
     }
 }
 
-fn (f: Feed) put(piece: own string) {
+fn (f: Feed) put(piece: string) {
     f.state.lock(fn(p) { p.pieces.push_back(piece) })
     f.poke()
 }
 
 // The end of the body: its trailers, or why it ended short.
-fn (f: Feed) end(outcome: own http.Response!) {
+fn (f: Feed) end(outcome: http.Response!) {
     match own outcome {
         Ok(resp) => f.state.lock(fn(p) {
             p.over = true
@@ -86,7 +86,7 @@ fn (b: Back) wake() {
 
 // Hands a call its outcome: the reply, or the end of the body of one
 // whose head has gone.
-fn deliver(call: own Call, outcome: own http.Response!) {
+fn deliver(call: Call, outcome: http.Response!) {
     if call.headed {
         if let Some(f) = call.feed { f.end(outcome) }
         return
@@ -138,7 +138,7 @@ struct Ping {
 /// known to take the preface. The task behind the connection owns the
 /// stream and closes it when the connection ends: on close(), when
 /// the server goes away, or after cfg.idle_timeout without a request.
-pub fn connect[S: http.Stream + shareable](stream: own S, cfg: Client) -> ClientConn {
+pub fn connect[S: http.Stream + shareable](stream: S, cfg: Client) -> ClientConn {
     let cc = ClientConn{
         calls: chan Call(16),
         nudge: chan ()(1),
@@ -277,7 +277,7 @@ pub fn (cc: ClientConn) open(req: http.Request, stop: chan ()) -> (http.Response
     return Ok((head, new_body(Back{ nudge: cc.nudge, cancels: cc.cancels.copy() }, feed, gone, stop, chan ()(1))))
 }
 
-fn (cc: ClientConn) call(req: http.Request, stop: chan (), feed: own Feed?, gone: own sync.AtomicInt) -> http.Response! {
+fn (cc: ClientConn) call(req: http.Request, stop: chan (), feed: Feed?, gone: sync.AtomicInt) -> http.Response! {
     if cc.spent.load() != 0 { return Err(Unprocessed) }
     let call = Call{ req: req.copy(), reply: chan http.Response!(1), gone: gone.copy(), refused: 0, feed: feed, headed: false }
     let reply = call.reply
@@ -603,7 +603,7 @@ pub struct Body {
     owed: int
 }
 
-fn new_body(back: own Back, feed: own Feed, gone: own sync.AtomicInt, stop: chan (), ended: chan ()) -> Body {
+fn new_body(back: Back, feed: Feed, gone: sync.AtomicInt, stop: chan (), ended: chan ()) -> Body {
     return Body{ back: back, feed: feed, gone: gone, stop: stop, ended_ch: ended, held: "", pos: 0, over: false, trailers: http.headers(), owed: 0 }
 }
 

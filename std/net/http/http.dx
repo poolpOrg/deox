@@ -338,7 +338,7 @@ pub fn request_to(method: string, u: url.Url, body: string) -> Request {
 /// The response may come before the body has ended, and ClientConn's
 /// open returns its head as soon as it arrives. HTTP/1.1 does not send
 /// one: write_request refuses it.
-pub fn streaming_request[P: Producer + shareable](method: string, target: string, content_type: string, p: own P) -> Request! {
+pub fn streaming_request[P: Producer + shareable](method: string, target: string, content_type: string, p: P) -> Request! {
     let mut r = request(method, target, "")?
     r.headers.set("Content-Type", content_type)
     r.producer = Some(Making{ p: Some(p), t: None })
@@ -433,7 +433,7 @@ pub interface Trailing {
 /// after the response's own. Over HTTP/1.1 they follow the last chunk,
 /// over HTTP/2 they are the last header block; an HTTP/1.0 client, a
 /// HEAD, a 204 and a 304 get none.
-pub fn streaming_trailed[P: Trailing + shareable](status: int, content_type: string, p: own P) -> Response {
+pub fn streaming_trailed[P: Trailing + shareable](status: int, content_type: string, p: P) -> Response {
     let mut r = typed(status, content_type, "")
     r.producer = Some(Making{ p: None, t: Some(p) })
     return r
@@ -459,7 +459,7 @@ pub fn (r: Response) produced_trailers() -> Headers {
 /// 204, a 304 or a 1xx p is not asked for anything. The server's
 /// write_timeout is for each piece, not for the body. The trailers of
 /// the response follow the last chunk.
-pub fn streaming[P: Producer + shareable](status: int, content_type: string, p: own P) -> Response {
+pub fn streaming[P: Producer + shareable](status: int, content_type: string, p: P) -> Response {
     let mut r = typed(status, content_type, "")
     r.producer = Some(Making{ p: Some(p), t: None })
     return r
@@ -767,7 +767,7 @@ pub fn (b: Body[R]) trailers() -> Headers => b.at.trailers
 
 /// The buffered stream the body came on. Once the body is finished,
 /// what the buffer holds is what follows it on the stream.
-pub fn (b: own Body[R]) into_source() -> io.BufReader[R] {
+pub fn (b: Body[R]) into_source() -> io.BufReader[R] {
     let Body{ src, at: _, end: _ } = b
     return src
 }
@@ -862,7 +862,7 @@ pub fn read_response_with[R: io.Reader](r: mut io.BufReader[R], head: bool, lim:
 /// Body that follows it, to read as it arrives. For a HEAD request, or
 /// a status without a body, the Body is empty whatever the headers
 /// say.
-pub fn read_response_head[R: io.Reader](r: own io.BufReader[R], head: bool, lim: Limits) -> (Response, Body[R])! {
+pub fn read_response_head[R: io.Reader](r: io.BufReader[R], head: bool, lim: Limits) -> (Response, Body[R])! {
     let mut src = r
     let (resp, f) = read_response_start(&src, head, lim, int.max)?
     return Ok((resp, Body[R]{ src: src, at: cursor(f, lim, int.max), end: None }))
@@ -1129,7 +1129,7 @@ pub fn (c: Client) outgoing(req: Request) -> Request! {
 /// is written, and the response is read within the client's limits.
 /// The stream comes back with the outcome, for its owner to close.
 /// This is what a transport other than TCP builds on.
-pub fn (c: Client) exchange_on[S: io.Reader + io.Writer](stream: own S, out: Request) -> (Response!, S) {
+pub fn (c: Client) exchange_on[S: io.Reader + io.Writer](stream: S, out: Request) -> (Response!, S) {
     let mut conn = stream
     match write_request(&conn, out) {
         Ok(_)  => { }
@@ -1204,7 +1204,7 @@ pub fn redirected(req: Request, resp: Response) -> Request?! {
 }
 
 // The exchanges of one call: the request, then each redirect.
-fn (c: Client) follow(req: own Request, stop: chan ()) -> Response! {
+fn (c: Client) follow(req: Request, stop: chan ()) -> Response! {
     let mut current = req
     let mut hops = 0
     loop {
@@ -1218,7 +1218,7 @@ fn (c: Client) follow(req: own Request, stop: chan ()) -> Response! {
 
 // follow up to the head of the last response. The body of a redirect
 // is not read: it goes with its connection.
-fn (c: Client) follow_head(req: own Request, stop: chan ()) -> (Response, Body[net.Conn])! {
+fn (c: Client) follow_head(req: Request, stop: chan ()) -> (Response, Body[net.Conn])! {
     let mut current = req
     let mut hops = 0
     loop {
@@ -1279,7 +1279,7 @@ pub struct Deadline {
 /// Starts the client's timeout: the result's stop() is done when stop
 /// receives or closes, or when the timeout passes. Without a timeout
 /// it is stop itself.
-pub fn (c: Client) deadline(stop: own chan ()) -> Deadline {
+pub fn (c: Client) deadline(stop: chan ()) -> Deadline {
     let late = sync.atomic(0)
     if c.timeout <= 0 as time.Duration {
         return Deadline{ watched: stop, ctx: context.background(), late: late, timed: false, tasks: task.group() }
@@ -1333,15 +1333,15 @@ fn (r: own Release) drop() {
 /// whole call ends with Timeout once the client's timeout has passed.
 /// Inside a task scope it ends with Cancelled when the scope is
 /// cancelled, by its deadline or a sibling's error (task.done()).
-pub fn (c: Client) send(req: own Request) -> Response! => c.send_until(req, task.done())
+pub fn (c: Client) send(req: Request) -> Response! => c.send_until(req, task.done())
 
 /// send, given up with Cancelled once ctx is done.
-pub fn (c: Client) send_ctx(ctx: context.Context, req: own Request) -> Response! {
+pub fn (c: Client) send_ctx(ctx: context.Context, req: Request) -> Response! {
     return c.send_until(req, ctx.done())
 }
 
 /// send, given up with Cancelled once stop receives or closes.
-pub fn (c: Client) send_until(req: own Request, stop: own chan ()) -> Response! {
+pub fn (c: Client) send_until(req: Request, stop: chan ()) -> Response! {
     let limit = c.deadline(stop)
     let out = c.follow(req, limit.stop())
     let late = limit.finish()
@@ -1371,14 +1371,14 @@ pub struct Incoming[S: io.Reader] {
 pub fn (r: Incoming[S]) ok() -> bool => r.status >= 200 && r.status < 300
 
 /// The body, to read on its own: `io.buffered(resp.into_body())`.
-pub fn (r: own Incoming[S]) into_body() -> Body[S] {
+pub fn (r: Incoming[S]) into_body() -> Body[S] {
     let Incoming{ status: _, reason: _, headers: _, body, max_body: _ } = r
     return body
 }
 
 /// What is left of the body, read whole under the client's
 /// Limits.max_body as send reads it; BodyTooLarge past it.
-pub fn (r: own Incoming[S]) text() -> string! {
+pub fn (r: Incoming[S]) text() -> string! {
     let max = r.max_body
     let mut b = r.into_body()
     match b.at.framing {
@@ -1405,17 +1405,17 @@ pub fn (r: own Incoming[S]) text() -> string! {
 /// dropped. Inside a task scope the call and a read of the body that
 /// waits end with Cancelled when the scope is cancelled, by its
 /// deadline or a sibling's error (task.done()).
-pub fn (c: Client) open(req: own Request) -> Incoming[net.Conn]! => c.open_until(req, task.done())
+pub fn (c: Client) open(req: Request) -> Incoming[net.Conn]! => c.open_until(req, task.done())
 
 /// open, given up with Cancelled once ctx is done: a read of the body
 /// that waits then ends with io.Error.Cancelled.
-pub fn (c: Client) open_ctx(ctx: context.Context, req: own Request) -> Incoming[net.Conn]! {
+pub fn (c: Client) open_ctx(ctx: context.Context, req: Request) -> Incoming[net.Conn]! {
     return c.open_until(req, ctx.done())
 }
 
 /// open, given up with Cancelled once stop receives or closes, during
 /// the head or the body.
-pub fn (c: Client) open_until(req: own Request, stop: own chan ()) -> Incoming[net.Conn]! {
+pub fn (c: Client) open_until(req: Request, stop: chan ()) -> Incoming[net.Conn]! {
     let limit = c.deadline(stop)
     let got = c.follow_head(req, limit.stop())
     match own got {
@@ -1824,7 +1824,7 @@ fn stream_body[S: io.Reader + io.Writer](r: mut io.BufReader[S], resp: Response,
 /// server over a transport of its own calls this; it cannot hand the
 /// stream to a handler, so a response that asks for it (take_over) is
 /// answered with 500. serve_conn is the one that can.
-pub fn (s: Server) serve_stream[S: io.Reader + io.Writer, H: Handler](stream: own S, h: H, w: own Watch) -> S {
+pub fn (s: Server) serve_stream[S: io.Reader + io.Writer, H: Handler](stream: S, h: H, w: Watch) -> S {
     let mut r = io.buffered(stream)
     loop {
         match serve_one(&r, h, s, w, false) {
@@ -1845,7 +1845,7 @@ pub fn (s: Server) serve_stream[S: io.Reader + io.Writer, H: Handler](stream: ow
 /// the bytes of the stream move through the Raw that the handler's
 /// side waits for until that side closes it, the peer goes away or the
 /// server stops. The stream must already watch w.stop().
-pub fn (s: Server) serve_conn[S: Stream, H: Handler](stream: own S, h: H, w: own Watch) {
+pub fn (s: Server) serve_conn[S: Stream, H: Handler](stream: S, h: H, w: Watch) {
     let mut r = io.buffered(stream)
     loop {
         match serve_one(&r, h, s, w, true) {
@@ -1877,7 +1877,7 @@ pub fn (s: Server) serve_conn[S: Stream, H: Handler](stream: own S, h: H, w: own
     r.into_source().close()
 }
 
-fn connection[H: Handler + shareable + copyable](conn: own net.Conn, h: own H, cfg: Server, w: own Watch) {
+fn connection[H: Handler + shareable + copyable](conn: net.Conn, h: H, cfg: Server, w: Watch) {
     let mut c = conn
     // The connection waits on its own channel: the server's keeper of
     // deadlines closes it when a deadline passes or the server stops.
@@ -1916,7 +1916,7 @@ pub interface Stream {
 /// plain close over unread bytes makes the system reset the
 /// connection, and a reset can destroy the answer before the peer has
 /// read it.
-pub fn hang_up[S: Stream](stream: own S) {
+pub fn hang_up[S: Stream](stream: S) {
     let mut s = stream
     s.set_stop(time.after(500 * time.millisecond))
     s.close_write()
@@ -2058,7 +2058,7 @@ pub fn (r: Raw) stalled() -> time.Duration {
 
 // Writes one piece and tells its sender how it went; false when the
 // stream is of no more use.
-fn (r: Raw) put[S: Stream](s: mut S, o: own Outgoing) -> bool {
+fn (r: Raw) put[S: Stream](s: mut S, o: Outgoing) -> bool {
     s.set_stop(r.quit)
     r.writing.store(time.now())
     let outcome = s.write(o.data)
@@ -2076,7 +2076,7 @@ fn (r: Raw) put[S: Stream](s: mut S, o: own Outgoing) -> bool {
 // stream's stop channel is the kick while it reads and the end of the
 // connection while it writes, so a kick never cuts a write short.
 // first is what was read from the stream before the Raw was made.
-fn pump[S: Stream](stream: own S, first: string, r: own Raw) {
+fn pump[S: Stream](stream: S, first: string, r: Raw) {
     let mut s = stream
     let mut held = first
     let mut open = true
@@ -2162,7 +2162,7 @@ fn relay_stop(stop: chan (), r: Raw) {
 /// closed or the peer is gone. first is what was already read from the
 /// stream and not used, the buffered() of an io.BufReader for one; it
 /// is what the first recv returns.
-pub fn take[S: Stream + shareable](stream: own S, first: string) -> Raw {
+pub fn take[S: Stream + shareable](stream: S, first: string) -> Raw {
     let r = new_raw()
     // The task's closure cannot move what it captured out, so the
     // stream is handed over in a slot it is taken from.
@@ -2293,7 +2293,7 @@ fn (s: Server) tick() -> time.Duration {
 /// tasks of a scope (std/task): serve returns once every one of them
 /// has ended, and when the task that serves is cancelled, as a task of
 /// a scope of its own, accept fails and the connections are cancelled.
-pub fn (s: Server) serve[H: Handler + shareable + copyable](l: own net.Listener, h: own H) -> ()! {
+pub fn (s: Server) serve[H: Handler + shareable + copyable](l: net.Listener, h: H) -> ()! {
     let keeper = s.keeper()
     let mut pause = 0 as time.Duration
     with conns = task.scope() {
@@ -2331,7 +2331,7 @@ pub fn (s: Server) serve[H: Handler + shareable + copyable](l: own net.Listener,
 
 /// serve until ctx is done: accept stops, the listener closes, and
 /// every connection's next wait ends. Returns Ok then.
-pub fn (s: Server) serve_ctx[H: Handler + shareable + copyable](l: own net.Listener, h: own H, ctx: own context.Context) -> ()! {
+pub fn (s: Server) serve_ctx[H: Handler + shareable + copyable](l: net.Listener, h: H, ctx: context.Context) -> ()! {
     let mut stopping = l
     stopping.set_stop(ctx.done())
     return match s.serve(stopping, h) {
@@ -2343,19 +2343,19 @@ pub fn (s: Server) serve_ctx[H: Handler + shareable + copyable](l: own net.Liste
 /// Accepts connections until accept fails; each one is a task that
 /// serves requests with a copy of the handler, with the limits and
 /// timeouts of server().
-pub fn serve[H: Handler + shareable + copyable](l: own net.Listener, h: own H) -> ()! {
+pub fn serve[H: Handler + shareable + copyable](l: net.Listener, h: H) -> ()! {
     return server().serve(l, h)
 }
 
 /// Listens on "host:port" and serves.
-pub fn listen_and_serve[H: Handler + shareable + copyable](addr: string, h: own H) -> ()! {
+pub fn listen_and_serve[H: Handler + shareable + copyable](addr: string, h: H) -> ()! {
     let l = net.listen(addr)?
     return serve(l, h)
 }
 
 /// serve until ctx is done: accept stops, the listener closes, and
 /// every connection's next wait ends. Returns Ok then.
-pub fn serve_ctx[H: Handler + shareable + copyable](l: own net.Listener, h: own H, ctx: own context.Context) -> ()! {
+pub fn serve_ctx[H: Handler + shareable + copyable](l: net.Listener, h: H, ctx: context.Context) -> ()! {
     return server().serve_ctx(l, h, ctx)
 }
 
@@ -2370,17 +2370,17 @@ pub struct FnHandler[F: fn(Request) -> Response + shareable + copyable] {
 pub fn (h: FnHandler[F]) handle(req: Request) -> Response => (h.f)(req)
 
 /// A function as a Handler, for serve and serve_ctx.
-pub fn fn_handler[F: fn(Request) -> Response + shareable + copyable](f: own F) -> FnHandler[F] {
+pub fn fn_handler[F: fn(Request) -> Response + shareable + copyable](f: F) -> FnHandler[F] {
     return FnHandler[F]{ f: f }
 }
 
 /// serve with a function as the handler.
-pub fn serve_fn[F: fn(Request) -> Response + shareable + copyable](l: own net.Listener, f: own F) -> ()! {
+pub fn serve_fn[F: fn(Request) -> Response + shareable + copyable](l: net.Listener, f: F) -> ()! {
     return serve(l, fn_handler(f))
 }
 
 /// listen_and_serve with a function as the handler.
-pub fn listen_and_serve_fn[F: fn(Request) -> Response + shareable + copyable](addr: string, f: own F) -> ()! {
+pub fn listen_and_serve_fn[F: fn(Request) -> Response + shareable + copyable](addr: string, f: F) -> ()! {
     let l = net.listen(addr)?
     return serve_fn(l, f)
 }

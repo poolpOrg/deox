@@ -177,7 +177,7 @@ fn cursor(buf: string, code: u64) -> Cursor {
     return Cursor{ buf: buf, at: 0, end: buf.len(), code: code, frame_type: 0 }
 }
 
-fn (c: Cursor) fail(reason: own string) -> Error => fail(c.code, c.frame_type, reason)
+fn (c: Cursor) fail(reason: string) -> Error => fail(c.code, c.frame_type, reason)
 
 fn (c: Cursor) left() -> int => c.end - c.at
 

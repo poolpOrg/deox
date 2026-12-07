@@ -3,14 +3,14 @@ import "sync"
 import "task"
 import "time"
 
-fn feed(c: Conn, over: own sync.AtomicInt) {
+fn feed(c: Conn, over: sync.AtomicInt) {
     while over.load() == 0 {
         c.write("x") or return
         time.sleep(20 * time.microsecond)
     }
 }
 
-fn kick_often(kick: chan (), over: own sync.AtomicInt) {
+fn kick_often(kick: chan (), over: sync.AtomicInt) {
     while over.load() == 0 {
         select {
             kick <- () => {}
@@ -20,7 +20,7 @@ fn kick_often(kick: chan (), over: own sync.AtomicInt) {
     }
 }
 
-fn read_kicked(c: own Conn, kick: chan (), over: own sync.AtomicInt, tally: chan (int, int)) {
+fn read_kicked(c: Conn, kick: chan (), over: sync.AtomicInt, tally: chan (int, int)) {
     let mut conn = c
     conn.set_stop(kick)
     let mut got: int = 0
@@ -67,9 +67,9 @@ fn read_kicked(c: own Conn, kick: chan (), over: own sync.AtomicInt, tally: chan
     return Ok
 }
 
-fn read_some(c: own ref Conn, got: chan string) => got <- (c.read(10) or "error")
+fn read_some(c: ref Conn, got: chan string) => got <- (c.read(10) or "error")
 
-fn write_much(c: own ref Conn, done: chan bool) {
+fn write_much(c: ref Conn, done: chan bool) {
     // More than the socket's buffers hold: the write parks.
     match c.write(strings.repeat("w", 8 << 20)) {
         Ok(_)  => done <- true
@@ -137,7 +137,7 @@ fn drain(c: Conn, want: int) {
     return Ok
 }
 
-fn accept_one(l: own ref Listener, got: chan bool) {
+fn accept_one(l: ref Listener, got: chan bool) {
     match l.accept() {
         Ok(_)  => got <- true
         Err(_) => got <- false

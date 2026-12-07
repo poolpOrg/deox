@@ -705,7 +705,7 @@ fn answer(addr: string, text: string, wait: time.Duration) -> string {
 }
 
 // serve_ctx on a task, with how it ended.
-fn serve_to_the_end(cfg: Server, l: own net.Listener, ctx: own context.Context, done: chan bool) {
+fn serve_to_the_end(cfg: Server, l: net.Listener, ctx: context.Context, done: chan bool) {
     done <- match cfg.serve_ctx(l, fn_handler(plain_handler), ctx) {
         Ok(_)  => true
         Err(_) => false

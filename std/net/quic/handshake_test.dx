@@ -21,7 +21,7 @@ struct Pki {
     key: pkey.Key
 }
 
-fn pki(key: own pkey.Key, name: string, days: int) -> Pki {
+fn pki(key: pkey.Key, name: string, days: int) -> Pki {
     let (seed, _) = ed25519.generate()
     let root_key = x509.ed25519_key(seed) or panic("the root's key")
     let root = x509.self_signed(x509.ca_template("Test Root", 3650), root_key) or panic("the root")
@@ -279,7 +279,7 @@ fn offered(suite: u16, x25519_share: bool, what: string) -> (End, End) {
 }
 
 // The code an end refused a handshake with, and which end.
-fn refused(c: own Handshake, s: own Handshake, tamper: fn(Level, string) -> string) -> (bool, u64) {
+fn refused(c: Handshake, s: Handshake, tamper: fn(Level, string) -> string) -> (bool, u64) {
     let mut cc = c
     let mut ss = s
     let mut ce = end()

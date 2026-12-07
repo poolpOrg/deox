@@ -238,7 +238,7 @@ struct Frames[S: Source] {
     cause: io.Error?
 }
 
-fn frames[S: Source](s: own S) -> Frames[S] {
+fn frames[S: Source](s: S) -> Frames[S] {
     return Frames[S]{ s: s, buf: "", ended: false, stop: never(), cause: None }
 }
 

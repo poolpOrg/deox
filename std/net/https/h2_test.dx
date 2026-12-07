@@ -25,7 +25,7 @@ fn (v: Versions) handle(req: http.Request) -> http.Response {
 }
 
 // serve, counting the connections it accepts.
-fn serve_counting(l: tls.Listener, h: Versions, accepted: own sync.AtomicInt) {
+fn serve_counting(l: tls.Listener, h: Versions, accepted: sync.AtomicInt) {
     let srv = server()
     let keeper = srv.http.keeper()
     let conns = task.group()
@@ -39,7 +39,7 @@ fn serve_counting(l: tls.Listener, h: Versions, accepted: own sync.AtomicInt) {
     keeper.stop()
 }
 
-fn get_into(c: own Client, target: string, out: chan string) {
+fn get_into(c: Client, target: string, out: chan string) {
     out <- match c.get(target) {
         Ok(resp) => resp.body
         Err(e)   => e.message()
