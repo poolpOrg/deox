@@ -331,3 +331,13 @@ fn through_reader(file: string, step: int, ask: int) -> string! {
         _              => assert(false, "a truncated file through io.Reader is an io.Error.Data")
     }
 }
+
+// Members that pass the limit together are refused, and the error
+// names the limit given, not what was left of it for the last member.
+@test fn the_limit_is_named_whichever_member_passes_it() {
+    let one = compress(strings.repeat("a", 600), 6)
+    match decompress(one + one, 1000) {
+        Ok(out) => assert(false, f"{out.len()} bytes past the limit")
+        Err(e)  => assert(e.message() == "gzip: the output passes the limit of 1000 bytes", e.message())
+    }
+}
