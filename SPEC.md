@@ -5504,8 +5504,14 @@ later steps.
   source, with its place, its type and why, and the language server
   hints it as `copy` before the value, the same line as its tooltip;
   a copy that is the last use of its variable is a move and is not
-  shown. The copy of a shared buffer on its first change, the
-  inferred modes and the inferred bounds are not shown yet.
+  shown. It lists each parameter a function keeps with no mode
+  written, hinted `own` before its type, and each bound a body asks
+  with none written, hinted `: copyable` after the type parameter,
+  each with the line of the body that decided it; and each function
+  or value that lends where a type that keeps is wanted (§2.9), hinted
+  `adapter` before it, whose adapter drops what it was given after
+  the call. Nothing written is shown. The copy of a shared buffer on
+  its first change is not shown yet.
 - **Debugging** (`deox build -g`, C backend). The generated C carries
   `#line` directives, so gdb and lldb see the `.dx` source: `break
   main.dx:12` stops there, `next` and `step` move by source statement,
