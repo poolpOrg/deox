@@ -59,23 +59,29 @@ fn remove_attr(e: dom.Element, name: string) {
     }
 }
 
-// The document's nodes for n.
-fn build[M](n: Node[M]) -> dom.Element {
+// The document's nodes for n, which stands where its parent's children
+// are SVG's (svg) or HTML's. An element is made in the namespace its
+// place gives it, as a browser reading the tree's HTML would
+// (ui.in_svg, ui.holds_svg).
+fn build[M](n: Node[M], svg: bool) -> dom.Element {
     if n.tag == "" { return dom.create_text(n.text) }
-    let e = dom.create(n.tag)
+    let own_svg = in_svg(n.tag, svg)
+    let e = if own_svg { dom.create_in(dom.SVG, n.tag) } else { dom.create(n.tag) }
     for w in written(n.attrs) { set_attr(e, w.name, w.value, w.bare) }
-    for i in 0..n.children.len() { e.append(build(n.children[i])) }
+    let below = holds_svg(n.tag, own_svg)
+    for i in 0..n.children.len() { e.append(build(n.children[i], below)) }
     return e
 }
 
 // The document's nodes for the node of n at path, then its child last,
-// or itself when last is negative.
-fn build_at[M](n: Node[M], path: List[int], depth: int, last: int) -> dom.Element {
+// or itself when last is negative; svg is whether n stands among
+// SVG's elements.
+fn build_at[M](n: Node[M], path: List[int], depth: int, last: int, svg: bool) -> dom.Element {
     if depth == path.len() {
-        if last < 0 { return build(n) }
-        return build(n.children[last])
+        if last < 0 { return build(n, svg) }
+        return build(n.children[last], holds_svg(n.tag, in_svg(n.tag, svg)))
     }
-    return build_at(n.children[path[depth]], path, depth + 1, last)
+    return build_at(n.children[path[depth]], path, depth + 1, last, holds_svg(n.tag, in_svg(n.tag, svg)))
 }
 
 // The document's node at path below top, the node of the tree's root.
@@ -92,7 +98,7 @@ fn node_at(top: dom.Element, path: List[int]) -> dom.Element {
 fn apply[M](mount: dom.Element, p: Patch, new: Node[M]) {
     let top = mount.child(0) or panic("ui: the element the component is shown in was emptied")
     match p {
-        Replace(path)                    => node_at(top, path).replace_with(build_at(new, path, 0, -1))
+        Replace(path)                    => node_at(top, path).replace_with(build_at(new, path, 0, -1, false))
         SetText(path, text)              => node_at(top, path).set_text(text)
         SetAttr(path, name, value, bare) => set_attr(node_at(top, path), name, value, bare)
         RemoveAttr(path, name)           => remove_attr(node_at(top, path), name)
@@ -112,7 +118,7 @@ fn apply[M](mount: dom.Element, p: Patch, new: Node[M]) {
             child.remove()
             e.insert(to, child)
         }
-        Insert(path, at, node)           => node_at(top, path).insert(at, build_at(new, path, 0, node))
+        Insert(path, at, node)           => node_at(top, path).insert(at, build_at(new, path, 0, node, false))
     }
 }
 
@@ -260,7 +266,7 @@ pub fn start[A: App, M: shareable + copyable](mount: dom.Element, state: own A, 
     let mut rings = js.events(bell.copy(), "ring", 1)
     let mut tree = s.view()
     mount.clear()
-    mount.append(build(tree))
+    mount.append(build(tree, false))
     // The listeners, kept for as long as the loop runs, and the events
     // they hear.
     let mut funcs = [js.Func][]
