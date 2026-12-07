@@ -5,11 +5,11 @@ import "net"
 import "crypto/tls"
 import "task"
 
-fn serve(c: own tls.Conn) {
+fn serve(c: tls.Conn) {
     c.close()
 }
 
-fn dial_many(ctx: own tls.Context) { }
+fn dial_many(ctx: tls.Context) { }
 
 fn main() -> Result[(), tls.Error] {
     let ctx = tls.client_context(tls.config())?

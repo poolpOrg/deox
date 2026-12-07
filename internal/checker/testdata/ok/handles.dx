@@ -32,14 +32,18 @@ struct Pair {
     second: Block
 }
 
-fn consume(b: own Block) -> int => b.tag
-
-fn early(b: own Block, stop: bool) -> int {
-    if stop { return -1 }
-    return b.tag
+fn consume(b: Block) -> int {
+    let tag = b.tag
+    drop(b)
+    return tag
 }
 
-fn in_task(b: own Block, done: chan int) {
+fn early(b: Block, stop: bool) -> int {
+    if stop { return -1 }
+    return consume(b)
+}
+
+fn in_task(b: Block, done: chan int) {
     let tag = consume(b)
     done <- tag
 }

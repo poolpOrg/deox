@@ -1,6 +1,6 @@
 // A variant whose type something says: an annotation, or the type
 // parameters of the generic function it is written in.
-fn wrap[T](v: own T) -> Option[T] {
+fn wrap[T](v: T) -> Option[T] {
     let none: Option[T] = None
     let some = Some(v)
     if false { return none }

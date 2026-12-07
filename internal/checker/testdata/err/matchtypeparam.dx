@@ -10,7 +10,7 @@ fn no_wild[T: numeric](x: T) -> T {
     }
 }
 
-fn no_wild_any[T](x: own T) -> T {
+fn no_wild_any[T](x: T) -> T {
     match type T { // ERROR "T is any type; add a last arm _ => ..."
         int => return x
     }
