@@ -91,7 +91,7 @@ inferred from the value.
 
 ```dx fragment
 let limit = 10           // an int, never reassigned
-let ratio: f64 = 0.5     // the type written out
+let ratio: float = 0.5     // the type written out
 let mut count = 0        // a variable
 count += 1
 ```

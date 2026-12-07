@@ -26,7 +26,7 @@ Issue: [#86](https://github.com/poolpOrg/deox/issues/86).
 The website's list of personas says of machine learning: not covered
 yet. What is missing, concretely:
 
-- **No array of more than one dimension.** A matrix is a `List[f64]`
+- **No array of more than one dimension.** A matrix is a `List[float]`
   and an index computed by hand, `data[i * cols + j]`, in every
   program that has one. docs/operators.md gives a user type `m[i, j]`
   and `v * k`, and its example is that `Matrix`; nothing in std is

@@ -61,7 +61,7 @@ library's type to be that context.
 This section is the checker as the sketch found it; step 1 changed it,
 as its *Done* paragraph says, and the four lines below now give 4,
 the error that 300 does not fit in `u8`, the same `u128` and the same
-`f64`.
+`float`.
 
 An untyped constant is a kind, not a value. `types.Basic` has the
 kinds `UntypedInt`, `UntypedFloat`, `UntypedRune` and `UntypedNil`
@@ -80,7 +80,7 @@ traps as any arithmetic does:
 let a: u8 = 200 + 100              // checks; panics at run time: integer overflow in +
 let b: int = (1 << 70) >> 68       // checks; panics at run time: shift count out of range
 let c: u128 = 1 << 70              // 1180591620717411303424, since u128 holds it
-let d: f64 = 1 / 3                 // 0.333333: the operands became f64
+let d: float = 1 / 3                 // 0.333333: the operands became float
 ```
 
 So `1 << 70` is a valid constant only where its type is wide enough.
@@ -112,7 +112,7 @@ rounds it. The first step below makes §4.2's promise hold everywhere.
 
 A constant expression is one whose leaves are literals: `200 + 100`,
 `(1 << 70) >> 68`, `19.99 * 3`, `1/3`, `-0x8000_0000`. A name is not a
-leaf: a package-level `let rate = 0.2` is an `f64`, and a rate meant
+leaf: a package-level `let rate = 0.2` is a `float`, and a rate meant
 for decimals is declared `let rate: decimal.Decimal = 0.2`.
 
 The value is computed in the arithmetic of the **kind** the context
@@ -124,9 +124,9 @@ asks for, so that what a constant means today does not change:
   shift needs an integer operand.
 
 An integer type asks for the integer kind and a float type for the
-rational kind, so `7 / 2` is 3 as an `int` and 3.5 as an `f64`, as
+rational kind, so `7 / 2` is 3 as an `int` and 3.5 as a `float`, as
 now. A float constant is rounded once, at the end, to the nearest
-value of its type. `0.1 + 0.2` as an `f64` becomes the double nearest
+value of its type. `0.1 + 0.2` as a `float` becomes the double nearest
 0.3, not the sum of two rounded doubles, as in Go. That is a change a
 program can see, and the test of step 1 shows it.
 
@@ -239,7 +239,7 @@ The standard library has no rational type. One, over `bigint.Int`,
 would take `literal.Rational`, and `let x: Rational = 1/3` would be one
 third, since the rational kind divides exactly. That is the reason for
 the kinds: the same `1/3` is 0 as an `int`, the double nearest a third
-as an `f64`, and a third as a `Rational`.
+as a `float`, and a third as a `Rational`.
 
 A `string` shape lets a `url.Url` or a `regex.Regex` be written as a
 literal, with a bad pattern found by `deox check`.
@@ -320,7 +320,7 @@ literal gets, at build time instead of a trap (step 1).
   past 38 digits instead (docs/operators.md).
 - **Comparisons** take the same rule: `n == 0` on a `bigint.Int` is
   `n.equals(<the literal>)`. Where nothing gives a type, an integer
-  literal is an `int` and a float literal an `f64`, as now.
+  literal is an `int` and a float literal a `float`, as now.
 
 ## Why not suffixes
 
@@ -328,7 +328,7 @@ literal gets, at build time instead of a trap (step 1).
 already says. In deox the context is always there: a declared
 type, a parameter, a field, the other operand. A suffix is then a
 second annotation that must agree with the first, and when a field
-changes from `f64` to `Decimal` every literal written for it changes
+changes from `float` to `Decimal` every literal written for it changes
 too, where an untyped literal follows the field.
 
 A closed set of suffixes favours the built-in types, which need none;
@@ -367,8 +367,8 @@ Each step stands alone, with its own test:
    literals.go), internal/types, internal/cgen. Test: `TestExactConstants`, in which
    `let b: int = (1 << 70) >> 68` is 4 under both backends, `let a:
    u8 = 200 + 100` is a compile error, `1 << 100000000` is refused,
-   `0.1 + 0.2` as an `f64` is the double nearest 0.3, and `7 / 2` is
-   3 as an `int` and 3.5 as an `f64`.
+   `0.1 + 0.2` as a `float` is the double nearest 0.3, and `7 / 2` is
+   3 as an `int` and 3.5 as a `float`.
 
    *Done.* Constant expressions are folded exactly in the checker
    (internal/checker/consts.go), in the kind their type asks for, and
