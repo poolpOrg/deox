@@ -369,8 +369,12 @@ var stdRoots = map[string]map[Cap]string{
 		// through std/js's global, charged ffi; the list it reads is
 		// the program's own. mark_rendered, frame_since and
 		// ring_at_frame keep a mark for that mount until its next
-		// animation frame, and ring the loop's own bell then.
-		0: `apply_ops frame_since mark_rendered ring_at_frame`,
+		// animation frame, and ring the loop's own bell then. The
+		// listeners and the records hear the mount's and the window's
+		// events and queue them for the loop, as the program's own
+		// listeners did through std/js.
+		0: `apply_ops frame_since listen_events listen_moved listen_window_events mark_rendered next_seq put_moved
+			record_at record_path_at record_path_len record_seq record_take record_text ring_at_frame stop_listening`,
 	},
 	"units": {
 		// name is a constant string the checker computes.
