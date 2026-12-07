@@ -303,7 +303,10 @@ own.</p>
 <div class="method">
 <pre>pub fn (p: <a href="#Pipeline">Pipeline</a>) env(name: string, value: string) -&gt; <a href="#Pipeline">Pipeline</a></pre>
 <p>The pipeline, with the variable name set to value in every stage&#39;s
-environment, unless the stage sets it itself.</p>
+environment, unless the stage sets it itself. A name that is empty
+or holds an = names no variable (the = would end it, and what
+follows would be part of the value, so that &#34;PATH=/tmp/x:&#34; set
+PATH): the pipeline then fails to run, saying so.</p>
 </div>
 <h4 id="Pipeline.timeout"><a href="#Pipeline.timeout">fn (Pipeline) timeout</a></h4>
 <div class="method">
