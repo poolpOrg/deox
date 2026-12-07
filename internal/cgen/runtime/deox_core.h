@@ -1165,6 +1165,52 @@ static const unsigned char dx_byte_rank[256] = {
 	['`'] = 20, ['\t'] = 72, ['\r'] = 30,
 };
 
+#if DX_VEC
+/* dx_str_scan8, 4 and 2 are the vector part of dx_str_index for a
+ * needle of at least eight, four and two bytes: blocks of sixteen
+ * positions from *at, each tested for the bytes c1 and c2 at p1 and
+ * p2 of the needle. A position where both match is first compared
+ * over the needle's first word, in place: where the two bytes are
+ * common in the haystack (a separator at each end of the needle, in a
+ * text of fields), most positions stop there, and a call to memcmp for
+ * each cost more than the scan. A block is scanned while each of its
+ * positions has the needle's length after it, so no position is
+ * tested for that. They return the first occurrence, or -1 with *at
+ * the first position not scanned. Each is a function of its own and
+ * is not inlined, so that its loop has the registers to itself: inside
+ * dx_str_index gcc kept half of the loop's values on the stack. */
+#if DX_VEC_LANE_SHIFT == 0
+#define DX_VEC_NEXT(mask, lane) ((mask) & ((mask) - 1))
+#else
+#define DX_VEC_NEXT(mask, lane) ((mask) & ~(DX_VEC_LANE_BITS << ((lane) << DX_VEC_LANE_SHIFT)))
+#endif
+#define DX_STR_SCAN(NAME, T, REST) \
+	static __attribute__((noinline, unused)) dx_offset NAME(const unsigned char *d, dx_size n, const unsigned char *p, dx_size m, dx_size p1, dx_size p2, dx_size *at) { \
+		dx_vec c1 = dx_vec_splat(p[p1]), c2 = dx_vec_splat(p[p2]); \
+		dx_size i = *at; \
+		T head; \
+		__builtin_memcpy(&head, p, sizeof head); \
+		for (; i + 16 + m <= n; i += 16) { \
+			uint64_t mask = dx_vec_eq2_mask(dx_vec_load(d + i + p1), c1, dx_vec_load(d + i + p2), c2); \
+			while (mask != 0) { \
+				dx_size lane = (dx_size)(__builtin_ctzll(mask) >> DX_VEC_LANE_SHIFT); \
+				const unsigned char *q = d + i + lane; \
+				T w; \
+				__builtin_memcpy(&w, q, sizeof w); \
+				if (w == head && (REST)) return (dx_offset)(i + lane); \
+				mask = DX_VEC_NEXT(mask, lane); \
+			} \
+		} \
+		*at = i; \
+		return -1; \
+	}
+DX_STR_SCAN(dx_str_scan8, uint64_t, m == 8 || __builtin_memcmp(q + 8, p + 8, m - 8) == 0)
+DX_STR_SCAN(dx_str_scan4, uint32_t, m == 4 || __builtin_memcmp(q + 4, p + 4, m - 4) == 0)
+DX_STR_SCAN(dx_str_scan2, uint16_t, m == 2 || q[2] == p[2])
+#undef DX_STR_SCAN
+#undef DX_VEC_NEXT
+#endif
+
 /* The first occurrence of sub in s, or -1. Blocks of sixteen haystack
  * positions are tested at once for the needle's two rarest bytes; only
  * positions where both match are compared in full. The tail, and every
@@ -1185,21 +1231,18 @@ static inline dx_offset dx_str_index(dx_string s, dx_string sub) {
 	for (dx_size k = 0; k < m; k++) {
 		if (dx_byte_rank[p[k]] < dx_byte_rank[p[p1]]) p1 = k;
 	}
-	p2 = p1 == 0 ? 1 : 0;
+	/* The second is the rarest byte that is not the first one again,
+	 * when the needle has another: a needle between two separators,
+	 * ";1999999;", would be tested by its two semicolons, which every
+	 * field of its length in the haystack has at those places. */
+	p2 = m;
 	for (dx_size k = 0; k < m; k++) {
-		if (k != p1 && dx_byte_rank[p[k]] < dx_byte_rank[p[p2]]) p2 = k;
+		if (p[k] != p[p1] && (p2 == m || dx_byte_rank[p[k]] < dx_byte_rank[p[p2]])) p2 = k;
 	}
+	if (p2 == m) p2 = p1 == 0 ? 1 : 0;
 	if (p2 < p1) { dx_size t = p1; p1 = p2; p2 = t; }
-	dx_vec c1 = dx_vec_splat(p[p1]), c2 = dx_vec_splat(p[p2]);
-	while (i + p2 + 16 <= n && i + m <= n) {
-		uint64_t mask = dx_vec_eq2_mask(dx_vec_load(d + i + p1), c1, dx_vec_load(d + i + p2), c2);
-		while (mask != 0) {
-			dx_size lane = (dx_size)(__builtin_ctzll(mask) >> DX_VEC_LANE_SHIFT);
-			if (i + lane + m <= n && __builtin_memcmp(d + i + lane, p, m) == 0) return (dx_offset)(i + lane);
-			mask &= ~(DX_VEC_LANE_BITS << (lane << DX_VEC_LANE_SHIFT));
-		}
-		i += 16;
-	}
+	dx_offset found = m >= 8 ? dx_str_scan8(d, n, p, m, p1, p2, &i) : m >= 4 ? dx_str_scan4(d, n, p, m, p1, p2, &i) : dx_str_scan2(d, n, p, m, p1, p2, &i);
+	if (found >= 0) return found;
 #endif
 	dx_size shift[256];
 	for (int k = 0; k < 256; k++) shift[k] = m;
