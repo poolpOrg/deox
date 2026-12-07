@@ -875,9 +875,10 @@ func (l *llGen) dropBridge(t types.Type) string {
 }
 
 // zeroInit stores t's default value at p: zero bits, or, where t holds a
-// string, the C backend's value through a bridge (zeroNeedsInit).
+// string or an Option with a tag, the C backend's value through a
+// bridge (zeroNeedsInit).
 func (l *llGen) zeroInit(p string, t types.Type) {
-	if !zeroNeedsInit(t) {
+	if !l.g.zeroNeedsInit(t) {
 		l.memzero(p, t)
 		return
 	}
@@ -3215,7 +3216,9 @@ func (l *llGen) arrayLit(x *ast.ArrayLit, want types.Type) llVal {
 		return llVal{t: t, v: "undef"}
 	}
 	p := l.allocaFor(t, "arr")
-	if len(x.Elems) == 0 {
+	if int64(len(x.Elems)) < arr.Len {
+		// The elements not given take the default: the whole array is
+		// the default first, and the given ones are stored over it.
 		l.zeroInit(p, t)
 	}
 	el := l.layoutOf(arr.Elem)

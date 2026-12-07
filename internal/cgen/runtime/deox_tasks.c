@@ -84,16 +84,32 @@ static void dx_ready(dx_task *t) {
 	dx_wasm_runq_tail = t;
 }
 
-static dx_task *dx_task_new(void (*fn)(void *), void *arg) {
+/* What a task cannot start without: its stack and Asyncify's buffer,
+ * 320 KiB of a module's memory, which wasm32 holds 4 GiB of at most:
+ * some thirteen thousand tasks at once. */
+#define DX_WASM_NO_TASK "out of memory for a task's stack: a task of a wasm32 module takes 320 KiB of its memory, which holds 4 GiB at most"
+
+/* A task, or NULL when there is no memory for it, with nothing taken. */
+static dx_task *dx_task_try_new(void (*fn)(void *), void *arg) {
 	dx_task *t = calloc(1, sizeof *t);
 	char *mem = malloc(DX_WASM_STACK + sizeof(dx_wasm_frames) + DX_WASM_FRAMES);
-	if (t == NULL || mem == NULL) dx_panic_cstr("out of memory");
+	if (t == NULL || mem == NULL) {
+		free(t);
+		free(mem);
+		return NULL;
+	}
 	t->fn = fn;
 	t->arg = arg;
 	t->stack = mem;
 	t->frames = (dx_wasm_frames *)(mem + DX_WASM_STACK);
 	t->frames->start = (char *)t->frames + sizeof(dx_wasm_frames);
 	t->frames->end = (char *)t->frames->start + DX_WASM_FRAMES;
+	return t;
+}
+
+static dx_task *dx_task_new(void (*fn)(void *), void *arg) {
+	dx_task *t = dx_task_try_new(fn, arg);
+	if (t == NULL) dx_panic_cstr(DX_WASM_NO_TASK);
 	return t;
 }
 
@@ -279,15 +295,26 @@ static void dx_task_closure_run(void *p) {
 	if (dx_dec(&s.running->hdr)) dx_wg_free(s.running);
 }
 
+/* The caller has counted the task in running already (std/task: add(1),
+ * then launch). The task is made before anything else is taken, so that
+ * when there is no memory for it the count and the closure can be given
+ * back before the panic: a count left for a task that never runs kept
+ * the group's drop, in the panic's cleanup, waiting for it, and the
+ * panic came out as a deadlock. */
 void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_scope *scope) {
 	dx_scoped *p = malloc(sizeof *p);
-	if (p == NULL) dx_panic_cstr("out of memory");
+	dx_task *t = p == NULL ? NULL : dx_task_try_new(dx_task_closure_run, p);
+	if (t == NULL) {
+		free(p);
+		dx_wg_add(running, -1);
+		if (f.drop) f.drop(f.env);
+		dx_panic_cstr(DX_WASM_NO_TASK);
+	}
 	p->f = f;
 	p->running = running;
 	dx_share(&running->hdr);
 	dx_inc(&running->hdr);
 	dx_scope_share(scope);
-	dx_task *t = dx_task_new(dx_task_closure_run, p);
 	t->scope = dx_scope_copy(scope);
 	t->stop = scope->stop;
 	dx_ready(t);
@@ -944,6 +971,13 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 				if (dx_wasm_in_page && dx_wasm_on_page > 0) return DX_WASM_PAGE;
 				/* Every task waits on another, and nothing from outside
 				 * can come: WebAssembly here has no I/O to wait for. */
+				if (dx_panic_unwinding_len > 0) {
+					/* A panic's cleanup waits (a task group's drop, for
+					 * tasks that cannot end): the panic is what to say. */
+					static char msg[512];
+					int n = snprintf(msg, sizeof msg, "%.*s (and its cleanup waited: every task is waiting, and nothing can wake one)", (int)dx_panic_unwinding_len, dx_panic_unwinding);
+					dx_host_panic(msg, n < 0 ? 0 : (size_t)n < sizeof msg ? (size_t)n : sizeof msg - 1);
+				}
 #ifdef DX_SIM
 				static char msg[128];
 				snprintf(msg, sizeof msg, "every task is waiting, and nothing can wake one: a deadlock (DEOX_SCHED=%llu)", (unsigned long long)dx_wsim.seed);
