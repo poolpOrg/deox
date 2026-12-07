@@ -5,9 +5,9 @@ fn before(a: (string, int), b: (string, int)) -> bool {
 
 pub fn top(words: List[string], k: int) -> List[(string, int)] {
     let mut counts = [string, int]{}
-    for w in words { counts.upsert(w.copy(), 0, fn(n) { n += 1 }) }
+    for w in words { counts.upsert(w, 0, fn(n) { n += 1 }) }
     let mut h = heap[(string, int)](fn(a, b) => before(a, b))
-    for (w, n) in counts { h.push((w.copy(), n)) }
+    for (w, n) in counts { h.push((w, n)) }
     let mut out = [(string, int)][]
     while out.len() < k {
         let e = h.pop() or break

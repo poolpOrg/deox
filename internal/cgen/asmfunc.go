@@ -69,10 +69,25 @@ func (g *Gen) asmFuncs() string {
 				// The symbol as the C compiler spells it: a leading
 				// underscore on Apple's systems.
 				sb.WriteString("#if defined(__APPLE__)\n#define DX_FN_SYM(x) \"_\" #x\n#else\n#define DX_FN_SYM(x) #x\n#endif\n")
+				if arch == "amd64" || arch == "386" {
+					// The templates are Intel's syntax, and the unit is
+					// compiled with -masm=intel (AsmFlags). gcc then reads
+					// the whole unit so, a top-level assembly included,
+					// and must be left so. clang gives the flag to the
+					// assembly inside functions; older ones read a
+					// top-level assembly as AT&T's whatever the flag, so
+					// the text says what it is, and for clang says AT&T's
+					// again after it.
+					sb.WriteString("#define DX_ASM_INTEL \".intel_syntax noprefix\\n\"\n#if defined(__clang__)\n#define DX_ASM_END \".att_syntax prefix\\n\"\n#else\n#define DX_ASM_END \"\"\n#endif\n")
+				}
 			}
+			x86 := arch == "amd64" || arch == "386"
 			pop := false
 			fmt.Fprintf(&sb, "/* %s: a function written in assembly */\n", d.Name)
 			fmt.Fprintf(&sb, "%s __asm__(\n", AsmMark)
+			if x86 {
+				sb.WriteString("\tDX_ASM_INTEL\n")
+			}
 			if sec, ok := checker.AttrString(d.Attrs, "section"); ok && hasAttrNamed(d.Attrs, "section") {
 				// @section: allocated and executable, as .text is.
 				fmt.Fprintf(&sb, "\t%s\n", cString(fmt.Sprintf(".pushsection %s, \"ax\"\n", sec)))
@@ -100,6 +115,9 @@ func (g *Gen) asmFuncs() string {
 			}
 			if pop {
 				sb.WriteString("\t\".popsection\\n\"\n")
+			}
+			if x86 {
+				sb.WriteString("\tDX_ASM_END\n")
 			}
 			sb.WriteString(");\n")
 		}

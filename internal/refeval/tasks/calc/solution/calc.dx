@@ -1,8 +1,8 @@
 struct Fail { msg: string }
 
-fn (f: Fail) message() -> string => f.msg.copy()
+fn (f: Fail) message() -> string => f.msg
 
-fn fail(msg: string) -> Error => Fail{ msg: msg.copy() }
+fn fail(msg: string) -> Error => Fail{ msg: msg }
 
 struct Parser {
     src: string
@@ -78,7 +78,7 @@ fn (p: mut Parser) unary() -> Result[int, Error] {
 }
 
 pub fn eval(src: string) -> Result[int, Error] {
-    let mut p = Parser{ src: src.copy(), i: 0 }
+    let mut p = Parser{ src: src, i: 0 }
     let v = p.expr()?
     if p.peek().is_some() { return Err(p.unexpected()) }
     return Ok(v)

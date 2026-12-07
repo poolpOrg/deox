@@ -1,6 +1,6 @@
 struct Bad { msg: string }
 
-fn (b: Bad) message() -> string => b.msg.copy()
+fn (b: Bad) message() -> string => b.msg
 
 let digits = "0123456789abcdef"
 

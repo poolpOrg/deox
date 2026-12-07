@@ -1,0 +1,168 @@
+// The RISC-V half of irqswitch, in machine mode on qemu's virt
+// machine: the machine timer's interrupt, which is the switch.
+
+import "ffi"
+
+/// A two-thousandth of a second of the machine's timer, 10 MHz.
+const delta: u32 = 5000
+
+/// The machine timer's entry, which mtvec points at. Every register
+/// but the stack pointer and the two no function changes goes on the
+/// stack of what was interrupted, with where it was; the stack pointer
+/// is left in the context's slot and the other's taken; the timer is
+/// set again, which takes the interrupt back; and mret goes on in the
+/// other context.
+extern "interrupt" fn timer_entry() asm {
+    riscv32 {
+        "addi sp, sp, -128"
+        "sw ra, 0(sp)"
+        "sw t0, 4(sp)"
+        "sw t1, 8(sp)"
+        "sw t2, 12(sp)"
+        "sw s0, 16(sp)"
+        "sw s1, 20(sp)"
+        "sw a0, 24(sp)"
+        "sw a1, 28(sp)"
+        "sw a2, 32(sp)"
+        "sw a3, 36(sp)"
+        "sw a4, 40(sp)"
+        "sw a5, 44(sp)"
+        "sw a6, 48(sp)"
+        "sw a7, 52(sp)"
+        "sw s2, 56(sp)"
+        "sw s3, 60(sp)"
+        "sw s4, 64(sp)"
+        "sw s5, 68(sp)"
+        "sw s6, 72(sp)"
+        "sw s7, 76(sp)"
+        "sw s8, 80(sp)"
+        "sw s9, 84(sp)"
+        "sw s10, 88(sp)"
+        "sw s11, 92(sp)"
+        "sw t3, 96(sp)"
+        "sw t4, 100(sp)"
+        "sw t5, 104(sp)"
+        "sw t6, 108(sp)"
+        "csrr t0, mepc"
+        "sw t0, 112(sp)"
+        "la t0, {sp}"
+        "la t1, {cur}"
+        "lw t2, 0(t1)"
+        "slli t3, t2, 2"
+        "add t3, t0, t3"
+        "sw sp, 0(t3)"
+        "xori t2, t2, 1"
+        "sw t2, 0(t1)"
+        "slli t3, t2, 2"
+        "add t3, t0, t3"
+        "lw sp, 0(t3)"
+        "la t0, {count}"
+        "lw t1, 0(t0)"
+        "addi t1, t1, 1"
+        "sw t1, 0(t0)"
+        "li t0, 0x200BFF8"
+        "lw t1, 0(t0)"
+        "lw t2, 4(t0)"
+        "li t3, {delta}"
+        "add t3, t1, t3"
+        "sltu t1, t3, t1"
+        "add t2, t2, t1"
+        "li t0, 0x2004000"
+        "li t1, -1"
+        "sw t1, 4(t0)"
+        "sw t3, 0(t0)"
+        "sw t2, 4(t0)"
+        "lw t0, 112(sp)"
+        "csrw mepc, t0"
+        "lw ra, 0(sp)"
+        "lw t0, 4(sp)"
+        "lw t1, 8(sp)"
+        "lw t2, 12(sp)"
+        "lw s0, 16(sp)"
+        "lw s1, 20(sp)"
+        "lw a0, 24(sp)"
+        "lw a1, 28(sp)"
+        "lw a2, 32(sp)"
+        "lw a3, 36(sp)"
+        "lw a4, 40(sp)"
+        "lw a5, 44(sp)"
+        "lw a6, 48(sp)"
+        "lw a7, 52(sp)"
+        "lw s2, 56(sp)"
+        "lw s3, 60(sp)"
+        "lw s4, 64(sp)"
+        "lw s5, 68(sp)"
+        "lw s6, 72(sp)"
+        "lw s7, 76(sp)"
+        "lw s8, 80(sp)"
+        "lw s9, 84(sp)"
+        "lw s10, 88(sp)"
+        "lw s11, 92(sp)"
+        "lw t3, 96(sp)"
+        "lw t4, 100(sp)"
+        "lw t5, 104(sp)"
+        "lw t6, 108(sp)"
+        "addi sp, sp, 128"
+        "mret"
+        sp = sym(ctx_sp)
+        cur = sym(ctx_cur)
+        count = sym(switches)
+        delta = const(delta)
+    }
+}
+
+/// Points mtvec at the entry, sets the timer (its compare register is
+/// at 0x2004000 and its count at 0x200BFF8, each of 64 bits), and lets
+/// its interrupt in.
+extern "c" fn timer_on() asm {
+    riscv32 {
+        "la t0, {entry}"
+        "csrw mtvec, t0"
+        "li t0, 0x200BFF8"
+        "lw t1, 0(t0)"
+        "lw t2, 4(t0)"
+        "li t3, {delta}"
+        "add t3, t1, t3"
+        "sltu t1, t3, t1"
+        "add t2, t2, t1"
+        "li t0, 0x2004000"
+        "li t1, -1"
+        "sw t1, 4(t0)"
+        "sw t3, 0(t0)"
+        "sw t2, 4(t0)"
+        "li t0, 0x80"  // mie.MTIE
+        "csrs mie, t0"
+        "csrsi mstatus, 8"  // mstatus.MIE
+        "ret"
+        entry = sym(timer_entry)
+        delta = const(delta)
+    }
+}
+
+/// Lets no interrupt in.
+extern "c" fn timer_off() asm {
+    riscv32 {
+        "csrci mstatus, 8"
+        "li t0, 0x80"
+        "csrc mie, t0"
+        "ret"
+    }
+}
+
+/// The worker's first frame, as the entry leaves one: 32 words, zero
+/// but for where to go on.
+fn prepare() {
+    let top = 512 - 32
+    unsafe {
+        stack[top + 28] = worker_address()
+        ctx_sp[1] = ffi.address(&stack[top]) as u32
+    }
+}
+
+fn start() {
+    unsafe { timer_on() }
+}
+
+fn stop() {
+    unsafe { timer_off() }
+}

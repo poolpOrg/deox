@@ -26,7 +26,7 @@ pub fn zeroed[N: int]() -> [N]u8
 pub fn pick(a: Grid[int], b: Grid[int], i: int) -> borrow Option[int] from a
     A cell of a, never of b.
 
-pub fn fill(g: mut Grid[int], v: int, done: own chan ())
+pub fn fill(g: mut Grid[int], v: int, done: chan ())
     Fills g with v, then signals done.
 
 pub fn apply[F: fn(Point) -> Point + shareable + copyable](f: own F, p: Point) -> Point

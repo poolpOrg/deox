@@ -48,7 +48,7 @@ pub fn tokenize(src: string) -> Result[List[Token], Error] {
         } else {
             return Err(Unexpected{ c: c, at: i })
         }
-        out.push(Token{ kind: kind, text: src[start..i].copy(), at: start })
+        out.push(Token{ kind: kind, text: src[start..i], at: start })
     }
     return Ok(out)
 }

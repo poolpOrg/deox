@@ -149,6 +149,7 @@ func (o Options) simulated() bool { return o.Sched != nil || o.SchedStrict }
 // Run builds the test binary for the package at dir and runs its tests,
 // reporting to out. It returns the summary and any build error.
 func Run(opts Options, dir string, out io.Writer) (*Result, error) {
+	limitCores()
 	if opts.Target.FreeRuntime() {
 		// A package of the system's has no file for this target; one
 		// whose tests ask the system for what it does not have (a file,
