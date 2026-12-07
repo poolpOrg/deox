@@ -27,21 +27,21 @@ fn (b: Box[T]) has(x: T) -> bool {
     return false
 }
 
-fn twice[T](x: T) -> (T, T) { return (x.copy(), x.copy()) }
+fn twice[T](x: T) -> (T, T) { return (x, x) }
 
 fn same[T](a: T, b: T) -> bool { return a == b }
 
 fn first[T](xs: []T) -> T {
-    let mut m = xs[0].copy()
+    let mut m = xs[0]
     for x in xs {
-        if x < m { m = x.copy() }
+        if x < m { m = x }
     }
     return m
 }
 
 fn set_of[T](x: T) -> Set[T] {
     let mut s = [T]{}
-    s.insert(x.copy())
+    s.insert(x)
     return s
 }
 

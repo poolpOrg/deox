@@ -218,10 +218,10 @@ fn row(n: int) -> Node[Msg] => li([], [text(f"{n}")])
 // text, on the key named.
 fn sent[M](n: Node[M], at: int, text: string, key: string) -> Option[M] {
     match n.attrs[at].handler {
-        Some(Send(m))   => return Some(m.copy())
+        Some(Send(m))   => return Some(m)
         Some(Text(f))   => return Some(f(text))
         Some(Key(k, m)) => {
-            if k == key { return Some(m.copy()) }
+            if k == key { return Some(m) }
             return None
         }
         None            => return None
