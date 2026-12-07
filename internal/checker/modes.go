@@ -31,15 +31,15 @@ import (
 //
 // Inferred: the parameters of a function, of a method and of a
 // function on a type, and a method's receiver, where the type is a
-// resource, a type parameter's or one that mentions one, or a function
-// value's; and a closure's own parameters, where no type the closure
+// resource, a type parameter's or one that mentions one, a function
+// value's, an interface value's or a handle's; and a closure's own
+// parameters, where no type the closure
 // is given to says the mode (litMode). A parameter is kept, besides
 // the ways above, when a closure that outlives the call captures it,
 // and when a let that gave it another name, bound it to a variable
 // that changes or took it apart leads to one of them (boundFrom). A
-// handle's, an interface value's and a channel's stay lent, being
-// copied where they are kept, and a mode that is written stays as
-// written.
+// channel's stays lent, being copied where it is kept, and a mode that
+// is written stays as written.
 //
 // A method that stands for an interface's has the modes the interface
 // says. Where a type claims the interface (implements), the interface
@@ -145,17 +145,17 @@ func (c *Checker) movedText(v *types.Var, pos token.Pos) (moved, advice string) 
 
 // inferableType reports whether a parameter of type t has a mode to
 // infer: a resource, which moves when it is kept, a function value,
-// which owns what it captured, and a type parameter's type or one
-// that mentions one, which is a resource in some instance. A value is
-// copied where it is kept and a trivial one too; a view is a borrow by
-// what it is; a handle, an interface value and a channel are copied
-// where they are kept.
+// which owns what it captured, a type parameter's type or one that
+// mentions one, which is a resource in some instance, an interface
+// value, which owns what it boxes, and a handle, of which a second is
+// made only by asking (h.copy()). A value is copied where it is kept
+// and a trivial one too; a view is a borrow by what it is; a channel
+// is copied where it is kept.
 func inferableType(t types.Type) bool {
 	if t == nil || types.IsTrivial(t) || types.IsValue(t) || isView(t) {
 		return false
 	}
-	switch types.Underlying(t).(type) {
-	case *types.Ref, *types.Weak, *types.Interface, *types.Chan:
+	if _, ok := types.Underlying(t).(*types.Chan); ok {
 		return false
 	}
 	return true
