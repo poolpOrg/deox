@@ -388,6 +388,7 @@ func (c *Checker) learnModes(fd *funcDecl, from int) bool {
 			continue
 		}
 		prm.Mode = ast.Own
+		c.staleRead(fd.obj, fd.file)
 		c.info.Kept[prm] = Kept{File: e.File, Pos: e.Pos}
 		learned = true
 		// The body keeps the parameter, so the value moves in, and the
@@ -419,10 +420,13 @@ func (c *Checker) ensureModes(fn *types.Func) {
 	if (fn.Recv != nil || d.fd.decl.Owner != nil) && !d.p.bodies {
 		// Met while the package's declarations are resolved, by a claim
 		// or a bound in a signature: no body can be checked yet, and
-		// what is read is what is written (claimModes, for a claim).
+		// what is read is what is written (claimModes, for a claim). A
+		// body that reads it then is a probe, undone (inferBody); one
+		// that is not is noted, for the tripwire (staleRead).
+		c.declined(fn, d.p)
 		return
 	}
-	c.ensureBody(d.p, d.fd)
+	c.inferBody(d.p, d.fd)
 }
 
 // claimModes gives the methods of n the modes iface says, where their

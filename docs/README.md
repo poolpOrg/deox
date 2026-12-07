@@ -106,6 +106,8 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [riscv64 and 32-bit targets](targets.md) | [#63](https://github.com/poolpOrg/deox/issues/63) | built. | 9 of 9 |
 | [Tensors, autodiff and inference](tensors.md) | [#86](https://github.com/poolpOrg/deox/issues/86) | being built. | 24 of 26 |
 | [Units of measure](units.md) | [#11](https://github.com/poolpOrg/deox/issues/11) | built. | 6 of 6 |
+| [Asyncify where it is needed](web-asyncify.md) |  | a sketch, not built, and not to be built as first written: the proof it counted on does not hold (see "What the compiler already knows"). |  |
+| [A page's HTTP client](web-client.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | step 1 is built: `std/web` sends any method with headers and a body, gives the status, headers and URL of the response, and ends a request with a timeout, a context or a stop channel, shaped as std/net/http's client is. | 1 of 4 |
 | [WebAssembly without JSPI](web-event-loop.md) | [#83](https://github.com/poolpOrg/deox/issues/83) | built (issue #83): steps 1 to 4 are done; since #467 CI loads the page in WebKitGTK and Safari too (docs/js.md). | 4 of 4 |
 <!-- end generated: sketches -->
 

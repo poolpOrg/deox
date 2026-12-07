@@ -1,0 +1,21 @@
+// Proto claims Handler; handle calls name, which hands its Conn to
+// close through a let. name keeps conn, as close keeps what it is
+// called on: read when handle's body is checked early, it seemed to
+// lend it.
+
+struct Proto : Handler { }
+
+fn (p: Proto) handle(n: int) -> int {
+    name(Conn{ id: n, name: "one" })
+    return n
+}
+
+fn name(conn: Conn) {
+    let c = conn
+    discard c.close(1)
+}
+
+@test fn once() {
+    let p = Proto{}
+    assert(p.handle(1) == 1, "handle")
+}
