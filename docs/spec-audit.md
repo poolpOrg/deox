@@ -129,9 +129,9 @@ code.
 14. **Float to integer bounds are asymmetric.** `255.9 as u8` is 255 but
     `-0.9 as u8` traps, `-128.9 as i8` traps: the check is made before the
     truncation it is about. (SPEC §11.11)
-15. **A deadlocked `main` hangs.** The runtime has a deadlock panic
-    ("every task is waiting"), but `let c = chan int(); discard <-c`
-    alone in `main` waits forever. (SPEC §11.16)
+15. ~~**A deadlocked `main` hangs.**~~ Fixed: the native runtime
+    reports it as wasm and the simulator do, when nothing outside the
+    tasks could wake one (SPEC §11.16).
 16. **Closing a closed channel is silent.** Go panics; deox should
     too, since only the sending side closes. (SPEC §11.16)
 17. **Polymorphic recursion hangs the compiler.** `fn f[T](x: own T, n:
