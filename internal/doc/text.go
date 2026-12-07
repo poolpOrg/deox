@@ -2,6 +2,7 @@ package doc
 
 import (
 	"fmt"
+	"github.com/poolpOrg/deox/internal/checker"
 	"io"
 	"strings"
 )
@@ -147,17 +148,17 @@ func WriteBrief(w io.Writer, p *Package, names []string) error {
 		for _, it := range items {
 			switch it := it.(type) {
 			case *Value:
-				brief(&sb, "", it.Decl, it.Doc, "")
+				brief(&sb, "", it.Decl, it.Doc, "", nil)
 			case *Func:
-				brief(&sb, "", it.Decl, it.Doc, it.Uses, it.Keeps...)
+				brief(&sb, "", it.Decl, it.Doc, it.Uses, it.Asks, it.Keeps...)
 			case *Type:
 				if it.Kind == "" {
 					sb.WriteString("// methods on " + it.Name + "\n")
 				} else {
-					brief(&sb, "", it.Summary, it.Doc, "")
+					brief(&sb, "", it.Summary, it.Doc, "", nil)
 				}
 				for _, m := range it.Methods {
-					brief(&sb, textIndent, m.Decl, m.Doc, m.Uses, m.Keeps...)
+					brief(&sb, textIndent, m.Decl, m.Doc, m.Uses, m.Asks, m.Keeps...)
 				}
 			default:
 				return fmt.Errorf("doc: cannot print an item of type %T", it)
@@ -174,9 +175,12 @@ func WriteBrief(w io.Writer, p *Package, names []string) error {
 // brief writes a declaration on one line, without its attributes and
 // its pub, and the first sentence of its doc as a comment after it,
 // with what it uses.
-func brief(sb *strings.Builder, indent string, d Decl, doc, uses string, keeps ...string) {
+func brief(sb *strings.Builder, indent string, d Decl, doc, uses string, asks []string, keeps ...string) {
 	sb.WriteString(indent + strings.TrimPrefix(lastLine(d.String()), "pub "))
 	s := FirstSentence(doc)
+	if len(asks) > 0 {
+		s = strings.TrimSpace(s + " " + capital(checker.AsksWord) + " " + strings.Join(asks, ", ") + ".")
+	}
 	if len(keeps) > 0 {
 		s = strings.TrimSpace(s + " Keeps " + strings.Join(keeps, ", ") + ".")
 	}
@@ -193,6 +197,9 @@ func brief(sb *strings.Builder, indent string, d Decl, doc, uses string, keeps .
 // something.
 func usesNote(f *Func) string {
 	var notes []string
+	if len(f.Asks) > 0 {
+		notes = append(notes, checker.AsksWord+" "+strings.Join(f.Asks, ", "))
+	}
 	if len(f.Keeps) > 0 {
 		notes = append(notes, "keeps "+strings.Join(f.Keeps, ", "))
 	}
@@ -219,14 +226,39 @@ func keepsLine(f *Func) string {
 	}
 }
 
-// withKeeps is a function's doc with what it keeps as its last
-// paragraph.
-func withKeeps(f *Func) string {
-	line := keepsLine(f)
-	if line == "" || f.Doc == "" {
-		return f.Doc + line
+// asksLine says which bounds a function's body asks of its type
+// parameters, as a sentence of its doc: the declaration is printed as
+// it is written, and a bound read from the body is not written.
+func asksLine(f *Func) string {
+	if len(f.Asks) == 0 {
+		return ""
 	}
-	return strings.TrimRight(f.Doc, "\n") + "\n\n" + line
+	return capital(checker.AsksWord) + " " + strings.Join(f.Asks, ", ") + ": read from the body, and a call's type must meet it."
+}
+
+// capital is s with its first letter in upper case.
+func capital(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// withKeeps is a function's doc with what its body asks and what it
+// keeps as its last paragraphs.
+func withKeeps(f *Func) string {
+	doc := f.Doc
+	for _, line := range []string{asksLine(f), keepsLine(f)} {
+		if line == "" {
+			continue
+		}
+		if doc == "" {
+			doc = line
+			continue
+		}
+		doc = strings.TrimRight(doc, "\n") + "\n\n" + line
+	}
+	return doc
 }
 
 // withUses is a function's doc with what it uses as its last paragraph.
