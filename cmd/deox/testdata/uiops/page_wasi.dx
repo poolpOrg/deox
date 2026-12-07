@@ -90,6 +90,9 @@ fn scene(step: int) -> ui.Node[Msg] {
                 ui.el("foreignObject", [ui.attr("width", "10")], [ui.p([], [ui.text("in")])]),
             ]),
             ui.em([], [ui.text("now an element")]),
+            // A link made with a URL that goes somewhere, which step 2
+            // changes to one that would run.
+            ui.a([ui.id("u"), ui.href("/ok")], [ui.text("u")]),
         ])
     }
     if step == 2 {
@@ -109,6 +112,11 @@ fn scene(step: int) -> ui.Node[Msg] {
             ui.el("select", [], [option("o1", "one", false), option("o2", "two", true)]),
             ui.text("text again"),
             ui.el("ol", [], items),
+            // The URLs a browser would run go nowhere, in a patch as in
+            // a node made whole, as ui.html writes them.
+            ui.a([ui.id("u"), ui.href("  JavaScript:document.title='ran'")], [ui.text("u")]),
+            ui.el("form", [ui.attr("action", "javascript:document.title='ran'")], []),
+            ui.el("iframe", [ui.src("data:text/html,<p>page</p>")], []),
         ])
     }
     if step == 3 {

@@ -63,6 +63,8 @@ enum Kind {
     Style
     // A handler of the event named.
     On
+    // name="value", a URL written as given (raw_url): not made safe.
+    Raw
     // Nothing: a class or a flag whose condition is false.
     Nothing
 }
@@ -130,6 +132,69 @@ fn holds_svg(tag: string, own_svg: bool) -> bool {
     return own_svg && tag != "foreignObject" && tag != "desc" && tag != "title"
 }
 
+// s with its ASCII capitals made small, as HTML compares names.
+fn lower(s: string) -> string {
+    let mut out = ""
+    for i in 0..s.len() {
+        let c = s[i]
+        if c >= 'A' as u8 && c <= 'Z' as u8 { out.push_byte(c + 32) } else { out.push_byte(c) }
+    }
+    return out
+}
+
+// The attributes whose value a browser follows as a URL: a link's, a
+// resource's, a form's target.
+fn is_url_attr(name: string) -> bool {
+    let n = lower(name)
+    return n == "href" || n == "src" || n == "action" || n == "formaction" || n == "xlink:href" || n == "poster" || n == "cite" || n == "background" || n == "data" || n == "codebase" || n == "manifest" || n == "longdesc"
+}
+
+// What a URL attribute is given in place of a URL that is not safe:
+// a URL that goes nowhere, and says why to whoever reads the page.
+const UNSAFE_URL = "about:invalid#deox-unsafe-url"
+
+// url, or UNSAFE_URL when a browser would run it or show it as a page
+// of its own: a scheme other than http, https, mailto and tel, read as
+// a browser reads it, after the spaces and control characters before
+// it and the tabs and line breaks within it, in any case. A data: URL
+// is kept for an image, but not an SVG one, which can hold a script.
+// A URL with no scheme, relative to the page, is kept.
+fn safe_url(name: string, url: string) -> string {
+    let mut s = ""
+    let mut start = 0
+    while start < url.len() && url[start] <= ' ' as u8 { start += 1 }
+    for i in start..url.len() {
+        let c = url[i]
+        if c != '\t' as u8 && c != '\n' as u8 && c != '\r' as u8 { s.push_byte(c) }
+    }
+    let mut colon = -1
+    for i in 0..s.len() {
+        let c = s[i]
+        if c == ':' as u8 {
+            colon = i
+            break
+        }
+        if c == '/' as u8 || c == '?' as u8 || c == '#' as u8 { break }
+    }
+    if colon < 0 { return url }
+    let scheme = lower(s[..colon])
+    if scheme == "http" || scheme == "https" || scheme == "mailto" || scheme == "tel" { return url }
+    if scheme == "data" {
+        let rest = lower(s[colon + 1..])
+        let image = rest.len() >= 6 && rest[..6] == "image/"
+        let svg = rest.len() >= 13 && rest[..13] == "image/svg+xml"
+        if image && !svg && lower(name) != "href" { return url }
+    }
+    // A scheme must be a letter, then letters, digits, '+', '-' and
+    // '.': what is not one is a path relative to the page.
+    if scheme.len() == 0 || !letter(scheme[0]) { return url }
+    for i in 1..scheme.len() {
+        let c = scheme[i]
+        if !letter(c) && !digit(c) && c != '+' as u8 && c != '-' as u8 && c != '.' as u8 { return url }
+    }
+    return UNSAFE_URL
+}
+
 // ---------------------------------------------------------------------
 // Attributes
 
@@ -137,11 +202,31 @@ fn plain[M](kind: Kind, name: string, value: string) -> Attr[M] {
     return Attr[M]{ kind: kind, name: name, value: value, handler: None }
 }
 
+// A name attr and flag refuse: an inline handler (on...), whose code
+// would be the attribute's value, and srcdoc, a page of HTML in an
+// attribute. A handler has its typed form, on.
+fn runs_its_value(name: string) -> bool {
+    let n = lower(name)
+    return (n.len() >= 2 && n[..2] == "on") || n == "srcdoc"
+}
+
+fn must_not_run(name: string) {
+    if runs_its_value(name) {
+        panic(f"ui: the attribute \"{name}\" would run what its value holds: a handler is ui.on(event, message)")
+    }
+}
+
 /// The attribute name="value". A name is a letter, then letters,
-/// digits, '-', '_', ':' and '.'; another is a panic. "class" and
-/// "style" join what class and style give the element.
+/// digits, '-', '_', ':' and '.'; another is a panic, as is a name that
+/// would run its value: an inline handler (onclick, onmouseover: a
+/// handler is on) or srcdoc. "class" and "style" join what class and
+/// style give the element. The value of an attribute a browser follows
+/// as a URL (href, src, action, formaction and the like) is written as
+/// safe_url leaves it: javascript:, vbscript: and data: other than an
+/// image's become a URL that goes nowhere; raw_url writes one as given.
 pub fn attr[M](name: string, value: string) -> Attr[M] {
     must_name("the attribute", name)
+    must_not_run(name)
     if name == "class" { return plain(Kind.Class, name, value) }
     if name == "style" { return plain(Kind.Style, "", value) }
     return plain(Kind.Plain, name, value)
@@ -151,6 +236,7 @@ pub fn attr[M](name: string, value: string) -> Attr[M] {
 /// on is true, and nothing when it is false.
 pub fn flag[M](name: string, on: bool) -> Attr[M] {
     must_name("the attribute", name)
+    must_not_run(name)
     if !on { return plain(Kind.Nothing, "", "") }
     return plain(Kind.Flag, name, "")
 }
@@ -172,8 +258,17 @@ pub fn style[M](property: string, value: string) -> Attr[M] => plain(Kind.Style,
 /// The id attribute.
 pub fn id[M](value: string) -> Attr[M] => plain(Kind.Plain, "id", value)
 
-/// The href attribute, of a link.
+/// The href attribute, of a link. A URL a browser would run, as
+/// javascript: is, goes nowhere (attr says which).
 pub fn href[M](url: string) -> Attr[M] => plain(Kind.Plain, "href", url)
+
+/// The attribute name="url", written as given whatever its scheme: the
+/// one way to write a javascript: or a data: URL that a program means.
+pub fn raw_url[M](name: string, url: string) -> Attr[M] {
+    must_name("the attribute", name)
+    must_not_run(name)
+    return plain(Kind.Raw, name, url)
+}
 
 /// The src attribute, of an image.
 pub fn src[M](url: string) -> Attr[M] => plain(Kind.Plain, "src", url)
@@ -262,6 +357,16 @@ fn key_error[M](tag: string, children: List[Node[M]]) -> Option[string] {
     return None
 }
 
+// Whether children of an element of the tag would be code a page runs:
+// a text of a script's.
+fn script_with_text[M](tag: string, children: List[Node[M]]) -> bool {
+    if lower(tag) != "script" { return false }
+    for i in 0..children.len() {
+        if children[i].tag == "" { return true }
+    }
+    return false
+}
+
 /// The element tag with its attributes and handlers and its children.
 /// The functions named after the common elements call it. A tag is a
 /// name as an attribute's is. It is a panic for an element that holds
@@ -271,6 +376,7 @@ fn key_error[M](tag: string, children: List[Node[M]]) -> Option[string] {
 pub fn el[M](tag: string, attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
     must_name("the element", tag)
     if is_void(tag) && children.len() > 0 { panic(f"ui: <{tag}> holds nothing, and was given {children.len()} children") }
+    if script_with_text(tag, children) { panic("ui: a <script> is given its code by its src, not by a text: a text there would run in a page") }
     if let Some(why) = key_error(tag, children) { panic(why) }
     return Node[M]{ tag: tag, text: "", key: None, attrs: attrs, children: children }
 }
@@ -531,6 +637,11 @@ fn written[M](attrs: List[Attr[M]]) -> List[Written] {
         match attrs[i].kind {
             Plain   => {
                 let at = slot(&ws, attrs[i].name)
+                ws[at].value = if is_url_attr(attrs[i].name) => safe_url(attrs[i].name, attrs[i].value) else => attrs[i].value
+                ws[at].bare = false
+            }
+            Raw     => {
+                let at = slot(&ws, attrs[i].name)
                 ws[at].value = attrs[i].value
                 ws[at].bare = false
             }
@@ -585,9 +696,10 @@ fn write[M](out: mut string, n: Node[M]) {
 
 /// The tree as HTML, in a page or on a server. A text has its &, < and
 /// > written as references, and an attribute's value its quotes too,
-/// so that neither ends where it stands nor starts a tag: this holds
-/// for the text of a script or a style element as well, which a
-/// browser would then not run as written. An element's classes are
+/// so that neither ends where it stands nor starts a tag. The text of
+/// a style element is written so too: it cannot end the element, but
+/// CSS that holds no & < or > is read as written, so a style sheet is
+/// the program's and not its data's. A script has no text (el). An element's classes are
 /// one class attribute and its style declarations one style attribute,
 /// each where the first stood; a name given twice keeps its last value
 /// at its first place. An element that holds nothing has no end tag.
