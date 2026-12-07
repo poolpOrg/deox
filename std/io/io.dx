@@ -297,9 +297,7 @@ pub struct TeeReader[R: Reader, W: Writer] {
 
 /// Reads from r, writing what is read to w. It owns both; into_parts
 /// gives them back.
-pub fn tee[R: Reader, W: Writer](r: R, w: W) -> TeeReader[R, W] {
-    return TeeReader[R, W]{ src: r, dst: w }
-}
+pub fn tee[R: Reader, W: Writer](r: R, w: W) -> TeeReader[R, W] => TeeReader[R, W]{ src: r, dst: w }
 
 /// Up to max bytes from the source, written to the Writer before
 /// they are returned; a write that fails is the read's error.
@@ -326,9 +324,7 @@ pub struct MultiReader[R: Reader] {
 }
 
 /// Reads rs one after another.
-pub fn multi_reader[R: Reader](rs: List[R]) -> MultiReader[R] {
-    return MultiReader[R]{ srcs: rs, at: 0 }
-}
+pub fn multi_reader[R: Reader](rs: List[R]) -> MultiReader[R] => MultiReader[R]{ srcs: rs, at: 0 }
 
 /// Up to max bytes from the Reader in turn; "" when the last has
 /// ended.

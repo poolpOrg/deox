@@ -26,9 +26,7 @@ fn (r: mut Xor) bits(b: int) -> bigint.Int {
 
 fn (r: mut Xor) pick(xs: []int) -> int => xs[(r.next() % xs.len() as u64) as int]
 
-fn (r: mut Xor) signed(x: bigint.Int) -> bigint.Int {
-    return if r.next() & 1 == 1 { x.neg() } else { x }
-}
+fn (r: mut Xor) signed(x: bigint.Int) -> bigint.Int => if r.next() & 1 == 1 { x.neg() } else { x }
 
 fn flag(b: bool) -> string => if b { "true" } else { "false" }
 
