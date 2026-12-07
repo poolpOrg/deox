@@ -189,7 +189,7 @@ fn log(msg: string) {             // no arrow: returns nothing, cannot fail
     ...
 }
 
-fn area(r: f64) -> f64 => 3.14159 * r * r   // an expression body
+fn area(r: float) -> float => 3.14159 * r * r   // an expression body
 fn greet(name: string) => println(f"hello, {name}")
 
 pub type Port = u16               // distinct named type, not an alias
@@ -251,7 +251,7 @@ let q = Quad([1, 2, 3, 4]) as [4]u8
 ```
 int  float       // the defaults: 64 bits on every target; every length and index is an int
 i8 i16 i32 i64 i128  u8 u16 u32 u64 u128  f32 f64  f16 bf16
-f64[m / s]  i64[eur_cent]   // a number with a unit of measure: a type of its own,
+float[m / s]  i64[eur_cent]   // a number with a unit of measure: a type of its own,
                  // erased before code generation (SPEC §3.3, docs/units.md);
                  // the brackets hold names of units, *, /, ** with an integer, 1
 bool  rune  string  bytes
@@ -353,7 +353,7 @@ signature says nothing about where its result comes from:
 
 ```
 fn (l: List[T]) get(i: int) -> T?         // a copy of the element, in practice a count
-fn (m: mut Matrix) index_mut(i: int, j: int) -> mut f64     // the place m[i, j] = x writes
+fn (m: mut Matrix) index_mut(i: int, j: int) -> mut float     // the place m[i, j] = x writes
 ```
 
 ## 5b. Arguments by name, defaults, and a variadic part
@@ -407,13 +407,13 @@ anything. Field visibility is per field.
 
 ```
 pub struct Point {
-    pub x: f64
-    pub y: f64
+    pub x: float
+    pub y: float
 }
 
 pub enum Shape {
-    Circle(r: f64)
-    Rect(w: f64, h: f64)
+    Circle(r: float)
+    Rect(w: float, h: float)
     Empty
 }
 
@@ -422,11 +422,11 @@ pub enum Shape {
     mut parent: Option[borrow Node]    // mut: assigned through any borrow of the node
 }
 
-fn (p: Point) norm() -> f64 => (p.x * p.x + p.y * p.y).sqrt()
-fn (p: mut Point) scale(k: f64) { p.x *= k; p.y *= k }
-fn (p: Point) into_tuple() -> (f64, f64) => (p.x, p.y)
+fn (p: Point) norm() -> float => (p.x * p.x + p.y * p.y).sqrt()
+fn (p: mut Point) scale(k: float) { p.x *= k; p.y *= k }
+fn (p: Point) into_tuple() -> (float, float) => (p.x, p.y)
 
-fn (s: Shape) area() -> f64 {
+fn (s: Shape) area() -> float {
     match s {
         Circle(r)  => 3.14159 * r * r
         Rect(w, h) => w * h
@@ -485,8 +485,8 @@ function take the name of a variant, or of what the language defines
 on the type itself: `E.count()` and `E.from_ordinal(n)` on an enum
 (§20), and on a type declared over a number the conversions and
 arithmetic of §14 and its limits. Every numeric type has those:
-`u32.max`, `i64.min`, `f64.max`, `f64.min` (the most negative finite
-value) and `f64.epsilon` are constants of the type.
+`u32.max`, `i64.min`, `float.max`, `float.min` (the most negative finite
+value) and `float.epsilon` are constants of the type.
 
 A destructor is a method with a reserved name, and a type that has one
 is a resource: it moves instead of being copied (SPEC §2.1).
@@ -505,7 +505,7 @@ own.
 
 ```
 pub interface Shape {
-    fn area() -> f64
+    fn area() -> float
 }
 
 pub interface Iterator {
@@ -513,15 +513,15 @@ pub interface Iterator {
     fn next(mut) -> Option[Item]
 }
 
-struct Circle : Shape { r: f64 }       // optional claim; compiler checks it
+struct Circle : Shape { r: float }       // optional claim; compiler checks it
 
 pub fn largest[T: Shape](xs: []T) -> T?
 pub fn collect[I, T](it: I) -> List[T] where I: Iterator, I.Item == T
 fn zeroed[N: int]() -> [N]u8             // N is also an int in the body: for i in 0..N
-fn mean[U: unit](xs: []f64[U]) -> f64[U] // U is a unit in the body, inferred by matching (SPEC §3.3)
+fn mean[U: unit](xs: []float[U]) -> float[U] // U is a unit in the body, inferred by matching (SPEC §3.3)
 let v = mean[m / s](vs)                  // a unit argument written out: names, *, /, 1
-struct Vec3[U: unit] { x: f64[U], y: f64[U], z: f64[U] }
-fn (a: Vec3[U]) dot(b: Vec3[U]) -> f64[U**2] // U is a unit of the method
+struct Vec3[U: unit] { x: float[U], y: float[U], z: float[U] }
+fn (a: Vec3[U]) dot(b: Vec3[U]) -> float[U**2] // U is a unit of the method
 let p: Vec3[m / s] = Vec3{ x: 1.0, y: 0.0, z: 0.0 }
 
 let xs = [int][]                       // an empty List[int]
@@ -1303,7 +1303,7 @@ left.
 postfix   x.f   t.0   x[i]   f(x)   x?
 unary     -x   !x   ~x   &x   *p   <-ch   shared x
                                         (& only at a call site; * only in unsafe)
-as        x as T                        (-x as u8 converts -x; a * b as f64 converts b)
+as        x as T                        (-x as u8 converts -x; a * b as float converts b)
 power     **                            (-x ** 2 and a ** b ** c refused)
 mul       *   /   %   <<   >>   &
 add       +   -   |   ^
@@ -1324,10 +1324,10 @@ fallback  or
   read or to change in place (`m[k] += 1`, `m[k].items.push(x)`), and a
   panic on a key that is not; `m[k] = v` inserts or replaces
   (SPEC §8.2). On a type of the program's own, `m[i]` and `m[i, j]`
-  call its method `fn (m: Matrix) index(i: int, j: int) -> f64`, with
+  call its method `fn (m: Matrix) index(i: int, j: int) -> float`, with
   as many indices as it takes. Where the element is changed (`m[i, j]
   = x`, `m[i, j] += x`, `&m[i, j]`, a `mut` method on it) they call
-  `fn (m: mut Matrix) index_mut(i: int, j: int) -> mut f64` instead,
+  `fn (m: mut Matrix) index_mut(i: int, j: int) -> mut float` instead,
   whose result is the place to change (SPEC §3.1).
 - `t.0`, `t.1` select a tuple's elements by position, counted from
   zero: places to read, to assign through a mutable tuple (`t.0 = 1`),
@@ -1368,7 +1368,7 @@ fallback  or
   unscale(k: f32) -> Vec` beside it, `v / k` and `v /= k` are
   `v.unscale(k)`. The operands are still evaluated as written, `k`
   before `v` in `k * v`. `k / v` and `v % k` are refused, and so is a
-  number of another type, `v * x as f64` says which to write; a literal
+  number of another type, `v * x as float` says which to write; a literal
   takes the scalar's type. A compound assignment is the assignment
   written out, so its target is a variable or a field. Nothing traps
   unless the method does (SPEC §3.1).
@@ -1377,9 +1377,9 @@ fallback  or
   the left operand's, a literal takes the unit wanted of it beside
   `+ - %` and a comparison and none beside `*` and `/`, and a unit's
   name is the constant one of that unit: `x * m` attaches a unit,
-  `(d / m) as f64` and `d as f64` strip one, `x as f64[m]` attaches one.
+  `(d / m) as float` and `d as float` strip one, `x as float[m]` attaches one.
   A change of scale is named on the type it goes to:
-  `f64[m].rescale(trip)` of an `f64[km]` multiplies by 1000, and
+  `float[m].rescale(trip)` of a `float[km]` multiplies by 1000, and
   `i64[eur_cent].rescale(price)` of an `i64[EUR]` by 100.
 - Arithmetic that does not trap is a call on the type (SPEC §4.3):
   `u64.wrapping_mul(a, b)`, `u8.saturating_add(a, b)`,
@@ -1399,7 +1399,7 @@ fallback  or
 - A conversion is written `x as T`, not as a call: `x as i32` widens
   or traps on narrowing (SPEC §4.4). The two that change the value are
   calls on the type: `i8.truncate(x)` chops bits; `u8.saturate(x)` clamps,
-  and takes a float too; `x as f64` and `x as int` cross between integers
+  and takes a float too; `x as float` and `x as int` cross between integers
   and floats under the rules of §4.4. `b as u64` of a `bool` is 0 or 1;
   the way back is `x != 0`. `xs as []f64` views a `[]float` as a
   `[]f64`, and `xs as []i64` a `[]int`, either way and for free;
@@ -2004,7 +2004,7 @@ A closure's body stays as written too, `fn(x) { return x * 2 }` or
 `fn(x) => x * 2`.
 
 ```
-fn area(r: f64) -> f64 => 3.14159 * r * r
+fn area(r: float) -> float => 3.14159 * r * r
 fn log(s: string) => println(s)
 ```
 
