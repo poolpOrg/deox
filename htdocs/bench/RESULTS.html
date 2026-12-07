@@ -163,11 +163,35 @@ Rust program pushes them as deox's does, and on the quiet machine of
 this date's rerun Rust's time is within 4% of deox's. The benchmark is "a large growable array
 with checked indexing", and the push loop is that; a deox program that
 wants a list of n equal values writes <code>List[T].filled(n, v)</code> and pays
-what C pays. Two things could still be done, neither measured as a
-change: a <code>push</code> whose slow path does not take the list's address, so
-that a loop of pushes keeps the length in a register; and the overflow
-test on an induction variable bounded by the loop's own condition,
-which the C backend's compiler removes and the LLVM backend's does not.</p>
+what C pays. One thing could still be done and is not measured as a
+change: the overflow test on an induction variable bounded by the
+loop's own condition, which the C backend's compiler removes and the
+LLVM backend's does not.</p>
+<p>A <code>push</code> whose slow path does not take the list's address was tried,
+in plain C that has the shape of the generated code (a local list, 50
+million pushes through an inlined helper, gcc 16 and clang at <code>-O2</code>),
+and it is not what keeps the length in memory. Instructions a push:</p>
+<table>
+<thead>
+<tr><th>the slow path</th><th>the list later passed by address</th><th style="text-align:right">gcc</th><th style="text-align:right">clang</th></tr>
+</thead>
+<tbody>
+<tr><td><code>grow(&amp;list)</code>, as today</td><td>yes</td><td style="text-align:right">11</td><td style="text-align:right">9</td></tr>
+<tr><td>the list copied in, grown by value, stored back</td><td>yes</td><td style="text-align:right">11</td><td style="text-align:right">8</td></tr>
+<tr><td>the same</td><td>no, nowhere in the function</td><td style="text-align:right">7</td><td style="text-align:right">8</td></tr>
+</tbody>
+</table>
+<p>Under gcc any later <code>&amp;list</code> in the function does it: the variable is
+addressable for the whole function, so the call in the loop may change
+it, and the length is stored and the capacity read again on each push.
+The generated code passes a list's address to its drop, to the copy
+before a write to a shared list, and to other helpers, so changing
+<code>push</code> alone gains nothing; the seven instructions need every such
+helper to take the list by value or be inlined, which is how the C
+backend holds a list and not a detail of <code>push</code>. What it would be
+worth in time is not known: a push took 2.7 cycles as today, and the
+two builds of the seven-instruction shape took 1.5 and 2.6 on the
+loaded machine.</p>
 <h3 id="hashmap-integer-keys-are-level-with-c-string-keys-are-not"><a href="#hashmap-integer-keys-are-level-with-c-string-keys-are-not">hashmap: integer keys are level with C; string keys are not</a></h3>
 <p>The guesses were the hash function, the table's layout or the entry's
 representation. For integer keys none of them costs anything:</p>
