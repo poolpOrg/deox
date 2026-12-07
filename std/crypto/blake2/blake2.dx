@@ -99,14 +99,14 @@ pub struct Params {
     /// The length of the digest in bytes: 1 to 64 for BLAKE2b, 1 to 32
     /// for BLAKE2s.
     pub size: int
-    /// The key of the keyed mode, a MAC; empty for a plain hash.
-    // Never written by a reflective encoder: a key in a config file or
-    // a message by accident is a key given away.
+    // Left out by every reflective encoder (the tags): a key
+    // in a config file or a message by accident is a key given away.
     @tag("json", "-")
     @tag("yaml", "-")
     @tag("toml", "-")
     @tag("msgpack", "-")
     @tag("csv", "-")
+    /// The key of the keyed mode, a MAC; empty for a plain hash.
     pub key: string
     /// A salt of up to 16 bytes (8 for BLAKE2s), padded with zeros;
     /// empty for none.

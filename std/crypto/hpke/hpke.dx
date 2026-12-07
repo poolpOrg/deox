@@ -116,27 +116,27 @@ pub struct Suite {
 /// key pair authenticates it (`sender_private` for the sender,
 /// `sender_public` for the recipient).
 pub struct Options {
-    /// A key both sides hold beforehand, of 32 bytes or more of
-    /// entropy, or empty.
-    // Never written by a reflective encoder: a key in a config file or
-    // a message by accident is a key given away.
+    // Left out by every reflective encoder (the tags): a key
+    // in a config file or a message by accident is a key given away.
     @tag("json", "-")
     @tag("yaml", "-")
     @tag("toml", "-")
     @tag("msgpack", "-")
     @tag("csv", "-")
+    /// A key both sides hold beforehand, of 32 bytes or more of
+    /// entropy, or empty.
     pub psk: string
     /// The id of the pre-shared key, empty when there is none.
     pub psk_id: string
-    /// The sender's private key, on the sender's side of the auth
-    /// modes, or empty.
-    // Never written by a reflective encoder: a key in a config file or
-    // a message by accident is a key given away.
+    // Left out by every reflective encoder (the tags): a key
+    // in a config file or a message by accident is a key given away.
     @tag("json", "-")
     @tag("yaml", "-")
     @tag("toml", "-")
     @tag("msgpack", "-")
     @tag("csv", "-")
+    /// The sender's private key, on the sender's side of the auth
+    /// modes, or empty.
     pub sender_private: string
     /// The sender's public key, on the recipient's side of the auth
     /// modes, or empty.

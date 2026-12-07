@@ -125,15 +125,15 @@ pub struct Params {
     pub memory_kib: int
     /// The number of lanes, at least 1.
     pub parallelism: int
-    /// A secret key mixed in, a pepper kept apart from the stored
-    /// hashes; empty for none.
-    // Never written by a reflective encoder: a key in a config file or
-    // a message by accident is a key given away.
+    // Left out by every reflective encoder (the tags): a key
+    // in a config file or a message by accident is a key given away.
     @tag("json", "-")
     @tag("yaml", "-")
     @tag("toml", "-")
     @tag("msgpack", "-")
     @tag("csv", "-")
+    /// A secret key mixed in, a pepper kept apart from the stored
+    /// hashes; empty for none.
     pub secret: string
     /// Associated data mixed in; empty for none.
     pub data: string
@@ -142,8 +142,6 @@ pub struct Params {
     pub tasks: bool
 }
 
-/// Parameters with no secret and no associated data, and the lanes
-/// computed by tasks.
 /// The parameters as text, the secret left out: "(hidden)" stands for
 /// one that is set, so that a log or a debug print of them never
 /// writes the key out.
@@ -152,6 +150,8 @@ pub fn (p: Params) format() -> string {
     return f"argon2.Params{{kind: {p.kind:?}, time: {p.time}, memory_kib: {p.memory_kib}, parallelism: {p.parallelism}, secret: {secret}, data: {p.data:?}, tasks: {p.tasks}}}"
 }
 
+/// Parameters with no secret and no associated data, and the lanes
+/// computed by tasks.
 pub fn params(kind: Kind, time: int, memory_kib: int, parallelism: int) -> Params {
     return Params{ kind: kind, time: time, memory_kib: memory_kib, parallelism: parallelism, secret: "", data: "", tasks: true }
 }
