@@ -119,7 +119,16 @@ pub struct Scope[E] {
 /// The result of one task of a scope, read by take() once the scope
 /// has waited.
 pub struct Handle[T] {
-    slot: sync.Mutex[T?]
+    slot: sync.Mutex[Slot[T]]
+}
+
+// Slot is where a task's result waits for take: Empty until the task
+// returns Ok, Done with the value until it is taken, and Taken after,
+// so that a second take, through a copy of the handle, says so.
+enum Slot[T] {
+    Empty
+    Done(T)
+    Taken
 }
 
 /// A scope whose tasks return any error, boxed: Scope[Error].new().
@@ -151,14 +160,14 @@ pub fn Scope[E].new() -> Scope[E] {
 /// move. When f returns an error, the scope's other tasks are
 /// cancelled and wait() returns it, unless another task failed first.
 pub fn (s: Scope[E]) start[T](f: own fn() -> Result[T, E]) -> Handle[T] {
-    let slot = cell[Option[T]](None)
+    let slot = cell[Slot[T]](Slot.Empty)
     let out = slot.copy()
     let node = s.sh.node.copy()
     let first = s.sh.first.copy()
     s.sh.running.add(1)
     launch(s.sh.running, s.sh.node, fn() {
         match f() {
-            Ok(v)  => out.swap(Some(v))
+            Ok(v)  => { discard out.swap(Slot.Done(v)) }
             Err(e) => {
                 if node.cancel(1) { first.swap(Some(e)) }
             }
@@ -305,7 +314,11 @@ fn (g: own GroupState) drop() {
 /// the wait where it sees which scope the handle is of; a handle of a
 /// task that failed, or that has not ended, panics.
 pub fn (h: own Handle[T]) take() -> T {
-    return h.slot.swap(None) or panic("take of a task that has not ended or returned an error: take a handle after s.wait()?, which waits for every task and returns the first error")
+    return match h.slot.swap(Slot.Taken) {
+        Done(v) => v
+        Taken   => panic("take of a task whose result was already taken: a handle's result is taken once, and a copy of the handle shares it")
+        Empty   => panic("take of a task that has not ended or returned an error: take a handle after s.wait()?, which waits for every task and returns the first error")
+    }
 }
 
 /// Whether the scope the current task belongs to has been cancelled;
