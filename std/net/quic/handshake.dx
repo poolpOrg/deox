@@ -483,8 +483,11 @@ pub struct ClientConfig {
     /// This side's transport parameters.
     pub params: Params
     /// The tickets servers gave, which a handshake with the same name
-    /// offers to resume with; client_config makes an empty store, and
-    /// configurations that share one resume each other's.
+    /// offers to resume with, once this configuration has verified the
+    /// server's chain again. client_config makes an empty store. A copy
+    /// of a configuration shares its store, and so resumes the other's
+    /// sessions: to keep a copy apart, give it a store of its own,
+    /// `cfg.tickets = quic.tickets()`.
     pub tickets: Tickets
     // The suites offered and whether to share an x25519 key, which
     // only a test changes.

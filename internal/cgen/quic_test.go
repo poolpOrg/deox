@@ -19,7 +19,8 @@ import (
 )
 
 // aioquic's echo server: every stream sent back whole once it ends,
-// and every datagram as it comes.
+// and every datagram as it comes; it gives tickets and takes them back,
+// each once, for a resumption.
 const aioquicServerPy = `
 import asyncio, sys
 from aioquic.asyncio import serve, QuicConnectionProtocol
@@ -41,10 +42,19 @@ class Echo(QuicConnectionProtocol):
             self._quic.send_datagram_frame(event.data)
             self.transmit()
 
+class Tickets:
+    def __init__(self):
+        self.held = {}
+    def add(self, ticket):
+        self.held[ticket.ticket] = ticket
+    def pop(self, label):
+        return self.held.pop(label, None)
+
 async def main():
     cfg = QuicConfiguration(is_client=False, alpn_protocols=["deox-test"], max_datagram_frame_size=65536)
     cfg.load_cert_chain(sys.argv[2], sys.argv[3])
-    await serve("127.0.0.1", int(sys.argv[1]), configuration=cfg, create_protocol=Echo)
+    tickets = Tickets()
+    await serve("127.0.0.1", int(sys.argv[1]), configuration=cfg, create_protocol=Echo, session_ticket_fetcher=tickets.pop, session_ticket_handler=tickets.add)
     print("ready", flush=True)
     await asyncio.Future()
 
@@ -107,11 +117,42 @@ async def main():
 asyncio.run(main())
 `
 
+// aioquic's client resuming: a connection that keeps the ticket the
+// server gives, then one that offers it, a stream through each, and
+// the second resumed.
+const aioquicResumeClientPy = `
+import asyncio, sys
+from aioquic.asyncio import connect
+from aioquic.quic.configuration import QuicConfiguration
+
+async def once(ticket, tickets):
+    cfg = QuicConfiguration(is_client=True, alpn_protocols=["deox-test"], server_name="localhost")
+    cfg.load_verify_locations(sys.argv[3])
+    cfg.session_ticket = ticket
+    async with connect(sys.argv[1], int(sys.argv[2]), configuration=cfg, session_ticket_handler=tickets.append) as client:
+        reader, writer = await client.create_stream()
+        msg = b"resumed?" * 100
+        writer.write(msg)
+        writer.write_eof()
+        back = await asyncio.wait_for(reader.read(), 20)
+        assert back == msg, len(back)
+        return client._quic.tls.session_resumed
+
+async def main():
+    tickets = []
+    assert not await once(None, tickets), "the first connection resumed"
+    assert tickets, "no ticket from the server"
+    assert await once(tickets[-1], tickets), "the second connection did not resume"
+    print("ok", flush=True)
+
+asyncio.run(main())
+`
+
 // TestQuicInterop checks std/net/quic against aioquic in both
 // directions: its client against testdata/quic.dx's server, and the
 // program's client against its server, over the loopback with a
-// certificate for localhost made here. Skipped, saying so, where
-// python3 has no aioquic.
+// certificate for localhost made here; and a resumption by a ticket each
+// way. Skipped, saying so, where python3 has no aioquic.
 func TestQuicInterop(t *testing.T) {
 	slow(t, "talks QUIC with aioquic")
 	needCC(t)
@@ -160,6 +201,31 @@ func TestQuicInterop(t *testing.T) {
 		}
 		if strings.Contains(out, "FAIL") || strings.Count(out, "ok ") != 6 {
 			t.Errorf("the client against aioquic's server:\n%s", out)
+		}
+	})
+	t.Run("aioquic-client-resumes", func(t *testing.T) {
+		addr := startLine(t, exec.Command(bin, "serve", "127.0.0.1:0", cert, key), "listening ")
+		host, port, err := net.SplitHostPort(strings.TrimSpace(addr))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := run(python, "-c", aioquicResumeClientPy, host, port, cert)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, "ok") {
+			t.Errorf("aioquic's client resuming against the server:\n%s", out)
+		}
+	})
+	t.Run("aioquic-server-resumes", func(t *testing.T) {
+		port := freeUDPPort(t)
+		startLine(t, exec.Command(python, "-c", aioquicServerPy, port, cert, key), "ready")
+		out, err := run(bin, "resume", "127.0.0.1:"+port, cert, "localhost")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out, "FAIL") || !strings.Contains(out, "ok resumed") {
+			t.Errorf("the client resuming against aioquic's server:\n%s", out)
 		}
 	})
 }
