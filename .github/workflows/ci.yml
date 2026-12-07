@@ -91,7 +91,8 @@ permissions:
 # percentile and GitHub's 6 seconds, up to 37 jobs at once. The backends
 # stay for now (9.6 and 13.2 minutes there, 7.6 and 9.3 here). Setting
 # the repository variable LOCAL_RUNNER_ALL to 1 keeps every one of
-# these jobs local again. The jobs install
+# these jobs local again, but the driver's, which stays on GitHub's
+# runners (its asm tests take the runner's C compiler). The jobs install
 # what they use through ./.github/actions/apt and setup-node, so neither
 # image's own tools matter, but for the driver's browser: the runners'
 # image has Chrome for Testing as google-chrome (Ubuntu's chromium is a
@@ -343,7 +344,12 @@ jobs:
   driver:
     name: test ./cmd/deox (${{ matrix.shard }}/3)
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') }}
-    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    # On GitHub's runners, for pull requests as for main, whatever
+    # LOCAL_RUNNER_ALL says: the driver's tests assemble asm blocks
+    # with the runner's C compiler, clang there and gcc on the local
+    # runners, and a test that passed under one on a pull request
+    # failed under the other on main (#1051, 7 December).
+    runs-on: ubuntu-24.04
     # The tests took twelve minutes here in one job, four in each of
     # three. The job once took 38: not the tests but `apt-get`, silent
     # on a stalled mirror for half an hour, which is why the packages
@@ -1246,7 +1252,7 @@ jobs:
   # does not run for.
   all:
     name: all checks
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (always()) }}
+    if: ${{ always() }}
     needs: [changes, lint, fast, frontend, site, driver, safari, backends, blas, ct-msan, asan, cross-targets, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
     # Seconds of work, so never queued behind test shards: on GitHub's
     # runners, or, with the variable VERDICT_RUNNER set to 1, on the one
@@ -1259,6 +1265,15 @@ jobs:
     runs-on: ${{ (vars.VERDICT_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-verdict"]') || 'ubuntu-24.04' }}
     timeout-minutes: 5
     steps:
+      # Never skipped: GitHub counts a skipped required check as passed,
+      # and on 7 December #1051 merged on its draft run's skipped
+      # "all checks" while the real run had not started. A draft's
+      # verdict fails instead; marking it ready runs everything.
+      - name: Not a draft
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
+        run: |
+          echo "a draft is not checked: mark the pull request ready for review"
+          exit 1
       - name: Every job passed or was skipped
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
