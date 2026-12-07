@@ -220,9 +220,9 @@ job_lint() {
 # hundredths of a second; nothing else ran them.
 check_generated() {
 	local g failed=""
-	for g in $(grep -l -F '== ["-check"]' scripts/*.py); do
+	while read -r g; do
 		python3 "$g" -check || failed="$failed $g"
-	done
+	done < <(grep -l -F '== ["-check"]' scripts/*.py)
 	if [ -n "$failed" ]; then
 		echo "generated files differ from what these write (run each without -check):$failed" >&2
 		return 1
