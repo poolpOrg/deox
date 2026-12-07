@@ -115,7 +115,7 @@ fn main() {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		return c, ll
+		return noSites(c), ll
 	}
 	// Both are checked under one file name: the name is in the output.
 	cWith, llWith := gen("units.dx", withUnits)
@@ -194,6 +194,7 @@ fn main() {
 	}
 	cWith, llWith := gen(withUnits)
 	cWithout, llWithout := gen(withoutUnits)
+	cWith, cWithout = noSites(cWith), noSites(cWithout)
 	// One definition, under the name a plain function has.
 	if n := strings.Count(cWith, "static dx_float dxe_main_f_mean(dxt_slice_float p_xs) {"); n != 1 {
 		t.Errorf("mean is defined %d times in the C, want once", n)
@@ -411,3 +412,10 @@ func fmtInt(n int) string {
 	}
 	return string(digits)
 }
+
+// siteRecord is the record of where a check stands (body.go, site),
+// whose line and column move with the units written around it.
+var siteRecord = regexp.MustCompile(`\(\{ static const dx_site s_ = \{ "[^"]*", \d+, \d+ \}; &s_; \}\)`)
+
+// noSites is the C with the sites of its checks taken out.
+func noSites(c string) string { return siteRecord.ReplaceAllString(c, "SITE") }
