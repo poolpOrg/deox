@@ -1,0 +1,33 @@
+enum Color {
+    Red // the first
+    /* between */ Green
+    Blue
+}
+
+// before the function
+fn add(a: int, // the first operand
+       b: int /* the second */) -> int {
+    let x = a + /* inside */ b
+    let y = f(a, // after a
+              b)
+    return x + y // trailing
+}
+
+fn f(a: int, b: int) -> int => a * b
+
+fn pick(c: Color) -> int {
+    return match c {
+        // before an arm
+        Red   => 1 // red
+        Green => {
+            // inside an arm's block
+            2
+        }
+        /* block before Blue */ Blue => 3
+    }
+}
+
+fn main() {
+    println(f"{add(1, 2)} {pick(Color.Blue)}") // end
+}
+// the very last line
