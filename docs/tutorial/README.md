@@ -29,6 +29,10 @@ If you would rather start from a language you know, there is a page of
 equivalents for [Go](../from-go.md), [Rust](../from-rust.md),
 [Python](../from-python.md) and [C](../from-c.md).
 
+For a program that runs in a browser, read
+[Web pages](../chapters/web.md): `deox web`, the document with
+`std/dom`, JavaScript with `extern "js"`, and components with `std/ui`.
+
 The reference documents are [SYNTAX.md](../../SYNTAX.md), which is short
 enough to read whole, and [SPEC.md](../../SPEC.md). `deox doc PACKAGE`
 prints the documentation of a standard package.

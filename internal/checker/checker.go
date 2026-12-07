@@ -65,6 +65,9 @@ const (
 
 // Config configures a check.
 type Config struct {
+	// keepProbes, a test's, leaves the bodies checked early as they
+	// were before probes (probe.go): for the tripwire's test.
+	keepProbes bool
 	// recheck, a test's, is given every function whose body was
 	// checked, with what a check of it recorded and what a second
 	// check, made after the first was undone, did (marks.go).
@@ -178,6 +181,7 @@ type Checker struct {
 	// need of its receiver type's parameters.
 	infer       inferState
 	modes       modeState
+	probes      probeState
 	recvLearned map[*types.Func]map[string]*boundOrigin
 	// catchAlls are the bindings that are a whole match arm's pattern
 	// while their arms are checked, each true once it is read
@@ -848,6 +852,7 @@ func (c *Checker) checkPackage(p *pkg) {
 	// their bodies, which a call checks first (infer.go).
 	c.collectInferred(p)
 	p.bodies = true
+	c.bodiesBegin(p)
 	// Pass 4: package-level values, but those a length's const has
 	// checked already (evallen.go).
 	for _, vd := range p.values {
@@ -876,6 +881,7 @@ func (c *Checker) checkPackage(p *pkg) {
 		}
 	}
 	c.checkRecursive()
+	c.sayFaults()
 	// Pass 6: kernels and what they reach (kernel.go), and effects,
 	// over the package's call graph (effects.go).
 	c.checkKernels(p)

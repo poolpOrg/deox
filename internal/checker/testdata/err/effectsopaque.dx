@@ -1,0 +1,72 @@
+// A drop whose code the checker cannot see where the value ends, the
+// value behind an interface, a closure's environment or a value of a
+// type parameter, may be any type's: it may park, allocate, panic or
+// take unbounded time, and breaks every checked effect but those a
+// type parameter's bound says its drop keeps (docs/effects.md). Each
+// of these was accepted before, and the drop of a Sleeper slept under
+// the promise.
+import "time"
+
+interface Named {
+    @noblock fn name() -> string
+}
+
+struct Sleeper : Named {
+    n: int
+}
+
+@noblock fn (s: Sleeper) name() -> string => "sleeper"
+
+fn (s: own Sleeper) drop() {
+    time.sleep(time.millisecond)
+    println("Sleeper.drop slept")
+}
+
+// The value behind an interface, dropped at the function's end.
+@noblock fn length(v: own Named) -> int {  // ERROR "length is @noblock, but it drops a Named, an interface value whose drop is not known here; borrow it or hand it on"
+    return v.name().len()
+}
+
+// A closure's environment, let go without a call.
+@noblock fn forget(f: own fn() -> int) -> int {  // ERROR "forget is @noblock, but it drops a fn() -> int, a closure whose environment's drop is not known here"
+    return 7
+}
+
+// A value of a type parameter with no bound that says otherwise.
+@noblock fn let_go[T](x: own T) -> int {  // ERROR "let_go is @noblock, but it drops a value of T, whose type's drop is not known here; borrow it, hand it on or bound T by the effect"
+    return 1
+}
+
+// A bound says what it says: a drop that keeps @noalloc may still
+// panic. (Where the value may free memory, @noalloc, @nopanic and
+// @realtime name that first.)
+@nopanic fn half[T: noalloc](x: own T) -> int {  // ERROR "half is @nopanic, but it drops a value of T, whose type's drop is not known here"
+    return 1
+}
+
+// Through a field.
+struct Bag {
+    held: Named
+}
+
+@noblock fn empty(b: own Bag) -> int {  // ERROR "empty is @noblock, but it drops a Bag, which holds a Named, an interface value"
+    return 0
+}
+
+// A local, and a drop written.
+fn named(n: int) -> Named => Sleeper{ n: n }
+
+@noblock fn local(n: int) -> int {
+    let v = named(n)  // ERROR "local is @noblock, but it drops a Named"
+    return 1
+}
+
+@noblock fn written(v: own Named) {
+    drop(v)  // ERROR "written is @noblock, but it drops a Named"
+}
+
+// A type argument whose drop is not known, for a bound that asks one
+// that keeps the effect.
+fn run[T: noblock](x: own T) -> int => 1
+
+fn bind(v: own Named) -> int => run(v)  // ERROR "Named is bound to T for run, which is bounded by noblock, and its drop does not keep @noblock: it drops a Named, an interface value"

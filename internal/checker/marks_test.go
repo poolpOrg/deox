@@ -13,7 +13,10 @@ import (
 // testdata/err with each body checked twice, the first check undone as
 // it is when a body learns a bound or a mode (rollback): the second
 // check must leave in Info, for the nodes of the body, the marks the
-// first left, and the same errors. A mark the first check set from
+// first left, and the same errors in the body. (An error of another
+// declaration the first check reached, a package-level value, is said
+// where that declaration is checked, and the program's errors are
+// compared whole below.) A mark the first check set from
 // outside the body, which the undoing would lose, and one the second
 // check finds in a state the first changed, both show here. The bodies
 // of the standard library the programs import are checked so too.

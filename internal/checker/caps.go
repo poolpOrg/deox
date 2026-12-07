@@ -367,7 +367,7 @@ func (cp *capsPass) call(fc *FuncCaps, file string, x *ast.CallExpr) {
 			}
 		}
 	}
-	cp.binds(fc, file, x.At, ci.Binds)
+	cp.binds(fc, file, x.At, ci.Binds, true)
 	if ci.Recv != nil {
 		cp.bindsOf(fc, file, x.At, cp.c.info.Types[ci.Recv])
 	}
@@ -394,7 +394,7 @@ func (cp *capsPass) bindsOf(fc *FuncCaps, file string, pos token.Pos, t types.Ty
 			binds[tps[i]] = a
 		}
 	}
-	cp.binds(fc, file, pos, binds)
+	cp.binds(fc, file, pos, binds, false)
 }
 
 // binds records, for each type parameter bound to a type the code
@@ -402,7 +402,7 @@ func (cp *capsPass) bindsOf(fc *FuncCaps, file string, pos token.Pos, t types.Ty
 // the generic code calls them through the bound, which names nothing,
 // so the code that chose the type is the one that names them. A type
 // argument that is itself generic brings its own arguments' methods.
-func (cp *capsPass) binds(fc *FuncCaps, file string, pos token.Pos, binds map[*types.TypeParam]types.Type) {
+func (cp *capsPass) binds(fc *FuncCaps, file string, pos token.Pos, binds map[*types.TypeParam]types.Type, call bool) {
 	tps := make([]*types.TypeParam, 0, len(binds))
 	for tp := range binds {
 		tps = append(tps, tp)
@@ -413,23 +413,115 @@ func (cp *capsPass) binds(fc *FuncCaps, file string, pos token.Pos, binds map[*t
 		if _, ok := arg.(*types.TypeParam); ok {
 			continue
 		}
-		for _, bn := range tp.InterfaceBounds() {
-			it := bn.Underlying().(*types.Interface)
-			for _, m := range it.Methods {
-				if ref := cp.c.lookupMethod(arg, m.Name); ref != nil && ref.fn != nil && !ref.dynamic {
-					cp.name(fc, file, pos, ref.fn)
-				}
-			}
-			if n, ok := arg.(*types.Named); ok {
-				for _, m := range it.Statics {
-					if fn := n.AssocFunc(m.Name); fn != nil {
-						cp.name(fc, file, pos, fn)
-					}
-				}
-			}
+		for _, b := range tp.Bounds {
+			cp.requires(fc, file, pos, b, arg, map[types.Type]bool{})
+		}
+		// A generic function may make a T from the type alone (a
+		// decoder that reflects on its fields, a static of its bound)
+		// and let it go: choosing the type at a call is making the
+		// value, and its drop is charged there, as it is where a
+		// value is written. A generic type's argument named by a
+		// selector makes nothing.
+		if call {
+			cp.dropsOf(fc, file, pos, arg)
 		}
 		if n, ok := arg.(*types.Named); ok && len(n.Args) > 0 {
 			cp.bindsOf(fc, file, pos, n)
+		}
+	}
+}
+
+// markerMethods are the methods of a type that generic code reaches
+// through a marker bound, which lists none: ==, compare, a map's hash,
+// an f-string and the arithmetic operators.
+var markerMethods = []string{"equals", "compare", "hash", "format", "message", "add", "sub", "mul", "div", "rem", "neg"}
+
+// requires names what a bound lets generic code run of the type arg
+// chosen for it: the methods and statics of an interface; the methods
+// of a marker; and for fields[...] or variants[...], what each
+// alternative lets it run of each field's type and of the types that
+// type is made of, Option[E: Decode]. That last part names what every
+// alternative a field's type meets would run, not only the one it is
+// read through.
+func (cp *capsPass) requires(fc *FuncCaps, file string, pos token.Pos, bound, arg types.Type, seen map[types.Type]bool) {
+	switch b := bound.(type) {
+	case *types.Named:
+		it, ok := b.Underlying().(*types.Interface)
+		if !ok {
+			return
+		}
+		if it.Marker != "" {
+			for _, m := range markerMethods {
+				if ref := cp.c.lookupMethod(arg, m); ref != nil && ref.fn != nil && !ref.dynamic {
+					cp.name(fc, file, pos, ref.fn)
+				}
+			}
+			return
+		}
+		for _, m := range it.Methods {
+			if ref := cp.c.lookupMethod(arg, m.Name); ref != nil && ref.fn != nil && !ref.dynamic {
+				cp.name(fc, file, pos, ref.fn)
+			}
+		}
+		if n, ok := arg.(*types.Named); ok {
+			for _, m := range it.Statics {
+				if fn := n.AssocFunc(m.Name); fn != nil {
+					cp.name(fc, file, pos, fn)
+				}
+			}
+		}
+	case *types.FieldsBound:
+		var reqs []types.Type
+		var collect func(t types.Type)
+		collect = func(t types.Type) {
+			switch x := t.(type) {
+			case *types.Pattern:
+				for _, a := range x.Args {
+					if tp, ok := a.(*types.TypeParam); ok {
+						for _, ab := range tp.Bounds {
+							collect(ab)
+						}
+					}
+				}
+			case *types.Named, *types.FieldsBound:
+				reqs = append(reqs, x)
+			}
+		}
+		for _, alt := range b.Alts {
+			for _, r := range alt {
+				collect(r)
+			}
+		}
+		var field func(t types.Type)
+		field = func(t types.Type) {
+			if t == nil || seen[t] {
+				return
+			}
+			seen[t] = true
+			for _, r := range reqs {
+				cp.requires(fc, file, pos, r, t, seen)
+			}
+			if n, ok := t.(*types.Named); ok {
+				for _, a := range n.Args {
+					field(a)
+				}
+			}
+		}
+		n, ok := arg.(*types.Named)
+		if !ok {
+			return
+		}
+		switch u := n.Underlying().(type) {
+		case *types.Struct:
+			for _, f := range u.Fields {
+				field(f.Type)
+			}
+		case *types.Enum:
+			for _, v := range u.Variants {
+				for _, f := range v.Fields {
+					field(f.Type)
+				}
+			}
 		}
 	}
 }

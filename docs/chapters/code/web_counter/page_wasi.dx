@@ -1,0 +1,10 @@
+import "dom"
+import "ui"
+
+fn main() {
+    let mount = dom.create("div")
+    dom.body().append(mount)
+    let c = Counter{ n: 0, at: dom.path() }
+    let heard: ui.Cmd[Msg] = ui.on_address(fn(a) => Went(to: a))
+    discard ui.start(mount, c, heard)
+}

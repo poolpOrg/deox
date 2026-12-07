@@ -1,0 +1,24 @@
+// A connection whose close keeps it: its body binds it to a let mut.
+// close is pub, so its body is not read while the package's
+// declarations are resolved.
+
+pub struct Conn {
+    id: int
+    name: string
+}
+
+pub fn (c: own Conn) drop() => println(f"close {c.id} {c.name}")
+
+pub fn (c: Conn) close(code: int) -> ()! {
+    let mut conn = c
+    conn.id += code
+    return Ok
+}
+
+pub interface Handler {
+    fn handle(n: int) -> int
+}
+
+// A generic function whose bounds are inferred: the package's claimed
+// methods are then checked early, for what they ask.
+fn ident[T](x: T) -> T => x

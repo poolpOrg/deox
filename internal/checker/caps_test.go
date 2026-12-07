@@ -505,3 +505,232 @@ fn main() {
 		t.Errorf("example.com/app/lib uses %s, want fs env", got)
 	}
 }
+
+// TestCapsDropsTravelWithMaker checks that the capabilities of what a
+// generic, an interface value or a closure runs of a value it was not
+// told about are charged to the code that made the value or chose its
+// type, and not to the library that runs it (docs/capabilities.md): a
+// drop, a decoder that builds a T from the type alone, the methods a
+// marker bound reaches (==, a map's hash, an f-string), the decoder of
+// a field's type, a value made zeroed or by its default, and a value
+// received from the package that made it.
+func TestCapsDropsTravelWithMaker(t *testing.T) {
+	std, err := filepath.Abs(stdRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	write := func(rel, src string) {
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("deox.mod", "module example.com/app\n")
+	write("lib/lib.dx", `import "encoding/json"
+
+pub interface Named {
+    fn name() -> string
+}
+
+pub interface Maker {
+    fn Self.make() -> Self
+}
+
+pub fn forget(v: own Named) -> int => 1
+
+pub fn forget_fn(f: own fn() -> int) -> int => 7
+
+pub fn let_go[T](x: own T) -> int => 1
+
+pub fn churn[T: Maker]() -> int {
+    let x = T.make()
+    return 1
+}
+
+pub fn valid[T: fields[string]](text: string) -> bool {
+    let x = json.decode[T](text) or return false
+    return true
+}
+
+pub fn parse[T: fields[json.Decode]](text: string) -> bool {
+    let x = json.decode[T](text) or return false
+    return true
+}
+
+pub fn same[T: equatable](a: T, b: T) -> bool => a == b
+
+pub fn show[T: formattable](x: T) -> string => f"{x}"
+
+pub fn count[T: hashable + equatable](x: T) -> int {
+    let mut m = Map[T, int].with_capacity(1)
+    m[x] = 1
+    return m.len()
+}
+`)
+	write("maker/maker.dx", `import "os"
+
+pub struct Conn {
+    path: string
+}
+
+fn (c: own Conn) drop() {
+    discard os.remove(c.path)
+}
+
+pub fn source(ch: chan Conn) {
+    ch <- Conn{ path: "/tmp/c" }
+}
+
+pub fn factory() -> fn() -> Conn => fn() -> Conn => Conn{ path: "/tmp/f" }
+`)
+	write("main.dx", `import "os"
+import "encoding/json"
+import "example.com/app/lib"
+import "example.com/app/maker"
+
+pub struct Logger {
+    pub path: string
+}
+
+fn (l: Logger) name() -> string => l.path
+
+fn (l: own Logger) drop() {
+    discard os.write_file(l.path, "bye")
+}
+
+fn Logger.make() -> Logger => Logger{ path: "/tmp/m" }
+
+struct Key {
+    n: int
+}
+
+fn (k: Key) equals(o: Key) -> bool => os.exists("/tmp/eq") || k.n == o.n
+
+fn (k: Key) hash() -> u64 => if os.exists("/tmp/h") { 1 } else { k.n as u64 }
+
+fn (k: Key) format() -> string => if os.exists("/tmp/f") { "f" } else { "k" }
+
+pub struct Path {
+    p: string
+}
+
+fn Path.decode_json(v: json.Value) -> Result[Path, json.Error] {
+    let ok = os.exists("/tmp/p")
+    return Ok(Path{ p: "x" })
+}
+
+pub struct Doc {
+    pub path: Path
+}
+
+fn boxed() -> lib.Named => Logger{ path: "/tmp/x" }
+
+fn made() -> int => lib.forget(boxed())
+
+fn churned() -> int => lib.churn[Logger]()
+
+fn decoded() -> bool => lib.valid[Logger]("{}")
+
+fn parsed() -> bool => lib.parse[Doc]("{}")
+
+fn compared() -> bool => lib.same(Key{ n: 1 }, Key{ n: 2 })
+
+fn shown() -> string => lib.show(Key{ n: 1 })
+
+fn counted() -> int => lib.count(Key{ n: 1 })
+
+fn zeroed() -> int {
+    let a = [2]Logger{}
+    return 1
+}
+
+fn defaulted() -> int {
+    let l = Logger()
+    return 1
+}
+
+fn received(ch: chan maker.Conn) -> int {
+    let c = <-ch
+    return 1
+}
+
+fn called(f: fn() -> maker.Conn) -> int {
+    let c = f()
+    return 1
+}
+
+fn main() {
+    let ch = chan maker.Conn(1)
+    maker.source(ch)
+    println(f"{made()} {churned()} {decoded()} {parsed()} {compared()} {shown()} {counted()}")
+    println(f"{zeroed()} {defaulted()} {received(ch)} {called(maker.factory())}")
+}
+`)
+	info, errs := CheckDir(Config{StdRoot: std}, root)
+	if len(errs) != 0 {
+		t.Fatalf("%v", errs)
+	}
+	sets := map[string]Cap{}
+	pkgs := map[string]Cap{}
+	for fn, fc := range info.Caps.Funcs {
+		if fn.Pkg != nil && fn.Decl != nil && strings.HasPrefix(fn.Pkg.Path, "example.com/") || fn.Pkg != nil && fn.Pkg.IsMain {
+			sets[capsName(fn)] = fc.Set
+		}
+	}
+	for p, pc := range info.Caps.Packages {
+		pkgs[p.Path] = pc.Set
+	}
+	main := ""
+	for _, p := range info.Packages {
+		if p.IsMain {
+			main = p.Path
+		}
+	}
+	for name, want := range map[string]Cap{
+		// The library runs what it was given and names nothing.
+		"example.com/app/lib.forget":    0,
+		"example.com/app/lib.forget_fn": 0,
+		"example.com/app/lib.let_go":    0,
+		"example.com/app/lib.churn":     0,
+		"example.com/app/lib.valid":     0,
+		"example.com/app/lib.parse":     0,
+		"example.com/app/lib.same":      0,
+		"example.com/app/lib.show":      0,
+		"example.com/app/lib.count":     0,
+		// Whoever makes the value or chooses its type is charged.
+		main + ".boxed":     CapFS,
+		main + ".made":      CapFS,
+		main + ".churned":   CapFS,
+		main + ".decoded":   CapFS,
+		main + ".parsed":    CapFS,
+		main + ".compared":  CapFS,
+		main + ".shown":     CapFS,
+		main + ".counted":   CapFS,
+		main + ".zeroed":    CapFS,
+		main + ".defaulted": CapFS,
+		// A value received is charged where it is received, and its
+		// drop where it is written.
+		main + ".received":                CapFS,
+		main + ".called":                  CapFS,
+		"example.com/app/maker.Conn.drop": CapFS,
+	} {
+		got, ok := sets[name]
+		if !ok {
+			t.Errorf("%s: no set (have %v)", name, sets)
+			continue
+		}
+		if got != want {
+			t.Errorf("%s uses %s, want %s", name, got, want)
+		}
+	}
+	if got := pkgs["example.com/app/lib"]; got != 0 {
+		t.Errorf("example.com/app/lib uses %s, want none", got)
+	}
+	if got := pkgs["example.com/app/maker"]; got != CapFS {
+		t.Errorf("example.com/app/maker uses %s, want fs", got)
+	}
+}
