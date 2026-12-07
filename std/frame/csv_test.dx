@@ -157,3 +157,35 @@ fn ledger() -> List[Ledger] {
     assert(amount.kind().name() == "decimal[38,2]" && amount.dval(12345)?.format() == "345.45", "an amount")
     return Ok(())
 }
+
+// A field of f64 makes a float column, as a field of float does, and
+// a float column fills one (#955).
+struct FloatRow {
+    pub price: float
+    pub fee: float?
+}
+
+struct SizedRow {
+    pub price: f64
+    pub fee: f64?
+}
+
+@test fn an_f64_field_is_a_float_column() -> ()! {
+    let f: List[FloatRow] = [
+        FloatRow{ price: 2.5, fee: Some(0.125) },
+        FloatRow{ price: -1e-3, fee: None },
+    ]
+    let s: List[SizedRow] = [
+        SizedRow{ price: 2.5, fee: Some(0.125) },
+        SizedRow{ price: -1e-3, fee: None },
+    ]
+    let ff = from_rows[FloatRow](f[..])?
+    let fs = from_rows[SizedRow](s[..])?
+    assert(f"{fs}" == f"{ff}", f"the frame of f64 rows is {fs}, and of the float rows {ff}")
+    // Either struct reads either frame.
+    let back = ff.rows[SizedRow]()?
+    assert(back.len() == 2 && back[0].price == 2.5 && back[0].fee == Some(0.125 as f64) && back[1].price == -1e-3 && back[1].fee == None, "f64 rows of a float frame")
+    let other = fs.rows[FloatRow]()?
+    assert(other[0].price == 2.5 && other[1].fee == None, "float rows of the frame f64 rows made")
+    return Ok(())
+}
