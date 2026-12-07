@@ -54,6 +54,11 @@ class Exit extends Error {
 
 const now = () => BigInt(Date.now()) * 1000000n;
 const encoder = new TextEncoder();
+// One decoder for every string the module hands over: a wasm string
+// lowered for an extern "js" function, a path, an argument. Made once:
+// a decoder made for each string was a tenth of the time a std/ui page
+// took to make a thousand rows (docs/components.md).
+const decoder = new TextDecoder();
 
 let inode = 1;
 function dir() { return { type: "dir", entries: new Map(), ino: inode++, mtime: now() }; }
@@ -105,7 +110,7 @@ export async function start(wasm, opts = {}) {
   let memory, exports;
   const view = () => new DataView(memory.buffer);
   const u8 = () => new Uint8Array(memory.buffer);
-  const str = (ptr, len) => new TextDecoder().decode(u8().subarray(ptr, ptr + len));
+  const str = (ptr, len) => decoder.decode(u8().subarray(ptr, ptr + len));
 
   // Path lookup from a directory: the node, its parent and its last
   // name. Symbolic links are followed but for the last element when
