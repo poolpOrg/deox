@@ -4,6 +4,7 @@ import (
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/token"
 	"github.com/poolpOrg/deox/internal/types"
+	"strings"
 )
 
 // Values are copied implicitly (SPEC §2.1 and §2.2, #608 step 9c). A
@@ -36,8 +37,9 @@ type copySite struct {
 // is the copy, owned. An if, a match or a block keeps its Borrowed mark:
 // its branches put what they yield in one temporary, which the backends
 // drop only where a branch made it, not where it borrowed.
-func (c *Checker) markCopied(e ast.Expr) {
+func (c *Checker) markCopied(e ast.Expr, why string) {
 	c.info.ValueCopies[e] = true
+	c.info.CopyWhy[e] = why
 	inner := e
 	for {
 		p, ok := inner.(*ast.ParenExpr)
@@ -53,11 +55,11 @@ func (c *Checker) markCopied(e ast.Expr) {
 	}
 }
 
-func (c *Checker) valueCopy(op *operand) {
+func (c *Checker) valueCopy(op *operand, what string) {
 	if op.expr == nil {
 		return
 	}
-	c.markCopied(op.expr)
+	c.markCopied(op.expr, copyWhy(what))
 	v := op.v
 	if c.fn == nil || v == nil || op.field || op.borrowed || v.Pkg != nil || v.MutBind {
 		return
@@ -126,13 +128,14 @@ func (c *Checker) lastUses(fs *funcState) {
 // variable owns a copy of its own from its let on, and the borrow ends
 // (SPEC §2.9: let e = xs[0] does not freeze xs). It reports whether
 // it did.
-func (c *Checker) copyBorrow(b *activeBorrow) bool {
+func (c *Checker) copyBorrow(b *activeBorrow, why string) bool {
 	if b.loop != nil {
 		// The loop walks a copy of its collection: its borrow and its
 		// pattern's end, since what they read is the copy, which
 		// nothing else reaches.
 		loop := b.loop
 		c.info.ForCopies[loop] = true
+		c.info.CopyWhy[loop] = why
 		for fs := c.fn; fs != nil; fs = fs.outer {
 			for i := range fs.borrows {
 				if fs.borrows[i].loop == loop {
@@ -146,7 +149,7 @@ func (c *Checker) copyBorrow(b *activeBorrow) bool {
 	if b.init == nil || b.holder == nil || len(b.xlKeys) > 0 {
 		return false
 	}
-	c.markCopied(b.init)
+	c.markCopied(b.init, why)
 	b.holder.Borrowed = false
 	b.holder.Root = nil
 	for fs := c.fn; fs != nil; fs = fs.outer {
@@ -160,13 +163,44 @@ func (c *Checker) copyBorrow(b *activeBorrow) bool {
 // copyLet makes the let that bound v as a borrow of a value a copy,
 // when v is such a let: the variable owns its value from its
 // declaration on. It reports whether it did.
-func (c *Checker) copyLet(v *types.Var) bool {
+func (c *Checker) copyLet(v *types.Var, why string) bool {
 	for fs := c.fn; fs != nil; fs = fs.outer {
 		for i := range fs.borrows {
 			if b := &fs.borrows[i]; b.holder == v && b.init != nil {
-				return c.copyBorrow(b)
+				return c.copyBorrow(b, why)
 			}
 		}
 	}
 	return false
+}
+
+// copyWhy is why a value is copied, from what takes it as consume
+// names it for an error ("cannot build a list with a borrow of x"): what
+// follows "is copied" in deox explain and in a hint.
+func copyWhy(what string) string {
+	switch what {
+	case "bind":
+		return "to be bound to a variable"
+	case "assign":
+		return "to be assigned"
+	case "destructure":
+		return "to be taken apart"
+	case "match own":
+		return "to be taken apart by the match"
+	case "use if let own":
+		return "to be taken apart by the if let"
+	case "use while let own":
+		return "to be taken apart by the while let"
+	case "use as a fallback":
+		return "to be the fallback"
+	}
+	if p, ok := strings.CutPrefix(what, "pass "); ok {
+		if p, ok := strings.CutSuffix(p, " by own"); ok {
+			return "to pass " + p + ", which the call keeps"
+		}
+	}
+	if m, ok := strings.CutSuffix(what, " which takes its receiver by own"); ok {
+		return "to " + m + ", which keeps its receiver"
+	}
+	return "to " + what
 }

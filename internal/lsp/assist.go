@@ -407,14 +407,17 @@ func (s *Server) signatureHelp(doc *document, pos Position) any {
 type InlayHint struct {
 	Position     Position `json:"position"`
 	Label        string   `json:"label"`
-	Kind         int      `json:"kind"` // 1 a type, 2 a parameter
+	Kind         int      `json:"kind,omitempty"` // 1 a type, 2 a parameter, none for a copy
+	Tooltip      string   `json:"tooltip,omitempty"`
 	PaddingLeft  bool     `json:"paddingLeft,omitempty"`
 	PaddingRight bool     `json:"paddingRight,omitempty"`
 }
 
 // inlayHints answers textDocument/inlayHint: the type of a let or mut
-// that names none, and the names of the parameters a call's arguments
-// go to. A hint that would repeat what the line says is left out: an
+// that names none, the names of the parameters a call's arguments go
+// to, and "copy" before each value the checker copies where its source
+// stays in use, with why as its tooltip (SPEC §10: what deox explain
+// lists). A hint that would repeat what the line says is left out: an
 // argument that is the parameter's own name, the one argument of a
 // call, a binding whose value spells its type.
 func (s *Server) inlayHints(doc *document, r Range) any {
@@ -466,6 +469,13 @@ func (s *Server) inlayHints(doc *document, r Range) any {
 				}
 			}
 		})
+	}
+	for _, d := range sn.decls(doc.path) {
+		for _, cp := range sn.info.CopiesIn(d) {
+			if within(cp.Pos) {
+				out = append(out, InlayHint{Position: t.position(t.offsetOf(cp.Pos)), Label: "copy", Tooltip: cp.String(), PaddingRight: true})
+			}
+		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i].Position, out[j].Position

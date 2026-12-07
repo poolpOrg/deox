@@ -1,0 +1,76 @@
+// What deox explain lists: each copy of a value that keeps its source,
+// and none where the value is lent or moved (explain_test.go).
+import "task"
+
+struct Conn {
+    name: string
+    tags: List[string]
+}
+
+interface Named {
+    fn label() -> string
+}
+
+fn (c: Conn) label() -> string => c.name
+
+fn keep(all: mut List[List[string]], xs: List[string]) => all.push(xs)
+
+fn name_of(c: Conn) -> string => c.name
+
+fn first(xs: List[string]) -> string {
+    let e = xs[0]
+    return e
+}
+
+fn grow(xs: mut List[string]) {
+    let e = xs[0]
+    xs.push("more")
+    println(e)
+}
+
+fn walk(xs: mut List[string]) {
+    for x in xs {
+        if x == "a" { xs.push("b") }
+    }
+}
+
+fn boxed(c: Conn) -> Named => c
+
+fn main() -> Result[(), Error] {
+    let xs = ["a", f"b{1}"]
+    let mut all = [List[string]][]
+    keep(&all, xs)
+    let h = ref mut Conn{ name: f"n{2}", tags: xs }
+    let n = h.name
+    let mut ys = xs
+    ys.push("c")
+    let c = Conn{ name: n, tags: ys }
+    let pair = (xs, ys)
+    let who = boxed(c)
+    with s = task.scope() {
+        for t in c.tags {
+            let u = t
+            s.start(fn() -> Result[(), Error] {
+                println(u)
+                return Ok(())
+            })
+        }
+        s.wait()?
+    }
+    with s = task.scope() {
+        let local = [f"l{3}", f"l{4}"]
+        for t in local {
+            let u = t
+            s.start(fn() -> Result[(), Error] {
+                println(u)
+                return Ok(())
+            })
+        }
+        s.wait()?
+    }
+    let mut zs = xs
+    walk(&zs)
+    grow(&zs)
+    println(f"{first(xs)} {name_of(c)} {pair.0.len()} {who.label()} {all.len()} {zs.len()}")
+    return Ok(())
+}
