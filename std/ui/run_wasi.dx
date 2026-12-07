@@ -40,93 +40,6 @@ fn ring(bell: js.Value) {
     }
 }
 
-// The properties a page shows now, which an attribute only starts:
-// they are set with the attribute and cleared with it.
-fn is_flag_property(name: string) -> bool {
-    return name == "checked" || name == "disabled" || name == "selected"
-}
-
-fn set_attr(e: dom.Element, name: string, value: string, bare: bool) {
-    e.set_attr(name, value)
-    if name == "value" {
-        e.set_property("value", js.Value.from_string(value))
-    } else if bare && is_flag_property(name) {
-        e.set_property(name, js.Value.from_bool(true))
-    }
-}
-
-fn remove_attr(e: dom.Element, name: string) {
-    e.remove_attr(name)
-    if name == "value" {
-        e.set_property("value", js.Value.from_string(""))
-    } else if is_flag_property(name) {
-        e.set_property(name, js.Value.from_bool(false))
-    }
-}
-
-// The document's nodes for n, which stands where its parent's children
-// are SVG's (svg) or HTML's. An element is made in the namespace its
-// place gives it, as a browser reading the tree's HTML would
-// (ui.in_svg, ui.holds_svg).
-fn build[M](n: Node[M], svg: bool) -> dom.Element {
-    if n.tag == "" { return dom.create_text(n.text) }
-    let own_svg = in_svg(n.tag, svg)
-    let e = if own_svg { dom.create_in(dom.SVG, n.tag) } else { dom.create(n.tag) }
-    for w in written(n.attrs) { set_attr(e, w.name, w.value, w.bare) }
-    let below = holds_svg(n.tag, own_svg)
-    for i in 0..n.children.len() { e.append(build(n.children[i], below)) }
-    return e
-}
-
-// The document's nodes for the node of n at path, then its child last,
-// or itself when last is negative; svg is whether n stands among
-// SVG's elements.
-fn build_at[M](n: Node[M], path: List[int], depth: int, last: int, svg: bool) -> dom.Element {
-    if depth == path.len() {
-        if last < 0 { return build(n, svg) }
-        return build(n.children[last], holds_svg(n.tag, in_svg(n.tag, svg)))
-    }
-    return build_at(n.children[path[depth]], path, depth + 1, last, holds_svg(n.tag, in_svg(n.tag, svg)))
-}
-
-// The document's node at path below top, the node of the tree's root.
-fn node_at(top: dom.Element, path: List[int]) -> dom.Element {
-    let mut e = dom.Element.of(top.value())
-    for k in path {
-        e = e.child(k) or panic(f"ui: the document has no node at {path}: something else changed it")
-    }
-    return e
-}
-
-// Applies p to the document under mount, whose first node is the
-// tree's root; new is the tree the patches lead to.
-fn apply[M](mount: dom.Element, p: Patch, new: Node[M]) {
-    let top = mount.child(0) or panic("ui: the element the component is shown in was emptied")
-    match p {
-        Replace(path)                    => node_at(top, path).replace_with(build_at(new, path, 0, -1, false))
-        SetText(path, text)              => node_at(top, path).set_text(text)
-        SetAttr(path, name, value, bare) => set_attr(node_at(top, path), name, value, bare)
-        RemoveAttr(path, name)           => remove_attr(node_at(top, path), name)
-        // One listener on mount hears every element's events of a name
-        // (listen), so an element that starts or stops handling one
-        // changes nothing of the document.
-        AddHandler(_, _)                 => { }
-        RemoveHandler(_, _)              => { }
-        Clear(path)                      => node_at(top, path).clear()
-        Remove(path, at)                 => {
-            let child = node_at(top, path).child(at) or panic(f"ui: the document has no child {at} to remove")
-            child.remove()
-        }
-        Move(path, from, to)             => {
-            let e = node_at(top, path)
-            let child = e.child(from) or panic(f"ui: the document has no child {from} to move")
-            child.remove()
-            e.insert(to, child)
-        }
-        Insert(path, at, node)           => node_at(top, path).insert(at, build_at(new, path, 0, node, false))
-    }
-}
-
 // The events the tree handles, each once.
 fn heard[M](n: Node[M], out: mut List[string]) {
     for name in events(n.attrs) {
@@ -343,8 +256,10 @@ pub fn start[A: App, M: shareable + copyable](mount: dom.Element, state: own A, 
     let bell = js.global().get("EventTarget").new([js.Value][][..]) or panic("ui: the page has no EventTarget")
     let mut rings = js.events(bell.copy(), "ring", 1)
     let mut tree = s.view()
-    mount.clear()
-    mount.append(build(tree, false))
+    // The document is written by ops, a frame's changes a call
+    // (ui_wasi.dx).
+    let mut ops = ops_for(mount.value())
+    ops.show(tree)
     // The listeners, kept for as long as the loop runs, and the events
     // they hear.
     let mut funcs = [js.Func][]
@@ -417,8 +332,7 @@ pub fn start[A: App, M: shareable + copyable](mount: dom.Element, state: own A, 
             if round == 0 && !stopped { discard dom.frame().wait() }
         }
         let next = s.view()
-        let patches = diff(tree, next)
-        for p in patches { apply(mount, p, next) }
+        ops.frame(diff(tree, next), next)
         let mut now = [string][]
         heard(next, &now)
         for name in now {
