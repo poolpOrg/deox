@@ -34,15 +34,15 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>reference.md</b></nav>
 <main>
 <h1 id="deox-a-reference-for-agents"><a href="#deox-a-reference-for-agents">deox: a reference for agents</a></h1>
-<p>This page is what an agent needs to write deox. It is a reference,
-not a tutorial.
+<p>This page is what an agent needs to write deox: a reference, not a
+tutorial.
 SPEC.md (semantics) and SYNTAX.md (spelling) are the full texts; a
 pointer like SPEC §2.9 names the section that says more. Every
 program here is compiled and run by the tests, and every error
 shown is the compiler's.</p>
 <p>Work in a loop: write the file, run <code>deox check</code>, and apply the fix
 the error states. Errors are written as instructions, most with the
-edit that fixes them, and <code>deox fix PATH</code> applies those edits. <code>deox
+edit that fixes them, and <code>deox fix PATH</code> applies them. <code>deox
 fmt</code> formats, with no options.</p>
 <h2 id="1-a-program"><a href="#1-a-program">1. A program</a></h2>
 <p>A file is a package's source, UTF-8, ending in <code>.dx</code>. <code>fn main()</code> is
@@ -170,7 +170,7 @@ literal, <code>return</code>, <code>break</code>, <code>continue</code>, <code>n
 operator or a comma, and a line never starts with <code>.</code> or a binary
 operator. <code>;</code> joins two statements on one line. SYNTAX §2.</li>
 <li>**<code>name: Type</code> order** everywhere: <code>let x: int</code>, <code>fn f(a: int) -&gt; int</code>,
-fields <code>x: float</code>. No arrow means the function returns nothing.</li>
+fields <code>x: float</code>. No arrow: it returns nothing.</li>
 <li><strong>A body</strong> is a block or <code>=&gt; expr</code>: <code>fn sq(x: int) -&gt; int =&gt; x * x</code>
 is <code>{ return x * x }</code>; <code>if</code>, <code>for</code>, <code>while</code> too. SYNTAX §3, §8.</li>
 <li><strong>Generics in square brackets</strong>: <code>List[int]</code>, <code>Map[string, int]</code>,
@@ -291,11 +291,11 @@ the call says <code>&amp;x</code>; <code>own</code> takes a resource. A receiver
 same modes.</li>
 <li><strong>A borrow cannot escape.</strong> It lasts to the end of its block. A struct,
 a list or a channel cannot hold one, so a struct owns its strings
-(a substring shares the buffer, so this is cheap). A function returns
+(cheap: a substring shares the buffer). A function returns
 a borrow only when it says so, <code>-&gt; borrow T</code>.</li>
 <li>**Bindings of <code>match</code>, <code>if let</code> and <code>for</code> borrow.** A <code>let</code> of one
-that is a value keeps a copy; <code>match own x</code> moves the payloads out
-instead, and <code>match mut x</code> changes them in place.</li>
+that is a value keeps a copy; <code>match own x</code> moves the payloads out,
+and <code>match mut x</code> changes them in place.</li>
 <li><strong>A field is not moved out of its struct.</strong> Exchange it:
 <code>opt.take()</code>, <code>opt.replace(v)</code>, <code>replace(&amp;s.f, new)</code>, <code>swap(&amp;a, &amp;b)</code>.</li>
 <li><strong>Shared ownership</strong> is a handle: <code>ref x</code> makes a <code>ref T</code>, <code>ref mut x</code>
@@ -479,9 +479,9 @@ deferred: runs at the end of the block</pre>
 package's own or <code>Error</code>, the boxed interface any type with <code>fn
 message() -&gt; string</code> converts into.</li>
 <li><code>x?</code> returns the <code>Err</code> from the enclosing function, converting it to
-that function's error type when it is <code>Error</code> or an enum with a
+its error type when it is <code>Error</code> or an enum with a
 variant that holds it.</li>
-<li><code>x or y</code> takes the value of an <code>Ok</code> or a <code>Some</code>, or else <code>y</code>, which
+<li><code>x or y</code> takes the value of an <code>Ok</code> or a <code>Some</code>, else <code>y</code>, which
 may be <code>return ...</code>, <code>break</code>, <code>continue</code> or <code>panic(...)</code>.</li>
 <li><code>.wrap("context")</code> boxes an error with a prefix.</li>
 <li><code>return Ok</code> is <code>Ok(())</code>.</li>
@@ -533,7 +533,7 @@ timeout
 25</pre>
 <ul>
 <li>Every task is started in a task scope or a task group, both from
-<code>import "task"</code>. Tasks are green: a blocking call parks the task, and
+<code>import "task"</code>. Tasks are green: a blocking call parks the task;
 there is no <code>async</code> or <code>await</code>. Only <code>shareable</code> values may cross.</li>
 <li><code>chan T(n)</code> is buffered, <code>chan T()</code> not. <code>ch &lt;- v</code> sends,
 <code>&lt;-ch</code> receives an <code>Option</code> that is <code>None</code> once the channel is closed
