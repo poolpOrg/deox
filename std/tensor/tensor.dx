@@ -28,10 +28,8 @@
 // and softmax of an f32, f16 or bf16 are math.exp_f32's, log_f32's and
 // tanh_f32's, and the others compute in float and round to T.
 //
-// The vector kernels and BLAS are reached by float and f32 elements. A
-// Tensor[f64] is correct and takes the scalar path until #955: its
-// sums are added in another order than the kernels', so the last bits
-// of a product may differ from a Tensor[float]'s.
+// The vector kernels and BLAS are reached by float, f64 and f32
+// elements: a Tensor[f64] gives the bits of a Tensor[float].
 //
 // The kernels here are written once over T, scalar, and matmul, sum,
 // max and softmax take vector ones for f32 and f64, in kernels.dx.
@@ -679,6 +677,11 @@ pub fn (a: Tensor[T]) matmul(b: Tensor[T]) -> Tensor[T] {
             if on_blas { return Tensor[T]{ dims: dims, elems: matmul_blas_f64(a.elems[..], b.elems[..], m, k, n) } }
             return Tensor[T]{ dims: dims, elems: matmul_f64(a.elems[..], b.elems[..], m, k, n, b.dims.len() == 1) }
         }
+        f64   => {
+            // The float kernels, on the elements viewed (SPEC §4.4).
+            if on_blas { return Tensor[T]{ dims: dims, elems: f64s(matmul_blas_f64(a.elems[..] as []float, b.elems[..] as []float, m, k, n)[..]) } }
+            return Tensor[T]{ dims: dims, elems: f64s(matmul_f64(a.elems[..] as []float, b.elems[..] as []float, m, k, n, b.dims.len() == 1)[..]) }
+        }
         f16   => {
             let c = matmul_f32(widen_f16(a.elems[..])[..], widen_f16(b.elems[..])[..], m, k, n, b.dims.len() == 1)
             return Tensor[T]{ dims: dims, elems: narrow_f16(c[..]) }
@@ -689,6 +692,16 @@ pub fn (a: Tensor[T]) matmul(b: Tensor[T]) -> Tensor[T] {
         }
         _     => return Tensor[T]{ dims: dims, elems: matmul_any(a.elems[..], b.elems[..], m, k, n) }
     }
+}
+
+// What a float kernel made, as the f64 elements of a Tensor[f64]: one
+// pass over the result, where the kernel made several over its
+// operands. A list is not viewed as a slice is, since it owns its
+// elements under one type.
+fn f64s(xs: []float) -> List[f64] {
+    let mut out = List[f64].with_capacity(xs.len())
+    for x in xs { out.push(x as f64) }
+    return out
 }
 
 // The size of product, m k n, from which a build with -with blas calls
@@ -743,13 +756,14 @@ fn matmul_any[T: numeric](a: []T, b: []T, m: int, k: int, n: int) -> List[T] {
 
 // --- Reductions -----------------------------------------------------
 
-/// The sum of the elements, in order; zero for none. For f32 and f64,
+/// The sum of the elements, in order; zero for none. For f32, float and f64,
 /// in vector lanes, in the order kernels.dx gives; for f16 and bf16,
 /// the f32 sum of the elements widened, rounded back once.
 pub fn (t: Tensor[T]) sum() -> T {
     match type T {
         f32   => return sum_f32(t.elems[..])
         float => return sum_f64(t.elems[..])
+        f64   => return sum_f64(t.elems[..] as []float) as f64
         f16   => return sum_f32(widen_f16(t.elems[..])[..]) as f16
         bf16  => return sum_f32(widen_bf16(t.elems[..])[..]) as bf16
         _     => { }
@@ -759,7 +773,7 @@ pub fn (t: Tensor[T]) sum() -> T {
     return s
 }
 
-/// The largest element. Panics on a tensor with none. For f32, f64,
+/// The largest element. Panics on a tensor with none. For f32, float, f64,
 /// f16 and bf16 it is computed in vector lanes and passes over a NaN,
 /// as math.fmax does, unless every element is one.
 pub fn (t: Tensor[T]) max() -> T {
@@ -767,6 +781,7 @@ pub fn (t: Tensor[T]) max() -> T {
         match type T {
             f32   => return max_f32(t.elems[..])
             float => return max_f64(t.elems[..])
+            f64   => return max_f64(t.elems[..] as []float) as f64
             f16   => return max_f32(widen_f16(t.elems[..])[..]) as f16
             bf16  => return max_f32(widen_bf16(t.elems[..])[..]) as bf16
             _     => { }
@@ -950,6 +965,7 @@ pub fn (t: Tensor[T]) softmax(axis: int) -> Tensor[T] {
         match type T {
             f32   => return Tensor[T]{ dims: t.dims, elems: softmax_f32(t.elems[..], n) }
             float => return Tensor[T]{ dims: t.dims, elems: softmax_f64(t.elems[..], n) }
+            f64   => return Tensor[T]{ dims: t.dims, elems: f64s(softmax_f64(t.elems[..] as []float, n)[..]) }
             f16   => return Tensor[T]{ dims: t.dims, elems: narrow_f16(softmax_f32(widen_f16(t.elems[..])[..], n)[..]) }
             bf16  => return Tensor[T]{ dims: t.dims, elems: narrow_bf16(softmax_f32(widen_bf16(t.elems[..])[..], n)[..]) }
             _     => { }

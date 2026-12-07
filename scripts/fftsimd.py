@@ -17,11 +17,18 @@ def f32(src):
     head = ("// Written by scripts/fftsimd.py from simd_f64.dx: edit that file and\n"
             "// run the script.\n\n")
     body = src.replace("Simd[f64, 4]", "Simd[f32, 8]").replace("f64", "f32")
-    body = body.replace("let lanes_f32: size = 4", "let lanes_f32: size = 8")
-    body = body.replace("four sequences at a time", "eight sequences at a time")
-    body = body.replace("stride is below four", "stride is below eight")
-    body = body.replace("//\n// simd_f32.dx is this file with f32 for f32 and eight lanes for four,\n"
-                        "// written by scripts/fftsimd.py; edit this one and run it.\n", "")
+    for old, new in (
+        ("let lanes_f32: int = 4", "let lanes_f32: int = 8"),
+        ("four sequences at a time", "eight sequences at a time"),
+        ("a stride of four or more", "a stride of eight or more"),
+        ("//\n// The data and the twiddles are []f32: a Plan[f32]'s as they are, and\n"
+         "// a Plan[float]'s viewed (SPEC §4.4), so both take these passes.\n", ""),
+        ("//\n// simd_f32.dx is this file with f32 for f32 and eight lanes for four,\n"
+         "// written by scripts/fftsimd.py; edit this one and run it.\n", ""),
+    ):
+        if old not in body:
+            sys.exit("scripts/fftsimd.py: simd_f64.dx no longer has: " + old)
+        body = body.replace(old, new)
     return head + body
 
 

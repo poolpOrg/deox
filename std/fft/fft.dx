@@ -16,9 +16,8 @@
 // factors come from a polynomial of this package's own, not from the C
 // library, and its operations and their order are fixed.
 //
-// The vector kernels are reached by float and f32 data. A Plan[f64] is
-// correct, the same bits as a Plan[float], and takes the scalar path
-// until #955.
+// The vector kernels are reached by float, f64 and f32 data: a
+// Plan[f64] gives the bits of a Plan[float].
 
 import "math"
 import "math/complex"

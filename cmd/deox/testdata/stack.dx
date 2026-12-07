@@ -7,6 +7,7 @@ import "os"
 import "runtime"
 import "strings"
 import "task"
+import "time"
 
 fn down(n: int) -> int {
     if n == 0 { return 0 }
@@ -25,6 +26,30 @@ fn mapped_pages() -> int {
     let text = os.read_file("/proc/self/statm") or return 0
     let fields = strings.split(text, " ")
     return strings.parse_int(fields.get(0) or "0") or 0
+}
+
+// The pages this process has in memory, from /proc; 0 where there is
+// none.
+fn resident_pages() -> int {
+    let text = os.read_file("/proc/self/statm") or return 0
+    let fields = strings.split(text, " ")
+    return strings.parse_int(fields.get(1) or "0") or 0
+}
+
+// The memory this process has given back to the system and not yet
+// lost, in KiB: pages it released with MADV_FREE stay counted as in
+// memory until the system wants them. 0 where /proc does not say.
+fn lazy_free_kib() -> int {
+    let text = os.read_file("/proc/self/smaps_rollup") or return 0
+    for line in strings.lines(text) {
+        if !strings.contains(line, "LazyFree:") { continue }
+        let mut n = 0
+        for w in strings.fields(line) {
+            n += 1
+            if n == 2 { return strings.parse_int(w) or 0 }
+        }
+    }
+    return 0
 }
 
 // One round of tasks of mixed stack sizes, all finished on return: the
@@ -112,8 +137,30 @@ fn main() {
         let warm = mapped_pages()
         for _ in 0..n { sum += round(64, 8000) }
         println(f"{sum} {warm} {mapped_pages()}")
+    } else if mode == "storm" {
+        // n tasks alive at once, each on a stack it has used, then none:
+        // the pages in memory at the peak, and what has been given back
+        // half a second after the last task ended, when the workers
+        // have had nothing to do.
+        let ready = chan int(64)
+        let hold = chan int()
+        let g = task.group()
+        for _ in 0..n {
+            let (r, h) = (ready, hold)
+            g.start(fn() {
+                r <- down(64)
+                let _ = <-h or 0
+            })
+        }
+        let mut sum = 0
+        for _ in 0..n { sum += <-ready or 0 }
+        let peak = resident_pages()
+        for _ in 0..n { hold <- 1 }
+        g.wait()
+        time.sleep(time.milliseconds(500))
+        println(f"{sum} {peak} {lazy_free_kib()}")
     } else {
-        eprintln("usage: stack main|args|spawn|big|small|borrow|park|mixed N")
+        eprintln("usage: stack main|args|spawn|big|small|borrow|park|mixed|storm N")
         os.exit(2)
     }
 }
