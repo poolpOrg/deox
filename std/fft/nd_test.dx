@@ -186,7 +186,18 @@ fn worst_complex(z: ComplexTensor[float], w: []string, at: int, len: int) -> flo
         v.forward(&a[..])
         s.forward(&b[..])
         for k in 0..n {
-            assert(float.to_bits(a[k].re) == float.to_bits(b[k].re) && float.to_bits(a[k].im) == float.to_bits(b[k].im), f"f64 at {n}, bin {k}")
+            assert(float.to_bits(a[k].re) == float.to_bits(b[k].re) && float.to_bits(a[k].im) == float.to_bits(b[k].im), f"float at {n}, bin {k}")
+        }
+        // A Plan[f64] takes the same passes (#955): its bits are the
+        // float plan's, vector and scalar.
+        let mut a64 = [complex.Complex[f64]][]
+        for x in xs { a64.push(complex.of(x.re as f64, x.im as f64)) }
+        let mut b64 = a64
+        Plan[f64].new(n).forward(&a64[..])
+        Plan[f64].new(n).scalar().forward(&b64[..])
+        for k in 0..n {
+            assert(f64.to_bits(a64[k].re) == float.to_bits(a[k].re) && f64.to_bits(a64[k].im) == float.to_bits(a[k].im), f"f64 and float at {n}, bin {k}")
+            assert(f64.to_bits(a64[k].re) == f64.to_bits(b64[k].re) && f64.to_bits(a64[k].im) == f64.to_bits(b64[k].im), f"f64, vector and scalar, at {n}, bin {k}")
         }
         let mut a32 = [complex.Complex[f32]][]
         for x in xs { a32.push(complex.of(x.re as f32, x.im as f32)) }
@@ -248,7 +259,18 @@ fn bench_groups(n: int, vector: bool, times: int) {
     for _ in 0..times { discard transform_groups(p, re[..], im[..], g, 0, 1, false) }
 }
 
+// The same line in a Plan[f64], which takes the vector passes too.
+fn bench_line_f64(n: int, vector: bool, times: int) {
+    let p = if vector { Plan[f64].new(n) } else { Plan[f64].new(n).scalar() }
+    let mut buf = [complex.Complex[f64]][]
+    for x in complexes(n, 0) { buf.push(complex.of(x.re as f64, x.im as f64)) }
+    let mut scratch = List[f64].filled(p.scratch_len(), 0.0)
+    for _ in 0..times { p.forward_with(&buf[..], &scratch[..]) }
+}
+
 @bench fn line_4096(n: int) => bench_line(4096, true, n)
+@bench fn line_4096_f64(n: int) => bench_line_f64(4096, true, n)
+@bench fn line_4096_f64_scalar(n: int) => bench_line_f64(4096, false, n)
 @bench fn line_4096_scalar(n: int) => bench_line(4096, false, n)
 @bench fn line_6000(n: int) => bench_line(6000, true, n)
 @bench fn line_6000_scalar(n: int) => bench_line(6000, false, n)

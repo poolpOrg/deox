@@ -296,10 +296,11 @@ uses `Simd[f32, 8]` and `f64` `Simd[f64, 4]`. std/fft/simd_f32.dx is
 written from simd_f64.dx by scripts/fftsimd.py, so the two are one
 source.
 
-Since `float` is a type of its own (#608 step 5), the 64-bit kernels
-are reached by `float` data, which they view as `[]f64`. A
-`Plan[f64]` is correct, the same bits as a `Plan[float]`, and takes
-the scalar path until #955 lets both types reach them.
+The 64-bit kernels take `[]f64`: a `Plan[f64]`'s data and twiddles
+as they are, and a `Plan[float]`'s viewed as `[]f64` (SPEC §4.4), so
+both take them and give the same bits (#955). A vector pass does the
+sequences of each whole vector, and the scalar butterfly the ones past
+the last.
 
 ## Helpers
 
