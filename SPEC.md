@@ -6497,6 +6497,14 @@ for a signal (`os.notify`), which may come at any time too. Where any of those m
 wake a task the program waits, as it was told to; it is never reported
 by guess. The task dump of `runtime.dump_tasks()` is printed first.
 
+Two consequences, plainly. A program with one unit that gives C a way
+in, through an export or a trampoline, gets no deadlock report at all,
+anywhere in it: programs that use `std/audio`, `std/ui` or `std/gpu`
+never get one. And a program that parks every task and waits to be
+ended by a signal's default action (SIGINT, SIGTERM) is reported as
+deadlocked: a daemon that only waits for a signal says so with
+`os.notify`, which also lets it end cleanly.
+
 Implementation status: in, except that closing a closed channel does
 nothing. A frame
 larger than the stack's guard margin (64 KiB) is not probed, so it
