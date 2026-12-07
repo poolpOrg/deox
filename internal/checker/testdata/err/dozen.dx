@@ -31,6 +31,6 @@ fn struct_patterns() {
     let Pair{ a: x, b, c } = Pair{ a: 1, b: "x" }   // ERROR "has no field c"
 }
 
-fn field_move(p: own Pair) -> string {
+fn field_move(p: Pair) -> string {
     return p.b
 }

@@ -45,7 +45,8 @@ a scheduler.
 
 Non-goals, for the first version: tasks and channels in a freestanding
 build, a kernel written entirely in deox (boot code and interrupt
-entry stay in assembly), and any target other than x86-64, arm64, riscv64, a Cortex-M4 and rv32imac (docs/targets.md).
+entry stayed in assembly files then; they are functions written in
+assembly in deox since docs/asm.md's #963), and any target other than x86-64, arm64, riscv64, a Cortex-M4 and rv32imac (docs/targets.md).
 
 ## The target
 
@@ -223,6 +224,12 @@ too (drivers over `/dev/mem`, shared memory, lock-free structures):
 - **No interrupt calling convention.** The entry stub is assembly that
   saves the frame and calls a deox function with C's
   representation (§9's callbacks already require that representation).
+  That stub is now written in deox: `extern "interrupt" fn f() asm
+  { ... }` is a whole function in assembly that the CPU enters, and the
+  boot test below has no assembly file; its kernels start, and take
+  timer interrupts, through functions written that way (docs/asm.md,
+  "A whole function in assembly", #963). The compiler still saves
+  nothing for it: the entry's template pushes and pops what it must.
 
 ## How it would be built
 
@@ -607,6 +614,198 @@ The steps, after the first three of the freestanding build:
    and no binaryen; but that switches through JavaScript on every park,
    and only where JSPI is (not wasmtime), so it would be a second
    scheduler beside the first. Left until one is wanted.
+
+## Contexts: what follows a stack (#1057)
+
+Status: a sketch. One experiment was run for it; nothing of it is
+built.
+
+docs/asm.md's "A whole function in assembly" (#963) lets a program
+switch stacks: a context switch is an `extern "c"` function written in
+assembly, an interrupt entry an `extern "interrupt"` one, and its tests
+switch two contexts on six architectures, by a call and by a timer's
+interrupt. In every one of those tests the second context is itself
+written in assembly. This section is about why, and about what a
+kernel's tasks, compiled deox code on stacks of their own, need from
+the runtime.
+
+### What goes wrong today
+
+cmd/deox/testdata/freestanding/switch.dx has a second context that is
+compiled deox code, on an array of the program's. It runs in
+`TestFreestanding`, whose host leaves `dx_stack_limit` at 0, which
+turns the prologue's check off. Built as firmware for a board, whose
+host sets the limit to the bottom of the board's stack, it stops at
+its first switch with "stack overflow": the second context's stack
+pointer is in the array, below the limit, and the check is right to
+refuse what it is told is the stack.
+
+"Stacks", above, already says whose job this is: the limit is "a
+per-CPU variable the host sets when it switches stacks". With #963 the
+code that switches is the program's own, in deox, and it has no way to
+name the variable.
+
+### What a stack carries, in the freestanding runtime
+
+Three words of internal/cgen/runtime/deox_free.c belong to the stack
+that is running, and a switch that leaves one of them behind is wrong
+in a different way for each:
+
+- **`dx_stack_limit`**, the bound of the prologue's check. Left
+  behind: a false "stack overflow", or, worse, a real overflow of the
+  new stack that is checked against the old one's bound and not seen.
+- **`dx_pads`**, the innermost frame's cleanup: the chain a panic
+  walks to run every frame's cleanup (SPEC §2.8). A frame with
+  something to clean up pushes itself on entry and pops on exit. Two
+  contexts that share the chain push and pop in each other's middle: a
+  frame's pop takes off the other context's frame, and a panic in one
+  context runs the other's cleanups, on frames that are still live.
+  The WebAssembly build's tasks save it at each switch
+  (deox_tasks.c), for this reason.
+- **`dx_scrub_low`**, how far down the stack a secret has been, which
+  the scrub at a function's end wipes to (docs/secrets.md). Left
+  behind: a scrub that wipes from one stack's address into another's,
+  or not far enough.
+
+The cycle collector's roots are one list for the program, and stay so:
+a freestanding program has one thread of control at a time.
+
+### The experiment
+
+A copy of switch.dx whose `arm` switch also saves `dx_stack_limit`
+into the context it leaves and loads the one of the context it enters
+(five instructions, the symbol written as text in the template), and
+whose main stores the bottom of the second stack in the second
+context before the first switch. Built as firmware for the Cortex-M33
+and run on qemu's machine for it, under both backends, it prints what
+it prints under the test host: a thousand switches each way, the sums
+right. So the mechanism is there. What is missing is a way to say it
+that the checker can hold, and the other two words: the program of
+the experiment keeps no frame with a cleanup across a switch and
+holds no secret, so it did not show their absence.
+
+### The design
+
+The runtime gives the three words one name and one operation, and std
+declares them, so that deox code calls the operation and an interrupt
+entry names it by `sym`.
+
+```
+// std/runtime, in a file built for os == "none"
+
+/// What the runtime keeps for the stack that is running: the bound
+/// its functions check their stack against, the cleanups a panic would
+/// run, and how far down a secret has been.
+@c pub struct Context {
+    limit: u64
+    pads: u64
+    scrub: u64
+}
+
+/// A context for a stack whose lowest address is low: nothing to
+/// clean up, no secret yet.
+pub fn context(low: *u8) -> Context
+
+/// Saves the running context's words into save and makes load's the
+/// running ones. Called just before or just after the registers are
+/// switched, with interrupts masked where an interrupt could switch.
+pub extern "c" fn context_switch(save: *mut Context, load: *Context)
+```
+
+- **A function of the runtime and not three symbols.** `sym` names a
+  function declared `extern "c"`, which this is, so an entry written
+  in assembly calls it between saving the registers and loading the
+  others, and compiled code calls it as any function. The words stay
+  the runtime's: it may add a fourth without a program changing. The
+  fields are sized as the target's words are; they are written `u64`
+  above only to be read.
+- **It does not switch the registers.** The convention's registers,
+  the stack pointer among them, are the program's assembly, as in
+  #963: what a context holds of them differs between a cooperative
+  switch, a preemptive one and an entry that returns to user mode, and
+  std does not choose. A ready-made switch per architecture could come
+  later, on top of this.
+- **Only for freestanding builds.** A hosted program's stacks are its
+  tasks', which the scheduler switches; the file is built for `none`
+  alone, and `runtime.context_switch` in a hosted program is an
+  undefined name.
+- **Unsafe to call.** Loading a context whose stack is not the one
+  about to run makes every check after it wrong. It is an `extern "c"`
+  function, so the call is in `unsafe` already.
+
+With it, a kernel's task is its registers and a `runtime.Context`, and
+the tests' second contexts can be compiled code.
+
+### Floating-point and vector registers in an entry
+
+The second half of #1057. A function written in assembly is emitted as
+written, so an interrupt entry saves what its template saves. Where
+the handler is compiled code it may use the floating-point and vector
+registers, and the entry saves those the convention lets a function
+change: the boot test's three entries do (`fxsave` on amd64, `q0` to
+`q7` and `q16` to `q31` on arm64, `ft0` to `ft11` and `fa0` to `fa7`
+on riscv64). A switch between contexts saves the ones a function
+keeps as well; the step-5 switches on the Cortex-M and on riscv32 do
+not, their contexts using no float.
+
+Recommended: this stays the author's, and the compiler adds nothing,
+which is what a function written in assembly is. What is owed is the
+recipe, written once per architecture in docs/asm.md, with a test that
+would fail without it: a handler and two contexts that compute with
+floats, checked after many interrupts. The part that is not obvious is
+the Cortex-M's lazy saving: the core leaves room for the registers on
+exception entry and saves them only if the handler touches one, so a
+switch in PendSV must save `s16` to `s31` itself when the word it
+returns with says the context had used the unit. The alternative, an
+option on the function that has the compiler emit the saving, makes
+the compiler write instructions into a function whose point is that it
+does not.
+
+### How it would be built
+
+1. **The runtime's operation and std's declaration.** `dx_context` and
+   `dx_context_switch` in deox_free.c and its header; std/runtime's
+   file for `none`. Test: switch.dx, whose second context is compiled
+   code, calls it around its switch and runs as firmware on the M33,
+   the M0+ and riscv32, where it stops today; `TestFreestanding` runs
+   it as before.
+2. **The cleanups.** Test: each of two contexts holds a value with a
+   destructor across a switch; one panics; only its own cleanups run,
+   and in order. Written first without the operation, to see it fail.
+3. **Preemption.** irqswitch with a compiled worker: the entries call
+   `runtime.context_switch` by `sym`. On the M33, the M0+ and riscv32,
+   under both backends.
+4. **Secrets.** A context that holds a `Secret` across a switch: the
+   scrub wipes its own stack and not the other's.
+5. **The float recipe**, per architecture, and its test, on the
+   machines that have a unit: the boot kernels and the M33.
+6. **The docs**: this section's status, "Stacks" above, docs/asm.md's
+   limits, and the systems persona's "not yet" line.
+
+### Choices for the user
+
+1. **How a program reaches the runtime's words.** (A, recommended) a
+   function of the runtime that std declares, as above. (B) The three
+   symbols documented, written as text in a template, as the
+   experiment did: nothing to build, nothing the checker holds, and a
+   fourth word breaks every program. (C) `extern` values in the
+   language, so that `sym` and deox code name a C variable: new
+   syntax, for this one use so far.
+2. **Where it lives.** (A, recommended) std/runtime, in a file built
+   for `none`: `runtime.Context`, `runtime.context_switch`. (B) A
+   package of its own, std/runtime/context, if more is expected there
+   (a ready-made switch per architecture).
+3. **The registers.** (A, recommended) They stay the program's
+   assembly. (B) std also offers a cooperative switch per
+   architecture now, so that a program writes no assembly for the
+   common case; it is #963's test programs moved into std, and six
+   architectures to keep right.
+4. **Floats in an entry.** (A, recommended) A recipe per architecture
+   and a test. (B) An option that has the compiler emit the saving.
+5. **The first user.** (A, recommended) The tests above, and nothing
+   else. (B) A small cooperative scheduler in the boot test's kernel,
+   two tasks printing in turn, as the thing #1057 exists for; larger,
+   and it shows whether the pieces are enough.
 
 ## Decided
 

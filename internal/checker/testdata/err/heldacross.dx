@@ -28,7 +28,7 @@ fn reset(xs: mut List[string]) -> int {
     return 0
 }
 
-fn eat(xs: own List[string]) -> string {
+fn eat(xs: List[string]) -> string {
     discard xs
     return "eaten"
 }
@@ -38,6 +38,16 @@ fn first(xs: List[string]) -> borrow string { return xs[0] }
 fn rename(p: mut P) -> string {
     p.name = "renamed"
     return "old"
+}
+
+struct Res {
+    name: string
+}
+
+fn (r: own Res) drop() { }
+
+fn eat_res(r: own Res) -> string {
+    return "eaten"
 }
 
 fn wipe(b: ref mut Bag) -> string {
@@ -68,6 +78,7 @@ fn main() {
     }
     let h = ref mut Bag{ items: strs(2) }
     println(f"{h.items[0] == wipe(h)}")  // ERROR "h is changed here while the left operand"
-    let zs = strs(2)
-    println(f"{zs[0] == eat(zs)}")  // ERROR "zs is changed here while the left operand"
+    // A value is not moved into a call any more; what has a destructor is.
+    let rs = Res{ name: "r" }
+    println(f"{rs.name == eat_res(rs)}")  // ERROR "rs is changed here while the left operand"
 }

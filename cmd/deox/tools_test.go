@@ -308,7 +308,7 @@ fn describe[T: fields[formattable]](v: T) -> string {
 
 fn differs[T: fields[equatable]](a: T, b: T) -> Option[string] {
     for f in fields[T] {
-        if f.get(a) != f.get(b) { return Some(f.name.copy()) }
+        if f.get(a) != f.get(b) { return Some(f.name) }
     }
     return None
 }
@@ -368,15 +368,15 @@ fn main() {
 	expanded := `fn differs_Point(a: Point, b: Point) -> Option[string] {
     // field x
     {
-        if a.x != b.x { return Some("x".copy()) }
+        if a.x != b.x { return Some("x") }
     }
     // field y
     {
-        if a.y != b.y { return Some("y".copy()) }
+        if a.y != b.y { return Some("y") }
     }
     // field label
     {
-        if a.label != b.label { return Some("label".copy()) }
+        if a.label != b.label { return Some("label") }
     }
     return None
 }

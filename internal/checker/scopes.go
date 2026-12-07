@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
@@ -239,10 +240,10 @@ func (c *Checker) scopeBorrow(ci *ClosureInfo, sv, v *types.Var, pos token.Pos, 
 		}
 		switch {
 		case root == nil || root == v || (root.Borrowed && !root.IsParam):
-			c.errorf(pos, "the task borrows %s, which the checker cannot trace to a variable declared before the with; capture an owned copy: let %s = %s.copy() before %s.start", v.Name(), v.Name(), v.Name(), s)
+			c.errorf(pos, "the task borrows %s, which the checker cannot trace to a variable declared before the with; capture an owned copy: %s before %s.start", v.Name(), ownCopy(v), s)
 			return true
 		case !before(root):
-			c.errorf(pos, "the task borrows %s, which derives from %s, declared inside this with block and dropped before the scope waits; declare %s before the with, or capture an owned copy: let %s = %s.copy()", v.Name(), root.Name(), root.Name(), v.Name(), v.Name())
+			c.errorf(pos, "the task borrows %s, which derives from %s, declared inside this with block and dropped before the scope waits; declare %s before the with, or capture an owned copy: %s", v.Name(), root.Name(), root.Name(), ownCopy(v))
 			return true
 		}
 		c.checkNotMoved(v, pos)
@@ -396,4 +397,14 @@ func (c *Checker) scopeConflictOf(sv, v *types.Var, changes bool, pos token.Pos)
 		return true
 	}
 	return false
+}
+
+// ownCopy is the statement that gives a task a copy of its own of the
+// borrow v: a let for a value, which is copied where it is taken, and
+// a written .copy() for what is not one.
+func ownCopy(v *types.Var) string {
+	if types.IsValue(v.Type) && !isView(v.Type) {
+		return fmt.Sprintf("let %s = %s", v.Name(), v.Name())
+	}
+	return fmt.Sprintf("let %s = %s.copy()", v.Name(), v.Name())
 }

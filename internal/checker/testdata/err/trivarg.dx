@@ -34,7 +34,7 @@ fn setc(c: mut Color) -> int {
 
 fn first(p: P, n: int) -> int { return p.x + n * 0 }
 
-fn first_own(p: own P, n: int) -> int { return p.x + n * 0 }
+fn first_own(p: P, n: int) -> int { return p.x + n * 0 }
 
 fn pair(t: (int, int), n: int) -> int { return t.0 + n * 0 }
 
@@ -67,6 +67,8 @@ fn main() {
     println(f"{num(p.x, bump(&p.x))}")
     println(f"{first(setp(&p), p.x)}")
     println(f"{first(p, bump(&t.0))}")
-    println(f"{first(p.copy(), bump(&p.x))}")
+    println(f"{first(p, bump(&p.x))}")      // ERROR "p is changed here while another operand of the same call borrows from it"
+    let p0 = p
+    println(f"{first(p0, bump(&p.x))}")
     println(f"{p.x + bump(&p.x)}")
 }

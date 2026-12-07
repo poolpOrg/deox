@@ -46,7 +46,7 @@ struct Fault {
 }
 
 fn (f: Fault) message() -> string {
-    return f.text.copy()
+    return f.text
 }
 
 struct Int {

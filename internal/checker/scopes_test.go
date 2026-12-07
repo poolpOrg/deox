@@ -21,12 +21,12 @@ fn (f: Fail) message() -> string { return "fail" }
 fn read(path: string) -> Result[int, io.Error] { return Ok(path.len() as int) }
 fn named() -> Result[int, Fail] { return Ok(1) }
 `
-	const fn = "fn f(borrowed: string, owned: own string) -> Result[(), Error] {\n"
+	const fn = "fn f(borrowed: string, owned: string) -> Result[(), Error] {\n"
 	cases := []struct {
 		name, body, want string
 	}{
 		{"boxed scope", `with s = task.scope() {
-        let name = owned.copy()
+        let name = owned
         let a = s.start(fn() { return Ok(read(name)?) })
         let b = s.start(fn() -> Result[string, Error] { return Ok("b") })
         s.wait()?
@@ -56,13 +56,13 @@ fn named() -> Result[int, Fail] { return Ok(1) }
         println(f"{h.take()}")
     }`, ""},
 		{"a capture from the body is a copy", `with s = task.scope() {
-        let name = owned.copy()
+        let name = owned
         s.start(fn() { return Ok(name.len()) })
         println(name)
         s.wait()?
     }`, ""},
 		{"a capture is copied, not consumed", `with s = task.scope() {
-        let name = owned.copy()
+        let name = owned
         let h = s.start(fn() { return Ok(name) })
         s.wait()?
         println(h.take())
@@ -79,7 +79,7 @@ fn named() -> Result[int, Fail] { return Ok(1) }
         s.start(fn() -> Result[int, Error] { return Ok(counter.len() as int) })
         s.wait()?
     }`, "the task borrows counter, of type ref mut List[int], which is not shareable (SPEC §6.3): tasks run on other threads at once. Put it in a sync.mutex, or move it into one task"},
-		{"a closure value is refused", `let name = owned.copy()
+		{"a closure value is refused", `let name = owned
     let work = fn() -> Result[int, Error] { return Ok(name.len()) }
     with s = task.scope() {
         s.start(work)
@@ -230,7 +230,7 @@ func TestScopedBorrows(t *testing.T) {
 	const head = `import "task"
 fn fold(xs: []u8) -> u64 { return xs.len() as u64 }
 `
-	const fn = "fn f(data: []u8, words: List[string], owned: own string) -> Result[(), Error] {\n"
+	const fn = "fn f(data: []u8, words: List[string], owned: string) -> Result[(), Error] {\n"
 	const halves = `let mid = data.len() / 2
     let mut left: u64 = 0
     let mut right: u64 = 0
@@ -311,7 +311,7 @@ fn fold(xs: []u8) -> u64 { return xs.len() as u64 }
         let mine = [string][]
         for w in mine { s.start(fn() { return Ok(w.len()) }) }
         s.wait()?
-    }`, "the task borrows w, which derives from mine, declared inside this with block and dropped before the scope waits; declare mine before the with, or capture an owned copy: let w = w.copy()"},
+    }`, "the task borrows w, which derives from mine, declared inside this with block and dropped before the scope waits; declare mine before the with, or capture an owned copy: let w = w"},
 		{"a let of it is a copy", `with s = task.scope() {
         let mine = [string][]
         for w in mine {

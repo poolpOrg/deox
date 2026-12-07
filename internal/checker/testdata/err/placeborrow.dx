@@ -35,7 +35,7 @@ fn sum(xs: []int, extra: int) -> int { return xs.len() as int + extra }
 fn more(xs: mut List[int]) -> int { xs.push(1); return 1 }
 fn (m: mut Machine) reset() { m.count = 0 }
 fn (m: Machine) first() -> borrow Option[Noisy] { return m.list.get(0) }
-fn eat(m: own Machine) { discard m }
+fn eat(m: Machine) { discard m }
 fn touch(m: mut Machine) { m.count += 1 }
 fn rename(a: mut Noisy, b: mut Noisy) { a.name = "a"; b.name = "b" }
 fn both(m: mut Machine, n: mut Noisy) { m.count += 1; n.name = "n" }
@@ -43,8 +43,8 @@ fn grow(xs: mut List[int], n: mut int) { xs.push(n) }
 fn show(s: string, f: fn() -> int) { println(f"{s}{f()}") }
 fn run(xs: mut List[Noisy], f: fn() -> int) { println(f"{f()}") }
 fn wipe(xs: mut List[Noisy]) -> int { xs.clear(); return 0 }
-fn keep(xs: own List[Noisy], f: fn() -> int) { discard xs; println(f"{f()}") }
-fn drain(xs: own List[Noisy], n: Noisy) { discard xs; println(n.name) }
+fn keep(xs: List[Noisy], f: fn() -> int) { discard xs; println(f"{f()}") }
+fn drain(xs: List[Noisy], n: Noisy) { discard xs; println(n.name) }
 
 // A borrow into a variant's payload holds the field the enum is in.
 fn payload(m: mut Machine) {
@@ -64,7 +64,7 @@ fn payload(m: mut Machine) {
 
 // A borrow of a field holds the whole variable against whole-variable
 // operations.
-fn whole(m: mut Machine, y: own Machine) {
+fn whole(m: mut Machine, y: Machine) {
     let o = m.other
     m.count += 1
     m.reset()
@@ -193,7 +193,7 @@ fn fields(m: mut Machine) {
 fn loops(m: mut Machine) {
     for item in m.list {
         m.count += 1
-        m.list.push(Noisy{ name: item.name.copy() })
+        m.list.push(Noisy{ name: item.name })
     }
     for n in m.nums {
         m.nums.push(n)
