@@ -180,10 +180,11 @@ func TestWebBrowser(t *testing.T) {
 }
 
 // checkPage holds the page's final DOM to what the selftest leaves: the
-// greeting fetched, three clicks counted, and the program's status 0.
+// greeting fetched with its Content-Type, a request on a cancelled
+// context refused, three clicks counted, and the program's status 0.
 func checkPage(t *testing.T, dom string) {
 	app := regexp.MustCompile(`<div id="app">.*?</div>`).FindString(dom)
-	want := `<div id="app"><h1>A counter</h1><p id="greeting">hello from the server</p><p id="count">3</p><button id="more">more</button></div>`
+	want := `<div id="app"><h1>A counter</h1><p id="greeting">hello from the server</p><p id="kind">text/plain; charset=utf-8</p><p id="count">3</p><button id="more">more</button></div>`
 	if app != want {
 		t.Errorf("the page's app:\n%s\nwant:\n%s\nthe whole DOM:\n%s", app, want, dom)
 	}
