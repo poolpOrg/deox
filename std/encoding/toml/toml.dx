@@ -56,7 +56,7 @@ pub fn table() -> Table {
 }
 
 /// Sets key to v: in its place when the table has it, else last.
-pub fn (t: mut Table) insert(key: string, v: own Value) {
+pub fn (t: mut Table) insert(key: string, v: Value) {
     match t.index.get(key) {
         Some(i) => {
             t.vals[i] = v

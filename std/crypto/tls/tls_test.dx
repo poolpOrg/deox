@@ -604,7 +604,7 @@ fn send_in_pieces(c: mut Conn, data: string) -> ()! {
 
 let transfer: int = 3 * 1024 * 1024
 
-fn big_serve(conn: own Conn) -> string! {
+fn big_serve(conn: Conn) -> string! {
     let mut c = conn
     let id = c.recv(1)?
     if id.len() != 1 { return Ok("no id") }
@@ -619,7 +619,7 @@ fn big_serve(conn: own Conn) -> string! {
     return Ok("fine")
 }
 
-fn big_serve_task(conn: own Conn, out: chan string) => out <- report(big_serve(conn))
+fn big_serve_task(conn: Conn, out: chan string) => out <- report(big_serve(conn))
 
 fn big_accept(l: Listener, n: int, out: chan string) {
     let conns = task.group()
@@ -637,7 +637,7 @@ fn big_accept(l: Listener, n: int, out: chan string) {
     conns.wait()
 }
 
-fn big_client(ctx: own Context, addr: string, seed: int) -> string! {
+fn big_client(ctx: Context, addr: string, seed: int) -> string! {
     let mut c = ctx.client(net.dial(addr)?, "localhost")?
     let mut id = ""
     id.push_byte(seed as u8)
@@ -649,7 +649,7 @@ fn big_client(ctx: own Context, addr: string, seed: int) -> string! {
     return Ok("fine")
 }
 
-fn big_client_task(ctx: own Context, addr: string, seed: int, out: chan string) {
+fn big_client_task(ctx: Context, addr: string, seed: int, out: chan string) {
     out <- report(big_client(ctx, addr, seed))
 }
 
@@ -1054,7 +1054,7 @@ fn group_server(l: Listener, out: chan string) {
 // Cancellation
 
 // Accepts connections and says nothing, until told to stop.
-fn mute(l: own net.Listener, stop: chan ()) {
+fn mute(l: net.Listener, stop: chan ()) {
     let mut held = [net.Conn][]
     let mut listening = l
     listening.set_stop(stop)

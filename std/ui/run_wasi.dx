@@ -170,7 +170,7 @@ fn listen_moved[M](ch: chan In[M], bell: js.Value) -> js.Func {
 // page's, as a promise's does, and sends its message to ch; what the
 // window is listened for goes to subs, with its listener in funcs.
 // Reports whether it asks to stop.
-fn launch[M](cmd: own Cmd[M], ch: chan In[M], bell: js.Value, subs: mut List[fn() -> M], routes: mut List[fn(string) -> M], funcs: mut List[js.Func]) -> bool {
+fn launch[M](cmd: Cmd[M], ch: chan In[M], bell: js.Value, subs: mut List[fn() -> M], routes: mut List[fn(string) -> M], funcs: mut List[js.Func]) -> bool {
     let Cmd{ op } = cmd
     match own op {
         Nothing                => return false
@@ -243,14 +243,14 @@ fn launch[M](cmd: own Cmd[M], ch: chan In[M], bell: js.Value, subs: mut List[fn(
 /// An event is handled by the element it happened in and then by each
 /// element around it, as it rises. A form whose submit is handled is
 /// not also sent by the browser.
-pub fn run[A: App, M: shareable + copyable](mount: dom.Element, state: own A) -> A where A.Msg == M {
+pub fn run[A: App, M: shareable + copyable](mount: dom.Element, state: A) -> A where A.Msg == M {
     let nothing: Cmd[M] = none()
     return start(mount, state, nothing)
 }
 
 /// run, with a command to begin with: what the component asks for
 /// before any message, a first request, the window's events to hear.
-pub fn start[A: App, M: shareable + copyable](mount: dom.Element, state: own A, first: own Cmd[M]) -> A where A.Msg == M {
+pub fn start[A: App, M: shareable + copyable](mount: dom.Element, state: A, first: Cmd[M]) -> A where A.Msg == M {
     let mut s = state
     let ch = chan In[M](256)
     let bell = js.global().get("EventTarget").new([js.Value][][..]) or panic("ui: the page has no EventTarget")

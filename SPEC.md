@@ -6617,10 +6617,27 @@ The depth to which generic instantiations may nest is limited, and an
 implementation says what its limit is; going past it is an error at
 the call that does.
 
-Implementation status: not yet in full. Polymorphic recursion, `fn
-f[T](x: T) { f((x, 1)) }`, instantiates without end instead of
+Polymorphic recursion, a generic function that calls itself, or a cycle
+of them, with a type argument larger than the one it was given (`fn
+f[T](x: T) { f((x, 1)) }`), asks for instances without end and is an
+error at the call that grows the type. The error names the function
+and shows the first few types of the chain: "deep[T] instantiates
+itself with ever larger types: T becomes (T, int), then ((T, int),
+int), then ...". The checker decides it from the calls alone, as `deox
+check`, the editor and the build all run it: each type argument of a
+call is an edge from the caller's type parameters it mentions to the
+callee's parameter, and a cycle of edges with one whose type is more
+than the bare parameter is refused. A cycle that passes its type
+parameters on as they are, and a type that grows on a call outside any
+cycle, are accepted. The rule is conservative: an associated type
+(`T.Item`) passed round a cycle counts as growing, since it may be
+larger than `T`, and such a cycle is refused even where the
+instances would be finite.
 
-reporting the depth.
+Behind the checker, the compiler stops an instance whose type
+arguments nest more than 64 deep, a type within a type, with an
+internal error rather than compiling without end. The deepest
+instance in the library, the examples and the tests nests 4 deep.
 
 ### 11.22 What the language does not have
 

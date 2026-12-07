@@ -222,7 +222,7 @@ pub fn (p: own Promise[T]) wait() -> T! => take(p.id)
 ///
 /// The promise rejects with an Error of f's error's message. The
 /// program's tasks may wait on it too.
-@noblock pub fn promise[T](f: own fn() -> Result[T, prelude.Error]) -> Promise[T] {
+@noblock pub fn promise[T](f: fn() -> Result[T, prelude.Error]) -> Promise[T] {
     let id = promise_new()
     run(fn() {
         match f() {
@@ -249,7 +249,7 @@ pub struct Func {
 @noblock @builtin fn func_free(closure: u64)
 
 /// A function of f.
-@noblock pub fn func(f: own fn(Value) -> Value) -> Func {
+@noblock pub fn func(f: fn(Value) -> Value) -> Func {
     let c = func_new(f)
     return Func{ value: Value{ slot: func_value(c) }, closure: c }
 }

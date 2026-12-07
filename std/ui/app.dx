@@ -79,15 +79,15 @@ pub struct Cmd[M] {
 /// it is handed over, not called: a closure written as the argument of
 /// a parameter that keeps it is not counted against the function that
 /// wrote it (docs/effects.md). One bound to a name first is.
-@noblock pub fn task[M](f: own fn() -> M) -> Cmd[M] => Cmd[M]{ op: Op.Task(f: f) }
+@noblock pub fn task[M](f: fn() -> M) -> Cmd[M] => Cmd[M]{ op: Op.Task(f: f) }
 
 /// Sends m after ms milliseconds.
-@noblock pub fn after[M](ms: int, m: own M) -> Cmd[M] => Cmd[M]{ op: Op.After(ms: ms, m: m) }
+@noblock pub fn after[M](ms: int, m: M) -> Cmd[M] => Cmd[M]{ op: Op.After(ms: ms, m: m) }
 
 /// From now on, sends what f returns each time the page's window has
 /// the event named: "hashchange" when the address's fragment changes,
 /// "resize", "online". f reads what it needs of the page then.
-@noblock pub fn on_window[M](event: string, f: own fn() -> M) -> Cmd[M] {
+@noblock pub fn on_window[M](event: string, f: fn() -> M) -> Cmd[M] {
     return Cmd[M]{ op: Op.Window(event: event, f: f) }
 }
 
@@ -100,7 +100,7 @@ pub struct Cmd[M] {
 /// lead to the same view:
 ///
 ///     ui.start(mount, page, ui.on_address(fn(a) => Went(to: a)))
-@noblock pub fn on_address[M](f: own fn(string) -> M) -> Cmd[M] => Cmd[M]{ op: Op.Address(f: f) }
+@noblock pub fn on_address[M](f: fn(string) -> M) -> Cmd[M] => Cmd[M]{ op: Op.Address(f: f) }
 
 /// Makes url the page's address, with no page loaded, and tells the
 /// component: what on_address hears is sent. The address before stays
@@ -114,7 +114,7 @@ pub struct Cmd[M] {
 @noblock pub fn replace_url[M](url: string) -> Cmd[M] => Cmd[M]{ op: Op.Navigate(url: url, replace: true) }
 
 /// Every command of cmds.
-@noblock pub fn batch[M](cmds: own List[Cmd[M]]) -> Cmd[M] => Cmd[M]{ op: Op.Batch(cmds: cmds) }
+@noblock pub fn batch[M](cmds: List[Cmd[M]]) -> Cmd[M] => Cmd[M]{ op: Op.Batch(cmds: cmds) }
 
 /// Ends the component: run shows what has changed and returns the
 /// state.

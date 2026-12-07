@@ -116,28 +116,28 @@ pub fn options() -> Options {
 }
 
 /// The options with BDF as the method.
-pub fn (o: own Options) bdf() -> Options {
+pub fn (o: Options) bdf() -> Options {
     let mut p = o
     p.method = Method.Bdf
     return p
 }
 
 /// The options with BDF's Jacobian sparse, of pattern's pattern.
-pub fn (o: own Options) sparse_jac(pattern: own sparse.Csr[float]) -> Options {
+pub fn (o: Options) sparse_jac(pattern: sparse.Csr[float]) -> Options {
     let mut p = o
     p.jac_pattern = Some(pattern)
     return p
 }
 
 /// The options with Radau IIA as the method.
-pub fn (o: own Options) radau() -> Options {
+pub fn (o: Options) radau() -> Options {
     let mut p = o
     p.method = Method.Radau
     return p
 }
 
 /// The options with these tolerances.
-pub fn (o: own Options) tol(rtol: float, atol: float) -> Options {
+pub fn (o: Options) tol(rtol: float, atol: float) -> Options {
     let mut p = o
     p.rtol = rtol
     p.atol = atol
@@ -145,14 +145,14 @@ pub fn (o: own Options) tol(rtol: float, atol: float) -> Options {
 }
 
 /// The options with the interpolants kept, for `Solution.at`.
-pub fn (o: own Options) dense_output() -> Options {
+pub fn (o: Options) dense_output() -> Options {
     let mut p = o
     p.dense = true
     return p
 }
 
 /// The options with the states reported at these times.
-pub fn (o: own Options) at_times(ts: []float) -> Options {
+pub fn (o: Options) at_times(ts: []float) -> Options {
     let mut p = o
     p.t_eval.clear()
     for t in ts { p.t_eval.push(t) }
@@ -160,7 +160,7 @@ pub fn (o: own Options) at_times(ts: []float) -> Options {
 }
 
 /// The options with this largest step.
-pub fn (o: own Options) with_max_step(h: float) -> Options {
+pub fn (o: Options) with_max_step(h: float) -> Options {
     let mut p = o
     p.max_step = h
     return p

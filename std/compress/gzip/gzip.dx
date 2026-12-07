@@ -240,7 +240,7 @@ pub struct Reader[R: io.Reader] {
 }
 
 /// Reads a gzip file from r.
-pub fn reader[R: io.Reader](r: own R) -> Reader[R] {
+pub fn reader[R: io.Reader](r: R) -> Reader[R] {
     return Reader[R]{ src: r, src_ended: false, fed: 0, z: flate.inflater(), buf: "", hist: "", ready: "", state: at_header, crc: 0, count: 0, members: 0, head: header(), why: "" }
 }
 
@@ -386,13 +386,13 @@ pub struct Writer[W: io.Writer] {
 }
 
 /// Writes a gzip file to w at the given level, with an empty header.
-pub fn writer[W: io.Writer](w: own W, level: int) -> Writer[W] {
+pub fn writer[W: io.Writer](w: W, level: int) -> Writer[W] {
     return Writer[W]{ dst: w, d: flate.deflater(level), level: level, head: header(), started: false, closed: false, pending: [string][], held: 0, crc: 0, count: 0 }
 }
 
 /// writer with a header to record. Fails only when the header cannot
 /// be written.
-pub fn writer_with[W: io.Writer](w: own W, level: int, h: Header) -> Writer[W]! {
+pub fn writer_with[W: io.Writer](w: W, level: int, h: Header) -> Writer[W]! {
     let mut probe = ""
     push_header(&probe, h, level)?
     let mut out = writer(w, level)

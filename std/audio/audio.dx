@@ -194,7 +194,7 @@ pub struct Stream[R] {
     d: *mut Driver
 }
 
-fn open[R](cfg: Config, r: own R, run: own fn(*mut ffi.c_void), output: bool) -> Stream[R]! {
+fn open[R](cfg: Config, r: R, run: fn(*mut ffi.c_void), output: bool) -> Stream[R]! {
     cfg.check()?
     let ch = cfg.channels as int
     let samples = cfg.frames as int * ch
@@ -231,13 +231,13 @@ fn open[R](cfg: Config, r: own R, run: own fn(*mut ffi.c_void), output: bool) ->
 
 /// Opens an output stream of cfg on its device and starts it: r's
 /// render fills every block from now until stop.
-pub fn output[R: Render + shareable](cfg: Config, r: own R) -> Stream[R]! {
+pub fn output[R: Render + shareable](cfg: Config, r: R) -> Stream[R]! {
     return open(cfg, r, fn(p: *mut ffi.c_void) { render_step[R](p) }, true)
 }
 
 /// Opens an input stream of cfg on its device and starts it: r's
 /// capture takes every block from now until stop.
-pub fn input[R: Capture + shareable](cfg: Config, r: own R) -> Stream[R]! {
+pub fn input[R: Capture + shareable](cfg: Config, r: R) -> Stream[R]! {
     return open(cfg, r, fn(p: *mut ffi.c_void) { capture_step[R](p) }, false)
 }
 
@@ -253,7 +253,7 @@ fn halt(d: *mut Driver) {
 
 /// Stops the stream, waiting for the audio thread to leave the state,
 /// and hands the state back.
-pub fn (s: own Stream[R]) stop() -> R {
+pub fn (s: Stream[R]) stop() -> R {
     halt(s.d)
     let mut m = s
     match m.engine.pop() {
@@ -376,7 +376,7 @@ fn slot[T: trivial](mem: *mut ffi.c_void, stride: int, i: u64) -> *mut Option[T]
 
 /// Pushes v; false, and v not pushed, when the ring is full.
 @realtime
-pub fn (p: Producer[T]) push(v: own T) -> bool {
+pub fn (p: Producer[T]) push(v: T) -> bool {
     unsafe {
         let head = atomic.load(counter(p.mem, head_at), atomic.Order.Relaxed)
         let tail = atomic.load(counter(p.mem, tail_at), atomic.Order.Acquire)

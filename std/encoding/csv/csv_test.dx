@@ -54,7 +54,7 @@ fn plain() -> Opts {
     return Opts{ delimiter: ',', comment: None, fields: Fields.First, trim: false, lazy: false }
 }
 
-fn run[R: io.Reader](src: own R, o: Opts) -> string {
+fn run[R: io.Reader](src: R, o: Opts) -> string {
     let mut r = reader(src)
     r.delimiter = o.delimiter
     r.comment = o.comment
@@ -68,7 +68,7 @@ fn run[R: io.Reader](src: own R, o: Opts) -> string {
 }
 
 // The records as read_record reads them into one Record.
-fn run_records[R: io.Reader](src: own R, o: Opts) -> string {
+fn run_records[R: io.Reader](src: R, o: Opts) -> string {
     let mut r = reader(src)
     r.delimiter = o.delimiter
     r.comment = o.comment

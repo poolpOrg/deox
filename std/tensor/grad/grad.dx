@@ -220,7 +220,7 @@ pub struct Tape[B: Backend] {
 }
 
 /// A new, empty tape over b's arrays.
-pub fn on[B: Backend](b: own B) -> Tape[B] {
+pub fn on[B: Backend](b: B) -> Tape[B] {
     return Tape[B]{ id: tapes.add(1) as u64, epoch: 0, b: b, nodes: [Node[B]][], err: None }
 }
 
@@ -234,10 +234,10 @@ pub fn (g: Tape[B]) backend() -> borrow B => g.b
 
 /// A parameter: a node whose value step_sgd changes, made before
 /// mark() so that rewind keeps it.
-pub fn (g: mut Tape[B]) param(value: own B.Array) -> Var => g.push(Some(value), Op.Param, [int][])
+pub fn (g: mut Tape[B]) param(value: B.Array) -> Var => g.push(Some(value), Op.Param, [int][])
 
 /// An input: a node with no gradient wanted, a batch or a target.
-pub fn (g: mut Tape[B]) input(value: own B.Array) -> Var => g.push(Some(value), Op.Input, [int][])
+pub fn (g: mut Tape[B]) input(value: B.Array) -> Var => g.push(Some(value), Op.Input, [int][])
 
 /// The place after the last node, for rewind.
 pub fn (g: Tape[B]) mark() -> Mark => Mark{ tape: g.id, len: g.nodes.len(), epoch: g.epoch }
@@ -270,7 +270,7 @@ pub fn (g: Tape[B]) params() -> List[Var] {
 /// Gives a parameter another value of its shape, a checkpoint's.
 /// Panics for a Var that is not a parameter of this tape, or for a
 /// value of another shape.
-pub fn (g: mut Tape[B]) set_value(v: Var, value: own B.Array) {
+pub fn (g: mut Tape[B]) set_value(v: Var, value: B.Array) {
     let i = g.check(v, "set_value")
     if g.nodes[i].op != Op.Param {
         panic(f"set_value of node {i}, which is not a parameter: only what g.param made is set")
@@ -354,7 +354,7 @@ pub fn (g: mut Tape[B]) neg(a: Var) -> Var {
 }
 
 /// a scaled by k.
-pub fn (g: mut Tape[B]) scale(a: Var, k: own B.Elem) -> Var {
+pub fn (g: mut Tape[B]) scale(a: Var, k: B.Elem) -> Var {
     let i = g.check(a, "scale")
     let r = if g.ok(i) { Some(g.b.scale(g.at(i), k)) } else { None }
     let v = g.done(r, Op.Scale, ins1(i))
@@ -506,7 +506,7 @@ pub fn (g: mut Tape[B]) concat(vs: []Var, axis: int) -> Var {
 /// from the inputs' values, and backward the gradient of each input
 /// from the inputs' values, the value and its gradient, one array per
 /// input, each of its input's shape.
-pub fn (g: mut Tape[B]) custom(inputs: []Var, forward: fn([]B.Array) -> B.Array, backward: own Backward[B.Array]) -> Var {
+pub fn (g: mut Tape[B]) custom(inputs: []Var, forward: fn([]B.Array) -> B.Array, backward: Backward[B.Array]) -> Var {
     let mut idx = [int][]
     let mut all = true
     for v in inputs {
@@ -696,7 +696,7 @@ fn loss_message(shape: string) -> string {
 
 // --- The tape's own -------------------------------------------------
 
-fn (g: mut Tape[B]) push(value: own B.Array?, op: Op, inputs: own List[int]) -> Var {
+fn (g: mut Tape[B]) push(value: B.Array?, op: Op, inputs: List[int]) -> Var {
     let i = g.nodes.len()
     g.nodes.push(Node[B]{ value: value, grad: None, op: op, inputs: inputs, k: None, axis: 0, labels: [int][], rule: None, epoch: g.epoch })
     return Var{ tape: g.id, index: i, epoch: g.epoch }
@@ -705,7 +705,7 @@ fn (g: mut Tape[B]) push(value: own B.Array?, op: Op, inputs: own List[int]) -> 
 // A node from what an operation gave: its value, the error it met,
 // which the tape keeps if it is the first, or nothing, as an input had
 // no value.
-fn (g: mut Tape[B]) done(r: own B.Array!?, op: Op, inputs: own List[int]) -> Var {
+fn (g: mut Tape[B]) done(r: B.Array!?, op: Op, inputs: List[int]) -> Var {
     let value = match own r {
         Some(Ok(v))  => Some(v)
         Some(Err(e)) => {
@@ -777,7 +777,7 @@ fn (g: Tape[B]) refusal(v: Var, op: string) -> string? {
 }
 
 // Adds t to the gradient of node j.
-fn (g: mut Tape[B]) accumulate(j: int, t: own B.Array) -> ()! {
+fn (g: mut Tape[B]) accumulate(j: int, t: B.Array) -> ()! {
     match mut g.nodes[j].grad {
         Some(acc) => return g.b.add_into(&acc, t)
         None      => { }
@@ -838,7 +838,7 @@ pub fn (h: Host[T]) add_rows(a: tensor.Tensor[T], b: tensor.Tensor[T]) -> tensor
 /// a with its axes reversed.
 pub fn (h: Host[T]) transpose(a: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(a.transpose())
 /// a in another shape of as many elements, moved.
-pub fn (h: Host[T]) reshape(a: own tensor.Tensor[T], shape: []int) -> tensor.Tensor[T] { return a.reshape(shape) }
+pub fn (h: Host[T]) reshape(a: tensor.Tensor[T], shape: []int) -> tensor.Tensor[T] { return a.reshape(shape) }
 /// The arrays joined along an axis.
 pub fn (h: Host[T]) concat(xs: []tensor.Tensor[T], axis: int) -> tensor.Tensor[T]! { return Ok(tensor.concat(xs, axis)) }
 /// The part of a from start to end along an axis.
@@ -917,7 +917,7 @@ pub fn (h: Host[T]) relu_grad(a: tensor.Tensor[T], d: tensor.Tensor[T]) -> tenso
 }
 
 /// acc + t, into acc.
-pub fn (h: Host[T]) add_into(acc: mut tensor.Tensor[T], t: own tensor.Tensor[T]) -> ()! {
+pub fn (h: Host[T]) add_into(acc: mut tensor.Tensor[T], t: tensor.Tensor[T]) -> ()! {
     acc.add_from(t)
     return Ok(())
 }
