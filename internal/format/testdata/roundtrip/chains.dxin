@@ -1,0 +1,11 @@
+fn main() {
+    let xs = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    let total = xs.into_iter().map(fn(x: int) -> int => x * x).filter(fn(x: int) -> bool => x % 2 == 0).fold(0, fn(acc: int, x: int) -> int => acc + x)
+    let nested = fn(a: int) -> fn(int) -> int {
+        return fn(b: int) -> int {
+            let g = fn(c: int) -> int => a + b + c
+            return g(1)
+        }
+    }
+    println(f"{total} {nested(1)(2)}")
+}
