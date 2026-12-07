@@ -89,10 +89,10 @@ import "fft"
 import "math/complex"
 
 let xs = [complex.of(1.0, 0.0), complex.of(2.0, 0.0), complex.of(0.0, 1.0)]
-let ys = fft.forward(xs[..])        // a List[complex.Complex[f64]] of 3
+let ys = fft.forward(xs[..])        // a List[complex.Complex[float]] of 3
 let back = fft.inverse(ys[..])      // xs again, within the bound below
 
-let signal: List[f64] = samples()   // 48000 real samples
+let signal: List[float] = samples()   // 48000 real samples
 let spec = fft.forward_real(signal[..]) // 24001 bins, 0 Hz to Nyquist
 let hz = fft.real_freqs(48000, 1.0 / 48000.0)
 ```
@@ -122,7 +122,7 @@ called. A program that transforms many signals of one length makes a
 plan once:
 
 ```
-let p = fft.Plan[f64].new(4096)
+let p = fft.Plan[float].new(4096)
 for frame in frames {
     let mut buf = frame.copy()
     p.forward(&buf[..])         // in place
@@ -149,7 +149,7 @@ for frame in frames {
 - **The real plan** is `fft.RealPlan[T].new(n)`, with
   `p.forward(xs, &bins)` from `[]T` to `mut []Complex[T]` of n/2 + 1,
   and `p.inverse(bins, &xs)`.
-- **Normalization is the plan's**: `fft.Plan[f64].new(n).normalized(
+- **Normalization is the plan's**: `fft.Plan[float].new(n).normalized(
   fft.Norm.Ortho)`, with `fft.Norm` NumPy's `Backward`, `Ortho` and
   `Forward`. The free functions take the default, and have `_norm`
   forms, `fft.forward_norm(xs, fft.Norm.Ortho)`.
@@ -243,7 +243,7 @@ pub struct ComplexTensor[T: floating] {
     pub im: tensor.Tensor[T]
 }
 
-let rho = tensor.zeros[f64]([256, 256])           // a charge density
+let rho = tensor.zeros[float]([256, 256])           // a charge density
 let k = fft.forward_real_n(rho)                       // ComplexTensor, [256, 129]
 let phi = fft.inverse_real_n(k.mul_real(green), [256, 256])
 ```
@@ -335,7 +335,7 @@ as in scipy.fft and FFTW, and #741 asks for all eight.
 ```
 let ys = fft.dct(xs[..], fft.Kind.II)       // scipy.fft.dct(x, type=2)
 let back = fft.idct(ys[..], fft.Kind.II)    // xs again, within the bound
-let p = fft.DctPlan[f64].new(64, fft.Kind.II)
+let p = fft.DctPlan[float].new(64, fft.Kind.II)
 p.forward(&block[..])                       // in place, n values
 ```
 
@@ -675,7 +675,7 @@ Each step stands alone, with its own test, and is one pull request:
 - **`shift` and `unshift` over a tensor's axes**, and `_norm` forms of
   the n-dimensional functions, when a user asks.
 - **Units of measure.** `fft.freqs` of a spacing in seconds should be
-  in hertz, `f64[1 / s]`, through a form generic in units as
+  in hertz, `float[1 / s]`, through a form generic in units as
   `ode.solve_in` is. Transforming a signal with a unit gives bins in
   that unit times the spacing's when scaled by d, and in that unit
   when not, which is NumPy's convention and confuses everyone; this

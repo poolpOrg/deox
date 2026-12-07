@@ -237,7 +237,7 @@ over `bigint.Int`, `x^3` over `Rational`, and `x^2` over `Poly[int]`.
 - `eval(x: T) -> T` by Horner, `compose(q: Poly[T])`, `derivative()`,
   and `map[U](f)` to change the coefficient ring, reducing a
   polynomial over the integers modulo p, or evaluating one over the
-  rationals in `f64`. A ring has no conversion from `int`, so the
+  rationals in `float`. A ring has no conversion from `int`, so the
   derivative's `i * c` is `c` added to itself by doubling.
 - Division by functions bounded by `field`, not by methods:
   `div_rem[T: field](a, b) -> (Poly[T], Poly[T])`, Euclid's division by
@@ -576,7 +576,7 @@ cleared before it is made. Every test runs under both backends.
   and a ring of the program's own may not. Step 3 adds it where the
   evaluator allows, and `scale` and `constant` otherwise.
 - **Complex roots.** All roots of a polynomial over the floats, by
-  Aberth's iteration over `Complex[f64]`, as NumPy's `roots` gives (by
+  Aberth's iteration over `Complex[float]`, as NumPy's `roots` gives (by
   eigenvalues). Small, numeric, and unlike the rest of this page not
   exact.
 - **`bigint.Int.is_prime` and `ntheory.is_prime`.** Two primality tests
