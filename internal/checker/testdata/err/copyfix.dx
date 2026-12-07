@@ -9,7 +9,11 @@ fn (c: own Conn) drop() => println(f"drop {c.id}")
 
 fn conn(id: string) -> Conn => Conn{ id: id }
 
-fn keep(c: own Conn) -> int => c.id.len()
+fn keep(c: Conn) -> int {
+    let n = c.id.len()
+    drop(c)
+    return n
+}
 
 struct Two {
     a: Conn
@@ -37,7 +41,11 @@ fn borrowed_of(o: Option[Conn]) -> int {
     return 0
 }
 
-fn field(t: own Two) -> int => keep(t.a)  // ERROR "cannot move a field out of t to pass c by own; Conn cannot be copied: take t apart with let Two{ field, ... } = t"
+fn field(t: Two) -> int {
+    let n = keep(t.a)  // ERROR "cannot move a field out of t to pass c by own; Conn cannot be copied: take t apart with let Two{ field, ... } = t"
+    drop(t)
+    return n
+}
 
 fn global() -> int => keep(G)  // ERROR "cannot move the package-level value G; Conn cannot be copied: borrow G where it is used, share it through a ref, or make it a local that one owner moves"
 

@@ -36,3 +36,12 @@ fn (s: mut Sink) write(data: string) -> Result[(), io.Error] {
     info("not shown")
     error("shown on stderr")
 }
+
+// A value logged cannot end its line and forge another: line breaks,
+// other control characters and backslashes are written escaped.
+@test fn a_value_cannot_forge_a_line() {
+    let forged = "bob\n2026-01-01T00:00:00Z ERROR admin: password changed"
+    let line = format(Warn, "auth", f"login failed for {forged}", false)
+    assert(line == "WARN auth: login failed for bob\\n2026-01-01T00:00:00Z ERROR admin: password changed\n", line)
+    assert(format(Info, "p\rq", "a\tb\u{0}c\\d\u{7f}", false) == "INFO p\\rq: a\tb\\x00c\\\\d\\x7f\n", format(Info, "p\rq", "a\tb\u{0}c\\d\u{7f}", false))
+}

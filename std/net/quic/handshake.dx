@@ -38,6 +38,7 @@ import "crypto/subtle"
 import "crypto/x25519"
 import "crypto/x509"
 import "encoding/binary"
+import "strings"
 import "time"
 
 /// An encryption level of the handshake (RFC 9001 §4.1.4): which
@@ -483,8 +484,11 @@ pub struct ClientConfig {
     /// This side's transport parameters.
     pub params: Params
     /// The tickets servers gave, which a handshake with the same name
-    /// offers to resume with; client_config makes an empty store, and
-    /// configurations that share one resume each other's.
+    /// offers to resume with, once this configuration has verified the
+    /// server's chain again. client_config makes an empty store. A copy
+    /// of a configuration shares its store, and so resumes the other's
+    /// sessions: to keep a copy apart, give it a store of its own,
+    /// `cfg.tickets = quic.tickets()`.
     pub tickets: Tickets
     // The suites offered and whether to share an x25519 key, which
     // only a test changes.
@@ -499,6 +503,15 @@ pub fn client_config(name: string, alpn: List[string], params: Params) -> Client
 }
 
 fn (h: Handshake) now() -> int => if h.now_at != 0 { h.now_at } else { time.unix() }
+
+// A server's name as it is sent, verified and keyed: without the one
+// trailing dot of a fully qualified name, which server_name does not
+// carry (RFC 6066 §3), so that "host." and "host" are one server. A dot
+// alone, or two at the end, are left as they are.
+fn server_name_of(name: string) -> string {
+    if name.len() > 1 && strings.ends_with(name, ".") && !strings.ends_with(name, "..") { return name[..name.len() - 1] }
+    return name
+}
 
 fn suite_list() -> List[u16] {
     let mut l = [u16][]
@@ -603,6 +616,9 @@ pub struct Handshake {
     server_alpn: List[string]
     client_name: string
     ticket_keys: List[string]
+    // Whether the client named psk_dhe_ke, which the tickets this
+    // server gives are for.
+    client_dhe_ke: bool
     // Whether to send a CertificateRequest, which only a test does.
     ask_certificate: bool
     // The Unix second tickets are issued, kept and checked at, 0 for
@@ -647,6 +663,7 @@ fn handshake(is_client: bool, params: Params) -> Handshake {
         server_alpn: [string][],
         client_name: "",
         ticket_keys: [string][],
+        client_dhe_ke: false,
         ask_certificate: false,
         now_at: 0,
         local_params: encode_params(params),
@@ -662,7 +679,9 @@ fn handshake(is_client: bool, params: Params) -> Handshake {
 pub fn client_handshake(config: ClientConfig) -> Handshake! {
     if config.alpn.len() == 0 { return Err(alert(internal_alert, "a client offers at least one application protocol")) }
     let mut h = handshake(true, config.params)
-    h.name = config.name
+    // One name for the server: sent, verified, and the tickets kept by.
+    let name = server_name_of(config.name)
+    h.name = name
     h.offered_alpn = config.alpn
     h.offered_suites = config.suites
     h.roots = config.roots
@@ -673,9 +692,9 @@ pub fn client_handshake(config: ClientConfig) -> Handshake! {
     // resumption sends no certificate, so the decision a full handshake
     // would make is made here, with this configuration's roots, name
     // and time.
-    if let Some(t) = config.tickets.for_name(config.name, h.now()) {
+    if let Some(t) = config.tickets.for_name(name, h.now()) {
         if config.suites.contains(t.suite) {
-            if let Some(chain) = trusted_chain(t.chain, config.roots, config.name, config.verify_at) {
+            if let Some(chain) = trusted_chain(t.chain, config.roots, name, config.verify_at) {
                 h.offered = Some(t)
                 h.offered_chain = chain
             }
@@ -728,8 +747,11 @@ pub fn client_handshake(config: ClientConfig) -> Handshake! {
     // its binder of zeros until the ClientHello it is cut from is made.
     let offered = h.offered
     let mut binder_len = 0
+    // psk_dhe_ke in every ClientHello, a ticket offered or not: a
+    // server gives tickets only for the modes a client named (RFC 8446
+    // §4.2.9), and the first connection is the one that gets one.
+    put_ext(&exts, ext_psk_modes, "\x01\x01")
     if let Some(t) = offered {
-        put_ext(&exts, ext_psk_modes, "\x01\x01")
         binder_len = (suite_of(t.suite) or panic("quic: a ticket's suite")).secret_len()
         let mut ids = ""
         put_vec16(&ids, t.ticket)
@@ -1079,6 +1101,12 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> ()! {
         None      => { }
     }
 
+    // The PSK modes the client names: tickets are given, and taken,
+    // for psk_dhe_ke alone.
+    h.client_dhe_ke = match find_ext(hello.exts, ext_psk_modes) {
+        Some(m) => names_dhe_ke(m)?
+        None    => false
+    }
     // A ticket offered, taken if it is good for this name, protocol and
     // suite, and its binder holds.
     let psk = h.take_psk(msg, hello.exts, suite)?
@@ -1222,6 +1250,17 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> ()! {
     return Ok(())
 }
 
+// Whether a psk_key_exchange_modes extension names psk_dhe_ke.
+fn names_dhe_ke(block: string) -> bool! {
+    let mut r = reader(block)
+    let modes = r.vec8("the PSK modes")?
+    r.done("the PSK modes")?
+    // A list of one to 255 modes (RFC 8446 §4.2.9).
+    if modes.len() == 0 { return Err(alert(decode_error, "psk_key_exchange_modes that names no mode")) }
+    for i in 0..modes.len() { if modes[i] == psk_dhe_ke { return Ok(true) } }
+    return Ok(false)
+}
+
 // The ticket of a ClientHello's pre_shared_key this server takes, by
 // its index, and its PSK; None when there is none it takes, and the
 // handshake is a full one. A ticket is taken when one of this server's
@@ -1238,15 +1277,8 @@ fn (h: Handshake) take_psk(msg: string, exts: List[Ext], suite: Suite) -> Result
     if exts.len() == 0 || (exts.get(exts.len() - 1) or panic("quic: an extension")).kind != ext_pre_shared_key {
         return Err(alert(illegal_parameter, "pre_shared_key that is not the ClientHello's last extension"))
     }
-    let modes = match find_ext(exts, ext_psk_modes) {
-        Some(m) => m
-        None    => return Err(alert(missing_extension, "pre_shared_key without psk_key_exchange_modes"))
-    }
-    let mut mr = reader(modes)
-    let mode_list = mr.vec8("the PSK modes")?
-    mr.done("the PSK modes")?
-    let mut dhe = false
-    for i in 0..mode_list.len() { if mode_list[i] == psk_dhe_ke { dhe = true } }
+    if find_ext(exts, ext_psk_modes) == None { return Err(alert(missing_extension, "pre_shared_key without psk_key_exchange_modes")) }
+    let dhe = h.client_dhe_ke
 
     let mut r = reader(block)
     let mut ir = reader(r.vec16("the PSK identities")?)
@@ -1346,7 +1378,7 @@ fn (h: mut Handshake) on_client_finished(msg: string, body: string) -> ()! {
     h.transcript = h.transcript + msg
     h.expect = Expect.Done
     h.events.push(Event.Complete)
-    if h.ticket_keys.len() > 0 { h.send_ticket() }
+    if h.ticket_keys.len() > 0 && h.client_dhe_ke { h.send_ticket() }
     subtle.wipe_string(&h.schedule.master)
     return Ok(())
 }

@@ -18,7 +18,7 @@ struct Job {
 }
 
 // A job runs and hands back what follows it.
-fn (j: own Job) run() -> Option[Job] {
+fn (j: Job) run() -> Option[Job] {
     println(f"run {j.res.name} {j.left}")
     if j.left == 0 { return None }
     return Some(Job{ res: Res{ name: f"{j.res.name}'" }, left: j.left - 1 })
@@ -26,16 +26,20 @@ fn (j: own Job) run() -> Option[Job] {
 
 fn take(s: string) -> int => s.len()
 
-fn keep(r: own Res) -> string => r.name
+fn keep(r: Res) -> string {
+    let name = r.name
+    drop(r)
+    return name
+}
 
-fn text_len(m: own Msg) -> int {
+fn text_len(m: Msg) -> int {
     if let Text(s) = own m {
         return take(s)
     }
     return 0
 }
 
-fn name_of(m: own Msg) -> string => if let Held(r) = own m { keep(r) } else { "none" }
+fn name_of(m: Msg) -> string => if let Held(r) = own m { keep(r) } else { "none" }
 
 fn main() {
     println(f"{text_len(Msg.Text("hello"))} {text_len(Msg.Ping)}")

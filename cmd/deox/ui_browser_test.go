@@ -269,6 +269,37 @@ func TestUIFloodBrowser(t *testing.T) {
 	})
 }
 
+// TestUIBurstBrowser: a thousand clicks in one turn of the page, a
+// script clicking a button in a loop, each click's listener run before
+// std/ui's loop can take one, are a thousand messages: none is dropped.
+func TestUIBurstBrowser(t *testing.T) {
+	uiBrowsers(t, "uiburst", filepath.Join("testdata", "uiburst"), "", func(t *testing.T, app, dom string) {
+		m := regexp.MustCompile(`<p id="report">(\d+)</p>`).FindStringSubmatch(dom)
+		if m == nil {
+			t.Fatalf("the page gave no report:\n%s", dom)
+		}
+		if m[1] != "1000" {
+			t.Errorf("a thousand clicks in one turn: the component counted %s", m[1])
+		}
+	})
+}
+
+// TestUIOrderBrowser: the page's events, of the mount, of the window
+// and the address's, dispatched in one turn, reach the component in
+// the order they happened, and a command's message after them, as it
+// was sent after them.
+func TestUIOrderBrowser(t *testing.T) {
+	uiBrowsers(t, "uiorder", filepath.Join("testdata", "uiorder"), "", func(t *testing.T, app, dom string) {
+		m := regexp.MustCompile(`<p id="report">([^<]*)</p>`).FindStringSubmatch(dom)
+		if m == nil {
+			t.Fatalf("the page gave no report:\n%s", dom)
+		}
+		if want := "click window address click task"; m[1] != want {
+			t.Errorf("the messages came as %q, want %q", m[1], want)
+		}
+	})
+}
+
 // TestTodoBrowser runs examples/todo's selftest in each browser of
 // uiBrowsers (docs/components.md, step 6): a task of the page adds, ticks, filters
 // by the address's fragment, edits with a double click (Enter, Escape,

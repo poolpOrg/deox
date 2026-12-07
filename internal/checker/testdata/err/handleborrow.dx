@@ -9,7 +9,7 @@ struct Noisy {
 
 fn (n: Noisy) label() -> borrow string { return n.name }
 
-fn (n: mut Noisy) rename(s: own string) { n.name = s }
+fn (n: mut Noisy) rename(s: string) { n.name = s }
 
 fn mk(n: int) -> ref mut Noisy {
     let mut items = [string][]
@@ -24,7 +24,7 @@ struct Node {
     next: Option[ref mut Node]
 }
 
-fn node(n: int, next: own Option[ref mut Node]) -> ref mut Node {
+fn node(n: int, next: Option[ref mut Node]) -> ref mut Node {
     return ref mut Node{ name: f"node-{n}", next: next }
 }
 
@@ -37,7 +37,7 @@ struct Pair {
     inner: ref mut Noisy
 }
 
-fn eat(h: own ref mut Noisy) { discard h }
+fn eat(h: ref mut Noisy) { discard h }
 
 fn swap_in(h: mut ref mut Noisy, s: string) -> int {
     h = mk(77)

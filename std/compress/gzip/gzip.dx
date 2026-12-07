@@ -190,6 +190,9 @@ pub fn decompress(data: string, max: int = flate.default_max_output) -> string! 
         let used = match flate.inflate_into(&out, data[at + hlen..], max - total) {
             Ok(n)             => n
             Err(Truncated(_)) => return Err(Truncated(at: data.len(), member: member))
+            // inflate was given what was left of max: the limit passed
+            // is max, whichever member passed it.
+            Err(TooLarge(_))  => return Err(Flate(flate.Error.TooLarge(limit: max)))
             Err(e)            => return Err(Flate(e))
         }
         let body = out

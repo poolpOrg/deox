@@ -329,11 +329,14 @@ pub struct Pipeline {
     workdir: string
     vars: List[string]
     limit: time.Duration?
+    // Why the pipeline cannot run, set by env with a name that is not
+    // one: "" when it can.
+    bad: string
 }
 
 /// A Pipeline of the commands, in order.
 pub fn pipeline(stages: List[Command]) -> Pipeline {
-    return Pipeline{ stages: stages, text: None, workdir: "", vars: [string][], limit: None }
+    return Pipeline{ stages: stages, text: None, workdir: "", vars: [string][], limit: None, bad: "" }
 }
 
 /// The pipeline, with c as its last stage.
@@ -359,9 +362,16 @@ pub fn (p: Pipeline) dir(path: string) -> Pipeline {
 }
 
 /// The pipeline, with the variable name set to value in every stage's
-/// environment, unless the stage sets it itself.
+/// environment, unless the stage sets it itself. A name that is empty
+/// or holds an = names no variable (the = would end it, and what
+/// follows would be part of the value, so that "PATH=/tmp/x:" set
+/// PATH): the pipeline then fails to run, saying so.
 pub fn (p: Pipeline) env(name: string, value: string) -> Pipeline {
     let mut q = p
+    if name.len() == 0 || strings.contains(name, "=") {
+        if q.bad.len() == 0 { q.bad = f"an environment variable cannot be named \"{name}\": a name is not empty and holds no =" }
+        return q
+    }
     q.vars.push(f"{name}={value}")
     return q
 }
@@ -466,6 +476,7 @@ let tail_size: int = 4096
 fn (p: Pipeline) exec(keep_out: bool, tee: bool) -> Ran! {
     let n = p.stages.len()
     if n == 0 { return Err(Io(program: "", err: io.Error.data("a pipeline with no stages"))) }
+    if p.bad.len() > 0 { return Err(Io(program: (p.stages.get(0) or command("", [])).cmd, err: io.Error.data(p.bad))) }
     let mut kids = [Child][]
     let mut pids = [int][]
     let mut prev: os.File? = None

@@ -281,9 +281,10 @@ struct StreamState {
     id: u64
     can_send: bool
     can_recv: bool
-    // Sending: bytes not sent yet, the offset of the first of them,
-    // what the peer allows, and the end.
-    out: List[string]
+    // Sending: bytes not sent yet, in the pieces they were written in,
+    // taken from the front; the offset of the first of them, what the
+    // peer allows, and the end.
+    out: Deque[string]
     out_len: u64
     sent: u64
     send_max: u64
@@ -312,7 +313,7 @@ struct StreamState {
 fn stream(id: u64, can_send: bool, can_recv: bool, send_max: u64, recv_max: u64) -> StreamState {
     return StreamState{
         id: id, can_send: can_send, can_recv: can_recv,
-        out: [string][], out_len: 0, sent: 0, send_max: send_max, fin_queued: false, fin_sent: false,
+        out: Deque[string](), out_len: 0, sent: 0, send_max: send_max, fin_queued: false, fin_sent: false,
         unacked: 0, reset_sent: false, stopped: None,
         in_order: reasm(), ready: [string][], ready_len: 0, read_off: 0, recv_max: recv_max, recv_highest: 0,
         final_size: None, peer_reset: None, reset_seen: false, fin_seen: false, stop_sent: false, max_pending: false, signaled: false,
@@ -1693,7 +1694,7 @@ fn (m: Machine) check_send(id: u64) -> Result[(), StreamError] {
 fn (m: mut Machine) write(id: u64, data: string) -> Result[(), StreamError] {
     m.check_send(id)?
     if data.len() == 0 { return Ok(()) }
-    m.streams[id].out.push(data)
+    m.streams[id].out.push_back(data)
     m.streams[id].out_len += data.len() as u64
     return Ok(())
 }
@@ -1721,7 +1722,7 @@ fn (m: mut Machine) reset(id: u64, code: u64) -> Result[(), StreamError] {
     if !m.streams.contains(id) || !m.streams[id].can_send { return Err(StreamError.NoStream) }
     if m.streams[id].reset_sent || m.streams[id].send_done() { return Ok(()) }
     let final_size = m.streams[id].sent
-    m.streams[id].out.clear()
+    m.streams[id].out = Deque[string]()
     m.streams[id].out_len = 0
     m.streams[id].reset_sent = true
     m.control.push(Frame.ResetStream(id: id, code: code, final_size: final_size))
@@ -2128,13 +2129,18 @@ fn (m: mut Machine) gather_streams(out: mut List[Frame], left: mut int) {
     for k in 0..n {
         if left < 32 { return }
         let id = ids[(start + k) % n]
-        let s = m.streams[id]
-        if !s.can_send || s.reset_sent || s.fin_sent { continue }
-        let fin_due = s.fin_queued && s.out_len == 0
-        if s.out_len == 0 && !fin_due { continue }
-        let stream_room = if s.send_max > s.sent { s.send_max - s.sent } else { 0 }
+        // The stream's numbers, read where they are: a copy of the
+        // stream would share its queue, and the first change to the
+        // queue below would copy it whole, a frame at a time.
+        if !m.streams[id].can_send || m.streams[id].reset_sent || m.streams[id].fin_sent { continue }
+        let out_len = m.streams[id].out_len
+        let sent = m.streams[id].sent
+        let send_max = m.streams[id].send_max
+        let fin_due = m.streams[id].fin_queued && out_len == 0
+        if out_len == 0 && !fin_due { continue }
+        let stream_room = if send_max > sent { send_max - sent } else { 0 }
         let conn_room = if m.send_max_data > m.sent_data { m.send_max_data - m.sent_data } else { 0 }
-        let mut take = s.out_len
+        let mut take = out_len
         if take > stream_room { take = stream_room }
         if take > conn_room { take = conn_room }
         // The frame's own bytes: type, ID, offset and length.
@@ -2143,18 +2149,18 @@ fn (m: mut Machine) gather_streams(out: mut List[Frame], left: mut int) {
         if take == 0 && !fin_due { continue }
         let mut data = ""
         while (data.len() as u64) < take {
-            let piece = m.streams[id].out.remove(0)
+            let piece = m.streams[id].out.pop_front() or panic("quic: a stream's queue shorter than its length")
             let want = (take - data.len() as u64) as int
             if piece.len() > want {
                 data.push(piece[..want])
-                m.streams[id].out.insert(0, piece[want..])
+                m.streams[id].out.push_front(piece[want..])
             } else {
                 data.push(piece)
             }
         }
         m.streams[id].out_len -= take
         let fin = m.streams[id].fin_queued && m.streams[id].out_len == 0
-        let f = Frame.Stream(id: id, offset: s.sent, data: data, fin: fin)
+        let f = Frame.Stream(id: id, offset: sent, data: data, fin: fin)
         m.streams[id].sent += take
         m.sent_data += take
         if fin { m.streams[id].fin_sent = true }

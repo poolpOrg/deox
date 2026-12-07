@@ -23,24 +23,29 @@ fn (s: own Sleeper) drop() {
 }
 
 // The value behind an interface, dropped at the function's end.
-@noblock fn length(v: own Named) -> int {  // ERROR "length is @noblock, but it drops a Named, an interface value whose drop is not known here; borrow it or hand it on"
-    return v.name().len()
+@noblock fn length(v: Named) -> int {
+    let n = v.name().len()
+    drop(v)  // ERROR "length is @noblock, but it drops a Named, an interface value whose drop is not known here; borrow it or hand it on"
+    return n
 }
 
 // A closure's environment, let go without a call.
-@noblock fn forget(f: own fn() -> int) -> int {  // ERROR "forget is @noblock, but it drops a fn() -> int, a closure whose environment's drop is not known here"
+@noblock fn forget(f: fn() -> int) -> int {
+    drop(f)  // ERROR "forget is @noblock, but it drops a fn() -> int, a closure whose environment's drop is not known here"
     return 7
 }
 
 // A value of a type parameter with no bound that says otherwise.
-@noblock fn let_go[T](x: own T) -> int {  // ERROR "let_go is @noblock, but it drops a value of T, whose type's drop is not known here; borrow it, hand it on or bound T by the effect"
+@noblock fn let_go[T](x: T) -> int {
+    drop(x)  // ERROR "let_go is @noblock, but it drops a value of T, whose type's drop is not known here; borrow it, hand it on or bound T by the effect"
     return 1
 }
 
 // A bound says what it says: a drop that keeps @noalloc may still
 // panic. (Where the value may free memory, @noalloc, @nopanic and
 // @realtime name that first.)
-@nopanic fn half[T: noalloc](x: own T) -> int {  // ERROR "half is @nopanic, but it drops a value of T, whose type's drop is not known here"
+@nopanic fn half[T: noalloc](x: T) -> int {
+    drop(x)  // ERROR "half is @nopanic, but it drops a value of T, whose type's drop is not known here"
     return 1
 }
 
@@ -49,7 +54,8 @@ struct Bag {
     held: Named
 }
 
-@noblock fn empty(b: own Bag) -> int {  // ERROR "empty is @noblock, but it drops a Bag, which holds a Named, an interface value"
+@noblock fn empty(b: Bag) -> int {
+    drop(b)  // ERROR "empty is @noblock, but it drops a Bag, which holds a Named, an interface value"
     return 0
 }
 
@@ -61,12 +67,15 @@ fn named(n: int) -> Named => Sleeper{ n: n }
     return 1
 }
 
-@noblock fn written(v: own Named) {
+@noblock fn written(v: Named) {
     drop(v)  // ERROR "written is @noblock, but it drops a Named"
 }
 
 // A type argument whose drop is not known, for a bound that asks one
 // that keeps the effect.
-fn run[T: noblock](x: own T) -> int => 1
+fn run[T: noblock](x: T) -> int {
+    drop(x)
+    return 1
+}
 
-fn bind(v: own Named) -> int => run(v)  // ERROR "Named is bound to T for run, which is bounded by noblock, and its drop does not keep @noblock: it drops a Named, an interface value"
+fn bind(v: Named) -> int => run(v)  // ERROR "Named is bound to T for run, which is bounded by noblock, and its drop does not keep @noblock: it drops a Named, an interface value"

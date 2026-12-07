@@ -17,7 +17,7 @@ pub fn undocumented(a: int, b: int) -> int
 pub fn largest[T: Sized + copyable](xs: []T) -> Option[T]
     The largest of xs by area, or None when there is none.
 
-pub fn collect_all[S, T](it: own S) -> List[T] where S: Source, S.Item == T
+pub fn collect_all[S, T](it: S) -> List[T] where S: Source, S.Item == T
     Drains a source into a list.
 
 pub fn zeroed[N: int]() -> [N]u8
@@ -29,7 +29,7 @@ pub fn pick(a: Grid[int], b: Grid[int], i: int) -> borrow Option[int] from a
 pub fn fill(g: mut Grid[int], v: int, done: chan ())
     Fills g with v, then signals done.
 
-pub fn apply[F: fn(Point) -> Point + shareable + copyable](f: own F, p: Point) -> Point
+pub fn apply[F: fn(Point) -> Point + shareable + copyable](f: F, p: Point) -> Point
     Applies a function that can cross tasks.
 
 pub fn handles(a: ref Point, b: ref mut Point, c: weak Point, d: weak mut Point) -> (ref Point, bool)
@@ -60,8 +60,8 @@ pub fn (p: Point) norm2() -> f64
 
 pub fn (p: mut Point) scale(k: f64)
 
-pub fn (p: own Point) into_tuple() -> (f64, f64)
-    Consumes the point.
+pub fn (p: Point) into_tuple() -> (f64, f64)
+    The point's coordinates, as a tuple.
 
 pub fn (p: Point) is_origin() -> bool
     A method declared in another file than its type.
