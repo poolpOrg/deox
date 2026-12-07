@@ -5425,7 +5425,23 @@ func (c *Checker) tupleLit(e *ast.TupleLit, want types.Type) *operand {
 			return view
 		}
 	}
+	// The elements were all read before any is taken, so a variable
+	// named twice was not yet moved when its second mention was read:
+	// it is held to the rule here, where the first has taken it.
+	var taken map[*types.Var]bool
 	for _, op := range ops {
+		if v := op.v; v != nil && op.mode == value && !op.borrowed && !op.field {
+			if _, moved := c.fn.moved[v]; taken[v] && moved {
+				// A value is copied where it is taken and is not
+				// moved; what moved cannot be taken twice.
+				c.checkNotMoved(v, op.pos)
+				continue
+			}
+			if taken == nil {
+				taken = map[*types.Var]bool{}
+			}
+			taken[v] = true
+		}
 		c.consume(op, "build a tuple")
 		if op.mode == value {
 			c.noViewIn(op.typ, "a tuple", op.pos)
