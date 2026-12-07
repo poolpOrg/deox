@@ -161,7 +161,7 @@ let r = db.exec_struct("insert into users (name, email) values (:name, :email)",
 - A field the statement does not name is not bound, as a column the
   struct does not have is not read. The same struct serves the insert,
   which leaves out `id`, and the update, which names it.
-- A field is of the types `scan` reads: `int`, `i64`, `f64`, `bool`,
+- A field is of the types `scan` reads: `int`, `i64`, `float`, `f64`, `bool`,
   `string`, `Decimal`, `Date`, or an `Option` of the first five, `None`
   for NULL. Another is refused where the call is written, by the
   bound, as `scan` is.

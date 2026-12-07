@@ -194,7 +194,7 @@ In the shapes of SPEC §3.1, so the operators work as they do for
 
 `Float[P]` is not `numeric` or `float`. Those markers are the
 built-in types and types declared over them (SPEC §11.1), and the
-generic functions of std/math, which are written for `f64`, would be
+generic functions of std/math, which are written for `float`, would be
 wrong at any other precision. There is no `scale`: as for
 `Rational`, a literal beside a value is converted by `from_literal`,
 and `x * 2` is `mul`. A variable of another number type is refused,
@@ -210,7 +210,7 @@ says what happens.
   tenth, and through docs/literals.md's step 5 `x * 0.1`, `1 - x` and
   `x == 0` convert the literal at the precision of `x`. It cannot
   fail: a constant is finite and within the exponent range.
-- `from_f64(x: f64) -> Float[P]`, exact when P ≥ 53, NaN, infinities
+- `from_f64(x: float) -> Float[P]`, exact when P ≥ 53, NaN, infinities
   and `−0` included; `from_f64_round(x, mode)` for a smaller P.
 - `to_f64()`, correctly rounded, ties to even, a subnormal rounded once
   at its own precision and not twice. `to_f64_round(mode)` returns the
@@ -517,4 +517,4 @@ Each step stands alone, with its own test, run under both backends.
 - **Constants kept.** π, e and ln 2 are computed on each call. A cache
   per precision would need package state that tasks share.
 - **Units.** `Float[P]` carries no unit. Whether a user type may take
-  one, as `f64[U]` does, is a question for docs/units.md.
+  one, as `float[U]` does, is a question for docs/units.md.

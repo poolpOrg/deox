@@ -833,7 +833,7 @@ path of fields, since an element would be located twice. The operands
 have one type because that is what the built-in operators promise and
 what a reader assumes: `a * b` has the type of `a` and of `b`. The
 language has no overloading, so a type has one `mul`; were it free to
-take an `f64`, `*` would mean a product of two matrices in one library
+take a `float`, `*` would mean a product of two matrices in one library
 and a scaling in the next, and the left operand's type would have to
 be known to read either. **A number beside the type** is the one
 exception, and it has one meaning too: a type's single method `fn (v:
@@ -850,7 +850,7 @@ its operands are still evaluated as written, `k` first. `k / v` and `v
 % k` are refused, since neither has one meaning. A value of another
 number type is refused with the conversion to write, `v * k as f32`; a
 literal takes the scalar's type as it takes any type wanted of it
-(§4.2). A `scale` of another shape, `fn (p: mut Point) scale(k: f64)`,
+(§4.2). A `scale` of another shape, `fn (p: mut Point) scale(k: float)`,
 is a method and no operator, and `p * 2.0` on its type says so. A
 method named `add` of another shape (a set's `add(x)`) is no
 operator, and using `+` on its type says so.
@@ -882,7 +882,7 @@ the receiver and the indices borrowed, no type parameter and at least
 one index, makes `m[i, j]` the call `m.index(i, j)`, with as many
 indices as the method takes. Its result is a value, as any result is
 (§2.9), so `let e = m[i, j]` is a value as `let v = xs[i]` is, and
-`index` may return a row, a `List[f64]` among others, so that
+`index` may return a row, a `List[float]` among others, so that
 `m[i][j]` indexes the row. A range is refused there, since the method
 takes indices. **An element changed**, assigned (`m[i, j] = x`),
 changed by a compound assignment (`m[i, j] += x`), passed by `&`, the
@@ -1080,18 +1080,18 @@ m` declares a base unit, a dimension of its own; `unit N = kg * m /
 s**2` an alias, another name for a product of base units, and `unit
 rad = 1` an alias of no unit at all. A unit is a name of its package,
 exported with `pub` and named across packages as a type is. Any
-built-in number may carry one, `f64[m/s]`, `i64[eur_cent]`: the
+built-in number may carry one, `float[m/s]`, `i64[eur_cent]`: the
 bracket after a number's name holds a unit expression, names, `*`,
 `/`, `**` with an integer and parentheses, since no built-in number
 takes a type argument. A number with a unit is a type of its own:
-`f64[m]` and `f64[s]` are two types, `f64[N]` and `f64[kg*m/s**2]` one,
-and `type Speed = f64[m/s]` names one as §3.3 names any type. The
+`float[m]` and `float[s]` are two types, `float[N]` and `float[kg*m/s**2]` one,
+and `type Speed = float[m/s]` names one as §3.3 names any type. The
 operators keep their meaning and gain a rule on units: `+`, `-`, `%`
 and the comparisons need the same unit on both sides, and refuse two
 with the difference named, `the units differ by m/s`, which is what a
 missing factor looks like; `*` adds the vectors and `/` subtracts
-them, so `f64[m] / f64[s]` is an `f64[m/s]` and `f64[m] / f64[m]` a
-plain `f64`, which is the one departure from §3.1's rule that an
+them, so `float[m] / float[s]` is a `float[m/s]` and `float[m] / float[m]` a
+plain `float`, which is the one departure from §3.1's rule that an
 operator's operands have one type, for a meaning that is the
 language's and the same for every unit; `-x` keeps the unit, and a
 shift keeps the left operand's and takes a count with none. A literal
@@ -1101,14 +1101,14 @@ metres; beside `*` and `/` it is a scale and has none. A unit's name
 in an expression is the untyped constant one of that unit, so `x * m`
 attaches a unit to a plain `x` without a multiplication, `9.81 * m /
 (s * s)` is a constant with a unit that takes `f32` or `f64` from its
-context, and `(d / m) as f64` strips one. `x as T` is the conversion
-of §4.4 and never changes a unit into another: `x as f64[m]` attaches
-`m` to a plain `x`, `d as f64` strips it, `n as f64[m]` converts an
-`i32[m]` and keeps the unit, and `t as f64[m]` of an `f64[s]` is
+context, and `(d / m) as float` strips one. `x as T` is the conversion
+of §4.4 and never changes a unit into another: `x as float[m]` attaches
+`m` to a plain `x`, `d as float` strips it, `n as float[m]` converts an
+`i32[m]` and keeps the unit, and `t as float[m]` of a `float[s]` is
 refused. A number
 with a unit has the arithmetic but is not `numeric`: a generic body
 checked once could not tell that a square metre is not a metre.
-Units are erased before code generation: `f64[m]` is a `double` to
+Units are erased before code generation: `float[m]` is a `double` to
 both backends, so a program with units compiles to the code of the
 same program without them. An `extern "c"` declaration may give its
 parameters and result units, `extern "c" fn hypot(x: f64[m], y:
@@ -1123,46 +1123,46 @@ it.
 
 A **scaled unit**, `unit km = 1000 * m`, `unit eur_cent = EUR / 100`
 or `unit deg = (math.pi / 180.0) * rad`, is a symbol of its own:
-`f64[km]` and `f64[m]` are two types, and `+`, a comparison, an
+`float[km]` and `float[m]` are two types, and `+`, a comparison, an
 assignment or `as` between them is refused with how they relate, `1
-km is 1000 m`, and the edit, `f64[m].rescale(x)`. Its factor is
+km is 1000 m`, and the edit, `float[m].rescale(x)`. Its factor is
 positive and constant: number literals and package-level `let`s of
 constant numbers, joined by `*`, `/` and `**`; a number has no other
-place in a unit, so `f64[1000 * m]` is refused. `T.rescale(x)` changes
+place in a unit, so `float[1000 * m]` is refused. `T.rescale(x)` changes
 the scale: `x`'s unit and `T`'s are one dimension once every scaled
 unit is replaced by its definition, and the value is multiplied by the
 ratio of their factors, computed exactly and rounded once to `T`, so
-`f64[m / s].rescale(v)` of an `f64[km / h]` multiplies by 1000/3600.
+`float[m / s].rescale(v)` of a `float[km / h]` multiplies by 1000/3600.
 The number is not converted, `T` and `x` are one numeric type, and a
 constant `x` takes `T`'s. On an integer the ratio is an integer and the
 multiplication traps on overflow (§4.3); a ratio below one, the way
 from cents back to euros, is refused, since it would drop a remainder.
-A **unit parameter**, `fn mean[U: unit](xs: []f64[U]) -> f64[U]`, is
+A **unit parameter**, `fn mean[U: unit](xs: []float[U]) -> float[U]`, is
 a compile-time parameter bounded by `unit`. In the body `U` is a unit
-of its own, so the body is checked once: `sum + x` of two `f64[U]` is
+of its own, so the body is checked once: `sum + x` of two `float[U]` is
 accepted and `x + 1.0 * m` is refused, whatever `U` is. A call infers
-`U` by matching, not solving: an argument whose type is `f64[U**k]`
-times known units, against an `f64` with a unit, binds `U` to what is
+`U` by matching, not solving: an argument whose type is `float[U**k]`
+times known units, against a `float` with a unit, binds `U` to what is
 left once the known units are divided out, each exponent divided by
 `k`; an exponent that is not a multiple of `k` is refused, naming the
-unit whose exponent it is. A result wanted, `let z: f64[kg] =
+unit whose exponent it is. A result wanted, `let z: float[kg] =
 zero()`, binds `U` too. A constant with no unit binds nothing, and a
 `U` that only such constants were passed for is no unit, so
-`math.sqrt(2.0)` is the root of an `f64`. A `U` that nothing binds is
+`math.sqrt(2.0)` is the root of a `float`. A `U` that nothing binds is
 refused with the edit, `zero[m]()`, and is written in brackets as a
 unit expression of names, `*`, `/` and `1`: `mean[m / s](vs)`.
 Units are erased, so a function generic only in units has one
 instance, compiled as a function not generic; one generic in types as
 well has an instance for each binding of its type parameters alone.
-`math.sqrt` is `fn sqrt[U: unit](x: f64[U**2]) -> f64[U]`: the root
-of an `f64[m**2]` is an `f64[m]`, and of an `f64[m**3]` is refused.
+`math.sqrt` is `fn sqrt[U: unit](x: float[U**2]) -> float[U]`: the root
+of a `float[m**2]` is a `float[m]`, and of a `float[m**3]` is refused.
 A struct, an enum or a named type may have unit parameters,
-`struct Vec3[U: unit] { x: f64[U], y: f64[U], z: f64[U] }`. Its
+`struct Vec3[U: unit] { x: float[U], y: float[U], z: float[U] }`. Its
 argument is a unit expression, `Vec3[m / s]`, and `Vec3[m]` and
 `Vec3[s]` are two types: one is refused where the other is wanted,
-and a call infers `U` from a `Vec3[m]` as from an `f64[m]`. A receiver
+and a call infers `U` from a `Vec3[m]` as from a `float[m]`. A receiver
 `Vec3[U]` makes `U` a unit of the method, whose body is checked once
-and may return `f64[U**2]` or `Vec3[U / s]`. Units are erased, so
+and may return `float[U**2]` or `Vec3[U / s]`. Units are erased, so
 every `Vec3[...]` has the layout of a `Vec3` without units and a
 method of a type generic only in units has one instance.
 The package `units/si` declares the SI's base units, its derived
@@ -3252,7 +3252,7 @@ with the first sentence of its documentation:
 - `linalg/sparse`: Sparse matrices and their solvers (docs/numerics.md, "Large and sparse systems"): Coo, triplets in any order, to build one; Csr, compressed rows, and Csc, compressed columns, to compute with; a sparse LU, and conjugate gradients and GMRES.
 - `literal`: The shapes a type takes a literal in.
 - `log`: Logging: lines with a level, a time and a prefix, to stderr through the package's functions or to any io.Writer through a Logger.
-- `math`: Mathematics: the floating-point functions of the C library on f64, which follow IEEE 754 and answer NaN or an infinity instead of failing, a few integer helpers, and bit counts.
+- `math`: Mathematics: the floating-point functions of the C library on float, which follow IEEE 754 and answer NaN or an infinity instead of failing, a few integer helpers, and bit counts.
 - `math/bigfloat`: Floats of any precision, correctly rounded: the precision is part of the type, Float[P], P bits of significand, and every operation gives the exact result rounded once, as MPFR does (docs/bigfloat.md).
 - `math/bigint`: Integers of any size: Int, a sign and as many limbs of 64 bits as the value needs.
 - `math/complex`: Complex numbers over any number type: Complex[T], a real and an imaginary part.
@@ -3261,7 +3261,7 @@ with the first sentence of its documentation:
 - `math/poly`: Polynomials in one variable over any ring: Poly[T], dense, its coefficients from the constant term up.
 - `math/random`: Pseudo-random numbers: a seeded generator (xoshiro256**) that is deterministic from its seed, and entropy from the operating system to seed it when reproducibility is not wanted.
 - `math/rational`: Exact rational numbers: Rational, a fraction of two bigint.Int in lowest terms.
-- `math/special`: Special functions over f64: the gamma function and its relatives, the error function and its inverse, the Bessel functions of integer order, and the regularised incomplete gamma and beta functions with their inverses (docs/special.md).
+- `math/special`: Special functions over float: the gamma function and its relatives, the error function and its inverse, the Bessel functions of integer order, and the regularised incomplete gamma and beta functions with their inverses (docs/special.md).
 - `math/sym`: Symbolic expressions (docs/symbolic.md): Expr, an exact expression in symbols, rationals, π, e and i, and the elementary functions, always in a canonical form.
 - `net`: TCP and UDP sockets.
 - `net/http`: HTTP/1.1 over net: a client that follows redirects and reads Content-Length, chunked and close-delimited bodies, and a server that keeps connections alive and hands each request to a Handler.

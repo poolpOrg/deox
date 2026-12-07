@@ -143,7 +143,7 @@ The types, as proto3 names them:
 | `int32`, `int64`, `uint32`, `uint64` | `i32`, `i64`, `u32`, `u64` | |
 | `sint32`, `sint64` | `i32`, `i64` | `zigzag` |
 | `fixed32`, `fixed64`, `sfixed32`, `sfixed64` | `u32`, `u64`, `i32`, `i64` | `fixed` |
-| `float`, `double` | `f32`, `f64` | |
+| `float`, `double` | `f32`, `f64` or `float` | |
 | `bool` | `bool` | |
 | `string` | `string` | |
 | `bytes` | `bytes` | |
