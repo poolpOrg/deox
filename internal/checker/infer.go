@@ -214,6 +214,12 @@ func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
 func (c *Checker) probeOf(fd *funcDecl, m stateMark) []string {
 	out := c.marksOf(fd.decl.Body)
 	for _, e := range c.errors[m.errors:] {
+		// The body's own: a declaration it reached first, a
+		// package-level value, says its errors where it is checked,
+		// which a second check of the body need not be (probe.go).
+		if b := fd.decl.Body; b != nil && (e.File != fd.file || e.Pos.Line < fd.decl.At.Line || e.Pos.Line > b.End.Line) {
+			continue
+		}
 		out = append(out, fmt.Sprintf("error %s: %s", e.Pos, e.Msg))
 	}
 	return out
@@ -408,7 +414,7 @@ func (c *Checker) ensureOwner(tp *types.TypeParam, arg types.Type, pos token.Pos
 		c.infer.recursive = append(c.infer.recursive, recursiveCall{tp: tp, arg: arg, pos: pos, file: c.file})
 		return false
 	}
-	c.ensureBody(op.p, op.fd)
+	c.inferBody(op.p, op.fd)
 	return true
 }
 
@@ -422,7 +428,7 @@ func (c *Checker) ensureMethod(f *types.Func) {
 	if fd == nil || fd.decl.Pub || fd.checking {
 		return
 	}
-	c.ensureBody(p, fd)
+	c.inferBody(p, fd)
 }
 
 // checkRecursive checks the calls made while their callee's body was
@@ -475,7 +481,7 @@ func (c *Checker) checkRecursive() {
 			// brings back those it still has.
 			c.dropErrorsOf(fd)
 			fd.checked = false
-			c.ensureBody(p, fd)
+			c.inferBody(p, fd)
 		}
 	}
 }

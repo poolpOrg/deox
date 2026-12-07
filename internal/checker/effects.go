@@ -94,8 +94,9 @@ type effectSource struct {
 	breaks Effect
 	what   string
 	fix    string
-	// release marks the release of a value the function owns, which
-	// an error names only when nothing allocates on the way.
+	// release marks the release of a value the function owns, or a
+	// drop whose code is not known (opaqueDrop), which an error names
+	// only when nothing the function does itself breaks the effect.
 	release bool
 }
 
@@ -308,6 +309,13 @@ func (e *effectsPass) collect(ef *effectFunc) {
 		case *ast.ReturnStmt:
 			placed[unparenExpr(x.Value)] = true
 			handed[unparenExpr(x.Value)] = true
+		case *ast.ControlExpr:
+			// `return v` where an expression goes, a match arm or an
+			// or's fallback, hands v over as the statement does.
+			if x.Kind == token.RETURN && x.Value != nil {
+				placed[unparenExpr(x.Value)] = true
+				handed[unparenExpr(x.Value)] = true
+			}
 		case *ast.AssignStmt:
 			placed[unparenExpr(x.RHS)] = true
 			handed[unparenExpr(x.RHS)] = true
@@ -370,6 +378,7 @@ func (e *effectsPass) collect(ef *effectFunc) {
 			// destructor is a call the source does not show. One that
 			// some path moves away is not counted here.
 			if v := c.info.Defs[ef.fd.decl.Params[i]]; v != nil && !c.info.MovedParams[v] {
+				ef.opaque(ef.fd.decl.Params[i].At, prm.Type)
 				for _, d := range e.dropsOf(prm.Type) {
 					e.callee(ef, ef.fd.decl.Params[i].At, d, fmt.Sprintf("drops a %s, which calls %%s", prm.Type))
 				}
@@ -379,6 +388,7 @@ func (e *effectsPass) collect(ef *effectFunc) {
 		// the drop itself.
 		if d := ef.fd.decl; sig.Recv != nil && sig.Recv.Mode == ast.Own && d.Receiver != nil && d.Name != "drop" {
 			if v := c.info.Defs[d.Receiver]; v != nil && !c.info.MovedParams[v] {
+				ef.opaque(d.Receiver.At, sig.Recv.Type)
 				for _, dr := range e.dropsOf(sig.Recv.Type) {
 					e.callee(ef, d.Receiver.At, dr, fmt.Sprintf("drops a %s, which calls %%s", sig.Recv.Type))
 				}
@@ -560,6 +570,7 @@ func (e *effectsPass) collect(ef *effectFunc) {
 			}
 		}
 		if owned != nil {
+			ef.opaque(at, owned)
 			for _, d := range e.dropsOf(owned) {
 				e.callee(ef, at, d, fmt.Sprintf("drops a %s, which calls %%s", owned))
 			}
@@ -672,6 +683,7 @@ func (e *effectsPass) call(ef *effectFunc, x *ast.CallExpr) {
 		if mayFree(t) {
 			ef.release(x.At, fmt.Sprintf("drops a %s, and releasing it may free it", t), "leave it to whoever owns it")
 		}
+		ef.opaque(x.At, t)
 		for _, d := range e.dropsOf(t) {
 			e.callee(ef, x.At, d, fmt.Sprintf("drops a %s, which calls %%s", t))
 		}
@@ -769,6 +781,122 @@ func (e *effectsPass) name(fn *types.Func) string {
 		return fn.Pkg.Name + "." + fn.Name()
 	}
 	return fn.Name()
+}
+
+// An opaque drop is the drop of a value whose code the checker cannot
+// see where the value ends: the value behind an interface, a
+// closure's environment, a value of a type parameter. Its drop may be
+// any type's, which may park, allocate, panic or take unbounded time,
+// so it breaks every checked effect but those the type parameter's
+// bound says its drop keeps (T: noblock). An interface or a fn type
+// cannot promise anything about its drop yet (docs/effects.md).
+
+// opaqueDrop finds the part of t whose drop is opaque, through what
+// dropsOf follows: the part, how to name it, and the effects its drop
+// may break. part is nil when t has none.
+func opaqueDrop(t types.Type) (part types.Type, what string, breaks Effect) {
+	return opaqueDrop1(t, map[types.Type]bool{})
+}
+
+func opaqueDrop1(t types.Type, seen map[types.Type]bool) (types.Type, string, Effect) {
+	if seen[t] {
+		return nil, "", 0
+	}
+	seen[t] = true
+	const all = NoBlock | NoAlloc | NoPanic | Realtime
+	switch x := t.(type) {
+	case *types.TypeParam:
+		if types.IsTrivial(x) || types.HasMarker(x, "copyable") {
+			// A value: its drop frees what it holds and runs no code
+			// of its own, which the release of the value counts.
+			return nil, "", 0
+		}
+		kept := markerEffects(x)
+		if kept&Realtime != 0 {
+			kept = all
+		}
+		if all&^kept == 0 {
+			return nil, "", 0
+		}
+		return x, fmt.Sprintf("a value of %s, whose type's drop is not known here", x), all &^ kept
+	case *types.Signature:
+		if x.Plain || x.Extern != "" {
+			return nil, "", 0
+		}
+		return x, fmt.Sprintf("a %s, a closure whose environment's drop is not known here", x), all
+	case *types.Named:
+		if it, ok := x.Underlying().(*types.Interface); ok {
+			if it.Marker != "" {
+				return nil, "", 0
+			}
+			return x, fmt.Sprintf("a %s, an interface value whose drop is not known here", x), all
+		}
+		for _, a := range x.Args {
+			if p, w, b := opaqueDrop1(a, seen); p != nil {
+				return p, w, b
+			}
+		}
+		switch u := x.Underlying().(type) {
+		case *types.Struct:
+			for _, f := range u.Fields {
+				if p, w, b := opaqueDrop1(f.Type, seen); p != nil {
+					return p, w, b
+				}
+			}
+		case *types.Enum:
+			for _, v := range u.Variants {
+				for _, f := range v.Fields {
+					if p, w, b := opaqueDrop1(f.Type, seen); p != nil {
+						return p, w, b
+					}
+				}
+			}
+		}
+	case *types.Ref:
+		return opaqueDrop1(x.Elem, seen)
+	case *types.Array:
+		return opaqueDrop1(x.Elem, seen)
+	case *types.Tuple:
+		for _, el := range x.Elems {
+			if p, w, b := opaqueDrop1(el, seen); p != nil {
+				return p, w, b
+			}
+		}
+	case *types.Chan:
+		return opaqueDrop1(x.Elem, seen)
+	}
+	return nil, "", 0
+}
+
+// opaqueWhat is how a message names the opaque part of t: "a Thing, an
+// interface value whose drop is not known here", or "a Bag, which
+// holds a Thing, ...".
+func opaqueWhat(t, part types.Type, what string) string {
+	if types.Identical(t, part) {
+		return what
+	}
+	return fmt.Sprintf("a %s, which holds %s", t, what)
+}
+
+// opaqueFix is what a message says to do about an opaque drop.
+func opaqueFix(part types.Type) string {
+	if tp, ok := part.(*types.TypeParam); ok {
+		return fmt.Sprintf("borrow it, hand it on or bound %s by the effect", tp)
+	}
+	return "borrow it or hand it on"
+}
+
+// opaque records the drop of a value of t at pos when its code is not
+// known: it breaks the effects opaqueDrop says. It is named after
+// what the function does itself, as a release is: a cause that is seen
+// says more than one that may be.
+func (ef *effectFunc) opaque(pos token.Pos, t types.Type) {
+	part, what, breaks := opaqueDrop(t)
+	if part == nil {
+		return
+	}
+	ef.add(pos, breaks, "drops "+opaqueWhat(t, part, what), opaqueFix(part))
+	ef.sources[len(ef.sources)-1].release = true
 }
 
 // dropsOf lists the drop methods that dropping a value of t runs: its

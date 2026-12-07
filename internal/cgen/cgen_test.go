@@ -333,6 +333,13 @@ func TestPrograms(t *testing.T) {
 			wantPanic: "conn 200 is refused",
 		},
 		{
+			// A body checked early, against a method whose modes
+			// were not yet read, is checked again: the Conn is
+			// closed once.
+			file:    "earlycheck.dx",
+			wantOut: "close 2 conn number 1, on the heap\n1\nend\n",
+		},
+		{
 			file:    "shortforms.dx",
 			wantOut: "2 12 none 2 7 none 3\ntrue true true 5 2\nerr: not a number\n",
 		},
@@ -2185,6 +2192,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/inferfn.dx", must: true},
 		{file: "../checker/testdata/ok/infercopy.dx", must: true},
 		{file: "../checker/testdata/ok/recheck.dx", must: true},
+		{file: "../checker/testdata/ok/earlycheck.dx", must: true},
 		{file: "../checker/testdata/ok/dropcall.dx", must: true},
 		{file: "../checker/testdata/ok/inferhandle.dx", must: true},
 		{file: "../checker/testdata/ok/tupletwice.dx", must: true},

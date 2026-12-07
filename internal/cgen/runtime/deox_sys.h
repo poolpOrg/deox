@@ -89,8 +89,6 @@ int dx_rt_chmod(dx_string path, dx_int mode);            /* 0 ok, else errno */
 int dx_rt_rename(dx_string from, dx_string to);
 int dx_rt_chdir(dx_string path);
 dx_string dx_rt_cwd(void);
-/* wasi in a page (std/web): the page's fetch. 0, else errno. */
-int dx_rt_web_fetch(dx_string method, dx_string url, dx_string content_type, dx_string body, dx_int *status, dx_string *out);
 extern int dx_argc;
 extern char **dx_argv;
 
