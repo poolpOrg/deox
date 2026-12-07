@@ -46,9 +46,24 @@ The change's highest figures (100 and 661) are from its first run,
 the first of all, at a load of 14. Without that run, the medians to
 create 1,000 rows are 65.3 ms for main and 69.3 for the change. The
 4 ms is inside both ranges, and at the lower load the two medians
-are 59.4 and 64.0. If it is real, it is the call to the one `el`,
-where each element function had its own copy inlined: about seven
-calls a row.
+are 59.4 and 64.0. To check whether it was the call to the one `el`
+(about seven a row, where each element function had its own copy
+inlined), `el` was marked `@inline` and run against the change: three
+runs each, in turn, at a load of 6 to 12.9, seven repetitions. It
+takes 62.2 to 66.8 ms to create 1,000 rows, median 63.6, against 59.8
+to 64.7, median 62.6, without it. It also makes the uibench module
+4.5 KB larger gzipped (109,720) and todo's 6.6 KB (147,651). The
+4 ms was the runs, not the call, and `el` is left as it is.
+
+A native build is unchanged. clang at `-O2` inlined each copy of `el`
+into its one caller, so the duplicates never reached the machine
+code. examples/todo, examples/http.dx, examples/lisp.dx and
+examples/chat.dx are byte for byte the same binaries. The generated
+C for examples/todo is 438,026 bytes, against 475,510 before, with 61
+generic instances in place of 77; examples/http.dx's is the same.
+The four built with a cold cache in 20.0 s against 20.6 s (the sum
+of three runs' medians, at a load of 29 to 37), which is within the
+runs' spread.
 
 ## 2026-12-07, std/ui against Preact after the patch list
 
