@@ -248,7 +248,7 @@ def main():
 
     out.write('// The number of cases: %d pairs of edge values, then %d drawn ones, of\n' % (len(EDGES) ** 2, RANDOM_CASES))
     out.write('// which the divisions take the add-back branch of algorithm D %d times.\n' % taken)
-    out.write('let case_count: size = %d\n\n' % count)
+    out.write('let case_count: int = %d\n\n' % count)
     out.write('// The checksum of each block of cases.\n')
     out.write('let block_sums: [%d]u64 = [\n' % len(sums))
     for s in sums:
