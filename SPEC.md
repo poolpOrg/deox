@@ -3321,7 +3321,7 @@ with the first sentence of its documentation:
 - `units`: What a program says of its units (docs/units.md).
 - `units/si`: The International System of Units (docs/units.md): the seven base units, the derived units with names of their own, and the scales and units outside the system that programs use most.
 - `volatile`: Volatile access through a raw pointer: the reads and writes of a device register, of memory another agent changes behind the program's back (a DMA buffer, a page shared with another process, /dev/mem), which the compiler must neither merge, remove nor reorder against each other (docs/freestanding.md).
-- `web`: What a WebAssembly program has of the web page that runs it (`deox web`, runtime/deox_host.js): the page's fetch.
+- `web`: What a WebAssembly program has of the web page that runs it (`deox web`, runtime/deox_host.js): the page's fetch, as an HTTP client shaped as std/net/http's is.
 <!-- end generated: packages -->
 
 Implementation status: the library is small and written in deox
@@ -5504,8 +5504,14 @@ later steps.
   source, with its place, its type and why, and the language server
   hints it as `copy` before the value, the same line as its tooltip;
   a copy that is the last use of its variable is a move and is not
-  shown. The copy of a shared buffer on its first change, the
-  inferred modes and the inferred bounds are not shown yet.
+  shown. It lists each parameter a function keeps with no mode
+  written, hinted `own` before its type, and each bound a body asks
+  with none written, hinted `: copyable` after the type parameter,
+  each with the line of the body that decided it; and each function
+  or value that lends where a type that keeps is wanted (§2.9), hinted
+  `adapter` before it, whose adapter drops what it was given after
+  the call. Nothing written is shown. The copy of a shared buffer on
+  its first change is not shown yet.
 - **Debugging** (`deox build -g`, C backend). The generated C carries
   `#line` directives, so gdb and lldb see the `.dx` source: `break
   main.dx:12` stops there, `next` and `step` move by source statement,

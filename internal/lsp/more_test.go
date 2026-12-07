@@ -475,6 +475,52 @@ func TestOrganizeImports(t *testing.T) {
 	c.finish()
 }
 
+// TestInlayHintsInferred checks the hints for what the checker read
+// from bodies (#608 step 15): "own" before the type of a parameter a
+// body keeps, ": copyable" after a type parameter a body asks it of,
+// and "adapter" before a function that lends where a keeping type is
+// wanted, each with deox explain's line as its tooltip; nothing for a
+// mode written.
+func TestInlayHintsInferred(t *testing.T) {
+	src := "struct Conn {\n    id: int\n}\n\nfn (c: own Conn) drop() => println(f\"{c.id}\")\n\nstruct Pool {\n    held: List[Conn]\n}\n\nfn (p: mut Pool) add(c: Conn) {\n    p.held.push(c)\n}\n\nfn (p: mut Pool) put(c: own Conn) {\n    p.held.push(c)\n}\n\nfn twice[T](x: T) -> List[T] {\n    let y = x\n    return [y, y]\n}\n\nfn reads(c: Conn) -> int => c.id\n\nfn apply(f: fn(own Conn) -> int, c: own Conn) -> int => f(c)\n\nfn main() {\n    let mut p = Pool{ held: [] }\n    p.add(Conn{ id: 1 })\n    p.put(Conn{ id: 2 })\n    let n = apply(reads, Conn{ id: 3 })\n    println(f\"{twice(n).len()}\")\n}\n"
+	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
+	c := start(t, stdRoot(t))
+	c.initialize()
+	c.open(path, src)
+	if ds := c.diagnostics(path); len(ds) != 0 {
+		t.Fatalf("diagnostics %+v", ds)
+	}
+	var hints []InlayHint
+	c.must("textDocument/inlayHint", map[string]any{"textDocument": map[string]any{"uri": uriOf(path)}, "range": Range{End: Position{Line: strings.Count(src, "\n")}}}, &hints)
+	got := map[string]string{}
+	for _, h := range hints {
+		if h.Kind == 0 {
+			got[fmt.Sprintf("%d:%d %s", h.Position.Line, h.Position.Character, h.Label)] = h.Tooltip
+		}
+	}
+	p := func(marker string, delta int) string {
+		pos := at(t, src, marker, 0, delta)
+		return fmt.Sprintf("%d:%d", pos.Line, pos.Character)
+	}
+	want := map[string]string{
+		p("add(c: Conn", 7) + " own":     "keeps c, read from line 12",
+		p("twice[T]", 7) + " : copyable": "twice asks T: copyable, read from line",
+		p("apply(reads", 6) + " adapter": "reads lends c, a Conn, where fn(own Conn) -> int keeps it",
+		p("return [y, y]", 8) + " copy":  "is copied",
+	}
+	for k, tip := range want {
+		if !strings.Contains(got[k], tip) {
+			t.Errorf("hint %q: tooltip %q, want it to say %q; all: %v", k, got[k], tip, got)
+		}
+	}
+	for k := range got {
+		if strings.HasPrefix(k, p("put(c: own", 7)) || strings.HasPrefix(k, p("own Conn) -> int", 4)) {
+			t.Errorf("hint %q for an own written", k)
+		}
+	}
+	c.finish()
+}
+
 func TestInlayHints(t *testing.T) {
 	src := "struct P {\n    x: int\n}\n\nfn mix(first: int, second: string) -> string {\n    return second\n}\n\nfn main() {\n    let a = mix(1, \"s\")\n    let b: string = mix(first: 2, second: \"t\")\n    let second = \"u\"\n    let mut c = mix(3, second)\n    let p = P{ x: 1 }\n    let n = 7\n    println(f\"{a}{b}{c}{p.x}{n}\")\n}\n"
 	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
