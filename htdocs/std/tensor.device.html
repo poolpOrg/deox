@@ -87,7 +87,7 @@ host&#39;s tape runs; the operations with no kernel run on the host.</p>
 <li><a href="#Tensor.shape"><code>pub fn (t: Tensor[T]) shape() -&gt; borrow []int</code></a></li>
 <li><a href="#Tensor.shape_text"><code>pub fn (t: Tensor[T]) shape_text() -&gt; string</code></a></li>
 <li><a href="#Tensor.len"><code>pub fn (t: Tensor[T]) len() -&gt; int</code></a></li>
-<li><a href="#Tensor.reshape"><code>pub fn (t: own Tensor[T]) reshape(shape: []int) -&gt; Tensor[T]</code></a></li>
+<li><a href="#Tensor.reshape"><code>pub fn (t: Tensor[T]) reshape(shape: []int) -&gt; Tensor[T]</code></a></li>
 <li><a href="#Tensor.add"><code>pub fn (a: Tensor[T]) add(b: Tensor[T]) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
 <li><a href="#Tensor.sub"><code>pub fn (a: Tensor[T]) sub(b: Tensor[T]) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
 <li><a href="#Tensor.mul"><code>pub fn (a: Tensor[T]) mul(b: Tensor[T]) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
@@ -126,14 +126,14 @@ host&#39;s tape runs; the operations with no kernel run on the host.</p>
 <li><a href="#Backend.relu"><code>pub fn (b: Backend[T]) relu(a: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
 <li><a href="#Backend.matmul"><code>pub fn (b: Backend[T]) matmul(x: Tensor[T], y: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
 <li><a href="#Backend.transpose"><code>pub fn (b: Backend[T]) transpose(a: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
-<li><a href="#Backend.reshape"><code>pub fn (b: Backend[T]) reshape(a: own Tensor[T], shape: []int) -&gt; Tensor[T]</code></a></li>
+<li><a href="#Backend.reshape"><code>pub fn (b: Backend[T]) reshape(a: Tensor[T], shape: []int) -&gt; Tensor[T]</code></a></li>
 <li><a href="#Backend.sum_to"><code>pub fn (b: Backend[T]) sum_to(a: Tensor[T], shape: []int) -&gt; Tensor[T]!</code></a></li>
 <li><a href="#Backend.sum_along"><code>pub fn (b: Backend[T]) sum_along(a: Tensor[T], axis: int) -&gt; Tensor[T]!</code></a></li>
 <li><a href="#Backend.add_rows"><code>pub fn (b: Backend[T]) add_rows(x: Tensor[T], y: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
 <li><a href="#Backend.sum"><code>pub fn (b: Backend[T]) sum(a: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
 <li><a href="#Backend.mean"><code>pub fn (b: Backend[T]) mean(a: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
 <li><a href="#Backend.relu_grad"><code>pub fn (b: Backend[T]) relu_grad(a: Tensor[T], d: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
-<li><a href="#Backend.add_into"><code>pub fn (b: Backend[T]) add_into(acc: mut Tensor[T], t: own Tensor[T]) -&gt; ()!</code></a></li>
+<li><a href="#Backend.add_into"><code>pub fn (b: Backend[T]) add_into(acc: mut Tensor[T], t: Tensor[T]) -&gt; ()!</code></a></li>
 <li><a href="#Backend.step"><code>pub fn (b: Backend[T]) step(v: mut Tensor[T], d: Tensor[T], lr: T) -&gt; ()!</code></a></li>
 <li><a href="#Backend.sqrt"><code>pub fn (b: Backend[T]) sqrt(a: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
 <li><a href="#Backend.elem"><code>pub fn (b: Backend[T]) elem(x: float) -&gt; T</code></a></li>
@@ -207,7 +207,7 @@ its device have run: an error of one of them is returned here.</p>
 </div>
 <h4 id="Tensor.reshape"><a href="#Tensor.reshape">fn (Tensor) reshape</a></h4>
 <div class="method">
-<pre>pub fn (t: own <a href="#Tensor">Tensor</a>[T]) reshape(shape: []int) -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
+<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) reshape(shape: []int) -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
 <p>The same elements in another shape of as many, moved, not copied.
 Panics when the counts differ.</p>
 </div>
@@ -418,7 +418,7 @@ sum, mean and mse, and an f64 tensor&#39;s tanh.</p>
 </div>
 <h4 id="Backend.reshape"><a href="#Backend.reshape">fn (Backend) reshape</a></h4>
 <div class="method">
-<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) reshape(a: own <a href="#Tensor">Tensor</a>[T], shape: []int) -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
+<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) reshape(a: <a href="#Tensor">Tensor</a>[T], shape: []int) -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
 <p>a in another shape of as many elements, moved.</p>
 </div>
 <h4 id="Backend.sum_to"><a href="#Backend.sum_to">fn (Backend) sum_to</a></h4>
@@ -455,7 +455,7 @@ zero, d times zero elsewhere.</p>
 </div>
 <h4 id="Backend.add_into"><a href="#Backend.add_into">fn (Backend) add_into</a></h4>
 <div class="method">
-<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) add_into(acc: mut <a href="#Tensor">Tensor</a>[T], t: own <a href="#Tensor">Tensor</a>[T]) -&gt; ()!</pre>
+<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) add_into(acc: mut <a href="#Tensor">Tensor</a>[T], t: <a href="#Tensor">Tensor</a>[T]) -&gt; ()!</pre>
 <p>acc + t, into acc.</p>
 </div>
 <h4 id="Backend.step"><a href="#Backend.step">fn (Backend) step</a></h4>

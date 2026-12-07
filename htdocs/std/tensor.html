@@ -103,11 +103,11 @@ changes the order of an element&#39;s sum, only where it is computed.</p>
 <li><a href="#Tensor.rank"><code>pub fn (t: Tensor[T]) rank() -&gt; int</code></a></li>
 <li><a href="#Tensor.len"><code>pub fn (t: Tensor[T]) len() -&gt; int</code></a></li>
 <li><a href="#Tensor.data"><code>pub fn (t: Tensor[T]) data() -&gt; borrow []T</code></a></li>
-<li><a href="#Tensor.into_list"><code>pub fn (t: own Tensor[T]) into_list() -&gt; List[T]</code></a></li>
+<li><a href="#Tensor.into_list"><code>pub fn (t: Tensor[T]) into_list() -&gt; List[T]</code></a></li>
 <li><a href="#Tensor.at"><code>pub fn (t: Tensor[T]) at(index: []int) -&gt; T</code></a></li>
 <li><a href="#Tensor.set"><code>pub fn (t: mut Tensor[T]) set(index: []int, x: T)</code></a></li>
 <li><a href="#Tensor.row"><code>pub fn (t: Tensor[T]) row(i: int) -&gt; borrow []T</code></a></li>
-<li><a href="#Tensor.reshape"><code>pub fn (t: own Tensor[T]) reshape(shape: []int) -&gt; Tensor[T]</code></a></li>
+<li><a href="#Tensor.reshape"><code>pub fn (t: Tensor[T]) reshape(shape: []int) -&gt; Tensor[T]</code></a></li>
 <li><a href="#Tensor.transpose"><code>pub fn (t: Tensor[T]) transpose() -&gt; Tensor[T]</code></a></li>
 <li><a href="#Tensor.slice"><code>pub fn (t: Tensor[T]) slice(axis: int, start: int, end: int) -&gt; Tensor[T]</code></a></li>
 <li><a href="#Tensor.expand"><code>pub fn (t: Tensor[T]) expand(shape: []int) -&gt; Tensor[T]</code></a></li>
@@ -234,7 +234,7 @@ and [1, 3] give [0, 3], and [2, 3] and [2] give None.</p>
 </div>
 <h4 id="Tensor.into_list"><a href="#Tensor.into_list">fn (Tensor) into_list</a></h4>
 <div class="method">
-<pre>pub fn (t: own <a href="#Tensor">Tensor</a>[T]) into_list() -&gt; <a href="prelude.html#List">List</a>[T]</pre>
+<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) into_list() -&gt; <a href="prelude.html#List">List</a>[T]</pre>
 <p>The elements, moved out as a list in row-major order; from_list
 moves them back.</p>
 </div>
@@ -258,7 +258,7 @@ matrix it is row i. Panics on a scalar and when i is out of range.</p>
 </div>
 <h4 id="Tensor.reshape"><a href="#Tensor.reshape">fn (Tensor) reshape</a></h4>
 <div class="method">
-<pre>pub fn (t: own <a href="#Tensor">Tensor</a>[T]) reshape(shape: []int) -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
+<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) reshape(shape: []int) -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
 <p>The same elements in another shape of as many elements; the buffer
 moves and nothing is copied. Panics when the counts differ.</p>
 <p>Example:

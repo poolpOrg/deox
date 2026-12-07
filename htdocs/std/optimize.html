@@ -87,32 +87,32 @@ minimize_scalar themselves, one instance whatever the units.</p>
 <li><a href="#Method"><code>pub enum Method { ... }</code></a></li>
 <li><a href="#MinOptions"><code>pub struct MinOptions { ... }</code></a>
 <ul>
-<li><a href="#MinOptions.with_tol"><code>pub fn (o: own MinOptions) with_tol(xatol: float, fatol: float) -&gt; MinOptions</code></a></li>
-<li><a href="#MinOptions.with_gtol"><code>pub fn (o: own MinOptions) with_gtol(gtol: float) -&gt; MinOptions</code></a></li>
-<li><a href="#MinOptions.with_adaptive"><code>pub fn (o: own MinOptions) with_adaptive() -&gt; MinOptions</code></a></li>
-<li><a href="#MinOptions.with_max_iter"><code>pub fn (o: own MinOptions) with_max_iter(n: int) -&gt; MinOptions</code></a></li>
-<li><a href="#MinOptions.with_max_evals"><code>pub fn (o: own MinOptions) with_max_evals(n: int) -&gt; MinOptions</code></a></li>
+<li><a href="#MinOptions.with_tol"><code>pub fn (o: MinOptions) with_tol(xatol: float, fatol: float) -&gt; MinOptions</code></a></li>
+<li><a href="#MinOptions.with_gtol"><code>pub fn (o: MinOptions) with_gtol(gtol: float) -&gt; MinOptions</code></a></li>
+<li><a href="#MinOptions.with_adaptive"><code>pub fn (o: MinOptions) with_adaptive() -&gt; MinOptions</code></a></li>
+<li><a href="#MinOptions.with_max_iter"><code>pub fn (o: MinOptions) with_max_iter(n: int) -&gt; MinOptions</code></a></li>
+<li><a href="#MinOptions.with_max_evals"><code>pub fn (o: MinOptions) with_max_evals(n: int) -&gt; MinOptions</code></a></li>
 </ul>
 </li>
 <li><a href="#Minimum"><code>pub struct Minimum { ... }</code></a></li>
 <li><a href="#RootMethod"><code>pub enum RootMethod { ... }</code></a></li>
 <li><a href="#RootOptions"><code>pub struct RootOptions { ... }</code></a>
 <ul>
-<li><a href="#RootOptions.with_xtol"><code>pub fn (o: own RootOptions) with_xtol(xtol: float) -&gt; RootOptions</code></a></li>
-<li><a href="#RootOptions.with_max_evals"><code>pub fn (o: own RootOptions) with_max_evals(n: int) -&gt; RootOptions</code></a></li>
+<li><a href="#RootOptions.with_xtol"><code>pub fn (o: RootOptions) with_xtol(xtol: float) -&gt; RootOptions</code></a></li>
+<li><a href="#RootOptions.with_max_evals"><code>pub fn (o: RootOptions) with_max_evals(n: int) -&gt; RootOptions</code></a></li>
 </ul>
 </li>
 <li><a href="#Root"><code>pub struct Root { ... }</code></a></li>
 <li><a href="#RootScalarOptions"><code>pub struct RootScalarOptions { ... }</code></a>
 <ul>
-<li><a href="#RootScalarOptions.with_tol"><code>pub fn (o: own RootScalarOptions) with_tol(xtol: float, rtol: float) -&gt; RootScalarOptions</code></a></li>
-<li><a href="#RootScalarOptions.with_max_iter"><code>pub fn (o: own RootScalarOptions) with_max_iter(n: int) -&gt; RootScalarOptions</code></a></li>
+<li><a href="#RootScalarOptions.with_tol"><code>pub fn (o: RootScalarOptions) with_tol(xtol: float, rtol: float) -&gt; RootScalarOptions</code></a></li>
+<li><a href="#RootScalarOptions.with_max_iter"><code>pub fn (o: RootScalarOptions) with_max_iter(n: int) -&gt; RootScalarOptions</code></a></li>
 </ul>
 </li>
 <li><a href="#MinScalarOptions"><code>pub struct MinScalarOptions { ... }</code></a>
 <ul>
-<li><a href="#MinScalarOptions.with_xatol"><code>pub fn (o: own MinScalarOptions) with_xatol(xatol: float) -&gt; MinScalarOptions</code></a></li>
-<li><a href="#MinScalarOptions.with_max_evals"><code>pub fn (o: own MinScalarOptions) with_max_evals(n: int) -&gt; MinScalarOptions</code></a></li>
+<li><a href="#MinScalarOptions.with_xatol"><code>pub fn (o: MinScalarOptions) with_xatol(xatol: float) -&gt; MinScalarOptions</code></a></li>
+<li><a href="#MinScalarOptions.with_max_evals"><code>pub fn (o: MinScalarOptions) with_max_evals(n: int) -&gt; MinScalarOptions</code></a></li>
 </ul>
 </li>
 <li><a href="#ScalarIn"><code>pub struct ScalarIn[X: unit, Y: unit] { ... }</code></a></li>
@@ -242,27 +242,27 @@ tolerance <code>xatol</code> in x&#39;s unit.</p>
 <p>How <code>minimize</code> stops.</p>
 <h4 id="MinOptions.with_tol"><a href="#MinOptions.with_tol">fn (MinOptions) with_tol</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#MinOptions">MinOptions</a>) with_tol(xatol: float, fatol: float) -&gt; <a href="#MinOptions">MinOptions</a></pre>
+<pre>pub fn (o: <a href="#MinOptions">MinOptions</a>) with_tol(xatol: float, fatol: float) -&gt; <a href="#MinOptions">MinOptions</a></pre>
 <p>The options with these tolerances on the simplex.</p>
 </div>
 <h4 id="MinOptions.with_gtol"><a href="#MinOptions.with_gtol">fn (MinOptions) with_gtol</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#MinOptions">MinOptions</a>) with_gtol(gtol: float) -&gt; <a href="#MinOptions">MinOptions</a></pre>
+<pre>pub fn (o: <a href="#MinOptions">MinOptions</a>) with_gtol(gtol: float) -&gt; <a href="#MinOptions">MinOptions</a></pre>
 <p>The options with this tolerance on the gradient.</p>
 </div>
 <h4 id="MinOptions.with_adaptive"><a href="#MinOptions.with_adaptive">fn (MinOptions) with_adaptive</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#MinOptions">MinOptions</a>) with_adaptive() -&gt; <a href="#MinOptions">MinOptions</a></pre>
+<pre>pub fn (o: <a href="#MinOptions">MinOptions</a>) with_adaptive() -&gt; <a href="#MinOptions">MinOptions</a></pre>
 <p>The options with Nelder–Mead&#39;s adaptive coefficients.</p>
 </div>
 <h4 id="MinOptions.with_max_iter"><a href="#MinOptions.with_max_iter">fn (MinOptions) with_max_iter</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#MinOptions">MinOptions</a>) with_max_iter(n: int) -&gt; <a href="#MinOptions">MinOptions</a></pre>
+<pre>pub fn (o: <a href="#MinOptions">MinOptions</a>) with_max_iter(n: int) -&gt; <a href="#MinOptions">MinOptions</a></pre>
 <p>The options with this many iterations at most.</p>
 </div>
 <h4 id="MinOptions.with_max_evals"><a href="#MinOptions.with_max_evals">fn (MinOptions) with_max_evals</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#MinOptions">MinOptions</a>) with_max_evals(n: int) -&gt; <a href="#MinOptions">MinOptions</a></pre>
+<pre>pub fn (o: <a href="#MinOptions">MinOptions</a>) with_max_evals(n: int) -&gt; <a href="#MinOptions">MinOptions</a></pre>
 <p>The options with this many evaluations at most.</p>
 </div>
 <h3 id="Minimum"><a href="#Minimum">struct Minimum</a></h3>
@@ -309,12 +309,12 @@ tolerance <code>xatol</code> in x&#39;s unit.</p>
 <p>How <code>root</code> stops.</p>
 <h4 id="RootOptions.with_xtol"><a href="#RootOptions.with_xtol">fn (RootOptions) with_xtol</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#RootOptions">RootOptions</a>) with_xtol(xtol: float) -&gt; <a href="#RootOptions">RootOptions</a></pre>
+<pre>pub fn (o: <a href="#RootOptions">RootOptions</a>) with_xtol(xtol: float) -&gt; <a href="#RootOptions">RootOptions</a></pre>
 <p>The options with this tolerance.</p>
 </div>
 <h4 id="RootOptions.with_max_evals"><a href="#RootOptions.with_max_evals">fn (RootOptions) with_max_evals</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#RootOptions">RootOptions</a>) with_max_evals(n: int) -&gt; <a href="#RootOptions">RootOptions</a></pre>
+<pre>pub fn (o: <a href="#RootOptions">RootOptions</a>) with_max_evals(n: int) -&gt; <a href="#RootOptions">RootOptions</a></pre>
 <p>The options with this many evaluations at most.</p>
 </div>
 <h3 id="Root"><a href="#Root">struct Root</a></h3>
@@ -344,12 +344,12 @@ tolerance <code>xatol</code> in x&#39;s unit.</p>
 or after <code>max_iter</code> iterations.</p>
 <h4 id="RootScalarOptions.with_tol"><a href="#RootScalarOptions.with_tol">fn (RootScalarOptions) with_tol</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#RootScalarOptions">RootScalarOptions</a>) with_tol(xtol: float, rtol: float) -&gt; <a href="#RootScalarOptions">RootScalarOptions</a></pre>
+<pre>pub fn (o: <a href="#RootScalarOptions">RootScalarOptions</a>) with_tol(xtol: float, rtol: float) -&gt; <a href="#RootScalarOptions">RootScalarOptions</a></pre>
 <p>The options with these tolerances.</p>
 </div>
 <h4 id="RootScalarOptions.with_max_iter"><a href="#RootScalarOptions.with_max_iter">fn (RootScalarOptions) with_max_iter</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#RootScalarOptions">RootScalarOptions</a>) with_max_iter(n: int) -&gt; <a href="#RootScalarOptions">RootScalarOptions</a></pre>
+<pre>pub fn (o: <a href="#RootScalarOptions">RootScalarOptions</a>) with_max_iter(n: int) -&gt; <a href="#RootScalarOptions">RootScalarOptions</a></pre>
 <p>The options with this many iterations at most.</p>
 </div>
 <h3 id="MinScalarOptions"><a href="#MinScalarOptions">struct MinScalarOptions</a></h3>
@@ -363,12 +363,12 @@ or after <code>max_iter</code> iterations.</p>
 within about <code>xatol</code>, or after <code>max_evals</code> evaluations.</p>
 <h4 id="MinScalarOptions.with_xatol"><a href="#MinScalarOptions.with_xatol">fn (MinScalarOptions) with_xatol</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#MinScalarOptions">MinScalarOptions</a>) with_xatol(xatol: float) -&gt; <a href="#MinScalarOptions">MinScalarOptions</a></pre>
+<pre>pub fn (o: <a href="#MinScalarOptions">MinScalarOptions</a>) with_xatol(xatol: float) -&gt; <a href="#MinScalarOptions">MinScalarOptions</a></pre>
 <p>The options with this tolerance.</p>
 </div>
 <h4 id="MinScalarOptions.with_max_evals"><a href="#MinScalarOptions.with_max_evals">fn (MinScalarOptions) with_max_evals</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#MinScalarOptions">MinScalarOptions</a>) with_max_evals(n: int) -&gt; <a href="#MinScalarOptions">MinScalarOptions</a></pre>
+<pre>pub fn (o: <a href="#MinScalarOptions">MinScalarOptions</a>) with_max_evals(n: int) -&gt; <a href="#MinScalarOptions">MinScalarOptions</a></pre>
 <p>The options with this many evaluations at most.</p>
 </div>
 <h3 id="ScalarIn"><a href="#ScalarIn">struct ScalarIn</a></h3>

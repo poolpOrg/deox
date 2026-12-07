@@ -58,7 +58,7 @@ sequences are still the ANSI ones.</p>
 <li><a href="#size"><code>pub fn size(f: os.File) -&gt; Result[Size, io.Error]</code></a></li>
 <li><a href="#set_size"><code>pub fn set_size(f: os.File, s: Size) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#window_changes"><code>pub fn window_changes() -&gt; chan u32</code></a></li>
-<li><a href="#make_raw"><code>pub fn make_raw(f: own os.File) -&gt; Result[Raw, io.Error]</code></a></li>
+<li><a href="#make_raw"><code>pub fn make_raw(f: os.File) -&gt; Result[Raw, io.Error]</code></a></li>
 <li><a href="#read_password"><code>pub fn read_password(prompt: string) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#colors"><code>pub fn colors(f: os.File) -&gt; bool</code></a></li>
 <li><a href="#fg"><code>pub fn fg(c: Color) -&gt; string</code></a></li>
@@ -81,7 +81,7 @@ sequences are still the ANSI ones.</p>
 <ul>
 <li><a href="#Raw.read"><code>pub fn (r: Raw) read(max: int) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#Raw.write"><code>pub fn (r: Raw) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
-<li><a href="#Raw.restore"><code>pub fn (r: own Raw) restore() -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#Raw.restore"><code>pub fn (r: Raw) restore() -&gt; Result[(), io.Error]</code></a></li>
 </ul>
 </li>
 <li><a href="#Color"><code>pub enum Color { ... }</code></a></li>
@@ -109,7 +109,7 @@ program&#39;s terminal changes size (SIGWINCH): read <code>size</code> again whe
 it does. Changes that arrive while sixteen are waiting are dropped,
 which loses nothing: the size read is the current one.</p>
 <h3 id="make_raw"><a href="#make_raw">fn make_raw</a></h3>
-<pre>pub fn make_raw(f: own <a href="os.html#File">os.File</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Raw">Raw</a>, <a href="io.html#Error">io.Error</a>]</pre>
+<pre>pub fn make_raw(f: <a href="os.html#File">os.File</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Raw">Raw</a>, <a href="io.html#Error">io.Error</a>]</pre>
 <p>Puts the terminal in raw mode: each key arrives as it is typed,
 without echo, without line editing, and Ctrl-C is a byte, not a
 signal. The settings it had come back when the result is dropped,
@@ -207,7 +207,7 @@ feed: write &#34;\r\n&#34; to start a line.</p>
 </div>
 <h4 id="Raw.restore"><a href="#Raw.restore">fn (Raw) restore</a></h4>
 <div class="method">
-<pre>pub fn (r: own <a href="#Raw">Raw</a>) restore() -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<pre>pub fn (r: <a href="#Raw">Raw</a>) restore() -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
 <p>Puts the terminal back as it was, now, and says whether that
 worked; dropping the Raw does the same without saying.</p>
 </div>

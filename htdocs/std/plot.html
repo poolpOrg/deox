@@ -109,32 +109,32 @@ and legibility (here always 1). A log axis takes the powers of ten.</p>
 <li><a href="#Series"><code>pub struct Series { ... }</code></a></li>
 <li><a href="#Chart"><code>pub struct Chart { ... }</code></a>
 <ul>
-<li><a href="#Chart.line"><code>pub fn (c: own Chart) line(xs: []float, ys: []float) -&gt; Chart</code></a></li>
-<li><a href="#Chart.scatter"><code>pub fn (c: own Chart) scatter(xs: []float, ys: []float) -&gt; Chart</code></a></li>
-<li><a href="#Chart.bar"><code>pub fn (c: own Chart) bar(labels: []string, values: []float) -&gt; Chart</code></a></li>
-<li><a href="#Chart.histogram"><code>pub fn (c: own Chart) histogram(values: []float, bins: Bins) -&gt; Chart</code></a></li>
-<li><a href="#Chart.name"><code>pub fn (c: own Chart) name(name: string) -&gt; Chart</code></a></li>
-<li><a href="#Chart.color"><code>pub fn (c: own Chart) color(color: string) -&gt; Chart</code></a></li>
-<li><a href="#Chart.marker"><code>pub fn (c: own Chart) marker(m: Marker) -&gt; Chart</code></a></li>
-<li><a href="#Chart.radius"><code>pub fn (c: own Chart) radius(r: float) -&gt; Chart</code></a></li>
-<li><a href="#Chart.title"><code>pub fn (c: own Chart) title(title: string) -&gt; Chart</code></a></li>
-<li><a href="#Chart.x_label"><code>pub fn (c: own Chart) x_label(label: string) -&gt; Chart</code></a></li>
-<li><a href="#Chart.y_label"><code>pub fn (c: own Chart) y_label(label: string) -&gt; Chart</code></a></li>
-<li><a href="#Chart.x_log"><code>pub fn (c: own Chart) x_log() -&gt; Chart</code></a></li>
-<li><a href="#Chart.y_log"><code>pub fn (c: own Chart) y_log() -&gt; Chart</code></a></li>
-<li><a href="#Chart.x_range"><code>pub fn (c: own Chart) x_range(lo: float, hi: float) -&gt; Chart</code></a></li>
-<li><a href="#Chart.y_range"><code>pub fn (c: own Chart) y_range(lo: float, hi: float) -&gt; Chart</code></a></li>
-<li><a href="#Chart.resize"><code>pub fn (c: own Chart) resize(width: int, height: int) -&gt; Chart</code></a></li>
-<li><a href="#Chart.stacked"><code>pub fn (c: own Chart) stacked() -&gt; Chart</code></a></li>
+<li><a href="#Chart.line"><code>pub fn (c: Chart) line(xs: []float, ys: []float) -&gt; Chart</code></a></li>
+<li><a href="#Chart.scatter"><code>pub fn (c: Chart) scatter(xs: []float, ys: []float) -&gt; Chart</code></a></li>
+<li><a href="#Chart.bar"><code>pub fn (c: Chart) bar(labels: []string, values: []float) -&gt; Chart</code></a></li>
+<li><a href="#Chart.histogram"><code>pub fn (c: Chart) histogram(values: []float, bins: Bins) -&gt; Chart</code></a></li>
+<li><a href="#Chart.name"><code>pub fn (c: Chart) name(name: string) -&gt; Chart</code></a></li>
+<li><a href="#Chart.color"><code>pub fn (c: Chart) color(color: string) -&gt; Chart</code></a></li>
+<li><a href="#Chart.marker"><code>pub fn (c: Chart) marker(m: Marker) -&gt; Chart</code></a></li>
+<li><a href="#Chart.radius"><code>pub fn (c: Chart) radius(r: float) -&gt; Chart</code></a></li>
+<li><a href="#Chart.title"><code>pub fn (c: Chart) title(title: string) -&gt; Chart</code></a></li>
+<li><a href="#Chart.x_label"><code>pub fn (c: Chart) x_label(label: string) -&gt; Chart</code></a></li>
+<li><a href="#Chart.y_label"><code>pub fn (c: Chart) y_label(label: string) -&gt; Chart</code></a></li>
+<li><a href="#Chart.x_log"><code>pub fn (c: Chart) x_log() -&gt; Chart</code></a></li>
+<li><a href="#Chart.y_log"><code>pub fn (c: Chart) y_log() -&gt; Chart</code></a></li>
+<li><a href="#Chart.x_range"><code>pub fn (c: Chart) x_range(lo: float, hi: float) -&gt; Chart</code></a></li>
+<li><a href="#Chart.y_range"><code>pub fn (c: Chart) y_range(lo: float, hi: float) -&gt; Chart</code></a></li>
+<li><a href="#Chart.resize"><code>pub fn (c: Chart) resize(width: int, height: int) -&gt; Chart</code></a></li>
+<li><a href="#Chart.stacked"><code>pub fn (c: Chart) stacked() -&gt; Chart</code></a></li>
 <li><a href="#Chart.dropped"><code>pub fn (c: Chart) dropped() -&gt; int</code></a></li>
 <li><a href="#Chart.format"><code>pub fn (c: Chart) format() -&gt; string</code></a></li>
 <li><a href="#Chart.svg"><code>pub fn (c: Chart) svg() -&gt; string!</code></a></li>
 <li><a href="#Chart.png"><code>pub fn (c: Chart) png() -&gt; string!</code></a></li>
 <li><a href="#Chart.mime_bundle"><code>pub fn (c: Chart) mime_bundle() -&gt; Map[string, string]</code></a></li>
-<li><a href="#Chart.line_of"><code>pub fn (c: own Chart) line_of(f: frame.Frame, x: string, y: string) -&gt; Result[Chart, frame.Error]</code></a></li>
-<li><a href="#Chart.scatter_of"><code>pub fn (c: own Chart) scatter_of(f: frame.Frame, x: string, y: string) -&gt; Result[Chart, frame.Error]</code></a></li>
-<li><a href="#Chart.bar_of"><code>pub fn (c: own Chart) bar_of(f: frame.Frame, labels: string, values: string) -&gt; Result[Chart, frame.Error]</code></a></li>
-<li><a href="#Chart.histogram_of"><code>pub fn (c: own Chart) histogram_of(f: frame.Frame, column: string, bins: Bins) -&gt; Result[Chart, frame.Error]</code></a></li>
+<li><a href="#Chart.line_of"><code>pub fn (c: Chart) line_of(f: frame.Frame, x: string, y: string) -&gt; Result[Chart, frame.Error]</code></a></li>
+<li><a href="#Chart.scatter_of"><code>pub fn (c: Chart) scatter_of(f: frame.Frame, x: string, y: string) -&gt; Result[Chart, frame.Error]</code></a></li>
+<li><a href="#Chart.bar_of"><code>pub fn (c: Chart) bar_of(f: frame.Frame, labels: string, values: string) -&gt; Result[Chart, frame.Error]</code></a></li>
+<li><a href="#Chart.histogram_of"><code>pub fn (c: Chart) histogram_of(f: frame.Frame, column: string, bins: Bins) -&gt; Result[Chart, frame.Error]</code></a></li>
 <li><a href="#Chart.write"><code>pub fn (c: Chart) write(path: string) -&gt; ()!</code></a></li>
 </ul>
 </li>
@@ -293,97 +293,97 @@ scatter, bar or histogram, and add to it with the methods of the
 same names.</p>
 <h4 id="Chart.line"><a href="#Chart.line">fn (Chart) line</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Chart">Chart</a>) line(xs: []float, ys: []float) -&gt; <a href="#Chart">Chart</a></pre>
+<pre>pub fn (c: <a href="#Chart">Chart</a>) line(xs: []float, ys: []float) -&gt; <a href="#Chart">Chart</a></pre>
 <p>The chart, with a line through (xs[i], ys[i]) added.</p>
 </div>
 <h4 id="Chart.scatter"><a href="#Chart.scatter">fn (Chart) scatter</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Chart">Chart</a>) scatter(xs: []float, ys: []float) -&gt; <a href="#Chart">Chart</a></pre>
+<pre>pub fn (c: <a href="#Chart">Chart</a>) scatter(xs: []float, ys: []float) -&gt; <a href="#Chart">Chart</a></pre>
 <p>The chart, with a marker at each (xs[i], ys[i]) added.</p>
 </div>
 <h4 id="Chart.bar"><a href="#Chart.bar">fn (Chart) bar</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Chart">Chart</a>) bar(labels: []string, values: []float) -&gt; <a href="#Chart">Chart</a></pre>
+<pre>pub fn (c: <a href="#Chart">Chart</a>) bar(labels: []string, values: []float) -&gt; <a href="#Chart">Chart</a></pre>
 <p>The chart, with a bar for each label added: beside the bars of the
 series before it, or on them once stacked is called.</p>
 </div>
 <h4 id="Chart.histogram"><a href="#Chart.histogram">fn (Chart) histogram</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Chart">Chart</a>) histogram(values: []float, bins: <a href="#Bins">Bins</a>) -&gt; <a href="#Chart">Chart</a></pre>
+<pre>pub fn (c: <a href="#Chart">Chart</a>) histogram(values: []float, bins: <a href="#Bins">Bins</a>) -&gt; <a href="#Chart">Chart</a></pre>
 <p>The chart, with the values counted into bins added. A NaN is not
 counted, nor is a value outside Bins.Edges; dropped says how many
 were left out.</p>
 </div>
 <h4 id="Chart.name"><a href="#Chart.name">fn (Chart) name</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Chart">Chart</a>) name(name: string) -&gt; <a href="#Chart">Chart</a></pre>
+<pre>pub fn (c: <a href="#Chart">Chart</a>) name(name: string) -&gt; <a href="#Chart">Chart</a></pre>
 <p>The chart, its last series named name, which is its entry in the
 legend.</p>
 </div>
 <h4 id="Chart.color"><a href="#Chart.color">fn (Chart) color</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Chart">Chart</a>) color(color: string) -&gt; <a href="#Chart">Chart</a></pre>
+<pre>pub fn (c: <a href="#Chart">Chart</a>) color(color: string) -&gt; <a href="#Chart">Chart</a></pre>
 <p>The chart, its last series drawn in color, written #rrggbb. A
 series without one takes the next of the Okabe-Ito palette.</p>
 </div>
 <h4 id="Chart.marker"><a href="#Chart.marker">fn (Chart) marker</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Chart">Chart</a>) marker(m: <a href="#Marker">Marker</a>) -&gt; <a href="#Chart">Chart</a></pre>
+<pre>pub fn (c: <a href="#Chart">Chart</a>) marker(m: <a href="#Marker">Marker</a>) -&gt; <a href="#Chart">Chart</a></pre>
 <p>The chart, its last series drawn with markers of shape m.</p>
 </div>
 <h4 id="Chart.radius"><a href="#Chart.radius">fn (Chart) radius</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Chart">Chart</a>) radius(r: float) -&gt; <a href="#Chart">Chart</a></pre>
+<pre>pub fn (c: <a href="#Chart">Chart</a>) radius(r: float) -&gt; <a href="#Chart">Chart</a></pre>
 <p>The chart, its last series&#39; markers r pixels in radius (3 by
 default).</p>
 </div>
 <h4 id="Chart.title"><a href="#Chart.title">fn (Chart) title</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Chart">Chart</a>) title(title: string) -&gt; <a href="#Chart">Chart</a></pre>
+<pre>pub fn (c: <a href="#Chart">Chart</a>) title(title: string) -&gt; <a href="#Chart">Chart</a></pre>
 <p>The chart, with title above it.</p>
 </div>
 <h4 id="Chart.x_label"><a href="#Chart.x_label">fn (Chart) x_label</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Chart">Chart</a>) x_label(label: string) -&gt; <a href="#Chart">Chart</a></pre>
+<pre>pub fn (c: <a href="#Chart">Chart</a>) x_label(label: string) -&gt; <a href="#Chart">Chart</a></pre>
 <p>The chart, with label under its x axis.</p>
 </div>
 <h4 id="Chart.y_label"><a href="#Chart.y_label">fn (Chart) y_label</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Chart">Chart</a>) y_label(label: string) -&gt; <a href="#Chart">Chart</a></pre>
+<pre>pub fn (c: <a href="#Chart">Chart</a>) y_label(label: string) -&gt; <a href="#Chart">Chart</a></pre>
 <p>The chart, with label beside its y axis.</p>
 </div>
 <h4 id="Chart.x_log"><a href="#Chart.x_log">fn (Chart) x_log</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Chart">Chart</a>) x_log() -&gt; <a href="#Chart">Chart</a></pre>
+<pre>pub fn (c: <a href="#Chart">Chart</a>) x_log() -&gt; <a href="#Chart">Chart</a></pre>
 <p>The chart, its x axis in powers of ten. A value at or below zero
 on it is an error.</p>
 </div>
 <h4 id="Chart.y_log"><a href="#Chart.y_log">fn (Chart) y_log</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Chart">Chart</a>) y_log() -&gt; <a href="#Chart">Chart</a></pre>
+<pre>pub fn (c: <a href="#Chart">Chart</a>) y_log() -&gt; <a href="#Chart">Chart</a></pre>
 <p>The chart, its y axis in powers of ten. A value at or below zero
 on it is an error.</p>
 </div>
 <h4 id="Chart.x_range"><a href="#Chart.x_range">fn (Chart) x_range</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Chart">Chart</a>) x_range(lo: float, hi: float) -&gt; <a href="#Chart">Chart</a></pre>
+<pre>pub fn (c: <a href="#Chart">Chart</a>) x_range(lo: float, hi: float) -&gt; <a href="#Chart">Chart</a></pre>
 <p>The chart, its x axis from lo to hi whatever the data; what falls
 outside is clipped.</p>
 </div>
 <h4 id="Chart.y_range"><a href="#Chart.y_range">fn (Chart) y_range</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Chart">Chart</a>) y_range(lo: float, hi: float) -&gt; <a href="#Chart">Chart</a></pre>
+<pre>pub fn (c: <a href="#Chart">Chart</a>) y_range(lo: float, hi: float) -&gt; <a href="#Chart">Chart</a></pre>
 <p>The chart, its y axis from lo to hi whatever the data; what falls
 outside is clipped.</p>
 </div>
 <h4 id="Chart.resize"><a href="#Chart.resize">fn (Chart) resize</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Chart">Chart</a>) resize(width: int, height: int) -&gt; <a href="#Chart">Chart</a></pre>
+<pre>pub fn (c: <a href="#Chart">Chart</a>) resize(width: int, height: int) -&gt; <a href="#Chart">Chart</a></pre>
 <p>The chart, width by height pixels (640 by 480 by default).</p>
 </div>
 <h4 id="Chart.stacked"><a href="#Chart.stacked">fn (Chart) stacked</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Chart">Chart</a>) stacked() -&gt; <a href="#Chart">Chart</a></pre>
+<pre>pub fn (c: <a href="#Chart">Chart</a>) stacked() -&gt; <a href="#Chart">Chart</a></pre>
 <p>The chart, its bar series piled on each other in each category
 instead of side by side.</p>
 </div>
@@ -418,22 +418,22 @@ is its error, as text.</p>
 </div>
 <h4 id="Chart.line_of"><a href="#Chart.line_of">fn (Chart) line_of</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Chart">Chart</a>) line_of(f: <a href="frame.html#Frame">frame.Frame</a>, x: string, y: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Chart">Chart</a>, <a href="frame.html#Error">frame.Error</a>]</pre>
+<pre>pub fn (c: <a href="#Chart">Chart</a>) line_of(f: <a href="frame.html#Frame">frame.Frame</a>, x: string, y: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Chart">Chart</a>, <a href="frame.html#Error">frame.Error</a>]</pre>
 <p>The chart, with a line through the columns x and y of f added.</p>
 </div>
 <h4 id="Chart.scatter_of"><a href="#Chart.scatter_of">fn (Chart) scatter_of</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Chart">Chart</a>) scatter_of(f: <a href="frame.html#Frame">frame.Frame</a>, x: string, y: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Chart">Chart</a>, <a href="frame.html#Error">frame.Error</a>]</pre>
+<pre>pub fn (c: <a href="#Chart">Chart</a>) scatter_of(f: <a href="frame.html#Frame">frame.Frame</a>, x: string, y: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Chart">Chart</a>, <a href="frame.html#Error">frame.Error</a>]</pre>
 <p>The chart, with a marker at each row&#39;s columns x and y of f added.</p>
 </div>
 <h4 id="Chart.bar_of"><a href="#Chart.bar_of">fn (Chart) bar_of</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Chart">Chart</a>) bar_of(f: <a href="frame.html#Frame">frame.Frame</a>, labels: string, values: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Chart">Chart</a>, <a href="frame.html#Error">frame.Error</a>]</pre>
+<pre>pub fn (c: <a href="#Chart">Chart</a>) bar_of(f: <a href="frame.html#Frame">frame.Frame</a>, labels: string, values: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Chart">Chart</a>, <a href="frame.html#Error">frame.Error</a>]</pre>
 <p>The chart, with a bar for each row of f added.</p>
 </div>
 <h4 id="Chart.histogram_of"><a href="#Chart.histogram_of">fn (Chart) histogram_of</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Chart">Chart</a>) histogram_of(f: <a href="frame.html#Frame">frame.Frame</a>, column: string, bins: <a href="#Bins">Bins</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Chart">Chart</a>, <a href="frame.html#Error">frame.Error</a>]</pre>
+<pre>pub fn (c: <a href="#Chart">Chart</a>) histogram_of(f: <a href="frame.html#Frame">frame.Frame</a>, column: string, bins: <a href="#Bins">Bins</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Chart">Chart</a>, <a href="frame.html#Error">frame.Error</a>]</pre>
 <p>The chart, with the values of the column of f counted into bins
 added.</p>
 </div>

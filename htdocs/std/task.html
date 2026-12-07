@@ -89,8 +89,8 @@ cancels a scope when ctx is done.</p>
 <li><a href="#Scope"><code>pub struct Scope[E] { ... }</code></a>
 <ul>
 <li><a href="#Scope.new"><code>pub fn Scope[E].new() -&gt; Scope[E]</code></a></li>
-<li><a href="#Scope.start"><code>pub fn (s: Scope[E]) start[T](f: own fn() -&gt; Result[T, E]) -&gt; Handle[T]</code></a></li>
-<li><a href="#Scope.wait"><code>pub fn (s: own Scope[E]) wait() -&gt; Result[(), E]</code></a></li>
+<li><a href="#Scope.start"><code>pub fn (s: Scope[E]) start[T](f: fn() -&gt; Result[T, E]) -&gt; Handle[T]</code></a></li>
+<li><a href="#Scope.wait"><code>pub fn (s: Scope[E]) wait() -&gt; Result[(), E]</code></a></li>
 <li><a href="#Scope.is_cancelled"><code>pub fn (s: Scope[E]) is_cancelled() -&gt; bool</code></a></li>
 <li><a href="#Scope.within"><code>pub fn (s: Scope[E]) within(d: time.Duration)</code></a></li>
 <li><a href="#Scope.within_context"><code>pub fn (s: Scope[E]) within_context(ctx: ctxs.Context)</code></a></li>
@@ -103,7 +103,7 @@ cancels a scope when ctx is done.</p>
 </li>
 <li><a href="#Group"><code>pub struct Group { ... }</code></a>
 <ul>
-<li><a href="#Group.start"><code>pub fn (g: Group) start(f: own fn())</code></a></li>
+<li><a href="#Group.start"><code>pub fn (g: Group) start(f: fn())</code></a></li>
 <li><a href="#Group.cancel"><code>pub fn (g: Group) cancel()</code></a></li>
 <li><a href="#Group.is_cancelled"><code>pub fn (g: Group) is_cancelled() -&gt; bool</code></a></li>
 <li><a href="#Group.wait"><code>pub fn (g: Group) wait()</code></a></li>
@@ -173,7 +173,7 @@ and under its deadline.</p>
 </div>
 <h4 id="Scope.start"><a href="#Scope.start">fn (Scope) start</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Scope">Scope</a>[E]) start[T](f: own fn() -&gt; <a href="prelude.html#Result">Result</a>[T, E]) -&gt; <a href="#Handle">Handle</a>[T]</pre>
+<pre>pub fn (s: <a href="#Scope">Scope</a>[E]) start[T](f: fn() -&gt; <a href="prelude.html#Result">Result</a>[T, E]) -&gt; <a href="#Handle">Handle</a>[T]</pre>
 <p>Starts f as a task of the scope and returns the handle its result
 comes back through. f is a closure, which captures what it uses by
 move. When f returns an error, the scope&#39;s other tasks are
@@ -181,7 +181,7 @@ cancelled and wait() returns it, unless another task failed first.</p>
 </div>
 <h4 id="Scope.wait"><a href="#Scope.wait">fn (Scope) wait</a></h4>
 <div class="method">
-<pre>pub fn (s: own <a href="#Scope">Scope</a>[E]) wait() -&gt; <a href="prelude.html#Result">Result</a>[(), E]</pre>
+<pre>pub fn (s: <a href="#Scope">Scope</a>[E]) wait() -&gt; <a href="prelude.html#Result">Result</a>[(), E]</pre>
 <p>Parks until every task of the scope has ended, and returns the
 first error one of them returned, or Ok when none did. A scope
 cancelled by its deadline, or by the scope it was made in, returns
@@ -247,7 +247,7 @@ tasks, the others are cancelled and not waited for, since the task
 that drops it is one of them.</p>
 <h4 id="Group.start"><a href="#Group.start">fn (Group) start</a></h4>
 <div class="method">
-<pre>pub fn (g: <a href="#Group">Group</a>) start(f: own fn())</pre>
+<pre>pub fn (g: <a href="#Group">Group</a>) start(f: fn())</pre>
 <p>Starts f as a task of the group.</p>
 </div>
 <h4 id="Group.cancel"><a href="#Group.cancel">fn (Group) cancel</a></h4>

@@ -59,24 +59,24 @@ target has, and to a loop over the lanes where it has none.</p>
 <li><a href="#drop"><code>pub fn drop[T](x: own T)</code></a></li>
 <li><a href="#replace"><code>pub fn replace[T](place: mut T, v: own T) -&gt; T</code></a></li>
 <li><a href="#range"><code>pub fn range(lo: int, hi: int) -&gt; RangeIter</code></a></li>
-<li><a href="#map"><code>pub fn map[I: Iterator, U](it: own I, f: own fn(I.Item) -&gt; U) -&gt; Mapped[I, U]</code></a></li>
-<li><a href="#filter"><code>pub fn filter[I: Iterator](it: own I, keep: own fn(I.Item) -&gt; bool) -&gt; Filtered[I]</code></a></li>
-<li><a href="#take"><code>pub fn take[I: Iterator](it: own I, n: int) -&gt; Taken[I]</code></a></li>
-<li><a href="#enumerate"><code>pub fn enumerate[I: Iterator](it: own I) -&gt; Enumerated[I]</code></a></li>
-<li><a href="#zip"><code>pub fn zip[A: Iterator, B: Iterator](a: own A, b: own B) -&gt; Zipped[A, B]</code></a></li>
-<li><a href="#fold"><code>pub fn fold[I: Iterator, A](it: own I, init: own A, f: fn(A, I.Item) -&gt; A) -&gt; A</code></a></li>
-<li><a href="#count"><code>pub fn count[I: Iterator](it: own I) -&gt; int</code></a></li>
-<li><a href="#collect"><code>pub fn collect[I, T](it: own I) -&gt; List[T] where I: Iterator, I.Item == T</code></a></li>
-<li><a href="#any"><code>pub fn any[I: Iterator](it: own I, pred: fn(I.Item) -&gt; bool) -&gt; bool</code></a></li>
-<li><a href="#all"><code>pub fn all[I: Iterator](it: own I, pred: fn(I.Item) -&gt; bool) -&gt; bool</code></a></li>
-<li><a href="#heap"><code>pub fn heap[T](less: own fn(T, T) -&gt; bool) -&gt; Heap[T]</code></a></li>
+<li><a href="#map"><code>pub fn map[I: Iterator, U](it: I, f: fn(I.Item) -&gt; U) -&gt; Mapped[I, U]</code></a></li>
+<li><a href="#filter"><code>pub fn filter[I: Iterator](it: I, keep: fn(I.Item) -&gt; bool) -&gt; Filtered[I]</code></a></li>
+<li><a href="#take"><code>pub fn take[I: Iterator](it: I, n: int) -&gt; Taken[I]</code></a></li>
+<li><a href="#enumerate"><code>pub fn enumerate[I: Iterator](it: I) -&gt; Enumerated[I]</code></a></li>
+<li><a href="#zip"><code>pub fn zip[A: Iterator, B: Iterator](a: A, b: B) -&gt; Zipped[A, B]</code></a></li>
+<li><a href="#fold"><code>pub fn fold[I: Iterator, A](it: I, init: A, f: fn(A, I.Item) -&gt; A) -&gt; A</code></a></li>
+<li><a href="#count"><code>pub fn count[I: Iterator](it: I) -&gt; int</code></a></li>
+<li><a href="#collect"><code>pub fn collect[I, T](it: I) -&gt; List[T] where I: Iterator, I.Item == T</code></a></li>
+<li><a href="#any"><code>pub fn any[I: Iterator](it: I, pred: fn(I.Item) -&gt; bool) -&gt; bool</code></a></li>
+<li><a href="#all"><code>pub fn all[I: Iterator](it: I, pred: fn(I.Item) -&gt; bool) -&gt; bool</code></a></li>
+<li><a href="#heap"><code>pub fn heap[T](less: fn(T, T) -&gt; bool) -&gt; Heap[T]</code></a></li>
 <li><a href="#ordered_map"><code>pub fn ordered_map[K: ordered, V]() -&gt; OrderedMap[K, V]</code></a></li>
 <li><a href="#Option"><code>pub enum Option[T] { ... }</code></a>
 <ul>
 <li><a href="#Option.is_some"><code>pub fn (o: Option[T]) is_some() -&gt; bool</code></a></li>
 <li><a href="#Option.is_none"><code>pub fn (o: Option[T]) is_none() -&gt; bool</code></a></li>
 <li><a href="#Option.take"><code>pub fn (o: mut Option[T]) take() -&gt; Option[T]</code></a></li>
-<li><a href="#Option.replace"><code>pub fn (o: mut Option[T]) replace(v: own T) -&gt; Option[T]</code></a></li>
+<li><a href="#Option.replace"><code>pub fn (o: mut Option[T]) replace(v: T) -&gt; Option[T]</code></a></li>
 </ul>
 </li>
 <li><a href="#Result"><code>pub enum Result[T, E] { ... }</code></a>
@@ -108,11 +108,11 @@ target has, and to a loop over the lanes where it has none.</p>
 <li><a href="#List.last"><code>pub fn (l: List[T]) last() -&gt; borrow Option[T]</code></a></li>
 <li><a href="#List.reverse"><code>pub fn (l: mut List[T]) reverse()</code></a></li>
 <li><a href="#List.truncate"><code>pub fn (l: mut List[T]) truncate(n: int)</code></a></li>
-<li><a href="#List.insert"><code>pub fn (l: mut List[T]) insert(i: int, x: own T)</code></a></li>
+<li><a href="#List.insert"><code>pub fn (l: mut List[T]) insert(i: int, x: T)</code></a></li>
 <li><a href="#List.binary_search"><code>pub fn (l: List[T]) binary_search(x: T, less: fn(T, T) -&gt; bool) -&gt; Option[int]</code></a></li>
-<li><a href="#List.insert_sorted"><code>pub fn (l: mut List[T]) insert_sorted(x: own T, less: fn(T, T) -&gt; bool)</code></a></li>
+<li><a href="#List.insert_sorted"><code>pub fn (l: mut List[T]) insert_sorted(x: T, less: fn(T, T) -&gt; bool)</code></a></li>
 <li><a href="#List.dedup"><code>pub fn (l: mut List[T]) dedup(eq: fn(T, T) -&gt; bool)</code></a></li>
-<li><a href="#List.into_iter"><code>pub fn (l: own List[T]) into_iter() -&gt; ListIter[T]</code></a></li>
+<li><a href="#List.into_iter"><code>pub fn (l: List[T]) into_iter() -&gt; ListIter[T]</code></a></li>
 </ul>
 </li>
 <li><a href="#ListIter"><code>pub struct ListIter[T] { ... }</code></a>
@@ -169,7 +169,7 @@ target has, and to a loop over the lanes where it has none.</p>
 <li><a href="#Set"><code>pub struct Set[T: hashable + equatable] { ... }</code></a>
 <ul>
 <li><a href="#Set.with_capacity"><code>pub fn Set[T].with_capacity(n: int) -&gt; Set[T]</code></a></li>
-<li><a href="#Set.insert"><code>pub fn (s: mut Set[T]) insert(x: own T) -&gt; bool</code></a></li>
+<li><a href="#Set.insert"><code>pub fn (s: mut Set[T]) insert(x: T) -&gt; bool</code></a></li>
 <li><a href="#Set.contains"><code>pub fn (s: Set[T]) contains(x: T) -&gt; bool</code></a></li>
 <li><a href="#Set.remove"><code>pub fn (s: mut Set[T]) remove(x: T) -&gt; bool</code></a></li>
 <li><a href="#Set.len"><code>pub fn (s: Set[T]) len() -&gt; int</code></a></li>
@@ -178,8 +178,8 @@ target has, and to a loop over the lanes where it has none.</p>
 </li>
 <li><a href="#Deque"><code>pub struct Deque[T] { ... }</code></a>
 <ul>
-<li><a href="#Deque.push_back"><code>pub fn (d: mut Deque[T]) push_back(x: own T)</code></a></li>
-<li><a href="#Deque.push_front"><code>pub fn (d: mut Deque[T]) push_front(x: own T)</code></a></li>
+<li><a href="#Deque.push_back"><code>pub fn (d: mut Deque[T]) push_back(x: T)</code></a></li>
+<li><a href="#Deque.push_front"><code>pub fn (d: mut Deque[T]) push_front(x: T)</code></a></li>
 <li><a href="#Deque.pop_front"><code>pub fn (d: mut Deque[T]) pop_front() -&gt; Option[T]</code></a></li>
 <li><a href="#Deque.pop_back"><code>pub fn (d: mut Deque[T]) pop_back() -&gt; Option[T]</code></a></li>
 <li><a href="#Deque.len"><code>pub fn (d: Deque[T]) len() -&gt; int</code></a></li>
@@ -190,7 +190,7 @@ target has, and to a loop over the lanes where it has none.</p>
 </li>
 <li><a href="#Heap"><code>pub struct Heap[T] { ... }</code></a>
 <ul>
-<li><a href="#Heap.push"><code>pub fn (h: mut Heap[T]) push(x: own T)</code></a></li>
+<li><a href="#Heap.push"><code>pub fn (h: mut Heap[T]) push(x: T)</code></a></li>
 <li><a href="#Heap.pop"><code>pub fn (h: mut Heap[T]) pop() -&gt; Option[T]</code></a></li>
 <li><a href="#Heap.peek"><code>pub fn (h: Heap[T]) peek() -&gt; borrow Option[T]</code></a></li>
 <li><a href="#Heap.len"><code>pub fn (h: Heap[T]) len() -&gt; int</code></a></li>
@@ -205,8 +205,8 @@ target has, and to a loop over the lanes where it has none.</p>
 <li><a href="#OrderedMap.index_mut"><code>pub fn (m: mut OrderedMap[K, V]) index_mut(k: K) -&gt; borrow V</code></a></li>
 <li><a href="#OrderedMap.contains"><code>pub fn (m: OrderedMap[K, V]) contains(k: K) -&gt; bool</code></a></li>
 <li><a href="#OrderedMap.update"><code>pub fn (m: mut OrderedMap[K, V]) update(k: K, f: fn(mut V)) -&gt; bool</code></a></li>
-<li><a href="#OrderedMap.upsert"><code>pub fn (m: mut OrderedMap[K, V]) upsert(k: own K, init: own V, f: fn(mut V))</code></a></li>
-<li><a href="#OrderedMap.insert"><code>pub fn (m: mut OrderedMap[K, V]) insert(k: own K, v: own V)</code></a></li>
+<li><a href="#OrderedMap.upsert"><code>pub fn (m: mut OrderedMap[K, V]) upsert(k: K, init: V, f: fn(mut V))</code></a></li>
+<li><a href="#OrderedMap.insert"><code>pub fn (m: mut OrderedMap[K, V]) insert(k: K, v: V)</code></a></li>
 <li><a href="#OrderedMap.remove"><code>pub fn (m: mut OrderedMap[K, V]) remove(k: K) -&gt; Option[V]</code></a></li>
 <li><a href="#OrderedMap.first"><code>pub fn (m: OrderedMap[K, V]) first() -&gt; borrow Option[V]</code></a></li>
 <li><a href="#OrderedMap.last"><code>pub fn (m: OrderedMap[K, V]) last() -&gt; borrow Option[V]</code></a></li>
@@ -384,41 +384,41 @@ behind a <code>ref mut</code> handle, where a plain move would leave nothing.</p
 <p>An iterator over lo, lo + 1, and so on up to hi - 1; none at all
 when hi is not above lo. A <code>for</code> loop writes the same as <code>lo..hi</code>.</p>
 <h3 id="map"><a href="#map">fn map</a></h3>
-<pre>pub fn map[I: <a href="#Iterator">Iterator</a>, U](it: own I, f: own fn(I.Item) -&gt; U) -&gt; <a href="#Mapped">Mapped</a>[I, U]</pre>
+<pre>pub fn map[I: <a href="#Iterator">Iterator</a>, U](it: I, f: fn(I.Item) -&gt; U) -&gt; <a href="#Mapped">Mapped</a>[I, U]</pre>
 <p>An iterator over f applied to each element of it. Nothing is
 computed until the result is driven, and then one element at a time.</p>
 <h3 id="filter"><a href="#filter">fn filter</a></h3>
-<pre>pub fn filter[I: <a href="#Iterator">Iterator</a>](it: own I, keep: own fn(I.Item) -&gt; bool) -&gt; <a href="#Filtered">Filtered</a>[I]</pre>
+<pre>pub fn filter[I: <a href="#Iterator">Iterator</a>](it: I, keep: fn(I.Item) -&gt; bool) -&gt; <a href="#Filtered">Filtered</a>[I]</pre>
 <p>An iterator over the elements of it for which keep returns true, in
 order.</p>
 <h3 id="take"><a href="#take">fn take</a></h3>
-<pre>pub fn take[I: <a href="#Iterator">Iterator</a>](it: own I, n: int) -&gt; <a href="#Taken">Taken</a>[I]</pre>
+<pre>pub fn take[I: <a href="#Iterator">Iterator</a>](it: I, n: int) -&gt; <a href="#Taken">Taken</a>[I]</pre>
 <p>An iterator over the first n elements of it, or all of them when it
 has fewer. It asks it for no more than n.</p>
 <h3 id="enumerate"><a href="#enumerate">fn enumerate</a></h3>
-<pre>pub fn enumerate[I: <a href="#Iterator">Iterator</a>](it: own I) -&gt; <a href="#Enumerated">Enumerated</a>[I]</pre>
+<pre>pub fn enumerate[I: <a href="#Iterator">Iterator</a>](it: I) -&gt; <a href="#Enumerated">Enumerated</a>[I]</pre>
 <p>An iterator over (index, element) pairs, the index counting from 0.</p>
 <h3 id="zip"><a href="#zip">fn zip</a></h3>
-<pre>pub fn zip[A: <a href="#Iterator">Iterator</a>, B: <a href="#Iterator">Iterator</a>](a: own A, b: own B) -&gt; <a href="#Zipped">Zipped</a>[A, B]</pre>
+<pre>pub fn zip[A: <a href="#Iterator">Iterator</a>, B: <a href="#Iterator">Iterator</a>](a: A, b: B) -&gt; <a href="#Zipped">Zipped</a>[A, B]</pre>
 <p>An iterator over pairs of the elements of a and b, ending when
 either one ends.</p>
 <h3 id="fold"><a href="#fold">fn fold</a></h3>
-<pre>pub fn fold[I: <a href="#Iterator">Iterator</a>, A](it: own I, init: own A, f: fn(A, I.Item) -&gt; A) -&gt; A</pre>
+<pre>pub fn fold[I: <a href="#Iterator">Iterator</a>, A](it: I, init: A, f: fn(A, I.Item) -&gt; A) -&gt; A</pre>
 <p>fold(it, init, f): f over the elements, from init.</p>
 <h3 id="count"><a href="#count">fn count</a></h3>
-<pre>pub fn count[I: <a href="#Iterator">Iterator</a>](it: own I) -&gt; int</pre>
+<pre>pub fn count[I: <a href="#Iterator">Iterator</a>](it: I) -&gt; int</pre>
 <p>The number of elements.</p>
 <h3 id="collect"><a href="#collect">fn collect</a></h3>
-<pre>pub fn collect[I, T](it: own I) -&gt; <a href="#List">List</a>[T] where I: <a href="#Iterator">Iterator</a>, I.Item == T</pre>
+<pre>pub fn collect[I, T](it: I) -&gt; <a href="#List">List</a>[T] where I: <a href="#Iterator">Iterator</a>, I.Item == T</pre>
 <p>The elements, in a list.</p>
 <h3 id="any"><a href="#any">fn any</a></h3>
-<pre>pub fn any[I: <a href="#Iterator">Iterator</a>](it: own I, pred: fn(I.Item) -&gt; bool) -&gt; bool</pre>
+<pre>pub fn any[I: <a href="#Iterator">Iterator</a>](it: I, pred: fn(I.Item) -&gt; bool) -&gt; bool</pre>
 <p>Whether some element satisfies pred.</p>
 <h3 id="all"><a href="#all">fn all</a></h3>
-<pre>pub fn all[I: <a href="#Iterator">Iterator</a>](it: own I, pred: fn(I.Item) -&gt; bool) -&gt; bool</pre>
+<pre>pub fn all[I: <a href="#Iterator">Iterator</a>](it: I, pred: fn(I.Item) -&gt; bool) -&gt; bool</pre>
 <p>Whether every element satisfies pred.</p>
 <h3 id="heap"><a href="#heap">fn heap</a></h3>
-<pre>pub fn heap[T](less: own fn(T, T) -&gt; bool) -&gt; <a href="#Heap">Heap</a>[T]</pre>
+<pre>pub fn heap[T](less: fn(T, T) -&gt; bool) -&gt; <a href="#Heap">Heap</a>[T]</pre>
 <p>An empty heap ordered by less, which says whether its first
 argument comes out before its second.</p>
 <h3 id="ordered_map"><a href="#ordered_map">fn ordered_map</a></h3>
@@ -453,7 +453,7 @@ moves out of a field without a flag or a copy.</p>
 </div>
 <h4 id="Option.replace"><a href="#Option.replace">fn (Option) replace</a></h4>
 <div class="method">
-<pre>pub fn (o: mut <a href="#Option">Option</a>[T]) replace(v: own T) -&gt; <a href="#Option">Option</a>[T]</pre>
+<pre>pub fn (o: mut <a href="#Option">Option</a>[T]) replace(v: T) -&gt; <a href="#Option">Option</a>[T]</pre>
 <p>Puts Some(v) in the option and returns what it held.</p>
 </div>
 <h3 id="Result"><a href="#Result">enum Result</a></h3>
@@ -624,7 +624,7 @@ pub fn (l: mut <a href="#List">List</a>[T]) reverse()</pre>
 </div>
 <h4 id="List.insert"><a href="#List.insert">fn (List) insert</a></h4>
 <div class="method">
-<pre>pub fn (l: mut <a href="#List">List</a>[T]) insert(i: int, x: own T)</pre>
+<pre>pub fn (l: mut <a href="#List">List</a>[T]) insert(i: int, x: T)</pre>
 <p>Inserts x at i, shifting the rest up; i may be len().</p>
 </div>
 <h4 id="List.binary_search"><a href="#List.binary_search">fn (List) binary_search</a></h4>
@@ -634,7 +634,7 @@ pub fn (l: mut <a href="#List">List</a>[T]) reverse()</pre>
 </div>
 <h4 id="List.insert_sorted"><a href="#List.insert_sorted">fn (List) insert_sorted</a></h4>
 <div class="method">
-<pre>pub fn (l: mut <a href="#List">List</a>[T]) insert_sorted(x: own T, less: fn(T, T) -&gt; bool)</pre>
+<pre>pub fn (l: mut <a href="#List">List</a>[T]) insert_sorted(x: T, less: fn(T, T) -&gt; bool)</pre>
 <p>Inserts x where it keeps a list sorted by less, after equal elements.</p>
 </div>
 <h4 id="List.dedup"><a href="#List.dedup">fn (List) dedup</a></h4>
@@ -644,7 +644,7 @@ pub fn (l: mut <a href="#List">List</a>[T]) reverse()</pre>
 </div>
 <h4 id="List.into_iter"><a href="#List.into_iter">fn (List) into_iter</a></h4>
 <div class="method">
-<pre>pub fn (l: own <a href="#List">List</a>[T]) into_iter() -&gt; <a href="#ListIter">ListIter</a>[T]</pre>
+<pre>pub fn (l: <a href="#List">List</a>[T]) into_iter() -&gt; <a href="#ListIter">ListIter</a>[T]</pre>
 <p>Consumes the list into an iterator over its elements, in order.</p>
 </div>
 <h3 id="ListIter"><a href="#ListIter">struct ListIter</a></h3>
@@ -822,7 +822,7 @@ grow it. A set literal, [T]{a, b}, is made with it.</p>
 </div>
 <h4 id="Set.insert"><a href="#Set.insert">fn (Set) insert</a></h4>
 <div class="method">
-<pre>pub fn (s: mut <a href="#Set">Set</a>[T]) insert(x: own T) -&gt; bool</pre>
+<pre>pub fn (s: mut <a href="#Set">Set</a>[T]) insert(x: T) -&gt; bool</pre>
 <p>Adds x; false when it was already there.</p>
 </div>
 <h4 id="Set.contains"><a href="#Set.contains">fn (Set) contains</a></h4>
@@ -853,12 +853,12 @@ grow it. A set literal, [T]{a, b}, is made with it.</p>
 a pop at either end is constant time amortised.</p>
 <h4 id="Deque.push_back"><a href="#Deque.push_back">fn (Deque) push_back</a></h4>
 <div class="method">
-<pre>pub fn (d: mut <a href="#Deque">Deque</a>[T]) push_back(x: own T)</pre>
+<pre>pub fn (d: mut <a href="#Deque">Deque</a>[T]) push_back(x: T)</pre>
 <p>Adds x at the back.</p>
 </div>
 <h4 id="Deque.push_front"><a href="#Deque.push_front">fn (Deque) push_front</a></h4>
 <div class="method">
-<pre>pub fn (d: mut <a href="#Deque">Deque</a>[T]) push_front(x: own T)</pre>
+<pre>pub fn (d: mut <a href="#Deque">Deque</a>[T]) push_front(x: T)</pre>
 <p>Adds x at the front.</p>
 </div>
 <h4 id="Deque.pop_front"><a href="#Deque.pop_front">fn (Deque) pop_front</a></h4>
@@ -899,7 +899,7 @@ empty.</p>
 <p>A binary heap ordered by less: pop() yields the least element first.</p>
 <h4 id="Heap.push"><a href="#Heap.push">fn (Heap) push</a></h4>
 <div class="method">
-<pre>pub fn (h: mut <a href="#Heap">Heap</a>[T]) push(x: own T)</pre>
+<pre>pub fn (h: mut <a href="#Heap">Heap</a>[T]) push(x: T)</pre>
 <p>Adds x, in time logarithmic in the heap&#39;s size.</p>
 </div>
 <h4 id="Heap.pop"><a href="#Heap.pop">fn (Heap) pop</a></h4>
@@ -964,14 +964,14 @@ inserts; insert(k, v) adds a key.</p>
 </div>
 <h4 id="OrderedMap.upsert"><a href="#OrderedMap.upsert">fn (OrderedMap) upsert</a></h4>
 <div class="method">
-<pre>pub fn (m: mut <a href="#OrderedMap">OrderedMap</a>[K, V]) upsert(k: own K, init: own V, f: fn(mut V))</pre>
+<pre>pub fn (m: mut <a href="#OrderedMap">OrderedMap</a>[K, V]) upsert(k: K, init: V, f: fn(mut V))</pre>
 <p>Inserts init under k when k is absent, then runs f on the value of
 k, in place. A key that is there keeps its value, and k and init
 are dropped.</p>
 </div>
 <h4 id="OrderedMap.insert"><a href="#OrderedMap.insert">fn (OrderedMap) insert</a></h4>
 <div class="method">
-<pre>pub fn (m: mut <a href="#OrderedMap">OrderedMap</a>[K, V]) insert(k: own K, v: own V)</pre>
+<pre>pub fn (m: mut <a href="#OrderedMap">OrderedMap</a>[K, V]) insert(k: K, v: V)</pre>
 <p>Inserts k with v, replacing the value of a key already present.</p>
 </div>
 <h4 id="OrderedMap.remove"><a href="#OrderedMap.remove">fn (OrderedMap) remove</a></h4>

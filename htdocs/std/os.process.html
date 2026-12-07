@@ -69,7 +69,7 @@ let head = process.pipeline(stages).output()?</code></pre>
 <li><a href="#Command.run"><code>pub fn (c: Command) run() -&gt; Result[Output, io.Error]</code></a></li>
 <li><a href="#Command.run_timeout"><code>pub fn (c: Command) run_timeout(limit: time.Duration) -&gt; Result[Output, io.Error]</code></a></li>
 <li><a href="#Command.run_ctx"><code>pub fn (c: Command) run_ctx(ctx: context.Context) -&gt; Result[Output, io.Error]</code></a></li>
-<li><a href="#Command.run_until"><code>pub fn (c: Command) run_until(stop: own chan ()) -&gt; Result[Output, io.Error]</code></a></li>
+<li><a href="#Command.run_until"><code>pub fn (c: Command) run_until(stop: chan ()) -&gt; Result[Output, io.Error]</code></a></li>
 </ul>
 </li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
@@ -79,11 +79,11 @@ let head = process.pipeline(stages).output()?</code></pre>
 </li>
 <li><a href="#Pipeline"><code>pub struct Pipeline { ... }</code></a>
 <ul>
-<li><a href="#Pipeline.pipe"><code>pub fn (p: own Pipeline) pipe(c: own Command) -&gt; Pipeline</code></a></li>
-<li><a href="#Pipeline.input"><code>pub fn (p: own Pipeline) input(text: string) -&gt; Pipeline</code></a></li>
-<li><a href="#Pipeline.dir"><code>pub fn (p: own Pipeline) dir(path: string) -&gt; Pipeline</code></a></li>
-<li><a href="#Pipeline.env"><code>pub fn (p: own Pipeline) env(name: string, value: string) -&gt; Pipeline</code></a></li>
-<li><a href="#Pipeline.timeout"><code>pub fn (p: own Pipeline) timeout(limit: time.Duration) -&gt; Pipeline</code></a></li>
+<li><a href="#Pipeline.pipe"><code>pub fn (p: Pipeline) pipe(c: Command) -&gt; Pipeline</code></a></li>
+<li><a href="#Pipeline.input"><code>pub fn (p: Pipeline) input(text: string) -&gt; Pipeline</code></a></li>
+<li><a href="#Pipeline.dir"><code>pub fn (p: Pipeline) dir(path: string) -&gt; Pipeline</code></a></li>
+<li><a href="#Pipeline.env"><code>pub fn (p: Pipeline) env(name: string, value: string) -&gt; Pipeline</code></a></li>
+<li><a href="#Pipeline.timeout"><code>pub fn (p: Pipeline) timeout(limit: time.Duration) -&gt; Pipeline</code></a></li>
 <li><a href="#Pipeline.run"><code>pub fn (p: Pipeline) run() -&gt; ()!</code></a></li>
 <li><a href="#Pipeline.output"><code>pub fn (p: Pipeline) output() -&gt; string!</code></a></li>
 <li><a href="#Pipeline.lines"><code>pub fn (p: Pipeline) lines() -&gt; List[string]!</code></a></li>
@@ -245,7 +245,7 @@ done; the status then reports the signal.</p>
 </div>
 <h4 id="Command.run_until"><a href="#Command.run_until">fn (Command) run_until</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Command">Command</a>) run_until(stop: own chan ()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Output">Output</a>, <a href="io.html#Error">io.Error</a>]</pre>
+<pre>pub fn (c: <a href="#Command">Command</a>) run_until(stop: chan ()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Output">Output</a>, <a href="io.html#Error">io.Error</a>]</pre>
 <p>Runs the command like run(), but ends it with Terminate once stop
 receives or closes.</p>
 </div>
@@ -285,29 +285,29 @@ stage&#39;s standard error left as Stream.Pipe goes to this program&#39;s
 own as it arrives, and its end is kept for Error.Exit.</p>
 <h4 id="Pipeline.pipe"><a href="#Pipeline.pipe">fn (Pipeline) pipe</a></h4>
 <div class="method">
-<pre>pub fn (p: own <a href="#Pipeline">Pipeline</a>) pipe(c: own <a href="#Command">Command</a>) -&gt; <a href="#Pipeline">Pipeline</a></pre>
+<pre>pub fn (p: <a href="#Pipeline">Pipeline</a>) pipe(c: <a href="#Command">Command</a>) -&gt; <a href="#Pipeline">Pipeline</a></pre>
 <p>The pipeline, with c as its last stage.</p>
 </div>
 <h4 id="Pipeline.input"><a href="#Pipeline.input">fn (Pipeline) input</a></h4>
 <div class="method">
-<pre>pub fn (p: own <a href="#Pipeline">Pipeline</a>) input(text: string) -&gt; <a href="#Pipeline">Pipeline</a></pre>
+<pre>pub fn (p: <a href="#Pipeline">Pipeline</a>) input(text: string) -&gt; <a href="#Pipeline">Pipeline</a></pre>
 <p>The pipeline, with text as its first stage&#39;s standard input.</p>
 </div>
 <h4 id="Pipeline.dir"><a href="#Pipeline.dir">fn (Pipeline) dir</a></h4>
 <div class="method">
-<pre>pub fn (p: own <a href="#Pipeline">Pipeline</a>) dir(path: string) -&gt; <a href="#Pipeline">Pipeline</a></pre>
+<pre>pub fn (p: <a href="#Pipeline">Pipeline</a>) dir(path: string) -&gt; <a href="#Pipeline">Pipeline</a></pre>
 <p>The pipeline, run in the directory at path, unless a stage says its
 own.</p>
 </div>
 <h4 id="Pipeline.env"><a href="#Pipeline.env">fn (Pipeline) env</a></h4>
 <div class="method">
-<pre>pub fn (p: own <a href="#Pipeline">Pipeline</a>) env(name: string, value: string) -&gt; <a href="#Pipeline">Pipeline</a></pre>
+<pre>pub fn (p: <a href="#Pipeline">Pipeline</a>) env(name: string, value: string) -&gt; <a href="#Pipeline">Pipeline</a></pre>
 <p>The pipeline, with the variable name set to value in every stage&#39;s
 environment, unless the stage sets it itself.</p>
 </div>
 <h4 id="Pipeline.timeout"><a href="#Pipeline.timeout">fn (Pipeline) timeout</a></h4>
 <div class="method">
-<pre>pub fn (p: own <a href="#Pipeline">Pipeline</a>) timeout(limit: <a href="time.html#Duration">time.Duration</a>) -&gt; <a href="#Pipeline">Pipeline</a></pre>
+<pre>pub fn (p: <a href="#Pipeline">Pipeline</a>) timeout(limit: <a href="time.html#Duration">time.Duration</a>) -&gt; <a href="#Pipeline">Pipeline</a></pre>
 <p>The pipeline, each of its stages ended with Terminate if they have
 not all ended once limit has passed; a stage so ended has failed.</p>
 </div>

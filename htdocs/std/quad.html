@@ -63,8 +63,8 @@ itself, one instance whatever the units.</p>
 <li><a href="#quad_in"><code>pub fn quad_in[X: unit, Y: unit](f: fn(float[X]) -&gt; float[Y], a: float[X], b: float[X], opts: OptionsIn[Y * X]) -&gt; QuadIn[Y * X]!</code></a></li>
 <li><a href="#Options"><code>pub struct Options { ... }</code></a>
 <ul>
-<li><a href="#Options.with_tol"><code>pub fn (o: own Options) with_tol(epsabs: float, epsrel: float) -&gt; Options</code></a></li>
-<li><a href="#Options.with_limit"><code>pub fn (o: own Options) with_limit(limit: int) -&gt; Options</code></a></li>
+<li><a href="#Options.with_tol"><code>pub fn (o: Options) with_tol(epsabs: float, epsrel: float) -&gt; Options</code></a></li>
+<li><a href="#Options.with_limit"><code>pub fn (o: Options) with_limit(limit: int) -&gt; Options</code></a></li>
 </ul>
 </li>
 <li><a href="#Quad"><code>pub struct Quad { ... }</code></a></li>
@@ -83,8 +83,8 @@ itself, one instance whatever the units.</p>
 </li>
 <li><a href="#OptionsIn"><code>pub struct OptionsIn[V: unit] { ... }</code></a>
 <ul>
-<li><a href="#OptionsIn.with_tol"><code>pub fn (o: own OptionsIn[V]) with_tol(epsabs: float[V], epsrel: float) -&gt; OptionsIn[V]</code></a></li>
-<li><a href="#OptionsIn.with_limit"><code>pub fn (o: own OptionsIn[V]) with_limit(limit: int) -&gt; OptionsIn[V]</code></a></li>
+<li><a href="#OptionsIn.with_tol"><code>pub fn (o: OptionsIn[V]) with_tol(epsabs: float[V], epsrel: float) -&gt; OptionsIn[V]</code></a></li>
+<li><a href="#OptionsIn.with_limit"><code>pub fn (o: OptionsIn[V]) with_limit(limit: int) -&gt; OptionsIn[V]</code></a></li>
 </ul>
 </li>
 <li><a href="#QuadIn"><code>pub struct QuadIn[V: unit] { ... }</code></a></li>
@@ -128,12 +128,12 @@ in Y * X, as plain numbers, as std/ode&#39;s errors carry times.</p>
 <code>epsrel</code> times the integral, or when it has made <code>limit</code> pieces.</p>
 <h4 id="Options.with_tol"><a href="#Options.with_tol">fn (Options) with_tol</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#Options">Options</a>) with_tol(epsabs: float, epsrel: float) -&gt; <a href="#Options">Options</a></pre>
+<pre>pub fn (o: <a href="#Options">Options</a>) with_tol(epsabs: float, epsrel: float) -&gt; <a href="#Options">Options</a></pre>
 <p>The options with these tolerances.</p>
 </div>
 <h4 id="Options.with_limit"><a href="#Options.with_limit">fn (Options) with_limit</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#Options">Options</a>) with_limit(limit: int) -&gt; <a href="#Options">Options</a></pre>
+<pre>pub fn (o: <a href="#Options">Options</a>) with_limit(limit: int) -&gt; <a href="#Options">Options</a></pre>
 <p>The options with this many pieces at most.</p>
 </div>
 <h3 id="Quad"><a href="#Quad">struct Quad</a></h3>
@@ -217,12 +217,12 @@ mapped to (b - a)(x + 1)/2 + a, and the weighted sum times
 in the integral&#39;s unit V.</p>
 <h4 id="OptionsIn.with_tol"><a href="#OptionsIn.with_tol">fn (OptionsIn) with_tol</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#OptionsIn">OptionsIn</a>[V]) with_tol(epsabs: float[V], epsrel: float) -&gt; <a href="#OptionsIn">OptionsIn</a>[V]</pre>
+<pre>pub fn (o: <a href="#OptionsIn">OptionsIn</a>[V]) with_tol(epsabs: float[V], epsrel: float) -&gt; <a href="#OptionsIn">OptionsIn</a>[V]</pre>
 <p>The options with these tolerances.</p>
 </div>
 <h4 id="OptionsIn.with_limit"><a href="#OptionsIn.with_limit">fn (OptionsIn) with_limit</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#OptionsIn">OptionsIn</a>[V]) with_limit(limit: int) -&gt; <a href="#OptionsIn">OptionsIn</a>[V]</pre>
+<pre>pub fn (o: <a href="#OptionsIn">OptionsIn</a>[V]) with_limit(limit: int) -&gt; <a href="#OptionsIn">OptionsIn</a>[V]</pre>
 <p>The options with this many pieces at most.</p>
 </div>
 <h3 id="QuadIn"><a href="#QuadIn">struct QuadIn</a></h3>

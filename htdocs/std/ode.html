@@ -94,13 +94,13 @@ of f and calls <code>solve</code>.</p>
 <li><a href="#Stats"><code>pub struct Stats { ... }</code></a></li>
 <li><a href="#Options"><code>pub struct Options { ... }</code></a>
 <ul>
-<li><a href="#Options.bdf"><code>pub fn (o: own Options) bdf() -&gt; Options</code></a></li>
-<li><a href="#Options.sparse_jac"><code>pub fn (o: own Options) sparse_jac(pattern: own sparse.Csr[float]) -&gt; Options</code></a></li>
-<li><a href="#Options.radau"><code>pub fn (o: own Options) radau() -&gt; Options</code></a></li>
-<li><a href="#Options.tol"><code>pub fn (o: own Options) tol(rtol: float, atol: float) -&gt; Options</code></a></li>
-<li><a href="#Options.dense_output"><code>pub fn (o: own Options) dense_output() -&gt; Options</code></a></li>
-<li><a href="#Options.at_times"><code>pub fn (o: own Options) at_times(ts: []float) -&gt; Options</code></a></li>
-<li><a href="#Options.with_max_step"><code>pub fn (o: own Options) with_max_step(h: float) -&gt; Options</code></a></li>
+<li><a href="#Options.bdf"><code>pub fn (o: Options) bdf() -&gt; Options</code></a></li>
+<li><a href="#Options.sparse_jac"><code>pub fn (o: Options) sparse_jac(pattern: sparse.Csr[float]) -&gt; Options</code></a></li>
+<li><a href="#Options.radau"><code>pub fn (o: Options) radau() -&gt; Options</code></a></li>
+<li><a href="#Options.tol"><code>pub fn (o: Options) tol(rtol: float, atol: float) -&gt; Options</code></a></li>
+<li><a href="#Options.dense_output"><code>pub fn (o: Options) dense_output() -&gt; Options</code></a></li>
+<li><a href="#Options.at_times"><code>pub fn (o: Options) at_times(ts: []float) -&gt; Options</code></a></li>
+<li><a href="#Options.with_max_step"><code>pub fn (o: Options) with_max_step(h: float) -&gt; Options</code></a></li>
 </ul>
 </li>
 <li><a href="#Solution"><code>pub struct Solution { ... }</code></a>
@@ -126,9 +126,9 @@ of f and calls <code>solve</code>.</p>
 </li>
 <li><a href="#OptionsIn"><code>pub struct OptionsIn[U: unit, T: unit] { ... }</code></a>
 <ul>
-<li><a href="#OptionsIn.radau"><code>pub fn (o: own OptionsIn[U, T]) radau() -&gt; OptionsIn[U, T]</code></a></li>
-<li><a href="#OptionsIn.with_rtol"><code>pub fn (o: own OptionsIn[U, T]) with_rtol(rtol: float) -&gt; OptionsIn[U, T]</code></a></li>
-<li><a href="#OptionsIn.dense_output"><code>pub fn (o: own OptionsIn[U, T]) dense_output() -&gt; OptionsIn[U, T]</code></a></li>
+<li><a href="#OptionsIn.radau"><code>pub fn (o: OptionsIn[U, T]) radau() -&gt; OptionsIn[U, T]</code></a></li>
+<li><a href="#OptionsIn.with_rtol"><code>pub fn (o: OptionsIn[U, T]) with_rtol(rtol: float) -&gt; OptionsIn[U, T]</code></a></li>
+<li><a href="#OptionsIn.dense_output"><code>pub fn (o: OptionsIn[U, T]) dense_output() -&gt; OptionsIn[U, T]</code></a></li>
 </ul>
 </li>
 <li><a href="#SolutionIn"><code>pub struct SolutionIn[U: unit, T: unit] { ... }</code></a>
@@ -276,37 +276,37 @@ assert(math.abs((sol.last()[0] - want) as float) &lt; 1e-9, &#34;the height afte
 <code>options()</code> and change what differs.</p>
 <h4 id="Options.bdf"><a href="#Options.bdf">fn (Options) bdf</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#Options">Options</a>) bdf() -&gt; <a href="#Options">Options</a></pre>
+<pre>pub fn (o: <a href="#Options">Options</a>) bdf() -&gt; <a href="#Options">Options</a></pre>
 <p>The options with BDF as the method.</p>
 </div>
 <h4 id="Options.sparse_jac"><a href="#Options.sparse_jac">fn (Options) sparse_jac</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#Options">Options</a>) sparse_jac(pattern: own <a href="linalg.sparse.html#Csr">sparse.Csr</a>[float]) -&gt; <a href="#Options">Options</a></pre>
+<pre>pub fn (o: <a href="#Options">Options</a>) sparse_jac(pattern: <a href="linalg.sparse.html#Csr">sparse.Csr</a>[float]) -&gt; <a href="#Options">Options</a></pre>
 <p>The options with BDF&#39;s Jacobian sparse, of pattern&#39;s pattern.</p>
 </div>
 <h4 id="Options.radau"><a href="#Options.radau">fn (Options) radau</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#Options">Options</a>) radau() -&gt; <a href="#Options">Options</a></pre>
+<pre>pub fn (o: <a href="#Options">Options</a>) radau() -&gt; <a href="#Options">Options</a></pre>
 <p>The options with Radau IIA as the method.</p>
 </div>
 <h4 id="Options.tol"><a href="#Options.tol">fn (Options) tol</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#Options">Options</a>) tol(rtol: float, atol: float) -&gt; <a href="#Options">Options</a></pre>
+<pre>pub fn (o: <a href="#Options">Options</a>) tol(rtol: float, atol: float) -&gt; <a href="#Options">Options</a></pre>
 <p>The options with these tolerances.</p>
 </div>
 <h4 id="Options.dense_output"><a href="#Options.dense_output">fn (Options) dense_output</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#Options">Options</a>) dense_output() -&gt; <a href="#Options">Options</a></pre>
+<pre>pub fn (o: <a href="#Options">Options</a>) dense_output() -&gt; <a href="#Options">Options</a></pre>
 <p>The options with the interpolants kept, for <code>Solution.at</code>.</p>
 </div>
 <h4 id="Options.at_times"><a href="#Options.at_times">fn (Options) at_times</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#Options">Options</a>) at_times(ts: []float) -&gt; <a href="#Options">Options</a></pre>
+<pre>pub fn (o: <a href="#Options">Options</a>) at_times(ts: []float) -&gt; <a href="#Options">Options</a></pre>
 <p>The options with the states reported at these times.</p>
 </div>
 <h4 id="Options.with_max_step"><a href="#Options.with_max_step">fn (Options) with_max_step</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#Options">Options</a>) with_max_step(h: float) -&gt; <a href="#Options">Options</a></pre>
+<pre>pub fn (o: <a href="#Options">Options</a>) with_max_step(h: float) -&gt; <a href="#Options">Options</a></pre>
 <p>The options with this largest step.</p>
 </div>
 <h3 id="Solution"><a href="#Solution">struct Solution</a></h3>
@@ -413,17 +413,17 @@ step&#39;s interpolant.</p>
 in the state&#39;s unit and the times in the time&#39;s.</p>
 <h4 id="OptionsIn.radau"><a href="#OptionsIn.radau">fn (OptionsIn) radau</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#OptionsIn">OptionsIn</a>[U, T]) radau() -&gt; <a href="#OptionsIn">OptionsIn</a>[U, T]</pre>
+<pre>pub fn (o: <a href="#OptionsIn">OptionsIn</a>[U, T]) radau() -&gt; <a href="#OptionsIn">OptionsIn</a>[U, T]</pre>
 <p>The options with Radau IIA as the method.</p>
 </div>
 <h4 id="OptionsIn.with_rtol"><a href="#OptionsIn.with_rtol">fn (OptionsIn) with_rtol</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#OptionsIn">OptionsIn</a>[U, T]) with_rtol(rtol: float) -&gt; <a href="#OptionsIn">OptionsIn</a>[U, T]</pre>
+<pre>pub fn (o: <a href="#OptionsIn">OptionsIn</a>[U, T]) with_rtol(rtol: float) -&gt; <a href="#OptionsIn">OptionsIn</a>[U, T]</pre>
 <p>The options with this relative tolerance.</p>
 </div>
 <h4 id="OptionsIn.dense_output"><a href="#OptionsIn.dense_output">fn (OptionsIn) dense_output</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#OptionsIn">OptionsIn</a>[U, T]) dense_output() -&gt; <a href="#OptionsIn">OptionsIn</a>[U, T]</pre>
+<pre>pub fn (o: <a href="#OptionsIn">OptionsIn</a>[U, T]) dense_output() -&gt; <a href="#OptionsIn">OptionsIn</a>[U, T]</pre>
 <p>The options with the interpolants kept, for <code>SolutionIn.at</code>.</p>
 </div>
 <h3 id="SolutionIn"><a href="#SolutionIn">struct SolutionIn</a></h3>

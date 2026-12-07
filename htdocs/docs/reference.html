@@ -37,13 +37,13 @@
 <p>This page is what an agent needs to write deox. It is a reference,
 not a tutorial.
 SPEC.md (semantics) and SYNTAX.md (spelling) are the full texts; a
-pointer such as SPEC §2.9 names the section that says more. Every
-program here is compiled and run by the test suite, and every error
+pointer like SPEC §2.9 names the section that says more. Every
+program here is compiled and run by the tests, and every error
 shown is the compiler's.</p>
 <p>Work in a loop: write the file, run <code>deox check</code>, and apply the fix
 the error states. Errors are written as instructions, most with the
 edit that fixes them, and <code>deox fix PATH</code> applies those edits. <code>deox
-fmt</code> formats; it has no options.</p>
+fmt</code> formats, with no options.</p>
 <h2 id="1-a-program"><a href="#1-a-program">1. A program</a></h2>
 <p>A file is a package's source, UTF-8, ending in <code>.dx</code>. <code>fn main()</code> is
 the entry point; <code>fn main() -&gt; Result[(), Error]</code> may fail, and then
@@ -285,7 +285,7 @@ field, a return each copy it, which costs a count and not the
 bytes, and <code>a</code> stays.</li>
 <li><strong>A resource has one owner.</strong> A type with a destructor moves:
 <code>let b = a</code> or an <code>own</code> parameter takes it, and <code>a</code> cannot be used
-afterwards.</li>
+again.</li>
 <li><strong>A parameter borrows by default.</strong> <code>mut</code> lends it to be changed and
 the call says <code>&amp;x</code>; <code>own</code> takes a resource. A receiver takes the
 same modes.</li>
@@ -487,7 +487,7 @@ may be <code>return ...</code>, <code>break</code>, <code>continue</code> or <co
 <li><code>return Ok</code> is <code>Ok(())</code>.</li>
 <li><code>panic("why")</code> is for bugs: the program stops with the message and
 a trace.
-<code>assert(cond, "why")</code> panics when the condition is false.</li>
+<code>assert(cond, "why")</code> panics when <code>cond</code> is false.</li>
 <li><code>onexit f()</code> runs at the end of the block; <code>onerror</code> only when it
 leaves through an error. A value with a destructor, a file, is
 dropped when its block ends: <code>let f = os.open(p)?</code> closes <code>f</code> there.
@@ -551,13 +551,13 @@ tasks changing one list does not compile.</li>
 </ul>
 <h2 id="6-the-library"><a href="#6-the-library">6. The library</a></h2>
 <p>A package is imported by path, <code>import "encoding/json"</code>, and used by
-its last element, <code>json.parse</code>. <code>deox doc PKG</code> prints a package's
-documentation and <code>deox doc PKG NAME</code> one declaration; <code>deox doc std</code>
+its last element, <code>json.parse</code>. <code>deox doc PKG</code> prints a package
+and <code>deox doc PKG NAME</code> one declaration; <code>deox doc std</code>
 lists the packages. Always in scope (the prelude): <code>println</code>, <code>print</code>,
-<code>eprintln</code>, <code>eprint</code>, <code>panic</code>, <code>assert</code>, <code>replace</code>, <code>swap</code>, <code>close</code>, the collections, <code>Option</code>,
+<code>eprintln</code>, <code>eprint</code>, <code>panic</code>, <code>assert</code>, <code>replace</code>, <code>swap</code>, <code>drop</code>, <code>close</code>, the collections, <code>Option</code>,
 <code>Result</code>, <code>Error</code>, a <code>mut</code> string's pushes, and the iterator functions.</p>
-<p>The blocks below are what <code>deox doc -brief PKG NAME...</code> prints for the
-declarations agents use most.</p>
+<p>Below, <code>deox doc -brief PKG NAME...</code> for the declarations agents use
+most.</p>
 <p>&lt;!-- std prelude: List.push List.pop List.get List.len List.first List.last
 List.insert List.remove List.contains List.index_of List.sort
 List.map List.extend List.reverse List.clear List.truncate
@@ -574,7 +574,7 @@ fn (l: List[T]) get(i: int) -&gt; borrow Option[T]  // The element at i, borrowe
 fn (l: List[T]) len() -&gt; int  // The number of elements.
 fn (l: List[T]) first() -&gt; borrow Option[T]  // The first element.
 fn (l: List[T]) last() -&gt; borrow Option[T]  // The last element.
-fn (l: mut List[T]) insert(i: int, x: own T)  // Inserts x at i, shifting the rest up; i may be len().
+fn (l: mut List[T]) insert(i: int, x: T)  // Inserts x at i, shifting the rest up; i may be len(). Keeps x.
 fn (l: mut List[T]) remove(i: int) -&gt; T  // Removes and returns the element at i, shifting the rest down.
 fn (l: List[T]) contains(x: T) -&gt; bool  // Whether some element equals x by `==`, searching from the front: a linear scan.
 fn (l: List[T]) index_of(x: T) -&gt; Option[int]  // The index of the first element equal to x.
@@ -584,7 +584,7 @@ fn (l: mut List[T]) extend(other: own List[T])  // Moves the elements of other o
 fn (l: mut List[T]) reverse()  // Reverses the order of the elements, in place.
 fn (l: mut List[T]) clear()  // Removes every element, keeping the list's storage for reuse.
 fn (l: mut List[T]) truncate(n: int)  // Drops the elements from index n on; a list of n or fewer is left alone.
-fn (l: own List[T]) into_iter() -&gt; ListIter[T]  // Consumes the list into an iterator over its elements, in order.
+fn (l: List[T]) into_iter() -&gt; ListIter[T]  // Consumes the list into an iterator over its elements, in order. Keeps l.
 fn (m: mut Map[K, V]) insert(k: own K, v: own V)  // Sets the value of k to v, replacing the value of a key already present.
 fn (m: Map[K, V]) get(k: K) -&gt; borrow Option[V]  // The value of k, borrowed from the map, or None when k is not a key.
 fn (m: Map[K, V]) contains(k: K) -&gt; bool  // Whether k is a key.
@@ -594,7 +594,7 @@ fn (m: Map[K, V]) keys() -&gt; List[K]  // Copies of the keys, in no particular 
 fn (m: Map[K, V]) values() -&gt; List[V]  // Copies of the values, in no particular order.
 fn (m: mut Map[K, V]) update(k: K, f: fn(mut V)) -&gt; bool  // Runs f on the value of k, in place; false when k is absent.
 fn (m: mut Map[K, V]) upsert(k: own K, init: own V, f: fn(mut V))  // Inserts init under k when k is absent, then runs f on the value of k, in place.
-fn (s: mut Set[T]) insert(x: own T) -&gt; bool  // Adds x; false when it was already there.
+fn (s: mut Set[T]) insert(x: T) -&gt; bool  // Adds x; false when it was already there. Keeps x.
 fn (s: Set[T]) contains(x: T) -&gt; bool  // Whether x is a member.
 fn (s: mut Set[T]) remove(x: T) -&gt; bool  // Removes x; false when it was not there.
 fn (s: Set[T]) len() -&gt; int  // The number of members.
@@ -608,14 +608,14 @@ fn (o: Option[T]) is_none() -&gt; bool  // Whether no value is there: `o == None
 fn (o: mut Option[T]) take() -&gt; Option[T]  // Leaves None in the option and returns what it held: the payload moves out of a field without a flag or a copy.
 fn (r: own Result[T, E]) wrap(msg: string) -&gt; Result[T, Error]  // Attach context to an error on the way out (SPEC §7.3).
 fn range(lo: int, hi: int) -&gt; RangeIter  // An iterator over lo, lo + 1, and so on up to hi - 1; none at all when hi is not above lo.
-fn map[I: Iterator, U](it: own I, f: own fn(I.Item) -&gt; U) -&gt; Mapped[I, U]  // An iterator over f applied to each element of it.
-fn filter[I: Iterator](it: own I, keep: own fn(I.Item) -&gt; bool) -&gt; Filtered[I]  // An iterator over the elements of it for which keep returns true, in order.
-fn enumerate[I: Iterator](it: own I) -&gt; Enumerated[I]  // An iterator over (index, element) pairs, the index counting from 0.
-fn zip[A: Iterator, B: Iterator](a: own A, b: own B) -&gt; Zipped[A, B]  // An iterator over pairs of the elements of a and b, ending when either one ends.
-fn fold[I: Iterator, A](it: own I, init: own A, f: fn(A, I.Item) -&gt; A) -&gt; A  // fold(it, init, f): f over the elements, from init.
-fn collect[I, T](it: own I) -&gt; List[T] where I: Iterator, I.Item == T  // The elements, in a list.
-fn any[I: Iterator](it: own I, pred: fn(I.Item) -&gt; bool) -&gt; bool  // Whether some element satisfies pred.
-fn all[I: Iterator](it: own I, pred: fn(I.Item) -&gt; bool) -&gt; bool  // Whether every element satisfies pred.</pre>
+fn map[I: Iterator, U](it: I, f: fn(I.Item) -&gt; U) -&gt; Mapped[I, U]  // An iterator over f applied to each element of it. Keeps it, f.
+fn filter[I: Iterator](it: I, keep: fn(I.Item) -&gt; bool) -&gt; Filtered[I]  // An iterator over the elements of it for which keep returns true, in order. Keeps it, keep.
+fn enumerate[I: Iterator](it: I) -&gt; Enumerated[I]  // An iterator over (index, element) pairs, the index counting from 0. Keeps it.
+fn zip[A: Iterator, B: Iterator](a: A, b: B) -&gt; Zipped[A, B]  // An iterator over pairs of the elements of a and b, ending when either one ends. Keeps a, b.
+fn fold[I: Iterator, A](it: I, init: A, f: fn(A, I.Item) -&gt; A) -&gt; A  // fold(it, init, f): f over the elements, from init. Keeps it, init.
+fn collect[I, T](it: I) -&gt; List[T] where I: Iterator, I.Item == T  // The elements, in a list. Keeps it.
+fn any[I: Iterator](it: I, pred: fn(I.Item) -&gt; bool) -&gt; bool  // Whether some element satisfies pred. Keeps it.
+fn all[I: Iterator](it: I, pred: fn(I.Item) -&gt; bool) -&gt; bool  // Whether every element satisfies pred. Keeps it.</pre>
 <p>&lt;!-- std strings: split join fields lines trim_space trim trim_prefix trim_suffix
 starts_with ends_with contains index count replace repeat to_upper
 to_lower parse_int parse_float runes rune_count pad_left --&gt;</p>
@@ -727,8 +727,8 @@ fn (r: Response) ok() -&gt; bool  // Whether the status is 2xx.</pre>
 <pre class="code">package task
 fn scope() -&gt; Scope[prelude.Error]  // A scope whose tasks return any error, boxed: Scope[Error].new().
 fn cancelled() -&gt; bool  // Whether the scope the current task belongs to has been cancelled; false outside a scope.
-fn (s: Scope[E]) start[T](f: own fn() -&gt; Result[T, E]) -&gt; Handle[T]  // Starts f as a task of the scope and returns the handle its result comes back through.
-fn (s: own Scope[E]) wait() -&gt; Result[(), E]  // Parks until every task of the scope has ended, and returns the first error one of them returned, or Ok when none did.
+fn (s: Scope[E]) start[T](f: fn() -&gt; Result[T, E]) -&gt; Handle[T]  // Starts f as a task of the scope and returns the handle its result comes back through. Keeps f.
+fn (s: Scope[E]) wait() -&gt; Result[(), E]  // Parks until every task of the scope has ended, and returns the first error one of them returned, or Ok when none did. Keeps s.
 fn (h: own Handle[T]) take() -&gt; T  // The task's result.</pre>
 <pre class="code">package sync
 fn mutex[T: shareable](v: own T) -&gt; Mutex[T]  // Wraps v in a new lock.

@@ -110,61 +110,61 @@ can be.</p>
 <li><a href="#label_for"><code>pub fn label_for[M](id: string) -&gt; Attr[M]</code></a></li>
 <li><a href="#checked"><code>pub fn checked[M](on: bool) -&gt; Attr[M]</code></a></li>
 <li><a href="#disabled"><code>pub fn disabled[M](on: bool) -&gt; Attr[M]</code></a></li>
-<li><a href="#on"><code>pub fn on[M](event: string, m: own M) -&gt; Attr[M]</code></a></li>
-<li><a href="#on_click"><code>pub fn on_click[M](m: own M) -&gt; Attr[M]</code></a></li>
-<li><a href="#on_change"><code>pub fn on_change[M](m: own M) -&gt; Attr[M]</code></a></li>
-<li><a href="#on_submit"><code>pub fn on_submit[M](m: own M) -&gt; Attr[M]</code></a></li>
-<li><a href="#on_input"><code>pub fn on_input[M](f: own fn(string) -&gt; M) -&gt; Attr[M]</code></a></li>
-<li><a href="#on_key"><code>pub fn on_key[M](key: string, m: own M) -&gt; Attr[M]</code></a></li>
-<li><a href="#on_enter"><code>pub fn on_enter[M](m: own M) -&gt; Attr[M]</code></a></li>
+<li><a href="#on"><code>pub fn on[M](event: string, m: M) -&gt; Attr[M]</code></a></li>
+<li><a href="#on_click"><code>pub fn on_click[M](m: M) -&gt; Attr[M]</code></a></li>
+<li><a href="#on_change"><code>pub fn on_change[M](m: M) -&gt; Attr[M]</code></a></li>
+<li><a href="#on_submit"><code>pub fn on_submit[M](m: M) -&gt; Attr[M]</code></a></li>
+<li><a href="#on_input"><code>pub fn on_input[M](f: fn(string) -&gt; M) -&gt; Attr[M]</code></a></li>
+<li><a href="#on_key"><code>pub fn on_key[M](key: string, m: M) -&gt; Attr[M]</code></a></li>
+<li><a href="#on_enter"><code>pub fn on_enter[M](m: M) -&gt; Attr[M]</code></a></li>
 <li><a href="#text"><code>pub fn text[M](s: string) -&gt; Node[M]</code></a></li>
-<li><a href="#el"><code>pub fn el[M](tag: string, attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#keyed"><code>pub fn keyed[K: formattable, M](key: K, node: own Node[M]) -&gt; Node[M]</code></a></li>
-<li><a href="#map"><code>pub fn map[A, B](node: own Node[A], f: own fn(A) -&gt; B) -&gt; Node[B]</code></a></li>
-<li><a href="#div"><code>pub fn div[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#span"><code>pub fn span[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#p"><code>pub fn p[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#a"><code>pub fn a[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#button"><code>pub fn button[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#ul"><code>pub fn ul[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#ol"><code>pub fn ol[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#li"><code>pub fn li[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#h1"><code>pub fn h1[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#h2"><code>pub fn h2[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#h3"><code>pub fn h3[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#section"><code>pub fn section[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#header"><code>pub fn header[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#footer"><code>pub fn footer[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#nav"><code>pub fn nav[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#form"><code>pub fn form[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#label"><code>pub fn label[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#textarea"><code>pub fn textarea[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#table"><code>pub fn table[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#thead"><code>pub fn thead[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#tbody"><code>pub fn tbody[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#tr"><code>pub fn tr[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#th"><code>pub fn th[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#td"><code>pub fn td[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#pre"><code>pub fn pre[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#code"><code>pub fn code[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#strong"><code>pub fn strong[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#em"><code>pub fn em[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#svg"><code>pub fn svg[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#link"><code>pub fn link[M](url: string, attrs: own List[Attr[M]], children: own List[Node[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#input"><code>pub fn input[M](attrs: own List[Attr[M]]) -&gt; Node[M]</code></a></li>
-<li><a href="#img"><code>pub fn img[M](attrs: own List[Attr[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#el"><code>pub fn el[M](tag: string, attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#keyed"><code>pub fn keyed[K: formattable, M](key: K, node: Node[M]) -&gt; Node[M]</code></a></li>
+<li><a href="#map"><code>pub fn map[A, B](node: Node[A], f: fn(A) -&gt; B) -&gt; Node[B]</code></a></li>
+<li><a href="#div"><code>pub fn div[M](attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#span"><code>pub fn span[M](attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#p"><code>pub fn p[M](attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#a"><code>pub fn a[M](attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#button"><code>pub fn button[M](attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#ul"><code>pub fn ul[M](attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#ol"><code>pub fn ol[M](attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#li"><code>pub fn li[M](attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#h1"><code>pub fn h1[M](attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#h2"><code>pub fn h2[M](attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#h3"><code>pub fn h3[M](attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#section"><code>pub fn section[M](attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#header"><code>pub fn header[M](attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#footer"><code>pub fn footer[M](attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#nav"><code>pub fn nav[M](attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#form"><code>pub fn form[M](attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#label"><code>pub fn label[M](attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#textarea"><code>pub fn textarea[M](attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#table"><code>pub fn table[M](attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#thead"><code>pub fn thead[M](attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#tbody"><code>pub fn tbody[M](attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#tr"><code>pub fn tr[M](attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#th"><code>pub fn th[M](attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#td"><code>pub fn td[M](attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#pre"><code>pub fn pre[M](attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#code"><code>pub fn code[M](attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#strong"><code>pub fn strong[M](attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#em"><code>pub fn em[M](attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#svg"><code>pub fn svg[M](attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#link"><code>pub fn link[M](url: string, attrs: List[Attr[M]], children: List[Node[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#input"><code>pub fn input[M](attrs: List[Attr[M]]) -&gt; Node[M]</code></a></li>
+<li><a href="#img"><code>pub fn img[M](attrs: List[Attr[M]]) -&gt; Node[M]</code></a></li>
 <li><a href="#br"><code>pub fn br[M]() -&gt; Node[M]</code></a></li>
 <li><a href="#hr"><code>pub fn hr[M]() -&gt; Node[M]</code></a></li>
-<li><a href="#checkbox"><code>pub fn checkbox[M](on: bool, m: own M) -&gt; Node[M]</code></a></li>
+<li><a href="#checkbox"><code>pub fn checkbox[M](on: bool, m: M) -&gt; Node[M]</code></a></li>
 <li><a href="#html"><code>pub fn html[M](node: Node[M]) -&gt; string</code></a></li>
 <li><a href="#none"><code>pub fn none[M]() -&gt; Cmd[M]</code></a></li>
-<li><a href="#task"><code>pub fn task[M](f: own fn() -&gt; M) -&gt; Cmd[M]</code></a></li>
-<li><a href="#after"><code>pub fn after[M](ms: int, m: own M) -&gt; Cmd[M]</code></a></li>
-<li><a href="#on_window"><code>pub fn on_window[M](event: string, f: own fn() -&gt; M) -&gt; Cmd[M]</code></a></li>
-<li><a href="#on_address"><code>pub fn on_address[M](f: own fn(string) -&gt; M) -&gt; Cmd[M]</code></a></li>
+<li><a href="#task"><code>pub fn task[M](f: fn() -&gt; M) -&gt; Cmd[M]</code></a></li>
+<li><a href="#after"><code>pub fn after[M](ms: int, m: M) -&gt; Cmd[M]</code></a></li>
+<li><a href="#on_window"><code>pub fn on_window[M](event: string, f: fn() -&gt; M) -&gt; Cmd[M]</code></a></li>
+<li><a href="#on_address"><code>pub fn on_address[M](f: fn(string) -&gt; M) -&gt; Cmd[M]</code></a></li>
 <li><a href="#push_url"><code>pub fn push_url[M](url: string) -&gt; Cmd[M]</code></a></li>
 <li><a href="#replace_url"><code>pub fn replace_url[M](url: string) -&gt; Cmd[M]</code></a></li>
-<li><a href="#batch"><code>pub fn batch[M](cmds: own List[Cmd[M]]) -&gt; Cmd[M]</code></a></li>
+<li><a href="#batch"><code>pub fn batch[M](cmds: List[Cmd[M]]) -&gt; Cmd[M]</code></a></li>
 <li><a href="#stop"><code>pub fn stop[M]() -&gt; Cmd[M]</code></a></li>
 <li><a href="#Attr"><code>pub struct Attr[M] { ... }</code></a></li>
 <li><a href="#Node"><code>pub struct Node[M] { ... }</code></a></li>
@@ -234,33 +234,33 @@ declarations are joined, in order, into one style attribute.</p>
 <pre>pub fn disabled[M](on: bool) -&gt; <a href="#Attr">Attr</a>[M]</pre>
 <p>The disabled flag of a control, when on is true.</p>
 <h3 id="on"><a href="#on">fn on</a></h3>
-<pre>pub fn on[M](event: string, m: own M) -&gt; <a href="#Attr">Attr</a>[M]</pre>
+<pre>pub fn on[M](event: string, m: M) -&gt; <a href="#Attr">Attr</a>[M]</pre>
 <p>A handler: the event named sends m. An event&#39;s name is a name as an
 attribute&#39;s is.</p>
 <h3 id="on_click"><a href="#on_click">fn on_click</a></h3>
-<pre>pub fn on_click[M](m: own M) -&gt; <a href="#Attr">Attr</a>[M]</pre>
+<pre>pub fn on_click[M](m: M) -&gt; <a href="#Attr">Attr</a>[M]</pre>
 <p>A click sends m.</p>
 <h3 id="on_change"><a href="#on_change">fn on_change</a></h3>
-<pre>pub fn on_change[M](m: own M) -&gt; <a href="#Attr">Attr</a>[M]</pre>
+<pre>pub fn on_change[M](m: M) -&gt; <a href="#Attr">Attr</a>[M]</pre>
 <p>A change of a checkbox, or of an input once it is left, sends m.</p>
 <h3 id="on_submit"><a href="#on_submit">fn on_submit</a></h3>
-<pre>pub fn on_submit[M](m: own M) -&gt; <a href="#Attr">Attr</a>[M]</pre>
+<pre>pub fn on_submit[M](m: M) -&gt; <a href="#Attr">Attr</a>[M]</pre>
 <p>The form&#39;s submission sends m.</p>
 <h3 id="on_input"><a href="#on_input">fn on_input</a></h3>
-<pre>pub fn on_input[M](f: own fn(string) -&gt; M) -&gt; <a href="#Attr">Attr</a>[M]</pre>
+<pre>pub fn on_input[M](f: fn(string) -&gt; M) -&gt; <a href="#Attr">Attr</a>[M]</pre>
 <p>Each change of an input&#39;s text sends what f makes of the text.</p>
 <h3 id="on_key"><a href="#on_key">fn on_key</a></h3>
-<pre>pub fn on_key[M](key: string, m: own M) -&gt; <a href="#Attr">Attr</a>[M]</pre>
+<pre>pub fn on_key[M](key: string, m: M) -&gt; <a href="#Attr">Attr</a>[M]</pre>
 <p>Pressing the key named, as the keyboard event&#39;s key names it
 (&#34;Enter&#34;, &#34;Escape&#34;, &#34;a&#34;), sends m.</p>
 <h3 id="on_enter"><a href="#on_enter">fn on_enter</a></h3>
-<pre>pub fn on_enter[M](m: own M) -&gt; <a href="#Attr">Attr</a>[M]</pre>
+<pre>pub fn on_enter[M](m: M) -&gt; <a href="#Attr">Attr</a>[M]</pre>
 <p>Pressing Enter sends m.</p>
 <h3 id="text"><a href="#text">fn text</a></h3>
 <pre>pub fn text[M](s: string) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>A text. html escapes it.</p>
 <h3 id="el"><a href="#el">fn el</a></h3>
-<pre>pub fn el[M](tag: string, attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn el[M](tag: string, attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>The element tag with its attributes and handlers and its children.
 The functions named after the common elements call it. A tag is a
 name as an attribute&#39;s is. It is a panic for an element that holds
@@ -268,102 +268,102 @@ nothing (br, hr, img, input and the like) to be given a child, and
 for two children to have the same key: the message names the key
 and the element.</p>
 <h3 id="keyed"><a href="#keyed">fn keyed</a></h3>
-<pre>pub fn keyed[K: formattable, M](key: K, node: own <a href="#Node">Node</a>[M]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn keyed[K: formattable, M](key: K, node: <a href="#Node">Node</a>[M]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>node, named key among its siblings: when a list changes, the child
 of a key keeps its element, wherever it moves. A key is written as
 an f-string writes it, so 7 and &#34;7&#34; are one key. Keys are unique
 among the children of an element.</p>
 <h3 id="map"><a href="#map">fn map</a></h3>
-<pre>pub fn map[A, B](node: own <a href="#Node">Node</a>[A], f: own fn(A) -&gt; B) -&gt; <a href="#Node">Node</a>[B]</pre>
+<pre>pub fn map[A, B](node: <a href="#Node">Node</a>[A], f: fn(A) -&gt; B) -&gt; <a href="#Node">Node</a>[B]</pre>
 <p>node with every message its handlers send passed through f: a child
 component&#39;s tree, of messages of its own, made one of its parent&#39;s.
 The elements, attributes, texts and keys are node&#39;s.</p>
 <h3 id="div"><a href="#div">fn div</a></h3>
-<pre>pub fn div[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn div[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>A div.</p>
 <h3 id="span"><a href="#span">fn span</a></h3>
-<pre>pub fn span[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn span[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>A span.</p>
 <h3 id="p"><a href="#p">fn p</a></h3>
-<pre>pub fn p[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn p[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>A paragraph.</p>
 <h3 id="a"><a href="#a">fn a</a></h3>
-<pre>pub fn a[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn a[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>A link.</p>
 <h3 id="button"><a href="#button">fn button</a></h3>
-<pre>pub fn button[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn button[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>A button.</p>
 <h3 id="ul"><a href="#ul">fn ul</a></h3>
-<pre>pub fn ul[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn ul[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>A list without an order.</p>
 <h3 id="ol"><a href="#ol">fn ol</a></h3>
-<pre>pub fn ol[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn ol[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>A list in order.</p>
 <h3 id="li"><a href="#li">fn li</a></h3>
-<pre>pub fn li[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn li[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>An item of a list.</p>
 <h3 id="h1"><a href="#h1">fn h1</a></h3>
-<pre>pub fn h1[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn h1[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>A heading of the first level.</p>
 <h3 id="h2"><a href="#h2">fn h2</a></h3>
-<pre>pub fn h2[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn h2[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>A heading of the second level.</p>
 <h3 id="h3"><a href="#h3">fn h3</a></h3>
-<pre>pub fn h3[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn h3[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>A heading of the third level.</p>
 <h3 id="section"><a href="#section">fn section</a></h3>
-<pre>pub fn section[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn section[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>A section.</p>
 <h3 id="header"><a href="#header">fn header</a></h3>
-<pre>pub fn header[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn header[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>A header.</p>
 <h3 id="footer"><a href="#footer">fn footer</a></h3>
-<pre>pub fn footer[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn footer[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>A footer.</p>
 <h3 id="nav"><a href="#nav">fn nav</a></h3>
-<pre>pub fn nav[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn nav[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>A navigation block.</p>
 <h3 id="form"><a href="#form">fn form</a></h3>
-<pre>pub fn form[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn form[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>A form.</p>
 <h3 id="label"><a href="#label">fn label</a></h3>
-<pre>pub fn label[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn label[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>A label.</p>
 <h3 id="textarea"><a href="#textarea">fn textarea</a></h3>
-<pre>pub fn textarea[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn textarea[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>A text area; its text is its child.</p>
 <h3 id="table"><a href="#table">fn table</a></h3>
-<pre>pub fn table[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn table[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>A table.</p>
 <h3 id="thead"><a href="#thead">fn thead</a></h3>
-<pre>pub fn thead[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn thead[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>A table&#39;s head.</p>
 <h3 id="tbody"><a href="#tbody">fn tbody</a></h3>
-<pre>pub fn tbody[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn tbody[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>A table&#39;s body.</p>
 <h3 id="tr"><a href="#tr">fn tr</a></h3>
-<pre>pub fn tr[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn tr[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>A table&#39;s row.</p>
 <h3 id="th"><a href="#th">fn th</a></h3>
-<pre>pub fn th[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn th[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>A heading cell of a table.</p>
 <h3 id="td"><a href="#td">fn td</a></h3>
-<pre>pub fn td[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn td[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>A cell of a table.</p>
 <h3 id="pre"><a href="#pre">fn pre</a></h3>
-<pre>pub fn pre[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn pre[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>Text kept as written, spaces and lines.</p>
 <h3 id="code"><a href="#code">fn code</a></h3>
-<pre>pub fn code[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn code[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>Code.</p>
 <h3 id="strong"><a href="#strong">fn strong</a></h3>
-<pre>pub fn strong[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn strong[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>Strong importance.</p>
 <h3 id="em"><a href="#em">fn em</a></h3>
-<pre>pub fn em[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn em[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>Emphasis.</p>
 <h3 id="svg"><a href="#svg">fn svg</a></h3>
-<pre>pub fn svg[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn svg[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>An svg element: a drawing. What it holds is made as SVG&#39;s own
 elements, each by its name with el, whose case is kept as its
 attributes&#39; is: el(&#34;circle&#34;, [attr(&#34;r&#34;, &#34;4&#34;)], []),
@@ -372,7 +372,7 @@ an element is SVG&#39;s when it is an svg or stands in one, and HTML&#39;s
 again in a foreignObject, a desc or a title, which is how a browser
 reads the HTML that html writes of the same tree.</p>
 <h3 id="link"><a href="#link">fn link</a></h3>
-<pre>pub fn link[M](url: string, attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: own <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn link[M](url: string, attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]], children: <a href="prelude.html#List">List</a>[<a href="#Node">Node</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>A link to an address of the same site, which the page follows
 without loading a page: a click makes url the page&#39;s address, as
 push_url does, and what on_address hears is sent, so the component
@@ -382,10 +382,10 @@ new tab or copies it, to a page whose script has not run, and to
 html on a server: a click with a modifier key held or with another
 button, and a link given a target, are left to the browser.</p>
 <h3 id="input"><a href="#input">fn input</a></h3>
-<pre>pub fn input[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn input[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>An input, which holds nothing.</p>
 <h3 id="img"><a href="#img">fn img</a></h3>
-<pre>pub fn img[M](attrs: own <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn img[M](attrs: <a href="prelude.html#List">List</a>[<a href="#Attr">Attr</a>[M]]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>An image, which holds nothing.</p>
 <h3 id="br"><a href="#br">fn br</a></h3>
 <pre>pub fn br[M]() -&gt; <a href="#Node">Node</a>[M]</pre>
@@ -394,7 +394,7 @@ button, and a link given a target, are left to the browser.</p>
 <pre>pub fn hr[M]() -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>A rule between two parts.</p>
 <h3 id="checkbox"><a href="#checkbox">fn checkbox</a></h3>
-<pre>pub fn checkbox[M](on: bool, m: own M) -&gt; <a href="#Node">Node</a>[M]</pre>
+<pre>pub fn checkbox[M](on: bool, m: M) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>A checkbox, ticked when on is true, whose change sends m.</p>
 <h3 id="html"><a href="#html">fn html</a></h3>
 <pre>pub fn html[M](node: <a href="#Node">Node</a>[M]) -&gt; string</pre>
@@ -413,7 +413,7 @@ pub fn none[M]() -&gt; <a href="#Cmd">Cmd</a>[M]</pre>
 <p>Nothing to do.</p>
 <h3 id="task"><a href="#task">fn task</a></h3>
 <pre>@noblock
-pub fn task[M](f: own fn() -&gt; M) -&gt; <a href="#Cmd">Cmd</a>[M]</pre>
+pub fn task[M](f: fn() -&gt; M) -&gt; <a href="#Cmd">Cmd</a>[M]</pre>
 <p>Runs f as a task of the component&#39;s, which may wait as update may
 not (a request, a file), and sends the message it returns.</p>
 <p>In an update f is written where it is passed, a closure that takes
@@ -425,17 +425,17 @@ a parameter that keeps it is not counted against the function that
 wrote it (docs/effects.md). One bound to a name first is.</p>
 <h3 id="after"><a href="#after">fn after</a></h3>
 <pre>@noblock
-pub fn after[M](ms: int, m: own M) -&gt; <a href="#Cmd">Cmd</a>[M]</pre>
+pub fn after[M](ms: int, m: M) -&gt; <a href="#Cmd">Cmd</a>[M]</pre>
 <p>Sends m after ms milliseconds.</p>
 <h3 id="on_window"><a href="#on_window">fn on_window</a></h3>
 <pre>@noblock
-pub fn on_window[M](event: string, f: own fn() -&gt; M) -&gt; <a href="#Cmd">Cmd</a>[M]</pre>
+pub fn on_window[M](event: string, f: fn() -&gt; M) -&gt; <a href="#Cmd">Cmd</a>[M]</pre>
 <p>From now on, sends what f returns each time the page&#39;s window has
 the event named: &#34;hashchange&#34; when the address&#39;s fragment changes,
 &#34;resize&#34;, &#34;online&#34;. f reads what it needs of the page then.</p>
 <h3 id="on_address"><a href="#on_address">fn on_address</a></h3>
 <pre>@noblock
-pub fn on_address[M](f: own fn(string) -&gt; M) -&gt; <a href="#Cmd">Cmd</a>[M]</pre>
+pub fn on_address[M](f: fn(string) -&gt; M) -&gt; <a href="#Cmd">Cmd</a>[M]</pre>
 <p>From now on, sends what f returns for the page&#39;s address each time
 the address changes: when the reader goes back or forward, and when
 the component itself goes somewhere with push_url or replace_url.
@@ -459,7 +459,7 @@ then passes over: for an address that only refines the one before,
 a filter typed, a tab chosen.</p>
 <h3 id="batch"><a href="#batch">fn batch</a></h3>
 <pre>@noblock
-pub fn batch[M](cmds: own <a href="prelude.html#List">List</a>[<a href="#Cmd">Cmd</a>[M]]) -&gt; <a href="#Cmd">Cmd</a>[M]</pre>
+pub fn batch[M](cmds: <a href="prelude.html#List">List</a>[<a href="#Cmd">Cmd</a>[M]]) -&gt; <a href="#Cmd">Cmd</a>[M]</pre>
 <p>Every command of cmds.</p>
 <h3 id="stop"><a href="#stop">fn stop</a></h3>
 <pre>@noblock
