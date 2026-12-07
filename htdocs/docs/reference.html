@@ -34,10 +34,8 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>reference.md</b></nav>
 <main>
 <h1 id="deox-a-reference-for-agents"><a href="#deox-a-reference-for-agents">deox: a reference for agents</a></h1>
-<p>This page is what an agent needs to write deox: the
-syntax, the types and ownership, errors, concurrency, the library
-functions most programs call, the toolchain, and the mistakes that
-come from Go, Rust, Python and C. It is a reference, not a tutorial.
+<p>This page is what an agent needs to write deox. It is a reference,
+not a tutorial.
 SPEC.md (semantics) and SYNTAX.md (spelling) are the full texts; a
 pointer such as SPEC §2.9 names the section that says more. Every
 program here is compiled and run by the test suite, and every error
@@ -176,15 +174,14 @@ fields <code>x: float</code>. No arrow means the function returns nothing.</li>
 <li><strong>A body</strong> is a block or <code>=&gt; expr</code>: <code>fn sq(x: int) -&gt; int =&gt; x * x</code>
 is <code>{ return x * x }</code>; <code>if</code>, <code>for</code>, <code>while</code> too. SYNTAX §3, §8.</li>
 <li><strong>Generics in square brackets</strong>: <code>List[int]</code>, <code>Map[string, int]</code>,
-<code>fn f[T: ordered](xs: []T)</code>. Never <code>&lt;T&gt;</code>.</li>
-<li>**<code>let</code> is immutable, <code>let mut</code> changes.** There is no <code>var</code> and no
-<code>:=</code>. Package-level <code>let</code> and <code>let mut</code> exist, and <code>const</code>, a <code>let</code>
-the compiler computes when the program is built, or refuses saying
-why (docs/consteval.md).</li>
+<code>fn f[T: ordered](xs: []T)</code>.</li>
+<li>**<code>let</code> is immutable, <code>let mut</code> changes.** Package-level <code>let</code> and
+<code>let mut</code> exist, and <code>const</code>, a <code>let</code> the compiler computes when the
+program is built, or refuses saying why (docs/consteval.md).</li>
 <li><strong>Methods</strong> are written Go's way, outside the type:
 <code>fn (p: Point) norm2() -&gt; float</code>, with the receiver's mode, <code>mut</code> to
 change it or <code>own</code> to consume it. <code>fn Point.origin()</code> is a function
-on the type, the usual constructor. No <code>impl</code>, no <code>self</code> keyword.</li>
+on the type, the usual constructor.</li>
 <li><strong>Export</strong> with <code>pub</code>, per declaration and per field. A package is a
 directory; a name is used as <code>pkg.name</code> after <code>import "pkg"</code>.</li>
 <li><strong>Interfaces</strong> are satisfied by having the methods, as in Go.
@@ -201,10 +198,10 @@ field, and a guard <code>p if cond =&gt;</code>. <code>if</code> is an expressio
 <li><strong>Loops</strong>: <code>for x in xs</code>, <code>for i in 0..n</code> (exclusive), <code>0..=n</code>
 (inclusive), <code>for (k, v) in m</code>, <code>while cond</code>, <code>loop</code>, <code>while let</code>,
 labels before a loop with <code>break outer</code> and <code>continue outer</code>. No
-C-style <code>for</code>, no <code>++</code>.</li>
+<code>++</code>.</li>
 <li><strong>Closures</strong>: <code>fn(x) =&gt; x * 2</code> or <code>fn(a, b) { return a &lt; b }</code>.
 Parameter types come from where the closure is passed, or are
-written: <code>fn(x: int) =&gt; x * 2</code>. No <code>|x|</code> and no <code>lambda</code>.</li>
+written: <code>fn(x: int) =&gt; x * 2</code>. No <code>lambda</code>.</li>
 <li><strong>Arguments</strong> may be named after the positional ones,
 <code>greet("bob", greeting: "hi")</code>; a parameter may have a default,
 <code>greeting: string = "hello"</code>; the last may be variadic,
@@ -236,13 +233,13 @@ and       &amp;&amp;
 or        ||
 range     ..  ..=
 fallback  or</pre>
-<p><code>!</code> is logical not, <code>~</code> bitwise not, <code>^</code> xor. Assignments, <code>= += -=
-*= /= %= &lt;&lt;= &gt;&gt;= &amp;= |= ^=</code>, are statements. <code>&amp;x</code> appears only at a
-call site (and as a raw pointer inside <code>unsafe</code>), <code>*p</code> only inside
-<code>unsafe</code>. <code>x or y</code> is the fallback of section 4, the lowest operator
-and right-associative. On a type of the program's own, <code>+ - * / %</code>
-and unary <code>-</code> call its methods <code>add sub mul div rem neg</code>, and <code>==</code>
-and <code>&lt;</code> call <code>equals</code> and <code>compare</code>. SYNTAX §14.</p>
+<p><code>!</code> is logical not, <code>~</code> bitwise not, <code>^</code> xor. Assignments, <code>= += -= *=
+/= %= &lt;&lt;= &gt;&gt;= &amp;= |= ^=</code>, are statements. <code>&amp;x</code> appears only at a call
+site (and as a raw pointer inside <code>unsafe</code>), <code>*p</code> only inside
+<code>unsafe</code>. <code>or</code> (section 4) is right-associative. On a type of the
+program's own, <code>+ - * / %</code> and unary <code>-</code> call its methods <code>add sub mul
+div rem neg</code>, and <code>==</code> and <code>&lt;</code> call <code>equals</code> and <code>compare</code>.
+SYNTAX §14.</p>
 <p>Attributes stand before a declaration; the set is closed:
 <code>@test</code>, <code>@bench</code>, <code>@fuzz</code>, <code>@ct_test(n)</code> (test functions), <code>@inline</code>, <code>@noinline</code>,
 <code>@cold</code>, <code>@deprecated("why")</code>, <code>@nonexhaustive</code> (an enum callers must
@@ -263,7 +260,6 @@ in their chapters (section 10).</p>
 float               64 bits, the ordinary float: 1.5 with no type wanted is one
 i8..i128 u8..u128   fixed widths;  f32 f64;  bool;  rune;  never
 string              UTF-8 bytes; s.len() is bytes, s[i] a u8, s[a..b] a substring;
-                    a mut one grows: s += t, s.push_byte(b), s.push_rune(r)
 bytes               bytes that need not be text
 [4]u8  []u8         an array (length in the type), a slice (a borrowed view)
 List[T]  Map[K, V]  Set[T]  Deque[T]  Heap[T]  OrderedMap[K, V]
@@ -488,7 +484,6 @@ variant that holds it.</li>
 <li><code>x or y</code> takes the value of an <code>Ok</code> or a <code>Some</code>, or else <code>y</code>, which
 may be <code>return ...</code>, <code>break</code>, <code>continue</code> or <code>panic(...)</code>.</li>
 <li><code>.wrap("context")</code> boxes an error with a prefix.</li>
-<li>**An ignored <code>Result</code> is a compile error.** Use it, or write <code>discard</code>.</li>
 <li><code>return Ok</code> is <code>Ok(())</code>.</li>
 <li><code>panic("why")</code> is for bugs: the program stops with the message and
 a trace.
@@ -561,9 +556,7 @@ documentation and <code>deox doc PKG NAME</code> one declaration; <code>deox doc
 lists the packages. Always in scope (the prelude): <code>println</code>, <code>print</code>,
 <code>eprintln</code>, <code>eprint</code>, <code>panic</code>, <code>assert</code>, <code>replace</code>, <code>swap</code>, <code>close</code>, the collections, <code>Option</code>,
 <code>Result</code>, <code>Error</code>, a <code>mut</code> string's pushes, and the iterator functions.</p>
-<p>Beyond what the signatures say: <code>m[k] = v</code> sets a key, <code>opt or default</code>
-and <code>r or default</code> unwrap with a fallback, <code>r?</code> returns the error. The
-blocks below are what <code>deox doc -brief PKG NAME...</code> prints for the
+<p>The blocks below are what <code>deox doc -brief PKG NAME...</code> prints for the
 declarations agents use most.</p>
 <p>&lt;!-- std prelude: List.push List.pop List.get List.len List.first List.last
 List.insert List.remove List.contains List.index_of List.sort
@@ -783,7 +776,7 @@ pub fn words(text: string) -&gt; Map[string, int] {
 ok   empty_text (2ms)
 ok: 2 passed</pre>
 <p>The commands:</p>
-<pre class="code">deox check PATH         type-check a file or a package: run this after every edit
+<pre class="code">deox check PATH         type-check a file or a package
 deox fix PATH           apply the fixes the errors spell out
 deox fmt PATH           format in place; -l lists the files it would change
 deox run PATH [ARG...]  build and run
