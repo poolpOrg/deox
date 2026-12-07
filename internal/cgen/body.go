@@ -4107,13 +4107,22 @@ func (g *Gen) adapted(ci *checker.CallInfo, inst *fnInst, i int) bool {
 
 func (g *Gen) genIfaceCall(x *ast.CallExpr, ci *checker.CallInfo, iface *types.Named, consume bool) string {
 	sel := x.Fun.(*ast.SelectorExpr)
-	recv := g.genExpr(ci.Recv, false)
-	if !simpleExpr(ci.Recv) || len(ci.Args) > 0 {
-		// The receiver is used twice below, and comes before the
-		// arguments.
-		recv = g.pinNow(recv, ci.Recv)
-	}
 	sig := types.Subst(ci.Sig, g.currentBinds()).(*types.Signature)
+	var recv string
+	if sig.Recv != nil && sig.Recv.Mode == ast.Own {
+		// The method takes the value the interface value boxes: the
+		// interface value is given up here, and the table's entry
+		// frees its box (vtable). Nothing of it is left to drop.
+		recv = g.tmp("iv")
+		g.w("%s %s = %s;", g.cType(iface), recv, g.genExpr(ci.Recv, true))
+	} else {
+		recv = g.genExpr(ci.Recv, false)
+		if !simpleExpr(ci.Recv) || len(ci.Args) > 0 {
+			// The receiver is used twice below, and comes before the
+			// arguments.
+			recv = g.pinNow(recv, ci.Recv)
+		}
+	}
 	args := append([]string{recv + ".box"}, g.inOrder(ci.Args[:len(sig.Params)], func(i int) string {
 		p := sig.Params[i]
 		if p.Mode == ast.Mut {
@@ -4371,6 +4380,22 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 		if inst.sig.Recv != nil && inst.sig.Recv.Mode == ast.Mut {
 			recv = "&b->val"
 		}
+		// A method the interface gives the value to (`fn close(own)`)
+		// takes it out of its box, which ends here: the caller gave
+		// the interface value up. Where the method only borrows its
+		// receiver (the adapter), the value waits in the frame with
+		// the parameters that are kept, and is dropped as they are.
+		takes := m.Sig.Recv != nil && m.Sig.Recv.Mode == ast.Own
+		lends := takes && inst.sig.Recv != nil && inst.sig.Recv.Mode == ast.Borrow && !isTrivial(concrete)
+		if takes {
+			recv = "v_"
+			if lends {
+				recv = "f_.self"
+				if g.byPtr(inst, inst.sig.Recv) {
+					recv = "&" + recv
+				}
+			}
+		}
 		args = append(args, recv)
 		// A parameter the interface keeps and the method only borrows
 		// (#608 step 10, the adapter): the caller gave the value up,
@@ -4390,17 +4415,26 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 			args = append(args, arg)
 		}
 		fmt.Fprintf(&sb, "static %s %s(dx_hdr *h%s) { %s *b = (%s *)h; ", g.resultCType(m.Sig), wrapper, prefixComma(params), box, box)
+		if takes {
+			fmt.Fprintf(&sb, "%s v_ = b->val; free(b); ", g.cType(concrete))
+		}
 		call := fmt.Sprintf("%s(%s)", g.entryV(inst), strings.Join(args, ", "))
 		switch {
-		case len(kept) == 0 && m.Sig.Result != nil:
+		case len(kept) == 0 && !lends && m.Sig.Result != nil:
 			fmt.Fprintf(&sb, "return %s; }\n", call)
-		case len(kept) == 0:
+		case len(kept) == 0 && !lends:
 			fmt.Fprintf(&sb, "%s; }\n", call)
 		default:
 			// The values wait in a frame the handler reaches.
 			frameT := wrapper + "_fr"
 			unwind := wrapper + "_unwind"
 			var fields, inits, drops, unwinds []string
+			if lends {
+				fields = append(fields, fmt.Sprintf("%s self;", g.cType(concrete)))
+				inits = append(inits, "v_")
+				drops = append(drops, g.dropStmt(concrete, "f_.self"))
+				unwinds = append(unwinds, g.dropStmt(concrete, "f->self"))
+			}
 			for _, i := range kept {
 				t := g.subst(m.Sig.Params[i].Type)
 				fields = append(fields, fmt.Sprintf("%s a%d;", g.cType(t), i))

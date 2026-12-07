@@ -443,6 +443,22 @@ func (e *effectsPass) conversions() {
 			if f.Sig == nil || m.Sig == nil {
 				continue
 			}
+			// So is a receiver the interface gives up and the method
+			// only borrows: the value is dropped after the call.
+			if m.Sig.Recv != nil && f.Sig.Recv != nil && m.Sig.Recv.Mode == ast.Own && f.Sig.Recv.Mode == ast.Borrow {
+				missing := Effect(0)
+				if mayFree(n) {
+					missing |= want & (NoAlloc | NoPanic | Realtime)
+				}
+				for _, d := range e.dropsOf(n) {
+					missing |= want &^ e.keepsOf(d)
+				}
+				if missing != 0 {
+					e.c.file = cv.ef.fileOf()
+					e.c.errorf(cv.at, "%s is used as %s, whose %s is @%s and takes the %s: %s.%s only borrows it, so the %s is dropped after the call, which does not keep @%s; make the method keep it, or take the effect off the interface",
+						n, cv.to, m.Name, markerNames[highest(want)], n, n.Obj.Name(), m.Name, n, markerNames[highest(missing)])
+				}
+			}
 			for i, wp := range m.Sig.Params {
 				if i >= len(f.Sig.Params) || wp.Mode != ast.Own || f.Sig.Params[i].Mode != ast.Borrow {
 					continue
