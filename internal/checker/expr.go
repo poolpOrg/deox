@@ -397,6 +397,9 @@ func (c *Checker) markMoved(v *types.Var, pos token.Pos) {
 		}
 	}
 	c.fn.moved[v] = pos
+	if v.IsParam {
+		c.info.MovedParams[v] = true
+	}
 }
 
 // secondUse says how to use v where it was moved (at, as "at line 3" or

@@ -1,0 +1,55 @@
+// What a function hands on whole it does not drop (docs/effects.md):
+// a call's result or a literal that is returned, put in a field or an
+// element, or given to a parameter that keeps it, and an own parameter
+// the body moves away. Conn's drop parks, and none of these is refused
+// @noblock for it.
+
+struct Conn {
+    id: int
+    done: chan int
+}
+
+fn (c: own Conn) drop() => c.done <- c.id
+
+struct Holder {
+    c: Conn
+    tag: string
+}
+
+fn open(id: int, done: chan int) -> Conn => Conn{ id: id, done: done }
+
+fn label(n: int, prefix: string = "conn", sep: string = "-") -> string => f"{prefix}{sep}{n}"
+
+@noblock
+fn wrap(c: own Conn) -> Holder => Holder{ c: c, tag: "wrapped" }
+
+// A literal returned, with a parameter moved into it.
+@noblock
+fn tagged(c: own Conn) -> Holder {
+    let tag = label(c.id)
+    return Holder{ c: c, tag: tag + label(7, "x") }
+}
+
+// A call's result returned, and one given to a parameter that keeps it.
+@noblock
+fn opened(done: chan int) -> Conn => open(1, done)
+
+@noblock
+fn passed(done: chan int) -> Holder => wrap(open(2, done))
+
+// In a field and in an element of what is returned.
+@noblock
+fn held(done: chan int) -> Holder => Holder{ c: open(3, done), tag: "held" }
+
+@noblock
+fn pair(done: chan int) -> (Conn, Conn) => (open(4, done), Conn{ id: 5, done: done })
+
+fn main() {
+    let done = chan int(16)
+    let a = tagged(open(0, done))
+    let b = opened(done)
+    let c = passed(done)
+    let d = held(done)
+    let (e, f) = pair(done)
+    println(f"{a.tag} {b.id} {c.tag} {d.tag} {e.id} {f.id}")
+}
