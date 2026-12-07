@@ -51,7 +51,7 @@ fn mute(p: Pending, seen: chan string) {
     discard c.subprotocol()
 }
 
-fn serve_stubborn(l: own net.Listener, seen: chan string) {
+fn serve_stubborn(l: net.Listener, seen: chan string) {
     discard http.serve(l, Stubborn{ seen: seen, tasks: task.group() })
 }
 

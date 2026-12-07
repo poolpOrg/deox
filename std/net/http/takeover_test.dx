@@ -47,7 +47,7 @@ fn read_n(c: net.Conn, n: int) -> string {
     return got
 }
 
-fn serve_then_tell(l: own net.Listener, ctx: own context.Context, over: chan ()) {
+fn serve_then_tell(l: net.Listener, ctx: context.Context, over: chan ()) {
     discard serve_ctx(l, taker(), ctx)
     over <- ()
 }
@@ -117,14 +117,14 @@ fn count_back(conn: net.Conn, n: int) {
 
 fn accept_one(l: net.Listener, far: chan net.Conn) => far <- (l.accept() or return)
 
-fn recv_once(r: own Raw, stop: chan (), out: chan string) {
+fn recv_once(r: Raw, stop: chan (), out: chan string) {
     out <- match r.recv(stop) {
         Ok(piece) => "got " + piece
         Err(e)    => e.message()
     }
 }
 
-fn send_many(r: own Raw, word: string, wg: own sync.WaitGroup) {
+fn send_many(r: Raw, word: string, wg: sync.WaitGroup) {
     for _ in 0..20 { discard r.send(word, chan ()()) }
     wg.done()
 }

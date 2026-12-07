@@ -128,7 +128,7 @@ fn expect_cancelled(r: Result[string, io.Error], what: string) {
     return Ok
 }
 
-fn read_slowly(c: own Conn, out: chan int) {
+fn read_slowly(c: Conn, out: chan int) {
     time.sleep(100 * time.millisecond)
     let mut src = c
     let mut n: int = 0

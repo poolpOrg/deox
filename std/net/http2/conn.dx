@@ -270,7 +270,7 @@ fn new_core(server: bool, cfg: Server) -> Core {
 // ---------------------------------------------------------------------------
 // Output
 
-fn (c: mut Core) put(data: own string) {
+fn (c: mut Core) put(data: string) {
     // Headers or data from this side clear the peer's PING strikes.
     if data.len() > 3 && (data[3] == frame_data || data[3] == frame_headers) { c.ping_strikes = 0 }
     c.out_bytes += data.len()
@@ -366,7 +366,7 @@ fn (c: Core) open_streams() -> int => c.streams.len()
 // A stream is over: it is counted out and remembered as closed.
 // by_us says that this side reset it, so that what the peer sent
 // before it knew is let pass.
-fn (c: mut Core) retire(st: own Stream, by_us: bool) {
+fn (c: mut Core) retire(st: Stream, by_us: bool) {
     if c.server && st.handling { c.lingering += 1 }
     // A streamed request's body ends short.
     if c.server && st.streamed && !st.recv_closed && !st.dropped { c.done.push_back((st.id, Err(Reset(code: cancel)))) }
@@ -507,7 +507,7 @@ fn (c: mut Core) pump() {
 // the table. A server that answered before the request was whole
 // tells the client to stop sending it; otherwise the stream stays
 // until the peer is done too.
-fn (c: mut Core) sent_all(st: own Stream) {
+fn (c: mut Core) sent_all(st: Stream) {
     let mut s = st
     s.send_closed = true
     s.send_deadline = 0
@@ -706,7 +706,7 @@ fn (c: mut Core) on_data(flags: u8, id: u32, payload: string) {
 // The peer has finished its message on a stream that is out of the
 // table: a server's request is ready for a handler, a client's
 // response for its caller.
-fn (c: mut Core) message_end(st: own Stream) {
+fn (c: mut Core) message_end(st: Stream) {
     let mut s = st
     s.recv_closed = true
     s.recv_deadline = 0
@@ -1343,7 +1343,7 @@ fn (c: mut Core) response_head(id: u32, fields: List[Field], end: bool, overflow
 // A server's: the response of a stream that is out of the table. One
 // that the server makes itself, before the request is whole, also
 // ends the client's sending.
-fn (c: mut Core) answer(st: own Stream, resp: http.Response) {
+fn (c: mut Core) answer(st: Stream, resp: http.Response) {
     let mut s = st
     let mut r = resp.copy()
     // What cannot go on the wire as one response does not go.
@@ -1386,7 +1386,7 @@ fn (c: mut Core) answer(st: own Stream, resp: http.Response) {
 // once the one before is out (hungry), until finish_feed. A HEAD, a
 // 204 and a 304 end with the head, and their producer is not asked
 // (starved).
-fn (c: mut Core) answer_fed(st: own Stream, r: http.Response, bodiless: bool) {
+fn (c: mut Core) answer_fed(st: Stream, r: http.Response, bodiless: bool) {
     let mut s = st
     let mut fields = [Field][]
     fields.push(Field{ name: ":status", value: f"{r.status}", sensitive: false })

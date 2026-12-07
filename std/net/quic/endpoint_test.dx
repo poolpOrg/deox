@@ -27,7 +27,7 @@ fn client_cfg(p: Pki) -> ClientConfig {
 }
 
 // Reads a stream to its end and sends it all back.
-fn echo(s: own Stream) -> Result[int, io.Error] {
+fn echo(s: Stream) -> Result[int, io.Error] {
     let mut st = s
     let data = io.read_all(&st)?
     st.write(data)?
@@ -37,7 +37,7 @@ fn echo(s: own Stream) -> Result[int, io.Error] {
 
 // Serves a connection: each stream the client opens echoed in a child
 // of a scope, which ends with the connection.
-fn serve_conn(c: own Conn) -> Result[int, prelude.Error] {
+fn serve_conn(c: Conn) -> Result[int, prelude.Error] {
     let mut served = 0
     with sc = task.scope() {
         loop {
@@ -61,7 +61,7 @@ fn serve_conn(c: own Conn) -> Result[int, prelude.Error] {
     return Ok(served)
 }
 
-fn accept_and_serve(l: own Listener) {
+fn accept_and_serve(l: Listener) {
     let conns = task.group()
     loop {
         match l.accept() {
@@ -71,7 +71,7 @@ fn accept_and_serve(l: own Listener) {
     }
 }
 
-fn serve_task(c: own Conn) {
+fn serve_task(c: Conn) {
     discard serve_conn(c)
 }
 
@@ -116,7 +116,7 @@ fn round_trip(c: Conn, k: int) -> Result[int, io.Error] {
 }
 
 // A server that reads a little of each stream and lets it go.
-fn drop_streams(l: own Listener) {
+fn drop_streams(l: Listener) {
     let c = l.accept() or return
     loop {
         match c.accept_stream() {

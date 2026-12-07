@@ -66,7 +66,7 @@ fn (s: Streams) handle(req: http.Request) -> http.Response {
     return resp
 }
 
-fn serve_streams_task(l: own quic.Listener, h: own Streams) {
+fn serve_streams_task(l: quic.Listener, h: Streams) {
     discard serve(l, h)
 }
 
@@ -226,7 +226,7 @@ fn (t: Trailed) handle(req: http.Request) -> http.Response {
     return resp
 }
 
-fn serve_trailed(l: own quic.Listener) {
+fn serve_trailed(l: quic.Listener) {
     discard serve(l, Trailed{})
 }
 
@@ -355,7 +355,7 @@ fn drain(b: mut Body) -> string {
     }
 }
 
-fn (r: Reader) open(req: http.Request, body: own Body) -> http.Response {
+fn (r: Reader) open(req: http.Request, body: Body) -> http.Response {
     let p = req.path()
     let mut b = body
     if p == "/echo" { return http.streaming(200, "text/plain", Pong{ body: b, held: "" }) }
@@ -374,7 +374,7 @@ fn (r: Reader) open(req: http.Request, body: own Body) -> http.Response {
     return http.response(200, got)
 }
 
-fn serve_reader(l: own quic.Listener, h: Reader) {
+fn serve_reader(l: quic.Listener, h: Reader) {
     discard serve_streams(l, h)
 }
 
@@ -389,7 +389,7 @@ fn start_readers() -> (ClientConn, string, Seen, task.Group) {
     return (cc, url_of(l, ""), seen, g)
 }
 
-fn streaming(base: string, path: string, m: own Maker) -> http.Request {
+fn streaming(base: string, path: string, m: Maker) -> http.Request {
     return http.streaming_request("POST", base + path, "application/x-test", m) or panic("request")
 }
 
@@ -431,7 +431,7 @@ fn streaming(base: string, path: string, m: own Maker) -> http.Request {
     return Ok
 }
 
-fn send_into(cc: own ClientConn, req: own http.Request, out: chan string) {
+fn send_into(cc: ClientConn, req: http.Request, out: chan string) {
     out <- match cc.send(req) {
         Ok(resp) => resp.body
         Err(e)   => e.message()
@@ -459,7 +459,7 @@ fn send_into(cc: own ClientConn, req: own http.Request, out: chan string) {
     return Ok
 }
 
-fn open_until(cc: own ClientConn, req: own http.Request, stop: chan (), out: chan string) {
+fn open_until(cc: ClientConn, req: http.Request, stop: chan (), out: chan string) {
     out <- match cc.open(req, stop) {
         Ok(pair) => {
             let (_, body) = pair

@@ -659,7 +659,7 @@ pub fn client_handshake(config: ClientConfig) -> Handshake! {
 
 /// A server's handshake, which waits for a ClientHello. An Error is
 /// a key it cannot sign with.
-pub fn server_handshake(config: own ServerConfig) -> Handshake! {
+pub fn server_handshake(config: ServerConfig) -> Handshake! {
     let mut h = handshake(false, config.params)
     for c in config.chain { h.chain.push(c.der()) }
     if h.chain.len() == 0 { return Err(alert(internal_alert, "a server has a certificate")) }
@@ -701,7 +701,7 @@ pub fn server_handshake(config: own ServerConfig) -> Handshake! {
 // client's first destination ID: before the ClientHello is fed.
 fn (h: mut Handshake) set_params(p: Params) => h.local_params = encode_params(p)
 
-fn (h: mut Handshake) send(level: Level, data: own string) {
+fn (h: mut Handshake) send(level: Level, data: string) {
     h.events.push(Event.Send(level: level, data: data))
 }
 

@@ -124,22 +124,22 @@ fn (d: Door) handle(req: http.Request) -> http.Response {
     return http.response(404, "nothing here")
 }
 
-fn serve_site(l: own tls.Listener, site: Site) {
+fn serve_site(l: tls.Listener, site: Site) {
     discard serve(l, site)
 }
 
-fn serve_door(l: own net.Listener, door: Door) {
+fn serve_door(l: net.Listener, door: Door) {
     discard http.serve(l, door)
 }
 
 // Runs serve_site on l as a task of g.
-fn start_site(g: task.Group, l: own tls.Listener, site: Site) {
+fn start_site(g: task.Group, l: tls.Listener, site: Site) {
     let mut listener = Some(l)
     g.start(fn() { if let Some(l) = listener.take() { serve_site(l, site) } })
 }
 
 // Runs mute on l as a task of g, until stop is closed.
-fn start_mute(g: task.Group, l: own net.Listener, stop: chan ()) {
+fn start_mute(g: task.Group, l: net.Listener, stop: chan ()) {
     let mut listener = Some(l)
     g.start(fn() { if let Some(l) = listener.take() { mute(l, stop) } })
 }
@@ -269,7 +269,7 @@ fn start_mute(g: task.Group, l: own net.Listener, stop: chan ()) {
 }
 
 // Accepts connections and says nothing, until told to stop.
-fn mute(l: own net.Listener, stop: chan ()) {
+fn mute(l: net.Listener, stop: chan ()) {
     let mut held = [net.Conn][]
     let mut listening = l
     listening.set_stop(stop)
@@ -283,14 +283,14 @@ fn mute(l: own net.Listener, stop: chan ()) {
 
 fn hello(req: http.Request) -> http.Response => http.response(200, "hello from a function")
 
-fn serve_until(l: own tls.Listener, ctx: own context.Context, done: chan string) {
+fn serve_until(l: tls.Listener, ctx: context.Context, done: chan string) {
     match serve_fn_ctx(l, ctx) {
         Ok(_)  => done <- "stopped"
         Err(e) => done <- e.message()
     }
 }
 
-fn serve_fn_ctx(l: own tls.Listener, ctx: own context.Context) -> ()! {
+fn serve_fn_ctx(l: tls.Listener, ctx: context.Context) -> ()! {
     return serve_ctx(l, http.fn_handler(hello), ctx)
 }
 
@@ -369,7 +369,7 @@ fn fetch_from_s_server(dir: string, c: Client) -> http.Response!? {
     return Ok
 }
 
-fn serve_strict(l: own tls.Listener, srv: Server) {
+fn serve_strict(l: tls.Listener, srv: Server) {
     discard srv.serve(l, Site{ plain: "", other: "" })
 }
 

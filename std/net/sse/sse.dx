@@ -92,10 +92,10 @@ pub struct Reader[R: io.Reader] {
 }
 
 /// A reader of the events of r under limits().
-pub fn reader[R: io.Reader](r: own R) -> Reader[R] => reader_with(r, limits())
+pub fn reader[R: io.Reader](r: R) -> Reader[R] => reader_with(r, limits())
 
 /// A reader of the events of r under lim.
-pub fn reader_with[R: io.Reader](r: own R, lim: Limits) -> Reader[R] {
+pub fn reader_with[R: io.Reader](r: R, lim: Limits) -> Reader[R] {
     return Reader[R]{ src: r, buf: "", pos: 0, eof: false, lim: lim, after_cr: false, started: false, last: "", wait: None }
 }
 
@@ -217,7 +217,7 @@ pub fn (r: Reader[R]) last_id() -> string => r.last
 pub fn (r: Reader[R]) retry() -> time.Duration? => r.wait
 
 /// Gives the stream back, without what the reader holds unread.
-pub fn (r: own Reader[R]) into_source() -> R {
+pub fn (r: Reader[R]) into_source() -> R {
     let Reader{ src, buf: _, pos: _, eof: _, lim: _, after_cr: _, started: _, last: _, wait: _ } = r
     return src
 }

@@ -265,6 +265,15 @@ func TestPrograms(t *testing.T) {
 			wantOut: "1 again again 7 3\nclose 3\nfirst 2\neither 11 12\n3 3 again again again\n7\n12\n22\n12\n6\nserver\n1\n10\nclose 10\nclose 9\nclose 8\nclose 7\nclose 6\nclose 5\nclose 4\nclose 12\nclose 11\nclose 2\nclose 1\n",
 		},
 		{
+			// A task's handle taken twice through a copy: the second
+			// take says the result was already taken, not that the
+			// task has not ended, and the value is dropped once.
+			file:      "taketwice.dx",
+			wantOut:   "took r\ndrop r\n",
+			wantExit:  -1,
+			wantPanic: "take of a task whose result was already taken",
+		},
+		{
 			// The adapter when the method panics: the value an
 			// interface keeps and the method borrowed is dropped by
 			// the method table entry's handler.
@@ -338,6 +347,12 @@ func TestPrograms(t *testing.T) {
 			// closed once.
 			file:    "earlycheck.dx",
 			wantOut: "close 2 conn number 1, on the heap\n1\nend\n",
+		},
+		{
+			// X.command("...") in a body checked twice: the call it
+			// reads as is made.
+			file:    "recheckcmd.dx",
+			wantOut: "sent COMMIT\nclose 1: 1 commands\n1 sent\n",
 		},
 		{
 			file:    "shortforms.dx",
@@ -2199,6 +2214,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/inferfn.dx", must: true},
 		{file: "../checker/testdata/ok/infercopy.dx", must: true},
 		{file: "../checker/testdata/ok/recheck.dx", must: true},
+		{file: "../checker/testdata/ok/recheckcmd.dx", must: true},
 		{file: "../checker/testdata/ok/earlycheck.dx", must: true},
 		{file: "../checker/testdata/ok/dropcall.dx", must: true},
 		{file: "../checker/testdata/ok/inferhandle.dx", must: true},

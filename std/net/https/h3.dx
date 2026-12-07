@@ -56,7 +56,7 @@ fn alt_svc_value(quic_addr: string) -> string {
 /// Alt-Svc: h3=":PORT", PORT being q's, unless the handler set one.
 /// Returns when l fails, as serve does; HTTP/3 is served by a task of
 /// the call's, which then stops, and q with it.
-pub fn (s: Server) serve_all[H: http.Handler + shareable + copyable](l: own tls.Listener, q: own quic.Listener, h: own H) -> ()! {
+pub fn (s: Server) serve_all[H: http.Handler + shareable + copyable](l: tls.Listener, q: quic.Listener, h: H) -> ()! {
     let value = alt_svc_value(q.addr())
     let mut lim = http3.limits()
     lim.http = s.http.limits
@@ -71,14 +71,14 @@ pub fn (s: Server) serve_all[H: http.Handler + shareable + copyable](l: own tls.
 }
 
 /// serve_all with the limits and timeouts of server().
-pub fn serve_all[H: http.Handler + shareable + copyable](l: own tls.Listener, q: own quic.Listener, h: own H) -> ()! {
+pub fn serve_all[H: http.Handler + shareable + copyable](l: tls.Listener, q: quic.Listener, h: H) -> ()! {
     return server().serve_all(l, q, h)
 }
 
 /// Listens on TCP and UDP at "host:port" with the Config's certificate
 /// and serves HTTP/1.1, HTTP/2 and HTTP/3 with one handler. With a port
 /// of 0, UDP takes the port TCP was given.
-pub fn listen_and_serve_all[H: http.Handler + shareable + copyable](addr: string, config: tls.Config, h: own H) -> ()! {
+pub fn listen_and_serve_all[H: http.Handler + shareable + copyable](addr: string, config: tls.Config, h: H) -> ()! {
     let l = listen(addr, config)?
     let host = match strings.last_index(addr, ":") {
         Some(i) => addr[..i]
@@ -238,7 +238,7 @@ fn (c: Client) h3_conn(origin: string, host: string) -> http3.ClientConn? {
 // What a failed exchange over HTTP/3 means: the connection is not used
 // again, and a request it never carried (a QUIC failure) goes over TCP,
 // None; any other failure is the call's.
-fn (c: Client) h3_failed(origin: string, e: own http3.Error) -> Error? {
+fn (c: Client) h3_failed(origin: string, e: http3.Error) -> Error? {
     c.h3pool.lock(fn(open) { discard open.remove(origin) })
     return match e {
         Quic(_) => {

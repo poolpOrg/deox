@@ -169,7 +169,7 @@ fn (e: Echo) handle(req: http.Request) -> http.Response {
     return resp
 }
 
-fn serve_task(l: own quic.Listener, h: own Echo) {
+fn serve_task(l: quic.Listener, h: Echo) {
     discard serve(l, h)
 }
 
@@ -388,6 +388,6 @@ fn control_with(c: quic.Conn, rest: string) -> quic.SendStream {
     l.close()
 }
 
-fn serve_limited(l: own quic.Listener, h: own Echo, lim: Limits) {
+fn serve_limited(l: quic.Listener, h: Echo, lim: Limits) {
     discard Server{ limits: lim }.serve(l, h)
 }

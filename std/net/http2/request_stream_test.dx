@@ -91,7 +91,7 @@ fn drain(b: mut Body) -> string {
     }
 }
 
-fn (r: Reader) open(req: http.Request, body: own Body) -> http.Response {
+fn (r: Reader) open(req: http.Request, body: Body) -> http.Response {
     let p = req.path()
     let mut b = body
     if p == "/echo" { return http.streaming(200, "text/plain", Echo{ body: b, held: "" }) }
@@ -122,7 +122,7 @@ fn start_streams() -> (ClientConn, string, Seen, task.Group) {
     return (cc, f"http://{addr}", seen, g)
 }
 
-fn streaming(base: string, path: string, m: own Maker) -> http.Request {
+fn streaming(base: string, path: string, m: Maker) -> http.Request {
     let req = http.streaming_request("POST", base + path, "application/x-test", m) or panic("request")
     return http.client().outgoing(req) or panic("outgoing")
 }
@@ -187,7 +187,7 @@ fn streaming(base: string, path: string, m: own Maker) -> http.Request {
     return Ok
 }
 
-fn send_into(cc: own ClientConn, req: own http.Request, out: chan string) {
+fn send_into(cc: ClientConn, req: http.Request, out: chan string) {
     out <- match cc.send(req, chan ()(1)) {
         Ok(resp) => resp.body
         Err(e)   => e.message()
@@ -253,7 +253,7 @@ fn send_into(cc: own ClientConn, req: own http.Request, out: chan string) {
     return Ok
 }
 
-fn send_until(cc: own ClientConn, req: own http.Request, stop: chan (), out: chan string) {
+fn send_until(cc: ClientConn, req: http.Request, stop: chan (), out: chan string) {
     out <- match cc.send(req, stop) {
         Ok(resp) => resp.body
         Err(e)   => e.message()

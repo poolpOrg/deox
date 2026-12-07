@@ -458,7 +458,7 @@ struct Machine {
     old_peer: string
 }
 
-fn machine(is_client: bool, lim: Limits, hs: own Handshake, random: own fn(int) -> string, now: int) -> Machine {
+fn machine(is_client: bool, lim: Limits, hs: Handshake, random: fn(int) -> string, now: int) -> Machine {
     let mut spaces = [Space][]
     for _ in 0..(3 as int) { spaces.push(space()) }
     return Machine{
@@ -499,7 +499,7 @@ fn local_params(lim: Limits, scid: string) -> Params {
 
 /// A client's end, which dials peer: its first Initial is ready to
 /// poll_send.
-fn client_machine(config: ClientConfig, lim_in: Limits, random: own fn(int) -> string, peer: string, now: int) -> Machine! {
+fn client_machine(config: ClientConfig, lim_in: Limits, random: fn(int) -> string, peer: string, now: int) -> Machine! {
     let scid = random(local_cid_len)
     let odcid = random(8)
     let mut lim = lim_in
@@ -523,7 +523,7 @@ fn client_machine(config: ClientConfig, lim_in: Limits, random: own fn(int) -> s
 }
 
 /// A server's end, which waits for a client's first Initial.
-fn server_machine(config: own ServerConfig, lim_in: Limits, random: own fn(int) -> string, now: int) -> Machine! {
+fn server_machine(config: ServerConfig, lim_in: Limits, random: fn(int) -> string, now: int) -> Machine! {
     let mut lim = lim_in
     if config.params.max_datagram_frame_size > 0 { lim.max_datagram = config.params.max_datagram_frame_size }
     let hs = server_handshake(config)?
@@ -581,7 +581,7 @@ fn (m: mut Machine) close(code: u64, reason: string) {
     m.enter_closing()
 }
 
-fn (m: mut Machine) drain(c: own Closure) {
+fn (m: mut Machine) drain(c: Closure) {
     if m.state == State.Draining || m.state == State.Done { return }
     let was_closing = m.state == State.Closing
     if !was_closing { m.closure = Some(c) }

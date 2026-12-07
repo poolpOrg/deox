@@ -35,9 +35,9 @@ fn (w: mut Wire) set_stop(stop: chan ()) { }
 
 fn (w: mut Wire) close_write() { }
 
-fn (w: own Wire) close() => close(w.out)
+fn (w: Wire) close() => close(w.out)
 
-fn echo_all(conn: own Conn) -> string {
+fn echo_all(conn: Conn) -> string {
     let mut c = conn
     loop {
         let m = match c.read() {
