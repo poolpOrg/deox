@@ -40,9 +40,8 @@ under both backends. The ten steps of "How it would be built" are
 done, and their <em>Done</em> paragraphs say what was built and how it is
 tested. The open questions at the end are not part of any step. A
 further design, "A whole function in assembly" (#963), is at the end:
-the user took its recommendations, and it is being built step by
-step. It was
-written to find out whether deox can let unsafe code write a few
+the user took its recommendations, and its six steps are done too. It
+was written to find out whether deox can let unsafe code write a few
 instructions in place, with every register it reads and writes named
 and typed, so that the checker knows what the block touches, both
 backends lower it, and <code>unsafe</code> still says where to look.</p>
@@ -1545,9 +1544,36 @@ which a process under Linux cannot have; the Cortex-M4 and
 <code>none/riscv32</code> run the step-2 and step-3 programs under user-mode
 QEMU, as the plan said.</p>
 </li>
-<li><strong>The persona page and the docs.</strong> SPEC §9 and §12, SYNTAX §12,
+<li>
+<p><strong>The persona page and the docs.</strong> SPEC §9 and §12, SYNTAX §12,
 docs/freestanding.md's "No interrupt calling convention", the
-systems persona's "not yet a fit if" line, and #963 closed.</li>
+systems persona's "not yet a fit if" line, and #963 closed.</p>
+<p><em>Done.</em> SPEC §2.7 says what a whole function in assembly is and
+what the checker holds it to, beside inline assembly, where the
+reference already had it; SYNTAX §12 has the form, an example of
+each convention, <code>sym</code> and <code>const</code>, and the options.
+docs/freestanding.md's "No interrupt calling convention" says the
+stub is written in deox now. The systems persona's line no longer
+says that such a routine is an assembly file; it says what a
+kernel's author would meet next, the two limits found while
+building this, which #1057 is about:</p>
+<ul>
+<li>**Two contexts of compiled deox code are not switched by this
+alone.** Compiled code checks its stack against a limit the
+runtime holds, one for the program on a freestanding target, so a
+context on a stack of the program's own stops with "stack
+overflow" where a board sets that limit. The tests' second
+context is written in assembly for that reason. A kernel's tasks
+need the limit switched with the stack: a hook of the runtime's,
+not a matter of syntax.</li>
+<li><strong>An entry saves what its template saves.</strong> The compiler adds
+nothing to a function written in assembly, so the floating-point
+and vector registers are the author's to save where the handler
+is compiled code; the boot test's entries do, and the Cortex-M
+and RISC-V switches of step 5 do not, their contexts computing
+with no float.</li>
+</ul>
+</li>
 </ol>
 <h3 id="choices-for-the-user"><a href="#choices-for-the-user">Choices for the user</a></h3>
 <p>The user's answer (2026-12-06): "Yes, all seven", the recommendation of

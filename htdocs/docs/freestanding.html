@@ -75,7 +75,8 @@ functions that the host supplies, nothing implicit.</li>
 </ol>
 <p>Non-goals, for the first version: tasks and channels in a freestanding
 build, a kernel written entirely in deox (boot code and interrupt
-entry stay in assembly), and any target other than x86-64, arm64, riscv64, a Cortex-M4 and rv32imac (docs/targets.md).</p>
+entry stayed in assembly files then; they are functions written in
+assembly in deox since docs/asm.md's #963), and any target other than x86-64, arm64, riscv64, a Cortex-M4 and rv32imac (docs/targets.md).</p>
 <h2 id="the-target"><a href="#the-target">The target</a></h2>
 <p>A freestanding build is a target, as <code>windows/amd64</code> is: <code>-target
 none/amd64</code>, <code>-target none/arm64</code>, <code>-target none/riscv64</code>
@@ -224,7 +225,13 @@ of this. docs/asm.md has since added it, and the boot test below
 uses it.</li>
 <li><strong>No interrupt calling convention.</strong> The entry stub is assembly that
 saves the frame and calls a deox function with C's
-representation (§9's callbacks already require that representation).</li>
+representation (§9's callbacks already require that representation).
+That stub is now written in deox: <code>extern "interrupt" fn f() asm
+{ ... }</code> is a whole function in assembly that the CPU enters, and the
+boot test below has no assembly file; its kernels start, and take
+timer interrupts, through functions written that way (docs/asm.md,
+"A whole function in assembly", #963). The compiler still saves
+nothing for it: the entry's template pushes and pops what it must.</li>
 </ul>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
 <p>In order, each step shipping on its own:</p>

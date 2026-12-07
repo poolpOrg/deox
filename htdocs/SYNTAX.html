@@ -961,7 +961,8 @@ the page, and
 a result <code>Result[T, js.Error]</code> catches a throw, <code>extern "js" fn
 parse(s: string) -&gt; Result[f64, js.Error]</code> (SPEC §9, docs/js.md).</p>
 <p>Inline assembly is an <code>asm</code> statement, in <code>unsafe</code>, with a block per
-architecture, <code>amd64</code>, <code>arm64</code> or <code>riscv64</code> (docs/asm.md). A block is
+architecture, <code>amd64</code>, <code>arm64</code>, <code>riscv64</code>, <code>386</code>, <code>arm</code> or <code>riscv32</code>
+(docs/asm.md). A block is
 its template, one or more strings joined by newlines and written
 first, then a line per operand, a <code>clobber(...)</code> of the registers it
 changes and does not output, and its <code>options(...)</code>:</p>
@@ -994,7 +995,41 @@ modifier, and <code>{{</code> for a brace. The options are <code>nomem</code>, <
 taken to read and write memory, change the flags and use the stack.
 Every block is checked whatever the target; a target whose
 architecture has no block is an error. The instructions are Intel's
-on amd64. Labels are numeric, <code>1:</code> and <code>jnz 1b</code>.</p>
+on amd64 and 386. Labels are numeric, <code>1:</code> and <code>jnz 1b</code>.</p>
+<p>A whole function is written in assembly as a declaration that states
+its convention and has <code>asm</code> blocks for a body: what a function with
+a frame cannot be, a context switch, an entry point, an interrupt
+entry.</p>
+<pre class="code">extern "c" fn ctx_switch(from: *mut Ctx, to: *Ctx) asm {
+    amd64 {
+        "mov [rdi], rsp"
+        "mov rsp, [rsi]"
+        "ret"
+        options(switches)
+    }
+}
+
+extern "interrupt" fn timer_entry() asm {
+    amd64 {
+        "push rax"
+        "call {handler}"
+        "pop rax"
+        "iretq"
+        handler = sym(on_timer)
+    }
+}</pre>
+<p><code>extern "c"</code> is called like any C function, inside <code>unsafe</code>, with its
+arguments where C's convention puts them; <code>extern "interrupt"</code> takes
+none, returns nothing, is entered by the CPU and is never called. The
+compiler emits the symbol and the template and nothing else: no
+prologue, no stack check, no return. A block has no operands. It may
+end with <code>name = sym(f)</code>, the symbol of a function or a package-level
+value that <code>@export</code> names or of an <code>extern</code> function, and
+<code>name = const(e)</code>, an integer the build knows, each written <code>{name}</code>
+in the template. Its <code>clobber(...)</code> lists registers the convention
+lets a function change; one it must keep is refused unless the block
+says <code>options(switches)</code>, and an interrupt entry may list none. The
+other option is <code>noreturn</code>. <code>@section</code> places the function.</p>
 <p>A C header is imported as a package: its path ends in <code>.h</code>, and what it
 declares is read by clang when the program is built (SPEC §9), so no
 declaration is written by hand.</p>
