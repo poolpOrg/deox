@@ -364,11 +364,12 @@ var stdRoots = map[string]map[Cap]string{
 		0: `read write`,
 	},
 	"web": {
-		// The page's fetch, through web_wasi.js: starting one reaches
-		// the network; its promise and its abort only touch what it
-		// started.
-		CapNet: `web_start`,
-		0:      `web_abort web_wait`,
+		// The page's fetch and WebSocket, through web_wasi.js and
+		// websocket_wasi.js: starting one reaches the network; the rest
+		// only touch what it started.
+		CapNet: `web_start ws_open`,
+		0: `web_abort web_wait ws_abort_open ws_close ws_closed ws_free ws_next
+			ws_opened ws_ready ws_send_bytes ws_send_text ws_wake`,
 	},
 }
 

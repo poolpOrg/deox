@@ -1,0 +1,150 @@
+@build(os != "none")
+
+import "context"
+import "strings"
+import "time"
+
+// A WebSocket in a page: the browser's, shaped as std/net/websocket's
+// client (docs/web-client.md, "A WebSocket").
+//
+//   let mut conn = web.dial("wss://example.com/chat", web.options())?
+//   conn.write_text("hello")?
+//   match conn.read()? {
+//       Text(s)   => println(s)
+//       Binary(b) => println(f"{b.len()} bytes")
+//   }
+//   conn.close(web.normal, "")?
+//
+// A read parks its task alone, as a fetch does. The browser answers
+// pings, splits and joins frames, and compresses when the server
+// offers to; a page cannot set the handshake's headers, ping, or write
+// a message in parts.
+
+/// The close code of an ordinary end.
+pub let normal: int = 1000
+
+/// The peer is going away: a server shutting down, a page left.
+pub let going_away: int = 1001
+
+/// The peer broke the protocol.
+pub let protocol_error: int = 1002
+
+/// A message of a kind the peer does not take.
+pub let unsupported_data: int = 1003
+
+/// A close frame held no code.
+pub let no_status: int = 1005
+
+/// The connection ended without a close frame.
+pub let abnormal: int = 1006
+
+/// A message was not what its kind says, text that is not UTF-8.
+pub let invalid_payload: int = 1007
+
+/// A message broke the peer's policy.
+pub let policy_violation: int = 1008
+
+/// A message was too big for the peer.
+pub let too_big: int = 1009
+
+/// The peer failed.
+pub let internal_error: int = 1011
+
+/// One message.
+pub enum Message {
+    /// A text message.
+    Text(data: string)
+    /// A binary message: any bytes.
+    Binary(data: string)
+}
+
+/// What a connection is opened with. options() gives the defaults.
+pub struct Options {
+    /// The subprotocols, most wanted first. The server picks one, which
+    /// subprotocol() gives; a server that answers with none the page
+    /// offered is refused by the browser.
+    pub subprotocols: List[string]
+    /// How long the connection and the handshake may take. Zero or
+    /// less is no limit but the context's.
+    pub handshake_timeout: time.Duration
+    /// How long close waits for the peer's close frame.
+    pub close_timeout: time.Duration
+}
+
+/// The defaults: no subprotocol, 30 seconds for the handshake and 5
+/// for the peer's close frame, as std/net/websocket's.
+pub fn options() -> Options {
+    return Options{ subprotocols: [string][], handshake_timeout: 30 * time.second, close_timeout: 5 * time.second }
+}
+
+/// A connection, which one task reads. sender() gives a handle for the
+/// others to write through. Dropping it closes the connection, with no
+/// wait for the peer.
+pub struct Conn {
+    id: f64
+    proto: string
+    extensions: string
+    close_timeout: time.Duration
+}
+
+/// A handle to write through, which copies: any task may write and
+/// start the close through it while the owner reads.
+pub struct Sender {
+    id: f64
+}
+
+/// The subprotocol the server picked; "" for none.
+pub fn (c: Conn) subprotocol() -> string => c.proto
+
+/// Whether messages are compressed, which the browser decides with the
+/// server (permessage-deflate).
+pub fn (c: Conn) is_compressed() -> bool {
+    for e in strings.split(c.extensions, ",") {
+        if strings.starts_with(strings.trim_space(e), "permessage-deflate") { return true }
+    }
+    return false
+}
+
+/// A handle to write through, from any task.
+pub fn (c: Conn) sender() -> Sender => Sender{ id: c.id }
+
+/// Sends a text message.
+pub fn (c: Conn) write_text(data: string) -> ()! => c.sender().write_text(data)
+
+/// Sends a binary message.
+pub fn (c: Conn) write_binary(data: string) -> ()! => c.sender().write_binary(data)
+
+/// Sends m.
+pub fn (c: Conn) write(m: Message) -> ()! => c.sender().write(m)
+
+/// Sends m.
+pub fn (s: Sender) write(m: Message) -> ()! {
+    return match m {
+        Text(d)   => s.write_text(d)
+        Binary(d) => s.write_binary(d)
+    }
+}
+
+/// Opens a connection to target, a ws:// or a wss:// URL or one
+/// relative to the page's, waiting for the handshake.
+pub fn dial(target: string, opts: Options) -> Conn! => dial_ctx(context.background(), target, opts)
+
+/// The next message, waiting for it. Once the connection is closed, by
+/// either side, the result is Closed with the close's code and reason.
+pub fn (c: mut Conn) read() -> Message! => c.read_until(chan ()())
+
+/// read, given up with Cancelled once ctx is done. Nothing is lost:
+/// the next read goes on where this one stopped.
+pub fn (c: mut Conn) read_ctx(ctx: context.Context) -> Message! => c.read_until(ctx.done())
+
+// What the browser lets a page close with: 1000, or a code of an
+// application's own, 3000 to 4999, and a reason of 123 bytes at most.
+fn check_close(code: int, reason: string) -> ()! {
+    if code != normal && (code < 3000 || code > 4999) {
+        return Err(Malformed(what: f"close code {code}: a page closes with 1000 or one of 3000 to 4999"))
+    }
+    if reason.len() > 123 {
+        return Err(Malformed(what: f"close reason of {reason.len()} bytes: 123 at most"))
+    }
+    return Ok
+}

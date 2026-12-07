@@ -363,9 +363,9 @@ In order, each step shipping on its own:
    by `mut` (the caller's storage, changed in place) and by `own`,
    generic instances with their bindings, operators a type defines,
    and units erased. Reading another package-level value evaluates it
-   on its own budget, once. A struct's default is its fields'; one
-   that holds an Option is not evaluated at build time yet, though the
-   backends write it as None since #1136 (SPEC §11.2).
+   on its own budget, once. A default is made as the backends make
+   it (SPEC §11.2): a struct's of its fields', and an Option's None,
+   at any depth.
 
    Purity is not computed ahead: the interpreter implements only pure
    operations, and anything else ends the evaluation, which is sound

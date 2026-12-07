@@ -378,6 +378,40 @@ fn main() {}
 	}
 }
 
+// TestEvalOptionDefault: a default that holds an Option is None at
+// build time, as the backends write it at run time (SPEC §11.2,
+// #1136): alone, a struct's field, an array's element, a tuple's
+// member, and the elements a partial array literal leaves out.
+func TestEvalOptionDefault(t *testing.T) {
+	vals, why, _ := evalAll(t, `struct Slot {
+    n: int
+    one: Option[int]
+    name: string
+}
+
+const alone: int = Option[int]() or -1
+const field: int = Slot().one or -2
+const elem: int = [3]Option[int]{}[2] or -3
+const given: int = [3]Option[int]{Some(5)}[0] or -4
+const left: int = [3]Option[int]{Some(5)}[1] or -5
+const member: int = [1](int, Option[int]){}[0].1 or -6
+const count: int = Slot().n + Slot().name.len()
+
+fn main() {}
+`)
+	want := map[string]int64{"alone": -1, "field": -2, "elem": -3, "given": 5, "left": -5, "member": -6, "count": 0}
+	for name, w := range want {
+		v := vals[name]
+		if v == nil {
+			t.Errorf("%s is not computed: %v", name, why[name])
+			continue
+		}
+		if int64(v.Bits) != w {
+			t.Errorf("%s = %d, want %d", name, int64(v.Bits), w)
+		}
+	}
+}
+
 // TestEvalBits: math's popcount, leading_zeros and trailing_zeros at
 // build time, which bigint's division calls.
 func TestEvalBits(t *testing.T) {

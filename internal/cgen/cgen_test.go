@@ -643,6 +643,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "8 6.5\n[3, 5, 8] 16\n[3, 10, 8]\n50 [2, 3, 4, 41]\n0.75 3\n3 8 13\n3 [1, -1, 3]\n",
 		},
 		{
+			// A const holding a default Option, folded to None and
+			// emitted as static data.
+			file:    "constoption.dx",
+			wantOut: "Some(7) 39 None 0 '' None\n",
+		},
+		{
 			// A default holding an Option is None at any depth, and its
 			// drop never runs on bytes nobody wrote (SPEC §11.2).
 			file:    "optdefault.dx",
@@ -2170,6 +2176,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/sliceas.dx", must: true},
 		{file: "../checker/testdata/ok/sliceasarm.dx", must: true},
 		{file: "../checker/testdata/ok/optdefault.dx", must: true},
+		{file: "../checker/testdata/ok/constoption.dx", must: true},
 		{file: "../checker/testdata/ok/simdhalf.dx", must: true},
 		{file: "../checker/testdata/ok/simdsecret.dx", must: true},
 		{file: "../checker/testdata/ok/halfparse.dx", must: true},

@@ -34,19 +34,31 @@ pub enum Error {
     /// ended the wait (is_cancelled).
     Io(err: io.Error)
     /// The request holds what a page cannot send: a header name or
-    /// value fetch refuses, or a body on a GET or a HEAD; what says
-    /// which part.
+    /// value fetch refuses, a body on a GET or a HEAD, a WebSocket URL
+    /// the browser refuses, or a close code or reason it does not take;
+    /// what says which part.
     Malformed(what: string)
-    /// The client's timeout passed before the response was complete.
+    /// The time allowed ran out: the client's timeout before the
+    /// response was complete, a WebSocket's handshake, or the wait for
+    /// its peer's close.
     Timeout
+    /// The WebSocket is closed. code and reason are its close's: the
+    /// peer's, or this side's once the peer answered; abnormal when it
+    /// ended without one.
+    Closed(code: int, reason: string)
+    /// A close was started from this side: nothing more can be written
+    /// to the WebSocket.
+    Closing
 }
 
 /// The error as one line starting with "web: ".
 pub fn (e: Error) message() -> string {
     return match e {
-        Io(err)         => f"web: {err.message()}"
-        Malformed(what) => f"web: malformed {what}"
-        Timeout         => "web: timeout"
+        Io(err)              => f"web: {err.message()}"
+        Malformed(what)      => f"web: malformed {what}"
+        Timeout              => "web: timeout"
+        Closed(code, reason) => if reason.len() == 0 { f"web: closed ({code})" } else { f"web: closed ({code}: {reason})" }
+        Closing              => "web: a close was sent"
     }
 }
 

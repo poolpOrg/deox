@@ -545,7 +545,8 @@ func (c *Checker) checkEscape(op *operand, scope *types.Scope) {
 				c.consume(op, "be the value of this block")
 				return
 			}
-			c.errorf(op.pos, "this value borrows from %s, which is destroyed at the end of this block; call .copy() to get an owned value, or declare %s outside the block", p.root.Name(), p.root.Name())
+			c.errorf(op.pos, "this value borrows from %s, which is destroyed at the end of this block; %s", p.root.Name(),
+				copyOr(op.typ, fmt.Sprintf("call .copy() to get an owned value, or declare %s outside the block", p.root.Name()), fmt.Sprintf("declare %s outside the block (%s)", p.root.Name(), cannotCopy(op.typ))))
 			c.needsCopy(op.typ)
 			return
 		}

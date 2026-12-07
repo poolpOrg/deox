@@ -284,6 +284,12 @@ fn main() {
   there is no page, and `std/net/http` is the client there; a
   freestanding target has no `std/web`.
 
+`web.dial(url, web.options())` opens the browser's WebSocket, shaped as
+std/net/websocket's client: `read` parks its task alone, `write_text`,
+`write_binary` and `close` send, and a `Sender` writes from another
+task. docs/web-client.md says where it differs, each a browser's
+limit.
+
 ## Not there yet
 
 - A handler gets a field's text or a key, not the event: `on(name, m)`
@@ -293,10 +299,10 @@ fn main() {
   messages wrapped by `ui.map`: it has no state of its own.
 - A page cannot take over the HTML a server rendered (hydration): it
   renders again.
-- No WebSocket in a page, and a response's body is read whole, not
-  streamed.
-- `std/ui` makes rows in 2.4 to 3.2 times Preact's time
-  (docs/components.md), and a page is sixteen times Preact's download.
+- A response's body is read whole, not streamed.
+- A page is sixteen times Preact's download, and changing a row or two
+  takes 1.4 to 1.9 times its time; making rows takes 1.0 to 1.3 times
+  (docs/components.md, step 9).
 
 [#1102](https://github.com/poolpOrg/deox/issues/1102) lists these and
 the rest; examples/todo is a whole page to read.

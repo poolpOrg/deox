@@ -427,49 +427,13 @@ jobs:
             clang-20 lld-20 libclang-rt-20-dev-wasm32
             webkit2gtk-driver xvfb
             libvulkan-dev mesa-vulkan-drivers spirv-tools python3-venv
-      # The wasi/wasm32 tests: wasmtime runs the modules; the wasi-sdk
-      # 26 sysroot is wasi-libc for wasm32-wasip1 (Ubuntu's predates
-      # it), built with LLVM 20, so clang-20 and its wasm-ld build for
-      # wasm ($DEOX_WASM_CLANG) while clang 18 stays the LLVM backend's;
-      # binaryen's wasm-opt and wasm-merge build a module with tasks
-      # (Ubuntu's has no wasm-merge that takes them). Each release is
-      # pinned and checked against its digest. node runs TestWeb,
-      # with and without JavaScript Promise Integration.
+      # The wasi/wasm32 tests: the pinned wasmtime, WASI sysroot and
+      # binaryen (.github/actions/wasm). node runs TestWeb, with and
+      # without JavaScript Promise Integration.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '26'
-      - name: Install wasmtime, the WASI sysroot and binaryen
-        run: |
-          set -eu
-          fetch() { # URL SHA256 FILE
-            curl -sSfL --retry 3 -o "$3" "$1"
-            echo "$2  $3" | sha256sum -c -
-          }
-          cd "$RUNNER_TEMP"
-          fetch https://github.com/bytecodealliance/wasmtime/releases/download/v51.0.0/wasmtime-v51.0.0-x86_64-linux.tar.xz \
-            a18020674fac4107f329bc9ed720ea9c88e4b30a61e8a527787bcce051123d32 wasmtime.tar.xz
-          fetch https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-26/wasi-sysroot-26.0.tar.gz \
-            194c8f985942d083420bed1a0af3e3a2eeb3bd41bdd0b504c73322e31c08ba41 wasi-sysroot.tar.gz
-          fetch https://github.com/WebAssembly/binaryen/releases/download/version_130/binaryen-version_130-x86_64-linux.tar.gz \
-            0a18362361ad05465118cd8eeb72edaeec89de6894bc283576ef4e07aa3babcc binaryen.tar.gz
-          mkdir -p wasm
-          tar -C wasm -xf wasmtime.tar.xz
-          tar -C wasm -xf wasi-sysroot.tar.gz
-          tar -C wasm -xf binaryen.tar.gz
-          echo "$RUNNER_TEMP/wasm/wasmtime-v51.0.0-x86_64-linux" >> "$GITHUB_PATH"
-          echo "$RUNNER_TEMP/wasm/binaryen-version_130/bin" >> "$GITHUB_PATH"
-          echo "WASI_SYSROOT=$RUNNER_TEMP/wasm/wasi-sysroot-26.0" >> "$GITHUB_ENV"
-          echo "DEOX_WASM_CLANG=clang-20" >> "$GITHUB_ENV"
-          # libclang-rt-20-dev-wasm32 has the builtins for wasm32-wasi,
-          # and clang may look for wasm32-wasip1's elsewhere: they are
-          # linked as the file it asks for.
-          want=$(clang-20 --target=wasm32-wasip1 -print-libgcc-file-name)
-          if [ ! -e "$want" ]; then
-            have=$(find "$(clang-20 -print-resource-dir)/lib" -name 'libclang_rt.builtins*.a' -path '*wasi*' | head -1)
-            sudo mkdir -p "$(dirname "$want")"
-            sudo ln -sf "$have" "$want"
-          fi
-          ls -l "$want"
+      - uses: ./.github/actions/wasm
       - name: What is installed
         run: |
           for tool in cc gcc clang ld.lld wasm-ld gdb lldb valgrind musl-gcc qemu-aarch64-static qemu-riscv64-static qemu-system-x86_64 qemu-system-aarch64 qemu-system-riscv64 qemu-arm-static qemu-riscv32-static arm-linux-gnueabihf-gcc i686-linux-gnu-gcc arm-none-eabi-gcc riscv64-unknown-elf-gcc aarch64-linux-gnu-gcc riscv64-linux-gnu-gcc file wasmtime wasm-opt wasm-merge node; do
@@ -591,7 +555,7 @@ jobs:
           DEOX_WEB_SITE: ${{ runner.temp }}/web-site
           DEOX_SAFARI_DRIVER: /usr/bin/safaridriver
         run: |
-          tests=$(go test ./cmd/deox -list '^(TestWebBrowser|TestUI[A-Za-z]*Browser|TestTodoBrowser)$' | grep '^Test')
+          tests=$(go test ./cmd/deox -list '^(TestWebBrowser|TestUI[A-Za-z]*Browser|TestTodoBrowser|TestWebSocketBrowser)$' | grep '^Test')
           [ -n "$tests" ]
           go test ./cmd/deox -run "^($(echo $tests | tr ' ' '|'))\$/^safari\$" -count=1 -v 2>&1 | tee safari.log
           for t in $tests; do
@@ -884,6 +848,33 @@ jobs:
         with:
           name: cross-targets
       - run: scripts/test.sh ci-job cross-targets
+
+  wasi:
+    name: std's tests on wasi/wasm32 (LLVM)
+    needs: changes
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') }}
+    # `deox test -target wasi/wasm32 -backend=llvm std/...` under
+    # wasmtime (scripts/test.sh, job_wasi): no other job runs std for
+    # wasm, and four packages whose errors there read as "no files",
+    # and std/task out of memory on wasm (#1141), were found by hand.
+    # About two minutes of tests at four at once (one backend: the C
+    # backend's run is slower and finds the same). On GitHub's runners:
+    # the local ones have no WebAssembly toolchain.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: wasi
+      - uses: ./.github/actions/apt
+        with:
+          name: wasi
+          packages: clang lld clang-20 lld-20 libclang-rt-20-dev-wasm32
+      - uses: ./.github/actions/wasm
+      - run: scripts/test.sh ci-job wasi
 
   sdl:
     name: SDL3 (the main thread, the game)
@@ -1323,7 +1314,7 @@ jobs:
   all:
     name: all checks
     if: ${{ always() }}
-    needs: [changes, lint, fast, frontend, site, driver, safari, backends, blas, ct-msan, asan, cross-targets, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
+    needs: [changes, lint, fast, frontend, site, driver, safari, backends, blas, ct-msan, asan, cross-targets, wasi, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
     # Seconds of work, so never queued behind test shards: on GitHub's
     # runners, or, with the variable VERDICT_RUNNER set to 1, on the one
     # local runner labelled deox-verdict, which takes no other job (not

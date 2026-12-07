@@ -63,7 +63,7 @@ if [ -z "$strict" ]; then
 fi
 
 jobs="lint fast driver frontend windows-cross cgen-c cgen-llvm sdl"
-other_jobs="cgen-asan cross-targets prose site native blas ct-msan sanitizer sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
+other_jobs="cgen-asan cross-targets wasi prose site native blas ct-msan sanitizer sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
 
 # The tests that need the mingw-w64 cross compiler run in the
 # windows-cross job and nowhere else: one pattern, given to -run there
@@ -101,7 +101,7 @@ skips_fast="$skips_fast|$skips_sde"
 # wasmtime, a WASI sysroot, binaryen and node. No job installs zig, which
 # TestBuildWithoutCC builds with when it is there, and frameworks are
 # macOS's.
-skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic left no core file)|^TestCrossObjects/(darwin|ios|iossimulator|android|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64|riscv64|wasm32|386|arm|riscv32): clang has no usable C library headers|^TestCrossBuildRuns/linux-musl/(arm64|riscv64): no cross toolchain for linux-musl/(arm64|riscv64)|^TestBuildWithoutCC: zig is not installed|^TestLinkFramework: frameworks are macOS|^Test(WebBrowser|UI[A-Za-z]*Browser|TodoBrowser)/safari: Safari runs where DEOX_SAFARI_DRIVER'
+skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic left no core file)|^TestCrossObjects/(darwin|ios|iossimulator|android|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64|riscv64|wasm32|386|arm|riscv32): clang has no usable C library headers|^TestCrossBuildRuns/linux-musl/(arm64|riscv64): no cross toolchain for linux-musl/(arm64|riscv64)|^TestBuildWithoutCC: zig is not installed|^TestLinkFramework: frameworks are macOS|^Test(WebBrowser|UI[A-Za-z]*Browser|TodoBrowser|WebSocketBrowser)/safari: Safari runs where DEOX_SAFARI_DRIVER'
 # windows/arm64 is refused by the driver, which has no context switch
 # for it. There is no Windows build of OpenSSL or SQLite on the runner,
 # so the examples and the std packages that bind them are compiled for
@@ -550,6 +550,22 @@ job_cross_targets() {
 	scripts/ci-cross-targets.sh "$driver"
 }
 
+# The standard library's own tests built for wasi/wasm32 by the LLVM
+# backend and run under wasmtime (.github/actions/wasm), the packages
+# that need a JavaScript host (std/js) excepted, as the driver says.
+# Nothing else runs std for wasm: four packages whose errors there read
+# as "no files" (std/ui, std/net/sse, std/net/quic, std/ffi) and
+# std/task out of memory on wasm, reported as a deadlock (#1141), were
+# found by hand. About two minutes at four at once; the C backend took
+# longer and finds the same.
+job_wasi() {
+	local driver
+	driver=$(build_driver)
+	# -backend before -p: the flags of `deox test` are read in order.
+	echo "+ $driver test -target wasi/wasm32 -backend=llvm -p 4 std/..." >&2
+	"$driver" test -target wasi/wasm32 -backend=llvm -p 4 std/...
+}
+
 job_cgen_c() {
 	run_tests cgen-c "$skips_cgen" ./internal/cgen -timeout 30m -skip "TestLLVMBackend|$cgen_cross"
 }
@@ -734,6 +750,7 @@ run_job() {
 	cgen-c) job_cgen_c ;;
 	cgen-asan) job_cgen_asan ;;
 	cross-targets) job_cross_targets ;;
+	wasi) job_wasi ;;
 	cgen-llvm) job_cgen_llvm ;;
 	sdl) job_sdl ;;
 	blas) job_blas ;;

@@ -1,0 +1,33 @@
+@build(os != "wasi" && os != "none")
+
+import "context"
+import "io"
+
+// Outside a page there is no browser's WebSocket: each call is the
+// error that says so, and std/net/websocket and std/net/wss are the
+// clients there. A Conn is never made.
+
+fn no_page(what: string) -> Error {
+    return Io(err: io.Error.data(f"{what}: there is no page to open a WebSocket from; std/web is for a WebAssembly program in a browser (deox web)"))
+}
+
+/// dial, given up with Cancelled once ctx is done. Outside a page this
+/// is an error.
+pub fn dial_ctx(ctx: context.Context, target: string, opts: Options) -> Conn! {
+    return Err(no_page(target))
+}
+
+/// read, given up with Cancelled once stop receives or closes.
+pub fn (c: mut Conn) read_until(stop: chan ()) -> Message! => Err(no_page("read"))
+
+/// Sends a text message.
+pub fn (s: Sender) write_text(data: string) -> ()! => Err(no_page("write"))
+
+/// Sends a binary message.
+pub fn (s: Sender) write_binary(data: string) -> ()! => Err(no_page("write"))
+
+/// Starts the closing handshake with code and reason.
+pub fn (s: Sender) close(code: int, reason: string) -> ()! => Err(no_page("close"))
+
+/// The closing handshake, from this side.
+pub fn (c: own Conn) close(code: int, reason: string) -> ()! => Err(no_page("close"))

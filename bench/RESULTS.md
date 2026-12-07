@@ -13,6 +13,38 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-07, std/ui against Preact after the patch list
+
+`TestUIBench` (cmd/deox/ui_bench_test.go) on main at b1af7377, after
+#1135 (a frame's changes applied in one call, docs/components.md step
+9): three runs, each the median of three of every operation, in a
+headless Chromium 153 on Linux 7.2 (AMD Ryzen AI Max+ 395, 32
+threads), one after the other under the test lock, at a one-minute
+load of 14.7, 13.2 and 12.5. The ranges are over the three runs.
+
+| Operation | std/ui, ms | Preact, ms | ratio |
+|---|---:|---:|---:|
+| create 1,000 rows | 68.6 to 76.4 | 54.4 to 58.8 | 1.3 |
+| replace 1,000 rows | 69.5 to 75.2 | 62.9 to 75.5 | 1.0 to 1.1 |
+| update every 10th row | 36.9 to 40.2 | 22.5 to 28.9 | 1.4 to 1.7 |
+| select a row | 51.4 to 52.2 | 33.2 to 35.2 | 1.5 to 1.6 |
+| swap two rows | 47.1 to 48.1 | 25.1 to 29.1 | 1.6 to 1.9 |
+| remove a row | 47.3 to 49.2 | 27.9 to 33.5 | 1.4 to 1.8 |
+| create 10,000 rows | 547.2 to 563.7 | 509.6 to 608.7 | 0.9 to 1.1 |
+| append 1,000 rows | 75.2 to 112.4 | 61.3 to 72.2 | 1.1 to 1.8 |
+| clear 1,000 rows | 41.1 to 47.0 | 24.3 to 24.9 | 1.7 to 1.9 |
+
+Making rows takes 1.0 to 1.3 times Preact's time, 10,000 rows at par
+(append's 1.8 is one run's 112 ms; the other two are 1.1 and 1.2).
+It took 2.4 to 3.2 times before #1135. The operations that touch a row
+or two take 1.4 to 1.9 times. #1135 did not change them: they sit near
+a frame's floor, and std/ui renders at the next animation frame where
+Preact renders in the same turn.
+
+The std/ui page is 437,190 bytes, 143,479 gzipped. That is up from
+131,878 gzipped in the entry below, and the cause is not yet measured
+(#1102, the page size). The Preact page is 19,720 bytes, 8,180 gzipped.
+
 ## 2026-12-07, a std/ui page: what its module carries
 
 docs/components.md measured a std/ui page at twenty times Preact's

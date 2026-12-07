@@ -1,0 +1,174 @@
+@build(os == "wasi")
+
+import "bytes"
+import "context"
+import "io"
+import "js"
+import "strings"
+import "task"
+
+// The page's WebSocket, through websocket_wasi.js beside this file.
+// Each connection has a number. open starts it and opened is the
+// promise of its handshake; next takes the oldest message, or says the
+// connection is closed, or that there is none yet; ready is the
+// promise that there is one, and wake settles it early.
+@noblock extern "js" fn ws_open(url: string, protocols: string, timeout_ms: f64) -> f64
+@noblock extern "js" fn ws_opened(id: f64) -> js.Promise[js.Value]
+@noblock extern "js" fn ws_abort_open(id: f64)
+@noblock extern "js" fn ws_next(id: f64) -> js.Value
+@noblock extern "js" fn ws_ready(id: f64) -> js.Promise[()]
+@noblock extern "js" fn ws_wake(id: f64)
+@noblock extern "js" fn ws_send_text(id: f64, data: string) -> string
+@noblock extern "js" fn ws_send_bytes(id: f64, data: []u8) -> string
+@noblock extern "js" fn ws_close(id: f64, code: f64, reason: string) -> string
+@noblock extern "js" fn ws_closed(id: f64, timeout_ms: f64) -> js.Promise[bool]
+@noblock extern "js" fn ws_free(id: f64)
+
+/// dial, given up with Cancelled once ctx is done.
+pub fn dial_ctx(ctx: context.Context, target: string, opts: Options) -> Conn! {
+    let ms = if opts.handshake_timeout > 0 { opts.handshake_timeout.millis() as f64 } else { 0.0 }
+    let mut id: f64 = 0.0
+    unsafe { id = ws_open(target, strings.join(opts.subprotocols, "\n"), ms) }
+    // The handshake parks this task alone; a second one stops it if
+    // the context is done first.
+    let stop = ctx.done()
+    let done = chan ()(1)
+    let mut out: Option[Result[js.Value, js.Error]] = None
+    with s = task.scope() {
+        s.start(fn() -> Result[(), prelude.Error] {
+            select {
+                <-stop => unsafe { ws_abort_open(id) }
+                <-done => {}
+            }
+            return Ok
+        })
+        unsafe { out = Some(ws_opened(id).wait()) }
+        close(done)
+        discard s.wait()
+    }
+    let v = match out {
+        Some(Ok(v)) => v
+        _           => {
+            unsafe { ws_free(id) }
+            return Err(Io(err: io.Error.data(f"{target}: the page could not open it")))
+        }
+    }
+    match v.get("error").as_string() or "" {
+        ""          => { }
+        "timeout"   => {
+            unsafe { ws_free(id) }
+            return Err(Timeout)
+        }
+        "cancelled" => {
+            unsafe { ws_free(id) }
+            return Err(Io(err: io.Error.Cancelled))
+        }
+        "malformed" => {
+            unsafe { ws_free(id) }
+            return Err(Malformed(what: v.get("what").as_string() or target))
+        }
+        _           => {
+            unsafe { ws_free(id) }
+            return Err(Io(err: io.Error.data(f"{target}: the page could not open it")))
+        }
+    }
+    return Ok(Conn{
+        id: id,
+        proto: v.get("protocol").as_string() or "",
+        extensions: v.get("extensions").as_string() or "",
+        close_timeout: opts.close_timeout,
+    })
+}
+
+/// Closes the connection, with no wait for the peer.
+@noblock pub fn (c: own Conn) drop() {
+    unsafe { ws_free(c.id) }
+}
+
+// The oldest message, or the close, or None when there is neither yet.
+fn take(id: f64) -> Message!? {
+    let mut v = js.null()
+    unsafe { v = ws_next(id) }
+    return match v.get("kind").as_string() or "" {
+        "text"   => Some(Ok(Text(data: v.get("text").as_string() or "")))
+        "binary" => Some(Ok(Binary(data: bytes.to_string((v.get("bytes").bytes() or [u8][])[..]))))
+        "closed" => Some(Err(Closed(code: (v.get("code").as_f64() or 1006.0) as int, reason: v.get("reason").as_string() or "")))
+        _        => None
+    }
+}
+
+/// read, given up with Cancelled once stop receives or closes.
+pub fn (c: mut Conn) read_until(stop: chan ()) -> Message! {
+    if let Some(r) = take(c.id) { return r }
+    // Nothing yet: wait for a message or the close, parking this task
+    // alone; a second one wakes the wait if stop comes first, and the
+    // message that may arrive meanwhile waits for the next read.
+    let id = c.id
+    let done = chan ()(1)
+    with s = task.scope() {
+        s.start(fn() -> Result[(), prelude.Error] {
+            select {
+                <-stop => unsafe { ws_wake(id) }
+                <-done => {}
+            }
+            return Ok
+        })
+        unsafe { discard ws_ready(id).wait() }
+        close(done)
+        discard s.wait()
+    }
+    return take(c.id) or Err(Io(err: io.Error.Cancelled))
+}
+
+// What the page says when a message is refused: "" for none.
+fn sent(said: string) -> ()! {
+    return match said {
+        ""        => Ok
+        "closing" => Err(Closing)
+        _         => Err(Closed(code: abnormal, reason: ""))
+    }
+}
+
+/// Sends a text message.
+pub fn (s: Sender) write_text(data: string) -> ()! {
+    let mut said = ""
+    unsafe { said = ws_send_text(s.id, data) }
+    return sent(said)
+}
+
+/// Sends a binary message.
+pub fn (s: Sender) write_binary(data: string) -> ()! {
+    let mut b = List[u8].filled(data.len(), 0)
+    bytes.from_string(&b[..], data)
+    let mut said = ""
+    unsafe { said = ws_send_bytes(s.id, b[..]) }
+    return sent(said)
+}
+
+/// Starts the closing handshake with code and reason, without waiting
+/// for the peer: the owner's next read is Closed once it answers.
+pub fn (s: Sender) close(code: int, reason: string) -> ()! {
+    check_close(code, reason)?
+    let mut said = ""
+    unsafe { said = ws_close(s.id, code as f64, reason) }
+    return sent(said)
+}
+
+/// The closing handshake, from this side: sends a close with code and
+/// reason, waits up to close_timeout for the peer's, dropping any
+/// message that arrives before it, and closes the connection. Ok when
+/// the peer answered, Timeout when it did not in time. On a connection
+/// that is over already it does nothing.
+pub fn (c: own Conn) close(code: int, reason: string) -> ()! {
+    check_close(code, reason)?
+    let mut said = ""
+    unsafe { said = ws_close(c.id, code as f64, reason) }
+    if said != "" { return Ok }
+    let ms = if c.close_timeout > 0 { c.close_timeout.millis() as f64 } else { 0.0 }
+    let mut answered: Result[bool, js.Error] = Ok(false)
+    unsafe { answered = ws_closed(c.id, ms).wait() }
+    return match answered {
+        Ok(true) => Ok
+        _        => Err(Timeout)
+    }
+}
