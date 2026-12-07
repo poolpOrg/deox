@@ -1284,6 +1284,8 @@ fn signing_hash(key: pkey.Key) -> string! {
 fn digest_of(name: string) -> *EVP_MD! {
     unsafe {
         if name.len() == 0 { return Ok(nil) }
+        // C would read "sha256\0x" as sha256.
+        if has_zero(name) { return Err(library(f"no hash named {name}")) }
         let md = EVP_get_digestbyname(ffi.to_cstring(name).ptr())
         if md == nil { return Err(library(f"no hash named {name}")) }
         return Ok(md)

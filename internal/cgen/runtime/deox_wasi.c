@@ -154,8 +154,13 @@ static inline uint32_t dx_block_begin(void) { return 0; }
 #endif
 static void dx_block_end(uint32_t call) { (void)call; }
 
+/* s as a C string to free, or NULL when s holds a NUL byte, which the
+ * C string would end at: "keep\0.txt" must not name "keep". Every
+ * caller answers EINVAL to NULL, as the hosted runtime does. */
 static char *dx_cstr(dx_string s) {
+	if (s.len > 0 && memchr(dx_str_data(s), 0, s.len) != NULL) return NULL;
 	char *c = malloc(s.len + 1);
+	if (c == NULL) dx_panic_cstr("out of memory");
 	memcpy(c, dx_str_data(s), s.len);
 	c[s.len] = 0;
 	return c;
@@ -194,9 +199,8 @@ static int dx_dirent_cmp(const void *a, const void *b) {
 }
 
 int dx_rt_open(dx_string path, int *fd_out) {
-	char *cpath = malloc(path.len + 1);
-	memcpy(cpath, dx_str_data(path), path.len);
-	cpath[path.len] = 0;
+	char *cpath = dx_cstr(path);
+	if (cpath == NULL) return EINVAL;
 	int fd = open(cpath, O_RDONLY | O_CLOEXEC);
 	int e = errno;
 	free(cpath);
@@ -207,6 +211,7 @@ int dx_rt_open(dx_string path, int *fd_out) {
 
 int dx_rt_create(dx_string path, int *fd_out) {
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	int fd = open(c, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
 	int e = errno;
 	free(c);
@@ -217,6 +222,7 @@ int dx_rt_create(dx_string path, int *fd_out) {
 
 int dx_rt_append(dx_string path, int *fd_out) {
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	int fd = open(c, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
 	int e = errno;
 	free(c);
@@ -237,6 +243,7 @@ int dx_rt_open_with(dx_string path, bool rd, bool wr, bool append, bool create, 
 	else if (create) flags |= O_CREAT;
 	if (trunc) flags |= O_TRUNC;
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	int fd = open(c, flags, (mode_t)(mode & 07777));
 	int e = errno;
 	free(c);
@@ -247,6 +254,7 @@ int dx_rt_open_with(dx_string path, bool rd, bool wr, bool append, bool create, 
 
 int dx_rt_remove(dx_string path) {
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	int rc = unlink(c);
 	int e = errno;
 	free(c);
@@ -255,6 +263,11 @@ int dx_rt_remove(dx_string path) {
 
 int dx_rt_rename(dx_string from, dx_string to) {
 	char *a = dx_cstr(from), *b = dx_cstr(to);
+	if (a == NULL || b == NULL) {
+		free(a);
+		free(b);
+		return EINVAL;
+	}
 	int r = rename(a, b);
 	int e = errno;
 	free(a);
@@ -264,6 +277,7 @@ int dx_rt_rename(dx_string from, dx_string to) {
 
 int dx_rt_mkdir(dx_string path) {
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	int r = mkdir(c, 0777);
 	int e = r != 0 ? errno : 0;
 	if (e == EEXIST) {
@@ -276,6 +290,7 @@ int dx_rt_mkdir(dx_string path) {
 
 int dx_rt_rmdir(dx_string path) {
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	int r = rmdir(c);
 	int e = errno;
 	free(c);
@@ -284,6 +299,7 @@ int dx_rt_rmdir(dx_string path) {
 
 int dx_rt_chdir(dx_string path) {
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	int r = chdir(c);
 	int e = errno;
 	free(c);
@@ -298,6 +314,7 @@ dx_string dx_rt_cwd(void) {
 
 int dx_rt_read_link(dx_string path, dx_string *out) {
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	size_t cap = 256;
 	for (;;) {
 		char *buf = malloc(cap);
@@ -329,6 +346,11 @@ int dx_rt_read_link(dx_string path, dx_string *out) {
 
 int dx_rt_symlink(dx_string target, dx_string link) {
 	char *a = dx_cstr(target), *b = dx_cstr(link);
+	if (a == NULL || b == NULL) {
+		free(a);
+		free(b);
+		return EINVAL;
+	}
 	int r = symlink(a, b);
 	int e = errno;
 	free(a);
@@ -338,6 +360,11 @@ int dx_rt_symlink(dx_string target, dx_string link) {
 
 int dx_rt_link(dx_string from, dx_string to) {
 	char *a = dx_cstr(from), *b = dx_cstr(to);
+	if (a == NULL || b == NULL) {
+		free(a);
+		free(b);
+		return EINVAL;
+	}
 	int r = link(a, b);
 	int e = errno;
 	free(a);
@@ -347,6 +374,7 @@ int dx_rt_link(dx_string from, dx_string to) {
 
 int dx_rt_set_modified(dx_string path, dx_int ns) {
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	/* Floor division, so that a time before the epoch keeps a
 	 * nanosecond part in range. */
 	dx_int sec = ns / 1000000000LL, nsec = ns % 1000000000LL;
@@ -386,6 +414,7 @@ int dx_rt_set_modified(dx_string path, dx_int ns) {
 int dx_rt_truncate(dx_string path, dx_size size) {
 	if (size > (dx_size)INT64_MAX) return EFBIG;
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	int r = truncate(c, (off_t)size);
 	int e = errno;
 	free(c);
@@ -465,7 +494,9 @@ int dx_rt_pwrite(int fd, dx_string data, dx_u64 offset) {
 }
 
 bool dx_rt_getenv(dx_string name, dx_string *out) {
+	/* A name with a NUL is no variable's: "PATH\0X" is not PATH. */
 	char *c = dx_cstr(name);
+	if (c == NULL) return false;
 	const char *v = getenv(c);
 	free(c);
 	if (v == NULL) return false;
@@ -475,6 +506,7 @@ bool dx_rt_getenv(dx_string name, dx_string *out) {
 
 int dx_rt_list_dir(dx_string path, dx_list_raw *out) {
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	DIR *d = opendir(c);
 	int oe = errno;
 	free(c);
@@ -524,6 +556,7 @@ int dx_rt_stat_full(dx_string path, int fd, bool follow, dx_stat_info *out) {
 		e = errno;
 	} else {
 		char *c = dx_cstr(path);
+		if (c == NULL) return EINVAL;
 		r = follow ? stat(c, &st) : lstat(c, &st);
 		e = errno;
 		free(c);
@@ -592,6 +625,7 @@ int dx_rt_fsync(int fd, bool data_only) {
 
 int dx_rt_read_dir(dx_string path, dx_list_raw *names, dx_list_raw *kinds) {
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	DIR *d = opendir(c);
 	int oe = errno;
 	free(c);
@@ -748,6 +782,7 @@ void dx_rt_close(int fd) {
 
 int dx_rt_sync_dir(dx_string path) {
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	int fd = open(c, O_RDONLY | O_DIRECTORY);
 	int e = errno;
 	free(c);
@@ -767,6 +802,7 @@ int dx_rt_sync_dir(dx_string path) {
 int dx_rt_chmod(dx_string path, dx_int mode) {
 	(void)mode;
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	struct stat st;
 	int r = stat(c, &st);
 	int e = errno;
@@ -777,6 +813,7 @@ int dx_rt_chmod(dx_string path, dx_int mode) {
 int dx_rt_mkdir_new(dx_string path, dx_int mode) {
 	(void)mode;
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	int r = mkdir(c, 0777);
 	int e = errno;
 	free(c);
