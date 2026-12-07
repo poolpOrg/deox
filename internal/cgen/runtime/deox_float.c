@@ -5,9 +5,10 @@
  * give what glibc's printf gives, digit for digit, by doing the
  * arithmetic exactly on big numbers rather than by any shortcut: a
  * double is m * 2^e exactly, and so is its decimal expansion, which is
- * at most 767 significant digits. They are slow next to Ryu, and they
- * are short and plainly right. TestFreestandingMath holds them to the
- * C library's. */
+ * at most 767 significant digits. Only the digits a format keeps are
+ * worked out where that is cheap (dx_digits_upto): a value below 2^52
+ * with a fraction, for up to 120 digits. They are short and plainly
+ * right. TestFreestandingMath holds them to the C library's. */
 
 /* ------------------------------------------------------------------ */
 /* Decimal digits of a double, exactly: a big number in base 10^9. */
@@ -88,6 +89,116 @@ static int dx_digits_of(double v, char *out, int *point) {
 	*point = n - shift;
 	while (n > 1 && out[n - 1] == '0') n--;
 	return n;
+}
+
+/* The first digits of |v|, v finite, not zero and below 2^53 with a
+ * fraction (v = m / 2^k, k > 0), enough of them for want significant
+ * digits: floor(v * 10^s) for the s that gives want + 1 or want + 2
+ * digits, worked out in binary as m * 5^s shifted right by k - s, with
+ * no division until the few digits are written. When the shift drops a
+ * bit that is set, a 1 is written after the digits: the value lies
+ * strictly between them and the next, which is all dx_round_digits
+ * reads past the digits it keeps (nothing past want + 1). The digits
+ * and point are as dx_digits_of gives, but for that 1. Returns 0 when
+ * the case is not one this handles; the caller then takes every digit.
+ * Only the digits a format keeps are computed: a %.3f of 1e-300 is
+ * "0.000" from one digit, where its exact expansion has 700. */
+#define DX_FEW_LIMBS 64 /* 2048 bits: m * 5^s for s up to 860 */
+
+static int dx_digits_upto(double v, int want, char *out, int *point) {
+	union { double f; uint64_t u; } b = { v };
+	int bexp = (int)((b.u >> 52) & 0x7ff);
+	uint64_t m = b.u & ((UINT64_C(1) << 52) - 1);
+	if (bexp == 0) {
+		bexp = 1;
+	} else {
+		m |= UINT64_C(1) << 52;
+	}
+	int e = bexp - 1075;
+	if (e >= 0 || want > 120) return 0;
+	int k = -e;
+	/* The point, floor(log10 v) + 1, from above: v < 2^(L - k), L the
+	 * bits of m, and 1233 / 4096 is log10 2 a little low, which can put
+	 * the floor one under for a positive L - k (>> floors a negative).
+	 * So the point is at most est, and at least est - 2. */
+	int L = 64 - __builtin_clzll(m);
+	int est = ((L - k) * 1233 >> 12) + 2;
+	int s = want + 2 - est; /* floor(v 10^s) has point + s digits: want to want + 2 */
+	if (s < 0 || s > 860) return 0;
+	/* N = m * 5^s, in base 2^32. */
+	uint32_t n[DX_FEW_LIMBS];
+	int nl = 2;
+	n[0] = (uint32_t)m;
+	n[1] = (uint32_t)(m >> 32);
+	for (int left = s; left > 0;) {
+		int step = left < 13 ? left : 13;
+		uint32_t f = 1;
+		for (int i = 0; i < step; i++) f *= 5;
+		left -= step;
+		uint64_t carry = 0;
+		for (int i = 0; i < nl; i++) {
+			uint64_t t = (uint64_t)n[i] * f + carry;
+			n[i] = (uint32_t)t;
+			carry = t >> 32;
+		}
+		if (carry != 0) {
+			if (nl == DX_FEW_LIMBS) return 0;
+			n[nl++] = (uint32_t)carry;
+		}
+	}
+	/* D = N * 2^s / 2^k: shift right by k - s, noting a dropped bit. */
+	bool sticky = false;
+	int sh = k - s;
+	if (sh < 0) return 0; /* v * 10^s an integer times a power of two: rare, done exactly */
+	int words = sh / 32, bits = sh % 32;
+	if (words >= nl) return 0;
+	for (int i = 0; i < words; i++) {
+		if (n[i] != 0) sticky = true;
+	}
+	if (bits != 0 && (n[words] & ((UINT32_C(1) << bits) - 1)) != 0) sticky = true;
+	int dl = nl - words;
+	for (int i = 0; i < dl; i++) {
+		uint64_t lo = n[words + i];
+		uint64_t hi = words + i + 1 < nl ? n[words + i + 1] : 0;
+		n[i] = (uint32_t)(((hi << 32) | lo) >> bits);
+	}
+	while (dl > 1 && n[dl - 1] == 0) dl--;
+	/* D in decimal, nine digits at a time from the bottom. */
+	char tmp[DX_FEW_LIMBS * 10 + 10];
+	int t = 0;
+	for (;;) {
+		bool zero = true;
+		uint64_t rem = 0;
+		for (int i = dl - 1; i >= 0; i--) {
+			uint64_t cur = (rem << 32) | n[i];
+			n[i] = (uint32_t)(cur / 1000000000u);
+			rem = cur % 1000000000u;
+			if (n[i] != 0) zero = false;
+		}
+		while (dl > 1 && n[dl - 1] == 0) dl--;
+		if (zero) {
+			do {
+				tmp[t++] = (char)('0' + rem % 10);
+				rem /= 10;
+			} while (rem != 0);
+			break;
+		}
+		for (int j = 0; j < 9; j++) {
+			tmp[t++] = (char)('0' + rem % 10);
+			rem /= 10;
+		}
+	}
+	int nd = t;
+	if (nd < want) return 0; /* the estimate was off more than it may be */
+	for (int i = 0; i < nd; i++) out[i] = tmp[nd - 1 - i];
+	*point = nd - s;
+	int len = nd;
+	if (sticky) {
+		out[len++] = '1';
+	} else {
+		while (len > 1 && out[len - 1] == '0') len--;
+	}
+	return len;
 }
 
 /* Rounds the digits d[0..n) to keep digits, half to even on the exact
@@ -228,7 +339,25 @@ static void dx_fmt_double(dx_sb *sb, double v, char type, int prec) {
 	if (prec < 0) prec = 6;
 	char d[800];
 	int point = 0, n = 0;
-	if (v != 0) n = dx_digits_of(v, d, &point);
+	if (v != 0) {
+		/* The significant digits the format keeps, and one to round on:
+		 * %e prec + 1 of them, %g prec, %f those before the point and
+		 * prec after it, from the point's estimate (at most one high). */
+		int want;
+		if (type == 'e') {
+			want = prec + 1;
+		} else if (type == 'f') {
+			union { double f; uint64_t u; } bb = { v };
+			int bx = (int)((bb.u >> 52) & 0x7ff);
+			int e2 = (bx == 0 ? 1 : bx) - 1075 + 53; /* v < 2^e2 */
+			want = (int)((e2 * 1233) >> 12) + 2 + prec;
+			if (want < 1) want = 1;
+		} else {
+			want = prec == 0 ? 1 : prec;
+		}
+		n = dx_digits_upto(v, want + 1, d, &point);
+		if (n == 0) n = dx_digits_of(v, d, &point);
+	}
 	switch (type) {
 	case 'e':
 		dx_fmt_e(sb, d, n, point, prec, false);
