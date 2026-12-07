@@ -150,3 +150,32 @@ func TestAuditJS(t *testing.T) {
 		}
 	}
 }
+
+// TestAuditWeb audits a page that fetches with std/web, both through
+// web.get and through a request a client sends (docs/web-client.md):
+// the audit charges net at each call that sends, for wasi/wasm32, the
+// target that has a page to fetch from, and not at web.request, which
+// only builds the request. A page that fetches is never shown without
+// net.
+func TestAuditWeb(t *testing.T) {
+	t.Parallel()
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out, errs bytes.Buffer
+	if code := audit(std, "testdata/audit/webfetch", false, &out, &errs); code != 0 {
+		t.Fatalf("deox audit: exit %d\n%s", code, errs.String())
+	}
+	for _, want := range []string{
+		"net     webfetch.dx:6:18   web.get (wasi)",
+		"webfetch.dx:12:28  web.Client.send (wasi)",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("the audit has no %q:\n%s", want, out.String())
+		}
+	}
+	if strings.Contains(out.String(), "web.request") {
+		t.Errorf("the audit charges web.request, which sends nothing:\n%s", out.String())
+	}
+}
