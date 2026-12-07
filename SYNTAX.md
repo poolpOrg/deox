@@ -1364,7 +1364,8 @@ fallback  or
   the way back is `x != 0`. `xs as []f64` views a `[]float` as a
   `[]f64`, and `xs as []i64` a `[]int`, either way and for free;
   `&(w as []f64)` passes a mutable slice `w` to a `mut []f64`
-  parameter. No other slices convert.
+  parameter. In an arm of `match type T` that names one type, a `[]T`
+  is viewed as that type's slice is. No other slices convert.
 
 ## 15. Closures
 
