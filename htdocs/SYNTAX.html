@@ -1456,7 +1456,9 @@ are not escaped: <code>{f(\"a\")}</code> is an error that says so. A format spec
 left, and the type is <code>x</code>, <code>X</code>, <code>o</code>, or <code>b</code> for integers in another base,
 <code>f</code>, <code>e</code>, or <code>g</code> for floats; <code>.prec</code> is digits for floats and a maximum
 length for strings. <code>{255:08x}</code> is <code>000000ff</code>, <code>{3.14159:.2f}</code> is <code>3.14</code>,
-<code>{"ab":-4}</code> is <code>ab  </code>. An interpolated value must be a number, a string,
+<code>{"ab":-4}</code> is <code>ab  </code>. A width or a precision is at most 1000000, and a
+larger one is an error. A float prints its digits exactly, the same on
+every backend and target, at any precision. An interpolated value must be a number, a string,
 bytes, or satisfy <code>Formattable</code>, which a struct, an enum, a tuple, an
 array, a slice and a collection do when their parts do; the compiler
 reports the type that does not, and the part in the way.</p>
