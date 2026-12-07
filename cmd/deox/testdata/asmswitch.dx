@@ -212,10 +212,8 @@ extern "c" fn worker() asm {
         "b 1b"
         options(noreturn)
     }
-    // The label is 2: clang reads 1b, in Intel syntax for this target,
-    // as a number in binary.
     386 {
-        "2:"
+        "1:"
         "add dword ptr [esi], 3"
         "adc dword ptr [esi + 4], 0"
         "sub esp, 4"  // with the two arguments, a multiple of 16
@@ -223,7 +221,7 @@ extern "c" fn worker() asm {
         "push edi"
         "call ebx"
         "add esp, 12"
-        "jmp 2b"
+        "jmp 1b"
         options(noreturn)
     }
     arm {
