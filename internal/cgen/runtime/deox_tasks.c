@@ -973,10 +973,15 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 				 * can come: WebAssembly here has no I/O to wait for. */
 				if (dx_panic_unwinding_len > 0) {
 					/* A panic's cleanup waits (a task group's drop, for
-					 * tasks that cannot end): the panic is what to say. */
-					static char msg[512];
-					int n = snprintf(msg, sizeof msg, "%.*s (and its cleanup waited: every task is waiting, and nothing can wake one)", (int)dx_panic_unwinding_len, dx_panic_unwinding);
-					dx_host_panic(msg, n < 0 ? 0 : (size_t)n < sizeof msg ? (size_t)n : sizeof msg - 1);
+					 * tasks that cannot end): the panic is what to say.
+					 * Put together by hand: snprintf would link the C
+					 * library's printf into every page, 10 KB gzipped. */
+					static const char tail[] = " (and its cleanup waited: every task is waiting, and nothing can wake one)";
+					static char msg[sizeof dx_panic_unwinding + sizeof tail];
+					size_t n = dx_panic_unwinding_len;
+					__builtin_memcpy(msg, dx_panic_unwinding, n);
+					__builtin_memcpy(msg + n, tail, sizeof tail - 1);
+					dx_host_panic(msg, n + sizeof tail - 1);
 				}
 #ifdef DX_SIM
 				static char msg[128];
