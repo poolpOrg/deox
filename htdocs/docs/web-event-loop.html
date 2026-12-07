@@ -151,7 +151,9 @@ for the page only when a fetch is in flight; when every task waits on
 another and there is neither a sleeper nor a fetch, nothing can wake
 one, as now.</li>
 <li><code>std/web</code>'s API does not change: <code>get</code>, <code>post</code>, <code>request</code>, a status
-and a whole body.</li>
+and a whole body. (It has since become an HTTP client shaped as
+std/net/http's, with any method, headers and a cancel:
+docs/web-client.md.)</li>
 </ul>
 <h2 id="errors"><a href="#errors">Errors</a></h2>
 <p>None new. This is the runtime and the host; the checker sees nothing

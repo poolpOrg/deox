@@ -3090,7 +3090,7 @@ with the first sentence of its documentation:</p>
 <li><code>units/si</code>: The International System of Units (docs/units.md): the seven base units, the derived units with names of their own, and the scales and units outside the system that programs use most.</li>
 <li><code>volatile</code>: Volatile access through a raw pointer: the reads and writes of a device register, of memory another agent changes behind the program's back (a DMA buffer, a page shared with another process, /dev/mem), which the compiler must neither merge, remove nor reorder against each other (docs/freestanding.md).</li>
 <li>
-<p><code>web</code>: What a WebAssembly program has of the web page that runs it (<code>deox web</code>, runtime/deox_host.js): the page's fetch.</p>
+<p><code>web</code>: What a WebAssembly program has of the web page that runs it (<code>deox web</code>, runtime/deox_host.js): the page's fetch, as an HTTP client shaped as std/net/http's is.</p>
 </li>
 </ul>
 <p>Implementation status: the library is small and written in deox
@@ -5213,8 +5213,14 @@ each private function's inferred bounds. Implementation status
 source, with its place, its type and why, and the language server
 hints it as <code>copy</code> before the value, the same line as its tooltip;
 a copy that is the last use of its variable is a move and is not
-shown. The copy of a shared buffer on its first change, the
-inferred modes and the inferred bounds are not shown yet.</li>
+shown. It lists each parameter a function keeps with no mode
+written, hinted <code>own</code> before its type, and each bound a body asks
+with none written, hinted <code>: copyable</code> after the type parameter,
+each with the line of the body that decided it; and each function
+or value that lends where a type that keeps is wanted (§2.9), hinted
+<code>adapter</code> before it, whose adapter drops what it was given after
+the call. Nothing written is shown. The copy of a shared buffer on
+its first change is not shown yet.</li>
 <li><strong>Debugging</strong> (<code>deox build -g</code>, C backend). The generated C carries
 <code>#line</code> directives, so gdb and lldb see the <code>.dx</code> source: <code>break
 main.dx:12</code> stops there, <code>next</code> and <code>step</code> move by source statement,

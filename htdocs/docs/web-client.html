@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A page&#x27;s HTTP client: a design sketch · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>web-client.md</b></nav>
+<main>
+<h1 id="a-pages-http-client-a-design-sketch"><a href="#a-pages-http-client-a-design-sketch">A page's HTTP client: a design sketch</a></h1>
+<p>Status: step 1 is built: <code>std/web</code> sends any method with headers and a
+body, gives the status, headers and URL of the response, and ends a
+request with a timeout, a context or a stop channel, shaped as
+std/net/http's client is. One client on both sides, a body read as it
+arrives, and a WebSocket are later steps.</p>
+<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/1102">#1102</a>.</p>
+<h2 id="why"><a href="#why">Why</a></h2>
+<p>The web persona's survey (#1102) found <code>std/web</code> to be GET and POST
+only: no other method, no request header, no response header, the
+body read whole, and no way to give up on a request. A page that talks
+to an API needs every one of these: a <code>PUT</code> or a <code>DELETE</code>, an
+<code>Authorization</code> header, a <code>Location</code> or an <code>ETag</code> read back, and a
+request abandoned when the user moves on.</p>
+<p>The second gap the survey names is one client on both sides: code that
+calls an HTTP API compiled once for a server (std/net/http) and once
+for a page (std/web). What this step chooses decides how far apart the
+two stay, so it keeps every name and type it can as std/net/http's
+client has them, and the differences are written down below.</p>
+<h2 id="the-idea"><a href="#the-idea">The idea</a></h2>
+<p><code>std/web</code> has std/net/http's client shapes: <code>Headers</code>, <code>Request</code>,
+<code>Response</code>, <code>Client</code>, <code>Error</code>, the functions <code>get</code>, <code>post</code>, <code>get_ctx</code>,
+and the methods <code>send</code>, <code>send_ctx</code>, <code>send_until</code>, <code>get</code>, <code>get_ctx</code>,
+<code>head</code>, <code>post</code> and <code>post_ctx</code>, with the same meaning:</p>
+<pre class="code">let mut req = web.request("PUT", "/items/7", body)
+req.headers.set("Content-Type", "application/json")
+req.headers.set("Authorization", f"Bearer {token}")
+let resp = web.client().send_ctx(ctx, req)?
+if !resp.ok() { return Err(...) }
+let tag = resp.headers.get("etag") or ""</pre>
+<ul>
+<li><strong>A request parks its task alone</strong>, as a fetch did: the program's
+other tasks run and the page goes on.</li>
+<li><strong>It ends three ways.</strong> The client's <code>timeout</code> (30 seconds by
+default, as std/net/http's) fails it with <code>Timeout</code>; a context
+(<code>send_ctx</code>) or a stop channel (<code>send_until</code>) fails it with <code>Io</code> of
+<code>Cancelled</code>, which <code>is_cancelled</code> tells; inside a task scope, <code>send</code>
+ends with the scope, by <code>task.done()</code>. Each aborts the page's fetch,
+so the browser stops the request too.</li>
+<li><strong>What a page cannot send is refused before it is asked</strong>: a body on
+a <code>GET</code> or a <code>HEAD</code>, and a header that fetch rejects, are <code>Malformed</code>.</li>
+<li>**It is deox over <code>extern "js"</code>.** std/web/web_wasi.js, beside the
+package, starts the fetch with an <code>AbortController</code>, and the program
+waits on its promise with std/js's <code>Promise.wait</code>. A second task of
+the call waits on the stop channel and aborts. Nothing in the
+compiler, the runtime or the host changes.</li>
+</ul>
+<h2 id="where-stdweb-and-stdnethttp-differ"><a href="#where-stdweb-and-stdnethttp-differ">Where std/web and std/net/http differ</a></h2>
+<table>
+<thead>
+<tr><th></th><th>std/net/http</th><th>std/web</th><th>Why</th></tr>
+</thead>
+<tbody>
+<tr><td><code>Request.url</code></td><td>a <code>url.Url</code>, absolute</td><td>a <code>string</code>, absolute or relative to the page</td><td>fetch resolves a relative URL against the page; <code>url.Url</code> has no relative form</td></tr>
+<tr><td><code>request(method, target, body)</code></td><td><code>Request!</code>, the URL parsed</td><td><code>Request</code>, nothing to fail</td><td>the URL is fetch's to read</td></tr>
+<tr><td>Redirects</td><td><code>max_redirects</code>, counted, 10</td><td><code>follow_redirects: bool</code>; the browser follows up to 20</td><td>a page cannot count them: fetch follows, or refuses with <code>redirect: "error"</code></td></tr>
+<tr><td><code>Response.url</code></td><td>none</td><td>where the redirects ended</td><td>fetch says it, and a page cannot see the redirects themselves</td></tr>
+<tr><td><code>Response.reason</code></td><td>the server's phrase</td><td>fetch's <code>statusText</code>: the same over HTTP/1.1, <code>""</code> over HTTP/2</td><td></td></tr>
+<tr><td>Response headers</td><td>every field, in order, repeats apart</td><td>those the origin exposes (CORS); names in lower case; a repeated field joined by <code>, </code> into one</td><td>fetch's <code>Headers</code> give them so</td></tr>
+<tr><td>Request headers</td><td>all sent as given; <code>Host</code> and <code>Content-Length</code> added</td><td>the browser drops those a page may not set (<code>Host</code>, <code>Cookie</code>, <code>Content-Length</code> …) and adds its own</td><td>the Fetch standard's forbidden names</td></tr>
+<tr><td><code>user_agent</code>, <code>limits</code></td><td>the client's</td><td>none</td><td>the browser sets the User-Agent and reads what it reads</td></tr>
+<tr><td>Error</td><td><code>http.Error</code>: <code>Io</code>, <code>Url</code>, <code>Malformed</code>, <code>Unsupported</code>, <code>TooManyRedirects</code>, <code>HeadersTooLarge</code>, <code>UriTooLong</code>, <code>BodyTooLarge</code>, <code>Timeout</code></td><td><code>web.Error</code>: <code>Io</code>, <code>Malformed</code>, <code>Timeout</code></td><td>a page is told no more than that a fetch failed: a refused connection, CORS and a refused redirect are one <code>Io</code> error</td></tr>
+<tr><td>A body as it arrives</td><td><code>open</code>, <code>Incoming</code>, <code>Body</code></td><td>none yet</td><td>step 3</td></tr>
+<tr><td>A body as it is sent</td><td><code>streaming_request</code></td><td>none</td><td>fetch's streamed upload is not in every browser</td></tr>
+</tbody>
+</table>
+<p><code>is_cancelled</code> and <code>is_timeout</code> are the same functions, and an error
+message starts with <code>web: </code> where std/net/http's starts with <code>http: </code>.</p>
+<h2 id="what-changes-for-a-program-that-used-stdweb"><a href="#what-changes-for-a-program-that-used-stdweb">What changes for a program that used std/web</a></h2>
+<p><code>get</code> and <code>post</code> keep their names, their arguments and their
+<code>Response</code>, which has three more fields. Their error is now a
+<code>web.Error</code>, as std/net/http's is an <code>http.Error</code>, where it was an
+<code>io.Error</code>: a program that returned <code>Result[T, io.Error]</code> and used <code>?</code>
+on a fetch writes <code>Result[T, Error]</code>, or matches. <code>request</code> no longer
+sends: it builds a <code>Request</code>, which <code>client().send</code> sends. A program
+that never set a timeout now has one of 30 seconds.</p>
+<h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
+<ol>
+<li><strong>Methods, headers, the status and a cancel.</strong> As above.
+<em>Done.</em> std/web/web.dx holds the types, the client and the checks;
+web_wasi.dx sends through web_wasi.js; web_other.dx is the error
+outside a page. Tested by cmd/deox's TestWeb under node, with JSPI
+and without, on both backends: a <code>PUT</code> with a header and a body, a
+<code>201</code> and its headers back, a <code>HEAD</code>, a redirect followed and one
+refused, a <code>GET</code> with a body refused, and a request to a server
+that does not answer ended by the client's timeout, by a context's
+and by a stop channel. TestWebBrowser's page shows the
+<code>Content-Type</code> it read and refuses a request on a context already
+cancelled, in Chromium, WebKitGTK and Safari.</li>
+<li><strong>One client on both sides.</strong> <code>Headers</code>, the client's methods and
+the two predicates in one place, so that code over an HTTP API
+builds for a server and for a page: either std/net/http's types
+move to a package std/web can import (std/net/http does not build
+for wasi), or both packages implement one interface.</li>
+<li><strong>A body read as it arrives</strong>, as <code>Client.open</code> gives one: fetch's
+<code>ReadableStream</code>, read by a task.</li>
+<li><strong>A WebSocket in a page</strong> is a separate step of its own (#1102).</li>
+</ol>
+<h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
+<ol>
+<li><strong>Where the shared types live</strong> (step 2): a package of HTTP's
+messages both clients import, or an interface each implements.</li>
+<li><strong>The old fetch path.</strong> <code>deox_web.fetch</code>, the runtime's
+<code>dx_rt_web_fetch</code> and the host's <code>web.fetch</code> have no caller left:
+std/web no longer uses its builtin. They can go, with the sections
+of docs/web-event-loop.md that describe them.</li>
+</ol>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

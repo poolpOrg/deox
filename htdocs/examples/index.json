@@ -487,7 +487,7 @@
  {
   "name": "page_wasi",
   "file": "examples/web/page_wasi.dx",
-  "title": "A page program (docs/js.md): a counter that fetches its greeting from the server beside the page and counts the clicks on its button, with no JavaScript of its own.",
+  "title": "A page program (docs/js.md): a counter that fetches its greeting from the server beside the page, shows the type the server gave it, and counts the clicks on its button, with no JavaScript of its own.",
   "wasm": true,
   "kind": "example"
  },
