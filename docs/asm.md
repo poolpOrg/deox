@@ -1450,6 +1450,34 @@ Each step is one pull request, with its tests.
    timer-driven one on `qemu-system-riscv32 -M virt`. The M4 and
    `none/riscv32` run only under user-mode QEMU in the suite, where
    there are no interrupts: there the step-2 program alone.
+   *In parts. The first is done, as far as this machine can show:*
+   a function written in assembly is emitted on `386`, `arm` and
+   `riscv32` as well, so on every architecture that has inline
+   assembly. Every `arm` target is Thumb, a Cortex-M's only code: the
+   emitted text says `.syntax unified` and `.thumb`, and marks the
+   symbol a Thumb function, so that its address has the bit a branch
+   to it needs. Nothing is refused by name any more but what the
+   checker refuses, wasm.
+
+   The step-2 and step-3 programs have `arm` and `riscv32` blocks, and
+   `TestFreestanding` builds and runs both on each of its 32-bit
+   cases: the Cortex-M4, the M0+ and the M33 under qemu-arm, and
+   `none/riscv32` and the ESP32-C3's under qemu-riscv32. The `arm`
+   blocks are written in the instructions a Cortex-M0+ has, so one
+   block serves the three cores; the switch does not save `d8` to
+   `d15`, which a function keeps where there is a floating-point
+   unit, since a block cannot ask which core it is built for and the
+   program computes with no float. A switch for a core with a unit
+   saves them, in a file of its own.
+
+   `TestAsmFuncEmitted` holds the emitted text on the six
+   architectures. Where this was written the bare-metal compilers
+   whose libgcc those cases link are not installed, so the objects
+   were assembled for each board and read, and CI is where the
+   programs first ran. Left for the next parts: the step-2 program as
+   a hosted one on `linux/386` and `linux/arm`, and the
+   interrupt-driven switches on the Cortex-M machines and on
+   `qemu-system-riscv32`.
 6. **The persona page and the docs.** SPEC §9 and §12, SYNTAX §12,
    docs/freestanding.md's "No interrupt calling convention", the
    systems persona's "not yet a fit if" line, and #963 closed.
