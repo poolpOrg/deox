@@ -296,7 +296,7 @@ steps 1 to 3 already did. <code>TestWeb</code> also fails if the <code>deox_host
 it writes names either, which would be a second way to wait for a
 browser that has them. The help for <code>deox web</code> and the persona page
 say what is true now: a sleep and a fetch return to the page's event
-loop, in any browser. The page <code>deox web</code> writes is
+loop, whether or not the browser has JSPI. The page <code>deox web</code> writes is
 checked in Safari by hand, as Chrome is; what to check is on #83.</p>
 </li>
 </ol>

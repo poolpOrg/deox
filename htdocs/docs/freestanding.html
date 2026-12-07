@@ -596,7 +596,8 @@ wrapped in <code>WebAssembly.promising</code>), so the page goes on meanwhile;
 without JSPI a sleep spins and a fetch fails. (Since then JSPI is
 gone: in a page the scheduler's idle is the event loop, a fetch
 parks its task alone, and a program that sleeps gets the scheduler
-from <code>deox web</code> even without tasks, in any browser:
+from <code>deox web</code> even without tasks, whether or not the browser
+has JSPI:
 docs/web-event-loop.md.) A module imports
 <code>deox_web</code> only when its program fetches, so the others still run
 under wasmtime. <code>deox web PATH</code> writes <code>app.wasm</code>, the host and an
