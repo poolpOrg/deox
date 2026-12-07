@@ -1097,6 +1097,36 @@ func TestDocKeeps(t *testing.T) {
 	}
 }
 
+// TestDocKeepsOnce documents the prelude, which its check meets twice,
+// as every package's prelude and as the directory documented: no
+// function says a kept parameter twice. (Once std's modes are read
+// from bodies, #608 step 10, List.insert keeps x and Set.insert keeps
+// x; before, the prelude writes every mode and nothing is said.)
+func TestDocKeepsOnce(t *testing.T) {
+	t.Parallel()
+	p, err := Build("../../std/prelude", Options{ImportPath: "prelude", StdRoot: "../../std"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(f *Func) {
+		seen := map[string]bool{}
+		for _, k := range f.Keeps {
+			if seen[k] {
+				t.Errorf("%s.%s keeps %v: %s twice", f.Recv, f.Name, f.Keeps, k)
+			}
+			seen[k] = true
+		}
+	}
+	for _, f := range p.Funcs {
+		check(f)
+	}
+	for _, ty := range p.Types {
+		for _, m := range ty.Methods {
+			check(m)
+		}
+	}
+}
+
 // TestDocUses documents the package os, checked for linux/amd64, with
 // what each function uses (docs/capabilities.md), against the golden
 // os_uses.txt; and the same package, not checked, without it.
