@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Writes std/fft/first_f64.dx and std/fft/first_f32.dx: the first pass
-of one line, of radix 2, 3, 4 or 5, in Simd lanes across its
+of one line, of radix 2, 3, 4, 5 or 8, in Simd lanes across its
 butterflies, four f64 or eight f32 at a time.
 
     python3 scripts/fftfirst.py          # writes them
     python3 scripts/fftfirst.py -check   # fails if they are not what it would write
 
-The butterflies are core.dx's bf2 to bf5, with the same operations in
+The butterflies are core.dx's bf2 to bf5 and bf8, with the same operations in
 the same order; what differs with the lanes is how the outputs are
 interleaved into place, which this script works out as shuffles.
 """
@@ -20,16 +20,16 @@ FFT = os.path.join(os.path.dirname(HERE), "std", "fft")
 HEAD = """// Written by scripts/fftfirst.py: edit that script and run it.
 //
 // The first pass of one line in Simd[{T}, {N}] lanes across its
-// butterflies (#964, docs/fft.md step 4), for a radix of 2 to 5. A pass
-// is vectorized across its s sequences (simd_{T}.dx), and the first
-// pass of a single line has s = 1, which fills no vector: here {N}
-// butterflies p are computed at once instead. Their inputs, at p + t·m,
-// are contiguous; their twiddles e^(−2πi·p·u/n) come from twr for
-// u = 1 and from the plan's table ftr and fti for u from 2 on; their
-// outputs, at r·p + u, are interleaved from the lanes into place by
-// shuffles. Each lane computes what bf2 to bf5 compute for its p, with
-// the same operations in the same order, so the bits are the scalar
-// pass's.
+// butterflies (#964, docs/fft.md steps 4 and 5), for a radix of 2 to
+// 5 or 8. A pass is vectorized across its s sequences (simd_{T}.dx),
+// and the first pass of a single line has s = 1, which fills no
+// vector: here {N} butterflies p are computed at once instead. Their
+// inputs, at p + t·m, are contiguous; their twiddles e^(−2πi·p·u/n)
+// come from twr for u = 1 and from the plan's table ftr and fti for u
+// from 2 on; their outputs, at r·p + u, are interleaved from the lanes
+// into place by shuffles. Each lane computes what bf2 to bf5 and bf8
+// compute for its p, with the same operations in the same order, so
+// the bits are the scalar pass's.
 
 // The butterflies p0 to p1 of the first pass, of radix r: p1 − p0 a
 // multiple of {N} and p0 above zero, whose butterfly takes no twiddle.
@@ -38,6 +38,8 @@ fn first_{T}(n: int, twr: []{T}, twi: []{T}, ftr: []{T}, fti: []{T}, w: mut []{T
     while p + {N} <= p1 {{
         if r == 4 {{
             first4_{T}(twr, twi, ftr, fti, &w, g, p)
+        }} else if r == 8 {{
+            first8_{T}(twr, twi, ftr, fti, &w, g, p, twr[n / 8])
         }} else if r == 2 {{
             first2_{T}(twr, twi, &w, g, p)
         }} else if r == 3 {{
@@ -121,6 +123,62 @@ BODY = {
     let y3i = m2i - n2i
     let y4r = m1r - n1r
     let y4i = m1i - n1i
+"""),
+    8: (", k: {T}", """    let h = {V}.splat(k)
+    let et0r = a0r + a4r
+    let et0i = a0i + a4i
+    let et1r = a0r - a4r
+    let et1i = a0i - a4i
+    let et2r = a2r + a6r
+    let et2i = a2i + a6i
+    let et3r = a2i - a6i
+    let et3i = -(a2r - a6r)
+    let e0r = et0r + et2r
+    let e0i = et0i + et2i
+    let e1r = et1r + et3r
+    let e1i = et1i + et3i
+    let e2r = et0r - et2r
+    let e2i = et0i - et2i
+    let e3r = et1r - et3r
+    let e3i = et1i - et3i
+    let ot0r = a1r + a5r
+    let ot0i = a1i + a5i
+    let ot1r = a1r - a5r
+    let ot1i = a1i - a5i
+    let ot2r = a3r + a7r
+    let ot2i = a3i + a7i
+    let ot3r = a3i - a7i
+    let ot3i = -(a3r - a7r)
+    let o0r = ot0r + ot2r
+    let o0i = ot0i + ot2i
+    let o1r = ot1r + ot3r
+    let o1i = ot1i + ot3i
+    let o2r = ot0r - ot2r
+    let o2i = ot0i - ot2i
+    let o3r = ot1r - ot3r
+    let o3i = ot1i - ot3i
+    let r1r = h * (o1r + o1i)
+    let r1i = h * (o1i - o1r)
+    let r2r = o2i
+    let r2i = -o2r
+    let r3r = h * (o3i - o3r)
+    let r3i = -(h * (o3r + o3i))
+    let y0r = e0r + o0r
+    let y0i = e0i + o0i
+    let y1r = e1r + r1r
+    let y1i = e1i + r1i
+    let y2r = e2r + r2r
+    let y2i = e2i + r2i
+    let y3r = e3r + r3r
+    let y3i = e3i + r3i
+    let y4r = e0r - o0r
+    let y4i = e0i - o0i
+    let y5r = e1r - r1r
+    let y5i = e1i - r1i
+    let y6r = e2r - r2r
+    let y6i = e2i - r2i
+    let y7r = e3r - r3r
+    let y7i = e3i - r3i
 """),
 }
 
@@ -206,7 +264,7 @@ def radix(r, t, n):
 
 def file(t, n):
     out = HEAD.format(T=t, N=n)
-    for r in (2, 3, 4, 5):
+    for r in (2, 3, 4, 5, 8):
         out += "\n" + radix(r, t, n)
     return out
 
