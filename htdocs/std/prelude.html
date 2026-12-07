@@ -625,7 +625,8 @@ pub fn (l: mut <a href="#List">List</a>[T]) reverse()</pre>
 <h4 id="List.insert"><a href="#List.insert">fn (List) insert</a></h4>
 <div class="method">
 <pre>pub fn (l: mut <a href="#List">List</a>[T]) insert(i: int, x: T)</pre>
-<p>Inserts x at i, shifting the rest up; i may be len().</p>
+<p>Inserts x at i, shifting the rest up; i may be len(). An i below 0
+or past len() panics.</p>
 </div>
 <h4 id="List.binary_search"><a href="#List.binary_search">fn (List) binary_search</a></h4>
 <div class="method">
