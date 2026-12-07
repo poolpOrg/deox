@@ -724,6 +724,22 @@ there is one.
    about 3.9 times SciPy. Small: the permutation and its tests; the
    even path is untouched. It is the single clear step #964 names, and
    comes first, as a PR of its own.
+
+   *Done.* Not pocketfft's real transform, since a real transform of
+   odd length is no cheaper here: a complex one of n, exact. With
+   a = 2j + 1 and b = 2k + 1, and 8u + nv = 1, the kernel cos(2π·ab/8n)
+   is (√2/2)·(χ₁(vab)·cos(2π·uab/n) − χ₂(vab)·sin(2π·uab/n)), χ₁ and
+   χ₂ being the two sign characters mod 8. Both are multiplicative, so
+   each splits into a sign of the input's index and one of the output's,
+   and the input, permuted by a mod n and signed, is one complex
+   transform of n whose output is read at u·b mod n and −u·b mod n
+   (std/fft/dct.dx, `oddiv`). Measured with one process, at a load
+   average of 8: the DCT-IV of 4095 from 152 µs to 78.5 µs (1.94
+   times), of 1001 from 51 µs to 27.6 µs, the even 4096 unchanged. Against
+   SciPy's 18.5 µs of 2026-12-06, the odd 4095 goes from 8.2 to about
+   4.2 times. Every accuracy test against SciPy's vectors passes as it
+   was, under both backends; the DCT-IV's worst c falls from 3.51 to
+   2.67, and the hash of the types I and IV's bits is pinned anew.
 2. **The DCT-II's and DCT-III's post-pass fused and vectorized.** The
    separation of the half-length transform's bins and Makhoul's turn
    in one pass over `Simd` lanes, without a call per bin. With 57% of
@@ -780,11 +796,9 @@ each step.
   that unit times the spacing's when scaled by d, and in that unit
   when not, which is NumPy's convention and confuses everyone; this
   waits for a user who asks.
-- **A faster DCT-IV of odd length.** It transforms 2n complex values;
-  pocketfft permutes the indices into a real transform of n. Step 8's
-  benchmark has the odd 4095 at 8 times SciPy's time, against 1.1 for
-  the even 4096, so this is the DCT's first thing to make faster: step
-  1 of "Toward pocketfft's speed" above.
+- **A faster DCT-IV of odd length.** *Settled* by step 1 of "Toward
+  pocketfft's speed" above: one complex transform of n, where it took
+  2n. What remains of its gap is the radix-7, 11 and 13 passes (step 3).
 - **The DCT's lines in groups.** Along an axis the cosine and sine
   transforms take their lines one at a time. The FFT's groups of
   sixteen, with their `Simd` passes, would need the pre- and
