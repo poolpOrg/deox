@@ -162,7 +162,7 @@ fn u32_at(s: string, at: int) -> u32 {
 
 /// The file of size bytes that src reads: its footer is read and
 /// checked, and nothing else yet.
-pub fn open[R: io.ReaderAt](src: own R, size: u64) -> File[R]! {
+pub fn open[R: io.ReaderAt](src: R, size: u64) -> File[R]! {
     if size < 12 { return corrupt(0, "a file shorter than 12 bytes is not Parquet") }
     let head = read_exactly(src, 0, 4)?
     if head != "PAR1" { return corrupt(0, "the file does not start with PAR1") }

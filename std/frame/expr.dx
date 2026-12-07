@@ -109,7 +109,7 @@ pub struct Expr {
     n: ref Node
 }
 
-fn mk(n: own Node) -> Expr => Expr{ n: ref n }
+fn mk(n: Node) -> Expr => Expr{ n: ref n }
 
 /// The column named name.
 pub fn col(name: string) -> Expr => mk(Col(name: name))

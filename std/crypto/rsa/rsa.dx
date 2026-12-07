@@ -76,14 +76,14 @@ pub fn generate(bits: int) -> Result[PrivateKey, pkey.Error] {
 
 /// The PrivateKey of a key of the library, which must be an RSA
 /// private key: how `x509` and the other packages hand one over.
-pub fn private_from_key(key: own pkey.Key) -> Result[PrivateKey, pkey.Error] {
+pub fn private_from_key(key: pkey.Key) -> Result[PrivateKey, pkey.Error] {
     want_rsa(key)?
     if !key.is_private() { return Err(pkey.Error.WrongKey(want: "an RSA private key", got: "a public key")) }
     return Ok(PrivateKey{ key: key })
 }
 
 /// The PublicKey of a key of the library, which must be an RSA key.
-pub fn public_from_key(key: own pkey.Key) -> Result[PublicKey, pkey.Error] {
+pub fn public_from_key(key: pkey.Key) -> Result[PublicKey, pkey.Error] {
     want_rsa(key)?
     if key.is_private() { return Ok(PublicKey{ key: key.public_key()? }) }
     return Ok(PublicKey{ key: key })

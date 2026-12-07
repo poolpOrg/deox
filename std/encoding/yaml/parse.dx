@@ -330,7 +330,7 @@ fn (p: mut Parser) key(depth: int) -> (string, int)! {
     }
 }
 
-fn (p: Parser) insert_key(m: mut Mapping, key: string, line: int, v: own Value, at: Tok) -> ()! {
+fn (p: Parser) insert_key(m: mut Mapping, key: string, line: int, v: Value, at: Tok) -> ()! {
     if let Some(i) = m.index.get(key) {
         return p.err_at(at, f"the key {quote(key)} is given twice in a mapping, first on line {m.lines.get(i) or 0}")
     }

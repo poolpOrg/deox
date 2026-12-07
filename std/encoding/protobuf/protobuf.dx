@@ -1282,7 +1282,7 @@ fn reorder(w: mut Writer, start: int, spans: mut List[Span]) {
     for sp in spans { w.buf.push(body[sp.from..sp.to]) }
 }
 
-fn sorted[K: ordered](keys: own List[K]) -> List[K] {
+fn sorted[K: ordered](keys: List[K]) -> List[K] {
     let mut ks = keys
     ks.sort(fn(a: K, b: K) -> bool { return a < b })
     return ks

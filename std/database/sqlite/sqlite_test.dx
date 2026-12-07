@@ -286,7 +286,7 @@ fn leaves_early(db: sql.Conn) -> Result[(), sql.Error] {
 
 // Ticks every 2 ms until stopped, counting into ticks; says it is done
 // on over.
-fn tick_until(stop: own sync.AtomicInt, ticks: own sync.AtomicInt, over: chan ()) {
+fn tick_until(stop: sync.AtomicInt, ticks: sync.AtomicInt, over: chan ()) {
     while stop.load() == 0 {
         time.sleep(time.milliseconds(2))
         discard ticks.add(1)

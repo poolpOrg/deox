@@ -40,7 +40,7 @@ let handles = sync.mutex([u64, (u64, int)]{})
 let next = sync.atomic(0)
 
 /// Keeps v for C and returns the handle that names it.
-pub fn Handle[T].new(v: own ref mut T) -> Handle[T] {
+pub fn Handle[T].new(v: ref mut T) -> Handle[T] {
     let id = next.add(1) as u64
     let entry = (type_key[T](), into_raw[T](v))
     handles.lock(fn(t) { t.insert(id, entry) })

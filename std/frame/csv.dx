@@ -109,7 +109,7 @@ fn (f: mut Filler) push(t: string, line: int) -> ()! {
     return Ok(())
 }
 
-fn (f: own Filler) finish() -> Column {
+fn (f: Filler) finish() -> Column {
     let Filler{ name, kind, fixed: _, scale, b } = f
     let k = match kind {
         Dec(_) => Type.Dec(scale: scale)
@@ -144,7 +144,7 @@ fn places(header: csv.Record, schema: []Field) -> List[int]! {
 /// of its values; one of another scale refuses a value with more
 /// digits. A Time is what time.parse reads. A field that does not fit
 /// is Unreadable, with its line and column.
-pub fn read_csv[R: io.Reader](src: own R, schema: []Field, delimiter: u8 = ',') -> Frame! {
+pub fn read_csv[R: io.Reader](src: R, schema: []Field, delimiter: u8 = ',') -> Frame! {
     let mut r = csv.reader(src)
     r.delimiter = delimiter
     let mut header = csv.record()
@@ -214,7 +214,7 @@ fn widen(a: Guess, b: Guess) -> Guess {
 /// nan F64; true and false Bool; anything else Str; a column of empty
 /// fields Str. A later row that does not fit its column is Unreadable,
 /// with the edit: a schema, given to read_csv.
-pub fn read_csv_infer[R: io.Reader](src: own R, rows: int = 1000, delimiter: u8 = ',') -> Frame! {
+pub fn read_csv_infer[R: io.Reader](src: R, rows: int = 1000, delimiter: u8 = ',') -> Frame! {
     let mut r = csv.reader(src)
     r.delimiter = delimiter
     let mut header = csv.record()

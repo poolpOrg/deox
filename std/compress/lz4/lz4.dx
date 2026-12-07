@@ -528,7 +528,7 @@ pub struct Reader[R: io.Reader] {
 }
 
 /// Reads LZ4 frames from r.
-pub fn reader[R: io.Reader](r: own R) -> Reader[R] {
+pub fn reader[R: io.Reader](r: R) -> Reader[R] {
     return Reader[R]{ src: r, src_ended: false, buf: "", pos: 0, taken: 0, skip: 0, state: at_frame, frame: legacy_frame(), win: "", base: 0, whole: false, sums: [Span][], floor: 0, given: 0, produced: 0, sum: xxhash.new32(0), ready: [string][], ready_at: 0, frames: 0, why: "" }
 }
 
@@ -769,11 +769,11 @@ pub struct Writer[W: io.Writer] {
 }
 
 /// Writes an LZ4 frame to w, as the lz4 command does by default.
-pub fn writer[W: io.Writer](w: own W) -> Writer[W] => writer_with(w, options())
+pub fn writer[W: io.Writer](w: W) -> Writer[W] => writer_with(w, options())
 
 /// writer with the block size, the dependence of blocks and the
 /// checksums chosen.
-pub fn writer_with[W: io.Writer](w: own W, o: Options) -> Writer[W] {
+pub fn writer_with[W: io.Writer](w: W, o: Options) -> Writer[W] {
     return Writer[W]{ dst: w, f: framer(o), closed: false, pending: [string][], held: 0 }
 }
 

@@ -412,10 +412,10 @@ pub struct Reader[R: io.Reader] {
 }
 
 /// Reads an .xz file from r, with the default dictionary limit.
-pub fn reader[R: io.Reader](r: own R) -> Reader[R] => reader_with(r, default_dict_max)
+pub fn reader[R: io.Reader](r: R) -> Reader[R] => reader_with(r, default_dict_max)
 
 /// reader with a limit on the dictionary a file may ask for.
-pub fn reader_with[R: io.Reader](r: own R, dict_max: int) -> Reader[R] {
+pub fn reader_with[R: io.Reader](r: R, dict_max: int) -> Reader[R] {
     let mut cur = [string][]
     cur.push("")
     return Reader[R]{ src: r, src_ended: false, buf: "", pos: 0, taken: 0, state: s_header, alone: false, dict_max: dict_max, z: lzma(), dict: 0, chunks: [string][], dropped: 0, dead: 0, cur: cur, floor: 0, given: 0, filters: [Filter][], check: 0, crc32: 0, crc64: 0, sha: sha256.new(), flags: "", block_at: 0, data_at: 0, head_len: 0, want_packed: 0, want_size: 0, block_size: 0, first: true, has_props: false, blocks: [(u64, u64)][], index_at: 0, index_left: 0, index_seen: 0, index_crc: 0, index_size: 0, left: 0, tail: false, ready: [string][], ready_at: 0, streams: 0, why: "" }
@@ -424,10 +424,10 @@ pub fn reader_with[R: io.Reader](r: own R, dict_max: int) -> Reader[R] {
 /// Reads an .lzma file from r: the bare LZMA stream with its
 /// thirteen-byte header, as `xz --format=lzma` and the old lzma
 /// command write it.
-pub fn lzma_reader[R: io.Reader](r: own R) -> Reader[R] => lzma_reader_with(r, default_dict_max)
+pub fn lzma_reader[R: io.Reader](r: R) -> Reader[R] => lzma_reader_with(r, default_dict_max)
 
 /// lzma_reader with a limit on the dictionary a file may ask for.
-pub fn lzma_reader_with[R: io.Reader](r: own R, dict_max: int) -> Reader[R] {
+pub fn lzma_reader_with[R: io.Reader](r: R, dict_max: int) -> Reader[R] {
     let mut out = reader_with(r, dict_max)
     out.alone = true
     out.state = s_alone
@@ -459,7 +459,7 @@ fn (r: Reader[R]) total() -> int => ((r.dropped + r.chunks.len()) << 14) + r.cur
 
 // pass sends decoded bytes through the block's filters, into its
 // check, and on to ready.
-fn (r: mut Reader[R]) pass(piece: own string, last: bool) {
+fn (r: mut Reader[R]) pass(piece: string, last: bool) {
     let mut data = piece
     for i in 0..r.filters.len() { data = r.filters[i].apply(data, last) }
     if data.len() == 0 { return }

@@ -1214,10 +1214,10 @@ pub struct Reader[R: io.Reader] {
 
 /// Reads Zstandard data from r, with the default window limit and no
 /// dictionary.
-pub fn reader[R: io.Reader](r: own R) -> Reader[R] => reader_with(r, default_window_max, no_dict())
+pub fn reader[R: io.Reader](r: R) -> Reader[R] => reader_with(r, default_window_max, no_dict())
 
 /// reader with a window limit and a dictionary (no_dict() for none).
-pub fn reader_with[R: io.Reader](r: own R, window_max: int, d: Dict) -> Reader[R] {
+pub fn reader_with[R: io.Reader](r: R, window_max: int, d: Dict) -> Reader[R] {
     return Reader[R]{ src: r, src_ended: false, buf: "", pos: 0, taken: 0, skip: 0, state: at_frame, frame: Frame{ len: 0, window: 0, has_size: false, content: 0, checksum: false, dict_id: 0 }, t: tables(), d: d, window_max: window_max, win: "", base: 0, floor: 0, given: 0, produced: 0, sum: xxhash.new64(0), ready: [string][], ready_at: 0, frames: 0, why: "" }
 }
 

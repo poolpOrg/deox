@@ -103,7 +103,7 @@ pub fn generate(curve: Curve) -> Result[PrivateKey, pkey.Error] {
 
 /// The PrivateKey of a key of the library, which must be a private
 /// key on one of the three curves.
-pub fn private_from_key(key: own pkey.Key) -> Result[PrivateKey, pkey.Error] {
+pub fn private_from_key(key: pkey.Key) -> Result[PrivateKey, pkey.Error] {
     let on = curve_of(key.curve()?)
     if !key.is_private() { return Err(pkey.Error.WrongKey(want: "an EC private key", got: "a public key")) }
     return Ok(PrivateKey{ key: key, on: on })
@@ -111,7 +111,7 @@ pub fn private_from_key(key: own pkey.Key) -> Result[PrivateKey, pkey.Error] {
 
 /// The PublicKey of a key of the library, which must be on one of the
 /// three curves.
-pub fn public_from_key(key: own pkey.Key) -> Result[PublicKey, pkey.Error] {
+pub fn public_from_key(key: pkey.Key) -> Result[PublicKey, pkey.Error] {
     let on = curve_of(key.curve()?)
     if key.is_private() { return Ok(PublicKey{ key: key.public_key()?, on: on }) }
     return Ok(PublicKey{ key: key, on: on })

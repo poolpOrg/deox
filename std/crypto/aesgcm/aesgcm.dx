@@ -108,7 +108,7 @@ pub struct Cipher {
     keys: ref aesgcm_hw.Keys?
 }
 
-fn convert[T](r: own Result[T, aes.Error]) -> Result[T, aead.Error] {
+fn convert[T](r: Result[T, aes.Error]) -> Result[T, aead.Error] {
     return match own r {
         Ok(v)  => Ok(v)
         Err(e) => match e {

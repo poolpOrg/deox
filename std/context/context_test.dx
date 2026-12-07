@@ -1,7 +1,7 @@
 import "task"
 import "time"
 
-fn worker(ctx: own Context, ticks: chan int) {
+fn worker(ctx: Context, ticks: chan int) {
     let mut n = 0
     loop {
         select {
