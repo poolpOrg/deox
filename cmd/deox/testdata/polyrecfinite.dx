@@ -1,0 +1,22 @@
+// Deep recursion in generic code at finitely many types (SPEC §11.21):
+// deep passes its T on as it is, ping and pong pass theirs round a
+// cycle, and the tuple that grows once is built outside any cycle.
+
+fn deep[T](n: int, x: T) -> int {
+    if n == 0 { return 0 }
+    return 1 + deep(n - 1, x)
+}
+
+fn ping[T](n: int, x: T) -> int {
+    if n == 0 { return 0 }
+    return pong(n - 1, x)
+}
+
+fn pong[U](n: int, y: U) -> int => 1 + ping(n, y)
+
+fn pair[T](x: T) -> int => deep(1000, (x, (x, x)))
+
+fn main() {
+    let word = "s"
+    println(f"{deep(10000, 1)} {ping(2000, word)} {pair(2.5)}")
+}

@@ -1,0 +1,35 @@
+// Polymorphic recursion (SPEC §11.21): a generic function that calls
+// itself, or a cycle of them, with a larger type argument than it was
+// given asks for instances without end. The checker refuses it at the
+// call that grows the type.
+
+fn deep[T](n: int, x: T) -> int {
+    if n == 0 { return 0 }
+    return 1 + deep(n - 1, (x, 1))  // ERROR "deep[T] instantiates itself with ever larger types: T becomes (T, int), then ((T, int), int)"
+}
+
+fn f[T](n: int, x: T) -> int {
+    if n == 0 { return 0 }
+    return g(n - 1, (x, 1))  // ERROR "f[T] calls g[U] with (T, int), and the calls come back to it with ever larger types"
+}
+
+fn g[U](n: int, y: U) -> int {
+    if n == 0 { return 1 }
+    return f(n - 1, y)
+}
+
+struct Box[T] {
+    v: T
+}
+
+fn (b: Box[T]) wrap(n: int) -> int {
+    if n == 0 { return 0 }
+    return Box[(T, T)]{ v: (b.v, b.v) }.wrap(n - 1)  // ERROR "Box[T].wrap instantiates itself with ever larger types: T becomes (T, T)"
+}
+
+fn listed[T](n: int, x: T) -> int {
+    if n == 0 { return 0 }
+    return listed(n - 1, [x])  // ERROR "listed[T] instantiates itself with ever larger types"
+}
+
+fn main() => println(f"{deep(3, 0)} {f(3, 0)} {Box[int]{ v: 1 }.wrap(2)} {listed(2, 1)}")

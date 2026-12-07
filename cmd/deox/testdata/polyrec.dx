@@ -1,0 +1,9 @@
+// Polymorphic recursion: each call asks for an instance of deep with a
+// larger T than the last. The build stops at the checker (SPEC §11.21).
+
+fn deep[T](n: int, x: T) -> int {
+    if n == 0 { return 0 }
+    return 1 + deep(n - 1, (x, 1))
+}
+
+fn main() => println(f"{deep(3, 0)}")
