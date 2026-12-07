@@ -56,10 +56,11 @@ Audience: the author, alone, until the design stabilises.
 
 This is the central design decision; everything else follows from it.
 
-Implementation status: the design of this section is #608's; the
-checker and the backends still implement the earlier one, with `own`,
-`.copy()`, `-> borrow T`, `ref`, `ref mut` and `weak`, until #608's
-steps 9 to 12. Where this section and the code disagree, this section
+Implementation status: the design of this section is #608's. The
+checker and the backends implement it as far as #608's step 10, as
+below: values, `.copy()` and the modes read from bodies. `-> borrow T`,
+`ref`, `ref mut` and `weak` are still the earlier design's, until
+steps 11 and 12. Where this section and the code disagree, this section
 is the target and the code is the debt. Lists and maps already keep
 their buffers as §2.2 says, counted and copied on the first change
 through a shared one. Values are copied implicitly where they are
