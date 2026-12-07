@@ -146,7 +146,15 @@ is:
 | `env` | `os`: `env` |
 | `process` | `os/process` and `os/pty`: the builtin `rt_spawn`, which `Command.start` and `pty.start` call; `os`: `kill`, `notify`; `os/term`: `window_changes` |
 | `clock` | `time`: `unix_nanos`, `local_offset` |
-| `random` | `crypto/rand`: `bytes`; `math/random`: `entropy`; `os`: `entropy` |
+| `random` | `crypto/rand`: `bytes`; `math/random`: `entropy`; `os`: `entropy`; OpenSSL's own draws, in the C functions that make a key, sign (an ECDSA nonce, RSA's blinding) or pad OAEP (`crypto/pkey`), that sign a certificate or a request (`crypto/x509`), and that run a TLS handshake (`crypto/tls`); `crypto/pkey`: `Key.private_encrypted_der`, an encrypted key's salt and IV |
+
+Where OpenSSL would read the clock inside C, the library reads it in
+deox and passes it: `x509.Certificate.verify` and a TLS context that
+verifies call `time.unix` and give OpenSSL the time, so they are
+`clock` by that call. `verify` is `clock` whatever its options say,
+since a function's set does not depend on its arguments;
+`Certificate.verify_at`, which takes the time from the options and
+never reads the clock, uses nothing.
 
 Everything else in the library is computed from these: `os.walk`,
 `os.glob`, `os.copy_file` and `time.load_zone` use `fs` because they
@@ -324,6 +332,27 @@ last release, and the audit exits 1 when a grant is exceeded.
   process as a whole, and compose with this.
 - It trusts the standard library and the compiler, whose roots table
   is reviewed with them.
+- What the C libraries of the standard library read by themselves to
+  find the system's configuration is not charged, as the trust store
+  OpenSSL finds is not: OpenSSL reads `OPENSSL_CONF` and `openssl.cnf`
+  when it starts, and `SSL_CERT_FILE` and `SSL_CERT_DIR` where a
+  verification uses the system's roots (`x509.system_roots`, a
+  `tls.Config` with no roots); the Vulkan loader under `gpu` reads
+  `VK_ICD_FILENAMES`, `VK_DRIVER_FILES`, `VK_LAYER_PATH`,
+  `VK_INSTANCE_LAYERS` and the drivers' JSON files; OpenBLAS under
+  `linalg/blas` reads `OPENBLAS_NUM_THREADS` and `OMP_NUM_THREADS`;
+  ALSA under `audio` reads `ALSA_CONFIG_PATH`, `alsa.conf` and
+  `$HOME/.asoundrc`; the C library reads `TZ` and `/etc/localtime`
+  for `time.local_offset` (which is `clock`, the time zone included)
+  and `/etc/hosts`, `/etc/resolv.conf`, `/etc/nsswitch.conf`,
+  `RES_OPTIONS` and `HOSTALIASES` for a name `net` resolves.
+- SQL that SQLite runs reads the clock (`date('now')`,
+  `CURRENT_TIMESTAMP`) and the system's entropy (`random()`,
+  `randomblob()`), and may spill a temporary file under `TMPDIR`,
+  inside `sqlite3_step`, which is charged none: a query is not `clock`
+  or `random`. An `ATTACH` from a database `sqlite.open_memory` made
+  opens another in memory, not a file; one from a file database is
+  behind the `fs` of `sqlite.open`.
 - It says nothing about what a dependency computes. A `none` package
   can still return a wrong answer, panic, or loop.
 
@@ -418,7 +447,10 @@ Each step stands alone, with its own test:
    (`SSL_CTX_load_verify_locations` and the certificate and key files,
    classified `fs`), and every context is made by it, so `tls.client`,
    `tls.dial`, `https.get` and `wss.dial` are `fs net` where
-   `http.get` is `net`. Splitting `build` so that a context with no
+   `http.get` is `net`. (Later, OpenSSL's own clock and randomness
+   were found and charged: a TLS handshake verifies at a time read in
+   deox and draws random hellos and key shares, so `tls.dial` and
+   `https.get` are `fs net clock random`.) Splitting `build` so that a context with no
    files names none would make them `net` again.
    `Command.start` is written over the builtin `rt_spawn`, which is the
    root; a stream of a `Command` or a `Pipeline` may name a file, so
