@@ -190,6 +190,17 @@ Keys among siblings are unique; two equal keys are a panic that
 names the key and the element.</li>
 <li><strong>Markup is plain functions.</strong> No literal for HTML is added to the
 language (see "Alternatives not taken").</li>
+<li><strong>A drawing is a subtree.</strong> <code>ui.svg(attrs, children)</code> is an svg
+element, and what it holds is named with <code>ui.el</code>: <code>ui.el("circle",
+[ui.attr("r", "4")], [])</code>. A node carries no namespace. A page makes
+an element SVG's when it is an svg or stands in one, and HTML's
+again in what a <code>foreignObject</code>, a <code>desc</code> or a <code>title</code> holds, which
+is how a browser reads HTML: so the tree a page shows and the same
+tree sent by a server as <code>ui.html</code> are the same elements. SVG's
+names keep their case (<code>viewBox</code>, <code>linearGradient</code>), in the page
+and in the HTML written. std/dom has <code>dom.create_in(dom.SVG, tag)</code>
+under it. Not there: MathML, and attributes in a namespace of their
+own (<code>xlink:href</code>, which SVG 2 writes <code>href</code>).</li>
 </ul>
 <h3 id="the-loop"><a href="#the-loop">The loop</a></h3>
 <p><code>ui.run(root, state)</code> takes the state by <code>own</code>, renders its view into
