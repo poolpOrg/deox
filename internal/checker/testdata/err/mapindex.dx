@@ -48,7 +48,7 @@ fn main() {
     names[7] = 1  // ERROR "cannot use untyped int constant as string in key"
     let n = names["a".."b"]  // ERROR "a map has no ranges"
     for (k, v) in names {
-        names[k.copy()] = v
+        names[k] = v
     }
 
     let mut fns = [int, fn() -> int]{}

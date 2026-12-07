@@ -22,11 +22,11 @@ fn length(t: Text) -> int {
 
 fn main() {
     let raw = (1, "one")
-    let a: Pair = raw.copy()                        // ERROR "cannot use a value of type (int, string) as Pair in let"
+    let a: Pair = raw                        // ERROR "cannot use a value of type (int, string) as Pair in let"
     let b = first(raw)                              // ERROR "cannot use a value of type (int, string) as Pair in argument p of first"
     let c = raw as Pair
     let d = raw
-    let e: Other = c.copy()                         // ERROR "cannot use a value of type Pair as Other in let"
+    let e: Other = c                         // ERROR "cannot use a value of type Pair as Other in let"
     let f = c as Other
     let g = (1, 2) as Pair                            // ERROR "cannot use untyped int constant as string in tuple element"
     let two = (1, 2)
@@ -38,7 +38,7 @@ fn main() {
     let k = arr as Quad as [4]u16                       // ERROR "cannot convert Quad to [4]u16"
     let s = "plain"
     let l = length(s)                               // ERROR "cannot use a value of type string as Text in argument t of length"
-    let m = length("literal") + length(s.copy() as Text)
+    let m = length("literal") + length(s as Text)
     let n = two as Point                              // ERROR "cannot convert (int, int) to Point; a struct is built from its fields: Point{ ... }"
     let o = [int][] as Names                      // ERROR "cannot convert List[int] to Names: x as Names takes a value of the type Names is declared over, List[string]"
     let p = arr as (int, string)                    // ERROR "cannot convert [4]u8 to (int, string)"

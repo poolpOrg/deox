@@ -69,8 +69,13 @@ captures, and a `for` walks its collection as it was when it began
 (step 9c), and a `let` of a value read through a handle, from a
 temporary or from a block is a copy from the start. `.copy()` and `own`
 are gone from the standard library, the examples and the tools where
-the type is a value (step 9d). What remains: the checker still accepts
-both on a value, until step 9e refuses them. Step 10 is under way: the
+the type is a value (step 9d), and the checker refuses them there
+(step 9e): `.copy()` on a value, and `own` on a parameter of a value
+type of a function with a body. Both stay where they still say
+something: `.copy()` on a value whose type is a type parameter, which
+is how `copyable` is inferred until step 14; `own` on a method, whose
+modes are its interfaces' too, and on a declaration with no body, a
+builtin or a C function. Step 10 is under way: the
 mode of a resource is inferred from the body, as §2.9 says, where none
 is written, for a function's parameter, a method's and its receiver;
 an interface that a type claims decides for the methods that stand for
@@ -368,6 +373,23 @@ riscv64, `386`, `arm`, in Thumb state on `linux/arm` and on the
 Cortex-Ms, and `riscv32`. On `386` a byte is
 passed in a named register, `eax` to `edx`, since `reg` may be one
 with no byte part.
+
+A routine that cannot have a frame of the compiler's making, a context
+switch, a kernel's entry, an interrupt entry, is a whole function
+written in assembly: `extern "c" fn f(...) asm { blocks }`, or
+`extern "interrupt" fn f() asm { blocks }` for one the CPU enters
+(SYNTAX §12). The compiler emits its symbol and its template and
+nothing else, so the function owns its stack and its registers, and
+the checker holds the declaration to what it says: the convention, a
+block for the target, no operands, the names its template takes
+(`sym`, a symbol of the program; `const`, an integer the build knows),
+and the registers it lists as changed, which under C's convention are
+those a function may change unless the block says `switches`. An
+interrupt entry has no parameters and no result, and nothing calls
+it. A call of an `extern "c"` one is a plain call, made where the
+caller runs, in a hosted program too, and not on the thread's stack as
+a call into C is (§9): its author answers for the stack it uses and
+for not blocking. The checker cannot read the instructions.
 
 ### 2.8 Deterministic cleanup
 

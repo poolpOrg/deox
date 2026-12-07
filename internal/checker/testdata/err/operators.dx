@@ -81,7 +81,7 @@ fn fallible(a: Money, b: Money) {
     discard a + b                                   // ERROR "Money.add returns Result[Money, string], and the method behind an operator returns the type itself, -> Money: an operator has nowhere to put a failure. The method stays available; call it and handle the result: a.add(b)?, or a.add(b) or ..."
     discard a - b                                   // ERROR "Money.sub returns Money?, and the method behind an operator returns the type itself, -> Money"
     discard -a                                      // ERROR "Money.neg returns Result[Money, string]"
-    discard a.add(b) or a.copy()
+    discard a.add(b) or a
 }
 
 // A number beside a type: one scale method, of one shape, with one
@@ -155,7 +155,7 @@ struct Owned {
 }
 
 fn (o: Owned) index(i: int) -> string {
-    return o.items[i].copy()
+    return o.items[i]
 }
 
 struct Grid {
@@ -222,7 +222,7 @@ fn changes(r: ref Grid) {
     fixed[0] = 1.0                                  // ERROR "cannot assign through fixed: it is immutable; declare it with let mut"
 }
 
-fn take(n: own Names) {
+fn take(n: Names) {
     discard n
 }
 

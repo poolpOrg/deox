@@ -30,6 +30,21 @@ import (
 // refused here, with the name it needs.
 func (c *Checker) printTo(e *ast.CallExpr) bool {
 	id, ok := e.Fun.(*ast.Ident)
+	if ok && c.printCalls[id] {
+		// Rewritten by a check of this body that was undone (infer.go):
+		// it is the same call, and its destination is held to the same
+		// rule.
+		return true
+	}
+	if bad, was := c.printBad[e]; was {
+		// Refused by such a check, which left of it the print of what
+		// it prints: refused again, and the rest checked again.
+		c.errorf(bad.at, "%s", bad.why)
+		for _, b := range bad.rest {
+			c.expr(b.Value, nil)
+		}
+		return false
+	}
 	if !ok || (id.Name != "print" && id.Name != "println") || len(e.Args) < 2 || c.trapIdents[id] {
 		return false
 	}
@@ -69,11 +84,17 @@ func (c *Checker) printTo(e *ast.CallExpr) bool {
 					break
 				}
 			}
+			bad := badPrint{at: a.At, why: why}
 			for _, b := range e.Args {
 				if b != keep {
 					c.expr(b.Value, nil)
+					bad.rest = append(bad.rest, b)
 				}
 			}
+			if c.printBad == nil {
+				c.printBad = map[*ast.CallExpr]badPrint{}
+			}
+			c.printBad[e] = bad
 			e.Args = []*ast.Arg{{At: keep.At, Value: keep.Value}}
 			return false
 		}
@@ -108,6 +129,14 @@ func (c *Checker) printTo(e *ast.CallExpr) bool {
 	e.Fun = fun
 	e.Args = []*ast.Arg{{At: to.At, Value: write}}
 	return true
+}
+
+// badPrint is a print(x, to: w) that was refused: where, why, and the
+// arguments it was left without.
+type badPrint struct {
+	at   token.Pos
+	why  string
+	rest []*ast.Arg
 }
 
 // printDest holds a checked print(x, to: w) to the way an argument is

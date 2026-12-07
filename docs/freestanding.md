@@ -45,7 +45,8 @@ a scheduler.
 
 Non-goals, for the first version: tasks and channels in a freestanding
 build, a kernel written entirely in deox (boot code and interrupt
-entry stay in assembly), and any target other than x86-64, arm64, riscv64, a Cortex-M4 and rv32imac (docs/targets.md).
+entry stayed in assembly files then; they are functions written in
+assembly in deox since docs/asm.md's #963), and any target other than x86-64, arm64, riscv64, a Cortex-M4 and rv32imac (docs/targets.md).
 
 ## The target
 
@@ -223,6 +224,12 @@ too (drivers over `/dev/mem`, shared memory, lock-free structures):
 - **No interrupt calling convention.** The entry stub is assembly that
   saves the frame and calls a deox function with C's
   representation (§9's callbacks already require that representation).
+  That stub is now written in deox: `extern "interrupt" fn f() asm
+  { ... }` is a whole function in assembly that the CPU enters, and the
+  boot test below has no assembly file; its kernels start, and take
+  timer interrupts, through functions written that way (docs/asm.md,
+  "A whole function in assembly", #963). The compiler still saves
+  nothing for it: the entry's template pushes and pops what it must.
 
 ## How it would be built
 
@@ -676,6 +683,29 @@ right. So the mechanism is there. What is missing is a way to say it
 that the checker can hold, and the other two words: the program of
 the experiment keeps no frame with a cleanup across a switch and
 holds no secret, so it did not show their absence.
+
+Two more programs do, each the same copy with one thing added, run
+the same way under both backends. They are not in the tree: they are
+what steps 2 and 4 below turn into tests.
+
+- **The cleanups.** main and the second context each hold a value
+  whose destructor prints; main switches to the other, which takes its
+  value and switches back; main then overflows a `u8`. Today the
+  panic prints the other context's cleanup first, then main's: it ran
+  the cleanup of a frame that is live on the other stack. Right is
+  main's alone.
+- **The scrub's mark.** main calls a function that holds a secret,
+  which goes 24 KiB down through ten frames that each hold one, leaves
+  a pattern of 32 words in a dead frame at the bottom, and switches to
+  the other context and back before it returns; main then counts the
+  pattern's words under it. With a second context that only switches
+  back, none is left. With one that first calls a function holding a
+  secret, all 32 are: that function's leave gives back the lower of
+  two marks, the second stack's is the lower, and main's wipe, finding
+  a mark that is not on its stack, falls back to 16 KiB and stops
+  short. Frames that held secrets lie in what it did not reach, so in
+  a program with real secrets there it is a leak, of up to 32 words in
+  this one.
 
 ### The design
 

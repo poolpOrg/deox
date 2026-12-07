@@ -1,0 +1,36 @@
+// An error said once must be said again when the body it is in is
+// checked a second time, after it learned that it keeps a parameter
+// (#608 step 10): the first check's errors are undone with it. A print
+// refused for its arguments was rewritten by the first check to what
+// it prints alone, and a const refused as an array length was
+// remembered as refused; neither was said by the second check, and
+// the program was accepted.
+
+import "os"
+
+struct Conn {
+    id: int
+}
+
+fn (c: own Conn) drop() => println(f"close {c.id}")
+
+struct Holder {
+    c: Conn
+}
+
+const name: string = "four"
+
+fn kept(c: Conn) -> Holder {
+    print("a", into: os.stderr())  // ERROR "print has no parameter into; it takes what to print and, by name, where: print(x, to: w)"
+    let f = os.stderr()
+    print("a", to: f, to: f)  // ERROR "print takes one destination; for two, print twice"
+    let mut g = os.stderr()
+    print("a", to: &g)  // ERROR "os.File's write does not change it, so the destination is written without &: print(x, to: w)"
+    let xs: [name]u8 = [name]u8{}  // ERROR "name is a string, and an array length is an integer"
+    return Holder{ c: c }
+}
+
+fn main() {
+    let h = kept(Conn{ id: 1 })
+    println(h.c.id)
+}

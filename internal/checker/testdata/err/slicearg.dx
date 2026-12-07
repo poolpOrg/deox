@@ -27,7 +27,7 @@ fn main() {
     let mut l = [int][]
     l.push(4)
     let s: []int = a                                // ERROR "cannot use a value of type [3]int as []int in let"
-    let t: []int = l.copy()                         // ERROR "cannot use a value of type List[int] as []int in let"
+    let t: []int = l                         // ERROR "cannot use a value of type List[int] as []int in let"
     let n = total(a) + total(l)
     let m = bytes(a)                                // ERROR "cannot use a value of type [3]int as []u8 in argument xs of bytes"
     let o = bytes([1, 300])                         // ERROR "the constant 300 does not fit in u8"

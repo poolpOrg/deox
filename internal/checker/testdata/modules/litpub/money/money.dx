@@ -6,7 +6,7 @@ pub struct Fault {
     pub text: string
 }
 
-pub fn (f: Fault) message() -> string => f.text.copy()
+pub fn (f: Fault) message() -> string => f.text
 
 pub struct Money {
     pub cents: i64

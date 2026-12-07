@@ -1143,7 +1143,8 @@ a result `Result[T, js.Error]` catches a throw, `extern "js" fn
 parse(s: string) -> Result[f64, js.Error]` (SPEC §9, docs/js.md).
 
 Inline assembly is an `asm` statement, in `unsafe`, with a block per
-architecture, `amd64`, `arm64` or `riscv64` (docs/asm.md). A block is
+architecture, `amd64`, `arm64`, `riscv64`, `386`, `arm` or `riscv32`
+(docs/asm.md). A block is
 its template, one or more strings joined by newlines and written
 first, then a line per operand, a `clobber(...)` of the registers it
 changes and does not output, and its `options(...)`:
@@ -1180,7 +1181,46 @@ modifier, and `{{` for a brace. The options are `nomem`, `readonly`,
 taken to read and write memory, change the flags and use the stack.
 Every block is checked whatever the target; a target whose
 architecture has no block is an error. The instructions are Intel's
-on amd64. Labels are numeric, `1:` and `jnz 1b`.
+on amd64 and 386. Labels are numeric, `1:` and `jnz 1b`.
+
+A whole function is written in assembly as a declaration that states
+its convention and has `asm` blocks for a body: what a function with
+a frame cannot be, a context switch, an entry point, an interrupt
+entry.
+
+```
+extern "c" fn ctx_switch(from: *mut Ctx, to: *Ctx) asm {
+    amd64 {
+        "mov [rdi], rsp"
+        "mov rsp, [rsi]"
+        "ret"
+        options(switches)
+    }
+}
+
+extern "interrupt" fn timer_entry() asm {
+    amd64 {
+        "push rax"
+        "call {handler}"
+        "pop rax"
+        "iretq"
+        handler = sym(on_timer)
+    }
+}
+```
+
+`extern "c"` is called like any C function, inside `unsafe`, with its
+arguments where C's convention puts them; `extern "interrupt"` takes
+none, returns nothing, is entered by the CPU and is never called. The
+compiler emits the symbol and the template and nothing else: no
+prologue, no stack check, no return. A block has no operands. It may
+end with `name = sym(f)`, the symbol of a function or a package-level
+value that `@export` names or of an `extern` function, and
+`name = const(e)`, an integer the build knows, each written `{name}`
+in the template. Its `clobber(...)` lists registers the convention
+lets a function change; one it must keep is refused unless the block
+says `options(switches)`, and an interrupt entry may list none. The
+other option is `noreturn`. `@section` places the function.
 
 A C header is imported as a package: its path ends in `.h`, and what it
 declares is read by clang when the program is built (SPEC §9), so no

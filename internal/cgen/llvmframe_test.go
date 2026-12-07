@@ -42,7 +42,7 @@ fn get(xs: List[ref Box], i: int) -> Option[ref Box] {
     }
 }
 
-fn fail(msg: own string) -> int { return msg.len() as int }
+fn fail(msg: string) -> int { return msg.len() as int }
 
 @noinline fn pick(name: string, xs: List[ref Box]) -> int {
 `)

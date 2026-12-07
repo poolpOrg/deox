@@ -31,7 +31,7 @@ fn tail(xs: []int) -> borrow []int { return xs[1..] }
 
 fn grow(xs: mut List[int]) { xs.push(1) }
 
-fn eat(xs: own List[int]) { discard xs }
+fn eat(xs: List[int]) { discard xs }
 
 fn pick[T](a: T, b: T) -> borrow T from a { return a }
 

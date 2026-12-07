@@ -65,6 +65,10 @@ const (
 
 // Config configures a check.
 type Config struct {
+	// recheck, a test's, is given every function whose body was
+	// checked, with what a check of it recorded and what a second
+	// check, made after the first was undone, did (marks.go).
+	recheck func(fd *funcDecl, first, second []string)
 	// StdRoot is the directory holding the standard library packages.
 	StdRoot string
 	// Test selects the test build of the entry package: its _test.dx
@@ -127,6 +131,9 @@ type Checker struct {
 	// printJoined are the calls of println and its three kin whose
 	// arguments printArgs has made one string.
 	printJoined map[*ast.CallExpr]bool
+	// printBad are the calls print(x, to: w) that were refused and
+	// rewritten to print what they print alone (printto.go).
+	printBad map[*ast.CallExpr]badPrint
 	// fills are the loops filling a struct literal whose bodies are
 	// being checked, innermost last; builds the type parameters such a
 	// literal makes, with the function that makes them; fieldArgs the

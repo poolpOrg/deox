@@ -19,7 +19,7 @@ fn main() {
     let h = []{"a": None}                            // ERROR "this map's values do not say what it holds; write its types, as in [K, V]{...}"
     let i = [Job]{Job{ name: "x", run: fn() => 1 }}  // ERROR "Job cannot be hashed"
     let x = "s"
-    let j = []{x.copy(), 2}     // ERROR "cannot use untyped int constant as string in set member"
+    let j = []{x, 2}     // ERROR "cannot use untyped int constant as string in set member"
     let k: List[u8] = [int][1]  // ERROR "cannot use a value of type List[int] as List[u8]"
     let l = []                  // ERROR "write [T][] for an empty List[T]"
     let small: u8 = 3

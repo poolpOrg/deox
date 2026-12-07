@@ -13,7 +13,7 @@ enum Slot {
 
 fn make() -> Slot { return Slot.Empty }
 
-fn keep(b: own Buf) { }
+fn keep(b: Buf) { }
 
 fn both(a: mut Buf, s: Slot) { }
 

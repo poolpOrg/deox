@@ -160,7 +160,7 @@ func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
 	c.inferInit()
 	c.infer.checkedLog = append(c.infer.checkedLog, fd)
 	params := c.inferredParams(p, fd)
-	if len(params) == 0 && !c.infersModes(fd) {
+	if len(params) == 0 && !c.infersModes(fd) && c.cfg.recheck == nil {
 		c.checkBodyOnce(p, fd)
 		return
 	}
@@ -173,6 +173,8 @@ func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
 		c.infer.active[k] = v
 	}
 	defer func() { c.infer.active = saved }()
+	var first []string
+	probed := false
 	for {
 		m := c.markState()
 		c.checkBodyOnce(p, fd)
@@ -181,10 +183,29 @@ func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
 			learned = true
 		}
 		if !learned {
-			return
+			if c.cfg.recheck == nil {
+				return
+			}
+			// A test's probe: the body is checked once more with
+			// nothing new learned, and must record what it did.
+			if probed {
+				c.cfg.recheck(fd, first, c.probeOf(fd, m))
+				return
+			}
+			probed, first = true, c.probeOf(fd, m)
 		}
 		c.rollback(m, fd)
 	}
+}
+
+// probeOf is what a check of fd's body left, from the mark m on: its
+// marks in Info and its errors.
+func (c *Checker) probeOf(fd *funcDecl, m stateMark) []string {
+	out := c.marksOf(fd.decl.Body)
+	for _, e := range c.errors[m.errors:] {
+		out = append(out, fmt.Sprintf("error %s: %s", e.Pos, e.Msg))
+	}
+	return out
 }
 
 // stateMark is how far the checker's lists reached before a body's
@@ -211,6 +232,8 @@ func (c *Checker) markState() stateMark {
 // with what they learned kept.
 func (c *Checker) rollback(m stateMark, fd *funcDecl) {
 	c.errors = c.errors[:m.errors]
+	c.unfailLengths(m.errors)
+	c.clearMarks(fd.decl.Body)
 	c.info.Warnings = c.info.Warnings[:m.warnings]
 	c.literals = c.literals[:m.literals]
 	c.fnPtrConvs = c.fnPtrConvs[:m.fnPtrConvs]
@@ -220,6 +243,7 @@ func (c *Checker) rollback(m stateMark, fd *funcDecl) {
 	for _, other := range c.infer.checkedLog[m.checked:] {
 		if other != fd {
 			other.checked = false
+			c.clearMarks(other.decl.Body)
 		}
 	}
 	c.infer.checkedLog = c.infer.checkedLog[:m.checked]
