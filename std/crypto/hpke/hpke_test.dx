@@ -458,3 +458,32 @@ fn the_hybrid_recipient_takes_the_same_time_whatever_the_enc(b: string) -> ()! {
     discard recipient(suite, sb, sk, "info", base())?
     return Ok
 }
+
+// Every message sealed through one context has a nonce of its own: a
+// helper that seals takes the context by mut, so the sequence moves for
+// its caller too, and the context cannot be copied to seal again at a
+// sequence already used (internal/checker/testdata/err/hpkecopy.dx).
+fn seal_through(c: mut Context, msg: string) -> string! => c.seal("", msg)
+
+@test fn seals_through_one_context_never_share_a_nonce() -> ()! {
+    let suite = Suite{ kem: Kem.X25519, kdf: Kdf.Sha256, aead: Aead.ChaCha20Poly1305 }
+    let (sk, pk) = generate(suite.kem)?
+    let (enc, s0) = sender(suite, pk, "", base())?
+    let mut s = s0
+    let mut nonces = [string][]
+    let mut sealed = [string][]
+    for i in 0..64 {
+        nonces.push(s.nonce())
+        sealed.push(seal_through(&s, "the same message")?)
+    }
+    assert(s.sequence() == 64, "every seal moves the sequence")
+    for i in 0..nonces.len() {
+        for j in i + 1..nonces.len() {
+            assert(nonces[i] != nonces[j], f"messages {i} and {j} share a nonce")
+            assert(sealed[i] != sealed[j], f"messages {i} and {j} came out the same")
+        }
+    }
+    let mut r = recipient(suite, enc, sk, "", base())?
+    for m in sealed { assert(r.open("", m)? == "the same message", "each opens in order") }
+    return Ok
+}

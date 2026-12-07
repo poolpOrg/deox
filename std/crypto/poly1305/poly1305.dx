@@ -89,6 +89,24 @@ pub struct Mac {
     have_powers: int
 }
 
+// A Mac cannot be copied: two copies finished over two messages would
+// be two tags under one one-time key, from which a third can be forged.
+// Its key and state are zeroed when it is dropped.
+fn (m: own Mac) drop() {
+    // Wiped, the Mac is dropped again at the end of this function, and
+    // stops: held is never below zero otherwise.
+    if m.held < 0 { return }
+    let mut s = m
+    subtle.wipe(&s.r0)
+    subtle.wipe(&s.r1)
+    subtle.wipe(&s.s1)
+    subtle.wipe(&s.h)
+    subtle.wipe(&s.pad)
+    subtle.wipe(&s.buf)
+    subtle.wipe(&s.powers)
+    s.held = -1
+}
+
 /// A fresh authenticator under a 32-byte key. The key must be used for
 /// one message only.
 @noalloc @noblock

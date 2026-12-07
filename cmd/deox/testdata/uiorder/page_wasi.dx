@@ -1,0 +1,70 @@
+// The order of a page's events among themselves and with commands
+// (cmd/deox's TestUIOrderBrowser): page_wasi.js, in one turn of the
+// page, clicks the component's button, dispatches an event of the
+// window the component hears, a popstate, and clicks again. The first
+// click's update starts a command, whose message comes after. The
+// component writes down each message as it comes, and the page reports
+// the list: click, window, address, click, task.
+
+import "dom"
+import "strings"
+import "ui"
+
+@noblock extern "js" fn mixed()
+
+enum Msg {
+    Click
+    Window
+    Address(path: string)
+    Task
+    Go
+    Late
+}
+
+struct Order {
+    seen: List[string]
+    clicks: int
+}
+
+@noblock
+fn (s: mut Order) update(m: Msg) -> ui.Cmd[Msg] {
+    match m {
+        Click      => {
+            s.seen.push("click")
+            s.clicks += 1
+            if s.clicks == 1 { return ui.task(fn() => Msg.Task) }
+        }
+        Window     => s.seen.push("window")
+        Address(_) => s.seen.push("address")
+        Task       => {
+            s.seen.push("task")
+            return ui.stop()
+        }
+        Go         => {
+            unsafe { mixed() }
+        }
+        Late       => return ui.stop()
+    }
+    return ui.none()
+}
+
+fn (s: Order) view() -> ui.Node[Msg] {
+    return ui.button([ui.id("b"), ui.on_click(Msg.Click)], [ui.text(f"{s.seen.len()}")])
+}
+
+fn main() {
+    let mount = dom.create("main")
+    mount.set_attr("id", "app")
+    dom.body().append(mount)
+    let first = ui.batch([
+        ui.on_window("ping", fn() => Msg.Window),
+        ui.on_address(fn(p: string) => Msg.Address(path: p)),
+        ui.task(fn() => Msg.Go),
+        ui.after(5000, Msg.Late),
+    ])
+    let end = ui.start(mount, Order{ seen: [], clicks: 0 }, first)
+    let report = dom.create("p")
+    report.set_attr("id", "report")
+    report.set_text(strings.join(end.seen, " "))
+    dom.body().append(report)
+}
