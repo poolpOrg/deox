@@ -1351,6 +1351,9 @@ static struct {
 	_Atomic int idle;     /* workers parked on cv */
 	_Atomic int spinning; /* workers looking for work after a wake-up */
 	int wakes;            /* wake-ups sent and not yet taken: never more than idle */
+	/* Counts the times a worker left the idle state, with or without
+	 * work: no task ran between two equal readings (dx_dl_check). */
+	uint64_t gen;
 	int nworkers; /* the number of procs */
 	dx_proc **procs;
 	dx_size stack_size; /* the default, a power of two */
@@ -1547,6 +1550,7 @@ static dx_task *dx_global_pop_locked(void) {
 }
 
 static void dx_mon_kick(void);
+static void dx_dl_kick(void);
 
 /* Wakes one parked worker when nobody is already looking for work.
  * Called after the work is where a worker can find it. No wake-up is
@@ -1679,6 +1683,10 @@ static struct {
 	pthread_cond_t cv;
 	dx_task *head, *tail;
 	bool woken;
+	/* Whether the thread waits, with no task running on it, and how many
+	 * times it stopped waiting (dx_dl_check). */
+	bool asleep;
+	uint64_t gen;
 } dx_host = { .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER };
 
 
@@ -1850,7 +1858,11 @@ static dx_task *dx_next_task(dx_proc *p) {
 			dx_sched.spinning--;
 		}
 		dx_sched.idle++;
+		/* The last worker to go idle: perhaps every task waits on
+		 * another (dx_dl_kick, off this path). */
+		bool last = dx_sched.idle == dx_sched.nworkers;
 		pthread_mutex_unlock(&dx_sched.mu);
+		if (last) dx_dl_kick();
 		if (!dx_stopping()) {
 			if (!dx_global_seems_empty()) t = dx_global_take(p);
 			if (t == NULL) t = dx_steal_any(p);
@@ -1884,6 +1896,7 @@ static dx_task *dx_next_task(dx_proc *p) {
 		/* Set before the broadcast that is sent under this lock. */
 		while (t == NULL && dx_sched.wakes == 0 && !dx_stopping()) pthread_cond_wait(&dx_sched.cv, &dx_sched.mu);
 		dx_sched.idle--;
+		dx_sched.gen++;
 		/* A wake-up counted one spinning worker. This one takes it when
 		 * it was woken, and when it leaves with work and no idle worker
 		 * would be left for it. */
@@ -3111,7 +3124,10 @@ static void dx_host_loop(void) {
 	dx_prof_thread_start(DX_THR_WORKER, w);
 	pthread_mutex_lock(&dx_host.mu);
 	for (;;) {
+		dx_host.asleep = true;
 		while (dx_host.head == NULL && !dx_stopping()) pthread_cond_wait(&dx_host.cv, &dx_host.mu);
+		dx_host.asleep = false;
+		dx_host.gen++;
 		if (dx_stopping()) break;
 		dx_task *t = dx_host.head;
 		dx_host.head = t->host_next;
@@ -3141,7 +3157,10 @@ static void dx_host_loop(void) {
 			}
 			/* It parked, or ended the process (dx_exit). */
 			pthread_mutex_lock(&dx_host.mu);
+			dx_host.asleep = true;
 			while (!dx_host.woken && !dx_stopping()) pthread_cond_wait(&dx_host.cv, &dx_host.mu);
+			dx_host.asleep = false;
+			dx_host.gen++;
 			dx_host.woken = false;
 			pthread_mutex_unlock(&dx_host.mu);
 			if (dx_stopping()) goto end;
@@ -4066,7 +4085,13 @@ static void dx_bt_lines(const dx_bt_image *im, dx_bt_frame *fr, int n, bool sort
 #include <dlfcn.h>
 #endif
 
+/* Set by the deadlock check (dx_dl_check) before it panics: the stack
+ * then is the timer thread's, which says nothing of the program; the
+ * task dump printed before the panic is what does. */
+static _Atomic int dx_bt_none;
+
 static void dx_backtrace(void) {
+	if (atomic_load(&dx_bt_none)) return;
 	const char *env = getenv("DEOX_BACKTRACE");
 	if (env != NULL && strcmp(env, "0") == 0) return;
 	void *pcs[DX_BT_MAX];
@@ -6789,12 +6814,140 @@ static void dx_mon_kick(void) {
 	pthread_mutex_unlock(&dx_timer_mu);
 }
 
+/* Deadlocks (SPEC §11.16): the program is ended, as a panic ends it,
+ * when every task waits on another and nothing outside the tasks can
+ * wake one. This is a proof, not a guess: whatever the check cannot see
+ * keeps it silent. The ways a parked task is woken are these, and each
+ * is read below:
+ *
+ *   another task                  every worker idle, every queue empty,
+ *                                 and no worker left idle meanwhile
+ *                                 (dx_sched.gen)
+ *   a task back from C            no thread in a foreign call: every
+ *                                 worker thread idle or spare
+ *   the timer thread              no timer armed (a sleep, time.after, a
+ *                                 Ticker, a scope's deadline); the check
+ *                                 runs on that thread, so none is firing
+ *   the poller                    no task waits on a descriptor (sockets,
+ *                                 pipes, stdin, a child's pidfd, the
+ *                                 signal pipe), read under dx_poll_mu,
+ *                                 which the poller readies under
+ *   the resolver's threads        none left (dx_dns.threads)
+ *   the program's first thread    asleep, with nothing for it
+ *   a thread of C's own           never, once a unit gave C a way in
+ *                                 (dx_note_c_faces)
+ *   a signal                      never, once the program asked for one
+ *                                 (os.notify, dx_signals_heard), on every
+ *                                 platform
+ *
+ * A new way to park or to wake a task from outside the tasks registers
+ * here: a condition in dx_dl_check that holds only while nothing of it
+ * is pending, read under the lock its waker readies under.
+ *
+ * The check costs the tasks nothing: the last worker to go idle asks
+ * for it (dx_dl_kick), and it runs on the timer thread a moment later,
+ * once for any number of asks meanwhile. Under simulation, and in a
+ * library, whose host may call in, there is none. */
+static _Atomic int dx_c_faces;
+void dx_note_c_faces(void) { atomic_store(&dx_c_faces, 1); }
+
+/* Set for good by the first os.notify, on every platform: a signal may
+ * come at any time, and where it comes in on a thread of the system's
+ * own (a console handler on Windows) no wait of a task's shows it. */
+static _Atomic int dx_signals_heard;
+
+#define DX_DL_DELAY_NS 20000000 /* from the ask to the check */
+
+#if !defined(DX_SIM) && !defined(DX_LIB)
+static _Atomic int dx_dl_asked;
+
+static void dx_dl_kick(void) {
+	if (atomic_load(&dx_c_faces) || atomic_exchange(&dx_dl_asked, 1)) return;
+	pthread_mutex_lock(&dx_timer_mu);
+	pthread_cond_signal(&dx_timer_cv);
+	pthread_mutex_unlock(&dx_timer_mu);
+}
+
+static void dx_dump_run(void);
+
+/* On the timer thread, with dx_timer_mu held and no timer armed: ends
+ * the process when the tasks are deadlocked. Every lock is taken alone,
+ * in turn: what each reading proves holds until a task runs, and the
+ * generation read first and last says none did. */
+static void dx_dl_check(void) {
+	if (atomic_load(&dx_c_faces) || atomic_load(&dx_signals_heard) || dx_stopping() || dx_dump_active()) return;
+	pthread_mutex_unlock(&dx_timer_mu);
+	bool dead = false;
+	pthread_mutex_lock(&dx_sched.mu);
+	uint64_t gen = dx_sched.gen;
+	bool idle = dx_sched.idle == dx_sched.nworkers;
+	pthread_mutex_unlock(&dx_sched.mu);
+	if (!idle) goto out;
+	/* Nothing waits on a descriptor. */
+	pthread_mutex_lock(&dx_poll_mu);
+	bool fds = false;
+	for (int fd = 0; fd < dx_nfds && !fds; fd++) fds = dx_fds[fd].q[0] != NULL || dx_fds[fd].q[1] != NULL;
+	pthread_mutex_unlock(&dx_poll_mu);
+	if (fds) goto out;
+	/* No lookup under way. */
+	pthread_mutex_lock(&dx_dns.mu);
+	int dns = dx_dns.threads;
+	pthread_mutex_unlock(&dx_dns.mu);
+	if (dns != 0) goto out;
+	/* The first thread waits, with nothing for it. */
+	pthread_mutex_lock(&dx_host.mu);
+	bool host = dx_host.asleep && dx_host.head == NULL && !dx_host.woken;
+	uint64_t hgen = dx_host.gen;
+	pthread_mutex_unlock(&dx_host.mu);
+	if (!host) goto out;
+	/* No thread in a foreign call: every worker thread is idle or a
+	 * spare, and no proc waits for one. */
+	pthread_mutex_lock(&dx_mon.mu);
+	int nspares = 0;
+	for (dx_worker *w = dx_mon.spares; w != NULL; w = w->spare_next) nspares++;
+	int nthreads = dx_mon.nthreads;
+	bool pending = dx_mon.pending != NULL;
+	pthread_mutex_unlock(&dx_mon.mu);
+	if (pending) goto out;
+	/* Nothing runnable, and still no worker has left the idle state. */
+	pthread_mutex_lock(&dx_sched.mu);
+	bool still = dx_sched.gen == gen && dx_sched.idle == dx_sched.nworkers && dx_sched.idle + nspares == nthreads &&
+		dx_sched.head == NULL && dx_sched.wakes == 0 && dx_sched.spinning == 0;
+	for (int i = 0; i < dx_sched.nworkers && still; i++) {
+		dx_proc *p = dx_sched.procs[i];
+		pthread_mutex_lock(&p->mu);
+		if (p->tail != p->head) still = false;
+		pthread_mutex_unlock(&p->mu);
+		if (atomic_load(&p->runnext) != NULL || atomic_load(&p->status) != 0) still = false;
+	}
+	pthread_mutex_unlock(&dx_sched.mu);
+	if (!still) goto out;
+	pthread_mutex_lock(&dx_host.mu);
+	dead = dx_host.asleep && dx_host.gen == hgen && dx_host.head == NULL && !dx_host.woken;
+	pthread_mutex_unlock(&dx_host.mu);
+out:
+	if (dead && !atomic_load(&dx_c_faces) && !dx_stopping()) {
+#if !defined(DX_OS_NO_PROFILER)
+		fflush(stdout);
+		dx_dump_run();
+#endif
+		/* The tasks are in the dump; this thread's stack is not theirs. */
+		atomic_store(&dx_bt_none, 1);
+		dx_panic_cstr("every task is waiting, and nothing can wake one: a deadlock");
+	}
+	pthread_mutex_lock(&dx_timer_mu);
+}
+#else
+static void dx_dl_kick(void) { }
+#endif
+
 static void *dx_timer_main(void *p) {
 	DX_UNUSED(p);
 	dx_on_timer_thread = true;
 	dx_prof_thread_start(DX_THR_TIMER, NULL);
 	int64_t scan_at = 0; /* when the monitor looks next, or 0 */
 	bool lull = false;   /* the last look found nothing to watch */
+	int64_t dl_at = 0;   /* when to look for a deadlock, or 0 */
 	pthread_mutex_lock(&dx_timer_mu);
 	for (;;) {
 		if (dx_stopping()) break;
@@ -6805,6 +6958,17 @@ static void *dx_timer_main(void *p) {
 			dx_timer_fire(t, now);
 			continue;
 		}
+#if !defined(DX_SIM) && !defined(DX_LIB)
+		if (dl_at == 0 && atomic_load(&dx_dl_asked)) dl_at = now + DX_DL_DELAY_NS;
+		if (dl_at != 0 && dl_at <= now) {
+			/* Asked again from here on: a worker that goes idle after
+			 * this look asks for the next. */
+			dl_at = 0;
+			atomic_store(&dx_dl_asked, 0);
+			if (dx_ntimers == 0) dx_dl_check();
+			continue;
+		}
+#endif
 		if (atomic_exchange(&dx_mon.kicked, 0)) scan_at = now;
 		if (scan_at != 0 && scan_at <= now) {
 			/* The scan takes other locks and may start a thread. */
@@ -6831,11 +6995,12 @@ static void *dx_timer_main(void *p) {
 			scan_at = again == 0 ? 0 : dx_now_ns() + again;
 			continue;
 		}
-		if (dx_ntimers == 0 && scan_at == 0) {
+		if (dx_ntimers == 0 && scan_at == 0 && dl_at == 0) {
 			pthread_cond_wait(&dx_timer_cv, &dx_timer_mu);
 			continue;
 		}
-		int64_t wait = scan_at != 0 ? scan_at - now : dx_timers[0]->deadline - now;
+		int64_t wait = scan_at != 0 ? scan_at - now : dl_at != 0 ? dl_at - now : dx_timers[0]->deadline - now;
+		if (dl_at != 0 && dl_at - now < wait) wait = dl_at - now;
 		if (dx_ntimers > 0 && dx_timers[0]->deadline - now < wait) wait = dx_timers[0]->deadline - now;
 		struct timespec until;
 		clock_gettime(CLOCK_REALTIME, &until);
