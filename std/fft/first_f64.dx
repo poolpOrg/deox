@@ -1,80 +1,282 @@
-// The first pass of one line in radix 4, in Simd[f64, 4] lanes across
-// its butterflies (#964, docs/fft.md step 4). A pass is vectorized
-// across its s sequences (simd_f64.dx), and the first pass of a single
-// line has s = 1, which fills no vector: here four butterflies p are
-// computed at once instead. Their inputs, at p + t·m, are contiguous;
-// their twiddles e^(−2πi·p·u/n) come from twr for u = 1 and from the
-// plan's tables t2 and t3 for u = 2 and 3; their outputs, at 4p + u,
-// are transposed from the lanes into place. Each lane computes what
-// bf4 computes for its p, with the same operations in the same order,
-// so the bits are the scalar pass's.
+// Written by scripts/fftfirst.py: edit that script and run it.
 //
-// Written by hand, not by scripts/fftsimd.py: a transpose of four lanes
-// is not one of eight, and the f32 passes keep their scalar first pass.
+// The first pass of one line in Simd[f64, 4] lanes across its
+// butterflies (#964, docs/fft.md step 4), for a radix of 2 to 5. A pass
+// is vectorized across its s sequences (simd_f64.dx), and the first
+// pass of a single line has s = 1, which fills no vector: here 4
+// butterflies p are computed at once instead. Their inputs, at p + t·m,
+// are contiguous; their twiddles e^(−2πi·p·u/n) come from twr for
+// u = 1 and from the plan's table ftr and fti for u from 2 on; their
+// outputs, at r·p + u, are interleaved from the lanes into place by
+// shuffles. Each lane computes what bf2 to bf5 compute for its p, with
+// the same operations in the same order, so the bits are the scalar
+// pass's.
 
-// The butterflies p0 to p1 of the first radix-4 pass, p1 − p0 a
-// multiple of four and p0 above zero, whose butterfly takes no twiddle.
-fn first4_f64(twr: []f64, twi: []f64, t2r: []f64, t2i: []f64, t3r: []f64, t3i: []f64, w: mut []f64, g: Pass, p0: int, p1: int) {
-    let m = g.m
+// The butterflies p0 to p1 of the first pass, of radix r: p1 − p0 a
+// multiple of 4 and p0 above zero, whose butterfly takes no twiddle.
+fn first_f64(n: int, twr: []f64, twi: []f64, ftr: []f64, fti: []f64, w: mut []f64, g: Pass, r: int, p0: int, p1: int) {
     let mut p = p0
     while p + 4 <= p1 {
-        let i0 = g.xo + p
-        let i1 = i0 + m
-        let i2 = i1 + m
-        let i3 = i2 + m
-        let a0r = Simd[f64, 4].load(w, i0)
-        let a0i = Simd[f64, 4].load(w, g.im + i0)
-        let a1r = Simd[f64, 4].load(w, i1)
-        let a1i = Simd[f64, 4].load(w, g.im + i1)
-        let a2r = Simd[f64, 4].load(w, i2)
-        let a2i = Simd[f64, 4].load(w, g.im + i2)
-        let a3r = Simd[f64, 4].load(w, i3)
-        let a3i = Simd[f64, 4].load(w, g.im + i3)
-        let t0r = a0r + a2r
-        let t0i = a0i + a2i
-        let t1r = a0r - a2r
-        let t1i = a0i - a2i
-        let t2sr = a1r + a3r
-        let t2si = a1i + a3i
-        let t3sr = a1i - a3i
-        let t3si = -(a1r - a3r)
-        let y0r = t0r + t2sr
-        let y0i = t0i + t2si
-        let y1r = t1r + t3sr
-        let y1i = t1i + t3si
-        let y2r = t0r - t2sr
-        let y2i = t0i - t2si
-        let y3r = t1r - t3sr
-        let y3i = t1i - t3si
-        let v1r = Simd[f64, 4].load(twr, p)
-        let v1i = Simd[f64, 4].load(twi, p)
-        let v2r = Simd[f64, 4].load(t2r, p)
-        let v2i = Simd[f64, 4].load(t2i, p)
-        let v3r = Simd[f64, 4].load(t3r, p)
-        let v3i = Simd[f64, 4].load(t3i, p)
-        let z1r = y1r * v1r - y1i * v1i
-        let z1i = y1r * v1i + y1i * v1r
-        let z2r = y2r * v2r - y2i * v2i
-        let z2i = y2r * v2i + y2i * v2r
-        let z3r = y3r * v3r - y3i * v3i
-        let z3i = y3r * v3i + y3i * v3r
-        let o = g.yo + 4 * p
-        transposed(&w, o, y0r, z1r, z2r, z3r)
-        transposed(&w, g.im + o, y0i, z1i, z2i, z3i)
+        if r == 4 {
+            first4_f64(twr, twi, ftr, fti, &w, g, p)
+        } else if r == 2 {
+            first2_f64(twr, twi, &w, g, p)
+        } else if r == 3 {
+            first3_f64(twr, twi, ftr, fti, &w, g, p, twr[n / 3], twi[n / 3])
+        } else {
+            first5_f64(twr, twi, ftr, fti, &w, g, p, twr[n / 5], -twi[n / 5], twr[2 * n / 5], -twi[2 * n / 5])
+        }
         p += 4
     }
 }
 
-// Stores the four vectors a, b, c and d, each of four butterflies,
-// transposed: the outputs of the butterfly in lane k, a_k b_k c_k d_k,
-// at o + 4k.
-fn transposed(w: mut []f64, o: int, a: Simd[f64, 4], b: Simd[f64, 4], c: Simd[f64, 4], d: Simd[f64, 4]) {
-    let ab0 = a.shuffle_with(b, [0, 4, 1, 5])
-    let ab1 = a.shuffle_with(b, [2, 6, 3, 7])
-    let cd0 = c.shuffle_with(d, [0, 4, 1, 5])
-    let cd1 = c.shuffle_with(d, [2, 6, 3, 7])
-    ab0.shuffle_with(cd0, [0, 1, 4, 5]).store(&w, o)
-    ab0.shuffle_with(cd0, [2, 3, 6, 7]).store(&w, o + 4)
-    ab1.shuffle_with(cd1, [0, 1, 4, 5]).store(&w, o + 8)
-    ab1.shuffle_with(cd1, [2, 3, 6, 7]).store(&w, o + 12)
+fn first2_f64(twr: []f64, twi: []f64, w: mut []f64, g: Pass, p: int) {
+    let m = g.m
+    let a0r = Simd[f64, 4].load(w, g.xo + p)
+    let a0i = Simd[f64, 4].load(w, g.im + g.xo + p)
+    let a1r = Simd[f64, 4].load(w, g.xo + p + 1 * m)
+    let a1i = Simd[f64, 4].load(w, g.im + g.xo + p + 1 * m)
+    let y0r = a0r + a1r
+    let y0i = a0i + a1i
+    let y1r = a0r - a1r
+    let y1i = a0i - a1i
+    let v1r = Simd[f64, 4].load(twr, p)
+    let v1i = Simd[f64, 4].load(twi, p)
+    let z1r = y1r * v1r - y1i * v1i
+    let z1i = y1r * v1i + y1i * v1r
+    let o = g.yo + 2 * p
+    let xr0 = y0r.shuffle_with(z1r, [0, 4, 1, 5])
+    xr0.store(&w, o)
+    let xr2 = y0r.shuffle_with(z1r, [2, 6, 3, 7])
+    xr2.store(&w, o + 4)
+    let xi0 = y0i.shuffle_with(z1i, [0, 4, 1, 5])
+    xi0.store(&w, g.im + o)
+    let xi2 = y0i.shuffle_with(z1i, [2, 6, 3, 7])
+    xi2.store(&w, g.im + o + 4)
+}
+
+fn first3_f64(twr: []f64, twi: []f64, ftr: []f64, fti: []f64, w: mut []f64, g: Pass, p: int, half: f64, b: f64) {
+    let m = g.m
+    let a0r = Simd[f64, 4].load(w, g.xo + p)
+    let a0i = Simd[f64, 4].load(w, g.im + g.xo + p)
+    let a1r = Simd[f64, 4].load(w, g.xo + p + 1 * m)
+    let a1i = Simd[f64, 4].load(w, g.im + g.xo + p + 1 * m)
+    let a2r = Simd[f64, 4].load(w, g.xo + p + 2 * m)
+    let a2i = Simd[f64, 4].load(w, g.im + g.xo + p + 2 * m)
+    let vh = Simd[f64, 4].splat(half)
+    let tr = a1r + a2r
+    let ti = a1i + a2i
+    let midr = a0r + vh * tr
+    let midi = a0i + vh * ti
+    let ddr = a1r - a2r
+    let ddi = a1i - a2i
+    let dr = Simd[f64, 4].splat(-b) * ddi
+    let di = Simd[f64, 4].splat(b) * ddr
+    let y0r = a0r + tr
+    let y0i = a0i + ti
+    let y1r = midr + dr
+    let y1i = midi + di
+    let y2r = midr - dr
+    let y2i = midi - di
+    let v1r = Simd[f64, 4].load(twr, p)
+    let v1i = Simd[f64, 4].load(twi, p)
+    let z1r = y1r * v1r - y1i * v1i
+    let z1i = y1r * v1i + y1i * v1r
+    let v2r = Simd[f64, 4].load(ftr, p)
+    let v2i = Simd[f64, 4].load(fti, p)
+    let z2r = y2r * v2r - y2i * v2i
+    let z2i = y2r * v2i + y2i * v2r
+    let o = g.yo + 3 * p
+    let xr0 = y0r.shuffle_with(z1r, [0, 4, 0, 1])
+    let xr1 = xr0.shuffle_with(z2r, [0, 1, 4, 3])
+    xr1.store(&w, o)
+    let xr3 = z1r.shuffle_with(z2r, [1, 5, 0, 2])
+    let xr4 = xr3.shuffle_with(y0r, [0, 1, 6, 3])
+    xr4.store(&w, o + 4)
+    let xr6 = z2r.shuffle_with(y0r, [2, 7, 0, 3])
+    let xr7 = xr6.shuffle_with(z1r, [0, 1, 7, 3])
+    xr7.store(&w, o + 8)
+    let xi0 = y0i.shuffle_with(z1i, [0, 4, 0, 1])
+    let xi1 = xi0.shuffle_with(z2i, [0, 1, 4, 3])
+    xi1.store(&w, g.im + o)
+    let xi3 = z1i.shuffle_with(z2i, [1, 5, 0, 2])
+    let xi4 = xi3.shuffle_with(y0i, [0, 1, 6, 3])
+    xi4.store(&w, g.im + o + 4)
+    let xi6 = z2i.shuffle_with(y0i, [2, 7, 0, 3])
+    let xi7 = xi6.shuffle_with(z1i, [0, 1, 7, 3])
+    xi7.store(&w, g.im + o + 8)
+}
+
+fn first4_f64(twr: []f64, twi: []f64, ftr: []f64, fti: []f64, w: mut []f64, g: Pass, p: int) {
+    let m = g.m
+    let a0r = Simd[f64, 4].load(w, g.xo + p)
+    let a0i = Simd[f64, 4].load(w, g.im + g.xo + p)
+    let a1r = Simd[f64, 4].load(w, g.xo + p + 1 * m)
+    let a1i = Simd[f64, 4].load(w, g.im + g.xo + p + 1 * m)
+    let a2r = Simd[f64, 4].load(w, g.xo + p + 2 * m)
+    let a2i = Simd[f64, 4].load(w, g.im + g.xo + p + 2 * m)
+    let a3r = Simd[f64, 4].load(w, g.xo + p + 3 * m)
+    let a3i = Simd[f64, 4].load(w, g.im + g.xo + p + 3 * m)
+    let t0r = a0r + a2r
+    let t0i = a0i + a2i
+    let t1r = a0r - a2r
+    let t1i = a0i - a2i
+    let t2sr = a1r + a3r
+    let t2si = a1i + a3i
+    let t3sr = a1i - a3i
+    let t3si = -(a1r - a3r)
+    let y0r = t0r + t2sr
+    let y0i = t0i + t2si
+    let y1r = t1r + t3sr
+    let y1i = t1i + t3si
+    let y2r = t0r - t2sr
+    let y2i = t0i - t2si
+    let y3r = t1r - t3sr
+    let y3i = t1i - t3si
+    let v1r = Simd[f64, 4].load(twr, p)
+    let v1i = Simd[f64, 4].load(twi, p)
+    let z1r = y1r * v1r - y1i * v1i
+    let z1i = y1r * v1i + y1i * v1r
+    let v2r = Simd[f64, 4].load(ftr, p)
+    let v2i = Simd[f64, 4].load(fti, p)
+    let z2r = y2r * v2r - y2i * v2i
+    let z2i = y2r * v2i + y2i * v2r
+    let v3r = Simd[f64, 4].load(ftr, 1 * m + p)
+    let v3i = Simd[f64, 4].load(fti, 1 * m + p)
+    let z3r = y3r * v3r - y3i * v3i
+    let z3i = y3r * v3i + y3i * v3r
+    let o = g.yo + 4 * p
+    let xr0 = y0r.shuffle_with(z1r, [0, 4, 0, 0])
+    let xr1 = z2r.shuffle_with(z3r, [0, 0, 0, 4])
+    let xr2 = xr0.shuffle_with(xr1, [0, 1, 6, 7])
+    xr2.store(&w, o)
+    let xr4 = y0r.shuffle_with(z1r, [1, 5, 0, 0])
+    let xr5 = z2r.shuffle_with(z3r, [0, 0, 1, 5])
+    let xr6 = xr4.shuffle_with(xr5, [0, 1, 6, 7])
+    xr6.store(&w, o + 4)
+    let xr8 = y0r.shuffle_with(z1r, [2, 6, 0, 0])
+    let xr9 = z2r.shuffle_with(z3r, [0, 0, 2, 6])
+    let xr10 = xr8.shuffle_with(xr9, [0, 1, 6, 7])
+    xr10.store(&w, o + 8)
+    let xr12 = y0r.shuffle_with(z1r, [3, 7, 0, 0])
+    let xr13 = z2r.shuffle_with(z3r, [0, 0, 3, 7])
+    let xr14 = xr12.shuffle_with(xr13, [0, 1, 6, 7])
+    xr14.store(&w, o + 12)
+    let xi0 = y0i.shuffle_with(z1i, [0, 4, 0, 0])
+    let xi1 = z2i.shuffle_with(z3i, [0, 0, 0, 4])
+    let xi2 = xi0.shuffle_with(xi1, [0, 1, 6, 7])
+    xi2.store(&w, g.im + o)
+    let xi4 = y0i.shuffle_with(z1i, [1, 5, 0, 0])
+    let xi5 = z2i.shuffle_with(z3i, [0, 0, 1, 5])
+    let xi6 = xi4.shuffle_with(xi5, [0, 1, 6, 7])
+    xi6.store(&w, g.im + o + 4)
+    let xi8 = y0i.shuffle_with(z1i, [2, 6, 0, 0])
+    let xi9 = z2i.shuffle_with(z3i, [0, 0, 2, 6])
+    let xi10 = xi8.shuffle_with(xi9, [0, 1, 6, 7])
+    xi10.store(&w, g.im + o + 8)
+    let xi12 = y0i.shuffle_with(z1i, [3, 7, 0, 0])
+    let xi13 = z2i.shuffle_with(z3i, [0, 0, 3, 7])
+    let xi14 = xi12.shuffle_with(xi13, [0, 1, 6, 7])
+    xi14.store(&w, g.im + o + 12)
+}
+
+fn first5_f64(twr: []f64, twi: []f64, ftr: []f64, fti: []f64, w: mut []f64, g: Pass, p: int, kc1: f64, ks1: f64, kc2: f64, ks2: f64) {
+    let m = g.m
+    let a0r = Simd[f64, 4].load(w, g.xo + p)
+    let a0i = Simd[f64, 4].load(w, g.im + g.xo + p)
+    let a1r = Simd[f64, 4].load(w, g.xo + p + 1 * m)
+    let a1i = Simd[f64, 4].load(w, g.im + g.xo + p + 1 * m)
+    let a2r = Simd[f64, 4].load(w, g.xo + p + 2 * m)
+    let a2i = Simd[f64, 4].load(w, g.im + g.xo + p + 2 * m)
+    let a3r = Simd[f64, 4].load(w, g.xo + p + 3 * m)
+    let a3i = Simd[f64, 4].load(w, g.im + g.xo + p + 3 * m)
+    let a4r = Simd[f64, 4].load(w, g.xo + p + 4 * m)
+    let a4i = Simd[f64, 4].load(w, g.im + g.xo + p + 4 * m)
+    let c1 = Simd[f64, 4].splat(kc1)
+    let s1 = Simd[f64, 4].splat(ks1)
+    let c2 = Simd[f64, 4].splat(kc2)
+    let s2 = Simd[f64, 4].splat(ks2)
+    let t1r = a1r + a4r
+    let t1i = a1i + a4i
+    let t2r = a2r + a3r
+    let t2i = a2i + a3i
+    let t3r = a1r - a4r
+    let t3i = a1i - a4i
+    let t4r = a2r - a3r
+    let t4i = a2i - a3i
+    let m1r = a0r + (c1 * t1r + c2 * t2r)
+    let m1i = a0i + (c1 * t1i + c2 * t2i)
+    let m2r = a0r + (c2 * t1r + c1 * t2r)
+    let m2i = a0i + (c2 * t1i + c1 * t2i)
+    let n1r = s1 * t3i + s2 * t4i
+    let n1i = -(s1 * t3r + s2 * t4r)
+    let n2r = s2 * t3i - s1 * t4i
+    let n2i = -(s2 * t3r - s1 * t4r)
+    let y0r = a0r + (t1r + t2r)
+    let y0i = a0i + (t1i + t2i)
+    let y1r = m1r + n1r
+    let y1i = m1i + n1i
+    let y2r = m2r + n2r
+    let y2i = m2i + n2i
+    let y3r = m2r - n2r
+    let y3i = m2i - n2i
+    let y4r = m1r - n1r
+    let y4i = m1i - n1i
+    let v1r = Simd[f64, 4].load(twr, p)
+    let v1i = Simd[f64, 4].load(twi, p)
+    let z1r = y1r * v1r - y1i * v1i
+    let z1i = y1r * v1i + y1i * v1r
+    let v2r = Simd[f64, 4].load(ftr, p)
+    let v2i = Simd[f64, 4].load(fti, p)
+    let z2r = y2r * v2r - y2i * v2i
+    let z2i = y2r * v2i + y2i * v2r
+    let v3r = Simd[f64, 4].load(ftr, 1 * m + p)
+    let v3i = Simd[f64, 4].load(fti, 1 * m + p)
+    let z3r = y3r * v3r - y3i * v3i
+    let z3i = y3r * v3i + y3i * v3r
+    let v4r = Simd[f64, 4].load(ftr, 2 * m + p)
+    let v4i = Simd[f64, 4].load(fti, 2 * m + p)
+    let z4r = y4r * v4r - y4i * v4i
+    let z4i = y4r * v4i + y4i * v4r
+    let o = g.yo + 5 * p
+    let xr0 = y0r.shuffle_with(z1r, [0, 4, 0, 0])
+    let xr1 = z2r.shuffle_with(z3r, [0, 0, 0, 4])
+    let xr2 = xr0.shuffle_with(xr1, [0, 1, 6, 7])
+    xr2.store(&w, o)
+    let xr4 = z4r.shuffle_with(y0r, [0, 5, 0, 0])
+    let xr5 = z1r.shuffle_with(z2r, [0, 0, 1, 5])
+    let xr6 = xr4.shuffle_with(xr5, [0, 1, 6, 7])
+    xr6.store(&w, o + 4)
+    let xr8 = z3r.shuffle_with(z4r, [1, 5, 0, 0])
+    let xr9 = y0r.shuffle_with(z1r, [0, 0, 2, 6])
+    let xr10 = xr8.shuffle_with(xr9, [0, 1, 6, 7])
+    xr10.store(&w, o + 8)
+    let xr12 = z2r.shuffle_with(z3r, [2, 6, 0, 0])
+    let xr13 = z4r.shuffle_with(y0r, [0, 0, 2, 7])
+    let xr14 = xr12.shuffle_with(xr13, [0, 1, 6, 7])
+    xr14.store(&w, o + 12)
+    let xr16 = z1r.shuffle_with(z2r, [3, 7, 0, 0])
+    let xr17 = z3r.shuffle_with(z4r, [0, 0, 3, 7])
+    let xr18 = xr16.shuffle_with(xr17, [0, 1, 6, 7])
+    xr18.store(&w, o + 16)
+    let xi0 = y0i.shuffle_with(z1i, [0, 4, 0, 0])
+    let xi1 = z2i.shuffle_with(z3i, [0, 0, 0, 4])
+    let xi2 = xi0.shuffle_with(xi1, [0, 1, 6, 7])
+    xi2.store(&w, g.im + o)
+    let xi4 = z4i.shuffle_with(y0i, [0, 5, 0, 0])
+    let xi5 = z1i.shuffle_with(z2i, [0, 0, 1, 5])
+    let xi6 = xi4.shuffle_with(xi5, [0, 1, 6, 7])
+    xi6.store(&w, g.im + o + 4)
+    let xi8 = z3i.shuffle_with(z4i, [1, 5, 0, 0])
+    let xi9 = y0i.shuffle_with(z1i, [0, 0, 2, 6])
+    let xi10 = xi8.shuffle_with(xi9, [0, 1, 6, 7])
+    xi10.store(&w, g.im + o + 8)
+    let xi12 = z2i.shuffle_with(z3i, [2, 6, 0, 0])
+    let xi13 = z4i.shuffle_with(y0i, [0, 0, 2, 7])
+    let xi14 = xi12.shuffle_with(xi13, [0, 1, 6, 7])
+    xi14.store(&w, g.im + o + 12)
+    let xi16 = z1i.shuffle_with(z2i, [3, 7, 0, 0])
+    let xi17 = z3i.shuffle_with(z4i, [0, 0, 3, 7])
+    let xi18 = xi16.shuffle_with(xi17, [0, 1, 6, 7])
+    xi18.store(&w, g.im + o + 16)
 }
