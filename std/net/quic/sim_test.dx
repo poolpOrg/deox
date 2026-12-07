@@ -4,6 +4,7 @@
 // seeds. cmd/deox's TestSimQuic runs the same under one seed twice and
 // holds the two runs equal.
 
+@build(os != "none" && os != "wasi")
 import "crypto/pkey"
 import "crypto/x509"
 import "io"
