@@ -119,7 +119,7 @@ fn refused(data: string) -> string {
     }
     match c.put("n", tensor.from[i32]([1], [1])) {
         Ok(_)  => panic("an i32 tensor put")
-        Err(e) => assert(e.message() == "checkpoint: n: a checkpoint holds f32, f64, f16 and bf16 tensors", e.message())
+        Err(e) => assert(e.message() == "checkpoint: n: a checkpoint holds float, f32, f64, f16 and bf16 tensors", e.message())
     }
 }
 
@@ -215,6 +215,104 @@ fn refused(data: string) -> string {
         Ok(_)  => panic("an I32 tensor read as f32")
         Err(e) => assert(e.message() == "checkpoint: n holds I32 elements, not F32", e.message())
     }
+}
+
+// A Tensor[float], the type a tensor has when none is written, is
+// saved as F64 and comes back bit for bit, as float or as f64; an f64
+// tensor comes back as float alike; and nothing is converted: an F32
+// tensor is not read as float, nor a float one as f32.
+@test fn a_float_tensor_is_saved_as_f64() {
+    let bits: List[u64] = [
+        0x7ff8000000000456,
+        0x8000000000000000,
+        0x0000000000000001,
+        0xfff0000000000000,
+        0x400921fb54442d18,
+        0x3fb999999999999a,
+    ]
+    let mut xs = [float][]
+    let mut ds = [f64][]
+    for b in bits {
+        xs.push(f64.from_bits(b) as float)
+        ds.push(f64.from_bits(b))
+    }
+    let mut c = new()
+    must(c.put("x", tensor.from_list(xs, [2, 3])))
+    must(c.put("d", tensor.from_list(ds, [6])))
+    must(c.put("single", tensor.from[f32]([1.5], [1])))
+    assert((c.kind("x") or "") == "F64" && (c.kind("d") or "") == "F64", "a float tensor and an f64 one are both F64")
+    let back = must(decode(c.encode()))
+    let x = must(back.tensor[float]("x"))
+    assert(x.shape_text() == "[2, 3]", x.shape_text())
+    for i in 0..bits.len() { assert(f64.to_bits(x.data()[i] as f64) == bits[i], f"float element {i}") }
+    let as_f64 = must(back.tensor[f64]("x"))
+    let as_float = must(back.tensor[float]("d"))
+    for i in 0..bits.len() {
+        assert(f64.to_bits(as_f64.data()[i]) == bits[i], f"a float tensor read as f64, element {i}")
+        assert(f64.to_bits(as_float.data()[i] as f64) == bits[i], f"an f64 tensor read as float, element {i}")
+    }
+    // The bytes of a float tensor are those of the f64 tensor of its
+    // numbers.
+    let mut only_float = new()
+    let mut only_f64 = new()
+    must(only_float.put("t", tensor.from_list(xs, [6])))
+    must(only_f64.put("t", tensor.from_list(ds, [6])))
+    assert(only_float.encode() == only_f64.encode(), "a float tensor's file is an f64 tensor's")
+    match back.tensor[float]("single") {
+        Ok(_)  => panic("an F32 tensor read as float")
+        Err(e) => assert(e.message() == "checkpoint: single holds F32 elements, not F64", e.message())
+    }
+    match back.tensor[f32]("x") {
+        Ok(_)  => panic("a float tensor read as f32")
+        Err(e) => assert(e.message() == "checkpoint: x holds F64 elements, not F32", e.message())
+    }
+}
+
+// A model of float tensors, the default, and its optimiser are put
+// and taken whole, and training goes on from the bits it stopped at.
+@test fn a_float_model_goes_on_from_a_checkpoint() {
+    let whole = float_run(12, 0)
+    let resumed = float_run(12, 6)
+    assert(whole.len() == resumed.len() && whole.len() == 6, f"{whole.len()} and {resumed.len()} elements")
+    for i in 0..whole.len() { assert(whole[i] == resumed[i], f"element {i} after a checkpoint at step 6") }
+}
+
+// n steps of Adam on a float parameter under sum(p * p); with a stop,
+// saved after `stop` steps and taken by a new tape and optimiser.
+fn float_run(n: int, stop: int) -> List[u64] {
+    let init = tensor.from[float]([1.0, -2.0, 0.5, 3.0, -0.25, 4.0], [2, 3])
+    let mut g = grad.host[float]()
+    let p = g.param(init)
+    let mut opt = g.adam(0.1)
+    let m = g.mark()
+    let first = if stop > 0 { stop } else { n }
+    for _ in 0..first {
+        g.rewind(m)
+        step(g.backward(g.sum(g.mul(p, p))))
+        step(opt.step(&g))
+    }
+    let mut out = [u64][]
+    if stop == 0 {
+        for x in g.value(p).data() { out.push(f64.to_bits(x as f64)) }
+        return out
+    }
+    let mut c = new()
+    must(c.put_tape(g))
+    must(c.put_adam(g, opt))
+    let saved = must(decode(c.encode()))
+    let mut g2 = grad.host[float]()
+    let p2 = g2.param(tensor.zeros[float]([2, 3]))
+    let mut opt2 = g2.adam(9.0)
+    must(saved.take_tape(&g2))
+    must(saved.take_adam(g2, &opt2))
+    let m2 = g2.mark()
+    for _ in stop..n {
+        g2.rewind(m2)
+        step(g2.backward(g2.sum(g2.mul(p2, p2))))
+        step(opt2.step(&g2))
+    }
+    for x in g2.value(p2).data() { out.push(f64.to_bits(x as f64)) }
+    return out
 }
 
 // A network of 2-8-1 on XOR: its parameters, from one seed.

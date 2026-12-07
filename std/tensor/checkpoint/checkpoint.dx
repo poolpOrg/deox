@@ -24,7 +24,12 @@
 //     tensor after another with no gap, in the order of their offsets.
 //
 // A tensor's elements are read as F32, F64, F16 and BF16, which are
-// tensor.Tensor's f32, f64, f16 and bf16. A file may hold the format's
+// tensor.Tensor's f32, f64, f16 and bf16. A Tensor[float], the type a
+// tensor has when none is written, is F64 too: a float is an IEEE
+// binary64, so its file is an f64 tensor's bit for bit, and an F64
+// tensor is read as float or as f64, whichever is asked for. Nothing
+// is converted on the way: an F32 tensor is not read as float, nor an
+// F64 one as f32. A file may hold the format's
 // other types, I8 to I64, U8 to U64 and BOOL: decode checks them and
 // names() and kind() show them, and tensor refuses to read them.
 //
@@ -102,11 +107,14 @@ pub fn new() -> Checkpoint => Checkpoint{ entries: [Entry][], data: "", meta: [s
 // do not handle.
 fn kind_of[T: numeric]() -> string {
     match type T {
-        f32  => return "F32"
-        f64  => return "F64"
-        f16  => return "F16"
-        bf16 => return "BF16"
-        _    => return ""
+        f32   => return "F32"
+        f64   => return "F64"
+        // A float is an IEEE binary64, as an f64 is: the same bits in
+        // a file, which is then read as either.
+        float => return "F64"
+        f16   => return "F16"
+        bf16  => return "BF16"
+        _     => return ""
     }
 }
 
@@ -129,12 +137,12 @@ fn (c: Checkpoint) find(name: string) -> int? {
 }
 
 /// Adds a tensor under a name, after those already there. An Error for
-/// a name already used, or for elements other than f32, f64, f16 and
+/// a name already used, or for elements other than float, f32, f64, f16 and
 /// bf16.
 pub fn (c: mut Checkpoint) put[T: numeric](name: string, t: tensor.Tensor[T]) -> Result[(), Error] {
     let kind = kind_of[T]()
     if kind == "" {
-        return Err(Error.Format(msg: f"{name}: a checkpoint holds f32, f64, f16 and bf16 tensors"))
+        return Err(Error.Format(msg: f"{name}: a checkpoint holds float, f32, f64, f16 and bf16 tensors"))
     }
     if name == "__metadata__" {
         return Err(Error.Format(msg: "__metadata__ is the name of the strings, set(key, value), and not a tensor's"))
@@ -142,11 +150,12 @@ pub fn (c: mut Checkpoint) put[T: numeric](name: string, t: tensor.Tensor[T]) ->
     if c.find(name) != None { return Err(Error.Duplicate(name: name)) }
     let begin = c.data.len()
     match type T {
-        f32  => { for x in t.data() { binary.push_u32_le(&c.data, f32.to_bits(x as f32)) } }
-        f64  => { for x in t.data() { binary.push_u64_le(&c.data, f64.to_bits(x as f64)) } }
-        f16  => { for x in t.data() { binary.push_u16_le(&c.data, f16.to_bits(x as f16)) } }
-        bf16 => { for x in t.data() { binary.push_u16_le(&c.data, bf16.to_bits(x as bf16)) } }
-        _    => { }
+        f32   => { for x in t.data() { binary.push_u32_le(&c.data, f32.to_bits(x as f32)) } }
+        f64   => { for x in t.data() { binary.push_u64_le(&c.data, f64.to_bits(x as f64)) } }
+        float => { for x in t.data() { binary.push_u64_le(&c.data, f64.to_bits(x as f64)) } }
+        f16   => { for x in t.data() { binary.push_u16_le(&c.data, f16.to_bits(x as f16)) } }
+        bf16  => { for x in t.data() { binary.push_u16_le(&c.data, bf16.to_bits(x as bf16)) } }
+        _     => { }
     }
     let mut shape = [int][]
     for n in t.shape() { shape.push(n) }
@@ -204,11 +213,12 @@ pub fn (c: Checkpoint) tensor[T: numeric](name: string) -> Result[tensor.Tensor[
     let n = (end - begin) / width(kind)
     let mut elems = List[T].with_capacity(n)
     match type T {
-        f32  => { for k in 0..n { elems.push(f32.from_bits(binary.u32_le(c.data, begin + 4 * k)) as T) } }
-        f64  => { for k in 0..n { elems.push(f64.from_bits(binary.u64_le(c.data, begin + 8 * k)) as T) } }
-        f16  => { for k in 0..n { elems.push(f16.from_bits(binary.u16_le(c.data, begin + 2 * k)) as T) } }
-        bf16 => { for k in 0..n { elems.push(bf16.from_bits(binary.u16_le(c.data, begin + 2 * k)) as T) } }
-        _    => { }
+        f32   => { for k in 0..n { elems.push(f32.from_bits(binary.u32_le(c.data, begin + 4 * k)) as T) } }
+        f64   => { for k in 0..n { elems.push(f64.from_bits(binary.u64_le(c.data, begin + 8 * k)) as T) } }
+        float => { for k in 0..n { elems.push(f64.from_bits(binary.u64_le(c.data, begin + 8 * k)) as T) } }
+        f16   => { for k in 0..n { elems.push(f16.from_bits(binary.u16_le(c.data, begin + 2 * k)) as T) } }
+        bf16  => { for k in 0..n { elems.push(bf16.from_bits(binary.u16_le(c.data, begin + 2 * k)) as T) } }
+        _     => { }
     }
     return Ok(tensor.from_list(elems, c.entries[i].shape[..]))
 }
