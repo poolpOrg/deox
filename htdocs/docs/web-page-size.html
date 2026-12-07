@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A page&#x27;s size: a design sketch · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>web-page-size.md</b></nav>
+<main>
+<h1 id="a-pages-size-a-design-sketch"><a href="#a-pages-size-a-design-sketch">A page's size: a design sketch</a></h1>
+<p>Status: a measurement, with nothing built. It starts from what is
+already known: #1122, docs/web-asyncify.md with #1124 and its
+correction #1126, and bench/RESULTS.md's entries of 2026-12-07. It says
+where it agrees with them or differs. The options are ranked at the
+end, and each would be a step of its own.</p>
+<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/1102">#1102</a>.</p>
+<h2 id="what-a-page-weighs-now"><a href="#what-a-page-weighs-now">What a page weighs now</a></h2>
+<p>On main at ad1382c6, after #1159. Each page was built with <code>deox web</code>,
+and each of its files gzipped one by one, as <code>TestUIBench</code> counts
+them:</p>
+<table>
+<thead>
+<tr><th>page</th><th style="text-align:right">bytes</th><th style="text-align:right">gzipped</th><th style="text-align:right">its <code>app.wasm</code>, <code>gzip -9</code></th></tr>
+</thead>
+<tbody>
+<tr><td>cmd/deox/testdata/uibench (the benchmark's page)</td><td style="text-align:right">413,816</td><td style="text-align:right">132,768</td><td style="text-align:right">117,916</td></tr>
+<tr><td>examples/todo</td><td style="text-align:right">545,746</td><td style="text-align:right">171,449</td><td style="text-align:right">155,783</td></tr>
+<tr><td>Preact's benchmark page</td><td style="text-align:right">19,720</td><td style="text-align:right">8,180</td><td style="text-align:right"></td></tr>
+</tbody>
+</table>
+<p>The module is 89% of the uibench page. The rest is the host's script
+(9,578 gzipped), std's scripts under <code>js/</code> (3,502: <code>ui_wasi.js</code>,
+the applier, is 2,376 of them) and the page (834).</p>
+<h3 id="why-it-grew-and-why-it-no-longer-has"><a href="#why-it-grew-and-why-it-no-longer-has">Why it grew, and why it no longer has</a></h3>
+<p>From 134,165 at #1122 to 143,479 by #1148, the whole growth was one
+<code>snprintf</code> that #1141 wrote into the wasm scheduler. It linked
+wasi-libc's printf into every page: 20.6 KB of code and 10 KB
+gzipped. #1159 took it out, and <code>TestWasmPageNoPrintf</code> fails when a
+page links the C library's formatted I/O again. Of the other changes
+of that span:</p>
+<ul>
+<li>the applier (#1135) made the module 4.3 KB smaller gzipped;</li>
+<li>the shared TextDecoder (#1129) made the host's script smaller;</li>
+<li>std/web's WebSocket and client (#1116, #1148) are not linked into a
+page that does not import them: no merge after #1141 changed the
+module.</li>
+</ul>
+<p>bench/RESULTS.md, "a page's size", has the build at each merge.</p>
+<h2 id="what-the-module-is-made-of"><a href="#what-the-module-is-made-of">What the module is made of</a></h2>
+<p>The uibench module's code by origin, each function its own, read from
+the name section (<code>bench/wasmsize.py</code>). The first pair of columns is
+the module as shipped; the second is the same link optimised the same
+way without Asyncify, which cannot run but is the ceiling of any
+change to Asyncify.</p>
+<table>
+<thead>
+<tr><th>origin</th><th style="text-align:right">functions</th><th style="text-align:right">code bytes</th><th style="text-align:right">without Asyncify</th></tr>
+</thead>
+<tbody>
+<tr><td>std/ui, instantiated for the page's messages</td><td style="text-align:right">28</td><td style="text-align:right">121,060</td><td style="text-align:right">72,904</td></tr>
+<tr><td>the page's program, its closures included</td><td style="text-align:right">21</td><td style="text-align:right">82,316</td><td style="text-align:right">52,075</td></tr>
+<tr><td>cleanup handlers a frame registers for a panic (<code>dxfu_</code>)</td><td style="text-align:right">71</td><td style="text-align:right">49,680</td><td style="text-align:right">25,969</td></tr>
+<tr><td>the C library</td><td style="text-align:right">86</td><td style="text-align:right">29,979</td><td style="text-align:right">21,104</td></tr>
+<tr><td>drops, clones and hashes of each type (<code>dxh_</code>)</td><td style="text-align:right">38</td><td style="text-align:right">28,910</td><td style="text-align:right">18,409</td></tr>
+<tr><td>the runtime (<code>dx_</code>)</td><td style="text-align:right">60</td><td style="text-align:right">21,173</td><td style="text-align:right">12,480</td></tr>
+<tr><td>std/dom</td><td style="text-align:right">5</td><td style="text-align:right">7,398</td><td style="text-align:right">4,549</td></tr>
+<tr><td>std/js</td><td style="text-align:right">8</td><td style="text-align:right">4,187</td><td style="text-align:right">2,332</td></tr>
+<tr><td>other std (List)</td><td style="text-align:right">2</td><td style="text-align:right">2,264</td><td style="text-align:right">1,159</td></tr>
+<tr><td>in all</td><td style="text-align:right">319</td><td style="text-align:right">346,967</td><td style="text-align:right">210,981</td></tr>
+</tbody>
+</table>
+<p>This agrees with #1122's table of examples/todo. The program's and
+std/ui's own code is most of it. The runtime and the C library are a
+sixth, and nothing unreached is linked. Some of the largest functions:</p>
+<ul>
+<li>the page's <code>Bench.view</code>, 44,429 bytes, with std/ui's builders
+inlined into it;</li>
+<li>std/ui's <code>start</code>, instantiated for the page, 34,329;</li>
+<li><code>diff_children</code>, 16,078;</li>
+<li><code>launch</code>, 6,965, which is there twice, for <code>Msg</code> and for
+<code>Msg, Msg</code>.</li>
+</ul>
+<h3 id="asyncify"><a href="#asyncify">Asyncify</a></h3>
+<table>
+<thead>
+<tr><th>uibench <code>app.wasm</code></th><th style="text-align:right">bytes</th><th style="text-align:right">gzipped</th></tr>
+</thead>
+<tbody>
+<tr><td>as shipped</td><td style="text-align:right">370,498</td><td style="text-align:right">117,916</td></tr>
+<tr><td>Asyncify, counting no indirect call as one that parks (unsound)</td><td style="text-align:right">242,062</td><td style="text-align:right">73,169</td></tr>
+<tr><td>no Asyncify (cannot run)</td><td style="text-align:right">234,503</td><td style="text-align:right">69,549</td></tr>
+</tbody>
+</table>
+<p>Asyncify is 48.4 KB of the module gzipped, 41%. #1122 found 66.5 KB
+of todo's 158.9 KB; todo now gives 65.1 of 155.8. Of the 48.4 KB,
+44.7 KB is there because binaryen counts every indirect call as one
+that can park. That is what #1124's remove-list was for. #1126 found
+that a sound list, proved on the linked module, lists nothing: a
+drop's type has a parking function in the table (a task group's
+state). Nothing measured here changes that finding: the gain is in
+the indirect calls, and no sound list reaches them without a per-site
+analysis.</p>
+<h3 id="what-does-not-help"><a href="#what-does-not-help">What does not help</a></h3>
+<ul>
+<li>**<code>wasm-opt -Oz</code> in place of <code>-O2</code>** for the last pass: 117,546
+bytes gzipped, 370 bytes less. #1122's 10.7 KB was clang's <code>-Oz</code> for
+the C, a different change, whose speed cost is still unmeasured.</li>
+<li><strong>The names:</strong> 6.0 KB gzipped (111,921 without them), up from
+#1122's 4.9. They are kept for wasmtime's traces (TestWasmTraceNames).</li>
+<li><strong>What is left of the C library's stdio:</strong> <code>fwrite</code> and its write
+path are 3,917 bytes of code. <code>strtoull</code> is 3,754 bytes, which parses
+<code>DEOX_HASH_SEED</code> and <code>DEOX_SCHED</code>, which a page never has.
+<code>qsort</code> is 5,932 bytes, for a select's channel locks. Those are
+2 to 3 KB gzipped in all.</li>
+</ul>
+<h2 id="jspi-a-page-without-asyncify"><a href="#jspi-a-page-without-asyncify">JSPI: a page without Asyncify</a></h2>
+<p>JavaScript Promise Integration lets a WebAssembly call wait on a
+promise with no instrumentation: an import wrapped in
+<code>WebAssembly.Suspending</code> suspends the module's stack, and an export
+wrapped in <code>WebAssembly.promising</code> returns a promise. A page built for
+it would be the "no Asyncify" row above, 48 KB lighter gzipped (the
+module 41% smaller, the page about 36% smaller). The host's script
+and the scheduler's park would change, and binaryen's <code>--jspi</code> pass
+or the host's own wrappers would replace <code>--asyncify</code>.</p>
+<p>Which browsers have it, from release notes and MDN's compatibility
+data, checked on 2026-12-07; only Chromium and node were probed here:</p>
+<table>
+<thead>
+<tr><th>browser</th><th>JSPI</th></tr>
+</thead>
+<tbody>
+<tr><td>Chrome, Edge (Chromium)</td><td>since 137, May 2025. The headless Chromium 153 of this machine has <code>WebAssembly.Suspending</code> and <code>WebAssembly.promising</code>; so has node 26.</td></tr>
+<tr><td>Safari</td><td>27.0. No 26.x has it.</td></tr>
+<tr><td>Firefox</td><td>Behind a preference before 153; on by default from 153, as Mozilla's plans and wasm-bindgen's guide say. Not confirmed shipped here.</td></tr>
+<tr><td>WebKitGTK</td><td>Not checked. CI installs Ubuntu's <code>webkit2gtk-driver</code>, older than Safari 27's WebKit.</td></tr>
+</tbody>
+</table>
+<p><strong>So a page built only for JSPI would lose:</strong></p>
+<ul>
+<li>Safari before 27, which is every Safari released before this
+autumn's;</li>
+<li>Firefox before 153;</li>
+<li>CI's WebKitGTK, very likely.</li>
+</ul>
+<p><code>TestUIBrowser</code> and the others would then fail in two of the four
+browsers they run (<code>uiBrowsers</code>). A size-first build that is JSPI-only
+is possible today for Chromium alone.</p>
+<p><strong>Two modules</strong>, Asyncify's for the others and JSPI's where
+<code>WebAssembly.Suspending</code> exists, picked by the host's script, is what
+#1124 described. It costs two links and two waits in the host, which
+docs/web-event-loop.md chose against. The JSPI module could not run
+in two of CI's four browsers, so they would keep testing the
+Asyncify module.</p>
+<h2 id="what-could-go-largest-first"><a href="#what-could-go-largest-first">What could go, largest first</a></h2>
+<ol>
+<li><strong>Asyncify, through JSPI: 48 KB gzipped of the module.</strong> It is
+either two modules (the reach of every browser stays) or a
+JSPI-only flag for a page that can drop Safari before 27 and Firefox
+before 153. The choice is the user's, since it changes which
+browsers a page runs in. The work is the host's wait and the
+park, the build's second pass, and running the tests in each mode.</li>
+<li><strong>std/ui's code and its instantiation: 121 KB of code, 35%.</strong> This
+needs a measurement of its own. How much of <code>start</code>,
+<code>diff_children</code> and the builders is generic in <code>M</code> only through
+their types, and could be written once, over a message's index, as
+<code>launch</code> would be once and not twice? A view's builders, inlined
+into it, are 44 KB for the benchmark's view. That is a question
+for the compiler's inliner as much as for std/ui.</li>
+<li><strong>The cleanup handlers: 49.7 KB of code, 14%,</strong> 26 KB of it
+without Asyncify. #1122 left it as a question of the panic rules:
+on a page a panic ends the program unless a task's scope catches
+it.</li>
+<li><strong>The small things:</strong> <code>strtoull</code> and the environment on a page, about
+1.5 KB gzipped. They are worth doing only when something else
+touches those lines.</li>
+</ol>
+<p>The first is the largest, and the only one that is a known quantity.
+The second may be as large, but it has not been measured.</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
