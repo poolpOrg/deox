@@ -3468,6 +3468,10 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 			c.errorf(e.At, "%s has no default value; construct it with its fields", t)
 			return c.invalidOp(e.At)
 		}
+		if why := c.droppedDefault(t); why != "" {
+			c.errorf(e.At, "%s() has no default value: %s; write the value out", t, why)
+			return c.invalidOp(e.At)
+		}
 		c.info.Calls[e] = &CallInfo{Kind: CallDefault, ConvType: t}
 		return &operand{mode: value, typ: t, pos: e.At}
 	}
@@ -3677,6 +3681,47 @@ func (c *Checker) hasDefault(t types.Type) bool {
 		}
 	}
 	return false
+}
+
+// droppedDefault says why t, whose parts each have a default, has
+// none, or "" when it has one: it, or a field, element or tuple member
+// of it, is of a type that declares a drop, which would run on a value
+// nobody wrote (a file's drop closing descriptor 0, say). An Option's
+// default is None and a collection's empty, which hold nothing to drop.
+func (c *Checker) droppedDefault(t types.Type) string {
+	return c.droppedIn(t, t, map[*types.Named]bool{})
+}
+
+func (c *Checker) droppedIn(top, t types.Type, seen map[*types.Named]bool) string {
+	if n, ok := t.(*types.Named); ok {
+		if n.Origin() == c.optionType || seen[n] {
+			return ""
+		}
+		seen[n] = true
+		if n.Method("drop") != nil {
+			if types.Identical(n, top) {
+				return fmt.Sprintf("%s has a drop, which would run on a %s nobody wrote", n, n)
+			}
+			return fmt.Sprintf("it holds a %s, which has a drop that would run on one nobody wrote", n)
+		}
+	}
+	switch u := types.Underlying(t).(type) {
+	case *types.Array:
+		return c.droppedIn(top, u.Elem, seen)
+	case *types.Tuple:
+		for _, e := range u.Elems {
+			if why := c.droppedIn(top, e, seen); why != "" {
+				return why
+			}
+		}
+	case *types.Struct:
+		for _, f := range u.Fields {
+			if why := c.droppedIn(top, f.Type, seen); why != "" {
+				return why
+			}
+		}
+	}
+	return ""
 }
 
 // unitOk is a bare Ok: Ok(()), the success of a Result[(), E] (SYNTAX
@@ -5651,6 +5696,16 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 	}
 	if length >= 0 && len(e.Elems) == 0 && elem != nil && !c.hasDefault(elem) {
 		c.errorf(e.At, "[%d]%s{} needs every element; %s has no default value", length, elem, elem)
+	} else if length >= 0 && int64(len(e.Elems)) < length && elem != nil && !c.hasDefault(elem) {
+		c.errorf(e.At, "this [%d]%s needs every element, and has %d; %s has no default value for the rest", length, elem, len(e.Elems), elem)
+	} else if length >= 0 && int64(len(e.Elems)) < length && elem != nil {
+		if why := c.droppedDefault(elem); why != "" {
+			if len(e.Elems) == 0 {
+				c.errorf(e.At, "[%d]%s{} gives every element its default, and %s has none: %s; write every element out", length, elem, elem, why)
+			} else {
+				c.errorf(e.At, "this [%d]%s gives %d of its elements their default, and %s has none: %s; write every element out", length, elem, length-int64(len(e.Elems)), elem, why)
+			}
+		}
 	}
 	// With nothing wanted the first element that has a type decides it.
 	// A None before that one waits for it, and so does an untyped

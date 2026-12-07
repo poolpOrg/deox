@@ -257,7 +257,8 @@ float[m / s]  i64[eur_cent]   // a number with a unit of measure: a type of its 
 bool  rune  string  bytes
 never            // no value: the type of return, break, continue, panic(...)
 
-[4]u8            // fixed array, length is part of the type: [3]int{1, 2, 3}, [4]u8{} zeroed
+[4]u8            // fixed array, length is part of the type: [3]int{1, 2, 3}, [4]u8{} zeroed;
+                 // not for a type with a drop, which has no default (SPEC §11.2)
 [block_size]u8   // the length a const of an integer type, computed by the compiler,
                  // of this package or another, [sizes.block]u8 (SPEC §4.2)
 []u8             // slice: a view of contiguous elements of an array or a list,

@@ -512,8 +512,9 @@ fn main() {
 // type, and not to the library that runs it (docs/capabilities.md): a
 // drop, a decoder that builds a T from the type alone, the methods a
 // marker bound reaches (==, a map's hash, an f-string), the decoder of
-// a field's type, a value made zeroed or by its default, and a value
-// received from the package that made it.
+// a field's type, and a value received from the package that made it.
+// (A value made zeroed or by its default no longer has a drop to run:
+// a type with a drop has no default value, SPEC §11.2.)
 func TestCapsDropsTravelWithMaker(t *testing.T) {
 	std, err := filepath.Abs(stdRoot)
 	if err != nil {
@@ -643,16 +644,6 @@ fn shown() -> string => lib.show(Key{ n: 1 })
 
 fn counted() -> int => lib.count(Key{ n: 1 })
 
-fn zeroed() -> int {
-    let a = [2]Logger{}
-    return 1
-}
-
-fn defaulted() -> int {
-    let l = Logger()
-    return 1
-}
-
 fn received(ch: chan maker.Conn) -> int {
     let c = <-ch
     return 1
@@ -667,7 +658,7 @@ fn main() {
     let ch = chan maker.Conn(1)
     maker.source(ch)
     println(f"{made()} {churned()} {decoded()} {parsed()} {compared()} {shown()} {counted()}")
-    println(f"{zeroed()} {defaulted()} {received(ch)} {called(maker.factory())}")
+    println(f"{received(ch)} {called(maker.factory())}")
 }
 `)
 	info, errs := CheckDir(Config{StdRoot: std}, root)
@@ -702,16 +693,14 @@ fn main() {
 		"example.com/app/lib.show":      0,
 		"example.com/app/lib.count":     0,
 		// Whoever makes the value or chooses its type is charged.
-		main + ".boxed":     CapFS,
-		main + ".made":      CapFS,
-		main + ".churned":   CapFS,
-		main + ".decoded":   CapFS,
-		main + ".parsed":    CapFS,
-		main + ".compared":  CapFS,
-		main + ".shown":     CapFS,
-		main + ".counted":   CapFS,
-		main + ".zeroed":    CapFS,
-		main + ".defaulted": CapFS,
+		main + ".boxed":    CapFS,
+		main + ".made":     CapFS,
+		main + ".churned":  CapFS,
+		main + ".decoded":  CapFS,
+		main + ".parsed":   CapFS,
+		main + ".compared": CapFS,
+		main + ".shown":    CapFS,
+		main + ".counted":  CapFS,
 		// A value received is charged where it is received, and its
 		// drop where it is written.
 		main + ".received":                CapFS,
