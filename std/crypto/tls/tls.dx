@@ -559,6 +559,13 @@ fn build(config: Config, server: bool) -> Context! {
     if (config.cert_file.len() == 0) != (config.key_file.len() == 0) {
         return Err(Config(detail: "a certificate and its key go together"))
     }
+    // A path with a NUL in it would name another file to C, the part
+    // before the NUL: refused, as a file operation refuses it.
+    for path in [config.roots_file, config.roots_dir, config.cert_file, config.key_file] {
+        for i in 0..path.len() {
+            if path[i] == 0 { return Err(Config(detail: f"the path {path} holds a NUL")) }
+        }
+    }
     let roots_file = ffi.to_cstring(config.roots_file)
     let roots_dir = ffi.to_cstring(config.roots_dir)
     let cert_file = ffi.to_cstring(config.cert_file)

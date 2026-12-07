@@ -1183,6 +1183,10 @@ fn same_words(ws: []u32, base: int) -> bool {
 // The shader module, layouts and pipeline of p.
 fn (d: Device) build(p: mut Pipe, code: *u32, words: int, entry: string, count: u32) -> ()! {
     let device = d.core.device
+    // C would read the entry point up to a NUL: "main\0x" is not main.
+    for i in 0..entry.len() {
+        if entry[i] == 0 { return Err(Unsupported(why: "an entry point name with a NUL in it")) }
+    }
     let name = ffi.to_cstring(entry)
     unsafe {
         let mut smci = VkShaderModuleCreateInfo{
