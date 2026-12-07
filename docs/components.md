@@ -733,8 +733,10 @@ Each step is one pull request with its tests.
     an order both take from one counter. So nothing is put aside, since
     no queue of the program's can fill, and no event enters
     WebAssembly before the loop takes it. The page is 111,149 bytes
-    gzipped, from 123,514 with the list and 120,128 before it
-    (bench/RESULTS.md, "a page's budget"). `TestUIOrderBrowser`
+    gzipped, from 123,514 with the list and 120,128 before it, built
+    with clang 23.1.5. CI builds it with clang 20.1.2 and wasi-sdk 26's
+    sysroot, and its page is 113,269 (bench/RESULTS.md, "a page's
+    budget"). `TestUIOrderBrowser`
     dispatches a click, a window event, a popstate and a click in one
     turn, and holds them, and a command's message after them, to the
     order they came. `TestWebPageBudget` holds the page's size.

@@ -25,7 +25,14 @@ the loop takes when it runs; docs/components.md, step 10, says how.
 
 Each page was built with `deox web`, and its files gzipped one by one
 by Go at its best compression, as `TestUIBench` and
-`TestWebPageBudget` count them:
+`TestWebPageBudget` count them. The table's figures are this
+machine's (clang 23.1.5, Arch's wasi-libc 0+659+2e6fb9d8, binaryen
+130). CI builds them with clang 20.1.2, wasi-sdk 26's sysroot and the
+same binaryen, and its pages are about two percent larger: the uibench
+page 113,269 bytes gzipped and examples/todo's module 136,098 as the
+budget counts it, against 111,149 and 133,474 here. Binaryen is the
+same on both, so the difference is clang's or wasi-libc's; which of
+the two was not separated.
 
 | | main at bf29bc420 (#1209) | events queued by the page |
 |---|---:|---:|
@@ -34,12 +41,14 @@ by Go at its best compression, as `TestUIBench` and
 | examples/todo `app.wasm`, as the budget counts it | | 133,474 |
 | examples/todo `app.wasm`, `gzip -9` | 144,535 | 131,872 |
 
-The page is 13.6 times Preact's 8,180 bytes gzipped, and smaller than
-before #1209 (120,128). `TestWebPageBudget` holds the uibench page to
-112,300 bytes and examples/todo's module to 134,800, each what it
-weighed here plus about one percent. A change that grows either past
-its budget fails the test, and says so in this file and raises the
-number in the same change.
+The page is 13.6 times Preact's 8,180 bytes gzipped here, 13.8 times
+in CI, and smaller than before #1209 (120,128 here). `TestWebPageBudget`
+holds the uibench page to 114,400 bytes and examples/todo's module to
+137,500, each what it weighed in CI plus about one percent. The budget
+is CI's, since CI is where the test is held; a run on another
+toolchain can read about two percent lower or higher. A change that
+grows either past its budget fails the test, and says so in this file
+and raises the number in the same change.
 
 ## 2026-12-07, rendering in the turn
 

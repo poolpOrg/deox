@@ -69,14 +69,17 @@ func TestWasmPageNoPrintf(t *testing.T) {
 
 // The most a page may weigh, gzipped as a server sends it: the std/ui
 // benchmark's page whole (siteSize) and examples/todo's module. Each is
-// what the page weighed when the budget was set, plus about one
-// percent (bench/RESULTS.md, "a page's budget"). A page that grows past
-// one fails TestWebPageBudget; the change that grew it says why in
-// bench/RESULTS.md and raises the number here, so that every growth is
-// a decision someone wrote down.
+// what the page weighed in CI when the budget was set, plus about one
+// percent (bench/RESULTS.md, "a page's budget"). CI's toolchain is
+// clang 20.1.2 (Ubuntu's), wasi-sdk 26's sysroot and binaryen 130; a
+// machine with another clang or wasi-libc builds pages about two
+// percent larger or smaller, and the budget is CI's, where the test is
+// held. A page that grows past one fails TestWebPageBudget; the change
+// that grew it says why in bench/RESULTS.md and raises the number
+// here, so that every growth is a decision someone wrote down.
 const (
-	uibenchPageBudget = 112300
-	todoModuleBudget  = 134800
+	uibenchPageBudget = 114400
+	todoModuleBudget  = 137500
 )
 
 // TestWebPageBudget holds a page's size to its budget. A snprintf
