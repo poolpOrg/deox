@@ -181,6 +181,11 @@ type Info struct {
 	// a value the body changes: the loop walks it as it was when the
 	// loop began (SPEC §2.9).
 	ForCopies map[*ast.ForStmt]bool
+	// CopyWhy says why each copy of ValueCopies and ForCopies is made,
+	// as what follows "is copied": "to build a list", "since line 9
+	// would assign to xs". It is what deox explain and the language
+	// server's hints show (SPEC §10, explain.go).
+	CopyWhy map[ast.Node]string
 	// MatchDeref marks a match, if-let or while-let subject that is a
 	// handle to an enum: the patterns apply to the object behind it and
 	// the bindings borrow through the handle.
@@ -554,6 +559,7 @@ func newInfo() *Info {
 		MovedParams:   map[*types.Var]bool{},
 		ValueMoves:    map[ast.Expr]bool{},
 		ForCopies:     map[*ast.ForStmt]bool{},
+		CopyWhy:       map[ast.Node]string{},
 		InBounds:      map[*ast.IndexExpr]bool{},
 		LanesInBounds: map[*ast.CallExpr]bool{},
 		CpuFeatures:   map[*types.Func]uint64{},

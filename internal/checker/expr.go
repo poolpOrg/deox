@@ -237,7 +237,7 @@ func (c *Checker) consume(op *operand, what string) {
 		// value of an if or a match one branch of which borrows and
 		// another makes: the copy is taken, and the statement drops
 		// what the branch made.
-		c.valueCopy(op)
+		c.valueCopy(op, what)
 		op.borrowed, op.tempRef, op.v, op.field, op.mixed = false, false, nil, false, false
 		op.path, op.closed, op.srcs, op.roots = nil, false, nil, nil
 		return
@@ -245,13 +245,16 @@ func (c *Checker) consume(op *operand, what string) {
 	if op.borrowed {
 		if op.v != nil && c.fn != nil && c.fn.guardVars[op.v] {
 			c.errorf(op.pos, "cannot %s in a guard: the arm owns %s only once its guard holds, and until then it is a borrow; call %s.copy(), or do this in the arm's body", what, op.v.Name(), op.v.Name())
+			c.needsCopy(op.typ)
 		} else if op.v != nil {
 			c.errorf(op.pos, "cannot %s with a borrow of %s; call %s.copy() to get an owned value, or pass ownership of %s with own", what, op.v.Name(), op.v.Name(), op.v.Name())
 			if !op.field {
 				c.keeps(op.v)
 			}
+			c.needsCopy(op.typ)
 		} else {
 			c.errorf(op.pos, "cannot %s with a borrowed value; call .copy() to get an owned one", what)
+			c.needsCopy(op.typ)
 		}
 		return
 	}
@@ -259,6 +262,7 @@ func (c *Checker) consume(op *operand, what string) {
 		if op.field {
 			part := partOf(op.v.Type)
 			c.errorf(op.pos, "cannot move %s out of %s to %s; call .copy() on the %s%s", withArticle(part), op.v.Name(), what, part, takeApart(op.v))
+			c.needsCopy(op.typ)
 			return
 		}
 		if op.v.Pkg != nil {
@@ -373,6 +377,7 @@ func (c *Checker) markMoved(v *types.Var, pos token.Pos) {
 	if v.Mode == ast.Borrow && v.IsParam {
 		c.errorf(pos, "%s is a borrowed parameter and cannot be moved; declare it 'own %s' to take ownership, or call %s.copy()", v.Name(), v.Name(), v.Name())
 		c.keeps(v)
+		c.needsCopy(v.Type)
 		return
 	}
 	if v.MutBind {
@@ -435,6 +440,7 @@ func (c *Checker) checkNotMoved(v *types.Var, pos token.Pos) {
 	if mp, ok := c.fn.moved[v]; ok {
 		moved, advice := c.movedText(v, mp)
 		c.errorf(pos, "%s was %s and cannot be used again; %s", v.Name(), moved, advice)
+		c.needsCopy(v.Type)
 		return
 	}
 	if mp, ok := c.fn.deferMoved[v]; ok {
@@ -718,12 +724,13 @@ func (c *Checker) keepBoxed(op *operand, want types.Type, what string) bool {
 	if types.IsValue(op.typ) && !types.IsTrivial(op.typ) && !isView(op.typ) && !op.mixed {
 		// A value is copied where it is taken (SPEC §2.1): the box
 		// owns the copy, and what it was read from stays.
-		c.consume(op, what)
+		c.consume(op, "be "+what+", kept as "+withArticle(want.String()))
 		op.boxed = true
 		return false
 	}
 	if !types.IsTrivial(op.typ) {
 		c.errorf(op.pos, "cannot use a borrowed %s as %s: a %s kept there owns its value, and this one is only borrowed; call .copy() on it, or pass it where a function borrows a %s, which lends it for the call", op.typ, what, want, want)
+		c.needsCopy(op.typ)
 		return true
 	}
 	// A copy of a scalar, owned like any other.
@@ -4817,6 +4824,7 @@ func (c *Checker) checkCallConflicts(callee *operand, sig *types.Signature, ops 
 					}
 					if a.moved {
 						c.errorf(b.pos, "%s is moved into this call and used again in it; the callee may destroy it first. Call .copy() on the other use", p)
+						c.needsCopy(p.root.Type)
 						return
 					}
 					c.errorf(b.pos, "%s is borrowed mutably and used again in the same call; evaluate the other use into a variable first", p)
@@ -4863,6 +4871,7 @@ func (c *Checker) checkCallConflicts(callee *operand, sig *types.Signature, ops 
 				switch {
 				case u.moved:
 					c.errorf(cap.pos, "%s is moved into this call and used again in it; the callee may destroy it first. Call .copy() on the other use", p)
+					c.needsCopy(p.root.Type)
 					return
 				case cap.mutates:
 					c.errorf(cap.pos, "%s is changed here while another operand of the same call borrows from it; evaluate this into a variable first", cap.v.Name())
@@ -5820,6 +5829,7 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 				continue
 			}
 			c.errorf(pos, "closure captures %s, which is a borrow, but the closure outlives this scope; capture an owned copy: let %s = %s.copy() before the closure", v.Name(), v.Name(), v.Name())
+			c.needsCopy(v.Type)
 			continue
 		}
 		if types.IsTrivial(v.Type) {
