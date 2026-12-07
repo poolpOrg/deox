@@ -44,6 +44,73 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-12-07-strings-where-the-time-goes-and-a-faster-search"><a href="#2026-12-07-strings-where-the-time-goes-and-a-faster-search">2026-12-07, strings: where the time goes, and a faster search</a></h2>
+<p>#1038 asks why Rust takes a third of deox's time in <code>strings</code> (83.9 ms
+against 235.8 in the quiet run below). Profiled with <code>perf</code> on the AMD
+Ryzen AI Max+ 395 of the entries around this one, under a load average
+of 20 to 25: so instructions and cycles in user mode are what is given,
+five runs each (the instruction counts do not move, the cycles by a few
+percent), and times only as what one run beside another read.</p>
+<p>The program builds a text of 2,000,000 numbers and commas, splits it,
+joins it, upper-cases it, and searches it 100 times. Each part timed,
+in ms, three runs under that load:</p>
+<table>
+<thead>
+<tr><th>part</th><th style="text-align:right">deox, C backend</th><th style="text-align:right">Rust</th></tr>
+</thead>
+<tbody>
+<tr><td>build, <code>buf.push(f"{i},")</code></td><td style="text-align:right">23 to 28</td><td style="text-align:right">35 to 44</td></tr>
+<tr><td><code>strings.split</code></td><td style="text-align:right">36 to 39</td><td style="text-align:right">18 to 25</td></tr>
+<tr><td><code>strings.join</code></td><td style="text-align:right">12 to 13</td><td style="text-align:right">7 to 11</td></tr>
+<tr><td><code>strings.to_upper</code></td><td style="text-align:right">3 to 4</td><td style="text-align:right">3 to 5</td></tr>
+<tr><td>100 <code>strings.contains</code></td><td style="text-align:right">247 to 251</td><td style="text-align:right">55 to 71</td></tr>
+</tbody>
+</table>
+<p>The time was in the search: 100 needles such as <code>;1999999;</code>, each near
+the end of 15.9 MB. <code>strings.index</code> tests sixteen positions at once
+for two bytes of the needle, chosen as its two rarest by a fixed table
+of how common each byte is in text, and compares the needle in full
+where both match. Three things cost:</p>
+<ul>
+<li>The table ranks <code>;</code> as rare, so the two bytes were the needle's two
+semicolons, eight apart. In a text of fields every seven-digit field
+has them there: more than one position in sixteen was compared in
+full. The second byte is now the rarest one that is not the first
+again, when the needle has another.</li>
+<li>Each full compare was a call to <code>memcmp</code>. A candidate's first two,
+four or eight bytes are now compared in place, and <code>memcmp</code> is
+called for the rest only when they match.</li>
+<li>gcc kept half of the loop's values on the stack, between the call
+and the table Horspool's loop needs for the haystack's end. The
+vector loop is now a function of its own for each width of that
+first compare, not inlined, and stops while every position of a
+block still has the needle's length after it, so no position is
+tested for that.</li>
+</ul>
+<p>The whole program, before and after, five runs each:</p>
+<table>
+<thead>
+<tr><th>build</th><th style="text-align:right">instructions</th><th style="text-align:right">cycles</th><th style="text-align:right">wall, under load</th></tr>
+</thead>
+<tbody>
+<tr><td>deox, C backend, before</td><td style="text-align:right">6,616 M</td><td style="text-align:right">1,185 to 1,383 M</td><td style="text-align:right">311 to 348 ms</td></tr>
+<tr><td>deox, C backend, after</td><td style="text-align:right">2,691 M</td><td style="text-align:right">560 to 572 M</td><td style="text-align:right">141 to 156 ms</td></tr>
+<tr><td>deox, LLVM backend, before</td><td style="text-align:right">7,145 M</td><td style="text-align:right">1,245 to 1,286 M</td><td style="text-align:right">292 to 566 ms</td></tr>
+<tr><td>deox, LLVM backend, after</td><td style="text-align:right">2,997 M</td><td style="text-align:right">632 to 673 M (one run 1,029 M)</td><td style="text-align:right">237 to 298 ms</td></tr>
+<tr><td>Rust</td><td style="text-align:right">2,398 M</td><td style="text-align:right">449 to 554 M</td><td style="text-align:right">139 to 181 ms</td></tr>
+<tr><td>C</td><td style="text-align:right">4,620 M</td><td style="text-align:right">1,224 to 1,310 M</td><td style="text-align:right">317 to 502 ms</td></tr>
+<tr><td>Go</td><td style="text-align:right">2,807 to 2,827 M</td><td style="text-align:right">1,317 to 1,390 M</td><td style="text-align:right">301 to 375 ms</td></tr>
+</tbody>
+</table>
+<p>The 100 searches went from about 250 ms to 80 to 88 ms on the C
+backend under that load (123 to 160 under LLVM), where Rust's took 55
+to 71. The figures of the quiet run are not taken again here: the
+table of 2026-12-07 below keeps what it measured, before this change.</p>
+<p>What is left against Rust, in the table of parts: <code>split</code> takes about
+twice Rust's time and <code>join</code> half as much again. <code>split</code> with a
+one-byte separator calls <code>memchr</code> once a field, eight bytes apart
+here, where Rust's scan is inlined; that is the next step, not taken
+here. deox builds the text faster than Rust does.</p>
 <h2 id="2026-12-07-sieve-and-hashmap-where-the-time-goes"><a href="#2026-12-07-sieve-and-hashmap-where-the-time-goes">2026-12-07, sieve and hashmap: where the time goes</a></h2>
 <p>#1038 asks why deox is behind C in <code>sieve</code> (10 to 20%) and in <code>hashmap</code>
 (about 25%). Both were profiled with <code>perf</code> (<code>cycles:u</code>,
