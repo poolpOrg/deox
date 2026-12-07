@@ -549,10 +549,12 @@ Each step is one pull request with its tests.
    Preact's time (step 9). The diff
    itself is not what costs: a thousand rows swapped, updated or
    cleared stay near the floor. The download was twenty times
-   Preact's, and is sixteen times since: 132,768 bytes gzipped after
-   step 9, once #1159 took out a `snprintf` that had linked the C
-   library's printf into every page (bench/RESULTS.md, "a page's
-   size"). It is not the runtime nor the
+   Preact's. It is fifteen times since: 119,815 bytes gzipped, after
+   #1159 took out a `snprintf` that had linked the C library's printf
+   into every page, and after #1177 made one instance of a generic
+   function per type where each generic caller had its own
+   (bench/RESULTS.md, "a page's size" and "a page after one instance
+   per binding"; docs/web-page-size.md). It is not the runtime nor the
    standard library carried whatever the program uses, as this page
    first said: measured, the runtime and the C library are a tenth of
    the code, and nothing unreached is linked. Most of it is the
@@ -653,8 +655,9 @@ Each step is one pull request with its tests.
    1.2, with one outlier run at 1.8. The operations that touch a row or
    two took 1.4 to 1.9 times. The page was 143,479 bytes gzipped in
    those runs, 10 KB of it a `snprintf` that #1141 had linked. Without
-   it (#1159) the page is 132,768, 16.2 times Preact's 8,180; the
-   applier itself made the module 4.3 KB smaller.
+   it (#1159) the page was 132,768. With one instance of a generic
+   function per type (#1177) it is 119,815, 14.6 times Preact's
+   8,180. The applier itself made the module 4.3 KB smaller.
 
 ## Decided
 
