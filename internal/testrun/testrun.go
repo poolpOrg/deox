@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -142,6 +143,41 @@ type BenchResult struct {
 	NsPerOp int64
 }
 
+// notBuiltFor reports whether errs is the checker's one error for a
+// package directory none of whose files is for the target: the package
+// is not built there. An import of such a package from a file of dir is
+// another error, and not this.
+func notBuiltFor(dir string, errs []*checker.Error) bool {
+	if len(errs) != 1 {
+		return false
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		abs = dir
+	}
+	return errs[0].File == abs && strings.HasPrefix(errs[0].Msg, "no .dx files in "+abs+" for ")
+}
+
+// needsJSHost reports whether a module failed to start under wasmtime
+// because it imports JavaScript's functions (the deox_js module of
+// std/js), which only a page or node gives it.
+func needsJSHost(err error) bool {
+	var ee *exec.ExitError
+	return errors.As(err, &ee) && bytes.Contains(ee.Stderr, []byte("unknown import: `deox_js::"))
+}
+
+// listingError is the failure of a test binary asked for its tests'
+// names: with what it wrote on its standard error, which says why (a
+// panic before the first test, a trap of the module), and which an
+// exit status alone does not.
+func listingError(err error) error {
+	var ee *exec.ExitError
+	if errors.As(err, &ee) && len(bytes.TrimSpace(ee.Stderr)) > 0 {
+		return fmt.Errorf("listing tests: %v\n%s", err, bytes.TrimSpace(ee.Stderr))
+	}
+	return fmt.Errorf("listing tests: %v", err)
+}
+
 // simulated reports whether -sched asked for every test to run under
 // the simulator.
 func (o Options) simulated() bool { return o.Sched != nil || o.SchedStrict }
@@ -151,12 +187,15 @@ func (o Options) simulated() bool { return o.Sched != nil || o.SchedStrict }
 func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	limitCores()
 	if opts.Target.FreeRuntime() {
-		// A package of the system's has no file for this target; one
-		// whose tests ask the system for what it does not have (a file,
-		// a task, a random key) is skipped, saying why, rather than
-		// failed: what it builds is checked, its tests are not run.
+		// A package of the system's has no file for this target: it is
+		// not built there, and that is no failure. Any other error is
+		// one, its tests' as its own: a test that needs what the
+		// target has not says so with a build condition on its file,
+		// and an error that is not that is what a run is for to find.
+		// Each of these used to be reported as "no tests run", which no
+		// run counted.
 		if _, errs := checker.CheckDir(checker.Config{StdRoot: opts.StdRoot, Target: opts.Target, With: opts.With}, dir); len(errs) > 0 {
-			if len(errs) == 1 && strings.Contains(errs[0].Msg, "no .dx files in") {
+			if notBuiltFor(dir, errs) {
 				fmt.Fprintf(out, "no files for %s in %s\n", opts.Target, dir)
 				return &Result{}, nil
 			}
@@ -167,10 +206,6 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		}
 	}
 	info, errs := checker.CheckDir(checker.Config{StdRoot: opts.StdRoot, Test: true, Target: opts.Target, With: opts.With}, dir)
-	if len(errs) > 0 && opts.Target.FreeRuntime() {
-		fmt.Fprintf(out, "no tests run for %s in %s: they need what it does not have (%s)\n", opts.Target, dir, errs[0])
-		return &Result{}, nil
-	}
 	if len(errs) > 0 {
 		for _, e := range errs {
 			fmt.Fprintln(out, e)
@@ -326,7 +361,7 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	}
 	list, err := exec.Command(bin, "--list").Output()
 	if err != nil {
-		return nil, fmt.Errorf("listing tests: %v", err)
+		return nil, listingError(err)
 	}
 	timeout := opts.Timeout
 	if timeout == 0 {
@@ -935,7 +970,14 @@ func runWasm(opts Options, dir string, info *checker.Info, out io.Writer) (*Resu
 	}
 	list, err := exec.Command(wasmtime, "run", bin, "--list").Output()
 	if err != nil {
-		return nil, fmt.Errorf("listing tests: %v", err)
+		if needsJSHost(err) {
+			// Its tests call JavaScript (std/js), which a page gives the
+			// module and wasmtime does not: they run under deox web -test.
+			// That alone is not a failure; any other is.
+			fmt.Fprintf(out, "needs a JavaScript host for %s in %s: run deox web -test\n", opts.Target, dir)
+			return &Result{}, nil
+		}
+		return nil, listingError(err)
 	}
 	timeout := opts.Timeout
 	if timeout == 0 {

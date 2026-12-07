@@ -5,6 +5,7 @@
 // as a known answer for the key schedule, the Finished values and the
 // CertificateVerify.
 
+@build(os != "none" && os != "wasi")
 import "crypto/ecdsa"
 import "crypto/ed25519"
 import "crypto/pkey"

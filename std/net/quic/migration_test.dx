@@ -5,6 +5,7 @@
 // for the old one; and the refusals. Then two ends over the loopback,
 // and under the simulator.
 
+@build(os != "none" && os != "wasi")
 import "crypto/pkey"
 import "crypto/x509"
 import "io"

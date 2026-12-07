@@ -4,6 +4,7 @@
 // with a Retry, the stop channel, closing, and a certificate the client
 // does not trust.
 
+@build(os != "none" && os != "wasi")
 import "crypto/x509"
 import "io"
 import "sync"

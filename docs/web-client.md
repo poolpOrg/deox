@@ -101,7 +101,8 @@ that never set a timeout now has one of 30 seconds.
    the two predicates in one place, so that code over an HTTP API
    builds for a server and for a page: either std/net/http's types
    move to a package std/web can import (std/net/http does not build
-   for wasi), or both packages implement one interface.
+   for wasi), or both packages implement one interface. docs/http-one-client.md
+   weighs the ways.
 3. **A body read as it arrives**, as `Client.open` gives one: fetch's
    `ReadableStream`, read by a task.
 4. **A WebSocket in a page** is a separate step of its own (#1102).
