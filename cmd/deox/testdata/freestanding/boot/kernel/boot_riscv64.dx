@@ -38,3 +38,49 @@ fn uart_putc(c: u8) {
     }
     count_sent()
 }
+
+/// The stack the kernel starts on, which the host's prologue check
+/// bounds: 1 MiB, in .bss.
+@align(16) @export("boot_stack") let mut boot_stack: [1048576]u8 = [1048576]u8{}
+
+/// The host, in C: it sets the runtime up and runs main.
+extern "c" fn host_main()
+
+/// The entry of the kernel, in supervisor mode on qemu's virt machine,
+/// where OpenSBI jumps to it: a stack, the floating-point unit on, and
+/// Sv39 paging on over boot_l1: the first GiB, where the UART and the
+/// test device are, and the third, RAM, each as one gigapage. Then the
+/// host.
+@section(".text.boot")
+extern "c" fn _start() asm {
+    riscv64 {
+        "la sp, {stack}"
+        "li t0, 0x100000"  // its top, 1 MiB up
+        "add sp, sp, t0"
+        "li t0, (1 << 13)"  // sstatus.FS: initial
+        "csrs sstatus, t0"
+        "csrw fcsr, zero"
+        "la t0, {l1}"
+        "li t1, 0xc7"  // D, A, W, R, V: no execution
+        "sd t1, 0(t0)"
+        "li t1, ((0x80000000 >> 12) << 10) | 0xcf"  // D, A, X, W, R, V
+        "sd t1, 16(t0)"
+        "srli t0, t0, 12"
+        "li t1, 8"  // Sv39
+        "slli t1, t1, 60"
+        "or t0, t0, t1"
+        "sfence.vma"
+        "csrw satp, t0"
+        "sfence.vma"
+        "mv s0, zero"
+        "mv ra, zero"
+        "call {host}"
+        "1:"
+        "wfi"
+        "j 1b"
+        stack = sym(boot_stack)
+        l1 = sym(boot_l1)
+        host = sym(host_main)
+        options(noreturn)
+    }
+}
