@@ -212,6 +212,38 @@ var debugFlags = []string{"-g", "-O0", "-fno-omit-frame-pointer", "-DDX_FRAME_PO
 // still names the function each sample was in, and nothing above it.
 var profileFlags = []string{"-fno-omit-frame-pointer", "-mno-omit-leaf-frame-pointer", "-DDX_FRAME_POINTERS"}
 
+// noFoldFlag keeps two functions whose code is the same apart. GCC
+// folds them at -O2 (identical code folding, -fipa-icf): one body is
+// kept and both names point at it, so a panic's trace, a task dump and
+// a profile name one function for the other ("at main.left" where
+// right panicked). A build whose names are read by people, -profile,
+// keeps them apart; clang folds no functions and refuses the flag, so
+// it is given to a compiler that takes it (foldsFunctions).
+const noFoldFlag = "-fno-ipa-icf"
+
+var (
+	foldsMu sync.Mutex
+	folds   = map[string]bool{}
+)
+
+// foldsFunctions reports whether the compiler cc takes noFoldFlag,
+// which is GCC's: asked once for each compiler, by compiling an empty
+// unit with it.
+func foldsFunctions(cc []string) bool {
+	key := strings.Join(cc, "\x00")
+	foldsMu.Lock()
+	defer foldsMu.Unlock()
+	if v, ok := folds[key]; ok {
+		return v
+	}
+	args := append(append([]string{}, cc[1:]...), noFoldFlag, "-x", "c", "-c", "-o", os.DevNull, "-")
+	cmd := exec.Command(cc[0], args...)
+	cmd.Stdin = strings.NewReader("int dx_folds;\n")
+	v := cmd.Run() == nil
+	folds[key] = v
+	return v
+}
+
 // fatal reports err and exits.
 func fatal(err error) {
 	if err.Error() == "no main function" && buildPath != "" {
@@ -436,6 +468,9 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 			if f != "-mno-omit-leaf-frame-pointer" || tc.target.Arch != "riscv64" {
 				cflags = append(cflags, f)
 			}
+		}
+		if len(tc.cc) > 0 && foldsFunctions(tc.cc) {
+			cflags = append(cflags, noFoldFlag)
 		}
 	}
 	// A release build leaves out what the program does not reach: its
@@ -1121,6 +1156,9 @@ func unitProtector(flags []string) []string {
 // does not take it; flags are the build's own, without those that pick
 // the C compiler's target, which the IR's clang has in tc.ir.
 func unitBitcode(tc toolchain, flags []string, dir, cache, h, c string) string {
+	// GCC's flag that keeps functions apart is not clang's, which folds
+	// none (noFoldFlag).
+	flags = slices.DeleteFunc(slices.Clone(flags), func(f string) bool { return f == noFoldFlag })
 	args := append(append(append([]string{}, tc.ir[1:]...), flags...), "-emit-llvm")
 	bc := filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], args, h, c)+".bc")
 	if _, err := os.Stat(bc); err == nil {

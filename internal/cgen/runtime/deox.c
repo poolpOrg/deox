@@ -3536,14 +3536,18 @@ static bool dx_bt_upper(char c) { return c >= 'A' && c <= 'Z'; }
  * two ways is given the likelier. Returns false for what is not a
  * function of the program: the runtime, the helpers, the handlers. */
 static bool dx_bt_demangle(const char *sym, dx_bt_buf *b) {
-	/* A compiler that moves the unlikely part of a function out of
-	 * line names the piece after it, f.cold or f.cold.1 (clang on
-	 * macOS does for the path that panics): it is still f. */
+	/* A compiler that makes a copy or a piece of a function names it
+	 * after the function and a suffix: f.cold or f.cold.1 for the
+	 * unlikely part moved out of line (clang on macOS does for the
+	 * path that panics), f.part.0 for what GCC's partial inlining
+	 * leaves, f.isra.0 and f.constprop.0 for its specialised copies,
+	 * f.llvm.N for LLVM's. A name of the generator's has no dot, so
+	 * all of it is still f. */
 	char whole[512];
-	const char *cold = strstr(sym, ".cold");
-	if (cold != NULL && (size_t)(cold - sym) < sizeof whole) {
-		memcpy(whole, sym, (size_t)(cold - sym));
-		whole[cold - sym] = '\0';
+	const char *dot = strchr(sym, '.');
+	if (dot != NULL && (size_t)(dot - sym) < sizeof whole) {
+		memcpy(whole, sym, (size_t)(dot - sym));
+		whole[dot - sym] = '\0';
 		sym = whole;
 	}
 	dx_bt_prefix(&sym, "ll_"); /* the LLVM backend's definitions */
