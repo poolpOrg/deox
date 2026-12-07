@@ -220,6 +220,19 @@ Everything above works on a core except running. Where the core goes is
 the system's choice (`/proc/sys/kernel/core_pattern` on Linux; many
 distributions hand it to a collector such as `coredumpctl`).
 
+`deox test` is the exception: it runs its test binaries with the soft
+limit on core files at one byte, so a test that panics leaves no core.
+Tests panic on purpose by the thousand, and where the pattern is a
+pipe to a collector the kernel starts it for each abort, whatever the
+collector then keeps; a limit of zero does not stop a piped pattern,
+one byte does. To get the core of a test that crashes, leave the limit
+alone:
+
+```sh
+ulimit -c unlimited
+DEOX_TEST_CORES=1 deox test DIR
+```
+
 ## lldb
 
 The script gives lldb the same values, as summaries, and the elements

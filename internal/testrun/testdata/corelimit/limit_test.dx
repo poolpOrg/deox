@@ -1,0 +1,20 @@
+// The soft limit on core files of the binary deox test runs, as
+// /proc/self/limits gives it (the fifth word of its line), against the
+// one the Go test that runs this says it should be.
+import "os"
+import "strings"
+
+@test fn soft_core_limit() {
+    let want = os.env("DEOX_WANT_CORE_LIMIT") or "unset"
+    let text = os.read_file("/proc/self/limits") or ""
+    let mut got = "no line"
+    for line in strings.lines(text) {
+        if !strings.contains(line, "Max core file size") { continue }
+        let mut n = 0
+        for w in strings.fields(line) {
+            n += 1
+            if n == 5 { got = w }
+        }
+    }
+    assert(got == want, f"the soft core limit is {got}, want {want}")
+}
