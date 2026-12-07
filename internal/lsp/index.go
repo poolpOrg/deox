@@ -368,7 +368,9 @@ func (b *indexer) visit(n any, parents []any) {
 			})
 		}
 	case *ast.CallExpr:
-		// f(name: value): the name is the parameter's, in f's declaration.
+		// f(name: value): the name is the parameter's, in f's declaration;
+		// Variant(name: value), a variant built with its fields named, as
+		// the compiler takes it: the field's, in the enum's declaration.
 		for _, a := range n.Args {
 			if a.Name == "" {
 				continue
@@ -376,6 +378,9 @@ func (b *indexer) visit(n any, parents []any) {
 			name := a.Name
 			b.add(b.t.offsetOf(a.At), name, func() *target {
 				ci := info.Calls[n]
+				if ci != nil && ci.Kind == checker.CallVariant && ci.Variant != nil {
+					return sn.variantFieldTarget(ci.Variant, name)
+				}
 				if ci == nil || ci.Fn == nil || ci.Fn.Decl == nil {
 					return nil
 				}
@@ -877,6 +882,45 @@ func (sn *snapshot) fieldTarget(recv types.Type, name string) *target {
 			tg.std = sn.inStd(di.File)
 			if t := sn.text(di.File); t != nil {
 				tg.doc = docAbove(t, pos.Line)
+			}
+		}
+	}
+	return tg
+}
+
+// variantFieldTarget describes a named field of an enum's variant, at
+// its name in the variant's declaration: what the name of an argument
+// is in Variant(field: value).
+func (sn *snapshot) variantFieldTarget(vi *checker.VariantInfo, name string) *target {
+	tg := &target{name: name, code: vi.Enum.Obj.Name() + "." + vi.Variant.Name + "." + name, kind: "field"}
+	for _, f := range vi.Variant.Fields {
+		if f.Name == name && f.Type != nil {
+			tg.code += ": " + f.Type.String()
+			tg.typ = f.Type
+		}
+	}
+	di := sn.typeDecl[vi.Enum.Origin()]
+	if di == nil {
+		return tg
+	}
+	ed, ok := di.Decl.(*ast.EnumDecl)
+	if !ok {
+		return tg
+	}
+	for _, v := range ed.Variants {
+		if v.Name != vi.Variant.Name {
+			continue
+		}
+		for _, f := range v.Fields {
+			if f.Name != name {
+				continue
+			}
+			if pos, ok := fieldNamePos(sn.tokens(di.File), f); ok {
+				tg.file, tg.pos = di.File, pos
+				tg.std = sn.inStd(di.File)
+				if t := sn.text(di.File); t != nil {
+					tg.doc = docAbove(t, pos.Line)
+				}
 			}
 		}
 	}

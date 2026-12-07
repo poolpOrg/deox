@@ -2222,6 +2222,11 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 	if op := g.info.VariantOps[e]; op != nil {
 		return g.genVariantOp(op)
 	}
+	if lit := g.info.FnAdapts[e]; lit != nil {
+		// A function that lends, where one that keeps is wanted: the
+		// closure that stands for it (checker's fnadapt.go).
+		return g.genExpr(lit, consume)
+	}
 	if c, ok := e.(*ast.CallExpr); ok {
 		if am := g.info.ArenaMakes[c]; am != nil {
 			return g.genArenaMake(c, am)
@@ -4411,7 +4416,7 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 		}
 		fmt.Fprintf(&sb, "static %s %s(dx_hdr *h%s) { %s *b = (%s *)h; ", g.resultCType(m.Sig), wrapper, prefixComma(params), box, box)
 		if takes {
-			fmt.Fprintf(&sb, "%s v_ = b->val; free(b); ", g.cType(concrete))
+			fmt.Fprintf(&sb, "%s v_ = b->val; dx_box_free(&b->hdr); ", g.cType(concrete))
 		}
 		call := fmt.Sprintf("%s(%s)", g.entryV(inst), strings.Join(args, ", "))
 		switch {

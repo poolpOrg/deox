@@ -1119,6 +1119,46 @@ func firstLines(s string, n int) string {
 	return strings.Join(lines, "\n")
 }
 
+// TestDefinitionOfVariantField goes from the name of an argument in
+// Variant(field: value), a variant built with its field named, as the
+// compiler takes it, to that field in the enum's declaration, as from
+// a named argument of a function to its parameter; and the file's
+// every name resolves. The server resolved only a function's: in
+// std/web's stub, Io(err: ...) left err without a definition, and
+// internal/lsp's TestRepositorySources failed that small file (#1116).
+// The enum is declared in another file than the use, and the use is in
+// a file with a build condition, as there.
+func TestDefinitionOfVariantField(t *testing.T) {
+	errs := `pub enum Fault {
+    Io(err: string, code: int)
+    Gone
+}
+`
+	src := `@build(os != "wasi")
+
+fn fail(why: string) -> Fault => Io(err: why, code: 7)
+fn main() { discard fail("no") }
+`
+	dir := write(t, map[string]string{"fault.dx": errs, "main_other.dx": src})
+	path, decl := filepath.Join(dir, "main_other.dx"), filepath.Join(dir, "fault.dx")
+	c := start(t, stdRoot(t))
+	c.initialize()
+	c.open(path, src)
+	if ds := c.diagnostics(path); len(ds) != 0 {
+		t.Fatalf("the test program does not check: %+v", ds)
+	}
+	for _, f := range []string{"err", "code"} {
+		var loc *Location
+		c.must("textDocument/definition", where(path, at(t, src, f+": ", 0, 0)), &loc)
+		start := at(t, errs, f+": ", 0, 0)
+		want := Location{URI: uriOf(decl), Range: Range{Start: start, End: Position{Line: start.Line, Character: start.Character + len(f)}}}
+		if loc == nil || *loc != want {
+			t.Errorf("definition of %s: %+v, want %+v", f, loc, want)
+		}
+	}
+	c.finish()
+}
+
 // TestDefinitionOfPatternParam goes from a use of E, in an arm
 // List[E: Show] => of a match type, to the E the arm names, not to the
 // start of the arm.
