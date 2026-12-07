@@ -224,7 +224,7 @@ func TestPrograms(t *testing.T) {
 			// copyable inferred from an implicit copy of a T: the use is
 			// the copy.
 			file:    "infercopy.dx",
-			wantOut: "abab 12 3 7 x 34 10 4\n",
+			wantOut: "1 9 3 k a 6 6\nabab 12 3 7 x 34 10 4\n",
 		},
 		{
 			// Methods' modes, read from their bodies and from the

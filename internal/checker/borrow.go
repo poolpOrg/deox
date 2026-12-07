@@ -461,6 +461,9 @@ func (c *Checker) checkMutablePlaces(places []borrowPlace, what string, pos toke
 			c.errorf(pos, "cannot %s %s while %s borrows %s (declared at line %d); %s is read-only until %s goes out of scope",
 				what, p, b.who(), q, b.pos.Line, q, b.who())
 		}
+		// A let of a value is a copy and lends nothing: a T that is
+		// one would not be here.
+		c.needsCopy(p.root.Type)
 		return false
 	}
 	return true
@@ -541,6 +544,7 @@ func (c *Checker) checkEscape(op *operand, scope *types.Scope) {
 				return
 			}
 			c.errorf(op.pos, "this value borrows from %s, which is destroyed at the end of this block; call .copy() to get an owned value, or declare %s outside the block", p.root.Name(), p.root.Name())
+			c.needsCopy(op.typ)
 			return
 		}
 	}

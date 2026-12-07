@@ -372,6 +372,7 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 	}
 	if op.mode == value && op.borrowed && op.mixed {
 		c.errorf(op.pos, "one branch yields a borrow and another a new value, which would not outlive this statement; call .copy() on the borrowed branch so every branch owns what it yields")
+		c.needsCopy(op.typ)
 	}
 	if op.mode == invalid {
 		c.declarePatternInvalid(s.Pattern)
@@ -621,6 +622,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 			}
 			if rhs.borrowed && !types.IsTrivial(v.Type) && !v.Borrowed {
 				c.errorf(rhs.pos, "cannot store a borrow in %s; call .copy() for an owned value", id.Name)
+				c.needsCopy(v.Type)
 			}
 			c.consume(rhs, "assign to "+id.Name)
 			delete(c.fn.moved, v)
@@ -781,6 +783,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 	}
 	if rhs.borrowed && !types.IsTrivial(lhs.typ) {
 		c.errorf(rhs.pos, "cannot store a borrow; call .copy() for an owned value")
+		c.needsCopy(lhs.typ)
 	}
 	c.consume(rhs, "assign")
 }
@@ -904,6 +907,7 @@ func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
 				}
 			} else {
 				c.errorf(pos, "cannot return a borrow as an owned value; return a .copy(), or declare the result '-> borrow %s'", sig.Result)
+				c.needsCopy(op.typ)
 			}
 			return
 		}

@@ -45,6 +45,34 @@ fn four[T](x: T) -> List[T] {
     return [p.0, p.1, x, x]
 }
 
+struct Node {
+    n: int
+}
+
+// A let of an element, then the list changed: the let is a copy.
+fn first_then_push[T](xs: mut List[T], y: T) -> T {
+    let e = xs[0]
+    xs.push(y)
+    return e
+}
+
+// Stored in a variable and in an index.
+fn store[T](xs: mut List[T], x: T) {
+    let mut last = xs[0]
+    last = x
+    xs[0] = x
+    xs[0] = last
+}
+
+// Captured by a closure that outlives the call.
+fn later[T](x: T) -> fn() -> T => fn() -> T => x
+
+// One branch borrows, the other makes.
+fn pick[T](xs: List[T], y: T, own_one: bool) -> T {
+    let v = if own_one { y } else { xs[0] }
+    return v
+}
+
 fn main() {
     let d = dup("ab")
     let p = pair(Point{ x: 1, y: 2 })
@@ -56,5 +84,16 @@ fn main() {
     send_twice(5, ch)
     let got = (<-ch or 0) + (<-ch or 0)
     let q = four("z")
+    let mut ns = [1, 2]
+    let e = first_then_push(&ns, 3)
+    store(&ns, 9)
+    let k = later("k")
+    let pk = pick(["a"], "b", false)
+    // copyable is wider than a value: a handle is copied as a second
+    // handle to the same object.
+    let h = ref mut Node{ n: 5 }
+    let two = dup(h)
+    two.0.n += 1
+    println(f"{e} {ns[0]} {ns.len()} {k()} {pk} {two.1.n} {h.n}")
     println(f"{d.0}{d.1} {p[0].x}{p[1].y} {b.v.len()} {s} {f} {i.x}{i.y} {got} {q.len()}")
 }
