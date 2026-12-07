@@ -6,7 +6,7 @@
 #
 # Without arguments, HOSTED_RUN is the newest completed ci.yml run of a
 # push to main (whose Linux jobs run on GitHub's runners) and LOCAL_RUN
-# the newest completed run of a pull request whose jobs ran on the local
+# the newest completed run of a pull request with jobs on the local
 # runners. For every job that ran on GitHub's runner in one and on a
 # local runner in the other, it compares, from the jobs' logs:
 #
@@ -50,11 +50,14 @@ if [ -z "$hosted" ]; then
 		--json databaseId,conclusion --jq '[.[] | select(.conclusion == "success" or .conclusion == "failure")][0].databaseId')
 fi
 if [ -z "$local_run" ]; then
-	# A pull request's run whose driver job ran on a local runner.
+	# A pull request's run with jobs on the local runners: any job, since
+	# which ones run there moves (the driver's left them for good on
+	# 7 December); the jobs compared below are those that ran in both
+	# pools.
 	for id in $(gh run list -R "$repo" --workflow ci.yml --event pull_request --status completed -L 30 \
 		--json databaseId,conclusion --jq '.[] | select(.conclusion == "success" or .conclusion == "failure") | .databaseId'); do
 		if gh api "repos/$repo/actions/runs/$id/jobs?per_page=100" \
-			--jq '.jobs[] | select(.name | startswith("test ./cmd/deox")) | .runner_name' | grep -q '^lab-deox'; then
+			--jq '.jobs[] | .runner_name // empty' | grep -q '^lab-deox'; then
 			local_run=$id
 			break
 		fi

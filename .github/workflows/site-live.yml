@@ -5,13 +5,21 @@ name: site-live
 # playground's stated revision against main, and one compile through
 # the playground. It tests the server, not a commit, so it is no check
 # of a pull request and "all checks" does not need it: a stale server
-# must not block a merge. On a schedule rather than after the site
-# workflow: live.py allows 20 minutes for a build and 5 for the
-# server's pull, so a run just after a push is always within them and
-# proves nothing about that push. A failed run is the alarm: it fails
-# this workflow, and the summary says which part is behind.
+# must not block a merge. Not right after the site workflow: live.py
+# allows 20 minutes for a build and 5 for the server's pull, so a run
+# just after a push is always within them and proves nothing about
+# that push. After each run of ci.yml for main instead, which ends 20
+# to 30 minutes after its push, and on a schedule: GitHub fired none of
+# this repository's schedules on 7 December (site-live at :07 and :37,
+# pools.yml, platforms.yml), so the schedule is a second chance, not
+# the clock. A failed run is the alarm: it fails this workflow, and the
+# summary says which part is behind.
 on:
   workflow_dispatch:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
   schedule:
     # Every 30 minutes, off the hour.
     - cron: '7,37 * * * *'

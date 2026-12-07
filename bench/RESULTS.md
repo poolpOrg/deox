@@ -13,6 +13,280 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-07, strings: split and join against Rust
+
+What "strings: where the time goes" left written: `split` at about
+twice Rust's time and `join` at half as much again, both read from a
+clock under load. Counted instead, on the same AMD Ryzen AI Max+ 395
+under a load average of 23 to 29: instructions in user mode, which do
+not move from one run to the next, of `bench/strings` cut short after
+each stage, the stage being the difference. No time is given.
+
+| stage, instructions in user mode | deox, C backend | deox, LLVM backend | Rust |
+|---|---:|---:|---:|
+| the text built | 505 M | 511 M | 643 M |
+| `strings.split`, 2,000,001 pieces | 184 M | 178 M | 230 M |
+| `strings.join`, before | 182 M | 198 M | 80 M |
+| `strings.join`, after | 82 M | 77 M | 80 M |
+
+**split** was not behind: it runs fewer instructions than Rust's
+`split(',').collect()`. What a clock saw is the kernel's side. A piece
+is a `string`, three words where Rust's `&str` is two, so the list of
+2,000,001 is 48 MB where Rust's is 32 MB, and the kernel hands over
+and zeroes half as many pages again: system time for the stage read 4
+to 18 ms for deox and 6 to 10 for Rust, and the count of page faults
+moved from run to run by a factor of three, with what the kernel
+backed by huge pages. That is the price of a string that keeps its
+buffer alive, not a step to take in `split`.
+
+**join** ran more than twice Rust's instructions. It pushed each part
+and each separator onto a builder that grew by doubling, so the text
+was copied again at each step, and the one-byte separator, a literal
+too short for the builder's short copy, went through a call each
+time. It now adds the lengths up first, makes the buffer once, and
+stores a separator of one byte. 82 M instructions where it ran 182 M,
+level with Rust's 80 M.
+
+The whole of `bench/strings` goes from 2,693 M to 2,589 M instructions
+on the C backend and from 2,997 M to 2,876 M under LLVM; Rust's runs
+2,398 M. What is left between them is after the join, the upper-casing
+and the 100 searches together: 1,815 M instructions for deox against
+1,444 M for Rust, by subtraction and not split further here. The
+build of the text is deox's by a fifth.
+
+## 2026-12-07, strings and dispatch measured again
+
+After the faster search (#1066) and the merge without a branch (#1067),
+which the sections on `strings` and on `dispatch` further down
+describe, with main's compiler at f1cad33c:
+`python3 bench/suite.py --only strings,dispatch --runs 5` over
+binaries a first run had just built and checked, every language built
+again, on the AMD Ryzen AI MAX+ 395 with the toolchains of the whole
+run of this date. No window this time: the 1-minute load average was
+4.46 when the five runs began and 4.78 when they ended, 04:43 local
+time, so a figure here can be a few percent above what a quiet machine
+would read. The other languages read within 4% of the window's, but
+for Go's `dispatch` (166.5 against 156.9) and V's (181.1 against
+169.6).
+
+| benchmark | C | Rust | Go | Zig | V | deox C backend | deox LLVM backend | C backend / C | LLVM backend / C | LLVM / C backend |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| strings | 242.7 | 84.3 | 229.5 | 535.8 | 1133.7 | 123.4 | 133.9 | 0.51× | 0.55× | 1.09× |
+| dispatch | 142.4 | 69.2 | 166.5 | 86.1 | 181.1 | 116.3 | 125.1 | 0.82× | 0.88× | 1.08× |
+| strings, in the window | 237.2 | 83.9 | 224.7 | 524.4 | 1119.9 | 235.8 | 246.2 | 0.99× | 1.04× | 1.04× |
+| dispatch, in the window | 145.0 | 68.2 | 156.9 | 83.2 | 169.6 | 141.2 | 134.2 | 0.97× | 0.93× | 0.95× |
+
+- **strings**: deox takes half the time it took, 123.4 ms (C backend)
+  and 133.9 ms (LLVM), and half of C's and Go's. Rust is still ahead,
+  84.3 ms: two thirds of deox's time, where it was a third. What was
+  thought left here, `split` and `join`, was counted since ("strings:
+  split and join against Rust", above): `split` does less work than
+  Rust's, and `join` was fixed.
+- **dispatch**: 116.3 ms and 125.1 ms, where it took 141.2 and 134.2;
+  ahead of C (142.4) and Go. Rust takes 69.2 ms, 0.6 of deox's time,
+  and Zig 86.1, 0.74. What is left is the sort, which is another
+  algorithm in Rust and twice as fast, the boxes made and freed, and
+  under LLVM the interface call. The LLVM backend's figure moved
+  though #1067 changed nothing for it: 134.2 in the window, 125.1
+  here; the two runs are not on the same footing to say why.
+
+### strings, measured again
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.10 | 14 | 242.7 | 137 |
+| Rust (rustc -O) | 0.35 | 348 | 84.3 | 77 |
+| Go (go build) | 2.30 | 1514 | 229.5 | 90 |
+| Zig (ReleaseFast) | 14.50 | 583 | 535.8 | 75 |
+| V (-prod) | 0.24 | 939 | 1133.7 | 167 |
+| deox (C backend) | 0.29 | 119 | 123.4 | 92 |
+| deox (LLVM backend) | 0.36 | 115 | 133.9 | 92 |
+
+outputs agree: `14888890 2000001 12888890 14888890 14888890 100`
+
+### dispatch, measured again
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.05 | 14 | 142.4 | 54 |
+| Rust (rustc -O) | 0.17 | 364 | 69.2 | 63 |
+| Go (go build) | 0.11 | 1512 | 166.5 | 84 |
+| Zig (ReleaseFast) | 14.95 | 617 | 86.1 | 34 |
+| V (-prod) | 0.20 | 939 | 181.1 | 59 |
+| deox (C backend) | 0.29 | 106 | 116.3 | 74 |
+| deox (LLVM backend) | 0.31 | 106 | 125.1 | 74 |
+
+outputs agree: `34962334951.7 181 2147482401 431054001`
+
+## 2026-12-07, tasks: where a storm's end goes
+
+#1038's last line of numbers: after #1049, a group's 100,000 tasks take
+about 250 ms to end once `main` has their values, and the process uses
+more processor time than the program of detached tasks it replaced.
+This entry says where that goes, and what one change to the runtime
+takes of it.
+
+The program is the storm of `bench/tasks` alone, on a group, printing
+its own clock at three points: all started, all values received, all
+ended (after `tasks.wait()`). Same machine as the entries above, loaded
+as they say (load average 30 to 40), so the phases are given as ratios
+and the rest as counts: each line is the median of five runs, and the
+batches moved by tens of percent between them.
+
+**The end phase is the scheduler's, not the tasks'.** With one worker
+(`DEOX_WORKERS=1`) there is no end phase at all: each task ends when
+`main` takes its value, and the whole run costs a third to a tenth
+of the processor time.
+
+| workers | end phase | user + kernel time | voluntary context switches | page faults |
+|---|---:|---:|---:|---:|
+| 1 | 0 ms | 0.1 + 0.2 to 0.3 s | 200 to 300 | 108,551 |
+| 4 | about as long as the start phase | 0.4 to 0.6 + 0.7 to 0.9 s | 53,000 to 88,000 | 106,700 |
+| 32 (the default here) | about as long as the start phase | 0.3 to 0.9 + 0.4 to 1.4 s | 12,000 to 219,000 | 107,200 |
+
+A task is one page fault whatever the workers (its stack's first
+page); what multiplies is the kernel's share and the switches. `main`
+runs on, receiving, while the tasks it wakes wait in its worker's
+queue for another worker to take them; each is taken, run for a few
+instructions and ended by a worker that then looks for the next. In
+user mode `perf` has that as locks: `pthread_mutex_lock` 16% (a
+channel's lock from `dx_select_in` and `dx_chan_send` for two thirds
+of it, then the scheduler's from `dx_stack_free` and
+`dx_local_push`), an address in libc called from the same places,
+taken for the lock's slow path, 11%, libc's allocator 14%,
+`dx_global_take` 4.5%. But user mode is a quarter to a half of the
+time: the rest is in the kernel, which `perf` could not sample here
+(`perf_event_paranoid` is 2).
+
+**One part of the kernel's share is the stacks, and it could move.** A
+task's stack went back to a pool when the task ended, and once the
+pool held more than 256 the stack's pages were given back to the
+system there and then: one `madvise` a task, 100,000 in a storm, each
+of which interrupts every processor running the program so that it
+forgets the pages. A runtime that never gives the pages back
+(a scratch build) ends its tasks in 0.55 to 0.7 of the time and
+spends a third less in the kernel, or more. And giving them back at
+once bought nothing that keeping them would lose: the peak is the
+same (418 MiB resident with 100,000 tasks alive, either way), and
+Linux counts pages released with `MADV_FREE` as resident until it
+wants them.
+
+So the runtime now gives a stack's pages back when a worker has
+nothing to do, not when a task ends (`dx_stacks_trim`): one worker at
+a time, 64 stacks between two looks for work, until the pool is back
+to 256 warm ones. The storm's tasks end with no `madvise` among them,
+and the pages go once the workers are idle.
+
+| workers | end phase, after / before | kernel time, after / before |
+|---|---:|---:|
+| 1 | no end phase; the receive phase is 0.4 of what it was | 0.65 |
+| 4 | 0.45 to 0.6 | 0.6 to 0.7 |
+| 32 | 0.3 to 0.4 | 0.7 to 0.95 |
+
+With one worker the tasks end while `main` receives, so it is the
+receive phase that had the `madvise` calls and loses them.
+
+**What is left** is the first cause: a task woken by a receive is run
+by a worker other than the one that woke it, at the price of a wake-up
+and a lock or two each, where one worker alone runs the 100,000 in a
+fraction of the processor time. Whether a worker should take more than
+one woken task at a time, or the waker run them itself when they are
+this short, is a change to the scheduler that the ping-pong half of
+this same benchmark measures in the other direction, and needs a
+quiet machine and the kernel's side of the profile. It is not done
+here.
+
+How these were measured: the program's own three times and `wait4`'s
+resource use (user and kernel time, context switches, page faults,
+peak RSS) for the median run of five, at `DEOX_WORKERS` 1, 4 and
+unset; `perf record -g -e cycles:u` on a `-profile` build for the
+user-mode share.
+
+## 2026-12-07, dispatch under the LLVM backend: the call is not slower, the sum is
+
+The entry below left one thing unlooked at: the 10 million calls
+through an interface of `bench/dispatch` take 30 ms under the C
+backend and 52 to 56 under the LLVM backend. The call is the same
+under both. What costs is where clang keeps the float the loop adds
+the results to.
+
+Same machine and the same load as the entries around this one, so
+instruction counts are what is exact here, and times are only what one
+run beside another read, five runs each (gcc 16.2.1, clang 23.1.5).
+
+**One call, compared.** The loop is `for s in shapes { total +=
+s.area() }`. Both backends load the box and the table from the
+interface value and call the table's slot: three loads and an indirect
+call. The slot holds a small function written in C that unpacks the
+struct and runs the method. Under the C backend the method is in the
+same unit and gcc inlines it there (`dxv_Shape_Tri_area` is two
+multiplications and a return); under the LLVM backend the method is in
+the IR unit, and the small function loads the two fields and jumps to
+it. That is the whole difference in the call: about 18.7 instructions a
+call against 20.4, counted on a program that is only this loop, 100 times
+over a million shapes, and no difference in cycles there: 14.3 a call
+under both.
+
+**The 22 ms are two stores and two loads.** In the benchmark itself
+clang compiles the same IR to this, for each call:
+
+```
+movsd  %xmm0,0x20(%rsp)     ; total, saved for the call
+mov    -0x8(%r12),%rdi
+mov    (%r12),%rax
+call   *0x8(%rax)
+movsd  0x20(%rsp),%xmm1     ; total, back
+addsd  %xmm0,%xmm1
+movsd  %xmm1,0x20(%rsp)     ; the sum, stored
+movsd  0x20(%rsp),%xmm0     ; and read again, into the other register
+```
+
+No floating-point register survives a call on this ABI, so `total`
+must be in memory across it: one store and one load a call is the
+least, and it is what gcc emits for the C backend (`addsd
+0x8(%rsp),%xmm0; movsd %xmm0,0x8(%rsp)`) and what clang itself emits
+for the loop-only program above. Here the sum comes out in `xmm1`, the
+loop wants it in `xmm0`, and the register allocator moves it through
+the stack slot: a second store and a second load, each waiting on the
+one before it, about ten cycles a call. The IR has none of this: in it
+`total` is a plain `alloca double` that nothing takes the address of,
+loaded once and stored once a round, which `mem2reg` turns into a
+value.
+
+What shows that this is the cause and not the call:
+
+| the call phase, 10 million calls, ms as read | C backend | LLVM backend |
+|---|---:|---:|
+| the benchmark as it is | 29 to 37 | 47 to 66 |
+| the two loops moved into a function of their own | 31 to 38 | 52 to 58 |
+| the number of passes read from the arguments, so the outer loop is not unrolled | 30 to 35 | 49 to 60 |
+| the results added as integers, `count += s.area() as int` | 28 to 30 | 24 to 28 |
+
+With an integer sum, which lives in a register a call preserves, the
+LLVM backend's calls are the faster of the two, with the conversion
+and its range test in the loop. Moving the loops to a small function
+or stopping the unrolling changes nothing: the eight instructions
+above are in each of those builds.
+
+So there is no fix in the IR deox emits: it is the same value in the
+same order as the C the other backend writes, and which register the
+sum lands in is the code generator's choice. Two things were looked at
+and left:
+
+- The table's small function could be given the method's body under
+  the LLVM backend too (the method emitted where the C unit can inline
+  it, or the unpacking written in IR). It would take the two
+  instructions a call back, which no counter of cycles shows.
+- A program that sums floats across calls in a hot loop gets the good
+  code or the other from clang depending on things it does not
+  control. Nothing in deox's source says which.
+
+How these were measured: `perf stat -e instructions:u,cycles:u` on
+the benchmark and on a copy that is only the call loop; the benchmark
+with `time.now()` around the call phase, as the entry below timed it,
+and three variants of that copy; `objdump -d` of each build's loop;
+`deox emit -backend=llvm` for the IR.
+
 ## 2026-12-07, dispatch: where the time goes, and a merge without a branch
 
 #1038 asks why Rust takes half of deox's time in `dispatch` (68.2 ms
@@ -124,6 +398,11 @@ twice Rust's time and `join` half as much again. `split` with a
 one-byte separator calls `memchr` once a field, eight bytes apart
 here, where Rust's scan is inlined; that is the next step, not taken
 here. deox builds the text faster than Rust does.
+
+(Counted since, in "strings: split and join against Rust" above: that
+reading of `split` was wrong. It runs fewer instructions than Rust's,
+and the clock's difference is the memory of its list. `join` was
+behind, and is fixed there.)
 
 ## 2026-12-07, sieve and hashmap: where the time goes
 
@@ -354,6 +633,11 @@ source changed.
 deox's two `tasks` figures are not the window's: they were taken two
 hours later, with the runtime of #1049, and the window's were 2299.3
 and 702.8 ms. See `tasks` below.
+
+`strings` and `dispatch` were measured again later that night, after
+#1066 and #1067: 123.4 and 133.9 ms, and 116.3 and 125.1 ms. This
+table keeps the window's; "strings and dispatch measured again",
+above, has the others.
 
 ### Reading it
 

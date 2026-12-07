@@ -437,3 +437,36 @@ fn list[T: copyable](xs: []T) -> List[T] {
     for x in xs { out.push(x) }
     return out
 }
+
+// A field of float is a double, as one of f64 is (#955): the same
+// bytes, and the same numbers back.
+struct Sized {
+    @tag("proto", "1")
+    one: f64
+    @tag("proto", "2")
+    maybe: f64?
+    @tag("proto", "3")
+    many: List[f64]
+}
+
+struct Floats {
+    @tag("proto", "1")
+    one: float
+    @tag("proto", "2")
+    maybe: float?
+    @tag("proto", "3")
+    many: List[float]
+}
+
+@test fn a_float_field_is_a_double() -> ()! {
+    let s = Sized{ one: 1.5, maybe: Some(-0.25), many: [2.0, 1e-3, 3.25] }
+    let f = Floats{ one: 1.5, maybe: Some(-0.25), many: [2.0, 1e-3, 3.25] }
+    let wire = encode(f)
+    assert(wire == encode(s), "a float message and an f64 message are the same bytes")
+    let back = decode[Floats](wire)?
+    assert(back.one == 1.5 && back.maybe == Some(-0.25), "the float fields decoded")
+    assert(back.many.len() == 3 && back.many[1] == 1e-3 && back.many[2] == 3.25, "the list of float decoded")
+    let empty = decode[Floats]("")?
+    assert(empty.one == 0.0 && empty.maybe == None && empty.many.len() == 0, "an empty message's defaults")
+    return Ok(())
+}

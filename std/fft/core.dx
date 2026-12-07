@@ -55,9 +55,34 @@ fn run_core[T: floating](c: Core[T], w: mut []T, b: int) {
     let mut other = nb
     for r in c.rs {
         let g = Pass{ xo: at, yo: other, im: 2 * nb, s: s, m: l / r }
+        // A vector pass does the sequences of each whole vector, and
+        // tail the ones past the last, scalar. A float's data and
+        // twiddles are viewed as the f64 they are in memory.
         match type T {
-            float => if c.vector { pass_f64(c, &w, g, r, l) } else { pass(c, &w, g, r, l) }
-            f32   => if c.vector { pass_f32(c, &w, g, r, l) } else { pass(c, &w, g, r, l) }
+            float => {
+                if c.vector && g.s >= lanes_f64 {
+                    pass_f64(c.n, c.twr[..] as []f64, c.twi[..] as []f64, &(w as []f64), g, r, l)
+                    tail(c, &w, g, r, l, g.s - g.s % lanes_f64)
+                } else {
+                    pass(c, &w, g, r, l)
+                }
+            }
+            f64   => {
+                if c.vector && g.s >= lanes_f64 {
+                    pass_f64(c.n, c.twr[..], c.twi[..], &w, g, r, l)
+                    tail(c, &w, g, r, l, g.s - g.s % lanes_f64)
+                } else {
+                    pass(c, &w, g, r, l)
+                }
+            }
+            f32   => {
+                if c.vector && g.s >= lanes_f32 {
+                    pass_f32(c.n, c.twr[..], c.twi[..], &w, g, r, l)
+                    tail(c, &w, g, r, l, g.s - g.s % lanes_f32)
+                } else {
+                    pass(c, &w, g, r, l)
+                }
+            }
             _     => pass(c, &w, g, r, l)
         }
         let t = at
@@ -82,6 +107,17 @@ fn run_core[T: floating](c: Core[T], w: mut []T, b: int) {
 fn pass[T: floating](c: Core[T], w: mut []T, g: Pass, r: int, l: int) {
     for p in 0..g.m {
         for q in 0..g.s { butterfly(c, &w, g, r, l, p, q) }
+    }
+}
+
+// The sequences from q0 on, of every p: what a vector pass leaves, the
+// ones past its last full vector. A butterfly reads the pass's input
+// and writes its output, which are apart, so the order they are done
+// in changes nothing.
+fn tail[T: floating](c: Core[T], w: mut []T, g: Pass, r: int, l: int, q0: int) {
+    if q0 == g.s { return }
+    for p in 0..g.m {
+        for q in q0..g.s { butterfly(c, &w, g, r, l, p, q) }
     }
 }
 

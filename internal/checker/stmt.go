@@ -372,6 +372,7 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 	}
 	if op.mode == value && op.borrowed && op.mixed {
 		c.errorf(op.pos, "one branch yields a borrow and another a new value, which would not outlive this statement; call .copy() on the borrowed branch so every branch owns what it yields")
+		c.needsCopy(op.typ)
 	}
 	if op.mode == invalid {
 		c.declarePatternInvalid(s.Pattern)
@@ -628,6 +629,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 			}
 			if rhs.borrowed && !types.IsTrivial(v.Type) && !v.Borrowed {
 				c.errorf(rhs.pos, "cannot store a borrow in %s; call .copy() for an owned value", id.Name)
+				c.needsCopy(v.Type)
 			}
 			c.consume(rhs, "assign to "+id.Name)
 			delete(c.fn.moved, v)
@@ -788,6 +790,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 	}
 	if rhs.borrowed && !types.IsTrivial(lhs.typ) {
 		c.errorf(rhs.pos, "cannot store a borrow; call .copy() for an owned value")
+		c.needsCopy(lhs.typ)
 	}
 	c.consume(rhs, "assign")
 }
@@ -815,6 +818,7 @@ func (c *Checker) sendStmt(s *ast.SendStmt) {
 	}
 	if v.borrowed && !types.IsTrivial(ct.Elem) {
 		c.errorf(v.pos, "cannot send a borrow; the receiver would outlive it. Send an owned value, copying with .copy() if needed")
+		c.needsCopy(ct.Elem)
 		if !v.field {
 			c.keeps(v.v)
 		}
@@ -904,6 +908,7 @@ func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
 		if op.borrowed {
 			if op.v != nil && op.v.IsParam {
 				c.errorf(pos, "cannot return a borrow of parameter %s as an owned value; declare the result '-> borrow %s', or return %s.copy()", op.v.Name(), sig.Result, op.v.Name())
+				c.needsCopy(op.typ)
 				if !op.field {
 					c.keeps(op.v)
 				}
@@ -912,6 +917,7 @@ func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
 				if !op.field {
 					c.keeps(op.v) // a name a let gave a parameter
 				}
+				c.needsCopy(op.typ)
 			}
 			return
 		}
@@ -1335,6 +1341,9 @@ func (c *Checker) whileStmt(s *ast.WhileStmt) {
 	if consumed != nil {
 		// The loop ends on the subject that did not match, already consumed.
 		c.fn.moved[consumed] = s.Cond.Pos()
+		if consumed.IsParam {
+			c.info.MovedParams[consumed] = true
+		}
 	}
 }
 

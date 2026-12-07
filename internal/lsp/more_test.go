@@ -496,8 +496,9 @@ func TestInlayHints(t *testing.T) {
 		return fmt.Sprintf("%d:%d", pos.Line, pos.Character)
 	}
 	want := []string{
-		p("a = mix", 0, 1) + " : string", // the inferred type of a
-		p("mix(1", 0, 4) + " first:",     // the names of what a call passes by position
+		p("return second", 0, 7) + " copy", // a borrowed parameter returned: a copy nobody wrote
+		p("a = mix", 0, 1) + " : string",   // the inferred type of a
+		p("mix(1", 0, 4) + " first:",       // the names of what a call passes by position
 		p("\"s\"", 0, 0) + " second:",
 		p("c = mix", 0, 1) + " : string",
 		p("mix(3", 0, 4) + " first:", // and not second:, which the argument already says

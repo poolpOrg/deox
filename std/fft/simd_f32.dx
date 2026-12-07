@@ -4,41 +4,34 @@
 // The passes of core.dx over f32, eight sequences at a time in
 // Simd[f32, 8] lanes: each lane computes what butterfly computes for
 // its sequence, with the same operations in the same order, so the
-// bits are the scalar pass's. A pass whose stride is below eight, and
-// the sequences past the last full vector, are scalar.
+// bits are the scalar pass's. pass_f32 does the sequences of each
+// whole vector; run_core gives it a stride of eight or more and does
+// the sequences past the last full vector itself, scalar.
 
 let lanes_f32: int = 8
 
-fn pass_f32(c: Core[f32], w: mut []f32, g: Pass, r: int, l: int) {
-    if g.s < lanes_f32 {
-        pass(c, &w, g, r, l)
-        return
-    }
-    let step = c.n / l
+fn pass_f32(n: int, twr: []f32, twi: []f32, w: mut []f32, g: Pass, r: int, l: int) {
+    let step = n / l
     for p in 0..g.m {
         let mut q: int = 0
         while q + lanes_f32 <= g.s {
             if r == 2 {
-                vbf2_f32(&w, g, p, q, c.twr[p * step], c.twi[p * step])
+                vbf2_f32(&w, g, p, q, twr[p * step], twi[p * step])
             } else if r == 4 {
-                vbf4_f32(&w, g, p, q, c.twr[p * step], c.twi[p * step], c.twr[2 * p * step], c.twi[2 * p * step], c.twr[3 * p * step], c.twi[3 * p * step])
+                vbf4_f32(&w, g, p, q, twr[p * step], twi[p * step], twr[2 * p * step], twi[2 * p * step], twr[3 * p * step], twi[3 * p * step])
             } else if r == 3 {
-                vbf3_f32(&w, g, p, q, c.twr[c.n / 3], c.twi[c.n / 3], c.twr[p * step], c.twi[p * step], c.twr[2 * p * step], c.twi[2 * p * step])
+                vbf3_f32(&w, g, p, q, twr[n / 3], twi[n / 3], twr[p * step], twi[p * step], twr[2 * p * step], twi[2 * p * step])
             } else if r == 5 {
                 let t = Twiddles5[f32]{
-                    c1: c.twr[c.n / 5],       s1: -c.twi[c.n / 5],      c2: c.twr[2 * c.n / 5],   s2: -c.twi[2 * c.n / 5],
-                    w1r: c.twr[p * step],     w1i: c.twi[p * step],     w2r: c.twr[2 * p * step], w2i: c.twi[2 * p * step],
-                    w3r: c.twr[3 * p * step], w3i: c.twi[3 * p * step], w4r: c.twr[4 * p * step], w4i: c.twi[4 * p * step],
+                    c1: twr[n / 5],         s1: -twi[n / 5],        c2: twr[2 * n / 5],     s2: -twi[2 * n / 5],
+                    w1r: twr[p * step],     w1i: twi[p * step],     w2r: twr[2 * p * step], w2i: twi[2 * p * step],
+                    w3r: twr[3 * p * step], w3i: twi[3 * p * step], w4r: twr[4 * p * step], w4i: twi[4 * p * step],
                 }
                 vbf5_f32(&w, g, p, q, t)
             } else {
-                vbfr_f32(c, &w, g, r, l, p, q)
+                vbfr_f32(n, twr, twi, &w, g, r, l, p, q)
             }
             q += lanes_f32
-        }
-        while q < g.s {
-            butterfly(c, &w, g, r, l, p, q)
-            q += 1
         }
     }
 }
@@ -242,10 +235,10 @@ fn vbf5_f32(w: mut []f32, g: Pass, p: int, q: int, k: Twiddles5[f32]) {
     }
 }
 
-fn vbfr_f32(c: Core[f32], w: mut []f32, g: Pass, r: int, l: int, p: int, q: int) {
+fn vbfr_f32(n: int, twr: []f32, twi: []f32, w: mut []f32, g: Pass, r: int, l: int, p: int, q: int) {
     let s = g.s
-    let step = c.n / l
-    let rstep = c.n / r
+    let step = n / l
+    let rstep = n / r
     let x0 = g.xo + q + s * p
     let o = g.yo + q + s * r * p
     for u in 0..r {
@@ -257,8 +250,8 @@ fn vbfr_f32(c: Core[f32], w: mut []f32, g: Pass, r: int, l: int, p: int, q: int)
             if e >= r { e -= r }
             let xr = Simd[f32, 8].load(w, x0 + s * t * g.m)
             let xi = Simd[f32, 8].load(w, g.im + x0 + s * t * g.m)
-            let tr = Simd[f32, 8].splat(c.twr[e * rstep])
-            let ti = Simd[f32, 8].splat(c.twi[e * rstep])
+            let tr = Simd[f32, 8].splat(twr[e * rstep])
+            let ti = Simd[f32, 8].splat(twi[e * rstep])
             accr = accr + (xr * tr - xi * ti)
             acci = acci + (xr * ti + xi * tr)
         }
@@ -266,8 +259,8 @@ fn vbfr_f32(c: Core[f32], w: mut []f32, g: Pass, r: int, l: int, p: int, q: int)
             accr.store(&w, o + s * u)
             acci.store(&w, g.im + o + s * u)
         } else {
-            let tr = Simd[f32, 8].splat(c.twr[p * u * step])
-            let ti = Simd[f32, 8].splat(c.twi[p * u * step])
+            let tr = Simd[f32, 8].splat(twr[p * u * step])
+            let ti = Simd[f32, 8].splat(twi[p * u * step])
             (accr * tr - acci * ti).store(&w, o + s * u)
             (accr * ti + acci * tr).store(&w, g.im + o + s * u)
         }

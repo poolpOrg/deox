@@ -51,6 +51,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Cryptographic assurance](assurance.md) | [#73](https://github.com/poolpOrg/deox/issues/73) | built. | 8 of 8 |
 | [Audio](audio.md) | [#464](https://github.com/poolpOrg/deox/issues/464) | built, in seven steps: this page, `std/audio` on ALSA and CoreAudio, bounded time under `@realtime` (#539), a CLAP plug-in in examples/clap, output and input on Android through AAudio (#742), and examples/tone.dx, which plays on all three. | 7 of 7 |
 | [Arbitrary-precision floats](bigfloat.md) | [#555](https://github.com/poolpOrg/deox/issues/555) | built, in four steps: this page, the arithmetic, the functions and the site. | 4 of 4 |
+| [Inferred borrowed results](borrowed-results.md) | [#608](https://github.com/poolpOrg/deox/issues/608) | a plan. | 0 of 8 |
 | [Business days](business-days.md) | [#74](https://github.com/poolpOrg/deox/issues/74) | done. | 5 of 5 |
 | [Capabilities per package](capabilities.md) | [#19](https://github.com/poolpOrg/deox/issues/19) | built. | 7 of 7 |
 | [Kubernetes and a cloud SDK](cloud.md) | [#740](https://github.com/poolpOrg/deox/issues/740) | a sketch, being decided. | 0 of 6 |
@@ -93,8 +94,10 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [A REPL](repl.md) | [#82](https://github.com/poolpOrg/deox/issues/82) | a sketch, not a decision; steps 1 to 6 of "How it would be built" are done, and step 7 is built and waits on a run on Windows. | 7 of 7 |
 | [Structured concurrency](scopes.md) | [#17](https://github.com/poolpOrg/deox/issues/17) | built. | 7 of 7 |
 | [Secret types](secrets.md) | [#16](https://github.com/poolpOrg/deox/issues/16) | built. | 11 of 11 |
+| [Shared objects](shared.md) | [#608](https://github.com/poolpOrg/deox/issues/608) | a plan. | 0 of 10 |
 | [Portable SIMD](simd.md) | [#13](https://github.com/poolpOrg/deox/issues/13) | built. | 9 of 9 |
 | [Deterministic simulation testing](simulation.md) | [#18](https://github.com/poolpOrg/deox/issues/18) | built. | 8 of 8 |
+| [A sort that partitions where there are no runs](sort.md) | [#1038](https://github.com/poolpOrg/deox/issues/1038) | a note. | 0 of 4 |
 | [Special functions, distributions and statistics](special.md) | [#559](https://github.com/poolpOrg/deox/issues/559) | built. | 5 of 5 |
 | [Start-up, and builds without a system C compiler](startup.md) | [#77](https://github.com/poolpOrg/deox/issues/77) | built. | 3 of 4, 1 dropped |
 | [Streaming HTTP bodies and server-sent events](streaming.md) | [#65](https://github.com/poolpOrg/deox/issues/65) | done. | 7 of 7 |

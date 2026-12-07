@@ -11,8 +11,8 @@
 // backends; a build with -with blas gives BLAS's, which differ in the
 // last places from one library or processor to the next. LU and the
 // eigenvalues are over float, as LAPACK's d routines are. The products
-// take any numeric type: of a Tensor[f64] they are correct and take
-// the scalar path, not the kernels or BLAS, until #955.
+// take any numeric type, and a Tensor[f64] takes the kernels and BLAS
+// a Tensor[float] takes.
 
 import "math"
 import "tensor"
@@ -92,6 +92,19 @@ pub fn gemm_t[T: numeric](
                 blas.dgemm(ta, tb, m, n, k, alpha, &ad[..], a.shape()[1], &bd[..], b.shape()[1], beta, &cd[..], n)
                 return tensor.from_list(cd, [m, n])
             }
+            f64   => {
+                // dgemm on the elements viewed as float (SPEC §4.4).
+                let mut ad = a.into_list()
+                let mut bd = b.into_list()
+                let mut cd = c.into_list()
+                {
+                    let mut aw = ad[..]
+                    let mut bw = bd[..]
+                    let mut cw = cd[..]
+                    blas.dgemm(ta, tb, m, n, k, alpha as float, &(aw as []float), a.shape()[1], &(bw as []float), b.shape()[1], beta as float, &(cw as []float), n)
+                }
+                return tensor.from_list(cd, [m, n])
+            }
             f32   => {
                 let mut ad = a.into_list()
                 let mut bd = b.into_list()
@@ -146,6 +159,18 @@ pub fn gemv[T: numeric](alpha: T, a: tensor.Tensor[T], x: tensor.Tensor[T], beta
                 let mut xd = x.into_list()
                 let mut yd = y.into_list()
                 blas.dgemv(false, m, n, alpha, &ad[..], &xd[..], beta, &yd[..])
+                return tensor.from_list(yd, [m])
+            }
+            f64   => {
+                let mut ad = a.into_list()
+                let mut xd = x.into_list()
+                let mut yd = y.into_list()
+                {
+                    let mut aw = ad[..]
+                    let mut xw = xd[..]
+                    let mut yw = yd[..]
+                    blas.dgemv(false, m, n, alpha as float, &(aw as []float), &(xw as []float), beta as float, &(yw as []float))
+                }
                 return tensor.from_list(yd, [m])
             }
             f32   => {

@@ -280,3 +280,30 @@ struct Holder {
     same("before_epoch", encode(decode(strings.to_bytes(before_epoch_bytes))?), before_epoch_bytes)
     return Ok
 }
+
+// A field of float is taken as one of f64 is (#955): the same bytes,
+// and the same numbers back.
+struct Sized {
+    one: f64
+    maybe: f64?
+    none: f64?
+    many: List[f64]
+}
+
+struct Floats {
+    one: float
+    maybe: float?
+    none: float?
+    many: List[float]
+}
+
+@test fn a_float_field_is_an_f64_field() -> ()! {
+    let s = Sized{ one: 1.5, maybe: Some(-0.25), none: None, many: [2.0, 1e-3, 3.25] }
+    let f = Floats{ one: 1.5, maybe: Some(-0.25), none: None, many: [2.0, 1e-3, 3.25] }
+    let data = encode_struct(f)
+    assert(data == encode_struct(s), "a float struct and an f64 struct are the same bytes")
+    let back = decode_struct[Floats](data)?
+    assert(back.one == 1.5 && back.maybe == Some(-0.25) && back.none == None, "the float fields decoded")
+    assert(back.many.len() == 3 && back.many[1] == 1e-3 && back.many[2] == 3.25, "the list of float decoded")
+    return Ok(())
+}
