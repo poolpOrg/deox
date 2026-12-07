@@ -1777,6 +1777,14 @@ first. `mixedints.dx` holds both backends to the results.
     elements, and if it narrows the slice it was given it narrows the
     view, not `w`. A view of a view, `&(xs[a..b] as []f64)`, is not
     taken: the slice is bound first, `let mut w = xs[a..b]`.
+  - *A slice of a type parameter is viewed where the parameter is one
+    type.* In an arm of `match type T` that names one type (§3.1),
+    `float => ...`, a `[]T` is a `[]float` and `xs as []f64` is its
+    view, as `&(out as []f64)` is of a mutable one; so a function
+    generic over `float` and `f64` reaches one kernel over `f64` from
+    two arms, viewing in the one and passing the slice as it is in the
+    other. Outside such an arm, in `_` and in an arm that names several
+    types, `T` is not one type and a `[]T` is not viewed.
 
 Implementation status: in. `x as T` is the trapping conversion: to an
 integer type it checks the value against the target's range in 128-bit
