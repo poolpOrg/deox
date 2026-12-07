@@ -1,0 +1,86 @@
+// Two contexts switched by a timer's interrupt, on a microcontroller
+// (docs/asm.md, #963 step 5): main, and a worker that counts for ever.
+// Neither asks for the switch. On a Cortex-M the system timer's
+// exception pends PendSV, whose handler switches (switch_arm.dx); on
+// RISC-V the machine timer's interrupt switches (switch_riscv32.dx).
+// The handlers are interrupt entries written in assembly, and so is
+// the worker: compiled deox code checks
+// its stack against the board's, and the worker's stack is the
+// program's own. It prints no integer, so that the M0+'s firmware links
+// without libgcc (blink.dx).
+
+import "volatile"
+
+/// The stack pointer of each context while it is not running, and
+/// which of the two is.
+@export("ctx_sp") let mut ctx_sp: [2]u32 = [2]u32{}
+@export("ctx_cur") let mut ctx_cur: u32 = 0
+
+/// The switches made so far, and how far the worker has counted.
+@export("switches") let mut switches: u32 = 0
+@export("worked") let mut worked: u32 = 0
+
+/// The worker's stack.
+@align(16) let mut stack: [512]u32 = [512]u32{}
+
+/// The second context: it counts, and never returns or yields.
+extern "c" fn worker() asm {
+    arm {
+        "ldr r0, 2f"
+        "1:"
+        "ldr r1, [r0]"
+        "adds r1, r1, #1"
+        "str r1, [r0]"
+        "b 1b"
+        ".p2align 2"
+        "2:"
+        ".word {n}"
+        n = sym(worked)
+        options(noreturn)
+    }
+    riscv32 {
+        "la t0, {n}"
+        "1:"
+        "lw t1, 0(t0)"
+        "addi t1, t1, 1"
+        "sw t1, 0(t0)"
+        "j 1b"
+        n = sym(worked)
+        options(noreturn)
+    }
+}
+
+/// Where the worker begins: with the bit that says Thumb, on a
+/// Cortex-M.
+extern "c" fn worker_address() -> u32 asm {
+    arm {
+        "ldr r0, 2f"
+        "bx lr"
+        ".p2align 2"
+        "2:"
+        ".word {w}"
+        w = sym(worker)
+    }
+    riscv32 {
+        "la a0, {w}"
+        "ret"
+        w = sym(worker)
+    }
+}
+
+fn main() {
+    prepare()
+    let mut kept = 0x5a5a
+    unsafe {
+        let seen: *mut u32 = &switches
+        let count: *mut u32 = &worked
+        start()
+        // Twenty switches, ten each way: main waits, and is switched
+        // away from and back to while it does.
+        while volatile.read(seen) < 20 { kept ^= 0 }
+        stop()
+        let made = volatile.read(seen)
+        let did = volatile.read(count)
+        println(f"switched {made >= 20}, the worker counted {did > 0}, main kept its locals {kept == 0x5a5a}")
+    }
+}
