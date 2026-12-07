@@ -221,6 +221,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "let 2\nclose 2\nafter let\nfull 4\nclose 4\nafter match\nused 6 6\nclose 6\nafter used\nwalk 8\nclose 8\nafter walk\nend 1 0 1 0 1 0\ntwo had 2\none two again 2 3\n5 4 6 7\n9 8\nclose 9\nclose 8\nclose 6\nclose 7\nclose 5\nclose 4\nclose 2\nclose 3\nclose 1\nclose 7\nclose 5\nclose 3\nclose 1\n",
 		},
 		{
+			// copyable inferred from an implicit copy of a T: the use is
+			// the copy.
+			file:    "infercopy.dx",
+			wantOut: "1 9 3 k a 6 6\nabab 12 3 7 x 34 10 4\n",
+		},
+		{
 			// Methods' modes, read from their bodies and from the
 			// interfaces their types claim.
 			file:    "infermethod.dx",
@@ -2088,6 +2094,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/shortforms.dx", must: true},
 		{file: "../checker/testdata/ok/infermode.dx", must: true},
 		{file: "../checker/testdata/ok/infermethod.dx", must: true},
+		{file: "../checker/testdata/ok/infercopy.dx", must: true},
 		{file: "../checker/testdata/ok/recheck.dx", must: true},
 		{file: "../checker/testdata/ok/adapterpanic.dx", args: []string{"value"}, must: true},
 		{file: "../checker/testdata/ok/adapterpanic.dx", args: []string{"generic"}, must: true},
