@@ -75,6 +75,90 @@ outputs agree: `14888890 2000001 12888890 14888890 14888890 100`
 
 outputs agree: `34962334951.7 181 2147482401 431054001`
 
+## 2026-12-07, tasks: where a storm's end goes
+
+#1038's last line of numbers: after #1049, a group's 100,000 tasks take
+about 250 ms to end once `main` has their values, and the process uses
+more processor time than the program of detached tasks it replaced.
+This entry says where that goes, and what one change to the runtime
+takes of it.
+
+The program is the storm of `bench/tasks` alone, on a group, printing
+its own clock at three points: all started, all values received, all
+ended (after `tasks.wait()`). Same machine as the entries above, loaded
+as they say (load average 30 to 40), so the phases are given as ratios
+and the rest as counts: each line is the median of five runs, and the
+batches moved by tens of percent between them.
+
+**The end phase is the scheduler's, not the tasks'.** With one worker
+(`DEOX_WORKERS=1`) there is no end phase at all: each task ends when
+`main` takes its value, and the whole run costs a third to a tenth
+of the processor time.
+
+| workers | end phase | user + kernel time | voluntary context switches | page faults |
+|---|---:|---:|---:|---:|
+| 1 | 0 ms | 0.1 + 0.2 to 0.3 s | 200 to 300 | 108,551 |
+| 4 | about as long as the start phase | 0.4 to 0.6 + 0.7 to 0.9 s | 53,000 to 88,000 | 106,700 |
+| 32 (the default here) | about as long as the start phase | 0.3 to 0.9 + 0.4 to 1.4 s | 12,000 to 219,000 | 107,200 |
+
+A task is one page fault whatever the workers (its stack's first
+page); what multiplies is the kernel's share and the switches. `main`
+runs on, receiving, while the tasks it wakes wait in its worker's
+queue for another worker to take them; each is taken, run for a few
+instructions and ended by a worker that then looks for the next. In
+user mode `perf` has that as locks: `pthread_mutex_lock` 16% (a
+channel's lock from `dx_select_in` and `dx_chan_send` for two thirds
+of it, then the scheduler's from `dx_stack_free` and
+`dx_local_push`), an address in libc called from the same places,
+taken for the lock's slow path, 11%, libc's allocator 14%,
+`dx_global_take` 4.5%. But user mode is a quarter to a half of the
+time: the rest is in the kernel, which `perf` could not sample here
+(`perf_event_paranoid` is 2).
+
+**One part of the kernel's share is the stacks, and it could move.** A
+task's stack went back to a pool when the task ended, and once the
+pool held more than 256 the stack's pages were given back to the
+system there and then: one `madvise` a task, 100,000 in a storm, each
+of which interrupts every processor running the program so that it
+forgets the pages. A runtime that never gives the pages back
+(a scratch build) ends its tasks in 0.55 to 0.7 of the time and
+spends a third less in the kernel, or more. And giving them back at
+once bought nothing that keeping them would lose: the peak is the
+same (418 MiB resident with 100,000 tasks alive, either way), and
+Linux counts pages released with `MADV_FREE` as resident until it
+wants them.
+
+So the runtime now gives a stack's pages back when a worker has
+nothing to do, not when a task ends (`dx_stacks_trim`): one worker at
+a time, 64 stacks between two looks for work, until the pool is back
+to 256 warm ones. The storm's tasks end with no `madvise` among them,
+and the pages go once the workers are idle.
+
+| workers | end phase, after / before | kernel time, after / before |
+|---|---:|---:|
+| 1 | no end phase; the receive phase is 0.4 of what it was | 0.65 |
+| 4 | 0.45 to 0.6 | 0.6 to 0.7 |
+| 32 | 0.3 to 0.4 | 0.7 to 0.95 |
+
+With one worker the tasks end while `main` receives, so it is the
+receive phase that had the `madvise` calls and loses them.
+
+**What is left** is the first cause: a task woken by a receive is run
+by a worker other than the one that woke it, at the price of a wake-up
+and a lock or two each, where one worker alone runs the 100,000 in a
+fraction of the processor time. Whether a worker should take more than
+one woken task at a time, or the waker run them itself when they are
+this short, is a change to the scheduler that the ping-pong half of
+this same benchmark measures in the other direction, and needs a
+quiet machine and the kernel's side of the profile. It is not done
+here.
+
+How these were measured: the program's own three times and `wait4`'s
+resource use (user and kernel time, context switches, page faults,
+peak RSS) for the median run of five, at `DEOX_WORKERS` 1, 4 and
+unset; `perf record -g -e cycles:u` on a `-profile` build for the
+user-mode share.
+
 ## 2026-12-07, dispatch: where the time goes, and a merge without a branch
 
 #1038 asks why Rust takes half of deox's time in `dispatch` (68.2 ms
