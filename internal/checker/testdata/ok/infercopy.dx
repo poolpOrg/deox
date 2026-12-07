@@ -1,0 +1,60 @@
+// A private generic function that keeps or reuses a value of its type
+// parameter says by that use that the type is a value (#608 step 14):
+// copyable is inferred from the implicit copy, as it is from a call of
+// .copy(), and the use is the copy.
+
+struct Point {
+    x: int
+    y: int
+}
+
+struct Box[T] {
+    v: T
+}
+
+// Used twice.
+fn dup[T](x: T) -> (T, T) => (x, x)
+
+// Bound twice, and both kept.
+fn pair[T](x: T) -> List[T] {
+    let a = x
+    let b = x
+    return [a, b]
+}
+
+// A borrowed parameter kept in a struct, and returned.
+fn boxed[T](x: T) -> Box[T] => Box{ v: x }
+
+fn same[T](x: T) -> T => x
+
+// An element of a borrowed list, kept.
+fn first[T](xs: List[T]) -> T => xs[0]
+
+// A field of a borrowed struct, kept.
+fn inside[T](b: Box[T]) -> T => b.v
+
+// Sent while it is still used.
+fn send_twice[T](x: T, ch: chan T) {
+    ch <- x
+    ch <- x
+}
+
+// Passed on to a function that asks the same.
+fn four[T](x: T) -> List[T] {
+    let p = dup(x)
+    return [p.0, p.1, x, x]
+}
+
+fn main() {
+    let d = dup("ab")
+    let p = pair(Point{ x: 1, y: 2 })
+    let b = boxed([1, 2, 3])
+    let s = same(7)
+    let f = first(["x", "y"])
+    let i = inside(Box{ v: Point{ x: 3, y: 4 } })
+    let ch = chan int(2)
+    send_twice(5, ch)
+    let got = (<-ch or 0) + (<-ch or 0)
+    let q = four("z")
+    println(f"{d.0}{d.1} {p[0].x}{p[1].y} {b.v.len()} {s} {f} {i.x}{i.y} {got} {q.len()}")
+}

@@ -250,8 +250,10 @@ func (c *Checker) consume(op *operand, what string) {
 			if !op.field {
 				c.keeps(op.v)
 			}
+			c.needsCopy(op.typ)
 		} else {
 			c.errorf(op.pos, "cannot %s with a borrowed value; call .copy() to get an owned one", what)
+			c.needsCopy(op.typ)
 		}
 		return
 	}
@@ -373,6 +375,7 @@ func (c *Checker) markMoved(v *types.Var, pos token.Pos) {
 	if v.Mode == ast.Borrow && v.IsParam {
 		c.errorf(pos, "%s is a borrowed parameter and cannot be moved; declare it 'own %s' to take ownership, or call %s.copy()", v.Name(), v.Name(), v.Name())
 		c.keeps(v)
+		c.needsCopy(v.Type)
 		return
 	}
 	if v.MutBind {
@@ -432,6 +435,7 @@ func (c *Checker) checkNotMoved(v *types.Var, pos token.Pos) {
 	if mp, ok := c.fn.moved[v]; ok {
 		moved, advice := c.movedText(v, mp)
 		c.errorf(pos, "%s was %s and cannot be used again; %s", v.Name(), moved, advice)
+		c.needsCopy(v.Type)
 		return
 	}
 	if mp, ok := c.fn.deferMoved[v]; ok {
