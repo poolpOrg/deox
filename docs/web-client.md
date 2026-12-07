@@ -110,7 +110,7 @@ that never set a timeout now has one of 30 seconds.
 
 1. **Where the shared types live** (step 2): a package of HTTP's
    messages both clients import, or an interface each implements.
-2. **The old fetch path.** `deox_web.fetch`, the runtime's
-   `dx_rt_web_fetch` and the host's `web.fetch` have no caller left:
-   std/web no longer uses its builtin. They can go, with the sections
-   of docs/web-event-loop.md that describe them.
+2. **The old fetch path.** *Settled:* `deox_web.fetch` and
+   `deox_web.take`, the runtime's `dx_rt_web_fetch`, the host's
+   `web.fetch` and the compiler's builtin for the old `web.request`
+   are removed, and docs/web-event-loop.md and docs/js.md say so.

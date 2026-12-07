@@ -108,6 +108,34 @@ func TestKeptAcrossPackages(t *testing.T) {
 	}
 }
 
+// TestEarlyProbe checks a package whose test file holds a claimed
+// method that calls a function that hands its parameter to a pub
+// method keeping its receiver (#608 step 10): the claim has the
+// method's body checked while the package's declarations are being
+// resolved, when the pub method's body cannot be read. That check is a
+// probe and is undone (probe.go), and the function is checked again
+// with every mode known: it keeps conn, at the line of close's call.
+func TestEarlyProbe(t *testing.T) {
+	info, errs := CheckDir(Config{StdRoot: stdRoot, Test: true}, "testdata/modules/earlyprobe")
+	for _, e := range errs {
+		t.Errorf("%s:%d: %s", filepath.Base(e.File), e.Pos.Line, e.Msg)
+	}
+	found := false
+	for fn := range info.Caps.Funcs {
+		if fn.Name() != "name" || fn.Recv != nil {
+			continue
+		}
+		found = true
+		keeps := info.Keeps(fn)
+		if len(keeps) != 1 || keeps[0].Name != "conn" || keeps[0].Line != 15 {
+			t.Errorf("name keeps %v, want conn at line 15", keeps)
+		}
+	}
+	if !found {
+		t.Errorf("no function name")
+	}
+}
+
 // TestNonexhaustive checks that another package's @nonexhaustive enum
 // needs a wildcard arm wherever it is matched, also inside a payload,
 // and that the declaring package does not; and that only the declaring
