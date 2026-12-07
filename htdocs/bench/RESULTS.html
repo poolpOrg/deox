@@ -44,9 +44,50 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-12-07-strings-split-and-join-against-rust"><a href="#2026-12-07-strings-split-and-join-against-rust">2026-12-07, strings: split and join against Rust</a></h2>
+<p>What "strings: where the time goes" left written: <code>split</code> at about
+twice Rust's time and <code>join</code> at half as much again, both read from a
+clock under load. Counted instead, on the same AMD Ryzen AI Max+ 395
+under a load average of 23 to 29: instructions in user mode, which do
+not move from one run to the next, of <code>bench/strings</code> cut short after
+each stage, the stage being the difference. No time is given.</p>
+<table>
+<thead>
+<tr><th>stage, instructions in user mode</th><th style="text-align:right">deox, C backend</th><th style="text-align:right">deox, LLVM backend</th><th style="text-align:right">Rust</th></tr>
+</thead>
+<tbody>
+<tr><td>the text built</td><td style="text-align:right">505 M</td><td style="text-align:right">511 M</td><td style="text-align:right">643 M</td></tr>
+<tr><td><code>strings.split</code>, 2,000,001 pieces</td><td style="text-align:right">184 M</td><td style="text-align:right">178 M</td><td style="text-align:right">230 M</td></tr>
+<tr><td><code>strings.join</code>, before</td><td style="text-align:right">182 M</td><td style="text-align:right">198 M</td><td style="text-align:right">80 M</td></tr>
+<tr><td><code>strings.join</code>, after</td><td style="text-align:right">82 M</td><td style="text-align:right">77 M</td><td style="text-align:right">80 M</td></tr>
+</tbody>
+</table>
+<p><strong>split</strong> was not behind: it runs fewer instructions than Rust's
+<code>split(',').collect()</code>. What a clock saw is the kernel's side. A piece
+is a <code>string</code>, three words where Rust's <code>&amp;str</code> is two, so the list of
+2,000,001 is 48 MB where Rust's is 32 MB, and the kernel hands over
+and zeroes half as many pages again: system time for the stage read 4
+to 18 ms for deox and 6 to 10 for Rust, and the count of page faults
+moved from run to run by a factor of three, with what the kernel
+backed by huge pages. That is the price of a string that keeps its
+buffer alive, not a step to take in <code>split</code>.</p>
+<p><strong>join</strong> ran more than twice Rust's instructions. It pushed each part
+and each separator onto a builder that grew by doubling, so the text
+was copied again at each step, and the one-byte separator, a literal
+too short for the builder's short copy, went through a call each
+time. It now adds the lengths up first, makes the buffer once, and
+stores a separator of one byte. 82 M instructions where it ran 182 M,
+level with Rust's 80 M.</p>
+<p>The whole of <code>bench/strings</code> goes from 2,693 M to 2,589 M instructions
+on the C backend and from 2,997 M to 2,876 M under LLVM; Rust's runs
+2,398 M. What is left between them is after the join, the upper-casing
+and the 100 searches together: 1,815 M instructions for deox against
+1,444 M for Rust, by subtraction and not split further here. The
+build of the text is deox's by a fifth.</p>
 <h2 id="2026-12-07-strings-and-dispatch-measured-again"><a href="#2026-12-07-strings-and-dispatch-measured-again">2026-12-07, strings and dispatch measured again</a></h2>
 <p>After the faster search (#1066) and the merge without a branch (#1067),
-the two sections below, with main's compiler at f1cad33c:
+which the sections on <code>strings</code> and on <code>dispatch</code> further down
+describe, with main's compiler at f1cad33c:
 <code>python3 bench/suite.py --only strings,dispatch --runs 5</code> over
 binaries a first run had just built and checked, every language built
 again, on the AMD Ryzen AI MAX+ 395 with the toolchains of the whole
@@ -70,9 +111,10 @@ for Go's <code>dispatch</code> (166.5 against 156.9) and V's (181.1 against
 <ul>
 <li><strong>strings</strong>: deox takes half the time it took, 123.4 ms (C backend)
 and 133.9 ms (LLVM), and half of C's and Go's. Rust is still ahead,
-84.3 ms: two thirds of deox's time, where it was a third. What is
-left is <code>split</code>, about twice Rust's time (a <code>memchr</code> call a field),
-and <code>join</code>.</li>
+84.3 ms: two thirds of deox's time, where it was a third. What was
+thought left here, <code>split</code> and <code>join</code>, was counted since ("strings:
+split and join against Rust", above): <code>split</code> does less work than
+Rust's, and <code>join</code> was fixed.</li>
 <li><strong>dispatch</strong>: 116.3 ms and 125.1 ms, where it took 141.2 and 134.2;
 ahead of C (142.4) and Go. Rust takes 69.2 ms, 0.6 of deox's time,
 and Zig 86.1, 0.74. What is left is the sort, which is another
@@ -388,6 +430,10 @@ twice Rust's time and <code>join</code> half as much again. <code>split</code> w
 one-byte separator calls <code>memchr</code> once a field, eight bytes apart
 here, where Rust's scan is inlined; that is the next step, not taken
 here. deox builds the text faster than Rust does.</p>
+<p>(Counted since, in "strings: split and join against Rust" above: that
+reading of <code>split</code> was wrong. It runs fewer instructions than Rust's,
+and the clock's difference is the memory of its list. <code>join</code> was
+behind, and is fixed there.)</p>
 <h2 id="2026-12-07-sieve-and-hashmap-where-the-time-goes"><a href="#2026-12-07-sieve-and-hashmap-where-the-time-goes">2026-12-07, sieve and hashmap: where the time goes</a></h2>
 <p>#1038 asks why deox is behind C in <code>sieve</code> (10 to 20%) and in <code>hashmap</code>
 (about 25%). Both were profiled with <code>perf</code> (<code>cycles:u</code>,
