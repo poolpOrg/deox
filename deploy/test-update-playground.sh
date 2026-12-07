@@ -138,9 +138,8 @@ make_src() {
 make_cache "$tmp/fetch" 30
 make_src "$tmp/fetch"
 git -C "$tmp/fetch/src" remote set-url origin "$tmp/fetch/gone.git"
-if run "$tmp/fetch" 300 >"$tmp/out" 2>&1; then
-	fail "a run whose fetch fails ended well"
-fi
+if run "$tmp/fetch" 300 >"$tmp/out" 2>&1; then st=0; else st=$?; fi
+[ "$st" = 1 ] || fail "a run whose fetch fails ends with $st, want 1"
 [ "$(entries "$tmp/fetch")" -le 10 ] || fail "the cache was not cut back before the fetch: $(entries "$tmp/fetch") entries"
 grep -q "^<4>update-playground: the fetch of main into $tmp/fetch/src failed, with 300M free on the disk" "$tmp/out" ||
 	fail "the failed fetch is not the warning expected: $(cat "$tmp/out")"
@@ -162,9 +161,8 @@ echo "go: the build failed" >&2
 exit 1
 EOF2
 chmod +x "$tmp/fakebin/go"
-if PATH=$tmp/fakebin:$PATH run "$tmp/build" 5000 >"$tmp/out" 2>&1; then
-	fail "a run whose build fails ended well"
-fi
+if PATH=$tmp/fakebin:$PATH run "$tmp/build" 5000 >"$tmp/out" 2>&1; then st=0; else st=$?; fi
+[ "$st" = 1 ] || fail "a run whose build fails ends with $st, the build's, want 1"
 grep -q 'go: the build failed' "$tmp/out" || fail "the fake build did not run: $(cat "$tmp/out")"
 n=$(entries "$tmp/build")
 [ "$n" -le 10 ] || fail "the cache was not cut back after the failed build: $n entries of 27"
