@@ -287,6 +287,36 @@ func (c *Checker) keeps(v *types.Var) {
 	}
 }
 
+// unkeepValues lends again the parameters of fd that its body was
+// found to keep and whose type has since become a value: a type
+// parameter the body was found to need copyable (#608 step 14), by
+// using the parameter a second time. A value is copied where it is
+// kept, so the body needs no more than a borrow, and the caller keeps
+// its own; the next check of the body sees a value and infers no mode.
+func (c *Checker) unkeepValues(fd *funcDecl) bool {
+	sig := fd.obj.Sig
+	if sig == nil {
+		return false
+	}
+	changed := false
+	lend := func(prm *types.Param) {
+		if prm == nil || prm.Mode != ast.Own || inferableType(prm.Type) {
+			return
+		}
+		if _, inferred := c.info.Kept[prm]; !inferred {
+			return
+		}
+		prm.Mode = ast.Borrow
+		delete(c.info.Kept, prm)
+		changed = true
+	}
+	lend(sig.Recv)
+	for _, prm := range sig.Params {
+		lend(prm)
+	}
+	return changed
+}
+
 // boundFrom records that the let of pattern pat binds the parameter
 // of op, lent so far, or its parts: a body that keeps one of the names
 // keeps the parameter, which the let then moves or takes apart.

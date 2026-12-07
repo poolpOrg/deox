@@ -190,6 +190,9 @@ func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
 		if c.learn(fd, params, m.errors) {
 			learned = true
 		}
+		if c.unkeepValues(fd) {
+			learned = true
+		}
 		if !learned {
 			if c.cfg.recheck == nil {
 				return
