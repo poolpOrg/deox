@@ -1716,7 +1716,10 @@ are not escaped: `{f(\"a\")}` is an error that says so. A format spec follows a 
 left, and the type is `x`, `X`, `o`, or `b` for integers in another base,
 `f`, `e`, or `g` for floats; `.prec` is digits for floats and a maximum
 length for strings. `{255:08x}` is `000000ff`, `{3.14159:.2f}` is `3.14`,
-`{"ab":-4}` is `ab  `. A width or a precision is at most 1000000, and a
+`{"ab":-4}` is `ab  `. Anything else in a spec is an error: an
+alignment other than `-` (`>`, `^`), a fill, a sign, a precision on an
+integer, zeros padding a string, a base on a float or `e`, `f`, `g`
+on an integer. A width or a precision is at most 1000000, and a
 larger one is an error. A float prints its digits exactly, the same on
 every backend and target, at any precision. An interpolated value must be a number, a string,
 bytes, or satisfy `Formattable`, which a struct, an enum, a tuple, an
