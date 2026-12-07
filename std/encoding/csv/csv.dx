@@ -16,7 +16,8 @@
 // writer writes reads back as itself. An empty line is skipped. A last
 // line without a line end is a record like the others. A byte order
 // mark at the start of the input, which spreadsheets write, is skipped
-// too.
+// too; one inside quotes is kept, and the writer quotes a field that
+// begins with one.
 //
 // The reader is strict by default and says where it stopped, by line
 // and by column, both from 1, the column counted in bytes: a quote
@@ -513,12 +514,15 @@ fn write_record(rec: []string, d: u8, sb: mut string) {
 
 // Whether a field must be quoted to read back as itself: it holds the
 // delimiter, a quote or a line end, or begins with a space or a tab,
-// which a reader that trims would drop. A field that is only \. is
-// quoted too, since PostgreSQL's COPY reads it as the end of the data.
+// which a reader that trims would drop, or with a byte order mark,
+// which a reader skips at the start of the input but keeps inside
+// quotes. A field that is only \. is quoted too, since PostgreSQL's
+// COPY reads it as the end of the data.
 fn needs_quotes(s: string, d: u8) -> bool {
     if s.len() == 0 { return false }
     if s == "\\." { return true }
     if s[0] == ' ' || s[0] == '\t' { return true }
+    if s.len() >= 3 && s[0] == 0xEF && s[1] == 0xBB && s[2] == 0xBF { return true }
     for i in 0..s.len() {
         let b = s[i]
         if b == d || b == '"' || b == '\n' || b == '\r' { return true }
