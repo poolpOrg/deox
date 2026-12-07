@@ -239,6 +239,9 @@ func startXvfb(t *testing.T) (*exec.Cmd, string) {
 // run's driver at path (driverFor), which takes the arguments portArgs
 // gives for its port. The session is the driver's alone until stop.
 func startWebDriver(t *testing.T, path string, portArgs func(int) []string, caps map[string]any, display bool) *webDriver {
+	if why := gaveUp(path); why != "" {
+		t.Fatal(why)
+	}
 	p := driverFor(t, path, portArgs, display)
 	p.busy.Lock()
 	d := &webDriver{base: p.base, proc: p, from: p.out.Len()}
@@ -247,18 +250,38 @@ func startWebDriver(t *testing.T, path string, portArgs func(int) []string, caps
 	}
 	// The first session on a machine launches the browser and its
 	// automation, which on a fresh macOS runner has taken longer than
-	// the 30 s every other command gets: it has 90 s, and one more try
-	// when the driver did not answer in time.
+	// the 30 s every other command gets: it has 90 s. A launch that
+	// timed out, in the client or in the driver (safaridriver's "session
+	// not created: The session timed out while connecting to a Safari
+	// instance", after 31 s on main's run of 2026-12-07), is tried
+	// again: once more in the same driver, then in a driver started
+	// afresh, each time with the reason logged. A third that fails
+	// fails the test, as does any other error at once.
 	open := func() error {
 		return d.callWithin(sessionTimeout, "POST", "/session", map[string]any{"capabilities": map[string]any{"alwaysMatch": caps}}, &created)
 	}
-	err := open()
-	var timeout interface{ Timeout() bool }
-	if err != nil && errors.As(err, &timeout) && timeout.Timeout() {
-		t.Logf("%s: the first session did not open in %v, trying once more: %v", path, sessionTimeout, err)
+	var err error
+	for try := 1; ; try++ {
 		err = open()
+		if !retryLaunch(try, err) {
+			break
+		}
+		if try == 1 {
+			t.Logf("%s: the session did not open (%v); trying again in the same driver", path, err)
+			time.Sleep(sessionRetryPause)
+			continue
+		}
+		t.Logf("%s: the session did not open again (%v); starting the driver afresh", path, err)
+		p.busy.Unlock()
+		p.retire()
+		p = driverFor(t, path, portArgs, display)
+		p.busy.Lock()
+		d.base, d.proc, d.from = p.base, p, p.out.Len()
 	}
 	if err != nil {
+		if slowLaunch(err) {
+			giveUp(path)
+		}
 		// A driver that cannot open a session is not given the next test.
 		logged := d.logged()
 		d.stop()
@@ -271,6 +294,49 @@ func startWebDriver(t *testing.T, path string, portArgs func(int) []string, caps
 
 // sessionTimeout is how long the driver has to open a session.
 const sessionTimeout = 90 * time.Second
+
+// sessionTries is how many times a session whose launch timed out is
+// asked for (startWebDriver), and sessionRetryPause how long the
+// second waits for the first's browser.
+const sessionTries = 3
+
+var sessionRetryPause = 5 * time.Second
+
+// retryLaunch reports whether a session's try that ended in err is
+// followed by another: only a launch that timed out, and only up to
+// sessionTries.
+func retryLaunch(try int, err error) bool {
+	return err != nil && try < sessionTries && slowLaunch(err)
+}
+
+// gaveUpOn holds the drivers whose browser timed out on every try of a
+// session in this run. A later test in one fails at once, launching
+// nothing: a launch a test, 90 s each after the first test's three,
+// would pass the Safari job's 15 minutes before its log says which
+// test failed.
+var gaveUpOn sync.Map
+
+func giveUp(path string) { gaveUpOn.Store(path, true) }
+
+// gaveUp is why a session is not asked of the driver at path, or "".
+func gaveUp(path string) string {
+	if _, ok := gaveUpOn.Load(path); !ok {
+		return ""
+	}
+	return path + ": an earlier test's tries to open a session all timed out launching the browser; not launched again in this run"
+}
+
+// slowLaunch reports whether err is a session's launch timing out: the
+// client's own timeout, or a driver that says it timed out connecting
+// to its browser. Any other refusal is not tried again.
+func slowLaunch(err error) bool {
+	var timeout interface{ Timeout() bool }
+	if errors.As(err, &timeout) && timeout.Timeout() {
+		return true
+	}
+	s := err.Error()
+	return strings.Contains(s, "session not created") && strings.Contains(s, "timed out")
+}
 
 // call sends a command and decodes its value into out, or returns the
 // driver's error. The driver has 30 s to answer.
@@ -374,7 +440,10 @@ func driveWebDriver(t *testing.T, d *webDriver, url string) (string, string) {
 // startWebDriver and stop ask, holding to safaridriver's rule of one
 // session at a time. When the file DEOX_FAKE_WEBDRIVER_SILENT names is
 // not there yet, it makes it and never answers, as the safaridriver of
-// main's Safari job did once.
+// main's Safari job did once. With DEOX_FAKE_WEBDRIVER_REFUSE set to
+// N:FILE it refuses the first N sessions asked of any of its processes
+// (counted in FILE) as safaridriver refused one when Safari was slow
+// to launch.
 func fakeWebDriver(log string) {
 	f, _ := os.OpenFile(log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	f.WriteString("start\n")
@@ -407,6 +476,22 @@ func fakeWebDriver(log string) {
 		case r.URL.Path == "/status":
 			reply(w, 200, map[string]any{"ready": open == ""})
 		case r.Method == "POST" && r.URL.Path == "/session":
+			if refuse := os.Getenv("DEOX_FAKE_WEBDRIVER_REFUSE"); refuse != "" {
+				var limit int
+				var file string
+				if i := strings.Index(refuse, ":"); i > 0 {
+					fmt.Sscan(refuse[:i], &limit)
+					file = refuse[i+1:]
+				}
+				b, _ := os.ReadFile(file)
+				if strings.Count(string(b), "refused\n") < limit {
+					f, _ := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+					f.WriteString("refused\n")
+					f.Close()
+					reply(w, 500, map[string]any{"error": "session not created", "message": "The session timed out while connecting to a Safari instance."})
+					return
+				}
+			}
 			if open != "" {
 				reply(w, 500, map[string]any{"error": "session not created", "message": "only one session at a time"})
 				return
@@ -476,5 +561,54 @@ func TestWebDriverShared(t *testing.T) {
 	wd.stop()
 	if n := starts(); n != 4 {
 		t.Errorf("a driver silent at its first start: %d starts in all, want 4", n)
+	}
+	// A browser slow to launch: the driver refuses a session as
+	// safaridriver did on main (timed out while connecting). Once, and
+	// the next try in the same driver opens it; twice, and the third
+	// opens it in a driver started afresh.
+	stopWebDrivers()
+	os.Unsetenv("DEOX_FAKE_WEBDRIVER_SILENT")
+	pause := sessionRetryPause
+	sessionRetryPause = 10 * time.Millisecond
+	defer func() { sessionRetryPause = pause }()
+	for _, c := range []struct{ refusals, starts int }{{1, 5}, {2, 7}} {
+		refused := filepath.Join(dir, fmt.Sprintf("refused%d", c.refusals))
+		t.Setenv("DEOX_FAKE_WEBDRIVER_REFUSE", fmt.Sprintf("%d:%s", c.refusals, refused))
+		wd = startWebDriver(t, self, ports, map[string]any{}, false)
+		if wd.session == "" {
+			t.Errorf("%d refusals: no session", c.refusals)
+		}
+		wd.stop()
+		if n := starts(); n != c.starts {
+			t.Errorf("%d refusals of a slow launch: %d starts in all, want %d", c.refusals, n, c.starts)
+		}
+		b, _ := os.ReadFile(refused)
+		if n := strings.Count(string(b), "refused\n"); n != c.refusals {
+			t.Errorf("the driver refused %d sessions, want %d", n, c.refusals)
+		}
+		stopWebDrivers()
+	}
+	if !slowLaunch(errors.New("POST /session: session not created: The session timed out while connecting to a Safari instance.")) {
+		t.Error("safaridriver's timeout is not taken for a slow launch")
+	}
+	if slowLaunch(errors.New("POST /session: session not created: only one session at a time")) {
+		t.Error("a refusal that is not a timeout is taken for a slow launch")
+	}
+	// A slow launch is tried sessionTries times; once a test's tries
+	// all timed out, a later test in that driver fails before launching
+	// anything, so that a browser that never launches costs the job one
+	// test's tries.
+	slow := errors.New("POST /session: session not created: The session timed out while connecting to a Safari instance.")
+	if !retryLaunch(1, slow) || !retryLaunch(2, slow) || retryLaunch(sessionTries, slow) {
+		t.Errorf("a slow launch is not tried %d times", sessionTries)
+	}
+	const other = "/no/such/driver"
+	if gaveUp(other) != "" {
+		t.Error("a driver gave up before any session failed")
+	}
+	giveUp(other)
+	defer gaveUpOn.Delete(other)
+	if gaveUp(other) == "" {
+		t.Error("a driver whose earlier tries all timed out is launched again")
 	}
 }
