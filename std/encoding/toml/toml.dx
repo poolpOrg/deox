@@ -272,12 +272,15 @@ struct Node {
     names: List[string]
     kids: List[int]
     index: Map[string, int]
-    line: int
+    // The byte of the text it was defined at: its line is found when it
+    // is needed (line_at, Lines), not as it is parsed, which would read
+    // the text from its start once for each value.
+    at: int
     depth: int
 }
 
-fn new_node(nodes: mut List[Node], how: int, line: int, depth: int) -> int {
-    nodes.push(Node{ how: how, leaf: Value.Bool(false), names: [string][], kids: [int][], index: [string, int]{}, line: line, depth: depth })
+fn new_node(nodes: mut List[Node], how: int, at: int, depth: int) -> int {
+    nodes.push(Node{ how: how, leaf: Value.Bool(false), names: [string][], kids: [int][], index: [string, int]{}, at: at, depth: depth })
     return nodes.len() - 1
 }
 
@@ -310,11 +313,44 @@ fn depth_of(nodes: List[Node], i: int) -> int {
     }
 }
 
-fn line_of(nodes: List[Node], i: int) -> int {
+fn at_of(nodes: List[Node], i: int) -> int {
     return match nodes.get(i) {
-        Some(n) => n.line
+        Some(n) => n.at
         None    => 0
     }
+}
+
+// The line node i was defined on, for a message.
+fn line_at(s: string, nodes: List[Node], i: int) -> int {
+    let (line, _) = place(s, at_of(nodes, i))
+    return line
+}
+
+// Where the lines of a text start, to find the line of a byte without
+// reading the text again.
+struct Lines {
+    starts: List[int]
+}
+
+fn lines_of(s: string) -> Lines {
+    let mut starts = [int][]
+    starts.push(0)
+    for i in 0..s.len() {
+        if s[i] == '\n' { starts.push(i + 1) }
+    }
+    return Lines{ starts: starts }
+}
+
+// The line, from 1, of the byte at.
+fn (l: Lines) line(at: int) -> int {
+    let mut lo: int = 0
+    let mut hi = l.starts.len()
+    // The last start at or before at.
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2
+        if (l.starts.get(mid) or 0) <= at { lo = mid } else { hi = mid }
+    }
+    return lo + 1
 }
 
 fn last_kid(nodes: List[Node], i: int) -> int {
@@ -347,12 +383,12 @@ fn close(nodes: mut List[Node], i: int) {
     for k in kids { close(&nodes, k) }
 }
 
-fn to_value(nodes: List[Node], i: int) -> Value {
+fn to_value(nodes: List[Node], i: int, lines: Lines) -> Value {
     let n = nodes.get(i) or return Value.Bool(false)
     if n.how == n_scalar { return n.leaf }
     if n.how == n_aot || n.how == n_static {
         let mut xs = [Value][]
-        for k in n.kids { xs.push(to_value(nodes, k)) }
+        for k in n.kids { xs.push(to_value(nodes, k, lines)) }
         return Array(xs)
     }
     let mut t = table()
@@ -361,8 +397,8 @@ fn to_value(nodes: List[Node], i: int) -> Value {
         let name = n.names.get(j) or ""
         t.index.insert(name, j)
         t.names.push(name)
-        t.vals.push(to_value(nodes, k))
-        t.lines.push(line_of(nodes, k))
+        t.vals.push(to_value(nodes, k, lines))
+        t.lines.push(lines.line(at_of(nodes, k)))
     }
     return Table(t)
 }
@@ -869,13 +905,13 @@ fn scalar(s: string, pos: mut int) -> Value! {
 // A value at pos, as a new node at depth.
 fn value(s: string, pos: mut int, nodes: mut List[Node], depth: int) -> int! {
     if pos >= s.len() { return fail(s, pos, "expected a value") }
-    let (line, _) = place(s, pos)
+    let from = pos
     let c = s[pos]
     if c == '[' || c == '{' {
         if depth > max_depth { return too_deep(s, pos) }
         pos += 1
         if c == '[' {
-            let a = new_node(&nodes, n_static, line, depth)
+            let a = new_node(&nodes, n_static, from, depth)
             loop {
                 skip_wsnc(s, &pos)?
                 if pos < s.len() && s[pos] == ']' {
@@ -896,7 +932,7 @@ fn value(s: string, pos: mut int, nodes: mut List[Node], depth: int) -> int! {
                 return fail(s, pos, "expected , or ] in an array")
             }
         }
-        let t = new_node(&nodes, n_dotted, line, depth)
+        let t = new_node(&nodes, n_dotted, from, depth)
         skip_ws(s, &pos)
         if pos < s.len() && s[pos] == '}' {
             pos += 1
@@ -923,7 +959,7 @@ fn value(s: string, pos: mut int, nodes: mut List[Node], depth: int) -> int! {
         }
     }
     let v = scalar(s, &pos)?
-    let n = new_node(&nodes, n_scalar, line, depth)
+    let n = new_node(&nodes, n_scalar, from, depth)
     nodes[n].leaf = v
     return Ok(n)
 }
@@ -935,7 +971,7 @@ fn keyval(s: string, pos: mut int, nodes: mut List[Node], t: int) -> ()! {
     if pos >= s.len() || s[pos] != '=' { return fail(s, pos, "expected = after the key") }
     pos += 1
     skip_ws(s, &pos)
-    let (line, _) = place(s, at)
+    let from = at
     let mut cur = t
     for i in 0..parts.len() - 1 {
         let k = parts.get(i) or ""
@@ -943,7 +979,7 @@ fn keyval(s: string, pos: mut int, nodes: mut List[Node], t: int) -> ()! {
             None    => {
                 let d = depth_of(nodes, cur) + 1
                 if d > max_depth { return too_deep(s, at) }
-                let n = new_node(&nodes, n_dotted, line, d)
+                let n = new_node(&nodes, n_dotted, from, d)
                 add_child(&nodes, cur, k, n)
                 cur = n
             }
@@ -955,17 +991,17 @@ fn keyval(s: string, pos: mut int, nodes: mut List[Node], t: int) -> ()! {
                 } else if how == n_header {
                     return fail(s, at, f"{dotted(prefix(parts, i + 1))} is a table with its own header, which a dotted key cannot add to")
                 } else {
-                    return fail(s, at, f"{dotted(prefix(parts, i + 1))} is {what(how)}, defined on line {line_of(nodes, c)}, and a dotted key cannot add to it")
+                    return fail(s, at, f"{dotted(prefix(parts, i + 1))} is {what(how)}, defined on line {line_at(s, nodes, c)}, and a dotted key cannot add to it")
                 }
             }
         }
     }
     let last = parts.get(parts.len() - 1) or ""
     if let Some(c) = child(nodes, cur, last) {
-        return fail(s, at, f"{dotted(parts)} is defined twice, first on line {line_of(nodes, c)}")
+        return fail(s, at, f"{dotted(parts)} is defined twice, first on line {line_at(s, nodes, c)}")
     }
     let v = value(s, &pos, &nodes, depth_of(nodes, cur) + 1)?
-    nodes[v].line = line
+    nodes[v].at = from
     add_child(&nodes, cur, last, v)
     return Ok
 }
@@ -974,7 +1010,7 @@ fn keyval(s: string, pos: mut int, nodes: mut List[Node], t: int) -> ()! {
 // the lines after it go into.
 fn header(s: string, pos: mut int, nodes: mut List[Node]) -> int! {
     let at = pos
-    let (line, _) = place(s, at)
+    let from = at
     let aot = pos + 1 < s.len() && s[pos + 1] == '['
     pos += if aot { 2 } else { 1 }
     let parts = key(s, &pos)?
@@ -993,7 +1029,7 @@ fn header(s: string, pos: mut int, nodes: mut List[Node]) -> int! {
             None    => {
                 let d = depth_of(nodes, cur) + 1
                 if d > max_depth { return too_deep(s, at) }
-                let n = new_node(&nodes, n_implicit, line, d)
+                let n = new_node(&nodes, n_implicit, from, d)
                 add_child(&nodes, cur, k, n)
                 cur = n
             }
@@ -1004,7 +1040,7 @@ fn header(s: string, pos: mut int, nodes: mut List[Node]) -> int! {
                 } else if how == n_aot {
                     cur = last_kid(nodes, c)
                 } else {
-                    return fail(s, at, f"{dotted(prefix(parts, i + 1))} is {what(how)}, defined on line {line_of(nodes, c)}, and a header cannot add to it")
+                    return fail(s, at, f"{dotted(prefix(parts, i + 1))} is {what(how)}, defined on line {line_at(s, nodes, c)}, and a header cannot add to it")
                 }
             }
         }
@@ -1015,32 +1051,32 @@ fn header(s: string, pos: mut int, nodes: mut List[Node]) -> int! {
     match child(nodes, cur, last) {
         None    => {
             if aot {
-                let a = new_node(&nodes, n_aot, line, d)
+                let a = new_node(&nodes, n_aot, from, d)
                 add_child(&nodes, cur, last, a)
-                let e = new_node(&nodes, n_header, line, d + 1)
+                let e = new_node(&nodes, n_header, from, d + 1)
                 nodes[a].kids.push(e)
                 return Ok(e)
             }
-            let n = new_node(&nodes, n_header, line, d)
+            let n = new_node(&nodes, n_header, from, d)
             add_child(&nodes, cur, last, n)
             return Ok(n)
         }
         Some(c) => {
             let how = how_of(nodes, c)
             if aot {
-                if how != n_aot { return fail(s, at, f"[[{dotted(parts)}]] adds to {what(how)}, defined on line {line_of(nodes, c)}, which is not an array of tables") }
-                let e = new_node(&nodes, n_header, line, d + 1)
+                if how != n_aot { return fail(s, at, f"[[{dotted(parts)}]] adds to {what(how)}, defined on line {line_at(s, nodes, c)}, which is not an array of tables") }
+                let e = new_node(&nodes, n_header, from, d + 1)
                 nodes[c].kids.push(e)
                 return Ok(e)
             }
             if how == n_implicit {
                 nodes[c].how = n_header
-                nodes[c].line = line
+                nodes[c].at = from
                 return Ok(c)
             }
-            if how == n_header { return fail(s, at, f"the table [{dotted(parts)}] is defined twice, first on line {line_of(nodes, c)}") }
-            if how == n_dotted { return fail(s, at, f"{dotted(parts)} is a table defined by dotted keys on line {line_of(nodes, c)}, and cannot have a header") }
-            return fail(s, at, f"{dotted(parts)} is {what(how)}, defined on line {line_of(nodes, c)}, and cannot have a header")
+            if how == n_header { return fail(s, at, f"the table [{dotted(parts)}] is defined twice, first on line {line_at(s, nodes, c)}") }
+            if how == n_dotted { return fail(s, at, f"{dotted(parts)} is a table defined by dotted keys on line {line_at(s, nodes, c)}, and cannot have a header") }
+            return fail(s, at, f"{dotted(parts)} is {what(how)}, defined on line {line_at(s, nodes, c)}, and cannot have a header")
         }
     }
 }
@@ -1066,7 +1102,7 @@ fn bad_utf8(s: string) -> int? {
 pub fn parse(s: string) -> Value! {
     if let Some(at) = bad_utf8(s) { return fail(s, at, "the text is not UTF-8") }
     let mut nodes = [Node][]
-    discard new_node(&nodes, n_header, 1, 0)
+    discard new_node(&nodes, n_header, 0, 0)
     let mut cur: int = 0
     let mut pos: int = 0
     loop {
@@ -1091,7 +1127,7 @@ pub fn parse(s: string) -> Value! {
         keyval(s, &pos, &nodes, cur)?
         end_of_line(s, &pos)?
     }
-    return Ok(to_value(nodes, 0))
+    return Ok(to_value(nodes, 0, lines_of(s)))
 }
 
 // The first n parts of a key.
