@@ -355,7 +355,7 @@ shareable (SPEC §6.3): tasks run on other threads at once. Put it in
 a sync.mutex, or move it into one task"</li>
 <li>"the task borrows line, which derives from buf, declared inside this
 with block and dropped before the scope waits; declare buf before
-the with, or capture an owned copy: let line = line.copy()"</li>
+the with, or capture an owned copy: let line = line"</li>
 <li>"task.Scope[FetchError] needs FetchError to hold a cancellation: add
 a variant Cancelled(task.Error), or use task.scope(), whose errors
 are boxed"</li>
