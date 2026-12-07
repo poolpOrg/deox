@@ -126,7 +126,8 @@ cancelled, in Chromium, WebKitGTK and Safari.</li>
 the two predicates in one place, so that code over an HTTP API
 builds for a server and for a page: either std/net/http's types
 move to a package std/web can import (std/net/http does not build
-for wasi), or both packages implement one interface.</li>
+for wasi), or both packages implement one interface. docs/http-one-client.md
+weighs the ways.</li>
 <li><strong>A body read as it arrives</strong>, as <code>Client.open</code> gives one: fetch's
 <code>ReadableStream</code>, read by a task.</li>
 <li><strong>A WebSocket in a page</strong> is a separate step of its own (#1102).</li>

@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One HTTP client on a server and in a page: a design sketch · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>http-one-client.md</b></nav>
+<main>
+<h1 id="one-http-client-on-a-server-and-in-a-page-a-design-sketch"><a href="#one-http-client-on-a-server-and-in-a-page-a-design-sketch">One HTTP client on a server and in a page: a design sketch</a></h1>
+<p>Status: proposed. It answers the second gap the web persona's survey
+names, code that calls an HTTP API built once for a server and once for
+a page, with three ways to get there and a choice for the user.</p>
+<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/1102">#1102</a>.</p>
+<h2 id="why"><a href="#why">Why</a></h2>
+<p>A program that talks to an HTTP API today writes it twice. On a server
+it uses std/net/http, or std/net/https for TLS, whose messages are
+<code>http.Request</code> and <code>http.Response</code>. In a page it uses std/web (#1116),
+whose messages are <code>web.Request</code> and <code>web.Response</code>, shaped like
+http's but distinct types. A library that wraps an API, a typed client
+for a service, cannot be one source for both: its functions return one
+family of types or the other.</p>
+<p>docs/web-client.md lists where the two clients differ. Most of the
+differences are the page's and stay whatever is chosen here (CORS, the
+headers a page may not send or see, no counting of redirects). What
+this sketch decides is whether the two keep two families of types.</p>
+<h2 id="what-std-has-to-build-on"><a href="#what-std-has-to-build-on">What std has to build on</a></h2>
+<ul>
+<li><strong>std/net/https is the precedent.</strong> It has a <code>Client</code> of its own and
+sends and returns <code>http.Request</code> and <code>http.Response</code>: one family of
+messages, two transports. A program written against http's messages
+works with either client.</li>
+<li><strong>http's messages need no network.</strong> In std/net/http/http.dx the
+sections Headers, Messages, Reading messages and Writing messages use
+<code>io</code>, <code>strings</code> and <code>net/url</code>, never <code>net</code>; only Client and Server
+connect. <code>net</code> does not build for a page, so http does not either,
+today, but only because those two sections are in the same file.</li>
+<li>**<code>http.Request.url</code> is a <code>url.Url</code>**, and <code>url.parse</code> keeps a
+relative URL as one, <code>/items/7?x=1</code> back as <code>/items/7?x=1</code>. A page's
+relative URLs fit http's request as it is.</li>
+<li><strong>deox has no type alias across packages</strong>: <code>type Request =
+http.Request</code> declares a new type. Two packages share a type only by
+both naming the one package's.</li>
+</ul>
+<h2 id="three-ways"><a href="#three-ways">Three ways</a></h2>
+<h3 id="a-https-messages-in-a-page-stdweb-sending-them-httpss-way"><a href="#a-https-messages-in-a-page-stdweb-sending-them-httpss-way">A. http's messages in a page, std/web sending them (https's way)</a></h3>
+<p>std/net/http's client and server sections move to files built where
+<code>net</code> is; its messages build everywhere, the page included. std/web's
+<code>Client</code> sends an <code>http.Request</code> and returns an <code>http.Response</code>, as
+https's does, and web's own <code>Request</code>, <code>Response</code> and <code>Headers</code> go.</p>
+<ul>
+<li>A library takes an <code>http.Request</code> and returns an <code>http.Response</code>
+everywhere; only the client it is given differs. An interface in
+http, <code>Sender</code> with <code>fn send(req: own Request) -&gt; Response!</code>, which
+<code>http.Client</code>, <code>https.Client</code> and <code>web.Client</code> all have, lets it take
+any.</li>
+<li><strong>Cost.</strong> http.dx splits in two or three files: the move, not a
+rewrite. Every program that uses std/web changes its type names
+(<code>web.Response</code> becomes <code>http.Response</code>); in the tree that is
+TestWeb's programs, examples/web, the UI test pages and the docs'
+fetch chapter. <code>Response.url</code>, which only a page has, becomes a field
+of http's response, empty on a server, or goes.</li>
+</ul>
+<h3 id="b-https-client-fetches-in-a-page-gos-way"><a href="#b-https-client-fetches-in-a-page-gos-way">B. http's client fetches in a page (Go's way)</a></h3>
+<p>A, and then std/net/http's own <code>client()</code> builds in a page too, its
+<code>send</code> going through the page's fetch: <code>http.get(url)</code> is the same
+call on a server and in a page. std/web keeps what is the page's alone,
+or becomes that client's page half.</p>
+<ul>
+<li>Nothing to choose for the common case: a library calls <code>http.get</code>.</li>
+<li><strong>Cost.</strong> A's, plus a client whose fields mean different things by
+target. <code>max_redirects</code> cannot be counted in a page, and <code>limits</code> and
+<code>user_agent</code> are the browser's. And a server still needs std/net/https
+for TLS while a page does not, so the one call is <code>https.get</code> on a
+server that fetches over TLS: B gives one client for plain HTTP only,
+unless https builds in a page as well.</li>
+</ul>
+<h3 id="c-stdweb-everywhere-a-facade"><a href="#c-stdweb-everywhere-a-facade">C. std/web everywhere (a facade)</a></h3>
+<p>std/web's file for every target but the page, today the "no page"
+error, sends through std/net/https instead. <code>web.get(url)</code> works on a
+server, over plain HTTP or TLS, and in a page, with web's own types,
+converted from http's on a server.</p>
+<ul>
+<li>One import for a library that only calls APIs, and no change to any
+existing program.</li>
+<li><strong>Cost.</strong> Two families of types stay: a program that also serves
+HTTP converts between web's and http's. Streaming bodies stay http's
+alone. On a server a response is copied once into web's types.</li>
+</ul>
+<h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
+<p>For A, the one recommended below:</p>
+<ol>
+<li><strong>http's messages build in a page.</strong> std/net/http's Client and
+Server sections move to files under <code>@build(os != "wasi")</code>, the
+messages stay in http.dx, and none/* keeps refusing the package as
+a whole. Test: <code>deox check -target wasi/wasm32 std/net/http</code>, and
+every existing http test unchanged.</li>
+<li><strong>std/web sends http's messages.</strong> <code>web.Client.send</code> takes an
+<code>http.Request</code> and returns an <code>http.Response</code>; web's own types go,
+and its callers in the tree follow. Test: TestWeb, TestWebBrowser
+and the UI tests, with their programs on http's types.</li>
+<li>**<code>http.Sender</code>.** The interface, held by <code>http.Client</code>,
+<code>https.Client</code> and <code>web.Client</code>. Test: one function over a <code>Sender</code>
+that runs against an httptest server under each, and in a page under
+node.</li>
+</ol>
+<h2 id="choices-for-the-user"><a href="#choices-for-the-user">Choices for the user</a></h2>
+<ol>
+<li><strong>Which way: A, B or C?</strong> Recommended: <strong>A</strong>. It is https's
+pattern, so std keeps one family of HTTP messages, and a library is
+one source over them. It costs a file split and a rename in the
+programs that use std/web, which are few and all in this tree. B is
+A plus a convenience that is only half true while TLS is https's
+(later, if wanted). C changes nothing but leaves two families, which
+is the gap itself for any program that both serves and calls.</li>
+<li>**<code>Response.url</code>** (where a page's redirects ended): a field of
+http's response, empty on a server, or dropped? Recommended: **a
+field**, which a server's client can fill as well with the last URL
+it followed.</li>
+<li><strong>The interface's name and home</strong>: <code>http.Sender</code> with <code>send</code>, or
+none, a library taking a function instead? Recommended:
+**<code>http.Sender</code>**, since https and web already have <code>send</code> with
+that signature, and an interface is what deox's generics take as a
+bound.</li>
+</ol>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
