@@ -22,7 +22,7 @@ fn (c: Cat) title() -> string { return f"cat {c.name}" }
 fn (c: mut Cat) bump() { c.name = f"{c.name}!" }
 
 fn show(x: Named) -> string { return x.title() }
-fn keep(x: own Named) -> string { return x.title() }
+fn keep(x: Named) -> string { return x.title() }
 fn stash(x: Named, xs: mut List[Named]) { xs.push(x) }           // keeps x: read from the body (#608 step 10)
 fn ret(x: Named) -> Named { return x }                             // keeps x
 fn later(x: Named) -> fn() -> string { return fn() => x.title() }  // keeps x

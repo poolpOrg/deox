@@ -39,19 +39,19 @@ struct Holder {
 }
 
 @noblock
-fn replace(h: mut Holder, s: own InField) => h.s = s
+fn replace(h: mut Holder, s: InField) => h.s = s
 
 @noblock
-fn set_elem(xs: mut List[InList], s: own InList) => xs[0] = s
+fn set_elem(xs: mut List[InList], s: InList) => xs[0] = s
 
 @noblock
-fn set_key(m: mut Map[int, InMap], s: own InMap) => m[1] = s
+fn set_key(m: mut Map[int, InMap], s: InMap) => m[1] = s
 
 struct IHolder {
     v: Named
 }
 
 @noblock
-fn replace_iface(h: mut IHolder, v: own Named) {
+fn replace_iface(h: mut IHolder, v: Named) {
     h.v = v  // ERROR "replace_iface is @noblock, but it drops a Named, an interface value whose drop is not known here"
 }

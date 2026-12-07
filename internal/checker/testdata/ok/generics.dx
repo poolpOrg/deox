@@ -35,7 +35,7 @@ fn largest[T: HasArea + copyable](xs: []T) -> Option[T] {
     return best
 }
 
-fn collect[I, T](it: own I) -> List[T] where I: Iterator, I.Item == T {
+fn collect[I, T](it: I) -> List[T] where I: Iterator, I.Item == T {
     let mut out = [T][]
     let mut iter = it
     while let Some(x) = iter.next() { out.push(x) }
