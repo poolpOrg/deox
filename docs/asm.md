@@ -1488,7 +1488,19 @@ Each step is one pull request, with its tests.
    assembles for `386`, so a `jmp 1b` is refused there; the block's
    label is `2`. Written where neither target can be built: the
    emitted assembly of both was assembled with clang and read, and CI
-   is where the program first ran on them. Left for the last part:
+   is where the program first ran on them.
+
+   The `arm` blocks did run where they were written, on a core and
+   not under an emulated Linux: `TestCortexMBlink` builds the same
+   program as firmware for the Cortex-M33 and runs it on qemu's
+   machine for it, under both backends, with the step-3 program
+   beside it; `TestRV32VirtBlink` runs the step-3 program in machine
+   mode on the riscv32 machine. The step-2 program of
+   `TestFreestanding` is not run as firmware: its second context is
+   compiled deox code on a stack of the program's, and a board's
+   host sets the limit the prologue checks, so it stops with "stack
+   overflow", as it should; the hosted program's second context is
+   written in assembly for that reason. Left for the last part:
    the interrupt-driven switches on the Cortex-M machines and on
    `qemu-system-riscv32`.
 6. **The persona page and the docs.** SPEC §9 and §12, SYNTAX §12,
