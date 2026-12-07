@@ -210,7 +210,26 @@ func TestPrograms(t *testing.T) {
 			// Methods' modes, read from their bodies and from the
 			// interfaces their types claim.
 			file:    "infermethod.dx",
-			wantOut: "1 1\nclose 6\ntake 16\nmeasure 7 7\nclose 8\ndrain 18\nclose 9\ndrain 109\nclose 10\nsink 30\n2 3 4 5\nclose 7\nclose 5\nclose 4\nclose 3\nclose 2\nclose 1\n",
+			wantOut: "1 1\nclose 6\ntake 16\nmeasure 7 7\nclose 8\ndrain 18\nclose 9\ndrain 109\nclose 10\nsink 30\nclose 11\ndrain 211\nclose 12\nsink 312\nclose 13\nopen 26\nclose 14\nafter take\ndrain 14\nclose 15\nclose 16\nsink 315 316\n2 3 4 5\nclose 7\nclose 5\nclose 4\nclose 3\nclose 2\nclose 1\n",
+		},
+		{
+			// The adapter when the method panics: the value an
+			// interface keeps and the method borrowed is dropped by
+			// the method table entry's handler.
+			file:      "adapterpanic.dx",
+			args:      []string{"value"},
+			wantOut:   "close 1 conn number 1, on the heap\n21\nclose 100 conn number 100, on the heap\n",
+			wantExit:  -1,
+			wantPanic: "conn 100 is refused",
+		},
+		{
+			// And at the call in a generic instance, where it is
+			// still the local the panic drops.
+			file:      "adapterpanic.dx",
+			args:      []string{"generic"},
+			wantOut:   "close 1 conn number 1, on the heap\n21\nclose 200 conn number 200, on the heap\n",
+			wantExit:  -1,
+			wantPanic: "conn 200 is refused",
 		},
 		{
 			file:    "shortforms.dx",
@@ -2045,6 +2064,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/shortforms.dx", must: true},
 		{file: "../checker/testdata/ok/infermode.dx", must: true},
 		{file: "../checker/testdata/ok/infermethod.dx", must: true},
+		{file: "../checker/testdata/ok/adapterpanic.dx", args: []string{"value"}, must: true},
+		{file: "../checker/testdata/ok/adapterpanic.dx", args: []string{"generic"}, must: true},
 		{file: "../checker/testdata/ok/handover.dx", must: true},
 		{file: "../checker/testdata/ok/arrowstmt.dx", must: true},
 		{file: "../checker/testdata/ok/matchtempnull.dx", must: true},

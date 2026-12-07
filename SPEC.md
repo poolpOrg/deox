@@ -6117,7 +6117,17 @@ methods with the same name, parameter types and modes, and result, and
 a receiver that fits the mode the interface asks for: a borrowed
 receiver fits `fn m()` and `fn m(mut)`, a `mut` receiver fits only
 `fn m(mut)`, and a method that consumes its receiver fits only
-`fn m(own)`. A method that
+`fn m(own)`. A parameter's mode may differ in one way: where the
+interface keeps a parameter, `own`, a method that only borrows it fits.
+The caller gives the value up, as the interface says, and it is
+dropped once the method has returned, or if it panics: by the
+interface value's method table, or at the call where the type stands
+for a type parameter. That drop is part of the call: where the
+interface's method declares an effect, `@realtime fn run(...)`, the
+drop keeps it, or
+the type is not used as the interface. The same holds for a function
+an interface asks of `Self`. The reverse does not fit: an interface that lends a value
+is not met by a method that keeps it. A method that
 is not `pub` belongs to its package: it satisfies interfaces declared
 in that package and no other, so that a private method cannot be
 called from outside through an interface.
