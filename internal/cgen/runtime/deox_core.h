@@ -1633,45 +1633,118 @@ static inline bool dx_all_zero(const void *p, dx_size n) {
  * element type by the backend so that copies are typed assignments
  * rather than memcpy calls of a runtime size, which cost more than the
  * comparisons did. */
-/* A stable sort: runs of DX_SORT_RUN sorted by insertion, then merged
- * bottom-up between two buffers in turn, so each pass copies every
- * element once rather than twice, and the result is copied back only
- * when it ended up in the scratch buffer. */
+/* A stable sort by merging. The list is first cut into runs: what is
+ * already in order is a run as long as it goes, what is strictly
+ * descending is one too, reversed where it lies (no two of its elements
+ * are equal, so their order is not at stake), and a run shorter than
+ * DX_SORT_RUN is filled up to it by insertion. A list in order, or in
+ * reverse, is then one run and costs its n - 1 comparisons; a random
+ * one is runs of DX_SORT_RUN, as it was when they were cut blindly.
+ *
+ * The runs are merged two by two, pass after pass, between two buffers
+ * in turn, so each pass copies every element once, and the result is
+ * copied back only when it ended in the scratch buffer.
+ *
+ * A merge runs two chains at once: one from the front, which takes the
+ * smaller head, and one from the back, which takes the larger tail,
+ * for as many steps as the shorter run has elements; what is left in
+ * the middle is merged from the front alone. Neither chain has a
+ * branch to guess, and each waits only on its own last step, where one
+ * chain alone waits on every load and comparison before it: on random
+ * integers that was most of the sort's time (bench/RESULTS.md,
+ * 2026-12-07). Equal elements stay in order: the front takes the left
+ * one of two equals, the back the right one.
+ *
+ * A comparison that is not an order (it answers differently for the
+ * same pair, or in a circle) can make the two chains claim the same
+ * element. They take one element each a step, so the counts of what is
+ * left then go below zero, and the merge is done again from the front
+ * alone, which copies every element once whatever it is told. The
+ * result is then some arrangement of the list's elements, each there
+ * once, as it was before. */
 #define DX_SORT_RUN 16
+#define DX_SORT_MERGE1(T, LESS, i_, ie_, j_, je_, k_) \
+	while (i_ < ie_ && j_ < je_) { \
+		bool r_ = LESS(ctx, &src[j_], &src[i_]); \
+		const T *p_ = r_ ? &src[j_] : &src[i_]; \
+		dst[k_++] = *p_; \
+		j_ += r_; \
+		i_ += !r_; \
+	} \
+	while (i_ < ie_) dst[k_++] = src[i_++]; \
+	while (j_ < je_) dst[k_++] = src[j_++];
 #define DX_SORT_BODY(T, LESS) \
 	if (n < 2) return; \
-	for (dx_size lo = 0; lo < n; lo += DX_SORT_RUN) { \
-		dx_size hi = lo + DX_SORT_RUN < n ? lo + DX_SORT_RUN : n; \
-		for (dx_size i = lo + 1; i < hi; i++) { \
-			T x = a[i]; \
-			dx_size j = i; \
-			while (j > lo && LESS(ctx, &x, &a[j - 1])) { a[j] = a[j - 1]; j--; } \
-			a[j] = x; \
+	dx_size *ends = malloc(((size_t)n / DX_SORT_RUN + 2) * sizeof *ends); \
+	if (ends == NULL) dx_panic_cstr("out of memory"); \
+	dx_size nr = 0; \
+	for (dx_size lo = 0; lo < n;) { \
+		dx_size hi = lo + 1; \
+		if (hi < n) { \
+			if (LESS(ctx, &a[hi], &a[lo])) { \
+				while (hi < n && LESS(ctx, &a[hi], &a[hi - 1])) hi++; \
+				for (dx_size i = lo, j = hi - 1; i < j; i++, j--) { T t_ = a[i]; a[i] = a[j]; a[j] = t_; } \
+			} else { \
+				while (hi < n && !LESS(ctx, &a[hi], &a[hi - 1])) hi++; \
+			} \
 		} \
+		if (hi - lo < DX_SORT_RUN) { \
+			dx_size want = lo + DX_SORT_RUN < n ? lo + DX_SORT_RUN : n; \
+			for (dx_size i = hi; i < want; i++) { \
+				T x = a[i]; \
+				dx_size j = i; \
+				while (j > lo && LESS(ctx, &x, &a[j - 1])) { a[j] = a[j - 1]; j--; } \
+				a[j] = x; \
+			} \
+			hi = want; \
+		} \
+		ends[nr++] = hi; \
+		lo = hi; \
 	} \
-	if (n <= DX_SORT_RUN) return; \
-	T *tmp = malloc(n * sizeof(T)); \
+	if (nr == 1) { free(ends); return; } \
+	T *tmp = malloc((size_t)n * sizeof(T)); \
 	if (tmp == NULL) dx_panic_cstr("out of memory"); \
 	T *src = a, *dst = tmp; \
-	for (dx_size width = DX_SORT_RUN; width < n; width *= 2) { \
-		for (dx_size lo = 0; lo < n; lo += 2 * width) { \
-			dx_size mid = lo + width < n ? lo + width : n; \
-			dx_size hi = lo + 2 * width < n ? lo + 2 * width : n; \
-			dx_size i = lo, j = mid, k = lo; \
-			while (i < mid && j < hi) { \
+	while (nr > 1) { \
+		dx_size lo = 0, out = 0; \
+		for (dx_size r = 0; r < nr; r += 2) { \
+			dx_size mid = ends[r]; \
+			if (r + 1 == nr) { \
+				/* A run without a partner goes across as it is. */ \
+				__builtin_memcpy(dst + lo, src + lo, (size_t)(mid - lo) * sizeof(T)); \
+				ends[out++] = mid; \
+				break; \
+			} \
+			dx_size hi = ends[r + 1]; \
+			dx_size m = mid - lo < hi - mid ? mid - lo : hi - mid; \
+			dx_size i = lo, j = mid, k = lo, ib = mid - 1, jb = hi - 1, kb = hi - 1; \
+			for (dx_size s = 0; s < m; s++) { \
 				bool r_ = LESS(ctx, &src[j], &src[i]); \
 				const T *p_ = r_ ? &src[j] : &src[i]; \
 				dst[k++] = *p_; \
 				j += r_; \
 				i += !r_; \
+				bool q_ = LESS(ctx, &src[jb], &src[ib]); \
+				const T *pb_ = q_ ? &src[ib] : &src[jb]; \
+				dst[kb--] = *pb_; \
+				ib -= q_; \
+				jb -= !q_; \
 			} \
-			while (i < mid) dst[k++] = src[i++]; \
-			while (j < hi) dst[k++] = src[j++]; \
+			dx_size ie = ib + 1, je = jb + 1; \
+			if (ie < i || je < j) { \
+				/* The chains disagree: the comparison is no order. */ \
+				i = lo; ie = mid; j = mid; je = hi; k = lo; \
+			} \
+			DX_SORT_MERGE1(T, LESS, i, ie, j, je, k) \
+			ends[out++] = hi; \
+			lo = hi; \
 		} \
+		nr = out; \
 		T *t_ = src; src = dst; dst = t_; \
 	} \
-	if (src != a) __builtin_memcpy(a, src, n * sizeof(T)); \
-	free(tmp);
+	if (src != a) __builtin_memcpy(a, src, (size_t)n * sizeof(T)); \
+	free(tmp); \
+	free(ends);
 /* The comparison through a pointer: for a comparator the backend cannot
  * name. */
 #define DX_DEFINE_SORT(name, T) \
