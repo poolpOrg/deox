@@ -61,9 +61,9 @@ no float gives. Today the program carries a numerator and a
 denominator in two <code>bigint.Int</code>s and reduces them by hand.</li>
 <li><strong>Complex arithmetic.</strong> An FFT, a filter's transfer function, a
 quantum state, the roots of a polynomial, a Mandelbrot set. Today
-each program declares its own <code>struct C { re: f64, im: f64 }</code> with
+each program declares its own <code>struct C { re: float, im: float }</code> with
 its own <code>mul</code>, and gets <code>exp</code> and <code>sqrt</code> with the branch cuts wrong.</li>
-<li><strong>Generic code.</strong> The same Gaussian elimination over <code>f64</code>, over
+<li><strong>Generic code.</strong> The same Gaussian elimination over <code>float</code>, over
 rationals exactly and over complex numbers, which is what
 docs/operators.md's <code>ring</code> and <code>field</code> are for, and which needs these
 two types to exist to be tested at all.</li>
@@ -125,7 +125,7 @@ programs that want speed over exactness use floats.</p>
 <li><code>rational.from_int(n: int)</code>, <code>from_bigint(n: bigint.Int)</code>,
 <code>from_ratio(num: bigint.Int, den: bigint.Int) -&gt; Option[Rational]</code>,
 <code>None</code> for a zero denominator, the result reduced.</li>
-<li><code>from_f64(x: f64) -&gt; Option[Rational]</code>: the exact value of the double,
+<li><code>from_f64(x: float) -&gt; Option[Rational]</code>: the exact value of the double,
 as <code>Fraction(0.1)</code> is; <code>None</code> for a NaN or an infinity.</li>
 <li><code>parse(s: string) -&gt; Result[Rational, Error]</code>: the forms Python's
 <code>Fraction(str)</code> takes, <code>"3/4"</code>, <code>"-7"</code>, <code>"1.25"</code>, <code>"1e-3"</code>, without
@@ -204,9 +204,9 @@ in the generic body, else the textbook formula with its overflow
 beyond <code>|b|</code> of 1e154 said in its comment. SPEC §11.8 allows no
 method for one instantiation, which is why <code>/</code> cannot be for floats
 only.</p>
-<p><code>f32</code> has no functions in std/math, which is all <code>f64</code>. A <code>float</code>
-generic body computes in <code>f64</code> and converts the result back, <code>math.exp(x
-as f64) as T</code>, which is how many C libraries compute <code>expf</code> and is
+<p><code>f32</code> has no functions in std/math, which is all <code>float</code>. A <code>floating</code>
+generic body computes in <code>float</code> and converts the result back,
+<code>math.exp(x as float) as T</code>, which is how many C libraries compute <code>expf</code> and is
 within an ulp of the correctly rounded <code>f32</code>.</p>
 <h2 id="errors"><a href="#errors">Errors</a></h2>
 <p>The library's, each with what to do:</p>

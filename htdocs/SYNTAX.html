@@ -210,7 +210,7 @@ fn log(msg: string) {             // no arrow: returns nothing, cannot fail
     ...
 }
 
-fn area(r: f64) -&gt; f64 =&gt; 3.14159 * r * r   // an expression body
+fn area(r: float) -&gt; float =&gt; 3.14159 * r * r   // an expression body
 fn greet(name: string) =&gt; println(f"hello, {name}")
 
 pub type Port = u16               // distinct named type, not an alias
@@ -261,7 +261,7 @@ let q = Quad([1, 2, 3, 4]) as [4]u8</pre>
 <h2 id="4-types"><a href="#4-types">4. Types</a></h2>
 <pre class="code">int  float       // the defaults: 64 bits on every target; every length and index is an int
 i8 i16 i32 i64 i128  u8 u16 u32 u64 u128  f32 f64  f16 bf16
-f64[m / s]  i64[eur_cent]   // a number with a unit of measure: a type of its own,
+float[m / s]  i64[eur_cent]   // a number with a unit of measure: a type of its own,
                  // erased before code generation (SPEC §3.3, docs/units.md);
                  // the brackets hold names of units, *, /, ** with an integer, 1
 bool  rune  string  bytes
@@ -342,7 +342,7 @@ let job = worker.current.take()           // a resource in an Option field: take
 <p>A function returns a value or a resource, never a borrow, so its
 signature says nothing about where its result comes from:</p>
 <pre class="code">fn (l: List[T]) get(i: int) -&gt; T?         // a copy of the element, in practice a count
-fn (m: mut Matrix) index_mut(i: int, j: int) -&gt; mut f64     // the place m[i, j] = x writes</pre>
+fn (m: mut Matrix) index_mut(i: int, j: int) -&gt; mut float     // the place m[i, j] = x writes</pre>
 <h2 id="5b-arguments-by-name-defaults-and-a-variadic-part"><a href="#5b-arguments-by-name-defaults-and-a-variadic-part">5b. Arguments by name, defaults, and a variadic part</a></h2>
 <p>An argument may be passed by name, in any order, after the ones passed
 by position: <code>connect(addr, retries: 5)</code>.</p>
@@ -379,13 +379,13 @@ not variadic; <code>extern "c"</code> functions have C's own <code>...</code> (�
 <p>Go's receiver syntax, because it reuses parameter modes without inventing
 anything. Field visibility is per field.</p>
 <pre class="code">pub struct Point {
-    pub x: f64
-    pub y: f64
+    pub x: float
+    pub y: float
 }
 
 pub enum Shape {
-    Circle(r: f64)
-    Rect(w: f64, h: f64)
+    Circle(r: float)
+    Rect(w: float, h: float)
     Empty
 }
 
@@ -394,11 +394,11 @@ pub enum Shape {
     mut parent: Option[borrow Node]    // mut: assigned through any borrow of the node
 }
 
-fn (p: Point) norm() -&gt; f64 =&gt; (p.x * p.x + p.y * p.y).sqrt()
-fn (p: mut Point) scale(k: f64) { p.x *= k; p.y *= k }
-fn (p: Point) into_tuple() -&gt; (f64, f64) =&gt; (p.x, p.y)
+fn (p: Point) norm() -&gt; float =&gt; (p.x * p.x + p.y * p.y).sqrt()
+fn (p: mut Point) scale(k: float) { p.x *= k; p.y *= k }
+fn (p: Point) into_tuple() -&gt; (float, float) =&gt; (p.x, p.y)
 
-fn (s: Shape) area() -&gt; f64 {
+fn (s: Shape) area() -&gt; float {
     match s {
         Circle(r)  =&gt; 3.14159 * r * r
         Rect(w, h) =&gt; w * h
@@ -445,8 +445,8 @@ function take the name of a variant, or of what the language defines
 on the type itself: <code>E.count()</code> and <code>E.from_ordinal(n)</code> on an enum
 (§20), and on a type declared over a number the conversions and
 arithmetic of §14 and its limits. Every numeric type has those:
-<code>u32.max</code>, <code>i64.min</code>, <code>f64.max</code>, <code>f64.min</code> (the most negative finite
-value) and <code>f64.epsilon</code> are constants of the type.</p>
+<code>u32.max</code>, <code>i64.min</code>, <code>float.max</code>, <code>float.min</code> (the most negative finite
+value) and <code>float.epsilon</code> are constants of the type.</p>
 <p>A destructor is a method with a reserved name, and a type that has one
 is a resource: it moves instead of being copied (SPEC §2.1).</p>
 <pre class="code">fn (f: File) drop() =&gt; close(f.fd)</pre>
@@ -457,7 +457,7 @@ type that declares <code>equals</code>, <code>hash</code>, <code>compare</code> 
 own.</p>
 <h2 id="7-interfaces-and-generics"><a href="#7-interfaces-and-generics">7. Interfaces and generics</a></h2>
 <pre class="code">pub interface Shape {
-    fn area() -&gt; f64
+    fn area() -&gt; float
 }
 
 pub interface Iterator {
@@ -465,15 +465,15 @@ pub interface Iterator {
     fn next(mut) -&gt; Option[Item]
 }
 
-struct Circle : Shape { r: f64 }       // optional claim; compiler checks it
+struct Circle : Shape { r: float }       // optional claim; compiler checks it
 
 pub fn largest[T: Shape](xs: []T) -&gt; T?
 pub fn collect[I, T](it: I) -&gt; List[T] where I: Iterator, I.Item == T
 fn zeroed[N: int]() -&gt; [N]u8             // N is also an int in the body: for i in 0..N
-fn mean[U: unit](xs: []f64[U]) -&gt; f64[U] // U is a unit in the body, inferred by matching (SPEC §3.3)
+fn mean[U: unit](xs: []float[U]) -&gt; float[U] // U is a unit in the body, inferred by matching (SPEC §3.3)
 let v = mean[m / s](vs)                  // a unit argument written out: names, *, /, 1
-struct Vec3[U: unit] { x: f64[U], y: f64[U], z: f64[U] }
-fn (a: Vec3[U]) dot(b: Vec3[U]) -&gt; f64[U**2] // U is a unit of the method
+struct Vec3[U: unit] { x: float[U], y: float[U], z: float[U] }
+fn (a: Vec3[U]) dot(b: Vec3[U]) -&gt; float[U**2] // U is a unit of the method
 let p: Vec3[m / s] = Vec3{ x: 1.0, y: 0.0, z: 0.0 }
 
 let xs = [int][]                       // an empty List[int]
@@ -1099,7 +1099,7 @@ left.</p>
 <pre class="code">postfix   x.f   t.0   x[i]   f(x)   x?
 unary     -x   !x   ~x   &amp;x   *p   &lt;-ch   shared x
                                         (&amp; only at a call site; * only in unsafe)
-as        x as T                        (-x as u8 converts -x; a * b as f64 converts b)
+as        x as T                        (-x as u8 converts -x; a * b as float converts b)
 power     **                            (-x ** 2 and a ** b ** c refused)
 mul       *   /   %   &lt;&lt;   &gt;&gt;   &amp;
 add       +   -   |   ^
@@ -1119,10 +1119,10 @@ and a <code>Map</code> by key: <code>m[k]</code> is the value of a key that is t
 read or to change in place (<code>m[k] += 1</code>, <code>m[k].items.push(x)</code>), and a
 panic on a key that is not; <code>m[k] = v</code> inserts or replaces
 (SPEC §8.2). On a type of the program's own, <code>m[i]</code> and <code>m[i, j]</code>
-call its method <code>fn (m: Matrix) index(i: int, j: int) -&gt; f64</code>, with
+call its method <code>fn (m: Matrix) index(i: int, j: int) -&gt; float</code>, with
 as many indices as it takes. Where the element is changed (<code>m[i, j]
 = x</code>, <code>m[i, j] += x</code>, <code>&amp;m[i, j]</code>, a <code>mut</code> method on it) they call
-<code>fn (m: mut Matrix) index_mut(i: int, j: int) -&gt; mut f64</code> instead,
+<code>fn (m: mut Matrix) index_mut(i: int, j: int) -&gt; mut float</code> instead,
 whose result is the place to change (SPEC §3.1).</li>
 <li><code>t.0</code>, <code>t.1</code> select a tuple's elements by position, counted from
 zero: places to read, to assign through a mutable tuple (<code>t.0 = 1</code>),
@@ -1160,7 +1160,7 @@ k</code>, <code>k * v</code> and <code>v *= k</code> are <code>v.scale(k)</code>
 unscale(k: f32) -&gt; Vec</code> beside it, <code>v / k</code> and <code>v /= k</code> are
 <code>v.unscale(k)</code>. The operands are still evaluated as written, <code>k</code>
 before <code>v</code> in <code>k * v</code>. <code>k / v</code> and <code>v % k</code> are refused, and so is a
-number of another type, <code>v * x as f64</code> says which to write; a literal
+number of another type, <code>v * x as float</code> says which to write; a literal
 takes the scalar's type. A compound assignment is the assignment
 written out, so its target is a variable or a field. Nothing traps
 unless the method does (SPEC §3.1).</p>
@@ -1170,9 +1170,9 @@ one unit on both sides, <code>*</code> and <code>/</code> combine the units, a s
 the left operand's, a literal takes the unit wanted of it beside
 <code>+ - %</code> and a comparison and none beside <code>*</code> and <code>/</code>, and a unit's
 name is the constant one of that unit: <code>x * m</code> attaches a unit,
-<code>(d / m) as f64</code> and <code>d as f64</code> strip one, <code>x as f64[m]</code> attaches one.
+<code>(d / m) as float</code> and <code>d as float</code> strip one, <code>x as float[m]</code> attaches one.
 A change of scale is named on the type it goes to:
-<code>f64[m].rescale(trip)</code> of an <code>f64[km]</code> multiplies by 1000, and
+<code>float[m].rescale(trip)</code> of a <code>float[km]</code> multiplies by 1000, and
 <code>i64[eur_cent].rescale(price)</code> of an <code>i64[EUR]</code> by 100.</li>
 <li>Arithmetic that does not trap is a call on the type (SPEC §4.3):
 <code>u64.wrapping_mul(a, b)</code>, <code>u8.saturating_add(a, b)</code>,
@@ -1192,7 +1192,7 @@ dereferences twice, but <code>a**p</code> is a power, and <code>a * *p</code> th
 <li>A conversion is written <code>x as T</code>, not as a call: <code>x as i32</code> widens
 or traps on narrowing (SPEC §4.4). The two that change the value are
 calls on the type: <code>i8.truncate(x)</code> chops bits; <code>u8.saturate(x)</code> clamps,
-and takes a float too; <code>x as f64</code> and <code>x as int</code> cross between integers
+and takes a float too; <code>x as float</code> and <code>x as int</code> cross between integers
 and floats under the rules of §4.4. <code>b as u64</code> of a <code>bool</code> is 0 or 1;
 the way back is <code>x != 0</code>. <code>xs as []f64</code> views a <code>[]float</code> as a
 <code>[]f64</code>, and <code>xs as []i64</code> a <code>[]int</code>, either way and for free;
@@ -1685,7 +1685,7 @@ send, loses its braces when <code>x</code> prints on one line. The body of an
 in, a block or <code>=&gt; statement</code> (§8): neither is rewritten into the other.
 A closure's body stays as written too, <code>fn(x) { return x * 2 }</code> or
 <code>fn(x) =&gt; x * 2</code>.</p>
-<pre class="code">fn area(r: f64) -&gt; f64 =&gt; 3.14159 * r * r
+<pre class="code">fn area(r: float) -&gt; float =&gt; 3.14159 * r * r
 fn log(s: string) =&gt; println(s)</pre>
 <p>A <code>select</code> arm whose body is a single statement that began on the
 arm's line keeps it there, unless the line would pass column 100; any

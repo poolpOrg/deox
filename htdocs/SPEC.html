@@ -770,7 +770,7 @@ path of fields, since an element would be located twice. The operands
 have one type because that is what the built-in operators promise and
 what a reader assumes: <code>a * b</code> has the type of <code>a</code> and of <code>b</code>. The
 language has no overloading, so a type has one <code>mul</code>; were it free to
-take an <code>f64</code>, <code>*</code> would mean a product of two matrices in one library
+take a <code>float</code>, <code>*</code> would mean a product of two matrices in one library
 and a scaling in the next, and the left operand's type would have to
 be known to read either. <strong>A number beside the type</strong> is the one
 exception, and it has one meaning too: a type's single method <code>fn (v:
@@ -787,7 +787,7 @@ its operands are still evaluated as written, <code>k</code> first. <code>k / v</
 % k</code> are refused, since neither has one meaning. A value of another
 number type is refused with the conversion to write, <code>v * k as f32</code>; a
 literal takes the scalar's type as it takes any type wanted of it
-(§4.2). A <code>scale</code> of another shape, <code>fn (p: mut Point) scale(k: f64)</code>,
+(§4.2). A <code>scale</code> of another shape, <code>fn (p: mut Point) scale(k: float)</code>,
 is a method and no operator, and <code>p * 2.0</code> on its type says so. A
 method named <code>add</code> of another shape (a set's <code>add(x)</code>) is no
 operator, and using <code>+</code> on its type says so.
@@ -819,7 +819,7 @@ the receiver and the indices borrowed, no type parameter and at least
 one index, makes <code>m[i, j]</code> the call <code>m.index(i, j)</code>, with as many
 indices as the method takes. Its result is a value, as any result is
 (§2.9), so <code>let e = m[i, j]</code> is a value as <code>let v = xs[i]</code> is, and
-<code>index</code> may return a row, a <code>List[f64]</code> among others, so that
+<code>index</code> may return a row, a <code>List[float]</code> among others, so that
 <code>m[i][j]</code> indexes the row. A range is refused there, since the method
 takes indices. <strong>An element changed</strong>, assigned (<code>m[i, j] = x</code>),
 changed by a compound assignment (<code>m[i, j] += x</code>), passed by <code>&amp;</code>, the
@@ -1004,18 +1004,18 @@ m</code> declares a base unit, a dimension of its own; <code>unit N = kg * m /
 s**2</code> an alias, another name for a product of base units, and <code>unit
 rad = 1</code> an alias of no unit at all. A unit is a name of its package,
 exported with <code>pub</code> and named across packages as a type is. Any
-built-in number may carry one, <code>f64[m/s]</code>, <code>i64[eur_cent]</code>: the
+built-in number may carry one, <code>float[m/s]</code>, <code>i64[eur_cent]</code>: the
 bracket after a number's name holds a unit expression, names, <code>*</code>,
 <code>/</code>, <code>**</code> with an integer and parentheses, since no built-in number
 takes a type argument. A number with a unit is a type of its own:
-<code>f64[m]</code> and <code>f64[s]</code> are two types, <code>f64[N]</code> and <code>f64[kg*m/s**2]</code> one,
-and <code>type Speed = f64[m/s]</code> names one as §3.3 names any type. The
+<code>float[m]</code> and <code>float[s]</code> are two types, <code>float[N]</code> and <code>float[kg*m/s**2]</code> one,
+and <code>type Speed = float[m/s]</code> names one as §3.3 names any type. The
 operators keep their meaning and gain a rule on units: <code>+</code>, <code>-</code>, <code>%</code>
 and the comparisons need the same unit on both sides, and refuse two
 with the difference named, <code>the units differ by m/s</code>, which is what a
 missing factor looks like; <code>*</code> adds the vectors and <code>/</code> subtracts
-them, so <code>f64[m] / f64[s]</code> is an <code>f64[m/s]</code> and <code>f64[m] / f64[m]</code> a
-plain <code>f64</code>, which is the one departure from §3.1's rule that an
+them, so <code>float[m] / float[s]</code> is a <code>float[m/s]</code> and <code>float[m] / float[m]</code> a
+plain <code>float</code>, which is the one departure from §3.1's rule that an
 operator's operands have one type, for a meaning that is the
 language's and the same for every unit; <code>-x</code> keeps the unit, and a
 shift keeps the left operand's and takes a count with none. A literal
@@ -1025,14 +1025,14 @@ metres; beside <code>*</code> and <code>/</code> it is a scale and has none. A u
 in an expression is the untyped constant one of that unit, so <code>x * m</code>
 attaches a unit to a plain <code>x</code> without a multiplication, <code>9.81 * m /
 (s * s)</code> is a constant with a unit that takes <code>f32</code> or <code>f64</code> from its
-context, and <code>(d / m) as f64</code> strips one. <code>x as T</code> is the conversion
-of §4.4 and never changes a unit into another: <code>x as f64[m]</code> attaches
-<code>m</code> to a plain <code>x</code>, <code>d as f64</code> strips it, <code>n as f64[m]</code> converts an
-<code>i32[m]</code> and keeps the unit, and <code>t as f64[m]</code> of an <code>f64[s]</code> is
+context, and <code>(d / m) as float</code> strips one. <code>x as T</code> is the conversion
+of §4.4 and never changes a unit into another: <code>x as float[m]</code> attaches
+<code>m</code> to a plain <code>x</code>, <code>d as float</code> strips it, <code>n as float[m]</code> converts an
+<code>i32[m]</code> and keeps the unit, and <code>t as float[m]</code> of a <code>float[s]</code> is
 refused. A number
 with a unit has the arithmetic but is not <code>numeric</code>: a generic body
 checked once could not tell that a square metre is not a metre.
-Units are erased before code generation: <code>f64[m]</code> is a <code>double</code> to
+Units are erased before code generation: <code>float[m]</code> is a <code>double</code> to
 both backends, so a program with units compiles to the code of the
 same program without them. An <code>extern "c"</code> declaration may give its
 parameters and result units, <code>extern "c" fn hypot(x: f64[m], y:
@@ -1046,46 +1046,46 @@ value with its unit, <code>2.5 m/s</code>; a build without <code>-g</code> has n
 it.</p>
 <p>A <strong>scaled unit</strong>, <code>unit km = 1000 * m</code>, <code>unit eur_cent = EUR / 100</code>
 or <code>unit deg = (math.pi / 180.0) * rad</code>, is a symbol of its own:
-<code>f64[km]</code> and <code>f64[m]</code> are two types, and <code>+</code>, a comparison, an
+<code>float[km]</code> and <code>float[m]</code> are two types, and <code>+</code>, a comparison, an
 assignment or <code>as</code> between them is refused with how they relate, <code>1
-km is 1000 m</code>, and the edit, <code>f64[m].rescale(x)</code>. Its factor is
+km is 1000 m</code>, and the edit, <code>float[m].rescale(x)</code>. Its factor is
 positive and constant: number literals and package-level <code>let</code>s of
 constant numbers, joined by <code>*</code>, <code>/</code> and <code>**</code>; a number has no other
-place in a unit, so <code>f64[1000 * m]</code> is refused. <code>T.rescale(x)</code> changes
+place in a unit, so <code>float[1000 * m]</code> is refused. <code>T.rescale(x)</code> changes
 the scale: <code>x</code>'s unit and <code>T</code>'s are one dimension once every scaled
 unit is replaced by its definition, and the value is multiplied by the
 ratio of their factors, computed exactly and rounded once to <code>T</code>, so
-<code>f64[m / s].rescale(v)</code> of an <code>f64[km / h]</code> multiplies by 1000/3600.
+<code>float[m / s].rescale(v)</code> of a <code>float[km / h]</code> multiplies by 1000/3600.
 The number is not converted, <code>T</code> and <code>x</code> are one numeric type, and a
 constant <code>x</code> takes <code>T</code>'s. On an integer the ratio is an integer and the
 multiplication traps on overflow (§4.3); a ratio below one, the way
 from cents back to euros, is refused, since it would drop a remainder.
-A <strong>unit parameter</strong>, <code>fn mean[U: unit](xs: []f64[U]) -&gt; f64[U]</code>, is
+A <strong>unit parameter</strong>, <code>fn mean[U: unit](xs: []float[U]) -&gt; float[U]</code>, is
 a compile-time parameter bounded by <code>unit</code>. In the body <code>U</code> is a unit
-of its own, so the body is checked once: <code>sum + x</code> of two <code>f64[U]</code> is
+of its own, so the body is checked once: <code>sum + x</code> of two <code>float[U]</code> is
 accepted and <code>x + 1.0 * m</code> is refused, whatever <code>U</code> is. A call infers
-<code>U</code> by matching, not solving: an argument whose type is <code>f64[U**k]</code>
-times known units, against an <code>f64</code> with a unit, binds <code>U</code> to what is
+<code>U</code> by matching, not solving: an argument whose type is <code>float[U**k]</code>
+times known units, against a <code>float</code> with a unit, binds <code>U</code> to what is
 left once the known units are divided out, each exponent divided by
 <code>k</code>; an exponent that is not a multiple of <code>k</code> is refused, naming the
-unit whose exponent it is. A result wanted, <code>let z: f64[kg] =
+unit whose exponent it is. A result wanted, <code>let z: float[kg] =
 zero()</code>, binds <code>U</code> too. A constant with no unit binds nothing, and a
 <code>U</code> that only such constants were passed for is no unit, so
-<code>math.sqrt(2.0)</code> is the root of an <code>f64</code>. A <code>U</code> that nothing binds is
+<code>math.sqrt(2.0)</code> is the root of a <code>float</code>. A <code>U</code> that nothing binds is
 refused with the edit, <code>zero[m]()</code>, and is written in brackets as a
 unit expression of names, <code>*</code>, <code>/</code> and <code>1</code>: <code>mean[m / s](vs)</code>.
 Units are erased, so a function generic only in units has one
 instance, compiled as a function not generic; one generic in types as
 well has an instance for each binding of its type parameters alone.
-<code>math.sqrt</code> is <code>fn sqrt[U: unit](x: f64[U**2]) -&gt; f64[U]</code>: the root
-of an <code>f64[m**2]</code> is an <code>f64[m]</code>, and of an <code>f64[m**3]</code> is refused.
+<code>math.sqrt</code> is <code>fn sqrt[U: unit](x: float[U**2]) -&gt; float[U]</code>: the root
+of a <code>float[m**2]</code> is a <code>float[m]</code>, and of a <code>float[m**3]</code> is refused.
 A struct, an enum or a named type may have unit parameters,
-<code>struct Vec3[U: unit] { x: f64[U], y: f64[U], z: f64[U] }</code>. Its
+<code>struct Vec3[U: unit] { x: float[U], y: float[U], z: float[U] }</code>. Its
 argument is a unit expression, <code>Vec3[m / s]</code>, and <code>Vec3[m]</code> and
 <code>Vec3[s]</code> are two types: one is refused where the other is wanted,
-and a call infers <code>U</code> from a <code>Vec3[m]</code> as from an <code>f64[m]</code>. A receiver
+and a call infers <code>U</code> from a <code>Vec3[m]</code> as from a <code>float[m]</code>. A receiver
 <code>Vec3[U]</code> makes <code>U</code> a unit of the method, whose body is checked once
-and may return <code>f64[U**2]</code> or <code>Vec3[U / s]</code>. Units are erased, so
+and may return <code>float[U**2]</code> or <code>Vec3[U / s]</code>. Units are erased, so
 every <code>Vec3[...]</code> has the layout of a <code>Vec3</code> without units and a
 method of a type generic only in units has one instance.
 The package <code>units/si</code> declares the SI's base units, its derived
@@ -3021,7 +3021,7 @@ with the first sentence of its documentation:</p>
 <li><code>linalg/sparse</code>: Sparse matrices and their solvers (docs/numerics.md, "Large and sparse systems"): Coo, triplets in any order, to build one; Csr, compressed rows, and Csc, compressed columns, to compute with; a sparse LU, and conjugate gradients and GMRES.</li>
 <li><code>literal</code>: The shapes a type takes a literal in.</li>
 <li><code>log</code>: Logging: lines with a level, a time and a prefix, to stderr through the package's functions or to any io.Writer through a Logger.</li>
-<li><code>math</code>: Mathematics: the floating-point functions of the C library on f64, which follow IEEE 754 and answer NaN or an infinity instead of failing, a few integer helpers, and bit counts.</li>
+<li><code>math</code>: Mathematics: the floating-point functions of the C library on float, which follow IEEE 754 and answer NaN or an infinity instead of failing, a few integer helpers, and bit counts.</li>
 <li><code>math/bigfloat</code>: Floats of any precision, correctly rounded: the precision is part of the type, Float[P], P bits of significand, and every operation gives the exact result rounded once, as MPFR does (docs/bigfloat.md).</li>
 <li><code>math/bigint</code>: Integers of any size: Int, a sign and as many limbs of 64 bits as the value needs.</li>
 <li><code>math/complex</code>: Complex numbers over any number type: Complex[T], a real and an imaginary part.</li>
@@ -3030,7 +3030,7 @@ with the first sentence of its documentation:</p>
 <li><code>math/poly</code>: Polynomials in one variable over any ring: Poly[T], dense, its coefficients from the constant term up.</li>
 <li><code>math/random</code>: Pseudo-random numbers: a seeded generator (xoshiro256**) that is deterministic from its seed, and entropy from the operating system to seed it when reproducibility is not wanted.</li>
 <li><code>math/rational</code>: Exact rational numbers: Rational, a fraction of two bigint.Int in lowest terms.</li>
-<li><code>math/special</code>: Special functions over f64: the gamma function and its relatives, the error function and its inverse, the Bessel functions of integer order, and the regularised incomplete gamma and beta functions with their inverses (docs/special.md).</li>
+<li><code>math/special</code>: Special functions over float: the gamma function and its relatives, the error function and its inverse, the Bessel functions of integer order, and the regularised incomplete gamma and beta functions with their inverses (docs/special.md).</li>
 <li><code>math/sym</code>: Symbolic expressions (docs/symbolic.md): Expr, an exact expression in symbols, rationals, π, e and i, and the elementary functions, always in a canonical form.</li>
 <li><code>net</code>: TCP and UDP sockets.</li>
 <li><code>net/http</code>: HTTP/1.1 over net: a client that follows redirects and reads Content-Length, chunked and close-delimited bodies, and a server that keeps connections alive and hands each request to a Handler.</li>

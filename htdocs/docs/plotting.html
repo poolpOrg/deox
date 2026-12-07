@@ -109,11 +109,11 @@ every machine, under both backends. This is what makes a chart a
 golden file.</p>
 <pre class="code" data-lang="dx">import "plot"
 
-let xs = [f64][]
-let ys = [f64][]
+let xs = [float][]
+let ys = [float][]
 for i in 0..100 {
-    xs.push(i as f64 / 10.0)
-    ys.push(math.sin(i as f64 / 10.0))
+    xs.push(i as float / 10.0)
+    ys.push(math.sin(i as float / 10.0))
 }
 let c = plot.line(xs, ys).title("sin x").x_label("x").y_label("sin x")
 c.write("sin.svg")?            // or sin.png, once step 3 is in: chosen by the extension</pre>
@@ -125,16 +125,16 @@ returns the chart changed. A chart is an ordinary value, so a function
 can take one, add to it and return it.</p>
 <h2 id="chart-kinds"><a href="#chart-kinds">Chart kinds</a></h2>
 <ul>
-<li><strong>Line</strong>: <code>line(xs: []f64, ys: []f64)</code>. Points joined in the order
+<li><strong>Line</strong>: <code>line(xs: []float, ys: []float)</code>. Points joined in the order
 given. A NaN in <code>ys</code> breaks the line, as in matplotlib, so a gap in a
 measurement stays a gap.</li>
-<li><strong>Scatter</strong>: <code>scatter(xs: []f64, ys: []f64)</code>. One marker per point:
+<li><strong>Scatter</strong>: <code>scatter(xs: []float, ys: []float)</code>. One marker per point:
 a circle by default, or <code>.marker(Marker.Square)</code> and the others, and
 <code>.radius(r)</code>.</li>
-<li><strong>Bar</strong>: <code>bar(labels: []string, values: []f64)</code>. A category axis,
+<li><strong>Bar</strong>: <code>bar(labels: []string, values: []float)</code>. A category axis,
 one bar per label, in the order given. Several bar series stand side
 by side in each category. <code>.stacked()</code> piles them up instead.</li>
-<li><strong>Histogram</strong>: <code>histogram(values: []f64, bins: Bins)</code>. <code>Bins</code> is
+<li><strong>Histogram</strong>: <code>histogram(values: []float, bins: Bins)</code>. <code>Bins</code> is
 <code>Bins.Count(n)</code>, <code>Bins.Width(w)</code> or <code>Bins.Edges(e)</code>, and <code>Bins.Auto</code>
 by default, which is NumPy's "auto" rule, from std/stats: the
 narrower of the Freedman–Diaconis and Sturges widths. std/stats
@@ -176,18 +176,18 @@ that it never depends on how the C library prints a float.</p>
 // A Result: the columns are checked at run time.
 let c = plot.line_of(f, "step", "loss")?.line_of(f, "step", "val_loss")?.y_log()
 
-let t: Tensor[f64] = ...                          // shape [n] or [n, 2]
+let t: Tensor[float] = ...                          // shape [n] or [n, 2]
 let h = plot.histogram(t.data(), plot.Bins.Auto)
 let l = plot.line_of_tensor(t)?</pre>
 <ul>
 <li><code>line_of(f: Frame, x: string, y: string)</code>, <code>scatter_of</code> and
 <code>bar_of</code> read two columns. <code>histogram_of</code> reads one. A column of
-<code>i64</code>, <code>f64</code> or <code>Decimal</code> is converted to <code>f64</code>; a string column is
+<code>i64</code>, <code>float</code> or <code>Decimal</code> is converted to <code>float</code>; a string column is
 the labels of a bar chart; a null is a NaN. A missing column, or one
 of a type that is not a number, is <code>frame.Error</code>'s <code>NoColumn</code> or
 <code>Mistyped</code>, the first with the message that <code>f.column</code> gives. The series is named
 after the y column.</li>
-<li>A <code>Tensor[T]</code> is read through <code>data()</code> and <code>to[f64]()</code>: shape <code>[n]</code>
+<li>A <code>Tensor[T]</code> is read through <code>data()</code> and <code>to[float]()</code>: shape <code>[n]</code>
 is ys over 0..n, and shape <code>[n, 2]</code> is the points. Any other rank is
 an error that names the shape (<code>shape_text()</code>).</li>
 </ul>

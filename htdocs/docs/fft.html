@@ -112,10 +112,10 @@ tasks of a scope is in a file of its own under
 import "math/complex"
 
 let xs = [complex.of(1.0, 0.0), complex.of(2.0, 0.0), complex.of(0.0, 1.0)]
-let ys = fft.forward(xs[..])        // a List[complex.Complex[f64]] of 3
+let ys = fft.forward(xs[..])        // a List[complex.Complex[float]] of 3
 let back = fft.inverse(ys[..])      // xs again, within the bound below
 
-let signal: List[f64] = samples()   // 48000 real samples
+let signal: List[float] = samples()   // 48000 real samples
 let spec = fft.forward_real(signal[..]) // 24001 bins, 0 Hz to Nyquist
 let hz = fft.real_freqs(48000, 1.0 / 48000.0)</pre>
 <ul>
@@ -141,7 +141,7 @@ bin n/2 when n is even, are ignored, as NumPy ignores them.</li>
 <p>A free function builds what the transform needs each time it is
 called. A program that transforms many signals of one length makes a
 plan once:</p>
-<pre class="code">let p = fft.Plan[f64].new(4096)
+<pre class="code">let p = fft.Plan[float].new(4096)
 for frame in frames {
     let mut buf = frame.copy()
     p.forward(&amp;buf[..])         // in place
@@ -167,7 +167,7 @@ allocates it.</li>
 <li><strong>The real plan</strong> is <code>fft.RealPlan[T].new(n)</code>, with
 <code>p.forward(xs, &amp;bins)</code> from <code>[]T</code> to <code>mut []Complex[T]</code> of n/2 + 1,
 and <code>p.inverse(bins, &amp;xs)</code>.</li>
-<li><strong>Normalization is the plan's</strong>: <code>fft.Plan[f64].new(n).normalized(
+<li><strong>Normalization is the plan's</strong>: <code>fft.Plan[float].new(n).normalized(
 fft.Norm.Ortho)</code>, with <code>fft.Norm</code> NumPy's <code>Backward</code>, <code>Ortho</code> and
 <code>Forward</code>. The free functions take the default, and have <code>_norm</code>
 forms, <code>fft.forward_norm(xs, fft.Norm.Ortho)</code>.</li>
@@ -259,7 +259,7 @@ transforms work on a pair of real tensors instead:</p>
     pub im: tensor.Tensor[T]
 }
 
-let rho = tensor.zeros[f64]([256, 256])           // a charge density
+let rho = tensor.zeros[float]([256, 256])           // a charge density
 let k = fft.forward_real_n(rho)                       // ComplexTensor, [256, 129]
 let phi = fft.inverse_real_n(k.mul_real(green), [256, 256])</pre>
 <ul>
@@ -341,7 +341,7 @@ coefficients, as JPEG's 8×8 DCT-II. There are four of each, I to IV,
 as in scipy.fft and FFTW, and #741 asks for all eight.</p>
 <pre class="code">let ys = fft.dct(xs[..], fft.Kind.II)       // scipy.fft.dct(x, type=2)
 let back = fft.idct(ys[..], fft.Kind.II)    // xs again, within the bound
-let p = fft.DctPlan[f64].new(64, fft.Kind.II)
+let p = fft.DctPlan[float].new(64, fft.Kind.II)
 p.forward(&amp;block[..])                       // in place, n values</pre>
 <ul>
 <li><strong>scipy.fft's definitions and normalizations.</strong> The DCT-II is
@@ -685,7 +685,7 @@ be lent a disjoint part of one buffer.</li>
 <li>**<code>shift</code> and <code>unshift</code> over a tensor's axes**, and <code>_norm</code> forms of
 the n-dimensional functions, when a user asks.</li>
 <li><strong>Units of measure.</strong> <code>fft.freqs</code> of a spacing in seconds should be
-in hertz, <code>f64[1 / s]</code>, through a form generic in units as
+in hertz, <code>float[1 / s]</code>, through a form generic in units as
 <code>ode.solve_in</code> is. Transforming a signal with a unit gives bins in
 that unit times the spacing's when scaled by d, and in that unit
 when not, which is NumPy's convention and confuses everyone; this

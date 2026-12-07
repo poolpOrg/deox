@@ -232,8 +232,8 @@ subexpressions algebraically (<code>(x*y).subs(x*y, z)</code>), and that
 rewriting is left out.</li>
 <li><code>eval_exact(e) -&gt; Option[Rational]</code>: the value of an expression of
 numbers only, without functions or irrational powers, else <code>None</code>.</li>
-<li><code>eval_f64(e, env: Map[string, f64]) -&gt; Result[f64, Error]</code> and
-<code>eval_c64</code> over <code>Complex[f64]</code>, the functions by std/math and
+<li><code>eval_f64(e, env: Map[string, float]) -&gt; Result[float, Error]</code> and
+<code>eval_c64</code> over <code>Complex[float]</code>, the functions by std/math and
 std/math/complex. <code>lambdify(e, vars)</code> returns a closure for a hot
 loop, evaluating a tree flattened once into a stack program.</li>
 <li><code>series(e, x, at: Expr, n: u32) -&gt; Series</code>: the Taylor or Laurent
@@ -263,7 +263,7 @@ they unlock: <code>sqrt(x**2) == x</code> for a positive <code>x</code>.</li>
 <li><code>simplify</code> beyond <code>cancel</code> and <code>factor</code>: trigonometric, power and
 logarithm heuristics.</li>
 <li>Pattern matching and rewriting rules, and SymPy's algebraic <code>subs</code>.</li>
-<li>Floats in expressions, and evaluation to more digits than <code>f64</code>.</li>
+<li>Floats in expressions, and evaluation to more digits than <code>float</code>.</li>
 <li>Matrices of expressions beyond what <code>exact.Matrix[Expr]</code> gives.</li>
 </ul>
 <p>Each is an extension that could build on this core.</p>
@@ -419,12 +419,12 @@ y = -5/4, z = 5/2.</li>
 </ul>
 <p>Of the 4,000 values:</p>
 <ul>
-<li><strong>3,661 are real in f64.</strong> Each is within its own first-order
+<li><strong>3,661 are real in float.</strong> Each is within its own first-order
 rounding-error bound of SymPy's 30-digit value: the bound carries
 every operand's error through each operation, in the order
 <code>eval_f64</code> computes, as the test computes it. 3,638 are within 4
 ulps. The rest lose digits to cancellation, as any evaluation in
-f64 in that order does.</li>
+float in that order does.</li>
 <li><strong>333 are complex.</strong> <code>eval_c64</code> gives them to 1e-12.</li>
 <li><strong>6 are real through a complex value,</strong> <code>acos(3/2)**2</code> for one.
 <code>eval_f64</code> gives NaN for them, and <code>eval_c64</code> the value.</li>
@@ -604,7 +604,7 @@ variables. for-you.html's mathematician links to both.</p>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
 <li><strong>Floats in expressions.</strong> SymPy has <code>Float</code> nodes of any precision.
-An <code>f64</code> node would make the canonical form depend on rounding:
+A <code>float</code> node would make the canonical form depend on rounding:
 <code>0.1 + 0.2</code> and <code>0.3</code>. Leaving floats out keeps <code>==</code> exact; <code>eval_f64</code>
 is where floats enter.</li>
 <li>**<code>exp(a + b)</code> and <code>log(a*b)</code>.** Expanding them is right for <code>exp</code>

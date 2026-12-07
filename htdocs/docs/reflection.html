@@ -153,14 +153,14 @@ are declared in their type's package. A bound can be a union, and a
     fn encode(out: mut string)
 }
 
-pub fn encode[T: fields[int | f64 | bool | string | Encode]](v: T, out: mut string) {
+pub fn encode[T: fields[int | float | bool | string | Encode]](v: T, out: mut string) {
     out.push("{")
     for f in fields[T] {
         if f.index &gt; 0 { out.push(",") }
         out.push(quote(f.tag("json") or f.name))
         out.push(":")
         match type f.type {
-            int | f64 | bool =&gt; out.push(f"{f.get(v)}")
+            int | float | bool =&gt; out.push(f"{f.get(v)}")
             string           =&gt; out.push(quote(f.get(v)))
             Encode           =&gt; f.get(v).encode(&amp;out)
         }
@@ -361,7 +361,7 @@ there is one alternative; else one bounded by the markers every
 alternative gives. An arm of <code>match type f.type</code> names types joined
 by <code>|</code>, as a pattern's alternatives are (a comma would be read as
 the end of an arm on one line), or is <code>_</code>; <code>f.get(v)</code> in it has the
-type its types give, worked out the same way, so <code>int | f64 | bool</code>
+type its types give, worked out the same way, so <code>int | float | bool</code>
 formats and compares. An arm for a type outside the bound, one
 after <code>_</code>, a guard, and a bound some alternative of which no arm
 takes are errors. The C generator keeps, in each round, the first

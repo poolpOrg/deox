@@ -148,7 +148,7 @@ println(f"{by_account.head(10)}")</pre>
 </thead>
 <tbody>
 <tr><td><code>I64</code></td><td><code>List[i64]</code></td><td><code>int</code>, <code>i64</code>, and <code>i32</code>, <code>i16</code>, <code>i8</code>, widened</td></tr>
-<tr><td><code>F64</code></td><td><code>List[f64]</code></td><td><code>f64</code>, and <code>f32</code>, widened</td></tr>
+<tr><td><code>F64</code></td><td><code>List[float]</code></td><td><code>float</code>, <code>f64</code>, and <code>f32</code>, widened</td></tr>
 <tr><td><code>Bool</code></td><td>a bitmap</td><td><code>bool</code></td></tr>
 <tr><td><code>Str</code></td><td>one byte buffer and <code>List[u32]</code> offsets</td><td><code>string</code></td></tr>
 <tr><td><code>Dec(scale)</code></td><td><code>List[i128]</code> coefficients, one scale for the column</td><td><code>decimal.Decimal</code></td></tr>
@@ -443,7 +443,7 @@ while the frame is alive and refused past it, in the checker's
 tests; <code>format</code> against Polars's layout.</p>
 <p><em>Done.</em> <code>std/frame</code> is written in deox. A <code>Column</code> is a name, a
 <code>Type</code>, and a view, start and length, of a <code>ref</code> to its buffers: one
-list of values by the type (<code>i64</code> for <code>I64</code> and <code>Time</code>, <code>f64</code>, a
+list of values by the type (<code>i64</code> for <code>I64</code> and <code>Time</code>, <code>float</code>, a
 bitmap for <code>Bool</code>, one string and <code>u32</code> offsets for <code>Str</code>, <code>i128</code>
 coefficients for <code>Dec</code>), and a validity bitmap that is empty when
 no value is null. <code>pick</code> (the <code>select</code> of names), <code>without</code> (the
@@ -454,7 +454,7 @@ and <code>rows</code> take the field types of the table above, the narrow
 integers checked on the way back (<code>Overflow</code>), and a field tagged
 <code>"-"</code>, which must be an <code>Option</code>, left out. <code>rows</code> lists every
 field that does not fit, each with the declaration that does:
-<code>column "price" is decimal[38,3] where field price is f64; declare
+<code>column "price" is decimal[38,3] where field price is float; declare
 the field decimal.Decimal</code>; the struct's name is not in the message,
 since reflection has no <code>T.name</code> yet. <code>schema[T]</code> gives a <code>Decimal</code>
 field <code>Dec</code> of scale 0, the scale being its values'. The values are

@@ -157,7 +157,7 @@ or the field's own name.</li>
 encoding, and <code>@tag("msgpack", "-")</code> leaves the field out in both
 directions.</li>
 <li>A field's type may be any of i8 to i64, u8 to u64, int, f32, f64,
-bool, string, bytes, Value, <code>time.Date</code> (the timestamp extension),
+float, bool, string, bytes, Value, <code>time.Date</code> (the timestamp extension),
 an Option or a List of one of those, or a type that encodes and
 decodes itself.</li>
 <li>A fixed-size byte array, such as kloset's MAC and UUID, is <code>bytes</code>
@@ -277,10 +277,10 @@ vmihailenco/msgpack v5.</p>
 <p><em>Done.</em> <code>encode_struct[T]</code>, <code>encode_to[T]</code>, <code>encode_array_to[T]</code>,
 <code>decode_struct[T]</code>, <code>from_value[T]</code> and <code>from_array[T]</code>, with the
 <code>Encode</code> and <code>Decode</code> interfaces and a <code>Writer</code>. A field's type is
-i8 to i64, int, u8 to u64, f32, f64, bool, string, bytes, Value or
-<code>time.Date</code>, an Option of int, i64, u32, u64, f64, bool, string,
-bytes or <code>time.Date</code>, a List of int, i64, u32, u64, f64, string or
-bytes, or a type that encodes and decodes itself, alone, in an
+i8 to i64, int, u8 to u64, f32, f64, float, bool, string, bytes,
+Value or <code>time.Date</code>, an Option of int, i64, u32, u64, f64, float,
+bool, string, bytes or <code>time.Date</code>, a List of int, i64, u32, u64,
+f64, float, string or bytes, or a type that encodes and decodes itself, alone, in an
 Option or in a List. Where it differs from the sketch above:</p>
 <ul>
 <li>The names are <code>encode_struct</code> and <code>decode_struct</code>, because

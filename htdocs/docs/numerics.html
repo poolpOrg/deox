@@ -42,7 +42,7 @@ in "Large and sparse systems" below, and steps 11 to 15 added
 quadrature, roots, minimization and interpolation
 (<a href="https://github.com/poolpOrg/deox/issues/560">#560</a>), in
 "Integrals, roots, minima and interpolants". It says which ODE
-solvers the standard library would have and how a program calls them over <code>f64</code> slices and over numbers with
+solvers the standard library would have and how a program calls them over <code>float</code> slices and over numbers with
 units, how BLAS and LAPACK would be reached through <code>bind</code> with
 deox code in their place when the library is not there, and how
 the results would be measured, before any of it is written.</p>
@@ -159,8 +159,8 @@ one, with the shape, as <code>matmul</code> does.</p>
 <pre class="code">import "ode"
 
 /// The Van der Pol oscillator, stiff for a large mu.
-fn vdp(mu: f64) -&gt; fn(f64, []f64, mut []f64) {
-    return fn(t: f64, y: []f64, dy: mut []f64) {
+fn vdp(mu: float) -&gt; fn(float, []float, mut []float) {
+    return fn(t: float, y: []float, dy: mut []float) {
         dy[0] = y[1]
         dy[1] = mu * (1.0 - y[0] * y[0]) * y[1] - y[0]
     }
@@ -175,13 +175,13 @@ println(f"{sol.stats.f_evals} evaluations, {sol.stats.lu} LU")</pre>
 <code>dy</code>, as Hairer's codes and C's GSL do, rather than returning a new
 list as SciPy's <code>fun</code> does. A solver evaluates <code>f</code> six to twelve
 times a step, and a list per evaluation would be most of the time
-of a small system. <code>dy</code> is <code>mut []f64</code>, so the borrow rules say
+of a small system. <code>dy</code> is <code>mut []float</code>, so the borrow rules say
 that <code>f</code> writes only there.</li>
 <li><strong>A closure captures by borrow.</strong> <code>solve</code> takes <code>f</code> as a
 borrow-mode parameter and does not keep it (SPEC §2.9), so a
 closure can read the program's parameters in place, <code>mu</code> above,
 without a copy and without a struct of parameters threaded through.</li>
-<li>**The state is <code>[]f64</code>.** <code>y0</code> is borrowed and copied once. The
+<li>**The state is <code>[]float</code>.** <code>y0</code> is borrowed and copied once. The
 solver keeps its stages in lists it allocates once at the start, so
 a step allocates nothing, and the solver is <code>@noalloc</code> between its
 first step and its last, the result list's growth aside.</li>
@@ -189,9 +189,9 @@ first step and its last, the result list's growth aside.</li>
 <code>rtol: 1e-3</code>, <code>atol: 1e-6</code>, no maximum step, <code>max_steps: 100000</code>,
 a first step chosen by Hairer's rule. <code>atol</code> is one number or, by
 <code>atol_each</code>, one per component.</li>
-<li><strong>The result</strong> is a <code>Solution</code>: <code>t</code> as a <code>List[f64]</code>, the states in
-one <code>List[f64]</code> of <code>n</code> per step, read by <code>sol.y(i)</code> as a borrowed
-<code>[]f64</code>, <code>sol.last()</code>, <code>sol.len()</code>, and <code>stats</code> with the counts
+<li><strong>The result</strong> is a <code>Solution</code>: <code>t</code> as a <code>List[float]</code>, the states in
+one <code>List[float]</code> of <code>n</code> per step, read by <code>sol.y(i)</code> as a borrowed
+<code>[]float</code>, <code>sol.last()</code>, <code>sol.len()</code>, and <code>stats</code> with the counts
 SciPy gives (<code>f_evals</code>, <code>jac_evals</code>, <code>lu</code>, <code>steps</code>, <code>rejected</code>).
 <code>t_eval</code> asks for the states at given times instead of at each
 step, from the dense output.</li>
@@ -261,13 +261,13 @@ complex arithmetic cost more than BDF's one real one. That needs
 sparse Jacobians and sparse solvers, which "Large and sparse systems"
 below designs, as steps 5 to 8.</p>
 <p><strong>The Jacobian</strong> is the program's, or a finite difference.
-<code>Options{ jac: some_fn }</code> gives <code>fn(t: f64, y: []f64, j: mut []f64)</code>,
+<code>Options{ jac: some_fn }</code> gives <code>fn(t: float, y: []float, j: mut []float)</code>,
 writing the <code>n × n</code> matrix row by row. Without one, Radau forms it by
 forward differences with Hairer's increments, <code>n</code> evaluations of <code>f</code>,
 and counts them in <code>stats.f_evals</code>. The Jacobian is recomputed only
 when Newton converges slowly, as RADAU5 does.</p>
 <h3 id="determinism"><a href="#determinism">Determinism</a></h3>
-<p>The solvers are deox over <code>f64</code>, with no vector paths and no
+<p>The solvers are deox over <code>float</code>, with no vector paths and no
 threads: a step is a few small loops, and the time is in <code>f</code>. Floating
 point in deox is IEEE with no contraction unless <code>fma</code> is written
 (SPEC §4.3), so a solve gives the same bits on every target and under
@@ -277,10 +277,10 @@ portable LU, never BLAS, for the same reason (below).</p>
 <h2 id="with-units-of-measure"><a href="#with-units-of-measure">With units of measure</a></h2>
 <p>A function generic only in units is compiled once, whatever its units
 (docs/units.md, step 3). So the solver over units is the same machine
-code as over <code>f64</code>, with a signature the checker reads:</p>
+code as over <code>float</code>, with a signature the checker reads:</p>
 <pre class="code">pub fn solve_in[U: unit, T: unit](
-    f: fn(f64[T], []f64[U], mut []f64[U / T]),
-    t0: f64[T], t1: f64[T], y0: []f64[U],
+    f: fn(float[T], []float[U], mut []float[U / T]),
+    t0: float[T], t1: float[T], y0: []float[U],
     opts: OptionsIn[U]) -&gt; Result[SolutionIn[U, T], Error]</pre>
 <ul>
 <li>**<code>dy</code> has the unit of <code>y</code> over the unit of <code>t</code>.** A derivative
@@ -290,18 +290,18 @@ were meant, is a compile error, the slip examples/orbit.dx shows.</li>
 <li>**<code>atol</code> has <code>y</code>'s unit and <code>rtol</code> none.** The error norm, each
 component's error over <code>atol + rtol * |y|</code>, is then a plain number,
 and the checker proves it rather than a comment saying so.</li>
-<li>**<code>sol.at(t)</code> takes <code>f64[T]</code> and <code>sol.y(i)</code> is <code>[]f64[U]</code>.**</li>
+<li>**<code>sol.at(t)</code> takes <code>float[T]</code> and <code>sol.y(i)</code> is <code>[]float[U]</code>.**</li>
 <li><code>solve_in</code> is a thin layer over <code>solve</code>: units are erased, so it
 casts nothing at run time and is one instance with <code>solve</code>'s body.</li>
 </ul>
-<p>One unit for the whole state is the limit of a slice: <code>[]f64[U]</code> has
+<p>One unit for the whole state is the limit of a slice: <code>[]float[U]</code> has
 one <code>U</code>. Most real states mix them, a position and a velocity, a
 temperature and a concentration. Step 2 offers two ways, and leaves a
 third to the open questions:</p>
 <ul>
 <li><strong>Scale to plain numbers at the boundary.</strong> The program divides by
 its reference units, <code>x / (1.0 * si.m)</code>, which the checker accepts
-as an <code>f64</code>, integrates over <code>[]f64</code>, and multiplies back. This is
+as a <code>float</code>, integrates over <code>[]float</code>, and multiplies back. This is
 nondimensionalisation, what a numerical analyst does anyway to keep
 the components of a similar size for one <code>rtol</code>.</li>
 <li><strong>A state of one unit per solve</strong>, <code>solve_in</code>, for problems that
@@ -313,11 +313,11 @@ velocities integrated as a second solve.</li>
 <pre class="code">import "linalg"
 import "tensor"
 
-let a = tensor.from[f64]([4.0, 1.0, 1.0, 3.0], [2, 2])
-let b = tensor.from[f64]([1.0, 2.0], [2])
+let a = tensor.from[float]([4.0, 1.0, 1.0, 3.0], [2, 2])
+let b = tensor.from[float]([1.0, 2.0], [2])
 let x = linalg.solve(a, b)?            // A x = b, by LU with partial pivoting
 let e = linalg.eigh(a)?                // symmetric: values ascending, vectors in columns
-let c = linalg.gemm(1.0, a, a, 0.0, tensor.full[f64]([2, 2], 0.0))  // alpha A B + beta C</pre>
+let c = linalg.gemm(1.0, a, a, 0.0, tensor.full[float]([2, 2], 0.0))  // alpha A B + beta C</pre>
 <ul>
 <li>**<code>gemm(alpha, a, b, beta, c)</code>** and **<code>gemv(alpha, a, x, beta,
 y)</code>**, BLAS's two most used routines, on <code>f32</code> and <code>f64</code>, with <code>a</code>
@@ -328,7 +328,7 @@ is what BLAS exists to avoid. <code>a.matmul(b)</code> is <code>gemm(1, a, b, 0)
 <code>Singular(k)</code> names the pivot that was zero.</li>
 <li>**<code>eigh(a)</code>** for a symmetric <code>a</code>: real values and orthonormal
 vectors. **<code>eig(a)</code>** for any square <code>a</code>: values and vectors as
-<code>Complex[f64]</code> (std/math/complex), since a real matrix has complex
+<code>Complex[float]</code> (std/math/complex), since a real matrix has complex
 pairs. <code>NotConverged</code> if the QR iteration did not converge in its
 bound of sweeps.</li>
 <li>Errors are a <code>Result</code>: a singular matrix is data, not a bug. A
@@ -454,10 +454,10 @@ for i in 0..n {
     if i + 1 &lt; n { b.push(i, i + 1, -1.0) }
 }
 let a = b.to_csr()                     // duplicates added, rows sorted
-let y = a.matvec(x[..])                // a List[f64]; matvec_into(x, &amp;y)
+let y = a.matvec(x[..])                // a List[float]; matvec_into(x, &amp;y)
 let at = a.transpose()                 // a Csr again, a copy
 let c = a.matmul(at)                   // sparse by sparse
-let d = a.matmul_dense(t)              // by a Tensor[f64] of rank 2</pre>
+let d = a.matmul_dense(t)              // by a Tensor[float] of rank 2</pre>
 <ul>
 <li><strong>Three formats, as SciPy has them.</strong> <code>Coo</code>, the builder, takes
 triplets in any order and with repeats, which is how a finite
@@ -608,11 +608,11 @@ is SciPy's <code>integrate</code> without its ODE half, which std/ode already is
 <h3 id="quadrature"><a href="#quadrature">Quadrature</a></h3>
 <pre class="code">import "quad"
 
-let r = quad.quad(fn(x: f64) =&gt; math.exp(-x * x), 0.0, math.inf())?
+let r = quad.quad(fn(x: float) =&gt; math.exp(-x * x), 0.0, math.inf())?
 println(f"{r.value} ± {r.error} in {r.evals} evaluations")   // √π / 2
 
 let g = quad.gauss_legendre(8)
-let s = g.integrate(fn(x: f64) =&gt; x * x * x * x, -1.0, 1.0)  // 2/5, to rounding</pre>
+let s = g.integrate(fn(x: float) =&gt; x * x * x * x, -1.0, 1.0)  // 2/5, to rounding</pre>
 <ul>
 <li>**<code>quad(f, a, b, opts)</code> is QUADPACK's**, as SciPy's <code>quad</code> calls
 it: QAGS on a finite interval, the 21-point Gauss–Kronrod pair on
@@ -643,13 +643,13 @@ three-term recurrence and compared with SciPy's <code>roots_legendre</code>;
 degree <code>2n - 1</code>, and no allocation per call, for an inner loop.</li>
 <li>**<code>f</code> is called, not vectorised.** SciPy's <code>fixed_quad</code> calls <code>f</code>
 once on an array of nodes to save Python's per-call cost; a deox
-closure costs a call, so <code>f</code> takes one <code>f64</code> and returns one.</li>
+closure costs a call, so <code>f</code> takes one <code>float</code> and returns one.</li>
 </ul>
 <h3 id="roots-and-minima"><a href="#roots-and-minima">Roots and minima</a></h3>
 <pre class="code">import "optimize"
 
 // The root of cos x = x in [0, 1], by Brent's method.
-let r = optimize.root_scalar(fn(x: f64) =&gt; math.cos(x) - x, 0.0, 1.0)?
+let r = optimize.root_scalar(fn(x: float) =&gt; math.cos(x) - x, 0.0, 1.0)?
 
 // A minimum of Rosenbrock's function from (-1.2, 1), by BFGS.
 let m = optimize.minimize(rosen, [-1.2, 1.0], optimize.bfgs().grad(rosen_grad))?
@@ -737,29 +737,29 @@ where <code>numpy.interp</code> holds the end values instead (Open questions).</
 <h3 id="with-units"><a href="#with-units">With units</a></h3>
 <p>Each package has an <code>_in</code> form over units, as <code>solve_in</code> is std/ode's,
 generic only in units and so one instance with the plain code:</p>
-<pre class="code">pub fn quad_in[X: unit, Y: unit](f: fn(f64[X]) -&gt; f64[Y],
-    a: f64[X], b: f64[X], opts: OptionsIn[Y * X]) -&gt; Result[QuadIn[Y * X], Error]
-pub fn root_scalar_in[X: unit, Y: unit](f: fn(f64[X]) -&gt; f64[Y],
-    a: f64[X], b: f64[X]) -&gt; Result[RootIn[X, Y], Error]
-pub fn cubic_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y], bc: BcIn[Y / X])
+<pre class="code">pub fn quad_in[X: unit, Y: unit](f: fn(float[X]) -&gt; float[Y],
+    a: float[X], b: float[X], opts: OptionsIn[Y * X]) -&gt; Result[QuadIn[Y * X], Error]
+pub fn root_scalar_in[X: unit, Y: unit](f: fn(float[X]) -&gt; float[Y],
+    a: float[X], b: float[X]) -&gt; Result[RootIn[X, Y], Error]
+pub fn cubic_in[X: unit, Y: unit](xs: []float[X], ys: []float[Y], bc: BcIn[Y / X])
     -&gt; Result[PiecewiseIn[X, Y], Error]</pre>
 <ul>
 <li><strong>An integral has the integrand's unit times the variable's.</strong> A
 power in watts over seconds integrates to joules, and assigning it
-to a <code>f64[si.W]</code> is a compile error. <code>epsabs</code> has the integral's
+to a <code>float[si.W]</code> is a compile error. <code>epsabs</code> has the integral's
 unit and <code>epsrel</code> none.</li>
 <li><strong>A root has the variable's unit</strong>, and <code>xtol</code> with it; <code>f</code>'s unit
 is free, as only its sign is used. A minimum's <code>x</code> has the
 variable's unit and <code>f</code> the function's.</li>
 <li>**An interpolant's slope is <code>Y / X</code>, its curvature <code>Y / X**2</code>, its
 integral <code>Y * X</code>**, and a clamped spline's end slopes are <code>Y / X</code>.</li>
-<li>**Systems and minima in several variables are plain <code>f64</code>**, as
+<li>**Systems and minima in several variables are plain <code>float</code>**, as
 std/ode's state is: one unit for a slice is rare among a system's
 unknowns, and the program scales at the boundary. <code>Vec2[U]</code>-like
 states are the same open question as std/ode's.</li>
 </ul>
 <p>The plain forms stay because inference does not reach into a
-closure's body: <code>quad_in(fn(x: f64) =&gt; x * x, 0.0, 1.0)</code> cannot find
+closure's body: <code>quad_in(fn(x: float) =&gt; x * x, 0.0, 1.0)</code> cannot find
 <code>Y</code> from <code>x * x</code> and asks for <code>quad_in[1, 1]</code>, while a named function
 or a closure with its result type written infers both. The plain
 <code>quad</code> is that one instance with the units written for the program.</p>
@@ -892,7 +892,7 @@ the <em>Done</em> paragraph of that step says so.</p>
 <ol>
 <li>
 <p><strong>ODE solvers:</strong> <code>std/ode</code> with <code>rk4</code>, <code>solve</code> and the stepper over
-<code>[]f64</code>, Dormand–Prince and Radau IIA, dense output, the counts,
+<code>[]float</code>, Dormand–Prince and Radau IIA, dense output, the counts,
 the errors, and <code>solve_in</code> over units. Radau's LU is a private
 portable one, moved into std/linalg by step 3. Tests on problems
 with known solutions: exponential decay, the harmonic oscillator
@@ -930,9 +930,9 @@ negative tolerance, an <code>atol_each</code> of the wrong length, a
 <li><strong>A Jacobian by differences is forward differences</strong> with
 Hairer's increments, not SciPy's adaptive <code>num_jac</code>, so the
 comparison with SciPy gives both sides the Jacobian.</li>
-<li>**<code>solve_in</code> copies.** The solvers are written over <code>f64</code>, and
+<li>**<code>solve_in</code> copies.** The solvers are written over <code>float</code>, and
 <code>solve_in</code> calls <code>solve</code> with a closure that copies the state into
-a list of <code>f64[U]</code> and the derivative out of one of <code>f64[U / T]</code>
+a list of <code>float[U]</code> and the derivative out of one of <code>float[U / T]</code>
 at each call of f, n numbers each way: one instance whatever the
 units, as planned, but not free. <code>options_in[U, T](atol)</code> gives
 <code>OptionsIn</code> with <code>atol</code> in U and the times in T, and <code>SolutionIn</code>
@@ -1084,7 +1084,7 @@ of that step says so.</p>
 <li>
 <p><strong>Sparse matrices:</strong> <code>std/linalg/sparse</code> with <code>Coo</code>, <code>Csr</code> and
 <code>Csc</code>, the conversions between them and to and from a dense
-<code>Tensor[f64]</code>, <code>transpose</code>, <code>matvec</code>, <code>matmul</code> of two sparse
+<code>Tensor[float]</code>, <code>transpose</code>, <code>matvec</code>, <code>matmul</code> of two sparse
 matrices and <code>matmul_dense</code>. Tested against SciPy's results,
 written by a committed script into test data with its SciPy and
 NumPy versions: conversions with repeats and unsorted triplets,
@@ -1099,7 +1099,7 @@ the conversion to the other; <code>Csr</code>'s <code>matvec_into</code>, <code>
 <code>matmul_dense</code>; and <code>from_dense(t, drop)</code>. Where it differs from
 the sketch above:</p>
 <ul>
-<li><strong>The element type is named</strong>, <code>sparse.builder[f64](n, n)</code>, as
+<li><strong>The element type is named</strong>, <code>sparse.builder[float](n, n)</code>, as
 the builder has no element to infer it from.</li>
 <li><strong>The conversions are two stable counting sorts</strong>, by the minor
 index and then the major, so each row's repeats are next to each
@@ -1142,7 +1142,7 @@ unsymmetric one, the fill of L and U beside SuperLU's, the
 iterations of CG and GMRES beside SciPy's, <code>Singular</code> and
 <code>NotConverged</code> with their messages; timed against SciPy's <code>splu</code>.</p>
 <p><em>Done.</em> <code>sparse.lu(a)</code> and <code>lu_with(a, ordering, threshold)</code> on a
-<code>Csc[f64]</code> give an <code>Lu</code> with <code>solve</code>, <code>refactor</code>, <code>nnz</code> and
+<code>Csc[float]</code> give an <code>Lu</code> with <code>solve</code>, <code>refactor</code>, <code>nnz</code> and
 <code>ordering</code>; <code>cg</code> and <code>gmres</code> take any <code>Operator</code> (<code>n()</code> and
 <code>apply(x, y)</code>, which <code>Csr</code> now has) and any <code>Preconditioner</code>
 (<code>solve(r, z)</code>): <code>none()</code>, <code>Jacobi.of(a)</code> and <code>Ilu0.of(a)</code>, with a
@@ -1208,7 +1208,7 @@ large discretised PDE, a 1-D Brusselator of a few thousand
 unknowns, with a sparse Jacobian; the counts of evaluations that
 grouped differences save.</p>
 <p><em>Done.</em> <code>Method.Bdf</code>, <code>options().bdf()</code> and <code>sparse_jac(pattern)</code>,
-an <code>Options.jac_pattern</code> of a <code>sparse.Csr[f64]</code> whose values are
+an <code>Options.jac_pattern</code> of a <code>sparse.Csr[float]</code> whose values are
 ignored, with <code>solve</code>, <code>solve_jac</code>, the stepper and dense output as
 for the other methods. std/ode/bdf.dx is SciPy's <code>BDF</code> line for
 line: <code>compute_R</code> and <code>change_D</code>, <code>solve_bdf_system</code> with its four
@@ -1628,11 +1628,11 @@ function?</li>
 variables. Linear on a grid is small; splines in several
 dimensions are not.</li>
 <li><strong>Inference of units through a closure's body.</strong> The plain forms of
-"With units" exist because <code>quad_in(fn(x: f64) =&gt; x * x, ...)</code>
+"With units" exist because <code>quad_in(fn(x: float) =&gt; x * x, ...)</code>
 cannot find <code>Y</code>. If the checker inferred a unit parameter from a
 closure's result, one <code>_in</code> form would serve both, in std/ode too.</li>
 <li><strong>Complex sparse matrices</strong>, for frequency-domain circuits and
-Helmholtz problems: <code>T: floating</code> becomes a bound that <code>Complex[f64]</code>
+Helmholtz problems: <code>T: floating</code> becomes a bound that <code>Complex[float]</code>
 meets, which the dense std/linalg does not have either.</li>
 <li><strong>A Newton–Krylov BDF</strong>, CVODE's: GMRES on the Newton system with
 the Jacobian only as products by differences. For systems too large
@@ -1653,8 +1653,8 @@ step 8 settled Vulkan on macOS.</li>
 but <code>with</code> is a keyword in deox's statements. <code>-feature</code> and
 <code>feature("blas")</code> are the alternative, which Cargo's users know.</li>
 <li><strong>Tensors with units.</strong> <code>Tensor[T: numeric]</code> does not take
-<code>f64[si.m]</code>, since a number with a unit is not <code>numeric</code>
-(docs/units.md). A <code>Tensor[f64[U]]</code> whose <code>matmul</code> gives <code>U**2</code>
+<code>float[si.m]</code>, since a number with a unit is not <code>numeric</code>
+(docs/units.md). A <code>Tensor[float[U]]</code> whose <code>matmul</code> gives <code>U**2</code>
 needs a tensor generic in a unit, which std/tensor is not.</li>
 </ul>
 </main>

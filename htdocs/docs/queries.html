@@ -180,7 +180,7 @@ or tag the field with @tag("sql", ...)</code>.</li>
 <li>A field the statement does not name is not bound, as a column the
 struct does not have is not read. The same struct serves the insert,
 which leaves out <code>id</code>, and the update, which names it.</li>
-<li>A field is of the types <code>scan</code> reads: <code>int</code>, <code>i64</code>, <code>f64</code>, <code>bool</code>,
+<li>A field is of the types <code>scan</code> reads: <code>int</code>, <code>i64</code>, <code>float</code>, <code>f64</code>, <code>bool</code>,
 <code>string</code>, <code>Decimal</code>, <code>Date</code>, or an <code>Option</code> of the first five, <code>None</code>
 for NULL. Another is refused where the call is written, by the
 bound, as <code>scan</code> is.</li>

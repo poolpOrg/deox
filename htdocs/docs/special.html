@@ -137,7 +137,7 @@ let l = special.lgamma(1000.0)          // 5905.220423209181
 let e = special.erfc(6.0)               // 2.1519736712498913e-17
 let j = special.bessel_j(2, 3.7)        // J₂(3.7)
 let p = special.gamma_p(2.5, 1.0)       // the regularised lower incomplete gamma</pre>
-<p>The functions, each over <code>f64</code>, with what they follow:</p>
+<p>The functions, each over <code>float</code>, with what they follow:</p>
 <table>
 <thead>
 <tr><th>function</th><th>what it is</th></tr>
@@ -321,7 +321,7 @@ let q = stats.quantile(xs, 0.9)        // NumPy's default method, linear
 let r = stats.correlation(xs, ys)
 let h = stats.histogram(xs, stats.Bins.Count(20))?</pre>
 <ul>
-<li>**Over slices of <code>f64</code>** first: <code>sum</code> (Neumaier's compensated sum),
+<li>**Over slices of <code>float</code>** first: <code>sum</code> (Neumaier's compensated sum),
 <code>mean</code>, <code>variance(xs, ddof)</code> and <code>std_dev(xs, ddof)</code> (two passes,
 below), <code>min</code>, <code>max</code>, <code>median</code>, <code>quantile(xs, q)</code> and
 <code>quantiles(xs, qs)</code>, <code>covariance(xs, ys, ddof)</code> and <code>correlation</code>
@@ -510,7 +510,7 @@ over tensors and the aggregates of std/frame, against NumPy's
 with inputs built to break a naive algorithm: a large offset with a
 small spread, and a million values.</p>
 <p><em>Done.</em> std/stats/describe.dx has the functions over slices, their
-<code>nan_</code> forms, the <code>_along</code> forms over a <code>Tensor[f64]</code>, the thirteen
+<code>nan_</code> forms, the <code>_along</code> forms over a <code>Tensor[float]</code>, the thirteen
 methods of <code>numpy.quantile</code> as <code>Method</code>, and <code>histogram</code>.
 std/frame's <code>agg</code> takes <code>variance(ddof)</code>, <code>std_dev(ddof)</code>,
 <code>median()</code> and <code>quantile(q)</code>, and std/plot's histogram bins through
@@ -583,7 +583,7 @@ them.</li>
 the multivariate normal. Each is small once the incomplete functions
 are in. The multivariate normal wants std/linalg's Cholesky.</li>
 <li><strong>Units of measure.</strong> A normal over metres has a pdf in 1/m. The
-distributions are over plain <code>f64</code> until a form generic in units is
+distributions are over plain <code>float</code> until a form generic in units is
 asked for, as <code>ode.solve_in</code> was.</li>
 <li><strong>Weights,</strong> as gonum's statistics take them, for a weighted mean,
 variance and quantile.</li>

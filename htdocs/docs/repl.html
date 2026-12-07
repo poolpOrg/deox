@@ -121,12 +121,12 @@ level, the body of a <code>main</code> the compiler writes; a session is that
 body, grown by an input at a time, and checked as a whole after each.
 <code>:save FILE</code> writes it out as a program that <code>deox check</code> accepts.</p>
 <pre class="code">deox&gt; import "math"
-deox&gt; fn area(r: f64) -&gt; f64 { return math.pi * r * r }
-fn area(r: f64) -&gt; f64
+deox&gt; fn area(r: float) -&gt; float { return math.pi * r * r }
+fn area(r: float) -&gt; float
 deox&gt; let a = area(2.0)
-a: f64 = 12.5664
+a: float = 12.5664
 deox&gt; a / 4.0
-f64 = 3.14159
+float = 3.14159
 deox&gt; let mut xs = [int][]
 xs: List[int] = []
 deox&gt; for i in 0..5 { xs.push(i * i) }

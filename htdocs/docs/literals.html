@@ -85,7 +85,7 @@ library's type to be that context.</p>
 <p>This section is the checker as the sketch found it; step 1 changed it,
 as its <em>Done</em> paragraph says, and the four lines below now give 4,
 the error that 300 does not fit in <code>u8</code>, the same <code>u128</code> and the same
-<code>f64</code>.</p>
+<code>float</code>.</p>
 <p>An untyped constant is a kind, not a value. <code>types.Basic</code> has the
 kinds <code>UntypedInt</code>, <code>UntypedFloat</code>, <code>UntypedRune</code> and <code>UntypedNil</code>
 (internal/types/types.go), and <code>Representable</code> asks only whether a
@@ -100,7 +100,7 @@ traps as any arithmetic does:</p>
 <pre class="code">let a: u8 = 200 + 100              // checks; panics at run time: integer overflow in +
 let b: int = (1 &lt;&lt; 70) &gt;&gt; 68       // checks; panics at run time: shift count out of range
 let c: u128 = 1 &lt;&lt; 70              // 1180591620717411303424, since u128 holds it
-let d: f64 = 1 / 3                 // 0.333333: the operands became f64</pre>
+let d: float = 1 / 3                 // 0.333333: the operands became float</pre>
 <p>So <code>1 &lt;&lt; 70</code> is a valid constant only where its type is wide enough.
 The C backend folds package-level initialisers into static data
 (<code>constExpr</code> in internal/cgen/static.go), in the target type and up to
@@ -128,7 +128,7 @@ run time.</li>
 <h2 id="exact-constants"><a href="#exact-constants">Exact constants</a></h2>
 <p>A constant expression is one whose leaves are literals: <code>200 + 100</code>,
 <code>(1 &lt;&lt; 70) &gt;&gt; 68</code>, <code>19.99 * 3</code>, <code>1/3</code>, <code>-0x8000_0000</code>. A name is not a
-leaf: a package-level <code>let rate = 0.2</code> is an <code>f64</code>, and a rate meant
+leaf: a package-level <code>let rate = 0.2</code> is a <code>float</code>, and a rate meant
 for decimals is declared <code>let rate: decimal.Decimal = 0.2</code>.</p>
 <p>The value is computed in the arithmetic of the <strong>kind</strong> the context
 asks for, so that what a constant means today does not change:</p>
@@ -139,9 +139,9 @@ shifts are exact; a float literal in it is an error.</li>
 shift needs an integer operand.</li>
 </ul>
 <p>An integer type asks for the integer kind and a float type for the
-rational kind, so <code>7 / 2</code> is 3 as an <code>int</code> and 3.5 as an <code>f64</code>, as
+rational kind, so <code>7 / 2</code> is 3 as an <code>int</code> and 3.5 as a <code>float</code>, as
 now. A float constant is rounded once, at the end, to the nearest
-value of its type. <code>0.1 + 0.2</code> as an <code>f64</code> becomes the double nearest
+value of its type. <code>0.1 + 0.2</code> as a <code>float</code> becomes the double nearest
 0.3, not the sum of two rounded doubles, as in Go. That is a change a
 program can see, and the test of step 1 shows it.</p>
 <p>Constants are bounded, so that <code>1 &lt;&lt; 100000000</code> cannot make the
@@ -230,7 +230,7 @@ the operator is the method call it was.</p>
 would take <code>literal.Rational</code>, and <code>let x: Rational = 1/3</code> would be one
 third, since the rational kind divides exactly. That is the reason for
 the kinds: the same <code>1/3</code> is 0 as an <code>int</code>, the double nearest a third
-as an <code>f64</code>, and a third as a <code>Rational</code>.</p>
+as a <code>float</code>, and a third as a <code>Rational</code>.</p>
 <p>A <code>string</code> shape lets a <code>url.Url</code> or a <code>regex.Regex</code> be written as a
 literal, with a bad pattern found by <code>deox check</code>.</p>
 <h2 id="when-the-conversion-runs"><a href="#when-the-conversion-runs">When the conversion runs</a></h2>
@@ -295,14 +295,14 @@ refused at first, for the reason §3.1 gives: its <code>mul</code> returns a
 past 38 digits instead (docs/operators.md).</li>
 <li><strong>Comparisons</strong> take the same rule: <code>n == 0</code> on a <code>bigint.Int</code> is
 <code>n.equals(&lt;the literal&gt;)</code>. Where nothing gives a type, an integer
-literal is an <code>int</code> and a float literal an <code>f64</code>, as now.</li>
+literal is an <code>int</code> and a float literal a <code>float</code>, as now.</li>
 </ul>
 <h2 id="why-not-suffixes"><a href="#why-not-suffixes">Why not suffixes</a></h2>
 <p><code>19.99d</code>, <code>1n</code>, <code>3u8</code> and <code>5_km</code> say at the literal what the context
 already says. In deox the context is always there: a declared
 type, a parameter, a field, the other operand. A suffix is then a
 second annotation that must agree with the first, and when a field
-changes from <code>f64</code> to <code>Decimal</code> every literal written for it changes
+changes from <code>float</code> to <code>Decimal</code> every literal written for it changes
 too, where an untyped literal follows the field.</p>
 <p>A closed set of suffixes favours the built-in types, which need none;
 an open set, as in C++, is a namespace of short names a reader must
@@ -339,8 +339,8 @@ internal/cgen/llvm.go). Touches internal/checker (expr.go,
 literals.go), internal/types, internal/cgen. Test: <code>TestExactConstants</code>, in which
 <code>let b: int = (1 &lt;&lt; 70) &gt;&gt; 68</code> is 4 under both backends, <code>let a:
 u8 = 200 + 100</code> is a compile error, <code>1 &lt;&lt; 100000000</code> is refused,
-<code>0.1 + 0.2</code> as an <code>f64</code> is the double nearest 0.3, and <code>7 / 2</code> is
-3 as an <code>int</code> and 3.5 as an <code>f64</code>.</p>
+<code>0.1 + 0.2</code> as a <code>float</code> is the double nearest 0.3, and <code>7 / 2</code> is
+3 as an <code>int</code> and 3.5 as a <code>float</code>.</p>
 <p><em>Done.</em> Constant expressions are folded exactly in the checker
 (internal/checker/consts.go), in the kind their type asks for, and
 the backends emit the folded value (<code>Info.Consts</code>); SPEC §4.2 says

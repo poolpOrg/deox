@@ -49,7 +49,7 @@ fraction-free elimination, and modular methods over the integers.</p>
 the <code>field</code> bound promises an exact <code>/</code>, which is now settled: it does,
 and <code>bigint.Int</code> has no <code>/</code> (SPEC §11.1).</p>
 <h2 id="why"><a href="#why">Why</a></h2>
-<p>std/linalg solves, factors and finds eigenvalues over <code>f64</code>, which is
+<p>std/linalg solves, factors and finds eigenvalues over <code>float</code>, which is
 what a physicist or a data scientist wants. A mathematician wants the
 other thing: the determinant of an integer matrix as an integer, the
 nullspace of a matrix over the rationals as rational vectors, the rank
@@ -58,7 +58,7 @@ elimination gives a rank that depends on a tolerance, and a determinant
 of 10^30 to sixteen digits.</p>
 <p>Today a deox program does this by hand. std/math/rational's
 gauss_test.dx is one Gaussian elimination written once over <code>field</code>,
-which solves the same systems over <code>Rational</code>, <code>f64</code> and <code>Complex[f64]</code>.
+which solves the same systems over <code>Rational</code>, <code>float</code> and <code>Complex[float]</code>.
 So the generic code works, but it is a test, over lists of lists, with
 no rank, no nullspace, no determinant, and nothing for the integers.</p>
 <h2 id="how-others-do-it"><a href="#how-others-do-it">How others do it</a></h2>
@@ -389,7 +389,7 @@ integers, cannot be called on them, and their determinant is
 <li>**Exact matrices over <code>Complex[Rational]</code>.** Out while <code>Complex</code> is
 bounded by <code>numeric</code> (docs/rational-complex.md's last open question).</li>
 <li>**Interop with <code>Tensor</code>.** <code>from_tensor</code> and <code>to_tensor</code> copy. A
-float matrix solved exactly, by converting each <code>f64</code> to its exact
+float matrix solved exactly, by converting each <code>float</code> to its exact
 <code>Rational</code>, is one line with <code>map</code>. Whether std/linalg should offer
 it as <code>solve_exact</code> is left to users' asking.</li>
 <li><strong>Eigenvalues.</strong> Exact eigenvalues are the roots of <code>charpoly</code>, so

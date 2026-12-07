@@ -128,8 +128,8 @@ widened to <code>f64</code>, <code>{h:.3}</code> and its kin as for an <code>f64
 <code>f16[m]</code>.</li>
 <li><strong>Layout.</strong> Two bytes, aligned at two, in a struct, an array, a
 <code>List</code> and through the FFI's pointers.</li>
-<li>**<code>math</code>** stays over <code>f64</code>, as it is for <code>f32</code>. <code>math.sqrt(h as
-f64) as f16</code> is the correctly rounded square root, since a 53-bit
+<li>**<code>math</code>** stays over <code>float</code>, as it is for <code>f32</code>. <code>math.sqrt(h as
+float) as f16</code> is the correctly rounded square root, since a 53-bit
 result rounded to 11 or 8 bits is (below).</li>
 </ul>
 <h2 id="why-the-result-is-the-same-everywhere"><a href="#why-the-result-is-the-same-everywhere">Why the result is the same everywhere</a></h2>
@@ -204,13 +204,13 @@ conversion back: <code>fcvtl</code> and <code>fcvtn</code> on arm64, <code>vcvtp
 <code>-cpu=x86-64-v3</code>, the loop where there is neither.</p>
 <h2 id="errors"><a href="#errors">Errors</a></h2>
 <p>Each says what to write:</p>
-<pre class="code">error: math.sqrt takes an f64, and h is an f16; write
-       math.sqrt(h as f64) as f16, which is correctly rounded
+<pre class="code">error: math.sqrt takes a float, and h is an f16; write
+       math.sqrt(h as float) as f16, which is correctly rounded
 error: cannot apply + to f16 and f32; both operands of + have one
        type: write x as f32 + y, or x + y as f16 to round
 error: an f16 crosses into C by value from step 4 of docs/f16.md; pass
        x.to_bits(), a u16, and take a uint16_t in C
-error: f16 has no %; write math.fmod(a as f64, b as f64) as f16</pre>
+error: f16 has no %; write math.fmod(a as float, b as float) as f16</pre>
 <p>The second and the fourth are today's messages for <code>f32</code> with the
 types named; the first is new, and holds for <code>f32</code> too.</p>
 <h2 id="alternatives-not-taken"><a href="#alternatives-not-taken">Alternatives not taken</a></h2>
@@ -460,7 +460,7 @@ four types, and changes what <code>f32</code> and <code>f64</code> print today.<
 as <code>let x: f32 = 1e39</code> is today (§4.2 refuses only integers that do
 not fit). For <code>f16</code>, whose range ends at 65504, it is more likely a
 mistake than for <code>f32</code>; an error for every float type would say so.</li>
-<li>**<code>math</code> over the narrower floats.** <code>math.sqrt(h as f64) as f16</code> is
+<li>**<code>math</code> over the narrower floats.** <code>math.sqrt(h as float) as f16</code> is
 long, and is what <code>f32</code> code writes today. Overloads for <code>f32</code> and
 the 16-bit types, or <code>math</code> generic over a float, would serve all
 three.</li>

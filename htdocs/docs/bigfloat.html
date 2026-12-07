@@ -202,7 +202,7 @@ open question.</li>
 </ul>
 <p><code>Float[P]</code> is not <code>numeric</code> or <code>float</code>. Those markers are the
 built-in types and types declared over them (SPEC §11.1), and the
-generic functions of std/math, which are written for <code>f64</code>, would be
+generic functions of std/math, which are written for <code>float</code>, would be
 wrong at any other precision. There is no <code>scale</code>: as for
 <code>Rational</code>, a literal beside a value is converted by <code>from_literal</code>,
 and <code>x * 2</code> is <code>mul</code>. A variable of another number type is refused,
@@ -217,7 +217,7 @@ the correctly rounded third, <code>0.1</code> the nearest <code>Float[256]</code
 tenth, and through docs/literals.md's step 5 <code>x * 0.1</code>, <code>1 - x</code> and
 <code>x == 0</code> convert the literal at the precision of <code>x</code>. It cannot
 fail: a constant is finite and within the exponent range.</li>
-<li><code>from_f64(x: f64) -&gt; Float[P]</code>, exact when P ≥ 53, NaN, infinities
+<li><code>from_f64(x: float) -&gt; Float[P]</code>, exact when P ≥ 53, NaN, infinities
 and <code>−0</code> included; <code>from_f64_round(x, mode)</code> for a smaller P.</li>
 <li><code>to_f64()</code>, correctly rounded, ties to even, a subnormal rounded once
 at its own precision and not twice. <code>to_f64_round(mode)</code> returns the
@@ -519,7 +519,7 @@ hardest. Fetching them needs a decision about outside data.</li>
 <li><strong>Constants kept.</strong> π, e and ln 2 are computed on each call. A cache
 per precision would need package state that tasks share.</li>
 <li><strong>Units.</strong> <code>Float[P]</code> carries no unit. Whether a user type may take
-one, as <code>f64[U]</code> does, is a question for docs/units.md.</li>
+one, as <code>float[U]</code> does, is a question for docs/units.md.</li>
 </ul>
 </main>
 </div>

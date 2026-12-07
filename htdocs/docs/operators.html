@@ -45,7 +45,7 @@ declaration and the language still has no overloading.</p>
 <code>a + b</code> is <code>a.add(b)</code> when the type declares <code>fn (a: T) add(b: T) -&gt;
 T</code>, both operands borrowed and of the type. Everything else is refused,
 and the rule says why: with no overloading a type has one <code>mul</code>, and a
-<code>mul</code> free to take an <code>f64</code> would make <code>*</code> a product in one library and
+<code>mul</code> free to take a <code>float</code> would make <code>*</code> a product in one library and
 a scaling in the next.</p>
 <p>That rule leaves out the four things the people who most want operators
 write most often:</p>
@@ -63,7 +63,7 @@ why <code>OrderedMap</code> has no <code>m[k]</code>.</li>
 <li><strong>Mathematicians</strong> write powers, and there is no exponent operator:
 <code>2 ** 3</code> parses today as <code>2 * *3</code>, a dereference.</li>
 <li><strong>Generic algorithms</strong> over exact numbers: a polynomial evaluated, a
-system solved, the same code over <code>f64</code>, <code>bigint.Int</code> and a rational.
+system solved, the same code over <code>float</code>, <code>bigint.Int</code> and a rational.
 <code>numeric</code> admits the built-in numbers only (<code>types.IsNumeric</code>), and a
 type parameter has no operators but those of its bounds, so <code>T: Ring[T]</code>
 with an interface of <code>add</code> and <code>mul</code> methods works and <code>a + b</code> in it
@@ -127,7 +127,7 @@ the conversion to write; a literal takes the scalar's type, as it
 takes any type wanted of it (§4.2).</li>
 <li><strong>The shape is fixed</strong> as for <code>add</code>: the receiver and <code>k</code> borrowed,
 no type parameter, a new <code>T</code> returned. A <code>scale</code> of another shape,
-<code>fn (p: mut Point) scale(k: f64)</code> as in SYNTAX.md §6, is a method and
+<code>fn (p: mut Point) scale(k: float)</code> as in SYNTAX.md §6, is a method and
 no operator, and <code>p * 2.0</code> on its type says so.</li>
 <li><strong>What was there is unchanged.</strong> Unary <code>-</code> is <code>neg</code>, <code>==</code> is
 <code>equals</code> or the derived equality, <code>v == k</code> is refused, and there is no
@@ -182,19 +182,19 @@ receiver: <code>m[i, j]</code> reads, and a <code>let e = m[i, j]</code> borrows
 a <strong>returned mutable borrow</strong>, derived from its <code>mut</code> receiver. It is
 what lets <code>m[i, j]</code> be assigned, changed with a compound assignment,
 passed as <code>&amp;m[i, j]</code> and used as the receiver of a <code>mut</code> method.</p>
-<pre class="code">pub struct Matrix { rows: int, cols: int, data: List[f64] }
+<pre class="code">pub struct Matrix { rows: int, cols: int, data: List[float] }
 
-pub fn (m: Matrix) index(i: int, j: int) -&gt; borrow f64 {
+pub fn (m: Matrix) index(i: int, j: int) -&gt; borrow float {
     assert(i &lt; m.rows &amp;&amp; j &lt; m.cols, "matrix index out of range")
     return m.data[i * m.cols + j]
 }
 
-pub fn (m: mut Matrix) index_mut(i: int, j: int) -&gt; borrow mut f64 {
+pub fn (m: mut Matrix) index_mut(i: int, j: int) -&gt; borrow mut float {
     assert(i &lt; m.rows &amp;&amp; j &lt; m.cols, "matrix index out of range")
     return m.data[i * m.cols + j]
 }
 
-fn trace(m: Matrix) -&gt; f64 {
+fn trace(m: Matrix) -&gt; float {
     let mut t = 0.0
     for i in 0..m.rows { t += m[i, i] }
     return t
@@ -223,7 +223,7 @@ built-in collections only; a user index is a call, and the <code>assert</code> i
 it stays unless the C compiler, after <code>@inline</code>, finds it proven. Both
 methods take the same index types and give the same <code>E</code>, and a type
 with <code>index_mut</code> must have <code>index</code>. <code>index</code> may return any borrow,
-<code>-&gt; borrow []f64</code> among them, so <code>m[i]</code> can be a row and <code>m[i][j]</code> an
+<code>-&gt; borrow []float</code> among them, so <code>m[i]</code> can be a row and <code>m[i][j]</code> an
 element of it.</p>
 <h2 id="generic-code-over-numbers"><a href="#generic-code-over-numbers">Generic code over numbers</a></h2>
 <p>A type parameter has no operators of a user type's (§3.1). This sketch
@@ -254,9 +254,9 @@ fn solve2[T: field](a: T, b: T, c: T, d: T, e: T, f: T) -&gt; (T, T) {
     let det = a * d - b * c
     return ((e * d - b * f) / det, (a * f - e * c) / det)
 }</pre>
-<p><code>horner</code> runs over <code>int</code>, where <code>*</code> traps on overflow, over <code>f64</code>, and
+<p><code>horner</code> runs over <code>int</code>, where <code>*</code> traps on overflow, over <code>float</code>, and
 over <code>bigint.Int</code>, which needs only <code>fn Int.zero()</code> and <code>fn Int.one()</code>
-beside the package's <code>zero()</code> and <code>one()</code>. <code>solve2</code> runs over <code>f64</code>
+beside the package's <code>zero()</code> and <code>one()</code>. <code>solve2</code> runs over <code>float</code>
 with its roundings and over a rational exactly.</p>
 <p><code>decimal.Decimal</code> stays out. Its <code>add</code> returns a <code>Result</code> because a sum
 may need more than 38 digits; <code>a + b</code> on it is arithmetic that panics
@@ -272,7 +272,7 @@ type, as it binds a field's type for each round of a fields loop
 <p>Each says what to write:</p>
 <pre class="code">error: Vec3 has no scale(k: f32), which v * k calls; a method
        fn (v: Vec3) scale(k: f32) -&gt; Vec3 defines v * k and k * v on it
-error: Vec3 is scaled by f32, its scale's parameter, not f64; convert
+error: Vec3 is scaled by f32, its scale's parameter, not float; convert
        the number: v * k as f32
 error: k / v: unscale divides a Vec3 by a number, v / k, and nothing
        divides a number by a Vec3; call the method k / v stands for
@@ -285,7 +285,7 @@ error: cannot index Matrix; a method fn (m: Matrix) index(i: int) -&gt;
        borrow E defines m[i] on it
 error: Matrix has index but no index_mut, so m[i, j] is read and not
        assigned; declare fn (m: mut Matrix) index_mut(i: int, j: int)
-       -&gt; borrow mut f64
+       -&gt; borrow mut float
 error: decimal.Decimal is not a ring: its add returns
        Result[decimal.Decimal, decimal.Error], and an operator returns
        the type itself; call the method and handle the result, a.add(b)?</pre>
@@ -360,7 +360,7 @@ assignment to <code>m[i, j]</code> (the index_mut message above, which the
 checker knows from the assignment's target) are each refused, and
 <code>cannot index</code> on a type with no <code>index</code> names the method to
 declare. Tested by ok/operators.dx under both backends, with
-<code>trace</code>, a <code>Grid</code> whose <code>index</code> returns a row <code>-&gt; borrow []f64</code>
+<code>trace</code>, a <code>Grid</code> whose <code>index</code> returns a row <code>-&gt; borrow []float</code>
 indexed again, an element that owns its bytes, and indices that
 print to show the order; and by err/operators.dx, where a borrow of
 <code>names[0]</code> held while <code>names</code> is moved is refused. SPEC §3.1 and
@@ -476,7 +476,7 @@ err/powop.dx, and the tree-sitter corpus. SPEC §4.3 and SYNTAX.md
 <code>implements</code> in internal/checker/checker.go, <code>zero</code> and <code>one</code> on the
 built-in numbers, and the C generator's choice per instance.
 <code>bigint.Int</code> gains <code>Int.zero()</code> and <code>Int.one()</code>. Test: <code>horner</code> over
-<code>int</code>, <code>f64</code> and <code>bigint.Int</code>; <code>Decimal</code> refused with its message; a
+<code>int</code>, <code>float</code> and <code>bigint.Int</code>; <code>Decimal</code> refused with its message; a
 <code>numeric</code> parameter passed to a <code>ring</code> one.</p>
 <p><em>Done.</em> <code>ring</code> and <code>field</code> are markers of the universe
 (internal/checker/checker.go), <code>MarkerImplies</code> makes <code>numeric</code> a
@@ -499,7 +499,7 @@ program's own the call, whose method <code>methodInstance</code> finds on the
 type (<code>ringCall</code> and <code>numberStatic</code> in internal/cgen/reflect.go).
 <code>bigint.Int</code> gains <code>Int.zero()</code> and <code>Int.one()</code>; <code>rational.Rational</code>
 had them. Tested by ok/rings.dx under both backends, <code>horner</code> over
-<code>int</code>, <code>f64</code> and <code>bigint.Int</code>, <code>solve2</code> over <code>f64</code> and exactly over
+<code>int</code>, <code>float</code> and <code>bigint.Int</code>, <code>solve2</code> over <code>float</code> and exactly over
 rationals, a <code>numeric</code> parameter passed on to a <code>ring</code> one, and a
 trap of <code>i64</code>'s <code>*</code> inside the ring body; and by err/rings.dx
 (<code>Decimal</code>, <code>int</code> as a field, a type without <code>add</code> or without
@@ -511,9 +511,9 @@ this rule until it lost <code>div</code>; see the open questions.</p>
 </li>
 <li>
 <p>**<code>std/math/rational</code> and <code>std/math/complex</code>**, a field over
-<code>bigint.Int</code> and a field over <code>f64</code> with <code>scale</code> by <code>f64</code>. Test: a
+<code>bigint.Int</code> and a field over <code>float</code> with <code>scale</code> by <code>float</code>. Test: a
 generic Gaussian elimination solving the same systems exactly over
-rationals and to a tolerance over <code>f64</code> and complex numbers, with
+rationals and to a tolerance over <code>float</code> and complex numbers, with
 vectors drawn by a Python script against <code>fractions</code>, as <code>bigint</code>'s
 are (<code>scripts/bigint_vectors.py</code>).</p>
 <p><em>Done.</em> The two packages were built under docs/rational-complex.md
@@ -526,7 +526,7 @@ the first pivot that is not zero and back substitution, and runs it
 over the 60 systems of gauss_vectors_test.dx, drawn by
 <code>scripts/gauss_vectors.py</code> with their exact solutions from Python's
 <code>fractions</code>, 13 of them singular: exactly over <code>Rational</code>, to a
-relative 1e-9 over <code>f64</code>, and over <code>Complex[f64]</code> for the same
+relative 1e-9 over <code>float</code>, and over <code>Complex[float]</code> for the same
 systems multiplied by 2 - 3i, plus a system whose solution is
 complex. <code>r ** 3</code> on a <code>Rational</code> is its <code>pow</code>.</p>
 </li>
@@ -586,7 +586,7 @@ an exact division: <code>ntheory.Mod[M]</code> keeps one and panics on a divisor
 that has no inverse, which only a composite <code>M</code> has
 (docs/polynomials.md). <em>Settled</em> for <code>Complex[T]</code> too: its <code>div</code> and
 <code>unscale</code> are declared <code>where T: field</code>, a method of some instances
-only (SPEC §11.8), so <code>Complex[f64]</code> is a field and <code>Complex[int]</code>,
+only (SPEC §11.8), so <code>Complex[float]</code> is a field and <code>Complex[int]</code>,
 the Gaussian integers, a ring, whose Euclidean division is
 <code>div_round</code> and <code>%</code> (<code>rem</code>).</li>
 <li><strong>Small integers in ring code.</strong> <code>T.one() + T.one()</code> is how <code>2</code> is
@@ -595,7 +595,7 @@ every ring must have.</li>
 <li><strong>Units.</strong> docs/units.md gives numbers a unit, and a <code>Vec3</code> of
 metres scaled by a time is a vector of another unit, which the fixed
 result of <code>scale</code>, the type itself, cannot say.</li>
-<li><strong>A vector-space bound,</strong> <code>T: scales[f64]</code>, for generic code over
+<li><strong>A vector-space bound,</strong> <code>T: scales[float]</code>, for generic code over
 types with a scalar, such as an integrator written once for <code>Vec2</code>,
 <code>Vec3</code> and docs/simd.md's <code>Simd[f64, 4]</code>.</li>
 </ul>
