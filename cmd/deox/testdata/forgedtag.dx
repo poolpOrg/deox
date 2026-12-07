@@ -1,0 +1,29 @@
+// An enum's tag forged by unsafe code, as C's memory could hand one
+// over: a match that covers every variant finds none, and the program
+// stops there on both backends rather than run an arm (the LLVM
+// backend took tag 7 for Blue, its last arm, and printed "code 3").
+import "ffi"
+
+enum Color {
+    Red
+    Green
+    Blue
+}
+
+fn code(c: Color) -> int {
+    return match c {
+        Red   => 1
+        Green => 2
+        Blue  => 3
+    }
+}
+
+fn main() {
+    let mut c = Color.Red
+    unsafe {
+        let p: *mut Color = &c
+        let b = ffi.as_ptr[u8](ffi.as_void(p))
+        *b = 7
+    }
+    println(f"code {code(c)}")
+}
