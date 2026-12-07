@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"bytes"
 	"fmt"
 	"math/big"
 	"slices"
@@ -114,6 +115,9 @@ type operand struct {
 	mode opMode
 	typ  types.Type
 	pos  token.Pos
+	// sel is the selector a method value was read from, for the error
+	// that says to call it.
+	sel *ast.SelectorExpr
 	// mmio is set on a register on the way to its read() or write(v)
 	// (mmio.go).
 	mmio *mmioRef
@@ -671,7 +675,25 @@ func (c *Checker) describeNonValue(op *operand, what string) {
 		c.errorf(op.pos, "%s.%s needs arguments to construct a value: %s.%s(...)", op.enum, op.variant.Name, op.enum, op.variant.Name)
 	case funcref:
 		if op.method != nil || op.recv != nil {
-			c.errorf(op.pos, "%s is a method; wrap it in a closure to pass it", op.fn.Name())
+			if op.sig != nil && len(op.sig.Params) == 0 {
+				// xs.len where xs.len() was meant.
+				call := op.fn.Name() + "()"
+				var fix *token.Fix
+				if op.sel != nil {
+					call = exprText(op.sel.X, "x") + "." + call
+					// The name's end, found in the source from where the
+					// selector is said to be.
+					if src := c.srcs[c.file]; src != nil && op.sel.At.Offset < len(src) {
+						if i := bytes.Index(src[op.sel.At.Offset:], []byte(op.sel.Sel)); i >= 0 && i <= 2 {
+							end := op.sel.At.Offset + i + len(op.sel.Sel)
+							fix = c.edit("Call "+op.fn.Name(), end, end, "()")
+						}
+					}
+				}
+				c.fixf(op.pos, fix, "%s is a method: call it, %s", op.fn.Name(), call)
+				return
+			}
+			c.errorf(op.pos, "%s is a method: call it with its arguments, or wrap it in a closure to pass it", op.fn.Name())
 			return
 		}
 		if op.static != nil {
@@ -1068,6 +1090,14 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 			c.errorf(e.At, "undefined: %s: %s", e.Name, why)
 			return c.invalidOp(e.At)
 		}
+		if is := foreignNames[e.Name]; is != "" {
+			var fix *token.Fix
+			if word := foreignWords[e.Name]; word != "" {
+				fix = c.edit("Write "+word+" for "+e.Name, e.At.Offset, e.At.Offset+len(e.Name), word)
+			}
+			c.fixf(e.At, fix, "undefined: %s; deox writes %s", e.Name, is)
+			return c.invalidOp(e.At)
+		}
 		c.errorf(e.At, "undefined: %s", e.Name)
 		return c.invalidOp(e.At)
 	}
@@ -1163,7 +1193,8 @@ func (c *Checker) basicLit(e *ast.BasicLit) *operand {
 		return &operand{mode: value, typ: types.Typ[types.Bool], pos: e.At}
 	case token.NIL:
 		if c.fn.unsafe == 0 {
-			c.errorf(e.At, "nil exists only for raw pointers inside unsafe; use Option for an absent value")
+			c.fixf(e.At, c.edit("Write None for nil", e.At.Offset, e.At.Offset+len("nil"), "None"), "nil exists only for raw pointers inside unsafe; an absent value is an Option's None: write None")
+			return c.invalidOp(e.At)
 		}
 		return &operand{mode: value, typ: types.Typ[types.UntypedNil], pos: e.At, nilConst: true}
 	}
@@ -1668,6 +1699,27 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 			{op: y, expr: e.Y, typ: y.typ, chg: [2]int{m1, m2}},
 		}, false, true)
 		return &operand{mode: value, typ: types.Typ[types.Bool], pos: e.At}
+	}
+	if arith := e.Op == token.ADD || e.Op == token.SUB || e.Op == token.MUL || e.Op == token.QUO || e.Op == token.REM; arith {
+		// first + 1 with first an int?: the Option is the mistake, not
+		// the literal beside it. (Options compare, and order, as they
+		// are.)
+		for _, side := range []struct {
+			op *operand
+			x  ast.Expr
+		}{{x, e.X}, {y, e.Y}} {
+			n, ok := side.op.typ.(*types.Named)
+			if !ok || n.Origin() != c.optionType || len(n.Args) != 1 {
+				continue
+			}
+			name := exprText(side.x, "it")
+			alt := "a default"
+			if types.IsNumeric(n.Args[0]) {
+				alt = "0"
+			}
+			c.errorf(side.op.pos, "%s is of type %s, which may be None, and %s needs the %s inside: take it with %s or %s, or with if let Some(v) = %s", name, n, e.Op, n.Args[0], name, alt, name)
+			return c.invalidOp(e.At)
+		}
 	}
 	t, ok := c.sameType(x, y, e)
 	if !ok {
@@ -2515,7 +2567,7 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 			c.errorf(e.At, "method %s of %s is not exported by package %s; it can be called only there. Declare it pub fn, or call an exported method that does this", e.Sel, t, m.fn.Pkg.Name)
 		}
 		c.info.Selections[e] = &Selection{Kind: SelMethod, Recv: x.typ, Method: m.fn, Sig: m.sig, Dynamic: m.dynamic, Derefs: m.derefs}
-		return &operand{mode: funcref, fn: m.fn, sig: m.sig, typ: m.sig, recv: x, method: m, pos: e.At}
+		return &operand{mode: funcref, fn: m.fn, sig: m.sig, typ: m.sig, recv: x, method: m, pos: e.At, sel: e}
 	}
 	if b := c.builtinMethod(x.typ, e.Sel); b != "" {
 		c.info.Selections[e] = &Selection{Kind: SelBuiltin, Recv: x.typ, Builtin: b}
@@ -2523,6 +2575,8 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 	}
 	if c.printDests[e] {
 		c.errorf(e.At, "print writes its line with the destination's write(data: string), as an io.Writer has, and %s has no write; os.stderr(), a file and a socket have one", x.typ)
+	} else if n, ok := x.typ.(*types.Named); ok && n.Origin() == c.optionType && (e.Sel == "unwrap" || e.Sel == "expect" || e.Sel == "unwrap_or" || e.Sel == "get" || e.Sel == "value") {
+		c.errorf(e.At, "%s has no method %s: an Option gives its value with or, x or a default, x or panic(\"why\"), or with if let Some(v) = x", x.typ, e.Sel)
 	} else if why := c.unmetMethod(x.typ, e.Sel); why != "" {
 		c.errorf(e.At, "%s has no method %s: %s", x.typ, e.Sel, why)
 	} else if _, ok := types.Underlying(t).(*types.Struct); ok {
@@ -2531,6 +2585,50 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		c.errorf(e.At, "%s has no method %s", x.typ, e.Sel)
 	}
 	return c.invalidOp(e.At)
+}
+
+// bracesFix is the edit that makes P(x: 1, y: 2) the literal it means,
+// P{ x: 1, y: 2 }, or nil when the parentheses are not where the call
+// says.
+func (c *Checker) bracesFix(e *ast.CallExpr) *token.Fix {
+	src := c.srcs[c.file]
+	end := e.End.Offset
+	if src == nil || end >= len(src) || src[end] != ')' {
+		return nil
+	}
+	open := e.Args[0].At.Offset - 1
+	for open > 0 && (src[open] == ' ' || src[open] == '\t') {
+		open--
+	}
+	if open < 0 || src[open] != '(' {
+		return nil
+	}
+	return &token.Fix{Title: "Write the struct literal", Edits: []token.Edit{
+		{File: c.file, Off: open, End: open + 1, New: "{ "},
+		{File: c.file, Off: end, End: end + 1, New: " }"},
+	}}
+}
+
+// foreignWords are those of foreignNames that are one word in deox,
+// the edit deox fix makes.
+var foreignWords = map[string]string{
+	"null": "None", "NULL": "None", "nullptr": "None", "undefined": "None",
+	"True": "true", "False": "false",
+}
+
+// foreignNames are names other languages have for what deox writes
+// another way, as a newcomer types them: the word to write, for the
+// undefined-name error. Only exact spellings: a program's own name of
+// the same spelling is found before this is read.
+var foreignNames = map[string]string{
+	"null":      "None for an absent value (an Option)",
+	"NULL":      "None for an absent value (an Option)",
+	"nullptr":   "None for an absent value (an Option)",
+	"undefined": "None for an absent value (an Option)",
+	"True":      "true",
+	"False":     "false",
+	"self":      "the receiver's name, as fn (p: Point) norm() names p",
+	"this":      "the receiver's name, as fn (p: Point) norm() names p",
 }
 
 // isTuplePos reports whether the name of a selector is a tuple
@@ -3610,6 +3708,11 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 		return &operand{mode: value, typ: t, pos: e.At}
 	}
 	if len(e.Args) != 1 || e.Args[0].Name != "" {
+		if _, ok := types.Underlying(t).(*types.Struct); ok && len(e.Args) > 0 && e.Args[0].Name != "" {
+			// P(x: 1, y: 2): a struct is built with braces.
+			c.fixf(e.At, c.bracesFix(e), "a struct is built with braces, %s{ %s: ... }; %s(...) converts one value", t, e.Args[0].Name, t)
+			return c.invalidOp(e.At)
+		}
 		c.errorf(e.At, "a conversion takes exactly one argument")
 		return c.invalidOp(e.At)
 	}

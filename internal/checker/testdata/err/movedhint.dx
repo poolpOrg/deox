@@ -18,21 +18,21 @@ struct Pair {
 
 fn keep(s: string) { }
 
-fn take(g: own Guard) { }
+fn take(g: Guard) { drop(g) }
 
-fn hold(p: own Pair) { }
+fn hold(p: Pair) { drop(p) }
 
-fn share(h: own ref Pair) { }
+fn share(h: ref Pair) { drop(h) }
 
-fn close_it(f: own os.File) { }
+fn close_it(f: os.File) { drop(f) }
 
-fn sink[T](x: own T) { }
+fn sink[T](x: T) { drop(x) }
 
 // pub: a function that is not has copyable inferred from the second
 // use (#608 step 14), and no error.
-pub fn twice[T](x: own T) {
+pub fn twice[T](x: T) {
     sink(x)
-    sink(x)  // ERROR "x was moved at line 34 and cannot be used again; T is not known to be copyable (bound it [T: copyable] to copy it), so x can be used once"
+    sink(x)  // ERROR "x was moved into sink at line 34 (line 29 keeps it) and cannot be used again; sink keeps what it is given and T cannot be copied, so x can be used once: use it before the call, or make the call its last use"
 }
 
 fn main() {
@@ -42,15 +42,15 @@ fn main() {
 
     let g = Guard{ name: "g" }
     take(g)
-    take(g)  // ERROR "g was moved at line 44 and cannot be used again; Guard cannot be copied, so g can be used once: borrow it at line 44 instead (pass it without own), or restructure so that the move is its last use"
+    take(g)  // ERROR "g was moved into take at line 44 (line 21 keeps it) and cannot be used again; take keeps what it is given and Guard cannot be copied, so g can be used once: use it before the call, or make the call its last use"
 
     let p = Pair{ left: Guard{ name: "l" }, right: "r" }
     hold(p)
-    hold(p)  // ERROR "Pair cannot be copied, so p can be used once: borrow it at line 48 instead (pass it without own), or restructure so that the move is its last use, or take it apart with let Pair{ ... } = p and move the fields"
+    hold(p)  // ERROR "p was moved into hold at line 48 (line 23 keeps it) and cannot be used again; hold keeps what it is given and Pair cannot be copied, so p can be used once"
 
     let h = ref Pair{ left: Guard{ name: "h" }, right: "r" }
     share(h)
-    share(h)  // ERROR "h was moved at line 52 and cannot be used again; call h.copy() at line 52 to pass a second handle: copying a ref copies the handle, and both name the same object"
+    share(h)  // ERROR "h was moved into share at line 52 (line 25 keeps it) and cannot be used again; call h.copy() at line 52 to pass a second handle: copying a ref copies the handle, and both name the same object"
 
     let f = os.open("x") or return
     close_it(f)

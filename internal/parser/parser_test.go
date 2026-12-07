@@ -812,3 +812,61 @@ func TestConstDecl(t *testing.T) {
 		t.Fatalf("const mut: got %v", err)
 	}
 }
+
+// TestNewcomerOneError: what another language's programmer writes in a
+// first hour is one error for each place, with deox's spelling, and with the edit that
+// makes it where there is one (testdata/errors/message31 to 42); the
+// rest of the file parses on. And a name not, and, elif or func, used
+// as deox reads it, is no error.
+func TestNewcomerOneError(t *testing.T) {
+	for i := 31; i <= 42; i++ {
+		file := fmt.Sprintf("testdata/errors/message%d.dx", i)
+		src, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, perr := ParseFile("t.dx", src)
+		errs, _ := perr.(ErrorList)
+		want := 1
+		if i == 36 {
+			want = 3 // fn add(a int, b int) int: three places, each its edit
+		}
+		if len(errs) != want {
+			t.Errorf("%s: %d errors, want %d: %v", file, len(errs), want, perr)
+		}
+	}
+	fixed := map[int]string{31: "let x = 3", 32: "if a && a {", 33: "if !a {", 34: "if x == 1 {", 35: "fn add(a: int, b: int) -> int {", 37: "} else if x == 2 {", 38: "fn main() {"}
+	for i, want := range fixed {
+		file := fmt.Sprintf("testdata/errors/message%d.dx", i)
+		src, _ := os.ReadFile(file)
+		_, perr := ParseFile("t.dx", src)
+		errs, _ := perr.(ErrorList)
+		if len(errs) == 0 || errs[0].Fix == nil {
+			t.Errorf("%s: no fix: %v", file, perr)
+			continue
+		}
+		out := []byte(string(src))
+		edits := errs[0].Fix.Edits
+		for k := len(edits) - 1; k >= 0; k-- {
+			e := edits[k]
+			out = append(out[:e.Off:e.Off], append([]byte(e.New), out[e.End:]...)...)
+		}
+		if !strings.Contains(string(out), want) {
+			t.Errorf("%s: fixed to\n%s\nwant a line %q", file, out, want)
+		}
+		if _, err := ParseFile("t.dx", out); err != nil {
+			t.Errorf("%s: the fixed file does not parse: %v", file, err)
+		}
+	}
+	for _, src := range []string{
+		"fn main() {\n    let not = 1\n    let and = 2\n    println(f\"{not - 1} {and}\")\n}\n",
+		"fn not(x: bool) -> bool => !x\n\nfn main() {\n    println(f\"{not(true)}\")\n}\n",
+		"fn main() {\n    let elif = 1\n    let func = 2\n    println(f\"{elif + func}\")\n}\n",
+		"fn main() {\n    for (a, b) in [(1, 2)] { println(f\"{a + b}\") }\n}\n",
+		"fn main() {\n    let s = f\"{1}{{\"\n    println(s)\n}\n",
+	} {
+		if _, err := ParseFile("t.dx", []byte(src)); err != nil {
+			t.Errorf("valid source refused: %v\n%s", err, src)
+		}
+	}
+}

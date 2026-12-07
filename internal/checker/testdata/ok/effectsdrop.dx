@@ -21,11 +21,11 @@ fn open(id: int, done: chan int) -> Conn => Conn{ id: id, done: done }
 fn label(n: int, prefix: string = "conn", sep: string = "-") -> string => f"{prefix}{sep}{n}"
 
 @noblock
-fn wrap(c: own Conn) -> Holder => Holder{ c: c, tag: "wrapped" }
+fn wrap(c: Conn) -> Holder => Holder{ c: c, tag: "wrapped" }
 
 // A literal returned, with a parameter moved into it.
 @noblock
-fn tagged(c: own Conn) -> Holder {
+fn tagged(c: Conn) -> Holder {
     let tag = label(c.id)
     return Holder{ c: c, tag: tag + label(7, "x") }
 }

@@ -8,6 +8,7 @@
 package lexer
 
 import (
+	"bytes"
 	"fmt"
 	"strconv"
 	"strings"
@@ -491,8 +492,16 @@ func (l *Lexer) scanInterpolated(pos token.Pos, kind token.Kind) token.Token {
 	start := l.off
 	depth := 0
 	quoted := false
+	open, openLine, openCol := -1, 0, 0 // the brace that began the outer expression
 	for {
 		if l.off >= len(l.src) || (depth == 0 && l.src[l.off] == '\n') {
+			if kind == token.FSTRING && open >= 0 {
+				// Unterminated after an expression brace: a brace left
+				// open, the string's quote read inside it.
+				if t, ok := l.unclosedBrace(pos, start, open, openLine, openCol); ok {
+					return t
+				}
+			}
 			if kind == token.CMDSTRING {
 				l.errorf(pos, "unterminated command literal")
 			} else {
@@ -524,6 +533,9 @@ func (l *Lexer) scanInterpolated(pos token.Pos, kind token.Kind) token.Token {
 			if depth == 0 && l.peekByte(1) == '{' {
 				l.advance(2)
 				continue
+			}
+			if depth == 0 {
+				open, openLine, openCol = l.off, l.line, l.col
 			}
 			depth++
 			l.advance(1)
@@ -578,6 +590,32 @@ func (l *Lexer) scanInterpolated(pos token.Pos, kind token.Kind) token.Token {
 	}
 }
 
+// unclosedBrace reads f"value {x" as the f-string it was meant to be:
+// an expression brace not closed by the end of its line, with the
+// string's closing quote after it on that line. The brace is reported,
+// once, and the literal ends at that quote, the brace written as text,
+// so that what follows the string is read as it stands. ok is false
+// when there is no such quote; the literal is then unterminated.
+func (l *Lexer) unclosedBrace(pos token.Pos, start, open, openLine, openCol int) (token.Token, bool) {
+	end := bytes.IndexByte(l.src[open:], '\n')
+	if end < 0 {
+		end = len(l.src)
+	} else {
+		end += open
+	}
+	q := bytes.LastIndexByte(l.src[open:end], '"')
+	if q < 0 {
+		return token.Token{}, false
+	}
+	q += open
+	l.errorf(token.Pos{Line: openLine, Col: openCol, Offset: open + l.base}, "this { is not closed on its line: close the expression, {x}, or write {{ for a brace")
+	lit := string(l.src[start:open]) + "{" + string(l.src[open:q])
+	l.off = q + 1
+	l.line = openLine
+	l.col = openCol + q + 1 - open // columns count bytes, as advance does
+	return l.emit(token.FSTRING, lit, pos), true
+}
+
 func (l *Lexer) scanRune(pos token.Pos) token.Token {
 	l.advance(1) // opening quote
 	start := l.off
@@ -589,6 +627,18 @@ func (l *Lexer) scanRune(pos token.Pos) token.Token {
 	}
 	lit := string(l.src[start:l.off])
 	if l.peekByte(0) != '\'' {
+		// 'hello': a string in another language's quotes, closed on
+		// its line. Reported once, and read as the string.
+		end := bytes.IndexByte(l.src[l.off:], '\n')
+		if end < 0 {
+			end = len(l.src) - l.off
+		}
+		if q := bytes.IndexByte(l.src[l.off:l.off+end], '\''); q >= 0 {
+			body := string(l.src[start : l.off+q])
+			l.errorf(pos, "a string is written in double quotes, \"%s\"; '...' holds one rune", body)
+			l.advance(q + 1)
+			return l.emit(token.STRING, body, pos)
+		}
 		l.errorf(pos, "unterminated rune literal")
 		return l.emit(token.RUNE, lit, pos)
 	}

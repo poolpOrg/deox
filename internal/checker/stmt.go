@@ -612,7 +612,11 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 		}
 		c.info.Uses[id] = v
 		if !v.Mutable && !(v.IsParam && v.Mode == ast.Mut) {
-			c.fixf(id.At, c.mutFix(v), "cannot assign to %s: it was declared with let; declare it with let mut", id.Name)
+			if v.IsParam {
+				c.errorf(id.At, "cannot assign to %s: it is a parameter, which the function does not assign; work on a copy, let mut %s = %s, or take it as %s: mut %s to change the caller's", id.Name, id.Name, id.Name, id.Name, v.Type)
+			} else {
+				c.fixf(id.At, c.mutFix(v), "cannot assign to %s: it was declared with let; declare it with let mut", id.Name)
+			}
 		}
 		c.checkMutable(v, "assign to", id.At)
 		if v.Depth < c.fn.depth && v.Pkg == nil {

@@ -27,7 +27,11 @@ enum Slot {
 
 fn show(x: Named) -> string => x.title()
 fn show2(x: Named, y: Named) -> string => f"{x.title()}+{y.title()}"
-fn keep(x: own Named) -> string => x.title()
+fn keep(x: Named) -> string {
+    let t = x.title()
+    drop(x)
+    return t
+}
 fn pass(x: Named) -> string => show(x)
 fn through(c: Cat) -> string => show(c)
 fn all(first: string, rest: ..Named) -> string {

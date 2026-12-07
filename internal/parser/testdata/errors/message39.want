@@ -1,0 +1,1 @@
+t.dx:2:26: expected ')', found =>: a closure is written fn(x) => x * 2, with fn

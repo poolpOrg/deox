@@ -27,7 +27,7 @@ fn Point.shift() -> int { return 1 }
 
 fn (p: Point) shift() -> int { return p.x }         // ERROR "Point has a function Point.shift"
 
-fn Pair[A].first(a: own A) -> int { return 1 }      // ERROR "Pair has 2 type parameter(s): name each of them, as in fn Pair[A, B].first(...)"
+fn Pair[A].first(a: A) -> int { return 1 }      // ERROR "Pair has 2 type parameter(s): name each of them, as in fn Pair[A, B].first(...)"
 
 fn Level.Low() -> Level { return Level.High }       // ERROR "Level has a variant Low"
 
@@ -41,7 +41,7 @@ fn Pair[A, B].same(a: A, b: A) -> bool where A: equatable {
     return a == b
 }
 
-fn Pair[A, B].of(a: own A, b: own B) -> Pair[A, B] {
+fn Pair[A, B].of(a: A, b: B) -> Pair[A, B] {
     return Pair[A, B]{ a: a, b: b }
 }
 

@@ -40,6 +40,10 @@ type copySite struct {
 func (c *Checker) markCopied(e ast.Expr, why string) {
 	c.info.ValueCopies[e] = true
 	c.info.CopyWhy[e] = why
+	if c.forcedAt.Line > 0 {
+		c.info.CopyForcedAt[e] = c.forcedAt
+		c.info.CopyForcedOn[e] = c.forcedOn
+	}
 	inner := e
 	for {
 		p, ok := inner.(*ast.ParenExpr)
@@ -136,6 +140,10 @@ func (c *Checker) copyBorrow(b *activeBorrow, why string) bool {
 		loop := b.loop
 		c.info.ForCopies[loop] = true
 		c.info.CopyWhy[loop] = why
+		if c.forcedAt.Line > 0 {
+			c.info.CopyForcedAt[loop] = c.forcedAt
+			c.info.CopyForcedOn[loop] = c.forcedOn
+		}
 		for fs := c.fn; fs != nil; fs = fs.outer {
 			for i := range fs.borrows {
 				if fs.borrows[i].loop == loop {

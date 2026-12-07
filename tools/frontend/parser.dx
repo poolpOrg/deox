@@ -167,6 +167,11 @@ fn (p: mut Parser) error_here(msg: string) {
     p.error(pos, msg)
 }
 
+// An error with a fix of several edits.
+fn (p: mut Parser) fix_edits(pos: Pos, title: string, edits: List[Edit], msg: string) {
+    p.errors.push(ParseError{ pos: pos, msg: msg, fix: Some(Fix{ title: title, edits: edits }) })
+}
+
 // An error with the edit that fixes it: bytes [off, end) become text.
 fn (p: mut Parser) fix(pos: Pos, title: string, off: int, end: int, text: string, msg: string) {
     let mut edits = [Edit][]
@@ -189,6 +194,11 @@ fn (p: mut Parser) error_expected(what: string) {
     }
     if p.tok.kind == Kind.Period && what == "expression" {
         p.error_here("a line that begins with . continues the line above it, with nothing between: move the comment above the statement")
+        return
+    }
+    if p.tok.kind == Kind.Fatarrow && what == "')'" {
+        // xs.map((x) => x * 2): another language's closure.
+        p.error_here("expected ')', found =>: a closure is written fn(x) => x * 2, with fn")
         return
     }
     let shown = if p.tok.lit.len() > 0 { found + " " + go_quote(p.tok.lit) } else { found }
@@ -266,18 +276,38 @@ fn (p: mut Parser) end_stmt() -> Result[(), Bail] {
     return bail()
 }
 
-// Skips to the next statement or declaration boundary.
+// Skips to the next statement or declaration boundary. What the bad
+// statement opened after the error, a brace, a parenthesis or a
+// bracket, is skipped to its close.
 fn (p: mut Parser) recover_to(stop: List[Kind]) {
+    let mut depth = 0
     while p.tok.kind != Kind.Eof {
-        let k = decl_kind(p.tok)
-        for s in stop {
-            if k == s { return }
+        if depth == 0 {
+            let k = decl_kind(p.tok)
+            for s in stop {
+                if k == s { return }
+            }
+            if p.tok.kind == Kind.Newline || p.tok.kind == Kind.Semi {
+                p.next()
+                return
+            }
         }
-        if p.tok.kind == Kind.Newline || p.tok.kind == Kind.Semi {
-            p.next()
-            return
+        let t = p.tok.kind
+        if t == Kind.Lbrace || t == Kind.Lparen || t == Kind.Lbrack {
+            depth += 1
+        } else if (t == Kind.Rbrace || t == Kind.Rparen || t == Kind.Rbrack) && depth > 0 {
+            depth -= 1
         }
         p.next()
+    }
+}
+
+// Whether a token of kind k begins an operand: for the hints of another
+// language's words, and and not, read as one only before an operand.
+fn starts_operand(k: Kind) -> bool {
+    return match k {
+        Ident | Int | Float | String | Rawstring | Rune | Fstring | True | False | Lparen | Lbrack | Not | Sub => true
+        _ => false
     }
 }
 
@@ -621,6 +651,13 @@ fn (p: mut Parser) parse_decl(attrs: List[Attr]) -> Result[Decl, Bail] {
         d.type = some_type(p.parse_type()?)
         return Ok(Decl.TypeDecl(d))
     }
+    if p.is(Kind.Ident) && (p.tok.lit == "func" || p.tok.lit == "def" || p.tok.lit == "function") && p.peek(1).kind == Kind.Ident {
+        let at = p.tok.pos
+        let w = p.tok.lit
+        let name = p.peek(1).lit
+        p.fix(at, "Write fn for " + w, at.offset, at.offset + w.len() as int, "fn", f"a function is declared with fn, not {w}: fn {name}(...)")
+        return bail()
+    }
     p.error_expected("declaration")
     return bail()
 }
@@ -682,6 +719,23 @@ fn (p: mut Parser) parse_func(pos: Pos, attrs: List[Attr], pub_: bool, in_interf
     d.params = params
     d.variadic = variadic
     d.params_end = p.expect(Kind.Rparen)?
+    if p.is(Kind.Ident) && p.tok.pos.line == d.params_end.line && (p.peek(1).kind == Kind.Lbrace || p.peek(1).kind == Kind.Newline) {
+        // fn f(a: int) int {: Go's result, with no arrow.
+        let at = p.tok.pos
+        let lit = p.tok.lit
+        let name = d.name
+        p.fix(at, "Write -> before " + lit, at.offset, at.offset, "-> ", f"a result type follows ->: fn {name}(...) -> {lit}")
+        p.ahead.insert(0, p.tok)
+        p.tok = Token{ kind: Kind.Arrow, lit: "", pos: at }
+    }
+    if p.is(Kind.Colon) && starts_type(p.peek(1).kind) {
+        // fn f(): int, another language's result.
+        let at = p.tok.pos
+        let lit = p.peek(1).lit
+        let name = d.name
+        p.fix(at, "Write -> for :", at.offset, at.offset + 1, " ->", f"a result type follows ->: fn {name}(...) -> {lit}")
+        p.tok.kind = Kind.Arrow
+    }
     if p.got(Kind.Arrow) {
         // borrow before a type is the keyword; alone it is a type's name.
         if p.is_word("borrow") && starts_type(p.peek(1).kind) {
@@ -794,7 +848,17 @@ fn (p: mut Parser) parse_param() -> Result[Param, Bail] {
     let mut prm = Param.empty()
     prm.at = p.tok.pos
     prm.name = p.expect_ident()?
-    discard p.expect(Kind.Colon)?
+    let after = p.peek(1).kind
+    if p.is(Kind.Ident) && (starts_type(after) || after == Kind.Comma || after == Kind.Rparen) {
+        // a int: Go's order, with no colon.
+        let at = p.prev
+        let name = prm.name
+        let ty = p.tok.lit
+        let here = p.tok.pos
+        p.fix(here, "Write a colon after " + name, at.offset + name.len() as int, at.offset + name.len() as int, ":", f"a parameter is written name: Type, {name}: {ty}")
+    } else {
+        discard p.expect(Kind.Colon)?
+    }
     prm.mode = p.parse_mode()
     if prm.mode == Mode.Borrow && p.is(Kind.Ident) && p.tok.lit == "shared" && p.peek(1).kind == Kind.Lbrack {
         // tile: shared [N]T, a kernel's workgroup memory.
@@ -1301,7 +1365,15 @@ fn (p: mut Parser) parse_block_stmt(b: mut Block) -> Result[(), Bail] {
 fn (p: mut Parser) parse_header_expr() -> Result[Expr, Bail] {
     let old = p.expr_level
     p.expr_level = -1
-    let x = p.parse_expr()?
+    let mut x = p.parse_expr()?
+    if p.is(Kind.Assign) {
+        // if x = 1: a comparison was meant.
+        let at = p.tok.pos
+        p.fix(at, "Compare with ==", at.offset, at.offset + 1, "==", "= assigns, and a condition compares: write ==")
+        p.next()
+        let y = p.parse_expr()?
+        x = Expr.BinaryExpr(BinaryExpr{ at: at, op: Kind.Eql, x: some_expr(x), y: some_expr(y) })
+    }
     p.expr_level = old
     return Ok(x)
 }
@@ -1327,6 +1399,23 @@ fn (p: mut Parser) parse_stmt() -> Result[Stmt, Bail] {
             p.error(pos, f"{lit} opens a declaration, and declarations stand at package level; move this one out of the function")
             return bail()
         }
+    }
+    if p.is(Kind.Ident) && p.peek(1).kind == Kind.Define {
+        // x := 3, Go's declaration.
+        let def = p.peek(1).pos
+        let name = p.tok.lit
+        let mut edits = [Edit][]
+        edits.push(Edit{ off: pos.offset, end: pos.offset, new_text: "let " })
+        edits.push(Edit{ off: def.offset, end: def.offset + 2, new_text: "=" })
+        p.fix_edits(def, "Write let x = for x :=", edits, f"a binding is declared with let: let {name} = ..., or let mut {name} = ... to change it")
+        // Read as the let it means, so that the uses of the name below
+        // are not errors too.
+        let mut s = LetStmt.empty()
+        s.at = pos
+        s.pattern = some_pat(p.parse_pattern()?)
+        p.next()
+        s.value = some_expr(p.parse_expr()?)
+        return Ok(Stmt.LetStmt(s))
     }
     let k = p.tok.kind
     if k == Kind.Let || k == Kind.Mut || k == Kind.Var {
@@ -1446,6 +1535,14 @@ fn (p: mut Parser) parse_if() -> Result[IfStmt, Bail] {
     s.then = some_block(p.parse_body()?)
     // An else may start the next line.
     if p.is(Kind.Newline) && p.peek(1).kind == Kind.Else { p.next() }
+    if p.is(Kind.Ident) && (p.tok.lit == "elif" || p.tok.lit == "elsif") {
+        let at = p.tok.pos
+        let w = p.tok.lit
+        p.fix(at, "Write else if for " + w, at.offset, at.offset + w.len() as int, "else if", f"{w} is written else if")
+        p.tok.kind = Kind.If
+        s.else_ = some_stmt(Stmt.IfStmt(p.parse_if()?))
+        return Ok(s)
+    }
     if p.got(Kind.Else) {
         if p.is(Kind.If) {
             s.else_ = some_stmt(Stmt.IfStmt(p.parse_if()?))
@@ -1459,6 +1556,14 @@ fn (p: mut Parser) parse_if() -> Result[IfStmt, Bail] {
 fn (p: mut Parser) parse_loop(label: string, label_at: Pos, attrs: List[Attr]) -> Result[Stmt, Bail] {
     let pos = p.tok.pos
     if p.is(Kind.For) {
+        let a1 = p.peek(1).kind
+        let a2 = p.peek(2).kind
+        let a3 = p.peek(3).kind
+        if (a1 == Kind.Lparen && (a2 == Kind.Let || a2 == Kind.Var || (a2 == Kind.Ident && (a3 == Kind.Assign || a3 == Kind.Define)))) || (a1 == Kind.Ident && a2 == Kind.Define) {
+            // C's and Go's three-part loop.
+            p.error(pos, "deox's for walks a range or a collection: for i in 0..n { ... }; a loop on a condition is while")
+            return bail()
+        }
         p.next()
         let mut s = ForStmt.empty()
         s.at = pos
@@ -1567,7 +1672,14 @@ fn (p: mut Parser) parse_binary(min_prec: int) -> Result[Expr, Bail] {
     let start = p.tok.pos
     let mut x = p.parse_as()?
     loop {
-        let op = p.tok.kind
+        let mut op = p.tok.kind
+        if op == Kind.Ident && p.tok.lit == "and" && p.tok.pos.line == p.prev.line && starts_operand(p.peek(1).kind) {
+            // a and b: Python's &&.
+            let at = p.tok.pos
+            p.fix(at, "Write && for and", at.offset, at.offset + 3, "&&", "deox writes && for and")
+            p.tok.kind = Kind.Land
+            op = Kind.Land
+        }
         let prec = op.precedence()
         if prec == 0 || prec < min_prec { return Ok(x) }
         let pos = p.tok.pos
@@ -1669,6 +1781,15 @@ fn (p: mut Parser) parse_as() -> Result[Expr, Bail] {
 fn (p: mut Parser) parse_unary() -> Result[Expr, Bail] {
     let pos = p.tok.pos
     p.split_pow()
+    if p.is(Kind.Ident) && p.tok.lit == "not" {
+        let n = p.peek(1)
+        if n.pos.line == pos.line && starts_operand(n.kind) && n.kind != Kind.Lparen && n.kind != Kind.Lbrack && n.kind != Kind.Sub && n.kind != Kind.Not {
+            // not a: Python's !.
+            p.fix(pos, "Write ! for not", pos.offset, n.pos.offset, "!", "deox writes ! for not")
+            p.next()
+            return Ok(Expr.UnaryExpr(UnaryExpr{ at: pos, op: Kind.Not, x: some_expr(p.parse_unary()?) }))
+        }
+    }
     let k = p.tok.kind
     if k == Kind.Sub || k == Kind.Not || k == Kind.Tilde || k == Kind.And || k == Kind.Mul || k == Kind.Larrow {
         p.next()
