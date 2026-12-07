@@ -1487,9 +1487,21 @@ func (ev *evaluator) structLit(x *ast.StructLit) *Value {
 	return v
 }
 
-// zero is the default value of t (SPEC §11.2), for the types it is
-// all zeros for.
+// zero is the default value of t (SPEC §11.2): zeros for the numbers,
+// an empty string or collection, None for an Option, and an array's,
+// a tuple's or a struct's made of its members'.
 func (ev *evaluator) zero(n ast.Node, t types.Type) *Value {
+	if nt, ok := t.(*types.Named); ok {
+		// An Option, the one enum with a default: None, as the backends
+		// write it (#1136).
+		if o := nt.Origin().Obj; o != nil && o.Name() == "Option" && o.Pkg != nil && o.Pkg.Name == "prelude" {
+			if en, ok := nt.Underlying().(*types.Enum); ok {
+				if vr := en.Lookup("None"); vr != nil {
+					return &Value{Tag: vr.Index}
+				}
+			}
+		}
+	}
 	switch u := types.Underlying(t).(type) {
 	case *types.Basic:
 		if _, ok := constKindOf(t); ok || evalBool(t) {
@@ -1529,9 +1541,7 @@ func (ev *evaluator) zero(n ast.Node, t types.Type) *Value {
 		}
 		return v
 	case *types.Struct:
-		// Each field's default. An enum's is not made here: the
-		// backends emit it as zeroed memory (SPEC §11.2), which is not
-		// yet the value the language gives it.
+		// Each field's default, an Option's None among them.
 		v := &Value{Elems: ev.alloc(n, len(u.Fields))}
 		for i, f := range u.Fields {
 			if v.Elems == nil || ev.err != nil {
