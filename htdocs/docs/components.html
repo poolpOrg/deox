@@ -693,7 +693,9 @@ plan or a later one.</li>
 use, or Leptos, for another language compiled to WebAssembly.</li>
 <li><strong>Local state.</strong> Whether a component may keep state its parent does
 not hold (a dropdown's open flag), and how, without shared mutable
-cells.</li>
+cells. docs/ui-local-state.md sets out three shapes and recommends
+a keyed store in <code>std/ui</code> that keeps the state in the parent's
+value; the choices are the user's.</li>
 <li>
 <p><strong>Decided in step 2, for review.</strong></p>
 <ul>

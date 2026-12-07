@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A child component&#x27;s local state: a design sketch · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>ui-local-state.md</b></nav>
+<main>
+<h1 id="a-child-components-local-state-a-design-sketch"><a href="#a-child-components-local-state-a-design-sketch">A child component's local state: a design sketch</a></h1>
+<p>Status: a sketch, with nothing built. It answers docs/components.md's
+open question on local state with three shapes and a recommendation;
+the choices at the end are the user's.</p>
+<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/743">#743</a>.</p>
+<h2 id="why"><a href="#why">Why</a></h2>
+<p>A <code>std/ui</code> page has one state: the outermost <code>ui.App</code>. A child
+component's state is a field of its parent's, and its messages are
+mapped into the parent's with <code>ui.map</code> (docs/components.md, step 5).
+That is Elm's shape, and it is easy to own and to test. But some state
+is the child's business alone, and the parent still has to hold it,
+name a message for it and route that message:</p>
+<ul>
+<li><strong>examples/todo.</strong> Editing a title is the row's business, yet <code>App</code>
+holds <code>editing: Option[int]</code> and <code>text: string</code>, and <code>Msg</code> has
+<code>Edit</code>, <code>EditText</code>, <code>Commit</code> and <code>Cancel</code> for it. A second inline
+editor on the page would need a second pair of fields.</li>
+<li><strong>A realistic nested page.</strong> Take a table of 200 orders, each row
+with a status dropdown (open or closed), an expandable detail and a
+note being typed. Lifted, the page's state carries 600 fields that
+only their rows read. Each row's messages travel through two
+<code>ui.map</code>s and three <code>update</code>s. When a row is removed, the parent has
+to remember to drop its fields.</li>
+</ul>
+<h3 id="what-the-document-already-keeps"><a href="#what-the-document-already-keeps">What the document already keeps</a></h3>
+<p>Some local state needs no design, because the browser keeps it in the
+element and <code>std/ui</code> keeps the element:</p>
+<ul>
+<li>the text being typed into an input, until the view gives the input
+another <code>value</code>;</li>
+<li>the focus, the selection, and the scroll position;</li>
+<li>an open <code>&lt;details&gt;</code>.</li>
+</ul>
+<p>The diff keeps a keyed child's element when the child moves, so these
+follow a keyed row on reorder. They go with the element when it is
+removed. The view never sees them, so a program cannot test them or
+restore them. That is fine for focus and scroll, and wrong for state
+the program acts on.</p>
+<h2 id="three-shapes"><a href="#three-shapes">Three shapes</a></h2>
+<h3 id="a-lifted-as-today"><a href="#a-lifted-as-today">A. Lifted, as today</a></h3>
+<p>The child's state is a field of the parent's; its view is mapped; the
+parent's <code>update</code> calls the child's.</p>
+<ul>
+<li><strong>Code.</strong> No change to <code>std/ui</code>.</li>
+<li><strong>The diff and the applier.</strong> Unchanged.</li>
+<li><strong>Size.</strong> Nothing added.</li>
+<li><strong>Keyed lists.</strong> A row's state lives in the parent's collection
+under the row's id, so it follows the row through any reorder, and
+through a filter that hides the row. On removal it stays until the
+parent removes it: a forgotten <code>remove</code> is a leak, and a reused id
+inherits the old state.</li>
+<li><strong>Cost.</strong> The wiring: a field, a message variant and an <code>update</code> arm
+for each kind of child, in every parent on the way down.</li>
+</ul>
+<h3 id="a-lifted-with-a-keyed-store-from-stdui"><a href="#a-lifted-with-a-keyed-store-from-stdui">A+. Lifted, with a keyed store from <code>std/ui</code></a></h3>
+<p>The same shape. <code>std/ui</code> writes the wiring once, as a library: a type
+<code>ui.Children[K, S, CM]</code> holds a child state for each key, beside a
+view and an update for the child. <code>ui.each(children, keys, fn(k, s)
+=&gt; view)</code> renders the children for the keys given and maps their
+messages into one parent message, <code>Child(key, msg)</code>. One parent
+<code>update</code> arm hands that message to <code>children.update(key, msg)</code>, which
+updates that child's state and returns its commands, mapped. The
+store adds a child's state the first time its key is shown, from an
+<code>init</code> it was given, and <code>children.keep(keys)</code> drops the states of
+keys no longer in the parent's collection.</p>
+<ul>
+<li><strong>Code.</strong> A generic type and three functions in <code>std/ui</code>, written in
+deox; nothing in the runtime.</li>
+<li><strong>The diff and the applier.</strong> Unchanged. The tree is the same tree
+<code>ui.map</code> makes.</li>
+<li><strong>Size.</strong> About 1 to 2 KB gzipped for each child type a page uses,
+the store's functions instantiated for it; nothing for a page with
+no store.</li>
+<li><strong>Keyed lists.</strong> As in A: state follows the key through reorder and
+filtering. On removal it is dropped by <code>keep</code>, which the parent
+calls with its collection's keys, so it is never kept by forgetting.
+A row the filter hides keeps its state, since its key is still in
+the collection. That is what todo's editor needs.</li>
+<li><strong>Testing.</strong> The child's state is still in the program's value, so
+<code>deox test</code> sees it, and the page's state can still be written to
+<code>localStorage</code> whole.</li>
+<li><strong>Cost.</strong> A parent still names one message, <code>Child(key, msg)</code>, and
+one <code>update</code> arm for each store. The child's state is part of the
+parent's value, as in Elm.</li>
+</ul>
+<h3 id="b-owned-by-the-runtime"><a href="#b-owned-by-the-runtime">B. Owned by the runtime</a></h3>
+<p>A node kind, <code>ui.component(key, init, update, view)</code>, whose state the
+runtime keeps. The parent's view describes the child, and the runtime
+creates its state the first time the key appears at that place, keeps
+it while it stays, and drops it when it leaves. The child's messages
+go to its own <code>update</code> and never reach the parent, unless a function
+passed in maps some of them up. This is React's <code>useState</code>, and the
+shape of Elm's rejected "components".</p>
+<ul>
+<li><strong>Code.</strong> The runtime keeps a table from (place, key) to the child's
+state, held by <code>own</code>, with an <code>update</code> called through <code>mut</code>. This
+needs no shared cells, but it does need a child whose types differ
+from the parent's to sit in a <code>Node[M]</code>. The child's state type and
+message type have to be hidden behind an interface value the
+runtime calls through, and its commands' messages routed back to
+that instance.</li>
+<li><strong>The diff.</strong> A component node is a boundary. When its key and
+place match, it keeps its instance, and its subtree is re-rendered
+only when its own state changed or its inputs differ. That is also
+the memo shortcut a large list would want. A component node that
+did not match is created, one that is gone is dropped (its drop
+runs), and a moved keyed one moves with its state.</li>
+<li><strong>The applier.</strong> Unchanged: it applies patches whatever made them.</li>
+<li><strong>Size.</strong> The table, the boundary in the diff and the routing are
+estimated at 4 to 8 KB gzipped in every page that uses one,
+before each child type's own code.</li>
+<li><strong>Keyed lists.</strong> State follows a keyed child through a reorder.
+Removing a child drops its state at once, and so does a filter that
+hides it: a todo being edited and filtered out of view loses its
+edit, as in React. An unkeyed stateful child is placed by position,
+so removing the second of three gives the second's state to the
+third, React's known trap, unless an unkeyed stateful child is
+refused.</li>
+<li><strong>Commands.</strong> A command a child started may answer after the child
+was removed. Its message has to be dropped, which the runtime does
+by the instance's identity.</li>
+<li><strong>Testing.</strong> The child's state is not in the program's value. A
+test has to run the runtime, or test the child alone, and the
+page's state can no longer be saved whole.</li>
+</ul>
+<h2 id="recommendation"><a href="#recommendation">Recommendation</a></h2>
+<p><strong>A+.</strong> It answers the cost that A is known for, the wiring and the
+forgotten removal. It leaves the model, the diff, the applier and the
+runtime as they are, and every page that does not use it pays
+nothing. It also keeps the one thing that makes <code>std/ui</code> easy to own
+and to test: the whole state is one value the program holds. The
+store would rewrite examples/todo's editor as the row's state. That is
+the first test of it, together with a nested page of many stateful
+rows (<code>TestUINestedBrowser</code>'s board, given a dropdown a row).</p>
+<p>B is worth building only if a page shows that a child's state must not
+be part of its parent's value. A third-party widget the parent should
+not see into would be one such page. A subtree too large to re-render
+on every message would be another, but that wants a memo node, which
+is smaller than B and can be designed on its own. Neither has been
+seen yet. The document's own state (focus, scroll, typing) needs
+neither shape, and the chapter could say so.</p>
+<h2 id="the-choices"><a href="#the-choices">The choices</a></h2>
+<ol>
+<li><strong>The shape:</strong> A+ (recommended), B, or A alone with the chapter
+showing the wiring.</li>
+<li><strong>For A+, the state of a hidden child:</strong> kept while its key is in
+the parent's collection, whether shown or not (recommended), or
+dropped when it leaves the view.</li>
+<li><strong>For A+, the store's place:</strong> in <code>std/ui</code> (recommended), or an
+example's code that a program copies.</li>
+<li><strong>If B is ever built:</strong> an unkeyed stateful child refused
+(recommended) or placed by position; and a removed child's late
+command messages dropped (recommended) or delivered to the parent.</li>
+</ol>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
