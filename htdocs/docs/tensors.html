@@ -275,12 +275,12 @@ numeric. What lets the generic <code>matmul</code> call its <code>f32</code> ker
         _   =&gt; return matmul_any(a, b)
     }
 }</pre>
-<p>Since <code>float</code> is a type of its own (#608 step 5), the arm that
-reaches the 64-bit kernels and BLAS is <code>float</code>, whose slices the
-kernels view as <code>[]f64</code>. A <code>Tensor[f64]</code> is correct and takes the scalar path, the
-<code>_</code> arm, until #955 lets both types reach them: its sums are added
-in another order than the kernels', so the last bits of a product may
-differ from a <code>Tensor[float]</code>'s. The same holds for
+<p>Since <code>float</code> is a type of its own (#608 step 5), the 64-bit kernels
+and BLAS are reached from two arms, <code>float</code> and <code>f64</code> (#955): the
+kernels are written over <code>float</code> slices, which they view as <code>[]f64</code>
+lanes, and the <code>f64</code> arm hands them its elements viewed as <code>[]float</code>
+(SPEC §4.4), with one pass over a result to make it a <code>List[f64]</code>.
+A <code>Tensor[f64]</code> gives the bits of a <code>Tensor[float]</code>, and so do
 <code>linalg</code>'s products.</p>
 <p><code>match type f.type</code> exists for a field's type (docs/reflection.md);
 step 3 allows it on a type parameter of the function or its receiver,

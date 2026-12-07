@@ -46,8 +46,8 @@ deox code gives the same bits on every target and under both
 backends; a build with -with blas gives BLAS&#39;s, which differ in the
 last places from one library or processor to the next. LU and the
 eigenvalues are over float, as LAPACK&#39;s d routines are. The products
-take any numeric type: of a Tensor[f64] they are correct and take
-the scalar path, not the kernels or BLAS, until #955.</p>
+take any numeric type, and a Tensor[f64] takes the kernels and BLAS
+a Tensor[float] takes.</p>
 <p>Eigenvalues and eigenvectors in deox: EISPACK&#39;s tred2 and tql2
 for a symmetric matrix, Householder&#39;s reduction to a tridiagonal one
 and the implicit QL algorithm, and orthes and hqr2 for any square

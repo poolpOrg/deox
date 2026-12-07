@@ -308,10 +308,11 @@ docs/tensors.md's kernels are held, rather than to a tolerance. <code>f32</code>
 uses <code>Simd[f32, 8]</code> and <code>f64</code> <code>Simd[f64, 4]</code>. std/fft/simd_f32.dx is
 written from simd_f64.dx by scripts/fftsimd.py, so the two are one
 source.</p>
-<p>Since <code>float</code> is a type of its own (#608 step 5), the 64-bit kernels
-are reached by <code>float</code> data, which they view as <code>[]f64</code>. A
-<code>Plan[f64]</code> is correct, the same bits as a <code>Plan[float]</code>, and takes
-the scalar path until #955 lets both types reach them.</p>
+<p>The 64-bit kernels take <code>[]f64</code>: a <code>Plan[f64]</code>'s data and twiddles
+as they are, and a <code>Plan[float]</code>'s viewed as <code>[]f64</code> (SPEC §4.4), so
+both take them and give the same bits (#955). A vector pass does the
+sequences of each whole vector, and the scalar butterfly the ones past
+the last.</p>
 <h2 id="helpers"><a href="#helpers">Helpers</a></h2>
 <ul>
 <li><code>fft.freqs(n, d)</code> and <code>fft.real_freqs(n, d)</code>: the frequency of each

@@ -49,9 +49,8 @@ place; the free functions make one for each call. A transform is the
 same bits on every target and under both backends: its twiddle
 factors come from a polynomial of this package&#39;s own, not from the C
 library, and its operations and their order are fixed.</p>
-<p>The vector kernels are reached by float and f32 data. A Plan[f64] is
-correct, the same bits as a Plan[float], and takes the scalar path
-until #955.</p>
+<p>The vector kernels are reached by float, f64 and f32 data: a
+Plan[f64] gives the bits of a Plan[float].</p>
 <p>The mixed radix transform: Stockham&#39;s passes over split real and
 imaginary parts, for b lines at once.</p>
 <p>A Core of n transforms b sequences of n interleaved in memory, the
@@ -111,8 +110,11 @@ run the script.</p>
 <p>The passes of core.dx over f64, four sequences at a time in
 Simd[f64, 4] lanes: each lane computes what butterfly computes for
 its sequence, with the same operations in the same order, so the
-bits are the scalar pass&#39;s. A pass whose stride is below four, and
-the sequences past the last full vector, are scalar.</p>
+bits are the scalar pass&#39;s. pass_f64 does the sequences of each
+whole vector; run_core gives it a stride of four or more and does
+the sequences past the last full vector itself, scalar.</p>
+<p>The data and the twiddles are []f64: a Plan[f64]&#39;s as they are, and
+a Plan[float]&#39;s viewed (SPEC §4.4), so both take these passes.</p>
 <p>simd_f32.dx is this file with f32 for f64 and eight lanes for four,
 written by scripts/fftsimd.py; edit this one and run it.</p>
 <h2>Index</h2>

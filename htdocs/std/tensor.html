@@ -60,10 +60,8 @@ by a number of the element type. The element functions, exp, log,
 tanh, sqrt and softmax, are meant for the float types: exp, log, tanh
 and softmax of an f32, f16 or bf16 are math.exp_f32&#39;s, log_f32&#39;s and
 tanh_f32&#39;s, and the others compute in float and round to T.</p>
-<p>The vector kernels and BLAS are reached by float and f32 elements. A
-Tensor[f64] is correct and takes the scalar path until #955: its
-sums are added in another order than the kernels&#39;, so the last bits
-of a product may differ from a Tensor[float]&#39;s.</p>
+<p>The vector kernels and BLAS are reached by float, f64 and f32
+elements: a Tensor[f64] gives the bits of a Tensor[float].</p>
 <p>The kernels here are written once over T, scalar, and matmul, sum,
 max and softmax take vector ones for f32 and f64, in kernels.dx.</p>
 <p>The f32 and f64 kernels (docs/tensors.md, &#34;Kernels&#34;), which the
@@ -403,14 +401,14 @@ assert(a.matmul(i) == a, &#34;the identity&#34;)</p>
 <h4 id="Tensor.sum"><a href="#Tensor.sum">fn (Tensor) sum</a></h4>
 <div class="method">
 <pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) sum() -&gt; T</pre>
-<p>The sum of the elements, in order; zero for none. For f32 and f64,
+<p>The sum of the elements, in order; zero for none. For f32, float and f64,
 in vector lanes, in the order kernels.dx gives; for f16 and bf16,
 the f32 sum of the elements widened, rounded back once.</p>
 </div>
 <h4 id="Tensor.max"><a href="#Tensor.max">fn (Tensor) max</a></h4>
 <div class="method">
 <pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) max() -&gt; T</pre>
-<p>The largest element. Panics on a tensor with none. For f32, f64,
+<p>The largest element. Panics on a tensor with none. For f32, float, f64,
 f16 and bf16 it is computed in vector lanes and passes over a NaN,
 as math.fmax does, unless every element is one.</p>
 </div>

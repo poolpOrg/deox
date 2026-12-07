@@ -1355,8 +1355,7 @@ A float literal with no type wanted is a <code>float</code>, and std's
 functions take and return <code>float</code> (step 5e). <code>f64</code> stays where the
 width is the point: a lane of a <code>Simd</code>, a field of a <code>@wire</code> struct, a
 C signature, a file format's field. The kernels of <code>fft</code>, <code>tensor</code> and
-<code>linalg</code> are reached by <code>float</code> data alone for now (#955): an <code>f64</code>
-instantiation is correct and takes the scalar path.</p>
+<code>linalg</code> are reached by <code>float</code> and by <code>f64</code> data, with the same bits.</p>
 <h3 id="42-literals"><a href="#42-literals">4.2 Literals</a></h3>
 <p>Literals are <strong>untyped</strong> until context gives them a type, Go style. <code>x + 1</code>
 works for any integer type without a conversion; <code>1 &lt;&lt; 70</code> is a valid
