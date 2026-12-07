@@ -381,36 +381,82 @@ fn bf5[T: floating](w: mut []T, g: Pass, p: int, q: int, k: Twiddles5[T]) {
     }
 }
 
-// Any other radix: the r-point transform by its definition, with
-// ω^j = e^(−2πi·j/r) from the table.
+// Any other radix, an odd prime from 7 on: the r-point transform with
+// the symmetry of its roots, as bf5's. With ω = e^(−2πi/r), the inputs
+// j and r − j pair up: t_j = a_j + a_(r−j) and d_j = a_j − a_(r−j); for
+// u from 1 to h = (r − 1)/2, m_u = a0 + Σ cos(2π·uj/r)·t_j and n_u =
+// −i·Σ sin(2π·uj/r)·d_j, and the outputs u and r − u are m_u + n_u and
+// m_u − n_u. That is h² products of each kind where the definition
+// takes r², and the pairs are read again for each u rather than kept.
 fn bfr[T: floating](c: Core[T], w: mut []T, g: Pass, r: int, l: int, p: int, q: int) {
     let s = g.s
+    let sm = s * g.m
     let step = c.n / l
     let rstep = c.n / r
+    let h = (r - 1) / 2
     let x0 = g.xo + q + s * p
     let o = g.yo + q + s * r * p
-    for u in 0..r {
-        let mut accr = w[x0]
-        let mut acci = w[g.im + x0]
-        let mut e: int = 0
-        for t in 1..r {
+    let a0r = w[x0]
+    let a0i = w[g.im + x0]
+    let mut sumr = w[x0 + sm] + w[x0 + (r - 1) * sm]
+    let mut sumi = w[g.im + x0 + sm] + w[g.im + x0 + (r - 1) * sm]
+    for j in 2..h + 1 {
+        sumr = sumr + (w[x0 + j * sm] + w[x0 + (r - j) * sm])
+        sumi = sumi + (w[g.im + x0 + j * sm] + w[g.im + x0 + (r - j) * sm])
+    }
+    w[o] = a0r + sumr
+    w[g.im + o] = a0i + sumi
+    for u in 1..h + 1 {
+        // j = 1, then the rest, the exponent u·j taken mod r.
+        let xa = x0 + sm
+        let xb = x0 + (r - 1) * sm
+        let tr = w[xa] + w[xb]
+        let ti = w[g.im + xa] + w[g.im + xb]
+        let dr = w[xa] - w[xb]
+        let di = w[g.im + xa] - w[g.im + xb]
+        let cs = c.twr[u * rstep]
+        let sn = -c.twi[u * rstep]
+        let mut mr = cs * tr
+        let mut mi = cs * ti
+        let mut nr = sn * di
+        let mut ni = sn * dr
+        let mut e = u
+        for j in 2..h + 1 {
             e += u
             if e >= r { e -= r }
-            let xr = w[x0 + s * t * g.m]
-            let xi = w[g.im + x0 + s * t * g.m]
-            let tr = c.twr[e * rstep]
-            let ti = c.twi[e * rstep]
-            accr = accr + (xr * tr - xi * ti)
-            acci = acci + (xr * ti + xi * tr)
+            let ya = x0 + j * sm
+            let yb = x0 + (r - j) * sm
+            let jtr = w[ya] + w[yb]
+            let jti = w[g.im + ya] + w[g.im + yb]
+            let jdr = w[ya] - w[yb]
+            let jdi = w[g.im + ya] - w[g.im + yb]
+            let jcs = c.twr[e * rstep]
+            let jsn = -c.twi[e * rstep]
+            mr = mr + jcs * jtr
+            mi = mi + jcs * jti
+            nr = nr + jsn * jdi
+            ni = ni + jsn * jdr
         }
-        if p == 0 || u == 0 {
-            w[o + s * u] = accr
-            w[g.im + o + s * u] = acci
+        // n_u = −i·(Σ sin·d) = (Σ sin·di, −Σ sin·dr)
+        let y1r = (a0r + mr) + nr
+        let y1i = (a0i + mi) - ni
+        let y2r = (a0r + mr) - nr
+        let y2i = (a0i + mi) + ni
+        let v = r - u
+        if p == 0 {
+            w[o + s * u] = y1r
+            w[g.im + o + s * u] = y1i
+            w[o + s * v] = y2r
+            w[g.im + o + s * v] = y2i
         } else {
-            let tr = c.twr[p * u * step]
-            let ti = c.twi[p * u * step]
-            w[o + s * u] = accr * tr - acci * ti
-            w[g.im + o + s * u] = accr * ti + acci * tr
+            let w1r = c.twr[p * u * step]
+            let w1i = c.twi[p * u * step]
+            let w2r = c.twr[p * v * step]
+            let w2i = c.twi[p * v * step]
+            w[o + s * u] = y1r * w1r - y1i * w1i
+            w[g.im + o + s * u] = y1r * w1i + y1i * w1r
+            w[o + s * v] = y2r * w2r - y2i * w2i
+            w[g.im + o + s * v] = y2r * w2i + y2i * w2r
         }
     }
 }
