@@ -3,8 +3,9 @@
 Status: step 1 is built: `std/web` sends any method with headers and a
 body, gives the status, headers and URL of the response, and ends a
 request with a timeout, a context or a stop channel, shaped as
-std/net/http's client is. One client on both sides, a body read as it
-arrives, and a WebSocket are later steps.
+std/net/http's client is; step 4 is built too: `web.dial` opens a
+WebSocket in a page, shaped as std/net/websocket's. One client on both
+sides and a body read as it arrives are later steps.
 
 Issue: [#1102](https://github.com/poolpOrg/deox/issues/1102).
 

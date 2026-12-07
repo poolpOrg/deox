@@ -237,8 +237,11 @@ count.
 `T()` is the default value of a type that has one: zero for numbers,
 `false`, an empty string or collection, `None` for an `Option`, and for
 an array, tuple or struct the defaults of what it holds. `[4]u8{}` is
-the array form. Enums other than `Option`, handles, channels and
-functions have none, and asking for one is an error.
+the array form. Enums other than `Option`, handles, channels,
+functions and a type with a `drop` have none, nor has an array, a
+tuple or a struct that holds one, and asking for one is an error: the
+drop would run on a value nobody made. An `Option` of one is `None`,
+and a list of them is empty.
 
 ## Copies and moves
 
