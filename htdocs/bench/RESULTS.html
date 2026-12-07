@@ -44,6 +44,55 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-12-07-dispatch-where-the-time-goes-and-a-merge-without-a-branch"><a href="#2026-12-07-dispatch-where-the-time-goes-and-a-merge-without-a-branch">2026-12-07, dispatch: where the time goes, and a merge without a branch</a></h2>
+<p>#1038 asks why Rust takes half of deox's time in <code>dispatch</code> (68.2 ms
+against 141.2 and 134.2 in the quiet run below). Profiled with <code>perf</code>
+on the same AMD Ryzen AI Max+ 395, under a load average of 20 to 40,
+so counts in user mode are what is given, five runs each, and times
+only as what one run beside another read.</p>
+<p>The program makes 1,000,000 shapes behind an interface, calls <code>area</code>
+on each ten times, then sorts 1,000,000 integers with a closure. Each
+part timed, in ms:</p>
+<table>
+<thead>
+<tr><th>part</th><th style="text-align:right">deox, C backend</th><th style="text-align:right">deox, LLVM backend</th><th style="text-align:right">Rust</th></tr>
+</thead>
+<tbody>
+<tr><td>the shapes made</td><td style="text-align:right">40 to 45</td><td style="text-align:right">43 to 47</td><td style="text-align:right">27 to 31</td></tr>
+<tr><td>10,000,000 calls through the interface</td><td style="text-align:right">30 to 31</td><td style="text-align:right">52 to 56</td><td style="text-align:right">35 to 39</td></tr>
+<tr><td>the sort</td><td style="text-align:right">78 to 86</td><td style="text-align:right">53 to 55</td><td style="text-align:right">25 to 27</td></tr>
+<tr><td>the rest of the process: its start, and the boxes freed at the end</td><td style="text-align:right">about 35</td><td style="text-align:right">about 35</td><td style="text-align:right">about 25</td></tr>
+</tbody>
+</table>
+<p>The calls are not the cost: the C backend's are faster than Rust's.
+The sort is. It is a merge sort, runs of sixteen by insertion and then
+merged, with the closure inlined. Its merge step chose which side to
+copy with a branch, which no predictor can learn on random data: the C
+backend's program missed 9.0 million branches where Rust's missed 0.9
+million. The step now reads the comparison as a number: it picks the
+element's address, copies it and advances one index by it and the
+other by its complement. clang had already compiled the LLVM backend's
+merge that way.</p>
+<table>
+<thead>
+<tr><th>build</th><th style="text-align:right">instructions</th><th style="text-align:right">cycles</th><th style="text-align:right">branches missed</th></tr>
+</thead>
+<tbody>
+<tr><td>deox, C backend, before</td><td style="text-align:right">959 M</td><td style="text-align:right">629 to 670 M</td><td style="text-align:right">9.0 M</td></tr>
+<tr><td>deox, C backend, after</td><td style="text-align:right">1,062 M</td><td style="text-align:right">547 to 562 M</td><td style="text-align:right">1.1 M</td></tr>
+<tr><td>deox, LLVM backend</td><td style="text-align:right">1,106 M</td><td style="text-align:right">576 to 601 M</td><td style="text-align:right">1.1 M</td></tr>
+<tr><td>Rust</td><td style="text-align:right">808 M</td><td style="text-align:right">354 to 389 M</td><td style="text-align:right">0.9 M</td></tr>
+</tbody>
+</table>
+<p>The sort went from about 80 ms to about 58 on the C backend under
+that load. The figures of the quiet run are not taken again here.</p>
+<p>What is left against Rust: its sort is still twice as fast, 26 ms: it
+is not a merge sort from runs of sixteen but one that partitions
+(<code>sort_by</code> is stable, driftsort) with sorting networks for small
+runs; a different algorithm is a step of its own. Making the shapes
+takes a third more than Rust's <code>Box::new</code>, and freeing them at the end
+as much. And the LLVM backend's interface call takes 52 to 56 ms where
+the C backend's takes 30, which nobody has looked at yet.</p>
 <h2 id="2026-12-07-strings-where-the-time-goes-and-a-faster-search"><a href="#2026-12-07-strings-where-the-time-goes-and-a-faster-search">2026-12-07, strings: where the time goes, and a faster search</a></h2>
 <p>#1038 asks why Rust takes a third of deox's time in <code>strings</code> (83.9 ms
 against 235.8 in the quiet run below). Profiled with <code>perf</code> on the AMD
