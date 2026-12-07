@@ -1,0 +1,26 @@
+// An interface with no method that takes its receiver stays copyable:
+// its copies share one box, which the last of them frees, and the
+// value inside is dropped once.
+struct Conn {
+    id: string
+}
+
+fn (c: own Conn) drop() => println(f"drop {c.id}")
+
+interface Named {
+    fn name() -> string
+}
+
+fn (c: Conn) name() -> string => c.id
+
+fn dup[T](x: T) -> (T, T) {
+    let y = x
+    return (x, y)
+}
+
+fn main() {
+    let v: Named = Conn{ id: "a" }
+    let (p, q) = dup(v)
+    let (r, s) = dup(q)
+    println(f"{p.name()} {r.name()} {s.name()}")
+}

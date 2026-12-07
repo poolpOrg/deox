@@ -2705,6 +2705,9 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 		var sat bool
 		switch it.Marker {
 		case "copyable":
+			if m := types.ConsumingMethod(t); m != "" {
+				return m + " takes its receiver", false
+			}
 			sat = types.IsCopyable(t)
 		case "shareable":
 			sat = types.IsShareable(t)

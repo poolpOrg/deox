@@ -745,7 +745,10 @@ server writes them out as an edit, which is how a function becomes
 and shareable across tasks are nameable as bounds. A channel of `T`
 requires `T` shareable; a function that copies its argument requires
 it copyable. Inferred for concrete types, checked for generic ones,
-declared nowhere.
+declared nowhere. An interface value is copyable, its copies sharing one
+box, unless a method of the interface takes its receiver (`fn
+close(own)`): taking the value out of its box needs the box's one
+owner.
 `numeric` implies the three, since every type that meets it is a
 built-in number or a named one over a number, and a `numeric` parameter
 is the one type parameter with a default value (§11.2): `T()` is its
