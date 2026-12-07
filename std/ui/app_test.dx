@@ -63,18 +63,20 @@ fn counter() -> Counter => Counter{ n: 0, name: "clicks", log: [] }
 // What kind of command c is, and what it holds.
 fn kind[M](c: Cmd[M]) -> string {
     match c.op {
-        Nothing          => return "none"
-        Task(_)          => return "task"
-        After(ms, _)     => return f"after {ms}"
-        Window(event, _) => return f"window {event}"
-        Batch(cmds)      => {
+        Nothing                => return "none"
+        Task(_)                => return "task"
+        After(ms, _)           => return f"after {ms}"
+        Window(event, _)       => return f"window {event}"
+        Batch(cmds)            => {
             let mut parts = [string][]
             for i in 0..cmds.len() { parts.push(kind(cmds[i])) }
             let mut out = "batch of"
             for part in parts { out.push(f" [{part}]") }
             return out
         }
-        Stop             => return "stop"
+        Address(_)             => return "address"
+        Navigate(url, replace) => return f"navigate {url} {replace}"
+        Stop                   => return "stop"
     }
 }
 
@@ -241,6 +243,9 @@ fn strings_count(s: string, part: string) -> int {
     assert(!go.is_none(), "push_url")
     assert(!refine.is_none(), "replace_url")
     assert(!hear.is_none(), "on_address")
+    assert(kind(go) == "navigate /items/3 false", kind(go))
+    assert(kind(refine) == "navigate /items/3?tab=files true", kind(refine))
+    assert(kind(hear) == "address", kind(hear))
     let nothing: Cmd[int] = none()
     let both: Cmd[int] = batch([nothing, push_url("/")])
     assert(!both.is_none(), "a batch with a push_url")
