@@ -549,8 +549,10 @@ Each step is one pull request with its tests.
    Preact's time (step 9). The diff
    itself is not what costs: a thousand rows swapped, updated or
    cleared stay near the floor. The download was twenty times
-   Preact's. It came down to sixteen times, and is 17.5 times after
-   step 9 (#1102 holds the page size). It is not the runtime nor the
+   Preact's, and is sixteen times since: 132,768 bytes gzipped after
+   step 9, once #1159 took out a `snprintf` that had linked the C
+   library's printf into every page (bench/RESULTS.md, "a page's
+   size"). It is not the runtime nor the
    standard library carried whatever the program uses, as this page
    first said: measured, the runtime and the C library are a tenth of
    the code, and nothing unreached is linked. Most of it is the
@@ -649,8 +651,10 @@ Each step is one pull request with its tests.
    times Preact's time: 1.3 to create 1,000 rows, 1.0 to 1.1 to
    replace them, and 0.9 to 1.1 to create 10,000. Append was 1.1 and
    1.2, with one outlier run at 1.8. The operations that touch a row or
-   two took 1.4 to 1.9 times. The page is 143,479 bytes gzipped, 17.5
-   times Preact's 8,180.
+   two took 1.4 to 1.9 times. The page was 143,479 bytes gzipped in
+   those runs, 10 KB of it a `snprintf` that #1141 had linked. Without
+   it (#1159) the page is 132,768, 16.2 times Preact's 8,180; the
+   applier itself made the module 4.3 KB smaller.
 
 ## Decided
 

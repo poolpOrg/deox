@@ -44,6 +44,44 @@ Preact renders in the same turn.
 The std/ui page is 437,190 bytes, 143,479 gzipped. That is up from
 131,878 gzipped in the entry below, and the cause is not yet measured
 (#1102, the page size). The Preact page is 19,720 bytes, 8,180 gzipped.
+The cause was one `snprintf`; the next entry has the page without it.
+
+## 2026-12-07, a page's size: the printf #1141 linked, and without it
+
+The entry above found the std/ui benchmark page 11.6 KB larger
+gzipped than when #1122 measured it. The cause is #1141. It wrote one
+message of the wasm scheduler, for a panic whose cleanup waits, with
+`snprintf`, and every page links the scheduler. So wasi-libc's
+`printf_core`, `vfprintf`, `pop_arg`, `__fwritex`, `wcrtomb`, `frexp`
+and what they call came into every page: 20.6 KB of code and 2.4 KB of
+data. #1159 writes the message by hand, and `TestWasmPageNoPrintf`
+fails when a page's module links the C library's formatted I/O.
+
+Each page was built with `deox web` at the commit named, and its
+files were gzipped one by one, as `TestUIBench` counts them (Go's gzip
+at its best compression). `app.wasm` alone is `gzip -9`'s size, as in
+the entry below.
+
+| main at | uibench page, bytes | gzipped | its `app.wasm` gzipped | examples/todo `app.wasm` gzipped |
+|---|---:|---:|---:|---:|
+| 8c3f5938 (#1122) | 419,949 | 134,165 | 121,190 | 158,916 |
+| 1a4610e5 (#1135 merged, before #1141) | | | 117,699 | 155,575 |
+| eeeeaede (#1141), to c54b5942 | 437,190 | 143,479 | 128,088 | 166,437 |
+| ad1382c6 (#1159 merged) | 413,816 | 132,768 | 117,916 | 155,783 |
+
+The uibench page is 16.2 times Preact's 8,180 bytes gzipped, and the
+smallest it has been. Three more things the table shows:
+- #1135's applier made the module 4.3 KB smaller gzipped, and its
+  script, `ui_wasi.js`, is 2,376 bytes.
+- No merge between #1141 and c54b5942 changed the module. std/web's
+  WebSocket and client are not linked into a page that does not
+  import them.
+- The entry below gave 131,878 for #1122's page: `gzip -9` over the
+  module, the host's script and the page, without std's scripts under
+  `js/`. Counted as `TestUIBench` counts, the same page is 134,165.
+
+No time is quoted here. The builds ran at a one-minute load of about
+40, which changes no size.
 
 ## 2026-12-07, a std/ui page: what its module carries
 
