@@ -45,7 +45,8 @@ a scheduler.
 
 Non-goals, for the first version: tasks and channels in a freestanding
 build, a kernel written entirely in deox (boot code and interrupt
-entry stay in assembly), and any target other than x86-64, arm64, riscv64, a Cortex-M4 and rv32imac (docs/targets.md).
+entry stayed in assembly files then; they are functions written in
+assembly in deox since docs/asm.md's #963), and any target other than x86-64, arm64, riscv64, a Cortex-M4 and rv32imac (docs/targets.md).
 
 ## The target
 
@@ -223,6 +224,12 @@ too (drivers over `/dev/mem`, shared memory, lock-free structures):
 - **No interrupt calling convention.** The entry stub is assembly that
   saves the frame and calls a deox function with C's
   representation (§9's callbacks already require that representation).
+  That stub is now written in deox: `extern "interrupt" fn f() asm
+  { ... }` is a whole function in assembly that the CPU enters, and the
+  boot test below has no assembly file; its kernels start, and take
+  timer interrupts, through functions written that way (docs/asm.md,
+  "A whole function in assembly", #963). The compiler still saves
+  nothing for it: the entry's template pushes and pops what it must.
 
 ## How it would be built
 
