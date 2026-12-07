@@ -677,6 +677,29 @@ that the checker can hold, and the other two words: the program of
 the experiment keeps no frame with a cleanup across a switch and
 holds no secret, so it did not show their absence.
 
+Two more programs do, each the same copy with one thing added, run
+the same way under both backends. They are not in the tree: they are
+what steps 2 and 4 below turn into tests.
+
+- **The cleanups.** main and the second context each hold a value
+  whose destructor prints; main switches to the other, which takes its
+  value and switches back; main then overflows a `u8`. Today the
+  panic prints the other context's cleanup first, then main's: it ran
+  the cleanup of a frame that is live on the other stack. Right is
+  main's alone.
+- **The scrub's mark.** main calls a function that holds a secret,
+  which goes 24 KiB down through ten frames that each hold one, leaves
+  a pattern of 32 words in a dead frame at the bottom, and switches to
+  the other context and back before it returns; main then counts the
+  pattern's words under it. With a second context that only switches
+  back, none is left. With one that first calls a function holding a
+  secret, all 32 are: that function's leave gives back the lower of
+  two marks, the second stack's is the lower, and main's wipe, finding
+  a mark that is not on its stack, falls back to 16 KiB and stops
+  short. Frames that held secrets lie in what it did not reach, so in
+  a program with real secrets there it is a leak, of up to 32 words in
+  this one.
+
 ### The design
 
 The runtime gives the three words one name and one operation, and std
