@@ -6486,9 +6486,18 @@ that opens the report (§7.6):
 | memory exhausted | `out of memory` |
 | `panic(msg)`, `x or panic(msg)`, `assert(c, msg)` | the message given |
 
-Implementation status: in, except two: closing a closed channel does
-nothing, and a program whose only task is `main`, waiting on a channel
-no one else holds, hangs instead of reporting the deadlock. A frame
+A deadlock is reported when every task waits on another and nothing
+outside the tasks could wake one: no timer is armed (a sleep,
+`time.after`, a ticker, a scope's deadline), no task waits on a
+descriptor (a socket, a pipe, stdin, a child process, a signal), no task
+is inside a C call, and the program gives C no way in (an exported
+function, a deox function passed as an `extern "c" fn`), since a
+thread of C's own may call it at any time. Where any of those may still
+wake a task the program waits, as it was told to; it is never reported
+by guess. The task dump of `runtime.dump_tasks()` is printed first.
+
+Implementation status: in, except that closing a closed channel does
+nothing. A frame
 larger than the stack's guard margin (64 KiB) is not probed, so it
 overflows the stack without the `stack overflow` panic.
 

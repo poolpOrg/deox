@@ -1,0 +1,143 @@
+// Deadlocks and what is not one (TestDeadlock). Every task waiting on
+// another, with nothing outside the tasks to wake one, is reported as
+// a panic; anything that could still wake a task keeps the runtime
+// silent.
+//
+//   deadlock send       main sends on a channel nobody receives
+//   deadlock pair       two tasks, each receiving from the other's channel
+//   deadlock wg         main waits on a WaitGroup nobody finishes
+//   deadlock mutex      a task locks a mutex it holds
+//   deadlock late       a pair deadlocks while a third task sleeps, then ends
+//
+//   deadlock timer      a task sleeps, then sends what main waits for
+//   deadlock after      a select on a channel and time.after
+//   deadlock deadline   a scope's deadline ends a task that waits for ever
+//   deadlock child      the output of a child that sleeps, then writes
+//   deadlock childwait  the exit of a child that sleeps
+//   deadlock signal     a WaitGroup that a task waiting for SIGUSR1 finishes
+//   deadlock stdin      a read of stdin, which the test writes to late
+//   deadlock socket A   a read on a socket whose peer never writes
+//   deadlock foreign    a task in a C call that blocks, while main waits for it
+//
+// Each that is not a deadlock prints "ok" when it ends; "ready" is
+// printed where the test is to act.
+import "ffi"
+import "net"
+import "os"
+import "os/process"
+import "sync"
+import "task"
+import "time"
+
+extern "c" fn usleep(us: ffi.c_uint) -> ffi.c_int
+
+fn pair(g: task.Group) {
+    let a = chan int(0)
+    let b = chan int(0)
+    let (a1, b1) = (a, b)
+    g.start(fn() { a1 <- ((<-b1) or 0) })
+    let (a2, b2) = (a, b)
+    g.start(fn() { b2 <- ((<-a2) or 0) })
+}
+
+fn main() {
+    let args = os.args()
+    let mode = if args.len() > 1 { args[1] } else { "" }
+    if mode == "send" {
+        let ch = chan int(0)
+        ch <- 1
+    } else if mode == "pair" {
+        let g = task.group()
+        pair(g)
+        g.wait()
+    } else if mode == "wg" {
+        let w = sync.wait_group()
+        w.add(1)
+        w.wait()
+    } else if mode == "mutex" {
+        let m = sync.mutex(0)
+        let inner = m.copy()
+        m.lock(fn(x) { inner.lock(fn(y) { y += 1 }) })
+    } else if mode == "late" {
+        let g = task.group()
+        pair(g)
+        g.start(fn() {
+            time.sleep(time.milliseconds(300))
+            println("the third task ends")
+        })
+        g.wait()
+    } else if mode == "timer" {
+        let c = chan int(0)
+        let c1 = c
+        let g = task.group()
+        g.start(fn() {
+            time.sleep(time.milliseconds(200))
+            c1 <- 1
+        })
+        discard <-c
+        println("ok")
+    } else if mode == "after" {
+        let quiet = chan int(0)
+        select {
+            v = <-quiet => { discard v }
+            <-time.after(time.milliseconds(200)) => println("ok")
+        }
+    } else if mode == "deadline" {
+        let never = chan int(0)
+        with s = task.scope() {
+            s.within(time.milliseconds(200))
+            let n = never
+            s.start(fn() -> Result[(), Error] {
+                discard <-n
+                return Ok
+            })
+            match s.wait() {
+                Ok(_)  => println("the scope ended without its deadline")
+                Err(_) => println("ok")
+            }
+        }
+    } else if mode == "child" {
+        let out = process.run("sh", ["-c", "sleep 0.3; echo hi"]) or panic("the child")
+        if out.stdout == "hi\n" { println("ok") }
+    } else if mode == "childwait" {
+        let child = process.start("sleep", ["0.3"]) or panic("the child")
+        discard child.wait()
+        println("ok")
+    } else if mode == "signal" {
+        let sig = os.notify(os.Signal.User1)
+        let w = sync.wait_group()
+        w.add(1)
+        let (s1, w1) = (sig, w.copy())
+        let g = task.group()
+        g.start(fn() {
+            discard <-s1
+            w1.done()
+        })
+        println("ready")
+        w.wait()
+        println("ok")
+    } else if mode == "stdin" {
+        println("ready")
+        let mut f = os.stdin()
+        let b = f.read(100) or panic("stdin")
+        if b.len() > 0 { println("ok") }
+    } else if mode == "socket" {
+        let mut c = net.dial(args[2]) or panic("dial")
+        println("ready")
+        discard c.read(100)
+        println("the peer wrote")
+    } else if mode == "foreign" {
+        let c = chan int(0)
+        let c1 = c
+        let g = task.group()
+        g.start(fn() {
+            unsafe { discard usleep(300000 as ffi.c_uint) }
+            c1 <- 1
+        })
+        discard <-c
+        println("ok")
+    } else {
+        println("usage: deadlock MODE")
+        os.exit(2)
+    }
+}
