@@ -555,7 +555,7 @@ jobs:
           DEOX_WEB_SITE: ${{ runner.temp }}/web-site
           DEOX_SAFARI_DRIVER: /usr/bin/safaridriver
         run: |
-          tests=$(go test ./cmd/deox -list '^(TestWebBrowser|TestUI[A-Za-z]*Browser|TestTodoBrowser)$' | grep '^Test')
+          tests=$(go test ./cmd/deox -list '^(TestWebBrowser|TestUI[A-Za-z]*Browser|TestTodoBrowser|TestWebSocketBrowser)$' | grep '^Test')
           [ -n "$tests" ]
           go test ./cmd/deox -run "^($(echo $tests | tr ' ' '|'))\$/^safari\$" -count=1 -v 2>&1 | tee safari.log
           for t in $tests; do
