@@ -890,7 +890,7 @@ static void dx_roots_push(dx_roots *t, dx_hdr *h) {
 }
 
 void dx_cbox_release(dx_hdr *h) {
-	if (h->flags & DX_WHITE) {
+	if (h->flags & DX_MEMBER) {
 		/* A member of the cycle being collected: its count is the
 		 * collector's to read once the members' drops have run, which
 		 * this release is part of. */
@@ -997,8 +997,8 @@ static void dx_keep_child(dx_hdr *c, void *ctx) {
 	dx_keep(c);
 }
 static void dx_keep(dx_hdr *h) {
-	if (!(h->flags & DX_WHITE)) return;
-	h->flags &= ~DX_WHITE;
+	if (!(h->flags & DX_MEMBER)) return;
+	h->flags &= ~DX_MEMBER;
 	dx_desc(h)->trace(h, dx_keep_child, NULL);
 }
 
@@ -1032,7 +1032,7 @@ void dx_collect_cycles(void) {
 	t->collecting = true;
 	/* The members, marked; each count is now the handles from outside
 	 * the cycle, none. */
-	for (dx_size i = 0; i < n; i++) w[i]->flags |= DX_WHITE;
+	for (dx_size i = 0; i < n; i++) w[i]->flags |= DX_MEMBER;
 	/* Phase 1: every member's own drop, the whole cycle intact (SPEC
 	 * 2.4), once; a drop that takes its receiver apart runs after the
 	 * others, since it releases its fields as it goes. */
@@ -1064,12 +1064,12 @@ void dx_collect_cycles(void) {
 	dx_size freed = 0;
 	for (dx_size i = 0; i < n; i++) {
 		dx_hdr *h = w[i];
-		if ((h->flags & DX_WHITE) && !(h->flags & DX_RELEASED)) dx_desc(h)->fields_shallow(h);
+		if ((h->flags & DX_MEMBER) && !(h->flags & DX_RELEASED)) dx_desc(h)->fields_shallow(h);
 	}
 	for (dx_size i = 0; i < n; i++) {
 		dx_hdr *h = w[i];
-		if (!(h->flags & DX_WHITE)) continue;
-		h->flags &= ~DX_WHITE;
+		if (!(h->flags & DX_MEMBER)) continue;
+		h->flags &= ~DX_MEMBER;
 		h->count = 0;
 		dx_box_dead(h);
 		freed++;

@@ -293,10 +293,13 @@ enum {
 	DX_LENT = 64u,    /* the box of an interface value that borrows a plain value: in
 	                   * the lender's frame, never counted, never dropped (SPEC 3.1) */
 	DX_GROW = 128u,   /* a string's buffer made to grow: its cap is the room it has */
-	DX_DROPPED = 256u, /* the value's own drop has run (a cycle's member the
-	                    * collector kept): it never runs again (SPEC 2.4) */
-	DX_RELEASED = 512u /* its fields are released too (a drop that took its
-	                    * receiver): the collector frees it without more */
+	/* Bits 8 to 11 are the box cache's size class (DX_CLASS_MASK). */
+	DX_DROPPED = 1u << 12,  /* the value's own drop has run (a cycle's member the
+	                         * collector kept): it never runs again (SPEC 2.4) */
+	DX_RELEASED = 1u << 13, /* its fields are released too (a drop that took its
+	                         * receiver): the collector frees it without more */
+	DX_MEMBER = 1u << 14    /* a member of the cycle being collected; DX_WHITE is
+	                         * trial deletion's colour, which a box can keep */
 };
 
 /* A box's count of handles is a pointer's width: no more handles than

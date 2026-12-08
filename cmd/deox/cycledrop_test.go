@@ -13,8 +13,10 @@ import (
 // frees them (SPEC §2.4). A drop that reads another member through a
 // handle read freed memory when each member was dropped and freed in
 // turn; a drop that kept a handle to a member had its drops run again
-// and again. Each program of testdata/cycledrop is built under
-// AddressSanitizer with both backends, and its output compared.
+// and again. Each program of testdata/cycledrop is built with both
+// backends, under AddressSanitizer and as a plain build, whose boxes
+// come from the box cache that keeps a size class in the header's
+// flags, and its output compared.
 func TestCycleDropPhases(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the runtime under a sanitizer")
@@ -52,39 +54,44 @@ func TestCycleDropPhases(t *testing.T) {
 		backends = append(backends, "llvm")
 	}
 	for _, backend := range backends {
-		for _, tc := range cases {
-			t.Run(backend+"/"+tc.file, func(t *testing.T) {
-				src, err := filepath.Abs(filepath.Join("testdata", "cycledrop", tc.file))
-				if err != nil {
-					t.Fatal(err)
-				}
-				bin := filepath.Join(t.TempDir(), "prog")
-				build := exec.Command(driver(t), "build", "-backend="+backend, "-o", bin, src)
-				build.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_CFLAGS=-fsanitize=address -g")
-				if out, err := build.CombinedOutput(); err != nil {
-					if strings.Contains(string(out), "asan") || strings.Contains(string(out), "sanitize") {
-						t.Skipf("this C compiler has no AddressSanitizer to link:\n%s", out)
+		for _, mode := range []string{"asan", "plain"} {
+			for _, tc := range cases {
+				t.Run(backend+"/"+mode+"/"+tc.file, func(t *testing.T) {
+					src, err := filepath.Abs(filepath.Join("testdata", "cycledrop", tc.file))
+					if err != nil {
+						t.Fatal(err)
 					}
-					t.Fatalf("build: %v\n%s", err, out)
-				}
-				cmd := exec.Command(bin)
-				var stdout, stderr strings.Builder
-				cmd.Stdout, cmd.Stderr = &stdout, &stderr
-				err = cmd.Run()
-				if strings.Contains(stderr.String(), "AddressSanitizer") {
-					t.Fatalf("a drop read what the collector had freed:\n%s", stderr.String())
-				}
-				if tc.panic != "" {
-					if err == nil || !strings.Contains(stderr.String(), tc.panic) {
-						t.Errorf("want the panic %q, got exit %v:\n%s", tc.panic, err, stderr.String())
+					bin := filepath.Join(t.TempDir(), "prog")
+					build := exec.Command(driver(t), "build", "-backend="+backend, "-o", bin, src)
+					build.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std)
+					if mode == "asan" {
+						build.Env = append(build.Env, "DEOX_CFLAGS=-fsanitize=address -g")
 					}
-				} else if err != nil {
-					t.Errorf("exit %v:\n%s", err, stderr.String())
-				}
-				if stdout.String() != tc.out {
-					t.Errorf("output:\n%s\nwant:\n%s", stdout.String(), tc.out)
-				}
-			})
+					if out, err := build.CombinedOutput(); err != nil {
+						if strings.Contains(string(out), "asan") || strings.Contains(string(out), "sanitize") {
+							t.Skipf("this C compiler has no AddressSanitizer to link:\n%s", out)
+						}
+						t.Fatalf("build: %v\n%s", err, out)
+					}
+					cmd := exec.Command(bin)
+					var stdout, stderr strings.Builder
+					cmd.Stdout, cmd.Stderr = &stdout, &stderr
+					err = cmd.Run()
+					if strings.Contains(stderr.String(), "AddressSanitizer") {
+						t.Fatalf("a drop read what the collector had freed:\n%s", stderr.String())
+					}
+					if tc.panic != "" {
+						if err == nil || !strings.Contains(stderr.String(), tc.panic) {
+							t.Errorf("want the panic %q, got exit %v:\n%s", tc.panic, err, stderr.String())
+						}
+					} else if err != nil {
+						t.Errorf("exit %v:\n%s", err, stderr.String())
+					}
+					if stdout.String() != tc.out {
+						t.Errorf("output:\n%s\nwant:\n%s", stdout.String(), tc.out)
+					}
+				})
+			}
 		}
 	}
 }
