@@ -162,7 +162,7 @@ func TestCArchiveRefused(t *testing.T) {
 		})
 	}
 	for _, c := range []struct{ mode, want string }{
-		{"plugin", "unknown -buildmode \"plugin\"; use exe (a program), c-archive (a static library C calls), c-shared (a shared one) or firmware (a chip's ELF)\n"},
+		{"plugin", "deox build: unknown -buildmode \"plugin\"; use exe (a program), c-archive (a static library C calls), c-shared (a shared one) or firmware (a chip's ELF)\n"},
 	} {
 		out, err := exec.Command(driver(t), "build", "-buildmode="+c.mode, "testdata/carchive/greet").CombinedOutput()
 		if err == nil || string(out) != c.want {

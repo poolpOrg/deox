@@ -1,14 +1,16 @@
 inferred.dx:18:25: Pool.add keeps c, read from line 18 of its body: a caller's value moves into the call
 inferred.dx:21:8: Conn.into keeps its receiver c, read from line 21 of its body: a caller's value moves into the call
-inferred.dx:27:11: twice asks T: copyable, read from line 29 of its body: a call's type must meet it
-inferred.dx:29:13: x, a T, is copied to build a list
-inferred.dx:29:16: y, a T, is copied to build a list
-inferred.dx:41:14: Cell.pair asks T: copyable of its receiver's type, read from line 41 of its body: a call's type must meet it
-inferred.dx:41:40: c.v, a T, is copied to build a list
-inferred.dx:41:45: c.v, a T, is copied to build a list
-inferred.dx:48:12: both asks T: copyable, read from line 50 of its body: a call's type must meet it
-inferred.dx:50:13: x, a T, is copied to build a list
-inferred.dx:50:16: y, a T, is copied to build a list
-inferred.dx:53:34: t.name, a string, is copied to return
-inferred.dx:77:19: reads lends c, a Conn, where fn(own Conn) -> int keeps it: an adapter takes it and drops it after each call
-inferred.dx:78:22: Conn.close lends its receiver, a Conn, where Closer keeps it: an adapter drops it after each call through Closer
+inferred.dx:24:11: twice asks T: copyable, read from line 26 of its body: a call's type must meet it
+inferred.dx:26:13: x, a T, is copied to build a list
+inferred.dx:26:16: y, a T, is copied to build a list
+inferred.dx:38:14: Cell.pair asks T: copyable of its receiver's type, read from line 38 of its body: a call's type must meet it
+inferred.dx:38:40: c.v, a T, is copied to build a list
+inferred.dx:38:45: c.v, a T, is copied to build a list
+inferred.dx:45:12: both asks T: copyable, read from line 47 of its body: a call's type must meet it
+inferred.dx:47:13: x, a T, is copied to build a list
+inferred.dx:47:16: y, a T, is copied to build a list
+inferred.dx:50:34: t.name, a string, is copied to return
+inferred.dx:55:37: apply keeps c, read from line 55 of its body: a caller's value moves into the call
+inferred.dx:64:12: shut keeps x, read from line 64 of its body: a caller's value moves into the call
+inferred.dx:73:19: reads lends c, a Conn, where fn(own Conn) -> int keeps it: an adapter takes it and drops it after each call
+inferred.dx:74:22: Conn.close lends its receiver, a Conn, where Closer keeps it: an adapter drops it after each call through Closer

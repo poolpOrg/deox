@@ -315,8 +315,14 @@ func buildWasmInfo(info *checker.Info, name, out string, debug, page, tests bool
 		abs, _ := filepath.Abs(name)
 		out = strings.TrimSuffix(filepath.Base(abs), ".dx") + ".wasm"
 	}
+	cflags := strings.Fields(os.Getenv("DEOX_CFLAGS"))
+	if tests {
+		// A page of tests reports what deox test does: a failed check
+		// with its values and place (deox_core.h, DX_SITES).
+		cflags = append(cflags, "-DDX_FAST")
+	}
 	if err := wasmbuild.Build(wasmbuild.Options{C: c, LL: ll, Out: out, Clang: os.Getenv("DEOX_CLANG"), Sysroot: sysroot,
-		CFlags: strings.Fields(os.Getenv("DEOX_CFLAGS")), Debug: debug, Page: page}); err != nil {
+		CFlags: cflags, Debug: debug, Page: page}); err != nil {
 		fmt.Fprintf(os.Stderr, "deox build -target %s: %v\n", tgt, err)
 		os.Exit(1)
 	}

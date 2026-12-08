@@ -56,13 +56,13 @@ func TestCryptoBenchAgrees(t *testing.T) {
 	if mine.String() != string(want) {
 		t.Errorf("deox computes other bytes than OpenSSL:\n%s--- OpenSSL ---\n%s", mine.String(), want)
 	}
-	// Nine bulk algorithms at four sizes and nine operations; OpenSSL
-	// prints 8 fewer lines without GCM-SIV and 6 fewer without ML-KEM
+	// Nine bulk algorithms at six sizes and nine operations; OpenSSL
+	// prints 12 fewer lines without GCM-SIV and 6 fewer without ML-KEM
 	// and ML-DSA.
-	if n := strings.Count(string(got), "\n"); n != 45 {
-		t.Errorf("deox printed %d lines, want 45:\n%s", n, got)
+	if n := strings.Count(string(got), "\n"); n != 63 {
+		t.Errorf("deox printed %d lines, want 63:\n%s", n, got)
 	}
-	if n := strings.Count(string(want), "\n"); n != 31 && n != 39 && n != 45 {
-		t.Errorf("OpenSSL printed %d lines, want 31, 39 with GCM-SIV, or 45 with ML-KEM and ML-DSA too:\n%s", n, want)
+	if n := strings.Count(string(want), "\n"); n != 45 && n != 57 && n != 63 {
+		t.Errorf("OpenSSL printed %d lines, want 45, 57 with GCM-SIV, or 63 with ML-KEM and ML-DSA too:\n%s", n, want)
 	}
 }

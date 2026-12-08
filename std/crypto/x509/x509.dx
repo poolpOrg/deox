@@ -60,6 +60,7 @@ import "crypto/ecdsa"
 import "ffi"
 import "encoding/hex"
 import "encoding/pem"
+import "net"
 import "crypto/pkey"
 import "crypto/rsa"
 import "crypto/sha1"
@@ -199,6 +200,7 @@ extern "c" fn X509_STORE_CTX_init(ctx: *mut X509_STORE_CTX, store: *mut X509_STO
 extern "c" fn X509_STORE_CTX_get0_param(ctx: *mut X509_STORE_CTX) -> *mut X509_VERIFY_PARAM
 extern "c" fn X509_STORE_CTX_get_error(ctx: *mut X509_STORE_CTX) -> ffi.c_int
 extern "c" fn X509_VERIFY_PARAM_set_time(param: *mut X509_VERIFY_PARAM, at: ffi.c_time_t)
+extern "c" fn X509_VERIFY_PARAM_set_auth_level(param: *mut X509_VERIFY_PARAM, level: ffi.c_int)
 extern "c" fn X509_VERIFY_PARAM_set_flags(param: *mut X509_VERIFY_PARAM, flags: ffi.c_ulong) -> ffi.c_int
 extern "c" fn X509_VERIFY_PARAM_set_purpose(param: *mut X509_VERIFY_PARAM, purpose: ffi.c_int) -> ffi.c_int
 extern "c" fn X509_VERIFY_PARAM_set1_host(param: *mut X509_VERIFY_PARAM, name: *ffi.c_char, len: ffi.c_size_t) -> ffi.c_int
@@ -582,62 +584,11 @@ fn ip_text(raw: string) -> string {
     return sb
 }
 
-fn ipv4_bytes(text: string) -> string? {
-    let parts = strings.split(text, ".")
-    if parts.len() != 4 { return None }
-    let mut sb = ""
-    for p in parts {
-        if p.len() == 0 || p.len() > 3 || (p.len() > 1 && p[0] == '0') { return None }
-        for i in 0..p.len() {
-            if p[i] < '0' || p[i] > '9' { return None }
-        }
-        let v = strings.parse_int(p)?
-        if v > 255 { return None }
-        sb.push_byte(u8.truncate(v))
-    }
-    return Some(sb)
-}
-
-// The groups of one side of a "::", or of a whole address.
-fn ipv6_groups(text: string) -> List[int]? {
-    let mut out = [int][]
-    if text.len() == 0 { return Some(out) }
-    for g in strings.split(text, ":") {
-        if g.len() == 0 || g.len() > 4 { return None }
-        out.push(strings.parse_int_base(g, 16)?)
-    }
-    return Some(out)
-}
-
 /// The bytes of an IP address from its text: 4 for "192.0.2.1", 16
-/// for "2001:db8::1". None when the text is not an address.
-pub fn ip_bytes(text: string) -> string? {
-    if !strings.contains(text, ":") { return ipv4_bytes(text) }
-    for i in 0..text.len() {
-        let b = text[i]
-        let hex_digit = (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
-        if !hex_digit && b != ':' { return None }
-    }
-    let mut groups = [int][]
-    match strings.index(text, "::") {
-        Some(at) => {
-            let head = ipv6_groups(text[0..at])?
-            let tail = ipv6_groups(text[at + 2..])?
-            if head.len() + tail.len() > 7 { return None }
-            for g in head { groups.push(g) }
-            for _ in 0..8 - head.len() - tail.len() { groups.push(0) }
-            for g in tail { groups.push(g) }
-        }
-        None     => groups = ipv6_groups(text)?
-    }
-    if groups.len() != 8 { return None }
-    let mut sb = ""
-    for g in groups {
-        sb.push_byte(u8.truncate(g >> 8))
-        sb.push_byte(u8.truncate(g))
-    }
-    return Some(sb)
-}
+/// for "2001:db8::1" or "::ffff:192.0.2.1". None when the text is not
+/// an address, as net.parse_ip reads it: no leading zero, no inet_aton
+/// spelling ("127.1"), no zone.
+pub fn ip_bytes(text: string) -> string? => Some(net.parse_ip(text)?.bytes())
 
 // ---------------------------------------------------------------------------
 // Certificates
@@ -1023,7 +974,11 @@ fn verdict(code: int) -> Error {
 /// certificate within its validity at the time asked, every issuer
 /// allowed to issue, the usage allowed, and the name matched. Ok when
 /// all of it holds; otherwise the error says which part did not.
-/// Revocation is not checked.
+/// Every signature checked is over a strong hash, never MD5 or SHA-1,
+/// and every key is of 80 bits of strength or more (RSA of 1024 bits
+/// or more): OpenSSL's security level 1, whatever the system's build
+/// sets. A root's own signature is not checked, a root being trusted
+/// for its key. Revocation is not checked.
 ///
 /// The time is options.at, or the clock's when it is 0, so verify uses
 /// the clock capability whatever options.at holds: verify_at, which
@@ -1075,6 +1030,13 @@ fn (c: Certificate) verify_in(options: VerifyOptions, at: int) -> ()! {
         // clock inside C, where the capability audit does not see it;
         // verify reads it with time.unix, and is charged clock.
         X509_VERIFY_PARAM_set_time(param, at as ffi.c_time_t)
+        // Security level 1, whatever the system's build sets: no
+        // signature in the chain over MD5 or SHA-1, whose collisions are
+        // made at will, and no key under 80 bits of strength (RSA under
+        // 1024 bits), as pkey's signatures and rsa's imports. A trust
+        // anchor's own signature is not checked: it is trusted for its
+        // key, whatever signed it.
+        X509_VERIFY_PARAM_set_auth_level(param, 1 as ffi.c_int)
         let purpose = match options.usage {
             ServerAuth => x509_purpose_ssl_server
             ClientAuth => x509_purpose_ssl_client

@@ -1,0 +1,32 @@
+import "runtime"
+
+// A ring of a hundred nodes, each drop reading its successor's name:
+// every member's drop runs once with the whole ring intact.
+struct Node {
+    id: int
+    name: string
+    next: Option[ref mut Node]
+}
+
+fn (n: own Node) drop() {
+    let other = match n.next {
+        Some(x) => x.name
+        None    => "-"
+    }
+    if n.id % 25 == 0 { println(f"drop {n.name} -> {other}") }
+}
+
+fn main() {
+    {
+        let head = ref mut Node{ id: 0, name: f"n{0}", next: None }
+        let mut tail = head.copy()
+        for i in 1..100 {
+            let node = ref mut Node{ id: i, name: f"n{i}", next: None }
+            tail.next = Some(node.copy())
+            tail = node
+        }
+        tail.next = Some(head.copy())
+    }
+    runtime.collect_cycles()
+    println(f"live {runtime.live_boxes()}")
+}

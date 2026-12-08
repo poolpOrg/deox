@@ -116,39 +116,19 @@ pub struct Suite {
 /// key pair authenticates it (`sender_private` for the sender,
 /// `sender_public` for the recipient).
 pub struct Options {
-    // Left out by every reflective encoder (the tags): a key
-    // in a config file or a message by accident is a key given away.
-    @tag("json", "-")
-    @tag("yaml", "-")
-    @tag("toml", "-")
-    @tag("msgpack", "-")
-    @tag("csv", "-")
+    @secret
     /// A key both sides hold beforehand, of 32 bytes or more of
     /// entropy, or empty.
     pub psk: string
     /// The id of the pre-shared key, empty when there is none.
     pub psk_id: string
-    // Left out by every reflective encoder (the tags): a key
-    // in a config file or a message by accident is a key given away.
-    @tag("json", "-")
-    @tag("yaml", "-")
-    @tag("toml", "-")
-    @tag("msgpack", "-")
-    @tag("csv", "-")
+    @secret
     /// The sender's private key, on the sender's side of the auth
     /// modes, or empty.
     pub sender_private: string
     /// The sender's public key, on the recipient's side of the auth
     /// modes, or empty.
     pub sender_public: string
-}
-
-/// The options as text, the pre-shared key and the sender's private key
-/// left out: "(hidden)" stands for one that is set.
-pub fn (o: Options) format() -> string {
-    let psk = if o.psk.len() == 0 { "\"\"" } else { "(hidden)" }
-    let private = if o.sender_private.len() == 0 { "\"\"" } else { "(hidden)" }
-    return f"hpke.Options{{psk: {psk}, psk_id: {o.psk_id:?}, sender_private: {private}, sender_public: {o.sender_public:?}}}"
 }
 
 /// Why a key could not be made or used, or a message sealed or opened.
@@ -548,32 +528,60 @@ fn decap(kem: Kem, enc: string, sk_r: string, pk_s: string) -> string! {
 /// be copied: two copies would seal two messages under one nonce, which
 /// gives away both plaintexts' XOR and, with AES-GCM, the means to
 /// forge. A function that seals or opens through one takes it as
-/// `mut Context`, or as `own Context` to keep it; its keys are zeroed
-/// when it is dropped.
+/// `mut Context`, or keeps it; its keys are zeroed when it is dropped.
 pub struct Context {
     suite: Suite
-    key: string
-    base_nonce: string
     seq: u64
-    exporter: string
+    // The keys, in arrays the context alone holds, so that the drop
+    // reaches the bytes themselves: a string shares its buffer with
+    // every copy of it, and a wipe of one copy leaves the others.
+    @secret
+    key: [32]u8
+    key_len: int
+    @secret
+    base_nonce: [12]u8
+    @secret
+    exporter: [64]u8
+    exporter_len: int
 }
 
 fn (c: own Context) drop() {
     // Wiped and emptied, the context dropped here again at the end of
     // this function has nothing left to wipe, and stops.
-    if c.key.len() == 0 && c.base_nonce.len() == 0 && c.exporter.len() == 0 { return }
+    if c.key_len == 0 && c.exporter_len == 0 { return }
     let mut keys = c
-    subtle.wipe_string(&keys.key)
-    subtle.wipe_string(&keys.base_nonce)
-    subtle.wipe_string(&keys.exporter)
-    keys.key = ""
-    keys.base_nonce = ""
-    keys.exporter = ""
+    subtle.wipe(&keys.key)
+    subtle.wipe(&keys.base_nonce)
+    subtle.wipe(&keys.exporter)
+    keys.key_len = 0
+    keys.exporter_len = 0
 }
 
-/// The context as text: its suite and sequence number, and none of
-/// its keys, so that a log or a debug print never writes them out.
-pub fn (c: Context) format() -> string => f"hpke.Context{{suite: {c.suite:?}, seq: {c.seq}}}"
+// The context of suite s over key, base_nonce and exporter, copied into
+// its arrays; the strings are wiped where they are this function's
+// alone (owned).
+fn context_of(s: Suite, key: string, base_nonce: string, exporter: string) -> Context {
+    let mut c = Context{ suite: s, seq: 0, key: [32]u8{}, key_len: key.len(), base_nonce: [12]u8{}, exporter: [64]u8{}, exporter_len: exporter.len() }
+    for i in 0..key.len() { c.key[i] = key[i] }
+    for i in 0..base_nonce.len() { c.base_nonce[i] = base_nonce[i] }
+    for i in 0..exporter.len() { c.exporter[i] = exporter[i] }
+    return c
+}
+
+// The first n bytes of xs as a string of its own, for a call that takes
+// a key as a string; the caller wipes it after the call (forget).
+fn secret_string(xs: []u8, n: int) -> string {
+    let mut out = ""
+    out.reserve(n)
+    for i in 0..n { out.push_byte(xs[i]) }
+    return out
+}
+
+// Wipes a secret this package made and holds alone: one still shared
+// would mean a copy escaped, which is a bug here.
+fn forget(s: mut string) {
+    if !subtle.wipe_string(&s) { panic("hpke: a copy of a secret is still held, so its wipe cannot reach it") }
+}
 
 // The mode: 0 base, 1 psk, 2 auth, 3 auth_psk.
 fn mode(psk: bool, auth: bool) -> int => (if psk { 1 } else { 0 }) + (if auth { 2 } else { 0 })
@@ -587,21 +595,54 @@ fn key_schedule(s: Suite, m: int, shared: string, info: string, psk: string, psk
         let context = one(m) + prefixed("the pre-shared key's id", psk_id)? + prefixed("the info", info)?
         let nk = s.aead.nk()
         let n_nonce = if s.aead == Aead.ExportOnly { 0 } else { nn }
-        let secret = labeled_derive(s.kdf, suite, secrets, "secret", context, nk + n_nonce + s.kdf.nh())?
-        return Ok(Context{ suite: s, key: secret[0..nk], base_nonce: secret[nk..nk + n_nonce], seq: 0, exporter: secret[nk + n_nonce..secret.len()] })
+        let mut secret = labeled_derive(s.kdf, suite, secrets, "secret", context, nk + n_nonce + s.kdf.nh())?
+        let c = context_of(s, secret[0..nk], secret[nk..nk + n_nonce], secret[nk + n_nonce..secret.len()])
+        forget(&secret)
+        return Ok(c)
     }
     let psk_id_hash = labeled_extract(s.kdf, suite, "", "psk_id_hash", psk_id)
     let info_hash = labeled_extract(s.kdf, suite, "", "info_hash", info)
     let context = one(m) + psk_id_hash + info_hash
-    let secret = labeled_extract(s.kdf, suite, shared, "secret", psk)
+    let mut secret = labeled_extract(s.kdf, suite, shared, "secret", psk)
+    // The secret is wiped on every way out, an expansion's error too.
+    let keys = expand_keys(s, suite, secret, context)
+    forget(&secret)
+    let (k, n, x) = keys?
+    let mut key = k
+    let mut base_nonce = n
+    let mut exporter = x
+    let c = context_of(s, key, base_nonce, exporter)
+    forget(&key)
+    forget(&base_nonce)
+    forget(&exporter)
+    return Ok(c)
+}
+
+// The key, the base nonce and the exporter secret expanded from secret
+// (RFC 9180, 5.1). On an error, what was expanded before it is wiped
+// before the error goes up.
+fn expand_keys(s: Suite, suite: string, secret: string, context: string) -> (string, string, string)! {
     let mut key = ""
     let mut base_nonce = ""
     if s.aead != Aead.ExportOnly {
         key = labeled_expand(s.kdf, suite, secret, "key", context, s.aead.nk())?
-        base_nonce = labeled_expand(s.kdf, suite, secret, "base_nonce", context, nn)?
+        base_nonce = match labeled_expand(s.kdf, suite, secret, "base_nonce", context, nn) {
+            Ok(b)  => b
+            Err(e) => {
+                forget(&key)
+                return Err(e)
+            }
+        }
     }
-    let exporter = labeled_expand(s.kdf, suite, secret, "exp", context, s.kdf.nh())?
-    return Ok(Context{ suite: s, key: key, base_nonce: base_nonce, seq: 0, exporter: exporter })
+    let exporter = match labeled_expand(s.kdf, suite, secret, "exp", context, s.kdf.nh()) {
+        Ok(x)  => x
+        Err(e) => {
+            forget(&key)
+            forget(&base_nonce)
+            return Err(e)
+        }
+    }
+    return Ok((key, base_nonce, exporter))
 }
 
 // The sender's side from the encapsulation's randomness: enc and the
@@ -664,12 +705,17 @@ pub fn (c: mut Context) seal(aad: string, plaintext: string) -> string! {
     if c.suite.aead == Aead.ExportOnly { return Err(NoAead) }
     if c.seq == 0xFFFF_FFFF_FFFF_FFFF { return Err(MessageLimit) }
     let n = c.nonce()
+    let mut key = secret_string(c.key[..], c.key_len)
     let r = match c.suite.aead {
-        Aes128Gcm        => aesgcm.seal(c.key, n, plaintext, aad)
-        Aes256Gcm        => aesgcm.seal(c.key, n, plaintext, aad)
-        ChaCha20Poly1305 => chacha20poly1305.seal(c.key, n, plaintext, aad)
-        ExportOnly       => return Err(NoAead)
+        Aes128Gcm        => aesgcm.seal(key, n, plaintext, aad)
+        Aes256Gcm        => aesgcm.seal(key, n, plaintext, aad)
+        ChaCha20Poly1305 => chacha20poly1305.seal(key, n, plaintext, aad)
+        ExportOnly       => {
+            forget(&key)
+            return Err(NoAead)
+        }
     }
+    forget(&key)
     let out = r or return Err(Seal(detail: "the AEAD refused the message"))
     c.next()?
     return Ok(out)
@@ -682,12 +728,17 @@ pub fn (c: mut Context) open(aad: string, sealed: string) -> string! {
     if c.suite.aead == Aead.ExportOnly { return Err(NoAead) }
     if c.seq == 0xFFFF_FFFF_FFFF_FFFF { return Err(MessageLimit) }
     let n = c.nonce()
+    let mut key = secret_string(c.key[..], c.key_len)
     let r: Result[string, aead.Error] = match c.suite.aead {
-        Aes128Gcm        => aesgcm.open(c.key, n, sealed, aad)
-        Aes256Gcm        => aesgcm.open(c.key, n, sealed, aad)
-        ChaCha20Poly1305 => chacha20poly1305.open(c.key, n, sealed, aad)
-        ExportOnly       => return Err(NoAead)
+        Aes128Gcm        => aesgcm.open(key, n, sealed, aad)
+        Aes256Gcm        => aesgcm.open(key, n, sealed, aad)
+        ChaCha20Poly1305 => chacha20poly1305.open(key, n, sealed, aad)
+        ExportOnly       => {
+            forget(&key)
+            return Err(NoAead)
+        }
     }
+    forget(&key)
     let out = r or return Err(Open)
     c.next()?
     return Ok(out)
@@ -697,11 +748,15 @@ pub fn (c: mut Context) open(aad: string, sealed: string) -> string! {
 /// both sides export the same. At most 255 digests of the KDF, or 65535
 /// bytes of a one-stage one.
 pub fn (c: Context) export(exporter_context: string, n: int) -> string! {
-    if c.suite.kdf.one_stage() {
-        return labeled_derive(c.suite.kdf, hpke_suite(c.suite), c.exporter, "sec", exporter_context, n)
+    if !c.suite.kdf.one_stage() && n > 255 * c.suite.kdf.nh() { return Err(TooLong(asked: n)) }
+    let mut exporter = secret_string(c.exporter[..], c.exporter_len)
+    let r = if c.suite.kdf.one_stage() {
+        labeled_derive(c.suite.kdf, hpke_suite(c.suite), exporter, "sec", exporter_context, n)
+    } else {
+        labeled_expand(c.suite.kdf, hpke_suite(c.suite), exporter, "sec", exporter_context, n)
     }
-    if n > 255 * c.suite.kdf.nh() { return Err(TooLong(asked: n)) }
-    return labeled_expand(c.suite.kdf, hpke_suite(c.suite), c.exporter, "sec", exporter_context, n)
+    forget(&exporter)
+    return r
 }
 
 /// The context's sequence number: how many messages it has sealed or

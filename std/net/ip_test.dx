@@ -1,0 +1,335 @@
+// docs/net-ip-classification.md's case table, as written, and what a
+// host names when dialed.
+
+// The one class an address is in, by the doc's names; "public" when it
+// is in none.
+fn class_of(ip: Ip) -> string {
+    if ip.is_unspecified() { return "unspecified" }
+    if ip.is_loopback() { return "loopback" }
+    if ip.is_private() { return "private" }
+    if ip.is_link_local() { return "link-local" }
+    if ip.is_multicast() { return "multicast" }
+    if ip.is_shared() { return "shared" }
+    if ip.is_documentation() { return "documentation" }
+    if ip.is_reserved() { return "reserved" }
+    assert(ip.is_public(), f"{ip.format()} is in no class and not public")
+    return "public"
+}
+
+@test fn the_case_table() {
+    let cases: List[(string, string)] = [
+        ("127.0.0.1", "loopback"),
+        ("10.1.2.3", "private"),
+        ("172.31.255.255", "private"),
+        ("172.32.0.0", "public"),
+        ("169.254.169.254", "link-local"),
+        ("100.64.0.1", "shared"),
+        ("0.0.0.0", "unspecified"),
+        ("::1", "loopback"),
+        ("0:0:0:0:0:0:0:1", "loopback"),
+        ("::ffff:127.0.0.1", "loopback"),
+        ("::ffff:7f00:1", "loopback"),
+        ("64:ff9b::7f00:1", "loopback"),
+        ("2002:7f00:1::", "loopback"),
+        ("fd00::1", "private"),
+        ("2001:db8::1", "documentation"),
+        ("8.8.8.8", "public"),
+        ("2606:4700::1111", "public"),
+    ]
+    for (text, class) in cases {
+        let ip = parse_ip(text) or panic(f"{text} does not parse")
+        assert(class_of(ip) == class, f"{text}: {class_of(ip)}, want {class}")
+        assert(ip.is_public() == (class == "public"), f"{text}: is_public")
+    }
+    // Not addresses: what C's inet_aton reads, a leading zero, a zone.
+    for text in [
+        "127.1",
+        "0x7f.1",
+        "2130706433",
+        "0177.0.0.1",
+        "0x7f000001",
+        "010.0.0.1",
+        "fe80::1%eth0",
+    ] {
+        assert(parse_ip(text) == None, f"{text} parses")
+    }
+}
+
+@test fn the_other_classes() {
+    let cases: List[(string, string)] = [
+        ("224.0.0.1", "multicast"),
+        ("ff02::1", "multicast"),
+        ("fe80::1", "link-local"),
+        ("192.0.2.7", "documentation"),
+        ("198.51.100.7", "documentation"),
+        ("203.0.113.7", "documentation"),
+        ("255.255.255.255", "reserved"),
+        ("240.0.0.1", "reserved"),
+        ("198.18.0.1", "reserved"),
+        ("100::1", "reserved"),
+        ("::", "unspecified"),
+        ("::ffff:10.0.0.1", "private"),
+        ("::10.0.0.1", "private"),
+        ("64:ff9b::a00:1", "private"),
+        ("2002:a9fe:a9fe::", "link-local"),
+        ("::ffff:8.8.8.8", "public"),
+        ("172.15.255.255", "public"),
+        ("192.169.0.1", "public"),
+        ("3fff::1", "documentation"),
+        ("0.1.2.3", "reserved"),
+        ("0.255.255.255", "reserved"),
+    ]
+    for (text, class) in cases {
+        let ip = parse_ip(text) or panic(f"{text} does not parse")
+        assert(class_of(ip) == class, f"{text}: {class_of(ip)}, want {class}")
+    }
+}
+
+// is_public fails closed: an IPv6 address outside 2000::/3 is not
+// public, whatever block it is in or not in.
+// "0" and "0x" are 0.0.0.0, as C's resolver and WHATWG read them, which
+// Linux dials as a local address: 0.0.0.0/8 is never public.
+@test fn zero_is_never_public() {
+    for text in ["0", "0x", "0.0.0.0", "0.1.2.3"] {
+        match read_host(text) {
+            Address(ip) => assert(!ip.is_public(), f"{text} ({ip.format()}) is public")
+            _           => panic(f"{text} is no address")
+        }
+    }
+}
+
+@test fn public_ipv6_is_global_unicast_only() {
+    for text in ["::ffff:0:7f00:1", "fec0::1", "1::1", "4000::1", "3fff::1", "5f00::1", "e000::1"] {
+        let ip = parse_ip(text) or panic(f"{text} does not parse")
+        assert(!ip.is_public(), f"{text} is public")
+    }
+    for text in ["2606:4700::1111", "2a00:1450::1", "3ffe::1"] {
+        let ip = parse_ip(text) or panic(f"{text} does not parse")
+        assert(ip.is_public(), f"{text} is not public")
+    }
+}
+
+@test fn parse_ip_is_strict() {
+    for text in [
+        "",
+        "1.2.3",
+        "1.2.3.4.5",
+        "1.2.3.256",
+        "1.2.3.-1",
+        "1..2.3",
+        " 1.2.3.4",
+        "1.2.3.4 ",
+        "1:2:3:4:5:6:7",
+        "1:2:3:4:5:6:7:8:9",
+        "1::2::3",
+        "12345::",
+        "g::",
+        ":1:2:3:4:5:6:7",
+        "::ffff:1.2.3",
+        "::ffff:01.2.3.4",
+        "1:2:3:4:5:6:7:1.2.3.4",
+        "[::1]",
+    ] {
+        assert(parse_ip(text) == None, f"{text:?} parses")
+    }
+    let ip = parse_ip("1:2:3:4:5:6:1.2.3.4") or panic("an IPv4 tail after six groups")
+    assert(ip.bytes() == "\x00\x01\x00\x02\x00\x03\x00\x04\x00\x05\x00\x06\x01\x02\x03\x04", ip.format())
+    assert(!ip.is_v4() && (parse_ip("1.2.3.4") or panic("1.2.3.4")).is_v4(), "families")
+    assert(parse_ip("127.0.0.1") != parse_ip("::ffff:127.0.0.1"), "an IPv4 address and the IPv6 one carrying it are two addresses")
+}
+
+@test fn format_is_rfc_5952() {
+    let cases: List[(string, string)] = [
+        ("0:0:0:0:0:0:0:1", "::1"),
+        ("2001:DB8:0:0:0:0:0:1", "2001:db8::1"),
+        ("2001:db8:0:0:1:0:0:1", "2001:db8::1:0:0:1"),
+        ("2001:db8:0:1:1:1:1:1", "2001:db8:0:1:1:1:1:1"),
+        ("2001:0db8::0001", "2001:db8::1"),
+        ("::", "::"),
+        ("1::", "1::"),
+        ("::ffff:7f00:1", "::ffff:127.0.0.1"),
+        ("10.0.0.1", "10.0.0.1"),
+    ]
+    for (text, want) in cases {
+        let ip = parse_ip(text) or panic(f"{text} does not parse")
+        assert(ip.format() == want, f"{text}: {ip.format()}, want {want}")
+        assert(parse_ip(ip.format()) == Some(ip), f"{want} reads back")
+    }
+}
+
+@test fn read_host_reads_what_is_dialed() {
+    let loopback = ipv4(127, 0, 0, 1)
+    for text in [
+        "127.0.0.1",
+        "127.1",
+        "0x7f.1",
+        "2130706433",
+        "0177.0.0.1",
+        "0x7f000001",
+        "0x7F.0.0.1",
+        "127.0.0.1.",
+        "127.0.1",
+    ] {
+        match read_host(text) {
+            Address(ip)  => assert(ip == loopback, f"{text}: {ip.format()}")
+            Name         => panic(f"{text} reads as a name")
+            Invalid(why) => panic(f"{text}: {why}")
+        }
+    }
+    for text in ["[::ffff:127.0.0.1]", "::ffff:127.0.0.1", "::1", "[::1]"] {
+        match read_host(text) {
+            Address(ip) => assert(ip.is_loopback() && !ip.is_v4(), f"{text}: {ip.format()}")
+            _           => panic(f"{text}: an IPv6 address")
+        }
+    }
+    for text in ["example.com", "localhost", "1.2.3.example", "0x7f.example", "1e3"] {
+        assert(read_host(text) == Host.Name, f"{text} is not a name")
+    }
+    for text in [
+        "a.0x",
+        "1.2.3.256",
+        "1.2.3.4.5",
+        "0x100000000",
+        "4294967296",
+        "1.2.65536",
+        "08.0.0.1",
+        "0x7g.1",
+        "[fe80::1%eth0]",
+        "fe80::1%eth0",
+        "1:2",
+        "::g",
+        "[::1",
+        "[1.2.3.4]",
+    ] {
+        match read_host(text) {
+            Invalid(_) => { }
+            other      => panic(f"{text}: {other:?}, want Invalid")
+        }
+    }
+}
+
+@test fn prefixes_parse_strictly() {
+    let cases: List[(string, string)] = [
+        ("10.0.0.0/8", "10.0.0.0/8"),
+        ("192.168.1.0/24", "192.168.1.0/24"),
+        ("10.0.0.1", "10.0.0.1/32"),
+        ("0.0.0.0/0", "0.0.0.0/0"),
+        ("fd00::/8", "fd00::/8"),
+        ("2001:DB8::/32", "2001:db8::/32"),
+        ("::1", "::1/128"),
+        ("::/0", "::/0"),
+    ]
+    for (text, want) in cases {
+        let p = parse_prefix(text) or panic(f"{text} does not parse")
+        assert(p.format() == want, f"{text}: {p.format()}, want {want}")
+        assert(parse_prefix(p.format()) == Some(p), f"{want} reads back")
+    }
+    // The address's bits past the length are zero; the length is a plain
+    // number in range; the address is parse_ip's.
+    for text in [
+        "10.0.0.1/8",
+        "10.0.0.0/33",
+        "fd00::/129",
+        "10.0.0.0/",
+        "10.0.0.0/08",
+        "10.0.0.0/-1",
+        "10.0.0.0/8/8",
+        "127.1/8",
+        "fe80::%eth0/64",
+        "/8",
+        "",
+    ] {
+        assert(parse_prefix(text) == None, f"{text:?} parses")
+    }
+}
+
+@test fn a_prefix_holds_what_it_names() {
+    let ten = parse_prefix("10.0.0.0/8") or panic("10/8")
+    let twelve = parse_prefix("172.16.0.0/12") or panic("172.16/12")
+    let ula = parse_prefix("fd00::/8") or panic("fd00::/8")
+    let holds = fn(p: Prefix, text: string) -> bool => p.contains(parse_ip(text) or panic(text))
+    assert(holds(ten, "10.255.255.255") && !holds(ten, "11.0.0.0"), "10/8")
+    assert(holds(twelve, "172.31.0.1") && !holds(twelve, "172.32.0.1"), "172.16/12 at a bit inside a byte")
+    // An IPv4 block holds the IPv4 address an IPv6 one carries.
+    for text in ["::ffff:10.1.2.3", "::ffff:a01:203", "64:ff9b::a01:203", "2002:a01:203::"] {
+        assert(holds(ten, text), f"{text} is in 10/8")
+    }
+    // An IPv6 block holds IPv6 addresses only, as written.
+    assert(holds(ula, "fd12::1") && !holds(ula, "10.1.2.3") && !holds(ula, "fe80::1"), "fd00::/8")
+    assert(!holds(parse_prefix("::/0") or panic("::/0"), "1.2.3.4"), "an IPv6 block holds no IPv4 address")
+}
+
+@test fn allows_takes_the_longest_block_then_public_only() {
+    let ip = fn(text: string) -> Ip => parse_ip(text) or panic(text)
+    assert(allow_any().allows(ip("127.0.0.1")) && allow_any().allows(ip("10.0.0.1")), "allow_any allows anything")
+    let p = allow_public()
+    for text in [
+        "127.0.0.1",
+        "10.1.2.3",
+        "169.254.169.254",
+        "::1",
+        "::ffff:127.0.0.1",
+        "64:ff9b::7f00:1",
+        "fd00::1",
+        "0.0.0.0",
+    ] {
+        assert(!p.allows(ip(text)), f"allow_public allows {text}")
+    }
+    assert(p.allows(ip("8.8.8.8")) && p.allows(ip("2606:4700::1111")), "allow_public allows the public internet")
+    // An exception in allow, longer than deny's block, wins over it and
+    // over public_only.
+    let mut svc = allow_public()
+    svc.allow.push(parse_prefix("10.1.0.0/16") or panic("10.1/16"))
+    svc.deny.push(parse_prefix("10.0.0.0/8") or panic("10/8"))
+    svc.deny.push(parse_prefix("8.8.8.0/24") or panic("8.8.8/24"))
+    assert(svc.allows(ip("10.1.2.3")) && svc.allows(ip("::ffff:10.1.2.3")), "the exception, and the same address carried in IPv6")
+    assert(!svc.allows(ip("10.2.0.1")) && !svc.allows(ip("::ffff:10.2.0.1")), "deny, IPv4 and mapped")
+    assert(!svc.allows(ip("8.8.8.8")) && svc.allows(ip("8.8.4.4")), "deny of a public block, and its neighbour")
+    // The longest block decides: a deny inside an allowed block holds.
+    let mut wide = allow_any()
+    wide.allow.push(parse_prefix("10.0.0.0/8") or panic("10/8"))
+    wide.deny.push(parse_prefix("10.0.0.5/32") or panic("10.0.0.5/32"))
+    assert(!wide.allows(ip("10.0.0.5")) && !wide.allows(ip("::ffff:10.0.0.5")), "a deny inside an allowed block refuses its address")
+    assert(wide.allows(ip("10.0.0.6")), "and allows its neighbour")
+    let mut hole = allow_public()
+    hole.deny.push(parse_prefix("10.0.0.0/8") or panic("10/8"))
+    hole.allow.push(parse_prefix("10.1.2.0/24") or panic("10.1.2/24"))
+    assert(hole.allows(ip("10.1.2.3")) && !hole.allows(ip("10.1.3.3")), "an allow inside a denied block, under public_only")
+    // The same block in both: deny wins.
+    let mut both = allow_any()
+    both.allow.push(parse_prefix("10.0.0.0/8") or panic("10/8"))
+    both.deny.push(parse_prefix("10.0.0.0/8") or panic("10/8"))
+    assert(!both.allows(ip("10.0.0.1")), "deny wins a tie")
+    // No block holds it: public_only decides.
+    let mut none = allow_public()
+    none.deny.push(parse_prefix("192.0.2.0/24") or panic("192.0.2/24"))
+    assert(!none.allows(ip("10.9.9.9")) && none.allows(ip("8.8.8.8")), "public_only on, no block")
+    none.public_only = false
+    assert(none.allows(ip("10.9.9.9")) && !none.allows(ip("192.0.2.1")), "public_only off, no block")
+    let mut link = allow_public()
+    link.allow.push(parse_prefix("169.254.0.0/16") or panic("169.254/16"))
+    assert(link.allows(ip("169.254.169.254")), "an allowed block reopens what public_only closed")
+    // A broad allow overrides public_only for all it holds, until a
+    // longer deny names the metadata address.
+    let mut broad = allow_public()
+    broad.allow.push(parse_prefix("0.0.0.0/0") or panic("0/0"))
+    assert(broad.allows(ip("169.254.169.254")), "allow 0/0 under public_only dials the metadata address")
+    broad.deny.push(parse_prefix("169.254.169.254/32") or panic("169.254.169.254/32"))
+    assert(!broad.allows(ip("169.254.169.254")) && broad.allows(ip("10.0.0.1")), "a deny of the metadata address beside it refuses it")
+    // Across families, an IPv4 block /n counts as /96+n: 10.0.0.0/8 is
+    // longer than ::ffff:0:0/96 for a mapped address, and shorter than
+    // ::ffff:10.0.0.0/112.
+    let mut fam = allow_any()
+    fam.deny.push(parse_prefix("::ffff:0:0/96") or panic("::ffff:0:0/96"))
+    fam.allow.push(parse_prefix("10.0.0.0/8") or panic("10/8"))
+    assert(fam.allows(ip("::ffff:10.0.0.1")) && !fam.allows(ip("::ffff:11.0.0.1")), "the IPv4 block is the longer")
+    fam.deny.push(parse_prefix("::ffff:10.0.0.0/112") or panic("::ffff:10.0.0.0/112"))
+    assert(!fam.allows(ip("::ffff:10.0.0.1")) && fam.allows(ip("::ffff:10.1.0.1")), "a /112 over the mapped form is the longer")
+    // An IPv6 block over the mapped space holds the mapped form only.
+    let mapped = parse_prefix("::ffff:0:0/96") or panic("::ffff:0:0/96")
+    assert(mapped.contains(ip("::ffff:10.0.0.1")) && !mapped.contains(ip("10.0.0.1")), "::ffff:0:0/96 holds the mapped form, not the IPv4 address")
+    // deny alone, with every other address allowed.
+    let mut no_meta = allow_any()
+    no_meta.deny.push(parse_prefix("169.254.169.254") or panic("the metadata address"))
+    assert(!no_meta.allows(ip("169.254.169.254")) && !no_meta.allows(ip("::ffff:169.254.169.254")) && no_meta.allows(ip("10.0.0.1")), "one address denied")
+}

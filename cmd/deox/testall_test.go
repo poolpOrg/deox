@@ -80,7 +80,7 @@ func TestTestTree(t *testing.T) {
 	}
 	for _, want := range []string{
 		"FAIL halves",
-		"panic: half of four",
+		"panic: assertion failed: half of four",
 		"\nFAIL  bad/deep  0 passed, 1 failed\n",
 		"\nok    good      2 passed\n",
 		"\n-     plain     no tests\n",

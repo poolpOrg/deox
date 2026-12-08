@@ -292,7 +292,14 @@ enum {
 	DX_WHITE = 32u,
 	DX_LENT = 64u,    /* the box of an interface value that borrows a plain value: in
 	                   * the lender's frame, never counted, never dropped (SPEC 3.1) */
-	DX_GROW = 128u    /* a string's buffer made to grow: its cap is the room it has */
+	DX_GROW = 128u,   /* a string's buffer made to grow: its cap is the room it has */
+	/* Bits 8 to 11 are the box cache's size class (DX_CLASS_MASK). */
+	DX_DROPPED = 1u << 12,  /* the value's own drop has run (a cycle's member the
+	                         * collector kept): it never runs again (SPEC 2.4) */
+	DX_RELEASED = 1u << 13, /* its fields are released too (a drop that took its
+	                         * receiver): the collector frees it without more */
+	DX_MEMBER = 1u << 14    /* a member of the cycle being collected; DX_WHITE is
+	                         * trial deletion's colour, which a box can keep */
 };
 
 /* A box's count of handles is a pointer's width: no more handles than
@@ -414,6 +421,16 @@ typedef struct dx_box_desc {
 	void (*drop)(dx_hdr *);         /* the value's full drop */
 	void (*drop_shallow)(dx_hdr *); /* everything but candidate children */
 	void (*trace)(dx_hdr *, void (*visit)(dx_hdr *, void *), void *ctx);
+	/* The three phases of a collected cycle (SPEC 2.4): the value's own
+	 * drop with its fields left in place, NULL for a type with none;
+	 * its fields but candidate children, without the drop; and all of
+	 * its fields without the drop, for a value whose drop has run. */
+	void (*user_drop)(dx_hdr *);
+	void (*fields_shallow)(dx_hdr *);
+	void (*fields)(dx_hdr *);
+	/* The drop takes its receiver whole (let T{...} = x): it cannot
+	 * leave the fields in place, and runs, fused, after the others. */
+	bool consumes;
 } dx_box_desc;
 
 typedef struct dx_cbox {
@@ -478,6 +495,9 @@ void dx_collect_cycles(void);
 typedef struct dx_roots {
 	dx_hdr **roots;
 	dx_size nroots, croots, threshold;
+	/* A collection is running: a release of one of its members only
+	 * counts, and no collection starts inside it. */
+	bool collecting;
 } dx_roots;
 dx_roots *dx_current_roots(void);
 
@@ -522,6 +542,14 @@ __attribute__((noreturn)) void dx_panic(struct dx_string msg);
 #define DX_CHECK_FN static inline
 #endif
 
+/* A release build's check names the fault, and says once how to see
+ * the rest: a fast or -g build gives the values and the place. */
+#if defined(DX_FAST) || defined(DX_DEBUG)
+#define DX_RELEASE_CHECK(msg) msg
+#else
+#define DX_RELEASE_CHECK(msg) msg " (deox run, or a build with -g, gives the values and the place)"
+#endif
+
 /* The most elements a collection holds: no address space has room for
  * more, so every length is at most this, and an index past a check is
  * below it. Telling the C compiler so lets it see that two indices add
@@ -530,9 +558,49 @@ __attribute__((noreturn)) void dx_panic(struct dx_string msg);
 #define DX_LEN_MAX ((uint64_t)1 << 62)
 
 DX_CHECK_FN void dx_bounds(dx_size i, dx_size len) {
-	if (__builtin_expect((uint64_t)i >= (uint64_t)len, 0)) dx_panic_cstr("index out of range");
+	if (__builtin_expect((uint64_t)i >= (uint64_t)len, 0)) dx_panic_cstr(DX_RELEASE_CHECK("index out of range"));
 	if ((uint64_t)len > DX_LEN_MAX) __builtin_unreachable();
 }
+
+/* Where in the source a check stands, for the panic it raises. */
+typedef struct {
+	const char *file;
+	int line, col;
+} dx_site;
+
+/* The panics of a fast or -g build (deox.c, deox_free.c): what the
+ * check saw and where. Called only from a check's failing branch. */
+__attribute__((noreturn, cold)) void dx_panic_index_at(dx_size i, dx_size len, const dx_site *s);
+__attribute__((noreturn, cold)) void dx_panic_slice_at(dx_size lo, dx_size hi, dx_size len, const dx_site *s);
+__attribute__((noreturn, cold)) void dx_panic_shift(dx_u64 n, int bits);
+__attribute__((noreturn, cold)) void dx_panic_conv_i(const char *to, long long v, const dx_site *s);
+__attribute__((noreturn, cold)) void dx_panic_conv_u(const char *to, unsigned long long v, const dx_site *s);
+#ifndef DX_GENERAL_REGS_ONLY
+__attribute__((noreturn, cold)) void dx_panic_conv_f(const char *to, double v, const dx_site *s);
+#endif
+__attribute__((noreturn, cold)) void dx_panic_key_str(struct dx_string k);
+__attribute__((noreturn, cold)) void dx_panic_key_int(long long k);
+__attribute__((noreturn, cold)) void dx_panic_key_uint(unsigned long long k);
+/* A failed assert: "assertion failed", and the message when one was
+ * given, in every build. */
+__attribute__((noreturn, cold)) void dx_panic_assert(struct dx_string msg);
+
+/* A fast build (deox run, deox test) and a -g build name the index, the
+ * length and the place of a failed check; a release build does not, and
+ * keeps the one-argument check: carrying the index to the failing
+ * branch keeps it alive beside the pointer a loop is reduced to, which
+ * costs a tight indexed loop some 15% (matmul, measured), where the
+ * place itself costs nothing but its record. */
+#if defined(DX_FAST) || defined(DX_DEBUG)
+#define DX_SITES 1
+DX_CHECK_FN void dx_bounds_at(dx_size i, dx_size len, const dx_site *s) {
+	if (__builtin_expect((uint64_t)i >= (uint64_t)len, 0)) dx_panic_index_at(i, len, s);
+	if ((uint64_t)len > DX_LEN_MAX) __builtin_unreachable();
+}
+#define dx_bounds_s(i, len, site) dx_bounds_at((i), (len), (site))
+#else
+#define dx_bounds_s(i, len, site) dx_bounds((i), (len))
+#endif
 
 /* A length, a capacity or a count is an int, and below zero is none. */
 DX_CHECK_FN void dx_len_check(dx_size n) {
@@ -540,8 +608,26 @@ DX_CHECK_FN void dx_len_check(dx_size n) {
 }
 
 DX_CHECK_FN void dx_slice_bounds(dx_size lo, dx_size hi, dx_size len) {
-	if (__builtin_expect((uint64_t)lo > (uint64_t)hi || (uint64_t)hi > (uint64_t)len, 0)) dx_panic_cstr("slice bounds out of range");
+	if (__builtin_expect((uint64_t)lo > (uint64_t)hi || (uint64_t)hi > (uint64_t)len, 0)) dx_panic_cstr(DX_RELEASE_CHECK("slice bounds out of range"));
 }
+#ifdef DX_SITES
+DX_CHECK_FN void dx_slice_bounds_at(dx_size lo, dx_size hi, dx_size len, const dx_site *s) {
+	if (__builtin_expect((uint64_t)lo > (uint64_t)hi || (uint64_t)hi > (uint64_t)len, 0)) dx_panic_slice_at(lo, hi, len, s);
+}
+#define dx_slice_s(lo, hi, len, site) dx_slice_bounds_at((lo), (hi), (len), (site))
+#else
+#define dx_slice_s(lo, hi, len, site) dx_slice_bounds((lo), (hi), (len))
+#endif
+#ifdef DX_SITES
+#define DX_CONV_FAIL(msg, sited) sited
+#else
+#define DX_CONV_FAIL(msg, sited) dx_panic(msg)
+#endif
+#ifdef DX_SITES
+#define DX_SHIFT_PANIC(n, bits) dx_panic_shift((dx_u64)(n), (bits))
+#else
+#define DX_SHIFT_PANIC(n, bits) dx_panic_cstr(DX_RELEASE_CHECK("shift count out of range"))
+#endif
 
 #define DX_ARITH(T, NAME, OP, BUILTIN)                                              \
 	DX_CHECK_FN T NAME(T a, T b) {                                                  \
@@ -566,11 +652,11 @@ DX_CHECK_FN void dx_slice_bounds(dx_size lo, dx_size hi, dx_size len) {
 		return a % b;                                               \
 	}                                                               \
 	DX_CHECK_FN T dx_shl_##S(T a, dx_uint n) {                      \
-		if (__builtin_expect(n >= sizeof(T) * 8, 0)) dx_panic_cstr("shift count out of range"); \
+		if (__builtin_expect(n >= sizeof(T) * 8, 0)) DX_SHIFT_PANIC(n, (int)sizeof(T) * 8); \
 		return (T)((U)a << n);                                      \
 	}                                                               \
 	DX_CHECK_FN T dx_shr_##S(T a, dx_uint n) {                      \
-		if (__builtin_expect(n >= sizeof(T) * 8, 0)) dx_panic_cstr("shift count out of range"); \
+		if (__builtin_expect(n >= sizeof(T) * 8, 0)) DX_SHIFT_PANIC(n, (int)sizeof(T) * 8); \
 		return a >> n;                                              \
 	}
 
@@ -947,19 +1033,19 @@ static inline dx_i128 dx_rem_i128(dx_i128 a, dx_i128 b) {
 	return dx_i128_of_u128(dx_i128_neg(a) ? dx_u128_wneg(r) : r);
 }
 DX_CHECK_FN dx_u128 dx_shl_u128(dx_u128 a, dx_uint n) {
-	if (__builtin_expect(n >= 128, 0)) dx_panic_cstr("shift count out of range");
+	if (__builtin_expect(n >= 128, 0)) DX_SHIFT_PANIC(n, 128);
 	return dx_u128_lsl(a, (unsigned)n);
 }
 DX_CHECK_FN dx_u128 dx_shr_u128(dx_u128 a, dx_uint n) {
-	if (__builtin_expect(n >= 128, 0)) dx_panic_cstr("shift count out of range");
+	if (__builtin_expect(n >= 128, 0)) DX_SHIFT_PANIC(n, 128);
 	return dx_u128_lsr(a, (unsigned)n);
 }
 DX_CHECK_FN dx_i128 dx_shl_i128(dx_i128 a, dx_uint n) {
-	if (__builtin_expect(n >= 128, 0)) dx_panic_cstr("shift count out of range");
+	if (__builtin_expect(n >= 128, 0)) DX_SHIFT_PANIC(n, 128);
 	return dx_i128_lsl(a, (unsigned)n);
 }
 DX_CHECK_FN dx_i128 dx_shr_i128(dx_i128 a, dx_uint n) {
-	if (__builtin_expect(n >= 128, 0)) dx_panic_cstr("shift count out of range");
+	if (__builtin_expect(n >= 128, 0)) DX_SHIFT_PANIC(n, 128);
 	return dx_i128_asr(a, (unsigned)n);
 }
 #define DX_W128_POW(S)                                                      \
@@ -1109,6 +1195,21 @@ static inline dx_u8 dx_str_at(dx_string s, dx_size i) {
 	dx_bounds(i, s.len);
 	return (dx_u8)s.buf->data[s.off + i];
 }
+#ifdef DX_SITES
+static inline dx_string dx_str_slice_at(dx_string s, dx_size lo, dx_size hi, const dx_site *site) {
+	dx_slice_bounds_at(lo, hi, s.len, site);
+	return (dx_string){s.buf, s.off + lo, hi - lo};
+}
+static inline dx_u8 dx_str_at_at(dx_string s, dx_size i, const dx_site *site) {
+	dx_bounds_at(i, s.len, site);
+	return (dx_u8)s.buf->data[s.off + i];
+}
+#define dx_str_slice_s(s, lo, hi, site) dx_str_slice_at((s), (lo), (hi), (site))
+#define dx_str_at_s(s, i, site) dx_str_at_at((s), (i), (site))
+#else
+#define dx_str_slice_s(s, lo, hi, site) dx_str_slice((s), (lo), (hi))
+#define dx_str_at_s(s, i, site) dx_str_at((s), (i))
+#endif
 dx_string dx_str_concat(dx_string a, dx_string b);
 /* Byte offset of sub in s, or -1. */
 /* Sixteen bytes at a time: NEON on arm64, SSE2 on x86-64 (both are
@@ -1524,7 +1625,7 @@ static inline void dx_str_put(dx_string *s, dx_sb *sb) {
 	b->data[sb->len] = 0;
 	*s = (dx_string){ b, 0, sb->len };
 }
-void dx_str_wipe(dx_string *s);
+bool dx_str_wipe(dx_string *s);
 void dx_str_take_sb(dx_string *s, dx_sb *sb);
 void dx_str_put_sb(dx_string *s, dx_sb *sb);
 static inline void dx_str_push_rune(dx_string *s, dx_rune r) {

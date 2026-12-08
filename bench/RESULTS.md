@@ -13,6 +13,56 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-08, std/ui refuses script URLs, inline handlers and script text: +6.3 KB
+
+#1249 makes std/ui write no URL a browser would run, no inline handler
+and no script text: a URL attribute's `javascript:`, `vbscript:` or
+`data:` other than an image's goes nowhere (`ui.raw_url` writes one as
+given), `ui.attr` refuses `on...` and `srcdoc`, and `el` refuses a
+script's text. The checks sit in `written()`, which `ui.html`, a page's
+first render and its patches all go through.
+
+That costs the page code. Counted as `TestWebPageBudget` counts it:
+
+| | main before #1249 | with #1249 |
+|---|---:|---:|
+| uibench page, here (clang 23.1.5) | 111,533 | 114,624 |
+| examples/todo's module, here | 133,845 | 136,998 |
+| uibench page, CI (clang 20.1.2, wasi-sdk 26) | | 117,278 |
+| examples/todo's module, CI | | 139,920 |
+
+The first version was 4.2 KB gzipped, inlined into `written`, the view
+and `el`. One case-folding matcher for every list of names, and a
+`safe_url` that reads the URL once, brought it to 3.2 KB; keeping the
+helpers out of line (`@noinline`) made it larger. Most of what is left
+is Asyncify's instrumentation of string-building code: `safe_url` is
+about 30 lines of deox and 3.3 KB of WebAssembly. So the cost shrinks
+if pages lose Asyncify (JSPI). Writing the check in JavaScript for
+pages was declined: a security rule written twice would drift, and one
+function both renderers go through is what the finding asked for.
+
+The values lane's review of #1249 found four more ways a page would
+load or follow what its data said, and #1249 closes them in `el`,
+which sees an element's tag and all its attributes:
+- a script's `src` (or `href` in SVG), a `base`'s `href`, and the
+  `href` of a link whose `rel` is `modulepreload` or `stylesheet`
+  name the code a page loads, and only `ui.raw_url` gives them;
+- an SVG `animate` or `set` whose `attributeName` names a URL
+  attribute, and `http-equiv="refresh"`, are refused whatever made
+  them.
+
+Those cost the page another 3.1 KB here (114,632 before them, 117,800
+after; examples/todo's module 137,015 and 139,581). Fixed messages in
+place of formatted ones, and one function out of line for every
+attribute's checks, brought them down from 3.8 KB. The two together
+are 6.3 KB on main's 111,533.
+
+The budgets are raised to the uibench page's 122,300 bytes and
+examples/todo's module's 144,700. CI built the page at 117,278 before
+the review's fixes, 1.023 times this machine's figure; the budgets are
+this machine's figures after them times that ratio, plus about one
+percent, and half a percent more for the ratio's own error.
+
 ## 2026-12-07, a page's budget: events queued by the page
 
 std/ui's listeners were the program's: each event entered WebAssembly

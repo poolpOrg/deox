@@ -37,6 +37,11 @@
 // What is not: the password, the salt and the key, which are strings
 // and immutable, and the block that PBKDF2 expands the password into,
 // which is a string too.
+//
+// It is a primitive, and takes whatever RFC 7914 allows: N = 2 and an
+// empty salt among them. A password to store goes to `password`, which
+// chooses the function, a random salt and a cost no lower than a floor;
+// use this package where a format fixes scrypt and its parameters.
 import "crypto/pbkdf2"
 import "crypto/sha256"
 import "crypto/subtle"
@@ -486,7 +491,7 @@ pub fn derive_within(password: string, salt: string, n: int, r: int, p: int, len
             mixed.push_byte(u8.truncate(v >> 24))
         }
     }
-    subtle.wipe_list(&m)
+    if !subtle.wipe_list(&m) { panic("scrypt: the buffer to wipe is shared") }
     let salt2 = mixed
     let key = pbkdf2.derive(sha256.hash, password, salt2, 1, len) or panic("scrypt: a PBKDF2 output in range")
     return Ok(key)

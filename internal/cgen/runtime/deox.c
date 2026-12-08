@@ -3555,14 +3555,26 @@ static bool dx_bt_upper(char c) { return c >= 'A' && c <= 'Z'; }
  * two ways is given the likelier. Returns false for what is not a
  * function of the program: the runtime, the helpers, the handlers. */
 static bool dx_bt_demangle(const char *sym, dx_bt_buf *b) {
-	/* A compiler that moves the unlikely part of a function out of
-	 * line names the piece after it, f.cold or f.cold.1 (clang on
-	 * macOS does for the path that panics): it is still f. */
+	/* A compiler that makes a copy or a piece of a function names it
+	 * after the function and a suffix: f.cold or f.cold.1 for the
+	 * unlikely part moved out of line (clang on macOS does for the
+	 * path that panics), f.part.0 for what GCC's partial inlining
+	 * leaves, f.isra.0 and f.constprop.0 for its specialised copies,
+	 * f.llvm.N for LLVM's. A name of the generator's has no dot, so
+	 * all of it is still f. */
 	char whole[512];
-	const char *cold = strstr(sym, ".cold");
-	if (cold != NULL && (size_t)(cold - sym) < sizeof whole) {
-		memcpy(whole, sym, (size_t)(cold - sym));
-		whole[cold - sym] = '\0';
+	const char *dot = strchr(sym, '.');
+	if (dot != NULL && (size_t)(dot - sym) < sizeof whole) {
+		memcpy(whole, sym, (size_t)(dot - sym));
+		whole[dot - sym] = '\0';
+		sym = whole;
+	}
+	/* A drop method compiled to run where its value is, for the cycle
+	 * collector's first phase (gen.go, inPlaceDrop): it is the drop. */
+	const char *inplace = strstr(sym, "_inplace");
+	if (inplace != NULL && inplace[8] == '\0' && (size_t)(inplace - sym) < sizeof whole) {
+		memmove(whole, sym, (size_t)(inplace - sym));
+		whole[inplace - sym] = '\0';
 		sym = whole;
 	}
 	dx_bt_prefix(&sym, "ll_"); /* the LLVM backend's definitions */
@@ -4081,6 +4093,52 @@ static void dx_bt_lines(const dx_bt_image *im, dx_bt_frame *fr, int n, bool sort
 #include <dlfcn.h>
 #endif
 
+/* A run of the same frame, a recursion that overflowed the stack, is
+ * written once and counted: the frame just written at [mark, b->len)
+ * is taken back when it is the one before it, and the count is written
+ * when the run ends (dx_bt_fold_end). */
+typedef struct {
+	size_t at, len; /* the last frame written */
+	int more;       /* how many more of it were taken back */
+} dx_bt_fold;
+
+static void dx_bt_fold_end(dx_bt_buf *b, dx_bt_fold *f) {
+	if (f->more == 0) return;
+	char num[64];
+	snprintf(num, sizeof num, "  ... the frame above %d more time%s\n", f->more, f->more == 1 ? "" : "s");
+	dx_bt_puts(b, num);
+	f->more = 0;
+	f->len = 0;
+}
+
+static void dx_bt_folded(dx_bt_buf *b, dx_bt_fold *f, size_t mark) {
+	size_t len = b->len - mark;
+	/* The builtin assert is where its panic is raised, not where the
+	 * assertion is: its caller is the first frame to read. */
+	static const char builtin[] = "  at assert\n";
+	if (mark == 0 && len == sizeof builtin - 1 && memcmp(b->p, builtin, len) == 0) {
+		b->len = 0;
+		return;
+	}
+	if (f->len == len && f->more >= 0 && memcmp(b->p + f->at, b->p + mark, len) == 0) {
+		b->len = mark;
+		f->more++;
+		return;
+	}
+	if (f->more > 0) {
+		/* The new frame moves down past the count. */
+		char line[512];
+		if (len > sizeof line) len = sizeof line;
+		memcpy(line, b->p + mark, len);
+		b->len = mark;
+		dx_bt_fold_end(b, f);
+		mark = b->len;
+		dx_bt_put(b, line, len);
+	}
+	f->at = mark;
+	f->len = b->len - mark;
+}
+
 /* Set by the deadlock check (dx_dl_check) before it panics: the stack
  * then is the timer thread's, which says nothing of the program; the
  * task dump printed before the panic is what does. */
@@ -4100,6 +4158,7 @@ static void dx_backtrace(void) {
 	static char text[16384];
 	if (pthread_mutex_trylock(&mu) != 0) return;
 	dx_bt_buf b = { text, 0, sizeof text };
+	dx_bt_fold fold = { 0, 0, 0 };
 #if defined(DX_BT_ELF)
 	static dx_bt_frame fr[DX_BT_MAX];
 	static dx_bt_image im;
@@ -4139,6 +4198,7 @@ static void dx_backtrace(void) {
 				dx_bt_puts(&b, num);
 			}
 			dx_bt_puts(&b, "\n");
+			dx_bt_folded(&b, &fold, mark);
 		}
 	}
 	dx_bt_close(&im);
@@ -4184,8 +4244,10 @@ static void dx_backtrace(void) {
 		}
 #endif
 		dx_bt_puts(&b, "\n");
+		dx_bt_folded(&b, &fold, mark);
 	}
 #endif
+	dx_bt_fold_end(&b, &fold);
 	if (b.len > 0 && n == DX_BT_MAX) dx_bt_puts(&b, "  ...\n"); /* the innermost frames only */
 	if (b.len > 0) dx_write_raw(2, b.p, b.len);
 	pthread_mutex_unlock(&mu);
@@ -4907,6 +4969,7 @@ __attribute__((noreturn)) static void dx_sim_no_wait(void) {
 static int dx_sim_listen(dx_string addr, int *fd_out);
 static int dx_sim_accept(int lfd, int *fd_out, dx_chan *stop);
 static int dx_sim_dial(dx_string addr, int *fd_out, dx_chan *stop);
+static int dx_sim_lookup(dx_string addr, dx_string *out);
 static int dx_sim_read(int fd, dx_size max, dx_string *out, dx_chan *stop);
 static int dx_sim_write(int fd, dx_string data, dx_chan *stop);
 static void dx_sim_close(int fd);
@@ -5433,6 +5496,51 @@ int dx_rt_dial(dx_string addr, int *fd_out, dx_chan *stop) {
 	}
 	freeaddrinfo(res);
 	return e == 0 || e == ECANCELED ? e : first;
+}
+
+/* net.lookup: the addresses dx_rt_dial would try for addr, in its
+ * order, each as its length, 4 or 16, then its bytes in network order.
+ * One address for each that getaddrinfo gives, the same one twice not
+ * repeated. */
+int dx_rt_lookup(dx_string addr, dx_string *out, dx_chan *stop) {
+	/* An empty host is every interface to listen on, and no host to
+	 * look up. */
+	if (addr.len == 0 || dx_str_data(addr)[0] == ':') return EINVAL;
+#ifdef DX_SIM
+	/* What the simulator's dial reaches, never the system's resolver. */
+	DX_UNUSED(stop);
+	return dx_sim_lookup(addr, out);
+#endif
+	struct addrinfo *res;
+	int e = dx_resolve_all(addr, &res, stop);
+	if (e) return e;
+	dx_sb sb = dx_sb_new();
+	for (struct addrinfo *ai = res; ai != NULL; ai = ai->ai_next) {
+		const unsigned char *b;
+		unsigned char n;
+		if (ai->ai_family == AF_INET) {
+			b = (const unsigned char *)&((struct sockaddr_in *)ai->ai_addr)->sin_addr;
+			n = 4;
+		} else if (ai->ai_family == AF_INET6) {
+			b = (const unsigned char *)&((struct sockaddr_in6 *)ai->ai_addr)->sin6_addr;
+			n = 16;
+		} else {
+			continue;
+		}
+		/* Already given, at the same length. */
+		bool seen = false;
+		for (dx_size at = 0; at + 1 + n <= sb.len && !seen; ) {
+			unsigned char m = (unsigned char)sb.data[at];
+			if (m == n && memcmp(sb.data + at + 1, b, n) == 0) seen = true;
+			at += 1 + m;
+		}
+		if (seen) continue;
+		dx_sb_push_byte(&sb, n);
+		for (int i = 0; i < n; i++) dx_sb_push_byte(&sb, b[i]);
+	}
+	freeaddrinfo(res);
+	*out = dx_sb_into_string(&sb);
+	return 0;
 }
 
 int dx_rt_read(int fd, dx_size max, dx_string *out, dx_chan *stop) {
@@ -6255,6 +6363,35 @@ static void dx_ss_refuse(dx_simsock *c) {
 	dx_ss_unref(dialer);
 }
 
+/* net.lookup under the simulator: the hosts a dial of addr tries
+ * (dx_sim_hosts), "localhost" being the task's own host, encoded as
+ * dx_rt_lookup encodes them; a host that is a name the simulator knows
+ * and not an address has no bytes to give, and is left out. ENOENT when
+ * none is left, as dial has it for a name nobody bound. */
+static int dx_sim_lookup(dx_string addr, dx_string *out) {
+	dx_simaddr a;
+	int e = dx_sim_parse(addr, &a);
+	if (e) return e;
+	const char *hosts[2];
+	int nh = dx_sim_hosts(&a, hosts);
+	dx_sb sb = dx_sb_new();
+	for (int i = 0; i < nh; i++) {
+		unsigned char b[16];
+		int n = 0;
+		if (inet_pton(AF_INET, hosts[i], b) == 1) n = 4;
+		else if (inet_pton(AF_INET6, hosts[i], b) == 1) n = 16;
+		if (n == 0) continue;
+		dx_sb_push_byte(&sb, (char)n);
+		for (int j = 0; j < n; j++) dx_sb_push_byte(&sb, (char)b[j]);
+	}
+	if (sb.len == 0) {
+		free(sb.data);
+		return ENOENT;
+	}
+	*out = dx_sb_into_string(&sb);
+	return 0;
+}
+
 static int dx_sim_dial(dx_string addr, int *fd_out, dx_chan *stop) {
 	dx_simaddr a;
 	int e = dx_sim_parse(addr, &a);
@@ -6854,6 +6991,17 @@ static _Atomic int dx_signals_heard;
 
 #define DX_DL_DELAY_NS 20000000 /* from the ask to the check */
 
+/* The report is switched off (0) until the check is proved against a
+ * worker's last look: a worker that counted itself idle may still hold
+ * a task in hand, queued by the timer thread with the wake skipped
+ * because that worker was spinning, and the check then ended a correct
+ * program (std/sync on Android, CI run 47948663457). The kick, the
+ * counters and the check stay as they are; #1229's follow-up turns
+ * this back to 1. */
+#ifndef DX_DL_REPORT
+#define DX_DL_REPORT 0
+#endif
+
 #if !defined(DX_SIM) && !defined(DX_LIB)
 static _Atomic int dx_dl_asked;
 
@@ -6922,7 +7070,7 @@ static void dx_dl_check(void) {
 	dead = dx_host.asleep && dx_host.gen == hgen && dx_host.head == NULL && !dx_host.woken;
 	pthread_mutex_unlock(&dx_host.mu);
 out:
-	if (dead && !atomic_load(&dx_c_faces) && !dx_stopping()) {
+	if (DX_DL_REPORT && dead && !atomic_load(&dx_c_faces) && !dx_stopping()) {
 #if !defined(DX_OS_NO_PROFILER)
 		fflush(stdout);
 		dx_dump_run();

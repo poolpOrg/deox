@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"os"
+	"path/filepath"
 	"reflect"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,6 +23,12 @@ import (
 // Function state
 
 type fnState struct {
+	// directRet is the expression a return builds as a filled enum's
+	// variant, until its constructor is written (directVariant).
+	directRet ast.Expr
+	// srcFile is the source file of the function, for the sites its
+	// checks name in a fast or -g build.
+	srcFile string
 	// prologue is written first in the body, before the stack check
 	// and the frame: the call of a session's newer definition
 	// (replSlot).
@@ -969,6 +978,21 @@ func (g *Gen) genReturn(e ast.Expr) {
 		g.genExprStmt(e)
 		return
 	}
+	if lit, ok := g.directVariant(e); ok {
+		// One literal over values already computed: returned as it is,
+		// after the cleanups, which it cannot be affected by.
+		g.dropTemps(!g.fn.keepTemps)
+		g.dropPending(0)
+		if g.errExitKind(e) == errExitAlways {
+			g.fn.errExit = true
+			g.emitCleanups(0)
+			g.fn.errExit = false
+		} else {
+			g.emitCleanups(0)
+		}
+		g.ret(lit)
+		return
+	}
 	var val string
 	if g.info.PlaceReturns[e] {
 		val = "&" + g.genPlace(e) // index_mut: the place's address
@@ -1004,6 +1028,71 @@ func (g *Gen) genReturn(e ast.Expr) {
 	}
 	g.ret(tmp)
 }
+
+// directVariant writes e, a return's value, as one compound literal when
+// it builds a variant of an enum fillEnum laid out (every byte a
+// member), and reports whether it did. Its arguments are computed into
+// locals where they stand, so that the literal, written in the return
+// itself after the cleanups and the frame's pop, only copies values:
+// gcc then builds it in the caller's slot, where a named temp is built
+// on the stack and copied out with loads wider than its stores.
+func (g *Gen) directVariant(e ast.Expr) (string, bool) {
+	rt, ok := g.subst(g.fn.retType).(*types.Named)
+	if !ok || g.info.PlaceReturns[e] || !types.Identical(g.subst(g.typeOf(e)), rt) {
+		return "", false
+	}
+	if _, isEnum := rt.Underlying().(*types.Enum); !isEnum {
+		return "", false
+	}
+	ct := g.cType(rt) // defines it, and so lays it out
+	if !g.filled[g.typeKey(rt)] {
+		return "", false
+	}
+	// An exit whose errdefers depend on the tag at run time needs the
+	// value named, to test it.
+	if g.errExitKind(e) == errExitDynamic {
+		return "", false
+	}
+	if x, ok := e.(*ast.CallExpr); ok && g.info.Erased[x] == nil {
+		if ci := g.info.Calls[x]; ci != nil && ci.Kind == checker.CallVariant {
+			g.fn.directRet = x
+			lit := g.genExpr(x, true)
+			return lit, true
+		}
+		return "", false
+	}
+	if vi := g.info.Variants[e]; vi != nil && len(vi.Variant.Fields) == 0 && g.info.Erased[e] == nil {
+		return fmt.Sprintf("(%s){ .tag = %d }", ct, vi.Variant.Index), true
+	}
+	return "", false
+}
+
+// variantLiteral is the literal of a filled enum's variant over args,
+// each computed into a fresh local first unless it is a constant: a
+// return writes it after its cleanups (directVariant), and a cleanup
+// may change a local the argument names (a wipe of a secret, whose
+// value the return carries out).
+func (g *Gen) variantLiteral(vi *checker.VariantInfo, args []string) string {
+	en := g.subst(vi.Enum).(*types.Named)
+	v := vi.Variant
+	fields := en.Underlying().(*types.Enum).Variants[v.Index].Fields
+	var parts []string
+	for i, a := range args {
+		ft := g.subst(fields[i].Type)
+		init := g.fieldInit(en, ft, a)
+		if !plainC.MatchString(init) {
+			name := g.tmp("a")
+			g.w("%s %s = %s;", g.cType(g.fieldT(en, ft)), name, init)
+			init = name
+		}
+		parts = append(parts, fmt.Sprintf(".%s = %s", fieldName(fields[i], i), init))
+	}
+	return fmt.Sprintf("(%s){ .tag = %d, .u.%s = { %s } }", g.cType(en), v.Index, variantC(v.Name), strings.Join(parts, ", "))
+}
+
+// plainC matches a C number: a value a literal may copy after the
+// statements that follow it.
+var plainC = regexp.MustCompile(`^(\(\([a-z_0-9]+\)-?[0-9]+(LL|ULL|U)?\)|-?[0-9]+(LL|ULL|U)?)$`)
 
 // An exit through an error, for the errdefers of the frame.
 const (
@@ -1781,7 +1870,7 @@ func (g *Gen) genPlace(e ast.Expr) string {
 			}
 		}
 		idx := g.indexValue(x.Index[0])
-		at := g.elementAt(g.typeOf(x.X), base, idx, g.indexProven(x))
+		at := g.elementAt(g.typeOf(x.X), base, idx, g.indexProven(x), x.Index[0].Pos())
 		if g.fn.reading == 0 && (g.isPlace(x.X) || g.throughHandle(x.X)) && g.changeable(x.X) && !g.hoistedKey(g.fn.uniq, x.X) {
 			// An element to change, or to lend to a change: the list's
 			// buffer is made its own first (listMut).
@@ -1870,18 +1959,18 @@ func (g *Gen) readPlace(e ast.Expr) string {
 // elementAt returns an lvalue for element idx of a collection with a
 // bounds check, or without one when the index is proven to be within
 // it (bounds.go).
-func (g *Gen) elementAt(t types.Type, base, idx string, proven bool) string {
+func (g *Gen) elementAt(t types.Type, base, idx string, proven bool, at token.Pos) string {
 	switch u := types.Underlying(t).(type) {
 	case *types.Slice:
 		if proven {
 			return fmt.Sprintf("%s.ptr[%s]", base, idx)
 		}
-		return fmt.Sprintf("(*({ dx_size i_ = %s; dx_bounds(i_, %s.len); &%s.ptr[i_]; }))", idx, base, base)
+		return fmt.Sprintf("(*({ dx_size i_ = %s; dx_bounds_s(i_, %s.len, %s); &%s.ptr[i_]; }))", idx, base, g.site(at), base)
 	case *types.Array:
 		if proven {
 			return fmt.Sprintf("%s.a[%s]", base, idx)
 		}
-		return fmt.Sprintf("(*({ dx_size i_ = %s; dx_bounds(i_, %d); &%s.a[i_]; }))", idx, u.Len, base)
+		return fmt.Sprintf("(*({ dx_size i_ = %s; dx_bounds_s(i_, %d, %s); &%s.a[i_]; }))", idx, u.Len, g.site(at), base)
 	case *types.Opaque:
 		if u.Name == "Simd" {
 			// A lane: a vector's element is no object, so the index is
@@ -1896,7 +1985,7 @@ func (g *Gen) elementAt(t types.Type, base, idx string, proven bool) string {
 			if proven {
 				return fmt.Sprintf("%s.items[%s]", base, idx)
 			}
-			return fmt.Sprintf("(*({ dx_size i_ = %s; dx_bounds(i_, %s.len); &%s.items[i_]; }))", idx, base, base)
+			return fmt.Sprintf("(*({ dx_size i_ = %s; dx_bounds_s(i_, %s.len, %s); &%s.items[i_]; }))", idx, base, g.site(at), base)
 		}
 		if n, ok := t.(*types.Named); ok && isMapType(t) {
 			// base is addressable: a place, or a temporary of the caller's.
@@ -3473,22 +3562,22 @@ func (g *Gen) genIndex(x *ast.IndexExpr, consume bool) string {
 			if hi == "" {
 				hi = bt + ".len"
 			}
-			return fmt.Sprintf("dx_str_slice(%s, %s, %s)", bt, lo, hi)
+			return fmt.Sprintf("dx_str_slice_s(%s, %s, %s, %s)", bt, lo, hi, g.site(x.Pos()))
 		case *types.Slice:
 			if hi == "" {
 				hi = bt + ".len"
 			}
-			return fmt.Sprintf("({ dx_size lo_ = %s, hi_ = %s; dx_slice_bounds(lo_, hi_, %s.len); (%s){ %s.ptr + lo_, hi_ - lo_ }; })", lo, hi, bt, g.cType(rt), bt)
+			return fmt.Sprintf("({ dx_size lo_ = %s, hi_ = %s; dx_slice_s(lo_, hi_, %s.len, %s); (%s){ %s.ptr + lo_, hi_ - lo_ }; })", lo, hi, bt, g.site(x.Pos()), g.cType(rt), bt)
 		case *types.Array:
 			if hi == "" {
 				hi = fmt.Sprint(u.Len)
 			}
-			return fmt.Sprintf("({ dx_size lo_ = %s, hi_ = %s; dx_slice_bounds(lo_, hi_, %d); (%s){ %s.a + lo_, hi_ - lo_ }; })", lo, hi, u.Len, g.cType(rt), bt)
+			return fmt.Sprintf("({ dx_size lo_ = %s, hi_ = %s; dx_slice_s(lo_, hi_, %d, %s); (%s){ %s.a + lo_, hi_ - lo_ }; })", lo, hi, u.Len, g.site(x.Pos()), g.cType(rt), bt)
 		case *types.Opaque:
 			if hi == "" {
 				hi = bt + ".len"
 			}
-			return fmt.Sprintf("({ dx_size lo_ = %s, hi_ = %s; dx_slice_bounds(lo_, hi_, %s.len); (%s){ %s.items + lo_, hi_ - lo_ }; })", lo, hi, bt, g.cType(rt), bt)
+			return fmt.Sprintf("({ dx_size lo_ = %s, hi_ = %s; dx_slice_s(lo_, hi_, %s.len, %s); (%s){ %s.items + lo_, hi_ - lo_ }; })", lo, hi, bt, g.site(x.Pos()), g.cType(rt), bt)
 		}
 		g.unsupported("slicing " + xt.String())
 		return "0"
@@ -3498,9 +3587,9 @@ func (g *Gen) genIndex(x *ast.IndexExpr, consume bool) string {
 		if g.indexProven(x) {
 			return fmt.Sprintf("((dx_u8)%s.buf->data[%s.off + (%s)])", bt, bt, idx)
 		}
-		return fmt.Sprintf("dx_str_at(%s, %s)", bt, idx)
+		return fmt.Sprintf("dx_str_at_s(%s, %s, %s)", bt, idx, g.site(x.Index[0].Pos()))
 	}
-	return g.elementAt(xt, bt, idx, g.indexProven(x))
+	return g.elementAt(xt, bt, idx, g.indexProven(x), x.Index[0].Pos())
 }
 
 func (g *Gen) genStructLit(x *ast.StructLit, consume bool) string {
@@ -3635,8 +3724,9 @@ func (g *Gen) variantValue(vi *checker.VariantInfo, args []string, consume bool)
 		return g.ownedTemp(en, fmt.Sprintf("(%s){ .tag = %d }", ct, v.Index), consume)
 	}
 	fields := en.Underlying().(*types.Enum).Variants[v.Index].Fields
-	if payloads(en) > 1 {
-		// The union is zeroed and the variant then written into it,
+	if payloads(en) > 1 && !g.filled[g.typeKey(en)] {
+		// An enum fillEnum did not lay out with every byte a member:
+		// the union is zeroed and the variant then written into it,
 		// field by field, so that no byte of the value is left unset:
 		// a compound literal leaves the union's bytes past its
 		// variant indeterminate, and copied about and inlined, gcc 16
@@ -3656,6 +3746,8 @@ func (g *Gen) variantValue(vi *checker.VariantInfo, args []string, consume bool)
 		}
 		return name
 	}
+	// One literal: a filled enum's pads, members it does not name, are
+	// zeroed with it (fillEnum).
 	var parts []string
 	for i, a := range args {
 		parts = append(parts, fmt.Sprintf(".%s = %s", fieldName(fields[i], i), g.fieldInit(en, g.subst(fields[i].Type), a)))
@@ -3720,11 +3812,18 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	}
 	switch ci.Kind {
 	case checker.CallVariant:
+		direct := g.fn != nil && g.fn.directRet == ast.Expr(x)
+		if direct {
+			g.fn.directRet = nil // not for the variants its arguments build
+		}
 		en := g.subst(ci.Variant.Enum).(*types.Named)
 		fields := en.Underlying().(*types.Enum).Variants[ci.Variant.Variant.Index].Fields
 		args := g.inOrder(ci.Args, func(i int) string {
 			return g.coerce(g.genExpr(ci.Args[i], true), g.typeOf(ci.Args[i]), fields[i].Type)
 		})
+		if direct {
+			return g.variantLiteral(ci.Variant, args)
+		}
 		return g.variantValue(ci.Variant, args, consume)
 	case checker.CallBuiltin:
 		return g.genBuiltinCall(x, ci, consume)
@@ -3776,6 +3875,11 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			}
 		}
 		v := g.genExpr(ci.Args[0], false)
+		// The conversion's place, for its check's panic in a fast or -g
+		// build (convFail).
+		saved := g.convAt
+		g.convAt = x.Pos()
+		defer func() { g.convAt = saved }()
 		return g.convExprMode(g.typeOf(ci.Args[0]), t, v, ci.Conv)
 	case checker.CallIntOp:
 		return g.genIntOp(x, ci)
@@ -5101,6 +5205,7 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 	outer := g.fn
 	fs := newFnState(outer.inst)
 	g.begin(fs, outer.file, lit.Pos())
+	fs.srcFile = outer.srcFile
 	fs.retType = sig.Result
 	if lit.Body != nil {
 		fs.frameVars = g.deferVars(lit.Body)
@@ -5640,7 +5745,7 @@ func (g *Gen) convExprMode(from, to types.Type, v string, mode string) string {
 		}
 		msg := ""
 		if mode == "" {
-			msg = g.stringLit(fmt.Sprintf("conversion to %s: value out of range", to))
+			msg = g.stringLit(fmt.Sprintf("conversion to %s: value out of range", to) + releaseHint)
 		}
 		return g.wideConvMode(fb, tb, ct, v, mode, msg)
 	}
@@ -5656,7 +5761,7 @@ func (g *Gen) convExprMode(from, to types.Type, v string, mode string) string {
 	if mode == "saturate" {
 		return g.saturate(fb, tb, ct, v)
 	}
-	msg := g.stringLit(fmt.Sprintf("conversion to %s: value out of range", to))
+	msg := g.stringLit(fmt.Sprintf("conversion to %s: value out of range", to) + releaseHint)
 	if fb.IsFloat() {
 		// Compare against the open upper bound MAX+1, which is exact in
 		// a double for every width; NaN fails both comparisons.
@@ -5668,7 +5773,7 @@ func (g *Gen) convExprMode(from, to types.Type, v string, mode string) string {
 			lo = "0.0"
 			hi = pow2(tbits)
 		}
-		return fmt.Sprintf("({ dx_f64 v_ = (dx_f64)(%s); if (!(v_ >= %s && v_ < %s)) dx_panic(%s); (%s)v_; })", v, lo, hi, msg, ct)
+		return fmt.Sprintf("({ dx_f64 v_ = (dx_f64)(%s); if (!(v_ >= %s && v_ < %s)) %s; (%s)v_; })", v, lo, hi, g.convFail(msg, "f", to), ct)
 	}
 	fbits, fsigned, fInt := intLimits(fb)
 	if !fInt {
@@ -5693,7 +5798,33 @@ func (g *Gen) convExprMode(from, to types.Type, v string, mode string) string {
 	case tbits < 64:
 		conds = append(conds, fmt.Sprintf("(dx_u64)v_ > (((dx_u64)1 << %d) - 1)", tbits))
 	}
-	return fmt.Sprintf("({ %s v_ = (%s); if (%s) dx_panic(%s); (%s)v_; })", g.cType(from), v, strings.Join(conds, " || "), msg, ct)
+	kind := "i"
+	if !fsigned {
+		kind = "u"
+	}
+	return fmt.Sprintf("({ %s v_ = (%s); if (%s) %s; (%s)v_; })", g.cType(from), v, strings.Join(conds, " || "), g.convFail(msg, kind, to), ct)
+}
+
+// convFail is the panic of a conversion whose value is out of range: in
+// a fast or -g build (DX_SITES) with the value v_ and the place,
+// dx_panic_conv_i, _u or _f by kind; in a release build main's one
+// message, the value-carrying call dropped unread (deox_core.h,
+// DX_CONV_FAIL).
+func (g *Gen) convFail(msg, kind string, to types.Type) string {
+	var arg string
+	switch kind {
+	case "i":
+		arg = "(long long)v_"
+	case "u":
+		arg = "(unsigned long long)v_"
+	default:
+		arg = "(double)v_"
+	}
+	site := "((const dx_site *)0)"
+	if g.convAt.Line > 0 {
+		site = g.site(g.convAt)
+	}
+	return fmt.Sprintf("DX_CONV_FAIL(%s, dx_panic_conv_%s(%s, %s, %s))", msg, kind, cString(to.String()), arg, site)
 }
 
 // halfConv converts v from fb to tb where either is a 16-bit float and
@@ -5841,4 +5972,37 @@ func (g *Gen) floatBits(to, from types.Type, v, conv string) string {
 		return fmt.Sprintf("((dx_u16)(%s).bits)", v)
 	}
 	return fmt.Sprintf("({ %s bits_in_ = (%s); %s bits_out_; __builtin_memcpy(&bits_out_, &bits_in_, sizeof bits_out_); bits_out_; })", g.cType(from), v, g.cType(to))
+}
+
+// site is a pointer to a static record of where pos stands in the
+// function's file, for a check's panic to name it in a fast or -g build
+// (deox_core.h, DX_SITES). A release build's check drops the argument
+// unread, record and all. The file is named relative to the directory
+// the build runs in when it is below it, else by its base name.
+func (g *Gen) site(pos token.Pos) string {
+	if g.repl != nil {
+		// A session's file is the REPL's own, numbered by its lines, not
+		// by the inputs the reader typed: the values say enough.
+		return "((const dx_site *)0)"
+	}
+	file := "?"
+	if g.fn != nil && g.fn.srcFile != "" {
+		file = siteFile(g.fn.srcFile)
+	}
+	return fmt.Sprintf("({ static const dx_site s_ = { %s, %d, %d }; &s_; })", cString(file), pos.Line, pos.Col)
+}
+
+// siteFile is how a check's panic names the file at path: relative to
+// the directory the build runs in when it is below it, else its base
+// name.
+func siteFile(path string) string {
+	if path == "" {
+		return "?"
+	}
+	if wd, err := os.Getwd(); err == nil {
+		if rel, err := filepath.Rel(wd, path); err == nil && !strings.HasPrefix(rel, "..") {
+			return filepath.ToSlash(rel)
+		}
+	}
+	return filepath.Base(path)
 }

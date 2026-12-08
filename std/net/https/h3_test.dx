@@ -122,3 +122,37 @@ fn serve_alt(l: tls.Listener, h: AltSvc[Versions]) {
     assert(parse_alt_svc("clear") == Some(("", 0)), "clear")
     assert(parse_alt_svc("h2=\":443\"") == None, "no h3")
 }
+
+// HTTP/3 asks for no client certificate yet: a Config that requires one
+// is refused by listen_quic and by listen_and_serve_all, before either
+// listens, so that HTTP/3 cannot serve what TCP authenticates.
+@test fn http3_refuses_a_config_that_requires_client_certificates() -> ()! {
+    let dir = pki() or return Ok
+    let mut cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
+    cfg.require_client_cert = true
+    cfg.roots_file = dir + "/ca.pem"
+    let refused = fn(r: Result[(), Error]) -> bool {
+        return match r {
+            Err(Tls(err)) => match err {
+                tls.Error.Config(detail) => detail == "HTTP/3 cannot require client certificates yet: serve it over TCP only (listen_and_serve)"
+                _                        => false
+            }
+            _             => false
+        }
+    }
+    let q = match listen_quic("127.0.0.1:0", cfg) {
+        Ok(_)  => Ok(())
+        Err(e) => Err(e)
+    }
+    assert(refused(q), "listen_quic refuses it")
+    let site = Versions{ arrived: chan int(1), release: chan ()() }
+    assert(refused(listen_and_serve_all("127.0.0.1:0", cfg, site)), "listen_and_serve_all refuses it")
+    // Nor can a QUIC listener made without a tls.Config serve beside a
+    // TCP one that requires client certificates.
+    let l = listen("127.0.0.1:0", cfg)?
+    let qcfg = quic.load_server_config(dir + "/server.pem", dir + "/server.key", http3.alpn()) or panic("the server's config")
+    let ql = quic.listen("127.0.0.1:0", qcfg) or panic("a QUIC listener")
+    let other = Versions{ arrived: chan int(1), release: chan ()() }
+    assert(refused(serve_all(l, ql, other)), "serve_all refuses it")
+    return Ok
+}

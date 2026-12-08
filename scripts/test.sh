@@ -408,7 +408,7 @@ job_windows_cross() {
 		echo "$probe"
 		# A desk without a C compiler for Windows skips the builds, as
 		# the tests above skip; CI installs one and fails without it.
-		if [ "$strict" -eq 0 ] && printf '%s\n' "$probe" | grep -q 'cannot build for windows/amd64'; then
+		if [ "$strict" -eq 0 ] && grep -q 'cannot build for windows/amd64' <<< "$probe"; then
 			echo "skipping the builds for windows/amd64: no C compiler for it here"
 			return 0
 		fi
@@ -465,7 +465,7 @@ job_android_emulator() {
 	fi
 	driver=$(build_driver)
 	for dir in $(find std -name '*_test.dx' -not -path '*/testdata/*' -exec dirname {} \; | LC_ALL=C sort -u); do
-		if printf '%s\n' "${dir#std/}" | grep -Eq "^($android_emulator_skip)\$"; then
+		if grep -Eq "^($android_emulator_skip)\$" <<< "${dir#std/}"; then
 			echo "=== $dir: skipped (scripts/test.sh, android_emulator_skip)"
 			continue
 		fi
@@ -500,13 +500,13 @@ ios_simulator_skip='crypto/(ecdh|ecdsa|hpke|pkey|rsa|tls|x509)|net/(http3|https|
 # the booted simulator.
 job_ios_simulator() {
 	local driver status=0 dir
-	if ! xcrun simctl list devices booted 2> /dev/null | grep -q '(Booted)'; then
+	if ! grep -q '(Booted)' < <(xcrun simctl list devices booted 2> /dev/null); then
 		echo "no simulator is booted" >&2
 		return 1
 	fi
 	driver=$(build_driver)
 	for dir in $(find std -name '*_test.dx' -not -path '*/testdata/*' -exec dirname {} \; | LC_ALL=C sort -u); do
-		if printf '%s\n' "${dir#std/}" | grep -Eq "^($ios_simulator_skip)\$"; then
+		if grep -Eq "^($ios_simulator_skip)\$" <<< "${dir#std/}"; then
 			echo "=== $dir: skipped (scripts/test.sh, ios_simulator_skip)"
 			continue
 		fi
@@ -651,12 +651,12 @@ job_ct_msan() {
 	local flags allowed=
 	flags=$(grep -m1 '^flags' /proc/cpuinfo || true)
 	echo "+ the CPU's flags: $(echo "$flags" | tr ' ' '\n' | grep -x -E 'avx512f|avx512bw|avx512vl|vaes' | tr '\n' ' ')" >&2
-	if ! echo "$flags" | grep -qw avx512f || ! echo "$flags" | grep -qw avx512bw || ! echo "$flags" | grep -qw avx512vl || ! echo "$flags" | grep -qw vaes; then
+	if ! grep -qw avx512f <<< "$flags" || ! grep -qw avx512bw <<< "$flags" || ! grep -qw avx512vl <<< "$flags" || ! grep -qw vaes <<< "$flags"; then
 		allowed='^TestCtMsan/planted: ctr512 runs only where'
 	else
 		allowed='^TestCtMsan/planted256: ctr256 runs only where'
 	fi
-	if ! echo "$flags" | grep -qw vaes; then
+	if ! grep -qw vaes <<< "$flags"; then
 		allowed="$allowed|^TestCtMsan/planted256: ctr256 runs only where"
 	fi
 	DEOX_CT_MSAN=1 run_tests ct-msan "$allowed" ./internal/testrun -run "$ct_msan" -timeout 20m

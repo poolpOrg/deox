@@ -26,6 +26,14 @@ func (e *Error) Error() string { return e.Msg }
 
 // Gen holds the state of one generation.
 type Gen struct {
+	// filled are the enums laid out with every byte a member (fillEnum),
+	// by typeKey: a value of one is built as one compound literal.
+	filled map[string]bool
+	// convAt is where the conversion being written stands (convFail).
+	convAt token.Pos
+	// sites says the LLVM backend's checks name their values and place
+	// (a test build); a -g build does too (llvm.go, checkIndexAt).
+	sites bool
 	// cpuHelpers are the @inline functions a wide @cpu function
 	// reaches (cpuHelper), nil until first asked.
 	cpuHelpers map[*types.Func]bool
@@ -127,6 +135,8 @@ type Gen struct {
 	seeded     bool   // bridge mode: the entry package's functions are queued; later instances come from bodies
 	initFn     string // the globals initialiser, "" when there are none
 	shallow    bool   // emitting a shallow drop: skip candidate children
+	// inPlace holds the in-place drop instances (inPlaceDrop) by name.
+	inPlace map[string]*fnInst
 	// structuralTop makes the next Named drop skip the type's own drop
 	// method, for the receiver inside that method.
 	structuralTop bool
@@ -356,7 +366,7 @@ func GenerateTestsLines(info *checker.Info) (string, error) {
 func newGen(info *checker.Info) *Gen {
 	g := &Gen{info: info,
 		typeNames: map[string]string{}, usedNames: map[string]bool{}, typeDone: map[string]bool{},
-		typeActive: map[string]bool{}, helpers: map[string]string{},
+		typeActive: map[string]bool{}, helpers: map[string]string{}, filled: map[string]bool{},
 		fnInsts: map[string]*fnInst{}, fnDone: map[string]bool{}, litIndex: map[string]int{}, globals: map[*types.Var]*cvar{}}
 	for _, p := range info.Packages {
 		if p.IsMain {
@@ -1360,6 +1370,9 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 			}
 			sb.WriteString("}" + structAttrC(x) + ";\n")
 		case *types.Enum:
+			if g.fillEnum(&sb, x, u, name) {
+				break
+			}
 			fmt.Fprintf(&sb, "struct %s {\n\tuint32_t tag;\n", name)
 			hasPayload := false
 			for _, v := range u.Variants {
@@ -1507,9 +1520,90 @@ func (g *Gen) boxDesc(elem types.Type) string {
 	fmt.Fprintf(&sb, "static void %s_drop(dx_hdr *h) { %s *b = (%s *)h; %s }\n", name, box, box, g.dropStmt(elem, "b->val"))
 	fmt.Fprintf(&sb, "static void %s_shallow(dx_hdr *h) { %s *b = (%s *)h; %s }\n", name, box, box, g.shallowDropStmt(elem, "b->val"))
 	fmt.Fprintf(&sb, "static void %s_trace(dx_hdr *h, void (*visit)(dx_hdr *, void *), void *ctx) { %s *b = (%s *)h; %s(&b->val, visit, ctx); }\n", name, box, box, g.traceFn(elem))
-	fmt.Fprintf(&sb, "static const dx_box_desc %s = { %s_drop, %s_shallow, %s_trace };\n\n", name, name, name, name)
+	// The three phases of a collected cycle (SPEC §2.4, deox_core.c):
+	// the value's own drop on the value where it is, its fields left
+	// for after every member's drop has run; the fields, without the
+	// drop, but candidate children; and all the fields, without the
+	// drop, for a value a collection kept after its drop ran.
+	user, consumes := "NULL", "false"
+	if n, ok := elem.(*types.Named); ok && n.Method("drop") != nil {
+		if g.dropConsumes(n) {
+			consumes = "true"
+		} else {
+			inst := g.inPlaceDrop(n)
+			fmt.Fprintf(&sb, "static void %s_user(dx_hdr *h) { %s *b = (%s *)h; %s(&b->val); }\n", name, box, box, inst.name)
+			user = name + "_user"
+		}
+	}
+	fmt.Fprintf(&sb, "static void %s_fshallow(dx_hdr *h) { %s *b = (%s *)h; %s }\n", name, box, box, g.shallowFieldsStmt(elem, "b->val"))
+	fmt.Fprintf(&sb, "static void %s_fields(dx_hdr *h) { %s *b = (%s *)h; %s }\n", name, box, box, g.structuralDropStmt(elem, "b->val"))
+	fmt.Fprintf(&sb, "static const dx_box_desc %s = { %s_drop, %s_shallow, %s_trace, %s, %s_fshallow, %s_fields, %s };\n\n", name, name, name, name, user, name, name, consumes)
 	g.funcs.WriteString(sb.String())
 	return name
+}
+
+// dropConsumes reports whether n's drop method takes its receiver
+// whole (let T{...} = x, or x given to an own parameter): it cannot run
+// with the fields left in place, and the collector runs it fused.
+func (g *Gen) dropConsumes(n *types.Named) bool {
+	f := n.Method("drop")
+	if f == nil || f.Decl == nil || f.Decl.Receiver == nil {
+		return true
+	}
+	v := g.info.Defs[f.Decl.Receiver]
+	return v == nil || g.info.MovedParams[v]
+}
+
+// inPlaceDrop is n's drop method compiled to run on the value where it
+// is, its receiver a pointer to it, mut, so that nothing of it is
+// dropped at the end: the collector's first phase, which runs every
+// member's drop before any member's fields are released.
+func (g *Gen) inPlaceDrop(n *types.Named) *fnInst {
+	base := g.methodInstance(n, "drop", n.Method("drop"), nil)
+	key := "inplace:" + base.name
+	if name, ok := g.helpers[key]; ok {
+		return g.inPlace[name]
+	}
+	inst := &fnInst{fn: base.fn, binds: base.binds, name: g.uniqueName(base.name + "_inplace")}
+	sig := *base.sig
+	recv := *sig.Recv
+	recv.Mode = ast.Mut
+	sig.Recv = &recv
+	inst.sig = &sig
+	g.helpers[key] = inst.name
+	if g.inPlace == nil {
+		g.inPlace = map[string]*fnInst{}
+	}
+	g.inPlace[inst.name] = inst
+	g.fnQueue = append(g.fnQueue, inst)
+	g.protos.WriteString(g.signatureC(inst) + ";\n")
+	return inst
+}
+
+// shallowFieldsStmt releases what a value owns but its candidate
+// children and without its own drop method: the collector's third
+// phase, after the drop has run in the first.
+func (g *Gen) shallowFieldsStmt(t types.Type, lvalue string) string {
+	n, ok := t.(*types.Named)
+	if !ok || n.Method("drop") == nil {
+		return g.shallowDropStmt(t, lvalue)
+	}
+	key := "sfields:" + g.typeKey(t)
+	name, ok := g.helpers[key]
+	if !ok {
+		name = g.uniqueName("dxh_fieldsshallow_" + g.mangle(t))
+		g.helpers[key] = name
+		ct := g.cType(t)
+		fmt.Fprintf(&g.protos, "static void %s(%s *v);\n", name, ct)
+		var sb strings.Builder
+		fmt.Fprintf(&sb, "static void %s(%s *v) {\n", name, ct)
+		g.shallow, g.structuralTop = true, true
+		g.dropBody(&sb, t, "(*v)")
+		g.shallow, g.structuralTop = false, false
+		sb.WriteString("}\n\n")
+		g.funcs.WriteString(sb.String())
+	}
+	return fmt.Sprintf("%s(&%s);", name, lvalue)
 }
 
 // traceFn returns a function visiting every candidate box directly
@@ -2604,6 +2698,7 @@ func (g *Gen) emitFunc(inst *fnInst) {
 	if g.debug {
 		g.begin(fs, g.fileOf(d), d.Pos())
 	}
+	fs.srcFile = g.fileOf(d)
 	sig := inst.sig
 	fs.retType = sig.Result
 	fs.frameVars = g.deferVars(d.Body)

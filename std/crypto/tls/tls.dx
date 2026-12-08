@@ -72,6 +72,8 @@ extern "c" fn SSL_CTX_ctrl(ctx: *mut SSL_CTX, cmd: ffi.c_int, larg: ffi.c_long, 
 // over SSL_CTX_ctrl(ctx, SSL_CTRL_OPTIONS = 32, ...) in LibreSSL.
 extern "c" fn SSL_CTX_set_options(ctx: *mut SSL_CTX, options: u64) -> u64
 extern "c" fn SSL_CTX_set_default_verify_paths(ctx: *mut SSL_CTX) -> ffi.c_int
+extern "c" fn SSL_CTX_get_security_level(ctx: *SSL_CTX) -> ffi.c_int
+extern "c" fn SSL_CTX_set_security_level(ctx: *mut SSL_CTX, level: ffi.c_int)
 extern "c" fn SSL_CTX_load_verify_locations(ctx: *mut SSL_CTX, file: *ffi.c_char, dir: *ffi.c_char) -> ffi.c_int
 extern "c" fn SSL_CTX_use_certificate_chain_file(ctx: *mut SSL_CTX, file: *ffi.c_char) -> ffi.c_int
 extern "c" fn SSL_CTX_use_PrivateKey_file(ctx: *mut SSL_CTX, file: *ffi.c_char, kind: ffi.c_int) -> ffi.c_int
@@ -458,8 +460,15 @@ pub struct Config {
     /// dial takes it from here before the address.
     pub server_name: string
     /// A server asks for a client certificate and refuses a client
-    /// without one that the roots vouch for.
+    /// without one that the roots vouch for. The roots must be named,
+    /// roots_file or roots_dir: building such a server without them is
+    /// a Config error, unless client_roots_system says otherwise.
     pub require_client_cert: bool
+    /// A server that requires client certificates and names no roots
+    /// trusts the system's for them: any certificate that a public
+    /// authority issued for client authentication, to anyone, passes.
+    /// Off by default; set it only to mean exactly that.
+    pub client_roots_system: bool
     /// DO NOT set outside tests. The peer's certificate is not verified
     /// at all: not its chain, not its name, not its dates. Anyone on the
     /// path can be the peer.
@@ -479,6 +488,7 @@ pub fn config() -> Config {
         groups: [string][],
         server_name: "",
         require_client_cert: false,
+        client_roots_system: false,
         insecure_skip_verify: false,
     }
 }
@@ -558,6 +568,12 @@ fn build(config: Config, server: bool) -> Context! {
     let mut verify = !config.insecure_skip_verify
     if server { verify = config.require_client_cert }
     if server && config.cert_file.len() == 0 { return Err(Config(detail: "a server needs a certificate")) }
+    // The system's roots vouch for any certificate a public authority
+    // issued for client authentication: a server that requires client
+    // certificates names the authorities it means.
+    if server && config.require_client_cert && config.roots_file.len() == 0 && config.roots_dir.len() == 0 && !config.client_roots_system {
+        return Err(Config(detail: "a server that requires client certificates needs roots_file or roots_dir: the system's roots would accept a certificate any public authority issued; set client_roots_system to trust them on purpose"))
+    }
     if (config.cert_file.len() == 0) != (config.key_file.len() == 0) {
         return Err(Config(detail: "a certificate and its key go together"))
     }
@@ -577,6 +593,11 @@ fn build(config: Config, server: bool) -> Context! {
         let raw = SSL_CTX_new(if server { TLS_server_method() } else { TLS_client_method() })
         if raw == nil { return Err(config_error("creating the context")) }
         let ctx = SslCtx{ raw: raw }
+        // Security level 1 at the least, whatever the system's
+        // configuration says: no certificate signed over MD5 or SHA-1 and
+        // no key under 80 bits on either side, as x509.verify; a system
+        // that sets a higher level keeps it.
+        if SSL_CTX_get_security_level(raw) < 1 as ffi.c_int { SSL_CTX_set_security_level(raw, 1 as ffi.c_int) }
         if SSL_CTX_ctrl(raw, ssl_ctrl_set_min_proto_version as ffi.c_int, config.min_version.wire() as ffi.c_long, nil) != 1 as ffi.c_long {
             return Err(config_error("setting the minimum version"))
         }
@@ -1280,6 +1301,11 @@ pub struct Listener {
     l: net.Listener
     ctx: Context
 }
+
+/// Whether the listener's servers require a client certificate
+/// (Config.require_client_cert): a program that serves the same site
+/// another way, over HTTP/3 say, must not serve it there without one.
+pub fn (l: Listener) requires_client_cert() -> bool => l.ctx.inner.server && l.ctx.inner.verify
 
 /// Listens on "host:port" for TLS clients; config names the server's
 /// certificate and key.

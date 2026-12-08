@@ -274,85 +274,11 @@ fn poly1_expr(f: poly.Poly[bigint.Int], x: Expr) -> Expr {
     return make_add(ts[..])
 }
 
-/// The square-free decomposition of a polynomial in several variables:
-/// its content, and primitive parts with multiplicities, by Yun's
-/// algorithm in the first variable it uses and the same, recursively,
-/// for its content in the others.
-fn sqf_multi(p: poly.MPoly) -> (rational.Rational, List[(poly.MPoly, u32)]) {
-    let mut out = [(poly.MPoly, u32)][]
-    let c = p.content()
-    let f = p.primitive()
-    sqf_into(f, &out)
-    // The constant: f is the product of the parts to their powers, up to
-    // its sign.
-    let mut prod = poly.mconst(p.nvars(), q(1))
-    for (g, k) in out { prod = prod.mul(g.pow(k as u64)) }
-    let sign = if prod.lead().sign() == f.lead().sign() { q(1) } else { q(-1) }
-    return (c * sign, out)
-}
-
-fn sqf_into(f: poly.MPoly, out: mut List[(poly.MPoly, u32)]) {
-    let n = f.nvars()
-    let mut v: int = 0
-    while v < n && f.degree(v) <= 0 { v += 1 }
-    if v == n { return }
-    // The content in the variables other than v, recursively.
-    let mut rest = f
-    let cont = content_other(f, v)
-    if cont.len() > 1 || cont.degree(v) > 0 || cont.constant() != q(1) {
-        rest = f.divide(cont) or panic("unreachable")
-        sqf_into(cont, &out)
-    }
-    // Yun's algorithm in v.
-    let b = rest.derivative(v)
-    let a0 = poly.mgcd(rest, b)
-    let mut c = rest.divide(a0) or panic("unreachable")
-    let mut d = (b.divide(a0) or panic("unreachable")).sub(c.derivative(v))
-    let mut i: u32 = 1
-    while c.degree(v) > 0 {
-        let a = poly.mgcd(c, d)
-        if a.degree(v) > 0 || a.len() > 1 { merge(&out, a.primitive(), i) }
-        c = c.divide(a) or panic("unreachable")
-        d = (d.divide(a) or panic("unreachable")).sub(c.derivative(v))
-        i += 1
-    }
-}
-
-/// The gcd of f's coefficients as a polynomial in v.
-fn content_other(f: poly.MPoly, v: int) -> poly.MPoly {
-    let n = f.nvars()
-    let mut g = poly.mzero(n)
-    let d = f.degree(v)
-    for k in 0..(d + 1) {
-        let mut ck = poly.mzero(n)
-        for i in 0..f.len() {
-            let (e, c) = f.term(i)
-            if e[v] as int != k { continue }
-            let mut e2 = e
-            e2[v] = 0
-            ck = ck.add(poly.mterm(c, e2[..]))
-        }
-        if !ck.is_zero() { g = poly.mgcd(g, ck) }
-    }
-    return g
-}
-
-fn merge(out: mut List[(poly.MPoly, u32)], g: poly.MPoly, k: u32) {
-    for j in 0..out.len() {
-        if out[j].1 == k {
-            let m = out[j].0.mul(g)
-            out[j] = (m, k)
-            return
-        }
-    }
-    out.push((g, k))
-}
-
 /// e factored: a rational function in one symbol into irreducible
 /// factors over the rationals, as SymPy's factor writes it, 2*(x - 1)*(x
-/// + 1) and (x - 1)*(x + 1)/2; in several generators, its numerator's
-/// and denominator's contents and square-free parts taken out, but not
-/// fully factored. A rational coefficient beside a single sum keeps the
+/// + 1) and (x - 1)*(x + 1)/2; in several generators the same, by
+/// math/poly's mfactor, (x*y - 1)*(x*y + 1) for x**2*y**2 - 1. A
+/// rational coefficient beside a single sum keeps the
 /// sum, 2*(x + 1), as SymPy's does, a form the canonical constructors
 /// would distribute.
 pub fn factor(e: Expr) -> Expr {
@@ -369,14 +295,88 @@ pub fn factor(e: Expr) -> Expr {
         for (f, k) in ps { fs.push(make_pow(poly1_expr(f, gens[0]), integer(k as int))) }
         for (f, k) in ds { fs.push(make_pow(poly1_expr(f, gens[0]), integer(-(k as int)))) }
     } else {
-        let (cp, ps) = sqf_multi(p)
-        let (cd, ds) = sqf_multi(d)
+        let (cp, ps) = poly.mfactor(p)
+        let (cd, ds) = poly.mfactor(d)
         coeff = cp / cd
-        for (f, k) in ps { fs.push(make_pow(from_poly(f, gens[..]), integer(k as int))) }
-        for (f, k) in ds { fs.push(make_pow(from_poly(f, gens[..]), integer(-(k as int)))) }
+        // Each factor signed as SymPy's factor signs it: its leading
+        // coefficient positive in lex order, the generators in SymPy's
+        // order (sympy_gens). A factor turned over to its power turns
+        // the coefficient over when the power is odd.
+        let order = sympy_gens(gens[..])
+        for (f, k) in ps {
+            let (g, flip) = sympy_signed(f, order[..])
+            if flip && k % 2 == 1 { coeff = -coeff }
+            fs.push(make_pow(from_poly(g, gens[..]), integer(k as int)))
+        }
+        for (f, k) in ds {
+            let (g, flip) = sympy_signed(f, order[..])
+            if flip && k % 2 == 1 { coeff = -coeff }
+            fs.push(make_pow(from_poly(g, gens[..]), integer(-(k as int))))
+        }
     }
     let prod = if fs.len() == 0 { numi(1) } else { make_mul(fs[..]) }
     return keep_coeff(coeff, prod)
+}
+
+// The order of a generator in SymPy's polynomials (polyutils'
+// _sort_gens): by its name's letters, x, y and z first, then p to w,
+// then a to o, then any other name, each by the name and then by the
+// number it ends with.
+fn gen_rank(name: string) -> int {
+    if name.len() == 0 { return 1000 }
+    let mut end = name.len()
+    while end > 0 && name[end - 1] >= '0' as u8 && name[end - 1] <= '9' as u8 { end -= 1 }
+    if end != 1 { return 1000 }
+    let c = name[0]
+    if c >= 'x' as u8 && c <= 'z' as u8 { return 124 + (c - 'x' as u8) as int }
+    if c >= 'p' as u8 && c <= 'w' as u8 { return 216 + (c - 'p' as u8) as int }
+    if c >= 'a' as u8 && c <= 'o' as u8 { return 301 + (c - 'a' as u8) as int }
+    return 1000
+}
+
+// The digits a name ends with, as a number, or 0.
+fn gen_index(name: string) -> int {
+    let mut end = name.len()
+    while end > 0 && name[end - 1] >= '0' as u8 && name[end - 1] <= '9' as u8 { end -= 1 }
+    let mut n = 0
+    for i in end..name.len() { n = n * 10 + (name[i] - '0' as u8) as int }
+    return n
+}
+
+// The indices of gens in SymPy's order.
+fn sympy_gens(gens: []Expr) -> List[int] {
+    let mut idx = [int][]
+    for i in 0..gens.len() { idx.push(i) }
+    let mut names = [string][]
+    for g in gens { names.push(g.format()) }
+    idx.sort(fn(a, b) {
+        let ra = gen_rank(names[a])
+        let rb = gen_rank(names[b])
+        if ra != rb { return ra < rb }
+        if names[a] != names[b] { return names[a] < names[b] }
+        return gen_index(names[a]) < gen_index(names[b])
+    })
+    return idx
+}
+
+// f with its leading coefficient in lex order over the generators in
+// the order given made positive, and whether it was turned over.
+fn sympy_signed(f: poly.MPoly, order: []int) -> (poly.MPoly, bool) {
+    if f.len() == 0 { return (f, false) }
+    let mut best = 0
+    for i in 1..f.len() {
+        let (eb, _) = f.term(best)
+        let (ei, _) = f.term(i)
+        for v in order {
+            if ei[v] != eb[v] {
+                if ei[v] > eb[v] { best = i }
+                break
+            }
+        }
+    }
+    let (_, c) = f.term(best)
+    if c.sign() < 0 { return (f.neg(), true) }
+    return (f, false)
 }
 
 fn is_sym(e: Expr) -> bool {

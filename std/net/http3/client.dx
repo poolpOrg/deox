@@ -49,8 +49,25 @@ pub fn (cc: ClientConn) close() => cc.conn.close(h3_no_error, "")
 /// Reset(H3_REQUEST_REJECTED) without being sent. A streaming request
 /// (http.streaming_request) is sent as its producer makes it, as open
 /// sends it.
-pub fn (cc: ClientConn) send(req: http.Request) -> http.Response! {
-    let (head, body) = cc.open(req, never())?
+pub fn (cc: ClientConn) send(req: http.Request) -> http.Response! => cc.send_with(req, false)
+
+/// send, with the request in 0-RTT where the connection can: dialed
+/// with a config whose early_data is set, resuming with a ticket that
+/// allows it, and its handshake not yet over. A request sent early may
+/// be replayed by whoever saw it (RFC 8446 §8), so only GET, HEAD and
+/// OPTIONS go: any other method is refused before anything is sent.
+/// Where early data is not possible, or the server declines it, the
+/// request goes as send sends it, once.
+pub fn (cc: ClientConn) send_early(req: http.Request) -> http.Response! {
+    if !safe_early(req.method) { return Err(Error.Http(err: http.Error.Malformed(what: f"a {req.method} request sent early: only GET, HEAD and OPTIONS may be replayed safely"))) }
+    return cc.send_with(req, true)
+}
+
+// The methods a request sent in 0-RTT may have (RFC 8470 §4).
+fn safe_early(method: string) -> bool => method == "GET" || method == "HEAD" || method == "OPTIONS"
+
+fn (cc: ClientConn) send_with(req: http.Request, early: bool) -> http.Response! {
+    let (head, body) = cc.open_with(req, never(), early)?
     let mut b = body
     let mut whole = ""
     loop {
@@ -80,14 +97,32 @@ pub fn (cc: ClientConn) send(req: http.Request) -> http.Response! {
 /// the stream with H3_REQUEST_CANCELLED, and resets the request if it
 /// is still being sent.
 pub fn (cc: ClientConn) open(req: http.Request, stop: chan ()) -> (http.Response, Body)! {
+    return cc.open_with(req, stop, false)
+}
+
+/// open, with the request in 0-RTT where the connection can, as
+/// send_early: GET, HEAD and OPTIONS alone.
+pub fn (cc: ClientConn) open_early(req: http.Request, stop: chan ()) -> (http.Response, Body)! {
+    if !safe_early(req.method) { return Err(Error.Http(err: http.Error.Malformed(what: f"a {req.method} request sent early: only GET, HEAD and OPTIONS may be replayed safely"))) }
+    return cc.open_with(req, stop, true)
+}
+
+fn (cc: ClientConn) open_with(req: http.Request, stop: chan (), early: bool) -> (http.Response, Body)! {
     if cc.p.goaway.load() >= 0 { return Err(Error.Reset(code: h3_request_rejected, reason: "the server is going away")) }
     let streams = req.is_streaming()
     if streams && (req.body.len() > 0 || req.headers.contains("Content-Length")) {
         return Err(Error.Http(err: http.Error.Malformed(what: "a streaming request with a body or a Content-Length of its own")))
     }
-    let mut s = match cc.conn.open_stream() {
-        Ok(s)  => s
-        Err(e) => return Err(Error.Quic(err: e))
+    let mut s = if early {
+        match cc.conn.open_stream_early() {
+            Ok(s)  => s
+            Err(e) => return Err(Error.Quic(err: e))
+        }
+    } else {
+        match cc.conn.open_stream() {
+            Ok(s)  => s
+            Err(e) => return Err(Error.Quic(err: e))
+        }
     }
     s.on_drop(h3_request_cancelled)
     let mut fields = [Field][]

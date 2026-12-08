@@ -148,11 +148,15 @@ serves and says which of them is behind, and by how much:
   asks for.
 - **server disk**: `/api/health` states what is free on the server's
   disk, which a full build cache has filled twice and which the pull
-  and the rebuild both need; under 2 GiB it is stale
+  and the rebuild both need, what was free a day ago, and the weekly
+  count of old kernels and `/var/log`; under 2 GiB, or losing enough a
+  day to be under a build's 1 GiB within three days, it is stale
   ([`deploy/README.md`](../deploy/README.md), When the disk fills).
-- **server deploy**: `/api/health` states the last commit of what
-  `deploy/setup.sh` installed, the updater, the sandbox and the units,
-  which nothing else installs again; it must be main's.
+- **server deploy**: `/api/health` states the commit the updater, the
+  sandbox and the units were installed from, by `deploy/setup.sh` or
+  since by the self-update; `deploy/` there must be main's, unless the
+  self-update is pinned, and a self-update that failed its checks is a
+  failure.
 
 A line starts with `ok`, `STALE`, `MISSING` (a site built before
 `revision.txt`, a service built before `/api/revision` or before

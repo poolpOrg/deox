@@ -112,6 +112,6 @@ fn run_tasks(s: Shape, h0: mut [72]u8, n: int) -> string {
         for k in 0..128 as int { last[k] = last[k] ^ block[k] }
     }
     subtle.wipe(&block)
-    for piece in m.pieces { piece.lock(fn(words) { subtle.wipe_list(&words) }) }
+    for piece in m.pieces { piece.lock(fn(words) { if !subtle.wipe_list(&words) { panic("argon2: a piece to wipe is shared") } }) }
     return finish(&last, n)
 }

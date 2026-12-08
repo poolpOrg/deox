@@ -1480,6 +1480,7 @@ attribute goes before a statement: `@bound(n)` before a loop.
 @export("kernel_main") fn kmain() { }        // a C symbol of that name, which C calls
 struct User { @tag("json", "id") id: int }    // data on a field, for reflective code (§7)
 enum Body { @tag("proto", "4") Text(string) }  // and on a variant
+struct Login { user: string, @secret password: string }  // a key or a secret: never formatted, never reflected (SPEC §3.8)
 @c @size(24) struct point { @offset(8) weight: f64 }  // C's layout, asserted: an error with the real figures when it differs
 @bits(u64) struct Pte { present: bool, _: u11, frame: u40, _: u12 }  // one integer, its fields bits from bit 0 up
 @wire(be) @size(8) struct Udp { src: u16, dst: u16, len: u16, @le sum: u16 }  // a byte form: Udp.get(xs, at), u.put(&xs, at)
@@ -1572,6 +1573,20 @@ compiler does not read tags; a fields loop does, with `f.tag(KEY)`
 enum Body {
     @tag("proto", "4") Text(string)
     @tag("proto", "5") Blob(bytes)
+}
+```
+
+`@secret` goes before a struct's field, on its line or on one of its
+own, and takes no argument: the field holds a key or a secret (SPEC
+§3.8). A type with one has no derived format, so formatting it is an
+error that names the field unless the type declares `format()`, and it
+meets no `fields[...]` bound:
+
+```deox
+struct Login {
+    user: string
+    @secret
+    password: string
 }
 ```
 
@@ -1722,8 +1737,9 @@ not UTF-8 counts as one. `{255:08x}` is `000000ff`, `{3.14159:.2f}` is `3.14`,
 alignment other than `-` (`>`, `^`), a fill, a sign, a precision on an
 integer, zeros padding a string, a base on a float or `e`, `f`, `g`
 on an integer. A width or a precision is at most 1000000, and a
-larger one is an error. A float prints its digits exactly, the same on
-every backend and target, at any precision. An interpolated value must be a number, a string,
+larger one is an error. A float with a precision prints its digits
+exactly, the same on every backend and target, at any precision; the
+form of one without a spec is below. An interpolated value must be a number, a string,
 bytes, or satisfy `Formattable`, which a struct, an enum, a tuple, an
 array, a slice and a collection do when their parts do; the compiler
 reports the type that does not, and the part in the way.
@@ -1743,10 +1759,11 @@ reads back as the same value, as Go's `strconv` and Rust's `Display`
 print it, in plain notation when its exponent is between -4 and 20 and
 with `e` otherwise; `NaN`, `+Inf` and `-Inf` are spelled so. With
 `.prec`, rounding is to nearest, ties to even. (Implementation status:
-not yet. A float prints as C's `%g`, six significant digits, so
-`{1.0 / 3.0}` is `0.333333` and does not read back; the infinities are
-`inf` and `-inf`, and every NaN is `nan`, whatever its sign, which is
-the target's and not the program's.)
+not yet. Without a spec a float prints as C's `%g` would, six
+significant digits, so `{1.0 / 3.0}` is `0.333333` and does not read
+back; the infinities are `inf` and `-inf`, and every NaN is `nan`,
+whatever its sign, which is the target's and not the program's. The
+digits are the same on every backend and target, as with a precision.)
 
 ## 19b. Command literals
 

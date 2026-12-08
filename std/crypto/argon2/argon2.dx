@@ -100,6 +100,9 @@ pub enum Error {
     /// A password, salt, secret or associated data longer than
     /// 2^32 - 1 bytes; `what` names it.
     InputTooLong(what: string, got: int)
+    /// A salt shorter than 8 bytes, which RFC 9106 §3.1 does not allow:
+    /// 16 random bytes is what a password wants.
+    SaltTooShort(got: int)
 }
 
 /// The error as one line.
@@ -110,6 +113,7 @@ pub fn (e: Error) message() -> string {
         Parallelism(got)        => f"argon2: {got} lanes, where 1 to 16777215 can be asked for"
         TagLength(got)          => f"argon2: a tag of {got} bytes, where 4 to 4294967295 can be asked for"
         InputTooLong(what, got) => f"argon2: a {what} of {got} bytes is longer than 4294967295"
+        SaltTooShort(got)       => f"argon2: a salt of {got} bytes, where at least 8 are needed (16 random bytes for a password)"
     }
 }
 
@@ -125,13 +129,7 @@ pub struct Params {
     pub memory_kib: int
     /// The number of lanes, at least 1.
     pub parallelism: int
-    // Left out by every reflective encoder (the tags): a key
-    // in a config file or a message by accident is a key given away.
-    @tag("json", "-")
-    @tag("yaml", "-")
-    @tag("toml", "-")
-    @tag("msgpack", "-")
-    @tag("csv", "-")
+    @secret
     /// A secret key mixed in, a pepper kept apart from the stored
     /// hashes; empty for none.
     pub secret: string
@@ -140,14 +138,6 @@ pub struct Params {
     /// Whether the lanes are computed by tasks when there are several.
     /// The result is the same either way.
     pub tasks: bool
-}
-
-/// The parameters as text, the secret left out: "(hidden)" stands for
-/// one that is set, so that a log or a debug print of them never
-/// writes the key out.
-pub fn (p: Params) format() -> string {
-    let secret = if p.secret.len() == 0 { "\"\"" } else { "(hidden)" }
-    return f"argon2.Params{{kind: {p.kind:?}, time: {p.time}, memory_kib: {p.memory_kib}, parallelism: {p.parallelism}, secret: {secret}, data: {p.data:?}, tasks: {p.tasks}}}"
 }
 
 /// Parameters with no secret and no associated data, and the lanes
@@ -2200,7 +2190,8 @@ fn first_block(h0: mut [72]u8, which: int, lane: int, words: mut List[u64], at: 
         for k in 0..8 as int { x = x | (bytes[8 * w + k] as u64 << (8 * k) as u64) }
         words[at + w] = x
     }
-    subtle.wipe_list(&bytes)
+    // bytes, tag and m are this function's alone: the wipe reaches them.
+    if !subtle.wipe_list(&bytes) { panic("argon2: a buffer to wipe is shared") }
 }
 
 // The tag: H' of the last blocks of the lanes xored together.
@@ -2215,7 +2206,7 @@ fn finish(last: mut [128]u64, n: int) -> string {
     for k in 0..n { out.push_byte(tag[k]) }
     subtle.wipe(&bytes)
     subtle.wipe(&last)
-    subtle.wipe_list(&tag)
+    if !subtle.wipe_list(&tag) { panic("argon2: a buffer to wipe is shared") }
     return out
 }
 
@@ -2238,7 +2229,7 @@ fn run_flat(s: Shape, h0: mut [72]u8, n: int) -> string {
         let at = 128 * (lane * s.q + s.q - 1)
         for k in 0..128 as int { last[k] = last[k] ^ m[at + k] }
     }
-    subtle.wipe_list(&m)
+    if !subtle.wipe_list(&m) { panic("argon2: a buffer to wipe is shared") }
     return finish(&last, n)
 }
 
@@ -2250,6 +2241,7 @@ pub fn derive(p: Params, password: string, salt: string, n: int) -> string! {
     check(p, n)?
     if password.len() > max32 { return Err(InputTooLong(what: "password", got: password.len())) }
     if salt.len() > max32 { return Err(InputTooLong(what: "salt", got: salt.len())) }
+    if salt.len() < 8 { return Err(SaltTooShort(got: salt.len())) }
     let lanes = p.parallelism
     let seg = p.memory_kib / (4 * lanes)
     let s = Shape{ kind: p.kind as int, passes: p.time, lanes: lanes, q: 4 * seg, seg: seg, blocks: 4 * seg * lanes }

@@ -316,12 +316,15 @@ fn (g: own GroupState) drop() {
 /// every task has then succeeded. The checker refuses a take before
 /// the wait where it sees which scope the handle is of; a handle of a
 /// task that failed, or that has not ended, panics.
-pub fn (h: own Handle[T]) take() -> T {
-    return match h.slot.swap(Slot.Taken) {
+pub fn (h: Handle[T]) take() -> T {
+    let v = match h.slot.swap(Slot.Taken) {
         Done(v) => v
         Taken   => panic("take of a task whose result was already taken: a handle's result is taken once, and a copy of the handle shares it")
         Empty   => panic("take of a task that has not ended or returned an error: take a handle after s.wait()?, which waits for every task and returns the first error")
     }
+    // The handle is used up: a second take of it is a compile error.
+    drop(h)
+    return v
 }
 
 /// Whether the scope the current task belongs to has been cancelled;

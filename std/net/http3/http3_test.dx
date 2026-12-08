@@ -139,7 +139,7 @@ fn server_cfg(t: Tls) -> quic.ServerConfig {
     let mut chain = [x509.Certificate][]
     chain.push(x509.parse(t.leaf) or panic("the leaf"))
     let key = pkey.private_from_der(t.key) or panic("the key")
-    return quic.ServerConfig{ chain: chain, key: key, alpn: alpn(), params: quic.params(), ticket_keys: [string][] }
+    return quic.ServerConfig{ chain: chain, key: key, alpn: alpn(), params: quic.params(), ticket_keys: [string][], early_data: false }
 }
 
 fn client_cfg(t: Tls) -> quic.ClientConfig {

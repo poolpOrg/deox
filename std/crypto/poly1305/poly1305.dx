@@ -267,12 +267,15 @@ pub fn (m: mut Mac) write(data: string) -> Result[(), io.Error] {
     return Ok
 }
 
-/// The tag of everything fed so far, as 16 raw bytes. The
-/// authenticator is unchanged, but a key authenticates one message:
-/// the tags of two different messages under one key give the key away.
+/// The tag of everything fed, as 16 raw bytes. It takes the
+/// authenticator: a key authenticates one message, and the tags of two
+/// messages under one key, a message and a longer one fed after it
+/// included, give the key away, so one authenticator gives one tag.
 pub fn (m: Mac) sum() -> string {
     // A tag is public: it is sent with the message.
     let t = m.tag()
+    // The authenticator is done with, and taken: its drop wipes it.
+    drop(m)
     let tag = declassify((t[1] as u128 << 64) | t[0] as u128)
     let mut out = ""
     out.reserve(tag_size)

@@ -356,7 +356,7 @@ twice(4)
 let a = 5
 a
 `, "fn twice(x: int) -> int\na: int = 2\nxs: List[int] = [1]\nint = 8\na: int = 5\nint = 5\n",
-			"panic: index out of range\n" +
+			"panic: index out of range: 10 for length 1\n" +
 				"the session restarted: a and xs are gone, and :replay runs again the inputs that made them; its declarations are kept\n" +
 				"[5]:1:1: xs is gone: it was a value of input 3, lost when the session restarted; compute it again, or :replay\n"},
 		{":replay runs the lost inputs again, in order", `println("one")
@@ -588,5 +588,34 @@ func TestInputTime(t *testing.T) {
 	}
 	if worst > 30*time.Second {
 		t.Errorf("an input took %v", worst)
+	}
+}
+
+// TestSecretFieldIsNotShown checks that a value with an @secret field is
+// shown with the field's place and not its contents (SPEC §3.8), by the
+// compiled path and with the fast path on, which leaves such a struct
+// to the compiled one.
+func TestSecretFieldIsNotShown(t *testing.T) {
+	slow(t, "values shown from a running session")
+	t.Parallel()
+	in := `struct Login { user: string, @secret password: string }
+Login{ user: "ann", password: "hunter2" }
+let l = Login{ user: "bob", password: "swordfish" }
+l
+[l]
+`
+	for _, fast := range []bool{false, true} {
+		out, errs, _ := runSessionFast(t, in, fast)
+		if errs != "" {
+			t.Errorf("fast=%v: errors:\n%s", fast, errs)
+		}
+		if strings.Contains(out, "hunter2") || strings.Contains(out, "swordfish") {
+			t.Errorf("fast=%v: a secret field was shown:\n%s", fast, out)
+		}
+		for _, want := range []string{`Login{user: "ann", password: …}`, `[Login{user: "bob", password: …}]`} {
+			if !strings.Contains(out, want) {
+				t.Errorf("fast=%v: want %s in:\n%s", fast, want, out)
+			}
+		}
 	}
 }

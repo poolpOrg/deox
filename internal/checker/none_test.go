@@ -12,10 +12,12 @@ import (
 
 // hostedStd are the standard packages a target with no system cannot
 // have at all: what they are is the system's (docs/freestanding.md).
+// net is not one: its sockets are the system's, but its IP addresses
+// (ip.dx) are plain code, built for every target.
 var hostedStd = []string{
 	"audio", "context", "crypto/ecdh", "crypto/ecdsa", "crypto/pkey", "crypto/rand", "crypto/rsa",
 	"crypto/tls", "crypto/x509", "database/sql", "database/sqlite", "flag", "gpu",
-	"log", "net", "net/http", "net/http2", "net/http3", "net/https", "net/websocket", "net/wss", "os",
+	"log", "net/http", "net/http2", "net/http3", "net/https", "net/websocket", "net/wss", "os",
 	"os/process", "os/pty", "os/term", "runtime", "runtime/sim", "sync", "task",
 	// It reads and writes files, and takes a tape of tensor/grad.
 	"tensor/checkpoint",

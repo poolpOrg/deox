@@ -56,10 +56,11 @@ Audience: the author, alone, until the design stabilises.
 
 This is the central design decision; everything else follows from it.
 
-Implementation status: the design of this section is #608's; the
-checker and the backends still implement the earlier one, with `own`,
-`.copy()`, `-> borrow T`, `ref`, `ref mut` and `weak`, until #608's
-steps 9 to 12. Where this section and the code disagree, this section
+Implementation status: the design of this section is #608's. The
+checker and the backends implement it as far as #608's step 10, as
+below: values, `.copy()` and the modes read from bodies. `-> borrow T`,
+`ref`, `ref mut` and `weak` are still the earlier design's, until
+steps 11 and 12. Where this section and the code disagree, this section
 is the target and the code is the debt. Lists and maps already keep
 their buffers as §2.2 says, counted and copied on the first change
 through a shared one. Values are copied implicitly where they are
@@ -71,18 +72,17 @@ temporary or from a block is a copy from the start. `.copy()` and `own`
 are gone from the standard library, the examples and the tools where
 the type is a value (step 9d), and the checker refuses them there
 (step 9e): `.copy()` on a value, and `own` on a parameter of a value
-type of a function with a body. Both stay where they still say
-something: `.copy()` on a value whose type is a type parameter, which
-is how `copyable` is inferred until step 14; `own` on a method, whose
-modes are its interfaces' too, and on a declaration with no body, a
-builtin or a C function. Step 10 is under way: the
-mode of a resource is inferred from the body, as §2.9 says, where none
-is written, for a function's parameter, a method's and its receiver;
-an interface that a type claims decides for the methods that stand for
-its own. `own` is still written on a closure's parameter, for a
-function value, for a parameter of a type parameter's type and in the
-methods the language calls by name, and still accepted everywhere,
-until the step's later parts.
+type of a function with a body. `.copy()` stays on a value whose type
+is a type parameter, which is how `copyable` is inferred until step
+14. Step 10 is done: the mode of a resource is inferred from the body, as §2.9
+says, for a function's parameter, a method's and its receiver; an
+interface that a type claims decides for the methods that stand for
+its own. `own` is written only where there is no body to read, a
+function type, a method of an interface, a declaration with no body, a
+builtin or a C function, on the receivers of the methods the language
+calls by name, and on a closure's parameter. On a parameter or a
+receiver of a function with a body the checker refuses it, and
+`deox fix` removes it.
 
 ### 2.1 Values, resources and shared objects
 
@@ -215,6 +215,19 @@ each task collects its own cycles synchronously, with no
 synchronisation. There is no background collector thread, no idle
 trigger, and no stop-the-world anywhere in the runtime; that is a rule,
 not an optimisation.
+
+**Destructors in a collected cycle.** The collector ends a cycle in
+three steps. First every member's own `drop` runs, once, with the
+whole cycle intact: a destructor may read any other member through the
+handles it holds, and finds it whole, its fields not yet released. A
+`drop` that takes its receiver apart (`let T{ ... } = x`) releases its
+fields as it goes, and runs after the others. Then the members' fields
+are released, then their memory. A destructor that keeps a handle to a
+member, in something outside the cycle, keeps that member alive and
+what it reaches; such a member's `drop` has run, and it is not dropped
+a second time: when its last handle goes, its fields are released and
+nothing more. A weak handle to a member reads as gone from the moment
+the collection starts, unless a destructor has kept the member.
 
 There are no weak handles. A back-pointer is an ordinary `shared T`,
 and the collector reclaims the cycle it makes.
@@ -703,7 +716,7 @@ subject of an `if let` or a `while let` live for the whole `if`, its
   (SYNTAX §19). The derived format belongs to the type, so it shows
   every field, private ones too; a type that hides something declares
   its own, and a `Secret`, or what holds one, does not format at all
-  (docs/secrets.md). A type that declares `equals`, `hash`, `compare`
+  (docs/secrets.md), nor does a type with an `@secret` field (§3.8). A type that declares `equals`, `hash`, `compare`
   or `format` uses its own; a resource and a `shared T` derive
   formatting but neither equality nor ordering, which identity would
   make ambiguous, nor so hashing, which goes with equality: a resource
@@ -776,7 +789,8 @@ generation, so a describer, a field-wise equality or a serializer is
 written once and costs what the hand-written version costs. A bound may list
 alternatives, `fields[int | string | Encode]`, and `match type f.type`
 picks the arm a field takes, checked to cover them and compiled only for
-it. The marker `formattable` is what an f-string interpolates. A field
+it. The marker `formattable` is what an f-string interpolates. A type
+with an `@secret` field (§3.8) meets no `fields[...]` bound. A field
 may carry tags, `@tag("json", "id")`, and so may an enum's variant,
 which the compiler does not interpret: `f.tag("json")` is an `Option[string]` the build fixes, read
 by the library the key is for. A literal `T{ for f in fields[T] { ...;
@@ -1411,6 +1425,38 @@ in a way no type can see.
 Implementation status: in. A register's access is a load or a store
 through a volatile pointer of its width in C, `load volatile` and
 `store volatile` in the IR; a `@bits` register is its word.
+
+### 3.8 Secret fields
+
+`@secret` before a struct's field says the field holds a key or a
+secret: a password, a pre-shared key, the state of a keyed hash. Such a
+value is never written out by what the compiler derives. A type with an
+`@secret` field, public or private, has no derived format: an f-string
+of it, with or without `:?`, `println` of it, a value that holds it (a
+struct field, a `List`, a tuple), and a type argument bounded by
+`formattable` are compile errors that name the field. A type that
+declares its own `format()` is formatted by it, and says there what to
+show. Reflection does not reach the field either: a type with a visible
+`@secret` field meets no `fields[...]` bound (§3.1), so a serializer
+written over fields, as `json.encode` is, cannot write it, and the
+error names the field. The attribute changes nothing else: the field is
+read, written, compared and copied as any other. A value read out of
+such a field is an ordinary value from there on: a panic that shows
+values (a fast or `-g` build's, which names a missing map key or the
+number a conversion could not hold) may show it, and so may anything
+the program formats it into. The REPL shows the field as `…`. A number
+that must also stay out of the program's timing is a `Secret[T]`
+(docs/secrets.md); `@secret` is for what is held, a string or an array
+of bytes most often.
+
+Only a struct's field takes `@secret`. A variant's field takes no
+attribute, and one written there is an error: a variant holds a struct
+that has the field instead.
+
+Implementation status: in. In std, the keys of `argon2.Params`,
+`blake2.Params`, `hpke.Options` and `hpke.Context` are `@secret`;
+`hmac.Mac`, whose secret is the state of its hashes, has a `format()`
+that shows none of it.
 
 ## 4. Numerics
 
@@ -5268,7 +5314,15 @@ later steps.
   figures are those of the program, and the LLVM backend's builds do
   not change with the mode. The level is in the flags and so in every
   object's cache key: a fast object is never linked into a release
-  build, nor the reverse. The units a build compiles, the runtime and
+  build, nor the reverse. A release build's panic names the fault;
+  a fast or `-g` build also gives the values and the place, as
+  "index out of range: 3 for length 3, at main.dx:4:19" (the index
+  and length, a slice's bounds, a shift's count), and a release
+  build's panic says once that it can. Carrying the values to the
+  failing branch keeps the index alive in the loop it checks, which
+  costs a tight indexed loop some 15%; the place costs only its
+  record. Under the LLVM backend `-g` gives them, for an index. The
+  units a build compiles, the runtime and
   the LLVM backend's IR unit among them, are compiled side by side, `-j
   N` at a time (default `$DEOX_JOBS`, else the processors `deox` may
   use, which a container's CPU quota and `GOMAXPROCS` lower;
@@ -6506,7 +6560,9 @@ deadlocked: a daemon that only waits for a signal says so with
 `os.notify`, which also lets it end cleanly.
 
 Implementation status: in, except that closing a closed channel does
-nothing. A frame
+nothing, and that the native report of a deadlock is switched off
+until its check is proved against a worker's last look (the wasm
+scheduler's and the simulator's report as above). A frame
 larger than the stack's guard margin (64 KiB) is not probed, so it
 overflows the stack without the `stack overflow` panic.
 

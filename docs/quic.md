@@ -1,11 +1,11 @@
 # QUIC and HTTP/3: a design sketch
 
-Status: being built. Steps 1 to 11, 14 and 15 of "How it would be
-built" are done: HTTP/3 bodies that stream, datagrams and connection
-migration among them, and their *Done* paragraphs say what was built
-and how it is tested. Step 12, session resumption, is done; step 13,
-0-RTT, is planned ([#737](https://github.com/poolpOrg/deox/issues/737)), and
-what comes later is listed after them. It is written to decide how deox
+Status: being built. Steps 1 to 15 of "How it would be built" are
+done: HTTP/3 bodies that stream, session resumption, 0-RTT, datagrams
+and connection migration among them, and their *Done* paragraphs say
+what was built and how it is tested
+([#737](https://github.com/poolpOrg/deox/issues/737)), and what comes
+later is listed after them. It is written to decide how deox
 should get QUIC (RFC 9000, 9001, 9002) and HTTP/3 (RFC 9114, with
 QPACK, RFC 9204): written in the language or bound from C, how its
 streams meet tasks and `io`, and how its loss recovery is tested so
@@ -751,7 +751,11 @@ Each step stands alone, with its own test:
     for as long as the advertisement holds, which is what a network
     that drops UDP gets; `Client.http3` turns it off. A Config whose
     roots QUIC cannot read, a directory of them, or that carries a
-    client certificate, stays on TCP. `Client.open` stayed on TCP
+    client certificate, stays on TCP. On the server's side, a Config
+    that requires client certificates is a Config error for
+    `listen_quic` and `listen_and_serve_all`: the QUIC handshake asks
+    for none yet, so HTTP/3 would serve, and TCP's Alt-Svc advertise,
+    what mutual TLS refuses; such a server is served over TCP alone. `Client.open` stayed on TCP
     until step 11 streamed HTTP/3's bodies. The client's
     calls now use `random`, which a QUIC connection's IDs and handshake
     need. `net.Udp.send_to` now takes, of the addresses a name
@@ -841,8 +845,9 @@ each way, and aioquic speaks every one of them.
     done sends one NewSessionTicket at the 1-RTT level: a lifetime of a
     day, a random ticket_age_add, a nonce, and the ticket. A ticket is
     the ID of the key that sealed it (the first 8 bytes of the key's
-    SHA-256), a nonce, and under AES-256-GCM, with the ID as associated
-    data: a version, the suite, the PSK (from the resumption master
+    SHA-256), a random salt of 16 bytes, and under AES-256-GCM with a
+    key and a nonce of its own, made by HKDF from the ticket key and the
+    salt, with the ID and the salt as associated data: a version, the suite, the PSK (from the resumption master
     secret and the nonce), the Unix second it was issued, the
     server_name the client asked for and the protocol agreed; the
     server keeps nothing. `ServerConfig.ticket_keys` gives keys of 32
@@ -863,8 +868,10 @@ each way, and aioquic speaks every one of them.
     decrypt_error, and anything else not taken is a full handshake. A
     resumption runs a fresh key exchange, its early secret from the PSK,
     and sends no Certificate or CertificateVerify; it gives a ticket of
-    its own. A ticket is not single-use: with psk_dhe_ke a second use
-    makes keys of its own. The master secret, a server's resumption
+    its own. A client offers a ticket once: it leaves the store when
+    offered, and the server's next takes its place, so that two
+    connections never carry the same one (RFC 8446 Appendix C.4); a
+    server would take it again, as psk_dhe_ke makes keys of their own. The master secret, a server's resumption
     secret and the PSKs are wiped (`subtle.wipe_string`) once used, as
     far as a string can be, copies the program made along the way not;
     a client keeps its resumption secret while the connection lives,
@@ -876,10 +883,7 @@ each way, and aioquic speaks every one of them.
     that fails, past the leaf's expiry included. The server reads no
     ticket's obfuscated_ticket_age: that is safe without 0-RTT, and
     step 13 must check it before it takes early data (RFC 8446 §8.3).
-    Left for later: a client offers the same ticket from every
-    connection until the next replaces it, which links them (RFC 8446
-    Appendix C.4); and a long-lived ticket key's random nonces, bounded
-    by the advice on `ticket_keys`. Tested by
+    Tested by
     `std/net/quic/resume_test.dx`: a resumption without a certificate,
     the chain kept and the next ticket in place of the first; a ticket
     used again; another listener's key, a second before the day ends,
@@ -915,6 +919,103 @@ each way, and aioquic speaks every one of them.
     simulator's clock; the same ticket's early data offered twice and
     refused the second time; a POST sent early held until the
     handshake ends; aioquic both ways, with its 0-RTT on.
+
+    *Done, between this library's two ends.* The threat is a replay:
+    0-RTT data is keyed by the ticket's PSK alone, and whoever captured
+    a client's first flight (its ClientHello and 0-RTT packets) can
+    send it again, to this server or to another that opens its tickets
+    (RFC 8446 §8). What is done about it:
+
+    - *What early data carries.* STREAM frames, on streams the
+      application opened as early (`Conn.open_stream_early`,
+      `open_uni_early`), within the transport parameters of the server
+      that gave the ticket, which the ticket and the client's store
+      keep (RFC 9000 §7.4.1); no DATAGRAM. A 0-RTT packet that carries
+      a frame 0-RTT may not (ACK, CRYPTO, HANDSHAKE_DONE, NEW_TOKEN,
+      PATH_RESPONSE, RETIRE_CONNECTION_ID) closes the connection. A
+      ticket allows early data only where its NewSessionTicket carried
+      early_data of 0xffffffff, as QUIC requires (RFC 9001 §4.6.1),
+      which a server sends only with `early_data` set; any other size
+      closes the client's connection. Early data is taken only for the
+      ticket's name, protocol and suite (RFC 8446 §4.2.10).
+    - *Single use.* A ticket carries a random id of 16 bytes. A
+      listener keeps a store of the ids it took early data on, until
+      each ticket expires, at most 65,536; the id goes in before the
+      0-RTT keys exist, so no early byte reaches the application
+      before its ticket is recorded, on any path. A ticket already in
+      the store is declined. A full store declines too, and drops
+      nothing, since a dropped id would let its ticket's early data be
+      taken again.
+    - *The window* (RFC 8446 §8.3). The client's age of the ticket,
+      `obfuscated_ticket_age` less the `ticket_age_add` sealed in it,
+      must be within ten seconds of the server's own, its clock less
+      the second the ticket was issued; a clock stepped back before
+      that second refuses the ticket itself.
+    - *One listener.* The store sees one listener's tickets. Early data
+      is taken only under the listener's own key (`ticket_keys`
+      empty), whose tickets no other server opens; a listener given
+      `ticket_keys`, which may be shared, takes none. A server that
+      restarts has a new key, so a ticket from before does not open
+      and its early data is declined.
+    - *Limits.* The ticket keeps the server's transport parameters;
+      early data is declined where this server allows less now, and
+      early bytes past what it allows close the connection with
+      FLOW_CONTROL_ERROR.
+    - *Declined.* Early data declined, for any of these reasons, is
+      never an alert, since that would let a replayer end the real
+      connection: the handshake goes on as a resumption, or a full
+      handshake if the ticket did not open; the server says why in
+      `early_declined`; the client's 0-RTT packets are not read, and
+      what they carried goes again in 1-RTT, once (RFC 9001 §4.6.2).
+    - *Order.* A 0-RTT packet that comes before its ClientHello is
+      held, sixteen at most, until the ClientHello says whether early
+      data is taken; one after the handshake is dropped unread.
+    - *The application.* Both ends opt in (`ClientConfig.early_data`,
+      `ServerConfig.early_data`, off by default), and a client per
+      stream: `open_stream` never sends early. With early data
+      offered, `dial` returns once the ClientHello is sent, and a
+      server's `accept` hands over a connection once its early data is
+      taken; `Conn.handshake_done` and `wait_handshake` tell when the
+      handshake ends, and `Stream.early` whether a stream's data went or
+      came early.
+    - *HTTP/3* (RFC 8470, RFC 9114 §10.9). A client sends a request
+      early with `send_early` or `open_early`, and only GET, HEAD and
+      OPTIONS: any other method is refused before anything is sent. A
+      server hands an early GET, HEAD or OPTIONS to its handler at
+      once, with `Early-Data: 1`, and holds any other early request
+      until the handshake ends, then hands it over as an ordinary one;
+      a client's own Early-Data is not taken. A client's control and
+      QPACK streams go early, SETTINGS being safe to replay.
+
+    Tested by `std/net/quic/early_test.dx`, between two machines:
+    early data read before the handshake ends, once its ticket is in
+    the store; the same ticket's early data taken once, and a declined
+    request read exactly once, in 1-RTT; the same ClientHello replayed
+    byte for byte to another server of the listener, its early data
+    never read while the real connection completes; a full store that
+    declines and drops nothing; a ticket used early, then for a plain
+    resumption, which is taken, then early again, declined; the age 9 s
+    off taken, 11 s off and the client's 20 s off declined, and a clock
+    stepped back before the issue refusing the ticket; a restarted
+    server's new key, lower limits, and early data off, each declining;
+    early bytes past the server's limits closing with
+    FLOW_CONTROL_ERROR; a 0-RTT packet held before its ClientHello and
+    dropped after the handshake; and a ticket's early_data size other
+    than QUIC's closing. `std/net/quic/early_sim_test.dx`, under the
+    simulator with 10 ms each way: an early request answered in one
+    round trip, 20 ms, where a resumption without early data takes two;
+    and a listener of given ticket keys taking none.
+    `std/net/http3/early_test.dx`: an early GET answered before the
+    handshake ends, with Early-Data: 1, and an early POST, sent from a
+    client against the rules, held until it ends; a client refusing to
+    send POST, PUT, DELETE or PATCH early. `TestQuicInterop` gains
+    three cases: aioquic's client sending early data to the program's
+    `serve-early`, taken, then the same ticket's early flight sent again
+    and declined with its request answered; aioquic's client offering a
+    ticket to a server of another key, its early data rejected and its
+    request sent again in 1-RTT; and the program's `resume-early`
+    sending a stream in 0-RTT to aioquic's server. RFC 8448's 0-RTT
+    trace is not used, its download not approved.
 14. **Datagrams** (RFC 9221). The max_datagram_frame_size transport
     parameter, set from `Config.max_datagram`, off unless it is, and
     the DATAGRAM frame. `Conn.send_datagram(s)` sends one, refused
