@@ -74,8 +74,26 @@ fn keyed(x: u64) -> u64 {
     return k.rk[0]
 }
 
+// A type that can form a cycle, with a key and a drop: a collected
+// value's last phase zeroes it once its fields are let go.
+struct Ring {
+    @secret
+    k: [4]u64
+    next: ref mut Ring?
+}
+
+fn (r: own Ring) drop() {
+    println("ring dropped")
+}
+
+fn rings(x: u64) -> u64 {
+    let a = ref mut Ring{ k: [x, 0, 0, 0], next: None }
+    discard a
+    return x
+}
+
 fn main() {
-    println(f"{local_(2)} {plain_(3)} {boxed(4)} {lists()} {chans(5)} {keyed(6)}")
+    println(f"{local_(2)} {plain_(3)} {boxed(4)} {lists()} {chans(5)} {keyed(6)} {rings(7)}")
 }
 `
 
@@ -97,7 +115,7 @@ func TestSecretFieldWipes(t *testing.T) {
 	}{
 		{"local_", 1}, {"plain_", 0},
 	}
-	const out = "dropped after 3\n8 3 4 19 5 6\n"
+	const out = "dropped after 3\nring dropped\n8 3 4 19 5 6 7\n"
 	count := func(t *testing.T, unit, prefix, call string) {
 		for _, w := range want {
 			text := bodyText(unit, prefix+w.fn)
@@ -128,6 +146,7 @@ func TestSecretFieldWipes(t *testing.T) {
 			"dx_chan_wiping(dx_chan_new(",
 			"dx_rt_wipe(&(*v)->val, sizeof (*v)->val); dx_box_dead(",
 			"_drop((*v));\n\tdx_rt_wipe(&(*v), sizeof (*v));",
+			"dx_rt_wipe(&b->val, sizeof b->val); }",
 		} {
 			if !strings.Contains(c, s) {
 				t.Errorf("the C has no %s", s)

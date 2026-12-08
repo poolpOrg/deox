@@ -1536,7 +1536,14 @@ func (g *Gen) boxDesc(elem types.Type) string {
 		}
 	}
 	fmt.Fprintf(&sb, "static void %s_fshallow(dx_hdr *h) { %s *b = (%s *)h; %s }\n", name, box, box, g.shallowFieldsStmt(elem, "b->val"))
-	fmt.Fprintf(&sb, "static void %s_fields(dx_hdr *h) { %s *b = (%s *)h; %s }\n", name, box, box, g.structuralDropStmt(elem, "b->val"))
+	// The last phase of a collected value: once its fields are let go,
+	// a value that holds secrets is zeroed where it lies, as the drop
+	// helper zeroes one after its drop (dropBody's Named case).
+	fieldsWipe := ""
+	if types.StoresSecret(elem) {
+		fieldsWipe = " dx_rt_wipe(&b->val, sizeof b->val);"
+	}
+	fmt.Fprintf(&sb, "static void %s_fields(dx_hdr *h) { %s *b = (%s *)h; %s%s }\n", name, box, box, g.structuralDropStmt(elem, "b->val"), fieldsWipe)
 	fmt.Fprintf(&sb, "static const dx_box_desc %s = { %s_drop, %s_shallow, %s_trace, %s, %s_fshallow, %s_fields, %s };\n\n", name, name, name, name, user, name, name, consumes)
 	g.funcs.WriteString(sb.String())
 	return name
