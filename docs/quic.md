@@ -841,8 +841,9 @@ each way, and aioquic speaks every one of them.
     done sends one NewSessionTicket at the 1-RTT level: a lifetime of a
     day, a random ticket_age_add, a nonce, and the ticket. A ticket is
     the ID of the key that sealed it (the first 8 bytes of the key's
-    SHA-256), a nonce, and under AES-256-GCM, with the ID as associated
-    data: a version, the suite, the PSK (from the resumption master
+    SHA-256), a random salt of 16 bytes, and under AES-256-GCM with a
+    key and a nonce of its own, made by HKDF from the ticket key and the
+    salt, with the ID and the salt as associated data: a version, the suite, the PSK (from the resumption master
     secret and the nonce), the Unix second it was issued, the
     server_name the client asked for and the protocol agreed; the
     server keeps nothing. `ServerConfig.ticket_keys` gives keys of 32
@@ -863,8 +864,10 @@ each way, and aioquic speaks every one of them.
     decrypt_error, and anything else not taken is a full handshake. A
     resumption runs a fresh key exchange, its early secret from the PSK,
     and sends no Certificate or CertificateVerify; it gives a ticket of
-    its own. A ticket is not single-use: with psk_dhe_ke a second use
-    makes keys of its own. The master secret, a server's resumption
+    its own. A client offers a ticket once: it leaves the store when
+    offered, and the server's next takes its place, so that two
+    connections never carry the same one (RFC 8446 Appendix C.4); a
+    server would take it again, as psk_dhe_ke makes keys of their own. The master secret, a server's resumption
     secret and the PSKs are wiped (`subtle.wipe_string`) once used, as
     far as a string can be, copies the program made along the way not;
     a client keeps its resumption secret while the connection lives,
@@ -876,10 +879,7 @@ each way, and aioquic speaks every one of them.
     that fails, past the leaf's expiry included. The server reads no
     ticket's obfuscated_ticket_age: that is safe without 0-RTT, and
     step 13 must check it before it takes early data (RFC 8446 §8.3).
-    Left for later: a client offers the same ticket from every
-    connection until the next replaces it, which links them (RFC 8446
-    Appendix C.4); and a long-lived ticket key's random nonces, bounded
-    by the advice on `ticket_keys`. Tested by
+    Tested by
     `std/net/quic/resume_test.dx`: a resumption without a certificate,
     the chain kept and the next ticket in place of the first; a ticket
     used again; another listener's key, a second before the day ends,

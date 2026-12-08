@@ -4,11 +4,12 @@
 // or in a clean alert.
 
 @build(os != "none" && os != "wasi")
-import "crypto/aesgcm"
 import "crypto/rand"
 import "crypto/x509"
 import "encoding/binary"
+import "ffi"
 import "strings"
+import "sync"
 import "task"
 import "time"
 
@@ -69,21 +70,44 @@ struct Outcome {
     agreed: bool
     server_sent: List[u8]
     failed: string
+    // Where each side's master secret lay while it was live, 0 for
+    // never: its wipe is to zero it there (wipe_test.dx).
+    client_master_at: int
+    server_master_at: int
 }
+
+// Where the bytes of s lie, or 0 for none.
+fn bytes_at(s: string) -> int {
+    return if s.len() == 0 { 0 } else { ffi.address[ffi.c_void](ffi.string_data(s)) }
+}
+
+fn all_zero(s: string) -> bool {
+    for i in 0..s.len() { if s[i] != 0 { return false } }
+    return true
+}
+
+// Where a live secret lies: 0 for one not yet made or wiped.
+fn live_at(s: string) -> int => if s == "" || all_zero(s) { 0 } else { bytes_at(s) }
 
 fn shake(c: mut Handshake, s: mut Handshake) -> Outcome {
     let mut ce = end()
     let mut se = end()
     let mut sent = [u8][]
     let mut failed = ""
+    let mut cm = 0
+    let mut sm = 0
     loop {
         let mut moved = false
         while let Some(ev) = c.poll() {
             moved = true
             match ev {
-                Send(level, data) => match s.feed(level, data) {
-                    Ok(_)  => { }
-                    Err(e) => failed = f"the server: {e.message()} ({e.code})"
+                Send(level, data) => {
+                    match s.feed(level, data) {
+                        Ok(_)  => { }
+                        Err(e) => failed = f"the server: {e.message()} ({e.code})"
+                    }
+                    let at = live_at(s.schedule.master)
+                    if at != 0 { sm = at }
                 }
                 Secrets(level, suite, read, write) => record(&ce, level, suite, read, write)
                 Complete          => ce.complete = true
@@ -98,6 +122,8 @@ fn shake(c: mut Handshake, s: mut Handshake) -> Outcome {
                         Ok(_)  => { }
                         Err(e) => failed = f"the client: {e.message()} ({e.code})"
                     }
+                    let at = live_at(c.schedule.master)
+                    if at != 0 { cm = at }
                 }
                 Secrets(level, suite, read, write) => record(&se, level, suite, read, write)
                 Complete          => se.complete = true
@@ -107,7 +133,7 @@ fn shake(c: mut Handshake, s: mut Handshake) -> Outcome {
     }
     let agreed = ce.ap_write != "" && ce.ap_write == se.ap_read && ce.ap_read == se.ap_write
     if c.resumed != s.resumed && failed == "" { failed = f"the client resumed {c.resumed}, the server {s.resumed}" }
-    return Outcome{ complete: ce.complete && se.complete, resumed: c.resumed && s.resumed, agreed: agreed, server_sent: sent, failed: failed }
+    return Outcome{ complete: ce.complete && se.complete, resumed: c.resumed && s.resumed, agreed: agreed, server_sent: sent, failed: failed, client_master_at: cm, server_master_at: sm }
 }
 
 // A full handshake that leaves a ticket in store, issued at issued_at
@@ -154,6 +180,23 @@ fn resumed(o: Outcome, what: string) {
     assert(c.resumption != "" && c.resumption.len() == 32, "the resumption secret")
 }
 
+@test fn a_ticket_is_offered_once() {
+    // Two connections of one configuration, made together: the first
+    // offers the ticket and takes it out, the second offers none.
+    let p = pki(p256_key(), "www.example.test", 30)
+    let store = tickets()
+    first(p, store, keys_of(key_a()))
+    let c1 = ticket_client(p, "www.example.test", h3(), store)
+    let c2 = ticket_client(p, "www.example.test", h3(), store)
+    assert(c1.offered != None && c2.offered == None && store.len() == 0, "the ticket offered by the first alone")
+    // Put back, as the server's next ticket would be, it is offered.
+    store.keep("www.example.test", c1.offered or panic("the ticket"))
+    let mut c4 = ticket_client(p, "www.example.test", h3(), store)
+    let mut s4 = ticket_server(p, h3(), keys_of(key_a()), issued_at + 1)
+    resumed(shake(&c4, &s4), "with the ticket put back")
+    assert(store.len() == 1, "the server's next ticket kept")
+}
+
 @test fn a_ticket_can_be_used_again() {
     // Tickets are not single-use: each resumption runs a fresh key
     // exchange (psk_dhe_ke). 0-RTT, step 13, will refuse a second use
@@ -167,6 +210,32 @@ fn resumed(o: Outcome, what: string) {
         let mut c = ticket_client(p, "www.example.test", h3(), store)
         let mut s = ticket_server(p, h3(), keys_of(key_a()), issued_at + 10 + i)
         resumed(shake(&c, &s), f"use {i + 1}")
+    }
+}
+
+@test fn a_ticket_is_offered_once_by_connections_started_together() {
+    // The store is read and the ticket taken out in one step: were the
+    // two apart, with the check of the chain between them, every
+    // connection that started before the first took it would offer it.
+    let p = pki(p256_key(), "www.example.test", 30)
+    for round in 0..3 {
+        let store = tickets()
+        first(p, store, keys_of(key_a()))
+        let offers = sync.mutex(0)
+        let go = chan ()(16)
+        let g = task.group()
+        for _ in 0..16 {
+            let (st, o, gate, root) = (store.copy(), offers.copy(), go, p.root)
+            g.start(fn() {
+                discard <-gate
+                let c = trusting(root, "www.example.test", 0, st)
+                if c.offered != None { o.lock(fn(n) { n += 1 }) }
+            })
+        }
+        for _ in 0..16 { go <- () }
+        g.wait()
+        let n = offers.get(fn(n) -> int { return n })
+        assert(n == 1 && store.len() == 0, f"round {round}: {n} of 16 connections started together offered the one ticket")
     }
 }
 
@@ -221,15 +290,15 @@ fn again(p: Pki, store: Tickets, keys: List[string], now: int) -> Outcome {
     let held = store.for_name("www.example.test", time_now()) or panic("the ticket")
     let t = held.ticket
     // Cut short, at each part of it.
-    for n in [t.len() - 1, 8 + 12 + 16, 8 + 12 + 15, 8, 1] {
+    for n in [t.len() - 1, 8 + 16 + 16, 8 + 16 + 15, 8, 1] {
         let mut h = held
         h.ticket = t[..n]
         store.keep("www.example.test", h)
         full(again(p, store, keys_of(key_a()), issued_at + 1), f"a ticket cut to {n} bytes")
     }
-    // A bit changed in the key's ID, the nonce, the sealed state and
+    // A bit changed in the key's ID, the salt, the sealed state and
     // the tag.
-    for at in [0, 9, 25, t.len() - 1] {
+    for at in [0, 9, 30, t.len() - 1] {
         let mut b = t[..at]
         b.push_byte(t[at] ^ 0x10)
         b.push(t[at + 1..])
@@ -325,6 +394,7 @@ fn with_modes(c: mut Handshake, modes: string) -> string {
     let p = pki(p256_key(), "www.example.test", 30)
     let store = tickets()
     first(p, store, keys_of(key_a()))
+    let held = store.for_name("www.example.test", time_now()) or panic("the ticket")
     // psk_key_exchange_modes renamed to an extension of no meaning.
     let mut c = ticket_client(p, "www.example.test", h3(), store)
     let hello = hello_of(&c)
@@ -339,6 +409,8 @@ fn with_modes(c: mut Handshake, modes: string) -> string {
     }
     // An extension after pre_shared_key: the hello's extensions block
     // made longer by one empty extension at its end.
+    // The ticket, offered once by the first, put back for the second.
+    store.keep("www.example.test", held)
     let mut c2 = ticket_client(p, "www.example.test", h3(), store)
     let h2 = hello_of(&c2)
     let mut longer = ""
@@ -416,11 +488,15 @@ fn with_modes(c: mut Handshake, modes: string) -> string {
     }
     // A state that does not decode, sealed under the key.
     for junk in ["", "\x02", "\x01\x13", "\x01\x13\x01\x20"] {
-        let id = ticket_key_id(key_a())
-        let nonce = rand.bytes(12)
-        let sealed = aesgcm.seal(key_a(), nonce, junk, id) or panic("sealed")
-        assert(open_ticket(keys, id + nonce + sealed, issued_at) == None, f"a state of {junk.len()} bytes")
+        assert(open_ticket(keys, seal_bytes(key_a(), junk), issued_at) == None, f"a state of {junk.len()} bytes")
     }
+    // Each ticket under a key of its own: two of one state differ past
+    // the key's ID, and the bytes of one do not open under the other's
+    // salt.
+    let t1 = seal_ticket(key_a(), st)
+    let t2 = seal_ticket(key_a(), st)
+    assert(t1[..8] == t2[..8] && t1[8..24] != t2[8..24] && t1[24..] != t2[24..], "salts and sealed bytes of their own")
+    assert(open_ticket(keys, t1[..8] + t2[8..24] + t1[24..], issued_at) == None, "one ticket's bytes under another's salt")
 }
 
 @test fn a_second_dial_with_the_same_config_resumes() {

@@ -1,0 +1,87 @@
+// The wipes of a resumption's secrets zero the bytes where they lie.
+// subtle.wipe_string zeroes a buffer only when the string wiped is its
+// one holder; on a buffer shared with a copy or a piece it writes
+// nothing. Each case here notes where a secret lies while it is live and
+// checks that, once wiped, the string still points there and reads
+// zeros there. The code asserts each wipe's answer too: these read the
+// bytes themselves.
+
+@build(os != "none" && os != "wasi")
+import "crypto/subtle"
+import "strings"
+
+// Why s, which lay at at before its wipe, was not wiped in place; ""
+// when it was.
+fn wiped_at(s: string, at: int, what: string) -> string {
+    if at == 0 { return f"{what}: never seen live" }
+    if bytes_at(s) != at { return f"{what}: moved, its bytes left where they lay" }
+    if !all_zero(s) { return f"{what}: not zeroed" }
+    return ""
+}
+
+@test fn a_ticket_s_key_and_nonce_are_wiped_where_they_lie() {
+    let mut a = ticket_aead(key_a(), strings.repeat("s", ticket_salt_len))
+    assert(a.key.len() == 32 && a.nonce.len() == 12, "a key of 32 bytes and a nonce of 12")
+    let (k, n) = (bytes_at(a.key), bytes_at(a.nonce))
+    a.wipe()
+    let why = also(wiped_at(a.key, k, "the key"), wiped_at(a.nonce, n, "the nonce"))
+    assert(why == "", why)
+}
+
+@test fn a_ticket_s_state_holds_no_piece_of_its_plaintext() {
+    // The PSK, the name and the protocol are copies: a piece of the
+    // plaintext would keep it, PSK and all, past its wipe.
+    let st = TicketState{ suite: 0x1301, psk: strings.repeat("P", 32), issued: issued_at, name: "www.example.test", alpn: "h3" }
+    let mut plain = st.encode()
+    let mut got = decode_ticket_state(plain) or panic("the state")
+    assert(got.psk == st.psk && got.name == st.name && got.alpn == st.alpn, "decoded")
+    let at = bytes_at(plain)
+    discard subtle.wipe_string(&plain)
+    let mut why = wiped_at(plain, at, "the plaintext")
+    let pat = bytes_at(got.psk)
+    discard subtle.wipe_string(&got.psk)
+    why = also(why, wiped_at(got.psk, pat, "the PSK decoded"))
+    // And one opened from a ticket, as a server's take_psk returns it.
+    let mut opened = open_ticket(keys_of(key_a()), seal_ticket(key_a(), st), issued_at + 1) or panic("opened")
+    let oat = bytes_at(opened.psk)
+    discard subtle.wipe_string(&opened.psk)
+    why = also(why, wiped_at(opened.psk, oat, "the PSK of a ticket opened"))
+    assert(why == "", why)
+}
+
+@test fn a_resumption_s_secrets_are_wiped_where_they_lie() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let store = tickets()
+    // A full handshake: the masters of both sides.
+    let mut c0 = ticket_client(p, "www.example.test", h3(), store)
+    let mut s0 = ticket_server(p, h3(), keys_of(key_a()), issued_at)
+    let o0 = shake(&c0, &s0)
+    assert(o0.failed == "" && o0.complete && store.len() == 1, f"the first handshake: {o0.failed}")
+    let mut why = also(wiped_at(c0.schedule.master, o0.client_master_at, "the client's master secret"), wiped_at(s0.schedule.master, o0.server_master_at, "the server's master secret"))
+
+    // A resumption: the PSK of the ticket offered, which the client
+    // holds in h.offered alone once the store gave it up.
+    let mut c = ticket_client(p, "www.example.test", h3(), store)
+    let pat = live_at(c.offered_psk())
+    let mut s = ticket_server(p, h3(), keys_of(key_a()), issued_at + 60)
+    let o = shake(&c, &s)
+    resumed(o, "the resumption")
+    why = also(why, wiped_at(c.offered_psk(), pat, "the PSK offered"))
+    why = also(why, also(wiped_at(c.schedule.master, o.client_master_at, "the client's master secret, resumed"), wiped_at(s.schedule.master, o.server_master_at, "the server's master secret, resumed")))
+    assert(why == "", why)
+}
+
+// The client's resumption secret, which forget wipes once the
+// connection is over, has the handshake as its one holder.
+@test fn the_resumption_secret_is_wiped_where_it_lies() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let store = tickets()
+    let mut c = ticket_client(p, "www.example.test", h3(), store)
+    let mut s = ticket_server(p, h3(), keys_of(key_a()), issued_at)
+    let o = shake(&c, &s)
+    assert(o.failed == "" && o.complete, f"the handshake: {o.failed}")
+    let at = live_at(c.resumption)
+    discard subtle.wipe_string(&c.resumption)
+    let why = wiped_at(c.resumption, at, "the resumption secret")
+    assert(why == "", why)
+}
