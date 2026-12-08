@@ -3,6 +3,7 @@
 import "context"
 import "io"
 import "net/http"
+import "net/quic"
 import "net/sse"
 import "strings"
 import "sync"
@@ -177,6 +178,55 @@ fn speaking(dir: string, h2: bool) -> Client! {
         assert(time.now() - started < (3 * time.second).nanos(), f"{proto}: within the read timeout's reach")
         c.close()
     }
+    return Ok
+}
+
+fn serve_live_all(l: tls.Listener, q: quic.Listener, h: Live) {
+    discard serve_all(l, q, h)
+}
+
+// The same over HTTP/3: the body's stream is held silent by the
+// server, and the client's read timeout ends the wait, as over TCP.
+@test fn a_body_that_stalls_while_read_times_out_over_http3() -> ()! {
+    let dir = pki() or return Ok
+    let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
+    let l = listen("127.0.0.1:0", cfg)?
+    let port = port_of(l.addr())
+    let q = listen_quic(f"127.0.0.1:{port}", cfg)?
+    let turn = chan ()(1)
+    let g = task.group()
+    let mut listeners = Some((l, q))
+    let h = Live{ turn: turn }
+    g.start(fn() { if let Some((l, q)) = listeners.take() { serve_live_all(l, q, h) } })
+    let base = f"https://localhost:{port}"
+    let mut c = trusting(dir)?
+    c.http.read_timeout = 300 * time.millisecond
+    // HTTP/2 first, which says where HTTP/3 is; HTTP/3 from then on.
+    assert(c.get(base + "/whole")?.body == "all at once", "the first request")
+    let whole = c.open(http.request("GET", base + "/lines", "")?)?
+    let mut lines = io.buffered(whole.into_body())
+    for i in 1..=3 {
+        if i > 1 { turn <- () }
+        assert((lines.read_line() or panic(f"line {i}")) == Some(f"line {i}"), f"line {i}")
+    }
+    turn <- ()
+    assert((lines.read_line() or panic("the end")).is_none(), "the end")
+    let done = lines.into_source()
+    assert((done.trailers().get("x-proto") or "?") == "HTTP/3", "over HTTP/3")
+    // Now a body that stalls while it is read.
+    let resp = c.open(http.request("GET", base + "/lines", "")?)?
+    let mut body = resp.into_body()
+    assert(body.next(100)? == "line 1\n", "the first line")
+    time.sleep(500 * time.millisecond)
+    turn <- ()
+    assert(body.next(100)? == "line 2\n", "the second line after a pause")
+    let started = time.now()
+    match body.next(100) {
+        Ok(s)  => panic(f"read [{s}]")
+        Err(e) => assert(e.message() == "http: timeout", e.message())
+    }
+    assert(time.now() - started < (3 * time.second).nanos(), "within the read timeout's reach")
+    c.close()
     return Ok
 }
 
