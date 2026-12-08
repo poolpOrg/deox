@@ -74,6 +74,66 @@ fn serve_all_task(l: tls.Listener, q: quic.Listener, h: Versions) {
     return Ok
 }
 
+// Under a policy, HTTP/3 dials only the advertised authority's
+// addresses the policy allows, by address, and its connection is kept
+// under that policy (docs/net-ip-classification.md, step 6).
+@test fn http3_keeps_to_the_clients_policy() -> ()! {
+    let dir = pki() or return Ok
+    let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
+    let l = listen("127.0.0.1:0", cfg)?
+    let port = port_of(l.addr())
+    let q = listen_quic(f"127.0.0.1:{port}", cfg)?
+    let site = Versions{ arrived: chan int(64), release: chan ()() }
+    let g = task.group()
+    let mut listeners = Some((l, q))
+    let h = site
+    g.start(fn() { if let Some((l, q)) = listeners.take() { serve_all_task(l, q, h) } })
+    let base = f"https://localhost:{port}"
+    // The public internet, and this test's server as the one exception.
+    let mut local = net.allow_public()
+    local.allow.push(net.parse_prefix("127.0.0.1") or panic("127.0.0.1"))
+    let mut c = trusting(dir)?
+    c.http.allow = Some(local)
+    assert(c.get(base + "/")?.body == f"HTTP/2 GET localhost:{port} []", "the first request over HTTP/2")
+    assert(c.get(base + "/")?.body == f"HTTP/3 GET localhost:{port} []", "the next over HTTP/3, to the allowed address")
+    // A copy under public_only shares the advertisement and both pools,
+    // and is refused: no HTTP/3 connection reused, none dialed.
+    let mut strict = c.copy()
+    strict.http.allow = Some(net.allow_public())
+    match strict.get(base + "/") {
+        Ok(resp) => panic(f"a policy that refuses loopback reached it: {resp.body}")
+        Err(e)   => assert(e.message() == "http: localhost: no address the client's policy allows", e.message())
+    }
+    assert(c.get(base + "/")?.body == f"HTTP/3 GET localhost:{port} []", "the first policy keeps its HTTP/3 connection")
+    c.close()
+    discard os.remove_all(dir)
+    return Ok
+}
+
+// Under a policy, only "resolves, and nothing allowed" is Refused,
+// which keeps the advertisement for clients with other policies. An
+// authority that is not host:port or does not resolve is a failed
+// dial, which marks it broken as without a policy, so that it is not
+// resolved again on every request.
+@test fn an_authority_that_does_not_resolve_is_a_failed_dial() {
+    let mut cfg = quic.config(http3.alpn())
+    cfg.name = "localhost"
+    let never = chan ()(1)
+    for authority in [":443", "no-port", "host:port", "[::1:443"] {
+        match own quic_allowed(net.allow_any(), authority, cfg.copy(), never) {
+            Refused          => panic(f"{authority} was taken as refused by the policy")
+            Allowed(outcome) => match own outcome {
+                Ok(_)  => panic(f"{authority} was dialed")
+                Err(_) => { }
+            }
+        }
+    }
+    match own quic_allowed(net.allow_public(), "127.0.0.1:443", cfg.copy(), never) {
+        Refused => { }
+        _       => panic("a loopback authority under allow_public was not refused")
+    }
+}
+
 fn serve_alt(l: tls.Listener, h: AltSvc[Versions]) {
     discard serve(l, h)
 }
