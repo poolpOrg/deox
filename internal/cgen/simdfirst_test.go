@@ -128,6 +128,17 @@ func TestSimdFirstEdge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The harness runs inside an extern "c" call, on the system stack
+	// (dx_foreign_call), and calls the deox functions from there. Their
+	// prologue check takes a frame in the lowest 64 KB of any stride of
+	// the task stacks' size for the end of a task's stack, which on the
+	// system stack is a matter of where the frame falls: a stack
+	// overflow under CI's clang. The check is off in this unit.
+	const header = "#include \"deox.h\"\n"
+	if !strings.Contains(c, header) {
+		t.Fatalf("the C does not include deox.h as %q", header)
+	}
+	c = strings.Replace(c, header, header+"#undef DX_STACK_CHECK\n#define DX_STACK_CHECK() ((void)0)\n", 1)
 	avx := hostAVX512(t)
 	run := func(t *testing.T, bin string, env ...string) (string, error) {
 		cmd := exec.Command(bin)
