@@ -10,6 +10,17 @@ import "crypto/sha256"
 import "strings"
 import "time"
 
+@embed("testdata/weak/root.pem") let weak_root: string
+@embed("testdata/weak/root_sha1.pem") let weak_root_sha1: string
+@embed("testdata/weak/leaf_sha256.pem") let weak_leaf_sha256: string
+@embed("testdata/weak/leaf_sha1.pem") let weak_leaf_sha1: string
+@embed("testdata/weak/leaf_md5.pem") let weak_leaf_md5: string
+@embed("testdata/weak/inter_sha256.pem") let weak_inter_sha256: string
+@embed("testdata/weak/inter_sha1.pem") let weak_inter_sha1: string
+@embed("testdata/weak/inter_md5.pem") let weak_inter_md5: string
+@embed("testdata/weak/leaf_via_inter.pem") let weak_leaf_via_inter: string
+@embed("testdata/weak/leaf_under_sha1root.pem") let weak_leaf_under_sha1root: string
+
 fn kind(e: Error) -> string {
     return match e {
         Encoding(what, _)     => f"encoding: {what}"
@@ -494,5 +505,38 @@ fn outcome_of(r: Certificate!) -> string {
     }
     assert(!c.matches("example.com") && !c.matches("1.2.3.4") && !c.matches("xn--d1acufc.xn--p1ai"), "the three wildcards match nothing")
     assert(c.matches("www.example.test") && c.matches("192.0.2.7") && !c.matches("192.0.2.8"), "a name and an address")
+    return Ok
+}
+
+// A chain is verified at security level 1 whatever the system's OpenSSL
+// sets: a leaf or an intermediate signed over SHA-1 or MD5 is refused,
+// as pkey refuses those hashes for a signature, while SHA-256 passes. A
+// trust anchor's own signature is not checked: a root self-signed over
+// SHA-1 is trusted for its key (testdata/weak/README).
+@test fn weak_signatures_are_refused() -> ()! {
+    let at = 1800000000
+    let verdict = fn(leaf: string, inter: string, root: string) -> string {
+        let mut roots = pool()
+        roots.add(parse_pem(root) or panic("a root"))
+        let mut o = verify_options(roots, "leaf.example.test")
+        o.at = at
+        if inter != "" { o.intermediates.push(parse_pem(inter) or panic("an intermediate")) }
+        return match (parse_pem(leaf) or panic("a leaf")).verify_at(o) {
+            Ok(_)  => "ok"
+            Err(e) => e.message()
+        }
+    }
+    assert(verdict(weak_leaf_sha256, "", weak_root) == "ok", "a leaf over SHA-256")
+    assert(verdict(weak_leaf_via_inter, weak_inter_sha256, weak_root) == "ok", "an intermediate over SHA-256")
+    for (what, leaf, inter) in [
+        ("a leaf over SHA-1", weak_leaf_sha1, ""),
+        ("a leaf over MD5", weak_leaf_md5, ""),
+        ("an intermediate over SHA-1", weak_leaf_via_inter, weak_inter_sha1),
+        ("an intermediate over MD5", weak_leaf_via_inter, weak_inter_md5),
+    ] {
+        let v = verdict(leaf, inter, weak_root)
+        assert(strings.contains(v, "digest algorithm too weak"), f"{what}: {v}")
+    }
+    assert(verdict(weak_leaf_under_sha1root, "", weak_root_sha1) == "ok", "a root self-signed over SHA-1 is an anchor, trusted for its key")
     return Ok
 }
