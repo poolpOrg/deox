@@ -6560,9 +6560,7 @@ deadlocked: a daemon that only waits for a signal says so with
 `os.notify`, which also lets it end cleanly.
 
 Implementation status: in, except that closing a closed channel does
-nothing, and that the native report of a deadlock is switched off
-until its check is proved against a worker's last look (the wasm
-scheduler's and the simulator's report as above). A frame
+nothing. A frame
 larger than the stack's guard margin (64 KiB) is not probed, so it
 overflows the stack without the `stack overflow` panic.
 

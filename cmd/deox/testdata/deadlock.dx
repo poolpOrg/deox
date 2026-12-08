@@ -20,6 +20,10 @@
 //   deadlock stdin      a read of stdin, which the test writes to late
 //   deadlock socket A   a read on a socket whose peer never writes
 //   deadlock foreign    a task in a C call that blocks, while main waits for it
+//   deadlock busy N     N rounds of six tasks taking a mutex whose holder
+//                       sleeps now and then (std/sync's test that was
+//                       reported on Android): never a deadlock, however
+//                       the workers hand the tasks on
 //
 // Each that is not a deadlock prints "ok" when it ends; "ready" is
 // printed where the test is to act.
@@ -27,6 +31,7 @@ import "ffi"
 import "net"
 import "os"
 import "os/process"
+import "strings"
 import "sync"
 import "task"
 import "time"
@@ -40,6 +45,18 @@ fn pair(g: task.Group) {
     g.start(fn() { a1 <- ((<-b1) or 0) })
     let (a2, b2) = (a, b)
     g.start(fn() { b2 <- ((<-a2) or 0) })
+}
+
+// One task of busy: rounds turns at the lock, which it holds across a
+// short sleep one turn in eight.
+fn count_slowly(cell: sync.Mutex[int], rounds: int, done: sync.WaitGroup) {
+    for i in 0..rounds {
+        cell.lock(fn(n) {
+            if i % 8 == 0 { time.sleep(50 * time.microsecond) }
+            n += 1
+        })
+    }
+    done.done()
 }
 
 fn main() {
@@ -134,6 +151,21 @@ fn main() {
         println("ready")
         discard c.read(100)
         println("the peer wrote")
+    } else if mode == "busy" {
+        let rounds = if args.len() > 2 { strings.parse_int(args[2]) or 1 } else { 1 }
+        for _ in 0..rounds {
+            let cell = sync.mutex(0)
+            let done = sync.wait_group()
+            done.add(6)
+            let g = task.group()
+            for _ in 0..6 {
+                let (c, d) = (cell.copy(), done.copy())
+                g.start(fn() { count_slowly(c.copy(), 400, d.copy()) })
+            }
+            done.wait()
+            if cell.get(fn(n) -> int { return n }) != 2400 { panic("a count was lost") }
+        }
+        println("ok")
     } else if mode == "foreign" {
         let c = chan int(0)
         let c1 = c
