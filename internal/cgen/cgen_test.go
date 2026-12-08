@@ -898,6 +898,17 @@ func TestPrograms(t *testing.T) {
 			wantOut: "zstd 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nlz4 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nxz 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nlzma 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nbzip2 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nround trips: true; text shrinks: true\nzstd: the output passes the limit of 100 bytes\nbzip2: the file ends early, at byte 300, in stream 1 after 0 whole block(s)\nxxh32 e2293b2f xxh64 fbcea83c8a378bf1\ncrc64 995dc9bbdf1939fa crc32 cbf43926\n",
 		},
 		{
+			// A value taken into a tuple, a struct, a variant, an array,
+			// an own argument or an f-string, then an operand after it
+			// that leaves early (?, or return, or continue, or break):
+			// the value is dropped once on the way out (inOrderMoved).
+			// The cgen-asan job's leak check fails the run if it is not,
+			// or if it is dropped twice; the drops a Noisy prints say once.
+			file:    "earlyexit.dx",
+			dir:     "testdata",
+			wantOut: "tuple: no\ntemp in tuple: no\nnested: no\nliteral: no\nvariant: no\narray: no\nlist: no\ndrop own argument 0\nown argument: no\ndrop tuple 0\nnoisy tuple: no\nborrowed argument: no\nformatted: no\nor return: or return\nor continue: 0\nor break: 0\ntuple: no\ntemp in tuple: no\nnested: no\nliteral: no\nvariant: no\narray: no\nlist: no\ndrop own argument 1\nown argument: no\ndrop tuple 1\nnoisy tuple: no\nborrowed argument: no\nformatted: no\nor return: or return\nor continue: 0\nor break: 0\ntuple: no\ntemp in tuple: no\nnested: no\nliteral: no\nvariant: no\narray: no\nlist: no\ndrop own argument 2\nown argument: no\ndrop tuple 2\nnoisy tuple: no\nborrowed argument: no\nformatted: no\nor return: or return\nor continue: 0\nor break: 0\n",
+		},
+		{
 			// A shift by a constant count below the width is the helper's
 			// expression in line, a count in a variable keeps the helper:
 			// the same values for every integer kind at the counts 0, 1, 3

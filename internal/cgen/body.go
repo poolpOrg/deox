@@ -139,6 +139,9 @@ type cvar struct {
 	// they are dropped.
 	made string
 	cond string // a temporary dropped only when this flag is set
+	// dropC, for a temporary that is not a value of the program's (an
+	// f-string's builder), is the C statement that drops it.
+	dropC string
 }
 
 type scope struct {
@@ -560,6 +563,10 @@ func (g *Gen) dropTemps(clear bool) {
 }
 
 func (g *Gen) dropTemp(cv *cvar) {
+	if cv.dropC != "" {
+		g.w("if (%s) { %s }", cv.cond, cv.dropC)
+		return
+	}
 	if cv.cond != "" {
 		g.w("if (%s) { %s }", cv.cond, g.dropStmt(cv.typ, cv.name))
 		return
@@ -2910,7 +2917,23 @@ func (g *Gen) genFString(x *ast.FString, consume bool) string {
 	if n, ok := g.fstringBound(x); ok {
 		g.w("dx_sb_reserve_exact(&%s, %d);", sb, n)
 	}
+	// A part that leaves the statement early (a ?) leaves the builder
+	// and what it holds: the statement drops it on that way out, under
+	// a flag cleared once every part is in (inOrderMoved's reason).
+	var held *cvar
+	for _, part := range x.Parts {
+		if part.X != nil && mayLeave(part.X) {
+			flag := sb + "_l"
+			g.w("_Bool %s = 1;", flag)
+			held = &cvar{name: sb, cond: flag, dropC: fmt.Sprintf("dx_str_drop(dx_sb_into_string(&%s));", sb)}
+			g.fn.temps = append(g.fn.temps, held)
+			break
+		}
+	}
 	g.genFStringInto(x, sb)
+	if held != nil {
+		g.release(held)
+	}
 	return g.ownedTemp(types.Typ[types.String], fmt.Sprintf("dx_sb_into_string(&%s)", sb), consume)
 }
 
@@ -3498,12 +3521,7 @@ func (g *Gen) genLogical(x *ast.BinaryExpr) string {
 	}
 	g.w("%s = %s;", r, b)
 	for i := len(g.fn.temps) - 1; i >= n; i-- {
-		cv := g.fn.temps[i]
-		if cv.cond != "" {
-			g.w("if (%s) { %s }", cv.cond, g.dropStmt(cv.typ, cv.name))
-			continue
-		}
-		g.w("%s", g.dropStmt(cv.typ, cv.name))
+		g.dropTemp(g.fn.temps[i])
 	}
 	g.fn.temps = g.fn.temps[:n]
 	g.fn.indent--
@@ -3693,7 +3711,7 @@ func (g *Gen) genStructLit(x *ast.StructLit, consume bool) string {
 	for i, fi := range x.Fields {
 		exprs[i] = fi.Value
 	}
-	vals := g.inOrder(exprs, func(i int) string {
+	vals := g.inOrderMoved(exprs, func(i int) types.Type { return g.structFieldType(n, x.Fields[i].Name) }, func(i int) string {
 		ft := g.structFieldType(n, x.Fields[i].Name)
 		return g.coerce(g.genExpr(x.Fields[i].Value, true), g.typeOf(x.Fields[i].Value), ft)
 	})
@@ -3731,7 +3749,13 @@ func (g *Gen) genTupleLit(x *ast.TupleLit, consume bool) string {
 	if tt, ok := types.Underlying(g.subst(t)).(*types.Tuple); ok {
 		elemT = tt.Elems
 	}
-	for i, v := range g.inOrder(x.Elems, func(i int) string {
+	tupleT := func(i int) types.Type {
+		if i < len(elemT) {
+			return g.subst(elemT[i])
+		}
+		return g.typeOf(x.Elems[i])
+	}
+	for i, v := range g.inOrderMoved(x.Elems, tupleT, func(i int) string {
 		v := g.genExpr(x.Elems[i], true)
 		if i < len(elemT) {
 			// An element may be boxed into the interface its place wants.
@@ -3778,7 +3802,12 @@ func (g *Gen) genArrayLit(x *ast.ArrayLit, consume bool) string {
 		// does (simd.go).
 		elemT = lane
 	}
-	parts := g.inOrder(x.Elems, func(i int) string {
+	parts := g.inOrderMoved(x.Elems, func(i int) types.Type {
+		if elemT == nil {
+			return g.typeOf(x.Elems[i])
+		}
+		return g.subst(elemT)
+	}, func(i int) string {
 		return g.coerce(g.genExpr(x.Elems[i], true), g.typeOf(x.Elems[i]), elemT)
 	})
 	if at, ok := types.Underlying(g.subst(t)).(*types.Array); ok && at.Len > int64(len(parts)) && g.zeroNeedsInit(at.Elem) {
@@ -3905,7 +3934,7 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		}
 		en := g.subst(ci.Variant.Enum).(*types.Named)
 		fields := en.Underlying().(*types.Enum).Variants[ci.Variant.Variant.Index].Fields
-		args := g.inOrder(ci.Args, func(i int) string {
+		args := g.inOrderMoved(ci.Args, func(i int) types.Type { return g.subst(fields[i].Type) }, func(i int) string {
 			return g.coerce(g.genExpr(ci.Args[i], true), g.typeOf(ci.Args[i]), fields[i].Type)
 		})
 		if direct {
@@ -4245,7 +4274,13 @@ func (g *Gen) localVar(e ast.Expr) *types.Var {
 // through a handle held for the call, or one written after them, as
 // the v of k * v is.
 func (g *Gen) callArgs(ci *checker.CallInfo, inst *fnInst, temps bool) []string {
-	return g.inOrder(ci.Args[:len(inst.sig.Params)], func(i int) string {
+	ownT := func(i int) types.Type {
+		if p := inst.sig.Params[i]; p.Mode == ast.Own && !g.adapted(ci, inst, i) && !temps {
+			return g.subst(p.Type)
+		}
+		return nil
+	}
+	return g.inOrderMoved(ci.Args[:len(inst.sig.Params)], ownT, func(i int) string {
 		p := inst.sig.Params[i]
 		var a, ct string
 		if g.adapted(ci, inst, i) {

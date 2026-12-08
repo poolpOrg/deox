@@ -952,6 +952,7 @@ type llTemp struct {
 	cond    string // when set, an i8 flag: dropped only if it was built
 	adopted bool   // a variable took the memory: not recycled with the statement
 	scratch bool   // memory with nothing to drop (a literal, a builder), recycled with the statement
+	dropFn  string // a bridge that drops what is not a value of the program's (an f-string's builder)
 }
 
 type llVar struct {
@@ -1013,8 +1014,17 @@ type llFn struct {
 	hasErrDefer bool
 	deferVars   map[*types.Var]bool // variables a deferred statement mentions: the handler reaches them
 	temps       []*llTemp
-	outer       [][]*llTemp // the lists of the enclosing statements, pending
-	dead        bool        // the open block is unreachable code after an exit and has no terminator yet
+	// holdOn is set while an operand is stored or consumed into a value
+	// being built, with an operand after it that may leave the statement
+	// early: consume then keeps what it took on the statement's temps,
+	// under a flag in holds, until releaseHolds (earlyexit.go).
+	holdOn bool
+	holds  []*llTemp
+	// holdArg is set while an argument is made whose own parameter
+	// takes it, with an argument after it that may leave early.
+	holdArg bool
+	outer   [][]*llTemp // the lists of the enclosing statements, pending
+	dead    bool        // the open block is unreachable code after an exit and has no terminator yet
 }
 
 func (l *llGen) emit(format string, args ...any) {
@@ -1541,7 +1551,8 @@ func (l *llGen) keepTemps() {
 			// The bindings may read a literal for as long.
 			t.adopted = true
 		}
-		if !t.live || l.dropBridge(t.t) == "" {
+		if !t.live || t.dropFn != "" || l.dropBridge(t.t) == "" {
+			// A builder held for an early exit stays a temporary.
 			continue
 		}
 		lv := &llVar{t: t.t, ptr: t.ptr, owned: true, live: t.cond, ownsSlot: !t.adopted}
@@ -1565,7 +1576,10 @@ func (l *llGen) dropTemps() {
 		if !t.live || l.fn.term {
 			continue
 		}
-		fn := l.dropBridge(t.t)
+		fn := t.dropFn
+		if fn == "" {
+			fn = l.dropBridge(t.t)
+		}
 		if fn == "" {
 			continue
 		}
@@ -1617,6 +1631,14 @@ func (l *llGen) dropPending(from int) {
 // consume takes ownership of a value: a temporary stops being dropped,
 // a variable's live flag clears. A borrow is copied.
 func (l *llGen) consume(v llVal, e ast.Expr) llVal {
+	v = l.consume0(v, e)
+	if l.fn.holdOn && v.t != nil && !isTrivial(v.t) {
+		l.hold(v)
+	}
+	return v
+}
+
+func (l *llGen) consume0(v llVal, e ast.Expr) llVal {
 	if v.t == nil || isTrivial(v.t) {
 		return v
 	}
@@ -3228,7 +3250,13 @@ func (l *llGen) structLit(x *ast.StructLit) llVal {
 		l.errorf("%s: the llvm backend does not support this literal yet", x.At)
 		return llVal{t: t, v: p}
 	}
-	for _, fi := range x.Fields {
+	values := make([]ast.Expr, len(x.Fields))
+	for i, fi := range x.Fields {
+		values[i] = fi.Value
+	}
+	leaves, mark := laterLeaves(values), len(l.fn.holds)
+	var cells []func()
+	for i, fi := range x.Fields {
 		var ft types.Type
 		for _, f := range st.Fields {
 			if f.Name == fi.Name {
@@ -3236,14 +3264,24 @@ func (l *llGen) structLit(x *ast.StructLit) llVal {
 			}
 		}
 		fp, f := l.fieldSlot(t, p, fieldC(fi.Name))
+		v := l.expr(fi.Value, ft)
 		if f.boxed {
-			// Into a cell of its own (boxed_llvm.go).
+			// Into a cell of its own (boxed_llvm.go); held as it is,
+			// and put in its cell once every operand is in.
 			tmp := l.allocaFor(ft, "boxv")
-			l.storeValue(ft, tmp, l.expr(fi.Value, ft), fi.Value)
-			l.cellStore(fp, tmp, ft)
+			l.holdingStore(leaves[i], ft, tmp, v, fi.Value)
+			if leaves[i] {
+				cells = append(cells, func() { l.cellStore(fp, tmp, ft) })
+			} else {
+				l.cellStore(fp, tmp, ft)
+			}
 			continue
 		}
-		l.storeValue(ft, fp, l.expr(fi.Value, ft), fi.Value)
+		l.holdingStore(leaves[i], ft, fp, v, fi.Value)
+	}
+	l.releaseHolds(mark)
+	for _, c := range cells {
+		c()
 	}
 	return llVal{t: t, v: p, tmp: l.newTemp(t, p)}
 }
@@ -3278,9 +3316,12 @@ func (l *llGen) arrayLit(x *ast.ArrayLit, want types.Type) llVal {
 		}
 		return llVal{t: t, v: p}
 	}
+	leaves, mark := laterLeaves(x.Elems), len(l.fn.holds)
 	for i, e := range x.Elems {
-		l.storeValue(arr.Elem, l.gep(p, int64(i)*el.size), l.expr(e, arr.Elem), e)
+		v := l.expr(e, arr.Elem)
+		l.holdingStore(leaves[i], arr.Elem, l.gep(p, int64(i)*el.size), v, e)
 	}
+	l.releaseHolds(mark)
 	return llVal{t: t, v: p, tmp: l.newTemp(t, p)}
 }
 
@@ -3293,7 +3334,26 @@ func (l *llGen) fstring(x *ast.FString) llVal {
 		l.declare("dx_sb_reserve_exact", "declare void @dx_sb_reserve_exact(ptr, i64)")
 		l.emit("call void @dx_sb_reserve_exact(ptr %s, i64 %d)", sb, n)
 	}
+	// A part that leaves the statement early leaves the builder: the
+	// statement drops it on that way out (the C backend's genFString).
+	held := false
+	for _, part := range x.Parts {
+		if part.X != nil && mayLeave(part.X) {
+			held = true
+			break
+		}
+	}
+	mark := len(l.fn.holds)
+	if held {
+		l.rtBridge("dxb_rt_sb_drop", "void dxb_rt_sb_drop(dx_sb *sb) { dx_str_drop(dx_sb_into_string(sb)); }", "declare void @dxb_rt_sb_drop(ptr)")
+		flag := l.allocaPlain("i8", 1, "sbf")
+		l.emit("store i8 1, ptr %s", flag)
+		t := &llTemp{ptr: sb, live: true, cond: flag, adopted: true, dropFn: "dxb_rt_sb_drop"}
+		l.fn.temps = append(l.fn.temps, t)
+		l.fn.holds = append(l.fn.holds, t)
+	}
 	l.fstringInto(x, sb)
+	l.releaseHolds(mark)
 	l.rtBridge("dxb_rt_sb_into_string", "void dxb_rt_sb_into_string(dx_string *out, dx_sb *sb) { *out = dx_sb_into_string(sb); }", "declare void @dxb_rt_sb_into_string(ptr, ptr)")
 	st := types.Typ[types.String]
 	out := l.allocaFor(st, "fstr")
@@ -4681,7 +4741,7 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		case !l.isScalar(pt):
 			v := l.expr(e, pt)
 			if p.Mode == ast.Own {
-				v = l.consume(l.coerceTo(v, pt, e), e)
+				v = l.consumeHeld(l.coerceTo(v, pt, e), e)
 			} else {
 				v = l.lendTo(v, pt)
 			}
@@ -4698,16 +4758,20 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		default:
 			v := l.coerce(l.expr(e, pt), pt)
 			if p.Mode == ast.Own && !isTrivial(pt) {
-				v = l.consume(v, e)
+				v = l.consumeHeld(v, e)
 			}
 			return l.scalar(pt) + " " + v.v
 		}
 	}
 	vals := make([]string, len(sig.Params))
 	genArgs := func() {
+		leaves, mark := laterLeaves(ci.Args[:len(sig.Params)]), len(l.fn.holds)
 		for _, i := range writtenOrder(ci.Args[:len(sig.Params)]) {
+			l.fn.holdArg = leaves[i]
 			vals[i] = arg(sig.Params[i], ci.Args[i])
+			l.fn.holdArg = false
 		}
+		l.releaseHolds(mark)
 	}
 	if ci.ArgsFirst {
 		// k * v is v.scale(k) with k written first: evaluated before
