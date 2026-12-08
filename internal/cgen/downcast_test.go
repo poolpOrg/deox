@@ -1,0 +1,125 @@
+package cgen
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/poolpOrg/deox/internal/checker"
+)
+
+// TestTypeIDStable pins a type id: the hash of the canonical key, the
+// same in every build of the compiler, on every host and target. An id
+// that changed would still agree within one program, but a program's
+// tables are what as? compares, and a stable id keeps a build
+// reproducible (SPEC §10).
+func TestTypeIDStable(t *testing.T) {
+	g := &Gen{tids: map[uint64]string{}}
+	if got, want := g.tidC(g.typeID("main.Sq")), "0x"+tidHex("main.Sq"); got != want+"ull" {
+		t.Fatalf("typeID(main.Sq) = %s, want %sull", got, want)
+	}
+	const pinned = "0x9bd5a0ca35ba8e21ull"
+	if got := g.tidC(g.typeID("prelude.Option[int]")); got != pinned {
+		t.Errorf("typeID(prelude.Option[int]) = %s, want %s: the hash or its domain changed", got, pinned)
+	}
+}
+
+// tidHex is the FNV-1a 64 of the domain and key, written out here as
+// the definition the generator must keep.
+func tidHex(key string) string {
+	h := uint64(14695981039346656037)
+	for _, b := range []byte(tidDomain + key) {
+		h ^= uint64(b)
+		h *= 1099511628211
+	}
+	return hex16(h)
+}
+
+func hex16(v uint64) string {
+	const digits = "0123456789abcdef"
+	b := make([]byte, 16)
+	for i := 15; i >= 0; i-- {
+		b[i] = digits[v&15]
+		v >>= 4
+	}
+	return string(b)
+}
+
+// TestTypeIDCollision checks that two different keys with one id are a
+// compile error rather than two types as? cannot tell apart: the
+// program's set is primed with another key at the id one key takes.
+func TestTypeIDCollision(t *testing.T) {
+	g := &Gen{tids: map[uint64]string{}}
+	id := g.typeID("main.A")
+	g.tids = map[uint64]string{id: "main.B"}
+	g.typeID("main.A")
+	if len(g.errs) != 1 || !strings.Contains(g.errs[0], "the types main.B and main.A have one type id") {
+		t.Fatalf("errors = %q, want one collision", g.errs)
+	}
+}
+
+// TestTypeIDAcrossUnits builds a program of two packages that each box
+// the same type into the same interface, one C unit per package
+// (GeneratePackages): each unit has a table of its own, and both carry
+// the same type id, which is what as? compares across them.
+func TestTypeIDAcrossUnits(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{
+		"deox.mod": "module example.com/tids\n",
+		"main.dx": `import "example.com/tids/shapes"
+
+fn main() {
+    let a: shapes.Shape = shapes.Sq{ s: 2 }
+    let b = shapes.make(3)
+    println(f"{(a as? shapes.Sq or shapes.Sq{ s: 0 }).s} {(b as? shapes.Sq or shapes.Sq{ s: 0 }).s}")
+}
+`,
+		"shapes/shapes.dx": `pub interface Shape {
+    fn area() -> int
+}
+
+pub struct Sq {
+    pub s: int
+}
+
+pub fn (q: Sq) area() -> int => q.s * q.s
+
+pub fn make(s: int) -> Shape => Sq{ s: s }
+`,
+	}
+	for name, src := range files {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	info, errs := checker.CheckDir(checker.Config{StdRoot: "../../std"}, dir)
+	if len(errs) > 0 {
+		t.Fatalf("check: %v", errs[0])
+	}
+	units, err := GeneratePackages(info, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	table := regexp.MustCompile(`static const struct \w+_vt (dxv_\w*Sq\w*) = \{ (0x[0-9a-f]{16}ull),`)
+	ids := map[string]bool{}
+	tables := 0
+	for _, u := range units {
+		for _, m := range table.FindAllStringSubmatch(u.C, -1) {
+			tables++
+			ids[m[2]] = true
+		}
+	}
+	if tables < 2 || len(ids) != 1 {
+		t.Fatalf("Sq's tables: %d, with ids %v; want one in each unit, all with one id", tables, ids)
+	}
+	want := "0x" + tidHex("example.com/tids/shapes.Sq") + "ull"
+	if !ids[want] {
+		t.Errorf("Sq's id is %v, want %s", ids, want)
+	}
+}

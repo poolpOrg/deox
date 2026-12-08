@@ -920,10 +920,12 @@ module.exports = grammar({
     weak_expression: $ => prec(PREC.unary, seq('weak', $._expression)),
 
     // x as T: a conversion. It binds tighter than * and looser than a
-    // prefix operator, so -x as u8 converts -x.
+    // prefix operator, so -x as u8 converts -x. x as? T is the downcast
+    // of an interface value: the ? right after as is the operator's.
     as_expression: $ => prec.left(PREC.as, seq(
       field('value', $._expression),
       'as',
+      optional(field('downcast', '?')),
       field('type', $._type),
     )),
 

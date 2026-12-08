@@ -1,0 +1,15 @@
+import "example.com/secretdown/keys"
+
+fn first[T](v: keys.Thing) -> bool {
+    return match v as? T {
+        Some(_) => true
+        None    => false
+    }
+}
+
+fn main() {
+    let v = keys.key(3)
+    discard v as? keys.Key
+    discard v as? keys.Plain
+    println(f"{keys.number(v)} {first[keys.Key](v)} {first[keys.Plain](v)}")
+}

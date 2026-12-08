@@ -1,0 +1,53 @@
+// x as? T: what the checker refuses (SPEC §3.1).
+unit m
+
+interface Shape {
+    fn area() -> int
+}
+
+struct Sq {
+    s: int
+}
+
+fn (q: Sq) area() -> int => q.s * q.s
+
+struct Other {
+    x: int
+}
+
+struct Res {
+    n: int
+}
+
+fn (r: own Res) drop() { }
+
+fn (r: Res) area() -> int => r.n
+
+struct Box2[T] {
+    v: T
+}
+
+fn (b: Box2[T]) area() -> int => 2
+
+fn escape() -> Res? {
+    let v: Shape = Res{ n: 1 }
+    return v as? Res  // ERROR "cannot return a borrow as an owned value"
+}
+
+fn holds[T](v: Shape) -> bool {
+    return match v as? T {
+        Some(_) => true
+        None    => false
+    }
+}
+
+fn main() {
+    let v: Shape = Sq{ s: 2 }
+    let n = 3
+    discard n as? Sq            // ERROR "as? reads the concrete type an interface value holds, and this value's type, int, is known already"
+    discard v as? Other         // ERROR "as? Other is never Some: Other does not implement Shape"
+    discard v as? Shape         // ERROR "the value is a Shape already: as? Shape is always Some"
+    discard v as? Sq?           // ERROR "as? Sq?: a downcast is already an Option"
+    discard v as? Box2[f64[m]]  // ERROR "carries units, and a box keeps none"
+    discard holds[int](v)       // ERROR "this instance of holds has int for T, whose as? T at"
+}

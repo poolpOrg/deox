@@ -3659,6 +3659,9 @@ func (c *Checker) carryOp(callee *operand, e *ast.CallExpr) *operand {
 
 // conversion handles T(x) and T(), and T.truncate(x) and T.saturate(x).
 func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) *operand {
+	if e.Downcast {
+		return c.downcast(callee, e)
+	}
 	if callee.conv == "rescale" {
 		return c.rescale(callee, e)
 	}
@@ -4917,6 +4920,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	c.checkFromRaw(callee.fn, binds, e.At)
 	if gpuAtomic(callee.fn) {
 		c.checkGPUAtomic(callee.fn, binds, e.At)
+	}
+	if callee.fn != nil && len(binds) > 0 {
+		c.recordInstance(callee.fn, binds, e.At)
 	}
 	if gpuFast(callee.fn) {
 		c.checkGPUFast(callee.fn, binds, e.At)

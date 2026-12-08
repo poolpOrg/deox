@@ -1,0 +1,146 @@
+// x as? T reads the concrete type an interface value holds (SPEC
+// §3.1): an Option[T] that borrows the box's value, Some when the box
+// holds a T and None otherwise, on both backends alike (TestLLVMBackend
+// compares the two runs line for line). A value kept from the borrow is
+// a copy, dropped once; the box keeps its own.
+interface Shape {
+    fn area() -> int
+}
+
+interface Named {
+    fn name() -> string
+}
+
+struct Sq {
+    s: int
+}
+
+fn (q: Sq) area() -> int => q.s * q.s
+
+fn (q: Sq) name() -> string => "square"
+
+struct Circle {
+    r: int
+    label: string
+}
+
+fn (c: Circle) area() -> int => 3 * c.r * c.r
+
+fn (c: Circle) name() -> string => c.label
+
+struct Res {
+    n: int
+}
+
+fn (r: own Res) drop() => println(f"drop res {r.n}")
+
+fn (r: Res) area() -> int => r.n
+
+fn describe(v: Shape) -> string {
+    if let Some(q) = v as? Sq {
+        return f"square {q.s}"
+    }
+    let c = v as? Circle or return "other"
+    return f"circle {c.r} {c.label}"
+}
+
+// The same type behind two interfaces: one type id in both tables.
+fn named(v: Named) -> string {
+    return match v as? Sq {
+        Some(q) => f"named square {q.s}"
+        None    => match v as? Circle {
+            Some(c) => f"named circle {c.label}"
+            None    => "named other"
+        }
+    }
+}
+
+// ? on the Option.
+fn radius(v: Shape) -> int? {
+    let c = (v as? Circle)?
+    return Some(c.r)
+}
+
+// A type parameter, concrete in each instance.
+fn holds[T](v: Shape) -> bool {
+    return match v as? T {
+        Some(_) => true
+        None    => false
+    }
+}
+
+// A copy kept past the statement: its string is counted once more, and
+// dropped once with the copy.
+fn kept(vs: List[Shape]) -> List[Circle] {
+    let mut out = [Circle][]
+    for v in vs {
+        if let Some(c) = v as? Circle {
+            out.push(c)
+        }
+    }
+    return out
+}
+
+// A value that cannot be copied is read where it is, never kept.
+fn peek(v: Shape) -> int {
+    return match v as? Res {
+        Some(r) => r.n
+        None    => -1
+    }
+}
+
+struct ParseError {
+    line: int
+}
+
+fn (e: ParseError) message() -> string => f"bad line {e.line}"
+
+fn parse(n: int) -> Result[int, ParseError] {
+    if n < 0 {
+        return Err(ParseError{ line: -n })
+    }
+    return Ok(n)
+}
+
+// An Error is an interface too: as? reads the box it is given, and the
+// box wrap makes is a type of its own, so a wrapped error answers None.
+fn which(e: Error) -> string {
+    return match e as? ParseError {
+        Some(p) => f"parse error at {p.line}"
+        None    => f"other: {e.message()}"
+    }
+}
+
+fn errors() {
+    let plain: Result[int, Error] = match parse(-3) {
+        Ok(v)  => Ok(v)
+        Err(e) => Err(e)
+    }
+    match plain {
+        Ok(_)  => { }
+        Err(e) => println(which(e))
+    }
+    match parse(-4).wrap("reading") {
+        Ok(_)  => { }
+        Err(e) => println(which(e))
+    }
+}
+
+fn main() {
+    let shapes: List[Shape] = [Sq{ s: 2 }, Circle{ r: 3, label: "c" + "1" }, Res{ n: 7 }]
+    for v in shapes {
+        println(describe(v))
+        println(f"radius {radius(v) or -1} sq {holds[Sq](v)} circle {holds[Circle](v)}")
+        println(f"peek {peek(v)}")
+    }
+    let cs = kept(shapes)
+    println(f"kept {cs.len()} {cs[0].label}")
+    let n1: Named = Sq{ s: 5 }
+    let n2: Named = Circle{ r: 1, label: "n" + "2" }
+    println(named(n1))
+    println(named(n2))
+    // A value lent to an interface parameter, with no box of its own.
+    println(describe(Circle{ r: 4, label: "lent" }))
+    println(describe(Sq{ s: 9 }))
+    errors()
+}

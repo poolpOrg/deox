@@ -3946,6 +3946,9 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		return g.genBuiltinCall(x, ci, consume)
 	case checker.CallConversion:
 		t := g.subst(ci.ConvType)
+		if ci.Conv == "downcast" {
+			return g.genDowncast(t, ci.Args[0])
+		}
 		if ci.Conv == "shuffle" {
 			return g.simdShuffle(t, ci)
 		}
@@ -4628,7 +4631,8 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 	// drop: destroy the boxed value and free the box.
 	dropName := name + "_drop"
 	fmt.Fprintf(&sb, "static void %s(dx_hdr *h) { %s *b = (%s *)h; %s dx_box_free(&b->hdr); }\n", dropName, box, box, g.dropStmt(concrete, "b->val"))
-	var entries []string
+	// tid: the concrete type, which x as? T compares (typeID).
+	entries := []string{g.tidC(g.typeID(types.KeyString(concrete)))}
 	entries = append(entries, dropName)
 	for _, m := range it.Methods {
 		inst := g.methodInstance(concrete, m.Name, nil, nil)
