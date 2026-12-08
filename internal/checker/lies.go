@@ -46,7 +46,14 @@ func (c *Checker) noteLie(op *operand) {
 		}
 		return
 	}
-	places := c.placesOf(op)
+	// A borrow joined with a value one branch made, or an or whose
+	// fallback makes one, is not a part of a parameter; a constant in a
+	// branch is not such a value (joinValues, orExpr).
+	if op.lieOwns {
+		fs.liesNot = true
+		return
+	}
+	places := append(c.placesOf(op), op.lieAlso...)
 	if len(places) == 0 {
 		fs.liesNot = true
 		return
@@ -82,8 +89,12 @@ func (c *Checker) recordLie(fd *funcDecl, fs *funcState) {
 
 // ownsNothing says whether the returned op is a constant that holds no
 // buffer of its own: a literal, or an enum variant without a payload
-// (None among them), written bare or qualified.
+// (None among them), written bare or qualified. A variable is never
+// one, whatever its name: a local named Empty is not the variant.
 func ownsNothing(op *operand) bool {
+	if op.v != nil {
+		return false
+	}
 	e := op.expr
 	for {
 		p, ok := e.(*ast.ParenExpr)

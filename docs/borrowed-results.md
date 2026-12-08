@@ -263,19 +263,24 @@ needs a reason a slice may be lent and a file may not.
    parameter every return of a non-trivial value result gives a part
    of (`Info.Lies`, internal/checker/lies.go). A constant that owns
    nothing, `None`, a variant with no payload or a literal, lies
-   wherever the rest does; a value made here or a part of another
-   parameter makes the result its own. The fact is recorded beside the
+   wherever the rest does, and a variable is never one whatever its
+   name; a value made here or a part of another parameter makes the
+   result its own, and so does an `if`, a `match` or an `or` one of
+   whose branches or fallback makes such a value. The fact is recorded beside the
    signature and changes nothing yet: a call of a function whose
    result lies only by inference still gives an owned result, so a
    function returning one is a value of its own for now, and a cycle
    lies in nothing. On std, all 19 non-trivial value results declared
    `-> borrow T` lie, by their bodies, in the parameter they name
-   (TestLiesAgreeWithWritten), and 107 more lie in a parameter with
+   (TestLiesAgreeWithWritten), and 90 more lie in a parameter with
    nothing written. TestLies holds the rule on a program: a field, an
    element through a call, the parameter whole, a payload, the other
-   parameter, a constant on one path; and a part of either parameter,
-   a value made here, literals in each arm and a trivial result, which
-   lie in nothing.
+   parameter, a constant on one path, an `or` whose fallback is of
+   the same parameter, a closure's returns left aside; and a part of
+   either parameter, a value made here, literals in each arm, a
+   trivial result, a closure's result, a local named like a variant,
+   and an `or` or an `if` one of whose sides is made, which lie in
+   nothing.
 
    *2b, left.* The signature carries the fact where `ResultBorrow` and
    `From` are read: a call of such a function gives a result that is a
