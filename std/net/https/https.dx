@@ -229,7 +229,7 @@ fn (c: Client) exchange(req: http.Request, stop: chan ()) -> http.Response! {
     let out = c.http.outgoing(req)?
     let origin = req.url.host_port()
     // Over HTTP/3 where the origin said so, unless that failed.
-    if let Some(result) = c.over_h3(origin, req.url.host, out) { return result }
+    if let Some(result) = c.over_h3(origin, req.url.host, out, stop) { return result }
     if let Some(cc) = c.pooled(c.pool_key(origin)) {
         match cc.send(out, stop) {
             Ok(resp) => return Ok(resp)

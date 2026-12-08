@@ -30,8 +30,11 @@ pub fn dial(addr: string, cfg: quic.ClientConfig) -> ClientConn! {
 }
 
 /// HTTP/3 over a connection whose handshake agreed on h3.
-pub fn connect(conn: quic.Conn) -> ClientConn! {
-    let lim = limits()
+pub fn connect(conn: quic.Conn) -> ClientConn! => connect_with(conn, limits())
+
+/// connect, reading responses under lim rather than limits(): what a
+/// client that has limits of its own passes, as https does.
+pub fn connect_with(conn: quic.Conn, lim: Limits) -> ClientConn! {
     let p = peer(lim)
     match start(conn, lim, false, p.copy()) {
         Ok(_)  => { }
@@ -49,7 +52,16 @@ pub fn (cc: ClientConn) close() => cc.conn.close(h3_no_error, "")
 /// Reset(H3_REQUEST_REJECTED) without being sent. A streaming request
 /// (http.streaming_request) is sent as its producer makes it, as open
 /// sends it.
-pub fn (cc: ClientConn) send(req: http.Request) -> http.Response! => cc.send_with(req, false)
+pub fn (cc: ClientConn) send(req: http.Request) -> http.Response! {
+    return cc.send_with(req, never(), false)
+}
+
+/// send, given up with Cancelled once stop receives or closes, during
+/// the head or the body: what a caller with a deadline of its own
+/// passes, as https does with its timeout.
+pub fn (cc: ClientConn) send_until(req: http.Request, stop: chan ()) -> http.Response! {
+    return cc.send_with(req, stop, false)
+}
 
 /// send, with the request in 0-RTT where the connection can: dialed
 /// with a config whose early_data is set, resuming with a ticket that
@@ -60,14 +72,14 @@ pub fn (cc: ClientConn) send(req: http.Request) -> http.Response! => cc.send_wit
 /// request goes as send sends it, once.
 pub fn (cc: ClientConn) send_early(req: http.Request) -> http.Response! {
     if !safe_early(req.method) { return Err(Error.Http(err: http.Error.Malformed(what: f"a {req.method} request sent early: only GET, HEAD and OPTIONS may be replayed safely"))) }
-    return cc.send_with(req, true)
+    return cc.send_with(req, never(), true)
 }
 
 // The methods a request sent in 0-RTT may have (RFC 8470 §4).
 fn safe_early(method: string) -> bool => method == "GET" || method == "HEAD" || method == "OPTIONS"
 
-fn (cc: ClientConn) send_with(req: http.Request, early: bool) -> http.Response! {
-    let (head, body) = cc.open_with(req, never(), early)?
+fn (cc: ClientConn) send_with(req: http.Request, stop: chan (), early: bool) -> http.Response! {
+    let (head, body) = cc.open_with(req, stop, early)?
     let mut b = body
     let mut whole = ""
     loop {

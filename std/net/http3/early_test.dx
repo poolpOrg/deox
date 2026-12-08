@@ -72,7 +72,7 @@ fn early_sim_client(addr: string, root: string, out: chan string) {
     let g = task.group()
     let (cc, pa, po) = (second.copy(), addr, posted)
     g.start(fn() {
-        let r = cc.send_with(http.request("POST", f"https://{pa}/early", "x") or panic("a request"), true) or panic("the early POST")
+        let r = cc.send_with(http.request("POST", f"https://{pa}/early", "x") or panic("a request"), never(), true) or panic("the early POST")
         po <- r.status
     })
     let got = second.send_early(http.request("GET", f"https://{addr}/early", "") or panic("a request")) or panic("the early GET")

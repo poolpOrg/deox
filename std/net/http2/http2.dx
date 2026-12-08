@@ -138,12 +138,22 @@ pub struct Client {
     /// How long a connection without a request in progress is kept.
     /// Zero or less keeps it until the server closes it.
     pub idle_timeout: time.Duration
+    /// How long a request waits for its response's head, from when the
+    /// connection takes it, queued for a stream or sent: past it the
+    /// stream is reset and the call fails with http's Timeout. Zero or
+    /// less is no limit but the caller's stop.
+    pub head_timeout: time.Duration
+    /// How long a streamed body (open) may go without a byte while its
+    /// reader waits for one: past it, the same. A reader that has not
+    /// read what came is not waiting. Zero or less is no limit.
+    pub read_timeout: time.Duration
 }
 
 /// A client's defaults: the limits of http.client(), limits(), 60
-/// seconds for a write and 90 for an idle connection.
+/// seconds for a write, 90 for an idle connection, 30 for a response's
+/// head and 60 for a body that stalls.
 pub fn client() -> Client {
-    return Client{ limits: http.client().limits, h2: limits(), write_timeout: 60 * time.second, idle_timeout: 90 * time.second }
+    return Client{ limits: http.client().limits, h2: limits(), write_timeout: 60 * time.second, idle_timeout: 90 * time.second, head_timeout: 30 * time.second, read_timeout: 60 * time.second }
 }
 
 /// Why a request over HTTP/2 failed. A response with an error status

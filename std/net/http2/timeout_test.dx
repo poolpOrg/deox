@@ -1,0 +1,88 @@
+// A client's own clocks against a server that answers nothing, or
+// stops halfway (hunt-18, H18-3): before them, a call waited for as
+// long as its caller's stop, which a never-closing channel made for
+// ever.
+import "net"
+import "net/http"
+import "task"
+import "time"
+
+// A server that reads the preface and the request, writes wire, then
+// holds the connection open, saying nothing more, until the test ends.
+fn silent_server(wire: string) -> (string, task.Group) {
+    let l = net.listen("127.0.0.1:0") or panic("listen")
+    let addr = l.addr()
+    let g = task.group()
+    let mut listener = Some(l)
+    g.start(fn() {
+        if let Some(l) = listener.take() {
+            let c = l.accept() or return
+            discard c.read(65536)
+            discard c.write(wire)
+            loop {
+                let more = c.read(65536) or return
+                if more.len() == 0 { return }
+            }
+        }
+    })
+    return (addr, g)
+}
+
+fn quick() -> Client {
+    let mut cfg = client()
+    cfg.head_timeout = 300 * time.millisecond
+    cfg.read_timeout = 300 * time.millisecond
+    return cfg
+}
+
+fn get_req(addr: string) -> http.Request {
+    let req = http.request("GET", f"http://{addr}/", "") or panic("request")
+    return http.client().outgoing(req) or panic("outgoing")
+}
+
+// The server's SETTINGS (empty or as given) and its ACK of the client's.
+fn hello(settings: string) -> string {
+    return frame(frame_settings, 0, 0, settings) + frame(frame_settings, flag_ack, 0, "")
+}
+
+@test fn a_head_that_never_comes_times_out() {
+    let (addr, server) = silent_server(hello(""))
+    let cc = connect(net.dial(addr) or panic("dial"), quick())
+    let t0 = time.now()
+    match cc.send(get_req(addr), chan ()(1)) {
+        Ok(r)  => panic(f"answered {r.status}")
+        Err(e) => assert(e.message() == "http: timeout", e.message())
+    }
+    let took = time.now() - t0
+    assert(took >= 300000000 && took < 3000000000, f"after {took} ns")
+    cc.close()
+}
+
+@test fn a_body_that_stalls_times_out_while_its_reader_waits() -> ()! {
+    // The head of stream 1, :status 200, with no end; then nothing.
+    let (addr, server) = silent_server(hello("") + frame(frame_headers, flag_end_headers, 1, "\x88"))
+    let cc = connect(net.dial(addr) or panic("dial"), quick())
+    let (head, body) = cc.open(get_req(addr), chan ()(1))?
+    assert(head.status == 200, f"{head.status}")
+    let mut b = body
+    let t0 = time.now()
+    match b.next(100) {
+        Ok(p)  => panic(f"read {p.len()} bytes")
+        Err(e) => assert(e.message() == "http: timeout", e.message())
+    }
+    assert(time.now() - t0 < 3000000000, "within the read timeout's reach")
+    cc.close()
+    return Ok
+}
+
+@test fn a_server_that_allows_no_stream_is_not_usable() {
+    // SETTINGS_MAX_CONCURRENT_STREAMS = 0.
+    let (addr, server) = silent_server(hello("\x00\x03\x00\x00\x00\x00"))
+    let cc = connect(net.dial(addr) or panic("dial"), quick())
+    match cc.send(get_req(addr), chan ()(1)) {
+        Ok(r)  => panic(f"answered {r.status}")
+        Err(e) => assert(e.message() == "http: timeout", e.message())
+    }
+    assert(!cc.usable(), "still taken for usable")
+    cc.close()
+}
