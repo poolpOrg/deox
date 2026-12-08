@@ -211,6 +211,44 @@ Two methods are known, and the plan is the second.
      image's degree in y, which grows as d^k: 52 for a product of
      three factors in four variables of degree 3 each. Wang's
      lifting remains the way to large inputs if they are asked for.
+
+     *Measured where it stops* (main at d7c95e2b6). The inputs were
+     products of 2, 3 and 4 random factors with coefficients from
+     -5 to 5, whose degrees sum to D, the product's total degree.
+     Dense factors hold every monomial up to their degree; sparse
+     ones have one term per variable and a constant. Each case was
+     capped at 30 s and 4 GB:
+
+     | variables | under 1 s | 1 to 30 s | over 30 s |
+     |---|---|---|---|
+     | 3 | D ≤ 5 dense, D ≤ 6 sparse | D = 6 dense (5 to 10 s), D = 8 sparse (3.3 s) | D = 8 dense |
+     | 4 | D ≤ 3 dense, D ≤ 6 sparse with 2 or 3 factors | D = 4 (1.3 to 1.7 s) | D ≥ 5 dense, D = 5 sparse with 4 factors |
+     | 5 | D ≤ 3 (0.6 s), D ≤ 6 sparse with 2 factors | D = 8 sparse with 2 factors (3.3 s) | D ≥ 4 dense, D ≥ 4 sparse with 3 or 4 factors |
+     | 6 | D = 2 (70 ms), D = 3 sparse with 2 factors (0.4 s) | D = 4 and 5 sparse with 2 factors (15 and 4 s), D = 3 with 3 factors (22 to 28 s) | D = 3 dense with 2 factors, D = 6 sparse with 2, D ≥ 4 with 3 or 4 |
+
+     In every case the image split into exactly the factors f was
+     built from, so the recombination never searched past its first
+     subsets. The time is the factoring of the image in two
+     variables, nearly all of it. Its degree in y was 20 in three
+     variables, 100 in four, 192 in five and 580 to 768 in six, and
+     the lift in y runs one step per degree. sym's 800 SymPy vectors
+     are far from this: the slowest `factor` takes 1.3 ms, all 800
+     take 157 ms.
+
+     Wang's lifting would lift each variable in turn to its own
+     degree, at most D, rather than one variable to d^(k-1). The
+     cases past 30 s above would come down to the tens or hundreds
+     of milliseconds SymPy takes on them. Building it means:
+     - a multivariate diophantine solver;
+     - distributing the leading coefficient by Wang's test, with
+       evaluation points chosen so that the images of its factors
+       have distinct prime divisors;
+     - retrying at another point when a choice is unlucky.
+
+     That is about 1,200 to 1,800 lines, two to three weeks. It
+     should be checked against Wang's own examples. It becomes worth
+     building when a program needs four variables or more past
+     degree 4. None does today.
    - **No prime power.** Measured on that four-variable product, the
      two lifts ran 67 and 35 steps in y. The lifted factors'
      coefficients reached 49 bits (numerator and denominator
