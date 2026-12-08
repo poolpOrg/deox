@@ -306,7 +306,7 @@
   "preset": {
    "args": "c notes.txt notes.pack",
    "files": {
-    "notes.txt": "deox notes\n\n- a value has one owner, and the owner drops it at the end of its scope\n- a ref borrows, a weak may be gone, an own moves\n- a task is cheap: spawn one per connection, per file, per job\n- errors are values; a Result cannot be dropped on the floor\n- no tracing collector, so nothing waits to be freed\n"
+    "notes.txt": "deox notes\n\n- a value is copied where it is taken; a resource has one owner, which drops it at the end of its scope\n- a function that keeps a resource takes it; one that only reads it borrows\n- a task is cheap: spawn one per connection, per file, per job\n- errors are values; a Result cannot be dropped on the floor\n- no tracing collector, so nothing waits to be freed\n"
    }
   }
  },
@@ -347,7 +347,7 @@
    "args": "the\\s+\\w+er poem.txt notes.txt",
    "files": {
     "poem.txt": "The platypus, when evening falls,\nputs down the laptop, leaves the halls,\nand swims a while, and thinks of none\nof all the builds it has begun.\n\nThe river does not run a test.\nThe river does not know the rest.\nIt only carries, cold and wide,\nwhatever floats along its side.\n",
-    "notes.txt": "deox notes\n\n- a value has one owner, and the owner drops it at the end of its scope\n- a ref borrows, a weak may be gone, an own moves\n- a task is cheap: spawn one per connection, per file, per job\n- errors are values; a Result cannot be dropped on the floor\n- no tracing collector, so nothing waits to be freed\n"
+    "notes.txt": "deox notes\n\n- a value is copied where it is taken; a resource has one owner, which drops it at the end of its scope\n- a function that keeps a resource takes it; one that only reads it borrows\n- a task is cheap: spawn one per connection, per file, per job\n- errors are values; a Result cannot be dropped on the floor\n- no tracing collector, so nothing waits to be freed\n"
    }
   }
  },
@@ -395,7 +395,7 @@
    "args": "poem.txt notes.txt",
    "files": {
     "poem.txt": "The platypus, when evening falls,\nputs down the laptop, leaves the halls,\nand swims a while, and thinks of none\nof all the builds it has begun.\n\nThe river does not run a test.\nThe river does not know the rest.\nIt only carries, cold and wide,\nwhatever floats along its side.\n",
-    "notes.txt": "deox notes\n\n- a value has one owner, and the owner drops it at the end of its scope\n- a ref borrows, a weak may be gone, an own moves\n- a task is cheap: spawn one per connection, per file, per job\n- errors are values; a Result cannot be dropped on the floor\n- no tracing collector, so nothing waits to be freed\n"
+    "notes.txt": "deox notes\n\n- a value is copied where it is taken; a resource has one owner, which drops it at the end of its scope\n- a function that keeps a resource takes it; one that only reads it borrows\n- a task is cheap: spawn one per connection, per file, per job\n- errors are values; a Result cannot be dropped on the floor\n- no tracing collector, so nothing waits to be freed\n"
    }
   }
  },
@@ -409,7 +409,7 @@
    "args": "c texts.tar poem.txt notes.txt",
    "files": {
     "poem.txt": "The platypus, when evening falls,\nputs down the laptop, leaves the halls,\nand swims a while, and thinks of none\nof all the builds it has begun.\n\nThe river does not run a test.\nThe river does not know the rest.\nIt only carries, cold and wide,\nwhatever floats along its side.\n",
-    "notes.txt": "deox notes\n\n- a value has one owner, and the owner drops it at the end of its scope\n- a ref borrows, a weak may be gone, an own moves\n- a task is cheap: spawn one per connection, per file, per job\n- errors are values; a Result cannot be dropped on the floor\n- no tracing collector, so nothing waits to be freed\n"
+    "notes.txt": "deox notes\n\n- a value is copied where it is taken; a resource has one owner, which drops it at the end of its scope\n- a function that keeps a resource takes it; one that only reads it borrows\n- a task is cheap: spawn one per connection, per file, per job\n- errors are values; a Result cannot be dropped on the floor\n- no tracing collector, so nothing waits to be freed\n"
    }
   }
  },
@@ -501,7 +501,7 @@
    "args": "poem.txt notes.txt",
    "files": {
     "poem.txt": "The platypus, when evening falls,\nputs down the laptop, leaves the halls,\nand swims a while, and thinks of none\nof all the builds it has begun.\n\nThe river does not run a test.\nThe river does not know the rest.\nIt only carries, cold and wide,\nwhatever floats along its side.\n",
-    "notes.txt": "deox notes\n\n- a value has one owner, and the owner drops it at the end of its scope\n- a ref borrows, a weak may be gone, an own moves\n- a task is cheap: spawn one per connection, per file, per job\n- errors are values; a Result cannot be dropped on the floor\n- no tracing collector, so nothing waits to be freed\n"
+    "notes.txt": "deox notes\n\n- a value is copied where it is taken; a resource has one owner, which drops it at the end of its scope\n- a function that keeps a resource takes it; one that only reads it borrows\n- a task is cheap: spawn one per connection, per file, per job\n- errors are values; a Result cannot be dropped on the floor\n- no tracing collector, so nothing waits to be freed\n"
    }
   }
  },

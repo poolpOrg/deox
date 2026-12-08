@@ -37,7 +37,7 @@
   <p class="kicker">Security</p>
   <h1 class="h1">What safe code cannot do</h1>
   <p class="lede">Safe deox code cannot read freed memory, overrun a buffer, dereference null, or race on shared data. Here is how each promise is kept, and where it stops, with the source of every claim.</p>
-  <p class="status"><b>Status:</b> deox is young, and nothing in it has been audited. The checks below are in the compiler and the runtime now. Stack canaries, landing pads for indirect branches, PIE and full RELRO are on by default; the sandboxes are a design, not yet built.</p>
+  <p class="status"><b>Status:</b> deox is young, and nothing in it has been audited. The checks below are in the compiler and the runtime now. Stack canaries, landing pads for indirect branches, PIE and full RELRO are on by default.</p>
   <p class="legend"><span class="tag strong">Today</span> is in the compiler, the standard library or the tools now. <span class="tag road">On the roadmap</span> is a design sketch or an open issue, not a promise.</p>
   <ul class="road">
     <li><a href="#memory">Memory safety without lifetimes</a></li>
@@ -68,7 +68,7 @@ fn port_of(c: Config) -&gt; u16 =&gt; c.port or 8080</pre><p class="src">Source:
   <h2 class="h2"><span>02</span> Checks that stay on</h2>
   <span class="tag strong">Today</span>
   <ul class="claims">
-<li class="claim"><h4>Overflow, bounds and empty Options trap, in every build.</h4><p>Integer overflow, an index out of range, a map key that is not there and a forced unwrap of nothing each stop the program with a defined trap. No build flag turns them off: deox takes Swift's stance, and rejects Nim's <code>-d:danger</code> and the wrapping overflow of Rust's release builds. Wrapping, saturating and checked arithmetic are functions called by name.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/security.dx">// Every index is checked, and a check the loop proves is left out.
+<li class="claim"><h4>Overflow, bounds and empty Options trap, in every build.</h4><p>Integer overflow, an index out of range, a map key that is not there and a forced unwrap of nothing each stop the program with a defined trap, and under <code>deox run</code>, <code>deox test</code> or <code>-g</code> its message gives the values and the place: <code>index out of range: 3 for length 3, at main.dx:4:19</code>. No build flag turns them off: deox takes Swift's stance, and rejects Nim's <code>-d:danger</code> and the wrapping overflow of Rust's release builds. Wrapping, saturating and checked arithmetic are functions called by name.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/security.dx">// Every index is checked, and a check the loop proves is left out.
 fn sum(xs: []u64) -&gt; u64? {
     let mut t: u64 = 0
     for i in 0..xs.len() {
@@ -195,7 +195,7 @@ mix.render  app/mix.dx:12
 <li><span class="tag strong">Today</span> <b>Held to what OpenBSD enforces:</b> a test fails if deox gives OpenBSD's compiler or linker anything that turns its protections off, or if the runtime makes a raw system call or maps memory executable.</li>
 <li><b>Measured:</b> every program of <code>bench/</code> within 2% of <code>-hardening=off</code>, on Linux arm64 in Docker on the M4 Pro, under load, best of ten runs each. The landing pads and pointer signing, added since, cost less than the noise of a loaded machine.</li>
 <li><span class="tag road">On the roadmap</span> The runtime's read-only mappings sealed.</li>
-<li><b>Not taken:</b> seccomp, random relinking, and shadow stacks for now, which the runtime's stack switch would have to switch.</li>
+<li><b>Not taken:</b> random relinking, and shadow stacks for now, which the runtime's stack switch would have to switch.</li>
   </ul>
   <p class="notfit"><b>Not checked:</b> hardware that enforces IBT or BTI, and OpenBSD itself, which no CI runner has (<a href="docs/hardening.html#open-questions">docs/hardening.md, open questions</a>).</p>
   <p class="src">Source: <a href="docs/hardening.html#the-default-flags">docs/hardening.md, the default flags</a> · <a href="bench/RESULTS.html#2026-11-28-hardened-builds-by-default">bench/RESULTS.md, hardened builds by default</a></p>
