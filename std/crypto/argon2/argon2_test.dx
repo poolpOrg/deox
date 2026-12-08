@@ -162,7 +162,7 @@ fn refused(r: string!, want: string) -> bool {
     assert(refused(id("pw", salt, 1, 64, 1, 3), "tag of 3"), "a tag too short")
     assert(refused(id("pw", salt, 1, 64, 1, 0), "tag of 0"), "no tag")
     assert(refused(id("pw", salt, 1, 64, 1, 0x1_0000_0000), "tag of 4294967296"), "a tag too long")
-    assert(!refused(id("", "", 1, 8, 1, 4), ""), "the smallest request is in range")
+    assert(!refused(id("", "01234567", 1, 8, 1, 4), ""), "the smallest request is in range: an empty password, an 8-byte salt")
     assert(!refused(id("pw", salt, 1, 16, 2, 4), ""), "8 KiB per lane is in range")
     let mut p = params(Id, 1, 64, 1)
     assert(match check(p, 32) { Ok(_) => true, Err(_) => false }, "check accepts what derive would")
@@ -207,4 +207,17 @@ fn refused(r: string!, want: string) -> bool {
 
 @bench fn argon2id_64_kib_3_passes(n: int) {
     for _ in 0..n { discard id("password", "0123456789abcdef", 3, 64, 1, 32) }
+}
+
+// A salt is 8 bytes at the least (RFC 9106 §3.1), the empty one refused
+// as a short one is.
+@test fn a_salt_under_eight_bytes_is_refused() {
+    for n in [0, 1, 7] {
+        let salt = "01234567"[..n]
+        match id("pw", salt, 1, 64, 1, 32) {
+            Err(SaltTooShort(got)) => assert(got == n, f"{got} bytes")
+            _                      => panic(f"a salt of {n} bytes")
+        }
+    }
+    assert(match id("pw", "01234567", 1, 64, 1, 32) { Ok(_) => true, Err(_) => false }, "8 bytes are a salt")
 }

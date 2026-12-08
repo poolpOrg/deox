@@ -74,6 +74,8 @@ fn run_keyed[H: hash.Hash + copyable](h: H, op: string, f: List[string]) -> Resu
         return match hkdf.derive(h, ikm, salt, info, n) {
             Ok(okm)                  => Ok(f"ok {hex.encode(okm)}")
             Err(OutputTooLong(_, _)) => Ok("err too-long")
+            // derive expands extract's output, which is never short.
+            Err(KeyTooShort(_, _))   => Ok("err short-key")
         }
     }
     if op == "hkdf-multi" {
@@ -85,6 +87,8 @@ fn run_keyed[H: hash.Hash + copyable](h: H, op: string, f: List[string]) -> Resu
             match hkdf.expand(h, prk, field(info)?, n) {
                 Ok(okm)                  => out.push(hex.encode(okm))
                 Err(OutputTooLong(_, _)) => return Ok("err too-long")
+                // prk is extract's output, which is never short.
+                Err(KeyTooShort(_, _))   => return Ok("err short-key")
             }
         }
         return Ok(f"ok {strings.join(out, ",")}")

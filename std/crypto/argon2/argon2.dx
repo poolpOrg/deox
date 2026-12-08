@@ -100,6 +100,9 @@ pub enum Error {
     /// A password, salt, secret or associated data longer than
     /// 2^32 - 1 bytes; `what` names it.
     InputTooLong(what: string, got: int)
+    /// A salt shorter than 8 bytes, which RFC 9106 §3.1 does not allow:
+    /// 16 random bytes is what a password wants.
+    SaltTooShort(got: int)
 }
 
 /// The error as one line.
@@ -110,6 +113,7 @@ pub fn (e: Error) message() -> string {
         Parallelism(got)        => f"argon2: {got} lanes, where 1 to 16777215 can be asked for"
         TagLength(got)          => f"argon2: a tag of {got} bytes, where 4 to 4294967295 can be asked for"
         InputTooLong(what, got) => f"argon2: a {what} of {got} bytes is longer than 4294967295"
+        SaltTooShort(got)       => f"argon2: a salt of {got} bytes, where at least 8 are needed (16 random bytes for a password)"
     }
 }
 
@@ -2237,6 +2241,7 @@ pub fn derive(p: Params, password: string, salt: string, n: int) -> string! {
     check(p, n)?
     if password.len() > max32 { return Err(InputTooLong(what: "password", got: password.len())) }
     if salt.len() > max32 { return Err(InputTooLong(what: "salt", got: salt.len())) }
+    if salt.len() < 8 { return Err(SaltTooShort(got: salt.len())) }
     let lanes = p.parallelism
     let seg = p.memory_kib / (4 * lanes)
     let s = Shape{ kind: p.kind as int, passes: p.time, lanes: lanes, q: 4 * seg, seg: seg, blocks: 4 * seg * lanes }
