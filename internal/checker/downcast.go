@@ -114,11 +114,20 @@ func secretDowncast(t types.Type, pkg *types.Package) string {
 				return false
 			}
 			seen[x] = true
-			if st, ok := x.Underlying().(*types.Struct); ok && (x.Obj == nil || x.Obj.Pkg != pkg) {
-				for _, f := range st.Fields {
-					if f.Secret {
-						why = fmt.Sprintf("%s's field %s is @secret", x, f.Name)
-						return true
+			if x.Obj == nil || x.Obj.Pkg != pkg {
+				// The declaration's own fields too, not only the
+				// instance's: an instance's are rebuilt (types.Subst),
+				// and a flag a rebuild loses must not let a secret out.
+				for _, u := range []types.Type{x.Underlying(), x.Origin().Underlying()} {
+					st, ok := u.(*types.Struct)
+					if !ok {
+						continue
+					}
+					for _, f := range st.Fields {
+						if f.Secret {
+							why = fmt.Sprintf("%s's field %s is @secret", x, f.Name)
+							return true
+						}
 					}
 				}
 			}

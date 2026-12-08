@@ -36,3 +36,9 @@ pub struct GKey[T] {
 pub fn (k: GKey[T]) id() -> int => 1
 
 pub fn gkey(n: int) -> Thing => GKey[int]{ k: [1, 2, 3, 4], v: n }
+
+// A generic key that is an error too: errors.find's as? meets the same
+// rule in each instance.
+pub fn (k: GKey[T]) message() -> string => "a key"
+
+pub fn gkey_error(n: int) -> Error => GKey[int]{ k: [1, 2, 3, 4], v: n }
