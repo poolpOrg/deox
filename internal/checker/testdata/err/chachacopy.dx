@@ -25,5 +25,10 @@ fn main() {
     let e = encrypt(&s, "two")
     let m = poly1305.new(key) or panic("new")
     let mac_twin = m.copy()  // ERROR "poly1305.Mac cannot be copied"
-    println(f"{a.len()} {b.len()} {d.len()} {e.len()}")
+    let mut n = poly1305.new(key) or panic("new")
+    n.update("first")
+    let first = n.sum()
+    n.update("and more")  // ERROR "n was moved"
+    let second = n.sum()  // ERROR "n was moved"
+    println(f"{a.len()} {b.len()} {d.len()} {e.len()} {first.len()} {second.len()}")
 }

@@ -113,7 +113,9 @@ func TestCLIMistakes(t *testing.T) {
 		{[]string{"check", "helo.dx"}, 1, "deox check: helo.dx: no such file or directory; did you mean hello.dx?\n"},
 		{[]string{"fmt", "nofile.dx"}, 1, "deox fmt: nofile.dx: no such file or directory\n"},
 		{[]string{"check", "empty"}, 1, "deox check: no .dx files in empty for " + runtime.GOOS + "/" + runtime.GOARCH + "\n"},
-		{[]string{"run", "lib"}, 1, "lib has no fn main: a program starts at fn main(); for a package of tests, deox test lib\n"},
+		{[]string{"run", "empty"}, 1, "deox run: no .dx files in empty for " + runtime.GOOS + "/" + runtime.GOARCH + "\n"},
+		{[]string{"build", "-target", "linux/amd65", "hello.dx"}, 2, "deox build: target \"linux/amd65\": unknown architecture \"amd65\"; did you mean amd64? (known: 386, amd64, arm, arm64, riscv32, riscv64, wasm32)\n"},
+		{[]string{"run", "lib"}, 1, "deox run: lib has no fn main: a program starts at fn main(); for a package of tests, deox test lib\n"},
 		{[]string{"test", "hello.dx"}, 2, "deox test: hello.dx is a file; deox test DIR runs the tests of the package in DIR: deox test .\n"},
 	} {
 		out, errs, code := cli(t, cache, dir, "", c.args...)
@@ -218,6 +220,49 @@ func TestFixKeepsImportsUsedInFStrings(t *testing.T) {
 	}
 	if out, errs, code := cli(t, cache, dir, "", "fix", "-n", "main.dx"); code != 0 || out != "" {
 		t.Errorf("deox fix -n: exit %d\n%s%s", code, out, errs)
+	}
+}
+
+// TestFixWrittenOwn checks that deox fix removes own written on a
+// parameter or a receiver of a function with a body (#608 step 10), and
+// leaves it on drop's receiver, in a function type and on a closure's
+// parameter.
+func TestFixWrittenOwn(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `struct Conn {
+    id: int
+}
+
+fn (c: own Conn) drop() => println(f"drop {c.id}")
+
+fn (c: own Conn) close() -> int { return c.id }
+
+fn keep(c: own  Conn, n: own int) -> int => c.id + n
+
+fn sink[T](x: own T) { drop(x) }
+
+fn call(f: fn(own Conn) -> int, c: Conn) -> int => f(c)
+
+fn main() {
+    let f = fn(c: own Conn) -> int => c.id
+    println(f"{keep(Conn{ id: 1 }, 2)} {call(f, Conn{ id: 3 })} {Conn{ id: 4 }.close()}")
+    sink(Conn{ id: 5 })
+}
+`
+	want := strings.NewReplacer("fn (c: own Conn) close", "fn (c: Conn) close", "keep(c: own  Conn, n: own int)", "keep(c: Conn, n: int)", "sink[T](x: own T)", "sink[T](x: T)").Replace(src)
+	path := filepath.Join(dir, "main.dx")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "fix", "main.dx"); code != 0 || strings.Count(out, "Remove own: the body says what it keeps") != 4 {
+		t.Errorf("deox fix: exit %d\n%s%s", code, out, errs)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Errorf("deox fix wrote\n%s\nwant\n%s", got, want)
 	}
 }
 

@@ -751,7 +751,11 @@ Each step stands alone, with its own test:
     for as long as the advertisement holds, which is what a network
     that drops UDP gets; `Client.http3` turns it off. A Config whose
     roots QUIC cannot read, a directory of them, or that carries a
-    client certificate, stays on TCP. `Client.open` stayed on TCP
+    client certificate, stays on TCP. On the server's side, a Config
+    that requires client certificates is a Config error for
+    `listen_quic` and `listen_and_serve_all`: the QUIC handshake asks
+    for none yet, so HTTP/3 would serve, and TCP's Alt-Svc advertise,
+    what mutual TLS refuses; such a server is served over TCP alone. `Client.open` stayed on TCP
     until step 11 streamed HTTP/3's bodies. The client's
     calls now use `random`, which a QUIC connection's IDs and handshake
     need. `net.Udp.send_to` now takes, of the addresses a name

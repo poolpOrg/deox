@@ -38,6 +38,13 @@ import (
 
 // collectionLit checks a collection literal through its lowered block.
 func (c *Checker) collectionLit(e *ast.CollectionLit, want types.Type) *operand {
+	if orig := c.collOrigin(e.Kind); orig != nil && len(e.Types) > 0 && len(e.Types) != len(orig.TypeParams) {
+		// [a, b][...] or [A, B, C]{...}: the parser has said how many
+		// types the literal takes. What parsed of a file with syntax
+		// errors is checked on (the editor's, a package's), and a List
+		// of two arguments would be indexed past its parameters.
+		return c.invalidOp(e.At)
+	}
 	if len(e.Elems) == 0 {
 		return c.emptyCollection(e, want)
 	}

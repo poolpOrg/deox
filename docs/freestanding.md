@@ -134,7 +134,8 @@ fix, a use of:
 - Starting a task, `chan`, `select`, receive and send. Concurrency is the
   host's: it runs its own scheduler, and calls into deox code from
   whichever context it likes.
-- Any standard package marked hosted. `os`, `net`, `process`, `time`
+- Any standard package marked hosted. `os`, `net`'s sockets (its IP
+  addresses are plain code, built everywhere), `process`, `time`
   (the clock half), `runtime`'s profiles and task dumps, `sync`'s
   parking types. A package says so with `@build(os != "none")` on its
   files, which §8.5 already supports, plus a check that a program does
@@ -470,8 +471,8 @@ As a target, `wasm32-wasi` is a host of the hooks above: allocation on
 the module's own heap, `dx_host_write` on `fd_write`, `dx_host_panic` on
 `proc_exit` after the message. The packages that are only computation
 (`json`, `regex`, `zstd`, the hashes and ciphers) work as soon as the
-core does; `os`'s files and `time` follow WASI; `net`, `process`, `pty`
-and `term` come last in WASI and never in a browser.
+core does; `os`'s files and `time` follow WASI; `net`'s sockets,
+`process`, `pty` and `term` come last in WASI and never in a browser.
 
 The steps, after the first three of the freestanding build:
 

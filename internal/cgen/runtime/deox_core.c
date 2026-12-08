@@ -1454,3 +1454,121 @@ __attribute__((noreturn, cold)) void dx_panic_assert(dx_string msg) {
 	*p = 0;
 	dx_panic_cstr(buf);
 }
+
+#ifndef DX_GENERAL_REGS_ONLY
+/* A float, for a panic's message, by hand: what an integer conversion
+ * could not hold. Six significant digits are enough to say which value
+ * it was; NaN and the infinities by name. */
+static char *dx_check_float(char *p, char *end, double v) {
+	if (v != v) return dx_check_put(p, end, "NaN");
+	if (v < 0) {
+		if (p < end) *p++ = '-';
+		v = -v;
+	}
+	if (v > 1.7976931348623157e308) return dx_check_put(p, end, "inf");
+	int exp = 0;
+	while (v >= 1e15) {
+		v /= 10;
+		exp++;
+	}
+	long long whole = (long long)v;
+	p = dx_check_num(p, end, whole);
+	double frac = v - (double)whole;
+	if (exp == 0 && frac > 0) {
+		char d[7];
+		int n = 0;
+		for (int i = 0; i < 6; i++) {
+			frac *= 10;
+			int digit = (int)frac;
+			d[n++] = (char)('0' + digit);
+			frac -= digit;
+		}
+		while (n > 0 && d[n - 1] == '0') n--;
+		if (n > 0 && p < end) *p++ = '.';
+		for (int i = 0; i < n && p < end; i++) *p++ = d[i];
+	}
+	if (exp > 0) {
+		p = dx_check_put(p, end, "e+");
+		p = dx_check_num(p, end, exp);
+	}
+	return p;
+}
+
+#endif
+
+/* A conversion to the integer type named that could not hold the value. */
+__attribute__((noreturn, cold)) void dx_panic_conv_i(const char *to, long long v, const dx_site *s) {
+	char *p = dx_check_msg, *end = dx_check_msg + sizeof dx_check_msg - 1;
+	p = dx_check_put(p, end, "conversion to ");
+	p = dx_check_put(p, end, to);
+	p = dx_check_put(p, end, ": value out of range: ");
+	p = dx_check_num(p, end, v);
+	p = dx_check_site(p, end, s);
+	*p = 0;
+	dx_panic_cstr(dx_check_msg);
+}
+
+__attribute__((noreturn, cold)) void dx_panic_conv_u(const char *to, unsigned long long v, const dx_site *s) {
+	char *p = dx_check_msg, *end = dx_check_msg + sizeof dx_check_msg - 1;
+	p = dx_check_put(p, end, "conversion to ");
+	p = dx_check_put(p, end, to);
+	p = dx_check_put(p, end, ": value out of range: ");
+	char t[24];
+	int k = 0;
+	do {
+		t[k++] = (char)('0' + v % 10);
+		v /= 10;
+	} while (v != 0 && k < (int)sizeof t);
+	while (k > 0 && p < end) *p++ = t[--k];
+	p = dx_check_site(p, end, s);
+	*p = 0;
+	dx_panic_cstr(dx_check_msg);
+}
+
+#ifndef DX_GENERAL_REGS_ONLY
+__attribute__((noreturn, cold)) void dx_panic_conv_f(const char *to, double v, const dx_site *s) {
+	char *p = dx_check_msg, *end = dx_check_msg + sizeof dx_check_msg - 1;
+	p = dx_check_put(p, end, "conversion to ");
+	p = dx_check_put(p, end, to);
+	p = dx_check_put(p, end, ": value out of range: ");
+	p = dx_check_float(p, end, v);
+	p = dx_check_site(p, end, s);
+	*p = 0;
+	dx_panic_cstr(dx_check_msg);
+}
+#endif
+
+/* A key a map does not hold: a string key quoted, cut at 120 bytes. */
+__attribute__((noreturn, cold)) void dx_panic_key_str(dx_string k) {
+	char *p = dx_check_msg, *end = dx_check_msg + sizeof dx_check_msg - 1;
+	p = dx_check_put(p, end, "key not found: \"");
+	const char *d = dx_str_data(k);
+	dx_size n = k.len < 120 ? k.len : 120;
+	for (dx_size i = 0; i < n && p < end; i++) *p++ = d[i];
+	p = dx_check_put(p, end, k.len > 120 ? "...\"" : "\"");
+	*p = 0;
+	dx_panic_cstr(dx_check_msg);
+}
+
+__attribute__((noreturn, cold)) void dx_panic_key_int(long long k) {
+	char *p = dx_check_msg, *end = dx_check_msg + sizeof dx_check_msg - 1;
+	p = dx_check_put(p, end, "key not found: ");
+	p = dx_check_num(p, end, k);
+	*p = 0;
+	dx_panic_cstr(dx_check_msg);
+}
+
+/* An unsigned key, which dx_panic_key_int would print negative above 2^63-1. */
+__attribute__((noreturn, cold)) void dx_panic_key_uint(unsigned long long k) {
+	char *p = dx_check_msg, *end = dx_check_msg + sizeof dx_check_msg - 1;
+	p = dx_check_put(p, end, "key not found: ");
+	char t[24];
+	int n = 0;
+	do {
+		t[n++] = (char)('0' + k % 10);
+		k /= 10;
+	} while (k != 0 && n < (int)sizeof t);
+	while (n > 0 && p < end) *p++ = t[--n];
+	*p = 0;
+	dx_panic_cstr(dx_check_msg);
+}

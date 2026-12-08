@@ -27,6 +27,8 @@
 #
 #	update-playground disk    what the disk holds, and what a run would do
 #	update-playground trim    cut the build cache back now
+#	update-playground weekly  deox-disk.timer's run: apt's cache, the journal,
+#	                          and a count of old kernels and /var/log
 #	update-playground record-deploy DIR
 #	                          record the commit of DIR's checkout in DEPLOY
 #	                          (setup.sh, for live.py's "server deploy")
@@ -123,6 +125,229 @@ record_deploy() {
 	fi
 }
 
+# The self-update: what setup.sh installed of deploy/, the updater, the
+# sandbox, the units and the journal's cap, follows main without anyone
+# running setup.sh. Each run fetches main's head into a clone of root's
+# own (deploy_clone; never /srv/deox/src, which deox-build owns, so that
+# deox-build cannot choose what root installs) and compares the managed
+# files with what is installed, byte for byte. When one differs, the
+# files are taken from the last commit of main whose run of CI's
+# workflow `ci` passed, so that a red main never installs itself; each
+# is checked (`sh -n` for the scripts and a dry `disk` run of the new
+# updater, `systemd-analyze verify` for the units), and only when every
+# one passes are they moved into place, each by a rename in its own
+# directory, so that what runs is the old file or the new one, never a
+# part. A run that is under way keeps the old script; the next run,
+# a minute later, is the new one's. systemd is reloaded only when a unit
+# changed. A file that fails its check moves nothing: the commit goes to
+# SELFUPDATE_FAILED, is not tried again, and /api/health and live.py say
+# so. Nothing else of setup.sh is done here: the packages, the firewall,
+# nginx, the certificate and the users stay with setup.sh, by hand.
+#
+#	$root/PIN             present: no self-update at all
+#	$root/SELFUPDATE_ANY  present: main's head, whatever CI said of it
+deploy_clone=${DEOX_DEPLOY_CLONE:-/var/lib/deox-deploy}
+repo=${DEOX_REPO:-https://github.com/poolpOrg/deox.git}
+etc=${DEOX_ETC:-/etc}
+green=${DEOX_GREEN:-green_commit}
+
+now() { echo "${DEOX_TEST_NOW:-$(date +%s)}"; }
+
+# managed lists what a self-update keeps: the path in the repository,
+# where it is installed, and its mode.
+managed() {
+	echo "deploy/update-playground.sh $bin/update-playground 0755"
+	echo "deploy/deox-sandbox $bin/deox-sandbox 0755"
+	for u in deox-play.service deox-site.service deox-site.timer deox-play-update.service \
+		deox-play-update.timer deox-disk.service deox-disk.timer; do
+		echo "deploy/systemd/$u $etc/systemd/system/$u 0644"
+	done
+	echo "deploy/systemd/journald-deox.conf $etc/systemd/journald.conf.d/deox.conf 0644"
+}
+
+# green_commit prints the last commit of main whose run of the workflow
+# ci, for its push, passed: one request to GitHub's API, unauthenticated,
+# made only when main's files differ from the installed ones, and at most
+# every five minutes (the API allows sixty an hour).
+green_commit() {
+	curl -sf --max-time 20 -H 'Accept: application/vnd.github+json' \
+		'https://api.github.com/repos/poolpOrg/deox/actions/runs?branch=main&event=push&status=success&per_page=20' |
+		python3 -I -c 'import json, sys
+for r in json.load(sys.stdin).get("workflow_runs", []):
+    if r.get("name") == "ci" and r.get("conclusion") == "success":
+        print(r["head_sha"])
+        break
+else:
+    sys.exit(1)'
+}
+
+# differing writes to $1/changed the managed files whose content at
+# commit $2 of deploy_clone is not what is installed, each staged in $1.
+differing() {
+	: >"$1/changed"
+	managed >"$1/list"
+	while read -r path dst mode; do
+		f=$1/$(basename "$dst")
+		# A file main no longer has stays as it is installed.
+		git -C "$deploy_clone" show "$2:$path" >"$f" 2>/dev/null || { rm -f "$f"; continue; }
+		cmp -s "$f" "$dst" || echo "$path $dst $mode" >>"$1/changed"
+	done <"$1/list"
+}
+
+# self_update brings the managed files to main's, as above. It returns
+# 1 when it tried and failed, and leaves what is installed as it was.
+self_update() {
+	if [ -e "$root/PIN" ]; then
+		# Said once a day, not once a minute.
+		if [ ! -e "$root/PIN.said" ] || [ $(($(now) - $(stat -c %Y "$root/PIN.said"))) -ge 86400 ]; then
+			warn "self-update: pinned by $root/PIN; main's deploy/ is not installed"
+			touch "$root/PIN.said"
+		fi
+		return 0
+	fi
+	if [ ! -d "$deploy_clone" ]; then
+		git init -q --bare "$deploy_clone" || { warn "self-update: $deploy_clone cannot be made"; return 1; }
+	fi
+	if ! git -C "$deploy_clone" fetch -q --depth 1 "$repo" main 2>/dev/null; then
+		warn "self-update: the fetch of main from $repo failed; the installed files stay"
+		return 1
+	fi
+	head=$(git -C "$deploy_clone" rev-parse FETCH_HEAD)
+	stage=$(mktemp -d)
+	differing "$stage" "$head"
+	if [ ! -s "$stage/changed" ]; then
+		rm -rf "$stage"
+		return 0
+	fi
+	target=$head
+	if [ ! -e "$root/SELFUPDATE_ANY" ]; then
+		if [ -e "$root/SELFUPDATE_ASKED" ] && [ $(($(now) - $(stat -c %Y "$root/SELFUPDATE_ASKED"))) -lt 300 ]; then
+			rm -rf "$stage"
+			return 0
+		fi
+		touch "$root/SELFUPDATE_ASKED"
+		if ! target=$("$green") || [ -z "$target" ]; then
+			echo "self-update: main's deploy/ differs from what is installed, and no run of CI on main is known to have passed"
+			rm -rf "$stage"
+			return 0
+		fi
+		if [ "$target" != "$head" ] &&
+			! git -C "$deploy_clone" fetch -q --depth 1 "$repo" "$target" 2>/dev/null; then
+			warn "self-update: the fetch of $target, CI's last green commit of main, failed; the installed files stay"
+			rm -rf "$stage"
+			return 1
+		fi
+		differing "$stage" "$target"
+		if [ ! -s "$stage/changed" ]; then
+			echo "self-update: main's deploy/ differs from what is installed, but not at $target, the last commit CI passed: it waits for CI"
+			rm -rf "$stage"
+			return 0
+		fi
+	fi
+	if [ "$target" = "$(cat "$root/SELFUPDATE_FAILED" 2>/dev/null || true)" ]; then
+		rm -rf "$stage"
+		return 0
+	fi
+	names=$(sed 's|^deploy/||; s| .*||' "$stage/changed" | tr '\n' ' ' | sed 's/ $//')
+
+	# Every file is checked before any is moved.
+	why=
+	while read -r path dst mode; do
+		f=$stage/$(basename "$dst")
+		case "$path" in
+		*.sh | deploy/deox-sandbox)
+			sh -n "$f" 2>"$stage/err" || why="$path does not parse: $(head -n 1 "$stage/err")"
+			;;
+		*.service | *.timer)
+			systemd-analyze verify "$f" >"$stage/err" 2>&1 || why="$path: $(head -n 1 "$stage/err")"
+			;;
+		esac
+		[ -z "$why" ] || break
+	done <"$stage/changed"
+	if [ -z "$why" ] && grep -q '^deploy/update-playground.sh ' "$stage/changed" &&
+		! sh "$stage/update-playground" disk >"$stage/err" 2>&1; then
+		why="the new update-playground's disk run fails: $(tail -n 1 "$stage/err")"
+	fi
+	if [ -n "$why" ]; then
+		echo "$target" >"$root/SELFUPDATE_FAILED"
+		warn "self-update: $names from $target are not installed, and the installed files stay: $why"
+		rm -rf "$stage"
+		return 1
+	fi
+
+	reload=
+	start=
+	while read -r path dst mode; do
+		f=$stage/$(basename "$dst")
+		existed=1
+		[ -e "$dst" ] || existed=
+		mkdir -p "$(dirname "$dst")"
+		if ! install -m "$mode" "$f" "$dst.new" || ! mv -f "$dst.new" "$dst"; then
+			rm -f "$dst.new"
+			echo "$target" >"$root/SELFUPDATE_FAILED"
+			warn "self-update: $dst could not be written; what was moved before it stays, the rest is as it was"
+			rm -rf "$stage"
+			return 1
+		fi
+		n=$(basename "$dst")
+		case "$n" in
+		*.timer)
+			reload=1
+			if [ -n "$existed" ]; then start="$start restart:$n"; else start="$start enable:$n"; fi
+			;;
+		deox-play.service)
+			reload=1
+			start="$start restart:$n"
+			;;
+		*.service) reload=1 ;;
+		deox.conf) start="$start restart:systemd-journald" ;;
+		esac
+	done <"$stage/changed"
+	[ -z "$reload" ] || systemctl daemon-reload
+	for s in $start; do
+		case "$s" in
+		enable:*) systemctl enable --now "${s#enable:}" ;;
+		restart:*) systemctl restart "${s#restart:}" ;;
+		esac
+	done
+	echo "$target" >"$root/DEPLOY"
+	rm -f "$root/SELFUPDATE_FAILED"
+	warn "self-update: installed $names from $target"
+	rm -rf "$stage"
+}
+
+# log_disk keeps what is free, once an hour, for a week: $root/DISKLOG,
+# a line "time MiB" each, which /api/health reads for a day's change.
+log_disk() {
+	t=$(now)
+	last=$(tail -n 1 "$root/DISKLOG" 2>/dev/null | cut -d ' ' -f 1)
+	if [ -n "$last" ] && [ $((t - last)) -lt 3600 ]; then
+		return 0
+	fi
+	{
+		tail -n 167 "$root/DISKLOG" 2>/dev/null || true
+		echo "$t $1"
+	} >"$root/DISKLOG.new" && mv -f "$root/DISKLOG.new" "$root/DISKLOG"
+}
+
+# weekly is deox-disk.timer's run: what grows on the disk beyond the
+# build cache. apt's cache of downloaded packages is cleared and the
+# journal is held to its cap; old kernels and /var/log are counted, not
+# removed, since removing a kernel unattended is not a job for this
+# script. The count goes to the journal and to $root/DISKREPORT, which
+# /api/health states.
+weekly() {
+	apt-get clean
+	journalctl --vacuum-size=100M >/dev/null 2>&1 || true
+	running=$(uname -r)
+	# shellcheck disable=SC2016 # dpkg-query's own fields
+	kernels=$(dpkg-query -W -f='${Status} ${Package}\n' 'linux-image-[0-9]*' 2>/dev/null |
+		grep '^install ok installed' | grep -vc -- "$running" || true)
+	report="old_kernels ${kernels:-0} var_log_mib $(dir_mb "${DEOX_VAR_LOG:-/var/log}")"
+	echo "$report" >"$root/DISKREPORT"
+	echo "the disk, weekly: $report"
+}
+
 # disk_report says what the disk holds and what a run would do with it.
 disk_report() {
 	free=$(free_mb "$state")
@@ -131,9 +356,21 @@ disk_report() {
 	echo "the module cache, $state/go: $(dir_mb "$state/go")M (kept)"
 	echo "the source, $src: $(dir_mb "$src")M"
 	echo "installed by deploy/setup.sh from deploy/ at $(cat "$root/DEPLOY" 2>/dev/null || echo 'an unrecorded commit: setup.sh before it wrote DEPLOY')"
+	if [ -e "$root/PIN" ]; then
+		echo "the self-update is pinned by $root/PIN"
+	fi
+	if [ -s "$root/SELFUPDATE_FAILED" ]; then
+		echo "the self-update of $(cat "$root/SELFUPDATE_FAILED") failed its checks: journalctl -p warning -u deox-play-update"
+	fi
+	if [ -s "$root/DISKREPORT" ]; then
+		echo "the last weekly count: $(cat "$root/DISKREPORT")"
+	fi
 	if [ "$free" -lt "$min_free_mb" ]; then
 		echo "a build would be refused: see deploy/README.md, \"When the disk fills\""
 	fi
+	echo "the largest directories, in MiB:"
+	# shellcheck disable=SC2086 # the globs are meant to expand
+	du -xsm ${DEOX_TOP_DIRS:-/var/* /srv/* /opt/* /tmp /home /root} 2>/dev/null | sort -rn | head -n 10
 }
 
 # room is true when a build has the room it needs. Under the margin it
@@ -176,6 +413,10 @@ main() {
 		record_deploy "${2:?usage: update-playground record-deploy DIR}"
 		return 0
 		;;
+	weekly)
+		weekly
+		return 0
+		;;
 	esac
 	# One run at a time: a build is long, and the cache is not cut back
 	# under one.
@@ -199,10 +440,17 @@ main() {
 		trim_cache 0
 		free=$(free_mb "$state")
 	fi
-	# Every run says when the disk is low, whether or not it builds.
+	# Every run says when the disk is low, whether or not it builds, and
+	# keeps what is free once an hour.
 	if [ "$free" -lt "$warn_free_mb" ]; then
 		warn "the disk has ${free}M free, under ${warn_free_mb}M: \`update-playground disk\` says what holds it"
 	fi
+	log_disk "$free"
+
+	# What setup.sh installed follows main's deploy/, before the build;
+	# a failure leaves the installed files as they are and the build goes
+	# on.
+	self_update || true
 
 	if ! build git -C "$src" fetch -q origin main; then
 		warn "the fetch of main into $src failed, with ${free}M free on the disk of $state: nothing is built; \`update-playground disk\` says what holds the disk"
