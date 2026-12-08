@@ -3,7 +3,8 @@
 Status: approved by the user with its four recommendations. Built:
 step 2, `Ip`, `parse_ip`, the classification and `read_host` (#1265),
 and x509 calling `parse_ip` (#1273); and U4, `url.parse` reading a
-numeric host as `read_host` does. Steps 3 and 4 are not built yet.
+numeric host as `read_host` does; step 3, `resolve` and `dial_ip`
+(#1286); step 4, the policy `Allow`. Steps 5 and 6 are not built yet.
 
 It answers a gap that soundness hunt 14 found beside its U4: std gave a
 program no way to ask whether an address is an internal one. Every
@@ -135,14 +136,50 @@ pub fn resolve(host: string) -> List[Ip]!
 /// A dial to one checked address, with no resolution in between.
 pub fn dial_ip(ip: Ip, port: int) -> Conn!
 
-/// A dialer that asks allow about each address before it connects,
-/// for http's client and its redirects.
-pub struct Dialer { pub allow: fn(Ip) -> bool ... }
+/// A block of addresses, "10.0.0.0/8", and a policy over blocks.
+pub struct Prefix { ... }
+pub fn parse_prefix(s: string) -> Prefix?
+pub struct Allow { pub public_only: bool, pub deny: List[Prefix], pub allow: List[Prefix] }
+pub fn (a: Allow) allows(ip: Ip) -> bool
 ```
 
-http's client, and https, http3 and wss, would each take a `Dialer`.
-Then every connection passes the check, including each redirect's.
-Go's `net.Dialer.Control` plays the same part.
+http's client, https's, websocket's and wss's take an `Allow` (`None`
+dials as before). Go's `net.Dialer.Control` plays the same part.
+
+**A policy is data, not a function.** The sketch first had
+`Dialer { allow: fn(Ip) -> bool }`. A struct that holds a function value
+is neither copyable nor shareable, and so would be every client holding
+it: no copy of a client, no client handed to a task. So the policy is
+data a client copies and shares: `allows` asks the blocks of `allow`
+first (exceptions, a service of the program's own), then those of
+`deny`, then `public_only` (`is_public`), and allows the rest. An IPv4
+block holds the IPv4 address an IPv6 one carries, so that
+`::ffff:10.0.0.1` is denied with 10.0.0.0/8, as `is_public` unwraps it
+too. A policy that is code needs no client's help: `net.resolve`, the
+program's own test of each address, and `dial_ip` to one it keeps.
+
+**What a client with a policy does**, for each connection it makes:
+
+- It resolves the host with `net.resolve` and dials, with `dial_ip`, the
+  first address in `resolve`'s order that `allows` keeps. Never the name
+  itself: a second lookup could give another address.
+- No address allowed is an error that names the host and says the
+  policy refused it. The client does not try the name another way, nor
+  go on to a redirect's next hop: a redirect to a denied address ends
+  the call with that error, as the first request's would.
+- The check runs on every connection: each redirect's, a retry's, and a
+  pool's miss. A pooled connection is keyed by its origin and by the
+  policy it was made under, so that a client given another policy, or a
+  copy of it with one, never reuses a connection the other made.
+- std's clients dial no proxy. A client that goes through one applies
+  its policy to the proxy's address, the one it dials: what the proxy
+  connects to is the proxy's to check, and a program that needs it
+  checked there resolves and dials itself.
+- Under the simulator (docs/simulation.md), `resolve` answers as the
+  simulator's dial does, and a host registered by a name and not an
+  address has no address to give: a client with a policy cannot reach
+  it, and says so with NotFound. A simulated network a policy is tested
+  on names its hosts by address.
 
 ## Cases a test should hold
 
@@ -186,10 +223,32 @@ Each step is one pull request.
 3. **`resolve` and `dial_ip`**, with a test that dials a loopback
    listener by address and checks that `resolve("localhost")` holds a
    loopback address.
-4. **The `Dialer` hook** in http's client and its redirects, then in
-   https, http3 and wss. Tests: a redirect to a loopback URL is refused
-   when `allow` refuses loopback, and a name that resolves to loopback
-   is refused just as its numeric form is.
+
+   *Done.* `net.resolve(host)` gives the addresses `dial` would try, in
+   its order, from the runtime's own resolution (`dx_rt_lookup`, the
+   same `dx_resolve_all` dial uses): a name through the system's
+   resolver off the worker thread, an address as itself. `dial_ip` and
+   `dial_ip_until` dial one address with no lookup. Tests in
+   net_test.dx: localhost resolves to loopback addresses only, an
+   address and its short form to themselves, and a round trip by
+   address over 127.0.0.1 and ::1; ip_test.dx holds 0.0.0.0/8, which
+   "0" and "0x" name, out of is_public.
+4. **`Prefix`, `parse_prefix` and `Allow`**, in std/net, with no client
+   changed: the policy, as data.
+
+   *Done.* std/net/ip.dx: `Prefix` with `parse_prefix` (strict: the
+   bits past the length are zero), `format` and `contains`, an IPv4
+   block holding the IPv4 address an IPv6 one carries; `Allow` with
+   `allows`, `allow_any` and `allow_public`. ip_test.dx holds the
+   blocks, the order of `allow`, `deny` and `public_only`, and the
+   mapped, NAT64 and 6to4 forms of a denied address.
+5. **The clients**: http's and its redirects, https's (pools keyed by
+   policy), websocket's and wss's take an `Allow`. Tests: a redirect to
+   a loopback URL is refused when the policy refuses loopback, a name
+   that resolves to loopback is refused just as its numeric form is,
+   and a pooled connection is not reused under another policy.
+6. **HTTP/3**, through quic, which resolves inside quic: with the
+   quic package taking an address to dial.
 
 ## Choices for the user
 
@@ -202,10 +261,11 @@ Each step is one pull request.
    field? Recommended: **refuse it**. A zone matters only for
    link-local addresses, which a filter refuses anyway, and a program
    that needs one can split it off itself.
-3. **Where `Dialer` lives**: in std/net, taken by each client, or a
-   field of `http.Client` alone? Recommended: **std/net**, so that
-   https, http3 and wss can take the same hook. The http clients are
-   where SSRF happens, but wss dials user-supplied URLs too.
+3. **Where `Dialer` lives** (now `Allow`, data, as section 4 says): in
+   std/net, taken by each client, or a field of `http.Client` alone?
+   Recommended: **std/net**, so that https, http3 and wss can take the
+   same hook. The http clients are where SSRF happens, but wss dials
+   user-supplied URLs too.
 4. **`is_public` for IPv4-in-IPv6 forms that are only formats** (6to4,
    NAT64): unwrap them, or count them as public IPv6? Recommended:
    **unwrap**. A host behind NAT64 really reaches the IPv4 address

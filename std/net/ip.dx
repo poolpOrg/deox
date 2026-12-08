@@ -435,3 +435,95 @@ pub fn (ip: Ip) is_public() -> bool {
     if !a.v4 && !a.within(v6p([0x2000]), 3) { return false }
     return !(ip.is_unspecified() || ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_multicast() || ip.is_shared() || ip.is_documentation() || ip.is_reserved())
 }
+
+// ---------------------------------------------------------------------------
+// Blocks of addresses and a policy over them (docs/net-ip-classification.md,
+// step 4): data a client is configured with, copied and shared as the
+// client is.
+
+/// A block of addresses: those whose first bits are an address's,
+/// "10.0.0.0/8" or "fd00::/8".
+pub struct Prefix {
+    ip: Ip
+    bits: int
+}
+
+/// The block s writes, "ADDRESS/BITS", or one address alone, "10.0.0.1"
+/// (all its bits), or None. The address is parse_ip's; BITS is decimal,
+/// with no leading zero, 0 to 32 for IPv4 and 0 to 128 for IPv6; and
+/// the address's bits past BITS are zero: "10.0.0.1/8" is refused, as
+/// it names an address and means a block.
+pub fn parse_prefix(s: string) -> Prefix? {
+    let (text, bits) = match strings.index(s, "/") {
+        Some(at) => (s[..at], s[at + 1..])
+        None     => (s, "")
+    }
+    let ip = parse_ip(text)?
+    let max = if ip.v4 { 32 } else { 128 }
+    let mut n = max
+    if bits.len() > 0 || strings.contains(s, "/") {
+        if bits.len() == 0 || bits.len() > 3 || (bits.len() > 1 && bits[0] == '0') { return None }
+        n = 0
+        for i in 0..bits.len() {
+            if bits[i] < '0' || bits[i] > '9' { return None }
+            n = n * 10 + (bits[i] - '0') as int
+        }
+        if n > max { return None }
+    }
+    // The bits past n are zero.
+    for k in n..max {
+        if ip.b[k / 8] & u8.truncate(0x80 >> (k % 8)) != 0 { return None }
+    }
+    return Some(Prefix{ ip: ip, bits: n })
+}
+
+/// The block as parse_prefix reads it: "10.0.0.0/8", "fd00::/8".
+pub fn (p: Prefix) format() -> string => f"{p.ip.format()}/{p.bits}"
+
+/// Whether ip is in the block. An IPv4 block holds the IPv4 address an
+/// IPv6 one carries (embedded_v4: mapped, compatible, NAT64, 6to4), so
+/// that ::ffff:10.0.0.1 is in 10.0.0.0/8: what is dialed through it is
+/// that IPv4 address. An IPv6 block holds IPv6 addresses as written.
+pub fn (p: Prefix) contains(ip: Ip) -> bool {
+    let a = if p.ip.v4 { ip.unwrapped() } else { ip }
+    return a.v4 == p.ip.v4 && a.within(p.ip.b, p.bits)
+}
+
+/// Which addresses a client may connect to: a policy that is data, so
+/// that a client holding it is copied, shared between tasks and shown
+/// as any other value. allows asks, in this order:
+///
+/// - an address in a block of allow is allowed, whatever follows: the
+///   exceptions, a service of the program's own on a private network;
+/// - one in a block of deny is refused;
+/// - with public_only, one that is not is_public is refused;
+/// - anything else is allowed.
+///
+/// A policy that is code, not data, needs no client's help: net.resolve,
+/// the program's own test of each address, and dial_ip to one it keeps.
+pub struct Allow {
+    /// Only the public internet: what a server that fetches URLs on a
+    /// user's behalf should reach (Ip.is_public).
+    pub public_only: bool
+    /// Blocks never dialed, after allow.
+    pub deny: List[Prefix]
+    /// Blocks dialed whatever deny and public_only say.
+    pub allow: List[Prefix]
+}
+
+/// Every address: what a client with no policy dials.
+pub fn allow_any() -> Allow => Allow{ public_only: false, deny: [Prefix][], allow: [Prefix][] }
+
+/// The public internet only.
+pub fn allow_public() -> Allow => Allow{ public_only: true, deny: [Prefix][], allow: [Prefix][] }
+
+/// Whether the policy lets a client connect to ip.
+pub fn (a: Allow) allows(ip: Ip) -> bool {
+    for p in a.allow {
+        if p.contains(ip) { return true }
+    }
+    for p in a.deny {
+        if p.contains(ip) { return false }
+    }
+    return !a.public_only || ip.is_public()
+}
