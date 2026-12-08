@@ -513,6 +513,15 @@ uncovered: for about 15 s after a restart (the check, web's 4 to
 while todo warms may wait for the slot; after a commit that moves
 only examples/, up to five minutes; and when the site's build and
 the service's are of commits whose examples differ.</p>
+<p>On deox.cc, 2026-12-08: the self-update that brought <code>-warm</code>
+replaced update-playground while the older one was running, which
+never called <code>install_warm</code>. So the first pass found no
+<code>/opt/deox/warm</code> and counted it (<code>warmed 0</code>, <code>warm_failed 1</code>), and
+the service served on. Once the new updater had run, the next pass
+built both (<code>warmed 2</code>, <code>warm_failed 0</code>). examples/todo's first
+click from the menu then took 23 ms from the cache, where it had
+taken an 11,283 ms compile before. A first install can show that
+one failure for a few minutes.</p>
 </li>
 <li>
 <p><strong>The server.</strong> nginx's gzip for <code>application/wasm</code>, the cache

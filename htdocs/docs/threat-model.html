@@ -278,6 +278,15 @@ The fix for those waits on a decision about keyed types: how a value
 that holds a key schedule and has boxes to drop is wiped, by a drop
 that wipes or by secret-typed lanes throughout.</p>
 </li>
+<li>**AES-GCM's open after a forged tag can leave plaintext on the
+stack.** <code>open</code> and <code>open_to</code> refuse a forged tag with no plaintext
+in what they return: on a forgery, <code>open_to</code> zeroes what it decrypted
+into <code>out</code> before the tag was checked, the room past its end
+included. The promise is <code>out</code>'s, not the stack's (<code>open_to</code>'s doc,
+since #1381): the kernels wipe the block they decrypt into, but a
+vector the C compiler spills, or the four-block kernel's and the
+256-bit ones' frames, can keep some of it below the caller until it
+is overwritten. #1387 is open on it.</li>
 <li>
 <p><strong>The 512-bit kernels in CI.</strong> CI's runners have no AVX-512, so
 the 512-bit kernels of AES-GCM (<code>ctr512</code>, <code>seal512</code>, <code>ghash512</code>,
