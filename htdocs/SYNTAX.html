@@ -1103,6 +1103,7 @@ left.</p>
 unary     -x   !x   ~x   &amp;x   *p   &lt;-ch   shared x
                                         (&amp; only at a call site; * only in unsafe)
 as        x as T                        (-x as u8 converts -x; a * b as float converts b)
+          x as? T                       (an interface value's concrete type: Option[T])
 power     **                            (-x ** 2 and a ** b ** c refused)
 mul       *   /   %   &lt;&lt;   &gt;&gt;   &amp;
 add       +   -   |   ^
@@ -1202,6 +1203,10 @@ the way back is <code>x != 0</code>. <code>xs as []f64</code> views a <code>[]fl
 <code>&amp;(w as []f64)</code> passes a mutable slice <code>w</code> to a <code>mut []f64</code>
 parameter. In an arm of <code>match type T</code> that names one type, a <code>[]T</code>
 is viewed as that type's slice is. No other slices convert.</li>
+<li><code>x as? T</code> reads the concrete type an interface value holds, an
+<code>Option[T]</code> that borrows from the box (SPEC §3.1). The <code>?</code> right
+after <code>as</code> is the operator's: <code>x as? T?</code> is refused, and <code>(x as? T)?</code>
+is a <code>?</code> on the Option.</li>
 </ul>
 <h2 id="15-closures"><a href="#15-closures">15. Closures</a></h2>
 <p>One form, Go's <code>fn</code> literal, with an expression-bodied short form that
