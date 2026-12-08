@@ -225,6 +225,39 @@ fn serve_alt(l: tls.Listener, h: AltSvc[Versions]) {
     assert(parse_alt_svc("h2=\"alt.example:443\", h3=\"alt.example:8443\"") == Some(("alt.example:8443", 86400)), "the h3 one, with the default lifetime")
     assert(parse_alt_svc("clear") == Some(("", 0)), "clear")
     assert(parse_alt_svc("h2=\":443\"") == None, "no h3")
+    // A lifetime of any length is held to 30 days: 20 digits overflowed
+    // as they were read, and 9223372036 when added to the clock, each a
+    // panic that ended the client (hunt-18, H18-1).
+    let month = 30 * 86400
+    for ma in [
+        "2592000",
+        "2592001",
+        "9223372036",
+        "99999999999999999999",
+        "1" + strings.repeat("0", 60),
+    ] {
+        assert(parse_alt_svc(f"h3=\":443\"; ma={ma}") == Some((":443", if ma == "2592000" { 2592000 } else { month })), f"ma={ma}")
+    }
+}
+
+// A server whose Alt-Svc says a lifetime past any clock is read as one
+// of 30 days, and the client goes on (hunt-18, H18-1).
+@test fn an_alt_svc_lifetime_past_the_clock_is_held() -> ()! {
+    let dir = pki() or return Ok
+    for value in ["h3=\":443\"; ma=99999999999999999999", "h3=\":443\"; ma=9223372036"] {
+        let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
+        let l = listen("127.0.0.1:0", cfg)?
+        let port = port_of(l.addr())
+        let site = Versions{ arrived: chan int(64), release: chan ()() }
+        let alt = AltSvc[Versions]{ inner: site, value: value }
+        let g = task.group()
+        let mut listener = Some(l)
+        g.start(fn() { if let Some(l) = listener.take() { serve_alt(l, alt) } })
+        let mut c = trusting(dir)?
+        assert(c.get(f"https://localhost:{port}/")?.status == 200, value)
+        c.close()
+    }
+    return Ok
 }
 
 // HTTP/3 asks for no client certificate yet: a Config that requires one
@@ -258,5 +291,45 @@ fn serve_alt(l: tls.Listener, h: AltSvc[Versions]) {
     let ql = quic.listen("127.0.0.1:0", qcfg) or panic("a QUIC listener")
     let other = Versions{ arrived: chan int(1), release: chan ()() }
     assert(refused(serve_all(l, ql, other)), "serve_all refuses it")
+    return Ok
+}
+
+// Over HTTP/3, a request is held to the client's own timeout and
+// limits, as over HTTP/2: send used to wait on a stream with no stop,
+// past any timeout, and to read under HTTP/3's default limits whatever
+// the client's were (hunt-18, H18-4).
+@test fn http3_keeps_to_the_clients_timeout_and_limits() -> ()! {
+    let dir = pki() or return Ok
+    let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
+    let l = listen("127.0.0.1:0", cfg)?
+    let port = port_of(l.addr())
+    let q = listen_quic(f"127.0.0.1:{port}", cfg)?
+    let site = Versions{ arrived: chan int(64), release: chan ()(4) }
+    let g = task.group()
+    let mut listeners = Some((l, q))
+    let h = site
+    g.start(fn() { if let Some((l, q)) = listeners.take() { serve_all_task(l, q, h) } })
+    let base = f"https://localhost:{port}"
+    // The timeout: a request the server holds past it.
+    let mut c = trusting(dir)?
+    c.http.timeout = 500 * time.millisecond
+    assert(c.get(base + "/")?.body == f"HTTP/2 GET localhost:{port} []", "over HTTP/2 first")
+    let t0 = time.now()
+    match c.get(base + "/gate") {
+        Ok(r)  => panic(f"answered: {r.body}")
+        Err(e) => assert(e.message() == "http: timeout", e.message())
+    }
+    assert(time.now() - t0 < 3000000000, "within reach of the timeout")
+    site.release <- ()
+    c.close()
+    // The limits: a body past the client's max_body.
+    let mut small = trusting(dir)?
+    small.http.limits.max_body = 10
+    discard small.send(http.request("HEAD", base + "/", "")?)?
+    match small.get(base + "/") {
+        Ok(r)  => panic(f"a body of {r.body.len()} bytes under a max_body of 10: {r.body}")
+        Err(e) => assert(strings.contains(e.message(), "body larger than 10 bytes"), e.message())
+    }
+    small.close()
     return Ok
 }

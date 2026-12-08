@@ -1424,6 +1424,16 @@ fn (m: mut Machine) drop_keys(i: int) {
     m.spaces[i].ping = false
 }
 
+// The most an ACK's delay counts for, in microseconds, before the
+// handshake is confirmed caps it at max_ack_delay: 2^40, some 12 days,
+// which no RTT estimate distinguishes from more.
+let max_scaled_ack_delay: u64 = 1 << 40
+
+// The most a peer's max_idle_timeout counts for, in milliseconds: 2^31,
+// some 24 days. The idle timeout is the lesser of both sides', so a
+// clamp past any this side uses loses nothing (RFC 9000 §10.1).
+let max_peer_idle_ms: u64 = 1 << 31
+
 fn (m: mut Machine) on_ack(i: int, largest: u64, delay: u64, first: u64, ranges: List[AckRange]) -> ()! {
     if largest >= m.spaces[i].next_pn { return Err(fail(protocol_violation, 0x02, f"an ACK of packet {largest}, which was not sent")) }
     if ranges.len() > m.lim.max_ack_ranges { return Err(fail(protocol_violation, 0x02, f"an ACK of {ranges.len() + 1} ranges, past {m.lim.max_ack_ranges + 1}")) }
@@ -1456,7 +1466,13 @@ fn (m: mut Machine) on_ack(i: int, largest: u64, delay: u64, first: u64, ranges:
         if p.pn == largest && p.eliciting {
             let mut ack_delay: int = 0
             if i == 2 {
-                ack_delay = ((delay << m.peer_ack_exponent) * 1000) as int
+                // The peer's ACK Delay is a varint of up to 2^62: held to
+                // max_scaled_ack_delay microseconds before it is shifted and
+                // scaled, at every stage, so that no value overflows; the
+                // cap at max_ack_delay still comes once the handshake is
+                // confirmed (hunt-18).
+                let us = if delay > (max_scaled_ack_delay >> m.peer_ack_exponent) { max_scaled_ack_delay } else { delay << m.peer_ack_exponent }
+                ack_delay = (us * 1000) as int
                 if m.confirmed && ack_delay > m.peer_max_ack_delay { ack_delay = m.peer_max_ack_delay }
             }
             if !m.rtt.sampled { m.first_sample_at = m.now }
@@ -1622,7 +1638,10 @@ fn (m: mut Machine) check_params() -> ()! {
     m.peer_ack_exponent = p.ack_delay_exponent
     m.peer_max_ack_delay = (p.max_ack_delay * 1000000) as int
     if p.max_idle_timeout > 0 {
-        let t = (p.max_idle_timeout * 1000000) as int
+        // Clamped before the multiplication: any varint up to 2^62 may
+        // come, and the product overflowed (hunt-18).
+        let ms = if p.max_idle_timeout > max_peer_idle_ms { max_peer_idle_ms } else { p.max_idle_timeout }
+        let t = (ms * 1000000) as int
         if m.idle_timeout == 0 || t < m.idle_timeout { m.idle_timeout = t }
     }
     m.peer_params = Some(p)

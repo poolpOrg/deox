@@ -31,5 +31,8 @@ pub fn sender(s: Suite, pk_r: string, info: string, opts: Options) -> (string, C
 pub fn seal(s: Suite, pk_r: string, info: string, aad: string, plaintext: string) -> (string, string)! {
     let (enc, c) = sender(s, pk_r, info, base())?
     let mut ctx = c
-    return Ok((enc, ctx.seal(aad, plaintext)?))
+    // Bound before the tuple is built: a ? inside the tuple, after a
+    // value moved into it, leaves that value unfreed on its way out.
+    let sealed = ctx.seal(aad, plaintext)?
+    return Ok((enc, sealed))
 }

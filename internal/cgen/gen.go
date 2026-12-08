@@ -1784,7 +1784,7 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 			return
 		}
 		wipe := ""
-		if types.HoldsSecret(x.Elem) {
+		if types.StoresSecret(x.Elem) {
 			// A box of secrets is overwritten before it is freed, as
 			// a local is where its scope ends (docs/secrets.md).
 			wipe = fmt.Sprintf("dx_rt_wipe(&%s->val, sizeof %s->val);", path, path)
@@ -1837,7 +1837,7 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 				// elements and frees it (dx_list_dec).
 				fmt.Fprintf(sb, "\tif (dx_list_dec(%s.items)) {\n", path)
 				fmt.Fprintf(sb, "\tfor (dx_size i = 0; i < %s.len; i++) { %s }\n", path, g.dropStmt(x.Args[0], path+".items[i]"))
-				if types.HoldsSecret(x.Args[0]) {
+				if types.StoresSecret(x.Args[0]) {
 					// Its whole capacity: what pop and truncate left
 					// past the length held secrets too.
 					fmt.Fprintf(sb, "\tdx_rt_wipe(%s.items, %s.cap * sizeof(%s));\n", path, path, g.cType(x.Args[0]))

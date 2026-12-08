@@ -87,7 +87,14 @@ fn must(y: int, m: int, d: int) -> Day => day(y, m, d) or panic(f"no day {y}-{m}
     assert(must(7, 3, 4).format() == "0007-03-04", "padded")
     assert(must(-44, 3, 15).format() == "-0044-03-15", "before year 0")
     assert(must(12345, 6, 7).format() == "12345-06-07", "five digits")
-    for s in ["2026-11-28", "0007-03-04", "-0044-03-15", "12345-06-07", "0000-02-29"] {
+    for s in [
+        "2026-11-28",
+        "0007-03-04",
+        "-0044-03-15",
+        "12345-06-07",
+        "0000-02-29",
+        "999999999999-12-31",
+    ] {
         let d = parse_day(s) or panic(f"refused {s}")
         assert(d.format() == s, f"{s} came back as {d}")
     }
@@ -95,6 +102,9 @@ fn must(y: int, m: int, d: int) -> Day => day(y, m, d) or panic(f"no day {y}-{m}
         "", "2026", "2026-11", "26-11-28", "2026-1-28", "2026-11-8", "2026/11/28",
         "2026-11-28T00:00:00Z", "2026-11-28 ", " 2026-11-28", "2026-02-29", "2026-13-01",
         "2026-00-10", "2026-11-00", "02026-11-28", "-", "--2026-11-28", "2026-11-2x", "+2026-11-28",
+        // A year past twelve digits: one of 17 overflowed the count of
+        // days, and the panic ended the program (hunt-18).
+        "99999999999999999-01-01", "-99999999999999999-01-01", "1000000000000-01-01",
     ]
     for s in bad {
         match parse_day(s) {
