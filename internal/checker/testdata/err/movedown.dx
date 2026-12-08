@@ -14,13 +14,13 @@ interface Sink {
 fn through(s: Sink) {
     let g = Guard{ name: "g" }
     s.take(g)
-    s.take(g)  // ERROR "g was moved at line 16 and cannot be used again; Guard cannot be copied, so g can be used once: borrow it at line 16 instead (pass it without own), or restructure so that the move is its last use"
+    s.take(g)  // ERROR "g was moved at line 16 and cannot be used again; Guard cannot be copied, so g can be used once: borrow it at line 16 instead, or restructure so that the move is its last use"
 }
 
 fn called(f: fn(own Guard)) {
     let g = Guard{ name: "f" }
     f(g)
-    f(g)  // ERROR "g was moved at line 22 and cannot be used again; Guard cannot be copied, so g can be used once: borrow it at line 22 instead (pass it without own), or restructure so that the move is its last use"
+    f(g)  // ERROR "g was moved at line 22 and cannot be used again; Guard cannot be copied, so g can be used once: borrow it at line 22 instead, or restructure so that the move is its last use"
 }
 
 fn main() { }

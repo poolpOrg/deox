@@ -604,19 +604,45 @@ fn key_schedule(s: Suite, m: int, shared: string, info: string, psk: string, psk
     let info_hash = labeled_extract(s.kdf, suite, "", "info_hash", info)
     let context = one(m) + psk_id_hash + info_hash
     let mut secret = labeled_extract(s.kdf, suite, shared, "secret", psk)
-    let mut key = ""
-    let mut base_nonce = ""
-    if s.aead != Aead.ExportOnly {
-        key = labeled_expand(s.kdf, suite, secret, "key", context, s.aead.nk())?
-        base_nonce = labeled_expand(s.kdf, suite, secret, "base_nonce", context, nn)?
-    }
-    let mut exporter = labeled_expand(s.kdf, suite, secret, "exp", context, s.kdf.nh())?
-    let c = context_of(s, key, base_nonce, exporter)
+    // The secret is wiped on every way out, an expansion's error too.
+    let keys = expand_keys(s, suite, secret, context)
     forget(&secret)
+    let (k, n, x) = keys?
+    let mut key = k
+    let mut base_nonce = n
+    let mut exporter = x
+    let c = context_of(s, key, base_nonce, exporter)
     forget(&key)
     forget(&base_nonce)
     forget(&exporter)
     return Ok(c)
+}
+
+// The key, the base nonce and the exporter secret expanded from secret
+// (RFC 9180, 5.1). On an error, what was expanded before it is wiped
+// before the error goes up.
+fn expand_keys(s: Suite, suite: string, secret: string, context: string) -> (string, string, string)! {
+    let mut key = ""
+    let mut base_nonce = ""
+    if s.aead != Aead.ExportOnly {
+        key = labeled_expand(s.kdf, suite, secret, "key", context, s.aead.nk())?
+        base_nonce = match labeled_expand(s.kdf, suite, secret, "base_nonce", context, nn) {
+            Ok(b)  => b
+            Err(e) => {
+                forget(&key)
+                return Err(e)
+            }
+        }
+    }
+    let exporter = match labeled_expand(s.kdf, suite, secret, "exp", context, s.kdf.nh()) {
+        Ok(x)  => x
+        Err(e) => {
+            forget(&key)
+            forget(&base_nonce)
+            return Err(e)
+        }
+    }
+    return Ok((key, base_nonce, exporter))
 }
 
 // The sender's side from the encapsulation's randomness: enc and the

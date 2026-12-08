@@ -4,7 +4,7 @@ pub struct Stack[T] {
 
 pub fn Stack[T].new() -> Stack[T] => Stack[T]{ items: [T][] }
 
-pub fn (s: mut Stack[T]) push(x: own T) => s.items.push(x)
+pub fn (s: mut Stack[T]) push(x: T) => s.items.push(x)
 
 pub fn (s: mut Stack[T]) pop() -> Option[T] => s.items.pop()
 

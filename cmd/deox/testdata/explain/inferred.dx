@@ -1,7 +1,7 @@
 // What deox explain lists beyond copies (#608 step 15): a parameter a
 // body keeps, a bound a body asks, and a function or a value an adapter
-// stands for. What the source writes is not listed: own written on a
-// parameter, a bound written on a type parameter.
+// stands for. What the source writes is not listed: a bound written on
+// a type parameter, and own where there is no body to read.
 
 struct Conn {
     id: int
@@ -19,9 +19,6 @@ fn (p: mut Pool) add(c: Conn) => p.held.push(c)
 
 // Keeps its receiver.
 fn (c: Conn) into(p: mut Pool) => p.held.push(c)
-
-// Writes own: nothing to say.
-fn (p: mut Pool) put(c: own Conn) => p.held.push(c)
 
 // Asks T: copyable, for the second element.
 fn twice[T](x: T) -> List[T] {
@@ -55,7 +52,7 @@ fn (t: Tag) show() -> string => t.name
 // Lends c.
 fn reads(c: Conn) -> int => c.id
 
-fn apply(f: fn(own Conn) -> int, c: own Conn) -> int => f(c)
+fn apply(f: fn(own Conn) -> int, c: Conn) -> int => f(c)
 
 interface Closer {
     fn close(own) -> int
@@ -64,12 +61,11 @@ interface Closer {
 // Lends its receiver.
 fn (c: Conn) close() -> int => c.id
 
-fn shut(x: own Closer) -> int => x.close()
+fn shut(x: Closer) -> int => x.close()
 
 fn main() {
     let mut p = Pool{ held: [] }
     p.add(Conn{ id: 1, name: f"a{1}" })
-    p.put(Conn{ id: 2, name: f"b{2}" })
     let xs = twice(3)
     let ys = both(Tag{ name: f"c{3}" })
     Conn{ id: 6, name: f"f{6}" }.into(&p)

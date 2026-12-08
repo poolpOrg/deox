@@ -3781,6 +3781,11 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			}
 		}
 		v := g.genExpr(ci.Args[0], false)
+		// The conversion's place, for its check's panic in a fast or -g
+		// build (convFail).
+		saved := g.convAt
+		g.convAt = x.Pos()
+		defer func() { g.convAt = saved }()
 		return g.convExprMode(g.typeOf(ci.Args[0]), t, v, ci.Conv)
 	case checker.CallIntOp:
 		return g.genIntOp(x, ci)
@@ -5646,7 +5651,7 @@ func (g *Gen) convExprMode(from, to types.Type, v string, mode string) string {
 		}
 		msg := ""
 		if mode == "" {
-			msg = g.stringLit(fmt.Sprintf("conversion to %s: value out of range", to))
+			msg = g.stringLit(fmt.Sprintf("conversion to %s: value out of range", to) + releaseHint)
 		}
 		return g.wideConvMode(fb, tb, ct, v, mode, msg)
 	}
@@ -5662,7 +5667,7 @@ func (g *Gen) convExprMode(from, to types.Type, v string, mode string) string {
 	if mode == "saturate" {
 		return g.saturate(fb, tb, ct, v)
 	}
-	msg := g.stringLit(fmt.Sprintf("conversion to %s: value out of range", to))
+	msg := g.stringLit(fmt.Sprintf("conversion to %s: value out of range", to) + releaseHint)
 	if fb.IsFloat() {
 		// Compare against the open upper bound MAX+1, which is exact in
 		// a double for every width; NaN fails both comparisons.
@@ -5674,7 +5679,7 @@ func (g *Gen) convExprMode(from, to types.Type, v string, mode string) string {
 			lo = "0.0"
 			hi = pow2(tbits)
 		}
-		return fmt.Sprintf("({ dx_f64 v_ = (dx_f64)(%s); if (!(v_ >= %s && v_ < %s)) dx_panic(%s); (%s)v_; })", v, lo, hi, msg, ct)
+		return fmt.Sprintf("({ dx_f64 v_ = (dx_f64)(%s); if (!(v_ >= %s && v_ < %s)) %s; (%s)v_; })", v, lo, hi, g.convFail(msg, "f", to), ct)
 	}
 	fbits, fsigned, fInt := intLimits(fb)
 	if !fInt {
@@ -5699,7 +5704,33 @@ func (g *Gen) convExprMode(from, to types.Type, v string, mode string) string {
 	case tbits < 64:
 		conds = append(conds, fmt.Sprintf("(dx_u64)v_ > (((dx_u64)1 << %d) - 1)", tbits))
 	}
-	return fmt.Sprintf("({ %s v_ = (%s); if (%s) dx_panic(%s); (%s)v_; })", g.cType(from), v, strings.Join(conds, " || "), msg, ct)
+	kind := "i"
+	if !fsigned {
+		kind = "u"
+	}
+	return fmt.Sprintf("({ %s v_ = (%s); if (%s) %s; (%s)v_; })", g.cType(from), v, strings.Join(conds, " || "), g.convFail(msg, kind, to), ct)
+}
+
+// convFail is the panic of a conversion whose value is out of range: in
+// a fast or -g build (DX_SITES) with the value v_ and the place,
+// dx_panic_conv_i, _u or _f by kind; in a release build main's one
+// message, the value-carrying call dropped unread (deox_core.h,
+// DX_CONV_FAIL).
+func (g *Gen) convFail(msg, kind string, to types.Type) string {
+	var arg string
+	switch kind {
+	case "i":
+		arg = "(long long)v_"
+	case "u":
+		arg = "(unsigned long long)v_"
+	default:
+		arg = "(double)v_"
+	}
+	site := "((const dx_site *)0)"
+	if g.convAt.Line > 0 {
+		site = g.site(g.convAt)
+	}
+	return fmt.Sprintf("DX_CONV_FAIL(%s, dx_panic_conv_%s(%s, %s, %s))", msg, kind, cString(to.String()), arg, site)
 }
 
 // halfConv converts v from fb to tb where either is a 16-bit float and

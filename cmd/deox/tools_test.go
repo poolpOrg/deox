@@ -221,6 +221,49 @@ func TestFixKeepsImportsUsedInFStrings(t *testing.T) {
 	}
 }
 
+// TestFixWrittenOwn checks that deox fix removes own written on a
+// parameter or a receiver of a function with a body (#608 step 10), and
+// leaves it on drop's receiver, in a function type and on a closure's
+// parameter.
+func TestFixWrittenOwn(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `struct Conn {
+    id: int
+}
+
+fn (c: own Conn) drop() => println(f"drop {c.id}")
+
+fn (c: own Conn) close() -> int { return c.id }
+
+fn keep(c: own  Conn, n: own int) -> int => c.id + n
+
+fn sink[T](x: own T) { drop(x) }
+
+fn call(f: fn(own Conn) -> int, c: Conn) -> int => f(c)
+
+fn main() {
+    let f = fn(c: own Conn) -> int => c.id
+    println(f"{keep(Conn{ id: 1 }, 2)} {call(f, Conn{ id: 3 })} {Conn{ id: 4 }.close()}")
+    sink(Conn{ id: 5 })
+}
+`
+	want := strings.NewReplacer("fn (c: own Conn) close", "fn (c: Conn) close", "keep(c: own  Conn, n: own int)", "keep(c: Conn, n: int)", "sink[T](x: own T)", "sink[T](x: T)").Replace(src)
+	path := filepath.Join(dir, "main.dx")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "fix", "main.dx"); code != 0 || strings.Count(out, "Remove own: the body says what it keeps") != 4 {
+		t.Errorf("deox fix: exit %d\n%s%s", code, out, errs)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Errorf("deox fix wrote\n%s\nwant\n%s", got, want)
+	}
+}
+
 // TestScript checks that a file whose first line is #!/usr/bin/env deox
 // runs as a program, its arguments passed on, both executed through its
 // #! line and as `deox FILE.dx ARG...`.

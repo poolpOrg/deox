@@ -21,8 +21,9 @@ struct Log {
     lines: List[string]
 }
 
-// A method keeps its modes: they are its interfaces' too.
-fn (l: mut Log) put(s: own string) { l.lines.push(s) }
+// A method's body says what it keeps too; its interface's own on a
+// value says nothing either.
+fn (l: mut Log) put(s: own string) { l.lines.push(s) }  // ERROR "s is a string, a value, which is copied where it is taken: own says nothing here, write s: string"
 
 fn keep(s: own string) -> int { return s.len() }          // ERROR "s is a string, a value, which is copied where it is taken: own says nothing here, write s: string"
 
@@ -30,11 +31,13 @@ fn size(xs: own List[int]) -> int { return xs.len() }     // ERROR "xs is a List
 
 fn first(p: own Point) -> int { return p.x }              // ERROR "p is a Point, a value"
 
-// A resource moves: own takes it.
-fn close(c: own Conn) -> int { return c.fd }
+// A resource: the body says whether it keeps it, and drop(c) where it
+// must (#608 step 10).
+fn close(c: own Conn) -> int { return c.fd }              // ERROR "own is written only where there is no body to read: close's body says whether it keeps c"
 
-// A parameter typed by a type parameter keeps its own, and its copy.
-fn hold[T: copyable](x: own T) -> T { return x.copy() }  // ERROR "a T is a value, which is copied where it is taken: drop .copy()"
+// A parameter typed by a type parameter: a T that is copyable is copied
+// where it is taken.
+fn hold[T: copyable](x: T) -> T { return x.copy() }  // ERROR "a T is a value, which is copied where it is taken: drop .copy()"
 
 fn main() {
     let s = "text"

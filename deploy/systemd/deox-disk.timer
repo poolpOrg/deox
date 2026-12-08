@@ -1,0 +1,10 @@
+[Unit]
+Description=Clear apt's cache and count what else holds the deox server's disk, weekly
+
+[Timer]
+OnCalendar=weekly
+Persistent=true
+RandomizedDelaySec=1h
+
+[Install]
+WantedBy=timers.target
