@@ -1,10 +1,14 @@
 # IP address classification in std/net: a design sketch
 
-Status: proposed. Nothing of it is built. It answers a gap that soundness
-hunt 14 found beside its U4: std gives a program no way to ask whether
-an address is an internal one. Every program that must refuse internal
-addresses writes its own string test, and those tests are easy to get
-around.
+Status: approved by the user with its four recommendations. Built:
+step 2, `Ip`, `parse_ip`, the classification and `read_host` (#1265),
+and x509 calling `parse_ip` (#1273); and U4, `url.parse` reading a
+numeric host as `read_host` does. Steps 3 and 4 are not built yet.
+
+It answers a gap that soundness hunt 14 found beside its U4: std gave a
+program no way to ask whether an address is an internal one. Every
+program that must refuse internal addresses wrote its own string test,
+and those tests are easy to get around.
 
 ## Why
 
@@ -25,8 +29,11 @@ A sound filter needs two things std lacks:
    internal one for the dial (DNS rebinding).
 
 U4 itself, making `url.parse` and `net.dial` agree on what a numeric
-host names, is a separate and smaller change. This page assumes it is
-done or decided, and builds the rest on top.
+host names, is a separate and smaller change: `url.parse` writes a
+numeric host as the address `read_host` reads in it ("127.1" is
+"127.0.0.1", an IPv6 address RFC 5952's form in brackets) and refuses
+one that ends in a number and is no address, so `u.host` is what is
+dialed.
 
 ## What std has to build on
 
@@ -163,9 +170,19 @@ Go's `net.Dialer.Control` plays the same part.
 Each step is one pull request.
 
 1. **This page.**
+
+   *Done.* This page.
 2. **`Ip`, `parse_ip` and the classification**, in std/net, with the
    case table as a test. `x509.ip_bytes` moves here and gains the IPv4
    tail, and x509 calls it from std/net.
+
+   *Done.* std/net/ip.dx (#1265): `Ip`, `parse_ip`, `embedded_v4`, the
+   classes and `is_public`, which fails closed for IPv6 outside
+   2000::/3, and `read_host`, what a host names when dialed;
+   ip_test.dx holds the case table as written. x509.ip_bytes is
+   net.parse_ip's (#1273). U4 with it: `url.parse` writes a numeric
+   host as the address it names and refuses one that ends in a number
+   and is no address, a zone included (url_test.dx).
 3. **`resolve` and `dial_ip`**, with a test that dials a loopback
    listener by address and checks that `resolve("localhost")` holds a
    loopback address.
