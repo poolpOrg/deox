@@ -10,6 +10,7 @@
 
 import "crypto/x509"
 import "crypto/tls"
+import "io"
 import "net"
 import "net/http"
 import "net/http3"
@@ -272,7 +273,10 @@ fn (c: Client) h3_conn(origin: string, host: string) -> http3.ClientConn? {
 }
 
 // What a dial under a policy came to: the outcome of dialing the
-// addresses it allows, or Refused when it allows none.
+// addresses it allows, or Refused when the authority resolves and the
+// policy allows none of its addresses. An authority that is not
+// host:port, or does not resolve, is a failed dial, as it would be
+// without a policy, and marks the advertisement broken.
 enum Dialed {
     Allowed(outcome: Result[quic.Conn, quic.ConnError])
     Refused
@@ -285,11 +289,12 @@ enum Dialed {
 // (docs/net-ip-classification.md, step 6). The authority is checked
 // as the origin is, since an advertisement may name another host.
 fn quic_allowed(a: net.Allow, authority: string, cfg: quic.ClientConfig, stop: chan ()) -> Dialed {
-    let (host, port_text) = net.split_host_port(authority) or return Refused
-    let port = strings.parse_int(port_text) or return Refused
+    let bad = Dialed.Allowed(outcome: Err(quic.ConnError.Io(err: io.Error.data(f"https: the advertised authority {authority:?} is not host:port"))))
+    let (host, port_text) = net.split_host_port(authority) or return bad
+    let port = strings.parse_int(port_text) or return bad
     let ips = match a.allowed(host) {
         Ok(ips) => ips
-        Err(_)  => return Refused
+        Err(e)  => return Allowed(outcome: Err(quic.ConnError.Io(err: e)))
     }
     if ips.len() == 0 { return Refused }
     let mut last: Result[quic.Conn, quic.ConnError]? = None

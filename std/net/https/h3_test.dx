@@ -110,6 +110,30 @@ fn serve_all_task(l: tls.Listener, q: quic.Listener, h: Versions) {
     return Ok
 }
 
+// Under a policy, only "resolves, and nothing allowed" is Refused,
+// which keeps the advertisement for clients with other policies. An
+// authority that is not host:port or does not resolve is a failed
+// dial, which marks it broken as without a policy, so that it is not
+// resolved again on every request.
+@test fn an_authority_that_does_not_resolve_is_a_failed_dial() {
+    let mut cfg = quic.config(http3.alpn())
+    cfg.name = "localhost"
+    let never = chan ()(1)
+    for authority in [":443", "no-port", "host:port", "[::1:443"] {
+        match own quic_allowed(net.allow_any(), authority, cfg.copy(), never) {
+            Refused          => panic(f"{authority} was taken as refused by the policy")
+            Allowed(outcome) => match own outcome {
+                Ok(_)  => panic(f"{authority} was dialed")
+                Err(_) => { }
+            }
+        }
+    }
+    match own quic_allowed(net.allow_public(), "127.0.0.1:443", cfg.copy(), never) {
+        Refused => { }
+        _       => panic("a loopback authority under allow_public was not refused")
+    }
+}
+
 fn serve_alt(l: tls.Listener, h: AltSvc[Versions]) {
     discard serve(l, h)
 }
