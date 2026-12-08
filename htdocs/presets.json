@@ -1,5 +1,5 @@
 {
-  "_": "What the playground runs each example, or each program the docs show, with: its arguments, the files it finds under /, and its standard input. build.py folds this into examples/index.json. The files named in \"shared\" are given to every example that lists them in \"use\". \"browser\": false keeps an example out of the browser when `deox check` passes but `deox web` cannot build it, with \"why\". \"first\" lists, in order, the programs the playground's menu opens with: each with the title the menu shows and what it prints, which check.py holds it to.",
+  "_": "What the playground runs each example, or each program the docs show, with: its arguments, the files it finds under /, and its standard input. build.py folds this into examples/index.json. The files named in \"shared\" are given to every example that lists them in \"use\". \"browser\": false keeps an example out of the browser when `deox check` passes but `deox web` cannot build it, with \"why\". \"first\" lists, in order, the programs the playground's menu opens with: each with the title the menu shows and what it prints, which check.py holds it to; a page program, a directory of examples/ with a _wasi.dx file, is opened whole, a tab a file, prints nothing and is not run by check.py.",
   "first": [
     {
       "file": "examples/hello/hello.dx",
@@ -45,6 +45,14 @@
       "file": "examples/index.dx",
       "title": "Generic index",
       "prints": "15 is at 2\nbaz is at 2\nhello is not there\n"
+    },
+    {
+      "file": "examples/web",
+      "title": "A page: a counter"
+    },
+    {
+      "file": "examples/todo",
+      "title": "A page: a to-do list"
     }
   ],
   "shared": {
@@ -99,6 +107,7 @@
       "data.json": "{\n  \"site\": \"deox\",\n  \"user\": {\"name\": \"Ada\", \"admin\": true, \"langs\": [\"en\", \"fr\"]},\n  \"total\": 41.5,\n  \"orders\": [\n    {\"id\": 7, \"items\": [{\"what\": \"tea\", \"n\": 2}, {\"what\": \"cup\", \"n\": 1}], \"paid\": true},\n    {\"id\": 8, \"items\": [], \"paid\": false}\n  ]\n}\n"
     }
   },
+  "examples/web": { "files": { "greeting.txt": "hello from a file the playground gives the page\n" } },
   "examples/wordcount.dx": { "args": "poem.txt notes.txt", "use": ["poem.txt", "notes.txt"] },
   "docs/tutorial/code/13_ffi.dx": { "browser": false, "why": "links libm, which WebAssembly does not have" }
 }

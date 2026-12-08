@@ -205,8 +205,7 @@ cache of 256 modules):
   text programs.
 - Format works on the file shown, as now. Share's address carries one
   source, its arguments and its input files; the several sources of a
-  page program would have to go in it too, which is left for after
-  step 4.
+  page program go in it too, since step 4.
 
 ## Alternatives not taken
 
@@ -428,6 +427,26 @@ Each step is a pull request that leaves the playground working.
    examples/todo, build.py's index, the tabs for their files. The
    site job checks that both build for the browser, as it checks the
    first programs.
+
+   *Built, but for the modules built ahead.* build.py takes a
+   directory of examples/ with a `_wasi.dx` file as one page program:
+   its entry in `examples/index.json` has the kind `page`, the
+   directory as `file`, and `files`, its files but the tests, the one
+   named after the directory first (else its first `_wasi.dx`). Its
+   files leave the list of single programs, and each still opens it,
+   at its tab, from its page and from a block tied to it.
+   `presets.json` lists examples/web and examples/todo last under
+   "first", as "A page: a counter" and "A page: a to-do list", and
+   gives examples/web its `greeting.txt`. check.py holds a directory in
+   "first" to building for the browser and to `deox fmt`, and does not
+   run it: it draws, and `TestPlaygroundPage` runs examples/web. The
+   playground opens a page program with a tab a file, each editable,
+   sends them as one JSON body, and keeps them in the browser's
+   storage and in Share's address, which now carries a program of
+   several files. `TestPlaygroundPage` opens examples/web so, as two
+   tabs. What is left of the step is how the menu's two modules are
+   built ahead (answer 7), which changes what the server runs and is
+   held for the leader's word.
 5. **The server.** nginx's gzip for `application/wasm`, the cache
    counted in bytes if step 1's sizes ask for it, deploy/README.md.
 6. **The persona page.** The web persona's "Start here" says "try a

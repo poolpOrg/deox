@@ -29,6 +29,10 @@ const hosts = new Map();
 let running = false;
 // The exercise open, { tests: [{ name, text }] }, or null for a program.
 let exercise = null;
+// The program of several files open, a page program of examples/:
+// { name, files: [{ name, text }], at }, at the file in the editor; or
+// null for a program of one file.
+let pkg = null;
 // The files under /: name -> { text } or { bytes }, and whether the last run wrote it.
 const files = new Map();
 const written = new Set();
@@ -49,9 +53,58 @@ function setSource(text, name) {
   try { localStorage.setItem("playground.src", text); localStorage.setItem("playground.name", name); } catch {}
 }
 
+// ---- a program of several files: a tab a file, each editable ----
+
+function setPackage(p) {
+  pkg = null;
+  if (p && p.files && p.files.length) {
+    // Before pkg is set, so that it drops an exercise's tabs and leaves
+    // the files alone.
+    setExercise(null);
+    pkg = { name: p.name || "main", files: p.files.map((f) => ({ name: String(f.name), text: String(f.text) })), at: 0 };
+    src.value = pkg.files[0].text;
+    srcTab.textContent = pkg.files[0].name;
+    for (const [i, f] of pkg.files.entries()) {
+      if (i === 0) continue;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "tab";
+      b.setAttribute("role", "tab");
+      b.textContent = f.name;
+      b.title = "A file of the program";
+      b.addEventListener("click", () => showFile(i));
+      testTabs.append(b);
+    }
+    showFile(0);
+  }
+  savePackage();
+}
+
+function showFile(i) {
+  if (pkg.files[pkg.at]) pkg.files[pkg.at].text = src.value;
+  pkg.at = i;
+  src.value = pkg.files[i].text;
+  src.hidden = false;
+  testsArea.hidden = true;
+  const tabs = [srcTab, ...testTabs.children];
+  tabs.forEach((b, k) => { b.classList.toggle("on", k === i); b.setAttribute("aria-selected", String(k === i)); });
+  savePackage();
+}
+
+// The files as the editor has them, by name, as /api/compile takes them.
+function packageFiles() {
+  pkg.files[pkg.at].text = src.value;
+  return Object.fromEntries(pkg.files.map((f) => [f.name, f.text]));
+}
+
+function savePackage() {
+  try { localStorage.setItem("playground.pkg", pkg ? JSON.stringify(pkg) : ""); } catch {}
+}
+
 // ---- an exercise: the starter in the editor, its tests in tabs ----
 
 function showTab(i) {
+  if (pkg) { showFile(i + 1); return; }
   // -1 is the starter; otherwise the test file at i, read only.
   src.hidden = i >= 0;
   testsArea.hidden = i < 0;
@@ -104,6 +157,25 @@ function applyPreset(e) {
 }
 
 async function loadExample(file) {
+  const page = examples.find((e) => e.kind === "page" && (e.file === file || e.files.includes(file)));
+  if (page) {
+    const sources = [];
+    for (const f of page.files) {
+      const r = await fetch(f);
+      if (!r.ok) throw new Error(`${f}: ${r.status}`);
+      sources.push({ name: f.split("/").pop(), text: await r.text() });
+    }
+    setPackage({ name: page.name, files: sources });
+    const at = page.files.indexOf(file);
+    if (at > 0) showFile(at);
+    applyPreset(page);
+    const url = new URL(location);
+    url.searchParams.set("example", page.file);
+    url.hash = "";
+    history.replaceState(null, "", url);
+    return page.file;
+  }
+  setPackage(null);
   const r = await fetch(file);
   if (!r.ok) throw new Error(`${file}: ${r.status}`);
   const text = await r.text();
@@ -125,6 +197,7 @@ async function loadExample(file) {
   url.searchParams.set("example", file);
   url.hash = "";
   history.replaceState(null, "", url);
+  return file;
 }
 
 async function loadExamples() {
@@ -148,8 +221,8 @@ async function loadExamples() {
   start.label = "Start here";
   for (const e of examples.filter((e) => e.first).sort((a, b) => a.first - b.first)) start.append(option(e, e.title));
   if (start.children.length) select.append(start);
-  const labels = { exercise: "exercises of the course", example: "examples/", snippet: "from the pages", doc: "from the tutorial and the reference" };
-  for (const kind of ["exercise", "example", "snippet", "doc"]) {
+  const labels = { page: "pages, drawn above the output", exercise: "exercises of the course", example: "examples/", snippet: "from the pages", doc: "from the tutorial and the reference" };
+  for (const kind of ["page", "exercise", "example", "snippet", "doc"]) {
     const group = document.createElement("optgroup");
     group.label = `More examples: ${labels[kind]}`;
     for (const e of examples.filter((e) => e.kind === kind && !e.first)) group.append(option(e, e.title ? `${e.name} — ${e.title}` : e.name));
@@ -167,8 +240,10 @@ async function initialSource() {
   if (hash.get("state")) {
     try {
       const s = JSON.parse(b64.decode(hash.get("state")));
+      setPackage(null);
       setSource(s.src || "", s.name || "shared.dx");
       setExercise(s.tests ? { tests: s.tests } : null);
+      if (s.pkg) setPackage(s.pkg);
       args.value = s.args || "";
       stdin.value = s.stdin || "";
       files.clear();
@@ -180,7 +255,17 @@ async function initialSource() {
   }
   const example = params.get("example");
   if (example) {
-    try { await loadExample(example); select.value = example; return; } catch (e) { say(String(e), true); }
+    try { select.value = await loadExample(example); return; } catch (e) { say(String(e), true); }
+  }
+  let savedPkg = null;
+  try { savedPkg = JSON.parse(localStorage.getItem("playground.pkg") || "null"); } catch {}
+  if (savedPkg) {
+    setPackage(savedPkg);
+    if (savedPkg.at > 0 && savedPkg.at < pkg.files.length) showFile(savedPkg.at);
+    const entry = examples.find((e) => e.kind === "page" && e.name === pkg.name);
+    applyPreset(entry);
+    select.value = "";
+    return;
   }
   let saved = null;
   try { saved = localStorage.getItem("playground.src"); } catch {}
@@ -195,7 +280,7 @@ async function initialSource() {
     select.value = "";
     return;
   }
-  try { await loadExample(DEFAULT); select.value = DEFAULT; } catch (e) { say(String(e), true); }
+  try { select.value = await loadExample(DEFAULT); } catch (e) { say(String(e), true); }
 }
 
 // ---- the files panel ----
@@ -563,13 +648,13 @@ async function run() {
       await runTests();
       return;
     }
-    const c = await compile(src.value);
+    const c = pkg ? await compile(JSON.stringify({ files: packageFiles() }), "compile", "application/json") : await compile(src.value);
     if (c.errors) {
       append(c.errors, "err");
       say(`the compiler refused it (${c.ms} ms)`, true);
       return;
     }
-    const name = $("src-name").textContent.replace(/\.dx$/, "") || "main";
+    const name = pkg ? pkg.name : $("src-name").textContent.replace(/\.dx$/, "") || "main";
     if (c.js.length) {
       const given = {};
       for (const [n, f] of files) given[n] = f.bytes ?? f.text;
@@ -620,7 +705,7 @@ async function format() {
   }
   if (!r.ok) { say(`formatting failed: ${r.status}`, true); return; }
   const at = src.selectionStart;
-  setSource(text, $("src-name").textContent);
+  if (pkg) { src.value = text; pkg.files[pkg.at].text = text; savePackage(); } else setSource(text, $("src-name").textContent);
   src.selectionStart = src.selectionEnd = Math.min(at, text.length);
   say("formatted as deox fmt would");
 }
@@ -628,6 +713,7 @@ async function format() {
 async function share() {
   const state = { src: src.value, name: $("src-name").textContent, args: args.value, stdin: stdin.value, files: {} };
   if (exercise) state.tests = exercise.tests;
+  if (pkg) state.pkg = { name: pkg.name, files: Object.entries(packageFiles()).map(([name, text]) => ({ name, text })) };
   for (const [n, f] of files) if (f.text !== undefined) state.files[n] = f.text;
   const url = new URL(location);
   url.search = "";
@@ -653,11 +739,12 @@ args.addEventListener("input", markInputs);
 stdin.addEventListener("input", markInputs);
 srcTab.addEventListener("click", () => showTab(-1));
 select.addEventListener("change", async () => {
-  if (!select.value) { setExercise(null); return; }
-  try { await loadExample(select.value); clear(); say("loaded, with its arguments and files; run it"); } catch (e) { say(String(e), true); }
+  if (!select.value) { if (!pkg) setExercise(null); return; }
+  try { await loadExample(select.value); clear(); say(pkg ? "loaded, a tab a file, with its files; run it" : "loaded, with its arguments and files; run it"); } catch (e) { say(String(e), true); }
 });
 src.addEventListener("input", () => {
   select.value = "";
+  if (pkg) { pkg.files[pkg.at].text = src.value; savePackage(); return; }
   try { localStorage.setItem("playground.src", src.value); } catch {}
 });
 src.addEventListener("keydown", (e) => {

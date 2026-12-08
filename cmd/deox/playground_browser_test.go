@@ -18,10 +18,10 @@ import (
 )
 
 // TestPlaygroundPage runs a page program in the playground as deox.cc
-// serves it (docs/playground-pages.md, step 3): deox-play with
+// serves it (docs/playground-pages.md, steps 3 and 4): deox-play with
 // -htdocs, the htdocs of this tree and this deox, and examples/web
-// given as a shared address, with its greeting as a file and the
-// selftest argument, so that it clicks its own button three times and
+// given as a shared address, its two files in tabs as the menu opens
+// it, with its greeting as a file and the selftest argument, so that it clicks its own button three times and
 // ends. Run is clicked in a headless Chromium, over DevTools as
 // TestWebBrowser drives it, and the test reads the page the program
 // drew inside the frame, the playground's status and text pane, and,
@@ -71,12 +71,18 @@ func TestPlaygroundPage(t *testing.T) {
 		}
 	}
 
-	src, err := os.ReadFile("../../examples/web/page_wasi.dx")
-	if err != nil {
-		t.Fatal(err)
+	// examples/web as the menu opens it: a program of its two files,
+	// a tab each, sent to the service as one package.
+	var sources []map[string]string
+	for _, name := range []string{"page_wasi.dx", "page.dx"} {
+		src, err := os.ReadFile(filepath.Join("../../examples/web", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sources = append(sources, map[string]string{"name": name, "text": string(src)})
 	}
 	state, _ := json.Marshal(map[string]any{
-		"src": string(src), "name": "page_wasi.dx", "args": "selftest", "stdin": "",
+		"pkg": map[string]any{"name": "web", "files": sources}, "args": "selftest", "stdin": "",
 		"files": map[string]string{"greeting.txt": "hello from the server\n"},
 	})
 	url := "http://" + addr + "/playground.html#state=" + base64.RawURLEncoding.EncodeToString(state)
@@ -89,6 +95,9 @@ func TestPlaygroundPage(t *testing.T) {
 	}()
 	if !strings.HasPrefix(got.Status, "compiled in ") || !strings.Contains(got.Status, "exited with status 0") {
 		t.Errorf("the playground's status: %q, the text pane: %q", got.Status, got.Out)
+	}
+	if got.Tabs != "page_wasi.dx,page.dx" {
+		t.Errorf("the editor's tabs: %q, want page_wasi.dx,page.dx", got.Tabs)
 	}
 	if got.Out != "" {
 		t.Errorf("the text pane holds %q; examples/web prints nothing", got.Out)
@@ -162,9 +171,11 @@ func (b *lockedBuffer) String() string {
 // the frame, the program's page and what its own world may reach.
 type playgroundSeen struct {
 	Status, Out, Sandbox string
-	Hidden               bool
-	App, Parent, Origin  string
-	Storage              string
+	// Tabs is the editor's tabs, by name.
+	Tabs                string
+	Hidden              bool
+	App, Parent, Origin string
+	Storage             string
 	// Probes is what each attempt the policy forbids came to.
 	Probes map[string]string
 	// Forged is what the playground took from a previous Run's frame,
@@ -328,6 +339,7 @@ func drivePlayground(t *testing.T, chrome, profile, url, service string) (playgr
 		}
 	}
 	seen.Out = eval(0, `document.getElementById("out").textContent`)
+	seen.Tabs = eval(0, `[...document.querySelectorAll(".play-editor .tab")].map((b) => b.textContent).join(",")`)
 	seen.Sandbox = eval(0, `document.querySelector("#page iframe")?.getAttribute("sandbox") ?? ""`)
 	seen.Hidden = eval(0, `document.getElementById("page").hidden`) == "true"
 
