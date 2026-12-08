@@ -1860,6 +1860,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "3073 30 73\n2335\n2 2 3\nn n 2\n2 n n n\nhello 4 3\n3 2\n2\na changed 3\n3 4 n m\n1 0\nhello\npre-x 2 2\n3 2 a\n2 2\n4\n4 bb\n4\n2 4\n6\nself1\n",
 		},
 		{
+			// #608 step 11, part 2b-i: a result that lies in its argument,
+			// taken with no count, outlives a change to its source.
+			file:    "liesresult.dx",
+			wantOut: "first! t1 first! second changed\nother?\nloop0 gone\nloop1 gone\nloop2 gone\nb2 1\n",
+		},
+		{
 			// #608 step 9a: lists and maps share their buffers by count.
 			file:    "cowlists.dx",
 			wantOut: "push a: 1 2 3\npush b: 1 2 3 4\nstore a: 1 2 3\nstore c: 10 7 3\npop a: 1 2 3\nsort a: 1 2 3\nsort e: 3 2 1\nslice a: 1 2 3\nslice f: 99 2 3\nmisc a: 1 2 3\nextend h: 1 2 3 1 2 3\nextend a: 1 2 3\ntable: 1 2 3\nt: 7 2 3\ntable2: 1 2 3\nx 2 changed 3\n2 1 6 2\nloop xs: 10 11 12 10 11 12\nloop copy: 1 2 3\nloop copy: 10 2 3 10\nloop copy: 10 11 3 10 11\nkept: 0 6\nys: 0 0\nclosure saved: 1 8\nzs: 1 1\nfresh: 0 1 9\nfresh: 1 1 9\nbase: 1 1\ngrid0: 10 1\nbefore0: 1\nbumped: 6 7 5\nwcopy: 1 2\nm: a=1 k0=0 k1=1 k2=2\nm2: a=1\na: x=1 y=2\nb: x=10 y=7 z=3\na2: x=1 y=2\na3: x=1 y=2\nd: w=7 x=42 y=2\na4: x=1 y=2\nbig 102\nsets 1 2\nnested 2 1\ncycles 10 11 21\ncycles 0\n",
@@ -2210,6 +2216,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/noinline.dx", must: true},
 		{file: "../checker/testdata/ok/guards.dx", must: true},
 		{file: "../checker/testdata/ok/cowlists.dx", must: true},
+		{file: "../checker/testdata/ok/liesresult.dx", must: true},
 		{file: "../checker/testdata/ok/values.dx", must: true},
 		{file: "../../docs/tutorial/code/10_handles.dx", must: true},
 		{file: "../checker/testdata/ok/tartrunc.dx", must: true},

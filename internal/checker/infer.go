@@ -166,7 +166,7 @@ func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
 	c.inferInit()
 	c.infer.checkedLog = append(c.infer.checkedLog, fd)
 	params := c.inferredParams(p, fd)
-	if len(params) == 0 && !c.infersModes(fd) && !hasFuncLit(fd.decl) && c.cfg.recheck == nil {
+	if len(params) == 0 && !c.infersModes(fd) && !hasFuncLit(fd.decl) && c.cfg.recheck == nil && !c.liesQualify(fd) {
 		c.checkBodyOnce(p, fd)
 		return
 	}
@@ -191,6 +191,9 @@ func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
 			learned = true
 		}
 		if c.unkeepValues(fd) {
+			learned = true
+		}
+		if c.learnLie(fd) {
 			learned = true
 		}
 		if !learned {
@@ -425,6 +428,9 @@ func (c *Checker) ensureMethod(f *types.Func) {
 		return
 	}
 	fd, p := c.funcDeclOf(f)
+	if fd != nil && fd.checking {
+		c.staleLie(fd)
+	}
 	if fd == nil || fd.decl.Pub || fd.checking {
 		return
 	}

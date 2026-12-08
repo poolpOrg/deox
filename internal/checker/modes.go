@@ -414,7 +414,10 @@ func (c *Checker) ensureModes(fn *types.Func) {
 		d.fd, d.p = c.funcDeclOf(fn)
 		c.modes.decls[fn] = d
 	}
-	if d.fd == nil || d.fd.checked || d.fd.checking || !c.infersModes(d.fd) {
+	if d.fd != nil && d.fd.checking {
+		c.staleLie(d.fd)
+	}
+	if d.fd == nil || d.fd.checked || d.fd.checking || !(c.infersModes(d.fd) || c.liesQualify(d.fd)) {
 		return
 	}
 	if (fn.Recv != nil || d.fd.decl.Owner != nil) && !d.p.bodies {
