@@ -78,6 +78,14 @@ Zassenhaus&#39; algorithm with Hensel lifting.</p>
 <p>Polynomials over the integers, whose coefficients have no <code>/</code>:
 content, primitive part, the gcd by subresultants, and the resultant
 and discriminant through the rationals.</p>
+<p>Factoring in several variables (docs/factoring.md): the square-free
+decomposition of an MPoly, and its irreducible factors over the
+integers and the rationals in one and two variables. Two variables
+are factored by evaluation and Hensel lifting: the polynomial at a
+point for one variable is factored in the other with factor_q, and
+the factors are lifted back one power of the first at a time, with
+the leading coefficient imposed on each (Wang&#39;s trick for exact
+lifting), over the rationals.</p>
 <p>MPoly: sparse polynomials in several variables over the rationals,
 for std/math/sym&#39;s rational functions (docs/symbolic.md), whose
 number of variables is known only when the program runs. A term is
@@ -119,6 +127,8 @@ trailing zero.</p>
 <li><a href="#gcd_int"><code>pub fn gcd_int(a: Poly[bigint.Int], b: Poly[bigint.Int]) -&gt; Poly[bigint.Int]</code></a></li>
 <li><a href="#resultant_int"><code>pub fn resultant_int(a: Poly[bigint.Int], b: Poly[bigint.Int]) -&gt; bigint.Int</code></a></li>
 <li><a href="#discriminant_int"><code>pub fn discriminant_int(p: Poly[bigint.Int]) -&gt; bigint.Int</code></a></li>
+<li><a href="#msquare_free"><code>pub fn msquare_free(p: MPoly) -&gt; (rational.Rational, List[(MPoly, u32)])</code></a></li>
+<li><a href="#mfactor"><code>pub fn mfactor(p: MPoly) -&gt; (rational.Rational, List[(MPoly, u32)])</code></a></li>
 <li><a href="#mzero"><code>pub fn mzero(n: int) -&gt; MPoly</code></a></li>
 <li><a href="#mconst"><code>pub fn mconst(n: int, c: rational.Rational) -&gt; MPoly</code></a></li>
 <li><a href="#mvar"><code>pub fn mvar(n: int, i: int) -&gt; MPoly</code></a></li>
@@ -297,6 +307,23 @@ over the rationals, where every quotient is exact.</p>
 <h3 id="discriminant_int"><a href="#discriminant_int">fn discriminant_int</a></h3>
 <pre>pub fn discriminant_int(p: <a href="#Poly">Poly</a>[<a href="math.bigint.html#Int">bigint.Int</a>]) -&gt; <a href="math.bigint.html#Int">bigint.Int</a></pre>
 <p>The discriminant of p over the integers, an integer.</p>
+<h3 id="msquare_free"><a href="#msquare_free">fn msquare_free</a></h3>
+<pre>pub fn msquare_free(p: <a href="#MPoly">MPoly</a>) -&gt; (<a href="math.rational.html#Rational">rational.Rational</a>, <a href="prelude.html#List">List</a>[(<a href="#MPoly">MPoly</a>, u32)])</pre>
+<p>The square-free decomposition of p, a polynomial in several
+variables: its content, and primitive parts with multiplicities,
+coprime, by Yun&#39;s algorithm in the first variable each uses and the
+same, recursively, for its content in the others. p is the content
+times the product of the parts to their multiplicities.</p>
+<h3 id="mfactor"><a href="#mfactor">fn mfactor</a></h3>
+<pre>pub fn mfactor(p: <a href="#MPoly">MPoly</a>) -&gt; (<a href="math.rational.html#Rational">rational.Rational</a>, <a href="prelude.html#List">List</a>[(<a href="#MPoly">MPoly</a>, u32)])</pre>
+<p>The factorization of p over the rationals, in one or two variables:
+its content, a rational signed so that the factors have positive
+leading coefficients (in graded reverse lexicographic order), and
+its irreducible factors over the integers, primitive, each with its
+multiplicity, ordered by total degree and then by their terms. p is
+the content times the product of the factors to their
+multiplicities, which is checked before it returns. A polynomial in
+three variables or more is a panic, until #1255&#39;s next step.</p>
 <h3 id="mzero"><a href="#mzero">fn mzero</a></h3>
 <pre>pub fn mzero(n: int) -&gt; <a href="#MPoly">MPoly</a></pre>
 <p>The zero polynomial in n variables.</p>

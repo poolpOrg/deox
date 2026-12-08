@@ -34,8 +34,8 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>factoring.md</b></nav>
 <main>
 <h1 id="factoring-in-several-variables-a-design-sketch"><a href="#factoring-in-several-variables-a-design-sketch">Factoring in several variables: a design sketch</a></h1>
-<p>Status: a sketch. Step 1 of "How it would be built", this page, is
-done; nothing is built yet. It plans how <code>math/poly</code> factors a
+<p>Status: being built. Steps 1 and 2 of "How it would be built" are
+done: this page, and <code>mfactor</code> in one and two variables. It plans how <code>math/poly</code> factors a
 polynomial in several variables into irreducibles over the integers
 and the rationals, and how <code>math/sym</code>'s <code>factor</code> uses that.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/1255">#1255</a>.</p>
@@ -187,11 +187,49 @@ SymPy's output, through the vector file of sym's tests.</li>
 <p><strong>This page.</strong></p>
 <p><em>Done.</em></p>
 </li>
-<li><strong>Two variables over the integers:</strong> <code>mfactor</code> for a polynomial in
+<li>
+<p><strong>Two variables over the integers:</strong> <code>mfactor</code> for a polynomial in
 two variables, with the evaluation, the leading-coefficient
 distribution and the lifting in one variable. Tests: multiply
 back, the known factorisations in two variables, and Wang's
-bivariate cases.</li>
+bivariate cases.</p>
+<p><em>Done.</em> std/math/poly/mfactor.dx has <code>mfactor</code> for one and two
+variables, and <code>msquare_free</code>, moved from <code>math/sym</code>. In two
+variables x is the one of lower degree:</p>
+<ul>
+<li>f's content in x, a polynomial in y, is factored in one variable;</li>
+<li>the primitive part is evaluated at y = 0, 1, -1, 2, ...: of the
+first three points where it keeps its degree in x and stays
+square-free, the image with the fewest factors over the
+rationals is kept;</li>
+<li>the factors are lifted with Hensel's lemma in y around that
+point, two at a time, with f's leading coefficient in x imposed
+on both, so the lifting is exact. A product of the image's
+factors that does not lift is not a factor; the products are
+tried smallest first, so an image that splits more than f does
+costs a search, not a wrong answer;</li>
+<li><code>mfactor</code> multiplies its factors back and panics if they do not
+give f.</li>
+</ul>
+<p>This differs from the plan in one way. The lifting is done over
+the rationals with exact arithmetic, not modulo a prime power.
+Coefficient growth on large inputs will say whether step 3 needs
+the prime power.</p>
+<p>The tests build every polynomial by multiplying known factors:</p>
+<ul>
+<li><code>x**2*y**2 - 1</code>, <code>x**4 - y**4</code>, <code>x**6 - y**6</code>, and Sophie
+Germain's <code>x**4 + 4*y**4</code>;</li>
+<li>multiplicities, integer and rational contents, and a factor in y
+alone;</li>
+<li>leading coefficients that depend on y;</li>
+<li>four irreducibles, one of which, <code>x**2 + y**2 - 1</code>, splits at
+y = 0;</li>
+<li>56 products of eight irreducibles with multiplicities.</li>
+</ul>
+<p>Wang's own examples are not written from memory, since they could
+not be recalled exactly. They wait for the user's answer on
+reading the published set.</p>
+</li>
 <li><strong>Any number of variables, and the rationals:</strong> the lifting one
 variable after another, and the content over the rationals.
 Tests: three and four variables, the SymPy vectors, and the timed
