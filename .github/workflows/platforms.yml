@@ -40,14 +40,14 @@ jobs:
   # 11 hours late), so the workflow also runs after each run of ci.yml
   # for main; that run goes on only while the variable CI_PLATFORMS is on
   # (the switch the user keeps off) and the workflow's work last ran more
-  # than a week ago, and cancels itself otherwise (scripts/ci-due.sh).
-  # Any other trigger is due.
+  # than a week ago (scripts/ci-due.sh, which the job "the work ran"
+  # gives the time). Any other trigger is due.
   due:
     name: is a run due
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      actions: write
+      actions: read
       contents: read
     outputs:
       due: ${{ steps.due.outputs.due }}
@@ -73,18 +73,7 @@ jobs:
             echo "due=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          scripts/ci-due.sh platforms.yml 168 >> "$GITHUB_OUTPUT"
-      # Not due: the run cancels itself, so that it never reads as a
-      # run of this workflow (scripts/ci-due.sh says why).
-      - name: Not due, so this run cancels itself
-        if: ${{ steps.due.outputs.due == 'false' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          RUN: ${{ github.run_id }}
-        run: |
-          gh run cancel "$RUN" --repo "$REPO"
-          sleep 120
+          scripts/ci-due.sh platforms 168 >> "$GITHUB_OUTPUT"
 
   macos-suite:
     name: macOS (${{ matrix.name }})
@@ -446,3 +435,18 @@ jobs:
           name: test-sanitize-thread-log
           path: test-sanitize-thread.log
           retention-days: 7
+
+  # The time the work last ran, for scripts/ci-due.sh: a cache entry of
+  # a few bytes, saved on main when the work passed or failed.
+  ran:
+    name: the work ran
+    needs: [due, macos-suite, freebsd, windows-suite, sanitizer, sanitize-thread]
+    if: ${{ always() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' && (needs.macos-suite.result == 'success' || needs.macos-suite.result == 'failure' || needs.freebsd.result == 'success' || needs.freebsd.result == 'failure' || needs.windows-suite.result == 'success' || needs.windows-suite.result == 'failure' || needs.sanitizer.result == 'success' || needs.sanitizer.result == 'failure' || needs.sanitize-thread.result == 'success' || needs.sanitize-thread.result == 'failure') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: date -u +%FT%TZ > due-stamp
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: due-stamp
+          key: due-platforms-${{ github.run_id }}

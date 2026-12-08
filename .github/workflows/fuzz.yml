@@ -37,14 +37,14 @@ jobs:
   # or platforms.yml's fired, and fuzz.yml's one run in a week started
   # 11 hours late), so the workflow also runs after each run of ci.yml
   # for main; that run goes on only when the workflow's work last ran
-  # more than a day ago, and cancels itself otherwise
-  # (scripts/ci-due.sh). Any other trigger is due.
+  # more than a day ago (scripts/ci-due.sh, which the job "the work ran"
+  # gives the time). Any other trigger is due.
   due:
     name: is a run due
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      actions: write
+      actions: read
       contents: read
     outputs:
       due: ${{ steps.due.outputs.due }}
@@ -70,19 +70,8 @@ jobs:
             echo "due=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          scripts/ci-due.sh fuzz.yml 24 >> "$GITHUB_OUTPUT"
+          scripts/ci-due.sh fuzz 24 >> "$GITHUB_OUTPUT"
 
-      # Not due: the run cancels itself, so that it never reads as a
-      # run of this workflow (scripts/ci-due.sh says why).
-      - name: Not due, so this run cancels itself
-        if: ${{ steps.due.outputs.due == 'false' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          RUN: ${{ github.run_id }}
-        run: |
-          gh run cancel "$RUN" --repo "$REPO"
-          sleep 120
 
   # Two jobs at once: std/crypto (41 functions, about 80 minutes at two
   # minutes each) and the rest of std (23 more in 22 packages and
@@ -164,3 +153,18 @@ jobs:
           path: ${{ runner.temp }}/fuzz-failures
           if-no-files-found: ignore
           retention-days: 30
+
+  # The time the work last ran, for scripts/ci-due.sh: a cache entry of
+  # a few bytes, saved on main when the work passed or failed.
+  ran:
+    name: the work ran
+    needs: [due, fuzz]
+    if: ${{ always() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' && (needs.fuzz.result == 'success' || needs.fuzz.result == 'failure') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: date -u +%FT%TZ > due-stamp
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: due-stamp
+          key: due-fuzz-${{ github.run_id }}
