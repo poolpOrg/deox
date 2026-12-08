@@ -412,7 +412,7 @@ pub fn ghash(p: ref Powers, y: mut [2]u64, data: string, at: int, n: int) -> int
 /// take without wrapping, and the bytes it did come back, which the
 /// caller goes on from with gcm. Elsewhere it does nothing.
 pub fn seal(k: ref Keys, p: ref Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -> int {
-    if cpu.aes() && cpu.vaes() && cpu.clmul() && cpu.vclmul() && cpu.avx512() { return seal512(k.rk512, k.rounds, p.s512, p.k512, hi, lo, &y, data, &out) }
+    if cpu.aes() && cpu.vaes() && cpu.clmul() && cpu.vclmul() && cpu.avx512() { return seal512(k, p, hi, lo, &y, data, &out) }
     if cpu.aes() && cpu.vaes() && cpu.clmul() && cpu.vclmul() { return seal256(k.rk256, k.rounds, p.p256, hi, lo, &y, data, &out) }
     return 0
 }
@@ -420,7 +420,7 @@ pub fn seal(k: ref Keys, p: ref Powers, hi: u64, lo: u64, y: mut [2]u64, data: s
 /// seal's counterpart for opening: data is the ciphertext, which is
 /// folded into y, and its plaintext is appended to out.
 pub fn open(k: ref Keys, p: ref Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -> int {
-    if cpu.aes() && cpu.vaes() && cpu.clmul() && cpu.vclmul() && cpu.avx512() { return open512(k.rk512, k.rounds, p.s512, p.k512, hi, lo, &y, data, &out) }
+    if cpu.aes() && cpu.vaes() && cpu.clmul() && cpu.vclmul() && cpu.avx512() { return open512(k, p, hi, lo, &y, data, &out) }
     if cpu.aes() && cpu.vaes() && cpu.clmul() && cpu.vclmul() { return open256(k.rk256, k.rounds, p.p256, hi, lo, &y, data, &out) }
     return 0
 }
@@ -475,7 +475,15 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
 // and the folds and the reduction run on all four lanes at once: held
 // as two words, it went through a general register and the stack
 // between turns under gcc.
-@cpu("aes", "vaes", "clmul", "vclmul", "avx512") fn seal512(rk: [15]Simd[u8, 64], rounds: int, p: [8]Simd[u64, 8], q: [8]Simd[u64, 8], hi: u64, lo0: u64, y: mut [2]u64, data: string, out: mut string) -> int {
+@cpu("aes", "vaes", "clmul", "vclmul", "avx512") fn seal512(k: ref Keys, pw: ref Powers, hi: u64, lo0: u64, y: mut [2]u64, data: string, out: mut string) -> int {
+    // The round keys and the powers, copied once from k and pw: passed
+    // by value, the 2 KB were copied into the arguments at each call,
+    // and the copies stayed on the stack. These are wiped before the
+    // return, the one way out.
+    let mut rk = k.rk512
+    let rounds = k.rounds
+    let mut p = pw.s512
+    let mut q = pw.k512
     // The turns of 32 blocks the low 32 bits of the counter take from
     // here.
     let room = ((0x1_0000_0000 - (lo0 & 0xFFFF_FFFF)) / 32) as int
@@ -1344,10 +1352,21 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
     }
     y[0] = yv[0]
     y[1] = yv[1]
+    subtle.wipe(&rk)
+    subtle.wipe(&p)
+    subtle.wipe(&q)
     return 512 * turns
 }
 
-@cpu("aes", "vaes", "clmul", "vclmul", "avx512") fn open512(rk: [15]Simd[u8, 64], rounds: int, p: [8]Simd[u64, 8], q: [8]Simd[u64, 8], hi: u64, lo0: u64, y: mut [2]u64, data: string, out: mut string) -> int {
+@cpu("aes", "vaes", "clmul", "vclmul", "avx512") fn open512(k: ref Keys, pw: ref Powers, hi: u64, lo0: u64, y: mut [2]u64, data: string, out: mut string) -> int {
+    // The round keys and the powers, copied once from k and pw: passed
+    // by value, the 2 KB were copied into the arguments at each call,
+    // and the copies stayed on the stack. These are wiped before the
+    // return, the one way out.
+    let mut rk = k.rk512
+    let rounds = k.rounds
+    let mut p = pw.s512
+    let mut q = pw.k512
     // The turns of 32 blocks the low 32 bits of the counter take from
     // here.
     let room = ((0x1_0000_0000 - (lo0 & 0xFFFF_FFFF)) / 32) as int
@@ -2216,6 +2235,9 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
     }
     y[0] = yv[0]
     y[1] = yv[1]
+    subtle.wipe(&rk)
+    subtle.wipe(&p)
+    subtle.wipe(&q)
     return 512 * turns
 }
 
@@ -3530,12 +3552,13 @@ let ones64: [64]u8 = [
     // with a variable, the C code copies the whole array each time,
     // and the call to memcpy takes the vectors out of registers. They
     // are H's powers, secret, and the copies are wiped before the
-    // return, the one way out after them.
+    // return, the one way out after them, as is the round keys' below.
     let mut ps = pw.s512
     let mut pk = pw.k512
+    let mut rk = k.rk512
     let rounds = k.rounds
-    let k0 = k.rk512[0]
-    let kl = k.rk512[rounds]
+    let k0 = rk[0]
+    let kl = rk[rounds]
     // All eight vectors go through the rounds, written out so that the
     // C compilers keep them in registers, as in seal512: those past the
     // tail cost a few rounds that issue two a cycle, where a loop over
@@ -4069,7 +4092,7 @@ let ones64: [64]u8 = [
         56,
     ]) ^ k0
     for j in 1..rounds {
-        let kk = k.rk512[j]
+        let kk = rk[j]
         b0 = cpu.aesenc512(b0, kk)
         b1 = cpu.aesenc512(b1, kk)
         b2 = cpu.aesenc512(b2, kk)
@@ -5127,5 +5150,6 @@ let ones64: [64]u8 = [
     y[1] = yn[1]
     subtle.wipe(&ps)
     subtle.wipe(&pk)
+    subtle.wipe(&rk)
     return r
 }
