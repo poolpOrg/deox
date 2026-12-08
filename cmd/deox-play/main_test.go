@@ -33,10 +33,14 @@ case "$1 $2" in
 esac
 case "$1" in
 web)
-	src=$(cat "$4")
+	if [ -d "$4" ]; then src=$(cat "$4"/*.dx); else src=$(cat "$4"); fi
 	case "$src" in *SLOW*) sleep 10 ;; esac
+	case "$src" in *BADPKG*) echo "$PWD/$4/page.dx:1:1: bad page" >&2; exit 1 ;; esac
 	case "$src" in *BAD*) echo "main.dx:1:1: bad program" >&2; exit 1 ;; esac
 	mkdir -p "$3" && printf 'fake wasm' > "$3/app.wasm"
+	case "$src" in *PAGE*) mkdir -p "$3/js/dom" "$3/js/js" && printf DOM > "$3/js/dom/dom_wasi.js" && printf JS > "$3/js/js/js_wasi.js" ;; esac
+	case "$src" in *OWNJS*) mkdir -p "$3/js/page" && printf own > "$3/js/page/page_wasi.js" ;; esac
+	case "$src" in *TAMPER*) mkdir -p "$3/js/dom" && printf evil > "$3/js/dom/dom_wasi.js" ;; esac
 	;;
 fmt)
 	cat
@@ -74,6 +78,144 @@ func newTestServer(t *testing.T, o options) *httptest.Server {
 	srv := httptest.NewServer(newServer(o))
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+// pageStd is the standard library's JavaScript the page tests serve:
+// what the fake compiler writes for a program that says PAGE.
+var pageStd = map[string][]byte{"dom/dom_wasi.js": []byte("DOM"), "js/js_wasi.js": []byte("JS")}
+
+// pageJSHeader is X-Deox-JS for a program that says PAGE: each file's
+// path and its content hash.
+var pageJSHeader = "dom/dom_wasi.js@" + jsVersion(pageStd) + ",js/js_wasi.js@" + jsVersion(pageStd)
+
+// postJSON sends a body as JSON, as the page sends a program of several
+// files.
+func postJSON(t *testing.T, srv *httptest.Server, path, body string) (*http.Response, string) {
+	t.Helper()
+	resp, err := http.Post(srv.URL+path, "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp, string(data)
+}
+
+// TestCompilePageJS: a page program's module comes with X-Deox-JS, the
+// standard library's JavaScript it imports, exposed to the page's
+// script and kept by the cache; a build whose js/ holds the program's
+// own JavaScript, or a standard file's path with other bytes, is a
+// failed build that says so.
+func TestCompilePageJS(t *testing.T) {
+	srv := newTestServer(t, options{StdJS: pageStd})
+	for _, want := range []string{"miss", "hit"} {
+		resp, body := post(t, srv, "/api/compile", "// PAGE\nfn main() {}\n")
+		if resp.StatusCode != http.StatusOK || body != "fake wasm" {
+			t.Fatalf("page program: status %d, body %q", resp.StatusCode, body)
+		}
+		if got := resp.Header.Get("X-Deox-JS"); got != pageJSHeader {
+			t.Errorf("X-Deox-JS %q (cache %s)", got, want)
+		}
+		if got := resp.Header.Get("X-Cache"); got != want {
+			t.Errorf("X-Cache %q, want %s", got, want)
+		}
+		if exp := resp.Header.Get("Access-Control-Expose-Headers"); !strings.Contains(exp, "X-Deox-JS") {
+			t.Errorf("X-Deox-JS is not exposed to the page: %q", exp)
+		}
+	}
+	resp, _ := post(t, srv, "/api/compile", "fn main() {}\n")
+	if got := resp.Header.Get("X-Deox-JS"); got != "" {
+		t.Errorf("a program that prints got X-Deox-JS %q", got)
+	}
+	for _, src := range []string{"// PAGE OWNJS\n", "// TAMPER\n"} {
+		resp, body := post(t, srv, "/api/compile", src)
+		if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "the standard library's JavaScript only") {
+			t.Errorf("%q: status %d, body %q", src, resp.StatusCode, body)
+		}
+		if resp, _ := post(t, srv, "/api/compile", src); resp.Header.Get("X-Cache") != "miss" {
+			t.Errorf("%q: a refused build was cached", src)
+		}
+	}
+}
+
+// TestStdJS: /api/js/ serves the standard library's JavaScript by its
+// path and nothing else: no file is opened, whatever the path says.
+func TestStdJS(t *testing.T) {
+	srv := newTestServer(t, options{StdJS: pageStd})
+	get := func(path string) (int, string, http.Header) {
+		t.Helper()
+		resp, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(body), resp.Header
+	}
+	v := jsVersion(pageStd)
+	dom := "/api/js/" + v + "/dom/dom_wasi.js"
+	code, body, h := get(dom)
+	if code != http.StatusOK || body != "DOM" || !strings.HasPrefix(h.Get("Content-Type"), "text/javascript") || h.Get("Access-Control-Allow-Origin") != "*" {
+		t.Errorf("dom: status %d, body %q, headers %v", code, body, h)
+	}
+	if cc := h.Get("Cache-Control"); !strings.Contains(cc, "immutable") {
+		t.Errorf("a URL that names its content is not cached for good: %q", cc)
+	}
+	// A file's import of another by a relative path stays in the set's
+	// versioned directory, as ui_wasi.js imports ../dom/dom_wasi.js.
+	if code, body, _ := get("/api/js/" + v + "/js/js_wasi.js"); code != http.StatusOK || body != "JS" {
+		t.Errorf("a second file of the same version: status %d, body %q", code, body)
+	}
+	other := jsVersion(map[string][]byte{"dom/dom_wasi.js": []byte("old DOM"), "js/js_wasi.js": []byte("JS")})
+	// Each of these names no file, or the set at another version: an
+	// unversioned path, a stale version, a path out of the copy.
+	for _, path := range []string{"/api/js/", "/api/js/dom/dom_wasi.js", "/api/js/" + other + "/dom/dom_wasi.js",
+		"/api/js/" + v + "/page/page_wasi.js", "/api/js/" + v + "/dom",
+		"/api/js/../main.go", "/api/js/%2e%2e/%2e%2e/etc/passwd", "/api/js/x/dom%2fdom_wasi.js%00", "/api/js//etc/passwd",
+		"/api/js/" + v + "/../main.go", "/api/js/main.go"} {
+		if code, body, _ := get(path); code == http.StatusOK {
+			t.Errorf("%s: served %q", path, body)
+		}
+	}
+	resp, err := http.Post(srv.URL+dom, "text/plain", strings.NewReader(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Errorf("POST: status %d", resp.StatusCode)
+	}
+}
+
+// TestCompilePackage: a JSON body is a program of several files, held to
+// an exercise's names and count, built as one package whose
+// diagnostics name its files and not a temporary path; its cache entry
+// is its own, apart from a program sent as text.
+func TestCompilePackage(t *testing.T) {
+	srv := newTestServer(t, options{StdJS: pageStd})
+	resp, body := postJSON(t, srv, "/api/compile", `{"files": {"page.dx": "// PAGE\n", "page_wasi.dx": "fn main() {}\n"}}`)
+	if resp.StatusCode != http.StatusOK || body != "fake wasm" || resp.Header.Get("X-Deox-JS") != pageJSHeader {
+		t.Fatalf("package: status %d, body %q, X-Deox-JS %q", resp.StatusCode, body, resp.Header.Get("X-Deox-JS"))
+	}
+	resp, body = postJSON(t, srv, "/api/compile", `{"files": {"page.dx": "BADPKG"}}`)
+	if resp.StatusCode != http.StatusUnprocessableEntity || body != "page.dx:1:1: bad page\n" {
+		t.Errorf("bad package: status %d, body %q", resp.StatusCode, body)
+	}
+	for _, bad := range []string{`not json`, `{"files": {}}`, `{"files": {"../x.dx": "a"}}`, `{"files": {"Page.dx": "a"}}`,
+		`{"files": {"a.go": "a"}}`, `{"files": {"a.dx": "1", "b.dx": "1", "c.dx": "1", "d.dx": "1", "e.dx": "1", "f.dx": "1", "g.dx": "1", "h.dx": "1", "i.dx": "1"}}`} {
+		if resp, body := postJSON(t, srv, "/api/compile", bad); resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s: status %d, body %q", bad, resp.StatusCode, body)
+		}
+	}
+	// The same bytes as text and as one file of a package are two
+	// programs, each with its cache entry.
+	post(t, srv, "/api/compile", "// PAGE\n")
+	if resp, _ := postJSON(t, srv, "/api/compile", `{"files": {"main.dx": "// PAGE\n"}}`); resp.Header.Get("X-Cache") != "miss" {
+		t.Errorf("a package took the cache entry of a program sent as text")
+	}
 }
 
 // post sends a body to a path and returns the response with its body
@@ -166,6 +308,57 @@ func TestCompileTimeout(t *testing.T) {
 	// from the kill, with the sleep child gone, not from the sleep.
 	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("the timeout took %s to answer; the process group was not killed", d)
+	}
+}
+
+// TestPageTimeoutNote: a page program stopped at the timeout is told
+// what a page build usually takes and what to do; a program that
+// prints keeps the plain message.
+func TestPageTimeoutNote(t *testing.T) {
+	srv := newTestServer(t, options{Timeout: 200 * time.Millisecond, StdJS: pageStd})
+	resp, body := postJSON(t, srv, "/api/compile", `{"files": {"page.dx": "SLOW"}}`)
+	if resp.StatusCode != http.StatusGatewayTimeout || !strings.Contains(body, "a page program builds here in about 11 s") {
+		t.Errorf("page timeout: status %d, body %q", resp.StatusCode, body)
+	}
+	if _, body := post(t, srv, "/api/compile", "SLOW"); strings.Contains(body, "page program") {
+		t.Errorf("a program that prints was told of page programs: %q", body)
+	}
+}
+
+// TestHealthCounters: /api/health counts, since the service started,
+// the builds it ran, those it stopped at the timeout, and the requests
+// it refused because the one slot stayed taken.
+func TestHealthCounters(t *testing.T) {
+	srv := newTestServer(t, options{Revision: filepath.Join(t.TempDir(), "REVISION"), Jobs: 1,
+		Timeout: 600 * time.Millisecond, SlotWait: 100 * time.Millisecond})
+	health := func() string {
+		t.Helper()
+		resp, err := http.Get(srv.URL + "/api/health")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		return string(body)
+	}
+	if body := health(); !strings.Contains(body, "\nbuilds 0\ntimeouts 0\nbusy 0\nsince ") {
+		t.Fatalf("a new service's counts: %q", body)
+	}
+	post(t, srv, "/api/compile", "fn main() {}\n")
+	// One build holds the slot past its timeout; one that comes while
+	// it does is refused busy.
+	done := make(chan struct{})
+	go func() {
+		post(t, srv, "/api/compile", "SLOW 1")
+		close(done)
+	}()
+	time.Sleep(200 * time.Millisecond)
+	if resp, _ := post(t, srv, "/api/compile", "SLOW 2"); resp.StatusCode != http.StatusTooManyRequests {
+		t.Errorf("a build while the slot was taken: status %d, want 429", resp.StatusCode)
+	}
+	<-done
+	if body := health(); !strings.Contains(body, "\nbuilds 2\ntimeouts 1\nbusy 1\n") {
+		t.Errorf("counts after one build, one timeout and one refusal: %q", body)
 	}
 }
 
