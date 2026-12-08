@@ -747,6 +747,25 @@ func (c *Checker) funcValue(op *operand, want types.Type) bool {
 		c.errorf(op.pos, "%s is compiled at each call, with the order written there, and is not a value: call it where it is needed", MemOp(op.fn))
 	case op.fn.Extern != "":
 		c.errorf(op.pos, "%s is a C function; declare the parameter with an extern \"c\" fn type to pass it", op.fn.Name())
+	case op.fn.LiesInferred:
+		// A function whose result lies by its body is, as a value, the
+		// closure that calls it and returns the result as its own (#608
+		// step 11, part 2b-ii): what holds the value reads the
+		// signature without the borrow, which is all a caller saw when
+		// the result was owned.
+		owned := types.OwnedResult(op.sig)
+		target := owned
+		if want != nil {
+			target = ws
+		}
+		if want != nil && !types.Identical(owned, ws) && !lendsFor(ws, owned) {
+			c.errorf(op.pos, "%s has type %s, not %s%s", op.fn.Name(), owned, ws, keepsWhereLent(ws, owned))
+			break
+		}
+		if c.adaptFn(op, target) {
+			return true
+		}
+		c.errorf(op.pos, "%s returns a part of its argument by its body, and no closure could stand for it here; wrap it in one, fn(...) => %s(...)", op.fn.Name(), op.fn.Name())
 	case want != nil && lendsFor(ws, op.sig) && c.adaptFn(op, ws):
 		return true
 	case want != nil && !types.Identical(op.sig, ws):

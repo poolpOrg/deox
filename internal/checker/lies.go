@@ -1,11 +1,7 @@
 package checker
 
 import (
-	"regexp"
-
 	"github.com/poolpOrg/deox/internal/ast"
-	"github.com/poolpOrg/deox/internal/lexer"
-	"github.com/poolpOrg/deox/internal/token"
 	"github.com/poolpOrg/deox/internal/types"
 )
 
@@ -52,8 +48,10 @@ func (c *Checker) noteLie(op *operand) {
 	}
 	// A borrow joined with a value one branch made, or an or whose
 	// fallback makes one, is not a part of a parameter; a constant in a
-	// branch is not such a value (joinValues, orExpr).
-	if op.lieOwns {
+	// branch is not such a value (joinValues, orExpr). Nor is what is
+	// read through a handle the parameter holds: it is in the object
+	// behind the handle, which other handles may change.
+	if op.lieOwns || op.viaRef || len(op.derefs) > 0 {
 		fs.liesNot = true
 		return
 	}
@@ -130,36 +128,37 @@ func ownsNothing(op *operand) bool {
 	return v != nil && len(v.Fields) == 0
 }
 
-// Part 2b-i: a function whose every use is a direct call by name has
-// the result its body says it has. Its signature takes the fact, as if
-// `-> borrow T from p` were written: its body is checked again so that
-// its returns take no count, and every call of it, checked after it
-// (ensureModes, ensureMethod), reads the result as a part of its
-// argument, as for a written one. The backends read the signature as
-// they read a written one.
+// Parts 2b-i and 2b-ii: a function that is not generic, extern,
+// exported, a builtin or a hook has the result its body says it has.
+// Its signature takes the fact, as if `-> borrow T from p` were
+// written, and Func.LiesInferred says it was not: its body is checked
+// again so that its returns take no count, and every direct call of
+// it, checked after it (ensureModes, ensureMethod), reads the result as
+// a part of its argument. The backends read the signature as they read
+// a written one.
 //
-// Only such a function: one that is taken as a value, put in an
-// interface's method table, called through an operator or a literal's
-// hook, exported or extern, would be called by code that reads its
-// result as owned and drops it. A result that lies is not part of a
-// signature's identity (types.Identical compares only what is
-// written); nothing compares these signatures with another, since none
-// of these uses can reach them. The rest wait for an adapter (2b-ii).
+// A result that lies is not part of a signature's identity:
+// types.Identical compares what is written. Where the function is not
+// called directly, an adapter makes the result owned, which is all the
+// code there reads (2b-ii):
+//   - as a value, it is the closure that calls it (funcValue, adaptFn);
+//   - as an interface's method, its entry in the table copies the
+//     result (implements accepts it; cgen's vtable, liesOwned);
+//   - called through a bound in a generic instance, the instance
+//     copies the result at the call (cgen's genCall and callResult).
+// A hook (an operator's, a literal's, a loop's, a map's) keeps an
+// owned result: its callers find it by name and read its signature.
+//
+// So a caller, in this package or another, compiles and prints the
+// same whether the body returns a part of its parameter or a value of
+// its own, and deox doc shows `-> T` either way (TestLiesAreInvisible-
+// ToCallers, in cmd/deox).
 //
 // A call that reads the function before its body is settled, in a
 // cycle of calls, read its result as owned: the function then keeps
 // that result (staleLie), which costs a count and is never wrong.
 
 type liesState struct {
-	// named are, per package, the names its sources write anywhere but
-	// right before a call's ( or a generic call's [: a function so
-	// named may be taken as a value, and is left out.
-	named map[*pkg]map[string]bool
-	// iface are the names any interface in the sources read declares a
-	// method under, with the hooks of operators and literals: a method
-	// so named may stand for one, and is left out.
-	iface   map[string]bool
-	ifaceOf int
 	// stale are the functions a call read before their body settled.
 	stale map[*funcDecl]bool
 }
@@ -185,7 +184,7 @@ var hooks = map[string]bool{
 
 // liesQualify says whether fd may take the result its body says.
 func (c *Checker) liesQualify(fd *funcDecl) bool {
-	if fd == nil || fd.obj == nil || fd.decl == nil || fd.decl.Body == nil || fd.decl.Pub || fd.decl.Extern != "" || len(fd.decl.TypeParams) != 0 {
+	if fd == nil || fd.obj == nil || fd.decl == nil || fd.decl.Body == nil || fd.decl.Extern != "" || len(fd.decl.TypeParams) != 0 {
 		return false
 	}
 	sig := fd.obj.Sig
@@ -208,13 +207,9 @@ func (c *Checker) liesQualify(fd *funcDecl) bool {
 		if n, ok := derefNamed(sig.Recv.Type); !ok || len(n.Origin().TypeParams) != 0 {
 			return false
 		}
-		if hooks[fd.decl.Name] || c.ifaceNames()[fd.decl.Name] {
+		if hooks[fd.decl.Name] {
 			return false
 		}
-	}
-	p := c.pkgOf(fd)
-	if p == nil || c.namedOutsideCalls(p)[fd.decl.Name] {
-		return false
 	}
 	return true
 }
@@ -233,6 +228,7 @@ func (c *Checker) learnLie(fd *funcDecl) bool {
 			return false
 		}
 		fd.obj.Sig.ResultBorrow, fd.obj.Sig.From = false, ""
+		fd.obj.LiesInferred = false
 		fd.liesTaken = false
 		c.staleLie(fd) // and it does not take one again
 		return true
@@ -251,6 +247,7 @@ func (c *Checker) learnLie(fd *funcDecl) bool {
 		return false
 	}
 	sig.ResultBorrow, sig.From = true, in.Param
+	fd.obj.LiesInferred = true
 	fd.liesTaken = true
 	return true
 }
@@ -266,88 +263,6 @@ func (c *Checker) staleLie(fd *funcDecl) {
 	c.lies.stale[fd] = true
 }
 
-// pkgOf is the package fd is declared in.
-func (c *Checker) pkgOf(fd *funcDecl) *pkg {
-	_, p := c.funcDeclOf(fd.obj)
-	return p
-}
-
-// namedOutsideCalls reads p's sources once: each identifier that is not
-// followed by ( nor by [ (type arguments before a call's parenthesis).
-func (c *Checker) namedOutsideCalls(p *pkg) map[string]bool {
-	if out, ok := c.lies.named[p]; ok {
-		return out
-	}
-	out := map[string]bool{}
-	for _, f := range p.files {
-		src, ok := c.srcs[f.Name]
-		if !ok {
-			out["*"] = true // nothing to read: nothing qualifies
-			continue
-		}
-		toks, _ := lexer.All(src)
-		for i, t := range toks {
-			if t.Kind == token.FSTRING {
-				// An interpolation is code the lexer keeps inside the
-				// string: every name in it not before a call counts.
-				for _, m := range fstringNames.FindAllStringSubmatch(t.Lit, -1) {
-					out[m[1]] = true
-				}
-				continue
-			}
-			if t.Kind != token.IDENT {
-				continue
-			}
-			if i+1 < len(toks) && (toks[i+1].Kind == token.LPAREN || toks[i+1].Kind == token.LBRACK) {
-				continue
-			}
-			out[t.Lit] = true
-		}
-	}
-	if out["*"] {
-		for _, fd := range p.funcs {
-			if fd.decl != nil {
-				out[fd.decl.Name] = true
-			}
-		}
-	}
-	if c.lies.named == nil {
-		c.lies.named = map[*pkg]map[string]bool{}
-	}
-	c.lies.named[p] = out
-	return out
-}
-
-// ifaceNames reads every source read so far for the methods interfaces
-// declare: the identifier after fn inside an interface's braces.
-func (c *Checker) ifaceNames() map[string]bool {
-	if c.lies.iface != nil && c.lies.ifaceOf == len(c.srcs) {
-		return c.lies.iface
-	}
-	out := map[string]bool{}
-	for _, src := range c.srcs {
-		toks, _ := lexer.All(src)
-		depth, in := 0, false
-		for i, t := range toks {
-			switch {
-			case t.Kind == token.IDENT && t.Lit == "interface":
-				in, depth = true, 0
-			case in && t.Kind == token.LBRACE:
-				depth++
-			case in && t.Kind == token.RBRACE:
-				depth--
-				if depth == 0 {
-					in = false
-				}
-			case in && depth == 1 && t.Kind == token.FN && i+1 < len(toks) && toks[i+1].Kind == token.IDENT:
-				out[toks[i+1].Lit] = true
-			}
-		}
-	}
-	c.lies.iface, c.lies.ifaceOf = out, len(c.srcs)
-	return out
-}
-
 // liesParam is the parameter of sig that in names, or nil.
 func liesParam(sig *types.Signature, in LiesIn) *types.Param {
 	if in.Recv {
@@ -360,8 +275,3 @@ func liesParam(sig *types.Signature, in LiesIn) *types.Param {
 	}
 	return nil
 }
-
-// fstringNames finds, in an f-string's text, each name not followed by
-// ( or [: the names its interpolations read. Words of the text count
-// too, which leaves out a function so named: a count, never a mistake.
-var fstringNames = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*)\s*(?:[^A-Za-z0-9_(\[\s]|$)`)

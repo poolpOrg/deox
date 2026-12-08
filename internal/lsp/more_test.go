@@ -526,9 +526,9 @@ func TestInlayHintsInferred(t *testing.T) {
 }
 
 func TestInlayHints(t *testing.T) {
-	// mix is pub, so that its result stays its own (#608 step 11): a
-	// private one would return a part of second with no count.
-	src := "struct P {\n    x: int\n}\n\npub fn mix(first: int, second: string) -> string {\n    return second\n}\n\nfn main() {\n    let a = mix(1, \"s\")\n    let b: string = mix(first: 2, second: \"t\")\n    let second = \"u\"\n    let mut c = mix(3, second)\n    let p = P{ x: 1 }\n    let n = 7\n    println(f\"{a}{b}{c}{p.x}{n}\")\n}\n"
+	// mix is generic, so that its result stays its own (#608 step 11):
+	// one that is not would return a part of second with no count.
+	src := "struct P {\n    x: int\n}\n\nfn mix[T](first: T, second: string) -> string {\n    return second\n}\n\nfn main() {\n    let a = mix(1, \"s\")\n    let b: string = mix(first: 2, second: \"t\")\n    let second = \"u\"\n    let mut c = mix(3, second)\n    let p = P{ x: 1 }\n    let n = 7\n    println(f\"{a}{b}{c}{p.x}{n}\")\n}\n"
 	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()

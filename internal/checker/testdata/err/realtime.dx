@@ -21,10 +21,12 @@ fn (f: mut Biquad) run(buf: mut []f32) {
 struct Copier { f: Biquad, name: string }
 
 // A copy nobody wrote is a copy all the same: a value is copied where
-// it is taken, here by the return.
+// it is taken, here by the return. (A result that is a part of the one
+// parameter, return c.name alone, copies nothing: it is returned with
+// no count, #608 step 11. This one is a part of either.)
 @realtime
-fn (c: Copier) label() -> string {
-    return c.name  // ERROR "Copier.label is @realtime, but it copies a string, which moves a count; borrow it instead, or remove @realtime"
+fn (c: Copier) label(other: Copier, mine: bool) -> string {
+    return if mine { c.name } else { other.name }  // ERROR "Copier.label is @realtime, but it copies a string, which moves a count; borrow it instead, or remove @realtime"
 }
 
 // A let that only reads borrows, and copies nothing.
