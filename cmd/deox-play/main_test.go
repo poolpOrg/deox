@@ -84,6 +84,10 @@ func newTestServer(t *testing.T, o options) *httptest.Server {
 // what the fake compiler writes for a program that says PAGE.
 var pageStd = map[string][]byte{"dom/dom_wasi.js": []byte("DOM"), "js/js_wasi.js": []byte("JS")}
 
+// pageJSHeader is X-Deox-JS for a program that says PAGE: each file's
+// path and its content hash.
+var pageJSHeader = "dom/dom_wasi.js@" + jsHash([]byte("DOM")) + ",js/js_wasi.js@" + jsHash([]byte("JS"))
+
 // postJSON sends a body as JSON, as the page sends a program of several
 // files.
 func postJSON(t *testing.T, srv *httptest.Server, path, body string) (*http.Response, string) {
@@ -112,7 +116,7 @@ func TestCompilePageJS(t *testing.T) {
 		if resp.StatusCode != http.StatusOK || body != "fake wasm" {
 			t.Fatalf("page program: status %d, body %q", resp.StatusCode, body)
 		}
-		if got := resp.Header.Get("X-Deox-JS"); got != "dom/dom_wasi.js,js/js_wasi.js" {
+		if got := resp.Header.Get("X-Deox-JS"); got != pageJSHeader {
 			t.Errorf("X-Deox-JS %q (cache %s)", got, want)
 		}
 		if got := resp.Header.Get("X-Cache"); got != want {
@@ -151,19 +155,25 @@ func TestStdJS(t *testing.T) {
 		body, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, string(body), resp.Header
 	}
-	code, body, h := get("/api/js/dom/dom_wasi.js")
+	dom := "/api/js/" + jsHash([]byte("DOM")) + "/dom/dom_wasi.js"
+	code, body, h := get(dom)
 	if code != http.StatusOK || body != "DOM" || !strings.HasPrefix(h.Get("Content-Type"), "text/javascript") || h.Get("Access-Control-Allow-Origin") != "*" {
 		t.Errorf("dom: status %d, body %q, headers %v", code, body, h)
 	}
-	for _, path := range []string{"/api/js/", "/api/js/dom", "/api/js/page/page_wasi.js", "/api/js/../main.go",
-		"/api/js/%2e%2e/%2e%2e/etc/passwd", "/api/js/dom%2fdom_wasi.js%00", "/api/js//etc/passwd", "/api/js/main.go"} {
-		if code, body, _ := get(path); code == http.StatusOK && body != "DOM" && body != "JS" {
-			t.Errorf("%s: status %d, body %q", path, code, body)
-		} else if code == http.StatusOK && !strings.HasPrefix(path, "/api/js/dom") {
+	if cc := h.Get("Cache-Control"); !strings.Contains(cc, "immutable") {
+		t.Errorf("a URL that names its content is not cached for good: %q", cc)
+	}
+	// Each of these names no file, or a file with another hash: an
+	// unversioned path, a stale or wrong hash, a path out of the copy.
+	for _, path := range []string{"/api/js/", "/api/js/dom/dom_wasi.js", "/api/js/" + jsHash([]byte("old DOM")) + "/dom/dom_wasi.js",
+		"/api/js/" + jsHash([]byte("DOM")) + "/js/js_wasi.js", "/api/js/" + jsHash([]byte("DOM")) + "/page/page_wasi.js",
+		"/api/js/../main.go", "/api/js/%2e%2e/%2e%2e/etc/passwd", "/api/js/x/dom%2fdom_wasi.js%00", "/api/js//etc/passwd",
+		"/api/js/" + jsHash([]byte("DOM")) + "/../main.go", "/api/js/main.go"} {
+		if code, body, _ := get(path); code == http.StatusOK {
 			t.Errorf("%s: served %q", path, body)
 		}
 	}
-	resp, err := http.Post(srv.URL+"/api/js/dom/dom_wasi.js", "text/plain", strings.NewReader(""))
+	resp, err := http.Post(srv.URL+dom, "text/plain", strings.NewReader(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +190,7 @@ func TestStdJS(t *testing.T) {
 func TestCompilePackage(t *testing.T) {
 	srv := newTestServer(t, options{StdJS: pageStd})
 	resp, body := postJSON(t, srv, "/api/compile", `{"files": {"page.dx": "// PAGE\n", "page_wasi.dx": "fn main() {}\n"}}`)
-	if resp.StatusCode != http.StatusOK || body != "fake wasm" || resp.Header.Get("X-Deox-JS") != "dom/dom_wasi.js,js/js_wasi.js" {
+	if resp.StatusCode != http.StatusOK || body != "fake wasm" || resp.Header.Get("X-Deox-JS") != pageJSHeader {
 		t.Fatalf("package: status %d, body %q, X-Deox-JS %q", resp.StatusCode, body, resp.Header.Get("X-Deox-JS"))
 	}
 	resp, body = postJSON(t, srv, "/api/compile", `{"files": {"page.dx": "BADPKG"}}`)

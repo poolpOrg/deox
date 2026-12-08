@@ -37,6 +37,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -345,7 +346,7 @@ func (e *ownJS) Error() string {
 func (s *server) module(w http.ResponseWriter, r *http.Request, key [sha256.Size]byte, build func(context.Context) (built, []byte, error)) {
 	if b, ok := s.cache.get(key); ok {
 		w.Header().Set("X-Cache", "hit")
-		writeModule(w, b)
+		s.writeModule(w, b)
 		return
 	}
 	w.Header().Set("X-Cache", "miss")
@@ -381,16 +382,23 @@ func (s *server) module(w http.ResponseWriter, r *http.Request, key [sha256.Size
 		http.Error(w, "the compiler could not be run", http.StatusInternalServerError)
 	default:
 		s.cache.put(key, b)
-		writeModule(w, b)
+		s.writeModule(w, b)
 	}
 }
 
-// writeModule answers with a module, and in X-Deox-JS the paths of the
-// standard library's JavaScript it imports, comma-separated, when it
-// imports any.
-func writeModule(w http.ResponseWriter, b built) {
+// writeModule answers with a module, and in X-Deox-JS the standard
+// library's JavaScript it imports, when it imports any: comma-separated
+// entries PATH@HASH, where PATH is what the module imports and HASH the
+// file's content hash (jsHash), so the page fetches /api/js/HASH/PATH
+// and a browser that kept an older file under a day's cache never pairs
+// it with a newer module.
+func (s *server) writeModule(w http.ResponseWriter, b built) {
 	if len(b.js) > 0 {
-		w.Header().Set("X-Deox-JS", strings.Join(b.js, ","))
+		entries := make([]string, len(b.js))
+		for i, p := range b.js {
+			entries[i] = p + "@" + jsHash(s.opts.StdJS[p])
+		}
+		w.Header().Set("X-Deox-JS", strings.Join(entries, ","))
 	}
 	w.Header().Set("Content-Type", "application/wasm")
 	w.Write(b.wasm)
@@ -612,16 +620,26 @@ func (s *server) stdJS(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	// The path is a key of the standard library's files and nothing
-	// else: no file is opened, so no path can reach one.
-	data, ok := s.opts.StdJS[strings.TrimPrefix(r.URL.Path, "/api/js/")]
-	if !ok {
+	// /api/js/HASH/PATH: the path is a key of the standard library's
+	// files and nothing else, so no file is opened and no path can reach
+	// one; and the hash must be that file's, so a URL names one content
+	// for good and is cached as such.
+	hash, path, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/js/"), "/")
+	data, ok := s.opts.StdJS[path]
+	if !ok || hash != jsHash(data) {
 		http.NotFound(w, r)
 		return
 	}
 	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	w.Write(data)
+}
+
+// jsHash names a file's content in its URL: the first 16 hex digits of
+// its SHA-256.
+func jsHash(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:8])
 }
 
 func (s *server) hostJS(w http.ResponseWriter, r *http.Request) {

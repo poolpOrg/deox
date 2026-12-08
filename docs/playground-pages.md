@@ -284,12 +284,25 @@ Each step is a pull request that leaves the playground working.
    module and `X-Deox-JS`, the paths under `js/` of the standard
    library's JavaScript it imports, which `Access-Control-Expose-Headers`
    lets the page read; the cache keeps the list with the module.
-   `GET /api/js/PATH` serves those files from a copy built into the
-   service (`deox.StdJS`, the `_wasi.js` files of the toolchain it is
-   built with, embedded alone, so the binary does not carry the whole
-   library): the path is a key of that copy and no file is opened. A
-   build whose `js/` holds a file that is not the standard library's,
-   by path and by bytes, is a 422 that says so, and is not cached.
+   Each entry is `PATH@HASH`, the path the module imports and the
+   first 16 hex digits of the file's SHA-256; `GET /api/js/HASH/PATH`
+   serves the file from a copy built into the service (`deox.StdJS`,
+   the `_wasi.js` files of the toolchain it is built with, embedded
+   alone, so the binary does not carry the whole library), only when
+   HASH is that file's, and cached as immutable for a year: a URL
+   names one content, so a browser never pairs a module with an older
+   file it kept. The path is a key of that copy and no file is opened.
+   A test in the root package holds the copy to every `_wasi.js` of
+   std, since the embed pattern names one directory level. A build
+   whose `js/` holds a file that is not the standard library's, by
+   path and by bytes, is a 422 that says so, and is not cached.
+
+   deox and deox-play come from one commit: update-playground builds
+   both from one checkout in one step and installs both before it
+   restarts the service. Were they ever apart, the compiler's files
+   would not match the service's copy and a page program would be
+   refused with a 422 that names the file; no module would be served
+   with JavaScript of another commit.
    `POST /api/compile` with a JSON body takes a package of 1 to 8
    files under an exercise's names, within the 64 KiB a request has,
    built as one package with its directory cut from the compiler's
