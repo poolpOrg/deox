@@ -4683,6 +4683,12 @@ func (g *Gen) genTry(x *ast.TryExpr, consume bool) string {
 // that borrows from the argument, `let r = if a { first(x) } else { .. }`,
 // is read after the block the call was in.
 func (g *Gen) lendInto(iface *types.Named, concrete types.Type, val string) string {
+	if from, ok := dynamicIfaceOf(concrete); ok {
+		box := g.boxName(concrete)
+		b := g.tmp("bx")
+		fmt.Fprintf(&g.fn.decls, "\t%s %s;\n", box, b)
+		return fmt.Sprintf("%s(&%s, %s)", g.lendFn(iface, from), b, val)
+	}
 	box := g.boxName(concrete)
 	vt := g.vtable(iface, concrete)
 	b := g.tmp("bx")
@@ -4694,6 +4700,9 @@ func (g *Gen) lendInto(iface *types.Named, concrete types.Type, val string) stri
 // boxInto builds an interface value from a concrete value, which the box
 // now owns.
 func (g *Gen) boxInto(iface *types.Named, concrete types.Type, val string) string {
+	if from, ok := dynamicIfaceOf(concrete); ok {
+		return fmt.Sprintf("%s(%s)", g.convertFn(iface, from), val)
+	}
 	box := g.boxName(concrete)
 	vt := g.vtable(iface, concrete)
 	b := g.tmp("bx")

@@ -941,12 +941,20 @@ func TestPrograms(t *testing.T) {
 			wantOut: "lent 1 1\ndrop lent\ngiven 1 1\ndrop given\nbound 1 1\ndrop bound\nreturned 1 1\ndrop returned\nored 1 1\ndrop spare\ndrop ored\nlisted 1 1 1\ndrop listed\nend\n",
 		},
 		{
+			// A million conversions back and forth between interfaces, on
+			// a task: no box per conversion, so a call stays shallow, and
+			// as? and cause() read through (#1393).
+			file:    "ifaceloop.dx",
+			dir:     "testdata",
+			wantOut: "two-way: shallow, tom\nthree-way: shallow, tom\nas? tom\nerror: loading: bad line 7\ncause line 7\ndrop tom\nend\n",
+		},
+		{
 			// An interface value given where another interface is wanted
 			// (#1345): lent, kept, passed on twice, copied, a method that
 			// takes the value, and as? and cause() through the boxes.
 			file:    "ifaceconv.dx",
 			dir:     "testdata",
-			wantOut: "tom\ntom tom\nas? tom\ncopied tom\ndrop door front\nclosed front\nnoisy hi noisy\ndrop noisy\nloading: bad line 3\ncause line 3\nend\n",
+			wantOut: "tom\ntom tom\nas? tom\ncopied tom\ndrop door front\nclosed front\ndrop door back\nlooked at back\nnoisy hi noisy\ndrop noisy\nloading: bad line 3\ncause line 3\nend\n",
 		},
 		{
 			// A for over a ref mut T iterates T's next on the object
@@ -2332,6 +2340,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/clones.dx", must: true},
 		{file: "testdata/earlyexit.dx", must: true},
 		{file: "testdata/ifaceconv.dx", must: true},
+		{file: "testdata/ifaceloop.dx", must: true},
 		{file: "testdata/refmutiter.dx", must: true},
 		{file: "testdata/refmutiterxl.dx", must: true},
 		{file: "testdata/capturecopy.dx", must: true},

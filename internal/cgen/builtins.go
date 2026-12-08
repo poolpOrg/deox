@@ -167,7 +167,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		// one layout (wrapBody), and no other box has that id.
 		rt := sig.Result
 		ic := g.cType(sig.Recv.Type)
-		body = fmt.Sprintf("dx_hdr *b_ = self.box; uint64_t t_ = self.vt->tid;\n\t%s\n\tif (t_ != %s) return %s;\n\treturn %s;", g.throughForwards("b_", "t_"), g.tidC(g.typeID(wrappedKey)), g.optNone(rt),
+		body = fmt.Sprintf("dx_hdr *b_ = self.box; uint64_t t_ = self.vt->tid;\n\t%s\n\treturn %s;", g.findThrough("b_", "t_", g.tidC(g.typeID(wrappedKey)), g.optNone(rt)),
 			g.optSome(rt, fmt.Sprintf("((struct { dx_hdr hdr; dx_string msg; %s cause; } *)b_)->cause", ic)))
 	case "prelude.string.push":
 		body = "dx_str_push_str(self, p_s);"

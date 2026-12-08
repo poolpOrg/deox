@@ -41,6 +41,21 @@ fn (d: Door) close() -> string {
     return f"closed {n}"
 }
 
+// An interface whose method borrows, given where one that takes is
+// wanted: the forwarding box gives the value up to a borrowing call, and
+// drops it after.
+interface Looker {
+    fn look() -> string
+}
+
+interface Taker {
+    fn look(own) -> string
+}
+
+fn (d: Door) look() -> string => f"looked at {d.n}"
+
+fn take(t: Taker) -> string => t.look()
+
 struct Noisy {
     n: string
 }
@@ -88,6 +103,9 @@ fn main() {
     // A method that takes its receiver, through the forwarding box.
     let c: Closer = Door{ n: "front" }
     println(shut(c))
+    // An own method over a borrowing one: the Door is dropped after it.
+    let l: Looker = Door{ n: "back" }
+    println(take(l))
     // The Noisy behind two conversions is dropped once.
     {
         let gn: Greeter = Noisy{ n: "noisy" }

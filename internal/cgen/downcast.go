@@ -30,12 +30,28 @@ func (g *Gen) typeID(key string) uint64 {
 	h := fnv.New64a()
 	h.Write([]byte(tidDomain))
 	h.Write([]byte(key))
-	id := h.Sum64()
+	id := h.Sum64() &^ forwardBit
+	if strings.HasPrefix(key, ifaceKey) {
+		// A forwarding table's id: the top bit set, which no type's
+		// id has, so that as? and cause() know a box to step through.
+		id |= forwardBit
+	}
 	if prev, ok := g.tids[id]; ok && prev != key {
 		g.errorf("the types %s and %s have one type id, %#016x, and as? could not tell them apart; rename one of them", prev, key, id)
 	}
 	g.tids[id] = key
 	return id
+}
+
+// forwardBit is set in the id of a forwarding table, and in no type's.
+const forwardBit = uint64(1) << 63
+
+// forwardKey is the canonical key of the forwarding tables over a box
+// that holds a value of the interface inner: one id per inner interface,
+// so that a conversion finds, in a chain of them, the one that holds
+// the interface it wants (convertFn).
+func forwardKey(inner *types.Named) string {
+	return ifaceKey + "(" + types.KeyString(inner) + ")"
 }
 
 // tidC is a type id as a C constant.
@@ -67,8 +83,8 @@ func (g *Gen) downcastFn(iface *types.Named, t types.Type) string {
 	fmt.Fprintf(&g.protos, "static inline %s %s(%s const *v);\n", ot, name, ic)
 	// Through any forwarding boxes first (#1345): the value first given
 	// is what the id names.
-	fmt.Fprintf(&g.funcs, "static inline %s %s(%s const *v) {\n\tdx_hdr *b_ = v->box; uint64_t t_ = v->vt->tid;\n\t%s\n\tif (t_ != %s) return %s;\n\treturn %s;\n}\n\n",
-		ot, name, ic, g.throughForwards("b_", "t_"), id, g.optNone(opt), g.optSome(opt, "(("+box+" *)b_)->val"))
+	fmt.Fprintf(&g.funcs, "static inline %s %s(%s const *v) {\n\tdx_hdr *b_ = v->box; uint64_t t_ = v->vt->tid;\n\t%s\n\treturn %s;\n}\n\n",
+		ot, name, ic, g.findThrough("b_", "t_", id, g.optNone(opt)), g.optSome(opt, "(("+box+" *)b_)->val"))
 	return name
 }
 
@@ -125,11 +141,11 @@ func (l *llGen) downcast(t types.Type, x ast.Expr) llVal {
 	return llVal{t: opt, v: out, place: true}
 }
 
-// ifaceKey is the canonical key of every forwarding table, the box of
-// an interface value given where another interface is wanted: one id
-// for all of them, as wrap's boxes have one, since an interface box has
-// one layout whatever the interface (CanCycle of an interface is false,
-// so no descriptor follows the header). No deox type has the key.
+// ifaceKey begins the canonical key of every forwarding table, the box
+// of an interface value given where another interface is wanted
+// (forwardKey). An interface box has one layout whatever the interface
+// (CanCycle of an interface is false, so no descriptor follows the
+// header). No deox type's key begins with '#'.
 const ifaceKey = "#iface"
 
 // dynamicIfaceOf is t as an interface whose values are boxes with a
@@ -161,7 +177,7 @@ func (g *Gen) forwardTable(name string, iface, inner *types.Named) {
 	var sb strings.Builder
 	dropName := name + "_drop"
 	fmt.Fprintf(&sb, "static void %s(dx_hdr *h) { %s *b = (%s *)h; %s dx_box_free(&b->hdr); }\n", dropName, box, box, g.dropStmt(inner, "b->val"))
-	entries := []string{g.tidC(g.typeID(ifaceKey)), dropName}
+	entries := []string{g.tidC(g.typeID(forwardKey(inner))), dropName}
 	for _, m := range it.Methods {
 		var im *types.Func
 		for _, f := range iit.Methods {
@@ -176,13 +192,25 @@ func (g *Gen) forwardTable(name string, iface, inner *types.Named) {
 			entries = append(entries, "NULL")
 			continue
 		}
-		var params, args, drops []string
+		// What the wrapper drops after the call, a parameter iface keeps
+		// that inner's method only borrows and the value an own method
+		// took out of the box when inner's only borrows, waits in a
+		// frame the panic handler reaches, as in the concrete tables.
+		type waiting struct {
+			t    types.Type
+			name string // the frame's field
+			init string // what it is set from
+		}
+		var params, args []string
+		var waits []waiting
 		for i, p := range m.Sig.Params {
 			params = append(params, fmt.Sprintf("%s a%d", g.paramCType(p), i))
-			args = append(args, fmt.Sprintf("a%d", i))
+			arg := fmt.Sprintf("a%d", i)
 			if i < len(im.Sig.Params) && p.Mode == ast.Own && im.Sig.Params[i].Mode != ast.Own && !isTrivial(g.subst(p.Type)) {
-				drops = append(drops, g.dropStmt(g.subst(p.Type), fmt.Sprintf("a%d", i)))
+				waits = append(waits, waiting{g.subst(p.Type), arg, arg})
+				arg = "f_." + arg
 			}
+			args = append(args, arg)
 		}
 		takes := m.Sig.Recv != nil && m.Sig.Recv.Mode == ast.Own
 		innerTakes := im.Sig.Recv != nil && im.Sig.Recv.Mode == ast.Own
@@ -191,22 +219,39 @@ func (g *Gen) forwardTable(name string, iface, inner *types.Named) {
 		if takes {
 			fmt.Fprintf(&sb, "%s v_ = b->val; dx_box_free(&b->hdr); ", innerC)
 			v = "v_"
+			if !innerTakes {
+				// inner's method only borrows: the value given up is
+				// dropped once it returns.
+				waits = append(waits, waiting{inner, "self", "v_"})
+				v = "f_.self"
+			}
 		}
 		call := fmt.Sprintf("%s.vt->%s(%s)", v, fieldC(m.Name), strings.Join(append([]string{v + ".box"}, args...), ", "))
-		if takes && !innerTakes {
-			// inner's method only borrows: the value given up is
-			// dropped once it returns.
-			drops = append(drops, g.dropStmt(inner, "v_"))
+		if len(waits) == 0 {
+			if m.Sig.Result != nil {
+				fmt.Fprintf(&sb, "return %s; }\n", call)
+			} else {
+				fmt.Fprintf(&sb, "%s; }\n", call)
+			}
+			entries = append(entries, wrapper)
+			continue
 		}
-		switch {
-		case len(drops) == 0 && m.Sig.Result != nil:
-			fmt.Fprintf(&sb, "return %s; }\n", call)
-		case len(drops) == 0:
-			fmt.Fprintf(&sb, "%s; }\n", call)
-		case m.Sig.Result != nil:
-			fmt.Fprintf(&sb, "%s r_ = %s; %s return r_; }\n", g.resultCType(m.Sig), call, strings.Join(drops, " "))
-		default:
-			fmt.Fprintf(&sb, "%s; %s }\n", call, strings.Join(drops, " "))
+		frameT, unwind := wrapper+"_fr", wrapper+"_unwind"
+		var fields, inits, drops, unwinds []string
+		for _, w := range waits {
+			fields = append(fields, fmt.Sprintf("%s %s;", g.cType(w.t), w.name))
+			inits = append(inits, w.init)
+			drops = append(drops, g.dropStmt(w.t, "f_."+w.name))
+			unwinds = append(unwinds, g.dropStmt(w.t, "f->"+w.name))
+		}
+		fmt.Fprintf(&g.typeDefs, "struct %s { %s };\n", frameT, strings.Join(fields, " "))
+		fmt.Fprintf(&g.protos, "static void %s(void *p);\n", unwind)
+		fmt.Fprintf(&g.funcs, "static void %s(void *p) { struct %s *f = p; %s }\n", unwind, frameT, strings.Join(unwinds, " "))
+		fmt.Fprintf(&sb, "struct %s f_ = { %s }; dx_pad pad_ = { %s, &f_, NULL }; dx_pad_push(&pad_); ", frameT, strings.Join(inits, ", "), unwind)
+		if m.Sig.Result != nil {
+			fmt.Fprintf(&sb, "%s r_ = %s; dx_pad_pop(); %s return r_; }\n", g.resultCType(m.Sig), call, strings.Join(drops, " "))
+		} else {
+			fmt.Fprintf(&sb, "%s; dx_pad_pop(); %s }\n", call, strings.Join(drops, " "))
 		}
 		entries = append(entries, wrapper)
 	}
@@ -224,16 +269,82 @@ func (g *Gen) forwardTable(name string, iface, inner *types.Named) {
 	} else {
 		entries = append(entries, "NULL")
 	}
-	fmt.Fprintf(&sb, "static const struct %s_vt %s = { %s };\n\n", ifaceC, name, strings.Join(entries, ", "))
+	fmt.Fprintf(&sb, "static const struct %s_vt %s = { %s };\n", ifaceC, name, strings.Join(entries, ", "))
+	// findThrough reads such a box as a header and then the value: a
+	// change to an interface box's layout breaks the build, not as?.
+	fmt.Fprintf(&sb, "_Static_assert(offsetof(%s, val) == sizeof(dx_hdr), \"an interface box is a header and then its value (findThrough)\");\n\n", box)
 	g.funcs.WriteString(sb.String())
 	fmt.Fprintf(&g.protos, "static const struct %s_vt %s;\n", ifaceC, name)
 }
 
-// throughForwards is C that steps box and tid, the box and the table's
-// type id of an interface value, through forwarding boxes to the value
-// they hold, however many deep: what as? and cause() read is the box of
-// the value first given, whatever interfaces it was passed on as.
-func (g *Gen) throughForwards(box, tid string) string {
-	return fmt.Sprintf("while (%s == %s) { const struct { dx_hdr hdr; dx_hdr *box; const uint64_t *vt; } *f_ = (const void *)%s; %s = f_->box; %s = *f_->vt; }",
-		tid, g.tidC(g.typeID(ifaceKey)), box, box, tid)
+// findThrough is C that looks for the type id want in the interface
+// value whose box and table's id are box and tid, stepping through
+// forwarding boxes to the value they hold, however many deep: what as?
+// and cause() read is the box of the value first given, whatever
+// interfaces it was passed on as. The wanted id is tested first, so a
+// hit on a value never converted is one compare; a miss returns none.
+// On a hit, box is the box that holds the value.
+func (g *Gen) findThrough(box, tid, want, none string) string {
+	return fmt.Sprintf("for (;;) { if (%s == %s) break; if (!(%s >> 63)) return %s; const struct { dx_hdr hdr; dx_hdr *box; const uint64_t *vt; } *f_ = (const void *)%s; %s = f_->box; %s = *f_->vt; }",
+		tid, want, tid, none, box, box, tid)
+}
+
+// convertFn is the C function that converts an owned value of the
+// interface from into the interface to (#1345). Through a chain of
+// forwarding boxes, a layer that already holds a to value gives it,
+// copied (its box counted), and the value given is dropped: converting
+// back and forth between interfaces does not nest a box per conversion,
+// and a chain holds each interface once at most. Otherwise the value
+// goes into a forwarding box of its own.
+func (g *Gen) convertFn(to, from *types.Named) string {
+	key := "cv:" + g.typeKey(to) + ":" + g.typeKey(from)
+	if name, ok := g.helpers[key]; ok {
+		return name
+	}
+	name := g.uniqueName("dxcv_" + g.mangle(to) + "_" + g.mangle(from))
+	g.helpers[key] = name
+	toC, fromC := g.cType(to), g.cType(from)
+	box, vt := g.boxName(from), g.vtable(to, from)
+	fmt.Fprintf(&g.protos, "static %s %s(%s in);\n", toC, name, fromC)
+	fmt.Fprintf(&g.funcs, `static %s %s(%s in) {
+	dx_hdr *b_ = in.box; uint64_t t_ = in.vt->tid;
+	while (t_ >> 63) {
+		const struct { dx_hdr hdr; dx_hdr *box; const uint64_t *vt; } *f_ = (const void *)b_;
+		if (t_ == %s) { %s r_ = *(const %s *)&f_->box; r_ = %s(&r_); %s return r_; }
+		b_ = f_->box; t_ = *f_->vt;
+	}
+	%s *n_ = (%s *)dx_box_raw(sizeof *n_); n_->val = in;
+	return (%s){ &n_->hdr, &%s };
+}
+
+`, toC, name, fromC, g.tidC(g.typeID(forwardKey(to))), toC, toC, g.copyFn(to), g.dropStmt(from, "in"), box, box, toC, vt)
+	return name
+}
+
+// lendFn is convertFn for a value lent, not given: a layer that holds a
+// to value gives its bits, a borrow like the value lent; otherwise the
+// caller's box, a local of its frame, lends it (lendInto).
+func (g *Gen) lendFn(to, from *types.Named) string {
+	key := "lv:" + g.typeKey(to) + ":" + g.typeKey(from)
+	if name, ok := g.helpers[key]; ok {
+		return name
+	}
+	name := g.uniqueName("dxlv_" + g.mangle(to) + "_" + g.mangle(from))
+	g.helpers[key] = name
+	toC, fromC := g.cType(to), g.cType(from)
+	box, vt := g.boxName(from), g.vtable(to, from)
+	fmt.Fprintf(&g.protos, "static %s %s(%s *bx, %s in);\n", toC, name, box, fromC)
+	fmt.Fprintf(&g.funcs, `static %s %s(%s *bx, %s in) {
+	dx_hdr *b_ = in.box; uint64_t t_ = in.vt->tid;
+	while (t_ >> 63) {
+		const struct { dx_hdr hdr; dx_hdr *box; const uint64_t *vt; } *f_ = (const void *)b_;
+		if (t_ == %s) return *(const %s *)&f_->box;
+		b_ = f_->box; t_ = *f_->vt;
+	}
+	dx_hdr_init(&bx->hdr); bx->hdr.flags = DX_LENT; bx->val = in;
+	return (%s){ &bx->hdr, &%s };
+}
+
+`, toC, name, box, fromC, g.tidC(g.typeID(forwardKey(to))), toC, toC, vt)
+	return name
 }

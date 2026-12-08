@@ -945,9 +945,15 @@ func (l *llGen) lendTo(v llVal, want types.Type) llVal {
 		name = fmt.Sprintf("dxb_lend%d", l.bridgeN)
 		l.bridges[key] = name
 		bx := l.g.boxName(v.t)
-		vt := l.g.vtable(tn, v.t)
-		fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s *b, %s const *in) { _Static_assert(sizeof(%s) == %d, \"lent box\"); dx_hdr_init(&b->hdr); b->hdr.flags = DX_LENT; b->val = *in; *out = (%s){ &b->hdr, &%s }; }\n",
-			name, l.g.cType(tn), bx, l.g.cType(v.t), bx, size, l.g.cType(tn), vt)
+		if from, ok := dynamicIfaceOf(v.t); ok {
+			// From another interface: the C backend's lending (#1345).
+			fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s *b, %s const *in) { _Static_assert(sizeof(%s) == %d, \"lent box\"); *out = %s(b, *in); }\n",
+				name, l.g.cType(tn), bx, l.g.cType(v.t), bx, size, l.g.lendFn(tn, from))
+		} else {
+			vt := l.g.vtable(tn, v.t)
+			fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s *b, %s const *in) { _Static_assert(sizeof(%s) == %d, \"lent box\"); dx_hdr_init(&b->hdr); b->hdr.flags = DX_LENT; b->val = *in; *out = (%s){ &b->hdr, &%s }; }\n",
+				name, l.g.cType(tn), bx, l.g.cType(v.t), bx, size, l.g.cType(tn), vt)
+		}
 		l.declare(name, fmt.Sprintf("declare void @%s(ptr, ptr, ptr)", name))
 	}
 	l.emit("call void @%s(ptr %s, ptr %s, ptr %s)", name, out, box, in)
@@ -964,6 +970,12 @@ func (l *llGen) boxBridge(iface *types.Named, concrete types.Type) string {
 	l.bridgeN++
 	name := fmt.Sprintf("dxb_box%d", l.bridgeN)
 	l.bridges[key] = name
+	if from, ok := dynamicIfaceOf(concrete); ok {
+		// From another interface: the C backend's conversion (#1345).
+		fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s const *in) { *out = %s(*in); }\n", name, l.g.cType(iface), l.g.cType(concrete), l.g.convertFn(iface, from))
+		l.declare(name, fmt.Sprintf("declare void @%s(ptr, ptr)", name))
+		return name
+	}
 	box := l.g.boxName(concrete)
 	vt := l.g.vtable(iface, concrete)
 	fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s const *in) { %s *b = (%s *)dx_box_raw(sizeof *b); b->val = *in; *out = (%s){ &b->hdr, &%s }; }\n",
