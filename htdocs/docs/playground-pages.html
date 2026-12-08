@@ -34,10 +34,12 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>playground-pages.md</b></nav>
 <main>
 <h1 id="a-playground-that-shows-a-page-a-design-sketch"><a href="#a-playground-that-shows-a-page-a-design-sketch">A playground that shows a page: a design sketch</a></h1>
-<p>Status: being built. Step 1 is done: the server builds examples/web
-in 3.9 to 5.2 s and examples/todo in 9.5 to 11.0 s. The open questions are answered
-on this page's recommendations, for the user's veto ("Answers taken",
-at the end). It was written to find out what the website's playground
+<p>Status: being built. Steps 1 and 2 are done: the server builds
+examples/web in 3.9 to 5.2 s and examples/todo in 9.5 to 11.0 s, and
+the service answers a page program with its module and the standard
+JavaScript it imports. The open questions are answered on this page's
+recommendations, for the user's veto ("Answers taken", at the end). It
+was written to find out what the website's playground
 needs in order to run a program that draws a page, with <code>std/dom</code> or
 <code>std/ui</code>, where today it runs programs that print: what the service
 sends back, where the page is drawn and what it is kept from doing,
@@ -306,23 +308,72 @@ todo the 20 s stays: it is 1.8 times the slower run, room for a
 server that is busy with the site's pull or the playground's
 rebuild, which run at idle priority beside the service. If the
 journal shows page builds stopped at 20 s, the timeout for a JSON
-body (a page program) alone goes to 30 s. A build that passes it is
-stopped with the service's message, that the compile took longer
-than 20 s; the proposal is that the frame (step 3) add, for a page
-program, that such a build takes about 11 s, rather than lengthen
-the timeout and hold the one slot longer. A faster build mode does not help: <code>DEOX_MODE=fast</code> gives the
+body (a page program) alone goes to 30 s. A page program stopped there
+is told that the compile took longer than 20 s, that a page program
+builds here in about 11 s, longer while the service builds another,
+and to try again in a moment (step 2), rather than the timeout being
+lengthened and the one slot held longer. A faster build mode does not help: <code>DEOX_MODE=fast</code> gives the
 same module in about the same time, the time being in the passes a
 page program needs (Asyncify) rather than in clang's optimisation.
 What the slot costs others: a compile that finds it taken waits up
-to 10 s and is then told the service is busy, so while a page
-program builds, a program that prints may be told so too.</p>
+to 10 s and is then told "the service is busy, try again in a
+moment" (a 429), so while a page program builds, a program that
+prints may be told so too. The playground shows it as "compiling
+failed: 429 the service is busy, try again in a moment", and a
+timeout as "compiling failed: 504" with the service's message. Whether one slot and 20 s
+are enough is read from <code>/api/health</code> before either changes: since
+the service started, the builds it ran, those stopped at the
+timeout, and the requests refused busy (step 2).</p>
 </li>
-<li><strong>The service.</strong> <code>X-Deox-JS</code> on <code>/api/compile</code>, <code>GET /api/js/PATH</code>
+<li>
+<p><strong>The service.</strong> <code>X-Deox-JS</code> on <code>/api/compile</code>, <code>GET /api/js/PATH</code>
 for the standard library's files, the JSON body of several files,
 the refusal of a program's own JavaScript. Tests in cmd/deox-play,
 with its fake compiler: the header, the paths served and those
 refused (no <code>..</code>, nothing outside <code>js/</code>), a several-file build's
-cache key.</li>
+cache key.</p>
+<p><em>Done.</em> cmd/deox-play answers a page program's compile with the
+module and <code>X-Deox-JS</code>, the paths under <code>js/</code> of the standard
+library's JavaScript it imports, which <code>Access-Control-Expose-Headers</code>
+lets the page read; the cache keeps the list with the module.
+Each entry is <code>PATH@VERSION</code>, the path the module imports and the
+version of the whole set: the first 16 hex digits of a SHA-256 over
+every file's path and bytes. <code>GET /api/js/VERSION/PATH</code> serves the
+file from a copy built into the service (<code>deox.StdJS</code>, the
+<code>_wasi.js</code> files of the toolchain it is built with, embedded alone,
+so the binary does not carry the whole library), only when VERSION
+is the set's, and cached as immutable for a year: a URL names one
+content, so a browser never pairs a module with an older file it
+kept. The version is the set's and not each file's because the
+files import each other by relative paths (<code>ui/ui_wasi.js</code> imports
+<code>../dom/dom_wasi.js</code>), and an import resolved from a file's URL
+must land on a URL that serves the other file. The path is a key of that copy and no file is opened.
+A test in the root package holds the copy to every <code>_wasi.js</code> of
+std, since the embed pattern names one directory level. A build
+whose <code>js/</code> holds a file that is not the standard library's, by
+path and by bytes, is a 422 that says so, and is not cached.</p>
+<p>deox and deox-play come from one commit: update-playground builds
+both from one checkout in one step and installs both before it
+restarts the service. Were they ever apart, the compiler's files
+would not match the service's copy and a page program would be
+refused with a 422 that names the file; no module would be served
+with JavaScript of another commit.
+<code>POST /api/compile</code> with a JSON body takes a package of 1 to 8
+files under an exercise's names, within the 64 KiB a request has,
+built as one package with its directory cut from the compiler's
+output. Each cache key starts with its kind (<code>main</code>, <code>page</code>,
+<code>test</code>), so no body of one kind takes another's entry. A page
+program stopped at the timeout is told that a page builds here in
+about 11 s; <code>/api/health</code> states, since the service started, the
+builds it ran (<code>builds</code>), those stopped at the timeout
+(<code>timeouts</code>), the requests refused because the slot stayed taken
+(<code>busy</code>), and when it started (<code>since</code>). Tested by
+TestCompilePageJS, TestStdJS, TestCompilePackage,
+TestPageTimeoutNote and TestHealthCounters with the fake
+compiler, and once by hand with the real one: examples/web sent as
+two files built to its module and four standard files, each served
+as the library has it.</p>
+</li>
 <li><strong>The frame.</strong> playground.js makes the sandboxed frame and its
 document, passes the module and the JavaScript in, shows what
 comes back; the pane splits. A browser test: <code>TestPlaygroundPage</code>
