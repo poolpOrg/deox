@@ -195,7 +195,10 @@ cover the page.</p>
 <h3 id="flag"><a href="#flag">fn flag</a></h3>
 <pre>pub fn flag[M](name: string, on: bool) -&gt; <a href="#Attr">Attr</a>[M]</pre>
 <p>The attribute name with no value, as checked and disabled are, when
-on is true, and nothing when it is false.</p>
+on is true, and nothing when it is false. checked and selected are
+held either way, as value is: on every render the element is set to
+what on says, so a box the reader ticked is cleared when the program
+holds it off.</p>
 <h3 id="class"><a href="#class">fn class</a></h3>
 <pre>pub fn class[M](name: string) -&gt; <a href="#Attr">Attr</a>[M]</pre>
 <p>A class of the element. An element&#39;s classes are joined, in order,
@@ -238,7 +241,10 @@ one way to write a javascript: or a data: URL that a program means.</p>
 &#34;submit&#34;.</p>
 <h3 id="value"><a href="#value">fn value</a></h3>
 <pre>pub fn value[M](text: string) -&gt; <a href="#Attr">Attr</a>[M]</pre>
-<p>The value attribute, an input&#39;s text.</p>
+<p>The value attribute, an input&#39;s text, held to text on every render:
+what the reader typed is put back to text however the program&#39;s own
+value went meanwhile, and a field that already holds text is left as
+it is, its caret where it was.</p>
 <h3 id="placeholder"><a href="#placeholder">fn placeholder</a></h3>
 <pre>pub fn placeholder[M](text: string) -&gt; <a href="#Attr">Attr</a>[M]</pre>
 <p>The placeholder attribute, what an empty input shows.</p>
@@ -247,7 +253,8 @@ one way to write a javascript: or a data: URL that a program means.</p>
 <p>The for attribute of a label: the id of its control.</p>
 <h3 id="checked"><a href="#checked">fn checked</a></h3>
 <pre>pub fn checked[M](on: bool) -&gt; <a href="#Attr">Attr</a>[M]</pre>
-<p>The checked flag of a checkbox, when on is true.</p>
+<p>The checked flag of a checkbox, when on is true, held either way on
+every render (flag).</p>
 <h3 id="disabled"><a href="#disabled">fn disabled</a></h3>
 <pre>pub fn disabled[M](on: bool) -&gt; <a href="#Attr">Attr</a>[M]</pre>
 <p>The disabled flag of a control, when on is true.</p>
