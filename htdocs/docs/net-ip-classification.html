@@ -34,12 +34,12 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>net-ip-classification.md</b></nav>
 <main>
 <h1 id="ip-address-classification-in-stdnet-a-design-sketch"><a href="#ip-address-classification-in-stdnet-a-design-sketch">IP address classification in std/net: a design sketch</a></h1>
-<p>Status: approved by the user with its four recommendations. Built:
-step 2, <code>Ip</code>, <code>parse_ip</code>, the classification and <code>read_host</code> (#1265),
-and x509 calling <code>parse_ip</code> (#1273); and U4, <code>url.parse</code> reading a
-numeric host as <code>read_host</code> does; step 3, <code>resolve</code> and <code>dial_ip</code>
-(#1286); step 4, the policy <code>Allow</code> (#1289); step 5, the clients
-(#1293); step 6, HTTP/3 under a policy. Every step is built.</p>
+<p>Status: built. Approved by the user with its four recommendations,
+and built in its steps: step 2, <code>Ip</code>, <code>parse_ip</code>, the classification
+and <code>read_host</code> (#1265), and x509 calling <code>parse_ip</code> (#1273); U4,
+<code>url.parse</code> reading a numeric host as <code>read_host</code> does; step 3,
+<code>resolve</code> and <code>dial_ip</code> (#1286); step 4, the policy <code>Allow</code> (#1289);
+step 5, the clients (#1293); step 6, HTTP/3 under a policy (#1299).</p>
 <p>It answers a gap that soundness hunt 14 found beside its U4: std gave a
 program no way to ask whether an address is an internal one. Every
 program that must refuse internal addresses wrote its own string test,
@@ -300,13 +300,16 @@ both of wss's schemes refused before TLS.</p>
 <li>
 <p><strong>HTTP/3</strong>, through quic, which resolves inside quic: with the
 quic package taking an address to dial.</p>
-<p><em>Done.</em> quic's <code>dial_ip_until</code> (#1295) dials an address with no
-lookup. https's HTTP/3 path, under a policy, resolves the
-advertised authority, which may name another host than the origin,
-keeps what <code>allows</code> keeps and dials those by address in turn within
-<code>http3_timeout</code>; when the policy allows none, the origin stays on
+<p><em>Done.</em> quic's <code>dial_ip_until</code> (#1295) and <code>dial_ips_until</code>
+(#1302) dial addresses with no lookup, the second racing them as a
+dial by name races a name's (RFC 8305). https's HTTP/3 path, under
+a policy, resolves the advertised authority, which may name another
+host than the origin, keeps what <code>allows</code> keeps and races those by
+address within <code>http3_timeout</code>, so a dead first address does not
+take all of it; when the policy allows none, the origin stays on
 TCP under the same policy, and the advertisement is not marked
-broken. The HTTP/3 pool is keyed by origin and policy, as the
+broken. An authority that does not resolve is a failed dial, which
+marks it broken. The HTTP/3 pool is keyed by origin and policy, as the
 HTTP/2 one. Test: HTTP/3 to the allowed address, and a copy under
 <code>allow_public</code> refused, with no HTTP/3 connection reused or dialed.</p>
 </li>

@@ -425,8 +425,9 @@ P-256, signs with an RSA, ECDSA or Ed25519 key, and refuses a
 legacy session ID with PROTOCOL_VIOLATION (RFC 9001 §8.4). A
 missing ALPN is no_application_protocol, missing transport
 parameters missing_extension, and the parameters are checked by
-<code>decode_params</code>. A NewSessionTicket after the handshake is passed
-over; resumption, 0-RTT and client certificates are later steps.
+<code>decode_params</code>. At this step a NewSessionTicket after the
+handshake was passed over; resumption and 0-RTT came at steps 12
+and 13, and client certificates are a later step still.
 Since <code>x509</code>, <code>ecdh</code>, <code>ecdsa</code> and <code>rsa</code> are the system's libcrypto,
 the handshake is built on a system only: under <code>none</code> and <code>wasi</code>,
 <code>std/net/quic</code> is still the wire format and the protection. Tested by
@@ -611,7 +612,16 @@ checked, its IDs and Initial keys changed, the ClientHello sent
 again with the token, retry_source_connection_id checked), and a
 retried client, a server's. A long header of another version is
 answered with a Version Negotiation. A client takes datagrams from
-whatever address its name resolved to. Not yet: a stateless reset
+whatever address its name resolved to. Since #1295 <code>dial</code> looks the
+name up once and races its addresses as RFC 8305 has it: the first
+at once, each next 250 ms after the one before or at once when it
+failed, the first handshake to complete winning and the others
+dropped. The connection then sends every datagram to the address
+that answered, never to the name, which <code>send_to</code> would look up
+again for each one. <code>dial_ip_until</code> dials an address a program
+resolved and checked, with no lookup, and <code>dial_ips_until</code> (#1302)
+races a list of them the same way; both need <code>cfg.name</code>, as there
+is no host to take it from. Not yet: a stateless reset
 sent for a connection the listener no longer has, which needs reset
 tokens a listener can make again, and connection migration. Tested
 by <code>std/net/quic/endpoint_test.dx</code> over the loopback: an echo server
