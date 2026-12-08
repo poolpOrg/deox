@@ -399,9 +399,9 @@ pub fn (r: Request) is_streaming() -> bool => r.producer != None
 /// not stream. Copies of the request share the producer.
 pub fn (r: Request) produce(stop: chan ()) -> string?! => (r.producer or return Ok(None)).next(stop)
 
-/// The decoded path of the target, what a handler routes on. A server
-/// has refused a target whose path, decoded once, holds a NUL or a "."
-/// or ".." segment (parse_target), on HTTP/1.1, HTTP/2 and HTTP/3
+/// The decoded path of the target. It is what a handler routes on: a
+/// server has refused a target whose path, decoded once, holds a NUL or
+/// a "." or ".." segment (parse_target), on HTTP/1.1, HTTP/2 and HTTP/3
 /// alike; it starts with "/" for any target but an absolute URL's
 /// without a path and OPTIONS' "*". An escaped slash, "%2F", reads as
 /// "/" here: raw_path tells the two apart. The path is bytes, not
