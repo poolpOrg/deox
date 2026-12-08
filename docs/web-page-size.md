@@ -237,3 +237,31 @@ The figures above are a recent clang's. CI's clang 20 and wasi-sdk 26
 build them about three percent larger, 32,597 bytes for `CounterMsg`
 and 48,475 for `TeamMsg`, and the budgets are CI's plus about one
 percent: 32,900 and 49,000.
+
+**A core with the handlers erased needs a language feature.** The
+diff never reads a message: a handler is read from the tree by its
+path when its event comes. So a tree whose handlers are boxed values
+would serve every message type with one copy of std/ui. The run loop
+would then recover the page's message from the box, a downcast from
+an interface value, which SPEC §7.2 plans for `Error` and which is not
+built. With it, a child type would cost its handler constructors and
+one lift, about 2 to 4 KB of code instead of 32 to 48. `ui.map` would
+also be a node holding its function, not a walk of the child's tree
+at every render. That is a decision of the language's.
+
+**A trim without it was tried and not taken.** `el`'s checks (the
+names, the void elements, a script's text, `attrs_refused` and the
+keys) were made one non-generic function, reading the attributes and
+children through two accessor closures, with `refused` still the one
+function every attribute passes. On uinested each child type lost 8
+to 11% of its code, counting the closures, and the module 1.8 KB
+gzipped. But a page with no child type pays for the shared function
+and the closures and saves nothing: uibench's module grew from
+100,975 bytes gzipped to 102,419, and examples/todo's from 137,524 to
+138,752. The rest of the trim (`map_node`'s lists) costs the same
+closures for less.
+
+What `TestUIChildTypeBudget` cannot see by name is code in closures. A
+closure is named by its number, not by the instance it was written
+in, so the test also holds the uinested module's whole code to a
+budget.

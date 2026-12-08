@@ -878,8 +878,12 @@ fn (m: mut Machine) requeue(i: int, f: Frame) {
 /// connection, which poll_event then says.
 fn (m: mut Machine) feed(datagram: string, from: string, now: int) {
     if now > m.now { m.now = now }
-    if m.state == State.Draining || m.state == State.Done { return }
+    if m.state == State.Draining || m.state == State.Done {
+        m.stats.drop_closing += 1
+        return
+    }
     if m.state == State.Closing {
+        m.stats.drop_closing += 1
         m.close_send = true
         return
     }
@@ -888,7 +892,10 @@ fn (m: mut Machine) feed(datagram: string, from: string, now: int) {
     // move the connection there (§9). A client hears from whatever its
     // dialed name resolved to.
     let elsewhere = !m.is_client && m.peer.len() > 0 && from != m.peer
-    if elsewhere && !m.complete { return }
+    if elsewhere && !m.complete {
+        m.stats.drop_elsewhere += 1
+        return
+    }
     if !m.is_client && !m.started {
         // A client's first datagram is padded to 1200 bytes (§14.1); a
         // 0-RTT one that came first is held, and sends nothing.
@@ -896,7 +903,10 @@ fn (m: mut Machine) feed(datagram: string, from: string, now: int) {
             Ok(h)  => h.kind == PacketType.ZeroRtt
             Err(_) => false
         }
-        if datagram.len() < datagram_size && !first_early { return }
+        if datagram.len() < datagram_size && !first_early {
+            m.stats.drop_short += 1
+            return
+        }
     }
     if !elsewhere { m.bytes_recv += datagram.len() as u64 }
     m.stats.received += 1
@@ -904,7 +914,10 @@ fn (m: mut Machine) feed(datagram: string, from: string, now: int) {
     while at < datagram.len() && !m.closing() {
         let h = match parse_header(datagram, at, local_cid_len) {
             Ok(h)  => h
-            Err(_) => return
+            Err(_) => {
+                m.stats.drop_header += 1
+                return
+            }
         }
         let next = h.end
         if !m.packet(datagram, h, from) { break }
@@ -939,18 +952,25 @@ fn (m: mut Machine) packet(datagram: string, h: Header, from: string) -> bool {
         }
         _                  => return false
     }
-    if h.kind != PacketType.OneRtt && h.version != version1 { return false }
+    if h.kind != PacketType.OneRtt && h.version != version1 {
+        m.stats.drop_version += 1
+        return false
+    }
     if !m.started {
         // A server's first packet: a client's Initial to a new connection.
         if h.kind != PacketType.Initial || h.dcid.len() < 8 { return false }
         m.start_server(h, from)
     }
     if !m.dcid_is_ours(h) {
+        m.stats.drop_cid += 1
         // A stateless reset goes to an ID of the peer's choosing.
         if h.kind == PacketType.OneRtt { m.check_reset(datagram) }
         return false
     }
-    if m.spaces[i].discarded || !m.spaces[i].read.is_some() { return i == 0 }
+    if m.spaces[i].discarded || !m.spaces[i].read.is_some() {
+        m.stats.drop_no_keys += 1
+        return i == 0
+    }
     let largest = m.spaces[i].largest_recv()
     let opened = if i == 2 { m.open_one_rtt(datagram, h, largest) } else {
         let keys = m.spaces[i].read.copy() or panic("quic: read keys")
@@ -962,15 +982,20 @@ fn (m: mut Machine) packet(datagram: string, h: Header, from: string) -> bool {
     let p = match opened {
         Some(p) => p
         None    => {
+            m.stats.drop_unopened += 1
             if i == 2 { m.check_reset(datagram) }
             return i != 2
         }
     }
+    m.stats.opened += 1
     if p.reserved() != 0 {
         m.close_with(fail(protocol_violation, 0, "a packet with its reserved bits set"))
         return false
     }
-    if m.spaces[i].seen(p.pn) { return true }
+    if m.spaces[i].seen(p.pn) {
+        m.stats.drop_seen += 1
+        return true
+    }
     if m.is_client && i == 0 && m.peer_scid == "" {
         // The server's first Initial: its source ID is ours to send to.
         m.peer_scid = h.scid
@@ -2327,6 +2352,7 @@ fn (m: mut Machine) gather_datagrams(out: mut List[Frame], left: mut int) {
         let n = frame_len(f)
         if n > left { return }
         discard m.dgram_out.remove(0)
+        m.stats.dgram_sent += 1
         left -= n
         out.push(f)
     }
@@ -2373,7 +2399,10 @@ fn (m: mut Machine) send_datagram(data: string) -> Result[(), DatagramRefusal] {
     if max == 0 { return Err(DatagramRefusal.Off) }
     if data.len() > max { return Err(DatagramRefusal.Long(max: max)) }
     m.dgram_out.push(data)
-    if m.dgram_out.len() > max_queued_datagrams { discard m.dgram_out.remove(0) }
+    if m.dgram_out.len() > max_queued_datagrams {
+        m.stats.dgram_out_dropped += 1
+        discard m.dgram_out.remove(0)
+    }
     return Ok(())
 }
 
@@ -2388,8 +2417,12 @@ fn (m: mut Machine) recv_datagram() -> string? {
 fn (m: mut Machine) on_datagram(f: Frame, data: string) -> ()! {
     if m.lim.max_datagram == 0 { return Err(fail(protocol_violation, f.kind(), "a DATAGRAM, which this side does not take")) }
     if frame_len(f) as u64 > m.lim.max_datagram { return Err(fail(protocol_violation, f.kind(), f"a DATAGRAM frame of {frame_len(f)} bytes, past the {m.lim.max_datagram} this side takes")) }
+    m.stats.dgram_received += 1
     m.dgram_in.push(data)
-    if m.dgram_in.len() > max_queued_datagrams { discard m.dgram_in.remove(0) }
+    if m.dgram_in.len() > max_queued_datagrams {
+        m.stats.dgram_in_dropped += 1
+        discard m.dgram_in.remove(0)
+    }
     return Ok(())
 }
 

@@ -1,0 +1,90 @@
+// Each statement's temporaries are in a C block of their own, whose
+// slots the next statement's may take (stack-frames notes). Every value
+// a later statement reads must therefore not point into one: here is
+// each shape that could, kept across statements that make large temps
+// of their own (big), and read afterwards. A slot read after its block
+// would print a wrong value, or fail under AddressSanitizer's
+// use-after-scope check (the cgen-asan job).
+interface Shower {
+    fn show() -> string
+}
+
+struct Small {
+    n: int
+}
+
+fn (x: Small) show() -> string => f"small {x.n}"
+
+struct Big {
+    a: [64]int
+}
+
+struct Holder {
+    f: fn() -> int
+    n: int
+}
+
+fn big(k: int) -> Big {
+    let mut b = Big{ a: [64]int{} }
+    for i in 0..64 { b.a[i] = k * 100 + i }
+    return b
+}
+
+fn list(k: int) -> List[int] => [int][k, k + 1, k + 2]
+
+fn mk(n: int) -> Small => Small{ n: n }
+
+fn firsts(a: List[int]) -> borrow []int => a[0..2]
+
+fn shown(s: Shower) -> string => s.show()
+
+// Overwrites what the statements before it left in their blocks.
+fn churn() -> int {
+    let x = big(7).a[3] + big(8).a[5]
+    let y = list(9).len() as int + big(10).a[63]
+    return x + y
+}
+
+fn main() {
+    // A closure in a struct field, a closure in an Option and in a tuple,
+    // each made from temps.
+    let h = Holder{ f: fn() -> int => list(1).len() as int + big(2).a[1], n: 3 }
+    let o: Option[fn() -> int] = Some(fn() -> int => big(3).a[2])
+    let t = (4, fn() -> int => list(5)[2])
+    let c1 = churn()
+    println(f"closures {(h.f)()} {h.n} {(t.1)()} {t.0} after {c1}")
+    match o {
+        Some(f) => println(f"option closure {f()}")
+        None    => println("none")
+    }
+
+    // An interface value boxing a temp, and one lent from a local.
+    let i: Shower = mk(big(5).a[0])
+    let local = mk(6)
+    let c2 = churn()
+    println(f"{i.show()} {shown(local)} after {c2}")
+
+    // A borrow returned by a call on a named owner, and slices of a
+    // named array.
+    let xs = list(10)
+    let s = firsts(xs)
+    let arr = big(11).a
+    let v = arr[2..5]
+    let c3 = churn()
+    println(f"borrows {s[0]} {s[1]} {v[0]} {v[2]} after {c3}")
+
+    // String views over a temp string's buffer.
+    let a = "abc"
+    let sv = (a + "def")[1..4]
+    let tv = (a + "xyz" + "123")[3..8]
+    let c4 = churn()
+    println(f"views {sv} {tv} after {c4}")
+
+    // A loop over a list a call made, and a match on a call's big value.
+    let mut sum = 0
+    for x in list(20) { sum += x + big(x).a[1] }
+    match big(30).a[4] {
+        3004 => println(f"loop {sum} match ok")
+        n    => println(f"loop {sum} match {n}")
+    }
+}

@@ -898,6 +898,15 @@ func TestPrograms(t *testing.T) {
 			wantOut: "zstd 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nlz4 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nxz 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nlzma 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nbzip2 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nround trips: true; text shrinks: true\nzstd: the output passes the limit of 100 bytes\nbzip2: the file ends early, at byte 300, in stream 1 after 0 whole block(s)\nxxh32 e2293b2f xxh64 fbcea83c8a378bf1\ncrc64 995dc9bbdf1939fa crc32 cbf43926\n",
 		},
 		{
+			// Values a later statement reads, kept across statements whose
+			// temps are in C blocks of their own: closures in a field, an
+			// Option and a tuple, interface values, a borrow returned on a
+			// named owner, slices and string views (stmtblock.go).
+			file:    "stmtblocks.dx",
+			dir:     "testdata",
+			wantOut: "closures 204 3 7 4 after 2574\noption closure 302\nsmall 500 small 6 after 2574\nborrows 10 11 1102 1104 after 2574\nviews bcd xyz12 after 2574\nloop 6366 match ok\n",
+		},
+		{
 			// A match, a ? and an `or` on a call read its result where it
 			// is, and a copy of a field or an element is made from where
 			// it lies, with the payload moved, read and ignored, values

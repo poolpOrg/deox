@@ -134,6 +134,50 @@ fn serve_all_task(l: tls.Listener, q: quic.Listener, h: Versions) {
     }
 }
 
+// Under a policy, the allowed addresses of the advertised authority
+// are raced as a dial by name races them (quic.dial_ips_until): a dead
+// first address does not take all of http3_timeout. localhost gives
+// ::1 first where it gives both, and ::1 at the server's port is a UDP
+// socket that takes every datagram and answers none. Where localhost
+// does not give ::1 first, or ::1 cannot be bound, there is nothing to
+// show.
+@test fn a_dead_first_address_does_not_take_the_whole_timeout() -> ()! {
+    let dir = pki() or return Ok
+    let order = match net.resolve("localhost") {
+        Ok(ips) => ips
+        Err(_)  => return Ok
+    }
+    if order.len() < 2 || (order.get(0) or return Ok).format() != "::1" { return Ok }
+    let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
+    let l = listen("127.0.0.1:0", cfg)?
+    let port = port_of(l.addr())
+    let hole = match net.bind_udp(f"[::1]:{port}") {
+        Ok(h)  => h
+        Err(_) => return Ok
+    }
+    let q = listen_quic(f"127.0.0.1:{port}", cfg)?
+    let site = Versions{ arrived: chan int(64), release: chan ()() }
+    let g = task.group()
+    let mut listeners = Some((l, q))
+    let h = site
+    g.start(fn() { if let Some((l, q)) = listeners.take() { serve_all_task(l, q, h) } })
+    let base = f"https://localhost:{port}"
+    let mut local = net.allow_public()
+    local.allow.push(net.parse_prefix("127.0.0.1") or panic("127.0.0.1"))
+    local.allow.push(net.parse_prefix("::1") or panic("::1"))
+    let mut c = trusting(dir)?
+    c.http.allow = Some(local)
+    c.http3_timeout = 2 * time.second
+    assert(c.get(base + "/")?.body == f"HTTP/2 GET localhost:{port} []", "the first request over HTTP/2")
+    let t0 = time.now()
+    assert(c.get(base + "/")?.body == f"HTTP/3 GET localhost:{port} []", "over HTTP/3, to the address that answers")
+    assert(time.now() - t0 < 2000000000, "before http3_timeout, past the dead first address")
+    c.close()
+    discard hole
+    discard os.remove_all(dir)
+    return Ok
+}
+
 fn serve_alt(l: tls.Listener, h: AltSvc[Versions]) {
     discard serve(l, h)
 }

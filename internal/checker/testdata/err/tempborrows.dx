@@ -1,0 +1,45 @@
+// What makes a statement's temporaries safe to put in a C block of
+// their own (cgen stmtblock.go, tempBlock): no value a later statement
+// reads can point into one. Each refusal here is one the argument
+// relies on; were one to be lifted, tempBlock's escapes would have to
+// grow to cover it.
+struct View {
+    s: []u8  // ERROR "a struct cannot hold a borrow"
+}
+
+fn arr() -> [4]u8 => [4]u8{ 1, 2, 3, 4 }
+
+fn list() -> List[int] => [int][1, 2, 3]
+
+fn firsts(a: List[int]) -> borrow []int => a[0..2]
+
+fn firstb(a: [4]u8) -> borrow []u8 => a[0..2]  // ERROR "returns a borrow but has no borrowed parameter"
+
+fn main() {
+    let s = arr()[0..2]     // ERROR "borrows a temporary that is destroyed at the end of the statement"
+    let b = firsts(list())  // ERROR "borrows a temporary that is destroyed at the end of the statement"
+    let a = arr()
+    let t = (1, a[..])          // ERROR "cannot be kept in a tuple"
+    let o: []u8? = Some(a[..])  // ERROR "cannot be kept in a generic type"
+    let mut xs = [[]u8][]       // ERROR "cannot be kept in a generic type"
+    let v = a[..]
+    let f = fn() -> int => v.len() as int  // ERROR "closure captures v, which is a borrow"
+    let mut w = a[..]
+    w = arr()[..]  // ERROR "borrows a temporary that is destroyed at the end of the statement"
+}
+
+struct P {
+    n: int
+}
+
+fn mk() -> P => P{ n: 1 }
+
+fn raw() {
+    unsafe {
+        let mut a = arr()
+        let p: *u8 = &a[0]
+        let q: *u8 = &arr()[0]  // ERROR "& needs a mutable variable, field, or element"
+        let r: *P = &mk()       // ERROR "& needs a mutable variable, field, or element"
+        let s: *int = &mk().n   // ERROR "& needs a mutable variable, field, or element"
+    }
+}

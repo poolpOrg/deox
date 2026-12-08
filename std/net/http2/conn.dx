@@ -945,12 +945,17 @@ fn (c: mut Core) on_ping(flags: u8, id: u32, payload: string) {
         c.die(frame_size_error, "PING that is not 8 bytes")
         return
     }
-    if flags & flag_ack != 0 {
-        c.ping_acks.push_back(payload)
-        return
-    }
+    // An ACK is a control frame like any other: a peer can send them
+    // without end, asked for or not.
     c.count(1)
     if c.dead { return }
+    if flags & flag_ack != 0 {
+        // A server sends no PING, so an ACK to it answers nothing and is
+        // dropped. A client keeps it for the loop that matches it with
+        // the ping it sent (client.dx).
+        if !c.server { c.ping_acks.push_back(payload) }
+        return
+    }
     let least = c.lim.min_ping_interval.nanos()
     if c.server && least > 0 {
         if c.ping_at != 0 && c.now - c.ping_at < least {
