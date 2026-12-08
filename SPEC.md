@@ -1439,8 +1439,15 @@ declares its own `format()` is formatted by it, and says there what to
 show. Reflection does not reach the field either: a type with a visible
 `@secret` field meets no `fields[...]` bound (§3.1), so a serializer
 written over fields, as `json.encode` is, cannot write it, and the
-error names the field. The attribute changes nothing else: the field is
-read, written, compared and copied as any other. A value read out of
+error names the field. Its storage is secret storage (§4.6), whatever
+the field's type: a value holding it is wiped where it ends as one
+holding a `Secret[T]` is (a local with nothing to drop, a box, a
+`List`'s buffer, a channel's slot), is zeroed where it lies once its
+drop has run when it has one, and is no `Map` key and no pointer for
+`ffi.as_void`. So a key schedule kept in public lanes, which the
+instructions that use it want, is wiped all the same. The attribute
+changes nothing else: the field is read, written, compared and copied
+as any other. A value read out of
 such a field is an ordinary value from there on: a panic that shows
 values (a fast or `-g` build's, which names a missing map key or the
 number a conversion could not hold) may show it, and so may anything
@@ -1976,7 +1983,13 @@ the rules constant-time code is written by (docs/secrets.md):
   elements leaves when it grows, and its whole capacity when it is
   dropped; and the slot of a channel of them once its value is
   received, and its buffer when it is freed; and a `ref` box of such a
-  value before it is freed. A scalar secret, a parameter and a value a
+  value before it is freed. A value of a type with a drop (§2.8) that
+  holds secrets is zeroed where it lies once its drop has run: the drop
+  has its receiver by value, so what its body wipes is a copy in its
+  own frame, which the scrub below clears; the local, field, box or
+  `List` slot it was dropped from is zeroed by the drop's caller. An
+  `@secret` field (§3.8) is secret storage here whatever its type.
+  A scalar secret, a parameter and a value a
   panic leaves behind are not wiped: a panic ends the process (§7.6),
   and the wipes are not the panic handler's.
 - Two readings of "holds a secret". For the rules above that look at

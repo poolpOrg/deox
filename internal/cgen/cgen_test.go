@@ -923,6 +923,25 @@ func TestPrograms(t *testing.T) {
 			wantOut: "26 116 111 33\n9 18446744073709551614\n",
 		},
 		{
+			// The early-exit matrix (earlyexit_test.go): each shape, way
+			// out and kind of operand; its drops are compared with the
+			// LLVM backend's line for line in TestLLVMBackend.
+			file:    "earlyexitmatrix.dx",
+			dir:     "testdata",
+			wantOut: earlyExitMatrixWant,
+		},
+		{
+			// A value taken into a tuple, a struct, a variant, an array,
+			// an own argument or an f-string, then an operand after it
+			// that leaves early (?, or return, or continue, or break):
+			// the value is dropped once on the way out (inOrderMoved).
+			// The cgen-asan job's leak check fails the run if it is not,
+			// or if it is dropped twice; the drops a Noisy prints say once.
+			file:    "earlyexit.dx",
+			dir:     "testdata",
+			wantOut: "tuple: no\ntemp in tuple: no\nnested: no\nliteral: no\nvariant: no\narray: no\nlist: no\ndrop own argument 0\nown argument: no\ndrop tuple 0\nnoisy tuple: no\nborrowed argument: no\nformatted: no\nor return: or return\nor continue: 0\nor break: 0\ndrop block continue 0\ndrop block continue 1\nblock continue: 0\ndrop block break 0\nblock break: 0\ndrop block return\nblock return: -1\nboxed: no\ntuple: no\ntemp in tuple: no\nnested: no\nliteral: no\nvariant: no\narray: no\nlist: no\ndrop own argument 1\nown argument: no\ndrop tuple 1\nnoisy tuple: no\nborrowed argument: no\nformatted: no\nor return: or return\nor continue: 0\nor break: 0\ndrop block continue 0\ndrop block continue 1\nblock continue: 0\ndrop block break 0\nblock break: 0\ndrop block return\nblock return: -1\nboxed: no\ntuple: no\ntemp in tuple: no\nnested: no\nliteral: no\nvariant: no\narray: no\nlist: no\ndrop own argument 2\nown argument: no\ndrop tuple 2\nnoisy tuple: no\nborrowed argument: no\nformatted: no\nor return: or return\nor continue: 0\nor break: 0\ndrop block continue 0\ndrop block continue 1\nblock continue: 0\ndrop block break 0\nblock break: 0\ndrop block return\nblock return: -1\nboxed: no\n",
+		},
+		{
 			// A shift by a constant count below the width is the helper's
 			// expression in line, a count in a variable keeps the helper:
 			// the same values for every integer kind at the counts 0, 1, 3
@@ -2259,6 +2278,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/simd.dx", must: true},
 		{file: "testdata/inlineasm.dx", must: true},
 		{file: "testdata/clones.dx", must: true},
+		{file: "testdata/earlyexit.dx", must: true},
+		{file: "testdata/earlyexitmatrix.dx", must: true},
 		{file: "../checker/testdata/ok/half.dx", must: true},
 		{file: "../checker/testdata/ok/float.dx", must: true},
 		{file: "../checker/testdata/ok/sliceas.dx", must: true},
