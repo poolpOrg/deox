@@ -142,6 +142,31 @@ fn dgram_client_cfg(p: Pki, max: u64) -> ClientConfig {
     return cfg
 }
 
+// recv_datagram, waited for 5 s at most. Past that, or if the wait
+// ends in an error, the test fails with both ends' reports
+// (Conn.debug_report). These say whether the datagram reached the
+// receiver's socket, was dropped there or by the protocol and why, or
+// was queued with no receiver woken, where a bare wait would end at the
+// 30 s idle timeout and say nothing (ci-notes.md).
+fn recv_within(rx: Conn, other: Conn, who: string) -> string {
+    let got = chan Result[string, ConnError](1)
+    let (r, g) = (rx.copy(), got)
+    let t = task.group()
+    t.start(fn() { g <- r.recv_datagram() })
+    select {
+        v = <-got => {
+            let res = v or panic("no result")
+            match own res {
+                Ok(d)  => return d
+                Err(e) => panic(f"{who}: {e.message()}\n{who}: {rx.debug_report()}\nthe other end: {other.debug_report()}")
+            }
+        }
+        <-time.after(5 * time.second) => {
+            panic(f"{who}: no datagram within 5 s\n{who}: {rx.debug_report()}\nthe other end: {other.debug_report()}")
+        }
+    }
+}
+
 @test fn datagrams_between_two_ends() {
     let p = pki(p256_key(), "www.example.test", 30)
     let l = listen("127.0.0.1:0", dgram_server_cfg(p, 1200)) or panic("listen")
@@ -151,9 +176,12 @@ fn dgram_client_cfg(p: Pki, max: u64) -> ClientConfig {
         Ok(_)  => { }
         Err(e) => panic(e.message())
     }
-    assert((srv.recv_datagram() or panic("received")) == "ping", "the server's")
+    assert(recv_within(srv, c, "the server") == "ping", "the server's")
     srv.send_datagram("pong") or panic("sent")
-    assert((c.recv_datagram() or panic("received")) == "pong", "the client's")
+    assert(recv_within(c, srv, "the client") == "pong", "the client's")
+    // The counts the reports are made of: one DATAGRAM frame each way.
+    let (cr, sr) = (c.debug_report(), srv.debug_report())
+    assert(strings.contains(cr, "DATAGRAM frames sent 1, received 1") && strings.contains(sr, "DATAGRAM frames sent 1, received 1"), f"the counts:\nclient: {cr}\nserver: {sr}")
     match c.send_datagram(strings.repeat("x", 5000)) {
         Ok(_)  => assert(false, "a datagram past one packet")
         Err(e) => assert(strings.starts_with(e.message(), "quic: a datagram longer than the "), e.message())
