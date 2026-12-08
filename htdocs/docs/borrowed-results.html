@@ -34,8 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>borrowed-results.md</b></nav>
 <main>
 <h1 id="inferred-borrowed-results-a-design-sketch"><a href="#inferred-borrowed-results-a-design-sketch">Inferred borrowed results: a design sketch</a></h1>
-<p>Status: a plan, its part 2 begun: where a value result lies is
-inferred and checked against what is written (2a, below). It says what
+<p>Status: parts 2 and 3 done: a value result lies where its body says,
+with nothing written, and a written <code>-&gt; borrow T</code> the body says is
+refused (3b, below). It says what
 the step is, what the compiler does today, a rule for each kind of
 result that is written <code>-&gt; borrow T</code> now, and the parts in order; four
 questions the tracker leaves open are listed at the end for the user,
@@ -239,7 +240,10 @@ reports a mode that changes.</li>
 <ul>
 <li><code>-&gt; borrow T</code> on a value, and <code>from p</code> anywhere: refused once the
 tree is migrated (part 7), with a fix that removes the words, as
-9e refuses <code>.copy()</code> on a value.</li>
+9e refuses <code>.copy()</code> on a value. Since 3b, already where the body
+says them: "f returns a part of p, as its body says at line N:
+-&gt; borrow T says it again; write -&gt; T, and the signature takes the
+borrow from the body".</li>
 <li>"cannot return a borrow of parameter p as an owned value; declare
 the result '-&gt; borrow T'": gone for values since 9c. For a resource
 parameter returned whole, step 10 already makes it a move. For a
@@ -361,6 +365,28 @@ the inferred fact agreed in part 2, so nothing changes in what is
 compiled.</p>
 <p>Tests: the tree's own (<code>deox test std/...</code> in CI), and a count of
 what is left, which is sections 2 to 5's.</p>
+<p><em>3a, done</em> (#1391). A throwaway tool over the checker's information
+took the words out of 40 functions, keeping an edit only where the
+package checked again with no new error and the signature took the
+same borrow from the same parameter. What stays written, 98, is
+what the rule does not take: 42 methods of generic types, 2 generic
+functions, 27 results that are not values (slices, type parameters,
+resources), 21 results an arena made, 4 trivial results and 2 <code>index</code>
+hooks.</p>
+<p><em>3b, done.</em> The words are refused where they say again what the body
+says: a written <code>-&gt; borrow T</code>, or <code>from p</code>, on a function the rule
+takes, whose returns are each a part of the parameter the words name
+and which it borrows, is an error whose fix takes them out (deox
+fix). A function on a cycle of calls keeps them: a call reads it
+before its body settles, and the word is the only way to say it.
+Everything 3a kept stays allowed, and so do index_mut's <code>-&gt; borrow
+mut</code>, a function with no body, an export, and a result read through
+a handle; a trivial result waits for part 7. Tests: the checker's
+error file <code>writtenlies.dx</code>, an allowed case beside each refused
+one, and <code>TestFixWrittenBorrow</code> (cmd/deox), which fixes a program
+and runs it to the same output. Over the tree the error fired in
+seven of the checker's error programs, outside 3a's roots: without
+the words, each still gives the errors it expects of its callers.</p>
 </li>
 </ol>
 <ol>

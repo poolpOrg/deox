@@ -161,7 +161,8 @@ The two lists are the language after #608. Until its steps 11 and 12
 land, the compiler differs in five words: it reserves <code>ref</code> and
 <code>weak</code>, which <code>shared</code> replaces, and does not reserve <code>shared</code> yet;
 and <code>from</code> and <code>borrow</code> are contextual, in a borrowed result,
-<code>-&gt; borrow T from p</code>, which step 11 removes.
+<code>-&gt; borrow T from p</code>, which step 11 removes: already refused where
+the function's body says it.
 <code>close</code>, <code>print</code>, <code>println</code>, <code>panic</code> and the like are ordinary
 functions, not keywords. <code>println(s)</code> writes a line and <code>print(s)</code>
 the text alone, each to standard output or, with <code>to: w</code>, to

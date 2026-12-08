@@ -87,7 +87,13 @@ what the compiler and the runtime need, and self-hosting.</p>
 checker and the backends implement it as far as #608's step 10, as
 below: values, <code>.copy()</code> and the modes read from bodies. <code>-&gt; borrow T</code>,
 <code>ref</code>, <code>ref mut</code> and <code>weak</code> are still the earlier design's, until
-steps 11 and 12. Where this section and the code disagree, this section
+steps 11 and 12. Of step 11, a value result that the body returns as a
+part of a parameter takes the borrow with nothing written, and a
+written <code>-&gt; borrow T</code>, or <code>from p</code>, that the body says is refused, with
+the fix that takes the words out; they stay written where the rule
+does not reach yet: a generic function or a method of a generic type,
+a slice, a trivial result, a result read through a handle, a hook, and
+a cycle of calls (docs/borrowed-results.md). Where this section and the code disagree, this section
 is the target and the code is the debt. Lists and maps already keep
 their buffers as §2.2 says, counted and copied on the first change
 through a shared one. Values are copied implicitly where they are
