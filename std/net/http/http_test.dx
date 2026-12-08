@@ -1147,6 +1147,23 @@ fn (u: Upper) handle(req: Request) -> Response => response(200, strings.to_upper
     return Ok
 }
 
+// An interim response is passed over, up to the final one, as HTTP/2
+// and HTTP/3 pass theirs: a 103 Early Hints was read as the answer, with
+// an empty body (hunt-18, H18-5). A status below 100 is no answer.
+@test fn interim_responses_are_passed_over() {
+    let c = client()
+    let ok = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
+    assert(fetch_canned(c, "HTTP/1.1 103 Early Hints\r\nLink: </x>\r\n\r\n" + ok, 0 as time.Duration) == "200 ok", "a 103 before the answer")
+    assert(fetch_canned(c, "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 102 Processing\r\n\r\n" + ok, 0 as time.Duration) == "200 ok", "two interim answers")
+    let many = strings.repeat("HTTP/1.1 103 Early Hints\r\n\r\n", 33) + ok
+    let flood = fetch_canned(c, many, 0 as time.Duration)
+    assert(strings.contains(flood, "more than 32 interim responses"), flood)
+    for status in ["000", "099"] {
+        let got = fetch_canned(c, f"HTTP/1.1 {status} x\r\nContent-Length: 2\r\n\r\nok", 0 as time.Duration)
+        assert(strings.starts_with(got, "http: malformed"), f"{status}: {got}")
+    }
+}
+
 // A handler's response that would read as two, or end an exchange on
 // an interim answer, is not sent: a 500 and the end of the connection
 // go out instead (hunt-17, H17-6 and H17-8).

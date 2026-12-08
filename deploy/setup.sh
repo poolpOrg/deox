@@ -141,4 +141,9 @@ systemctl enable --now certbot.timer >/dev/null 2>&1
 say "the playground"
 /opt/deox/bin/update-playground -f
 
+# The packages apt downloaded for this run are installed and are not
+# needed again: on a disk of 7.9 GiB they are a few hundred MiB.
+say "apt's cache"
+apt-get clean
+
 say "done"
