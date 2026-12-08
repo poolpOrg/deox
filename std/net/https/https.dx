@@ -346,7 +346,9 @@ pub fn (c: Client) post_ctx(ctx: context.Context, target: string, content_type: 
 
 /// GET with a client that trusts the system's roots. The roots are
 /// loaded and a connection made on every call: for more than a few,
-/// make a client(), which also keeps its HTTP/2 connections.
+/// make a client(), which also keeps its HTTP/2 connections. It has no http.allow: it dials any address a
+/// name resolves to. A program that must not reach some addresses
+/// makes a client() of its own and sets its http.allow.
 pub fn get(target: string) -> http.Response! {
     let c = client()?
     let outcome = c.get(target)
@@ -354,7 +356,9 @@ pub fn get(target: string) -> http.Response! {
     return outcome
 }
 
-/// POST with a client that trusts the system's roots.
+/// POST with a client that trusts the system's roots. It has no http.allow: it dials any address a
+/// name resolves to. A program that must not reach some addresses
+/// makes a client() of its own and sets its http.allow.
 pub fn post(target: string, content_type: string, body: string) -> http.Response! {
     let c = client()?
     let outcome = c.post(target, content_type, body)
@@ -363,7 +367,9 @@ pub fn post(target: string, content_type: string, body: string) -> http.Response
 }
 
 /// GET with a client that trusts the system's roots, given up once ctx
-/// is done.
+/// is done. It has no http.allow: it dials any address a
+/// name resolves to. A program that must not reach some addresses
+/// makes a client() of its own and sets its http.allow.
 pub fn get_ctx(ctx: context.Context, target: string) -> http.Response! {
     let c = client()?
     let outcome = c.get_ctx(ctx, target)
