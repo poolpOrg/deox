@@ -595,7 +595,16 @@ Each step stands alone, with its own test:
    again with the token, retry_source_connection_id checked), and a
    retried client, a server's. A long header of another version is
    answered with a Version Negotiation. A client takes datagrams from
-   whatever address its name resolved to. Not yet: a stateless reset
+   whatever address its name resolved to. Since #1295 `dial` looks the
+   name up once and races its addresses as RFC 8305 has it: the first
+   at once, each next 250 ms after the one before or at once when it
+   failed, the first handshake to complete winning and the others
+   dropped. The connection then sends every datagram to the address
+   that answered, never to the name, which `send_to` would look up
+   again for each one. `dial_ip_until` dials an address a program
+   resolved and checked, with no lookup, and `dial_ips_until` (#1302)
+   races a list of them the same way; both need `cfg.name`, as there
+   is no host to take it from. Not yet: a stateless reset
    sent for a connection the listener no longer has, which needs reset
    tokens a listener can make again, and connection migration. Tested
    by `std/net/quic/endpoint_test.dx` over the loopback: an echo server
