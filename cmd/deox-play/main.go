@@ -133,6 +133,8 @@ type server struct {
 	// slot and 20 s are enough before either is changed.
 	started                  time.Time
 	builds, timeouts, busies atomic.Int64
+	// jsVersion is the version of opts.StdJS, the set, in its URLs.
+	jsVersion string
 }
 
 // newServer returns the handler for the API, and for the static files
@@ -150,7 +152,7 @@ func newServer(o options) http.Handler {
 	if o.StdJS == nil {
 		o.StdJS = deox.StdJS()
 	}
-	s := &server{opts: o, slots: make(chan struct{}, o.Jobs), cache: newWasmCache(o.Cache), log: o.Log, started: time.Now()}
+	s := &server{opts: o, slots: make(chan struct{}, o.Jobs), cache: newWasmCache(o.Cache), log: o.Log, started: time.Now(), jsVersion: jsVersion(o.StdJS)}
 	mux := http.NewServeMux()
 	mux.Handle("/api/compile", s.api(s.compile))
 	mux.Handle("/api/js/", s.api(s.stdJS))
@@ -407,15 +409,18 @@ const pageTimeoutNote = "; a page program builds here in about 11 s, longer whil
 
 // writeModule answers with a module, and in X-Deox-JS the standard
 // library's JavaScript it imports, when it imports any: comma-separated
-// entries PATH@HASH, where PATH is what the module imports and HASH the
-// file's content hash (jsHash), so the page fetches /api/js/HASH/PATH
-// and a browser that kept an older file under a day's cache never pairs
-// it with a newer module.
+// entries PATH@VERSION, where PATH is what the module imports and
+// VERSION the version of the whole set of the standard library's
+// JavaScript (jsVersion), so the page fetches /api/js/VERSION/PATH and a
+// browser that kept an older file never pairs it with a newer module.
+// One version for the set, not a hash a file, since the files import
+// each other by relative paths (ui's imports ../dom/dom_wasi.js), which
+// stay in one versioned directory.
 func (s *server) writeModule(w http.ResponseWriter, b built) {
 	if len(b.js) > 0 {
 		entries := make([]string, len(b.js))
 		for i, p := range b.js {
-			entries[i] = p + "@" + jsHash(s.opts.StdJS[p])
+			entries[i] = p + "@" + s.jsVersion
 		}
 		w.Header().Set("X-Deox-JS", strings.Join(entries, ","))
 	}
@@ -639,13 +644,13 @@ func (s *server) stdJS(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	// /api/js/HASH/PATH: the path is a key of the standard library's
+	// /api/js/VERSION/PATH: the path is a key of the standard library's
 	// files and nothing else, so no file is opened and no path can reach
-	// one; and the hash must be that file's, so a URL names one content
-	// for good and is cached as such.
-	hash, path, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/js/"), "/")
+	// one; and the version must be this set's, so a URL names one
+	// content for good and is cached as such.
+	version, path, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/js/"), "/")
 	data, ok := s.opts.StdJS[path]
-	if !ok || hash != jsHash(data) {
+	if !ok || version != s.jsVersion {
 		http.NotFound(w, r)
 		return
 	}
@@ -654,11 +659,21 @@ func (s *server) stdJS(w http.ResponseWriter, r *http.Request) {
 	w.Write(data)
 }
 
-// jsHash names a file's content in its URL: the first 16 hex digits of
-// its SHA-256.
-func jsHash(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:8])
+// jsVersion names the set of the standard library's JavaScript in its
+// URLs: the first 16 hex digits of the SHA-256 of every path and file,
+// in the paths' order, each with its length.
+func jsVersion(files map[string][]byte) string {
+	paths := make([]string, 0, len(files))
+	for p := range files {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	h := sha256.New()
+	for _, p := range paths {
+		fmt.Fprintf(h, "%s\x00%d\x00", p, len(files[p]))
+		h.Write(files[p])
+	}
+	return hex.EncodeToString(h.Sum(nil)[:8])
 }
 
 func (s *server) hostJS(w http.ResponseWriter, r *http.Request) {

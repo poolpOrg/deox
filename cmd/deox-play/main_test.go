@@ -86,7 +86,7 @@ var pageStd = map[string][]byte{"dom/dom_wasi.js": []byte("DOM"), "js/js_wasi.js
 
 // pageJSHeader is X-Deox-JS for a program that says PAGE: each file's
 // path and its content hash.
-var pageJSHeader = "dom/dom_wasi.js@" + jsHash([]byte("DOM")) + ",js/js_wasi.js@" + jsHash([]byte("JS"))
+var pageJSHeader = "dom/dom_wasi.js@" + jsVersion(pageStd) + ",js/js_wasi.js@" + jsVersion(pageStd)
 
 // postJSON sends a body as JSON, as the page sends a program of several
 // files.
@@ -155,7 +155,8 @@ func TestStdJS(t *testing.T) {
 		body, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, string(body), resp.Header
 	}
-	dom := "/api/js/" + jsHash([]byte("DOM")) + "/dom/dom_wasi.js"
+	v := jsVersion(pageStd)
+	dom := "/api/js/" + v + "/dom/dom_wasi.js"
 	code, body, h := get(dom)
 	if code != http.StatusOK || body != "DOM" || !strings.HasPrefix(h.Get("Content-Type"), "text/javascript") || h.Get("Access-Control-Allow-Origin") != "*" {
 		t.Errorf("dom: status %d, body %q, headers %v", code, body, h)
@@ -163,12 +164,18 @@ func TestStdJS(t *testing.T) {
 	if cc := h.Get("Cache-Control"); !strings.Contains(cc, "immutable") {
 		t.Errorf("a URL that names its content is not cached for good: %q", cc)
 	}
-	// Each of these names no file, or a file with another hash: an
-	// unversioned path, a stale or wrong hash, a path out of the copy.
-	for _, path := range []string{"/api/js/", "/api/js/dom/dom_wasi.js", "/api/js/" + jsHash([]byte("old DOM")) + "/dom/dom_wasi.js",
-		"/api/js/" + jsHash([]byte("DOM")) + "/js/js_wasi.js", "/api/js/" + jsHash([]byte("DOM")) + "/page/page_wasi.js",
+	// A file's import of another by a relative path stays in the set's
+	// versioned directory, as ui_wasi.js imports ../dom/dom_wasi.js.
+	if code, body, _ := get("/api/js/" + v + "/js/js_wasi.js"); code != http.StatusOK || body != "JS" {
+		t.Errorf("a second file of the same version: status %d, body %q", code, body)
+	}
+	other := jsVersion(map[string][]byte{"dom/dom_wasi.js": []byte("old DOM"), "js/js_wasi.js": []byte("JS")})
+	// Each of these names no file, or the set at another version: an
+	// unversioned path, a stale version, a path out of the copy.
+	for _, path := range []string{"/api/js/", "/api/js/dom/dom_wasi.js", "/api/js/" + other + "/dom/dom_wasi.js",
+		"/api/js/" + v + "/page/page_wasi.js", "/api/js/" + v + "/dom",
 		"/api/js/../main.go", "/api/js/%2e%2e/%2e%2e/etc/passwd", "/api/js/x/dom%2fdom_wasi.js%00", "/api/js//etc/passwd",
-		"/api/js/" + jsHash([]byte("DOM")) + "/../main.go", "/api/js/main.go"} {
+		"/api/js/" + v + "/../main.go", "/api/js/main.go"} {
 		if code, body, _ := get(path); code == http.StatusOK {
 			t.Errorf("%s: served %q", path, body)
 		}

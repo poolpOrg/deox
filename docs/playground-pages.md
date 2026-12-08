@@ -319,14 +319,18 @@ Each step is a pull request that leaves the playground working.
    module and `X-Deox-JS`, the paths under `js/` of the standard
    library's JavaScript it imports, which `Access-Control-Expose-Headers`
    lets the page read; the cache keeps the list with the module.
-   Each entry is `PATH@HASH`, the path the module imports and the
-   first 16 hex digits of the file's SHA-256; `GET /api/js/HASH/PATH`
-   serves the file from a copy built into the service (`deox.StdJS`,
-   the `_wasi.js` files of the toolchain it is built with, embedded
-   alone, so the binary does not carry the whole library), only when
-   HASH is that file's, and cached as immutable for a year: a URL
-   names one content, so a browser never pairs a module with an older
-   file it kept. The path is a key of that copy and no file is opened.
+   Each entry is `PATH@VERSION`, the path the module imports and the
+   version of the whole set: the first 16 hex digits of a SHA-256 over
+   every file's path and bytes. `GET /api/js/VERSION/PATH` serves the
+   file from a copy built into the service (`deox.StdJS`, the
+   `_wasi.js` files of the toolchain it is built with, embedded alone,
+   so the binary does not carry the whole library), only when VERSION
+   is the set's, and cached as immutable for a year: a URL names one
+   content, so a browser never pairs a module with an older file it
+   kept. The version is the set's and not each file's because the
+   files import each other by relative paths (`ui/ui_wasi.js` imports
+   `../dom/dom_wasi.js`), and an import resolved from a file's URL
+   must land on a URL that serves the other file. The path is a key of that copy and no file is opened.
    A test in the root package holds the copy to every `_wasi.js` of
    std, since the embed pattern names one directory level. A build
    whose `js/` holds a file that is not the standard library's, by
