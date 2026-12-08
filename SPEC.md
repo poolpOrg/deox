@@ -795,7 +795,10 @@ written once and costs what the hand-written version costs. A bound may list
 alternatives, `fields[int | string | Encode]`, and `match type f.type`
 picks the arm a field takes, checked to cover them and compiled only for
 it. The marker `formattable` is what an f-string interpolates. A type
-with an `@secret` field (§3.8) meets no `fields[...]` bound. A field
+with a visible `@secret` field (§3.8) meets no `fields[...]` bound: one
+a `fields[...]` loop could read where it runs, a public field anywhere,
+a private one in its own package. Elsewhere a private `@secret` field is
+out of reach as any private field is. A field
 may carry tags, `@tag("json", "id")`, and so may an enum's variant,
 which the compiler does not interpret: `f.tag("json")` is an `Option[string]` the build fixes, read
 by the library the key is for. A literal `T{ for f in fields[T] { ...;
