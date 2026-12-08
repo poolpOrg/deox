@@ -59,8 +59,9 @@
 // is not: the keys, pre-shared key and plaintext the caller passes,
 // which are the caller's; the private keys derive_key_pair and
 // generate return, and what export returns; and what the AEAD, KDF,
-// X25519, P-256 and ML-KEM packages hold during a call, which waits on
-// the decision on how keyed types are wiped.
+// X25519, P-256 and ML-KEM packages hold during a call, the hybrid's
+// ML-KEM decapsulation key among them (dropped unwiped), which waits
+// on the decision on how keyed types are wiped.
 
 import "crypto/aead"
 import "crypto/aesgcm"
@@ -428,14 +429,28 @@ pub fn derive_key_pair(kem: Kem, ikm: string) -> (string, string)! {
     if kem == Kem.MlKem768X25519 {
         // draft-ietf-hpke-pq-05, 4: a seed of 32 bytes by SHAKE256's
         // LabeledDerive, which is the private key.
-        let seed = labeled_derive(Kdf.Shake256, suite, ikm, "DeriveKeyPair", "", 32)?
-        return Ok((seed, hybrid_public(seed)?))
+        let mut seed = labeled_derive(Kdf.Shake256, suite, ikm, "DeriveKeyPair", "", 32)?
+        let pk = match hybrid_public(seed) {
+            Ok(pk) => pk
+            Err(e) => {
+                forget(&seed)
+                return Err(e)
+            }
+        }
+        return Ok((seed, pk))
     }
     if kem.is_mlkem() {
         // draft-ietf-hpke-pq-05, 3: the decapsulation key in the seed
         // format, d and z, by SHAKE256's LabeledDerive.
-        let dk = labeled_derive(Kdf.Shake256, suite, ikm, "DeriveKeyPair", "", 64)?
-        return Ok((dk, mlkem_public(kem, dk)?))
+        let mut dk = labeled_derive(Kdf.Shake256, suite, ikm, "DeriveKeyPair", "", 64)?
+        let pk = match mlkem_public(kem, dk) {
+            Ok(pk) => pk
+            Err(e) => {
+                forget(&dk)
+                return Err(e)
+            }
+        }
+        return Ok((dk, pk))
     }
     // The extracted key is wiped on every way out, and so is a P-256
     // candidate that is not taken.

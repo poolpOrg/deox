@@ -60,7 +60,8 @@ fn hybrid_expand(seed: string) -> Expanded! {
     if seed.len() != 32 { return Err(KeyLength(what: "the private key", want: 32, got: seed.len())) }
     // The expanded seed, ML-KEM's d and z and X25519's scalar, is wiped
     // once both keys are made from it. The decapsulation key is
-    // ML-KEM's, which holds its own copy.
+    // ML-KEM's, which holds its own copy: Expanded.dk is dropped
+    // unwiped, until keyed types are.
     let mut full = sha3.shake256(seed, 96)
     let dk = match mlkem.decapsulation_key768(full[0..64]) {
         Ok(dk) => dk
