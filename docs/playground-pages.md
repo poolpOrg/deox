@@ -233,6 +233,26 @@ Each step is a pull request that leaves the playground working.
    with its fake compiler: the header, the paths served and those
    refused (no `..`, nothing outside `js/`), a several-file build's
    cache key.
+
+   *Done.* cmd/deox-play answers a page program's compile with the
+   module and `X-Deox-JS`, the paths under `js/` of the standard
+   library's JavaScript it imports, which `Access-Control-Expose-Headers`
+   lets the page read; the cache keeps the list with the module.
+   `GET /api/js/PATH` serves those files from a copy built into the
+   service (`deox.StdJS`, the `_wasi.js` files of the toolchain it is
+   built with, embedded alone, so the binary does not carry the whole
+   library): the path is a key of that copy and no file is opened. A
+   build whose `js/` holds a file that is not the standard library's,
+   by path and by bytes, is a 422 that says so, and is not cached.
+   `POST /api/compile` with a JSON body takes a package of 1 to 8
+   files under an exercise's names, within the 64 KiB a request has,
+   built as one package with its directory cut from the compiler's
+   output. Each cache key starts with its kind (`main`, `page`,
+   `test`), so no body of one kind takes another's entry. Tested by
+   TestCompilePageJS, TestStdJS and TestCompilePackage with the fake
+   compiler, and once by hand with the real one: examples/web sent as
+   two files built to its module and four standard files, each served
+   as the library has it.
 3. **The frame.** playground.js makes the sandboxed frame and its
    document, passes the module and the JavaScript in, shows what
    comes back; the pane splits. A browser test: `TestPlaygroundPage`

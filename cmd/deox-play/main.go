@@ -42,6 +42,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -53,6 +54,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/poolpOrg/deox"
 	"github.com/poolpOrg/deox/internal/cgen"
 )
 
@@ -67,6 +69,10 @@ type options struct {
 	Cache     int           // compiled programs kept in memory
 	Revision  string        // the file that holds the commit the compiler was built from
 	Log       *log.Logger   // one line per API request; log.Default when nil
+	// StdJS is the standard library's JavaScript by its path under js/,
+	// the only JavaScript a page program may come with; the compiler's
+	// own copy (deox.StdJS) when nil.
+	StdJS map[string][]byte
 }
 
 // slotWait bounds how long a compile waits for one of the -jobs slots
@@ -129,9 +135,13 @@ func newServer(o options) http.Handler {
 	if o.Log == nil {
 		o.Log = log.Default()
 	}
+	if o.StdJS == nil {
+		o.StdJS = deox.StdJS()
+	}
 	s := &server{opts: o, slots: make(chan struct{}, o.Jobs), cache: newWasmCache(o.Cache), log: o.Log}
 	mux := http.NewServeMux()
 	mux.Handle("/api/compile", s.api(s.compile))
+	mux.Handle("/api/js/", s.api(s.stdJS))
 	mux.Handle("/api/fmt", s.api(s.format))
 	mux.Handle("/api/test", s.api(s.test))
 	mux.Handle("/api/host.js", s.api(s.hostJS))
@@ -153,6 +163,7 @@ func newServer(o options) http.Handler {
 func (s *server) api(h http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Access-Control-Expose-Headers", "X-Deox-JS, X-Cache")
 		if r.Method == http.MethodOptions {
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
@@ -204,23 +215,137 @@ func (s *server) readSource(w http.ResponseWriter, r *http.Request) ([]byte, boo
 }
 
 // compile is POST /api/compile: the body's program, built by `deox web`
-// in a temporary directory, as the module it produced.
+// in a temporary directory, as the module it produced. The body is one
+// program as text, or, when its content type is JSON, a package of
+// several files as /api/test takes them, {"files": {"name.dx": "..."}},
+// for a page program (docs/playground-pages.md, step 2). The module
+// comes with X-Deox-JS, the standard library's JavaScript it imports,
+// which /api/js/ serves.
 func (s *server) compile(w http.ResponseWriter, r *http.Request) {
-	src, ok := s.readSource(w, r)
+	body, ok := s.readSource(w, r)
 	if !ok {
 		return
 	}
-	s.module(w, r, sha256.Sum256(src), func(ctx context.Context) ([]byte, []byte, error) { return s.build(ctx, src) })
+	if !isJSON(r) {
+		// A kind ahead of the bytes, as for the other keys, so that no
+		// body of one kind can take the cache entry of another.
+		key := sha256.Sum256(append([]byte("main\x00"), body...))
+		s.module(w, r, key, func(ctx context.Context) (built, []byte, error) { return s.build(ctx, body) })
+		return
+	}
+	files, msg := readFiles(body)
+	if msg != "" {
+		http.Error(w, msg, http.StatusBadRequest)
+		return
+	}
+	s.module(w, r, filesKey("page", files), func(ctx context.Context) (built, []byte, error) { return s.buildPackage(ctx, files) })
+}
+
+// isJSON says whether a request's body is JSON by its content type.
+func isJSON(r *http.Request) bool {
+	t := r.Header.Get("Content-Type")
+	if i := strings.IndexByte(t, ';'); i >= 0 {
+		t = t[:i]
+	}
+	return strings.TrimSpace(strings.ToLower(t)) == "application/json"
+}
+
+// readFiles reads a JSON body of a package's files, as an exercise's:
+// 1 to maxFiles files, each a plain name. It returns why it refused
+// them, or "".
+func readFiles(body []byte) (map[string]string, string) {
+	var ex exercise
+	if err := json.Unmarshal(body, &ex); err != nil {
+		return nil, "the request is not JSON of the form {\"files\": {\"name.dx\": \"source\"}}: " + err.Error()
+	}
+	if len(ex.Files) == 0 || len(ex.Files) > maxFiles {
+		return nil, fmt.Sprintf("a program has 1 to %d files, and this one has %d", maxFiles, len(ex.Files))
+	}
+	for name := range ex.Files {
+		if !fileName.MatchString(name) {
+			return nil, fmt.Sprintf("%q is not a file name a program has: lower case letters, digits and _, then .dx", name)
+		}
+	}
+	return ex.Files, ""
+}
+
+// filesKey is the cache key of a package's files: the kind, then every
+// name and every file in the names' order, each ended by a byte no
+// name or source has where it ends, with the file's length.
+func filesKey(kind string, files map[string]string) [sha256.Size]byte {
+	names := make([]string, 0, len(files))
+	for name := range files {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	h := sha256.New()
+	io.WriteString(h, kind+"\x00")
+	for _, name := range names {
+		fmt.Fprintf(h, "%s\x00%d\x00%s", name, len(files[name]), files[name])
+	}
+	var key [sha256.Size]byte
+	copy(key[:], h.Sum(nil))
+	return key
+}
+
+// built is what a page build gives back: the module, and the paths
+// under js/ of the standard library's JavaScript it imports.
+type built struct {
+	wasm []byte
+	js   []string
+}
+
+// pageJS reads the js/ a build wrote and holds it to the standard
+// library's: each file must be one of its files, byte for byte, at its
+// path. A program's own JavaScript is refused for now (docs/
+// playground-pages.md, question 4): the refusal is the error, as the
+// compiler's output, so the reader sees it as a failed build.
+func (s *server) pageJS(dir string) ([]string, error) {
+	var paths []string
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) && p == dir {
+				return fs.SkipAll
+			}
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(dir, p)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		if std, ok := s.opts.StdJS[rel]; !ok || !bytes.Equal(std, data) {
+			return &ownJS{path: rel}
+		}
+		paths = append(paths, rel)
+		return nil
+	})
+	sort.Strings(paths)
+	return paths, err
+}
+
+// ownJS is a build whose js/ holds a file that is not the standard
+// library's.
+type ownJS struct{ path string }
+
+func (e *ownJS) Error() string {
+	return fmt.Sprintf("the playground runs the standard library's JavaScript only, and js/%s is the program's own\n", e.path)
 }
 
 // module answers a request for a module: from the cache by key, else
 // from build, run in one of the slots and under the timeout. A build
 // the compiler refused is a 422 with what it said.
-func (s *server) module(w http.ResponseWriter, r *http.Request, key [sha256.Size]byte, build func(context.Context) ([]byte, []byte, error)) {
-	if wasm, ok := s.cache.get(key); ok {
+func (s *server) module(w http.ResponseWriter, r *http.Request, key [sha256.Size]byte, build func(context.Context) (built, []byte, error)) {
+	if b, ok := s.cache.get(key); ok {
 		w.Header().Set("X-Cache", "hit")
-		w.Header().Set("Content-Type", "application/wasm")
-		w.Write(wasm)
+		writeModule(w, b)
 		return
 	}
 	w.Header().Set("X-Cache", "miss")
@@ -235,8 +360,13 @@ func (s *server) module(w http.ResponseWriter, r *http.Request, key [sha256.Size
 	case <-r.Context().Done():
 		return
 	}
-	wasm, out, err := build(r.Context())
+	b, out, err := build(r.Context())
+	var own *ownJS
 	switch {
+	case errors.As(err, &own):
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		io.WriteString(w, own.Error())
 	case errors.Is(err, context.DeadlineExceeded):
 		http.Error(w, fmt.Sprintf("the compile took longer than %s and was stopped", s.opts.Timeout), http.StatusGatewayTimeout)
 	case err != nil:
@@ -250,41 +380,89 @@ func (s *server) module(w http.ResponseWriter, r *http.Request, key [sha256.Size
 		s.log.Printf("compile: %v", err)
 		http.Error(w, "the compiler could not be run", http.StatusInternalServerError)
 	default:
-		s.cache.put(key, wasm)
-		w.Header().Set("Content-Type", "application/wasm")
-		w.Write(wasm)
+		s.cache.put(key, b)
+		writeModule(w, b)
 	}
+}
+
+// writeModule answers with a module, and in X-Deox-JS the paths of the
+// standard library's JavaScript it imports, comma-separated, when it
+// imports any.
+func writeModule(w http.ResponseWriter, b built) {
+	if len(b.js) > 0 {
+		w.Header().Set("X-Deox-JS", strings.Join(b.js, ","))
+	}
+	w.Header().Set("Content-Type", "application/wasm")
+	w.Write(b.wasm)
 }
 
 // build runs `deox web` on the source in a fresh directory, with the
 // program named main.dx and the working directory set to it, so the
 // compiler's diagnostics name main.dx and not a temporary path. It
 // returns the module, or the compiler's output with its error.
-func (s *server) build(ctx context.Context, src []byte) (wasm, out []byte, err error) {
+func (s *server) build(ctx context.Context, src []byte) (built, []byte, error) {
 	tmp, err := os.MkdirTemp("", "deox-play-")
 	if err != nil {
-		return nil, nil, err
+		return built{}, nil, err
 	}
 	defer os.RemoveAll(tmp)
 	if err := os.WriteFile(filepath.Join(tmp, "main.dx"), src, 0o644); err != nil {
-		return nil, nil, err
+		return built{}, nil, err
 	}
+	return s.buildIn(ctx, tmp, "main.dx", nil)
+}
+
+// buildPackage runs `deox web` on a package of several files, in a
+// fresh directory, with the directory cut from what the compiler says,
+// as buildTests does.
+func (s *server) buildPackage(ctx context.Context, files map[string]string) (built, []byte, error) {
+	tmp, err := os.MkdirTemp("", "deox-play-page-")
+	if err != nil {
+		return built{}, nil, err
+	}
+	defer os.RemoveAll(tmp)
+	if err := os.Mkdir(filepath.Join(tmp, "page"), 0o755); err != nil {
+		return built{}, nil, err
+	}
+	for name, text := range files {
+		if err := os.WriteFile(filepath.Join(tmp, "page", name), []byte(text), 0o644); err != nil {
+			return built{}, nil, err
+		}
+	}
+	dirs := []string{filepath.Join(tmp, "page")}
+	if real, rerr := filepath.EvalSymlinks(dirs[0]); rerr == nil && real != dirs[0] {
+		dirs = append(dirs, real)
+	}
+	return s.buildIn(ctx, tmp, "page", append(dirs, "page"))
+}
+
+// buildIn runs `deox web -o out PATH` in dir under the timeout, cuts
+// each of strip from the compiler's output, and reads back the module
+// and the JavaScript it imports.
+func (s *server) buildIn(ctx context.Context, dir, path string, strip []string) (built, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.opts.Timeout)
 	defer cancel()
-	cmd := s.command(ctx, "web", "-o", "out", "main.dx")
-	cmd.Dir = tmp
-	out, err = cmd.CombinedOutput()
+	cmd := s.command(ctx, "web", "-o", "out", path)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	for _, d := range strip {
+		out = bytes.ReplaceAll(out, []byte(d+string(filepath.Separator)), nil)
+	}
 	if ctx.Err() != nil {
-		return nil, out, ctx.Err()
+		return built{}, out, ctx.Err()
 	}
 	if err != nil {
-		return nil, out, err
+		return built{}, out, err
 	}
-	wasm, err = os.ReadFile(filepath.Join(tmp, "out", "app.wasm"))
+	wasm, err := os.ReadFile(filepath.Join(dir, "out", "app.wasm"))
 	if err != nil {
-		return nil, out, fmt.Errorf("the compiler succeeded without a module: %w", err)
+		return built{}, out, fmt.Errorf("the compiler succeeded without a module: %w", err)
 	}
-	return wasm, out, nil
+	js, err := s.pageJS(filepath.Join(dir, "out", "js"))
+	if err != nil {
+		return built{}, out, err
+	}
+	return built{wasm: wasm, js: js}, out, nil
 }
 
 // exercise is the body of POST /api/test: a package's files by name.
@@ -331,17 +509,10 @@ func (s *server) test(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "an exercise has a _test.dx file, and this one has none", http.StatusBadRequest)
 		return
 	}
-	sort.Strings(names)
-	// The key holds every name and every file, each ended by a byte no
-	// name or source has where it ends, and says it is a test module.
-	h := sha256.New()
-	io.WriteString(h, "test\x00")
-	for _, name := range names {
-		fmt.Fprintf(h, "%s\x00%d\x00%s", name, len(ex.Files[name]), ex.Files[name])
-	}
-	var key [sha256.Size]byte
-	copy(key[:], h.Sum(nil))
-	s.module(w, r, key, func(ctx context.Context) ([]byte, []byte, error) { return s.buildTests(ctx, ex.Files) })
+	s.module(w, r, filesKey("test", ex.Files), func(ctx context.Context) (built, []byte, error) {
+		wasm, out, err := s.buildTests(ctx, ex.Files)
+		return built{wasm: wasm}, out, err
+	})
 }
 
 // buildTests runs `deox web -test` on the files in a fresh package
@@ -435,6 +606,24 @@ func (s *server) format(w http.ResponseWriter, r *http.Request) {
 // hostJS is GET /api/host.js: the JavaScript host a page needs to run a
 // module. It changes with the compiler, which is rare, so a client may
 // keep it for a day.
+func (s *server) stdJS(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD, OPTIONS")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	// The path is a key of the standard library's files and nothing
+	// else: no file is opened, so no path can reach one.
+	data, ok := s.opts.StdJS[strings.TrimPrefix(r.URL.Path, "/api/js/")]
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.Write(data)
+}
+
 func (s *server) hostJS(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD, OPTIONS")
@@ -581,22 +770,22 @@ func (s *server) revision(w http.ResponseWriter, r *http.Request) {
 type wasmCache struct {
 	mu    sync.Mutex
 	max   int
-	m     map[[sha256.Size]byte][]byte
+	m     map[[sha256.Size]byte]built
 	order [][sha256.Size]byte
 }
 
 func newWasmCache(max int) *wasmCache {
-	return &wasmCache{max: max, m: make(map[[sha256.Size]byte][]byte)}
+	return &wasmCache{max: max, m: make(map[[sha256.Size]byte]built)}
 }
 
-func (c *wasmCache) get(key [sha256.Size]byte) ([]byte, bool) {
+func (c *wasmCache) get(key [sha256.Size]byte) (built, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	wasm, ok := c.m[key]
-	return wasm, ok
+	b, ok := c.m[key]
+	return b, ok
 }
 
-func (c *wasmCache) put(key [sha256.Size]byte, wasm []byte) {
+func (c *wasmCache) put(key [sha256.Size]byte, wasm built) {
 	if c.max <= 0 {
 		return
 	}
