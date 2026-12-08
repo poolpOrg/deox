@@ -1,0 +1,170 @@
+// What stops an event's default and its rise (cmd/deox's
+// TestUIDefaultsBrowser, docs/web-events.md step 2). A task sends the
+// page events that can be cancelled and reads what dispatchEvent
+// answers, false when the default was stopped: ui.prevent for an event
+// and ui.prevent_keys for some keys, set by the view and patched in and
+// out with the state, and ui.stop_propagation, which keeps a click from
+// the handlers of the elements around the one that stops it.
+
+import "dom"
+import "js"
+import "strings"
+import "ui"
+
+struct Page {
+    guarding: bool
+    opened: int
+    deleted: int
+    verdict: string
+}
+
+enum Msg {
+    Guard
+    Open
+    Delete
+    Verdict(text: string)
+}
+
+@noblock
+fn (p: mut Page) update(m: Msg) -> ui.Cmd[Msg] {
+    match m {
+        Guard         => p.guarding = !p.guarding
+        Open          => p.opened += 1
+        Delete        => p.deleted += 1
+        Verdict(text) => {
+            p.verdict = text
+            return ui.stop()
+        }
+    }
+    return ui.none()
+}
+
+fn (p: Page) view() -> ui.Node[Msg] {
+    let mut menu = [ui.Attr[Msg]][ui.id("menu")]
+    if p.guarding { menu.push(ui.prevent("contextmenu")) }
+    return ui.el("main", [ui.id("app")], [
+        // A form no handler hears: only the mark keeps the browser from
+        // sending it.
+        ui.el("form", [ui.id("form"), ui.prevent("submit")], [ui.input([ui.id("field")])]),
+        ui.input([ui.id("editor"), ui.prevent_keys(["Mod+s", "ArrowUp", "Space"])]),
+        ui.div(menu, [ui.text("menu")]),
+        ui.button([ui.id("guard"), ui.on_click(Guard)], [ui.text("guard")]),
+        ui.ul([], [
+            ui.li([ui.id("row"), ui.on_click(Open)], [
+                ui.span([ui.id("name")], [ui.text("row")]),
+                ui.button([ui.id("delete"), ui.on_click(Delete), ui.stop_propagation("click")], [
+                    ui.text("x"),
+                ]),
+            ]),
+        ]),
+        ui.p([ui.id("opened")], [ui.text(f"{p.opened}")]),
+        ui.p([ui.id("deleted")], [ui.text(f"{p.deleted}")]),
+        ui.input([ui.id("verdict"), ui.on_input(fn(s) => Verdict(text: s))]),
+        ui.p([ui.id("report")], [ui.text(p.verdict)]),
+    ])
+}
+
+fn element(id: string) -> dom.Element => dom.by_id(id) or panic(f"the page has no #{id}")
+
+fn settle() {
+    discard dom.frame().wait()
+    discard dom.frame().wait()
+}
+
+fn object() -> js.Value => js.global().get("Object").new([js.Value][][..]) or panic("no Object")
+
+// Sends an event of the class kind named name at #id, which bubbles and
+// can be cancelled, with init's fields; whether its default was
+// stopped.
+fn stopped(id: string, kind: string, name: string, init: js.Value) -> bool {
+    init.set("bubbles", js.Value.from_bool(true))
+    init.set("cancelable", js.Value.from_bool(true))
+    let mut args = [js.Value][]
+    args.push(js.Value.from_string(name))
+    args.push(init)
+    let ev = js.global().get(kind).new(args[..]) or panic(f"no {kind}")
+    let mut sent = [js.Value][]
+    sent.push(ev)
+    let r = element(id).value().call("dispatchEvent", sent[..]) or panic("dispatchEvent")
+    return !(r.as_bool() or true)
+}
+
+fn key(id: string, k: string, ctrl: bool, shift: bool, meta: bool) -> bool {
+    let init = object()
+    init.set("key", js.Value.from_string(k))
+    init.set("ctrlKey", js.Value.from_bool(ctrl))
+    init.set("shiftKey", js.Value.from_bool(shift))
+    init.set("metaKey", js.Value.from_bool(meta))
+    return stopped(id, "KeyboardEvent", "keydown", init)
+}
+
+// Whether the page runs where Mod is Meta.
+fn apple() -> bool {
+    let p = js.global().get("navigator").get("platform").as_string() or ""
+    return strings.contains(p, "Mac") || strings.contains(p, "iPhone") || strings.contains(p, "iPad")
+}
+
+fn click(id: string) {
+    let _ = element(id).value().call("click", [js.Value][][..])
+    settle()
+}
+
+fn use_the_page() -> string {
+    let mut wrong = [string][]
+    settle()
+    let mut want = fn(step: string, got: bool, w: bool) {
+        if got != w { wrong.push(f"{step}: stopped is {got}, not {w}") }
+    }
+    let mut expect = fn(step: string, id: string, w: string) {
+        let got = element(id).text()
+        if got != w { wrong.push(f"{step}: #{id} is {got}, not {w}") }
+    }
+    // The form is submitted as a person's Enter does: were it sent,
+    // the page would be left and no verdict given.
+    let _ = element("form").value().call("requestSubmit", [js.Value][][..])
+    settle()
+    want("submit, on the form", stopped("form", "Event", "submit", object()), true)
+    // The keys named, with exactly their modifier keys; typing goes on.
+    let mac = apple()
+    want("Mod+s", key("editor", "s", !mac, false, mac), true)
+    want("the other of Ctrl and Meta with s", key("editor", "s", mac, false, !mac), false)
+    want("ArrowUp", key("editor", "ArrowUp", false, false, false), true)
+    want("Shift+ArrowUp", key("editor", "ArrowUp", false, true, false), false)
+    want("Space", key("editor", " ", false, false, false), true)
+    want("a", key("editor", "a", false, false, false), false)
+    want("ArrowUp elsewhere", key("field", "ArrowUp", false, false, false), false)
+    // A mark the view adds with the state, then takes away.
+    want("contextmenu, before", stopped("menu", "MouseEvent", "contextmenu", object()), false)
+    click("guard")
+    want("contextmenu, guarded", stopped("menu", "MouseEvent", "contextmenu", object()), true)
+    want("contextmenu, elsewhere", stopped("guard", "MouseEvent", "contextmenu", object()), false)
+    click("guard")
+    want("contextmenu, after", stopped("menu", "MouseEvent", "contextmenu", object()), false)
+    // The delete button's click reaches its handler and not the row's.
+    click("delete")
+    expect("delete", "deleted", "1")
+    expect("delete", "opened", "0")
+    click("name")
+    expect("the row", "deleted", "1")
+    expect("the row", "opened", "1")
+    if wrong.len() == 0 { return "ok" }
+    return strings.join(wrong, "; ")
+}
+
+fn main() {
+    let mount = dom.create("div")
+    mount.set_attr("id", "mount")
+    dom.body().append(mount)
+    discard js.promise(fn() -> Result[(), Error] {
+        let verdict = use_the_page()
+        element("verdict").set_property("value", js.Value.from_string(verdict))
+        let mut args = [js.Value][]
+        let mut name = [js.Value][]
+        name.push(js.Value.from_string("input"))
+        args.push(js.global().get("Event").new(name[..]) or panic("no Event"))
+        let _ = element("verdict").value().call("dispatchEvent", args[..])
+        return Ok(())
+    })
+    let page = ui.run(mount, Page{ guarding: false, opened: 0, deleted: 0, verdict: "" })
+    println(f"the component stopped: {page.verdict}")
+}

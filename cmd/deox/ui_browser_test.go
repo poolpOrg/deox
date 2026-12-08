@@ -224,6 +224,27 @@ func TestUIEventsBrowser(t *testing.T) {
 	uiBrowsers(t, "uievents", filepath.Join("testdata", "uievents"), "", wantApp(want))
 }
 
+// TestUIDefaultsBrowser runs testdata/uidefaults in each browser of
+// uiBrowsers (docs/web-events.md, step 2): ui.prevent and
+// ui.prevent_keys stop the default of the events and keys they name, as
+// the view sets them, and ui.stop_propagation keeps a click from the
+// handlers around the element. The page's task sends the events and
+// reads whether their default was stopped.
+func TestUIDefaultsBrowser(t *testing.T) {
+	const want = `<main id="app">` +
+		`<form id="form" data-ui-prevent-submit=""><input id="field"></form>` +
+		`<input id="editor" data-ui-keys="Mod+s ArrowUp Space">` +
+		`<div id="menu">menu</div>` +
+		`<button id="guard">guard</button>` +
+		`<ul><li id="row"><span id="name">row</span><button id="delete" data-ui-stop-click="">x</button></li></ul>` +
+		`<p id="opened">1</p>` +
+		`<p id="deleted">1</p>` +
+		`<input id="verdict">` +
+		`<p id="report">ok</p>` +
+		`</main>`
+	uiBrowsers(t, "uidefaults", filepath.Join("testdata", "uidefaults"), "", wantApp(want))
+}
+
 // TestUINestedBrowser runs testdata/uinested in each browser of
 // uiBrowsers (docs/components.md, step 5): a board of teams of
 // counters, three components each inside the other, a child's view

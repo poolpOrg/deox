@@ -378,11 +378,24 @@ code that exists.
    ui_wasi.js is 183 bytes larger gzipped. A name with a `+` cannot be
    an event's (must_name), so the two listeners never mix. Test:
    `TestUIEventsBrowser`, as on the branch.
-2. **The defaults.** `ui.prevent`, `ui.prevent_keys` and `ui.stop`:
-   attributes the patch list carries to the listener, which checks them
-   during the dispatch. Test: a page whose Ctrl+S, arrows and Space
-   are stopped and whose typing is not, in each browser of
-   `uiBrowsers`.
+2. **The defaults.** `ui.prevent(event)`, `ui.prevent_keys(keys)`
+   and `ui.stop_propagation(event)`. `ui.stop` is already the command
+   that ends the loop, hence the longer name. Each is a mark on the
+   element, an attribute the diff patches as any other:
+   `data-ui-prevent-<event>`, `data-ui-keys` and `data-ui-stop-<event>`.
+   ui_wasi.js adds a listener on the mount for an event the first time
+   it writes a prevent mark for it. That listener stops the default
+   during the dispatch when the target, or an element around it in the
+   mount, has the mark, so a form no handler hears is still not sent.
+   The event's own listener finds the nearest stop mark and gives its
+   depth with the record, and `sends` skips the handlers above it. On
+   main's pages that use none of these, examples/web is unchanged.
+   examples/todo's module grows 353 bytes gzipped (C) and 156 (LLVM)
+   for that depth, and ui_wasi.js 724. Test:
+   `TestUIDefaultsBrowser`, a page whose `Mod+s`, ArrowUp and Space are
+   stopped and whose `a` and Shift+ArrowUp are not, with a mark the view
+   adds and takes away, a form no handler hears, and a delete button
+   inside a clickable row.
 3. **Focus and scroll.** The three commands, and examples/todo without
    its own focus. Test: TestTodoBrowser as it is, which checks where the
    focus is.

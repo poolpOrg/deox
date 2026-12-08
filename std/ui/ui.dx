@@ -513,6 +513,81 @@ pub fn on_key[M](key: string, m: M) -> Attr[M] {
 /// Pressing Enter sends m.
 pub fn on_enter[M](m: M) -> Attr[M] => on_key("Enter", m)
 
+/// The browser's default action for the event named is stopped when
+/// the event happens in the element or in what it holds: a form's
+/// submission, a link's navigation, a menu on "contextmenu", a drag on
+/// "dragstart". It is an attribute like any other, so a view decides it
+/// from the state, and it holds while the element has it:
+///
+///     ui.el("form", [ui.on("submit", Save), ui.prevent("submit")], fields)
+///
+/// The handlers of the event still hear it. The page stops it while
+/// the browser dispatches the event, before any update has run.
+pub fn prevent[M](event: string) -> Attr[M] {
+    must_name("the event", event)
+    return Attr[M]{ kind: Kind.Flag, name: f"data-ui-prevent-{event}", value: "", handler: None }
+}
+
+/// The browser's default action for the keys named is stopped when one
+/// is pressed in the element or in what it holds, and only for those:
+/// typing goes on. A key is named as a keyboard event's key names it
+/// ("ArrowUp", "Tab", "s", Space for the space bar), after the modifier
+/// keys held with it, each followed by +: Ctrl, Shift, Alt, Meta, and
+/// Mod, which is Meta (Cmd) on Apple's systems and Ctrl elsewhere.
+/// A key matches only with exactly the modifier keys it names:
+///
+///     ui.prevent_keys(["Mod+s", "ArrowUp", "ArrowDown", "Space"])
+///
+/// stops the save dialog, and the scroll by arrow or space, and not a
+/// Shift+ArrowUp. An element takes one prevent_keys, the last one given.
+pub fn prevent_keys[M](keys: List[string]) -> Attr[M] {
+    for k in keys { must_key(k) }
+    return Attr[M]{ kind: Kind.Plain, name: "data-ui-keys", value: strings.join(keys, " "), handler: None }
+}
+
+// What is wrong with a key as prevent_keys names it, if anything: it
+// is modifier keys, each followed by +, then the key, which is not
+// empty and holds no space.
+fn key_fault(k: string) -> Option[string] {
+    let parts = strings.split(k, "+")
+    let mut last = parts.len() - 1
+    // "Ctrl++" is the + key: the empty part after the last + names it.
+    let plus = last > 0 && parts[last] == "" && parts[last - 1] == ""
+    if plus { last -= 1 }
+    let key = if plus { "+" } else { parts[last] }
+    if key == "" || strings.contains(key, " ") {
+        return Some(f"ui: the key \"{k}\" names no key: write it as the keyboard event's key names it, Space for the space bar")
+    }
+    for i in 0..last {
+        let m = parts[i]
+        if m != "Ctrl" && m != "Shift" && m != "Alt" && m != "Meta" && m != "Mod" {
+            return Some(f"ui: the key \"{k}\" holds {m}, which is no modifier key: Ctrl, Shift, Alt, Meta or Mod")
+        }
+    }
+    return None
+}
+
+fn must_key(k: string) {
+    match key_fault(k) {
+        Some(why) => panic(why)
+        None      => { }
+    }
+}
+
+/// The event named rises no further than the element: the handlers of
+/// the elements around it send nothing for it, while the element's own
+/// and those of what it holds do. It is std/ui's walk that stops: a
+/// listener of the page's own, or a window's event (on_window), still
+/// hears it.
+///
+///     ui.li([ui.on_click(Open(id))], [
+///         ui.button([ui.on_click(Delete(id)), ui.stop_propagation("click")], [ui.text("x")]),
+///     ])
+pub fn stop_propagation[M](event: string) -> Attr[M] {
+    must_name("the event", event)
+    return Attr[M]{ kind: Kind.Flag, name: f"data-ui-stop-{event}", value: "", handler: None }
+}
+
 // ---------------------------------------------------------------------
 // Nodes
 

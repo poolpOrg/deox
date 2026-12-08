@@ -9,7 +9,10 @@ import "time"
 // What reaches the loop: an event of the document, as ui_wasi.js
 // read it, or a message a command sends.
 enum In[M] {
-    Event(name: string, path: List[int], text: string, key: string)
+    // An event of the document: where it happened, the target's text,
+    // the key, and the depth of the element that stops it from rising
+    // further, 0 when none does.
+    Event(name: string, path: List[int], text: string, key: string, from: int)
     Sent(m: M)
     // An event of the window that a command asked to hear: which one.
     Heard(at: int)
@@ -84,7 +87,7 @@ fn take[M](ch: chan Sent[M], bell: js.Value, pending: mut List[In[M]]) -> bool {
         } else if r >= 0 {
             let kind = take_record(bell)
             if kind == RECORD_EVENT {
-                pending.push(In.Event(name: record_field(bell, 0), path: record_path(bell), text: record_field(bell, 1), key: record_field(bell, 2)))
+                pending.push(In.Event(name: record_field(bell, 0), path: record_path(bell), text: record_field(bell, 1), key: record_field(bell, 2), from: record_place(bell)))
             } else if kind == RECORD_FOLLOW {
                 pending.push(In.Follow(url: record_field(bell, 3)))
             } else if kind == RECORD_HEARD {
@@ -223,23 +226,23 @@ pub fn start[A: App, M: shareable + copyable](mount: dom.Element, state: A, firs
                 let next = pending.remove(0)
                 let mut msgs = [M][]
                 match own next {
-                    Event(name, path, text, key) => {
+                    Event(name, path, text, key, from) => {
                         // The listener's path starts at mount, whose
                         // first node is the tree's root.
                         if path.len() > 0 && path[0] == 0 {
                             let mut below = [int][]
                             for i in 1..path.len() { below.push(path[i]) }
-                            sends(tree, below, 0, name, text, key, &msgs)
+                            sends(tree, below, 0, name, text, key, from, &msgs)
                         }
                     }
-                    Sent(m)                      => msgs.push(m)
-                    Heard(at)                    => msgs.push(subs[at]())
-                    Follow(url)                  => {
+                    Sent(m)     => msgs.push(m)
+                    Heard(at)   => msgs.push(subs[at]())
+                    Follow(url) => {
                         dom.push(url)
                         let now = dom.path()
                         for i in 0..routes.len() { msgs.push(routes[i](now)) }
                     }
-                    Moved                        => {
+                    Moved       => {
                         let now = dom.path()
                         for i in 0..routes.len() { msgs.push(routes[i](now)) }
                     }

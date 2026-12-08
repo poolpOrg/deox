@@ -130,7 +130,7 @@ fn sent_of(c: Cmd[Act], at: int) -> Option[Act] {
 
 fn sent_by(c: Counter, path: List[int], event: string, text: string, key: string) -> List[Act] {
     let mut out = [Act][]
-    sends(c.view(), path, 0, event, text, key, &out)
+    sends(c.view(), path, 0, event, text, key, 0, &out)
     return out
 }
 
@@ -201,7 +201,7 @@ fn top() -> Node[Top] {
     let mut out = [Top][]
     // The + button of the second leaf of the first branch: the leaf's
     // own click and its div's, then the branch's, then the top's.
-    sends(t, [0, 1, 2, 2], 0, "click", "", "", &out)
+    sends(t, [0, 1, 2, 2], 0, "click", "", "", 0, &out)
     assert(out == [
         Top.Branch(at: 0, msg: Leaf(at: 1, msg: More)),
         Top.Branch(at: 0, msg: Leaf(at: 1, msg: Outer)),
@@ -210,11 +210,11 @@ fn top() -> Node[Top] {
     ], f"{out}")
     // An input's text, lifted twice, from the other branch.
     let mut typed = [Top][]
-    sends(t, [1, 0, 1], 0, "input", "ada", "", &typed)
+    sends(t, [1, 0, 1], 0, "input", "ada", "", 0, &typed)
     assert(typed == [Top.Branch(at: 1, msg: Leaf(at: 0, msg: Rename(text: "ada")))], f"{typed}")
     // A key that is not the handler's is still nobody's.
     let mut keys = [Top][]
-    sends(t, [1, 0, 1], 0, "keydown", "", "x", &keys)
+    sends(t, [1, 0, 1], 0, "keydown", "", "x", 0, &keys)
     assert(keys.len() == 0, f"{keys}")
     // The tree is the children's, with nothing of the mapping in it.
     assert(strings_count(html(t), "<div id=\"counter\">") == 4, "four leaves")
@@ -276,17 +276,34 @@ fn pad() -> Node[Draw] {
     // modifier keys (2 is shift), a wheel's turn; the key; the text.
     let e = "1 2 4 9.5 0 2 0 0\n\ntwo\nlines"
     let mut whole = [Draw][]
-    sends(pad(), [0, 0], 0, "+pointerdown", e, "", &whole)
+    sends(pad(), [0, 0], 0, "+pointerdown", e, "", 0, &whole)
     assert(whole == [Draw.At(x: 4.0, y: 9.5, shift: true, value: "two\nlines")], f"{whole}")
     let mut light = [Draw][]
-    sends(pad(), [0, 0], 0, "pointerdown", "", "", &light)
+    sends(pad(), [0, 0], 0, "pointerdown", "", "", 0, &light)
     assert(light == [Draw.Touched], f"{light}")
     // Another event is neither's.
     let mut other = [Draw][]
-    sends(pad(), [0, 0], 0, "+pointerup", e, "", &other)
-    sends(pad(), [0, 0], 0, "pointerup", "", "", &other)
+    sends(pad(), [0, 0], 0, "+pointerup", e, "", 0, &other)
+    sends(pad(), [0, 0], 0, "pointerup", "", "", 0, &other)
     assert(other.len() == 0, f"{other}")
     // A handler that asks is written as one that does not: nothing of
     // it is in the document.
     same(html(pad()), "<div><div>pad</div></div>")
+}
+
+// An element that stops the event's rise sends its own messages and
+// those of what it holds, and none of the elements around it.
+@test fn an_event_rises_no_further_than_where_it_is_stopped() {
+    let t: Node[int] = div([on_click(1)], [
+        div([on_click(2), stop_propagation("click")], [
+            button([on_click(3)], [text("x")]),
+        ]),
+    ])
+    let mut all = [int][]
+    sends(t, [0, 0], 0, "click", "", "", 0, &all)
+    assert(all == [3, 2, 1], f"{all}")
+    // The page finds the stopping div at depth 1.
+    let mut stopped = [int][]
+    sends(t, [0, 0], 0, "click", "", "", 1, &stopped)
+    assert(stopped == [3, 2], f"{stopped}")
 }

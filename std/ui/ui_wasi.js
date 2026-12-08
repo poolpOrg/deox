@@ -44,6 +44,8 @@ const FLAGS = new Set(["checked", "disabled", "selected"]);
 
 function setAttr(e, name, value, bare) {
   e.setAttribute(name, value);
+  if (name.startsWith("data-ui-prevent-")) guard(applying, name.slice(16));
+  else if (name === "data-ui-keys") guard(applying, "keydown");
   if (name === "value") e.value = value;
   else if (bare && FLAGS.has(name)) e[name] = true;
 }
@@ -82,7 +84,48 @@ export function ring_at_frame(mount, bell) {
   else bell.dispatchEvent(new Event("ring"));
 }
 
+// What ui.prevent and ui.prevent_keys stop: a listener on the mount for
+// each event named, added when an element is first given the mark, that
+// stops the default while the browser dispatches the event when the
+// target or an element around it, in the mount, has the mark. The marks
+// are the document's: they hold as long as the elements have them.
+let applying = null;
+const guards = new WeakMap();
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+
+function guard(mount, name) {
+  let g = guards.get(mount);
+  if (!g) guards.set(mount, g = new Set());
+  if (g.has(name)) return;
+  g.add(name);
+  mount.addEventListener(name, (ev) => {
+    for (let e = ev.target; e && e !== mount; e = e.parentNode) {
+      if (e.nodeType === 1 && (e.hasAttribute("data-ui-prevent-" + name) || (name === "keydown" && keyed(e.getAttribute("data-ui-keys"), ev)))) {
+        ev.preventDefault();
+        return;
+      }
+    }
+  }, true);
+}
+
+// Whether the keyboard event is one of the keys named, as ui.dx's
+// prevent_keys names them, apart by spaces.
+function keyed(keys, ev) {
+  if (!keys || typeof ev.key !== "string") return false;
+  return keys.split(" ").some((k) => {
+    const parts = k.split("+");
+    let key = parts.pop();
+    if (key === "" && parts.length > 0) { parts.pop(); key = "+"; }
+    if (key === "Space") key = " ";
+    const want = { ctrl: false, shift: false, alt: false, meta: false };
+    for (const p of parts) want[p === "Mod" ? (MAC ? "meta" : "ctrl") : p.toLowerCase()] = true;
+    return ev.key.toLowerCase() === key.toLowerCase() && ev.ctrlKey === want.ctrl &&
+      ev.shiftKey === want.shift && ev.altKey === want.alt && ev.metaKey === want.meta;
+  });
+}
+
 export function apply_ops(mount, view) {
+  applying = mount;
   // A copy: what applying does may run a listener of the program's,
   // which may grow its memory, and a grown memory leaves the view of
   // it that came in pointing at nothing.
@@ -260,9 +303,15 @@ export function listen_events(mount, bell, name) {
     }
     const path = path_to(mount, target);
     if (path !== null) {
+      // The depth of the element nearest the target that stops the
+      // event rising (ui.stop_propagation), 0 when none does.
+      let at = 0;
+      for (let e = target, d = path.length - 1; e && e !== mount; e = e.parentNode, d--) {
+        if (e.nodeType === 1 && e.hasAttribute("data-ui-stop-" + heard)) { at = d; break; }
+      }
       const value = typeof target.value === "string" ? target.value : "";
       const key = typeof ev.key === "string" ? ev.key : "";
-      put(bell, { kind: EVENT, name, path, value: whole ? written(ev, value, key) : value, key });
+      put(bell, { kind: EVENT, name, path, value: whole ? written(ev, value, key) : value, key, at });
     }
     // A form that is handled is not also sent by the browser, whichever
     // kind of handler hears it.
