@@ -2024,9 +2024,14 @@ func holdsSecret(t Type, seen map[*Named]bool) bool {
 // enum with a variant that carries one, Option[[32]Secret[u8]] or a
 // Result with a secret array, so that a box, a List's buffer, a
 // channel's slot or a local of such a value is wiped as one of a
-// struct is. HoldsSecret itself, which the checker's rules on secrets
-// read, leaves enums out: their tag is public, and a match on it is not
-// a branch on a secret.
+// struct is. The checker asks it too wherever a value's bytes are
+// handed on whole, where an enum would otherwise hide its payload: a
+// pointer made readable as plain bytes (ffi.as_void), a pointer given to
+// a C parameter of another type, a Map key. HoldsSecret stays the test
+// of the rules that look at the value itself, comparison and
+// conversion, which an enum meets through its payloads' types (an
+// Option[[4]Secret[u8]] has no ==), and whose tag is public: a match
+// on it, or == None, is not a branch on a secret.
 func StoresSecret(t Type) bool { return storesSecret(t, map[*Named]bool{}) }
 
 func storesSecret(t Type, seen map[*Named]bool) bool {

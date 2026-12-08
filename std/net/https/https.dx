@@ -8,13 +8,18 @@
 //   let c = https.client_with(cfg)?          // other roots, a client certificate
 //   https.listen_and_serve_fn(":8443", tls.server_config("cert.pem", "key.pem"), hello)?
 //
-// The client fetches http:// URLs too, and follows a redirect from one
-// scheme to the other; the scheme is part of the origin, so such a
-// redirect goes without the request's credentials, as one to another
-// host does. It verifies the server's chain and name, and takes the
-// end of an HTTP/1.1 body from the peer's close_notify: a server that
-// just hangs up in the middle of a body without a length is an error,
-// as it has to be.
+// The client fetches http:// URLs too. It follows a redirect from
+// http to https, and refuses one from https to http unless
+// Client.downgrade is set, since what the request carries would leave
+// TLS for a redirect its caller never sees. A redirect to another
+// origin (scheme, host or port) goes without Authorization,
+// Proxy-Authorization and Cookie; the request's other headers and a
+// 307's or 308's body go along, as they do in Go's client, so a token
+// in a header of the caller's own goes to wherever the server
+// redirects on the same scheme. It verifies the server's chain and
+// name, and takes the end of an HTTP/1.1 body from the peer's
+// close_notify: a server that just hangs up in the middle of a body
+// without a length is an error, as it has to be.
 //
 // Both ends speak HTTP/2 (`http2`) when the other does, by ALPN, and
 // HTTP/1.1 otherwise; nothing in a handler or a call says which. A
@@ -147,6 +152,11 @@ pub struct Client {
     /// for as long as the advertisement holds: UDP may be blocked on
     /// the way.
     pub http3_timeout: time.Duration
+    /// Whether a redirect from https to http is followed: false by
+    /// default, and such a redirect fails with http's Unsupported,
+    /// naming it. Set, it is followed as any other, the request's
+    /// credentials left behind.
+    pub downgrade: bool
     // What origins advertised, and the HTTP/3 connections to them, by
     // pool_key as the HTTP/2 ones.
     alts: sync.Mutex[Map[string, Alt]]
@@ -179,7 +189,7 @@ pub fn client_with(config: tls.Config) -> Client! {
     return Ok(Client{
         http: http.client(),       ctx: ctx,                   pool: sync.mutex([string, http2.ClientConn]{}), http1: offered.alpn.contains("http/1.1"),
         http3: true,               http3_timeout: time.second, alts: sync.mutex([string, Alt]{}),              h3pool: sync.mutex([string, http3.ClientConn]{}),
-        quic: quic_config(config),
+        quic: quic_config(config), downgrade: false,
     })
 }
 
@@ -281,6 +291,15 @@ fn (c: Client) exchange(req: http.Request, stop: chan ()) -> http.Response! {
     }
 }
 
+// Whether the client follows a redirect from req to next: not from
+// https to http unless downgrade is set (hunt-18, H18-6).
+fn (c: Client) may_follow(req: http.Request, next: http.Request) -> ()! {
+    if req.url.scheme == "https" && next.url.scheme == "http" && !c.downgrade {
+        return Err(Http(err: http.Error.Unsupported(what: f"a redirect from https to {next.url.to_string()}, which would send the request in clear: set Client.downgrade to follow it")))
+    }
+    return Ok
+}
+
 // The exchanges of one call: the request, then each redirect, by
 // http's rules.
 fn (c: Client) follow(req: http.Request, stop: chan ()) -> http.Response! {
@@ -290,19 +309,21 @@ fn (c: Client) follow(req: http.Request, stop: chan ()) -> http.Response! {
         let resp = c.exchange(current, stop)?
         if current.url.scheme == "https" { c.note_alt(current.url.host_port(), current.url.host, resp) }
         let next = http.redirected(current, resp)? or return Ok(resp)
+        c.may_follow(current, next)?
         if hops >= c.http.max_redirects { return Err(Http(err: http.Error.TooManyRedirects)) }
         hops += 1
         current = next
     }
 }
 
-/// Sends the request and follows redirects by http's rules, across
-/// schemes as well: a redirect to another scheme, host or port goes
-/// without the request's Authorization, Proxy-Authorization, Cookie
-/// and Host. The whole call ends with http's Timeout once the client's
-/// timeout has passed. Inside a task scope it ends with Cancelled when
-/// the scope is cancelled, by its deadline or a sibling's error
-/// (task.done()).
+/// Sends the request and follows redirects by http's rules, from http
+/// to https as well, and from https to http only with downgrade set: a
+/// redirect to another scheme, host or port goes without the request's
+/// Authorization, Proxy-Authorization, Cookie and Host, and with its
+/// other headers and a 307's or 308's body. The whole call ends with
+/// http's Timeout once the client's timeout has passed. Inside a task
+/// scope it ends with Cancelled when the scope is cancelled, by its
+/// deadline or a sibling's error (task.done()).
 pub fn (c: Client) send(req: http.Request) -> http.Response! => c.send_until(req, task.done())
 
 /// send, given up once ctx is done.
@@ -595,6 +616,7 @@ fn (c: Client) follow_head(req: http.Request, stop: chan ()) -> (http.Response, 
         let (resp, body) = c.exchange_head(current, stop)?
         if current.url.scheme == "https" { c.note_alt(current.url.host_port(), current.url.host, resp) }
         let next = http.redirected(current, resp)? or return Ok((resp, body))
+        c.may_follow(current, next)?
         if hops >= c.http.max_redirects { return Err(Http(err: http.Error.TooManyRedirects)) }
         hops += 1
         current = next

@@ -2028,7 +2028,7 @@ func hasMarkerBound(tp *types.TypeParam, marker string) bool {
 // whyNotHashable says what keeps a concrete type from being a map key
 // and what to do about it.
 func (c *Checker) whyNotHashable(t types.Type) string {
-	if types.HoldsSecret(t) {
+	if types.StoresSecret(t) {
 		return fmt.Sprintf("%s cannot be hashed: it holds secrets, and a table finds a key by comparing it, which shows the secret in the time taken; key by a public value, or declassify where the key is meant to be public", t)
 	}
 	if n, ok := t.(*types.Named); ok && n.Method("equals") != nil && n.Method("hash") == nil {

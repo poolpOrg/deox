@@ -73,6 +73,9 @@ struct Stream {
     // When the request must be whole (a server's), and when the
     // response must be sent, by time.now(); 0 for no limit.
     recv_deadline: int
+    // A client's: when the stream last received its head or DATA, for
+    // the client's read_timeout.
+    recv_at: int
     send_deadline: int
 }
 
@@ -103,6 +106,7 @@ fn new_stream(id: u32, send_window: int) -> Stream {
         streamed: false,
         feeding: false,
         recv_deadline: 0,
+        recv_at: 0,
         send_deadline: 0,
     }
 }
@@ -699,6 +703,7 @@ fn (c: mut Core) on_data(flags: u8, id: u32, payload: string) {
         return
     }
     st.recv_avail -= n
+    st.recv_at = c.now
     // A streamed body's window comes back as the caller reads it
     // (consumed); its padding at once.
     st.credit += if st.streamed && !st.dropped { n - data.len() as int } else { n }
@@ -1419,6 +1424,7 @@ fn (c: mut Core) response_head(id: u32, fields: List[Field], end: bool, overflow
         return
     }
     st.got_head = true
+    st.recv_at = c.now
     st.status = status
     st.headers = head.headers
     st.declared = head.declared

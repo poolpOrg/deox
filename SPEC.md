@@ -1939,7 +1939,10 @@ the rules constant-time code is written by (docs/secrets.md):
   `*Secret[u8]`, and the C behind it is trusted to keep the rules as
   its signature is trusted. A pointer to secrets is not given where a
   pointer to public data is wanted, and `ffi.as_void` of one is an
-  error: C would read the secrets as plain bytes. A raw read through
+  error: C would read the secrets as plain bytes. A pointer to what
+  holds secrets anywhere, in an enum's payload included (an
+  `Option[[4]Secret[u8]]`, a struct with one), counts as one here, as
+  it does for a `Map` key. A raw read through
   a `*Secret[T]` gives a secret.
 - A `Simd` or a `Mask` (§4.3, docs/simd.md) may have secret lanes,
   `Simd[Secret[u32], 4]`, which have the representation of the lanes
@@ -1976,13 +1979,16 @@ the rules constant-time code is written by (docs/secrets.md):
   value before it is freed. A scalar secret, a parameter and a value a
   panic leaves behind are not wiped: a panic ends the process (§7.6),
   and the wipes are not the panic handler's.
-- Two readings of "holds a secret". For the rules above, an array, a
-  tuple or a struct holds what is in it; an enum is held to them
-  through the types of its payloads, as any generic type is (an
-  `Option[Secret[u8]]` is neither equatable nor hashable), and its tag
-  is public, so a match on it branches on nothing secret. For the
-  wipes and the scrub below, storage holds a secret when it holds one
-  by value anywhere, an enum's payloads included. Neither reading
+- Two readings of "holds a secret". For the rules above that look at
+  a value itself (comparison, conversion), an array, a tuple or a
+  struct holds what is in it; an enum is held to them through the
+  types of its payloads, as any generic type is (an
+  `Option[Secret[u8]]` has no `==`), and its tag is public, so a match
+  on it, or `== None`, branches on nothing secret. Where a value's
+  bytes are handed on whole (`ffi.as_void`, a pointer given to C, a
+  `Map` key), and for the wipes and the scrub below, a value holds a
+  secret when it holds one by value anywhere, an enum's payloads
+  included. Neither reading
   follows a `ref`: a value that holds a box of secrets does not hold
   them itself, and the box is wiped when its last holder lets it go.
 - The stack a function that holds a secret used is zeroed when it
