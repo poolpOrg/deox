@@ -1769,11 +1769,19 @@ fn (p: Parser) starts_expr() -> bool {
     }
 }
 
-// A unary expression and the conversions after it, x as T as U.
+// A unary expression and the conversions after it, x as T as U, and
+// the downcasts, x as? T.
 fn (p: mut Parser) parse_as() -> Result[Expr, Bail] {
     let mut x = p.parse_unary()?
     while p.is(Kind.As) {
         p.next()
+        // as? is the downcast of an interface value: `?` right after as
+        // belongs to the operator, never to the type.
+        let mut down = false
+        if p.is(Kind.Question) {
+            p.next()
+            down = true
+        }
         let t = p.parse_type()?
         let at = x.pos()
         let mut c = CallExpr.empty()
@@ -1782,6 +1790,7 @@ fn (p: mut Parser) parse_as() -> Result[Expr, Bail] {
         c.args.push(Arg{ at: at, name: "", value: some_expr(x), spread: false })
         c.end = p.prev
         c.as_ = true
+        c.downcast = down
         x = Expr.CallExpr(c)
     }
     return Ok(x)

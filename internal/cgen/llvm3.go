@@ -1135,7 +1135,10 @@ func (l *llGen) dynDirect(x *ast.CallExpr, ci *checker.CallInfo, iface *types.Na
 	vt := l.tmp()
 	l.emit("%s = load ptr, ptr %s", vt, l.gep(base, l.ptrBytes()))
 	fnp := l.tmp()
-	l.emit("%s = load ptr, ptr %s", fnp, l.gep(vt, l.ptrBytes()*int64(slot+1)))
+	// The table: a u64 type id, then drop, then the methods in order
+	// (struct I_vt, gen.go): the id takes 8 bytes on every target, and
+	// a pointer after it needs no padding.
+	l.emit("%s = load ptr, ptr %s", fnp, l.gep(vt, 8+l.ptrBytes()*int64(slot+1)))
 	args := make([]string, 1+len(sig.Params))
 	args[0] = "ptr " + box
 	leaves, mark := laterLeaves(ci.Args[:len(sig.Params)]), len(l.fn.holds)

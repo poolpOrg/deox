@@ -898,6 +898,14 @@ func TestPrograms(t *testing.T) {
 			wantOut: "zstd 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nlz4 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nxz 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nlzma 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nbzip2 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nround trips: true; text shrinks: true\nzstd: the output passes the limit of 100 bytes\nbzip2: the file ends early, at byte 300, in stream 1 after 0 whole block(s)\nxxh32 e2293b2f xxh64 fbcea83c8a378bf1\ncrc64 995dc9bbdf1939fa crc32 cbf43926\n",
 		},
 		{
+			// x as? T: hit, miss, a type parameter, a kept copy dropped
+			// once, a value that cannot be copied read where it is, and
+			// a lent value (downcast.go).
+			file:    "downcast.dx",
+			dir:     "testdata",
+			wantOut: "square 2\nradius -1 sq true circle false\npeek -1\ncircle 3 c1\nradius 3 sq false circle true\npeek -1\nother\nradius -1 sq false circle false\npeek 7\nkept 1 c1\nnamed square 5\nnamed circle n2\ncircle 4 lent\nsquare 9\nparse error at 3\nother: reading: bad line 4\ndrop res 7\n",
+		},
+		{
 			// Two operands that may both trap stay in written order: the
 			// overflowing add, written first, panics first (pin, codeFree).
 			file:      "pinorder1.dx",
@@ -2297,6 +2305,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/clones.dx", must: true},
 		{file: "testdata/earlyexit.dx", must: true},
 		{file: "testdata/capturecopy.dx", must: true},
+		{file: "testdata/downcast.dx", must: true},
 		{file: "testdata/earlyexitmatrix.dx", must: true},
 		{file: "../checker/testdata/ok/half.dx", must: true},
 		{file: "../checker/testdata/ok/float.dx", must: true},

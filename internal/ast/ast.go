@@ -858,6 +858,9 @@ type CallExpr struct {
 	// As marks a conversion written x as T: Fun is T, a TypeExpr, and
 	// Args holds x alone.
 	As bool
+	// Downcast marks x as? T, with As set too: the interface value x
+	// read as the concrete type T, an Option[T] that borrows from x.
+	Downcast bool
 	// Defaults is filled in by the checker: one call per parameter the
 	// call leaves to its default, in parameter order, so that whatever
 	// walks the tree sees the code the call runs.

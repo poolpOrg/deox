@@ -381,6 +381,9 @@ func exprText(e ast.Expr) (string, bool) {
 			if !ok {
 				return "...", false
 			}
+			if e.Downcast {
+				return v + " as? " + fun, true
+			}
 			return v + " as " + fun, true
 		}
 		var args []string

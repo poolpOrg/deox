@@ -899,6 +899,7 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 				if _, isIf := types.IsInterface(op.typ); op.expr != nil && !isIf {
 					if _, tp := op.typ.(*types.TypeParam); !tp {
 						c.info.Boxes[op.expr] = wn
+						c.recordBoxInstances(op.typ, it, op.expr.Pos())
 					}
 				}
 				return true
@@ -3673,6 +3674,9 @@ func (c *Checker) carryOp(callee *operand, e *ast.CallExpr) *operand {
 
 // conversion handles T(x) and T(), and T.truncate(x) and T.saturate(x).
 func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) *operand {
+	if e.Downcast {
+		return c.downcast(callee, e)
+	}
 	if callee.conv == "rescale" {
 		return c.rescale(callee, e)
 	}
@@ -4931,6 +4935,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	c.checkFromRaw(callee.fn, binds, e.At)
 	if gpuAtomic(callee.fn) {
 		c.checkGPUAtomic(callee.fn, binds, e.At)
+	}
+	if callee.fn != nil {
+		c.recordInstance(callee.fn, c.instanceBinds(callee, binds), e.At)
 	}
 	if gpuFast(callee.fn) {
 		c.checkGPUFast(callee.fn, binds, e.At)

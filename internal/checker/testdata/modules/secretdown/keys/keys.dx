@@ -1,0 +1,27 @@
+pub interface Thing {
+    fn id() -> int
+}
+
+pub struct Key {
+    @secret
+    k: [4]u64
+    pub n: int
+}
+
+pub fn (k: Key) id() -> int => k.n
+
+pub struct Plain {
+    pub n: int
+}
+
+pub fn (p: Plain) id() -> int => p.n
+
+pub fn key(n: int) -> Thing => Key{ k: [1, 2, 3, 4], n: n }
+
+// In its own package, a Key is read out of the box.
+pub fn number(v: Thing) -> int {
+    return match v as? Key {
+        Some(k) => k.n
+        None    => -1
+    }
+}

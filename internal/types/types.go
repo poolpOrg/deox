@@ -756,6 +756,10 @@ func shortForm(n *Named) (string, Type) {
 // (docs/units.md): []f64[m] and []f64 are one type to a backend.
 func KeyString(t Type) string { return keyString(t, false) }
 
+// UnitKeyString is KeyString with units told apart: List[f64[m]] and
+// List[f64[s]] have two.
+func UnitKeyString(t Type) string { return keyString(t, true) }
+
 // keyList is like typeListString but distinguishes type parameters by
 // identity, so Option[T] for two different Ts are different instances.
 func keyList(ts []Type, units bool) string {
