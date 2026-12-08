@@ -294,6 +294,17 @@ fn rget[T: floating](c: RCore[T], w: mut []T, o: int, t: int, s: int, k1: int, r
     }
 }
 
+// How many of a pass's t sequences its vector form does: the whole
+// vectors of them where T has a vector form (rsimd_f64.dx), and none
+// where it has not.
+fn rvec[T: floating](t: int) -> int {
+    match type T {
+        float => return t / lanes_f64 * lanes_f64
+        f64   => return t / lanes_f64 * lanes_f64
+        _     => return 0
+    }
+}
+
 // rpass for p = 3, unrolled: c and s are cos and sin of 2π/3.
 fn rpass3[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, s: int, m: int) {
     let t = s / 3
@@ -302,7 +313,13 @@ fn rpass3[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, s: int, m: int
     let st = c.n / big
     let cs = c.twr[c.n / 3]
     let sn = -c.twi[c.n / 3]
-    for q in 0..t {
+    let tv = rvec[T](t)
+    match type T {
+        float => rpass3_f64(c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, s, m, tv)
+        f64   => rpass3_f64(c.twr[..], c.twi[..], c.n, &w, xo, yo, s, m, tv)
+        _     => { }
+    }
+    for q in tv..t {
         let z0 = w[xo + q]
         let z1 = w[xo + q + t]
         let z2 = w[xo + q + 2 * t]
@@ -316,7 +333,7 @@ fn rpass3[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, s: int, m: int
         let w1i = c.twi[k1 * st]
         let w2r = c.twr[2 * k1 * st]
         let w2i = c.twi[2 * k1 * st]
-        for q in 0..t {
+        for q in tv..t {
             let i1 = xo + q + t * (6 * k1 - 3)
             let i2 = xo + q + t * 6 * k1
             let z0r = w[i1]
@@ -350,7 +367,13 @@ fn rpass_back3[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, t: int, m
     let st = c.n / big
     let cs = c.twr[c.n / 3]
     let sn = -c.twi[c.n / 3]
-    for q in 0..t {
+    let tv = rvec[T](t)
+    match type T {
+        float => rpass_back3_f64(c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, t, m, tv)
+        f64   => rpass_back3_f64(c.twr[..], c.twi[..], c.n, &w, xo, yo, t, m, tv)
+        _     => { }
+    }
+    for q in tv..t {
         let x0 = w[xo + q]
         let vr = w[xo + q + t * (2 * m - 1)]
         let vi = w[xo + q + t * 2 * m]
@@ -365,7 +388,7 @@ fn rpass_back3[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, t: int, m
         let w1i = c.twi[k1 * st]
         let w2r = c.twr[2 * k1 * st]
         let w2i = c.twi[2 * k1 * st]
-        for q in 0..t {
+        for q in tv..t {
             let o = xo + q
             let v0r = w[o + t * (2 * k1 - 1)]
             let v0i = w[o + t * 2 * k1]
