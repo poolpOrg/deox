@@ -210,11 +210,18 @@ key checks): 28 KB;</li>
 <li>the diff: 28 KB;</li>
 <li>the applier's encoder: 11 KB.</li>
 </ul>
-<p><code>ui.html</code>'s renderer is not linked into a page.
-Writing <code>start</code> or the diff over a message's index rather than
-generic in <code>M</code> is what is left. It would save one copy for each
-message type a page has, and the benchmark has one.</p>
+<p><code>ui.html</code>'s renderer is not linked into a page.</p>
+<p><em>What is left is not the run loop.</em> This item first said that
+writing <code>start</code> or the diff over a message's index, rather than
+generic in <code>M</code>, would save one copy per message type. Measured on
+a page with child components, there is no such copy. <code>ui.map</code>
+makes a child's tree one of its parent's before the run loop sees
+it, so <code>start</code>, <code>launch</code> and the diff are made once, for the page's
+own messages, however many components the page has. See "A child
+component's message type" below for what a component does cost.</p>
 </li>
+</ol>
+<ol>
 <li><strong>The cleanup handlers: 49.7 KB of code, 14%,</strong> 26 KB of it
 without Asyncify. #1122 left it as a question of the panic rules:
 on a page a panic ends the program unless a task's scope catches
@@ -228,7 +235,51 @@ module went from 106,896 bytes gzipped to 105,263.</li>
 <p>After items 2 and 4, the uibench page is 119,815 bytes gzipped,
 14.6 times Preact's (bench/RESULTS.md, "one instance per binding").
 JSPI is now the largest item, and the only one that waits on a
-decision.</p>
+decision. The benchmark has no child component. On a page that has
+some, each component's message type adds about 10 to 15 KB gzipped,
+as the next section measures.</p>
+<h2 id="a-child-components-message-type"><a href="#a-child-components-message-type">A child component's message type</a></h2>
+<p>On main at 4410780f9, cmd/deox/testdata/uinested: a board of teams,
+each team a list of counters, each component with its own message
+type, mapped into its parent's with <code>ui.map</code>. Its module is 396,095
+bytes, 126,162 gzipped, with 372,205 bytes of code in 348 functions.
+A function counts for a type when its name carries the type among its
+type arguments:</p>
+<table>
+<thead>
+<tr><th>message type</th><th style="text-align:right">functions</th><th style="text-align:right">code bytes</th></tr>
+</thead>
+<tbody>
+<tr><td><code>Msg</code>, the page's own (the run loop, the diff, the applier's encoder)</td><td style="text-align:right">58</td><td style="text-align:right">135,527</td></tr>
+<tr><td><code>TeamMsg</code>, a child</td><td style="text-align:right">30</td><td style="text-align:right">47,400</td></tr>
+<tr><td><code>CounterMsg</code>, a grandchild</td><td style="text-align:right">19</td><td style="text-align:right">31,744</td></tr>
+</tbody>
+</table>
+<p><code>TeamMsg</code> and <code>CounterMsg</code> both count the map from one to the other.
+At the module's ratio, about a third, each child type is 10 to 15 KB
+gzipped: more than Preact's whole page. A <code>CounterMsg</code> is made of:</p>
+<ul>
+<li><code>map_node</code>, the walk that rebuilds the child's tree with its
+handlers lifted to the parent's messages, 9,428 bytes, plus its
+cleanup handler (2,541) and <code>map_attr</code>'s (1,218);</li>
+<li><code>el</code>, 7,360, and each element function the child uses, 1,230 with
+a 744-byte handler;</li>
+<li><code>List</code>'s clone, drop and iteration of <code>Node[CounterMsg]</code> and
+<code>Attr[CounterMsg]</code>, about 5 KB.</li>
+</ul>
+<p>The tag, the attributes' names and values, the keys and the children
+are the same for every message type. Only the handlers, which make
+an <code>M</code> from an event, depend on it. A core of std/ui that is not
+generic, with the handlers alone generic in <code>M</code>, and a <code>ui.map</code> that
+composes the handlers rather than copying the tree, would leave a
+child type its handlers and little else. <code>ui.map</code> would also stop
+walking the child's whole tree at every render. That is the next
+step (#1102). <code>TestUIChildTypeBudget</code> holds each child type's code to
+its budget, so the step's gain is measured and a regression is seen.
+The figures above are a recent clang's. CI's clang 20 and wasi-sdk 26
+build them about three percent larger, 32,597 bytes for <code>CounterMsg</code>
+and 48,475 for <code>TeamMsg</code>, and the budgets are CI's plus about one
+percent: 32,900 and 49,000.</p>
 </main>
 </div>
 
