@@ -216,6 +216,8 @@ func TestUIEventsBrowser(t *testing.T) {
 		`<p id="last">41,61 1,1 b2 [sa]</p>` +
 		`<p id="presses">2</p>` +
 		`<p id="heard">3</p>` +
+		`<form id="form"><input id="field"></form>` +
+		`<p id="submits">1</p>` +
 		`<input id="verdict">` +
 		`<p id="report">ok</p>` +
 		`</main>`

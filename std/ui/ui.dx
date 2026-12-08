@@ -466,6 +466,13 @@ pub fn event() -> Event {
 /// pointer's place, the keys held, a wheel's turn. It is for the
 /// handlers that need more than that the event happened; one that does
 /// not is on, which costs the page nothing of this.
+///
+/// The page hears the event for on_event apart from the handlers of
+/// other kinds (on, on_click, on_input, on_key). When both kinds handle
+/// one event, each sends its messages, the deepest first, but which
+/// kind sends first follows where in the view each first appears, so a
+/// page should not count on it. A form handled with on_event("submit",
+/// f) is not sent by the browser, as one handled with on is not.
 pub fn on_event[M](event: string, f: fn(Event) -> M) -> Attr[M] {
     must_name("the event", event)
     // The page hears the event as "+" and its name, and writes it whole

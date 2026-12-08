@@ -17,12 +17,14 @@ struct Page {
     last: string
     presses: int
     heard: int
+    submits: int
     verdict: string
 }
 
 enum Msg {
     Pressed(e: ui.Event)
     Heard
+    Submitted
     Verdict(text: string)
 }
 
@@ -39,6 +41,7 @@ fn (p: mut Page) update(m: Msg) -> ui.Cmd[Msg] {
             p.presses += 1
         }
         Heard         => p.heard += 1
+        Submitted     => p.submits += 1
         Verdict(text) => {
             p.verdict = text
             return ui.stop()
@@ -61,6 +64,12 @@ fn (p: Page) view() -> ui.Node[Msg] {
         ui.p([ui.id("last")], [ui.text(p.last)]),
         ui.p([ui.id("presses")], [ui.text(f"{p.presses}")]),
         ui.p([ui.id("heard")], [ui.text(f"{p.heard}")]),
+        // A form whose only handler asks for the event: the browser
+        // does not send it, as it does not one handled with ui.on.
+        ui.el("form", [ui.id("form"), ui.on_event("submit", fn(e) => Submitted)], [
+            ui.input([ui.id("field")]),
+        ]),
+        ui.p([ui.id("submits")], [ui.text(f"{p.submits}")]),
         ui.input([ui.id("verdict"), ui.on_input(fn(s) => Verdict(text: s))]),
         ui.p([ui.id("report")], [ui.text(p.verdict)]),
     ])
@@ -128,6 +137,11 @@ fn use_the_page() -> string {
     press("last", 5.0, 5.0, 0, false, false)
     expect("a press elsewhere", "presses", "2")
     expect("a press elsewhere", "heard", "3")
+    // The form submitted as a person's Enter does: were it sent, the
+    // page would be left and no verdict given.
+    let _ = element("form").value().call("requestSubmit", [js.Value][][..])
+    settle()
+    expect("a submission", "submits", "1")
     if wrong.len() == 0 { return "ok" }
     return strings.join(wrong, "; ")
 }
@@ -144,6 +158,6 @@ fn main() {
         let _ = element("verdict").value().call("dispatchEvent", args[..])
         return Ok(())
     })
-    let page = ui.run(mount, Page{ last: "", presses: 0, heard: 0, verdict: "" })
+    let page = ui.run(mount, Page{ last: "", presses: 0, heard: 0, submits: 0, verdict: "" })
     println(f"the component stopped after {page.presses} presses: {page.verdict}")
 }

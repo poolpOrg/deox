@@ -196,7 +196,9 @@ export function apply_ops(mount, view) {
 // it with the messages commands send (next_seq), which come through
 // the program's channel, so that the loop takes both in the order they
 // came. A name with a + before it is on_event's: its value is the
-// event whole (written).
+// event whole (written). It has a listener of its own beside the
+// other one of the same event, each running in the order it was
+// added; a handled form is not sent by either.
 
 const EVENT = 1, FOLLOW = 2, HEARD = 3, MOVED = 4;
 let seq = 0;
@@ -243,9 +245,11 @@ function followed(ev, target) {
 // are heard too.
 export function listen_events(mount, bell, name) {
   const whole = name.startsWith("+");
-  hear(queue(bell), mount, whole ? name.slice(1) : name, (ev) => {
+  const heard = whole ? name.slice(1) : name;
+  hear(queue(bell), mount, heard, (ev) => {
     const target = ev.target;
-    if (name === "click") {
+    // A link is followed by one listener, the other's.
+    if (heard === "click" && !whole) {
       const url = followed(ev, target);
       if (url !== null) {
         // A link of the component's: the page's address changes and
@@ -260,8 +264,9 @@ export function listen_events(mount, bell, name) {
       const key = typeof ev.key === "string" ? ev.key : "";
       put(bell, { kind: EVENT, name, path, value: whole ? written(ev, value, key) : value, key });
     }
-    // A form that is handled is not also sent by the browser.
-    if (name === "submit") ev.preventDefault();
+    // A form that is handled is not also sent by the browser, whichever
+    // kind of handler hears it.
+    if (heard === "submit") ev.preventDefault();
   }, true);
 }
 
