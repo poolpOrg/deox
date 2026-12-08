@@ -54,6 +54,9 @@ bidirectional stream of a HEADERS frame, DATA frames and the
 trailers&#39; HEADERS. A peer that breaks the protocol closes the
 connection with an H3 error code; a malformed request is reset with
 H3_MESSAGE_ERROR and gets no response.</p>
+<p>A handler&#39;s panic ends the process here as in http, whose overview
+says why, which forms read request data without one, and how a
+server is restarted from outside.</p>
 <p>Bodies read as they arrive (docs/quic.md, step 11): a response&#39;s
 that ClientConn.open returns, and a request&#39;s that a StreamHandler
 is given, each the DATA frames of one stream, read from it as the

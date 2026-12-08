@@ -76,6 +76,26 @@ the right shape is an error before a byte is sent, from the client
 and from a handler&#39;s response alike, and a redirect to another
 origin does not carry Authorization, Cookie or Proxy-Authorization
 along.</p>
+<p>A handler&#39;s panic ends the process, the server and every connection
+it holds with it, as any task&#39;s panic does (SPEC §7.6, and §6 for a
+scope&#39;s tasks: serve runs each connection in one). A panic is a bug,
+and the state it leaves may be torn halfway through a change, so
+the process stops rather than serve from it. What a request carries
+is data, not a bug: read it with the forms that make bad input an
+error the handler answers, never a panic. That means:
+- <code>xs.get(i)</code> and <code>s.get(i)</code> rather than <code>xs[i]</code>;
+- <code>m.get(k)</code> rather than <code>m[k]</code>;
+- <code>strings.parse_int</code> and its kin, which give None;
+- <code>T.checked_add</code> and the other checked operations on numbers from
+the request;
+- a range checked against T.min and T.max before <code>x as T</code>, or
+<code>T.saturate(x)</code>;
+- <code>or return response(400, ...)</code> rather than <code>or panic(...)</code>.
+A server that must outlive its bugs is restarted from outside: a
+systemd unit with <code>Restart=on-failure</code> (and <code>RestartSec=1s</code>), or a
+container&#39;s restart policy (<code>--restart=on-failure</code> for Docker,
+<code>restartPolicy: Always</code> in a Kubernetes pod). The requests in flight
+at the panic are lost.</p>
 <p>A handler that wants the connection for another protocol, as an
 upgrade to WebSocket does, calls take_over() on its response: once
 the response is written the connection is a Raw, bytes in both

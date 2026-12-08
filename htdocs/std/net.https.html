@@ -73,6 +73,9 @@ two ways. A server&#39;s header timeout starts when a connection is
 accepted, so it covers the handshake: a client that connects and
 says nothing, or half of a ClientHello, is closed like one that
 sends half a request line.</p>
+<p>A handler&#39;s panic ends the process here as in http, whose overview
+says why, which forms read request data without one, and how a
+server is restarted from outside.</p>
 <p>HTTP/3 beside HTTP/1.1 and HTTP/2 (docs/quic.md, step 10): a server
 that answers over TCP and over QUIC on the same port with one
 handler, and says so in Alt-Svc (RFC 7838); and a client that takes

@@ -93,6 +93,9 @@ a header name with a capital letter, a field of an HTTP/1.1
 connection (Connection, Transfer-Encoding and their kin), a
 pseudo-header out of place or twice, a content-length that is not
 the length of the DATA, an :authority and a Host that differ.</p>
+<p>A handler&#39;s panic ends the process here as in http, whose overview
+says why, which forms read request data without one, and how a
+server is restarted from outside.</p>
 <p>The client&#39;s end: a connection that any number of tasks send
 requests over, each on a stream of its own.</p>
 <p>One end of an HTTP/2 connection as a machine without I/O: bytes
