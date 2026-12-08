@@ -613,6 +613,8 @@ fn (c: mut Core) handle(kind: u8, flags: u8, id: u32, payload: string) {
         c.on_window_update(id, payload)
     } else if kind == frame_continuation {
         c.on_continuation(flags, id, payload)
+    } else if kind == frame_priority_update {
+        c.on_priority_update(id, payload)
     } else {
         // A frame of a kind nobody knows is ignored (§4.1), and counted
         // as a control frame: a peer could send them without end at no
@@ -890,6 +892,23 @@ fn (c: mut Core) on_priority(id: u32, payload: string) {
     }
     c.count(1)
     if binary.u32_be(payload, 0) & 0x7fffffff == id { c.stream_error(id, protocol_error) }
+}
+
+// RFC 9218's PRIORITY_UPDATE: checked for its shape and counted as a
+// control frame, as PRIORITY is, then ignored, as this side keeps no
+// priorities. A browser sends it as a page reprioritises, so it is a
+// known frame and not one of those counted for being unknown; its count
+// is PRIORITY's, under max_control.
+fn (c: mut Core) on_priority_update(id: u32, payload: string) {
+    if id != 0 {
+        c.die(protocol_error, "PRIORITY_UPDATE on a stream")
+        return
+    }
+    if payload.len() < 4 {
+        c.die(frame_size_error, "PRIORITY_UPDATE shorter than 4 bytes")
+        return
+    }
+    c.count(1)
 }
 
 fn (c: mut Core) on_rst(id: u32, payload: string) {

@@ -513,7 +513,7 @@ fn with_trailers(status: int, body: string, pairs: string) -> http.Response {
 }
 
 @test fn control_frames_without_end_are_cut_off() {
-    for kind in ["ping", "ping ack", "settings", "priority"] {
+    for kind in ["ping", "ping ack", "settings", "priority", "priority update"] {
         let mut r = rig()
         let mut sent = 0
         while !r.c.dead && sent < 5000 {
@@ -527,8 +527,12 @@ fn with_trailers(status: int, body: string, pairs: string) -> http.Response {
                 assert(r.c.ping_acks.len() == 0, "a server keeps an ACK it did not ask for")
             } else if kind == "settings" {
                 r.c.feed(setting(setting_max_frame_size, 16384))
-            } else {
+            } else if kind == "priority" {
                 r.c.feed(frame(frame_priority, 0, 1, "\x00\x00\x00\x00\x10"))
+            } else {
+                // RFC 9218's PRIORITY_UPDATE of stream 1, which a browser
+                // sends: bounded as PRIORITY is, cut off at the same frame.
+                r.c.feed(frame(frame_priority_update, 0, 0, "\x00\x00\x00\x01u=3"))
             }
             sent += 1
             // What is queued for a peer that reads nothing is bounded by
@@ -920,4 +924,19 @@ fn failed(r: Result[http.Response, Error]) -> bool {
     discard said(&r)
     r.c.feed(answer(&r, id, ":status=200|content-length=3", false) + data(id, "xyz", true))
     assert(strings.contains(said(&r), f"RST({id},PROTOCOL_ERROR)"), "DATA on a HEAD's answer")
+}
+
+// A PRIORITY_UPDATE of the wrong shape ends the connection; one of the
+// right shape is ignored, and a connection that sends a few is served
+// as one that sends none.
+@test fn priority_updates_are_known_frames() {
+    let mut r = rig()
+    r.c.feed(frame(frame_priority_update, 0, 1, "\x00\x00\x00\x01u=3"))
+    assert(r.c.dead && strings.ends_with(said(&r), "GOAWAY(0,PROTOCOL_ERROR)"), "PRIORITY_UPDATE on a stream")
+    let mut s = rig()
+    s.c.feed(frame(frame_priority_update, 0, 0, "\x00\x00"))
+    assert(s.c.dead && strings.ends_with(said(&s), "GOAWAY(0,FRAME_SIZE_ERROR)"), "PRIORITY_UPDATE shorter than 4 bytes")
+    let mut t = rig()
+    for _ in 0..10 { t.c.feed(frame(frame_priority_update, 0, 0, "\x00\x00\x00\x01u=3,i")) }
+    assert(!t.c.dead && strings.starts_with(feed_and_serve(&t, get(&t, 1, "/")), "HEADERS(1)[:status=200,"), "a few, then a request served")
 }
