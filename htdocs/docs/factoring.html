@@ -34,8 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>factoring.md</b></nav>
 <main>
 <h1 id="factoring-in-several-variables-a-design-sketch"><a href="#factoring-in-several-variables-a-design-sketch">Factoring in several variables: a design sketch</a></h1>
-<p>Status: being built. Steps 1 to 3 of "How it would be built" are
-done: this page, and <code>mfactor</code> in any number of variables. It plans how <code>math/poly</code> factors a
+<p>Status: being built. Steps 1 to 4 of "How it would be built" are
+done: this page, <code>mfactor</code> in any number of variables, and <code>math/sym</code>'s
+<code>factor</code> through it. It plans how <code>math/poly</code> factors a
 polynomial in several variables into irreducibles over the integers
 and the rationals, and how <code>math/sym</code>'s <code>factor</code> uses that.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/1255">#1255</a>.</p>
@@ -278,9 +279,34 @@ quadratic;</li>
 <li>a product of three factors in four variables, each found.</li>
 </ul>
 </li>
-<li>**<code>math/sym</code>:** <code>factor</code> uses <code>mfactor</code> for several generators, and
+<li>
+<p>**<code>math/sym</code>:** <code>factor</code> uses <code>mfactor</code> for several generators, and
 docs/symbolic.md's <code>factor</code> entry says the factoring is complete.
-Tests: sym's vectors of <code>factor</code> in several symbols.</li>
+Tests: sym's vectors of <code>factor</code> in several symbols.</p>
+<p><em>Done.</em> <code>factor</code> in several generators calls <code>mfactor</code> on the
+numerator and the denominator, where it took out their square-free
+parts only. On sym's 800 SymPy vectors, its text is SymPy's in 754,
+up from 681.</p>
+<p>The vectors also found a case Kronecker's substitution handles
+badly: a numerator in seven generators, each of degree one or
+two, whose image of degree 489 in y split into 28 factors, so the
+recombination's search did not end. That polynomial is linear in
+its main variable. A polynomial of degree one in x, primitive in
+x, is irreducible, since a factor would have degree zero in x and
+so divide the content. <code>mfactor</code> now says so without the
+substitution, and every vector takes under 200 ms.</p>
+<p><strong>The cost in three symbols and more.</strong> It was <code>msquare_free</code>'s
+gcds, as feared. On main, <code>factor</code> of the four-variable product of
+step 3, expanded, took 1 minute 54 and returned it unfactored. It
+now takes 246 ms and factors it completely (262 ms over a
+denominator), since <code>mfactor</code> does not decompose its input in
+three variables or more (step 3).</p>
+<p>Factors are signed so that their leading term in graded reverse
+lexicographic order is positive. SymPy's sign can differ, as in
+<code>-(w*x + y*z)*(-w*z + x*y - 1)*(w + x + y + z + 1)</code>, where SymPy
+would write <code>w*z - x*y + 1</code>. The value is the same, and the text
+differs only in which factor carries the sign.</p>
+</li>
 <li><strong>The site:</strong> the mathematicians' "Not yet" line on factoring is
 removed.</li>
 </ol>

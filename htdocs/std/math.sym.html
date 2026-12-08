@@ -332,9 +332,9 @@ what cancel does and no more.</p>
 <pre>pub fn factor(e: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
 <p>e factored: a rational function in one symbol into irreducible
 factors over the rationals, as SymPy&#39;s factor writes it, 2*(x - 1)*(x
-+ 1) and (x - 1)*(x + 1)/2; in several generators, its numerator&#39;s
-and denominator&#39;s contents and square-free parts taken out, but not
-fully factored. A rational coefficient beside a single sum keeps the
++ 1) and (x - 1)*(x + 1)/2; in several generators the same, by
+math/poly&#39;s mfactor, (x*y - 1)*(x*y + 1) for x**2*y**2 - 1. A
+rational coefficient beside a single sum keeps the
 sum, 2*(x + 1), as SymPy&#39;s does, a form the canonical constructors
 would distribute.</p>
 <h3 id="series"><a href="#series">fn series</a></h3>
