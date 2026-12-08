@@ -629,22 +629,33 @@ void dx_cell_release(dx_hdr *h, void (*free_cell)(dx_hdr *)) {
 }
 #endif
 
-/* A buffer grows by realloc, in place where the allocator can. Where
- * the block moved, or crossed DX_LIST_ALIGN_MIN, the header and the
- * items may then sit at another pad than the new block's: they are
- * moved there, a second copy of what realloc copied, so each doubling
- * still copies the elements a bounded number of times and appends
- * stay amortised O(1). */
+/* A buffer grows by realloc, in place where the allocator can. Above
+ * DX_LIST_ALIGN_MIN, where the block moved, the header and the items
+ * may then sit at another pad than the new block's: they are moved
+ * there, a second copy of what realloc copied, so each doubling still
+ * copies the elements a bounded number of times and appends stay
+ * amortised O(1). The growth that crosses DX_LIST_ALIGN_MIN takes a
+ * new block and copies once (below). */
 void dx_list_grow(dx_list_raw *l, dx_size elem_size) {
 	dx_size cap = l->cap ? l->cap * 2 : 8;
 	if (cap > (SIZE_MAX - DX_LIST_HDR - DX_LIST_SLACK) / elem_size) dx_panic_cstr("a list of more elements than memory can hold");
+	dx_size bytes = cap * elem_size, slack = dx_list_slack(bytes);
 	if (l->items == NULL) {
 		l->items = dx_list_alloc(cap, elem_size, false);
+	} else if (slack != 0 && dx_list_slack(l->cap * elem_size) == 0) {
+		/* Crossing DX_LIST_ALIGN_MIN: a block this small moves on
+		 * realloc more often than not, so a new one is taken and the
+		 * elements copied once, rather than realloc's copy and then
+		 * the move to the pad. */
+		void *items = dx_list_alloc(cap, elem_size, false);
+		dx_list_take_flags(items, l->items);
+		__builtin_memcpy(items, l->items, l->cap * elem_size);
+		dx_list_free(l->items);
+		l->items = items;
 	} else {
 		dx_hdr *h = dx_list_hdr(l->items);
 		char *old = dx_list_block(h);
 		dx_size was = (dx_size)((char *)h - old);
-		dx_size bytes = cap * elem_size, slack = dx_list_slack(bytes);
 		char *b = realloc(old, DX_LIST_HDR + bytes + slack);
 		if (b == NULL) dx_panic_cstr("out of memory");
 		dx_size pad = dx_list_pad(b, slack);
