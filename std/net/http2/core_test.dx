@@ -513,7 +513,7 @@ fn with_trailers(status: int, body: string, pairs: string) -> http.Response {
 }
 
 @test fn control_frames_without_end_are_cut_off() {
-    for kind in ["ping", "ping ack", "settings", "priority"] {
+    for kind in ["ping", "ping ack", "settings", "priority", "priority update"] {
         let mut r = rig()
         let mut sent = 0
         while !r.c.dead && sent < 5000 {
@@ -527,8 +527,12 @@ fn with_trailers(status: int, body: string, pairs: string) -> http.Response {
                 assert(r.c.ping_acks.len() == 0, "a server keeps an ACK it did not ask for")
             } else if kind == "settings" {
                 r.c.feed(setting(setting_max_frame_size, 16384))
-            } else {
+            } else if kind == "priority" {
                 r.c.feed(frame(frame_priority, 0, 1, "\x00\x00\x00\x00\x10"))
+            } else {
+                // RFC 9218's PRIORITY_UPDATE of stream 1, which a browser
+                // sends: bounded as PRIORITY is, cut off at the same frame.
+                r.c.feed(frame(frame_priority_update, 0, 0, "\x00\x00\x00\x01u=3"))
             }
             sent += 1
             // What is queued for a peer that reads nothing is bounded by
@@ -891,4 +895,88 @@ fn failed(r: Result[http.Response, Error]) -> bool {
     }
     assert(r.c.dead && total == 201, f"the connection ended at reset {total}")
     assert(strings.ends_with(said(&r), "ENHANCE_YOUR_CALM)"), "and said why")
+}
+
+// What a hostile server could make a client do without end, at no cost
+// to itself, is counted as control frames, and cut off past max_control
+// with ENHANCE_YOUR_CALM (hunt-18): frames of a kind nobody knows,
+// interim responses, GOAWAYs after the first.
+@test fn a_client_counts_what_a_server_sends_for_nothing() {
+    for kind in ["unknown", "interim", "goaway"] {
+        let mut r = client_rig()
+        let req = http.request("GET", "https://example.com/", "") or panic("request")
+        let id = r.c.request(req) or panic("no stream")
+        discard said(&r)
+        let mut sent = 0
+        while !r.c.dead && sent < 5000 {
+            if kind == "unknown" {
+                r.c.feed(frame(0xfa, 0, 0, "x"))
+            } else if kind == "interim" {
+                r.c.feed(answer(&r, id, ":status=103", false))
+            } else {
+                r.c.feed(frame(frame_goaway, 0, 0, "\x00\x00\x00\x07\x00\x00\x00\x00"))
+            }
+            sent += 1
+        }
+        assert(r.c.dead && sent < 1100, f"{kind}: cut off after {sent}")
+    }
+}
+
+// Trailers are held to what a head is held to (hunt-18): a field of the
+// connection's, one that frames the message, more fields than
+// max_headers, each reset the stream rather than reach the caller.
+@test fn a_responses_trailers_are_held_to_the_heads_rules() {
+    for (trailers, why) in [
+        ("connection=close", "a connection field"),
+        ("content-length=5", "a framing field"),
+        ("x-ok=1", ""),
+    ] {
+        let mut r = client_rig()
+        let req = http.request("GET", "https://example.com/", "") or panic("request")
+        let id = r.c.request(req) or panic("no stream")
+        discard said(&r)
+        r.c.feed(answer(&r, id, ":status=200", false) + data(id, "body", false) + answer(&r, id, trailers, true))
+        let got = outcome(&r)
+        if why == "" {
+            assert(got == f"{id}: 200 - [body]", got)
+        } else {
+            assert(strings.contains(said(&r), f"RST({id},PROTOCOL_ERROR)"), f"{why}: {got}")
+        }
+    }
+    // More trailer fields than max_headers (100 under server()'s limits).
+    let mut r = client_rig()
+    let req = http.request("GET", "https://example.com/", "") or panic("request")
+    let id = r.c.request(req) or panic("no stream")
+    discard said(&r)
+    let mut many = [string][]
+    for i in 0..101 { many.push(f"x-{i}=1") }
+    r.c.feed(answer(&r, id, ":status=200", false) + answer(&r, id, strings.join(many, "|"), true))
+    assert(strings.contains(said(&r), f"RST({id},PROTOCOL_ERROR)"), "101 trailer fields")
+}
+
+// A response that has no body takes no DATA: one to a HEAD that comes
+// with some resets the stream, rather than handing the caller a body a
+// HEAD cannot have (hunt-18).
+@test fn a_body_on_an_answer_to_head_is_refused() {
+    let mut r = client_rig()
+    let req = http.request("HEAD", "https://example.com/", "") or panic("request")
+    let id = r.c.request(req) or panic("no stream")
+    discard said(&r)
+    r.c.feed(answer(&r, id, ":status=200|content-length=3", false) + data(id, "xyz", true))
+    assert(strings.contains(said(&r), f"RST({id},PROTOCOL_ERROR)"), "DATA on a HEAD's answer")
+}
+
+// A PRIORITY_UPDATE of the wrong shape ends the connection; one of the
+// right shape is ignored, and a connection that sends a few is served
+// as one that sends none.
+@test fn priority_updates_are_known_frames() {
+    let mut r = rig()
+    r.c.feed(frame(frame_priority_update, 0, 1, "\x00\x00\x00\x01u=3"))
+    assert(r.c.dead && strings.ends_with(said(&r), "GOAWAY(0,PROTOCOL_ERROR)"), "PRIORITY_UPDATE on a stream")
+    let mut s = rig()
+    s.c.feed(frame(frame_priority_update, 0, 0, "\x00\x00"))
+    assert(s.c.dead && strings.ends_with(said(&s), "GOAWAY(0,FRAME_SIZE_ERROR)"), "PRIORITY_UPDATE shorter than 4 bytes")
+    let mut t = rig()
+    for _ in 0..10 { t.c.feed(frame(frame_priority_update, 0, 0, "\x00\x00\x00\x01u=3,i")) }
+    assert(!t.c.dead && strings.starts_with(feed_and_serve(&t, get(&t, 1, "/")), "HEADERS(1)[:status=200,"), "a few, then a request served")
 }

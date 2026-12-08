@@ -616,8 +616,14 @@ fn (c: mut Core) handle(kind: u8, flags: u8, id: u32, payload: string) {
         c.on_window_update(id, payload)
     } else if kind == frame_continuation {
         c.on_continuation(flags, id, payload)
+    } else if kind == frame_priority_update {
+        c.on_priority_update(id, payload)
+    } else {
+        // A frame of a kind nobody knows is ignored (§4.1), and counted
+        // as a control frame: a peer could send them without end at no
+        // cost to itself (hunt-18).
+        c.count(1)
     }
-    // A frame of a kind nobody knows is ignored (§4.1).
 }
 
 // Gives the connection's window back once half of it is used.
@@ -668,6 +674,15 @@ fn (c: mut Core) on_data(flags: u8, id: u32, payload: string) {
             c.refill()
             return
         }
+    }
+    // A response that has no body (to a HEAD, a 204, a 304) takes no
+    // DATA: one that comes is refused, not handed on as a body
+    // (hunt-18).
+    if !c.server && st.got_head && (st.head_only || st.status == 204 || st.status == 304) && payload.len() > 0 {
+        c.streams.insert(id, st)
+        c.stream_error(id, protocol_error)
+        c.refill()
+        return
     }
     if st.recv_closed || !st.got_head {
         // After the end of the peer's message, or before its head.
@@ -884,6 +899,23 @@ fn (c: mut Core) on_priority(id: u32, payload: string) {
     if binary.u32_be(payload, 0) & 0x7fffffff == id { c.stream_error(id, protocol_error) }
 }
 
+// RFC 9218's PRIORITY_UPDATE: checked for its shape and counted as a
+// control frame, as PRIORITY is, then ignored, as this side keeps no
+// priorities. A browser sends it as a page reprioritises, so it is a
+// known frame and not one of those counted for being unknown; its count
+// is PRIORITY's, under max_control.
+fn (c: mut Core) on_priority_update(id: u32, payload: string) {
+    if id != 0 {
+        c.die(protocol_error, "PRIORITY_UPDATE on a stream")
+        return
+    }
+    if payload.len() < 4 {
+        c.die(frame_size_error, "PRIORITY_UPDATE shorter than 4 bytes")
+        return
+    }
+    c.count(1)
+}
+
 fn (c: mut Core) on_rst(id: u32, payload: string) {
     if payload.len() != 4 {
         c.die(frame_size_error, "RST_STREAM that is not 4 bytes")
@@ -1012,6 +1044,12 @@ fn (c: mut Core) on_goaway(id: u32, payload: string) {
     }
     let last = binary.u32_be(payload, 0) & 0x7fffffff
     let code = binary.u32_be(payload, 4) as int
+    // Each GOAWAY past the first walks the streams again: counted, as a
+    // control frame (hunt-18).
+    if c.goaway_recv {
+        c.count(1)
+        if c.dead { return }
+    }
     c.goaway_recv = true
     if c.server { return }
     // What the server did not get to may be sent again elsewhere; an
@@ -1296,16 +1334,30 @@ fn (c: mut Core) trailers(id: u32, fields: List[Field], end: bool) {
         c.stream_error(id, stream_closed)
         return
     }
+    // Held to what a head is held to, as http holds an HTTP/1.1 body's
+    // trailers (hunt-18): names and values, the length of a field, the
+    // number of fields, no field of the connection's and none that
+    // frames the message (http.check_trailers).
     let mut sound = end
+    let mut h = http.headers()
     for f in fields {
-        if strings.starts_with(f.name, ":") || !valid_name(f.name) || !valid_value(f.value) { sound = false }
+        if strings.starts_with(f.name, ":") || !valid_name(f.name) || !valid_value(f.value) || hop_by_hop(f.name) || f.name.len() + f.value.len() > c.http.max_line {
+            sound = false
+        } else {
+            h.add(f.name, f.value)
+        }
+    }
+    if h.len() > c.http.max_headers { sound = false }
+    match http.check_trailers(h) {
+        Ok(_)  => { }
+        Err(_) => sound = false
     }
     if !sound {
         c.streams.insert(id, st)
         c.stream_error(id, protocol_error)
         return
     }
-    for f in fields { st.trailers.add(f.name, f.value) }
+    h.each(fn(n, v) { st.trailers.add(n, v) })
     c.message_end(st)
 }
 
@@ -1323,6 +1375,14 @@ fn (c: mut Core) response_head(id: u32, fields: List[Field], end: bool, overflow
         return
     }
     if st.got_head {
+        // Trailers past the header list's limit fail, as a head does,
+        // rather than come cut short (hunt-18).
+        if overflow {
+            c.rst(id, cancel)
+            c.done.push_back((id, Err(Http(err: http.Error.HeadersTooLarge(what: f"trailers of more than {c.lim.max_header_list} bytes")))))
+            c.retire(st, true)
+            return
+        }
         c.streams.insert(id, st)
         c.trailers(id, fields, end)
         return
@@ -1351,8 +1411,11 @@ fn (c: mut Core) response_head(id: u32, fields: List[Field], end: bool, overflow
         return
     }
     if status < 200 {
-        // An interim response: the real one follows.
+        // An interim response: the real one follows. Each is a header
+        // block decoded at no cost to the server, so each is counted as
+        // a control frame (hunt-18).
         c.streams.insert(id, st)
+        c.count(1)
         return
     }
     st.got_head = true
