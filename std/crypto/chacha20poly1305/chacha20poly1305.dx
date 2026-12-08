@@ -119,7 +119,7 @@ fn mac_of(st: [16]Secret[u32], aad: string) -> poly1305.Mac {
 }
 
 // The ciphertext's padding and the two lengths, and the tag.
-fn finish(mac: own poly1305.Mac, aad_len: int, n: int) -> string {
+fn finish(mac: poly1305.Mac, aad_len: int, n: int) -> string {
     let mut m = mac
     m.update(zeros[..(16 - n % 16) % 16])
     let mut lengths = [16]u8{}
