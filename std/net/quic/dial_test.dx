@@ -98,3 +98,46 @@ fn localhost_cfg(p: Pki) -> ClientConfig {
     l.close()
     assert(why == "", why)
 }
+
+// dial_ips_until races the addresses it is given, with no lookup: ::1
+// first, where nothing listens, then 127.0.0.1, where the server does.
+// The dial completes on the second; an empty list and a missing name
+// are refused.
+@test fn dial_ips_until_races_the_addresses_given() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let l = listen("127.0.0.1:0", server_cfg(p)) or panic("listen")
+    let (_, port_text) = net.split_host_port(l.addr()) or panic("the listener's address")
+    let port = strings.parse_int(port_text) or panic("the listener's port")
+    let g = task.group()
+    let lc = l.copy()
+    g.start(fn() { accept_and_serve(lc.copy()) })
+    let mut ips = [net.Ip][]
+    ips.push(net.parse_ip("::1") or panic("::1"))
+    ips.push(net.parse_ip("127.0.0.1") or panic("127.0.0.1"))
+    let mut why = ""
+    match dial_ips_until(ips, port, localhost_cfg(p), never()) {
+        Ok(c)  => {
+            if c.remote_addr() != f"127.0.0.1:{port}" { why = f"the peer {c.remote_addr():?}, not the address that answered" }
+            match round_trip(c, 1) {
+                Ok(_)  => { }
+                Err(e) => why = also(why, f"a stream: {e.message()}")
+            }
+            c.close(0, "done")
+        }
+        Err(e) => why = f"dial_ips_until with ::1 first and the server on 127.0.0.1: {e.message()}"
+    }
+    match dial_ips_until([net.Ip][], port, localhost_cfg(p), never()) {
+        Ok(_)  => why = also(why, "an empty list dialed")
+        Err(e) => {
+            if !strings.contains(e.message(), "no address to dial") { why = also(why, f"an empty list: {e.message()}") }
+        }
+    }
+    let mut nameless = localhost_cfg(p)
+    nameless.name = ""
+    match dial_ips_until(ips, port, nameless, never()) {
+        Ok(_)  => why = also(why, "dial_ips_until with no name, which nothing can verify")
+        Err(_) => { }
+    }
+    l.close()
+    assert(why == "", why)
+}
