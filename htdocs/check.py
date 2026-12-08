@@ -97,7 +97,7 @@ def excerpts():
 def first_programs(deox):
     """The programs the playground's menu opens with (presets.json,
     "first"): each builds for the browser, is formatted, and prints what
-    presets.json says."""
+    presets.json says; a page program, a directory, is not run."""
     failures = []
     with open(os.path.join(ROOT, "htdocs/presets.json"), encoding="utf-8") as f:
         first = json.load(f).get("first", [])
@@ -113,6 +113,11 @@ def first_programs(deox):
         r = subprocess.run([deox, "fmt", "-l", path], cwd=ROOT, capture_output=True, text=True)
         if r.returncode != 0 or r.stdout.strip():
             failures.append(f"{path}: not in the style of deox fmt; run deox fmt {path}")
+        if os.path.isdir(os.path.join(ROOT, path)):
+            # A page program, which draws and prints nothing: built for
+            # the browser and formatted is what is checked here, and
+            # cmd/deox's TestPlaygroundPage runs one in the playground.
+            continue
         try:
             r = subprocess.run([deox, "run", path], cwd=ROOT, capture_output=True, text=True, timeout=120)
         except subprocess.TimeoutExpired:
