@@ -13,6 +13,37 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-08, std/ui refuses script URLs, inline handlers and script text: +3.2 KB
+
+#1249 makes std/ui write no URL a browser would run, no inline handler
+and no script text: a URL attribute's `javascript:`, `vbscript:` or
+`data:` other than an image's goes nowhere (`ui.raw_url` writes one as
+given), `ui.attr` refuses `on...` and `srcdoc`, and `el` refuses a
+script's text. The checks sit in `written()`, which `ui.html`, a page's
+first render and its patches all go through.
+
+That costs the page code. Counted as `TestWebPageBudget` counts it:
+
+| | main before #1249 | with #1249 |
+|---|---:|---:|
+| uibench page, here (clang 23.1.5) | 111,533 | 114,624 |
+| examples/todo's module, here | 133,845 | 136,998 |
+| uibench page, CI (clang 20.1.2, wasi-sdk 26) | | 117,278 |
+| examples/todo's module, CI | | 139,920 |
+
+The first version was 4.2 KB gzipped, inlined into `written`, the view
+and `el`. One case-folding matcher for every list of names, and a
+`safe_url` that reads the URL once, brought it to 3.2 KB; keeping the
+helpers out of line (`@noinline`) made it larger. Most of what is left
+is Asyncify's instrumentation of string-building code: `safe_url` is
+about 30 lines of deox and 3.3 KB of WebAssembly. So the cost shrinks
+if pages lose Asyncify (JSPI). Writing the check in JavaScript for
+pages was declined: a security rule written twice would drift, and one
+function both renderers go through is what the finding asked for.
+
+The budgets are raised to CI's figures plus about one percent: the
+uibench page to 118,500 bytes and examples/todo's module to 141,300.
+
 ## 2026-12-07, a page's budget: events queued by the page
 
 std/ui's listeners were the program's: each event entered WebAssembly
