@@ -42,16 +42,26 @@ const states = new WeakMap();
 // they are set with the attribute and cleared with it.
 const FLAGS = new Set(["checked", "disabled", "selected"]);
 
+// A live property (value, checked, selected) comes on every render:
+// each is set only where the element differs, so that a value equal to
+// what the reader typed leaves the caret and the selection where they
+// are, and an attribute already right is not written again.
 function setAttr(e, name, value, bare) {
-  e.setAttribute(name, value);
-  if (name === "value") e.value = value;
-  else if (bare && FLAGS.has(name)) e[name] = true;
+  if (e.getAttribute(name) !== value) e.setAttribute(name, value);
+  if (name === "value") {
+    if (e.value !== value) e.value = value;
+  } else if (bare && FLAGS.has(name)) {
+    if (e[name] !== true) e[name] = true;
+  }
 }
 
 function removeAttr(e, name) {
-  e.removeAttribute(name);
-  if (name === "value") e.value = "";
-  else if (FLAGS.has(name)) e[name] = false;
+  if (e.hasAttribute(name)) e.removeAttribute(name);
+  if (name === "value") {
+    if (e.value !== "") e.value = "";
+  } else if (FLAGS.has(name)) {
+    if (e[name] !== false) e[name] = false;
+  }
 }
 
 // Whether an animation frame has begun since mount's last render:

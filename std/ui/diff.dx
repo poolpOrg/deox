@@ -78,7 +78,16 @@ fn diff_attrs[M](out: mut List[Patch], path: List[int], old: List[Attr[M]], new:
     let now = written(new)
     for i in 0..now.len() {
         let at = find(was, now[i].name)
-        if at < 0 || was[at].value != now[i].value || was[at].bare != now[i].bare {
+        if now[i].live {
+            // Every render: the element may hold what the reader typed or
+            // ticked, whatever the trees say. The page sets it only where
+            // the element differs, so a caret does not move.
+            if now[i].off {
+                out.push(Patch.RemoveAttr(path: path, name: now[i].name))
+            } else {
+                out.push(Patch.SetAttr(path: path, name: now[i].name, value: now[i].value, bare: now[i].bare))
+            }
+        } else if at < 0 || was[at].value != now[i].value || was[at].bare != now[i].bare {
             out.push(Patch.SetAttr(path: path, name: now[i].name, value: now[i].value, bare: now[i].bare))
         }
     }
