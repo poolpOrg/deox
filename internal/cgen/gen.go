@@ -26,6 +26,9 @@ func (e *Error) Error() string { return e.Msg }
 
 // Gen holds the state of one generation.
 type Gen struct {
+	// filled are the enums laid out with every byte a member (fillEnum),
+	// by typeKey: a value of one is built as one compound literal.
+	filled map[string]bool
 	// convAt is where the conversion being written stands (convFail).
 	convAt token.Pos
 	// sites says the LLVM backend's checks name their values and place
@@ -363,7 +366,7 @@ func GenerateTestsLines(info *checker.Info) (string, error) {
 func newGen(info *checker.Info) *Gen {
 	g := &Gen{info: info,
 		typeNames: map[string]string{}, usedNames: map[string]bool{}, typeDone: map[string]bool{},
-		typeActive: map[string]bool{}, helpers: map[string]string{},
+		typeActive: map[string]bool{}, helpers: map[string]string{}, filled: map[string]bool{},
 		fnInsts: map[string]*fnInst{}, fnDone: map[string]bool{}, litIndex: map[string]int{}, globals: map[*types.Var]*cvar{}}
 	for _, p := range info.Packages {
 		if p.IsMain {
@@ -1367,6 +1370,9 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 			}
 			sb.WriteString("}" + structAttrC(x) + ";\n")
 		case *types.Enum:
+			if g.fillEnum(&sb, x, u, name) {
+				break
+			}
 			fmt.Fprintf(&sb, "struct %s {\n\tuint32_t tag;\n", name)
 			hasPayload := false
 			for _, v := range u.Variants {
@@ -1389,13 +1395,6 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 				sb.WriteString("\t} u;\n")
 			}
 			sb.WriteString("};\n")
-			if payloads(x) > 1 {
-				// Its layout is held to the one both backends compute
-				// (types.LayoutForABI), as the LLVM backend's types are.
-				if tl := g.layoutOfTarget(x); tl != nil {
-					sb.WriteString(g.layoutAsserts(x, tl, "c layout"))
-				}
-			}
 		case *types.Interface:
 			// A boxed value with a method table.
 			fmt.Fprintf(&sb, "struct %s_vt {\n\tvoid (*drop)(dx_hdr *);\n", name)
