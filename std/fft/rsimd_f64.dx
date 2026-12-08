@@ -6,6 +6,9 @@
 // same order, so the bits are the scalar pass's. Each function does
 // the sequences 0 to tv − 1, tv a multiple of lanes_f64; the scalar
 // pass does the rest.
+//
+// rsimd_f32.dx is this file with f32 for f32 and eight lanes for
+// four, written by scripts/fftsimd.py; edit this one and run it.
 
 // The bin k of a sequence of the pass's output, half-complex, as rput
 // puts it, for lanes_f64 sequences from o.

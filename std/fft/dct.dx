@@ -175,15 +175,9 @@ fn makhoul_plan[T: floating](n: int, kind: Kind, sine: bool) -> DctPlan[T] {
         return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, sine: sine, inner: Plan[T].new(n / 2), halved: true, tw: tw, sh: sh, pre: [complex.Complex[T]][], post: post, perm: [int][], passes: false, real: no_rcore[T]() }
     }
     // An odd n: the real passes, as RealPlan takes them, but where the
-    // transform of n would be Bluestein's, and for f32, whose complex
-    // passes are eight lanes wide and its real ones not.
+    // transform of n would be Bluestein's.
     let inner = Plan[T].new(n)
-    let mut complex_path = inner.blue
-    match type T {
-        f32 => complex_path = true
-        _   => { }
-    }
-    if complex_path {
+    if inner.blue {
         return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, sine: sine, inner: inner, halved: false, tw: [complex.Complex[T]][], sh: sh, pre: [complex.Complex[T]][], post: [complex.Complex[T]][], perm: [int][], passes: false, real: no_rcore[T]() }
     }
     return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, sine: sine, inner: Plan[T].new(1), halved: false, tw: [complex.Complex[T]][], sh: sh, pre: [complex.Complex[T]][], post: [complex.Complex[T]][], perm: [int][], passes: true, real: rcore[T](n) }
