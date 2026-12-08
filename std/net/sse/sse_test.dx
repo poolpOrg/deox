@@ -114,6 +114,22 @@ fn same(got: List[string], want: []string) {
     assert(y.retry.is_none() && t.retry() == Some(time.milliseconds(1500)), "retry: 15s is ignored")
     let z = t.next()? or panic("z")
     assert(z.retry.is_none(), "retry without a value is ignored")
+    // A retry of any length is held to a day: 13 digits and more were
+    // an overflow, and a panic, as they were read (hunt-18, H18-2).
+    let day = time.milliseconds(86400000)
+    for digits in [
+        "86400000",
+        "86400001",
+        "9999999999999",
+        "999999999999999",
+        "9" + strings.repeat("0", 40),
+    ] {
+        let mut h = reader(io.string_reader(f"retry: {digits}\ndata: x\n\n"))
+        let e = h.next()? or panic("no event")
+        assert(e.retry == Some(day), f"retry: {digits}")
+    }
+    let mut under = reader(io.string_reader("retry: 86399999\ndata: x\n\n"))
+    assert((under.next()? or panic("no event")).retry == Some(time.milliseconds(86399999)), "just under a day")
     return Ok
 }
 

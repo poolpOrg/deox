@@ -89,8 +89,8 @@ pub fn (d: Day) format() -> string {
     return sb
 }
 
-/// The day that format() writes: an optional minus sign, a year of at
-/// least four digits, then -MM-DD. None for any other text, a time or
+/// The day that format() writes: an optional minus sign, a year of
+/// four to twelve digits, then -MM-DD. None for any other text, a time or
 /// an offset after the day included, and for a day that does not
 /// exist.
 pub fn parse_day(s: string) -> Day? {
@@ -100,7 +100,9 @@ pub fn parse_day(s: string) -> Day? {
     let start = pos
     let mut year = 0
     while pos < s.len() && s[pos] >= 48 && s[pos] <= 57 {
-        if pos - start >= 18 { return None }
+        // A year of 13 digits or more is refused: the days of one past
+        // about 2.5e16 overflow (hunt-18), and no calendar needs one.
+        if pos - start >= 12 { return None }
         year = year * 10 + (s[pos] - 48) as int
         pos += 1
     }

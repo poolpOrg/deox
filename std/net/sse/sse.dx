@@ -16,7 +16,7 @@
 // line dispatches the event, and one with no data is not dispatched;
 // what the stream ends in the middle of is dropped. An id that holds
 // NUL and a retry that is not digits are ignored, as are fields of
-// other names.
+// other names; a retry past a day is a day.
 //
 // What a stream may make the reader hold is bounded by Limits: a line
 // longer than max_line, or the data of one event past max_event, fails
@@ -136,16 +136,21 @@ fn (r: mut Reader[R]) line() -> string?! {
     }
 }
 
-// The milliseconds of a retry field, or None when it is not digits or
-// too long to hold.
+// The longest reconnection time a retry field sets, in milliseconds:
+// a day, whatever the server sends.
+let max_retry_ms = 86400000
+
+// The milliseconds of a retry field, or None when it is not digits.
+// Any number of digits is read, and held to max_retry_ms, so that what
+// a server sends cannot overflow (hunt-18, H18-2).
 fn parse_retry(s: string) -> time.Duration? {
-    if s.len() == 0 || s.len() > 15 { return None }
+    if s.len() == 0 { return None }
     let mut n = 0
     for i in 0..s.len() {
         if s[i] < '0' || s[i] > '9' { return None }
-        n = n * 10 + (s[i] - '0') as int
+        if n < max_retry_ms { n = n * 10 + (s[i] - '0') as int }
     }
-    return Some(time.milliseconds(n))
+    return Some(time.milliseconds(if n > max_retry_ms { max_retry_ms } else { n }))
 }
 
 /// The next event, or None at the end of the stream.
