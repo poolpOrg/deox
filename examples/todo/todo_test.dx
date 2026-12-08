@@ -75,7 +75,8 @@ fn has(a: App, part: string) -> bool => strings.contains(ui.html(a.view()), part
 
 @test fn a_title_is_edited_kept_or_dropped() {
     let mut a = three()
-    discard a.update(Edit(id: 1))
+    // The field is given the focus by a command, once it is made.
+    assert(!a.update(Edit(id: 1)).is_none(), "the focus is asked for")
     assert(a.editing == Some(1) && a.text == "bread", "the field starts with the title")
     assert(has(a, "<li class=\"editing\">") && has(a, "<input class=\"edit\" id=\"edit-1\" value=\"bread\">"), ui.html(a.view()))
     discard a.update(EditText(text: "  rye bread "))

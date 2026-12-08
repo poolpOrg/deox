@@ -155,6 +155,10 @@ fn launch[M](cmd: Cmd[M], ch: chan Sent[M], bell: js.Value, subs: mut List[fn() 
             moved(bell)
             return false
         }
+        Element(id, act)       => {
+            after_patch(id, act)
+            return false
+        }
         Stop                   => return true
     }
 }

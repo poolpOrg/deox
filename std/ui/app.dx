@@ -51,6 +51,9 @@ enum Op[M] {
     // The page's address becomes url, in place of the one before
     // (replace) or after it.
     Navigate(url: string, replace: bool)
+    // The element whose id is id, after the next patch: given the focus
+    // (act 1), losing it (2) or scrolled into view (3).
+    Element(id: string, act: int)
     // The loop ends, once what has changed is shown.
     Stop
 }
@@ -58,8 +61,10 @@ enum Op[M] {
 /// What an update asks the runtime to do besides changing the state:
 /// nothing, something that waits and sends a message when it is done,
 /// several of these, the window's events or the page's address to
-/// hear, an address to go to, or to stop. It is made by none, task,
-/// after, on_window, on_address, push_url, replace_url, batch and stop.
+/// hear, an address to go to, an element to give the focus to or to
+/// scroll to, or to stop. It is made by none, task, after, on_window,
+/// on_address, push_url, replace_url, focus, blur, scroll_into_view,
+/// batch and stop.
 pub struct Cmd[M] {
     op: Op[M]
 }
@@ -112,6 +117,31 @@ pub struct Cmd[M] {
 /// then passes over: for an address that only refines the one before,
 /// a filter typed, a tab chosen.
 @noblock pub fn replace_url[M](url: string) -> Cmd[M] => Cmd[M]{ op: Op.Navigate(url: url, replace: true) }
+
+/// Gives the focus to the element whose id attribute is id (ui.id), once
+/// the document is patched for this update, so that an element the
+/// update makes has it:
+///
+///     Edit(n) => {
+///         a.editing = Some(n)
+///         return ui.focus(f"edit-{n}")
+///     }
+///
+/// An id that is not in the document then is passed over, since the
+/// same update may have taken the element away. The commands on
+/// elements are done in the order the update returned them, all after
+/// the patch.
+@noblock pub fn focus[M](id: string) -> Cmd[M] => Cmd[M]{ op: Op.Element(id: id, act: 1) }
+
+/// Takes the focus from the element whose id attribute is id, once the
+/// document is patched for this update, as focus does.
+@noblock pub fn blur[M](id: string) -> Cmd[M] => Cmd[M]{ op: Op.Element(id: id, act: 2) }
+
+/// Scrolls the page, and what holds the element, the least that shows
+/// the element whose id attribute is id, once the document is patched
+/// for this update, as focus does: a row chosen with the keyboard, a
+/// message just added at the end of a list.
+@noblock pub fn scroll_into_view[M](id: string) -> Cmd[M] => Cmd[M]{ op: Op.Element(id: id, act: 3) }
 
 /// Every command of cmds.
 @noblock pub fn batch[M](cmds: List[Cmd[M]]) -> Cmd[M] => Cmd[M]{ op: Op.Batch(cmds: cmds) }

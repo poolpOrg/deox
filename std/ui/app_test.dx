@@ -76,6 +76,7 @@ fn kind[M](c: Cmd[M]) -> string {
         }
         Address(_)             => return "address"
         Navigate(url, replace) => return f"navigate {url} {replace}"
+        Element(id, act)       => return f"element {id} {act}"
         Stop                   => return "stop"
     }
 }
@@ -306,4 +307,16 @@ fn pad() -> Node[Draw] {
     let mut stopped = [int][]
     sends(t, [0, 0], 0, "click", "", "", 1, &stopped)
     assert(stopped == [3, 2], f"{stopped}")
+}
+
+// The commands on an element name it by its id, each with what it
+// asks: the focus, its loss, the scroll.
+@test fn the_commands_on_an_element_name_it() {
+    let cmds: List[Cmd[int]] = [focus("edit-1"), blur("edit-1"), scroll_into_view("row-9")]
+    let mut got = [string][]
+    for c in cmds {
+        assert(!c.is_none(), "an element's command asks for something")
+        got.push(kind(c))
+    }
+    assert(got == ["element edit-1 1", "element edit-1 2", "element row-9 3"], f"{got}")
 }

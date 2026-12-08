@@ -396,6 +396,18 @@ code that exists.
    stopped and whose `a` and Shift+ArrowUp are not, with a mark the view
    adds and takes away, a form no handler hears, and a delete button
    inside a clickable row.
-3. **Focus and scroll.** The three commands, and examples/todo without
-   its own focus. Test: TestTodoBrowser as it is, which checks where the
-   focus is.
+3. **Focus and scroll.** `ui.focus(id)`, `ui.blur(id)` and
+   `ui.scroll_into_view(id)`, commands of one kind, `Op.Element`. The
+   loop hands each to ui_wasi.js, which does them in the order given
+   once the next patch is applied, and passes over an id the document
+   no longer has. `scroll_into_view` scrolls the least that shows the
+   element (`block` and `inline` "nearest"). examples/todo loses its
+   page's `focus`, its stub and the `Focused` message, and is smaller
+   for it: on top of step 2, its module is 136,762 bytes gzipped (C) and
+   132,541 (LLVM), from 137,156 and 132,772, which is below main's. A
+   std/ui page that uses none of steps 2 and 3, cmd/deox's uibench,
+   pays 412 bytes gzipped (C) and 280 (LLVM) for both. Tests:
+   TestTodoBrowser, which checks where the focus is, and
+   `TestUIFocusBrowser`: a field focused by the update that makes it, a
+   blur, an id not there, a batch of two focuses, and a list scrolled to
+   the row just added.

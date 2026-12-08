@@ -265,6 +265,7 @@ fn (o: mut Ops) frame[M](patches: List[Patch], new: Node[M]) {
 @noblock extern "js" fn record_path_at(bell: js.Value, i: f64) -> f64
 @noblock extern "js" fn record_at(bell: js.Value) -> f64
 @noblock extern "js" fn stop_listening(bell: js.Value)
+@noblock extern "js" fn element_after_patch(id: string, act: f64)
 
 // The kinds of record ui_wasi.js queues.
 const RECORD_EVENT = 1
@@ -328,4 +329,10 @@ fn record_place(bell: js.Value) -> int {
 
 fn stop_hearing(bell: js.Value) {
     unsafe { stop_listening(bell) }
+}
+
+// What ui.focus, ui.blur and ui.scroll_into_view ask of the element
+// whose id is id: done when the next patch has been applied.
+fn after_patch(id: string, act: int) {
+    unsafe { element_after_patch(id, act as f64) }
 }
