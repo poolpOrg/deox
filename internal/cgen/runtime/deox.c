@@ -6983,6 +6983,10 @@ static void dx_mon_kick(void) {
  *                                 dx_host.mu, with dx_host.gen read twice
  *   a wake-up sent, not taken     dx_sched.wakes; a spinning worker,
  *                                 dx_sched.spinning
+ *   the timer heap                dx_ntimers == 0, read by the caller
+ *                                 under dx_timer_mu, which is held until
+ *                                 the first read of dx_sched.gen: inside
+ *                                 the generation's window
  *
  * Each is read under its lock in turn; dx_sched.gen read first and last
  * says no worker left the wait between. A worker counted idle and not
@@ -7029,17 +7033,27 @@ static void dx_dump_run(void);
  * generation read first and last says none did. */
 static void dx_dl_check(void) {
 	if (atomic_load(&dx_c_faces) || atomic_load(&dx_signals_heard) || dx_stopping() || dx_dump_active()) return;
-	pthread_mutex_unlock(&dx_timer_mu);
 	bool dead = false;
 	/* Every worker idle, and one not yet waiting: it is in its last
 	 * look for work, outside dx_sched.mu, where a task it took is in no
 	 * queue and the generation has not moved. Looked at again later. */
 	bool again = false;
+	/* The generation is read before dx_timer_mu is let go, so that the
+	 * timer heap, found empty under it by the caller, is read inside the
+	 * window the generation closes: a task that arms a timer after this
+	 * runs on a worker that was not waiting here, or that left the wait
+	 * and moved the generation. Read after the unlock instead, a sleep
+	 * pushed in between, by a task whose worker then waits, went unseen
+	 * (the main lane's review of #1283). The order dx_timer_mu, then
+	 * dx_sched.mu, is the timer thread's already (dx_timer_fire,
+	 * dx_ready, dx_global_push). */
 	pthread_mutex_lock(&dx_sched.mu);
 	uint64_t gen = dx_sched.gen;
 	bool idle = dx_sched.idle == dx_sched.nworkers;
 	again = idle && dx_sched.waiting != dx_sched.nworkers;
 	pthread_mutex_unlock(&dx_sched.mu);
+	pthread_mutex_unlock(&dx_timer_mu);
+	DX_HANDOFF();
 	if (!idle || again) goto out;
 	/* Nothing waits on a descriptor. */
 	pthread_mutex_lock(&dx_poll_mu);
