@@ -12,7 +12,7 @@ fn both(a: mut int, b: mut string) {
     b = b + "!"
 }
 
-fn second(p: Pair) -> borrow string => p.1
+fn second(p: Pair) -> string => p.1
 
 fn describe(o: Option[(int, string)]) -> string {
     return match o {

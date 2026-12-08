@@ -19,8 +19,9 @@ fn finish(c: Conn) {
     drop(c)
 }
 
-// A result that is a borrow says so; it borrows from the one parameter.
-fn longest(words: List[string]) -> borrow string {
+// A result that is a part of a parameter needs no word: the body says so,
+// and a caller that keeps it gets a copy.
+fn longest(words: List[string]) -> string {
     let mut best: int = 0
     for i in 0..words.len() {
         if words[i].len() > words[best].len() { best = i }

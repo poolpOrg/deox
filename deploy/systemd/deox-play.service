@@ -4,7 +4,9 @@
 # nothing but its private /tmp, and runs each compile through
 # deox-sandbox (bubblewrap: no network, nothing of the system but /usr
 # and /opt/deox). The limits below are for the whole service, the
-# compiles included.
+# compiles included. -warm builds the page programs update-playground
+# copies to /opt/deox/warm into the cache in the background, through
+# the same sandbox and limits.
 [Unit]
 Description=deox playground compile service (cmd/deox-play)
 After=network.target
@@ -12,7 +14,7 @@ After=network.target
 [Service]
 User=deox-play
 Group=deox-play
-ExecStart=/opt/deox/bin/deox-play -addr 127.0.0.1:8484 -deox /opt/deox/bin/deox-sandbox -timeout 20s -max-source 65536 -jobs 1 -cache 256
+ExecStart=/opt/deox/bin/deox-play -addr 127.0.0.1:8484 -deox /opt/deox/bin/deox-sandbox -timeout 20s -max-source 65536 -jobs 1 -cache 256 -warm /opt/deox/warm
 Restart=on-failure
 RestartSec=2s
 

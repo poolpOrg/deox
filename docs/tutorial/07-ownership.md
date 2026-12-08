@@ -338,8 +338,9 @@ fn finish(c: Conn) {
     drop(c)
 }
 
-// A result that is a borrow says so; it borrows from the one parameter.
-fn longest(words: List[string]) -> borrow string {
+// A result that is a part of a parameter needs no word: the body says so,
+// and a caller that keeps it gets a copy.
+fn longest(words: List[string]) -> string {
     let mut best: int = 0
     for i in 0..words.len() {
         if words[i].len() > words[best].len() { best = i }
@@ -379,9 +380,10 @@ borrow is still here; 3 words
 body's `drop` says, and after the call `c` is gone. Its name is a string, a value:
 `let name = c.name` is a copy of its own, and outlives the connection.
 
-A function that returns a borrow says `-> borrow T`. What `longest`
-returns is a string too, so `kept` reads `words` where it lies until
-`words` changes, and keeps a copy of its own from then on. A borrow of
+A result that is a part of a parameter needs no word: the body says
+so, as `longest`'s does. What `longest` returns is a string, so `kept`
+reads `words` where it lies until `words` changes, and keeps a copy of
+its own from then on. A borrow of
 something that is not a value, a resource or a slice, lasts until the
 end of the block it was made in, and what it borrows from is read-only
 until then.

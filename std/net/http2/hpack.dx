@@ -26,7 +26,7 @@ struct Table {
 fn table(max: int) -> Table => Table{ entries: Deque[Field](), size: 0, max: max }
 
 // The entry at position i, 0 being the newest.
-fn (t: Table) get(i: int) -> borrow Field? => t.entries.get(i)
+fn (t: Table) get(i: int) -> Field? => t.entries.get(i)
 
 fn (t: mut Table) evict(room: int) {
     while t.size > room {

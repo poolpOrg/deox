@@ -30,7 +30,7 @@ fn either(t: Trip, n: Named, pick: int) -> string {
 }
 
 fn count(s: string) -> int => s.len()
-fn whole(s: string) -> borrow string => s
+fn whole(s: string) -> string => s
 
 fn main() {
     let mut ms = [Meters][]
