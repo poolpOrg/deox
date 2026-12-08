@@ -783,3 +783,66 @@ fn setting(id: u16, value: u32) -> string {
     pairs.push((id, value))
     return settings_frame(pairs)
 }
+
+// A streamed request's body is held to its content-length as it
+// arrives: DATA past it resets the stream before any of it reaches the
+// handler, which would pass it on under that length; and a body that
+// ends short tells the handler's body it was reset rather than leaving
+// it waiting (hunt-17, H17-5).
+@test fn a_streamed_body_is_held_to_its_length_as_it_arrives() {
+    let mut r = rig()
+    r.c.stream_requests = true
+    r.c.feed(post(&r, 1, "5"))
+    discard said(&r)
+    r.c.feed(data(1, "12345GET /x HTTP/1.1\r\nHost: b\r\n\r\n", true))
+    assert(said(&r) == "RST(1,PROTOCOL_ERROR)" && !r.c.dead, "DATA past the length")
+    assert(r.c.pieces.len() == 0, f"{r.c.pieces.len()} pieces past the length reached the handler")
+    let (id, past) = r.c.done.pop_front() or panic("the handler's body was not told")
+    assert(id == 1 && failed(past), "the handler's body ends with the reset")
+    // Within the length, in pieces, then short of it.
+    let mut s = rig()
+    s.c.stream_requests = true
+    s.c.feed(post(&s, 1, "5"))
+    discard said(&s)
+    s.c.feed(data(1, "123", false))
+    assert(s.c.pieces.len() == 1 && s.c.done.len() == 0, "a piece within the length goes to the handler")
+    s.c.feed(data(1, "", true))
+    assert(said(&s) == "RST(1,PROTOCOL_ERROR)", "a body that ends short of its length")
+    let (sid, short) = s.c.done.pop_front() or panic("a body that ended short was not told: its reader would wait for ever")
+    assert(sid == 1 && failed(short), "the handler's body ends with the reset")
+    // A body of its length passes.
+    let mut t = rig()
+    t.c.stream_requests = true
+    t.c.feed(post(&t, 1, "5"))
+    discard said(&t)
+    t.c.feed(data(1, "12", false) + data(1, "345", true))
+    assert(t.c.pieces.len() == 2 && !t.c.dead, "a body of its length")
+    let (tid, whole) = t.c.done.pop_front() or panic("a whole body was not told")
+    assert(tid == 1 && !failed(whole), "a whole body ends well")
+}
+
+fn failed(r: Result[http.Response, Error]) -> bool {
+    return match r {
+        Ok(_)  => false
+        Err(_) => true
+    }
+}
+
+// Resets the server sends for the client's fault count as the client's
+// own: a client that opens a stream and has the server reset it, by a
+// WINDOW_UPDATE of 0 on it, starts a handler each time, and past
+// max_resets in ten seconds the connection is over (the MadeYouReset
+// shape; hunt-17, H17-4).
+@test fn resets_the_client_makes_the_server_send_are_counted() {
+    let mut r = rig()
+    let mut id: u32 = 1
+    let mut total = 0
+    while !r.c.dead && total < 1000 {
+        r.c.feed(get(&r, id, "/") + frame(frame_window_update, 0, id, u32_payload(0)))
+        while let Some((done, _)) = r.c.ready.pop_front() { r.c.respond(done, http.response(200, "")) }
+        total += 1
+        id += 2
+    }
+    assert(r.c.dead && total == 201, f"the connection ended at reset {total}")
+    assert(strings.ends_with(said(&r), "ENHANCE_YOUR_CALM)"), "and said why")
+}
