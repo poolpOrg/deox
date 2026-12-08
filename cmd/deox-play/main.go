@@ -481,8 +481,55 @@ func (s *server) health(w http.ResponseWriter, r *http.Request) {
 		if deploy := readCommit(filepath.Join(dir, "DEPLOY")); deploy != "" {
 			fmt.Fprintf(&b, "deploy %s\n", deploy)
 		}
+		// What the updater's self-update says of itself: a commit whose
+		// files failed their checks and were not installed, and a pin
+		// that stops it.
+		if failed := readCommit(filepath.Join(dir, "SELFUPDATE_FAILED")); failed != "" {
+			fmt.Fprintf(&b, "deploy_failed %s\n", failed)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "PIN")); err == nil {
+			b.WriteString("deploy_pinned\n")
+		}
+		// What was free a day ago, from the updater's hourly log, so that
+		// live.py, which keeps nothing between runs, sees the trend.
+		if mib, ok := freeDayAgo(filepath.Join(dir, "DISKLOG"), time.Now()); ok {
+			fmt.Fprintf(&b, "free_mib_day_ago %d\n", mib)
+		}
+		// The weekly count of what else holds the disk.
+		if report, err := os.ReadFile(filepath.Join(dir, "DISKREPORT")); err == nil {
+			if line := strings.TrimSpace(string(report)); diskReport.MatchString(line) {
+				fmt.Fprintf(&b, "disk_report %s\n", line)
+			}
+		}
 	}
 	io.WriteString(w, b.String())
+}
+
+// diskReport is the weekly count's one line (update-playground weekly).
+var diskReport = regexp.MustCompile(`^old_kernels [0-9]+ var_log_mib [0-9]+$`)
+
+// freeDayAgo is what the updater's log of the disk, a line "time MiB"
+// an hour, says was free a day before now: the newest line at least 23
+// hours old, and not one older than 25, so that a log with a gap says
+// nothing rather than a figure from another day.
+func freeDayAgo(path string, now time.Time) (int64, bool) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0, false
+	}
+	var mib int64
+	found := false
+	for _, line := range strings.Split(string(data), "\n") {
+		var t, free int64
+		if n, _ := fmt.Sscanf(line, "%d %d", &t, &free); n != 2 {
+			continue
+		}
+		age := now.Unix() - t
+		if age >= 23*3600 && age <= 25*3600 {
+			mib, found = free, true
+		}
+	}
+	return mib, found
 }
 
 // revisionName is what a file of the updater holds: a commit's hash.

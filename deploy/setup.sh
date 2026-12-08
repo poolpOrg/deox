@@ -90,7 +90,8 @@ install -m 0755 "$here/update-playground.sh" /opt/deox/bin/update-playground
 # /api/health to state and htdocs/live.py to compare with main's
 # (update-playground.sh, record_deploy).
 /opt/deox/bin/update-playground record-deploy "$here"
-for f in deox-play.service deox-site.service deox-site.timer deox-play-update.service deox-play-update.timer; do
+for f in deox-play.service deox-site.service deox-site.timer deox-play-update.service deox-play-update.timer \
+	deox-disk.service deox-disk.timer; do
 	install -m 0644 "$here/systemd/$f" /etc/systemd/system/$f
 done
 # The journal is capped: the disk is small (deploy/README.md, "When the
@@ -99,7 +100,7 @@ install -d /etc/systemd/journald.conf.d
 install -m 0644 "$here/systemd/journald-deox.conf" /etc/systemd/journald.conf.d/deox.conf
 systemctl restart systemd-journald
 systemctl daemon-reload
-systemctl enable --now deox-site.timer deox-play-update.timer >/dev/null 2>&1
+systemctl enable --now deox-site.timer deox-play-update.timer deox-disk.timer >/dev/null 2>&1
 systemctl start deox-site.service
 
 say "nginx"

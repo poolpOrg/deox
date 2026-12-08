@@ -1,0 +1,12 @@
+# What grows on the disk beyond the playground's build cache, once a
+# week: apt's cache of downloaded packages is cleared, the journal held
+# to its cap, and old kernels and /var/log counted for /api/health
+# (deploy/update-playground.sh, weekly).
+[Unit]
+Description=Clear apt's cache and count what else holds the deox server's disk
+
+[Service]
+Type=oneshot
+ExecStart=/opt/deox/bin/update-playground weekly
+Nice=19
+IOSchedulingClass=idle
