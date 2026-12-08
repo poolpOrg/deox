@@ -884,10 +884,25 @@ static void dx_roots_push(dx_roots *t, dx_hdr *h) {
 }
 
 void dx_cbox_release(dx_hdr *h) {
+	if (h->flags & DX_MEMBER) {
+		/* A member of the cycle being collected: its count is the
+		 * collector's to read once the members' drops have run, which
+		 * this release is part of. */
+		h->count--;
+		return;
+	}
 	if (dx_dec(h)) {
 		/* Gone for good: drop the value (which releases its children) and
-		 * free, unless the root buffer or a weak handle still names it. */
-		dx_desc(h)->drop(h);
+		 * free, unless the root buffer or a weak handle still names it.
+		 * A value a collection kept has had its drop: its fields only. */
+		if (h->flags & DX_RELEASED) {
+			/* Taken apart by its own drop in a collection that then
+			 * kept it: nothing of it is left to release. */
+		} else if (h->flags & DX_DROPPED) {
+			dx_desc(h)->fields(h);
+		} else {
+			dx_desc(h)->drop(h);
+		}
 		dx_box_dead(h);
 		return;
 	}
@@ -896,7 +911,7 @@ void dx_cbox_release(dx_hdr *h) {
 	h->flags |= DX_BUFFERED;
 	dx_roots *t = dx_current_roots();
 	dx_roots_push(t, h);
-	if (t->nroots > t->threshold) dx_collect_cycles();
+	if (t->nroots > t->threshold && !t->collecting) dx_collect_cycles();
 }
 
 /* Trial deletion (Bacon and Rajan, 2001), synchronous, over the current
@@ -962,8 +977,28 @@ static void dx_collect_white(dx_hdr *h) {
 	dx_desc(h)->trace(h, dx_collect_white_child, NULL);
 }
 
+static void dx_count_child(dx_hdr *c, void *ctx) {
+	DX_UNUSED(ctx);
+	c->count++;
+}
+
+/* A member a destructor made reachable again: kept, with what it
+ * reaches, and the counts its handles held restored. */
+static void dx_keep(dx_hdr *h);
+static void dx_keep_child(dx_hdr *c, void *ctx) {
+	DX_UNUSED(ctx);
+	c->count++;
+	dx_keep(c);
+}
+static void dx_keep(dx_hdr *h) {
+	if (!(h->flags & DX_MEMBER)) return;
+	h->flags &= ~DX_MEMBER;
+	dx_desc(h)->trace(h, dx_keep_child, NULL);
+}
+
 void dx_collect_cycles(void) {
 	dx_roots *t = dx_current_roots();
+	if (t->collecting) return; /* asked from a destructor it runs */
 	dx_size before = t->nroots;
 	dx_nwhite = 0;
 	/* Mark: drop dead entries, trial-delete from the live ones. */
@@ -982,17 +1017,63 @@ void dx_collect_cycles(void) {
 	for (dx_size i = 0; i < t->nroots; i++) dx_scan(t->roots[i]);
 	for (dx_size i = 0; i < t->nroots; i++) t->roots[i]->flags &= ~DX_BUFFERED;
 	for (dx_size i = 0; i < t->nroots; i++) dx_collect_white(t->roots[i]);
-	/* Garbage: release what each value owns except its candidate children,
-	 * which are in this list themselves, then free. */
-	for (dx_size i = 0; i < dx_nwhite; i++) {
-		dx_hdr *h = dx_white[i];
-		dx_desc(h)->drop_shallow(h);
+	/* The garbage is this collection's own list: what its destructors
+	 * do (release, buffer roots) cannot touch it. */
+	dx_hdr **w = dx_white;
+	dx_size n = dx_nwhite, cap = dx_cwhite;
+	dx_white = NULL, dx_nwhite = 0, dx_cwhite = 0;
+	t->nroots = 0;
+	t->collecting = true;
+	/* The members, marked; each count is now the handles from outside
+	 * the cycle, none. */
+	for (dx_size i = 0; i < n; i++) w[i]->flags |= DX_MEMBER;
+	/* Phase 1: every member's own drop, the whole cycle intact (SPEC
+	 * 2.4), once; a drop that takes its receiver apart runs after the
+	 * others, since it releases its fields as it goes. */
+	for (int pass = 0; pass < 2; pass++) {
+		for (dx_size i = 0; i < n; i++) {
+			dx_hdr *h = w[i];
+			const dx_box_desc *d = dx_desc(h);
+			if ((h->flags & DX_DROPPED) || d->consumes != (pass == 1)) continue;
+			if (d->consumes) {
+				/* Its drop releases every field, its handles to the
+				 * other members too, which trial deletion has
+				 * counted out already: counted back first. */
+				h->flags |= DX_DROPPED | DX_RELEASED;
+				d->trace(h, dx_count_child, NULL);
+				d->drop_shallow(h);
+			} else if (d->user_drop != NULL) {
+				h->flags |= DX_DROPPED;
+				d->user_drop(h);
+			}
+		}
+	}
+	/* Phase 2: a destructor may have kept a handle to a member, which
+	 * is then alive with what it reaches. Its drop has run: it is not
+	 * dropped again (DX_DROPPED). */
+	for (dx_size i = 0; i < n; i++) {
+		if (w[i]->count > 0) dx_keep(w[i]);
+	}
+	/* Phase 3: what the rest own but one another; phase 4: free. */
+	dx_size freed = 0;
+	for (dx_size i = 0; i < n; i++) {
+		dx_hdr *h = w[i];
+		if ((h->flags & DX_MEMBER) && !(h->flags & DX_RELEASED)) dx_desc(h)->fields_shallow(h);
+	}
+	for (dx_size i = 0; i < n; i++) {
+		dx_hdr *h = w[i];
+		if (!(h->flags & DX_MEMBER)) continue;
+		h->flags &= ~DX_MEMBER;
 		h->count = 0;
 		dx_box_dead(h);
+		freed++;
 	}
-	dx_size freed = dx_nwhite;
-	dx_nwhite = 0;
-	t->nroots = 0;
+	t->collecting = false;
+	if (dx_white == NULL) {
+		dx_white = w, dx_cwhite = cap;
+	} else {
+		free(w);
+	}
 	/* Adapt: a collection that found little raises the bar, one that
 	 * found much lowers it. */
 	if (freed * 4 < before) {
@@ -1283,4 +1364,211 @@ __attribute__((noinline)) void dx_scrub_leave(uintptr_t outer) {
  * out, where the compiler can be told to. */
 __attribute__((noinline)) DX_ZERO_REGS void dx_scrub_regs(void) {
 	__asm__ __volatile__("");
+}
+
+/* ------------------------------------------------------------------ */
+/* The panics of a failed check in a fast or -g build: what it saw and
+ * where (deox_core.h). The message is put together by hand, so that a
+ * page links no printf for it, in a buffer of its own: the panic does
+ * not return. */
+
+static char dx_check_msg[320];
+
+static char *dx_check_put(char *p, char *end, const char *s) {
+	while (*s && p < end) *p++ = *s++;
+	return p;
+}
+
+static char *dx_check_num(char *p, char *end, long long v) {
+	char t[24];
+	int k = 0;
+	unsigned long long u = v < 0 ? 0ull - (unsigned long long)v : (unsigned long long)v;
+	do {
+		t[k++] = (char)('0' + u % 10);
+		u /= 10;
+	} while (u != 0 && k < (int)sizeof t);
+	if (v < 0 && p < end) *p++ = '-';
+	while (k > 0 && p < end) *p++ = t[--k];
+	return p;
+}
+
+static char *dx_check_site(char *p, char *end, const dx_site *s) {
+	if (s == NULL || s->file == NULL) return p;
+	p = dx_check_put(p, end, ", at ");
+	p = dx_check_put(p, end, s->file);
+	p = dx_check_put(p, end, ":");
+	p = dx_check_num(p, end, s->line);
+	p = dx_check_put(p, end, ":");
+	return dx_check_num(p, end, s->col);
+}
+
+__attribute__((noreturn, cold)) void dx_panic_index_at(dx_size i, dx_size len, const dx_site *s) {
+	char *p = dx_check_msg, *end = dx_check_msg + sizeof dx_check_msg - 1;
+	p = dx_check_put(p, end, "index out of range: ");
+	p = dx_check_num(p, end, (long long)i);
+	p = dx_check_put(p, end, " for length ");
+	p = dx_check_num(p, end, (long long)len);
+	p = dx_check_site(p, end, s);
+	*p = 0;
+	dx_panic_cstr(dx_check_msg);
+}
+
+__attribute__((noreturn, cold)) void dx_panic_slice_at(dx_size lo, dx_size hi, dx_size len, const dx_site *s) {
+	char *p = dx_check_msg, *end = dx_check_msg + sizeof dx_check_msg - 1;
+	p = dx_check_put(p, end, "slice bounds out of range: ");
+	p = dx_check_num(p, end, (long long)lo);
+	p = dx_check_put(p, end, "..");
+	p = dx_check_num(p, end, (long long)hi);
+	p = dx_check_put(p, end, " for length ");
+	p = dx_check_num(p, end, (long long)len);
+	p = dx_check_site(p, end, s);
+	*p = 0;
+	dx_panic_cstr(dx_check_msg);
+}
+
+__attribute__((noreturn, cold)) void dx_panic_shift(dx_u64 n, int bits) {
+	char *p = dx_check_msg, *end = dx_check_msg + sizeof dx_check_msg - 1;
+	p = dx_check_put(p, end, "shift count out of range: ");
+	p = dx_check_num(p, end, (long long)n);
+	p = dx_check_put(p, end, " for a ");
+	p = dx_check_num(p, end, bits);
+	p = dx_check_put(p, end, "-bit value");
+	*p = 0;
+	dx_panic_cstr(dx_check_msg);
+}
+
+/* Without allocating, as assert is @noalloc: the message goes into a
+ * buffer of its own, cut at its end. */
+__attribute__((noreturn, cold)) void dx_panic_assert(dx_string msg) {
+	static const char head[] = "assertion failed";
+	static char buf[2048];
+	const char *m = dx_str_data(msg);
+	bool plain = msg.len == (dx_size)sizeof head - 1;
+	for (dx_size i = 0; plain && i < msg.len; i++) {
+		if (m[i] != head[i]) plain = false;
+	}
+	char *p = buf, *end = buf + sizeof buf - 4;
+	p = dx_check_put(p, end, plain ? head : "assertion failed: ");
+	for (dx_size i = 0; !plain && i < msg.len && p < end; i++) *p++ = m[i];
+	if (!plain && p == end) p = dx_check_put(p, buf + sizeof buf - 1, "...");
+	*p = 0;
+	dx_panic_cstr(buf);
+}
+
+#ifndef DX_GENERAL_REGS_ONLY
+/* A float, for a panic's message, by hand: what an integer conversion
+ * could not hold. Six significant digits are enough to say which value
+ * it was; NaN and the infinities by name. */
+static char *dx_check_float(char *p, char *end, double v) {
+	if (v != v) return dx_check_put(p, end, "NaN");
+	if (v < 0) {
+		if (p < end) *p++ = '-';
+		v = -v;
+	}
+	if (v > 1.7976931348623157e308) return dx_check_put(p, end, "inf");
+	int exp = 0;
+	while (v >= 1e15) {
+		v /= 10;
+		exp++;
+	}
+	long long whole = (long long)v;
+	p = dx_check_num(p, end, whole);
+	double frac = v - (double)whole;
+	if (exp == 0 && frac > 0) {
+		char d[7];
+		int n = 0;
+		for (int i = 0; i < 6; i++) {
+			frac *= 10;
+			int digit = (int)frac;
+			d[n++] = (char)('0' + digit);
+			frac -= digit;
+		}
+		while (n > 0 && d[n - 1] == '0') n--;
+		if (n > 0 && p < end) *p++ = '.';
+		for (int i = 0; i < n && p < end; i++) *p++ = d[i];
+	}
+	if (exp > 0) {
+		p = dx_check_put(p, end, "e+");
+		p = dx_check_num(p, end, exp);
+	}
+	return p;
+}
+
+#endif
+
+/* A conversion to the integer type named that could not hold the value. */
+__attribute__((noreturn, cold)) void dx_panic_conv_i(const char *to, long long v, const dx_site *s) {
+	char *p = dx_check_msg, *end = dx_check_msg + sizeof dx_check_msg - 1;
+	p = dx_check_put(p, end, "conversion to ");
+	p = dx_check_put(p, end, to);
+	p = dx_check_put(p, end, ": value out of range: ");
+	p = dx_check_num(p, end, v);
+	p = dx_check_site(p, end, s);
+	*p = 0;
+	dx_panic_cstr(dx_check_msg);
+}
+
+__attribute__((noreturn, cold)) void dx_panic_conv_u(const char *to, unsigned long long v, const dx_site *s) {
+	char *p = dx_check_msg, *end = dx_check_msg + sizeof dx_check_msg - 1;
+	p = dx_check_put(p, end, "conversion to ");
+	p = dx_check_put(p, end, to);
+	p = dx_check_put(p, end, ": value out of range: ");
+	char t[24];
+	int k = 0;
+	do {
+		t[k++] = (char)('0' + v % 10);
+		v /= 10;
+	} while (v != 0 && k < (int)sizeof t);
+	while (k > 0 && p < end) *p++ = t[--k];
+	p = dx_check_site(p, end, s);
+	*p = 0;
+	dx_panic_cstr(dx_check_msg);
+}
+
+#ifndef DX_GENERAL_REGS_ONLY
+__attribute__((noreturn, cold)) void dx_panic_conv_f(const char *to, double v, const dx_site *s) {
+	char *p = dx_check_msg, *end = dx_check_msg + sizeof dx_check_msg - 1;
+	p = dx_check_put(p, end, "conversion to ");
+	p = dx_check_put(p, end, to);
+	p = dx_check_put(p, end, ": value out of range: ");
+	p = dx_check_float(p, end, v);
+	p = dx_check_site(p, end, s);
+	*p = 0;
+	dx_panic_cstr(dx_check_msg);
+}
+#endif
+
+/* A key a map does not hold: a string key quoted, cut at 120 bytes. */
+__attribute__((noreturn, cold)) void dx_panic_key_str(dx_string k) {
+	char *p = dx_check_msg, *end = dx_check_msg + sizeof dx_check_msg - 1;
+	p = dx_check_put(p, end, "key not found: \"");
+	const char *d = dx_str_data(k);
+	dx_size n = k.len < 120 ? k.len : 120;
+	for (dx_size i = 0; i < n && p < end; i++) *p++ = d[i];
+	p = dx_check_put(p, end, k.len > 120 ? "...\"" : "\"");
+	*p = 0;
+	dx_panic_cstr(dx_check_msg);
+}
+
+__attribute__((noreturn, cold)) void dx_panic_key_int(long long k) {
+	char *p = dx_check_msg, *end = dx_check_msg + sizeof dx_check_msg - 1;
+	p = dx_check_put(p, end, "key not found: ");
+	p = dx_check_num(p, end, k);
+	*p = 0;
+	dx_panic_cstr(dx_check_msg);
+}
+
+/* An unsigned key, which dx_panic_key_int would print negative above 2^63-1. */
+__attribute__((noreturn, cold)) void dx_panic_key_uint(unsigned long long k) {
+	char *p = dx_check_msg, *end = dx_check_msg + sizeof dx_check_msg - 1;
+	p = dx_check_put(p, end, "key not found: ");
+	char t[24];
+	int n = 0;
+	do {
+		t[n++] = (char)('0' + k % 10);
+		k /= 10;
+	} while (k != 0 && n < (int)sizeof t);
+	while (n > 0 && p < end) *p++ = t[--n];
+	*p = 0;
+	dx_panic_cstr(dx_check_msg);
 }

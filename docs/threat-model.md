@@ -254,7 +254,7 @@ By promise, the timing tests in the table. Beyond them, by kind:
 
 Commissioning an audit is a scope, a budget and a firm, or one of the
 programmes that pay for audits of open-source code, such as OSTIF and
-the Sovereign Tech Agency. The scope this page proposes:
+the Sovereign Tech Agency. The scope it would have:
 
 - the packages written in the language, listed above;
 - the glue of `pkey`, where the language meets libcrypto;

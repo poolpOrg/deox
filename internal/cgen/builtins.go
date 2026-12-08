@@ -63,7 +63,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "prelude.List.len", "prelude.Map.len":
 		body = "return self.len;"
 	case "prelude..assert":
-		body = "if (!p_cond) dx_panic(p_msg);"
+		body = "if (!p_cond) dx_panic_assert(p_msg);"
 	case "prelude.List.pop":
 		rt := g.cType(sig.Result)
 		body = fmt.Sprintf("if (self->len == 0) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "self->items[--self->len]"))
@@ -1089,7 +1089,19 @@ func (g *Gen) mapAtFn(mapT *types.Named) string {
 	mt, kt, vt := g.cType(mapT), g.cType(mapT.Args[0]), g.cType(mapT.Args[1])
 	fmt.Fprintf(&g.protos, "static %s *%s(%s *self, %s const *k);\n", vt, name, mt, kt)
 	probe := strings.Replace(g.mapProbe(mapT, "(*self)", "(*k)"), "\n\t", "\n\t\t", -1)
-	fmt.Fprintf(&g.funcs, "static %s *%s(%s *self, %s const *k) {\n\tif (self->cap != 0) {\n\t\t%s\n\t\tif (self->used[i_]) return &self->ents[i_].val;\n\t}\n\tdx_panic_cstr(\"key not found\");\n}\n\n", vt, name, mt, kt, probe)
+	// A fast or -g build says which key, for a string or an integer one.
+	keyed := ""
+	if b, ok := types.Underlying(mapT.Args[0]).(*types.Basic); ok {
+		switch {
+		case b.Kind == types.String:
+			keyed = "#ifdef DX_SITES\n\tdx_panic_key_str(*k);\n#endif\n\t"
+		case b.IsUnsigned() && wideKind(b) == "":
+			keyed = "#ifdef DX_SITES\n\tdx_panic_key_uint((unsigned long long)*k);\n#endif\n\t"
+		case b.IsInteger() && wideKind(b) == "":
+			keyed = "#ifdef DX_SITES\n\tdx_panic_key_int((long long)*k);\n#endif\n\t"
+		}
+	}
+	fmt.Fprintf(&g.funcs, "static %s *%s(%s *self, %s const *k) {\n\tif (self->cap != 0) {\n\t\t%s\n\t\tif (self->used[i_]) return &self->ents[i_].val;\n\t}\n\t%sdx_panic_cstr(DX_RELEASE_CHECK(\"key not found\"));\n}\n\n", vt, name, mt, kt, probe, keyed)
 	return name
 }
 

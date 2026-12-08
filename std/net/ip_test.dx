@@ -1,0 +1,196 @@
+// docs/net-ip-classification.md's case table, as written, and what a
+// host names when dialed.
+
+// The one class an address is in, by the doc's names; "public" when it
+// is in none.
+fn class_of(ip: Ip) -> string {
+    if ip.is_unspecified() { return "unspecified" }
+    if ip.is_loopback() { return "loopback" }
+    if ip.is_private() { return "private" }
+    if ip.is_link_local() { return "link-local" }
+    if ip.is_multicast() { return "multicast" }
+    if ip.is_shared() { return "shared" }
+    if ip.is_documentation() { return "documentation" }
+    if ip.is_reserved() { return "reserved" }
+    assert(ip.is_public(), f"{ip.format()} is in no class and not public")
+    return "public"
+}
+
+@test fn the_case_table() {
+    let cases: List[(string, string)] = [
+        ("127.0.0.1", "loopback"),
+        ("10.1.2.3", "private"),
+        ("172.31.255.255", "private"),
+        ("172.32.0.0", "public"),
+        ("169.254.169.254", "link-local"),
+        ("100.64.0.1", "shared"),
+        ("0.0.0.0", "unspecified"),
+        ("::1", "loopback"),
+        ("0:0:0:0:0:0:0:1", "loopback"),
+        ("::ffff:127.0.0.1", "loopback"),
+        ("::ffff:7f00:1", "loopback"),
+        ("64:ff9b::7f00:1", "loopback"),
+        ("2002:7f00:1::", "loopback"),
+        ("fd00::1", "private"),
+        ("2001:db8::1", "documentation"),
+        ("8.8.8.8", "public"),
+        ("2606:4700::1111", "public"),
+    ]
+    for (text, class) in cases {
+        let ip = parse_ip(text) or panic(f"{text} does not parse")
+        assert(class_of(ip) == class, f"{text}: {class_of(ip)}, want {class}")
+        assert(ip.is_public() == (class == "public"), f"{text}: is_public")
+    }
+    // Not addresses: what C's inet_aton reads, a leading zero, a zone.
+    for text in [
+        "127.1",
+        "0x7f.1",
+        "2130706433",
+        "0177.0.0.1",
+        "0x7f000001",
+        "010.0.0.1",
+        "fe80::1%eth0",
+    ] {
+        assert(parse_ip(text) == None, f"{text} parses")
+    }
+}
+
+@test fn the_other_classes() {
+    let cases: List[(string, string)] = [
+        ("224.0.0.1", "multicast"),
+        ("ff02::1", "multicast"),
+        ("fe80::1", "link-local"),
+        ("192.0.2.7", "documentation"),
+        ("198.51.100.7", "documentation"),
+        ("203.0.113.7", "documentation"),
+        ("255.255.255.255", "reserved"),
+        ("240.0.0.1", "reserved"),
+        ("198.18.0.1", "reserved"),
+        ("100::1", "reserved"),
+        ("::", "unspecified"),
+        ("::ffff:10.0.0.1", "private"),
+        ("::10.0.0.1", "private"),
+        ("64:ff9b::a00:1", "private"),
+        ("2002:a9fe:a9fe::", "link-local"),
+        ("::ffff:8.8.8.8", "public"),
+        ("172.15.255.255", "public"),
+        ("192.169.0.1", "public"),
+        ("3fff::1", "documentation"),
+    ]
+    for (text, class) in cases {
+        let ip = parse_ip(text) or panic(f"{text} does not parse")
+        assert(class_of(ip) == class, f"{text}: {class_of(ip)}, want {class}")
+    }
+}
+
+// is_public fails closed: an IPv6 address outside 2000::/3 is not
+// public, whatever block it is in or not in.
+@test fn public_ipv6_is_global_unicast_only() {
+    for text in ["::ffff:0:7f00:1", "fec0::1", "1::1", "4000::1", "3fff::1", "5f00::1", "e000::1"] {
+        let ip = parse_ip(text) or panic(f"{text} does not parse")
+        assert(!ip.is_public(), f"{text} is public")
+    }
+    for text in ["2606:4700::1111", "2a00:1450::1", "3ffe::1"] {
+        let ip = parse_ip(text) or panic(f"{text} does not parse")
+        assert(ip.is_public(), f"{text} is not public")
+    }
+}
+
+@test fn parse_ip_is_strict() {
+    for text in [
+        "",
+        "1.2.3",
+        "1.2.3.4.5",
+        "1.2.3.256",
+        "1.2.3.-1",
+        "1..2.3",
+        " 1.2.3.4",
+        "1.2.3.4 ",
+        "1:2:3:4:5:6:7",
+        "1:2:3:4:5:6:7:8:9",
+        "1::2::3",
+        "12345::",
+        "g::",
+        ":1:2:3:4:5:6:7",
+        "::ffff:1.2.3",
+        "::ffff:01.2.3.4",
+        "1:2:3:4:5:6:7:1.2.3.4",
+        "[::1]",
+    ] {
+        assert(parse_ip(text) == None, f"{text:?} parses")
+    }
+    let ip = parse_ip("1:2:3:4:5:6:1.2.3.4") or panic("an IPv4 tail after six groups")
+    assert(ip.bytes() == "\x00\x01\x00\x02\x00\x03\x00\x04\x00\x05\x00\x06\x01\x02\x03\x04", ip.format())
+    assert(!ip.is_v4() && (parse_ip("1.2.3.4") or panic("1.2.3.4")).is_v4(), "families")
+    assert(parse_ip("127.0.0.1") != parse_ip("::ffff:127.0.0.1"), "an IPv4 address and the IPv6 one carrying it are two addresses")
+}
+
+@test fn format_is_rfc_5952() {
+    let cases: List[(string, string)] = [
+        ("0:0:0:0:0:0:0:1", "::1"),
+        ("2001:DB8:0:0:0:0:0:1", "2001:db8::1"),
+        ("2001:db8:0:0:1:0:0:1", "2001:db8::1:0:0:1"),
+        ("2001:db8:0:1:1:1:1:1", "2001:db8:0:1:1:1:1:1"),
+        ("2001:0db8::0001", "2001:db8::1"),
+        ("::", "::"),
+        ("1::", "1::"),
+        ("::ffff:7f00:1", "::ffff:127.0.0.1"),
+        ("10.0.0.1", "10.0.0.1"),
+    ]
+    for (text, want) in cases {
+        let ip = parse_ip(text) or panic(f"{text} does not parse")
+        assert(ip.format() == want, f"{text}: {ip.format()}, want {want}")
+        assert(parse_ip(ip.format()) == Some(ip), f"{want} reads back")
+    }
+}
+
+@test fn read_host_reads_what_is_dialed() {
+    let loopback = ipv4(127, 0, 0, 1)
+    for text in [
+        "127.0.0.1",
+        "127.1",
+        "0x7f.1",
+        "2130706433",
+        "0177.0.0.1",
+        "0x7f000001",
+        "0x7F.0.0.1",
+        "127.0.0.1.",
+        "127.0.1",
+    ] {
+        match read_host(text) {
+            Address(ip)  => assert(ip == loopback, f"{text}: {ip.format()}")
+            Name         => panic(f"{text} reads as a name")
+            Invalid(why) => panic(f"{text}: {why}")
+        }
+    }
+    for text in ["[::ffff:127.0.0.1]", "::ffff:127.0.0.1", "::1", "[::1]"] {
+        match read_host(text) {
+            Address(ip) => assert(ip.is_loopback() && !ip.is_v4(), f"{text}: {ip.format()}")
+            _           => panic(f"{text}: an IPv6 address")
+        }
+    }
+    for text in ["example.com", "localhost", "1.2.3.example", "0x7f.example", "1e3"] {
+        assert(read_host(text) == Host.Name, f"{text} is not a name")
+    }
+    for text in [
+        "a.0x",
+        "1.2.3.256",
+        "1.2.3.4.5",
+        "0x100000000",
+        "4294967296",
+        "1.2.65536",
+        "08.0.0.1",
+        "0x7g.1",
+        "[fe80::1%eth0]",
+        "fe80::1%eth0",
+        "1:2",
+        "::g",
+        "[::1",
+        "[1.2.3.4]",
+    ] {
+        match read_host(text) {
+            Invalid(_) => { }
+            other      => panic(f"{text}: {other:?}, want Invalid")
+        }
+    }
+}

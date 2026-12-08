@@ -26,7 +26,7 @@
 //	deox mod tidy DIR                drop the requirements nothing imports, then fetch; mod verify DIR checks deox.sum;
 //	                                 mod download fetches what deox.lock pins, mod vendor copies it under vendor/, mod graph and mod why PKG explain it,
 //	                                 mod allow writes an allow line for each dependency with what it uses
-//	deox audit DIR                   list what each module of the build of the package at DIR uses: files, network, processes, C, unsafe; -json
+//	deox audit DIR                   list what each module built for DIR uses: files, network, environment, processes, clock, randomness, C, unsafe; -json
 //	deox doc PATH                    print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site
 //	deox prof FILE                   print a profile the program wrote (DEOX_CPUPROFILE, DEOX_MEMPROFILE): -tree, -collapsed, -html OUT
 //	deox lsp                         serve the Language Server Protocol on standard input and output
@@ -107,7 +107,7 @@ func check(name string, src []byte) *checker.Info {
 	if len(errs) == 1 && src == nil && strings.HasPrefix(errs[0].Msg, "no .dx files in ") {
 		// Not an error of the source: there is none.
 		// The words scripts/ci-cross-targets.sh looks for, after a colon.
-		fmt.Fprintf(os.Stderr, "deox check: no .dx files in %s for %s\n", name, tgt)
+		fmt.Fprintf(os.Stderr, "deox %s: no .dx files in %s for %s\n", cmdName, name, tgt)
 		os.Exit(1)
 	}
 	for _, e := range errs {
@@ -212,11 +212,46 @@ var debugFlags = []string{"-g", "-O0", "-fno-omit-frame-pointer", "-DDX_FRAME_PO
 // still names the function each sample was in, and nothing above it.
 var profileFlags = []string{"-fno-omit-frame-pointer", "-mno-omit-leaf-frame-pointer", "-DDX_FRAME_POINTERS"}
 
+// noFoldFlag keeps two functions whose code is the same apart. GCC
+// folds them at -O2 (identical code folding, -fipa-icf): one body is
+// kept and both names point at it, so a panic's trace, a task dump and
+// a profile name one function for the other ("at main.left" where
+// right panicked). An optimised build, -O and -profile, keeps them
+// apart: on four examples that costs at most 64 bytes of code (#1242).
+// clang folds no functions and refuses the flag, so it is given to a
+// compiler that takes it (foldsFunctions).
+const noFoldFlag = "-fno-ipa-icf"
+
+var (
+	foldsMu sync.Mutex
+	folds   = map[string]bool{}
+)
+
+// foldsFunctions reports whether the compiler cc takes noFoldFlag,
+// which is GCC's: asked once for each compiler and its arguments (a
+// cross compiler is asked for itself), by having it read a unit with
+// the flag and compile nothing, so that no object is made and nothing
+// counts as a unit compiled.
+func foldsFunctions(cc []string) bool {
+	key := strings.Join(cc, "\x00")
+	foldsMu.Lock()
+	defer foldsMu.Unlock()
+	if v, ok := folds[key]; ok {
+		return v
+	}
+	args := append(append([]string{}, cc[1:]...), noFoldFlag, "-fsyntax-only", "-x", "c", "-")
+	cmd := exec.Command(cc[0], args...)
+	cmd.Stdin = strings.NewReader("int dx_folds;\n")
+	v := cmd.Run() == nil
+	folds[key] = v
+	return v
+}
+
 // fatal reports err and exits.
 func fatal(err error) {
 	if err.Error() == "no main function" && buildPath != "" {
 		// A package with no main is a library, or its tests.
-		fmt.Fprintf(os.Stderr, "%s has no fn main: a program starts at fn main(); for a package of tests, deox test %s\n", buildPath, buildPath)
+		fmt.Fprintf(os.Stderr, "deox %s: %s has no fn main: a program starts at fn main(); for a package of tests, deox test %s\n", cmdName, buildPath, buildPath)
 		os.Exit(1)
 	}
 	fmt.Fprintln(os.Stderr, err)
@@ -225,6 +260,10 @@ func fatal(err error) {
 
 // buildPath is the PATH build was given, for fatal's words.
 var buildPath string
+
+// cmdName is the command deox was given, as "run", for the messages
+// that name it.
+var cmdName = "check"
 
 // buildMode is the mode a command builds in, "fast" or "release": what
 // its flags say (flag, "" for nothing), else $DEOX_MODE, else the
@@ -423,6 +462,11 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		level = target.FastLevel
 	}
 	cflags := append(append([]string{"-std=gnu11", level}, tc.target.ThreadFlags()...), "-Wno-unused", "-Wno-parentheses-equality")
+	if fast {
+		// A fast build's failed check names the values and the place
+		// (deox_core.h, DX_SITES); a release build's does not.
+		cflags = append(cflags, "-DDX_FAST")
+	}
 	cflags = append(cflags, tc.target.CFlags()...)
 	if debug {
 		// The flags are part of every object's cache key below, so a debug
@@ -437,6 +481,9 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				cflags = append(cflags, f)
 			}
 		}
+	}
+	if !debug && !fast && len(tc.cc) > 0 && foldsFunctions(tc.cc) {
+		cflags = append(cflags, noFoldFlag)
 	}
 	// A release build leaves out what the program does not reach: its
 	// objects are cut in sections and the link drops the unused ones.
@@ -1121,6 +1168,9 @@ func unitProtector(flags []string) []string {
 // does not take it; flags are the build's own, without those that pick
 // the C compiler's target, which the IR's clang has in tc.ir.
 func unitBitcode(tc toolchain, flags []string, dir, cache, h, c string) string {
+	// GCC's flag that keeps functions apart is not clang's, which folds
+	// none (noFoldFlag).
+	flags = slices.DeleteFunc(slices.Clone(flags), func(f string) bool { return f == noFoldFlag })
 	args := append(append(append([]string{}, tc.ir[1:]...), flags...), "-emit-llvm")
 	bc := filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], args, h, c)+".bc")
 	if _, err := os.Stat(bc); err == nil {
@@ -1392,6 +1442,9 @@ func flagValue(args []string, name string) (string, int, bool) {
 }
 
 func main() {
+	if len(os.Args) > 1 {
+		cmdName = os.Args[1]
+	}
 	if code, ok := dispatch(os.Args[1:]); ok {
 		os.Exit(code)
 	}
@@ -1435,7 +1488,7 @@ func main() {
 		sysroot:   os.Getenv("DEOX_SYSROOT"),
 	}
 	if rest, err = parseBuildFlags(cmd, rest, &flags); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintf(os.Stderr, "deox %s: %v\n", cmd, err)
 		os.Exit(2)
 	}
 	backend, tgt, sysroot, trimPath, jobs = flags.backend, flags.target, flags.sysroot, flags.trimPath, flags.cjobs

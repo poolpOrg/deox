@@ -206,7 +206,11 @@ pub struct Promise[T] {
 /// value it resolves with, held to T as an extern "js" function's result
 /// is, or the error it rejects with, by String(e). Outside a page,
 /// where there is no event loop to settle it, it is an error.
-pub fn (p: own Promise[T]) wait() -> T! => take(p.id)
+pub fn (p: Promise[T]) wait() -> T! {
+    let r = take[T](p.id)
+    drop(p)
+    return r
+}
 
 @noblock @builtin fn promise_new() -> i32
 @noblock @builtin fn resolve[T](id: i32, v: T)

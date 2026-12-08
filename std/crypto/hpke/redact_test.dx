@@ -8,7 +8,8 @@ import "strings"
     let (_, pk) = generate(suite.kem)?
     let (_, ctx) = sender(suite, pk, "", base())?
     let shown = f"{ctx} {ctx:?}"
-    assert(!strings.contains(shown, ctx.key) && !strings.contains(shown, ctx.exporter) && !strings.contains(shown, ctx.base_nonce), shown)
+    let (key, base_nonce, exporter) = ctx.keys()
+    assert(!strings.contains(shown, key) && !strings.contains(shown, exporter) && !strings.contains(shown, base_nonce), shown)
     assert(strings.contains(shown, "seq: 0"), shown)
     let o = Options{ psk: "a pre-shared key of 32 bytes or more", psk_id: "id-1", sender_private: "the sender's private key", sender_public: "pub" }
     for text in [f"{o}", f"{o:?}", json.encode(o)] {

@@ -1,0 +1,46 @@
+// Two functions with the same code (cmd/deox's TestTwinsKeepTheirNames):
+// a C compiler that folds identical functions into one (GCC at -O2)
+// would have a trace and a task dump name one for the other. They are
+// called through function values, so that neither is inlined away.
+//
+//   twins panic: right panics, and the trace must say main.right.
+//   twins dump:  a task waits in each, and the dump must name both.
+
+import "os"
+import "runtime"
+import "task"
+import "time"
+
+fn left(c: chan int) -> int {
+    let v = <-c or 0
+    if v > 5 { panic("boom") }
+    return v * 3 + 1
+}
+
+fn right(c: chan int) -> int {
+    let v = <-c or 0
+    if v > 5 { panic("boom") }
+    return v * 3 + 1
+}
+
+fn main() {
+    let fs = [left, right]
+    let args = os.args()
+    if args.len() > 1 && args[1] == "dump" {
+        let a = chan int()
+        let b = chan int()
+        let g = task.group()
+        let f0 = fs[0]
+        let f1 = fs[1]
+        g.start(fn() { discard f0(a) })
+        g.start(fn() { discard f1(b) })
+        time.sleep(time.milliseconds(100))
+        runtime.dump_tasks()
+        os.exit(0)
+    }
+    let c = chan int(1)
+    c <- 1
+    println(f"{fs[0](c)}")
+    c <- 9
+    println(f"{fs[1](c)}")
+}

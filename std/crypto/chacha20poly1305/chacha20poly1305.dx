@@ -119,7 +119,8 @@ fn mac_of(st: [16]Secret[u32], aad: string) -> poly1305.Mac {
 }
 
 // The ciphertext's padding and the two lengths, and the tag.
-fn finish(m: mut poly1305.Mac, aad_len: int, n: int) -> string {
+fn finish(mac: poly1305.Mac, aad_len: int, n: int) -> string {
+    let mut m = mac
     m.update(zeros[..(16 - n % 16) % 16])
     let mut lengths = [16]u8{}
     binary.put_u64_le(&lengths[..], 0, aad_len as u64)
@@ -129,12 +130,12 @@ fn finish(m: mut poly1305.Mac, aad_len: int, n: int) -> string {
 }
 
 // data XORed with the keystream from block 1 on, appended to out, a
-// group of up to sixteen blocks at a time through blk; with auth, what
+// group of up to sixteen blocks at a time through blk; with a Mac, what
 // was appended is fed to m from out every 64 KiB, while it is in the
 // cache: each call of the MAC's vector kernel takes its powers of r into
 // lanes and sums its lanes at the end, which a call a group made a fifth
 // of sealing's time.
-fn crypt(st: [16]Secret[u32], data: string, out: mut string, m: mut poly1305.Mac, auth: bool) {
+fn crypt(st: [16]Secret[u32], data: string, out: mut string, mac: mut poly1305.Mac?) {
     let n = data.len()
     let mut blk = [1024]u8{}
     let mut at: int = 0
@@ -148,15 +149,26 @@ fn crypt(st: [16]Secret[u32], data: string, out: mut string, m: mut poly1305.Mac
         out.push_bytes(blk[..64 * k])
         at += 64 * k
         counter += k as u64
-        if auth && at - fed >= 65536 {
-            m.update_bytes(out.as_bytes()[base + fed..base + at])
+        if at - fed >= 65536 {
+            match mut mac {
+                Some(m) => m.update_bytes(out.as_bytes()[base + fed..base + at])
+                None    => { }
+            }
             fed = at
         }
     }
-    if auth && at > fed { m.update_bytes(out.as_bytes()[base + fed..base + at]) }
+    if at > fed {
+        match mut mac {
+            Some(m) => m.update_bytes(out.as_bytes()[base + fed..base + at])
+            None    => { }
+        }
+    }
     if at < n {
         chacha.xor_tail(st, counter, data, at, &blk[..])
-        if auth { m.update_bytes(blk[..n - at]) }
+        match mut mac {
+            Some(m) => m.update_bytes(blk[..n - at])
+            None    => { }
+        }
         out.push_bytes(blk[..n - at])
     }
 }
@@ -164,11 +176,11 @@ fn crypt(st: [16]Secret[u32], data: string, out: mut string, m: mut poly1305.Mac
 fn seal_with(st: [16]Secret[u32], plaintext: string, aad: string) -> Result[string, aead.Error] {
     let n = plaintext.len()
     if n as u64 > max_plaintext { return Err(aead.Error.TooLong) }
-    let mut m = mac_of(st, aad)
+    let mut mac = Some(mac_of(st, aad))
     let mut out = ""
     out.reserve(n + overhead)
-    crypt(st, plaintext, &out, &m, true)
-    out.push(finish(&m, aad.len(), n))
+    crypt(st, plaintext, &out, &mac)
+    out.push(finish(mac.take() or panic("chacha20poly1305: the authenticator"), aad.len(), n))
     return Ok(out)
 }
 
@@ -180,10 +192,11 @@ fn open_with(st: [16]Secret[u32], sealed: string, aad: string) -> Result[string,
     // decrypted unless the message is authentic.
     let mut m = mac_of(st, aad)
     m.update(sealed[..n])
-    if !hmac.equal(finish(&m, aad.len(), n), sealed[n..]) { return Err(aead.Error.Authentication) }
+    if !hmac.equal(finish(m, aad.len(), n), sealed[n..]) { return Err(aead.Error.Authentication) }
     let mut out = ""
     out.reserve(n)
-    crypt(st, sealed[..n], &out, &m, false)
+    let mut none: poly1305.Mac? = None
+    crypt(st, sealed[..n], &out, &none)
     return Ok(out)
 }
 

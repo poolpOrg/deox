@@ -1,0 +1,621 @@
+// Factoring in several variables (docs/factoring.md): the square-free
+// decomposition of an MPoly, and its irreducible factors over the
+// integers and the rationals in any number of variables, three and
+// more through Kronecker's substitution onto two. Two variables
+// are factored by evaluation and Hensel lifting: the polynomial at a
+// point for one variable is factored in the other with factor_q, and
+// the factors are lifted back one power of the first at a time, with
+// the leading coefficient imposed on each (Wang's trick for exact
+// lifting), over the rationals.
+
+import "math/rational"
+
+fn rq(n: int) -> rational.Rational => rational.from_int(n)
+
+// ---------------------------------------------------------------------
+// The square-free decomposition
+
+/// The square-free decomposition of p, a polynomial in several
+/// variables: its content, and primitive parts with multiplicities,
+/// coprime, by Yun's algorithm in the first variable each uses and the
+/// same, recursively, for its content in the others. p is the content
+/// times the product of the parts to their multiplicities.
+pub fn msquare_free(p: MPoly) -> (rational.Rational, List[(MPoly, u32)]) {
+    let mut out = [(MPoly, u32)][]
+    let c = p.content()
+    let f = p.primitive()
+    sqf_into(f, &out)
+    // The constant: f is the product of the parts to their powers, up to
+    // its sign.
+    let mut prod = mconst(p.nvars(), rational.one())
+    for (g, k) in out { prod = prod.mul(g.pow(k as u64)) }
+    let sign = if prod.lead().sign() == f.lead().sign() { rational.one() } else { -rational.one() }
+    return (c * sign, out)
+}
+
+fn sqf_into(f: MPoly, out: mut List[(MPoly, u32)]) {
+    let n = f.nvars()
+    let mut v: int = 0
+    while v < n && f.degree(v) <= 0 { v += 1 }
+    if v == n { return }
+    // The content in the variables other than v, recursively.
+    let mut rest = f
+    let cont = content_other(f, v)
+    if cont.len() > 1 || cont.degree(v) > 0 || cont.constant() != rational.one() {
+        rest = f.divide(cont) or panic("unreachable")
+        sqf_into(cont, &out)
+    }
+    // Yun's algorithm in v.
+    let b = rest.derivative(v)
+    let a0 = mgcd(rest, b)
+    let mut c = rest.divide(a0) or panic("unreachable")
+    let mut d = (b.divide(a0) or panic("unreachable")).sub(c.derivative(v))
+    let mut i: u32 = 1
+    while c.degree(v) > 0 {
+        let a = mgcd(c, d)
+        if a.degree(v) > 0 || a.len() > 1 { merge(&out, a.primitive(), i) }
+        c = c.divide(a) or panic("unreachable")
+        d = (d.divide(a) or panic("unreachable")).sub(c.derivative(v))
+        i += 1
+    }
+}
+
+/// The gcd of f's coefficients as a polynomial in v, over all the other
+/// variables.
+fn content_other(f: MPoly, v: int) -> MPoly {
+    let mut g = mzero(f.n)
+    for c in in_var(f, v) {
+        if !c.is_zero() { g = mgcd(g, c) }
+    }
+    return g
+}
+
+fn merge(out: mut List[(MPoly, u32)], g: MPoly, k: u32) {
+    for j in 0..out.len() {
+        if out[j].1 == k {
+            let m = out[j].0.mul(g)
+            out[j] = (m, k)
+            return
+        }
+    }
+    out.push((g, k))
+}
+
+// ---------------------------------------------------------------------
+// Polynomials in two variables, x and y, as their coefficients in y,
+// each a polynomial in x: b[k] is the coefficient of y^k (an xy).
+
+fn xy_trim(b: List[Poly[rational.Rational]]) -> List[Poly[rational.Rational]] {
+    let mut out = b
+    while out.len() > 0 && out[out.len() - 1].is_zero() { discard out.pop() }
+    return out
+}
+
+fn xy_zeros(n: int) -> List[Poly[rational.Rational]] {
+    let mut out = [Poly[rational.Rational]][]
+    for _ in 0..n { out.push(Poly[rational.Rational].zero()) }
+    return out
+}
+
+// p, in variables x and y of its own, as an List[Poly[rational.Rational]].
+fn to_xy(p: MPoly, x: int, y: int) -> List[Poly[rational.Rational]] {
+    let mut out = xy_zeros(p.degree(y) + 1)
+    for i in 0..p.len() {
+        let (e, c) = p.term(i)
+        let k = e[y] as int
+        out[k] = out[k].add(monomial(c, e[x] as int))
+    }
+    return xy_trim(out)
+}
+
+// b back in n variables, its x and y those of p.
+fn from_xy(b: List[Poly[rational.Rational]], x: int, y: int, n: int) -> MPoly {
+    let mut out = mzero(n)
+    for k in 0..b.len() {
+        let cs = b[k].coeffs()
+        for i in 0..cs.len() {
+            if cs[i].is_zero() { continue }
+            let mut e = List[u32].filled(n, 0)
+            e[x] = i as u32
+            e[y] = k as u32
+            out = out.add(mterm(cs[i], e[..]))
+        }
+    }
+    return out
+}
+
+fn xy_mul(a: List[Poly[rational.Rational]], b: List[Poly[rational.Rational]]) -> List[Poly[rational.Rational]] {
+    if a.len() == 0 || b.len() == 0 { return [Poly[rational.Rational]][] }
+    let mut out = xy_zeros(a.len() + b.len() - 1)
+    for i in 0..a.len() {
+        if a[i].is_zero() { continue }
+        for j in 0..b.len() { out[i + j] = out[i + j].add(a[i].mul(b[j])) }
+    }
+    return xy_trim(out)
+}
+
+// b with y replaced by y + t, by Horner's rule in y.
+fn xy_shift(b: List[Poly[rational.Rational]], t: rational.Rational) -> List[Poly[rational.Rational]] {
+    let mut out = [Poly[rational.Rational]][]
+    let mut k = b.len()
+    while k > 0 {
+        k -= 1
+        // out = out * (y + t) + b[k]
+        let mut next = xy_zeros(out.len() + 1)
+        for i in 0..out.len() {
+            next[i + 1] = next[i + 1].add(out[i])
+            next[i] = next[i].add(out[i].scale(t))
+        }
+        next[0] = next[0].add(b[k])
+        out = next
+    }
+    return xy_trim(out)
+}
+
+// b at y = t, a polynomial in x.
+fn xy_at(b: List[Poly[rational.Rational]], t: rational.Rational) -> Poly[rational.Rational] {
+    let mut out = Poly[rational.Rational].zero()
+    let mut k = b.len()
+    while k > 0 {
+        k -= 1
+        out = out.scale(t).add(b[k])
+    }
+    return out
+}
+
+fn xy_xdegree(b: List[Poly[rational.Rational]]) -> int {
+    let mut d = -1
+    for c in b {
+        if c.degree() > d { d = c.degree() }
+    }
+    return d
+}
+
+// The leading coefficient of b in x, a polynomial in y.
+fn xy_lead(b: List[Poly[rational.Rational]]) -> Poly[rational.Rational] {
+    let d = xy_xdegree(b)
+    let mut cs = [rational.Rational][]
+    for c in b { cs.push(c.coeff(d)) }
+    return from_list(cs)
+}
+
+// p, a polynomial in x, as an List[Poly[rational.Rational]] with nothing in y.
+fn xy_of(p: Poly[rational.Rational]) -> List[Poly[rational.Rational]] {
+    if p.is_zero() { return [Poly[rational.Rational]][] }
+    return [p]
+}
+
+// p times l, a polynomial in y alone.
+fn xy_times_y(b: List[Poly[rational.Rational]], l: Poly[rational.Rational]) -> List[Poly[rational.Rational]] {
+    let mut ly = [Poly[rational.Rational]][]
+    for c in l.coeffs() { ly.push(constant(c)) }
+    return xy_mul(b, xy_trim(ly))
+}
+
+// ---------------------------------------------------------------------
+// Two variables
+
+// The points y is set to, in order: 0, 1, -1, 2, -2, ...
+fn point(i: int) -> rational.Rational {
+    if i == 0 { return rq(0) }
+    let k = (i + 1) / 2
+    return if i % 2 == 1 { rq(k) } else { rq(-k) }
+}
+
+// How many good points are tried for the factorization of f at them
+// with the fewest factors; and how many points in all, at most.
+const KEEP_POINTS = 3
+const MAX_POINTS = 400
+
+// The irreducible factors of f in x and y, f primitive in x over Q[y],
+// square-free, and of degree at least one in both, each primitive with
+// integer coefficients.
+fn factor_xy(f: MPoly, x: int, y: int) -> List[MPoly] {
+    let b = to_xy(f, x, y)
+    let dx = xy_xdegree(b)
+    let lc = xy_lead(b)
+    // The point where f(x, t) keeps its degree, is square-free, and has
+    // the fewest factors among the first good ones.
+    let mut best = -1
+    let mut best_fs = [Poly[rational.Rational]][]
+    let mut good = 0
+    for i in 0..MAX_POINTS {
+        if good == KEEP_POINTS { break }
+        let t = point(i)
+        if lc.eval(t).is_zero() { continue }
+        let img = xy_at(b, t)
+        if img.degree() != dx || gcd(img, img.derivative()).degree() > 0 { continue }
+        good += 1
+        let (_, fs) = factor_q(img)
+        if best < 0 || fs.len() < best_fs.len() {
+            best = i
+            best_fs = [Poly[rational.Rational]][]
+            for (g, _) in fs { best_fs.push(g) }
+        }
+        if best_fs.len() == 1 { break }
+    }
+    if best < 0 { panic(f"poly: mfactor found no point where {shown(f)} stays square-free") }
+    if best_fs.len() == 1 { return [f] }
+    let t = point(best)
+    let shifted = xy_shift(b, t)
+    let mut out = [MPoly][]
+    for g in xy_split(shifted, best_fs) {
+        let back = from_xy(xy_shift(g, -t), x, y, f.n)
+        out.push(primitive_in(back, x))
+    }
+    return out
+}
+
+// The factors of g, an List[Poly[rational.Rational]] whose value at y = 0 is a constant times the
+// product of us (monic, coprime, in x): the products of us that lift to
+// factors of g, one split in two at a time, smallest first.
+fn xy_split(g: List[Poly[rational.Rational]], us: List[Poly[rational.Rational]]) -> List[List[Poly[rational.Rational]]] {
+    if us.len() <= 1 { return [g] }
+    for size in 1..(us.len() / 2 + 1) {
+        let mut idx = [int][]
+        for i in 0..size { idx.push(i) }
+        loop {
+            let mut a = [Poly[rational.Rational]][]
+            let mut rest = [Poly[rational.Rational]][]
+            for i in 0..us.len() {
+                if idx.contains(i) { a.push(us[i]) } else { rest.push(us[i]) }
+            }
+            if let Some((ga, gb)) = lift2(g, product_of(a), product_of(rest)) {
+                let mut out = xy_split(ga, a)
+                for h in xy_split(gb, rest) { out.push(h) }
+                return out
+            }
+            if !next_subset(&idx, us.len()) { break }
+        }
+    }
+    // No product lifts: g is irreducible.
+    return [g]
+}
+
+fn product_of(us: List[Poly[rational.Rational]]) -> Poly[rational.Rational] {
+    let mut p = Poly[rational.Rational].one()
+    for u in us { p = p.mul(u) }
+    return p
+}
+
+// g as the product of two factors whose values at y = 0 are a0 and b0
+// up to constants (monic, coprime), by Hensel lifting in y with g's
+// leading coefficient in x imposed on both, or None when no such factors
+// exist. The factors are primitive in x over Q[y].
+fn lift2(g: List[Poly[rational.Rational]], a0: Poly[rational.Rational], b0: Poly[rational.Rational]) -> (List[Poly[rational.Rational]], List[Poly[rational.Rational]])? {
+    let lc = xy_lead(g)
+    let l0 = lc.eval(rq(0))
+    // G = lc g has the factors lc/lc(A) A and lc/lc(B) B, whose leading
+    // coefficients in x are both lc.
+    let big = xy_times_y(g, lc)
+    let ua = a0.scale(l0)
+    let ub = b0.scale(l0)
+    let da = ua.degree()
+    let db = ub.degree()
+    let mut ga = with_lead(ua, lc)
+    let mut gb = with_lead(ub, lc)
+    // sa ua + sb ub = 1.
+    let (one, sa, sb) = ext_gcd(ua, ub)
+    if one.degree() != 0 { return None }
+    let inv = rational.one() / one.coeff(0)
+    let sa1 = sa.scale(inv)
+    let sb1 = sb.scale(inv)
+    for k in 1..big.len() {
+        // The coefficient of y^k in G - ga gb.
+        let mut c = big[k]
+        for i in 0..(k + 1) {
+            if i < ga.len() && k - i < gb.len() { c = c.sub(ga[i].mul(gb[k - i])) }
+        }
+        if c.is_zero() { continue }
+        // da_k ub + db_k ua = c, with da_k of degree below da.
+        let (_, ra) = div_rem(c.mul(sb1), ua)
+        let (rb, rem) = div_rem(c.sub(ra.mul(ub)), ua)
+        if !rem.is_zero() || ra.degree() >= da || rb.degree() >= db { return None }
+        while ga.len() <= k { ga.push(Poly[rational.Rational].zero()) }
+        while gb.len() <= k { gb.push(Poly[rational.Rational].zero()) }
+        ga[k] = ga[k].add(ra)
+        gb[k] = gb[k].add(rb)
+    }
+    let ga2 = xy_trim(ga)
+    let gb2 = xy_trim(gb)
+    if xy_mul(ga2, gb2) != xy_trim(big) { return None }
+    return Some((xy_primitive(ga2), xy_primitive(gb2)))
+}
+
+// u, a polynomial in x, with its leading coefficient replaced by lc, a
+// polynomial in y.
+fn with_lead(u: Poly[rational.Rational], lc: Poly[rational.Rational]) -> List[Poly[rational.Rational]] {
+    let d = u.degree()
+    let lead = monomial(u.lead(), d)
+    let mut out = xy_of(u.sub(lead))
+    let cs = lc.coeffs()
+    while out.len() < cs.len() { out.push(Poly[rational.Rational].zero()) }
+    if out.len() == 0 { out.push(Poly[rational.Rational].zero()) }
+    for k in 0..cs.len() { out[k] = out[k].add(monomial(cs[k], d)) }
+    return xy_trim(out)
+}
+
+// b over its content in x: the gcd over Q[y] of its coefficients in x.
+fn xy_primitive(b: List[Poly[rational.Rational]]) -> List[Poly[rational.Rational]] {
+    let p = from_xy(b, 0, 1, 2)
+    let c = content_other(p, 0)
+    let q = p.divide(c) or panic("unreachable")
+    return to_xy(q.primitive(), 0, 1)
+}
+
+// p over its content in x, with integer coprime coefficients and a
+// positive leading one.
+fn primitive_in(p: MPoly, x: int) -> MPoly {
+    let c = content_other(p, x)
+    return (p.divide(c) or panic("unreachable")).primitive()
+}
+
+// ---------------------------------------------------------------------
+// Any polynomial
+
+// The variables p uses.
+fn used(p: MPoly) -> List[int] {
+    let mut out = [int][]
+    for v in 0..p.n {
+        if p.degree(v) > 0 { out.push(v) }
+    }
+    return out
+}
+
+// p, which uses the variable v alone, as a polynomial in it.
+fn to_one(p: MPoly, v: int) -> Poly[rational.Rational] {
+    let mut cs = [rational.Rational][]
+    for c in in_var(p, v) { cs.push(c.constant()) }
+    return from_list(cs)
+}
+
+fn from_one(p: Poly[rational.Rational], v: int, n: int) -> MPoly {
+    let mut out = mzero(n)
+    let cs = p.coeffs()
+    for i in 0..cs.len() {
+        if cs[i].is_zero() { continue }
+        let mut e = List[u32].filled(n, 0)
+        e[v] = i as u32
+        out = out.add(mterm(cs[i], e[..]))
+    }
+    return out
+}
+
+// The irreducible factors of f, primitive and square-free.
+fn factor_square_free_m(f: MPoly, out: mut List[MPoly]) {
+    let vs = used(f)
+    if vs.len() == 0 { return }
+    if vs.len() == 1 {
+        let (_, fs) = factor_q(to_one(f, vs[0]))
+        for (g, _) in fs { out.push(from_one(g, vs[0], f.n).primitive()) }
+        return
+    }
+    // x, the variable of lowest degree; first the content in x, a
+    // polynomial in the others.
+    let mut x = vs[0]
+    for v in vs {
+        if f.degree(v) < f.degree(x) { x = v }
+    }
+    let c = content_other(f, x)
+    if used(c).len() > 0 { factor_square_free_m(c.primitive(), &out) }
+    let pp = primitive_in(f, x)
+    let mut ys = [int][]
+    for v in used(pp) {
+        if v != x { ys.push(v) }
+    }
+    if ys.len() == 0 {
+        factor_square_free_m(pp, &out)
+        return
+    }
+    if ys.len() == 1 {
+        for g in factor_xy(pp, x, ys[0]) { out.push(g) }
+        return
+    }
+    for g in factor_kronecker(pp, x, ys) { out.push(g) }
+}
+
+// ---------------------------------------------------------------------
+// Three variables and more: Kronecker's substitution
+
+// The irreducible factors of f, primitive, each as often as it divides
+// f. In three variables or more, f's own square-free decomposition is
+// not taken: its gcds, by remainder sequences in every variable, cost
+// far more than the factoring (minutes for a product of three factors
+// in four variables, docs/factoring.md). The image Kronecker's
+// substitution makes, in two variables, is decomposed instead, and the
+// recombination finds a repeated factor of f by dividing by it again.
+fn factor_any(f: MPoly, out: mut List[MPoly]) {
+    let vs = used(f)
+    if vs.len() == 0 { return }
+    if vs.len() <= 2 {
+        let (_, parts) = msquare_free(f)
+        for (g, k) in parts {
+            let mut fs = [MPoly][]
+            factor_square_free_m(g, &fs)
+            for h in fs {
+                for _ in 0..k { out.push(h) }
+            }
+        }
+        return
+    }
+    let mut x = vs[0]
+    for v in vs {
+        if f.degree(v) < f.degree(x) { x = v }
+    }
+    let c = content_other(f, x)
+    if used(c).len() > 0 { factor_any(c.primitive(), &out) }
+    let pp = primitive_in(f, x)
+    let mut ys = [int][]
+    for v in used(pp) {
+        if v != x { ys.push(v) }
+    }
+    if ys.len() <= 1 {
+        factor_any(pp, &out)
+        return
+    }
+    for g in factor_kronecker(pp, x, ys) { out.push(g) }
+}
+
+// The irreducible factors of f, primitive in x over the other
+// variables and using the variables ys besides x, with repetition. The ys
+// are sent to powers of one y, y_i to y^(d^i) with d above f's degree
+// in each, so that f becomes a polynomial in x and y with the same
+// factors and maybe more; that is factored by the code for two
+// variables, and products of its factors, smallest first, are sent
+// back and kept when they divide f. A factor of f is sent to a product
+// of those factors and back to itself, its degrees being below d, so
+// each is found, as often as it divides f. f need not be square-free.
+fn factor_kronecker(f: MPoly, x: int, ys: List[int]) -> List[MPoly] {
+    let mut d = 0
+    for v in ys {
+        if f.degree(v) > d { d = f.degree(v) }
+    }
+    d += 1
+    let image = kronecker(f, x, ys, d)
+    // The image's factors in x and y, each as often as it divides.
+    let mut parts = [MPoly][]
+    let (_, sqf) = msquare_free(image)
+    for (g, k) in sqf {
+        let mut fs = [MPoly][]
+        factor_square_free_m(g, &fs)
+        for h in fs {
+            for _ in 0..k { parts.push(h) }
+        }
+    }
+    let mut out = [MPoly][]
+    let mut rest = f
+    let mut size = 1
+    while size <= parts.len() / 2 && used(rest).len() > 0 {
+        let mut found = false
+        let mut idx = [int][]
+        for i in 0..size { idx.push(i) }
+        loop {
+            let mut prod = mconst(2, rational.one())
+            for i in idx { prod = prod.mul(parts[i]) }
+            if let Some(g) = from_kronecker(prod, x, ys, d, f.n) {
+                if used(g).len() > 0 {
+                    if let Some(q) = rest.divide(g) {
+                        out.push(g.primitive())
+                        rest = q
+                        let mut left = [MPoly][]
+                        for i in 0..parts.len() {
+                            if !idx.contains(i) { left.push(parts[i]) }
+                        }
+                        parts = left
+                        found = true
+                        break
+                    }
+                }
+            }
+            if !next_subset(&idx, parts.len()) { break }
+        }
+        if !found { size += 1 }
+    }
+    if used(rest).len() > 0 { out.push(rest.primitive()) }
+    return out
+}
+
+// f with x as variable 0 and the ys as powers of variable 1: y_i is
+// y^(d^i).
+fn kronecker(f: MPoly, x: int, ys: List[int], d: int) -> MPoly {
+    let mut out = mzero(2)
+    for i in 0..f.len() {
+        let (e, c) = f.term(i)
+        let mut ey: u64 = 0
+        let mut w: u64 = 1
+        for v in ys {
+            ey += e[v] as u64 * w
+            w *= d as u64
+        }
+        if ey > 4294967295 { panic(f"poly: mfactor would give {shown(f)} a degree past 2^32 in one variable") }
+        let mut ek = [u32][]
+        ek.push(e[x])
+        ek.push(ey as u32)
+        out = out.add(mterm(c, ek[..]))
+    }
+    return out
+}
+
+// The polynomial in n variables that p, in x and y, is the image of by
+// kronecker, or None when its degrees in y do not come from degrees
+// below d in the ys.
+fn from_kronecker(p: MPoly, x: int, ys: List[int], d: int, n: int) -> MPoly? {
+    let mut out = mzero(n)
+    for i in 0..p.len() {
+        let (e, c) = p.term(i)
+        let mut ey = e[1] as u64
+        let mut ex = List[u32].filled(n, 0)
+        ex[x] = e[0]
+        for v in ys {
+            ex[v] = (ey % d as u64) as u32
+            ey /= d as u64
+        }
+        if ey != 0 { return None }
+        out = out.add(mterm(c, ex[..]))
+    }
+    return Some(out)
+}
+
+fn total_degree(p: MPoly) -> u64 {
+    let mut d: u64 = 0
+    for t in p.ts {
+        let k = degree_of(t.e[..])
+        if k > d { d = k }
+    }
+    return d
+}
+
+// p written with its variables named x1, x2, ..., for a panic's words.
+fn shown(p: MPoly) -> string {
+    let mut names = [string][]
+    for i in 0..p.n { names.push(f"x{i + 1}") }
+    return p.format_in(names[..])
+}
+
+// The order of factors: by total degree, then by their terms in graded
+// reverse lexicographic order, highest first, a smaller coefficient
+// first where the terms are the same, so x - 1 comes before x + 1.
+fn mbefore(a: MPoly, b: MPoly) -> bool {
+    let da = total_degree(a)
+    let db = total_degree(b)
+    if da != db { return da < db }
+    for i in 0..a.ts.len() {
+        if i >= b.ts.len() { return false }
+        if !same(a.ts[i].e[..], b.ts[i].e[..]) { return before(a.ts[i].e[..], b.ts[i].e[..]) }
+        if a.ts[i].c != b.ts[i].c { return a.ts[i].c < b.ts[i].c }
+    }
+    return a.ts.len() < b.ts.len()
+}
+
+/// The factorization of p over the rationals, in any number of
+/// variables:
+/// its content, a rational signed so that the factors have positive
+/// leading coefficients (in graded reverse lexicographic order), and
+/// its irreducible factors over the integers, primitive, each with its
+/// multiplicity, ordered by total degree and then by their terms. p is
+/// the content times the product of the factors to their
+/// multiplicities, which is checked before it returns.
+pub fn mfactor(p: MPoly) -> (rational.Rational, List[(MPoly, u32)]) {
+    let mut out = [(MPoly, u32)][]
+    if p.is_zero() { return (rq(0), out) }
+    // Each irreducible factor as often as it divides p, counted.
+    let mut all = [MPoly][]
+    factor_any(p.primitive(), &all)
+    for g in all {
+        let mut seen = false
+        for j in 0..out.len() {
+            if out[j].0 == g {
+                out[j] = (g, out[j].1 + 1)
+                seen = true
+            }
+        }
+        if !seen { out.push((g, 1)) }
+    }
+    out.sort(fn(a, b) => mbefore(a.0, b.0))
+    // The content, and the check.
+    let mut prod = mconst(p.n, rational.one())
+    for (g, k) in out { prod = prod.mul(g.pow(k as u64)) }
+    let c = p.lead() / prod.lead()
+    if prod.scale(c) != p { panic(f"poly: mfactor's factors of {shown(p)} do not multiply back to it") }
+    return (c, out)
+}

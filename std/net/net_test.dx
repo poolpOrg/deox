@@ -1,3 +1,6 @@
+// Sockets, as net.dx is built: not for a freestanding target or wasi.
+@build(os != "none" && os != "wasi")
+
 import "context"
 import "io"
 import "strings"

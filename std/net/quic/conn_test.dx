@@ -32,7 +32,7 @@ fn pair_with(cl: Limits, sl: Limits) -> Pair {
     let c = client_machine(config, cl, system_random, "server:443", 0) or panic("the client")
     let mut chain = [x509.Certificate][]
     chain.push(p.leaf)
-    let sc = ServerConfig{ chain: chain, key: p.key.clone(), alpn: h3(), params: params(), ticket_keys: [string][] }
+    let sc = ServerConfig{ chain: chain, key: p.key.clone(), alpn: h3(), params: params(), ticket_keys: [string][], early_data: false }
     let s = server_machine(sc, sl, system_random, 0) or panic("the server")
     return Pair{ c: c, s: s, now: 0, drop_server: 0, from: "client:5000", lost_to: "" }
 }

@@ -1082,7 +1082,7 @@ func TestWasmSim(t *testing.T) {
 	}
 	out, errs, code := cli(t, cache, dir, "", "test", "-target", "wasi/wasm32", "-sched=seeds:200", race)
 	m := regexp.MustCompile(`(?m)^FAIL keeps_every_increment \(seed ([0-9]+) of 200, `).FindStringSubmatch(out)
-	if code != 1 || m == nil || !strings.Contains(out, "panic: two tasks of fifty increments left ") ||
+	if code != 1 || m == nil || !strings.Contains(out, "panic: assertion failed: two tasks of fifty increments left ") ||
 		!strings.Contains(out, "rerun: deox test -sched=seed:"+m[1]+" -target wasi/wasm32 "+race+"\n") {
 		t.Errorf("-sched=seeds:200: exit %d\n%s%s", code, out, errs)
 	}

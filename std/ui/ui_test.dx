@@ -140,7 +140,8 @@ fn one(n: Node[Msg]) -> string => html(n)
     same(one(text("</p><script>alert(1)</script>")), "&lt;/p&gt;&lt;script&gt;alert(1)&lt;/script&gt;")
     // A reference already written is text like any other.
     same(one(text("&amp;")), "&amp;amp;")
-    same(one(el("script", [], [text("if (a < b && c) {}")])), "<script>if (a &lt; b &amp;&amp; c) {}</script>")
+    // A style's text is escaped as any other; a script has none (el).
+    same(one(el("style", [], [text("p > a { content: \"&\" }")])), "<style>p &gt; a { content: \"&amp;\" }</style>")
     same(one(text("été ×")), "été ×")
 }
 
@@ -315,4 +316,136 @@ fn sent[M](n: Node[M], at: int, text: string, key: string) -> Option[M] {
     let n: Node[Msg] = link("/items/3?tab=notes", [class("row"), id("item")], [text("item 3")])
     same(html(n), "<a href=\"/items/3?tab=notes\" data-ui-link class=\"row\" id=\"item\">item 3</a>")
     assert(sent(n, 2, "", "") == None, "a link's click sends no message")
+}
+
+// A URL a browser would run, or show as a page of its own, goes
+// nowhere: javascript: and vbscript: in any case, after spaces and
+// control characters and with tabs inside, and data: other than a
+// raster image's, in every attribute a browser follows. What a page
+// links to as a page, a resource or an address is kept, and raw_url
+// writes what a program means as given.
+@test fn a_url_that_would_run_goes_nowhere() {
+    let nowhere = "about:invalid#deox-unsafe-url"
+    let a = fn(url: string) -> Node[Msg] => el("a", [href(url)], [text("x")])
+    for url in [
+        "javascript:alert(1)",
+        "  JaVaScRiPt:alert(1)",
+        "\x01java\tscript:alert(1)",
+        "java\nscript:alert(1)",
+        "vbscript:msgbox(1)",
+        "data:text/html,<b>x</b>",
+        "data:image/png;base64,AAAA",
+        "livescript:x",
+    ] {
+        same(html(a(url)), f"<a href=\"{nowhere}\">x</a>")
+    }
+    for url in [
+        "https://example.com/a?b=c#d",
+        "http://example.com",
+        "/items/3?tab=notes",
+        "/a:b",
+        "#/active",
+        "?q=1",
+        "mailto:a@example.com",
+        "tel:+33100000000",
+        "1abc:def",
+        "",
+    ] {
+        same(html(a(url)), f"<a href=\"{url}\">x</a>")
+    }
+    let img = fn(url: string) -> Node[Msg] => el("img", [src(url)], [])
+    same(html(img("data:image/png;base64,AAAA")), "<img src=\"data:image/png;base64,AAAA\">")
+    same(html(img("data:image/svg+xml,<svg></svg>")), f"<img src=\"{nowhere}\">")
+    same(one(el("iframe", [src("data:text/html,x")], [])), f"<iframe src=\"{nowhere}\"></iframe>")
+    for name in ["action", "formaction", "FormAction", "xlink:href", "poster", "cite"] {
+        let n: Node[Msg] = el("form", [attr(name, "javascript:alert(1)")], [])
+        same(html(n), f"<form {name}=\"{nowhere}\"></form>")
+    }
+    // Not a URL attribute: written as given.
+    same(one(el("div", [attr("title", "javascript:x")], [])), "<div title=\"javascript:x\"></div>")
+    same(one(el("a", [raw_url("href", "javascript:void(0)")], [text("x")])), "<a href=\"javascript:void(0)\">x</a>")
+}
+
+// The patches write what html writes: a link changed to a URL that
+// would run is set to the one that goes nowhere.
+@test fn a_patch_sets_the_url_html_writes() {
+    let before: Node[Msg] = el("a", [href("/ok")], [text("x")])
+    let after: Node[Msg] = el("a", [href("javascript:alert(1)")], [text("x")])
+    let ps = diff(before, after)
+    assert(ps.len() == 1, f"{ps.len()} patches")
+    match ps[0] {
+        SetAttr(_, name, value, _) => {
+            same(name, "href")
+            same(value, "about:invalid#deox-unsafe-url")
+        }
+        _ => assert(false, "not a SetAttr")
+    }
+}
+
+// attr and flag refuse a name whose value a browser would run, an
+// inline handler or srcdoc, in any case; el refuses a text in a
+// script. Both are panics, found here through what decides them.
+@test fn a_name_or_a_child_that_would_run_is_refused() {
+    for name in ["onclick", "onmouseover", "ONLOAD", "On", "srcdoc", "SrcDoc"] {
+        assert(runs_its_value(name), f"{name} is allowed")
+    }
+    for name in ["one", "o", "title", "href", "data-on", "aria-label"] {
+        assert(!runs_its_value(name) || name == "one", f"{name} is refused")
+    }
+    assert(script_with_text("script", [text[Msg]("alert(1)")]), "a script's text")
+    assert(script_with_text("SCRIPT", [text[Msg]("alert(1)")]), "a SCRIPT's text")
+    assert(!script_with_text("script", [Node[Msg]][]), "a script with none")
+    assert(!script_with_text("style", [text[Msg]("p { color: red }")]), "a style's text")
+}
+
+// What says which code a page loads is the program's: a script's src
+// (or href, in SVG), a base's href and the href of a link that loads a
+// module or a style sheet are refused unless raw_url gives them, as
+// el decides (attrs_refused). The values lane's probes (#1249).
+@test fn a_url_of_code_is_the_programs() {
+    let none = [Node[Msg]][]
+    let evil = "https://evil.example/x.js"
+    assert(attrs_refused[Msg]("script", [src(evil)]) != "", "<script> with src(...) is allowed")
+    assert(attrs_refused[Msg]("SCRIPT", [src(evil)]) != "", "<script> with src(...) is allowed")
+    assert(attrs_refused[Msg]("script", [attr("href", evil)]) != "", "<script> with attr(...) is allowed")
+    assert(attrs_refused[Msg]("script", [attr("xlink:href", evil)]) != "", "<script> with attr(...) is allowed")
+    assert(attrs_refused[Msg]("script", [raw_url("src", "/app.js")]) == "", "<script> with raw_url(...) is refused")
+    assert(attrs_refused[Msg]("base", [href("https://evil.example/")]) != "", "<base> with href(...) is allowed")
+    assert(attrs_refused[Msg]("base", [raw_url("href", "/")]) == "", "<base> with raw_url(...) is refused")
+    assert(attrs_refused[Msg]("link", [attr("rel", "modulepreload"), href(evil)]) != "", "<link> with attr(...) is allowed")
+    assert(attrs_refused[Msg]("link", [href(evil), attr("rel", "preload StyleSheet")]) != "", "<link> with href(...) is allowed")
+    assert(attrs_refused[Msg]("link", [attr("rel", "stylesheet"), raw_url("href", "/a.css")]) == "", "<link> with attr(...) is refused")
+    // A link that loads no code, and an image, take a URL from data.
+    assert(attrs_refused[Msg]("link", [attr("rel", "icon"), href("/favicon.ico")]) == "", "<link> with attr(...) is refused")
+    assert(attrs_refused[Msg]("img", [src(evil)]) == "", "<img> with src(...) is refused")
+    // What raw_url gives is written as given.
+    same(one(el("script", [raw_url("src", "/app.js")], none)), "<script src=\"/app.js\"></script>")
+}
+
+// An SVG animation that would set a URL attribute (animate or set
+// with attributeName href, its values, to, from or by followed as a
+// URL) and a meta refresh, a redirect to wherever its content says,
+// are refused by attr (acts_on_value).
+@test fn an_attribute_that_sets_a_url_is_refused() {
+    for name in ["href", "HREF", "xlink:href", "src", "action"] {
+        assert(acts_on_value("attributeName", name), f"attributeName={name} is allowed")
+        assert(acts_on_value("attributename", name), f"attributename={name} is allowed")
+    }
+    assert(!acts_on_value("attributeName", "fill"), "attributeName=fill is refused")
+    assert(!acts_on_value("attributeName", "x"), "attributeName=x is refused")
+    assert(acts_on_value("http-equiv", "refresh"), "a meta refresh is allowed")
+    assert(acts_on_value("HTTP-EQUIV", "Refresh"), "a meta Refresh is allowed")
+    assert(!acts_on_value("http-equiv", "content-type"), "http-equiv=content-type is refused")
+    assert(!acts_on_value("values", "javascript:alert(1)"), "values alone is refused")
+    // el refuses them whatever made the attribute, raw_url included.
+    assert(attrs_refused[Msg]("animate", [
+        attr("attributeName", "href"),
+        attr("values", "javascript:alert(1)"),
+    ]) != "", "an animated href")
+    assert(attrs_refused[Msg]("set", [raw_url("attributeName", "xlink:href")]) != "", "a set xlink:href through raw_url")
+    assert(attrs_refused[Msg]("meta", [
+        attr("http-equiv", "refresh"),
+        attr("content", "0;url=https://evil.example/"),
+    ]) != "", "a meta refresh")
+    assert(attrs_refused[Msg]("animate", [attr("attributeName", "opacity"), attr("values", "0;1")]) == "", "an animated opacity")
 }

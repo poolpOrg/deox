@@ -1,0 +1,17 @@
+struct Leaf {
+    id: string
+}
+
+fn (l: own Leaf) drop() => println(f"drop leaf {l.id}")
+
+struct Head {
+    id: string
+    leaf: ref Leaf
+}
+
+fn (h: own Head) drop() => println(f"drop head {h.id}, leaf {h.leaf.id}")
+
+fn main() {
+    let h = Head{ id: "h", leaf: ref Leaf{ id: "l" } }
+    println("end")
+}

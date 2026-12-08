@@ -346,9 +346,10 @@ fn a_long_seal_takes_the_same_time(k: string) {
         let sealed = must(seal_with(st, pt, aad))
         let mut m = mac_of(st, aad)
         let mut ct = ""
-        crypt(st, pt, &ct, &m, false)
+        let mut none: poly1305.Mac? = None
+        crypt(st, pt, &ct, &none)
         let c = ct
         m.update(c)
-        assert(sealed == c + finish(&m, aad.len(), n), f"the tag of {n} bytes")
+        assert(sealed == c + finish(m, aad.len(), n), f"the tag of {n} bytes")
     }
 }

@@ -1289,3 +1289,32 @@ fn never_reads(l: Listener, go: chan ()) {
     discard os.remove_all(dir)
     return Ok
 }
+
+// A server that requires client certificates names the authorities it
+// trusts for them: without roots it is not built, as the system's
+// would vouch for any certificate a public authority issued; with
+// client_roots_system it is, on purpose.
+@test fn a_server_requiring_client_certificates_names_its_roots() -> ()! {
+    let dir = pki() or return Ok
+    let mut cfg = server_cfg(dir, "server")
+    cfg.require_client_cert = true
+    match server_context(cfg) {
+        Err(Config(detail)) => assert(strings.contains(detail, "roots_file or roots_dir") && strings.contains(detail, "client_roots_system"), detail)
+        Err(e)              => panic(f"another error: {e.message()}")
+        Ok(_)               => panic("built with the system's roots, unasked")
+    }
+    let mut system = cfg
+    system.client_roots_system = true
+    discard server_context(system)?
+    let mut named = cfg
+    named.roots_file = dir + "/ca.pem"
+    discard server_context(named)?
+    // A server that does not require them is built as before.
+    discard server_context(server_cfg(dir, "server"))?
+    // A listener says which it is.
+    let l = listen("127.0.0.1:0", named)?
+    assert(l.requires_client_cert(), "a listener requiring client certificates says so")
+    let plain = listen("127.0.0.1:0", server_cfg(dir, "server"))?
+    assert(!plain.requires_client_cert(), "one that does not, says not")
+    return Ok
+}

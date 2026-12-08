@@ -141,6 +141,9 @@ struct Sent {
     frames: List[Frame]
     eliciting: bool
     phase: bool
+    // A 0-RTT packet's, which a server that declines early data never
+    // reads: its frames go again in 1-RTT.
+    early: bool
 }
 
 // A range of packet numbers received, lo to hi.
@@ -308,6 +311,9 @@ struct StreamState {
     stop_sent: bool
     max_pending: bool
     signaled: bool
+    // A client's stream opened as early (open_stream_early), whose
+    // first bytes may go in 0-RTT; a server's whose data came in 0-RTT.
+    early: bool
 }
 
 fn stream(id: u64, can_send: bool, can_recv: bool, send_max: u64, recv_max: u64) -> StreamState {
@@ -317,6 +323,7 @@ fn stream(id: u64, can_send: bool, can_recv: bool, send_max: u64, recv_max: u64)
         unacked: 0, reset_sent: false, stopped: None,
         in_order: reasm(), ready: [string][], ready_len: 0, read_off: 0, recv_max: recv_max, recv_highest: 0,
         final_size: None, peer_reset: None, reset_seen: false, fin_seen: false, stop_sent: false, max_pending: false, signaled: false,
+        early: false,
     }
 }
 
@@ -457,6 +464,21 @@ struct Machine {
     path_challenge: string
     path_deadline: int
     old_peer: string
+    // 0-RTT (RFC 9001 §4.6): the keys of the client's early data, a
+    // client's to write with and a server's to read with; a client's
+    // early data, none (0), offered (1), taken (2) or declined (3); a
+    // server's 0-RTT packets that came before its keys, held until
+    // the ClientHello says whether early data is taken, at most
+    // max_early_held; and whether the packet being read is one.
+    // Kept in a list, none or one, off the task's stack: a Machine
+    // lives in its connection task's frame.
+    early_keys: List[Keys]
+    early_state: int
+    early_held: List[(string, Header, string)]
+    in_early: bool
+    // The streams opened as early (a client's) or whose data came in
+    // 0-RTT (a server's), kept after the streams are done with.
+    early_streams: Set[u64]
 }
 
 fn machine(is_client: bool, lim: Limits, hs: Handshake, random: fn(int) -> string, now: int) -> Machine {
@@ -478,6 +500,7 @@ fn machine(is_client: bool, lim: Limits, hs: Handshake, random: fn(int) -> strin
         rtt: rtt(), cc: newreno(datagram_size as u64), pacer: Pacer{ tokens: 10 * datagram_size as u64, last: now },
         paced_until: 0, in_flight: 0, pto_count: 0, probes: 0, peer_max_ack_delay: ack_delay, first_sample_at: 0, stats: stats(),
         flood_start: now, challenges: 0, empties: 0, dgram_out: [string][], dgram_in: [string][], path_challenge: "", path_deadline: 0, old_peer: "",
+        early_keys: [Keys][], early_state: 0, early_held: [(string, Header, string)][], in_early: false, early_streams: [u64]{},
     }
 }
 
@@ -862,8 +885,13 @@ fn (m: mut Machine) feed(datagram: string, from: string, now: int) {
     let elsewhere = !m.is_client && m.peer.len() > 0 && from != m.peer
     if elsewhere && !m.complete { return }
     if !m.is_client && !m.started {
-        // A client's first datagram is padded to 1200 bytes (§14.1).
-        if datagram.len() < datagram_size { return }
+        // A client's first datagram is padded to 1200 bytes (§14.1); a
+        // 0-RTT one that came first is held, and sends nothing.
+        let first_early = match parse_header(datagram, 0, local_cid_len) {
+            Ok(h)  => h.kind == PacketType.ZeroRtt
+            Err(_) => false
+        }
+        if datagram.len() < datagram_size && !first_early { return }
     }
     if !elsewhere { m.bytes_recv += datagram.len() as u64 }
     m.stats.received += 1
@@ -874,15 +902,21 @@ fn (m: mut Machine) feed(datagram: string, from: string, now: int) {
             Err(_) => return
         }
         let next = h.end
-        if !m.packet(datagram, h, from) { return }
+        if !m.packet(datagram, h, from) { break }
         // A packet that moved the connection: the rest of the datagram
         // is on the new path.
         at = next
     }
+    // 0-RTT that came before the ClientHello whose keys it needs.
+    if !m.is_client && !m.closing() { m.read_held_early() }
 }
 
 // One packet of a datagram; false to drop the rest of the datagram.
 fn (m: mut Machine) packet(datagram: string, h: Header, from: string) -> bool {
+    if h.kind == PacketType.ZeroRtt {
+        if h.version != version1 { return false }
+        return m.early_packet(datagram, h, from)
+    }
     let i: int = match h.kind {
         Initial            => 0
         Handshake          => 1
@@ -993,6 +1027,93 @@ fn (m: mut Machine) packet(datagram: string, h: Header, from: string) -> bool {
         m.drop_keys(0)
     }
     return true
+}
+
+// How many 0-RTT packets a server holds for keys it has not yet.
+let max_early_held: int = 16
+
+// A 0-RTT packet: a server's to read under the early keys once its
+// ClientHello took the early data, never a client's. One that comes
+// before the ClientHello is held for it; one after the handshake, or
+// whose early data was declined, is dropped unread (RFC 9001 §4.6.2,
+// §5.7).
+fn (m: mut Machine) early_packet(datagram: string, h: Header, from: string) -> bool {
+    if m.is_client || m.complete { return true }
+    if m.started && !m.dcid_is_ours(h) && h.dcid != m.initial_dcid { return true }
+    let keys = match m.early_keys.get(0) {
+        Some(k) => k.copy()
+        None    => {
+            // Before the ClientHello's keys: held, a few, to be read
+            // once it says whether early data is taken.
+            if m.spaces[1].read == None && m.early_held.len() < max_early_held { m.early_held.push((datagram, h, from)) }
+            return true
+        }
+    }
+    let p = match unprotect(keys, datagram, h, m.spaces[2].largest_recv()) {
+        Ok(p)  => p
+        Err(_) => return true
+    }
+    if p.reserved() != 0 {
+        m.close_with(fail(protocol_violation, 0, "a packet with its reserved bits set"))
+        return false
+    }
+    if m.spaces[2].seen(p.pn) { return true }
+    let frames = match parse_frames(p.payload) {
+        Ok(f)  => f
+        Err(e) => {
+            m.close_with(e)
+            return false
+        }
+    }
+    if frames.len() == 0 {
+        m.close_with(fail(protocol_violation, 0, "a packet with no frames"))
+        return false
+    }
+    m.spaces[2].record(p.pn)
+    m.spaces[2].largest_recv_time = m.now
+    m.idle_deadline = m.now + m.idle_timeout
+    let mut eliciting = false
+    m.in_early = true
+    for f in frames {
+        if f.is_ack_eliciting() { eliciting = true }
+        if !allowed_early(f) {
+            m.in_early = false
+            m.close_with(fail(protocol_violation, f.kind(), f"a frame of type 0x{f.kind():x} in a 0-RTT packet"))
+            return false
+        }
+        match m.frame(2, f) {
+            Ok(_)  => { }
+            Err(e) => {
+                m.in_early = false
+                m.close_with(e)
+                return false
+            }
+        }
+        if m.closing() {
+            m.in_early = false
+            return false
+        }
+    }
+    m.in_early = false
+    if eliciting {
+        m.spaces[2].ack_pending = true
+        m.spaces[2].eliciting_unacked += 1
+        if m.spaces[2].ack_deadline == None { m.spaces[2].ack_deadline = Some(m.now + ack_delay) }
+    }
+    return true
+}
+
+// What a 0-RTT packet may not carry (RFC 9000 §12.4, Table 3).
+fn allowed_early(f: Frame) -> bool {
+    return match f {
+        Ack(_, _, _, _, _)    => false
+        Crypto(_, _)          => false
+        HandshakeDone         => false
+        NewToken(_)           => false
+        PathResponse(_)       => false
+        RetireConnectionId(_) => false
+        _                     => true
+    }
 }
 
 // A Retry for this client's first Initials (§17.2.5.2): its tag
@@ -1315,7 +1436,7 @@ fn (m: mut Machine) on_crypto(i: int, off: u64, data: string) -> ()! {
 fn (m: mut Machine) drain_handshake() {
     while let Some(ev) = m.hs.poll() {
         match ev {
-            Send(level, data) => {
+            Send(level, data)      => {
                 let i = level_index(level)
                 m.spaces[i].crypto_out = m.spaces[i].crypto_out + data
             }
@@ -1323,22 +1444,86 @@ fn (m: mut Machine) drain_handshake() {
                 let i = level_index(level)
                 m.spaces[i].read = Some(keys(suite, read))
                 m.spaces[i].write = Some(keys(suite, write))
+                // A client with 1-RTT keys sends no more 0-RTT (RFC
+                // 9001 §4.9.3).
+                if m.is_client && i == 2 { m.early_keys.clear() }
             }
-            Complete          => {
+            Complete               => {
                 m.complete = true
                 if m.state == State.Handshaking { m.state = State.Established }
                 if !m.is_client {
                     // The server's handshake is confirmed when it is
-                    // complete (RFC 9001 §4.1.2).
+                    // complete (RFC 9001 §4.1.2). A 0-RTT packet from
+                    // here on is not read.
                     m.confirmed = true
                     m.control.push(Frame.HandshakeDone)
                     m.drop_keys(1)
+                    m.early_keys.clear()
+                    m.early_held.clear()
                 }
                 m.issue_cids()
                 m.events.push(ConnEvent.Connected)
             }
+            Early(suite, secret)   => {
+                m.early_keys.clear()
+                m.early_keys.push(keys(suite, secret))
+                if m.is_client {
+                    m.early_state = 1
+                    m.early_limits()
+                }
+            }
+            EarlyOutcome(accepted) => if accepted { m.early_state = 2 } else { m.early_declined() }
         }
     }
+}
+
+// A client offering early data: what it sends in 0-RTT stays within
+// the parameters of the server that gave the ticket (RFC 9000 §7.4.1),
+// until the server's own come.
+fn (m: mut Machine) early_limits() {
+    let held = m.hs.offered or return
+    let p = match decode_params(held.params, true) {
+        Ok(p)  => p
+        Err(_) => {
+            m.early_state = 0
+            m.early_keys.clear()
+            return
+        }
+    }
+    m.send_max_data = p.initial_max_data
+    m.peer_max_bidi = p.initial_max_streams_bidi
+    m.peer_max_uni = p.initial_max_streams_uni
+    m.peer_params = Some(p)
+}
+
+// The server declined the client's early data: what went in 0-RTT goes
+// again in 1-RTT, once (RFC 9001 §4.6.2); the streams opened as early
+// carry on as any other.
+fn (m: mut Machine) early_declined() {
+    m.early_state = 3
+    m.early_keys.clear()
+    let mut kept = [Sent][]
+    let mut again = [Frame][]
+    for p in m.spaces[2].sent {
+        if p.early {
+            m.in_flight -= p.size as u64
+            for f in p.frames { again.push(f) }
+        } else {
+            kept.push(p)
+        }
+    }
+    m.spaces[2].sent = kept
+    for f in again { m.requeue(2, f) }
+}
+
+// The 0-RTT packets a server held for keys it now has, or will never
+// have: read now, or dropped.
+fn (m: mut Machine) read_held_early() {
+    if m.early_held.len() == 0 || m.spaces[1].read == None { return }
+    let held = m.early_held
+    m.early_held = [(string, Header, string)][]
+    if m.early_keys.len() == 0 { return }
+    for (d, h, from) in held { discard m.early_packet(d, h, from) }
 }
 
 // The peer's transport parameters, checked against the IDs the
@@ -1567,6 +1752,10 @@ fn (m: mut Machine) stream_known(kind: u64, id: u64, receiving: bool) -> bool! {
 fn (m: mut Machine) on_stream(kind: u64, id: u64, off: u64, data: string, fin: bool) -> ()! {
     if data.len() == 0 && !fin { m.empty_frame(kind)? }
     if !m.stream_known(kind, id, true)? { return Ok(()) }
+    if m.in_early {
+        m.streams[id].early = true
+        m.early_streams.insert(id)
+    }
     let end = off + data.len() as u64
     if m.streams[id].peer_reset != None { return Ok(()) }
     if let Some(n) = m.streams[id].final_size {
@@ -1663,7 +1852,10 @@ fn (m: mut Machine) open_stream(bidi: bool) -> Result[u64, StreamError] {
         Some(p) => p
         None    => return Err(StreamError.Closed)
     }
-    if !m.spaces[2].write.is_some() { return Err(StreamError.Closed) }
+    // A stream opened as early before the 1-RTT keys: its bytes go in
+    // 0-RTT, within the ticket's server's parameters.
+    let early_now = m.is_client && m.early_state == 1 && m.early_keys.len() > 0
+    if !m.spaces[2].write.is_some() && !early_now { return Err(StreamError.Closed) }
     let opened = if bidi { m.opened_bidi } else { m.opened_uni }
     let max = if bidi { m.peer_max_bidi } else { m.peer_max_uni }
     if opened >= max {
@@ -1687,6 +1879,27 @@ fn (m: Machine) check_send(id: u64) -> Result[(), StreamError] {
         return Err(StreamError.NoStream)
     }
     return Ok(())
+}
+
+/// Opens a stream whose first bytes may go in 0-RTT, before the
+/// handshake ends: a client's, with a ticket that allows early data, its
+/// config's early_data set and its ClientHello not yet answered.
+/// Otherwise, or when the server declines, the bytes go in 1-RTT, once.
+/// What is written to it is to be safe to replay (RFC 8446 §8).
+fn (m: mut Machine) open_stream_early(bidi: bool) -> Result[u64, StreamError] {
+    if !(m.is_client && m.early_state == 1 && m.early_keys.len() > 0) { return m.open_stream(bidi) }
+    let id = m.open_stream(bidi)?
+    m.streams[id].early = true
+    m.early_streams.insert(id)
+    return Ok(id)
+}
+
+/// Whether a stream's data went or came in 0-RTT and was taken: a
+/// client's opened as early once the server took its early data, a
+/// server's whose data came in 0-RTT.
+fn (m: Machine) stream_early(id: u64) -> bool {
+    if !m.early_streams.contains(id) { return false }
+    return !m.is_client || m.early_state == 2
 }
 
 /// Queues data on a stream. It goes as the peer's windows allow;
@@ -1886,6 +2099,22 @@ fn (m: mut Machine) poll_send(now: int) -> (string, string)? {
         used += size
         plans.push((i, frames, eliciting))
     }
+    // A client's early data, in 0-RTT, while it has no 1-RTT keys: in
+    // the same datagram as its Initial, where there is room (index 3).
+    if m.is_client && !closing && m.early_state == 1 && m.early_keys.len() > 0 && !m.spaces[2].write.is_some() {
+        let overhead = m.header_len(3) + seal_len
+        if used + overhead + 32 <= budget {
+            let mut out = [Frame][]
+            let mut left = budget - used - overhead
+            if data_ok { m.gather_streams_of(&out, &left, true) }
+            if out.len() > 0 {
+                let mut size = overhead
+                for f in out { size += frame_len(f) }
+                used += size
+                plans.push((3, out, true))
+            }
+        }
+    }
     if closing { m.close_send = false }
     if plans.len() == 0 { return None }
     // A datagram with an Initial is 1200 bytes at least, a client's
@@ -1916,7 +2145,9 @@ fn frame_len(f: Frame) -> int {
 // The length of the next packet's header in a space, its packet number
 // included.
 fn (m: Machine) header_len(i: int) -> int {
-    let n = pn_len(m.spaces[i].next_pn, m.spaces[i].largest_acked)
+    // 3 is 0-RTT: a long header in the 1-RTT packet number space.
+    let s = if i == 3 { 2 } else { i }
+    let n = pn_len(m.spaces[s].next_pn, m.spaces[s].largest_acked)
     if i == 2 { return 1 + m.dcid.len() + n }
     let scid = m.local_cids[0].cid.len()
     let token = if i == 0 { varint_len(m.token.len() as u64) + m.token.len() } else { 0 }
@@ -2120,6 +2351,12 @@ fn (m: mut Machine) on_datagram(f: Frame, data: string) -> ()! {
 
 // STREAM frames, the streams taken in turn, as the windows allow.
 fn (m: mut Machine) gather_streams(out: mut List[Frame], left: mut int) {
+    m.gather_streams_of(&out, &left, false)
+}
+
+// STREAM frames as gather_streams makes them, of the streams opened as
+// early alone when early_only: what a client sends in 0-RTT.
+fn (m: mut Machine) gather_streams_of(out: mut List[Frame], left: mut int, early_only: bool) {
     let mut ids = m.streams.keys()
     ids.sort(fn(a: u64, b: u64) -> bool { return a < b })
     let n = ids.len()
@@ -2133,6 +2370,7 @@ fn (m: mut Machine) gather_streams(out: mut List[Frame], left: mut int) {
         // stream would share its queue, and the first change to the
         // queue below would copy it whole, a frame at a time.
         if !m.streams[id].can_send || m.streams[id].reset_sent || m.streams[id].fin_sent { continue }
+        if early_only && !m.streams[id].early { continue }
         let out_len = m.streams[id].out_len
         let sent = m.streams[id].sent
         let send_max = m.streams[id].send_max
@@ -2173,21 +2411,27 @@ fn (m: mut Machine) gather_streams(out: mut List[Frame], left: mut int) {
 
 // The packet of a space with frames, sealed, and recorded until it is
 // acknowledged.
-fn (m: mut Machine) seal(i: int, frames: List[Frame], eliciting: bool) -> string {
+fn (m: mut Machine) seal(at: int, frames: List[Frame], eliciting: bool) -> string {
+    // 3 is 0-RTT: the 1-RTT space's numbers, a long header, the early
+    // keys (RFC 9001 §5.6).
+    let early = at == 3
+    let i = if early { 2 } else { at }
     let pn = m.spaces[i].next_pn
     m.spaces[i].next_pn += 1
     let n = pn_len(pn, m.spaces[i].largest_acked)
     let payload = encode_frames(frames)
-    let header = if i == 2 {
+    let header = if early {
+        long_header(PacketType.ZeroRtt, version1, m.dcid, m.local_cids[0].cid, "", pn, n, payload.len() + seal_len)
+    } else if i == 2 {
         short_header(m.dcid, false, m.phase, pn, n)
     } else {
         let kind = if i == 0 { PacketType.Initial } else { PacketType.Handshake }
         long_header(kind, version1, m.dcid, m.local_cids[0].cid, if i == 0 { m.token } else { "" }, pn, n, payload.len() + seal_len)
     }
-    let keys = m.spaces[i].write.copy() or panic("quic: write keys")
+    let keys = if early { (m.early_keys.get(0) or panic("quic: early keys")).copy() } else { m.spaces[i].write.copy() or panic("quic: write keys") }
     let packet = protect(keys, header, pn, payload)
     if eliciting {
-        m.spaces[i].sent.push(Sent{ pn: pn, time: m.now, size: packet.len(), frames: frames, eliciting: true, phase: m.phase })
+        m.spaces[i].sent.push(Sent{ pn: pn, time: m.now, size: packet.len(), frames: frames, eliciting: true, phase: m.phase, early: early })
         m.in_flight += packet.len() as u64
         m.spaces[i].last_eliciting = Some(m.now)
         if m.probes > 0 { m.probes -= 1 }
@@ -2196,7 +2440,7 @@ fn (m: mut Machine) seal(i: int, frames: List[Frame], eliciting: bool) -> string
             m.eliciting_since_recv = true
         }
     }
-    if i == 2 {
+    if i == 2 && !early {
         m.phase_sent += 1
         // Past the confidentiality limit, the next phase (RFC 9001 §6.6).
         if m.phase_sent >= m.lim.key_update_after { discard m.start_key_update() }

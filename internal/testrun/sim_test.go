@@ -51,7 +51,7 @@ func TestSimLostUpdate(t *testing.T) {
 	if res.Failed != 1 || m == nil {
 		t.Fatalf("under the seeds 1 to 200: want the test failed under one, named:\n%s", out)
 	}
-	const panicked = "panic: two deposits of one left a balance of 1"
+	const panicked = "panic: assertion failed: two deposits of one left a balance of 1"
 	rerun := "rerun: deox test -sched=seed:" + m[1] + " " + dir
 	for _, want := range []string{panicked, rerun} {
 		if !strings.Contains(out, want) {
@@ -257,7 +257,7 @@ func TestSimAtomicRace(t *testing.T) {
 	}
 	res, out := run(seedRange(200))
 	m := regexp.MustCompile(`(?m)^FAIL keeps_every_increment \(seed ([0-9]+) of 200, `).FindStringSubmatch(out)
-	if res.Failed != 1 || m == nil || !strings.Contains(out, "panic: two tasks of fifty increments left ") {
+	if res.Failed != 1 || m == nil || !strings.Contains(out, "panic: assertion failed: two tasks of fifty increments left ") {
 		t.Fatalf("under the seeds 1 to 200: want an increment lost under one, named:\n%s", out)
 	}
 	seed, _ := strconv.ParseUint(m[1], 10, 64)

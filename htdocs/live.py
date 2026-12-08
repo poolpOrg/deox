@@ -33,13 +33,17 @@ Two more things on the server stop the first three without a word:
 server disk
     A full disk stops the pull and the rebuild both, and it has filled
     twice. /api/health states what is free on it: under 2 GiB, the
-    margin under which the updater warns, it is stale.
+    margin under which the updater warns, it is stale, and so it is when
+    the last day's loss, from the server's own hourly log, would bring it
+    under the 1 GiB a build needs within three days.
 
 server deploy
     The updater, the sandbox and the units are installed by
-    deploy/setup.sh alone, which writes the last commit of what it
-    installs in DEPLOY, and /api/health states it: it must be the last
-    commit of main that changed them.
+    deploy/setup.sh alone, which writes the commit it ran from in
+    DEPLOY, as the self-update does since, and /api/health states it:
+    deploy/ at that commit must be deploy/ at main's head, the notes and
+    the tests aside, unless the self-update is pinned; a self-update
+    that failed its checks is a failure.
 
 A site built before revision.txt, and a service built before
 /api/revision or before /api/health said these, are reported as that,
@@ -311,6 +315,9 @@ DEPLOYED = ["deploy", ":!deploy/README.md", ":!deploy/test-*"]
 # warn_free_mb (deploy/update-playground.sh).
 DISK_WARN_MIB = 2048
 
+# The free space a build needs, in MiB: the updater's min_free_mb.
+DISK_BUILD_MIB = 1024
+
 
 def server_health(opts):
     """The lines of /api/health after "ok", as a dict."""
@@ -318,7 +325,7 @@ def server_health(opts):
     lines = body.decode(errors="replace").splitlines()
     if code != 200 or not lines or lines[0] != "ok":
         raise CannotTell(f"{opts.site}/api/health: status {code}, {body[:200]!r}")
-    return dict(line.split(" ", 1) for line in lines[1:] if " " in line)
+    return dict((line.split(" ", 1) + [""])[:2] for line in lines[1:] if line)
 
 
 def server_disk(rep, opts, health):
@@ -329,32 +336,65 @@ def server_disk(rep, opts, health):
                     "`df -h /` on the server says what is free")
         return
     free = int(free)
+    text = f"{free} MiB free"
+    # The trend, from the server's own hourly log: live.py keeps nothing
+    # between runs. A day's loss that would bring the disk under the
+    # build's margin within three days is stale before the disk is low.
+    lost = None
+    ago = health.get("free_mib_day_ago", "")
+    if ago.isdigit():
+        lost = int(ago) - free
+        text += f", {lost} fewer than a day ago" if lost >= 0 else f", {-lost} more than a day ago"
+    report = health.get("disk_report", "").split()
+    if len(report) == 4 and report[1].isdigit() and report[3].isdigit():
+        text += f"; the weekly count: {report[1]} old kernels, /var/log {report[3]} MiB"
+    hint = ("the site's pull and the playground's rebuild stop when it is full; on the server, "
+            "`/opt/deox/bin/update-playground disk` says what holds it, and deploy/README.md, \"When the disk "
+            "fills\", what to clear")
     if free < DISK_WARN_MIB:
-        rep.stale("server disk", f"{free} MiB free, under {DISK_WARN_MIB}: the site's pull and the playground's "
-                  "rebuild stop when it is full; on the server, `/opt/deox/bin/update-playground disk` says what "
-                  "holds it, and deploy/README.md, \"When the disk fills\", what to clear")
+        rep.stale("server disk", f"{text}, under {DISK_WARN_MIB}: {hint}")
         return
-    rep.ok("server disk", f"{free} MiB free")
+    if lost is not None and lost > 0 and free - 3 * lost < DISK_BUILD_MIB:
+        rep.stale("server disk", f"{text}: at that rate it is under the {DISK_BUILD_MIB} MiB a build needs within "
+                  f"three days; {hint}")
+        return
+    rep.ok("server disk", text)
 
 
 def server_deploy(rep, opts, health, head):
-    """What deploy/setup.sh installed is main's."""
-    want = git("log", "-1", "--format=%H", head, "--", *DEPLOYED).decode().strip()
+    """What deploy/setup.sh installed is main's: deploy/ at the commit it
+    ran from, the notes and the tests aside, is the same as at main's
+    head. The commit is the checkout's, a shallow clone's included, so
+    it is the content that is compared, not the commit."""
     have = health.get("deploy", "")
     if not is_commit(have):
         rep.missing("server deploy", "/api/health names no commit of deploy/: setup.sh ran before it recorded one, "
                     "or the service was built before it said it; on the server, deploy/setup.sh run again from a "
                     "checkout of main records it")
         return
-    if have == want:
-        rep.ok("server deploy", f"the updater, the sandbox and the units are installed from deploy/ at {short(want)}, "
-               "main's")
+    failed = health.get("deploy_failed", "")
+    if is_commit(failed):
+        rep.failed("server deploy", f"the self-update of {short(failed)} failed its checks and installed nothing; "
+                   "on the server, `journalctl -p warning -u deox-play-update` says why")
         return
-    n = git("rev-list", "--count", f"{have}..{want}", "--", *DEPLOYED, check=False)
-    count = f"{int(n)} change{'s' if int(n) != 1 else ''} of deploy/ behind" if n else "not a commit this checkout holds"
-    rep.stale("server deploy", f"the updater, the sandbox and the units are installed from deploy/ at {short(have)} and "
-              f"main's are at {short(want)}: {count}; on the server, deploy/setup.sh run from a checkout of main "
-              "installs them")
+    pinned = "deploy_pinned" in health
+    if git("cat-file", "-e", f"{have}^{{commit}}", check=False) is None:
+        raise CannotTell(f"the server's deploy/ is installed from {short(have)}, a commit this checkout does not hold; "
+                         "fetch it, or it was never pushed")
+    differs = subprocess.run(["git", "-C", ROOT, "diff", "--quiet", have, head, "--", *DEPLOYED]).returncode
+    if differs == 0:
+        rep.ok("server deploy", f"the updater, the sandbox and the units are installed from {short(have)}, whose "
+               "deploy/ is main's" + (", and the self-update is pinned" if pinned else ""))
+        return
+    if pinned:
+        rep.ok("server deploy", f"pinned by /opt/deox/PIN at {short(have)}, whose deploy/ is not main's: the "
+               "self-update waits for the pin to go")
+        return
+    n = git("rev-list", "--count", f"{have}..{head}", "--", *DEPLOYED, check=False)
+    count = f"{int(n)} change{'s' if int(n) != 1 else ''} of deploy/ behind" if n and int(n) else "a deploy/ that main never had"
+    rep.stale("server deploy", f"the updater, the sandbox and the units are installed from {short(have)}, and deploy/ "
+              f"there is not main's: {count}; on the server, deploy/setup.sh run from a fresh clone of main installs "
+              "them (deploy/README.md)")
 
 
 def playground_probe(rep, opts, head):
