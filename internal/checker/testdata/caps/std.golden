@@ -197,6 +197,7 @@ net/quic.Conn.migrate net
 net/quic.Handshake.feed clock random
 net/quic.client_handshake clock random
 net/quic.dial net clock random
+net/quic.dial_ip_until net clock random
 net/quic.dial_until net clock random
 net/quic.listen net clock random
 net/quic.load_server_config fs
