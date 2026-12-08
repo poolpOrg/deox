@@ -320,3 +320,181 @@ fn rpass_back5_f64(twr: []f64, twi: []f64, n: int, w: mut []f64, xo: int, yo: in
         }
     }
 }
+
+// The Y_r[k1] of lanes_f64 sequences, as rget puts them.
+fn vget_f64(twr: []f64, twi: []f64, w: mut []f64, o: int, t: int, s: int, k1: int, r: int, e: int, zr: Simd[f64, 4], zi: Simd[f64, 4]) {
+    let at = o + t * r
+    if r == 0 {
+        zr.store(&w, at + s * (2 * k1 - 1))
+        zi.store(&w, at + s * 2 * k1)
+    } else {
+        let wr = Simd[f64, 4].splat(twr[e])
+        let wi = Simd[f64, 4].splat(twi[e])
+        (zr * wr + zi * wi).store(&w, at + s * (2 * k1 - 1))
+        (zi * wr - zr * wi).store(&w, at + s * 2 * k1)
+    }
+}
+
+// rpass on the sequences 0 to tv − 1.
+fn rpass_f64(twr: []f64, twi: []f64, n: int, w: mut []f64, xo: int, yo: int, s: int, m: int, p: int, tv: int) {
+
+    let t = s / p
+    let big = p * m
+    let hm = (m - 1) / 2
+    let hp = (p - 1) / 2
+    let ps = n / p
+    let st = n / big
+    // k1 = 0: a transform of p real values, its outputs 0 to hp.
+    let mut q: int = 0
+    while q < tv {
+        let z0 = Simd[f64, 4].load(w, xo + q)
+        let mut sum = Simd[f64, 4].load(w, xo + q + t) + Simd[f64, 4].load(w, xo + q + t * (p - 1))
+        for j in 2..hp + 1 { sum = sum + (Simd[f64, 4].load(w, xo + q + t * j) + Simd[f64, 4].load(w, xo + q + t * (p - j))) }
+        (z0 + sum).store(&w, yo + q)
+        for u in 1..hp + 1 {
+            let mut re = z0
+            let mut im = Simd[f64, 4].splat(0.0)
+            let mut e: int = 0
+            for j in 1..hp + 1 {
+                e += u
+                if e >= p { e -= p }
+                let a = Simd[f64, 4].load(w, xo + q + t * j)
+                let b = Simd[f64, 4].load(w, xo + q + t * (p - j))
+                re = re + Simd[f64, 4].splat(twr[e * ps]) * (a + b)
+                im = im + Simd[f64, 4].splat(twi[e * ps]) * (a - b)
+            }
+            let k = m * u
+            (re).store(&w, yo + q + t * (2 * k - 1))
+            (im).store(&w, yo + q + t * 2 * k)
+        }
+        q += lanes_f64
+    }
+    // k1 from 1: a transform of p complex values, the Y_r[k1] turned.
+    let mut zr = List[Simd[f64, 4]].filled(p, Simd[f64, 4].splat(0.0))
+    let mut zi = List[Simd[f64, 4]].filled(p, Simd[f64, 4].splat(0.0))
+    for k1 in 1..hm + 1 {
+        q = 0
+        while q < tv {
+            for r in 0..p {
+                let yr = Simd[f64, 4].load(w, xo + q + t * (r + p * (2 * k1 - 1)))
+                let yi = Simd[f64, 4].load(w, xo + q + t * (r + p * 2 * k1))
+                if r == 0 {
+                    zr[0] = yr
+                    zi[0] = yi
+                } else {
+                    let wr = Simd[f64, 4].splat(twr[r * k1 * st])
+                    let wi = Simd[f64, 4].splat(twi[r * k1 * st])
+                    zr[r] = yr * wr - yi * wi
+                    zi[r] = yr * wi + yi * wr
+                }
+            }
+            let mut sr = zr[1] + zr[p - 1]
+            let mut si = zi[1] + zi[p - 1]
+            for j in 2..hp + 1 {
+                sr = sr + (zr[j] + zr[p - j])
+                si = si + (zi[j] + zi[p - j])
+            }
+            vput_f64(&w, yo + q, t, big, k1, zr[0] + sr, zi[0] + si)
+            for u in 1..hp + 1 {
+                let mut mr = zr[0]
+                let mut mi = zi[0]
+                let mut nr = Simd[f64, 4].splat(0.0)
+                let mut ni = Simd[f64, 4].splat(0.0)
+                let mut e: int = 0
+                for j in 1..hp + 1 {
+                    e += u
+                    if e >= p { e -= p }
+                    let cs = Simd[f64, 4].splat(twr[e * ps])
+                    let sn = Simd[f64, 4].splat(-twi[e * ps])
+                    mr = mr + cs * (zr[j] + zr[p - j])
+                    mi = mi + cs * (zi[j] + zi[p - j])
+                    nr = nr + sn * (zi[j] - zi[p - j])
+                    ni = ni + sn * (zr[j] - zr[p - j])
+                }
+                // −i·Σ sin·d = (Σ sin·d.im, −Σ sin·d.re)
+                vput_f64(&w, yo + q, t, big, k1 + m * u, mr + nr, mi - ni)
+                vput_f64(&w, yo + q, t, big, k1 + m * (p - u), mr - nr, mi + ni)
+            }
+            q += lanes_f64
+        }
+    }
+}
+
+// rpass_back on the sequences 0 to tv − 1.
+fn rpass_back_f64(twr: []f64, twi: []f64, n: int, w: mut []f64, xo: int, yo: int, t: int, m: int, p: int, tv: int) {
+
+    let s = t * p
+    let big = p * m
+    let hm = (m - 1) / 2
+    let hp = (p - 1) / 2
+    let ps = n / p
+    let st = n / big
+    // k1 = 0: the bins m·u, whose inverse transform of p is real.
+    let mut q: int = 0
+    while q < tv {
+        let x0 = Simd[f64, 4].load(w, xo + q)
+        for r in 0..p {
+            let mut acc = Simd[f64, 4].splat(0.0)
+            let mut e: int = 0
+            for u in 1..hp + 1 {
+                e += r
+                if e >= p { e -= p }
+                let k = m * u
+                let vr = Simd[f64, 4].load(w, xo + q + t * (2 * k - 1))
+                let vi = Simd[f64, 4].load(w, xo + q + t * 2 * k)
+                // Re(e^(2πi·r·u/p)·V) = cos·vr − sin·vi
+                acc = acc + (Simd[f64, 4].splat(twr[e * ps]) * vr + Simd[f64, 4].splat(twi[e * ps]) * vi)
+            }
+            (x0 + (acc + acc)).store(&w, yo + q + t * r)
+        }
+        q += lanes_f64
+    }
+    // k1 from 1: the bins k1 + m·k2, an inverse transform of p, turned
+    // back by the conjugate twiddles.
+    let mut vr = List[Simd[f64, 4]].filled(p, Simd[f64, 4].splat(0.0))
+    let mut vi = List[Simd[f64, 4]].filled(p, Simd[f64, 4].splat(0.0))
+    for k1 in 1..hm + 1 {
+        q = 0
+        while q < tv {
+            for k2 in 0..p {
+                let k = k1 + m * k2
+                if 2 * k < big {
+                    vr[k2] = Simd[f64, 4].load(w, xo + q + t * (2 * k - 1))
+                    vi[k2] = Simd[f64, 4].load(w, xo + q + t * 2 * k)
+                } else {
+                    let j = big - k
+                    vr[k2] = Simd[f64, 4].load(w, xo + q + t * (2 * j - 1))
+                    vi[k2] = -Simd[f64, 4].load(w, xo + q + t * 2 * j)
+                }
+            }
+            let mut sr = vr[1] + vr[p - 1]
+            let mut si = vi[1] + vi[p - 1]
+            for j in 2..hp + 1 {
+                sr = sr + (vr[j] + vr[p - j])
+                si = si + (vi[j] + vi[p - j])
+            }
+            vget_f64(twr, twi, &w, yo + q, t, s, k1, 0, 0, vr[0] + sr, vi[0] + si)
+            for u in 1..hp + 1 {
+                let mut mr = vr[0]
+                let mut mi = vi[0]
+                let mut nr = Simd[f64, 4].splat(0.0)
+                let mut ni = Simd[f64, 4].splat(0.0)
+                let mut e: int = 0
+                for j in 1..hp + 1 {
+                    e += u
+                    if e >= p { e -= p }
+                    let cs = Simd[f64, 4].splat(twr[e * ps])
+                    let sn = Simd[f64, 4].splat(-twi[e * ps])
+                    mr = mr + cs * (vr[j] + vr[p - j])
+                    mi = mi + cs * (vi[j] + vi[p - j])
+                    nr = nr + sn * (vi[j] - vi[p - j])
+                    ni = ni + sn * (vr[j] - vr[p - j])
+                }
+                // +i·Σ sin·d = (−Σ sin·d.im, Σ sin·d.re)
+                vget_f64(twr, twi, &w, yo + q, t, s, k1, u, u * k1 * st, mr - nr, mi + ni)
+                vget_f64(twr, twi, &w, yo + q, t, s, k1, p - u, (p - u) * k1 * st, mr + nr, mi - ni)
+            }
+            q += lanes_f64
+        }
+    }
+}

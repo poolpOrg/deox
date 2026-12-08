@@ -131,7 +131,13 @@ fn rpass[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, s: int, m: int,
     let ps = n / p
     let st = n / big
     // k1 = 0: a transform of p real values, its outputs 0 to hp.
-    for q in 0..t {
+    let tv = rvec[T](t)
+    match type T {
+        float => rpass_f64(c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, s, m, p, tv)
+        f64   => rpass_f64(c.twr[..], c.twi[..], c.n, &w, xo, yo, s, m, p, tv)
+        _     => { }
+    }
+    for q in tv..t {
         let z0 = w[xo + q]
         let mut sum = w[xo + q + t] + w[xo + q + t * (p - 1)]
         for j in 2..hp + 1 { sum = sum + (w[xo + q + t * j] + w[xo + q + t * (p - j)]) }
@@ -157,7 +163,7 @@ fn rpass[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, s: int, m: int,
     let mut zr = List[T].filled(p, T())
     let mut zi = List[T].filled(p, T())
     for k1 in 1..hm + 1 {
-        for q in 0..t {
+        for q in tv..t {
             for r in 0..p {
                 let yr = w[xo + q + t * (r + p * (2 * k1 - 1))]
                 let yi = w[xo + q + t * (r + p * 2 * k1)]
@@ -213,7 +219,13 @@ fn rpass_back[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, t: int, m:
     let ps = n / p
     let st = n / big
     // k1 = 0: the bins m·u, whose inverse transform of p is real.
-    for q in 0..t {
+    let tv = rvec[T](t)
+    match type T {
+        float => rpass_back_f64(c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, t, m, p, tv)
+        f64   => rpass_back_f64(c.twr[..], c.twi[..], c.n, &w, xo, yo, t, m, p, tv)
+        _     => { }
+    }
+    for q in tv..t {
         let x0 = w[xo + q]
         for r in 0..p {
             let mut acc = T()
@@ -235,7 +247,7 @@ fn rpass_back[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, t: int, m:
     let mut vr = List[T].filled(p, T())
     let mut vi = List[T].filled(p, T())
     for k1 in 1..hm + 1 {
-        for q in 0..t {
+        for q in tv..t {
             for k2 in 0..p {
                 let k = k1 + m * k2
                 if 2 * k < big {
