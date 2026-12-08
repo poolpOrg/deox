@@ -56,16 +56,16 @@ fn total(s: string) -> Result[int, E] {
 
 fn show(r: Result[int, E]) {
     match r {
-        Ok(v) => println(f"ok {v}"),
-        Err(E.Bad(msg)) => println(f"bad {msg}"),
-        Err(E.Short(got, want)) => println(f"short {got} of {want}"),
+        Ok(v)                   => println(f"ok {v}")
+        Err(E.Bad(msg))         => println(f"bad {msg}")
+        Err(E.Short(got, want)) => println(f"short {got} of {want}")
     }
 }
 
 fn main() {
     match key("abcd") {
-        Ok(k) => println(f"key {declassify(k[0])} {declassify(k[1])} {declassify(k[2])} {declassify(k[3])}"),
-        Err(_) => println("key failed"),
+        Ok(k)  => println(f"key {declassify(k[0])} {declassify(k[1])} {declassify(k[2])} {declassify(k[3])}")
+        Err(_) => println("key failed")
     }
     show(counted(21))
     match label(3) { Ok(s) => println(s), Err(_) => println("label failed") }
