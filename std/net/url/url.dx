@@ -22,8 +22,8 @@ pub enum Error {
     /// The host holds a colon outside brackets, as an IPv6 address
     /// written bare does, the brackets hold something that is not an
     /// IPv6 address (one with a zone included), the host ends in a
-    /// number and is no IPv4 address ("1.2.3.256"), or it holds a space
-    /// or a control character.
+    /// number and is no IPv4 address ("1.2.3.256"), or it holds a space,
+    /// a control character or a `%` outside brackets.
     BadHost(host: string)
     /// A `%` at byte offset at is not followed by two hex digits.
     BadEscape(at: int)
@@ -49,6 +49,13 @@ pub struct Url {
     pub scheme: string
     /// What stands before the `@`, decoded: "name" or "name:password".
     pub user: string
+    /// Whether the URL writes `//`, an authority, its host perhaps
+    /// empty: "http:///x" has one and "http:/x" none, though both have
+    /// the host "" and the path "/x". to_string writes it back, so that
+    /// a URL read and written is the one read. == compares it too: a Url
+    /// built by hand with a host and no authority is not the one parse
+    /// gives, though both write the same text.
+    pub authority: bool
     /// The host in lower case. A numeric host is the address it names,
     /// as it is dialed (net.read_host): "127.1", "0x7f.1", "2130706433"
     /// and "0177.0.0.1" are all "127.0.0.1", and an IPv6 address is RFC
@@ -111,7 +118,8 @@ pub fn parse(s: string) -> Url! {
     let mut user = ""
     let mut host = ""
     let mut port = 0
-    if strings.starts_with(rest, "//") {
+    let authority = strings.starts_with(rest, "//")
+    if authority {
         let mut authority = rest[2..]
         rest = ""
         match strings.index(authority, "/") {
@@ -143,9 +151,11 @@ pub fn parse(s: string) -> Url! {
             // its last group.
             if strings.contains(host, ":") || strings.contains(host, "]") { return Err(BadHost(host)) }
             // A host is what a client connects to and names in a header:
-            // nothing in it may end a line or a word there.
+            // nothing in it may end a line or a word there. Nor is a host
+            // percent-encoded: "1.2.3.4%00" is no name, where WHATWG would
+            // decode it and refuse the NUL, and a zone is in brackets.
             for i in 0..host.len() {
-                if host[i] <= 0x20 || host[i] == 0x7f { return Err(BadHost(host)) }
+                if host[i] <= 0x20 || host[i] == 0x7f || host[i] == '%' { return Err(BadHost(host)) }
             }
             // A numeric host is the address it names when dialed, in one
             // spelling; one that ends in a number and is no address is
@@ -158,7 +168,7 @@ pub fn parse(s: string) -> Url! {
         }
     }
     let path = unescape(rest)?
-    return Ok(Url{ scheme: scheme, user: user, host: host, port: port, path: path, query: query, fragment: fragment })
+    return Ok(Url{ scheme: scheme, user: user, authority: authority, host: host, port: port, path: path, query: query, fragment: fragment })
 }
 
 fn parse_port(s: string) -> int! {
@@ -180,7 +190,7 @@ pub fn (u: Url) to_string() -> string {
         sb.push(u.scheme)
         sb.push(":")
     }
-    if u.host.len() > 0 || u.user.len() > 0 || u.scheme == "file" {
+    if u.authority || u.host.len() > 0 || u.user.len() > 0 || u.port != 0 || u.scheme == "file" {
         sb.push("//")
         if u.user.len() > 0 {
             sb.push(escape_user(u.user))
@@ -297,8 +307,11 @@ pub fn (u: Url) resolve(reference: string) -> Url! {
     let mut out = parse(reference)?
     if out.scheme.len() > 0 { return Ok(out) }
     out.scheme = u.scheme
-    if out.host.len() > 0 { return Ok(out) }
+    // A reference with an authority, an empty one included, names its
+    // own (RFC 3986 §5.2.2).
+    if out.authority { return Ok(out) }
     out.user = u.user
+    out.authority = u.authority
     out.host = u.host
     out.port = u.port
     if out.path.len() == 0 {

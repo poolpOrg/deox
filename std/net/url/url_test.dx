@@ -186,3 +186,45 @@ import "strings"
     }
     return Ok
 }
+
+// A URL read and written is the one read: an empty authority keeps its
+// "//", which says that what follows is a path and not a host, and a
+// port with no host keeps its colon. parse keeps reading an empty host
+// as it did; it is the writing back that changed.
+@test fn an_empty_authority_writes_back() -> ()! {
+    for text in [
+        "http:///x",
+        "http://:80/",
+        "http://:80/x?q=1#f",
+        "https:///",
+        "file:///etc/x",
+    ] {
+        let u = parse(text)?
+        assert(u.host == "" && u.authority, f"{text}: host {u.host:?}, authority {u.authority}")
+        assert(u.to_string() == text, f"{text} written back as {u.to_string()}")
+        assert(parse(u.to_string())? == u, f"{text} reads back the same")
+    }
+    // Without "//" there is no authority, and none is written.
+    for text in ["http:/x", "mailto:a@example.com", "/a/b", "x"] {
+        let u = parse(text)?
+        assert(!u.authority && u.to_string() == text, f"{text}: {u.authority} {u.to_string()}")
+    }
+    // A reference with an empty authority keeps it, and its path.
+    let r = parse("http://example.com/a/b")?.resolve("///c")?
+    assert(r.host == "" && r.authority && r.path == "/c" && r.to_string() == "http:///c", f"an empty authority: {r.to_string()}")
+    return Ok
+}
+
+// A host is not percent-encoded: a '%' outside brackets is BadHost, so
+// "1.2.3.4%00" is neither a name nor, decoded, an address.
+@test fn a_percent_in_a_host_is_refused() {
+    for text in ["1.2.3.4%00", "%31%32%37.0.0.1", "example.com%2e", "a%"] {
+        match parse(f"http://{text}/") {
+            Ok(u)  => panic(f"{text} parsed as {u.host}")
+            Err(e) => assert(e.message() == f"url: bad host {text}", e.message())
+        }
+    }
+    // A user and a path may hold escapes; only the host may not.
+    let u = parse("http://a%40b@example.com/%41") or panic("escapes outside the host")
+    assert(u.user == "a@b" && u.host == "example.com" && u.path == "/A", f"{u.user} {u.host} {u.path}")
+}

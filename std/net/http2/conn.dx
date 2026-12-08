@@ -84,7 +84,7 @@ fn new_stream(id: u32, send_window: int) -> Stream {
         credit: 0,
         got_head: false,
         method: "",
-        target: url.Url{ scheme: "", user: "", host: "", port: 0, path: "", query: "", fragment: "" },
+        target: url.Url{ scheme: "", user: "", authority: false, host: "", port: 0, path: "", query: "", fragment: "" },
         status: 0,
         headers: http.headers(),
         body: [string][],
