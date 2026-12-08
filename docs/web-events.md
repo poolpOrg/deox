@@ -55,8 +55,9 @@ was told when the view was last rendered. Only an `@export` function
 runs on the caller's stack, and std/ui calls none from a listener.
 
 **A record of the event, already written.** The syntax lane's branch
-`poolpOrg/web-events` (4f70a0dab, 2026-12-07, not merged; it waits on
-the syntax questions of #608) adds:
+`poolpOrg/web-events` (4f70a0dab, 2026-12-07) is local to the shared
+checkout, never pushed, and not merged. It has waited on the choices
+this page puts to the user. It adds:
 
 - `ui.Event`, a plain struct: where the pointer was in the window (`x`,
   `y`) and in the element (`offset_x`, `offset_y`), `button`, `ctrl`,
@@ -324,17 +325,19 @@ cheaper of the two as soon as a handler reads two fields.
 The syntax lane's branch is most of choice 1's A. What it would take to
 land:
 
-- **Catching up with main.** std/ui has moved on main since the
-  branch was cut on 7 December. A dry merge of its tip onto main
+- **Main's listeners, rebuilt onto.** std/ui has moved on main since
+  the branch was cut on 7 December. A dry merge of its tip onto main
   (`git merge-tree`) conflicts in std/ui/app.dx, run_wasi.dx, ui.dx and
-  ui_test.dx, and in cmd/deox/ui_browser_test.go.
-- **Main's listeners.** The branch's listener copies the numbers and
-  hands the loop a whole event. Main's listeners now put a record in
-  the loop's queue (std/ui/ui_wasi.js). So the branch's
-  `event_numbers` becomes fields of main's EVENT record, read by a
-  reader of their own, and the loop builds the event from the record.
-  The branch's claim names those steps, and `dom.event_fields` may then
-  go.
+  ui_test.dx, and in cmd/deox/ui_browser_test.go. Those are the files
+  the main lane's listener rewrite touched, so the syntax lane would
+  rebuild the listener part on it rather than resolve them by hand:
+  - `listen_events` is told which names a handler wants whole;
+  - the EVENT record of such a name carries `x`, `y`, `offset_x`,
+    `offset_y`, `button`, the modifier keys, `dx` and `dy`;
+  - a reader of its own, `record_num`, reads them;
+  - the loop's `take` builds the event from the record.
+
+  `dom.event_fields` then goes.
 - **#608's ownership changes since.** #1169 removed `own` where it is
   inferred in std/ui, so `on_event` and `on_pointer_down` drop theirs,
   as the branch's claim notes.
@@ -344,7 +347,11 @@ land:
   - the page size, measured above, with the 5 KB that every page now
     pays moved to the pages that use it.
 
-That is a merge and a port of one listener, not a design. So the
+That is a port of one listener onto main's, not a design. The branch
+left out, on purpose, everything choices 2 and 3 cover:
+`preventDefault`, `stopPropagation`, the focus and the scroll. It also
+left out pointer capture, which a drag that leaves its element would
+want next. So the
 recommendation for choices 1 to 3 together is: **finish and merge A
 as written, then add the defaults (choice 2) and the commands
 (choice 3) on top.** The user's answer to choice 1 can be a yes to
