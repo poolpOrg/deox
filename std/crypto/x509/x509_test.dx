@@ -20,6 +20,8 @@ import "time"
 @embed("testdata/weak/inter_md5.pem") let weak_inter_md5: string
 @embed("testdata/weak/leaf_via_inter.pem") let weak_leaf_via_inter: string
 @embed("testdata/weak/leaf_under_sha1root.pem") let weak_leaf_under_sha1root: string
+@embed("testdata/weak/root_b.pem") let weak_root_b: string
+@embed("testdata/weak/leaf_rsa512.pem") let weak_leaf_rsa512: string
 
 fn kind(e: Error) -> string {
     return match e {
@@ -512,7 +514,9 @@ fn outcome_of(r: Certificate!) -> string {
 // sets: a leaf or an intermediate signed over SHA-1 or MD5 is refused,
 // as pkey refuses those hashes for a signature, while SHA-256 passes. A
 // trust anchor's own signature is not checked: a root self-signed over
-// SHA-1 is trusted for its key (testdata/weak/README).
+// SHA-1 is trusted for its key (testdata/weak/README). A key under 80
+// bits of security is refused too: a leaf with an RSA-512 key, signed
+// over SHA-256.
 @test fn weak_signatures_are_refused() -> ()! {
     let at = 1800000000
     let verdict = fn(leaf: string, inter: string, root: string) -> string {
@@ -538,5 +542,7 @@ fn outcome_of(r: Certificate!) -> string {
         assert(strings.contains(v, "digest algorithm too weak"), f"{what}: {v}")
     }
     assert(verdict(weak_leaf_under_sha1root, "", weak_root_sha1) == "ok", "a root self-signed over SHA-1 is an anchor, trusted for its key")
+    let small = verdict(weak_leaf_rsa512, "", weak_root_b)
+    assert(strings.contains(small, "key too weak"), f"a leaf with an RSA-512 key, signed over SHA-256: {small}")
     return Ok
 }

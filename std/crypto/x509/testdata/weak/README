@@ -1,6 +1,7 @@
 Chains for weak_signatures_are_refused (x509_test.dx), made with the
-openssl binary on 2026-12-08: RSA-2048 keys (not kept), validity of a
-hundred years, the tests verifying at a fixed time inside it.
+openssl binary on 2026-12-08: RSA-2048 keys but leaf_rsa512.pem's (none
+kept), validity of a hundred years, the tests verifying at a fixed time
+inside it.
 
 root.pem              self-signed, SHA-256
 root_sha1.pem         self-signed, SHA-1 (a trust anchor: its own signature is not checked)
@@ -12,3 +13,5 @@ inter_sha1.pem        the same key and name, SHA-1
 inter_md5.pem         the same key and name, MD5
 leaf_via_inter.pem    leaf.example.test, signed by Inter with SHA-256
 leaf_under_sha1root.pem  leaf.example.test, signed by root_sha1 with SHA-256
+root_b.pem            CN=RootB, self-signed, SHA-256 (made later the same day, for the leaf below)
+leaf_rsa512.pem       leaf.example.test, an RSA-512 key, signed by root_b with SHA-256
