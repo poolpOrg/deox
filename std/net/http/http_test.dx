@@ -1209,7 +1209,7 @@ fn (u: Upper) handle(req: Request) -> Response => response(200, strings.to_upper
 // NUL, or a segment that is "." or "..", before a ";" or alone,
 // however it was written (hunt-17, H17-8). HTTP/2's and HTTP/3's
 // tests read the same lists.
-let refused_targets: [12]string = [
+let refused_targets: [14]string = [
     "/a/../b",
     "/a/./b",
     "/..",
@@ -1222,6 +1222,8 @@ let refused_targets: [12]string = [
     "/a%2F..%2Fb",
     "/%2e%2e",
     "http://h/a/../b",
+    "/a\\..\\..\\x",
+    "/a%5C..%5Cx",
 ]
 
 // Targets that look close and pass: each with the path a handler sees.

@@ -412,6 +412,8 @@ fn serve_limited(l: quic.Listener, h: Echo, lim: Limits) {
         "/a%00b",
         "/a%2F..%2Fb",
         "/%2e%2e",
+        "/a\\..\\..\\x",
+        "/a%5C..%5Cx",
     ]
     let passing = [
         "/a/%252e%252e/b",

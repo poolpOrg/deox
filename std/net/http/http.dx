@@ -46,8 +46,9 @@
 // What a handler may take of a request's path. path() is decoded once,
 // "%252e" reading as "%2e", and a server has refused, before any
 // handler runs, a target whose decoded path holds a NUL or a segment
-// that is "." or "..", alone or before a ";", however it was escaped:
-// over HTTP/1.1 with a 400, over HTTP/2 and HTTP/3 with a reset of the
+// that is "." or "..", alone or before a ";", however it was escaped
+// (a backslash parts segments there as a slash does, as it does on
+// Windows): over HTTP/1.1 with a 400, over HTTP/2 and HTTP/3 with a reset of the
 // stream, since all three read the target with parse_target. A path in
 // origin form names no host: "//a/b" is the path "//a/b". So a handler
 // that joins path() onto a directory stays in it, as far as dot
@@ -897,7 +898,8 @@ fn read_request_head[R: io.Reader](r: mut io.BufReader[R], lim: Limits) -> (Requ
 ///   url.parse's.
 /// - The path is decoded once: "%252e" is the three characters "%2e".
 ///   Decoded, it holds no NUL, and no segment that is "." or "..",
-///   before a ";" or alone, however it was written ("%2e%2E", "..;x"):
+///   before a ";" or alone, however it was written ("%2e%2E", "..;x"),
+///   with "\\" parting segments as "/" does, as it does on Windows:
 ///   a handler that joins the path onto a file name cannot be walked
 ///   out of its directory. Browsers take dot segments out of a URL
 ///   before they send it, so only a client made by hand sends one, and
@@ -906,7 +908,9 @@ fn read_request_head[R: io.Reader](r: mut io.BufReader[R], lim: Limits) -> (Requ
 pub fn parse_target(target: string) -> url.Url! {
     let u = if strings.starts_with(target, "/") { origin_form(target)? } else { url.parse(target)? }
     if strings.contains(u.path, "\x00") { return Err(Malformed(what: "request target with a NUL in its path")) }
-    for seg in strings.split(u.path, "/") {
+    // A backslash parts a path on Windows (winpath), so it parts the
+    // segments checked here too: "\\..\\" climbs there as "/../" does.
+    for seg in strings.split(strings.replace(u.path, "\\", "/"), "/") {
         let name = match strings.index(seg, ";") {
             Some(i) => seg[..i]
             None    => seg
