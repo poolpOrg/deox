@@ -41,6 +41,8 @@ struct Stream {
     got_head: bool
     method: string
     target: url.Url
+    // A server's: its :path as the client wrote it.
+    raw_target: string
     status: int
     headers: http.Headers
     body: List[string]
@@ -85,6 +87,7 @@ fn new_stream(id: u32, send_window: int) -> Stream {
         got_head: false,
         method: "",
         target: url.Url{ scheme: "", user: "", authority: false, host: "", port: 0, path: "", query: "", fragment: "" },
+        raw_target: "",
         status: 0,
         headers: http.headers(),
         body: [string][],
@@ -755,7 +758,9 @@ fn (c: mut Core) message_end(st: Stream) {
 
 // A server's: the request a stream's head and body make.
 fn request_of(s: Stream, body: string) -> http.Request {
-    let mut req = http.request_to(s.method, s.target, body)
+    // The target was read once, at the head; read again, it reads the
+    // same, and keeps what raw_path gives.
+    let mut req = http.request_at(s.method, s.raw_target, body) or http.request_to(s.method, s.target, body)
     req.proto = "HTTP/2"
     req.headers = s.headers
     return req
@@ -1243,6 +1248,7 @@ fn fill_request(st: mut Stream, head: Head) -> Result[(), int] {
     st.head_only = method == "HEAD"
     st.method = method
     st.target = http.parse_target(path) or return Err(0)
+    st.raw_target = path
     st.headers = head.headers
     st.headers.set("Host", authority)
     st.declared = head.declared

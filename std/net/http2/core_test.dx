@@ -783,3 +783,41 @@ fn setting(id: u16, value: u32) -> string {
     pairs.push((id, value))
     return settings_frame(pairs)
 }
+
+// :path is read by http.parse_target, as HTTP/1.1's request line is:
+// the same targets are refused, each with a stream error where
+// HTTP/1.1 answers 400, and the same pass, with the path a handler
+// sees and raw_path as sent (hunt-17, H17-7 and H17-8; http's
+// dot_segments_and_nuls_are_refused_in_a_path has the lists).
+@test fn a_path_is_held_to_http1s_rule() {
+    let head_of = ":method=GET|:scheme=https|:authority=example.com|:path="
+    for target in [
+        "/a/../b",
+        "/a/./b",
+        "/..",
+        "/a/%2e%2E/b",
+        "/a/%2E/b",
+        "/a/..;x/b",
+        "/a/.;p",
+        "/a/%2e%2e;p/b",
+        "/a%00b",
+        "/a%2F..%2Fb",
+        "/%2e%2e",
+    ] {
+        assert(verdict(head_of + target) == "RST(1,PROTOCOL_ERROR)", f"{target} was served")
+    }
+    for (target, path) in [
+        ("/a/%252e%252e/b", "/a/%2e%2e/b"),
+        ("/a/.../b", "/a/.../b"),
+        ("/a/.b", "/a/.b"),
+        ("/a/..b", "/a/..b"),
+        ("/a;../b", "/a;../b"),
+        ("/a%2Fb", "/a/b"),
+        ("//admin/secret", "//admin/secret"),
+    ] {
+        let mut r = rig()
+        r.c.feed(head(&r, 1, head_of + target, true))
+        let (_, req) = r.c.ready.pop_front() or panic(f"{target} was refused: {said(&r)}")
+        assert(req.path() == path && req.raw_path() == target && req.url.host == "", f"{target}: path {req.path()}, raw {req.raw_path()}, host {req.url.host}")
+    }
+}

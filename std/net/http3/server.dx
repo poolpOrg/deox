@@ -301,7 +301,7 @@ fn request_task[D: Dispatch](slot: mut quic.Stream?, d: D, lim: Limits, c: quic.
         discard respond(&f.s, plain(413), false, p, never())
         return
     }
-    let mut req = http.request_to(method, target, "")
+    let mut req = http.request_at(method, path, "") or http.request_to(method, target, "")
     req.proto = "HTTP/3"
     req.headers = head.headers
     req.headers.set("Host", authority)

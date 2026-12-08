@@ -391,3 +391,54 @@ fn control_with(c: quic.Conn, rest: string) -> quic.SendStream {
 fn serve_limited(l: quic.Listener, h: Echo, lim: Limits) {
     discard Server{ limits: lim }.serve(l, h)
 }
+
+// :path is read by http.parse_target, as HTTP/1.1's request line is:
+// the targets HTTP/1.1 answers 400 are reset with H3_MESSAGE_ERROR,
+// and the ones that look close are served (hunt-17, H17-7 and H17-8;
+// http's dot_segments_and_nuls_are_refused_in_a_path has the lists).
+@test fn a_path_is_held_to_http1s_rule() {
+    let t = tls()
+    let (l, _, server) = start_server(t)
+    let c = raw(t, l)
+    let refused = [
+        "/a/../b",
+        "/a/./b",
+        "/..",
+        "/a/%2e%2E/b",
+        "/a/%2E/b",
+        "/a/..;x/b",
+        "/a/.;p",
+        "/a/%2e%2e;p/b",
+        "/a%00b",
+        "/a%2F..%2Fb",
+        "/%2e%2e",
+    ]
+    let passing = [
+        "/a/%252e%252e/b",
+        "/a/.../b",
+        "/a/.b",
+        "/a/..b",
+        "/a;../b",
+        "/a%2Fb",
+        "//admin/secret",
+    ]
+    let mut all = refused
+    for t in passing { all.push(t) }
+    for target in all {
+        let mut r = c.open_stream() or panic("a stream")
+        let mut fs = [Field][]
+        fs.push(field(":method", "GET"))
+        fs.push(field(":scheme", "https"))
+        fs.push(field(":authority", "www.example.test"))
+        fs.push(field(":path", target))
+        r.write(frame(frame_headers, encode_section(fs))) or panic("written")
+        r.close_write()
+        let refuses = refused.contains(target)
+        match r.read(100) {
+            Ok(d)  => assert(!refuses && d.len() > 0, f"{target}: a response of {d.len()} bytes")
+            Err(e) => assert(refuses && quic.reset_code(e) == Some(h3_message_error), f"{target}: {e.message()}")
+        }
+    }
+    c.close(0, "")
+    l.close()
+}
