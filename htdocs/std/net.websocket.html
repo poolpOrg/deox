@@ -63,7 +63,9 @@ peer sends is read as it arrives (http.Raw).</p>
 than Options.max_message, 1 MiB unless set otherwise, or a frame
 longer than max_frame, ends the connection with TooLarge and the
 close code 1009 before it is held in memory; the limit holds for a
-compressed message&#39;s size once decompressed. Text that is not UTF-8
+compressed message&#39;s size once decompressed, and counts a frame
+shorter than frame_cost bytes as that many, so that a message cannot
+be held in a flood of small or empty frames. Text that is not UTF-8
 ends it with 1007; a reserved bit or opcode, a control frame that is
 fragmented or longer than 125 bytes, a frame masked the wrong way
 round, a length not in its shortest form or a close code that may
@@ -96,6 +98,7 @@ check that text is UTF-8.</p>
 <li><a href="#policy_violation"><code>pub let policy_violation: int = 1008</code></a></li>
 <li><a href="#too_big"><code>pub let too_big: int = 1009</code></a></li>
 <li><a href="#internal_error"><code>pub let internal_error: int = 1011</code></a></li>
+<li><a href="#frame_cost"><code>pub let frame_cost: int = 64</code></a></li>
 <li><a href="#options"><code>pub fn options() -&gt; Options</code></a></li>
 <li><a href="#accept"><code>pub fn accept(req: http.Request, opts: Options) -&gt; (http.Response, Pending)!</code></a></li>
 <li><a href="#upgrade"><code>pub fn upgrade[F: fn(own Conn) + shareable + copyable](req: http.Request, opts: Options, f: F) -&gt; http.Response</code></a></li>
@@ -191,6 +194,12 @@ frame. It is never sent.</p>
 <h3 id="internal_error"><a href="#internal_error">let internal_error</a></h3>
 <pre>pub let internal_error: int = 1011</pre>
 <p>The close code of a server that met something it did not expect.</p>
+<h3 id="frame_cost"><a href="#frame_cost">let frame_cost</a></h3>
+<pre>pub let frame_cost: int = 64</pre>
+<p>The least a frame of a message costs against max_message, whatever
+its payload: the memory its piece is held in until the message is
+whole. Without it, empty continuation frames would be free and a
+message could be held in any number of them.</p>
 <h2>Functions</h2>
 <h3 id="options"><a href="#options">fn options</a></h3>
 <pre>pub fn options() -&gt; <a href="#Options">Options</a></pre>
@@ -342,7 +351,9 @@ speaks for another version, 400 otherwise.</p>
     /// Messages shorter than this go out uncompressed.
     pub compress_min: int
     /// The longest message read, after decompression; past it the
-    /// connection ends with TooLarge.
+    /// connection ends with TooLarge. A frame of a message shorter than
+    /// frame_cost (64 bytes) counts as that many, so a message is read
+    /// in at most max_message / 64 frames.
     pub max_message: int
     /// The longest frame read; past it the connection ends with
     /// TooLarge. A message may still come in any number of frames.

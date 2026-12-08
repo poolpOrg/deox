@@ -92,7 +92,9 @@ the gaps (the method of BearSSL&#39;s ghash_ctmul64). That is constant
 time as far as the processor&#39;s 64-bit multiplication is, which holds
 on the common 64-bit processors. The tag is compared in time that
 does not depend on where it differs. The key and the plaintext are
-not wiped from memory.</p>
+not wiped from memory, nor are the AES key schedule and GHASH&#39;s key
+and its powers a Cipher holds (docs/threat-model.md, the known
+gaps).</p>
 <p>GHASH on the CPU&#39;s carry-less multiplication (PCLMULQDQ), docs/
 hwcrypto.md, step 6. The 256-bit product of two blocks is four
 64-bit carry-less products, and the shift and the reduction after it

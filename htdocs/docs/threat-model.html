@@ -242,6 +242,36 @@ wakes on another thread is scrubbed by a fixed 16 KiB. The scrub is
 checked on Linux only: <code>TestStackScrub</code>'s scan does not see the
 stack on macOS, where it skips.</li>
 <li>
+<p><strong>The AES key schedules are not wiped.</strong> <code>aes.Cipher</code> holds its
+bitsliced round keys inline (<code>[120]Secret[u64]</code>). A Cipher has boxes
+to drop, so it is not one of the aggregates wiped where a local's
+scope ends, and nothing wipes it as a field of another value. Of its
+boxes, the round keys for AES-NI and ARMv8's instructions (secret
+lanes) are wiped when the last copy frees them; the schedule of the
+256- and 512-bit kernels (<code>aesgcm_hw.Keys</code>, public lanes) is freed
+without a wipe. <code>aesgcm.Cipher</code> holds such an <code>aes.Cipher</code>, and
+GHASH's key H and its powers in public-typed words and lanes, inline
+and boxed (<code>aesgcm_hw.Powers</code>), none of them wiped. The stack scrub
+above zeroes a schedule held in the frame of a function that holds
+secrets once it returns to one that holds none; one held on the heap
+or in a frame that lives on, a task's, is not.</p>
+<p>What is wiped around them: HPKE's context wipes its key, base nonce
+and exporter secret where they lie (#1251), and its key schedule
+wipes what it derived on every way out, an error's too (#1260); its
+one-shot seal and open build their cipher in a frame the scrub
+covers. QUIC (#1281) wipes the handshake and traffic secrets, the
+early traffic secret, the ECDHE shared secret and both x25519
+ephemeral secrets, and the strings of <code>quic.Keys</code> (the secret, the
+key, the IV, the header protection key, and ChaCha20's keys) when a
+level is dropped, at a key update and at the connection's end. Under
+an AES suite, the two cipher states of <code>quic.Keys</code>, the AEAD's
+<code>aesgcm.Cipher</code> and the header protection's <code>aes.Cipher</code>, are not
+(<code>Keys.wipe</code>, std/net/quic/protect.dx). The fix waits on a decision
+about keyed types: how a value that holds a key schedule and has
+boxes to drop is wiped, by a drop that wipes or by secret-typed
+lanes throughout.</p>
+</li>
+<li>
 <p><strong>The 512-bit kernels in CI.</strong> CI's runners have no AVX-512, so
 the 512-bit kernels of AES-GCM (<code>ctr512</code>, <code>seal512</code>, <code>ghash512</code>,
 <code>ctrle512</code>), ChaCha20 (<code>blocks16</code>) and Poly1305 (<code>poly8</code>) do not run

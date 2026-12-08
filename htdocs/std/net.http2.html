@@ -72,9 +72,10 @@ answered with 431;</li>
 resets counts until its handler has returned, so resetting
 streams does not start handlers without end; more than
 max_resets resets in ten seconds end the connection;</li>
-<li>PING, SETTINGS and PRIORITY frames past max_control in ten
-seconds, and empty DATA, HEADERS or CONTINUATION frames past
-max_empty, end the connection, all with ENHANCE_YOUR_CALM;</li>
+<li>PING frames (ACKs included), SETTINGS and PRIORITY frames past
+max_control in ten seconds, and empty DATA, HEADERS or
+CONTINUATION frames past max_empty, end the connection, all with
+ENHANCE_YOUR_CALM;</li>
 <li>a window that would pass 2^31-1 is a FLOW_CONTROL_ERROR;</li>
 <li>a connection without a stream for the server&#39;s header timeout is
 closed, a request not whole after its body timeout is answered

@@ -89,11 +89,13 @@ them, no operation but a bitwise one, a shift by a constant or a
 wrapping one. There are seven <code>declassify</code> calls: where a word or a
 block of a result leaves as a string, where CTR XORs a word or a
 byte of keystream into the data, on either path, and the outcome of
-the removal of CBC padding and the length it leaves. A Cipher held
-in a local is wiped where its scope ends, and its round keys for the
-CPU&#39;s instructions where their box is freed. What is not promised: the
-key and the plaintext, strings, are not wiped from memory, and nothing is done against an attacker who
-measures power or can induce faults. Being portable and constant
+the removal of CBC padding and the length it leaves. The round keys
+for the CPU&#39;s AES instructions are wiped where their box is freed.
+What is not promised: the bitsliced round keys a Cipher holds itself
+and those of the 256- and 512-bit kernels are not wiped
+(docs/threat-model.md, the known gaps), the key and the plaintext,
+strings, are not wiped from memory, and nothing is done against an
+attacker who measures power or can induce faults. Being portable and constant
 time costs speed: the bitsliced cipher runs at tens of megabytes a
 second where the instructions reach gigabytes, and CBC encryption,
 which cannot use the four blocks at once, is slower still.</p>
