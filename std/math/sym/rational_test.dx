@@ -149,4 +149,17 @@ fn same_gens(a: Expr, b: Expr) -> bool {
     }
     let got = factor(expand(rp("(x + y + z)**2*(x*y + z**2)"))).format()
     assert(got == "(x*y + z**2)*(x + y + z)**2", f"factor in three symbols is {got}")
+    // Signed as SymPy signs a factor: its leading coefficient positive
+    // in lex order, x, y and z before other names (SymPy 1.14's text,
+    // from the vectors).
+    for (s, want) in [
+        ("(3*2**y + 1)*(pi - x)/3", "-(3*2**y + 1)*(x - pi)/3"),
+        ("(-y + z**2)/z", "-(y - z**2)/z"),
+        ("2*(pi - x)", "-2*(x - pi)"),
+        ("x/(E - y)**2", "x/(y - E)**2"),
+        ("3*y**3/(E - y)", "-3*y**3/(y - E)"),
+    ] {
+        let g = factor(rp(s)).format()
+        assert(g == want, f"factor({s}) is {g}, not SymPy's {want}")
+    }
 }
