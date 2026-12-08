@@ -3181,6 +3181,51 @@ func (g *Gen) genUnary(x *ast.UnaryExpr, consume bool) string {
 
 // arith returns the C expression for an arithmetic operation with the
 // overflow checks of SPEC §4.3.
+// shiftKinds are the integer kinds a constant shift is written for in
+// line: their width in bits and the unsigned C type a left shift is done
+// in, as dx_shl_ does it (deox_core.h, DX_INT_OPS).
+var shiftKinds = map[string]struct {
+	bits int64
+	u    string
+}{
+	"i8": {8, "dx_u8"}, "u8": {8, "dx_u8"}, "i16": {16, "dx_u16"}, "u16": {16, "dx_u16"},
+	"i32": {32, "dx_u32"}, "u32": {32, "dx_u32"}, "i64": {64, "dx_u64"}, "u64": {64, "dx_u64"},
+	"int": {64, "dx_u64"},
+}
+
+// constCount matches a count the generator wrote as a constant, 14 or
+// ((dx_u64)14LL): the text it writes for an expression the checker
+// folded to a constant (genLitTyped), and for nothing else; a count is
+// never taken to be small from what analysis knows of a variable. A
+// negative one (-1) does not match and keeps the check.
+var constCount = regexp.MustCompile(`^(?:\(\(dx_[a-z0-9]+\))?([0-9]+)(?:U?LL|U)?\)?$`)
+
+// constShift reports whether b, the count of a shift of the integer kind
+// kind, is a constant below the width, and the unsigned C type of the
+// width. Such a shift cannot fail dx_shl_/dx_shr_'s check, and an
+// unoptimized build that inlines the helper (DX_CHECK_FN) gives each of
+// its locals a slot of its own: sha512's compress, a thousand rotations,
+// had a 39 KB frame in a fast build (stack-frames notes). The 128-bit
+// kinds are not in shiftKinds: their shifts stay the runtime's
+// functions (dx_shl_u128), which a constant count does not change. The
+// LLVM backend checks a shift's count in line (a compare and a branch),
+// with no helper and no frame cost, and is left as it is.
+func constShift(kind, b string) (string, bool) {
+	k, ok := shiftKinds[kind]
+	if !ok {
+		return "", false
+	}
+	m := constCount.FindStringSubmatch(b)
+	if m == nil {
+		return "", false
+	}
+	n, err := strconv.ParseInt(m[1], 10, 64)
+	if err != nil || n >= k.bits {
+		return "", false
+	}
+	return k.u, true
+}
+
 func (g *Gen) arith(op token.Kind, t types.Type, a, b string) string {
 	if bt, ok := types.Underlying(t).(*types.Basic); ok && bt.IsHalf() {
 		// Through f32, rounded back (docs/f16.md).
@@ -3214,8 +3259,21 @@ func (g *Gen) arith(op token.Kind, t types.Type, a, b string) string {
 		case token.REM:
 			return fmt.Sprintf("dx_rem_%s(%s, %s)", kind, a, b)
 		case token.SHL:
+			if u, ok := constShift(kind, b); ok {
+				// A constant count below the width cannot fail its
+				// check: dx_shl_'s own expression, its operand made a T
+				// as its parameter is, without the check (constShift).
+				ct := g.cType(t)
+				return fmt.Sprintf("((%s)((%s)(%s)(%s) << %s))", ct, u, ct, a, b)
+			}
 			return fmt.Sprintf("dx_shl_%s(%s, DX_COUNT(%s))", kind, a, b)
 		case token.SHR:
+			if _, ok := constShift(kind, b); ok {
+				// dx_shr_'s return a >> n, the result made a T as its
+				// return makes it.
+				ct := g.cType(t)
+				return fmt.Sprintf("((%s)((%s)(%s) >> %s))", ct, ct, a, b)
+			}
 			return fmt.Sprintf("dx_shr_%s(%s, DX_COUNT(%s))", kind, a, b)
 		}
 	}
