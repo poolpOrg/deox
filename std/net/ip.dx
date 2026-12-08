@@ -217,11 +217,19 @@ pub enum Host {
 /// parts, each decimal, octal (a leading 0) or hex (0x), the last
 /// filling the bytes the others leave ("127.1", "0x7f.1",
 /// "2130706433", "0177.0.0.1" and "0x7f000001" are all 127.0.0.1), with
-/// one trailing dot allowed; an IPv6 address in brackets, "[::1]"; or a
-/// name. A host whose last label is a number and that is no address is
-/// Invalid, as WHATWG has it. A zone in brackets is Invalid too, as
-/// parse_ip refuses it.
+/// one trailing dot allowed; an IPv6 address, in brackets as a URL
+/// writes it ("[::1]") or bare as a dial's host is ("::1"); or a name.
+/// A host whose last label is a number and that is no address is
+/// Invalid, as WHATWG has it, and so is text with a ":" that is no
+/// IPv6 address. A zone is Invalid too, as parse_ip refuses it.
 pub fn read_host(host: string) -> Host {
+    if !strings.starts_with(host, "[") && strings.contains(host, ":") {
+        if strings.contains(host, "%") { return Host.Invalid(why: "an IPv6 address with a zone") }
+        return match parse_v6(host) {
+            Some(ip) => Host.Address(ip: ip)
+            None     => Host.Invalid(why: f"{host} is no IPv6 address")
+        }
+    }
     if strings.starts_with(host, "[") {
         if !strings.ends_with(host, "]") { return Host.Invalid(why: "an IPv6 address opens with [ and does not close") }
         let inner = host[1..host.len() - 1]
@@ -392,11 +400,12 @@ pub fn (ip: Ip) is_shared() -> bool {
     return a.v4 && a.within(v4p(100, 64, 0, 0), 10)
 }
 
-/// 192.0.2/24, 198.51.100/24 and 203.0.113/24; or 2001:db8::/32.
+/// 192.0.2/24, 198.51.100/24 and 203.0.113/24; or 2001:db8::/32 and
+/// 3fff::/20 (RFC 9637).
 pub fn (ip: Ip) is_documentation() -> bool {
     let a = ip.unwrapped()
     if a.v4 { return a.within(v4p(192, 0, 2, 0), 24) || a.within(v4p(198, 51, 100, 0), 24) || a.within(v4p(203, 0, 113, 0), 24) }
-    return a.within(v6p([0x2001, 0xdb8]), 32)
+    return a.within(v6p([0x2001, 0xdb8]), 32) || a.within(v6p([0x3fff]), 20)
 }
 
 /// The other special-purpose blocks: 0/8, 240/4 (255.255.255.255 with
@@ -417,7 +426,12 @@ pub fn (ip: Ip) is_reserved() -> bool {
 /// Whether the address is an ordinary address of the public internet:
 /// none of the above, after IPv4 carried in IPv6 is unwrapped. This is
 /// what a server fetching a URL on a user's behalf should be allowed
-/// to reach.
+/// to reach. It fails closed: an IPv6 address must also be in
+/// 2000::/3, global unicast, so that a block no class names (fec0::/10
+/// site-local, ::ffff:0:0/96 SIIT, the unassigned space) is not
+/// public.
 pub fn (ip: Ip) is_public() -> bool {
+    let a = ip.unwrapped()
+    if !a.v4 && !a.within(v6p([0x2000]), 3) { return false }
     return !(ip.is_unspecified() || ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_multicast() || ip.is_shared() || ip.is_documentation() || ip.is_reserved())
 }
