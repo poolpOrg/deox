@@ -174,6 +174,7 @@ carry the same one (RFC 8446 Appendix C.4).</p>
 <li><a href="#dial"><code>pub fn dial(addr: string, cfg: ClientConfig) -&gt; Result[Conn, ConnError]</code></a></li>
 <li><a href="#dial_until"><code>pub fn dial_until(addr: string, cfg: ClientConfig, stop: chan ()) -&gt; Result[Conn, ConnError]</code></a></li>
 <li><a href="#dial_ip_until"><code>pub fn dial_ip_until(ip: net.Ip, port: int, cfg: ClientConfig, stop: chan ()) -&gt; Result[Conn, ConnError]</code></a></li>
+<li><a href="#dial_ips_until"><code>pub fn dial_ips_until(ips: List[net.Ip], port: int, cfg: ClientConfig, stop: chan ()) -&gt; Result[Conn, ConnError]</code></a></li>
 <li><a href="#listen"><code>pub fn listen(addr: string, cfg: ServerConfig) -&gt; Result[Listener, ConnError]</code></a></li>
 <li><a href="#encode_frames"><code>pub fn encode_frames(frames: List[Frame]) -&gt; string</code></a></li>
 <li><a href="#parse_frames"><code>pub fn parse_frames(payload: string) -&gt; List[Frame]!</code></a></li>
@@ -451,6 +452,14 @@ program resolved and checked is the one dialed (net.resolve, and
 docs/net-ip-classification.md), until stop receives or closes, as
 dial_until. cfg.name is the name its certificate must be for, and
 may not be &#34;&#34;: there is no host to take it from.</p>
+<h3 id="dial_ips_until"><a href="#dial_ips_until">fn dial_ips_until</a></h3>
+<pre>pub fn dial_ips_until(ips: <a href="prelude.html#List">List</a>[<a href="net.html#Ip">net.Ip</a>], port: int, cfg: <a href="#ClientConfig">ClientConfig</a>, stop: chan ()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="#ConnError">ConnError</a>]</pre>
+<p>Dials a server at one of ips, at port, with no name looked up: the
+addresses a program resolved and kept, raced as a dial by name races
+a name&#39;s (RFC 8305: in their order, each next 250 ms after the one
+before or at once when it failed, the first handshake to complete
+winning), until stop receives or closes. cfg.name may not be &#34;&#34;, as
+for dial_ip_until; an empty list is an error.</p>
 <h3 id="listen"><a href="#listen">fn listen</a></h3>
 <pre>pub fn listen(addr: string, cfg: <a href="#ServerConfig">ServerConfig</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Listener">Listener</a>, <a href="#ConnError">ConnError</a>]</pre>
 <p>Listens on &#34;host:port&#34; (port 0 for any) with a server&#39;s
