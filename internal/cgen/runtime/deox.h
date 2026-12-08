@@ -292,6 +292,20 @@ dx_size dx_stack_remaining(void);
 #else
 #define DX_STACK_NEED(need) do { char probe_; if (__builtin_expect(((uintptr_t)&probe_ & dx_stack_mask) < DX_STACK_MARGIN + (need), 0) && dx_stack_remaining() < (need)) dx_stack_overflow(); } while (0)
 #endif
+/* Where a drop nested in another defers its object's drop rather than
+ * recurse into it (deox_core.h, DX_DROP_JOB): with less than
+ * DX_DROP_SLACK left above the margin, room for the frames of a drop
+ * method of the program's, which checks its stack. Where the stride
+ * says there is room, there is; near a stride's end the stack itself is
+ * asked. So the same program may defer on a task's stack (256 KiB) and
+ * not on main's (8 MiB). */
+#define DX_DROP_SLACK (32 * 1024)
+#define DX_DROP_LOW() (((uintptr_t)__builtin_frame_address(0) & dx_stack_mask) < DX_STACK_MARGIN + DX_DROP_SLACK && dx_stack_remaining() < DX_DROP_SLACK)
+/* The running task's drops in progress and deferred (deox_core.h): a
+ * call, as dx_scrub_slot is, since a task may have moved to another
+ * thread, and a thread outside any task has a list of its own. */
+dx_drops *dx_drops_now(void);
+#define DX_DROPS() dx_drops_now()
 /* Parks the task until ns nanoseconds have passed. */
 void dx_sleep_ns(int64_t ns);
 int64_t dx_now_ns(void);  /* monotonic */

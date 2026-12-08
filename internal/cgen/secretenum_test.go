@@ -159,9 +159,9 @@ func TestSecretEnumWipes(t *testing.T) {
 	// channel's making.
 	containers := func(t *testing.T, c string) {
 		for _, s := range []string{
-			".cap * sizeof(dxt_Option_arr4_Secret_u8));",
+			"(dx_size)b * sizeof(dxt_Option_arr4_Secret_u8));",
 			"dx_chan_wiping(dx_chan_new(",
-			"dx_rt_wipe(&(*v)->val, sizeof (*v)->val); dx_box_dead(",
+			"dx_rt_wipe(&p->val, sizeof p->val); dx_box_dead(&p->hdr);",
 		} {
 			if !strings.Contains(c, s) {
 				t.Errorf("the C has no %s", s)

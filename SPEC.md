@@ -6537,6 +6537,25 @@ waits for its tasks. Written before it, it runs after that wait.
   at once.
 - A temporary is dropped at the end of its statement (§2.9).
 - A value moved out is not dropped where it was.
+- **A structure deeper than the stack.** A drop that reaches, nested
+  in another drop, a heap object (a box, the buffer of a `List` or a
+  `Map`, the box of an interface value, a closure's environment) while
+  less than a slack of the stack is left, 32 KiB in a hosted build and
+  half the stack's margin in a freestanding one (`DX_DROP_SLACK`), does
+  not drop it there: it waits, and is dropped once the drop that
+  reached it is done with the rest, before the outermost drop, the one
+  a statement or a scope's end made, returns. The objects that waited
+  are dropped depth first, each one's in their order, as they would
+  have been. So the order is the one above wherever the stack has
+  room; the same program may drop in another order on a task's stack
+  (256 KiB) than on main's (8 MiB), and only one that relies on the
+  order of siblings inside a structure some 5,000 deep sees it. When
+  the statement is done, the value and all it owned are gone, their
+  secrets wiped and their guards released, as for any drop. A chain
+  needs no memory for this. A tree waits with at most its depth times
+  its fan-out less one drops of 32 bytes each, on the heap, and so a
+  deep tree's drop may allocate; one that cannot panics for out of
+  memory, and in a panic's cleanup the process aborts (#1377).
 
 An `onexit` or `onerror` statement is run as it is written when the
 scope exits: its operands are read then, not when the `onexit` is

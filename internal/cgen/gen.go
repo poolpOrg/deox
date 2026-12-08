@@ -1776,6 +1776,26 @@ func (g *Gen) dropFn(t types.Type) string {
 	return name
 }
 
+// dropJob returns, made once per key, a helper that does what the last
+// handle of a heap object does, for DX_DROP_JOB (deox_core.h, #1377):
+// called at once where the stack has room, deferred where it is low,
+// so that a chain of such objects a million long never recurses past
+// the stack. body writes its statements over obj, a and b.
+func (g *Gen) dropJob(key, base string, body func(sb *strings.Builder)) string {
+	if name, ok := g.helpers[key]; ok {
+		return name
+	}
+	name := g.uniqueName(base)
+	g.helpers[key] = name
+	fmt.Fprintf(&g.protos, "static void %s(void *obj, uintptr_t a, uintptr_t b);\n", name)
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "static void %s(void *obj, uintptr_t a, uintptr_t b) {\n\t(void)a; (void)b;\n", name)
+	body(&sb)
+	sb.WriteString("}\n\n")
+	g.funcs.WriteString(sb.String())
+	return name
+}
+
 // dropBody writes statements dropping the value at the C lvalue path.
 func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 	if isTrivial(t) {
@@ -1795,7 +1815,7 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 	case *types.Chan:
 		fmt.Fprintf(sb, "\tdx_chan_drop(%s);\n", path)
 	case *types.Signature:
-		fmt.Fprintf(sb, "\tif (%s.drop) %s.drop(%s.env);\n", path, path, path)
+		fmt.Fprintf(sb, "\tif (%s.drop) DX_DROP_PTR(%s.drop, %s.env);\n", path, path, path)
 	case *types.Ref:
 		if types.CanCycle(x.Elem) {
 			if !g.shallow {
@@ -1803,13 +1823,19 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 			}
 			return
 		}
-		wipe := ""
-		if types.StoresSecret(x.Elem) {
-			// A box of secrets is overwritten before it is freed, as
-			// a local is where its scope ends (docs/secrets.md).
-			wipe = fmt.Sprintf("dx_rt_wipe(&%s->val, sizeof %s->val);", path, path)
-		}
-		fmt.Fprintf(sb, "\tif (dx_box_dec(&%s->hdr)) { %s %s dx_box_dead(&%s->hdr); }\n", path, g.dropStmt(x.Elem, path+"->val"), wipe, path)
+		// The box's last handle drops its value and frees it: by a
+		// helper, so that a chain of boxes can defer it (dropJob).
+		ct := g.cType(x)
+		job := g.dropJob("dropjob:ref:"+g.typeKey(x), "dxh_dropbox_"+g.mangle(x.Elem), func(jb *strings.Builder) {
+			wipe := ""
+			if types.StoresSecret(x.Elem) {
+				// A box of secrets is overwritten before it is freed,
+				// as a local is where its scope ends (docs/secrets.md).
+				wipe = "dx_rt_wipe(&p->val, sizeof p->val);"
+			}
+			fmt.Fprintf(jb, "\t%s p = obj;\n\t%s %s dx_box_dead(&p->hdr);\n", ct, g.dropStmt(x.Elem, "p->val"), wipe)
+		})
+		fmt.Fprintf(sb, "\tif (dx_box_dec(&%s->hdr)) DX_DROP_JOB(%s, %s, 0, 0);\n", path, job, path)
 	case *types.Weak:
 		fmt.Fprintf(sb, "\tdx_weak_drop(&%s->hdr);\n", path)
 	case *types.Slice:
@@ -1858,31 +1884,53 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 			}
 			sb.WriteString("\tdefault: break;\n\t}\n")
 		case *types.Interface:
-			fmt.Fprintf(sb, "\tif (dx_dec(%s.box)) %s.vt->drop(%s.box);\n", path, path, path)
+			fmt.Fprintf(sb, "\tif (dx_dec(%s.box)) DX_DROP_HDR(%s.vt->drop, %s.box);\n", path, path, path)
 		case *types.Opaque:
 			switch x.Obj.Name() {
 			case "List":
 				// The buffer is counted: the last handle drops the
 				// elements and frees it (dx_list_dec).
-				fmt.Fprintf(sb, "\tif (dx_list_dec(%s.items)) {\n", path)
-				fmt.Fprintf(sb, "\tfor (dx_size i = 0; i < %s.len; i++) { %s }\n", path, g.dropStmt(x.Args[0], path+".items[i]"))
-				if types.StoresSecret(x.Args[0]) {
-					// Its whole capacity: what pop and truncate left
-					// past the length held secrets too.
-					fmt.Fprintf(sb, "\tdx_rt_wipe(%s.items, %s.cap * sizeof(%s));\n", path, path, g.cType(x.Args[0]))
+				elem := x.Args[0]
+				if isTrivial(elem) && !types.StoresSecret(elem) {
+					// Nothing in it to drop, nothing to recurse into.
+					fmt.Fprintf(sb, "\tif (dx_list_dec(%s.items)) dx_list_free(%s.items);\n", path, path)
+					break
 				}
-				fmt.Fprintf(sb, "\tdx_list_free(%s.items);\n\t}\n", path)
+				// The elements, then the buffer, by a helper over the
+				// items, the length and the capacity, so that lists of
+				// lists can defer it (dropJob).
+				et := g.cType(elem)
+				job := g.dropJob("dropjob:list:"+g.typeKey(elem), "dxh_droplist_"+g.mangle(elem), func(jb *strings.Builder) {
+					fmt.Fprintf(jb, "\t%s *items = obj;\n\tfor (dx_size i = 0; i < (dx_size)a; i++) { %s }\n", et, g.dropStmt(elem, "items[i]"))
+					if types.StoresSecret(elem) {
+						// Its whole capacity: what pop and truncate left
+						// past the length held secrets too.
+						fmt.Fprintf(jb, "\tdx_rt_wipe(items, (dx_size)b * sizeof(%s));\n", et)
+					}
+					jb.WriteString("\tdx_list_free(items);\n")
+				})
+				fmt.Fprintf(sb, "\tif (dx_list_dec(%s.items)) DX_DROP_JOB(%s, %s.items, %s.len, %s.cap);\n", path, job, path, path, path)
 			case "Map":
 				// Counted as a list's buffer is: the entries, with the
 				// header in front of them (dx_list_alloc).
 				// The entries are wiped before the table is freed when its
 				// values store secrets, as a List's buffer is.
-				wipe := ""
-				if types.StoresSecret(x.Args[1]) || types.StoresSecret(x.Args[0]) {
-					wipe = fmt.Sprintf("dx_rt_wipe(%s.ents, %s.cap * sizeof *%s.ents); ", path, path, path)
-				}
-				fmt.Fprintf(sb, "\tif (dx_list_dec(%s.ents)) {\n\tfor (dx_size i = 0; i < %s.cap; i++) { if (%s.used[i]) { %s %s } }\n\t%sdx_list_free(%s.ents); free(%s.used);\n\t}\n",
-					path, path, path, g.dropStmt(x.Args[0], path+".ents[i].key"), g.dropStmt(x.Args[1], path+".ents[i].val"), wipe, path, path)
+				// By a helper over the entries, the capacity and the
+				// used flags, so that maps of maps can defer it (dropJob).
+				kt, vt := x.Args[0], x.Args[1]
+				secret := types.StoresSecret(vt) || types.StoresSecret(kt)
+				ent := g.cType(x) + "_ent"
+				job := g.dropJob("dropjob:map:"+g.typeKey(x), "dxh_dropmap_"+g.mangle(x), func(jb *strings.Builder) {
+					fmt.Fprintf(jb, "\t%s *ents = obj;\n\tuint8_t *used = (uint8_t *)b;\n", ent)
+					if !isTrivial(kt) || !isTrivial(vt) {
+						fmt.Fprintf(jb, "\tfor (dx_size i = 0; i < (dx_size)a; i++) { if (used[i]) { %s %s } }\n", g.dropStmt(kt, "ents[i].key"), g.dropStmt(vt, "ents[i].val"))
+					}
+					if secret {
+						jb.WriteString("\tdx_rt_wipe(ents, (dx_size)a * sizeof *ents);\n")
+					}
+					jb.WriteString("\tdx_list_free(ents); free(used);\n")
+				})
+				fmt.Fprintf(sb, "\tif (dx_list_dec(%s.ents)) DX_DROP_JOB(%s, %s.ents, %s.cap, %s.used);\n", path, job, path, path, path)
 			case "Mutex":
 				fmt.Fprintf(sb, "\tif (dx_dec(&%s.p->hdr)) { %s dx_mutex_destroy(&%s.p->mu); free(%s.p); }\n", path, g.dropStmt(x.Args[0], path+".p->val"), path, path)
 			case "AtomicInt":

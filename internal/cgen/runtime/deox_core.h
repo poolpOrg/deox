@@ -1761,6 +1761,70 @@ static inline bool dx_cell_unique(const dx_hdr *h) {
  * the stack does not grow with the depth. */
 void dx_cell_release(dx_hdr *h, void (*free_cell)(dx_hdr *));
 
+/* A drop that would outrun the stack (#1377). A drop recurses where a
+ * value holds another heap object: a box, a list's or a map's buffer,
+ * an interface's box, a closure's environment. What it runs are the
+ * runtime's functions and generated helpers, with no stack check, and
+ * a task's stack has no guard page: a chain a million long, dropped on
+ * a task, wrote past its stack into another's.
+ *
+ * Each such object is dropped through DX_DROP_JOB. The outermost one,
+ * the drop a statement or a scope's end makes, runs at once, as always.
+ * One nested in it runs at once too where the stack has room; where
+ * less than DX_DROP_SLACK is left (DX_DROP_LOW, which each runtime's
+ * header defines), it is put on the task's list of drops instead. The
+ * outermost drop runs that list before it returns, in place, in the
+ * order the recursion would have run it: depth first, each object's
+ * deferred children in their order (dx_drop_drain). So after the
+ * statement, the value and all it owned are gone, as before; only an
+ * object deferred where the stack was low is dropped after the rest of
+ * the object that reached it, rather than in its middle. The list is
+ * per task (per context, in a freestanding build), since a drop may
+ * park: a task group's drop joins its tasks. It starts in the task's
+ * own storage and grows on the heap only for a structure deeper than
+ * the stack, by at most its depth times its fan-out; where that fails,
+ * the drop panics for out of memory. */
+typedef void (*dx_drop_fn)(void *obj, uintptr_t a, uintptr_t b);
+typedef struct { dx_drop_fn fn; void *obj; uintptr_t a, b; } dx_drop_job;
+#define DX_DROP_INLINE 8
+typedef struct dx_drops {
+	dx_size nest; /* drops in progress: 0 outside any */
+	dx_drop_job *jobs;
+	dx_size n, cap;
+	dx_drop_job inline_jobs[DX_DROP_INLINE];
+} dx_drops;
+void dx_drop_defer(dx_drops *d, dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b);
+void dx_drop_drain(dx_drops *d);
+/* fn(obj, a, b): the drop of one heap object, at once, or deferred
+ * where it is nested in another and the stack is low. */
+#define DX_DROP_JOB(fn, obj, a, b) do { \
+	dx_drops *dd_ = DX_DROPS(); \
+	if (__builtin_expect(dd_->nest != 0, 1) && __builtin_expect(DX_DROP_LOW(), 0)) { \
+		dx_drop_defer(dd_, (fn), (void *)(obj), (uintptr_t)(a), (uintptr_t)(b)); \
+	} else { \
+		dd_->nest++; \
+		(fn)((void *)(obj), (uintptr_t)(a), (uintptr_t)(b)); \
+		if (--dd_->nest == 0 && __builtin_expect(dd_->n != 0, 0)) dx_drop_drain(dd_); \
+	} \
+} while (0)
+/* The adapters a deferred interface box's or closure environment's
+ * drop is called through. Static, so that a unit takes its own's
+ * address: gcc, for position-independent code, leaves the GOT's symbol
+ * undefined for the address of a function of another unit, which a
+ * freestanding object must not. */
+static inline void dx_drop_call_hdr(void *obj, uintptr_t fn, uintptr_t unused) {
+	(void)unused;
+	((void (*)(dx_hdr *))fn)((dx_hdr *)obj);
+}
+static inline void dx_drop_call_ptr(void *obj, uintptr_t fn, uintptr_t unused) {
+	(void)unused;
+	((void (*)(void *))fn)(obj);
+}
+/* An interface box's drop, vt->drop(box), and a closure environment's,
+ * drop(env), the same way. */
+#define DX_DROP_HDR(drop, h) DX_DROP_JOB(dx_drop_call_hdr, (h), (uintptr_t)(drop), 0)
+#define DX_DROP_PTR(drop, p) DX_DROP_JOB(dx_drop_call_ptr, (p), (uintptr_t)(drop), 0)
+
 /* Whether dropping a handle drops the buffer: its count reached zero. */
 static inline bool dx_list_dec(void *items) { return items != NULL && dx_dec(dx_list_hdr(items)); }
 /* Whether a change may be made in place: no other handle holds the

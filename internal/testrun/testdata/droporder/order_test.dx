@@ -1,0 +1,89 @@
+// The order of drops a program can see, where the stack has room: a
+// drop method that records its guard's digit, for guards in a scope
+// (last first), a struct's fields (in their order), a List's elements
+// (in index order), a box's value, an enum's fields, a closure's
+// captures, and boxes in lists in a list (#1377, TestDropOrder). A drop
+// defers only where the stack is low (deox_core.h, DX_DROP_JOB), so
+// none of these changes.
+
+struct Guard {
+    id: int
+}
+
+/// The digits of the drops so far, the first one leftmost.
+let mut seen = 0
+
+fn (g: own Guard) drop() => seen = seen * 10 + g.id
+
+struct Pair {
+    a: Guard
+    b: Guard
+}
+
+enum Two {
+    None
+    Both(x: Guard, y: Guard)
+}
+
+fn scope() {
+    let g1 = Guard{ id: 1 }
+    let g2 = Guard{ id: 2 }
+    let g3 = Guard{ id: 3 }
+}
+
+fn fields() {
+    let p = Pair{ a: Guard{ id: 1 }, b: Guard{ id: 2 } }
+}
+
+fn list() {
+    let mut xs = [Guard][]
+    for i in 1..6 { xs.push(Guard{ id: i }) }
+}
+
+fn boxed() {
+    let r = ref Pair{ a: Guard{ id: 1 }, b: Guard{ id: 2 } }
+    let s = r
+}
+
+fn variant() {
+    let t = Two.Both(x: Guard{ id: 1 }, y: Guard{ id: 2 })
+}
+
+fn closure() {
+    let c1 = Guard{ id: 1 }
+    let c2 = Guard{ id: 2 }
+    let f = fn() { discard c1.id + c2.id }
+    f()
+}
+
+fn nested() {
+    let mut outer = [List[ref Pair]][]
+    for i in 0..2 {
+        let mut inner = [ref Pair][]
+        for j in 0..2 { inner.push(ref Pair{ a: Guard{ id: 4 * i + 2 * j + 1 }, b: Guard{ id: 4 * i + 2 * j + 2 } }) }
+        outer.push(inner)
+    }
+}
+
+// The digits the drops in f recorded, in the order they ran.
+fn order(f: fn()) -> int {
+    seen = 0
+    f()
+    return seen
+}
+
+@test fn drops_in_the_order_a_program_sees() {
+    let want = [
+        ("scope", scope, 321),
+        ("fields", fields, 12),
+        ("list", list, 12345),
+        ("boxed", boxed, 12),
+        ("variant", variant, 12),
+        ("closure", closure, 12),
+        ("nested", nested, 12345678),
+    ]
+    for (name, f, w) in want {
+        let got = order(f)
+        assert(got == w, f"{name}: dropped in the order {got}, want {w}")
+    }
+}

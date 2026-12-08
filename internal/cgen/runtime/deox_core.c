@@ -643,6 +643,70 @@ void dx_cell_release(dx_hdr *h, void (*free_cell)(dx_hdr *)) {
 }
 #endif
 
+/* A drop deferred where the stack was low (deox_core.h, DX_DROP_JOB):
+ * pushed on the task's list, in its own storage until more wait at
+ * once than that holds. */
+/* How often a list of deferred drops grew past a task's own storage,
+ * in the whole process: what a test reads, through dx_drop_growths, to
+ * show that a chain's drop, however deep, allocates nothing. */
+static dx_size dx_drop_grew;
+uint64_t dx_drop_growths(void);
+uint64_t dx_drop_growths(void) { return (uint64_t)__atomic_load_n(&dx_drop_grew, __ATOMIC_RELAXED); }
+
+void dx_drop_defer(dx_drops *d, dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b) {
+	if (d->jobs == NULL) {
+		d->jobs = d->inline_jobs;
+		d->cap = DX_DROP_INLINE;
+	}
+	if (d->n == d->cap) {
+		/* A structure deeper than the stack, and wide where it is: by
+		 * its depth times its fan-out at most, which is less than the
+		 * stack the recursion would have taken. */
+		dx_size cap = d->cap * 2;
+		__atomic_fetch_add(&dx_drop_grew, 1, __ATOMIC_RELAXED);
+		dx_drop_job *j = dx_malloc(cap * sizeof *j);
+		if (j == NULL) dx_panic_cstr("out of memory: a drop deeper than the stack had no room to wait");
+		__builtin_memcpy(j, d->jobs, d->n * sizeof *j);
+		if (d->jobs != d->inline_jobs) dx_free(d->jobs);
+		d->jobs = j;
+		d->cap = cap;
+	}
+	d->jobs[d->n++] = (dx_drop_job){ fn, obj, a, b };
+}
+
+static void dx_drop_reverse(dx_drop_job *j, dx_size n) {
+	for (dx_size i = 0; i < n / 2; i++) {
+		dx_drop_job t = j[i];
+		j[i] = j[n - 1 - i];
+		j[n - 1 - i] = t;
+	}
+}
+
+/* Runs the drops the outermost drop's own deferred, before it returns,
+ * where it stands. In the order the recursion would have run them: the
+ * list is a stack, each job's deferred children reversed onto it once
+ * it returns, so the first of them runs next, before anything deferred
+ * earlier. Each runs nested (nest is not 0), so what it reaches where
+ * the stack is low is deferred again, onto the same list. A job that
+ * panics ends the program (SPEC §2.8) with the rest unrun: none of
+ * them runs twice, as each was taken off before it ran. */
+void dx_drop_drain(dx_drops *d) {
+	d->nest++;
+	dx_drop_reverse(d->jobs, d->n);
+	while (d->n > 0) {
+		dx_drop_job j = d->jobs[--d->n];
+		dx_size mark = d->n;
+		j.fn(j.obj, j.a, j.b);
+		dx_drop_reverse(d->jobs + mark, d->n - mark);
+	}
+	d->nest--;
+	if (d->jobs != d->inline_jobs && d->jobs != NULL) {
+		dx_free(d->jobs);
+		d->jobs = d->inline_jobs;
+		d->cap = DX_DROP_INLINE;
+	}
+}
+
 /* A buffer grows by realloc, in place where the allocator can. Above
  * DX_LIST_ALIGN_MIN, where the block moved, the header and the items
  * may then sit at another pad than the new block's: they are moved
@@ -933,6 +997,25 @@ static void dx_roots_push(dx_roots *t, dx_hdr *h) {
 	t->roots[t->nroots++] = h;
 }
 
+/* What a box's last release does: drop its value (which releases its
+ * children) and free it, unless the root buffer or a weak handle still
+ * names it. A value a collection kept has had its drop: its fields
+ * only. A function of its own, so that a release where the stack is low
+ * can defer it (DX_DROP_JOB). */
+static void dx_cbox_finish(void *obj, uintptr_t a, uintptr_t b) {
+	dx_hdr *h = obj;
+	(void)a, (void)b;
+	if (h->flags & DX_RELEASED) {
+		/* Taken apart by its own drop in a collection that then
+		 * kept it: nothing of it is left to release. */
+	} else if (h->flags & DX_DROPPED) {
+		dx_desc(h)->fields(h);
+	} else {
+		dx_desc(h)->drop(h);
+	}
+	dx_box_dead(h);
+}
+
 void dx_cbox_release(dx_hdr *h) {
 	if (h->flags & DX_MEMBER) {
 		/* A member of the cycle being collected: its count is the
@@ -942,18 +1025,13 @@ void dx_cbox_release(dx_hdr *h) {
 		return;
 	}
 	if (dx_dec(h)) {
-		/* Gone for good: drop the value (which releases its children) and
-		 * free, unless the root buffer or a weak handle still names it.
-		 * A value a collection kept has had its drop: its fields only. */
-		if (h->flags & DX_RELEASED) {
-			/* Taken apart by its own drop in a collection that then
-			 * kept it: nothing of it is left to release. */
-		} else if (h->flags & DX_DROPPED) {
-			dx_desc(h)->fields(h);
-		} else {
-			dx_desc(h)->drop(h);
-		}
-		dx_box_dead(h);
+		/* Gone for good (dx_cbox_finish), now or, where the stack is
+		 * low, once it has room (#1377). */
+#ifdef DX_DROP_LOW
+		DX_DROP_JOB(dx_cbox_finish, h, 0, 0);
+#else
+		dx_cbox_finish(h, 0, 0);
+#endif
 		return;
 	}
 	/* Still referenced: it may now be only reachable from a cycle. */

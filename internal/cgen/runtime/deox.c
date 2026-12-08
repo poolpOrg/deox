@@ -1032,6 +1032,9 @@ typedef struct dx_timer {
 
 struct dx_task {
 	dx_pad *pads; /* cleanup handlers of the live frames, innermost first */
+	/* Its drops in progress and those deferred (deox_core.h, #1377):
+	 * the task's, since a drop may park and go on on another thread. */
+	dx_drops drops;
 	/* Cycle-root buffer: candidate boxes whose count dropped without
 	 * reaching zero (SPEC §2.4). Per task, so no synchronisation. */
 	dx_roots gc;
@@ -2449,6 +2452,16 @@ uintptr_t dx_scrub_floor(uintptr_t sp) {
 	uintptr_t low = sp & ~dx_stack_mask;
 	if (t != NULL && sp - (uintptr_t)t->stack < t->stack_size) low = (uintptr_t)t->stack;
 	return low + 4096;
+}
+
+/* The running task's drops (deox_core.h, dx_drops): read afresh on
+ * every call, as the scrub's mark is, so that a task that moved is seen
+ * where it is; a thread outside any task has one of its own. */
+static __thread dx_drops dx_drops_off_task;
+__attribute__((noinline)) dx_drops *dx_drops_now(void) {
+	dx_worker *w = dx_worker_now();
+	dx_task *t = w == NULL ? NULL : w->current;
+	return t == NULL ? &dx_drops_off_task : &t->drops;
 }
 
 /* The mark is the thread's, read afresh on every call: a task that
