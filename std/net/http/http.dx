@@ -1515,9 +1515,9 @@ pub fn post(target: string, content_type: string, body: string) -> Response! {
     return client().post(target, content_type, body)
 }
 
-/// GET with the default client, given up once ctx is done. It has no allow: it dials any
-/// address a name resolves to. A program that must not reach some
-/// addresses makes a Client of its own with allow set.
+/// GET with the default client, given up once ctx is done. It has no
+/// allow: it dials any address a name resolves to. A program that must
+/// not reach some addresses makes a Client of its own with allow set.
 pub fn get_ctx(ctx: context.Context, target: string) -> Response! => client().get_ctx(ctx, target)
 
 // ---------------------------------------------------------------------------

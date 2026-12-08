@@ -238,9 +238,9 @@ pub struct Options {
 }
 
 /// The connection dial makes to host, as a URL writes it (an IPv6
-/// address in brackets), at port, under the options' allow: by name with none, as net.dial_until; with one, to the
-/// addresses it allows, and Refused when there are none. wss dials
-/// with it too.
+/// address in brackets), at port, under the options' allow: by name
+/// with none, as net.dial_until; with one, to the addresses it allows,
+/// and Refused when there are none. wss dials with it too.
 pub fn (o: Options) connect(host: string, port: int, stop: chan ()) -> Result[net.Conn, Error] {
     let found = match o.allow {
         Some(a) => a.allowed(host)

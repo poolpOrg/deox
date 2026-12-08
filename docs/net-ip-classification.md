@@ -176,13 +176,14 @@ each address, and `dial_ip` to one it keeps.
   addresses `allows` keeps, one after another in `resolve`'s order as
   `net.dial` tries a name's (`Allow.allowed`, `net.dial_ips_until`).
   Never the name itself: a second lookup could give another address.
-- No address allowed is an error that names the host and says the
-  policy refused it. That error differs from a name that does not
-  resolve (`NotFound`), and the difference tells whoever sees it that
-  the name resolves to an internal address: a server that fetches on a
-  user's behalf and relays its errors answers both with one message. The client does not try the name another way, nor
-  go on to a redirect's next hop: a redirect to a denied address ends
-  the call with that error, as the first request's would.
+- No address allowed is an error that names the host and says the policy
+  refused it. That error differs from a name that does not resolve
+  (`NotFound`), and the difference tells whoever sees it that the name
+  resolves to an internal address: a server that fetches on a user's
+  behalf and relays its errors answers both with one message. The client
+  does not try the name another way, nor go on to a redirect's next hop:
+  a redirect to a denied address ends the call with that error, as the
+  first request's would.
 - The check runs on every connection: each redirect's, a retry's, and a
   pool's miss. A pooled connection is keyed by its origin and by the
   policy it was made under, so that a client given another policy, or a
