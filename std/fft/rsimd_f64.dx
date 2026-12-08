@@ -88,8 +88,9 @@ fn rpass_back3_f64(twr: []f64, twi: []f64, n: int, w: mut []f64, xo: int, yo: in
         (x0 + (vr + vr)).store(&w, yo + q)
         let a = cs * vr
         let b = sn * vi
-        (x0 + ((a - b) + (a - b))).store(&w, yo + q + t)
-        (x0 + ((a + b) + (a + b))).store(&w, yo + q + 2 * t)
+        let mid = x0 + (a + a)
+        (mid - (b + b)).store(&w, yo + q + t)
+        (mid + (b + b)).store(&w, yo + q + 2 * t)
         q += lanes_f64
     }
     for k1 in 1..hm + 1 {

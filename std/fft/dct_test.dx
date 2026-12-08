@@ -274,7 +274,7 @@ fn lengths_to(top: int) -> List[int] {
         }
     }
     println(f"dct bits: {h}")
-    assert(h == 3606342056202037391, f"the cosine transforms' bits hash to {h}")
+    assert(h == 2712615601172129097, f"the cosine transforms' bits hash to {h}")
 }
 
 // The bits of types I and IV, every norm, as one FNV-1a hash. Since

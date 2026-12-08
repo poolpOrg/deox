@@ -390,10 +390,14 @@ fn rpass_back3[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, t: int, m
         let vr = w[xo + q + t * (2 * m - 1)]
         let vi = w[xo + q + t * 2 * m]
         w[yo + q] = x0 + (vr + vr)
+        // x0 and the cosine's term first, then the sine's, as the
+        // complex radix-3 butterfly orders them: the order a DCT-III of
+        // length 3 is held to SciPy's within the bound in.
         let a = cs * vr
         let b = sn * vi
-        w[yo + q + t] = x0 + ((a - b) + (a - b))
-        w[yo + q + 2 * t] = x0 + ((a + b) + (a + b))
+        let mid = x0 + (a + a)
+        w[yo + q + t] = mid - (b + b)
+        w[yo + q + 2 * t] = mid + (b + b)
     }
     for k1 in 1..hm + 1 {
         let w1r = c.twr[k1 * st]
