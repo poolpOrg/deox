@@ -5268,7 +5268,15 @@ later steps.
   figures are those of the program, and the LLVM backend's builds do
   not change with the mode. The level is in the flags and so in every
   object's cache key: a fast object is never linked into a release
-  build, nor the reverse. The units a build compiles, the runtime and
+  build, nor the reverse. A release build's panic names the fault;
+  a fast or `-g` build also gives the values and the place, as
+  "index out of range: 3 for length 3, at main.dx:4:19" (the index
+  and length, a slice's bounds, a shift's count), and a release
+  build's panic says once that it can. Carrying the values to the
+  failing branch keeps the index alive in the loop it checks, which
+  costs a tight indexed loop some 15%; the place costs only its
+  record. Under the LLVM backend `-g` gives them, for an index. The
+  units a build compiles, the runtime and
   the LLVM backend's IR unit among them, are compiled side by side, `-j
   N` at a time (default `$DEOX_JOBS`, else the processors `deox` may
   use, which a container's CPU quota and `GOMAXPROCS` lower;
@@ -6506,7 +6514,9 @@ deadlocked: a daemon that only waits for a signal says so with
 `os.notify`, which also lets it end cleanly.
 
 Implementation status: in, except that closing a closed channel does
-nothing. A frame
+nothing, and that the native report of a deadlock is switched off
+until its check is proved against a worker's last look (the wasm
+scheduler's and the simulator's report as above). A frame
 larger than the stack's guard margin (64 KiB) is not probed, so it
 overflows the stack without the `stack overflow` panic.
 

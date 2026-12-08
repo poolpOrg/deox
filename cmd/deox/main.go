@@ -212,6 +212,41 @@ var debugFlags = []string{"-g", "-O0", "-fno-omit-frame-pointer", "-DDX_FRAME_PO
 // still names the function each sample was in, and nothing above it.
 var profileFlags = []string{"-fno-omit-frame-pointer", "-mno-omit-leaf-frame-pointer", "-DDX_FRAME_POINTERS"}
 
+// noFoldFlag keeps two functions whose code is the same apart. GCC
+// folds them at -O2 (identical code folding, -fipa-icf): one body is
+// kept and both names point at it, so a panic's trace, a task dump and
+// a profile name one function for the other ("at main.left" where
+// right panicked). An optimised build, -O and -profile, keeps them
+// apart: on four examples that costs at most 64 bytes of code (#1242).
+// clang folds no functions and refuses the flag, so it is given to a
+// compiler that takes it (foldsFunctions).
+const noFoldFlag = "-fno-ipa-icf"
+
+var (
+	foldsMu sync.Mutex
+	folds   = map[string]bool{}
+)
+
+// foldsFunctions reports whether the compiler cc takes noFoldFlag,
+// which is GCC's: asked once for each compiler and its arguments (a
+// cross compiler is asked for itself), by having it read a unit with
+// the flag and compile nothing, so that no object is made and nothing
+// counts as a unit compiled.
+func foldsFunctions(cc []string) bool {
+	key := strings.Join(cc, "\x00")
+	foldsMu.Lock()
+	defer foldsMu.Unlock()
+	if v, ok := folds[key]; ok {
+		return v
+	}
+	args := append(append([]string{}, cc[1:]...), noFoldFlag, "-fsyntax-only", "-x", "c", "-")
+	cmd := exec.Command(cc[0], args...)
+	cmd.Stdin = strings.NewReader("int dx_folds;\n")
+	v := cmd.Run() == nil
+	folds[key] = v
+	return v
+}
+
 // fatal reports err and exits.
 func fatal(err error) {
 	if err.Error() == "no main function" && buildPath != "" {
@@ -423,6 +458,11 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		level = target.FastLevel
 	}
 	cflags := append(append([]string{"-std=gnu11", level}, tc.target.ThreadFlags()...), "-Wno-unused", "-Wno-parentheses-equality")
+	if fast {
+		// A fast build's failed check names the values and the place
+		// (deox_core.h, DX_SITES); a release build's does not.
+		cflags = append(cflags, "-DDX_FAST")
+	}
 	cflags = append(cflags, tc.target.CFlags()...)
 	if debug {
 		// The flags are part of every object's cache key below, so a debug
@@ -437,6 +477,9 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				cflags = append(cflags, f)
 			}
 		}
+	}
+	if !debug && !fast && len(tc.cc) > 0 && foldsFunctions(tc.cc) {
+		cflags = append(cflags, noFoldFlag)
 	}
 	// A release build leaves out what the program does not reach: its
 	// objects are cut in sections and the link drops the unused ones.
@@ -1121,6 +1164,9 @@ func unitProtector(flags []string) []string {
 // does not take it; flags are the build's own, without those that pick
 // the C compiler's target, which the IR's clang has in tc.ir.
 func unitBitcode(tc toolchain, flags []string, dir, cache, h, c string) string {
+	// GCC's flag that keeps functions apart is not clang's, which folds
+	// none (noFoldFlag).
+	flags = slices.DeleteFunc(slices.Clone(flags), func(f string) bool { return f == noFoldFlag })
 	args := append(append(append([]string{}, tc.ir[1:]...), flags...), "-emit-llvm")
 	bc := filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], args, h, c)+".bc")
 	if _, err := os.Stat(bc); err == nil {

@@ -37,9 +37,9 @@ server disk
 
 server deploy
     The updater, the sandbox and the units are installed by
-    deploy/setup.sh alone, which writes the last commit of what it
-    installs in DEPLOY, and /api/health states it: it must be the last
-    commit of main that changed them.
+    deploy/setup.sh alone, which writes the commit it ran from in
+    DEPLOY, and /api/health states it: deploy/ at that commit must be
+    deploy/ at main's head, the notes and the tests aside.
 
 A site built before revision.txt, and a service built before
 /api/revision or before /api/health said these, are reported as that,
@@ -338,23 +338,29 @@ def server_disk(rep, opts, health):
 
 
 def server_deploy(rep, opts, health, head):
-    """What deploy/setup.sh installed is main's."""
-    want = git("log", "-1", "--format=%H", head, "--", *DEPLOYED).decode().strip()
+    """What deploy/setup.sh installed is main's: deploy/ at the commit it
+    ran from, the notes and the tests aside, is the same as at main's
+    head. The commit is the checkout's, a shallow clone's included, so
+    it is the content that is compared, not the commit."""
     have = health.get("deploy", "")
     if not is_commit(have):
         rep.missing("server deploy", "/api/health names no commit of deploy/: setup.sh ran before it recorded one, "
                     "or the service was built before it said it; on the server, deploy/setup.sh run again from a "
                     "checkout of main records it")
         return
-    if have == want:
-        rep.ok("server deploy", f"the updater, the sandbox and the units are installed from deploy/ at {short(want)}, "
-               "main's")
+    if git("cat-file", "-e", f"{have}^{{commit}}", check=False) is None:
+        raise CannotTell(f"the server's deploy/ is installed from {short(have)}, a commit this checkout does not hold; "
+                         "fetch it, or it was never pushed")
+    differs = subprocess.run(["git", "-C", ROOT, "diff", "--quiet", have, head, "--", *DEPLOYED]).returncode
+    if differs == 0:
+        rep.ok("server deploy", f"the updater, the sandbox and the units are installed from {short(have)}, whose "
+               "deploy/ is main's")
         return
-    n = git("rev-list", "--count", f"{have}..{want}", "--", *DEPLOYED, check=False)
-    count = f"{int(n)} change{'s' if int(n) != 1 else ''} of deploy/ behind" if n else "not a commit this checkout holds"
-    rep.stale("server deploy", f"the updater, the sandbox and the units are installed from deploy/ at {short(have)} and "
-              f"main's are at {short(want)}: {count}; on the server, deploy/setup.sh run from a checkout of main "
-              "installs them")
+    n = git("rev-list", "--count", f"{have}..{head}", "--", *DEPLOYED, check=False)
+    count = f"{int(n)} change{'s' if int(n) != 1 else ''} of deploy/ behind" if n and int(n) else "a deploy/ that main never had"
+    rep.stale("server deploy", f"the updater, the sandbox and the units are installed from {short(have)}, and deploy/ "
+              f"there is not main's: {count}; on the server, deploy/setup.sh run from a fresh clone of main installs "
+              "them (deploy/README.md)")
 
 
 def playground_probe(rep, opts, head):

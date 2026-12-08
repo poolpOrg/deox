@@ -14,7 +14,8 @@
 # repository made here: one whose fetch fails on a full disk, which
 # must cut the cache back before the fetch and say why it stopped, and
 # one whose build fails after adding to the cache, which the run's end
-# must cut back all the same.
+# must cut back all the same. Then the commit setup.sh records for
+# deploy/, and live.py's comparison of it with main's.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -182,6 +183,69 @@ echo 6b09f13b47dea39a768b56c72f79b5da5b9de827 >"$tmp/build/root/DEPLOY"
 run "$tmp/build" 5000 disk >"$tmp/out" 2>&1
 grep -q 'from deploy/ at 6b09f13b47dea39a768b56c72f79b5da5b9de827' "$tmp/out" ||
 	fail "update-playground disk does not name DEPLOY: $(cat "$tmp/out")"
+
+# 10. record-deploy names the checkout's HEAD, in a shallow clone too,
+# where the last commit that changed deploy/ is the clone's one commit
+# whatever it changed; a copy that is no checkout records nothing.
+g=$tmp/deployrepo
+git init -q -b main "$g"
+mkdir -p "$g/deploy" "$g/htdocs"
+echo one >"$g/deploy/setup.sh"
+git -C "$g" add deploy
+git -C "$g" -c user.name=t -c user.email=t@t.invalid commit -q -m 'deploy: one'
+c1=$(git -C "$g" rev-parse HEAD)
+echo page >"$g/htdocs/page.html"
+git -C "$g" add htdocs
+git -C "$g" -c user.name=t -c user.email=t@t.invalid commit -q -m 'htdocs: a page'
+c2=$(git -C "$g" rev-parse HEAD)
+git clone -q --depth 1 "file://$g" "$tmp/shallow"
+mkdir -p "$tmp/rec/root"
+run "$tmp/rec" 5000 record-deploy "$tmp/shallow/deploy" >"$tmp/out" 2>&1 || fail "record-deploy failed: $(cat "$tmp/out")"
+[ "$(cat "$tmp/rec/root/DEPLOY" 2>/dev/null)" = "$c2" ] ||
+	fail "record-deploy in a shallow clone wrote $(cat "$tmp/rec/root/DEPLOY" 2>/dev/null), want HEAD $c2"
+mkdir -p "$tmp/copy/deploy"
+run "$tmp/rec" 5000 record-deploy "$tmp/copy/deploy" >"$tmp/out" 2>&1 || fail "record-deploy of a copy failed: $(cat "$tmp/out")"
+[ ! -e "$tmp/rec/root/DEPLOY" ] || fail "record-deploy of a copy that is no checkout left DEPLOY"
+
+# 11. live.py's "server deploy": ok where deploy/ at the recorded commit
+# is main's, though the commits differ; stale, with the changes behind,
+# where it is not; and cannot tell where the checkout lacks the commit.
+echo two >"$g/deploy/setup.sh"
+git -C "$g" -c user.name=t -c user.email=t@t.invalid commit -q -am 'deploy: two'
+c3=$(git -C "$g" rev-parse HEAD)
+if command -v python3 >/dev/null 2>&1; then
+	python3 -I - "$here/../htdocs" "$g" "$c1" "$c2" "$c3" >"$tmp/out" 2>&1 <<'EOF2' || fail "live.py's server deploy: $(cat "$tmp/out")"
+import sys
+sys.path.insert(0, sys.argv[1])
+import live
+live.ROOT = sys.argv[2]
+c1, c2, c3 = sys.argv[3:6]
+class Rep:
+    def __init__(self): self.lines = []
+    def ok(self, what, text): self.lines.append("ok " + text)
+    def stale(self, what, text): self.lines.append("STALE " + text)
+    def missing(self, what, text): self.lines.append("MISSING " + text)
+def check(have, head):
+    rep = Rep()
+    try:
+        live.server_deploy(rep, None, {"deploy": have}, head)
+    except live.CannotTell as e:
+        return "CANNOT " + str(e)
+    return rep.lines[0]
+got = check(c2, c2)
+assert got.startswith("ok "), got
+got = check(c2, c1)  # deploy/ the same at both, the commits not
+assert got.startswith("ok "), got
+got = check(c1, c3)
+assert got.startswith("STALE ") and "1 change of deploy/ behind" in got, got
+got = check("0123456789abcdef0123456789abcdef01234567", c3)
+assert got.startswith("CANNOT "), got
+got = check("", c3)
+assert got.startswith("MISSING "), got
+EOF2
+else
+	echo "no python3: live.py's server deploy is not tried"
+fi
 
 [ "$failed" = 0 ] && echo "ok: update-playground.sh's disk logic"
 exit "$failed"

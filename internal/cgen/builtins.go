@@ -63,7 +63,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "prelude.List.len", "prelude.Map.len":
 		body = "return self.len;"
 	case "prelude..assert":
-		body = "if (!p_cond) dx_panic(p_msg);"
+		body = "if (!p_cond) dx_panic_assert(p_msg);"
 	case "prelude.List.pop":
 		rt := g.cType(sig.Result)
 		body = fmt.Sprintf("if (self->len == 0) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "self->items[--self->len]"))
