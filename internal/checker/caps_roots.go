@@ -105,9 +105,9 @@ var stdRoots = map[string]map[Cap]string{
 			ERR_clear_error ERR_error_string_n ERR_get_error
 			GENERAL_NAMES_free GENERAL_NAME_get0_value OPENSSL_sk_num
 			OPENSSL_sk_value SSL_CIPHER_get_name SSL_CTX_check_private_key
-			SSL_CTX_ctrl SSL_CTX_free SSL_CTX_get_cert_store SSL_CTX_new
+			SSL_CTX_ctrl SSL_CTX_free SSL_CTX_get_cert_store SSL_CTX_get_security_level SSL_CTX_new
 			SSL_CTX_set_alpn_protos SSL_CTX_set_alpn_select_cb
-			SSL_CTX_set_default_verify_paths SSL_CTX_set_options
+			SSL_CTX_set_default_verify_paths SSL_CTX_set_options SSL_CTX_set_security_level
 			SSL_CTX_set_session_id_context SSL_CTX_set_verify SSL_ctrl
 			SSL_free SSL_get0_alpn_selected SSL_get0_param
 			SSL_get1_peer_certificate SSL_get_current_cipher SSL_get_error
