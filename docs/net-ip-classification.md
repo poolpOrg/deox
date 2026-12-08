@@ -1,11 +1,11 @@
 # IP address classification in std/net: a design sketch
 
-Status: approved by the user with its four recommendations. Built:
-step 2, `Ip`, `parse_ip`, the classification and `read_host` (#1265),
-and x509 calling `parse_ip` (#1273); and U4, `url.parse` reading a
-numeric host as `read_host` does; step 3, `resolve` and `dial_ip`
-(#1286); step 4, the policy `Allow` (#1289); step 5, the clients
-(#1293); step 6, HTTP/3 under a policy. Every step is built.
+Status: built. Approved by the user with its four recommendations,
+and built in its steps: step 2, `Ip`, `parse_ip`, the classification
+and `read_host` (#1265), and x509 calling `parse_ip` (#1273); U4,
+`url.parse` reading a numeric host as `read_host` does; step 3,
+`resolve` and `dial_ip` (#1286); step 4, the policy `Allow` (#1289);
+step 5, the clients (#1293); step 6, HTTP/3 under a policy (#1299).
 
 It answers a gap that soundness hunt 14 found beside its U4: std gave a
 program no way to ask whether an address is an internal one. Every
@@ -284,13 +284,16 @@ Each step is one pull request.
 6. **HTTP/3**, through quic, which resolves inside quic: with the
    quic package taking an address to dial.
 
-   *Done.* quic's `dial_ip_until` (#1295) dials an address with no
-   lookup. https's HTTP/3 path, under a policy, resolves the
-   advertised authority, which may name another host than the origin,
-   keeps what `allows` keeps and dials those by address in turn within
-   `http3_timeout`; when the policy allows none, the origin stays on
+   *Done.* quic's `dial_ip_until` (#1295) and `dial_ips_until`
+   (#1302) dial addresses with no lookup, the second racing them as a
+   dial by name races a name's (RFC 8305). https's HTTP/3 path, under
+   a policy, resolves the advertised authority, which may name another
+   host than the origin, keeps what `allows` keeps and races those by
+   address within `http3_timeout`, so a dead first address does not
+   take all of it; when the policy allows none, the origin stays on
    TCP under the same policy, and the advertisement is not marked
-   broken. The HTTP/3 pool is keyed by origin and policy, as the
+   broken. An authority that does not resolve is a failed dial, which
+   marks it broken. The HTTP/3 pool is keyed by origin and policy, as the
    HTTP/2 one. Test: HTTP/3 to the allowed address, and a copy under
    `allow_public` refused, with no HTTP/3 connection reused or dialed.
 
