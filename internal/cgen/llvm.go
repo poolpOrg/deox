@@ -620,6 +620,10 @@ func (l *llGen) stackCheck(probe, start string, emit func(string, ...any), block
 	emit("unreachable")
 }
 
+// littleEndianArch are the architectures known to be little-endian:
+// every one the targets name (TestLLVMTagLittleEndian).
+var littleEndianArch = map[string]bool{"386": true, "amd64": true, "arm": true, "arm64": true, "riscv32": true, "riscv64": true, "wasm32": true}
+
 // storeTag writes the tag of t, an enum, at p. Where the union starts 8
 // or 16 bytes in, the tag is stored with the padding after it as 64-bit
 // words (every target is little-endian): a copy of the value reads its
@@ -631,11 +635,16 @@ func (l *llGen) storeTag(t types.Type, tag int, p string) {
 }
 
 // storeTagV is storeTag of an i32 value, a register or a constant.
+// Little-endian only: the wide store puts the tag in the low bytes,
+// where every read of it loads an i32 at offset 0 (littleEndianArch).
 func (l *llGen) storeTagV(t types.Type, tag, p string) {
 	lo := l.layoutOf(t)
 	if lo.unionOff < 8 {
 		l.emit("store i32 %s, ptr %s", tag, p)
 		return
+	}
+	if arch := l.g.info.Target.Resolve().Arch; !littleEndianArch[arch] {
+		l.errorf("the llvm backend stores an enum's tag as a little-endian word, and %s is not known to be little-endian (littleEndianArch)", arch)
 	}
 	w := tag
 	if _, err := strconv.Atoi(tag); err != nil {
