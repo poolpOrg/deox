@@ -155,7 +155,7 @@ canonical form. The explicit operations, each promising what it says:
 - `factor(e)`: a polynomial in one symbol over the rationals factored
   into irreducibles by #554's `factor`. A polynomial in several
   symbols has its content and its square-free part taken out, but is
-  not fully factored, and that is out of scope (below).
+  not fully factored, which is a later step if asked for.
 - `cancel(e)`: a rational function as `p/q`, both expanded, with
   their gcd divided out and `q`'s leading coefficient 1.
 - `together(e)`: one fraction over a common denominator, not
@@ -248,11 +248,7 @@ does the same. Nothing in the REPL or the kernel changes.
 
 ### Out of scope
 
-Not planned, the user decided (2026-12-08): none of these is a later
-step.
-
 - Integration, equation solving, limits and sums.
-- A polynomial in several symbols factored fully into irreducibles.
 - Assumptions on symbols (real, positive, integer), and so the rules
   they unlock: `sqrt(x**2) == x` for a positive `x`.
 - `simplify` beyond `cancel` and `factor`: trigonometric, power and
@@ -261,7 +257,7 @@ step.
 - Floats in expressions, and evaluation to more digits than `float`.
 - Matrices of expressions beyond what `exact.Matrix[Expr]` gives.
 
-Each could build on this core, but none is asked for.
+Each is an extension that could build on this core.
 
 ## Errors
 

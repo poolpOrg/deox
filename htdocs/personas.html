@@ -833,7 +833,7 @@ fn energy() -&gt; float[si.J]! {
 <li>One algorithm over every number type, with <a href="#maths-code-over-any-number">numeric, ring and field bounds</a>.</li>
 <li>A REPL, and a Jupyter kernel over it: <a href="#maths-repl-runs"><code>deox repl</code></a>.</li>
   </ul>
-  <p class="notfit"><b>Not planned:</b> integration, equation solving and limits, assumptions on symbols, and full factoring in several variables <a href="#maths-not-yet">(details)</a>.</p>
+  <p class="notfit"><b>Not planned:</b> integration, equation solving and limits, and assumptions on symbols. <b>Not yet:</b> full factoring in several variables <a href="#maths-not-yet">(details)</a>.</p>
   </div>
   <p class="back"><a href="#jobs">↑ All jobs</a></p>
   <h3 class="ph">Today</h3>
@@ -886,7 +886,7 @@ a: float = 12.5664</pre><p class="src">Source: <a href="docs/repl.html">docs/rep
 }</pre><p class="src">Source: <a href="std/math.sym.html">std/math/sym</a> · <a href="docs/symbolic.html#how-it-would-be-built">docs/symbolic.md, step 3</a></p></li>
   </ul>
   
-  <p class="notfit" id="maths-not-yet"><b>Not a fit if</b> you need integration, equation solving or limits, assumptions on symbols, trigonometric simplification, or polynomials factored fully in several variables, and none is planned: <code>math/sym</code> has the derivatives, series and rational functions above, and leaves these out (<a href="docs/symbolic.html#out-of-scope">docs/symbolic.md</a>). The REPL has not been run on Windows yet.</p>
+  <p class="notfit" id="maths-not-yet"><b>Not a fit if</b> you need integration, equation solving or limits, assumptions on symbols, or trigonometric simplification, and none is planned: <code>math/sym</code> has the derivatives, series and rational functions above, and leaves these out (<a href="docs/symbolic.html#out-of-scope">docs/symbolic.md</a>). <b>Not yet a fit if</b> you need polynomials factored fully in several variables: <code>factor</code> takes out their content and square-free part, and the rest is a later step. The REPL has not been run on Windows yet.</p>
   <p class="starthere"><b>Start here:</b> <a href="std/math.bigint.html">std/math/bigint</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
@@ -936,7 +936,7 @@ extern &quot;js&quot; fn now_ms() -&gt; f64</pre><p class="src">Source: <a href=
 <li>A llama model run from its GGUF file, F16 or Q8_0, to the same tokens as llama.cpp: <code>examples/llama</code>; and <code>examples/llamacpp</code>, which runs one through <code>import "llama.h"</code> (<a href="docs/tensors.html#how-it-would-be-built">docs/tensors.md, steps 7 and 8</a>).</li>
 <li>GPU kernels in deox, and tensors that train on the GPU: <a href="#games-gpu-kernels-written-deox"><code>@kernel</code></a>, <a href="performance.html#simd">a model trained on the GPU</a>.</li>
   </ul>
-  <p class="notfit" id="ml-not-yet"><b>Not yet a fit if</b> you train at scale: a softmax along an axis other than the last still goes to the host and back; an element-wise operation on the device stops at 4,194,240 elements; and an f64 device tensor needs a GPU with shaderFloat64 <a href="docs/tensors.html#open-questions">(docs/tensors.md)</a>. Momentum and Adam, checkpoints in the safetensors format, a data loader, and <code>concat</code>, <code>slice</code> and Adam's step on the device are in (<a href="docs/tensors.html#how-it-would-be-built">steps 22 to 25</a>). A step's dispatches now go to the device together, and tanh runs there: a step of a small perceptron went from 27 to 66 ms to 2 to 4 (<a href="docs/tensors.html#how-it-would-be-built">steps 18 to 21</a>).</p>
+  <p class="notfit" id="ml-not-yet"><b>Not yet a fit if</b> you train at scale: the device's softmax computes in <code>f32</code> and refuses an <code>f64</code> tensor, and one along an axis other than the last still goes to the host and back; an element-wise operation on the device stops at 4,194,240 elements; and an f64 device tensor needs a GPU with shaderFloat64 <a href="docs/tensors.html#open-questions">(docs/tensors.md)</a>. Momentum and Adam, checkpoints in the safetensors format, a data loader, and <code>concat</code>, <code>slice</code> and Adam's step on the device are in (<a href="docs/tensors.html#how-it-would-be-built">steps 22 to 25</a>). A step's dispatches now go to the device together, and tanh runs there: a step of a small perceptron went from 27 to 66 ms to 2 to 4 (<a href="docs/tensors.html#how-it-would-be-built">steps 18 to 21</a>).</p>
   </div>
   <p class="starthere"><b>Start here:</b> <a href="docs/tensors.html">docs/tensors.md</a></p>
   <p class="back"><a href="#who">↑ All personas</a> · <a href="#jobs">↑ All jobs</a></p>
