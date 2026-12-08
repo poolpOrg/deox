@@ -2839,6 +2839,43 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
     return 256 * groups
 }
 
+// The 16 bytes from 16 − r: r ones, then zeros, the mask of a partial
+// block of r bytes.
+let ones_then_zeros: [32]u8 = [
+    255,
+    255,
+    255,
+    255,
+    255,
+    255,
+    255,
+    255,
+    255,
+    255,
+    255,
+    255,
+    255,
+    255,
+    255,
+    255,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+]
+
 // gcm's kernel. A block's bytes in the opposite order are its two
 // big-endian words, the low one first, as GHASH takes them; and back.
 
@@ -3101,12 +3138,20 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
         for i in 0..k {
             let off = at + 16 * i
             let r = if n - off >= 16 { 16 as int } else { n - off }
+            // A whole block is one load; a partial one is copied to a
+            // block of zeros and loaded from there, and the keystream
+            // past it masked off. A lane at a time, as it was, this took
+            // most of a short message's time, and under LLVM 2.6 times
+            // the rest of it (#1248, step 2).
             let mut d = Simd[u8, 16].splat(0)
-            let mut e = Simd[u8, 16].splat(0)
-            for j in 0..r {
-                d[j] = data[off + j]
-                e[j] = ks[i][j] ^ d[j]
+            if r == 16 {
+                unsafe { d = (*ffi.ptr_at[Bytes16](base + off) as [16]u8) as Simd[u8, 16] }
+            } else {
+                let mut pb = [16]u8{}
+                for j in 0..r { pb[j] = data[off + j] }
+                d = Simd[u8, 16].load(pb[..], 0)
             }
+            let e = (ks[i] & Simd[u8, 16].load(ones_then_zeros[..], 16 - r)) ^ d
             e.store(&blk[..], 16 * i)
             let mut x = Simd[u64, 2].from_bits((if seal { e } else { d }).shuffle([
                 15,
