@@ -3306,6 +3306,11 @@ func (c *Checker) assocRef(n *types.Named, fn *types.Func, e *ast.SelectorExpr) 
 	if len(n.Args) == 0 {
 		return op
 	}
+	if len(n.Args) > len(fn.Sig.TypeParams) {
+		// A type built with more arguments than it takes, as a list
+		// literal naming two element types: that has its own error.
+		return c.invalidOp(e.At)
+	}
 	op.binds = map[*types.TypeParam]types.Type{}
 	for i, a := range n.Args {
 		// The function may ask more of a parameter than the type does.
