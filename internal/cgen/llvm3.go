@@ -607,7 +607,7 @@ func (l *llGen) tryNiche(x *ast.TryExpr, xv llVal, xt *types.Named) llVal {
 	if _, rniche := l.g.optNiche(rt); rniche {
 		l.emit("store ptr null, ptr %s", rv)
 	} else {
-		l.emit("store i32 %d, ptr %s", l.g.optTag("None"), rv)
+		l.storeTag(rt, l.g.optTag("None"), rv)
 	}
 	l.emitReturn(rv, rt)
 	l.block(okb)
