@@ -75,8 +75,17 @@ sender&#39;s key with one is <code>NoAuth</code>.</p>
 32 bytes and an uncompressed point of 65 for P-256, for ML-KEM the
 seed of 64 bytes (d and z) and the encapsulation key, and for
 MLKEM768-X25519 a seed of 32 and a public key of 1216. A context&#39;s
-sequence number is its own; a message opened out of order fails.
-Nothing here is wiped from memory.</p>
+sequence number is its own; a message opened out of order fails.</p>
+<p>What is wiped: a Context holds its key, base nonce and exporter
+secret in arrays of its own, zeroed when it is dropped; the key
+schedule&#39;s secret and the strings it expands are wiped once copied
+into the Context, an expansion&#39;s error too; and the copy of a key
+made for each seal, open or export is wiped after it. What is not:
+inside the KEM, the Diffie-Hellman outputs, the extracted key, the
+shared secret and the ephemeral private key; the one-stage KDF&#39;s
+input; the keys, pre-shared key and plaintext the caller passes,
+which are the caller&#39;s; what export returns; and what the AEAD and
+KDF packages hold during a call.</p>
 <p>ML-KEM-512, ML-KEM-768 and ML-KEM-1024 as HPKE KEMs
 (draft-ietf-hpke-pq-05, section 3): the private key is the
 decapsulation key in its seed format, d and z, 64 bytes; the public
