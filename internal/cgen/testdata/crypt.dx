@@ -95,7 +95,9 @@ fn run_aead(alg: string, op: string, key: string, nonce: string, aad: string, da
     } else if alg == "aesgcmsiv" {
         if sealing { aesgcmsiv.seal(key, nonce, data, aad) } else { aesgcmsiv.open(key, nonce, data, aad) }
     } else {
-        if sealing { aesgcm.seal(key, nonce, data, aad) } else { aesgcm.open(key, nonce, data, aad) }
+        // Every nonce length the references know, under 12 bytes
+        // included: the forms named for them.
+        if sealing { aesgcm.seal_short_nonce(key, nonce, data, aad) } else { aesgcm.open_short_nonce(key, nonce, data, aad) }
     }
     let out = answer(direct)
     if let Some(a) = through_value(alg, key, nonce) {
