@@ -166,6 +166,9 @@ pub struct Limits {
 /// a body of 1 MiB. A message at its limits is under 2 MiB held.
 pub fn limits() -> Limits => Limits{ max_line: 8192, max_headers: 100, max_body: 1048576 }
 
+// What client() reads responses under, and read_response with it.
+fn client_limits() -> Limits => Limits{ max_line: 8192, max_headers: 100, max_body: 67108864 }
+
 // text cut to what fits an error message.
 fn shown(text: string) -> string {
     if text.len() <= 60 { return text }
@@ -1020,7 +1023,7 @@ pub fn read_request_with[R: io.Reader](r: mut io.BufReader[R], lim: Limits) -> R
 /// request, or a status without a body, the body is empty whatever the
 /// headers say.
 pub fn read_response[R: io.Reader](r: mut io.BufReader[R], head: bool) -> Response! {
-    return read_response_with(&r, head, client().limits)
+    return read_response_with(&r, head, client_limits())
 }
 
 /// read_response under limits of the caller's.
@@ -1334,7 +1337,7 @@ pub struct Client {
 /// returned 60 seconds without a byte, and reads responses with lines
 /// of 8192 bytes, 100 header fields and a body of 64 MiB.
 pub fn client() -> Client {
-    return Client{ max_redirects: 10, user_agent: "deox-http/0.1", timeout: 30 * time.second, read_timeout: 60 * time.second, limits: Limits{ max_line: 8192, max_headers: 100, max_body: 67108864 }, allow: None }
+    return Client{ max_redirects: 10, user_agent: "deox-http/0.1", timeout: 30 * time.second, read_timeout: 60 * time.second, limits: client_limits(), allow: None }
 }
 
 /// A connection to the URL's host and port as the client makes one: by
