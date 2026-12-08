@@ -1535,8 +1535,17 @@ func (g *Gen) boxDesc(elem types.Type) string {
 			user = name + "_user"
 		}
 	}
-	fmt.Fprintf(&sb, "static void %s_fshallow(dx_hdr *h) { %s *b = (%s *)h; %s }\n", name, box, box, g.shallowFieldsStmt(elem, "b->val"))
-	fmt.Fprintf(&sb, "static void %s_fields(dx_hdr *h) { %s *b = (%s *)h; %s }\n", name, box, box, g.structuralDropStmt(elem, "b->val"))
+	// The collector's last phases for a member: once its fields are let
+	// go, a value that holds secrets is zeroed where it lies, as the
+	// drop helper zeroes one after its drop (dropBody's Named case).
+	// _fshallow is phase 3 of a collected cycle's members (deox_core.c),
+	// _fields the release of a member a destructor kept.
+	fieldsWipe := ""
+	if types.StoresSecret(elem) {
+		fieldsWipe = " dx_rt_wipe(&b->val, sizeof b->val);"
+	}
+	fmt.Fprintf(&sb, "static void %s_fshallow(dx_hdr *h) { %s *b = (%s *)h; %s%s }\n", name, box, box, g.shallowFieldsStmt(elem, "b->val"), fieldsWipe)
+	fmt.Fprintf(&sb, "static void %s_fields(dx_hdr *h) { %s *b = (%s *)h; %s%s }\n", name, box, box, g.structuralDropStmt(elem, "b->val"), fieldsWipe)
 	fmt.Fprintf(&sb, "static const dx_box_desc %s = { %s_drop, %s_shallow, %s_trace, %s, %s_fshallow, %s_fields, %s };\n\n", name, name, name, name, user, name, name, consumes)
 	g.funcs.WriteString(sb.String())
 	return name
@@ -1799,6 +1808,15 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 		if f := x.Method("drop"); f != nil && !g.structuralTop {
 			inst := g.methodInstance(x, "drop", f, nil)
 			fmt.Fprintf(sb, "\t%s(%s);\n", inst.name, path)
+			if types.StoresSecret(x) {
+				// The drop method has its receiver by value, a copy
+				// in its own frame: what it wipes is that copy. The
+				// value where it lies, a local, a field, a box's or a
+				// List's slot, is zeroed here, once the drop has run
+				// (SPEC §4.6): a keyed type's drop wipes where its
+				// keys are, whatever its body does.
+				fmt.Fprintf(sb, "\tdx_rt_wipe(&%s, sizeof %s);\n", path, path)
+			}
 			return
 		}
 		g.structuralTop = false

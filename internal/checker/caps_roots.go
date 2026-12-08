@@ -304,7 +304,7 @@ var stdRoots = map[string]map[Cap]string{
 			rt_set_echo rt_set_size`,
 	},
 	"prelude": {
-		0: `Simd.load Simd.store List.clear List.contains List.extend List.filled List.get
+		0: `Simd.load Simd.store Simd.load_first Simd.store_first Mask.prefix List.clear List.contains List.extend List.filled List.get
 			List.index_of List.len List.map List.pop List.push List.push_within List.remove
 			List.sort List.swap List.with_capacity Map.clear Map.contains
 			Map.get Map.insert Map.keys Map.len Map.remove Map.update

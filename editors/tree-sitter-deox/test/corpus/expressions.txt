@@ -510,6 +510,7 @@ fn main() {
     let f = []{"a": 1}
     let g = [[]u8][]
     let h = [*mut Device][]
+    let i = [[256]u16][]
 }
 
 ---
@@ -584,6 +585,14 @@ fn main() {
         (collection_literal
           (collection_types
             (pointer_type
+              (type_identifier)))
+          (list_elements)))
+      (let_declaration
+        (binding_pattern)
+        (collection_literal
+          (collection_types
+            (array_type
+              (integer_literal)
               (type_identifier)))
           (list_elements))))))
 

@@ -1010,17 +1010,41 @@ pub fn read_response_head[R: io.Reader](r: io.BufReader[R], head: bool, lim: Lim
 // A response up to the end of its headers, its body still unread, and
 // how the body is to be read: a Content-Length past max_body is
 // refused here.
+// The most interim (1xx) responses read before a final one: each is a
+// head under the limits, and a server that sends nothing else is
+// refused rather than read for ever.
+let max_interim = 32
+
 fn read_response_start[R: io.Reader](r: mut io.BufReader[R], head: bool, lim: Limits, max_body: int) -> (Response, Framing)! {
-    let first = read_line(&r, lim.max_line, "status line")? or return Err(Malformed(what: "response: no status line"))
-    let words = strings.split_n(first, " ", 3)
-    let proto = words.get(0) or ""
-    let code = words.get(1) or ""
-    if words.len() < 2 || (proto != "HTTP/1.1" && proto != "HTTP/1.0") || code.len() != 3 {
-        return Err(Malformed(what: f"status line {shown(first)}"))
+    let mut interim = 0
+    loop {
+        let first = read_line(&r, lim.max_line, "status line")? or return Err(Malformed(what: "response: no status line"))
+        let words = strings.split_n(first, " ", 3)
+        let proto = words.get(0) or ""
+        let code = words.get(1) or ""
+        if words.len() < 2 || (proto != "HTTP/1.1" && proto != "HTTP/1.0") || code.len() != 3 {
+            return Err(Malformed(what: f"status line {shown(first)}"))
+        }
+        let status = (parse_length(code) or return Err(Malformed(what: f"status line {shown(first)}"))) as int
+        // A status is 100 to 999: 000 or 099 is no answer.
+        if status < 100 { return Err(Malformed(what: f"status line {shown(first)}")) }
+        let phrase = (words.get(2) or "")
+        let h = read_headers(&r, lim)?
+        // An interim response (100 Continue, 103 Early Hints) is not the
+        // answer: it is passed over, as HTTP/2 and HTTP/3 pass over theirs
+        // (hunt-18, H18-5). 101 ends the exchange as it is: the answer to
+        // an upgrade a client asked for.
+        if status >= 100 && status < 200 && status != 101 {
+            interim += 1
+            if interim > max_interim { return Err(Malformed(what: f"more than {max_interim} interim responses")) }
+            continue
+        }
+        return Ok(finish_response_start(status, phrase, h, head, lim, max_body)?)
     }
-    let status = (parse_length(code) or return Err(Malformed(what: f"status line {shown(first)}"))) as int
-    let phrase = (words.get(2) or "")
-    let h = read_headers(&r, lim)?
+}
+
+// The framing of a final response's body, and the response with none.
+fn finish_response_start(status: int, phrase: string, h: Headers, head: bool, lim: Limits, max_body: int) -> (Response, Framing)! {
     let mut f = Framing.Empty
     if !head && status != 204 && status != 304 && !(status >= 100 && status < 200) {
         f = framing(h, Limits{ max_line: lim.max_line, max_headers: lim.max_headers, max_body: max_body }, true)?
@@ -1365,7 +1389,10 @@ fn same_origin(a: url.Url, b: url.Url) -> bool {
 /// origin, which is another scheme, host or port, goes without the
 /// request's Authorization, Proxy-Authorization, Cookie and Host:
 /// what was meant for one origin is not handed to another on a
-/// server's say-so.
+/// server's say-so. Its other headers go along, a token in a header of
+/// the caller's own included, and so does a 307's or 308's body, as in
+/// Go's client: a secret in such a header reaches wherever the server
+/// redirects.
 pub fn redirected(req: Request, resp: Response) -> Request?! {
     let is_redirect = resp.status == 301 || resp.status == 302 || resp.status == 303 || resp.status == 307 || resp.status == 308
     if !is_redirect { return Ok(None) }
@@ -1513,7 +1540,8 @@ fn (r: own Release) drop() {
 /// Sends the request and follows redirects: 301, 302 and 303 turn a
 /// POST into a GET without its body; 307 and 308 repeat it as it was.
 /// A redirect to another scheme, host or port goes without the
-/// request's Authorization, Proxy-Authorization, Cookie and Host. The
+/// request's Authorization, Proxy-Authorization, Cookie and Host, and
+/// with its other headers and a 307's or 308's body (redirected). The
 /// whole call ends with Timeout once the client's timeout has passed.
 /// Inside a task scope it ends with Cancelled when the scope is
 /// cancelled, by its deadline or a sibling's error (task.done()).

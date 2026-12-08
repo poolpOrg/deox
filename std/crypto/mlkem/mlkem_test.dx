@@ -182,14 +182,16 @@ fn wy_ek[K: int](set: string, form: string) -> string! {
         let parts = strings.split(form, ":")
         let ek = from_seed[K](wy_seed(set, parts[1]))?.ek
         let bits = raw(parts[2])
-        let mut t = ek.t
+        // A write to a copy of the key's buffer: the list copies itself
+        // first, and ek's own polynomials are left as they were.
+        let mut polys = ek.polys
         for i in 0..K {
             for j in 0..256 as int {
                 let n = 256 * i + j
-                if (bits[n / 8] >> (n % 8) as u8) & 1 == 1 { t[i][j] += q }
+                if (bits[n / 8] >> (n % 8) as u8) & 1 == 1 { polys[i][j] += q }
             }
         }
-        return Ok(Ek[K]{ t: t, rho: ek.rho, h: ek.h, a: ek.a }.bytes())
+        return Ok(Ek[K]{ polys: polys, rho: ek.rho, h: ek.h }.bytes())
     }
     return Ok(raw(form))
 }
@@ -561,6 +563,21 @@ fn accumulated[K: int](n: int) -> string {
     for _ in 0..n { discard dk.decapsulate(ct) }
 }
 
+@bench fn key_generation1024(n: int) {
+    for _ in 0..n { discard generate1024() }
+}
+
+@bench fn encapsulation1024(n: int) {
+    let ek = generate1024().encapsulation_key()
+    for _ in 0..n { discard ek.encapsulate() }
+}
+
+@bench fn decapsulation1024(n: int) {
+    let dk = generate1024()
+    let (_, ct) = dk.encapsulation_key().encapsulate()
+    for _ in 0..n { discard dk.decapsulate(ct) }
+}
+
 // Decapsulation takes the same time for a ciphertext as it was made and
 // for one that was tampered with (deox test -ct): the input is xored
 // onto a ciphertext of ML-KEM-768 under a fixed key, so zeros leave it
@@ -593,23 +610,26 @@ fn decapsulation_takes_the_same_time(b: string) -> ()! {
     for t in 0..6 as int {
         let mut rho = [32]u8{}
         for i in 0..32 as int { rho[i] = u8.truncate(i * 29 + t * 101 + 3) }
-        let a = expand[3](rho)
+        let mut a = [[256]u16][]
+        expand_into[3](rho, &a)
         for i in 0..3 as int {
             for j in 0..3 as int {
                 let want = sample_ntt(rho, u8.truncate(j), u8.truncate(i))
-                for c in 0..256 as int { assert(a[i][j][c] == want[c], f"entry ({i}, {j}) of matrix {t}") }
+                for c in 0..256 as int { assert(a[3 * i + j][c] == want[c], f"entry ({i}, {j}) of matrix {t}") }
             }
         }
-        let b = expand[4](rho)
+        let mut b = [[256]u16][]
+        expand_into[4](rho, &b)
         let want = sample_ntt(rho, 3, 2)
-        for c in 0..256 as int { assert(b[2][3][c] == want[c], f"entry (2, 3) of the 4x4 matrix {t}") }
+        for c in 0..256 as int { assert(b[4 * 2 + 3][c] == want[c], f"entry (2, 3) of the 4x4 matrix {t}") }
         let mut seed = [32]Secret[u8]{}
         for i in 0..32 as int { seed[i] = u8.truncate(i * 13 + t * 7) }
         let mut etas = [9]int{}
         for n in 0..9 as int { etas[n] = if (n + t) % 3 == 0 { 3 } else { 2 } }
         let counts: [5]int = [1, 4, 5, 7, 9]
         for count in counts {
-            let got = sample_cbds(seed, etas, count)
+            let mut got = [9]Poly{}
+            sample_cbds(seed, etas, count, &got[..])
             for n in 0..count {
                 let one = sample_cbd(seed, u8.truncate(n), etas[n])
                 for c in 0..256 as int { assert(declassify(got[n].c[c]) == declassify(one.c[c]), f"noise {n} of {count}, eta {etas[n]}") }

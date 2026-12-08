@@ -1,10 +1,11 @@
 # Inferred borrowed results: a design sketch
 
-Status: a plan. Nothing of it is built. It says what the step is, what
-the compiler does today, a rule for each kind of result that is
-written `-> borrow T` now, and the parts in order; four questions the
-tracker leaves open are listed at the end for the user, and parts 4
-and 5 wait for their answers.
+Status: a plan, its part 2 begun: where a value result lies is
+inferred and checked against what is written (2a, below). It says what
+the step is, what the compiler does today, a rule for each kind of
+result that is written `-> borrow T` now, and the parts in order; four
+questions the tracker leaves open are listed at the end for the user,
+and parts 4 and 5 wait for their answers.
 
 Issue: [#608](https://github.com/poolpOrg/deox/issues/608).
 
@@ -257,6 +258,40 @@ needs a reason a slice may be lent and a file may not.
    a cycle of two functions); a program per backend that changes the
    source after taking a result and prints both, the result
    unchanged; the generated C of an accessor has no count taken.
+
+   *2a, done.* The checker records, after each body is checked, the
+   parameter every return of a non-trivial value result gives a part
+   of (`Info.Lies`, internal/checker/lies.go). A constant that owns
+   nothing, `None`, a variant with no payload or a literal, lies
+   wherever the rest does, and a variable is never one whatever its
+   name; a value made here or a part of another parameter makes the
+   result its own, and so does an `if`, a `match` or an `or` one of
+   whose branches or fallback makes such a value. The fact is recorded beside the
+   signature and changes nothing yet: a call of a function whose
+   result lies only by inference still gives an owned result, so a
+   function returning one is a value of its own for now, and a cycle
+   lies in nothing. On std, all 19 non-trivial value results declared
+   `-> borrow T` lie, by their bodies, in the parameter they name
+   (TestLiesAgreeWithWritten), and 90 more lie in a parameter with
+   nothing written. TestLies holds the rule on a program: a field, an
+   element through a call, the parameter whole, a payload, the other
+   parameter, a constant on one path, an `or` whose fallback is of
+   the same parameter, a closure's returns left aside; and a part of
+   either parameter, a value made here, literals in each arm, a
+   trivial result, a closure's result, a local named like a variant,
+   and an `or` or an `if` one of whose sides is made, which lie in
+   nothing.
+
+   *2b, left.* The signature carries the fact where `ResultBorrow` and
+   `From` are read: a call of such a function gives a result that is a
+   part of its argument, the body is checked again with its result
+   borrowed so that its returns take no count, and the backends return
+   it as they return a declared one. Before that, every reader of the
+   written flag that refuses a borrowed result (an operator's method,
+   a ring's, a literal's, a JS export, a function value compared with
+   a `fn` type, an interface method) must either read the inferred one
+   too or keep such a function out of the inference, since a result
+   that lies is not part of a signature's identity.
 
 3. **Values lose the word.** `-> borrow T` and `from p` removed from
    every function whose result is a value, in std, the examples, the

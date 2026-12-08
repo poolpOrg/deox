@@ -293,7 +293,9 @@ enum {
 	DX_LENT = 64u,    /* the box of an interface value that borrows a plain value: in
 	                   * the lender's frame, never counted, never dropped (SPEC 3.1) */
 	DX_GROW = 128u,   /* a string's buffer made to grow: its cap is the room it has */
-	/* Bits 8 to 11 are the box cache's size class (DX_CLASS_MASK). */
+	/* Bits 8 to 11 are the box cache's size class (DX_CLASS_MASK), and
+	 * in a list's buffer, which never comes from that cache, where its
+	 * header sits in its block (DX_LIST_PAD_MASK). */
 	DX_DROPPED = 1u << 12,  /* the value's own drop has run (a cycle's member the
 	                         * collector kept): it never runs again (SPEC 2.4) */
 	DX_RELEASED = 1u << 13, /* its fields are released too (a drop that took its
@@ -1691,10 +1693,44 @@ typedef struct dx_list_raw {
  * last handle dropped frees it. An empty list has no buffer, items is
  * NULL. A list in read-only data has an immortal header, never counted
  * and copied on its first change. 16 bytes keep items as aligned as
- * the allocator's block. */
+ * the allocator's block.
+ *
+ * A buffer of DX_LIST_ALIGN_MIN bytes of items or more has them on a
+ * DX_LIST_ALIGN-byte boundary, a cache line: a vector load of 32 or 64
+ * bytes from a Simd kernel then never straddles two lines at an offset
+ * that is a multiple of its width, where with the C library's 16-byte
+ * alignment half of them did, by luck of the allocation (std/fft took
+ * 1.3 to 1.9 times as long). The block is the C library's, malloc'd
+ * DX_LIST_SLACK bytes longer, and the header sits as far into it as
+ * puts the items on the boundary: that pad, a multiple of 8 below 64,
+ * is in the header's flags (DX_LIST_PAD_MASK), so that a free and a
+ * realloc find the block's start. No aligned allocator is asked, on any
+ * target, so realloc still grows a buffer in place where it can and
+ * every free is the plain one. Below the threshold the header is at the
+ * block's start, as before: a small list costs nothing more. */
 #define DX_LIST_HDR 16
+#define DX_LIST_ALIGN 64
+#define DX_LIST_ALIGN_MIN 256
+/* malloc's blocks are 16-byte aligned on a 64-bit target and at least
+ * 8 on a 32-bit one (freestanding's host is asked for 16). */
+#if UINTPTR_MAX > 0xffffffffu
+#define DX_LIST_SLACK 48
+#else
+#define DX_LIST_SLACK 56
+#endif
+#define DX_LIST_PAD_SHIFT 8
+#define DX_LIST_PAD_MASK (15u << DX_LIST_PAD_SHIFT)
 _Static_assert(sizeof(dx_hdr) <= DX_LIST_HDR, "a list's header fits before its items");
+_Static_assert((DX_LIST_ALIGN - 8) / 8 <= 15, "a list's pad fits in its bits of the flags");
 static inline dx_hdr *dx_list_hdr(const void *items) { return (dx_hdr *)((char *)items - DX_LIST_HDR); }
+/* Where the block of a buffer's header starts: the pointer malloc gave. */
+static inline char *dx_list_block(dx_hdr *h) { return (char *)h - (((h->flags & DX_LIST_PAD_MASK) >> DX_LIST_PAD_SHIFT) << 3); }
+/* The flags of a buffer that replaces old's (a growth, a map's
+ * rehash): old's, but for the pad, which is the new block's own. */
+static inline void dx_list_take_flags(void *items, const void *old) {
+	dx_hdr *h = dx_list_hdr(items);
+	h->flags = (uint16_t)((h->flags & DX_LIST_PAD_MASK) | (dx_list_hdr(old)->flags & ~DX_LIST_PAD_MASK));
+}
 /* The items of a new buffer of room for n elements, counted once; n is
  * at least 1. zero asks for zeroed memory. */
 void *dx_list_alloc(dx_size n, dx_size elem_size, bool zero);
