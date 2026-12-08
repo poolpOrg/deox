@@ -321,12 +321,34 @@ with another, since a function value, an interface's method table,
 an operator and a literal's hook, the places that compare, cannot
 reach them. What compares the inferred fact instead, for the
 functions that can be reached there, is the adapter of 2b-ii.</p>
-<p><em>2b-ii, left.</em> For a <code>pub</code> function and for the rest: the backends
-compile the lying body, and where the function is used as a value,
-in an interface's method table or through an operator, an adapter
-that takes the count stands for it, as #1050's adapters stand for a
-function that keeps what an interface lends. Part 3 waits for it:
-the 19 results std writes <code>-&gt; borrow T</code> on are all <code>pub</code>.</p>
+<p><em>2b-ii, done.</em> <code>pub</code> functions too, and with no name scan: an
+adapter makes the result owned wherever the function is not called
+directly. As a value, the function is the closure that calls it
+(<code>funcValue</code>, through #1050's <code>adaptFn</code>), typed with the signature
+without the borrow. As an interface's method, <code>implements</code> accepts
+it and its entry in the table copies the result, in the C helper
+both backends share. Called through a bound in a generic instance,
+the instance copies the result at the call (C <code>genCall</code>, LLVM
+<code>callResult</code>), where the call was checked against the bound's owned
+result. A hook keeps an owned result, as before; so does a generic
+function, a result read through a handle the parameter holds (it is
+in the object behind the handle), and a function whose lie
+parameter it keeps.</p>
+<p><strong>The guarantee.</strong> A caller, in the package or another, compiles and
+prints the same whether the function's body returns a part of its
+parameter or a value of its own, and whether a later version of it
+changes from one to the other. Its visible form is <code>deox doc</code>'s
+<code>-&gt; T</code>, the same for both. TestLiesAreInvisibleToCallers (cmd/deox)
+builds one caller against both versions of a library, on both
+backends, and under the sanitizers with DEOX_CFLAGS: the result
+stored in a struct and in a list, returned, sent on a channel,
+captured by a closure and by a task, passed to a parameter that
+keeps it, taken as a function value and passed on, called through an
+interface value and through a generic bound, kept after a resource
+argument is dropped, and in a loop, each read after its source
+changed. On std, 76 functions take their result so.</p>
+<p>Part 3 can now remove the word: a written <code>-&gt; borrow T</code> on a value
+says what the body says.</p>
 </li>
 </ol>
 <ol>
