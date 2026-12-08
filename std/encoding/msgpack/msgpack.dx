@@ -78,7 +78,7 @@ pub fn (e: Error) message() -> string {
 
 /// The value of the first pair of a Map whose key is the Str key, or
 /// None for anything else.
-pub fn (v: Value) get(key: string) -> borrow Value? {
+pub fn (v: Value) get(key: string) -> Value? {
     match v {
         Map(keys, vals) => {
             for i in 0..keys.len() {
@@ -96,7 +96,7 @@ pub fn (v: Value) get(key: string) -> borrow Value? {
 }
 
 /// The element of an Array, or None for anything else.
-pub fn (v: Value) at(i: int) -> borrow Value? {
+pub fn (v: Value) at(i: int) -> Value? {
     return match v {
         Array(xs) => xs.get(i)
         _         => None
