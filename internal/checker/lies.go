@@ -364,4 +364,4 @@ func liesParam(sig *types.Signature, in LiesIn) *types.Param {
 // fstringNames finds, in an f-string's text, each name not followed by
 // ( or [: the names its interpolations read. Words of the text count
 // too, which leaves out a function so named: a count, never a mistake.
-var fstringNames = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*)\s*(?:[^A-Za-z0-9_(\[\s]|$)`)
+var fstringNames = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*)(?:\s*(?:[^A-Za-z0-9_(\[\s]|$)|\s+[A-Za-z_])`)
