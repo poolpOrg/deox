@@ -489,7 +489,12 @@ deferred: runs at the end of the block
   variant that holds it.
 - `x or y` takes the value of an `Ok` or a `Some`, else `y`, which
   may be `return ...`, `break`, `continue` or `panic(...)`.
-- `.wrap("context")` boxes an error with a prefix.
+- `.wrap("context")` boxes an error with a prefix; `err.cause()` is
+  the error a wrap holds, `None` for any other.
+- `err as? T` reads an interface value's concrete type back, an
+  `Option[T]` that borrows the box (SPEC §3.1); `errors.find[T](err)`
+  is the first `T` along the chain of causes, Go's `errors.As`
+  (std/errors, SPEC §7.2).
 - `return Ok` is `Ok(())`.
 - `panic("why")` is for bugs: the program stops with the message and
   a trace.
