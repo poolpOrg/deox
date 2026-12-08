@@ -7,6 +7,30 @@ import "net/http"
 import "task"
 import "time"
 
+// Reads from c until the client's request, a HEADERS frame, has come
+// after the preface and whatever frames precede it. A server that
+// answered stream 1 on its first read could answer before the client
+// opened the stream, when that read held only the preface and SETTINGS:
+// the client then ends the connection, as RFC 9113 §5.1 says for
+// HEADERS on an idle stream, and the call fails with Unprocessed. On a
+// loaded runner that happened.
+fn read_request(c: net.Conn) {
+    let mut got = ""
+    loop {
+        let more = c.read(65536) or return
+        if more.len() == 0 { return }
+        got.push(more)
+        // The 24 bytes of the preface, then frames of a 9-byte head:
+        // a length of 3 bytes, a type, flags and a stream of 4.
+        let mut at = 24
+        while got.len() >= at + 9 {
+            let n = (got[at] as int << 16) | (got[at + 1] as int << 8) | got[at + 2] as int
+            if got[at + 3] == 0x1 { return }
+            at += 9 + n
+        }
+    }
+}
+
 // A server that reads the preface and the request, writes wire, then
 // holds the connection open, saying nothing more, until the test ends.
 fn silent_server(wire: string) -> (string, task.Group) {
@@ -17,7 +41,7 @@ fn silent_server(wire: string) -> (string, task.Group) {
     g.start(fn() {
         if let Some(l) = listener.take() {
             let c = l.accept() or return
-            discard c.read(65536)
+            read_request(c)
             discard c.write(wire)
             loop {
                 let more = c.read(65536) or return
@@ -111,7 +135,7 @@ fn dripping_server() -> (string, task.Group) {
     g.start(fn() {
         if let Some(l) = listener.take() {
             let c = l.accept() or return
-            discard c.read(65536)
+            read_request(c)
             discard c.write(hello("") + frame(frame_headers, flag_end_headers, 1, "\x88"))
             for _ in 0..10 {
                 time.sleep(100 * time.millisecond)
