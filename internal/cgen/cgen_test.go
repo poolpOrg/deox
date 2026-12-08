@@ -898,6 +898,25 @@ func TestPrograms(t *testing.T) {
 			wantOut: "zstd 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nlz4 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nxz 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nlzma 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nbzip2 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nround trips: true; text shrinks: true\nzstd: the output passes the limit of 100 bytes\nbzip2: the file ends early, at byte 300, in stream 1 after 0 whole block(s)\nxxh32 e2293b2f xxh64 fbcea83c8a378bf1\ncrc64 995dc9bbdf1939fa crc32 cbf43926\n",
 		},
 		{
+			// A match, a ? and an `or` on a call read its result where it
+			// is, and a copy of a field or an element is made from where
+			// it lies, with the payload moved, read and ignored, values
+			// that print when dropped, nested matches and ? that
+			// propagates: as with the second copies they replace.
+			file:    "matchcalls.dx",
+			dir:     "testdata",
+			wantOut: "make moved (call 1)\nmoved moved\ndrop moved\nmake borrowed (call 2)\nread in place borrowed\ndrop borrowed\nmake ignored (call 3)\ndrop ignored\nignored it\nmake  (call 4)\nnone for an empty name\ncheck 1\nmake inner of checked 1 (call 5)\ncheck -2\ninner of checked 1 then negative -2\ndrop inner of checked 1\ndrop checked 1\ncheck 3\nmake or (call 6)\ndrop or\ndrop checked 3\nchain 3 done\nchecked 3 and or\ncheck -1\nchain -1 done\nchain failed: negative -1\ncheck 7\nmake  (call 7)\ndrop fallback\ndrop checked 7\nchain 7 done\nchecked 7 and fallback\ncopies first [1, 2, 5] 7, no second, picked [3]\nholder now replaced\n7 calls\n",
+		},
+		{
+			// A call matched in place that panics: no arm runs, and the
+			// unwinder drops what the frame holds once.
+			file:      "matchpanic.dx",
+			dir:       "testdata",
+			wantOut:   "got n1\ndrop n1\ngot n2\ndrop n2\ndrop held\n",
+			wantExit:  -1,
+			wantPanic: "boom at 3",
+		},
+		{
 			// A return's value is made before the exit's cleanups, which
 			// do not change it: a secret wiped at exit, a local an
 			// onexit overwrites, a field of a dropped local, and a ?

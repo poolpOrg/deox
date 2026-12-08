@@ -1,0 +1,23 @@
+// A call matched in place that panics: the match's arms never run, and
+// what the frame owns is dropped by the unwinder once.
+struct Noisy {
+    name: string
+}
+
+fn (n: own Noisy) drop() => println(f"drop {n.name}")
+
+fn boom(n: int) -> Noisy? {
+    if n > 2 { panic(f"boom at {n}") }
+    return Some(Noisy{ name: f"n{n}" })
+}
+
+fn main() {
+    let held = Noisy{ name: "held" }
+    for n in 1..5 {
+        match boom(n) {
+            Some(x) => println(f"got {x.name}")
+            None    => println("none")
+        }
+    }
+    println(held.name)
+}
