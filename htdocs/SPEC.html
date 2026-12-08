@@ -931,8 +931,15 @@ box holds one; the interface itself; a <code>T</code> whose type arguments carry
 units, which a box does not keep; and outside its own package a <code>T</code>
 with a field marked <code>@secret</code> (§3.8), as reflection is. A type
 parameter <code>T</code>, a function's or a generic type's, is checked in each
-instance where the instance is made.
-From one interface to another is not built yet.</p>
+instance where the instance is made.</p>
+<p>An interface value is given where another interface is wanted when its
+interface has the other's methods: a <code>Greeter</code> where a <code>Named</code> is
+wanted. It is boxed once more, in a box whose table calls each method
+through the value's own, and lent with no box where it is borrowed, as
+any value is. <code>as?</code> and <code>cause()</code> read through such boxes to the value
+first given. <code>x as? J</code> for an interface <code>J</code>, which asks whether the
+concrete type has methods that <code>x</code>'s interface does not, is not built
+yet.</p>
 <p><strong>Constant parameters, integers only.</strong> A fixed-size array needs its length
 as a parameter or arrays are second-class in generic code, so type
 parameters may also be integer constants. Nothing beyond integers, and no
