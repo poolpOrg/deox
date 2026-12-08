@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# The tests of the std packages a pull request touches, and of the
+# packages that import one of them directly, built with
+# -fsanitize=address,undefined (LeakSanitizer on, as ASan has it on
+# Linux): what the asan job runs over all of std on each push to main,
+# for the part of std a pull request can have changed. #1322 passed its
+# pull request's checks and turned main red with a 97-byte leak that
+# only the main job saw.
+#
+#   scripts/ci-asan-pr.sh DEOX FILE
+#
+# FILE lists the pull request's changed paths, one a line. A package is
+# a directory of std with .dx files; a changed path under std/ belongs
+# to the nearest such directory at or above it. When the packages and
+# their direct dependents number more than $ASAN_PR_MAX (default 20),
+# a change to a package most of std imports, the whole of std runs, as
+# on main. With no std path changed it runs nothing and passes.
+set -uo pipefail
+
+driver=${1:?usage: ci-asan-pr.sh DEOX FILE}
+files=${2:?usage: ci-asan-pr.sh DEOX FILE}
+max=${ASAN_PR_MAX:-20}
+export DEOX_CFLAGS="-fsanitize=address,undefined"
+
+package_of() { # PATH: the nearest directory at or above it with .dx files
+	local d=$1
+	[ -d "$d" ] || d=$(dirname "$d")
+	while [ "$d" != std ] && [ "$d" != . ]; do
+		if compgen -G "$d/*.dx" > /dev/null; then
+			echo "$d"
+			return
+		fi
+		d=$(dirname "$d")
+	done
+}
+
+declare -A pkgs=()
+while read -r f; do
+	case "$f" in std/*) ;; *) continue ;; esac
+	p=$(package_of "$f")
+	[ -n "$p" ] && pkgs[$p]=1
+done < "$files"
+
+if [ ${#pkgs[@]} -eq 0 ]; then
+	echo "no std package changed: nothing to run under ASan"
+	exit 0
+fi
+echo "changed: ${!pkgs[*]}"
+
+# Their direct dependents: the packages with an `import "P"` of one.
+declare -A run=()
+for p in "${!pkgs[@]}"; do
+	run[$p]=1
+	while read -r f; do
+		run[$(dirname "$f")]=1
+	done < <(grep -rl --include='*.dx' -F "import \"${p#std/}\"" std)
+done
+
+if [ ${#run[@]} -gt "$max" ]; then
+	echo "${#run[@]} packages with their direct dependents, over $max: all of std, as on main"
+	echo "+ DEOX_CFLAGS='$DEOX_CFLAGS' $driver test -p 4 std/..." >&2
+	exec "$driver" test -p 4 std/...
+fi
+
+failed=""
+for p in $(printf '%s\n' "${!run[@]}" | sort); do
+	echo "+ DEOX_CFLAGS='$DEOX_CFLAGS' $driver test $p" >&2
+	"$driver" test "$p" || failed="$failed $p"
+done
+if [ -n "$failed" ]; then
+	echo "failed under ASan and UBSan:$failed" >&2
+	exit 1
+fi
+echo "${#run[@]} packages passed under ASan and UBSan"

@@ -63,7 +63,7 @@ if [ -z "$strict" ]; then
 fi
 
 jobs="lint fast driver frontend windows-cross cgen-c cgen-llvm sdl"
-other_jobs="cgen-asan cross-targets wasi prose site native blas ct-msan sanitizer sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
+other_jobs="cgen-asan cross-targets wasi prose site native blas ct-msan sanitizer asan-pr sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
 
 # The tests that need the mingw-w64 cross compiler run in the
 # windows-cross job and nowhere else: one pattern, given to -run there
@@ -662,6 +662,15 @@ job_ct_msan() {
 	DEOX_CT_MSAN=1 run_tests ct-msan "$allowed" ./internal/testrun -run "$ct_msan" -timeout 20m
 }
 
+# The sanitizer job's run for a pull request: the std packages it
+# changed and their direct dependents (scripts/ci-asan-pr.sh), the
+# changed paths listed one a line in $ASAN_PR_FILES.
+job_asan_pr() {
+	local driver
+	driver=$(build_driver)
+	scripts/ci-asan-pr.sh "$driver" "${ASAN_PR_FILES:?the changed paths, one a line}"
+}
+
 # The standard library's tests under the address and undefined
 # behaviour sanitizers.
 job_sanitizer() {
@@ -776,6 +785,7 @@ run_job() {
 	blas) job_blas ;;
 	ct-msan) job_ct_msan ;;
 	sanitizer) job_sanitizer ;;
+	asan-pr) job_asan_pr ;;
 	sanitize-thread) job_sanitize_thread ;;
 	fuzz) job_fuzz ;;
 	native) job_native ;;
