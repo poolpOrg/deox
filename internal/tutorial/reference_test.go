@@ -17,6 +17,15 @@ import (
 // referencePage is the page agents are given (docs/agent-reference.md).
 const referencePage = docsRoot + "/reference.md"
 
+// libraryLists names the declarations each library block of the page
+// shows, one "PKG: NAME..." line per block, so that the page holds only
+// a short marker and its readers pay for no list of names twice.
+const libraryLists = docsRoot + "/reference/library.txt"
+
+// howToShow is what a failure tells the lane that changes the library
+// section: where the names are, and what rewrites the blocks.
+const howToShow = "the names a block shows are its package's line in " + libraryLists + " (\"PKG: NAME...\"); edit that line, then go test ./internal/tutorial -run TestReferenceLibrary -update rewrites the block under <!-- std PKG --> on the page"
+
 // referenceBudget is the core's size in bytes: about fifteen pages
 // (docs/core-and-chapters.md), and some fourteen thousand tokens at
 // 3.5 bytes a token, a ratio to be measured by the eval. The features
@@ -198,18 +207,52 @@ func TestChapters(t *testing.T) {
 	}
 }
 
-// libraryBlock is a marker naming declarations of a standard package and
-// the block under it, which `deox doc -brief PKG NAME...` writes.
-var libraryBlock = regexp.MustCompile("(?s)<!-- std ([^ :]+): ([^>]*?) -->\n```text\n(.*?)```\n")
+// libraryBlock is a marker naming a standard package and the block under
+// it, which `deox doc -brief PKG NAME...` writes for the names the
+// package's line of libraryLists gives.
+var libraryBlock = regexp.MustCompile("(?s)<!-- std ([^ :>]+) -->\n```text\n(.*?)```\n")
+
+// readLibraryLists reads libraryLists: each line that is not blank and
+// does not start with # is "PKG: NAME...".
+func readLibraryLists(text string) (map[string][]string, []string) {
+	lists := map[string][]string{}
+	var problems []string
+	for i, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		pkg, names, ok := strings.Cut(line, ":")
+		pkg = strings.TrimSpace(pkg)
+		switch {
+		case !ok || pkg == "" || strings.ContainsAny(pkg, " \t"):
+			problems = append(problems, fmt.Sprintf("%s:%d is not \"PKG: NAME...\"", libraryLists, i+1))
+		case lists[pkg] != nil:
+			problems = append(problems, fmt.Sprintf("%s:%d: a second line for %s; one block, one line", libraryLists, i+1, pkg))
+		default:
+			lists[pkg] = strings.Fields(names)
+		}
+	}
+	return lists, problems
+}
 
 // regenerateLibrary returns the page with every library block as
-// `deox doc -brief` writes it, the packages whose blocks differed, and
-// what went wrong: a package or a name the library does not have.
-func regenerateLibrary(page string) (out string, markers int, stale, problems []string) {
+// `deox doc -brief` writes it for the names lists gives, the packages
+// whose blocks differed, and what went wrong: a marker without a line,
+// a line without a marker, or a package or a name the library does not
+// have.
+func regenerateLibrary(page string, lists map[string][]string) (out string, markers int, stale, problems []string) {
+	used := map[string]bool{}
 	out = libraryBlock.ReplaceAllStringFunc(page, func(m string) string {
 		markers++
 		sub := libraryBlock.FindStringSubmatch(m)
-		pkg, names, shown := sub[1], strings.Fields(sub[2]), sub[3]
+		pkg, shown := sub[1], sub[2]
+		names, ok := lists[pkg]
+		if !ok {
+			problems = append(problems, fmt.Sprintf("<!-- std %s --> has no line in %s: add \"%s: NAME...\" there", pkg, libraryLists, pkg))
+			return m
+		}
+		used[pkg] = true
 		p, err := doc.Build(filepath.Join("../../std", filepath.FromSlash(pkg)), doc.Options{ImportPath: pkg, StdRoot: "../../std", Target: target.Target{OS: "linux", Arch: "amd64"}})
 		if err != nil {
 			problems = append(problems, fmt.Sprintf("std %s: %v", pkg, err))
@@ -217,7 +260,7 @@ func regenerateLibrary(page string) (out string, markers int, stale, problems []
 		}
 		var sb strings.Builder
 		if err := doc.WriteBrief(&sb, p, names); err != nil {
-			problems = append(problems, err.Error()+": take the name out of the marker, or name what replaced it")
+			problems = append(problems, err.Error()+": take the name out of "+pkg+"'s line in "+libraryLists+", or name what replaced it")
 			return m
 		}
 		if sb.String() == shown {
@@ -226,6 +269,11 @@ func regenerateLibrary(page string) (out string, markers int, stale, problems []
 		stale = append(stale, pkg)
 		return strings.Replace(m, "```text\n"+shown, "```text\n"+sb.String(), 1)
 	})
+	for pkg := range lists {
+		if !used[pkg] {
+			problems = append(problems, fmt.Sprintf("%s has a line for %s and the page no <!-- std %s --> marker: add the marker with an empty ```text block, or take the line out", libraryLists, pkg, pkg))
+		}
+	}
 	return out, markers, stale, problems
 }
 
@@ -234,12 +282,17 @@ func regenerateLibrary(page string) (out string, markers int, stale, problems []
 // library no longer declares; -update writes the blocks and logs the
 // page's size (-v shows it).
 func TestReferenceLibrary(t *testing.T) {
-	out, markers, stale, problems := regenerateLibrary(readReference(t))
-	for _, p := range problems {
-		t.Errorf("%s: %s", referencePage, p)
+	text, err := os.ReadFile(libraryLists)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lists, problems := readLibraryLists(string(text))
+	out, markers, stale, more := regenerateLibrary(readReference(t), lists)
+	for _, p := range append(problems, more...) {
+		t.Errorf("%s: %s (%s)", referencePage, p, howToShow)
 	}
 	if markers == 0 {
-		t.Errorf("%s has no <!-- std PKG: NAME... --> marker: the pattern no longer matches", referencePage)
+		t.Errorf("%s has no <!-- std PKG --> marker: the pattern no longer matches", referencePage)
 	}
 	if *update {
 		if len(stale) != 0 {
@@ -254,23 +307,38 @@ func TestReferenceLibrary(t *testing.T) {
 		return
 	}
 	for _, pkg := range stale {
-		t.Errorf("%s: the block under <!-- std %s: ... --> is not what deox doc -brief prints; go test ./internal/tutorial -run TestReferenceLibrary -update rewrites it", referencePage, pkg)
+		t.Errorf("%s: the block under <!-- std %s --> is not what deox doc -brief prints for its line in %s; go test ./internal/tutorial -run TestReferenceLibrary -update rewrites it", referencePage, pkg, libraryLists)
 	}
 }
 
 // TestReferenceLibraryFails shows the check catching a stale block and
 // a name the library does not declare.
 func TestReferenceLibraryFails(t *testing.T) {
-	page := "<!-- std path: base -->\n```text\npackage path\nfn base(p: string) -> string\n```\n" +
-		"<!-- std path: base no_such_name -->\n```text\n```\n"
-	out, markers, stale, problems := regenerateLibrary(page)
-	if markers != 2 {
-		t.Errorf("%d markers, want 2", markers)
+	page := "<!-- std path -->\n```text\npackage path\nfn base(p: string) -> string\n```\n" +
+		"<!-- std strings -->\n```text\n```\n" +
+		"<!-- std time -->\n```text\n```\n"
+	lists, bad := readLibraryLists("# a comment\npath: base\nstrings: no_such_name\nos: args\nnot a line\npath: dir\n")
+	if len(bad) != 2 || !strings.Contains(bad[0], "is not \"PKG: NAME...\"") || !strings.Contains(bad[1], "a second line for path") {
+		t.Errorf("a malformed or a second line is not reported: %q", bad)
+	}
+	out, markers, stale, problems := regenerateLibrary(page, lists)
+	if markers != 3 {
+		t.Errorf("%d markers, want 3", markers)
 	}
 	if len(stale) != 1 || stale[0] != "path" || !strings.Contains(out, "fn base(p: string) -> string  // ") {
 		t.Errorf("a block without its doc sentence is not stale: %q\n%s", stale, out)
 	}
-	if len(problems) != 1 || !strings.Contains(problems[0], "declares no no_such_name") {
-		t.Errorf("a removed name is not reported: %q", problems)
+	want := []string{"declares no no_such_name", "<!-- std time --> has no line", "a line for os and the page no <!-- std os --> marker"}
+	if len(problems) != len(want) {
+		t.Errorf("problems %q, want %d of them", problems, len(want))
+	}
+	for _, w := range want {
+		found := false
+		for _, p := range problems {
+			found = found || strings.Contains(p, w)
+		}
+		if !found {
+			t.Errorf("%q is not reported: %q", w, problems)
+		}
 	}
 }

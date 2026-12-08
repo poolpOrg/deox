@@ -49,9 +49,8 @@ pub interface Decode {
     fn Self.decode_json(v: Value) -> Self!
 }
 
-/// The JSON object for v: its fields as members, in declaration order,
-/// each named by its json tag or its own name, a tag of "-" leaving it
-/// out.
+/// The JSON object of v's fields, in declaration order, each named by
+/// its json tag or its own name; a tag of "-" leaves it out.
 pub fn encode[T: fields[int | i64 | float | f64 | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[float] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[float] | List[f64] | List[bool] | List[string]]](v: T) -> string {
     let mut sb = ""
     encode_to(v, &sb)

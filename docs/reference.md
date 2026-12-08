@@ -572,15 +572,7 @@ lists the packages. Always in scope (the prelude): `println`, `print`,
 Below, `deox doc -brief PKG NAME...` for the declarations agents use
 most.
 
-<!-- std prelude: List.push List.pop List.get List.len List.first List.last
-List.insert List.remove List.contains List.index_of List.sort
-List.map List.extend List.reverse List.clear List.truncate
-List.into_iter Map.insert Map.get Map.contains Map.remove Map.len
-Map.keys Map.values Map.update Map.upsert Set.insert Set.contains
-Set.remove Set.len Set.items string.push string.push_byte
-string.push_rune string.reserve Option.is_some
-Option.is_none Option.take Result.wrap range map filter enumerate
-zip fold collect any all -->
+<!-- std prelude -->
 ```text
 package prelude
 fn (l: mut List[T]) push(x: own T)  // Appends x, in constant time amortised.
@@ -633,15 +625,13 @@ fn any[I: Iterator](it: I, pred: fn(I.Item) -> bool) -> bool  // Whether some el
 fn all[I: Iterator](it: I, pred: fn(I.Item) -> bool) -> bool  // Whether every element satisfies pred. Keeps it.
 ```
 
-<!-- std strings: split join fields lines trim_space trim trim_prefix trim_suffix
-starts_with ends_with contains index count replace repeat to_upper
-to_lower parse_int parse_float runes rune_count pad_left -->
+<!-- std strings -->
 ```text
 package strings
 fn split(s: string, sep: string) -> List[string]  // The pieces of s between occurrences of sep: one more than there are occurrences, so an empty s gives one empty piece.
 fn join(parts: List[string], sep: string) -> string  // parts joined with sep between them.
-fn fields(s: string) -> Fields  // An iterator over the pieces of s between runs of ASCII white space, without empty pieces: none at all for an empty or all-blank s.
-fn lines(s: string) -> List[string]  // The lines of s, split on newlines, each without its newline and a carriage return before it; a final newline ends the last line rather than starting an empty one.
+fn fields(s: string) -> Fields  // An iterator over the non-empty pieces of s between runs of ASCII white space: none for a blank s.
+fn lines(s: string) -> List[string]  // The lines of s, each without its "\n" or "\r\n"; a final newline starts no empty line.
 fn trim_space(s: string) -> string  // s without leading and trailing ASCII whitespace.
 fn trim(s: string, cutset: string) -> string  // s without leading and trailing bytes from cutset.
 fn trim_prefix(s: string, prefix: string) -> string  // s without prefix at its start, or s; an empty prefix removes nothing.
@@ -662,9 +652,7 @@ fn rune_count(s: string) -> int  // The number of runes in s.
 fn pad_left(s: string, width: int, pad: string) -> string  // s padded on the left with pad to width runes.
 ```
 
-<!-- std os: args read_file write_file read_lines open create exists is_dir
-list_dir mkdir_all remove env exit stdin_lines File.read_all
-File.write File.close -->
+<!-- std os -->
 ```text
 package os
 fn args() -> List[string]  // The command line: the program's name as it was run, then its arguments.
@@ -682,12 +670,11 @@ fn env(name: string) -> string?  // The value of an environment variable; None w
 fn exit(code: int) -> never  // Ends the process now; destructors of live frames do not run.
 fn stdin_lines() -> io.BufReader[File]  // Standard input wrapped for reading by line: io.buffered(stdin()).
 fn (f: File) read_all() -> Result[string, io.Error]  // Everything from the file's position to its end, which may be "".
-fn (f: File) write(data: string) -> Result[(), io.Error]  // Writes all of data at the file's position, straight to the system: File keeps no buffer, so many small writes are many system calls (io.buffered_writer gathers them).
+fn (f: File) write(data: string) -> Result[(), io.Error]  // Writes all of data at the file's position, unbuffered: many small writes want io.buffered_writer.
 fn (f: own File) close()  // Closes the file now instead of when it is dropped.
 ```
 
-<!-- std io: Reader Writer read_all copy buffered BufReader.read_line
-Error.message -->
+<!-- std io -->
 ```text
 package io
 interface Reader { ... }  // A source of bytes.
@@ -699,18 +686,17 @@ fn (b: mut BufReader[R]) read_line() -> string?!  // The next line without its n
 fn (e: Error) message() -> string  // The error as lowercase text for NotFound, Permission and Cancelled, and as the system words it for the rest: describe(code).
 ```
 
-<!-- std path: join base dir ext clean -->
+<!-- std path -->
 ```text
 package path
-fn join(first: string, rest: ..string) -> string  // Joins elements with slashes, left to right: an empty one adds nothing, and an absolute one stands alone, what came before it dropped.
+fn join(first: string, rest: ..string) -> string  // Joins elements with slashes: an empty one adds nothing, and an absolute one drops what came before it.
 fn base(p: string) -> string  // The last element of p; "/" for the root, "" for "".
 fn dir(p: string) -> string  // Everything but the last element; "." when there is none.
 fn ext(p: string) -> string  // The extension of the last element, with its dot; "" when none.
 fn clean(p: string) -> string  // The shortest equivalent path: repeated slashes, . elements and .. elements folded away; "." for an empty result.
 ```
 
-<!-- std flag: set Flags.string Flags.int Flags.bool Flags.parse_or_exit
-Flags.get_string Flags.get_int Flags.get_bool Flags.rest -->
+<!-- std flag -->
 ```text
 package flag
 fn set(program: string, about: string) -> Flags  // A set of flags for a program, with a line about it for the usage.
@@ -724,8 +710,7 @@ fn (f: Flags) get_bool(name: string) -> bool  // The value of the bool flag decl
 fn (f: Flags) rest() -> List[string]  // The arguments that were not flags, in order.
 ```
 
-<!-- std time: second millisecond minute now since sleep after now_utc
-parse_duration -->
+<!-- std time -->
 ```text
 package time
 let second: Duration = 1000000000 as Duration  // One second: 10^9 nanoseconds.
@@ -736,11 +721,10 @@ fn since(start: int) -> Duration  // The time since a reading of now().
 fn sleep(d: Duration)  // Parks the task for d; other tasks keep running.
 fn after(d: Duration) -> chan ()  // A channel that receives once, after d: a timeout arm for select.
 fn now_utc() -> Date  // The current date and time in UTC, to the nanosecond. Uses clock.
-fn parse_duration(s: string) -> Duration?  // A duration written as a signed sequence of numbers with units, such as 1h30m, 250ms, 1.5s or -2m; the units are h, m, s, ms, us and ns.
+fn parse_duration(s: string) -> Duration?  // A signed duration in units h, m, s, ms, us and ns: 1h30m, 250ms, 1.5s or -2m.
 ```
 
-<!-- std encoding/json: parse Value.get Value.at Value.as_string Value.as_number
-Value.encode encode decode -->
+<!-- std encoding/json -->
 ```text
 package json // import "encoding/json"
 fn parse(s: string) -> Value!  // Parses a whole JSON text: one value, with only white space around it.
@@ -749,12 +733,11 @@ fn (v: Value) at(i: int) -> borrow Value?  // The element of an array, or None f
 fn (v: Value) as_string() -> string?  // A copy of the text of a String; None for any other kind of value, numbers included.
 fn (v: Value) as_number() -> float?  // The value of a Number; None for any other kind, including a String that holds digits.
 fn (v: Value) encode() -> string  // The JSON text for v, compact, with object keys sorted.
-fn encode[T: fields[int | i64 | float | f64 | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[float] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[float] | List[f64] | List[bool] | List[string]]](v: T) -> string  // The JSON object for v: its fields as members, in declaration order, each named by its json tag or its own name, a tag of "-" leaving it out.
+fn encode[T: fields[int | i64 | float | f64 | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[float] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[float] | List[f64] | List[bool] | List[string]]](v: T) -> string  // The JSON object of v's fields, in declaration order, each named by its json tag or its own name; a tag of "-" leaves it out.
 fn decode[T: fields[int | i64 | float | f64 | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[float] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[float] | List[f64] | List[bool] | List[string]]](text: string) -> T!  // The T that the JSON object text describes: parse, then from_value.
 ```
 
-<!-- std net/http: get post response listen_and_serve_fn Request.path Request.query
-Response.ok -->
+<!-- std net/http -->
 ```text
 package http // import "net/http"
 fn get(target: string) -> Response!  // GET with the default client. Uses net.
@@ -766,7 +749,7 @@ fn (r: Request) query(key: string) -> string?  // The first value of a query key
 fn (r: Response) ok() -> bool  // Whether the status is 2xx.
 ```
 
-<!-- std task: scope cancelled Scope.start Scope.wait Handle.take -->
+<!-- std task -->
 ```text
 package task
 fn scope() -> Scope[prelude.Error]  // A scope whose tasks return any error, boxed: Scope[Error].new().
@@ -776,7 +759,7 @@ fn (s: Scope[E]) wait() -> Result[(), E]  // Parks until every task of the scope
 fn (h: Handle[T]) take() -> T  // The task's result. Keeps h.
 ```
 
-<!-- std sync: mutex wait_group Mutex.lock Mutex.get -->
+<!-- std sync -->
 ```text
 package sync
 fn mutex[T: shareable](v: own T) -> Mutex[T]  // Wraps v in a new lock.
@@ -785,7 +768,7 @@ fn (m: Mutex[T]) lock(f: fn(mut T))  // Runs f with exclusive access to the valu
 fn (m: Mutex[T]) get[U](f: fn(mut T) -> U) -> U  // Like lock, returning what f returns.
 ```
 
-<!-- std math: sqrt pow abs floor ceil round fmin fmax imin imax clamp -->
+<!-- std math -->
 ```text
 package math
 fn sqrt[U: unit](x: float[U**2]) -> float[U]  // The square root of x; NaN for a negative x.

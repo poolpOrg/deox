@@ -1,0 +1,20 @@
+# The declarations each library block of docs/reference.md shows, one
+# line per block, in the page's order: "PKG: NAME...", as deox doc
+# -brief PKG NAME... takes them. The page holds only a marker,
+# <!-- std PKG -->, above each block. To show a declaration in the
+# reference, add its name to its package's line here, then run
+#   go test ./internal/tutorial -run TestReferenceLibrary -update
+# which rewrites the block under the marker. A new package needs a
+# line here and a marker with an empty ```text block on the page.
+prelude: List.push List.pop List.get List.len List.first List.last List.insert List.remove List.contains List.index_of List.sort List.map List.extend List.reverse List.clear List.truncate List.into_iter Map.insert Map.get Map.contains Map.remove Map.len Map.keys Map.values Map.update Map.upsert Set.insert Set.contains Set.remove Set.len Set.items string.push string.push_byte string.push_rune string.reserve Option.is_some Option.is_none Option.take Result.wrap range map filter enumerate zip fold collect any all
+strings: split join fields lines trim_space trim trim_prefix trim_suffix starts_with ends_with contains index count replace repeat to_upper to_lower parse_int parse_float runes rune_count pad_left
+os: args read_file write_file read_lines open create exists is_dir list_dir mkdir_all remove env exit stdin_lines File.read_all File.write File.close
+io: Reader Writer read_all copy buffered BufReader.read_line Error.message
+path: join base dir ext clean
+flag: set Flags.string Flags.int Flags.bool Flags.parse_or_exit Flags.get_string Flags.get_int Flags.get_bool Flags.rest
+time: second millisecond minute now since sleep after now_utc parse_duration
+encoding/json: parse Value.get Value.at Value.as_string Value.as_number Value.encode encode decode
+net/http: get post response listen_and_serve_fn Request.path Request.query Response.ok
+task: scope cancelled Scope.start Scope.wait Handle.take
+sync: mutex wait_group Mutex.lock Mutex.get
+math: sqrt pow abs floor ceil round fmin fmax imin imax clamp
