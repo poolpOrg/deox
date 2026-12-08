@@ -108,11 +108,7 @@ which are copies on the stack.</p>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
 </ul>
 </li>
-<li><a href="#Params"><code>pub struct Params { ... }</code></a>
-<ul>
-<li><a href="#Params.format"><code>pub fn (p: Params) format() -&gt; string</code></a></li>
-</ul>
-</li>
+<li><a href="#Params"><code>pub struct Params { ... }</code></a></li>
 </ul>
 <h2>Constants</h2>
 <h3 id="version"><a href="#version">let version</a></h3>
@@ -196,7 +192,7 @@ of the RFC.</p>
     pub memory_kib: int
     /// The number of lanes, at least 1.
     pub parallelism: int
-    @tag(&#34;json&#34;, &#34;-&#34;) @tag(&#34;yaml&#34;, &#34;-&#34;) @tag(&#34;toml&#34;, &#34;-&#34;) @tag(&#34;msgpack&#34;, &#34;-&#34;) @tag(&#34;csv&#34;, &#34;-&#34;)
+    @secret
     /// A secret key mixed in, a pepper kept apart from the stored
     /// hashes; empty for none.
     pub secret: string
@@ -208,14 +204,6 @@ of the RFC.</p>
 }</pre>
 <p>Everything a call takes besides the password, the salt and the
 length of the tag.</p>
-<p>Its fields are tagged for code that walks them, such as json.encode, which sees them in the order they are declared: reordering them changes what that code writes.</p>
-<h4 id="Params.format"><a href="#Params.format">fn (Params) format</a></h4>
-<div class="method">
-<pre>pub fn (p: <a href="#Params">Params</a>) format() -&gt; string</pre>
-<p>The parameters as text, the secret left out: &#34;(hidden)&#34; stands for
-one that is set, so that a log or a debug print of them never
-writes the key out.</p>
-</div>
 </main>
 
 </div>

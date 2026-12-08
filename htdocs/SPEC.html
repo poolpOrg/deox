@@ -665,7 +665,7 @@ comparison has no answer for NaN; and one whose fields all format formats as
 (SYNTAX §19). The derived format belongs to the type, so it shows
 every field, private ones too; a type that hides something declares
 its own, and a <code>Secret</code>, or what holds one, does not format at all
-(docs/secrets.md). A type that declares <code>equals</code>, <code>hash</code>, <code>compare</code>
+(docs/secrets.md), nor does a type with an <code>@secret</code> field (§3.8). A type that declares <code>equals</code>, <code>hash</code>, <code>compare</code>
 or <code>format</code> uses its own; a resource and a <code>shared T</code> derive
 formatting but neither equality nor ordering, which identity would
 make ambiguous, nor so hashing, which goes with equality: a resource
@@ -732,7 +732,8 @@ generation, so a describer, a field-wise equality or a serializer is
 written once and costs what the hand-written version costs. A bound may list
 alternatives, <code>fields[int | string | Encode]</code>, and <code>match type f.type</code>
 picks the arm a field takes, checked to cover them and compiled only for
-it. The marker <code>formattable</code> is what an f-string interpolates. A field
+it. The marker <code>formattable</code> is what an f-string interpolates. A type
+with an <code>@secret</code> field (§3.8) meets no <code>fields[...]</code> bound. A field
 may carry tags, <code>@tag("json", "id")</code>, and so may an enum's variant,
 which the compiler does not interpret: <code>f.tag("json")</code> is an <code>Option[string]</code> the build fixes, read
 by the library the key is for. A literal <code>T{ for f in fields[T] { ...;
@@ -1321,6 +1322,34 @@ in a way no type can see.</p>
 <p>Implementation status: in. A register's access is a load or a store
 through a volatile pointer of its width in C, <code>load volatile</code> and
 <code>store volatile</code> in the IR; a <code>@bits</code> register is its word.</p>
+<h3 id="38-secret-fields"><a href="#38-secret-fields">3.8 Secret fields</a></h3>
+<p><code>@secret</code> before a struct's field says the field holds a key or a
+secret: a password, a pre-shared key, the state of a keyed hash. Such a
+value is never written out by what the compiler derives. A type with an
+<code>@secret</code> field, public or private, has no derived format: an f-string
+of it, with or without <code>:?</code>, <code>println</code> of it, a value that holds it (a
+struct field, a <code>List</code>, a tuple), and a type argument bounded by
+<code>formattable</code> are compile errors that name the field. A type that
+declares its own <code>format()</code> is formatted by it, and says there what to
+show. Reflection does not reach the field either: a type with a visible
+<code>@secret</code> field meets no <code>fields[...]</code> bound (§3.1), so a serializer
+written over fields, as <code>json.encode</code> is, cannot write it, and the
+error names the field. The attribute changes nothing else: the field is
+read, written, compared and copied as any other. A value read out of
+such a field is an ordinary value from there on: a panic that shows
+values (a fast or <code>-g</code> build's, which names a missing map key or the
+number a conversion could not hold) may show it, and so may anything
+the program formats it into. The REPL shows the field as <code>…</code>. A number
+that must also stay out of the program's timing is a <code>Secret[T]</code>
+(docs/secrets.md); <code>@secret</code> is for what is held, a string or an array
+of bytes most often.</p>
+<p>Only a struct's field takes <code>@secret</code>. A variant's field takes no
+attribute, and one written there is an error: a variant holds a struct
+that has the field instead.</p>
+<p>Implementation status: in. In std, the keys of <code>argon2.Params</code>,
+<code>blake2.Params</code>, <code>hpke.Options</code> and <code>hpke.Context</code> are <code>@secret</code>;
+<code>hmac.Mac</code>, whose secret is the state of its hashes, has a <code>format()</code>
+that shows none of it.</p>
 <h2 id="4-numerics"><a href="#4-numerics">4. Numerics</a></h2>
 <p>The type names are settled (SYNTAX §4); §11.10 to §11.12 give the
 operators, conversions and constants in full.</p>

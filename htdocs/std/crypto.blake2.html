@@ -116,11 +116,7 @@ itself is never wiped.</p>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
 </ul>
 </li>
-<li><a href="#Params"><code>pub struct Params { ... }</code></a>
-<ul>
-<li><a href="#Params.format"><code>pub fn (p: Params) format() -&gt; string</code></a></li>
-</ul>
-</li>
+<li><a href="#Params"><code>pub struct Params { ... }</code></a></li>
 <li><a href="#Blake2b"><code>pub struct Blake2b { ... }</code></a>
 <ul>
 <li><a href="#Blake2b.update"><code>pub fn (h: mut Blake2b) update(data: string)</code></a></li>
@@ -280,7 +276,7 @@ key, is wiped before the function returns.</p>
     /// The length of the digest in bytes: 1 to 64 for BLAKE2b, 1 to 32
     /// for BLAKE2s.
     pub size: int
-    @tag(&#34;json&#34;, &#34;-&#34;) @tag(&#34;yaml&#34;, &#34;-&#34;) @tag(&#34;toml&#34;, &#34;-&#34;) @tag(&#34;msgpack&#34;, &#34;-&#34;) @tag(&#34;csv&#34;, &#34;-&#34;)
+    @secret
     /// The key of the keyed mode, a MAC; empty for a plain hash.
     pub key: string
     /// A salt of up to 16 bytes (8 for BLAKE2s), padded with zeros;
@@ -293,13 +289,6 @@ key, is wiped before the function returns.</p>
 <p>Everything a BLAKE2 hash can be given besides its input. <code>params(n)</code>
 makes one for a plain hash of n bytes; set the fields that are
 wanted and pass it to <code>new_b_with</code> or <code>new_s_with</code>.</p>
-<p>Its fields are tagged for code that walks them, such as json.encode, which sees them in the order they are declared: reordering them changes what that code writes.</p>
-<h4 id="Params.format"><a href="#Params.format">fn (Params) format</a></h4>
-<div class="method">
-<pre>pub fn (p: <a href="#Params">Params</a>) format() -&gt; string</pre>
-<p>The parameters as text, the key left out: &#34;(hidden)&#34; stands for one
-that is set, so that a log or a debug print never writes it out.</p>
-</div>
 <h3 id="Blake2b"><a href="#Blake2b">struct Blake2b</a></h3>
 <pre>pub struct Blake2b {
     // private fields omitted

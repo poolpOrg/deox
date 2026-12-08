@@ -203,6 +203,10 @@ names each member of a oneof:</p>
 <p>A variant takes <code>@tag</code> and <code>@deprecated</code>, and no other attribute, and
 <code>v.tag("proto")</code> reads its tag in a variants loop, as <code>f.tag</code> does a
 field's.</p>
+<p>A field that holds a key or a password is better marked <code>@secret</code>
+(SPEC §3.8) than tagged out of one library: a type with an <code>@secret</code>
+field meets no <code>fields[...]</code> bound, so no serializer written over
+fields writes it, whatever tags it reads.</p>
 <h2 id="building-values"><a href="#building-values">Building values</a></h2>
 <p>A decoder must make a <code>T</code>. Inside a function that reflects, a struct
 literal may be filled by a loop over fields:</p>

@@ -244,7 +244,8 @@ SYNTAX §14.</p>
 <code>@test</code>, <code>@bench</code>, <code>@fuzz</code>, <code>@ct_test(n)</code> (test functions), <code>@inline</code>, <code>@noinline</code>,
 <code>@cold</code>, <code>@deprecated("why")</code>, <code>@nonexhaustive</code> (an enum callers must
 match with <code>_</code>), <code>@embed("file")</code> (a <code>let</code> holding a file's bytes),
-<code>@tag("json", "id")</code> (on a field, for reflective code), <code>@c</code>,
+<code>@tag("json", "id")</code> (on a field, for reflective code), <code>@secret</code>
+(a field never shown, SPEC §3.8), <code>@c</code>,
 <code>@packed</code>, <code>@align(n)</code>, <code>@size(n)</code>, <code>@offset(n)</code> (C layout),
 <code>@section("name")</code>, <code>@export("name")</code>,
 <code>@cpu("aes")</code> (compiled for CPU features, docs/hwcrypto.md),

@@ -123,11 +123,7 @@ has not.</p>
 </ul>
 </li>
 <li><a href="#Suite"><code>pub struct Suite { ... }</code></a></li>
-<li><a href="#Options"><code>pub struct Options { ... }</code></a>
-<ul>
-<li><a href="#Options.format"><code>pub fn (o: Options) format() -&gt; string</code></a></li>
-</ul>
-</li>
+<li><a href="#Options"><code>pub struct Options { ... }</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -135,7 +131,6 @@ has not.</p>
 </li>
 <li><a href="#Context"><code>pub struct Context { ... }</code></a>
 <ul>
-<li><a href="#Context.format"><code>pub fn (c: Context) format() -&gt; string</code></a></li>
 <li><a href="#Context.seal"><code>pub fn (c: mut Context) seal(aad: string, plaintext: string) -&gt; string!</code></a></li>
 <li><a href="#Context.open"><code>pub fn (c: mut Context) open(aad: string, sealed: string) -&gt; string!</code></a></li>
 <li><a href="#Context.export"><code>pub fn (c: Context) export(exporter_context: string, n: int) -&gt; string!</code></a></li>
@@ -270,13 +265,13 @@ and the sealed message, which <code>open</code> takes.</p>
 <p>A KEM, a KDF and an AEAD: what both sides agree on.</p>
 <h3 id="Options"><a href="#Options">struct Options</a></h3>
 <pre>pub struct Options {
-    @tag(&#34;json&#34;, &#34;-&#34;) @tag(&#34;yaml&#34;, &#34;-&#34;) @tag(&#34;toml&#34;, &#34;-&#34;) @tag(&#34;msgpack&#34;, &#34;-&#34;) @tag(&#34;csv&#34;, &#34;-&#34;)
+    @secret
     /// A key both sides hold beforehand, of 32 bytes or more of
     /// entropy, or empty.
     pub psk: string
     /// The id of the pre-shared key, empty when there is none.
     pub psk_id: string
-    @tag(&#34;json&#34;, &#34;-&#34;) @tag(&#34;yaml&#34;, &#34;-&#34;) @tag(&#34;toml&#34;, &#34;-&#34;) @tag(&#34;msgpack&#34;, &#34;-&#34;) @tag(&#34;csv&#34;, &#34;-&#34;)
+    @secret
     /// The sender&#39;s private key, on the sender&#39;s side of the auth
     /// modes, or empty.
     pub sender_private: string
@@ -288,13 +283,6 @@ and the sealed message, which <code>open</code> takes.</p>
 part out: a pre-shared key and its id go together, and the sender&#39;s
 key pair authenticates it (<code>sender_private</code> for the sender,
 <code>sender_public</code> for the recipient).</p>
-<p>Its fields are tagged for code that walks them, such as json.encode, which sees them in the order they are declared: reordering them changes what that code writes.</p>
-<h4 id="Options.format"><a href="#Options.format">fn (Options) format</a></h4>
-<div class="method">
-<pre>pub fn (o: <a href="#Options">Options</a>) format() -&gt; string</pre>
-<p>The options as text, the pre-shared key and the sender&#39;s private key
-left out: &#34;(hidden)&#34; stands for one that is set.</p>
-</div>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {
     /// A key or an encapsulated key does not have the KEM&#39;s length;
@@ -344,12 +332,6 @@ be copied: two copies would seal two messages under one nonce, which
 gives away both plaintexts&#39; XOR and, with AES-GCM, the means to
 forge. A function that seals or opens through one takes it as
 <code>mut Context</code>, or keeps it; its keys are zeroed when it is dropped.</p>
-<h4 id="Context.format"><a href="#Context.format">fn (Context) format</a></h4>
-<div class="method">
-<pre>pub fn (c: <a href="#Context">Context</a>) format() -&gt; string</pre>
-<p>The context as text: its suite and sequence number, and none of
-its keys, so that a log or a debug print never writes them out.</p>
-</div>
 <h4 id="Context.seal"><a href="#Context.seal">fn (Context) seal</a></h4>
 <div class="method">
 <pre>pub fn (c: mut <a href="#Context">Context</a>) seal(aad: string, plaintext: string) -&gt; string!</pre>
