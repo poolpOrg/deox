@@ -1,0 +1,28 @@
+// A for over a ref mut T holds the object exclusively for each next(),
+// as c.next() does: a change made inside next() through another handle
+// to the same object traps, the same with the loop as with the call
+// (refmutiter.dx, #1372).
+struct Counter {
+    n: int
+    other: Option[ref mut Counter]
+}
+
+fn (c: mut Counter) next() -> int? {
+    if let Some(o) = c.other {
+        o.n = o.n
+    }
+    if c.n == 0 {
+        return None
+    }
+    c.n -= 1
+    return Some(c.n)
+}
+
+fn main() {
+    let c = ref mut Counter{ n: 2, other: None }
+    c.other = Some(c.copy())
+    println("before")
+    for i in c {
+        println(f"{i}")
+    }
+}

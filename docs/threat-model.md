@@ -280,11 +280,13 @@ By promise, the timing tests in the table. Beyond them, by kind:
   about time: `argon2`, `scrypt` and `pbkdf2` themselves (their
   verification is `password.verify`'s), the hashes, `hkdf`, `md5`,
   `sha1`, and everything over libcrypto.
-- **Fuzzing is weekly and short.** Every pull request runs each
-  corpus with the tests, not a fuzzer. `.github/workflows/fuzz.yml`
-  fuzzes each of std/crypto's fuzz functions for two minutes once a
-  week on one Linux runner, keeping the inputs it finds between runs:
-  far less than OSS-Fuzz would give, and nothing on arm64 or macOS.
+- **Fuzzing is short.** Every pull request runs each corpus with the
+  tests, not a fuzzer. `.github/workflows/fuzz.yml` fuzzes each of
+  std's fuzz functions for two minutes, after main's CI at most once a
+  day and on Mondays, on Linux runners, keeping the inputs it finds
+  between runs: far less than OSS-Fuzz would give, and nothing on
+  arm64 or macOS. From #1091 on 7 December until #1368 on 8 December
+  it did no work: a run that was not due counted as one that was.
 
 ## The audit
 

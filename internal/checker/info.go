@@ -544,6 +544,9 @@ type IterInfo struct {
 	NextSig  *types.Signature
 	NextFn   *types.Func
 	Borrowed bool
+	// Derefs is, for IterNext, the handles next() is reached through:
+	// a ref mut T iterated calls T's next on the object behind it.
+	Derefs int
 }
 
 func newInfo() *Info {

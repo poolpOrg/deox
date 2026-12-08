@@ -57,11 +57,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
+          PERIODIC: ${{ vars.CI_PERIODIC }}
           RUN_EVENT: ${{ github.event.workflow_run.event }}
           RUN_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
           THIS_REPO: ${{ github.repository }}
           WORKFLOW: ${{ github.workflow_ref }}
         run: |
+          # The repository variable CI_PERIODIC set to off stops the periodic
+          # work (fuzz.yml, pools.yml, platforms.yml, asan-llvm.yml) but for a
+          # run asked by hand or a pull request's.
+          if [ "$PERIODIC" = off ] && { [ "$EVENT" = workflow_run ] || [ "$EVENT" = schedule ]; }; then
+            echo "not due: CI_PERIODIC is off"
+            echo "due=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ "$EVENT" != workflow_run ]; then
             echo "due=true" >> "$GITHUB_OUTPUT"
             exit 0
@@ -79,7 +88,8 @@ jobs:
             echo "due=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          scripts/ci-due.sh pools 24 >> "$GITHUB_OUTPUT"
+          due=$(scripts/ci-due.sh pools 24)
+          echo "due=$due" >> "$GITHUB_OUTPUT"
 
   compare:
     name: GitHub's runners against the local ones
@@ -91,17 +101,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Started, for scripts/ci-due.sh: a job that never finishes (a
+      # timeout) is then tried again after six hours, not at every push.
+      - if: ${{ github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
+        uses: ./.github/actions/due-stamp
+        with:
+          key: due-pools-start-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}-${{ strategy.job-index }}
       - env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci-pools.sh
-      # When the work ran, for scripts/ci-due.sh: a cache entry of a few
-      # bytes, saved on main whether the job passed or failed, and not when
-      # it was cancelled or ran out of time (no step runs then).
-      - name: When the work ran
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
-        run: date -u +%FT%TZ > due-stamp
+      # Done, for scripts/ci-due.sh: saved on main whether the job passed
+      # or failed, and not when it was cancelled or ran out of time (no
+      # step runs then).
       - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/due-stamp
         with:
-          path: due-stamp
-          key: due-pools-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          key: due-pools-done-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}-${{ strategy.job-index }}
