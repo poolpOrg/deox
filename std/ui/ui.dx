@@ -132,22 +132,37 @@ fn holds_svg(tag: string, own_svg: bool) -> bool {
     return own_svg && tag != "foreignObject" && tag != "desc" && tag != "title"
 }
 
-// s with its ASCII capitals made small, as HTML compares names.
-fn lower(s: string) -> string {
-    let mut out = ""
-    for i in 0..s.len() {
-        let c = s[i]
-        if c >= 'A' as u8 && c <= 'Z' as u8 { out.push_byte(c + 32) } else { out.push_byte(c) }
+// c with an ASCII capital made small, as HTML compares names.
+fn fold(c: u8) -> u8 => if c >= 'A' as u8 && c <= 'Z' as u8 => c + 32 else => c
+
+// Whether s is, in any case, one of words: small words, each with a
+// space before and after it. One loop for every list a name is held
+// to, which costs a page less code than a comparison for each word.
+fn one_of(words: string, s: string) -> bool {
+    let mut i = 1
+    while i < words.len() {
+        let mut j = i
+        while words[j] != ' ' as u8 { j += 1 }
+        if j - i == s.len() {
+            let mut same = true
+            for k in 0..s.len() {
+                if fold(s[k]) != words[i + k] {
+                    same = false
+                    break
+                }
+            }
+            if same { return true }
+        }
+        i = j + 1
     }
-    return out
+    return false
 }
 
 // The attributes whose value a browser follows as a URL: a link's, a
 // resource's, a form's target.
-fn is_url_attr(name: string) -> bool {
-    let n = lower(name)
-    return n == "href" || n == "src" || n == "action" || n == "formaction" || n == "xlink:href" || n == "poster" || n == "cite" || n == "background" || n == "data" || n == "codebase" || n == "manifest" || n == "longdesc"
-}
+const URL_ATTRS = " href src action formaction xlink:href poster cite background data codebase manifest longdesc "
+
+fn is_url_attr(name: string) -> bool => one_of(URL_ATTRS, name)
 
 // What a URL attribute is given in place of a URL that is not safe:
 // a URL that goes nowhere, and says why to whoever reads the page.
@@ -157,40 +172,43 @@ const UNSAFE_URL = "about:invalid#deox-unsafe-url"
 // of its own: a scheme other than http, https, mailto and tel, read as
 // a browser reads it, after the spaces and control characters before
 // it and the tabs and line breaks within it, in any case. A data: URL
-// is kept for an image, but not an SVG one, which can hold a script.
-// A URL with no scheme, relative to the page, is kept.
+// is kept for an image, but not an SVG one, which can hold a script,
+// nor in href. A URL with no scheme, relative to the page, is kept.
 fn safe_url(name: string, url: string) -> string {
-    let mut s = ""
-    let mut start = 0
-    while start < url.len() && url[start] <= ' ' as u8 { start += 1 }
-    for i in start..url.len() {
+    let mut i = 0
+    while i < url.len() && url[i] <= ' ' as u8 { i += 1 }
+    // The scheme, small, as far as the colon: a slash, a question
+    // mark or a hash first, and the URL has none.
+    let mut scheme = ""
+    let mut colon = false
+    while i < url.len() {
         let c = url[i]
-        if c != '\t' as u8 && c != '\n' as u8 && c != '\r' as u8 { s.push_byte(c) }
-    }
-    let mut colon = -1
-    for i in 0..s.len() {
-        let c = s[i]
+        i += 1
+        if c == '\t' as u8 || c == '\n' as u8 || c == '\r' as u8 { continue }
         if c == ':' as u8 {
-            colon = i
+            colon = true
             break
         }
         if c == '/' as u8 || c == '?' as u8 || c == '#' as u8 { break }
+        scheme.push_byte(fold(c))
     }
-    if colon < 0 { return url }
-    let scheme = lower(s[..colon])
-    if scheme == "http" || scheme == "https" || scheme == "mailto" || scheme == "tel" { return url }
-    if scheme == "data" {
-        let rest = lower(s[colon + 1..])
-        let image = rest.len() >= 6 && rest[..6] == "image/"
-        let svg = rest.len() >= 13 && rest[..13] == "image/svg+xml"
-        if image && !svg && lower(name) != "href" { return url }
-    }
-    // A scheme must be a letter, then letters, digits, '+', '-' and
-    // '.': what is not one is a path relative to the page.
-    if scheme.len() == 0 || !letter(scheme[0]) { return url }
-    for i in 1..scheme.len() {
-        let c = scheme[i]
+    if !colon || scheme.len() == 0 || !letter(scheme[0]) { return url }
+    // A scheme is a letter, then letters, digits, '+', '-' and '.':
+    // what is not one is a path relative to the page.
+    for k in 1..scheme.len() {
+        let c = scheme[k]
         if !letter(c) && !digit(c) && c != '+' as u8 && c != '-' as u8 && c != '.' as u8 { return url }
+    }
+    if one_of(" http https mailto tel ", scheme) { return url }
+    if scheme == "data" && !one_of(" href ", name) {
+        // The media type, as far as it tells an image from an SVG one.
+        let mut kind = ""
+        while i < url.len() && kind.len() < 13 {
+            let c = url[i]
+            i += 1
+            if c != '\t' as u8 && c != '\n' as u8 && c != '\r' as u8 { kind.push_byte(fold(c)) }
+        }
+        if kind.len() >= 6 && kind[..6] == "image/" && kind != "image/svg+xml" { return url }
     }
     return UNSAFE_URL
 }
@@ -206,8 +224,7 @@ fn plain[M](kind: Kind, name: string, value: string) -> Attr[M] {
 // would be the attribute's value, and srcdoc, a page of HTML in an
 // attribute. A handler has its typed form, on.
 fn runs_its_value(name: string) -> bool {
-    let n = lower(name)
-    return (n.len() >= 2 && n[..2] == "on") || n == "srcdoc"
+    return (name.len() >= 2 && fold(name[0]) == 'o' as u8 && fold(name[1]) == 'n' as u8) || one_of(" srcdoc ", name)
 }
 
 fn must_not_run(name: string) {
@@ -360,7 +377,7 @@ fn key_error[M](tag: string, children: List[Node[M]]) -> Option[string] {
 // Whether children of an element of the tag would be code a page runs:
 // a text of a script's.
 fn script_with_text[M](tag: string, children: List[Node[M]]) -> bool {
-    if lower(tag) != "script" { return false }
+    if !one_of(" script ", tag) { return false }
     for i in 0..children.len() {
         if children[i].tag == "" { return true }
     }
