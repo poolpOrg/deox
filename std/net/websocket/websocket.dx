@@ -129,7 +129,11 @@ pub enum Error {
     /// read that ends so has lost nothing and may be made again.
     Cancelled
     /// dial: the options' allow refused every address host resolves to,
-    /// and nothing was dialed.
+    /// and nothing was dialed. It differs from a name that does not
+    /// resolve (Io with NotFound), which tells whoever sees it that the
+    /// name resolves to an address the policy refuses: a server that
+    /// dials on a user's behalf and reports errors back answers both
+    /// the same.
     Refused(host: string)
 }
 
