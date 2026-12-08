@@ -22,7 +22,7 @@ import "unicode"
 pub struct Fields { }
 
 /// An iterator over the non-empty pieces of s between runs of ASCII
-/// white space: none for a blank s.
+/// white space: none for an empty or blank s.
 @noalloc @noblock @builtin pub fn fields(s: string) -> Fields
 /// The next field, sharing the buffer of the string iterated, or None
 /// after the last.

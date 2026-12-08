@@ -630,7 +630,7 @@ fn all[I: Iterator](it: I, pred: fn(I.Item) -> bool) -> bool  // Whether every e
 package strings
 fn split(s: string, sep: string) -> List[string]  // The pieces of s between occurrences of sep: one more than there are occurrences, so an empty s gives one empty piece.
 fn join(parts: List[string], sep: string) -> string  // parts joined with sep between them.
-fn fields(s: string) -> Fields  // An iterator over the non-empty pieces of s between runs of ASCII white space: none for a blank s.
+fn fields(s: string) -> Fields  // An iterator over the non-empty pieces of s between runs of ASCII white space: none for an empty or blank s.
 fn lines(s: string) -> List[string]  // The lines of s, each without its "\n" or "\r\n"; a final newline starts no empty line.
 fn trim_space(s: string) -> string  // s without leading and trailing ASCII whitespace.
 fn trim(s: string, cutset: string) -> string  // s without leading and trailing bytes from cutset.
