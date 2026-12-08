@@ -1,9 +1,10 @@
 # A playground that shows a page: a design sketch
 
-Status: being built. Step 1 is measured on the development machine
-and waits for the server's own build times, which need the server; the open questions are answered on this
-page's recommendations, for the user's veto ("Answers taken", at the
-end). It was written to find out what the website's playground
+Status: being built. Step 2, the service, is done; step 1 is
+measured on the development machine and waits for the server's own
+build times, which need the server; the open questions are answered on
+this page's recommendations, for the user's veto ("Answers taken", at
+the end). It was written to find out what the website's playground
 needs in order to run a program that draws a page, with `std/dom` or
 `std/ui`, where today it runs programs that print: what the service
 sends back, where the page is drawn and what it is kept from doing,
