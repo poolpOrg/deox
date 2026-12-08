@@ -1,11 +1,12 @@
 # A playground that shows a page: a design sketch
 
-Status: being built. Steps 1 to 4 are done: the server builds
+Status: being built. Steps 1 to 5 are done: the server builds
 examples/web in 3.9 to 5.2 s and examples/todo in 9.5 to 11.0 s, the
 service answers a page program with its module and the standard
 JavaScript it imports, the playground runs it in a frame with no
 origin above its output, and its menu offers both, a tab a file,
-built into the service's cache ahead of the first click. The open questions are answered on this page's
+built into the service's cache ahead of the first click; its nginx
+sends the modules gzipped once setup.sh has run on the server. The open questions are answered on this page's
 recommendations, for the user's veto ("Answers taken", at the end). It
 was written to find out what the website's playground
 needs in order to run a program that draws a page, with `std/dom` or
@@ -499,6 +500,17 @@ Each step is a pull request that leaves the playground working.
    the service's are of commits whose examples differ.
 5. **The server.** nginx's gzip for `application/wasm`, the cache
    counted in bytes if step 1's sizes ask for it, deploy/README.md.
+
+   *Done.* deploy/nginx's two sites compress `application/wasm` and
+   the site's text for a client that asks (`gzip_types`, with
+   `gzip_vary`, level 5, from 1 KiB). Tried with this file under a
+   local nginx in front of deox-play: examples/web's module, 139,071
+   bytes, came back as 52,076 gzipped, and the same module once
+   unzipped. The cache stays counted in entries: 256 of todo's 675 KB
+   are 170 MB, beside a compile's peak of about 170 MiB, under the
+   service's 1 GB, so step 1's sizes do not ask for bytes. nginx's
+   configuration is not part of the self-update: it reaches the
+   server when `setup.sh` runs again (deploy/README.md).
 6. **The persona page.** The web persona's "Start here" says "try a
    page" and links examples/todo in the playground; #1102's line is
    ticked.
