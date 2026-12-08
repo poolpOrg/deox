@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Writes std/fft/simd_f32.dx from std/fft/simd_f64.dx: the same passes
-over f32, eight lanes where f64 has four.
+"""Writes std/fft/simd_f32.dx from std/fft/simd_f64.dx, and
+std/fft/rsimd_f32.dx from std/fft/rsimd_f64.dx: the same passes over
+f32, eight lanes where f64 has four.
 
     python3 scripts/fftsimd.py          # writes it
     python3 scripts/fftsimd.py -check   # fails if it is not what it would write
@@ -32,17 +33,33 @@ def f32(src):
     return head + body
 
 
+def rf32(src):
+    """The real passes' lanes (rsimd_f64.dx) over f32."""
+    head = ("// Written by scripts/fftsimd.py from rsimd_f64.dx: edit that file and\n"
+            "// run the script.\n\n")
+    body = src.replace("Simd[f64, 4]", "Simd[f32, 8]").replace("f64", "f32")
+    for old, new in (
+        ("//\n// rsimd_f32.dx is this file with f32 for f32 and eight lanes for\n"
+         "// four, written by scripts/fftsimd.py; edit this one and run it.\n", ""),
+    ):
+        if old not in body:
+            sys.exit("scripts/fftsimd.py: rsimd_f64.dx no longer has: " + old)
+        body = body.replace(old, new)
+    return head + body
+
+
 def main():
-    with open(os.path.join(FFT, "simd_f64.dx")) as f:
-        out = f32(f.read())
-    path = os.path.join(FFT, "simd_f32.dx")
-    if sys.argv[1:] == ["-check"]:
-        with open(path) as f:
-            if f.read() != out:
-                sys.exit("std/fft/simd_f32.dx is not what scripts/fftsimd.py writes")
-        return
-    with open(path, "w") as f:
-        f.write(out)
+    for src, dst, conv in (("simd_f64.dx", "simd_f32.dx", f32), ("rsimd_f64.dx", "rsimd_f32.dx", rf32)):
+        with open(os.path.join(FFT, src)) as f:
+            out = conv(f.read())
+        path = os.path.join(FFT, dst)
+        if sys.argv[1:] == ["-check"]:
+            with open(path) as f:
+                if f.read() != out:
+                    sys.exit(f"std/fft/{dst} is not what scripts/fftsimd.py writes")
+            continue
+        with open(path, "w") as f:
+            f.write(out)
 
 
 if __name__ == "__main__":

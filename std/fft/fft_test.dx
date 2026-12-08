@@ -232,6 +232,39 @@ fn vector_lines(kind: string) -> List[List[string]] {
     println(f"f32: worst {worst}")
 }
 
+// f32's real transform against this package's own float transform of
+// the same inputs, as single_precision holds the complex one: forward,
+// and back from f32's own spectrum. Odd lengths take the real passes,
+// in f32 lanes (#964, step 6b).
+@test fn real_single_precision() {
+    let mut worst = 0.0
+    let mut back = 0.0
+    for n in (1 as int)..300 {
+        let xs = reals(n, 3)
+        let mut x32 = [f32][]
+        let mut x64 = [float][]
+        for x in xs {
+            x32.push(x as f32)
+            x64.push((x as f32) as float)
+        }
+        let y32 = forward_real(x32[..])
+        let y64 = forward_real(x64[..])
+        let scale = eps32 * rms_real(x64[..]) * math.sqrt(n as float) * logn(n)
+        let mut s64 = [complex.Complex[float]][]
+        for k in 0..y32.len() {
+            let y = complex.of(y32[k].re as float, y32[k].im as float)
+            worst = math.fmax(worst, dist(y, y64[k]) / scale)
+            s64.push(y)
+        }
+        let b32 = inverse_real(y32[..], n)
+        let b64 = inverse_real(s64[..], n)
+        let bscale = eps32 * rms_real(b64[..]) * logn(n)
+        for j in 0..n { back = math.fmax(back, math.abs(b32[j] as float - b64[j]) / bscale) }
+    }
+    assert(worst <= bound_bluestein && back <= bound_bluestein, f"real f32: errors of {worst} and {back}")
+    println(f"real f32: worst {worst}, back {back}")
+}
+
 @test fn round_trips() {
     let mut worst = 0.0
     let mut lengths = [int][]
@@ -393,7 +426,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
         }
     }
     println(f"bits: {h}")
-    assert(h == 12989584284223715459, f"the transforms' bits hash to {h}")
+    assert(h == 996802371060742748, f"the transforms' bits hash to {h}")
 }
 
 // The bins of an even n's real transform, scalar: the transform of h

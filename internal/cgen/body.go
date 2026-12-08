@@ -4301,6 +4301,12 @@ func (g *Gen) genBuiltinCall(x *ast.CallExpr, ci *checker.CallInfo, consume bool
 		var place string
 		if _, ok := ci.Recv.(*ast.Ident); ok {
 			place = g.genPlace(ci.Recv)
+		} else if g.isPlace(ci.Recv) {
+			// A field or an element: the helper copies from where it
+			// lies, read as a read reads it (no list made unique). A
+			// copy of its bits first was one more slot of the value's
+			// size in the frame, which gcc does not share.
+			place = g.readPlace(ci.Recv)
 		} else {
 			val := g.genExpr(ci.Recv, false)
 			place = g.tmp("c")
@@ -4403,8 +4409,11 @@ func (g *Gen) zeroValueAt(t types.Type, depth int) string {
 func (g *Gen) genTry(x *ast.TryExpr, consume bool) string {
 	xt := g.typeOf(x.X).(*types.Named)
 	val := g.genExpr(x.X, !g.info.Borrowed[x.X])
-	tmp := g.tmp("q")
-	g.w("%s %s = %s;", g.cType(xt), tmp, val)
+	tmp := val
+	if !g.freshTemp(x.X, xt, val) {
+		tmp = g.tmp("q")
+		g.w("%s %s = %s;", g.cType(xt), tmp, val)
+	}
 	rt := g.fn.retType.(*types.Named)
 	isOption := xt.Origin() == g.optionType
 	if isOption {
@@ -4623,8 +4632,11 @@ func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 	inner := g.subst(xt.Args[0])
 	borrowed := g.info.Borrowed[x.X]
 	val := g.genExpr(x.X, !borrowed)
-	tmp := g.tmp("q")
-	g.w("%s %s = %s;", g.cType(xt), tmp, val)
+	tmp := val
+	if !g.freshTemp(x.X, xt, val) {
+		tmp = g.tmp("q")
+		g.w("%s %s = %s;", g.cType(xt), tmp, val)
+	}
 	res := g.tmp("v")
 	g.w("%s %s;", g.cType(inner), res)
 	payload := tmp + ".u.v_Ok._0"
@@ -4757,8 +4769,12 @@ func (g *Gen) matchSubjectOwn(e ast.Expr, own bool) (string, bool) {
 		return "(*" + tmp + ")", false
 	}
 	if own && !g.info.MatchDeref[e] && !isTrivial(t) {
+		val := g.genExpr(e, true)
+		if g.freshTemp(e, t, val) {
+			return val, true
+		}
 		tmp := g.tmp("m")
-		g.w("%s %s = %s;", g.cType(t), tmp, g.genExpr(e, true))
+		g.w("%s %s = %s;", g.cType(t), tmp, val)
 		return tmp, true
 	}
 	if g.info.MatchDeref[e] {
@@ -4790,10 +4806,32 @@ func (g *Gen) matchSubjectOwn(e ast.Expr, own bool) (string, bool) {
 		owned = !isTrivial(t) && !g.info.Borrowed[e]
 	}
 	val := g.genExpr(e, owned)
+	if g.freshTemp(e, t, val) {
+		return val, owned
+	}
 	tmp := g.tmp("m")
 	g.w("%s %s = %s;", g.cType(t), tmp, val)
 	return tmp, owned
 }
+
+// freshTemp reports whether val, the value of e of type t, is a call's
+// result in a temporary of its own, the one the line just written
+// declares: a match, a ? or an `or` reads it where it is. A second
+// named copy of it was one more slot of its size in the frame, which
+// gcc does not share with the first (stack-frames notes); the copy
+// changed nothing else, as it held the same bits, and whether the
+// temporary is dropped at the statement's end is as it was.
+func (g *Gen) freshTemp(e ast.Expr, t types.Type, val string) bool {
+	if _, ok := unparen(e).(*ast.CallExpr); !ok || !cIdentRe.MatchString(val) {
+		return false
+	}
+	body := strings.TrimRight(g.fn.body.String(), "\n")
+	last := body[strings.LastIndexByte(body, '\n')+1:]
+	return strings.HasPrefix(strings.TrimLeft(last, "\t"), g.cType(t)+" "+val+" = ")
+}
+
+// cIdentRe matches a C identifier.
+var cIdentRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z_0-9]*$`)
 
 // patternCond returns a C condition testing pattern p against the value
 // at path.

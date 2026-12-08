@@ -970,7 +970,7 @@ DCT-III.
   passes in lanes, only if they pay. Each is timed against main at a low
   load, and one that gains less than 1.1 times is not merged.
 
-*Done, PRs one and three together; the DCT's, PR two, is not.* The
+*Done: PRs one and three together, then PR two.* The
 real passes are in std/fft/real_core.dx, written from the algorithm:
 `rpass3`, `rpass5` and the generic `rpass`, which pairs the inputs j
 and p − j, and their backward forms. They go by decimation in time
@@ -997,9 +997,8 @@ which covers every length to 63 and so every kind of pass, is
 unchanged by the lanes. A test holds the passes to the complex
 transform at every odd length to 301 and at 1001, 2187, 3125, 4095,
 15015 and 45045: worst 2.71 and back 2.52 of the bound's unit. Every
-test against NumPy's vectors passes as before. f32 keeps the complex
-path: its real passes would need eight lanes, which no script writes
-yet.
+test against NumPy's vectors passes as before. f32 kept the complex
+path until its lanes came, in the last PR (below).
 
 Measured with one process, as the minimum of five runs taken in turn
 with main and with the scalar passes, at a load average of 2 to 3. The
@@ -1019,10 +1018,78 @@ And for the powers of three, which take radix 3 alone, at a load of 3:
 2187 forward 1.32 and inverse 1.97 times, 59049 forward 1.35 and
 inverse 2.13 times.
 
-The odd DCT-II, DCT-III, DST-II and DST-III still take the complex
-transform of n (PR two). Their Makhoul transform is a real transform
-of n, about 78% of the DCT-II of 4095, so taking these passes would
-give that DCT about 1.3 times.
+*PR two, done.* The odd DCT-II's Makhoul sequence is real, so its
+transform is a real transform of n:
+- **DCT-II:** writes that sequence straight into the scratch, runs the
+  forward real passes, and reads its bins from the half-complex
+  spectrum.
+- **DCT-III:** writes its spectrum half-complex and runs the backward
+  passes, which are its unscaled inverse directly. The complex path got
+  that by conjugating a forward transform.
+- **DST-II and DST-III:** go through the DCT's plan and follow it.
+- **Lengths whose plan is Bluestein's:** keep the complex transform,
+  as RealPlan's do. So did f32, until the last PR.
+
+One reorder came with it. The radix-3 backward pass now adds x0 and
+the cosine's term first, then the sine's, as the complex butterfly
+orders them. In the other order, SciPy's DCT-III of length 3 was off
+by 3.74 of the bound's unit at one sample, where every other sample is
+under 2.92.
+
+Both pinned hashes are pinned anew, the same under C and LLVM:
+- the transforms', for that reorder of the real inverse;
+- the cosine transforms', for the passes.
+
+The types I and IV's hash does not move. Measured as above, against
+main, at a load average of 3.5, in µs, main's and then this PR's:
+
+| n | DCT-II | DCT-III | DST-II | DST-III |
+|---:|---:|---:|---:|---:|
+| 945 | 9.86, 6.27 (1.57) | 8.73, 6.46 (1.35) | 10.38, 6.54 (1.59) | 8.99, 6.63 (1.36) |
+| 1001 | 14.05, 8.15 (1.72) | 12.80, 9.98 (1.28) | 14.33, 8.45 (1.70) | 13.12, 10.19 (1.29) |
+| 3125 | 30.16, 18.12 (1.66) | 25.99, 16.80 (1.55) | 30.81, 19.11 (1.61) | 26.97, 17.39 (1.55) |
+| 4095 | 52.13, 33.04 (1.58) | 46.53, 35.12 (1.32) | 52.21, 34.13 (1.53) | 47.41, 36.19 (1.31) |
+| 15015 | 228.71, 139.70 (1.64) | 217.52, 155.75 (1.40) | 240.29, 142.26 (1.69) | 211.03, 160.13 (1.32) |
+| 45045 | 714.06, 444.04 (1.61) | 654.56, 478.20 (1.37) | 716.60, 456.56 (1.57) | 677.09, 489.40 (1.38) |
+
+The odd DCT-II of 4095 goes from main's 52.1 µs to 33.0 µs in this
+run. When this step was planned, at a load of 11, it was 61.1 µs
+against 17.8 µs for the even 4096, so it is still about twice the even
+one. An even DCT-II takes its transform of n/2 and step 2's one vector
+pass, where the odd takes a real transform of n.
+
+*The last PR, f32.* scripts/fftsimd.py now writes rsimd_f32.dx from
+rsimd_f64.dx, eight lanes where f64 has four, as it writes
+simd_f32.dx. RealPlan and the DCT's plan of odd n take the real passes
+in f32 too.
+
+A new test, `real_single_precision`, holds f32's real transform to
+float's at every length to 300. It checks the forward transform, and
+the inverse of f32's own spectrum: worst 1.41 and 1.74 of the bound's
+unit, under its 3. The DCT's f32 test stays at 2.14, under its 4.
+f32's bits are pinned nowhere: every pinned hash is of float's.
+
+Measured as above, against main, at a load average of 7 to 8, in µs,
+main's and then this PR's:
+
+| n | real | inverse | DCT-II | DCT-III |
+|---:|---:|---:|---:|---:|
+| 945 | 5.38, 4.91 (1.10) | 5.35, 4.49 (1.19) | 8.11, 6.32 (1.28) | 7.11, 5.95 (1.19) |
+| 1001 | 11.38, 6.59 (1.73) | 11.54, 8.36 (1.38) | 14.04, 7.77 (1.81) | 13.12, 9.28 (1.41) |
+| 3125 | 18.40, 13.71 (1.34) | 18.64, 10.70 (1.74) | 26.60, 17.46 (1.52) | 23.92, 14.95 (1.60) |
+| 4095 | 27.85, 24.92 (1.12) | 30.01, 28.23 (1.06) | 40.98, 30.06 (1.36) | 35.34, 33.58 (1.05) |
+| 15015 | 134.12, 103.40 (1.30) | 145.28, 113.94 (1.28) | 174.92, 123.29 (1.42) | 162.23, 135.56 (1.20) |
+| 45045 | 360.98, 313.43 (1.15) | 371.04, 344.69 (1.08) | 505.00, 401.84 (1.26) | 491.35, 422.20 (1.16) |
+
+f32 gains less than f64, and three figures are under 1.1 times. All
+three are 4095's or 45045's.
+- **The last pass:** radix 13, with one sequence, so it runs scalar.
+- **The pass before it:** thirteen sequences. f32's eight lanes take
+  eight of them and leave five to the scalar loop, where f64's four
+  lanes leave one.
+
+The generic passes are the costly ones, so it shows there. Nothing is
+slower than main.
 
 ## Open questions
 

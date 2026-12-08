@@ -253,7 +253,8 @@ fn lengths_to(top: int) -> List[int] {
     p.inverse_with(&block[..], &scratch[..])
     for k in 0..8 { assert(math.abs(block[k] - 1.0) < 1e-15, f"back at {k}: {block[k]}") }
     let q = DstPlan[f32].new(5, Kind.III)
-    assert(q.len() == 5 && q.scratch_len() == Plan[f32].new(5).scratch_len(), "the sine plan's lengths")
+    // An odd DST-III takes the real passes, whose scratch is 2n.
+    assert(q.len() == 5 && q.scratch_len() == 10, "the sine plan's lengths")
 }
 
 // The bits of every type and norm, as one FNV-1a hash: the same on
@@ -274,7 +275,7 @@ fn lengths_to(top: int) -> List[int] {
         }
     }
     println(f"dct bits: {h}")
-    assert(h == 3606342056202037391, f"the cosine transforms' bits hash to {h}")
+    assert(h == 2712615601172129097, f"the cosine transforms' bits hash to {h}")
 }
 
 // The bits of types I and IV, every norm, as one FNV-1a hash. Since
