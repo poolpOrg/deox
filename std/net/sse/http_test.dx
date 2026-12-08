@@ -57,3 +57,50 @@ fn (h: Events) handle(req: http.Request) -> http.Response {
     assert(events.last_id() == "4", events.last_id())
     return Ok
 }
+
+// Gives a turn to the stream after quiet, from a task of g: the server
+// says nothing for that long while the reader waits.
+fn release_after(g: task.Group, turn: chan (), quiet: time.Duration) {
+    let t = turn
+    g.start(fn() {
+        time.sleep(quiet)
+        t <- ()
+    })
+}
+
+// A stream quiet for longer than the client's read_timeout is read
+// whole through open_stream, as the package's doc opens one; open
+// holds the same body to read_timeout and ends it with Timeout.
+@test fn a_quiet_stream_outlives_the_read_timeout_through_open_stream() -> ()! {
+    let l = net.listen("127.0.0.1:0") or panic("listen")
+    let addr = l.addr()
+    let turn = chan ()(1)
+    let g = task.group()
+    let mut listener = Some(l)
+    let h = Events{ turn: turn }
+    g.start(fn() { if let Some(l) = listener.take() { discard http.serve(l, h) } })
+    let mut c = http.client()
+    c.read_timeout = 200 * time.millisecond
+    let resp = c.open_stream(http.request("GET", f"http://{addr}/stream", "") or panic("request")) or panic("open_stream")
+    let mut events = reader(resp.into_body())
+    let mut got = [string][]
+    let helpers = task.group()
+    while let Some(e) = events.next()? {
+        if e.data == "[DONE]" { break }
+        got.push(e.data)
+        // 600 ms of silence, three read timeouts, before the next.
+        release_after(helpers, turn, 600 * time.millisecond)
+    }
+    assert(got.len() == 3 && got[2] == "token 3", f"{got.len()} events")
+    // The same quiet under open: Timeout.
+    let held = c.open(http.request("GET", f"http://{addr}/stream", "") or panic("request")) or panic("open")
+    let mut events2 = reader(held.into_body())
+    let first = events2.next() or panic("the first event")
+    assert(first.is_some(), "the first event")
+    release_after(helpers, turn, 600 * time.millisecond)
+    match events2.next() {
+        Ok(e)  => panic(f"read an event: {e.is_some()}")
+        Err(e) => assert(e.message() == "sse: http: timeout", e.message())
+    }
+    return Ok
+}

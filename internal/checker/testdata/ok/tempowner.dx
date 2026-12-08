@@ -24,7 +24,7 @@ fn guard(n: int) -> Guard => Guard{ name: f"guard {n}", fd: n }
 
 fn fresh(n: int) -> List[string] => [f"fresh {n}", "y"]
 
-fn first(xs: []string) -> borrow string => xs[0]
+fn first(xs: []string) -> string => xs[0]
 
 fn upgraded(n: int) -> string {
     let h = imk(n)

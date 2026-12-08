@@ -40,7 +40,7 @@ fn cases() -> List[Case] {
 
 fn count(s: string) -> int => (strings.parse_int(s) or panic(f"scipy.txt: not a count: {s}")) as int
 
-fn (c: Case) get(key: string) -> borrow List[float] {
+fn (c: Case) get(key: string) -> List[float] {
     match c.lines.get(key) {
         Some(xs) => return xs
         None     => panic(f"scipy.txt: case {c.name} has no {key}")

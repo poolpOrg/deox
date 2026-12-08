@@ -3,9 +3,9 @@ struct Word {
     n: int
 }
 
-fn first(xs: []string) -> borrow string => xs[0]
+fn first(xs: []string) -> string => xs[0]
 
-fn longest(ws: []Word) -> borrow Word {
+fn longest(ws: []Word) -> Word {
     let mut best: int = 0
     for i in 0..ws.len() {
         if ws[i].text.len() > ws[best].text.len() { best = i }
@@ -15,9 +15,9 @@ fn longest(ws: []Word) -> borrow Word {
 
 fn tail(xs: []string) -> borrow []string => xs[1..]
 
-fn pick(a: []string, b: []string, i: int) -> borrow string from b => b[i]
+fn pick(a: []string, b: []string, i: int) -> string => b[i]
 
-fn name_of(ws: []Word, i: int) -> borrow string => ws[i].text
+fn name_of(ws: []Word, i: int) -> string => ws[i].text
 
 fn first_int(xs: []int) -> borrow int => xs[0]
 
