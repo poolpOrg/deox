@@ -37,8 +37,8 @@
 <p>Status: approved by the user with its four recommendations. Built:
 step 2, <code>Ip</code>, <code>parse_ip</code>, the classification and <code>read_host</code> (#1265),
 and x509 calling <code>parse_ip</code> (#1273); and U4, <code>url.parse</code> reading a
-numeric host as <code>read_host</code> does; step 3, <code>resolve</code> and <code>dial_ip</code>.
-Step 4 is not built yet.</p>
+numeric host as <code>read_host</code> does; step 3, <code>resolve</code> and <code>dial_ip</code>
+(#1286); step 4, the policy <code>Allow</code>. Steps 5 and 6 are not built yet.</p>
 <p>It answers a gap that soundness hunt 14 found beside its U4: std gave a
 program no way to ask whether an address is an internal one. Every
 program that must refuse internal addresses wrote its own string test,
@@ -149,12 +149,55 @@ pub fn resolve(host: string) -&gt; List[Ip]!
 /// A dial to one checked address, with no resolution in between.
 pub fn dial_ip(ip: Ip, port: int) -&gt; Conn!
 
-/// A dialer that asks allow about each address before it connects,
-/// for http's client and its redirects.
-pub struct Dialer { pub allow: fn(Ip) -&gt; bool ... }</pre>
-<p>http's client, and https, http3 and wss, would each take a <code>Dialer</code>.
-Then every connection passes the check, including each redirect's.
-Go's <code>net.Dialer.Control</code> plays the same part.</p>
+/// A block of addresses, "10.0.0.0/8", and a policy over blocks.
+pub struct Prefix { ... }
+pub fn parse_prefix(s: string) -&gt; Prefix?
+pub struct Allow { pub public_only: bool, pub deny: List[Prefix], pub allow: List[Prefix] }
+pub fn (a: Allow) allows(ip: Ip) -&gt; bool</pre>
+<p>http's client, https's, websocket's and wss's take an <code>Allow</code> (<code>None</code>
+dials as before). Go's <code>net.Dialer.Control</code> plays the same part.</p>
+<p><strong>A policy is data, not a function.</strong> The sketch first had
+<code>Dialer { allow: fn(Ip) -&gt; bool }</code>. A struct that holds a function value
+is neither copyable nor shareable, and so would be every client holding
+it: no copy of a client, no client handed to a task. So the policy is
+data a client copies and shares. As a firewall's rules do, the most
+specific block decides: of the blocks of <code>allow</code> and <code>deny</code> that hold
+the address, the longest one says allowed or refused, and <code>deny</code> wins
+a tie; when no block holds it, <code>public_only</code> decides (<code>is_public</code> with
+it, allowed without). So 10.0.0.0/8 allowed with 10.0.0.5/32 denied
+refuses 10.0.0.5, and 10.0.0.0/8 denied with 10.1.2.0/24 allowed dials
+10.1.2.3 even under <code>public_only</code>: the exception a service of the
+program's own needs. An IPv4 block holds the IPv4 address an IPv6 one
+carries, so that <code>::ffff:10.0.0.1</code> is denied with 10.0.0.0/8, as
+<code>is_public</code> unwraps it too; and its length is compared as the one it
+would have inside <code>::ffff:0:0/96</code> (10.0.0.0/8 as /104), so the two
+families are measured as one and an IPv4 block is longer than the
+mapped, NAT64 or 6to4 block that carries its address. A policy that is
+code needs no client's help: <code>net.resolve</code>, the program's own test of
+each address, and <code>dial_ip</code> to one it keeps.</p>
+<p><strong>What a client with a policy does</strong>, for each connection it makes:</p>
+<ul>
+<li>It resolves the host with <code>net.resolve</code> and dials, with <code>dial_ip</code>, the
+first address in <code>resolve</code>'s order that <code>allows</code> keeps. Never the name
+itself: a second lookup could give another address.</li>
+<li>No address allowed is an error that names the host and says the
+policy refused it. The client does not try the name another way, nor
+go on to a redirect's next hop: a redirect to a denied address ends
+the call with that error, as the first request's would.</li>
+<li>The check runs on every connection: each redirect's, a retry's, and a
+pool's miss. A pooled connection is keyed by its origin and by the
+policy it was made under, so that a client given another policy, or a
+copy of it with one, never reuses a connection the other made.</li>
+<li>std's clients dial no proxy. A client that goes through one applies
+its policy to the proxy's address, the one it dials: what the proxy
+connects to is the proxy's to check, and a program that needs it
+checked there resolves and dials itself.</li>
+<li>Under the simulator (docs/simulation.md), <code>resolve</code> answers as the
+simulator's dial does, and a host registered by a name and not an
+address has no address to give: a client with a policy cannot reach
+it, and says so with NotFound. A simulated network a policy is tested
+on names its hosts by address.</li>
+</ul>
 <h2 id="cases-a-test-should-hold"><a href="#cases-a-test-should-hold">Cases a test should hold</a></h2>
 <table>
 <thead>
@@ -212,10 +255,25 @@ address and its short form to themselves, and a round trip by
 address over 127.0.0.1 and ::1; ip_test.dx holds 0.0.0.0/8, which
 "0" and "0x" name, out of is_public.</p>
 </li>
-<li>**The <code>Dialer</code> hook** in http's client and its redirects, then in
-https, http3 and wss. Tests: a redirect to a loopback URL is refused
-when <code>allow</code> refuses loopback, and a name that resolves to loopback
-is refused just as its numeric form is.</li>
+<li>
+<p>**<code>Prefix</code>, <code>parse_prefix</code> and <code>Allow</code>**, in std/net, with no client
+changed: the policy, as data.</p>
+<p><em>Done.</em> std/net/ip.dx: <code>Prefix</code> with <code>parse_prefix</code> (strict: the
+bits past the length are zero), <code>format</code> and <code>contains</code>, an IPv4
+block holding the IPv4 address an IPv6 one carries; <code>Allow</code> with
+<code>allows</code> (the longest block decides, <code>deny</code> on a tie, then
+<code>public_only</code>), <code>allow_any</code> and <code>allow_public</code>. ip_test.dx holds
+the blocks, a deny inside an allow and an allow inside a deny, the
+tie, no block with <code>public_only</code> on and off, lengths across the two
+families, and the mapped, NAT64 and 6to4 forms of a denied address.</p>
+</li>
+<li><strong>The clients</strong>: http's and its redirects, https's (pools keyed by
+policy), websocket's and wss's take an <code>Allow</code>. Tests: a redirect to
+a loopback URL is refused when the policy refuses loopback, a name
+that resolves to loopback is refused just as its numeric form is,
+and a pooled connection is not reused under another policy.</li>
+<li><strong>HTTP/3</strong>, through quic, which resolves inside quic: with the
+quic package taking an address to dial.</li>
 </ol>
 <h2 id="choices-for-the-user"><a href="#choices-for-the-user">Choices for the user</a></h2>
 <ol>
@@ -228,10 +286,11 @@ callers to change.</li>
 field? Recommended: <strong>refuse it</strong>. A zone matters only for
 link-local addresses, which a filter refuses anyway, and a program
 that needs one can split it off itself.</li>
-<li>**Where <code>Dialer</code> lives**: in std/net, taken by each client, or a
-field of <code>http.Client</code> alone? Recommended: <strong>std/net</strong>, so that
-https, http3 and wss can take the same hook. The http clients are
-where SSRF happens, but wss dials user-supplied URLs too.</li>
+<li>**Where <code>Dialer</code> lives** (now <code>Allow</code>, data, as section 4 says): in
+std/net, taken by each client, or a field of <code>http.Client</code> alone?
+Recommended: <strong>std/net</strong>, so that https, http3 and wss can take the
+same hook. The http clients are where SSRF happens, but wss dials
+user-supplied URLs too.</li>
 <li>**<code>is_public</code> for IPv4-in-IPv6 forms that are only formats** (6to4,
 NAT64): unwrap them, or count them as public IPv6? Recommended:
 <strong>unwrap</strong>. A host behind NAT64 really reaches the IPv4 address

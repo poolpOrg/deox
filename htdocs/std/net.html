@@ -73,6 +73,9 @@ first part). The classification of addresses builds on these.</p>
 <li><a href="#ip_from_bytes"><code>pub fn ip_from_bytes(b: string) -&gt; Ip?</code></a></li>
 <li><a href="#parse_ip"><code>pub fn parse_ip(s: string) -&gt; Ip?</code></a></li>
 <li><a href="#read_host"><code>pub fn read_host(host: string) -&gt; Host</code></a></li>
+<li><a href="#parse_prefix"><code>pub fn parse_prefix(s: string) -&gt; Prefix?</code></a></li>
+<li><a href="#allow_any"><code>pub fn allow_any() -&gt; Allow</code></a></li>
+<li><a href="#allow_public"><code>pub fn allow_public() -&gt; Allow</code></a></li>
 <li><a href="#Listener"><code>pub struct Listener { }</code></a>
 <ul>
 <li><a href="#Listener.accept"><code>pub fn (l: Listener) accept() -&gt; Result[Conn, io.Error]</code></a></li>
@@ -117,6 +120,17 @@ first part). The classification of addresses builds on these.</p>
 </ul>
 </li>
 <li><a href="#Host"><code>pub enum Host { ... }</code></a></li>
+<li><a href="#Prefix"><code>pub struct Prefix { ... }</code></a>
+<ul>
+<li><a href="#Prefix.format"><code>pub fn (p: Prefix) format() -&gt; string</code></a></li>
+<li><a href="#Prefix.contains"><code>pub fn (p: Prefix) contains(ip: Ip) -&gt; bool</code></a></li>
+</ul>
+</li>
+<li><a href="#Allow"><code>pub struct Allow { ... }</code></a>
+<ul>
+<li><a href="#Allow.allows"><code>pub fn (a: Allow) allows(ip: Ip) -&gt; bool</code></a></li>
+</ul>
+</li>
 </ul>
 <h2>Functions</h2>
 <h3 id="split_host_port"><a href="#split_host_port">fn split_host_port</a></h3>
@@ -200,6 +214,19 @@ writes it (&#34;[::1]&#34;) or bare as a dial&#39;s host is (&#34;::1&#34;); or 
 A host whose last label is a number and that is no address is
 Invalid, as WHATWG has it, and so is text with a &#34;:&#34; that is no
 IPv6 address. A zone is Invalid too, as parse_ip refuses it.</p>
+<h3 id="parse_prefix"><a href="#parse_prefix">fn parse_prefix</a></h3>
+<pre>pub fn parse_prefix(s: string) -&gt; <a href="#Prefix">Prefix</a>?</pre>
+<p>The block s writes, &#34;ADDRESS/BITS&#34;, or one address alone, &#34;10.0.0.1&#34;
+(all its bits), or None. The address is parse_ip&#39;s; BITS is decimal,
+with no leading zero, 0 to 32 for IPv4 and 0 to 128 for IPv6; and
+the address&#39;s bits past BITS are zero: &#34;10.0.0.1/8&#34; is refused, as
+it names an address and means a block.</p>
+<h3 id="allow_any"><a href="#allow_any">fn allow_any</a></h3>
+<pre>pub fn allow_any() -&gt; <a href="#Allow">Allow</a></pre>
+<p>Every address: what a client with no policy dials.</p>
+<h3 id="allow_public"><a href="#allow_public">fn allow_public</a></h3>
+<pre>pub fn allow_public() -&gt; <a href="#Allow">Allow</a></pre>
+<p>The public internet only.</p>
 <h2>Types</h2>
 <h3 id="Listener"><a href="#Listener">struct Listener</a></h3>
 <pre>@shareable
@@ -412,6 +439,70 @@ public.</p>
     Invalid(why: string)
 }</pre>
 <p>What a URL&#39;s host names when it is dialed.</p>
+<h3 id="Prefix"><a href="#Prefix">struct Prefix</a></h3>
+<pre>pub struct Prefix {
+    // private fields omitted
+}</pre>
+<p>A block of addresses: those whose first bits are an address&#39;s,
+&#34;10.0.0.0/8&#34; or &#34;fd00::/8&#34;.</p>
+<h4 id="Prefix.format"><a href="#Prefix.format">fn (Prefix) format</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Prefix">Prefix</a>) format() -&gt; string</pre>
+<p>The block as parse_prefix reads it: &#34;10.0.0.0/8&#34;, &#34;fd00::/8&#34;.</p>
+</div>
+<h4 id="Prefix.contains"><a href="#Prefix.contains">fn (Prefix) contains</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Prefix">Prefix</a>) contains(ip: <a href="#Ip">Ip</a>) -&gt; bool</pre>
+<p>Whether ip is in the block. An IPv4 block holds the IPv4 address an
+IPv6 one carries (embedded_v4: mapped, compatible, NAT64, 6to4), so
+that ::ffff:10.0.0.1 is in 10.0.0.0/8: what is dialed through it is
+that IPv4 address. An IPv6 block holds IPv6 addresses as written:
+::ffff:0:0/96 holds the mapped form of an IPv4 address, never the
+IPv4 address itself.</p>
+</div>
+<h3 id="Allow"><a href="#Allow">struct Allow</a></h3>
+<pre>pub struct Allow {
+    /// Only the public internet: what a server that fetches URLs on a
+    /// user&#39;s behalf should reach (Ip.is_public).
+    pub public_only: bool
+    /// Blocks refused, unless a longer block of allow holds the address.
+    pub deny: <a href="prelude.html#List">List</a>[<a href="#Prefix">Prefix</a>]
+    /// Blocks dialed whatever public_only says, unless a block of deny
+    /// as long or longer holds the address.
+    pub allow: <a href="prelude.html#List">List</a>[<a href="#Prefix">Prefix</a>]
+}</pre>
+<p>Which addresses a client may connect to: a policy that is data, so
+that a client holding it is copied, shared between tasks and shown
+as any other value. As a firewall&#39;s rules do, the most specific
+block that holds the address decides:</p>
+<ul>
+<li>of the blocks of allow and deny that hold it, the longest one
+decides: allowed if it is allow&#39;s, refused if it is deny&#39;s, and
+refused when allow and deny both hold a block that long;</li>
+<li>when no block holds it, public_only decides: with it, an address
+that is not is_public is refused; without it, it is allowed.</li>
+</ul>
+<p>So with 10.0.0.0/8 allowed and 10.0.0.5/32 denied, 10.0.0.5 is
+refused and 10.0.0.6 is dialed; with 10.0.0.0/8 denied and
+10.1.2.0/24 allowed, 10.1.2.3 is dialed, public_only or not: a
+block of allow is the exception a service of the program&#39;s own on
+a private network needs.</p>
+<p>A block of allow overrides public_only for every address it holds:
+keep it narrow, or deny 169.254.169.254 beside a broad one. Under
+allow_public, an allowed 0.0.0.0/0 dials a cloud&#39;s metadata address
+unless a block of deny as long or longer holds it.</p>
+<p>An IPv4 block holds the IPv4 address an IPv6 one carries (contains),
+and its length counts as it would inside ::ffff:0:0/96: 10.0.0.0/8
+is as long as ::ffff:10.0.0.0/104. So it is longer than the IPv6
+blocks of the forms that carry it (::ffff:0:0/96, 64:ff9b::/96,
+2002::/16), and the block that names the IPv4 address decides.</p>
+<p>A policy that is code, not data, needs no client&#39;s help: net.resolve,
+the program&#39;s own test of each address, and dial_ip to one it keeps.</p>
+<h4 id="Allow.allows"><a href="#Allow.allows">fn (Allow) allows</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Allow">Allow</a>) allows(ip: <a href="#Ip">Ip</a>) -&gt; bool</pre>
+<p>Whether the policy lets a client connect to ip.</p>
+</div>
 </main>
 
 </div>
