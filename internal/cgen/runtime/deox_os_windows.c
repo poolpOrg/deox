@@ -2903,6 +2903,7 @@ static BOOL WINAPI dx_w_ctrl_handler(DWORD event) {
 }
 
 void dx_rt_signal_notify(int signo, dx_chan *c, uint32_t tag) {
+	atomic_store(&dx_signals_heard, 1);
 	pthread_mutex_lock(&dx_sig_mu);
 	if (dx_sig_n < 64) {
 		dx_sig_subs[dx_sig_n].signo = signo;

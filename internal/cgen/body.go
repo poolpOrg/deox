@@ -2447,6 +2447,7 @@ func (g *Gen) funcRef(x ast.Expr, f *types.Func) string {
 	}
 	name := g.uniqueName("dxcb_" + sanitize(f.Name()))
 	g.callbacks[inst] = name
+	g.cFaces = true
 	st := g.ensureType(sig)
 	var params, args, inits []string
 	for i, p := range sig.Params {

@@ -253,6 +253,11 @@ void dx_callback_call(void (*fn)(void *), void *arg);
  * (@noblock, inferred): in a library a call from a thread of the
  * host's runs on that thread instead of becoming a task. */
 void dx_callback_noblock(void (*fn)(void *), void *arg);
+/* A unit that gives C a way into generated code (an exported function's
+ * C face, a deox function passed as an extern "c" fn) says so before
+ * main, from a constructor: from then on a C thread may call in at any
+ * time, and the runtime never reports a deadlock (dx_dl_check). */
+void dx_note_c_faces(void);
 /* Under AddressSanitizer a local whose address is taken may live in a
  * fake frame on the heap (its use-after-return check), so the address of
  * one says nothing of the stack: the frame's own address does. */

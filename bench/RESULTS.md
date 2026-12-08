@@ -13,6 +13,76 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-07, a page's budget: events queued by the page
+
+std/ui's listeners were the program's: each event entered WebAssembly
+to be read, and was sent on the loop's channel. #1209 kept what did not
+fit in that channel beside it, and the uibench page grew 3,386 bytes
+gzipped for it, unmeasured until afterwards. Shrinking that list in
+deox made it larger still (124,569), so the listeners moved into
+ui_wasi.js instead. Each event is a record queued by the page, which
+the loop takes when it runs; docs/components.md, step 10, says how.
+
+Each page was built with `deox web`, and its files gzipped one by one
+by Go at its best compression, as `TestUIBench` and
+`TestWebPageBudget` count them. The table's figures are this
+machine's (clang 23.1.5, Arch's wasi-libc 0+659+2e6fb9d8, binaryen
+130). CI builds them with clang 20.1.2, wasi-sdk 26's sysroot and the
+same binaryen, and its pages are about two percent larger: the uibench
+page 113,269 bytes gzipped and examples/todo's module 136,098 as the
+budget counts it, against 111,149 and 133,474 here. Binaryen is the
+same on both, so the difference is clang's or wasi-libc's; which of
+the two was not separated.
+
+| | main at bf29bc420 (#1209) | events queued by the page |
+|---|---:|---:|
+| uibench page | 382,592 bytes, 123,514 gzipped | 339,913, 111,149 |
+| uibench `app.wasm`, `gzip -9` | 108,321 | 94,677 |
+| examples/todo `app.wasm`, as the budget counts it | | 133,474 |
+| examples/todo `app.wasm`, `gzip -9` | 144,535 | 131,872 |
+
+The page is 13.6 times Preact's 8,180 bytes gzipped here, 13.8 times
+in CI, and smaller than before #1209 (120,128 here). `TestWebPageBudget`
+holds the uibench page to 114,400 bytes and examples/todo's module to
+137,500, each what it weighed in CI plus about one percent. The budget
+is CI's, since CI is where the test is held; a run on another
+toolchain can read about two percent lower or higher. A change that
+grows either past its budget fails the test, and says so in this file
+and raises the number in the same change.
+
+## 2026-12-07, std/ui against Preact, main as built
+
+The quiet runs before were taken on #1193's first version, which
+rendered at once whatever came before. The loop that merged waits for
+the frame when it has already rendered in this one, and was measured
+only at a load up to 26.6. These are quiet runs of main as built.
+
+`TestUIBench` on main at bf29bc420 (with #1193 and #1209), in a
+headless Chromium 153 on Linux 7.2 (AMD Ryzen AI Max+ 395, 32
+threads). There were three runs, under the test lock, one before each
+run of #1220's, seven repetitions each. Each started at a one-minute
+load under 15: 14.7, 9.8 and 6.5. The ranges are over the three runs,
+and the medians are std/ui's and Preact's own, in ms.
+
+| Operation | std/ui, ms | Preact, ms | ratio |
+|---|---:|---:|---:|
+| create 1,000 rows | 45.2 to 49.2 | 44.9 to 46.8 | 1 to 1.1 |
+| replace 1,000 rows | 44.3 to 56.8 | 46.2 to 50.3 | 1 to 1.1 |
+| update every 10th row | 19.2 to 26.1 | 21.5 to 31.1 | 0.8 to 1.1 |
+| select a row | 34.2 to 34.4 | 27.8 to 34.5 | 1 to 1.2 |
+| swap two rows | 27.4 to 28.8 | 24.7 to 26.5 | 1 to 1.1 |
+| remove a row | 22.5 to 30.1 | 27 to 28.6 | 0.8 to 1.1 |
+| create 10,000 rows | 462 to 477.2 | 454.5 to 482.1 | 1 |
+| append 1,000 rows | 53.4 to 57.3 | 52.7 to 68.5 | 0.8 to 1.1 |
+| clear 1,000 rows | 22.3 to 22.7 | 22 to 22.8 | 1 |
+
+On every operation std/ui takes 0.8 to 1.2 times Preact's time; the
+loop as built keeps what the first version measured. Selecting a row
+was 1.2 in one run, where Preact's median was 27.8 ms against its
+usual 34.5, and 1.0 in the other two. The page is 123,514 bytes
+gzipped here (with #1209's list); #1220 takes it to 111,149 here and
+113,269 in CI (the entry above).
+
 ## 2026-12-07, rendering in the turn
 
 `TestUIBench` on main at c1a8f1dc and with std/ui's loop rendering as

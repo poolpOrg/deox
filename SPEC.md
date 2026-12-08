@@ -6486,9 +6486,27 @@ that opens the report (§7.6):
 | memory exhausted | `out of memory` |
 | `panic(msg)`, `x or panic(msg)`, `assert(c, msg)` | the message given |
 
-Implementation status: in, except two: closing a closed channel does
-nothing, and a program whose only task is `main`, waiting on a channel
-no one else holds, hangs instead of reporting the deadlock. A frame
+A deadlock is reported when every task waits on another and nothing
+outside the tasks could wake one: no timer is armed (a sleep,
+`time.after`, a ticker, a scope's deadline), no task waits on a
+descriptor (a socket, a pipe, stdin, a child process, a signal), no task
+is inside a C call, the program gives C no way in (an exported
+function, a deox function passed as an `extern "c" fn`), since a
+thread of C's own may call it at any time, and the program never asked
+for a signal (`os.notify`), which may come at any time too. Where any of those may still
+wake a task the program waits, as it was told to; it is never reported
+by guess. The task dump of `runtime.dump_tasks()` is printed first.
+
+Two consequences, plainly. A program with one unit that gives C a way
+in, through an export or a trampoline, gets no deadlock report at all,
+anywhere in it: programs that use `std/audio`, `std/ui` or `std/gpu`
+never get one. And a program that parks every task and waits to be
+ended by a signal's default action (SIGINT, SIGTERM) is reported as
+deadlocked: a daemon that only waits for a signal says so with
+`os.notify`, which also lets it end cleanly.
+
+Implementation status: in, except that closing a closed channel does
+nothing. A frame
 larger than the stack's guard margin (64 KiB) is not probed, so it
 overflows the stack without the `stack overflow` panic.
 

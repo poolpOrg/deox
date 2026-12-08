@@ -600,11 +600,13 @@ func (b *builder) structType(s *source, d *ast.StructDecl) {
 		if f.Pub {
 			members = append(members, &Member{Name: f.Name, Kind: "field", Doc: doc})
 		}
-		p.docLines(doc)
+		// A field's attributes go before its doc comment, which stands
+		// right above the field: what docAbove reads it from.
 		if len(f.Attrs) > 0 {
 			p.text("    ")
 			p.attrs(f.Attrs)
 		}
+		p.docLines(doc)
 		mut := ""
 		if f.Mut {
 			mut = "mut "

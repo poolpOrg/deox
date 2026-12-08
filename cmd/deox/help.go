@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -139,6 +140,123 @@ func usageText() string {
 	return "usage: deox COMMAND [FLAGS] [ARGUMENTS]\n\n" + commandList() + "\n`deox help COMMAND` or `deox COMMAND -h` prints the flags of a command.\n"
 }
 
+// usageLine is the line that says how to call the command name: the
+// usage lines its long help begins with, or deox NAME ARGS, and where
+// its flags are. "" for no such command.
+func usageLine(name string) string {
+	for _, c := range commands {
+		if c.name != name {
+			continue
+		}
+		var lines []string
+		for _, l := range strings.Split(c.long, "\n") {
+			if strings.HasPrefix(l, "usage: ") || strings.HasPrefix(l, "       deox ") {
+				lines = append(lines, l)
+			} else {
+				break
+			}
+		}
+		if len(lines) == 0 {
+			lines = []string{"usage: deox " + strings.TrimSpace(c.name+" "+c.args)}
+		}
+		return strings.Join(lines, "\n") + "\n`deox help " + name + "` says what each flag does.\n"
+	}
+	return ""
+}
+
+// commandNames are the names of the commands, once each.
+func commandNames() []string {
+	var names []string
+	seen := map[string]bool{}
+	for _, c := range commands {
+		if !seen[c.name] {
+			seen[c.name] = true
+			names = append(names, c.name)
+		}
+	}
+	return names
+}
+
+// didYouMean is the one of names closest to word, within two edits (a
+// swapped pair counts one), or "" when none is that close or two are.
+func didYouMean(word string, names []string) string {
+	best, bestD, ties := "", 3, 0
+	for _, n := range names {
+		d := editDistance(word, n)
+		switch {
+		case d < bestD:
+			best, bestD, ties = n, d, 0
+		case d == bestD:
+			ties++
+		}
+	}
+	if best == "" || ties > 0 || bestD >= len(word) {
+		return ""
+	}
+	return best
+}
+
+// editDistance is the optimal string alignment distance of a and b:
+// insertions, deletions, substitutions and swaps of two neighbours.
+func editDistance(a, b string) int {
+	d := make([][]int, len(a)+1)
+	for i := range d {
+		d[i] = make([]int, len(b)+1)
+		d[i][0] = i
+	}
+	for j := range d[0] {
+		d[0][j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			d[i][j] = min(d[i-1][j]+1, d[i][j-1]+1, d[i-1][j-1]+cost)
+			if i > 1 && j > 1 && a[i-1] == b[j-2] && a[i-2] == b[j-1] {
+				d[i][j] = min(d[i][j], d[i-2][j-2]+1)
+			}
+		}
+	}
+	return d[len(a)][len(b)]
+}
+
+// noCommand says that cmd is no command, with the one it may have
+// meant.
+func noCommand(prefix, cmd string) string {
+	if near := didYouMean(cmd, commandNames()); near != "" {
+		return fmt.Sprintf("%s: there is no command %q; did you mean %s? `deox help` lists them\n", prefix, cmd, near)
+	}
+	return fmt.Sprintf("%s: there is no command %q; `deox help` lists them\n", prefix, cmd)
+}
+
+// missingPath says that the PATH a command was given is not there, with
+// the file it may have meant: name.dx, or a .dx file or a directory
+// beside it within two edits.
+func missingPath(cmd, name string, err error) string {
+	if !os.IsNotExist(err) {
+		return fmt.Sprintf("deox %s: %v\n", cmd, err)
+	}
+	msg := fmt.Sprintf("deox %s: %s: no such file or directory", cmd, name)
+	if _, e := os.Stat(name + ".dx"); e == nil {
+		return msg + fmt.Sprintf("; did you mean %s.dx?\n", name)
+	}
+	dir, base := filepath.Split(name)
+	if entries, e := os.ReadDir(filepath.Clean(dir + ".")); e == nil && base != "" {
+		var names []string
+		for _, ent := range entries {
+			if ent.IsDir() || strings.HasSuffix(ent.Name(), ".dx") {
+				names = append(names, ent.Name())
+			}
+		}
+		if near := didYouMean(base, names); near != "" {
+			return msg + fmt.Sprintf("; did you mean %s?\n", filepath.Join(dir, near))
+		}
+	}
+	return msg + "\n"
+}
+
 // commandHelp is the text of `deox help name`, "" for no such command.
 func commandHelp(name string) string {
 	var b strings.Builder
@@ -182,7 +300,7 @@ func helpCommand(args []string, stdout, stderr io.Writer) int {
 	}
 	text := commandHelp(args[0])
 	if text == "" {
-		fmt.Fprintf(stderr, "deox help: there is no command %q; `deox help` lists them\n", args[0])
+		fmt.Fprint(stderr, noCommand("deox help", args[0]))
 		return 2
 	}
 	fmt.Fprint(stdout, text)
@@ -254,7 +372,7 @@ func dispatch(args []string) (int, bool) {
 	if text == "" && cmd != "-version" && cmd != "--version" {
 		// Before anything is read: a mistyped command is not a PATH
 		// that does not exist.
-		fmt.Fprintf(os.Stderr, "deox: there is no command %q\n\n%s", cmd, usageText())
+		fmt.Fprint(os.Stderr, noCommand("deox", cmd))
 		return 2, true
 	}
 	if text != "" && wantsHelp(cmd, rest) {

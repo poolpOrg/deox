@@ -92,8 +92,9 @@ func TestHelp(t *testing.T) {
 	if _, errs, code := cli(t, cache, "", "", "help", "frobnicate"); code != 2 || !strings.Contains(errs, "no command") {
 		t.Errorf("deox help frobnicate: exit %d: %s", code, errs)
 	}
-	if out, errs, code := cli(t, cache, "", "", "frobnicate", "x"); code != 2 || out != "" || !strings.Contains(errs, commandList()) {
-		t.Errorf("deox frobnicate x: exit %d, want the usage on standard error:\n%s%s", code, out, errs)
+	// A mistyped command is one line, not the list (`deox help` has it).
+	if out, errs, code := cli(t, cache, "", "", "frobnicate", "x"); code != 2 || out != "" || errs != "deox: there is no command \"frobnicate\"; `deox help` lists them\n" {
+		t.Errorf("deox frobnicate x: exit %d, want one line on standard error:\n%s%s", code, out, errs)
 	}
 }
 

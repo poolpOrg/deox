@@ -435,23 +435,33 @@ pub struct RealPlan[T: floating] {
     // Whether an odd n takes the real passes of real, and not inner.
     passes: bool
     real: RCore[T]
-    // e^(−2πi·k/n) for k ≤ n/2, for an even n.
+    // e^(−2πi·k/n) for k ≤ n/2, for an even n, and their real and
+    // imaginary parts apart, for the separating pass in lanes.
     tw: List[complex.Complex[T]]
+    twr: List[T]
+    twi: List[T]
 }
 
 /// The plan for real transforms of length n, scaled as Norm.Backward.
 pub fn RealPlan[T].new(n: int) -> RealPlan[T] {
     if n == 0 { panic("fft: a transform of length 0") }
     let mut tw = [complex.Complex[T]][]
+    let mut twr = [T][]
+    let mut twi = [T][]
     if n % 2 == 0 {
-        for k in 0..n / 2 + 1 { tw.push(root_t[T](k as u64, n as u64)) }
-        return RealPlan[T]{ n: n, norm: Norm.Backward, inner: Plan[T].new(n / 2), tw: tw, passes: false, real: no_rcore[T]() }
+        for k in 0..n / 2 + 1 {
+            let w = root_t[T](k as u64, n as u64)
+            tw.push(w)
+            twr.push(w.re)
+            twi.push(w.im)
+        }
+        return RealPlan[T]{ n: n, norm: Norm.Backward, inner: Plan[T].new(n / 2), tw: tw, twr: twr, twi: twi, passes: false, real: no_rcore[T]() }
     }
     let inner = Plan[T].new(n)
     if inner.blue {
-        return RealPlan[T]{ n: n, norm: Norm.Backward, inner: inner, tw: tw, passes: false, real: no_rcore[T]() }
+        return RealPlan[T]{ n: n, norm: Norm.Backward, inner: inner, tw: tw, twr: twr, twi: twi, passes: false, real: no_rcore[T]() }
     }
-    return RealPlan[T]{ n: n, norm: Norm.Backward, inner: Plan[T].new(1), tw: tw, passes: true, real: rcore[T](n) }
+    return RealPlan[T]{ n: n, norm: Norm.Backward, inner: Plan[T].new(1), tw: tw, twr: twr, twi: twi, passes: true, real: rcore[T](n) }
 }
 
 /// The plan, scaled as norm.
@@ -510,23 +520,53 @@ pub fn (p: RealPlan[T]) forward_with(xs: []T, bins: mut []complex.Complex[T], sc
             scratch[im + j] = xs[2 * j + 1]
         }
         p.inner.raw(&scratch, 1)
-        // With E and O the transforms of the even and the odd values,
-        // Z[k] = E[k] + i·O[k], E[k] = (Z[k] + conj(Z[h−k]))/2 and
-        // O[k] = (Z[k] − conj(Z[h−k]))/(2i); X[k] = E[k] + w^k·O[k].
-        for k in 0..h + 1 {
-            let a = complex.Complex[T]{ re: scratch[k % h], im: scratch[im + k % h] }
-            let j = (h - k) % h
-            let b = complex.Complex[T]{ re: scratch[j], im: -scratch[im + j] }
-            let e = scl(lit[T](0.5), add(a, b))
-            // (a − b)/(2i) = −i·(a − b)/2
-            let o = scl(lit[T](0.5), rot(sub(a, b)))
-            bins[k] = add(e, mul(o, p.tw[k]))
+        // The bins 1 to h − 1 go at h + k and im + h + k, a vector of
+        // them at a time where T has one, then into bins; 0 and h,
+        // which read Z[0] twice, go straight there.
+        let mut k1: int = 1
+        match type T {
+            float => {
+                k1 = 1 + (h - 1) / lanes_f64 * lanes_f64
+                separate_f64(p.twr[..] as []f64, p.twi[..] as []f64, &(scratch as []f64), h, im, 1, k1)
+            }
+            f64   => {
+                k1 = 1 + (h - 1) / lanes_f64 * lanes_f64
+                separate_f64(p.twr[..], p.twi[..], &scratch, h, im, 1, k1)
+            }
+            f32   => {
+                k1 = 1 + (h - 1) / lanes_f32 * lanes_f32
+                separate_f32(p.twr[..], p.twi[..], &scratch, h, im, 1, k1)
+            }
+            _     => { }
         }
+        for k in k1..h {
+            let x = p.separated(scratch, h, im, k)
+            scratch[h + k] = x.re
+            scratch[im + h + k] = x.im
+        }
+        bins[0] = p.separated(scratch, h, im, 0)
+        bins[h] = p.separated(scratch, h, im, h)
+        for k in 1..h { bins[k] = complex.Complex[T]{ re: scratch[h + k], im: scratch[im + h + k] } }
     }
     let f = factor[T](p.norm, n, false)
     if f != lit[T](1.0) {
         for k in 0..n / 2 + 1 { bins[k] = scl(f, bins[k]) }
     }
+}
+
+// The bin k of an even n's spectrum from the transform Z of h = n/2 at
+// 0 and im of scratch. With E and O the transforms of the even and the
+// odd values, Z[k] = E[k] + i·O[k], E[k] = (Z[k] + conj(Z[h−k]))/2 and
+// O[k] = (Z[k] − conj(Z[h−k]))/(2i); X[k] = E[k] + w^k·O[k].
+// separate_f64 and separate_f32 compute the same in lanes.
+fn (p: RealPlan[T]) separated(scratch: []T, h: int, im: int, k: int) -> complex.Complex[T] {
+    let a = complex.Complex[T]{ re: scratch[k % h], im: scratch[im + k % h] }
+    let j = (h - k) % h
+    let b = complex.Complex[T]{ re: scratch[j], im: -scratch[im + j] }
+    let e = scl(lit[T](0.5), add(a, b))
+    // (a − b)/(2i) = −i·(a − b)/2
+    let o = scl(lit[T](0.5), rot(sub(a, b)))
+    return add(e, mul(o, p.tw[k]))
 }
 
 /// The inverse transform of the n/2 + 1 bins of a real spectrum into the

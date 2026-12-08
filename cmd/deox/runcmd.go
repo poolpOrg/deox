@@ -87,7 +87,7 @@ func runCommand(args []string) int {
 	name := args[0]
 	st, err := os.Stat(name)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprint(os.Stderr, missingPath("run", name, err))
 		return 1
 	}
 	var src []byte // nil for a directory

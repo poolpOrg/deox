@@ -390,7 +390,9 @@ The rules in one place:
 
 - A value (a number, a string, a list, a map, a struct of them) is
   copied where it is taken: by a `let`, an argument a function keeps,
-  a field, a return. Nobody writes the copy.
+  a field, a return. Nobody writes the copy; `deox explain PATH` lists
+  each one, and says when a change in a loop copies all a value holds
+  on every turn.
 - A resource has one owner. Passing it to a function that keeps it,
   assigning it to another name, or returning it moves it.
 - A parameter borrows unless the function's body keeps it, and changes
