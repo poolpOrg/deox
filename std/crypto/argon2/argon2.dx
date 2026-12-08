@@ -125,13 +125,7 @@ pub struct Params {
     pub memory_kib: int
     /// The number of lanes, at least 1.
     pub parallelism: int
-    // Left out by every reflective encoder (the tags): a key
-    // in a config file or a message by accident is a key given away.
-    @tag("json", "-")
-    @tag("yaml", "-")
-    @tag("toml", "-")
-    @tag("msgpack", "-")
-    @tag("csv", "-")
+    @secret
     /// A secret key mixed in, a pepper kept apart from the stored
     /// hashes; empty for none.
     pub secret: string
@@ -140,14 +134,6 @@ pub struct Params {
     /// Whether the lanes are computed by tasks when there are several.
     /// The result is the same either way.
     pub tasks: bool
-}
-
-/// The parameters as text, the secret left out: "(hidden)" stands for
-/// one that is set, so that a log or a debug print of them never
-/// writes the key out.
-pub fn (p: Params) format() -> string {
-    let secret = if p.secret.len() == 0 { "\"\"" } else { "(hidden)" }
-    return f"argon2.Params{{kind: {p.kind:?}, time: {p.time}, memory_kib: {p.memory_kib}, parallelism: {p.parallelism}, secret: {secret}, data: {p.data:?}, tasks: {p.tasks}}}"
 }
 
 /// Parameters with no secret and no associated data, and the lanes

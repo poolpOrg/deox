@@ -1090,6 +1090,15 @@ func (p *Parser) parseEnum(pos token.Pos, attrs []*ast.Attr, pub bool) *ast.Enum
 		if p.got(token.LPAREN) {
 			for !p.is(token.RPAREN) {
 				f := &ast.Field{At: p.tok.Pos}
+				// A variant's field takes no attribute: @secret, the one a
+				// field could want, goes on a struct's field, which the
+				// variant then holds (SPEC §3.8).
+				if p.is(token.AT) {
+					at := p.tok.Pos
+					for _, a := range p.parseAttrs() {
+						p.errorf(at, "a variant's field takes no attribute, @%s included: put the field in a struct, which the variant holds (SPEC §3.8)", a.Name)
+					}
+				}
 				// `name: Type` or just `Type`.
 				if p.is(token.IDENT) && p.peek(1).Kind == token.COLON {
 					f.Name = p.tok.Lit

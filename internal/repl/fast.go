@@ -201,7 +201,9 @@ func fastType(t types.Type, let bool) bool {
 			return false
 		}
 		for _, f := range st.Fields {
-			if !fastType(f.Type, let) {
+			// A secret field (SPEC §3.8) is shown as "…" by the compiled
+			// path, which a struct holding one takes.
+			if f.Secret || !fastType(f.Type, let) {
 				return false
 			}
 		}

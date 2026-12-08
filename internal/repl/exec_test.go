@@ -590,3 +590,32 @@ func TestInputTime(t *testing.T) {
 		t.Errorf("an input took %v", worst)
 	}
 }
+
+// TestSecretFieldIsNotShown checks that a value with an @secret field is
+// shown with the field's place and not its contents (SPEC §3.8), by the
+// compiled path and with the fast path on, which leaves such a struct
+// to the compiled one.
+func TestSecretFieldIsNotShown(t *testing.T) {
+	slow(t, "values shown from a running session")
+	t.Parallel()
+	in := `struct Login { user: string, @secret password: string }
+Login{ user: "ann", password: "hunter2" }
+let l = Login{ user: "bob", password: "swordfish" }
+l
+[l]
+`
+	for _, fast := range []bool{false, true} {
+		out, errs, _ := runSessionFast(t, in, fast)
+		if errs != "" {
+			t.Errorf("fast=%v: errors:\n%s", fast, errs)
+		}
+		if strings.Contains(out, "hunter2") || strings.Contains(out, "swordfish") {
+			t.Errorf("fast=%v: a secret field was shown:\n%s", fast, out)
+		}
+		for _, want := range []string{`Login{user: "ann", password: …}`, `[Login{user: "bob", password: …}]`} {
+			if !strings.Contains(out, want) {
+				t.Errorf("fast=%v: want %s in:\n%s", fast, want, out)
+			}
+		}
+	}
+}
