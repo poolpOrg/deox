@@ -1315,8 +1315,8 @@ func (c *Checker) iterElem(iter *operand, pos token.Pos) *IterInfo {
 		}
 		if rn, ok := sig.Result.(*types.Named); ok && rn.Origin() == c.optionType && len(sig.Params) == 0 {
 			// Through a handle, next() changes the object behind it: the
-			// handle must be ref mut, as for c.next() itself, and one
-			// handle deep, which is what the loop reaches through.
+			// handle must be ref mut, as for c.next() itself (lookupMethod
+			// reaches through one handle only).
 			if m.derefs > 0 {
 				r, isRef := iter.typ.(*types.Ref)
 				if !isRef || !r.Mut {
@@ -1327,10 +1327,6 @@ func (c *Checker) iterElem(iter *operand, pos token.Pos) *IterInfo {
 					c.errorf(pos, "cannot iterate %s: next() takes the object by mut, and ref %s makes it immutable; use ref mut", iter.typ, elem)
 					return nil
 				}
-				if m.derefs > 1 {
-					c.errorf(pos, "cannot iterate %s: next() is %d handles deep, and a for reaches through one; iterate the inner handle", iter.typ, m.derefs)
-					return nil
-				}
 			}
 			// Through a ref mut handle the object changes, not the
 			// variable, as for c.next() itself.
@@ -1339,6 +1335,14 @@ func (c *Checker) iterElem(iter *operand, pos token.Pos) *IterInfo {
 			}
 			return &IterInfo{Kind: IterNext, Elem: rn.Args[0], Borrowed: sig.ResultBorrow, NextSig: sig, NextFn: m.fn, Derefs: m.derefs}
 		}
+	}
+	subject := "this"
+	if iter.v != nil {
+		subject = iter.v.Name()
+	}
+	if msg := c.handleDeep(iter.typ, "next", subject, "iterate c"); msg != "" {
+		c.errorf(pos, "cannot iterate: %s", msg)
+		return nil
 	}
 	c.errorf(pos, "cannot iterate a value of type %s; it needs a next(mut) -> Option[T] method", iter.typ)
 	return nil
@@ -1725,4 +1729,44 @@ func throughRefsOf(srcs []borrowPlace, from string) bool {
 		}
 	}
 	return true
+}
+
+// handleDeep says what is true of name on t, a handle to a handle, when
+// the value at the end of the handles has a field or method name, and
+// what to write instead (#1388): a field or method is reached through
+// one handle. subject is the expression's text, use what to write with
+// the inner handle c. It is "" when t is not a handle to a handle or
+// that value has no such name.
+func (c *Checker) handleDeep(t types.Type, name, subject, use string) string {
+	outer, ok := t.(*types.Ref)
+	if !ok {
+		return ""
+	}
+	last, ok := outer.Elem.(*types.Ref)
+	if !ok {
+		return ""
+	}
+	// The handle to the value itself, the last of the chain.
+	for {
+		r, isRef := last.Elem.(*types.Ref)
+		if !isRef {
+			break
+		}
+		last = r
+	}
+	end := last.Elem
+	has := c.lookupMethod(end, name) != nil
+	if st, isStruct := types.Underlying(end).(*types.Struct); isStruct && !has {
+		for _, f := range st.Fields {
+			if f.Name == name {
+				has = true
+				break
+			}
+		}
+	}
+	if !has {
+		return ""
+	}
+	return fmt.Sprintf("%s is a handle to a handle (%s): %s is on the %s at the end, and a field or method is reached through one handle; keep the handle to the %s in a variable where it is made, `let c = %s{ ... }`, and %s",
+		subject, t, name, end, end, last, use)
 }

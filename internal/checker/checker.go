@@ -2589,13 +2589,19 @@ type methodRef struct {
 	derefs  int              // ref auto-derefs applied to reach it
 }
 
-// lookupMethod finds a method by name on t. It looks through ref, through
-// a type parameter's bound, and at an interface's own methods.
+// lookupMethod finds a method by name on t. It looks through one ref,
+// through a type parameter's bound, and at an interface's own methods.
 func (c *Checker) lookupMethod(t types.Type, name string) *methodRef {
 	derefs := 0
 	for {
 		switch x := t.(type) {
 		case *types.Ref:
+			// One handle deep, as a field is reached (#1388): a method
+			// through a handle of a handle is not found, and both
+			// backends reach a receiver through one.
+			if derefs == 1 {
+				return nil
+			}
 			t = x.Elem
 			derefs++
 			continue
