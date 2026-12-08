@@ -10,6 +10,7 @@
 
 import "crypto/x509"
 import "crypto/tls"
+import "net"
 import "net/http"
 import "net/http3"
 import "net/quic"
@@ -225,22 +226,33 @@ fn (c: Client) mark_broken(origin: string) {
 }
 
 // The HTTP/3 connection to an origin that advertised it: the pooled
-// one, or a new one; None when it did not advertise, or when the QUIC
-// handshake did not finish within http3_timeout, which keeps the
-// origin on TCP.
+// one, or a new one; None when it did not advertise, when the client's
+// policy allows none of the advertised authority's addresses, or when
+// the QUIC handshake did not finish within http3_timeout, which keeps
+// the origin on TCP.
 fn (c: Client) h3_conn(origin: string, host: string) -> http3.ClientConn? {
-    // QUIC resolves the name itself, where no policy sees the address:
-    // a client with one goes over TCP (docs/net-ip-classification.md,
-    // step 6).
-    if !c.http3 || c.http.allow != None { return None }
+    if !c.http3 { return None }
     let qcfg = (c.quic.copy() or return None)
     let authority = c.alt_for(origin) or return None
-    let pooled = c.h3pool.get(fn(open) -> http3.ClientConn? { return open.get(origin).copy() })
+    // Kept as the HTTP/2 pool keeps its connections: by origin and
+    // policy.
+    let key = c.pool_key(origin)
+    let pooled = c.h3pool.get(fn(open) -> http3.ClientConn? { return open.get(key).copy() })
     if let Some(cc) = pooled { return Some(cc.copy()) }
     let mut cfg = qcfg
     cfg.name = host
     let stop = time.after(c.http3_timeout)
-    let conn = match quic.dial_until(authority, cfg, stop) {
+    let dialed = match c.http.allow {
+        None    => quic.dial_until(authority, cfg, stop)
+        Some(a) => match own quic_allowed(a, authority, cfg, stop) {
+            Allowed(outcome) => outcome
+            // Nothing dialed: the origin stays on TCP, where the same
+            // policy decides, and the advertisement is not marked
+            // broken for a client without it.
+            Refused          => return None
+        }
+    }
+    let conn = match own dialed {
         Ok(conn) => conn
         Err(_)   => {
             c.mark_broken(origin)
@@ -255,15 +267,47 @@ fn (c: Client) h3_conn(origin: string, host: string) -> http3.ClientConn? {
         }
     }
     let fresh = cc.copy()
-    c.h3pool.lock(fn(open) { open.insert(origin, fresh.copy()) })
+    c.h3pool.lock(fn(open) { open.insert(key, fresh.copy()) })
     return Some(cc)
+}
+
+// What a dial under a policy came to: the outcome of dialing the
+// addresses it allows, or Refused when it allows none.
+enum Dialed {
+    Allowed(outcome: Result[quic.Conn, quic.ConnError])
+    Refused
+}
+
+// A QUIC connection to authority, "host:port" as Alt-Svc gave it, under
+// the client's policy: the authority's addresses the policy allows,
+// net.Allow.allowed's, dialed by address with quic.dial_ip_until, each
+// in turn until one completes its handshake or stop fires
+// (docs/net-ip-classification.md, step 6). The authority is checked
+// as the origin is, since an advertisement may name another host.
+fn quic_allowed(a: net.Allow, authority: string, cfg: quic.ClientConfig, stop: chan ()) -> Dialed {
+    let (host, port_text) = net.split_host_port(authority) or return Refused
+    let port = strings.parse_int(port_text) or return Refused
+    let ips = match a.allowed(host) {
+        Ok(ips) => ips
+        Err(_)  => return Refused
+    }
+    if ips.len() == 0 { return Refused }
+    let mut last: Result[quic.Conn, quic.ConnError]? = None
+    for ip in ips {
+        match quic.dial_ip_until(ip, port, cfg.copy(), stop) {
+            Ok(conn) => return Allowed(outcome: Ok(conn))
+            Err(e)   => last = Some(Err(e))
+        }
+    }
+    return Allowed(outcome: last or panic("https: an address was dialed"))
 }
 
 // What a failed exchange over HTTP/3 means: the connection is not used
 // again, and a request it never carried (a QUIC failure) goes over TCP,
 // None; any other failure is the call's.
 fn (c: Client) h3_failed(origin: string, e: http3.Error) -> Error? {
-    c.h3pool.lock(fn(open) { discard open.remove(origin) })
+    let key = c.pool_key(origin)
+    c.h3pool.lock(fn(open) { discard open.remove(key) })
     return match e {
         Quic(_) => {
             c.mark_broken(origin)
