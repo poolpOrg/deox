@@ -86,7 +86,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		// its count dropped instead.
 		elem := sig.Recv.Type.(*types.Named).Args[0]
 		free := "dx_list_free(p_other.items);"
-		if types.HoldsSecret(elem) {
+		if types.StoresSecret(elem) {
 			free = fmt.Sprintf("dx_rt_wipe(p_other.items, p_other.cap * sizeof(%s));\n\tdx_list_free(p_other.items);", g.cType(elem))
 		}
 		take := "p_other.items[i]"
@@ -1267,7 +1267,7 @@ func (g *Gen) ioErrorExpr(t types.Type, errnoVar string) string {
 // the buffer it leaves when the elements hold secrets
 // (docs/secrets.md), plain realloc otherwise.
 func listGrowFn(elem types.Type) string {
-	if types.HoldsSecret(elem) {
+	if types.StoresSecret(elem) {
 		return "dx_list_grow_wipe"
 	}
 	return "dx_list_grow"
@@ -1277,7 +1277,7 @@ func listGrowFn(elem types.Type) string {
 // wipe each slot once its value is received when the elements hold
 // secrets (docs/secrets.md).
 func wipingChan(elem types.Type, mk string) string {
-	if types.HoldsSecret(elem) {
+	if types.StoresSecret(elem) {
 		return "dx_chan_wiping(" + mk + ")"
 	}
 	return mk

@@ -279,6 +279,19 @@ fn (p: Probe) handle(req: Request) -> Response {
         r.headers.set("X-Echo", req.query("v") or "")
         return r
     }
+    if path == "/short" {
+        // A length that is not the body's (hunt-17, H17-6).
+        let mut r = response(200, "HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nsmuggl")
+        r.headers.set("Content-Length", "0")
+        return r
+    }
+    if path == "/headlike" {
+        // An empty body with the length of the one a GET would have.
+        let mut r = response(200, "")
+        r.headers.set("Content-Length", "10")
+        return r
+    }
+    if path == "/interim" { return response(100, "") }
     if path == "/chunky" {
         let mut r = response(200, "abc")
         r.headers.set("Transfer-Encoding", "chunked")
@@ -867,7 +880,7 @@ fn (s: mut Sink) write(data: string) -> Result[(), io.Error] {
         }
     }
     for method in ["GET / HTTP/1.1\r\nX-Injected: yes\r\n\r\nGET", "GE T", "", "GET\t"] {
-        match client().send(Request{ method: method, url: url.parse(base + "/")?, proto: "HTTP/1.1", headers: headers(), body: "", producer: None }) {
+        match client().send(Request{ method: method, url: url.parse(base + "/")?, proto: "HTTP/1.1", headers: headers(), body: "", producer: None, target: "" }) {
             Ok(r)  => panic(f"sent method [{method}]: {r.body}")
             Err(e) => assert(strings.starts_with(e.message(), "http: malformed method"), e.message())
         }
@@ -1149,4 +1162,121 @@ fn (u: Upper) handle(req: Request) -> Response => response(200, strings.to_upper
         let got = fetch_canned(c, f"HTTP/1.1 {status} x\r\nContent-Length: 2\r\n\r\nok", 0 as time.Duration)
         assert(strings.starts_with(got, "http: malformed"), f"{status}: {got}")
     }
+}
+
+// A handler's response that would read as two, or end an exchange on
+// an interim answer, is not sent: a 500 and the end of the connection
+// go out instead (hunt-17, H17-6 and H17-8).
+@test fn a_response_cannot_be_read_two_ways() -> ()! {
+    let (addr, hits, server_tasks) = probe_server(server())?
+    let two = "GET /short HTTP/1.1\r\nHost: h\r\n\r\nGET /next HTTP/1.1\r\nHost: h\r\n\r\n"
+    let text = answer(addr, two, 3 * time.second)
+    assert(strings.starts_with(text, "HTTP/1.1 500 ") && !strings.contains(text, "smuggl") && strings.count(text, "HTTP/1.1") == 1, text)
+    assert(raw(addr, "GET /interim HTTP/1.1\r\nHost: h\r\n\r\n") == "500 internal server error", "a 100 as the final answer")
+    // An empty body may carry the length a GET's would have.
+    let head = answer(addr, "GET /headlike HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n", 3 * time.second)
+    assert(strings.starts_with(head, "HTTP/1.1 200 ") && strings.contains(head, "Content-Length: 10\r\n"), head)
+    discard drain(hits)
+    return Ok
+}
+
+// Connection is a list of tokens, in any number of fields: close in
+// any of them ends the connection after the answer (hunt-17, H17-8).
+@test fn connection_close_is_read_in_a_list() -> ()! {
+    let (addr, hits, server_tasks) = probe_server(server())?
+    for fields in [
+        "Connection: x, close\r\n",
+        "Connection: keep-alive\r\nConnection: close\r\n",
+        "Connection: Upgrade,CLOSE\r\n",
+    ] {
+        let text = answer(addr, "GET / HTTP/1.1\r\nHost: h\r\n" + fields + "\r\nGET /second HTTP/1.1\r\nHost: h\r\n\r\n", 3 * time.second)
+        assert(strings.count(text, "HTTP/1.1 200") == 1 && !strings.contains(text, "(still open)"), f"[{fields}]: {text}")
+    }
+    // keep-alive keeps an HTTP/1.0 connection, as before.
+    let old = answer(addr, "GET / HTTP/1.0\r\nConnection: Keep-Alive\r\n\r\n", 300 * time.millisecond)
+    assert(strings.contains(old, "(still open)"), old)
+    discard drain(hits)
+    return Ok
+}
+
+// A target in origin form is a path, whatever it starts with: "//a/b"
+// names no host (hunt-17, H17-7).
+@test fn an_origin_form_target_is_a_path() -> ()! {
+    for (target, path) in [
+        ("//admin/secret", "//admin/secret"),
+        ("//x", "//x"),
+        ("/a//b", "/a//b"),
+        ("/p?q=1", "/p"),
+    ] {
+        let mut r = fixed(f"GET {target} HTTP/1.1\r\nHost: h\r\n\r\n", 7)
+        let req = read_request(&r)? or panic("no request")
+        assert(req.path() == path && req.url.host == "" && (req.headers.get("host") or "") == "h", f"{target}: path {req.path()}, host {req.url.host}")
+    }
+    let mut q = fixed("GET /p?q=1 HTTP/1.1\r\nHost: h\r\n\r\n", 7)
+    assert(((read_request(&q)? or panic("no request")).query("q") or "") == "1", "the query")
+    let mut frag = fixed("GET /p#f HTTP/1.1\r\nHost: h\r\n\r\n", 7)
+    match read_request(&frag) {
+        Ok(_)  => panic("a fragment in a target")
+        Err(_) => { }
+    }
+    return Ok
+}
+
+// The targets every protocol refuses (parse_target): decoded once, a
+// NUL, or a segment that is "." or "..", before a ";" or alone,
+// however it was written (hunt-17, H17-8). HTTP/2's and HTTP/3's
+// tests read the same lists.
+let refused_targets: [14]string = [
+    "/a/../b",
+    "/a/./b",
+    "/..",
+    "/a/%2e%2E/b",
+    "/a/%2E/b",
+    "/a/..;x/b",
+    "/a/.;p",
+    "/a/%2e%2e;p/b",
+    "/a%00b",
+    "/a%2F..%2Fb",
+    "/%2e%2e",
+    "http://h/a/../b",
+    "/a\\..\\..\\x",
+    "/a%5C..%5Cx",
+]
+
+// Targets that look close and pass: each with the path a handler sees.
+let passing_targets: [6](string, string) = [
+    ("/a/%252e%252e/b", "/a/%2e%2e/b"),
+    ("/a/.../b", "/a/.../b"),
+    ("/a/.b", "/a/.b"),
+    ("/a/..b", "/a/..b"),
+    ("/a;../b", "/a;../b"),
+    ("/a%2Fb", "/a/b"),
+]
+
+@test fn dot_segments_and_nuls_are_refused_in_a_path() -> ()! {
+    for target in refused_targets {
+        match parse_target(target) {
+            Ok(u)  => panic(f"{target} read as {u.path}")
+            Err(_) => { }
+        }
+        let mut r = fixed(f"GET {target} HTTP/1.1\r\nHost: h\r\n\r\n", 7)
+        match read_request(&r) {
+            Ok(_)  => panic(f"{target} read as a request")
+            Err(e) => assert(strings.starts_with(e.message(), "http: malformed"), f"{target}: {e.message()}")
+        }
+    }
+    for (target, path) in passing_targets {
+        let mut r = fixed(f"GET {target} HTTP/1.1\r\nHost: h\r\n\r\n", 7)
+        let req = read_request(&r)? or panic("no request")
+        assert(req.path() == path && req.raw_path() == target, f"{target}: path {req.path()}, raw {req.raw_path()}")
+    }
+    // The server answers 400 and closes.
+    let (addr, hits, server_tasks) = probe_server(server())?
+    assert(strings.starts_with(raw(addr, "GET /a/%2e%2E/etc HTTP/1.1\r\nHost: h\r\n\r\n"), "400 "), "a dot segment over the wire")
+    assert(drain(hits) == 0, "no handler ran")
+    // raw_path of an absolute target, and of a request no server read.
+    let mut abs = fixed("GET http://h:8/x%2Fy?q HTTP/1.1\r\nHost: h\r\n\r\n", 7)
+    assert((read_request(&abs)? or panic("no request")).raw_path() == "/x%2Fy", "an absolute target's path as written")
+    assert((request("GET", "http://h/a b", "")?).raw_path() == "/a%20b", "a client's request gives its path escaped")
+    return Ok
 }

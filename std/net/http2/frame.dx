@@ -15,6 +15,9 @@ let frame_ping: u8 = 6
 let frame_goaway: u8 = 7
 let frame_window_update: u8 = 8
 let frame_continuation: u8 = 9
+// RFC 9218's PRIORITY_UPDATE, which browsers send and resend as a
+// page changes what it wants first.
+let frame_priority_update: u8 = 0x10
 
 let flag_end_stream: u8 = 0x1
 let flag_ack: u8 = 0x1

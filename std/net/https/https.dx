@@ -16,10 +16,10 @@
 // Proxy-Authorization and Cookie; the request's other headers and a
 // 307's or 308's body go along, as they do in Go's client, so a token
 // in a header of the caller's own goes to wherever the server
-// redirects on the same scheme. It verifies the server's chain and name, and takes the
-// end of an HTTP/1.1 body from the peer's close_notify: a server that
-// just hangs up in the middle of a body without a length is an error,
-// as it has to be.
+// redirects on the same scheme. It verifies the server's chain and
+// name, and takes the end of an HTTP/1.1 body from the peer's
+// close_notify: a server that just hangs up in the middle of a body
+// without a length is an error, as it has to be.
 //
 // Both ends speak HTTP/2 (`http2`) when the other does, by ALPN, and
 // HTTP/1.1 otherwise; nothing in a handler or a call says which. A
@@ -239,7 +239,7 @@ fn (c: Client) exchange(req: http.Request, stop: chan ()) -> http.Response! {
     let out = c.http.outgoing(req)?
     let origin = req.url.host_port()
     // Over HTTP/3 where the origin said so, unless that failed.
-    if let Some(result) = c.over_h3(origin, req.url.host, out) { return result }
+    if let Some(result) = c.over_h3(origin, req.url.host, out, stop) { return result }
     if let Some(cc) = c.pooled(c.pool_key(origin)) {
         match cc.send(out, stop) {
             Ok(resp) => return Ok(resp)
@@ -320,10 +320,10 @@ fn (c: Client) follow(req: http.Request, stop: chan ()) -> http.Response! {
 /// to https as well, and from https to http only with downgrade set: a
 /// redirect to another scheme, host or port goes without the request's
 /// Authorization, Proxy-Authorization, Cookie and Host, and with its
-/// other headers and a 307's or 308's body. The whole call ends with http's Timeout once the client's
-/// timeout has passed. Inside a task scope it ends with Cancelled when
-/// the scope is cancelled, by its deadline or a sibling's error
-/// (task.done()).
+/// other headers and a 307's or 308's body. The whole call ends with
+/// http's Timeout once the client's timeout has passed. Inside a task
+/// scope it ends with Cancelled when the scope is cancelled, by its
+/// deadline or a sibling's error (task.done()).
 pub fn (c: Client) send(req: http.Request) -> http.Response! => c.send_until(req, task.done())
 
 /// send, given up once ctx is done.
