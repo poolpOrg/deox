@@ -28,8 +28,22 @@ playground rebuild
     service and run here under node, with the host of this tree: the
     first of presets.json's "first" must print what is written there.
 
+Two more things on the server stop the first three without a word:
+
+server disk
+    A full disk stops the pull and the rebuild both, and it has filled
+    twice. /api/health states what is free on it: under 2 GiB, the
+    margin under which the updater warns, it is stale.
+
+server deploy
+    The updater, the sandbox and the units are installed by
+    deploy/setup.sh alone, which writes the commit it ran from in
+    DEPLOY, and /api/health states it: deploy/ at that commit must be
+    deploy/ at main's head, the notes and the tests aside.
+
 A site built before revision.txt, and a service built before
-/api/revision, are reported as that, MISSING, and not as stale.
+/api/revision or before /api/health said these, are reported as that,
+MISSING, and not as stale.
 
 It reads the refs of the checkout it is run in and sends nothing but
 GETs for pages and one program to compile. Options:
@@ -289,6 +303,66 @@ def playground_rebuild(rep, opts, head):
                   "deox-play-update` and `/opt/deox/bin/update-playground disk` say why")
 
 
+# What deploy/setup.sh installs, as it names it for DEPLOY: deploy/
+# but for its notes and its tests.
+DEPLOYED = ["deploy", ":!deploy/README.md", ":!deploy/test-*"]
+
+# The free space under which the disk is stale, in MiB: the updater's
+# warn_free_mb (deploy/update-playground.sh).
+DISK_WARN_MIB = 2048
+
+
+def server_health(opts):
+    """The lines of /api/health after "ok", as a dict."""
+    code, body = fetch(f"{opts.site}/api/health")
+    lines = body.decode(errors="replace").splitlines()
+    if code != 200 or not lines or lines[0] != "ok":
+        raise CannotTell(f"{opts.site}/api/health: status {code}, {body[:200]!r}")
+    return dict(line.split(" ", 1) for line in lines[1:] if " " in line)
+
+
+def server_disk(rep, opts, health):
+    """What is free on the server's disk is over the updater's margin."""
+    free = health.get("free_mib", "")
+    if not free.isdigit():
+        rep.missing("server disk", "/api/health says nothing of the disk: the service was built before it did; "
+                    "`df -h /` on the server says what is free")
+        return
+    free = int(free)
+    if free < DISK_WARN_MIB:
+        rep.stale("server disk", f"{free} MiB free, under {DISK_WARN_MIB}: the site's pull and the playground's "
+                  "rebuild stop when it is full; on the server, `/opt/deox/bin/update-playground disk` says what "
+                  "holds it, and deploy/README.md, \"When the disk fills\", what to clear")
+        return
+    rep.ok("server disk", f"{free} MiB free")
+
+
+def server_deploy(rep, opts, health, head):
+    """What deploy/setup.sh installed is main's: deploy/ at the commit it
+    ran from, the notes and the tests aside, is the same as at main's
+    head. The commit is the checkout's, a shallow clone's included, so
+    it is the content that is compared, not the commit."""
+    have = health.get("deploy", "")
+    if not is_commit(have):
+        rep.missing("server deploy", "/api/health names no commit of deploy/: setup.sh ran before it recorded one, "
+                    "or the service was built before it said it; on the server, deploy/setup.sh run again from a "
+                    "checkout of main records it")
+        return
+    if git("cat-file", "-e", f"{have}^{{commit}}", check=False) is None:
+        raise CannotTell(f"the server's deploy/ is installed from {short(have)}, a commit this checkout does not hold; "
+                         "fetch it, or it was never pushed")
+    differs = subprocess.run(["git", "-C", ROOT, "diff", "--quiet", have, head, "--", *DEPLOYED]).returncode
+    if differs == 0:
+        rep.ok("server deploy", f"the updater, the sandbox and the units are installed from {short(have)}, whose "
+               "deploy/ is main's")
+        return
+    n = git("rev-list", "--count", f"{have}..{head}", "--", *DEPLOYED, check=False)
+    count = f"{int(n)} change{'s' if int(n) != 1 else ''} of deploy/ behind" if n and int(n) else "a deploy/ that main never had"
+    rep.stale("server deploy", f"the updater, the sandbox and the units are installed from {short(have)}, and deploy/ "
+              f"there is not main's: {count}; on the server, deploy/setup.sh run from a fresh clone of main installs "
+              "them (deploy/README.md)")
+
+
 def playground_probe(rep, opts, head):
     """One program of main, compiled by the service, prints here what
     presets.json says."""
@@ -333,6 +407,12 @@ def playground_probe(rep, opts, head):
     rep.ok("playground probe", f"{what}, compiled by the service, prints {first['prints']!r}")
 
 
+def server_checks(rep, opts, head):
+    health = server_health(opts)
+    server_disk(rep, opts, health)
+    server_deploy(rep, opts, health, head)
+
+
 def main():
     ap = argparse.ArgumentParser(description="Check that the live site is main's.")
     ap.add_argument("--site", default="https://deox.cc")
@@ -357,7 +437,8 @@ def main():
     for check in (lambda: site_build(rep, opts, head),
                   lambda: server_pull(rep, opts, built, head),
                   lambda: playground_rebuild(rep, opts, head),
-                  lambda: playground_probe(rep, opts, head)):
+                  lambda: playground_probe(rep, opts, head),
+                  lambda: server_checks(rep, opts, head)):
         try:
             r = check()
             if r is not None:

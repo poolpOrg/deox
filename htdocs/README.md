@@ -146,9 +146,17 @@ serves and says which of them is behind, and by how much:
   compiled by the service and run under node with this tree's host,
   must print what is written there. It is the one compile the check
   asks for.
+- **server disk**: `/api/health` states what is free on the server's
+  disk, which a full build cache has filled twice and which the pull
+  and the rebuild both need; under 2 GiB it is stale
+  ([`deploy/README.md`](../deploy/README.md), When the disk fills).
+- **server deploy**: `/api/health` states the commit `deploy/setup.sh`
+  ran from when it installed the updater, the sandbox and the units,
+  which nothing else installs again; `deploy/` there must be main's.
 
 A line starts with `ok`, `STALE`, `MISSING` (a site built before
-`revision.txt`, a service built before `/api/revision`), `FAIL` or
+`revision.txt`, a service built before `/api/revision` or before
+`/api/health` said these), `FAIL` or
 `CANNOT tell`; the status is 0 when all is current, 1 when something is
 stale or missing, 2 when the site did not answer. It sends nothing but
 GETs for pages and that one program, about seventy requests in a few

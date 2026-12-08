@@ -1805,6 +1805,31 @@ func (l *llGen) panic_(msg string) {
 	l.emit("unreachable")
 }
 
+// releaseHint follows the message of a release build's failed check, as
+// the C runtime's DX_RELEASE_CHECK does, so that both backends print
+// the same line.
+const releaseHint = " (deox run, or a build with -g, gives the values and the place)"
+
+// checkIndexAt branches, when cond holds, to the panic that names the
+// index i, the length n and the place pos: dx_panic_index_at with a
+// record of the site, { file, line, col } as C's dx_site lays it out.
+func (l *llGen) checkIndexAt(cond, i, n string, pos token.Pos) {
+	l.declare("dx_panic_index_at", "declare void @dx_panic_index_at(i64, i64, ptr) noreturn cold")
+	file := "?"
+	if l.fn != nil && l.fn.inst != nil && l.fn.inst.fn != nil {
+		file = siteFile(l.g.fileOf(l.fn.inst.fn.Decl))
+	}
+	l.constN++
+	site := fmt.Sprintf("@.site%d", l.constN)
+	fmt.Fprintf(&l.consts, "%s = private unnamed_addr constant { ptr, i32, i32 } { ptr %s, i32 %d, i32 %d }\n", site, l.cstr(file), pos.Line, pos.Col)
+	bad, ok := l.label("bad"), l.label("ok")
+	l.emit("br i1 %s, label %%%s, label %%%s", cond, bad, ok)
+	l.block(bad)
+	l.emit("call void @dx_panic_index_at(i64 %s, i64 %s, ptr %s)", i, n, site)
+	l.emit("unreachable")
+	l.block(ok)
+}
+
 // check branches to a panic when cond holds.
 func (l *llGen) check(cond, msg string) {
 	bad, ok := l.label("bad"), l.label("ok")
@@ -3023,7 +3048,14 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 		// collection (bounds.go).
 		bad := l.tmp()
 		l.emit("%s = icmp uge i64 %s, %s", bad, i, lenV)
-		l.check(bad, "index out of range")
+		if l.g.debug || l.g.sites {
+			// A -g build and a test build name the index, the length and
+			// the place, as a fast or -g C build does (deox_core.h,
+			// DX_SITES).
+			l.checkIndexAt(bad, i, lenV, x.Index[0].Pos())
+		} else {
+			l.check(bad, "index out of range"+releaseHint)
+		}
 	}
 	el := l.layoutOf(elem)
 	p := l.tmp()
@@ -4017,7 +4049,7 @@ func (l *llGen) binary(op token.Kind, a, b llVal, t types.Type, pos token.Pos) l
 		n := l.coerce(b, types.Typ[types.Uint]).v
 		big := l.tmp()
 		l.emit("%s = icmp uge i64 %s, %d", big, n, intBits(bt))
-		l.check(big, "shift count out of range")
+		l.check(big, "shift count out of range"+releaseHint)
 		cnt := n
 		if ty != "i64" {
 			cnt = l.tmp()

@@ -216,6 +216,19 @@ synchronisation. There is no background collector thread, no idle
 trigger, and no stop-the-world anywhere in the runtime; that is a rule,
 not an optimisation.
 
+**Destructors in a collected cycle.** The collector ends a cycle in
+three steps. First every member's own `drop` runs, once, with the
+whole cycle intact: a destructor may read any other member through the
+handles it holds, and finds it whole, its fields not yet released. A
+`drop` that takes its receiver apart (`let T{ ... } = x`) releases its
+fields as it goes, and runs after the others. Then the members' fields
+are released, then their memory. A destructor that keeps a handle to a
+member, in something outside the cycle, keeps that member alive and
+what it reaches; such a member's `drop` has run, and it is not dropped
+a second time: when its last handle goes, its fields are released and
+nothing more. A weak handle to a member reads as gone from the moment
+the collection starts, unless a destructor has kept the member.
+
 There are no weak handles. A back-pointer is an ordinary `shared T`,
 and the collector reclaims the cycle it makes.
 
@@ -5268,7 +5281,15 @@ later steps.
   figures are those of the program, and the LLVM backend's builds do
   not change with the mode. The level is in the flags and so in every
   object's cache key: a fast object is never linked into a release
-  build, nor the reverse. The units a build compiles, the runtime and
+  build, nor the reverse. A release build's panic names the fault;
+  a fast or `-g` build also gives the values and the place, as
+  "index out of range: 3 for length 3, at main.dx:4:19" (the index
+  and length, a slice's bounds, a shift's count), and a release
+  build's panic says once that it can. Carrying the values to the
+  failing branch keeps the index alive in the loop it checks, which
+  costs a tight indexed loop some 15%; the place costs only its
+  record. Under the LLVM backend `-g` gives them, for an index. The
+  units a build compiles, the runtime and
   the LLVM backend's IR unit among them, are compiled side by side, `-j
   N` at a time (default `$DEOX_JOBS`, else the processors `deox` may
   use, which a container's CPU quota and `GOMAXPROCS` lower;
@@ -6486,9 +6507,29 @@ that opens the report (§7.6):
 | memory exhausted | `out of memory` |
 | `panic(msg)`, `x or panic(msg)`, `assert(c, msg)` | the message given |
 
-Implementation status: in, except two: closing a closed channel does
-nothing, and a program whose only task is `main`, waiting on a channel
-no one else holds, hangs instead of reporting the deadlock. A frame
+A deadlock is reported when every task waits on another and nothing
+outside the tasks could wake one: no timer is armed (a sleep,
+`time.after`, a ticker, a scope's deadline), no task waits on a
+descriptor (a socket, a pipe, stdin, a child process, a signal), no task
+is inside a C call, the program gives C no way in (an exported
+function, a deox function passed as an `extern "c" fn`), since a
+thread of C's own may call it at any time, and the program never asked
+for a signal (`os.notify`), which may come at any time too. Where any of those may still
+wake a task the program waits, as it was told to; it is never reported
+by guess. The task dump of `runtime.dump_tasks()` is printed first.
+
+Two consequences, plainly. A program with one unit that gives C a way
+in, through an export or a trampoline, gets no deadlock report at all,
+anywhere in it: programs that use `std/audio`, `std/ui` or `std/gpu`
+never get one. And a program that parks every task and waits to be
+ended by a signal's default action (SIGINT, SIGTERM) is reported as
+deadlocked: a daemon that only waits for a signal says so with
+`os.notify`, which also lets it end cleanly.
+
+Implementation status: in, except that closing a closed channel does
+nothing, and that the native report of a deadlock is switched off
+until its check is proved against a worker's last look (the wasm
+scheduler's and the simulator's report as above). A frame
 larger than the stack's guard margin (64 KiB) is not probed, so it
 overflows the stack without the `stack overflow` panic.
 

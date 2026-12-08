@@ -195,7 +195,11 @@ panic runs does not need them, and a function that holds only
 secrets keeps the frame it had.
 
 A `string` cannot hold a secret: it is immutable and may be shared,
-so it cannot be wiped, as `std/crypto/subtle` says of `wipe`. Keys still arrive as
+so it cannot be wiped, as `std/crypto/subtle` says of `wipe`.
+`subtle.wipe_string` and `subtle.wipe_list` zero a buffer only where
+the value is its one holder, and return false, writing nothing, where
+a copy, a piece or a literal shares it: a caller sees the secret
+stayed instead of believing it gone. Keys still arrive as
 strings at the packages' boundaries, and are read into secrets there;
 what the string held stays in memory, as it does today.
 

@@ -271,9 +271,10 @@ There is no garbage collector and no lifetime annotation:
   a map, a struct of them: `let b = a`, an argument that is kept, a
   field, a return each copy it, which costs a count and not the
   bytes, and `a` stays.
-- **A resource has one owner.** A type with a destructor moves:
-  `let b = a` or a function that keeps it takes it, and `a` cannot be
-  used again.
+- **A resource has one owner.** A type with a destructor, or a list,
+  map or struct of them, moves, as does an interface with an `own`
+  method: `let b = a` or a function that keeps it takes it, and `a`
+  cannot be used again.
 - **A parameter borrows unless its body keeps it**: stores, returns,
   passes it on or `drop`s it (`deox doc` says so). `mut` lends it to
   change, the call says `&x`.
@@ -846,6 +847,7 @@ The commands:
 ```text
 deox check PATH         type-check a file or a package
 deox fix PATH           apply the fixes the errors spell out
+deox explain PATH       list the copies and kept parameters nobody wrote
 deox fmt PATH           format in place; -l lists the files it would change
 deox run PATH [ARG...]  build and run
 deox build -o NAME PATH build an executable

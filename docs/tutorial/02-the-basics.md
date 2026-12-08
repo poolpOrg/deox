@@ -145,8 +145,9 @@ declaration fits on one line. Several values come back as a tuple,
 `-> (int, int)`, which the caller takes apart with `let (q, r) = ...`.
 
 Parameters are borrowed by default: the function reads them and the
-caller keeps them. Chapter 7 covers the two other modes, `mut` and
-`own`, and chapter 6 covers methods.
+caller keeps them. Chapter 7 covers `mut`, which lets a function change
+the caller's value, and what happens when a body keeps a parameter, and
+chapter 6 covers methods.
 
 ## Printing
 

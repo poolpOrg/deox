@@ -459,14 +459,47 @@ func (s *server) testsJS(w http.ResponseWriter, r *http.Request) {
 	io.Copy(w, strings.NewReader(cgen.WebTests()))
 }
 
-// health is GET /api/health, for whatever watches the service.
+// health is GET /api/health, for whatever watches the service: "ok",
+// then, for a service the updater installed, a line "free_mib N", what
+// is free on the disk that holds its REVISION (the server's one disk,
+// where the build cache that has filled it twice lives), and a line
+// "deploy COMMIT", the commit deploy/setup.sh ran from when it
+// installed the updater, the sandbox and the units, as it wrote it in
+// DEPLOY beside REVISION. htdocs/live.py reads both: a disk running
+// out stops the site's pull and the playground's rebuild, and an
+// updater older than main's is not fixed by anything but setup.sh.
 func (s *server) health(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	io.WriteString(w, "ok\n")
+	w.Header().Set("Cache-Control", "no-store")
+	var b strings.Builder
+	b.WriteString("ok\n")
+	if s.opts.Revision != "" {
+		dir := filepath.Dir(s.opts.Revision)
+		if mib, ok := freeMiB(dir); ok {
+			fmt.Fprintf(&b, "free_mib %d\n", mib)
+		}
+		if deploy := readCommit(filepath.Join(dir, "DEPLOY")); deploy != "" {
+			fmt.Fprintf(&b, "deploy %s\n", deploy)
+		}
+	}
+	io.WriteString(w, b.String())
 }
 
 // revisionName is what a file of the updater holds: a commit's hash.
 var revisionName = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
+
+// readCommit is the commit a file of the updater holds, or "" when
+// there is no such file or it holds something else.
+func readCommit(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	if rev := strings.TrimSpace(string(b)); revisionName.MatchString(rev) {
+		return rev
+	}
+	return ""
+}
 
 // revision is GET /api/revision: the commit of main the compiler here
 // was built from, as the updater wrote it (deploy/update-playground.sh)
@@ -477,20 +510,10 @@ var revisionName = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
 // that is behind main from one that is not (htdocs/live.py); a service
 // nobody deployed that way has no such file, and says so.
 func (s *server) revision(w http.ResponseWriter, r *http.Request) {
-	read := func(path string) string {
-		b, err := os.ReadFile(path)
-		if err != nil {
-			return ""
-		}
-		if rev := strings.TrimSpace(string(b)); revisionName.MatchString(rev) {
-			return rev
-		}
-		return ""
-	}
 	var rev, failed string
 	if s.opts.Revision != "" {
-		rev = read(s.opts.Revision)
-		failed = read(filepath.Join(filepath.Dir(s.opts.Revision), "FAILED"))
+		rev = readCommit(s.opts.Revision)
+		failed = readCommit(filepath.Join(filepath.Dir(s.opts.Revision), "FAILED"))
 	}
 	if rev == "" && failed == "" {
 		http.Error(w, "no revision is recorded for this service", http.StatusNotFound)

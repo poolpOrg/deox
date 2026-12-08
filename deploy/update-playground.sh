@@ -18,12 +18,18 @@
 # /var/lib/deox-build/cache is what fills it: every build of a new main
 # adds to it and Go trims nothing younger than five days. So each run
 # warns when the disk is low, each build is refused when it is too low
-# to finish, and after each build the cache is cut back to its newest
-# entries. The module cache, /var/lib/deox-build/go, is kept: it is
-# what a build would otherwise download again.
+# to finish, and the cache is cut back to its newest entries at the
+# start of each run, before anything is fetched, and at its end, however
+# it ends: a build that fails, or a fetch that a full disk refuses,
+# leaves a cache the next run, a minute later, cuts back. The module
+# cache, /var/lib/deox-build/go, is kept: it is what a build would
+# otherwise download again.
 #
 #	update-playground disk    what the disk holds, and what a run would do
 #	update-playground trim    cut the build cache back now
+#	update-playground record-deploy DIR
+#	                          record the commit of DIR's checkout in DEPLOY
+#	                          (setup.sh, for live.py's "server deploy")
 #
 # deploy/README.md, "When the disk fills", says what to read and clear.
 set -eu
@@ -38,7 +44,12 @@ cache_low_mb=${DEOX_CACHE_LOW_MB:-768}
 
 src=${DEOX_SRC:-/srv/deox/src}
 state=${DEOX_BUILD_STATE:-/var/lib/deox-build}
-bin=${DEOX_BIN:-/opt/deox/bin}
+# What the playground runs: the binaries under bin, and beside them
+# REVISION (the commit they are built from), FAILED (a commit whose
+# build did not compile a hello world) and DEPLOY (the commit of
+# deploy/ that setup.sh installed this script from).
+root=${DEOX_ROOT:-/opt/deox}
+bin=${DEOX_BIN:-$root/bin}
 # The user the build runs as; empty runs it as whoever runs this, which
 # is how the script is tried away from the server.
 build_user=${DEOX_BUILD_USER-deox-build}
@@ -87,6 +98,31 @@ trim_cache() {
 	echo "the build cache was ${was}M, over ${1}M: cut back to $(dir_mb "$cache")M"
 }
 
+# record_deploy writes in DEPLOY the commit of the checkout that holds
+# dir, for /api/health to state and htdocs/live.py to compare with
+# main's: nothing but setup.sh installs the updater, the sandbox and the
+# units, so what deploy/ held at that commit stays until it runs again.
+# HEAD, and not the last commit that changed deploy/: in a shallow
+# clone, as deploy/README.md has it, that is the clone's one commit
+# whatever it changed. Git refuses a checkout another user owns
+# ("dubious ownership"), so it is asked as that owner. A copy of deploy/
+# that is not in a git checkout records nothing, and DEPLOY goes.
+record_deploy() {
+	owner=$(stat -c %U "$1")
+	if [ "$owner" = "$(id -un)" ]; then
+		deployed=$(git -C "$1" rev-parse -q --verify HEAD 2>/dev/null) || deployed=
+	else
+		deployed=$(runuser -u "$owner" -- git -C "$1" rev-parse -q --verify HEAD 2>/dev/null) || deployed=
+	fi
+	if [ -n "$deployed" ]; then
+		echo "$deployed" >"$root/DEPLOY"
+		echo "deploy/ is installed from $deployed"
+	else
+		rm -f "$root/DEPLOY"
+		echo "deploy/ is installed from no git checkout: DEPLOY is removed"
+	fi
+}
+
 # disk_report says what the disk holds and what a run would do with it.
 disk_report() {
 	free=$(free_mb "$state")
@@ -94,6 +130,7 @@ disk_report() {
 	echo "the build cache, $state/cache: $(dir_mb "$state/cache")M (cut to ${cache_low_mb}M when over ${cache_cap_mb}M)"
 	echo "the module cache, $state/go: $(dir_mb "$state/go")M (kept)"
 	echo "the source, $src: $(dir_mb "$src")M"
+	echo "installed by deploy/setup.sh from deploy/ at $(cat "$root/DEPLOY" 2>/dev/null || echo 'an unrecorded commit: setup.sh before it wrote DEPLOY')"
 	if [ "$free" -lt "$min_free_mb" ]; then
 		echo "a build would be refused: see deploy/README.md, \"When the disk fills\""
 	fi
@@ -117,6 +154,14 @@ room() {
 	return 1
 }
 
+# on_exit is the trap of a run's end: it cuts the cache back to its
+# cap and ends with the status the run ended with.
+on_exit() {
+	st=$?
+	trim_cache "$cache_cap_mb" || true
+	exit "$st"
+}
+
 main() {
 	case "${1:-}" in
 	disk)
@@ -125,6 +170,10 @@ main() {
 		;;
 	trim)
 		trim_cache 0
+		return 0
+		;;
+	record-deploy)
+		record_deploy "${2:?usage: update-playground record-deploy DIR}"
 		return 0
 		;;
 	esac
@@ -136,18 +185,34 @@ main() {
 		return 0
 	fi
 
-	# Every run says when the disk is low, whether or not it builds.
+	# However the run ends, a failed build or a refused fetch included,
+	# the cache is left under its cap; the status is the run's.
+	trap on_exit EXIT
+
+	# The cache is cut back first, before anything can need the disk:
+	# to its cap, and further when the disk is under the margin a build
+	# needs. A run on a full disk then frees what it can, whatever
+	# stops it after.
+	trim_cache "$cache_cap_mb"
 	free=$(free_mb "$state")
+	if [ "$free" -lt "$min_free_mb" ]; then
+		trim_cache 0
+		free=$(free_mb "$state")
+	fi
+	# Every run says when the disk is low, whether or not it builds.
 	if [ "$free" -lt "$warn_free_mb" ]; then
 		warn "the disk has ${free}M free, under ${warn_free_mb}M: \`update-playground disk\` says what holds it"
 	fi
 
-	build git -C "$src" fetch -q origin main
+	if ! build git -C "$src" fetch -q origin main; then
+		warn "the fetch of main into $src failed, with ${free}M free on the disk of $state: nothing is built; \`update-playground disk\` says what holds the disk"
+		return 1
+	fi
 	new=$(build git -C "$src" rev-parse FETCH_HEAD)
-	old=$(cat /opt/deox/REVISION 2>/dev/null || true)
-	failed=$(cat /opt/deox/FAILED 2>/dev/null || true)
+	old=$(cat "$root/REVISION" 2>/dev/null || true)
+	failed_rev=$(cat "$root/FAILED" 2>/dev/null || true)
 	if [ "${1:-}" != -f ]; then
-		if [ "$new" = "$old" ] || [ "$new" = "$failed" ]; then
+		if [ "$new" = "$old" ] || [ "$new" = "$failed_rev" ]; then
 			return 0
 		fi
 		# What the pages, the docs, the examples, the scripts and CI
@@ -157,7 +222,7 @@ main() {
 			':!docs' ':!htdocs' ':!examples' ':!bench' ':!editors' ':!deploy' \
 			':!scripts' ':!.github' ':!*.md' 2>/dev/null; then
 			build git -C "$src" reset -q --hard "$new"
-			echo "$new" >/opt/deox/REVISION
+			echo "$new" >"$root/REVISION"
 			echo "main moved to $new; nothing the playground is built from changed"
 			return 0
 		fi
@@ -175,8 +240,8 @@ main() {
 	systemctl restart deox-play
 
 	if check; then
-		echo "$new" >/opt/deox/REVISION
-		rm -f /opt/deox/FAILED
+		echo "$new" >"$root/REVISION"
+		rm -f "$root/FAILED"
 		echo "the playground is at main ($new)"
 		return 0
 	fi
@@ -185,7 +250,7 @@ main() {
 		[ -e "$bin/$f.prev" ] && mv "$bin/$f.prev" "$bin/$f"
 	done
 	systemctl restart deox-play
-	echo "$new" >/opt/deox/FAILED
+	echo "$new" >"$root/FAILED"
 	return 1
 }
 

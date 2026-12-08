@@ -634,6 +634,14 @@ pub struct Handshake {
     peer_chain: List[x509.Certificate]
 }
 
+/// The handshake as text: its side and the message it waits for, and
+/// none of its secrets, so that a log or a debug print never writes
+/// them out.
+pub fn (h: Handshake) format() -> string {
+    let side = if h.is_client { "client" } else { "server" }
+    return f"quic.Handshake{{{side}, expect: {h.expect:?}}}"
+}
+
 fn handshake(is_client: bool, params: Params) -> Handshake {
     let mut inbound = [string][]
     for _ in 0..(3 as int) { inbound.push("") }
@@ -906,7 +914,7 @@ pub fn (h: Handshake) peer_certificates() -> List[x509.Certificate] => h.peer_ch
 // the PSK of a ticket offered that no ServerHello used, once the
 // connection is over.
 fn (h: mut Handshake) forget() {
-    subtle.wipe_string(&h.resumption)
+    assert(subtle.wipe_string(&h.resumption), "quic: the resumption secret has one holder, and is wiped where it lies")
     h.resumption = ""
     h.wipe_offered_psk()
 }
@@ -923,7 +931,7 @@ fn (h: Handshake) offered_psk() -> string {
 // one holder, the store having given the ticket up.
 fn (h: mut Handshake) wipe_offered_psk() {
     match mut h.offered {
-        Some(t) => subtle.wipe_string(&t.psk)
+        Some(t) => assert(subtle.wipe_string(&t.psk), "quic: the PSK offered has one holder, and is wiped where it lies")
         None    => { }
     }
 }
@@ -1217,7 +1225,7 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> ()! {
         None         => ""
     }, shared, h.transcript)
     match mut psk {
-        Some((_, p)) => subtle.wipe_string(&p)
+        Some((_, p)) => assert(subtle.wipe_string(&p), "quic: the PSK taken has one holder, and is wiped where it lies")
         None         => { }
     }
     h.events.push(Event.Secrets(level: Level.Handshake, suite: suite, read: h.schedule.client_hs, write: h.schedule.server_hs))
@@ -1407,7 +1415,7 @@ fn (h: mut Handshake) on_client_finished(msg: string, body: string) -> ()! {
     h.expect = Expect.Done
     h.events.push(Event.Complete)
     if h.ticket_keys.len() > 0 && h.client_dhe_ke { h.send_ticket() }
-    subtle.wipe_string(&h.schedule.master)
+    assert(subtle.wipe_string(&h.schedule.master), "quic: the master secret has one holder, and is wiped where it lies")
     return Ok(())
 }
 
@@ -1420,8 +1428,8 @@ fn (h: mut Handshake) send_ticket() {
     let mut psk = ticket_psk(h.suite, res, nonce)
     let key = h.ticket_keys.get(0) or panic("quic: a ticket key")
     let ticket = seal_ticket(key, TicketState{ suite: suite_code(h.suite), psk: psk, issued: h.now(), name: h.client_name, alpn: h.alpn })
-    subtle.wipe_string(&res)
-    subtle.wipe_string(&psk)
+    assert(subtle.wipe_string(&res), "quic: the resumption secret has one holder, and is wiped where it lies")
+    assert(subtle.wipe_string(&psk), "quic: a ticket's PSK has one holder, and is wiped where it lies")
     let mut body = ""
     binary.push_u32_be(&body, u32.truncate(ticket_lifetime))
     // ticket_age_add, which hides a ticket's age on the wire.
@@ -1681,7 +1689,7 @@ fn (h: mut Handshake) on_server_finished(msg: string, body: string) -> ()! {
     h.push_message(&flight, finished, verify)
     h.send(Level.Handshake, flight)
     if let Some(_) = h.tickets { h.resumption = resumption_secret(h.suite, h.schedule.master, h.transcript) }
-    subtle.wipe_string(&h.schedule.master)
+    assert(subtle.wipe_string(&h.schedule.master), "quic: the master secret has one holder, and is wiped where it lies")
     h.events.push(Event.Secrets(level: Level.Application, suite: h.suite, read: h.schedule.server_ap, write: h.schedule.client_ap))
     h.expect = Expect.Done
     h.events.push(Event.Complete)

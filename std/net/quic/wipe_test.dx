@@ -1,10 +1,10 @@
 // The wipes of a resumption's secrets zero the bytes where they lie.
-// subtle.wipe_string zeroes a buffer in place only when the string
-// wiped is its one holder; a string that shares its buffer with a copy
-// or a piece is given zeros of its own and the secret stays where it
-// was. Each case here notes where a secret lies while it is live and
+// subtle.wipe_string zeroes a buffer only when the string wiped is its
+// one holder; on a buffer shared with a copy or a piece it writes
+// nothing. Each case here notes where a secret lies while it is live and
 // checks that, once wiped, the string still points there and reads
-// zeros there: a wipe that left the bytes would have moved it.
+// zeros there. The code asserts each wipe's answer too: these read the
+// bytes themselves.
 
 @build(os != "none" && os != "wasi")
 import "crypto/subtle"
@@ -14,7 +14,7 @@ import "strings"
 // when it was.
 fn wiped_at(s: string, at: int, what: string) -> string {
     if at == 0 { return f"{what}: never seen live" }
-    if bytes_at(s) != at { return f"{what}: given zeros of its own, its bytes left where they lay" }
+    if bytes_at(s) != at { return f"{what}: moved, its bytes left where they lay" }
     if !all_zero(s) { return f"{what}: not zeroed" }
     return ""
 }
@@ -36,15 +36,15 @@ fn wiped_at(s: string, at: int, what: string) -> string {
     let mut got = decode_ticket_state(plain) or panic("the state")
     assert(got.psk == st.psk && got.name == st.name && got.alpn == st.alpn, "decoded")
     let at = bytes_at(plain)
-    subtle.wipe_string(&plain)
+    discard subtle.wipe_string(&plain)
     let mut why = wiped_at(plain, at, "the plaintext")
     let pat = bytes_at(got.psk)
-    subtle.wipe_string(&got.psk)
+    discard subtle.wipe_string(&got.psk)
     why = also(why, wiped_at(got.psk, pat, "the PSK decoded"))
     // And one opened from a ticket, as a server's take_psk returns it.
     let mut opened = open_ticket(keys_of(key_a()), seal_ticket(key_a(), st), issued_at + 1) or panic("opened")
     let oat = bytes_at(opened.psk)
-    subtle.wipe_string(&opened.psk)
+    discard subtle.wipe_string(&opened.psk)
     why = also(why, wiped_at(opened.psk, oat, "the PSK of a ticket opened"))
     assert(why == "", why)
 }
@@ -81,7 +81,7 @@ fn wiped_at(s: string, at: int, what: string) -> string {
     let o = shake(&c, &s)
     assert(o.failed == "" && o.complete, f"the handshake: {o.failed}")
     let at = live_at(c.resumption)
-    subtle.wipe_string(&c.resumption)
+    discard subtle.wipe_string(&c.resumption)
     let why = wiped_at(c.resumption, at, "the resumption secret")
     assert(why == "", why)
 }

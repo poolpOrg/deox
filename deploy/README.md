@@ -6,15 +6,16 @@ here is secret, and nothing secret goes here.
 
 ## Setting it up, and keeping it set up
 
-As root, on the server, from a checkout:
+As root, on the server, from a fresh clone of main:
 
-    git clone --depth 1 https://github.com/poolpOrg/deox /tmp/deox
-    sh /tmp/deox/deploy/setup.sh
+    d=$(mktemp -d) && git clone -q --depth 1 https://github.com/poolpOrg/deox "$d/deox" &&
+        sh "$d/deox/deploy/setup.sh"
 
-`setup.sh` is safe to run again, and is what to run after a change
-here (from `/srv/deox/src` once main has it):
-
-    git -C /srv/deox/src pull && sh /srv/deox/src/deploy/setup.sh
+`setup.sh` is safe to run again, and the same lines are what to run
+after a change here, once main has it. Not from `/srv/deox/src`: that
+checkout is `deox-build`'s, and git as root refuses it ("detected
+dubious ownership"), which is the right refusal for a root that would
+run what another user's checkout holds.
 
 It installs the packages, opens 22, 80 and 443 and nothing else (ufw),
 fetches the wasi-sdk sysroot and binaryen that CI pins (by digest),
@@ -38,10 +39,14 @@ the server, and builds the playground.
   a hello world through the new service, and puts the previous binaries
   back when that fails; that commit is then left alone until main moves
   again. To rebuild now: `/opt/deox/bin/update-playground -f`.
-  After each build it cuts its Go build cache back to its newest
-  entries, and it starts no build on a disk that could not hold one
-  (below).
-- **The configuration** here: run `setup.sh` again (above).
+  At the start and at the end of each run it cuts its Go build cache
+  back to its newest entries, and it starts no build on a disk that
+  could not hold one (below).
+- **The configuration** here: run `setup.sh` again (above). Nothing
+  else installs the updater, the sandbox or the units, so a change to
+  them reaches the server only so. `setup.sh` writes the commit it
+  ran from in `/opt/deox/DEPLOY`, and `htdocs/live.py` reports it as
+  "server deploy", stale when `deploy/` there is not main's.
 
 Whether all of it has reached deox.cc, `htdocs/live.py` says, from any
 checkout: it compares what the site serves with the branch `site` and
@@ -52,7 +57,10 @@ it reads `/api/revision`, where `deox-play` states what
 `update-playground` recorded in `/opt/deox/REVISION`, the commit whose
 build is in place, and in `/opt/deox/FAILED`, the commit of a build
 that did not compile a hello world. It finds the two files beside the
-directory of its own binary, or where `-revision` says.
+directory of its own binary, or where `-revision` says. `/api/health`
+states, after `ok`, what is free on the disk that holds them
+(`free_mib`) and the commit in `DEPLOY` (`deploy`), which `live.py`
+reports as "server disk" and "server deploy".
 
 ## When the disk fills
 
@@ -60,20 +68,31 @@ The server's disk is small, 7.9 GiB, and on 2026-12-06 it filled: the
 playground's Go build cache had grown to 3.6 GiB, one build of each new
 main at a time, and from then on every pull of the site failed with
 "No space left on device", so deox.cc served the pages of some hours
-before while everything looked up. Three things are in place since.
+before while everything looked up. On 2026-12-07 it filled again,
+with 3.2 GiB of build cache. Whatever let the cache grow past its cap
+(an updater installed before the cap is one way: see "server deploy"
+above), the cut had two holes: it came only after a build that
+succeeded, and the fetch of main, which comes first, fails on a full
+disk, so no run reached it again. These are in place since.
 
-- **The build cache is bounded.** After each build
-  `update-playground` cuts `/var/lib/deox-build/cache` back to 768 MiB
-  when it is over 1 GiB, deleting the entries no recent build used. The
-  module cache beside it, `/var/lib/deox-build/go`, is kept: it is what
-  a build would download again.
+- **The build cache is bounded.** At the start of every run, before
+  the fetch, and at its end, however it ends, `update-playground` cuts
+  `/var/lib/deox-build/cache` back to 768 MiB when it is over 1 GiB,
+  deleting the entries no recent build used, and further when the disk
+  is under 1 GiB free. A failed build, or a fetch a full disk refused,
+  is cut back by the next run, a minute later, if not by its own end.
+  The module cache beside it, `/var/lib/deox-build/go`, is kept: it is
+  what a build would download again.
+- **A fetch that fails says so.** In one warning, with what is free on
+  the disk, so a full disk is told from a network that is down.
 - **No build starts on a disk that cannot hold it.** Under 1 GiB free,
   `update-playground` first cuts the build cache back, and if that
   does not free enough it builds nothing, says why, and ends with an
   error, so `systemctl --failed` lists `deox-play-update`. The site
   keeps being pulled: its unit is another.
 - **A warning comes first.** Under 2 GiB free, every run of
-  `update-playground`, one a minute, logs a warning.
+  `update-playground`, one a minute, logs a warning, and
+  `htdocs/live.py`, from any checkout, reports "server disk" stale.
 
 To see where the disk stands:
 
