@@ -446,7 +446,7 @@ func (c *Checker) secretVoid(fn *types.Func, sig *types.Signature, e *ast.CallEx
 		return false
 	}
 	p, ok := sig.Params[0].Type.(*types.Ptr)
-	if !ok || !types.HoldsSecret(p.Elem) {
+	if !ok || !types.StoresSecret(p.Elem) {
 		return false
 	}
 	c.chapterf(chapterSecrets, e.At, "ffi.as_void(%s) makes the %s it points at readable as plain bytes; declare the C function with a %s parameter, which C is trusted with as its signature is, or declassify the values first, where they are meant to be seen", secretText(e.Args[0].Value), p.Elem, p)
