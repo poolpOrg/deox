@@ -6226,9 +6226,7 @@ ended by a signal's default action (SIGINT, SIGTERM) is reported as
 deadlocked: a daemon that only waits for a signal says so with
 <code>os.notify</code>, which also lets it end cleanly.</p>
 <p>Implementation status: in, except that closing a closed channel does
-nothing, and that the native report of a deadlock is switched off
-until its check is proved against a worker's last look (the wasm
-scheduler's and the simulator's report as above). A frame
+nothing. A frame
 larger than the stack's guard margin (64 KiB) is not probed, so it
 overflows the stack without the <code>stack overflow</code> panic.</p>
 <h3 id="1117-initialisation-inside-a-package"><a href="#1117-initialisation-inside-a-package">11.17 Initialisation inside a package</a></h3>
