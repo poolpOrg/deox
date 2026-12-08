@@ -1,9 +1,9 @@
 # A playground that shows a page: a design sketch
 
-Status: being built. Step 1 is measured on the development machine
-and waits for the server's own build times, which need the server; the open questions are answered on this
-page's recommendations, for the user's veto ("Answers taken", at the
-end). It was written to find out what the website's playground
+Status: being built. Step 1 is done: the server builds examples/web
+in 3.9 to 5.2 s and examples/todo in 9.5 to 11.0 s. The open questions are answered
+on this page's recommendations, for the user's veto ("Answers taken",
+at the end). It was written to find out what the website's playground
 needs in order to run a program that draws a page, with `std/dom` or
 `std/ui`, where today it runs programs that print: what the service
 sends back, where the page is drawn and what it is kept from doing,
@@ -230,7 +230,7 @@ Each step is a pull request that leaves the playground working.
    which needs the user or the session that hosts the server), added
    to "The load on the server". If todo does not build well inside
    the timeout, the design changes before any code.
-   *Measured here; the server's run is left.* On main at f1b7b5318, `deox web` run on
+   *Done.* On main at f1b7b5318, `deox web` run on
    one core of the development machine (`taskset -c 3`, `nice -n 19`,
    `GOMAXPROCS=1`, at a load average of 7 to 10), with an empty build
    cache and again with it filled:
@@ -259,10 +259,47 @@ Each step is a pull request that leaves the playground working.
    - **The menu's two programs** cost a compile once per rebuild of
      the playground: the cache answers the rest.
 
-   What is left of the step: the same two builds on the server,
-   `/usr/bin/time -v /opt/deox/bin/deox web -o "$(mktemp -d)" PATH` for
-   each, from a checkout of main, as the user. If todo takes more than
-   10 s there, question 7's answer is the module built ahead.
+   On the server, on 2026-12-08, as the service runs the compiler:
+   through deox-sandbox, which names the wasi sysroot
+   (`WASI_SYSROOT`), puts binaryen on the path, sets
+   `DEOX_WASM_CLANG=clang-20` and binds only its working directory, as
+   the user deox-play under deox-play.service's limits. As root, from a
+   fresh clone of main that the line removes after:
+
+       d=$(mktemp -d) && git clone -q --depth 1 https://github.com/poolpOrg/deox $d/deox && chown -R deox-play: $d && systemd-run --wait --pipe -p User=deox-play -p WorkingDirectory=$d/deox -p MemoryMax=1G -p MemorySwapMax=0 -p CPUQuota=90% -p TasksMax=64 /opt/deox/bin/deox-sandbox web -o out examples/web; rm -rf $d
+
+   Two runs, the second probably with the file cache warm from the
+   first, each exit 0:
+
+   | program | first run | second run |
+   |---|---:|---:|
+   | examples/web | 5.15 s | 3.88 s |
+   | examples/todo | 10.99 s | 9.55 s |
+
+   That is two and a half to three times the development machine's
+   single core, and about 15% from one run to the next. The
+   memory systemd-run reports is bubblewrap's own, not the
+   compiler's, so the server's peak memory is not measured; the
+   development machine's 121 and 167 MiB stand for it.
+
+   What it means. todo takes 9.5 to 11 s of the one compile slot, on
+   this page's 10 s line and taken as over it, so question 7's answer
+   holds: the menu's two entries get modules built ahead, served as
+   static files, and only an edited program is compiled. For an edited
+   todo the 20 s stays: it is 1.8 times the slower run, room for a
+   server that is busy with the site's pull or the playground's
+   rebuild, which run at idle priority beside the service. If the
+   journal shows page builds stopped at 20 s, the timeout for a JSON
+   body (a page program) alone goes to 30 s. A build that passes it is
+   stopped with the service's message, that the compile took longer
+   than 20 s; the proposal is that the frame (step 3) add, for a page
+   program, that such a build takes about 11 s, rather than lengthen
+   the timeout and hold the one slot longer. A faster build mode does not help: `DEOX_MODE=fast` gives the
+   same module in about the same time, the time being in the passes a
+   page program needs (Asyncify) rather than in clang's optimisation.
+   What the slot costs others: a compile that finds it taken waits up
+   to 10 s and is then told the service is busy, so while a page
+   program builds, a program that prints may be told so too.
 2. **The service.** `X-Deox-JS` on `/api/compile`, `GET /api/js/PATH`
    for the standard library's files, the JSON body of several files,
    the refusal of a program's own JavaScript. Tests in cmd/deox-play,
