@@ -50,3 +50,20 @@ func TestSanitizersReachTheIR(t *testing.T) {
 		}
 	}
 }
+
+// TestSanitizerProbeRequired: under a sanitizer's flag, a clang whose
+// probe gives no sanitizer attribute fails the run, with why, rather
+// than build a test binary whose IR is not instrumented and passes.
+func TestSanitizerProbeRequired(t *testing.T) {
+	if _, err := exec.LookPath(hostCC()); err != nil {
+		t.Skip("no C compiler")
+	}
+	if _, err := exec.LookPath("false"); err != nil {
+		t.Skip("no false, the clang that answers nothing")
+	}
+	var out strings.Builder
+	_, err := Run(Options{StdRoot: "../../std", Timeout: 60 * time.Second, Backend: "llvm", Clang: "false", CFlags: []string{"-fsanitize=address"}}, "testdata/sanoob", &out)
+	if err == nil || !strings.Contains(err.Error(), "uninstrumented") {
+		t.Errorf("a clang with no answer under -fsanitize=address: got %v, want the run refused as uninstrumented\n%s", err, out.String())
+	}
+}

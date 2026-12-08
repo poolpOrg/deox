@@ -161,6 +161,14 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = g.mapGetBody(inst)
 	case "prelude.Result.wrap":
 		body = g.wrapBody(inst)
+	case "prelude.Error.cause":
+		// The cause a box of wrap's holds, read where it lies (a borrow,
+		// as the result is): every such box has the one type id and the
+		// one layout (wrapBody), and no other box has that id.
+		rt := sig.Result
+		ic := g.cType(sig.Recv.Type)
+		body = fmt.Sprintf("if (self.vt->tid != %s) return %s;\n\treturn %s;", g.tidC(g.typeID(wrappedKey)), g.optNone(rt),
+			g.optSome(rt, fmt.Sprintf("((struct { dx_hdr hdr; dx_string msg; %s cause; } *)self.box)->cause", ic)))
 	case "prelude.string.push":
 		body = "dx_str_push_str(self, p_s);"
 	case "prelude.string.push_byte":
@@ -1210,7 +1218,7 @@ static dx_string %s_message(dx_hdr *h) { %s *w = (%s *)h; dx_string c = w->cause
 static void %s_share(dx_hdr *h) { %s *w = (%s *)h; dx_str_share(w->msg); %s(&w->cause); }
 static const struct %s_vt %s = { %s, %s_drop, %s_message, NULL, %s_share };
 
-`, wvt, wrapT, wrapT, wvt, wrapT, wrapT, wvt, wrapT, wrapT, g.shareFn(errT), ifaceC, wvt, g.tidC(g.typeID(wrappedKey(fromT))), wvt, wvt, wvt)
+`, wvt, wrapT, wrapT, wvt, wrapT, wrapT, wvt, wrapT, wrapT, g.shareFn(errT), ifaceC, wvt, g.tidC(g.typeID(wrappedKey)), wvt, wvt, wvt)
 	fmt.Fprintf(&g.protos, "static const struct %s_vt %s;\n", ifaceC, wvt)
 	if boxed {
 		return fmt.Sprintf(`if (self.tag == 0) return (%s){ .tag = 0, .u.v_Ok = { ._0 = self.u.v_Ok._0 } };

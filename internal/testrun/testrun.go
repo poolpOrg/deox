@@ -283,6 +283,9 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		// without them the IR's functions, the package's own code, were
 		// left out of -fsanitize=address and thread.
 		attrs, modFlags := irharden.Probe([]string{clang}, opts.CFlags, probeCacheFile(clang, opts.CFlags))
+		if err := irharden.Missing(clang, opts.CFlags, attrs); err != nil {
+			return nil, err
+		}
 		if err := os.WriteFile(src, []byte(cgen.ModuleFlags(cgen.FunctionAttrs(ll, attrs), modFlags)), 0o644); err != nil {
 			return nil, err
 		}
