@@ -70,10 +70,13 @@ a counter that cannot repeat, or change keys well before that limit;
 when nonces must be random, use XChaCha20-Poly1305 instead. This
 package does not make nonces; they are parameters.</p>
 <p>A nonce is 12 bytes, the length the standard is built around and the
-one to use. A nonce of any other length but zero is accepted as
-well, as SP 800-38D defines it, for the formats that have one; it is
-hashed down to a counter block, which buys nothing over 12 bytes. An
-empty nonce is the error <code>NonceLength</code>. The tag is always 16 bytes:
+one to use. A longer one is accepted as well, as SP 800-38D defines
+it, for the formats that have one; it is hashed down to a counter
+block, which buys nothing over 12 bytes. A shorter one is the error
+<code>NonceLength</code> from <code>seal</code> and <code>open</code>: a short random nonce repeats
+soon, and a repeat gives the key away for forging. A format or a set
+of test vectors that uses one calls <code>seal_short_nonce</code> and
+<code>open_short_nonce</code>, which take any length but zero. The tag is always 16 bytes:
 truncated tags, which weaken the authentication, are not offered.
 One message is at most 2^36 - 32 bytes, the limit of SP 800-38D, and
 a longer one is the error <code>TooLong</code>. AES-GCM-SIV (RFC 8452), which
@@ -104,12 +107,16 @@ products added, and reduced once.</p>
 <li><a href="#new"><code>pub fn new(key: string) -&gt; Result[Cipher, aead.Error]</code></a></li>
 <li><a href="#seal"><code>pub fn seal(key: string, nonce: string, plaintext: string, aad: string) -&gt; Result[string, aead.Error]</code></a></li>
 <li><a href="#open"><code>pub fn open(key: string, nonce: string, sealed: string, aad: string) -&gt; Result[string, aead.Error]</code></a></li>
+<li><a href="#seal_short_nonce"><code>pub fn seal_short_nonce(key: string, nonce: string, plaintext: string, aad: string) -&gt; Result[string, aead.Error]</code></a></li>
+<li><a href="#open_short_nonce"><code>pub fn open_short_nonce(key: string, nonce: string, sealed: string, aad: string) -&gt; Result[string, aead.Error]</code></a></li>
 <li><a href="#algorithm"><code>pub fn algorithm() -&gt; aead.Aead</code></a></li>
 <li><a href="#algorithm128"><code>pub fn algorithm128() -&gt; aead.Aead</code></a></li>
 <li><a href="#Cipher"><code>pub struct Cipher { ... }</code></a>
 <ul>
 <li><a href="#Cipher.seal"><code>pub fn (c: Cipher) seal(nonce: string, plaintext: string, aad: string) -&gt; Result[string, aead.Error]</code></a></li>
+<li><a href="#Cipher.seal_short_nonce"><code>pub fn (c: Cipher) seal_short_nonce(nonce: string, plaintext: string, aad: string) -&gt; Result[string, aead.Error]</code></a></li>
 <li><a href="#Cipher.open"><code>pub fn (c: Cipher) open(nonce: string, sealed: string, aad: string) -&gt; Result[string, aead.Error]</code></a></li>
+<li><a href="#Cipher.open_short_nonce"><code>pub fn (c: Cipher) open_short_nonce(nonce: string, sealed: string, aad: string) -&gt; Result[string, aead.Error]</code></a></li>
 </ul>
 </li>
 </ul>
@@ -139,6 +146,14 @@ more than one under a key, <code>new</code> saves the key schedule.</p>
 <p><code>open</code> under a key of 16, 24 or 32 bytes, for a single message.
 A forged tag is refused in time that does not depend on how many
 of its bytes are right.</p>
+<h3 id="seal_short_nonce"><a href="#seal_short_nonce">fn seal_short_nonce</a></h3>
+<pre>pub fn seal_short_nonce(key: string, nonce: string, plaintext: string, aad: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.aead.html#Error">aead.Error</a>]</pre>
+<p><code>seal_short_nonce</code> under a key of 16, 24 or 32 bytes, for a single
+message.</p>
+<h3 id="open_short_nonce"><a href="#open_short_nonce">fn open_short_nonce</a></h3>
+<pre>pub fn open_short_nonce(key: string, nonce: string, sealed: string, aad: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.aead.html#Error">aead.Error</a>]</pre>
+<p><code>open_short_nonce</code> under a key of 16, 24 or 32 bytes, for a single
+message.</p>
 <h3 id="algorithm"><a href="#algorithm">fn algorithm</a></h3>
 <pre>pub fn algorithm() -&gt; <a href="crypto.aead.html#Aead">aead.Aead</a></pre>
 <p>AES-256-GCM in the common shape of the <code>aead</code> package: a 32-byte
@@ -158,11 +173,19 @@ many messages under a key keeps it.</p>
 <h4 id="Cipher.seal"><a href="#Cipher.seal">fn (Cipher) seal</a></h4>
 <div class="method">
 <pre>pub fn (c: <a href="#Cipher">Cipher</a>) seal(nonce: string, plaintext: string, aad: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.aead.html#Error">aead.Error</a>]</pre>
-<p>Encrypts plaintext under a nonce, of 12 bytes unless a format says
-otherwise, and returns the ciphertext followed by the 16-byte tag,
+<p>Encrypts plaintext under a nonce of 12 bytes, or more where a format
+says so, and returns the ciphertext followed by the 16-byte tag,
 which authenticates both the plaintext and aad. The nonce must
 never be used for another message under the same key: see the
-overview for what a repeated nonce costs.</p>
+overview for what a repeated nonce costs. A nonce under 12 bytes is
+<code>NonceLength</code>; <code>seal_short_nonce</code> takes one.</p>
+</div>
+<h4 id="Cipher.seal_short_nonce"><a href="#Cipher.seal_short_nonce">fn (Cipher) seal_short_nonce</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Cipher">Cipher</a>) seal_short_nonce(nonce: string, plaintext: string, aad: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.aead.html#Error">aead.Error</a>]</pre>
+<p>seal, with a nonce of any length but zero, under 12 bytes included:
+for a format or test vectors that use such a nonce. A short nonce
+drawn at random repeats soon, and a repeat gives the key away.</p>
 </div>
 <h4 id="Cipher.open"><a href="#Cipher.open">fn (Cipher) open</a></h4>
 <div class="method">
@@ -171,7 +194,14 @@ overview for what a repeated nonce costs.</p>
 aad. Anything that is not as it was when the message was sealed is
 the error <code>Authentication</code>, and no plaintext is returned.
 A forged tag is refused in time that does not depend on how many
-of its bytes are right.</p>
+of its bytes are right. A nonce under 12 bytes is <code>NonceLength</code>;
+<code>open_short_nonce</code> takes one.</p>
+</div>
+<h4 id="Cipher.open_short_nonce"><a href="#Cipher.open_short_nonce">fn (Cipher) open_short_nonce</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Cipher">Cipher</a>) open_short_nonce(nonce: string, sealed: string, aad: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.aead.html#Error">aead.Error</a>]</pre>
+<p>open, with a nonce of any length but zero, under 12 bytes included,
+as seal_short_nonce made it.</p>
 </div>
 </main>
 

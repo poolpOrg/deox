@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Factoring in several variables: a design sketch · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>factoring.md</b></nav>
+<main>
+<h1 id="factoring-in-several-variables-a-design-sketch"><a href="#factoring-in-several-variables-a-design-sketch">Factoring in several variables: a design sketch</a></h1>
+<p>Status: a sketch. Step 1 of "How it would be built", this page, is
+done; nothing is built yet. It plans how <code>math/poly</code> factors a
+polynomial in several variables into irreducibles over the integers
+and the rationals, and how <code>math/sym</code>'s <code>factor</code> uses that.</p>
+<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/1255">#1255</a>.</p>
+<h2 id="why"><a href="#why">Why</a></h2>
+<p><code>math/sym</code>'s <code>factor</code> factors a polynomial in one symbol completely,
+through <code>math/poly</code>'s <code>factor</code>. That is Zassenhaus' algorithm:
+factoring modulo a prime, Hensel lifting, and recombination
+(docs/polynomials.md). In several symbols it takes out the content and
+the square-free part and stops. So <code>x**2*y**2 - 1</code> comes back as it
+was, where SymPy writes <code>(x*y - 1)*(x*y + 1)</code>. The mathematicians'
+persona says so in its "Not yet" line, and the user asked for full
+factoring.</p>
+<h2 id="what-exists"><a href="#what-exists">What exists</a></h2>
+<p>In std/math/poly:</p>
+<ul>
+<li><code>factor</code> and <code>factor_q</code>: univariate factoring over the integers and
+the rationals, with <code>hensel</code> (lifting modulo p^k) and <code>recombine</code>;</li>
+<li>zp.dx: polynomials over GF(p), with gcd, Bezout coefficients
+(<code>zbezout</code>) and factoring (<code>zfactor</code>);</li>
+<li><code>MPoly</code>: sparse polynomials in n variables over the rationals,
+kept in graded reverse lexicographic order, with <code>mul</code>, <code>pow</code>,
+<code>div_rem</code>, exact <code>divide</code>, <code>content</code>, <code>primitive</code>, <code>mgcd</code> (by
+primitive remainder sequences, variable by variable), and the
+helpers <code>in_var</code> and <code>from_var</code>, which see a polynomial as one in a
+variable with polynomial coefficients, and <code>content_in</code>.</li>
+</ul>
+<p>In std/math/sym: <code>sqf_multi</code> (ratfunc.dx), the square-free
+decomposition in several variables, and <code>factor</code>, which uses it.</p>
+<h2 id="the-method-wangs-algorithm"><a href="#the-method-wangs-algorithm">The method: Wang's algorithm</a></h2>
+<p>Two methods are known, and the plan is the second.</p>
+<ul>
+<li><strong>Kronecker's substitution.</strong> Replace y by x^d for a large enough d,
+factor the univariate polynomial, and map each factor back.
+It is simple, but the univariate degree is the product of the
+degrees, and a factor that is not one of f's maps back to nothing,
+so the recombination is over many more pieces. It is the textbook
+method and not what a system uses past small cases.</li>
+<li>
+<p><strong>Evaluation and Hensel lifting (Wang's EEZ).</strong> This is what SymPy
+(<code>dmp_zz_wang</code>), Maple and Mathematica do. In outline, for f
+primitive and square-free in x and the other variables y1..yk:</p>
+<ol>
+<li><strong>Main variable.</strong> Pick x, the variable of least positive degree,
+to keep the univariate step small.</li>
+<li>
+<p><strong>Evaluation point.</strong> Pick small integers a1..ak such that:</p>
+<ul>
+<li>f(x, a) keeps f's degree in x and stays square-free;</li>
+<li>the leading coefficient lc(f), a polynomial in y, does not
+vanish at a;</li>
+<li>Wang's condition holds: lc(f)'s factors evaluated at a have
+prime divisors that tell them apart.</li>
+</ul>
+<p>Points are drawn from a fixed sequence, so that a run repeats.</p>
+</li>
+<li><strong>Univariate factors.</strong> Factor f(x, a) with the existing
+<code>factor</code>. Several points are tried, and the one with the fewest
+factors is kept: a bad point splits a factor into more.</li>
+<li><strong>Leading coefficients.</strong> Factor lc(f) in y (this same function,
+one variable fewer), and give each univariate factor the part
+of lc(f) that belongs to it, found by Wang's test on the
+evaluated values. This is what makes the lifting exact, rather
+than needing a recombination in several variables.</li>
+<li><strong>Hensel lifting, one variable at a time,</strong> from y1 = a1 up to
+the degree f has in each yi. Each step solves a multivariate
+diophantine equation. Its univariate base case is <code>zbezout</code> over
+GF(p), lifted modulo p^k as <code>hensel</code> lifts today.</li>
+<li><strong>Check.</strong> The lifted factors' product must be f. If it is not
+(a bad point or a wrong leading-coefficient split), go back to
+step 2 with the next point. Each factor's primitive part is then
+an irreducible factor of f.</li>
+</ol>
+<p>Over the rationals, f is made primitive over the integers first: its
+rational content is the coefficient in front, as <code>factor_q</code> does in
+one variable.</p>
+</li>
+</ul>
+<h2 id="what-it-reuses-and-what-is-new"><a href="#what-it-reuses-and-what-is-new">What it reuses, and what is new</a></h2>
+<ul>
+<li><strong>Reused:</strong> the univariate <code>factor</code>, the Hensel lifting modulo p^k,
+GF(p) arithmetic and Bezout, <code>MPoly</code>'s arithmetic and exact
+division, <code>mgcd</code>, the contents in a variable, and <code>sqf_multi</code>, moved
+from <code>math/sym</code> to <code>math/poly</code> since factoring needs it there.</li>
+<li>
+<p><strong>New, in std/math/poly/mfactor.dx:</strong></p>
+<ul>
+<li>the evaluation of an <code>MPoly</code> at integers for all variables but
+one;</li>
+<li>the choice of points;</li>
+<li>the leading-coefficient distribution;</li>
+<li>the multivariate diophantine solver and the lifting;</li>
+<li><code>mfactor(p: MPoly) -&gt; (rational.Rational, List[(MPoly, u32)])</code>:
+the content, and the irreducible primitive factors with positive
+leading coefficients and their multiplicities, in a fixed order
+(by total degree, then by the terms in graded reverse
+lexicographic order).</li>
+</ul>
+</li>
+</ul>
+<h2 id="limits"><a href="#limits">Limits</a></h2>
+<ul>
+<li><strong>Time.</strong> Wang's algorithm is polynomial in practice, and in the
+worst case it is as exponential as the univariate recombination
+under it. Swinnerton-Dyer-like polynomials, with many factors
+modulo every prime, and an unlucky leading coefficient that needs
+many points, are the slow cases. The tests time a set of known hard
+cases, so that a slow one is seen.</li>
+<li><strong>Size.</strong> There is no limit on the number of variables or the
+degree but time and memory. The coefficients are <code>bigint.Int</code>, so
+they do not overflow; their growth during the lifting is bounded by
+the prime power, which is chosen past a Mignotte-style bound on the
+factors' coefficients, as in one variable.</li>
+<li><strong>Fields.</strong> It factors over the integers and the rationals. Over
+algebraic extensions, or modulo a prime in several variables, it
+does not; those are not asked for.</li>
+<li><strong>Points.</strong> If no good evaluation point is found among the first
+few hundred, it says so with a panic naming the polynomial, rather
+than giving a wrong answer. A test holds that no known case gets
+there.</li>
+</ul>
+<h2 id="how-it-is-tested"><a href="#how-it-is-tested">How it is tested</a></h2>
+<ul>
+<li><strong>Multiplying back.</strong> Every result in every test is multiplied
+back: the content times the factors to their multiplicities must be
+f. This catches a wrong factor whatever produced it.</li>
+<li><strong>Irreducibility of the factors.</strong> Each factor of a test case is
+checked irreducible by the univariate factorer at a few random
+points, which is necessary but not sufficient. The known
+factorisations below supply the rest.</li>
+<li><strong>Known factorisations.</strong> Products of chosen irreducibles, given
+in a test: <code>x**2*y**2 - 1</code>, <code>x**4 - y**4</code>,
+<code>(x + y + z)*(x*y + z**2)</code> with multiplicities, and polynomials
+whose leading coefficient in x depends on the other variables.</li>
+<li><strong>Wang's own examples.</strong> The ones from his 1978 paper, which SymPy's
+tests also use, written out in the test file from the paper's
+polynomials. Where they come from is the leader's call before step
+2, since reading SymPy's test file is a download.</li>
+<li><strong>Agreement with SymPy.</strong> A vector file of drawn products of
+irreducibles in two and three variables with SymPy's <code>factor_list</code>
+for each, as mpoly_vectors_test.dx has for the gcd. It is made by a
+script with SymPy where SymPy is installed; the vectors are kept in
+the repository and the test reads them.</li>
+<li>**<code>math/sym</code>.** <code>factor</code> of expressions in several symbols against
+SymPy's output, through the vector file of sym's tests.</li>
+</ul>
+<h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
+<ol>
+<li>
+<p><strong>This page.</strong></p>
+<p><em>Done.</em></p>
+</li>
+<li><strong>Two variables over the integers:</strong> <code>mfactor</code> for a polynomial in
+two variables, with the evaluation, the leading-coefficient
+distribution and the lifting in one variable. Tests: multiply
+back, the known factorisations in two variables, and Wang's
+bivariate cases.</li>
+<li><strong>Any number of variables, and the rationals:</strong> the lifting one
+variable after another, and the content over the rationals.
+Tests: three and four variables, the SymPy vectors, and the timed
+hard cases.</li>
+<li>**<code>math/sym</code>:** <code>factor</code> uses <code>mfactor</code> for several generators, and
+docs/symbolic.md's <code>factor</code> entry says the factoring is complete.
+Tests: sym's vectors of <code>factor</code> in several symbols.</li>
+<li><strong>The site:</strong> the mathematicians' "Not yet" line on factoring is
+removed.</li>
+</ol>
+<h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
+<ul>
+<li><strong>The main variable.</strong> The variable of least positive degree is
+SymPy's choice. A heuristic on the leading coefficient's size could
+do better; the first build takes SymPy's.</li>
+<li><strong>The order of factors.</strong> <code>mfactor</code> orders them by total degree,
+then by terms. <code>math/sym</code> sorts products by SymPy's key in any case,
+so this order matters only for <code>math/poly</code>'s own callers.</li>
+</ul>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

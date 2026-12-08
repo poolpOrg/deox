@@ -1462,8 +1462,9 @@ not UTF-8 counts as one. <code>{255:08x}</code> is <code>000000ff</code>, <code>
 alignment other than <code>-</code> (<code>&gt;</code>, <code>^</code>), a fill, a sign, a precision on an
 integer, zeros padding a string, a base on a float or <code>e</code>, <code>f</code>, <code>g</code>
 on an integer. A width or a precision is at most 1000000, and a
-larger one is an error. A float prints its digits exactly, the same on
-every backend and target, at any precision. An interpolated value must be a number, a string,
+larger one is an error. A float with a precision prints its digits
+exactly, the same on every backend and target, at any precision; the
+form of one without a spec is below. An interpolated value must be a number, a string,
 bytes, or satisfy <code>Formattable</code>, which a struct, an enum, a tuple, an
 array, a slice and a collection do when their parts do; the compiler
 reports the type that does not, and the part in the way.</p>
@@ -1482,10 +1483,11 @@ reads back as the same value, as Go's <code>strconv</code> and Rust's <code>Disp
 print it, in plain notation when its exponent is between -4 and 20 and
 with <code>e</code> otherwise; <code>NaN</code>, <code>+Inf</code> and <code>-Inf</code> are spelled so. With
 <code>.prec</code>, rounding is to nearest, ties to even. (Implementation status:
-not yet. A float prints as C's <code>%g</code>, six significant digits, so
-<code>{1.0 / 3.0}</code> is <code>0.333333</code> and does not read back; the infinities are
-<code>inf</code> and <code>-inf</code>, and every NaN is <code>nan</code>, whatever its sign, which is
-the target's and not the program's.)</p>
+not yet. Without a spec a float prints as C's <code>%g</code> would, six
+significant digits, so <code>{1.0 / 3.0}</code> is <code>0.333333</code> and does not read
+back; the infinities are <code>inf</code> and <code>-inf</code>, and every NaN is <code>nan</code>,
+whatever its sign, which is the target's and not the program's. The
+digits are the same on every backend and target, as with a precision.)</p>
 <h2 id="19b-command-literals"><a href="#19b-command-literals">19b. Command literals</a></h2>
 <p><code>process.command("...")</code>, <code>os/process</code>'s <code>command</code> with one argument,
 a string literal written in place, is a command to run, a
