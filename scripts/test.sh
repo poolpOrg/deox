@@ -63,7 +63,7 @@ if [ -z "$strict" ]; then
 fi
 
 jobs="lint fast driver frontend windows-cross cgen-c cgen-llvm sdl"
-other_jobs="cgen-asan cross-targets wasi prose site native blas ct-msan sanitizer asan-pr sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
+other_jobs="cgen-asan cross-targets wasi prose site native blas ct-msan cpu-masks sanitizer asan-pr sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
 
 # The tests that need the mingw-w64 cross compiler run in the
 # windows-cross job and nowhere else: one pattern, given to -run there
@@ -641,6 +641,42 @@ job_blas() {
 	done
 }
 
+# The kernels the CPU's features choose, each feature taken away in
+# turn (DEOX_CPU, SPEC 4261): a machine has one set of features, so the
+# fallbacks run only where a runner happens to lack one (a hosted
+# runner with no AVX-512 turned main red on 8 December, TestSimdFirstEdge).
+# Three masks, on a runner that has them all (the local ones: avx512f,
+# vaes, vpclmulqdq):
+#   -avx512                the VAES and VPCLMULQDQ paths at 256 bits,
+#                          what a hosted runner without AVX-512 takes;
+#   -avx512,-vaes,-vclmul  the AVX2 and AES-NI paths;
+#   none                   the portable code.
+# Each runs the tests of every std package with a @cpu function and of
+# internal/cgen's tests that run them, and std/internal/cpu's own test
+# checks that the mask took (DEOX_CPU=none leaves no feature).
+job_cpu_masks() {
+	local driver mask p failed="" pkgs
+	driver=$(build_driver)
+	pkgs=$(git grep -l '@cpu(' -- 'std/*.dx' | xargs -n1 dirname | sort -u)
+	echo "this runner has: $(grep -o -w -E 'avx2|avx512f|vaes|vpclmulqdq|aes|pclmulqdq|sha_ni' /proc/cpuinfo | sort -u | tr '\n' ' ')" >&2
+	for mask in -avx512 -avx512,-vaes,-vclmul none; do
+		echo "== DEOX_CPU=$mask: $(echo "$pkgs" | wc -l) std packages and internal/cgen's CPU tests" >&2
+		for p in $pkgs; do
+			DEOX_CPU=$mask "$driver" test "$p" || failed="$failed $p($mask)"
+		done
+		# What each test did, the line of a test that ran without a
+		# feature included, then whether the package passed.
+		if ! DEOX_CPU=$mask go test -count=1 ./internal/cgen -run '^(TestSimdFirst|TestAesKernels|TestWideKernels|TestCpu)' -v > test-cpu-masks-go.log 2>&1; then
+			failed="$failed internal/cgen($mask)"
+		fi
+		grep -E '^\s*--- |^(ok|FAIL)\s|no avx512' test-cpu-masks-go.log || true
+	done
+	if [ -n "$failed" ]; then
+		echo "failed with features taken away:$failed" >&2
+		return 1
+	fi
+}
+
 # std/crypto's memcheck_ tests under MemorySanitizer, on the real CPU
 # (TestCtMsan, docs/secrets.md): what TestCtValgrind does on Valgrind's,
 # which has no VAES or AVX-512. A leak planted in the CTR kernel the
@@ -785,6 +821,7 @@ run_job() {
 	sdl) job_sdl ;;
 	blas) job_blas ;;
 	ct-msan) job_ct_msan ;;
+	cpu-masks) job_cpu_masks ;;
 	sanitizer) job_sanitizer ;;
 	asan-pr) job_asan_pr ;;
 	sanitize-thread) job_sanitize_thread ;;

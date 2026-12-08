@@ -29,7 +29,8 @@
 #
 # With --jobs it prints, for a pull request, one line for each job that
 # tests what differs from one platform or architecture to another:
-# `android=`, `ios=`, `arm64=`, `windows_cross=`, `blas=` and `ct_msan=`, each
+# `android=`, `ios=`, `arm64=`, `windows_cross=`, `blas=`, `ct_msan=` and
+# `cpu_masks=`, each
 # `true` when a path it tests changed and `false` when none did, and all
 # `true` when what changed is not known. ci.yml runs every job on a push
 # to main and in the merge queue, where a change that breaks one is
@@ -116,11 +117,15 @@ job_runs() {
 	ct_msan)
 		[[ $path == std/crypto/* || $path == std/internal/ct/* ]] && return 0
 		;;
+	cpu_masks)
+		# The packages with @cpu kernels and what chooses among them.
+		[[ $path == std/crypto/* || $path == std/fft/* || $path == std/internal/cpu/* || $path == std/internal/ct/* ]] && return 0
+		;;
 	esac
 	return 1
 }
 
-heavy_jobs='android ios arm64 windows_cross blas ct_msan'
+heavy_jobs='android ios arm64 windows_cross blas ct_msan cpu_masks'
 
 frontend=0
 jobs=0
