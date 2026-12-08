@@ -82,6 +82,7 @@ func (c *Checker) checkBodyOnce(p *pkg, fd *funcDecl) {
 		c.checkMain(d, sig)
 	}
 	c.lastUses(fs)
+	c.recordLie(fd, fs)
 	c.fn = nil
 }
 
@@ -940,6 +941,7 @@ func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
 	if op.mode != value || (types.IsTrivial(op.typ) && !isView(op.typ)) {
 		return
 	}
+	c.noteLie(op)
 	if !sig.ResultBorrow {
 		if op.borrowed && types.IsValue(op.typ) {
 			c.consume(op, "return") // copied
