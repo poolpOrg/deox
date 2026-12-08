@@ -19,6 +19,8 @@ func TestDowncastSecretModule(t *testing.T) {
 		23: "as? keys.Key: keys.Key's field k is @secret; a value with @secret fields is read out of a box only in its own package",
 		25: "this instance of first has keys.Key for T, whose as? T at main.dx:4:18 is refused: keys.Key's field k is @secret",
 		26: "this instance of peek has keys.Key for T, whose as? T at main.dx:15:18 is refused: keys.Key's field k is @secret",
+		// A generic type's instance keeps the field's @secret (types.Subst).
+		28: "as? keys.GKey[int]: keys.GKey[int]'s field k is @secret",
 	}
 	for _, e := range errs {
 		w, ok := want[e.Pos.Line]
