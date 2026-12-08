@@ -830,7 +830,7 @@ jobs:
           scripts/ci-inventory.sh | sed 's/^/inventory: /'
 
   asan-pr:
-    name: std tests under ASan and UBSan (the packages changed)
+    name: std tests under ASan and UBSan (the packages changed; on LLVM, leaks only)
     needs: changes
     # A pull request's share of the asan job above: the std packages it
     # changed and the packages that import one of them directly, built
@@ -840,7 +840,9 @@ jobs:
     # its pull request's checks and turned main red with a leak only the
     # main job saw, and a leak on LLVM alone reached main (#1363; both 8
     # December). One package takes under a minute on both backends,
-    # std/net/quic with its two dependents about five.
+    # std/net/quic with its two dependents about five. On LLVM only the
+    # runtime's C is instrumented, so leaks and double frees; not the
+    # generated code, until the asm lane's driver change.
     if: ${{ needs.changes.outputs.ready == 'true' && github.event_name == 'pull_request' }}
     runs-on: ${{ (vars.LOCAL_RUNNER == '1' && github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 40

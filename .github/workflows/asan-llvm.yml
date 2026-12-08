@@ -5,6 +5,11 @@ name: asan-llvm
 # at each push to main, and asan-pr runs a pull request's changed
 # packages on both backends; a leak in std/net/quic's client channels
 # showed on LLVM alone and reached main unseen (#1363, 8 December).
+# What it covers on LLVM: the runtime's C and its allocations, so leaks
+# and double frees. The generated code is not instrumented (deox test
+# hands clang IR without the sanitize_address attribute that deox build
+# adds), and UBSan never applies to IR, until the asm lane's driver
+# change.
 # All of std on LLVM took 4 min 40 s at four packages at once on this
 # host (8 December), and a run with the driver's build about 6 minutes
 # of a local runner: at every push to main, with a hundred merges a day,
@@ -65,7 +70,7 @@ jobs:
           fi
 
   asan-llvm:
-    name: std tests under ASan and UBSan (LLVM)
+    name: std tests on LLVM, leaks and double frees (ASan on the runtime)
     needs: due
     if: ${{ needs.due.outputs.due == 'true' }}
     runs-on: ${{ vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
