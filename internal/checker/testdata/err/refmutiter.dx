@@ -1,0 +1,25 @@
+// A for over a handle calls next(mut) on the object behind it (#1372):
+// the handle must be ref mut, as for a call of next(), and one handle
+// deep, which is what the loop reaches through.
+struct Counter {
+    n: int
+}
+
+fn (c: mut Counter) next() -> int? {
+    if c.n == 0 {
+        return None
+    }
+    c.n -= 1
+    return Some(c.n)
+}
+
+fn main() {
+    let im = ref Counter{ n: 2 }
+    for i in im {  // ERROR "cannot iterate ref Counter: next() takes the object by mut, and ref Counter makes it immutable; use ref mut"
+        println(f"{i}")
+    }
+    let twice = ref mut (ref mut Counter{ n: 2 })
+    for i in twice {  // ERROR "next() is 2 handles deep, and a for reaches through one; iterate the inner handle"
+        println(f"{i}")
+    }
+}
