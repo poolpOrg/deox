@@ -117,7 +117,9 @@ handler in a task of its own, as net/http2&#39;s server does.</p>
 <ul>
 <li><a href="#ClientConn.close"><code>pub fn (cc: ClientConn) close()</code></a></li>
 <li><a href="#ClientConn.send"><code>pub fn (cc: ClientConn) send(req: http.Request) -&gt; http.Response!</code></a></li>
+<li><a href="#ClientConn.send_early"><code>pub fn (cc: ClientConn) send_early(req: http.Request) -&gt; http.Response!</code></a></li>
 <li><a href="#ClientConn.open"><code>pub fn (cc: ClientConn) open(req: http.Request, stop: chan ()) -&gt; (http.Response, Body)!</code></a></li>
+<li><a href="#ClientConn.open_early"><code>pub fn (cc: ClientConn) open_early(req: http.Request, stop: chan ()) -&gt; (http.Response, Body)!</code></a></li>
 </ul>
 </li>
 <li><a href="#Server"><code>pub struct Server { ... }</code></a>
@@ -324,6 +326,17 @@ Reset(H3_REQUEST_REJECTED) without being sent. A streaming request
 (http.streaming_request) is sent as its producer makes it, as open
 sends it.</p>
 </div>
+<h4 id="ClientConn.send_early"><a href="#ClientConn.send_early">fn (ClientConn) send_early</a></h4>
+<div class="method">
+<pre>pub fn (cc: <a href="#ClientConn">ClientConn</a>) send_early(req: <a href="net.http.html#Request">http.Request</a>) -&gt; <a href="net.http.html#Response">http.Response</a>!</pre>
+<p>send, with the request in 0-RTT where the connection can: dialed
+with a config whose early_data is set, resuming with a ticket that
+allows it, and its handshake not yet over. A request sent early may
+be replayed by whoever saw it (RFC 8446 §8), so only GET, HEAD and
+OPTIONS go: any other method is refused before anything is sent.
+Where early data is not possible, or the server declines it, the
+request goes as send sends it, once.</p>
+</div>
 <h4 id="ClientConn.open"><a href="#ClientConn.open">fn (ClientConn) open</a></h4>
 <div class="method">
 <pre>pub fn (cc: <a href="#ClientConn">ClientConn</a>) open(req: <a href="net.http.html#Request">http.Request</a>, stop: chan ()) -&gt; (<a href="net.http.html#Response">http.Response</a>, <a href="#Body">Body</a>)!</pre>
@@ -339,6 +352,12 @@ stop receives or closes, the call, or a read of the body that waits,
 fails with http&#39;s Cancelled. Dropping the Body before its end stops
 the stream with H3_REQUEST_CANCELLED, and resets the request if it
 is still being sent.</p>
+</div>
+<h4 id="ClientConn.open_early"><a href="#ClientConn.open_early">fn (ClientConn) open_early</a></h4>
+<div class="method">
+<pre>pub fn (cc: <a href="#ClientConn">ClientConn</a>) open_early(req: <a href="net.http.html#Request">http.Request</a>, stop: chan ()) -&gt; (<a href="net.http.html#Response">http.Response</a>, <a href="#Body">Body</a>)!</pre>
+<p>open, with the request in 0-RTT where the connection can, as
+send_early: GET, HEAD and OPTIONS alone.</p>
 </div>
 <h3 id="Server"><a href="#Server">struct Server</a></h3>
 <pre>pub struct Server {

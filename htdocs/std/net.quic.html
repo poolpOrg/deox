@@ -224,7 +224,11 @@ carry the same one (RFC 8446 Appendix C.4).</p>
 <li><a href="#Conn.recv_datagram"><code>pub fn (c: Conn) recv_datagram() -&gt; Result[string, ConnError]</code></a></li>
 <li><a href="#Conn.migrate"><code>pub fn (c: Conn) migrate() -&gt; Result[(), ConnError]</code></a></li>
 <li><a href="#Conn.open_stream"><code>pub fn (c: Conn) open_stream() -&gt; Result[Stream, ConnError]</code></a></li>
+<li><a href="#Conn.open_stream_early"><code>pub fn (c: Conn) open_stream_early() -&gt; Result[Stream, ConnError]</code></a></li>
+<li><a href="#Conn.handshake_done"><code>pub fn (c: Conn) handshake_done() -&gt; bool</code></a></li>
+<li><a href="#Conn.wait_handshake"><code>pub fn (c: Conn) wait_handshake() -&gt; Result[(), ConnError]</code></a></li>
 <li><a href="#Conn.open_uni"><code>pub fn (c: Conn) open_uni() -&gt; Result[SendStream, ConnError]</code></a></li>
+<li><a href="#Conn.open_uni_early"><code>pub fn (c: Conn) open_uni_early() -&gt; Result[SendStream, ConnError]</code></a></li>
 <li><a href="#Conn.accept_stream"><code>pub fn (c: Conn) accept_stream() -&gt; Result[Stream, ConnError]</code></a></li>
 <li><a href="#Conn.accept_uni"><code>pub fn (c: Conn) accept_uni() -&gt; Result[RecvStream, ConnError]</code></a></li>
 <li><a href="#Conn.close"><code>pub fn (c: Conn) close(code: u64, reason: string)</code></a></li>
@@ -238,6 +242,7 @@ carry the same one (RFC 8446 Appendix C.4).</p>
 <li><a href="#Stream"><code>pub struct Stream { ... }</code></a>
 <ul>
 <li><a href="#Stream.id"><code>pub fn (s: Stream) id() -&gt; u64</code></a></li>
+<li><a href="#Stream.early"><code>pub fn (s: Stream) early() -&gt; bool</code></a></li>
 <li><a href="#Stream.read"><code>pub fn (s: mut Stream) read(max: int) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#Stream.read_until"><code>pub fn (s: mut Stream) read_until(max: int, stop: chan ()) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#Stream.write"><code>pub fn (s: mut Stream) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
@@ -697,10 +702,37 @@ connection ID.</p>
 <pre>pub fn (c: <a href="#Conn">Conn</a>) open_stream() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Stream">Stream</a>, <a href="#ConnError">ConnError</a>]</pre>
 <p>Opens a bidirectional stream, waiting while the peer allows no more.</p>
 </div>
+<h4 id="Conn.open_stream_early"><a href="#Conn.open_stream_early">fn (Conn) open_stream_early</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) open_stream_early() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Stream">Stream</a>, <a href="#ConnError">ConnError</a>]</pre>
+<p>Opens a bidirectional stream whose first bytes may go in 0-RTT,
+before the handshake ends: on a client whose config has early_data
+set, resuming with a ticket that allows it. Otherwise, or when the
+server declines early data, it is open_stream, and its bytes go in
+1-RTT, once. Write to it only what is safe to replay: a request that
+changes nothing (RFC 8446 §8).</p>
+</div>
+<h4 id="Conn.handshake_done"><a href="#Conn.handshake_done">fn (Conn) handshake_done</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) handshake_done() -&gt; bool</pre>
+<p>Whether the handshake is complete. A connection that sent or took
+early data is in use before it is.</p>
+</div>
+<h4 id="Conn.wait_handshake"><a href="#Conn.wait_handshake">fn (Conn) wait_handshake</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) wait_handshake() -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#ConnError">ConnError</a>]</pre>
+<p>Waits for the handshake to complete: at once where it did; an
+Error when the connection ended first.</p>
+</div>
 <h4 id="Conn.open_uni"><a href="#Conn.open_uni">fn (Conn) open_uni</a></h4>
 <div class="method">
 <pre>pub fn (c: <a href="#Conn">Conn</a>) open_uni() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#SendStream">SendStream</a>, <a href="#ConnError">ConnError</a>]</pre>
 <p>Opens a stream this side only sends on.</p>
+</div>
+<h4 id="Conn.open_uni_early"><a href="#Conn.open_uni_early">fn (Conn) open_uni_early</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) open_uni_early() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#SendStream">SendStream</a>, <a href="#ConnError">ConnError</a>]</pre>
+<p>open_uni, whose first bytes may go in 0-RTT as open_stream_early&#39;s.</p>
 </div>
 <h4 id="Conn.accept_stream"><a href="#Conn.accept_stream">fn (Conn) accept_stream</a></h4>
 <div class="method">
@@ -746,6 +778,14 @@ sending, so that the peer does not wait for it.</p>
 <div class="method">
 <pre>pub fn (s: <a href="#Stream">Stream</a>) id() -&gt; u64</pre>
 <p>The stream&#39;s ID (§2.1).</p>
+</div>
+<h4 id="Stream.early"><a href="#Stream.early">fn (Stream) early</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Stream">Stream</a>) early() -&gt; bool</pre>
+<p>Whether the stream&#39;s data went in 0-RTT: on a client, opened with
+open_stream_early and taken by the server; on a server, come before
+the handshake was complete, which a replay could have sent again
+(RFC 8446 §8), and which is to be acted on only where that is safe.</p>
 </div>
 <h4 id="Stream.read"><a href="#Stream.read">fn (Stream) read</a></h4>
 <div class="method">
@@ -1012,6 +1052,12 @@ packets carry its messages and which keys protect them.</p>
     /// The handshake is complete (RFC 9001 §4.1.1): a client&#39;s when it
     /// sent its Finished, a server&#39;s when it verified the client&#39;s.
     Complete
+    /// The client&#39;s early traffic secret, which 0-RTT packets are
+    /// protected with: a client&#39;s to write with once its ClientHello
+    /// offers early data, a server&#39;s to read with once it took it.
+    Early(suite: <a href="#Suite">Suite</a>, secret: string)
+    /// A client&#39;s: whether the server took the early data it offered.
+    EarlyOutcome(accepted: bool)
 }</pre>
 <p>What the handshake has for the connection, in the order it came.</p>
 <h3 id="ClientConfig"><a href="#ClientConfig">struct ClientConfig</a></h3>
@@ -1038,6 +1084,11 @@ packets carry its messages and which keys protect them.</p>
     /// sessions: to keep a copy apart, give it a store of its own,
     /// `cfg.tickets = quic.tickets()`.
     pub tickets: <a href="#Tickets">Tickets</a>
+    /// Whether to send early data (0-RTT) with a ticket that allows it:
+    /// only what is written to a stream opened as early
+    /// (`Conn.open_stream_early`), which is to be safe to replay. Off by
+    /// default (RFC 8446 §8).
+    pub early_data: bool
     // private fields omitted
 }</pre>
 <p>What a client of the handshake is configured with.</p>
@@ -1063,6 +1114,11 @@ packets carry its messages and which keys protect them.</p>
     /// Empty, a listener makes a random key of its own, and its tickets
     /// end with it; a handshake made by server_handshake sends none.
     pub ticket_keys: <a href="prelude.html#List">List</a>[string]
+    /// Whether to take early data (0-RTT): once per ticket, within ten
+    /// seconds of the age the ticket claims, and only with the
+    /// listener&#39;s own ticket key (ticket_keys empty), whose tickets no
+    /// other server opens. Off by default (RFC 8446 §8).
+    pub early_data: bool
 }</pre>
 <p>What a server of the handshake is configured with.</p>
 <h3 id="Handshake"><a href="#Handshake">struct Handshake</a></h3>
