@@ -100,6 +100,7 @@ fn too_long(r: string!, asked: int, max: int) -> bool {
     return match r {
         Ok(_)                    => false
         Err(OutputTooLong(a, m)) => a == asked && m == max
+        Err(_)                   => false
     }
 }
 
@@ -142,4 +143,15 @@ fn too_long(r: string!, asked: int, max: int) -> bool {
 
 @bench fn derive_32_bytes_sha256(n: int) {
     for _ in 0..n { discard derive(sha256.hash, "input keying material", "salt", "info", 32) }
+}
+
+// expand takes a pseudorandom key at least as long as the digest (RFC
+// 5869 §2.3): a shorter one is a raw key, which goes through extract.
+@test fn expand_refuses_a_key_shorter_than_the_digest() {
+    match expand(sha256.hash, "short", "info", 32) {
+        Err(KeyTooShort(got, want)) => assert(got == 5 && want == 32, f"{got} of {want}")
+        _ => panic("a 5-byte key expanded")
+    }
+    let prk = extract(sha256.hash, "salt", "short")
+    assert(match expand(sha256.hash, prk, "info", 32) { Ok(_) => true, Err(_) => false }, "extract's output expands")
 }

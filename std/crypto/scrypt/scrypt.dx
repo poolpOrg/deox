@@ -37,6 +37,11 @@
 // What is not: the password, the salt and the key, which are strings
 // and immutable, and the block that PBKDF2 expands the password into,
 // which is a string too.
+//
+// It is a primitive, and takes whatever RFC 7914 allows: N = 2 and an
+// empty salt among them. A password to store goes to `password`, which
+// chooses the function, a random salt and a cost no lower than a floor;
+// use this package where a format fixes scrypt and its parameters.
 import "crypto/pbkdf2"
 import "crypto/sha256"
 import "crypto/subtle"
