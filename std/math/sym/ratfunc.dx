@@ -276,9 +276,9 @@ fn poly1_expr(f: poly.Poly[bigint.Int], x: Expr) -> Expr {
 
 /// e factored: a rational function in one symbol into irreducible
 /// factors over the rationals, as SymPy's factor writes it, 2*(x - 1)*(x
-/// + 1) and (x - 1)*(x + 1)/2; in several generators, its numerator's
-/// and denominator's contents and square-free parts taken out, but not
-/// fully factored. A rational coefficient beside a single sum keeps the
+/// + 1) and (x - 1)*(x + 1)/2; in several generators the same, by
+/// math/poly's mfactor, (x*y - 1)*(x*y + 1) for x**2*y**2 - 1. A
+/// rational coefficient beside a single sum keeps the
 /// sum, 2*(x + 1), as SymPy's does, a form the canonical constructors
 /// would distribute.
 pub fn factor(e: Expr) -> Expr {
@@ -295,8 +295,8 @@ pub fn factor(e: Expr) -> Expr {
         for (f, k) in ps { fs.push(make_pow(poly1_expr(f, gens[0]), integer(k as int))) }
         for (f, k) in ds { fs.push(make_pow(poly1_expr(f, gens[0]), integer(-(k as int)))) }
     } else {
-        let (cp, ps) = poly.msquare_free(p)
-        let (cd, ds) = poly.msquare_free(d)
+        let (cp, ps) = poly.mfactor(p)
+        let (cd, ds) = poly.mfactor(d)
         coeff = cp / cd
         for (f, k) in ps { fs.push(make_pow(from_poly(f, gens[..]), integer(k as int))) }
         for (f, k) in ds { fs.push(make_pow(from_poly(f, gens[..]), integer(-(k as int)))) }

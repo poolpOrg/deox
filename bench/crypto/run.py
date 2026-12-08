@@ -7,9 +7,9 @@ every build computes the same digests, sealed messages, shared secrets,
 keys and signatures, and only then times each. The hashes (SHA-256,
 SHA-512, BLAKE2b-512, BLAKE2s-256) and the AEADs' seal (AES-128 and
 AES-256 in GCM and GCM-SIV, ChaCha20-Poly1305) run over 64 bytes,
-1 KiB, 16 KiB and 1 MiB, in MB (10^6 bytes) a second; X25519, Ed25519
-signing and verification, ML-KEM-768 and ML-DSA-65 one operation at a
-time, in µs an operation. The tables go to stdout and
+511 bytes, 1 KiB, 1400 bytes, 16 KiB and 1 MiB, in MB (10^6 bytes) a
+second; X25519, Ed25519 signing and verification, ML-KEM-768 and
+ML-DSA-65 one operation at a time, in µs an operation. The tables go to stdout and
 bench/out/crypto.md.
 
     python3 bench/crypto/run.py [--ms N] [--runs N] [--check]
@@ -119,7 +119,7 @@ def main():
             ratio = f"{r['OpenSSL'] / r['deox C backend']:.1f}×" if "OpenSSL" in r else "—"
             oprows.append(f"| {NAMES[name]} | {cells} | {ratio} |")
             continue
-        size = f"{n // 1024} KiB" if n >= 1024 and n < 1 << 20 else (f"{n >> 20} MiB" if n >= 1 << 20 else f"{n} B")
+        size = f"{n >> 20} MiB" if n % (1 << 20) == 0 else (f"{n // 1024} KiB" if n % 1024 == 0 else f"{n} B")
         cells = " | ".join(f"{r[l]:,.1f}" if l in r else "—" for l in labels)
         ratio = f"{r['OpenSSL'] / r['deox C backend']:.1f}×" if "OpenSSL" in r else "—"
         rows.append(f"| {NAMES[name]} | {size} | {cells} | {ratio} |")
