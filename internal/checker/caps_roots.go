@@ -147,7 +147,7 @@ var stdRoots = map[string]map[Cap]string{
 			X509_STORE_set_default_paths X509_VERIFY_PARAM_set1_host
 			X509_VERIFY_PARAM_set1_ip X509_VERIFY_PARAM_set_flags
 			X509_VERIFY_PARAM_set_hostflags X509_VERIFY_PARAM_set_purpose
-			X509_VERIFY_PARAM_set_time X509_add_ext X509_check_host X509_check_ip X509_free
+			X509_VERIFY_PARAM_set_auth_level X509_VERIFY_PARAM_set_time X509_add_ext X509_check_host X509_check_ip X509_free
 			X509_get0_authority_key_id X509_get0_notAfter
 			X509_get0_notBefore X509_get0_serialNumber
 			X509_get0_subject_key_id X509_get_X509_PUBKEY X509_get_ext_d2i
