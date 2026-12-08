@@ -193,3 +193,102 @@ func TestDropWipesInPlace(t *testing.T) {
 		run(t, compileLLVM(t, bc+dropInPlaceHooks, ll, Links(info)...))
 	})
 }
+
+// collectedCycleSource builds a cycle of two boxes of Ring, a type with
+// a key behind @secret and a drop that does not move its receiver,
+// takes the address of one box's key, lets go of both handles and has
+// the collector free the cycle. The test's hooks log every wipe; the
+// key must lie inside one (the collector's third phase, _fshallow).
+const collectedCycleSource = `import "ffi"
+import "runtime"
+
+extern "c" fn dxtest_wiped(addr: u64, n: u64) -> ffi.c_int
+
+struct Ring {
+    @secret
+    k: [4]u64
+    next: ref mut Ring?
+}
+
+fn (r: own Ring) drop() {
+    println(f"ring {r.k[0]} dropped")
+}
+
+fn main() {
+    let mut at = 0
+    {
+        let a = ref mut Ring{ k: [7, 7, 7, 7], next: None }
+        let b = ref mut Ring{ k: [8, 8, 8, 8], next: Some(a.copy()) }
+        a.next = Some(b.copy())
+        unsafe { at = ffi.address(&a.k) }
+    }
+    runtime.collect_cycles()
+    let mut wiped: ffi.c_int = 0
+    unsafe { wiped = dxtest_wiped(at as u64, 32) }
+    println(f"wiped {wiped == 1}")
+}
+`
+
+// wipeLogged has the program's calls of dx_rt_wipe go through a hook
+// that logs each range before it wipes it, and appends dxtest_wiped,
+// which says whether a logged range covered [addr, addr + n). The
+// collector frees a cycle's boxes right after its last phase, so the
+// bytes cannot be read after: the log is what is left of the wipe.
+func wipeLogged(c string) string {
+	c = strings.ReplaceAll(c, "dx_rt_wipe(", "dxtest_rt_wipe(")
+	c = strings.Replace(c, "#include \"deox.h\"", "#include \"deox.h\"\nvoid dxtest_rt_wipe(void *p, dx_size n);", 1)
+	return c + `
+static uintptr_t dxtest_log[4096][2];
+static int dxtest_n;
+void dxtest_rt_wipe(void *p, dx_size n) {
+	if (dxtest_n < 4096) { dxtest_log[dxtest_n][0] = (uintptr_t)p; dxtest_log[dxtest_n][1] = n; dxtest_n++; }
+	dx_rt_wipe(p, n);
+}
+int dxtest_wiped(uint64_t a, uint64_t n) {
+	for (int i = 0; i < dxtest_n; i++)
+		if (dxtest_log[i][0] <= a && a + n <= dxtest_log[i][0] + dxtest_log[i][1]) return 1;
+	return 0;
+}
+`
+}
+
+// TestCollectedCycleWiped runs collectedCycleSource under both backends:
+// both drops run, and the key of the collected box was wiped where it
+// lay before the box was freed.
+func TestCollectedCycleWiped(t *testing.T) {
+	needCC(t)
+	t.Parallel()
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "cycle.dx", []byte(collectedCycleSource))
+	if len(errs) > 0 {
+		t.Fatalf("check: %v", errs[0])
+	}
+	run := func(t *testing.T, bin string) {
+		got, err := exec.Command(bin).CombinedOutput()
+		if err != nil {
+			t.Fatalf("run: %v\n%s", err, got)
+		}
+		lines := strings.Split(strings.TrimSpace(string(got)), "\n")
+		if len(lines) != 3 || lines[2] != "wiped true" || !strings.Contains(string(got), "ring 7 dropped") || !strings.Contains(string(got), "ring 8 dropped") {
+			t.Errorf("got %q: want both rings dropped, then wiped true", got)
+		}
+	}
+	t.Run("c", func(t *testing.T) {
+		t.Parallel()
+		c, err := Generate(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run(t, compileC(t, wipeLogged(c), Links(info)...))
+	})
+	t.Run("llvm", func(t *testing.T) {
+		t.Parallel()
+		if _, err := exec.LookPath(clangPath()); err != nil {
+			t.Skip("no clang")
+		}
+		bc, ll, err := GenerateLLVM(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run(t, compileLLVM(t, wipeLogged(bc), ll, Links(info)...))
+	})
+}
