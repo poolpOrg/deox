@@ -1120,9 +1120,11 @@ A seal of 511 bytes takes 330 ns, and one of 512 takes 134. A packet of
 
 - **Small messages.** At 64 bytes the time is spread:
   - 25% is `gcm128`;
-  - 24 to 30% is in the caller around the call, which copies the
-    `Cipher`, passed by value, about 80 bytes, onto the stack, and
-    receives the `Result` through memory;
+  - 24 to 30% is in the caller around the call. Step 4 found what
+    it is. The receiver is passed by pointer, not copied. The time
+    goes to the `Result`, which the C backend builds field by field
+    and then copies whole: its loads read what narrower stores have
+    just written, and the core cannot forward those stores to them;
   - the rest is in seven small functions, each a few percent: `seal`
     and `gcm` dispatching, `seal512` and `ghash512` entered for no
     whole group, `ghash` of the empty associated data, and the CPU
@@ -1196,6 +1198,39 @@ A seal of 511 bytes takes 330 ns, and one of 512 takes 134. A packet of
    Expected: 64 bytes from 1.5 (seal) and 2.0 (open) to about 1.1. The
    allocation is 10 to 30% at 1 KiB, where whether it counts is the
    API's question, not the kernel's. Small to medium.
+
+   *Done, the part inside the package.* There was no copy of the
+   `Cipher` to save: the receiver goes by pointer. What the profile
+   found was work done for nothing. Three changes remove it, each
+   chosen by a length, which is public:
+   - **The empty associated data:** `absorb` returns at once when
+     there is none. Its calls into the kernels' dispatch took a tenth
+     of a short seal.
+   - **The wide kernels:** they are not called for a message under
+     their smallest group, 16 blocks, where they had nothing to do.
+   - **`word`:** it is `binary.u64_be`, one load and one bounds check
+     where it had eight of each.
+
+   In cycles a call against main (best of five, load average 20 to
+   22): seal 1.37× faster at 64 bytes and 1.23× at 100; open 1.34× and
+   1.20×; 1 KiB 1.04 to 1.05×. The 64-byte seal is then about 1.2
+   times OpenSSL's cycles.
+
+   What is left at short lengths is the result. An experiment that
+   appended to a buffer the caller reuses, without the `Result` or the
+   allocation, took this many cycles a call against this step's seal:
+
+   | bytes | OpenSSL | seal | appending | ratio |
+   |---:|---:|---:|---:|---:|
+   | 64 | 311 | 372 | 206 | 1.81× |
+   | 100 | 338 | 569 | 429 | 1.33× |
+   | 1024 | 585 | 679 | 445 | 1.53× |
+   | 16384 | 2935 | 3769 | 3490 | 1.08× |
+
+   It is not built. It is public API, so it waits on the user's
+   decision. Part of its gain is the `Result`'s stall, which a change
+   to the C backend would recover for every function that returns
+   one.
 
 5. **arm64.** The same measurements and the same tail and reduction on
    PMULL and the AES instructions, #1248's step 4.

@@ -66,6 +66,7 @@ import "crypto/aead"
 import "crypto/aes"
 import "crypto/hmac"
 import "crypto/internal/aesgcm_hw"
+import "encoding/binary"
 import "internal/ct"
 
 /// The size of a key in bytes for AES-256-GCM; `seal` and `new` also
@@ -123,11 +124,10 @@ fn convert[T](r: Result[T, aes.Error]) -> Result[T, aead.Error] {
     }
 }
 
-// The eight bytes of s at `at` as a big-endian word.
-fn word(s: string, at: int) -> u64 {
-    return (s[at] as u64 << 56) | (s[at + 1] as u64 << 48) | (s[at + 2] as u64 << 40) | (s[at + 3] as u64 << 32) |
-        (s[at + 4] as u64 << 24) | (s[at + 5] as u64 << 16) | (s[at + 6] as u64 << 8) | s[at + 7] as u64
-}
+// The eight bytes of s at `at` as a big-endian word: one load and one
+// check of the bounds, where eight of each cost a tenth of a short
+// open (#1248, step 4).
+fn word(s: string, at: int) -> u64 => binary.u64_be(s, at)
 
 // The multiplication below, bmul, rev and mix, follows BearSSL's
 // ghash_ctmul64 (src/hash/ghash_ctmul64.c), Copyright (c) 2016 Thomas
@@ -215,6 +215,9 @@ fn (c: Cipher) mix(y: mut [2]u64, b1: u64, b0: u64) {
 // Folds data into the GHASH state, the last block padded with zeros.
 fn (c: Cipher) absorb(y: mut [2]u64, data: string) {
     let n = data.len()
+    // Nothing, as most associated data is: the calls below cost a
+    // tenth of a short seal (#1248, step 4).
+    if n == 0 { return }
     let mut at: int = 0
     if clmul_hw() {
         let mut wide: int = 0
@@ -337,7 +340,12 @@ pub fn (c: Cipher) seal_short_nonce(nonce: string, plaintext: string, aad: strin
             let mut y: [2]u64 = [0, 0]
             c.absorb(&y, aad)
             let mut done: int = 0
-            if let Some(p) = c.wide { done = aesgcm_hw.seal(k, p, high, next_block(low), &y, plaintext, &out) }
+            // The wide kernels' smallest group is 16 blocks: under it
+            // they have nothing to do, and the call costs a tenth of a
+            // short message.
+            if n >= 256 {
+                if let Some(p) = c.wide { done = aesgcm_hw.seal(k, p, high, next_block(low), &y, plaintext, &out) }
+            }
             if aesgcm_hw.gcm(k, c.hp, high, low, &y, plaintext, done, &out, true, aad.len() as u64 << 3, n as u64 << 3) {
                 return Ok(out)
             }
@@ -401,7 +409,12 @@ pub fn (c: Cipher) open_short_nonce(nonce: string, sealed: string, aad: string) 
             let mut y: [2]u64 = [0, 0]
             c.absorb(&y, aad)
             let mut done: int = 0
-            if let Some(p) = c.wide { done = aesgcm_hw.open(k, p, high, next_block(low), &y, ciphertext, &out) }
+            // The wide kernels' smallest group is 16 blocks: under it
+            // they have nothing to do, and the call costs a tenth of a
+            // short message.
+            if n >= 256 {
+                if let Some(p) = c.wide { done = aesgcm_hw.open(k, p, high, next_block(low), &y, ciphertext, &out) }
+            }
             if aesgcm_hw.gcm(k, c.hp, high, low, &y, ciphertext, done, &out, false, aad.len() as u64 << 3, n as u64 << 3) {
                 // Both words compared at once, with no branch before
                 // the answer, which is public: the time does not depend
