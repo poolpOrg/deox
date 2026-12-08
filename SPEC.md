@@ -5609,7 +5609,10 @@ later steps.
   each with the line of the body that decided it; and each function
   or value that lends where a type that keeps is wanted (§2.9), hinted
   `adapter` before it, whose adapter drops what it was given after
-  the call. Nothing written is shown. The copy of a shared buffer on
+  the call. And it lists each function whose result is a part of a
+  parameter by its body with nothing written (#608 step 11), hinted
+  `borrow` before its result type, the line saying `-> borrow T from
+  p` and the return that decided it. Nothing written is shown. The copy of a shared buffer on
   its first change is not shown yet.
 - **Debugging** (`deox build -g`, C backend). The generated C carries
   `#line` directives, so gdb and lldb see the `.dx` source: `break

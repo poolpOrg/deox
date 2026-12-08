@@ -478,11 +478,12 @@ func TestOrganizeImports(t *testing.T) {
 // TestInlayHintsInferred checks the hints for what the checker read
 // from bodies (#608 step 15): "own" before the type of a parameter a
 // body keeps, ": copyable" after a type parameter a body asks it of,
-// and "adapter" before a function that lends where a keeping type is
-// wanted, each with deox explain's line as its tooltip; nothing for a
-// mode written.
+// "adapter" before a function that lends where a keeping type is
+// wanted, and "borrow" before the result type of a function whose
+// result is a part of a parameter (step 11), each with deox explain's
+// line as its tooltip; nothing for a mode written.
 func TestInlayHintsInferred(t *testing.T) {
-	src := "struct Conn {\n    id: int\n}\n\nfn (c: own Conn) drop() => println(f\"{c.id}\")\n\nstruct Pool {\n    held: List[Conn]\n}\n\nfn (p: mut Pool) add(c: Conn) {\n    p.held.push(c)\n}\n\nfn twice[T](x: T) -> List[T] {\n    let y = x\n    return [y, y]\n}\n\nfn reads(c: Conn) -> int => c.id\n\nfn apply(f: fn(own Conn) -> int, c: Conn) -> int => f(c)\n\nfn main() {\n    let mut p = Pool{ held: [] }\n    p.add(Conn{ id: 1 })\n    let n = apply(reads, Conn{ id: 3 })\n    println(f\"{twice(n).len()}\")\n}\n"
+	src := "struct Conn {\n    id: int\n}\n\nfn (c: own Conn) drop() => println(f\"{c.id}\")\n\nstruct Pool {\n    held: List[Conn]\n}\n\nfn (p: mut Pool) add(c: Conn) {\n    p.held.push(c)\n}\n\nfn twice[T](x: T) -> List[T] {\n    let y = x\n    return [y, y]\n}\n\nfn reads(c: Conn) -> int => c.id\n\nstruct Tag {\n    name: string\n}\n\nfn name_of(t: Tag) -> string => t.name\n\nfn apply(f: fn(own Conn) -> int, c: Conn) -> int => f(c)\n\nfn main() {\n    let mut p = Pool{ held: [] }\n    p.add(Conn{ id: 1 })\n    let n = apply(reads, Conn{ id: 3 })\n    println(f\"{twice(n).len()} {name_of(Tag{ name: \"t\" })}\")\n}\n"
 	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
@@ -507,6 +508,9 @@ func TestInlayHintsInferred(t *testing.T) {
 		p("twice[T]", 7) + " : copyable": "twice asks T: copyable, read from line",
 		p("apply(reads", 6) + " adapter": "reads lends c, a Conn, where fn(own Conn) -> int keeps it",
 		p("return [y, y]", 8) + " copy":  "is copied",
+		// #608 step 11: a result that is a part of a parameter by its
+		// body, hinted where borrow would be written.
+		p("string => t.name", 0) + " borrow": "name_of returns a part of t, read from line",
 	}
 	for k, tip := range want {
 		if !strings.Contains(got[k], tip) {
@@ -522,7 +526,9 @@ func TestInlayHintsInferred(t *testing.T) {
 }
 
 func TestInlayHints(t *testing.T) {
-	src := "struct P {\n    x: int\n}\n\nfn mix(first: int, second: string) -> string {\n    return second\n}\n\nfn main() {\n    let a = mix(1, \"s\")\n    let b: string = mix(first: 2, second: \"t\")\n    let second = \"u\"\n    let mut c = mix(3, second)\n    let p = P{ x: 1 }\n    let n = 7\n    println(f\"{a}{b}{c}{p.x}{n}\")\n}\n"
+	// mix is pub, so that its result stays its own (#608 step 11): a
+	// private one would return a part of second with no count.
+	src := "struct P {\n    x: int\n}\n\npub fn mix(first: int, second: string) -> string {\n    return second\n}\n\nfn main() {\n    let a = mix(1, \"s\")\n    let b: string = mix(first: 2, second: \"t\")\n    let second = \"u\"\n    let mut c = mix(3, second)\n    let p = P{ x: 1 }\n    let n = 7\n    println(f\"{a}{b}{c}{p.x}{n}\")\n}\n"
 	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()

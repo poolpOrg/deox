@@ -431,7 +431,9 @@ type Note struct {
 	// Hint is the word shown in the text: "copy" before a copied
 	// value, "own" before the type of a parameter the body keeps,
 	// ": copyable" after a type parameter the body asks it of,
-	// "adapter" before a function or value an adapter stands for.
+	// "adapter" before a function or value an adapter stands for,
+	// "borrow" before the result type of a function whose result is a
+	// part of a parameter by its body (#608 step 11).
 	Hint string
 	// PadRight says a space follows the hint: it comes before what
 	// it is about.
@@ -456,6 +458,7 @@ func (info *Info) NotesIn(d ast.Decl) []Note {
 		if fn := info.Funcs[fd]; fn != nil {
 			out = append(out, info.keepNotes(fd, fn)...)
 			out = append(out, info.askNotes(fd, fn)...)
+			out = append(out, info.lieNotes(fd, fn)...)
 		}
 	}
 	walkChildren(d, func(n any) bool {
@@ -515,6 +518,26 @@ func (info *Info) keepNotes(fd *ast.FuncDecl, fn *types.Func) []Note {
 		out = append(out, Note{Pos: at, Hint: "own", PadRight: true, Text: fmt.Sprintf("%s keeps %s, %s: a caller's value moves into the call", funcLabel(fd, fn), what, why)})
 	}
 	return out
+}
+
+// lieNotes is the result fn returns as a part of a parameter, by its
+// body and with nothing written (#608 step 11, part 2b-i): placed
+// before the result type, where `borrow` would be written, and saying
+// the whole of what would be, `-> borrow T from p`.
+func (info *Info) lieNotes(fd *ast.FuncDecl, fn *types.Func) []Note {
+	sig := fn.Sig
+	if fd.ResultBorrow || fd.Result == nil || sig == nil || !sig.ResultBorrow || sig.From == "" {
+		return nil
+	}
+	in, ok := info.Lies[fn]
+	if !ok || in.Param != sig.From {
+		return nil
+	}
+	what := in.Param
+	if in.Recv {
+		what = "its receiver " + in.Param
+	}
+	return []Note{{Pos: fd.Result.Pos(), Hint: "borrow", PadRight: true, Text: fmt.Sprintf("%s returns a part of %s, read from line %d of its body: -> borrow %s from %s, with no count taken; a caller reads it where it lies", funcLabel(fd, fn), what, in.Line, sig.Result, in.Param)}}
 }
 
 // askNotes are the marker bounds fn's body asks of its type
