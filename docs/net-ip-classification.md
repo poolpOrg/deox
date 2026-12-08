@@ -4,8 +4,8 @@ Status: approved by the user with its four recommendations. Built:
 step 2, `Ip`, `parse_ip`, the classification and `read_host` (#1265),
 and x509 calling `parse_ip` (#1273); and U4, `url.parse` reading a
 numeric host as `read_host` does; step 3, `resolve` and `dial_ip`
-(#1286); step 4, the policy `Allow` (#1289); step 5, the clients.
-Step 6 is not built yet.
+(#1286); step 4, the policy `Allow` (#1289); step 5, the clients
+(#1293); step 6, HTTP/3 under a policy. Every step is built.
 
 It answers a gap that soundness hunt 14 found beside its U4: std gave a
 program no way to ask whether an address is an internal one. Every
@@ -176,13 +176,14 @@ each address, and `dial_ip` to one it keeps.
   addresses `allows` keeps, one after another in `resolve`'s order as
   `net.dial` tries a name's (`Allow.allowed`, `net.dial_ips_until`).
   Never the name itself: a second lookup could give another address.
-- No address allowed is an error that names the host and says the
-  policy refused it. That error differs from a name that does not
-  resolve (`NotFound`), and the difference tells whoever sees it that
-  the name resolves to an internal address: a server that fetches on a
-  user's behalf and relays its errors answers both with one message. The client does not try the name another way, nor
-  go on to a redirect's next hop: a redirect to a denied address ends
-  the call with that error, as the first request's would.
+- No address allowed is an error that names the host and says the policy
+  refused it. That error differs from a name that does not resolve
+  (`NotFound`), and the difference tells whoever sees it that the name
+  resolves to an internal address: a server that fetches on a user's
+  behalf and relays its errors answers both with one message. The client
+  does not try the name another way, nor go on to a redirect's next hop:
+  a redirect to a denied address ends the call with that error, as the
+  first request's would.
 - The check runs on every connection: each redirect's, a retry's, and a
   pool's miss. A pooled connection is keyed by its origin and by the
   policy it was made under, so that a client given another policy, or a
@@ -282,6 +283,16 @@ Each step is one pull request.
    both of wss's schemes refused before TLS.
 6. **HTTP/3**, through quic, which resolves inside quic: with the
    quic package taking an address to dial.
+
+   *Done.* quic's `dial_ip_until` (#1295) dials an address with no
+   lookup. https's HTTP/3 path, under a policy, resolves the
+   advertised authority, which may name another host than the origin,
+   keeps what `allows` keeps and dials those by address in turn within
+   `http3_timeout`; when the policy allows none, the origin stays on
+   TCP under the same policy, and the advertisement is not marked
+   broken. The HTTP/3 pool is keyed by origin and policy, as the
+   HTTP/2 one. Test: HTTP/3 to the allowed address, and a copy under
+   `allow_public` refused, with no HTTP/3 connection reused or dialed.
 
 ## Choices for the user
 
