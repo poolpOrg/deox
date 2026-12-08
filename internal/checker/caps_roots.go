@@ -311,7 +311,7 @@ var stdRoots = map[string]map[Cap]string{
 			Map.upsert Map.values Map.with_capacity Mask.all Mask.any
 			Mask.bitand Mask.bitnot Mask.bitor Mask.bits Mask.bitxor
 			Mask.choose Mask.count Mask.equals Mask.first Mask.format
-			Mask.splat Result.wrap Simd.add Simd.bitand Simd.bitnot
+			Mask.splat Result.wrap Error.cause Simd.add Simd.bitand Simd.bitnot
 			Simd.bitor Simd.bitxor Simd.checked_add Simd.checked_mul
 			Simd.checked_sub Simd.div Simd.eq Simd.equals Simd.format
 			Simd.ge Simd.gt Simd.le Simd.lt Simd.mul Simd.ne Simd.neg
@@ -328,13 +328,15 @@ var stdRoots = map[string]map[Cap]string{
 	},
 	"runtime": {
 		CapFS: `start_cpu_profile write_heap_profile`,
-		// dx_context_switch and dx_context_margin: a freestanding
-		// build's, the runtime's words for the running stack switched
-		// with a program's own stacks, and its margin (#1057); they name
-		// nothing of the system.
-		0: `collect_cycles dump_tasks dx_context_margin dx_context_switch
-			is_main_thread live_boxes main_thread main_thread_get
-			stack_remaining stop_cpu_profile with_stack with_stack_get`,
+		// dx_context_switch, dx_context_margin and dx_context_state: a
+		// freestanding build's, the runtime's words for the running stack
+		// switched with a program's own stacks, its margin, and a
+		// context's roots and cells (#1057); they name nothing of the
+		// system.
+		0: `collect_cycles dump_tasks dx_context_margin dx_context_state
+			dx_context_switch is_main_thread live_boxes main_thread
+			main_thread_get stack_remaining stop_cpu_profile with_stack
+			with_stack_get`,
 	},
 	"runtime/sim": {
 		0: `buggify heal_all host_enter host_leave set_disk set_latency

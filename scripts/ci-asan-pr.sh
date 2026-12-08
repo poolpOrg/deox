@@ -8,13 +8,9 @@
 # 97-byte leak that only the main job saw; a leak in std/net/quic's
 # client channels showed on LLVM alone and reached main unseen (#1363).
 #
-# On LLVM this covers less than on C: `deox test` hands clang the
-# backend's IR without the sanitize_address attribute (`deox build`
-# adds it, cmd/deox/irharden.go), so only the runtime's C and its
-# allocations are instrumented: leaks and double frees, not an overflow
-# or a use after free in the generated code, and UBSan never applies to
-# IR. The asm lane's driver change puts the attributes on; nothing here
-# changes then.
+# On LLVM, ASan instruments the backend's IR as well as the runtime's C
+# (#1371, internal/irharden); UBSan's checks are written by clang's C
+# front end, so on LLVM they cover the runtime's C alone.
 #
 #   scripts/ci-asan-pr.sh DEOX FILE
 #
