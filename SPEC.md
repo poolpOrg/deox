@@ -216,6 +216,19 @@ synchronisation. There is no background collector thread, no idle
 trigger, and no stop-the-world anywhere in the runtime; that is a rule,
 not an optimisation.
 
+**Destructors in a collected cycle.** The collector ends a cycle in
+three steps. First every member's own `drop` runs, once, with the
+whole cycle intact: a destructor may read any other member through the
+handles it holds, and finds it whole, its fields not yet released. A
+`drop` that takes its receiver apart (`let T{ ... } = x`) releases its
+fields as it goes, and runs after the others. Then the members' fields
+are released, then their memory. A destructor that keeps a handle to a
+member, in something outside the cycle, keeps that member alive and
+what it reaches; such a member's `drop` has run, and it is not dropped
+a second time: when its last handle goes, its fields are released and
+nothing more. A weak handle to a member reads as gone from the moment
+the collection starts, unless a destructor has kept the member.
+
 There are no weak handles. A back-pointer is an ordinary `shared T`,
 and the collector reclaims the cycle it makes.
 
