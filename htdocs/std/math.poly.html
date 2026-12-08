@@ -80,7 +80,8 @@ content, primitive part, the gcd by subresultants, and the resultant
 and discriminant through the rationals.</p>
 <p>Factoring in several variables (docs/factoring.md): the square-free
 decomposition of an MPoly, and its irreducible factors over the
-integers and the rationals in one and two variables. Two variables
+integers and the rationals in any number of variables, three and
+more through Kronecker&#39;s substitution onto two. Two variables
 are factored by evaluation and Hensel lifting: the polynomial at a
 point for one variable is factored in the other with factor_q, and
 the factors are lifted back one power of the first at a time, with
@@ -316,14 +317,14 @@ same, recursively, for its content in the others. p is the content
 times the product of the parts to their multiplicities.</p>
 <h3 id="mfactor"><a href="#mfactor">fn mfactor</a></h3>
 <pre>pub fn mfactor(p: <a href="#MPoly">MPoly</a>) -&gt; (<a href="math.rational.html#Rational">rational.Rational</a>, <a href="prelude.html#List">List</a>[(<a href="#MPoly">MPoly</a>, u32)])</pre>
-<p>The factorization of p over the rationals, in one or two variables:
+<p>The factorization of p over the rationals, in any number of
+variables:
 its content, a rational signed so that the factors have positive
 leading coefficients (in graded reverse lexicographic order), and
 its irreducible factors over the integers, primitive, each with its
 multiplicity, ordered by total degree and then by their terms. p is
 the content times the product of the factors to their
-multiplicities, which is checked before it returns. A polynomial in
-three variables or more is a panic, until #1255&#39;s next step.</p>
+multiplicities, which is checked before it returns.</p>
 <h3 id="mzero"><a href="#mzero">fn mzero</a></h3>
 <pre>pub fn mzero(n: int) -&gt; <a href="#MPoly">MPoly</a></pre>
 <p>The zero polynomial in n variables.</p>
