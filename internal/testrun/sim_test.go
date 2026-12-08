@@ -34,10 +34,15 @@ func TestSimLostUpdate(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "bank_test.dx"), src, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// Absolute: the test changes directory before its last runs.
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
 	run := func(sched []uint64) (*Result, string) {
 		t.Helper()
 		var out strings.Builder
-		res, err := Run(Options{StdRoot: "../../std", Timeout: 30 * time.Second, Sched: sched}, dir, &out)
+		res, err := Run(Options{StdRoot: std, Timeout: 30 * time.Second, Sched: sched}, dir, &out)
 		if err != nil {
 			t.Fatalf("%v\n%s", err, out.String())
 		}
@@ -76,6 +81,19 @@ func TestSimLostUpdate(t *testing.T) {
 	res, again := run(nil)
 	if res.Failed != 1 || !strings.Contains(again, "FAIL keeps_every_deposit (replaying "+kept+")\n") || !strings.Contains(again, panicked) {
 		t.Errorf("with %s kept: want it replayed and failing:\n%s", kept, again)
+	}
+	// The same with the package named relative to another directory, as
+	// `deox test std/net/quic` from the repository's root names it: the
+	// test binary runs in the package, and the replay must still find
+	// the file, not fail with "cannot read" it.
+	t.Chdir(filepath.Dir(dir))
+	var fromAbove strings.Builder
+	res, err = Run(Options{StdRoot: std, Timeout: 30 * time.Second}, filepath.Base(dir), &fromAbove)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, fromAbove.String())
+	}
+	if above := fromAbove.String(); res.Failed != 1 || strings.Contains(above, "cannot read") || !strings.Contains(above, "FAIL keeps_every_deposit (replaying "+kept+")\n") || !strings.Contains(above, panicked) {
+		t.Errorf("with %s kept, run from %s as %s: want it replayed and failing:\n%s", kept, filepath.Dir(dir), filepath.Base(dir), above)
 	}
 	if err := os.RemoveAll(filepath.Join(dir, "testdata")); err != nil {
 		t.Fatal(err)
