@@ -69,6 +69,24 @@ install() {
 	$sudo apt-get "${opts[@]}" install -y -q "$@"
 }
 
+# A download with a bound on the whole of it: apt's own timeout and
+# retries are per file, and a mirror that answers each file slowly kept
+# one install busy for 25 minutes, file after file (8 December, the
+# driver job). Past the bound the mirror is left for the archive's own
+# server, and the lists are fetched again from it below.
+download() {
+	local rc=0
+	$sudo timeout 480 apt-get "${opts[@]}" install -y -q "$@" || rc=$?
+	if [ "$rc" -eq 124 ]; then
+		echo "the download took over eight minutes; leaving the mirror for archive.ubuntu.com" >&2
+		$sudo sed -i -E 's#https?://[^ /]*archive\.ubuntu\.com/ubuntu#http://archive.ubuntu.com/ubuntu#g' \
+			/etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2> /dev/null || true
+		# Stopped while unpacking, dpkg is left half-configured.
+		$sudo dpkg --configure -a || true
+	fi
+	return "$rc"
+}
+
 have_debs() {
 	[ -n "$archives" ] && ls "$archives"/*.deb > /dev/null 2>&1
 }
@@ -80,7 +98,7 @@ if [ -z "$marker" ] || [ ! -e "$marker" ]; then
 	# package in hand before it unpacks the first.
 	if have_debs && install --no-download "$@"; then
 		how="from the packages kept, fetching nothing"
-	elif [ -n "$archives" ] && install "$@"; then
+	elif [ -n "$archives" ] && download "$@"; then
 		how="downloading what the image's lists name"
 	fi
 fi
