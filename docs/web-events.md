@@ -387,11 +387,16 @@ code that exists.
    it writes a prevent mark for it. That listener stops the default
    during the dispatch when the target, or an element around it in the
    mount, has the mark, so a form no handler hears is still not sent.
-   The event's own listener finds the nearest stop mark and gives its
-   depth with the record, and `sends` skips the handlers above it. On
-   main's pages that use none of these, examples/web is unchanged.
-   examples/todo's module grows 353 bytes gzipped (C) and 156 (LLVM)
-   for that depth, and ui_wasi.js 724. Test:
+   The event's own listener finds the nearest stop mark. It puts its
+   depth in the path's first index, which is the root's and always 0,
+   and `sends` skips the handlers above that depth. prevent and
+   prevent_keys cost the module nothing. stop_propagation cannot: the
+   walk that would skip the handlers is deox's, and it is one parameter
+   and one comparison. examples/web is unchanged. examples/todo's
+   module grows 122 bytes (C) and 116 (LLVM), from 427,962 and 425,761.
+   Gzipped that is 247 and 167 bytes, more than the bytes added, since
+   the functions move. ui_wasi.js grows 659 bytes gzipped, 251 of them
+   the key syntax of prevent_keys. Test:
    `TestUIDefaultsBrowser`, a page whose `Mod+s`, ArrowUp and Space are
    stopped and whose `a` and Shift+ArrowUp are not, with a mark the view
    adds and takes away, a form no handler hears, and a delete button

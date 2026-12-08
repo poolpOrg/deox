@@ -522,7 +522,9 @@ pub fn on_enter[M](m: M) -> Attr[M] => on_key("Enter", m)
 ///     ui.el("form", [ui.on("submit", Save), ui.prevent("submit")], fields)
 ///
 /// The handlers of the event still hear it. The page stops it while
-/// the browser dispatches the event, before any update has run.
+/// the browser dispatches the event, before any update has run. A form
+/// whose submit is handled (on, on_submit, on_event) is not sent
+/// anyway: prevent("submit") is for a form no handler hears.
 pub fn prevent[M](event: string) -> Attr[M] {
     must_name("the event", event)
     return Attr[M]{ kind: Kind.Flag, name: f"data-ui-prevent-{event}", value: "", handler: None }
@@ -539,7 +541,11 @@ pub fn prevent[M](event: string) -> Attr[M] {
 ///     ui.prevent_keys(["Mod+s", "ArrowUp", "ArrowDown", "Space"])
 ///
 /// stops the save dialog, and the scroll by arrow or space, and not a
-/// Shift+ArrowUp. An element takes one prevent_keys, the last one given.
+/// Shift+ArrowUp. The key is what the keyboard event's key holds, which
+/// for a key that writes is the character written, with the modifier
+/// keys applied: Shift+1 is "Shift+!" on most layouts, and Option+s on
+/// a Mac is "Alt+ß". An element takes one prevent_keys, the last one
+/// given.
 pub fn prevent_keys[M](keys: List[string]) -> Attr[M] {
     for k in keys { must_key(k) }
     return Attr[M]{ kind: Kind.Plain, name: "data-ui-keys", value: strings.join(keys, " "), handler: None }

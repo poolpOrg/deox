@@ -84,11 +84,9 @@ export function ring_at_frame(mount, bell) {
   else bell.dispatchEvent(new Event("ring"));
 }
 
-// What ui.prevent and ui.prevent_keys stop: a listener on the mount for
-// each event named, added when an element is first given the mark, that
-// stops the default while the browser dispatches the event when the
-// target or an element around it, in the mount, has the mark. The marks
-// are the document's: they hold as long as the elements have them.
+// ui.prevent and ui.prevent_keys: a listener on the mount for each
+// event marked, added with the first mark, that stops the default when
+// the target or an element around it has the mark.
 let applying = null;
 const guards = new WeakMap();
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -108,8 +106,7 @@ function guard(mount, name) {
   }, true);
 }
 
-// Whether the keyboard event is one of the keys named, as ui.dx's
-// prevent_keys names them, apart by spaces.
+// Whether the keyboard event is one of keys (ui.dx's prevent_keys).
 function keyed(keys, ev) {
   if (!keys || typeof ev.key !== "string") return false;
   return keys.split(" ").some((k) => {
@@ -317,15 +314,14 @@ export function listen_events(mount, bell, name) {
     }
     const path = path_to(mount, target);
     if (path !== null) {
-      // The depth of the element nearest the target that stops the
-      // event rising (ui.stop_propagation), 0 when none does.
-      let at = 0;
+      // path[0], the root's index, always 0, carries the depth of the
+      // nearest ui.stop_propagation instead.
       for (let e = target, d = path.length - 1; e && e !== mount; e = e.parentNode, d--) {
-        if (e.nodeType === 1 && e.hasAttribute("data-ui-stop-" + heard)) { at = d; break; }
+        if (e.nodeType === 1 && e.hasAttribute("data-ui-stop-" + heard)) { path[0] = d; break; }
       }
       const value = typeof target.value === "string" ? target.value : "";
       const key = typeof ev.key === "string" ? ev.key : "";
-      put(bell, { kind: EVENT, name, path, value: whole ? written(ev, value, key) : value, key, at });
+      put(bell, { kind: EVENT, name, path, value: whole ? written(ev, value, key) : value, key });
     }
     // A form that is handled is not also sent by the browser, whichever
     // kind of handler hears it.
