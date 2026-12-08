@@ -898,6 +898,16 @@ func TestPrograms(t *testing.T) {
 			wantOut: "zstd 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nlz4 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nxz 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nlzma 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nbzip2 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nround trips: true; text shrinks: true\nzstd: the output passes the limit of 100 bytes\nbzip2: the file ends early, at byte 300, in stream 1 after 0 whole block(s)\nxxh32 e2293b2f xxh64 fbcea83c8a378bf1\ncrc64 995dc9bbdf1939fa crc32 cbf43926\n",
 		},
 		{
+			// A return's value is made before the exit's cleanups, which
+			// do not change it: a secret wiped at exit, a local an
+			// onexit overwrites, a field of a dropped local, and a ?
+			// (#1290). The secret read 0 0 0 0 when the return's
+			// literal copied the local after its wipe.
+			file:    "returnorder.dx",
+			dir:     "testdata",
+			wantOut: "key done\nkey 97 98 99 100\ncounted done, c is now -1\nok 42\ndrop noisy 3\nitem 3\ndrop noisy -2\nbad item -2\nkey done\ntotal done\nok 394\nkey done\ntotal failed\ntotal done\nshort 3 of 4\n",
+		},
+		{
 			// What OpenSSL and libsodium compute for the same inputs,
 			// not what this library printed.
 			file:    "ciphers.dx",

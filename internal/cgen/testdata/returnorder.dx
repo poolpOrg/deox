@@ -1,0 +1,75 @@
+// A return builds its value before the exit's cleanups run, and they
+// cannot change it (#1290): a secret local wiped at exit, a local an
+// onexit overwrites, a field of a local that is dropped, an Err made of
+// a dropped local's text, and a ? that propagates or goes on.
+struct Noisy {
+    name: string
+}
+
+fn (n: own Noisy) drop() => println(f"drop {n.name}")
+
+struct Holder {
+    label: string
+    noisy: Noisy
+}
+
+enum E {
+    Bad(msg: string)
+    Short(got: int, want: int)
+}
+
+// A secret array, wiped where it lies when the function leaves.
+fn key(s: string) -> Result[[4]Secret[u8], E] {
+    onexit println("key done")
+    if s.len() != 4 { return Err(E.Short(got: s.len(), want: 4)) }
+    let mut out = [4]Secret[u8]{}
+    for i in 0..4 as int { out[i] = s[i] }
+    return Ok(out)
+}
+
+// An onexit that writes the local the return carries out.
+fn counted(n: int) -> Result[int, E] {
+    let mut c = n * 2
+    onexit {
+        c = -1
+        println(f"counted done, c is now {c}")
+    }
+    return Ok(c)
+}
+
+// A field of a local that is dropped at the exit, and an Err of it.
+fn label(n: int) -> Result[string, E] {
+    let h = Holder{ label: f"item {n}", noisy: Noisy{ name: f"noisy {n}" } }
+    if n < 0 { return Err(E.Bad(msg: h.label)) }
+    return Ok(h.label)
+}
+
+// A ? through the secret's function, with onexit and onerror.
+fn total(s: string) -> Result[int, E] {
+    onexit println("total done")
+    onerror println("total failed")
+    let k = key(s)?
+    let mut t = 0
+    for i in 0..4 as int { t += declassify(k[i]) as int }
+    return Ok(t)
+}
+
+fn show(r: Result[int, E]) {
+    match r {
+        Ok(v) => println(f"ok {v}"),
+        Err(E.Bad(msg)) => println(f"bad {msg}"),
+        Err(E.Short(got, want)) => println(f"short {got} of {want}"),
+    }
+}
+
+fn main() {
+    match key("abcd") {
+        Ok(k) => println(f"key {declassify(k[0])} {declassify(k[1])} {declassify(k[2])} {declassify(k[3])}"),
+        Err(_) => println("key failed"),
+    }
+    show(counted(21))
+    match label(3) { Ok(s) => println(s), Err(_) => println("label failed") }
+    match label(-2) { Ok(_) => println("label ok?"), Err(E.Bad(msg)) => println(f"bad {msg}"), Err(_) => println("other") }
+    show(total("abcd"))
+    show(total("abc"))
+}
