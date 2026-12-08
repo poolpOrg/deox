@@ -7,12 +7,15 @@
 #   scripts/ci-due.sh NAME HOURS
 #
 # Due when the workflow's work last ran on main more than HOURS ago, or
-# never. The work's last job, "the work ran", saves a cache entry of a
-# few bytes keyed due-NAME-RUN_ID when the work passed or failed; this
-# reads the newest such entry of main, one call with the read-only
-# token. (A cache entry nobody reads for a week is evicted: a weekly
-# workflow is then due, which is what it is.) Prints due=true or
-# due=false for $GITHUB_OUTPUT.
+# never. Each work job's last step ("When the work ran") saves a cache entry of a
+# few bytes keyed due-NAME-RUN_ID-... when the work passed or failed
+# (not when it was cancelled or timed out); this reads the newest such
+# entry of main, one call with the read-only token. A pull request's
+# entries are not main's and do not count. GitHub evicts an entry nobody
+# has read for seven days, which is platforms.yml's window: a lost
+# entry makes the run due, a run early at worst. An error from the API
+# fails the check, rather than reading as "due" and starting the work.
+# Prints due=true or due=false for $GITHUB_OUTPUT.
 #
 # Until 8 December the check took the workflow's last *successful run*,
 # and a run that was not due skipped its work and ended a success: each
@@ -27,8 +30,11 @@ name=${1:?usage: ci-due.sh NAME HOURS}
 hours=${2:?usage: ci-due.sh NAME HOURS}
 repo=${GITHUB_REPOSITORY:?}
 
-last=$(gh api "repos/$repo/actions/caches?key=due-$name-&ref=refs/heads/main&sort=created_at&direction=desc&per_page=1" \
-	--jq '.actions_caches[0].created_at // empty') || last=
+if ! last=$(gh api "repos/$repo/actions/caches?key=due-$name-&ref=refs/heads/main&sort=created_at&direction=desc&per_page=1" \
+	--jq '.actions_caches[0].created_at // empty'); then
+	echo "the caches API did not answer: whether a run is due is not known" >&2
+	exit 1
+fi
 if [ -n "$last" ] && [ $(($(date +%s) - $(date -d "$last" +%s))) -le $((hours * 3600)) ]; then
 	echo "not due: its work last ran at $last, under $hours hours ago" >&2
 	echo "due=false"
