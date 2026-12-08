@@ -631,6 +631,14 @@ pub struct Handshake {
     peer_chain: List[x509.Certificate]
 }
 
+/// The handshake as text: its side and the message it waits for, and
+/// none of its secrets, so that a log or a debug print never writes
+/// them out.
+pub fn (h: Handshake) format() -> string {
+    let side = if h.is_client { "client" } else { "server" }
+    return f"quic.Handshake{{{side}, expect: {h.expect:?}}}"
+}
+
 fn handshake(is_client: bool, params: Params) -> Handshake {
     let mut inbound = [string][]
     for _ in 0..(3 as int) { inbound.push("") }
