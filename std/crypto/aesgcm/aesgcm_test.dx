@@ -358,6 +358,23 @@ fn a_cipher_refuses_a_forgery_in_the_same_time(x: string) {
     assert(refused, "a forged tag is refused")
 }
 
+// open_to on a forged tag, into a string that holds a header: refused
+// in the same time whichever byte of the tag is wrong, the wipe of
+// what was decrypted into out included. The message is long enough
+// for the stitched kernels and then the four-block one.
+@ct_test(15)
+fn a_cipher_refuses_a_forgery_into_out_in_the_same_time(x: string) {
+    let c = new("a key of thirty-two public bytes") or panic("the key is 32 bytes")
+    let sealed = c.seal("twelve bytes", strings.repeat("a message of public bytes. ", 60), "aad") or panic("seal")
+    let n = sealed.len() - 16
+    let mut out = "a header"
+    let refused = match c.open_to(&out, "twelve bytes", sealed[..n] + ct.forged(sealed[n..], x), "aad") {
+        Ok(_)  => false
+        Err(_) => true
+    }
+    assert(refused && out == "a header", "a forged tag is refused, and out is as it was")
+}
+
 // A seal long enough for the stitched kernels and then the four-block
 // one, 1,620 bytes, under a key that is zeros or random, and an open of
 // what it sealed: the kernels take the same time whatever the key,
