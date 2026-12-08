@@ -269,6 +269,7 @@ static void dx_unwind(void) {
 #if defined(DX_PANIC_NO_CLEANUP)
 	return;
 #endif
+	dx_drop_unwound();
 	while (dx_pads != NULL) {
 		dx_pad *p = dx_pads;
 		dx_pads = p->prev;

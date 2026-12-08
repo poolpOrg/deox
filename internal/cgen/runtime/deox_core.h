@@ -1768,45 +1768,50 @@ void dx_cell_release(dx_hdr *h, void (*free_cell)(dx_hdr *));
  * a task's stack has no guard page: a chain a million long, dropped on
  * a task, wrote past its stack into another's.
  *
- * Each such object is dropped through DX_DROP_JOB. The outermost one,
- * the drop a statement or a scope's end makes, runs at once, as always.
- * One nested in it runs at once too where the stack has room; where
- * less than DX_DROP_SLACK is left (DX_DROP_LOW, which each runtime's
- * header defines), it is put on the task's list of drops instead. The
- * outermost drop runs that list before it returns, in place, in the
- * order the recursion would have run it: depth first, each object's
- * deferred children in their order (dx_drop_drain). So after the
- * statement, the value and all it owned are gone, as before; only an
- * object deferred where the stack was low is dropped after the rest of
- * the object that reached it, rather than in its middle. The list is
- * per task (per context, in a freestanding build), since a drop may
- * park: a task group's drop joins its tasks. It starts in the task's
- * own storage and grows on the heap only for a structure deeper than
- * the stack, by at most its depth times its fan-out; where that fails,
- * the drop panics for out of memory. */
+ * Each such object is dropped through DX_DROP_JOB, which runs its drop
+ * at once, as always, where the stack has room: one compare of the
+ * stack (DX_DROP_NEAR, which each runtime's header defines) and nothing
+ * else. Where it fires, dx_drop_near asks the stack (DX_DROP_LOW), and
+ * where less than DX_DROP_SLACK is left, dx_drop_low runs the drop
+ * there without recursing: what that drop reaches through DX_DROP_JOB,
+ * the stack still low, is put on the task's list of drops, and run
+ * from it before dx_drop_low returns, in the order the recursion would
+ * have run it: depth first, each object's deferred children in their
+ * order. So the object and all it owned are gone when its drop
+ * returns, as before; only an object deferred is dropped after the
+ * rest of the object that reached it, rather than in its middle. The
+ * list is per task (per context, in a freestanding build), since a
+ * drop may park: a task group's drop joins its tasks. It starts in the
+ * task's own storage and grows on the heap only for a structure deeper
+ * than the stack, by at most its depth times its fan-out; where that
+ * fails, the drop panics for out of memory. A dx_drops is never copied:
+ * jobs may point into its own inline_jobs. */
 typedef void (*dx_drop_fn)(void *obj, uintptr_t a, uintptr_t b);
 typedef struct { dx_drop_fn fn; void *obj; uintptr_t a, b; } dx_drop_job;
 #define DX_DROP_INLINE 8
 typedef struct dx_drops {
-	dx_size nest; /* drops in progress: 0 outside any */
+	dx_size draining; /* a dx_drop_low is running the list: defer onto it */
 	dx_drop_job *jobs;
 	dx_size n, cap;
 	dx_drop_job inline_jobs[DX_DROP_INLINE];
 } dx_drops;
-void dx_drop_defer(dx_drops *d, dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b);
-void dx_drop_drain(dx_drops *d);
-/* fn(obj, a, b): the drop of one heap object, at once, or deferred
- * where it is nested in another and the stack is low. */
+void dx_drop_near(dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b);
+void dx_drop_unwound(void);
+/* fn(obj, a, b): the drop of one heap object, at once, or, where the
+ * stack is low, through the list. On WebAssembly, where code size
+ * counts more than a call (a page is downloaded), each such drop is one
+ * call of dx_drop_out, which tests the stack: inline, the test made the
+ * drop helpers small enough to be inlined into every function that
+ * drops, and a page grew by 5%. */
+void dx_drop_out(dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b);
+#ifdef __wasm__
+#define DX_DROP_JOB(fn, obj, a, b) dx_drop_out((fn), (void *)(obj), (uintptr_t)(a), (uintptr_t)(b))
+#else
 #define DX_DROP_JOB(fn, obj, a, b) do { \
-	dx_drops *dd_ = DX_DROPS(); \
-	if (__builtin_expect(dd_->nest != 0, 1) && __builtin_expect(DX_DROP_LOW(), 0)) { \
-		dx_drop_defer(dd_, (fn), (void *)(obj), (uintptr_t)(a), (uintptr_t)(b)); \
-	} else { \
-		dd_->nest++; \
-		(fn)((void *)(obj), (uintptr_t)(a), (uintptr_t)(b)); \
-		if (--dd_->nest == 0 && __builtin_expect(dd_->n != 0, 0)) dx_drop_drain(dd_); \
-	} \
+	if (__builtin_expect(DX_DROP_NEAR(), 0)) dx_drop_near((fn), (void *)(obj), (uintptr_t)(a), (uintptr_t)(b)); \
+	else (fn)((void *)(obj), (uintptr_t)(a), (uintptr_t)(b)); \
 } while (0)
+#endif
 /* The adapters a deferred interface box's or closure environment's
  * drop is called through. Static, so that a unit takes its own's
  * address: gcc, for position-independent code, leaves the GOT's symbol

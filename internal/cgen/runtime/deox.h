@@ -292,18 +292,35 @@ dx_size dx_stack_remaining(void);
 #else
 #define DX_STACK_NEED(need) do { char probe_; if (__builtin_expect(((uintptr_t)&probe_ & dx_stack_mask) < DX_STACK_MARGIN + (need), 0) && dx_stack_remaining() < (need)) dx_stack_overflow(); } while (0)
 #endif
-/* Where a drop nested in another defers its object's drop rather than
- * recurse into it (deox_core.h, DX_DROP_JOB): with less than
- * DX_DROP_SLACK left above the margin, room for the frames of a drop
- * method of the program's, which checks its stack. Where the stride
- * says there is room, there is; near a stride's end the stack itself is
- * asked. So the same program may defer on a task's stack (256 KiB) and
- * not on main's (8 MiB). */
+/* Where a drop runs without recursing (deox_core.h, DX_DROP_JOB): with
+ * less than DX_DROP_SLACK left above the margin, room for the frames of
+ * a drop method of the program's, which checks its stack. Where the
+ * stride says there is room, there is; near a stride's end the stack
+ * itself is asked. So the same program may defer on a task's stack
+ * (256 KiB) and not on main's (8 MiB). On a thread outside any task (a
+ * foreign thread calling in), dx_stack_remaining knows no stack's
+ * bounds and guesses by the stride, so a drop there may stop
+ * recursing sooner than it needed to: safe, and only the order among
+ * the objects that wait differs. */
 #define DX_DROP_SLACK (32 * 1024)
-#define DX_DROP_LOW() (((uintptr_t)__builtin_frame_address(0) & dx_stack_mask) < DX_STACK_MARGIN + DX_DROP_SLACK && dx_stack_remaining() < DX_DROP_SLACK)
-/* The running task's drops in progress and deferred (deox_core.h): a
- * call, as dx_scrub_slot is, since a task may have moved to another
- * thread, and a thread outside any task has a list of its own. */
+/* DX_DROP_NEAR is the test every such drop makes: four instructions,
+ * the stack pointer masked by the stride and compared, with no frame
+ * pointer forced where the compiler has __builtin_stack_address. Only
+ * where it fires does dx_drop_near ask the stack itself (DX_DROP_LOW). */
+#if defined(__has_builtin)
+#if __has_builtin(__builtin_stack_address)
+#define DX_DROP_SP() ((uintptr_t)__builtin_stack_address())
+#endif
+#endif
+#ifndef DX_DROP_SP
+#define DX_DROP_SP() ((uintptr_t)__builtin_frame_address(0))
+#endif
+#define DX_DROP_NEAR() ((DX_DROP_SP() & dx_stack_mask) < DX_STACK_MARGIN + DX_DROP_SLACK)
+#define DX_DROP_LOW() (dx_stack_remaining() < DX_DROP_SLACK)
+/* The running task's list of drops that wait (deox_core.h): a call, as
+ * dx_scrub_slot is, since a task may have moved to another thread, and
+ * a thread outside any task has a list of its own. Only dx_drop_low,
+ * where the stack is low, asks for it. */
 dx_drops *dx_drops_now(void);
 #define DX_DROPS() dx_drops_now()
 /* Parks the task until ns nanoseconds have passed. */

@@ -1778,8 +1778,8 @@ func (g *Gen) dropFn(t types.Type) string {
 
 // dropJob returns, made once per key, a helper that does what the last
 // handle of a heap object does, for DX_DROP_JOB (deox_core.h, #1377):
-// called at once where the stack has room, deferred where it is low,
-// so that a chain of such objects a million long never recurses past
+// called at once where the stack has room, run without recursing or put
+// on the list of drops that wait where it is low, so that a chain of such objects a million long never recurses past
 // the stack. body writes its statements over obj, a and b.
 func (g *Gen) dropJob(key, base string, body func(sb *strings.Builder)) string {
 	if name, ok := g.helpers[key]; ok {

@@ -1,8 +1,9 @@
 // A drop method that panics in the middle of a chain deeper than the
 // stack, whose drops are deferred and run from a list (#1377,
 // TestDropPanics): the panic is the test's failure, with its message
-// and the drops' cleanup, and no fault: no drop of the list runs twice
-// and none past the panic does.
+// and the drops' cleanup, and no fault: no drop of the list runs twice.
+// A value the panicking frame holds is dropped by the panic's cleanup,
+// deep in the stack where the panic was, and that drop completes too.
 import "task"
 
 struct Guard {
@@ -38,4 +39,41 @@ fn chain(n: int) -> int {
 
 @test fn a_drop_panics_on_main() {
     discard chain(100000)
+}
+
+struct Mark {
+    id: int
+}
+
+fn (m: own Mark) drop() {
+    if m.id == 0 { eprintln("the kept chain's deepest link is dropped") }
+}
+
+struct Kept {
+    m: Mark
+    next: Option[ref Kept]
+}
+
+fn kept(n: int) -> Option[ref Kept] {
+    let mut head: Option[ref Kept] = None
+    for i in 0..n { head = Some(ref Kept{ m: Mark{ id: i }, next: head }) }
+    return head
+}
+
+@test fn the_cleanup_drops_a_deep_value_on_a_task() {
+    let g = task.group()
+    let out = chan int(1)
+    g.start(fn() {
+        let k = kept(100000)
+        out <- chain(100000)
+        discard k
+    })
+    discard <-out
+    g.wait()
+}
+
+@test fn the_cleanup_drops_a_deep_value_on_main() {
+    let k = kept(100000)
+    discard chain(100000)
+    discard k
 }

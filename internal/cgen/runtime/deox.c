@@ -2150,6 +2150,7 @@ void dx_pad_pop(void) {
  * with the frames above it. Outside any task (before dx_run) there is
  * nothing to run. */
 static void dx_unwind(void) {
+	dx_drop_unwound();
 	dx_worker *w = dx_worker_now();
 	if (w == NULL || w->current == NULL) return;
 	dx_task *t = w->current;

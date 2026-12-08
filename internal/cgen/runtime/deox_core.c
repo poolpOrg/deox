@@ -643,9 +643,6 @@ void dx_cell_release(dx_hdr *h, void (*free_cell)(dx_hdr *)) {
 }
 #endif
 
-/* A drop deferred where the stack was low (deox_core.h, DX_DROP_JOB):
- * pushed on the task's list, in its own storage until more wait at
- * once than that holds. */
 /* How often a list of deferred drops grew past a task's own storage,
  * in the whole process: what a test reads, through dx_drop_growths, to
  * show that a chain's drop, however deep, allocates nothing. */
@@ -653,7 +650,11 @@ static dx_size dx_drop_grew;
 uint64_t dx_drop_growths(void);
 uint64_t dx_drop_growths(void) { return (uint64_t)__atomic_load_n(&dx_drop_grew, __ATOMIC_RELAXED); }
 
-void dx_drop_defer(dx_drops *d, dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b) {
+/* The list itself, where the runtime says where the stack is low and
+ * whose list is the task's (DX_DROP_LOW, DX_DROPS): not in the core
+ * compiled alone. */
+#ifdef DX_DROP_LOW
+static void dx_drop_defer(dx_drops *d, dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b) {
 	if (d->jobs == NULL) {
 		d->jobs = d->inline_jobs;
 		d->cap = DX_DROP_INLINE;
@@ -682,30 +683,68 @@ static void dx_drop_reverse(dx_drop_job *j, dx_size n) {
 	}
 }
 
-/* Runs the drops the outermost drop's own deferred, before it returns,
- * where it stands. In the order the recursion would have run them: the
- * list is a stack, each job's deferred children reversed onto it once
- * it returns, so the first of them runs next, before anything deferred
- * earlier. Each runs nested (nest is not 0), so what it reaches where
- * the stack is low is deferred again, onto the same list. A job that
- * panics ends the program (SPEC §2.8) with the rest unrun: none of
- * them runs twice, as each was taken off before it ran. */
-void dx_drop_drain(dx_drops *d) {
-	d->nest++;
-	dx_drop_reverse(d->jobs, d->n);
-	while (d->n > 0) {
+/* Runs the list down to mark. The list is a stack: each job's deferred
+ * children are reversed onto it once it returns, so the first of them
+ * runs next, before anything deferred earlier. A job that panics ends
+ * the program (SPEC §2.8); none runs twice, as each is taken off
+ * before it runs. */
+static void dx_drop_run(dx_drops *d, dx_size mark) {
+	while (d->n > mark) {
 		dx_drop_job j = d->jobs[--d->n];
-		dx_size mark = d->n;
+		dx_size top = d->n;
 		j.fn(j.obj, j.a, j.b);
-		dx_drop_reverse(d->jobs + mark, d->n - mark);
+		dx_drop_reverse(d->jobs + top, d->n - top);
 	}
-	d->nest--;
-	if (d->jobs != d->inline_jobs && d->jobs != NULL) {
+	if (d->n == 0 && d->jobs != d->inline_jobs && d->jobs != NULL) {
 		dx_free(d->jobs);
 		d->jobs = d->inline_jobs;
 		d->cap = DX_DROP_INLINE;
 	}
 }
+
+/* A heap object's drop where the stack is low (DX_DROP_JOB). Under a
+ * dx_drop_low already running, it waits on the list; else this one
+ * runs it, and then everything it deferred, here, iteratively, before
+ * it returns. */
+static void dx_drop_low(dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b) {
+	dx_drops *d = DX_DROPS();
+	if (d->draining) {
+		dx_drop_defer(d, fn, obj, a, b);
+		return;
+	}
+	d->draining = 1;
+	dx_size mark = d->n;
+	fn(obj, a, b);
+	dx_drop_reverse(d->jobs + mark, d->n - mark);
+	dx_drop_run(d, mark);
+	d->draining = 0;
+}
+
+/* Where DX_DROP_NEAR fired: the stack near a stride's end, or low. Out
+ * of line, so that the test is all a drop with room pays. */
+__attribute__((noinline)) void dx_drop_near(dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b) {
+	if (DX_DROP_LOW()) dx_drop_low(fn, obj, a, b);
+	else fn(obj, a, b);
+}
+
+/* DX_DROP_JOB out of line, on WebAssembly (deox_core.h). */
+__attribute__((noinline)) void dx_drop_out(dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b) {
+	if (__builtin_expect(DX_DROP_NEAR(), 0)) dx_drop_near(fn, obj, a, b);
+	else fn(obj, a, b);
+}
+
+/* A panic's cleanup, before the frames' cleanups run: a panic in a drop
+ * run from the list leaves it as it stood. What waits is dropped now,
+ * so its secrets are wiped and its guards released before the frames'
+ * cleanups and the end (SPEC §11.14); the frames' cleanups then drop
+ * as any drop does. */
+void dx_drop_unwound(void) {
+	dx_drops *d = DX_DROPS();
+	if (!d->draining) return;
+	dx_drop_run(d, 0);
+	d->draining = 0;
+}
+#endif
 
 /* A buffer grows by realloc, in place where the allocator can. Above
  * DX_LIST_ALIGN_MIN, where the block moved, the header and the items

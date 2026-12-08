@@ -158,13 +158,15 @@ func TestDropsInDrops(t *testing.T) {
 // TestDropPanics: a drop method that panics in the middle of a chain
 // deeper than the stack fails its test with its own message, which
 // counts the drops before it: every link up to it dropped once, none
-// twice and none after, and no fault, on a task and on main
-// (testdata/droppanic, #1377).
+// twice and none after, and no fault, on a task and on main. A deep
+// value the panicking frame holds is dropped whole by the panic's
+// cleanup, which runs deep in the stack (testdata/droppanic, #1377).
 func TestDropPanics(t *testing.T) {
 	runPackage(t, "testdata/droppanic", func(t *testing.T, res *Result, out string) {
 		const want = "panic: the drop of 50000 panics, after 50001 drops"
-		if res.Failed != 2 || strings.Count(out, want) != 2 || strings.Contains(out, "signal") {
-			t.Errorf("want both tests failed with %q:\n%s", want, out)
+		const kept = "the kept chain's deepest link is dropped"
+		if res.Failed != 4 || strings.Count(out, want) != 4 || strings.Count(out, kept) != 2 || strings.Contains(out, "signal") {
+			t.Errorf("want the four tests failed with %q, and the kept chains dropped by the cleanup (%q twice):\n%s", want, kept, out)
 		}
 	})
 }
