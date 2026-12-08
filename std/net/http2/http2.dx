@@ -61,6 +61,10 @@
 // connection (Connection, Transfer-Encoding and their kin), a
 // pseudo-header out of place or twice, a content-length that is not
 // the length of the DATA, an :authority and a Host that differ.
+//
+// A handler's panic ends the process here as in http, whose overview
+// says why, which forms read request data without one, and how a
+// server is restarted from outside.
 
 @build(os != "none" && os != "wasi")
 import "net/http"
