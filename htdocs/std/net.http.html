@@ -76,6 +76,18 @@ the right shape is an error before a byte is sent, from the client
 and from a handler&#39;s response alike, and a redirect to another
 origin does not carry Authorization, Cookie or Proxy-Authorization
 along.</p>
+<p>What a handler may take of a request&#39;s path. path() is decoded once,
+&#34;%252e&#34; reading as &#34;%2e&#34;, and a server has refused, before any
+handler runs, a target whose decoded path holds a NUL or a segment
+that is &#34;.&#34; or &#34;..&#34;, alone or before a &#34;;&#34;, however it was escaped
+(a backslash parts segments there as a slash does, as it does on
+Windows): over HTTP/1.1 with a 400, over HTTP/2 and HTTP/3 with a reset of the
+stream, since all three read the target with parse_target. A path in
+origin form names no host: &#34;//a/b&#34; is the path &#34;//a/b&#34;. So a handler
+that joins path() onto a directory stays in it, as far as dot
+segments go. &#34;%2F&#34; reads as &#34;/&#34; in path(); raw_path() gives the path
+as it was sent, for a router or a proxy that must tell them apart.
+Neither is checked as UTF-8: a path is bytes.</p>
 <p>A handler&#39;s panic ends the process, the server and every connection
 it holds with it, as any task&#39;s panic does (SPEC §7.6, and §6 for a
 scope&#39;s tasks: serve runs each connection in one). A panic is a bug,
@@ -114,6 +126,8 @@ the same of a connection a client dialed.</p>
 <li><a href="#typed"><code>pub fn typed(status: int, content_type: string, body: string) -&gt; Response</code></a></li>
 <li><a href="#redirect"><code>pub fn redirect(status: int, location: string) -&gt; Response</code></a></li>
 <li><a href="#reason"><code>pub fn reason(status: int) -&gt; string</code></a></li>
+<li><a href="#parse_target"><code>pub fn parse_target(target: string) -&gt; url.Url!</code></a></li>
+<li><a href="#request_at"><code>pub fn request_at(method: string, target: string, body: string) -&gt; Request!</code></a></li>
 <li><a href="#read_request"><code>pub fn read_request[R: io.Reader](r: mut io.BufReader[R]) -&gt; Request?!</code></a></li>
 <li><a href="#read_request_with"><code>pub fn read_request_with[R: io.Reader](r: mut io.BufReader[R], lim: Limits) -&gt; Request?!</code></a></li>
 <li><a href="#read_response"><code>pub fn read_response[R: io.Reader](r: mut io.BufReader[R], head: bool) -&gt; Response!</code></a></li>
@@ -165,6 +179,7 @@ the same of a connection a client dialed.</p>
 <li><a href="#Request.is_streaming"><code>pub fn (r: Request) is_streaming() -&gt; bool</code></a></li>
 <li><a href="#Request.produce"><code>pub fn (r: Request) produce(stop: chan ()) -&gt; string?!</code></a></li>
 <li><a href="#Request.path"><code>pub fn (r: Request) path() -&gt; string</code></a></li>
+<li><a href="#Request.raw_path"><code>pub fn (r: Request) raw_path() -&gt; string</code></a></li>
 <li><a href="#Request.query"><code>pub fn (r: Request) query(key: string) -&gt; string?</code></a></li>
 </ul>
 </li>
@@ -329,6 +344,32 @@ the response follow the last chunk.</p>
 <h3 id="reason"><a href="#reason">fn reason</a></h3>
 <pre>pub fn reason(status: int) -&gt; string</pre>
 <p>The standard reason phrase for a status, or &#34;Unknown&#34;.</p>
+<h3 id="parse_target"><a href="#parse_target">fn parse_target</a></h3>
+<pre>pub fn parse_target(target: string) -&gt; <a href="net.url.html#Url">url.Url</a>!</pre>
+<p>A request&#39;s target as a server reads it, HTTP/1.1&#39;s request line
+and HTTP/2&#39;s and HTTP/3&#39;s :path alike, so that a rule holds whatever
+protocol a client speaks (hunt-17, H17-7 and H17-8):</p>
+<ul>
+<li>One in origin form, a path and a query, is never read as a URL
+with an authority: &#34;//a/b&#34; is the path &#34;//a/b&#34;, not the host a and
+the path &#34;/b&#34;, which a proxy that guards paths by their start
+would read otherwise. A fragment has no place in a target. Any
+other target, an absolute URL or the asterisk of OPTIONS, is
+url.parse&#39;s.</li>
+<li>The path is decoded once: &#34;%252e&#34; is the three characters &#34;%2e&#34;.
+Decoded, it holds no NUL, and no segment that is &#34;.&#34; or &#34;..&#34;,
+before a &#34;;&#34; or alone, however it was written (&#34;%2e%2E&#34;, &#34;..;x&#34;),
+with &#34;\\&#34; parting segments as &#34;/&#34; does, as it does on Windows:
+a handler that joins the path onto a file name cannot be walked
+out of its directory. Browsers take dot segments out of a URL
+before they send it, so only a client made by hand sends one, and
+it is refused, not resolved: a path resolved here could differ
+from what a proxy in front made of it.</li>
+</ul>
+<h3 id="request_at"><a href="#request_at">fn request_at</a></h3>
+<pre>pub fn request_at(method: string, target: string, body: string) -&gt; <a href="#Request">Request</a>!</pre>
+<p>The request a server reads with the target as the client sent it:
+parse_target&#39;s, which raw_path gives back.</p>
 <h3 id="read_request"><a href="#read_request">fn read_request</a></h3>
 <pre>pub fn read_request[R: <a href="io.html#Reader">io.Reader</a>](r: mut <a href="io.html#BufReader">io.BufReader</a>[R]) -&gt; <a href="#Request">Request</a>?!</pre>
 <p>Reads one request under limits(); None when the peer closed before
@@ -628,7 +669,21 @@ not stream. Copies of the request share the producer.</p>
 <h4 id="Request.path"><a href="#Request.path">fn (Request) path</a></h4>
 <div class="method">
 <pre>pub fn (r: <a href="#Request">Request</a>) path() -&gt; string</pre>
-<p>The decoded path of the target.</p>
+<p>The decoded path of the target. It is what a handler routes on: a
+server has refused a target whose path, decoded once, holds a NUL or
+a &#34;.&#34; or &#34;..&#34; segment (parse_target), on HTTP/1.1, HTTP/2 and HTTP/3
+alike; it starts with &#34;/&#34; for any target but an absolute URL&#39;s
+without a path and OPTIONS&#39; &#34;*&#34;. An escaped slash, &#34;%2F&#34;, reads as
+&#34;/&#34; here: raw_path tells the two apart. The path is bytes, not
+checked as UTF-8.</p>
+</div>
+<h4 id="Request.raw_path"><a href="#Request.raw_path">fn (Request) raw_path</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Request">Request</a>) raw_path() -&gt; string</pre>
+<p>The path of the target as the client wrote it, escapes and all
+(&#34;/a%2Fb&#34; where path() is &#34;/a/b&#34;), for a router that must tell an
+escaped slash from a real one, or a proxy that passes the path on
+as it came. A request a server did not read gives its path escaped.</p>
 </div>
 <h4 id="Request.query"><a href="#Request.query">fn (Request) query</a></h4>
 <div class="method">
