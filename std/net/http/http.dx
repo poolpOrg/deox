@@ -1022,9 +1022,6 @@ fn format_message(resp: Response, head: bool, chunks: bool) -> string {
     return sb
 }
 
-// Whether a field may not be a trailer, because it frames, routes or
-// describes the message and must be known before the body (RFC 9110
-// §6.5.1).
 /// Whether t may go on the wire as a message's trailers: each name a
 /// token, each value without a control character, and no field that
 /// frames the message (Content-Length, Transfer-Encoding, Host,
@@ -1041,6 +1038,9 @@ pub fn check_trailers(t: Headers) -> ()! {
     return Ok
 }
 
+// Whether a field may not be a trailer, because it frames, routes or
+// describes the message and must be known before the body (RFC 9110
+// §6.5.1).
 fn framing_field(name: string) -> bool {
     for f in [
         "Content-Length",
