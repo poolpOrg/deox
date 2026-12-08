@@ -135,3 +135,18 @@ fn same_gens(a: Expr, b: Expr) -> bool {
     }
     assert(bad == 0, f"{bad} of {factor1_cases.len()} factorizations differ from SymPy's")
 }
+
+// factor in several symbols factors completely (docs/factoring.md),
+// as SymPy's factor writes it.
+@test fn factor_in_several_symbols() {
+    for (s, want) in [
+        ("x**2*y**2 - 1", "(x*y - 1)*(x*y + 1)"),
+        ("x**4 - y**4", "(x - y)*(x + y)*(x**2 + y**2)"),
+        ("(x**2 - y**2)/(x*y + y**2)", "(x - y)/y"),
+    ] {
+        let got = factor(rp(s)).format()
+        assert(got == want, f"factor({s}) is {got}, not {want}")
+    }
+    let got = factor(expand(rp("(x + y + z)**2*(x*y + z**2)"))).format()
+    assert(got == "(x*y + z**2)*(x + y + z)**2", f"factor in three symbols is {got}")
+}

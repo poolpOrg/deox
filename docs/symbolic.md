@@ -152,10 +152,13 @@ canonical form. The explicit operations, each promising what it says:
 
 - `expand(e)`: products and integer powers of sums multiplied out, and
   `exp(a + b)` left alone (an open question).
-- `factor(e)`: a polynomial in one symbol over the rationals factored
-  into irreducibles by #554's `factor`. A polynomial in several
-  symbols has its content and its square-free part taken out, but is
-  not fully factored, which is a later step if asked for.
+- `factor(e)`: a rational function's numerator and denominator
+  factored into irreducibles over the rationals. In one symbol that
+  is #554's `factor`; in several, `math/poly`'s `mfactor`
+  (docs/factoring.md), so `x**2*y**2 - 1` gives `(x*y - 1)*(x*y +
+  1)`. A factor is signed so that its leading term in graded reverse
+  lexicographic order is positive, which can differ from SymPy's sign
+  for a factor in three symbols or more.
 - `cancel(e)`: a rational function as `p/q`, both expanded, with
   their gcd divided out and `q`'s leading coefficient 1.
 - `together(e)`: one fraction over a common denominator, not

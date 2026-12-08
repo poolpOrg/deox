@@ -214,3 +214,17 @@ fn want3(p: MPoly, s: string) {
         assert(seen, f"{f.format_in(["w", "x", "y", "z"])} is not among the factors")
     }
 }
+
+// A polynomial of degree one in some variable, primitive in it, is
+// irreducible, which mfactor says without Kronecker's substitution: in
+// seven variables, that substitution's image split into 28 factors and
+// the recombination's search did not end (docs/factoring.md, step 4).
+@test fn linear_in_a_variable_is_irreducible() {
+    let n = 7
+    let mut v = [MPoly][]
+    for i in 0..n { v.push(mvar(n, i)) }
+    let one = mconst(n, fq(1))
+    let p = v[0] * v[1] + v[0] * v[2] * v[3] + v[4] * v[5] * v[6] + v[1] * v[1] * v[5] - one
+    let (_, fs) = mfactor(p)
+    assert(fs.len() == 1 && fs[0].1 == 1, f"{fs.len()} factors")
+}
