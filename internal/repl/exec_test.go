@@ -356,7 +356,7 @@ twice(4)
 let a = 5
 a
 `, "fn twice(x: int) -> int\na: int = 2\nxs: List[int] = [1]\nint = 8\na: int = 5\nint = 5\n",
-			"panic: index out of range\n" +
+			"panic: index out of range: 10 for length 1\n" +
 				"the session restarted: a and xs are gone, and :replay runs again the inputs that made them; its declarations are kept\n" +
 				"[5]:1:1: xs is gone: it was a value of input 3, lost when the session restarted; compute it again, or :replay\n"},
 		{":replay runs the lost inputs again, in order", `println("one")

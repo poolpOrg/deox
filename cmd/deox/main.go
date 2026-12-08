@@ -423,6 +423,11 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		level = target.FastLevel
 	}
 	cflags := append(append([]string{"-std=gnu11", level}, tc.target.ThreadFlags()...), "-Wno-unused", "-Wno-parentheses-equality")
+	if fast {
+		// A fast build's failed check names the values and the place
+		// (deox_core.h, DX_SITES); a release build's does not.
+		cflags = append(cflags, "-DDX_FAST")
+	}
 	cflags = append(cflags, tc.target.CFlags()...)
 	if debug {
 		// The flags are part of every object's cache key below, so a debug

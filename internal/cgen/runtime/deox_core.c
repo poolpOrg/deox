@@ -1284,3 +1284,92 @@ __attribute__((noinline)) void dx_scrub_leave(uintptr_t outer) {
 __attribute__((noinline)) DX_ZERO_REGS void dx_scrub_regs(void) {
 	__asm__ __volatile__("");
 }
+
+/* ------------------------------------------------------------------ */
+/* The panics of a failed check in a fast or -g build: what it saw and
+ * where (deox_core.h). The message is put together by hand, so that a
+ * page links no printf for it, in a buffer of its own: the panic does
+ * not return. */
+
+static char dx_check_msg[320];
+
+static char *dx_check_put(char *p, char *end, const char *s) {
+	while (*s && p < end) *p++ = *s++;
+	return p;
+}
+
+static char *dx_check_num(char *p, char *end, long long v) {
+	char t[24];
+	int k = 0;
+	unsigned long long u = v < 0 ? 0ull - (unsigned long long)v : (unsigned long long)v;
+	do {
+		t[k++] = (char)('0' + u % 10);
+		u /= 10;
+	} while (u != 0 && k < (int)sizeof t);
+	if (v < 0 && p < end) *p++ = '-';
+	while (k > 0 && p < end) *p++ = t[--k];
+	return p;
+}
+
+static char *dx_check_site(char *p, char *end, const dx_site *s) {
+	if (s == NULL || s->file == NULL) return p;
+	p = dx_check_put(p, end, ", at ");
+	p = dx_check_put(p, end, s->file);
+	p = dx_check_put(p, end, ":");
+	p = dx_check_num(p, end, s->line);
+	p = dx_check_put(p, end, ":");
+	return dx_check_num(p, end, s->col);
+}
+
+__attribute__((noreturn, cold)) void dx_panic_index_at(dx_size i, dx_size len, const dx_site *s) {
+	char *p = dx_check_msg, *end = dx_check_msg + sizeof dx_check_msg - 1;
+	p = dx_check_put(p, end, "index out of range: ");
+	p = dx_check_num(p, end, (long long)i);
+	p = dx_check_put(p, end, " for length ");
+	p = dx_check_num(p, end, (long long)len);
+	p = dx_check_site(p, end, s);
+	*p = 0;
+	dx_panic_cstr(dx_check_msg);
+}
+
+__attribute__((noreturn, cold)) void dx_panic_slice_at(dx_size lo, dx_size hi, dx_size len, const dx_site *s) {
+	char *p = dx_check_msg, *end = dx_check_msg + sizeof dx_check_msg - 1;
+	p = dx_check_put(p, end, "slice bounds out of range: ");
+	p = dx_check_num(p, end, (long long)lo);
+	p = dx_check_put(p, end, "..");
+	p = dx_check_num(p, end, (long long)hi);
+	p = dx_check_put(p, end, " for length ");
+	p = dx_check_num(p, end, (long long)len);
+	p = dx_check_site(p, end, s);
+	*p = 0;
+	dx_panic_cstr(dx_check_msg);
+}
+
+__attribute__((noreturn, cold)) void dx_panic_shift(dx_u64 n, int bits) {
+	char *p = dx_check_msg, *end = dx_check_msg + sizeof dx_check_msg - 1;
+	p = dx_check_put(p, end, "shift count out of range: ");
+	p = dx_check_num(p, end, (long long)n);
+	p = dx_check_put(p, end, " for a ");
+	p = dx_check_num(p, end, bits);
+	p = dx_check_put(p, end, "-bit value");
+	*p = 0;
+	dx_panic_cstr(dx_check_msg);
+}
+
+/* Without allocating, as assert is @noalloc: the message goes into a
+ * buffer of its own, cut at its end. */
+__attribute__((noreturn, cold)) void dx_panic_assert(dx_string msg) {
+	static const char head[] = "assertion failed";
+	static char buf[2048];
+	const char *m = dx_str_data(msg);
+	bool plain = msg.len == (dx_size)sizeof head - 1;
+	for (dx_size i = 0; plain && i < msg.len; i++) {
+		if (m[i] != head[i]) plain = false;
+	}
+	char *p = buf, *end = buf + sizeof buf - 4;
+	p = dx_check_put(p, end, plain ? head : "assertion failed: ");
+	for (dx_size i = 0; !plain && i < msg.len && p < end; i++) *p++ = m[i];
+	if (!plain && p == end) p = dx_check_put(p, buf + sizeof buf - 1, "...");
+	*p = 0;
+	dx_panic_cstr(buf);
+}

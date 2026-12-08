@@ -4081,6 +4081,52 @@ static void dx_bt_lines(const dx_bt_image *im, dx_bt_frame *fr, int n, bool sort
 #include <dlfcn.h>
 #endif
 
+/* A run of the same frame, a recursion that overflowed the stack, is
+ * written once and counted: the frame just written at [mark, b->len)
+ * is taken back when it is the one before it, and the count is written
+ * when the run ends (dx_bt_fold_end). */
+typedef struct {
+	size_t at, len; /* the last frame written */
+	int more;       /* how many more of it were taken back */
+} dx_bt_fold;
+
+static void dx_bt_fold_end(dx_bt_buf *b, dx_bt_fold *f) {
+	if (f->more == 0) return;
+	char num[64];
+	snprintf(num, sizeof num, "  ... the frame above %d more time%s\n", f->more, f->more == 1 ? "" : "s");
+	dx_bt_puts(b, num);
+	f->more = 0;
+	f->len = 0;
+}
+
+static void dx_bt_folded(dx_bt_buf *b, dx_bt_fold *f, size_t mark) {
+	size_t len = b->len - mark;
+	/* The builtin assert is where its panic is raised, not where the
+	 * assertion is: its caller is the first frame to read. */
+	static const char builtin[] = "  at assert\n";
+	if (mark == 0 && len == sizeof builtin - 1 && memcmp(b->p, builtin, len) == 0) {
+		b->len = 0;
+		return;
+	}
+	if (f->len == len && f->more >= 0 && memcmp(b->p + f->at, b->p + mark, len) == 0) {
+		b->len = mark;
+		f->more++;
+		return;
+	}
+	if (f->more > 0) {
+		/* The new frame moves down past the count. */
+		char line[512];
+		if (len > sizeof line) len = sizeof line;
+		memcpy(line, b->p + mark, len);
+		b->len = mark;
+		dx_bt_fold_end(b, f);
+		mark = b->len;
+		dx_bt_put(b, line, len);
+	}
+	f->at = mark;
+	f->len = b->len - mark;
+}
+
 /* Set by the deadlock check (dx_dl_check) before it panics: the stack
  * then is the timer thread's, which says nothing of the program; the
  * task dump printed before the panic is what does. */
@@ -4100,6 +4146,7 @@ static void dx_backtrace(void) {
 	static char text[16384];
 	if (pthread_mutex_trylock(&mu) != 0) return;
 	dx_bt_buf b = { text, 0, sizeof text };
+	dx_bt_fold fold = { 0, 0, 0 };
 #if defined(DX_BT_ELF)
 	static dx_bt_frame fr[DX_BT_MAX];
 	static dx_bt_image im;
@@ -4139,6 +4186,7 @@ static void dx_backtrace(void) {
 				dx_bt_puts(&b, num);
 			}
 			dx_bt_puts(&b, "\n");
+			dx_bt_folded(&b, &fold, mark);
 		}
 	}
 	dx_bt_close(&im);
@@ -4184,8 +4232,10 @@ static void dx_backtrace(void) {
 		}
 #endif
 		dx_bt_puts(&b, "\n");
+		dx_bt_folded(&b, &fold, mark);
 	}
 #endif
+	dx_bt_fold_end(&b, &fold);
 	if (b.len > 0 && n == DX_BT_MAX) dx_bt_puts(&b, "  ...\n"); /* the innermost frames only */
 	if (b.len > 0) dx_write_raw(2, b.p, b.len);
 	pthread_mutex_unlock(&mu);

@@ -26,6 +26,9 @@ func (e *Error) Error() string { return e.Msg }
 
 // Gen holds the state of one generation.
 type Gen struct {
+	// sites says the LLVM backend's checks name their values and place
+	// (a test build); a -g build does too (llvm.go, checkIndexAt).
+	sites bool
 	// cpuHelpers are the @inline functions a wide @cpu function
 	// reaches (cpuHelper), nil until first asked.
 	cpuHelpers map[*types.Func]bool
@@ -2604,6 +2607,7 @@ func (g *Gen) emitFunc(inst *fnInst) {
 	if g.debug {
 		g.begin(fs, g.fileOf(d), d.Pos())
 	}
+	fs.srcFile = g.fileOf(d)
 	sig := inst.sig
 	fs.retType = sig.Result
 	fs.frameVars = g.deferVars(d.Body)
