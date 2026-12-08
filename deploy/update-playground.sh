@@ -457,6 +457,15 @@ main() {
 		return 1
 	fi
 	new=$(build git -C "$src" rev-parse FETCH_HEAD)
+	# Only a commit id goes on: it is written into REVISION and into the
+	# build's -ldflags, so it is held to hex here rather than trusted to
+	# be rev-parse's output.
+	case $new in
+	*[!0-9a-f]* | '')
+		warn "the fetch of main gave \"$new\", not a commit id: nothing is built"
+		return 1
+		;;
+	esac
 	old=$(cat "$root/REVISION" 2>/dev/null || true)
 	failed_rev=$(cat "$root/FAILED" 2>/dev/null || true)
 	if [ "${1:-}" != -f ]; then
