@@ -43,13 +43,18 @@ the connections.</p>
 <pre><code>let resp = https.get(&#34;https://example.com/&#34;)?
 let c = https.client_with(cfg)?          // other roots, a client certificate
 https.listen_and_serve_fn(&#34;:8443&#34;, tls.server_config(&#34;cert.pem&#34;, &#34;key.pem&#34;), hello)?</code></pre>
-<p>The client fetches http:// URLs too, and follows a redirect from one
-scheme to the other; the scheme is part of the origin, so such a
-redirect goes without the request&#39;s credentials, as one to another
-host does. It verifies the server&#39;s chain and name, and takes the
-end of an HTTP/1.1 body from the peer&#39;s close_notify: a server that
-just hangs up in the middle of a body without a length is an error,
-as it has to be.</p>
+<p>The client fetches http:// URLs too. It follows a redirect from
+http to https, and refuses one from https to http unless
+Client.downgrade is set, since what the request carries would leave
+TLS for a redirect its caller never sees. A redirect to another
+origin (scheme, host or port) goes without Authorization,
+Proxy-Authorization and Cookie; the request&#39;s other headers and a
+307&#39;s or 308&#39;s body go along, as they do in Go&#39;s client, so a token
+in a header of the caller&#39;s own goes to wherever the server
+redirects on the same scheme. It verifies the server&#39;s chain and
+name, and takes the end of an HTTP/1.1 body from the peer&#39;s
+close_notify: a server that just hangs up in the middle of a body
+without a length is an error, as it has to be.</p>
 <p>Both ends speak HTTP/2 (<code>http2</code>) when the other does, by ALPN, and
 HTTP/1.1 otherwise; nothing in a handler or a call says which. A
 server gives each HTTP/2 request to the same handler in a task of
@@ -267,6 +272,11 @@ client&#39;s own timeout.</p>
     /// for as long as the advertisement holds: UDP may be blocked on
     /// the way.
     pub http3_timeout: <a href="time.html#Duration">time.Duration</a>
+    /// Whether a redirect from https to http is followed: false by
+    /// default, and such a redirect fails with http&#39;s Unsupported,
+    /// naming it. Set, it is followed as any other, the request&#39;s
+    /// credentials left behind.
+    pub downgrade: bool
     // private fields omitted
 }</pre>
 <p>A client for https:// and http:// URLs. It copies and crosses
@@ -282,13 +292,14 @@ them until they have been idle for a minute and a half.</p>
 <h4 id="Client.send"><a href="#Client.send">fn (Client) send</a></h4>
 <div class="method">
 <pre>pub fn (c: <a href="#Client">Client</a>) send(req: <a href="net.http.html#Request">http.Request</a>) -&gt; <a href="net.http.html#Response">http.Response</a>!</pre>
-<p>Sends the request and follows redirects by http&#39;s rules, across
-schemes as well: a redirect to another scheme, host or port goes
-without the request&#39;s Authorization, Proxy-Authorization, Cookie
-and Host. The whole call ends with http&#39;s Timeout once the client&#39;s
-timeout has passed. Inside a task scope it ends with Cancelled when
-the scope is cancelled, by its deadline or a sibling&#39;s error
-(task.done()).</p>
+<p>Sends the request and follows redirects by http&#39;s rules, from http
+to https as well, and from https to http only with downgrade set: a
+redirect to another scheme, host or port goes without the request&#39;s
+Authorization, Proxy-Authorization, Cookie and Host, and with its
+other headers and a 307&#39;s or 308&#39;s body. The whole call ends with
+http&#39;s Timeout once the client&#39;s timeout has passed. Inside a task
+scope it ends with Cancelled when the scope is cancelled, by its
+deadline or a sibling&#39;s error (task.done()).</p>
 </div>
 <h4 id="Client.send_ctx"><a href="#Client.send_ctx">fn (Client) send_ctx</a></h4>
 <div class="method">

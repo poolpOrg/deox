@@ -466,7 +466,10 @@ its body; 307 and 308 repeat it as it was. A redirect to another
 origin, which is another scheme, host or port, goes without the
 request&#39;s Authorization, Proxy-Authorization, Cookie and Host:
 what was meant for one origin is not handed to another on a
-server&#39;s say-so.</p>
+server&#39;s say-so. Its other headers go along, a token in a header of
+the caller&#39;s own included, and so does a 307&#39;s or 308&#39;s body, as in
+Go&#39;s client: a secret in such a header reaches wherever the server
+redirects.</p>
 <h3 id="get"><a href="#get">fn get</a></h3>
 <pre>pub fn get(target: string) -&gt; <a href="#Response">Response</a>!</pre>
 <p>GET with the default client. It has no allow: it dials any
@@ -897,7 +900,8 @@ it is stop itself.</p>
 <p>Sends the request and follows redirects: 301, 302 and 303 turn a
 POST into a GET without its body; 307 and 308 repeat it as it was.
 A redirect to another scheme, host or port goes without the
-request&#39;s Authorization, Proxy-Authorization, Cookie and Host. The
+request&#39;s Authorization, Proxy-Authorization, Cookie and Host, and
+with its other headers and a 307&#39;s or 308&#39;s body (redirected). The
 whole call ends with Timeout once the client&#39;s timeout has passed.
 Inside a task scope it ends with Cancelled when the scope is
 cancelled, by its deadline or a sibling&#39;s error (task.done()).</p>
