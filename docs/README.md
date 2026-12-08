@@ -51,7 +51,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Cryptographic assurance](assurance.md) | [#73](https://github.com/poolpOrg/deox/issues/73) | built. | 8 of 8 |
 | [Audio](audio.md) | [#464](https://github.com/poolpOrg/deox/issues/464) | built, in seven steps: this page, `std/audio` on ALSA and CoreAudio, bounded time under `@realtime` (#539), a CLAP plug-in in examples/clap, output and input on Android through AAudio (#742), and examples/tone.dx, which plays on all three. | 7 of 7 |
 | [Arbitrary-precision floats](bigfloat.md) | [#555](https://github.com/poolpOrg/deox/issues/555) | built, in four steps: this page, the arithmetic, the functions and the site. | 4 of 4 |
-| [Inferred borrowed results](borrowed-results.md) | [#608](https://github.com/poolpOrg/deox/issues/608) | a plan. | 0 of 8 |
+| [Inferred borrowed results](borrowed-results.md) | [#608](https://github.com/poolpOrg/deox/issues/608) | a plan, its part 2 begun: where a value result lies is inferred and checked against what is written (2a, below). | 0 of 8 |
 | [Business days](business-days.md) | [#74](https://github.com/poolpOrg/deox/issues/74) | done. | 5 of 5 |
 | [Capabilities per package](capabilities.md) | [#19](https://github.com/poolpOrg/deox/issues/19) | built. | 7 of 7 |
 | [Kubernetes and a cloud SDK](cloud.md) | [#740](https://github.com/poolpOrg/deox/issues/740) | a sketch, being decided. | 0 of 6 |

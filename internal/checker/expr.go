@@ -80,6 +80,14 @@ type funcState struct {
 	lastUse map[*types.Var]int
 	pinned  map[*types.Var]bool
 	inDefer int
+	// Where the function's value result lies (#608 step 11), read from
+	// its returns: lies is the parameter every return so far gave a
+	// part of, at the line of the first; liesNot is set by a return of
+	// anything else, a value made here or a part of another parameter
+	// (lies.go).
+	lies     *types.Var
+	liesLine int
+	liesNot  bool
 }
 
 func newFuncState(outer *funcState, sig *types.Signature, scope *types.Scope, fn *types.Func) *funcState {
