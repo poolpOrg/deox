@@ -694,13 +694,12 @@ pub fn client_handshake(config: ClientConfig) -> Handshake! {
     // chain this configuration trusts now: the store is shared, and a
     // resumption sends no certificate, so the decision a full handshake
     // would make is made here, with this configuration's roots, name
-    // and time.
-    if let Some(t) = config.tickets.for_name(name, h.now()) {
+    // and time. The ticket leaves the store before that, in the step
+    // that reads it: of connections that start together one offers it
+    // (RFC 8446 Appendix C.4), and one that fails the check is gone.
+    if let Some(t) = config.tickets.take_for_name(name, h.now()) {
         if config.suites.contains(t.suite) {
             if let Some(chain) = trusted_chain(t.chain, config.roots, name, config.verify_at) {
-                // Offered once: the next connection waits for the
-                // server's next ticket (RFC 8446 Appendix C.4).
-                config.tickets.take(name, t.ticket)
                 h.offered = Some(t)
                 h.offered_chain = chain
             }
@@ -903,11 +902,30 @@ pub fn (h: Handshake) peer_params() -> Params? => h.peer_params
 /// client's, once the Certificate is read.
 pub fn (h: Handshake) peer_certificates() -> List[x509.Certificate] => h.peer_chain
 
-// Wipes the secret a client keeps for the tickets that may come, once
-// the connection is over.
+// Wipes the secret a client keeps for the tickets that may come, and
+// the PSK of a ticket offered that no ServerHello used, once the
+// connection is over.
 fn (h: mut Handshake) forget() {
     subtle.wipe_string(&h.resumption)
     h.resumption = ""
+    h.wipe_offered_psk()
+}
+
+// The PSK of the ticket offered, "" for none.
+fn (h: Handshake) offered_psk() -> string {
+    return match h.offered {
+        Some(t) => t.psk
+        None    => ""
+    }
+}
+
+// Wipes the PSK of the ticket offered where it lies: h.offered is its
+// one holder, the store having given the ticket up.
+fn (h: mut Handshake) wipe_offered_psk() {
+    match mut h.offered {
+        Some(t) => subtle.wipe_string(&t.psk)
+        None    => { }
+    }
 }
 
 /// The name a client asked for in server_name, or "" for none; a
@@ -1115,7 +1133,7 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> ()! {
     }
     // A ticket offered, taken if it is good for this name, protocol and
     // suite, and its binder holds.
-    let psk = h.take_psk(msg, hello.exts, suite)?
+    let mut psk = h.take_psk(msg, hello.exts, suite)?
     h.resumed = psk != None
 
     // The key share: x25519 if offered, else P-256.
@@ -1192,12 +1210,16 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> ()! {
     h.transcript = h.transcript + msg
     h.transcript = h.transcript + sh_msg
     h.send(Level.Initial, sh_msg)
-    let mut secret = match psk {
+    // The PSK is read where psk holds it, its one holder once the
+    // ticket's state is gone, so that the wipe after reaches its bytes.
+    h.schedule = handshake_secrets(suite, match psk {
         Some((_, p)) => p
         None         => ""
+    }, shared, h.transcript)
+    match mut psk {
+        Some((_, p)) => subtle.wipe_string(&p)
+        None         => { }
     }
-    h.schedule = handshake_secrets(suite, secret, shared, h.transcript)
-    subtle.wipe_string(&secret)
     h.events.push(Event.Secrets(level: Level.Handshake, suite: suite, read: h.schedule.client_hs, write: h.schedule.server_hs))
 
     // EncryptedExtensions, Certificate, CertificateVerify and Finished,
@@ -1459,7 +1481,7 @@ fn (h: mut Handshake) on_server_hello(msg: string, body: string) -> ()! {
     }
     // The server took the ticket offered, or answered as to a full
     // handshake.
-    let mut psk = ""
+    let mut took = false
     match find_ext(exts, ext_pre_shared_key) {
         Some(sel) => {
             let t = match h.offered {
@@ -1472,7 +1494,7 @@ fn (h: mut Handshake) on_server_hello(msg: string, body: string) -> ()! {
             if i != 0 { return Err(alert(illegal_parameter, f"PSK {i}, of the one offered")) }
             let ts = suite_of(t.suite) or panic("quic: a ticket's suite")
             if ts.secret_len() != suite.secret_len() { return Err(alert(illegal_parameter, "a suite whose hash is not the ticket's")) }
-            psk = t.psk
+            took = true
             h.resumed = true
         }
         None      => { }
@@ -1509,8 +1531,10 @@ fn (h: mut Handshake) on_server_hello(msg: string, body: string) -> ()! {
     h.p256 = None
     h.suite = suite
     h.transcript = h.transcript + msg
-    h.schedule = handshake_secrets(suite, psk, shared, h.transcript)
-    subtle.wipe_string(&psk)
+    // The PSK is read where h.offered holds it, its one holder, so that
+    // the wipe after reaches its bytes; taken or not, it is done with.
+    h.schedule = handshake_secrets(suite, if took { h.offered_psk() } else { "" }, shared, h.transcript)
+    h.wipe_offered_psk()
     h.events.push(Event.Secrets(level: Level.Handshake, suite: suite, read: h.schedule.server_hs, write: h.schedule.client_hs))
     h.expect = Expect.EncryptedExtensions
     return Ok(())

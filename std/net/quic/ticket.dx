@@ -75,31 +75,58 @@ fn decode_ticket_state(s: string) -> TicketState? {
     let name = r.vec16("the name") or return None
     let alpn = r.vec8("the protocol") or return None
     if r.left() != 0 || issued > 0x7fffffffffffffff { return None }
-    return Some(TicketState{ suite: suite, psk: psk, issued: issued as int, name: name, alpn: alpn })
+    // Each in a buffer of its own: a piece would keep s's, with the
+    // PSK in it, past the wipe of s.
+    return Some(TicketState{ suite: suite, psk: own_bytes(psk), issued: issued as int, name: own_bytes(name), alpn: own_bytes(alpn) })
+}
+
+// The bytes of s in a buffer that no other string shares, which
+// subtle.wipe_string zeroes where it lies. A piece of a string, or a
+// copy of one, shares its buffer, and a wipe of either gives the one
+// wiped zeros of its own and leaves the bytes in place.
+fn own_bytes(s: string) -> string {
+    let mut o = ""
+    o.push(s)
+    return o
 }
 
 // A ticket key's ID: the first bytes of its hash, so that a ticket
 // names the key that opens it.
 fn ticket_key_id(key: string) -> string => sha256.sum(key)[..ticket_key_id_len]
 
-// The AES-256-GCM key and nonce of one ticket, from the ticket key and
-// the ticket's salt.
-fn ticket_aead(key: string, salt: string) -> (string, string) {
-    let prk = hkdf.extract(sha256.hash, salt, key)
+// The AES-256-GCM key and nonce of one ticket, each in a buffer of its
+// own, which the caller wipes.
+struct TicketAead {
+    key: string
+    nonce: string
+}
+
+// The key and nonce of one ticket, from the ticket key and the ticket's
+// salt. The HKDF secrets they come from are wiped here: the key and the
+// nonce are copies, not pieces of them, so that the wipes reach the
+// bytes.
+fn ticket_aead(key: string, salt: string) -> TicketAead {
+    let mut prk = hkdf.extract(sha256.hash, salt, key)
     let mut okm = hkdf.expand(sha256.hash, prk, "deox quic ticket", 32 + 12) or panic("quic: 44 bytes of HKDF")
-    let out = (okm[..32], okm[32..])
+    subtle.wipe_string(&prk)
+    let out = TicketAead{ key: own_bytes(okm[..32]), nonce: own_bytes(okm[32..]) }
     subtle.wipe_string(&okm)
     return out
+}
+
+// Wipes the key and the nonce.
+fn (a: mut TicketAead) wipe() {
+    subtle.wipe_string(&a.key)
+    subtle.wipe_string(&a.nonce)
 }
 
 // A ticket of the bytes plain, sealed under key, which is of 32 bytes.
 fn seal_bytes(key: string, plain: string) -> string {
     let id = ticket_key_id(key)
     let salt = rand.bytes(ticket_salt_len)
-    let (k, nonce) = ticket_aead(key, salt)
-    let mut kk = k
-    let sealed = aesgcm.seal(kk, nonce, plain, id + salt) or panic("quic: a ticket's key of 32 bytes")
-    subtle.wipe_string(&kk)
+    let mut a = ticket_aead(key, salt)
+    let sealed = aesgcm.seal(a.key, a.nonce, plain, id + salt) or panic("quic: a ticket's key of 32 bytes")
+    a.wipe()
     return id + salt + sealed
 }
 
@@ -122,10 +149,9 @@ fn open_ticket(keys: List[string], ticket: string, now: int) -> TicketState? {
     let sealed = ticket[ticket_key_id_len + ticket_salt_len..]
     for k in keys {
         if ticket_key_id(k) == id {
-            let (tk, nonce) = ticket_aead(k, salt)
-            let mut kk = tk
-            let opened = aesgcm.open(kk, nonce, sealed, id + salt)
-            subtle.wipe_string(&kk)
+            let mut a = ticket_aead(k, salt)
+            let opened = aesgcm.open(a.key, a.nonce, sealed, id + salt)
+            a.wipe()
             let mut plain = match opened {
                 Ok(p)  => p
                 Err(_) => return None
@@ -165,7 +191,8 @@ struct Held {
     chain: List[string]
 }
 
-// The ticket kept for name, if it is still good at now.
+// The ticket kept for name, if it is still good at now, left in the
+// store. A handshake takes it with take_for_name.
 fn (t: Tickets) for_name(name: string, now: int) -> Held? {
     return t.held.get(fn(m) -> Held? {
         let h = m.get(name) or return None
@@ -174,15 +201,15 @@ fn (t: Tickets) for_name(name: string, now: int) -> Held? {
     })
 }
 
-// Takes the ticket out of the store, if it is still the one kept for
-// name: offered once, it is not offered again.
-fn (t: Tickets) take(name: string, ticket: string) {
-    t.held.lock(fn(m) {
-        let same = match m.get(name) {
-            Some(h) => h.ticket == ticket
-            None    => false
-        }
-        if same { discard m.remove(name) }
+// Takes the ticket kept for name out of the store, under one lock: of
+// connections that start together, one gets it and the others none,
+// and a ticket offered once is not offered again. One past its time
+// goes too, and None comes back for it.
+fn (t: Tickets) take_for_name(name: string, now: int) -> Held? {
+    return t.held.get(fn(m) -> Held? {
+        let h = m.remove(name) or return None
+        if h.received > now || now - h.received >= h.lifetime { return None }
+        return Some(h)
     })
 }
 

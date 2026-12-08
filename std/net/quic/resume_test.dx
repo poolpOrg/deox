@@ -7,7 +7,9 @@
 import "crypto/rand"
 import "crypto/x509"
 import "encoding/binary"
+import "ffi"
 import "strings"
+import "sync"
 import "task"
 import "time"
 
@@ -68,21 +70,44 @@ struct Outcome {
     agreed: bool
     server_sent: List[u8]
     failed: string
+    // Where each side's master secret lay while it was live, 0 for
+    // never: its wipe is to zero it there (wipe_test.dx).
+    client_master_at: int
+    server_master_at: int
 }
+
+// Where the bytes of s lie, or 0 for none.
+fn bytes_at(s: string) -> int {
+    return if s.len() == 0 { 0 } else { ffi.address[ffi.c_void](ffi.string_data(s)) }
+}
+
+fn all_zero(s: string) -> bool {
+    for i in 0..s.len() { if s[i] != 0 { return false } }
+    return true
+}
+
+// Where a live secret lies: 0 for one not yet made or wiped.
+fn live_at(s: string) -> int => if s == "" || all_zero(s) { 0 } else { bytes_at(s) }
 
 fn shake(c: mut Handshake, s: mut Handshake) -> Outcome {
     let mut ce = end()
     let mut se = end()
     let mut sent = [u8][]
     let mut failed = ""
+    let mut cm = 0
+    let mut sm = 0
     loop {
         let mut moved = false
         while let Some(ev) = c.poll() {
             moved = true
             match ev {
-                Send(level, data) => match s.feed(level, data) {
-                    Ok(_)  => { }
-                    Err(e) => failed = f"the server: {e.message()} ({e.code})"
+                Send(level, data) => {
+                    match s.feed(level, data) {
+                        Ok(_)  => { }
+                        Err(e) => failed = f"the server: {e.message()} ({e.code})"
+                    }
+                    let at = live_at(s.schedule.master)
+                    if at != 0 { sm = at }
                 }
                 Secrets(level, suite, read, write) => record(&ce, level, suite, read, write)
                 Complete          => ce.complete = true
@@ -97,6 +122,8 @@ fn shake(c: mut Handshake, s: mut Handshake) -> Outcome {
                         Ok(_)  => { }
                         Err(e) => failed = f"the client: {e.message()} ({e.code})"
                     }
+                    let at = live_at(c.schedule.master)
+                    if at != 0 { cm = at }
                 }
                 Secrets(level, suite, read, write) => record(&se, level, suite, read, write)
                 Complete          => se.complete = true
@@ -106,7 +133,7 @@ fn shake(c: mut Handshake, s: mut Handshake) -> Outcome {
     }
     let agreed = ce.ap_write != "" && ce.ap_write == se.ap_read && ce.ap_read == se.ap_write
     if c.resumed != s.resumed && failed == "" { failed = f"the client resumed {c.resumed}, the server {s.resumed}" }
-    return Outcome{ complete: ce.complete && se.complete, resumed: c.resumed && s.resumed, agreed: agreed, server_sent: sent, failed: failed }
+    return Outcome{ complete: ce.complete && se.complete, resumed: c.resumed && s.resumed, agreed: agreed, server_sent: sent, failed: failed, client_master_at: cm, server_master_at: sm }
 }
 
 // A full handshake that leaves a ticket in store, issued at issued_at
@@ -183,6 +210,32 @@ fn resumed(o: Outcome, what: string) {
         let mut c = ticket_client(p, "www.example.test", h3(), store)
         let mut s = ticket_server(p, h3(), keys_of(key_a()), issued_at + 10 + i)
         resumed(shake(&c, &s), f"use {i + 1}")
+    }
+}
+
+@test fn a_ticket_is_offered_once_by_connections_started_together() {
+    // The store is read and the ticket taken out in one step: were the
+    // two apart, with the check of the chain between them, every
+    // connection that started before the first took it would offer it.
+    let p = pki(p256_key(), "www.example.test", 30)
+    for round in 0..3 {
+        let store = tickets()
+        first(p, store, keys_of(key_a()))
+        let offers = sync.mutex(0)
+        let go = chan ()(16)
+        let g = task.group()
+        for _ in 0..16 {
+            let (st, o, gate, root) = (store.copy(), offers.copy(), go, p.root)
+            g.start(fn() {
+                discard <-gate
+                let c = trusting(root, "www.example.test", 0, st)
+                if c.offered != None { o.lock(fn(n) { n += 1 }) }
+            })
+        }
+        for _ in 0..16 { go <- () }
+        g.wait()
+        let n = offers.get(fn(n) -> int { return n })
+        assert(n == 1 && store.len() == 0, f"round {round}: {n} of 16 connections started together offered the one ticket")
     }
 }
 
