@@ -218,6 +218,9 @@ the same of a connection a client dialed.</p>
 <li><a href="#Client.open"><code>pub fn (c: Client) open(req: Request) -&gt; Incoming[net.Conn]!</code></a></li>
 <li><a href="#Client.open_ctx"><code>pub fn (c: Client) open_ctx(ctx: context.Context, req: Request) -&gt; Incoming[net.Conn]!</code></a></li>
 <li><a href="#Client.open_until"><code>pub fn (c: Client) open_until(req: Request, stop: chan ()) -&gt; Incoming[net.Conn]!</code></a></li>
+<li><a href="#Client.open_stream"><code>pub fn (c: Client) open_stream(req: Request) -&gt; Incoming[net.Conn]!</code></a></li>
+<li><a href="#Client.open_stream_ctx"><code>pub fn (c: Client) open_stream_ctx(ctx: context.Context, req: Request) -&gt; Incoming[net.Conn]!</code></a></li>
+<li><a href="#Client.open_stream_until"><code>pub fn (c: Client) open_stream_until(req: Request, stop: chan ()) -&gt; Incoming[net.Conn]!</code></a></li>
 <li><a href="#Client.get"><code>pub fn (c: Client) get(target: string) -&gt; Response!</code></a></li>
 <li><a href="#Client.get_ctx"><code>pub fn (c: Client) get_ctx(ctx: context.Context, target: string) -&gt; Response!</code></a></li>
 <li><a href="#Client.post_ctx"><code>pub fn (c: Client) post_ctx(ctx: context.Context, target: string, content_type: string, body: string) -&gt; Response!</code></a></li>
@@ -227,6 +230,10 @@ the same of a connection a client dialed.</p>
 </li>
 <li><a href="#Deadline"><code>pub struct Deadline { ... }</code></a>
 <ul>
+<li><a href="#Deadline.watch_reads"><code>pub fn (d: Deadline) watch_reads(idle: time.Duration)</code></a></li>
+<li><a href="#Deadline.waits"><code>pub fn (d: Deadline) waits()</code></a></li>
+<li><a href="#Deadline.got"><code>pub fn (d: Deadline) got()</code></a></li>
+<li><a href="#Deadline.stalled"><code>pub fn (d: Deadline) stalled() -&gt; bool</code></a></li>
 <li><a href="#Deadline.stop"><code>pub fn (d: Deadline) stop() -&gt; chan ()</code></a></li>
 <li><a href="#Deadline.finish"><code>pub fn (d: Deadline) finish() -&gt; bool</code></a></li>
 <li><a href="#Deadline.release"><code>pub fn (d: Deadline) release() -&gt; bool</code></a></li>
@@ -449,8 +456,9 @@ it.</p>
 <h3 id="client"><a href="#client">fn client</a></h3>
 <pre>pub fn client() -&gt; <a href="#Client">Client</a></pre>
 <p>A client that follows up to 10 redirects, calls itself
-&#34;deox-http/0.1&#34;, gives up after 30 seconds, and reads responses
-with lines of 8192 bytes, 100 header fields and a body of 64 MiB.</p>
+&#34;deox-http/0.1&#34;, gives up after 30 seconds, gives a body open
+returned 60 seconds without a byte, and reads responses with lines
+of 8192 bytes, 100 header fields and a body of 64 MiB.</p>
 <h3 id="is_cancelled"><a href="#is_cancelled">fn is_cancelled</a></h3>
 <pre>pub fn is_cancelled(e: <a href="#Error">Error</a>) -&gt; bool</pre>
 <p>Whether an error is the stop channel&#39;s doing: the channel or the
@@ -841,6 +849,20 @@ what the buffer holds is what follows it on the stream.</p>
     /// Zero or less is no timeout: the call ends only with the stop
     /// channel or the context it was given, if any.
     pub timeout: <a href="time.html#Duration">time.Duration</a>
+    /// How long a body that open returned may go without a byte while
+    /// its reader waits for one: past it the read fails with Timeout. A
+    /// reader that is not reading is not waiting, so a body read slowly
+    /// stays open for as long as its reader likes. Only bytes received
+    /// end a wait: a request body still being sent once the head is in,
+    /// which HTTP/2 and HTTP/3 under https allow, is not progress. Zero
+    /// or less is no limit but the stop. HTTP/2&#39;s and HTTP/3&#39;s under
+    /// https keep the same, by the same name (hunt-18).
+    ///
+    /// A response that may stay silent for longer, an event stream, a
+    /// long poll or a server&#39;s stream of messages, is opened with
+    /// open_stream, which spares that body alone: the client keeps its
+    /// read_timeout for every other. https.Client has the same.
+    pub read_timeout: <a href="time.html#Duration">time.Duration</a>
     /// How much of a response is read: past these the call fails with
     /// HeadersTooLarge or BodyTooLarge.
     pub limits: <a href="#Limits">Limits</a>
@@ -923,10 +945,12 @@ cancelled, by its deadline or a sibling&#39;s error (task.done()).</p>
 the body to read as it arrives (Body). Redirects are followed as
 send follows them. The client&#39;s timeout covers the connections, the
 redirects and the head, and not the body, which may rightly stay
-open for an hour: the body ends with the server, or when it is
-dropped. Inside a task scope the call and a read of the body that
-waits end with Cancelled when the scope is cancelled, by its
-deadline or a sibling&#39;s error (task.done()).</p>
+open for an hour: the body ends with the server, when it is dropped,
+or when its reader has waited read_timeout for a byte (open_stream
+spares a body that may stay silent for longer). Inside a task
+scope the call and a read of the body that waits end with Cancelled
+when the scope is cancelled, by its deadline or a sibling&#39;s error
+(task.done()).</p>
 </div>
 <h4 id="Client.open_ctx"><a href="#Client.open_ctx">fn (Client) open_ctx</a></h4>
 <div class="method">
@@ -939,6 +963,27 @@ that waits then ends with io.Error.Cancelled.</p>
 <pre>pub fn (c: <a href="#Client">Client</a>) open_until(req: <a href="#Request">Request</a>, stop: chan ()) -&gt; <a href="#Incoming">Incoming</a>[<a href="net.html#Conn">net.Conn</a>]!</pre>
 <p>open, given up with Cancelled once stop receives or closes, during
 the head or the body.</p>
+</div>
+<h4 id="Client.open_stream"><a href="#Client.open_stream">fn (Client) open_stream</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Client">Client</a>) open_stream(req: <a href="#Request">Request</a>) -&gt; <a href="#Incoming">Incoming</a>[<a href="net.html#Conn">net.Conn</a>]!</pre>
+<p>open for a body that may rightly stay silent for longer than
+read_timeout: an event stream (std/net/sse), a long poll, a
+server&#39;s stream of messages. Its reads wait for as long as the
+server keeps the response open; the client&#39;s timeout still covers
+the head, and the call ends with the task&#39;s scope as open&#39;s does.
+Only this body is spared: the client&#39;s read_timeout still holds for
+every other.</p>
+</div>
+<h4 id="Client.open_stream_ctx"><a href="#Client.open_stream_ctx">fn (Client) open_stream_ctx</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Client">Client</a>) open_stream_ctx(ctx: <a href="context.html#Context">context.Context</a>, req: <a href="#Request">Request</a>) -&gt; <a href="#Incoming">Incoming</a>[<a href="net.html#Conn">net.Conn</a>]!</pre>
+<p>open_stream, given up with Cancelled once ctx is done.</p>
+</div>
+<h4 id="Client.open_stream_until"><a href="#Client.open_stream_until">fn (Client) open_stream_until</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Client">Client</a>) open_stream_until(req: <a href="#Request">Request</a>, stop: chan ()) -&gt; <a href="#Incoming">Incoming</a>[<a href="net.html#Conn">net.Conn</a>]!</pre>
+<p>open_stream, given up with Cancelled once stop receives or closes.</p>
 </div>
 <h4 id="Client.get"><a href="#Client.get">fn (Client) get</a></h4>
 <div class="method">
@@ -977,6 +1022,31 @@ redirects; a 301, 302 or 303 turns it into a GET without the body.</p>
 whether it was the clock that closed it. A client&#39;s deadline() makes
 one; send does this itself, and a client over another transport
 does the same around its own exchanges.</p>
+<h4 id="Deadline.watch_reads"><a href="#Deadline.watch_reads">fn (Deadline) watch_reads</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Deadline">Deadline</a>) watch_reads(idle: <a href="time.html#Duration">time.Duration</a>)</pre>
+<p>Watches the reads of the call&#39;s body from here on: once a reader
+has waited idle without a byte (waits, then got), stop() is closed
+and stalled() is true. The deadline must have been made with a
+timeout or a read_timeout, so that it has a stop of its own to
+close (a deadline() of the same client&#39;s); idle at zero or less
+watches nothing.</p>
+</div>
+<h4 id="Deadline.waits"><a href="#Deadline.waits">fn (Deadline) waits</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Deadline">Deadline</a>) waits()</pre>
+<p>A reader of the body begins to wait for a byte.</p>
+</div>
+<h4 id="Deadline.got"><a href="#Deadline.got">fn (Deadline) got</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Deadline">Deadline</a>) got()</pre>
+<p>The reader&#39;s wait is over: a byte came, or the read ended.</p>
+</div>
+<h4 id="Deadline.stalled"><a href="#Deadline.stalled">fn (Deadline) stalled</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Deadline">Deadline</a>) stalled() -&gt; bool</pre>
+<p>Whether stop() was closed for a reader that waited too long.</p>
+</div>
 <h4 id="Deadline.stop"><a href="#Deadline.stop">fn (Deadline) stop</a></h4>
 <div class="method">
 <pre>pub fn (d: <a href="#Deadline">Deadline</a>) stop() -&gt; chan ()</pre>

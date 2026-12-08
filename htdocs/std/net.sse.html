@@ -39,12 +39,15 @@
 written to any io.Writer: an http response&#39;s Body as it arrives, a
 streaming response&#39;s pieces, a string in a test. The parser is the
 one of the WHATWG HTML standard, §9.2.6.</p>
-<pre><code>let resp = http.client().open(req)?
+<pre><code>let resp = http.client().open_stream(req)?
 let mut events = sse.reader(resp.into_body())
 while let Some(e) = events.next()? {
     if e.data == &#34;[DONE]&#34; { break }
     println(e.data)
 }</code></pre>
+<p>open_stream, not open: a stream may stay quiet for longer than the
+client&#39;s read_timeout, which open holds a body to and open_stream
+spares this one from (https.Client has the same).</p>
 <p>Lines end in CR, LF or CRLF, and a leading BOM is dropped. A line
 that starts with a colon is a comment; a field without a colon has
 an empty value, and one space after the colon is dropped. An empty

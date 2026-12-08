@@ -125,6 +125,9 @@ TCP again when the QUIC handshake does not finish in time.</p>
 <li><a href="#Client.open"><code>pub fn (c: Client) open(req: http.Request) -&gt; Incoming!</code></a></li>
 <li><a href="#Client.open_ctx"><code>pub fn (c: Client) open_ctx(ctx: context.Context, req: http.Request) -&gt; Incoming!</code></a></li>
 <li><a href="#Client.open_until"><code>pub fn (c: Client) open_until(req: http.Request, stop: chan ()) -&gt; Incoming!</code></a></li>
+<li><a href="#Client.open_stream"><code>pub fn (c: Client) open_stream(req: http.Request) -&gt; Incoming!</code></a></li>
+<li><a href="#Client.open_stream_ctx"><code>pub fn (c: Client) open_stream_ctx(ctx: context.Context, req: http.Request) -&gt; Incoming!</code></a></li>
+<li><a href="#Client.open_stream_until"><code>pub fn (c: Client) open_stream_until(req: http.Request, stop: chan ()) -&gt; Incoming!</code></a></li>
 </ul>
 </li>
 <li><a href="#Body"><code>pub struct Body { ... }</code></a>
@@ -345,8 +348,11 @@ redirects.</p>
 the body to read as it arrives (Body), over HTTP/1.1, HTTP/2 or
 HTTP/3 as send would speak it. Redirects are followed as send follows them.
 The client&#39;s timeout covers the connections, the redirects and the
-head, and not the body, which ends with the server or when it is
-dropped. Inside a task scope the call and a read of the body that
+head, and not the body, which ends with the server, when it is
+dropped, or when its reader has waited the client&#39;s
+http.read_timeout for a byte (60 seconds), over HTTP/1.1, HTTP/2 and
+HTTP/3 alike; a body that may stay silent for longer is opened with
+open_stream. Inside a task scope the call and a read of the body that
 waits end with Cancelled when the scope is cancelled, by its
 deadline or a sibling&#39;s error (task.done()).</p>
 </div>
@@ -361,6 +367,26 @@ that waits then ends with io.Error.Cancelled.</p>
 <pre>pub fn (c: <a href="#Client">Client</a>) open_until(req: <a href="net.http.html#Request">http.Request</a>, stop: chan ()) -&gt; <a href="#Incoming">Incoming</a>!</pre>
 <p>open, given up with Cancelled once stop receives or closes, during
 the head or the body.</p>
+</div>
+<h4 id="Client.open_stream"><a href="#Client.open_stream">fn (Client) open_stream</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Client">Client</a>) open_stream(req: <a href="net.http.html#Request">http.Request</a>) -&gt; <a href="#Incoming">Incoming</a>!</pre>
+<p>open for a body that may rightly stay silent for longer than the
+client&#39;s http.read_timeout: an event stream (std/net/sse), a long
+poll, a server&#39;s stream of messages, as http.Client.open_stream.
+Only this body is spared. Over HTTP/3, QUIC&#39;s idle timeout (30
+seconds with no packet) still ends a connection on which nothing at
+all arrives.</p>
+</div>
+<h4 id="Client.open_stream_ctx"><a href="#Client.open_stream_ctx">fn (Client) open_stream_ctx</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Client">Client</a>) open_stream_ctx(ctx: <a href="context.html#Context">context.Context</a>, req: <a href="net.http.html#Request">http.Request</a>) -&gt; <a href="#Incoming">Incoming</a>!</pre>
+<p>open_stream, given up with Cancelled once ctx is done.</p>
+</div>
+<h4 id="Client.open_stream_until"><a href="#Client.open_stream_until">fn (Client) open_stream_until</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Client">Client</a>) open_stream_until(req: <a href="net.http.html#Request">http.Request</a>, stop: chan ()) -&gt; <a href="#Incoming">Incoming</a>!</pre>
+<p>open_stream, given up with Cancelled once stop receives or closes.</p>
 </div>
 <h3 id="Body"><a href="#Body">struct Body</a></h3>
 <pre>pub struct Body {
