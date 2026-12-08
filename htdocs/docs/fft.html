@@ -990,7 +990,7 @@ the odd DCT-II, DCT-III, DST-II and DST-III through it. Three, the
 passes in lanes, only if they pay. Each is timed against main at a low
 load, and one that gains less than 1.1 times is not merged.</li>
 </ul>
-<p><em>Done, PRs one and three together; the DCT's, PR two, is not.</em> The
+<p><em>Done: PRs one and three together, then PR two.</em> The
 real passes are in std/fft/real_core.dx, written from the algorithm:
 <code>rpass3</code>, <code>rpass5</code> and the generic <code>rpass</code>, which pairs the inputs j
 and p − j, and their backward forms. They go by decimation in time
@@ -1039,10 +1039,49 @@ times are main's and then this PR's, in µs:</p>
 <p>And for the powers of three, which take radix 3 alone, at a load of 3:
 2187 forward 1.32 and inverse 1.97 times, 59049 forward 1.35 and
 inverse 2.13 times.</p>
-<p>The odd DCT-II, DCT-III, DST-II and DST-III still take the complex
-transform of n (PR two). Their Makhoul transform is a real transform
-of n, about 78% of the DCT-II of 4095, so taking these passes would
-give that DCT about 1.3 times.</p>
+<p><em>PR two, done.</em> The odd DCT-II's Makhoul sequence is real, so its
+transform is a real transform of n:</p>
+<ul>
+<li><strong>DCT-II:</strong> writes that sequence straight into the scratch, runs the
+forward real passes, and reads its bins from the half-complex
+spectrum.</li>
+<li><strong>DCT-III:</strong> writes its spectrum half-complex and runs the backward
+passes, which are its unscaled inverse directly. The complex path got
+that by conjugating a forward transform.</li>
+<li><strong>DST-II and DST-III:</strong> go through the DCT's plan and follow it.</li>
+<li><strong>f32, and lengths whose plan is Bluestein's:</strong> keep the complex
+transform, as RealPlan's do.</li>
+</ul>
+<p>One reorder came with it. The radix-3 backward pass now adds x0 and
+the cosine's term first, then the sine's, as the complex butterfly
+orders them. In the other order, SciPy's DCT-III of length 3 was off
+by 3.74 of the bound's unit at one sample, where every other sample is
+under 2.92.</p>
+<p>Both pinned hashes are pinned anew, the same under C and LLVM:</p>
+<ul>
+<li>the transforms', for that reorder of the real inverse;</li>
+<li>the cosine transforms', for the passes.</li>
+</ul>
+<p>The types I and IV's hash does not move. Measured as above, against
+main, at a load average of 3.5, in µs, main's and then this PR's:</p>
+<table>
+<thead>
+<tr><th style="text-align:right">n</th><th style="text-align:right">DCT-II</th><th style="text-align:right">DCT-III</th><th style="text-align:right">DST-II</th><th style="text-align:right">DST-III</th></tr>
+</thead>
+<tbody>
+<tr><td style="text-align:right">945</td><td style="text-align:right">9.86, 6.27 (1.57)</td><td style="text-align:right">8.73, 6.46 (1.35)</td><td style="text-align:right">10.38, 6.54 (1.59)</td><td style="text-align:right">8.99, 6.63 (1.36)</td></tr>
+<tr><td style="text-align:right">1001</td><td style="text-align:right">14.05, 8.15 (1.72)</td><td style="text-align:right">12.80, 9.98 (1.28)</td><td style="text-align:right">14.33, 8.45 (1.70)</td><td style="text-align:right">13.12, 10.19 (1.29)</td></tr>
+<tr><td style="text-align:right">3125</td><td style="text-align:right">30.16, 18.12 (1.66)</td><td style="text-align:right">25.99, 16.80 (1.55)</td><td style="text-align:right">30.81, 19.11 (1.61)</td><td style="text-align:right">26.97, 17.39 (1.55)</td></tr>
+<tr><td style="text-align:right">4095</td><td style="text-align:right">52.13, 33.04 (1.58)</td><td style="text-align:right">46.53, 35.12 (1.32)</td><td style="text-align:right">52.21, 34.13 (1.53)</td><td style="text-align:right">47.41, 36.19 (1.31)</td></tr>
+<tr><td style="text-align:right">15015</td><td style="text-align:right">228.71, 139.70 (1.64)</td><td style="text-align:right">217.52, 155.75 (1.40)</td><td style="text-align:right">240.29, 142.26 (1.69)</td><td style="text-align:right">211.03, 160.13 (1.32)</td></tr>
+<tr><td style="text-align:right">45045</td><td style="text-align:right">714.06, 444.04 (1.61)</td><td style="text-align:right">654.56, 478.20 (1.37)</td><td style="text-align:right">716.60, 456.56 (1.57)</td><td style="text-align:right">677.09, 489.40 (1.38)</td></tr>
+</tbody>
+</table>
+<p>The odd DCT-II of 4095 goes from main's 52.1 µs to 33.0 µs in this
+run. When this step was planned, at a load of 11, it was 61.1 µs
+against 17.8 µs for the even 4096, so it is still about twice the even
+one. An even DCT-II takes its transform of n/2 and step 2's one vector
+pass, where the odd takes a real transform of n.</p>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
 <li><strong>Dedicated real radices.</strong> pocketfft's real butterflies, for odd
