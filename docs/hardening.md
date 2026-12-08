@@ -1,11 +1,11 @@
 # Hardened builds: a design sketch
 
-Status: built but for steps 4 to 8. Steps 1 to 3 are done: a
+Status: built but for steps 4 and 5. Steps 1 to 3 are done: a
 program is built with stack canaries, landing pads for indirect
 branches and, on the ELF systems, as a PIE with full RELRO, whatever
 the C compiler defaults to, and the runtime is checked for what
 OpenBSD kills a process for; their *Done* paragraphs say how each is
-tested. Steps 4 to 8 are deferred: #146 is parked after step 3. It is
+tested. Steps 4 and 5 are deferred: #146 is parked after step 3. It is
 written to find out which of the exploit mitigations OpenBSD built
 into its compiler, linker and loader fit deox, what each costs, and
 which are on by default, behind a flag, or not taken. Issue #146.
@@ -68,16 +68,6 @@ one the page names.
   the stack pointer is in a mapping made with `MAP_STACK`. The runtime
   already maps task stacks so (`dx_stack_flags`,
   internal/cgen/runtime/deox_os_posix.c).
-- **pledge(2)**, since 5.9: a process names the groups of system calls
-  it will use (`stdio`, `rpath`, `wpath`, `cpath`, `inet`, `dns`,
-  `proc`, `exec` and some thirty more). Promises can only be reduced.
-  A call outside them kills the process with an uncatchable `SIGABRT`,
-  or, under the `error` promise, fails with `ENOSYS`. A second
-  argument, `execpromises`, binds a program the process executes.
-- **unveil(2)**, since 6.4: a process names the paths it will see,
-  each with some of `r`, `w`, `x`, `c`. Any other path is `ENOENT`; a
-  path seen without the permission asked is `EACCES`. It is locked by
-  `unveil(NULL, NULL)`, or by a pledge without the `unveil` promise.
 - **Immutable memory**: since December 2022 the kernel and ld.so make
   most of a program's static address space immutable by themselves
   (the program, ld.so, the main stack, the shared libraries loaded at
@@ -107,7 +97,7 @@ one the page names.
   make the program's text, read-only data and RELRO immutable; deox
   has nothing to emit for them. What is left is memory the runtime
   maps itself and does not change after start-up, of which there is
-  little (see step 7).
+  little (see step 4).
 - **Item 6, `pinsyscalls`.** It is not something a program opts into
   by listing its system calls: since 7.5 every system call on OpenBSD
   must come from libc, and a program that makes its own dies. The
@@ -145,19 +135,11 @@ one the page names.
   property note says every object has its landing pads; on amd64
   Linux enforces no IBT in userland, and has the CET shadow stack
   since 6.6, which glibc turns on for a binary so marked.
-  For the sandbox: **Landlock** limits file system access since 5.13,
-  TCP bind and connect from ABI 4, signals and abstract sockets from
-  ABI 6, and files opened before it are unaffected; it needs
-  `no_new_privs`. **seccomp** filters system calls by number, which
-  the C library chooses and changes between versions. **mseal(2)**
-  seals a mapping like mimmutable, 64-bit only.
+  **mseal(2)** seals a mapping like mimmutable, 64-bit only.
 - **macOS** is PIE and W^X by platform, Apple's clang defaults to
   `-fstack-protector` (the basic one, `-###` shows level 1), and
-  arm64 code is signed. There is no supported sandbox a program can
-  enter by itself: `sandbox_init` is deprecated.
-- **FreeBSD** has **Capsicum**: `cap_enter` cuts the process off from
-  every global name, so it fits a program that opens what it needs
-  first. The flags are those of Linux.
+  arm64 code is signed.
+- **FreeBSD**: the flags are those of Linux.
 - **Windows** (mingw-w64): ASLR, high-entropy ASLR and DEP are on by
   default in binutils since 2.36. Control Flow Guard needs clang's
   `-mguard=cf`; gcc has none.
@@ -227,12 +209,8 @@ runtime the strong one, and the cost is gone.
 | RETGUARD | **OpenBSD's compiler's**: nothing for deox to do |
 | execute-only text | **nothing to emit**; a test that a program runs under it (step 3) |
 | system calls through libc only | **already so**; a guard (step 3) |
-| pledge from the capabilities | **behind a flag**, OpenBSD (steps 4, 5) |
-| unveil | **a library call**, not derived (step 5) |
-| Landlock | **behind the same flag**, Linux (step 6) |
-| seccomp | **not taken**: tied to libc's choice of calls |
-| mimmutable, mseal | **the runtime's own tables**, if any survive measurement (step 7) |
-| warnings on dangerous C functions | **in `deox bind`** (step 8) |
+| mimmutable, mseal | **the runtime's own tables**, if any survive measurement (step 4) |
+| warnings on dangerous C functions | **in `deox bind`** (step 5) |
 | `-ftrivial-auto-var-init=zero` | **not by default**: deox initialises everything; the runtime's C is what it would cover |
 | random relinking | **not taken** |
 
@@ -309,46 +287,6 @@ switch would have to save and restore the shadow stack pointer, and
 allocate a shadow stack per task, beside the task's own. That is an
 open question below.
 
-### pledge and unveil from the capabilities
-
-docs/capabilities.md step 2 computes, for every function, the
-capabilities it can exercise; `main`'s set is the program's. Under
-`-sandbox` the generated `main` calls, on OpenBSD, before the
-program's first line:
-
-```
-pledge("stdio" + promises(caps(main)), NULL)
-```
-
-| capability | promises |
-|---|---|
-| (always) | `stdio`, and `rpath` for what the runtime reads at start-up |
-| `fs` | `rpath wpath cpath dpath fattr chown flock` and `unix` (a socket is a path) |
-| `net` | `inet dns unix` |
-| `process` | `proc exec`, and `execpromises` left out: a child is not confined |
-| `clock`, `random` | nothing: `stdio` has `clock_gettime` and `getentropy` |
-| `ffi` from outside std | **no pledge at all**: what C does is unknown |
-| `os/term` | `tty` |
-
-What makes this safe enough to try is that the set is an
-over-approximation: every root that the table lists is charged, and a
-call through a function value is charged to whoever named the
-function. What makes it risky is that a promise left out is a
-`SIGABRT` in production, on OpenBSD alone, for a mistake in the
-roots table. So it is behind a flag, and the test is a program per
-capability that exercises it under `-sandbox` on OpenBSD.
-
-The mapping is coarse: `fs` is one capability, so a program that only
-reads still gets `wpath cpath`. Splitting `fs` into reading and
-writing is the capabilities sketch's business; this sketch takes what
-it gives.
-
-`unveil` cannot be derived: the paths a program opens are values, not
-names the checker sees. It is a function of `os`,
-`os.unveil(path, perms)` and `os.unveil_lock()`, a no-op on systems
-that have none (or Landlock rules on Linux, step 6), which a program
-calls itself.
-
 ### What is not taken
 
 - **Random relinking.** Its point is that every machine's libc is laid
@@ -356,10 +294,6 @@ calls itself.
   is the same (SPEC §8.3, `-trimpath`). ASLR already moves the whole
   image. A per-installation relink would need the objects shipped
   beside the binary, as OpenBSD ships its link kits.
-- **seccomp filters.** A filter lists system call numbers, and which
-  numbers `open` or `getaddrinfo` uses is glibc's choice, changed
-  between versions (`open` became `openat`, `stat` became `statx`).
-  Landlock says what is meant, by path and port.
 - **RETGUARD itself.** It is in OpenBSD's clang, which a native build
   there uses already.
 - **`-ftrivial-auto-var-init=zero` by default.** deox leaves no
@@ -469,32 +403,7 @@ Each step stands alone, with its own test:
    text, and the LLVM backend's IR gets clang's `"no-jump-tables"` for
    OpenBSD amd64 from the probe of step 2. Running a program there still
    waits on the open question of an OpenBSD runner.
-4. **`-sandbox` on OpenBSD.** The table above in cmd/deox or
-   internal/cgen, from `Info.Caps` of `main`; a refusal, with the
-   chain, when `main` reaches `ffi` outside std. Tests: the promises
-   for one program per capability (a golden list); and on OpenBSD,
-   the same programs run under `-sandbox`.
-
-   *Deferred.* #146 is parked after step 3. The work in progress is
-   on the branch `poolpOrg/hardening-step4`, with no PR, and is
-   blocked on testing on OpenBSD, an open question below.
-
-5. **`os.unveil`.** In std/os with the platform files, and its
-   capability (`fs`). Test: on OpenBSD, a path outside the unveiled
-   one is not found.
-
-   *Deferred.* #146 is parked after step 3; reopening it picks this
-   up.
-
-6. **Landlock.** `-sandbox` on Linux: file system rules from
-   `os.unveil`, network from `net`, and `no_new_privs`; skipped, with a
-   note, on a kernel without Landlock. Test: a program that opens a
-   path it did not unveil gets `EACCES`, on CI's Linux.
-
-   *Deferred.* #146 is parked after step 3; reopening it picks this
-   up.
-
-7. **Immutable runtime tables.** What the runtime maps itself today
+4. **Immutable runtime tables.** What the runtime maps itself today
    is task stacks, which come and go, the random pool of each thread
    (`MADV_WIPEONFORK`, rewritten as it is used), the profiler's
    buffers, and the executable's own image, mapped read-only to
@@ -506,7 +415,7 @@ Each step stands alone, with its own test:
    *Deferred.* #146 is parked after step 3; reopening it picks this
    up.
 
-8. **Warnings in `deox bind`.** A table in internal/bind of C
+5. **Warnings in `deox bind`.** A table in internal/bind of C
    functions with a known safe replacement (`strcpy`, `strcat`,
    `sprintf`, `vsprintf`, `gets`, `rand`, `mktemp`, `tmpnam`), each
    bound with `@deprecated("use strlcpy")` and the like, so the
@@ -520,20 +429,10 @@ Each step stands alone, with its own test:
 
 - **Testing on OpenBSD.** No CI job runs on OpenBSD, and
   docs/implementation.md says OpenBSD is a target not yet built.
-  Steps 3 to 5 can be checked by cross builds and readelf, but not
-  run. A job in a VM (an OpenBSD image under qemu on a Linux runner)
-  would take minutes per run.
+  Step 3 can be checked by cross builds and readelf, but not run. A
+  job in a VM (an OpenBSD image under qemu on a Linux runner) would
+  take minutes per run.
 - **Shadow stacks for tasks.** CET's shadow stack and arm64's shadow
   call stack both need a second stack per task and a switch that moves
   both. Is return-address protection worth that in the runtime, given
   PAC already signs return addresses on arm64?
-- **pledge's default.** Is `-sandbox` worth making the default on
-  OpenBSD once step 4 has run there for a while, as OpenBSD's own
-  programs pledge by default? A missed promise would then kill
-  programs that ran before.
-- **Who reads at start-up.** The runtime and std read files before
-  `main` or in places the checker charges to no one: the zone files,
-  the CA bundle, `/etc/resolv.conf`, and the executable itself, which
-  a panic opens to name the functions of its trace (`dx_bt_open`).
-  Promising `rpath` always is the simple answer; opening them before
-  the pledge is the tight one.
