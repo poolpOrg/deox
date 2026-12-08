@@ -359,16 +359,14 @@ the time of a write to end. Returns Ok then.</p>
     pub idle_timeout: <a href="time.html#Duration">time.Duration</a>
     /// How long a request waits for its response&#39;s head, from when the
     /// connection takes it, queued for a stream or sent: past it the
-    /// stream is reset and the call fails with http&#39;s Timeout. send,
-    /// which returns the response whole and has no head of its own,
-    /// waits as long for all of it: a response send reads, body
-    /// included, comes within head_timeout. Zero or less is no limit but
-    /// the caller&#39;s stop.
+    /// stream is reset and the call fails with http&#39;s Timeout. Zero or
+    /// less is no limit but the caller&#39;s stop.
     pub head_timeout: <a href="time.html#Duration">time.Duration</a>
-    /// How long a streamed body (open) may go without a byte while its
-    /// reader waits for one: past it, the same. A reader that has not
-    /// read what came is not waiting. It does not reach send, whose
-    /// response head_timeout holds whole. Zero or less is no limit.
+    /// Once the head has come, how long the body may go without a byte
+    /// while the call waits for one: past it, the same. send waits for
+    /// all of its body, and open&#39;s reader waits once it has read what
+    /// came; a reader that has not is not waiting. A body that keeps
+    /// coming is never cut short. Zero or less is no limit.
     pub read_timeout: <a href="time.html#Duration">time.Duration</a>
 }</pre>
 <p>How a client&#39;s connection reads and how long it waits.</p>
