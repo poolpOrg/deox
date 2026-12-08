@@ -35,6 +35,8 @@ struct RCore[T: floating] {
     rs: List[int]
     twr: List[T]
     twi: List[T]
+    // As Core's: the lane kernels' instructions, chosen once.
+    isa: int
 }
 
 fn rcore[T: floating](n: int) -> RCore[T] {
@@ -45,11 +47,13 @@ fn rcore[T: floating](n: int) -> RCore[T] {
         twr.push(w.re as T)
         twi.push(w.im as T)
     }
-    return RCore[T]{ n: n, rs: radices(n), twr: twr, twi: twi }
+    return RCore[T]{ n: n, rs: radices(n), twr: twr, twi: twi, isa: isa_now() }
 }
 
 // The RCore of a plan that takes no real passes: no radices, no table.
-fn no_rcore[T: floating]() -> RCore[T] => RCore[T]{ n: 0, rs: [int][], twr: [T][], twi: [T][] }
+fn no_rcore[T: floating]() -> RCore[T] {
+    return RCore[T]{ n: 0, rs: [int][], twr: [T][], twi: [T][], isa: 0 }
+}
 
 // The forward transform of the n real values at the start of w, which
 // is 2n long at least: their spectrum, half-complex, at the start.
@@ -133,10 +137,10 @@ fn rpass[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, s: int, m: int,
     // k1 = 0: a transform of p real values, its outputs 0 to hp.
     let tv = rvec[T](t)
     match type T {
-        float => rpass_f64(c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, s, m, p, tv)
-        f64   => rpass_f64(c.twr[..], c.twi[..], c.n, &w, xo, yo, s, m, p, tv)
+        float => rpass_f64_on(c.isa, c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, s, m, p, tv)
+        f64   => rpass_f64_on(c.isa, c.twr[..], c.twi[..], c.n, &w, xo, yo, s, m, p, tv)
 
-        f32   => rpass_f32(c.twr[..], c.twi[..], c.n, &w, xo, yo, s, m, p, tv)
+        f32   => rpass_f32_on(c.isa, c.twr[..], c.twi[..], c.n, &w, xo, yo, s, m, p, tv)
         _     => { }
     }
     for q in tv..t {
@@ -223,10 +227,10 @@ fn rpass_back[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, t: int, m:
     // k1 = 0: the bins m·u, whose inverse transform of p is real.
     let tv = rvec[T](t)
     match type T {
-        float => rpass_back_f64(c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, t, m, p, tv)
-        f64   => rpass_back_f64(c.twr[..], c.twi[..], c.n, &w, xo, yo, t, m, p, tv)
+        float => rpass_back_f64_on(c.isa, c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, t, m, p, tv)
+        f64   => rpass_back_f64_on(c.isa, c.twr[..], c.twi[..], c.n, &w, xo, yo, t, m, p, tv)
 
-        f32   => rpass_back_f32(c.twr[..], c.twi[..], c.n, &w, xo, yo, t, m, p, tv)
+        f32   => rpass_back_f32_on(c.isa, c.twr[..], c.twi[..], c.n, &w, xo, yo, t, m, p, tv)
         _     => { }
     }
     for q in tv..t {
@@ -333,10 +337,10 @@ fn rpass3[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, s: int, m: int
     let sn = -c.twi[c.n / 3]
     let tv = rvec[T](t)
     match type T {
-        float => rpass3_f64(c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, s, m, tv)
-        f64   => rpass3_f64(c.twr[..], c.twi[..], c.n, &w, xo, yo, s, m, tv)
+        float => rpass3_f64_on(c.isa, c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, s, m, tv)
+        f64   => rpass3_f64_on(c.isa, c.twr[..], c.twi[..], c.n, &w, xo, yo, s, m, tv)
 
-        f32   => rpass3_f32(c.twr[..], c.twi[..], c.n, &w, xo, yo, s, m, tv)
+        f32   => rpass3_f32_on(c.isa, c.twr[..], c.twi[..], c.n, &w, xo, yo, s, m, tv)
         _     => { }
     }
     for q in tv..t {
@@ -389,10 +393,10 @@ fn rpass_back3[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, t: int, m
     let sn = -c.twi[c.n / 3]
     let tv = rvec[T](t)
     match type T {
-        float => rpass_back3_f64(c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, t, m, tv)
-        f64   => rpass_back3_f64(c.twr[..], c.twi[..], c.n, &w, xo, yo, t, m, tv)
+        float => rpass_back3_f64_on(c.isa, c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, t, m, tv)
+        f64   => rpass_back3_f64_on(c.isa, c.twr[..], c.twi[..], c.n, &w, xo, yo, t, m, tv)
 
-        f32   => rpass_back3_f32(c.twr[..], c.twi[..], c.n, &w, xo, yo, t, m, tv)
+        f32   => rpass_back3_f32_on(c.isa, c.twr[..], c.twi[..], c.n, &w, xo, yo, t, m, tv)
         _     => { }
     }
     for q in tv..t {
@@ -462,10 +466,10 @@ fn rpass5[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, s: int, m: int
     let s4 = -c.twi[4 * ps]
     let tv = rvec[T](t)
     match type T {
-        float => rpass5_f64(c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, s, m, tv)
-        f64   => rpass5_f64(c.twr[..], c.twi[..], c.n, &w, xo, yo, s, m, tv)
+        float => rpass5_f64_on(c.isa, c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, s, m, tv)
+        f64   => rpass5_f64_on(c.isa, c.twr[..], c.twi[..], c.n, &w, xo, yo, s, m, tv)
 
-        f32   => rpass5_f32(c.twr[..], c.twi[..], c.n, &w, xo, yo, s, m, tv)
+        f32   => rpass5_f32_on(c.isa, c.twr[..], c.twi[..], c.n, &w, xo, yo, s, m, tv)
         _     => { }
     }
     for q in tv..t {
@@ -554,10 +558,10 @@ fn rpass_back5[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, t: int, m
     let s4 = -c.twi[4 * ps]
     let tv = rvec[T](t)
     match type T {
-        float => rpass_back5_f64(c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, t, m, tv)
-        f64   => rpass_back5_f64(c.twr[..], c.twi[..], c.n, &w, xo, yo, t, m, tv)
+        float => rpass_back5_f64_on(c.isa, c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, t, m, tv)
+        f64   => rpass_back5_f64_on(c.isa, c.twr[..], c.twi[..], c.n, &w, xo, yo, t, m, tv)
 
-        f32   => rpass_back5_f32(c.twr[..], c.twi[..], c.n, &w, xo, yo, t, m, tv)
+        f32   => rpass_back5_f32_on(c.isa, c.twr[..], c.twi[..], c.n, &w, xo, yo, t, m, tv)
         _     => { }
     }
     for q in tv..t {
