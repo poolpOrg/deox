@@ -111,8 +111,8 @@ strings.parse_int(&#34;42&#34;)        // Some(42)</code></pre>
 <h3 id="fields"><a href="#fields">fn fields</a></h3>
 <pre>@noalloc @noblock
 pub fn fields(s: string) -&gt; <a href="#Fields">Fields</a></pre>
-<p>An iterator over the pieces of s between runs of ASCII white space,
-without empty pieces: none at all for an empty or all-blank s.</p>
+<p>An iterator over the non-empty pieces of s between runs of ASCII
+white space: none for an empty or blank s.</p>
 <h3 id="index"><a href="#index">fn index</a></h3>
 <pre>@noalloc @noblock
 pub fn index(s: string, sub: string) -&gt; int?</pre>
@@ -280,9 +280,8 @@ nothing.</p>
 <p>s without suffix at its end, or s; an empty suffix removes nothing.</p>
 <h3 id="lines"><a href="#lines">fn lines</a></h3>
 <pre>pub fn lines(s: string) -&gt; <a href="prelude.html#List">List</a>[string]</pre>
-<p>The lines of s, split on newlines, each without its newline and a
-carriage return before it; a final newline ends the last line
-rather than starting an empty one.</p>
+<p>The lines of s, each without its &#34;\n&#34; or &#34;\r\n&#34;; a final newline
+starts no empty line.</p>
 <p>Example:</p>
 <pre><code>let ls = strings.lines(&#34;one\r\ntwo\n&#34;)
 assert(ls.len() == 2 &amp;&amp; ls[0] == &#34;one&#34; &amp;&amp; ls[1] == &#34;two&#34;, f&#34;{ls.len()} lines&#34;)</code></pre>

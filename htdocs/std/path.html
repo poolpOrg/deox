@@ -57,9 +57,9 @@ path.clean(&#34;a/./b/../c&#34;)           // &#34;a/c&#34;</code></pre>
 <p>Whether p starts with a slash.</p>
 <h3 id="join"><a href="#join">fn join</a></h3>
 <pre>pub fn join(first: string, rest: ..string) -&gt; string</pre>
-<p>Joins elements with slashes, left to right: an empty one adds
-nothing, and an absolute one stands alone, what came before it
-dropped. A list is spread: join(root, ..parts).</p>
+<p>Joins elements with slashes: an empty one adds nothing, and an
+absolute one drops what came before it. A list is spread:
+join(root, ..parts).</p>
 <h3 id="base"><a href="#base">fn base</a></h3>
 <pre>pub fn base(p: string) -&gt; string</pre>
 <p>The last element of p; &#34;/&#34; for the root, &#34;&#34; for &#34;&#34;.</p>

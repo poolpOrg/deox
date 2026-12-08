@@ -214,9 +214,8 @@ for the difference of two readings of now().</p>
 <p>A Duration of n nanoseconds.</p>
 <h3 id="parse_duration"><a href="#parse_duration">fn parse_duration</a></h3>
 <pre>pub fn parse_duration(s: string) -&gt; <a href="#Duration">Duration</a>?</pre>
-<p>A duration written as a signed sequence of numbers with units,
-such as 1h30m, 250ms, 1.5s or -2m; the units are h, m, s, ms, us
-and ns. None for anything else.</p>
+<p>A signed duration in units h, m, s, ms, us and ns: 1h30m, 250ms, 1.5s
+or -2m. None for anything else.</p>
 <h3 id="is_leap"><a href="#is_leap">fn is_leap</a></h3>
 <pre>pub fn is_leap(year: int) -&gt; bool</pre>
 <p>Whether year has a 29th of February in the Gregorian calendar.</p>

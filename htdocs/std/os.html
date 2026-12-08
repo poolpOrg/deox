@@ -516,9 +516,9 @@ program.</p>
 <h4 id="File.write"><a href="#File.write">fn (File) write</a></h4>
 <div class="method">
 <pre>pub fn (f: <a href="#File">File</a>) write(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
-<p>Writes all of data at the file&#39;s position, straight to the system:
-File keeps no buffer, so many small writes are many system calls
-(io.buffered_writer gathers them). When the File is a pipe or a
+<p>Writes all of data at the file&#39;s position, unbuffered: many small
+writes want io.buffered_writer. Each write is a system call, as File
+keeps no buffer. When the File is a pipe or a
 socket that is full, such as a child&#39;s standard input, the task
 parks until the reader takes more. An error, Cancelled included,
 leaves an unknown part of data written.</p>

@@ -149,9 +149,8 @@ hundred of encode&#39;s, so raise the limit only for a Value handled on
 a stack known to be large enough.</p>
 <h3 id="encode"><a href="#encode">fn encode</a></h3>
 <pre>pub fn encode[T: fields[int | i64 | float | f64 | bool | string | <a href="#Value">Value</a> | <a href="#Encode">Encode</a> | <a href="prelude.html#Option">Option</a>[E: <a href="#Encode">Encode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Encode">Encode</a>] | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[float] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[int] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[float] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[bool] | <a href="prelude.html#List">List</a>[string]]](v: T) -&gt; string</pre>
-<p>The JSON object for v: its fields as members, in declaration order,
-each named by its json tag or its own name, a tag of &#34;-&#34; leaving it
-out.</p>
+<p>The JSON object of v&#39;s fields, in declaration order, each named by
+its json tag or its own name; a tag of &#34;-&#34; leaves it out.</p>
 <h3 id="encode_to"><a href="#encode_to">fn encode_to</a></h3>
 <pre>pub fn encode_to[T: fields[int | i64 | float | f64 | bool | string | <a href="#Value">Value</a> | <a href="#Encode">Encode</a> | <a href="prelude.html#Option">Option</a>[E: <a href="#Encode">Encode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Encode">Encode</a>] | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[float] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[int] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[float] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[bool] | <a href="prelude.html#List">List</a>[string]]](v: T, out: mut string)</pre>
 <p>encode, written into out.</p>

@@ -560,15 +560,6 @@ lists the packages. Always in scope (the prelude): <code>println</code>, <code>p
 <code>Result</code>, <code>Error</code>, a <code>mut</code> string's pushes, and the iterator functions.</p>
 <p>Below, <code>deox doc -brief PKG NAME...</code> for the declarations agents use
 most.</p>
-<p>&lt;!-- std prelude: List.push List.pop List.get List.len List.first List.last
-List.insert List.remove List.contains List.index_of List.sort
-List.map List.extend List.reverse List.clear List.truncate
-List.into_iter Map.insert Map.get Map.contains Map.remove Map.len
-Map.keys Map.values Map.update Map.upsert Set.insert Set.contains
-Set.remove Set.len Set.items string.push string.push_byte
-string.push_rune string.reserve Option.is_some
-Option.is_none Option.take Result.wrap range map filter enumerate
-zip fold collect any all --&gt;</p>
 <pre class="code">package prelude
 fn (l: mut List[T]) push(x: own T)  // Appends x, in constant time amortised.
 fn (l: mut List[T]) pop() -&gt; Option[T]  // Removes and returns the last element.
@@ -618,14 +609,11 @@ fn fold[I: Iterator, A](it: I, init: A, f: fn(A, I.Item) -&gt; A) -&gt; A  // fo
 fn collect[I, T](it: I) -&gt; List[T] where I: Iterator, I.Item == T  // The elements, in a list. Keeps it.
 fn any[I: Iterator](it: I, pred: fn(I.Item) -&gt; bool) -&gt; bool  // Whether some element satisfies pred. Keeps it.
 fn all[I: Iterator](it: I, pred: fn(I.Item) -&gt; bool) -&gt; bool  // Whether every element satisfies pred. Keeps it.</pre>
-<p>&lt;!-- std strings: split join fields lines trim_space trim trim_prefix trim_suffix
-starts_with ends_with contains index count replace repeat to_upper
-to_lower parse_int parse_float runes rune_count pad_left --&gt;</p>
 <pre class="code">package strings
 fn split(s: string, sep: string) -&gt; List[string]  // The pieces of s between occurrences of sep: one more than there are occurrences, so an empty s gives one empty piece.
 fn join(parts: List[string], sep: string) -&gt; string  // parts joined with sep between them.
-fn fields(s: string) -&gt; Fields  // An iterator over the pieces of s between runs of ASCII white space, without empty pieces: none at all for an empty or all-blank s.
-fn lines(s: string) -&gt; List[string]  // The lines of s, split on newlines, each without its newline and a carriage return before it; a final newline ends the last line rather than starting an empty one.
+fn fields(s: string) -&gt; Fields  // An iterator over the non-empty pieces of s between runs of ASCII white space: none for an empty or blank s.
+fn lines(s: string) -&gt; List[string]  // The lines of s, each without its "\n" or "\r\n"; a final newline starts no empty line.
 fn trim_space(s: string) -&gt; string  // s without leading and trailing ASCII whitespace.
 fn trim(s: string, cutset: string) -&gt; string  // s without leading and trailing bytes from cutset.
 fn trim_prefix(s: string, prefix: string) -&gt; string  // s without prefix at its start, or s; an empty prefix removes nothing.
@@ -644,9 +632,6 @@ fn parse_float(s: string) -&gt; float?  // A float in the usual syntax, includin
 fn runes(s: string) -&gt; Runes  // An iterator over the runes of s, as decode_rune reads them: each invalid byte comes out as U+FFFD.
 fn rune_count(s: string) -&gt; int  // The number of runes in s.
 fn pad_left(s: string, width: int, pad: string) -&gt; string  // s padded on the left with pad to width runes.</pre>
-<p>&lt;!-- std os: args read_file write_file read_lines open create exists is_dir
-list_dir mkdir_all remove env exit stdin_lines File.read_all
-File.write File.close --&gt;</p>
 <pre class="code">package os
 fn args() -&gt; List[string]  // The command line: the program's name as it was run, then its arguments.
 fn read_file(path: string) -&gt; Result[string, io.Error]  // The whole file as a string. Uses fs.
@@ -663,10 +648,8 @@ fn env(name: string) -&gt; string?  // The value of an environment variable; Non
 fn exit(code: int) -&gt; never  // Ends the process now; destructors of live frames do not run.
 fn stdin_lines() -&gt; io.BufReader[File]  // Standard input wrapped for reading by line: io.buffered(stdin()).
 fn (f: File) read_all() -&gt; Result[string, io.Error]  // Everything from the file's position to its end, which may be "".
-fn (f: File) write(data: string) -&gt; Result[(), io.Error]  // Writes all of data at the file's position, straight to the system: File keeps no buffer, so many small writes are many system calls (io.buffered_writer gathers them).
+fn (f: File) write(data: string) -&gt; Result[(), io.Error]  // Writes all of data at the file's position, unbuffered: many small writes want io.buffered_writer.
 fn (f: own File) close()  // Closes the file now instead of when it is dropped.</pre>
-<p>&lt;!-- std io: Reader Writer read_all copy buffered BufReader.read_line
-Error.message --&gt;</p>
 <pre class="code">package io
 interface Reader { ... }  // A source of bytes.
 interface Writer { ... }  // A sink of bytes.
@@ -676,13 +659,11 @@ fn buffered[R: Reader](r: R) -&gt; BufReader[R]  // Wraps a Reader for buffered 
 fn (b: mut BufReader[R]) read_line() -&gt; string?!  // The next line without its newline, or None at the end.
 fn (e: Error) message() -&gt; string  // The error as lowercase text for NotFound, Permission and Cancelled, and as the system words it for the rest: describe(code).</pre>
 <pre class="code">package path
-fn join(first: string, rest: ..string) -&gt; string  // Joins elements with slashes, left to right: an empty one adds nothing, and an absolute one stands alone, what came before it dropped.
+fn join(first: string, rest: ..string) -&gt; string  // Joins elements with slashes: an empty one adds nothing, and an absolute one drops what came before it.
 fn base(p: string) -&gt; string  // The last element of p; "/" for the root, "" for "".
 fn dir(p: string) -&gt; string  // Everything but the last element; "." when there is none.
 fn ext(p: string) -&gt; string  // The extension of the last element, with its dot; "" when none.
 fn clean(p: string) -&gt; string  // The shortest equivalent path: repeated slashes, . elements and .. elements folded away; "." for an empty result.</pre>
-<p>&lt;!-- std flag: set Flags.string Flags.int Flags.bool Flags.parse_or_exit
-Flags.get_string Flags.get_int Flags.get_bool Flags.rest --&gt;</p>
 <pre class="code">package flag
 fn set(program: string, about: string) -&gt; Flags  // A set of flags for a program, with a line about it for the usage.
 fn (f: mut Flags) string(name: string, short: string, default_: string, help: string)  // A flag holding any text; short may be "".
@@ -693,8 +674,6 @@ fn (f: Flags) get_string(name: string) -&gt; string  // The value of a flag by i
 fn (f: Flags) get_int(name: string) -&gt; int  // The value of an int flag by its full name: what the arguments gave, else its default.
 fn (f: Flags) get_bool(name: string) -&gt; bool  // The value of the bool flag declared under the full name `name`: what the arguments gave, else false.
 fn (f: Flags) rest() -&gt; List[string]  // The arguments that were not flags, in order.</pre>
-<p>&lt;!-- std time: second millisecond minute now since sleep after now_utc
-parse_duration --&gt;</p>
 <pre class="code">package time
 let second: Duration = 1000000000 as Duration  // One second: 10^9 nanoseconds.
 let millisecond: Duration = 1000000 as Duration  // One millisecond: a million nanoseconds.
@@ -704,9 +683,7 @@ fn since(start: int) -&gt; Duration  // The time since a reading of now().
 fn sleep(d: Duration)  // Parks the task for d; other tasks keep running.
 fn after(d: Duration) -&gt; chan ()  // A channel that receives once, after d: a timeout arm for select.
 fn now_utc() -&gt; Date  // The current date and time in UTC, to the nanosecond. Uses clock.
-fn parse_duration(s: string) -&gt; Duration?  // A duration written as a signed sequence of numbers with units, such as 1h30m, 250ms, 1.5s or -2m; the units are h, m, s, ms, us and ns.</pre>
-<p>&lt;!-- std encoding/json: parse Value.get Value.at Value.as_string Value.as_number
-Value.encode encode decode --&gt;</p>
+fn parse_duration(s: string) -&gt; Duration?  // A signed duration in units h, m, s, ms, us and ns: 1h30m, 250ms, 1.5s or -2m.</pre>
 <pre class="code">package json // import "encoding/json"
 fn parse(s: string) -&gt; Value!  // Parses a whole JSON text: one value, with only white space around it.
 fn (v: Value) get(key: string) -&gt; borrow Value?  // The member of an object, or None for anything else.
@@ -714,10 +691,8 @@ fn (v: Value) at(i: int) -&gt; borrow Value?  // The element of an array, or Non
 fn (v: Value) as_string() -&gt; string?  // A copy of the text of a String; None for any other kind of value, numbers included.
 fn (v: Value) as_number() -&gt; float?  // The value of a Number; None for any other kind, including a String that holds digits.
 fn (v: Value) encode() -&gt; string  // The JSON text for v, compact, with object keys sorted.
-fn encode[T: fields[int | i64 | float | f64 | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[float] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[float] | List[f64] | List[bool] | List[string]]](v: T) -&gt; string  // The JSON object for v: its fields as members, in declaration order, each named by its json tag or its own name, a tag of "-" leaving it out.
+fn encode[T: fields[int | i64 | float | f64 | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[float] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[float] | List[f64] | List[bool] | List[string]]](v: T) -&gt; string  // The JSON object of v's fields, in declaration order, each named by its json tag or its own name; a tag of "-" leaves it out.
 fn decode[T: fields[int | i64 | float | f64 | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[float] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[float] | List[f64] | List[bool] | List[string]]](text: string) -&gt; T!  // The T that the JSON object text describes: parse, then from_value.</pre>
-<p>&lt;!-- std net/http: get post response listen_and_serve_fn Request.path Request.query
-Response.ok --&gt;</p>
 <pre class="code">package http // import "net/http"
 fn get(target: string) -&gt; Response!  // GET with the default client. Uses net.
 fn post(target: string, content_type: string, body: string) -&gt; Response!  // POST with the default client. Uses net.
