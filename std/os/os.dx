@@ -186,9 +186,9 @@ pub fn (f: File) unlock() -> Result[(), io.Error] {
 
 /// Creates or truncates a file for writing.
 @builtin pub fn create(path: string) -> Result[File, io.Error]
-/// Writes all of data at the file's position, straight to the system:
-/// File keeps no buffer, so many small writes are many system calls
-/// (io.buffered_writer gathers them). When the File is a pipe or a
+/// Writes all of data at the file's position, unbuffered: many small
+/// writes want io.buffered_writer. Each write is a system call, as File
+/// keeps no buffer. When the File is a pipe or a
 /// socket that is full, such as a child's standard input, the task
 /// parks until the reader takes more. An error, Cancelled included,
 /// leaves an unknown part of data written.

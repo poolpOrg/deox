@@ -90,14 +90,17 @@ by itself:
   So the mistakes table shows the real error, and a reworded error
   changes the page.
 - **The library section is generated.** It holds, per package, a
-  marker naming the declarations it shows:
+  marker, `<!-- std strings -->`, and under it the signatures and the
+  first sentence of each doc comment, written by `deox doc -brief
+  strings split join ...`. The names a block shows are its package's
+  line in docs/reference/library.txt,
 
   ```
-  <!-- std strings: split join trim_space starts_with index parse_int -->
+  strings: split join trim_space starts_with index parse_int
   ```
 
-  and under it the signatures and the first sentence of each doc
-  comment, written by `deox doc -brief strings split join ...`. The test
+  kept beside the page so that the page, which agents read raw, does
+  not pay for every name twice. The test
   regenerates every such block and fails on a difference; `-update`
   writes it. A declaration that is renamed or removed fails the test
   by name. Which names are shown is a choice made by hand, because
@@ -245,8 +248,10 @@ Each step stands alone, with its own test:
    sentence ends at the first period that ends a word and is followed
    by a space, so the `.` and `..` of a sentence about directories do
    not end it; with none, it is the first paragraph. The library section
-   of docs/reference.md is now twelve markers, `<!-- std PKG: NAME... -->`,
-   each over the block `deox doc -brief` writes: 153 declarations of the
+   of docs/reference.md is now twelve markers, `<!-- std PKG: NAME... -->`
+   then (the lists moved to docs/reference/library.txt later, which
+   won back 1,440 bytes of the page), each over the block `deox doc
+   -brief` writes: 153 declarations of the
    prelude, strings, os, io, path, flag, time, encoding/json, net/http,
    task, sync and math, chosen from the hand-written table they replace,
    by method (`List.push`) rather than by type, as a type brings all its

@@ -9,9 +9,9 @@ import "strings"
 /// Whether p starts with a slash.
 pub fn is_abs(p: string) -> bool => strings.starts_with(p, "/")
 
-/// Joins elements with slashes, left to right: an empty one adds
-/// nothing, and an absolute one stands alone, what came before it
-/// dropped. A list is spread: join(root, ..parts).
+/// Joins elements with slashes: an empty one adds nothing, and an
+/// absolute one drops what came before it. A list is spread:
+/// join(root, ..parts).
 pub fn join(first: string, rest: ..string) -> string {
     let mut out = first
     for b in rest {
