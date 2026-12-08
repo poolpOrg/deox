@@ -5315,7 +5315,10 @@ with none written, hinted <code>: copyable</code> after the type parameter,
 each with the line of the body that decided it; and each function
 or value that lends where a type that keeps is wanted (§2.9), hinted
 <code>adapter</code> before it, whose adapter drops what it was given after
-the call. Nothing written is shown. The copy of a shared buffer on
+the call. And it lists each function whose result is a part of a
+parameter by its body with nothing written (#608 step 11), hinted
+<code>borrow</code> before its result type, the line saying <code>-&gt; borrow T from
+p</code> and the return that decided it. Nothing written is shown. The copy of a shared buffer on
 its first change is not shown yet.</li>
 <li><strong>Debugging</strong> (<code>deox build -g</code>, C backend). The generated C carries
 <code>#line</code> directives, so gdb and lldb see the <code>.dx</code> source: <code>break
