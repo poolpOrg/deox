@@ -1389,6 +1389,13 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 				sb.WriteString("\t} u;\n")
 			}
 			sb.WriteString("};\n")
+			if payloads(x) > 1 {
+				// Its layout is held to the one both backends compute
+				// (types.LayoutForABI), as the LLVM backend's types are.
+				if tl := g.layoutOfTarget(x); tl != nil {
+					sb.WriteString(g.layoutAsserts(x, tl, "c layout"))
+				}
+			}
 		case *types.Interface:
 			// A boxed value with a method table.
 			fmt.Fprintf(&sb, "struct %s_vt {\n\tvoid (*drop)(dx_hdr *);\n", name)

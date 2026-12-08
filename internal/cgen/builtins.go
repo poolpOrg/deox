@@ -544,6 +544,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		_ = stop
 		body = fmt.Sprintf("int fd; int e = %s;\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd, %s } } };",
 			call, g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]), keep)
+	case "net..lookup":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("dx_string s; int e = dx_rt_lookup(p_addr, &s, NULL);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = s } };",
+			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "net.Listener.accept":
 		// An accepted connection watches the listener's stop channel.
 		rt := sig.Result.(*types.Named)

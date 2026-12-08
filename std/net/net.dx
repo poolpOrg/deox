@@ -64,6 +64,42 @@ pub fn join_host_port(host: string, port: int) -> string {
     return f"{host}:{port}"
 }
 
+@builtin fn lookup(addr: string) -> Result[string, io.Error]
+
+/// The addresses host resolves to, in the order dial tries them: a name
+/// through the system's resolver, off the worker thread as dial looks
+/// one up, an address as itself. host is a name, an IPv4 address, or an
+/// IPv6 one, bare or in brackets; no port. A program that must not
+/// reach some addresses (docs/net-ip-classification.md) resolves, keeps
+/// those it allows (Ip.is_public, say), and dials them with dial_ip, so
+/// that no second lookup can give another address (DNS rebinding). An
+/// empty host, or one that is no name and no address, is Other(EINVAL);
+/// a name that does not resolve is NotFound.
+pub fn resolve(host: string) -> Result[List[Ip], io.Error] {
+    let addr = if strings.contains(host, ":") && !strings.starts_with(host, "[") { f"[{host}]:0" } else { f"{host}:0" }
+    let raw = lookup(addr)?
+    let mut out = [Ip][]
+    let mut at = 0
+    while at < raw.len() {
+        let n = raw[at] as int
+        out.push(ip_from_bytes(raw[at + 1..at + 1 + n]) or panic("net: an address of 4 or 16 bytes"))
+        at += 1 + n
+    }
+    return Ok(out)
+}
+
+/// A connection to ip at port, with no name looked up in between: the
+/// address resolve gave and a program checked is the one dialed. A port
+/// outside 0 to 65535 is Other(EINVAL), as dial has it.
+pub fn dial_ip(ip: Ip, port: int) -> Result[Conn, io.Error] {
+    return dial(join_host_port(ip.format(), port))
+}
+
+/// dial_ip, until stop fires, as dial_until.
+pub fn dial_ip_until(ip: Ip, port: int, stop: chan ()) -> Result[Conn, io.Error] {
+    return dial_until(join_host_port(ip.format(), port), stop)
+}
+
 /// A listening TCP socket; closed when dropped.
 @builtin @shareable
 pub struct Listener { }

@@ -292,7 +292,7 @@ fn (p: mut Pair) settle() {
     cl.key_update_after = 40
     let mut p = connected_with(cl, limits())
     transfer(&p, 4, 100000)
-    assert(p.c.read_prev != None && p.s.read_prev != None, "keys were updated on both sides")
+    assert(p.c.read_prev.len() == 1 && p.s.read_prev.len() == 1, "keys were updated on both sides")
 }
 
 @test fn a_lost_flight_is_sent_again() {

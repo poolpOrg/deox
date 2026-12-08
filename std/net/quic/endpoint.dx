@@ -1018,8 +1018,9 @@ fn conn_task(setup: Setup, o: Outlet, inbox: chan Dgram, reqs: chan Req, gone: c
             ConnError.Cancelled
         }
     }
-    // The secret a client kept for later tickets.
+    // The secret a client kept for later tickets, and every key.
     m.hs.forget()
+    m.forget_keys()
     fail_all(&w, why)
     info.lock(fn(i) { i.closure = Some(why) })
     if let Some(r) = reg {

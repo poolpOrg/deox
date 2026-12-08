@@ -122,8 +122,11 @@ math/random.uuid random
 net.bind_udp net
 net.dial net
 net.dial_ctx net
+net.dial_ip net
+net.dial_ip_until net
 net.dial_until net
 net.listen net
+net.resolve net
 net/http.Client.exchange net
 net/http.Client.get net
 net/http.Client.get_ctx net
