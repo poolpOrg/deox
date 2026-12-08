@@ -563,9 +563,12 @@ fn (c: own Context) drop() {
     // this function has nothing left to wipe, and stops.
     if c.key.len() == 0 && c.base_nonce.len() == 0 && c.exporter.len() == 0 { return }
     let mut keys = c
-    subtle.wipe_string(&keys.key)
-    subtle.wipe_string(&keys.base_nonce)
-    subtle.wipe_string(&keys.exporter)
+    // The key schedule's values share these buffers, so the wipes
+    // write nothing yet: the next change keeps them in arrays the
+    // context owns.
+    discard subtle.wipe_string(&keys.key)
+    discard subtle.wipe_string(&keys.base_nonce)
+    discard subtle.wipe_string(&keys.exporter)
     keys.key = ""
     keys.base_nonce = ""
     keys.exporter = ""

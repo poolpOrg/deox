@@ -86,16 +86,10 @@ fi
 say "the sandbox and the units"
 install -m 0755 "$here/deox-sandbox" /opt/deox/bin/deox-sandbox
 install -m 0755 "$here/update-playground.sh" /opt/deox/bin/update-playground
-# The last commit of what this installs, for /api/health to state and
-# htdocs/live.py to hold to main's: nothing but this script installs the
-# updater, the sandbox and the units again, so one older than main's
-# stays until setup.sh is run again. The notes and the tests are left
-# out; so is a copy of deploy/ that is not in a git checkout.
-if deployed=$(git -C "$here" log -1 --format=%H -- . ':!README.md' ':!test-*' 2>/dev/null) && [ -n "$deployed" ]; then
-	echo "$deployed" >/opt/deox/DEPLOY
-else
-	rm -f /opt/deox/DEPLOY
-fi
+# The commit of the checkout this runs from, in /opt/deox/DEPLOY, for
+# /api/health to state and htdocs/live.py to compare with main's
+# (update-playground.sh, record_deploy).
+/opt/deox/bin/update-playground record-deploy "$here"
 for f in deox-play.service deox-site.service deox-site.timer deox-play-update.service deox-play-update.timer; do
 	install -m 0644 "$here/systemd/$f" /etc/systemd/system/$f
 done

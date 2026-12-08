@@ -1,3 +1,4 @@
+import "ffi"
 import "internal/ct"
 import "strings"
 
@@ -135,32 +136,72 @@ struct State {
     let mut xs = [u64][]
     for i in 0..100 as int { xs.push(i as u64 + 1) }
     discard xs.pop()
-    wipe_list(&xs)
+    assert(wipe_list(&xs), "a list that owns its buffer is wiped")
     assert(xs.len() == 99, "the length is unchanged")
     for x in xs { assert(x == 0, "an element of a wiped list") }
     xs.push(5)
     assert(xs.len() == 100 && xs[99] == 5, "a wiped list is still a list")
     let mut empty = [u8][]
-    wipe_list(&empty)
+    assert(wipe_list(&empty), "an empty list has nothing to keep")
     assert(empty.len() == 0, "an empty list")
+}
+
+@test fn wipe_list_writes_nothing_into_a_shared_buffer() {
+    let mut xs = [u64][]
+    for i in 0..8 as int { xs.push(i as u64 + 1) }
+    let other = xs
+    assert(!wipe_list(&xs), "a buffer another list shares is not wiped")
+    assert(xs[7] == 8 && other[7] == 8, "both lists keep their elements")
+    drop(other)
+    assert(wipe_list(&xs), "once the other list is gone, it is")
+}
+
+// The bytes at addr, read through a pointer after the value that held
+// them was wiped: what a memory dump would see there.
+fn bytes_at(addr: int, n: int) -> List[u8] {
+    let mut out = [u8][]
+    unsafe {
+        for i in 0..n { out.push(*ffi.ptr_at[u8](addr + i)) }
+    }
+    return out
+}
+
+@test fn a_wipe_clears_the_memory_itself() {
+    let mut s = ""
+    s.push("a secret of some length")
+    let mut addr = 0
+    unsafe { addr = ffi.address[u8](ffi.as_ptr[u8](ffi.string_data(s))) }
+    assert(wipe_string(&s), "a string that owns its buffer is wiped")
+    for b in bytes_at(addr, 23) { assert(b == 0, "a byte of the string's buffer, read from memory") }
+    let mut xs = [u64][]
+    for i in 0..16 as int { xs.push(0x0101_0101_0101_0101 * (i as u64 + 1)) }
+    let mut at = 0
+    unsafe { at = ffi.address[u64](&xs[0]) }
+    assert(wipe_list(&xs), "a list that owns its buffer is wiped")
+    for b in bytes_at(at, 16 * 8) { assert(b == 0, "a byte of the list's buffer, read from memory") }
 }
 
 @test fn wipe_string_keeps_the_length() {
     // A string that owns its buffer: zeroed where it lies.
     let mut s = ""
     s.push("a secret of some length")
-    wipe_string(&s)
+    assert(wipe_string(&s), "a string that owns its buffer is wiped")
     assert(s.len() == 23, "the length is unchanged")
     for i in 0..s.len() { assert(s[i] == 0, "a byte of a wiped string") }
     s.push_byte('x')
     assert(s.len() == 24 && s[23] == 'x', "a wiped string still grows")
-    // One that shares its buffer: its copy keeps its bytes.
-    let mut t = "a literal"
+    // One that shares its buffer: nothing is written, and the answer
+    // says so.
+    let mut t = ""
+    t.push("another secret")
     let keep = t
-    wipe_string(&t)
-    assert(t.len() == 9 && t[0] == 0 && t[8] == 0 && keep == "a literal", "a shared buffer is left to the others")
+    assert(!wipe_string(&t), "a buffer a copy shares is not wiped")
+    assert(t == "another secret" && keep == "another secret", "both keep their bytes")
+    let mut lit = "a literal"
+    assert(!wipe_string(&lit), "a literal's buffer is not wiped")
+    assert(lit == "a literal", "the literal keeps its bytes")
     let mut empty = ""
-    wipe_string(&empty)
+    assert(wipe_string(&empty), "an empty string has nothing to keep")
     assert(empty.len() == 0, "an empty string")
 }
 

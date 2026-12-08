@@ -150,9 +150,9 @@ serves and says which of them is behind, and by how much:
   disk, which a full build cache has filled twice and which the pull
   and the rebuild both need; under 2 GiB it is stale
   ([`deploy/README.md`](../deploy/README.md), When the disk fills).
-- **server deploy**: `/api/health` states the last commit of what
-  `deploy/setup.sh` installed, the updater, the sandbox and the units,
-  which nothing else installs again; it must be main's.
+- **server deploy**: `/api/health` states the commit `deploy/setup.sh`
+  ran from when it installed the updater, the sandbox and the units,
+  which nothing else installs again; `deploy/` there must be main's.
 
 A line starts with `ok`, `STALE`, `MISSING` (a site built before
 `revision.txt`, a service built before `/api/revision` or before

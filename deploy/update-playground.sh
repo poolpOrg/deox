@@ -27,6 +27,9 @@
 #
 #	update-playground disk    what the disk holds, and what a run would do
 #	update-playground trim    cut the build cache back now
+#	update-playground record-deploy DIR
+#	                          record the commit of DIR's checkout in DEPLOY
+#	                          (setup.sh, for live.py's "server deploy")
 #
 # deploy/README.md, "When the disk fills", says what to read and clear.
 set -eu
@@ -95,6 +98,31 @@ trim_cache() {
 	echo "the build cache was ${was}M, over ${1}M: cut back to $(dir_mb "$cache")M"
 }
 
+# record_deploy writes in DEPLOY the commit of the checkout that holds
+# dir, for /api/health to state and htdocs/live.py to compare with
+# main's: nothing but setup.sh installs the updater, the sandbox and the
+# units, so what deploy/ held at that commit stays until it runs again.
+# HEAD, and not the last commit that changed deploy/: in a shallow
+# clone, as deploy/README.md has it, that is the clone's one commit
+# whatever it changed. Git refuses a checkout another user owns
+# ("dubious ownership"), so it is asked as that owner. A copy of deploy/
+# that is not in a git checkout records nothing, and DEPLOY goes.
+record_deploy() {
+	owner=$(stat -c %U "$1")
+	if [ "$owner" = "$(id -un)" ]; then
+		deployed=$(git -C "$1" rev-parse -q --verify HEAD 2>/dev/null) || deployed=
+	else
+		deployed=$(runuser -u "$owner" -- git -C "$1" rev-parse -q --verify HEAD 2>/dev/null) || deployed=
+	fi
+	if [ -n "$deployed" ]; then
+		echo "$deployed" >"$root/DEPLOY"
+		echo "deploy/ is installed from $deployed"
+	else
+		rm -f "$root/DEPLOY"
+		echo "deploy/ is installed from no git checkout: DEPLOY is removed"
+	fi
+}
+
 # disk_report says what the disk holds and what a run would do with it.
 disk_report() {
 	free=$(free_mb "$state")
@@ -142,6 +170,10 @@ main() {
 		;;
 	trim)
 		trim_cache 0
+		return 0
+		;;
+	record-deploy)
+		record_deploy "${2:?usage: update-playground record-deploy DIR}"
 		return 0
 		;;
 	esac

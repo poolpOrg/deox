@@ -63,7 +63,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "prelude.List.len", "prelude.Map.len":
 		body = "return self.len;"
 	case "prelude..assert":
-		body = "if (!p_cond) dx_panic(p_msg);"
+		body = "if (!p_cond) dx_panic_assert(p_msg);"
 	case "prelude.List.pop":
 		rt := g.cType(sig.Result)
 		body = fmt.Sprintf("if (self->len == 0) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "self->items[--self->len]"))
@@ -380,12 +380,14 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "subtle..wipe_list":
 		// The elements and not the capacity: touching the unused tail
 		// of a large buffer would make the kernel back it with memory.
-		body = fmt.Sprintf("dx_rt_wipe(p_xs->items, p_xs->len * sizeof(%s));", g.cType(sig.Params[0].Type.(*types.Named).Args[0]))
+		// A buffer another list shares, or a literal's, is left as it
+		// is, and the answer says so.
+		body = fmt.Sprintf("if (p_xs->items == NULL) return true;\n\tdx_hdr *h = dx_list_hdr(p_xs->items);\n\tif ((h->flags & DX_IMMORTAL) || __atomic_load_n(&h->count, __ATOMIC_ACQUIRE) != 1) return false;\n\tdx_rt_wipe(p_xs->items, p_xs->len * sizeof(%s));\n\treturn true;", g.cType(sig.Params[0].Type.(*types.Named).Args[0]))
 	case "subtle..wipe_bytes":
 		// What the view covers, in the caller's storage.
 		body = "dx_rt_wipe(p_buf->ptr, p_buf->len);"
 	case "subtle..wipe_string":
-		body = "dx_str_wipe(p_buf);"
+		body = "return dx_str_wipe(p_buf);"
 	case "random..seed":
 		body = fmt.Sprintf("dx_u64 st = p_s; %s r; r.m_s0 = dx_rt_splitmix(&st); r.m_s1 = dx_rt_splitmix(&st); r.m_s2 = dx_rt_splitmix(&st); r.m_s3 = dx_rt_splitmix(&st); return r;", g.cType(sig.Result))
 	case "random.Rng.next":

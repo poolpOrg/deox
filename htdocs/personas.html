@@ -320,7 +320,7 @@ let user_by_email = sql.query[ByEmail, User](&quot;select user_id, name, email f
 <li>Timing tests, fuzzing against libcrypto, Valgrind and MemorySanitizer: <a href="#crypto-measured-fuzzed-followed">measured, fuzzed and followed</a>.</li>
 <li>A threat model written for an auditor: <a href="#crypto-built-to-be-audited">built to be audited</a>.</li>
   </ul>
-  <p class="notfit"><b>Not yet:</b> audited code, or AES-GCM at OpenSSL's speed <a href="#crypto-not-yet">(where it stands)</a>.</p>
+  <p class="notfit"><b>Not yet:</b> AES-GCM at OpenSSL's speed <a href="#crypto-not-yet">(where it stands)</a>.</p>
   </div>
   <div class="jobbox" id="job-security-researcher">
   <h4>Security researcher</h4>
@@ -330,7 +330,7 @@ let user_by_email = sql.query[ByEmail, User](&quot;select user_id, name, email f
 <li>Coverage-guided fuzzing with AddressSanitizer: <a href="SPEC.html#85-platform-and-test-files"><code>@fuzz</code></a>, and hardening on by default (<a href="docs/hardening.html">docs/hardening.md</a>).</li>
 <li>Concurrent tests under a seed, failures replayed and shrunk: <a href="#network-schedule-you-can-replay">a schedule you can replay</a>.</li>
   </ul>
-  <p class="notfit"><b>Not yet:</b> the runtime is C, and so are the C libraries a program links; nothing has had an outside audit. A <code>-sandbox</code> build, <code>pledge</code> from what <code>deox audit</code> computes, is parked (<a href="docs/hardening.html">docs/hardening.md</a>).</p>
+  <p class="notfit"><b>Not yet:</b> the runtime is C, and so are the C libraries a program links.</p>
   </div>
   <p class="back"><a href="#jobs">↑ All jobs</a></p>
   <h3 class="ph">Today</h3>
@@ -352,16 +352,12 @@ import &quot;crypto/hmac&quot;
 import &quot;crypto/sha256&quot;
 import &quot;crypto/subtle&quot;</pre><p class="src">Source: <a href="docs/implementation.html#the-repository">implementation notes, what links what</a></p></li>
 <li class="claim" id="crypto-measured-fuzzed-followed"><h4>Measured, fuzzed and followed.</h4><p>Each constant-time package has a <code>@ct_test</code> for every promise its documentation makes, which <code>deox test -ct</code> runs as a timing test. Valgrind's Memcheck, told which bytes are keys, reports any branch or access that depends on them, in CI, and MemorySanitizer does the same on the real CPU, in CI for the 256-bit kernels Valgrind's cannot run. The parsers are fuzzed, and digests, MACs, KDFs, AEADs, X25519 and Ed25519 are fuzzed against libcrypto, byte for byte.</p><p class="src">Source: <a href="docs/secrets.html">docs/secrets.md, steps 5 to 7</a> · <a href="docs/chapters/secrets.html">the secrets chapter</a> · <a href="docs/assurance.html">docs/assurance.md, steps 3 to 5</a> · <a href="security.html#vectors">the security page</a></p></li>
-<li class="claim" id="crypto-built-to-be-audited"><h4>Built to be audited.</h4><p>Every <code>unsafe</code> region and foreign call is marked in the source, only the standard library may declare <code>@builtin</code>, dependencies are pinned by commit in <code>deox.lock</code> and by hash in <code>deox.sum</code>, and <code>deox audit</code> lists what each module uses: files, network, processes, C and <code>unsafe</code>.</p><pre class="code sh"><span class="p">$</span> grep -rn unsafe --include=&#x27;*.dx&#x27; .
+<li class="claim" id="crypto-built-to-be-audited"><h4>Built to be audited.</h4><p>Every <code>unsafe</code> region and foreign call is marked in the source, only the standard library may declare <code>@builtin</code>, dependencies are pinned by commit in <code>deox.lock</code> and by hash in <code>deox.sum</code>, and <code>deox audit</code> lists what each module uses: files, network, processes, the environment, the clock, randomness, C and <code>unsafe</code>.</p><pre class="code sh"><span class="p">$</span> grep -rn unsafe --include=&#x27;*.dx&#x27; .
 <span class="p">$</span> deox mod verify .
 <span class="p">$</span> deox audit .</pre><p class="src">Source: <a href="SPEC.html#27-unsafe">SPEC §2.7</a> · <a href="SPEC.html#82-standard-library">§8.2</a> · <a href="docs/implementation.html#modules">implementation notes, deox.lock and deox.sum</a></p></li>
   </ul>
-  <h3 class="ph">On the roadmap</h3>
-  <ul class="road">
-<li><a href="docs/threat-model.html#the-audit">docs/threat-model.md</a> An audit, which has not been done; the threat model it would start from is written.</li>
-  </ul>
   
-  <p class="notfit" id="crypto-not-yet"><b>Not yet a fit if</b> you need audited implementations: none is, though <a href="docs/threat-model.html">the threat model</a> says what an auditor would check and std/crypto is fuzzed every week. Or AES-GCM at OpenSSL's speed: on VAES and VPCLMULQDQ, its two passes in one loop, a seal of 16 KiB is 17.4 GB/s, and OpenSSL is still 1.5 to 1.6 times ahead (<a href="bench/RESULTS.html#2026-12-05-crypto-aes-gcms-512-bit-kernels-on-32-blocks-a-turn">bench/RESULTS.md</a>). <code>mlkem</code> and <code>mldsa</code>, at their three parameter sets each, are held to constant time by the checker and timed by <code>@ct_test</code>, and <code>tls</code> asks for X25519MLKEM768 by name and says which group it used.</p>
+  <p class="notfit" id="crypto-not-yet"><b>Not yet a fit if</b> you need AES-GCM at OpenSSL's speed: on VAES and VPCLMULQDQ, its two passes in one loop, a seal of 16 KiB is 17.4 GB/s, and OpenSSL is still 1.5 to 1.6 times ahead (<a href="bench/RESULTS.html#2026-12-05-crypto-aes-gcms-512-bit-kernels-on-32-blocks-a-turn">bench/RESULTS.md</a>). <code>mlkem</code> and <code>mldsa</code>, at their three parameter sets each, are held to constant time by the checker and timed by <code>@ct_test</code>, and <code>tls</code> asks for X25519MLKEM768 by name and says which group it used.</p>
   <p class="starthere"><b>Start here:</b> <a href="examples/sum.dx.html">examples/sum.dx: SHA-256 or BLAKE3 over a tree of files, hashed by a pool of tasks</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
@@ -833,7 +829,7 @@ fn energy() -&gt; float[si.J]! {
 <li>One algorithm over every number type, with <a href="#maths-code-over-any-number">numeric, ring and field bounds</a>.</li>
 <li>A REPL, and a Jupyter kernel over it: <a href="#maths-repl-runs"><code>deox repl</code></a>.</li>
   </ul>
-  <p class="notfit"><b>Not yet:</b> integration, equation solving and limits, assumptions on symbols, and full factoring in several variables <a href="#maths-not-yet">(details)</a>.</p>
+  <p class="notfit"><b>Not planned:</b> integration, equation solving and limits, and assumptions on symbols. <b>Not yet:</b> full factoring in several variables <a href="#maths-not-yet">(details)</a>.</p>
   </div>
   <p class="back"><a href="#jobs">↑ All jobs</a></p>
   <h3 class="ph">Today</h3>
@@ -886,7 +882,7 @@ a: float = 12.5664</pre><p class="src">Source: <a href="docs/repl.html">docs/rep
 }</pre><p class="src">Source: <a href="std/math.sym.html">std/math/sym</a> · <a href="docs/symbolic.html#how-it-would-be-built">docs/symbolic.md, step 3</a></p></li>
   </ul>
   
-  <p class="notfit" id="maths-not-yet"><b>Not yet a fit if</b> you need integration, equation solving or limits, assumptions on symbols, trigonometric simplification, or polynomials factored fully in several variables: none is in <code>math/sym</code> yet (<a href="docs/symbolic.html#out-of-scope">docs/symbolic.md</a>). The REPL has not been run on Windows yet.</p>
+  <p class="notfit" id="maths-not-yet"><b>Not a fit if</b> you need integration, equation solving or limits, assumptions on symbols, or trigonometric simplification, and none is planned: <code>math/sym</code> has the derivatives, series and rational functions above, and leaves these out (<a href="docs/symbolic.html#out-of-scope">docs/symbolic.md</a>). <b>Not yet a fit if</b> you need polynomials factored fully in several variables: <code>factor</code> takes out their content and square-free part, and the rest is a later step. The REPL has not been run on Windows yet.</p>
   <p class="starthere"><b>Start here:</b> <a href="std/math.bigint.html">std/math/bigint</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
@@ -936,7 +932,7 @@ extern &quot;js&quot; fn now_ms() -&gt; f64</pre><p class="src">Source: <a href=
 <li>A llama model run from its GGUF file, F16 or Q8_0, to the same tokens as llama.cpp: <code>examples/llama</code>; and <code>examples/llamacpp</code>, which runs one through <code>import "llama.h"</code> (<a href="docs/tensors.html#how-it-would-be-built">docs/tensors.md, steps 7 and 8</a>).</li>
 <li>GPU kernels in deox, and tensors that train on the GPU: <a href="#games-gpu-kernels-written-deox"><code>@kernel</code></a>, <a href="performance.html#simd">a model trained on the GPU</a>.</li>
   </ul>
-  <p class="notfit" id="ml-not-yet"><b>Not yet a fit if</b> you train at scale: the optimiser is SGD alone, with no checkpoints and no data loaders; <code>concat</code>, <code>slice</code> and a softmax along an axis other than the last still go to the host and back; an element-wise operation on the device stops at 4,194,240 elements; and an f64 device tensor needs a GPU with shaderFloat64 <a href="docs/tensors.html#open-questions">(docs/tensors.md)</a>. A step's dispatches now go to the device together, and tanh runs there: a step of a small perceptron went from 27 to 66 ms to 2 to 4 (<a href="docs/tensors.html#how-it-would-be-built">steps 18 to 21</a>).</p>
+  <p class="notfit" id="ml-not-yet"><b>Not yet a fit if</b> you train at scale: the device's softmax computes in <code>f32</code> and refuses an <code>f64</code> tensor, and one along an axis other than the last still goes to the host and back; an element-wise operation on the device stops at 4,194,240 elements; and an f64 device tensor needs a GPU with shaderFloat64 <a href="docs/tensors.html#open-questions">(docs/tensors.md)</a>. Momentum and Adam, checkpoints in the safetensors format, a data loader, and <code>concat</code>, <code>slice</code> and Adam's step on the device are in (<a href="docs/tensors.html#how-it-would-be-built">steps 22 to 25</a>). A step's dispatches now go to the device together, and tanh runs there: a step of a small perceptron went from 27 to 66 ms to 2 to 4 (<a href="docs/tensors.html#how-it-would-be-built">steps 18 to 21</a>).</p>
   </div>
   <p class="starthere"><b>Start here:</b> <a href="docs/tensors.html">docs/tensors.md</a></p>
   <p class="back"><a href="#who">↑ All personas</a> · <a href="#jobs">↑ All jobs</a></p>
