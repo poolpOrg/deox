@@ -380,8 +380,9 @@ fn cbd(buf: [272]Secret[u8], eta: int) -> Poly {
 // sample_cbd(seed, n, etas[n]) for n in 0..count, at most 9, four
 // counters at once from four SHAKE256 streams squeezed together. A
 // stream gives 64 eta bytes: one block of 136, or two for eta 3.
-fn sample_cbds(seed: [32]Secret[u8], etas: [9]int, count: int) -> [9]Poly {
-    let mut out = [9]Poly{}
+// The noise polynomials of counters 0 to count - 1, written to out[0]
+// to out[count - 1]: an array of encrypt's, or keygen's list of secrets.
+fn sample_cbds(seed: [32]Secret[u8], etas: [9]int, count: int, out: mut []Poly) {
     let mut g: int = 0
     while g < count {
         let mut idx = [4][2]u8{}
@@ -404,7 +405,6 @@ fn sample_cbds(seed: [32]Secret[u8], etas: [9]int, count: int) -> [9]Poly {
         }
         g += 4
     }
-    return out
 }
 
 // --- Encodings -------------------------------------------------------
@@ -547,10 +547,15 @@ fn ct_size(k: int) -> int => 32 * (du(k) * k + dv(k))
 // that ρ expands to, kept so that each encapsulation need not sample
 // it again. All of it is public.
 struct Ek[K: int] {
-    t: [K][256]u16
+    // t̂, K polynomials, then Â row by row: entry (i, j) at K + K i + j.
+    // In one buffer on the heap, so that a key is a few words wherever
+    // it is held, a task's stack included. It is written only while
+    // the key is made (keygen, parse_ek), and a List is a value: a write
+    // through one copy of a key would copy the buffer first, so no copy
+    // sharing it by count can see one.
+    polys: List[[256]u16]
     rho: [32]u8
     h: [32]u8
-    a: [K][K][256]u16
 }
 
 // A decapsulation key: ŝ, the encapsulation key, the rejection seed z,
@@ -563,9 +568,11 @@ struct Dk[K: int] {
     seeded: bool
 }
 
-// The matrix Â of ρ, its entries four at a time.
-fn expand[K: int](rho: [32]u8) -> [K][K][256]u16 {
-    let mut a = [K][K][256]u16{}
+// The matrix Â of ρ appended to out, row by row, its entries four at a
+// time: entry (i, j) is the K i + j-th appended.
+fn expand_into[K: int](rho: [32]u8, out: mut List[[256]u16]) {
+    let base = out.len()
+    for _ in 0..K * K { out.push([256]u16{}) }
     let mut e: int = 0
     while e < K * K {
         let mut idx = [4][2]u8{}
@@ -577,16 +584,15 @@ fn expand[K: int](rho: [32]u8) -> [K][K][256]u16 {
             idx[k][1] = u8.truncate((e + k) / K)
         }
         let f = sample_ntt4(rho, idx, count)
-        for k in 0..count { a[(e + k) / K][(e + k) % K] = f[k] }
+        for k in 0..count { out[base + e + k] = f[k] }
         e += count
     }
-    return a
 }
 
 fn (ek: Ek[K]) bytes() -> string {
     let mut sb = ""
     sb.reserve(ek_size(K))
-    for i in 0..K { encode_public(ek.t[i], &sb) }
+    for i in 0..K { encode_public(ek.polys[i], &sb) }
     sb.push_bytes(ek.rho[..])
     return sb
 }
@@ -603,12 +609,14 @@ fn hash_of(ek: string) -> [32]u8 {
 
 // The encapsulation key of the bytes b from at, checked (§7.2).
 fn parse_ek[K: int](b: string, at: int) -> Ek[K]! {
-    let mut t = [K][256]u16{}
-    for i in 0..K { t[i] = decode12(b, at + 384 * i) or return Err(Modulus) }
+    // Public: the buffers the list leaves as it grows hold nothing secret.
+    let mut polys = [[256]u16][]
+    for i in 0..K { polys.push(decode12(b, at + 384 * i) or return Err(Modulus)) }
     let mut rho = [32]u8{}
     for i in 0..32 as int { rho[i] = b[at + 384 * K + i] }
+    expand_into[K](rho, &polys)
     let whole = b[at..at + ek_size(K)]
-    return Ok(Ek[K]{ t: t, rho: rho, h: hash_of(whole), a: expand[K](rho) })
+    return Ok(Ek[K]{ polys: polys, rho: rho, h: hash_of(whole) })
 }
 
 // Algorithms 13 and 16, ML-KEM.KeyGen_internal over K-PKE.KeyGen.
@@ -624,23 +632,37 @@ fn keygen[K: int](d: [32]Secret[u8], z: [32]Secret[u8]) -> Dk[K] {
     for i in 0..32 as int { rho[i] = declassify(rs[i]) }
     let mut sigma = [32]Secret[u8]{}
     for i in 0..32 as int { sigma[i] = rs[32 + i] }
-    let a = expand[K](rho)
+    subtle.wipe(&rs)
+    // The public polynomials, in the key's buffer: t̂, made below, then
+    // Â. Nothing secret goes in it.
+    // Public: the buffers the list leaves as it grows hold nothing secret.
+    let mut polys = [[256]u16][]
+    for _ in 0..K { polys.push([256]u16{}) }
+    expand_into[K](rho, &polys)
+    // The secret ones in a buffer of their own, ŝ then the noise ê,
+    // made to its full size before they go in and wiped before keygen
+    // returns. The key keeps ŝ in its own array (Dk.s).
+    let mut secrets = List[Poly].with_capacity(2 * K)
+    for _ in 0..2 * K { secrets.push(zero()) }
     let mut etas = [9]int{}
     for i in 0..2 * K { etas[i] = eta1(K) }
-    let mut noise = sample_cbds(sigma, etas, 2 * K)
+    sample_cbds(sigma, etas, 2 * K, &secrets[..])
+    subtle.wipe(&sigma)
     let mut s = [K]Poly{}
     for i in 0..K {
-        s[i] = noise[i]
-        ntt(&s[i])
+        ntt(&secrets[i])
+        s[i] = secrets[i]
     }
-    let mut t = [K][256]u16{}
+    let mut acc = zero()
     for i in 0..K {
-        let mut acc = noise[K + i]
+        acc = secrets[K + i]
         ntt(&acc)
-        for j in 0..K { mul_acc_public(&acc, a[i][j], s[j]) }
-        t[i] = public_poly(acc)
+        for j in 0..K { mul_acc_public(&acc, polys[K + K * i + j], s[j]) }
+        polys[i] = public_poly(acc)
     }
-    let mut ek = Ek[K]{ t: t, rho: rho, h: [32]u8{}, a: a }
+    subtle.wipe(&acc)
+    if !subtle.wipe_list(&secrets) { panic("mlkem: a copy of keygen's secret polynomials is still held, so its wipe cannot reach it") }
+    let mut ek = Ek[K]{ polys: polys, rho: rho, h: [32]u8{} }
     ek.h = hash_of(ek.bytes())
     return Dk[K]{ s: s, ek: ek, z: z, d: d, seeded: true }
 }
@@ -653,7 +675,8 @@ fn (ek: Ek[K]) encrypt(m: [32]Secret[u8], r: [32]Secret[u8], out: mut List[Secre
     let mut etas = [9]int{}
     for i in 0..K { etas[i] = eta1(K) }
     for i in K..2 * K + 1 { etas[i] = 2 }
-    let mut noise = sample_cbds(r, etas, 2 * K + 1)
+    let mut noise = [9]Poly{}
+    sample_cbds(r, etas, 2 * K + 1, &noise[..])
     let mut y = [K]Poly{}
     for i in 0..K {
         y[i] = noise[i]
@@ -661,14 +684,14 @@ fn (ek: Ek[K]) encrypt(m: [32]Secret[u8], r: [32]Secret[u8], out: mut List[Secre
     }
     for i in 0..K {
         let mut u = zero()
-        for j in 0..K { mul_acc_public(&u, ek.a[j][i], y[j]) }
+        for j in 0..K { mul_acc_public(&u, ek.polys[K + K * j + i], y[j]) }
         inverse_ntt(&u)
         add_to(&u, noise[K + i])
         for c in 0..256 as int { u.c[c] = compress(u.c[c], du(K)) }
         encode(u, du(K), &out)
     }
     let mut v = zero()
-    for i in 0..K { mul_acc_public(&v, ek.t[i], y[i]) }
+    for i in 0..K { mul_acc_public(&v, ek.polys[i], y[i]) }
     inverse_ntt(&v)
     add_to(&v, noise[2 * K])
     for c in 0..256 as int {
