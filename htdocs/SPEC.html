@@ -744,7 +744,10 @@ written once and costs what the hand-written version costs. A bound may list
 alternatives, <code>fields[int | string | Encode]</code>, and <code>match type f.type</code>
 picks the arm a field takes, checked to cover them and compiled only for
 it. The marker <code>formattable</code> is what an f-string interpolates. A type
-with an <code>@secret</code> field (§3.8) meets no <code>fields[...]</code> bound. A field
+with a visible <code>@secret</code> field (§3.8) meets no <code>fields[...]</code> bound: one
+a <code>fields[...]</code> loop could read where it runs, a public field anywhere,
+a private one in its own package. Elsewhere a private <code>@secret</code> field is
+out of reach as any private field is. A field
 may carry tags, <code>@tag("json", "id")</code>, and so may an enum's variant,
 which the compiler does not interpret: <code>f.tag("json")</code> is an <code>Option[string]</code> the build fixes, read
 by the library the key is for. A literal <code>T{ for f in fields[T] { ...;
