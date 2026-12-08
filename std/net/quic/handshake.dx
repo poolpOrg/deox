@@ -996,6 +996,9 @@ fn (h: mut Handshake) forget() {
     assert(subtle.wipe_string(&h.resumption), "quic: the resumption secret has one holder, and is wiped where it lies")
     h.resumption = ""
     h.wipe_offered_psk()
+    // A client's x25519 secret, if no ServerHello used it.
+    assert(subtle.wipe_string(&h.x25519_secret), "quic: the client's x25519 secret has one holder, and is wiped where it lies")
+    h.x25519_secret = ""
 }
 
 // Wipes the handshake's and the traffic secrets, and the early traffic
@@ -1272,8 +1275,13 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> ()! {
     let mut shared = ""
     match x25519_share {
         Some(k) => {
-            let (secret, mine) = x25519.generate()
-            shared = match x25519.shared(secret, k) {
+            let (generated, mine) = x25519.generate()
+            // Its last use, so a move: secret is its one holder.
+            let mut secret = generated
+            let got = x25519.shared(secret, k)
+            // The server's ephemeral secret is done with either way.
+            assert(subtle.wipe_string(&secret), "quic: the server's x25519 secret has one holder, and is wiped where it lies")
+            shared = match own got {
                 Ok(s)  => s
                 Err(e) => return Err(alert(illegal_parameter, f"the client's x25519 share: {e.message()}"))
             }
