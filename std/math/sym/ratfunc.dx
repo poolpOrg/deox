@@ -274,80 +274,6 @@ fn poly1_expr(f: poly.Poly[bigint.Int], x: Expr) -> Expr {
     return make_add(ts[..])
 }
 
-/// The square-free decomposition of a polynomial in several variables:
-/// its content, and primitive parts with multiplicities, by Yun's
-/// algorithm in the first variable it uses and the same, recursively,
-/// for its content in the others.
-fn sqf_multi(p: poly.MPoly) -> (rational.Rational, List[(poly.MPoly, u32)]) {
-    let mut out = [(poly.MPoly, u32)][]
-    let c = p.content()
-    let f = p.primitive()
-    sqf_into(f, &out)
-    // The constant: f is the product of the parts to their powers, up to
-    // its sign.
-    let mut prod = poly.mconst(p.nvars(), q(1))
-    for (g, k) in out { prod = prod.mul(g.pow(k as u64)) }
-    let sign = if prod.lead().sign() == f.lead().sign() { q(1) } else { q(-1) }
-    return (c * sign, out)
-}
-
-fn sqf_into(f: poly.MPoly, out: mut List[(poly.MPoly, u32)]) {
-    let n = f.nvars()
-    let mut v: int = 0
-    while v < n && f.degree(v) <= 0 { v += 1 }
-    if v == n { return }
-    // The content in the variables other than v, recursively.
-    let mut rest = f
-    let cont = content_other(f, v)
-    if cont.len() > 1 || cont.degree(v) > 0 || cont.constant() != q(1) {
-        rest = f.divide(cont) or panic("unreachable")
-        sqf_into(cont, &out)
-    }
-    // Yun's algorithm in v.
-    let b = rest.derivative(v)
-    let a0 = poly.mgcd(rest, b)
-    let mut c = rest.divide(a0) or panic("unreachable")
-    let mut d = (b.divide(a0) or panic("unreachable")).sub(c.derivative(v))
-    let mut i: u32 = 1
-    while c.degree(v) > 0 {
-        let a = poly.mgcd(c, d)
-        if a.degree(v) > 0 || a.len() > 1 { merge(&out, a.primitive(), i) }
-        c = c.divide(a) or panic("unreachable")
-        d = (d.divide(a) or panic("unreachable")).sub(c.derivative(v))
-        i += 1
-    }
-}
-
-/// The gcd of f's coefficients as a polynomial in v.
-fn content_other(f: poly.MPoly, v: int) -> poly.MPoly {
-    let n = f.nvars()
-    let mut g = poly.mzero(n)
-    let d = f.degree(v)
-    for k in 0..(d + 1) {
-        let mut ck = poly.mzero(n)
-        for i in 0..f.len() {
-            let (e, c) = f.term(i)
-            if e[v] as int != k { continue }
-            let mut e2 = e
-            e2[v] = 0
-            ck = ck.add(poly.mterm(c, e2[..]))
-        }
-        if !ck.is_zero() { g = poly.mgcd(g, ck) }
-    }
-    return g
-}
-
-fn merge(out: mut List[(poly.MPoly, u32)], g: poly.MPoly, k: u32) {
-    for j in 0..out.len() {
-        if out[j].1 == k {
-            let m = out[j].0.mul(g)
-            out[j] = (m, k)
-            return
-        }
-    }
-    out.push((g, k))
-}
-
 /// e factored: a rational function in one symbol into irreducible
 /// factors over the rationals, as SymPy's factor writes it, 2*(x - 1)*(x
 /// + 1) and (x - 1)*(x + 1)/2; in several generators, its numerator's
@@ -369,8 +295,8 @@ pub fn factor(e: Expr) -> Expr {
         for (f, k) in ps { fs.push(make_pow(poly1_expr(f, gens[0]), integer(k as int))) }
         for (f, k) in ds { fs.push(make_pow(poly1_expr(f, gens[0]), integer(-(k as int)))) }
     } else {
-        let (cp, ps) = sqf_multi(p)
-        let (cd, ds) = sqf_multi(d)
+        let (cp, ps) = poly.msquare_free(p)
+        let (cd, ds) = poly.msquare_free(d)
         coeff = cp / cd
         for (f, k) in ps { fs.push(make_pow(from_poly(f, gens[..]), integer(k as int))) }
         for (f, k) in ds { fs.push(make_pow(from_poly(f, gens[..]), integer(-(k as int)))) }
