@@ -2,6 +2,7 @@ package checker
 
 import (
 	"fmt"
+	"path/filepath"
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/token"
@@ -41,7 +42,7 @@ func (c *Checker) downcast(callee *operand, e *ast.CallExpr) *operand {
 			if c.downcastParams == nil {
 				c.downcastParams = map[*types.Func][]downcastParam{}
 			}
-			c.downcastParams[fn] = appendUnique(c.downcastParams[fn], downcastParam{tp: tt, iface: iface, at: e.At, pkg: c.currentPkg()})
+			c.downcastParams[fn] = appendUnique(c.downcastParams[fn], downcastParam{tp: tt, iface: iface, at: e.At, file: c.file, pkg: c.currentPkg()})
 		}
 	default:
 		if _, isIface := dynamicIface(t); isIface {
@@ -158,6 +159,7 @@ type downcastParam struct {
 	tp    *types.TypeParam
 	iface *types.Named
 	at    token.Pos
+	file  string // the file at is in
 	pkg   *types.Package
 }
 
@@ -167,6 +169,7 @@ type instCall struct {
 	fn     *types.Func
 	binds  map[*types.TypeParam]types.Type
 	at     token.Pos
+	file   string // the file at is in
 	caller *types.Func
 }
 
@@ -240,7 +243,7 @@ func (c *Checker) recordInstance(fn *types.Func, binds map[*types.TypeParam]type
 		return
 	}
 	caller := c.enclosingFunc()
-	c.instCalls = append(c.instCalls, instCall{fn: fn, binds: binds, at: at, caller: caller})
+	c.instCalls = append(c.instCalls, instCall{fn: fn, binds: binds, at: at, file: c.file, caller: caller})
 }
 
 // checkDowncastInstances checks each instance's T of an x as? T written
@@ -264,7 +267,7 @@ func (c *Checker) checkDowncastInstances() {
 					if ic.caller == nil {
 						continue
 					}
-					next := downcastParam{tp: tp, iface: dp.iface, at: dp.at, pkg: dp.pkg}
+					next := downcastParam{tp: tp, iface: dp.iface, at: dp.at, file: dp.file, pkg: dp.pkg}
 					before := len(c.downcastParams[ic.caller])
 					c.downcastParams[ic.caller] = appendUnique(c.downcastParams[ic.caller], next)
 					changed = changed || len(c.downcastParams[ic.caller]) != before
@@ -297,14 +300,20 @@ func (c *Checker) checkDowncastInstances() {
 				continue
 			}
 			seen[key] = true
-			c.errorf(ic.at, "this instance of %s has %s for %s, whose as? %s at %s is refused: %s", ic.fn.Name(), b, dp.tp, dp.tp, dp.at, why)
+			// Reported where the instance is made, in its own file, and
+			// naming the as? by its file too: the pass runs after every
+			// file, when c.file is the last one checked.
+			saved := c.file
+			c.file = ic.file
+			c.errorf(ic.at, "this instance of %s has %s for %s, whose as? %s at %s:%s is refused: %s", ic.fn.Name(), b, dp.tp, dp.tp, filepath.Base(dp.file), dp.at, why)
+			c.file = saved
 		}
 	}
 }
 
 func appendUnique(ps []downcastParam, p downcastParam) []downcastParam {
 	for _, q := range ps {
-		if q.tp == p.tp && q.at == p.at {
+		if q.tp == p.tp && q.at == p.at && q.file == p.file {
 			return ps
 		}
 	}

@@ -1,9 +1,11 @@
 # A playground that shows a page: a design sketch
 
-Status: being built. Step 1 is done: the server builds examples/web
-in 3.9 to 5.2 s and examples/todo in 9.5 to 11.0 s. The open questions are answered
-on this page's recommendations, for the user's veto ("Answers taken",
-at the end). It was written to find out what the website's playground
+Status: being built. Steps 1 and 2 are done: the server builds
+examples/web in 3.9 to 5.2 s and examples/todo in 9.5 to 11.0 s, and
+the service answers a page program with its module and the standard
+JavaScript it imports. The open questions are answered on this page's
+recommendations, for the user's veto ("Answers taken", at the end). It
+was written to find out what the website's playground
 needs in order to run a program that draws a page, with `std/dom` or
 `std/ui`, where today it runs programs that print: what the service
 sends back, where the page is drawn and what it is kept from doing,
@@ -290,22 +292,71 @@ Each step is a pull request that leaves the playground working.
    server that is busy with the site's pull or the playground's
    rebuild, which run at idle priority beside the service. If the
    journal shows page builds stopped at 20 s, the timeout for a JSON
-   body (a page program) alone goes to 30 s. A build that passes it is
-   stopped with the service's message, that the compile took longer
-   than 20 s; the proposal is that the frame (step 3) add, for a page
-   program, that such a build takes about 11 s, rather than lengthen
-   the timeout and hold the one slot longer. A faster build mode does not help: `DEOX_MODE=fast` gives the
+   body (a page program) alone goes to 30 s. A page program stopped there
+   is told that the compile took longer than 20 s, that a page program
+   builds here in about 11 s, longer while the service builds another,
+   and to try again in a moment (step 2), rather than the timeout being
+   lengthened and the one slot held longer. A faster build mode does not help: `DEOX_MODE=fast` gives the
    same module in about the same time, the time being in the passes a
    page program needs (Asyncify) rather than in clang's optimisation.
    What the slot costs others: a compile that finds it taken waits up
-   to 10 s and is then told the service is busy, so while a page
-   program builds, a program that prints may be told so too.
+   to 10 s and is then told "the service is busy, try again in a
+   moment" (a 429), so while a page program builds, a program that
+   prints may be told so too. The playground shows it as "compiling
+   failed: 429 the service is busy, try again in a moment", and a
+   timeout as "compiling failed: 504" with the service's message. Whether one slot and 20 s
+   are enough is read from `/api/health` before either changes: since
+   the service started, the builds it ran, those stopped at the
+   timeout, and the requests refused busy (step 2).
 2. **The service.** `X-Deox-JS` on `/api/compile`, `GET /api/js/PATH`
    for the standard library's files, the JSON body of several files,
    the refusal of a program's own JavaScript. Tests in cmd/deox-play,
    with its fake compiler: the header, the paths served and those
    refused (no `..`, nothing outside `js/`), a several-file build's
    cache key.
+
+   *Done.* cmd/deox-play answers a page program's compile with the
+   module and `X-Deox-JS`, the paths under `js/` of the standard
+   library's JavaScript it imports, which `Access-Control-Expose-Headers`
+   lets the page read; the cache keeps the list with the module.
+   Each entry is `PATH@VERSION`, the path the module imports and the
+   version of the whole set: the first 16 hex digits of a SHA-256 over
+   every file's path and bytes. `GET /api/js/VERSION/PATH` serves the
+   file from a copy built into the service (`deox.StdJS`, the
+   `_wasi.js` files of the toolchain it is built with, embedded alone,
+   so the binary does not carry the whole library), only when VERSION
+   is the set's, and cached as immutable for a year: a URL names one
+   content, so a browser never pairs a module with an older file it
+   kept. The version is the set's and not each file's because the
+   files import each other by relative paths (`ui/ui_wasi.js` imports
+   `../dom/dom_wasi.js`), and an import resolved from a file's URL
+   must land on a URL that serves the other file. The path is a key of that copy and no file is opened.
+   A test in the root package holds the copy to every `_wasi.js` of
+   std, since the embed pattern names one directory level. A build
+   whose `js/` holds a file that is not the standard library's, by
+   path and by bytes, is a 422 that says so, and is not cached.
+
+   deox and deox-play come from one commit: update-playground builds
+   both from one checkout in one step and installs both before it
+   restarts the service. Were they ever apart, the compiler's files
+   would not match the service's copy and a page program would be
+   refused with a 422 that names the file; no module would be served
+   with JavaScript of another commit.
+   `POST /api/compile` with a JSON body takes a package of 1 to 8
+   files under an exercise's names, within the 64 KiB a request has,
+   built as one package with its directory cut from the compiler's
+   output. Each cache key starts with its kind (`main`, `page`,
+   `test`), so no body of one kind takes another's entry. A page
+   program stopped at the timeout is told that a page builds here in
+   about 11 s; `/api/health` states, since the service started, the
+   builds it ran (`builds`), those stopped at the timeout
+   (`timeouts`), the requests refused because the slot stayed taken
+   (`busy`), and when it started (`since`). Tested by
+   TestCompilePageJS, TestStdJS, TestCompilePackage,
+   TestPageTimeoutNote and TestHealthCounters with the fake
+   compiler, and once by hand with the real one: examples/web sent as
+   two files built to its module and four standard files, each served
+   as the library has it.
 3. **The frame.** playground.js makes the sandboxed frame and its
    document, passes the module and the JavaScript in, shows what
    comes back; the pane splits. A browser test: `TestPlaygroundPage`

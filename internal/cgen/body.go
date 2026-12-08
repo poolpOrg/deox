@@ -1524,13 +1524,34 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		g.w("for (;;) {")
 		g.fn.indent++
 		g.pushScope(false, "")
+		// next takes its receiver by mut: the iterator's own storage,
+		// or, for a ref mut T iterated, the T behind the handle, held
+		// exclusively for the call as a mut method call through a
+		// handle holds it (dx_xl_begin_n).
+		recv, held := "&"+itPlace, ""
+		if ii.Derefs > 0 {
+			recv, held = "&"+itPlace+"->val", itPlace
+		}
+		if held != "" {
+			g.w("dx_xl_begin_n(&%s->hdr, 0);", held)
+		}
 		if _, discard := s.Pattern.(*ast.WildcardPat); discard && g.skipsElements(nextInst) {
 			// The element is never bound: advance without building,
 			// copying and dropping it.
-			g.w("if (!%s_skip(&%s)) break;", nextInst.name, itPlace)
+			if held != "" {
+				sk := g.tmp("sk")
+				g.w("bool %s = %s_skip(%s);", sk, nextInst.name, recv)
+				g.w("dx_xl_end_n(&%s->hdr, 0);", held)
+				g.w("if (!%s) break;", sk)
+			} else {
+				g.w("if (!%s_skip(%s)) break;", nextInst.name, recv)
+			}
 		} else {
 			o := g.tmp("o")
-			g.w("%s %s = %s(&%s);", g.cType(optT), o, nextInst.name, itPlace)
+			g.w("%s %s = %s(%s);", g.cType(optT), o, nextInst.name, recv)
+			if held != "" {
+				g.w("dx_xl_end_n(&%s->hdr, 0);", held)
+			}
 			g.w("if %s break;", g.optIsNone(optT, o))
 			g.bindPattern(s.Pattern, elem, g.optPayload(optT, o), !ii.Borrowed)
 		}
@@ -4273,6 +4294,17 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		g.fn.posts = g.fn.posts[:posts]
 		return ""
 	}
+	if g.liesOwned(ci.Sig, inst.sig) {
+		// Checked against a bound whose method gives its result owned,
+		// and this instance's method returns a part of an argument with
+		// no count, by its body (#608 step 11, part 2b-ii): the call's
+		// result is copied here, and is the caller's as it was checked.
+		rt := g.subst(inst.sig.Result)
+		call = fmt.Sprintf("({ %s l_ = %s; %s(&l_); })", g.cType(rt), call, g.copyFn(rt))
+		r := g.ownedTemp(inst.sig.Result, call, consume)
+		g.afterCall(posts)
+		return r
+	}
 	if isTrivial(inst.sig.Result) || inst.sig.ResultBorrow {
 		if len(g.fn.posts) > posts {
 			// The call is made now, so that what follows it does.
@@ -4383,6 +4415,13 @@ func (g *Gen) callArgs(ci *checker.CallInfo, inst *fnInst, temps bool) []string 
 		}
 		return a
 	})
+}
+
+// liesOwned reports whether a call made under want, which gives its
+// result owned, reaches have, whose result lies in an argument by its
+// body (#608 step 11): the result is then copied where it is returned.
+func (g *Gen) liesOwned(want, have *types.Signature) bool {
+	return want != nil && have != nil && have.Result != nil && have.ResultBorrow && !want.ResultBorrow && !isTrivial(g.subst(have.Result))
 }
 
 // adapted reports whether argument i of a call is one the checker
@@ -4735,6 +4774,14 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 			fmt.Fprintf(&sb, "%s v_ = b->val; dx_box_free(&b->hdr); ", g.cType(concrete))
 		}
 		call := fmt.Sprintf("%s(%s)", g.entryV(inst), strings.Join(args, ", "))
+		if g.liesOwned(m.Sig, inst.sig) {
+			// The method returns a part of its receiver or of an argument
+			// with no count, by its body, and the interface's caller owns
+			// what it is given (#608 step 11, part 2b-ii): the entry takes
+			// the count, before the frame lets anything go.
+			rt := g.subst(inst.sig.Result)
+			call = fmt.Sprintf("({ %s l_ = %s; %s(&l_); })", g.cType(rt), call, g.copyFn(rt))
+		}
 		switch {
 		case len(kept) == 0 && !lends && m.Sig.Result != nil:
 			fmt.Fprintf(&sb, "return %s; }\n", call)

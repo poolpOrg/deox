@@ -2250,6 +2250,20 @@ type Func struct {
 	// DefaultOf is set on the function the checker declares to evaluate
 	// a parameter's default: "connect(timeout)", what a trace calls it.
 	DefaultOf string
+	// LiesInferred is set when Sig.ResultBorrow and Sig.From come from
+	// the body and not from what is written (#608 step 11): a direct
+	// call reads them, and where the function is used as a value, or
+	// stands for an interface's method or a bound's, an adapter makes
+	// its result owned, as the signature without them says.
+	LiesInferred bool
+}
+
+// OwnedResult is sig with its result its own: what a function whose
+// result lies by inference is, wherever it is not called directly.
+func OwnedResult(sig *Signature) *Signature {
+	s := *sig
+	s.ResultBorrow, s.From = false, ""
+	return &s
 }
 
 func (f *Func) Pos() token.Pos { return f.pos }
