@@ -37,11 +37,11 @@ func (c *Checker) downcast(callee *operand, e *ast.CallExpr) *operand {
 	switch tt := t.(type) {
 	case *types.TypeParam:
 		// Checked per instance (checkDowncastInstances).
-		if c.fn != nil && c.fn.fn != nil {
+		if fn := c.enclosingFunc(); fn != nil {
 			if c.downcastParams == nil {
 				c.downcastParams = map[*types.Func][]downcastParam{}
 			}
-			c.downcastParams[c.fn.fn] = appendUnique(c.downcastParams[c.fn.fn], downcastParam{tp: tt, iface: iface, at: e.At, pkg: c.currentPkg()})
+			c.downcastParams[fn] = appendUnique(c.downcastParams[fn], downcastParam{tp: tt, iface: iface, at: e.At, pkg: c.currentPkg()})
 		}
 	default:
 		if _, isIface := dynamicIface(t); isIface {
@@ -93,6 +93,12 @@ func dynamicIface(t types.Type) (*types.Named, bool) {
 	}
 	return n, true
 }
+
+// SecretDowncast is secretDowncast for code generation, which checks
+// each instance's T again where it is made concrete: an instance made
+// by boxing a generic type, or through another generic function, has
+// no call of its own for checkDowncastInstances to see.
+func SecretDowncast(t types.Type, pkg *types.Package) string { return secretDowncast(t, pkg) }
 
 // secretDowncast says why code in pkg may not read a T out of a box, or
 // "": T, or a value T holds by value, has a field marked @secret, and
@@ -164,11 +170,76 @@ type instCall struct {
 	caller *types.Func
 }
 
-func (c *Checker) recordInstance(fn *types.Func, binds map[*types.TypeParam]types.Type, at token.Pos) {
-	var caller *types.Func
-	if c.fn != nil {
-		caller = c.fn.fn
+// instanceBinds is what a call binds the callee's type parameters to:
+// its own, and, for a method of a generic type, the receiver's, which
+// the method's body reads as its own T (W[keys.Key]{..}.pick(v) makes
+// pick's instance for keys.Key).
+func (c *Checker) instanceBinds(callee *operand, binds map[*types.TypeParam]types.Type) map[*types.TypeParam]types.Type {
+	fn := callee.fn
+	if fn == nil || fn.Sig == nil || fn.Sig.Recv == nil || callee.recv == nil {
+		return binds
 	}
+	decl, ok := derefNamed(fn.Sig.Recv.Type)
+	if !ok {
+		return binds
+	}
+	actual, ok := derefNamed(callee.recv.typ)
+	if !ok || actual.Origin() != decl.Origin() || len(actual.Args) != len(decl.Args) {
+		return binds
+	}
+	var out map[*types.TypeParam]types.Type
+	for i, a := range decl.Args {
+		tp, isParam := a.(*types.TypeParam)
+		if !isParam {
+			continue
+		}
+		if out == nil {
+			out = make(map[*types.TypeParam]types.Type, len(binds)+len(decl.Args))
+			for k, v := range binds {
+				out[k] = v
+			}
+		}
+		out[tp] = actual.Args[i]
+	}
+	if out == nil {
+		return binds
+	}
+	return out
+}
+
+// recordBoxInstances records the instances a value of a generic type
+// makes when it is boxed into the interface it: the table names the
+// type's methods for its type arguments, with no call of their own.
+func (c *Checker) recordBoxInstances(t types.Type, it *types.Interface, at token.Pos) {
+	actual, ok := derefNamed(t)
+	if !ok || len(actual.Args) == 0 {
+		return
+	}
+	for _, m := range it.Methods {
+		f := actual.Method(m.Name)
+		if f == nil || f.Sig == nil || f.Sig.Recv == nil {
+			continue
+		}
+		c.recordInstance(f, c.instanceBinds(&operand{fn: f, recv: &operand{typ: t}}, nil), at)
+	}
+}
+
+// enclosingFunc is the declared function the code being checked is in:
+// a closure's T is the generic function's around it.
+func (c *Checker) enclosingFunc() *types.Func {
+	for fs := c.fn; fs != nil; fs = fs.outer {
+		if fs.fn != nil {
+			return fs.fn
+		}
+	}
+	return nil
+}
+
+func (c *Checker) recordInstance(fn *types.Func, binds map[*types.TypeParam]types.Type, at token.Pos) {
+	if len(binds) == 0 {
+		return
+	}
+	caller := c.enclosingFunc()
 	c.instCalls = append(c.instCalls, instCall{fn: fn, binds: binds, at: at, caller: caller})
 }
 

@@ -29,6 +29,55 @@ struct Box2[T] {
 
 fn (b: Box2[T]) area() -> int => 2
 
+// A method of a generic type that reads the receiver's T: each
+// instance is checked where a call makes it.
+struct W[T] {
+    n: int
+}
+
+fn (w: W[T]) pick(v: Shape) -> bool {
+    return match v as? T {
+        Some(_) => true
+        None    => false
+    }
+}
+
+// An associated function of a generic type.
+fn W[T].probe(v: Shape) -> bool {
+    return match v as? T {
+        Some(_) => true
+        None    => false
+    }
+}
+
+// A closure inside a generic function reads the function's T.
+fn inner[T](v: Shape) -> bool {
+    let f = fn(s: Shape) -> bool {
+        return match s as? T {
+            Some(_) => true
+            None    => false
+        }
+    }
+    return f(v)
+}
+
+// A generic interface, met by a generic type's method: boxing makes
+// the method's instance, with no call.
+interface Picker[T] {
+    fn pick(v: Shape) -> bool
+}
+
+struct P[T] {
+    n: int
+}
+
+fn (p: P[T]) pick(v: Shape) -> bool {
+    return match v as? T {
+        Some(_) => true
+        None    => false
+    }
+}
+
 fn escape() -> Res? {
     let v: Shape = Res{ n: 1 }
     return v as? Res  // ERROR "cannot return a borrow as an owned value"
@@ -44,10 +93,15 @@ fn holds[T](v: Shape) -> bool {
 fn main() {
     let v: Shape = Sq{ s: 2 }
     let n = 3
-    discard n as? Sq            // ERROR "as? reads the concrete type an interface value holds, and this value's type, int, is known already"
-    discard v as? Other         // ERROR "as? Other is never Some: Other does not implement Shape"
-    discard v as? Shape         // ERROR "the value is a Shape already: as? Shape is always Some"
-    discard v as? Sq?           // ERROR "as? Sq?: a downcast is already an Option"
-    discard v as? Box2[f64[m]]  // ERROR "carries units, and a box keeps none"
-    discard holds[int](v)       // ERROR "this instance of holds has int for T, whose as? T at"
+    discard n as? Sq                              // ERROR "as? reads the concrete type an interface value holds, and this value's type, int, is known already"
+    discard v as? Other                           // ERROR "as? Other is never Some: Other does not implement Shape"
+    discard v as? Shape                           // ERROR "the value is a Shape already: as? Shape is always Some"
+    discard v as? Sq?                             // ERROR "as? Sq?: a downcast is already an Option"
+    discard v as? Box2[f64[m]]                    // ERROR "carries units, and a box keeps none"
+    discard W[Other]{ n: 1 }.pick(v)              // ERROR "this instance of pick has Other for T, whose as? T at"
+    discard W[Other].probe(v)                     // ERROR "this instance of probe has Other for T, whose as? T at"
+    discard inner[Other](v)                       // ERROR "this instance of inner has Other for T, whose as? T at"
+    let picker: Picker[Other] = P[Other]{ n: 1 }  // ERROR "this instance of pick has Other for T, whose as? T at"
+    discard picker
+    discard holds[int](v)  // ERROR "this instance of holds has int for T, whose as? T at"
 }

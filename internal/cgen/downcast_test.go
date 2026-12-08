@@ -123,3 +123,74 @@ pub fn make(s: int) -> Shape => Sq{ s: s }
 		t.Errorf("Sq's id is %v, want %s", ids, want)
 	}
 }
+
+// TestDowncastBoxedInstance checks the backstop: a generic type whose
+// method reads its T out of a box, boxed as a bare type parameter in
+// another generic function's body, makes the method's instance through
+// that function's instance and the table, with nothing the checker
+// records. Generation refuses it as the checker refuses a call's:
+// keys.Key has a @secret field and main is not its package.
+func TestDowncastBoxedInstance(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{
+		"deox.mod": "module example.com/boxinst\n",
+		"main.dx": `import "example.com/boxinst/keys"
+
+interface Picker {
+    fn pick(v: keys.Thing) -> int
+}
+
+struct W[T] {
+    n: int
+}
+
+fn (w: W[T]) pick(v: keys.Thing) -> int {
+    return match v as? T {
+        Some(_) => 1
+        None    => 0
+    }
+}
+
+fn boxed[T: Picker](t: T) -> Picker => t
+
+fn main() {
+    let p = boxed(W[keys.Key]{ n: 1 })
+    println(f"{p.pick(keys.key(3))}")
+}
+`,
+		"keys/keys.dx": `pub interface Thing {
+    fn id() -> int
+}
+
+pub struct Key {
+    @secret
+    k: [4]u64
+    pub n: int
+}
+
+pub fn (k: Key) id() -> int => k.n
+
+pub fn key(n: int) -> Thing => Key{ k: [1, 2, 3, 4], n: n }
+`,
+	}
+	for name, src := range files {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	info, errs := checker.CheckDir(checker.Config{StdRoot: "../../std"}, dir)
+	if len(errs) > 0 {
+		t.Fatalf("check: %v", errs[0])
+	}
+	_, err := GeneratePackages(info, false)
+	if err == nil || !strings.Contains(err.Error(), "as? keys.Key in pick, in its instance for keys.Key: keys.Key's field k is @secret") {
+		t.Fatalf("generation: %v, want the @secret refusal", err)
+	}
+	if _, _, err := GenerateLLVM(info); err == nil || !strings.Contains(err.Error(), "keys.Key's field k is @secret") {
+		t.Fatalf("LLVM generation: %v, want the @secret refusal", err)
+	}
+}

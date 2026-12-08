@@ -899,6 +899,7 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 				if _, isIf := types.IsInterface(op.typ); op.expr != nil && !isIf {
 					if _, tp := op.typ.(*types.TypeParam); !tp {
 						c.info.Boxes[op.expr] = wn
+						c.recordBoxInstances(op.typ, it, op.expr.Pos())
 					}
 				}
 				return true
@@ -4935,8 +4936,8 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	if gpuAtomic(callee.fn) {
 		c.checkGPUAtomic(callee.fn, binds, e.At)
 	}
-	if callee.fn != nil && len(binds) > 0 {
-		c.recordInstance(callee.fn, binds, e.At)
+	if callee.fn != nil {
+		c.recordInstance(callee.fn, c.instanceBinds(callee, binds), e.At)
 	}
 	if gpuFast(callee.fn) {
 		c.checkGPUFast(callee.fn, binds, e.At)

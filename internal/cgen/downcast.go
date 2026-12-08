@@ -5,6 +5,7 @@ import (
 	"hash/fnv"
 
 	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/types"
 )
 
@@ -69,8 +70,31 @@ func (g *Gen) downcastFn(iface *types.Named, t types.Type) string {
 	return name
 }
 
+// checkDowncastInstance refuses, in the instance being generated, a T the
+// checker could not see concrete: one that carries units, or has a
+// @secret field and is read outside its package (SPEC §3.8). The
+// checker refuses what calls make (checkDowncastInstances); this is
+// every other way an instance is made, a generic type boxed into an
+// interface whose table names the method, or a generic function's
+// instance made by another's.
+func (g *Gen) checkDowncastInstance(t types.Type, inst *fnInst) {
+	if inst == nil || inst.fn == nil {
+		return
+	}
+	where := inst.fn.Name()
+	if types.UnitKeyString(t) != types.KeyString(t) {
+		g.errorf("as? %s in %s: %s carries units, and a box keeps none", t, where, t)
+	}
+	if why := checker.SecretDowncast(t, inst.fn.Pkg); why != "" {
+		g.errorf("as? %s in %s, in its instance for %s: %s; a value with @secret fields is read out of a box only in its own package (SPEC §3.8)", t, where, t, why)
+	}
+}
+
 // genDowncast is the C of x as? T: x is read where it is, not moved.
 func (g *Gen) genDowncast(t types.Type, x ast.Expr) string {
+	if g.fn != nil {
+		g.checkDowncastInstance(t, g.fn.inst)
+	}
 	iface := g.subst(g.typeOf(x)).(*types.Named)
 	v := g.tmp("dc")
 	g.w("%s %s = %s;", g.cType(iface), v, g.genExpr(x, false))
@@ -81,6 +105,7 @@ func (g *Gen) genDowncast(t types.Type, x ast.Expr) string {
 // calls, through a bridge, so that both read the table alike. The
 // result borrows the box's value, as a borrowed call result does.
 func (l *llGen) downcast(t types.Type, x ast.Expr) llVal {
+	l.g.checkDowncastInstance(t, l.fn.inst)
 	iface := l.g.subst(l.typeOf(x)).(*types.Named)
 	opt := l.g.optionType.Instantiate([]types.Type{t})
 	key := "dc:" + l.g.typeKey(iface) + ":" + l.g.typeKey(t)

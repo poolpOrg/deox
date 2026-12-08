@@ -992,13 +992,17 @@ The test is one comparison: every method table begins with the id of
 the type its box holds, a 64-bit hash of the type's canonical name (its
 package path, its name and its type arguments), the same in every
 package, build and backend, and two types of one program with the same
-id are a compile error. Refused at compile time: `x` that is not an
+id are a compile error. That check is the program's: two deox libraries
+built apart (`-buildmode=c-shared`) are two programs, whose ids are not
+checked against each other, so one does not downcast the other's
+boxes. Refused at compile time: `x` that is not an
 interface value, whose type is known already (a `match` or `as` says
 what is meant); a `T` that does not implement the interface, since no
 box holds one; the interface itself; a `T` whose type arguments carry
 units, which a box does not keep; and outside its own package a `T`
 with a field marked `@secret` (§3.8), as reflection is. A type
-parameter `T` is checked in each instance where the instance is made.
+parameter `T`, a function's or a generic type's, is checked in each
+instance where the instance is made.
 From one interface to another is not built yet.
 
 **Constant parameters, integers only.** A fixed-size array needs its length
