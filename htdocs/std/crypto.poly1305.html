@@ -173,9 +173,10 @@ pub fn (m: mut <a href="#Mac">Mac</a>) write(data: string) -&gt; <a href="prelud
 <h4 id="Mac.sum"><a href="#Mac.sum">fn (Mac) sum</a></h4>
 <div class="method">
 <pre>pub fn (m: <a href="#Mac">Mac</a>) sum() -&gt; string</pre>
-<p>The tag of everything fed so far, as 16 raw bytes. The
-authenticator is unchanged, but a key authenticates one message:
-the tags of two different messages under one key give the key away.</p>
+<p>The tag of everything fed, as 16 raw bytes. It takes the
+authenticator: a key authenticates one message, and the tags of two
+messages under one key, a message and a longer one fed after it
+included, give the key away, so one authenticator gives one tag.</p>
 </div>
 </main>
 
