@@ -573,6 +573,14 @@ typedef struct {
 __attribute__((noreturn, cold)) void dx_panic_index_at(dx_size i, dx_size len, const dx_site *s);
 __attribute__((noreturn, cold)) void dx_panic_slice_at(dx_size lo, dx_size hi, dx_size len, const dx_site *s);
 __attribute__((noreturn, cold)) void dx_panic_shift(dx_u64 n, int bits);
+__attribute__((noreturn, cold)) void dx_panic_conv_i(const char *to, long long v, const dx_site *s);
+__attribute__((noreturn, cold)) void dx_panic_conv_u(const char *to, unsigned long long v, const dx_site *s);
+#ifndef DX_GENERAL_REGS_ONLY
+__attribute__((noreturn, cold)) void dx_panic_conv_f(const char *to, double v, const dx_site *s);
+#endif
+__attribute__((noreturn, cold)) void dx_panic_key_str(struct dx_string k);
+__attribute__((noreturn, cold)) void dx_panic_key_int(long long k);
+__attribute__((noreturn, cold)) void dx_panic_key_uint(unsigned long long k);
 /* A failed assert: "assertion failed", and the message when one was
  * given, in every build. */
 __attribute__((noreturn, cold)) void dx_panic_assert(struct dx_string msg);
@@ -609,6 +617,11 @@ DX_CHECK_FN void dx_slice_bounds_at(dx_size lo, dx_size hi, dx_size len, const d
 #define dx_slice_s(lo, hi, len, site) dx_slice_bounds_at((lo), (hi), (len), (site))
 #else
 #define dx_slice_s(lo, hi, len, site) dx_slice_bounds((lo), (hi), (len))
+#endif
+#ifdef DX_SITES
+#define DX_CONV_FAIL(msg, sited) sited
+#else
+#define DX_CONV_FAIL(msg, sited) dx_panic(msg)
 #endif
 #ifdef DX_SITES
 #define DX_SHIFT_PANIC(n, bits) dx_panic_shift((dx_u64)(n), (bits))

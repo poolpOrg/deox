@@ -26,6 +26,8 @@ func (e *Error) Error() string { return e.Msg }
 
 // Gen holds the state of one generation.
 type Gen struct {
+	// convAt is where the conversion being written stands (convFail).
+	convAt token.Pos
 	// sites says the LLVM backend's checks name their values and place
 	// (a test build); a -g build does too (llvm.go, checkIndexAt).
 	sites bool
