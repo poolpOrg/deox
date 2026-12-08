@@ -310,7 +310,7 @@ fn (f: own File) drop() => println(f"closed {f.name}")
 fn length(s: string) -> int => s.len()                // borrows s
 fn append(buf: mut string, s: string) => buf.push(s)  // lent to change it
 fn close(f: File) => drop(f)                          // kept: moved in
-fn first(xs: []string) -> borrow string => xs[0]      // a borrow out of xs
+fn first(xs: []string) -> string => xs[0]             // a borrow out of xs
 
 fn main() {
     let s = "hello"
@@ -489,7 +489,12 @@ deferred: runs at the end of the block
   variant that holds it.
 - `x or y` takes the value of an `Ok` or a `Some`, else `y`, which
   may be `return ...`, `break`, `continue` or `panic(...)`.
-- `.wrap("context")` boxes an error with a prefix.
+- `.wrap("context")` boxes an error with a prefix; `err.cause()` is
+  the error a wrap holds, `None` for any other.
+- `err as? T` reads an interface value's concrete type back, an
+  `Option[T]` that borrows the box (SPEC §3.1); `errors.find[T](err)`
+  is the first `T` along the chain of causes, Go's `errors.As`
+  (std/errors, SPEC §7.2).
 - `return Ok` is `Ok(())`.
 - `panic("why")` is for bugs: the program stops with the message and
   a trace.
@@ -728,8 +733,8 @@ fn parse_duration(s: string) -> Duration?  // A signed duration in units h, m, s
 ```text
 package json // import "encoding/json"
 fn parse(s: string) -> Value!  // Parses a whole JSON text: one value, with only white space around it.
-fn (v: Value) get(key: string) -> borrow Value?  // The member of an object, or None for anything else.
-fn (v: Value) at(i: int) -> borrow Value?  // The element of an array, or None for anything else.
+fn (v: Value) get(key: string) -> Value?  // The member of an object, or None for anything else.
+fn (v: Value) at(i: int) -> Value?  // The element of an array, or None for anything else.
 fn (v: Value) as_string() -> string?  // A copy of the text of a String; None for any other kind of value, numbers included.
 fn (v: Value) as_number() -> float?  // The value of a Number; None for any other kind, including a String that holds digits.
 fn (v: Value) encode() -> string  // The JSON text for v, compact, with object keys sorted.
@@ -821,7 +826,7 @@ pub fn words(text: string) -> Map[string, int] {
 ```
 
 ```text test=reference/code/wordfreq/count
-ok   counts_repeats (2ms)
+ok   counts_repeats (1ms)
 ok   empty_text (1ms)
 ok: 2 passed
 ```

@@ -18,7 +18,7 @@ which the test suite compiles.
 | `fn append(buf: &mut String, s: &str)` | `fn append(buf: mut string, s: string)` |
 | `append(&mut buf, &s)` | `append(&buf, s)` |
 | `fn consume(s: String) -> usize` | `fn consume(s: string) -> int` |
-| `fn first<'a>(xs: &'a [String]) -> &'a str` | `fn first(xs: []string) -> borrow string` |
+| `fn first<'a>(xs: &'a [String]) -> &'a str` | `fn first(xs: []string) -> string`: the body says the result is a part of xs |
 | a builder or `Option<Duration>` for an argument most callers leave out | `fn dial(addr: string, timeout: int = 30)` |
 | a macro, or `&[&str]`, for any number of arguments | `fn join(parts: ..string) -> string`, `join(a, b)`, `join(..list)` |
 | `let t = s.clone();` | `let t = s` |

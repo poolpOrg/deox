@@ -441,10 +441,26 @@ def playground_probe(rep, opts, head):
     rep.ok("playground probe", f"{what}, compiled by the service, prints {first['prints']!r}")
 
 
+def server_build(rep, opts, health):
+    """The playground's service and its compiler are one build: each
+    states its commit (update-playground stamps both). Said only when
+    both are stated, so a server built before they were says nothing."""
+    service, compiler = health.get("commit", ""), health.get("compiler_commit", "")
+    if not (is_commit(service) and is_commit(compiler)):
+        return
+    if service != compiler:
+        rep.failed("server build", f"the playground's service is built from {short(service)} and its compiler from "
+                   f"{short(compiler)}: update-playground builds both from one checkout, so one install failed; "
+                   "`journalctl -u deox-play-update` on the server says which")
+        return
+    rep.ok("server build", f"the playground's service and its compiler are one build, {short(service)}")
+
+
 def server_checks(rep, opts, head):
     health = server_health(opts)
     server_disk(rep, opts, health)
     server_deploy(rep, opts, health, head)
+    server_build(rep, opts, health)
 
 
 def main():

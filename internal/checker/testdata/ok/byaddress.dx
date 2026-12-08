@@ -55,7 +55,7 @@ fn (s: State) hash() -> u64 => s.n as u64 * 31 + sum(s)
 
 fn (s: State) format() -> string => f"<{s.name} {s.n}>"
 
-fn (s: State) name_of() -> borrow string => s.name
+fn (s: State) name_of() -> string => s.name
 
 fn (b: Block) fold() -> u64 {
     let mut t: u64 = 0

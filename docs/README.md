@@ -87,7 +87,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Numerics](numerics.md) | [#461](https://github.com/poolpOrg/deox/issues/461) | built. | 15 of 15 |
 | [Operators with a scalar](operators.md) | [#12](https://github.com/poolpOrg/deox/issues/12) | built. | 7 of 7 |
 | [Parser generators, and the macros question](parsers.md) | [#76](https://github.com/poolpOrg/deox/issues/76) | built. | 5 of 5 |
-| [A playground that shows a page](playground-pages.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | being built. | 1 of 6 |
+| [A playground that shows a page](playground-pages.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | being built. | 4 of 6 |
 | [Plotting](plotting.md) | [#460](https://github.com/poolpOrg/deox/issues/460) | built. | 4 of 4 |
 | [Polynomials and number theory](polynomials.md) | [#554](https://github.com/poolpOrg/deox/issues/554) | built. | 5 of 5 |
 | [Post-quantum cryptography](postquantum.md) | [#71](https://github.com/poolpOrg/deox/issues/71) | built. | 6 of 6 |
@@ -114,6 +114,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Asyncify where it is needed](web-asyncify.md) |  | a sketch, not built, and not to be built as first written: the proof it counted on does not hold (see "What the compiler already knows"). |  |
 | [A page's HTTP client](web-client.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | step 1 is built: `std/web` sends any method with headers and a body, gives the status, headers and URL of the response, and ends a request with a timeout, a context or a stop channel, shaped as std/net/http's client is; step 4 is built too: `web.dial` opens a WebSocket in a page, shaped as std/net/websocket's. | 2 of 4 |
 | [WebAssembly without JSPI](web-event-loop.md) | [#83](https://github.com/poolpOrg/deox/issues/83) | built (issue #83): steps 1 to 4 are done; since #467 CI loads the page in WebKitGTK and Safari too (docs/js.md). | 4 of 4 |
+| [What a handler sees of the event](web-events.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | proposed. | 0 of 3 |
 | [A page's size](web-page-size.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | a measurement, with nothing built. |  |
 <!-- end generated: sketches -->
 

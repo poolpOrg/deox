@@ -817,7 +817,28 @@ pub struct Body[R: io.Reader] {
 /// Up to max bytes of the body, waiting for at least one; "" at its
 /// end. The errors are http's: Malformed for a body cut short or
 /// framed wrong, Io for the stream's own.
-pub fn (b: mut Body[R]) next(max: int) -> string! => b.at.next(&b.src, max)
+pub fn (b: mut Body[R]) next(max: int) -> string! {
+    // A body that open returned holds its call's deadline, which
+    // watches how long a reader waits (Client.read_timeout).
+    match b.end {
+        Some(r) => r.limit.waits()
+        None    => { }
+    }
+    let got = b.at.next(&b.src, max)
+    match b.end {
+        Some(r) => {
+            r.limit.got()
+            match got {
+                Err(e) => {
+                    if r.limit.stalled() && is_cancelled(e) { return Err(Timeout) }
+                }
+                Ok(_)  => { }
+            }
+        }
+        None    => { }
+    }
+    return got
+}
 
 /// next as an io.Reader: an Io error is the stream's, any other is
 /// io.Error.Data with the message.
@@ -1267,6 +1288,20 @@ pub struct Client {
     /// Zero or less is no timeout: the call ends only with the stop
     /// channel or the context it was given, if any.
     pub timeout: time.Duration
+    /// How long a body that open returned may go without a byte while
+    /// its reader waits for one: past it the read fails with Timeout. A
+    /// reader that is not reading is not waiting, so a body read slowly
+    /// stays open for as long as its reader likes. Only bytes received
+    /// end a wait: a request body still being sent once the head is in,
+    /// which HTTP/2 and HTTP/3 under https allow, is not progress. Zero
+    /// or less is no limit but the stop. HTTP/2's and HTTP/3's under
+    /// https keep the same, by the same name (hunt-18).
+    ///
+    /// A response that may stay silent for longer, an event stream, a
+    /// long poll or a server's stream of messages, is opened with
+    /// open_stream, which spares that body alone: the client keeps its
+    /// read_timeout for every other. https.Client has the same.
+    pub read_timeout: time.Duration
     /// How much of a response is read: past these the call fails with
     /// HeadersTooLarge or BodyTooLarge.
     pub limits: Limits
@@ -1281,10 +1316,11 @@ pub struct Client {
 }
 
 /// A client that follows up to 10 redirects, calls itself
-/// "deox-http/0.1", gives up after 30 seconds, and reads responses
-/// with lines of 8192 bytes, 100 header fields and a body of 64 MiB.
+/// "deox-http/0.1", gives up after 30 seconds, gives a body open
+/// returned 60 seconds without a byte, and reads responses with lines
+/// of 8192 bytes, 100 header fields and a body of 64 MiB.
 pub fn client() -> Client {
-    return Client{ max_redirects: 10, user_agent: "deox-http/0.1", timeout: 30 * time.second, limits: Limits{ max_line: 8192, max_headers: 100, max_body: 67108864 }, allow: None }
+    return Client{ max_redirects: 10, user_agent: "deox-http/0.1", timeout: 30 * time.second, read_timeout: 60 * time.second, limits: Limits{ max_line: 8192, max_headers: 100, max_body: 67108864 }, allow: None }
 }
 
 /// A connection to the URL's host and port as the client makes one: by
@@ -1481,7 +1517,13 @@ pub struct Deadline {
     watched: chan ()
     ctx: context.Context
     late: sync.AtomicInt
+    // Whether the timeout's clock runs, and whether ctx is the call's
+    // own, which finish cancels (a timeout or a read_timeout).
     timed: bool
+    owned: bool
+    // Since when a reader of the call's body has waited for a byte, in
+    // monotonic nanoseconds; 0 while none waits (watch_reads).
+    waiting: sync.AtomicInt
     // The task that watches the caller's stop and the clock, cancelled
     // and joined when the deadline is dropped.
     tasks: task.Group
@@ -1492,18 +1534,70 @@ pub struct Deadline {
 /// it is stop itself.
 pub fn (c: Client) deadline(stop: chan ()) -> Deadline {
     let late = sync.atomic(0)
-    if c.timeout <= 0 as time.Duration {
-        return Deadline{ watched: stop, ctx: context.background(), late: late, timed: false, tasks: task.group() }
+    if c.timeout <= 0 as time.Duration && c.read_timeout <= 0 as time.Duration {
+        return Deadline{ watched: stop, ctx: context.background(), late: late, timed: false, owned: false, waiting: sync.atomic(0), tasks: task.group() }
     }
-    // One channel for the connections to watch, ended by the caller's
-    // or by the clock.
+    // One channel for the connections to watch, ended by the caller's,
+    // by the clock, or by a body's reader waiting too long
+    // (watch_reads).
     let ctx = context.with_cancel(context.background())
     let tasks = task.group()
     let c2 = ctx.copy()
     let l2 = late.copy()
-    let at = time.now() + c.timeout.nanos()
-    tasks.start(fn() { clock(stop, c2, l2, at) })
-    return Deadline{ watched: ctx.done(), ctx: ctx, late: late, timed: true, tasks: tasks }
+    let timed = c.timeout > 0 as time.Duration
+    if timed {
+        let at = time.now() + c.timeout.nanos()
+        tasks.start(fn() { clock(stop, c2, l2, at) })
+    } else {
+        tasks.start(fn() { relay(stop, c2) })
+    }
+    return Deadline{ watched: ctx.done(), ctx: ctx, late: late, timed: timed, owned: true, waiting: sync.atomic(0), tasks: tasks }
+}
+
+/// Watches the reads of the call's body from here on: once a reader
+/// has waited idle without a byte (waits, then got), stop() is closed
+/// and stalled() is true. The deadline must have been made with a
+/// timeout or a read_timeout, so that it has a stop of its own to
+/// close (a deadline() of the same client's); idle at zero or less
+/// watches nothing.
+pub fn (d: Deadline) watch_reads(idle: time.Duration) {
+    // A deadline made with neither has no stop of its own: the client's
+    // read_timeout is then zero, and so is idle.
+    if idle <= 0 as time.Duration { return }
+    let (ctx, late, waiting) = (d.ctx.copy(), d.late.copy(), d.waiting.copy())
+    d.tasks.start(fn() { watch_idle(ctx, late, waiting, idle) })
+}
+
+/// A reader of the body begins to wait for a byte.
+pub fn (d: Deadline) waits() {
+    discard d.waiting.compare_swap(0, time.now())
+}
+
+/// The reader's wait is over: a byte came, or the read ended.
+pub fn (d: Deadline) got() => d.waiting.store(0)
+
+/// Whether stop() was closed for a reader that waited too long.
+pub fn (d: Deadline) stalled() -> bool => d.late.load() == 3
+
+// Closes ctx, marking late 3, once a reader has waited longer than
+// idle; ends with ctx.
+fn watch_idle(ctx: context.Context, late: sync.AtomicInt, waiting: sync.AtomicInt, idle: time.Duration) {
+    let mut tick = time.nanoseconds(idle.nanos() / 4)
+    if tick < 5 * time.millisecond { tick = 5 * time.millisecond }
+    if tick > 2 * time.second { tick = 2 * time.second }
+    loop {
+        select {
+            <-ctx.done() => {
+                return
+            }
+            <-time.after(tick) => {}
+        }
+        let since = waiting.load()
+        if since != 0 && time.now() - since > idle.nanos() {
+            if late.compare_swap(2, 3) || late.compare_swap(0, 3) { ctx.cancel() }
+            return
+        }
+    }
 }
 
 /// The channel to give every connection of the call.
@@ -1513,7 +1607,7 @@ pub fn (d: Deadline) stop() -> chan () => d.watched
 /// when the timeout had passed, so that a Cancelled the call ended
 /// with is to be reported as Timeout. stop() is closed from then on.
 pub fn (d: Deadline) finish() -> bool {
-    if d.timed { d.ctx.cancel() }
+    if d.owned { d.ctx.cancel() }
     return d.late.load() == 1
 }
 
@@ -1613,10 +1707,12 @@ pub fn (r: Incoming[S]) text() -> string! {
 /// the body to read as it arrives (Body). Redirects are followed as
 /// send follows them. The client's timeout covers the connections, the
 /// redirects and the head, and not the body, which may rightly stay
-/// open for an hour: the body ends with the server, or when it is
-/// dropped. Inside a task scope the call and a read of the body that
-/// waits end with Cancelled when the scope is cancelled, by its
-/// deadline or a sibling's error (task.done()).
+/// open for an hour: the body ends with the server, when it is dropped,
+/// or when its reader has waited read_timeout for a byte (open_stream
+/// spares a body that may stay silent for longer). Inside a task
+/// scope the call and a read of the body that waits end with Cancelled
+/// when the scope is cancelled, by its deadline or a sibling's error
+/// (task.done()).
 pub fn (c: Client) open(req: Request) -> Incoming[net.Conn]! => c.open_until(req, task.done())
 
 /// open, given up with Cancelled once ctx is done: a read of the body
@@ -1628,6 +1724,32 @@ pub fn (c: Client) open_ctx(ctx: context.Context, req: Request) -> Incoming[net.
 /// open, given up with Cancelled once stop receives or closes, during
 /// the head or the body.
 pub fn (c: Client) open_until(req: Request, stop: chan ()) -> Incoming[net.Conn]! {
+    return c.opened(req, stop, c.read_timeout)
+}
+
+/// open for a body that may rightly stay silent for longer than
+/// read_timeout: an event stream (std/net/sse), a long poll, a
+/// server's stream of messages. Its reads wait for as long as the
+/// server keeps the response open; the client's timeout still covers
+/// the head, and the call ends with the task's scope as open's does.
+/// Only this body is spared: the client's read_timeout still holds for
+/// every other.
+pub fn (c: Client) open_stream(req: Request) -> Incoming[net.Conn]! {
+    return c.opened(req, task.done(), 0 as time.Duration)
+}
+
+/// open_stream, given up with Cancelled once ctx is done.
+pub fn (c: Client) open_stream_ctx(ctx: context.Context, req: Request) -> Incoming[net.Conn]! {
+    return c.opened(req, ctx.done(), 0 as time.Duration)
+}
+
+/// open_stream, given up with Cancelled once stop receives or closes.
+pub fn (c: Client) open_stream_until(req: Request, stop: chan ()) -> Incoming[net.Conn]! {
+    return c.opened(req, stop, 0 as time.Duration)
+}
+
+// open's call, its body's reads held to idle (none at zero or less).
+fn (c: Client) opened(req: Request, stop: chan (), idle: time.Duration) -> Incoming[net.Conn]! {
     let limit = c.deadline(stop)
     let got = c.follow_head(req, limit.stop())
     match own got {
@@ -1637,6 +1759,7 @@ pub fn (c: Client) open_until(req: Request, stop: chan ()) -> Incoming[net.Conn]
                 discard limit.finish()
                 return Err(Timeout)
             }
+            limit.watch_reads(idle)
             let mut b = body
             b.end = Some(Release{ limit: limit })
             return Ok(Incoming[net.Conn]{ status: resp.status, reason: resp.reason, headers: resp.headers, body: b, max_body: c.limits.max_body })

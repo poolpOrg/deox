@@ -35,7 +35,7 @@ fn systems() -> List[System] {
     return out
 }
 
-fn (c: System) get(key: string) -> borrow List[float] {
+fn (c: System) get(key: string) -> List[float] {
     match c.lines.get(key) {
         Some(xs) => return xs
         None     => panic(f"solve.txt: case {c.name} has no {key}")

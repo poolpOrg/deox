@@ -9,7 +9,7 @@ inferred.dx:38:45: c.v, a T, is copied to build a list
 inferred.dx:45:12: both asks T: copyable, read from line 47 of its body: a call's type must meet it
 inferred.dx:47:13: x, a T, is copied to build a list
 inferred.dx:47:16: y, a T, is copied to build a list
-inferred.dx:50:34: t.name, a string, is copied to return
+inferred.dx:50:23: Tag.show returns a part of its receiver t, read from line 50 of its body: -> borrow string from t, with no count taken; a caller reads it where it lies
 inferred.dx:55:37: apply keeps c, read from line 55 of its body: a caller's value moves into the call
 inferred.dx:64:12: shut keeps x, read from line 64 of its body: a caller's value moves into the call
 inferred.dx:73:19: reads lends c, a Conn, where fn(own Conn) -> int keeps it: an adapter takes it and drops it after each call

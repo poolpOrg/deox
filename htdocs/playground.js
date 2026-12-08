@@ -7,7 +7,9 @@
 // An exercise of the course (docs/course.md) opens its starter with its
 // tests in tabs of their own, read only; the service builds them with
 // deox web -test (api/test), and deox_test.js runs each test in a fresh
-// instance of the module.
+// instance of the module. A page program, one whose build wrote the
+// standard library's JavaScript (the service lists it in X-Deox-JS),
+// runs in a frame with no origin above the output (docs/playground-pages.md).
 
 const API = "api";
 const DEFAULT = "examples/hello/hello.dx";
@@ -19,13 +21,18 @@ const select = $("example"), runButton = $("run"), fmtButton = $("fmt"), shareBu
 const filesBox = $("files"), filesSummary = $("files-summary");
 const testsArea = $("tests"), testTabs = $("test-tabs"), srcTab = $("src-name");
 const inputs = $("inputs"), inputsToggle = $("inputs-toggle");
+const pageBox = $("page");
 
 let examples = [];
-let host = null;
-let tester = null;
+// The host and the test runner, imported once for each version.
+const hosts = new Map();
 let running = false;
 // The exercise open, { tests: [{ name, text }] }, or null for a program.
 let exercise = null;
+// The program of several files open, a page program of examples/:
+// { name, files: [{ name, text }], at }, at the file in the editor; or
+// null for a program of one file.
+let pkg = null;
 // The files under /: name -> { text } or { bytes }, and whether the last run wrote it.
 const files = new Map();
 const written = new Set();
@@ -46,9 +53,58 @@ function setSource(text, name) {
   try { localStorage.setItem("playground.src", text); localStorage.setItem("playground.name", name); } catch {}
 }
 
+// ---- a program of several files: a tab a file, each editable ----
+
+function setPackage(p) {
+  pkg = null;
+  if (p && p.files && p.files.length) {
+    // Before pkg is set, so that it drops an exercise's tabs and leaves
+    // the files alone.
+    setExercise(null);
+    pkg = { name: p.name || "main", files: p.files.map((f) => ({ name: String(f.name), text: String(f.text) })), at: 0 };
+    src.value = pkg.files[0].text;
+    srcTab.textContent = pkg.files[0].name;
+    for (const [i, f] of pkg.files.entries()) {
+      if (i === 0) continue;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "tab";
+      b.setAttribute("role", "tab");
+      b.textContent = f.name;
+      b.title = "A file of the program";
+      b.addEventListener("click", () => showFile(i));
+      testTabs.append(b);
+    }
+    showFile(0);
+  }
+  savePackage();
+}
+
+function showFile(i) {
+  if (pkg.files[pkg.at]) pkg.files[pkg.at].text = src.value;
+  pkg.at = i;
+  src.value = pkg.files[i].text;
+  src.hidden = false;
+  testsArea.hidden = true;
+  const tabs = [srcTab, ...testTabs.children];
+  tabs.forEach((b, k) => { b.classList.toggle("on", k === i); b.setAttribute("aria-selected", String(k === i)); });
+  savePackage();
+}
+
+// The files as the editor has them, by name, as /api/compile takes them.
+function packageFiles() {
+  pkg.files[pkg.at].text = src.value;
+  return Object.fromEntries(pkg.files.map((f) => [f.name, f.text]));
+}
+
+function savePackage() {
+  try { localStorage.setItem("playground.pkg", pkg ? JSON.stringify(pkg) : ""); } catch {}
+}
+
 // ---- an exercise: the starter in the editor, its tests in tabs ----
 
 function showTab(i) {
+  if (pkg) { showFile(i + 1); return; }
   // -1 is the starter; otherwise the test file at i, read only.
   src.hidden = i >= 0;
   testsArea.hidden = i < 0;
@@ -101,6 +157,25 @@ function applyPreset(e) {
 }
 
 async function loadExample(file) {
+  const page = examples.find((e) => e.kind === "page" && (e.file === file || e.files.includes(file)));
+  if (page) {
+    const sources = [];
+    for (const f of page.files) {
+      const r = await fetch(f);
+      if (!r.ok) throw new Error(`${f}: ${r.status}`);
+      sources.push({ name: f.split("/").pop(), text: await r.text() });
+    }
+    setPackage({ name: page.name, files: sources });
+    const at = page.files.indexOf(file);
+    if (at > 0) showFile(at);
+    applyPreset(page);
+    const url = new URL(location);
+    url.searchParams.set("example", page.file);
+    url.hash = "";
+    history.replaceState(null, "", url);
+    return page.file;
+  }
+  setPackage(null);
   const r = await fetch(file);
   if (!r.ok) throw new Error(`${file}: ${r.status}`);
   const text = await r.text();
@@ -122,6 +197,7 @@ async function loadExample(file) {
   url.searchParams.set("example", file);
   url.hash = "";
   history.replaceState(null, "", url);
+  return file;
 }
 
 async function loadExamples() {
@@ -145,8 +221,8 @@ async function loadExamples() {
   start.label = "Start here";
   for (const e of examples.filter((e) => e.first).sort((a, b) => a.first - b.first)) start.append(option(e, e.title));
   if (start.children.length) select.append(start);
-  const labels = { exercise: "exercises of the course", example: "examples/", snippet: "from the pages", doc: "from the tutorial and the reference" };
-  for (const kind of ["exercise", "example", "snippet", "doc"]) {
+  const labels = { page: "pages, drawn above the output", exercise: "exercises of the course", example: "examples/", snippet: "from the pages", doc: "from the tutorial and the reference" };
+  for (const kind of ["page", "exercise", "example", "snippet", "doc"]) {
     const group = document.createElement("optgroup");
     group.label = `More examples: ${labels[kind]}`;
     for (const e of examples.filter((e) => e.kind === kind && !e.first)) group.append(option(e, e.title ? `${e.name} — ${e.title}` : e.name));
@@ -164,8 +240,11 @@ async function initialSource() {
   if (hash.get("state")) {
     try {
       const s = JSON.parse(b64.decode(hash.get("state")));
+      setPackage(null);
       setSource(s.src || "", s.name || "shared.dx");
       setExercise(s.tests ? { tests: s.tests } : null);
+      if (s.pkg) setPackage(s.pkg);
+      say("a shared program is someone else's code: what you type into it, or give it in Inputs, can be sent elsewhere");
       args.value = s.args || "";
       stdin.value = s.stdin || "";
       files.clear();
@@ -177,7 +256,17 @@ async function initialSource() {
   }
   const example = params.get("example");
   if (example) {
-    try { await loadExample(example); select.value = example; return; } catch (e) { say(String(e), true); }
+    try { select.value = await loadExample(example); return; } catch (e) { say(String(e), true); }
+  }
+  let savedPkg = null;
+  try { savedPkg = JSON.parse(localStorage.getItem("playground.pkg") || "null"); } catch {}
+  if (savedPkg) {
+    setPackage(savedPkg);
+    if (savedPkg.at > 0 && savedPkg.at < pkg.files.length) showFile(savedPkg.at);
+    const entry = examples.find((e) => e.kind === "page" && e.name === pkg.name);
+    applyPreset(entry);
+    select.value = "";
+    return;
   }
   let saved = null;
   try { saved = localStorage.getItem("playground.src"); } catch {}
@@ -192,7 +281,7 @@ async function initialSource() {
     select.value = "";
     return;
   }
-  try { await loadExample(DEFAULT); select.value = DEFAULT; } catch (e) { say(String(e), true); }
+  try { select.value = await loadExample(DEFAULT); } catch (e) { say(String(e), true); }
 }
 
 // ---- the files panel ----
@@ -326,8 +415,225 @@ async function compile(source, route = "compile", type = "text/plain") {
   const ms = Math.round(performance.now() - t0);
   if (r.status === 422) return { errors: await r.text(), ms };
   if (!r.ok) throw new Error(`compiling failed: ${r.status} ${(await r.text()).trim()}`);
-  return { wasm: await r.arrayBuffer(), ms, cached: r.headers.get("X-Cache") === "hit" };
+  return { wasm: await r.arrayBuffer(), ms, cached: r.headers.get("X-Cache") === "hit", js: jsList(r.headers.get("X-Deox-JS")), version: versionOf(r.headers.get("X-Deox-Version")) };
 }
+
+// versionOf reads X-Deox-Version, the version of the build's JavaScript
+// the service serves at api/js/VERSION/: the standard library's, the
+// host (deox_host.js) and the test runner (deox_test.js). A service
+// from before sends none, and its host is at api/ itself.
+function versionOf(header) {
+  return /^[0-9a-f]{16}$/.test(header || "") ? header : "";
+}
+
+// jsURL is where the service serves name (deox_host.js, deox_test.js)
+// of a build of that version, relative to this page.
+function jsURL(name, version) {
+  return version ? `./${API}/js/${version}/${name}` : `./${API}/${name}`;
+}
+
+function importOnce(url) {
+  if (!hosts.has(url)) hosts.set(url, import(url));
+  return hosts.get(url);
+}
+
+// jsList reads X-Deox-JS, "dom/dom_wasi.js@VERSION,...": the standard
+// library's JavaScript the module imports, each served at
+// api/js/VERSION/PATH. Anything else in it is left out.
+function jsList(header) {
+  const list = [];
+  for (const entry of (header || "").split(",")) {
+    const m = /^([a-z][a-z0-9_]*\/[a-z][a-z0-9_]*\.js)@([0-9a-f]{16})$/.exec(entry.trim());
+    if (m) list.push({ path: m[1], version: m[2] });
+  }
+  return list;
+}
+
+// ---- a page program: a frame with no origin ----
+//
+// The frame is sandbox="allow-scripts" and nothing else, so its origin
+// is opaque: it cannot read this page, its storage or its cookies, nor
+// navigate it, open a window, raise a dialog, post a form or download.
+// Its document is the one frameDocument writes, never the program's:
+// a policy that lets script come from the service's api/ alone (and
+// the bootstrap below, by its nonce), allows WebAssembly, and connects
+// nowhere; an empty body; and the bootstrap. The bootstrap says it is
+// ready, takes the module and what the program is given in one
+// message from this page, imports the host and the standard library's
+// JavaScript from the service, and runs the program, posting back what
+// it prints and how it ends. A message here counts only when it comes
+// from the frame of the last Run, and is only ever shown as text.
+
+// frameMain is the bootstrap, run in the frame: its source is written
+// into the frame's document, so it may use nothing from this file.
+function frameMain() {
+  const post = (m) => parent.postMessage(m, "*");
+  // An opaque origin has no localStorage: reading it throws. The
+  // program gets a store in memory in its place, gone at the next Run.
+  const store = (() => {
+    const m = new Map();
+    return {
+      getItem: (k) => (m.has(String(k)) ? m.get(String(k)) : null),
+      setItem: (k, v) => { m.set(String(k), String(v)); },
+      removeItem: (k) => { m.delete(String(k)); },
+      clear: () => m.clear(),
+      key: (i) => [...m.keys()][i] ?? null,
+      get length() { return m.size; },
+    };
+  })();
+  for (const name of ["localStorage", "sessionStorage"]) {
+    try { Object.defineProperty(globalThis, name, { value: store, configurable: true }); } catch {}
+  }
+  const types = { txt: "text/plain; charset=utf-8", html: "text/html; charset=utf-8", css: "text/css; charset=utf-8", js: "text/javascript; charset=utf-8", json: "application/json", svg: "image/svg+xml", png: "image/png" };
+  let begun = false;
+  addEventListener("message", async (e) => {
+    if (e.source !== parent || begun) return;
+    begun = true;
+    const m = e.data;
+    // web.get of a relative path is answered from the program's files;
+    // any other address fails as a fetch the page refuses does. No
+    // request leaves the frame, which its policy forbids anyway.
+    // A request's signal is kept as fetch keeps it: one aborted before
+    // or while it is answered fails, as a cancelled request does.
+    globalThis.fetch = (input, init = {}) => new Promise((resolve, reject) => {
+      const signal = init.signal;
+      const abort = () => reject(signal.reason ?? new DOMException("The request was aborted", "AbortError"));
+      if (signal?.aborted) return abort();
+      signal?.addEventListener("abort", abort, { once: true });
+      setTimeout(() => {
+        if (signal?.aborted) return;
+        signal?.removeEventListener("abort", abort);
+        if (typeof input !== "string" || /^[a-z][a-z0-9+.-]*:/i.test(input) || input.startsWith("//")) return reject(new TypeError("Failed to fetch"));
+        const name = input.replace(/[?#].*$/, "").replace(/^(\.?\/)+/, "");
+        if (!Object.hasOwn(m.files, name)) return resolve(new Response("404 page not found\n", { status: 404, statusText: "Not Found", headers: { "Content-Type": types.txt } }));
+        resolve(new Response(m.files[name], { status: 200, statusText: "OK", headers: { "Content-Type": types[name.split(".").pop()] ?? "application/octet-stream" } }));
+      }, 0);
+    });
+    try {
+      const host = await import(m.version ? `${m.api}js/${m.version}/deox_host.js` : m.api + "host.js");
+      const js = {};
+      for (const f of m.js) js[f.path] = await import(`${m.api}js/${f.version}/${f.path}`);
+      const input = {};
+      for (const [name, data] of Object.entries(m.files)) input["/" + name] = data;
+      const r = await host.run(m.wasm, {
+        args: m.args, stdin: m.stdin, files: input, js,
+        stdout: (text) => post({ kind: "stdout", text }),
+        stderr: (text) => post({ kind: "stderr", text }),
+      });
+      post({ kind: "done", code: r.code, jspi: !!r.jspi, files: r.files || {} });
+    } catch (err) {
+      post({ kind: "error", text: String((err && err.message) || err) });
+    }
+  });
+  post({ kind: "ready" });
+}
+
+function frameDocument(api, nonce) {
+  // api is an absolute URL from new URL(): it holds no quote, space or
+  // semicolon, which it percent-encodes.
+  const policy = [
+    "default-src 'none'",
+    `script-src ${api} 'nonce-${nonce}' 'wasm-unsafe-eval'`,
+    "style-src 'unsafe-inline'",
+    "img-src data:",
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join("; ");
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">` +
+    `<meta http-equiv="Content-Security-Policy" content="${policy}">` +
+    // No referrer on what the frame asks for, and no DNS prefetch,
+    // which no policy governs: Chromium does not let a page turn it on
+    // again once it is off.
+    `<meta name="referrer" content="no-referrer"><meta http-equiv="x-dns-prefetch-control" content="off">` +
+    `<style>body { font-family: system-ui, sans-serif; margin: 12px; }</style></head><body>` +
+    `<script type="module" nonce="${nonce}">(${frameMain.toString()})();</script></body></html>`;
+}
+
+// The frame of the last Run: { el, ready, wasm, ... }, or null.
+let page = null;
+
+function dropPage() {
+  if (page) { clearTimeout(page.timer); page.el.remove(); }
+  page = null;
+  pageBox.hidden = true;
+  pageBox.parentElement.classList.remove("has-page");
+}
+
+function runPage(c, args, files) {
+  dropPage();
+  const nonceBytes = crypto.getRandomValues(new Uint8Array(18));
+  const nonce = btoa(String.fromCharCode(...nonceBytes));
+  const api = new URL(API + "/", location.href).href;
+  const el = document.createElement("iframe");
+  el.setAttribute("sandbox", "allow-scripts");
+  // A navigation of the frame must not carry this page's address, which
+  // for a shared program holds its source and its inputs.
+  el.setAttribute("referrerpolicy", "no-referrer");
+  el.title = "The program's page";
+  el.srcdoc = frameDocument(api, nonce);
+  // A program that only computes with js has nothing to show; it runs
+  // in a frame all the same, hidden.
+  const draws = c.js.some((f) => f.path === "dom/dom_wasi.js");
+  page = { el, ready: false, c, t0: 0, message: { api, version: c.version, js: c.js, wasm: c.wasm, args, stdin: stdin.value, files } };
+  page.timer = setTimeout(() => {
+    if (page && page.el === el && !page.ready) say("the program's page did not start", true);
+  }, 10000);
+  // What no policy and no sandbox token stops: the frame navigating
+  // itself (location, a link without a target, a meta refresh). That
+  // request leaves before anything here can see it, and may carry what
+  // the program was given; what follows it is stopped: the first load
+  // is the frame's own document, and a second one drops the frame.
+  let loads = 0;
+  el.addEventListener("load", () => {
+    if (++loads < 2 || !page || page.el !== el) return;
+    dropPage();
+    append("the program's page navigated its frame away from the playground's document; the frame is stopped\n", "err");
+    say("stopped: the program's page navigated away", true);
+  });
+  pageBox.append(el);
+  pageBox.hidden = !draws;
+  pageBox.parentElement.classList.toggle("has-page", draws);
+  say(`compiled in ${c.ms} ms${c.cached ? ", cached" : ""}; starting the page…`);
+}
+
+addEventListener("message", (e) => {
+  if (!page || e.source !== page.el.contentWindow) return;
+  const m = e.data;
+  if (!m || typeof m !== "object") return;
+  const c = page.c;
+  switch (m.kind) {
+    case "ready":
+      if (page.ready) return;
+      page.ready = true;
+      page.t0 = performance.now();
+      page.el.contentWindow.postMessage(page.message, "*", [page.message.wasm]);
+      page.message = null;
+      say(`compiled in ${c.ms} ms${c.cached ? " (cached)" : ""}; running in the page above, until it ends or Run starts it again`);
+      break;
+    case "stdout":
+    case "stderr":
+      append(String(m.text), m.kind === "stderr" ? "err" : "");
+      break;
+    case "done": {
+      const ms = Math.round(performance.now() - page.t0);
+      const code = Number(m.code);
+      const parts = [`compiled in ${c.ms} ms${c.cached ? " (cached)" : ""}`, `ran in ${ms} ms`, `exited with status ${code}`];
+      const result = {};
+      for (const [path, data] of Object.entries(m.files && typeof m.files === "object" ? m.files : {})) {
+        if (data instanceof Uint8Array) result[path] = data;
+      }
+      const wrote = takeFiles(result);
+      if (wrote) parts.push(`wrote ${wrote} file${wrote > 1 ? "s" : ""}: see Inputs`);
+      if (!m.jspi) parts.push("no JSPI in this browser (Inputs, About)");
+      say(parts.join(", "), code !== 0);
+      break;
+    }
+    case "error":
+      append(String(m.text) + "\n", "err");
+      say("could not run the program", true);
+      break;
+  }
+});
 
 // runTests builds the exercise, the starter as edited and its tests, and
 // runs each test in a fresh instance, printing what deox test prints.
@@ -340,7 +646,7 @@ async function runTests() {
     say(`the compiler refused it (${c.ms} ms)`, true);
     return;
   }
-  if (!tester) tester = await import(`./${API}/deox_test.js`);
+  const tester = await importOnce(jsURL("deox_test.js", c.version));
   say(`compiled in ${c.ms} ms${c.cached ? ", cached" : ""}; running the tests…`);
   const r = await tester.runTests(c.wasm, {
     stdout: (t) => append(t, t.startsWith("FAIL") || t.startsWith("     ") ? "err" : ""),
@@ -355,21 +661,28 @@ async function run() {
   running = true;
   runButton.disabled = true;
   clear();
+  dropPage();
   say("compiling…");
   try {
     if (exercise) {
       await runTests();
       return;
     }
-    const c = await compile(src.value);
+    const c = pkg ? await compile(JSON.stringify({ files: packageFiles() }), "compile", "application/json") : await compile(src.value);
     if (c.errors) {
       append(c.errors, "err");
       say(`the compiler refused it (${c.ms} ms)`, true);
       return;
     }
-    if (!host) host = await import(`./${API}/host.js`);
+    const name = pkg ? pkg.name : $("src-name").textContent.replace(/\.dx$/, "") || "main";
+    if (c.js.length) {
+      const given = {};
+      for (const [n, f] of files) given[n] = f.bytes ?? f.text;
+      runPage(c, [name, ...argv()], given);
+      return;
+    }
+    const host = await importOnce(jsURL("deox_host.js", c.version));
     say(`compiled in ${c.ms} ms${c.cached ? ", cached" : ""}; running…`);
-    const name = $("src-name").textContent.replace(/\.dx$/, "") || "main";
     const input = {};
     for (const [n, f] of files) input["/" + n] = f.bytes ?? f.text;
     const t0 = performance.now();
@@ -412,7 +725,7 @@ async function format() {
   }
   if (!r.ok) { say(`formatting failed: ${r.status}`, true); return; }
   const at = src.selectionStart;
-  setSource(text, $("src-name").textContent);
+  if (pkg) { src.value = text; pkg.files[pkg.at].text = text; savePackage(); } else setSource(text, $("src-name").textContent);
   src.selectionStart = src.selectionEnd = Math.min(at, text.length);
   say("formatted as deox fmt would");
 }
@@ -420,6 +733,7 @@ async function format() {
 async function share() {
   const state = { src: src.value, name: $("src-name").textContent, args: args.value, stdin: stdin.value, files: {} };
   if (exercise) state.tests = exercise.tests;
+  if (pkg) state.pkg = { name: pkg.name, files: Object.entries(packageFiles()).map(([name, text]) => ({ name, text })) };
   for (const [n, f] of files) if (f.text !== undefined) state.files[n] = f.text;
   const url = new URL(location);
   url.search = "";
@@ -445,11 +759,12 @@ args.addEventListener("input", markInputs);
 stdin.addEventListener("input", markInputs);
 srcTab.addEventListener("click", () => showTab(-1));
 select.addEventListener("change", async () => {
-  if (!select.value) { setExercise(null); return; }
-  try { await loadExample(select.value); clear(); say("loaded, with its arguments and files; run it"); } catch (e) { say(String(e), true); }
+  if (!select.value) { if (!pkg) setExercise(null); return; }
+  try { await loadExample(select.value); clear(); say(pkg ? "loaded, a tab a file, with its files; run it" : "loaded, with its arguments and files; run it"); } catch (e) { say(String(e), true); }
 });
 src.addEventListener("input", () => {
   select.value = "";
+  if (pkg) { pkg.files[pkg.at].text = src.value; savePackage(); return; }
   try { localStorage.setItem("playground.src", src.value); } catch {}
 });
 src.addEventListener("keydown", (e) => {

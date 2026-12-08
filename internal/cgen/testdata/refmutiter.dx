@@ -1,0 +1,104 @@
+// A for over a ref mut T iterates T's next(mut) on the object behind
+// the handle (#1372): from a call that makes the handle, from a
+// variable holding one (let or let mut, as c.next() takes either), and
+// with a break; and the body reaching the object between next() calls
+// through c itself, a second handle and a closure's. The handle is held
+// exclusively for each next() (refmutiterxl.dx: a change through
+// another handle inside it traps), and the object is dropped once, when
+// its last handle goes. Both backends give this output (TestLLVMBackend).
+struct Counter {
+    n: int
+    name: string
+}
+
+fn (c: own Counter) drop() => println(f"drop {c.name}")
+
+fn (c: mut Counter) next() -> int? {
+    if c.n == 0 {
+        return None
+    }
+    c.n -= 1
+    return Some(c.n)
+}
+
+fn counter(n: int, name: string) -> ref mut Counter => ref mut Counter{ n: n, name: name }
+
+fn from_call() {
+    for i in counter(3, "from a call") {
+        println(f"call {i}")
+    }
+}
+
+fn from_let() {
+    let c = counter(2, "from a let")
+    discard c.next()
+    for i in c {
+        println(f"let {i}")
+    }
+    println(f"let left {c.n}")
+}
+
+fn from_let_mut() {
+    let mut c = counter(2, "from a let mut")
+    for i in c {
+        println(f"let mut {i}")
+    }
+}
+
+fn broken() {
+    let c = counter(5, "broken off")
+    for i in c {
+        if i == 2 {
+            break
+        }
+        println(f"broken {i}")
+    }
+    println(f"broken left {c.n}")
+}
+
+// c itself, read and changed in the body, between two next() calls.
+// The body reaches the object between two next() calls, which hold it
+// alone: each of these is safe, and sees what next() left.
+fn itself() {
+    let c = counter(4, "itself")
+    for i in c {
+        println(f"itself {i} sees {c.n}")
+        if i == 3 {
+            c.n -= 1
+        }
+    }
+}
+
+// A second handle made before the loop.
+fn second() {
+    let c = counter(3, "second")
+    let d = c.copy()
+    for i in c {
+        println(f"second {i} sees {d.n}")
+        d.n = d.n
+    }
+}
+
+// The handle captured by a closure the body calls.
+fn captured() {
+    let c = counter(3, "captured")
+    let seen = c.copy()
+    let peek = fn() -> int {
+        seen.n += 0
+        return seen.n
+    }
+    for i in c {
+        println(f"captured {i} sees {peek()}")
+    }
+}
+
+fn main() {
+    from_call()
+    from_let()
+    from_let_mut()
+    broken()
+    itself()
+    second()
+    captured()
+    println("end")
+}
