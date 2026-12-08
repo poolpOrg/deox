@@ -113,7 +113,9 @@ func TestCLIMistakes(t *testing.T) {
 		{[]string{"check", "helo.dx"}, 1, "deox check: helo.dx: no such file or directory; did you mean hello.dx?\n"},
 		{[]string{"fmt", "nofile.dx"}, 1, "deox fmt: nofile.dx: no such file or directory\n"},
 		{[]string{"check", "empty"}, 1, "deox check: no .dx files in empty for " + runtime.GOOS + "/" + runtime.GOARCH + "\n"},
-		{[]string{"run", "lib"}, 1, "lib has no fn main: a program starts at fn main(); for a package of tests, deox test lib\n"},
+		{[]string{"run", "empty"}, 1, "deox run: no .dx files in empty for " + runtime.GOOS + "/" + runtime.GOARCH + "\n"},
+		{[]string{"build", "-target", "linux/amd65", "hello.dx"}, 2, "deox build: target \"linux/amd65\": unknown architecture \"amd65\"; did you mean amd64? (known: 386, amd64, arm, arm64, riscv32, riscv64, wasm32)\n"},
+		{[]string{"run", "lib"}, 1, "deox run: lib has no fn main: a program starts at fn main(); for a package of tests, deox test lib\n"},
 		{[]string{"test", "hello.dx"}, 2, "deox test: hello.dx is a file; deox test DIR runs the tests of the package in DIR: deox test .\n"},
 	} {
 		out, errs, code := cli(t, cache, dir, "", c.args...)
