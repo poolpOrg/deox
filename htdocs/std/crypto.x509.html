@@ -150,7 +150,9 @@ functions are declared. Errors carry the library&#39;s own reason.</p>
 <h3 id="ip_bytes"><a href="#ip_bytes">fn ip_bytes</a></h3>
 <pre>pub fn ip_bytes(text: string) -&gt; string?</pre>
 <p>The bytes of an IP address from its text: 4 for &#34;192.0.2.1&#34;, 16
-for &#34;2001:db8::1&#34;. None when the text is not an address.</p>
+for &#34;2001:db8::1&#34; or &#34;::ffff:192.0.2.1&#34;. None when the text is not
+an address, as net.parse_ip reads it: no leading zero, no inet_aton
+spelling (&#34;127.1&#34;), no zone.</p>
 <h3 id="parse"><a href="#parse">fn parse</a></h3>
 <pre>pub fn parse(der: string) -&gt; <a href="#Certificate">Certificate</a>!</pre>
 <p>The certificate of DER: exactly one certificate, with nothing
