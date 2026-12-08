@@ -324,6 +324,11 @@ std_tests='^TestStdPackages$'
 std_effects='^TestStdPackagesEffects$'
 # TestCtMsan runs in the ct-msan job and nowhere else.
 ct_msan='^TestCtMsan$'
+# TestCpuKernels, each kernel package under the masks that select its
+# paths one by one (-aes, -clmul, -avx2, -bmi2 and the rest): run by the
+# cpu-masks job on a local runner, which has every feature, and not by
+# the fast job, whose GitHub runners may lack AVX-512 (8 minutes).
+cpu_kernels='^TestCpuKernels$'
 job_fast() {
 	local pkgs part
 	pkgs=$(go list ./... | grep -v -e '/cmd/deox$' -e '/internal/cgen$' -e '/tools/frontend')
@@ -331,17 +336,17 @@ job_fast() {
 	case "$part" in
 	"")
 		# shellcheck disable=SC2086 # one word per package
-		run_tests fast "$skips_fast" $pkgs -timeout 25m -skip "$ct_msan"
+		run_tests fast "$skips_fast" $pkgs -timeout 25m -skip "$ct_msan|$cpu_kernels"
 		;;
 	"1 3") run_tests fast-1 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_tests" ;;
 	"2 3") run_tests fast-2 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_effects" ;;
 	"3 3")
 		# shellcheck disable=SC2086 # one word per package
-		run_tests fast-3 "$skips_fast" $pkgs -timeout 25m -skip "$std_tests|$std_effects|$ct_msan"
+		run_tests fast-3 "$skips_fast" $pkgs -timeout 25m -skip "$std_tests|$std_effects|$ct_msan|$cpu_kernels"
 		;;
 	"1 4") run_tests fast-1 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_tests" ;;
 	"2 4") run_tests fast-2 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_effects" ;;
-	"3 4") run_tests fast-3 "$skips_fast" ./internal/testrun -timeout 25m -skip "$std_tests|$std_effects|$ct_msan" ;;
+	"3 4") run_tests fast-3 "$skips_fast" ./internal/testrun -timeout 25m -skip "$std_tests|$std_effects|$ct_msan|$cpu_kernels" ;;
 	"4 4")
 		pkgs=$(echo "$pkgs" | grep -v '/internal/testrun$')
 		# shellcheck disable=SC2086 # one word per package
@@ -651,22 +656,41 @@ job_blas() {
 #                          what a hosted runner without AVX-512 takes;
 #   -avx512,-vaes,-vclmul  the AVX2 and AES-NI paths;
 #   none                   the portable code.
-# Each runs the tests of every std package with a @cpu function and of
-# internal/cgen's tests that run them, and std/internal/cpu's own test
-# checks that the mask took (DEOX_CPU=none leaves no feature).
+# Each runs, four at once, the tests of every std package with a @cpu
+# function and of the packages of std/crypto and std/fft that import
+# one (aesgcmsiv, chacha20, x25519 and the like, which reach a kernel
+# through it), and internal/cgen's tests that run kernels;
+# std/internal/cpu's own test checks that the mask took (DEOX_CPU=none
+# leaves no feature). About a minute and a half a mask, two for none.
+#
+# CPU_MASKS_PART=kernels runs instead internal/testrun's TestCpuKernels,
+# the targeted masks (-aes alone, -clmul alone, -avx2, -bmi2, -adx) the
+# three whole-package masks do not reach: the job's second leg.
 job_cpu_masks() {
-	local driver mask p failed="" pkgs
+	local driver mask p failed="" pkgs kernels
+	echo "this runner has: $(grep -o -w -E 'avx2|avx512f|vaes|vpclmulqdq|aes|pclmulqdq|sha_ni|bmi2|adx' /proc/cpuinfo | sort -u | tr '\n' ' ')" >&2
+	if [ "${CPU_MASKS_PART:-masks}" = kernels ]; then
+		run_tests cpu-kernels '' ./internal/testrun -run "$cpu_kernels" -timeout 25m
+		return
+	fi
 	driver=$(build_driver)
-	pkgs=$(git grep -l '@cpu(' -- 'std/*.dx' | xargs -n1 dirname | sort -u)
-	echo "this runner has: $(grep -o -w -E 'avx2|avx512f|vaes|vpclmulqdq|aes|pclmulqdq|sha_ni' /proc/cpuinfo | sort -u | tr '\n' ' ')" >&2
+	kernels=$(git grep -l '@cpu(' -- 'std/*.dx' | xargs -n1 dirname | sort -u)
+	pkgs=$({
+		echo "$kernels"
+		for p in $kernels; do
+			grep -rl --include='*.dx' -F "import \"${p#std/}\"" std/crypto std/fft | xargs -r -n1 dirname
+		done
+	} | sort -u)
 	for mask in -avx512 -avx512,-vaes,-vclmul none; do
 		echo "== DEOX_CPU=$mask: $(echo "$pkgs" | wc -l) std packages and internal/cgen's CPU tests" >&2
-		for p in $pkgs; do
-			DEOX_CPU=$mask "$driver" test "$p" || failed="$failed $p($mask)"
+		for p in $(echo "$pkgs" | DEOX_CPU=$mask xargs -P 4 -I{} sh -c '"$1" test "$2" > "test-cpu-masks-$(echo "$2" | tr / _).log" 2>&1 || echo "$2"' sh "$driver" {}); do
+			echo "--- $p failed under DEOX_CPU=$mask:" >&2
+			cat "test-cpu-masks-$(echo "$p" | tr / _).log" >&2
+			failed="$failed $p($mask)"
 		done
 		# What each test did, the line of a test that ran without a
 		# feature included, then whether the package passed.
-		if ! DEOX_CPU=$mask go test -count=1 ./internal/cgen -run '^(TestSimdFirst|TestAesKernels|TestWideKernels|TestCpu)' -v > test-cpu-masks-go.log 2>&1; then
+		if ! DEOX_CPU=$mask go test -count=1 ./internal/cgen -run '^(TestSimdFirst|TestAesKernels|TestAesGcm|TestWideKernels|TestCpu)' -v > test-cpu-masks-go.log 2>&1; then
 			failed="$failed internal/cgen($mask)"
 		fi
 		grep -E '^\s*--- |^(ok|FAIL)\s|no avx512' test-cpu-masks-go.log || true

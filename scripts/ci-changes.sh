@@ -119,7 +119,7 @@ job_runs() {
 		;;
 	cpu_masks)
 		# The packages with @cpu kernels and what chooses among them.
-		[[ $path == std/crypto/* || $path == std/fft/* || $path == std/internal/cpu/* || $path == std/internal/ct/* ]] && return 0
+		[[ $path == std/crypto/* || $path == std/fft/* || $path == std/internal/cpu/* || $path == std/internal/ct/* || $path == std/prelude/simd.dx ]] && return 0
 		;;
 	esac
 	return 1

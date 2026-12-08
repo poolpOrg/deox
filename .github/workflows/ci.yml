@@ -791,15 +791,26 @@ jobs:
           scripts/ci-inventory.sh | sed 's/^/inventory: /'
 
   cpu-masks:
-    name: the CPU's kernels with features taken away
+    name: the CPU's kernels with features taken away (${{ matrix.part }})
     if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.cpu_masks != 'false' }}
     needs: changes
     # The fallbacks of the @cpu kernels, run on purpose rather than by
-    # the luck of a runner (scripts/test.sh, job_cpu_masks): DEOX_CPU
-    # takes AVX-512, then VAES and VPCLMULQDQ too, then every feature
-    # away, on the local runners, which have them all. About 10 minutes
-    # (8 December: 588 s for the three masks, 17 std packages one after
-    # another and internal/cgen's CPU tests, about 20 s a mask).
+    # the luck of a runner (scripts/test.sh, job_cpu_masks), on the local
+    # runners, which have every feature. Two legs at once:
+    #   masks:   DEOX_CPU takes AVX-512, then VAES and VPCLMULQDQ too,
+    #            then every feature away, over the std packages with
+    #            kernels and those of std/crypto and std/fft that import
+    #            them (37), four at once, and internal/cgen's CPU tests:
+    #            1.5, 1.4 and 2.2 minutes (8 December);
+    #   kernels: internal/testrun's TestCpuKernels, each kernel package
+    #            under the masks that pick its paths one by one (-aes,
+    #            -clmul, -avx2, -bmi2 and the rest): 8.4 minutes, moved
+    #            here from the fast job, whose GitHub runners may lack
+    #            AVX-512.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [masks, kernels]
     runs-on: ${{ vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
@@ -814,10 +825,12 @@ jobs:
           name: fast
           packages: gcc git libssl-dev libsqlite3-dev python3 libvulkan-dev libasound2-dev mesa-vulkan-drivers
       - run: scripts/test.sh ci-job cpu-masks
+        env:
+          CPU_MASKS_PART: ${{ matrix.part }}
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-cpu-masks-log
+          name: test-cpu-masks-${{ matrix.part }}-log
           path: test-*.log
           retention-days: 7
 
