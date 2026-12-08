@@ -103,6 +103,7 @@ differ are marked where the C functions are declared.</p>
 <li><a href="#Certificate"><code>pub struct Certificate { ... }</code></a></li>
 <li><a href="#Listener"><code>pub struct Listener { ... }</code></a>
 <ul>
+<li><a href="#Listener.requires_client_cert"><code>pub fn (l: Listener) requires_client_cert() -&gt; bool</code></a></li>
 <li><a href="#Listener.accept"><code>pub fn (l: Listener) accept() -&gt; Conn!</code></a></li>
 <li><a href="#Listener.addr"><code>pub fn (l: Listener) addr() -&gt; string</code></a></li>
 <li><a href="#Listener.set_stop"><code>pub fn (l: mut Listener) set_stop(stop: chan ())</code></a></li>
@@ -427,6 +428,13 @@ handshake. Verified, unless the Config said not to.</p>
     // private fields omitted
 }</pre>
 <p>A listening socket whose connections are TLS sessions.</p>
+<h4 id="Listener.requires_client_cert"><a href="#Listener.requires_client_cert">fn (Listener) requires_client_cert</a></h4>
+<div class="method">
+<pre>pub fn (l: <a href="#Listener">Listener</a>) requires_client_cert() -&gt; bool</pre>
+<p>Whether the listener&#39;s servers require a client certificate
+(Config.require_client_cert): a program that serves the same site
+another way, over HTTP/3 say, must not serve it there without one.</p>
+</div>
 <h4 id="Listener.accept"><a href="#Listener.accept">fn (Listener) accept</a></h4>
 <div class="method">
 <pre>pub fn (l: <a href="#Listener">Listener</a>) accept() -&gt; <a href="#Conn">Conn</a>!</pre>

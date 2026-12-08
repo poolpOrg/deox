@@ -440,7 +440,9 @@ every connection&#39;s next wait ends. Returns Ok then.</p>
 each request in a task of its own; a response over TCP carries
 Alt-Svc: h3=&#34;:PORT&#34;, PORT being q&#39;s, unless the handler set one.
 Returns when l fails, as serve does; HTTP/3 is served by a task of
-the call&#39;s, which then stops, and q with it.</p>
+the call&#39;s, which then stops, and q with it. An l that requires
+client certificates is a Config error, as for listen_quic: HTTP/3
+would serve, and l&#39;s responses advertise, what l refuses.</p>
 </div>
 </main>
 
