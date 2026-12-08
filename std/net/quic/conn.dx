@@ -433,7 +433,12 @@ struct Machine {
     eliciting_since_recv: bool
     // Key update (RFC 9001 §6).
     phase: bool
-    read_prev: Keys?
+    // The read keys of the phase before the last key update, for
+    // packets late in it: none or one. In a List, on the heap: a Keys
+    // is 2.2 KB (two AES ciphers' round keys), and a Machine (3 KB, held
+    // to a budget by size_test.dx) is in every frame of its task down
+    // to the key setup, whose stack is fixed.
+    read_prev: List[Keys]
     phase_sent: u64
     phase_first_pn: u64
     phase_acked: bool
@@ -496,7 +501,7 @@ fn machine(is_client: bool, lim: Limits, hs: Handshake, random: fn(int) -> strin
         max_streams_pending: false, blocked_pending: false, next_rr: 0, control: [Frame][], events: [ConnEvent][],
         closure: None, close_send: false, close_deadline: 0,
         idle_timeout: (lim.idle_timeout * 1000000) as int, idle_deadline: 0, eliciting_since_recv: false,
-        phase: false, read_prev: None, phase_sent: 0, phase_first_pn: 0, phase_acked: false, failures: 0,
+        phase: false, read_prev: [Keys][], phase_sent: 0, phase_first_pn: 0, phase_acked: false, failures: 0,
         rtt: rtt(), cc: newreno(datagram_size as u64), pacer: Pacer{ tokens: 10 * datagram_size as u64, last: now },
         paced_until: 0, in_flight: 0, pto_count: 0, probes: 0, peer_max_ack_delay: ack_delay, first_sample_at: 0, stats: stats(),
         flood_start: now, challenges: 0, empties: 0, dgram_out: [string][], dgram_in: [string][], path_challenge: "", path_deadline: 0, old_peer: "",
@@ -1191,7 +1196,7 @@ fn (m: mut Machine) open_one_rtt(datagram: string, h: Header, largest: u64?) -> 
         }
         Err(_) => { }
     }
-    if let Some(prev) = m.read_prev.copy() {
+    if let Some(prev) = m.read_prev.get(0) {
         match unprotect(prev, datagram, h, largest) {
             Ok(p)  => {
                 if p.key_phase() != m.phase { return Some(p) }
@@ -1222,8 +1227,8 @@ fn (m: mut Machine) open_one_rtt(datagram: string, h: Header, largest: u64?) -> 
 fn (m: mut Machine) update_keys() {
     let next_read = (m.spaces[2].read.copy() or panic("quic: 1-RTT keys")).next()
     let next_write = (m.spaces[2].write.copy() or panic("quic: 1-RTT keys")).next()
-    wipe_keys(&m.read_prev)
-    m.read_prev = m.spaces[2].read.copy()
+    m.wipe_read_prev()
+    m.read_prev.push(m.spaces[2].read.copy() or panic("quic: 1-RTT keys"))
     m.spaces[2].read = Some(next_read)
     wipe_keys(&m.spaces[2].write)
     m.spaces[2].write = Some(next_write)
@@ -1348,6 +1353,12 @@ fn wipe_keys(k: mut Keys?) {
     }
 }
 
+// The keys of the phase before the last, wiped and let go.
+fn (m: mut Machine) wipe_read_prev() {
+    for i in 0..m.read_prev.len() { m.read_prev[i].wipe() }
+    m.read_prev.clear()
+}
+
 // The 0-RTT keys, wiped and let go.
 fn (m: mut Machine) clear_early_keys() {
     for i in 0..m.early_keys.len() { m.early_keys[i].wipe() }
@@ -1363,8 +1374,7 @@ fn (m: mut Machine) forget_keys() {
         m.spaces[i].read = None
         m.spaces[i].write = None
     }
-    wipe_keys(&m.read_prev)
-    m.read_prev = None
+    m.wipe_read_prev()
     m.clear_early_keys()
 }
 
