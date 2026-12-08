@@ -641,7 +641,7 @@ func (l *llGen) layoutOf(t types.Type) *llLayout {
 		return lo
 	}
 	*lo = l.fromLayout(tl)
-	l.assertLayout(t, lo)
+	l.g.funcs.WriteString(l.g.layoutAsserts(t, tl, "llvm layout"))
 	// What the type holds is asserted too, once each: the C unit
 	// checks every type the IR lays out, reached through a field or
 	// not.
@@ -680,32 +680,6 @@ func (l *llGen) fromLayout(tl *types.Layout) llLayout {
 		}
 	}
 	return lo
-}
-
-// assertLayout writes the C unit's checks that the IR's idea of a type
-// agrees with the C compiler's.
-func (l *llGen) assertLayout(t types.Type, lo *llLayout) {
-	ct := l.g.cType(t)
-	var sb strings.Builder
-	fmt.Fprintf(&sb, "_Static_assert(sizeof(%s) == %d, \"llvm layout: size of %s\");\n", ct, lo.size, ct)
-	fmt.Fprintf(&sb, "_Static_assert(_Alignof(%s) == %d, \"llvm layout: alignment of %s\");\n", ct, lo.align, ct)
-	if _, isArr := t.(*types.Array); !isArr {
-		for _, f := range lo.fields {
-			if _, ok := t.(*types.Slice); ok {
-				continue
-			}
-			fmt.Fprintf(&sb, "_Static_assert(offsetof(%s, %s) == %d, \"llvm layout: %s.%s\");\n", ct, f.name, f.off, ct, f.name)
-		}
-	}
-	if len(lo.variants) > 0 {
-		fmt.Fprintf(&sb, "_Static_assert(offsetof(%s, u) == %d, \"llvm layout: %s.u\");\n", ct, lo.unionOff, ct)
-		for vn, fields := range lo.variants {
-			for _, f := range fields {
-				fmt.Fprintf(&sb, "_Static_assert(offsetof(%s, u.%s.%s) == %d, \"llvm layout: %s.%s.%s\");\n", ct, variantC(vn), f.name, lo.unionOff+f.off, ct, vn, f.name)
-			}
-		}
-	}
-	l.g.funcs.WriteString(sb.String())
 }
 
 // ---------------------------------------------------------------------------
