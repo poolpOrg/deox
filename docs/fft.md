@@ -899,6 +899,61 @@ profile of instructions, not of functions, would show next. The
 figures are to be measured again against SciPy, at a low load, after
 each step.
 
+### Where it stands after steps 1 to 6b
+
+Measured on 2026-12-08 on the same machine, on main after #1300. Each
+case is a float transform built with `deox build -O`, the C backend,
+as the minimum of five runs, at a load average of 4.
+
+No reference was measured again: no Python here has SciPy, and
+installing it waits for an approval. So each ratio divides today's
+time by bench/RESULTS.md's for NumPy or SciPy:
+- the DCT and DST cases by SciPy's of 2026-12-06, taken at a load of
+  26 to 36;
+- the FFT cases by NumPy's and SciPy's of 2026-11-30, taken at a load
+  of 14 to 19.
+
+Those loads slowed the references by up to tens of percent, so these
+ratios flatter std/fft by about as much. They say where each case
+stands, not that it is there.
+
+| case | size | then | today | ÷ SciPy then (was) |
+|---|---:|---:|---:|---:|
+| DCT-II | 4096 | 31.2 µs | 16.7 µs | 1.28 (2.40) |
+| DCT-II | 2^20 | 12.33 ms | 10.79 ms | 2.16 (2.47) |
+| DCT-IV | 4096 | 16.5 µs | 13.6 µs | 0.94 (1.14) |
+| DCT-IV | 4095 | 151.9 µs | 46.9 µs | 2.54 (8.21) |
+| DST-II | 4096 | 31.1 µs | 17.2 µs | 1.21 (2.18) |
+| DCT-II | 4095 | no row | 35.4 µs | no row |
+
+| case | size | then | today | ÷ NumPy then (was) | ÷ SciPy then |
+|---|---:|---:|---:|---:|---:|
+| complex | 1000 | 8.6 µs | 5.5 µs | 0.83 (1.28) | 1.13 |
+| complex | 1024 | 8.4 µs | 5.3 µs | 0.81 (1.27) | 1.07 |
+| complex | 4096 | 48.4 µs | 26.8 µs | 1.23 (2.23) | 1.63 |
+| complex | 6000 | 53.2 µs | 40.3 µs | 1.19 (1.57) | 1.53 |
+| complex | 65536 | 963.8 µs | 601.6 µs | 1.01 (1.61) | 1.33 |
+| complex | 2^20 | 18.65 ms | 16.95 ms | 1.47 (1.62) | 1.78 |
+| complex | 1009 | 40.8 µs | 33.1 µs | 1.06 (1.31) | 1.58 |
+| complex | 65537 | 2.94 ms | 2.78 ms | 1.04 (1.11) | 1.46 |
+| real | 4096 | 22.5 µs | 13.2 µs | 1.00 (1.70) | 1.20 |
+| real | 2^20 | 10.35 ms | 8.21 ms | 1.71 (2.15) | 1.81 |
+
+The odd DCT-IV went from 8.2 to about 2.5 times SciPy. The power-of-two
+DCT-II and DST-II are about 1.2 to 1.3 times. Most complex lengths are
+within 1.1 of NumPy. SciPy's times for the same lengths were 1.1 to
+1.5 times shorter than NumPy's, both pocketfft.
+
+What stands between std/fft and 1.2 times of SciPy:
+- **The large transforms (2^20):** about 1.8 times. They need a pass
+  that keeps its streams apart in the cache.
+- **The odd DCT-IV:** about 2.5 times. It is a complex transform of n
+  with an input permutation, and the real passes do not reach it.
+- **The odd DCT-II of 4095:** 35.4 µs, against 16.7 for 4096. It takes
+  a real transform of n, where the even takes a complex one of n/2.
+- **SciPy's lead over NumPy:** level with NumPy is not yet level with
+  SciPy. Where that lead comes from was not studied.
+
 ### Step 6b, real radices for odd n: the plan
 
 A real transform of odd length is a complex transform whose imaginary
