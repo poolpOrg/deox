@@ -200,9 +200,8 @@ job_lint() {
 	fi
 	go vet ./...
 	# CI's shellcheck is the one the runner image carries (Ubuntu 24.04's
-	# package, older than a desk's 0.12.0), not a pinned release: a
-	# script keeps to forms the older one passes too, and the version
-	# is printed first so that a log says which judged it.
+	# package, probably older than a desk's 0.12.0: the line below prints
+	# it), not a pinned release: a script keeps to forms both pass.
 	if command -v shellcheck > /dev/null 2>&1; then
 		shellcheck --version | sed -n 's/^version: /shellcheck /p' >&2
 		shellcheck install.sh scripts/*.sh deploy/*.sh

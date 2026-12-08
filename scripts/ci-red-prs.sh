@@ -11,8 +11,11 @@
 set -euo pipefail
 
 branch=${1:-}
-gh pr list --state open -L 200 --json number,title,headRefName,statusCheckRollup \
+# A draft is left out: its "all checks" fails by design until it is
+# marked ready.
+gh pr list --state open -L 200 --json number,title,headRefName,isDraft,statusCheckRollup \
 	--jq '.[]
+		| select(.isDraft | not)
 		| select([.statusCheckRollup[]? | select(.name == "all checks" and .conclusion == "FAILURE")] | length > 0)
 		| "\(.headRefName)\t#\(.number) \(.title)"' |
 	while IFS=$'\t' read -r head line; do
