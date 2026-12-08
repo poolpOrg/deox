@@ -496,7 +496,7 @@ pub fn (r: Incoming) into_body() -> Body {
 pub fn (r: Incoming) text() -> string! {
     let max = r.max_body
     if let Some(declared) = r.headers.get("Content-Length") {
-        if declared.len() > 19 || (declared.len() > 0 && parse_size(declared) > max) { return Err(Http(err: http.Error.BodyTooLarge(limit: max))) }
+        if declared.len() > 18 || (declared.len() > 0 && parse_size(declared) > max) { return Err(Http(err: http.Error.BodyTooLarge(limit: max))) }
     }
     let mut b = r.into_body()
     let mut sb = ""
@@ -509,12 +509,15 @@ pub fn (r: Incoming) text() -> string! {
     return Ok(sb)
 }
 
-// The digits of s as a number; int.max for what is not digits, which
-// the response's head was already refused for.
+// The digits of s as a number; int.max for what is not digits, and for
+// what would pass it. A response whose framing was not read (HEAD, 204,
+// 304) has had no Content-Length checked, so any text reaches here
+// (hunt-18: 19 digits overflowed, and the panic ended the client).
 fn parse_size(s: string) -> int {
     let mut n: int = 0
     for i in 0..s.len() {
         if s[i] < '0' || s[i] > '9' { return int.max }
+        if n > (int.max - 9) / 10 { return int.max }
         n = n * 10 + (s[i] - '0') as int
     }
     return n

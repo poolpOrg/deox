@@ -682,7 +682,9 @@ fn (c: mut Conn) next_frame(stop: chan ()) -> (Header, string)! {
             return Err(Protocol(what: if c.server { "a frame from a client without a mask" } else { "a masked frame from a server" }))
         }
         if c.head.len > c.max_frame { return Err(TooLarge(limit: c.max_frame)) }
-        if !c.head.is_control() && c.held + c.head.len > c.max_message { return Err(TooLarge(limit: c.max_message)) }
+        // Compared without a sum: with max_frame set past what an int
+        // holds, held + len would overflow (hunt-18).
+        if !c.head.is_control() && c.head.len > c.max_message - c.held { return Err(TooLarge(limit: c.max_message)) }
         c.pos += c.head.size
         c.reading = true
         c.got = 0

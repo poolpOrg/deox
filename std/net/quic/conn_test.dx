@@ -577,3 +577,38 @@ fn closes(sl: Limits, frames: List[Frame], code: u64, what: string) {
         assert(done && got.len() == 10 << 20, f"{got.len()} bytes in {steps} steps")
     }
 }
+
+// A peer's ACK Delay of 2^62 - 1 under an exponent of 20, on an ACK
+// that newly acknowledges a packet, is held before it is scaled: the
+// shift and the multiplication overflowed, and the panic ended the
+// process (hunt-18).
+@test fn an_ack_delay_past_any_clock_is_held() {
+    let mut p = connected()
+    let id = p.s.open_stream(false) or panic("a stream")
+    p.s.write(id, "x") or panic("written")
+    // The server's packet goes nowhere: the client's ACK is forged.
+    while let Some(_) = p.s.poll_send(p.now) { }
+    let largest = p.s.spaces[2].next_pn - 1
+    p.s.peer_ack_exponent = 20
+    let d = forged(&p.c, one(Frame.Ack(largest: largest, delay: (1 << 62) - 1, first_range: 0, ranges: [AckRange][], ecn: Option[Ecn].None)))
+    p.s.feed(d, "client:5000", p.now)
+    assert(p.s.closure() == None, "the connection closed")
+    assert(p.s.rtt.sampled, "the ACK gave its sample")
+}
+
+// A peer's max_idle_timeout of 2^62 - 1 milliseconds is held before it
+// is scaled to nanoseconds: the product overflowed while the client
+// checked the server's parameters, and the panic ended the process
+// (hunt-18). A deox peer cannot send it, since its own limits would
+// overflow first, so the parameters are set as another stack's server
+// would have sent them, and checked again.
+@test fn an_idle_timeout_past_any_clock_is_held() {
+    let mut p = connected()
+    let mut sent = p.c.hs.peer_params() or panic("the server's parameters")
+    sent.max_idle_timeout = (1 << 62) - 1
+    p.c.hs.peer_params = Some(sent)
+    p.c.params_checked = false
+    p.c.check_params() or panic("checked")
+    let ours = (limits().idle_timeout * 1000000) as int
+    assert(p.c.idle_timeout > 0 && p.c.idle_timeout <= ours, f"the idle timeout {p.c.idle_timeout}")
+}

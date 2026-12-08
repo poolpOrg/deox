@@ -225,6 +225,39 @@ fn serve_alt(l: tls.Listener, h: AltSvc[Versions]) {
     assert(parse_alt_svc("h2=\"alt.example:443\", h3=\"alt.example:8443\"") == Some(("alt.example:8443", 86400)), "the h3 one, with the default lifetime")
     assert(parse_alt_svc("clear") == Some(("", 0)), "clear")
     assert(parse_alt_svc("h2=\":443\"") == None, "no h3")
+    // A lifetime of any length is held to 30 days: 20 digits overflowed
+    // as they were read, and 9223372036 when added to the clock, each a
+    // panic that ended the client (hunt-18, H18-1).
+    let month = 30 * 86400
+    for ma in [
+        "2592000",
+        "2592001",
+        "9223372036",
+        "99999999999999999999",
+        "1" + strings.repeat("0", 60),
+    ] {
+        assert(parse_alt_svc(f"h3=\":443\"; ma={ma}") == Some((":443", if ma == "2592000" { 2592000 } else { month })), f"ma={ma}")
+    }
+}
+
+// A server whose Alt-Svc says a lifetime past any clock is read as one
+// of 30 days, and the client goes on (hunt-18, H18-1).
+@test fn an_alt_svc_lifetime_past_the_clock_is_held() -> ()! {
+    let dir = pki() or return Ok
+    for value in ["h3=\":443\"; ma=99999999999999999999", "h3=\":443\"; ma=9223372036"] {
+        let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
+        let l = listen("127.0.0.1:0", cfg)?
+        let port = port_of(l.addr())
+        let site = Versions{ arrived: chan int(64), release: chan ()() }
+        let alt = AltSvc[Versions]{ inner: site, value: value }
+        let g = task.group()
+        let mut listener = Some(l)
+        g.start(fn() { if let Some(l) = listener.take() { serve_alt(l, alt) } })
+        let mut c = trusting(dir)?
+        assert(c.get(f"https://localhost:{port}/")?.status == 200, value)
+        c.close()
+    }
+    return Ok
 }
 
 // HTTP/3 asks for no client certificate yet: a Config that requires one

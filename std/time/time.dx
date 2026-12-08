@@ -89,7 +89,9 @@ pub fn parse_duration(s: string) -> Duration? {
         else { return None }
         total += num * unit
     }
-    if total > 9223372036854775807.0 { return None }
+    // The literal is 2^63 exactly, as a float holds it: a total equal to
+    // it does not fit an int either (hunt-18).
+    if total >= 9223372036854775807.0 { return None }
     return Some((total as int * sign) as Duration)
 }
 

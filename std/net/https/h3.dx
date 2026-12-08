@@ -162,19 +162,31 @@ fn parse_alt_svc(value: string) -> (string, int)? {
         for k in 1..parts.len() {
             let param = strings.trim(parts.get(k) or "", " \t")
             if strings.starts_with(param, "ma=") {
+                // A lifetime of any length is read, and held to
+                // max_alt_age: a number past it, however many digits it
+                // has, is that, and nothing a server sends can overflow
+                // (hunt-18, H18-1).
                 let digits = param[3..]
                 let mut n = 0
                 let mut ok = digits.len() > 0
                 for i in 0..digits.len() {
-                    if digits[i] < '0' || digits[i] > '9' { ok = false } else { n = n * 10 + (digits[i] - '0') as int }
+                    if digits[i] < '0' || digits[i] > '9' {
+                        ok = false
+                    } else if n < max_alt_age {
+                        n = n * 10 + (digits[i] - '0') as int
+                    }
                 }
-                if ok { ma = n }
+                if ok { ma = if n > max_alt_age { max_alt_age } else { n } }
             }
         }
         return Some((authority, ma))
     }
     return None
 }
+
+// The longest an Alt-Svc advertisement is held, in seconds: 30 days,
+// whatever its ma says.
+let max_alt_age = 30 * 86400
 
 // What a response over TCP says of the origin's HTTP/3.
 fn (c: Client) note_alt(origin: string, host: string, resp: http.Response) {
@@ -193,7 +205,7 @@ fn (c: Client) note_alt(origin: string, host: string, resp: http.Response) {
         }
         let mut target = authority
         if strings.starts_with(target, ":") { target = host + target }
-        alts.insert(origin, Alt{ authority: target, until: now + ma * 1000000000, broken: false })
+        alts.insert(origin, Alt{ authority: target, until: int.saturating_add(now, ma * 1000000000), broken: false })
     })
 }
 

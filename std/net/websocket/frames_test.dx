@@ -576,3 +576,18 @@ fn sample(r: mut random.Rng, p: mut Packer) -> string {
     }
     assert(ended == 1500, "every round ended")
 }
+
+// With max_frame set past what an int holds, a frame's announced length
+// is compared with what is left of the message without a sum: held +
+// len overflowed, and the panic ended the program (hunt-18).
+@test fn a_length_past_the_message_is_refused_without_a_sum() {
+    let mut o = options()
+    o.max_frame = int.max
+    o.max_message = 1000
+    o.write_timeout = 0 as time.Duration
+    // A first piece, then a continuation that announces 2^63 - 1 bytes.
+    let start = cf(op_binary, false, "abc")
+    let huge = "\x00\xff\x7f\xff\xff\xff\xff\xff\xff\xff\x37\xfa\x21\x3d"
+    let (cut, end) = served(start + huge, 1000, o, None)
+    assert(cut == "C:1009" && end == "websocket: message or frame longer than 1000 bytes", f"{cut}, {end}")
+}
