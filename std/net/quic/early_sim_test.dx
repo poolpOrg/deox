@@ -1,0 +1,120 @@
+// 0-RTT between two hosts under the simulator (#737 step 13): an early
+// request answered in one round trip on the virtual clock; and none
+// taken where the listener's tickets are sealed with keys it was given,
+// which another server may share.
+
+@build(os != "none" && os != "wasi")
+import "crypto/pkey"
+import "crypto/x509"
+import "io"
+import "runtime/sim"
+import "task"
+import "time"
+
+fn early_sim_server(leaf: string, key: string, shared: bool, ready: chan string) {
+    let mut chain = [x509.Certificate][]
+    chain.push(x509.parse(leaf) or panic("the server's certificate"))
+    let k = pkey.private_from_der(key) or panic("the server's key")
+    let mut keys = [string][]
+    if shared { keys.push("SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS") }
+    let cfg = ServerConfig{ chain: chain, key: k, alpn: h3(), params: params(), ticket_keys: keys, early_data: true }
+    let l = listen("0.0.0.0:4433", cfg) or panic("listen")
+    ready <- l.addr()
+    accept_and_serve(l)
+}
+
+// Two connections: the first for a ticket, the second sending "ping"
+// on a stream opened as early. What goes on out: the second's time from
+// its dial to its answer, in ms, and whether its stream went early.
+fn early_sim_client(addr: string, root: string, out: chan Result[(int, bool), string]) {
+    let mut roots = x509.pool()
+    roots.add(x509.parse(root) or panic("the root"))
+    let mut cfg = config(h3())
+    cfg.name = "www.example.test"
+    cfg.roots = roots
+    cfg.verify_at = time.unix()
+    cfg.early_data = true
+    let first = match dial(addr, cfg.copy()) {
+        Ok(c)  => c
+        Err(e) => {
+            out <- Err(e.message())
+            return
+        }
+    }
+    discard round_trip(first, 0)
+    first.close(0, "done")
+    time.sleep(100 * time.millisecond)
+    let t0 = time.now()
+    let c = match dial(addr, cfg.copy()) {
+        Ok(c)  => c
+        Err(e) => {
+            out <- Err(e.message())
+            return
+        }
+    }
+    let mut s = match c.open_stream_early() {
+        Ok(s)  => s
+        Err(e) => {
+            out <- Err(e.message())
+            return
+        }
+    }
+    match s.write("ping") {
+        Ok(_)  => { }
+        Err(e) => {
+            out <- Err(e.message())
+            return
+        }
+    }
+    s.close_write()
+    let back = io.read_all(&s) or ""
+    let ms = time.millis(time.now() - t0)
+    if back != "ping" {
+        out <- Err(f"the answer {back:?}")
+        return
+    }
+    out <- Ok((ms, s.early()))
+    c.close(0, "done")
+}
+
+fn early_sim_case(shared: bool) -> (int, bool) {
+    let nw = sim.network()
+    // 10 ms each way: a round trip of 20 ms.
+    nw.latency(10 * time.millisecond, 10 * time.millisecond)
+    let p = ed25519_pki()
+    let leaf = p.leaf.der()
+    let key = p.key.private_der() or panic("the key's DER")
+    let root = p.root.der()
+    let ready = chan string(1)
+    let g = task.group()
+    sim.host("server", fn() {
+        let (lf, k, r, sh) = (leaf, key, ready, shared)
+        g.start(fn() { early_sim_server(lf, k, sh, r) })
+    })
+    let addr = (<-ready) or panic("the server's address")
+    let out = chan Result[(int, bool), string](1)
+    sim.host("client", fn() {
+        let (a, r, o) = (addr, root, out)
+        g.start(fn() { early_sim_client(a, r, o) })
+    })
+    return match (<-out) or Err("no outcome") {
+        Ok(r)  => r
+        Err(e) => panic(e)
+    }
+}
+
+@test(seeds: 3)
+fn an_early_request_is_answered_in_one_round_trip() {
+    let (ms, early) = early_sim_case(false)
+    assert(early, "the stream did not go early")
+    // One round trip, 20 ms, and less than a second: a resumption
+    // without early data takes two.
+    assert(ms >= 20 && ms < 30, f"answered in {ms} ms")
+}
+
+@test(seeds: 3)
+fn a_listener_of_given_ticket_keys_takes_no_early_data() {
+    let (ms, early) = early_sim_case(true)
+    assert(!early, "early data taken under keys another server may share")
+    assert(ms >= 40, f"answered in {ms} ms, which early data would take")
+}

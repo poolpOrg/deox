@@ -305,6 +305,22 @@ fn request_task[D: Dispatch](slot: mut quic.Stream?, d: D, lim: Limits, c: quic.
     req.proto = "HTTP/3"
     req.headers = head.headers
     req.headers.set("Host", authority)
+    // A request that came in 0-RTT, before the handshake was complete,
+    // could be a replay (RFC 8470, RFC 9114 §10.9): a safe one is
+    // answered at once, marked Early-Data: 1 for whoever is behind;
+    // any other waits for the handshake, and is then an ordinary one.
+    // A client's own Early-Data is not taken at its word.
+    req.headers.remove("Early-Data")
+    if f.s.early() && !c.handshake_done() {
+        if method == "GET" || method == "HEAD" || method == "OPTIONS" {
+            req.headers.set("Early-Data", "1")
+        } else {
+            match c.wait_handshake() {
+                Ok(_)  => { }
+                Err(_) => return
+            }
+        }
+    }
     // The stream in two: the body read by whoever has it, the response
     // written here.
     let Frames{ s: whole, buf, ended, stop: _, cause: _ } = f

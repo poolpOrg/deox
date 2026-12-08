@@ -70,6 +70,12 @@ pub enum Event {
     /// The handshake is complete (RFC 9001 §4.1.1): a client's when it
     /// sent its Finished, a server's when it verified the client's.
     Complete
+    /// The client's early traffic secret, which 0-RTT packets are
+    /// protected with: a client's to write with once its ClientHello
+    /// offers early data, a server's to read with once it took it.
+    Early(suite: Suite, secret: string)
+    /// A client's: whether the server took the early data it offered.
+    EarlyOutcome(accepted: bool)
 }
 
 // TLS's alerts (RFC 8446 §6), which a QUIC connection closes with as
@@ -111,6 +117,7 @@ let ext_supported_groups: u16 = 10
 let ext_signature_algorithms: u16 = 13
 let ext_alpn: u16 = 16
 let ext_pre_shared_key: u16 = 41
+let ext_early_data: u16 = 42
 let ext_supported_versions: u16 = 43
 let ext_psk_modes: u16 = 45
 let ext_key_share: u16 = 51
@@ -492,6 +499,11 @@ pub struct ClientConfig {
     /// sessions: to keep a copy apart, give it a store of its own,
     /// `cfg.tickets = quic.tickets()`.
     pub tickets: Tickets
+    /// Whether to send early data (0-RTT) with a ticket that allows it:
+    /// only what is written to a stream opened as early
+    /// (`Conn.open_stream_early`), which is to be safe to replay. Off by
+    /// default (RFC 8446 §8).
+    pub early_data: bool
     // The suites offered and whether to share an x25519 key, which
     // only a test changes.
     suites: List[u16]
@@ -501,7 +513,7 @@ pub struct ClientConfig {
 /// A client's configuration for a server's name, the protocols it
 /// offers and its transport parameters, trusting the system's roots.
 pub fn client_config(name: string, alpn: List[string], params: Params) -> ClientConfig {
-    return ClientConfig{ name: name, alpn: alpn, roots: x509.system_roots(), verify_at: 0, params: params, tickets: tickets(), suites: suite_list(), x25519_share: true }
+    return ClientConfig{ name: name, alpn: alpn, roots: x509.system_roots(), verify_at: 0, params: params, tickets: tickets(), early_data: false, suites: suite_list(), x25519_share: true }
 }
 
 fn (h: Handshake) now() -> int => if h.now_at != 0 { h.now_at } else { time.unix() }
@@ -543,6 +555,11 @@ pub struct ServerConfig {
     /// Empty, a listener makes a random key of its own, and its tickets
     /// end with it; a handshake made by server_handshake sends none.
     pub ticket_keys: List[string]
+    /// Whether to take early data (0-RTT): once per ticket, within ten
+    /// seconds of the age the ticket claims, and only with the
+    /// listener's own ticket key (ticket_keys empty), whose tickets no
+    /// other server opens. Off by default (RFC 8446 §8).
+    pub early_data: bool
 }
 
 /// A server's configuration from a PEM chain, its certificate first,
@@ -557,7 +574,7 @@ pub fn server_config(chain_pem: string, key_pem: string, alpn: List[string], par
         Ok(k)  => k
         Err(e) => return Err(alert(internal_alert, f"the server's key: {e.message()}"))
     }
-    return Ok(ServerConfig{ chain: chain, key: key, alpn: alpn, params: params, ticket_keys: [string][] })
+    return Ok(ServerConfig{ chain: chain, key: key, alpn: alpn, params: params, ticket_keys: [string][], early_data: false })
 }
 
 // What a handshake waits for next.
@@ -613,6 +630,12 @@ pub struct Handshake {
     resumed: bool
     // The resumption master secret, which a ticket's PSK is made from.
     resumption: string
+    // Early data: whether this client's config sends it, whether its
+    // ClientHello offered it, and whether the server took it; a
+    // server's, the same last.
+    early_data: bool
+    early_offered: bool
+    early_accepted: bool
     // A server's.
     chain: List[string]
     signer: Signer?
@@ -622,6 +645,13 @@ pub struct Handshake {
     // Whether the client named psk_dhe_ke, which the tickets this
     // server gives are for.
     client_dhe_ke: bool
+    // Whether this server takes early data, which the connection sets
+    // when the config asks for it and the ticket key is the listener's
+    // own; the tickets it took early data on; and why it declined the
+    // last it was offered, "" for none.
+    early_ok: bool
+    replay: Replay?
+    early_declined: string
     // Whether to send a CertificateRequest, which only a test does.
     ask_certificate: bool
     // The Unix second tickets are issued, kept and checked at, 0 for
@@ -669,12 +699,18 @@ fn handshake(is_client: bool, params: Params) -> Handshake {
         offered_chain: [x509.Certificate][],
         resumed: false,
         resumption: "",
+        early_data: false,
+        early_offered: false,
+        early_accepted: false,
         chain: [string][],
         signer: None,
         server_alpn: [string][],
         client_name: "",
         ticket_keys: [string][],
         client_dhe_ke: false,
+        early_ok: false,
+        replay: None,
+        early_declined: "",
         ask_certificate: false,
         now_at: 0,
         local_params: encode_params(params),
@@ -698,6 +734,7 @@ pub fn client_handshake(config: ClientConfig) -> Handshake! {
     h.roots = config.roots
     h.verify_at = config.verify_at
     h.tickets = Some(config.tickets.copy())
+    h.early_data = config.early_data
     // A ticket for this name, under a suite offered, of a server whose
     // chain this configuration trusts now: the store is shared, and a
     // resumption sends no certificate, so the decision a full handshake
@@ -705,12 +742,22 @@ pub fn client_handshake(config: ClientConfig) -> Handshake! {
     // and time. The ticket leaves the store before that, in the step
     // that reads it: of connections that start together one offers it
     // (RFC 8446 Appendix C.4), and one that fails the check is gone.
-    if let Some(t) = config.tickets.take_for_name(name, h.now()) {
+    let mut taken = config.tickets.take_for_name(name, h.now())
+    let mut offering = false
+    if let Some(t) = taken {
         if config.suites.contains(t.suite) {
             if let Some(chain) = trusted_chain(t.chain, config.roots, name, config.verify_at) {
                 h.offered = Some(t)
                 h.offered_chain = chain
+                offering = true
             }
+        }
+    }
+    // A ticket taken that fails a check goes with its PSK wiped.
+    if !offering {
+        match mut taken {
+            Some(t) => assert(subtle.wipe_string(&t.psk), "quic: the PSK of a ticket not offered has one holder, and is wiped where it lies")
+            None    => { }
         }
     }
     let (secret, public) = x25519.generate()
@@ -764,6 +811,14 @@ pub fn client_handshake(config: ClientConfig) -> Handshake! {
     // server gives tickets only for the modes a client named (RFC 8446
     // §4.2.9), and the first connection is the one that gets one.
     put_ext(&exts, ext_psk_modes, "\x01\x01")
+    // Early data, with a ticket that allows it and the server's
+    // parameters that bound it (RFC 8446 §4.2.10, RFC 9000 §7.4.1).
+    if let Some(t) = offered {
+        if h.early_data && t.early && t.params != "" {
+            put_ext(&exts, ext_early_data, "")
+            h.early_offered = true
+        }
+    }
     if let Some(t) = offered {
         binder_len = (suite_of(t.suite) or panic("quic: a ticket's suite")).secret_len()
         let mut ids = ""
@@ -799,6 +854,15 @@ pub fn client_handshake(config: ClientConfig) -> Handshake! {
     }
     h.transcript = hello
     h.send(Level.Initial, hello)
+    if h.early_offered {
+        // The client's early traffic secret, over the ClientHello.
+        let t = offered or panic("quic: the ticket offered")
+        let suite = suite_of(t.suite) or panic("quic: a ticket's suite")
+        let mut early = early_secret(suite, t.psk)
+        let secret = derive_secret(suite, early, "c e traffic", hello)
+        assert(subtle.wipe_string(&early), "quic: the early secret has one holder, and is wiped where it lies")
+        h.events.push(Event.Early(suite: suite, secret: secret))
+    }
     return Ok(h)
 }
 
@@ -1143,6 +1207,19 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> ()! {
     // suite, and its binder holds.
     let mut psk = h.take_psk(msg, hello.exts, suite)?
     h.resumed = psk != None
+    // Early data offered: taken once per ticket, and only once the
+    // replay store has it, before any of it can be read.
+    if find_ext(hello.exts, ext_early_data) != None {
+        h.early_declined = h.decline_early(psk, suite)
+        h.early_accepted = h.early_declined == ""
+        if h.early_accepted {
+            let (_, st, _) = psk or panic("quic: the ticket taken")
+            let mut early = early_secret(suite, st.psk)
+            let secret = derive_secret(suite, early, "c e traffic", msg)
+            assert(subtle.wipe_string(&early), "quic: the early secret has one holder, and is wiped where it lies")
+            h.events.push(Event.Early(suite: suite, secret: secret))
+        }
+    }
 
     // The key share: x25519 if offered, else P-256.
     let shares_block = match find_ext(hello.exts, ext_key_share) {
@@ -1200,7 +1277,7 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> ()! {
     put_vec16(&ks, public)
     put_ext(&exts, ext_key_share, ks)
     put_ext(&exts, ext_supported_versions, "\x03\x04")
-    if let Some((i, _)) = psk {
+    if let Some((i, _, _)) = psk {
         let mut sel = ""
         binary.push_u16_be(&sel, u16.truncate(i))
         put_ext(&exts, ext_pre_shared_key, sel)
@@ -1221,12 +1298,12 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> ()! {
     // The PSK is read where psk holds it, its one holder once the
     // ticket's state is gone, so that the wipe after reaches its bytes.
     h.schedule = handshake_secrets(suite, match psk {
-        Some((_, p)) => p
-        None         => ""
+        Some((_, st, _)) => st.psk
+        None             => ""
     }, shared, h.transcript)
     match mut psk {
-        Some((_, p)) => assert(subtle.wipe_string(&p), "quic: the PSK taken has one holder, and is wiped where it lies")
-        None         => { }
+        Some((_, st, _)) => assert(subtle.wipe_string(&st.psk), "quic: the PSK taken has one holder, and is wiped where it lies")
+        None             => { }
     }
     h.events.push(Event.Secrets(level: Level.Handshake, suite: suite, read: h.schedule.client_hs, write: h.schedule.server_hs))
 
@@ -1238,6 +1315,7 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> ()! {
     alpn_one.push(h.alpn)
     put_ext(&ee, ext_alpn, alpn_ext(alpn_one))
     put_ext(&ee, ext_quic_params, h.local_params)
+    if h.early_accepted { put_ext(&ee, ext_early_data, "") }
     let mut eeb = ""
     put_vec16(&eeb, ee)
     h.push_message(&flight, encrypted_extensions, eeb)
@@ -1305,7 +1383,7 @@ fn names_dhe_ke(block: string) -> bool! {
 // one chosen. A binder that does not verify, of the ticket taken, ends
 // the handshake (RFC 8446 §4.2.11): a ticket that cannot be opened
 // does not.
-fn (h: Handshake) take_psk(msg: string, exts: List[Ext], suite: Suite) -> Result[(int, string)?, Error] {
+fn (h: Handshake) take_psk(msg: string, exts: List[Ext], suite: Suite) -> Result[(int, TicketState, u32)?, Error] {
     let block = match find_ext(exts, ext_pre_shared_key) {
         Some(b) => b
         None    => return Ok(None)
@@ -1321,9 +1399,10 @@ fn (h: Handshake) take_psk(msg: string, exts: List[Ext], suite: Suite) -> Result
     let binders_block = r.vec16("the PSK binders")?
     r.done("pre_shared_key")?
     let mut ids = [string][]
+    let mut ages = [u32][]
     while ir.left() > 0 {
         ids.push(ir.vec16("a PSK identity")?)
-        discard ir.bytes(4, "a ticket's age")?
+        ages.push(binary.u32_be(ir.bytes(4, "a ticket's age")?, 0))
     }
     let mut br = reader(binders_block)
     let mut binders = [string][]
@@ -1348,9 +1427,57 @@ fn (h: Handshake) take_psk(msg: string, exts: List[Ext], suite: Suite) -> Result
         let cut = msg[..msg.len() - (2 + binders_block.len())]
         let want = binder(suite, st.psk, cut)
         if !hmac.equal(want, binders.get(i) or panic("quic: a binder")) { return Err(alert(decrypt_error, "a PSK's binder does not verify")) }
-        return Ok(Some((i, st.psk)))
+        return Ok(Some((i, st, ages.get(i) or panic("quic: an age"))))
     }
     return Ok(None)
+}
+
+// Why this server declines the early data of a ClientHello whose
+// ticket, if one was taken, is psk: "" when it takes it, and then the
+// ticket's id is in the replay store already. Each condition is the
+// cautious side of RFC 8446 §8 and §4.2.10 and of RFC 9000 §7.4.1.
+fn (h: Handshake) decline_early(psk: (int, TicketState, u32)?, suite: Suite) -> string {
+    if !h.early_ok { return "this server takes no early data" }
+    let (i, st, obfuscated) = match psk {
+        Some(p) => p
+        None    => return "no ticket taken"
+    }
+    if i != 0 { return "the ticket taken is not the first offered" }
+    if !st.early { return "the ticket allows no early data" }
+    if st.suite != suite_code(suite) { return "the suite is not the ticket's" }
+    // The ticket's age as the client tells it, and as this server sees
+    // it: a captured flight is no use outside the window (§8.3).
+    let now = h.now()
+    let claimed = u32.wrapping_sub(obfuscated, st.age_add) as int
+    let seen = (now - st.issued) * 1000
+    let off = if claimed > seen { claimed - seen } else { seen - claimed }
+    if off > early_window_ms { return f"the ticket's age is {off} ms off" }
+    // What the client may send early is what the ticket's server
+    // allowed: this one must allow at least as much.
+    let then = match decode_params(st.params, true) {
+        Ok(p)  => p
+        Err(_) => return "the ticket's parameters"
+    }
+    let now_params = match decode_params(h.local_params, true) {
+        Ok(p)  => p
+        Err(_) => return "this server's parameters"
+    }
+    if now_params.initial_max_data < then.initial_max_data ||
+        now_params.initial_max_stream_data_bidi_local < then.initial_max_stream_data_bidi_local ||
+        now_params.initial_max_stream_data_bidi_remote < then.initial_max_stream_data_bidi_remote ||
+        now_params.initial_max_stream_data_uni < then.initial_max_stream_data_uni ||
+        now_params.initial_max_streams_bidi < then.initial_max_streams_bidi ||
+        now_params.initial_max_streams_uni < then.initial_max_streams_uni ||
+        now_params.active_connection_id_limit < then.active_connection_id_limit {
+        return "this server allows less than the ticket's did"
+    }
+    // Last, once: in the store before any early byte is read.
+    let r = match h.replay {
+        Some(r) => r
+        None    => return "no replay store"
+    }
+    if !r.take(st.id, st.issued + ticket_lifetime, now) { return "the ticket's early data was taken before, or the store is full" }
+    return ""
 }
 
 // A client's Certificate, after a CertificateRequest: this handshake
@@ -1427,16 +1554,24 @@ fn (h: mut Handshake) send_ticket() {
     let nonce = rand.bytes(8)
     let mut psk = ticket_psk(h.suite, res, nonce)
     let key = h.ticket_keys.get(0) or panic("quic: a ticket key")
-    let ticket = seal_ticket(key, TicketState{ suite: suite_code(h.suite), psk: psk, issued: h.now(), name: h.client_name, alpn: h.alpn })
+    // ticket_age_add, which hides a ticket's age on the wire. The state
+    // is a temporary, so that psk is its one holder at the wipe.
+    let age_add = binary.u32_be(rand.bytes(4), 0)
+    let ticket = seal_ticket(key, TicketState{
+        id: rand.bytes(ticket_id_len), suite: suite_code(h.suite), psk: psk, issued: h.now(), age_add: age_add,
+        name: h.client_name, alpn: h.alpn, early: h.early_ok, params: h.local_params,
+    })
     assert(subtle.wipe_string(&res), "quic: the resumption secret has one holder, and is wiped where it lies")
     assert(subtle.wipe_string(&psk), "quic: a ticket's PSK has one holder, and is wiped where it lies")
     let mut body = ""
     binary.push_u32_be(&body, u32.truncate(ticket_lifetime))
-    // ticket_age_add, which hides a ticket's age on the wire.
-    body.push(rand.bytes(4))
+    binary.push_u32_be(&body, age_add)
     put_vec8(&body, nonce)
     put_vec16(&body, ticket)
-    put_vec16(&body, "")
+    // early_data, of the size QUIC requires (RFC 9001 §4.6.1).
+    let mut exts = ""
+    if h.early_ok { put_ext(&exts, ext_early_data, "\xff\xff\xff\xff") }
+    put_vec16(&body, exts)
     let mut m = ""
     put_message(&m, new_session_ticket, body)
     h.send(Level.Application, m)
@@ -1450,8 +1585,15 @@ fn (h: mut Handshake) on_ticket(body: string) -> ()! {
     let age_add = binary.u32_be(r.bytes(4, "the ticket's age_add")?, 0)
     let nonce = r.vec8("the ticket's nonce")?
     let ticket = r.vec16("the ticket")?
-    discard read_exts(r.vec16("the ticket's extensions")?)?
+    let exts = read_exts(r.vec16("the ticket's extensions")?)?
     r.done("the NewSessionTicket")?
+    // A ticket that allows early data says so with the size QUIC
+    // requires, or the connection ends (RFC 9001 §4.6.1).
+    let mut early = false
+    if let Some(size) = find_ext(exts, ext_early_data) {
+        if size != "\xff\xff\xff\xff" { return Err(fail(protocol_violation, 0, "a ticket's max_early_data_size other than 0xffffffff")) }
+        early = true
+    }
     if ticket.len() == 0 { return Err(alert(decode_error, "an empty ticket")) }
     if lifetime as int > max_ticket_lifetime { return Err(alert(illegal_parameter, f"a ticket's lifetime of {lifetime} s, past seven days")) }
     if lifetime == 0 || h.resumption == "" { return Ok(()) }
@@ -1461,7 +1603,11 @@ fn (h: mut Handshake) on_ticket(body: string) -> ()! {
     }
     let mut chain = [string][]
     for c in h.peer_chain { chain.push(c.der()) }
-    store.keep(h.name, Held{ ticket: ticket, psk: ticket_psk(h.suite, h.resumption, nonce), suite: suite_code(h.suite), lifetime: lifetime as int, received: h.now(), age_add: age_add, chain: chain })
+    let params = match h.peer_params {
+        Some(p) => encode_params(p)
+        None    => ""
+    }
+    store.keep(h.name, Held{ ticket: ticket, psk: ticket_psk(h.suite, h.resumption, nonce), suite: suite_code(h.suite), lifetime: lifetime as int, received: h.now(), age_add: age_add, chain: chain, early: early, params: params })
     return Ok(())
 }
 
@@ -1571,6 +1717,14 @@ fn (h: mut Handshake) on_encrypted_extensions(msg: string, body: string) -> ()! 
             return Err(alert(illegal_parameter, f"extension {e.kind} in EncryptedExtensions"))
         }
     }
+    // Whether the server took the early data offered (RFC 8446
+    // §4.2.10): only with the ticket it resumed with.
+    if let Some(e) = find_ext(exts, ext_early_data) {
+        if e.len() != 0 { return Err(alert(decode_error, "early_data in EncryptedExtensions that is not empty")) }
+        if !h.early_offered || !h.resumed { return Err(alert(unsupported_extension, "early_data taken where none was offered")) }
+        h.early_accepted = true
+    }
+    if h.early_offered { h.events.push(Event.EarlyOutcome(accepted: h.early_accepted)) }
     h.transcript = h.transcript + msg
     if h.resumed {
         // No certificate comes: the server's is the one the ticket's

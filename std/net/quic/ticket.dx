@@ -41,27 +41,43 @@ let ticket_tag_len: int = 16
 
 // The version of a ticket's state, which a server that cannot read it
 // declines.
-let ticket_version: u8 = 1
+let ticket_version: u8 = 2
+
+// The length of a ticket's id, what its early data is used once by.
+let ticket_id_len: int = 16
 
 // What a server seals into a ticket.
 struct TicketState {
+    // Random, the ticket's own: early data is taken once per id.
+    id: string
     suite: u16
     psk: string
-    // The Unix second it was issued.
+    // The Unix second it was issued, and the ticket_age_add sent with
+    // it, which a client's obfuscated age is taken off.
     issued: int
+    age_add: u32
     // The server_name the client asked for, "" for none.
     name: string
     alpn: string
+    // Whether the ticket allows early data, and the server's transport
+    // parameters when it was issued, encoded: early data is taken only
+    // where the server allows at least as much now (RFC 9000 §7.4.1).
+    early: bool
+    params: string
 }
 
 fn (t: TicketState) encode() -> string {
     let mut sb = ""
     sb.push_byte(ticket_version)
+    put_vec8(&sb, t.id)
     binary.push_u16_be(&sb, t.suite)
     put_vec8(&sb, t.psk)
     binary.push_u64_be(&sb, t.issued as u64)
+    binary.push_u32_be(&sb, t.age_add)
     put_vec16(&sb, t.name)
     put_vec8(&sb, t.alpn)
+    sb.push_byte(if t.early { 1 } else { 0 })
+    put_vec16(&sb, t.params)
     return sb
 }
 
@@ -69,15 +85,19 @@ fn decode_ticket_state(s: string) -> TicketState? {
     let mut r = reader(s)
     let version = r.u8("the version") or return None
     if version != ticket_version { return None }
+    let id = r.vec8("the id") or return None
     let suite = r.u16("the suite") or return None
     let psk = r.vec8("the PSK") or return None
     let issued = binary.u64_be(r.bytes(8, "the time") or return None, 0)
+    let age_add = binary.u32_be(r.bytes(4, "the age_add") or return None, 0)
     let name = r.vec16("the name") or return None
     let alpn = r.vec8("the protocol") or return None
-    if r.left() != 0 || issued > 0x7fffffffffffffff { return None }
+    let early = r.u8("early") or return None
+    let params = r.vec16("the parameters") or return None
+    if r.left() != 0 || issued > 0x7fffffffffffffff || early > 1 || id.len() != ticket_id_len { return None }
     // Each in a buffer of its own: a piece would keep s's, with the
     // PSK in it, past the wipe of s.
-    return Some(TicketState{ suite: suite, psk: own_bytes(psk), issued: issued as int, name: own_bytes(name), alpn: own_bytes(alpn) })
+    return Some(TicketState{ id: own_bytes(id), suite: suite, psk: own_bytes(psk), issued: issued as int, age_add: age_add, name: own_bytes(name), alpn: own_bytes(alpn), early: early == 1, params: own_bytes(params) })
 }
 
 // The bytes of s in a buffer that no other string shares, which
@@ -190,6 +210,11 @@ struct Held {
     // The server's chain from the full handshake, as DER: a resumption
     // sends none.
     chain: List[string]
+    // Whether the ticket allows early data, and the server's transport
+    // parameters from the connection that gave it, encoded: what a
+    // client sends in 0-RTT stays within them (RFC 9000 §7.4.1).
+    early: bool
+    params: string
 }
 
 // The ticket kept for name, if it is still good at now, left in the
@@ -218,8 +243,11 @@ fn (h: Held) owned() -> Held {
 // goes too, and None comes back for it.
 fn (t: Tickets) take_for_name(name: string, now: int) -> Held? {
     return t.held.get(fn(m) -> Held? {
-        let h = m.remove(name) or return None
-        if h.received > now || now - h.received >= h.lifetime { return None }
+        let mut h = m.remove(name) or return None
+        if h.received > now || now - h.received >= h.lifetime {
+            assert(subtle.wipe_string(&h.psk), "quic: the PSK of a ticket past its time has one holder, and is wiped where it lies")
+            return None
+        }
         return Some(h)
     })
 }
@@ -235,3 +263,55 @@ pub fn (t: Tickets) len() -> int => t.held.get(fn(m) -> int { return m.len() })
 
 /// Forgets every ticket.
 pub fn (t: Tickets) clear() => t.held.lock(fn(m) { m.clear() })
+
+// The largest number of tickets a listener remembers taking early data
+// on: past it, early data is declined, never an entry dropped, which
+// would let that ticket's early data be taken again.
+let max_early_tickets: int = 65536
+
+// How far a ticket's age as the client tells it may be from the
+// server's own view of it, in milliseconds (RFC 8446 §8.3).
+let early_window_ms: int = 10000
+
+// The tickets a listener took early data on, until each expires: early
+// data is taken once per ticket. Copies share it.
+struct Replay {
+    seen: sync.Mutex[Taken]
+}
+
+struct Taken {
+    ids: Map[string, int]
+    order: Deque[(string, int)]
+    max: int
+}
+
+fn replay(max: int) -> Replay {
+    return Replay{ seen: sync.mutex(Taken{ ids: [string, int]{}, order: Deque[(string, int)](), max: max }) }
+}
+
+// Records id as having its early data taken, until the second until,
+// now being now: true when it is the first time, false when it was
+// taken before, or when the store is full.
+fn (r: Replay) take(id: string, until: int, now: int) -> bool {
+    return r.seen.get(fn(t) -> bool {
+        // Those past their time go first.
+        loop {
+            let (old, at) = match t.order.pop_front() {
+                Some(e) => e
+                None    => break
+            }
+            if at > now {
+                t.order.push_front((old, at))
+                break
+            }
+            if (t.ids.get(old) or 0) == at { discard t.ids.remove(old) }
+        }
+        if t.ids.contains(id) || t.ids.len() >= t.max { return false }
+        t.ids.insert(id, until)
+        t.order.push_back((id, until))
+        return true
+    })
+}
+
+/// How many tickets the store holds now.
+fn (r: Replay) len() -> int => r.seen.get(fn(t) -> int { return t.ids.len() })

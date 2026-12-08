@@ -148,6 +148,61 @@ async def main():
 asyncio.run(main())
 `
 
+// aioquic's client sending early data (0-RTT): a connection for a
+// ticket, then one that sends its stream before the handshake ends. In
+// "taken", against a server that takes early data, the early data must
+// be taken, and the same ticket's early flight sent again must be
+// declined with its request answered all the same. In "rejected", the
+// ticket is offered to another server, of a key of its own, which
+// cannot open it: the early data is declined and the request goes again
+// in 1-RTT.
+const aioquicEarlyClientPy = `
+import asyncio, sys
+from aioquic.asyncio import connect
+from aioquic.quic.configuration import QuicConfiguration
+
+async def once(host, port, ticket, tickets, early):
+    cfg = QuicConfiguration(is_client=True, alpn_protocols=["deox-test"], server_name="localhost")
+    cfg.load_verify_locations(sys.argv[3])
+    cfg.session_ticket = ticket
+    async with connect(host, port, configuration=cfg, session_ticket_handler=tickets.append, wait_connected=not early) as client:
+        reader, writer = await client.create_stream()
+        msg = b"early?" * 100
+        writer.write(msg)
+        writer.write_eof()
+        back = await asyncio.wait_for(reader.read(), 20)
+        assert back == msg, len(back)
+        # Not client.wait_connected(): aioquic marks the protocol connected
+        # only when a waiter is there as the handshake completes, and with
+        # early data it completes before the answer is read, so a waiter
+        # made after it is never woken. The connection's own flag says.
+        for _ in range(400):
+            if client._quic._handshake_complete:
+                break
+            await asyncio.sleep(0.05)
+        assert client._quic._handshake_complete, "the handshake did not complete"
+        return client._quic.tls.session_resumed, client._quic.tls.early_data_accepted
+
+async def main():
+    host, port, mode = sys.argv[1], int(sys.argv[2]), sys.argv[4]
+    tickets = []
+    await once(host, port, None, tickets, False)
+    assert tickets, "no ticket from the server"
+    t = tickets[-1]
+    assert t.max_early_data_size is not None, "a ticket that allows no early data"
+    if mode == "taken":
+        resumed, accepted = await once(host, port, t, tickets, True)
+        assert resumed and accepted, ("the early data", resumed, accepted)
+        resumed, accepted = await once(host, port, t, tickets, True)
+        assert resumed and not accepted, ("the same ticket's early flight again", resumed, accepted)
+    else:
+        resumed, accepted = await once(host, int(sys.argv[5]), t, tickets, True)
+        assert not resumed and not accepted, ("a ticket another server opened", resumed, accepted)
+    print("ok", flush=True)
+
+asyncio.run(main())
+`
+
 // TestQuicInterop checks std/net/quic against aioquic in both
 // directions: its client against testdata/quic.dx's server, and the
 // program's client against its server, over the loopback with a
@@ -215,6 +270,50 @@ func TestQuicInterop(t *testing.T) {
 		}
 		if !strings.Contains(out, "ok") {
 			t.Errorf("aioquic's client resuming against the server:\n%s", out)
+		}
+	})
+	t.Run("aioquic-client-early", func(t *testing.T) {
+		addr := startLine(t, exec.Command(bin, "serve-early", "127.0.0.1:0", cert, key), "listening ")
+		host, port, err := net.SplitHostPort(strings.TrimSpace(addr))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := run(python, "-c", aioquicEarlyClientPy, host, port, cert, "taken")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, "ok") {
+			t.Errorf("aioquic's client sending early data:\n%s", out)
+		}
+	})
+	t.Run("aioquic-client-early-rejected", func(t *testing.T) {
+		a := startLine(t, exec.Command(bin, "serve-early", "127.0.0.1:0", cert, key), "listening ")
+		b := startLine(t, exec.Command(bin, "serve-early", "127.0.0.1:0", cert, key), "listening ")
+		host, port, err := net.SplitHostPort(strings.TrimSpace(a))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, other, err := net.SplitHostPort(strings.TrimSpace(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := run(python, "-c", aioquicEarlyClientPy, host, port, cert, "rejected", other)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, "ok") {
+			t.Errorf("aioquic's client, its early data rejected:\n%s", out)
+		}
+	})
+	t.Run("aioquic-server-early", func(t *testing.T) {
+		port := freeUDPPort(t)
+		startLine(t, exec.Command(python, "-c", aioquicServerPy, port, cert, key), "ready")
+		out, err := run(bin, "resume-early", "127.0.0.1:"+port, cert, "localhost")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out, "FAIL") || !strings.Contains(out, "ok early") {
+			t.Errorf("the client sending early data to aioquic's server:\n%s", out)
 		}
 	})
 	t.Run("aioquic-server-resumes", func(t *testing.T) {

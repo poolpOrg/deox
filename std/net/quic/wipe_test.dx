@@ -8,7 +8,9 @@
 
 @build(os != "none" && os != "wasi")
 import "crypto/subtle"
+import "crypto/x509"
 import "strings"
+import "time"
 
 // Why s, which lay at at before its wipe, was not wiped in place; ""
 // when it was.
@@ -31,7 +33,7 @@ fn wiped_at(s: string, at: int, what: string) -> string {
 @test fn a_ticket_s_state_holds_no_piece_of_its_plaintext() {
     // The PSK, the name and the protocol are copies: a piece of the
     // plaintext would keep it, PSK and all, past its wipe.
-    let st = TicketState{ suite: 0x1301, psk: strings.repeat("P", 32), issued: issued_at, name: "www.example.test", alpn: "h3" }
+    let st = TicketState{ id: strings.repeat("i", ticket_id_len), suite: 0x1301, psk: strings.repeat("P", 32), issued: issued_at, age_add: 7, name: "www.example.test", alpn: "h3", early: true, params: "params" }
     let mut plain = st.encode()
     let mut got = decode_ticket_state(plain) or panic("the state")
     assert(got.psk == st.psk && got.name == st.name && got.alpn == st.alpn, "decoded")
@@ -83,5 +85,39 @@ fn wiped_at(s: string, at: int, what: string) -> string {
     let at = live_at(c.resumption)
     discard subtle.wipe_string(&c.resumption)
     let why = wiped_at(c.resumption, at, "the resumption secret")
+    assert(why == "", why)
+}
+
+// A ticket taken out of the store and not offered, its suite not one
+// this config offers, its chain not trusted, or past its time, goes
+// with its PSK wiped. Each of those wipes is asserted where it is made:
+// one that wrote nothing would fail this test with its message.
+@test fn a_ticket_taken_and_not_offered_has_its_psk_wiped() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let other = pki(p256_key(), "www.example.test", 30)
+    let mut why = ""
+    for case in 0..3 {
+        let store = tickets()
+        first(p, store, keys_of(key_a()))
+        let c = if case == 0 {
+            let mut roots = x509.pool()
+            roots.add(p.root)
+            let mut config = client_config("www.example.test", h3(), client_params())
+            config.roots = roots
+            config.tickets = store.copy()
+            let held = store.for_name("www.example.test", time.unix()) or panic("the ticket")
+            config.suites = [u16][]
+            for code in [0x1301 as u16, 0x1302, 0x1303] { if code != held.suite { config.suites.push(code) } }
+            client_handshake(config) or panic("the client")
+        } else if case == 1 {
+            trusting(other.root, "www.example.test", 0, store)
+        } else {
+            let mut held = store.for_name("www.example.test", time.unix()) or panic("the ticket")
+            held.received = time.unix() - held.lifetime - 1
+            store.keep("www.example.test", held)
+            ticket_client(p, "www.example.test", h3(), store)
+        }
+        if c.offered != None || store.len() != 0 { why = also(why, f"case {case}: offered {c.offered != None}, {store.len()} kept") }
+    }
     assert(why == "", why)
 }

@@ -14,7 +14,7 @@ import "time"
 fn server_cfg(p: Pki) -> ServerConfig {
     let mut chain = [x509.Certificate][]
     chain.push(p.leaf)
-    return ServerConfig{ chain: chain, key: p.key.clone(), alpn: h3(), params: params(), ticket_keys: [string][] }
+    return ServerConfig{ chain: chain, key: p.key.clone(), alpn: h3(), params: params(), ticket_keys: [string][], early_data: false }
 }
 
 fn client_cfg(p: Pki) -> ClientConfig {
