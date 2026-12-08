@@ -121,3 +121,27 @@ fn wiped_at(s: string, at: int, what: string) -> string {
     }
     assert(why == "", why)
 }
+
+// A level's keys, wiped as the connection drops them: the secret, the
+// AEAD key, the IV and the header protection key, each zeroed where it
+// lies, under an AES suite and under ChaCha20. The next phase's keys
+// have their own header protection key: wiping the phase before leaves
+// them whole.
+@test fn keys_are_wiped_where_they_lie() {
+    let mut why = ""
+    for suite in [Suite.Aes128Gcm, Suite.Chacha20Poly1305] {
+        let mut k = keys(suite, strings.repeat("s", suite.secret_len()))
+        let mut next = k.next()
+        let at = (bytes_at(k.secret), bytes_at(k.key), bytes_at(k.iv), bytes_at(k.hp))
+        let hp_next = own_bytes(next.hp)
+        k.wipe()
+        let (s, key, iv, hp) = at
+        why = also(why, wiped_at(k.secret, s, f"{suite:?} secret"))
+        why = also(why, wiped_at(k.key, key, f"{suite:?} key"))
+        why = also(why, wiped_at(k.iv, iv, f"{suite:?} IV"))
+        why = also(why, wiped_at(k.hp, hp, f"{suite:?} header protection key"))
+        if all_zero(next.hp) || next.hp != hp_next { why = also(why, f"{suite:?}: the next phase's header protection key changed") }
+        next.wipe()
+    }
+    assert(why == "", why)
+}
