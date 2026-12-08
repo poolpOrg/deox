@@ -1,0 +1,423 @@
+// IP addresses: a type for them, a strict parser, and what a URL's host
+// names when it is dialed (docs/net-ip-classification.md, step 2's
+// first part). The classification of addresses builds on these.
+
+import "strings"
+
+/// An IPv4 or an IPv6 address: 4 or 16 bytes. Two are equal when they
+/// are of the same family and hold the same bytes: 127.0.0.1 and
+/// ::ffff:127.0.0.1 are different addresses, one carried in the other.
+pub struct Ip {
+    // An IPv4 address in its first 4 bytes, the rest zero.
+    b: [16]u8
+    v4: bool
+}
+
+/// The IPv4 address a.b.c.d.
+pub fn ipv4(a: u8, b: u8, c: u8, d: u8) -> Ip {
+    let mut ip = Ip{ b: [16]u8{}, v4: true }
+    ip.b[0] = a
+    ip.b[1] = b
+    ip.b[2] = c
+    ip.b[3] = d
+    return ip
+}
+
+/// The address whose bytes are b: 4 for IPv4, 16 for IPv6, or None.
+pub fn ip_from_bytes(b: string) -> Ip? {
+    if b.len() != 4 && b.len() != 16 { return None }
+    let mut ip = Ip{ b: [16]u8{}, v4: b.len() == 4 }
+    for i in 0..b.len() { ip.b[i] = b[i] }
+    return Some(ip)
+}
+
+/// Whether the address is an IPv4 one.
+pub fn (ip: Ip) is_v4() -> bool => ip.v4
+
+/// The address's bytes: 4 for IPv4, 16 for IPv6, in network order.
+pub fn (ip: Ip) bytes() -> string {
+    let n = if ip.v4 { 4 } else { 16 }
+    let mut out = ""
+    for i in 0..n { out.push_byte(ip.b[i]) }
+    return out
+}
+
+/// The address as text: dotted decimal for IPv4, RFC 5952's form for
+/// IPv6 (lower case, no leading zero, the longest run of two zero
+/// groups or more as "::", the first of the longest), with an
+/// IPv4-mapped address's tail dotted, "::ffff:127.0.0.1".
+pub fn (ip: Ip) format() -> string {
+    if ip.v4 { return f"{ip.b[0]}.{ip.b[1]}.{ip.b[2]}.{ip.b[3]}" }
+    let mut mapped = ip.b[10] == 0xff && ip.b[11] == 0xff
+    for i in 0..10 {
+        if ip.b[i] != 0 { mapped = false }
+    }
+    if mapped { return f"::ffff:{ip.b[12]}.{ip.b[13]}.{ip.b[14]}.{ip.b[15]}" }
+    let mut groups = [8]int{}
+    for i in 0..8 { groups[i] = (ip.b[2 * i] as int << 8) | ip.b[2 * i + 1] as int }
+    // The longest run of zero groups, of two at least.
+    let mut best_at = -1
+    let mut best_len = 1
+    let mut i = 0
+    while i < 8 {
+        if groups[i] != 0 {
+            i += 1
+            continue
+        }
+        let mut j = i
+        while j < 8 && groups[j] == 0 { j += 1 }
+        if j - i > best_len {
+            best_at = i
+            best_len = j - i
+        }
+        i = j
+    }
+    let mut out = ""
+    let mut k = 0
+    while k < 8 {
+        if k == best_at {
+            out.push("::")
+            k += best_len
+            continue
+        }
+        if out.len() > 0 && !strings.ends_with(out, ":") { out.push(":") }
+        out.push(hex_group(groups[k]))
+        k += 1
+    }
+    return out
+}
+
+// A group of an IPv6 address in lower-case hex, with no leading zero.
+fn hex_group(g: int) -> string {
+    let digits = "0123456789abcdef"
+    if g == 0 { return "0" }
+    let mut out = ""
+    let mut started = false
+    for shift in [12, 8, 4, 0] {
+        let d = (g >> shift) & 0xf
+        if d != 0 || started {
+            out.push_byte(digits[d])
+            started = true
+        }
+    }
+    return out
+}
+
+/// The address s spells, or None. IPv4 is four decimal numbers from 0
+/// to 255 joined by dots, with no leading zero ("010.0.0.1" is refused,
+/// not read as octal), and nothing else: not "127.1", "0x7f.0.0.1" or
+/// "2130706433", which C's inet_aton reads (read_host says what those
+/// name). IPv6 is RFC 4291's text form, with at most one "::" and an
+/// optional IPv4 tail ("::ffff:1.2.3.4"). A zone ("fe80::1%eth0") is
+/// refused: an address with a zone is a link-local one of a given
+/// interface, which a program splits off itself when it needs one.
+pub fn parse_ip(s: string) -> Ip? {
+    if strings.contains(s, ":") { return parse_v6(s) }
+    return parse_v4(s)
+}
+
+// Four decimal numbers from 0 to 255, no leading zero.
+fn parse_v4(s: string) -> Ip? {
+    let parts = strings.split(s, ".")
+    if parts.len() != 4 { return None }
+    let mut ip = Ip{ b: [16]u8{}, v4: true }
+    for k in 0..4 {
+        let p = parts[k]
+        if p.len() == 0 || p.len() > 3 || (p.len() > 1 && p[0] == '0') { return None }
+        let mut v = 0
+        for i in 0..p.len() {
+            if p[i] < '0' || p[i] > '9' { return None }
+            v = v * 10 + (p[i] - '0') as int
+        }
+        if v > 255 { return None }
+        ip.b[k] = u8.truncate(v)
+    }
+    return Some(ip)
+}
+
+// RFC 4291's text form, section 2.2: eight groups of one to four hex
+// digits, one "::" at most for a run of zero groups, and the last two
+// groups as an IPv4 address in dotted decimal.
+fn parse_v6(s: string) -> Ip? {
+    let mut groups = [int][]
+    let mut tail: Ip? = None
+    let mut text = s
+    // An IPv4 tail: after the last ':', with dots in it.
+    if let Some(at) = strings.last_index(s, ":") {
+        let last = s[at + 1..]
+        if strings.contains(last, ".") {
+            tail = Some(parse_v4(last)?)
+            text = s[..at + 1]
+            // "::1.2.3.4" keeps its "::"; "a:b:1.2.3.4" ends in ":".
+            if !strings.ends_with(text, "::") { text = text[..text.len() - 1] }
+        }
+    }
+    let wanted = if tail == None { 8 } else { 6 }
+    match strings.index(text, "::") {
+        Some(at) => {
+            let head = v6_groups(text[..at])?
+            let rest = v6_groups(text[at + 2..])?
+            if strings.contains(text[at + 2..], "::") { return None }
+            if head.len() + rest.len() > wanted - 1 { return None }
+            for g in head { groups.push(g) }
+            for _ in 0..wanted - head.len() - rest.len() { groups.push(0) }
+            for g in rest { groups.push(g) }
+        }
+        None     => groups = v6_groups(text)?
+    }
+    if groups.len() != wanted { return None }
+    let mut ip = Ip{ b: [16]u8{}, v4: false }
+    for k in 0..groups.len() {
+        ip.b[2 * k] = u8.truncate(groups[k] >> 8)
+        ip.b[2 * k + 1] = u8.truncate(groups[k])
+    }
+    if let Some(t) = tail {
+        for k in 0..4 { ip.b[12 + k] = t.b[k] }
+    }
+    return Some(ip)
+}
+
+// The groups of s, ":"-separated, one to four hex digits each; an
+// empty s has none.
+fn v6_groups(s: string) -> List[int]? {
+    let mut out = [int][]
+    if s.len() == 0 { return Some(out) }
+    for g in strings.split(s, ":") {
+        if g.len() == 0 || g.len() > 4 { return None }
+        let mut v = 0
+        for i in 0..g.len() {
+            let d = hex_value(g[i]) or return None
+            v = v * 16 + d
+        }
+        out.push(v)
+    }
+    return Some(out)
+}
+
+fn hex_value(c: u8) -> int? {
+    if c >= '0' && c <= '9' { return Some((c - '0') as int) }
+    if c >= 'a' && c <= 'f' { return Some((c - 'a') as int + 10) }
+    if c >= 'A' && c <= 'F' { return Some((c - 'A') as int + 10) }
+    return None
+}
+
+/// What a URL's host names when it is dialed.
+pub enum Host {
+    /// A name, which a resolver turns into addresses.
+    Name
+    /// An address, in whichever numeric spelling: what is dialed.
+    Address(ip: Ip)
+    /// Neither: a host that ends in a number but is no address
+    /// ("1.2.3.999", "0x100000000"), which a URL refuses.
+    Invalid(why: string)
+}
+
+/// What host names when it is dialed, read as C's resolver and WHATWG's
+/// URL parser read a numeric host: an IPv4 address in one to four
+/// parts, each decimal, octal (a leading 0) or hex (0x), the last
+/// filling the bytes the others leave ("127.1", "0x7f.1",
+/// "2130706433", "0177.0.0.1" and "0x7f000001" are all 127.0.0.1), with
+/// one trailing dot allowed; an IPv6 address in brackets, "[::1]"; or a
+/// name. A host whose last label is a number and that is no address is
+/// Invalid, as WHATWG has it. A zone in brackets is Invalid too, as
+/// parse_ip refuses it.
+pub fn read_host(host: string) -> Host {
+    if strings.starts_with(host, "[") {
+        if !strings.ends_with(host, "]") { return Host.Invalid(why: "an IPv6 address opens with [ and does not close") }
+        let inner = host[1..host.len() - 1]
+        if strings.contains(inner, "%") { return Host.Invalid(why: "an IPv6 address with a zone") }
+        return match parse_v6(inner) {
+            Some(ip) => Host.Address(ip: ip)
+            None     => Host.Invalid(why: f"{inner} is no IPv6 address")
+        }
+    }
+    let mut parts = strings.split(host, ".")
+    if parts.len() > 1 && parts[parts.len() - 1].len() == 0 { discard parts.pop() }
+    if parts.len() == 0 || !ends_in_number(parts[parts.len() - 1]) { return Host.Name }
+    if parts.len() > 4 { return Host.Invalid(why: f"{host} ends in a number and has more than four parts") }
+    let mut numbers = [u64][]
+    for p in parts {
+        let n = ipv4_number(p) or return Host.Invalid(why: f"{p} in {host} is no number")
+        numbers.push(n)
+    }
+    for k in 0..numbers.len() - 1 {
+        if numbers[k] > 255 { return Host.Invalid(why: f"{parts[k]} in {host} is over 255") }
+    }
+    let room = 8 * (5 - numbers.len())
+    let last = numbers[numbers.len() - 1]
+    if last >= (1 as u64 << room as u64) { return Host.Invalid(why: f"{parts[parts.len() - 1]} in {host} is over what is left of the address") }
+    let mut v: u64 = last
+    for k in 0..numbers.len() - 1 { v = v + (numbers[k] << (8 * (3 - k)) as u64) }
+    return Host.Address(ip: ipv4(u8.truncate(v >> 24), u8.truncate(v >> 16), u8.truncate(v >> 8), u8.truncate(v)))
+}
+
+// WHATWG's "ends in a number": the last label is all decimal digits, or
+// a hex number with 0x.
+fn ends_in_number(label: string) -> bool {
+    if label.len() == 0 { return false }
+    let mut digits = true
+    for i in 0..label.len() {
+        if label[i] < '0' || label[i] > '9' { digits = false }
+    }
+    if digits { return true }
+    return ipv4_number(label) != None
+}
+
+// One part of a numeric IPv4 host: hex after 0x or 0X (nothing after it
+// is 0), octal after a leading 0, decimal otherwise; None for anything
+// else. A value past 2^32 - 1 stays 2^32, still a number, which the
+// range check refuses (WHATWG's IPv4 number parser).
+fn ipv4_number(p: string) -> u64? {
+    if p.len() == 0 { return None }
+    let mut base: u64 = 10
+    let mut digits = p
+    if p.len() >= 2 && p[0] == '0' && (p[1] == 'x' || p[1] == 'X') {
+        base = 16
+        digits = p[2..]
+    } else if p.len() >= 2 && p[0] == '0' {
+        base = 8
+        digits = p[1..]
+    }
+    let mut v: u64 = 0
+    for i in 0..digits.len() {
+        let d = hex_value(digits[i]) or return None
+        if d as u64 >= base { return None }
+        if v <= 0xffff_ffff { v = v * base + d as u64 }
+        if v > 0xffff_ffff { v = 0x1_0000_0000 }
+    }
+    return Some(v)
+}
+
+// ---------------------------------------------------------------------------
+// Classification (docs/net-ip-classification.md, 2 and 3), after IANA's
+// IPv4 and IPv6 special-purpose address registries.
+
+/// The IPv4 address this IPv6 one carries, or None: IPv4-mapped
+/// (::ffff:a.b.c.d, what a dual-stack socket reports), IPv4-compatible
+/// (::a.b.c.d, deprecated; not :: or ::1), NAT64 (64:ff9b::/96, the
+/// low 32 bits) or 6to4 (2002::/16, bits 16 to 48). A filter that
+/// classified only the IPv6 form would let these reach the IPv4 one.
+pub fn (ip: Ip) embedded_v4() -> Ip? {
+    if ip.v4 { return None }
+    let zero = fn(from: int, to: int) -> bool {
+        for i in from..to {
+            if ip.b[i] != 0 { return false }
+        }
+        return true
+    }
+    let low = ipv4(ip.b[12], ip.b[13], ip.b[14], ip.b[15])
+    if zero(0, 10) && ip.b[10] == 0xff && ip.b[11] == 0xff { return Some(low) }
+    if zero(0, 12) && !zero(12, 15) { return Some(low) }
+    if zero(0, 12) && ip.b[15] > 1 { return Some(low) }
+    if ip.b[0] == 0 && ip.b[1] == 0x64 && ip.b[2] == 0xff && ip.b[3] == 0x9b && zero(4, 12) { return Some(low) }
+    if ip.b[0] == 0x20 && ip.b[1] == 0x02 { return Some(ipv4(ip.b[2], ip.b[3], ip.b[4], ip.b[5])) }
+    return None
+}
+
+// The address classified: the IPv4 one an IPv6 address carries, or the
+// address itself.
+fn (ip: Ip) unwrapped() -> Ip => ip.embedded_v4() or ip
+
+// Whether the first bits of ip are those of prefix (bytes, as long as
+// the family's), bits long.
+fn (ip: Ip) within(prefix: [16]u8, bits: int) -> bool {
+    for i in 0..bits / 8 {
+        if ip.b[i] != prefix[i] { return false }
+    }
+    let rest = bits % 8
+    if rest == 0 { return true }
+    let mask = u8.truncate(0xff << (8 - rest))
+    return ip.b[bits / 8] & mask == prefix[bits / 8] & mask
+}
+
+// An IPv4 prefix a.b.c.d/bits as within takes it.
+fn v4p(a: u8, b: u8, c: u8, d: u8) -> [16]u8 {
+    let mut p = [16]u8{}
+    p[0] = a
+    p[1] = b
+    p[2] = c
+    p[3] = d
+    return p
+}
+
+// An IPv6 prefix from its first groups, as within takes it.
+fn v6p(groups: []int) -> [16]u8 {
+    let mut p = [16]u8{}
+    for k in 0..groups.len() {
+        p[2 * k] = u8.truncate(groups[k] >> 8)
+        p[2 * k + 1] = u8.truncate(groups[k])
+    }
+    return p
+}
+
+/// 0.0.0.0, or ::.
+pub fn (ip: Ip) is_unspecified() -> bool {
+    let a = ip.unwrapped()
+    if a.v4 { return a.b[0] == 0 && a.b[1] == 0 && a.b[2] == 0 && a.b[3] == 0 }
+    return a.within(v6p([]), 128)
+}
+
+/// 127.0.0.0/8, or ::1.
+pub fn (ip: Ip) is_loopback() -> bool {
+    let a = ip.unwrapped()
+    if a.v4 { return a.b[0] == 127 }
+    return a.within(v6p([0, 0, 0, 0, 0, 0, 0, 1]), 128)
+}
+
+/// RFC 1918's 10/8, 172.16/12 and 192.168/16; or fc00::/7, unique
+/// local.
+pub fn (ip: Ip) is_private() -> bool {
+    let a = ip.unwrapped()
+    if a.v4 { return a.within(v4p(10, 0, 0, 0), 8) || a.within(v4p(172, 16, 0, 0), 12) || a.within(v4p(192, 168, 0, 0), 16) }
+    return a.within(v6p([0xfc00]), 7)
+}
+
+/// 169.254/16, or fe80::/10: a cloud's metadata service among them.
+pub fn (ip: Ip) is_link_local() -> bool {
+    let a = ip.unwrapped()
+    if a.v4 { return a.within(v4p(169, 254, 0, 0), 16) }
+    return a.within(v6p([0xfe80]), 10)
+}
+
+/// 224/4, or ff00::/8.
+pub fn (ip: Ip) is_multicast() -> bool {
+    let a = ip.unwrapped()
+    if a.v4 { return a.within(v4p(224, 0, 0, 0), 4) }
+    return a.within(v6p([0xff00]), 8)
+}
+
+/// 100.64/10, carrier-grade NAT's shared space. IPv6 has none.
+pub fn (ip: Ip) is_shared() -> bool {
+    let a = ip.unwrapped()
+    return a.v4 && a.within(v4p(100, 64, 0, 0), 10)
+}
+
+/// 192.0.2/24, 198.51.100/24 and 203.0.113/24; or 2001:db8::/32.
+pub fn (ip: Ip) is_documentation() -> bool {
+    let a = ip.unwrapped()
+    if a.v4 { return a.within(v4p(192, 0, 2, 0), 24) || a.within(v4p(198, 51, 100, 0), 24) || a.within(v4p(203, 0, 113, 0), 24) }
+    return a.within(v6p([0x2001, 0xdb8]), 32)
+}
+
+/// The other special-purpose blocks: 0/8, 240/4 (255.255.255.255 with
+/// it), 192.0.0/24, 192.88.99/24 and 198.18/15; or 100::/64 (discard),
+/// 64:ff9b:1::/48 (local NAT64), 2001::/23 (IETF protocol assignments,
+/// all of it, though IANA lists a few of its small blocks as reachable)
+/// and ::/96 itself.
+pub fn (ip: Ip) is_reserved() -> bool {
+    let a = ip.unwrapped()
+    if a.v4 {
+        return a.within(v4p(0, 0, 0, 0), 8) || a.within(v4p(240, 0, 0, 0), 4) || a.within(v4p(192, 0, 0, 0), 24) || a.within(v4p(192, 88, 99, 0), 24) || a.within(v4p(198, 18, 0, 0), 15)
+    }
+    return a.within(v6p([0x100, 0, 0, 0]), 64) || a.within(v6p([0x64, 0xff9b, 1]), 48) || a.within(v6p([
+        0x2001,
+    ]), 23) || a.within(v6p([]), 96)
+}
+
+/// Whether the address is an ordinary address of the public internet:
+/// none of the above, after IPv4 carried in IPv6 is unwrapped. This is
+/// what a server fetching a URL on a user's behalf should be allowed
+/// to reach.
+pub fn (ip: Ip) is_public() -> bool {
+    return !(ip.is_unspecified() || ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_multicast() || ip.is_shared() || ip.is_documentation() || ip.is_reserved())
+}
