@@ -265,7 +265,9 @@ compiler's errors, which name a file by its name alone. A file has a plain lower
 <code>_test.dx</code>, and the body is held to the source limit; the slots, the
 timeout and the cache are <code>/api/compile</code>'s, the cache keyed by every
 name and file. The service serves <code>deox_test.js</code> and the host it
-imports at <code>/api/deox_test.js</code> and <code>/api/deox_host.js</code>. build.py
+imports at <code>/api/js/VERSION/deox_test.js</code> and
+<code>/api/js/VERSION/deox_host.js</code>, VERSION from the answer's
+<code>X-Deox-Version</code> (docs/playground-pages.md, step 3). build.py
 lists each exercise a page shows in <code>examples/index.json</code> with the
 kind <code>exercise</code>, its starter as <code>file</code> and its tests as <code>tests</code>, and
 puts "Do this exercise in the playground" under its <code>exercise=</code>

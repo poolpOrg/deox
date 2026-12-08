@@ -421,34 +421,6 @@
   "kind": "example"
  },
  {
-  "name": "page_other",
-  "file": "examples/todo/page_other.dx",
-  "title": "",
-  "wasm": false,
-  "kind": "example"
- },
- {
-  "name": "page_wasi",
-  "file": "examples/todo/page_wasi.dx",
-  "title": "The to-do list in a page: what its commands call there (the list kept in localStorage, the focus given to the field being edited, the address's fragment read), and main, which runs the component.",
-  "wasm": false,
-  "kind": "example"
- },
- {
-  "name": "todo",
-  "file": "examples/todo/todo.dx",
-  "title": "The to-do list every front-end framework is shown with (TodoMVC), as a component of std/ui (docs/components.md).",
-  "wasm": false,
-  "kind": "example"
- },
- {
-  "name": "todo_test",
-  "file": "examples/todo/todo_test.dx",
-  "title": "The to-do list without a page: messages go to update, and the state and the HTML of the view are what they should be.",
-  "wasm": false,
-  "kind": "example"
- },
- {
   "name": "tone",
   "file": "examples/tone.dx",
   "title": "A sine on the default audio output, at a frequency the main task sets while the audio thread plays it.",
@@ -476,20 +448,6 @@
   "wasm": true,
   "kind": "example",
   "first": 8
- },
- {
-  "name": "page",
-  "file": "examples/web/page.dx",
-  "title": "",
-  "wasm": false,
-  "kind": "example"
- },
- {
-  "name": "page_wasi",
-  "file": "examples/web/page_wasi.dx",
-  "title": "A page program (docs/js.md): a counter that fetches its greeting from the server beside the page, shows the type the server gave it, and counts the clicks on its button, with no JavaScript of its own.",
-  "wasm": true,
-  "kind": "example"
  },
  {
   "name": "wordcount",
@@ -1316,6 +1274,37 @@
   "preset": {
    "args": "--help",
    "files": {}
+  }
+ },
+ {
+  "name": "todo",
+  "file": "examples/todo",
+  "files": [
+   "examples/todo/todo.dx",
+   "examples/todo/page_other.dx",
+   "examples/todo/page_wasi.dx"
+  ],
+  "title": "A page: a to-do list",
+  "wasm": true,
+  "kind": "page",
+  "first": 11
+ },
+ {
+  "name": "web",
+  "file": "examples/web",
+  "files": [
+   "examples/web/page_wasi.dx",
+   "examples/web/page.dx"
+  ],
+  "title": "A page: a counter",
+  "wasm": true,
+  "kind": "page",
+  "first": 10,
+  "preset": {
+   "args": "",
+   "files": {
+    "greeting.txt": "hello from a file the playground gives the page\n"
+   }
   }
  },
  {
