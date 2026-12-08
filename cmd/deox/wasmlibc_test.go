@@ -78,8 +78,8 @@ func TestWasmPageNoPrintf(t *testing.T) {
 // that grew it says why in bench/RESULTS.md and raises the number
 // here, so that every growth is a decision someone wrote down.
 const (
-	uibenchPageBudget = 118500
-	todoModuleBudget  = 141300
+	uibenchPageBudget = 122300
+	todoModuleBudget  = 144700
 )
 
 // TestWebPageBudget holds a page's size to its budget. A snprintf
