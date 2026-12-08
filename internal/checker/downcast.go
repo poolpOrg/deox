@@ -48,7 +48,7 @@ func (c *Checker) downcast(callee *operand, e *ast.CallExpr) *operand {
 			if tn, isNamed := t.(*types.Named); isNamed && tn.Origin() == iface.Origin() {
 				c.errorf(e.At, "the value is a %s already: as? %s is always Some; use the value", iface, t)
 			} else {
-				c.errorf(e.At, "as? %s: as? reads a concrete type out of the box; from one interface to another is not built yet (#1345)", t)
+				c.errorf(e.At, "as? %s: as? reads a concrete type out of the box; as? to an interface is not built yet; pass the value where %s is wanted if its interface has %s's methods", t, t, t)
 			}
 			return c.invalidOp(e.At)
 		}
@@ -284,7 +284,7 @@ func (c *Checker) checkDowncastInstances() {
 			}
 			why := ""
 			if _, isIface := dynamicIface(b); isIface {
-				why = "from one interface to another is not built yet (#1345)"
+				why = "as? to an interface is not built yet"
 			} else if missing, ok := c.implements(b, dp.iface); !ok {
 				why = fmt.Sprintf("%s does not implement %s (%s)", b, dp.iface, missing)
 			} else if types.UnitKeyString(b) != types.KeyString(b) {

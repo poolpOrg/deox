@@ -1,0 +1,116 @@
+// An interface value given where another interface is wanted (#1345):
+// a box holding it, whose table forwards each method to the value's own
+// table. Kept, lent, passed on twice, and copied; a method that takes
+// its receiver takes the value out; as? and cause() read through the
+// boxes to the value first given. The Noisy behind them is dropped once
+// (TestLLVMBackend compares the backends line for line).
+interface Named {
+    fn name() -> string
+}
+
+interface Greeter {
+    fn name() -> string
+    fn hello() -> string
+}
+
+interface Closer {
+    fn close(own) -> string
+}
+
+interface Shutter {
+    fn close(own) -> string
+}
+
+struct Cat {
+    n: string
+}
+
+fn (c: Cat) name() -> string => c.n
+
+fn (c: Cat) hello() -> string => f"hello {c.n}"
+
+struct Door {
+    n: string
+}
+
+fn (d: own Door) drop() => println(f"drop door {d.n}")
+
+fn (d: Door) close() -> string {
+    let n = d.n
+    drop(d)
+    return f"closed {n}"
+}
+
+struct Noisy {
+    n: string
+}
+
+fn (n: own Noisy) drop() => println(f"drop {n.n}")
+
+fn (n: Noisy) name() -> string => n.n
+
+fn (n: Noisy) hello() -> string => f"hi {n.n}"
+
+fn show(n: Named) -> string => n.name()
+
+fn keep(n: Named) -> Named => n
+
+fn shut(s: Shutter) -> string => s.close()
+
+struct ParseError {
+    line: int
+}
+
+fn (e: ParseError) message() -> string => f"bad line {e.line}"
+
+interface Messager {
+    fn message() -> string
+}
+
+fn back(m: Messager) -> Error => m
+
+fn main() {
+    let g: Greeter = Cat{ n: "tom" }
+    // Lent: no box of its own.
+    println(show(g))
+    // Kept, and passed on again: two boxes deep.
+    let kept: Named = g
+    let again = keep(kept.copy())
+    println(f"{kept.name()} {again.name()}")
+    // as? reads the Cat through both boxes.
+    match again as? Cat {
+        Some(c) => println(f"as? {c.n}")
+        None    => println("as? none")
+    }
+    // A copy of the converted value.
+    let copied = kept
+    println(f"copied {copied.name()}")
+    // A method that takes its receiver, through the forwarding box.
+    let c: Closer = Door{ n: "front" }
+    println(shut(c))
+    // The Noisy behind two conversions is dropped once.
+    {
+        let gn: Greeter = Noisy{ n: "noisy" }
+        let nn: Named = gn.copy()
+        println(f"{nn.name()} {gn.hello()}")
+    }
+    // cause() through a conversion: an Error passed on as a Messager and
+    // back as an Error.
+    let r: Result[int, ParseError] = Err(ParseError{ line: 3 })
+    match r.wrap("loading") {
+        Ok(_)  => { }
+        Err(e) => {
+            let m: Messager = e
+            let e2 = back(m)
+            println(e2.message())
+            match e2.cause() {
+                Some(inner) => match inner as? ParseError {
+                    Some(p) => println(f"cause line {p.line}")
+                    None    => println("cause other")
+                }
+                None        => println("no cause")
+            }
+        }
+    }
+    println("end")
+}

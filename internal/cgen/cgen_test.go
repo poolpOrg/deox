@@ -941,6 +941,14 @@ func TestPrograms(t *testing.T) {
 			wantOut: "lent 1 1\ndrop lent\ngiven 1 1\ndrop given\nbound 1 1\ndrop bound\nreturned 1 1\ndrop returned\nored 1 1\ndrop spare\ndrop ored\nlisted 1 1 1\ndrop listed\nend\n",
 		},
 		{
+			// An interface value given where another interface is wanted
+			// (#1345): lent, kept, passed on twice, copied, a method that
+			// takes the value, and as? and cause() through the boxes.
+			file:    "ifaceconv.dx",
+			dir:     "testdata",
+			wantOut: "tom\ntom tom\nas? tom\ncopied tom\ndrop door front\nclosed front\nnoisy hi noisy\ndrop noisy\nloading: bad line 3\ncause line 3\nend\n",
+		},
+		{
 			// The early-exit matrix (earlyexit_test.go): each shape, way
 			// out and kind of operand; its drops are compared with the
 			// LLVM backend's line for line in TestLLVMBackend.
@@ -2304,6 +2312,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/inlineasm.dx", must: true},
 		{file: "testdata/clones.dx", must: true},
 		{file: "testdata/earlyexit.dx", must: true},
+		{file: "testdata/ifaceconv.dx", must: true},
 		{file: "testdata/capturecopy.dx", must: true},
 		{file: "testdata/downcast.dx", must: true},
 		{file: "testdata/earlyexitmatrix.dx", must: true},

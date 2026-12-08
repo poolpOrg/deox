@@ -4670,6 +4670,12 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 	}
 	name := g.uniqueName("dxv_" + g.mangle(iface) + "_" + g.mangle(concrete))
 	g.helpers[key] = name
+	if inner, ok := dynamicIfaceOf(concrete); ok {
+		// An interface value where another interface is wanted: a box
+		// holding it, whose table forwards to its own (#1345).
+		g.forwardTable(name, iface, inner)
+		return name
+	}
 	it := iface.Underlying().(*types.Interface)
 	box := g.boxName(concrete)
 	g.debugVtable(name, iface, concrete, box)
