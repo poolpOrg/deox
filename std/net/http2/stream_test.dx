@@ -254,3 +254,54 @@ fn read_then_drop(cc: ClientConn, base: string, path: string, n: int) -> ()! {
     cc.close()
     return Ok
 }
+
+// A producer whose trailers come from data that holds a line break.
+struct Forged : http.Trailing {
+    done: bool
+    value: string
+}
+
+fn (f: mut Forged) next(stop: chan ()) -> Result[string?, http.Error] {
+    if f.done { return Ok(None) }
+    f.done = true
+    return Ok(Some("body\n"))
+}
+
+fn (f: Forged) trailers() -> http.Headers {
+    let mut h = http.headers()
+    if f.value.len() > 0 { h.set("Grpc-Message", f.value) } else { h.set("Content-Length", "5") }
+    return h
+}
+
+struct ForgedTrailers : http.Handler {
+    value: string
+}
+
+fn (t: ForgedTrailers) handle(req: http.Request) -> http.Response {
+    return http.streaming_trailed(200, "text/plain", Forged{ done: false, value: t.value })
+}
+
+// A producer's trailers are held to what a response's own are once
+// they are known: a value with CR and LF, which a proxy to HTTP/1.1
+// would write as lines of their own, or a field that frames the
+// message, resets the stream and is never encoded (hunt-17, H17-3).
+@test fn a_producers_bad_trailers_reset_the_stream() -> ()! {
+    for value in ["x\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nowned", ""] {
+        let l = net.listen("127.0.0.1:0") or panic("listen")
+        let addr = l.addr()
+        let g = task.group()
+        let mut listener = Some(l)
+        let h = ForgedTrailers{ value: value }
+        g.start(fn() { if let Some(l) = listener.take() { discard serve(l, h) } })
+        let cc = connect(net.dial(addr) or panic("dial"), client())
+        let (_, body) = cc.open(req_for(f"http://{addr}", "/"), chan ()(1))?
+        let mut b = body
+        match rest(&b) {
+            Ok(got) => panic(f"the body ended whole, trailers {b.trailers().len()}: {got}")
+            Err(_)  => { }
+        }
+        assert(b.trailers().len() == 0, "the trailers were sent")
+        cc.close()
+    }
+    return Ok
+}

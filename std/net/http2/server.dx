@@ -172,7 +172,19 @@ fn reply(resp: http.Response, id: u32, results: chan Out, gone: chan (), w: http
             }
         }
         let data = piece or {
-            discard tell(results, gone, w, End(id: id, failed: false, trailers: resp.produced_trailers()))
+            // The producer's trailers come after the response was
+            // checked: a set that may not go on the wire resets the
+            // stream rather than going out (hunt-17, H17-3).
+            let late = resp.produced_trailers()
+            match http.check_trailers(late) {
+                Ok(_)  => {
+                    discard tell(results, gone, w, End(id: id, failed: false, trailers: late))
+                }
+                Err(e) => {
+                    log.warn(f"http2: a streaming response's trailers: {e.message()}")
+                    discard tell(results, gone, w, End(id: id, failed: true, trailers: http.headers()))
+                }
+            }
             return
         }
         if !tell(results, gone, w, Piece(id: id, data: data)) { return }
