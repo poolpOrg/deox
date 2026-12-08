@@ -1342,21 +1342,31 @@ fn dial_race(peers: List[string], c: ClientConfig, lim: Limits, stop: chan ()) -
                 }
             }
         }
-        let more = conns.len() + errs.len() < n
-        select {
-            got = <-ended => {
-                let idx = got or break
-                answered += 1
-                match conns[idx].closure() {
-                    None    => won = idx
-                    Some(e) => {
-                        errs.push((idx, e))
-                        start_next = true
-                    }
+        // With an address left to start, its delay is a third way out;
+        // with none, no timer is made (one made by time.after lives
+        // until it fires).
+        let mut got: int? = None
+        if conns.len() + errs.len() < n {
+            select {
+                r = <-ended                 => got = Some(r or break)
+                <-time.after(attempt_delay) => start_next = true
+                <-stop                      => by_caller = true
+            }
+        } else {
+            select {
+                r = <-ended => got = Some(r or break)
+                <-stop      => by_caller = true
+            }
+        }
+        if let Some(idx) = got {
+            answered += 1
+            match conns[idx].closure() {
+                None    => won = idx
+                Some(e) => {
+                    errs.push((idx, e))
+                    start_next = true
                 }
             }
-            <-time.after(if more { attempt_delay } else { 3600 * time.second }) => start_next = true
-            <-stop => by_caller = true
         }
     }
     close(cancel)
