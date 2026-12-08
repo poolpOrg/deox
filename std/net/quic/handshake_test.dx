@@ -135,16 +135,18 @@ fn pump(c: mut Handshake, s: mut Handshake, ce: mut End, se: mut End, tamper: fn
     }
 }
 
+// Copies of the secrets, so that the handshake stays their one holder
+// and wipes them where they lie.
 fn record(e: mut End, level: Level, suite: Suite, read: string, write: string) {
     e.suite = suite
     match level {
         Handshake   => {
-            e.hs_read = read
-            e.hs_write = write
+            e.hs_read = own_bytes(read)
+            e.hs_write = own_bytes(write)
         }
         Application => {
-            e.ap_read = read
-            e.ap_write = write
+            e.ap_read = own_bytes(read)
+            e.ap_write = own_bytes(write)
         }
         Initial     => assert(false, "no secrets at the Initial level")
     }

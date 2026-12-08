@@ -66,6 +66,7 @@ import "crypto/aead"
 import "crypto/aes"
 import "crypto/hmac"
 import "crypto/internal/aesgcm_hw"
+import "crypto/subtle"
 import "internal/ct"
 
 /// The size of a key in bytes for AES-256-GCM; `seal` and `new` also
@@ -109,6 +110,22 @@ pub struct Cipher {
     // The round keys of the same, for sealing with CTR and GHASH in one
     // loop.
     keys: ref aesgcm_hw.Keys?
+}
+
+/// Overwrites the keys this Cipher holds with zeros, where they lie:
+/// the block cipher's round keys (aes.Cipher.wipe) and the hash key H
+/// with its powers. It is explicit: a Cipher is a value, and a copy
+/// keeps its own, which this does not reach. The keys of the wide
+/// instructions, which copies share on the heap, are not wiped yet.
+pub fn (c: mut Cipher) wipe() {
+    c.block.wipe()
+    subtle.wipe(&c.h0)
+    subtle.wipe(&c.h1)
+    subtle.wipe(&c.h0r)
+    subtle.wipe(&c.h1r)
+    subtle.wipe(&c.h2)
+    subtle.wipe(&c.h2r)
+    subtle.wipe(&c.hp)
 }
 
 fn convert[T](r: Result[T, aes.Error]) -> Result[T, aead.Error] {

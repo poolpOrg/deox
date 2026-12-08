@@ -100,16 +100,6 @@ fn decode_ticket_state(s: string) -> TicketState? {
     return Some(TicketState{ id: own_bytes(id), suite: suite, psk: own_bytes(psk), issued: issued as int, age_add: age_add, name: own_bytes(name), alpn: own_bytes(alpn), early: early == 1, params: own_bytes(params) })
 }
 
-// The bytes of s in a buffer that no other string shares, which
-// subtle.wipe_string zeroes where it lies. A piece of a string, or a
-// copy of one, shares its buffer, and a wipe of either writes nothing
-// and returns false.
-fn own_bytes(s: string) -> string {
-    let mut o = ""
-    o.push(s)
-    return o
-}
-
 // A ticket key's ID: the first bytes of its hash, so that a ticket
 // names the key that opens it.
 fn ticket_key_id(key: string) -> string => sha256.sum(key)[..ticket_key_id_len]

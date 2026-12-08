@@ -71,6 +71,7 @@
 // S-box circuit is Boyar and Peralta's.
 
 import "crypto/internal/aesgcm_hw"
+import "crypto/subtle"
 import "encoding/binary"
 import marks "internal/ct"
 
@@ -628,6 +629,13 @@ fn (c: Cipher) decrypt_words(w: mut [16]Secret[u32]) {
 /// One block of 16 bytes, encrypted. This is the bare cipher, for
 /// constructions built from it; it is not a way to encrypt data, for
 /// which see the overview.
+/// Overwrites the round keys this Cipher holds with zeros, where they
+/// lie: those in bitsliced form. A wiped Cipher is not to be used
+/// again. It is explicit: a Cipher is a value, and a copy keeps its own
+/// round keys, which this does not reach. The round keys of the CPU's
+/// instructions, which copies share on the heap, are not wiped yet.
+pub fn (c: mut Cipher) wipe() => subtle.wipe(&c.sk)
+
 pub fn (c: Cipher) encrypt_block(block: string) -> string! {
     if block.len() != block_size { return Err(BlockLength(got: block.len())) }
     if hw() {

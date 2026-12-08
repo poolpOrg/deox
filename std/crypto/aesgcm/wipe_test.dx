@@ -1,0 +1,12 @@
+// Cipher.wipe zeroes the block cipher's round keys and the hash key H
+// with its powers where they lie.
+
+@test fn wipe_zeroes_the_keys_held() {
+    let mut c = new("0123456789abcdef") or panic("a key of 16 bytes")
+    assert(c.h0 != 0 || c.h1 != 0, "H before the wipe")
+    c.wipe()
+    assert(c.h0 == 0 && c.h1 == 0 && c.h0r == 0 && c.h1r == 0 && c.h2 == 0 && c.h2r == 0, "H and its reflections after the wipe")
+    for i in 0..c.hp.len() {
+        for j in 0..2 { assert(c.hp[i][j] == 0, f"power {i} of H after the wipe") }
+    }
+}
