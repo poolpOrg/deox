@@ -2816,7 +2816,12 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 				return fmt.Sprintf("method %s has the wrong type: %s, the interface wants %s; %s", m.Name, have, want, why), false
 			}
 		}
-		if (want.Result == nil) != (have.Result == nil) || (want.Result != nil && !types.Unify(want.Result, have.Result, binds)) || want.ResultBorrow != have.ResultBorrow {
+		// A method whose result lies by its body stands for one that
+		// returns it owned: its entry in the interface's table copies
+		// it (#608 step 11, part 2b-ii), and a call through a bound
+		// copies it in each instance.
+		lies := ref.fn != nil && ref.fn.LiesInferred && have.ResultBorrow && !want.ResultBorrow
+		if (want.Result == nil) != (have.Result == nil) || (want.Result != nil && !types.Unify(want.Result, have.Result, binds)) || (want.ResultBorrow != have.ResultBorrow && !lies) {
 			return fmt.Sprintf("method %s has the wrong type: %s, the interface wants %s", m.Name, have, want), false
 		}
 	}
