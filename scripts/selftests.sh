@@ -51,7 +51,7 @@ for src in examples/*.dx; do
 	if ! grep -q '"selftest"' "$src"; then
 		continue
 	fi
-	if [ -n "$skip" ] && printf '%s\n' "$name" | grep -Eq -- "^($skip)\$"; then
+	if [ -n "$skip" ] && grep -Eq -- "^($skip)\$" <<< "$name"; then
 		skipped+=("$name")
 		continue
 	fi
