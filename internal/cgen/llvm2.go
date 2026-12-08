@@ -2102,7 +2102,15 @@ func (l *llGen) forIter0(s *ast.ForStmt, ii *checker.IterInfo) {
 		} else {
 			v := l.expr(s.Iter, nil)
 			if l.isScalar(itT) {
-				itPtr = l.allocaFor(itT, "it")
+				// A handle the loop now owns, as its sibling below owns
+				// an aggregate: taken from its temporary, which the first
+				// turn's flush would otherwise drop under the loop. In a
+				// slot of the frame, which the panic handler drops it
+				// from (scalarResult's reason): a plain alloca is not
+				// there.
+				_, a := l.scalarLayout(itT)
+				itPtr = l.alloca(l.mem(itT), a, "it")
+				v = l.consume(v, s.Iter)
 				l.store(itT, itPtr, v.v)
 			} else {
 				itPtr = l.allocaFor(itT, "it")
@@ -2125,7 +2133,24 @@ func (l *llGen) forIter0(s *ast.ForStmt, ii *checker.IterInfo) {
 		head, body, done := l.label("fornext"), l.label("nextbody"), l.label("endfornext")
 		l.emit("br label %%%s", head)
 		l.block(head)
-		o := l.callWithVals(ii.NextFn, nextInst, []llVal{{t: itT, v: itPtr, place: true}}, nil)
+		// next's receiver: the iterator's own storage, or, for a ref
+		// mut T iterated, the T behind the handle, held exclusively for
+		// the call as a mut method call through a handle holds it.
+		recv := llVal{t: itT, v: itPtr, place: true}
+		held := ""
+		if ii.Derefs > 0 {
+			hv := l.load(itT, itPtr)
+			base, elem := l.derefPtr(hv, itT)
+			recv = llVal{t: elem, v: base, place: true}
+			if isMutRef(itT) {
+				l.emit("call void @%s(ptr %s, i32 0)", l.xlBridgeN("begin"), hv)
+				held = hv
+			}
+		}
+		o := l.callWithVals(ii.NextFn, nextInst, []llVal{recv}, nil)
+		if held != "" {
+			l.emit("call void @%s(ptr %s, i32 0)", l.xlBridgeN("end"), held)
+		}
 		var isSome, payload string
 		if pt, niche := l.g.optNiche(optT); niche {
 			isSome = l.tmp()
