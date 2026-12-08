@@ -50,7 +50,14 @@ jobs:
       actions: read
       contents: read
     outputs:
-      due: ${{ steps.due.outputs.due }}
+      # Each job is due on its own: one job's done stamp does not hide
+      # another's timeout for a week. `all` is set when every job is
+      # decided alike (a run asked for, switched off, not main's push).
+      macos_suite: ${{ steps.due.outputs.macos_suite || steps.due.outputs.all }}
+      freebsd: ${{ steps.due.outputs.freebsd || steps.due.outputs.all }}
+      windows_suite: ${{ steps.due.outputs.windows_suite || steps.due.outputs.all }}
+      sanitizer: ${{ steps.due.outputs.sanitizer || steps.due.outputs.all }}
+      sanitize_thread: ${{ steps.due.outputs.sanitize_thread || steps.due.outputs.all }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,13 +69,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
+          PERIODIC: ${{ vars.CI_PERIODIC }}
           RUN_EVENT: ${{ github.event.workflow_run.event }}
           RUN_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
           THIS_REPO: ${{ github.repository }}
           WORKFLOW: ${{ github.workflow_ref }}
         run: |
+          # The repository variable CI_PERIODIC set to off stops the periodic
+          # work (fuzz.yml, pools.yml, platforms.yml, asan-llvm.yml) but for a
+          # run asked by hand or a pull request's.
+          if [ "$PERIODIC" = off ] && { [ "$EVENT" = workflow_run ] || [ "$EVENT" = schedule ]; }; then
+            echo "not due: CI_PERIODIC is off"
+            echo "all=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ "$EVENT" != workflow_run ]; then
-            echo "due=true" >> "$GITHUB_OUTPUT"
+            echo "all=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # Only main's own pushes: workflow_run's branch filter matches the
@@ -76,21 +92,23 @@ jobs:
           # main would start this run in this repository too.
           if [ "$RUN_EVENT" != push ] || [ "$RUN_REPO" != "$THIS_REPO" ]; then
             echo "not due: started by a $RUN_EVENT run of $RUN_REPO, not a push to this repository's main"
-            echo "due=false" >> "$GITHUB_OUTPUT"
+            echo "all=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "${{ vars.CI_PLATFORMS == 'on' }}" != true ]; then
             echo "not due: switched off"
-            echo "due=false" >> "$GITHUB_OUTPUT"
+            echo "all=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          due=$(scripts/ci-due.sh platforms 168)
-          echo "due=$due" >> "$GITHUB_OUTPUT"
+          for job in macos-suite freebsd windows-suite sanitizer sanitize-thread; do
+            due=$(scripts/ci-due.sh "platforms-$job" 168)
+            echo "${job//-/_}=$due" >> "$GITHUB_OUTPUT"
+          done
 
   macos-suite:
     name: macOS (${{ matrix.name }})
     needs: due
-    if: ${{ needs.due.outputs.due == 'true' }}
+    if: ${{ needs.due.outputs.macos_suite == 'true' }}
     runs-on: macos-15
     timeout-minutes: 90
     # The driver's tests and the backends', split as on Linux. They have
@@ -117,10 +135,10 @@ jobs:
           persist-credentials: false
       # Started, for scripts/ci-due.sh: a job that never finishes (a
       # timeout) is then tried again after six hours, not at every push.
-      - if: ${{ github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
+      - if: ${{ github.ref == 'refs/heads/main' && needs.due.outputs.macos_suite == 'true' }}
         uses: ./.github/actions/due-stamp
         with:
-          key: due-platforms-start-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          key: due-platforms-macos-suite-start-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}-${{ strategy.job-index }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -166,15 +184,15 @@ jobs:
       # Done, for scripts/ci-due.sh: saved on main whether the job passed
       # or failed, and not when it was cancelled or ran out of time (no
       # step runs then).
-      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
+      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.macos_suite == 'true' }}
         uses: ./.github/actions/due-stamp
         with:
-          key: due-platforms-done-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          key: due-platforms-macos-suite-done-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}-${{ strategy.job-index }}
 
   freebsd:
     name: FreeBSD (build, check, std tests)
     needs: due
-    if: ${{ needs.due.outputs.due == 'true' }}
+    if: ${{ needs.due.outputs.freebsd == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     # In a virtual machine on the Linux runner. It has never run: it
@@ -186,10 +204,10 @@ jobs:
           persist-credentials: false
       # Started, for scripts/ci-due.sh: a job that never finishes (a
       # timeout) is then tried again after six hours, not at every push.
-      - if: ${{ github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
+      - if: ${{ github.ref == 'refs/heads/main' && needs.due.outputs.freebsd == 'true' }}
         uses: ./.github/actions/due-stamp
         with:
-          key: due-platforms-start-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          key: due-platforms-freebsd-start-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}-${{ strategy.job-index }}
       - uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
         with:
           usesh: true
@@ -312,15 +330,15 @@ jobs:
       # Done, for scripts/ci-due.sh: saved on main whether the job passed
       # or failed, and not when it was cancelled or ran out of time (no
       # step runs then).
-      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
+      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.freebsd == 'true' }}
         uses: ./.github/actions/due-stamp
         with:
-          key: due-platforms-done-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          key: due-platforms-freebsd-done-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}-${{ strategy.job-index }}
 
   windows-suite:
     name: Windows (${{ matrix.name }})
     needs: due
-    if: ${{ needs.due.outputs.due == 'true' }}
+    if: ${{ needs.due.outputs.windows_suite == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 90
     # The driver's tests, the programs of the backends' suite and the
@@ -351,10 +369,10 @@ jobs:
           persist-credentials: false
       # Started, for scripts/ci-due.sh: a job that never finishes (a
       # timeout) is then tried again after six hours, not at every push.
-      - if: ${{ github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
+      - if: ${{ github.ref == 'refs/heads/main' && needs.due.outputs.windows_suite == 'true' }}
         uses: ./.github/actions/due-stamp
         with:
-          key: due-platforms-start-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          key: due-platforms-windows-suite-start-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}-${{ strategy.job-index }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -402,15 +420,15 @@ jobs:
       # Done, for scripts/ci-due.sh: saved on main whether the job passed
       # or failed, and not when it was cancelled or ran out of time (no
       # step runs then).
-      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
+      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.windows_suite == 'true' }}
         uses: ./.github/actions/due-stamp
         with:
-          key: due-platforms-done-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          key: due-platforms-windows-suite-done-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}-${{ strategy.job-index }}
 
   sanitizer:
     name: std tests under ASan and UBSan
     needs: due
-    if: ${{ needs.due.outputs.due == 'true' }}
+    if: ${{ needs.due.outputs.sanitizer == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     # Every package of the standard library, its tests built with
@@ -440,10 +458,10 @@ jobs:
           persist-credentials: false
       # Started, for scripts/ci-due.sh: a job that never finishes (a
       # timeout) is then tried again after six hours, not at every push.
-      - if: ${{ github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
+      - if: ${{ github.ref == 'refs/heads/main' && needs.due.outputs.sanitizer == 'true' }}
         uses: ./.github/actions/due-stamp
         with:
-          key: due-platforms-start-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          key: due-platforms-sanitizer-start-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}-${{ strategy.job-index }}
       - uses: ./.github/actions/go
         with:
           name: sanitizer
@@ -462,15 +480,15 @@ jobs:
       # Done, for scripts/ci-due.sh: saved on main whether the job passed
       # or failed, and not when it was cancelled or ran out of time (no
       # step runs then).
-      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
+      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.sanitizer == 'true' }}
         uses: ./.github/actions/due-stamp
         with:
-          key: due-platforms-done-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          key: due-platforms-sanitizer-done-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}-${{ strategy.job-index }}
 
   sanitize-thread:
     name: std tests under TSan
     needs: due
-    if: ${{ needs.due.outputs.due == 'true' }}
+    if: ${{ needs.due.outputs.sanitize_thread == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     # The packages of the standard library whose tests run tasks, built
@@ -486,10 +504,10 @@ jobs:
           persist-credentials: false
       # Started, for scripts/ci-due.sh: a job that never finishes (a
       # timeout) is then tried again after six hours, not at every push.
-      - if: ${{ github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
+      - if: ${{ github.ref == 'refs/heads/main' && needs.due.outputs.sanitize_thread == 'true' }}
         uses: ./.github/actions/due-stamp
         with:
-          key: due-platforms-start-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          key: due-platforms-sanitize-thread-start-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}-${{ strategy.job-index }}
       - uses: ./.github/actions/go
         with:
           name: sanitize-thread
@@ -508,7 +526,7 @@ jobs:
       # Done, for scripts/ci-due.sh: saved on main whether the job passed
       # or failed, and not when it was cancelled or ran out of time (no
       # step runs then).
-      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
+      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.sanitize_thread == 'true' }}
         uses: ./.github/actions/due-stamp
         with:
-          key: due-platforms-done-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          key: due-platforms-sanitize-thread-done-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}-${{ strategy.job-index }}
