@@ -97,7 +97,22 @@ part to review:
 - `localStorage`, which an opaque origin does not have: see the open
   questions, since examples/todo keeps its list there.
 
-What it is not kept from: using the reader's CPU and memory. A loop
+What it is not kept from, first: sending out what the reader gives
+the program. The frame can navigate itself (`location`, a link
+without a target, a meta refresh), which no policy directive and no
+sandbox token stops in today's browsers, and that one request can
+carry in its address what the program was given: what the reader
+typed into it, its standard input, its arguments and its files. A
+shared program is someone else's code. Nothing else of the reader's
+can go: not the playground's page, not the programs kept in its
+storage, not cookies or storage, since the frame's origin is null;
+and the request carries no referrer, so not the shared address
+either. The playground sees the frame's second load and drops the
+frame, saying so, which stops what the page would do next but not the
+request that left. DNS prefetch, which no policy governs either, is
+turned off in the frame's document, which Chromium holds to.
+
+What it is not kept from, besides: using the reader's CPU and memory. A loop
 that never ends freezes a text program's tab today, and will freeze
 the frame, which a browser may or may not run in another process.
 That is unchanged.
@@ -414,7 +429,15 @@ Each step is a pull request that leaves the playground working.
    Last it runs the program again, puts the previous Run's frame back
    in the playground, where it loads its bootstrap again, and has it
    post output and an exit status: the playground's status and text
-   pane do not change.
+   pane do not change. And last the program's page navigates its own
+   frame to an address of the service: the playground drops the frame
+   and says so. The request reaches the service before that, which the
+   test logs and does not hold: it is what no browser lets the
+   playground stop (see "Where a page program runs"). The frame has
+   `referrerpolicy="no-referrer"` and a document whose referrer policy
+   is the same, and DNS prefetch off. The playground's About says what
+   a shared program can send, and a shared address, when it opens,
+   says it in the status line.
 
    The host and the test runner are versioned with the standard
    library's files, as the values lane asked on reading step 2: the

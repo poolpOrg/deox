@@ -764,7 +764,7 @@ func (s *server) warmFiles(dir string) (map[string]string, error) {
 		if !e.Type().IsRegular() || !fileName.MatchString(name) {
 			return nil, fmt.Errorf("%s is not a plain file of a program", name)
 		}
-		data, err := os.ReadFile(filepath.Join(dir, name))
+		data, err := readPlain(filepath.Join(dir, name))
 		if err != nil {
 			return nil, err
 		}
@@ -778,6 +778,33 @@ func (s *server) warmFiles(dir string) (map[string]string, error) {
 		return nil, fmt.Errorf("%d bytes, over the %d a program may have", total, s.opts.MaxSource)
 	}
 	return files, nil
+}
+
+// readPlain reads path when it is a regular file and not a link, and
+// what was opened is the file that was looked at: a link put in its
+// place between the two is refused, without O_NOFOLLOW, which not every
+// system the service builds for has.
+func readPlain(path string) ([]byte, error) {
+	before, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !before.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a plain file", filepath.Base(path))
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !os.SameFile(before, opened) {
+		return nil, fmt.Errorf("%s changed while it was read", filepath.Base(path))
+	}
+	return io.ReadAll(io.LimitReader(f, 1<<20))
 }
 
 // stdJS is GET /api/js/VERSION/PATH: a file of servedJS, the standard

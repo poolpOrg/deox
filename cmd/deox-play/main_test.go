@@ -736,6 +736,11 @@ func TestWarm(t *testing.T) {
 	write("web/page_test.dx", "BADPKG: a test, which the warm-up leaves out\n")
 	write("broken/page.dx", "BADPKG\n")
 	write("notes.txt", "not a program\n")
+	// A link among a program's files: the program is refused whole.
+	write("linked/page.dx", "// PAGE\n")
+	if err := os.Symlink(filepath.Join(dir, "web", "page_wasi.dx"), filepath.Join(dir, "linked", "page_wasi.dx")); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Symlink(filepath.Join(dir, "web"), filepath.Join(dir, "link")); err != nil {
 		t.Fatal(err)
 	}
@@ -767,8 +772,8 @@ func TestWarm(t *testing.T) {
 	}
 	post(t, srv, "/api/compile", "fn main() {}\n")
 	waitFor("\nwarmed 1\n")
-	if body := health(); strings.Contains(body, "\nwarm_failed 0\n") {
-		t.Errorf("the broken program was not counted: %q", body)
+	if body := health(); strings.Contains(body, "\nwarm_failed 0\n") || strings.Contains(body, "\nwarm_failed 1\n") {
+		t.Errorf("the broken program and the one with a link were not both counted: %q", body)
 	}
 	page := `{"files": {"page.dx": "// PAGE\n", "page_wasi.dx": "fn main() {}\n"}}`
 	// Two visitor builds go through a cache of one entry; the warmed

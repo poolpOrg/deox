@@ -244,6 +244,7 @@ async function initialSource() {
       setSource(s.src || "", s.name || "shared.dx");
       setExercise(s.tests ? { tests: s.tests } : null);
       if (s.pkg) setPackage(s.pkg);
+      say("a shared program is someone else's code: what you type into it, or give it in Inputs, can be sent elsewhere");
       args.value = s.args || "";
       stdin.value = s.stdin || "";
       files.clear();
@@ -540,6 +541,10 @@ function frameDocument(api, nonce) {
   ].join("; ");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">` +
     `<meta http-equiv="Content-Security-Policy" content="${policy}">` +
+    // No referrer on what the frame asks for, and no DNS prefetch,
+    // which no policy governs: Chromium does not let a page turn it on
+    // again once it is off.
+    `<meta name="referrer" content="no-referrer"><meta http-equiv="x-dns-prefetch-control" content="off">` +
     `<style>body { font-family: system-ui, sans-serif; margin: 12px; }</style></head><body>` +
     `<script type="module" nonce="${nonce}">(${frameMain.toString()})();</script></body></html>`;
 }
@@ -561,6 +566,9 @@ function runPage(c, args, files) {
   const api = new URL(API + "/", location.href).href;
   const el = document.createElement("iframe");
   el.setAttribute("sandbox", "allow-scripts");
+  // A navigation of the frame must not carry this page's address, which
+  // for a shared program holds its source and its inputs.
+  el.setAttribute("referrerpolicy", "no-referrer");
   el.title = "The program's page";
   el.srcdoc = frameDocument(api, nonce);
   // A program that only computes with js has nothing to show; it runs
@@ -570,6 +578,18 @@ function runPage(c, args, files) {
   page.timer = setTimeout(() => {
     if (page && page.el === el && !page.ready) say("the program's page did not start", true);
   }, 10000);
+  // What no policy and no sandbox token stops: the frame navigating
+  // itself (location, a link without a target, a meta refresh). That
+  // request leaves before anything here can see it, and may carry what
+  // the program was given; what follows it is stopped: the first load
+  // is the frame's own document, and a second one drops the frame.
+  let loads = 0;
+  el.addEventListener("load", () => {
+    if (++loads < 2 || !page || page.el !== el) return;
+    dropPage();
+    append("the program's page navigated its frame away from the playground's document; the frame is stopped\n", "err");
+    say("stopped: the program's page navigated away", true);
+  });
   pageBox.append(el);
   pageBox.hidden = !draws;
   pageBox.parentElement.classList.toggle("has-page", draws);

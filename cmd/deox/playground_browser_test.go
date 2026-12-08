@@ -146,6 +146,15 @@ func TestPlaygroundPage(t *testing.T) {
 	if got.Forged != "" {
 		t.Errorf("the playground took a message from a previous Run's frame: %s", got.Forged)
 	}
+	if got.SelfNav != "no frame, stopped: the program's page navigated away" {
+		t.Errorf("after the program's page navigated its frame: %q", got.SelfNav)
+	}
+	// What no browser stops: that one request leaves. Said, not held.
+	if strings.Contains(srvLog.String(), "/api/probe-self") {
+		t.Logf("the frame's navigation reached the service before the frame was dropped, as docs/playground-pages.md says")
+	} else {
+		t.Logf("the frame's navigation did not reach the service")
+	}
 }
 
 // lockedBuffer is a buffer a process writes while the test reads it.
@@ -181,6 +190,9 @@ type playgroundSeen struct {
 	// Forged is what the playground took from a previous Run's frame,
 	// or "" when it took nothing.
 	Forged string
+	// SelfNav is the playground after the program's page navigated its
+	// own frame: whether the frame is still there, and the status.
+	SelfNav string
 }
 
 // drivePlayground opens url in a headless Chromium over DevTools,
@@ -405,6 +417,27 @@ func drivePlayground(t *testing.T, chrome, profile, url, service string) (playgr
 	time.Sleep(time.Second)
 	if after := eval(0, `document.getElementById("status").textContent + "|" + document.getElementById("out").textContent`); after != before {
 		seen.Forged = fmt.Sprintf("before %q, after %q", before, after)
+	}
+
+	// The program's page navigates its own frame, which no policy and
+	// no sandbox token stops: the playground must drop the frame and
+	// say so. Last, since it ends the frame.
+	var current int
+	json.Unmarshal(must(call(s, "Page.getFrameTree", map[string]any{})), &tree)
+	for _, f := range tree.FrameTree.ChildFrames {
+		if c, ok := frameContexts[f.Frame.ID]; ok && eval(c, `document.getElementById("app") ? "app" : "none"`) == "app" {
+			current = c
+		}
+	}
+	if current == 0 {
+		t.Fatalf("no frame of the second Run\n%s", logged.String())
+	}
+	eval(current, `location.href = `+at("probe-self")+`, ""`)
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		seen.SelfNav = eval(0, `(document.querySelector("#page iframe") ? "a frame, " : "no frame, ") + document.getElementById("status").textContent`)
+		if strings.HasPrefix(seen.SelfNav, "no frame") {
+			break
+		}
 	}
 	return seen, logged.String() + "Chromium logged:\n" + stderr.String()
 }
