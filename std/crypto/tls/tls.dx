@@ -1295,6 +1295,11 @@ pub struct Listener {
     ctx: Context
 }
 
+/// Whether the listener's servers require a client certificate
+/// (Config.require_client_cert): a program that serves the same site
+/// another way, over HTTP/3 say, must not serve it there without one.
+pub fn (l: Listener) requires_client_cert() -> bool => l.ctx.inner.server && l.ctx.inner.verify
+
 /// Listens on "host:port" for TLS clients; config names the server's
 /// certificate and key.
 pub fn listen(addr: string, config: Config) -> Listener! {
