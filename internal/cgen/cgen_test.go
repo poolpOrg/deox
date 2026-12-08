@@ -426,6 +426,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: orbitWant,
 		},
 		{
+			file:    "ray.dx",
+			dir:     "../../examples",
+			args:    []string{"selftest"},
+			wantOut: "head on: t 4.000, normal 1.0, outside true\nfrom inside: t 1.000, outside false\npassing above: false\nreflected: 1.0 1.0 0.0\ninto glass: 28.13 degrees\nout of glass: false\nglass head on reflects 0.040\ntree over 480 spheres, 255 nodes: agrees on 2000 of 2000 rays, 982 hits\nrender 32x18: 576 pixels, mean 0.55 0.62 0.67\n",
+		},
+		{
 			file:    "orbit_plain.dx",
 			dir:     "testdata",
 			args:    []string{"selftest"},
@@ -1982,6 +1988,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../examples/lru.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/sim.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/orbit.dx", args: []string{"selftest"}, must: true},
+		{file: "../../examples/ray.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/big.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/tar.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/asm.dx", args: []string{"selftest"}, must: true},
