@@ -53,6 +53,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/poolpOrg/deox"
@@ -70,6 +71,7 @@ type options struct {
 	Cache     int           // compiled programs kept in memory
 	Revision  string        // the file that holds the commit the compiler was built from
 	Log       *log.Logger   // one line per API request; log.Default when nil
+	SlotWait  time.Duration // how long a build waits for a slot; slotWait when 0
 	// StdJS is the standard library's JavaScript by its path under js/,
 	// the only JavaScript a page program may come with; the compiler's
 	// own copy (deox.StdJS) when nil.
@@ -125,6 +127,12 @@ type server struct {
 	slots chan struct{}
 	cache *wasmCache
 	log   *log.Logger
+	// What the service has done since it started, for /api/health: the
+	// builds it ran, those it stopped at the timeout, and the requests
+	// it refused because every slot stayed taken. They say whether one
+	// slot and 20 s are enough before either is changed.
+	started                  time.Time
+	builds, timeouts, busies atomic.Int64
 }
 
 // newServer returns the handler for the API, and for the static files
@@ -136,10 +144,13 @@ func newServer(o options) http.Handler {
 	if o.Log == nil {
 		o.Log = log.Default()
 	}
+	if o.SlotWait == 0 {
+		o.SlotWait = slotWait
+	}
 	if o.StdJS == nil {
 		o.StdJS = deox.StdJS()
 	}
-	s := &server{opts: o, slots: make(chan struct{}, o.Jobs), cache: newWasmCache(o.Cache), log: o.Log}
+	s := &server{opts: o, slots: make(chan struct{}, o.Jobs), cache: newWasmCache(o.Cache), log: o.Log, started: time.Now()}
 	mux := http.NewServeMux()
 	mux.Handle("/api/compile", s.api(s.compile))
 	mux.Handle("/api/js/", s.api(s.stdJS))
@@ -231,7 +242,7 @@ func (s *server) compile(w http.ResponseWriter, r *http.Request) {
 		// A kind ahead of the bytes, as for the other keys, so that no
 		// body of one kind can take the cache entry of another.
 		key := sha256.Sum256(append([]byte("main\x00"), body...))
-		s.module(w, r, key, func(ctx context.Context) (built, []byte, error) { return s.build(ctx, body) })
+		s.module(w, r, key, "", func(ctx context.Context) (built, []byte, error) { return s.build(ctx, body) })
 		return
 	}
 	files, msg := readFiles(body)
@@ -239,7 +250,7 @@ func (s *server) compile(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, msg, http.StatusBadRequest)
 		return
 	}
-	s.module(w, r, filesKey("page", files), func(ctx context.Context) (built, []byte, error) { return s.buildPackage(ctx, files) })
+	s.module(w, r, filesKey("page", files), pageTimeoutNote, func(ctx context.Context) (built, []byte, error) { return s.buildPackage(ctx, files) })
 }
 
 // isJSON says whether a request's body is JSON by its content type.
@@ -343,7 +354,7 @@ func (e *ownJS) Error() string {
 // module answers a request for a module: from the cache by key, else
 // from build, run in one of the slots and under the timeout. A build
 // the compiler refused is a 422 with what it said.
-func (s *server) module(w http.ResponseWriter, r *http.Request, key [sha256.Size]byte, build func(context.Context) (built, []byte, error)) {
+func (s *server) module(w http.ResponseWriter, r *http.Request, key [sha256.Size]byte, timeoutNote string, build func(context.Context) (built, []byte, error)) {
 	if b, ok := s.cache.get(key); ok {
 		w.Header().Set("X-Cache", "hit")
 		s.writeModule(w, b)
@@ -355,12 +366,14 @@ func (s *server) module(w http.ResponseWriter, r *http.Request, key [sha256.Size
 	select {
 	case s.slots <- struct{}{}:
 		defer func() { <-s.slots }()
-	case <-time.After(slotWait):
+	case <-time.After(s.opts.SlotWait):
+		s.busies.Add(1)
 		http.Error(w, "the service is busy, try again in a moment", http.StatusTooManyRequests)
 		return
 	case <-r.Context().Done():
 		return
 	}
+	s.builds.Add(1)
 	b, out, err := build(r.Context())
 	var own *ownJS
 	switch {
@@ -369,7 +382,8 @@ func (s *server) module(w http.ResponseWriter, r *http.Request, key [sha256.Size
 		w.WriteHeader(http.StatusUnprocessableEntity)
 		io.WriteString(w, own.Error())
 	case errors.Is(err, context.DeadlineExceeded):
-		http.Error(w, fmt.Sprintf("the compile took longer than %s and was stopped", s.opts.Timeout), http.StatusGatewayTimeout)
+		s.timeouts.Add(1)
+		http.Error(w, fmt.Sprintf("the compile took longer than %s and was stopped%s", s.opts.Timeout, timeoutNote), http.StatusGatewayTimeout)
 	case err != nil:
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
@@ -385,6 +399,11 @@ func (s *server) module(w http.ResponseWriter, r *http.Request, key [sha256.Size
 		s.writeModule(w, b)
 	}
 }
+
+// pageTimeoutNote ends the timeout's message for a page program, whose
+// build is the longest the service runs (docs/playground-pages.md,
+// step 1): what is usual, and what to do.
+const pageTimeoutNote = "; a page program builds here in about 11 s, longer while the service builds another: try again in a moment"
 
 // writeModule answers with a module, and in X-Deox-JS the standard
 // library's JavaScript it imports, when it imports any: comma-separated
@@ -517,7 +536,7 @@ func (s *server) test(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "an exercise has a _test.dx file, and this one has none", http.StatusBadRequest)
 		return
 	}
-	s.module(w, r, filesKey("test", ex.Files), func(ctx context.Context) (built, []byte, error) {
+	s.module(w, r, filesKey("test", ex.Files), "", func(ctx context.Context) (built, []byte, error) {
 		wasm, out, err := s.buildTests(ctx, ex.Files)
 		return built{wasm: wasm}, out, err
 	})
@@ -688,6 +707,9 @@ func (s *server) health(w http.ResponseWriter, r *http.Request) {
 		if deploy := readCommit(filepath.Join(dir, "DEPLOY")); deploy != "" {
 			fmt.Fprintf(&b, "deploy %s\n", deploy)
 		}
+		// Since the service started: the builds, those stopped at the
+		// timeout, and the requests refused busy.
+		fmt.Fprintf(&b, "builds %d\ntimeouts %d\nbusy %d\nsince %d\n", s.builds.Load(), s.timeouts.Load(), s.busies.Load(), s.started.Unix())
 		// What the updater's self-update says of itself: a commit whose
 		// files failed their checks and were not installed, and a pin
 		// that stops it.

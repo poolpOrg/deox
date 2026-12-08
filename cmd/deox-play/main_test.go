@@ -304,6 +304,57 @@ func TestCompileTimeout(t *testing.T) {
 	}
 }
 
+// TestPageTimeoutNote: a page program stopped at the timeout is told
+// what a page build usually takes and what to do; a program that
+// prints keeps the plain message.
+func TestPageTimeoutNote(t *testing.T) {
+	srv := newTestServer(t, options{Timeout: 200 * time.Millisecond, StdJS: pageStd})
+	resp, body := postJSON(t, srv, "/api/compile", `{"files": {"page.dx": "SLOW"}}`)
+	if resp.StatusCode != http.StatusGatewayTimeout || !strings.Contains(body, "a page program builds here in about 11 s") {
+		t.Errorf("page timeout: status %d, body %q", resp.StatusCode, body)
+	}
+	if _, body := post(t, srv, "/api/compile", "SLOW"); strings.Contains(body, "page program") {
+		t.Errorf("a program that prints was told of page programs: %q", body)
+	}
+}
+
+// TestHealthCounters: /api/health counts, since the service started,
+// the builds it ran, those it stopped at the timeout, and the requests
+// it refused because the one slot stayed taken.
+func TestHealthCounters(t *testing.T) {
+	srv := newTestServer(t, options{Revision: filepath.Join(t.TempDir(), "REVISION"), Jobs: 1,
+		Timeout: 600 * time.Millisecond, SlotWait: 100 * time.Millisecond})
+	health := func() string {
+		t.Helper()
+		resp, err := http.Get(srv.URL + "/api/health")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		return string(body)
+	}
+	if body := health(); !strings.Contains(body, "\nbuilds 0\ntimeouts 0\nbusy 0\nsince ") {
+		t.Fatalf("a new service's counts: %q", body)
+	}
+	post(t, srv, "/api/compile", "fn main() {}\n")
+	// One build holds the slot past its timeout; one that comes while
+	// it does is refused busy.
+	done := make(chan struct{})
+	go func() {
+		post(t, srv, "/api/compile", "SLOW 1")
+		close(done)
+	}()
+	time.Sleep(200 * time.Millisecond)
+	if resp, _ := post(t, srv, "/api/compile", "SLOW 2"); resp.StatusCode != http.StatusTooManyRequests {
+		t.Errorf("a build while the slot was taken: status %d, want 429", resp.StatusCode)
+	}
+	<-done
+	if body := health(); !strings.Contains(body, "\nbuilds 2\ntimeouts 1\nbusy 1\n") {
+		t.Errorf("counts after one build, one timeout and one refusal: %q", body)
+	}
+}
+
 func TestFormat(t *testing.T) {
 	srv := newTestServer(t, options{})
 	const src = "fn   main() {}\n"
