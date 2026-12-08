@@ -397,7 +397,20 @@ fn (c: mut Core) stream_error(id: u32, code: int) {
     } else {
         c.remember(id, true)
     }
+    // A reset a server sends for the client's fault counts as one the
+    // client sent: a client that has the server reset its streams (a
+    // WINDOW_UPDATE of 0, DATA past the end of a stream) would otherwise
+    // start handlers without end at no cost to itself, past max_resets
+    // (the MadeYouReset shape; hunt-17, H17-4). A reset of the server's
+    // own doing, a handler that failed or a write that timed out, does
+    // not count, nor does a stream refused past max_streams, which
+    // started no handler.
+    if c.server && code != internal_error && code != cancel && code != refused_stream { c.count(0) }
 }
+
+// A server's: whether the stream is open and its body is made by a
+// producer (answer_fed).
+fn (c: Core) is_feeding(id: u32) -> bool => c.streams.contains(id) && c.streams[id].feeding
 
 // Sends a header block for a stream: HEADERS, and CONTINUATION when
 // it is longer than the peer's frames.
@@ -672,6 +685,16 @@ fn (c: mut Core) on_data(flags: u8, id: u32, payload: string) {
     // (consumed); its padding at once.
     st.credit += if st.streamed && !st.dropped { n - data.len() as int } else { n }
     if data.len() == 0 && !end { c.count(2) }
+    // A body past the length its head declared is malformed (RFC 9113
+    // section 8.1.1), and is refused as it arrives, before any of it
+    // reaches a handler that reads it as it comes and may pass it on
+    // under that length (hunt-17, H17-5).
+    if !st.dropped && st.declared >= 0 && st.body_len + data.len() > st.declared as int {
+        c.streams.insert(id, st)
+        c.stream_error(id, protocol_error)
+        c.refill()
+        return
+    }
     if st.streamed && !st.dropped {
         st.body_len += data.len()
         if data.len() > 0 { c.pieces.push_back((id, data)) }
@@ -708,18 +731,21 @@ fn (c: mut Core) on_data(flags: u8, id: u32, payload: string) {
 // response for its caller.
 fn (c: mut Core) message_end(st: Stream) {
     let mut s = st
-    s.recv_closed = true
-    s.recv_deadline = 0
-    if s.dropped {
-        if s.send_closed { c.retire(s, false) } else { c.streams.insert(s.id, s) }
-        return
-    }
-    let whole = s.declared < 0 || s.declared as int == s.body_len || (!c.server && (s.head_only || s.status == 304))
+    // Checked before the stream is marked as received in full, so that a
+    // streamed body that ends short of its length is told it was reset,
+    // rather than waited on for ever (hunt-17, H17-5).
+    let whole = s.dropped || s.declared < 0 || s.declared as int == s.body_len || (!c.server && (s.head_only || s.status == 304))
     if !whole {
         // A length that is not the body's: two readings of one message.
         let id = s.id
         c.streams.insert(id, s)
         c.stream_error(id, protocol_error)
+        return
+    }
+    s.recv_closed = true
+    s.recv_deadline = 0
+    if s.dropped {
+        if s.send_closed { c.retire(s, false) } else { c.streams.insert(s.id, s) }
         return
     }
     let body = if s.streamed { "" } else if s.body.len() == 1 { (s.body.get(0) or "") } else { strings.join(s.body, "") }
@@ -945,12 +971,17 @@ fn (c: mut Core) on_ping(flags: u8, id: u32, payload: string) {
         c.die(frame_size_error, "PING that is not 8 bytes")
         return
     }
-    if flags & flag_ack != 0 {
-        c.ping_acks.push_back(payload)
-        return
-    }
+    // An ACK is a control frame like any other: a peer can send them
+    // without end, asked for or not.
     c.count(1)
     if c.dead { return }
+    if flags & flag_ack != 0 {
+        // A server sends no PING, so an ACK to it answers nothing and is
+        // dropped. A client keeps it for the loop that matches it with
+        // the ping it sent (client.dx).
+        if !c.server { c.ping_acks.push_back(payload) }
+        return
+    }
     let least = c.lim.min_ping_interval.nanos()
     if c.server && least > 0 {
         if c.ping_at != 0 && c.now - c.ping_at < least {

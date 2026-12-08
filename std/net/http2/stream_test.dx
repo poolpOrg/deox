@@ -254,3 +254,44 @@ fn read_then_drop(cc: ClientConn, base: string, path: string, n: int) -> ()! {
     cc.close()
     return Ok
 }
+
+// A handler that takes its time, then answers with a body that waits
+// for nothing but its stop: for a stream its client gave up on first.
+struct Late : http.Handler {
+    rig: Rig2
+}
+
+fn (l: Late) handle(req: http.Request) -> http.Response {
+    time.sleep(150 * time.millisecond)
+    return http.streaming(200, "text/plain", Pieces{ path: "/wait", made: 0, rig: l.rig.copy() })
+}
+
+// A streaming response to a stream that was reset while its handler
+// ran makes nothing, and its task does not outlive the stream: the
+// connection, idle once the stream is gone, is closed at its idle
+// timeout as one where nothing runs is (hunt-17, H17-4: the producer's
+// task waited for the connection's end, counted as running, and kept
+// an idle connection open for ever).
+@test fn a_stream_reset_before_its_answer_leaves_nothing_running() -> ()! {
+    let l = net.listen("127.0.0.1:0") or panic("listen")
+    let addr = l.addr()
+    let rig = Rig2{ turn: chan ()(1), asked: sync.atomic(0), stopped: sync.atomic(0) }
+    let mut cfg = server()
+    cfg.http.header_timeout = 300 * time.millisecond
+    let g = task.group()
+    let mut listener = Some(l)
+    let h = Late{ rig: rig.copy() }
+    g.start(fn() { if let Some(l) = listener.take() { discard cfg.serve(l, h.copy()) } })
+    let cc = connect(net.dial(addr) or panic("dial"), client())
+    // The client gives up long before the handler answers.
+    match cc.open(req_for(f"http://{addr}", "/"), time.after(20 * time.millisecond)) {
+        Ok(_)  => panic("the head came before the handler's sleep was over")
+        Err(_) => { }
+    }
+    let began = time.now()
+    while cc.usable() && time.since(began) < 3 * time.second { time.sleep(20 * time.millisecond) }
+    assert(!cc.usable(), "the idle connection was kept open: the reset stream's producer still ran")
+    assert(rig.asked.load() == 0, "the producer of a reset stream was asked for a piece")
+    cc.close()
+    return Ok
+}

@@ -457,6 +457,39 @@ fn zf(p: mut Packer, opcode: u8, payload: string) -> string {
     assert(strings.starts_with(ctl, "P:ppp") && strings.ends_with(ctl, "|C:1000"), "a ping inside a message at the limit")
 }
 
+// A frame costs at least frame_cost against max_message, so a message
+// cannot be held in a flood of empty or tiny frames, each a piece kept
+// until the message is whole (hunt-17, H17-2: a million empty frames
+// held 73 MB, a million one-byte ones 136 MB under a 1 MiB limit).
+@test fn a_flood_of_small_frames_is_held_to_the_message_limit() {
+    let mut o = options()
+    o.max_message = 64 * 100
+    o.write_timeout = 0 as time.Duration
+    for (name, piece) in [("empty", ""), ("one byte", "x")] {
+        let f = cf(op_continuation, false, piece)
+        // 100 frames fit exactly; the 101st is past the limit.
+        let mut ok = cf(op_binary, false, piece)
+        for _ in 0..98 { ok.push(f) }
+        ok.push(cf(op_continuation, true, piece))
+        ok.push(close_frame(1000, ""))
+        let (fits, _) = served(ok, 4096, o, None)
+        assert(strings.ends_with(fits, "|C:1000") && !strings.contains(fits, "1009"), f"{name}: 100 frames fit: {fits}")
+        let mut flood = cf(op_binary, false, piece)
+        for _ in 0..200 { flood.push(f) }
+        let (cut, end) = served(flood, 4096, o, None)
+        assert(cut == "C:1009" && end == "websocket: message or frame longer than 6400 bytes", f"{name}: {cut}, {end}")
+    }
+    // Frames of frame_cost bytes and more count their bytes only: a
+    // message at its limit in large frames still fits.
+    let big = cf(op_continuation, false, strings.repeat("x", 64))
+    let mut at_limit = cf(op_binary, false, strings.repeat("x", 64))
+    for _ in 0..98 { at_limit.push(big) }
+    at_limit.push(cf(op_continuation, true, strings.repeat("x", 64)))
+    at_limit.push(close_frame(1000, ""))
+    let (fits, _) = served(at_limit, 4096, o, None)
+    assert(strings.starts_with(fits, "B:xxx") && strings.ends_with(fits, "|C:1000"), "a message of 6400 bytes in frames of 64")
+}
+
 // A stream of valid client frames to mutate.
 fn sample(r: mut random.Rng, p: mut Packer) -> string {
     let mut sb = ""
