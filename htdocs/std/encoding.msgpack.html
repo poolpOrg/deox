@@ -112,8 +112,8 @@ as a struct of zero values.</p>
 <li><a href="#from_array"><code>pub fn from_array[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f32 | f64 | float | bool | string | bytes | Value | time.Date | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[u32] | Option[u64] | Option[f64] | Option[float] | Option[bool] | Option[string] | Option[bytes] | Option[time.Date] | List[int] | List[i64] | List[u32] | List[u64] | List[f64] | List[float] | List[string] | List[bytes]]](v: Value) -&gt; T!</code></a></li>
 <li><a href="#Value"><code>pub enum Value { ... }</code></a>
 <ul>
-<li><a href="#Value.get"><code>pub fn (v: Value) get(key: string) -&gt; borrow Value?</code></a></li>
-<li><a href="#Value.at"><code>pub fn (v: Value) at(i: int) -&gt; borrow Value?</code></a></li>
+<li><a href="#Value.get"><code>pub fn (v: Value) get(key: string) -&gt; Value?</code></a></li>
+<li><a href="#Value.at"><code>pub fn (v: Value) at(i: int) -&gt; Value?</code></a></li>
 <li><a href="#Value.len"><code>pub fn (v: Value) len() -&gt; int</code></a></li>
 <li><a href="#Value.as_int"><code>pub fn (v: Value) as_int() -&gt; i64?</code></a></li>
 <li><a href="#Value.as_uint"><code>pub fn (v: Value) as_uint() -&gt; u64?</code></a></li>
@@ -216,13 +216,13 @@ Elements past the end are zero values, and Nil is a struct of them.</p>
 <p>One MessagePack value.</p>
 <h4 id="Value.get"><a href="#Value.get">fn (Value) get</a></h4>
 <div class="method">
-<pre>pub fn (v: <a href="#Value">Value</a>) get(key: string) -&gt; borrow <a href="#Value">Value</a>?</pre>
+<pre>pub fn (v: <a href="#Value">Value</a>) get(key: string) -&gt; <a href="#Value">Value</a>?</pre>
 <p>The value of the first pair of a Map whose key is the Str key, or
 None for anything else.</p>
 </div>
 <h4 id="Value.at"><a href="#Value.at">fn (Value) at</a></h4>
 <div class="method">
-<pre>pub fn (v: <a href="#Value">Value</a>) at(i: int) -&gt; borrow <a href="#Value">Value</a>?</pre>
+<pre>pub fn (v: <a href="#Value">Value</a>) at(i: int) -&gt; <a href="#Value">Value</a>?</pre>
 <p>The element of an Array, or None for anything else.</p>
 </div>
 <h4 id="Value.len"><a href="#Value.len">fn (Value) len</a></h4>

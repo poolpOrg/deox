@@ -109,8 +109,8 @@ no field for are ignored. An error names the key&#39;s path and its line.</p>
 <li><a href="#from_value"><code>pub fn from_value[T: fields[int | i64 | float | f64 | bool | string | Value | Datetime | time.Date | time.Day | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[float] | Option[f64] | Option[bool] | Option[string] | Option[time.Date] | Option[time.Day] | List[int] | List[i64] | List[float] | List[f64] | List[bool] | List[string]]](v: Value) -&gt; T!</code></a></li>
 <li><a href="#Value"><code>pub enum Value { ... }</code></a>
 <ul>
-<li><a href="#Value.get"><code>pub fn (v: Value) get(key: string) -&gt; borrow Value?</code></a></li>
-<li><a href="#Value.at"><code>pub fn (v: Value) at(i: int) -&gt; borrow Value?</code></a></li>
+<li><a href="#Value.get"><code>pub fn (v: Value) get(key: string) -&gt; Value?</code></a></li>
+<li><a href="#Value.at"><code>pub fn (v: Value) at(i: int) -&gt; Value?</code></a></li>
 <li><a href="#Value.len"><code>pub fn (v: Value) len() -&gt; int</code></a></li>
 <li><a href="#Value.as_string"><code>pub fn (v: Value) as_string() -&gt; string?</code></a></li>
 <li><a href="#Value.as_int"><code>pub fn (v: Value) as_int() -&gt; i64?</code></a></li>
@@ -123,7 +123,7 @@ no field for are ignored. An error names the key&#39;s path and its line.</p>
 <li><a href="#Table"><code>pub struct Table { ... }</code></a>
 <ul>
 <li><a href="#Table.insert"><code>pub fn (t: mut Table) insert(key: string, v: Value)</code></a></li>
-<li><a href="#Table.get"><code>pub fn (t: Table) get(key: string) -&gt; borrow Value?</code></a></li>
+<li><a href="#Table.get"><code>pub fn (t: Table) get(key: string) -&gt; Value?</code></a></li>
 <li><a href="#Table.len"><code>pub fn (t: Table) len() -&gt; int</code></a></li>
 <li><a href="#Table.keys"><code>pub fn (t: Table) keys() -&gt; List[string]</code></a></li>
 <li><a href="#Table.line"><code>pub fn (t: Table) line(key: string) -&gt; int</code></a></li>
@@ -196,12 +196,12 @@ Mismatch that names its path from v, &#34;owner.dob&#34;, and its line.</p>
 <p>One TOML value.</p>
 <h4 id="Value.get"><a href="#Value.get">fn (Value) get</a></h4>
 <div class="method">
-<pre>pub fn (v: <a href="#Value">Value</a>) get(key: string) -&gt; borrow <a href="#Value">Value</a>?</pre>
+<pre>pub fn (v: <a href="#Value">Value</a>) get(key: string) -&gt; <a href="#Value">Value</a>?</pre>
 <p>The value of key in a Table, or None for anything else.</p>
 </div>
 <h4 id="Value.at"><a href="#Value.at">fn (Value) at</a></h4>
 <div class="method">
-<pre>pub fn (v: <a href="#Value">Value</a>) at(i: int) -&gt; borrow <a href="#Value">Value</a>?</pre>
+<pre>pub fn (v: <a href="#Value">Value</a>) at(i: int) -&gt; <a href="#Value">Value</a>?</pre>
 <p>The element of an Array, or None for anything else.</p>
 </div>
 <h4 id="Value.len"><a href="#Value.len">fn (Value) len</a></h4>
@@ -255,7 +255,7 @@ key. Build one with table() and insert().</p>
 </div>
 <h4 id="Table.get"><a href="#Table.get">fn (Table) get</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#Table">Table</a>) get(key: string) -&gt; borrow <a href="#Value">Value</a>?</pre>
+<pre>pub fn (t: <a href="#Table">Table</a>) get(key: string) -&gt; <a href="#Value">Value</a>?</pre>
 <p>The value of key, or None.</p>
 </div>
 <h4 id="Table.len"><a href="#Table.len">fn (Table) len</a></h4>

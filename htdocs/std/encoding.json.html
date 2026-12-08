@@ -108,8 +108,8 @@ left out of a struct that is decoded: decoding it is an error.</p>
 <li><a href="#from_value"><code>pub fn from_value[T: fields[int | i64 | float | f64 | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[float] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[float] | List[f64] | List[bool] | List[string]]](v: Value) -&gt; T!</code></a></li>
 <li><a href="#Value"><code>pub enum Value { ... }</code></a>
 <ul>
-<li><a href="#Value.get"><code>pub fn (v: Value) get(key: string) -&gt; borrow Value?</code></a></li>
-<li><a href="#Value.at"><code>pub fn (v: Value) at(i: int) -&gt; borrow Value?</code></a></li>
+<li><a href="#Value.get"><code>pub fn (v: Value) get(key: string) -&gt; Value?</code></a></li>
+<li><a href="#Value.at"><code>pub fn (v: Value) at(i: int) -&gt; Value?</code></a></li>
 <li><a href="#Value.len"><code>pub fn (v: Value) len() -&gt; int</code></a></li>
 <li><a href="#Value.as_string"><code>pub fn (v: Value) as_string() -&gt; string?</code></a></li>
 <li><a href="#Value.as_number"><code>pub fn (v: Value) as_number() -&gt; float?</code></a></li>
@@ -185,12 +185,12 @@ type is a Mismatch that names it, as a path from v: &#34;at.y&#34;.</p>
 or with get, at and the as_ methods.</p>
 <h4 id="Value.get"><a href="#Value.get">fn (Value) get</a></h4>
 <div class="method">
-<pre>pub fn (v: <a href="#Value">Value</a>) get(key: string) -&gt; borrow <a href="#Value">Value</a>?</pre>
+<pre>pub fn (v: <a href="#Value">Value</a>) get(key: string) -&gt; <a href="#Value">Value</a>?</pre>
 <p>The member of an object, or None for anything else.</p>
 </div>
 <h4 id="Value.at"><a href="#Value.at">fn (Value) at</a></h4>
 <div class="method">
-<pre>pub fn (v: <a href="#Value">Value</a>) at(i: int) -&gt; borrow <a href="#Value">Value</a>?</pre>
+<pre>pub fn (v: <a href="#Value">Value</a>) at(i: int) -&gt; <a href="#Value">Value</a>?</pre>
 <p>The element of an array, or None for anything else.</p>
 </div>
 <h4 id="Value.len"><a href="#Value.len">fn (Value) len</a></h4>

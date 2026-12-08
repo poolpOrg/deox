@@ -299,8 +299,9 @@ fn finish(c: Conn) {
     drop(c)
 }
 
-// A result that is a borrow says so; it borrows from the one parameter.
-fn longest(words: List[string]) -&gt; borrow string {
+// A result that is a part of a parameter needs no word: the body says so,
+// and a caller that keeps it gets a copy.
+fn longest(words: List[string]) -&gt; string {
     let mut best: int = 0
     for i in 0..words.len() {
         if words[i].len() &gt; words[best].len() { best = i }
@@ -335,9 +336,10 @@ borrow is still here; 3 words</pre>
 <p><code>Conn</code> has a destructor, so it is a resource: <code>finish</code> keeps it, as its
 body's <code>drop</code> says, and after the call <code>c</code> is gone. Its name is a string, a value:
 <code>let name = c.name</code> is a copy of its own, and outlives the connection.</p>
-<p>A function that returns a borrow says <code>-&gt; borrow T</code>. What <code>longest</code>
-returns is a string too, so <code>kept</code> reads <code>words</code> where it lies until
-<code>words</code> changes, and keeps a copy of its own from then on. A borrow of
+<p>A result that is a part of a parameter needs no word: the body says
+so, as <code>longest</code>'s does. What <code>longest</code> returns is a string, so <code>kept</code>
+reads <code>words</code> where it lies until <code>words</code> changes, and keeps a copy of
+its own from then on. A borrow of
 something that is not a value, a resource or a slice, lasts until the
 end of the block it was made in, and what it borrows from is read-only
 until then.</p>

@@ -206,7 +206,7 @@ a struct with any other is refused where scan is called.</p>
 <ul>
 <li><a href="#Row.len"><code>pub fn (r: Row) len() -&gt; int</code></a></li>
 <li><a href="#Row.index"><code>pub fn (r: Row) index(name: string) -&gt; int?</code></a></li>
-<li><a href="#Row.value"><code>pub fn (r: Row) value(i: int) -&gt; borrow Value?</code></a></li>
+<li><a href="#Row.value"><code>pub fn (r: Row) value(i: int) -&gt; Value?</code></a></li>
 <li><a href="#Row.is_null"><code>pub fn (r: Row) is_null(i: int) -&gt; bool</code></a></li>
 <li><a href="#Row.int"><code>pub fn (r: Row) int(i: int) -&gt; i64!</code></a></li>
 <li><a href="#Row.float"><code>pub fn (r: Row) float(i: int) -&gt; float!</code></a></li>
@@ -664,7 +664,7 @@ to ASCII case, as SQL compares names.</p>
 </div>
 <h4 id="Row.value"><a href="#Row.value">fn (Row) value</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) value(i: int) -&gt; borrow <a href="#Value">Value</a>?</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) value(i: int) -&gt; <a href="#Value">Value</a>?</pre>
 <p>Column i as it came, or None when there is no such column.</p>
 </div>
 <h4 id="Row.is_null"><a href="#Row.is_null">fn (Row) is_null</a></h4>

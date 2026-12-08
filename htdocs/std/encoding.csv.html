@@ -113,7 +113,7 @@ own name names, by code the compiler unrolls for each struct
 <li><a href="#Record"><code>pub struct Record { ... }</code></a>
 <ul>
 <li><a href="#Record.len"><code>pub fn (rec: Record) len() -&gt; int</code></a></li>
-<li><a href="#Record.field"><code>pub fn (rec: Record) field(i: int) -&gt; borrow string</code></a></li>
+<li><a href="#Record.field"><code>pub fn (rec: Record) field(i: int) -&gt; string</code></a></li>
 </ul>
 </li>
 <li><a href="#Writer"><code>pub struct Writer[W: io.Writer] { ... }</code></a>
@@ -271,8 +271,9 @@ offsets: a string for the record, not one for each field.</p>
 </div>
 <h4 id="Record.field"><a href="#Record.field">fn (Record) field</a></h4>
 <div class="method">
-<pre>pub fn (rec: <a href="#Record">Record</a>) field(i: int) -&gt; borrow string</pre>
-<p>Field i, borrowed from the record. Panics when i is not below len.</p>
+<pre>pub fn (rec: <a href="#Record">Record</a>) field(i: int) -&gt; string</pre>
+<p>Field i, a part of the record: a caller that keeps it gets a copy.
+Panics when i is not below len.</p>
 </div>
 <h3 id="Writer"><a href="#Writer">struct Writer</a></h3>
 <pre>pub struct Writer[W: <a href="io.html#Writer">io.Writer</a>] {

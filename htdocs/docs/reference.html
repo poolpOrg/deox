@@ -321,7 +321,7 @@ fn (f: own File) drop() =&gt; println(f"closed {f.name}")
 fn length(s: string) -&gt; int =&gt; s.len()                // borrows s
 fn append(buf: mut string, s: string) =&gt; buf.push(s)  // lent to change it
 fn close(f: File) =&gt; drop(f)                          // kept: moved in
-fn first(xs: []string) -&gt; borrow string =&gt; xs[0]      // a borrow out of xs
+fn first(xs: []string) -&gt; string =&gt; xs[0]             // a borrow out of xs
 
 fn main() {
     let s = "hello"
@@ -691,8 +691,8 @@ fn now_utc() -&gt; Date  // The current date and time in UTC, to the nanosecond.
 fn parse_duration(s: string) -&gt; Duration?  // A signed duration in units h, m, s, ms, us and ns: 1h30m, 250ms, 1.5s or -2m.</pre>
 <pre class="code">package json // import "encoding/json"
 fn parse(s: string) -&gt; Value!  // Parses a whole JSON text: one value, with only white space around it.
-fn (v: Value) get(key: string) -&gt; borrow Value?  // The member of an object, or None for anything else.
-fn (v: Value) at(i: int) -&gt; borrow Value?  // The element of an array, or None for anything else.
+fn (v: Value) get(key: string) -&gt; Value?  // The member of an object, or None for anything else.
+fn (v: Value) at(i: int) -&gt; Value?  // The element of an array, or None for anything else.
 fn (v: Value) as_string() -&gt; string?  // A copy of the text of a String; None for any other kind of value, numbers included.
 fn (v: Value) as_number() -&gt; float?  // The value of a Number; None for any other kind, including a String that holds digits.
 fn (v: Value) encode() -&gt; string  // The JSON text for v, compact, with object keys sorted.
@@ -754,7 +754,7 @@ pub fn words(text: string) -&gt; Map[string, int] {
 }
 
 @test fn empty_text() =&gt; assert(words("").len() == 0, "no words")</pre>
-<pre class="code">ok   counts_repeats (2ms)
+<pre class="code">ok   counts_repeats (1ms)
 ok   empty_text (1ms)
 ok: 2 passed</pre>
 <p>The commands:</p>

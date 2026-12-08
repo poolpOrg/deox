@@ -144,7 +144,7 @@ overview says what a field may be.</p>
 </li>
 <li><a href="#Column"><code>pub struct Column { ... }</code></a>
 <ul>
-<li><a href="#Column.name"><code>pub fn (c: Column) name() -&gt; borrow string</code></a></li>
+<li><a href="#Column.name"><code>pub fn (c: Column) name() -&gt; string</code></a></li>
 <li><a href="#Column.kind"><code>pub fn (c: Column) kind() -&gt; Type</code></a></li>
 <li><a href="#Column.len"><code>pub fn (c: Column) len() -&gt; int</code></a></li>
 <li><a href="#Column.null_count"><code>pub fn (c: Column) null_count() -&gt; int</code></a></li>
@@ -154,7 +154,7 @@ overview says what a field may be.</p>
 <li><a href="#Column.coefficients"><code>pub fn (c: Column) coefficients() -&gt; borrow []i128</code></a></li>
 <li><a href="#Column.nanos"><code>pub fn (c: Column) nanos() -&gt; borrow []i64</code></a></li>
 <li><a href="#Column.bool_at"><code>pub fn (c: Column) bool_at(i: int) -&gt; bool</code></a></li>
-<li><a href="#Column.str_at"><code>pub fn (c: Column) str_at(i: int) -&gt; borrow string</code></a></li>
+<li><a href="#Column.str_at"><code>pub fn (c: Column) str_at(i: int) -&gt; string</code></a></li>
 </ul>
 </li>
 <li><a href="#Frame"><code>pub struct Frame { ... }</code></a>
@@ -397,7 +397,7 @@ decimal[38,2], datetime[ns, UTC].</p>
 other columns may share.</p>
 <h4 id="Column.name"><a href="#Column.name">fn (Column) name</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Column">Column</a>) name() -&gt; borrow string</pre>
+<pre>pub fn (c: <a href="#Column">Column</a>) name() -&gt; string</pre>
 <p>The column&#39;s name.</p>
 </div>
 <h4 id="Column.kind"><a href="#Column.kind">fn (Column) kind</a></h4>
@@ -453,7 +453,7 @@ column of another type, or when i is not below len.</p>
 </div>
 <h4 id="Column.str_at"><a href="#Column.str_at">fn (Column) str_at</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Column">Column</a>) str_at(i: int) -&gt; borrow string</pre>
+<pre>pub fn (c: <a href="#Column">Column</a>) str_at(i: int) -&gt; string</pre>
 <p>The value at i of a Str column, empty for a null. Panics on a
 column of another type, or when i is not below len.</p>
 </div>

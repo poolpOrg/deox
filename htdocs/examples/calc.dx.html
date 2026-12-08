@@ -176,9 +176,9 @@ struct Parser {
     at: int
 }
 
-fn (p: Parser) peek() -&gt; borrow Token =&gt; p.toks.get(p.at) or panic("calc: read past the end token")
+fn (p: Parser) peek() -&gt; Token =&gt; p.toks.get(p.at) or panic("calc: read past the end token")
 
-fn (p: Parser) tok() -&gt; borrow Tok {
+fn (p: Parser) tok() -&gt; Tok {
     let t = p.peek()
     return t.tok
 }

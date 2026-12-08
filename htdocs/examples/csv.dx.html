@@ -170,7 +170,7 @@ fn (t: Table) column(name: string) -&gt; Result[int, CsvError] {
     return Err(NoColumn(name))
 }
 
-fn cell(row: List[string], col: int) -&gt; borrow string =&gt; row.get(col) or ""
+fn cell(row: List[string], col: int) -&gt; string =&gt; row.get(col) or ""
 
 // numeric says every cell of the column that is not empty is a number,
 // and that there is one.
