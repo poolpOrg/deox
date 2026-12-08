@@ -24,8 +24,8 @@ const inputs = $("inputs"), inputsToggle = $("inputs-toggle");
 const pageBox = $("page");
 
 let examples = [];
-let host = null;
-let tester = null;
+// The host and the test runner, imported once for each version.
+const hosts = new Map();
 let running = false;
 // The exercise open, { tests: [{ name, text }] }, or null for a program.
 let exercise = null;
@@ -329,7 +329,26 @@ async function compile(source, route = "compile", type = "text/plain") {
   const ms = Math.round(performance.now() - t0);
   if (r.status === 422) return { errors: await r.text(), ms };
   if (!r.ok) throw new Error(`compiling failed: ${r.status} ${(await r.text()).trim()}`);
-  return { wasm: await r.arrayBuffer(), ms, cached: r.headers.get("X-Cache") === "hit", js: jsList(r.headers.get("X-Deox-JS")) };
+  return { wasm: await r.arrayBuffer(), ms, cached: r.headers.get("X-Cache") === "hit", js: jsList(r.headers.get("X-Deox-JS")), version: versionOf(r.headers.get("X-Deox-Version")) };
+}
+
+// versionOf reads X-Deox-Version, the version of the build's JavaScript
+// the service serves at api/js/VERSION/: the standard library's, the
+// host (deox_host.js) and the test runner (deox_test.js). A service
+// from before sends none, and its host is at api/ itself.
+function versionOf(header) {
+  return /^[0-9a-f]{16}$/.test(header || "") ? header : "";
+}
+
+// jsURL is where the service serves name (deox_host.js, deox_test.js)
+// of a build of that version, relative to this page.
+function jsURL(name, version) {
+  return version ? `./${API}/js/${version}/${name}` : `./${API}/${name}`;
+}
+
+function importOnce(url) {
+  if (!hosts.has(url)) hosts.set(url, import(url));
+  return hosts.get(url);
 }
 
 // jsList reads X-Deox-JS, "dom/dom_wasi.js@VERSION,...": the standard
@@ -405,7 +424,7 @@ function frameMain() {
       }, 0);
     });
     try {
-      const host = await import(m.api + "host.js");
+      const host = await import(m.version ? `${m.api}js/${m.version}/deox_host.js` : m.api + "host.js");
       const js = {};
       for (const f of m.js) js[f.path] = await import(`${m.api}js/${f.version}/${f.path}`);
       const input = {};
@@ -462,7 +481,7 @@ function runPage(c, args, files) {
   // A program that only computes with js has nothing to show; it runs
   // in a frame all the same, hidden.
   const draws = c.js.some((f) => f.path === "dom/dom_wasi.js");
-  page = { el, ready: false, c, t0: 0, message: { api, js: c.js, wasm: c.wasm, args, stdin: stdin.value, files } };
+  page = { el, ready: false, c, t0: 0, message: { api, version: c.version, js: c.js, wasm: c.wasm, args, stdin: stdin.value, files } };
   page.timer = setTimeout(() => {
     if (page && page.el === el && !page.ready) say("the program's page did not start", true);
   }, 10000);
@@ -522,7 +541,7 @@ async function runTests() {
     say(`the compiler refused it (${c.ms} ms)`, true);
     return;
   }
-  if (!tester) tester = await import(`./${API}/deox_test.js`);
+  const tester = await importOnce(jsURL("deox_test.js", c.version));
   say(`compiled in ${c.ms} ms${c.cached ? ", cached" : ""}; running the tests…`);
   const r = await tester.runTests(c.wasm, {
     stdout: (t) => append(t, t.startsWith("FAIL") || t.startsWith("     ") ? "err" : ""),
@@ -557,7 +576,7 @@ async function run() {
       runPage(c, [name, ...argv()], given);
       return;
     }
-    if (!host) host = await import(`./${API}/host.js`);
+    const host = await importOnce(jsURL("deox_host.js", c.version));
     say(`compiled in ${c.ms} ms${c.cached ? ", cached" : ""}; running…`);
     const input = {};
     for (const [n, f] of files) input["/" + n] = f.bytes ?? f.text;

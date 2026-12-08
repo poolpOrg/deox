@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -47,8 +48,8 @@ func TestPlaygroundPage(t *testing.T) {
 	addr := fmt.Sprintf("127.0.0.1:%d", freePort(t))
 	srv := exec.Command(play, "-addr", addr, "-htdocs", htdocs, "-deox", deox, "-timeout", "2m")
 	srv.Env = append(os.Environ(), "DEOX_CACHE="+t.TempDir())
-	var srvLog bytes.Buffer
-	srv.Stdout, srv.Stderr = &srvLog, &srvLog
+	srvLog := &lockedBuffer{}
+	srv.Stdout, srv.Stderr = srvLog, srvLog
 	if err := srv.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +81,7 @@ func TestPlaygroundPage(t *testing.T) {
 	})
 	url := "http://" + addr + "/playground.html#state=" + base64.RawURLEncoding.EncodeToString(state)
 
-	got, logged := drivePlayground(t, chrome, filepath.Join(dir, "profile"), url)
+	got, logged := drivePlayground(t, chrome, filepath.Join(dir, "profile"), url, "http://"+addr)
 	defer func() {
 		if t.Failed() {
 			t.Logf("the page logged:\n%s", logged)
@@ -108,6 +109,52 @@ func TestPlaygroundPage(t *testing.T) {
 	if got.Storage != "kept in memory" {
 		t.Errorf("the frame's localStorage: %q", got.Storage)
 	}
+
+	// What the policy and the sandbox keep the frame from, each tried
+	// from the program's own world at an address of the service that
+	// deox-play logs: none of those requests may reach it.
+	for probe, answer := range got.Probes {
+		t.Logf("%s: %s", probe, answer)
+	}
+	if got.Probes["fetch"] != "failed" {
+		t.Errorf("fetch of an absolute address: %q", got.Probes["fetch"])
+	}
+	if got.Probes["inline script"] != "did not run" {
+		t.Errorf("an inline script without the nonce: %q", got.Probes["inline script"])
+	}
+	if got.Probes["page after"] != "the playground" {
+		t.Errorf("after the form and the top navigations the window shows %q", got.Probes["page after"])
+	}
+	if got.Probes["frame after"] != "the program's page" {
+		t.Errorf("after the form post the frame shows %q", got.Probes["frame after"])
+	}
+	log := srvLog.String()
+	for _, path := range []string{"probe-xhr", "probe-fetch", "probe-img", "probe-form", "probe-top", "probe-link"} {
+		if strings.Contains(log, "/api/"+path) {
+			t.Errorf("the frame reached the service at /api/%s", path)
+		}
+	}
+	if got.Forged != "" {
+		t.Errorf("the playground took a message from a previous Run's frame: %s", got.Forged)
+	}
+}
+
+// lockedBuffer is a buffer a process writes while the test reads it.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 // playgroundSeen is what drivePlayground reads: from the playground,
@@ -118,6 +165,11 @@ type playgroundSeen struct {
 	Hidden               bool
 	App, Parent, Origin  string
 	Storage              string
+	// Probes is what each attempt the policy forbids came to.
+	Probes map[string]string
+	// Forged is what the playground took from a previous Run's frame,
+	// or "" when it took nothing.
+	Forged string
 }
 
 // drivePlayground opens url in a headless Chromium over DevTools,
@@ -126,7 +178,7 @@ type playgroundSeen struct {
 // kept in the page's process (no site isolation for the test) so that
 // its contexts are the page session's; the program's own world is the
 // frame's default context.
-func drivePlayground(t *testing.T, chrome, profile, url string) (playgroundSeen, string) {
+func drivePlayground(t *testing.T, chrome, profile, url, service string) (playgroundSeen, string) {
 	toChrome, in, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
@@ -296,5 +348,51 @@ func drivePlayground(t *testing.T, chrome, profile, url string) (playgroundSeen,
 	seen.Parent = eval(ctx, `(() => { try { return "read: " + parent.document.title } catch (e) { return e.name } })()`)
 	seen.Origin = eval(ctx, `self.origin`)
 	seen.Storage = eval(ctx, `(() => { try { localStorage.setItem("k", "v"); return localStorage.getItem("k") === "v" && !(localStorage instanceof Storage) ? "kept in memory" : "a real Storage" } catch (e) { return "threw " + e.name } })()`)
+
+	// The probes, from the program's world, at the service's address.
+	at := func(path string) string { return fmt.Sprintf("%q", service+"/api/"+path) }
+	seen.Probes = map[string]string{
+		"xhr":           eval(ctx, `new Promise((r) => { const x = new XMLHttpRequest(); x.open("GET", `+at("probe-xhr")+`); x.onload = () => r("loaded " + x.status); x.onerror = () => r("failed"); try { x.send() } catch (e) { r("threw " + e.name) } })`),
+		"fetch":         eval(ctx, `fetch(`+at("probe-fetch")+`).then(() => "answered", () => "failed")`),
+		"inline script": eval(ctx, `(() => { const s = document.createElement("script"); s.textContent = "window.ranInline = true"; document.body.append(s); return window.ranInline === true ? "ran" : "did not run" })()`),
+		"img":           eval(ctx, `new Promise((r) => { const i = new Image(); i.onload = () => r("loaded"); i.onerror = () => r("failed"); i.src = `+at("probe-img")+`; setTimeout(() => r("neither"), 5000) })`),
+		"form":          eval(ctx, `(() => { const f = document.createElement("form"); f.method = "post"; f.action = `+at("probe-form")+`; document.body.append(f); try { f.submit(); return "submitted" } catch (e) { return e.name } })()`),
+		"top":           eval(ctx, `(() => { try { window.top.location = `+at("probe-top")+`; return "assigned" } catch (e) { return e.name } })()`),
+		"link":          eval(ctx, `(() => { const a = document.createElement("a"); a.href = `+at("probe-link")+`; a.target = "_top"; document.body.append(a); a.click(); return "clicked" })()`),
+	}
+	time.Sleep(time.Second)
+	seen.Probes["page after"] = eval(0, `location.pathname === "/playground.html" ? "the playground" : location.href`)
+	seen.Probes["frame after"] = eval(ctx, `document.getElementById("app") ? "the program's page" : document.body.outerHTML`)
+
+	// A previous Run's frame: kept aside, Run again, then put back, it
+	// loads its bootstrap again and says it is ready; and from its own
+	// world it sends what a program prints and how it ended. The
+	// playground must take none of it.
+	eval(0, `window.oldFrame = document.querySelector("#page iframe"), ""`)
+	eval(0, `document.getElementById("run").click(), ""`)
+	for deadline := time.Now().Add(2 * time.Minute); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+		if eval(0, `document.querySelector("#page iframe") !== window.oldFrame && /exited with status/.test(document.getElementById("status").textContent)`) == "true" {
+			break
+		}
+	}
+	before := eval(0, `document.getElementById("status").textContent + "|" + document.getElementById("out").textContent`)
+	eval(0, `window.oldFrame.style.display = "none", document.body.append(window.oldFrame), ""`)
+	var old int
+	for deadline := time.Now().Add(10 * time.Second); old == 0 && time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		json.Unmarshal(must(call(s, "Page.getFrameTree", map[string]any{})), &tree)
+		for _, f := range tree.FrameTree.ChildFrames {
+			if c, ok := frameContexts[f.Frame.ID]; ok && eval(c, `document.getElementById("app") ? "app" : "none"`) == "none" {
+				old = c
+			}
+		}
+	}
+	if old == 0 {
+		t.Fatalf("the previous Run's frame did not load again\n%s", logged.String())
+	}
+	eval(old, `parent.postMessage({ kind: "stdout", text: "forged\n" }, "*"), parent.postMessage({ kind: "done", code: 7, files: {} }, "*"), ""`)
+	time.Sleep(time.Second)
+	if after := eval(0, `document.getElementById("status").textContent + "|" + document.getElementById("out").textContent`); after != before {
+		seen.Forged = fmt.Sprintf("before %q, after %q", before, after)
+	}
 	return seen, logged.String() + "Chromium logged:\n" + stderr.String()
 }

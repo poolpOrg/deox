@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/poolpOrg/deox/internal/cgen"
 )
 
 // fakeDeox stands in for the compiler: `web -o DIR main.dx` fails on a
@@ -85,8 +87,12 @@ func newTestServer(t *testing.T, o options) *httptest.Server {
 var pageStd = map[string][]byte{"dom/dom_wasi.js": []byte("DOM"), "js/js_wasi.js": []byte("JS")}
 
 // pageJSHeader is X-Deox-JS for a program that says PAGE: each file's
-// path and its content hash.
-var pageJSHeader = "dom/dom_wasi.js@" + jsVersion(pageStd) + ",js/js_wasi.js@" + jsVersion(pageStd)
+// path and the version of the set.
+var pageJSHeader = "dom/dom_wasi.js@" + pageVersion + ",js/js_wasi.js@" + pageVersion
+
+// pageVersion is the version of what a service given pageStd serves:
+// those files, the host and the test runner.
+var pageVersion = jsVersion(servedJS(pageStd))
 
 // postJSON sends a body as JSON, as the page sends a program of several
 // files.
@@ -118,6 +124,9 @@ func TestCompilePageJS(t *testing.T) {
 		}
 		if got := resp.Header.Get("X-Deox-JS"); got != pageJSHeader {
 			t.Errorf("X-Deox-JS %q (cache %s)", got, want)
+		}
+		if got := resp.Header.Get("X-Deox-Version"); got != pageVersion {
+			t.Errorf("X-Deox-Version %q, want %q (cache %s)", got, pageVersion, want)
 		}
 		if got := resp.Header.Get("X-Cache"); got != want {
 			t.Errorf("X-Cache %q, want %s", got, want)
@@ -155,7 +164,7 @@ func TestStdJS(t *testing.T) {
 		body, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, string(body), resp.Header
 	}
-	v := jsVersion(pageStd)
+	v := pageVersion
 	dom := "/api/js/" + v + "/dom/dom_wasi.js"
 	code, body, h := get(dom)
 	if code != http.StatusOK || body != "DOM" || !strings.HasPrefix(h.Get("Content-Type"), "text/javascript") || h.Get("Access-Control-Allow-Origin") != "*" {
@@ -169,7 +178,25 @@ func TestStdJS(t *testing.T) {
 	if code, body, _ := get("/api/js/" + v + "/js/js_wasi.js"); code != http.StatusOK || body != "JS" {
 		t.Errorf("a second file of the same version: status %d, body %q", code, body)
 	}
-	other := jsVersion(map[string][]byte{"dom/dom_wasi.js": []byte("old DOM"), "js/js_wasi.js": []byte("JS")})
+	// The host and the test runner, which imports ./deox_host.js, are
+	// of the same version: a page runs a module with the host of its
+	// build.
+	for name, want := range map[string]string{"deox_host.js": cgen.WebHost(), "deox_test.js": cgen.WebTests()} {
+		code, body, h := get("/api/js/" + v + "/" + name)
+		if code != http.StatusOK || body != want || !strings.Contains(h.Get("Cache-Control"), "immutable") {
+			t.Errorf("%s at the version: status %d, %d bytes, Cache-Control %q", name, code, len(body), h.Get("Cache-Control"))
+		}
+	}
+	if !strings.Contains(cgen.WebTests(), `"./deox_host.js"`) {
+		t.Errorf("deox_test.js no longer imports ./deox_host.js, which the versioned directory serves beside it")
+	}
+	// The fixed paths stay for a page from before, asked again each time.
+	for _, path := range []string{"/api/host.js", "/api/deox_host.js", "/api/deox_test.js"} {
+		if code, _, h := get(path); code != http.StatusOK || h.Get("Cache-Control") != "no-cache" {
+			t.Errorf("%s: status %d, Cache-Control %q", path, code, h.Get("Cache-Control"))
+		}
+	}
+	other := jsVersion(servedJS(map[string][]byte{"dom/dom_wasi.js": []byte("old DOM"), "js/js_wasi.js": []byte("JS")}))
 	// Each of these names no file, or the set at another version: an
 	// unversioned path, a stale version, a path out of the copy.
 	for _, path := range []string{"/api/js/", "/api/js/dom/dom_wasi.js", "/api/js/" + other + "/dom/dom_wasi.js",

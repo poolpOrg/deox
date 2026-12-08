@@ -133,7 +133,9 @@ type server struct {
 	// slot and 20 s are enough before either is changed.
 	started                  time.Time
 	builds, timeouts, busies atomic.Int64
-	// jsVersion is the version of opts.StdJS, the set, in its URLs.
+	// js is what /api/js/VERSION/ serves (servedJS), and jsVersion the
+	// version of that set, in its URLs.
+	js        map[string][]byte
 	jsVersion string
 }
 
@@ -152,12 +154,16 @@ func newServer(o options) http.Handler {
 	if o.StdJS == nil {
 		o.StdJS = deox.StdJS()
 	}
-	s := &server{opts: o, slots: make(chan struct{}, o.Jobs), cache: newWasmCache(o.Cache), log: o.Log, started: time.Now(), jsVersion: jsVersion(o.StdJS)}
+	js := servedJS(o.StdJS)
+	s := &server{opts: o, slots: make(chan struct{}, o.Jobs), cache: newWasmCache(o.Cache), log: o.Log, started: time.Now(), js: js, jsVersion: jsVersion(js)}
 	mux := http.NewServeMux()
 	mux.Handle("/api/compile", s.api(s.compile))
 	mux.Handle("/api/js/", s.api(s.stdJS))
 	mux.Handle("/api/fmt", s.api(s.format))
 	mux.Handle("/api/test", s.api(s.test))
+	// The host and the test runner at fixed paths, for a page from
+	// before they were versioned (/api/js/VERSION/deox_host.js); not
+	// kept, so that a page never pairs a module with an older host.
 	mux.Handle("/api/host.js", s.api(s.hostJS))
 	// deox_test.js imports ./deox_host.js: the host under that name too.
 	mux.Handle("/api/deox_host.js", s.api(s.hostJS))
@@ -177,7 +183,7 @@ func newServer(o options) http.Handler {
 func (s *server) api(h http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Expose-Headers", "X-Deox-JS, X-Cache")
+		w.Header().Set("Access-Control-Expose-Headers", "X-Deox-JS, X-Deox-Version, X-Cache")
 		if r.Method == http.MethodOptions {
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
@@ -415,8 +421,12 @@ const pageTimeoutNote = "; a page program builds here in about 11 s, longer whil
 // browser that kept an older file never pairs it with a newer module.
 // One version for the set, not a hash a file, since the files import
 // each other by relative paths (ui's imports ../dom/dom_wasi.js), which
-// stay in one versioned directory.
+// stay in one versioned directory. X-Deox-Version is that version for
+// every module, which also names the host (deox_host.js) and the test
+// runner (deox_test.js) at /api/js/VERSION/: a page loads the host that
+// goes with the module it was just given.
 func (s *server) writeModule(w http.ResponseWriter, b built) {
+	w.Header().Set("X-Deox-Version", s.jsVersion)
 	if len(b.js) > 0 {
 		entries := make([]string, len(b.js))
 		for i, p := range b.js {
@@ -635,9 +645,9 @@ func (s *server) format(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// hostJS is GET /api/host.js: the JavaScript host a page needs to run a
-// module. It changes with the compiler, which is rare, so a client may
-// keep it for a day.
+// stdJS is GET /api/js/VERSION/PATH: a file of servedJS, the standard
+// library's JavaScript, the host or the test runner, at the version of
+// the set this service serves, cached for good.
 func (s *server) stdJS(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD, OPTIONS")
@@ -649,7 +659,7 @@ func (s *server) stdJS(w http.ResponseWriter, r *http.Request) {
 	// one; and the version must be this set's, so a URL names one
 	// content for good and is cached as such.
 	version, path, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/js/"), "/")
-	data, ok := s.opts.StdJS[path]
+	data, ok := s.js[path]
 	if !ok || version != s.jsVersion {
 		http.NotFound(w, r)
 		return
@@ -657,6 +667,21 @@ func (s *server) stdJS(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	w.Write(data)
+}
+
+// servedJS is what /api/js/VERSION/ serves: the standard library's
+// JavaScript by its path under js/, and beside it, one level up, the
+// host and the test runner, which imports ./deox_host.js. One version
+// names them all, so a module, its host and its standard files are
+// always of one build.
+func servedJS(std map[string][]byte) map[string][]byte {
+	js := make(map[string][]byte, len(std)+2)
+	for p, data := range std {
+		js[p] = data
+	}
+	js["deox_host.js"] = []byte(cgen.WebHost())
+	js["deox_test.js"] = []byte(cgen.WebTests())
+	return js
 }
 
 // jsVersion names the set of the standard library's JavaScript in its
@@ -676,6 +701,10 @@ func jsVersion(files map[string][]byte) string {
 	return hex.EncodeToString(h.Sum(nil)[:8])
 }
 
+// hostJS is GET /api/host.js: the JavaScript host a page needs to run a
+// module, at the path a page from before /api/js/VERSION/deox_host.js
+// asks for. It changes with the compiler, so a client asks again each
+// time (no-cache), where the versioned copy is kept for good.
 func (s *server) hostJS(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD, OPTIONS")
@@ -683,7 +712,7 @@ func (s *server) hostJS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.Header().Set("Cache-Control", "no-cache")
 	io.Copy(w, strings.NewReader(cgen.WebHost()))
 }
 
@@ -696,7 +725,7 @@ func (s *server) testsJS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.Header().Set("Cache-Control", "no-cache")
 	io.Copy(w, strings.NewReader(cgen.WebTests()))
 }
 

@@ -68,8 +68,8 @@ The frame's document is written by the playground, not by the
 program: an empty `<body>`, a `<meta http-equiv="Content-Security-Policy">`
 that allows scripts from the service's `api/` only, and
 connections to nowhere (see "What the page may fetch" below), and one
-module script. That script imports the host from `/api/host.js`,
-which already answers any origin, takes the module and the program's
+module script. That script imports the host from the service,
+which answers any origin, takes the module and the program's
 JavaScript from the playground by `postMessage`, runs the program with
 `start`, and posts back what it wrote to standard output and standard
 error, its exit status if it ends, and an error if it throws. The
@@ -384,8 +384,8 @@ Each step is a pull request that leaves the playground working.
    its bytes, and nothing is loaded from a blob. The bootstrap says it
    is ready, takes one message from the playground (the module, the
    arguments, standard input, the files, and the `X-Deox-JS` list),
-   imports `api/host.js` and each standard file at
-   `api/js/VERSION/PATH`, and runs the program, posting back what it
+   imports the host and each standard file from
+   `api/js/VERSION/`, and runs the program, posting back what it
    prints and how it ends. The playground takes a message only from
    the frame of the last Run, and shows what it says as text. In the
    frame, `localStorage` and `sessionStorage` are a store in memory,
@@ -402,7 +402,28 @@ Each step is a pull request that leaves the playground working.
    the program drew inside the frame after its three clicks, the
    status and text pane, and, from the program's own world, that
    `parent.document` throws a SecurityError, that the frame's origin
-   is `null` and that its `localStorage` is the store in memory.
+   is `null` and that its `localStorage` is the store in memory. From
+   that world it then tries what the policy and the sandbox forbid,
+   each at an address of the service that deox-play logs, and checks
+   the log holds none of them: a fetch and an XMLHttpRequest to an
+   absolute address, an image from it, a form posted to it, and
+   `window.top.location` and a link with `target=_top` set to it, after
+   which the window still shows the playground and the frame the
+   program's page; an inline script without the nonce does not run.
+   Last it runs the program again, puts the previous Run's frame back
+   in the playground, where it loads its bootstrap again, and has it
+   post output and an exit status: the playground's status and text
+   pane do not change.
+
+   The host and the test runner are versioned with the standard
+   library's files, as the values lane asked on reading step 2: the
+   service serves `deox_host.js` and `deox_test.js` (which imports
+   `./deox_host.js`) at `/api/js/VERSION/` too, the version now taken
+   over all of them, and every module comes with `X-Deox-Version`, so
+   the playground runs a module with the host of its own build. The
+   fixed paths `/api/host.js`, `/api/deox_host.js` and
+   `/api/deox_test.js` stay for a page loaded before, answered with
+   `Cache-Control: no-cache`.
 4. **The menu.** `presets.json`'s entries for examples/web and
    examples/todo, build.py's index, the tabs for their files. The
    site job checks that both build for the browser, as it checks the
