@@ -1799,6 +1799,15 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 		if f := x.Method("drop"); f != nil && !g.structuralTop {
 			inst := g.methodInstance(x, "drop", f, nil)
 			fmt.Fprintf(sb, "\t%s(%s);\n", inst.name, path)
+			if types.StoresSecret(x) {
+				// The drop method has its receiver by value, a copy
+				// in its own frame: what it wipes is that copy. The
+				// value where it lies, a local, a field, a box's or a
+				// List's slot, is zeroed here, once the drop has run
+				// (SPEC §4.6): a keyed type's drop wipes where its
+				// keys are, whatever its body does.
+				fmt.Fprintf(sb, "\tdx_rt_wipe(&%s, sizeof %s);\n", path, path)
+			}
 			return
 		}
 		g.structuralTop = false

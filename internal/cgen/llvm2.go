@@ -738,6 +738,12 @@ func (l *llGen) variantValue(vi *checker.VariantInfo, args []ast.Expr, pos token
 	}
 	lo := l.layoutOf(en)
 	p := l.allocaFor(en, "var")
+	// Every byte set, as the C backend's compound literal sets them:
+	// the bytes a variant does not use (None's, or a short variant's)
+	// would otherwise be what the slot last held, stale bytes, a key's
+	// among them, that an assignment of the value then copies into
+	// storage a drop has just wiped.
+	l.memzero(p, en)
 	l.storeTag(en, vi.Variant.Index, p)
 	fields := lo.variants[vi.Variant.Name]
 	for i, a := range args {
