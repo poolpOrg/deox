@@ -193,7 +193,7 @@ fn main() {
     println(conn.name)
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/11_borrow.dx">See the error in the playground</a></p>
-<pre class="code">code/11_borrow.dx:15:13: conn was moved at line 13 and cannot be used again; Conn cannot be copied, so conn can be used once: borrow it at line 13 instead (pass it without own), or restructure so that the move is its last use
+<pre class="code">code/11_borrow.dx:15:13: conn was moved at line 13 and cannot be used again; Conn cannot be copied, so conn can be used once: borrow it at line 13 instead, or restructure so that the move is its last use
 1 error(s)</pre>
 <p>The fix is to finish with <code>conn</code> before the start, or to lend it to a
 scope's task, below. A closure that moves a resource it captured out,

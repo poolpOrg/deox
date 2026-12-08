@@ -730,7 +730,7 @@ fn scope() -&gt; Scope[prelude.Error]  // A scope whose tasks return any error, 
 fn cancelled() -&gt; bool  // Whether the scope the current task belongs to has been cancelled; false outside a scope.
 fn (s: Scope[E]) start[T](f: fn() -&gt; Result[T, E]) -&gt; Handle[T]  // Starts f as a task of the scope and returns the handle its result comes back through. Keeps f.
 fn (s: Scope[E]) wait() -&gt; Result[(), E]  // Parks until every task of the scope has ended, and returns the first error one of them returned, or Ok when none did. Keeps s.
-fn (h: own Handle[T]) take() -&gt; T  // The task's result.</pre>
+fn (h: Handle[T]) take() -&gt; T  // The task's result. Keeps h.</pre>
 <pre class="code">package sync
 fn mutex[T: shareable](v: own T) -&gt; Mutex[T]  // Wraps v in a new lock.
 fn wait_group() -&gt; WaitGroup  // A new wait group with a count of zero.

@@ -83,10 +83,11 @@ what the compiler and the runtime need, and self-hosting.</p>
 <p>Audience: the author, alone, until the design stabilises.</p>
 <h2 id="2-memory-model"><a href="#2-memory-model">2. Memory model</a></h2>
 <p>This is the central design decision; everything else follows from it.</p>
-<p>Implementation status: the design of this section is #608's; the
-checker and the backends still implement the earlier one, with <code>own</code>,
-<code>.copy()</code>, <code>-&gt; borrow T</code>, <code>ref</code>, <code>ref mut</code> and <code>weak</code>, until #608's
-steps 9 to 12. Where this section and the code disagree, this section
+<p>Implementation status: the design of this section is #608's. The
+checker and the backends implement it as far as #608's step 10, as
+below: values, <code>.copy()</code> and the modes read from bodies. <code>-&gt; borrow T</code>,
+<code>ref</code>, <code>ref mut</code> and <code>weak</code> are still the earlier design's, until
+steps 11 and 12. Where this section and the code disagree, this section
 is the target and the code is the debt. Lists and maps already keep
 their buffers as §2.2 says, counted and copied on the first change
 through a shared one. Values are copied implicitly where they are
@@ -98,18 +99,19 @@ temporary or from a block is a copy from the start. <code>.copy()</code> and <co
 are gone from the standard library, the examples and the tools where
 the type is a value (step 9d), and the checker refuses them there
 (step 9e): <code>.copy()</code> on a value, and <code>own</code> on a parameter of a value
-type of a function with a body. Both stay where they still say
-something: <code>.copy()</code> on a value whose type is a type parameter, which
-is how <code>copyable</code> is inferred until step 14; <code>own</code> on a method, whose
-modes are its interfaces' too, and on a declaration with no body, a
-builtin or a C function. Step 10 is under way: the
-mode of a resource is inferred from the body, as §2.9 says, where none
-is written, for a function's parameter, a method's and its receiver;
-an interface that a type claims decides for the methods that stand for
-its own. <code>own</code> is still written on a closure's parameter, for a
-function value, for a parameter of a type parameter's type and in the
-methods the language calls by name, and still accepted everywhere,
-until the step's later parts.</p>
+type of a function with a body. <code>.copy()</code> stays on a value whose type
+is a type parameter, which is how <code>copyable</code> is inferred until step</p>
+<ol>
+<li>Step 10 is done: the mode of a resource is inferred from the body, as §2.9
+says, for a function's parameter, a method's and its receiver; an
+interface that a type claims decides for the methods that stand for
+its own. <code>own</code> is written only where there is no body to read, a
+function type, a method of an interface, a declaration with no body, a
+builtin or a C function, on the receivers of the methods the language
+calls by name, and on a closure's parameter. On a parameter or a
+receiver of a function with a body the checker refuses it, and
+<code>deox fix</code> removes it.</li>
+</ol>
 <h3 id="21-values-resources-and-shared-objects"><a href="#21-values-resources-and-shared-objects">2.1 Values, resources and shared objects</a></h3>
 <p>Every type is one of three kinds, which the compiler infers from what
 the type is made of. Nothing declares it.</p>

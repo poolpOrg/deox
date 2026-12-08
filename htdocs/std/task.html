@@ -98,7 +98,7 @@ cancels a scope when ctx is done.</p>
 </li>
 <li><a href="#Handle"><code>pub struct Handle[T] { ... }</code></a>
 <ul>
-<li><a href="#Handle.take"><code>pub fn (h: own Handle[T]) take() -&gt; T</code></a></li>
+<li><a href="#Handle.take"><code>pub fn (h: Handle[T]) take() -&gt; T</code></a></li>
 </ul>
 </li>
 <li><a href="#Group"><code>pub struct Group { ... }</code></a>
@@ -217,7 +217,7 @@ it is earlier than its own.</p>
 has waited.</p>
 <h4 id="Handle.take"><a href="#Handle.take">fn (Handle) take</a></h4>
 <div class="method">
-<pre>pub fn (h: own <a href="#Handle">Handle</a>[T]) take() -&gt; T</pre>
+<pre>pub fn (h: <a href="#Handle">Handle</a>[T]) take() -&gt; T</pre>
 <p>The task&#39;s result. Call it after the scope&#39;s wait()? has returned:
 every task has then succeeded. The checker refuses a take before
 the wait where it sees which scope the handle is of; a handle of a
