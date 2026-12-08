@@ -13,6 +13,7 @@ fn kind(e: pkey.Error) -> string {
         Encoding(what, _) => f"encoding: {what}"
         WrongKey(want, _) => f"wrong key: {want}"
         Hash(name)        => f"hash: {name}"
+        HashRefused(name) => f"hash refused: {name}"
         KeySize(bits)     => f"key size: {bits}"
         Passphrase        => "passphrase"
         Pem(err)          => err.message()
@@ -238,11 +239,11 @@ fn hash_for(c: Curve) -> string {
     assert(private_from_scalar(P256, strings.repeat("\x00", 31) + "\x01")?.scalar()?.len() == 32, "one, at full width")
     match key.sign("whirlpool-9", "m") {
         Ok(_)  => panic("an unknown hash")
-        Err(e) => assert(kind(e) == "hash: whirlpool-9", kind(e))
+        Err(e) => assert(kind(e) == "hash refused: whirlpool-9", kind(e))
     }
     match public.verify_raw("whirlpool-9", "m", "short") {
         Ok(_)  => panic("an unknown hash")
-        Err(e) => assert(kind(e) == "hash: whirlpool-9", kind(e))
+        Err(e) => assert(kind(e) == "hash refused: whirlpool-9", kind(e))
     }
     // A key on a curve that is not one of the three: secp256k1, from
     // its generator.
@@ -264,4 +265,32 @@ fn hash_for(c: Curve) -> string {
     let public = key.public_key() or panic("the public key")
     let sig = key.sign("sha256", "message") or panic("signing")
     for _ in 0..n { discard public.verify("sha256", "message", sig) }
+}
+
+// ECDSA signs and verifies with the hashes signatures take, and no
+// other: MD5 and SHA-1 are HashRefused, so a verifier told which hash
+// to use cannot be pointed at one whose collisions are made at will.
+@test fn signatures_refuse_weak_hashes() -> Result[(), pkey.Error] {
+    let key = generate(Curve.P256)?
+    let public = key.public_key()?
+    let good = key.sign("sha256", "m")?
+    for hash in ["md5", "sha1", "md5-sha1", "ripemd160", "sm3"] {
+        let want = f"hash refused: {hash}"
+        let signed = fn(r: Result[string, pkey.Error]) -> bool {
+            return match r {
+                Err(e) => kind(e) == want
+                Ok(_)  => false
+            }
+        }
+        let checked = fn(r: Result[bool, pkey.Error]) -> bool {
+            return match r {
+                Err(e) => kind(e) == want
+                Ok(_)  => false
+            }
+        }
+        assert(signed(key.sign(hash, "m")) && signed(key.sign_raw(hash, "m")), f"signing with {hash}")
+        assert(checked(public.verify(hash, "m", good)) && checked(public.verify_raw(hash, "m", good)), f"verifying with {hash}")
+    }
+    assert(public.verify("sha3-256", "m", key.sign("sha3-256", "m")?)?, "SHA-3 signs")
+    return Ok
 }

@@ -226,7 +226,8 @@ Attributes stand before a declaration; the set is closed:
 `@test`, `@bench`, `@fuzz`, `@ct_test(n)` (test functions), `@inline`, `@noinline`,
 `@cold`, `@deprecated("why")`, `@nonexhaustive` (an enum callers must
 match with `_`), `@embed("file")` (a `let` holding a file's bytes),
-`@tag("json", "id")` (on a field, for reflective code), `@c`,
+`@tag("json", "id")` (on a field, for reflective code), `@secret`
+(a field never shown, SPEC §3.8), `@c`,
 `@packed`, `@align(n)`, `@size(n)`, `@offset(n)` (C layout),
 `@section("name")`, `@export("name")`,
 `@cpu("aes")` (compiled for CPU features, docs/hwcrypto.md),

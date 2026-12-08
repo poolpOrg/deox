@@ -14,7 +14,9 @@
 #include <string.h>
 #include <time.h>
 
-static const size_t sizes[] = {64, 1024, 16384, 1048576};
+/* 511 and 1400 bytes are not whole turns of the AES-GCM kernels, 32
+ * blocks: their tails stay measured (#1248). */
+static const size_t sizes[] = {64, 511, 1024, 1400, 16384, 1048576};
 #define NSIZES (int)(sizeof sizes / sizeof sizes[0])
 
 /* The bulk algorithms: a digest, or an AEAD's seal. */

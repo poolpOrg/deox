@@ -630,6 +630,10 @@ pub struct Handshake {
     resumed: bool
     // The resumption master secret, which a ticket's PSK is made from.
     resumption: string
+    // The early traffic secret handed to the connection, kept to be
+    // wiped with the schedule's (wipe_schedule); and whether they were.
+    early_traffic: string
+    secrets_wiped: bool
     // Early data: whether this client's config sends it, whether its
     // ClientHello offered it, and whether the server took it; a
     // server's, the same last.
@@ -699,6 +703,8 @@ fn handshake(is_client: bool, params: Params) -> Handshake {
         offered_chain: [x509.Certificate][],
         resumed: false,
         resumption: "",
+        early_traffic: "",
+        secrets_wiped: false,
         early_data: false,
         early_offered: false,
         early_accepted: false,
@@ -861,7 +867,8 @@ pub fn client_handshake(config: ClientConfig) -> Handshake! {
         let mut early = early_secret(suite, t.psk)
         let secret = derive_secret(suite, early, "c e traffic", hello)
         assert(subtle.wipe_string(&early), "quic: the early secret has one holder, and is wiped where it lies")
-        h.events.push(Event.Early(suite: suite, secret: secret))
+        h.early_traffic = secret
+        h.events.push(Event.Early(suite: suite, secret: h.early_traffic))
     }
     return Ok(h)
 }
@@ -945,6 +952,9 @@ pub fn (h: mut Handshake) poll() -> Event? {
     if h.next_event >= h.events.len() {
         h.events.clear()
         h.next_event = 0
+        // Done, and every event that carried a secret taken and let go:
+        // the connection has its keys, each in a buffer of its own.
+        if h.is_complete() && !h.secrets_wiped { h.wipe_schedule() }
         return None
     }
     let ev = h.events.get(h.next_event) or panic("quic: an event")
@@ -978,9 +988,31 @@ pub fn (h: Handshake) peer_certificates() -> List[x509.Certificate] => h.peer_ch
 // the PSK of a ticket offered that no ServerHello used, once the
 // connection is over.
 fn (h: mut Handshake) forget() {
+    // Events not taken let go first, so that the secrets they carry
+    // have the schedule as their one holder.
+    h.events.clear()
+    h.next_event = 0
+    h.wipe_schedule()
     assert(subtle.wipe_string(&h.resumption), "quic: the resumption secret has one holder, and is wiped where it lies")
     h.resumption = ""
     h.wipe_offered_psk()
+    // A client's x25519 secret, if no ServerHello used it.
+    assert(subtle.wipe_string(&h.x25519_secret), "quic: the client's x25519 secret has one holder, and is wiped where it lies")
+    h.x25519_secret = ""
+}
+
+// Wipes the handshake's and the traffic secrets, and the early traffic
+// secret, where they lie, once nothing needs them: the connection's
+// keys hold copies of their own (keys()), a key update derives from
+// those, and the master was wiped as it was done with.
+fn (h: mut Handshake) wipe_schedule() {
+    assert(subtle.wipe_string(&h.schedule.handshake), "quic: the handshake secret has one holder, and is wiped where it lies")
+    assert(subtle.wipe_string(&h.schedule.client_hs), "quic: a handshake traffic secret has one holder, and is wiped where it lies")
+    assert(subtle.wipe_string(&h.schedule.server_hs), "quic: a handshake traffic secret has one holder, and is wiped where it lies")
+    assert(subtle.wipe_string(&h.schedule.client_ap), "quic: an application traffic secret has one holder, and is wiped where it lies")
+    assert(subtle.wipe_string(&h.schedule.server_ap), "quic: an application traffic secret has one holder, and is wiped where it lies")
+    assert(subtle.wipe_string(&h.early_traffic), "quic: the early traffic secret has one holder, and is wiped where it lies")
+    h.secrets_wiped = true
 }
 
 // The PSK of the ticket offered, "" for none.
@@ -1217,7 +1249,8 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> ()! {
             let mut early = early_secret(suite, st.psk)
             let secret = derive_secret(suite, early, "c e traffic", msg)
             assert(subtle.wipe_string(&early), "quic: the early secret has one holder, and is wiped where it lies")
-            h.events.push(Event.Early(suite: suite, secret: secret))
+            h.early_traffic = secret
+            h.events.push(Event.Early(suite: suite, secret: h.early_traffic))
         }
     }
 
@@ -1242,8 +1275,13 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> ()! {
     let mut shared = ""
     match x25519_share {
         Some(k) => {
-            let (secret, mine) = x25519.generate()
-            shared = match x25519.shared(secret, k) {
+            let (generated, mine) = x25519.generate()
+            // Its last use, so a move: secret is its one holder.
+            let mut secret = generated
+            let got = x25519.shared(secret, k)
+            // The server's ephemeral secret is done with either way.
+            assert(subtle.wipe_string(&secret), "quic: the server's x25519 secret has one holder, and is wiped where it lies")
+            shared = match own got {
                 Ok(s)  => s
                 Err(e) => return Err(alert(illegal_parameter, f"the client's x25519 share: {e.message()}"))
             }
@@ -1301,6 +1339,7 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> ()! {
         Some((_, st, _)) => st.psk
         None             => ""
     }, shared, h.transcript)
+    assert(subtle.wipe_string(&shared), "quic: the key exchange's shared secret has one holder, and is wiped where it lies")
     match mut psk {
         Some((_, st, _)) => assert(subtle.wipe_string(&st.psk), "quic: the PSK taken has one holder, and is wiped where it lies")
         None             => { }
@@ -1667,7 +1706,7 @@ fn (h: mut Handshake) on_server_hello(msg: string, body: string) -> ()! {
     let group = kr.u16("the share's group")?
     let key = kr.vec16("the key share")?
     kr.done("the key share")?
-    let shared = if group == group_x25519 {
+    let mut shared = if group == group_x25519 {
         match x25519.shared(h.x25519_secret, key) {
             Ok(s)  => s
             Err(e) => return Err(alert(illegal_parameter, f"the server's x25519 share: {e.message()}"))
@@ -1681,6 +1720,7 @@ fn (h: mut Handshake) on_server_hello(msg: string, body: string) -> ()! {
     } else {
         return Err(alert(illegal_parameter, f"a key share on group 0x{group:x}, which the client did not offer"))
     }
+    assert(subtle.wipe_string(&h.x25519_secret), "quic: the client's x25519 secret has one holder, and is wiped where it lies")
     h.x25519_secret = ""
     h.p256 = None
     h.suite = suite
@@ -1688,6 +1728,7 @@ fn (h: mut Handshake) on_server_hello(msg: string, body: string) -> ()! {
     // The PSK is read where h.offered holds it, its one holder, so that
     // the wipe after reaches its bytes; taken or not, it is done with.
     h.schedule = handshake_secrets(suite, if took { h.offered_psk() } else { "" }, shared, h.transcript)
+    assert(subtle.wipe_string(&shared), "quic: the key exchange's shared secret has one holder, and is wiped where it lies")
     h.wipe_offered_psk()
     h.events.push(Event.Secrets(level: Level.Handshake, suite: suite, read: h.schedule.server_hs, write: h.schedule.client_hs))
     h.expect = Expect.EncryptedExtensions

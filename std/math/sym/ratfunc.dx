@@ -298,11 +298,85 @@ pub fn factor(e: Expr) -> Expr {
         let (cp, ps) = poly.mfactor(p)
         let (cd, ds) = poly.mfactor(d)
         coeff = cp / cd
-        for (f, k) in ps { fs.push(make_pow(from_poly(f, gens[..]), integer(k as int))) }
-        for (f, k) in ds { fs.push(make_pow(from_poly(f, gens[..]), integer(-(k as int)))) }
+        // Each factor signed as SymPy's factor signs it: its leading
+        // coefficient positive in lex order, the generators in SymPy's
+        // order (sympy_gens). A factor turned over to its power turns
+        // the coefficient over when the power is odd.
+        let order = sympy_gens(gens[..])
+        for (f, k) in ps {
+            let (g, flip) = sympy_signed(f, order[..])
+            if flip && k % 2 == 1 { coeff = -coeff }
+            fs.push(make_pow(from_poly(g, gens[..]), integer(k as int)))
+        }
+        for (f, k) in ds {
+            let (g, flip) = sympy_signed(f, order[..])
+            if flip && k % 2 == 1 { coeff = -coeff }
+            fs.push(make_pow(from_poly(g, gens[..]), integer(-(k as int))))
+        }
     }
     let prod = if fs.len() == 0 { numi(1) } else { make_mul(fs[..]) }
     return keep_coeff(coeff, prod)
+}
+
+// The order of a generator in SymPy's polynomials (polyutils'
+// _sort_gens): by its name's letters, x, y and z first, then p to w,
+// then a to o, then any other name, each by the name and then by the
+// number it ends with.
+fn gen_rank(name: string) -> int {
+    if name.len() == 0 { return 1000 }
+    let mut end = name.len()
+    while end > 0 && name[end - 1] >= '0' as u8 && name[end - 1] <= '9' as u8 { end -= 1 }
+    if end != 1 { return 1000 }
+    let c = name[0]
+    if c >= 'x' as u8 && c <= 'z' as u8 { return 124 + (c - 'x' as u8) as int }
+    if c >= 'p' as u8 && c <= 'w' as u8 { return 216 + (c - 'p' as u8) as int }
+    if c >= 'a' as u8 && c <= 'o' as u8 { return 301 + (c - 'a' as u8) as int }
+    return 1000
+}
+
+// The digits a name ends with, as a number, or 0.
+fn gen_index(name: string) -> int {
+    let mut end = name.len()
+    while end > 0 && name[end - 1] >= '0' as u8 && name[end - 1] <= '9' as u8 { end -= 1 }
+    let mut n = 0
+    for i in end..name.len() { n = n * 10 + (name[i] - '0' as u8) as int }
+    return n
+}
+
+// The indices of gens in SymPy's order.
+fn sympy_gens(gens: []Expr) -> List[int] {
+    let mut idx = [int][]
+    for i in 0..gens.len() { idx.push(i) }
+    let mut names = [string][]
+    for g in gens { names.push(g.format()) }
+    idx.sort(fn(a, b) {
+        let ra = gen_rank(names[a])
+        let rb = gen_rank(names[b])
+        if ra != rb { return ra < rb }
+        if names[a] != names[b] { return names[a] < names[b] }
+        return gen_index(names[a]) < gen_index(names[b])
+    })
+    return idx
+}
+
+// f with its leading coefficient in lex order over the generators in
+// the order given made positive, and whether it was turned over.
+fn sympy_signed(f: poly.MPoly, order: []int) -> (poly.MPoly, bool) {
+    if f.len() == 0 { return (f, false) }
+    let mut best = 0
+    for i in 1..f.len() {
+        let (eb, _) = f.term(best)
+        let (ei, _) = f.term(i)
+        for v in order {
+            if ei[v] != eb[v] {
+                if ei[v] > eb[v] { best = i }
+                break
+            }
+        }
+    }
+    let (_, c) = f.term(best)
+    if c.sign() < 0 { return (f.neg(), true) }
+    return (f, false)
 }
 
 fn is_sym(e: Expr) -> bool {

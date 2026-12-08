@@ -1318,3 +1318,41 @@ fn never_reads(l: Listener, go: chan ()) {
     assert(!plain.requires_client_cert(), "one that does not, says not")
     return Ok
 }
+
+// A context runs at security level 1 at the least, whatever the
+// system's configuration says, and a system that sets a higher one
+// keeps it: the library's own level for a fresh context, raised to 1.
+@test fn a_context_runs_at_security_level_one_at_least() -> ()! {
+    let mut system: int = 0
+    unsafe {
+        let raw = SSL_CTX_new(TLS_client_method())
+        assert(raw != nil, "a context of the library's own")
+        system = SSL_CTX_get_security_level(raw) as int
+        SSL_CTX_free(raw)
+    }
+    let want = if system < 1 { 1 } else { system }
+    let c = client_context(config())?
+    let mut got: int = 0
+    unsafe { got = SSL_CTX_get_security_level(c.inner.ctx.raw) as int }
+    assert(got == want, f"level {got}, where the system's is {system}")
+    return Ok
+}
+
+// A server certificate signed over SHA-1 is refused by the client, even
+// from a server that runs at security level 0 and serves it.
+@test fn a_server_certificate_signed_over_sha1_is_refused() -> ()! {
+    let dir = pki() or return Ok
+    let sha1_dir = dir + "/sha1"
+    os.mkdir_all(sha1_dir) or panic("creating " + sha1_dir)
+    openssl(dir, "x509 -req -sha1 -days 2 -extfile cnf -CAcreateserial -in server.csr -CA ca.pem -CAkey ca.key -out sha1/server.pem -extensions server_ext")
+    os.write_file(sha1_dir + "/server.key", os.read_file(dir + "/server.key") or panic("the server's key")) or panic("copying the key")
+    let started = with_s_server(sha1_dir, "-rev -cipher DEFAULT@SECLEVEL=0", fn(addr) {
+        match client(net.dial(addr)?, client_cfg(dir), "localhost") {
+            Ok(_)  => panic("a certificate signed over SHA-1 was taken")
+            Err(e) => assert(strings.contains(kind(e), "too weak"), kind(e))
+        }
+        return Ok
+    })?
+    if started.len() == 0 { println("skipped: this openssl did not start a server at level 0") }
+    return Ok
+}

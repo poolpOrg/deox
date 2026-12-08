@@ -189,6 +189,12 @@ func wyCases(raw []byte) (cases []wyCase, skip string, err error) {
 			default:
 				return nil, "", fmt.Errorf("a group of type %q", kind)
 			}
+			if wySignature[kind] && !wySignatureHash[hash] {
+				// pkey signs and verifies over strong hashes only:
+				// every case over SHA-1, SHA-224 or SHA-512/224, valid
+				// for the file, must be refused here.
+				wc.result, wc.want = "invalid", ""
+			}
 			cases = append(cases, wc)
 		}
 	}
@@ -197,6 +203,13 @@ func wyCases(raw []byte) (cases []wyCase, skip string, err error) {
 	}
 	return cases, "", nil
 }
+
+// wySignature are the group types that verify a signature, and
+// wySignatureHash the hashes pkey makes and checks signatures with.
+var (
+	wySignature     = map[string]bool{"RsassaPkcs1Verify": true, "RsassaPssVerify": true, "RsassaPssWithParametersVerify": true, "EcdsaVerify": true, "EcdsaP1363Verify": true}
+	wySignatureHash = map[string]bool{"sha256": true, "sha384": true, "sha512": true, "sha512-256": true, "sha3-224": true, "sha3-256": true, "sha3-384": true, "sha3-512": true}
+)
 
 // wyException is a class of cases whose outcome is not the one the file
 // states, and why that is right, or at least known.

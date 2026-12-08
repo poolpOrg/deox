@@ -156,9 +156,9 @@ canonical form. The explicit operations, each promising what it says:
   factored into irreducibles over the rationals. In one symbol that
   is #554's `factor`; in several, `math/poly`'s `mfactor`
   (docs/factoring.md), so `x**2*y**2 - 1` gives `(x*y - 1)*(x*y +
-  1)`. A factor is signed so that its leading term in graded reverse
-  lexicographic order is positive, which can differ from SymPy's sign
-  for a factor in three symbols or more.
+  1)`. Each factor is signed as SymPy signs it: its leading
+  coefficient positive in lex order, over the generators in SymPy's
+  order (x, y and z first).
 - `cancel(e)`: a rational function as `p/q`, both expanded, with
   their gcd divided out and `q`'s leading coefficient 1.
 - `together(e)`: one fraction over a common denominator, not
