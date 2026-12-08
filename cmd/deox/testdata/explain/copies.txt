@@ -1,7 +1,7 @@
 copies.dx:14:36: c.name, a string, is copied to return
 copies.dx:16:68: xs, a List[string], is copied to pass x, which the call keeps
-copies.dx:18:35: c.name, a string, is copied to return
-copies.dx:22:12: e, a string, is copied to return
+copies.dx:18:24: name_of returns a part of c, read from line 18 of its body: -> borrow string from c, with no count taken; a caller reads it where it lies
+copies.dx:20:31: first returns a part of xs, read from line 22 of its body: -> borrow string from xs, with no count taken; a caller reads it where it lies
 copies.dx:26:15: xs[0], a string, is copied since line 27 would call push on xs
 copies.dx:32:14: the loop walks a copy of xs, since line 33 would call push on xs
 copies.dx:37:31: c, a Conn, is copied to be the result, kept as a Named
