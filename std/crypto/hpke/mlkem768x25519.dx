@@ -9,6 +9,7 @@
 import "crypto/curve25519"
 import "crypto/mlkem"
 import "crypto/sha3"
+import "crypto/subtle"
 
 // The combiner's label, \.//^\ in ASCII.
 let hybrid_label = "\x5c\x2e\x2f\x2f\x5e\x5c"
@@ -33,11 +34,23 @@ fn public_text(b: [32]u8) -> string {
     return sb
 }
 
-// The shared secret of X25519 leaves as the KEM's does: as bytes.
+// The shared secret of X25519 leaves as the KEM's does: as bytes, in a
+// buffer reserved whole, so that no smaller one is left behind holding
+// a part of it.
 fn secret_text(b: [32]Secret[u8]) -> string {
     let mut sb = ""
+    sb.reserve(32)
     for i in 0..32 as int { sb.push_byte(declassify(b[i])) }
     return sb
+}
+
+// X25519's shared secret of sk and the point u, as bytes; the array
+// the curve hands back is wiped once copied.
+fn x25519_text(sk: [32]Secret[u8], u: string) -> string {
+    let mut ss = curve25519.x25519(sk, secret_of(u, 0))
+    let out = secret_text(ss)
+    subtle.wipe(&ss)
+    return out
 }
 
 // expandDecapsKeyG: the seed through SHAKE256 to 96 bytes, ML-KEM-768's
@@ -45,20 +58,42 @@ fn secret_text(b: [32]Secret[u8]) -> string {
 // Curve25519 group is the identity).
 fn hybrid_expand(seed: string) -> Expanded! {
     if seed.len() != 32 { return Err(KeyLength(what: "the private key", want: 32, got: seed.len())) }
-    let full = sha3.shake256(seed, 96)
-    let dk = mlkem.decapsulation_key768(full[0..64]) or return Err(InvalidKey(detail: "ML-KEM-768 refused the seed"))
+    // The expanded seed, ML-KEM's d and z and X25519's scalar, is wiped
+    // once both keys are made from it. The decapsulation key is
+    // ML-KEM's, which holds its own copy.
+    let mut full = sha3.shake256(seed, 96)
+    let dk = match mlkem.decapsulation_key768(full[0..64]) {
+        Ok(dk) => dk
+        Err(_) => {
+            forget(&full)
+            return Err(InvalidKey(detail: "ML-KEM-768 refused the seed"))
+        }
+    }
     let sk_t = secret_of(full, 64)
+    forget(&full)
     return Ok(Expanded{ dk: dk, sk_t: sk_t, ek_t: public_text(curve25519.x25519_base(sk_t)) })
 }
 
 fn hybrid_public(seed: string) -> string! {
-    let e = hybrid_expand(seed)?
+    let mut e = hybrid_expand(seed)?
+    subtle.wipe(&e.sk_t)
     return Ok(e.dk.encapsulation_key().bytes() + e.ek_t)
 }
 
-// C2PRICombiner: SHA3-256 of ss_PQ, ss_T, ct_T, ek_T and the label.
+// C2PRICombiner: SHA3-256 of ss_PQ, ss_T, ct_T, ek_T and the label. The
+// input, which holds both shared secrets, is built in one buffer
+// reserved whole and wiped once hashed.
 fn hybrid_combine(ss_pq: string, ss_t: string, ct_t: string, ek_t: string) -> string {
-    return sha3.sum(ss_pq + ss_t + ct_t + ek_t + hybrid_label)
+    let mut input = ""
+    input.reserve(ss_pq.len() + ss_t.len() + ct_t.len() + ek_t.len() + hybrid_label.len())
+    input += ss_pq
+    input += ss_t
+    input += ct_t
+    input += ek_t
+    input += hybrid_label
+    let out = sha3.sum(input)
+    forget(&input)
+    return out
 }
 
 // EncapsDerand with 64 bytes of randomness: the first 32 are ML-KEM's
@@ -69,11 +104,18 @@ fn hybrid_encap(pk: string, randomness: string) -> (string, string)! {
     check_length("the encapsulation randomness", randomness, 64)?
     let ek_pq = mlkem.encapsulation_key768(pk[0..hybrid_ek_pq]) or return Err(InvalidKey(detail: "not an ML-KEM-768 encapsulation key"))
     let ek_t = pk[hybrid_ek_pq..pk.len()]
-    let (ss_pq, ct_pq) = ek_pq.encapsulate_derand(randomness[0..32]) or return Err(InvalidKey(detail: "ML-KEM-768 refused the randomness"))
-    let sk_e = secret_of(randomness, 32)
+    let (pq, ct_pq) = ek_pq.encapsulate_derand(randomness[0..32]) or return Err(InvalidKey(detail: "ML-KEM-768 refused the randomness"))
+    // The ephemeral scalar and both shared secrets are wiped once
+    // combined.
+    let mut ss_pq = pq
+    let mut sk_e = secret_of(randomness, 32)
     let ct_t = public_text(curve25519.x25519_base(sk_e))
-    let ss_t = secret_text(curve25519.x25519(sk_e, secret_of(ek_t, 0)))
-    return Ok((hybrid_combine(ss_pq, ss_t, ct_t, ek_t), ct_pq + ct_t))
+    let mut ss_t = x25519_text(sk_e, ek_t)
+    subtle.wipe(&sk_e)
+    let shared = hybrid_combine(ss_pq, ss_t, ct_t, ek_t)
+    forget(&ss_pq)
+    forget(&ss_t)
+    return Ok((shared, ct_pq + ct_t))
 }
 
 // Decaps: the shared secret of enc under the seed. A tampered ML-KEM
@@ -82,9 +124,21 @@ fn hybrid_encap(pk: string, randomness: string) -> (string, string)! {
 // computes, as the framework specifies, and nothing is refused.
 fn hybrid_decap(enc: string, seed: string) -> string! {
     check_length("the encapsulated key", enc, hybrid_ct_pq + 32)?
-    let e = hybrid_expand(seed)?
-    let ss_pq = e.dk.decapsulate(enc[0..hybrid_ct_pq]) or return Err(InvalidKey(detail: "not an ML-KEM-768 ciphertext"))
+    let mut e = hybrid_expand(seed)?
+    // X25519's scalar and both shared secrets are wiped once combined,
+    // and the scalar on the error too.
+    let mut ss_pq = match e.dk.decapsulate(enc[0..hybrid_ct_pq]) {
+        Ok(ss) => ss
+        Err(_) => {
+            subtle.wipe(&e.sk_t)
+            return Err(InvalidKey(detail: "not an ML-KEM-768 ciphertext"))
+        }
+    }
     let ct_t = enc[hybrid_ct_pq..enc.len()]
-    let ss_t = secret_text(curve25519.x25519(e.sk_t, secret_of(ct_t, 0)))
-    return Ok(hybrid_combine(ss_pq, ss_t, ct_t, e.ek_t))
+    let mut ss_t = x25519_text(e.sk_t, ct_t)
+    subtle.wipe(&e.sk_t)
+    let shared = hybrid_combine(ss_pq, ss_t, ct_t, e.ek_t)
+    forget(&ss_pq)
+    forget(&ss_t)
+    return Ok(shared)
 }
