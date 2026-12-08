@@ -9,6 +9,21 @@
 /// The first error of type T along e's chain: e itself, then the cause
 /// each wrap holds, outermost first; None when no error of the chain is
 /// a T. The T is a copy, so the chain is not borrowed past the call.
+///
+/// A T with a field marked @secret is refused, even from T's own
+/// package: the as? that reads it is written here, and such a type is
+/// read out of a box only in its own package (SPEC §3.8). The way out
+/// is the same walk written there, over as? and cause():
+///
+///     fn find_key(e: Error) -> KeyError? {
+///         if let Some(k) = e as? KeyError {
+///             return Some(k)
+///         }
+///         return match e.cause() {
+///             Some(c) => find_key(c)
+///             None    => None
+///         }
+///     }
 pub fn find[T: copyable](e: Error) -> Option[T] {
     if let Some(t) = e as? T {
         return Some(t)
