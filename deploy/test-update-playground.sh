@@ -54,20 +54,19 @@ run() { # STATE FREE_MB ARGS...: the script, as it would run on that state
 		DEOX_CACHE_CAP_MB=20 DEOX_CACHE_LOW_MB=10 DEOX_MIN_FREE_MB=1024 DEOX_WARN_FREE_MB=2048 \
 		sh "$here/update-playground.sh" "$@"
 }
-# The functions, for the two that only a build calls.
+# The functions, for those that only a run calls: a shell of its own
+# reads the script, which runs nothing when DEOX_UPDATE_SOURCED is 1,
+# and calls one of them, with what the call gives in its environment.
+# shellcheck disable=SC2016 # expanded by that shell, not this one
+sourced='. "$1"; shift; "$@"'
+
 call() { # STATE FREE_MB FUNCTION ARGS...
 	s=$1
 	f=$2
 	shift 2
-	(
-		DEOX_UPDATE_SOURCED=1 DEOX_BUILD_STATE=$s DEOX_BUILD_USER='' DEOX_TEST_FREE_MB=$f
-		DEOX_CACHE_CAP_MB=20 DEOX_CACHE_LOW_MB=10 DEOX_MIN_FREE_MB=1024 DEOX_WARN_FREE_MB=2048
-		export DEOX_UPDATE_SOURCED DEOX_BUILD_STATE DEOX_BUILD_USER DEOX_TEST_FREE_MB
-		export DEOX_CACHE_CAP_MB DEOX_CACHE_LOW_MB DEOX_MIN_FREE_MB DEOX_WARN_FREE_MB
-		# shellcheck source=deploy/update-playground.sh
-		. "$here/update-playground.sh"
-		"$@"
-	)
+	env DEOX_UPDATE_SOURCED=1 DEOX_BUILD_STATE="$s" DEOX_BUILD_USER= DEOX_TEST_FREE_MB="$f" \
+		DEOX_CACHE_CAP_MB=20 DEOX_CACHE_LOW_MB=10 DEOX_MIN_FREE_MB=1024 DEOX_WARN_FREE_MB=2048 \
+		sh -c "$sourced" sh "$here/update-playground.sh" "$@"
 }
 
 # 1. Over the cap after a build: cut back to the newest entries.
@@ -307,16 +306,10 @@ printf '[Timer]\nOnUnitInactiveSec=5min\n' >"$su/etc/systemd/system/deox-site.ti
 printf '#!/bin/sh\ncat "%s/green.sha" 2>/dev/null\n' "$su" >"$tmp/green"
 chmod +x "$tmp/green"
 selfup() { # the self-update as a run makes it, on $su
-	(
-		DEOX_UPDATE_SOURCED=1 DEOX_BUILD_STATE=$su DEOX_BUILD_USER='' DEOX_ROOT=$su/root DEOX_ETC=$su/etc
-		DEOX_DEPLOY_CLONE=$su/clone DEOX_REPO=file://$su/main DEOX_GREEN=$tmp/green
-		DEOX_TEST_FREE_MB=5000 DEOX_TOP_DIRS=$su/root
-		export DEOX_UPDATE_SOURCED DEOX_BUILD_STATE DEOX_BUILD_USER DEOX_ROOT DEOX_ETC
-		export DEOX_DEPLOY_CLONE DEOX_REPO DEOX_GREEN DEOX_TEST_FREE_MB DEOX_TOP_DIRS
-		# shellcheck source=deploy/update-playground.sh
-		. "$here/update-playground.sh"
-		self_update
-	)
+	env DEOX_UPDATE_SOURCED=1 DEOX_BUILD_STATE="$su" DEOX_BUILD_USER= DEOX_ROOT="$su/root" DEOX_ETC="$su/etc" \
+		DEOX_DEPLOY_CLONE="$su/clone" DEOX_REPO="file://$su/main" DEOX_GREEN="$tmp/green" \
+		DEOX_TEST_FREE_MB=5000 DEOX_TOP_DIRS="$su/root" \
+		sh -c "$sourced" sh "$here/update-playground.sh" self_update
 }
 head=$(git -C "$su/main" rev-parse HEAD)
 
@@ -394,21 +387,15 @@ grep -q third "$su/root/bin/deox-sandbox" || fail "the self-update after the pin
 # 16. The disk's log: a line an hour, a week of them.
 mkdir -p "$tmp/dl/root"
 for t in 1000 2000 4600 8200; do
-	(DEOX_ROOT=$tmp/dl/root DEOX_TEST_NOW=$t DEOX_UPDATE_SOURCED=1 DEOX_BUILD_USER='' DEOX_BUILD_STATE=$tmp/dl
-		export DEOX_ROOT DEOX_TEST_NOW DEOX_UPDATE_SOURCED DEOX_BUILD_USER DEOX_BUILD_STATE
-		# shellcheck source=deploy/update-playground.sh
-		. "$here/update-playground.sh"
-		log_disk "$t")
+	env DEOX_ROOT="$tmp/dl/root" DEOX_TEST_NOW="$t" DEOX_UPDATE_SOURCED=1 DEOX_BUILD_USER= DEOX_BUILD_STATE="$tmp/dl" \
+		sh -c "$sourced" sh "$here/update-playground.sh" log_disk "$t"
 done
 [ "$(cut -d ' ' -f 1 "$tmp/dl/root/DISKLOG" | tr '\n' ' ')" = "1000 4600 8200 " ] ||
 	fail "the disk's log is not a line an hour: $(cat "$tmp/dl/root/DISKLOG")"
 i=0
 while [ "$i" -lt 200 ]; do echo "$i 1" ; i=$((i + 1)); done >"$tmp/dl/root/DISKLOG"
-(DEOX_ROOT=$tmp/dl/root DEOX_TEST_NOW=999999 DEOX_UPDATE_SOURCED=1 DEOX_BUILD_USER='' DEOX_BUILD_STATE=$tmp/dl
-	export DEOX_ROOT DEOX_TEST_NOW DEOX_UPDATE_SOURCED DEOX_BUILD_USER DEOX_BUILD_STATE
-	# shellcheck source=deploy/update-playground.sh
-	. "$here/update-playground.sh"
-	log_disk 7)
+env DEOX_ROOT="$tmp/dl/root" DEOX_TEST_NOW=999999 DEOX_UPDATE_SOURCED=1 DEOX_BUILD_USER= DEOX_BUILD_STATE="$tmp/dl" \
+	sh -c "$sourced" sh "$here/update-playground.sh" log_disk 7
 if [ "$(wc -l <"$tmp/dl/root/DISKLOG")" -ne 168 ] || [ "$(tail -n 1 "$tmp/dl/root/DISKLOG")" != "999999 7" ]; then
 	fail "the disk's log does not keep a week: $(wc -l <"$tmp/dl/root/DISKLOG") lines"
 fi
