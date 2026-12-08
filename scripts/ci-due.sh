@@ -7,7 +7,8 @@
 #   scripts/ci-due.sh NAME HOURS [RETRY_HOURS]
 #
 # Prints true or false. NAME is the work's: the workflow's, or one leg
-# of it (fuzz.yml decides each of its three legs on its own). The work's
+# of it (fuzz.yml decides each of its three legs on its own, platforms.yml
+# each of its five jobs). The work's
 # job saves two cache entries of a few bytes on main
 # (.github/actions/due-stamp):
 #
@@ -19,10 +20,15 @@
 # not started in the last RETRY_HOURS (default 6). Without that second
 # bound, a leg that times out every time would start again at each
 # push to main, a hundred and fifty times a day; with it, every six
-# hours. Two calls to the caches API, with the read-only token. An entry
-# nobody has read for seven days is evicted, which is platforms.yml's
-# window: a lost entry makes the work due, early at worst. An error from
-# the API fails the check rather than starting the work.
+# hours. Two calls to the caches API, with the read-only token. The
+# entries are listed, never restored, so under the repository's 10 GB
+# they are the least recently used and the first evicted, and GitHub
+# evicts any after seven days unread (platforms.yml's window): a lost
+# entry makes the work due, early at worst. An error from the API fails
+# the check rather than starting the work. A re-run saves its own
+# entries (the keys hold the run's attempt). The repository variable
+# CI_PERIODIC set to off stops the periodic work before this is asked
+# (the due jobs check it).
 #
 # Until 8 December the check took the workflow's last *successful run*,
 # and a run that was not due skipped its work and ended a success: each

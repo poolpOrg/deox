@@ -941,6 +941,25 @@ func TestPrograms(t *testing.T) {
 			wantOut: "lent 1 1\ndrop lent\ngiven 1 1\ndrop given\nbound 1 1\ndrop bound\nreturned 1 1\ndrop returned\nored 1 1\ndrop spare\ndrop ored\nlisted 1 1 1\ndrop listed\nend\n",
 		},
 		{
+			// A for over a ref mut T iterates T's next on the object
+			// behind the handle (#1372): from a call, a let, a let mut,
+			// with a break, and with the body reaching the object
+			// between next() calls; each object dropped once.
+			file:    "refmutiter.dx",
+			dir:     "testdata",
+			wantOut: "call 2\ncall 1\ncall 0\ndrop from a call\nlet 0\nlet left 0\ndrop from a let\nlet mut 1\nlet mut 0\ndrop from a let mut\nbroken 4\nbroken 3\nbroken left 2\ndrop broken off\nitself 3 sees 3\nitself 1 sees 1\nitself 0 sees 0\ndrop itself\nsecond 2 sees 2\nsecond 1 sees 1\nsecond 0 sees 0\ndrop second\ncaptured 2 sees 2\ncaptured 1 sees 1\ncaptured 0 sees 0\ndrop captured\nend\n",
+		},
+		{
+			// next() of a for over a ref mut T holds the object as a mut
+			// call through a handle does: a change inside it through
+			// another handle traps (#1372).
+			file:      "refmutiterxl.dx",
+			dir:       "testdata",
+			wantOut:   "before\n",
+			wantExit:  -1,
+			wantPanic: "exclusivity violation",
+		},
+		{
 			// The early-exit matrix (earlyexit_test.go): each shape, way
 			// out and kind of operand; its drops are compared with the
 			// LLVM backend's line for line in TestLLVMBackend.
@@ -2304,6 +2323,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/inlineasm.dx", must: true},
 		{file: "testdata/clones.dx", must: true},
 		{file: "testdata/earlyexit.dx", must: true},
+		{file: "testdata/refmutiter.dx", must: true},
+		{file: "testdata/refmutiterxl.dx", must: true},
 		{file: "testdata/capturecopy.dx", must: true},
 		{file: "testdata/downcast.dx", must: true},
 		{file: "testdata/earlyexitmatrix.dx", must: true},

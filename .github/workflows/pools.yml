@@ -57,11 +57,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
+          PERIODIC: ${{ vars.CI_PERIODIC }}
           RUN_EVENT: ${{ github.event.workflow_run.event }}
           RUN_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
           THIS_REPO: ${{ github.repository }}
           WORKFLOW: ${{ github.workflow_ref }}
         run: |
+          # The repository variable CI_PERIODIC set to off stops the periodic
+          # work (fuzz.yml, pools.yml, platforms.yml, asan-llvm.yml) but for a
+          # run asked by hand or a pull request's.
+          if [ "$PERIODIC" = off ] && { [ "$EVENT" = workflow_run ] || [ "$EVENT" = schedule ]; }; then
+            echo "not due: CI_PERIODIC is off"
+            echo "due=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ "$EVENT" != workflow_run ]; then
             echo "due=true" >> "$GITHUB_OUTPUT"
             exit 0
@@ -97,7 +106,7 @@ jobs:
       - if: ${{ github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
         uses: ./.github/actions/due-stamp
         with:
-          key: due-pools-start-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          key: due-pools-start-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}-${{ strategy.job-index }}
       - env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci-pools.sh
@@ -107,4 +116,4 @@ jobs:
       - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
         uses: ./.github/actions/due-stamp
         with:
-          key: due-pools-done-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          key: due-pools-done-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}-${{ strategy.job-index }}

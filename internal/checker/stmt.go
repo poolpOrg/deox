@@ -1314,10 +1314,30 @@ func (c *Checker) iterElem(iter *operand, pos token.Pos) *IterInfo {
 			return nil
 		}
 		if rn, ok := sig.Result.(*types.Named); ok && rn.Origin() == c.optionType && len(sig.Params) == 0 {
-			if iter.v != nil && !iter.mutable {
+			// Through a handle, next() changes the object behind it: the
+			// handle must be ref mut, as for c.next() itself, and one
+			// handle deep, which is what the loop reaches through.
+			if m.derefs > 0 {
+				r, isRef := iter.typ.(*types.Ref)
+				if !isRef || !r.Mut {
+					elem := iter.typ
+					if isRef {
+						elem = r.Elem
+					}
+					c.errorf(pos, "cannot iterate %s: next() takes the object by mut, and ref %s makes it immutable; use ref mut", iter.typ, elem)
+					return nil
+				}
+				if m.derefs > 1 {
+					c.errorf(pos, "cannot iterate %s: next() is %d handles deep, and a for reaches through one; iterate the inner handle", iter.typ, m.derefs)
+					return nil
+				}
+			}
+			// Through a ref mut handle the object changes, not the
+			// variable, as for c.next() itself.
+			if iter.v != nil && !iter.mutable && m.derefs == 0 {
 				c.fixf(pos, c.mutFix(iter.v), "cannot iterate %s: next() takes its receiver by mut and %s is immutable; declare it with let mut", iter.v.Name(), iter.v.Name())
 			}
-			return &IterInfo{Kind: IterNext, Elem: rn.Args[0], Borrowed: sig.ResultBorrow, NextSig: sig, NextFn: m.fn}
+			return &IterInfo{Kind: IterNext, Elem: rn.Args[0], Borrowed: sig.ResultBorrow, NextSig: sig, NextFn: m.fn, Derefs: m.derefs}
 		}
 	}
 	c.errorf(pos, "cannot iterate a value of type %s; it needs a next(mut) -> Option[T] method", iter.typ)
