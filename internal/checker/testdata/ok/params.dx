@@ -127,7 +127,7 @@ fn apply(x: int, fs: ..fn(int) -> int) -> int {
     return r
 }
 
-fn longest(xs: ..string) -> borrow string {
+fn longest(xs: ..string) -> string {
     let mut best: int = 0
     for i in 0..xs.len() {
         if xs[i].len() > xs[best].len() { best = i }

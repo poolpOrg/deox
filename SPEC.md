@@ -1003,7 +1003,15 @@ units, which a box does not keep; and outside its own package a `T`
 with a field marked `@secret` (§3.8), as reflection is. A type
 parameter `T`, a function's or a generic type's, is checked in each
 instance where the instance is made.
-From one interface to another is not built yet.
+
+An interface value is given where another interface is wanted when its
+interface has the other's methods: a `Greeter` where a `Named` is
+wanted. It is boxed once more, in a box whose table calls each method
+through the value's own, and lent with no box where it is borrowed, as
+any value is. `as?` and `cause()` read through such boxes to the value
+first given. `x as? J` for an interface `J`, which asks whether the
+concrete type has methods that `x`'s interface does not, is not built
+yet.
 
 **Constant parameters, integers only.** A fixed-size array needs its length
 as a parameter or arrays are second-class in generic code, so type

@@ -71,7 +71,7 @@ pub fn (t: mut Table) insert(key: string, v: Value) {
 }
 
 /// The value of key, or None.
-pub fn (t: Table) get(key: string) -> borrow Value? {
+pub fn (t: Table) get(key: string) -> Value? {
     return match t.index.get(key) {
         Some(i) => t.vals.get(i)
         None    => None
@@ -142,7 +142,7 @@ pub fn (e: Error) message() -> string {
 }
 
 /// The value of key in a Table, or None for anything else.
-pub fn (v: Value) get(key: string) -> borrow Value? {
+pub fn (v: Value) get(key: string) -> Value? {
     return match v {
         Table(t) => t.get(key)
         _        => None
@@ -150,7 +150,7 @@ pub fn (v: Value) get(key: string) -> borrow Value? {
 }
 
 /// The element of an Array, or None for anything else.
-pub fn (v: Value) at(i: int) -> borrow Value? {
+pub fn (v: Value) at(i: int) -> Value? {
     return match v {
         Array(xs) => xs.get(i)
         _         => None

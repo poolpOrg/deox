@@ -136,6 +136,9 @@ net/http.Client.get_ctx net
 net/http.Client.head net
 net/http.Client.open net
 net/http.Client.open_ctx net
+net/http.Client.open_stream net
+net/http.Client.open_stream_ctx net
+net/http.Client.open_stream_until net
 net/http.Client.open_until net
 net/http.Client.post net
 net/http.Client.post_ctx net
@@ -172,6 +175,9 @@ net/https.Client.get_ctx net clock random
 net/https.Client.head net clock random
 net/https.Client.open net clock random
 net/https.Client.open_ctx net clock random
+net/https.Client.open_stream net clock random
+net/https.Client.open_stream_ctx net clock random
+net/https.Client.open_stream_until net clock random
 net/https.Client.open_until net clock random
 net/https.Client.post net clock random
 net/https.Client.post_ctx net clock random

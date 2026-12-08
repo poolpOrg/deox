@@ -1,9 +1,14 @@
 # A playground that shows a page: a design sketch
 
-Status: being built. Step 1 is done: the server builds examples/web
-in 3.9 to 5.2 s and examples/todo in 9.5 to 11.0 s. The open questions are answered
-on this page's recommendations, for the user's veto ("Answers taken",
-at the end). It was written to find out what the website's playground
+Status: being built. Steps 1 to 5 are done: the server builds
+examples/web in 3.9 to 5.2 s and examples/todo in 9.5 to 11.0 s, the
+service answers a page program with its module and the standard
+JavaScript it imports, the playground runs it in a frame with no
+origin above its output, and its menu offers both, a tab a file,
+built into the service's cache ahead of the first click; its nginx
+sends the modules gzipped once setup.sh has run on the server. The open questions are answered on this page's
+recommendations, for the user's veto ("Answers taken", at the end). It
+was written to find out what the website's playground
 needs in order to run a program that draws a page, with `std/dom` or
 `std/ui`, where today it runs programs that print: what the service
 sends back, where the page is drawn and what it is kept from doing,
@@ -63,10 +68,10 @@ the frame, open a window, post a form, raise a dialog or save a file.
 
 The frame's document is written by the playground, not by the
 program: an empty `<body>`, a `<meta http-equiv="Content-Security-Policy">`
-that allows scripts from the service and from `blob:` only and
+that allows scripts from the service's `api/` only, and
 connections to nowhere (see "What the page may fetch" below), and one
-module script. That script imports the host from `/api/host.js`,
-which already answers any origin, takes the module and the program's
+module script. That script imports the host from the service,
+which answers any origin, takes the module and the program's
 JavaScript from the playground by `postMessage`, runs the program with
 `start`, and posts back what it wrote to standard output and standard
 error, its exit status if it ends, and an error if it throws. The
@@ -88,12 +93,27 @@ part to review:
   origin, and the policy's `connect-src`);
 - navigating the window, opening others, dialogs, forms, downloads
   (the sandbox's missing tokens);
-- loading script from anywhere but the service and its own `blob:`
-  URLs (the policy's `script-src`);
+- loading script from anywhere but the service's `api/` (the
+  policy's `script-src`);
 - `localStorage`, which an opaque origin does not have: see the open
   questions, since examples/todo keeps its list there.
 
-What it is not kept from: using the reader's CPU and memory. A loop
+What it is not kept from, first: sending out what the reader gives
+the program. The frame can navigate itself (`location`, a link
+without a target, a meta refresh), which no policy directive and no
+sandbox token stops in today's browsers, and that one request can
+carry in its address what the program was given: what the reader
+typed into it, its standard input, its arguments and its files. A
+shared program is someone else's code. Nothing else of the reader's
+can go: not the playground's page, not the programs kept in its
+storage, not cookies or storage, since the frame's origin is null;
+and the request carries no referrer, so not the shared address
+either. The playground sees the frame's second load and drops the
+frame, saying so, which stops what the page would do next but not the
+request that left. DNS prefetch, which no policy governs either, is
+turned off in the frame's document, which Chromium holds to.
+
+What it is not kept from, besides: using the reader's CPU and memory. A loop
 that never ends freezes a text program's tab today, and will freeze
 the frame, which a browser may or may not run in another process.
 That is unchanged.
@@ -202,8 +222,7 @@ cache of 256 modules):
   text programs.
 - Format works on the file shown, as now. Share's address carries one
   source, its arguments and its input files; the several sources of a
-  page program would have to go in it too, which is left for after
-  step 4.
+  page program go in it too, since step 4.
 
 ## Alternatives not taken
 
@@ -284,28 +303,78 @@ Each step is a pull request that leaves the playground working.
 
    What it means. todo takes 9.5 to 11 s of the one compile slot, on
    this page's 10 s line and taken as over it, so question 7's answer
-   holds: the menu's two entries get modules built ahead, served as
-   static files, and only an edited program is compiled. For an edited
+   holds: the menu's two entries get modules built ahead, and only an
+   edited program is compiled (built into the service's cache at its
+   start rather than served as static files: step 4). For an edited
    todo the 20 s stays: it is 1.8 times the slower run, room for a
    server that is busy with the site's pull or the playground's
    rebuild, which run at idle priority beside the service. If the
    journal shows page builds stopped at 20 s, the timeout for a JSON
-   body (a page program) alone goes to 30 s. A build that passes it is
-   stopped with the service's message, that the compile took longer
-   than 20 s; the proposal is that the frame (step 3) add, for a page
-   program, that such a build takes about 11 s, rather than lengthen
-   the timeout and hold the one slot longer. A faster build mode does not help: `DEOX_MODE=fast` gives the
+   body (a page program) alone goes to 30 s. A page program stopped there
+   is told that the compile took longer than 20 s, that a page program
+   builds here in about 11 s, longer while the service builds another,
+   and to try again in a moment (step 2), rather than the timeout being
+   lengthened and the one slot held longer. A faster build mode does not help: `DEOX_MODE=fast` gives the
    same module in about the same time, the time being in the passes a
    page program needs (Asyncify) rather than in clang's optimisation.
    What the slot costs others: a compile that finds it taken waits up
-   to 10 s and is then told the service is busy, so while a page
-   program builds, a program that prints may be told so too.
+   to 10 s and is then told "the service is busy, try again in a
+   moment" (a 429), so while a page program builds, a program that
+   prints may be told so too. The playground shows it as "compiling
+   failed: 429 the service is busy, try again in a moment", and a
+   timeout as "compiling failed: 504" with the service's message. Whether one slot and 20 s
+   are enough is read from `/api/health` before either changes: since
+   the service started, the builds it ran, those stopped at the
+   timeout, and the requests refused busy (step 2).
 2. **The service.** `X-Deox-JS` on `/api/compile`, `GET /api/js/PATH`
    for the standard library's files, the JSON body of several files,
    the refusal of a program's own JavaScript. Tests in cmd/deox-play,
    with its fake compiler: the header, the paths served and those
    refused (no `..`, nothing outside `js/`), a several-file build's
    cache key.
+
+   *Done.* cmd/deox-play answers a page program's compile with the
+   module and `X-Deox-JS`, the paths under `js/` of the standard
+   library's JavaScript it imports, which `Access-Control-Expose-Headers`
+   lets the page read; the cache keeps the list with the module.
+   Each entry is `PATH@VERSION`, the path the module imports and the
+   version of the whole set: the first 16 hex digits of a SHA-256 over
+   every file's path and bytes. `GET /api/js/VERSION/PATH` serves the
+   file from a copy built into the service (`deox.StdJS`, the
+   `_wasi.js` files of the toolchain it is built with, embedded alone,
+   so the binary does not carry the whole library), only when VERSION
+   is the set's, and cached as immutable for a year: a URL names one
+   content, so a browser never pairs a module with an older file it
+   kept. The version is the set's and not each file's because the
+   files import each other by relative paths (`ui/ui_wasi.js` imports
+   `../dom/dom_wasi.js`), and an import resolved from a file's URL
+   must land on a URL that serves the other file. The path is a key of that copy and no file is opened.
+   A test in the root package holds the copy to every `_wasi.js` of
+   std, since the embed pattern names one directory level. A build
+   whose `js/` holds a file that is not the standard library's, by
+   path and by bytes, is a 422 that says so, and is not cached.
+
+   deox and deox-play come from one commit: update-playground builds
+   both from one checkout in one step and installs both before it
+   restarts the service. Were they ever apart, the compiler's files
+   would not match the service's copy and a page program would be
+   refused with a 422 that names the file; no module would be served
+   with JavaScript of another commit.
+   `POST /api/compile` with a JSON body takes a package of 1 to 8
+   files under an exercise's names, within the 64 KiB a request has,
+   built as one package with its directory cut from the compiler's
+   output. Each cache key starts with its kind (`main`, `page`,
+   `test`), so no body of one kind takes another's entry. A page
+   program stopped at the timeout is told that a page builds here in
+   about 11 s; `/api/health` states, since the service started, the
+   builds it ran (`builds`), those stopped at the timeout
+   (`timeouts`), the requests refused because the slot stayed taken
+   (`busy`), and when it started (`since`). Tested by
+   TestCompilePageJS, TestStdJS, TestCompilePackage,
+   TestPageTimeoutNote and TestHealthCounters with the fake
+   compiler, and once by hand with the real one: examples/web sent as
+   two files built to its module and four standard files, each served
+   as the library has it.
 3. **The frame.** playground.js makes the sandboxed frame and its
    document, passes the module and the JavaScript in, shows what
    comes back; the pane splits. A browser test: `TestPlaygroundPage`
@@ -314,15 +383,144 @@ Each step is a pull request that leaves the playground working.
    WebDriver client the other browser tests use, and checks the DOM
    inside the frame after three clicks, the text pane, and that the
    frame's script cannot read `parent.document`.
+
+   *Done.* playground.js runs a program whose build lists standard
+   JavaScript in `X-Deox-JS` in a frame, and every other program in
+   the page as before. The frame is `sandbox="allow-scripts"`, its
+   document a `srcdoc` the playground writes, with this policy:
+
+   - `default-src 'none'`: nothing that is not named below, and so no
+     connection, frame, worker, font or media;
+   - `script-src` the service's `api/` URL, the bootstrap by a nonce
+     drawn for each Run, and `'wasm-unsafe-eval'` for the module;
+   - `style-src 'unsafe-inline'`, for the styles a program sets;
+   - `img-src data:`;
+   - `base-uri 'none'` and `form-action 'none'`.
+
+   No `blob:`: the module comes by `postMessage` and is compiled from
+   its bytes, and nothing is loaded from a blob. The bootstrap says it
+   is ready, takes one message from the playground (the module, the
+   arguments, standard input, the files, and the `X-Deox-JS` list),
+   imports the host and each standard file from
+   `api/js/VERSION/`, and runs the program, posting back what it
+   prints and how it ends. The playground takes a message only from
+   the frame of the last Run, and shows what it says as text. In the
+   frame, `localStorage` and `sessionStorage` are a store in memory,
+   and `fetch` answers a relative path from the program's files, a 404
+   for one it does not have, and fails for any other address, keeping
+   the request's signal, so a cancelled request fails as it would.
+   The output pane grows and splits, the page above and the text
+   below; a program that imports `js` but not `dom` runs in a hidden
+   frame. Run drops the frame first, which is how a page program is
+   stopped. `TestPlaygroundPage`, in cmd/deox, runs deox-play with
+   `-htdocs` and this deox, opens examples/web in the playground as a
+   shared address with its greeting as a file and `selftest`, clicks
+   Run in a headless Chromium over DevTools, and checks the counter
+   the program drew inside the frame after its three clicks, the
+   status and text pane, and, from the program's own world, that
+   `parent.document` throws a SecurityError, that the frame's origin
+   is `null` and that its `localStorage` is the store in memory. From
+   that world it then tries what the policy and the sandbox forbid,
+   each at an address of the service that deox-play logs, and checks
+   the log holds none of them: a fetch and an XMLHttpRequest to an
+   absolute address, an image from it, a form posted to it, and
+   `window.top.location` and a link with `target=_top` set to it, after
+   which the window still shows the playground and the frame the
+   program's page; an inline script without the nonce does not run.
+   Last it runs the program again, puts the previous Run's frame back
+   in the playground, where it loads its bootstrap again, and has it
+   post output and an exit status: the playground's status and text
+   pane do not change. And last the program's page navigates its own
+   frame to an address of the service: the playground drops the frame
+   and says so. The request reaches the service before that, which the
+   test logs and does not hold: it is what no browser lets the
+   playground stop (see "Where a page program runs"). The frame has
+   `referrerpolicy="no-referrer"` and a document whose referrer policy
+   is the same, and DNS prefetch off. The playground's About says what
+   a shared program can send, and a shared address, when it opens,
+   says it in the status line.
+
+   The host and the test runner are versioned with the standard
+   library's files, as the values lane asked on reading step 2: the
+   service serves `deox_host.js` and `deox_test.js` (which imports
+   `./deox_host.js`) at `/api/js/VERSION/` too, the version now taken
+   over all of them, and every module comes with `X-Deox-Version`, so
+   the playground runs a module with the host of its own build. The
+   fixed paths `/api/host.js`, `/api/deox_host.js` and
+   `/api/deox_test.js` stay for a page loaded before, answered with
+   `Cache-Control: no-cache`.
 4. **The menu.** `presets.json`'s entries for examples/web and
    examples/todo, build.py's index, the tabs for their files. The
    site job checks that both build for the browser, as it checks the
    first programs.
+
+   *Done.* build.py takes a
+   directory of examples/ with a `_wasi.dx` file as one page program:
+   its entry in `examples/index.json` has the kind `page`, the
+   directory as `file`, and `files`, its files but the tests, the one
+   named after the directory first (else its first `_wasi.dx`). Its
+   files leave the list of single programs, and each still opens it,
+   at its tab, from its page and from a block tied to it.
+   `presets.json` lists examples/web and examples/todo last under
+   "first", as "A page: a counter" and "A page: a to-do list", and
+   gives examples/web its `greeting.txt`. check.py holds a directory in
+   "first" to building for the browser and to `deox fmt`, and does not
+   run it: it draws, and `TestPlaygroundPage` runs examples/web. The
+   playground opens a page program with a tab a file, each editable,
+   sends them as one JSON body, and keeps them in the browser's
+   storage and in Share's address, which now carries a program of
+   several files. `TestPlaygroundPage` opens examples/web so, as two
+   tabs.
+
+   The modules built ahead (answer 7) are built by the service, not
+   served as static files: a module the site's build made with its own
+   deox could go with another version of the host and the standard
+   JavaScript than the service serves. update-playground copies the
+   page programs of the commit it runs (each directory of examples/
+   with a `_wasi.dx` file, its files but the tests) to
+   `/opt/deox/warm`, at each deploy and when only examples/ moved; the
+   service may not read `/srv`, where the checkout is. deox-play's
+   `-warm` builds each into its cache in the background and keeps it
+   there, where no visitor's build evicts it, keyed as the page's
+   request of the same files: the menu's first click is a hit. The
+   warm-up starts once the service's first build has ended, which
+   after a deploy is the updater's check (a warm-up that held the one
+   slot for todo's 11 s could make that check wait past the 10 s a
+   build waits for a slot and put the previous binaries back), or after
+   a minute; builds one program at a time, with the slot, the timeout
+   and the sandbox a visitor's build has; looks again every five
+   minutes and builds a program whose files changed; and counts what
+   it built and what failed in `/api/health` (`warmed`,
+   `warm_failed`), never stopping the service. The two modules add
+   0.9 MB to the cache in memory and nothing on the disk. What is left
+   uncovered: for about 15 s after a restart (the check, web's 4 to
+   5 s, todo's 10 to 11 s) a first click compiles, and one that comes
+   while todo warms may wait for the slot; after a commit that moves
+   only examples/, up to five minutes; and when the site's build and
+   the service's are of commits whose examples differ.
 5. **The server.** nginx's gzip for `application/wasm`, the cache
    counted in bytes if step 1's sizes ask for it, deploy/README.md.
+
+   *Done.* deploy/nginx's two sites compress `application/wasm` and
+   the site's text for a client that asks (`gzip_types`, with
+   `gzip_vary`, level 5, from 1 KiB). Tried with this file under a
+   local nginx in front of deox-play: examples/web's module, 139,071
+   bytes, came back as 52,076 gzipped, and the same module once
+   unzipped. The cache stays counted in entries: 256 of todo's 675 KB
+   are 170 MB, beside a compile's peak of about 170 MiB, under the
+   service's 1 GB, so step 1's sizes do not ask for bytes. nginx's
+   configuration is not part of the self-update: it reaches the
+   server when `setup.sh` runs again (deploy/README.md).
 6. **The persona page.** The web persona's "Start here" says "try a
    page" and links examples/todo in the playground; #1102's line is
    ticked.
+
+   *Written.* htdocs/personas.html's web persona says "try a page in
+   the playground" and opens examples/todo there
+   (`playground.html?example=examples/todo`), in place of the line
+   that said the playground showed text. Steps 2 to 4 are on deox.cc
+   since #1378. #1102's line is ticked once step 5's nginx is too
+   (setup.sh, run on the server), and this step is done then.
 
 ## Open questions
 
@@ -373,6 +571,9 @@ recommendations, each listed in the pull request for the user's veto:
 6. Which programs: examples/web, then examples/todo.
 7. The limits: the 20 s timeout stays; if todo takes more than 10 s
    on the server, the menu's two entries get a module built ahead,
-   served as a static file, and editing them compiles as now.
+   served as a static file, and editing them compiles as now. Changed
+   by the leader on 2026-12-08, for the user's veto: built ahead into
+   the service's cache at its start rather than served as a static
+   file, which could go with another version of the host (step 4).
 8. Who builds it: the site lane, steps 2 to 6; the browser test in
    cmd/deox is read by the main lane, whose files sit beside it.

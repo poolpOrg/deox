@@ -1524,13 +1524,34 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		g.w("for (;;) {")
 		g.fn.indent++
 		g.pushScope(false, "")
+		// next takes its receiver by mut: the iterator's own storage,
+		// or, for a ref mut T iterated, the T behind the handle, held
+		// exclusively for the call as a mut method call through a
+		// handle holds it (dx_xl_begin_n).
+		recv, held := "&"+itPlace, ""
+		if ii.Derefs > 0 {
+			recv, held = "&"+itPlace+"->val", itPlace
+		}
+		if held != "" {
+			g.w("dx_xl_begin_n(&%s->hdr, 0);", held)
+		}
 		if _, discard := s.Pattern.(*ast.WildcardPat); discard && g.skipsElements(nextInst) {
 			// The element is never bound: advance without building,
 			// copying and dropping it.
-			g.w("if (!%s_skip(&%s)) break;", nextInst.name, itPlace)
+			if held != "" {
+				sk := g.tmp("sk")
+				g.w("bool %s = %s_skip(%s);", sk, nextInst.name, recv)
+				g.w("dx_xl_end_n(&%s->hdr, 0);", held)
+				g.w("if (!%s) break;", sk)
+			} else {
+				g.w("if (!%s_skip(%s)) break;", nextInst.name, recv)
+			}
 		} else {
 			o := g.tmp("o")
-			g.w("%s %s = %s(&%s);", g.cType(optT), o, nextInst.name, itPlace)
+			g.w("%s %s = %s(%s);", g.cType(optT), o, nextInst.name, recv)
+			if held != "" {
+				g.w("dx_xl_end_n(&%s->hdr, 0);", held)
+			}
 			g.w("if %s break;", g.optIsNone(optT, o))
 			g.bindPattern(s.Pattern, elem, g.optPayload(optT, o), !ii.Borrowed)
 		}
@@ -4662,6 +4683,12 @@ func (g *Gen) genTry(x *ast.TryExpr, consume bool) string {
 // that borrows from the argument, `let r = if a { first(x) } else { .. }`,
 // is read after the block the call was in.
 func (g *Gen) lendInto(iface *types.Named, concrete types.Type, val string) string {
+	if from, ok := dynamicIfaceOf(concrete); ok {
+		box := g.boxName(concrete)
+		b := g.tmp("bx")
+		fmt.Fprintf(&g.fn.decls, "\t%s %s;\n", box, b)
+		return fmt.Sprintf("%s(&%s, %s)", g.lendFn(iface, from), b, val)
+	}
 	box := g.boxName(concrete)
 	vt := g.vtable(iface, concrete)
 	b := g.tmp("bx")
@@ -4673,6 +4700,9 @@ func (g *Gen) lendInto(iface *types.Named, concrete types.Type, val string) stri
 // boxInto builds an interface value from a concrete value, which the box
 // now owns.
 func (g *Gen) boxInto(iface *types.Named, concrete types.Type, val string) string {
+	if from, ok := dynamicIfaceOf(concrete); ok {
+		return fmt.Sprintf("%s(%s)", g.convertFn(iface, from), val)
+	}
 	box := g.boxName(concrete)
 	vt := g.vtable(iface, concrete)
 	b := g.tmp("bx")
@@ -4688,6 +4718,12 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 	}
 	name := g.uniqueName("dxv_" + g.mangle(iface) + "_" + g.mangle(concrete))
 	g.helpers[key] = name
+	if inner, ok := dynamicIfaceOf(concrete); ok {
+		// An interface value where another interface is wanted: a box
+		// holding it, whose table forwards to its own (#1345).
+		g.forwardTable(name, iface, inner)
+		return name
+	}
 	it := iface.Underlying().(*types.Interface)
 	box := g.boxName(concrete)
 	g.debugVtable(name, iface, concrete, box)

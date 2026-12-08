@@ -16,7 +16,7 @@ enum State {
     Running(job: string)
 }
 
-fn (n: Noisy) label() -> borrow string => n.name
+fn (n: Noisy) label() -> string => n.name
 
 fn (n: mut Noisy) hit() => n.hits += 1
 

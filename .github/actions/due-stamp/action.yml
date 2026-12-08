@@ -1,0 +1,21 @@
+name: A periodic job's stamp, for scripts/ci-due.sh
+description: >-
+  Saves a cache entry of a few bytes under the key given: due-NAME-start-...
+  when the work starts, due-NAME-done-... when it has passed or failed.
+  scripts/ci-due.sh reads the newest of each to decide whether the work is
+  due. The caller saves only on main, and only after its checkout.
+
+inputs:
+  key:
+    description: The entry's key, unique to the run and the job.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: date -u +%FT%TZ > "$RUNNER_TEMP/due-stamp"
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/due-stamp
+        key: ${{ inputs.key }}

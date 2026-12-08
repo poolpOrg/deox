@@ -77,7 +77,7 @@ pub fn (e: Error) message() -> string {
 }
 
 /// The member of an object, or None for anything else.
-pub fn (v: Value) get(key: string) -> borrow Value? {
+pub fn (v: Value) get(key: string) -> Value? {
     return match v {
         Object(m) => m.get(key)
         _         => None
@@ -85,7 +85,7 @@ pub fn (v: Value) get(key: string) -> borrow Value? {
 }
 
 /// The element of an array, or None for anything else.
-pub fn (v: Value) at(i: int) -> borrow Value? {
+pub fn (v: Value) at(i: int) -> Value? {
     return match v {
         Array(xs) => xs.get(i)
         _         => None

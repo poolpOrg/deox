@@ -1,8 +1,11 @@
 package deox
 
 import (
+	"bytes"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -58,5 +61,45 @@ func TestStdRootConcurrent(t *testing.T) {
 		if errs[i] != nil || got[i] != roots[0] {
 			t.Errorf("StdRoot, caller %d: %q %v, want %q", i, got[i], errs[i], roots[0])
 		}
+	}
+}
+
+// TestStdJSCoversEveryFile: StdJS, the JavaScript embedded alone for
+// cmd/deox-play, holds every `_wasi.js` file of the standard library,
+// byte for byte. Its embed pattern names one directory level, since a
+// pattern that matches nothing is a build error; a file one level
+// deeper would be refused by the playground as a program's own, and
+// this test fails first, asking for the pattern of that level.
+func TestStdJSCoversEveryFile(t *testing.T) {
+	want := map[string][]byte{}
+	err := filepath.WalkDir("std", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() && strings.HasSuffix(p, "_wasi.js") {
+			data, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			want[filepath.ToSlash(strings.TrimPrefix(p, "std"+string(filepath.Separator)))] = data
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := StdJS()
+	for p, data := range want {
+		if !bytes.Equal(got[p], data) {
+			t.Errorf("StdJS has no %s as std has it: add its directory level to stdjs.go's embed pattern", p)
+		}
+	}
+	for p := range got {
+		if _, ok := want[p]; !ok {
+			t.Errorf("StdJS has %s, which std has not", p)
+		}
+	}
+	if len(want) == 0 {
+		t.Error("no _wasi.js file in std: the test reads the wrong directory")
 	}
 }
