@@ -46,9 +46,12 @@ your own design <code>ed25519</code> is smaller, faster and has no parameters
 to get wrong, and for agreeing on a key <code>x25519</code> is. Where RSA it
 is, sign with PSS unless the protocol says PKCS #1 v1.5 (X.509 and
 TLS 1.2 mostly do, JOSE&#39;s RS256 does), and encrypt with OAEP.</p>
-<p>A hash is named as the library names it: &#34;sha256&#34;, &#34;sha384&#34;,
-&#34;sha512&#34;, and for old protocols &#34;sha1&#34;; a name it does not know is
-the error <code>Hash</code>. The functions take the message, not its digest,
+<p>A signature&#39;s hash is &#34;sha256&#34;, &#34;sha384&#34;, &#34;sha512&#34;, &#34;sha512-256&#34; or
+&#34;sha3-224&#34; to &#34;sha3-512&#34;; MD5, SHA-1 and any other is the error
+<code>HashRefused</code>, signing and verifying alike, so that a verifier told
+which hash to use cannot be pointed at one whose collisions are made
+at will. OAEP&#39;s hash and MGF1&#39;s are named as the library names them,
+&#34;sha1&#34; included: neither relies on collision resistance. The functions take the message, not its digest,
 and hash it themselves. PSS uses a salt as long as the digest and
 MGF1 over the same hash, and a verifier insists on exactly that; the
 <code>_with</code> forms take another salt length or MGF1 hash for the

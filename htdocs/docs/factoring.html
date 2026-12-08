@@ -301,11 +301,17 @@ step 3, expanded, took 1 minute 54 and returned it unfactored. It
 now takes 246 ms and factors it completely (262 ms over a
 denominator), since <code>mfactor</code> does not decompose its input in
 three variables or more (step 3).</p>
-<p>Factors are signed so that their leading term in graded reverse
-lexicographic order is positive. SymPy's sign can differ, as in
-<code>-(w*x + y*z)*(-w*z + x*y - 1)*(w + x + y + z + 1)</code>, where SymPy
-would write <code>w*z - x*y + 1</code>. The value is the same, and the text
-differs only in which factor carries the sign.</p>
+<p>Each factor is then signed as SymPy's <code>factor</code> signs it. Its
+leading coefficient is made positive in lex order, over the
+generators in SymPy's order (polyutils' <code>_sort_gens</code>): x, y and z
+first, then the letters p to w, then a to o, then any other name,
+such as <code>pi</code>, <code>E</code> or <code>sqrt(2)</code>, by the name. Before that rule,
+34 of the 800 vectors differed from SymPy only in which factor
+carried the sign; with it, <code>factor</code>'s text is SymPy's in 788. The
+12 left are SymPy's conventions for its output rather than
+factoring: same-base powers merged (<code>3**x*y/3**z</code> as
+<code>3**(x - z)*y</code>), <code>exp</code> of a sum split, and factoring inside
+<code>sqrt</code> and <code>log</code>. They are left as they are, a design question.</p>
 </li>
 <li><strong>The site:</strong> the mathematicians' "Not yet" line on factoring is
 removed.</li>

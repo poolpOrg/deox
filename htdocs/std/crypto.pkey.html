@@ -239,6 +239,11 @@ when the bytes are not two numbers of the curve&#39;s size.</p>
     WrongKey(want: string, got: string)
     /// The library does not know a hash by this name.
     Hash(name: string)
+    /// A signature is not made or checked with this hash: only SHA-256,
+    /// SHA-384, SHA-512, SHA-512/256 and SHA-3 are, so that a verifier
+    /// told which hash to use cannot be pointed at one whose collisions
+    /// are made at will (MD5, SHA-1).
+    HashRefused(name: string)
     /// An RSA key of this many bits was asked for; 2048 is the least
     /// and 16384 the most.
     KeySize(bits: int)
@@ -333,8 +338,9 @@ PRIVATE KEY&#34; block under the passphrase when it is not empty.</p>
 <h4 id="Key.sign"><a href="#Key.sign">fn (Key) sign</a></h4>
 <div class="method">
 <pre>pub fn (k: <a href="#Key">Key</a>) sign(hash: string, msg: string, pss: <a href="#Pss">Pss</a>?) -&gt; string!</pre>
-<p>The signature of msg under a private key, hashed with the hash the
-library knows by <code>hash</code> (&#34;sha256&#34;, &#34;sha384&#34;, &#34;sha512&#34;, &#34;sha3-256&#34;):
+<p>The signature of msg under a private key, hashed with <code>hash</code>:
+&#34;sha256&#34;, &#34;sha384&#34;, &#34;sha512&#34;, &#34;sha512-256&#34; or &#34;sha3-224&#34; to
+&#34;sha3-512&#34;; any other, MD5 and SHA-1 among them, is <code>HashRefused</code>.
 for an RSA key PKCS #1 v1.5, or PSS when <code>pss</code> is given; for an EC
 key ECDSA, as the DER of its two numbers.</p>
 </div>
@@ -343,9 +349,9 @@ key ECDSA, as the DER of its two numbers.</p>
 <pre>pub fn (k: <a href="#Key">Key</a>) verify(hash: string, msg: string, sig: string, pss: <a href="#Pss">Pss</a>?) -&gt; bool!</pre>
 <p>Whether sig is the signature of msg under the key, with the same
 choices as <code>sign</code>. A signature that does not verify, malformed or
-not, is Ok(false); an Err is a hash the library does not know or a
-key that cannot verify. With PSS the salt must have the length
-given: the library&#39;s own default would take any.</p>
+not, is Ok(false); an Err is a hash refused, as for <code>sign</code>, or a key
+that cannot verify. With PSS the salt must have the length given:
+the library&#39;s own default would take any.</p>
 </div>
 <h4 id="Key.oaep_encrypt"><a href="#Key.oaep_encrypt">fn (Key) oaep_encrypt</a></h4>
 <div class="method">

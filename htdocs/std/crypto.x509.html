@@ -413,7 +413,11 @@ through the intermediates, to a certificate of the roots, every
 certificate within its validity at the time asked, every issuer
 allowed to issue, the usage allowed, and the name matched. Ok when
 all of it holds; otherwise the error says which part did not.
-Revocation is not checked.</p>
+Every signature checked is over a strong hash, never MD5 or SHA-1,
+and every key is of 80 bits of strength or more (RSA of 1024 bits
+or more): OpenSSL&#39;s security level 1, whatever the system&#39;s build
+sets. A root&#39;s own signature is not checked, a root being trusted
+for its key. Revocation is not checked.</p>
 <p>The time is options.at, or the clock&#39;s when it is 0, so verify uses
 the clock capability whatever options.at holds: verify_at, which
 never reads the clock, is for a program that gives the time itself.</p>

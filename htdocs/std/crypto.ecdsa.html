@@ -54,8 +54,11 @@ and <code>signature_to_der</code> convert. A verifier takes exactly one
 encoding of a signature: DER that is not the shortest form, with
 bytes after it or with a negative number is refused, and so is a
 fixed-width signature of another length.</p>
-<p>The hash is named as the library names it, &#34;sha256&#34;, &#34;sha384&#34;,
-&#34;sha512&#34;, and it is the caller&#39;s to pair with the curve: P-256 with
+<p>The hash is &#34;sha256&#34;, &#34;sha384&#34;, &#34;sha512&#34;, &#34;sha512-256&#34; or SHA-3
+(&#34;sha3-256&#34; and its kin); MD5, SHA-1 and any other is the error
+<code>HashRefused</code>, signing and verifying alike, so that a verifier told
+which hash to use cannot be pointed at one whose collisions are made
+at will. It is the caller&#39;s to pair with the curve: P-256 with
 SHA-256, P-384 with SHA-384 and P-521 with SHA-512 are what every
 protocol does. The functions take the message and hash it
 themselves. Signing draws a random nonce from the library&#39;s
