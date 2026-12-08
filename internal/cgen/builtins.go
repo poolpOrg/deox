@@ -1116,7 +1116,7 @@ func (g *Gen) mapGrow(mapT *types.Named) string {
 	var sb strings.Builder
 	// The map's buffer is its own here (listMut): the entries move to
 	// a new one, which keeps the old one's flags.
-	fmt.Fprintf(&sb, "if ((self->len + 1) * 4 > self->cap * 3) {\n\t\tdx_size ncap = self->cap ? self->cap * 2 : 8;\n\t\t%s *old = self->ents; uint8_t *oused = self->used; dx_size ocap = self->cap;\n\t\tself->ents = dx_list_alloc(ncap, sizeof(%s), false); self->used = calloc(ncap, 1); self->cap = ncap;\n\t\tif (self->used == NULL) dx_panic_cstr(\"out of memory\");\n\t\tif (old != NULL) dx_list_hdr(self->ents)->flags = dx_list_hdr(old)->flags;\n", ent, ent)
+	fmt.Fprintf(&sb, "if ((self->len + 1) * 4 > self->cap * 3) {\n\t\tdx_size ncap = self->cap ? self->cap * 2 : 8;\n\t\t%s *old = self->ents; uint8_t *oused = self->used; dx_size ocap = self->cap;\n\t\tself->ents = dx_list_alloc(ncap, sizeof(%s), false); self->used = calloc(ncap, 1); self->cap = ncap;\n\t\tif (self->used == NULL) dx_panic_cstr(\"out of memory\");\n\t\tif (old != NULL) dx_list_take_flags(self->ents, old);\n", ent, ent)
 	fmt.Fprintf(&sb, "\t\tfor (dx_size j_ = 0; j_ < ocap; j_++) { if (!oused[j_]) continue; dx_size i_ = (dx_size)%s(&old[j_].key) & (ncap - 1); while (self->used[i_]) i_ = (i_ + 1) & (ncap - 1); self->ents[i_] = old[j_]; self->used[i_] = 1; }\n\t\tdx_list_free(old); free(oused);\n\t}\n", g.hashFn(mapT.Args[0]))
 	return sb.String()
 }
