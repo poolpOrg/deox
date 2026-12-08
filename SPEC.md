@@ -1440,9 +1440,18 @@ show. Reflection does not reach the field either: a type with a visible
 `@secret` field meets no `fields[...]` bound (§3.1), so a serializer
 written over fields, as `json.encode` is, cannot write it, and the
 error names the field. The attribute changes nothing else: the field is
-read, written, compared and copied as any other. A number that must
-also stay out of the program's timing is a `Secret[T]` (docs/secrets.md);
-`@secret` is for what is held, a string or an array of bytes most often.
+read, written, compared and copied as any other. A value read out of
+such a field is an ordinary value from there on: a panic that shows
+values (a fast or `-g` build's, which names a missing map key or the
+number a conversion could not hold) may show it, and so may anything
+the program formats it into. The REPL shows the field as `…`. A number
+that must also stay out of the program's timing is a `Secret[T]`
+(docs/secrets.md); `@secret` is for what is held, a string or an array
+of bytes most often.
+
+Only a struct's field takes `@secret`. A variant's field takes no
+attribute, and one written there is an error: a variant holds a struct
+that has the field instead.
 
 Implementation status: in. In std, the keys of `argon2.Params`,
 `blake2.Params`, `hpke.Options` and `hpke.Context` are `@secret`;
