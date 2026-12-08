@@ -87,6 +87,7 @@ states that depend on the key for as long as it lives.</p>
 <li><a href="#equal"><code>pub fn equal(a: string, b: string) -&gt; bool</code></a></li>
 <li><a href="#Mac"><code>pub struct Mac[H: hash.Hash + copyable] { ... }</code></a>
 <ul>
+<li><a href="#Mac.format"><code>pub fn (m: Mac[H]) format() -&gt; string</code></a></li>
 <li><a href="#Mac.update"><code>pub fn (m: mut Mac[H]) update(data: string)</code></a></li>
 <li><a href="#Mac.update_bytes"><code>pub fn (m: mut Mac[H]) update_bytes(data: []u8)</code></a></li>
 <li><a href="#Mac.write"><code>pub fn (m: mut Mac[H]) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
@@ -143,6 +144,13 @@ then take the tag with sum or check one with verify. It holds the
 two keyed states of the hash by value, so a copy is an independent
 MAC from the same point, and a Mac kept after <code>new</code> computes many
 tags under one key without keying the hash again.</p>
+<h4 id="Mac.format"><a href="#Mac.format">fn (Mac) format</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Mac">Mac</a>[H]) format() -&gt; string</pre>
+<p>The MAC as text: its name alone. Its state is the hash of the key
+with the pads, from which tags can be made without the key, so a
+log or a debug print never writes it out.</p>
+</div>
 <h4 id="Mac.update"><a href="#Mac.update">fn (Mac) update</a></h4>
 <div class="method">
 <pre>pub fn (m: mut <a href="#Mac">Mac</a>[H]) update(data: string)</pre>

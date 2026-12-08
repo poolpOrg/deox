@@ -284,6 +284,7 @@ under a suite of the same hash, within a day of its issue.</p>
 <li><a href="#ServerConfig"><code>pub struct ServerConfig { ... }</code></a></li>
 <li><a href="#Handshake"><code>pub struct Handshake { ... }</code></a>
 <ul>
+<li><a href="#Handshake.format"><code>pub fn (h: Handshake) format() -&gt; string</code></a></li>
 <li><a href="#Handshake.poll"><code>pub fn (h: mut Handshake) poll() -&gt; Event?</code></a></li>
 <li><a href="#Handshake.is_complete"><code>pub fn (h: Handshake) is_complete() -&gt; bool</code></a></li>
 <li><a href="#Handshake.alpn"><code>pub fn (h: Handshake) alpn() -&gt; string</code></a></li>
@@ -1062,6 +1063,13 @@ packets carry its messages and which keys protect them.</p>
 <p>One end of a handshake, client or server, fed what the peer&#39;s
 CRYPTO frames carried and polled for what to send and the secrets
 to protect packets with.</p>
+<h4 id="Handshake.format"><a href="#Handshake.format">fn (Handshake) format</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Handshake">Handshake</a>) format() -&gt; string</pre>
+<p>The handshake as text: its side and the message it waits for, and
+none of its secrets, so that a log or a debug print never writes
+them out.</p>
+</div>
 <h4 id="Handshake.poll"><a href="#Handshake.poll">fn (Handshake) poll</a></h4>
 <div class="method">
 <pre>pub fn (h: mut <a href="#Handshake">Handshake</a>) poll() -&gt; <a href="#Event">Event</a>?</pre>
