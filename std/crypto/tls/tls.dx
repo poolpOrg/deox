@@ -458,8 +458,15 @@ pub struct Config {
     /// dial takes it from here before the address.
     pub server_name: string
     /// A server asks for a client certificate and refuses a client
-    /// without one that the roots vouch for.
+    /// without one that the roots vouch for. The roots must be named,
+    /// roots_file or roots_dir: building such a server without them is
+    /// a Config error, unless client_roots_system says otherwise.
     pub require_client_cert: bool
+    /// A server that requires client certificates and names no roots
+    /// trusts the system's for them: any certificate that a public
+    /// authority issued for client authentication, to anyone, passes.
+    /// Off by default; set it only to mean exactly that.
+    pub client_roots_system: bool
     /// DO NOT set outside tests. The peer's certificate is not verified
     /// at all: not its chain, not its name, not its dates. Anyone on the
     /// path can be the peer.
@@ -479,6 +486,7 @@ pub fn config() -> Config {
         groups: [string][],
         server_name: "",
         require_client_cert: false,
+        client_roots_system: false,
         insecure_skip_verify: false,
     }
 }
@@ -558,6 +566,12 @@ fn build(config: Config, server: bool) -> Context! {
     let mut verify = !config.insecure_skip_verify
     if server { verify = config.require_client_cert }
     if server && config.cert_file.len() == 0 { return Err(Config(detail: "a server needs a certificate")) }
+    // The system's roots vouch for any certificate a public authority
+    // issued for client authentication: a server that requires client
+    // certificates names the authorities it means.
+    if server && config.require_client_cert && config.roots_file.len() == 0 && config.roots_dir.len() == 0 && !config.client_roots_system {
+        return Err(Config(detail: "a server that requires client certificates needs roots_file or roots_dir: the system's roots would accept a certificate any public authority issued; set client_roots_system to trust them on purpose"))
+    }
     if (config.cert_file.len() == 0) != (config.key_file.len() == 0) {
         return Err(Config(detail: "a certificate and its key go together"))
     }
