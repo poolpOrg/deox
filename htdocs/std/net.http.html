@@ -123,6 +123,7 @@ the same of a connection a client dialed.</p>
 <li><a href="#check_request"><code>pub fn check_request(req: Request) -&gt; ()!</code></a></li>
 <li><a href="#write_request"><code>pub fn write_request[W: io.Writer](w: mut W, req: Request) -&gt; ()!</code></a></li>
 <li><a href="#format_response"><code>pub fn format_response(resp: Response, head: bool) -&gt; string</code></a></li>
+<li><a href="#check_trailers"><code>pub fn check_trailers(t: Headers) -&gt; ()!</code></a></li>
 <li><a href="#check_response"><code>pub fn check_response(resp: Response) -&gt; ()!</code></a></li>
 <li><a href="#write_response"><code>pub fn write_response[W: io.Writer](w: mut W, resp: Response, head: bool) -&gt; ()!</code></a></li>
 <li><a href="#client"><code>pub fn client() -&gt; Client</code></a></li>
@@ -379,6 +380,16 @@ unless head or the status leave no body for them to follow. It
 writes what it is given: check_response says whether that is fit
 to send. Of a streaming response it is the head, chunked, and the
 chunks are the server&#39;s to write.</p>
+<h3 id="check_trailers"><a href="#check_trailers">fn check_trailers</a></h3>
+<pre>pub fn check_trailers(t: <a href="#Headers">Headers</a>) -&gt; ()!</pre>
+<p>Whether t may go on the wire as a message&#39;s trailers: each name a
+token, each value without a control character, and no field that
+frames the message (Content-Length, Transfer-Encoding, Host,
+Content-Type and their kin). check_response holds a response&#39;s own
+trailers to it; a server holds the trailers a streaming_trailed
+producer gives at the end of its body to it before it sends them,
+since a value with a line break in it would end the message there
+and begin another (hunt-17, H17-3).</p>
 <h3 id="check_response"><a href="#check_response">fn check_response</a></h3>
 <pre>pub fn check_response(resp: <a href="#Response">Response</a>) -&gt; ()!</pre>
 <p>Whether a response can be sent as one response and nothing else: a
