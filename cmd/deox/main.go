@@ -76,6 +76,7 @@ import (
 	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/cover"
 	"github.com/poolpOrg/deox/internal/doc"
+	"github.com/poolpOrg/deox/internal/irharden"
 	"github.com/poolpOrg/deox/internal/lexer"
 	"github.com/poolpOrg/deox/internal/lsp"
 	"github.com/poolpOrg/deox/internal/modget"
@@ -726,6 +727,10 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				}
 			}
 			attrs, modFlags := irHardening(tc, unitOwn, cache)
+			if irErr = irharden.Missing(tc.ir[0], unitOwn, attrs); irErr != nil {
+				irOut = irErr.Error() + "\n"
+				return
+			}
 			if cpuLevel != "" {
 				// What clang gives the C unit's functions, which the IR's
 				// are inlined with.

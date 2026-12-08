@@ -18,6 +18,7 @@
 package irharden
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -153,12 +154,41 @@ func PassSanitizer(flags []string) bool {
 
 // IRFlags returns the flags among flags that the compile of the IR
 // itself takes: a sanitizer's, which runs its pass over the IR and
-// instruments the functions Probe's attributes mark for it, and those
-// that say how the code is placed.
+// instruments the functions Probe's attributes mark for it, those that
+// say how the code is placed, and -g, so that a sanitizer's report
+// names the IR's functions and lines as it names C's.
 func IRFlags(flags []string) []string {
 	var out []string
 	for _, f := range flags {
-		if f == "-fPIE" || f == "-fPIC" || strings.HasPrefix(f, "-fsanitize=") || strings.HasPrefix(f, "-fno-sanitize=") {
+		if f == "-fPIE" || f == "-fPIC" || f == "-g" || strings.HasPrefix(f, "-fsanitize=") || strings.HasPrefix(f, "-fno-sanitize=") {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// Missing returns an error when flags turn on a sanitizer that is a
+// pass (PassSanitizer) and attrs, Probe's answer, has no sanitize_
+// attribute: the IR's functions would be compiled with the flag and
+// instrumented nowhere, a run that looks sanitized and is not. A
+// clang that did not answer the probe at all is the same. clang is
+// named in the error.
+func Missing(clang string, flags []string, attrs []string) error {
+	if !PassSanitizer(flags) {
+		return nil
+	}
+	for _, a := range attrs {
+		if strings.HasPrefix(a, "sanitize_") {
+			return nil
+		}
+	}
+	return fmt.Errorf("%s gave no sanitizer attribute for C compiled with %s: the LLVM backend's IR would run uninstrumented (internal/irharden); check that this clang has the sanitizer", clang, strings.Join(sanitizerFlags(flags), " "))
+}
+
+func sanitizerFlags(flags []string) []string {
+	var out []string
+	for _, f := range flags {
+		if strings.HasPrefix(f, "-fsanitize=") {
 			out = append(out, f)
 		}
 	}
