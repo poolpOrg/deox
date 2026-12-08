@@ -42,11 +42,53 @@ the server, and builds the playground.
   At the start and at the end of each run it cuts its Go build cache
   back to its newest entries, and it starts no build on a disk that
   could not hold one (below).
-- **The configuration** here: run `setup.sh` again (above). Nothing
-  else installs the updater, the sandbox or the units, so a change to
-  them reaches the server only so. `setup.sh` writes the commit it
-  ran from in `/opt/deox/DEPLOY`, and `htdocs/live.py` reports it as
-  "server deploy", stale when `deploy/` there is not main's.
+- **The updater, the sandbox and the units** update themselves (the
+  self-update, below): `update-playground.sh`, `deox-sandbox`, the
+  units under `systemd/` and the journal's cap follow main's `deploy/`
+  a minute after a commit that changes them has passed CI.
+  `/opt/deox/DEPLOY` holds the commit they were installed from, and
+  `htdocs/live.py` reports it as "server deploy", stale when `deploy/`
+  there is not main's.
+- **The rest of the configuration** here, the packages, the firewall,
+  nginx, the certificate and the users: run `setup.sh` again (above).
+  Nothing else changes them.
+
+## The self-update
+
+Each run of `update-playground`, once a minute, fetches main into a
+clone of root's own, `/var/lib/deox-deploy`, and compares the files it
+keeps with what is installed, byte for byte: the updater, the sandbox,
+the seven units and `journald-deox.conf`. When one differs, it asks
+GitHub for the last commit of main whose run of the workflow `ci`
+passed, and takes the files from that commit, so a red main never
+installs itself. Each file is checked before any is moved: `sh -n` for
+the two scripts and a dry `disk` run of the new updater,
+`systemd-analyze verify` for the units. When all pass, each is written
+beside its target and renamed over it, so what runs is the old file or
+the new one, never a part; systemd is reloaded only when a unit
+changed, a changed timer and `deox-play` are restarted, and the journal
+gets one warning, "self-update: installed ... from COMMIT". When one
+fails, nothing is moved, the commit goes to
+`/opt/deox/SELFUPDATE_FAILED` and is not tried again, and `live.py`
+reports it as FAIL until a later commit installs.
+
+**What this means for trust.** Before the self-update, a change to these
+files ran as root on the server only once someone ran `setup.sh`. With
+it, a commit on main that changes them runs as root within minutes of
+CI passing it, with no person in between. What bounds that: only the
+files listed above are installed, never anything else of `setup.sh`;
+they come from main on GitHub, read by root, not from `/srv/deox/src`,
+which `deox-build` owns; CI must have passed the commit; the checks
+must pass; and the pin stops it all. What does not: a script that is
+hostile and well formed passes every check, so whoever can merge to
+main can run code as root on the server, as whoever can merge already
+runs code as `deox-build` there through the playground's build.
+
+To stop it, and to choose:
+
+    touch /opt/deox/PIN               # no self-update; live.py says pinned
+    rm /opt/deox/PIN                  # self-update again
+    touch /opt/deox/SELFUPDATE_ANY    # main's head, whatever CI says of it
 
 Whether all of it has reached deox.cc, `htdocs/live.py` says, from any
 checkout: it compares what the site serves with the branch `site` and
@@ -93,6 +135,17 @@ disk, so no run reached it again. These are in place since.
 - **A warning comes first.** Under 2 GiB free, every run of
   `update-playground`, one a minute, logs a warning, and
   `htdocs/live.py`, from any checkout, reports "server disk" stale.
+- **The trend is kept.** Once an hour `update-playground` adds what is
+  free to `/opt/deox/DISKLOG`, a week of it; `/api/health` gives what
+  was free a day ago, and `live.py` reports "server disk" stale when the
+  last day's loss would bring the disk under the 1 GiB a build needs
+  within three days.
+- **The rest, weekly.** `deox-disk.timer` runs `update-playground
+  weekly`: it clears apt's cache of downloaded packages, holds the
+  journal to its cap, and counts the kernels that are not the running
+  one and the size of `/var/log`, into the journal and
+  `/opt/deox/DISKREPORT`, which `/api/health` and `live.py` show. It
+  removes no kernel: `apt autoremove` is for whoever reads the count.
 
 To see where the disk stands:
 
@@ -102,7 +155,9 @@ To see where the disk stands:
     df -h /
 
 The first prints what is free, the sizes of the build cache, the
-module cache and the source, and whether a build would be refused. The
+module cache and the source, whether a build would be refused, the
+self-update's pin or failure, the weekly count, and the ten largest
+directories. The
 second shows the warnings and the refusals, with systemd's own line
 for a run that failed: the script logs nothing else as a warning.
 
