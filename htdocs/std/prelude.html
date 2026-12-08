@@ -220,6 +220,8 @@ target has, and to a loop over the lanes where it has none.</p>
 <li><a href="#Simd.splat"><code>pub fn Simd[T, N].splat(x: T) -&gt; Simd[T, N]</code></a></li>
 <li><a href="#Simd.load"><code>pub fn Simd[T, N].load(xs: []T, i: int) -&gt; Simd[T, N]</code></a></li>
 <li><a href="#Simd.store"><code>pub fn (v: Simd[T, N]) store(ys: mut []T, i: int)</code></a></li>
+<li><a href="#Simd.load_first"><code>pub fn Simd[T, N].load_first(xs: []T, i: int, n: int) -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.store_first"><code>pub fn (v: Simd[T, N]) store_first(ys: mut []T, i: int, n: int)</code></a></li>
 <li><a href="#Simd.add"><code>pub fn (a: Simd[T, N]) add(b: Simd[T, N]) -&gt; Simd[T, N]</code></a></li>
 <li><a href="#Simd.sub"><code>pub fn (a: Simd[T, N]) sub(b: Simd[T, N]) -&gt; Simd[T, N]</code></a></li>
 <li><a href="#Simd.mul"><code>pub fn (a: Simd[T, N]) mul(b: Simd[T, N]) -&gt; Simd[T, N]</code></a></li>
@@ -267,6 +269,7 @@ target has, and to a loop over the lanes where it has none.</p>
 <li><a href="#Mask"><code>pub struct Mask[T, N: int] { }</code></a>
 <ul>
 <li><a href="#Mask.splat"><code>pub fn Mask[T, N].splat(x: bool) -&gt; Mask[T, N]</code></a></li>
+<li><a href="#Mask.prefix"><code>pub fn Mask[T, N].prefix(n: int) -&gt; Mask[T, N]</code></a></li>
 <li><a href="#Mask.choose"><code>pub fn (m: Mask[T, N]) choose(a: Simd[T, N], b: Simd[T, N]) -&gt; Simd[T, N]</code></a></li>
 <li><a href="#Mask.any"><code>pub fn (m: Mask[T, N]) any() -&gt; bool</code></a></li>
 <li><a href="#Mask.all"><code>pub fn (m: Mask[T, N]) all() -&gt; bool</code></a></li>
@@ -1046,6 +1049,22 @@ pub fn (v: <a href="#Simd">Simd</a>[T, N]) store(ys: mut []T, i: int)</pre>
 reads them: <code>v.store(&amp;ys, i)</code>, or <code>v.store(&amp;arr[..], i)</code> for an
 array or a List.</p>
 </div>
+<h4 id="Simd.load_first"><a href="#Simd.load_first">fn Simd.load_first</a></h4>
+<div class="method">
+<pre>@noalloc @noblock
+pub fn <a href="#Simd">Simd</a>[T, N].load_first(xs: []T, i: int, n: int) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>The n elements of xs from i, xs[i..i + n], in lanes 0..n, and zero
+in lanes n..N: a vector&#39;s tail, read without a byte past i + n. One
+check, <code>0 &lt;= n &lt;= N</code> and <code>i + n &lt;= xs.len()</code>, which the source proves
+as for load, or where n is <code>xs.len() - i</code> (docs/simd-masked.md).</p>
+</div>
+<h4 id="Simd.store_first"><a href="#Simd.store_first">fn (Simd) store_first</a></h4>
+<div class="method">
+<pre>@noalloc @noblock
+pub fn (v: <a href="#Simd">Simd</a>[T, N]) store_first(ys: mut []T, i: int, n: int)</pre>
+<p>Writes lanes 0..n to ys[i..i + n], with load_first&#39;s check, and
+nothing past them: ys[i + n..] is left as it was.</p>
+</div>
 <h4 id="Simd.add"><a href="#Simd.add">fn (Simd) add</a></h4>
 <div class="method">
 <pre>@noalloc @noblock
@@ -1323,6 +1342,13 @@ what choose takes: <code>a.lt(b).choose(a, b)</code> is the lesser of each pair.
 <pre>@noalloc @noblock
 pub fn <a href="#Mask">Mask</a>[T, N].splat(x: bool) -&gt; <a href="#Mask">Mask</a>[T, N]</pre>
 <p>A mask with every lane x.</p>
+</div>
+<h4 id="Mask.prefix"><a href="#Mask.prefix">fn Mask.prefix</a></h4>
+<div class="method">
+<pre>@noalloc @noblock
+pub fn <a href="#Mask">Mask</a>[T, N].prefix(n: int) -&gt; <a href="#Mask">Mask</a>[T, N]</pre>
+<p>A mask with lanes 0..n set and the rest clear, for <code>0 &lt;= n &lt;= N</code>:
+what load_first&#39;s lanes are.</p>
 </div>
 <h4 id="Mask.choose"><a href="#Mask.choose">fn (Mask) choose</a></h4>
 <div class="method">

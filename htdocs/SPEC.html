@@ -301,7 +301,12 @@ at least <code>N - 1</code>, which is what <code>v + N &lt;= xs.len()</code> say
 <code>v + k &lt; c</code> with <code>c + N - 1 - k</code> no greater than the length of a fixed
 array, or by a constant <code>v</code> of at most that length less <code>N</code>. The
 slice is <code>xs</code>, <code>&amp;xs</code>, or a whole view of one, <code>xs[..]</code> or <code>&amp;xs[..]</code>;
-a store's <code>&amp;xs</code> changes <code>xs</code>'s elements and not its length.</li>
+a store's <code>&amp;xs</code> changes <code>xs</code>'s elements and not its length.
+<code>load_first(xs, v, n)</code> and <code>store_first(&amp;xs, v, n)</code> reach <code>n</code> of the
+lanes and always check <code>0 &lt;= n &lt;= N</code>; <code>v + n &lt;= xs.len()</code> is proven by
+a fact that would prove <code>N</code> lanes, by <code>n</code> written <code>xs.len() - v</code>, or
+by constants on a fixed array, and a constant <code>n</code> outside <code>0..N</code> is an
+error.</li>
 </ul>
 <p>What a test says holds from the test to the first statement that could
 change <code>v</code> or the length of <code>xs</code>: an assignment to either, <code>&amp;v</code> or
@@ -1622,7 +1627,12 @@ not a <code>bool</code>. <code>v[i]</code> is a lane, to read or to assign, with
 checked. <code>Simd[T, N].load(xs, i)</code> reads <code>xs[i..i + N]</code> from a slice of
 <code>T</code> and <code>v.store(&amp;ys, i)</code> writes it, each with one check,
 <code>i + N &lt;= len</code>, which traps as an index does and goes where the
-source proves it (§2.6). <code>arr as Simd[T, N]</code> converts from <code>[N]T</code> and <code>v as [N]T</code>
+source proves it (§2.6). <code>Simd[T, N].load_first(xs, i, n)</code> reads
+<code>xs[i..i + n]</code> into lanes <code>0..n</code> and zeroes the rest, and
+<code>v.store_first(&amp;ys, i, n)</code> writes lanes <code>0..n</code> to <code>ys[i..i + n]</code>;
+neither touches an element past <code>i + n</code>. <code>n</code> outside <code>0..N</code> traps
+with "lane count out of range". <code>Mask[T, N].prefix(n)</code> sets lanes
+<code>0..n</code>. <code>arr as Simd[T, N]</code> converts from <code>[N]T</code> and <code>v as [N]T</code>
 back; <code>v as Simd[U, N]</code> converts each lane under §4.4, trapping where one
 does not fit, and <code>truncate</code> and <code>saturate</code> are named on the type. A
 number beside a vector is refused with the splat to write, <code>v *
