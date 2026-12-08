@@ -1,6 +1,7 @@
 // The 256- and 512-bit kernels of AES-GCM on amd64 (#456): AES-CTR on
 // VAES, GHASH on VPCLMULQDQ, and the two in one loop for sealing. See
 // hw.dx for what the package is and holds.
+import "crypto/subtle"
 import "encoding/binary"
 import "ffi"
 import "internal/cpu"
@@ -411,7 +412,7 @@ pub fn ghash(p: ref Powers, y: mut [2]u64, data: string, at: int, n: int) -> int
 /// take without wrapping, and the bytes it did come back, which the
 /// caller goes on from with gcm. Elsewhere it does nothing.
 pub fn seal(k: ref Keys, p: ref Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -> int {
-    if cpu.aes() && cpu.vaes() && cpu.clmul() && cpu.vclmul() && cpu.avx512() { return seal512(k.rk512, k.rounds, p.s512, p.k512, hi, lo, &y, data, &out) }
+    if cpu.aes() && cpu.vaes() && cpu.clmul() && cpu.vclmul() && cpu.avx512() { return seal512(k, p, hi, lo, &y, data, &out) }
     if cpu.aes() && cpu.vaes() && cpu.clmul() && cpu.vclmul() { return seal256(k.rk256, k.rounds, p.p256, hi, lo, &y, data, &out) }
     return 0
 }
@@ -419,8 +420,19 @@ pub fn seal(k: ref Keys, p: ref Powers, hi: u64, lo: u64, y: mut [2]u64, data: s
 /// seal's counterpart for opening: data is the ciphertext, which is
 /// folded into y, and its plaintext is appended to out.
 pub fn open(k: ref Keys, p: ref Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -> int {
-    if cpu.aes() && cpu.vaes() && cpu.clmul() && cpu.vclmul() && cpu.avx512() { return open512(k.rk512, k.rounds, p.s512, p.k512, hi, lo, &y, data, &out) }
+    if cpu.aes() && cpu.vaes() && cpu.clmul() && cpu.vclmul() && cpu.avx512() { return open512(k, p, hi, lo, &y, data, &out) }
     if cpu.aes() && cpu.vaes() && cpu.clmul() && cpu.vclmul() { return open256(k.rk256, k.rounds, p.p256, hi, lo, &y, data, &out) }
+    return 0
+}
+
+/// The rest of a message from at on, its last 1 to 511 bytes after
+/// seal's or open's whole turns, on 512-bit registers in one pass (the
+/// tail kernel below): CTR from hi:lo, of which only the low 32 bits
+/// move, appended to out, and GHASH over the ciphertext, folded into y.
+/// It returns how many bytes it did, all of them or none: none where
+/// the CPU has not AVX-512's, or the counter would wrap within them.
+pub fn tail(k: ref Keys, p: ref Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, at: int, out: mut string, seal: bool) -> int {
+    if cpu.aes() && cpu.vaes() && cpu.clmul() && cpu.vclmul() && cpu.avx512() { return tail512(k, p, hi, lo, &y, data, at, &out, seal) }
     return 0
 }
 
@@ -463,7 +475,19 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
 // and the folds and the reduction run on all four lanes at once: held
 // as two words, it went through a general register and the stack
 // between turns under gcc.
-@cpu("aes", "vaes", "clmul", "vclmul", "avx512") fn seal512(rk: [15]Simd[u8, 64], rounds: int, p: [8]Simd[u64, 8], q: [8]Simd[u64, 8], hi: u64, lo0: u64, y: mut [2]u64, data: string, out: mut string) -> int {
+@cpu("aes", "vaes", "clmul", "vclmul", "avx512") fn seal512(k: ref Keys, pw: ref Powers, hi: u64, lo0: u64, y: mut [2]u64, data: string, out: mut string) -> int {
+    // The round keys and the powers, copied once from k and pw: passed
+    // by value, the 2 KB were copied into the arguments at each call,
+    // and the copies stayed on the stack.
+    // These are wiped before the one return at the end, which nothing
+    // between here and there may bypass (TestAesGcmWipesAtTheOneReturn,
+    // internal/cgen): not by onexit, which cost 260 to 290 instructions
+    // a call, a fifth of a 511-byte seal (#1381). A panic between, from a
+    // bounds check, aborts the process (SPEC §7.6).
+    let mut rk = k.rk512
+    let rounds = k.rounds
+    let mut p = pw.s512
+    let mut q = pw.k512
     // The turns of 32 blocks the low 32 bits of the counter take from
     // here.
     let room = ((0x1_0000_0000 - (lo0 & 0xFFFF_FFFF)) / 32) as int
@@ -1332,10 +1356,25 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
     }
     y[0] = yv[0]
     y[1] = yv[1]
+    subtle.wipe(&rk)
+    subtle.wipe(&p)
+    subtle.wipe(&q)
     return 512 * turns
 }
 
-@cpu("aes", "vaes", "clmul", "vclmul", "avx512") fn open512(rk: [15]Simd[u8, 64], rounds: int, p: [8]Simd[u64, 8], q: [8]Simd[u64, 8], hi: u64, lo0: u64, y: mut [2]u64, data: string, out: mut string) -> int {
+@cpu("aes", "vaes", "clmul", "vclmul", "avx512") fn open512(k: ref Keys, pw: ref Powers, hi: u64, lo0: u64, y: mut [2]u64, data: string, out: mut string) -> int {
+    // The round keys and the powers, copied once from k and pw: passed
+    // by value, the 2 KB were copied into the arguments at each call,
+    // and the copies stayed on the stack.
+    // These are wiped before the one return at the end, which nothing
+    // between here and there may bypass (TestAesGcmWipesAtTheOneReturn,
+    // internal/cgen): not by onexit, which cost 260 to 290 instructions
+    // a call, a fifth of a 511-byte seal (#1381). A panic between, from a
+    // bounds check, aborts the process (SPEC §7.6).
+    let mut rk = k.rk512
+    let rounds = k.rounds
+    let mut p = pw.s512
+    let mut q = pw.k512
     // The turns of 32 blocks the low 32 bits of the counter take from
     // here.
     let room = ((0x1_0000_0000 - (lo0 & 0xFFFF_FFFF)) / 32) as int
@@ -1365,6 +1404,8 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
     let mut c6 = Simd[u64, 8].splat(0)
     let mut c7 = Simd[u64, 8].splat(0)
     let mut blk = [512]u8{}
+    // blk holds each turn's plaintext before the tag is checked: wiped
+    // at the one return too.
     let mut lo = lo0
     let z = Simd[u64, 8].splat(0)
     // The field's constant, x^63 + x^62 + x^57, in the low word of
@@ -2204,6 +2245,10 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
     }
     y[0] = yv[0]
     y[1] = yv[1]
+    subtle.wipe(&rk)
+    subtle.wipe(&p)
+    subtle.wipe(&q)
+    subtle.wipe(&blk)
     return 512 * turns
 }
 
@@ -3408,4 +3453,1721 @@ pub fn ctr32le(k: ref Keys, block: string, data: string, out: mut string) -> boo
         let advance: Simd[u32, 4] = [k as u32, 0, 0, 0]
         cv = Simd[u32, 4].wrapping_add(cv, advance)
     }
+}
+
+// 64 bytes of ones: tail512 loads n of them to mask a vector to its
+// first n bytes.
+let ones64: [64]u8 = [
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+]
+
+// The tail of a message after the stitched kernels' whole turns, its
+// last 1 to 511 bytes, on 512-bit registers in one pass (#1248, step
+// 5), where gcm128 took them four blocks at a time on 128-bit ones:
+// CTR on the vectors that hold them, the last loaded and stored only as
+// far as the data goes (load_first, docs/simd-masked.md), and GHASH
+// over them. A block j of the tail's nb takes H^(nb − j), which is the
+// power Powers.s512 holds at position 32 − nb + j of a turn: each
+// vector's powers are those of the turn's positions shifted by
+// 32 − nb, two neighbouring vectors of s512 put together. The bytes
+// past the data hash as zeros: on open its load gives them, and on seal
+// the ciphertext is masked to them. All of it is appended to out, and
+// its length comes back; nothing is done, and 0 comes back, where the
+// low 32 bits of the counter would wrap within it. The length, which is
+// public, chooses everything that differs between two tails.
+@cpu("aes", "vaes", "clmul", "vclmul", "avx512") fn tail512(k: ref Keys, pw: ref Powers, hi: u64, lo0: u64, y: mut [2]u64, data: string, at: int, out: mut string, seal: bool) -> int {
+    let r = data.len() - at
+    if at < 0 || r <= 0 || r >= 512 { return 0 }
+    let nb = (r + 15) / 16
+    if nb as u64 > 0x1_0000_0000 - (lo0 & 0xFFFF_FFFF) { return 0 }
+    let nv = (r + 63) / 64
+    let t = 32 - nb
+    let a = t / 4
+    let d = t % 4
+    let bytes = data.as_bytes()
+    let s: [8]Simd[u64, 8] = [
+        [0, 0, 0, 1, 0, 2, 0, 3],
+        [0, 4, 0, 5, 0, 6, 0, 7],
+        [0, 8, 0, 9, 0, 10, 0, 11],
+        [0, 12, 0, 13, 0, 14, 0, 15],
+        [0, 16, 0, 17, 0, 18, 0, 19],
+        [0, 20, 0, 21, 0, 22, 0, 23],
+        [0, 24, 0, 25, 0, 26, 0, 27],
+        [0, 28, 0, 29, 0, 30, 0, 31],
+    ]
+    let cv: Simd[u64, 8] = [hi, lo0, hi, lo0, hi, lo0, hi, lo0]
+    // The powers, copied once before the rounds: indexed through pw
+    // with a variable, the C code copies the whole array each time,
+    // and the call to memcpy takes the vectors out of registers. They
+    // are H's powers, secret, as are the round keys copied below.
+    // These are wiped before the one return at the end, which nothing
+    // between here and there may bypass (TestAesGcmWipesAtTheOneReturn,
+    // internal/cgen): not by onexit, which cost 260 to 290 instructions
+    // a call, a fifth of a 511-byte seal (#1381). A panic between, from a
+    // bounds check, aborts the process (SPEC §7.6).
+    let mut ps = pw.s512
+    let mut pk = pw.k512
+    let mut rk = k.rk512
+    let rounds = k.rounds
+    let k0 = rk[0]
+    let kl = rk[rounds]
+    // All eight vectors go through the rounds, written out so that the
+    // C compilers keep them in registers, as in seal512: those past the
+    // tail cost a few rounds that issue two a cycle, where a loop over
+    // the tail's vectors kept them on the stack.
+    let mut b0 = Simd[u8, 64].from_bits(Simd[u64, 8].wrapping_add(cv, s[0])).shuffle([
+        7,
+        6,
+        5,
+        4,
+        3,
+        2,
+        1,
+        0,
+        15,
+        14,
+        13,
+        12,
+        11,
+        10,
+        9,
+        8,
+        23,
+        22,
+        21,
+        20,
+        19,
+        18,
+        17,
+        16,
+        31,
+        30,
+        29,
+        28,
+        27,
+        26,
+        25,
+        24,
+        39,
+        38,
+        37,
+        36,
+        35,
+        34,
+        33,
+        32,
+        47,
+        46,
+        45,
+        44,
+        43,
+        42,
+        41,
+        40,
+        55,
+        54,
+        53,
+        52,
+        51,
+        50,
+        49,
+        48,
+        63,
+        62,
+        61,
+        60,
+        59,
+        58,
+        57,
+        56,
+    ]) ^ k0
+    let mut b1 = Simd[u8, 64].from_bits(Simd[u64, 8].wrapping_add(cv, s[1])).shuffle([
+        7,
+        6,
+        5,
+        4,
+        3,
+        2,
+        1,
+        0,
+        15,
+        14,
+        13,
+        12,
+        11,
+        10,
+        9,
+        8,
+        23,
+        22,
+        21,
+        20,
+        19,
+        18,
+        17,
+        16,
+        31,
+        30,
+        29,
+        28,
+        27,
+        26,
+        25,
+        24,
+        39,
+        38,
+        37,
+        36,
+        35,
+        34,
+        33,
+        32,
+        47,
+        46,
+        45,
+        44,
+        43,
+        42,
+        41,
+        40,
+        55,
+        54,
+        53,
+        52,
+        51,
+        50,
+        49,
+        48,
+        63,
+        62,
+        61,
+        60,
+        59,
+        58,
+        57,
+        56,
+    ]) ^ k0
+    let mut b2 = Simd[u8, 64].from_bits(Simd[u64, 8].wrapping_add(cv, s[2])).shuffle([
+        7,
+        6,
+        5,
+        4,
+        3,
+        2,
+        1,
+        0,
+        15,
+        14,
+        13,
+        12,
+        11,
+        10,
+        9,
+        8,
+        23,
+        22,
+        21,
+        20,
+        19,
+        18,
+        17,
+        16,
+        31,
+        30,
+        29,
+        28,
+        27,
+        26,
+        25,
+        24,
+        39,
+        38,
+        37,
+        36,
+        35,
+        34,
+        33,
+        32,
+        47,
+        46,
+        45,
+        44,
+        43,
+        42,
+        41,
+        40,
+        55,
+        54,
+        53,
+        52,
+        51,
+        50,
+        49,
+        48,
+        63,
+        62,
+        61,
+        60,
+        59,
+        58,
+        57,
+        56,
+    ]) ^ k0
+    let mut b3 = Simd[u8, 64].from_bits(Simd[u64, 8].wrapping_add(cv, s[3])).shuffle([
+        7,
+        6,
+        5,
+        4,
+        3,
+        2,
+        1,
+        0,
+        15,
+        14,
+        13,
+        12,
+        11,
+        10,
+        9,
+        8,
+        23,
+        22,
+        21,
+        20,
+        19,
+        18,
+        17,
+        16,
+        31,
+        30,
+        29,
+        28,
+        27,
+        26,
+        25,
+        24,
+        39,
+        38,
+        37,
+        36,
+        35,
+        34,
+        33,
+        32,
+        47,
+        46,
+        45,
+        44,
+        43,
+        42,
+        41,
+        40,
+        55,
+        54,
+        53,
+        52,
+        51,
+        50,
+        49,
+        48,
+        63,
+        62,
+        61,
+        60,
+        59,
+        58,
+        57,
+        56,
+    ]) ^ k0
+    let mut b4 = Simd[u8, 64].from_bits(Simd[u64, 8].wrapping_add(cv, s[4])).shuffle([
+        7,
+        6,
+        5,
+        4,
+        3,
+        2,
+        1,
+        0,
+        15,
+        14,
+        13,
+        12,
+        11,
+        10,
+        9,
+        8,
+        23,
+        22,
+        21,
+        20,
+        19,
+        18,
+        17,
+        16,
+        31,
+        30,
+        29,
+        28,
+        27,
+        26,
+        25,
+        24,
+        39,
+        38,
+        37,
+        36,
+        35,
+        34,
+        33,
+        32,
+        47,
+        46,
+        45,
+        44,
+        43,
+        42,
+        41,
+        40,
+        55,
+        54,
+        53,
+        52,
+        51,
+        50,
+        49,
+        48,
+        63,
+        62,
+        61,
+        60,
+        59,
+        58,
+        57,
+        56,
+    ]) ^ k0
+    let mut b5 = Simd[u8, 64].from_bits(Simd[u64, 8].wrapping_add(cv, s[5])).shuffle([
+        7,
+        6,
+        5,
+        4,
+        3,
+        2,
+        1,
+        0,
+        15,
+        14,
+        13,
+        12,
+        11,
+        10,
+        9,
+        8,
+        23,
+        22,
+        21,
+        20,
+        19,
+        18,
+        17,
+        16,
+        31,
+        30,
+        29,
+        28,
+        27,
+        26,
+        25,
+        24,
+        39,
+        38,
+        37,
+        36,
+        35,
+        34,
+        33,
+        32,
+        47,
+        46,
+        45,
+        44,
+        43,
+        42,
+        41,
+        40,
+        55,
+        54,
+        53,
+        52,
+        51,
+        50,
+        49,
+        48,
+        63,
+        62,
+        61,
+        60,
+        59,
+        58,
+        57,
+        56,
+    ]) ^ k0
+    let mut b6 = Simd[u8, 64].from_bits(Simd[u64, 8].wrapping_add(cv, s[6])).shuffle([
+        7,
+        6,
+        5,
+        4,
+        3,
+        2,
+        1,
+        0,
+        15,
+        14,
+        13,
+        12,
+        11,
+        10,
+        9,
+        8,
+        23,
+        22,
+        21,
+        20,
+        19,
+        18,
+        17,
+        16,
+        31,
+        30,
+        29,
+        28,
+        27,
+        26,
+        25,
+        24,
+        39,
+        38,
+        37,
+        36,
+        35,
+        34,
+        33,
+        32,
+        47,
+        46,
+        45,
+        44,
+        43,
+        42,
+        41,
+        40,
+        55,
+        54,
+        53,
+        52,
+        51,
+        50,
+        49,
+        48,
+        63,
+        62,
+        61,
+        60,
+        59,
+        58,
+        57,
+        56,
+    ]) ^ k0
+    let mut b7 = Simd[u8, 64].from_bits(Simd[u64, 8].wrapping_add(cv, s[7])).shuffle([
+        7,
+        6,
+        5,
+        4,
+        3,
+        2,
+        1,
+        0,
+        15,
+        14,
+        13,
+        12,
+        11,
+        10,
+        9,
+        8,
+        23,
+        22,
+        21,
+        20,
+        19,
+        18,
+        17,
+        16,
+        31,
+        30,
+        29,
+        28,
+        27,
+        26,
+        25,
+        24,
+        39,
+        38,
+        37,
+        36,
+        35,
+        34,
+        33,
+        32,
+        47,
+        46,
+        45,
+        44,
+        43,
+        42,
+        41,
+        40,
+        55,
+        54,
+        53,
+        52,
+        51,
+        50,
+        49,
+        48,
+        63,
+        62,
+        61,
+        60,
+        59,
+        58,
+        57,
+        56,
+    ]) ^ k0
+    for j in 1..rounds {
+        let kk = rk[j]
+        b0 = cpu.aesenc512(b0, kk)
+        b1 = cpu.aesenc512(b1, kk)
+        b2 = cpu.aesenc512(b2, kk)
+        b3 = cpu.aesenc512(b3, kk)
+        b4 = cpu.aesenc512(b4, kk)
+        b5 = cpu.aesenc512(b5, kk)
+        b6 = cpu.aesenc512(b6, kk)
+        b7 = cpu.aesenc512(b7, kk)
+    }
+    let z = Simd[u64, 8].splat(0)
+    let cpoly: Simd[u64, 8] = [
+        0xC200_0000_0000_0000,
+        0,
+        0xC200_0000_0000_0000,
+        0,
+        0xC200_0000_0000_0000,
+        0,
+        0xC200_0000_0000_0000,
+        0,
+    ]
+    let yv: Simd[u64, 8] = [y[0], y[1], y[0], y[1], y[0], y[1], y[0], y[1]]
+    let mut glo = z
+    let mut gmid = z
+    let mut ghi = z
+    let mut blk = [512]u8{}
+    // On open blk holds the plaintext, which the tag has not yet been
+    // checked for: wiped at the one return too.
+    let n0 = if r - 0 < 64 { r - 0 } else { 64 }
+    let d0 = Simd[u8, 64].load_first(bytes, at + 0, n0)
+    let e0 = cpu.aesenclast512(b0, kl) ^ d0
+    e0.store(&blk[..], 0)
+    // What GHASH takes: the ciphertext on seal, as far as the
+    // data goes, masked by a load of n ones, one instruction where
+    // clang made prefix, and a splat of n, a loop over the lanes;
+    // on open the data, which its load ends with zeros.
+    let g0 = if seal { e0 & Simd[u8, 64].load_first(ones64[..], 0, n0) } else { d0 }
+    let c0 = Simd[u64, 8].from_bits(g0.shuffle([
+        7,
+        6,
+        5,
+        4,
+        3,
+        2,
+        1,
+        0,
+        15,
+        14,
+        13,
+        12,
+        11,
+        10,
+        9,
+        8,
+        23,
+        22,
+        21,
+        20,
+        19,
+        18,
+        17,
+        16,
+        31,
+        30,
+        29,
+        28,
+        27,
+        26,
+        25,
+        24,
+        39,
+        38,
+        37,
+        36,
+        35,
+        34,
+        33,
+        32,
+        47,
+        46,
+        45,
+        44,
+        43,
+        42,
+        41,
+        40,
+        55,
+        54,
+        53,
+        52,
+        51,
+        50,
+        49,
+        48,
+        63,
+        62,
+        61,
+        60,
+        59,
+        58,
+        57,
+        56,
+    ])) ^ yv.shuffle_with(z, [1, 0, 8, 8, 8, 8, 8, 8])
+    // The powers of positions t + 0 to t + 3: s512's vector
+    // (t + 0) / 4 shifted down by d blocks, the next one's after
+    // them, zeros past the turn's last.
+    let lp0 = ps[a + 0]
+    let lq0 = pk[a + 0]
+    let hp0 = if a + 0 + 1 < 8 { ps[a + 0 + 1] } else { z }
+    let hq0 = if a + 0 + 1 < 8 { pk[a + 0 + 1] } else { z }
+    let p0 = if d == 1 { lp0.shuffle_with(hp0, [2, 3, 4, 5, 6, 7, 8, 9]) } else if d == 2 {
+        lp0.shuffle_with(hp0, [
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+        ])
+    } else if d == 3 {
+        lp0.shuffle_with(hp0, [
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+        ])
+    } else { lp0 }
+    let q0 = if d == 1 { lq0.shuffle_with(hq0, [2, 3, 4, 5, 6, 7, 8, 9]) } else if d == 2 {
+        lq0.shuffle_with(hq0, [
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+        ])
+    } else if d == 3 {
+        lq0.shuffle_with(hq0, [
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+        ])
+    } else { lq0 }
+    glo = glo ^ cpu.clmul512(c0, p0, 0x11)
+    gmid = gmid ^ cpu.clmul512(c0 ^ c0.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), q0, 0x00)
+    ghi = ghi ^ cpu.clmul512(c0, p0, 0x00)
+    if nv > 1 {
+        let n1 = if r - 64 < 64 { r - 64 } else { 64 }
+        let d1 = Simd[u8, 64].load_first(bytes, at + 64, n1)
+        let e1 = cpu.aesenclast512(b1, kl) ^ d1
+        e1.store(&blk[..], 64)
+        let g1 = if seal { e1 & Simd[u8, 64].load_first(ones64[..], 0, n1) } else { d1 }
+        let c1 = Simd[u64, 8].from_bits(g1.shuffle([
+            7,
+            6,
+            5,
+            4,
+            3,
+            2,
+            1,
+            0,
+            15,
+            14,
+            13,
+            12,
+            11,
+            10,
+            9,
+            8,
+            23,
+            22,
+            21,
+            20,
+            19,
+            18,
+            17,
+            16,
+            31,
+            30,
+            29,
+            28,
+            27,
+            26,
+            25,
+            24,
+            39,
+            38,
+            37,
+            36,
+            35,
+            34,
+            33,
+            32,
+            47,
+            46,
+            45,
+            44,
+            43,
+            42,
+            41,
+            40,
+            55,
+            54,
+            53,
+            52,
+            51,
+            50,
+            49,
+            48,
+            63,
+            62,
+            61,
+            60,
+            59,
+            58,
+            57,
+            56,
+        ]))
+        let lp1 = ps[a + 1]
+        let lq1 = pk[a + 1]
+        let hp1 = if a + 1 + 1 < 8 { ps[a + 1 + 1] } else { z }
+        let hq1 = if a + 1 + 1 < 8 { pk[a + 1 + 1] } else { z }
+        let p1 = if d == 1 { lp1.shuffle_with(hp1, [2, 3, 4, 5, 6, 7, 8, 9]) } else if d == 2 {
+            lp1.shuffle_with(hp1, [
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+            ])
+        } else if d == 3 {
+            lp1.shuffle_with(hp1, [
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+                12,
+                13,
+            ])
+        } else { lp1 }
+        let q1 = if d == 1 { lq1.shuffle_with(hq1, [2, 3, 4, 5, 6, 7, 8, 9]) } else if d == 2 {
+            lq1.shuffle_with(hq1, [
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+            ])
+        } else if d == 3 {
+            lq1.shuffle_with(hq1, [
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+                12,
+                13,
+            ])
+        } else { lq1 }
+        glo = glo ^ cpu.clmul512(c1, p1, 0x11)
+        gmid = gmid ^ cpu.clmul512(c1 ^ c1.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), q1, 0x00)
+        ghi = ghi ^ cpu.clmul512(c1, p1, 0x00)
+    }
+    if nv > 2 {
+        let n2 = if r - 128 < 64 { r - 128 } else { 64 }
+        let d2 = Simd[u8, 64].load_first(bytes, at + 128, n2)
+        let e2 = cpu.aesenclast512(b2, kl) ^ d2
+        e2.store(&blk[..], 128)
+        let g2 = if seal { e2 & Simd[u8, 64].load_first(ones64[..], 0, n2) } else { d2 }
+        let c2 = Simd[u64, 8].from_bits(g2.shuffle([
+            7,
+            6,
+            5,
+            4,
+            3,
+            2,
+            1,
+            0,
+            15,
+            14,
+            13,
+            12,
+            11,
+            10,
+            9,
+            8,
+            23,
+            22,
+            21,
+            20,
+            19,
+            18,
+            17,
+            16,
+            31,
+            30,
+            29,
+            28,
+            27,
+            26,
+            25,
+            24,
+            39,
+            38,
+            37,
+            36,
+            35,
+            34,
+            33,
+            32,
+            47,
+            46,
+            45,
+            44,
+            43,
+            42,
+            41,
+            40,
+            55,
+            54,
+            53,
+            52,
+            51,
+            50,
+            49,
+            48,
+            63,
+            62,
+            61,
+            60,
+            59,
+            58,
+            57,
+            56,
+        ]))
+        let lp2 = ps[a + 2]
+        let lq2 = pk[a + 2]
+        let hp2 = if a + 2 + 1 < 8 { ps[a + 2 + 1] } else { z }
+        let hq2 = if a + 2 + 1 < 8 { pk[a + 2 + 1] } else { z }
+        let p2 = if d == 1 { lp2.shuffle_with(hp2, [2, 3, 4, 5, 6, 7, 8, 9]) } else if d == 2 {
+            lp2.shuffle_with(hp2, [
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+            ])
+        } else if d == 3 {
+            lp2.shuffle_with(hp2, [
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+                12,
+                13,
+            ])
+        } else { lp2 }
+        let q2 = if d == 1 { lq2.shuffle_with(hq2, [2, 3, 4, 5, 6, 7, 8, 9]) } else if d == 2 {
+            lq2.shuffle_with(hq2, [
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+            ])
+        } else if d == 3 {
+            lq2.shuffle_with(hq2, [
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+                12,
+                13,
+            ])
+        } else { lq2 }
+        glo = glo ^ cpu.clmul512(c2, p2, 0x11)
+        gmid = gmid ^ cpu.clmul512(c2 ^ c2.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), q2, 0x00)
+        ghi = ghi ^ cpu.clmul512(c2, p2, 0x00)
+    }
+    if nv > 3 {
+        let n3 = if r - 192 < 64 { r - 192 } else { 64 }
+        let d3 = Simd[u8, 64].load_first(bytes, at + 192, n3)
+        let e3 = cpu.aesenclast512(b3, kl) ^ d3
+        e3.store(&blk[..], 192)
+        let g3 = if seal { e3 & Simd[u8, 64].load_first(ones64[..], 0, n3) } else { d3 }
+        let c3 = Simd[u64, 8].from_bits(g3.shuffle([
+            7,
+            6,
+            5,
+            4,
+            3,
+            2,
+            1,
+            0,
+            15,
+            14,
+            13,
+            12,
+            11,
+            10,
+            9,
+            8,
+            23,
+            22,
+            21,
+            20,
+            19,
+            18,
+            17,
+            16,
+            31,
+            30,
+            29,
+            28,
+            27,
+            26,
+            25,
+            24,
+            39,
+            38,
+            37,
+            36,
+            35,
+            34,
+            33,
+            32,
+            47,
+            46,
+            45,
+            44,
+            43,
+            42,
+            41,
+            40,
+            55,
+            54,
+            53,
+            52,
+            51,
+            50,
+            49,
+            48,
+            63,
+            62,
+            61,
+            60,
+            59,
+            58,
+            57,
+            56,
+        ]))
+        let lp3 = ps[a + 3]
+        let lq3 = pk[a + 3]
+        let hp3 = if a + 3 + 1 < 8 { ps[a + 3 + 1] } else { z }
+        let hq3 = if a + 3 + 1 < 8 { pk[a + 3 + 1] } else { z }
+        let p3 = if d == 1 { lp3.shuffle_with(hp3, [2, 3, 4, 5, 6, 7, 8, 9]) } else if d == 2 {
+            lp3.shuffle_with(hp3, [
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+            ])
+        } else if d == 3 {
+            lp3.shuffle_with(hp3, [
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+                12,
+                13,
+            ])
+        } else { lp3 }
+        let q3 = if d == 1 { lq3.shuffle_with(hq3, [2, 3, 4, 5, 6, 7, 8, 9]) } else if d == 2 {
+            lq3.shuffle_with(hq3, [
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+            ])
+        } else if d == 3 {
+            lq3.shuffle_with(hq3, [
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+                12,
+                13,
+            ])
+        } else { lq3 }
+        glo = glo ^ cpu.clmul512(c3, p3, 0x11)
+        gmid = gmid ^ cpu.clmul512(c3 ^ c3.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), q3, 0x00)
+        ghi = ghi ^ cpu.clmul512(c3, p3, 0x00)
+    }
+    if nv > 4 {
+        let n4 = if r - 256 < 64 { r - 256 } else { 64 }
+        let d4 = Simd[u8, 64].load_first(bytes, at + 256, n4)
+        let e4 = cpu.aesenclast512(b4, kl) ^ d4
+        e4.store(&blk[..], 256)
+        let g4 = if seal { e4 & Simd[u8, 64].load_first(ones64[..], 0, n4) } else { d4 }
+        let c4 = Simd[u64, 8].from_bits(g4.shuffle([
+            7,
+            6,
+            5,
+            4,
+            3,
+            2,
+            1,
+            0,
+            15,
+            14,
+            13,
+            12,
+            11,
+            10,
+            9,
+            8,
+            23,
+            22,
+            21,
+            20,
+            19,
+            18,
+            17,
+            16,
+            31,
+            30,
+            29,
+            28,
+            27,
+            26,
+            25,
+            24,
+            39,
+            38,
+            37,
+            36,
+            35,
+            34,
+            33,
+            32,
+            47,
+            46,
+            45,
+            44,
+            43,
+            42,
+            41,
+            40,
+            55,
+            54,
+            53,
+            52,
+            51,
+            50,
+            49,
+            48,
+            63,
+            62,
+            61,
+            60,
+            59,
+            58,
+            57,
+            56,
+        ]))
+        let lp4 = ps[a + 4]
+        let lq4 = pk[a + 4]
+        let hp4 = if a + 4 + 1 < 8 { ps[a + 4 + 1] } else { z }
+        let hq4 = if a + 4 + 1 < 8 { pk[a + 4 + 1] } else { z }
+        let p4 = if d == 1 { lp4.shuffle_with(hp4, [2, 3, 4, 5, 6, 7, 8, 9]) } else if d == 2 {
+            lp4.shuffle_with(hp4, [
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+            ])
+        } else if d == 3 {
+            lp4.shuffle_with(hp4, [
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+                12,
+                13,
+            ])
+        } else { lp4 }
+        let q4 = if d == 1 { lq4.shuffle_with(hq4, [2, 3, 4, 5, 6, 7, 8, 9]) } else if d == 2 {
+            lq4.shuffle_with(hq4, [
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+            ])
+        } else if d == 3 {
+            lq4.shuffle_with(hq4, [
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+                12,
+                13,
+            ])
+        } else { lq4 }
+        glo = glo ^ cpu.clmul512(c4, p4, 0x11)
+        gmid = gmid ^ cpu.clmul512(c4 ^ c4.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), q4, 0x00)
+        ghi = ghi ^ cpu.clmul512(c4, p4, 0x00)
+    }
+    if nv > 5 {
+        let n5 = if r - 320 < 64 { r - 320 } else { 64 }
+        let d5 = Simd[u8, 64].load_first(bytes, at + 320, n5)
+        let e5 = cpu.aesenclast512(b5, kl) ^ d5
+        e5.store(&blk[..], 320)
+        let g5 = if seal { e5 & Simd[u8, 64].load_first(ones64[..], 0, n5) } else { d5 }
+        let c5 = Simd[u64, 8].from_bits(g5.shuffle([
+            7,
+            6,
+            5,
+            4,
+            3,
+            2,
+            1,
+            0,
+            15,
+            14,
+            13,
+            12,
+            11,
+            10,
+            9,
+            8,
+            23,
+            22,
+            21,
+            20,
+            19,
+            18,
+            17,
+            16,
+            31,
+            30,
+            29,
+            28,
+            27,
+            26,
+            25,
+            24,
+            39,
+            38,
+            37,
+            36,
+            35,
+            34,
+            33,
+            32,
+            47,
+            46,
+            45,
+            44,
+            43,
+            42,
+            41,
+            40,
+            55,
+            54,
+            53,
+            52,
+            51,
+            50,
+            49,
+            48,
+            63,
+            62,
+            61,
+            60,
+            59,
+            58,
+            57,
+            56,
+        ]))
+        let lp5 = ps[a + 5]
+        let lq5 = pk[a + 5]
+        let hp5 = if a + 5 + 1 < 8 { ps[a + 5 + 1] } else { z }
+        let hq5 = if a + 5 + 1 < 8 { pk[a + 5 + 1] } else { z }
+        let p5 = if d == 1 { lp5.shuffle_with(hp5, [2, 3, 4, 5, 6, 7, 8, 9]) } else if d == 2 {
+            lp5.shuffle_with(hp5, [
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+            ])
+        } else if d == 3 {
+            lp5.shuffle_with(hp5, [
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+                12,
+                13,
+            ])
+        } else { lp5 }
+        let q5 = if d == 1 { lq5.shuffle_with(hq5, [2, 3, 4, 5, 6, 7, 8, 9]) } else if d == 2 {
+            lq5.shuffle_with(hq5, [
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+            ])
+        } else if d == 3 {
+            lq5.shuffle_with(hq5, [
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+                12,
+                13,
+            ])
+        } else { lq5 }
+        glo = glo ^ cpu.clmul512(c5, p5, 0x11)
+        gmid = gmid ^ cpu.clmul512(c5 ^ c5.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), q5, 0x00)
+        ghi = ghi ^ cpu.clmul512(c5, p5, 0x00)
+    }
+    if nv > 6 {
+        let n6 = if r - 384 < 64 { r - 384 } else { 64 }
+        let d6 = Simd[u8, 64].load_first(bytes, at + 384, n6)
+        let e6 = cpu.aesenclast512(b6, kl) ^ d6
+        e6.store(&blk[..], 384)
+        let g6 = if seal { e6 & Simd[u8, 64].load_first(ones64[..], 0, n6) } else { d6 }
+        let c6 = Simd[u64, 8].from_bits(g6.shuffle([
+            7,
+            6,
+            5,
+            4,
+            3,
+            2,
+            1,
+            0,
+            15,
+            14,
+            13,
+            12,
+            11,
+            10,
+            9,
+            8,
+            23,
+            22,
+            21,
+            20,
+            19,
+            18,
+            17,
+            16,
+            31,
+            30,
+            29,
+            28,
+            27,
+            26,
+            25,
+            24,
+            39,
+            38,
+            37,
+            36,
+            35,
+            34,
+            33,
+            32,
+            47,
+            46,
+            45,
+            44,
+            43,
+            42,
+            41,
+            40,
+            55,
+            54,
+            53,
+            52,
+            51,
+            50,
+            49,
+            48,
+            63,
+            62,
+            61,
+            60,
+            59,
+            58,
+            57,
+            56,
+        ]))
+        let lp6 = ps[a + 6]
+        let lq6 = pk[a + 6]
+        let hp6 = if a + 6 + 1 < 8 { ps[a + 6 + 1] } else { z }
+        let hq6 = if a + 6 + 1 < 8 { pk[a + 6 + 1] } else { z }
+        let p6 = if d == 1 { lp6.shuffle_with(hp6, [2, 3, 4, 5, 6, 7, 8, 9]) } else if d == 2 {
+            lp6.shuffle_with(hp6, [
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+            ])
+        } else if d == 3 {
+            lp6.shuffle_with(hp6, [
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+                12,
+                13,
+            ])
+        } else { lp6 }
+        let q6 = if d == 1 { lq6.shuffle_with(hq6, [2, 3, 4, 5, 6, 7, 8, 9]) } else if d == 2 {
+            lq6.shuffle_with(hq6, [
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+            ])
+        } else if d == 3 {
+            lq6.shuffle_with(hq6, [
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+                12,
+                13,
+            ])
+        } else { lq6 }
+        glo = glo ^ cpu.clmul512(c6, p6, 0x11)
+        gmid = gmid ^ cpu.clmul512(c6 ^ c6.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), q6, 0x00)
+        ghi = ghi ^ cpu.clmul512(c6, p6, 0x00)
+    }
+    if nv > 7 {
+        let n7 = if r - 448 < 64 { r - 448 } else { 64 }
+        let d7 = Simd[u8, 64].load_first(bytes, at + 448, n7)
+        let e7 = cpu.aesenclast512(b7, kl) ^ d7
+        e7.store(&blk[..], 448)
+        let g7 = if seal { e7 & Simd[u8, 64].load_first(ones64[..], 0, n7) } else { d7 }
+        let c7 = Simd[u64, 8].from_bits(g7.shuffle([
+            7,
+            6,
+            5,
+            4,
+            3,
+            2,
+            1,
+            0,
+            15,
+            14,
+            13,
+            12,
+            11,
+            10,
+            9,
+            8,
+            23,
+            22,
+            21,
+            20,
+            19,
+            18,
+            17,
+            16,
+            31,
+            30,
+            29,
+            28,
+            27,
+            26,
+            25,
+            24,
+            39,
+            38,
+            37,
+            36,
+            35,
+            34,
+            33,
+            32,
+            47,
+            46,
+            45,
+            44,
+            43,
+            42,
+            41,
+            40,
+            55,
+            54,
+            53,
+            52,
+            51,
+            50,
+            49,
+            48,
+            63,
+            62,
+            61,
+            60,
+            59,
+            58,
+            57,
+            56,
+        ]))
+        let lp7 = ps[a + 7]
+        let lq7 = pk[a + 7]
+        let hp7 = if a + 7 + 1 < 8 { ps[a + 7 + 1] } else { z }
+        let hq7 = if a + 7 + 1 < 8 { pk[a + 7 + 1] } else { z }
+        let p7 = if d == 1 { lp7.shuffle_with(hp7, [2, 3, 4, 5, 6, 7, 8, 9]) } else if d == 2 {
+            lp7.shuffle_with(hp7, [
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+            ])
+        } else if d == 3 {
+            lp7.shuffle_with(hp7, [
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+                12,
+                13,
+            ])
+        } else { lp7 }
+        let q7 = if d == 1 { lq7.shuffle_with(hq7, [2, 3, 4, 5, 6, 7, 8, 9]) } else if d == 2 {
+            lq7.shuffle_with(hq7, [
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+            ])
+        } else if d == 3 {
+            lq7.shuffle_with(hq7, [
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+                12,
+                13,
+            ])
+        } else { lq7 }
+        glo = glo ^ cpu.clmul512(c7, p7, 0x11)
+        gmid = gmid ^ cpu.clmul512(c7 ^ c7.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), q7, 0x00)
+        ghi = ghi ^ cpu.clmul512(c7, p7, 0x00)
+    }
+    out.push_bytes(blk[..r])
+    // The fold and the reduction of seal512's last turn.
+    let l4 = glo ^ glo.shuffle([4, 5, 6, 7, 0, 1, 2, 3])
+    let fl = l4 ^ l4.shuffle([2, 3, 0, 1, 6, 7, 4, 5])
+    let m4 = gmid ^ gmid.shuffle([4, 5, 6, 7, 0, 1, 2, 3])
+    let fm = m4 ^ m4.shuffle([2, 3, 0, 1, 6, 7, 4, 5])
+    let h4 = ghi ^ ghi.shuffle([4, 5, 6, 7, 0, 1, 2, 3])
+    let fh = h4 ^ h4.shuffle([2, 3, 0, 1, 6, 7, 4, 5])
+    let fk = fm ^ fl ^ fh
+    let ra = fl ^ fk.shuffle_with(z, [8, 0, 8, 2, 8, 4, 8, 6])
+    let rb = fh ^ fk.shuffle_with(z, [1, 8, 3, 8, 5, 8, 7, 8])
+    let ra1 = (ra << 1) | (ra.shuffle_with(z, [8, 0, 8, 2, 8, 4, 8, 6]) >> 63)
+    let rb1 = (rb << 1) | (ra.shuffle_with(rb, [1, 8, 3, 10, 5, 12, 7, 14]) >> 63)
+    let fa = ra1.shuffle([1, 0, 3, 2, 5, 4, 7, 6]) ^ cpu.clmul512(ra1, cpoly, 0x00)
+    let yn = rb1 ^ fa.shuffle([1, 0, 3, 2, 5, 4, 7, 6]) ^ cpu.clmul512(fa, cpoly, 0x00)
+    y[0] = yn[0]
+    y[1] = yn[1]
+    subtle.wipe(&ps)
+    subtle.wipe(&pk)
+    subtle.wipe(&rk)
+    if !seal { subtle.wipe(&blk) }
+    return r
 }

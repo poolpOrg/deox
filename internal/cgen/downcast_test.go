@@ -20,21 +20,22 @@ func TestTypeIDStable(t *testing.T) {
 	if got, want := g.tidC(g.typeID("main.Sq")), "0x"+tidHex("main.Sq"); got != want+"ull" {
 		t.Fatalf("typeID(main.Sq) = %s, want %sull", got, want)
 	}
-	const pinned = "0x9bd5a0ca35ba8e21ull"
+	const pinned = "0x1bd5a0ca35ba8e21ull"
 	if got := g.tidC(g.typeID("prelude.Option[int]")); got != pinned {
 		t.Errorf("typeID(prelude.Option[int]) = %s, want %s: the hash or its domain changed", got, pinned)
 	}
 }
 
-// tidHex is the FNV-1a 64 of the domain and key, written out here as
-// the definition the generator must keep.
+// tidHex is the FNV-1a 64 of the domain and key, its top bit cleared,
+// written out here as the definition the generator must keep.
 func tidHex(key string) string {
 	h := uint64(14695981039346656037)
 	for _, b := range []byte(tidDomain + key) {
 		h ^= uint64(b)
 		h *= 1099511628211
 	}
-	return hex16(h)
+	// The top bit is a forwarding table's, never a type's (forwardBit).
+	return hex16(h &^ (1 << 63))
 }
 
 func hex16(v uint64) string {
