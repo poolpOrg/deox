@@ -148,7 +148,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		tramp := g.uniqueName("dxs_less_" + g.mangle(et))
 		sorter := g.uniqueName("dxs_sort_" + g.mangle(et))
 		fmt.Fprintf(&g.funcs, "static bool %s(void *ctx, const %s *a, const %s *b) { %s *f = ctx; return f->fn(f->env, *a, *b); }\n", tramp, ct, ct, fnT)
-		fmt.Fprintf(&g.funcs, "DX_DEFINE_SORT(%s, %s)\n\n", sorter, ct)
+		fmt.Fprintf(&g.funcs, "DX_DEFINE_SORT(%s, %s, %d)\n\n", sorter, ct, sortWipe(et))
 		body = fmt.Sprintf("%s(self->items, self->len, %s, &p_less);\n\t%s", sorter, tramp, g.dropLocal(sig.Params[0], "p_less"))
 	case "prelude.List.map":
 		rt := g.cType(sig.Result)
@@ -1366,4 +1366,13 @@ func (g *Gen) mapWipeSlot(mapT *types.Named, i string) string {
 		return ""
 	}
 	return fmt.Sprintf("\n\tdx_rt_wipe(&self->ents[%s], sizeof self->ents[%s]);", i, i)
+}
+
+// sortWipe is DX_SORT_BODY's WIPE for a List of elem: 1 when its
+// elements store secrets, whose copies the merge scratch holds.
+func sortWipe(elem types.Type) int {
+	if types.StoresSecret(elem) {
+		return 1
+	}
+	return 0
 }

@@ -12,13 +12,21 @@ import (
 // takes the address where each lies before an operation that moves it
 // away or empties its slot: a Map's rehash (the old table is freed), a
 // Map's removal (the slot is emptied), its clear and drop, and a List's pop,
-// remove and clear. Each address must then lie in a wiped range (the
+// remove and clear, and its sort's scratch. Each address must then lie in a wiped range (the
 // wipe log, wipeLogged). values() of the Map grows its List as a List
 // of secrets grows (dx_list_grow_wipe), which the C says.
 const secretCollectionsSource = `import "ffi"
 
 extern "c" fn dxtest_wiped(addr: u64, n: u64) -> ffi.c_int
 extern "c" fn dxtest_wipe_reset()
+extern "c" fn dxtest_wiped_atleast(n: u64) -> ffi.c_int
+
+// A record sorted by its public id, with a secret field.
+struct Rec {
+    id: int
+    @secret
+    k: string
+}
 
 // The log emptied before each operation: a freed range that was wiped
 // may be reused by the next allocation.
@@ -84,6 +92,26 @@ fn main() {
     reset()
     l.clear()
     println(f"list clear {wiped(last)}")
+
+    // Past one run of 16, the sort merges through a scratch buffer of
+    // the whole list, which holds a copy of every record.
+    let mut rs: List[Rec] = []
+    for i in 0..40 { rs.push(Rec{ id: (i * 7) % 40, k: f"key{i}" }) }
+    reset()
+    rs.sort(fn(a: Rec, b: Rec) -> bool => a.id < b.id)
+    let mut big: ffi.c_int = 0
+    unsafe { big = dxtest_wiped_atleast(40 * 8) }
+    println(f"sort {big == 1} {rs[0].id} {rs[39].id}")
+    // And through a comparator that is not a literal at the call, on a
+    // list out of order again (a sorted one is a single run, reversed
+    // in place with no scratch).
+    let desc = fn(a: Rec, b: Rec) -> bool => b.id < a.id
+    rs.clear()
+    for i in 0..40 { rs.push(Rec{ id: (i * 7) % 40, k: f"key{i}" }) }
+    reset()
+    rs.sort(desc)
+    unsafe { big = dxtest_wiped_atleast(40 * 8) }
+    println(f"sort by value {big == 1} {rs[0].id}")
 }
 `
 
@@ -97,7 +125,7 @@ func TestSecretCollectionWipes(t *testing.T) {
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs[0])
 	}
-	const want = "rehash true\nvalues 39\nremove true\nclear true\ndrop true\npop true\nlist remove true\nlist clear true\n"
+	const want = "rehash true\nvalues 39\nremove true\nclear true\ndrop true\npop true\nlist remove true\nlist clear true\nsort true 0 39\nsort by value true 39\n"
 	run := func(t *testing.T, bin string) {
 		got, err := exec.Command(bin).CombinedOutput()
 		if err != nil {
