@@ -1,0 +1,28 @@
+// own written on a parameter or a receiver of a function with a body is
+// refused (#608 step 10): the body says whether it keeps what it is
+// given. own stays where there is no body to read, and on the receivers
+// of the methods the language calls by name.
+struct Conn {
+    id: int
+}
+
+fn (c: own Conn) drop() => println(f"drop {c.id}")
+
+interface Closer {
+    fn close(own) -> int
+}
+
+fn (c: own Conn) close() -> int { return c.id }  // ERROR "own is written only where there is no body to read: close's body says whether it keeps c (it stores, returns, passes on or drops it); remove own, and end with drop(c) where the body must consume it"
+
+fn keep(c: own Conn) -> int => c.id  // ERROR "own is written only where there is no body to read: keep's body says whether it keeps c"
+
+fn sink[T](x: own T) { drop(x) }  // ERROR "own is written only where there is no body to read: sink's body says whether it keeps x"
+
+fn call(f: fn(own Conn) -> int, c: Conn) -> int => f(c)
+
+fn main() {
+    println(f"{keep(Conn{ id: 1 })} {call(keep, Conn{ id: 2 })}")
+    sink(Conn{ id: 3 })
+    let apply = fn(c: own Conn) -> int => c.id
+    println(f"{apply(Conn{ id: 4 })}")
+}

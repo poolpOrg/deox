@@ -772,7 +772,7 @@ fn scope() -> Scope[prelude.Error]  // A scope whose tasks return any error, box
 fn cancelled() -> bool  // Whether the scope the current task belongs to has been cancelled; false outside a scope.
 fn (s: Scope[E]) start[T](f: fn() -> Result[T, E]) -> Handle[T]  // Starts f as a task of the scope and returns the handle its result comes back through. Keeps f.
 fn (s: Scope[E]) wait() -> Result[(), E]  // Parks until every task of the scope has ended, and returns the first error one of them returned, or Ok when none did. Keeps s.
-fn (h: own Handle[T]) take() -> T  // The task's result.
+fn (h: Handle[T]) take() -> T  // The task's result. Keeps h.
 ```
 
 <!-- std sync: mutex wait_group Mutex.lock Mutex.get -->
