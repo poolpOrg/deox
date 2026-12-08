@@ -2018,6 +2018,54 @@ func holdsSecret(t Type, seen map[*Named]bool) bool {
 	return false
 }
 
+// StoresSecret reports whether storage of type t holds secret bytes by
+// value, which the runtime overwrites before it lets the storage go
+// (SPEC §4.6, docs/secrets.md): what HoldsSecret says, and also an
+// enum with a variant that carries one, Option[[32]Secret[u8]] or a
+// Result with a secret array, so that a box, a List's buffer, a
+// channel's slot or a local of such a value is wiped as one of a
+// struct is. HoldsSecret itself, which the checker's rules on secrets
+// read, leaves enums out: their tag is public, and a match on it is not
+// a branch on a secret.
+func StoresSecret(t Type) bool { return storesSecret(t, map[*Named]bool{}) }
+
+func storesSecret(t Type, seen map[*Named]bool) bool {
+	switch x := t.(type) {
+	case *Array:
+		return storesSecret(x.Elem, seen)
+	case *Tuple:
+		for _, e := range x.Elems {
+			if storesSecret(e, seen) {
+				return true
+			}
+		}
+	case *Struct:
+		for _, f := range x.Fields {
+			if storesSecret(f.Type, seen) {
+				return true
+			}
+		}
+	case *Enum:
+		for _, v := range x.Variants {
+			for _, f := range v.Fields {
+				if storesSecret(f.Type, seen) {
+					return true
+				}
+			}
+		}
+	case *Named:
+		if IsSecret(x) || SecretLanes(x) {
+			return true
+		}
+		if seen[x] {
+			return false
+		}
+		seen[x] = true
+		return storesSecret(x.Underlying(), seen)
+	}
+	return false
+}
+
 // IsNumeric reports whether arithmetic is defined on t.
 func IsNumeric(t Type) bool {
 	switch x := t.(type) {

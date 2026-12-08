@@ -1965,20 +1965,33 @@ the rules constant-time code is written by (docs/secrets.md):
   and no generic code can branch on one.
 - Storage that holds secrets is overwritten with zeros where it ends,
   through the runtime's wipe, which no optimiser may drop: a local
-  array, struct or tuple with a secret in it and nothing to drop, at
-  the end of its scope by every path out of it (the end of the block,
-  `return`, `?`, `break`, `continue`); the buffer a `List` of such
+  array, struct, tuple or enum value with a secret in it (in an enum,
+  in the payload of any of its variants: an `Option[[32]Secret[u8]]`,
+  a `Result` of a secret array) and nothing to drop, at the end of
+  its scope by every path out of it (the end of the block, `return`,
+  `?`, `break`, `continue`); the buffer a `List` of such
   elements leaves when it grows, and its whole capacity when it is
   dropped; and the slot of a channel of them once its value is
-  received, and its buffer when it is freed. A scalar secret, a
-  parameter and a value a panic leaves behind are not wiped: a panic
-  ends the process (§7.6), and the wipes are not the panic handler's.
+  received, and its buffer when it is freed; and a `ref` box of such a
+  value before it is freed. A scalar secret, a parameter and a value a
+  panic leaves behind are not wiped: a panic ends the process (§7.6),
+  and the wipes are not the panic handler's.
+- Two readings of "holds a secret". For the rules above, an array, a
+  tuple or a struct holds what is in it; an enum is held to them
+  through the types of its payloads, as any generic type is (an
+  `Option[Secret[u8]]` is neither equatable nor hashable), and its tag
+  is public, so a match on it branches on nothing secret. For the
+  wipes and the scrub below, storage holds a secret when it holds one
+  by value anywhere, an enum's payloads included. Neither reading
+  follows a `ref`: a value that holds a box of secrets does not hold
+  them itself, and the box is wiped when its last holder lets it go.
 - The stack a function that holds a secret used is zeroed when it
   returns to a caller that holds none: the frames of that call, and
   those of every function it called that holds secrets, with the
   registers a call may clobber. A function holds a secret when its
   receiver, a parameter, its result, a local or a value it computes
-  has a type that holds one. A call between two such functions is
+  has a type that holds one, an enum's payloads included. A call
+  between two such functions is
   not scrubbed; the caller's own return is.
 
 Implementation status: the type, its rules and the masks are in, in
