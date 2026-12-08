@@ -990,6 +990,59 @@ the odd DCT-II, DCT-III, DST-II and DST-III through it. Three, the
 passes in lanes, only if they pay. Each is timed against main at a low
 load, and one that gains less than 1.1 times is not merged.</li>
 </ul>
+<p><em>Done, PRs one and three together; the DCT's, PR two, is not.</em> The
+real passes are in std/fft/real_core.dx, written from the algorithm:
+<code>rpass3</code>, <code>rpass5</code> and the generic <code>rpass</code>, which pairs the inputs j
+and p − j, and their backward forms. They go by decimation in time
+over the half-complex spectrum, between two halves of a scratch of 2n.
+RealPlan of odd n takes them, except where its plan would be
+Bluestein's.</p>
+<p>Scalar, they gained too little. Measured against main, f64:</p>
+<ul>
+<li>the forward transform 1.06 to 1.30 times;</li>
+<li>the inverse 0.88 to 1.81 times, 1001's inverse slower;</li>
+<li>f32 0.70 to 0.89 times, its complex passes being eight lanes wide.</li>
+</ul>
+<p>So the lanes came in the same PR. std/fft/rsimd_f64.dx runs each pass
+on four of its sequences at a time, as simd_f64.dx runs the complex
+passes. A sequence's work depends on k1 and not on q, so each lane
+computes what the scalar pass computes for its sequence, with the same
+operations in the same order. The radices 3 and 5 were written by
+hand. The generic pass, with its scratch of p vectors, was converted
+from the scalar one by a one-off script that turned loads, stores and
+twiddles into their lane forms.</p>
+<p>The bits of float and f64 are the scalar passes'. The pinned hash,
+which covers every length to 63 and so every kind of pass, is
+unchanged by the lanes. A test holds the passes to the complex
+transform at every odd length to 301 and at 1001, 2187, 3125, 4095,
+15015 and 45045: worst 2.71 and back 2.52 of the bound's unit. Every
+test against NumPy's vectors passes as before. f32 keeps the complex
+path: its real passes would need eight lanes, which no script writes
+yet.</p>
+<p>Measured with one process, as the minimum of five runs taken in turn
+with main and with the scalar passes, at a load average of 2 to 3. The
+times are main's and then this PR's, in µs:</p>
+<table>
+<thead>
+<tr><th style="text-align:right">n</th><th style="text-align:right">forward</th><th style="text-align:right">inverse</th><th style="text-align:right">forward, times</th><th style="text-align:right">inverse, times</th></tr>
+</thead>
+<tbody>
+<tr><td style="text-align:right">625</td><td style="text-align:right">3.33, 2.34</td><td style="text-align:right">3.33, 1.92</td><td style="text-align:right">1.42</td><td style="text-align:right">1.73</td></tr>
+<tr><td style="text-align:right">945</td><td style="text-align:right">7.09, 5.24</td><td style="text-align:right">7.24, 4.88</td><td style="text-align:right">1.35</td><td style="text-align:right">1.48</td></tr>
+<tr><td style="text-align:right">1001</td><td style="text-align:right">11.18, 7.13</td><td style="text-align:right">11.13, 8.19</td><td style="text-align:right">1.57</td><td style="text-align:right">1.36</td></tr>
+<tr><td style="text-align:right">3125</td><td style="text-align:right">21.00, 14.57</td><td style="text-align:right">21.00, 11.65</td><td style="text-align:right">1.44</td><td style="text-align:right">1.80</td></tr>
+<tr><td style="text-align:right">4095</td><td style="text-align:right">39.45, 28.32</td><td style="text-align:right">39.64, 28.06</td><td style="text-align:right">1.39</td><td style="text-align:right">1.41</td></tr>
+<tr><td style="text-align:right">15015</td><td style="text-align:right">181.32, 122.54</td><td style="text-align:right">183.12, 128.23</td><td style="text-align:right">1.48</td><td style="text-align:right">1.43</td></tr>
+<tr><td style="text-align:right">45045</td><td style="text-align:right">580.09, 387.89</td><td style="text-align:right">594.47, 404.44</td><td style="text-align:right">1.50</td><td style="text-align:right">1.47</td></tr>
+</tbody>
+</table>
+<p>And for the powers of three, which take radix 3 alone, at a load of 3:
+2187 forward 1.32 and inverse 1.97 times, 59049 forward 1.35 and
+inverse 2.13 times.</p>
+<p>The odd DCT-II, DCT-III, DST-II and DST-III still take the complex
+transform of n (PR two). Their Makhoul transform is a real transform
+of n, about 78% of the DCT-II of 4095, so taking these passes would
+give that DCT about 1.3 times.</p>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
 <li><strong>Dedicated real radices.</strong> pocketfft's real butterflies, for odd
