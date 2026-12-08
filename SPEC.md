@@ -1009,7 +1009,9 @@ interface value, whose type is known already (a `match` or `as` says
 what is meant); a `T` that does not implement the interface, since no
 box holds one; the interface itself; a `T` whose type arguments carry
 units, which a box does not keep; and outside its own package a `T`
-with a field marked `@secret` (§3.8), as reflection is. A type
+with any field marked `@secret` (§3.8), private ones included: stricter
+than reflection, which reaches only the fields it could name, since a
+downcast hands over the whole value. A type
 parameter `T`, a function's or a generic type's, is checked in each
 instance where the instance is made.
 
