@@ -134,14 +134,16 @@ func TestWebPageBudget(t *testing.T) {
 // on testdata/uinested's page: every function whose name carries the
 // type, std/ui's element functions, el, map's walk from the child's
 // messages to its parent's, and List's clone, drop and iteration of
-// its nodes and attributes. Each is what that type cost when the
+// its nodes and attributes. Each is what that type cost in CI when the
 // budget was set, plus about one percent (docs/web-page-size.md,
-// "a child component's message type"). A page pays it once per
+// "a child component's message type"); CI's toolchain builds these
+// about three percent larger than a recent clang, as for
+// TestWebPageBudget, and the budget is CI's. A page pays it once per
 // component type it has; the run loop and the diff are not in it,
 // since they are made once, for the page's own messages.
 var childTypeBudget = map[string]int{
-	"CounterMsg": 33700,
-	"TeamMsg":    50300,
+	"CounterMsg": 32900,
+	"TeamMsg":    49000,
 }
 
 // TestUIChildTypeBudget holds the code a child component's message

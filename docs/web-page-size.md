@@ -232,5 +232,8 @@ composes the handlers rather than copying the tree, would leave a
 child type its handlers and little else. `ui.map` would also stop
 walking the child's whole tree at every render. That is the next
 step (#1102). `TestUIChildTypeBudget` holds each child type's code to
-its figure here, so the step's gain is measured and a regression is
-seen.
+its budget, so the step's gain is measured and a regression is seen.
+The figures above are a recent clang's. CI's clang 20 and wasi-sdk 26
+build them about three percent larger, 32,597 bytes for `CounterMsg`
+and 48,475 for `TeamMsg`, and the budgets are CI's plus about one
+percent: 32,900 and 49,000.
