@@ -2152,9 +2152,34 @@ func (g *Gen) codeFree(e ast.Expr) (ok, traps bool) {
 			if builtinNumber(ot) == nil {
 				return false, false
 			}
+			if b := basicOf(ot); b != nil && litBelow(x.Y, shiftKinds[b.Name].bits) {
+				// A count written as a number below the width: the shift
+				// cannot fail its check (constShift writes it without one).
+				return true, traps
+			}
 			return true, true
 		}
 		return false, false
+	case *ast.CallExpr:
+		// T.wrapping_add, _sub or _mul of an integer of 64 bits or
+		// fewer: one C expression, defined for every input (genIntOp).
+		ci := g.info.Calls[x]
+		if ci == nil || ci.Kind != checker.CallIntOp || g.info.Erased[x] != nil || len(ci.Args) != 2 {
+			return false, false
+		}
+		mode, op, ok := checker.IntOp(ci.Conv)
+		if !ok || mode != "wrapping" || (op != "add" && op != "sub" && op != "mul") || wideKind(g.subst(ci.ConvType)) != "" {
+			return false, false
+		}
+		traps := false
+		for _, a := range ci.Args {
+			aok, atraps := g.codeFree(a)
+			if !aok {
+				return false, false
+			}
+			traps = traps || atraps
+		}
+		return true, traps
 	case *ast.IndexExpr:
 		// An element of an array, a slice or a string, read where it
 		// lies: a bounds check and a load. A list's or a map's index is
@@ -2179,6 +2204,24 @@ func (g *Gen) codeFree(e ast.Expr) (ok, traps bool) {
 		return true, true
 	}
 	return false, false
+}
+
+// litBelow reports whether e is an integer literal from 0 to bits less
+// one; bits 0 (a kind not in shiftKinds) is never.
+func litBelow(e ast.Expr, bits int64) bool {
+	for {
+		p, ok := e.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		e = p.X
+	}
+	lit, ok := e.(*ast.BasicLit)
+	if !ok || lit.Kind != token.INT || bits == 0 {
+		return false
+	}
+	n, err := strconv.ParseInt(strings.ReplaceAll(lit.Lit, "_", ""), 0, 64)
+	return err == nil && n >= 0 && n < bits
 }
 
 // builtinNumber returns t as a built-in integer or float type, not a

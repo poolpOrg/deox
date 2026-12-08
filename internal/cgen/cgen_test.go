@@ -898,6 +898,31 @@ func TestPrograms(t *testing.T) {
 			wantOut: "zstd 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nlz4 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nxz 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nlzma 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nbzip2 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nround trips: true; text shrinks: true\nzstd: the output passes the limit of 100 bytes\nbzip2: the file ends early, at byte 300, in stream 1 after 0 whole block(s)\nxxh32 e2293b2f xxh64 fbcea83c8a378bf1\ncrc64 995dc9bbdf1939fa crc32 cbf43926\n",
 		},
 		{
+			// Two operands that may both trap stay in written order: the
+			// overflowing add, written first, panics first (pin, codeFree).
+			file:      "pinorder1.dx",
+			dir:       "testdata",
+			wantOut:   "before\n",
+			wantExit:  -1,
+			wantPanic: "integer overflow",
+		},
+		{
+			// The other way round: the shift by a count of 64 panics first.
+			file:      "pinorder2.dx",
+			dir:       "testdata",
+			wantOut:   "before\n",
+			wantExit:  -1,
+			wantPanic: "shift count out of range",
+		},
+		{
+			// A call that changes a global, beside a wrapping op and a
+			// constant shift that read it: the written order holds; and
+			// 128-bit wrapping ops, which stay pinned (codeFree).
+			file:    "pinkept.dx",
+			dir:     "testdata",
+			wantOut: "26 116 111 33\n9 18446744073709551614\n",
+		},
+		{
 			// The early-exit matrix (earlyexit_test.go): each shape, way
 			// out and kind of operand; its drops are compared with the
 			// LLVM backend's line for line in TestLLVMBackend.
