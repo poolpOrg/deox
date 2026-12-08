@@ -738,7 +738,7 @@ func (l *llGen) variantValue(vi *checker.VariantInfo, args []ast.Expr, pos token
 	}
 	lo := l.layoutOf(en)
 	p := l.allocaFor(en, "var")
-	l.emit("store i32 %d, ptr %s", vi.Variant.Index, p)
+	l.storeTag(en, vi.Variant.Index, p)
 	fields := lo.variants[vi.Variant.Name]
 	for i, a := range args {
 		ft := l.g.subst(fields[i].typ)
@@ -801,7 +801,7 @@ func (l *llGen) tryExpr(x *ast.TryExpr) llVal {
 		if rt.Origin() == l.g.optionType {
 			bad = l.g.optTag("None")
 		}
-		l.emit("store i32 %d, ptr %s", bad, rv)
+		l.storeTag(rt, bad, rv)
 		if !isOption {
 			rlo := l.layoutOf(rt)
 			errSlot := l.gep(rv, rlo.unionOff+rlo.variants["Err"][0].off)
@@ -816,7 +816,7 @@ func (l *llGen) tryExpr(x *ast.TryExpr) llVal {
 				en := errT.(*types.Named)
 				elo := l.layoutOf(en)
 				v := conv.Variant
-				l.emit("store i32 %d, ptr %s", v.Index, errSlot)
+				l.storeTag(en, v.Index, errSlot)
 				f := elo.variants[v.Name][0]
 				l.storeValue(l.g.subst(f.typ), l.gep(errSlot, elo.unionOff+f.off), llVal{t: fromT, v: l.load(fromT, src), place: true}, nil)
 			case conv.Kind == checker.ConvBox:
@@ -1763,7 +1763,7 @@ func (l *llGen) recvExpr(x *ast.UnaryExpr) llVal {
 	l.emit("%s = icmp ne i64 %s, 0", isOk, ok)
 	tag := l.tmp()
 	l.emit("%s = select i1 %s, i32 %d, i32 %d", tag, isOk, l.g.optTag("Some"), l.g.optTag("None"))
-	l.emit("store i32 %s, ptr %s", tag, p)
+	l.storeTagV(optT, tag, p)
 	return llVal{t: optT, v: p, tmp: l.newTemp(optT, p)}
 }
 
@@ -1883,7 +1883,7 @@ func (l *llGen) selectStmt(s *ast.SelectStmt) {
 					o := l.allocaFor(optT, "o")
 					tag := l.tmp()
 					l.emit("%s = select i1 %s, i32 %d, i32 %d", tag, isOk, l.g.optTag("Some"), l.g.optTag("None"))
-					l.emit("store i32 %s, ptr %s", tag, o)
+					l.storeTagV(optT, tag, o)
 					l.memcpy(l.gep(o, olo.unionOff+olo.variants["Some"][0].off), slots[i], et)
 					l.bindPattern(cs.Bind, optT, o, true)
 				}

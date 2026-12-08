@@ -620,6 +620,43 @@ func (l *llGen) stackCheck(probe, start string, emit func(string, ...any), block
 	emit("unreachable")
 }
 
+// littleEndianArch are the architectures known to be little-endian:
+// every one the targets name (TestLLVMTagLittleEndian).
+var littleEndianArch = map[string]bool{"386": true, "amd64": true, "arm": true, "arm64": true, "riscv32": true, "riscv64": true, "wasm32": true}
+
+// storeTag writes the tag of t, an enum, at p. Where the union starts 8
+// or 16 bytes in, the tag is stored with the padding after it as 64-bit
+// words (every target is little-endian): a copy of the value reads its
+// first 8 bytes as one load, which no 4-byte store forwards to, so a
+// store of the tag alone stalled the copy of every enum value, an
+// Option's too.
+func (l *llGen) storeTag(t types.Type, tag int, p string) {
+	l.storeTagV(t, fmt.Sprint(tag), p)
+}
+
+// storeTagV is storeTag of an i32 value, a register or a constant.
+// Little-endian only: the wide store puts the tag in the low bytes,
+// where every read of it loads an i32 at offset 0 (littleEndianArch).
+func (l *llGen) storeTagV(t types.Type, tag, p string) {
+	lo := l.layoutOf(t)
+	if lo.unionOff < 8 {
+		l.emit("store i32 %s, ptr %s", tag, p)
+		return
+	}
+	if arch := l.g.info.Target.Resolve().Arch; !littleEndianArch[arch] {
+		l.errorf("the llvm backend stores an enum's tag as a little-endian word, and %s is not known to be little-endian (littleEndianArch)", arch)
+	}
+	w := tag
+	if _, err := strconv.Atoi(tag); err != nil {
+		w = l.tmp()
+		l.emit("%s = zext i32 %s to i64", w, tag)
+	}
+	l.emit("store i64 %s, ptr %s, align 8", w, p)
+	if lo.unionOff >= 16 {
+		l.emit("store i64 0, ptr %s, align 8", l.gep(p, 8))
+	}
+}
+
 // layoutOf computes the layout of any type: types.LayoutOf's, which the
 // checker reads too, in the backend's own form, asserted once per type
 // in the C unit.
@@ -4165,7 +4202,7 @@ func (l *llGen) intOp(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		l.emit("store %s %s, ptr %s", ty, r, l.gep(p, lo.unionOff+lo.variants["Some"][0].off))
 		tag := l.tmp()
 		l.emit("%s = select i1 %s, i32 %d, i32 %d", tag, ov, l.g.optTag("None"), l.g.optTag("Some"))
-		l.emit("store i32 %s, ptr %s", tag, p)
+		l.storeTagV(optT, tag, p)
 		return llVal{t: optT, v: p, tmp: l.newTemp(optT, p)}
 	}
 	// Which bound an overflow passed: the sign of what was added, or
@@ -4274,7 +4311,7 @@ func (l *llGen) pow(x *ast.CallExpr, ci *checker.CallInfo, mode string) llVal {
 		l.emit("store %s %s, ptr %s", ty, r, l.gep(p, lo.unionOff+lo.variants["Some"][0].off))
 		tag := l.tmp()
 		l.emit("%s = select i1 %s, i32 %d, i32 %d", tag, ov, l.g.optTag("None"), l.g.optTag("Some"))
-		l.emit("store i32 %s, ptr %s", tag, p)
+		l.storeTagV(optT, tag, p)
 		return llVal{t: optT, v: p, tmp: l.newTemp(optT, p)}
 	}
 	bound := "-1" // every bit set: the largest unsigned value
@@ -4346,7 +4383,7 @@ func (l *llGen) enumOp(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	l.emit("store i32 %s, ptr %s", tagv, l.gep(p, lo.unionOff+lo.variants["Some"][0].off))
 	otag := l.tmp()
 	l.emit("%s = select i1 %s, i32 %d, i32 %d", otag, ok, l.g.optTag("Some"), l.g.optTag("None"))
-	l.emit("store i32 %s, ptr %s", otag, p)
+	l.storeTagV(optT, otag, p)
 	return llVal{t: optT, v: p, tmp: l.newTemp(optT, p)}
 }
 
@@ -4923,7 +4960,7 @@ func (l *llGen) listOption(self, cond string, et, rt types.Type, borrowed bool, 
 		l.store(et, out, l.load(et, slot))
 	} else {
 		lo := l.layoutOf(rt)
-		l.emit("store i32 %d, ptr %s", l.g.optTag("Some"), out)
+		l.storeTag(rt, l.g.optTag("Some"), out)
 		l.store(et, l.gep(out, lo.unionOff+lo.variants["Some"][0].off), l.load(et, slot))
 	}
 	l.emit("br label %%%s", done)
@@ -4931,7 +4968,7 @@ func (l *llGen) listOption(self, cond string, et, rt types.Type, borrowed bool, 
 	if niche {
 		l.emit("store ptr null, ptr %s", out)
 	} else {
-		l.emit("store i32 %d, ptr %s", l.g.optTag("None"), out)
+		l.storeTag(rt, l.g.optTag("None"), out)
 	}
 	l.emit("br label %%%s", done)
 	l.block(done)
