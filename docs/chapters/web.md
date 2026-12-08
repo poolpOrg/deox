@@ -302,8 +302,8 @@ limit.
 - A page cannot take over the HTML a server rendered (hydration): it
   renders again.
 - A response's body is read whole, not streamed.
-- A page is about fifteen times Preact's download
-  (docs/web-page-size.md).
+- A page is about fifteen times Preact's download (CI's run of main
+  on 2026-12-08).
 
 [#1102](https://github.com/poolpOrg/deox/issues/1102) lists these and
 the rest; examples/todo is a whole page to read.
