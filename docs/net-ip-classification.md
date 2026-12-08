@@ -4,7 +4,8 @@ Status: approved by the user with its four recommendations. Built:
 step 2, `Ip`, `parse_ip`, the classification and `read_host` (#1265),
 and x509 calling `parse_ip` (#1273); and U4, `url.parse` reading a
 numeric host as `read_host` does; step 3, `resolve` and `dial_ip`
-(#1286); step 4, the policy `Allow`. Steps 5 and 6 are not built yet.
+(#1286); step 4, the policy `Allow` (#1289); step 5, the clients.
+Step 6 is not built yet.
 
 It answers a gap that soundness hunt 14 found beside its U4: std gave a
 program no way to ask whether an address is an internal one. Every
@@ -168,9 +169,10 @@ each address, and `dial_ip` to one it keeps.
 
 **What a client with a policy does**, for each connection it makes:
 
-- It resolves the host with `net.resolve` and dials, with `dial_ip`, the
-  first address in `resolve`'s order that `allows` keeps. Never the name
-  itself: a second lookup could give another address.
+- It resolves the host with `net.resolve` and dials, by address, the
+  addresses `allows` keeps, one after another in `resolve`'s order as
+  `net.dial` tries a name's (`Allow.allowed`, `net.dial_ips_until`).
+  Never the name itself: a second lookup could give another address.
 - No address allowed is an error that names the host and says the
   policy refused it. The client does not try the name another way, nor
   go on to a redirect's next hop: a redirect to a denied address ends
@@ -257,6 +259,21 @@ Each step is one pull request.
    a loopback URL is refused when the policy refuses loopback, a name
    that resolves to loopback is refused just as its numeric form is,
    and a pooled connection is not reused under another policy.
+
+   *Done.* `http.Client.allow` and `websocket.Options.allow`, both
+   `net.Allow?` with `None` dialing by name as before; https takes
+   its client's `http.allow` and wss its options'. Each connection
+   goes through `http.Client.connect` or `websocket.Options.connect`,
+   which call `Allow.allowed` (resolve, then keep what `allows`
+   keeps) and `net.dial_ips_until`; none kept is `http.Error.Refused`
+   or `websocket.Error.Refused`, naming the host, and a redirect there
+   ends the call with it. https keys its HTTP/2 pool by origin and
+   `Allow.format`, and a client with a policy does not go over
+   HTTP/3 until step 6. Tests: the exception dialed, redirects to
+   `[::1]` and 127.0.0.2 refused without a dial, `localhost` refused
+   as 127.0.0.1 is, deny alone, `allow_any`; an HTTP/2 connection not
+   reused by a copy with another policy, nor with none; websocket and
+   both of wss's schemes refused before TLS.
 6. **HTTP/3**, through quic, which resolves inside quic: with the
    quic package taking an address to dial.
 

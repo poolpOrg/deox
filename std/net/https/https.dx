@@ -124,7 +124,8 @@ pub struct Client {
     /// http's client has them and with its defaults.
     pub http: http.Client
     ctx: tls.Context
-    // The HTTP/2 connections that are open, by "host:port".
+    // The HTTP/2 connections that are open, by pool_key: "host:port",
+    // and the policy they were made under.
     pool: sync.Mutex[Map[string, http2.ClientConn]]
     // Whether HTTP/1.1 is among the protocols offered: when it is
     // not, a server that does not agree on "h2" is not spoken to.
@@ -132,7 +133,9 @@ pub struct Client {
     /// Whether a request goes over HTTP/3 to an origin that advertised
     /// it (Alt-Svc): true by default, for a Config whose roots QUIC can
     /// read (roots_file, or the system's) and that has no certificate
-    /// of the client's.
+    /// of the client's. A client with an http.allow goes over TCP
+    /// whatever this says: QUIC looks the name up where no policy sees
+    /// the address.
     pub http3: bool
     /// How long the QUIC handshake to an advertised origin has before
     /// the request goes over TCP, and HTTP/3 is not tried there again
@@ -188,13 +191,24 @@ pub fn (c: Client) close() {
     for (_, cc) in open3 { cc.close() }
 }
 
-// The HTTP/2 connection to an origin, if one is open and has not been
-// told to go away.
-fn (c: Client) pooled(origin: string) -> http2.ClientConn? {
+// What the pool keeps an origin's connection under: the origin, and
+// the policy the connection was made under, so that a copy of the
+// client given another http.allow, which shares the pool, never reuses
+// a connection the policy it has now would not have made.
+fn (c: Client) pool_key(origin: string) -> string {
+    return match c.http.allow {
+        Some(a) => f"{origin} {a.format()}"
+        None    => origin
+    }
+}
+
+// The HTTP/2 connection kept under key, if one is open and has not
+// been told to go away.
+fn (c: Client) pooled(key: string) -> http2.ClientConn? {
     return c.pool.get(fn(open) -> http2.ClientConn? {
-        let cc = (open.get(origin) or return None).copy()
+        let cc = (open.get(key) or return None).copy()
         if cc.usable() { return Some(cc) }
-        discard open.remove(origin)
+        discard open.remove(key)
         return None
     })
 }
@@ -210,7 +224,7 @@ fn (c: Client) exchange(req: http.Request, stop: chan ()) -> http.Response! {
     let origin = req.url.host_port()
     // Over HTTP/3 where the origin said so, unless that failed.
     if let Some(result) = c.over_h3(origin, req.url.host, out) { return result }
-    if let Some(cc) = c.pooled(origin) {
+    if let Some(cc) = c.pooled(c.pool_key(origin)) {
         match cc.send(out, stop) {
             Ok(resp) => return Ok(resp)
             Err(e)   => match e {
@@ -221,9 +235,9 @@ fn (c: Client) exchange(req: http.Request, stop: chan ()) -> http.Response! {
             }
         }
     }
-    let tcp = match net.dial_until(origin, stop) {
+    let tcp = match c.http.connect(req.url, stop) {
         Ok(tcp) => tcp
-        Err(e)  => return Err(Http(err: http.Error.Io(err: e)))
+        Err(e)  => return Err(Http(err: e))
     }
     let conn = c.ctx.client(tcp, req.url.host)?
     if (conn.alpn() or "") == "h2" {
@@ -231,9 +245,10 @@ fn (c: Client) exchange(req: http.Request, stop: chan ()) -> http.Response! {
         settings.limits = c.http.limits
         let cc = http2.connect(conn, settings)
         let fresh = cc.copy()
+        let key = c.pool_key(origin)
         c.pool.lock(fn(open) {
-            if let Some(old) = open.get(origin) { old.close() }
-            open.insert(origin, fresh.copy())
+            if let Some(old) = open.get(key) { old.close() }
+            open.insert(key, fresh.copy())
         })
         return match cc.send(out, stop) {
             Ok(resp) => Ok(resp)
@@ -500,9 +515,9 @@ fn (c: Client) exchange_head(req: http.Request, stop: chan ()) -> (http.Response
     let head_only = out.method == "HEAD"
     let origin = req.url.host_port()
     if req.url.scheme == "http" {
-        let mut tcp = match net.dial_until(origin, stop) {
+        let mut tcp = match c.http.connect(req.url, stop) {
             Ok(tcp) => tcp
-            Err(e)  => return Err(Http(err: http.Error.Io(err: e)))
+            Err(e)  => return Err(Http(err: e))
         }
         http.write_request(&tcp, out)?
         let (resp, body) = http.read_response_head(io.buffered(tcp), head_only, c.http.limits)?
@@ -510,7 +525,7 @@ fn (c: Client) exchange_head(req: http.Request, stop: chan ()) -> (http.Response
     }
     // Over HTTP/3 where the origin said so, unless that failed.
     if let Some(result) = c.open_h3(origin, req.url.host, out, stop) { return result }
-    if let Some(cc) = c.pooled(origin) {
+    if let Some(cc) = c.pooled(c.pool_key(origin)) {
         match own cc.open(out, stop) {
             Ok(pair) => {
                 let (resp, body) = pair
@@ -522,9 +537,9 @@ fn (c: Client) exchange_head(req: http.Request, stop: chan ()) -> (http.Response
             }
         }
     }
-    let tcp = match net.dial_until(origin, stop) {
+    let tcp = match c.http.connect(req.url, stop) {
         Ok(tcp) => tcp
-        Err(e)  => return Err(Http(err: http.Error.Io(err: e)))
+        Err(e)  => return Err(Http(err: e))
     }
     let mut conn = c.ctx.client(tcp, req.url.host)?
     if (conn.alpn() or "") == "h2" {
@@ -532,9 +547,10 @@ fn (c: Client) exchange_head(req: http.Request, stop: chan ()) -> (http.Response
         settings.limits = c.http.limits
         let cc = http2.connect(conn, settings)
         let fresh = cc.copy()
+        let key = c.pool_key(origin)
         c.pool.lock(fn(open) {
-            if let Some(old) = open.get(origin) { old.close() }
-            open.insert(origin, fresh.copy())
+            if let Some(old) = open.get(key) { old.close() }
+            open.insert(key, fresh.copy())
         })
         return match own cc.open(out, stop) {
             Ok(pair) => {

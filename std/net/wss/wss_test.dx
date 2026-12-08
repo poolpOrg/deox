@@ -178,6 +178,15 @@ fn send_numbers(tx: websocket.Sender, n: int, wg: sync.WaitGroup) {
         Ok(_)  => panic("dialed https://")
         Err(e) => assert(e.message() == "websocket: scheme https: a WebSocket URL starts with ws:// or wss://", e.message())
     }
+    // A policy is websocket's, for both schemes: refused before TLS.
+    let mut strict = websocket.options()
+    strict.allow = Some(net.allow_public())
+    for target in [f"ws://{addr}/", f"wss://{addr}/"] {
+        match dial(target, strict) {
+            Ok(_)  => panic(f"dialed {target} under public_only")
+            Err(e) => assert(e.message() == "websocket: 127.0.0.1: no address the policy allows", e.message())
+        }
+    }
     match dial("wss:///nowhere", websocket.options()) {
         Ok(_)  => panic("dialed nowhere")
         Err(e) => assert(e.message() == "websocket: a WebSocket URL without a host", e.message())

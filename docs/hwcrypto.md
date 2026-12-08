@@ -1088,10 +1088,17 @@ A seal of 511 bytes takes 330 ns, and one of 512 takes 134. A packet of
   the turn's last round. bench/RESULTS.md's 2026-12-05 entry found the
   kernel at about 125 cycles a turn where its instructions need about
   50, and that cutting the chain from one turn's state to the next did
-  not move the time. The profile says where the time goes: the chain
-  sits in program order after about 600 instructions of AES and
-  products. The core's window does not reach the next turn's rounds
-  from there, so the AES unit waits for it every turn.
+  not move the time. This profile was read as saying the AES unit waits
+  for the chain every turn.
+
+  *Corrected by step 3.* The chain is where the core waits, not what
+  limits the loop. The same kernel in assembly, with the reduction at
+  the end of each turn or moved among the next turn's first rounds,
+  runs in the same cycles (250,018 against 250,683 for 1 MiB). The loop
+  is bound by what it issues. A turn of AES-256 is 120 AES instructions
+  and 24 carry-less products, and the C kernel runs it in about 112
+  cycles, where OpenSSL's loop takes about 94. The 50 cycles above
+  counted the products and not the AES rounds' throughput.
 
   OpenSSL's loop (libcrypto's hot code on this machine, read with
   objdump) has no 64-bit shifts at all. It reduces with two carry-less
@@ -1256,8 +1263,58 @@ A seal of 511 bytes takes 330 ns, and one of 512 takes 134. A packet of
    nor one packed register in place of three helped. It is parked on
    `poolpOrg/1248-aesgcm-reduce`.
 
-   The schedule then needs what the C compilers do not keep: the
-   kernels as whole functions in assembly, the fallback named above.
+   **In assembly, and not taken.** `seal512` for AES-256 was then
+   written as a whole function in assembly (#963), by a script, with
+   the moved and shortened reduction. It is parked on
+   `poolpOrg/1248-aesgcm-asm`. In it:
+   - nothing spills, and the round keys are loaded once a round;
+   - the C and LLVM builds pass every test, every length to 1099
+     included;
+   - its outputs are marked secret again for the ct-msan job after each
+     call, since MemorySanitizer cannot see what assembly writes.
+
+   It is 6 to 9% slower than the C kernel in cycles at 16 KiB and
+   1 MiB: it issues about 50 more vector instructions a turn, where gcc
+   fuses pairs of xors into one `vpternlogq`.
+
+   The decisive measurement: the same assembly with the reduction at
+   the end of each turn, as the C kernel has it, runs in the same cycles
+   as with the reduction moved. The turn's end is where the core waits,
+   not what limits the loop (step 1's paragraph, corrected). The C
+   backend's 1.11 to 1.19 times with the moved reduction is gcc's
+   scheduling of that variant, not the chain hidden.
+
+   *Stopped.* Step 3 ends with the shortened reduction (#1291). The
+   moved reduction and the assembly kernel stay parked. What separates
+   the large sizes from OpenSSL is the cost of each turn's
+   instructions, about 112 cycles for AES-256 against about 94. Finding
+   where OpenSSL's loop saves them means reading its code, which is the
+   user's to allow.
+
+   Where AES-GCM stands after steps 2 to 4, in cycles a call, as each
+   ratio to OpenSSL 3.6.5's on the same calls. The best of five, the
+   builds taken in turn, at a load average of 7 rising to 18 during the
+   AES-256 runs:
+
+   | | 64 B | 1400 B | 16 KiB | 1 MiB |
+   |---|---:|---:|---:|---:|
+   | AES-128 seal, C | 1.27 | 1.79 | 1.19 | 1.24 |
+   | AES-128 seal, LLVM | 0.98 | 1.81 | 1.16 | 1.15 |
+   | AES-128 open, C | 1.59 | 1.99 | 1.21 | 1.24 |
+   | AES-128 open, LLVM | 1.05 | 1.87 | 1.16 | 1.18 |
+   | AES-256 seal, C | 1.26 | 1.78 | 1.18 | 1.10 |
+   | AES-256 seal, LLVM | 0.98 | 1.83 | 1.18 | 1.06 |
+   | AES-256 open, C | 1.51 | 1.89 | 1.10 | 1.20 |
+   | AES-256 open, LLVM | 1.03 | 1.80 | 1.04 | 1.13 |
+
+   Three things to read from it:
+   - **64 bytes:** within 1.1 under LLVM.
+   - **16 KiB and up:** not within 1.1, but for four AES-256 cells
+     (1.04 to 1.10), measured while the load rose, which slows the
+     longer runs of both sides.
+   - **1400 bytes:** about 1.8 to 2.0 times, which makes it the furthest.
+     Its last 24 blocks are the four-block kernel's, and the appending
+     form of step 4 is what would save its result and allocation.
 
 4. **Small messages and the allocation.**
    - **The Cipher:** passed by reference to the kernels, and the

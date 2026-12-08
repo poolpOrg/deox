@@ -128,6 +128,9 @@ pub enum Error {
     /// The stop channel or the context given to the call ended it. A
     /// read that ends so has lost nothing and may be made again.
     Cancelled
+    /// dial: the options' allow refused every address host resolves to,
+    /// and nothing was dialed.
+    Refused(host: string)
 }
 
 /// The error as one line starting with "websocket: ".
@@ -145,6 +148,7 @@ pub fn (e: Error) message() -> string {
         Invalid(what)           => f"websocket: {what}"
         Timeout                 => "websocket: timeout"
         Cancelled               => "websocket: cancelled"
+        Refused(host)           => f"websocket: {host}: no address the policy allows"
     }
 }
 
@@ -221,6 +225,45 @@ pub struct Options {
     /// Client: how long the connection and the handshake may take.
     /// Zero or less is no limit but the context's.
     pub handshake_timeout: time.Duration
+    /// Client: which addresses dial connects to (net.Allow,
+    /// docs/net-ip-classification.md). None dials the host by name, as
+    /// net.dial does; with a policy, dial resolves the host and dials
+    /// only the addresses it allows, and fails with Refused when it
+    /// allows none.
+    pub allow: net.Allow?
+}
+
+/// The connection dial makes to host, as a URL writes it (an IPv6
+/// address in brackets), at port, under the options' allow: by name with none, as net.dial_until; with one, to the
+/// addresses it allows, and Refused when there are none. wss dials
+/// with it too.
+pub fn (o: Options) connect(host: string, port: int, stop: chan ()) -> Result[net.Conn, Error] {
+    let found = match o.allow {
+        Some(a) => a.allowed(host)
+        None    => return io_error(net.dial_until(f"{host}:{port}", stop))
+    }
+    let ips = match own found {
+        Ok(ips) => ips
+        Err(e)  => return Err(from_io(e))
+    }
+    if ips.len() == 0 { return Err(Refused(host: host)) }
+    return io_error(net.dial_ips_until(ips, port, stop))
+}
+
+// A dial's outcome as dial reports it: the stop channel's Cancelled as
+// websocket's own.
+fn io_error(r: Result[net.Conn, io.Error]) -> Result[net.Conn, Error] {
+    return match own r {
+        Ok(conn) => Ok(conn)
+        Err(e)   => Err(from_io(e))
+    }
+}
+
+fn from_io(e: io.Error) -> Error {
+    return match e {
+        Cancelled => Cancelled
+        _         => Io(err: e)
+    }
 }
 
 /// The defaults: same-origin only, no subprotocol, no compression,
@@ -244,6 +287,7 @@ pub fn options() -> Options {
         write_timeout: 30 * time.second,
         close_timeout: 5 * time.second,
         handshake_timeout: 30 * time.second,
+        allow: None,
     }
 }
 
@@ -1141,13 +1185,6 @@ pub fn dial_ctx(ctx: context.Context, target: string, opts: Options) -> Conn! {
 }
 
 fn dial_within(limit: context.Context, u: url.Url, opts: Options) -> Conn! {
-    let addr = f"{u.host}:{port_of(u)}"
-    let tcp = match net.dial_until(addr, limit.done()) {
-        Ok(tcp) => tcp
-        Err(e)  => return Err(match e {
-            Cancelled => Cancelled
-            _         => Io(err: e)
-        })
-    }
+    let tcp = opts.connect(u.host, port_of(u), limit.done())?
     return shake(tcp, u, opts)
 }

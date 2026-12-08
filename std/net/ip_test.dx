@@ -333,3 +333,12 @@ fn class_of(ip: Ip) -> string {
     no_meta.deny.push(parse_prefix("169.254.169.254") or panic("the metadata address"))
     assert(!no_meta.allows(ip("169.254.169.254")) && !no_meta.allows(ip("::ffff:169.254.169.254")) && no_meta.allows(ip("10.0.0.1")), "one address denied")
 }
+
+@test fn a_policy_reads_as_one_line() {
+    assert(allow_any().format() == "any" && allow_public().format() == "public_only", "the two ready-made ones")
+    let mut a = allow_public()
+    a.deny.push(parse_prefix("10.0.0.0/8") or panic("10/8"))
+    a.deny.push(parse_prefix("fd00::/8") or panic("fd00::/8"))
+    a.allow.push(parse_prefix("10.1.0.0/16") or panic("10.1/16"))
+    assert(a.format() == "public_only deny 10.0.0.0/8 fd00::/8 allow 10.1.0.0/16", a.format())
+}

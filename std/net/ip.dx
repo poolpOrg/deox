@@ -537,6 +537,26 @@ pub struct Allow {
     pub allow: List[Prefix]
 }
 
+/// The policy as one line: "any", "public_only", or what it holds,
+/// "public_only deny 10.0.0.0/8 allow 10.1.0.0/16". Two policies that
+/// allow the same way may read differently; two that read the same
+/// allow the same way, which is what a client keys its pooled
+/// connections by.
+pub fn (a: Allow) format() -> string {
+    let mut parts = [string][]
+    if a.public_only { parts.push("public_only") }
+    if a.deny.len() > 0 {
+        parts.push("deny")
+        for p in a.deny { parts.push(p.format()) }
+    }
+    if a.allow.len() > 0 {
+        parts.push("allow")
+        for p in a.allow { parts.push(p.format()) }
+    }
+    if parts.len() == 0 { return "any" }
+    return strings.join(parts, " ")
+}
+
 /// Every address: what a client with no policy dials.
 pub fn allow_any() -> Allow => Allow{ public_only: false, deny: [Prefix][], allow: [Prefix][] }
 

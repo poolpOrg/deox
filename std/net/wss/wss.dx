@@ -96,15 +96,11 @@ fn cancelled(e: Error) -> bool {
 }
 
 fn dial_within(limit: context.Context, u: url.Url, target: string, opts: websocket.Options, config: tls.Config) -> websocket.Conn! {
-    let addr = f"{u.host}:{if u.port != 0 { u.port } else { 443 }}"
     // The connection keeps watching the limit through the two
     // handshakes; the WebSocket connection replaces it afterwards.
-    let tcp = match net.dial_until(addr, limit.done()) {
+    let tcp = match opts.connect(u.host, if u.port != 0 { u.port } else { 443 }, limit.done()) {
         Ok(tcp) => tcp
-        Err(e)  => return Err(WebSocket(err: match e {
-            Cancelled => websocket.Error.Cancelled
-            _         => websocket.Error.Io(err: e)
-        }))
+        Err(e)  => return Err(WebSocket(err: e))
     }
     let mut cfg = config
     if cfg.alpn.len() == 0 { cfg.alpn.push("http/1.1") }

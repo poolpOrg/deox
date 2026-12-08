@@ -1,5 +1,6 @@
 // HTTP/2 by ALPN, with the same handler and the same calls.
 import "net/http"
+import "net"
 import "os"
 import "strings"
 import "sync"
@@ -118,6 +119,42 @@ fn get_into(c: Client, target: string, out: chan string) {
         Ok(resp) => panic("HTTP/2 alone, to a server without ALPN: " + resp.body)
         Err(e)   => assert(strings.starts_with(e.message(), "http: unsupported HTTP/1.1"), e.message())
     }
+    discard os.remove_all(dir)
+    return Ok
+}
+
+// A pooled connection is kept under the policy it was made under: a
+// copy of the client given another, which shares the pool, does not
+// reuse it (docs/net-ip-classification.md, step 5).
+@test fn a_pooled_connection_keeps_to_its_policy() -> ()! {
+    let dir = pki() or return Ok
+    let site = Versions{ arrived: chan int(64), release: chan ()() }
+    let l = listen("127.0.0.1:0", tls.server_config(dir + "/server.pem", dir + "/server.key"))?
+    let port = port_of(l.addr())
+    let base = f"https://localhost:{port}"
+    let accepted = sync.atomic(0)
+    let g = task.group()
+    let (h, a) = (site, accepted.copy())
+    g.start(fn() { serve_counting(l, h, a.copy()) })
+    let mut local = net.allow_public()
+    local.allow.push(net.parse_prefix("127.0.0.1") or panic("127.0.0.1"))
+    let mut c = trusting(dir)?
+    c.http.allow = Some(local)
+    assert(c.get(base + "/")?.body == f"HTTP/2 GET localhost:{port} []", "HTTP/2 to the allowed address")
+    assert(c.get(base + "/")?.body == f"HTTP/2 GET localhost:{port} []" && accepted.load() == 1, "on the pooled connection")
+    // public_only refuses loopback: the pooled connection is not used.
+    let mut strict = c.copy()
+    strict.http.allow = Some(net.allow_public())
+    match strict.get(base + "/") {
+        Ok(resp) => panic(f"a pooled connection served another policy: {resp.body}")
+        Err(e)   => assert(e.message() == "http: localhost: no address the client's policy allows", e.message())
+    }
+    // No policy is another key too: a connection of its own.
+    let mut open = c.copy()
+    open.http.allow = None
+    assert(open.get(base + "/")?.body == f"HTTP/2 GET localhost:{port} []" && accepted.load() == 2, f"{accepted.load()} connections")
+    assert(c.get(base + "/")?.ok() && accepted.load() == 2, "the first policy's connection is still its own")
+    c.close()
     discard os.remove_all(dir)
     return Ok
 }
