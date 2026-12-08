@@ -683,6 +683,8 @@ job_cpu_masks() {
 	} | sort -u)
 	for mask in -avx512 -avx512,-vaes,-vclmul none; do
 		echo "== DEOX_CPU=$mask: $(echo "$pkgs" | wc -l) std packages and internal/cgen's CPU tests" >&2
+		# The sh -c script is quoted for the child shell, which expands it.
+		# shellcheck disable=SC2016
 		for p in $(echo "$pkgs" | DEOX_CPU=$mask xargs -P 4 -I{} sh -c '"$1" test "$2" > "test-cpu-masks-$(echo "$2" | tr / _).log" 2>&1 || echo "$2"' sh "$driver" {}); do
 			echo "--- $p failed under DEOX_CPU=$mask:" >&2
 			cat "test-cpu-masks-$(echo "$p" | tr / _).log" >&2
