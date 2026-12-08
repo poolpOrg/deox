@@ -43,6 +43,19 @@
 // origin does not carry Authorization, Cookie or Proxy-Authorization
 // along.
 //
+// What a handler may take of a request's path. path() is decoded once,
+// "%252e" reading as "%2e", and a server has refused, before any
+// handler runs, a target whose decoded path holds a NUL or a segment
+// that is "." or "..", alone or before a ";", however it was escaped
+// (a backslash parts segments there as a slash does, as it does on
+// Windows): over HTTP/1.1 with a 400, over HTTP/2 and HTTP/3 with a reset of the
+// stream, since all three read the target with parse_target. A path in
+// origin form names no host: "//a/b" is the path "//a/b". So a handler
+// that joins path() onto a directory stays in it, as far as dot
+// segments go. "%2F" reads as "/" in path(); raw_path() gives the path
+// as it was sent, for a router or a proxy that must tell them apart.
+// Neither is checked as UTF-8: a path is bytes.
+//
 // A handler's panic ends the process, the server and every connection
 // it holds with it, as any task's panic does (SPEC §7.6, and §6 for a
 // scope's tasks: serve runs each connection in one). A panic is a bug,
@@ -346,6 +359,8 @@ pub struct Request {
     pub body: string
     // What makes the body as it is sent: streaming_request sets it.
     producer: Making?
+    // The target as a server read it (request_at), or "".
+    target: string
 }
 
 /// A request to send: the target is an absolute URL.
@@ -357,7 +372,7 @@ pub fn request(method: string, target: string, body: string) -> Request! {
 /// A request of method to u, as a server reads one or a client builds
 /// it from a URL it has: proto "HTTP/1.1", no headers.
 pub fn request_to(method: string, u: url.Url, body: string) -> Request {
-    return Request{ method: method, url: u, proto: "HTTP/1.1", headers: headers(), body: body, producer: None }
+    return Request{ method: method, url: u, proto: "HTTP/1.1", headers: headers(), body: body, producer: None, target: "" }
 }
 
 /// A request whose body p makes as it is sent, for as long as it
@@ -384,10 +399,38 @@ pub fn (r: Request) is_streaming() -> bool => r.producer != None
 /// not stream. Copies of the request share the producer.
 pub fn (r: Request) produce(stop: chan ()) -> string?! => (r.producer or return Ok(None)).next(stop)
 
-/// The decoded path of the target.
+/// The decoded path of the target. It is what a handler routes on: a
+/// server has refused a target whose path, decoded once, holds a NUL or
+/// a "." or ".." segment (parse_target), on HTTP/1.1, HTTP/2 and HTTP/3
+/// alike; it starts with "/" for any target but an absolute URL's
+/// without a path and OPTIONS' "*". An escaped slash, "%2F", reads as
+/// "/" here: raw_path tells the two apart. The path is bytes, not
+/// checked as UTF-8.
 pub fn (r: Request) path() -> string {
     if r.url.path.len() == 0 { return "/" }
     return r.url.path
+}
+
+/// The path of the target as the client wrote it, escapes and all
+/// ("/a%2Fb" where path() is "/a/b"), for a router that must tell an
+/// escaped slash from a real one, or a proxy that passes the path on
+/// as it came. A request a server did not read gives its path escaped.
+pub fn (r: Request) raw_path() -> string {
+    if r.target.len() == 0 { return url.escape_path(r.path()) }
+    if strings.starts_with(r.target, "/") || r.target == "*" {
+        let (path, _) = split_query(r.target)
+        return path
+    }
+    // An absolute URL: what follows its authority.
+    let after = match strings.index(r.target, "://") {
+        Some(i) => r.target[i + 3..]
+        None    => r.target
+    }
+    let (rest, _) = split_query(after)
+    return match strings.index(rest, "/") {
+        Some(i) => rest[i..]
+        None    => "/"
+    }
 }
 
 /// The first value of a query key.
@@ -834,7 +877,7 @@ fn read_request_head[R: io.Reader](r: mut io.BufReader[R], lim: Limits) -> (Requ
     let proto = (words.get(2) or "")
     if !is_token(method) { return Err(Malformed(what: f"request line {shown(first)}")) }
     if proto != "HTTP/1.1" && proto != "HTTP/1.0" { return Err(Malformed(what: f"protocol {shown(proto)}")) }
-    let u = url.parse(target)?
+    let u = parse_target(target)?
     // A path, an absolute http URL, or the asterisk of OPTIONS.
     if !strings.starts_with(target, "/") && target != "*" {
         if (u.scheme != "http" && u.scheme != "https") || u.host.len() == 0 { return Err(Malformed(what: f"request target {shown(target)}")) }
@@ -858,9 +901,67 @@ fn read_request_head[R: io.Reader](r: mut io.BufReader[R], lim: Limits) -> (Requ
     if proto == "HTTP/1.0" && h.contains("Transfer-Encoding") { return Err(Malformed(what: "Transfer-Encoding in an HTTP/1.0 request")) }
     let f = framing(h, lim, false)?
     let mut req = request_to(method, u, "")
+    req.target = target
     req.proto = proto
     req.headers = fields
     return Ok(Some((req, f)))
+}
+
+/// A request's target as a server reads it, HTTP/1.1's request line
+/// and HTTP/2's and HTTP/3's :path alike, so that a rule holds whatever
+/// protocol a client speaks (hunt-17, H17-7 and H17-8):
+///
+/// - One in origin form, a path and a query, is never read as a URL
+///   with an authority: "//a/b" is the path "//a/b", not the host a and
+///   the path "/b", which a proxy that guards paths by their start
+///   would read otherwise. A fragment has no place in a target. Any
+///   other target, an absolute URL or the asterisk of OPTIONS, is
+///   url.parse's.
+/// - The path is decoded once: "%252e" is the three characters "%2e".
+///   Decoded, it holds no NUL, and no segment that is "." or "..",
+///   before a ";" or alone, however it was written ("%2e%2E", "..;x"),
+///   with "\\" parting segments as "/" does, as it does on Windows:
+///   a handler that joins the path onto a file name cannot be walked
+///   out of its directory. Browsers take dot segments out of a URL
+///   before they send it, so only a client made by hand sends one, and
+///   it is refused, not resolved: a path resolved here could differ
+///   from what a proxy in front made of it.
+pub fn parse_target(target: string) -> url.Url! {
+    let u = if strings.starts_with(target, "/") { origin_form(target)? } else { url.parse(target)? }
+    if strings.contains(u.path, "\x00") { return Err(Malformed(what: "request target with a NUL in its path")) }
+    // A backslash parts a path on Windows (winpath), so it parts the
+    // segments checked here too: "\\..\\" climbs there as "/../" does.
+    for seg in strings.split(strings.replace(u.path, "\\", "/"), "/") {
+        let name = match strings.index(seg, ";") {
+            Some(i) => seg[..i]
+            None    => seg
+        }
+        if name == "." || name == ".." { return Err(Malformed(what: f"request target with a dot segment {shown(target)}")) }
+    }
+    return Ok(u)
+}
+
+fn origin_form(target: string) -> url.Url! {
+    if strings.contains(target, "#") { return Err(Malformed(what: f"request target {shown(target)}")) }
+    let (rest, query) = split_query(target)
+    let path = url.unescape(rest)?
+    return Ok(url.Url{ scheme: "", user: "", authority: false, host: "", port: 0, path: path, query: query, fragment: "" })
+}
+
+// A target's path, as it was written, and its query.
+fn split_query(target: string) -> (string, string) {
+    return match strings.index(target, "?") {
+        Some(i) => (target[..i], target[i + 1..])
+        None    => (target, "")
+    }
+}
+
+/// The request a server reads with the target as the client sent it:
+/// parse_target's, which raw_path gives back.
+pub fn request_at(method: string, target: string, body: string) -> Request! {
+    let mut req = request_to(method, parse_target(target)?, body)
+    req.target = target
+    return Ok(req)
 }
 
 /// Reads one request under limits(); None when the peer closed before
@@ -1090,6 +1191,11 @@ fn framing_field(name: string) -> bool {
 /// connection over.
 pub fn check_response(resp: Response) -> ()! {
     if resp.status < 100 || resp.status > 999 { return Err(Malformed(what: f"status {resp.status}")) }
+    // An interim answer is not one to end an exchange with: the client
+    // would take the next final one for this request's. 101 is the
+    // answer of a response that takes the connection over (hunt-17,
+    // H17-8).
+    if resp.status < 200 && !(resp.status == 101 && resp.wants_take_over()) { return Err(Unsupported(what: f"status {resp.status} as a final response")) }
     if !is_text(resp.reason) { return Err(Malformed(what: "reason phrase: control character")) }
     check_headers(resp.headers)?
     check_trailers(resp.trailers)?
@@ -1102,7 +1208,13 @@ pub fn check_response(resp: Response) -> ()! {
     let lengths = resp.headers.get_all("Content-Length")
     if lengths.len() > 1 { return Err(Malformed(what: "more than one Content-Length")) }
     if lengths.len() == 1 {
-        discard parse_length(lengths.get(0) or "") or return Err(Malformed(what: "Content-Length that is not a number"))
+        let n = parse_length(lengths.get(0) or "") or return Err(Malformed(what: "Content-Length that is not a number"))
+        // A length that is not the body's would end the message early,
+        // and what follows would be read as the next response, or late,
+        // and the next response would be read as this one's body
+        // (hunt-17, H17-6). An empty body may announce the length of
+        // the one a GET would have, as the answer to a HEAD or a 304 does.
+        if resp.body.len() > 0 && n != resp.body.len() { return Err(Malformed(what: f"Content-Length {n} for a body of {resp.body.len()} bytes")) }
     }
     return Ok
 }
@@ -1591,14 +1703,17 @@ pub fn server() -> Server {
 
 /// Whether the peer wants the connection closed after this exchange.
 fn wants_close(req: Request) -> bool {
-    match req.headers.get("Connection") {
-        Some(v) => {
-            if same(strings.trim_space(v), "close") { return true }
-            if same(strings.trim_space(v), "keep-alive") { return false }
+    // Connection is a list of tokens, and may come in several fields:
+    // close anywhere in them closes (hunt-17, H17-8).
+    let mut keep = false
+    for v in req.headers.get_all("Connection") {
+        for t in strings.split(v, ",") {
+            let token = strings.trim_space(t)
+            if same(token, "close") { return true }
+            if same(token, "keep-alive") { keep = true }
         }
-        None    => { }
     }
-    return req.proto == "HTTP/1.0"
+    return req.proto == "HTTP/1.0" && !keep
 }
 
 // A Watch's state is 0 when no deadline is set, the monotonic time of the
