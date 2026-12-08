@@ -974,6 +974,37 @@ interface type takes an interface value to change in place, not a
 plain one: that is what a type parameter is for, `fn fill[W:
 Writer](w: mut W)`.
 
+**Reading the concrete type back.** `x as? T`, for `x` an interface
+value and `T` a concrete type that implements its interface, is an
+`Option[T]`: `Some` when the box holds a `T`, `None` otherwise. It
+binds as `as` does, and `?` right after `as` is the operator's, so
+`x as? T?` is refused, since the result is an Option already, and
+`(x as? T)?` is a `?` on it. It moves nothing: the `T` is a borrow of
+the box's value (§2.9), which cannot outlive `x`, and a value kept past
+it is a copy, so a `T` that cannot be copied is read where it is.
+
+```
+if let Some(c) = shape as? Circle { ... }
+let c = shape as? Circle or return
+```
+
+The test is one comparison: every method table begins with the id of
+the type its box holds, a 64-bit hash of the type's canonical name (its
+package path, its name and its type arguments), the same in every
+package, build and backend, and two types of one program with the same
+id are a compile error. That check is the program's: two deox libraries
+built apart (`-buildmode=c-shared`) are two programs, whose ids are not
+checked against each other, so one does not downcast the other's
+boxes. Refused at compile time: `x` that is not an
+interface value, whose type is known already (a `match` or `as` says
+what is meant); a `T` that does not implement the interface, since no
+box holds one; the interface itself; a `T` whose type arguments carry
+units, which a box does not keep; and outside its own package a `T`
+with a field marked `@secret` (§3.8), as reflection is. A type
+parameter `T`, a function's or a generic type's, is checked in each
+instance where the instance is made.
+From one interface to another is not built yet.
+
 **Constant parameters, integers only.** A fixed-size array needs its length
 as a parameter or arrays are second-class in generic code, so type
 parameters may also be integer constants. Nothing beyond integers, and no
@@ -2931,10 +2962,11 @@ stack and costs nothing. An `errno` from a syscall becomes a typed variant
 in the FFI package, not an integer the caller must remember to check.
 
 One standard **structural interface, `Error`**, has a message method,
-`message() -> string`. Any type with it satisfies it. (A cause method for
-chaining was planned and is not built: the chain is kept inside the
-boxed value that `wrap` makes, §7.3.) It exists so that code which does not care about the specific error has
-a single type to name.
+`message() -> string`. Any type with it satisfies it. It exists so that
+code which does not care about the specific error has a single type to
+name. The chain of causes is kept inside the boxed value that `wrap`
+makes (§7.3), and `e.cause()`, a method of `Error` that no type has to
+write, reads one step of it (§7.2).
 
 ### 7.2 Composition
 
@@ -2967,9 +2999,20 @@ exactly what it can fail with.
 
 Conversion only goes **upward**. A typed error becomes boxed through the
 operator; a boxed one never silently becomes typed. Recovering a concrete
-error from the interface is an explicit downcast through the cause chain,
-the equivalent of Go's `errors.As`. Not built yet: a boxed `Error`
-answers `message()` and nothing else.
+error from the interface is an explicit downcast: `err as? ParseError`
+reads the box it is given (§3.1). A box that `wrap` made is one of its
+own, so `as?` on it answers `None`, and `err.cause()` is the error it
+holds: a borrow, `Some` for a box of `wrap`'s and `None` for any other.
+`errors.find[T](err)` walks the chain, `err` first and then each cause
+outward in: the first `T` along it, as a copy, and `None` when there is
+none. It is Go's `errors.As`.
+
+```
+match errors.find[ParseError](err) {
+    Some(p) => println(f"bad input at line {p.line}")
+    None    => println(err.message())
+}
+```
 
 ### 7.3 Context
 
@@ -2998,7 +3041,7 @@ not compile. Discarding is a deliberate, visible operation.
 Operations the syntax must provide, as a checklist: propagate; match on the
 variants exhaustively; unwrap with a default; unwrap or return a different
 error; unwrap or panic, for when failure is a bug; wrap with context;
-downcast through the chain (not built, §7.2).
+downcast, of one box (`as?`) or through the chain (`errors.find`, §7.2).
 
 ### 7.6 Panics
 
@@ -3342,6 +3385,7 @@ with the first sentence of its documentation:
 - `encoding/protobuf`: Protocol buffers: the wire format, and a struct written as a message and read back from one, field by field, by code the compiler unrolls for each struct (docs/reflection.md), as json's typed codec is.
 - `encoding/toml`: TOML 1.0.0: a Value tree, a parser that accepts exactly the specification, and an encoder whose output parses back to the same Value (docs/config-formats.md).
 - `encoding/yaml`: YAML 1.2, the part configuration files are written in, read by the core schema only (docs/config-formats.md): a Value tree, a parser for text from anywhere, and an encoder whose output parses back to the same Value.
+- `errors`: The chain of causes that wrap(msg) makes, walked (SPEC §7.2): find is the first error of a type along it, Go's errors.As.
 - `ffi`: C's own types under C's names, and C strings, for declarations of `extern "c"` functions (SPEC §4.1, §9).
 - `fft`: The discrete Fourier transform of any length, complex and real, by mixed radix Cooley-Tukey and Bluestein's algorithm (docs/fft.md).
 - `flag`: Command-line flags: declare them with a default and a help line, parse the arguments, read them by type, and print a usage text.

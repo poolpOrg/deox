@@ -395,7 +395,7 @@ func (l *llGen) subject(e ast.Expr, own bool) (ptr string, owned bool, t types.T
 	if l.isScalar(t) {
 		v := l.expr(e, nil)
 		if own {
-			l.consume(v, e)
+			v = l.consume(v, e)
 		} else if v.tmp != nil && !isTrivial(t) && !l.g.info.Borrowed[e] {
 			// A temporary subject, an Option of a handle from a call
 			// say: the bindings take the payloads, as they do for a
@@ -412,7 +412,7 @@ func (l *llGen) subject(e ast.Expr, own bool) (ptr string, owned bool, t types.T
 	case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr:
 		if own && !isTrivial(t) {
 			v := l.expr(e, nil)
-			l.consume(v, e)
+			v = l.consume(v, e)
 			return v.v, true, t
 		}
 		return l.exprBase(e), false, t
@@ -732,9 +732,13 @@ func (l *llGen) variantValue(vi *checker.VariantInfo, args []ast.Expr, pos token
 		if vi.Variant.Name != "Some" {
 			return llVal{t: en, v: "null"}
 		}
-		v := l.expr(args[0], pt)
-		l.consume(v, args[0])
-		return llVal{t: en, v: l.coerce(v, pt).v}
+		// Taken as any operand is: a copy when the source stays (a
+		// capture a closure keeps, Info.ValueCopies), whose count is
+		// this Option's. The Option is a temporary like the tagged
+		// one below: dropped with the statement unless a consumer
+		// takes it, as the C backend's compound literal is.
+		v := l.consume(l.expr(args[0], pt), args[0])
+		return l.scalarResult(en, l.coerce(v, pt).v, false)
 	}
 	lo := l.layoutOf(en)
 	p := l.allocaFor(en, "var")
@@ -805,7 +809,7 @@ func (l *llGen) tryExpr(x *ast.TryExpr) llVal {
 	if moved {
 		// The payload moves out of the temporary or the variable, on
 		// either path: the shell is not dropped.
-		l.consume(xv, x.X)
+		xv = l.consume(xv, x.X)
 	}
 	l.emit("br i1 %s, label %%%s, label %%%s", bad, fail, okb)
 	l.block(fail)
@@ -1068,7 +1072,7 @@ func (l *llGen) dynCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	case sig.Result != nil && !isUnit(sig.Result):
 		r := l.tmp()
 		l.emit("%s = call %s @%s(%s)", r, irRet, name, strings.Join(args, ", "))
-		return l.narrow(r, irRet, sig.Result)
+		return l.scalarResult(sig.Result, l.narrow(r, irRet, sig.Result).v, sig.ResultBorrow)
 	}
 	l.emit("call void @%s(%s)", name, strings.Join(args, ", "))
 	return llVal{t: types.Unit, v: "undef"}
@@ -1637,7 +1641,7 @@ func (l *llGen) callValue(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	case sig.Result != nil && !isUnit(sig.Result):
 		r := l.tmp()
 		l.emit("%s = call %s @%s(%s)", r, irRet, name, strings.Join(args, ", "))
-		return l.narrow(r, irRet, sig.Result)
+		return l.scalarResult(sig.Result, l.narrow(r, irRet, sig.Result).v, sig.ResultBorrow)
 	}
 	l.emit("call void @%s(%s)", name, strings.Join(args, ", "))
 	return llVal{t: types.Unit, v: "undef"}
@@ -1710,7 +1714,7 @@ func (l *llGen) callWithVals(fn *types.Func, inst *fnInst, vals []llVal, exprs [
 	if hasResult {
 		r := l.tmp()
 		l.emit("%s = call %s @%s(%s)", r, irRet, name, strings.Join(args, ", "))
-		return l.narrow(r, irRet, rt)
+		return l.scalarResult(rt, l.narrow(r, irRet, rt).v, sig.ResultBorrow)
 	}
 	l.emit("call void @%s(%s)", name, strings.Join(args, ", "))
 	if rt != nil && isNeverT(rt) {
@@ -2102,7 +2106,7 @@ func (l *llGen) forIter0(s *ast.ForStmt, ii *checker.IterInfo) {
 				l.store(itT, itPtr, v.v)
 			} else {
 				itPtr = l.allocaFor(itT, "it")
-				l.consume(v, s.Iter)
+				v = l.consume(v, s.Iter)
 				l.memcpy(itPtr, v.v, itT)
 			}
 			lv := &llVar{t: itT, ptr: itPtr, owned: !isTrivial(itT)}

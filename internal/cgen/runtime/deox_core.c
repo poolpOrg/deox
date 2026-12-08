@@ -596,36 +596,50 @@ void dx_list_free(void *items) {
 #define DX_CELL_TLS
 #endif
 typedef struct { dx_hdr *h; void (*free_cell)(dx_hdr *); } dx_cell_job;
-static DX_CELL_TLS dx_cell_job *dx_cell_jobs;
-static DX_CELL_TLS dx_size dx_cell_njobs, dx_cell_capjobs;
-static DX_CELL_TLS bool dx_cell_freeing;
+typedef struct dx_cells {
+	dx_cell_job *jobs;
+	dx_size njobs, capjobs;
+	bool freeing;
+} dx_cells;
+#if defined(DX_FREESTANDING)
+/* A freestanding program may switch stacks itself, and an interrupt
+ * may do it in the middle of a release: each of its contexts has a
+ * list of its own, which dx_context_switch makes the running one
+ * (deox_free.c). */
+extern dx_cells *dx_cells_cur;
+#define DX_CELLS() dx_cells_cur
+#else
+static DX_CELL_TLS dx_cells dx_cells_tls;
+#define DX_CELLS() (&dx_cells_tls)
+#endif
 
 void dx_cell_release(dx_hdr *h, void (*free_cell)(dx_hdr *)) {
 	if (!dx_dec(h)) return;
-	if (dx_cell_freeing) {
-		if (dx_cell_njobs == dx_cell_capjobs) {
-			dx_size cap = dx_cell_capjobs ? dx_cell_capjobs * 2 : 64;
+	dx_cells *c = DX_CELLS();
+	if (c->freeing) {
+		if (c->njobs == c->capjobs) {
+			dx_size cap = c->capjobs ? c->capjobs * 2 : 64;
 			dx_cell_job *j = dx_malloc(cap * sizeof *j);
-			if (dx_cell_njobs > 0) __builtin_memcpy(j, dx_cell_jobs, dx_cell_njobs * sizeof *j);
-			dx_free(dx_cell_jobs);
-			dx_cell_jobs = j;
-			dx_cell_capjobs = cap;
+			if (c->njobs > 0) __builtin_memcpy(j, c->jobs, c->njobs * sizeof *j);
+			dx_free(c->jobs);
+			c->jobs = j;
+			c->capjobs = cap;
 		}
-		dx_cell_jobs[dx_cell_njobs++] = (dx_cell_job){ h, free_cell };
+		c->jobs[c->njobs++] = (dx_cell_job){ h, free_cell };
 		return;
 	}
-	dx_cell_freeing = true;
+	c->freeing = true;
 	free_cell(h);
-	while (dx_cell_njobs > 0) {
-		dx_cell_job j = dx_cell_jobs[--dx_cell_njobs];
+	while (c->njobs > 0) {
+		dx_cell_job j = c->jobs[--c->njobs];
 		j.free_cell(j.h);
 	}
 	/* The list goes with the release that needed it: nothing is held
 	 * between drops, for the leak checkers as for the memory. */
-	dx_free(dx_cell_jobs);
-	dx_cell_jobs = NULL;
-	dx_cell_capjobs = 0;
-	dx_cell_freeing = false;
+	dx_free(c->jobs);
+	c->jobs = NULL;
+	c->capjobs = 0;
+	c->freeing = false;
 }
 #endif
 
@@ -1032,7 +1046,23 @@ static void dx_keep(dx_hdr *h) {
 	dx_desc(h)->trace(h, dx_keep_child, NULL);
 }
 
+/* A freestanding runtime whose stacks an interrupt may switch runs a
+ * collection with interrupts masked (deox_free.c, DX_COLLECT_ENTER):
+ * its white list is one for the program. Elsewhere the collection is
+ * dx_collect_cycles itself, as it always was. */
+#ifdef DX_COLLECT_ENTER
+static void dx_collect_cycles_masked(void);
 void dx_collect_cycles(void) {
+	DX_COLLECT_ENTER();
+	dx_collect_cycles_masked();
+	DX_COLLECT_LEAVE();
+}
+#define DX_COLLECT_FN static void dx_collect_cycles_masked(void)
+#else
+#define DX_COLLECT_FN void dx_collect_cycles(void)
+#endif
+
+DX_COLLECT_FN {
 	dx_roots *t = dx_current_roots();
 	if (t->collecting) return; /* asked from a destructor it runs */
 	dx_size before = t->nroots;

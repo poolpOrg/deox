@@ -239,7 +239,7 @@ let mut main_ctx: Ctx = Ctx{ regs: [26]u64{} }
 let mut work_ctx: Ctx = Ctx{ regs: [26]u64{} }
 let mut main_rt: runtime.Context = runtime.context(0)
 let mut work_rt: runtime.Context = runtime.context(0)
-let mut stack: [8192]u64 = [8192]u64{}
+@align(16) let mut stack: [8192]u64 = [8192]u64{}
 let mut worked = 0
 let mut worker_sum = 0
 
@@ -270,7 +270,7 @@ fn main() {
         ctx_start(&work_ctx, top, worker)
         // The worker's functions check their frames against the bottom
         // of its stack, wherever the host put the limit of main's.
-        work_rt = runtime.context(ffi.address(&stack[0]))
+        work_rt = runtime.stack_context(ffi.address(&stack[0]), 8192 * 8)
     }
     for i in 0..rounds {
         unsafe {

@@ -377,7 +377,7 @@ func (l *llGen) handleRecv(recv *types.Param, e ast.Expr, call *ast.CallExpr) (a
 func (l *llGen) orNiche(x *ast.OrExpr, xv llVal, inner types.Type) llVal {
 	owned := !l.g.info.Borrowed[x.X] && !isTrivial(xv.t)
 	if owned {
-		l.consume(xv, x.X)
+		xv = l.consume(xv, x.X)
 	}
 	fb := l.fallbackFlag(owned)
 	res := l.allocaFor(inner, "or")
@@ -393,7 +393,7 @@ func (l *llGen) orNiche(x *ast.OrExpr, xv llVal, inner types.Type) llVal {
 	fv := l.neverSafe(x.Fallback, inner)
 	if !l.fn.term {
 		if owned {
-			l.consume(fv, x.Fallback)
+			fv = l.consume(fv, x.Fallback)
 		} else if fv.tmp != nil {
 			l.condTemp(fv.tmp, fb)
 		}
@@ -565,7 +565,7 @@ func (l *llGen) variadicCall(x *ast.CallExpr, ci *checker.CallInfo, inst *fnInst
 	}
 	r := l.tmp()
 	l.emit("%s = call %s @%s(%s)", r, irRet, name, joinComma(args))
-	return l.narrow(r, irRet, rt)
+	return l.scalarResult(rt, l.narrow(r, irRet, rt).v, inst.sig.ResultBorrow)
 }
 
 // emitReturn returns the value held at ptr, dropping everything first.
@@ -596,7 +596,7 @@ func (l *llGen) tryNiche(x *ast.TryExpr, xv llVal, xt *types.Named) llVal {
 	}
 	moved := !l.g.info.Borrowed[x.X] && !isTrivial(xv.t)
 	if moved {
-		l.consume(xv, x.X)
+		xv = l.consume(xv, x.X)
 	}
 	bad := l.tmp()
 	l.emit("%s = icmp eq ptr %s, null", bad, xv.v)
@@ -784,7 +784,7 @@ func (l *llGen) callExtern(x *ast.CallExpr, ci *checker.CallInfo, fv llVal, sig 
 	case irRet != "void":
 		r := l.tmp()
 		l.emit("%s = call %s @%s(%s)", r, irRet, name, joinComma(args))
-		return l.narrow(r, irRet, sig.Result)
+		return l.scalarResult(sig.Result, l.narrow(r, irRet, sig.Result).v, sig.ResultBorrow)
 	}
 	l.emit("call void @%s(%s)", name, joinComma(args))
 	return llVal{t: types.Unit, v: "undef"}
@@ -1135,7 +1135,10 @@ func (l *llGen) dynDirect(x *ast.CallExpr, ci *checker.CallInfo, iface *types.Na
 	vt := l.tmp()
 	l.emit("%s = load ptr, ptr %s", vt, l.gep(base, l.ptrBytes()))
 	fnp := l.tmp()
-	l.emit("%s = load ptr, ptr %s", fnp, l.gep(vt, l.ptrBytes()*int64(slot+1)))
+	// The table: a u64 type id, then drop, then the methods in order
+	// (struct I_vt, gen.go): the id takes 8 bytes on every target, and
+	// a pointer after it needs no padding.
+	l.emit("%s = load ptr, ptr %s", fnp, l.gep(vt, 8+l.ptrBytes()*int64(slot+1)))
 	args := make([]string, 1+len(sig.Params))
 	args[0] = "ptr " + box
 	leaves, mark := laterLeaves(ci.Args[:len(sig.Params)]), len(l.fn.holds)

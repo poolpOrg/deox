@@ -39,6 +39,11 @@ pub interface Formattable {
 /// Attach context to an error on the way out (SPEC §7.3).
 @noblock @builtin pub fn (r: own Result[T, E]) wrap(msg: string) -> Result[T, Error]
 
+/// The error a wrap(msg) holds, the one it was given, and None for an
+/// error no wrap made: a step back along the chain of causes
+/// (SPEC §7.2), which errors.find walks.
+@noalloc @nopanic @noblock @builtin pub fn (e: Error) cause() -> borrow Option[Error]
+
 // What Ok holds, or a panic with op and the error's message: the call
 // an operator whose method is `@trap` is (SPEC §3.1). No program names
 // it; the checker writes it.

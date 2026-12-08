@@ -672,12 +672,13 @@ job_asan_pr() {
 }
 
 # The standard library's tests under the address and undefined
-# behaviour sanitizers.
+# behaviour sanitizers, built by the backend $SANITIZER_BACKEND names
+# (c, the default, or llvm: asan-llvm.yml's daily run).
 job_sanitizer() {
-	local driver
+	local driver backend=${SANITIZER_BACKEND:-c}
 	driver=$(build_driver)
-	echo "+ DEOX_CFLAGS='-fsanitize=address,undefined' $driver test -p 4 std/..." >&2
-	DEOX_CFLAGS="-fsanitize=address,undefined" "$driver" test -p 4 std/...
+	echo "+ DEOX_CFLAGS='-fsanitize=address,undefined' $driver test -backend=$backend -p 4 std/..." >&2
+	DEOX_CFLAGS="-fsanitize=address,undefined" "$driver" test -backend="$backend" -p 4 std/...
 }
 
 # The packages of the standard library whose tests run tasks, under

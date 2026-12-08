@@ -1589,6 +1589,9 @@ func (ev *evaluator) conversion(x *ast.CallExpr, ci *CallInfo) *Value {
 	if len(ci.Args) != 1 {
 		return ev.fail(x, "a conversion of more than one value")
 	}
+	if ci.Conv == "downcast" {
+		return ev.fail(x, "a downcast reads a box, which is made at run time")
+	}
 	if ci.Conv == "rename" || ci.Conv == "view" {
 		return ev.expr(ci.Args[0], nil)
 	}

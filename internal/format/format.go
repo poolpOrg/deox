@@ -1449,7 +1449,11 @@ func (p *printer) exprBare(e ast.Expr) string {
 		return s
 	case *ast.CallExpr:
 		if e.As {
-			return p.expr(e.Args[0].Value) + " as " + p.expr(e.Fun)
+			op := " as "
+			if e.Downcast {
+				op = " as? "
+			}
+			return p.expr(e.Args[0].Value) + op + p.expr(e.Fun)
 		}
 		return p.expr(e.Fun) + p.args(e)
 	case *ast.IndexExpr:

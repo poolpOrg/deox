@@ -5,7 +5,8 @@
 // the running stack is switched here, around it:
 //
 //   let mut main_rt = runtime.context(0)
-//   let mut work_rt = runtime.context(ffi.address(&stack[0]))
+//   let mut work_rt = runtime.context(0)
+//   unsafe { work_rt = runtime.stack_context(ffi.address(&stack[0]), 8192 * 8) }
 //   ...
 //   unsafe {
 //       runtime.dx_context_switch(&main_rt, &work_rt)
@@ -19,22 +20,64 @@
 @build(os == "none")
 
 /// What the runtime keeps for one stack: the lowest address its
-/// functions may use, the cleanups a panic on it would run, and how far
-/// down it a secret has been. A program holds one per stack it
-/// switches to and from, and never reads them.
+/// functions may use, the cleanups a panic on it would run, how far
+/// down it a secret has been, and the cycle collector's roots and a
+/// release's list of cells, which an interrupt that switches in the
+/// middle of either leaves to their context. A program holds one per
+/// stack it switches to and from, and never reads them. Its first word
+/// is the count of its words, which the runtime checks: a Context made
+/// for a runtime of another layout is refused at the switch.
 @c pub struct Context {
+    words: u64
     limit: u64
     pads: u64
     scrub: u64
+    state: u64
 }
 
-/// A context for a stack whose lowest address is low: a function on it
-/// panics with "stack overflow" before it uses the room within the
-/// runtime's margin of low (SPEC §6.1). Nothing to clean up yet, and no
-/// secret. A low of 0 checks nothing, as for the program's own stack
-/// before its host sets the limit; a context that is only ever saved
-/// into may be made so.
-pub fn context(low: int) -> Context => Context{ limit: low as u64, pads: 0, scrub: 0 }
+// The words of a Context, as the runtime's dx_context has them.
+const context_words: u64 = 5
+
+/// A context checked for nothing: a function on its stack checks its
+/// frame against low (SPEC §6.1), and a low of 0 checks nothing, as for
+/// the program's own stack before its host sets the limit. For a
+/// context that is only ever saved into, as the program's first one is
+/// on its first switch; for a stack of the program's, stack_context.
+pub fn context(low: int) -> Context {
+    return Context{ words: context_words, limit: low as u64, pads: 0, scrub: 0, state: 0 }
+}
+
+/// A context for the stack of size bytes from low, its lowest address:
+/// a function on it panics with "stack overflow" before it uses the
+/// runtime's margin above low (stack_margin). Panics when low is 0 or
+/// not a multiple of 16, or size is not above the margin. What it
+/// cannot check is that low..low + size is the stack that will run on
+/// it; a wrong one makes every check there wrong.
+pub fn stack_context(low: int, size: int) -> Context {
+    if low == 0 { panic("runtime.stack_context: a stack at address 0") }
+    if low % 16 != 0 { panic(f"runtime.stack_context: a stack at {low}, not a multiple of 16") }
+    let margin = stack_margin()
+    if size <= margin { panic(f"runtime.stack_context: a stack of {size} bytes, not above the runtime's margin of {margin}") }
+    // Its roots and cell list now, not at its first switch, which an
+    // interrupt's entry may make, where a host's allocator that takes a
+    // lock could wait for ever.
+    let mut state: u64 = 0
+    unsafe { state = dx_context_state() }
+    return Context{ words: context_words, limit: low as u64, pads: 0, scrub: 0, state: state }
+}
+
+/// The room the runtime keeps under a checked frame, in bytes: a
+/// function whose frame comes within it of a stack's lowest address
+/// panics with "stack overflow" (the host's DX_STACK_MARGIN, 8 KiB at
+/// the least).
+pub fn stack_margin() -> int {
+    let mut m: u64 = 0
+    unsafe { m = dx_context_margin() }
+    return m as int
+}
+
+extern "c" fn dx_context_margin() -> u64
+extern "c" fn dx_context_state() -> u64
 
 /// Saves what the runtime keeps for the running stack into save and
 /// makes load's the running one's. Called just before the registers are

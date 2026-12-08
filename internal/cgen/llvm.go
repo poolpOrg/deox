@@ -2045,13 +2045,15 @@ func (l *llGen) bindLet(v *types.Var, want types.Type, val llVal, value ast.Expr
 	default:
 		lv.ptr = l.allocaFor(want, sanitize(v.Name()))
 		lv.ownsSlot = true
-		l.memcpy(lv.ptr, val.v, want)
 		if copied {
 			lv.owned = true
 		} else if !l.g.info.Borrowed[value] && !isTrivial(want) {
-			l.consume(val, value)
+			// Taken first: what is stored is what consume gives, a
+			// copy when the source stays.
+			val = l.consume(val, value)
 			lv.owned = true
 		}
+		l.memcpy(lv.ptr, val.v, want)
 	}
 	if lv.owned {
 		lv.live = l.alloca("i8", 1, sanitize(v.Name())+".live")
@@ -2212,7 +2214,7 @@ func (l *llGen) returnStmt(s *ast.ReturnStmt) {
 		} else {
 			val = l.coerceTo(val, l.fn.retT, s.Value)
 			if !l.fn.retBorrow {
-				l.consume(val, s.Value)
+				val = l.consume(val, s.Value)
 			}
 			l.memcpy(l.fn.retOut, val.v, l.fn.retT)
 			// A return of an Err leaves through an error (SPEC §7.7).
@@ -3541,7 +3543,7 @@ func (l *llGen) orExpr(x *ast.OrExpr, want types.Type) llVal {
 	if owned {
 		// The payload moves out: the shell is not dropped, and a variable
 		// it came from holds nothing any more.
-		l.consume(xv, x.X)
+		xv = l.consume(xv, x.X)
 	}
 	fb := l.fallbackFlag(owned)
 	mark, made := l.fn.body.Len(), len(l.fn.temps)
@@ -3569,7 +3571,7 @@ func (l *llGen) orExpr(x *ast.OrExpr, want types.Type) llVal {
 	fv := l.neverSafe(x.Fallback, inner)
 	if !l.fn.term {
 		if owned {
-			l.consume(fv, x.Fallback)
+			fv = l.consume(fv, x.Fallback)
 		} else if fv.tmp != nil {
 			l.condTemp(fv.tmp, fb)
 		}
@@ -4499,6 +4501,9 @@ func (l *llGen) call(x *ast.CallExpr, want types.Type) llVal {
 	switch ci.Kind {
 	case checker.CallConversion:
 		t := l.g.subst(ci.ConvType)
+		if ci.Conv == "downcast" {
+			return l.downcast(t, ci.Args[0])
+		}
 		if ci.Conv == "rename" {
 			return l.rename(ci.Args[0], t)
 		}
