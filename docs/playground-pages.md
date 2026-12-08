@@ -1,10 +1,11 @@
 # A playground that shows a page: a design sketch
 
-Status: being built. Steps 1 to 3 are done: the server builds
+Status: being built. Steps 1 to 4 are done: the server builds
 examples/web in 3.9 to 5.2 s and examples/todo in 9.5 to 11.0 s, the
 service answers a page program with its module and the standard
-JavaScript it imports, and the playground runs it in a frame with no
-origin above its output. The open questions are answered on this page's
+JavaScript it imports, the playground runs it in a frame with no
+origin above its output, and its menu offers both, a tab a file,
+built into the service's cache ahead of the first click. The open questions are answered on this page's
 recommendations, for the user's veto ("Answers taken", at the end). It
 was written to find out what the website's playground
 needs in order to run a program that draws a page, with `std/dom` or
@@ -286,8 +287,9 @@ Each step is a pull request that leaves the playground working.
 
    What it means. todo takes 9.5 to 11 s of the one compile slot, on
    this page's 10 s line and taken as over it, so question 7's answer
-   holds: the menu's two entries get modules built ahead, served as
-   static files, and only an edited program is compiled. For an edited
+   holds: the menu's two entries get modules built ahead, and only an
+   edited program is compiled (built into the service's cache at its
+   start rather than served as static files: step 4). For an edited
    todo the 20 s stays: it is 1.8 times the slower run, room for a
    server that is busy with the site's pull or the playground's
    rebuild, which run at idle priority beside the service. If the
@@ -428,7 +430,7 @@ Each step is a pull request that leaves the playground working.
    site job checks that both build for the browser, as it checks the
    first programs.
 
-   *Built, but for the modules built ahead.* build.py takes a
+   *Done.* build.py takes a
    directory of examples/ with a `_wasi.dx` file as one page program:
    its entry in `examples/index.json` has the kind `page`, the
    directory as `file`, and `files`, its files but the tests, the one
@@ -444,9 +446,34 @@ Each step is a pull request that leaves the playground working.
    sends them as one JSON body, and keeps them in the browser's
    storage and in Share's address, which now carries a program of
    several files. `TestPlaygroundPage` opens examples/web so, as two
-   tabs. What is left of the step is how the menu's two modules are
-   built ahead (answer 7), which changes what the server runs and is
-   held for the leader's word.
+   tabs.
+
+   The modules built ahead (answer 7) are built by the service, not
+   served as static files: a module the site's build made with its own
+   deox could go with another version of the host and the standard
+   JavaScript than the service serves. update-playground copies the
+   page programs of the commit it runs (each directory of examples/
+   with a `_wasi.dx` file, its files but the tests) to
+   `/opt/deox/warm`, at each deploy and when only examples/ moved; the
+   service may not read `/srv`, where the checkout is. deox-play's
+   `-warm` builds each into its cache in the background and keeps it
+   there, where no visitor's build evicts it, keyed as the page's
+   request of the same files: the menu's first click is a hit. The
+   warm-up starts once the service's first build has ended, which
+   after a deploy is the updater's check (a warm-up that held the one
+   slot for todo's 11 s could make that check wait past the 10 s a
+   build waits for a slot and put the previous binaries back), or after
+   a minute; builds one program at a time, with the slot, the timeout
+   and the sandbox a visitor's build has; looks again every five
+   minutes and builds a program whose files changed; and counts what
+   it built and what failed in `/api/health` (`warmed`,
+   `warm_failed`), never stopping the service. The two modules add
+   0.9 MB to the cache in memory and nothing on the disk. What is left
+   uncovered: for about 15 s after a restart (the check, web's 4 to
+   5 s, todo's 10 to 11 s) a first click compiles, and one that comes
+   while todo warms may wait for the slot; after a commit that moves
+   only examples/, up to five minutes; and when the site's build and
+   the service's are of commits whose examples differ.
 5. **The server.** nginx's gzip for `application/wasm`, the cache
    counted in bytes if step 1's sizes ask for it, deploy/README.md.
 6. **The persona page.** The web persona's "Start here" says "try a
@@ -502,6 +529,9 @@ recommendations, each listed in the pull request for the user's veto:
 6. Which programs: examples/web, then examples/todo.
 7. The limits: the 20 s timeout stays; if todo takes more than 10 s
    on the server, the menu's two entries get a module built ahead,
-   served as a static file, and editing them compiles as now.
+   served as a static file, and editing them compiles as now. Changed
+   by the leader on 2026-12-08, for the user's veto: built ahead into
+   the service's cache at its start rather than served as a static
+   file, which could go with another version of the host (step 4).
 8. Who builds it: the site lane, steps 2 to 6; the browser test in
    cmd/deox is read by the main lane, whose files sit beside it.

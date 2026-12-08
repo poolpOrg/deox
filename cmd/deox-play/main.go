@@ -45,6 +45,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -72,6 +73,15 @@ type options struct {
 	Revision  string        // the file that holds the commit the compiler was built from
 	Log       *log.Logger   // one line per API request; log.Default when nil
 	SlotWait  time.Duration // how long a build waits for a slot; slotWait when 0
+	// Warm is a directory of page programs, one a subdirectory, that the
+	// service builds into its cache in the background and keeps there,
+	// so that the menu's first click on one is a hit; none when empty.
+	// WarmAfter is how long the first pass waits for the service's first
+	// build to end before it starts all the same, WarmEvery how often it
+	// looks again for programs that changed; warmAfter and warmEvery
+	// when 0.
+	Warm                 string
+	WarmAfter, WarmEvery time.Duration
 	// StdJS is the standard library's JavaScript by its path under js/,
 	// the only JavaScript a page program may come with; the compiler's
 	// own copy (deox.StdJS) when nil.
@@ -83,6 +93,17 @@ type options struct {
 // that the page's spinner means something.
 const slotWait = 10 * time.Second
 
+// The warm-up's waits (options.Warm): the first pass starts once the
+// service's first build has ended, which after a deploy is the
+// updater's check, so that it never holds the slot the check waits on,
+// or after warmAfter all the same; and it looks again every warmEvery
+// for a program whose files changed, as a commit that moves only
+// examples/ changes them without a restart.
+const (
+	warmAfter = time.Minute
+	warmEvery = 5 * time.Minute
+)
+
 func main() {
 	var o options
 	addr := flag.String("addr", ":8484", "listen address")
@@ -92,6 +113,7 @@ func main() {
 	flag.Int64Var(&o.MaxSource, "max-source", 65536, "largest source accepted, in bytes")
 	flag.IntVar(&o.Jobs, "jobs", 2, "compiles at once")
 	flag.IntVar(&o.Cache, "cache", 128, "compiled programs kept in memory")
+	flag.StringVar(&o.Warm, "warm", "", "build each page program under this directory, one a subdirectory, into the cache in the background, and keep it there")
 	flag.StringVar(&o.Revision, "revision", "", "the file that holds the commit the compiler was built from (REVISION beside the binary's directory)")
 	flag.Parse()
 	if o.Revision == "" {
@@ -108,14 +130,20 @@ func main() {
 	// client from holding a connection open for nothing.
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           newServer(o),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      o.Timeout + slotWait + 15*time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
+	// The listener first, so that the warm-up newServer starts in the
+	// background never delays the service.
+	ln, err := net.Listen("tcp", *addr)
+	if err != nil {
+		o.Log.Fatal(err)
+	}
+	srv.Handler = newServer(o)
 	o.Log.Printf("deox-play: listening on %s, compiling with %s", *addr, o.Deox)
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		o.Log.Fatal(err)
 	}
 }
@@ -133,6 +161,11 @@ type server struct {
 	// slot and 20 s are enough before either is changed.
 	started                  time.Time
 	builds, timeouts, busies atomic.Int64
+	// The warm-up's page programs built and kept, and those it could
+	// not read or build; firstBuild is closed when the first build ends.
+	warmed, warmFailed atomic.Int64
+	firstBuild         chan struct{}
+	firstBuildOnce     sync.Once
 	// js is what /api/js/VERSION/ serves (servedJS), and jsVersion the
 	// version of that set, in its URLs.
 	js        map[string][]byte
@@ -155,7 +188,17 @@ func newServer(o options) http.Handler {
 		o.StdJS = deox.StdJS()
 	}
 	js := servedJS(o.StdJS)
-	s := &server{opts: o, slots: make(chan struct{}, o.Jobs), cache: newWasmCache(o.Cache), log: o.Log, started: time.Now(), js: js, jsVersion: jsVersion(js)}
+	if o.WarmAfter == 0 {
+		o.WarmAfter = warmAfter
+	}
+	if o.WarmEvery == 0 {
+		o.WarmEvery = warmEvery
+	}
+	s := &server{opts: o, slots: make(chan struct{}, o.Jobs), cache: newWasmCache(o.Cache), log: o.Log, started: time.Now(), js: js, jsVersion: jsVersion(js),
+		firstBuild: make(chan struct{})}
+	if o.Warm != "" {
+		go s.warm()
+	}
 	mux := http.NewServeMux()
 	mux.Handle("/api/compile", s.api(s.compile))
 	mux.Handle("/api/js/", s.api(s.stdJS))
@@ -383,6 +426,7 @@ func (s *server) module(w http.ResponseWriter, r *http.Request, key [sha256.Size
 	}
 	s.builds.Add(1)
 	b, out, err := build(r.Context())
+	s.firstBuildOnce.Do(func() { close(s.firstBuild) })
 	var own *ownJS
 	switch {
 	case errors.As(err, &own):
@@ -645,6 +689,97 @@ func (s *server) format(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// warm builds each page program under opts.Warm into the cache and
+// pins it there, one at a time, through the slots, the sandbox and the
+// timeout a visitor's build has, keyed as the page's JSON body of the
+// same files is; then looks again every WarmEvery. It never stops the
+// service: what it cannot read or build is logged and counted in
+// warm_failed, and tried again on the next pass.
+func (s *server) warm() {
+	select {
+	case <-s.firstBuild:
+	case <-time.After(s.opts.WarmAfter):
+	}
+	for {
+		s.warmPass()
+		time.Sleep(s.opts.WarmEvery)
+	}
+}
+
+func (s *server) warmPass() {
+	entries, err := os.ReadDir(s.opts.Warm)
+	if err != nil {
+		s.log.Printf("warm: %v", err)
+		s.warmFailed.Add(1)
+		return
+	}
+	for _, e := range entries {
+		// A directory, not a link to one: nothing outside opts.Warm.
+		if !e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		files, err := s.warmFiles(filepath.Join(s.opts.Warm, name))
+		if err != nil {
+			s.log.Printf("warm %s: %v", name, err)
+			s.warmFailed.Add(1)
+			continue
+		}
+		key := filesKey("page", files)
+		if b, ok := s.cache.get(key); ok {
+			s.cache.pin(name, key, b)
+			continue
+		}
+		s.slots <- struct{}{}
+		start := time.Now()
+		b, out, err := s.buildPackage(context.Background(), files)
+		<-s.slots
+		if err != nil {
+			first, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
+			s.log.Printf("warm %s: %v %s", name, err, first)
+			s.warmFailed.Add(1)
+			continue
+		}
+		s.cache.pin(name, key, b)
+		s.warmed.Add(1)
+		s.log.Printf("warm %s: %d bytes in %s", name, len(b.wasm), time.Since(start).Round(time.Millisecond))
+	}
+}
+
+// warmFiles reads a page program of the warm-up as the page sends it:
+// its .dx files but the tests, by name, each a regular file, held to
+// what a visitor's package is held to.
+func (s *server) warmFiles(dir string) (map[string]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	files := map[string]string{}
+	total := int64(0)
+	for _, e := range entries {
+		name := e.Name()
+		if !strings.HasSuffix(name, ".dx") || strings.HasSuffix(name, "_test.dx") {
+			continue
+		}
+		if !e.Type().IsRegular() || !fileName.MatchString(name) {
+			return nil, fmt.Errorf("%s is not a plain file of a program", name)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			return nil, err
+		}
+		total += int64(len(data))
+		files[name] = string(data)
+	}
+	if len(files) == 0 || len(files) > maxFiles {
+		return nil, fmt.Errorf("%d files, where a program has 1 to %d", len(files), maxFiles)
+	}
+	if total > s.opts.MaxSource {
+		return nil, fmt.Errorf("%d bytes, over the %d a program may have", total, s.opts.MaxSource)
+	}
+	return files, nil
+}
+
 // stdJS is GET /api/js/VERSION/PATH: a file of servedJS, the standard
 // library's JavaScript, the host or the test runner, at the version of
 // the set this service serves, cached for good.
@@ -754,6 +889,11 @@ func (s *server) health(w http.ResponseWriter, r *http.Request) {
 		// Since the service started: the builds, those stopped at the
 		// timeout, and the requests refused busy.
 		fmt.Fprintf(&b, "builds %d\ntimeouts %d\nbusy %d\nsince %d\n", s.builds.Load(), s.timeouts.Load(), s.busies.Load(), s.started.Unix())
+		// The warm-up's page programs built and kept, and those it
+		// could not read or build (options.Warm).
+		if s.opts.Warm != "" {
+			fmt.Fprintf(&b, "warmed %d\nwarm_failed %d\n", s.warmed.Load(), s.warmFailed.Load())
+		}
 		// What the updater's self-update says of itself: a commit whose
 		// files failed their checks and were not installed, and a pin
 		// that stops it.
@@ -856,6 +996,9 @@ type wasmCache struct {
 	max   int
 	m     map[[sha256.Size]byte]built
 	order [][sha256.Size]byte
+	// pins is the warm-up's entries, by page program, which put never
+	// evicts.
+	pins map[string][sha256.Size]byte
 }
 
 func newWasmCache(max int) *wasmCache {
@@ -867,6 +1010,28 @@ func (c *wasmCache) get(key [sha256.Size]byte) (built, bool) {
 	defer c.mu.Unlock()
 	b, ok := c.m[key]
 	return b, ok
+}
+
+// pin keeps b under key for good, out of the order put evicts by, as
+// what the page program name builds to now; what name built to before
+// is dropped.
+func (c *wasmCache) pin(name string, key [sha256.Size]byte, b built) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.pins == nil {
+		c.pins = make(map[string][sha256.Size]byte)
+	}
+	if old, ok := c.pins[name]; ok && old != key {
+		delete(c.m, old)
+	}
+	for i, k := range c.order {
+		if k == key {
+			c.order = append(c.order[:i:i], c.order[i+1:]...)
+			break
+		}
+	}
+	c.m[key] = b
+	c.pins[name] = key
 }
 
 func (c *wasmCache) put(key [sha256.Size]byte, wasm built) {

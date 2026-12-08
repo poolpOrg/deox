@@ -713,3 +713,113 @@ func TestTestsJS(t *testing.T) {
 		}
 	}
 }
+
+// TestWarm: the page programs under -warm are built in the background
+// once the first build has ended, kept in the cache past what evicts
+// a visitor's entries, keyed as the page's JSON body of the same files,
+// built again when their files change; what cannot be read or built is
+// counted and the service goes on.
+func TestWarm(t *testing.T) {
+	dir := t.TempDir()
+	write := func(path, text string) {
+		t.Helper()
+		full := filepath.Join(dir, path)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("web/page.dx", "// PAGE\n")
+	write("web/page_wasi.dx", "fn main() {}\n")
+	write("web/page_test.dx", "BADPKG: a test, which the warm-up leaves out\n")
+	write("broken/page.dx", "BADPKG\n")
+	write("notes.txt", "not a program\n")
+	if err := os.Symlink(filepath.Join(dir, "web"), filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	srv := newTestServer(t, options{StdJS: pageStd, Warm: dir, WarmAfter: time.Hour, WarmEvery: 100 * time.Millisecond, Cache: 1,
+		Revision: filepath.Join(t.TempDir(), "REVISION")})
+	health := func() string {
+		t.Helper()
+		resp, err := http.Get(srv.URL + "/api/health")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		return string(body)
+	}
+	waitFor := func(want string) {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); !strings.Contains(health(), want); time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("health never said %q: %q", want, health())
+			}
+		}
+	}
+	// Nothing before the first build ends, which after a deploy is the
+	// updater's check: the warm-up must not hold the slot it waits on.
+	time.Sleep(300 * time.Millisecond)
+	if body := health(); !strings.Contains(body, "\nwarmed 0\nwarm_failed 0\n") {
+		t.Fatalf("the warm-up started before the first build: %q", body)
+	}
+	post(t, srv, "/api/compile", "fn main() {}\n")
+	waitFor("\nwarmed 1\n")
+	if body := health(); strings.Contains(body, "\nwarm_failed 0\n") {
+		t.Errorf("the broken program was not counted: %q", body)
+	}
+	page := `{"files": {"page.dx": "// PAGE\n", "page_wasi.dx": "fn main() {}\n"}}`
+	// Two visitor builds go through a cache of one entry; the warmed
+	// program stays.
+	post(t, srv, "/api/compile", "fn main() { 1 }\n")
+	post(t, srv, "/api/compile", "fn main() { 2 }\n")
+	resp, body := postJSON(t, srv, "/api/compile", page)
+	if resp.Header.Get("X-Cache") != "hit" || body != "fake wasm" || resp.Header.Get("X-Deox-JS") != pageJSHeader {
+		t.Errorf("the warmed program: X-Cache %q, body %q, X-Deox-JS %q", resp.Header.Get("X-Cache"), body, resp.Header.Get("X-Deox-JS"))
+	}
+	// Its file changes, as a commit that moves only examples/ changes
+	// it: the next pass builds it again, and the old entry goes.
+	write("web/page_wasi.dx", "fn main() { 3 }\n")
+	waitFor("\nwarmed 2\n")
+	resp, _ = postJSON(t, srv, "/api/compile", `{"files": {"page.dx": "// PAGE\n", "page_wasi.dx": "fn main() { 3 }\n"}}`)
+	if resp.Header.Get("X-Cache") != "hit" {
+		t.Errorf("the changed program: X-Cache %q", resp.Header.Get("X-Cache"))
+	}
+	resp, _ = postJSON(t, srv, "/api/compile", page)
+	if resp.Header.Get("X-Cache") != "miss" {
+		t.Errorf("the program as it was: X-Cache %q, after its files changed", resp.Header.Get("X-Cache"))
+	}
+}
+
+// TestWarmAfter: with no build to wait for, the warm-up starts after
+// WarmAfter all the same; a warm directory that is not there is
+// counted, and the service serves.
+func TestWarmAfter(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "web"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "web", "page.dx"), []byte("// PAGE\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ warm, want string }{{dir, "\nwarmed 1\n"}, {filepath.Join(dir, "missing"), "\nwarm_failed 1\n"}} {
+		srv := newTestServer(t, options{StdJS: pageStd, Warm: c.warm, WarmAfter: 50 * time.Millisecond, WarmEvery: time.Hour,
+			Revision: filepath.Join(t.TempDir(), "REVISION")})
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			resp, err := http.Get(srv.URL + "/api/health")
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if strings.Contains(string(body), c.want) {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: health never said %q: %q", c.warm, c.want, body)
+			}
+		}
+	}
+}

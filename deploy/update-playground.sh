@@ -65,6 +65,36 @@ build() {
 	fi
 }
 
+# install_warm copies the page programs of examples/ in $src (each
+# directory with a _wasi.dx file, its .dx files but the tests) to
+# $root/warm, which deox-play's -warm builds into its cache in the
+# background, so that the menu's first click on one is a hit: the
+# service's own copy, of the commit it runs, since it may not read /srv.
+# It is swapped in whole; a link or anything but a plain file is left
+# out.
+install_warm() {
+	w_new=$root/warm.new
+	rm -rf "$w_new" "$root/warm.old"
+	mkdir -m 0755 "$w_new" || return 1
+	for w_f in "$src"/examples/*/*_wasi.dx; do
+		[ -f "$w_f" ] || continue
+		w_d=$(dirname "$w_f")
+		w_n=$(basename "$w_d")
+		[ ! -L "$w_d" ] || continue
+		[ -d "$w_new/$w_n" ] || mkdir -m 0755 "$w_new/$w_n" || return 1
+		for w_g in "$w_d"/*.dx; do
+			case $w_g in *_test.dx) continue ;; esac
+			if [ -f "$w_g" ] && [ ! -L "$w_g" ]; then
+				install -m 0644 "$w_g" "$w_new/$w_n/" || return 1
+			fi
+		done
+	done
+	if [ -d "$root/warm" ]; then
+		mv "$root/warm" "$root/warm.old" || return 1
+	fi
+	mv "$w_new" "$root/warm" && rm -rf "$root/warm.old"
+}
+
 # warn writes a line the journal keeps as a warning, so that
 # `journalctl -p warning -u deox-play-update` shows these and no others.
 warn() { printf '<4>update-playground: %s\n' "$*" >&2; }
@@ -458,6 +488,11 @@ main() {
 	fi
 	new=$(build git -C "$src" rev-parse FETCH_HEAD)
 	old=$(cat "$root/REVISION" 2>/dev/null || true)
+	# The page programs deox-play warms, for a service installed before
+	# there were any: from the commit it runs, which src holds.
+	if [ ! -d "$root/warm" ]; then
+		install_warm || warn "the page programs could not be copied to $root/warm: the first click on one compiles"
+	fi
 	failed_rev=$(cat "$root/FAILED" 2>/dev/null || true)
 	if [ "${1:-}" != -f ]; then
 		if [ "$new" = "$old" ] || [ "$new" = "$failed_rev" ]; then
@@ -470,6 +505,9 @@ main() {
 			':!docs' ':!htdocs' ':!examples' ':!bench' ':!editors' ':!deploy' \
 			':!scripts' ':!.github' ':!*.md' 2>/dev/null; then
 			build git -C "$src" reset -q --hard "$new"
+			# examples/ may have moved: deox-play looks at what it
+			# warms every few minutes and builds what changed.
+			install_warm || warn "the page programs could not be copied to $root/warm: the first click on one compiles"
 			echo "$new" >"$root/REVISION"
 			echo "main moved to $new; nothing the playground is built from changed"
 			return 0
@@ -485,6 +523,7 @@ main() {
 		[ -e "$bin/$f" ] && cp -p "$bin/$f" "$bin/$f.prev"
 		install -m 0755 "$state/out/$f" "$bin/$f"
 	done
+	install_warm || warn "the page programs could not be copied to $root/warm: the first click on one compiles"
 	systemctl restart deox-play
 
 	if check; then

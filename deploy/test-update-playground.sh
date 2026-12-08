@@ -15,7 +15,8 @@
 # must cut the cache back before the fetch and say why it stopped, and
 # one whose build fails after adding to the cache, which the run's end
 # must cut back all the same. Then the commit setup.sh records for
-# deploy/, and live.py's comparison of it with main's.
+# deploy/, and live.py's comparison of it with main's, and the page
+# programs it copies for deox-play to warm.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -412,6 +413,24 @@ if ! { grep -q '^apt-get clean$' "$tmp/sys.log" && grep -q '^journalctl --vacuum
 fi
 grep -q '^old_kernels 2 var_log_mib [23]$' "$tmp/wk/root/DISKREPORT" ||
 	fail "the weekly count is not the one expected: $(cat "$tmp/wk/root/DISKREPORT" 2>/dev/null)"
+
+# 18. The page programs deox-play warms: each directory of examples/
+# with a _wasi.dx file, its .dx files but the tests, plain files only,
+# swapped in whole over what was there.
+mkdir -p "$tmp/warm/src/examples/web" "$tmp/warm/src/examples/hello" "$tmp/warm/src/examples/todo" "$tmp/warm/root/warm/gone"
+for f in web/page.dx web/page_wasi.dx web/page_test.dx hello/hello.dx todo/todo.dx todo/page_wasi.dx; do
+	echo "// $f" >"$tmp/warm/src/examples/$f"
+done
+ln -s "$tmp/warm/src/examples/hello/hello.dx" "$tmp/warm/src/examples/todo/linked.dx"
+(
+	export DEOX_SRC="$tmp/warm/src" DEOX_ROOT="$tmp/warm/root"
+	call "$tmp/warm" 5000 install_warm
+) >"$tmp/out" 2>&1 || fail "install_warm failed: $(cat "$tmp/out")"
+got=$(cd "$tmp/warm/root/warm" && find . -type f | sort | tr '\n' ' ')
+[ "$got" = "./todo/page_wasi.dx ./todo/todo.dx ./web/page.dx ./web/page_wasi.dx " ] ||
+	fail "install_warm copied: $got"
+[ ! -e "$tmp/warm/root/warm/gone" ] && [ ! -e "$tmp/warm/root/warm.old" ] && [ ! -e "$tmp/warm/root/warm.new" ] ||
+	fail "install_warm left what was there before: $(ls -R "$tmp/warm/root")"
 
 [ "$failed" = 0 ] && echo "ok: update-playground.sh's disk logic"
 exit "$failed"
