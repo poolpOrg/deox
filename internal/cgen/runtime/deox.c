@@ -6854,6 +6854,17 @@ static _Atomic int dx_signals_heard;
 
 #define DX_DL_DELAY_NS 20000000 /* from the ask to the check */
 
+/* The report is switched off (0) until the check is proved against a
+ * worker's last look: a worker that counted itself idle may still hold
+ * a task in hand, queued by the timer thread with the wake skipped
+ * because that worker was spinning, and the check then ended a correct
+ * program (std/sync on Android, CI run 47948663457). The kick, the
+ * counters and the check stay as they are; #1229's follow-up turns
+ * this back to 1. */
+#ifndef DX_DL_REPORT
+#define DX_DL_REPORT 0
+#endif
+
 #if !defined(DX_SIM) && !defined(DX_LIB)
 static _Atomic int dx_dl_asked;
 
@@ -6922,7 +6933,7 @@ static void dx_dl_check(void) {
 	dead = dx_host.asleep && dx_host.gen == hgen && dx_host.head == NULL && !dx_host.woken;
 	pthread_mutex_unlock(&dx_host.mu);
 out:
-	if (dead && !atomic_load(&dx_c_faces) && !dx_stopping()) {
+	if (DX_DL_REPORT && dead && !atomic_load(&dx_c_faces) && !dx_stopping()) {
 #if !defined(DX_OS_NO_PROFILER)
 		fflush(stdout);
 		dx_dump_run();
