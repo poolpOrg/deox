@@ -21,6 +21,10 @@ struct Call {
     // on reply, which headed says.
     feed: Feed?
     headed: bool
+    // When the connection's task took it, and when its response last
+    // made progress: its head, or a piece of its body (the timeouts).
+    since: int
+    last: int
 }
 
 // What the connection's task has received of a streamed body and the
@@ -152,10 +156,10 @@ pub fn connect[S: http.Stream + shareable](stream: S, cfg: Client) -> ClientConn
         ping_seq: sync.atomic(0),
         tasks: task.group(),
     }
-    if cfg.write_timeout > 0 as time.Duration || cfg.idle_timeout > 0 as time.Duration {
+    if cfg.write_timeout > 0 as time.Duration || cfg.idle_timeout > 0 as time.Duration || cfg.head_timeout > 0 as time.Duration || cfg.read_timeout > 0 as time.Duration {
         let watched = cc.copy()
         let limit = cfg.write_timeout
-        let idle = cfg.idle_timeout
+        let idle = least_of(least_of(cfg.idle_timeout, cfg.head_timeout), cfg.read_timeout)
         cc.tasks.start(fn() { guard(watched, limit, idle) })
     }
     // The task's closure cannot move what it captured out, so the
@@ -167,9 +171,18 @@ pub fn connect[S: http.Stream + shareable](stream: S, cfg: Client) -> ClientConn
     return cc
 }
 
+// The lesser of two durations, of those above zero; zero for none.
+fn least_of(a: time.Duration, b: time.Duration) -> time.Duration {
+    if a <= 0 as time.Duration { return b }
+    if b <= 0 as time.Duration { return a }
+    return if a < b { a } else { b }
+}
+
 // The connection's clock: ends a write that the server has not taken
-// for limit, and has the task look at how long it has been idle, which
-// it cannot from inside a read. Either may be zero, for no limit.
+// for limit, and has the task look at its clocks (how long it has been
+// idle, how long a call has waited), which it cannot from inside a
+// read, every quarter of the least of them. Either may be zero, for no
+// limit.
 fn guard(cc: ClientConn, limit: time.Duration, idle: time.Duration) {
     let mut least = limit
     if idle > 0 as time.Duration && (least <= 0 as time.Duration || idle < least) { least = idle }
@@ -249,6 +262,15 @@ pub fn (cc: ClientConn) ping(stop: chan ()) -> time.Duration! {
 
 fn cancelled() -> Error => Http(err: http.Error.Io(err: io.Error.Cancelled))
 
+fn timed_out() -> Error => Http(err: http.Error.Timeout)
+
+// Whether a streamed body's reader has read all that came: a body with
+// pieces unread waits on its reader, not on the server.
+fn waiting(feed: Feed?) -> bool {
+    let f = feed or return false
+    return f.state.get(fn(p) -> bool { return p.pieces.len() == 0 && !p.over && p.err == None })
+}
+
 /// Sends a request and waits for its response, whole: its status,
 /// headers, body and trailers, read under cfg.limits. The request is
 /// one that http would send (http.Client.outgoing makes and checks
@@ -279,7 +301,7 @@ pub fn (cc: ClientConn) open(req: http.Request, stop: chan ()) -> (http.Response
 
 fn (cc: ClientConn) call(req: http.Request, stop: chan (), feed: Feed?, gone: sync.AtomicInt) -> http.Response! {
     if cc.spent.load() != 0 { return Err(Unprocessed) }
-    let call = Call{ req: req.copy(), reply: chan http.Response!(1), gone: gone.copy(), refused: 0, feed: feed, headed: false }
+    let call = Call{ req: req.copy(), reply: chan http.Response!(1), gone: gone.copy(), refused: 0, feed: feed, headed: false, since: 0, last: 0 }
     let reply = call.reply
     select {
         cc.calls <- call => {
@@ -341,7 +363,10 @@ fn client_task[S: http.Stream](slot: mut S?, cc: ClientConn, cfg: Client) {
         loop {
             select {
                 call = <-cc.calls => {
-                    queued.push_back(call or break)
+                    let mut taken = call or break
+                    taken.since = c.now
+                    taken.last = c.now
+                    queued.push_back(taken)
                 }
                 _ => {
                     break
@@ -437,11 +462,41 @@ fn client_task[S: http.Stream](slot: mut S?, cc: ClientConn, cfg: Client) {
         while let Some((id, head)) = c.heads.pop_front() {
             if !active.contains(id) { continue }
             active[id].headed = true
+            active[id].last = c.now
             active[id].reply <- Ok(head)
         }
         while let Some((id, piece)) = c.pieces.pop_front() {
             if !active.contains(id) { continue }
+            active[id].last = c.now
             if let Some(f) = active[id].feed { f.put(piece) }
+        }
+        // A server that does not answer a request within head_timeout,
+        // queued or sent, or leaves a body its reader waits on without a
+        // byte for read_timeout: the stream is reset and the caller told
+        // Timeout (hunt-18, H18-3). A reader that is slow is not the
+        // server's fault: a body with pieces unread waits for it.
+        let head_ns = cfg.head_timeout.nanos()
+        let read_ns = cfg.read_timeout.nanos()
+        if head_ns > 0 || read_ns > 0 {
+            for id in active.keys() {
+                let late = if !active[id].headed {
+                    head_ns > 0 && c.now - active[id].since > head_ns
+                } else {
+                    read_ns > 0 && c.now - active[id].last > read_ns && waiting(active[id].feed)
+                }
+                if late {
+                    c.cancel(id)
+                    if let Some(p) = pulls.remove(id) { p.stop() }
+                    if let Some(call) = active.remove(id) { deliver(call, Err(timed_out())) }
+                }
+            }
+            if head_ns > 0 {
+                let mut kept = Deque[Call]()
+                while let Some(call) = queued.pop_front() {
+                    if c.now - call.since > head_ns { call.reply <- Err(timed_out()) } else { kept.push_back(call) }
+                }
+                queued = kept
+            }
         }
         for id in active.keys() {
             if !active[id].headed { continue }
@@ -470,7 +525,10 @@ fn client_task[S: http.Stream](slot: mut S?, cc: ClientConn, cfg: Client) {
                 deliver(call, outcome)
             }
         }
-        if c.goaway_recv || c.dead { discard cc.spent.compare_swap(0, 1) }
+        // A server that allows no stream at all answers nothing on this
+        // connection: it is not usable, so a pool opens another rather
+        // than queue each request to its head timeout (hunt-18, H18-3).
+        if c.goaway_recv || c.dead || c.peer_streams == 0 { discard cc.spent.compare_swap(0, 1) }
         let busy = active.len() > 0 || queued.len() > 0
         if busy {
             busy_at = c.now

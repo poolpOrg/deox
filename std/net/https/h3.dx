@@ -272,7 +272,10 @@ fn (c: Client) h3_conn(origin: string, host: string) -> http3.ClientConn? {
             return None
         }
     }
-    let cc = match http3.connect(conn) {
+    // The client's limits, not HTTP/3's defaults (hunt-18, H18-4).
+    let mut lim = http3.limits()
+    lim.http = c.http.limits
+    let cc = match http3.connect_with(conn, lim) {
         Ok(cc) => cc
         Err(_) => {
             c.mark_broken(origin)
@@ -331,9 +334,11 @@ fn (c: Client) h3_failed(origin: string, e: http3.Error) -> Error? {
 
 // A request over HTTP/3 to an origin that advertised it: None when it
 // did not, or when the request goes over TCP after all.
-fn (c: Client) over_h3(origin: string, host: string, out: http.Request) -> http.Response!? {
+fn (c: Client) over_h3(origin: string, host: string, out: http.Request, stop: chan ()) -> http.Response!? {
     let cc = c.h3_conn(origin, host) or return None
-    match own cc.send(out) {
+    // The client's deadline and the caller's stop reach the stream, as
+    // they reach an HTTP/2 one (hunt-18, H18-4).
+    match own cc.send_until(out, stop) {
         Ok(resp) => return Some(Ok(resp))
         Err(e)   => return match own c.h3_failed(origin, e) {
             Some(err) => Some(Err(err))
