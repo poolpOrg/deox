@@ -117,6 +117,11 @@ from 2 on; their outputs, at r·p + u, are interleaved from the lanes
 into place by shuffles. Each lane computes what bf2 to bf5 and bf8
 compute for its p, with the same operations in the same order, so
 the bits are the scalar pass&#39;s.</p>
+<p>Written by scripts/fftisa.py: edit the kernel files it reads and
+run it.</p>
+<p>The lane kernels compiled again for AVX2 and for AVX-512, and the
+entry points that choose among them by the plan&#39;s isa (#964). The
+script says why.</p>
 <p>Transforms in several dimensions, over a pair of real tensors.</p>
 <pre><code>let rho = tensor.zeros[f64]([256, 256])
 let k = fft.forward_real_n(rho)                // [256, 129]
