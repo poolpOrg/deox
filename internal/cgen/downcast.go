@@ -42,12 +42,11 @@ func (g *Gen) tidC(id uint64) string {
 	return fmt.Sprintf("0x%016xull", id)
 }
 
-// wrappedKey is the canonical key of the box wrap makes around an
-// error of type from: a key no deox type has, since a type's key never
-// begins with '#'.
-func wrappedKey(from types.Type) string {
-	return "#wrapped(" + types.KeyString(from) + ")"
-}
+// wrappedKey is the canonical key of every box wrap makes, whatever
+// the error it wraps: they have one layout, a message and the cause
+// (wrapBody), so e.cause() tells them by one compare. No deox type has
+// it, since a type's key never begins with '#'.
+const wrappedKey = "#wrapped"
 
 // downcastFn is the C function both backends call for x as? T: it
 // compares the table's type id with T's and gives the Option[T] that

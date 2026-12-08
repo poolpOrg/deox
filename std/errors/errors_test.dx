@@ -1,0 +1,65 @@
+import "errors"
+
+struct ParseError {
+    line: int
+}
+
+fn (e: ParseError) message() -> string => f"bad line {e.line}"
+
+struct IoError {
+    path: string
+}
+
+fn (e: IoError) message() -> string => f"cannot read {e.path}"
+
+fn parse(n: int) -> Result[int, ParseError] {
+    if n < 0 {
+        return Err(ParseError{ line: -n })
+    }
+    return Ok(n)
+}
+
+fn load(n: int) -> Result[int, Error] => parse(n).wrap("loading")
+
+fn twice(n: int) -> Result[int, Error] => load(n).wrap("starting")
+
+// The number of causes along e's chain: a walk by recursion, each step
+// a borrow of the one before.
+fn depth(e: Error) -> int {
+    return match e.cause() {
+        Some(c) => 1 + depth(c)
+        None    => 0
+    }
+}
+
+@test
+fn a_plain_error_is_found_where_it_is() {
+    let e: Error = ParseError{ line: 3 }
+    assert((errors.find[ParseError](e) or ParseError{ line: 0 }).line == 3, "found itself")
+    assert(e.cause().is_none(), "no cause")
+}
+
+@test
+fn a_wrapped_error_is_found_through_its_wraps() {
+    match twice(-4) {
+        Ok(_)  => assert(false, "an error")
+        Err(e) => {
+            assert(e.message() == "starting: loading: bad line 4", e.message())
+            assert((e as? ParseError).is_none(), "the outermost box is wrap's")
+            assert((errors.find[ParseError](e) or ParseError{ line: 0 }).line == 4, "found two wraps down")
+            assert(errors.find[IoError](e).is_none(), "no IoError in the chain")
+            let n = depth(e)
+            assert(n == 2, f"two causes, got {n}")
+        }
+    }
+}
+
+@test
+fn an_error_kept_from_the_chain_outlives_it() {
+    let mut kept: ParseError? = None
+    match load(-7) {
+        Ok(_)  => { }
+        Err(e) => kept = errors.find[ParseError](e)
+    }
+    assert((kept or ParseError{ line: 0 }).line == 7, "kept")
+}

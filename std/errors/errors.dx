@@ -1,0 +1,20 @@
+// The chain of causes that wrap(msg) makes, walked (SPEC §7.2): find
+// is the first error of a type along it, Go's errors.As.
+//
+//   match errors.find[ParseError](err) {
+//       Some(p) => println(f"bad input at line {p.line}")
+//       None    => println(err.message())
+//   }
+
+/// The first error of type T along e's chain: e itself, then the cause
+/// each wrap holds, outermost first; None when no error of the chain is
+/// a T. The T is a copy, so the chain is not borrowed past the call.
+pub fn find[T: copyable](e: Error) -> Option[T] {
+    if let Some(t) = e as? T {
+        return Some(t)
+    }
+    return match e.cause() {
+        Some(c) => find[T](c)
+        None    => None
+    }
+}

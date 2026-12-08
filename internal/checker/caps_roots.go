@@ -311,7 +311,7 @@ var stdRoots = map[string]map[Cap]string{
 			Map.upsert Map.values Map.with_capacity Mask.all Mask.any
 			Mask.bitand Mask.bitnot Mask.bitor Mask.bits Mask.bitxor
 			Mask.choose Mask.count Mask.equals Mask.first Mask.format
-			Mask.splat Result.wrap Simd.add Simd.bitand Simd.bitnot
+			Mask.splat Result.wrap Error.cause Simd.add Simd.bitand Simd.bitnot
 			Simd.bitor Simd.bitxor Simd.checked_add Simd.checked_mul
 			Simd.checked_sub Simd.div Simd.eq Simd.equals Simd.format
 			Simd.ge Simd.gt Simd.le Simd.lt Simd.mul Simd.ne Simd.neg
