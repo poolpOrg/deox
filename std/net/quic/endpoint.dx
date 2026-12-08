@@ -1254,9 +1254,25 @@ pub fn dial_until(addr: string, cfg: ClientConfig, stop: chan ()) -> Result[Conn
 /// dial_until. cfg.name is the name its certificate must be for, and
 /// may not be "": there is no host to take it from.
 pub fn dial_ip_until(ip: net.Ip, port: int, cfg: ClientConfig, stop: chan ()) -> Result[Conn, ConnError] {
-    if cfg.name.len() == 0 { return Err(ConnError.Io(err: io.Error.data(f"quic: a dial of {ip.format()} with no cfg.name, which its certificate must be for"))) }
+    let mut ips = [net.Ip][]
+    ips.push(ip)
+    return dial_ips_until(ips, port, cfg, stop)
+}
+
+/// Dials a server at one of ips, at port, with no name looked up: the
+/// addresses a program resolved and kept, raced as a dial by name races
+/// a name's (RFC 8305: in their order, each next 250 ms after the one
+/// before or at once when it failed, the first handshake to complete
+/// winning), until stop receives or closes. cfg.name may not be "", as
+/// for dial_ip_until; an empty list is an error.
+pub fn dial_ips_until(ips: List[net.Ip], port: int, cfg: ClientConfig, stop: chan ()) -> Result[Conn, ConnError] {
+    if cfg.name.len() == 0 { return Err(ConnError.Io(err: io.Error.data("quic: a dial of an address with no cfg.name, which its certificate must be for"))) }
     if port < 0 || port > 65535 { return Err(ConnError.Io(err: io.Error.data(f"quic: port {port}, outside 0 to 65535"))) }
-    return dial_peer(net.join_host_port(ip.format(), port), cfg, limits(), stop)
+    if ips.len() == 0 { return Err(ConnError.Io(err: io.Error.data("quic: no address to dial"))) }
+    let mut peers = [string][]
+    for ip in ips { peers.push(net.join_host_port(ip.format(), port)) }
+    if peers.len() == 1 { return dial_peer(peers[0], cfg, limits(), stop) }
+    return dial_race(peers, cfg, limits(), stop)
 }
 
 fn dial_with(addr: string, cfg: ClientConfig, lim: Limits, stop: chan ()) -> Result[Conn, ConnError] {
