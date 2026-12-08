@@ -8,6 +8,7 @@ import "net"
 import "os"
 import "os/process"
 import "strings"
+import "sync"
 import "task"
 import "time"
 import "crypto/tls"
@@ -175,7 +176,14 @@ fn start_mute(g: task.Group, l: net.Listener, stop: chan ()) {
     // Redirects: within https, from https to http, from http to https.
     let hopped = c.post(base + "/hop", "text/plain", "body")?
     assert(strings.starts_with(hopped.body, "GET  - "), f"a 302 turns the POST into a GET: {hopped.body}")
-    let down = c.post(base + "/to-plain", "text/plain", "kept")?
+    // From https to http only with downgrade set (hunt-18, H18-6).
+    match c.post(base + "/to-plain", "text/plain", "kept") {
+        Ok(r)  => panic(f"followed from https to http: {r.body}")
+        Err(e) => assert(strings.contains(e.message(), "a redirect from https to http://"), e.message())
+    }
+    let mut lax = c.copy()
+    lax.downgrade = true
+    let down = lax.post(base + "/to-plain", "text/plain", "kept")?
     assert(down.body == "plain POST kept", f"https to http, a 307 keeps the POST: {down.body}")
     let up = c.get(plain_base + "/to-secure")?
     assert(strings.starts_with(up.body, "GET  - localhost:"), f"http to https: {up.body}")
@@ -196,7 +204,7 @@ fn start_mute(g: task.Group, l: net.Listener, stop: chan ()) {
     let mut down_auth = http.request("GET", base + "/to-plain-auth", "")?
     down_auth.headers.set("Authorization", "Bearer secret")
     down_auth.headers.set("Cookie", "session=1")
-    assert(c.send(down_auth)?.body == "-|-", "https to http gets no credentials")
+    assert(lax.send(down_auth)?.body == "-|-", "https to http gets no credentials")
     let mut up_auth = http.request("GET", plain_base + "/to-secure-auth", "")?
     up_auth.headers.set("Authorization", "Bearer secret")
     assert(c.send(up_auth)?.body == "-|-", "http to https is another origin too")
@@ -479,5 +487,60 @@ fn rest_of(c: mut tls.Conn) -> string => io.read_all(&c) or ""
     assert(time.since(before) < 5 * time.second, "the call ended with its timeout")
     close(stop)
     discard os.remove_all(dir)
+    return Ok
+}
+
+// A redirect to another place, as a handler gives it.
+struct Elsewhere : http.Handler {
+    to: string
+}
+
+fn (e: Elsewhere) handle(req: http.Request) -> http.Response {
+    let mut r = http.response(307, "")
+    r.headers.set("Location", e.to)
+    return r
+}
+
+// A plain http server that counts the requests it is sent.
+fn counting_plain(l: net.Listener, seen: sync.AtomicInt) {
+    loop {
+        let c = l.accept() or return
+        discard seen.add(1)
+        discard c.read(65536)
+        discard c.write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+    }
+}
+
+// A redirect from https to http is refused unless the client allows a
+// downgrade: the request, its custom headers and a 307's body would go
+// in clear (hunt-18, H18-6).
+@test fn a_redirect_from_https_to_http_is_refused_by_default() -> ()! {
+    let dir = pki() or return Ok
+    let plain = net.listen("127.0.0.1:0") or panic("listen")
+    let paddr = plain.addr()
+    let seen = sync.atomic(0)
+    let g = task.group()
+    let mut pl = Some(plain)
+    let counter = seen.copy()
+    g.start(fn() { if let Some(p) = pl.take() { counting_plain(p, counter.copy()) } })
+    let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
+    let l = listen("127.0.0.1:0", cfg)?
+    let port = port_of(l.addr())
+    let h = Elsewhere{ to: f"http://{paddr}/landing" }
+    let mut listener = Some(l)
+    g.start(fn() { if let Some(l) = listener.take() { discard serve(l, h) } })
+    let mut c = trusting(dir)?
+    let mut req = http.request("POST", f"https://localhost:{port}/", "secret-body")?
+    req.headers.set("X-Api-Key", "k-123")
+    match c.send(req.copy()) {
+        Ok(r)  => panic(f"followed to http: {r.status}")
+        Err(e) => assert(strings.contains(e.message(), "a redirect from https to http://"), e.message())
+    }
+    assert(seen.load() == 0, "the plain server was sent the request")
+    // Allowed, it is followed.
+    c.downgrade = true
+    assert(c.send(req)?.body == "ok", "followed with downgrade set")
+    assert(seen.load() == 1, "and sent once")
+    c.close()
     return Ok
 }
