@@ -38,8 +38,8 @@
 step 2, <code>Ip</code>, <code>parse_ip</code>, the classification and <code>read_host</code> (#1265),
 and x509 calling <code>parse_ip</code> (#1273); and U4, <code>url.parse</code> reading a
 numeric host as <code>read_host</code> does; step 3, <code>resolve</code> and <code>dial_ip</code>
-(#1286); step 4, the policy <code>Allow</code> (#1289); step 5, the clients.
-Step 6 is not built yet.</p>
+(#1286); step 4, the policy <code>Allow</code> (#1289); step 5, the clients
+(#1293); step 6, HTTP/3 under a policy. Every step is built.</p>
 <p>It answers a gap that soundness hunt 14 found beside its U4: std gave a
 program no way to ask whether an address is an internal one. Every
 program that must refuse internal addresses wrote its own string test,
@@ -185,13 +185,14 @@ each address, and <code>dial_ip</code> to one it keeps.</p>
 addresses <code>allows</code> keeps, one after another in <code>resolve</code>'s order as
 <code>net.dial</code> tries a name's (<code>Allow.allowed</code>, <code>net.dial_ips_until</code>).
 Never the name itself: a second lookup could give another address.</li>
-<li>No address allowed is an error that names the host and says the
-policy refused it. That error differs from a name that does not
-resolve (<code>NotFound</code>), and the difference tells whoever sees it that
-the name resolves to an internal address: a server that fetches on a
-user's behalf and relays its errors answers both with one message. The client does not try the name another way, nor
-go on to a redirect's next hop: a redirect to a denied address ends
-the call with that error, as the first request's would.</li>
+<li>No address allowed is an error that names the host and says the policy
+refused it. That error differs from a name that does not resolve
+(<code>NotFound</code>), and the difference tells whoever sees it that the name
+resolves to an internal address: a server that fetches on a user's
+behalf and relays its errors answers both with one message. The client
+does not try the name another way, nor go on to a redirect's next hop:
+a redirect to a denied address ends the call with that error, as the
+first request's would.</li>
 <li>The check runs on every connection: each redirect's, a retry's, and a
 pool's miss. A pooled connection is keyed by its origin and by the
 policy it was made under, so that a client given another policy, or a
@@ -296,8 +297,19 @@ as 127.0.0.1 is, deny alone, <code>allow_any</code>; an HTTP/2 connection not
 reused by a copy with another policy, nor with none; websocket and
 both of wss's schemes refused before TLS.</p>
 </li>
-<li><strong>HTTP/3</strong>, through quic, which resolves inside quic: with the
-quic package taking an address to dial.</li>
+<li>
+<p><strong>HTTP/3</strong>, through quic, which resolves inside quic: with the
+quic package taking an address to dial.</p>
+<p><em>Done.</em> quic's <code>dial_ip_until</code> (#1295) dials an address with no
+lookup. https's HTTP/3 path, under a policy, resolves the
+advertised authority, which may name another host than the origin,
+keeps what <code>allows</code> keeps and dials those by address in turn within
+<code>http3_timeout</code>; when the policy allows none, the origin stays on
+TCP under the same policy, and the advertisement is not marked
+broken. The HTTP/3 pool is keyed by origin and policy, as the
+HTTP/2 one. Test: HTTP/3 to the allowed address, and a copy under
+<code>allow_public</code> refused, with no HTTP/3 connection reused or dialed.</p>
+</li>
 </ol>
 <h2 id="choices-for-the-user"><a href="#choices-for-the-user">Choices for the user</a></h2>
 <ol>

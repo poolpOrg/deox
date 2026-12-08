@@ -157,20 +157,22 @@ version.</p>
 <pre>pub fn get(target: string) -&gt; <a href="net.http.html#Response">http.Response</a>!</pre>
 <p>GET with a client that trusts the system&#39;s roots. The roots are
 loaded and a connection made on every call: for more than a few,
-make a client(), which also keeps its HTTP/2 connections. It has no http.allow: it dials any address a
-name resolves to. A program that must not reach some addresses
-makes a client() of its own and sets its http.allow.</p>
+make a client(), which also keeps its HTTP/2 connections. It has no
+http.allow: it dials any address a name resolves to. A program that
+must not reach some addresses makes a client() of its own and sets
+its http.allow.</p>
 <h3 id="post"><a href="#post">fn post</a></h3>
 <pre>pub fn post(target: string, content_type: string, body: string) -&gt; <a href="net.http.html#Response">http.Response</a>!</pre>
-<p>POST with a client that trusts the system&#39;s roots. It has no http.allow: it dials any address a
-name resolves to. A program that must not reach some addresses
-makes a client() of its own and sets its http.allow.</p>
+<p>POST with a client that trusts the system&#39;s roots. It has no
+http.allow: it dials any address a name resolves to. A program that
+must not reach some addresses makes a client() of its own and sets
+its http.allow.</p>
 <h3 id="get_ctx"><a href="#get_ctx">fn get_ctx</a></h3>
 <pre>pub fn get_ctx(ctx: <a href="context.html#Context">context.Context</a>, target: string) -&gt; <a href="net.http.html#Response">http.Response</a>!</pre>
 <p>GET with a client that trusts the system&#39;s roots, given up once ctx
-is done. It has no http.allow: it dials any address a
-name resolves to. A program that must not reach some addresses
-makes a client() of its own and sets its http.allow.</p>
+is done. It has no http.allow: it dials any address a name resolves
+to. A program that must not reach some addresses makes a client() of
+its own and sets its http.allow.</p>
 <h3 id="server"><a href="#server">fn server</a></h3>
 <pre>pub fn server() -&gt; <a href="#Server">Server</a></pre>
 <p>The settings serve uses: those of http.server() and
@@ -252,9 +254,10 @@ client&#39;s own timeout.</p>
     /// Whether a request goes over HTTP/3 to an origin that advertised
     /// it (Alt-Svc): true by default, for a Config whose roots QUIC can
     /// read (roots_file, or the system&#39;s) and that has no certificate
-    /// of the client&#39;s. A client with an http.allow goes over TCP
-    /// whatever this says: QUIC looks the name up where no policy sees
-    /// the address.
+    /// of the client&#39;s. A client with an http.allow dials, over
+    /// HTTP/3, only the addresses of the advertised authority its
+    /// policy allows, by address; when it allows none, the origin stays
+    /// on TCP, under the same policy.
     pub http3: bool
     /// How long the QUIC handshake to an advertised origin has before
     /// the request goes over TCP, and HTTP/3 is not tried there again
