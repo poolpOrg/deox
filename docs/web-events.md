@@ -147,7 +147,7 @@ A:
 ui.div([
     ui.attr("tabindex", "0"),
     ui.on_event("keydown", fn(e) => Key(name: e.key, shift: e.shift, ctrl: e.ctrl || e.meta)),
-    ui.prevent_keys(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Ctrl+s", "Ctrl+z"]),
+    ui.prevent_keys(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Mod+s", "Mod+z"]),
 ], cells(g))
 ```
 
@@ -157,7 +157,7 @@ B:
 ui.div([
     ui.attr("tabindex", "0"),
     ui.on_keyboard("keydown", fn(k: ui.Keyboard) => Key(name: k.key, shift: k.keys.shift, ctrl: k.keys.ctrl || k.keys.meta)),
-    ui.prevent_keys(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Ctrl+s", "Ctrl+z"]),
+    ui.prevent_keys(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Mod+s", "Mod+z"]),
 ], cells(g))
 ```
 
@@ -170,7 +170,7 @@ ui.div([
         name: ev.get("key").as_string() or "",
         shift: ev.get("shiftKey").as_bool() or false,
         ctrl: (ev.get("ctrlKey").as_bool() or false) || (ev.get("metaKey").as_bool() or false))),
-    ui.prevent_keys(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Ctrl+s", "Ctrl+z"]),
+    ui.prevent_keys(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Mod+s", "Mod+z"]),
 ], cells(g))
 ```
 
@@ -222,7 +222,9 @@ it names exists. page_wasi.dx's `focus`, page_other.dx's stub and the
   copying and parsing is reached from the loop for every page, so the
   compiler keeps it. Merging A should make that code reached only
   through `on_event`, so that the 5 KB goes to the pages that ask.
-  These figures are of the branch's own commit. Main's pages are
+  The handler `on_event` makes would decode the record itself, so
+  that only a page that names `on_event` keeps the decoding (the main
+  lane's way). These figures are of the branch's own commit. Main's pages are
   smaller since (docs/web-page-size.md), and the merge measures again.
 - **B.** A's code, plus one struct, one constructor function and one
   copying path a kind (pointer, keyboard, wheel). Not measured:
@@ -297,17 +299,24 @@ cheaper of the two as soon as a handler reads two fields.
      events have updated the model before the submission fires.
    - The one case it misses is a decision that depends on the
      submitting event's own data. That would be the reason for E
-     later, not now. `stopPropagation` is a question for std/ui
-   alone: its listener is the mount's, and std/ui walks the tree to
-   the target itself. So a "this handler only" attribute,
-   `ui.stop(name)`, would end the walk at that element, with no DOM
-   call.
+     later, not now.
+
+   `stopPropagation` is a question for std/ui alone: its listener is
+   the mount's, and std/ui walks the tree to the target itself. So a
+   "this handler only" attribute, `ui.stop(name)`, would end that walk
+   at the element, with no DOM call. Listeners outside the mount (the
+   page's own, `ui.on_window`'s) still hear the event.
+
+   `ui.prevent_keys` names keys as the event's `key` does, a modifier
+   before it with `+`: `Ctrl+s`, `Shift+Tab`. `Mod` is Cmd on macOS and
+   Ctrl elsewhere, so `Mod+s` is the save key on each.
 
 3. **Focus and scroll.**
    - (F) Commands, as `ui.push_url` and `ui.after` are: `ui.focus(id)`,
      `ui.blur(id)` and `ui.scroll_into_view(id)`. Their shape, as the
      main lane would have it:
-     - `id` is the element's `ui.id(...)`, the key the diff uses;
+     - `id` is the element's id attribute, `ui.id(...)`, looked up in
+       the page as examples/todo's focus does now;
      - each runs after the turn's patch, so an element the update just
        made exists;
      - an id that is not there is ignored, not a panic, since the same
