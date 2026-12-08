@@ -134,7 +134,7 @@ fn (t: Table) column(name: string) -> Result[int, CsvError] {
     return Err(NoColumn(name))
 }
 
-fn cell(row: List[string], col: int) -> borrow string => row.get(col) or ""
+fn cell(row: List[string], col: int) -> string => row.get(col) or ""
 
 // numeric says every cell of the column that is not empty is a number,
 // and that there is one.

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/poolpOrg/deox/internal/cgen"
 )
 
 // fakeDeox stands in for the compiler: `web -o DIR main.dx` fails on a
@@ -85,8 +87,12 @@ func newTestServer(t *testing.T, o options) *httptest.Server {
 var pageStd = map[string][]byte{"dom/dom_wasi.js": []byte("DOM"), "js/js_wasi.js": []byte("JS")}
 
 // pageJSHeader is X-Deox-JS for a program that says PAGE: each file's
-// path and its content hash.
-var pageJSHeader = "dom/dom_wasi.js@" + jsVersion(pageStd) + ",js/js_wasi.js@" + jsVersion(pageStd)
+// path and the version of the set.
+var pageJSHeader = "dom/dom_wasi.js@" + pageVersion + ",js/js_wasi.js@" + pageVersion
+
+// pageVersion is the version of what a service given pageStd serves:
+// those files, the host and the test runner.
+var pageVersion = jsVersion(servedJS(pageStd))
 
 // postJSON sends a body as JSON, as the page sends a program of several
 // files.
@@ -118,6 +124,9 @@ func TestCompilePageJS(t *testing.T) {
 		}
 		if got := resp.Header.Get("X-Deox-JS"); got != pageJSHeader {
 			t.Errorf("X-Deox-JS %q (cache %s)", got, want)
+		}
+		if got := resp.Header.Get("X-Deox-Version"); got != pageVersion {
+			t.Errorf("X-Deox-Version %q, want %q (cache %s)", got, pageVersion, want)
 		}
 		if got := resp.Header.Get("X-Cache"); got != want {
 			t.Errorf("X-Cache %q, want %s", got, want)
@@ -155,7 +164,7 @@ func TestStdJS(t *testing.T) {
 		body, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, string(body), resp.Header
 	}
-	v := jsVersion(pageStd)
+	v := pageVersion
 	dom := "/api/js/" + v + "/dom/dom_wasi.js"
 	code, body, h := get(dom)
 	if code != http.StatusOK || body != "DOM" || !strings.HasPrefix(h.Get("Content-Type"), "text/javascript") || h.Get("Access-Control-Allow-Origin") != "*" {
@@ -169,7 +178,25 @@ func TestStdJS(t *testing.T) {
 	if code, body, _ := get("/api/js/" + v + "/js/js_wasi.js"); code != http.StatusOK || body != "JS" {
 		t.Errorf("a second file of the same version: status %d, body %q", code, body)
 	}
-	other := jsVersion(map[string][]byte{"dom/dom_wasi.js": []byte("old DOM"), "js/js_wasi.js": []byte("JS")})
+	// The host and the test runner, which imports ./deox_host.js, are
+	// of the same version: a page runs a module with the host of its
+	// build.
+	for name, want := range map[string]string{"deox_host.js": cgen.WebHost(), "deox_test.js": cgen.WebTests()} {
+		code, body, h := get("/api/js/" + v + "/" + name)
+		if code != http.StatusOK || body != want || !strings.Contains(h.Get("Cache-Control"), "immutable") {
+			t.Errorf("%s at the version: status %d, %d bytes, Cache-Control %q", name, code, len(body), h.Get("Cache-Control"))
+		}
+	}
+	if !strings.Contains(cgen.WebTests(), `"./deox_host.js"`) {
+		t.Errorf("deox_test.js no longer imports ./deox_host.js, which the versioned directory serves beside it")
+	}
+	// The fixed paths stay for a page from before, asked again each time.
+	for _, path := range []string{"/api/host.js", "/api/deox_host.js", "/api/deox_test.js"} {
+		if code, _, h := get(path); code != http.StatusOK || h.Get("Cache-Control") != "no-cache" {
+			t.Errorf("%s: status %d, Cache-Control %q", path, code, h.Get("Cache-Control"))
+		}
+	}
+	other := jsVersion(servedJS(map[string][]byte{"dom/dom_wasi.js": []byte("old DOM"), "js/js_wasi.js": []byte("JS")}))
 	// Each of these names no file, or the set at another version: an
 	// unversioned path, a stale version, a path out of the copy.
 	for _, path := range []string{"/api/js/", "/api/js/dom/dom_wasi.js", "/api/js/" + other + "/dom/dom_wasi.js",
@@ -722,6 +749,121 @@ func TestTestsJS(t *testing.T) {
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/javascript") || !strings.Contains(string(body), want) {
 			t.Errorf("%s: status %d, Content-Type %q, holds %q: %v", path, resp.StatusCode, resp.Header.Get("Content-Type"), want, strings.Contains(string(body), want))
+		}
+	}
+}
+
+// TestWarm: the page programs under -warm are built in the background
+// once the first build has ended, kept in the cache past what evicts
+// a visitor's entries, keyed as the page's JSON body of the same files,
+// built again when their files change; what cannot be read or built is
+// counted and the service goes on.
+func TestWarm(t *testing.T) {
+	dir := t.TempDir()
+	write := func(path, text string) {
+		t.Helper()
+		full := filepath.Join(dir, path)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("web/page.dx", "// PAGE\n")
+	write("web/page_wasi.dx", "fn main() {}\n")
+	write("web/page_test.dx", "BADPKG: a test, which the warm-up leaves out\n")
+	write("broken/page.dx", "BADPKG\n")
+	write("notes.txt", "not a program\n")
+	// A link among a program's files: the program is refused whole.
+	write("linked/page.dx", "// PAGE\n")
+	if err := os.Symlink(filepath.Join(dir, "web", "page_wasi.dx"), filepath.Join(dir, "linked", "page_wasi.dx")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "web"), filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	srv := newTestServer(t, options{StdJS: pageStd, Warm: dir, WarmAfter: time.Hour, WarmEvery: 100 * time.Millisecond, Cache: 1,
+		Revision: filepath.Join(t.TempDir(), "REVISION")})
+	health := func() string {
+		t.Helper()
+		resp, err := http.Get(srv.URL + "/api/health")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		return string(body)
+	}
+	waitFor := func(want string) {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); !strings.Contains(health(), want); time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("health never said %q: %q", want, health())
+			}
+		}
+	}
+	// Nothing before the first build ends, which after a deploy is the
+	// updater's check: the warm-up must not hold the slot it waits on.
+	time.Sleep(300 * time.Millisecond)
+	if body := health(); !strings.Contains(body, "\nwarmed 0\nwarm_failed 0\n") {
+		t.Fatalf("the warm-up started before the first build: %q", body)
+	}
+	post(t, srv, "/api/compile", "fn main() {}\n")
+	waitFor("\nwarmed 1\n")
+	if body := health(); strings.Contains(body, "\nwarm_failed 0\n") || strings.Contains(body, "\nwarm_failed 1\n") {
+		t.Errorf("the broken program and the one with a link were not both counted: %q", body)
+	}
+	page := `{"files": {"page.dx": "// PAGE\n", "page_wasi.dx": "fn main() {}\n"}}`
+	// Two visitor builds go through a cache of one entry; the warmed
+	// program stays.
+	post(t, srv, "/api/compile", "fn main() { 1 }\n")
+	post(t, srv, "/api/compile", "fn main() { 2 }\n")
+	resp, body := postJSON(t, srv, "/api/compile", page)
+	if resp.Header.Get("X-Cache") != "hit" || body != "fake wasm" || resp.Header.Get("X-Deox-JS") != pageJSHeader {
+		t.Errorf("the warmed program: X-Cache %q, body %q, X-Deox-JS %q", resp.Header.Get("X-Cache"), body, resp.Header.Get("X-Deox-JS"))
+	}
+	// Its file changes, as a commit that moves only examples/ changes
+	// it: the next pass builds it again, and the old entry goes.
+	write("web/page_wasi.dx", "fn main() { 3 }\n")
+	waitFor("\nwarmed 2\n")
+	resp, _ = postJSON(t, srv, "/api/compile", `{"files": {"page.dx": "// PAGE\n", "page_wasi.dx": "fn main() { 3 }\n"}}`)
+	if resp.Header.Get("X-Cache") != "hit" {
+		t.Errorf("the changed program: X-Cache %q", resp.Header.Get("X-Cache"))
+	}
+	resp, _ = postJSON(t, srv, "/api/compile", page)
+	if resp.Header.Get("X-Cache") != "miss" {
+		t.Errorf("the program as it was: X-Cache %q, after its files changed", resp.Header.Get("X-Cache"))
+	}
+}
+
+// TestWarmAfter: with no build to wait for, the warm-up starts after
+// WarmAfter all the same; a warm directory that is not there is
+// counted, and the service serves.
+func TestWarmAfter(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "web"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "web", "page.dx"), []byte("// PAGE\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ warm, want string }{{dir, "\nwarmed 1\n"}, {filepath.Join(dir, "missing"), "\nwarm_failed 1\n"}} {
+		srv := newTestServer(t, options{StdJS: pageStd, Warm: c.warm, WarmAfter: 50 * time.Millisecond, WarmEvery: time.Hour,
+			Revision: filepath.Join(t.TempDir(), "REVISION")})
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			resp, err := http.Get(srv.URL + "/api/health")
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if strings.Contains(string(body), c.want) {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: health never said %q: %q", c.warm, c.want, body)
+			}
 		}
 	}
 }

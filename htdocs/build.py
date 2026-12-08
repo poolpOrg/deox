@@ -682,16 +682,39 @@ def doc_exercises():
     return out
 
 
+def page_programs():
+    """The page programs of examples/ (docs/playground-pages.md): each
+    directory with a _wasi.dx file, by its path, with its files but the
+    tests, the one named after the directory first, or else its first
+    _wasi.dx. The playground opens such a program as a whole, a tab a
+    file, and runs it in a frame."""
+    out = {}
+    for name in sorted(os.listdir(os.path.join(ROOT, "examples"))):
+        d = os.path.join("examples", name)
+        if not os.path.isdir(os.path.join(ROOT, d)):
+            continue
+        dx = sorted(n for n in os.listdir(os.path.join(ROOT, d)) if n.endswith(".dx") and not n.endswith("_test.dx"))
+        wasi = [n for n in dx if n.endswith("_wasi.dx")]
+        if not wasi:
+            continue
+        main = name + ".dx" if name + ".dx" in dx else wasi[0]
+        out[d] = [os.path.join(d, n) for n in [main] + [n for n in dx if n != main]]
+    return out
+
+
 def build_examples(site):
     """examples/index.json: what the playground offers, whether each
     program builds for the browser (wasi/wasm32), and its preset."""
     given = presets()
     first = first_programs()
+    pages = page_programs()
     files = sorted(os.listdir(os.path.join(ROOT, "examples")))
     programs = []
     for name in files:
         if name.endswith(".dx"):
             programs.append(os.path.join("examples", name))
+        elif os.path.join("examples", name) in pages:
+            continue
         elif os.path.isdir(os.path.join(ROOT, "examples", name)):
             for sub in sorted(os.listdir(os.path.join(ROOT, "examples", name))):
                 if sub.endswith(".dx"):
@@ -731,6 +754,22 @@ def build_examples(site):
         index.append(entry)
         site.programs[path] = entry
         if not path.startswith("htdocs/"):
+            site.add(path)
+    for d, members in pages.items():
+        # A page program is built as a package (deox web DIR) and sent
+        # whole: its entry is the directory, and each of its files
+        # opens it, at that file's tab.
+        r = subprocess.run([site.deox, "check", "-target", "wasi/wasm32", d], cwd=ROOT, capture_output=True, text=True)
+        entry = {"name": os.path.basename(d), "file": d, "files": members, "title": first_comment(os.path.join(ROOT, members[0])),
+                 "wasm": r.returncode == 0, "kind": "page"}
+        if d in first:
+            entry["first"], entry["title"] = first.pop(d)
+        if d in given:
+            entry["preset"] = given.pop(d)
+        index.append(entry)
+        site.programs[d] = entry
+        for path in members:
+            site.programs[path] = entry
             site.add(path)
     for d, ex in doc_exercises().items():
         # An exercise is built with its tests (deox web -test): what the

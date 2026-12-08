@@ -17,10 +17,13 @@ import (
 // simdFirstSrc calls load_first and store_first on a slice the C of
 // simdFirstEdge builds: tail and put as any function has them, tail512
 // and put512 in a function with AVX-512, where they are masked moves
-// (docs/simd-masked.md). whole is a load of all 64 lanes, which the
+// (docs/simd-masked.md), called only where the CPU has it, as
+// cpu.avx512() would say (edge_avx512: a program cannot import
+// internal/cpu). whole is a load of all 64 lanes, which the
 // harness gives a slice that lies about its length, to plant an
 // over-read that ASan must see.
-const simdFirstSrc = `extern "c" fn edge_run() -> int
+const simdFirstSrc = `extern "c" fn edge_run(avx512: bool) -> int
+extern "c" fn edge_avx512() -> bool
 
 fn tail(xs: []u8, n: int) -> Simd[u8, 64] => Simd[u8, 64].load_first(xs, xs.len() - n, n)
 fn put(v: Simd[u8, 64], ys: mut []u8, n: int) { v.store_first(&ys, ys.len() - n, n) }
@@ -35,10 +38,19 @@ fn main() {
     let ws: List[u32] = List.filled(4, 1 as u32)
     put(tail(xs[..], 3), &xs[..], 3)
     discard whole(xs[..])
-    put512(tail512(xs[..], 3), &xs[..], 3)
-    discard words512(ws[..], 2)
+    // The @cpu("avx512") functions only where the CPU has it: elsewhere a
+    // call of one panics (DX_CPU_NEED), and the runner says so, rather
+    // than passing in silence. The harness runs them on the same answer.
+    let mut avx512 = false
+    unsafe { avx512 = edge_avx512() }
+    if avx512 {
+        put512(tail512(xs[..], 3), &xs[..], 3)
+        discard words512(ws[..], 2)
+    } else {
+        println("no avx512: the masked moves are not run")
+    }
     let mut r = 0
-    unsafe { r = edge_run() }
+    unsafe { r = edge_run(avx512) }
     println(f"{r} wrong")
 }
 `
@@ -71,7 +83,10 @@ static dx_int edge_check(edge_ld ld, edge_st st, unsigned char *end) {
 	}
 	return wrong;
 }
-dx_int edge_run(void) {
+/* What cpu.avx512() answers: the runtime's word of features, which
+ * DEOX_CPU masks. */
+bool edge_avx512(void) { return DX_CPU_KERNELS && (dx_cpu_word() & DX_CPU_AVX512) != 0; }
+dx_int edge_run(bool avx512) {
 	long ps = sysconf(_SC_PAGESIZE);
 	unsigned char *base = mmap(NULL, 2 * ps, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 	if (base == MAP_FAILED || mprotect(base + ps, ps, PROT_NONE) != 0) return -1;
@@ -83,7 +98,7 @@ dx_int edge_run(void) {
 		return sink.a[0];
 	}
 	dx_int wrong = edge_check(dxe_main_f_tail, dxe_main_f_put, base + ps) + edge_check(dxe_main_f_tail, dxe_main_f_put, heap + 64);
-	if (getenv("EDGE_AVX512")) {
+	if (avx512) {
 		wrong += edge_check(dxe_main_f_tail512, dxe_main_f_put512, base + ps) + edge_check(dxe_main_f_tail512, dxe_main_f_put512, heap + 64);
 		unsigned int *w = (unsigned int *)(base + ps) - 3;
 		w[0] = 7; w[1] = 8; w[2] = 9;
@@ -97,6 +112,10 @@ dx_int edge_run(void) {
 	return wrong;
 }
 `
+
+// noAVX512 is the line simdFirstSrc prints where the CPU has no
+// AVX-512, before its count.
+const noAVX512 = "no avx512: the masked moves are not run\n"
 
 func hostAVX512(t *testing.T) bool {
 	t.Helper()
@@ -143,11 +162,19 @@ func TestSimdFirstEdge(t *testing.T) {
 	run := func(t *testing.T, bin string, env ...string) (string, error) {
 		cmd := exec.Command(bin)
 		cmd.Env = append(append(os.Environ(), "ASAN_OPTIONS=detect_leaks=0"), env...)
-		if avx {
-			cmd.Env = append(cmd.Env, "EDGE_AVX512=1")
-		}
 		out, err := cmd.CombinedOutput()
-		return string(out), err
+		// Where the CPU has no AVX-512 the program says it ran only the
+		// baseline forms: logged, so that the skip shows.
+		text, skipped := strings.CutPrefix(string(out), noAVX512)
+		if skipped {
+			t.Logf("%s", strings.TrimSpace(noAVX512))
+		}
+		// The program decides alone: on a host with AVX-512, and no mask
+		// asked for, a "no" is the detection broken.
+		if skipped && avx && os.Getenv("DEOX_CPU") == "" {
+			t.Errorf("the CPU has AVX-512 but the program ran without it")
+		}
+		return text, err
 	}
 	var compilers []string
 	for _, cc := range []string{"gcc", "clang"} {

@@ -1062,23 +1062,24 @@ transform at every odd length to 301 and at 1001, 2187, 3125, 4095,
 test against NumPy's vectors passes as before. f32 kept the complex
 path until its lanes came, in the last PR (below).
 
-Measured with one process, as the minimum of five runs taken in turn
-with main and with the scalar passes, at a load average of 2 to 3. The
-times are main's and then this PR's, in µs:
+Re-timed on 2026-12-08 with #1354's aligned Lists applied to the
+compiler at both commits compared ("Re-timed on aligned Lists", below),
+one process, the minimum of five runs taken in turn, at a load average
+of 7 to 9, C backend. The times are main's and then this PR's, in µs:
 
 | n | forward | inverse | forward, times | inverse, times |
 |---:|---:|---:|---:|---:|
-| 625 | 3.33, 2.34 | 3.33, 1.92 | 1.42 | 1.73 |
-| 945 | 7.09, 5.24 | 7.24, 4.88 | 1.35 | 1.48 |
-| 1001 | 11.18, 7.13 | 11.13, 8.19 | 1.57 | 1.36 |
-| 3125 | 21.00, 14.57 | 21.00, 11.65 | 1.44 | 1.80 |
-| 4095 | 39.45, 28.32 | 39.64, 28.06 | 1.39 | 1.41 |
-| 15015 | 181.32, 122.54 | 183.12, 128.23 | 1.48 | 1.43 |
-| 45045 | 580.09, 387.89 | 594.47, 404.44 | 1.50 | 1.47 |
+| 625 | 3.37, 2.36 | 3.42, 1.96 | 1.43 | 1.74 |
+| 945 | 7.25, 5.20 | 7.24, 5.26 | 1.39 | 1.38 |
+| 1001 | 11.24, 7.16 | 11.50, 8.45 | 1.57 | 1.36 |
+| 3125 | 21.15, 14.58 | 21.53, 11.98 | 1.45 | 1.80 |
+| 4095 | 39.59, 27.98 | 40.21, 28.82 | 1.41 | 1.40 |
+| 15015 | 181.08, 121.15 | 183.43, 132.94 | 1.49 | 1.38 |
+| 45045 | 580.89, 396.58 | 615.68, 417.55 | 1.46 | 1.47 |
 
-And for the powers of three, which take radix 3 alone, at a load of 3:
-2187 forward 1.32 and inverse 1.97 times, 59049 forward 1.35 and
-inverse 2.13 times.
+And for the powers of three, which take radix 3 alone, at a load of 3,
+before #1354 and not timed again: 2187 forward 1.32 and inverse 1.97
+times, 59049 forward 1.35 and inverse 2.13 times.
 
 *PR two, done.* The odd DCT-II's Makhoul sequence is real, so its
 transform is a real transform of n:
@@ -1102,19 +1103,22 @@ Both pinned hashes are pinned anew, the same under C and LLVM:
 - the transforms', for that reorder of the real inverse;
 - the cosine transforms', for the passes.
 
-The types I and IV's hash does not move. Measured as above, against
-main, at a load average of 3.5, in µs, main's and then this PR's:
+The types I and IV's hash does not move. Re-timed on 2026-12-08 with #1354's aligned Lists applied to the
+compiler at both commits compared ("Re-timed on aligned Lists", below),
+one process, the minimum of five runs taken in turn, at a load average
+of 7 to 9, C backend. In µs, main's and
+then this PR's:
 
 | n | DCT-II | DCT-III | DST-II | DST-III |
 |---:|---:|---:|---:|---:|
-| 945 | 9.86, 6.27 (1.57) | 8.73, 6.46 (1.35) | 10.38, 6.54 (1.59) | 8.99, 6.63 (1.36) |
-| 1001 | 14.05, 8.15 (1.72) | 12.80, 9.98 (1.28) | 14.33, 8.45 (1.70) | 13.12, 10.19 (1.29) |
-| 3125 | 30.16, 18.12 (1.66) | 25.99, 16.80 (1.55) | 30.81, 19.11 (1.61) | 26.97, 17.39 (1.55) |
-| 4095 | 52.13, 33.04 (1.58) | 46.53, 35.12 (1.32) | 52.21, 34.13 (1.53) | 47.41, 36.19 (1.31) |
-| 15015 | 228.71, 139.70 (1.64) | 217.52, 155.75 (1.40) | 240.29, 142.26 (1.69) | 211.03, 160.13 (1.32) |
-| 45045 | 714.06, 444.04 (1.61) | 654.56, 478.20 (1.37) | 716.60, 456.56 (1.57) | 677.09, 489.40 (1.38) |
+| 945 | 10.09, 6.52 (1.55) | 8.91, 6.39 (1.39) | 10.48, 7.19 (1.46) | 8.98, 6.66 (1.35) |
+| 1001 | 14.25, 8.65 (1.65) | 12.82, 10.08 (1.27) | 14.68, 8.87 (1.66) | 12.95, 10.11 (1.28) |
+| 3125 | 30.86, 19.17 (1.61) | 25.94, 16.59 (1.56) | 31.68, 19.74 (1.60) | 26.57, 17.13 (1.55) |
+| 4095 | 52.25, 34.34 (1.52) | 46.07, 36.05 (1.28) | 53.32, 35.16 (1.52) | 47.61, 36.12 (1.32) |
+| 15015 | 230.99, 143.08 (1.61) | 205.92, 156.42 (1.32) | 235.48, 147.32 (1.60) | 208.80, 159.81 (1.31) |
+| 45045 | 786.43, 498.83 (1.58) | 752.72, 515.78 (1.46) | 806.27, 506.35 (1.59) | 709.84, 519.64 (1.37) |
 
-The odd DCT-II of 4095 goes from main's 52.1 µs to 33.0 µs in this
+The odd DCT-II of 4095 goes from main's 52.2 µs to 34.3 µs in this
 run. When this step was planned, at a load of 11, it was 61.1 µs
 against 17.8 µs for the even 4096, so it is still about twice the even
 one. An even DCT-II takes its transform of n/2 and step 2's one vector
@@ -1131,20 +1135,22 @@ the inverse of f32's own spectrum: worst 1.41 and 1.74 of the bound's
 unit, under its 3. The DCT's f32 test stays at 2.14, under its 4.
 f32's bits are pinned nowhere: every pinned hash is of float's.
 
-Measured as above, against main, at a load average of 7 to 8, in µs,
-main's and then this PR's:
+Re-timed on 2026-12-08 with #1354's aligned Lists applied to the
+compiler at both commits compared ("Re-timed on aligned Lists", below),
+one process, the minimum of five runs taken in turn, at a load average
+of 7 to 9, C backend. In µs, main's and then this PR's:
 
 | n | real | inverse | DCT-II | DCT-III |
 |---:|---:|---:|---:|---:|
-| 945 | 5.38, 4.91 (1.10) | 5.35, 4.49 (1.19) | 8.11, 6.32 (1.28) | 7.11, 5.95 (1.19) |
-| 1001 | 11.38, 6.59 (1.73) | 11.54, 8.36 (1.38) | 14.04, 7.77 (1.81) | 13.12, 9.28 (1.41) |
-| 3125 | 18.40, 13.71 (1.34) | 18.64, 10.70 (1.74) | 26.60, 17.46 (1.52) | 23.92, 14.95 (1.60) |
-| 4095 | 27.85, 24.92 (1.12) | 30.01, 28.23 (1.06) | 40.98, 30.06 (1.36) | 35.34, 33.58 (1.05) |
-| 15015 | 134.12, 103.40 (1.30) | 145.28, 113.94 (1.28) | 174.92, 123.29 (1.42) | 162.23, 135.56 (1.20) |
-| 45045 | 360.98, 313.43 (1.15) | 371.04, 344.69 (1.08) | 505.00, 401.84 (1.26) | 491.35, 422.20 (1.16) |
+| 945 | 5.48, 4.89 (1.12) | 5.50, 4.56 (1.21) | 8.38, 6.52 (1.29) | 7.08, 6.29 (1.13) |
+| 1001 | 11.32, 6.56 (1.73) | 11.30, 7.82 (1.45) | 15.27, 7.84 (1.95) | 13.04, 9.30 (1.40) |
+| 3125 | 18.46, 13.51 (1.37) | 18.67, 10.97 (1.70) | 29.54, 18.69 (1.58) | 23.57, 15.71 (1.50) |
+| 4095 | 27.96, 25.03 (1.12) | 28.39, 26.47 (1.07) | 39.91, 30.02 (1.33) | 34.62, 33.12 (1.05) |
+| 15015 | 136.99, 105.32 (1.30) | 136.86, 115.80 (1.18) | 180.58, 122.22 (1.48) | 160.13, 134.72 (1.19) |
+| 45045 | 380.28, 332.15 (1.14) | 372.33, 359.76 (1.03) | 507.90, 394.09 (1.29) | 440.25, 409.69 (1.07) |
 
-f32 gains less than f64, and three figures are under 1.1 times. All
-three are 4095's or 45045's.
+f32 gains less than f64, and four figures are under 1.1 times. All
+four are 4095's or 45045's: the inverse and the DCT-III at each.
 - **The last pass:** radix 13, with one sequence, so it runs scalar.
 - **The pass before it:** thirteen sequences. f32's eight lanes take
   eight of them and leave five to the scalar loop, where f64's four
@@ -1188,19 +1194,21 @@ IR does (TestNoFPContract). So the bits are the baseline's.
 TestCpuKernels runs std/fft's every test under no mask, -avx512, -avx2
 and none, the pinned hashes among them, and all pass.
 
-Measured against main, one process, the minimum of five runs taken in
-turn, at a load average of 4.5. The times are main's then these, in µs:
+Re-timed on 2026-12-08 with #1354's aligned Lists applied to the
+compiler at both commits compared ("Re-timed on aligned Lists", below),
+one process, the minimum of five runs taken in turn, at a load average
+of 7 to 9, C backend. The times are main's then these, in µs:
 
 | n | complex f64 | real f64 | complex f32 | real f32 |
 |---:|---:|---:|---:|---:|
-| 945 | 7.54, 6.21 (1.21) | 5.27, 4.79 (1.10) | 5.60, 5.03 (1.11) | 4.72, 4.57 (1.03) |
-| 1024 | 5.16, 3.51 (1.47) | 2.82, 1.92 (1.47) | 3.02, 2.32 (1.30) | 1.89, 1.38 (1.37) |
-| 4095 | 41.35, 31.18 (1.33) | 28.30, 23.82 (1.19) | 28.68, 24.22 (1.18) | 24.36, 22.82 (1.07) |
-| 4096 | 26.18, 17.55 (1.49) | 12.53, 8.52 (1.47) | 12.78, 9.40 (1.36) | 7.24, 4.98 (1.45) |
-| 65536 | 631.62, 440.08 (1.44) | 309.74, 222.47 (1.39) | 450.29, 340.51 (1.32) | 232.54, 167.88 (1.39) |
-| 2^20 | 16457, 13434 (1.23) | 9046, 7239 (1.25) | 10860, 8529 (1.27) | 6764, 5669 (1.19) |
+| 945 | 7.56, 6.17 (1.23) | 5.32, 4.87 (1.09) | 5.59, 5.08 (1.10) | 4.77, 4.60 (1.04) |
+| 1024 | 5.02, 3.46 (1.45) | 2.77, 1.88 (1.47) | 3.04, 2.33 (1.30) | 1.95, 1.39 (1.40) |
+| 4095 | 41.28, 31.25 (1.32) | 28.19, 23.60 (1.19) | 28.72, 24.37 (1.18) | 24.30, 22.93 (1.06) |
+| 4096 | 26.04, 18.02 (1.45) | 13.19, 8.10 (1.63) | 12.95, 9.39 (1.38) | 7.34, 4.85 (1.51) |
+| 65536 | 621.66, 433.33 (1.43) | 313.23, 223.83 (1.40) | 449.34, 337.36 (1.33) | 234.92, 169.53 (1.39) |
+| 2^20 | 16491, 13565 (1.22) | 9322, 7401 (1.26) | 11102, 8804 (1.26) | 6893, 5743 (1.20) |
 
-Complex 4096 at 17.6 µs is about 1.07 times SciPy's 16.4 of 2026-11-30.
+Complex 4096 at 18.0 µs is about 1.10 times SciPy's 16.4 of 2026-11-30.
 That ratio is of a time taken at a load of 14 to 19, which flatters
 std/fft. The odd lengths gain least. Their generic passes go scalar
 where their sequences run out, and the checks are still in every
@@ -1241,7 +1249,9 @@ The powers of two now split almost none in the complex transform. The
 odd lengths still split thousands, from their strides, not from where
 their scratch lies.
 
-The old tables hold. Every gain they report is there, and most
+The tables of step 6b's three PRs and of the AVX kernels, above, now
+hold these figures; what they held before, timed without #1354, is in
+the history of this file. Every gain those reported is there, and most
 ratios are within 0.05 of what they said. These cells moved by about
 0.1 or more, as the old ratio and then the new:
 
@@ -1259,7 +1269,7 @@ ratios are within 0.05 of what they said. These cells moved by about
 | AVX kernels | real 4096 | 1.47 | 1.63 |
 
 So the f32 forms of 4095 and 45045 gain even less than their table
-said: the inverse at 45045 is 1.03 and the DCT-III 1.07. In the
+said before: the inverse at 45045 is 1.03 and the DCT-III 1.07. In the
 "Where it stands" table above, three times were corrected, marked (*).
 
 ## Open questions

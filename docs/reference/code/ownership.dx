@@ -12,7 +12,7 @@ fn (f: own File) drop() => println(f"closed {f.name}")
 fn length(s: string) -> int => s.len()                // borrows s
 fn append(buf: mut string, s: string) => buf.push(s)  // lent to change it
 fn close(f: File) => drop(f)                          // kept: moved in
-fn first(xs: []string) -> borrow string => xs[0]      // a borrow out of xs
+fn first(xs: []string) -> string => xs[0]             // a borrow out of xs
 
 fn main() {
     let s = "hello"

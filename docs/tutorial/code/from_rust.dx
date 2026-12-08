@@ -52,7 +52,7 @@ fn append(buf: mut string, s: string) => buf.push(s)
 
 fn consume(s: string) -> int => s.len()
 
-fn first(xs: []string) -> borrow string => xs[0]
+fn first(xs: []string) -> string => xs[0]
 
 fn total[T: Area](xs: []T) -> float {
     let mut sum = 0.0
