@@ -129,6 +129,193 @@ func TestWebPageBudget(t *testing.T) {
 	}
 }
 
+// The most code, in bytes of the module's code section, that the
+// instances made for one child component's message type may come to
+// on testdata/uinested's page: every function whose name carries the
+// type, std/ui's element functions, el, map's walk from the child's
+// messages to its parent's, and List's clone, drop and iteration of
+// its nodes and attributes. Each is what that type cost when the
+// budget was set, plus about one percent (docs/web-page-size.md,
+// "a child component's message type"). A page pays it once per
+// component type it has; the run loop and the diff are not in it,
+// since they are made once, for the page's own messages.
+var childTypeBudget = map[string]int{
+	"CounterMsg": 33700,
+	"TeamMsg":    50300,
+}
+
+// TestUIChildTypeBudget holds the code a child component's message
+// type costs a page to its budget, so that a component is not paid for
+// twice without anyone deciding it.
+func TestUIChildTypeBudget(t *testing.T) {
+	wasmReady(t)
+	if _, err := exec.LookPath("wasm-opt"); err != nil {
+		t.Skip("no binaryen, for Asyncify")
+	}
+	cache, dir := t.TempDir(), t.TempDir()
+	src, err := filepath.Abs(filepath.Join("testdata", "uinested"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "uinested")
+	if o, errs, code := cli(t, cache, dir, "", "web", "-o", out, src); code != 0 {
+		t.Fatalf("deox web: exit %d\n%s%s", code, o, errs)
+	}
+	data, err := os.ReadFile(filepath.Join(out, "app.wasm"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sizes, ok := wasmFuncSizes(data)
+	if !ok {
+		t.Fatal("the module has no name section: a build without -g keeps one (TestWasmTraceNames)")
+	}
+	total := 0
+	for _, n := range sizes {
+		total += n
+	}
+	t.Logf("the module's code: %d bytes in %d functions", total, len(sizes))
+	for _, ty := range []string{"CounterMsg", "TeamMsg", "Msg"} {
+		sum, count := 0, 0
+		for name, n := range sizes {
+			if carriesType(name, ty) {
+				sum += n
+				count++
+			}
+		}
+		budget, child := childTypeBudget[ty]
+		if !child {
+			t.Logf("the page's own messages, %s: %d bytes in %d functions", ty, sum, count)
+			continue
+		}
+		t.Logf("child type %s: %d bytes in %d functions, budget %d", ty, sum, count, budget)
+		if count == 0 {
+			t.Errorf("no function is named for %s: the instances' names changed, and the test no longer measures", ty)
+		}
+		if sum > budget {
+			t.Errorf("the instances made for %s are %d bytes of code, over its budget of %d: a child component's message type costs a page more; say why in docs/web-page-size.md and raise the budget in the same PR (wasmlibc_test.go)", ty, sum, budget)
+		}
+	}
+}
+
+// carriesType reports whether an instance's symbol names the type ty
+// among its type arguments: dxf_ui_el__CounterMsg,
+// dxf_ui_map_node__CounterMsg_TeamMsg, dxh_drop_ui_Node_CounterMsg.
+// The arguments follow the name, joined by '_', so ty must be a whole
+// part of it.
+func carriesType(name, ty string) bool {
+	for _, part := range strings.Split(name, "_") {
+		if part == ty {
+			return true
+		}
+	}
+	return false
+}
+
+// wasmFuncSizes reads the size of every named function's body in the
+// code section, by the names of the name section, or false when the
+// module has none. Imported functions have no body and are left out.
+func wasmFuncSizes(b []byte) (map[string]int, bool) {
+	if len(b) < 8 || string(b[:4]) != "\x00asm" {
+		return nil, false
+	}
+	uleb := func(i int) (int, int) {
+		r, s := 0, 0
+		for i < len(b) {
+			x := b[i]
+			i++
+			r |= int(x&0x7f) << s
+			s += 7
+			if x < 0x80 {
+				break
+			}
+		}
+		return r, i
+	}
+	imported := 0
+	bodies := map[int]int{}
+	var names map[int]string
+	for i := 8; i < len(b); {
+		id := b[i]
+		size, at := uleb(i + 1)
+		end := at + size
+		if end > len(b) {
+			return nil, false
+		}
+		switch id {
+		case 2: // imports: a function's index comes before every body's
+			n, k := uleb(at)
+			for c := 0; c < n && k < end; c++ {
+				l, k2 := uleb(k)
+				k = k2 + l
+				l, k2 = uleb(k)
+				k = k2 + l
+				kind := b[k]
+				k++
+				switch kind {
+				case 0: // a function: its type
+					_, k = uleb(k)
+					imported++
+				case 1: // a table: its element type and limits
+					k++
+					flags, k2 := uleb(k)
+					_, k = uleb(k2)
+					if flags&1 != 0 {
+						_, k = uleb(k)
+					}
+				case 2: // a memory: its limits
+					flags, k2 := uleb(k)
+					_, k = uleb(k2)
+					if flags&1 != 0 {
+						_, k = uleb(k)
+					}
+				case 3: // a global: its type and mutability
+					k += 2
+				default:
+					return nil, false
+				}
+			}
+		case 10: // code
+			n, k := uleb(at)
+			for c := 0; c < n && k < end; c++ {
+				s, k2 := uleb(k)
+				bodies[imported+c] = s
+				k = k2 + s
+			}
+		case 0:
+			n, j := uleb(at)
+			if j+n <= end && string(b[j:j+n]) == "name" {
+				for k := j + n; k < end; {
+					sub := b[k]
+					sz, p := uleb(k + 1)
+					if sub == 1 {
+						names = map[int]string{}
+						count, q := uleb(p)
+						for c := 0; c < count && q < p+sz; c++ {
+							var idx, l int
+							idx, q = uleb(q)
+							l, q = uleb(q)
+							names[idx] = string(b[q : q+l])
+							q += l
+						}
+					}
+					k = p + sz
+				}
+			}
+		}
+		i = end
+	}
+	if names == nil {
+		return nil, false
+	}
+	sizes := map[string]int{}
+	for idx, n := range bodies {
+		if name, ok := names[idx]; ok {
+			sizes[name] += n
+		}
+	}
+	return sizes, true
+}
+
 // wasmFuncNames reads the function names of a module's name section
 // (subsection 1), or false when it has none.
 func wasmFuncNames(b []byte) ([]string, bool) {
