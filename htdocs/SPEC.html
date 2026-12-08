@@ -220,6 +220,18 @@ each task collects its own cycles synchronously, with no
 synchronisation. There is no background collector thread, no idle
 trigger, and no stop-the-world anywhere in the runtime; that is a rule,
 not an optimisation.</p>
+<p><strong>Destructors in a collected cycle.</strong> The collector ends a cycle in
+three steps. First every member's own <code>drop</code> runs, once, with the
+whole cycle intact: a destructor may read any other member through the
+handles it holds, and finds it whole, its fields not yet released. A
+<code>drop</code> that takes its receiver apart (<code>let T{ ... } = x</code>) releases its
+fields as it goes, and runs after the others. Then the members' fields
+are released, then their memory. A destructor that keeps a handle to a
+member, in something outside the cycle, keeps that member alive and
+what it reaches; such a member's <code>drop</code> has run, and it is not dropped
+a second time: when its last handle goes, its fields are released and
+nothing more. A weak handle to a member reads as gone from the moment
+the collection starts, unless a destructor has kept the member.</p>
 <p>There are no weak handles. A back-pointer is an ordinary <code>shared T</code>,
 and the collector reclaims the cycle it makes.</p>
 <p>Model: Nim ORC for the collector, Swift for copy-on-write values.</p>
