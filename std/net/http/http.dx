@@ -1296,6 +1296,11 @@ pub struct Client {
     /// which HTTP/2 and HTTP/3 under https allow, is not progress. Zero
     /// or less is no limit but the stop. HTTP/2's and HTTP/3's under
     /// https keep the same, by the same name (hunt-18).
+    ///
+    /// A response that may stay silent for longer, an event stream, a
+    /// long poll or a server's stream of messages, is opened with
+    /// open_stream, which spares that body alone: the client keeps its
+    /// read_timeout for every other. https.Client has the same.
     pub read_timeout: time.Duration
     /// How much of a response is read: past these the call fails with
     /// HeadersTooLarge or BodyTooLarge.
@@ -1703,7 +1708,8 @@ pub fn (r: Incoming[S]) text() -> string! {
 /// send follows them. The client's timeout covers the connections, the
 /// redirects and the head, and not the body, which may rightly stay
 /// open for an hour: the body ends with the server, when it is dropped,
-/// or when its reader has waited read_timeout for a byte. Inside a task
+/// or when its reader has waited read_timeout for a byte (open_stream
+/// spares a body that may stay silent for longer). Inside a task
 /// scope the call and a read of the body that waits end with Cancelled
 /// when the scope is cancelled, by its deadline or a sibling's error
 /// (task.done()).
@@ -1718,6 +1724,32 @@ pub fn (c: Client) open_ctx(ctx: context.Context, req: Request) -> Incoming[net.
 /// open, given up with Cancelled once stop receives or closes, during
 /// the head or the body.
 pub fn (c: Client) open_until(req: Request, stop: chan ()) -> Incoming[net.Conn]! {
+    return c.opened(req, stop, c.read_timeout)
+}
+
+/// open for a body that may rightly stay silent for longer than
+/// read_timeout: an event stream (std/net/sse), a long poll, a
+/// server's stream of messages. Its reads wait for as long as the
+/// server keeps the response open; the client's timeout still covers
+/// the head, and the call ends with the task's scope as open's does.
+/// Only this body is spared: the client's read_timeout still holds for
+/// every other.
+pub fn (c: Client) open_stream(req: Request) -> Incoming[net.Conn]! {
+    return c.opened(req, task.done(), 0 as time.Duration)
+}
+
+/// open_stream, given up with Cancelled once ctx is done.
+pub fn (c: Client) open_stream_ctx(ctx: context.Context, req: Request) -> Incoming[net.Conn]! {
+    return c.opened(req, ctx.done(), 0 as time.Duration)
+}
+
+/// open_stream, given up with Cancelled once stop receives or closes.
+pub fn (c: Client) open_stream_until(req: Request, stop: chan ()) -> Incoming[net.Conn]! {
+    return c.opened(req, stop, 0 as time.Duration)
+}
+
+// open's call, its body's reads held to idle (none at zero or less).
+fn (c: Client) opened(req: Request, stop: chan (), idle: time.Duration) -> Incoming[net.Conn]! {
     let limit = c.deadline(stop)
     let got = c.follow_head(req, limit.stop())
     match own got {
@@ -1727,7 +1759,7 @@ pub fn (c: Client) open_until(req: Request, stop: chan ()) -> Incoming[net.Conn]
                 discard limit.finish()
                 return Err(Timeout)
             }
-            limit.watch_reads(c.read_timeout)
+            limit.watch_reads(idle)
             let mut b = body
             b.end = Some(Release{ limit: limit })
             return Ok(Incoming[net.Conn]{ status: resp.status, reason: resp.reason, headers: resp.headers, body: b, max_body: c.limits.max_body })

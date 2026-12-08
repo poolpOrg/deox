@@ -3,12 +3,16 @@
 // streaming response's pieces, a string in a test. The parser is the
 // one of the WHATWG HTML standard, §9.2.6.
 //
-//   let resp = http.client().open(req)?
+//   let resp = http.client().open_stream(req)?
 //   let mut events = sse.reader(resp.into_body())
 //   while let Some(e) = events.next()? {
 //       if e.data == "[DONE]" { break }
 //       println(e.data)
 //   }
+//
+// open_stream, not open: a stream may stay quiet for longer than the
+// client's read_timeout, which open holds a body to and open_stream
+// spares this one from (https.Client has the same).
 //
 // Lines end in CR, LF or CRLF, and a leading BOM is dropped. A line
 // that starts with a colon is a comment; a field without a colon has

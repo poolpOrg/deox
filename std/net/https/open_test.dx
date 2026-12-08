@@ -147,6 +147,33 @@ fn speaking(dir: string, h2: bool) -> Client! {
     return Ok
 }
 
+// Gives a turn after quiet, from a task of g: the server says nothing
+// for that long while the reader waits.
+fn release_after(g: task.Group, turn: chan (), quiet: time.Duration) {
+    let t = turn
+    g.start(fn() {
+        time.sleep(quiet)
+        t <- ()
+    })
+}
+
+// open_stream spares its body the read timeout: a line that comes after
+// a silence longer than it is read.
+fn outlives(c: Client, target: string, turn: chan (), what: string) -> ()! {
+    let resp = c.open_stream(http.request("GET", target, "")?)?
+    let mut body = resp.into_body()
+    assert(body.next(100)? == "line 1\n", f"{what}: open_stream's first line")
+    let helpers = task.group()
+    release_after(helpers, turn, 700 * time.millisecond)
+    assert(body.next(100)? == "line 2\n", f"{what}: a line after 700 ms of silence")
+    // To its end, so that no line of it waits on a turn meant for another.
+    turn <- ()
+    assert(body.next(100)? == "line 3\n", f"{what}: the third line")
+    turn <- ()
+    assert(body.next(100)? == "", f"{what}: the end")
+    return Ok
+}
+
 // A body whose reader waits read_timeout for a byte fails with
 // Timeout, over HTTP/2 and HTTP/1.1 alike, and the pauses of a reader
 // that is not waiting are not counted (hunt-18: a stalled body under
@@ -162,6 +189,7 @@ fn speaking(dir: string, h2: bool) -> Client! {
         let proto = if h2 { "HTTP/2" } else { "HTTP/1.1" }
         let mut c = speaking(dir, h2)?
         c.http.read_timeout = 300 * time.millisecond
+        outlives(c, base + "/lines", turn, proto)?
         let resp = c.open(http.request("GET", base + "/lines", "")?)?
         let mut body = resp.into_body()
         assert(body.next(100)? == "line 1\n", f"{proto}: the first line")
@@ -213,6 +241,7 @@ fn serve_live_all(l: tls.Listener, q: quic.Listener, h: Live) {
     assert((lines.read_line() or panic("the end")).is_none(), "the end")
     let done = lines.into_source()
     assert((done.trailers().get("x-proto") or "?") == "HTTP/3", "over HTTP/3")
+    outlives(c, base + "/lines", turn, "HTTP/3")?
     // Now a body that stalls while it is read.
     let resp = c.open(http.request("GET", base + "/lines", "")?)?
     let mut body = resp.into_body()

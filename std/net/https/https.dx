@@ -259,6 +259,11 @@ fn (c: Client) exchange(req: http.Request, stop: chan ()) -> http.Response! {
     if (conn.alpn() or "") == "h2" {
         let mut settings = http2.client()
         settings.limits = c.http.limits
+        // HTTP/2's own clocks are off: the call's deadline holds every
+        // protocol alike, to the client's timeout and read_timeout, and
+        // spares the body that open_stream asks it to.
+        settings.head_timeout = 0 as time.Duration
+        settings.read_timeout = 0 as time.Duration
         let cc = http2.connect(conn, settings)
         let fresh = cc.copy()
         let key = c.pool_key(origin)
@@ -610,6 +615,11 @@ fn (c: Client) exchange_head(req: http.Request, stop: chan ()) -> (http.Response
     if (conn.alpn() or "") == "h2" {
         let mut settings = http2.client()
         settings.limits = c.http.limits
+        // HTTP/2's own clocks are off: the call's deadline holds every
+        // protocol alike, to the client's timeout and read_timeout, and
+        // spares the body that open_stream asks it to.
+        settings.head_timeout = 0 as time.Duration
+        settings.read_timeout = 0 as time.Duration
         let cc = http2.connect(conn, settings)
         let fresh = cc.copy()
         let key = c.pool_key(origin)
@@ -657,7 +667,8 @@ fn (c: Client) follow_head(req: http.Request, stop: chan ()) -> (http.Response, 
 /// head, and not the body, which ends with the server, when it is
 /// dropped, or when its reader has waited the client's
 /// http.read_timeout for a byte (60 seconds), over HTTP/1.1, HTTP/2 and
-/// HTTP/3 alike. Inside a task scope the call and a read of the body that
+/// HTTP/3 alike; a body that may stay silent for longer is opened with
+/// open_stream. Inside a task scope the call and a read of the body that
 /// waits end with Cancelled when the scope is cancelled, by its
 /// deadline or a sibling's error (task.done()).
 pub fn (c: Client) open(req: http.Request) -> Incoming! => c.open_until(req, task.done())
@@ -671,6 +682,31 @@ pub fn (c: Client) open_ctx(ctx: context.Context, req: http.Request) -> Incoming
 /// open, given up with Cancelled once stop receives or closes, during
 /// the head or the body.
 pub fn (c: Client) open_until(req: http.Request, stop: chan ()) -> Incoming! {
+    return c.opened(req, stop, c.http.read_timeout)
+}
+
+/// open for a body that may rightly stay silent for longer than the
+/// client's http.read_timeout: an event stream (std/net/sse), a long
+/// poll, a server's stream of messages, as http.Client.open_stream.
+/// Only this body is spared. Over HTTP/3, QUIC's idle timeout (30
+/// seconds with no packet) still ends a connection on which nothing at
+/// all arrives.
+pub fn (c: Client) open_stream(req: http.Request) -> Incoming! {
+    return c.opened(req, task.done(), 0 as time.Duration)
+}
+
+/// open_stream, given up with Cancelled once ctx is done.
+pub fn (c: Client) open_stream_ctx(ctx: context.Context, req: http.Request) -> Incoming! {
+    return c.opened(req, ctx.done(), 0 as time.Duration)
+}
+
+/// open_stream, given up with Cancelled once stop receives or closes.
+pub fn (c: Client) open_stream_until(req: http.Request, stop: chan ()) -> Incoming! {
+    return c.opened(req, stop, 0 as time.Duration)
+}
+
+// open's call, its body's reads held to idle (none at zero or less).
+fn (c: Client) opened(req: http.Request, stop: chan (), idle: time.Duration) -> Incoming! {
     let limit = c.http.deadline(stop)
     let got = c.follow_head(req, limit.stop())
     match own got {
@@ -680,7 +716,7 @@ pub fn (c: Client) open_until(req: http.Request, stop: chan ()) -> Incoming! {
                 discard limit.finish()
                 return Err(Http(err: http.Error.Timeout))
             }
-            limit.watch_reads(c.http.read_timeout)
+            limit.watch_reads(idle)
             let mut b = body
             b.end = Some(Ender{ limit: limit })
             return Ok(Incoming{ status: resp.status, reason: resp.reason, headers: resp.headers, body: b, max_body: c.http.limits.max_body })
