@@ -478,7 +478,11 @@ main() {
 	# From here on a build is due: not on a disk that cannot hold it.
 	room || return 1
 	build git -C "$src" reset -q --hard "$new"
-	build sh -c "cd $src && go build -o $state/out/deox ./cmd/deox && go build -o $state/out/deox-play ./cmd/deox-play"
+	# Both carry the commit they are built from (-X main.commit), which
+	# -buildvcs=false leaves out: \`deox version\` says it, and deox-play
+	# states its own and its compiler's in /api/health, so live.py can
+	# tell that they are one build.
+	build sh -c "cd $src && go build -ldflags '-X main.commit=$new' -o $state/out/deox ./cmd/deox && go build -ldflags '-X main.commit=$new' -o $state/out/deox-play ./cmd/deox-play"
 	trim_cache "$cache_cap_mb"
 
 	for f in deox deox-play; do
