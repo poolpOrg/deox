@@ -495,6 +495,18 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
     let mut blk = [512]u8{}
     let mut lo = lo0
     let z = Simd[u64, 8].splat(0)
+    // The field's constant, x^63 + x^62 + x^57, in the low word of
+    // each lane.
+    let cpoly: Simd[u64, 8] = [
+        0xC200_0000_0000_0000,
+        0,
+        0xC200_0000_0000_0000,
+        0,
+        0xC200_0000_0000_0000,
+        0,
+        0xC200_0000_0000_0000,
+        0,
+    ]
     // The state, in each 128-bit lane.
     let mut yv: Simd[u64, 8] = [y[0], y[1], y[0], y[1], y[0], y[1], y[0], y[1]]
     for g in 0..turns {
@@ -703,9 +715,13 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
             let rb = fh ^ fk.shuffle_with(z, [1, 8, 3, 8, 5, 8, 7, 8])
             let ra1 = (ra << 1) | (ra.shuffle_with(z, [8, 0, 8, 2, 8, 4, 8, 6]) >> 63)
             let rb1 = (rb << 1) | (ra.shuffle_with(rb, [1, 8, 3, 10, 5, 12, 7, 14]) >> 63)
-            let rd = (ra1 << 63) ^ (ra1 << 62) ^ (ra1 << 57)
-            let ra2 = ra1 ^ rd.shuffle_with(z, [8, 0, 8, 2, 8, 4, 8, 6])
-            yv = rb1 ^ rd.shuffle_with(z, [1, 8, 3, 8, 5, 8, 7, 8]) ^ ra2 ^ (ra2 >> 1) ^ (ra2 >> 2) ^ (ra2 >> 7)
+            // The reduction as two carry-less products by the field's
+            // constant, x^63 + x^62 + x^57 in a word, where shifts took
+            // twelve operations (#1248, step 3): each word folded into
+            // the two above it is the word times the constant, plus the
+            // word itself in the higher of them.
+            let fa = ra1.shuffle([1, 0, 3, 2, 5, 4, 7, 6]) ^ cpu.clmul512(ra1, cpoly, 0x00)
+            yv = rb1 ^ fa.shuffle([1, 0, 3, 2, 5, 4, 7, 6]) ^ cpu.clmul512(fa, cpoly, 0x00)
         }
         let at = base + 512 * g
         unsafe {
@@ -1306,9 +1322,13 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
         let rb = fh ^ fk.shuffle_with(z, [1, 8, 3, 8, 5, 8, 7, 8])
         let ra1 = (ra << 1) | (ra.shuffle_with(z, [8, 0, 8, 2, 8, 4, 8, 6]) >> 63)
         let rb1 = (rb << 1) | (ra.shuffle_with(rb, [1, 8, 3, 10, 5, 12, 7, 14]) >> 63)
-        let rd = (ra1 << 63) ^ (ra1 << 62) ^ (ra1 << 57)
-        let ra2 = ra1 ^ rd.shuffle_with(z, [8, 0, 8, 2, 8, 4, 8, 6])
-        yv = rb1 ^ rd.shuffle_with(z, [1, 8, 3, 8, 5, 8, 7, 8]) ^ ra2 ^ (ra2 >> 1) ^ (ra2 >> 2) ^ (ra2 >> 7)
+        // The reduction as two carry-less products by the field's
+        // constant, x^63 + x^62 + x^57 in a word, where shifts took
+        // twelve operations (#1248, step 3): each word folded into
+        // the two above it is the word times the constant, plus the
+        // word itself in the higher of them.
+        let fa = ra1.shuffle([1, 0, 3, 2, 5, 4, 7, 6]) ^ cpu.clmul512(ra1, cpoly, 0x00)
+        yv = rb1 ^ fa.shuffle([1, 0, 3, 2, 5, 4, 7, 6]) ^ cpu.clmul512(fa, cpoly, 0x00)
     }
     y[0] = yv[0]
     y[1] = yv[1]
@@ -1347,6 +1367,18 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
     let mut blk = [512]u8{}
     let mut lo = lo0
     let z = Simd[u64, 8].splat(0)
+    // The field's constant, x^63 + x^62 + x^57, in the low word of
+    // each lane.
+    let cpoly: Simd[u64, 8] = [
+        0xC200_0000_0000_0000,
+        0,
+        0xC200_0000_0000_0000,
+        0,
+        0xC200_0000_0000_0000,
+        0,
+        0xC200_0000_0000_0000,
+        0,
+    ]
     // The state, in each 128-bit lane.
     let mut yv: Simd[u64, 8] = [y[0], y[1], y[0], y[1], y[0], y[1], y[0], y[1]]
     for g in 0..turns {
@@ -1555,9 +1587,13 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
             let rb = fh ^ fk.shuffle_with(z, [1, 8, 3, 8, 5, 8, 7, 8])
             let ra1 = (ra << 1) | (ra.shuffle_with(z, [8, 0, 8, 2, 8, 4, 8, 6]) >> 63)
             let rb1 = (rb << 1) | (ra.shuffle_with(rb, [1, 8, 3, 10, 5, 12, 7, 14]) >> 63)
-            let rd = (ra1 << 63) ^ (ra1 << 62) ^ (ra1 << 57)
-            let ra2 = ra1 ^ rd.shuffle_with(z, [8, 0, 8, 2, 8, 4, 8, 6])
-            yv = rb1 ^ rd.shuffle_with(z, [1, 8, 3, 8, 5, 8, 7, 8]) ^ ra2 ^ (ra2 >> 1) ^ (ra2 >> 2) ^ (ra2 >> 7)
+            // The reduction as two carry-less products by the field's
+            // constant, x^63 + x^62 + x^57 in a word, where shifts took
+            // twelve operations (#1248, step 3): each word folded into
+            // the two above it is the word times the constant, plus the
+            // word itself in the higher of them.
+            let fa = ra1.shuffle([1, 0, 3, 2, 5, 4, 7, 6]) ^ cpu.clmul512(ra1, cpoly, 0x00)
+            yv = rb1 ^ fa.shuffle([1, 0, 3, 2, 5, 4, 7, 6]) ^ cpu.clmul512(fa, cpoly, 0x00)
         }
         let at = base + 512 * g
         unsafe {
@@ -2158,9 +2194,13 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
         let rb = fh ^ fk.shuffle_with(z, [1, 8, 3, 8, 5, 8, 7, 8])
         let ra1 = (ra << 1) | (ra.shuffle_with(z, [8, 0, 8, 2, 8, 4, 8, 6]) >> 63)
         let rb1 = (rb << 1) | (ra.shuffle_with(rb, [1, 8, 3, 10, 5, 12, 7, 14]) >> 63)
-        let rd = (ra1 << 63) ^ (ra1 << 62) ^ (ra1 << 57)
-        let ra2 = ra1 ^ rd.shuffle_with(z, [8, 0, 8, 2, 8, 4, 8, 6])
-        yv = rb1 ^ rd.shuffle_with(z, [1, 8, 3, 8, 5, 8, 7, 8]) ^ ra2 ^ (ra2 >> 1) ^ (ra2 >> 2) ^ (ra2 >> 7)
+        // The reduction as two carry-less products by the field's
+        // constant, x^63 + x^62 + x^57 in a word, where shifts took
+        // twelve operations (#1248, step 3): each word folded into
+        // the two above it is the word times the constant, plus the
+        // word itself in the higher of them.
+        let fa = ra1.shuffle([1, 0, 3, 2, 5, 4, 7, 6]) ^ cpu.clmul512(ra1, cpoly, 0x00)
+        yv = rb1 ^ fa.shuffle([1, 0, 3, 2, 5, 4, 7, 6]) ^ cpu.clmul512(fa, cpoly, 0x00)
     }
     y[0] = yv[0]
     y[1] = yv[1]
