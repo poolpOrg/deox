@@ -239,7 +239,7 @@ deox get DIR                     fetch the git dependencies of the module above 
 deox mod tidy DIR                drop the requirements nothing imports, then fetch; mod verify DIR checks deox.sum;
                                  mod download fetches what deox.lock pins, mod vendor copies it under vendor/, mod graph and mod why PKG explain it,
                                  mod allow writes an allow line for each dependency with what it uses
-deox audit DIR                   list what each module of the build of the package at DIR uses: files, network, processes, C, unsafe; -json
+deox audit DIR                   list what each module built for DIR uses: files, network, environment, processes, clock, randomness, C, unsafe; -json
 deox doc PATH                    print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site
 deox prof FILE                   print a profile the program wrote (DEOX_CPUPROFILE, DEOX_MEMPROFILE): -tree, -collapsed, -html OUT
 deox lsp                         serve the Language Server Protocol on standard input and output

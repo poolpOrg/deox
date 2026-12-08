@@ -26,7 +26,7 @@
 //	deox mod tidy DIR                drop the requirements nothing imports, then fetch; mod verify DIR checks deox.sum;
 //	                                 mod download fetches what deox.lock pins, mod vendor copies it under vendor/, mod graph and mod why PKG explain it,
 //	                                 mod allow writes an allow line for each dependency with what it uses
-//	deox audit DIR                   list what each module of the build of the package at DIR uses: files, network, processes, C, unsafe; -json
+//	deox audit DIR                   list what each module built for DIR uses: files, network, environment, processes, clock, randomness, C, unsafe; -json
 //	deox doc PATH                    print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site
 //	deox prof FILE                   print a profile the program wrote (DEOX_CPUPROFILE, DEOX_MEMPROFILE): -tree, -collapsed, -html OUT
 //	deox lsp                         serve the Language Server Protocol on standard input and output
@@ -107,7 +107,7 @@ func check(name string, src []byte) *checker.Info {
 	if len(errs) == 1 && src == nil && strings.HasPrefix(errs[0].Msg, "no .dx files in ") {
 		// Not an error of the source: there is none.
 		// The words scripts/ci-cross-targets.sh looks for, after a colon.
-		fmt.Fprintf(os.Stderr, "deox check: no .dx files in %s for %s\n", name, tgt)
+		fmt.Fprintf(os.Stderr, "deox %s: no .dx files in %s for %s\n", cmdName, name, tgt)
 		os.Exit(1)
 	}
 	for _, e := range errs {
@@ -251,7 +251,7 @@ func foldsFunctions(cc []string) bool {
 func fatal(err error) {
 	if err.Error() == "no main function" && buildPath != "" {
 		// A package with no main is a library, or its tests.
-		fmt.Fprintf(os.Stderr, "%s has no fn main: a program starts at fn main(); for a package of tests, deox test %s\n", buildPath, buildPath)
+		fmt.Fprintf(os.Stderr, "deox %s: %s has no fn main: a program starts at fn main(); for a package of tests, deox test %s\n", cmdName, buildPath, buildPath)
 		os.Exit(1)
 	}
 	fmt.Fprintln(os.Stderr, err)
@@ -260,6 +260,10 @@ func fatal(err error) {
 
 // buildPath is the PATH build was given, for fatal's words.
 var buildPath string
+
+// cmdName is the command deox was given, as "run", for the messages
+// that name it.
+var cmdName = "check"
 
 // buildMode is the mode a command builds in, "fast" or "release": what
 // its flags say (flag, "" for nothing), else $DEOX_MODE, else the
@@ -1438,6 +1442,9 @@ func flagValue(args []string, name string) (string, int, bool) {
 }
 
 func main() {
+	if len(os.Args) > 1 {
+		cmdName = os.Args[1]
+	}
 	if code, ok := dispatch(os.Args[1:]); ok {
 		os.Exit(code)
 	}
@@ -1481,7 +1488,7 @@ func main() {
 		sysroot:   os.Getenv("DEOX_SYSROOT"),
 	}
 	if rest, err = parseBuildFlags(cmd, rest, &flags); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintf(os.Stderr, "deox %s: %v\n", cmd, err)
 		os.Exit(2)
 	}
 	backend, tgt, sysroot, trimPath, jobs = flags.backend, flags.target, flags.sysroot, flags.trimPath, flags.cjobs
