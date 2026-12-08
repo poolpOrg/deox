@@ -49,7 +49,8 @@ const FLAGS = new Set(["checked", "disabled", "selected"]);
 function setAttr(e, name, value, bare) {
   if (e.getAttribute(name) !== value) e.setAttribute(name, value);
   if (name === "value") {
-    if (e.value !== value) e.value = value;
+    // A progress's or a meter's value is a number: compared as text.
+    if (String(e.value) !== value) e.value = value;
   } else if (bare && FLAGS.has(name)) {
     if (e[name] !== true) e[name] = true;
   }
@@ -58,7 +59,7 @@ function setAttr(e, name, value, bare) {
 function removeAttr(e, name) {
   if (e.hasAttribute(name)) e.removeAttribute(name);
   if (name === "value") {
-    if (e.value !== "") e.value = "";
+    if (String(e.value) !== "") e.value = "";
   } else if (FLAGS.has(name)) {
     if (e[name] !== false) e[name] = false;
   }

@@ -74,7 +74,7 @@ fn apply_at(d: mut Dom, path: List[int], depth: int, p: Patch, fresh: Dom) {
             let at = find(d.attrs, name)
             // A live flag that is off is cleared on every render, there
             // or not: the reader may have set the element's own.
-            if at < 0 && live_flag(name) { return }
+            if at < 0 && (name == "checked" || name == "selected") { return }
             assert(at >= 0, f"RemoveAttr of {name}, which is not there")
             discard d.attrs.remove(at)
         }
@@ -232,7 +232,7 @@ fn t(s: string) -> Node[int] => text(s)
     assert(ps.contains(Patch.RemoveAttr(path: [], name: "title")), f"{ps}")
     assert(ps.contains(Patch.RemoveAttr(path: [], name: "checked")), f"{ps}")
     // The same attributes in another order are no patch, but for the
-    // live checked, sent on every render (Kind.Live).
+    // live checked, sent on every render (Kind.LiveFlag).
     let c: Node[int] = div([class("a"), title("t"), checked(true), id("x")], [])
     assert(verified(a, c) == [Patch.SetAttr(path: [], name: "checked", value: "", bare: true)], "attributes in another order")
     // A value that becomes a flag is set.
@@ -259,6 +259,26 @@ fn t(s: string) -> Node[int] => text(s)
     // A box held off is not written into a new element.
     let held: Node[int] = input([checked(false), value("x")])
     assert(html(held) == "<input value=\"x\">", html(held))
+}
+
+// The cost of holding live properties: a render sends one patch per
+// live attribute in the tree, whether it changed or not. Two hundred
+// rows, each with a box and a field, one box ticked: 400 live patches
+// (200 values and the ticked box set, 199 boxes cleared) and the one
+// class that changed.
+@test fn a_render_sends_each_live_attribute() {
+    let rows = fn(ticked: int) -> Node[int] {
+        let mut rs = List[Node[int]].with_capacity(200)
+        for i in 0..200 {
+            rs.push(div([class_if("done", i == ticked)], [
+                input([checked(i == ticked)]),
+                input([value(f"row {i}")]),
+            ]))
+        }
+        return div([], rs)
+    }
+    let ps = verified(rows(-1), rows(7))
+    assert(tally(ps) == "attr 202, unattr 199", f"{tally(ps)}")
 }
 
 @test fn handlers_are_added_and_removed() {

@@ -39,16 +39,27 @@ export function act() {
     $("pick").dispatchEvent(new Event("change", { bubbles: true }));
     await pause();
     out.push(`pick=${$("pick").value}`);
-    // A letter typed in the middle of the note: the caret stays after it.
+    // A letter typed in the middle of the note: the render after it
+    // sends the value the field holds, which must not be written to it,
+    // or a browser may move the caret. The field's own value accessor,
+    // in front of the prototype's, counts the writes.
     const n = $("note");
+    const own = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+    let writes = 0;
+    Object.defineProperty(n, "value", {
+      configurable: true,
+      get() { return own.get.call(this); },
+      set(v) { writes++; own.set.call(this, v); },
+    });
     typed(n, "abcd");
     await pause();
     n.focus();
     n.setSelectionRange(2, 2);
     n.setRangeText("X", 2, 2, "end");
+    writes = 0;
     n.dispatchEvent(new Event("input", { bubbles: true }));
     await pause();
-    out.push(`note=${n.value} caret=${n.selectionStart}`);
+    out.push(`note=${n.value} caret=${n.selectionStart} writes=${writes}`);
     typed($("report-in"), out.join(" "));
   }, 0);
 }

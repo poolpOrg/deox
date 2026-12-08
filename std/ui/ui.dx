@@ -68,16 +68,15 @@ enum Kind {
     // Nothing: a class or a flag whose condition is false.
     Nothing
     // A property the page changes itself as the reader types or clicks,
-    // held to the program's: an input's value (name="value"), and
-    // checked or selected, set when the value is not "" and cleared
-    // when it is. Written on every render, so that what the reader left
-    // in the element is put back to what the program says, however the
-    // program's own value went meanwhile.
-    Live
+    // held to the program's on every render, so that what the reader
+    // left in the element is put back to what the program says, however
+    // the program's own value went meanwhile: an input's value
+    // (LiveValue), and checked or selected (LiveFlag), set when the
+    // value is not "" and cleared when it is. Each is made as one or the
+    // other, so nothing tests a name for it later.
+    LiveValue
+    LiveFlag
 }
-
-// Whether name is a property a Live attribute holds as a flag.
-fn live_flag(name: string) -> bool => name == "checked" || name == "selected"
 
 /// An attribute of an element or a handler of one of its events, made
 /// by attr, class, style, on and the functions named after the common
@@ -303,9 +302,9 @@ fn attrs_refused[M](tag: string, attrs: List[Attr[M]]) -> string {
     }
     for i in 0..attrs.len() {
         let plain = match attrs[i].kind {
-            Plain => true
-            Live  => !live_flag(attrs[i].name)
-            _     => false
+            Plain     => true
+            LiveValue => true
+            _         => false
         }
         let why = refused(tag, attrs[i].name, attrs[i].value, plain, link)
         if why != "" { return why }
@@ -331,7 +330,7 @@ pub fn attr[M](name: string, value: string) -> Attr[M] {
     must_not_run(name)
     if name == "class" { return plain(Kind.Class, name, value) }
     if name == "style" { return plain(Kind.Style, "", value) }
-    if name == "value" { return plain(Kind.Live, name, value) }
+    if name == "value" { return plain(Kind.LiveValue, name, value) }
     return plain(Kind.Plain, name, value)
 }
 
@@ -345,7 +344,7 @@ pub fn flag[M](name: string, on: bool) -> Attr[M] {
     must_not_run(name)
     // checked and selected are held either way: off is written too, so
     // that a box the reader ticked is cleared when the program says so.
-    if live_flag(name) { return plain(Kind.Live, name, if on => "on" else => "") }
+    if name == "checked" || name == "selected" { return plain(Kind.LiveFlag, name, if on => "on" else => "") }
     if !on { return plain(Kind.Nothing, "", "") }
     return plain(Kind.Flag, name, "")
 }
@@ -401,7 +400,7 @@ pub fn input_type[M](value: string) -> Attr[M] => plain(Kind.Plain, "type", valu
 /// what the reader typed is put back to text however the program's own
 /// value went meanwhile, and a field that already holds text is left as
 /// it is, its caret where it was.
-pub fn value[M](text: string) -> Attr[M] => plain(Kind.Live, "value", text)
+pub fn value[M](text: string) -> Attr[M] => plain(Kind.LiveValue, "value", text)
 
 /// The placeholder attribute, what an empty input shows.
 pub fn placeholder[M](text: string) -> Attr[M] => plain(Kind.Plain, "placeholder", text)
@@ -411,7 +410,7 @@ pub fn label_for[M](id: string) -> Attr[M] => plain(Kind.Plain, "for", id)
 
 /// The checked flag of a checkbox, when on is true, held either way on
 /// every render (flag).
-pub fn checked[M](on: bool) -> Attr[M] => flag("checked", on)
+pub fn checked[M](on: bool) -> Attr[M] => plain(Kind.LiveFlag, "checked", if on => "on" else => "")
 
 /// The disabled flag of a control, when on is true.
 pub fn disabled[M](on: bool) -> Attr[M] => flag("disabled", on)
@@ -742,8 +741,9 @@ struct Written {
     name: string
     value: string
     bare: bool
-    // A Live attribute's: written on every render (diff), and, for a
-    // flag that is off, not written into a new element or the HTML.
+    // A live attribute's (Kind.LiveValue, LiveFlag): written on every
+    // render (diff), and, for a flag that is off, not written into a new
+    // element or the HTML.
     live: bool
     off: bool
 }
@@ -756,53 +756,53 @@ fn slot(ws: mut List[Written], name: string) -> int {
     return ws.len() - 1
 }
 
+// A live attribute's slot (Kind.LiveValue, Kind.LiveFlag): out of
+// written, which is generic, so that each message type does not pay for
+// it again.
+fn live(ws: mut List[Written], name: string, value: string, flag: bool) {
+    let at = slot(&ws, name)
+    ws[at].live = true
+    ws[at].bare = flag
+    ws[at].value = if flag => "" else => value
+    ws[at].off = flag && value == ""
+}
+
 fn written[M](attrs: List[Attr[M]]) -> List[Written] {
     let mut ws = [Written][]
     for i in 0..attrs.len() {
         match attrs[i].kind {
-            Plain   => {
+            Plain     => {
                 let at = slot(&ws, attrs[i].name)
                 ws[at].value = if is_url_attr(attrs[i].name) => safe_url(attrs[i].name, attrs[i].value) else => attrs[i].value
                 ws[at].bare = false
             }
-            Raw     => {
+            Raw       => {
                 let at = slot(&ws, attrs[i].name)
                 ws[at].value = attrs[i].value
                 ws[at].bare = false
             }
-            Flag    => {
+            Flag      => {
                 let at = slot(&ws, attrs[i].name)
                 ws[at].value = ""
                 ws[at].bare = true
             }
-            Class   => {
+            Class     => {
                 if attrs[i].value != "" {
                     let at = slot(&ws, "class")
                     if ws[at].value != "" { ws[at].value.push(" ") }
                     ws[at].value.push(attrs[i].value)
                 }
             }
-            Style   => {
+            Style     => {
                 let at = slot(&ws, "style")
                 if ws[at].value != "" { ws[at].value.push("; ") }
                 if attrs[i].name != "" { ws[at].value.push(f"{attrs[i].name}: ") }
                 ws[at].value.push(attrs[i].value)
             }
-            Live    => {
-                let at = slot(&ws, attrs[i].name)
-                ws[at].live = true
-                if live_flag(attrs[i].name) {
-                    ws[at].value = ""
-                    ws[at].bare = true
-                    ws[at].off = attrs[i].value == ""
-                } else {
-                    ws[at].value = attrs[i].value
-                    ws[at].bare = false
-                    ws[at].off = false
-                }
-            }
-            On      => { }
-            Nothing => { }
+            LiveValue => live(&ws, attrs[i].name, attrs[i].value, false)
+            LiveFlag  => live(&ws, attrs[i].name, attrs[i].value, true)
+            On        => { }
+            Nothing   => { }
         }
     }
     return ws
