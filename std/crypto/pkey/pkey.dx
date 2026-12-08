@@ -147,6 +147,11 @@ pub enum Error {
     WrongKey(want: string, got: string)
     /// The library does not know a hash by this name.
     Hash(name: string)
+    /// A signature is not made or checked with this hash: only SHA-256,
+    /// SHA-384, SHA-512, SHA-512/256 and SHA-3 are, so that a verifier
+    /// told which hash to use cannot be pointed at one whose collisions
+    /// are made at will (MD5, SHA-1).
+    HashRefused(name: string)
     /// An RSA key of this many bits was asked for; 2048 is the least
     /// and 16384 the most.
     KeySize(bits: int)
@@ -171,6 +176,7 @@ pub fn (e: Error) message() -> string {
         Encoding(what, detail) => if detail.len() == 0 { f"not {what}" } else { f"not {what}: {detail}" }
         WrongKey(want, got)    => f"the key is {got}, not {want}"
         Hash(name)             => f"no hash named {name} in the system's libcrypto"
+        HashRefused(name)      => f"signatures are not made or checked with {name}: only sha256, sha384, sha512, sha512-256 and sha3-224, sha3-256, sha3-384, sha3-512 are"
         KeySize(bits)          => f"rsa keys below 2048 bits are refused; {bits} asked"
         Passphrase             => "the key is encrypted and the passphrase does not open it"
         Pem(err)               => err.message()
@@ -642,6 +648,28 @@ pub struct Pss {
     pub mgf1_hash: string
 }
 
+// The hashes a signature is made or checked with: those whose collisions
+// no one can make. MD5 and SHA-1 have chosen-prefix collisions, which a
+// signature over a message someone else chose gives away, and the rest
+// the library knows (RIPEMD-160, SM3, MD5-SHA1) have no use here.
+// MGF1's hash in PSS and OAEP's hash are not signatures' and stay open:
+// they rely on no collision resistance.
+fn signature_digest(name: string) -> *EVP_MD! {
+    for allowed in [
+        "sha256",
+        "sha384",
+        "sha512",
+        "sha512-256",
+        "sha3-224",
+        "sha3-256",
+        "sha3-384",
+        "sha3-512",
+    ] {
+        if name == allowed { return digest(name) }
+    }
+    return Err(HashRefused(name: name))
+}
+
 fn digest(name: string) -> *EVP_MD! {
     if has_zero(name) || name.len() == 0 { return Err(Hash(name: name)) }
     let c = ffi.to_cstring(name)
@@ -674,13 +702,14 @@ fn set_pss(pctx: *mut EVP_PKEY_CTX, pss: Pss) -> ()! {
     return Ok
 }
 
-/// The signature of msg under a private key, hashed with the hash the
-/// library knows by `hash` ("sha256", "sha384", "sha512", "sha3-256"):
+/// The signature of msg under a private key, hashed with `hash`:
+/// "sha256", "sha384", "sha512", "sha512-256" or "sha3-224" to
+/// "sha3-512"; any other, MD5 and SHA-1 among them, is `HashRefused`.
 /// for an RSA key PKCS #1 v1.5, or PSS when `pss` is given; for an EC
 /// key ECDSA, as the DER of its two numbers.
 pub fn (k: Key) sign(hash: string, msg: string, pss: Pss?) -> string! {
     if !k.private { return Err(Input(what: "signing takes a private key")) }
-    let md = digest(hash)?
+    let md = signature_digest(hash)?
     unsafe {
         let ctx = MdCtx{ raw: EVP_MD_CTX_new() }
         if ctx.raw == nil { return Err(library("out of memory")) }
@@ -701,11 +730,11 @@ pub fn (k: Key) sign(hash: string, msg: string, pss: Pss?) -> string! {
 
 /// Whether sig is the signature of msg under the key, with the same
 /// choices as `sign`. A signature that does not verify, malformed or
-/// not, is Ok(false); an Err is a hash the library does not know or a
-/// key that cannot verify. With PSS the salt must have the length
-/// given: the library's own default would take any.
+/// not, is Ok(false); an Err is a hash refused, as for `sign`, or a key
+/// that cannot verify. With PSS the salt must have the length given:
+/// the library's own default would take any.
 pub fn (k: Key) verify(hash: string, msg: string, sig: string, pss: Pss?) -> bool! {
-    let md = digest(hash)?
+    let md = signature_digest(hash)?
     unsafe {
         let ctx = MdCtx{ raw: EVP_MD_CTX_new() }
         if ctx.raw == nil { return Err(library("out of memory")) }
