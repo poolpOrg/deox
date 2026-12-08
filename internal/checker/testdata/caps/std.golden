@@ -119,14 +119,17 @@ math/random.entropy random
 math/random.entropy_bytes random
 math/random.new random
 math/random.uuid random
+net.Allow.allowed net
 net.bind_udp net
 net.dial net
 net.dial_ctx net
 net.dial_ip net
 net.dial_ip_until net
+net.dial_ips_until net
 net.dial_until net
 net.listen net
 net.resolve net
+net/http.Client.connect net
 net/http.Client.exchange net
 net/http.Client.get net
 net/http.Client.get_ctx net
@@ -210,6 +213,7 @@ net/websocket.Conn.write_binary random
 net/websocket.Conn.write_text random
 net/websocket.MessageWriter.close random
 net/websocket.MessageWriter.write random
+net/websocket.Options.connect net
 net/websocket.Sender.close random
 net/websocket.Sender.ping random
 net/websocket.Sender.pong random

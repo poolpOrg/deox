@@ -93,6 +93,28 @@ fn kind(e: Error) -> string => e.message()
     return Ok
 }
 
+// With a policy, dial connects only to what it allows
+// (docs/net-ip-classification.md, step 5).
+@test fn a_policy_decides_what_dial_reaches() -> ()! {
+    let (addr, ctx, server) = serve_echo(options())?
+    let mut strict = options()
+    strict.allow = Some(net.allow_public())
+    match dial(f"ws://{addr}/echo", strict) {
+        Ok(_)  => panic("dialed loopback under public_only")
+        Err(e) => assert(kind(e) == "websocket: 127.0.0.1: no address the policy allows", kind(e))
+    }
+    let mut local = net.allow_public()
+    local.allow.push(net.parse_prefix("127.0.0.1") or panic("127.0.0.1"))
+    let mut opts = options()
+    opts.allow = Some(local)
+    let mut c = dial(f"ws://{addr}/echo", opts)?
+    c.write_text("allowed")?
+    assert(text_of(c.read()?) == "T:allowed", "the exception is dialed")
+    c.close(normal, "")?
+    ctx.cancel()
+    return Ok
+}
+
 @test fn the_closing_handshake_carries_code_and_reason() -> ()! {
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()

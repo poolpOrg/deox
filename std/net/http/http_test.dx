@@ -782,6 +782,58 @@ fn serve_to_the_end(cfg: Server, l: net.Listener, ctx: context.Context, done: ch
     return Ok
 }
 
+// docs/net-ip-classification.md, step 5: with a policy, the client
+// dials only what it allows, a redirect's target included, and a name
+// is refused as the addresses it resolves to are.
+@test fn a_policy_decides_what_the_client_dials() -> ()! {
+    let (here, hits, served) = probe_server(server())?
+    let (_, port) = net.split_host_port(here) or panic("the server's address")
+    // The public internet, and this test's server as the one exception.
+    let mut local = net.allow_public()
+    local.allow.push(net.parse_prefix("127.0.0.1") or panic("127.0.0.1"))
+    let mut c = client()
+    c.allow = Some(local)
+    assert(strings.starts_with(c.get("http://" + here + "/landed")?.body, "GET /landed []"), "the exception is dialed")
+    assert(strings.starts_with(c.get("http://" + here + "/redirect?to=/landed")?.body, "GET /landed []"), "and a redirect to it")
+    assert(drain(hits) == 3, "three requests reached the server")
+    // A redirect to an address the policy refuses ends the call with an
+    // error that names it, and nothing is dialed there.
+    for (to, host) in [
+        (f"http://[::1]:{port}/landed", "[::1]"),
+        (f"http://127.0.0.2:{port}/landed", "127.0.0.2"),
+    ] {
+        match c.get("http://" + here + "/redirect?to=" + to) {
+            Ok(resp) => panic(f"followed a redirect to {to}: {resp.body}")
+            Err(e)   => assert(e.message() == f"http: {host}: no address the client's policy allows", e.message())
+        }
+    }
+    assert(drain(hits) == 2, "only the two redirects reached the server")
+    // A name that resolves to loopback is refused as its numeric form is.
+    let mut public = client()
+    public.allow = Some(net.allow_public())
+    for host in ["localhost", "127.0.0.1"] {
+        match public.get(f"http://{host}:{port}/") {
+            Ok(resp) => panic(f"dialed {host}: {resp.body}")
+            Err(e)   => assert(e.message() == f"http: {host}: no address the client's policy allows", e.message())
+        }
+    }
+    // deny alone, the rest allowed.
+    let mut no_loop = net.allow_any()
+    no_loop.deny.push(net.parse_prefix("127.0.0.0/8") or panic("127/8"))
+    let mut denied = client()
+    denied.allow = Some(no_loop)
+    match denied.get("http://" + here + "/") {
+        Ok(resp) => panic(f"dialed a denied block: {resp.body}")
+        Err(e)   => assert(e.message() == "http: 127.0.0.1: no address the client's policy allows", e.message())
+    }
+    assert(drain(hits) == 0, "nothing refused reached the server")
+    // allow_any dials what no policy dials.
+    let mut any = client()
+    any.allow = Some(net.allow_any())
+    assert(any.get("http://" + here + "/")?.ok() && drain(hits) == 1, "allow_any")
+    return Ok
+}
+
 // A Writer that keeps what it is given.
 struct Sink {
     text: string

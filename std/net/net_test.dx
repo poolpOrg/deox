@@ -475,6 +475,33 @@ fn count_and_answer(l: Listener, done: chan ()) {
     return Ok
 }
 
+// What a client with a policy dials: the addresses it allows, by
+// address, and nothing when it allows none.
+@test fn a_policy_keeps_the_addresses_it_allows() -> ()! {
+    let l = listen("127.0.0.1:0")?
+    let (_, port) = split_host_port(l.addr()) or panic("the listener's address")
+    let n = strings.parse_int(port) or panic("its port")
+    assert(allow_public().allowed("127.0.0.1")?.len() == 0, "public_only keeps no loopback address")
+    let kept = allow_any().allowed("127.0.0.1")?
+    assert(kept.len() == 1 && (kept.get(0) or panic("one")).format() == "127.0.0.1", "allow_any keeps the address")
+    let c = dial_ips_until(kept, n, task.done())?
+    let srv = l.accept()?
+    c.write("kept")?
+    assert(srv.read(64)? == "kept", "a round trip to the kept address")
+    match dial_ips_until([Ip][], n, task.done()) {
+        Ok(_)  => panic("dialed no address")
+        Err(e) => match e {
+            NotFound => { }
+            _        => panic(f"no address: {e.message()}")
+        }
+    }
+    match allow_public().allowed("") {
+        Ok(_)  => panic("an empty host resolved")
+        Err(_) => { }
+    }
+    return Ok
+}
+
 // Under the simulator resolve answers as the simulator's dial does,
 // never through the system's resolver: localhost is a task's own host,
 // else the loopback's two addresses, and a name nobody bound is
