@@ -1538,6 +1538,38 @@ static inline void dx_cpu_relax(void) {
 #endif
 }
 
+/* A hand-off: a task between "made runnable" and "running", held by a
+ * thread and in no queue (dx_dl_check's invariant). Built with
+ * -DDX_DL_INJECT, each pauses a while at random (a yield, or a sleep of
+ * up to 200 us), so that a stress test hits every window on a machine
+ * that is not slow; otherwise nothing. Never under the simulator, whose
+ * schedule must repeat. */
+#if defined(DX_DL_INJECT) && !defined(DX_SIM)
+static void dx_handoff_pause(void) {
+	static __thread uint32_t r;
+	if (r == 0) r = (uint32_t)(uintptr_t)&r | 1u;
+	r ^= r << 13;
+	r ^= r >> 17;
+	r ^= r << 5;
+	switch (r & 7u) {
+	case 0: {
+		struct timespec ts = { 0, (long)((r >> 8) % 200000u) };
+		nanosleep(&ts, NULL);
+		break;
+	}
+	case 1:
+	case 2:
+		sched_yield();
+		break;
+	default:
+		break;
+	}
+}
+#define DX_HANDOFF() dx_handoff_pause()
+#else
+#define DX_HANDOFF() ((void)0)
+#endif
+
 /* The global queue, under dx_sched.mu. */
 static void dx_global_push_locked(dx_task *t) {
 	t->next = NULL;
@@ -1590,6 +1622,7 @@ static void dx_stop_spinning(dx_proc *p) {
 }
 
 static void dx_global_push(dx_task *t) {
+	DX_HANDOFF();
 	pthread_mutex_lock(&dx_sched.mu);
 	dx_global_push_locked(t);
 	pthread_mutex_unlock(&dx_sched.mu);
@@ -1617,6 +1650,7 @@ static void dx_local_push(dx_proc *p, dx_task *t) {
 	p->local[(p->tail++) % DX_LOCAL_CAP] = t;
 	pthread_mutex_unlock(&p->mu);
 	if (n == 0) return;
+	DX_HANDOFF();
 	pthread_mutex_lock(&dx_sched.mu);
 	for (uint32_t i = 0; i < n; i++) dx_global_push_locked(moved[i]);
 	pthread_mutex_unlock(&dx_sched.mu);
@@ -1645,6 +1679,7 @@ static dx_task *dx_steal(dx_proc *p, dx_proc *victim) {
 	for (uint32_t i = 0; i < n; i++) took[i] = victim->local[(victim->head++) % DX_LOCAL_CAP];
 	pthread_mutex_unlock(&victim->mu);
 	if (n == 0) return NULL;
+	DX_HANDOFF();
 	if (n > 1) {
 		pthread_mutex_lock(&p->mu);
 		uint32_t i = 1;
@@ -1723,7 +1758,10 @@ static void dx_ready(dx_task *t) {
 		old = atomic_exchange(&p->runnext, t);
 		atomic_store_explicit(&p->next_seq, atomic_load_explicit(&p->next_seq, memory_order_relaxed) + 1, memory_order_release);
 	}
-	if (old != NULL) dx_local_push(p, old);
+	if (old != NULL) {
+		DX_HANDOFF();
+		dx_local_push(p, old);
+	}
 	/* Someone else can take the displaced task, or t itself if this
 	 * task runs on for long. */
 	dx_wake_one();
@@ -1853,6 +1891,7 @@ static dx_task *dx_next_task(dx_proc *p) {
 		 * of what a burst of tasks left in the pool of stacks, and
 		 * looks for work again. */
 		if (dx_stacks_trim()) continue;
+		DX_HANDOFF();
 		/* Nothing anywhere. The worker counts itself idle, so that a
 		 * push from here on sends a wake-up, and looks once more for
 		 * what was pushed before and woke nobody. */
@@ -1867,6 +1906,7 @@ static dx_task *dx_next_task(dx_proc *p) {
 		bool last = dx_sched.idle == dx_sched.nworkers;
 		pthread_mutex_unlock(&dx_sched.mu);
 		if (last) dx_dl_kick();
+		DX_HANDOFF();
 		if (!dx_stopping()) {
 			if (!dx_global_seems_empty()) t = dx_global_take(p);
 			if (t == NULL) t = dx_steal_any(p);
@@ -1875,6 +1915,7 @@ static dx_task *dx_next_task(dx_proc *p) {
 				t = dx_steal_next(p);
 			}
 		}
+		if (t != NULL) DX_HANDOFF();
 		pthread_mutex_lock(&dx_sched.mu);
 		if (t == NULL && p->noted_at != 0) {
 			/* A next slot was filled: the worker sleeps through the grace
@@ -1896,6 +1937,7 @@ static dx_task *dx_next_task(dx_proc *p) {
 				while (p->noted_at != 0 && dx_now_ns() - p->noted_at < DX_NEXT_GRACE_NS) dx_cpu_relax();
 				if (p->noted_at != 0) t = dx_steal_next(p);
 				p->noted_at = 0;
+				if (t != NULL) DX_HANDOFF();
 				pthread_mutex_lock(&dx_sched.mu);
 			}
 		}
@@ -6910,9 +6952,50 @@ static void dx_mon_kick(void) {
  *                                 (os.notify, dx_signals_heard), on every
  *                                 platform
  *
+ * The invariant. A task made runnable is somewhere until a worker runs
+ * it, and the check must see it wherever it is. Each place, and what
+ * the check reads that rules it out (every count under its lock):
+ *
+ *   the global queue              dx_sched.head, under dx_sched.mu
+ *   a worker's ring               p->tail != p->head, under p->mu
+ *   a worker's next slot          p->runnext
+ *   a proc in a foreign call      p->status
+ *   a worker's hand: after any    the worker is not idle (dx_sched.idle
+ *     take (its own slot or       < nworkers), or it is counted idle and
+ *     ring, the global queue, a   is in its last look or its grace look,
+ *     steal of a ring or a slot)  outside dx_sched.mu, and not waiting:
+ *                                 dx_sched.waiting < nworkers. A worker
+ *                                 enters and leaves the wait on cv only
+ *                                 under dx_sched.mu, and leaves it with
+ *                                 idle-- and gen++ in that same hold
+ *   a thief's other half          dx_steal's took[]: its thief's hand
+ *   a full ring's half moved      dx_local_push's moved[]: pushed by a
+ *     to the global queue         running task, so its worker is not idle
+ *   a next slot's task displaced  dx_ready's old: readied by a running
+ *                                 task, the same
+ *   the timer thread's hand       none during the check, which runs on
+ *                                 that thread between fires
+ *   the poller's hand             none: it readies under dx_poll_mu,
+ *                                 which the check takes
+ *   a thread back from C          counted in dx_mon.nthreads, neither
+ *                                 idle nor a spare
+ *   the first thread              dx_host.head and woken, under
+ *                                 dx_host.mu, with dx_host.gen read twice
+ *   a wake-up sent, not taken     dx_sched.wakes; a spinning worker,
+ *                                 dx_sched.spinning
+ *
+ * Each is read under its lock in turn; dx_sched.gen read first and last
+ * says no worker left the wait between. A worker counted idle and not
+ * waiting makes the check look again after the delay. Built with
+ * -DDX_DL_INJECT, every hand-off above that a thread can hold across a
+ * lock pauses at random (DX_HANDOFF), and TestDeadlock runs a busy
+ * program so on two and three workers: none may be reported.
+ *
  * A new way to park or to wake a task from outside the tasks registers
  * here: a condition in dx_dl_check that holds only while nothing of it
- * is pending, read under the lock its waker readies under.
+ * is pending, read under the lock its waker readies under. A new place
+ * where a runnable task can be outside a queue registers in the
+ * invariant above, with its DX_HANDOFF.
  *
  * The check costs the tasks nothing: the last worker to go idle asks
  * for it (dx_dl_kick), and it runs on the timer thread a moment later,
@@ -6927,17 +7010,6 @@ void dx_note_c_faces(void) { atomic_store(&dx_c_faces, 1); }
 static _Atomic int dx_signals_heard;
 
 #define DX_DL_DELAY_NS 20000000 /* from the ask to the check */
-
-/* The report is switched off (0) until the check is proved against a
- * worker's last look: a worker that counted itself idle may still hold
- * a task in hand, queued by the timer thread with the wake skipped
- * because that worker was spinning, and the check then ended a correct
- * program (std/sync on Android, CI run 47948663457). The kick, the
- * counters and the check stay as they are; #1229's follow-up turns
- * this back to 1. */
-#ifndef DX_DL_REPORT
-#define DX_DL_REPORT 0
-#endif
 
 #if !defined(DX_SIM) && !defined(DX_LIB)
 static _Atomic int dx_dl_asked;
@@ -7017,7 +7089,7 @@ static void dx_dl_check(void) {
 	pthread_mutex_unlock(&dx_host.mu);
 out:
 	if (again) atomic_store(&dx_dl_asked, 1);
-	if (DX_DL_REPORT && dead && !atomic_load(&dx_c_faces) && !dx_stopping()) {
+	if (dead && !atomic_load(&dx_c_faces) && !dx_stopping()) {
 #if !defined(DX_OS_NO_PROFILER)
 		fflush(stdout);
 		dx_dump_run();
