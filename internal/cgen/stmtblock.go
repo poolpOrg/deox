@@ -79,6 +79,14 @@ func (g *Gen) predeclare(s *ast.LetStmt) {
 // escapes reports whether a value of type t holds a slice, at any depth:
 // the value a statement's C code may make point into one of its own
 // temps (tempBlock).
+//
+// Raw pointers are not here, and that rests on one refusal: the
+// checker allows & only of a mutable variable, field or element, so
+// that even in unsafe no pointer is taken of a temporary ("& needs a
+// mutable variable, field, or element"). Were that loosened, a *T kept
+// in a let could point into a block that has ended, and *types.Ptr
+// would have to join the cases below. TestEscapesRawPointers fails when
+// the checker accepts & of a temporary while escapes says no for *T.
 func escapes(t types.Type, seen map[types.Type]bool) bool {
 	if t == nil || seen[t] {
 		return false
