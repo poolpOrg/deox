@@ -150,13 +150,21 @@ dials as before). Go's `net.Dialer.Control` plays the same part.
 `Dialer { allow: fn(Ip) -> bool }`. A struct that holds a function value
 is neither copyable nor shareable, and so would be every client holding
 it: no copy of a client, no client handed to a task. So the policy is
-data a client copies and shares: `allows` asks the blocks of `allow`
-first (exceptions, a service of the program's own), then those of
-`deny`, then `public_only` (`is_public`), and allows the rest. An IPv4
-block holds the IPv4 address an IPv6 one carries, so that
-`::ffff:10.0.0.1` is denied with 10.0.0.0/8, as `is_public` unwraps it
-too. A policy that is code needs no client's help: `net.resolve`, the
-program's own test of each address, and `dial_ip` to one it keeps.
+data a client copies and shares. As a firewall's rules do, the most
+specific block decides: of the blocks of `allow` and `deny` that hold
+the address, the longest one says allowed or refused, and `deny` wins
+a tie; when no block holds it, `public_only` decides (`is_public` with
+it, allowed without). So 10.0.0.0/8 allowed with 10.0.0.5/32 denied
+refuses 10.0.0.5, and 10.0.0.0/8 denied with 10.1.2.0/24 allowed dials
+10.1.2.3 even under `public_only`: the exception a service of the
+program's own needs. An IPv4 block holds the IPv4 address an IPv6 one
+carries, so that `::ffff:10.0.0.1` is denied with 10.0.0.0/8, as
+`is_public` unwraps it too; and its length is compared as the one it
+would have inside `::ffff:0:0/96` (10.0.0.0/8 as /104), so the two
+families are measured as one and an IPv4 block is longer than the
+mapped, NAT64 or 6to4 block that carries its address. A policy that is
+code needs no client's help: `net.resolve`, the program's own test of
+each address, and `dial_ip` to one it keeps.
 
 **What a client with a policy does**, for each connection it makes:
 
@@ -239,9 +247,11 @@ Each step is one pull request.
    *Done.* std/net/ip.dx: `Prefix` with `parse_prefix` (strict: the
    bits past the length are zero), `format` and `contains`, an IPv4
    block holding the IPv4 address an IPv6 one carries; `Allow` with
-   `allows`, `allow_any` and `allow_public`. ip_test.dx holds the
-   blocks, the order of `allow`, `deny` and `public_only`, and the
-   mapped, NAT64 and 6to4 forms of a denied address.
+   `allows` (the longest block decides, `deny` on a tie, then
+   `public_only`), `allow_any` and `allow_public`. ip_test.dx holds
+   the blocks, a deny inside an allow and an allow inside a deny, the
+   tie, no block with `public_only` on and off, lengths across the two
+   families, and the mapped, NAT64 and 6to4 forms of a denied address.
 5. **The clients**: http's and its redirects, https's (pools keyed by
    policy), websocket's and wss's take an `Allow`. Tests: a redirect to
    a loopback URL is refused when the policy refuses loopback, a name

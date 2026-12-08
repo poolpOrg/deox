@@ -491,21 +491,33 @@ pub fn (p: Prefix) contains(ip: Ip) -> bool {
     return a.v4 == p.ip.v4 && a.within(p.ip.b, p.bits)
 }
 
+// How specific the block is, counted in IPv6's bits: an IPv4 block /n
+// is the /96+n it would be inside ::ffff:0:0/96, so that blocks of the
+// two families that hold one address are compared as one.
+fn (p: Prefix) span() -> int => if p.ip.v4 { p.bits + 96 } else { p.bits }
+
 /// Which addresses a client may connect to: a policy that is data, so
 /// that a client holding it is copied, shared between tasks and shown
-/// as any other value. allows asks, in this order:
+/// as any other value. As a firewall's rules do, the most specific
+/// block that holds the address decides:
 ///
-/// - an address in a block of allow is allowed, whatever follows: the
-///   exceptions, a service of the program's own on a private network;
-/// - one in a block of deny is refused;
-/// - with public_only, one that is not is_public is refused;
-/// - anything else is allowed.
+/// - of the blocks of allow and deny that hold it, the longest one
+///   decides: allowed if it is allow's, refused if it is deny's, and
+///   refused when allow and deny both hold a block that long;
+/// - when no block holds it, public_only decides: with it, an address
+///   that is not is_public is refused; without it, it is allowed.
 ///
-/// allow is asked first, so a block of deny inside a block of allow
-/// does nothing: with 10.0.0.0/8 allowed, 10.0.0.5/32 in deny is still
-/// dialed, and an allowed 169.254.0.0/16 reopens a cloud's metadata
-/// address. It is not the longest match that wins: keep allow's blocks
-/// as narrow as the services they name.
+/// So with 10.0.0.0/8 allowed and 10.0.0.5/32 denied, 10.0.0.5 is
+/// refused and 10.0.0.6 is dialed; with 10.0.0.0/8 denied and
+/// 10.1.2.0/24 allowed, 10.1.2.3 is dialed, public_only or not: a
+/// block of allow is the exception a service of the program's own on
+/// a private network needs.
+///
+/// An IPv4 block holds the IPv4 address an IPv6 one carries (contains),
+/// and its length counts as it would inside ::ffff:0:0/96: 10.0.0.0/8
+/// is as long as ::ffff:10.0.0.0/104. So it is longer than the IPv6
+/// blocks of the forms that carry it (::ffff:0:0/96, 64:ff9b::/96,
+/// 2002::/16), and the block that names the IPv4 address decides.
 ///
 /// A policy that is code, not data, needs no client's help: net.resolve,
 /// the program's own test of each address, and dial_ip to one it keeps.
@@ -513,9 +525,10 @@ pub struct Allow {
     /// Only the public internet: what a server that fetches URLs on a
     /// user's behalf should reach (Ip.is_public).
     pub public_only: bool
-    /// Blocks never dialed, after allow.
+    /// Blocks refused, unless a longer block of allow holds the address.
     pub deny: List[Prefix]
-    /// Blocks dialed whatever deny and public_only say.
+    /// Blocks dialed whatever public_only says, unless a block of deny
+    /// as long or longer holds the address.
     pub allow: List[Prefix]
 }
 
@@ -527,11 +540,21 @@ pub fn allow_public() -> Allow => Allow{ public_only: true, deny: [Prefix][], al
 
 /// Whether the policy lets a client connect to ip.
 pub fn (a: Allow) allows(ip: Ip) -> bool {
+    let mut longest = -1
+    let mut allowed = false
     for p in a.allow {
-        if p.contains(ip) { return true }
+        if p.contains(ip) && p.span() > longest {
+            longest = p.span()
+            allowed = true
+        }
     }
+    // deny's block wins over allow's of the same length.
     for p in a.deny {
-        if p.contains(ip) { return false }
+        if p.contains(ip) && p.span() >= longest {
+            longest = p.span()
+            allowed = false
+        }
     }
+    if longest >= 0 { return allowed }
     return !a.public_only || ip.is_public()
 }
