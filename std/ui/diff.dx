@@ -74,17 +74,7 @@ fn find(ws: List[Written], name: string) -> int {
 
 fn diff_attrs[M](out: mut List[Patch], path: List[int], old: List[Attr[M]], new: List[Attr[M]]) {
     if old.len() == 0 && new.len() == 0 { return }
-    let was = written(old)
-    let now = written(new)
-    for i in 0..now.len() {
-        let at = find(was, now[i].name)
-        if at < 0 || was[at].value != now[i].value || was[at].bare != now[i].bare {
-            out.push(Patch.SetAttr(path: path, name: now[i].name, value: now[i].value, bare: now[i].bare))
-        }
-    }
-    for i in 0..was.len() {
-        if find(now, was[i].name) < 0 { out.push(Patch.RemoveAttr(path: path, name: was[i].name)) }
-    }
+    diff_written(&out, path, written(old), written(new))
     let heard = events(old)
     let hears = events(new)
     for i in 0..hears.len() {
@@ -92,6 +82,30 @@ fn diff_attrs[M](out: mut List[Patch], path: List[int], old: List[Attr[M]], new:
     }
     for i in 0..heard.len() {
         if !hears.contains(heard[i]) { out.push(Patch.RemoveHandler(path: path, event: heard[i])) }
+    }
+}
+
+// The attributes' patches, from what each tree writes: out of
+// diff_attrs, which is generic, so that each message type does not pay
+// for them again.
+fn diff_written(out: mut List[Patch], path: List[int], was: List[Written], now: List[Written]) {
+    for i in 0..now.len() {
+        let at = find(was, now[i].name)
+        if now[i].live {
+            // Every render: the element may hold what the reader typed or
+            // ticked, whatever the trees say. The page sets it only where
+            // the element differs, so a caret does not move.
+            if now[i].off {
+                out.push(Patch.RemoveAttr(path: path, name: now[i].name))
+            } else {
+                out.push(Patch.SetAttr(path: path, name: now[i].name, value: now[i].value, bare: now[i].bare))
+            }
+        } else if at < 0 || was[at].value != now[i].value || was[at].bare != now[i].bare {
+            out.push(Patch.SetAttr(path: path, name: now[i].name, value: now[i].value, bare: now[i].bare))
+        }
+    }
+    for i in 0..was.len() {
+        if find(now, was[i].name) < 0 { out.push(Patch.RemoveAttr(path: path, name: was[i].name)) }
     }
 }
 
