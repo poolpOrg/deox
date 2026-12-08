@@ -96,6 +96,7 @@ handler in a task of its own, as net/http2&#39;s server does.</p>
 <li><a href="#limits"><code>pub fn limits() -&gt; Limits</code></a></li>
 <li><a href="#dial"><code>pub fn dial(addr: string, cfg: quic.ClientConfig) -&gt; ClientConn!</code></a></li>
 <li><a href="#connect"><code>pub fn connect(conn: quic.Conn) -&gt; ClientConn!</code></a></li>
+<li><a href="#connect_with"><code>pub fn connect_with(conn: quic.Conn, lim: Limits) -&gt; ClientConn!</code></a></li>
 <li><a href="#server"><code>pub fn server() -&gt; Server</code></a></li>
 <li><a href="#serve"><code>pub fn serve[H: http.Handler + shareable + copyable](l: quic.Listener, h: H) -&gt; ()!</code></a></li>
 <li><a href="#serve_streams"><code>pub fn serve_streams[H: StreamHandler + shareable + copyable](l: quic.Listener, h: H) -&gt; ()!</code></a></li>
@@ -120,6 +121,7 @@ handler in a task of its own, as net/http2&#39;s server does.</p>
 <ul>
 <li><a href="#ClientConn.close"><code>pub fn (cc: ClientConn) close()</code></a></li>
 <li><a href="#ClientConn.send"><code>pub fn (cc: ClientConn) send(req: http.Request) -&gt; http.Response!</code></a></li>
+<li><a href="#ClientConn.send_until"><code>pub fn (cc: ClientConn) send_until(req: http.Request, stop: chan ()) -&gt; http.Response!</code></a></li>
 <li><a href="#ClientConn.send_early"><code>pub fn (cc: ClientConn) send_early(req: http.Request) -&gt; http.Response!</code></a></li>
 <li><a href="#ClientConn.open"><code>pub fn (cc: ClientConn) open(req: http.Request, stop: chan ()) -&gt; (http.Response, Body)!</code></a></li>
 <li><a href="#ClientConn.open_early"><code>pub fn (cc: ClientConn) open_early(req: http.Request, stop: chan ()) -&gt; (http.Response, Body)!</code></a></li>
@@ -207,6 +209,10 @@ names none.</p>
 <h3 id="connect"><a href="#connect">fn connect</a></h3>
 <pre>pub fn connect(conn: <a href="net.quic.html#Conn">quic.Conn</a>) -&gt; <a href="#ClientConn">ClientConn</a>!</pre>
 <p>HTTP/3 over a connection whose handshake agreed on h3.</p>
+<h3 id="connect_with"><a href="#connect_with">fn connect_with</a></h3>
+<pre>pub fn connect_with(conn: <a href="net.quic.html#Conn">quic.Conn</a>, lim: <a href="#Limits">Limits</a>) -&gt; <a href="#ClientConn">ClientConn</a>!</pre>
+<p>connect, reading responses under lim rather than limits(): what a
+client that has limits of its own passes, as https does.</p>
 <h3 id="server"><a href="#server">fn server</a></h3>
 <pre>pub fn server() -&gt; <a href="#Server">Server</a></pre>
 <p>A server with limits().</p>
@@ -328,6 +334,13 @@ request on a connection the server is going away from fails with
 Reset(H3_REQUEST_REJECTED) without being sent. A streaming request
 (http.streaming_request) is sent as its producer makes it, as open
 sends it.</p>
+</div>
+<h4 id="ClientConn.send_until"><a href="#ClientConn.send_until">fn (ClientConn) send_until</a></h4>
+<div class="method">
+<pre>pub fn (cc: <a href="#ClientConn">ClientConn</a>) send_until(req: <a href="net.http.html#Request">http.Request</a>, stop: chan ()) -&gt; <a href="net.http.html#Response">http.Response</a>!</pre>
+<p>send, given up with Cancelled once stop receives or closes, during
+the head or the body: what a caller with a deadline of its own
+passes, as https does with its timeout.</p>
 </div>
 <h4 id="ClientConn.send_early"><a href="#ClientConn.send_early">fn (ClientConn) send_early</a></h4>
 <div class="method">

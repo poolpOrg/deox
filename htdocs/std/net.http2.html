@@ -228,7 +228,8 @@ control frames and 100 empty frames; no least time between PINGs.</p>
 <h3 id="client"><a href="#client">fn client</a></h3>
 <pre>pub fn client() -&gt; <a href="#Client">Client</a></pre>
 <p>A client&#39;s defaults: the limits of http.client(), limits(), 60
-seconds for a write and 90 for an idle connection.</p>
+seconds for a write, 90 for an idle connection, 30 for a response&#39;s
+head and 60 for a body that stalls.</p>
 <h3 id="connect"><a href="#connect">fn connect</a></h3>
 <pre>pub fn connect[S: <a href="net.http.html#Stream">http.Stream</a> + shareable](stream: S, cfg: <a href="#Client">Client</a>) -&gt; <a href="#ClientConn">ClientConn</a></pre>
 <p>Starts HTTP/2 on a stream that is connected to a server which
@@ -356,6 +357,19 @@ the time of a write to end. Returns Ok then.</p>
     /// How long a connection without a request in progress is kept.
     /// Zero or less keeps it until the server closes it.
     pub idle_timeout: <a href="time.html#Duration">time.Duration</a>
+    /// How long a request waits for its response&#39;s head, from when the
+    /// connection takes it, queued for a stream or sent: past it the
+    /// stream is reset and the call fails with http&#39;s Timeout. send,
+    /// which returns the response whole and has no head of its own,
+    /// waits as long for all of it: a response send reads, body
+    /// included, comes within head_timeout. Zero or less is no limit but
+    /// the caller&#39;s stop.
+    pub head_timeout: <a href="time.html#Duration">time.Duration</a>
+    /// How long a streamed body (open) may go without a byte while its
+    /// reader waits for one: past it, the same. A reader that has not
+    /// read what came is not waiting. It does not reach send, whose
+    /// response head_timeout holds whole. Zero or less is no limit.
+    pub read_timeout: <a href="time.html#Duration">time.Duration</a>
 }</pre>
 <p>How a client&#39;s connection reads and how long it waits.</p>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
