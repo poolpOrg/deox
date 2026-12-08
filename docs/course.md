@@ -246,7 +246,9 @@ Each step stands alone, with its own test.
    `_test.dx`, and the body is held to the source limit; the slots, the
    timeout and the cache are `/api/compile`'s, the cache keyed by every
    name and file. The service serves `deox_test.js` and the host it
-   imports at `/api/deox_test.js` and `/api/deox_host.js`. build.py
+   imports at `/api/js/VERSION/deox_test.js` and
+   `/api/js/VERSION/deox_host.js`, VERSION from the answer's
+   `X-Deox-Version` (docs/playground-pages.md, step 3). build.py
    lists each exercise a page shows in `examples/index.json` with the
    kind `exercise`, its starter as `file` and its tests as `tests`, and
    puts "Do this exercise in the playground" under its `exercise=`

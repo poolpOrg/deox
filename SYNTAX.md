@@ -132,7 +132,8 @@ earlier spelling and SPEC.md's implementation-status notes say which. Last updat
   land, the compiler differs in five words: it reserves `ref` and
   `weak`, which `shared` replaces, and does not reserve `shared` yet;
   and `from` and `borrow` are contextual, in a borrowed result,
-  `-> borrow T from p`, which step 11 removes.
+  `-> borrow T from p`, which step 11 removes: already refused where
+  the function's body says it.
   `close`, `print`, `println`, `panic` and the like are ordinary
   functions, not keywords. `println(s)` writes a line and `print(s)`
   the text alone, each to standard output or, with `to: w`, to

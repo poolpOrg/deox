@@ -92,8 +92,37 @@ fn rings(x: u64) -> u64 {
     return x
 }
 
+// A generic struct's @secret field stays secret in each instance:
+// a local of one is wiped, and a generic keyed type's drop helper
+// zeroes it once its drop has run, as for the non-generic ones.
+struct GSched[T] {
+    @secret
+    rk: T
+    n: int
+}
+
+struct GKeyed[T] {
+    @secret
+    rk: T
+    uses: int
+}
+
+fn (k: own GKeyed[T]) drop() {
+    println(f"generic dropped after {k.uses}")
+}
+
+fn glocal_(x: u64) -> u64 {
+    let s = GSched[u64]{ rk: x, n: 1 }
+    return s.rk + x
+}
+
+fn gkeyed(x: u64) -> u64 {
+    let k = GKeyed[u64]{ rk: x, uses: 4 }
+    return k.rk
+}
+
 fn main() {
-    println(f"{local_(2)} {plain_(3)} {boxed(4)} {lists()} {chans(5)} {keyed(6)} {rings(7)}")
+    println(f"{local_(2)} {plain_(3)} {boxed(4)} {lists()} {chans(5)} {keyed(6)} {rings(7)} {glocal_(8)} {gkeyed(9)}")
 }
 `
 
@@ -113,9 +142,9 @@ func TestSecretFieldWipes(t *testing.T) {
 		fn    string
 		wipes int
 	}{
-		{"local_", 1}, {"plain_", 0},
+		{"local_", 1}, {"plain_", 0}, {"glocal_", 1},
 	}
-	const out = "dropped after 3\nring dropped\n8 3 4 19 5 6 7\n"
+	const out = "dropped after 3\nring dropped\ngeneric dropped after 4\n8 3 4 19 5 6 7 16 9\n"
 	count := func(t *testing.T, unit, prefix, call string) {
 		for _, w := range want {
 			text := bodyText(unit, prefix+w.fn)
@@ -153,6 +182,11 @@ func TestSecretFieldWipes(t *testing.T) {
 			if !strings.Contains(c, s) {
 				t.Errorf("the C has no %s", s)
 			}
+		}
+		// Keyed's and GKeyed[u64]'s drop helpers both zero the value
+		// after the drop: the generic instance's @secret is kept (Subst).
+		if n := strings.Count(c, "_drop((*v));\n\tdx_rt_wipe(&(*v), sizeof (*v));"); n < 2 {
+			t.Errorf("%d drop helpers wipe after the drop, want Keyed's and GKeyed's", n)
 		}
 	}
 	t.Run("c", func(t *testing.T) {

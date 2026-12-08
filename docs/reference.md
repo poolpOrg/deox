@@ -281,8 +281,11 @@ There is no garbage collector and no lifetime annotation:
   change, the call says `&x`.
 - **A borrow cannot escape.** It lasts to the end of its block. A struct,
   a list or a channel cannot hold one, so a struct owns its strings
-  (cheap: a substring shares the buffer). A function returns
-  a borrow only when it says so, `-> borrow T`.
+  (cheap: a substring shares the buffer). A result that is a part of
+  a parameter needs no word: the body says so, and a caller that keeps
+  it gets a copy. `-> borrow T` written where the body says it is an
+  error that `deox fix` takes out; it stays where the body cannot say
+  it: a generic function, a slice, what an arena made.
 - **Bindings of `match`, `if let` and `for` borrow.** A `let` of one
   that is a value keeps a copy; `match own x` moves the payloads out,
   and `match mut x` changes them in place.
@@ -310,7 +313,7 @@ fn (f: own File) drop() => println(f"closed {f.name}")
 fn length(s: string) -> int => s.len()                // borrows s
 fn append(buf: mut string, s: string) => buf.push(s)  // lent to change it
 fn close(f: File) => drop(f)                          // kept: moved in
-fn first(xs: []string) -> borrow string => xs[0]      // a borrow out of xs
+fn first(xs: []string) -> string => xs[0]             // a borrow out of xs
 
 fn main() {
     let s = "hello"
@@ -733,8 +736,8 @@ fn parse_duration(s: string) -> Duration?  // A signed duration in units h, m, s
 ```text
 package json // import "encoding/json"
 fn parse(s: string) -> Value!  // Parses a whole JSON text: one value, with only white space around it.
-fn (v: Value) get(key: string) -> borrow Value?  // The member of an object, or None for anything else.
-fn (v: Value) at(i: int) -> borrow Value?  // The element of an array, or None for anything else.
+fn (v: Value) get(key: string) -> Value?  // The member of an object, or None for anything else.
+fn (v: Value) at(i: int) -> Value?  // The element of an array, or None for anything else.
 fn (v: Value) as_string() -> string?  // A copy of the text of a String; None for any other kind of value, numbers included.
 fn (v: Value) as_number() -> float?  // The value of a Number; None for any other kind, including a String that holds digits.
 fn (v: Value) encode() -> string  // The JSON text for v, compact, with object keys sorted.
@@ -826,7 +829,7 @@ pub fn words(text: string) -> Map[string, int] {
 ```
 
 ```text test=reference/code/wordfreq/count
-ok   counts_repeats (2ms)
+ok   counts_repeats (1ms)
 ok   empty_text (1ms)
 ok: 2 passed
 ```

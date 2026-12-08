@@ -3,6 +3,7 @@
 import "context"
 import "io"
 import "net/http"
+import "net/quic"
 import "net/sse"
 import "strings"
 import "sync"
@@ -143,6 +144,118 @@ fn speaking(dir: string, h2: bool) -> Client! {
         assert(time.now() - started < (2 * time.second).nanos(), "within the context's time")
         c.close()
     }
+    return Ok
+}
+
+// Gives a turn after quiet, from a task of g: the server says nothing
+// for that long while the reader waits.
+fn release_after(g: task.Group, turn: chan (), quiet: time.Duration) {
+    let t = turn
+    g.start(fn() {
+        time.sleep(quiet)
+        t <- ()
+    })
+}
+
+// open_stream spares its body the read timeout: a line that comes after
+// a silence longer than it is read.
+fn outlives(c: Client, target: string, turn: chan (), what: string) -> ()! {
+    let resp = c.open_stream(http.request("GET", target, "")?)?
+    let mut body = resp.into_body()
+    assert(body.next(100)? == "line 1\n", f"{what}: open_stream's first line")
+    let helpers = task.group()
+    release_after(helpers, turn, 1500 * time.millisecond)
+    assert(body.next(100)? == "line 2\n", f"{what}: a line after 1.5 s of silence")
+    // To its end, so that no line of it waits on a turn meant for another.
+    turn <- ()
+    assert(body.next(100)? == "line 3\n", f"{what}: the third line")
+    turn <- ()
+    assert(body.next(100)? == "", f"{what}: the end")
+    return Ok
+}
+
+// A body whose reader waits read_timeout for a byte fails with
+// Timeout, over HTTP/2 and HTTP/1.1 alike, and the pauses of a reader
+// that is not waiting are not counted (hunt-18: a stalled body under
+// open waited on the caller alone).
+@test fn a_body_that_stalls_while_read_times_out_over_tls() -> ()! {
+    let dir = pki() or return Ok
+    let l = listen("127.0.0.1:0", tls.server_config(dir + "/server.pem", dir + "/server.key"))?
+    let base = f"https://localhost:{port_of(l.addr())}"
+    let turn = chan ()(1)
+    let g = task.group()
+    start_live(g, l, Live{ turn: turn })
+    for h2 in [true, false] {
+        let proto = if h2 { "HTTP/2" } else { "HTTP/1.1" }
+        let mut c = speaking(dir, h2)?
+        c.http.read_timeout = 1 * time.second
+        outlives(c, base + "/lines", turn, proto)?
+        let resp = c.open(http.request("GET", base + "/lines", "")?)?
+        let mut body = resp.into_body()
+        assert(body.next(100)? == "line 1\n", f"{proto}: the first line")
+        // Not reading for longer than the read timeout costs nothing.
+        time.sleep(1500 * time.millisecond)
+        turn <- ()
+        assert(body.next(100)? == "line 2\n", f"{proto}: the second line after a pause")
+        // The third is never let go, and the reader waits for it.
+        let started = time.now()
+        match body.next(100) {
+            Ok(s)  => panic(f"{proto}: read [{s}]")
+            Err(e) => assert(e.message() == "http: timeout", f"{proto}: {e.message()}")
+        }
+        assert(time.now() - started < (5 * time.second).nanos(), f"{proto}: within the read timeout's reach")
+        c.close()
+    }
+    return Ok
+}
+
+fn serve_live_all(l: tls.Listener, q: quic.Listener, h: Live) {
+    discard serve_all(l, q, h)
+}
+
+// The same over HTTP/3: the body's stream is held silent by the
+// server, and the client's read timeout ends the wait, as over TCP.
+@test fn a_body_that_stalls_while_read_times_out_over_http3() -> ()! {
+    let dir = pki() or return Ok
+    let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
+    let l = listen("127.0.0.1:0", cfg)?
+    let port = port_of(l.addr())
+    let q = listen_quic(f"127.0.0.1:{port}", cfg)?
+    let turn = chan ()(1)
+    let g = task.group()
+    let mut listeners = Some((l, q))
+    let h = Live{ turn: turn }
+    g.start(fn() { if let Some((l, q)) = listeners.take() { serve_live_all(l, q, h) } })
+    let base = f"https://localhost:{port}"
+    let mut c = trusting(dir)?
+    c.http.read_timeout = 1 * time.second
+    // HTTP/2 first, which says where HTTP/3 is; HTTP/3 from then on.
+    assert(c.get(base + "/whole")?.body == "all at once", "the first request")
+    let whole = c.open(http.request("GET", base + "/lines", "")?)?
+    let mut lines = io.buffered(whole.into_body())
+    for i in 1..=3 {
+        if i > 1 { turn <- () }
+        assert((lines.read_line() or panic(f"line {i}")) == Some(f"line {i}"), f"line {i}")
+    }
+    turn <- ()
+    assert((lines.read_line() or panic("the end")).is_none(), "the end")
+    let done = lines.into_source()
+    assert((done.trailers().get("x-proto") or "?") == "HTTP/3", "over HTTP/3")
+    outlives(c, base + "/lines", turn, "HTTP/3")?
+    // Now a body that stalls while it is read.
+    let resp = c.open(http.request("GET", base + "/lines", "")?)?
+    let mut body = resp.into_body()
+    assert(body.next(100)? == "line 1\n", "the first line")
+    time.sleep(1500 * time.millisecond)
+    turn <- ()
+    assert(body.next(100)? == "line 2\n", "the second line after a pause")
+    let started = time.now()
+    match body.next(100) {
+        Ok(s)  => panic(f"read [{s}]")
+        Err(e) => assert(e.message() == "http: timeout", e.message())
+    }
+    assert(time.now() - started < (5 * time.second).nanos(), "within the read timeout's reach")
+    c.close()
     return Ok
 }
 

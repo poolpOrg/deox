@@ -42,6 +42,12 @@ the server, and builds the playground.
   At the start and at the end of each run it cuts its Go build cache
   back to its newest entries, and it starts no build on a disk that
   could not hold one (below).
+  It copies the page programs of `examples/` to `/opt/deox/warm`, also
+  when only `examples/` moved, and the service builds them into its
+  cache once its first build, the check, has ended, so that the
+  playground's first click on one is not a compile
+  (`docs/playground-pages.md`, step 4; `warmed` and `warm_failed` in
+  `/api/health`).
 - **The updater, the sandbox and the units** update themselves (the
   self-update, below): `update-playground.sh`, `deox-sandbox`, the
   units under `systemd/` and the journal's cap follow main's `deploy/`
@@ -51,7 +57,9 @@ the server, and builds the playground.
   there is not main's.
 - **The rest of the configuration** here, the packages, the firewall,
   nginx, the certificate and the users: run `setup.sh` again (above).
-  Nothing else changes them.
+  Nothing else changes them. nginx's sites compress the playground's
+  modules (`application/wasm`, a third of their size) and the site's
+  text for a client that asks.
 
 ## The self-update
 
@@ -221,6 +229,7 @@ it answers with runs in the visitor's browser, not here. On the server:
 | The source the playground is built from | `/srv/deox/src` (user `deox-build`) |
 | The build's state | `/var/lib/deox-build`: the Go build cache in `cache`, bounded; the module cache in `go`; the binaries just built in `out` |
 | `deox`, `deox-play`, `deox-sandbox`, `update-playground` | `/opt/deox/bin`; the commit built in `/opt/deox/REVISION` |
+| The page programs deox-play builds into its cache at its start (`-warm`) | `/opt/deox/warm`, copied by `update-playground` from the commit it runs |
 | The wasi-sdk sysroot and binaryen | `/opt/deox/toolchain` |
 | nginx | `/etc/nginx/sites-available/deox.cc`, `/etc/nginx/snippets/deox-tls.conf` |
 | The units | `/etc/systemd/system/deox-{play,site,play-update}.*` |

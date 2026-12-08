@@ -945,9 +945,15 @@ func (l *llGen) lendTo(v llVal, want types.Type) llVal {
 		name = fmt.Sprintf("dxb_lend%d", l.bridgeN)
 		l.bridges[key] = name
 		bx := l.g.boxName(v.t)
-		vt := l.g.vtable(tn, v.t)
-		fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s *b, %s const *in) { _Static_assert(sizeof(%s) == %d, \"lent box\"); dx_hdr_init(&b->hdr); b->hdr.flags = DX_LENT; b->val = *in; *out = (%s){ &b->hdr, &%s }; }\n",
-			name, l.g.cType(tn), bx, l.g.cType(v.t), bx, size, l.g.cType(tn), vt)
+		if from, ok := dynamicIfaceOf(v.t); ok {
+			// From another interface: the C backend's lending (#1345).
+			fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s *b, %s const *in) { _Static_assert(sizeof(%s) == %d, \"lent box\"); *out = %s(b, *in); }\n",
+				name, l.g.cType(tn), bx, l.g.cType(v.t), bx, size, l.g.lendFn(tn, from))
+		} else {
+			vt := l.g.vtable(tn, v.t)
+			fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s *b, %s const *in) { _Static_assert(sizeof(%s) == %d, \"lent box\"); dx_hdr_init(&b->hdr); b->hdr.flags = DX_LENT; b->val = *in; *out = (%s){ &b->hdr, &%s }; }\n",
+				name, l.g.cType(tn), bx, l.g.cType(v.t), bx, size, l.g.cType(tn), vt)
+		}
 		l.declare(name, fmt.Sprintf("declare void @%s(ptr, ptr, ptr)", name))
 	}
 	l.emit("call void @%s(ptr %s, ptr %s, ptr %s)", name, out, box, in)
@@ -964,6 +970,12 @@ func (l *llGen) boxBridge(iface *types.Named, concrete types.Type) string {
 	l.bridgeN++
 	name := fmt.Sprintf("dxb_box%d", l.bridgeN)
 	l.bridges[key] = name
+	if from, ok := dynamicIfaceOf(concrete); ok {
+		// From another interface: the C backend's conversion (#1345).
+		fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s const *in) { *out = %s(*in); }\n", name, l.g.cType(iface), l.g.cType(concrete), l.g.convertFn(iface, from))
+		l.declare(name, fmt.Sprintf("declare void @%s(ptr, ptr)", name))
+		return name
+	}
 	box := l.g.boxName(concrete)
 	vt := l.g.vtable(iface, concrete)
 	fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s const *in) { %s *b = (%s *)dx_box_raw(sizeof *b); b->val = *in; *out = (%s){ &b->hdr, &%s }; }\n",
@@ -2102,7 +2114,15 @@ func (l *llGen) forIter0(s *ast.ForStmt, ii *checker.IterInfo) {
 		} else {
 			v := l.expr(s.Iter, nil)
 			if l.isScalar(itT) {
-				itPtr = l.allocaFor(itT, "it")
+				// A handle the loop now owns, as its sibling below owns
+				// an aggregate: taken from its temporary, which the first
+				// turn's flush would otherwise drop under the loop. In a
+				// slot of the frame, which the panic handler drops it
+				// from (scalarResult's reason): a plain alloca is not
+				// there.
+				_, a := l.scalarLayout(itT)
+				itPtr = l.alloca(l.mem(itT), a, "it")
+				v = l.consume(v, s.Iter)
 				l.store(itT, itPtr, v.v)
 			} else {
 				itPtr = l.allocaFor(itT, "it")
@@ -2125,7 +2145,24 @@ func (l *llGen) forIter0(s *ast.ForStmt, ii *checker.IterInfo) {
 		head, body, done := l.label("fornext"), l.label("nextbody"), l.label("endfornext")
 		l.emit("br label %%%s", head)
 		l.block(head)
-		o := l.callWithVals(ii.NextFn, nextInst, []llVal{{t: itT, v: itPtr, place: true}}, nil)
+		// next's receiver: the iterator's own storage, or, for a ref
+		// mut T iterated, the T behind the handle, held exclusively for
+		// the call as a mut method call through a handle holds it.
+		recv := llVal{t: itT, v: itPtr, place: true}
+		held := ""
+		if ii.Derefs > 0 {
+			hv := l.load(itT, itPtr)
+			base, elem := l.derefPtr(hv, itT)
+			recv = llVal{t: elem, v: base, place: true}
+			if isMutRef(itT) {
+				l.emit("call void @%s(ptr %s, i32 0)", l.xlBridgeN("begin"), hv)
+				held = hv
+			}
+		}
+		o := l.callWithVals(ii.NextFn, nextInst, []llVal{recv}, nil)
+		if held != "" {
+			l.emit("call void @%s(ptr %s, i32 0)", l.xlBridgeN("end"), held)
+		}
 		var isSome, payload string
 		if pt, niche := l.g.optNiche(optT); niche {
 			isSome = l.tmp()
@@ -2415,6 +2452,13 @@ func (l *llGen) eqBridge(t types.Type) string {
 // bound whose method gives it owned and this instance's returns a part
 // of an argument with no count, by its body (#608 step 11, part 2b-ii),
 // when it is copied here and is the caller's.
+//
+// It sees an aggregate result only, the one returned through out. A
+// scalar one that lies, a handle such as a chan, comes back through
+// scalarResult as a borrow, and the consumer that takes it owned copies
+// it as it copies any borrow (#1380's review: a chan through a bound
+// and through an interface, clean under ASan and LeakSanitizer on both
+// backends).
 func (l *llGen) callResult(ci *checker.CallInfo, sig *types.Signature, rt types.Type, out string) llVal {
 	if ci != nil && l.g.liesOwned(ci.Sig, sig) {
 		cp := l.allocaFor(rt, "lcopy")

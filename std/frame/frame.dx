@@ -167,7 +167,7 @@ pub struct Column {
 }
 
 /// The column's name.
-pub fn (c: Column) name() -> borrow string => c.name
+pub fn (c: Column) name() -> string => c.name
 
 /// The column's type.
 pub fn (c: Column) kind() -> Type => c.kind
@@ -227,7 +227,7 @@ pub fn (c: Column) bool_at(i: int) -> bool {
 
 /// The value at i of a Str column, empty for a null. Panics on a
 /// column of another type, or when i is not below len.
-pub fn (c: Column) str_at(i: int) -> borrow string {
+pub fn (c: Column) str_at(i: int) -> string {
     c.want(Str, "str_at")
     if i >= c.len { panic(f"frame: row {i} of column \"{c.name}\", which has {c.len}") }
     let j = c.start + i

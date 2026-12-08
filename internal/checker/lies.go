@@ -2,6 +2,7 @@ package checker
 
 import (
 	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/token"
 	"github.com/poolpOrg/deox/internal/types"
 )
 
@@ -161,6 +162,10 @@ func ownsNothing(op *operand) bool {
 type liesState struct {
 	// stale are the functions a call read before their body settled.
 	stale map[*funcDecl]bool
+	// refs are the package's functions each function's body names, its
+	// closures' included: a cycle among them is one where a call reads a
+	// function before its body settles (writtenLies).
+	refs map[*types.Func]map[*types.Func]bool
 }
 
 // hooks are the methods an operator, a literal, a loop or the runtime
@@ -184,6 +189,20 @@ var hooks = map[string]bool{
 
 // liesQualify says whether fd may take the result its body says.
 func (c *Checker) liesQualify(fd *funcDecl) bool {
+	if !liesRule(fd) {
+		return false
+	}
+	if fd.obj.Sig.ResultBorrow && !fd.liesTaken {
+		return false // written: what is written stays (writtenLies)
+	}
+	return !c.lies.stale[fd]
+}
+
+// liesRule says whether fd is a function the rule gives the result its
+// body says, written or not: one with a body, not generic and not of a
+// generic type, not a hook, an export or a builtin, whose result is a
+// value that is not trivial, a slice or what an arena made.
+func liesRule(fd *funcDecl) bool {
 	if fd == nil || fd.obj == nil || fd.decl == nil || fd.decl.Body == nil || fd.decl.Extern != "" || len(fd.decl.TypeParams) != 0 {
 		return false
 	}
@@ -191,10 +210,7 @@ func (c *Checker) liesQualify(fd *funcDecl) bool {
 	if sig == nil || sig.Result == nil || sig.ResultMut || !types.IsValue(sig.Result) || types.IsTrivial(sig.Result) || isView(sig.Result) || types.IsArenaView(sig.Result) {
 		return false
 	}
-	if sig.ResultBorrow && !fd.liesTaken {
-		return false // written: what is written stays
-	}
-	if c.lies.stale[fd] || fd.decl.Name == "main" || fd.decl.Owner != nil {
+	if fd.decl.Name == "main" || fd.decl.Owner != nil {
 		return false
 	}
 	for _, a := range fd.decl.Attrs {
@@ -274,4 +290,89 @@ func liesParam(sig *types.Signature, in LiesIn) *types.Param {
 		}
 	}
 	return nil
+}
+
+// noteRef records that the body being checked names fn: a call, or a
+// value of it, in the function or in one of its closures.
+func (c *Checker) noteRef(fn *types.Func) {
+	fs := c.fn
+	if fs == nil || fn == nil {
+		return
+	}
+	for fs.outer != nil {
+		fs = fs.outer
+	}
+	if fs.fn == nil {
+		return
+	}
+	if c.lies.refs == nil {
+		c.lies.refs = map[*types.Func]map[*types.Func]bool{}
+	}
+	if c.lies.refs[fs.fn] == nil {
+		c.lies.refs[fs.fn] = map[*types.Func]bool{}
+	}
+	c.lies.refs[fs.fn][fn] = true
+}
+
+// onCycle says whether fn's body reaches fn again through the functions
+// the bodies name.
+func (c *Checker) onCycle(fn *types.Func) bool {
+	seen := map[*types.Func]bool{}
+	work := []*types.Func{fn}
+	for len(work) > 0 {
+		f := work[len(work)-1]
+		work = work[:len(work)-1]
+		for g := range c.lies.refs[f] {
+			if g == fn {
+				return true
+			}
+			if !seen[g] {
+				seen[g] = true
+				work = append(work, g)
+			}
+		}
+	}
+	return false
+}
+
+// Part 3b: a written `-> borrow T`, and its `from p`, that the body says
+// is refused, with the fix that takes the words out. The function is
+// one the rule takes (liesRule), its returns are each a part of the one
+// parameter the words name, which it borrows, and no call reads it
+// before its body settles: it is on no cycle of calls, where the word
+// is the only way to say it (staleLie). Without the words the
+// signature takes the same borrow from the same parameter, and every
+// caller compiles and prints the same.
+//
+// The words stay allowed where the rule does not reach: a generic
+// function or a method of a generic type, a slice, what an arena made
+// (`borrow Node` is a type), `-> borrow mut` (index_mut), a hook, a
+// function with no body, a result read through a handle, an export,
+// and a cycle of calls. A trivial result waits for part 7.
+func (c *Checker) writtenLies(p *pkg) {
+	for _, fd := range p.funcs {
+		if !liesRule(fd) || fd.liesTaken || fd.obj.LiesInferred || !fd.decl.ResultBorrow || fd.decl.ResultMut || !fd.decl.BorrowAt.IsValid() {
+			continue
+		}
+		sig := fd.obj.Sig
+		in, ok := c.info.Lies[fd.obj]
+		if !ok || in.Param != sig.From {
+			continue
+		}
+		if prm := liesParam(sig, in); prm == nil || prm.Mode != ast.Borrow {
+			continue
+		}
+		if c.onCycle(fd.obj) {
+			continue
+		}
+		d := fd.decl
+		c.file = fd.file
+		fix := &token.Fix{Title: "Take out the words the body says", Edits: []token.Edit{{File: fd.file, Off: d.BorrowAt.Offset, End: d.ResultAt.Offset}}}
+		words := "-> borrow " + sig.Result.String()
+		if d.From != "" {
+			fix.Edits = append(fix.Edits, token.Edit{File: fd.file, Off: d.FromAt.Offset, End: d.FromEnd.Offset})
+			words += " from " + d.From
+		}
+		c.fixf(d.BorrowAt, fix, "%s returns a part of %s, as its body says at line %d: %s says it again; write -> %s, and the signature takes the borrow from the body", d.Name, in.Param, in.Line, words, sig.Result)
+	}
 }

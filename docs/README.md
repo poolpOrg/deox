@@ -51,7 +51,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Cryptographic assurance](assurance.md) | [#73](https://github.com/poolpOrg/deox/issues/73) | built. | 8 of 8 |
 | [Audio](audio.md) | [#464](https://github.com/poolpOrg/deox/issues/464) | built, in seven steps: this page, `std/audio` on ALSA and CoreAudio, bounded time under `@realtime` (#539), a CLAP plug-in in examples/clap, output and input on Android through AAudio (#742), and examples/tone.dx, which plays on all three. | 7 of 7 |
 | [Arbitrary-precision floats](bigfloat.md) | [#555](https://github.com/poolpOrg/deox/issues/555) | built, in four steps: this page, the arithmetic, the functions and the site. | 4 of 4 |
-| [Inferred borrowed results](borrowed-results.md) | [#608](https://github.com/poolpOrg/deox/issues/608) | a plan, its part 2 begun: where a value result lies is inferred and checked against what is written (2a, below). | 0 of 8 |
+| [Inferred borrowed results](borrowed-results.md) | [#608](https://github.com/poolpOrg/deox/issues/608) | parts 2 and 3 done: a value result lies where its body says, with nothing written, and a written `-> borrow T` the body says is refused (3b, below). | 0 of 8 |
 | [Business days](business-days.md) | [#74](https://github.com/poolpOrg/deox/issues/74) | done. | 5 of 5 |
 | [Capabilities per package](capabilities.md) | [#19](https://github.com/poolpOrg/deox/issues/19) | built. | 7 of 7 |
 | [Kubernetes and a cloud SDK](cloud.md) | [#740](https://github.com/poolpOrg/deox/issues/740) | a sketch, being decided. | 0 of 6 |
@@ -87,7 +87,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Numerics](numerics.md) | [#461](https://github.com/poolpOrg/deox/issues/461) | built. | 15 of 15 |
 | [Operators with a scalar](operators.md) | [#12](https://github.com/poolpOrg/deox/issues/12) | built. | 7 of 7 |
 | [Parser generators, and the macros question](parsers.md) | [#76](https://github.com/poolpOrg/deox/issues/76) | built. | 5 of 5 |
-| [A playground that shows a page](playground-pages.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | being built. | 1 of 6 |
+| [A playground that shows a page](playground-pages.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | being built. | 5 of 6 |
 | [Plotting](plotting.md) | [#460](https://github.com/poolpOrg/deox/issues/460) | built. | 4 of 4 |
 | [Polynomials and number theory](polynomials.md) | [#554](https://github.com/poolpOrg/deox/issues/554) | built. | 5 of 5 |
 | [Post-quantum cryptography](postquantum.md) | [#71](https://github.com/poolpOrg/deox/issues/71) | built. | 6 of 6 |
@@ -99,7 +99,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Structured concurrency](scopes.md) | [#17](https://github.com/poolpOrg/deox/issues/17) | built. | 7 of 7 |
 | [Secret types](secrets.md) | [#16](https://github.com/poolpOrg/deox/issues/16) | built. | 11 of 11 |
 | [Shared objects](shared.md) | [#608](https://github.com/poolpOrg/deox/issues/608) | a plan. | 0 of 10 |
-| [Masked loads and stores for Simd](simd-masked.md) |  | built, but for the AES-GCM tail that asked for it. | 4 of 5 |
+| [Masked loads and stores for Simd](simd-masked.md) |  | built. | 5 of 5 |
 | [Portable SIMD](simd.md) | [#13](https://github.com/poolpOrg/deox/issues/13) | built. | 9 of 9 |
 | [Deterministic simulation testing](simulation.md) | [#18](https://github.com/poolpOrg/deox/issues/18) | built. | 8 of 8 |
 | [A sort that partitions where there are no runs](sort.md) | [#1038](https://github.com/poolpOrg/deox/issues/1038) | a note. | 0 of 4 |
@@ -114,6 +114,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Asyncify where it is needed](web-asyncify.md) |  | a sketch, not built, and not to be built as first written: the proof it counted on does not hold (see "What the compiler already knows"). |  |
 | [A page's HTTP client](web-client.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | step 1 is built: `std/web` sends any method with headers and a body, gives the status, headers and URL of the response, and ends a request with a timeout, a context or a stop channel, shaped as std/net/http's client is; step 4 is built too: `web.dial` opens a WebSocket in a page, shaped as std/net/websocket's. | 2 of 4 |
 | [WebAssembly without JSPI](web-event-loop.md) | [#83](https://github.com/poolpOrg/deox/issues/83) | built (issue #83): steps 1 to 4 are done; since #467 CI loads the page in WebKitGTK and Safari too (docs/js.md). | 4 of 4 |
+| [What a handler sees of the event](web-events.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | proposed. | 0 of 3 |
 | [A page's size](web-page-size.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | a measurement, with nothing built. |  |
 <!-- end generated: sketches -->
 
