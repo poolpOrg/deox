@@ -1,7 +1,7 @@
 # Factoring in several variables: a design sketch
 
-Status: being built. Steps 1 and 2 of "How it would be built" are
-done: this page, and `mfactor` in one and two variables. It plans how `math/poly` factors a
+Status: being built. Steps 1 to 3 of "How it would be built" are
+done: this page, and `mfactor` in any number of variables. It plans how `math/poly` factors a
 polynomial in several variables into irreducibles over the integers
 and the rationals, and how `math/sym`'s `factor` uses that.
 
@@ -193,6 +193,48 @@ Two methods are known, and the plan is the second.
    variable after another, and the content over the rationals.
    Tests: three and four variables, the SymPy vectors, and the timed
    hard cases.
+
+   *Done*, with two differences from the plan.
+
+   - **Kronecker's substitution, not Wang's lifting.** Three
+     variables and more are brought to two: each y_i becomes
+     y^(d^i), with d above f's degree in each. The image is
+     factored by step 2's code, and products of its factors,
+     smallest first, are mapped back and kept when they divide f
+     exactly. A factor of f maps to a product of the image's factors
+     and back to itself, since its degrees are below d, so each is
+     found. A spurious product does not divide, so the answer cannot
+     be wrong; at worst the search is long. This reuses the tested
+     two-variable core instead of a multivariate diophantine solver
+     and Wang's leading-coefficient distribution. The cost is the
+     image's degree in y, which grows as d^k: 52 for a product of
+     three factors in four variables of degree 3 each. Wang's
+     lifting remains the way to large inputs if they are asked for.
+   - **No prime power.** Measured on that four-variable product, the
+     two lifts ran 67 and 35 steps in y. The lifted factors'
+     coefficients reached 49 bits (numerator and denominator
+     together) against 65 in the polynomial lifted, so exact
+     rational arithmetic does not blow up there, and step 3 does not
+     need lifting modulo p^k.
+
+   The measurement also found where the time went: 1 minute 47 of
+   that test's 1 minute 48 was the square-free decomposition of the
+   input, whose gcds by remainder sequences in four variables are
+   slow, while the factoring took under half a second. So in three
+   variables or more `mfactor` does not decompose the input: it
+   decomposes the two-variable image (210 ms there), and the
+   recombination finds a repeated factor of f by dividing by it
+   again. The test now takes 0.3 s.
+
+   Tests, all built from known factors:
+   - in three variables: `(x + y + z)(x*y + z**2)`, a square, a
+     difference of squares, `x**4 - y**2*z**2`, leading coefficients
+     in y and z, contents in y and z, and an integer content;
+   - three irreducibles, among them `x**3 + y**3 + z**3 - 3*x*y*z +
+     1`; the same without the 1 factors as `(x + y + z)` times a
+     quadratic;
+   - 15 products `a * b**2` of six irreducibles in three variables;
+   - a product of three factors in four variables, each found.
 4. **`math/sym`:** `factor` uses `mfactor` for several generators, and
    docs/symbolic.md's `factor` entry says the factoring is complete.
    Tests: sym's vectors of `factor` in several symbols.

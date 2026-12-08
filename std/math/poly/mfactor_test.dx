@@ -114,3 +114,103 @@ fn want(p: MPoly, s: string) {
     }
     assert(n == 56, f"{n} products")
 }
+
+fn three() -> (MPoly, MPoly, MPoly) => (mvar(3, 0), mvar(3, 1), mvar(3, 2))
+
+fn k3(n: int) -> MPoly => mconst(3, fq(n))
+
+fn written3(p: MPoly) -> string => p.format_in(["x", "y", "z"])
+
+fn factored3(p: MPoly) -> string {
+    let (c, fs) = mfactor(p)
+    let mut out = f"{c}"
+    for (g, k) in fs {
+        out.push(" * (")
+        out.push(written3(g))
+        out.push(")")
+        if k > 1 { out.push(f"^{k}") }
+    }
+    return out
+}
+
+fn want3(p: MPoly, s: string) {
+    assert(factored3(p) == s, f"{written3(p)}: got {factored3(p)}, want {s}")
+}
+
+@test fn three_variables_factor_completely() {
+    let (x, y, z) = three()
+    want3((x + y + z) * (x * y + z * z), "1 * (x + y + z) * (x*y + z**2)")
+    want3((x + y + z).pow(2) * (x - y), "1 * (x - y) * (x + y + z)^2")
+    want3(x * x * y * y - z * z, "1 * (x*y - z) * (x*y + z)")
+    want3(x.pow(4) - y.pow(2) * z.pow(2), "1 * (x**2 - y*z) * (x**2 + y*z)")
+    // The leading coefficient in x depends on y and z.
+    want3((y * z * x + k3(1)) * (z * x * x + y), "1 * (x**2*z + y) * (x*y*z + 1)")
+    // A content in x, a polynomial in y and z.
+    want3((y + z) * (x * y - z), "1 * (y + z) * (x*y - z)")
+    want3(k3(4) * (x * y * z - k3(1)) * (x + k3(2) * y + k3(3) * z), "4 * (x + 2*y + 3*z) * (x*y*z - 1)")
+}
+
+@test fn three_variable_irreducibles_stay_whole() {
+    let (x, y, z) = three()
+    for p in [
+        x * x + y * y + z * z,
+        x * y + y * z + z * x,
+        x.pow(3) + y.pow(3) + z.pow(3) - k3(3) * x * y * z + k3(1),
+    ] {
+        let (_, fs) = mfactor(p)
+        assert(fs.len() == 1 && fs[0].1 == 1, f"{written3(p)} is irreducible, got {factored3(p)}")
+    }
+    // x^3 + y^3 + z^3 - 3xyz is (x + y + z)(x^2 + y^2 + z^2 - xy - yz - zx).
+    want3(x.pow(3) + y.pow(3) + z.pow(3) - k3(3) * x * y * z, "1 * (x + y + z) * (x**2 - x*y + y**2 - x*z - y*z + z**2)")
+}
+
+// Products of chosen irreducibles in three variables factor back.
+@test fn products_in_three_variables_factor_back() {
+    let (x, y, z) = three()
+    let irr = [
+        x + y + z,
+        x * y - z,
+        x * z + y + k3(1),
+        x * x + y * z,
+        y * y - k3(2) * x * z + k3(3),
+        x * y * z + x + k3(1),
+    ]
+    let mut n = 0
+    for i in 0..irr.len() {
+        for j in (i + 1)..irr.len() {
+            let p = irr[i] * irr[j].pow(2)
+            let (c, fs) = mfactor(p)
+            let mut prod = k3(1)
+            for (g, m) in fs { prod = prod * g.pow(m as u64) }
+            assert(prod.scale(c) == p, f"{written3(p)} does not multiply back")
+            assert(fs.len() == 2, f"{written3(p)}: {factored3(p)}, two factors expected")
+            n += 1
+        }
+    }
+    assert(n == 15, f"{n} products")
+}
+
+// Four variables: a product of three factors that mix them.
+@test fn four_variables_factor_completely() {
+    let w = mvar(4, 0)
+    let x = mvar(4, 1)
+    let y = mvar(4, 2)
+    let z = mvar(4, 3)
+    let one = mconst(4, fq(1))
+    let a = w * x + y * z
+    let b = w + x + y + z + one
+    let c = w * z - x * y + one
+    let p = a * b * c
+    let (k, fs) = mfactor(p)
+    assert(fs.len() == 3, f"{fs.len()} factors of {p.format_in(["w", "x", "y", "z"])}")
+    let mut prod = mconst(4, fq(1))
+    for (g, m) in fs { prod = prod * g.pow(m as u64) }
+    assert(prod.scale(k) == p, "four variables multiply back")
+    for f in [a, b, c] {
+        let mut seen = false
+        for (g, _) in fs {
+            if g == f.primitive() { seen = true }
+        }
+        assert(seen, f"{f.format_in(["w", "x", "y", "z"])} is not among the factors")
+    }
+}
