@@ -1,0 +1,40 @@
+import "math"
+import "math/complex"
+
+// The odd lengths the real passes are held at: every one to 301, the
+// lengths whose radices are 7, 11 and 13 together, and long ones.
+fn odd_lengths() -> List[int] {
+    let mut out = [int][]
+    for h in (0 as int)..151 { out.push(2 * h + 1) }
+    for n in [1001, 2187, 3125, 4095, 15015, 45045] { out.push(n as int) }
+    return out
+}
+
+// The real passes' spectrum against the complex transform of the same
+// values, within bound_radix of the error's scale, and their backward
+// passes giving n times the values back.
+@test fn real_passes_against_the_complex_transform() {
+    let mut worst = 0.0
+    let mut back = 0.0
+    for n in odd_lengths() {
+        let xs = reals(n, 5)
+        let c = rcore[float](n)
+        let mut w = List[float].filled(2 * n, 0.0)
+        for j in 0..n { w[j] = xs[j] }
+        rforward(c, &w[..])
+        let mut cs = [complex.Complex[float]][]
+        for j in 0..n { cs.push(complex.of(xs[j], 0.0)) }
+        let want = forward(cs[..])
+        let scale = eps64 * rms_real(xs[..]) * math.sqrt(n as float) * logn(n)
+        let mut err = math.abs(w[0] - want[0].re) / scale
+        for k in 1..(n - 1) / 2 + 1 { err = math.fmax(err, dist(complex.of(w[2 * k - 1], w[2 * k]), want[k]) / scale) }
+        worst = math.fmax(worst, err)
+        assert(err <= bound_radix, f"real passes of {n}: an error of {err}")
+        rbackward(c, &w[..])
+        let mut e2 = 0.0
+        for j in 0..n { e2 = math.fmax(e2, math.abs(w[j] / n as float - xs[j]) / (eps64 * rms_real(xs[..]) * logn(n))) }
+        back = math.fmax(back, e2)
+        assert(e2 <= 2.0 * bound_radix, f"real passes of {n}, back: an error of {e2}")
+    }
+    println(f"real passes: worst {worst}, back {back}")
+}

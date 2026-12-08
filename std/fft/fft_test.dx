@@ -366,6 +366,8 @@ fn vector_lines(kind: string) -> List[List[string]] {
     assert(e[0] == 2 && e[3] == 1, "fftshift of 4")
     assert(good_size(1) == 1 && good_size(7) == 8 && good_size(11) == 12 && good_size(1001) == 1024 && good_size(1025) == 1080, "good sizes")
     assert(radices(240).len() == 4 && radices(1).len() == 0 && radices(1009).len() == 1, "radices")
+    // Below 1 there is nothing to factor, and no loop to spin.
+    assert(radices(0).len() == 0 && radices(-8).len() == 0, "radices of 0")
     // 8s up to radix8_max, 4s past it.
     assert(radices(4096).len() == 4 && radices(4096)[0] == 8 && radices(8192).len() == 7 && radices(8192)[0] == 4, "radix 8")
 }
@@ -391,7 +393,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
         }
     }
     println(f"bits: {h}")
-    assert(h == 12856524887816590382, f"the transforms' bits hash to {h}")
+    assert(h == 12989584284223715459, f"the transforms' bits hash to {h}")
 }
 
 // The bins of an even n's real transform, scalar: the transform of h

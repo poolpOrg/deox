@@ -1,0 +1,627 @@
+// The real transform of odd n by real passes (#964, docs/fft.md step
+// 6b): where a complex transform of n would spend half its arithmetic
+// on imaginary parts that are zero, these passes work on the n real
+// values and the half spectrum alone.
+//
+// A spectrum of odd length M is kept half-complex, as FFTPACK keeps it:
+// its element 0 is X[0], which is real, and its elements 2k − 1 and 2k
+// are the real and imaginary parts of X[k], for k up to (M − 1)/2; the
+// bins past that are the conjugates of these. The passes go by
+// decimation in time. Before a pass of radix p there are s sequences of
+// length m, the sequence q being the values q, q + s, q + 2s … of the
+// input, each held as its spectrum; the pass makes s/p sequences of
+// length M = p·m. With t = s/p, the sequences q + t·r for r < p are the
+// p subsequences of the new sequence q, and its spectrum is, for k1 < m
+// and k2 < p,
+//
+//   X[k1 + m·k2] = Σ_r e^(−2πi·r·k2/p) · e^(−2πi·r·k1/M) · Y_r[k1],
+//
+// a transform of p of the Y_r[k1] turned by their twiddles: for k1 = 0
+// a transform of real values, and for k1 from 1 to (m − 1)/2 one of
+// complex values, whose outputs past (M − 1)/2 are kept as the
+// conjugates they are of bins below it. The bins of k1 past (m − 1)/2
+// are those conjugates, so they need no transform of their own. The
+// element i of sequence q is at q + s·i, so the sequences of a pass
+// are contiguous, as the complex passes' are (core.dx).
+//
+// The backward passes undo the forward ones in the reverse order, each
+// multiplying by p, so the whole is n times the inverse; the plans
+// scale it.
+
+// The real passes of n: its radices, odd, and the twiddles
+// e^(−2πi·k/n) for k < n, their real and imaginary parts apart.
+struct RCore[T: floating] {
+    n: int
+    rs: List[int]
+    twr: List[T]
+    twi: List[T]
+}
+
+fn rcore[T: floating](n: int) -> RCore[T] {
+    let mut twr = List[T].with_capacity(n)
+    let mut twi = List[T].with_capacity(n)
+    for k in 0..n {
+        let w = root(k as u64, n as u64)
+        twr.push(w.re as T)
+        twi.push(w.im as T)
+    }
+    return RCore[T]{ n: n, rs: radices(n), twr: twr, twi: twi }
+}
+
+// The RCore of a plan that takes no real passes: no radices, no table.
+fn no_rcore[T: floating]() -> RCore[T] => RCore[T]{ n: 0, rs: [int][], twr: [T][], twi: [T][] }
+
+// The forward transform of the n real values at the start of w, which
+// is 2n long at least: their spectrum, half-complex, at the start.
+fn rforward[T: floating](c: RCore[T], w: mut []T) {
+    let mut s = c.n
+    let mut m: int = 1
+    let mut at: int = 0
+    let mut other = c.n
+    for p in c.rs {
+        if p == 3 {
+            rpass3(c, &w, at, other, s, m)
+        } else if p == 5 {
+            rpass5(c, &w, at, other, s, m)
+        } else {
+            rpass(c, &w, at, other, s, m, p)
+        }
+        let t = at
+        at = other
+        other = t
+        s /= p
+        m *= p
+    }
+    if at != 0 {
+        for i in 0..c.n { w[i] = w[at + i] }
+    }
+}
+
+// The backward transform of the half-complex spectrum at the start of
+// w, which is 2n long at least: n times the real values whose spectrum
+// it is, at the start.
+fn rbackward[T: floating](c: RCore[T], w: mut []T) {
+    let mut t: int = 1
+    let mut m = c.n
+    let mut at: int = 0
+    let mut other = c.n
+    let mut i = c.rs.len()
+    while i > 0 {
+        i -= 1
+        let p = c.rs[i]
+        if p == 3 {
+            rpass_back3(c, &w, at, other, t, m / 3)
+        } else if p == 5 {
+            rpass_back5(c, &w, at, other, t, m / 5)
+        } else {
+            rpass_back(c, &w, at, other, t, m / p, p)
+        }
+        let x = at
+        at = other
+        other = x
+        t *= p
+        m /= p
+    }
+    if at != 0 {
+        for j in 0..c.n { w[j] = w[at + j] }
+    }
+}
+
+// The bin k of a sequence of the pass's output, half-complex, k from 1
+// to (M − 1)/2, or its conjugate's place when k is past that.
+fn rput[T: floating](w: mut []T, o: int, t: int, big: int, k: int, re: T, im: T) {
+    if 2 * k < big {
+        w[o + t * (2 * k - 1)] = re
+        w[o + t * 2 * k] = im
+    } else {
+        let j = big - k
+        w[o + t * (2 * j - 1)] = re
+        w[o + t * 2 * j] = -im
+    }
+}
+
+// One forward pass of radix p, from s sequences of length m at xo to
+// s/p of length p·m at yo.
+fn rpass[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, s: int, m: int, p: int) {
+    let n = c.n
+    let t = s / p
+    let big = p * m
+    let hm = (m - 1) / 2
+    let hp = (p - 1) / 2
+    let ps = n / p
+    let st = n / big
+    // k1 = 0: a transform of p real values, its outputs 0 to hp.
+    let tv = rvec[T](t)
+    match type T {
+        float => rpass_f64(c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, s, m, p, tv)
+        f64   => rpass_f64(c.twr[..], c.twi[..], c.n, &w, xo, yo, s, m, p, tv)
+        _     => { }
+    }
+    for q in tv..t {
+        let z0 = w[xo + q]
+        let mut sum = w[xo + q + t] + w[xo + q + t * (p - 1)]
+        for j in 2..hp + 1 { sum = sum + (w[xo + q + t * j] + w[xo + q + t * (p - j)]) }
+        w[yo + q] = z0 + sum
+        for u in 1..hp + 1 {
+            let mut re = z0
+            let mut im = T()
+            let mut e: int = 0
+            for j in 1..hp + 1 {
+                e += u
+                if e >= p { e -= p }
+                let a = w[xo + q + t * j]
+                let b = w[xo + q + t * (p - j)]
+                re = re + c.twr[e * ps] * (a + b)
+                im = im + c.twi[e * ps] * (a - b)
+            }
+            let k = m * u
+            w[yo + q + t * (2 * k - 1)] = re
+            w[yo + q + t * 2 * k] = im
+        }
+    }
+    // k1 from 1: a transform of p complex values, the Y_r[k1] turned.
+    let mut zr = List[T].filled(p, T())
+    let mut zi = List[T].filled(p, T())
+    for k1 in 1..hm + 1 {
+        for q in tv..t {
+            for r in 0..p {
+                let yr = w[xo + q + t * (r + p * (2 * k1 - 1))]
+                let yi = w[xo + q + t * (r + p * 2 * k1)]
+                if r == 0 {
+                    zr[0] = yr
+                    zi[0] = yi
+                } else {
+                    let wr = c.twr[r * k1 * st]
+                    let wi = c.twi[r * k1 * st]
+                    zr[r] = yr * wr - yi * wi
+                    zi[r] = yr * wi + yi * wr
+                }
+            }
+            let mut sr = zr[1] + zr[p - 1]
+            let mut si = zi[1] + zi[p - 1]
+            for j in 2..hp + 1 {
+                sr = sr + (zr[j] + zr[p - j])
+                si = si + (zi[j] + zi[p - j])
+            }
+            rput(&w, yo + q, t, big, k1, zr[0] + sr, zi[0] + si)
+            for u in 1..hp + 1 {
+                let mut mr = zr[0]
+                let mut mi = zi[0]
+                let mut nr = T()
+                let mut ni = T()
+                let mut e: int = 0
+                for j in 1..hp + 1 {
+                    e += u
+                    if e >= p { e -= p }
+                    let cs = c.twr[e * ps]
+                    let sn = -c.twi[e * ps]
+                    mr = mr + cs * (zr[j] + zr[p - j])
+                    mi = mi + cs * (zi[j] + zi[p - j])
+                    nr = nr + sn * (zi[j] - zi[p - j])
+                    ni = ni + sn * (zr[j] - zr[p - j])
+                }
+                // −i·Σ sin·d = (Σ sin·d.im, −Σ sin·d.re)
+                rput(&w, yo + q, t, big, k1 + m * u, mr + nr, mi - ni)
+                rput(&w, yo + q, t, big, k1 + m * (p - u), mr - nr, mi + ni)
+            }
+        }
+    }
+}
+
+// One backward pass of radix p, from t sequences of length p·m at xo to
+// t·p of length m at yo: p times the inverse of rpass.
+fn rpass_back[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, t: int, m: int, p: int) {
+    let n = c.n
+    let s = t * p
+    let big = p * m
+    let hm = (m - 1) / 2
+    let hp = (p - 1) / 2
+    let ps = n / p
+    let st = n / big
+    // k1 = 0: the bins m·u, whose inverse transform of p is real.
+    let tv = rvec[T](t)
+    match type T {
+        float => rpass_back_f64(c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, t, m, p, tv)
+        f64   => rpass_back_f64(c.twr[..], c.twi[..], c.n, &w, xo, yo, t, m, p, tv)
+        _     => { }
+    }
+    for q in tv..t {
+        let x0 = w[xo + q]
+        for r in 0..p {
+            let mut acc = T()
+            let mut e: int = 0
+            for u in 1..hp + 1 {
+                e += r
+                if e >= p { e -= p }
+                let k = m * u
+                let vr = w[xo + q + t * (2 * k - 1)]
+                let vi = w[xo + q + t * 2 * k]
+                // Re(e^(2πi·r·u/p)·V) = cos·vr − sin·vi
+                acc = acc + (c.twr[e * ps] * vr + c.twi[e * ps] * vi)
+            }
+            w[yo + q + t * r] = x0 + (acc + acc)
+        }
+    }
+    // k1 from 1: the bins k1 + m·k2, an inverse transform of p, turned
+    // back by the conjugate twiddles.
+    let mut vr = List[T].filled(p, T())
+    let mut vi = List[T].filled(p, T())
+    for k1 in 1..hm + 1 {
+        for q in tv..t {
+            for k2 in 0..p {
+                let k = k1 + m * k2
+                if 2 * k < big {
+                    vr[k2] = w[xo + q + t * (2 * k - 1)]
+                    vi[k2] = w[xo + q + t * 2 * k]
+                } else {
+                    let j = big - k
+                    vr[k2] = w[xo + q + t * (2 * j - 1)]
+                    vi[k2] = -w[xo + q + t * 2 * j]
+                }
+            }
+            let mut sr = vr[1] + vr[p - 1]
+            let mut si = vi[1] + vi[p - 1]
+            for j in 2..hp + 1 {
+                sr = sr + (vr[j] + vr[p - j])
+                si = si + (vi[j] + vi[p - j])
+            }
+            rget(c, &w, yo + q, t, s, k1, 0, 0, vr[0] + sr, vi[0] + si)
+            for u in 1..hp + 1 {
+                let mut mr = vr[0]
+                let mut mi = vi[0]
+                let mut nr = T()
+                let mut ni = T()
+                let mut e: int = 0
+                for j in 1..hp + 1 {
+                    e += u
+                    if e >= p { e -= p }
+                    let cs = c.twr[e * ps]
+                    let sn = -c.twi[e * ps]
+                    mr = mr + cs * (vr[j] + vr[p - j])
+                    mi = mi + cs * (vi[j] + vi[p - j])
+                    nr = nr + sn * (vi[j] - vi[p - j])
+                    ni = ni + sn * (vr[j] - vr[p - j])
+                }
+                // +i·Σ sin·d = (−Σ sin·d.im, Σ sin·d.re)
+                rget(c, &w, yo + q, t, s, k1, u, u * k1 * st, mr - nr, mi + ni)
+                rget(c, &w, yo + q, t, s, k1, p - u, (p - u) * k1 * st, mr + nr, mi - ni)
+            }
+        }
+    }
+}
+
+// Puts Y_r[k1] = Z_r turned back by e^(2πi·r·k1/M), the twiddle at e of
+// the table, as the elements 2k1 − 1 and 2k1 of the sequence q + t·r,
+// o being where the sequence q starts.
+fn rget[T: floating](c: RCore[T], w: mut []T, o: int, t: int, s: int, k1: int, r: int, e: int, zr: T, zi: T) {
+    let at = o + t * r
+    if r == 0 {
+        w[at + s * (2 * k1 - 1)] = zr
+        w[at + s * 2 * k1] = zi
+    } else {
+        let wr = c.twr[e]
+        let wi = c.twi[e]
+        w[at + s * (2 * k1 - 1)] = zr * wr + zi * wi
+        w[at + s * 2 * k1] = zi * wr - zr * wi
+    }
+}
+
+// How many of a pass's t sequences its vector form does: the whole
+// vectors of them where T has a vector form (rsimd_f64.dx), and none
+// where it has not.
+fn rvec[T: floating](t: int) -> int {
+    match type T {
+        float => return t / lanes_f64 * lanes_f64
+        f64   => return t / lanes_f64 * lanes_f64
+        _     => return 0
+    }
+}
+
+// rpass for p = 3, unrolled: c and s are cos and sin of 2π/3.
+fn rpass3[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, s: int, m: int) {
+    let t = s / 3
+    let big = 3 * m
+    let hm = (m - 1) / 2
+    let st = c.n / big
+    let cs = c.twr[c.n / 3]
+    let sn = -c.twi[c.n / 3]
+    let tv = rvec[T](t)
+    match type T {
+        float => rpass3_f64(c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, s, m, tv)
+        f64   => rpass3_f64(c.twr[..], c.twi[..], c.n, &w, xo, yo, s, m, tv)
+        _     => { }
+    }
+    for q in tv..t {
+        let z0 = w[xo + q]
+        let z1 = w[xo + q + t]
+        let z2 = w[xo + q + 2 * t]
+        let sum = z1 + z2
+        w[yo + q] = z0 + sum
+        w[yo + q + t * (2 * m - 1)] = z0 + cs * sum
+        w[yo + q + t * 2 * m] = -(sn * (z1 - z2))
+    }
+    for k1 in 1..hm + 1 {
+        let w1r = c.twr[k1 * st]
+        let w1i = c.twi[k1 * st]
+        let w2r = c.twr[2 * k1 * st]
+        let w2i = c.twi[2 * k1 * st]
+        for q in tv..t {
+            let i1 = xo + q + t * (6 * k1 - 3)
+            let i2 = xo + q + t * 6 * k1
+            let z0r = w[i1]
+            let z0i = w[i2]
+            let y1r = w[i1 + t]
+            let y1i = w[i2 + t]
+            let y2r = w[i1 + 2 * t]
+            let y2i = w[i2 + 2 * t]
+            let z1r = y1r * w1r - y1i * w1i
+            let z1i = y1r * w1i + y1i * w1r
+            let z2r = y2r * w2r - y2i * w2i
+            let z2i = y2r * w2i + y2i * w2r
+            let tr = z1r + z2r
+            let ti = z1i + z2i
+            let mr = z0r + cs * tr
+            let mi = z0i + cs * ti
+            let nr = sn * (z1i - z2i)
+            let ni = sn * (z1r - z2r)
+            rput(&w, yo + q, t, big, k1, z0r + tr, z0i + ti)
+            rput(&w, yo + q, t, big, k1 + m, mr + nr, mi - ni)
+            rput(&w, yo + q, t, big, k1 + 2 * m, mr - nr, mi + ni)
+        }
+    }
+}
+
+// rpass_back for p = 3, unrolled.
+fn rpass_back3[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, t: int, m: int) {
+    let s = 3 * t
+    let big = 3 * m
+    let hm = (m - 1) / 2
+    let st = c.n / big
+    let cs = c.twr[c.n / 3]
+    let sn = -c.twi[c.n / 3]
+    let tv = rvec[T](t)
+    match type T {
+        float => rpass_back3_f64(c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, t, m, tv)
+        f64   => rpass_back3_f64(c.twr[..], c.twi[..], c.n, &w, xo, yo, t, m, tv)
+        _     => { }
+    }
+    for q in tv..t {
+        let x0 = w[xo + q]
+        let vr = w[xo + q + t * (2 * m - 1)]
+        let vi = w[xo + q + t * 2 * m]
+        w[yo + q] = x0 + (vr + vr)
+        let a = cs * vr
+        let b = sn * vi
+        w[yo + q + t] = x0 + ((a - b) + (a - b))
+        w[yo + q + 2 * t] = x0 + ((a + b) + (a + b))
+    }
+    for k1 in 1..hm + 1 {
+        let w1r = c.twr[k1 * st]
+        let w1i = c.twi[k1 * st]
+        let w2r = c.twr[2 * k1 * st]
+        let w2i = c.twi[2 * k1 * st]
+        for q in tv..t {
+            let o = xo + q
+            let v0r = w[o + t * (2 * k1 - 1)]
+            let v0i = w[o + t * 2 * k1]
+            // k1 + m, below the middle as k1 < m/2, and k1 + 2m, past
+            // it: the conjugate of the bin m − k1.
+            let k = k1 + m
+            let v1r = w[o + t * (2 * k - 1)]
+            let v1i = w[o + t * 2 * k]
+            let j = big - (k1 + 2 * m)
+            let v2r = w[o + t * (2 * j - 1)]
+            let v2i = -w[o + t * 2 * j]
+            let tr = v1r + v2r
+            let ti = v1i + v2i
+            let mr = v0r + cs * tr
+            let mi = v0i + cs * ti
+            let nr = sn * (v1i - v2i)
+            let ni = sn * (v1r - v2r)
+            let z1r = mr - nr
+            let z1i = mi + ni
+            let z2r = mr + nr
+            let z2i = mi - ni
+            let at = yo + q
+            w[at + s * (2 * k1 - 1)] = v0r + tr
+            w[at + s * 2 * k1] = v0i + ti
+            w[at + t + s * (2 * k1 - 1)] = z1r * w1r + z1i * w1i
+            w[at + t + s * 2 * k1] = z1i * w1r - z1r * w1i
+            w[at + 2 * t + s * (2 * k1 - 1)] = z2r * w2r + z2i * w2i
+            w[at + 2 * t + s * 2 * k1] = z2i * w2r - z2r * w2i
+        }
+    }
+}
+
+// rpass for p = 5, unrolled: ce and se are cos and sin of 2π·e/5.
+fn rpass5[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, s: int, m: int) {
+    let t = s / 5
+    let big = 5 * m
+    let hm = (m - 1) / 2
+    let st = c.n / big
+    let ps = c.n / 5
+    let c1 = c.twr[ps]
+    let c2 = c.twr[2 * ps]
+    let c4 = c.twr[4 * ps]
+    let s1 = -c.twi[ps]
+    let s2 = -c.twi[2 * ps]
+    let s4 = -c.twi[4 * ps]
+    let tv = rvec[T](t)
+    match type T {
+        float => rpass5_f64(c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, s, m, tv)
+        f64   => rpass5_f64(c.twr[..], c.twi[..], c.n, &w, xo, yo, s, m, tv)
+        _     => { }
+    }
+    for q in tv..t {
+        let z0 = w[xo + q]
+        let z1 = w[xo + q + t]
+        let z2 = w[xo + q + 2 * t]
+        let z3 = w[xo + q + 3 * t]
+        let z4 = w[xo + q + 4 * t]
+        let a1 = z1 + z4
+        let b1 = z1 - z4
+        let a2 = z2 + z3
+        let b2 = z2 - z3
+        w[yo + q] = z0 + (a1 + a2)
+        w[yo + q + t * (2 * m - 1)] = (z0 + c1 * a1) + c2 * a2
+        w[yo + q + t * 2 * m] = -(s1 * b1 + s2 * b2)
+        w[yo + q + t * (4 * m - 1)] = (z0 + c2 * a1) + c4 * a2
+        w[yo + q + t * 4 * m] = -(s2 * b1 + s4 * b2)
+    }
+    for k1 in 1..hm + 1 {
+        let w1r = c.twr[k1 * st]
+        let w1i = c.twi[k1 * st]
+        let w2r = c.twr[2 * k1 * st]
+        let w2i = c.twi[2 * k1 * st]
+        let w3r = c.twr[3 * k1 * st]
+        let w3i = c.twi[3 * k1 * st]
+        let w4r = c.twr[4 * k1 * st]
+        let w4i = c.twi[4 * k1 * st]
+        for q in tv..t {
+            let i1 = xo + q + t * (10 * k1 - 5)
+            let i2 = xo + q + t * 10 * k1
+            let z0r = w[i1]
+            let z0i = w[i2]
+            let y1r = w[i1 + t]
+            let y1i = w[i2 + t]
+            let y2r = w[i1 + 2 * t]
+            let y2i = w[i2 + 2 * t]
+            let y3r = w[i1 + 3 * t]
+            let y3i = w[i2 + 3 * t]
+            let y4r = w[i1 + 4 * t]
+            let y4i = w[i2 + 4 * t]
+            let z1r = y1r * w1r - y1i * w1i
+            let z1i = y1r * w1i + y1i * w1r
+            let z2r = y2r * w2r - y2i * w2i
+            let z2i = y2r * w2i + y2i * w2r
+            let z3r = y3r * w3r - y3i * w3i
+            let z3i = y3r * w3i + y3i * w3r
+            let z4r = y4r * w4r - y4i * w4i
+            let z4i = y4r * w4i + y4i * w4r
+            let t1r = z1r + z4r
+            let t1i = z1i + z4i
+            let t2r = z2r + z3r
+            let t2i = z2i + z3i
+            let d1r = z1r - z4r
+            let d1i = z1i - z4i
+            let d2r = z2r - z3r
+            let d2i = z2i - z3i
+            rput(&w, yo + q, t, big, k1, z0r + (t1r + t2r), z0i + (t1i + t2i))
+            let m1r = (z0r + c1 * t1r) + c2 * t2r
+            let m1i = (z0i + c1 * t1i) + c2 * t2i
+            let n1r = s1 * d1i + s2 * d2i
+            let n1i = s1 * d1r + s2 * d2r
+            rput(&w, yo + q, t, big, k1 + m, m1r + n1r, m1i - n1i)
+            rput(&w, yo + q, t, big, k1 + 4 * m, m1r - n1r, m1i + n1i)
+            let m2r = (z0r + c2 * t1r) + c4 * t2r
+            let m2i = (z0i + c2 * t1i) + c4 * t2i
+            let n2r = s2 * d1i + s4 * d2i
+            let n2i = s2 * d1r + s4 * d2r
+            rput(&w, yo + q, t, big, k1 + 2 * m, m2r + n2r, m2i - n2i)
+            rput(&w, yo + q, t, big, k1 + 3 * m, m2r - n2r, m2i + n2i)
+        }
+    }
+}
+
+// rpass_back for p = 5, unrolled.
+fn rpass_back5[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, t: int, m: int) {
+    let s = 5 * t
+    let big = 5 * m
+    let hm = (m - 1) / 2
+    let st = c.n / big
+    let ps = c.n / 5
+    let c1 = c.twr[ps]
+    let c2 = c.twr[2 * ps]
+    let c4 = c.twr[4 * ps]
+    let s1 = -c.twi[ps]
+    let s2 = -c.twi[2 * ps]
+    let s4 = -c.twi[4 * ps]
+    let tv = rvec[T](t)
+    match type T {
+        float => rpass_back5_f64(c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, t, m, tv)
+        f64   => rpass_back5_f64(c.twr[..], c.twi[..], c.n, &w, xo, yo, t, m, tv)
+        _     => { }
+    }
+    for q in tv..t {
+        let x0 = w[xo + q]
+        let v1r = w[xo + q + t * (2 * m - 1)]
+        let v1i = w[xo + q + t * 2 * m]
+        let v2r = w[xo + q + t * (4 * m - 1)]
+        let v2i = w[xo + q + t * 4 * m]
+        // Z_r = x0 + 2·Σ_u Re(e^(2πi·r·u/5)·V_u), with cos(2π·e/5) = c_e
+        // and sin = s_e, e = r·u mod 5: c3 = c2, s3 = −s2, and so on.
+        let r0 = v1r + v2r
+        let r1 = (c1 * v1r - s1 * v1i) + (c2 * v2r - s2 * v2i)
+        let r2 = (c2 * v1r - s2 * v1i) + (c4 * v2r - s4 * v2i)
+        let r3 = (c2 * v1r + s2 * v1i) + (c1 * v2r - s1 * v2i)
+        let r4 = (c1 * v1r + s1 * v1i) + (c2 * v2r + s2 * v2i)
+        w[yo + q] = x0 + (r0 + r0)
+        w[yo + q + t] = x0 + (r1 + r1)
+        w[yo + q + 2 * t] = x0 + (r2 + r2)
+        w[yo + q + 3 * t] = x0 + (r3 + r3)
+        w[yo + q + 4 * t] = x0 + (r4 + r4)
+    }
+    for k1 in 1..hm + 1 {
+        let w1r = c.twr[k1 * st]
+        let w1i = c.twi[k1 * st]
+        let w2r = c.twr[2 * k1 * st]
+        let w2i = c.twi[2 * k1 * st]
+        let w3r = c.twr[3 * k1 * st]
+        let w3i = c.twi[3 * k1 * st]
+        let w4r = c.twr[4 * k1 * st]
+        let w4i = c.twi[4 * k1 * st]
+        for q in tv..t {
+            let o = xo + q
+            // k1, k1 + m and k1 + 2m are below the middle as k1 < m/2;
+            // k1 + 3m and k1 + 4m are the conjugates of 2m − k1 and m − k1.
+            let v0r = w[o + t * (2 * k1 - 1)]
+            let v0i = w[o + t * 2 * k1]
+            let v1r = w[o + t * (2 * (k1 + m) - 1)]
+            let v1i = w[o + t * 2 * (k1 + m)]
+            let v2r = w[o + t * (2 * (k1 + 2 * m) - 1)]
+            let v2i = w[o + t * 2 * (k1 + 2 * m)]
+            let v3r = w[o + t * (2 * (2 * m - k1) - 1)]
+            let v3i = -w[o + t * 2 * (2 * m - k1)]
+            let v4r = w[o + t * (2 * (m - k1) - 1)]
+            let v4i = -w[o + t * 2 * (m - k1)]
+            let t1r = v1r + v4r
+            let t1i = v1i + v4i
+            let t2r = v2r + v3r
+            let t2i = v2i + v3i
+            let d1r = v1r - v4r
+            let d1i = v1i - v4i
+            let d2r = v2r - v3r
+            let d2i = v2i - v3i
+            let m1r = (v0r + c1 * t1r) + c2 * t2r
+            let m1i = (v0i + c1 * t1i) + c2 * t2i
+            let n1r = s1 * d1i + s2 * d2i
+            let n1i = s1 * d1r + s2 * d2r
+            let m2r = (v0r + c2 * t1r) + c4 * t2r
+            let m2i = (v0i + c2 * t1i) + c4 * t2i
+            let n2r = s2 * d1i + s4 * d2i
+            let n2i = s2 * d1r + s4 * d2r
+            // +i·Σ sin·d: Z_u = (m − n.r, m + n.i), Z_(5−u) the other way.
+            let z1r = m1r - n1r
+            let z1i = m1i + n1i
+            let z4r = m1r + n1r
+            let z4i = m1i - n1i
+            let z2r = m2r - n2r
+            let z2i = m2i + n2i
+            let z3r = m2r + n2r
+            let z3i = m2i - n2i
+            let at = yo + q
+            let e1 = s * (2 * k1 - 1)
+            let e2 = s * 2 * k1
+            w[at + e1] = v0r + (t1r + t2r)
+            w[at + e2] = v0i + (t1i + t2i)
+            w[at + t + e1] = z1r * w1r + z1i * w1i
+            w[at + t + e2] = z1i * w1r - z1r * w1i
+            w[at + 2 * t + e1] = z2r * w2r + z2i * w2i
+            w[at + 2 * t + e2] = z2i * w2r - z2r * w2i
+            w[at + 3 * t + e1] = z3r * w3r + z3i * w3i
+            w[at + 3 * t + e2] = z3i * w3r - z3r * w3i
+            w[at + 4 * t + e1] = z4r * w4r + z4i * w4i
+            w[at + 4 * t + e2] = z4i * w4r - z4r * w4i
+        }
+    }
+}

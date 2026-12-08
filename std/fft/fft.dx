@@ -125,6 +125,8 @@ let radix8_max: int = 4096
 // primes in increasing order.
 fn radices(n: int) -> List[int] {
     let mut out = [int][]
+    // Below 2 there is nothing to factor; 0 would divide by 8 forever.
+    if n < 2 { return out }
     let mut m = n
     while n <= radix8_max && m % 8 == 0 {
         out.push(8)
@@ -423,11 +425,16 @@ pub fn (p: Plan[T]) inverse(buf: mut []complex.Complex[T]) {
 /// is the n/2 + 1 bins that are not the conjugates of others, as
 /// `numpy.fft.rfft` returns them. An even n is a complex transform of
 /// n/2, the even values as real parts and the odd as imaginary, and one
-/// pass that separates them; an odd n is a complex transform of n.
+/// pass that separates them; an odd n is real passes over the n values
+/// (real_core.dx), or a complex transform of n where that transform
+/// would be Bluestein's.
 pub struct RealPlan[T: floating] {
     n: int
     norm: Norm
     inner: Plan[T]
+    // Whether an odd n takes the real passes of real, and not inner.
+    passes: bool
+    real: RCore[T]
     // e^(−2πi·k/n) for k ≤ n/2, for an even n, and their real and
     // imaginary parts apart, for the separating pass in lanes.
     tw: List[complex.Complex[T]]
@@ -448,9 +455,20 @@ pub fn RealPlan[T].new(n: int) -> RealPlan[T] {
             twr.push(w.re)
             twi.push(w.im)
         }
-        return RealPlan[T]{ n: n, norm: Norm.Backward, inner: Plan[T].new(n / 2), tw: tw, twr: twr, twi: twi }
+        return RealPlan[T]{ n: n, norm: Norm.Backward, inner: Plan[T].new(n / 2), tw: tw, twr: twr, twi: twi, passes: false, real: no_rcore[T]() }
     }
-    return RealPlan[T]{ n: n, norm: Norm.Backward, inner: Plan[T].new(n), tw: tw, twr: twr, twi: twi }
+    let inner = Plan[T].new(n)
+    // f32 keeps the complex path: its passes run eight lanes wide, which
+    // the scalar real passes do not beat (#964, step 6b).
+    let mut complex_path = inner.blue
+    match type T {
+        f32 => complex_path = true
+        _   => { }
+    }
+    if complex_path {
+        return RealPlan[T]{ n: n, norm: Norm.Backward, inner: inner, tw: tw, twr: twr, twi: twi, passes: false, real: no_rcore[T]() }
+    }
+    return RealPlan[T]{ n: n, norm: Norm.Backward, inner: Plan[T].new(1), tw: tw, twr: twr, twi: twi, passes: true, real: rcore[T](n) }
 }
 
 /// The plan, scaled as norm.
@@ -468,7 +486,9 @@ pub fn (p: RealPlan[T]) bins() -> int => p.n / 2 + 1
 
 /// How many elements the scratch of `forward_with` and `inverse_with`
 /// must have at least.
-pub fn (p: RealPlan[T]) scratch_len() -> int => p.inner.scratch_len()
+pub fn (p: RealPlan[T]) scratch_len() -> int {
+    return if p.passes { 2 * p.n } else { p.inner.scratch_len() }
+}
 
 fn (p: RealPlan[T]) check(xs: []T, bins: []complex.Complex[T], scratch: []T) {
     if xs.len() != p.n {
@@ -489,7 +509,12 @@ pub fn (p: RealPlan[T]) forward_with(xs: []T, bins: mut []complex.Complex[T], sc
     let n = p.n
     let h = p.inner.n
     let im = p.inner.im_at(1)
-    if n % 2 == 1 {
+    if p.passes {
+        for j in 0..n { scratch[j] = xs[j] }
+        rforward(p.real, &scratch)
+        bins[0] = complex.Complex[T]{ re: scratch[0], im: T() }
+        for k in 1..n / 2 + 1 { bins[k] = complex.Complex[T]{ re: scratch[2 * k - 1], im: scratch[2 * k] } }
+    } else if n % 2 == 1 {
         for j in 0..n {
             scratch[j] = xs[j]
             scratch[im + j] = T()
@@ -561,6 +586,17 @@ pub fn (p: RealPlan[T]) inverse_with(bins: []complex.Complex[T], xs: mut []T, sc
     let h = p.inner.n
     let im = p.inner.im_at(1)
     let f = factor[T](p.norm, n, true)
+    if p.passes {
+        // The half-complex spectrum, bin 0's imaginary part ignored.
+        scratch[0] = bins[0].re
+        for k in 1..n / 2 + 1 {
+            scratch[2 * k - 1] = bins[k].re
+            scratch[2 * k] = bins[k].im
+        }
+        rbackward(p.real, &scratch)
+        for j in 0..n { xs[j] = f * scratch[j] }
+        return
+    }
     if n % 2 == 1 {
         // The whole Hermitian spectrum, conjugated, transformed, and the
         // real part of the result: the conjugate of the forward
