@@ -147,7 +147,8 @@ fix, a use of:</p>
 <li>Starting a task, <code>chan</code>, <code>select</code>, receive and send. Concurrency is the
 host's: it runs its own scheduler, and calls into deox code from
 whichever context it likes.</li>
-<li>Any standard package marked hosted. <code>os</code>, <code>net</code>, <code>process</code>, <code>time</code>
+<li>Any standard package marked hosted. <code>os</code>, <code>net</code>'s sockets (its IP
+addresses are plain code, built everywhere), <code>process</code>, <code>time</code>
 (the clock half), <code>runtime</code>'s profiles and task dumps, <code>sync</code>'s
 parking types. A package says so with <code>@build(os != "none")</code> on its
 files, which §8.5 already supports, plus a check that a program does
@@ -470,8 +471,8 @@ check expects, which the runtime controls.</p>
 the module's own heap, <code>dx_host_write</code> on <code>fd_write</code>, <code>dx_host_panic</code> on
 <code>proc_exit</code> after the message. The packages that are only computation
 (<code>json</code>, <code>regex</code>, <code>zstd</code>, the hashes and ciphers) work as soon as the
-core does; <code>os</code>'s files and <code>time</code> follow WASI; <code>net</code>, <code>process</code>, <code>pty</code>
-and <code>term</code> come last in WASI and never in a browser.</p>
+core does; <code>os</code>'s files and <code>time</code> follow WASI; <code>net</code>'s sockets,
+<code>process</code>, <code>pty</code> and <code>term</code> come last in WASI and never in a browser.</p>
 <p>The steps, after the first three of the freestanding build:</p>
 <ol>
 <li>

@@ -53,6 +53,9 @@ does not answer.</p>
 let conn = l.accept()?
 let c = net.dial(&#34;example.com:80&#34;)?
 let six = net.dial(&#34;[2001:db8::1]:80&#34;)?</code></pre>
+<p>IP addresses: a type for them, a strict parser, and what a URL&#39;s host
+names when it is dialed (docs/net-ip-classification.md, step 2&#39;s
+first part). The classification of addresses builds on these.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#split_host_port"><code>pub fn split_host_port(addr: string) -&gt; (string, string)?</code></a></li>
@@ -63,6 +66,10 @@ let six = net.dial(&#34;[2001:db8::1]:80&#34;)?</code></pre>
 <li><a href="#dial_until"><code>pub fn dial_until(addr: string, stop: chan ()) -&gt; Result[Conn, io.Error]</code></a></li>
 <li><a href="#dial_ctx"><code>pub fn dial_ctx(addr: string, ctx: context.Context) -&gt; Result[Conn, io.Error]</code></a></li>
 <li><a href="#bind_udp"><code>pub fn bind_udp(addr: string) -&gt; Result[Udp, io.Error]</code></a></li>
+<li><a href="#ipv4"><code>pub fn ipv4(a: u8, b: u8, c: u8, d: u8) -&gt; Ip</code></a></li>
+<li><a href="#ip_from_bytes"><code>pub fn ip_from_bytes(b: string) -&gt; Ip?</code></a></li>
+<li><a href="#parse_ip"><code>pub fn parse_ip(s: string) -&gt; Ip?</code></a></li>
+<li><a href="#read_host"><code>pub fn read_host(host: string) -&gt; Host</code></a></li>
 <li><a href="#Listener"><code>pub struct Listener { }</code></a>
 <ul>
 <li><a href="#Listener.accept"><code>pub fn (l: Listener) accept() -&gt; Result[Conn, io.Error]</code></a></li>
@@ -89,6 +96,24 @@ let six = net.dial(&#34;[2001:db8::1]:80&#34;)?</code></pre>
 <li><a href="#Udp.close"><code>pub fn (u: own Udp) close()</code></a></li>
 </ul>
 </li>
+<li><a href="#Ip"><code>pub struct Ip { ... }</code></a>
+<ul>
+<li><a href="#Ip.is_v4"><code>pub fn (ip: Ip) is_v4() -&gt; bool</code></a></li>
+<li><a href="#Ip.bytes"><code>pub fn (ip: Ip) bytes() -&gt; string</code></a></li>
+<li><a href="#Ip.format"><code>pub fn (ip: Ip) format() -&gt; string</code></a></li>
+<li><a href="#Ip.embedded_v4"><code>pub fn (ip: Ip) embedded_v4() -&gt; Ip?</code></a></li>
+<li><a href="#Ip.is_unspecified"><code>pub fn (ip: Ip) is_unspecified() -&gt; bool</code></a></li>
+<li><a href="#Ip.is_loopback"><code>pub fn (ip: Ip) is_loopback() -&gt; bool</code></a></li>
+<li><a href="#Ip.is_private"><code>pub fn (ip: Ip) is_private() -&gt; bool</code></a></li>
+<li><a href="#Ip.is_link_local"><code>pub fn (ip: Ip) is_link_local() -&gt; bool</code></a></li>
+<li><a href="#Ip.is_multicast"><code>pub fn (ip: Ip) is_multicast() -&gt; bool</code></a></li>
+<li><a href="#Ip.is_shared"><code>pub fn (ip: Ip) is_shared() -&gt; bool</code></a></li>
+<li><a href="#Ip.is_documentation"><code>pub fn (ip: Ip) is_documentation() -&gt; bool</code></a></li>
+<li><a href="#Ip.is_reserved"><code>pub fn (ip: Ip) is_reserved() -&gt; bool</code></a></li>
+<li><a href="#Ip.is_public"><code>pub fn (ip: Ip) is_public() -&gt; bool</code></a></li>
+</ul>
+</li>
+<li><a href="#Host"><code>pub enum Host { ... }</code></a></li>
 </ul>
 <h2>Functions</h2>
 <h3 id="split_host_port"><a href="#split_host_port">fn split_host_port</a></h3>
@@ -125,6 +150,34 @@ closes; the connection keeps watching stop (set_stop).</p>
 <pre>pub fn bind_udp(addr: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Udp">Udp</a>, <a href="io.html#Error">io.Error</a>]</pre>
 <p>Binds a UDP socket to &#34;host:port&#34; or &#34;[v6]:port&#34;; port 0 picks a
 free one.</p>
+<h3 id="ipv4"><a href="#ipv4">fn ipv4</a></h3>
+<pre>pub fn ipv4(a: u8, b: u8, c: u8, d: u8) -&gt; <a href="#Ip">Ip</a></pre>
+<p>The IPv4 address a.b.c.d.</p>
+<h3 id="ip_from_bytes"><a href="#ip_from_bytes">fn ip_from_bytes</a></h3>
+<pre>pub fn ip_from_bytes(b: string) -&gt; <a href="#Ip">Ip</a>?</pre>
+<p>The address whose bytes are b: 4 for IPv4, 16 for IPv6, or None.</p>
+<h3 id="parse_ip"><a href="#parse_ip">fn parse_ip</a></h3>
+<pre>pub fn parse_ip(s: string) -&gt; <a href="#Ip">Ip</a>?</pre>
+<p>The address s spells, or None. IPv4 is four decimal numbers from 0
+to 255 joined by dots, with no leading zero (&#34;010.0.0.1&#34; is refused,
+not read as octal), and nothing else: not &#34;127.1&#34;, &#34;0x7f.0.0.1&#34; or
+&#34;2130706433&#34;, which C&#39;s inet_aton reads (read_host says what those
+name). IPv6 is RFC 4291&#39;s text form, with at most one &#34;::&#34; and an
+optional IPv4 tail (&#34;::ffff:1.2.3.4&#34;). A zone (&#34;fe80::1%eth0&#34;) is
+refused: an address with a zone is a link-local one of a given
+interface, which a program splits off itself when it needs one.</p>
+<h3 id="read_host"><a href="#read_host">fn read_host</a></h3>
+<pre>pub fn read_host(host: string) -&gt; <a href="#Host">Host</a></pre>
+<p>What host names when it is dialed, read as C&#39;s resolver and WHATWG&#39;s
+URL parser read a numeric host: an IPv4 address in one to four
+parts, each decimal, octal (a leading 0) or hex (0x), the last
+filling the bytes the others leave (&#34;127.1&#34;, &#34;0x7f.1&#34;,
+&#34;2130706433&#34;, &#34;0177.0.0.1&#34; and &#34;0x7f000001&#34; are all 127.0.0.1), with
+one trailing dot allowed; an IPv6 address, in brackets as a URL
+writes it (&#34;[::1]&#34;) or bare as a dial&#39;s host is (&#34;::1&#34;); or a name.
+A host whose last label is a number and that is no address is
+Invalid, as WHATWG has it, and so is text with a &#34;:&#34; that is no
+IPv6 address. A zone is Invalid too, as parse_ip refuses it.</p>
 <h2>Types</h2>
 <h3 id="Listener"><a href="#Listener">struct Listener</a></h3>
 <pre>@shareable
@@ -235,6 +288,108 @@ told to stop.</p>
 <pre>pub fn (u: own <a href="#Udp">Udp</a>) close()</pre>
 <p>Closes the socket now instead of when it is dropped.</p>
 </div>
+<h3 id="Ip"><a href="#Ip">struct Ip</a></h3>
+<pre>pub struct Ip {
+    // private fields omitted
+}</pre>
+<p>An IPv4 or an IPv6 address: 4 or 16 bytes. Two are equal when they
+are of the same family and hold the same bytes: 127.0.0.1 and
+::ffff:127.0.0.1 are different addresses, one carried in the other.</p>
+<h4 id="Ip.is_v4"><a href="#Ip.is_v4">fn (Ip) is_v4</a></h4>
+<div class="method">
+<pre>pub fn (ip: <a href="#Ip">Ip</a>) is_v4() -&gt; bool</pre>
+<p>Whether the address is an IPv4 one.</p>
+</div>
+<h4 id="Ip.bytes"><a href="#Ip.bytes">fn (Ip) bytes</a></h4>
+<div class="method">
+<pre>pub fn (ip: <a href="#Ip">Ip</a>) bytes() -&gt; string</pre>
+<p>The address&#39;s bytes: 4 for IPv4, 16 for IPv6, in network order.</p>
+</div>
+<h4 id="Ip.format"><a href="#Ip.format">fn (Ip) format</a></h4>
+<div class="method">
+<pre>pub fn (ip: <a href="#Ip">Ip</a>) format() -&gt; string</pre>
+<p>The address as text: dotted decimal for IPv4, RFC 5952&#39;s form for
+IPv6 (lower case, no leading zero, the longest run of two zero
+groups or more as &#34;::&#34;, the first of the longest), with an
+IPv4-mapped address&#39;s tail dotted, &#34;::ffff:127.0.0.1&#34;.</p>
+</div>
+<h4 id="Ip.embedded_v4"><a href="#Ip.embedded_v4">fn (Ip) embedded_v4</a></h4>
+<div class="method">
+<pre>pub fn (ip: <a href="#Ip">Ip</a>) embedded_v4() -&gt; <a href="#Ip">Ip</a>?</pre>
+<p>The IPv4 address this IPv6 one carries, or None: IPv4-mapped
+(::ffff:a.b.c.d, what a dual-stack socket reports), IPv4-compatible
+(::a.b.c.d, deprecated; not :: or ::1), NAT64 (64:ff9b::/96, the
+low 32 bits) or 6to4 (2002::/16, bits 16 to 48). A filter that
+classified only the IPv6 form would let these reach the IPv4 one.</p>
+</div>
+<h4 id="Ip.is_unspecified"><a href="#Ip.is_unspecified">fn (Ip) is_unspecified</a></h4>
+<div class="method">
+<pre>pub fn (ip: <a href="#Ip">Ip</a>) is_unspecified() -&gt; bool</pre>
+<p>0.0.0.0, or ::.</p>
+</div>
+<h4 id="Ip.is_loopback"><a href="#Ip.is_loopback">fn (Ip) is_loopback</a></h4>
+<div class="method">
+<pre>pub fn (ip: <a href="#Ip">Ip</a>) is_loopback() -&gt; bool</pre>
+<p>127.0.0.0/8, or ::1.</p>
+</div>
+<h4 id="Ip.is_private"><a href="#Ip.is_private">fn (Ip) is_private</a></h4>
+<div class="method">
+<pre>pub fn (ip: <a href="#Ip">Ip</a>) is_private() -&gt; bool</pre>
+<p>RFC 1918&#39;s 10/8, 172.16/12 and 192.168/16; or fc00::/7, unique
+local.</p>
+</div>
+<h4 id="Ip.is_link_local"><a href="#Ip.is_link_local">fn (Ip) is_link_local</a></h4>
+<div class="method">
+<pre>pub fn (ip: <a href="#Ip">Ip</a>) is_link_local() -&gt; bool</pre>
+<p>169.254/16, or fe80::/10: a cloud&#39;s metadata service among them.</p>
+</div>
+<h4 id="Ip.is_multicast"><a href="#Ip.is_multicast">fn (Ip) is_multicast</a></h4>
+<div class="method">
+<pre>pub fn (ip: <a href="#Ip">Ip</a>) is_multicast() -&gt; bool</pre>
+<p>224/4, or ff00::/8.</p>
+</div>
+<h4 id="Ip.is_shared"><a href="#Ip.is_shared">fn (Ip) is_shared</a></h4>
+<div class="method">
+<pre>pub fn (ip: <a href="#Ip">Ip</a>) is_shared() -&gt; bool</pre>
+<p>100.64/10, carrier-grade NAT&#39;s shared space. IPv6 has none.</p>
+</div>
+<h4 id="Ip.is_documentation"><a href="#Ip.is_documentation">fn (Ip) is_documentation</a></h4>
+<div class="method">
+<pre>pub fn (ip: <a href="#Ip">Ip</a>) is_documentation() -&gt; bool</pre>
+<p>192.0.2/24, 198.51.100/24 and 203.0.113/24; or 2001:db8::/32 and
+3fff::/20 (RFC 9637).</p>
+</div>
+<h4 id="Ip.is_reserved"><a href="#Ip.is_reserved">fn (Ip) is_reserved</a></h4>
+<div class="method">
+<pre>pub fn (ip: <a href="#Ip">Ip</a>) is_reserved() -&gt; bool</pre>
+<p>The other special-purpose blocks: 0/8, 240/4 (255.255.255.255 with
+it), 192.0.0/24, 192.88.99/24 and 198.18/15; or 100::/64 (discard),
+64:ff9b:1::/48 (local NAT64), 2001::/23 (IETF protocol assignments,
+all of it, though IANA lists a few of its small blocks as reachable)
+and ::/96 itself.</p>
+</div>
+<h4 id="Ip.is_public"><a href="#Ip.is_public">fn (Ip) is_public</a></h4>
+<div class="method">
+<pre>pub fn (ip: <a href="#Ip">Ip</a>) is_public() -&gt; bool</pre>
+<p>Whether the address is an ordinary address of the public internet:
+none of the above, after IPv4 carried in IPv6 is unwrapped. This is
+what a server fetching a URL on a user&#39;s behalf should be allowed
+to reach. It fails closed: an IPv6 address must also be in
+2000::/3, global unicast, so that a block no class names (fec0::/10
+site-local, ::ffff:0:0/96 SIIT, the unassigned space) is not
+public.</p>
+</div>
+<h3 id="Host"><a href="#Host">enum Host</a></h3>
+<pre>pub enum Host {
+    /// A name, which a resolver turns into addresses.
+    Name
+    /// An address, in whichever numeric spelling: what is dialed.
+    Address(ip: <a href="#Ip">Ip</a>)
+    /// Neither: a host that ends in a number but is no address
+    /// (&#34;1.2.3.999&#34;, &#34;0x100000000&#34;), which a URL refuses.
+    Invalid(why: string)
+}</pre>
+<p>What a URL&#39;s host names when it is dialed.</p>
 </main>
 
 </div>
