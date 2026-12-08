@@ -104,16 +104,18 @@ pub fn next_secret(suite: Suite, secret: string) -> string {
     return expand_label(suite, secret, "quic ku", "", suite.secret_len())
 }
 
-// The AEAD of a suite, under its key.
+// The AEAD of a suite, under its key: AES-GCM's expanded state, or
+// ChaCha20-Poly1305, which works from Keys.key itself.
 enum Seal {
     Gcm(c: aesgcm.Cipher)
-    Chacha(key: string)
+    Chacha
 }
 
-// The header protection of a suite, under its key.
+// The header protection of a suite, under its key: AES's expanded
+// state, or ChaCha20, which works from Keys.hp itself.
 enum Mask {
     Aes(c: aes.Cipher)
-    Chacha(key: string)
+    Chacha
 }
 
 /// What protects the packets of one direction at one level: the AEAD
@@ -131,8 +133,13 @@ pub struct Keys {
     pub iv: string
     /// The header protection key.
     pub hp: string
-    seal: Seal
-    mask: Mask
+    // The ciphers made from key and hp, on the heap, which copies of
+    // the Keys share: an AES cipher holds its round keys inline, a
+    // kilobyte or more, and a Keys is a value in every frame that
+    // protects, opens or updates (Machine.update_keys, Keys.next,
+    // open_one_rtt), on a connection task's fixed stack.
+    seal: ref Seal
+    mask: ref Mask
 }
 
 // The bytes of s in a buffer that no other string shares, which
@@ -145,21 +152,21 @@ fn own_bytes(s: string) -> string {
     return o
 }
 
-fn seal_of(suite: Suite, key: string) -> Seal {
+fn seal_of(suite: Suite, key: string) -> ref Seal {
     return match suite {
-        Chacha20Poly1305 => Seal.Chacha(key: own_bytes(key))
+        Chacha20Poly1305 => ref Seal.Chacha
         _                => match aesgcm.new(key) {
-            Ok(c)  => Seal.Gcm(c: c)
+            Ok(c)  => ref Seal.Gcm(c: c)
             Err(e) => panic(f"quic: {e.message()}")
         }
     }
 }
 
-fn mask_of(suite: Suite, hp: string) -> Mask {
+fn mask_of(suite: Suite, hp: string) -> ref Mask {
     return match suite {
-        Chacha20Poly1305 => Mask.Chacha(key: own_bytes(hp))
+        Chacha20Poly1305 => ref Mask.Chacha
         _                => match aes.new(hp) {
-            Ok(c)  => Mask.Aes(c: c)
+            Ok(c)  => ref Mask.Aes(c: c)
             Err(e) => panic(f"quic: {e.message()}")
         }
     }
@@ -194,16 +201,15 @@ pub fn (k: Keys) next() -> Keys {
     let key = expand_label(k.suite, secret, "quic key", "", k.suite.key_len())
     let iv = expand_label(k.suite, secret, "quic iv", "", 12)
     let seal = seal_of(k.suite, key)
-    // The header protection key is the same, in a buffer of its own:
-    // each phase's keys are wiped apart.
-    let hp = own_bytes(k.hp)
-    let mask = mask_of(k.suite, hp)
-    return Keys{ suite: k.suite, secret: secret, key: key, iv: iv, hp: hp, seal: seal, mask: mask }
+    // The header protection key is the same, in a buffer of its own,
+    // since each phase's keys are wiped apart; its cipher, which holds
+    // no copy of it to wipe, is shared.
+    return Keys{ suite: k.suite, secret: secret, key: key, iv: iv, hp: own_bytes(k.hp), seal: seal, mask: k.mask.copy() }
 }
 
 /// Wipes the strings these keys hold where they lie: the secret, the
-/// AEAD key, the IV, the header protection key, and the ChaCha20 keys
-/// of a ChaCha20 suite. Called once a level's keys are dropped (§4.9),
+/// AEAD key, the IV and the header protection key, which are also all
+/// ChaCha20 works from in a ChaCha20 suite. Called once a level's keys are dropped (§4.9),
 /// and on a phase let go after a key update. Every string here is a
 /// buffer of its own, made by keys() or next(); a wipe that cannot
 /// reach one is a copy that escaped, and panics. Not wiped: the key
@@ -215,14 +221,6 @@ pub fn (k: mut Keys) wipe() {
     assert(subtle.wipe_string(&k.key), "quic: a packet protection key has one holder, and is wiped where it lies")
     assert(subtle.wipe_string(&k.iv), "quic: a packet protection IV has one holder, and is wiped where it lies")
     assert(subtle.wipe_string(&k.hp), "quic: a header protection key has one holder, and is wiped where it lies")
-    match mut k.seal {
-        Gcm(_)      => { }
-        Chacha(key) => assert(subtle.wipe_string(&key), "quic: a ChaCha20-Poly1305 key has one holder, and is wiped where it lies")
-    }
-    match mut k.mask {
-        Aes(_)      => { }
-        Chacha(key) => assert(subtle.wipe_string(&key), "quic: a ChaCha20 header protection key has one holder, and is wiped where it lies")
-    }
 }
 
 /// The nonce of a packet number: the IV with the number XORed into
@@ -240,16 +238,16 @@ pub fn (k: Keys) nonce(pn: u64) -> string {
 pub fn (k: Keys) header_mask(sample: string) -> string {
     if sample.len() != sample_len { panic(f"quic: a header protection sample of {sample.len()} bytes, not 16") }
     let block = match k.mask {
-        Aes(c)      => c.encrypt_block(sample) or panic("quic: AES under the header protection key")
-        Chacha(key) => chacha20.block(key, sample[4..], binary.u32_le(sample, 0)) or panic("quic: ChaCha20 under the header protection key")
+        Aes(c) => c.encrypt_block(sample) or panic("quic: AES under the header protection key")
+        Chacha => chacha20.block(k.hp, sample[4..], binary.u32_le(sample, 0)) or panic("quic: ChaCha20 under the header protection key")
     }
     return block[..5]
 }
 
 fn (k: Keys) seal(nonce: string, plaintext: string, aad: string) -> string {
     let r = match k.seal {
-        Gcm(c)      => c.seal(nonce, plaintext, aad)
-        Chacha(key) => chacha20poly1305.seal(key, nonce, plaintext, aad)
+        Gcm(c) => c.seal(nonce, plaintext, aad)
+        Chacha => chacha20poly1305.seal(k.key, nonce, plaintext, aad)
     }
     return match own r {
         Ok(s)  => s
@@ -259,8 +257,8 @@ fn (k: Keys) seal(nonce: string, plaintext: string, aad: string) -> string {
 
 fn (k: Keys) open(nonce: string, sealed: string, aad: string) -> string? {
     let r = match k.seal {
-        Gcm(c)      => c.open(nonce, sealed, aad)
-        Chacha(key) => chacha20poly1305.open(key, nonce, sealed, aad)
+        Gcm(c) => c.open(nonce, sealed, aad)
+        Chacha => chacha20poly1305.open(k.key, nonce, sealed, aad)
     }
     return match own r {
         Ok(p)  => Some(p)
