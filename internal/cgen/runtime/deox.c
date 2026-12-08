@@ -1348,7 +1348,11 @@ static struct {
 	pthread_mutex_t mu;
 	pthread_cond_t cv;
 	dx_task *head, *tail; /* the global queue */
-	_Atomic int idle;     /* workers parked on cv */
+	_Atomic int idle;     /* workers that found nothing: parked on cv, or about to be */
+	/* Workers inside a wait on cv, under mu. One counted idle and not
+	 * waiting is in its last look for work, outside mu, and may hold a
+	 * task it took that no queue shows (dx_dl_check). */
+	int waiting;
 	_Atomic int spinning; /* workers looking for work after a wake-up */
 	int wakes;            /* wake-ups sent and not yet taken: never more than idle */
 	/* Counts the times a worker left the idle state, with or without
@@ -1882,9 +1886,11 @@ static dx_task *dx_next_task(dx_proc *p) {
 				until.tv_sec++;
 				until.tv_nsec -= 1000000000L;
 			}
+			dx_sched.waiting++;
 			while (dx_sched.wakes == 0 && !dx_stopping()) {
 				if (pthread_cond_timedwait(&dx_sched.cv, &dx_sched.mu, &until) != 0) break;
 			}
+			dx_sched.waiting--;
 			if (dx_sched.wakes == 0 && !dx_stopping()) {
 				pthread_mutex_unlock(&dx_sched.mu);
 				while (p->noted_at != 0 && dx_now_ns() - p->noted_at < DX_NEXT_GRACE_NS) dx_cpu_relax();
@@ -1894,7 +1900,9 @@ static dx_task *dx_next_task(dx_proc *p) {
 			}
 		}
 		/* Set before the broadcast that is sent under this lock. */
+		dx_sched.waiting++;
 		while (t == NULL && dx_sched.wakes == 0 && !dx_stopping()) pthread_cond_wait(&dx_sched.cv, &dx_sched.mu);
+		dx_sched.waiting--;
 		dx_sched.idle--;
 		dx_sched.gen++;
 		/* A wake-up counted one spinning worker. This one takes it when
@@ -6816,9 +6824,13 @@ static void dx_mon_kick(void) {
  * keeps it silent. The ways a parked task is woken are these, and each
  * is read below:
  *
- *   another task                  every worker idle, every queue empty,
- *                                 and no worker left idle meanwhile
- *                                 (dx_sched.gen)
+ *   another task                  every worker waiting on dx_sched.cv,
+ *                                 every queue empty, and no worker left
+ *                                 idle meanwhile (dx_sched.gen); a
+ *                                 worker counted idle that is not yet
+ *                                 waiting is in its last look and may
+ *                                 hold a task no queue shows, and the
+ *                                 check is made again later
  *   a task back from C            no thread in a foreign call: every
  *                                 worker thread idle or spare
  *   the timer thread              no timer armed (a sleep, time.after, a
@@ -6874,11 +6886,16 @@ static void dx_dl_check(void) {
 	if (atomic_load(&dx_c_faces) || atomic_load(&dx_signals_heard) || dx_stopping() || dx_dump_active()) return;
 	pthread_mutex_unlock(&dx_timer_mu);
 	bool dead = false;
+	/* Every worker idle, and one not yet waiting: it is in its last
+	 * look for work, outside dx_sched.mu, where a task it took is in no
+	 * queue and the generation has not moved. Looked at again later. */
+	bool again = false;
 	pthread_mutex_lock(&dx_sched.mu);
 	uint64_t gen = dx_sched.gen;
 	bool idle = dx_sched.idle == dx_sched.nworkers;
+	again = idle && dx_sched.waiting != dx_sched.nworkers;
 	pthread_mutex_unlock(&dx_sched.mu);
-	if (!idle) goto out;
+	if (!idle || again) goto out;
 	/* Nothing waits on a descriptor. */
 	pthread_mutex_lock(&dx_poll_mu);
 	bool fds = false;
@@ -6909,6 +6926,10 @@ static void dx_dl_check(void) {
 	pthread_mutex_lock(&dx_sched.mu);
 	bool still = dx_sched.gen == gen && dx_sched.idle == dx_sched.nworkers && dx_sched.idle + nspares == nthreads &&
 		dx_sched.head == NULL && dx_sched.wakes == 0 && dx_sched.spinning == 0;
+	if (still && dx_sched.waiting != dx_sched.nworkers) {
+		still = false;
+		again = true;
+	}
 	for (int i = 0; i < dx_sched.nworkers && still; i++) {
 		dx_proc *p = dx_sched.procs[i];
 		pthread_mutex_lock(&p->mu);
@@ -6922,6 +6943,7 @@ static void dx_dl_check(void) {
 	dead = dx_host.asleep && dx_host.gen == hgen && dx_host.head == NULL && !dx_host.woken;
 	pthread_mutex_unlock(&dx_host.mu);
 out:
+	if (again) atomic_store(&dx_dl_asked, 1);
 	if (dead && !atomic_load(&dx_c_faces) && !dx_stopping()) {
 #if !defined(DX_OS_NO_PROFILER)
 		fflush(stdout);
