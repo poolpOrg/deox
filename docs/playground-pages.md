@@ -260,10 +260,19 @@ Each step is a pull request that leaves the playground working.
    - **The menu's two programs** cost a compile once per rebuild of
      the playground: the cache answers the rest.
 
-   What is left of the step: the same two builds on the server,
-   `/usr/bin/time -v /opt/deox/bin/deox web -o "$(mktemp -d)" PATH` for
-   each, from a checkout of main, as the user. If todo takes more than
-   10 s there, question 7's answer is the module built ahead.
+   What is left of the step: the same two builds on the server, as the
+   service runs them. `deox web` alone fails there ("no wasi-libc"):
+   the service runs it through deox-sandbox, which sets
+   `WASI_SYSROOT=/opt/deox/toolchain/wasi-sysroot`, puts binaryen on
+   the path and binds only its working directory, as the user
+   deox-play, under deox-play.service's limits. As root, from a fresh
+   clone of main, for examples/web and then examples/todo:
+
+       d=$(mktemp -d) && git clone -q --depth 1 https://github.com/poolpOrg/deox $d/deox && chown -R deox-play: $d && systemd-run --wait --pipe -p User=deox-play -p WorkingDirectory=$d/deox -p MemoryMax=1G -p MemorySwapMax=0 -p CPUQuota=90% -p TasksMax=64 /opt/deox/bin/deox-sandbox web -o out examples/web
+
+   `systemd-run --wait` ends with the run's result, its exit status,
+   its run time, the CPU it took and its peak memory. If todo takes
+   more than 10 s there, question 7's answer is the module built ahead.
 2. **The service.** `X-Deox-JS` on `/api/compile`, `GET /api/js/PATH`
    for the standard library's files, the JSON body of several files,
    the refusal of a program's own JavaScript. Tests in cmd/deox-play,
