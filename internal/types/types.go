@@ -2024,7 +2024,11 @@ func holdsSecret(t Type, seen map[*Named]bool) bool {
 // enum with a variant that carries one, Option[[32]Secret[u8]] or a
 // Result with a secret array, so that a box, a List's buffer, a
 // channel's slot or a local of such a value is wiped as one of a
-// struct is. The checker asks it too wherever a value's bytes are
+// struct is; and a struct with a field marked @secret, whatever that
+// field's type (a key schedule held in public lanes, a key in a
+// string's handle), whose storage is wiped as a secret's is, and,
+// when it has a drop, zeroed where it lies once the drop has run. The
+// checker asks it too wherever a value's bytes are
 // handed on whole, where an enum would otherwise hide its payload: a
 // pointer made readable as plain bytes (ffi.as_void), a pointer given to
 // a C parameter of another type, a Map key. HoldsSecret stays the test
@@ -2046,7 +2050,10 @@ func storesSecret(t Type, seen map[*Named]bool) bool {
 		}
 	case *Struct:
 		for _, f := range x.Fields {
-			if storesSecret(f.Type, seen) {
+			// A field marked @secret holds a key whatever its type, a
+			// schedule in public lanes or a string: its storage is
+			// wiped as a secret's is (SPEC §3.8).
+			if f.Secret || storesSecret(f.Type, seen) {
 				return true
 			}
 		}

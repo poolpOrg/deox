@@ -302,6 +302,11 @@ fail, which changes nothing a program can observe. The proofs are:
   array, or by a constant `v` of at most that length less `N`. The
   slice is `xs`, `&xs`, or a whole view of one, `xs[..]` or `&xs[..]`;
   a store's `&xs` changes `xs`'s elements and not its length.
+  `load_first(xs, v, n)` and `store_first(&xs, v, n)` reach `n` of the
+  lanes and always check `0 <= n <= N`; `v + n <= xs.len()` is proven by
+  a fact that would prove `N` lanes, by `n` written `xs.len() - v`, or
+  by constants on a fixed array, and a constant `n` outside `0..N` is an
+  error.
 
 What a test says holds from the test to the first statement that could
 change `v` or the length of `xs`: an assignment to either, `&v` or
@@ -1439,8 +1444,15 @@ declares its own `format()` is formatted by it, and says there what to
 show. Reflection does not reach the field either: a type with a visible
 `@secret` field meets no `fields[...]` bound (§3.1), so a serializer
 written over fields, as `json.encode` is, cannot write it, and the
-error names the field. The attribute changes nothing else: the field is
-read, written, compared and copied as any other. A value read out of
+error names the field. Its storage is secret storage (§4.6), whatever
+the field's type: a value holding it is wiped where it ends as one
+holding a `Secret[T]` is (a local with nothing to drop, a box, a
+`List`'s buffer, a channel's slot), is zeroed where it lies once its
+drop has run when it has one, and is no `Map` key and no pointer for
+`ffi.as_void`. So a key schedule kept in public lanes, which the
+instructions that use it want, is wiped all the same. The attribute
+changes nothing else: the field is read, written, compared and copied
+as any other. A value read out of
 such a field is an ordinary value from there on: a panic that shows
 values (a fast or `-g` build's, which names a missing map key or the
 number a conversion could not hold) may show it, and so may anything
@@ -1745,7 +1757,12 @@ language pleasant to write.
   checked. `Simd[T, N].load(xs, i)` reads `xs[i..i + N]` from a slice of
   `T` and `v.store(&ys, i)` writes it, each with one check,
   `i + N <= len`, which traps as an index does and goes where the
-  source proves it (§2.6). `arr as Simd[T, N]` converts from `[N]T` and `v as [N]T`
+  source proves it (§2.6). `Simd[T, N].load_first(xs, i, n)` reads
+  `xs[i..i + n]` into lanes `0..n` and zeroes the rest, and
+  `v.store_first(&ys, i, n)` writes lanes `0..n` to `ys[i..i + n]`;
+  neither touches an element past `i + n`. `n` outside `0..N` traps
+  with "lane count out of range". `Mask[T, N].prefix(n)` sets lanes
+  `0..n`. `arr as Simd[T, N]` converts from `[N]T` and `v as [N]T`
   back; `v as Simd[U, N]` converts each lane under §4.4, trapping where one
   does not fit, and `truncate` and `saturate` are named on the type. A
   number beside a vector is refused with the splat to write, `v *
@@ -1976,7 +1993,13 @@ the rules constant-time code is written by (docs/secrets.md):
   elements leaves when it grows, and its whole capacity when it is
   dropped; and the slot of a channel of them once its value is
   received, and its buffer when it is freed; and a `ref` box of such a
-  value before it is freed. A scalar secret, a parameter and a value a
+  value before it is freed. A value of a type with a drop (§2.8) that
+  holds secrets is zeroed where it lies once its drop has run: the drop
+  has its receiver by value, so what its body wipes is a copy in its
+  own frame, which the scrub below clears; the local, field, box or
+  `List` slot it was dropped from is zeroed by the drop's caller. An
+  `@secret` field (§3.8) is secret storage here whatever its type.
+  A scalar secret, a parameter and a value a
   panic leaves behind are not wiped: a panic ends the process (§7.6),
   and the wipes are not the panic handler's.
 - Two readings of "holds a secret". For the rules above that look at
