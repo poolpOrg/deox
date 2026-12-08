@@ -23,6 +23,9 @@ import (
 // Function state
 
 type fnState struct {
+	// letVar is the variable of the let being written, declared before
+	// the statement's block (predeclare).
+	letVar *cvar
 	// directRet is the expression a return builds as a filled enum's
 	// variant, until its constructor is written (directVariant).
 	directRet ast.Expr
@@ -601,10 +604,25 @@ func (g *Gen) genBlockStmts(stmts []ast.Stmt) {
 func (g *Gen) genStmt(s ast.Stmt) {
 	saved := g.at(s.Pos())
 	g.coverStmt(s)
+	block := g.tempBlock(s)
+	if block {
+		// The statement's temporaries in a block of their own, so that
+		// the C compiler gives their slots to the next statement's
+		// (stack-frames notes): a let's variable is declared before it.
+		if l, ok := s.(*ast.LetStmt); ok {
+			g.predeclare(l)
+		}
+		g.w("{")
+		g.fn.indent++
+	}
 	g.pushTemps()
 	g.genStmt0(s)
 	g.flushTemps()
 	g.popTemps()
+	if block {
+		g.fn.indent--
+		g.w("}")
+	}
 	g.fn.pos = saved
 }
 
@@ -684,14 +702,25 @@ func (g *Gen) genLet(s *ast.LetStmt) {
 	case *ast.BindPat:
 		v := g.info.Defs[p]
 		t := g.subst(v.Type)
-		cv := g.newLocal(v, t)
+		cv, pre := g.fn.letVar, g.fn.letVar != nil
+		g.fn.letVar = nil
+		if !pre {
+			cv = g.newLocal(v, t)
+		}
 		if s.Value == nil {
-			g.declLocal(cv, "")
+			if !pre {
+				g.declLocal(cv, "")
+			}
 			g.addWipe(cv)
 			return
 		}
 		val := g.coerce(g.genExprHint(s.Value, t, true), g.typeOf(s.Value), t)
-		g.declLocal(cv, val)
+		if pre {
+			// Declared before the statement's block (predeclare).
+			g.w("%s = %s;", cv.name, val)
+		} else {
+			g.declLocal(cv, val)
+		}
 		g.addWipe(cv)
 		if cv.owned {
 			g.w("%s = 1;", cv.live)
