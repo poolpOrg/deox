@@ -13,6 +13,7 @@ fn kind(e: pkey.Error) -> string {
         Encoding(what, _) => f"encoding: {what}"
         WrongKey(want, _) => f"wrong key: {want}"
         Hash(name)        => f"hash: {name}"
+        HashRefused(name) => f"hash refused: {name}"
         KeySize(bits)     => f"key size: {bits}"
         Passphrase        => "passphrase"
         Pem(err)          => err.message()

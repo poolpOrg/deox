@@ -261,11 +261,17 @@ Two methods are known, and the plan is the second.
    denominator), since `mfactor` does not decompose its input in
    three variables or more (step 3).
 
-   Factors are signed so that their leading term in graded reverse
-   lexicographic order is positive. SymPy's sign can differ, as in
-   `-(w*x + y*z)*(-w*z + x*y - 1)*(w + x + y + z + 1)`, where SymPy
-   would write `w*z - x*y + 1`. The value is the same, and the text
-   differs only in which factor carries the sign.
+   Each factor is then signed as SymPy's `factor` signs it. Its
+   leading coefficient is made positive in lex order, over the
+   generators in SymPy's order (polyutils' `_sort_gens`): x, y and z
+   first, then the letters p to w, then a to o, then any other name,
+   such as `pi`, `E` or `sqrt(2)`, by the name. Before that rule,
+   34 of the 800 vectors differed from SymPy only in which factor
+   carried the sign; with it, `factor`'s text is SymPy's in 788. The
+   12 left are SymPy's conventions for its output rather than
+   factoring: same-base powers merged (`3**x*y/3**z` as
+   `3**(x - z)*y`), `exp` of a sum split, and factoring inside
+   `sqrt` and `log`. They are left as they are, a design question.
 5. **The site:** the mathematicians' "Not yet" line on factoring is
    removed.
 

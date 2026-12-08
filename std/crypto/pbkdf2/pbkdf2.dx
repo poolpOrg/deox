@@ -30,6 +30,12 @@
 // not for deriving keys from a secret that is already strong: that is
 // hkdf, which costs one HMAC and not a million.
 //
+// It is a primitive, and takes whatever RFC 8018 allows: one iteration
+// and an empty salt among them. A password to store goes to `password`,
+// which chooses the function, a random salt and a cost no lower than a
+// floor; use this package where a format fixes PBKDF2 and its
+// parameters.
+//
 // Ask for no more bytes than the digest of the hash is long. Each
 // further digest of output costs the defender the full count again and
 // an attacker, who only needs the first, nothing; a longer key is
