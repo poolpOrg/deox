@@ -24,4 +24,6 @@ fn main() {
     discard v as? keys.Plain
     println(f"{keys.number(v)} {first[keys.Key](v)} {first[keys.Plain](v)}")
     println(f"{W[keys.Key]{ n: 1 }.peek(v)} {W[keys.Plain]{ n: 1 }.peek(v)}")
+    let g = keys.gkey(4)
+    discard g as? keys.GKey[int]
 }
