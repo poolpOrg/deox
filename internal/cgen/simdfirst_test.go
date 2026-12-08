@@ -169,6 +169,11 @@ func TestSimdFirstEdge(t *testing.T) {
 		if skipped {
 			t.Logf("%s", strings.TrimSpace(noAVX512))
 		}
+		// The program decides alone: on a host with AVX-512, and no mask
+		// asked for, a "no" is the detection broken.
+		if skipped && avx && os.Getenv("DEOX_CPU") == "" {
+			t.Errorf("the CPU has AVX-512 but the program ran without it")
+		}
 		return text, err
 	}
 	var compilers []string
