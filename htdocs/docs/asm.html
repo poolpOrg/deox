@@ -1093,6 +1093,28 @@ blocks; operands; a parameter or a result without C's representation;
 <code>@inline</code>; a call of an <code>"interrupt"</code> function; a convention other
 than the two; and, as for blocks, a build for WebAssembly, which has
 no registers to name.</p>
+<h3 id="calling-compiled-code-from-an-entry"><a href="#calling-compiled-code-from-an-entry">Calling compiled code from an entry</a></h3>
+<p>An interrupt entry that calls compiled code, a handler written in deox
+by its <code>@export</code> symbol or the runtime's <code>runtime.dx_context_switch</code>
+(docs/freestanding.md, "Preemption"), calls it as C calls a function,
+in the middle of code that did not expect the call. So the entry:</p>
+<ul>
+<li><strong>saves first what a function may change</strong>, which the interrupted
+code still needs: on a Cortex-M the core has pushed r0 to r3, r12,
+lr, pc and the status word; on RISC-V the entry saves ra, t0 to t6
+and a0 to a7 itself, with mepc;</li>
+<li><strong>calls with the stack aligned</strong> as the convention asks: 8 bytes on
+a Cortex-M (AAPCS), which the core's frame leaves it, so that an
+entry that pushes an odd count of words pushes one more; 16 on
+RISC-V, which a frame of a multiple of 16 bytes keeps;</li>
+<li>and, where the handler may use the floating-point registers, saves
+those (docs/freestanding.md, "Floating-point and vector registers in
+an entry").</li>
+</ul>
+<p>cmd/deox/testdata/freestanding/irqswitchdx's two entries are the
+examples: PendSV on the M33, which pushes r4 to r11, the return word
+and one word more before its call, and the machine timer's entry on
+riscv32.</p>
 <h3 id="targets"><a href="#targets">Targets</a></h3>
 <p>Each architecture inline assembly has: <code>amd64</code>, <code>arm64</code>, <code>riscv64</code>,
 <code>386</code>, <code>arm</code> (on <code>linux/arm</code>, and in Thumb on the Cortex-Ms) and
