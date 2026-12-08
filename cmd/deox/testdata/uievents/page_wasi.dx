@@ -113,35 +113,39 @@ fn press(id: string, x: float, y: float, button: int, shift: bool, alt: bool) {
     settle()
 }
 
+// Notes in wrong what #id shows at step when it is not want. A function
+// of its own, not a closure: a closure keeps a copy of wrong, and what
+// it notes there would not be seen.
+fn expect(wrong: mut List[string], step: string, id: string, want: string) {
+    let got = element(id).text()
+    if got != want { wrong.push(f"{step}: #{id} is {got}, not {want}") }
+}
+
 // Uses the page, and returns what was not as it should be, or "ok".
 fn use_the_page() -> string {
     let mut wrong = [string][]
     settle()
-    let mut expect = fn(step: string, id: string, want: string) {
-        let got = element(id).text()
-        if got != want { wrong.push(f"{step}: #{id} is {got}, not {want}") }
-    }
     // The pad is fixed at (40, 60) of the window, however large the
     // window is and wherever the page is scrolled to: a press at (52, 75) of the window is at
     // (12, 15) of the pad.
     press("pad", 52.0, 75.0, 0, false, false)
-    expect("a press", "last", "52,75 12,15 b0 []")
-    expect("a press", "presses", "1")
-    expect("a press", "heard", "1")
+    expect(&wrong, "a press", "last", "52,75 12,15 b0 []")
+    expect(&wrong, "a press", "presses", "1")
+    expect(&wrong, "a press", "heard", "1")
     // With keys held and another button, on what the pad holds.
     press("ink", 41.0, 61.0, 2, true, true)
-    expect("a press with keys", "last", "41,61 1,1 b2 [sa]")
-    expect("a press with keys", "presses", "2")
-    expect("a press with keys", "heard", "2")
+    expect(&wrong, "a press with keys", "last", "41,61 1,1 b2 [sa]")
+    expect(&wrong, "a press with keys", "presses", "2")
+    expect(&wrong, "a press with keys", "heard", "2")
     // Outside the pad: the page's handler alone.
     press("last", 5.0, 5.0, 0, false, false)
-    expect("a press elsewhere", "presses", "2")
-    expect("a press elsewhere", "heard", "3")
+    expect(&wrong, "a press elsewhere", "presses", "2")
+    expect(&wrong, "a press elsewhere", "heard", "3")
     // The form submitted as a person's Enter does: were it sent, the
     // page would be left and no verdict given.
     let _ = element("form").value().call("requestSubmit", [js.Value][][..])
     settle()
-    expect("a submission", "submits", "1")
+    expect(&wrong, "a submission", "submits", "1")
     if wrong.len() == 0 { return "ok" }
     return strings.join(wrong, "; ")
 }

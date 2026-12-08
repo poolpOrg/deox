@@ -109,44 +109,50 @@ fn click(id: string) {
     settle()
 }
 
+// Notes in wrong a step whose default was stopped or not other than w.
+// Functions of their own, not closures: a closure keeps a copy of
+// wrong, and what it notes there would not be seen.
+fn want(wrong: mut List[string], step: string, got: bool, w: bool) {
+    if got != w { wrong.push(f"{step}: stopped is {got}, not {w}") }
+}
+
+// Notes in wrong what #id shows at step when it is not w.
+fn expect(wrong: mut List[string], step: string, id: string, w: string) {
+    let got = element(id).text()
+    if got != w { wrong.push(f"{step}: #{id} is {got}, not {w}") }
+}
+
 fn use_the_page() -> string {
     let mut wrong = [string][]
     settle()
-    let mut want = fn(step: string, got: bool, w: bool) {
-        if got != w { wrong.push(f"{step}: stopped is {got}, not {w}") }
-    }
-    let mut expect = fn(step: string, id: string, w: string) {
-        let got = element(id).text()
-        if got != w { wrong.push(f"{step}: #{id} is {got}, not {w}") }
-    }
     // The form is submitted as a person's Enter does: were it sent,
     // the page would be left and no verdict given.
     let _ = element("form").value().call("requestSubmit", [js.Value][][..])
     settle()
-    want("submit, on the form", stopped("form", "Event", "submit", object()), true)
+    want(&wrong, "submit, on the form", stopped("form", "Event", "submit", object()), true)
     // The keys named, with exactly their modifier keys; typing goes on.
     let mac = apple()
-    want("Mod+s", key("editor", "s", !mac, false, mac), true)
-    want("the other of Ctrl and Meta with s", key("editor", "s", mac, false, !mac), false)
-    want("ArrowUp", key("editor", "ArrowUp", false, false, false), true)
-    want("Shift+ArrowUp", key("editor", "ArrowUp", false, true, false), false)
-    want("Space", key("editor", " ", false, false, false), true)
-    want("a", key("editor", "a", false, false, false), false)
-    want("ArrowUp elsewhere", key("field", "ArrowUp", false, false, false), false)
+    want(&wrong, "Mod+s", key("editor", "s", !mac, false, mac), true)
+    want(&wrong, "the other of Ctrl and Meta with s", key("editor", "s", mac, false, !mac), false)
+    want(&wrong, "ArrowUp", key("editor", "ArrowUp", false, false, false), true)
+    want(&wrong, "Shift+ArrowUp", key("editor", "ArrowUp", false, true, false), false)
+    want(&wrong, "Space", key("editor", " ", false, false, false), true)
+    want(&wrong, "a", key("editor", "a", false, false, false), false)
+    want(&wrong, "ArrowUp elsewhere", key("field", "ArrowUp", false, false, false), false)
     // A mark the view adds with the state, then takes away.
-    want("contextmenu, before", stopped("menu", "MouseEvent", "contextmenu", object()), false)
+    want(&wrong, "contextmenu, before", stopped("menu", "MouseEvent", "contextmenu", object()), false)
     click("guard")
-    want("contextmenu, guarded", stopped("menu", "MouseEvent", "contextmenu", object()), true)
-    want("contextmenu, elsewhere", stopped("guard", "MouseEvent", "contextmenu", object()), false)
+    want(&wrong, "contextmenu, guarded", stopped("menu", "MouseEvent", "contextmenu", object()), true)
+    want(&wrong, "contextmenu, elsewhere", stopped("guard", "MouseEvent", "contextmenu", object()), false)
     click("guard")
-    want("contextmenu, after", stopped("menu", "MouseEvent", "contextmenu", object()), false)
+    want(&wrong, "contextmenu, after", stopped("menu", "MouseEvent", "contextmenu", object()), false)
     // The delete button's click reaches its handler and not the row's.
     click("delete")
-    expect("delete", "deleted", "1")
-    expect("delete", "opened", "0")
+    expect(&wrong, "delete", "deleted", "1")
+    expect(&wrong, "delete", "opened", "0")
     click("name")
-    expect("the row", "deleted", "1")
-    expect("the row", "opened", "1")
+    expect(&wrong, "the row", "deleted", "1")
+    expect(&wrong, "the row", "opened", "1")
     if wrong.len() == 0 { return "ok" }
     return strings.join(wrong, "; ")
 }
