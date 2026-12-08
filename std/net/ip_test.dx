@@ -296,6 +296,13 @@ fn class_of(ip: Ip) -> string {
     let mut link = allow_public()
     link.allow.push(parse_prefix("169.254.0.0/16") or panic("169.254/16"))
     assert(link.allows(ip("169.254.169.254")), "an allowed block reopens what public_only closed")
+    // A broad allow overrides public_only for all it holds, until a
+    // longer deny names the metadata address.
+    let mut broad = allow_public()
+    broad.allow.push(parse_prefix("0.0.0.0/0") or panic("0/0"))
+    assert(broad.allows(ip("169.254.169.254")), "allow 0/0 under public_only dials the metadata address")
+    broad.deny.push(parse_prefix("169.254.169.254/32") or panic("169.254.169.254/32"))
+    assert(!broad.allows(ip("169.254.169.254")) && broad.allows(ip("10.0.0.1")), "a deny of the metadata address beside it refuses it")
     // Across families, an IPv4 block /n counts as /96+n: 10.0.0.0/8 is
     // longer than ::ffff:0:0/96 for a mapped address, and shorter than
     // ::ffff:10.0.0.0/112.

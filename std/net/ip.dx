@@ -513,6 +513,11 @@ fn (p: Prefix) span() -> int => if p.ip.v4 { p.bits + 96 } else { p.bits }
 /// block of allow is the exception a service of the program's own on
 /// a private network needs.
 ///
+/// A block of allow overrides public_only for every address it holds:
+/// keep it narrow, or deny 169.254.169.254 beside a broad one. Under
+/// allow_public, an allowed 0.0.0.0/0 dials a cloud's metadata address
+/// unless a block of deny as long or longer holds it.
+///
 /// An IPv4 block holds the IPv4 address an IPv6 one carries (contains),
 /// and its length counts as it would inside ::ffff:0:0/96: 10.0.0.0/8
 /// is as long as ::ffff:10.0.0.0/104. So it is longer than the IPv6
