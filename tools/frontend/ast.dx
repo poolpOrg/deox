@@ -1029,6 +1029,10 @@ pub struct FuncDecl {
     pub result_borrow: bool
     pub result_mut: bool
     pub from: string
+    pub borrow_at: Pos
+    pub result_at: Pos
+    pub from_at: Pos
+    pub from_end: Pos
     pub where_: List[Constraint]
     pub body: Option[ref Block]
     pub asm_: Option[ref AsmStmt]
@@ -1055,6 +1059,10 @@ pub fn FuncDecl.empty() -> FuncDecl {
         result_borrow: false,
         result_mut: false,
         from: "",
+        borrow_at: Pos{ line: 0, col: 0, offset: 0 },
+        result_at: Pos{ line: 0, col: 0, offset: 0 },
+        from_at: Pos{ line: 0, col: 0, offset: 0 },
+        from_end: Pos{ line: 0, col: 0, offset: 0 },
         where_: [Constraint][],
         body: None,
         asm_: None,
@@ -1075,6 +1083,10 @@ fn (n: FuncDecl) walk_lines(s: mut Span) {
     for c in n.params { c.walk_lines(&s) }
     s.see(n.params_end.line)
     if let Some(c) = n.result { c.walk_lines(&s) }
+    s.see(n.borrow_at.line)
+    s.see(n.result_at.line)
+    s.see(n.from_at.line)
+    s.see(n.from_end.line)
     for c in n.where_ { c.walk_lines(&s) }
     if let Some(c) = n.body { c.walk_lines(&s) }
     if let Some(c) = n.asm_ { c.walk_lines(&s) }

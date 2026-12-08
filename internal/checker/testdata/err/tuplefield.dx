@@ -12,7 +12,7 @@ fn grow(s: mut string) {
     s = s + "!"
 }
 
-fn view(s: string) -> borrow string {
+fn view(s: string) -> string {
     return s
 }
 

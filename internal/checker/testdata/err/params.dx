@@ -74,7 +74,7 @@ fn join(sep: string, parts: ..string) -> int {
     return sep.len() + parts.len()
 }
 
-fn pick(xs: ..string) -> borrow string {
+fn pick(xs: ..string) -> string {
     return xs[0]
 }
 
