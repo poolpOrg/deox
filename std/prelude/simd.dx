@@ -38,6 +38,14 @@ pub struct Mask[T, N: int] { }
 /// reads them: `v.store(&ys, i)`, or `v.store(&arr[..], i)` for an
 /// array or a List.
 @noalloc @noblock @builtin pub fn (v: Simd[T, N]) store(ys: mut []T, i: int)
+/// The n elements of xs from i, xs[i..i + n], in lanes 0..n, and zero
+/// in lanes n..N: a vector's tail, read without a byte past i + n. One
+/// check, `0 <= n <= N` and `i + n <= xs.len()`, which the source proves
+/// as for load, or where n is `xs.len() - i` (docs/simd-masked.md).
+@noalloc @noblock @builtin pub fn Simd[T, N].load_first(xs: []T, i: int, n: int) -> Simd[T, N]
+/// Writes lanes 0..n to ys[i..i + n], with load_first's check, and
+/// nothing past them: ys[i + n..] is left as it was.
+@noalloc @noblock @builtin pub fn (v: Simd[T, N]) store_first(ys: mut []T, i: int, n: int)
 
 /// Lane by lane a + b: what `a + b` calls. An integer lane that
 /// overflows traps.
@@ -148,6 +156,9 @@ pub struct Mask[T, N: int] { }
 
 /// A mask with every lane x.
 @noalloc @noblock @builtin pub fn Mask[T, N].splat(x: bool) -> Mask[T, N]
+/// A mask with lanes 0..n set and the rest clear, for `0 <= n <= N`:
+/// what load_first's lanes are.
+@noalloc @noblock @builtin pub fn Mask[T, N].prefix(n: int) -> Mask[T, N]
 /// Each lane from a where the mask is set and from b where it is not:
 /// the select of docs/simd.md, named as std/crypto/subtle names it,
 /// since select is a keyword.

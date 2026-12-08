@@ -1,0 +1,119 @@
+// load_first, store_first and Mask.prefix for every count from 0 to N,
+// every offset, every lane type and width, against a scalar loop
+// (docs/simd-masked.md): lanes past n read zero, the elements past
+// i + n are left as they were, prefix(n).bits() is n ones. It prints
+// how many cases agreed.
+
+fn lanes[T: numeric, N: int](xs: []T, ys: mut []T, mark: T) -> int {
+    let zero = xs[0] - xs[0]
+    let mut cases = 0
+    for i in 0..=xs.len() {
+        let mut n = 0
+        while n <= N && i + n <= xs.len() {
+            let v = Simd[T, N].load_first(xs, i, n)
+            for k in 0..N {
+                let want = if k < n { xs[i + k] } else { zero }
+                assert(v[k] == want, f"load_first({i}, {n}) lane {k}")
+            }
+            for j in 0..ys.len() {
+                ys[j] = mark
+            }
+            v.store_first(&ys, i, n)
+            for j in 0..ys.len() {
+                let want = if j >= i && j < i + n { xs[j] } else { mark }
+                assert(ys[j] == want, f"store_first({i}, {n}) at {j}")
+            }
+            let bits = Mask[T, N].prefix(n).bits()
+            let ones = if n == 64 { u64.max } else { (1 as u64 << n as u64) - 1 }
+            assert(bits == ones, f"prefix({n}) is {bits}")
+            cases += 1
+            n += 1
+        }
+    }
+    return cases
+}
+
+// The three on secret lanes, with a public offset and count.
+fn secret_tail() {
+    let ks: [8]Secret[u32] = [1, 2, 3, 4, 5, 6, 7, 8]
+    let v = Simd[Secret[u32], 8].load_first(ks[..], 3, 5)
+    let m = Mask[Secret[u32], 8].prefix(4)
+    let w = m.choose(v, Simd[Secret[u32], 8].splat(0))
+    let mut buf = [8]Secret[u32]{}
+    w.store_first(&buf[..], 2, 5)
+    let out: Simd[u32, 8] = declassify(Simd[Secret[u32], 8].load(buf[..], 0))
+    assert(out == ([0, 0, 4, 5, 6, 7, 0, 0] as Simd[u32, 8]), "secret lanes")
+}
+
+fn main() {
+    secret_tail()
+    let mut total = 0
+    let mut u8s: List[u8] = List.filled(131, 0 as u8)
+    for j in 0..u8s.len() { u8s[j] = (j % 250 + 1) as u8 }
+    let mut u8d: List[u8] = List.filled(131, 0 as u8)
+    total += lanes[u8, 8](u8s[..], &u8d[..], 255 as u8)
+    total += lanes[u8, 16](u8s[..], &u8d[..], 255 as u8)
+    total += lanes[u8, 32](u8s[..], &u8d[..], 255 as u8)
+    total += lanes[u8, 64](u8s[..], &u8d[..], 255 as u8)
+    let mut i8s: List[i8] = List.filled(131, 0 as i8)
+    for j in 0..i8s.len() { i8s[j] = (j % 120 - 60) as i8 }
+    let mut i8d: List[i8] = List.filled(131, 0 as i8)
+    total += lanes[i8, 8](i8s[..], &i8d[..], -1 as i8)
+    total += lanes[i8, 16](i8s[..], &i8d[..], -1 as i8)
+    total += lanes[i8, 32](i8s[..], &i8d[..], -1 as i8)
+    total += lanes[i8, 64](i8s[..], &i8d[..], -1 as i8)
+    let mut u16s: List[u16] = List.filled(131, 0 as u16)
+    for j in 0..u16s.len() { u16s[j] = (j * 7 + 1) as u16 }
+    let mut u16d: List[u16] = List.filled(131, 0 as u16)
+    total += lanes[u16, 4](u16s[..], &u16d[..], 65535 as u16)
+    total += lanes[u16, 8](u16s[..], &u16d[..], 65535 as u16)
+    total += lanes[u16, 16](u16s[..], &u16d[..], 65535 as u16)
+    total += lanes[u16, 32](u16s[..], &u16d[..], 65535 as u16)
+    let mut i16s: List[i16] = List.filled(131, 0 as i16)
+    for j in 0..i16s.len() { i16s[j] = (j * 3 - 100) as i16 }
+    let mut i16d: List[i16] = List.filled(131, 0 as i16)
+    total += lanes[i16, 4](i16s[..], &i16d[..], -1 as i16)
+    total += lanes[i16, 8](i16s[..], &i16d[..], -1 as i16)
+    total += lanes[i16, 16](i16s[..], &i16d[..], -1 as i16)
+    total += lanes[i16, 32](i16s[..], &i16d[..], -1 as i16)
+    let mut u32s: List[u32] = List.filled(131, 0 as u32)
+    for j in 0..u32s.len() { u32s[j] = (j * 1000 + 9) as u32 }
+    let mut u32d: List[u32] = List.filled(131, 0 as u32)
+    total += lanes[u32, 2](u32s[..], &u32d[..], 7 as u32)
+    total += lanes[u32, 4](u32s[..], &u32d[..], 7 as u32)
+    total += lanes[u32, 8](u32s[..], &u32d[..], 7 as u32)
+    total += lanes[u32, 16](u32s[..], &u32d[..], 7 as u32)
+    let mut i32s: List[i32] = List.filled(131, 0 as i32)
+    for j in 0..i32s.len() { i32s[j] = (j * 1000 - 50000) as i32 }
+    let mut i32d: List[i32] = List.filled(131, 0 as i32)
+    total += lanes[i32, 2](i32s[..], &i32d[..], -1 as i32)
+    total += lanes[i32, 4](i32s[..], &i32d[..], -1 as i32)
+    total += lanes[i32, 8](i32s[..], &i32d[..], -1 as i32)
+    total += lanes[i32, 16](i32s[..], &i32d[..], -1 as i32)
+    let mut u64s: List[u64] = List.filled(131, 0 as u64)
+    for j in 0..u64s.len() { u64s[j] = (j * 100000 + 9) as u64 }
+    let mut u64d: List[u64] = List.filled(131, 0 as u64)
+    total += lanes[u64, 2](u64s[..], &u64d[..], 7 as u64)
+    total += lanes[u64, 4](u64s[..], &u64d[..], 7 as u64)
+    total += lanes[u64, 8](u64s[..], &u64d[..], 7 as u64)
+    let mut i64s: List[i64] = List.filled(131, 0 as i64)
+    for j in 0..i64s.len() { i64s[j] = (j * 100000 - 5000000) as i64 }
+    let mut i64d: List[i64] = List.filled(131, 0 as i64)
+    total += lanes[i64, 2](i64s[..], &i64d[..], -1 as i64)
+    total += lanes[i64, 4](i64s[..], &i64d[..], -1 as i64)
+    total += lanes[i64, 8](i64s[..], &i64d[..], -1 as i64)
+    let mut f32s: List[f32] = List.filled(131, 0.0 as f32)
+    for j in 0..f32s.len() { f32s[j] = (j as f32) * 0.5 + 1.0 }
+    let mut f32d: List[f32] = List.filled(131, 0.0 as f32)
+    total += lanes[f32, 2](f32s[..], &f32d[..], -1.0)
+    total += lanes[f32, 4](f32s[..], &f32d[..], -1.0)
+    total += lanes[f32, 8](f32s[..], &f32d[..], -1.0)
+    total += lanes[f32, 16](f32s[..], &f32d[..], -1.0)
+    let mut f64s: List[f64] = List.filled(131, 0.0 as f64)
+    for j in 0..f64s.len() { f64s[j] = (j as f64) * 0.25 + 1.0 }
+    let mut f64d: List[f64] = List.filled(131, 0.0 as f64)
+    total += lanes[f64, 2](f64s[..], &f64d[..], -1.0)
+    total += lanes[f64, 4](f64s[..], &f64d[..], -1.0)
+    total += lanes[f64, 8](f64s[..], &f64d[..], -1.0)
+    println(f"{total} cases agree")
+}

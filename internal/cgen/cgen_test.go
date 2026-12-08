@@ -2242,6 +2242,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/constoption.dx", must: true},
 		{file: "../checker/testdata/ok/simdhalf.dx", must: true},
 		{file: "../checker/testdata/ok/simdsecret.dx", must: true},
+		{file: "../checker/testdata/ok/simdfirst.dx", must: true},
 		{file: "../checker/testdata/ok/halfparse.dx", must: true},
 		{file: "../checker/testdata/ok/floatbits.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},

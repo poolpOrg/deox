@@ -181,7 +181,7 @@ func TestCtMsan(t *testing.T) {
 				t.Errorf("%s: nothing reported in ct_test.dx: %v", test, reports[test])
 			}
 		}
-		for _, test := range []string{"marks_change_no_value", "masked_is_quiet"} {
+		for _, test := range []string{"marks_change_no_value", "masked_is_quiet", "masked_lanes_are_quiet", "masked_moves_are_quiet"} {
 			if len(reports[test]) > 0 {
 				t.Errorf("%s: %v, want no report", test, reports[test])
 			}

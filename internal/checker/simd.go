@@ -438,7 +438,7 @@ func (c *Checker) checkSimdCall(e *ast.CallExpr) {
 // on every target, as the scalar rules allow on a Secret[T]. Each lane
 // is a secret, so the rest is refused for the reason it is on one.
 var secretLaneOps = map[string]bool{
-	"splat": true, "load": true, "store": true,
+	"splat": true, "load": true, "store": true, "load_first": true, "store_first": true, "prefix": true,
 	"bitand": true, "bitor": true, "bitxor": true, "bitnot": true,
 	"shl": true, "shr": true,
 	"wrapping_add": true, "wrapping_sub": true, "wrapping_mul": true,

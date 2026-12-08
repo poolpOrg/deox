@@ -4152,7 +4152,11 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		g.neon = g.neon || g.info.Target.Resolve().Arch == "arm64"
 	}
 	g.cpuNeedC(x, inst.fn)
-	if g.info.LanesInBounds[x] {
+	if c, ok := g.simdFirstCall(inst, args, g.info.LanesInBounds[x]); ok {
+		// load_first or store_first in a function with AVX-512: the
+		// masked move, inline (simd.go).
+		call = c
+	} else if g.info.LanesInBounds[x] {
 		// A load or a store the source proves within its slice: the
 		// copy alone, with no check (simd.go).
 		if c, ok := g.simdLanesProven(inst, args); ok {
