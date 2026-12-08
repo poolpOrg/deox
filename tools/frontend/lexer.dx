@@ -449,8 +449,17 @@ fn (l: mut Lexer) scan_interpolated(pos: Pos, kind: Kind) -> Token {
     let mut depth = 0
     let mut quoted = false
     let cmd = kind == Kind.Cmdstring
+    // The brace that began the outer expression, and where.
+    let mut open = -1
+    let mut open_line = 0
+    let mut open_col = 0
     loop {
         if l.off >= l.src.len() || (depth == 0 && l.src[l.off] == 0x0a) {
+            if !cmd && open >= 0 {
+                // Unterminated after an expression brace: a brace left
+                // open, the string's quote read inside it.
+                if let Some(t) = l.unclosed_brace(pos, start, open, open_line, open_col) { return t }
+            }
             l.error(pos, if cmd { "unterminated command literal" } else { "unterminated f-string literal" })
             let lit = l.src[start..l.off]
             return l.emit(kind, lit, pos)
@@ -478,6 +487,11 @@ fn (l: mut Lexer) scan_interpolated(pos: Pos, kind: Kind) -> Token {
             if depth == 0 && l.peek(1) == 0x7b {
                 l.advance(2)
                 continue
+            }
+            if depth == 0 {
+                open = l.off
+                open_line = l.line
+                open_col = l.col
             }
             depth += 1
             l.advance(1)
@@ -523,6 +537,24 @@ fn (l: mut Lexer) scan_interpolated(pos: Pos, kind: Kind) -> Token {
     }
 }
 
+// f"value {x" as the f-string it was meant to be: an expression brace
+// not closed by the end of its line, the string's closing quote after
+// it on that line. The brace is reported, once, and the literal ends at
+// that quote, the brace written as text. None when there is no quote.
+fn (l: mut Lexer) unclosed_brace(pos: Pos, start: int, open: int, open_line: int, open_col: int) -> Option[Token] {
+    let mut end = open
+    while end < l.src.len() && l.src[end] != 0x0a { end += 1 }
+    let mut q = end - 1
+    while q >= open && l.src[q] != 0x22 { q -= 1 }
+    if q < open { return None }
+    l.error(Pos{ line: open_line, col: open_col, offset: open + l.base }, "this { is not closed on its line: close the expression, {x}, or write {{ for a brace")
+    let lit = l.src[start..open] + "{" + l.src[open..q]
+    l.off = q + 1
+    l.line = open_line
+    l.col = open_col + q + 1 - open
+    return Some(l.emit(Kind.Fstring, lit, pos))
+}
+
 fn (l: mut Lexer) scan_rune(pos: Pos) -> Token {
     l.advance(1)
     let start = l.off
@@ -534,6 +566,16 @@ fn (l: mut Lexer) scan_rune(pos: Pos) -> Token {
     }
     let lit = l.src[start..l.off]
     if l.peek(0) != 0x27 {
+        // 'hello': a string in another language's quotes, closed on its
+        // line. Reported once, and read as the string.
+        let mut q = l.off
+        while q < l.src.len() && l.src[q] != 0x0a && l.src[q] != 0x27 { q += 1 }
+        if q < l.src.len() && l.src[q] == 0x27 {
+            let body = l.src[start..q]
+            l.error(pos, f"a string is written in double quotes, \"{body}\"; '...' holds one rune")
+            l.advance(q + 1 - l.off)
+            return l.emit(Kind.String, body, pos)
+        }
         l.error(pos, "unterminated rune literal")
         return l.emit(Kind.Rune, lit, pos)
     }

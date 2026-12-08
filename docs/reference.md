@@ -271,9 +271,10 @@ There is no garbage collector and no lifetime annotation:
   a map, a struct of them: `let b = a`, an argument that is kept, a
   field, a return each copy it, which costs a count and not the
   bytes, and `a` stays.
-- **A resource has one owner.** A type with a destructor moves:
-  `let b = a` or a function that keeps it takes it, and `a` cannot be
-  used again.
+- **A resource has one owner.** A type with a destructor, or a list,
+  map or struct of them, moves, as does an interface with an `own`
+  method: `let b = a` or a function that keeps it takes it, and `a`
+  cannot be used again.
 - **A parameter borrows unless its body keeps it**: stores, returns,
   passes it on or `drop`s it (`deox doc` says so). `mut` lends it to
   change, the call says `&x`.
@@ -846,6 +847,7 @@ The commands:
 ```text
 deox check PATH         type-check a file or a package
 deox fix PATH           apply the fixes the errors spell out
+deox explain PATH       list the copies and kept parameters nobody wrote
 deox fmt PATH           format in place; -l lists the files it would change
 deox run PATH [ARG...]  build and run
 deox build -o NAME PATH build an executable
@@ -883,7 +885,7 @@ fn main() {
 ```
 
 ```text error
-reference/code/mistakes/walrus.dx:2:7: expected end of statement, found :=
+reference/code/mistakes/walrus.dx:2:7: a binding is declared with let: let x = ..., or let mut x = ... to change it
 1 error(s)
 ```
 
@@ -958,9 +960,7 @@ impl P {
 
 ```text error
 reference/code/mistakes/impl.dx:3:1: expected declaration, found identifier "impl"
-reference/code/mistakes/impl.dx:4:16: expected ':', found )
-reference/code/mistakes/impl.dx:5:1: expected declaration, found }
-3 error(s)
+1 error(s)
 ```
 
 A closure is `fn(x: int) => x * 2`.
@@ -1001,10 +1001,8 @@ fn main() {
 ```
 
 ```text error
-reference/code/mistakes/forc.dx:2:10: let is a keyword and cannot be used as a name; pick another
-reference/code/mistakes/forc.dx:2:38: expected end of statement, found )
-reference/code/mistakes/forc.dx:3:1: expected declaration, found }
-3 error(s)
+reference/code/mistakes/forc.dx:2:5: deox's for walks a range or a collection: for i in 0..n { ... }; a loop on a condition is while
+1 error(s)
 ```
 
 There is no `fmt`: `println(f"...")` and interpolation.

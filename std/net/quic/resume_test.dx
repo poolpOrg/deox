@@ -505,3 +505,127 @@ fn trusting(root: x509.Certificate, name: string, verify_at: int, store: Tickets
     let mut after = trusting(p.root, "www.example.test", time.unix() + 86400 + 3600, store)
     assert(after.offered == None, "a ticket offered past its leaf's expiry")
 }
+
+@test fn every_client_hello_names_psk_dhe_ke() {
+    // A first connection, with no ticket to offer, names the mode too:
+    // a server gives tickets for the modes a client names.
+    let p = pki(p256_key(), "www.example.test", 30)
+    let mut c = ticket_client(p, "www.example.test", h3(), tickets())
+    assert(c.offered == None, "no ticket to offer")
+    let hello = hello_of(&c)
+    assert(strings.contains(hello, "\x00\x2d\x00\x02\x01\x01"), "psk_key_exchange_modes of psk_dhe_ke")
+    assert(!strings.contains(hello, "\x00\x29"), "no pre_shared_key")
+}
+
+// A first ClientHello of c with its psk_key_exchange_modes made ext
+// (and, if ext is the modes', its body modes): c's transcript follows.
+fn first_hello_with(c: mut Handshake, ext: string, modes: string) -> string {
+    let hello = hello_of(&c)
+    let i = strings.index(hello, "\x00\x2d\x00\x02\x01\x01") or panic("the PSK modes")
+    let mut h = hello[..i]
+    h.push(ext)
+    h.push("\x00\x02")
+    h.push(modes)
+    h.push(hello[i + 6..])
+    c.transcript = h
+    return h
+}
+
+@test fn a_server_gives_tickets_only_to_a_client_that_names_psk_dhe_ke() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    // No modes named, and psk_ke alone: a full handshake, no ticket.
+    for (ext, modes, what) in [
+        ("\xfa\xfa", "\x01\x01", "no modes"),
+        ("\x00\x2d", "\x01\x00", "psk_ke alone"),
+    ] {
+        let store = tickets()
+        let mut c = ticket_client(p, "www.example.test", h3(), store)
+        let hello = first_hello_with(&c, ext, modes)
+        let mut s = ticket_server(p, h3(), keys_of(key_a()), issued_at)
+        s.feed(Level.Initial, hello) or panic(f"{what}: the ClientHello")
+        let o = shake(&c, &s)
+        assert(o.failed == "" && o.complete && !o.resumed, f"{what}: {o.failed}")
+        assert(store.len() == 0, f"{what}: a ticket given")
+    }
+}
+
+@test fn a_late_ticket_with_early_data_is_kept() {
+    // As aioquic's server sends them: once the handshake is done, its
+    // max_early_data_size in an early_data extension, a nonce of none.
+    let p = pki(p256_key(), "www.example.test", 30)
+    let store = tickets()
+    let mut c = ticket_client(p, "www.example.test", h3(), store)
+    let mut s = ticket_server(p, h3(), [string][], issued_at)
+    let o = shake(&c, &s)
+    assert(o.failed == "" && o.complete && store.len() == 0, o.failed)
+    let mut body = ""
+    binary.push_u32_be(&body, 86400)
+    body.push("\x01\x02\x03\x04")
+    put_vec8(&body, "")
+    put_vec16(&body, rand.bytes(64))
+    let mut ed = ""
+    put_ext(&ed, 42, "\xff\xff\xff\xff")
+    put_vec16(&body, ed)
+    let mut m = ""
+    put_message(&m, new_session_ticket, body)
+    c.feed(Level.Application, m) or panic("the ticket")
+    assert(store.len() == 1, "the ticket kept")
+}
+
+@test fn a_trailing_dot_is_not_sent_and_names_the_same_server() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    // The ClientHello's server_name carries no dot.
+    let mut c = trusting(p.root, "www.example.test.", 0, tickets())
+    let hello = hello_of(&c)
+    let parsed = read_client_hello(hello[4..]) or panic("the ClientHello")
+    let sni = find_ext(parsed.exts, ext_server_name) or panic("server_name")
+    assert(strings.ends_with(sni, "www.example.test") && !strings.contains(sni, "test."), f"server_name {sni:?}")
+    // A full handshake of "host." verifies "host", and its ticket is
+    // the one "host" resumes with, and the other way.
+    let store = tickets()
+    let mut c1 = trusting(p.root, "www.example.test.", 0, store)
+    let mut s1 = ticket_server(p, h3(), keys_of(key_a()), issued_at)
+    let o1 = shake(&c1, &s1)
+    assert(o1.failed == "" && o1.complete && store.len() == 1, f"a full handshake of the dotted name: {o1.failed}")
+    assert(s1.server_name() == "www.example.test", s1.server_name())
+    let mut c2 = trusting(p.root, "www.example.test", 0, store)
+    let mut s2 = ticket_server(p, h3(), keys_of(key_a()), issued_at + 1)
+    resumed(shake(&c2, &s2), "the undotted name, by the dotted one's ticket")
+    let mut c3 = trusting(p.root, "www.example.test.", 0, store)
+    let mut s3 = ticket_server(p, h3(), keys_of(key_a()), issued_at + 2)
+    resumed(shake(&c3, &s3), "the dotted name, by the undotted one's ticket")
+    assert(store.len() == 1, f"{store.len()} entries for one server")
+}
+
+// hello with the bytes old at i made new, its message's length and its
+// extensions' length made to follow: a ClientHello of an empty session
+// ID and three suites, whose extensions' length is at 4 + 45.
+fn spliced(hello: string, i: int, old: string, new: string) -> string {
+    let delta = new.len() - old.len()
+    let mut h = ""
+    h.push_byte(hello[0])
+    put_u24(&h, hello.len() - 4 + delta)
+    h.push(hello[4..49])
+    binary.push_u16_be(&h, u16.truncate(binary.u16_be(hello, 49) as int + delta))
+    h.push(hello[51..i])
+    h.push(new)
+    h.push(hello[i + old.len()..])
+    return h
+}
+
+@test fn an_empty_list_of_psk_modes_is_a_decode_error() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let mut c = ticket_client(p, "www.example.test", h3(), tickets())
+    let hello = hello_of(&c)
+    let old = "\x00\x2d\x00\x02\x01\x01"
+    let i = strings.index(hello, old) or panic("the PSK modes")
+    let empty = spliced(hello, i, old, "\x00\x2d\x00\x01\x00")
+    let mut s = ticket_server(p, h3(), keys_of(key_a()), issued_at)
+    match s.feed(Level.Initial, empty) {
+        Ok(_)  => assert(false, "an empty list of PSK modes taken")
+        Err(e) => assert(e.code == crypto_error(decode_error), f"{e.code}: {e.message()}")
+    }
+    // The splice itself is sound: the same list, given back, is taken.
+    let mut s2 = ticket_server(p, h3(), keys_of(key_a()), issued_at)
+    s2.feed(Level.Initial, spliced(hello, i, old, old)) or panic("the ClientHello unchanged")
+}

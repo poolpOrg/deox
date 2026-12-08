@@ -463,3 +463,36 @@ fn outcome_of(r: Certificate!) -> string {
     assert(ed448.verify(epub, der[outer.start..tbs.end], der[sig.start + 1..sig.end]), "the signature, by ed448")
     return Ok
 }
+
+// matches applies verify's rules, by the library's own check: no
+// wildcard over a public suffix's one label, none against an address,
+// none inside an internationalized label.
+@test fn matches_follows_verify() -> ()! {
+    let key = ed25519_key("0123456789abcdef0123456789abcdef")?
+    let mut t = template_at("w", 30, 1790000000)
+    t.dns_names = ["*.com", "*.2.3.4", "*.xn--p1ai", "*.example.test"]
+    t.ip_addresses = ["192.0.2.7"]
+    let c = self_signed(t, key)?
+    let mut roots = pool()
+    roots.add(c)
+    for name in [
+        "example.com",
+        "1.2.3.4",
+        "xn--d1acufc.xn--p1ai",
+        "www.example.test",
+        "192.0.2.7",
+        "www.example.test.",
+        "192.0.2.8",
+    ] {
+        let mut o = verify_options(roots, name)
+        o.at = 1790000100
+        let verified = match c.verify_at(o) {
+            Ok(_)  => true
+            Err(_) => false
+        }
+        assert(c.matches(name) == verified, f"{name}: matches says {c.matches(name)}, verify {verified}")
+    }
+    assert(!c.matches("example.com") && !c.matches("1.2.3.4") && !c.matches("xn--d1acufc.xn--p1ai"), "the three wildcards match nothing")
+    assert(c.matches("www.example.test") && c.matches("192.0.2.7") && !c.matches("192.0.2.8"), "a name and an address")
+    return Ok
+}

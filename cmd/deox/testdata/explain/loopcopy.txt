@@ -1,0 +1,9 @@
+loopcopy.dx:14:22: nodes[0], a Node, is copied since line 15 would call push on nodes; inside the loop at line 13: each turn copies all it holds (its List and Map), so the loop takes time in the square of their size; end the copy in a block before line 15, read the field you need, or change it in place
+loopcopy.dx:49:22: nodes[0], a Node, is copied since line 51 would call push on nodes; inside the loop at line 48: each turn copies all it holds (its List and Map), so the loop takes time in the square of their size; end the copy in a block before line 51, read the field you need, or change it in place
+loopcopy.dx:65:19: x, a Node, is copied to pass x, which the call keeps
+loopcopy.dx:75:22: names[0], a string, is copied since line 76 would call push on names; inside the loop at line 74: each turn copies all it holds (its string), so the loop takes time in the square of their size; end the copy in a block before line 76, read the field you need, or change it in place
+loopcopy.dx:86:18: the loop walks a copy of xs, since line 87 would call push on xs; inside the loop at line 85: each turn copies all it holds (its List) to walk it, so the loop takes time in the square of their size; walk it by index, or keep what is added and add it after the walk
+loopcopy.dx:99:26: queue[0], a Node, is copied since line 100 would call remove on queue
+loopcopy.dx:111:24: nodes[0], a Node, is copied since line 112 would assign through nodes
+loopcopy.dx:129:26: a string is copied since line 130 would call take on r
+loopcopy.dx:142:21: nodes, a List[Node], is copied to bind to queue

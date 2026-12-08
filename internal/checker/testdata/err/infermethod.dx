@@ -54,7 +54,7 @@ fn (k: Keeper) measure(c: Conn) -> int => Holder.of(c).c.id
 // equals is called by ==, which lends both sides.
 fn (h: Holder) equals(o: Holder) -> bool => Holder.of(o.c).c.id == h.c.id  // ERROR "cannot pass c by own with a borrow of o"
 
-fn drain[S: Sink](s: S, c: own Conn) -> int => s.take(c)
+fn drain[S: Sink](s: S, c: Conn) -> int => s.take(c)
 
 fn gauge[M: Meter](m: M, c: Conn) -> int => m.measure(c)
 

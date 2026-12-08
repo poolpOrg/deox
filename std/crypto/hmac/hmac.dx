@@ -61,6 +61,11 @@ pub struct Mac[H: hash.Hash + copyable] {
     outer: H
 }
 
+/// The MAC as text: its name alone. Its state is the hash of the key
+/// with the pads, from which tags can be made without the key, so a
+/// log or a debug print never writes it out.
+pub fn (m: Mac[H]) format() -> string => "hmac.Mac{…}"
+
 /// A fresh MAC over the hash h under key: `hmac.new(sha256.hash, key)`.
 /// h is copied and not changed.
 pub fn new[H: hash.Hash + copyable](h: H, key: string) -> Mac[H] {

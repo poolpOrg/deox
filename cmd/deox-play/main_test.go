@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -268,6 +269,50 @@ func TestRevision(t *testing.T) {
 	write("FAILED", b+"\n")
 	if code, body := get(); code != http.StatusOK || body != `{"revision":"`+a+`","failed":"`+b+`"}` {
 		t.Errorf("revision and failed: status %d, body %q", code, body)
+	}
+}
+
+// TestHealthDisk: a service the updater installed says, after "ok",
+// what is free on the disk that holds its REVISION, and the commit of
+// deploy/ that setup.sh recorded in DEPLOY; without a DEPLOY, or with
+// one that holds something else than a commit, it says no deploy line.
+func TestHealthDisk(t *testing.T) {
+	dir := t.TempDir()
+	srv := newTestServer(t, options{Revision: filepath.Join(dir, "REVISION")})
+	get := func() string {
+		t.Helper()
+		resp, err := http.Get(srv.URL + "/api/health")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != http.StatusOK || !strings.HasPrefix(string(body), "ok\n") {
+			t.Fatalf("health: status %d, body %q", resp.StatusCode, body)
+		}
+		return string(body)
+	}
+	body := get()
+	if _, ok := freeMiB(dir); ok && !regexp.MustCompile(`(?m)^free_mib [0-9]+$`).MatchString(body) {
+		t.Errorf("no free_mib line: %q", body)
+	}
+	if strings.Contains(body, "deploy") {
+		t.Errorf("a deploy line with no DEPLOY: %q", body)
+	}
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "DEPLOY"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("<b>\n")
+	if body := get(); strings.Contains(body, "deploy") {
+		t.Errorf("a deploy line from a DEPLOY that is no commit: %q", body)
+	}
+	const c = "6b09f13b47dea39a768b56c72f79b5da5b9de827"
+	write(c + "\n")
+	if body := get(); !strings.Contains(body, "\ndeploy "+c+"\n") {
+		t.Errorf("no deploy line: %q", body)
 	}
 }
 

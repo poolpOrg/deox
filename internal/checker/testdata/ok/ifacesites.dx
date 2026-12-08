@@ -25,8 +25,12 @@ struct Fan {
 }
 
 fn (f: Fan) rate(x: Named) -> string => f"{f.tag} rates {x.title()}"
-fn (f: Fan) take(x: own Named) -> string => f"{f.tag} takes {x.title()}"
-fn (f: Fan) meet(x: Named, y: own Named) -> string => f"{f.tag} meets {x.title()} and {y.title()}"
+fn (f: Fan) take(x: Named) -> string => f"{f.tag} takes {x.title()}"
+fn (f: Fan) meet(x: Named, y: Named) -> string {
+    let s = f"{f.tag} meets {x.title()} and {y.title()}"
+    drop(y)
+    return s
+}
 
 struct Home {
     pet: Named
@@ -41,7 +45,7 @@ struct Node {
 
 fn show(x: Named) -> string => x.title()
 fn keep(x: Named) -> Named => x.copy()
-fn id[T](x: own T) -> T => x
+fn id[T](x: T) -> T => x
 fn gshow[T: Named](x: T) -> string => x.title()
 fn apply(f: fn(Named) -> string, x: Named) -> string => f(x)
 fn make(n: int) -> fn() -> Named {
