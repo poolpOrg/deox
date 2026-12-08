@@ -1242,7 +1242,7 @@ fn fill_request(st: mut Stream, head: Head) -> Result[(), int] {
     if !is_host(authority) { return Err(0) }
     st.head_only = method == "HEAD"
     st.method = method
-    st.target = url.parse(path) or return Err(0)
+    st.target = http.parse_target(path) or return Err(0)
     st.headers = head.headers
     st.headers.set("Host", authority)
     st.declared = head.declared

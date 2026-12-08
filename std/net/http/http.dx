@@ -813,7 +813,7 @@ fn read_request_head[R: io.Reader](r: mut io.BufReader[R], lim: Limits) -> (Requ
     let proto = (words.get(2) or "")
     if !is_token(method) { return Err(Malformed(what: f"request line {shown(first)}")) }
     if proto != "HTTP/1.1" && proto != "HTTP/1.0" { return Err(Malformed(what: f"protocol {shown(proto)}")) }
-    let u = url.parse(target)?
+    let u = parse_target(target)?
     // A path, an absolute http URL, or the asterisk of OPTIONS.
     if !strings.starts_with(target, "/") && target != "*" {
         if (u.scheme != "http" && u.scheme != "https") || u.host.len() == 0 { return Err(Malformed(what: f"request target {shown(target)}")) }
@@ -840,6 +840,29 @@ fn read_request_head[R: io.Reader](r: mut io.BufReader[R], lim: Limits) -> (Requ
     req.proto = proto
     req.headers = fields
     return Ok(Some((req, f)))
+}
+
+/// A request's target as a server reads it. One in origin form, a path
+/// and a query, is never read as a URL with an authority: "//a/b" is
+/// the path "//a/b", not the host a and the path "/b", which a proxy
+/// that guards paths by their start would read otherwise (hunt-17,
+/// H17-7). A fragment has no place in a target. Any other target, an
+/// absolute URL or the asterisk of OPTIONS, is url.parse's. HTTP/2 and
+/// HTTP/3 read their :path with it too.
+pub fn parse_target(target: string) -> url.Url! {
+    if !strings.starts_with(target, "/") { return Ok(url.parse(target)?) }
+    if strings.contains(target, "#") { return Err(Malformed(what: f"request target {shown(target)}")) }
+    let mut rest = target
+    let mut query = ""
+    match strings.index(rest, "?") {
+        Some(i) => {
+            query = rest[i + 1..]
+            rest = rest[..i]
+        }
+        None    => { }
+    }
+    let path = url.unescape(rest)?
+    return Ok(url.Url{ scheme: "", user: "", authority: false, host: "", port: 0, path: path, query: query, fragment: "" })
 }
 
 /// Reads one request under limits(); None when the peer closed before
@@ -1053,6 +1076,11 @@ fn framing_field(name: string) -> bool {
 /// connection over.
 pub fn check_response(resp: Response) -> ()! {
     if resp.status < 100 || resp.status > 999 { return Err(Malformed(what: f"status {resp.status}")) }
+    // An interim answer is not one to end an exchange with: the client
+    // would take the next final one for this request's. 101 is the
+    // answer of a response that takes the connection over (hunt-17,
+    // H17-8).
+    if resp.status < 200 && !(resp.status == 101 && resp.wants_take_over()) { return Err(Unsupported(what: f"status {resp.status} as a final response")) }
     if !is_text(resp.reason) { return Err(Malformed(what: "reason phrase: control character")) }
     check_headers(resp.headers)?
     check_headers(resp.trailers)?
@@ -1068,7 +1096,13 @@ pub fn check_response(resp: Response) -> ()! {
     let lengths = resp.headers.get_all("Content-Length")
     if lengths.len() > 1 { return Err(Malformed(what: "more than one Content-Length")) }
     if lengths.len() == 1 {
-        discard parse_length(lengths.get(0) or "") or return Err(Malformed(what: "Content-Length that is not a number"))
+        let n = parse_length(lengths.get(0) or "") or return Err(Malformed(what: "Content-Length that is not a number"))
+        // A length that is not the body's would end the message early,
+        // and what follows would be read as the next response, or late,
+        // and the next response would be read as this one's body
+        // (hunt-17, H17-6). An empty body may announce the length of
+        // the one a GET would have, as the answer to a HEAD or a 304 does.
+        if resp.body.len() > 0 && n != resp.body.len() { return Err(Malformed(what: f"Content-Length {n} for a body of {resp.body.len()} bytes")) }
     }
     return Ok
 }
@@ -1557,14 +1591,17 @@ pub fn server() -> Server {
 
 /// Whether the peer wants the connection closed after this exchange.
 fn wants_close(req: Request) -> bool {
-    match req.headers.get("Connection") {
-        Some(v) => {
-            if same(strings.trim_space(v), "close") { return true }
-            if same(strings.trim_space(v), "keep-alive") { return false }
+    // Connection is a list of tokens, and may come in several fields:
+    // close anywhere in them closes (hunt-17, H17-8).
+    let mut keep = false
+    for v in req.headers.get_all("Connection") {
+        for t in strings.split(v, ",") {
+            let token = strings.trim_space(t)
+            if same(token, "close") { return true }
+            if same(token, "keep-alive") { keep = true }
         }
-        None    => { }
     }
-    return req.proto == "HTTP/1.0"
+    return req.proto == "HTTP/1.0" && !keep
 }
 
 // A Watch's state is 0 when no deadline is set, the monotonic time of the
