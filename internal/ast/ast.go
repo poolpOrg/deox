@@ -154,8 +154,15 @@ type FuncDecl struct {
 	ResultBorrow bool      // `-> borrow T`: the result is a borrow (SPEC §2.9)
 	ResultMut    bool      // `-> borrow mut T`: a mutable borrow, of index_mut's receiver
 	From         string    // parameter the returned borrow derives from
-	Where        []*Constraint
-	Body         *Block
+
+	// BorrowAt is the word borrow of a written `-> borrow T`, ResultAt
+	// the type after it; FromAt is the word from, FromEnd the token after
+	// its parameter's name: where a fix that takes the words out edits.
+	BorrowAt, ResultAt token.Pos
+	FromAt, FromEnd    token.Pos
+
+	Where []*Constraint
+	Body  *Block
 	// Asm is the body of a function written in assembly,
 	// extern "c" fn f(...) asm { blocks } (docs/asm.md): the blocks,
 	// with no Body.

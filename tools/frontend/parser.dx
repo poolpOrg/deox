@@ -739,8 +739,10 @@ fn (p: mut Parser) parse_func(pos: Pos, attrs: List[Attr], pub_: bool, in_interf
     if p.got(Kind.Arrow) {
         // borrow before a type is the keyword; alone it is a type's name.
         if p.is_word("borrow") && starts_type(p.peek(1).kind) {
+            d.borrow_at = p.tok.pos
             p.next()
             d.result_borrow = true
+            d.result_at = p.tok.pos
         } else if p.is_word("borrow") && p.peek(1).kind == Kind.Mut && starts_type(p.peek(2).kind) {
             p.next()
             p.next()
@@ -749,12 +751,15 @@ fn (p: mut Parser) parse_func(pos: Pos, attrs: List[Attr], pub_: bool, in_interf
         }
         d.result = some_type(p.parse_type()?)
     }
+    let from_at = p.tok.pos
     if p.got_word("from") {
         if !d.result_borrow {
             let lit = p.tok.lit
             p.error_here(f"'from' names the source of a borrowed result; write '-> borrow T from {lit}'")
         }
         d.from = p.expect_ident()?
+        d.from_at = from_at
+        d.from_end = p.tok.pos
     }
     if p.got(Kind.Where) { d.where_ = p.parse_where()? }
     if p.is(Kind.Asm) {

@@ -33,7 +33,7 @@ fn eat(xs: List[string]) -> string {
     return "eaten"
 }
 
-fn first(xs: List[string]) -> borrow string { return xs[0] }
+fn first(xs: List[string]) -> string { return xs[0] }
 
 fn rename(p: mut P) -> string {
     p.name = "renamed"
