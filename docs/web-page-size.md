@@ -171,9 +171,16 @@ Asyncify module.
    - the applier's encoder: 11 KB.
 
    `ui.html`'s renderer is not linked into a page.
-   Writing `start` or the diff over a message's index rather than
-   generic in `M` is what is left. It would save one copy for each
-   message type a page has, and the benchmark has one.
+
+   *What is left is not the run loop.* This item first said that
+   writing `start` or the diff over a message's index, rather than
+   generic in `M`, would save one copy per message type. Measured on
+   a page with child components, there is no such copy. `ui.map`
+   makes a child's tree one of its parent's before the run loop sees
+   it, so `start`, `launch` and the diff are made once, for the page's
+   own messages, however many components the page has. See "A child
+   component's message type" below for what a component does cost.
+
 3. **The cleanup handlers: 49.7 KB of code, 14%,** 26 KB of it
    without Asyncify. #1122 left it as a question of the panic rules:
    on a page a panic ends the program unless a task's scope catches
@@ -187,4 +194,46 @@ Asyncify module.
 After items 2 and 4, the uibench page is 119,815 bytes gzipped,
 14.6 times Preact's (bench/RESULTS.md, "one instance per binding").
 JSPI is now the largest item, and the only one that waits on a
-decision.
+decision. The benchmark has no child component. On a page that has
+some, each component's message type adds about 10 to 15 KB gzipped,
+as the next section measures.
+
+## A child component's message type
+
+On main at 4410780f9, cmd/deox/testdata/uinested: a board of teams,
+each team a list of counters, each component with its own message
+type, mapped into its parent's with `ui.map`. Its module is 396,095
+bytes, 126,162 gzipped, with 372,205 bytes of code in 348 functions.
+A function counts for a type when its name carries the type among its
+type arguments:
+
+| message type | functions | code bytes |
+|---|---:|---:|
+| `Msg`, the page's own (the run loop, the diff, the applier's encoder) | 58 | 135,527 |
+| `TeamMsg`, a child | 30 | 47,400 |
+| `CounterMsg`, a grandchild | 19 | 31,744 |
+
+`TeamMsg` and `CounterMsg` both count the map from one to the other.
+At the module's ratio, about a third, each child type is 10 to 15 KB
+gzipped: more than Preact's whole page. A `CounterMsg` is made of:
+- `map_node`, the walk that rebuilds the child's tree with its
+  handlers lifted to the parent's messages, 9,428 bytes, plus its
+  cleanup handler (2,541) and `map_attr`'s (1,218);
+- `el`, 7,360, and each element function the child uses, 1,230 with
+  a 744-byte handler;
+- `List`'s clone, drop and iteration of `Node[CounterMsg]` and
+  `Attr[CounterMsg]`, about 5 KB.
+
+The tag, the attributes' names and values, the keys and the children
+are the same for every message type. Only the handlers, which make
+an `M` from an event, depend on it. A core of std/ui that is not
+generic, with the handlers alone generic in `M`, and a `ui.map` that
+composes the handlers rather than copying the tree, would leave a
+child type its handlers and little else. `ui.map` would also stop
+walking the child's whole tree at every render. That is the next
+step (#1102). `TestUIChildTypeBudget` holds each child type's code to
+its budget, so the step's gain is measured and a regression is seen.
+The figures above are a recent clang's. CI's clang 20 and wasi-sdk 26
+build them about three percent larger, 32,597 bytes for `CounterMsg`
+and 48,475 for `TeamMsg`, and the budgets are CI's plus about one
+percent: 32,900 and 49,000.
