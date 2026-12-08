@@ -1291,9 +1291,11 @@ pub struct Client {
     /// How long a body that open returned may go without a byte while
     /// its reader waits for one: past it the read fails with Timeout. A
     /// reader that is not reading is not waiting, so a body read slowly
-    /// stays open for as long as its reader likes. Zero or less is no
-    /// limit but the stop. HTTP/2's and HTTP/3's under https keep the
-    /// same, by the same name (hunt-18).
+    /// stays open for as long as its reader likes. Only bytes received
+    /// end a wait: a request body still being sent once the head is in,
+    /// which HTTP/2 and HTTP/3 under https allow, is not progress. Zero
+    /// or less is no limit but the stop. HTTP/2's and HTTP/3's under
+    /// https keep the same, by the same name (hunt-18).
     pub read_timeout: time.Duration
     /// How much of a response is read: past these the call fails with
     /// HeadersTooLarge or BodyTooLarge.
