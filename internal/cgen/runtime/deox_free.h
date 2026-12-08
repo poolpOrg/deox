@@ -58,6 +58,11 @@ extern uintptr_t dx_stack_limit;
 #ifndef DX_STACK_MARGIN
 #define DX_STACK_MARGIN (8 * 1024)
 #endif
+/* dx_context_switch (deox_free.c) switches what the runtime keeps for
+ * the running stack, for a program that switches stacks itself; std's
+ * runtime package declares it, and the generated code has that
+ * declaration alone (docs/freestanding.md, "Contexts"). */
+
 /* The host may want more room below a checked frame (an interrupt that
  * runs on the stack it interrupts), through $DEOX_CFLAGS; never less
  * than a leaf, which is not checked, may use (SPEC §6.1). */

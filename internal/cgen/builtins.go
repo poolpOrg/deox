@@ -66,14 +66,31 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "if (!p_cond) dx_panic_assert(p_msg);"
 	case "prelude.List.pop":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("if (self->len == 0) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "self->items[--self->len]"))
+		elem := sig.Recv.Type.(*types.Named).Args[0]
+		if types.StoresSecret(elem) {
+			// The slot it leaves is wiped: the value moves out, and its
+			// bytes would stay in the buffer until it grows or is dropped.
+			body = fmt.Sprintf("if (self->len == 0) return %s;\n\t%s v = self->items[--self->len];\n\tdx_rt_wipe(&self->items[self->len], sizeof(%s));\n\treturn %s;", g.optNone(sig.Result), g.cType(elem), g.cType(elem), g.optSome(sig.Result, "v"))
+		} else {
+			body = fmt.Sprintf("if (self->len == 0) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "self->items[--self->len]"))
+		}
 		_ = rt
 	case "prelude.List.remove":
 		et := g.cType(sig.Result)
-		body = fmt.Sprintf("dx_bounds(p_i, self->len);\n\t%s v = self->items[p_i];\n\tmemmove(&self->items[p_i], &self->items[p_i + 1], (self->len - p_i - 1) * sizeof(%s));\n\tself->len--;\n\treturn v;", et, et)
+		wipe := ""
+		if types.StoresSecret(sig.Result) {
+			// The last slot, which the shift left a copy in, is wiped.
+			wipe = fmt.Sprintf("\n\tdx_rt_wipe(&self->items[self->len], sizeof(%s));", et)
+		}
+		body = fmt.Sprintf("dx_bounds(p_i, self->len);\n\t%s v = self->items[p_i];\n\tmemmove(&self->items[p_i], &self->items[p_i + 1], (self->len - p_i - 1) * sizeof(%s));\n\tself->len--;%s\n\treturn v;", et, et, wipe)
 	case "prelude.List.clear":
 		et := sig.Recv.Type.(*types.Named).Args[0]
-		body = fmt.Sprintf("for (dx_size i = 0; i < self->len; i++) { %s }\n\tself->len = 0;", g.dropStmt(et, "self->items[i]"))
+		wipe := ""
+		if types.StoresSecret(et) {
+			// What the elements held stays in the buffer otherwise.
+			wipe = fmt.Sprintf("\n\tif (self->len) dx_rt_wipe(self->items, self->len * sizeof(%s));", g.cType(et))
+		}
+		body = fmt.Sprintf("for (dx_size i = 0; i < self->len; i++) { %s }%s\n\tself->len = 0;", g.dropStmt(et, "self->items[i]"), wipe)
 	case "prelude.List.contains":
 		et := sig.Recv.Type.(*types.Named).Args[0]
 		body = fmt.Sprintf("for (dx_size i = 0; i < self.len; i++) if (%s(&self.items[i], &p_x)) return true;\n\treturn false;", g.eqFn(et))
@@ -98,11 +115,13 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		mapT := sig.Recv.Type.(*types.Named)
 		rt := g.cType(sig.Result)
 		vt := g.cType(mapT.Args[1])
-		body = fmt.Sprintf("%s out = { NULL, 0, 0 };\n\tfor (dx_size i = 0; i < self.cap; i++) {\n\t\tif (!self.used[i]) continue;\n\t\tif (out.len == out.cap) dx_list_grow((dx_list_raw *)&out, sizeof(%s));\n\t\tout.items[out.len++] = %s(&self.ents[i].val);\n\t}\n\treturn out;", rt, vt, g.copyFn(mapT.Args[1]))
+		// Grown as a List of these values grows: wiped where they store
+		// secrets (listGrowFn).
+		body = fmt.Sprintf("%s out = { NULL, 0, 0 };\n\tfor (dx_size i = 0; i < self.cap; i++) {\n\t\tif (!self.used[i]) continue;\n\t\tif (out.len == out.cap) %s((dx_list_raw *)&out, sizeof(%s));\n\t\tout.items[out.len++] = %s(&self.ents[i].val);\n\t}\n\treturn out;", rt, listGrowFn(mapT.Args[1]), vt, g.copyFn(mapT.Args[1]))
 	case "prelude.Map.clear":
 		// The table keeps its capacity.
 		mapT := sig.Recv.Type.(*types.Named)
-		body = fmt.Sprintf("for (dx_size i = 0; i < self->cap; i++) {\n\t\tif (!self->used[i]) continue;\n\t\t%s %s\n\t\tself->used[i] = 0;\n\t}\n\tself->len = 0;", g.dropStmt(mapT.Args[0], "self->ents[i].key"), g.dropStmt(mapT.Args[1], "self->ents[i].val"))
+		body = fmt.Sprintf("for (dx_size i = 0; i < self->cap; i++) {\n\t\tif (!self->used[i]) continue;\n\t\t%s %s\n\t\tself->used[i] = 0;\n\t}\n\tself->len = 0;%s", g.dropStmt(mapT.Args[0], "self->ents[i].key"), g.dropStmt(mapT.Args[1], "self->ents[i].val"), g.mapWipeEnts(mapT, "self->ents", "self->cap"))
 	case "prelude.Map.update":
 		// One probe; f gets the address of the stored value.
 		mapT := sig.Recv.Type.(*types.Named)
@@ -121,7 +140,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		mapT := sig.Recv.Type.(*types.Named)
 		rt := g.cType(sig.Result)
 		kt := g.cType(mapT.Args[0])
-		body = fmt.Sprintf("%s out = { NULL, 0, 0 };\n\tfor (dx_size i = 0; i < self.cap; i++) {\n\t\tif (!self.used[i]) continue;\n\t\tif (out.len == out.cap) dx_list_grow((dx_list_raw *)&out, sizeof(%s));\n\t\tout.items[out.len++] = %s(&self.ents[i].key);\n\t}\n\treturn out;", rt, kt, g.copyFn(mapT.Args[0]))
+		body = fmt.Sprintf("%s out = { NULL, 0, 0 };\n\tfor (dx_size i = 0; i < self.cap; i++) {\n\t\tif (!self.used[i]) continue;\n\t\tif (out.len == out.cap) %s((dx_list_raw *)&out, sizeof(%s));\n\t\tout.items[out.len++] = %s(&self.ents[i].key);\n\t}\n\treturn out;", rt, listGrowFn(mapT.Args[0]), kt, g.copyFn(mapT.Args[0]))
 	case "prelude.List.sort":
 		et := sig.Recv.Type.(*types.Named).Args[0]
 		ct := g.cType(et)
@@ -129,7 +148,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		tramp := g.uniqueName("dxs_less_" + g.mangle(et))
 		sorter := g.uniqueName("dxs_sort_" + g.mangle(et))
 		fmt.Fprintf(&g.funcs, "static bool %s(void *ctx, const %s *a, const %s *b) { %s *f = ctx; return f->fn(f->env, *a, *b); }\n", tramp, ct, ct, fnT)
-		fmt.Fprintf(&g.funcs, "DX_DEFINE_SORT(%s, %s)\n\n", sorter, ct)
+		fmt.Fprintf(&g.funcs, "DX_DEFINE_SORT(%s, %s, %d)\n\n", sorter, ct, sortWipe(et))
 		body = fmt.Sprintf("%s(self->items, self->len, %s, &p_less);\n\t%s", sorter, tramp, g.dropLocal(sig.Params[0], "p_less"))
 	case "prelude.List.map":
 		rt := g.cType(sig.Result)
@@ -1117,7 +1136,7 @@ func (g *Gen) mapGrow(mapT *types.Named) string {
 	// The map's buffer is its own here (listMut): the entries move to
 	// a new one, which keeps the old one's flags.
 	fmt.Fprintf(&sb, "if ((self->len + 1) * 4 > self->cap * 3) {\n\t\tdx_size ncap = self->cap ? self->cap * 2 : 8;\n\t\t%s *old = self->ents; uint8_t *oused = self->used; dx_size ocap = self->cap;\n\t\tself->ents = dx_list_alloc(ncap, sizeof(%s), false); self->used = calloc(ncap, 1); self->cap = ncap;\n\t\tif (self->used == NULL) dx_panic_cstr(\"out of memory\");\n\t\tif (old != NULL) dx_list_take_flags(self->ents, old);\n", ent, ent)
-	fmt.Fprintf(&sb, "\t\tfor (dx_size j_ = 0; j_ < ocap; j_++) { if (!oused[j_]) continue; dx_size i_ = (dx_size)%s(&old[j_].key) & (ncap - 1); while (self->used[i_]) i_ = (i_ + 1) & (ncap - 1); self->ents[i_] = old[j_]; self->used[i_] = 1; }\n\t\tdx_list_free(old); free(oused);\n\t}\n", g.hashFn(mapT.Args[0]))
+	fmt.Fprintf(&sb, "\t\tfor (dx_size j_ = 0; j_ < ocap; j_++) { if (!oused[j_]) continue; dx_size i_ = (dx_size)%s(&old[j_].key) & (ncap - 1); while (self->used[i_]) i_ = (i_ + 1) & (ncap - 1); self->ents[i_] = old[j_]; self->used[i_] = 1; }\n\t\t%sdx_list_free(old); free(oused);\n\t}\n", g.hashFn(mapT.Args[0]), g.mapWipeEnts(mapT, "old", "ocap"))
 	return sb.String()
 }
 
@@ -1141,12 +1160,12 @@ func (g *Gen) mapRemoveBody(inst *fnInst) string {
 	%s
 	if (!self->used[i_]) return %s;
 	%s v = self->ents[i_].val;
-	%s
+	%s%s
 	self->used[i_] = 0;
 	self->len--;
 	dx_size j_ = (i_ + 1) & (self->cap - 1);
 	while (self->used[j_]) {
-		%s e_ = self->ents[j_];
+		%s e_ = self->ents[j_];%s
 		self->used[j_] = 0;
 		dx_size k_ = (dx_size)%s(&e_.key) & (self->cap - 1);
 		while (self->used[k_]) k_ = (k_ + 1) & (self->cap - 1);
@@ -1154,7 +1173,7 @@ func (g *Gen) mapRemoveBody(inst *fnInst) string {
 		j_ = (j_ + 1) & (self->cap - 1);
 	}
 	return %s;`,
-		g.optNone(inst.sig.Result), strings.Replace(g.mapProbe(mapT, "(*self)", "p_k"), "self.", "self->", -1), g.optNone(inst.sig.Result), g.cType(mapT.Args[1]), g.dropStmt(kt, "self->ents[i_].key"), ent, g.hashFn(kt), g.optSome(inst.sig.Result, "v"))
+		g.optNone(inst.sig.Result), strings.Replace(g.mapProbe(mapT, "(*self)", "p_k"), "self.", "self->", -1), g.optNone(inst.sig.Result), g.cType(mapT.Args[1]), g.dropStmt(kt, "self->ents[i_].key"), g.mapWipeSlot(mapT, "i_"), ent, g.mapWipeSlot(mapT, "j_"), g.hashFn(kt), g.optSome(inst.sig.Result, "v"))
 }
 
 func (g *Gen) mapGetBody(inst *fnInst) string {
@@ -1327,4 +1346,33 @@ func (g *Gen) shareCall(t types.Type, at string) string {
 		return ""
 	}
 	return fmt.Sprintf(" %s(%s);", fn, at)
+}
+
+// mapWipeEnts is the C that wipes a map's entries, n of them at ents,
+// when its values store secrets (types.StoresSecret): before the
+// buffer is freed or left with nothing in it. Empty otherwise.
+func (g *Gen) mapWipeEnts(mapT *types.Named, ents, n string) string {
+	if !types.StoresSecret(mapT.Args[1]) && !types.StoresSecret(mapT.Args[0]) {
+		return ""
+	}
+	return fmt.Sprintf("if (%s != NULL) dx_rt_wipe(%s, %s * sizeof *%s);\n\t\t", ents, ents, n, ents)
+}
+
+// mapWipeSlot is the C that wipes entry i of the map's table, which a
+// removal emptied or a rehash of its cluster moved away from, when its
+// values store secrets. Empty otherwise.
+func (g *Gen) mapWipeSlot(mapT *types.Named, i string) string {
+	if !types.StoresSecret(mapT.Args[1]) && !types.StoresSecret(mapT.Args[0]) {
+		return ""
+	}
+	return fmt.Sprintf("\n\tdx_rt_wipe(&self->ents[%s], sizeof self->ents[%s]);", i, i)
+}
+
+// sortWipe is DX_SORT_BODY's WIPE for a List of elem: 1 when its
+// elements store secrets, whose copies the merge scratch holds.
+func sortWipe(elem types.Type) int {
+	if types.StoresSecret(elem) {
+		return 1
+	}
+	return 0
 }

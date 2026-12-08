@@ -282,16 +282,36 @@ needs a reason a slice may be lent and a file may not.
    and an `or` or an `if` one of whose sides is made, which lie in
    nothing.
 
-   *2b, left.* The signature carries the fact where `ResultBorrow` and
-   `From` are read: a call of such a function gives a result that is a
-   part of its argument, the body is checked again with its result
-   borrowed so that its returns take no count, and the backends return
-   it as they return a declared one. Before that, every reader of the
-   written flag that refuses a borrowed result (an operator's method,
-   a ring's, a literal's, a JS export, a function value compared with
-   a `fn` type, an interface method) must either read the inferred one
-   too or keep such a function out of the inference, since a result
-   that lies is not part of a signature's identity.
+   *2b-i, done.* A function whose every use is a direct call by name
+   takes the result its body says: its signature reads as if `-> borrow
+   T from p` were written, its body is checked again so that its returns
+   take no count, and every call of it, checked after its body
+   (ensureModes, ensureMethod), reads the result as a part of its
+   argument; the backends read the signature as they read a written
+   one. Such a function is not `pub`, not generic, not `main`, not
+   extern, exported or a builtin, never named in its package's sources
+   but right before a call's `(` or `[` (a lexical scan, which a field
+   of the same name also trips: that costs a count, never a wrong
+   result), and, for a method, not named as any interface's method nor
+   as an operator's, a literal's or a loop's hook. A call that reads
+   it before its body settles, in a cycle of calls, read its result as
+   owned, and it keeps that result. On std, 21 private functions take
+   their result so; 4 more that lie are named outside a call.
+
+   **Identity.** A result that lies is not part of a signature's
+   identity: `types.Identical` compares the written flag only, and the
+   functions of 2b-i are exactly those whose signature nothing compares
+   with another, since a function value, an interface's method table,
+   an operator and a literal's hook, the places that compare, cannot
+   reach them. What compares the inferred fact instead, for the
+   functions that can be reached there, is the adapter of 2b-ii.
+
+   *2b-ii, left.* For a `pub` function and for the rest: the backends
+   compile the lying body, and where the function is used as a value,
+   in an interface's method table or through an operator, an adapter
+   that takes the count stands for it, as #1050's adapters stand for a
+   function that keeps what an interface lends. Part 3 waits for it:
+   the 19 results std writes `-> borrow T` on are all `pub`.
 
 3. **Values lose the word.** `-> borrow T` and `from p` removed from
    every function whose result is a value, in std, the examples, the

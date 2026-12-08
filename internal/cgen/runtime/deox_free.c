@@ -149,6 +149,38 @@ void dx_pad_push(dx_pad *p) {
 
 void dx_pad_pop(void) { dx_pads = dx_pads->prev; }
 
+/* What the runtime keeps for the stack that is running
+ * (docs/freestanding.md, "Contexts: what follows a stack"): the bound
+ * its functions check their stack against (dx_stack_limit), the
+ * innermost frame's cleanup a panic would run (dx_pads), and how far
+ * down a secret has been (dx_scrub_low). A program that switches stacks
+ * keeps one per stack and calls dx_context_switch around its own switch
+ * of the registers. Each word is 64 bits whatever the target's, the
+ * layout of std/runtime's Context, which is where the generated code
+ * has its declaration from: none is in deox_free.h, where it would be a
+ * second, of another struct type. Unchecked and with no frame to clean
+ * up, it may be called from an interrupt entry written in assembly,
+ * between saving one context's registers and loading the other's.
+ * Left behind, the words would have a switch check the new stack
+ * against the old one's limit, a panic run the cleanups of frames live
+ * on the other stack, and the scrub wipe toward a mark on the other
+ * stack, or not far enough. */
+typedef struct dx_context {
+	uint64_t limit;
+	uint64_t pads;
+	uint64_t scrub;
+} dx_context;
+void dx_context_switch(dx_context *save, const dx_context *load);
+void dx_context_switch(dx_context *save, const dx_context *load) {
+	uint64_t limit = load->limit, pads = load->pads, scrub = load->scrub;
+	save->limit = dx_stack_limit;
+	save->pads = (uintptr_t)dx_pads;
+	save->scrub = dx_scrub_low;
+	dx_stack_limit = (uintptr_t)limit;
+	dx_pads = (dx_pad *)(uintptr_t)pads;
+	dx_scrub_low = (uintptr_t)scrub;
+}
+
 /* A panic runs every frame's cleanup before the host is told, as a
  * hosted one does (SPEC §2.8). A host for which that is wrong, a kernel
  * whose cleanups take locks the failed code may hold, builds with

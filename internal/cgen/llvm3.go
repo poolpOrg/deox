@@ -1192,7 +1192,7 @@ func (l *llGen) sortSite(ci *checker.CallInfo, lit *ast.FuncLit) llVal {
 		args = fmt.Sprintf("(%s *)a, (%s *)b", ct, ct)
 	}
 	fmt.Fprintf(&l.g.funcs, "static inline bool %s_less(void *ctx, %s const *a, %s const *b) { return (bool)%s(ctx, %s); }\n", name, ct, ct, body, args)
-	fmt.Fprintf(&l.g.funcs, "DX_DEFINE_SORT_DIRECT(%s, %s, %s_less)\n", name, ct, name)
+	fmt.Fprintf(&l.g.funcs, "DX_DEFINE_SORT_DIRECT(%s, %s, %s_less, %d)\n", name, ct, name, sortWipe(elem))
 	fmt.Fprintf(&l.g.funcs, "void dxb_%s(%s *l, void *env) { %s %s(l->items, l->len, env); }\n", name, l.g.cType(recvT), l.g.listMut(recvT, "*l"), name)
 	l.declare("dxb_"+name, fmt.Sprintf("declare void @dxb_%s(ptr, ptr)", name))
 	env := l.tmp()

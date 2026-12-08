@@ -1,0 +1,47 @@
+// What follows a stack, for a freestanding program that switches stacks
+// itself (docs/freestanding.md, "Contexts: what follows a stack"): a
+// kernel's tasks, a scheduler on a microcontroller. The registers are
+// the program's own assembly (docs/asm.md); what the runtime keeps for
+// the running stack is switched here, around it:
+//
+//   let mut main_rt = runtime.context(0)
+//   let mut work_rt = runtime.context(ffi.address(&stack[0]))
+//   ...
+//   unsafe {
+//       runtime.dx_context_switch(&main_rt, &work_rt)
+//       ctx_switch(&main_ctx, &work_ctx)
+//   }
+//
+// and an interrupt entry written in assembly calls it by its symbol,
+// `switch = sym(runtime.dx_context_switch)`, between saving one
+// context's registers and loading the other's.
+
+@build(os == "none")
+
+/// What the runtime keeps for one stack: the lowest address its
+/// functions may use, the cleanups a panic on it would run, and how far
+/// down it a secret has been. A program holds one per stack it
+/// switches to and from, and never reads them.
+@c pub struct Context {
+    limit: u64
+    pads: u64
+    scrub: u64
+}
+
+/// A context for a stack whose lowest address is low: a function on it
+/// panics with "stack overflow" before it uses the room within the
+/// runtime's margin of low (SPEC §6.1). Nothing to clean up yet, and no
+/// secret. A low of 0 checks nothing, as for the program's own stack
+/// before its host sets the limit; a context that is only ever saved
+/// into may be made so.
+pub fn context(low: int) -> Context => Context{ limit: low as u64, pads: 0, scrub: 0 }
+
+/// Saves what the runtime keeps for the running stack into save and
+/// makes load's the running one's. Called just before the registers are
+/// switched to load's stack, or just after, with interrupts masked where
+/// an interrupt could switch in between. Loading a context that is not
+/// the stack about to run makes every check after it wrong: it is an
+/// `extern "c"` function, called inside `unsafe`. Its name is its C
+/// symbol, the runtime's (deox_free.c), so that `sym` names it in a
+/// template.
+pub extern "c" fn dx_context_switch(save: *mut Context, load: *Context)

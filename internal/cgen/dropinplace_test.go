@@ -231,18 +231,30 @@ fn main() {
 
 // wipeLogged has the program's calls of dx_rt_wipe go through a hook
 // that logs each range before it wipes it, and appends dxtest_wiped,
-// which says whether a logged range covered [addr, addr + n). The
-// collector frees a cycle's boxes right after its last phase, so the
+// which says whether a logged range covered [addr, addr + n), and
+// dxtest_wiped_atleast, whether a range of n bytes or more was, and
+// dxtest_wipe_reset, which empties the log: a range wiped and freed
+// earlier may be reused, so a check resets it before the operation it
+// is about. The collector frees a cycle's boxes right after its last phase, so the
 // bytes cannot be read after: the log is what is left of the wipe.
 func wipeLogged(c string) string {
 	c = strings.ReplaceAll(c, "dx_rt_wipe(", "dxtest_rt_wipe(")
-	c = strings.Replace(c, "#include \"deox.h\"", "#include \"deox.h\"\nvoid dxtest_rt_wipe(void *p, dx_size n);", 1)
+	// The define reaches the runtime's macros expanded here too (a
+	// sort's scratch, DX_SORT_BODY); the wrapper calls the real one.
+	c = strings.Replace(c, "#include \"deox.h\"", "#include \"deox.h\"\nvoid dxtest_rt_wipe(void *p, dx_size n);\n#define dx_rt_wipe dxtest_rt_wipe", 1)
 	return c + `
+#undef dx_rt_wipe
 static uintptr_t dxtest_log[4096][2];
 static int dxtest_n;
 void dxtest_rt_wipe(void *p, dx_size n) {
 	if (dxtest_n < 4096) { dxtest_log[dxtest_n][0] = (uintptr_t)p; dxtest_log[dxtest_n][1] = n; dxtest_n++; }
 	dx_rt_wipe(p, n);
+}
+void dxtest_wipe_reset(void) { dxtest_n = 0; }
+int dxtest_wiped_atleast(uint64_t n) {
+	for (int i = 0; i < dxtest_n; i++)
+		if (dxtest_log[i][1] >= n) return 1;
+	return 0;
 }
 int dxtest_wiped(uint64_t a, uint64_t n) {
 	for (int i = 0; i < dxtest_n; i++)

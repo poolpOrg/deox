@@ -185,6 +185,7 @@ type Checker struct {
 	// need of its receiver type's parameters.
 	infer       inferState
 	modes       modeState
+	lies        liesState
 	probes      probeState
 	recvLearned map[*types.Func]map[string]*boundOrigin
 	// catchAlls are the bindings that are a whole match arm's pattern
@@ -326,6 +327,9 @@ type funcDecl struct {
 	// a const computed as an array length (evallen.go); checking while
 	// it is being checked.
 	checked, checking bool
+	// liesTaken is set once the signature took the result its body
+	// says (#608 step 11, lies.go).
+	liesTaken bool
 }
 
 type valueDecl struct {

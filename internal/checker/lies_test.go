@@ -138,7 +138,8 @@ func TestLiesAgreeWithWritten(t *testing.T) {
 	info, _ := stdCaps(t)
 	var declared, agree int
 	var wrong []string
-	undeclared := 0
+	undeclared, private := 0, 0
+	var taken []string
 	seen := map[*types.Func]bool{}
 	for _, fn := range info.Funcs {
 		if fn == nil || seen[fn] || fn.Sig == nil || fn.Decl == nil || fn.Decl.Body == nil {
@@ -153,10 +154,16 @@ func TestLiesAgreeWithWritten(t *testing.T) {
 		if !sig.ResultBorrow {
 			if lies {
 				undeclared++
+				if !fn.Decl.Pub && len(fn.Decl.TypeParams) == 0 {
+					private++
+				}
 			}
 			continue
 		}
 		declared++
+		if !fn.Decl.ResultBorrow {
+			taken = append(taken, fn.Decl.At.String()+" "+fn.Name())
+		}
 		if lies && in.Param == sig.From {
 			agree++
 			continue
@@ -169,8 +176,109 @@ func TestLiesAgreeWithWritten(t *testing.T) {
 		}
 	}
 	sort.Strings(wrong)
-	t.Logf("std: %d value results declared borrowed, %d agree; %d more lie in a parameter with nothing written", declared, agree, undeclared)
+	sort.Strings(taken)
+	t.Logf("%d private functions took the result their body says (part 2b-i):\n%s", len(taken), strings.Join(taken, "\n"))
+	t.Logf("std: %d value results declared borrowed, %d agree; %d more lie in a parameter with nothing written, %d of them in functions that are not pub and not generic", declared, agree, undeclared, private)
 	if len(wrong) != 0 {
 		t.Errorf("%d declared borrowed results the inference does not find:\n%s", len(wrong), strings.Join(wrong, "\n"))
+	}
+}
+
+// takenByName is, for each function of the program, the source its
+// signature says its result lies in after the check: "" for none.
+func takenByName(info *Info) map[string]string {
+	out := map[string]string{}
+	for _, fn := range info.Funcs {
+		if fn == nil || fn.Sig == nil {
+			continue
+		}
+		name := fn.Name()
+		if fn.Sig.Recv != nil {
+			if n, ok := derefNamed(fn.Sig.Recv.Type); ok {
+				name = n.Obj.Name() + "." + name
+			}
+		}
+		if fn.Sig.ResultBorrow {
+			out[name] = fn.Sig.From
+		} else {
+			out[name] = ""
+		}
+	}
+	return out
+}
+
+// TestLiesTaken: a function whose every use is a direct call by name
+// takes the result its body says (part 2b-i); one that may be called
+// where its result is read as owned keeps an owned result.
+func TestLiesTaken(t *testing.T) {
+	src := `struct Box {
+    name: string
+}
+
+interface Named {
+    fn label() -> string
+}
+
+fn (b: Box) title() -> string => b.name
+fn (b: Box) label() -> string => b.name
+fn (b: Box) add(o: Box) -> Box => b
+fn by_value(b: Box) -> string => b.name
+pub fn exported(b: Box) -> string => b.name
+fn left(a: Box, b: Box, l: bool) -> string => if l { a.name } else { b.name }
+fn ping(b: Box, n: int) -> string {
+    if n == 0 { return b.name }
+    return pong(b, n - 1)
+}
+fn pong(b: Box, n: int) -> string => ping(b, n)
+fn through(b: Box) -> string => b.title()
+fn in_fstring(b: Box) -> string => b.name
+fn apply(f: fn(Box) -> string, b: Box) -> string => f(b)
+fn (b: Box) pow(n: int) -> string => b.name
+struct Res {
+    name: string
+}
+
+fn (r: own Res) drop() => println("closed")
+
+fn consumed(r: Res) -> string {
+    let n = r.name
+    drop(r)
+    return n
+}
+
+fn main() {
+    let b = Box{ name: "n" }
+    let f = by_value
+    println(f"{b.title()} {b.label()} {f(b)} {exported(b)} {left(b, b, true)} {ping(b, 2)} {through(b)} {consumed(Res{ name: "c" })}")
+    println(f"{apply(in_fstring, b)} {b.pow(2)}")
+    discard b.add(b)
+}
+`
+	info, errs := checkSource(t, src)
+	if len(errs) != 0 {
+		t.Fatalf("errors: %v", errs)
+	}
+	got := takenByName(info)
+	want := map[string]string{
+		"Box.title":  "b", // a private accessor, only called
+		"through":    "b", // a call that lies in its argument, read after the callee settled
+		"Box.label":  "",  // an interface declares a method so named
+		"Box.add":    "",  // an operator's hook (and a resource-free value: the whole receiver)
+		"by_value":   "",  // taken as a value
+		"exported":   "",  // pub: other packages may take it as a value
+		"left":       "",  // the arms of one if borrow two parameters
+		"consumed":   "",  // r, a resource, is kept (dropped): gone when the function returns
+		"in_fstring": "",  // taken as a value inside an f-string's interpolation
+		"Box.pow":    "",  // the hook of **
+	}
+	for name, from := range want {
+		if g, ok := got[name]; !ok || g != from {
+			t.Errorf("%s takes its result from %q, want %q", name, g, from)
+		}
+	}
+	// ping and pong call each other: whichever is read before its body
+	// settles keeps an owned result, so they cannot both lie.
+	if got["ping"] != "" && got["pong"] != "" {
+		t.Errorf("ping and pong, a cycle, both lie: %q and %q", got["ping"], got["pong"])
 	}
 }
