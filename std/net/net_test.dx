@@ -3,6 +3,7 @@
 
 import "context"
 import "io"
+import "runtime/sim"
 import "strings"
 import "sync"
 import "task"
@@ -457,4 +458,25 @@ fn count_and_answer(l: Listener, done: chan ()) {
         Err(e) => assert(!e.is_temporary(), e.message())
     }
     return Ok
+}
+
+// Under the simulator resolve answers as the simulator's dial does,
+// never through the system's resolver: localhost is a task's own host,
+// else the loopback's two addresses, and a name nobody bound is
+// NotFound.
+@test(seeds: 2)
+fn resolve_is_the_simulators() {
+    let got = chan string(1)
+    sim.host("10.0.0.7", fn() {
+        let ips = resolve("localhost") or [Ip][]
+        got <- if ips.len() == 1 { ips[0].format() } else { f"{ips.len()} addresses" }
+    })
+    let mine = (<-got) or "nothing"
+    assert(mine == "10.0.0.7", f"localhost from host 10.0.0.7 resolved to {mine}")
+    let lo = resolve("localhost") or [Ip][]
+    assert(lo.len() == 2 && lo[0] == ipv4(127, 0, 0, 1) && lo[1] == (parse_ip("::1") or panic("::1")), f"localhost outside a host: {lo.len()} addresses")
+    match resolve("nobody.example") {
+        Ok(ips) => panic(f"a name nobody bound resolved to {ips.len()} addresses")
+        Err(e)  => assert(e == io.Error.NotFound, e.message())
+    }
 }
