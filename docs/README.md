@@ -83,7 +83,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [32-bit targets under LLVM, and more microcontrollers](microcontrollers.md) | [#462](https://github.com/poolpOrg/deox/issues/462) | being built. | 3 of 5 |
 | [iOS and Android libraries](mobile.md) | [#84](https://github.com/poolpOrg/deox/issues/84) | built. | 6 of 6 |
 | [MessagePack](msgpack.md) | [#482](https://github.com/poolpOrg/deox/issues/482) | built. | 4 of 4 |
-| [IP address classification in std/net](net-ip-classification.md) |  | approved by the user with its four recommendations. | 3 of 4 |
+| [IP address classification in std/net](net-ip-classification.md) |  | approved by the user with its four recommendations. | 4 of 6 |
 | [Numerics](numerics.md) | [#461](https://github.com/poolpOrg/deox/issues/461) | built. | 15 of 15 |
 | [Operators with a scalar](operators.md) | [#12](https://github.com/poolpOrg/deox/issues/12) | built. | 7 of 7 |
 | [Parser generators, and the macros question](parsers.md) | [#76](https://github.com/poolpOrg/deox/issues/76) | built. | 5 of 5 |
