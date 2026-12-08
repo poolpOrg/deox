@@ -38,17 +38,25 @@ jobs:
   # late or not at all (on 7 December none of site-live's, pools.yml's
   # or platforms.yml's fired, and fuzz.yml's one run in a week started
   # 11 hours late), so the workflow also runs after each run of ci.yml
-  # for main; that run goes on only when the last successful run of
-  # this workflow is more than a week, and only while the variable CI_PLATFORMS is on (the switch the user keeps off) old. Any other trigger is due.
+  # for main; that run goes on only while the variable CI_PLATFORMS is on
+  # (the switch the user keeps off) and the workflow's work last ran more
+  # than a week ago, and cancels itself otherwise (scripts/ci-due.sh).
+  # Any other trigger is due.
   due:
     name: is a run due
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      actions: read
+      actions: write
+      contents: read
     outputs:
       due: ${{ steps.due.outputs.due }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci-due.sh
+          sparse-checkout-cone-mode: false
       - id: due
         env:
           GH_TOKEN: ${{ github.token }}
@@ -65,17 +73,18 @@ jobs:
             echo "due=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          file=${WORKFLOW%%@*}
-          file=${file##*/}
-          last=$(gh api "repos/$REPO/actions/workflows/$file/runs?status=success&per_page=1" --jq '.workflow_runs[0].created_at // empty') || last=
-          now=$(date +%s)
-          if [ -z "$last" ] || [ $((now - $(date -d "$last" +%s))) -gt $((168 * 3600)) ]; then
-            echo "due: last success ${last:-never}"
-            echo "due=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "not due: last success $last"
-            echo "due=false" >> "$GITHUB_OUTPUT"
-          fi
+          scripts/ci-due.sh platforms.yml 168 >> "$GITHUB_OUTPUT"
+      # Not due: the run cancels itself, so that it never reads as a
+      # run of this workflow (scripts/ci-due.sh says why).
+      - name: Not due, so this run cancels itself
+        if: ${{ steps.due.outputs.due == 'false' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+        run: |
+          gh run cancel "$RUN" --repo "$REPO"
+          sleep 120
 
   macos-suite:
     name: macOS (${{ matrix.name }})
