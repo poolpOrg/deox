@@ -292,6 +292,11 @@ type Info struct {
 	// mode was inferred as kept: what a message about a use after the
 	// move, a hover and deox doc point at.
 	Kept map[*types.Param]Kept
+	// Lies is where the value result of a function with a body lies,
+	// read from its returns (#608 step 11): the parameter every return
+	// gives a part of. A function whose result is a value of its own,
+	// or is trivial, has none (lies.go).
+	Lies map[*types.Func]LiesIn
 	// modeVars are the variables of the parameters whose mode a body
 	// may learn, with the function and the parameter each stands for
 	// (modes.go).
@@ -606,6 +611,7 @@ func newInfo() *Info {
 		EffectSteps:   map[*types.Func][]EffectStep{},
 		FuncFiles:     map[*types.Func]string{},
 		Kept:          map[*types.Param]Kept{},
+		Lies:          map[*types.Func]LiesIn{},
 		FnAdapts:      map[ast.Expr]*ast.FuncLit{},
 		modeVars:      map[*types.Var]keep{},
 		SafeOps:       map[ast.Node]bool{},

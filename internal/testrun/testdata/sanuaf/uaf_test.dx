@@ -1,0 +1,16 @@
+// A write to memory after it was freed, from the package's own code:
+// under -fsanitize=address, AddressSanitizer reports it on both
+// backends (TestSanitizersReachTheIR).
+import "ffi"
+import "volatile"
+
+extern "c" fn malloc(n: ffi.c_size_t) -> *mut ffi.c_void
+extern "c" fn free(p: *mut ffi.c_void)
+
+@test fn writes_after_free() {
+    unsafe {
+        let p = malloc(16)
+        free(p)
+        volatile.write(ffi.as_ptr[u8](p), 1 as u8)
+    }
+}

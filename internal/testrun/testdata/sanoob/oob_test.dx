@@ -1,0 +1,11 @@
+// A write one byte past a local, from the package's own code: under
+// -fsanitize=address, AddressSanitizer reports it on both backends
+// (TestSanitizersReachTheIR).
+import "ffi"
+import "volatile"
+
+@test fn writes_past_a_local() {
+    let mut x: u64 = 0
+    unsafe { volatile.write(ffi.ptr_at[u8](ffi.address(&x) + 8), 1 as u8) }
+    assert(x == 0, "x")
+}

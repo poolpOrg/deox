@@ -457,6 +457,15 @@ main() {
 		return 1
 	fi
 	new=$(build git -C "$src" rev-parse FETCH_HEAD)
+	# Only a commit id goes on: it is written into REVISION and into the
+	# build's -ldflags, so it is held to hex here rather than trusted to
+	# be rev-parse's output.
+	case $new in
+	*[!0-9a-f]* | '')
+		warn "the fetch of main gave \"$new\", not a commit id: nothing is built"
+		return 1
+		;;
+	esac
 	old=$(cat "$root/REVISION" 2>/dev/null || true)
 	failed_rev=$(cat "$root/FAILED" 2>/dev/null || true)
 	if [ "${1:-}" != -f ]; then
@@ -478,7 +487,11 @@ main() {
 	# From here on a build is due: not on a disk that cannot hold it.
 	room || return 1
 	build git -C "$src" reset -q --hard "$new"
-	build sh -c "cd $src && go build -o $state/out/deox ./cmd/deox && go build -o $state/out/deox-play ./cmd/deox-play"
+	# Both carry the commit they are built from (-X main.commit), which
+	# -buildvcs=false leaves out: \`deox version\` says it, and deox-play
+	# states its own and its compiler's in /api/health, so live.py can
+	# tell that they are one build.
+	build sh -c "cd $src && go build -ldflags '-X main.commit=$new' -o $state/out/deox ./cmd/deox && go build -ldflags '-X main.commit=$new' -o $state/out/deox-play ./cmd/deox-play"
 	trim_cache "$cache_cap_mb"
 
 	for f in deox deox-play; do

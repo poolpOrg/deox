@@ -898,6 +898,68 @@ func TestPrograms(t *testing.T) {
 			wantOut: "zstd 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nlz4 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nxz 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nlzma 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nbzip2 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nround trips: true; text shrinks: true\nzstd: the output passes the limit of 100 bytes\nbzip2: the file ends early, at byte 300, in stream 1 after 0 whole block(s)\nxxh32 e2293b2f xxh64 fbcea83c8a378bf1\ncrc64 995dc9bbdf1939fa crc32 cbf43926\n",
 		},
 		{
+			// x as? T: hit, miss, a type parameter, a kept copy dropped
+			// once, a value that cannot be copied read where it is, and
+			// a lent value (downcast.go).
+			file:    "downcast.dx",
+			dir:     "testdata",
+			wantOut: "square 2\nradius -1 sq true circle false\npeek -1\ncircle 3 c1\nradius 3 sq false circle true\npeek -1\nother\nradius -1 sq false circle false\npeek 7\nkept 1 c1\nnamed square 5\nnamed circle n2\ncircle 4 lent\nsquare 9\nparse error at 3\nother: reading: bad line 4\ndrop res 7\n",
+		},
+		{
+			// Two operands that may both trap stay in written order: the
+			// overflowing add, written first, panics first (pin, codeFree).
+			file:      "pinorder1.dx",
+			dir:       "testdata",
+			wantOut:   "before\n",
+			wantExit:  -1,
+			wantPanic: "integer overflow",
+		},
+		{
+			// The other way round: the shift by a count of 64 panics first.
+			file:      "pinorder2.dx",
+			dir:       "testdata",
+			wantOut:   "before\n",
+			wantExit:  -1,
+			wantPanic: "shift count out of range",
+		},
+		{
+			// A call that changes a global, beside a wrapping op and a
+			// constant shift that read it: the written order holds; and
+			// 128-bit wrapping ops, which stay pinned (codeFree).
+			file:    "pinkept.dx",
+			dir:     "testdata",
+			wantOut: "26 116 111 33\n9 18446744073709551614\n",
+		},
+		{
+			// A capture copied where a closure's body takes it, in each
+			// shape: Some(capture) lent, given and kept, returned, read
+			// through or, and a captured list returned and walked. The
+			// buffered Noisy drops once its channel's last count goes
+			// (TestLLVMBackend compares the backends line for line).
+			file:    "capturecopy.dx",
+			dir:     "testdata",
+			wantOut: "lent 1 1\ndrop lent\ngiven 1 1\ndrop given\nbound 1 1\ndrop bound\nreturned 1 1\ndrop returned\nored 1 1\ndrop spare\ndrop ored\nlisted 1 1 1\ndrop listed\nend\n",
+		},
+		{
+			// The early-exit matrix (earlyexit_test.go): each shape, way
+			// out and kind of operand; its drops are compared with the
+			// LLVM backend's line for line in TestLLVMBackend.
+			file:    "earlyexitmatrix.dx",
+			dir:     "testdata",
+			wantOut: earlyExitMatrixWant,
+		},
+		{
+			// A value taken into a tuple, a struct, a variant, an array,
+			// an own argument or an f-string, then an operand after it
+			// that leaves early (?, or return, or continue, or break):
+			// the value is dropped once on the way out (inOrderMoved).
+			// The cgen-asan job's leak check fails the run if it is not,
+			// or if it is dropped twice; the drops a Noisy prints say once.
+			file:    "earlyexit.dx",
+			dir:     "testdata",
+			wantOut: "tuple: no\ntemp in tuple: no\nnested: no\nliteral: no\nvariant: no\narray: no\nlist: no\ndrop own argument 0\nown argument: no\ndrop tuple 0\nnoisy tuple: no\nborrowed argument: no\nformatted: no\nor return: or return\nor continue: 0\nor break: 0\ndrop block continue 0\ndrop block continue 1\nblock continue: 0\ndrop block break 0\nblock break: 0\ndrop block return\nblock return: -1\nboxed: no\ntuple: no\ntemp in tuple: no\nnested: no\nliteral: no\nvariant: no\narray: no\nlist: no\ndrop own argument 1\nown argument: no\ndrop tuple 1\nnoisy tuple: no\nborrowed argument: no\nformatted: no\nor return: or return\nor continue: 0\nor break: 0\ndrop block continue 0\ndrop block continue 1\nblock continue: 0\ndrop block break 0\nblock break: 0\ndrop block return\nblock return: -1\nboxed: no\ntuple: no\ntemp in tuple: no\nnested: no\nliteral: no\nvariant: no\narray: no\nlist: no\ndrop own argument 2\nown argument: no\ndrop tuple 2\nnoisy tuple: no\nborrowed argument: no\nformatted: no\nor return: or return\nor continue: 0\nor break: 0\ndrop block continue 0\ndrop block continue 1\nblock continue: 0\ndrop block break 0\nblock break: 0\ndrop block return\nblock return: -1\nboxed: no\n",
+		},
+		{
 			// A shift by a constant count below the width is the helper's
 			// expression in line, a count in a variable keeps the helper:
 			// the same values for every integer kind at the counts 0, 1, 3
@@ -1860,6 +1922,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "3073 30 73\n2335\n2 2 3\nn n 2\n2 n n n\nhello 4 3\n3 2\n2\na changed 3\n3 4 n m\n1 0\nhello\npre-x 2 2\n3 2 a\n2 2\n4\n4 bb\n4\n2 4\n6\nself1\n",
 		},
 		{
+			// #608 step 11, part 2b-i: a result that lies in its argument,
+			// taken with no count, outlives a change to its source.
+			file:    "liesresult.dx",
+			wantOut: "first! t1 first! second changed\nother?\nloop0 gone\nloop1 gone\nloop2 gone\nb2 1\n",
+		},
+		{
 			// #608 step 9a: lists and maps share their buffers by count.
 			file:    "cowlists.dx",
 			wantOut: "push a: 1 2 3\npush b: 1 2 3 4\nstore a: 1 2 3\nstore c: 10 7 3\npop a: 1 2 3\nsort a: 1 2 3\nsort e: 3 2 1\nslice a: 1 2 3\nslice f: 99 2 3\nmisc a: 1 2 3\nextend h: 1 2 3 1 2 3\nextend a: 1 2 3\ntable: 1 2 3\nt: 7 2 3\ntable2: 1 2 3\nx 2 changed 3\n2 1 6 2\nloop xs: 10 11 12 10 11 12\nloop copy: 1 2 3\nloop copy: 10 2 3 10\nloop copy: 10 11 3 10 11\nkept: 0 6\nys: 0 0\nclosure saved: 1 8\nzs: 1 1\nfresh: 0 1 9\nfresh: 1 1 9\nbase: 1 1\ngrid0: 10 1\nbefore0: 1\nbumped: 6 7 5\nwcopy: 1 2\nm: a=1 k0=0 k1=1 k2=2\nm2: a=1\na: x=1 y=2\nb: x=10 y=7 z=3\na2: x=1 y=2\na3: x=1 y=2\nd: w=7 x=42 y=2\na4: x=1 y=2\nbig 102\nsets 1 2\nnested 2 1\ncycles 10 11 21\ncycles 0\n",
@@ -2210,6 +2278,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/noinline.dx", must: true},
 		{file: "../checker/testdata/ok/guards.dx", must: true},
 		{file: "../checker/testdata/ok/cowlists.dx", must: true},
+		{file: "../checker/testdata/ok/liesresult.dx", must: true},
 		{file: "../checker/testdata/ok/values.dx", must: true},
 		{file: "../../docs/tutorial/code/10_handles.dx", must: true},
 		{file: "../checker/testdata/ok/tartrunc.dx", must: true},
@@ -2234,6 +2303,10 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/simd.dx", must: true},
 		{file: "testdata/inlineasm.dx", must: true},
 		{file: "testdata/clones.dx", must: true},
+		{file: "testdata/earlyexit.dx", must: true},
+		{file: "testdata/capturecopy.dx", must: true},
+		{file: "testdata/downcast.dx", must: true},
+		{file: "testdata/earlyexitmatrix.dx", must: true},
 		{file: "../checker/testdata/ok/half.dx", must: true},
 		{file: "../checker/testdata/ok/float.dx", must: true},
 		{file: "../checker/testdata/ok/sliceas.dx", must: true},
@@ -2242,6 +2315,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/constoption.dx", must: true},
 		{file: "../checker/testdata/ok/simdhalf.dx", must: true},
 		{file: "../checker/testdata/ok/simdsecret.dx", must: true},
+		{file: "../checker/testdata/ok/simdfirst.dx", must: true},
 		{file: "../checker/testdata/ok/halfparse.dx", must: true},
 		{file: "../checker/testdata/ok/floatbits.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},

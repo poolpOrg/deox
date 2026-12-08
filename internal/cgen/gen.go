@@ -26,6 +26,10 @@ func (e *Error) Error() string { return e.Msg }
 
 // Gen holds the state of one generation.
 type Gen struct {
+	// tids are the type ids given to method tables so far, by id, with
+	// the canonical key each was made from: shared by the units of one
+	// program (typeID).
+	tids map[uint64]string
 	// filled are the enums laid out with every byte a member (fillEnum),
 	// by typeKey: a value of one is built as one compound literal.
 	filled map[string]bool
@@ -215,8 +219,12 @@ func GenerateDebug(info *checker.Info) ([]Unit, error) {
 
 func generatePackages(info *checker.Info, tests, debug, exact bool, cov *coverPlan) ([]Unit, error) {
 	var units []Unit
+	// One set of type ids for every unit: a collision is the program's,
+	// whichever units hold the two types (typeID).
+	tids := map[uint64]string{}
 	for _, p := range info.Packages {
 		g := newGen(info)
+		g.tids = tids
 		g.pkg = p
 		g.exact = exact
 		if p.IsMain {
@@ -367,7 +375,8 @@ func newGen(info *checker.Info) *Gen {
 	g := &Gen{info: info,
 		typeNames: map[string]string{}, usedNames: map[string]bool{}, typeDone: map[string]bool{},
 		typeActive: map[string]bool{}, helpers: map[string]string{}, filled: map[string]bool{},
-		fnInsts: map[string]*fnInst{}, fnDone: map[string]bool{}, litIndex: map[string]int{}, globals: map[*types.Var]*cvar{}}
+		fnInsts: map[string]*fnInst{}, fnDone: map[string]bool{}, litIndex: map[string]int{}, globals: map[*types.Var]*cvar{},
+		tids: map[uint64]string{}}
 	for _, p := range info.Packages {
 		if p.IsMain {
 			g.main = p
@@ -1397,7 +1406,9 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 			sb.WriteString("};\n")
 		case *types.Interface:
 			// A boxed value with a method table.
-			fmt.Fprintf(&sb, "struct %s_vt {\n\tvoid (*drop)(dx_hdr *);\n", name)
+			// tid first: the type the box holds, which x as? T compares
+			// (typeID); then drop, the methods, clone and share.
+			fmt.Fprintf(&sb, "struct %s_vt {\n\tuint64_t tid;\n\tvoid (*drop)(dx_hdr *);\n", name)
 			for _, m := range u.Methods {
 				fmt.Fprintf(&sb, "\t%s (*%s)(dx_hdr *", g.resultCType(m.Sig), fieldC(m.Name))
 				for _, p := range m.Sig.Params {
@@ -1535,8 +1546,17 @@ func (g *Gen) boxDesc(elem types.Type) string {
 			user = name + "_user"
 		}
 	}
-	fmt.Fprintf(&sb, "static void %s_fshallow(dx_hdr *h) { %s *b = (%s *)h; %s }\n", name, box, box, g.shallowFieldsStmt(elem, "b->val"))
-	fmt.Fprintf(&sb, "static void %s_fields(dx_hdr *h) { %s *b = (%s *)h; %s }\n", name, box, box, g.structuralDropStmt(elem, "b->val"))
+	// The collector's last phases for a member: once its fields are let
+	// go, a value that holds secrets is zeroed where it lies, as the
+	// drop helper zeroes one after its drop (dropBody's Named case).
+	// _fshallow is phase 3 of a collected cycle's members (deox_core.c),
+	// _fields the release of a member a destructor kept.
+	fieldsWipe := ""
+	if types.StoresSecret(elem) {
+		fieldsWipe = " dx_rt_wipe(&b->val, sizeof b->val);"
+	}
+	fmt.Fprintf(&sb, "static void %s_fshallow(dx_hdr *h) { %s *b = (%s *)h; %s%s }\n", name, box, box, g.shallowFieldsStmt(elem, "b->val"), fieldsWipe)
+	fmt.Fprintf(&sb, "static void %s_fields(dx_hdr *h) { %s *b = (%s *)h; %s%s }\n", name, box, box, g.structuralDropStmt(elem, "b->val"), fieldsWipe)
 	fmt.Fprintf(&sb, "static const dx_box_desc %s = { %s_drop, %s_shallow, %s_trace, %s, %s_fshallow, %s_fields, %s };\n\n", name, name, name, name, user, name, name, consumes)
 	g.funcs.WriteString(sb.String())
 	return name
@@ -1799,6 +1819,15 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 		if f := x.Method("drop"); f != nil && !g.structuralTop {
 			inst := g.methodInstance(x, "drop", f, nil)
 			fmt.Fprintf(sb, "\t%s(%s);\n", inst.name, path)
+			if types.StoresSecret(x) {
+				// The drop method has its receiver by value, a copy
+				// in its own frame: what it wipes is that copy. The
+				// value where it lies, a local, a field, a box's or a
+				// List's slot, is zeroed here, once the drop has run
+				// (SPEC §4.6): a keyed type's drop wipes where its
+				// keys are, whatever its body does.
+				fmt.Fprintf(sb, "\tdx_rt_wipe(&%s, sizeof %s);\n", path, path)
+			}
 			return
 		}
 		g.structuralTop = false
@@ -1846,8 +1875,14 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 			case "Map":
 				// Counted as a list's buffer is: the entries, with the
 				// header in front of them (dx_list_alloc).
-				fmt.Fprintf(sb, "\tif (dx_list_dec(%s.ents)) {\n\tfor (dx_size i = 0; i < %s.cap; i++) { if (%s.used[i]) { %s %s } }\n\tdx_list_free(%s.ents); free(%s.used);\n\t}\n",
-					path, path, path, g.dropStmt(x.Args[0], path+".ents[i].key"), g.dropStmt(x.Args[1], path+".ents[i].val"), path, path)
+				// The entries are wiped before the table is freed when its
+				// values store secrets, as a List's buffer is.
+				wipe := ""
+				if types.StoresSecret(x.Args[1]) || types.StoresSecret(x.Args[0]) {
+					wipe = fmt.Sprintf("dx_rt_wipe(%s.ents, %s.cap * sizeof *%s.ents); ", path, path, path)
+				}
+				fmt.Fprintf(sb, "\tif (dx_list_dec(%s.ents)) {\n\tfor (dx_size i = 0; i < %s.cap; i++) { if (%s.used[i]) { %s %s } }\n\t%sdx_list_free(%s.ents); free(%s.used);\n\t}\n",
+					path, path, path, g.dropStmt(x.Args[0], path+".ents[i].key"), g.dropStmt(x.Args[1], path+".ents[i].val"), wipe, path, path)
 			case "Mutex":
 				fmt.Fprintf(sb, "\tif (dx_dec(&%s.p->hdr)) { %s dx_mutex_destroy(&%s.p->mu); free(%s.p); }\n", path, g.dropStmt(x.Args[0], path+".p->val"), path, path)
 			case "AtomicInt":

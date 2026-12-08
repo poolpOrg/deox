@@ -1,0 +1,37 @@
+// #608 step 11, part 2b-i: a private function whose every use is a
+// direct call returns a part of its argument without a count, and the
+// caller takes the count when the source changes while the result is
+// still used. Each line prints a result taken before its source
+// changed, then the source as it is now.
+
+struct Box {
+    name: string
+    tags: List[string]
+}
+
+fn name_of(b: Box) -> string => b.name
+fn first_tag(b: Box) -> string? => b.tags.get(0)
+fn pick(a: Box, b: Box, left: bool) -> string => if left { a.name } else { b.name }
+fn chain(b: Box) -> string => name_of(b)
+
+fn main() {
+    let mut b = Box{ name: "first" + "!", tags: ["t" + "1"] }
+    let n = name_of(b)
+    let t = first_tag(b) or "none"
+    let c = chain(b)
+    b.name = "second"
+    b.tags[0] = "changed"
+    println(f"{n} {t} {c} {b.name} {b.tags[0]}")
+    let other = Box{ name: "other" + "?", tags: [] }
+    println(pick(b, other, false))
+    for i in 0..3 {
+        let mut x = Box{ name: f"loop{i}", tags: [] }
+        let y = name_of(x)
+        x.name = "gone"
+        println(f"{y} {x.name}")
+    }
+    let mut boxes = [Box{ name: "a" + "1", tags: [] }, Box{ name: "b" + "2", tags: [] }]
+    let held = name_of(boxes[1])
+    boxes.pop()
+    println(f"{held} {boxes.len()}")
+}

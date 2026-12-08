@@ -621,8 +621,11 @@ The steps, after the first three of the freestanding build:
 
 ## Contexts: what follows a stack (#1057)
 
-Status: a sketch. One experiment was run for it; nothing of it is
-built.
+Status: steps 1 to 3 of "How it would be built" below are done: the
+runtime's operation, std's declaration, the tests of a compiled second
+context and of a panic's cleanups with two contexts, and two compiled
+contexts switched by a timer's interrupt ("Preemption", below), on the
+Cortex-M33 and riscv32 boards. Steps 4 to 6 are not built yet.
 
 docs/asm.md's "A whole function in assembly" (#963) lets a program
 switch stacks: a context switch is an `extern "c"` function written in
@@ -633,16 +636,18 @@ written in assembly. This section is about why, and about what a
 kernel's tasks, compiled deox code on stacks of their own, need from
 the runtime.
 
-### What goes wrong today
+### What went wrong
 
 cmd/deox/testdata/freestanding/switch.dx has a second context that is
-compiled deox code, on an array of the program's. It runs in
+compiled deox code, on an array of the program's. It ran in
 `TestFreestanding`, whose host leaves `dx_stack_limit` at 0, which
 turns the prologue's check off. Built as firmware for a board, whose
-host sets the limit to the bottom of the board's stack, it stops at
+host sets the limit to the bottom of the board's stack, it stopped at
 its first switch with "stack overflow": the second context's stack
 pointer is in the array, below the limit, and the check is right to
-refuse what it is told is the stack.
+refuse what it is told is the stack. With step 1 it switches the
+runtime's words with its registers and runs on the boards
+(`TestCortexMBlink`, `TestRV32VirtBlink`).
 
 "Stacks", above, already says whose job this is: the limit is "a
 per-CPU variable the host sets when it switches stacks". With #963 the
@@ -671,8 +676,10 @@ in a different way for each:
   behind: a scrub that wipes from one stack's address into another's,
   or not far enough.
 
-The cycle collector's roots are one list for the program, and stay so:
-a freestanding program has one thread of control at a time.
+A program that switches only where it calls a switch could keep one
+list of the cycle collector's roots, and one of the cells a release is
+freeing, for all its contexts. One whose switch an interrupt makes
+cannot: below, "Preemption".
 
 ### The experiment
 
@@ -731,21 +738,29 @@ entry names it by `sym`.
 
 /// A context for a stack whose lowest address is low: nothing to
 /// clean up, no secret yet.
-pub fn context(low: *u8) -> Context
+pub fn context(low: int) -> Context
 
 /// Saves the running context's words into save and makes load's the
 /// running ones. Called just before or just after the registers are
 /// switched, with interrupts masked where an interrupt could switch.
-pub extern "c" fn context_switch(save: *mut Context, load: *Context)
+pub extern "c" fn dx_context_switch(save: *mut Context, load: *Context)
 ```
+
+As built (std/runtime/context_none.dx, deox_free.c), `low` is an
+address as `ffi.address` gives one, and the operation's deox name is
+its C symbol: an `extern "c"` declaration's name is the symbol it
+calls, and a bare `context_switch` would take that name from every C
+file of a kernel it links with. The runtime's `dx_` is its namespace.
 
 - **A function of the runtime and not three symbols.** `sym` names a
   function declared `extern "c"`, which this is, so an entry written
   in assembly calls it between saving the registers and loading the
   others, and compiled code calls it as any function. The words stay
   the runtime's: it may add a fourth without a program changing. The
-  fields are sized as the target's words are; they are written `u64`
-  above only to be read.
+  fields are `u64` on every target, the C struct's too: deox has no
+  integer of a pointer's width on the 32-bit `none` targets
+  (`ffi.c_uintptr_t` is 64 bits there), and one layout keeps the
+  declaration and the runtime in step.
 - **It does not switch the registers.** The convention's registers,
   the stack pointer among them, are the program's assembly, as in
   #963: what a context holds of them differs between a cooperative
@@ -754,7 +769,7 @@ pub extern "c" fn context_switch(save: *mut Context, load: *Context)
   later, on top of this.
 - **Only for freestanding builds.** A hosted program's stacks are its
   tasks', which the scheduler switches; the file is built for `none`
-  alone, and `runtime.context_switch` in a hosted program is an
+  alone, and `runtime.dx_context_switch` in a hosted program is an
   undefined name.
 - **Unsafe to call.** Loading a context whose stack is not the one
   about to run makes every check after it wrong. It is an `extern "c"`
@@ -762,6 +777,99 @@ pub extern "c" fn context_switch(save: *mut Context, load: *Context)
 
 With it, a kernel's task is its registers and a `runtime.Context`, and
 the tests' second contexts can be compiled code.
+
+### Preemption
+
+A switch that an interrupt makes can come between any two instructions
+of the context it interrupts, the runtime's own included. Step 3 gives
+each context what it may be in the middle of, and keeps the rest out
+of its way:
+
+- **Per context, in `Context`: the collector's roots and a release's
+  list of cells.** A box released with a count left is pushed on the
+  roots, and a cell freed while another is being freed is listed, in
+  a few instructions each; the other context, switched to in the
+  middle, pushes and lists on its own. Each context's are made when
+  `runtime.stack_context` makes its `Context`, so that the switch, an
+  interrupt entry's, allocates nothing (one made by `context` gets them
+  at its first switch instead), and its `Context` keeps them. A
+  `Context` is five words: the count of its words, the three above,
+  and these.
+- **Masked: a cycle collection and a panic.** A collection's working
+  list is one for the program, and its drops run code: on the cores
+  whose interrupts the runtime knows how to mask, the Cortex-Ms
+  (`none/arm`, by PRIMASK) and the 32-bit RISC-V ones (`none/riscv32`,
+  by mstatus.MIE), it runs with them masked. Preemption is supported
+  on those two alone for now: on the 64-bit `none` targets the runtime
+  masks nothing and has no critical section of its own, and a kernel
+  there that switches from an interrupt masks around these itself.
+  With interrupts masked, a collection's drops, a panic's cleanups and
+  the host's `dx_host_panic` run: none of them may wait for an
+  interrupt. A panic masks them from its
+  start and never unmasks them: the program ends in the host's
+  `dx_host_panic`, and the other context does not run, nor panic,
+  meanwhile. Its message is written into a buffer of the runtime's
+  before the mask (a failed check's, an assertion's): one interrupted
+  there may be garbled by the other context's, which is a message and
+  not a memory fault.
+- **The host's: its allocator.** `dx_host_alloc`, `dx_host_free` and
+  `dx_host_realloc` may be called from two contexts at once in a
+  program whose stacks an interrupt switches, and must be safe for it;
+  the board hosts take the runtime's critical section
+  (`dx_host_critical_enter`) around their bump allocator.
+- **The counters.** The count of live boxes is updated with atomics,
+  which on these cores are the critical section already.
+- **Not inside a drop, nor a panic's cleanup.** A switch made from a
+  drop, or from a cleanup a panic runs, leaves the release or the
+  unwinding half done in the context it leaves; a preemptive one
+  cannot happen there, since a panic masks interrupts, and a program
+  that switches cooperatively does not do it there.
+- **Values two contexts both hold.** A box's count is plain, not
+  atomic, unless the value crossed a task, which a freestanding
+  program has none of: two contexts that both hold one and both drop
+  handles to it can lose a count. Each context's values are its own,
+  as in the tests; what two contexts share they share through `unsafe`
+  and the `atomic` package.
+- **The stack's bounds.** `runtime.stack_context(low, size)` makes a
+  stack's `Context` and refuses one at 0, one not 16-aligned, and one
+  no larger than the runtime's margin (`runtime.stack_margin()`); what
+  it cannot check is that the stack that runs is that one.
+  `runtime.context(low)` checks nothing, for a context only saved
+  into.
+- **A `Context` of another layout** is refused at the switch with a
+  panic that says its count of words, not read past. It is a check of
+  the layout and nothing more: a stale copy, or five words forged
+  through `unsafe`, pass it.
+- **One `Context` per context, kept for as long as it runs.** A
+  context's roots and cell list are made the first time it is switched
+  to, and its `Context` names them from then on: a copy of it made
+  after that shares them, and two contexts switched with copies of one
+  `Context` share one list, the state step 3 exists to keep apart (the
+  test's mutation that faults). And a context that is given up keeps
+  them: its block, its roots and any cycles on them are never freed nor
+  collected, as nothing collects them but that context.
+
+The entry that calls `runtime.dx_context_switch` saves the interrupted
+context's registers first, those a function may change included (a
+Cortex-M's core has pushed r0 to r3, r12 and lr; an rv32's entry saves
+ra, t0 to t6 and a0 to a7 itself), and calls with the stack aligned as
+the convention asks: 8 bytes on a Cortex-M, where the core's frame
+leaves it so and nine pushed words would not, 16 on RISC-V
+(docs/asm.md, "Calling compiled code from an entry").
+
+The test, cmd/deox/testdata/freestanding/irqswitchdx, has two contexts
+of compiled code, each pushing roots (two boxes that hold each other,
+which only the collector frees) and releasing chains of cells, and
+checking every answer, switched by a timer's interrupt 600 times. The
+entry records where it interrupted and moves its next interrupt a tick
+further each time, under qemu's -icount, so that the places are the
+same on every run and step across the code: on the M33 and on
+riscv32's virt machine, under both backends, they land at 24 to 42
+distinct places of `dx_cell_release` and of `dx_cbox_release`, where
+the push is (`TestCortexMBlink`, `TestRV32VirtBlink`, which hold them
+to at least 16 each). With one state for both contexts, every one of
+the four runs fails (a fault, or a hang); with only the cells shared,
+all four; with only the roots, three of four.
 
 ### Floating-point and vector registers in an entry
 
@@ -790,18 +898,27 @@ does not.
 
 ### How it would be built
 
-1. **The runtime's operation and std's declaration.** `dx_context` and
-   `dx_context_switch` in deox_free.c and its header; std/runtime's
-   file for `none`. Test: switch.dx, whose second context is compiled
-   code, calls it around its switch and runs as firmware on the M33,
-   the M0+ and riscv32, where it stops today; `TestFreestanding` runs
-   it as before.
-2. **The cleanups.** Test: each of two contexts holds a value with a
-   destructor across a switch; one panics; only its own cleanups run,
-   and in order. Written first without the operation, to see it fail.
-3. **Preemption.** irqswitch with a compiled worker: the entries call
-   `runtime.context_switch` by `sym`. On the M33, the M0+ and riscv32,
-   under both backends.
+1. **The runtime's operation and std's declaration.** *Done.*
+   `dx_context_switch` in deox_free.c, its struct there and not in the
+   header (the generated code has std's declaration, of std's type);
+   std/runtime/context_none.dx. switch.dx's second context is compiled
+   code and calls it around each switch; it runs as firmware on the
+   M33 (`TestCortexMBlink`) and on riscv32's virt machine
+   (`TestRV32VirtBlink`), under both backends, where it stopped with
+   "stack overflow" before; `TestFreestanding` runs it as before. Not on
+   the M0+: the micro:bit's 16 KiB of RAM has no room for a second stack
+   above the runtime's 8 KiB margin.
+2. **The cleanups.** *Done.* switchpads.dx: main and the second context
+   each hold a value whose drop prints across a switch, and main
+   panics; only main's cleanup runs. On the same boards. With the
+   operation not switching `dx_pads`, the board prints the second
+   context's cleanup first, as the notes' program did.
+3. **Preemption.** *Done.* irqswitchdx: two compiled contexts switched
+   by a timer's interrupt, whose entries call
+   `runtime.dx_context_switch` by `sym`, on the M33 and riscv32, under
+   both backends ("Preemption", above). Not on the M0+, where a second
+   compiled context does not fit; irqswitch keeps its assembly worker
+   there.
 4. **Secrets.** A context that holds a `Secret` across a switch: the
    scrub wipes its own stack and not the other's.
 5. **The float recipe**, per architecture, and its test, on the
@@ -819,7 +936,7 @@ does not.
    language, so that `sym` and deox code name a C variable: new
    syntax, for this one use so far.
 2. **Where it lives.** (A, recommended) std/runtime, in a file built
-   for `none`: `runtime.Context`, `runtime.context_switch`. (B) A
+   for `none`: `runtime.Context`, `runtime.dx_context_switch`. (B) A
    package of its own, std/runtime/context, if more is expected there
    (a ready-made switch per architecture).
 3. **The registers.** (A, recommended) They stay the program's

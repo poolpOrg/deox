@@ -510,6 +510,7 @@ fn main() {
     let f = []{"a": 1}
     let g = [[]u8][]
     let h = [*mut Device][]
+    let i = [[256]u16][]
 }
 
 ---
@@ -584,6 +585,14 @@ fn main() {
         (collection_literal
           (collection_types
             (pointer_type
+              (type_identifier)))
+          (list_elements)))
+      (let_declaration
+        (binding_pattern)
+        (collection_literal
+          (collection_types
+            (array_type
+              (integer_literal)
               (type_identifier)))
           (list_elements))))))
 
@@ -730,3 +739,34 @@ fn main() {
         (closure_expression
           (closure_parameters)
           (integer_literal))))))
+
+====================
+as? is the downcast, and the ? after as is the operator's
+====================
+
+fn f() {
+    let c = shape as? Circle or return
+    let r = (v as? Sq)?
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (binding_pattern)
+        (or_expression
+          (as_expression
+            (identifier)
+            (type_identifier))
+          (return_expression)))
+      (let_declaration
+        (binding_pattern)
+        (try_expression
+          (parenthesized_expression
+            (as_expression
+              (identifier)
+              (type_identifier))))))))

@@ -556,6 +556,45 @@ func TestHealthSelfUpdate(t *testing.T) {
 	}
 }
 
+// TestHealthCommits: /api/health states the service's commit and its
+// compiler's when each is a commit, and says nothing of one that is not
+// (a build from a checkout, a compiler that cannot say); and the
+// compiler's is read from `deox version`.
+func TestHealthCommits(t *testing.T) {
+	const a, b = "25b48fb4c0ffee0000000000000000000000beef", "0123456789abcdef0123456789abcdef01234567"
+	dir := t.TempDir()
+	health := func(o options) string {
+		t.Helper()
+		o.Revision = filepath.Join(dir, "REVISION")
+		srv := newTestServer(t, o)
+		resp, err := http.Get(srv.URL + "/api/health")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		return string(body)
+	}
+	body := health(options{Commit: a, CompilerCommit: b})
+	if !strings.Contains(body, "\ncommit "+a+"\n") || !strings.Contains(body, "\ncompiler_commit "+b+"\n") {
+		t.Errorf("no commits: %q", body)
+	}
+	if body := health(options{Commit: "unknown", CompilerCommit: "<b>"}); strings.Contains(body, "commit") {
+		t.Errorf("a commit stated that is none: %q", body)
+	}
+	deox := filepath.Join(t.TempDir(), "deox")
+	script := "#!/bin/sh\nprintf 'deox devel\\ncommit: " + b + "\\nbuilt: unknown\\n'\n"
+	if err := os.WriteFile(deox, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := compilerCommit(deox); got != b {
+		t.Errorf("compilerCommit: %q, want %s", got, b)
+	}
+	if got := compilerCommit(filepath.Join(t.TempDir(), "none")); got != "" {
+		t.Errorf("compilerCommit of no compiler: %q", got)
+	}
+}
+
 func TestHtdocs(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<p>site</p>"), 0o644); err != nil {

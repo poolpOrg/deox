@@ -185,6 +185,7 @@ type Checker struct {
 	// need of its receiver type's parameters.
 	infer       inferState
 	modes       modeState
+	lies        liesState
 	probes      probeState
 	recvLearned map[*types.Func]map[string]*boundOrigin
 	// catchAlls are the bindings that are a whole match arm's pattern
@@ -298,6 +299,11 @@ type Checker struct {
 	// marks the aliases being resolved, to refuse a cycle (units.go).
 	unitDecls     map[*types.UnitSym]*ast.UnitDecl
 	unitResolving map[*types.UnitSym]bool
+	// downcastParams are the generic functions' x as? T for a type
+	// parameter T, and instCalls every call that makes an instance,
+	// which checkDowncastInstances matches (downcast.go).
+	downcastParams map[*types.Func][]downcastParam
+	instCalls      []instCall
 }
 
 // pkg is a package during checking.
@@ -326,6 +332,9 @@ type funcDecl struct {
 	// a const computed as an array length (evallen.go); checking while
 	// it is being checked.
 	checked, checking bool
+	// liesTaken is set once the signature took the result its body
+	// says (#608 step 11, lies.go).
+	liesTaken bool
 }
 
 type valueDecl struct {
@@ -451,6 +460,7 @@ func (c *Checker) checkEntry(dir string, files []*ast.File) {
 	c.scriptMain(files)
 	c.checkPackage(p)
 	c.checkBuilds()
+	c.checkDowncastInstances()
 	if c.cfg.Test {
 		c.collectTests(p)
 	}

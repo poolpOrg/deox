@@ -38,26 +38,45 @@ jobs:
   # late or not at all (on 7 December none of site-live's, pools.yml's
   # or platforms.yml's fired, and fuzz.yml's one run in a week started
   # 11 hours late), so the workflow also runs after each run of ci.yml
-  # for main; that run goes on only when the last successful run of
-  # this workflow is more than a week, and only while the variable CI_PLATFORMS is on (the switch the user keeps off) old. Any other trigger is due.
+  # for main; that run goes on only while the variable CI_PLATFORMS is on
+  # (the switch the user keeps off) and the workflow's work last ran more
+  # than a week ago (scripts/ci-due.sh, which the work jobs' last step
+  # gives the time). Any other trigger is due.
   due:
     name: is a run due
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       actions: read
+      contents: read
     outputs:
       due: ${{ steps.due.outputs.due }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci-due.sh
+          sparse-checkout-cone-mode: false
       - id: due
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          THIS_REPO: ${{ github.repository }}
           WORKFLOW: ${{ github.workflow_ref }}
         run: |
           if [ "$EVENT" != workflow_run ]; then
             echo "due=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Only main's own pushes: workflow_run's branch filter matches the
+          # head branch's name, and a fork's pull request from a branch called
+          # main would start this run in this repository too.
+          if [ "$RUN_EVENT" != push ] || [ "$RUN_REPO" != "$THIS_REPO" ]; then
+            echo "not due: started by a $RUN_EVENT run of $RUN_REPO, not a push to this repository's main"
+            echo "due=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "${{ vars.CI_PLATFORMS == 'on' }}" != true ]; then
@@ -65,17 +84,7 @@ jobs:
             echo "due=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          file=${WORKFLOW%%@*}
-          file=${file##*/}
-          last=$(gh api "repos/$REPO/actions/workflows/$file/runs?status=success&per_page=1" --jq '.workflow_runs[0].created_at // empty') || last=
-          now=$(date +%s)
-          if [ -z "$last" ] || [ $((now - $(date -d "$last" +%s))) -gt $((168 * 3600)) ]; then
-            echo "due: last success ${last:-never}"
-            echo "due=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "not due: last success $last"
-            echo "due=false" >> "$GITHUB_OUTPUT"
-          fi
+          scripts/ci-due.sh platforms 168 >> "$GITHUB_OUTPUT"
 
   macos-suite:
     name: macOS (${{ matrix.name }})
@@ -147,6 +156,17 @@ jobs:
           name: test-macos-${{ matrix.log }}-log
           path: test-macos-${{ matrix.log }}.log
           retention-days: 7
+      # When the work ran, for scripts/ci-due.sh: a cache entry of a few
+      # bytes, saved on main whether the job passed or failed, and not when
+      # it was cancelled or ran out of time (no step runs then).
+      - name: When the work ran
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
+        run: date -u +%FT%TZ > due-stamp
+      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: due-stamp
+          key: due-platforms-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
 
   freebsd:
     name: FreeBSD (build, check, std tests)
@@ -280,6 +300,17 @@ jobs:
           name: test-freebsd-log
           path: test-freebsd.log
           retention-days: 7
+      # When the work ran, for scripts/ci-due.sh: a cache entry of a few
+      # bytes, saved on main whether the job passed or failed, and not when
+      # it was cancelled or ran out of time (no step runs then).
+      - name: When the work ran
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
+        run: date -u +%FT%TZ > due-stamp
+      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: due-stamp
+          key: due-platforms-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
 
   windows-suite:
     name: Windows (${{ matrix.name }})
@@ -357,6 +388,17 @@ jobs:
           name: test-windows-${{ matrix.log }}-log
           path: test-windows-${{ matrix.log }}.log
           retention-days: 7
+      # When the work ran, for scripts/ci-due.sh: a cache entry of a few
+      # bytes, saved on main whether the job passed or failed, and not when
+      # it was cancelled or ran out of time (no step runs then).
+      - name: When the work ran
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
+        run: date -u +%FT%TZ > due-stamp
+      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: due-stamp
+          key: due-platforms-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
 
   sanitizer:
     name: std tests under ASan and UBSan
@@ -404,6 +446,17 @@ jobs:
           name: test-sanitizer-log
           path: test-sanitizer.log
           retention-days: 7
+      # When the work ran, for scripts/ci-due.sh: a cache entry of a few
+      # bytes, saved on main whether the job passed or failed, and not when
+      # it was cancelled or ran out of time (no step runs then).
+      - name: When the work ran
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
+        run: date -u +%FT%TZ > due-stamp
+      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: due-stamp
+          key: due-platforms-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
 
   sanitize-thread:
     name: std tests under TSan
@@ -437,3 +490,14 @@ jobs:
           name: test-sanitize-thread-log
           path: test-sanitize-thread.log
           retention-days: 7
+      # When the work ran, for scripts/ci-due.sh: a cache entry of a few
+      # bytes, saved on main whether the job passed or failed, and not when
+      # it was cancelled or ran out of time (no step runs then).
+      - name: When the work ran
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
+        run: date -u +%FT%TZ > due-stamp
+      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: due-stamp
+          key: due-platforms-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}

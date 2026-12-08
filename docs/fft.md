@@ -932,12 +932,19 @@ stands, not that it is there.
 | complex | 1024 | 8.4 µs | 5.3 µs | 0.81 (1.27) | 1.07 |
 | complex | 4096 | 48.4 µs | 26.8 µs | 1.23 (2.23) | 1.63 |
 | complex | 6000 | 53.2 µs | 40.3 µs | 1.19 (1.57) | 1.53 |
-| complex | 65536 | 963.8 µs | 601.6 µs | 1.01 (1.61) | 1.33 |
+| complex | 65536 | 963.8 µs | 636.4 µs* | 1.07 (1.61) | 1.41 |
 | complex | 2^20 | 18.65 ms | 16.95 ms | 1.47 (1.62) | 1.78 |
 | complex | 1009 | 40.8 µs | 33.1 µs | 1.06 (1.31) | 1.58 |
-| complex | 65537 | 2.94 ms | 2.78 ms | 1.04 (1.11) | 1.46 |
+| complex | 65537 | 2.94 ms | 2.51 ms* | 0.94 (1.11) | 1.32 |
 | real | 4096 | 22.5 µs | 13.2 µs | 1.00 (1.70) | 1.20 |
-| real | 2^20 | 10.35 ms | 8.21 ms | 1.71 (2.15) | 1.81 |
+| real | 2^20 | 10.35 ms | 9.40 ms* | 1.96 (2.15) | 2.07 |
+
+(*) Corrected after #1354, which aligns a List's buffer of 256 bytes
+and up to 64 bytes. Every case was timed again at #1300 with that
+change applied, at a load of 7 to 9 ("Re-timed on aligned Lists",
+below). Three times moved by more than 5%: complex 65536 had been
+lucky by 6%, real 2^20 by 14%, and complex 65537 unlucky by 10%. The
+rest are within 5%, and are left as they were.
 
 The odd DCT-IV went from 8.2 to about 2.5 times SciPy. The power-of-two
 DCT-II and DST-II are about 1.2 to 1.3 times. Most complex lengths are
@@ -1214,6 +1221,46 @@ The form not tried is the last generic pass in lanes across k1. For a
 fixed r its inputs are 2p apart in k1, so they are gathered, and its
 outputs interleaved by shuffles. Its twiddles would be a table of
 (p − 1)·m/2 complex values a pass, about 30 KB for 4095.
+
+### Re-timed on aligned Lists (#1354)
+
+glibc's malloc aligns a block to 16 bytes, and std/fft's lane kernels
+load 32 bytes at a time. When a transform's scratch was not 32-byte
+aligned, about half its loads split a cache line, and the transform
+took 1.3 to 1.9 times as long (measured for #1354).
+Every std/fft table taken before #1354 carried that lottery, on each
+side of each comparison. #1354 gives a List's buffer of 256 bytes and
+up a 64-byte boundary.
+
+The four comparison tables of step 6b and of the AVX kernels were
+timed again, with #1354's runtime applied to the compiler at each of
+the eight commits compared. Each figure is the minimum of five runs
+taken in turn, on 2026-12-08, at a load of 7 to 9. Beside each, perf
+counted the loads that split a cache line (`ls_misal_loads.ma64`).
+The powers of two now split almost none in the complex transform. The
+odd lengths still split thousands, from their strides, not from where
+their scratch lies.
+
+The old tables hold. Every gain they report is there, and most
+ratios are within 0.05 of what they said. These cells moved by about
+0.1 or more, as the old ratio and then the new:
+
+| table | case | was | now |
+|---|---|---:|---:|
+| real passes, odd n | inverse 945 | 1.48 | 1.38 |
+| odd DCT and DST | DST-II 945 | 1.59 | 1.46 |
+| odd DCT and DST | DCT-III 15015 | 1.40 | 1.32 |
+| odd DCT and DST | DST-II 15015 | 1.69 | 1.60 |
+| odd DCT and DST | DCT-III 45045 | 1.37 | 1.46 |
+| f32 | DCT-II 1001 | 1.81 | 1.95 |
+| f32 | DCT-III 3125 | 1.60 | 1.50 |
+| f32 | inverse 15015 | 1.28 | 1.18 |
+| f32 | DCT-III 45045 | 1.16 | 1.07 |
+| AVX kernels | real 4096 | 1.47 | 1.63 |
+
+So the f32 forms of 4095 and 45045 gain even less than their table
+said: the inverse at 45045 is 1.03 and the DCT-III 1.07. In the
+"Where it stands" table above, three times were corrected, marked (*).
 
 ## Open questions
 

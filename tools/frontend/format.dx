@@ -1231,7 +1231,8 @@ fn (p: mut Printer) expr_bare(e: Expr) -> string {
         CallExpr(x)      => {
             if x.as_ {
                 let v = if x.args.len() > 0 { p.opt_expr(x.args[0].value) } else { "" }
-                v + " as " + p.opt_expr(x.fun)
+                let op = if x.downcast { " as? " } else { " as " }
+                v + op + p.opt_expr(x.fun)
             } else {
                 let f = p.opt_expr(x.fun)
                 f + p.args(x)

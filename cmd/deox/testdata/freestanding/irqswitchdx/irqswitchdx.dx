@@ -1,0 +1,127 @@
+// Two contexts of compiled deox code switched by a timer's interrupt
+// (#1057, docs/freestanding.md "Contexts"): main, and a worker on a
+// stack of its own. Each does the runtime's work that an interrupt can
+// cut in two, over and over: a box released with a count left, which
+// the cycle collector's roots take (a root's push), and a chain of
+// cells dropped, which a release lists and frees one after another (a
+// cell's release). The entry records where it interrupted, and moves
+// its next interrupt by one more tick each time, so that over a run it
+// lands across the instructions of both (TestPreemptedContexts reads
+// them against the functions' symbols); each context checks every
+// answer it computes. The entries (entry_arm.dx, entry_riscv32.dx) save
+// the interrupted context, call runtime.dx_context_switch, and load the
+// other's stack.
+
+import "ffi"
+import "runtime"
+import "volatile"
+
+/// The stack pointer of each context while it is not running, which of
+/// the two is, and what the runtime keeps for each.
+@export("ctx_sp") let mut ctx_sp: [2]u32 = [2]u32{}
+@export("ctx_cur") let mut ctx_cur: u32 = 0
+// Set from code before the timer starts: main's only saved into, the
+// worker's for its stack (prepare).
+@export("ctx_rt") let mut ctx_rt: [2]runtime.Context = [2]runtime.Context{}
+
+/// The switches made, the timer's ticks, and where each interrupt found
+/// the program: its first 4096.
+@export("switches") let mut switches: u32 = 0
+@export("ticks") let mut ticks: u32 = 0
+@export("hits") let mut hits: [4096]u32 = [4096]u32{}
+@export("nhits") let mut nhits: u32 = 0
+
+/// The worker's stack, above the runtime's margin.
+@align(16) let mut stack: [4096]u32 = [4096]u32{}
+
+/// The worker's rounds, and a wrong answer either context found.
+@export("worked") let mut worked: u32 = 0
+let mut wrong = 0
+
+/// A box that can be part of a cycle: its release with a count left
+/// is a root's push.
+struct Node {
+    v: int
+    next: Option[ref mut Node]
+}
+
+/// The nodes freed, all by the collector: each is in a cycle.
+let mut collected = 0
+
+fn (n: own Node) drop() => collected += 1
+
+/// A chain of cells: each Link holds the next by value.
+enum Chain {
+    End
+    Link(v: int, rest: Chain)
+}
+
+fn chain_sum(c: Chain) -> int {
+    let mut sum = 0
+    let mut at = c
+    loop {
+        match own at {
+            End           => return sum
+            Link(v, rest) => {
+                sum += v
+                at = rest
+            }
+        }
+    }
+}
+
+/// Two boxes that hold each other, released: each release leaves a
+/// count, so both are pushed on the roots, and only the collector frees
+/// them, from the roots of the context that pushed them.
+fn pushed(seed: int) -> int {
+    let a = ref mut Node{ v: seed, next: None }
+    let b = ref mut Node{ v: 1, next: Some(a.copy()) }
+    a.next = Some(b.copy())
+    return a.v + b.v
+}
+
+/// One round: four roots' pushes and a release of four cells, and the
+/// sum they give, which the caller checks.
+fn round(seed: int) -> int {
+    let mut sum = 0
+    for k in 0..4 { sum += pushed(seed + k) }
+    let mut c = Chain.End
+    for i in 0..4 { c = Chain.Link(v: i + seed, rest: c) }
+    return sum + chain_sum(c)
+}
+
+fn want(seed: int) -> int => 4 * seed + 6 + 4 + 4 * seed + 6
+
+/// The second context: rounds for ever, and never returns or yields.
+@export("worker") fn worker() {
+    let mut i = 0
+    loop {
+        i += 1
+        if round(i) != want(i) { wrong += 1 }
+        unsafe { volatile.write(&worked, i as u32) }
+    }
+}
+
+fn main() {
+    unsafe {
+        ctx_rt[0] = runtime.context(0)
+        prepare(ffi.address(&stack[0]), 4096 * 4)
+        start()
+    }
+    let mut i = 0
+    let mut rounds = 0
+    unsafe {
+        let seen: *mut u32 = &switches
+        while volatile.read(seen) < 600 {
+            i += 1
+            if round(i) != want(i) { wrong += 1 }
+            rounds += 1
+        }
+        stop()
+        let did = volatile.read(&worked)
+        println(f"switched {volatile.read(seen) >= 600}, both worked {rounds > 0 && did > 0}, wrong answers {wrong}")
+        println(f"collected {collected}")
+        let n = if nhits > 4096 { 4096 } else { nhits as int }
+        for k in 0..n { println(f"hit {hits[k]:x}") }
+    }
+}

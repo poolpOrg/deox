@@ -395,7 +395,7 @@ func (l *llGen) subject(e ast.Expr, own bool) (ptr string, owned bool, t types.T
 	if l.isScalar(t) {
 		v := l.expr(e, nil)
 		if own {
-			l.consume(v, e)
+			v = l.consume(v, e)
 		} else if v.tmp != nil && !isTrivial(t) && !l.g.info.Borrowed[e] {
 			// A temporary subject, an Option of a handle from a call
 			// say: the bindings take the payloads, as they do for a
@@ -412,7 +412,7 @@ func (l *llGen) subject(e ast.Expr, own bool) (ptr string, owned bool, t types.T
 	case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr:
 		if own && !isTrivial(t) {
 			v := l.expr(e, nil)
-			l.consume(v, e)
+			v = l.consume(v, e)
 			return v.v, true, t
 		}
 		return l.exprBase(e), false, t
@@ -732,25 +732,47 @@ func (l *llGen) variantValue(vi *checker.VariantInfo, args []ast.Expr, pos token
 		if vi.Variant.Name != "Some" {
 			return llVal{t: en, v: "null"}
 		}
-		v := l.expr(args[0], pt)
-		l.consume(v, args[0])
-		return llVal{t: en, v: l.coerce(v, pt).v}
+		// Taken as any operand is: a copy when the source stays (a
+		// capture a closure keeps, Info.ValueCopies), whose count is
+		// this Option's. The Option is a temporary like the tagged
+		// one below: dropped with the statement unless a consumer
+		// takes it, as the C backend's compound literal is.
+		v := l.consume(l.expr(args[0], pt), args[0])
+		return l.scalarResult(en, l.coerce(v, pt).v, false)
 	}
 	lo := l.layoutOf(en)
 	p := l.allocaFor(en, "var")
+	// Every byte set, as the C backend's compound literal sets them:
+	// the bytes a variant does not use (None's, or a short variant's)
+	// would otherwise be what the slot last held, stale bytes, a key's
+	// among them, that an assignment of the value then copies into
+	// storage a drop has just wiped.
+	l.memzero(p, en)
 	l.storeTag(en, vi.Variant.Index, p)
 	fields := lo.variants[vi.Variant.Name]
+	leaves, mark := laterLeaves(args), len(l.fn.holds)
+	var cells []func()
 	for i, a := range args {
 		ft := l.g.subst(fields[i].typ)
 		v := l.expr(a, ft)
 		if fields[i].boxed {
-			// Into a cell of its own (boxed_llvm.go).
+			// Into a cell of its own (boxed_llvm.go); held as it is,
+			// and put in its cell once every operand is in.
 			tmp := l.allocaFor(ft, "boxv")
-			l.storeValue(ft, tmp, v, a)
-			l.cellStore(l.gep(p, lo.unionOff+fields[i].off), tmp, ft)
+			l.holdingStore(leaves[i], ft, tmp, v, a)
+			slot := l.gep(p, lo.unionOff+fields[i].off)
+			if leaves[i] {
+				cells = append(cells, func() { l.cellStore(slot, tmp, ft) })
+			} else {
+				l.cellStore(slot, tmp, ft)
+			}
 			continue
 		}
-		l.storeValue(ft, l.gep(p, lo.unionOff+fields[i].off), v, a)
+		l.holdingStore(leaves[i], ft, l.gep(p, lo.unionOff+fields[i].off), v, a)
+	}
+	l.releaseHolds(mark)
+	for _, c := range cells {
+		c()
 	}
 	return llVal{t: en, v: p, tmp: l.newTemp(en, p)}
 }
@@ -787,7 +809,7 @@ func (l *llGen) tryExpr(x *ast.TryExpr) llVal {
 	if moved {
 		// The payload moves out of the temporary or the variable, on
 		// either path: the shell is not dropped.
-		l.consume(xv, x.X)
+		xv = l.consume(xv, x.X)
 	}
 	l.emit("br i1 %s, label %%%s, label %%%s", bad, fail, okb)
 	l.block(fail)
@@ -1031,9 +1053,16 @@ func (l *llGen) dynCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	}
 	args = append(args, "ptr "+l.dynRecv(ci, sig))
 	vals := make([]string, len(sig.Params))
+	leaves, mark := laterLeaves(ci.Args[:len(sig.Params)]), len(l.fn.holds)
 	for _, i := range writtenOrder(ci.Args[:len(sig.Params)]) {
+		// A call among the argument's own operands sets and clears the
+		// flag for its arguments: this argument's flag is put back.
+		saved := l.fn.holdArg
+		l.fn.holdArg = leaves[i]
 		vals[i] = l.bridgeArg(sig.Params[i], ci.Args[i])
+		l.fn.holdArg = saved
 	}
+	l.releaseHolds(mark)
 	args = append(args, vals...)
 	l.xlExclBegin(x)
 	switch {
@@ -1043,7 +1072,7 @@ func (l *llGen) dynCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	case sig.Result != nil && !isUnit(sig.Result):
 		r := l.tmp()
 		l.emit("%s = call %s @%s(%s)", r, irRet, name, strings.Join(args, ", "))
-		return l.narrow(r, irRet, sig.Result)
+		return l.scalarResult(sig.Result, l.narrow(r, irRet, sig.Result).v, sig.ResultBorrow)
 	}
 	l.emit("call void @%s(%s)", name, strings.Join(args, ", "))
 	return llVal{t: types.Unit, v: "undef"}
@@ -1070,7 +1099,7 @@ func (l *llGen) bridgeArg(p *types.Param, e ast.Expr) string {
 	case !l.isScalar(pt):
 		v := l.expr(e, pt)
 		if p.Mode == ast.Own {
-			v = l.consume(l.coerceTo(v, pt, e), e)
+			v = l.consumeHeld(l.coerceTo(v, pt, e), e)
 		} else {
 			v = l.lendTo(v, pt)
 		}
@@ -1080,7 +1109,7 @@ func (l *llGen) bridgeArg(p *types.Param, e ast.Expr) string {
 	if p.Mode == ast.Own && !isTrivial(pt) {
 		// A handle is a scalar that is owned all the same: the callee
 		// takes it, and the statement must not drop it as well.
-		v = l.consume(v, e)
+		v = l.consumeHeld(v, e)
 	}
 	v = l.coerce(v, pt)
 	_, irT := l.bridgeScalar(pt)
@@ -1593,9 +1622,16 @@ func (l *llGen) callValue(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	}
 	args = append(args, "ptr "+fv.v)
 	vals := make([]string, len(sig.Params))
+	leaves, mark := laterLeaves(ci.Args[:len(sig.Params)]), len(l.fn.holds)
 	for _, i := range writtenOrder(ci.Args[:len(sig.Params)]) {
+		// A call among the argument's own operands sets and clears the
+		// flag for its arguments: this argument's flag is put back.
+		saved := l.fn.holdArg
+		l.fn.holdArg = leaves[i]
 		vals[i] = l.bridgeArg(sig.Params[i], ci.Args[i])
+		l.fn.holdArg = saved
 	}
+	l.releaseHolds(mark)
 	args = append(args, vals...)
 	l.xlExclBegin(x)
 	switch {
@@ -1605,7 +1641,7 @@ func (l *llGen) callValue(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	case sig.Result != nil && !isUnit(sig.Result):
 		r := l.tmp()
 		l.emit("%s = call %s @%s(%s)", r, irRet, name, strings.Join(args, ", "))
-		return l.narrow(r, irRet, sig.Result)
+		return l.scalarResult(sig.Result, l.narrow(r, irRet, sig.Result).v, sig.ResultBorrow)
 	}
 	l.emit("call void @%s(%s)", name, strings.Join(args, ", "))
 	return llVal{t: types.Unit, v: "undef"}
@@ -1678,7 +1714,7 @@ func (l *llGen) callWithVals(fn *types.Func, inst *fnInst, vals []llVal, exprs [
 	if hasResult {
 		r := l.tmp()
 		l.emit("%s = call %s @%s(%s)", r, irRet, name, strings.Join(args, ", "))
-		return l.narrow(r, irRet, rt)
+		return l.scalarResult(rt, l.narrow(r, irRet, rt).v, sig.ResultBorrow)
 	}
 	l.emit("call void @%s(%s)", name, strings.Join(args, ", "))
 	if rt != nil && isNeverT(rt) {
@@ -2070,7 +2106,7 @@ func (l *llGen) forIter0(s *ast.ForStmt, ii *checker.IterInfo) {
 				l.store(itT, itPtr, v.v)
 			} else {
 				itPtr = l.allocaFor(itT, "it")
-				l.consume(v, s.Iter)
+				v = l.consume(v, s.Iter)
 				l.memcpy(itPtr, v.v, itT)
 			}
 			lv := &llVar{t: itT, ptr: itPtr, owned: !isTrivial(itT)}
@@ -2156,11 +2192,13 @@ func (l *llGen) tupleLit(x *ast.TupleLit, want types.Type) llVal {
 		}
 		return llVal{t: t, v: p}
 	}
+	leaves, mark := laterLeaves(x.Elems), len(l.fn.holds)
 	for i, e := range x.Elems {
 		et := l.g.subst(tt.Elems[i])
 		v := l.expr(e, et)
-		l.storeValue(et, l.gep(p, lo.fields[i].off), v, e)
+		l.holdingStore(leaves[i], et, l.gep(p, lo.fields[i].off), v, e)
 	}
+	l.releaseHolds(mark)
 	return llVal{t: t, v: p, tmp: l.newTemp(t, p)}
 }
 

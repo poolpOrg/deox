@@ -2,9 +2,13 @@
 // switch written in deox as a whole function in assembly (docs/asm.md,
 // #963): no .S file. main runs on the program's stack and worker on one
 // of its own; every switch saves the registers C's convention says a
-// function keeps into one context and loads the other's.
+// function keeps into one context and loads the other's, and what the
+// runtime keeps for each stack with them (runtime.dx_context_switch,
+// #1057): worker is compiled deox code, whose functions check their
+// stack against the limit of the stack they run on.
 
 import "ffi"
+import "runtime"
 
 /// What is saved of a context that is not running. amd64: rsp, rbx,
 /// rbp, r12 to r15. arm64: x19 to x28, x29, x30, sp, d8 to d15.
@@ -233,7 +237,9 @@ let rounds = 1000
 
 let mut main_ctx: Ctx = Ctx{ regs: [26]u64{} }
 let mut work_ctx: Ctx = Ctx{ regs: [26]u64{} }
-let mut stack: [8192]u64 = [8192]u64{}
+let mut main_rt: runtime.Context = runtime.context(0)
+let mut work_rt: runtime.Context = runtime.context(0)
+@align(16) let mut stack: [8192]u64 = [8192]u64{}
 let mut worked = 0
 let mut worker_sum = 0
 
@@ -248,7 +254,10 @@ let mut worker_sum = 0
         sum += i * 3
         worked = i
         worker_sum = sum
-        unsafe { ctx_switch(&work_ctx, &main_ctx) }
+        unsafe {
+            runtime.dx_context_switch(&work_rt, &main_rt)
+            ctx_switch(&work_ctx, &main_ctx)
+        }
     }
 }
 
@@ -259,9 +268,15 @@ fn main() {
     unsafe {
         let top = (ffi.address(&stack[0]) + 8192 * 8) as u64
         ctx_start(&work_ctx, top, worker)
+        // The worker's functions check their frames against the bottom
+        // of its stack, wherever the host put the limit of main's.
+        work_rt = runtime.stack_context(ffi.address(&stack[0]), 8192 * 8)
     }
     for i in 0..rounds {
-        unsafe { ctx_switch(&main_ctx, &work_ctx) }
+        unsafe {
+            runtime.dx_context_switch(&main_rt, &work_rt)
+            ctx_switch(&main_ctx, &work_ctx)
+        }
         // What main kept across the switch is still what it was.
         let t = a
         a = b

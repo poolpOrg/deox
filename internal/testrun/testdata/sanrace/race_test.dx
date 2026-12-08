@@ -1,0 +1,27 @@
+// Two tasks that write one word with no lock and no atomic, through a
+// pointer, from the package's own code: under -fsanitize=thread,
+// ThreadSanitizer reports the race on both backends
+// (TestSanitizersReachTheIR).
+import "ffi"
+import "task"
+import "volatile"
+
+let mut shared: [1]u64 = [1]u64{}
+
+fn bump(at: int) {
+    for i in 0..10000 {
+        unsafe {
+            let p = ffi.ptr_at[u64](at)
+            volatile.write(p, volatile.read(p) + 1)
+        }
+    }
+}
+
+@test fn two_tasks_race() {
+    let mut at = 0
+    unsafe { at = ffi.address(&shared[0]) }
+    let g = task.group()
+    g.start(fn() { bump(at) })
+    g.start(fn() { bump(at) })
+    g.wait()
+}

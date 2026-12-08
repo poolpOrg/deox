@@ -160,8 +160,13 @@ void dx_free(void *p) {
 	for (int i = 0; i < 64; i++) {
 		if (live[i].p != p) continue;
 		const unsigned char *b = p;
-		/* The header, before the items, holds a count and no secret. */
-		for (size_t j = DX_LIST_HDR; j < live[i].n; j++) set += b[j] != 0;
+		/* The header, before the items, holds a count and no secret;
+		 * in a buffer of DX_LIST_ALIGN_MIN bytes or more it sits past a
+		 * pad that puts the items on a DX_LIST_ALIGN boundary, and the
+		 * pad never held an item. */
+		size_t pad = 0;
+		if (live[i].n >= DX_LIST_HDR + DX_LIST_ALIGN_MIN + DX_LIST_SLACK) pad = -(uintptr_t)(b + DX_LIST_HDR) & (DX_LIST_ALIGN - 1);
+		for (size_t j = pad + DX_LIST_HDR; j < live[i].n; j++) set += b[j] != 0;
 		freed++;
 		live[i].p = NULL;
 		free(p);
@@ -226,5 +231,148 @@ func TestListGrowWipes(t *testing.T) {
 	}
 	if got := strings.TrimSpace(string(out)); got != "7 0 1" {
 		t.Errorf("got (buffers freed, bytes left set, elements kept) %q, want \"7 0 1\"", got)
+	}
+}
+
+// listAlignHarness is a program over the core alone whose allocator
+// hands out blocks at each 16-byte offset from a cache line in turn, as
+// the C library's malloc does by luck, and whose realloc always moves
+// the block to the next offset. Lists of elements of 1, 4, 8 and 24
+// bytes grow from nothing to 5000 elements with dx_list_grow, through
+// realloc, and with dx_list_grow_wipe; a list is made zeroed and
+// filled with dx_list_alloc. It prints the buffers whose items, of
+// DX_LIST_ALIGN_MIN bytes or more, were off a DX_LIST_ALIGN boundary,
+// the small ones whose block was malloc'd longer than header and items,
+// the elements lost, the flags lost in a growth, and the blocks still
+// live at the end; the allocator aborts on a free or realloc of a
+// pointer it did not give.
+const listAlignHarness = `#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "deox_core.h"
+#undef malloc
+#undef calloc
+#undef realloc
+#undef free
+
+#define SLOTS 64
+static struct { char *p; void *base; size_t n; } live[SLOTS];
+static unsigned turn;
+static int nlive;
+
+static void *give(size_t n) {
+	char *base = aligned_alloc(64, (n + 64 + 63) / 64 * 64);
+	char *p = base + 16 * (turn++ % 4);
+	for (int i = 0; i < SLOTS; i++) if (live[i].p == NULL) { live[i].p = p; live[i].base = base; live[i].n = n; nlive++; return p; }
+	abort();
+}
+static int find(void *p) {
+	for (int i = 0; i < SLOTS; i++) if (live[i].p == p) return i;
+	abort();
+}
+static void take(int i) { free(live[i].base); live[i].p = NULL; nlive--; }
+void *dx_malloc(size_t n) { char *p = give(n); memset(p, 0xa5, n); return p; }
+void *dx_calloc(size_t c, size_t n) { char *p = give(c * n); memset(p, 0, c * n); return p; }
+void *dx_realloc(void *old, size_t n) {
+	if (old == NULL) return dx_malloc(n);
+	int i = find(old);
+	char *p = give(n);
+	memset(p, 0xa5, n);
+	memcpy(p, old, live[i].n < n ? live[i].n : n);
+	take(i);
+	return p;
+}
+void dx_free(void *p) { if (p != NULL) take(find(p)); }
+size_t size_of(void *p) { return live[find(p)].n; }
+void dx_rt_wipe(void *p, dx_size n) { memset(p, 0, n); }
+uint64_t dx_cpu_probe(void) { return 0; }
+uintptr_t dx_scrub_floor(uintptr_t sp) { (void)sp; return 0; }
+uintptr_t *dx_scrub_slot(void) { static uintptr_t low; return &low; }
+void dx_panic_cstr(const char *msg) { fprintf(stderr, "%s\n", msg); exit(2); }
+dx_roots *dx_current_roots(void) { static dx_roots r; return &r; }
+
+static int off, fat, lost, flags;
+
+static void check(dx_list_raw *l, size_t elem) {
+	size_t bytes = l->cap * elem;
+	if (bytes >= DX_LIST_ALIGN_MIN && (uintptr_t)l->items % DX_LIST_ALIGN != 0) off++;
+	char *b = dx_list_block(dx_list_hdr(l->items));
+	if (bytes < DX_LIST_ALIGN_MIN && (size_of(b) != DX_LIST_HDR + bytes || (char *)l->items != b + DX_LIST_HDR)) fat++;
+}
+
+static void grow(size_t elem, int wipe) {
+	dx_list_raw l = { NULL, 0, 0 };
+	for (size_t i = 0; i < 5000; i++) {
+		if (l.len == l.cap) {
+			if (l.items != NULL) dx_list_hdr(l.items)->flags |= DX_GROW;
+			if (wipe) dx_list_grow_wipe(&l, elem); else dx_list_grow(&l, elem);
+			if (!(dx_list_hdr(l.items)->flags & DX_GROW) && l.cap > 8) flags++;
+			check(&l, elem);
+		}
+		memset((char *)l.items + l.len * elem, (int)(i * 7 + 1), elem);
+		l.len++;
+	}
+	for (size_t i = 0; i < l.len; i++)
+		for (size_t j = 0; j < elem; j++) lost += ((unsigned char *)l.items)[i * elem + j] != (unsigned char)(i * 7 + 1);
+	dx_list_free(l.items);
+}
+
+int main(void) {
+	size_t elems[] = { 1, 4, 8, 24 };
+	for (int w = 0; w < 2; w++)
+		for (int e = 0; e < 4; e++)
+			for (int k = 0; k < 4; k++) grow(elems[e], w); /* each start offset */
+	for (int k = 0; k < 8; k++) {
+		size_t n = 30 + k * 7;
+		dx_list_raw l = { dx_list_alloc(n, 8, true), 0, n };
+		check(&l, 8);
+		for (size_t i = 0; i < n * 8; i++) lost += ((unsigned char *)l.items)[i] != 0;
+		dx_list_free(l.items);
+	}
+	printf("%d %d %d %d %d\n", off, fat, lost, flags, nlive);
+	return 0;
+}
+`
+
+// TestListAlignment holds a list's buffer to DX_LIST_ALIGN (deox_core.h):
+// from DX_LIST_ALIGN_MIN bytes of items up they start on a 64-byte
+// boundary at every offset malloc may give, through dx_list_alloc,
+// zeroed or not, dx_list_grow's realloc, which moves them when the
+// block's pad changes, and dx_list_grow_wipe; below it the block is
+// header and items alone, at its start. Every element survives each
+// growth, a growth keeps the header's other flags, and every free
+// reaches the pointer malloc gave.
+func TestListAlignment(t *testing.T) {
+	needCC(t)
+	t.Parallel()
+	dir := t.TempDir()
+	for _, name := range []string{"deox_core.h", "deox_core.c"} {
+		data, err := runtimeFS.ReadFile("runtime/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	main := filepath.Join(dir, "main.c")
+	if err := os.WriteFile(main, []byte(listAlignHarness), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	obj, bin := filepath.Join(dir, "core.o"), filepath.Join(dir, "align")
+	for _, args := range [][]string{
+		{"-std=gnu11", "-O1", "-c", "-x", "c", "-include", filepath.Join(dir, "deox_core.h"), filepath.Join(dir, "deox_core.c"), "-o", obj},
+		{"-std=gnu11", "-O1", "-I", dir, "-o", bin, main, obj},
+	} {
+		if out, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
+			t.Fatalf("cc: %v\n%s", err, out)
+		}
+	}
+	out, err := exec.Command(bin).CombinedOutput()
+	if err != nil {
+		t.Fatalf("run: %v\n%s", err, out)
+	}
+	if got := strings.TrimSpace(string(out)); got != "0 0 0 0 0" {
+		t.Errorf("got (buffers off the boundary, small buffers padded, bytes lost, flags lost, blocks live) %q, want \"0 0 0 0 0\"", got)
 	}
 }

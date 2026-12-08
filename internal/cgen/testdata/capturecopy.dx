@@ -1,0 +1,98 @@
+// A value a closure captures and may be called again with is copied
+// where the closure's body takes it (Info.ValueCopies): the copy's count
+// is the taker's, and released once. Each shape holds a channel with a
+// Noisy buffered in it, which is dropped when the channel's last handle
+// goes: a count kept too many would leave it undropped, and its drop
+// line missing. TestLLVMBackend compares the two backends line for line
+// (the LLVM backend once kept the count of Some(capture), an Option of
+// a handle, quic's start_peer).
+struct Noisy {
+    name: string
+}
+
+fn (n: own Noisy) drop() => println(f"drop {n.name}")
+
+fn holding(name: string) -> chan Noisy {
+    let c = chan Noisy(1)
+    c <- Noisy{ name: name }
+    return c
+}
+
+fn look(q: chan Noisy?) -> int {
+    return match q {
+        Some(_) => 1
+        None    => 0
+    }
+}
+
+fn keep(q: chan Noisy?) -> int {
+    let mut n = 0
+    if let Some(c) = q {
+        drop(c)
+        n = 1
+    }
+    return n
+}
+
+// Some(capture) lent to a parameter that borrows it.
+fn lent() {
+    let c = holding("lent")
+    let f = fn() -> int { return look(Some(c)) }
+    println(f"lent {f()} {f()}")
+}
+
+// Some(capture) given to a parameter that takes it.
+fn given() {
+    let c = holding("given")
+    let f = fn() -> int { return keep(Some(c)) }
+    println(f"given {f()} {f()}")
+}
+
+// Some(capture) kept in a variable of the closure.
+fn bound() {
+    let c = holding("bound")
+    let f = fn() -> int {
+        let o = Some(c)
+        return look(o)
+    }
+    println(f"bound {f()} {f()}")
+}
+
+// Some(capture) returned by the closure.
+fn returned() {
+    let c = holding("returned")
+    let f = fn() -> chan Noisy? { return Some(c) }
+    println(f"returned {look(f())} {look(f())}")
+}
+
+// A captured Option read through or.
+fn ored() {
+    let o: chan Noisy? = Some(holding("ored"))
+    let spare = holding("spare")
+    let f = fn() -> int { return look(Some(o or spare)) }
+    println(f"ored {f()} {f()}")
+}
+
+// A captured list of handles, returned whole and walked.
+fn listed() {
+    let l = [holding("listed")]
+    let f = fn() -> List[chan Noisy] { return l }
+    let g = fn() -> int {
+        let mut n = 0
+        for c in l {
+            n += look(Some(c))
+        }
+        return n
+    }
+    println(f"listed {f().len()} {g()} {g()}")
+}
+
+fn main() {
+    lent()
+    given()
+    bound()
+    returned()
+    ored()
+    listed()
+    println("end")
+}

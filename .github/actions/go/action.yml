@@ -1,7 +1,7 @@
 name: Go, with its build cache
 description: >-
   Installs the Go that go.mod names and restores the build cache of the
-  job, which a push saves again when a Go file changed. A pull
+  job, which the first push of each day (UTC) saves again. A pull
   request's run, or a merge group's, restores the newest one a push
   saved and saves none: a cache saved for a pull request serves that
   pull request alone (a merge group's, its queue branch alone), and
@@ -26,18 +26,28 @@ runs:
         go-version-file: go.mod
         # There is no go.sum to key setup-go's own cache on: the module has no dependencies.
         cache: false
+    # The key holds the day, not a hash of the Go files: with a hundred
+    # merges a day, a key per change saved every job's cache again at
+    # nearly every push to main (3.3 GB for one shard), and the
+    # repository's 10 GB then evicted what is saved seldom and needed
+    # each run: the driver's apt packages and Gradle's dependencies
+    # (8 December: a driver shard waited 25 minutes on an Ubuntu mirror,
+    # the Android job got Maven's HTTP 429). One save per job a day; the
+    # day's later runs restore it and build what changed since.
     - id: where
       shell: bash
-      run: echo "gocache=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+      run: |
+        echo "gocache=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+        echo "day=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
     - if: ${{ runner.environment == 'github-hosted' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.where.outputs.gocache }}
-        key: go-${{ runner.os }}-${{ runner.arch }}-${{ inputs.name }}-${{ hashFiles('go.mod', '**/*.go') }}
+        key: go-${{ runner.os }}-${{ runner.arch }}-${{ inputs.name }}-${{ steps.where.outputs.day }}
         restore-keys: go-${{ runner.os }}-${{ runner.arch }}-${{ inputs.name }}-
     - if: ${{ runner.environment == 'github-hosted' && github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.where.outputs.gocache }}
-        key: go-${{ runner.os }}-${{ runner.arch }}-${{ inputs.name }}-${{ hashFiles('go.mod', '**/*.go') }}
+        key: go-${{ runner.os }}-${{ runner.arch }}-${{ inputs.name }}-${{ steps.where.outputs.day }}
         restore-keys: go-${{ runner.os }}-${{ runner.arch }}-${{ inputs.name }}-

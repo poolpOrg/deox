@@ -85,6 +85,7 @@ fail it.
 |---|---|---|
 | `crypto/aesgcm` | `open` | `open_refuses_a_forgery_in_the_same_time` |
 | `crypto/aesgcm` | `Cipher.open` | `a_cipher_refuses_a_forgery_in_the_same_time` |
+| `crypto/aesgcm` | `Cipher.open_to` | `a_cipher_refuses_a_forgery_into_out_in_the_same_time` |
 | `crypto/aesgcmsiv` | `open` | `open_refuses_a_forgery_in_the_same_time` |
 | `crypto/aesgcmsiv` | `Cipher.open` | `a_cipher_refuses_a_forgery_in_the_same_time` |
 | `crypto/aeskw` | `wrap` | `wrap_takes_the_same_time_whatever_the_key` |

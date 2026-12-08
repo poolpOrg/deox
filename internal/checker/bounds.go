@@ -54,6 +54,8 @@ import (
 // fact v + k < xs.len() with k at least N - 1, which is what
 // `v + N <= xs.len()` says, or by a constant v on a fixed array, and
 // refused when a constant v puts a lane past the array's end.
+// load_first and store_first reach n lanes, n checked wherever they
+// run: proven as for N, or by n written xs.len() - v (lanes).
 //
 // Info.InBounds holds the indices that need no check, and
 // Info.LanesInBounds the loads and stores; both backends read them.
@@ -111,7 +113,7 @@ func (c *Checker) checkBounds(body *ast.Block) {
 	p := &boundsPass{c: c, unstable: map[*types.Var]bool{}, storeArgs: map[ast.Expr]bool{}}
 	walkAST(reflect.ValueOf(body), func(n any) {
 		if call, ok := n.(*ast.CallExpr); ok {
-			if ci := c.info.Calls[call]; lanesCall(ci) == "store" && len(ci.Args) == 2 {
+			if ci := c.info.Calls[call]; lanesArgs(ci) && strings.HasPrefix(lanesCall(ci), "store") {
 				p.storeArgs[unparenExpr(ci.Args[0])] = true
 			}
 		}
@@ -315,6 +317,7 @@ func (p *boundsPass) expr(e ast.Expr, f facts) {
 		}
 	case *ast.CallExpr:
 		p.lanes(x, f)
+		p.prefixCount(x)
 		p.safeConv(x, f)
 		p.children(x, f)
 	case *ast.IfExpr:
@@ -960,35 +963,66 @@ func intWidth(b *types.Basic) int64 {
 }
 
 // lanesCall is "load" or "store" when ci calls one of a Simd's, which
-// reach N elements of a slice at once.
+// reach N elements of a slice at once, and "load_first" or
+// "store_first" for those that reach n of them.
 func lanesCall(ci *CallInfo) string {
 	if ci == nil || ci.Fn == nil || !ci.Fn.Builtin || ci.Fn.Recv == nil || ci.Fn.Pkg == nil ||
 		ci.Fn.Pkg.Name != "prelude" || ci.Fn.Recv.Obj.Name() != "Simd" || ci.Sig == nil {
 		return ""
 	}
 	switch name := ci.Fn.Name(); name {
-	case "load", "store":
+	case "load", "store", "load_first", "store_first":
 		return name
 	}
 	return ""
 }
 
+// lanesArgs reports whether ci, a lanesCall, has its arguments: the
+// collection and the offset, and the count for the _first forms.
+func lanesArgs(ci *CallInfo) bool {
+	kind := lanesCall(ci)
+	if kind == "" {
+		return false
+	}
+	if strings.HasSuffix(kind, "_first") {
+		return len(ci.Args) == 3
+	}
+	return len(ci.Args) == 2
+}
+
 // lanes decides whether a load or a store of a Simd needs its check, and
 // whether it certainly fails: the N indices from its offset, as index
 // does for one.
+//
+// load_first and store_first reach n of them, and check 0 <= n <= N
+// wherever they run, so a proof is of i + n <= len given that: one
+// that would hold for N lanes, n `xs.len() - i` itself, or constants
+// on a fixed array. A constant n outside 0..N is refused.
 func (p *boundsPass) lanes(x *ast.CallExpr, f facts) {
 	ci := p.c.info.Calls[x]
 	kind := lanesCall(ci)
-	if kind == "" || len(ci.Args) != 2 {
+	if !lanesArgs(ci) {
 		return
 	}
 	vt := ci.Sig.Result
-	if kind == "store" {
+	if strings.HasPrefix(kind, "store") {
 		vt = ci.Sig.Recv.Type
 	}
 	_, n, ok := types.SimdShape(vt)
 	if !ok {
 		return
+	}
+	count, first := ast.Expr(nil), strings.HasSuffix(kind, "_first")
+	constCount, isConstCount := int64(0), false
+	if first {
+		count = unparenExpr(ci.Args[2])
+		if k, isConst := p.constInt(count); isConst {
+			if k < 0 || k > n {
+				p.c.errorf(count.Pos(), "%s of %d lanes, and the vector has %d: the count is 0 to %d", kind, k, n, n)
+				return
+			}
+			constCount, isConstCount = k, true
+		}
 	}
 	// The collection: xs, &xs, or a whole view of one, xs[..] or &xs[..].
 	src := unparenExpr(ci.Args[0])
@@ -1021,7 +1055,27 @@ func (p *boundsPass) lanes(x *ast.CallExpr, f facts) {
 		p.c.info.LanesInBounds[x] = true
 	}
 	at := unparenExpr(ci.Args[1])
+	if first {
+		if c, isConst := p.constInt(at); isConst && isConstCount && isArray {
+			if c >= 0 && c <= arrLen-constCount {
+				prove()
+			} else {
+				p.c.errorf(at.Pos(), "%s of %d lanes at %d is out of range: %s has %d elements", kind, constCount, c, id.Name, arrLen)
+			}
+			return
+		}
+		// n is xs.len() - i: i + n is the length, once n >= 0 is checked.
+		if v := p.indexVar(at); v != nil && base != nil && p.nonNegVar(v, f, p.nonneg) {
+			if b, isSub := count.(*ast.BinaryExpr); isSub && b.Op == token.SUB && p.lenOf(b.X) == base && p.indexVar(b.Y) == v {
+				prove()
+				return
+			}
+		}
+	}
 	if c, isConst := p.constInt(at); isConst {
+		if first {
+			return
+		}
 		if isArray {
 			if c >= 0 && c <= arrLen-n {
 				prove()
@@ -1054,6 +1108,24 @@ func (p *boundsPass) lanes(x *ast.CallExpr, f facts) {
 			prove()
 			return
 		}
+	}
+}
+
+// prefixCount refuses Mask[T, N].prefix(n) for a constant n outside
+// 0..N, as lanes does load_first's.
+func (p *boundsPass) prefixCount(x *ast.CallExpr) {
+	ci := p.c.info.Calls[x]
+	if ci == nil || ci.Fn == nil || !ci.Fn.Builtin || ci.Fn.Recv == nil || ci.Fn.Pkg == nil || ci.Fn.Pkg.Name != "prelude" ||
+		ci.Fn.Recv.Obj.Name() != "Mask" || ci.Fn.Name() != "prefix" || ci.Sig == nil || len(ci.Args) != 1 {
+		return
+	}
+	_, n, ok := types.SimdShape(ci.Sig.Result)
+	if !ok {
+		return
+	}
+	count := unparenExpr(ci.Args[0])
+	if k, isConst := p.constInt(count); isConst && (k < 0 || k > n) {
+		p.c.errorf(count.Pos(), "prefix of %d lanes, and the mask has %d: the count is 0 to %d", k, n, n)
 	}
 }
 

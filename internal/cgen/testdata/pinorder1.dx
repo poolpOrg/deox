@@ -1,0 +1,10 @@
+// Two operands that may both trap stay in written order (pin): the left
+// one, an add that overflows, panics first, though the right one, a
+// shift by a count of 64 held in a variable, would panic too.
+fn main() {
+    let a: i64 = 9223372036854775807
+    let n = 64
+    let one: i64 = 1
+    println("before")
+    println(f"{(a + one) + (one << n)}")
+}
