@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"io"
 	"net"
+	"os"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -15,8 +16,8 @@ import (
 
 const deadlockReport = "panic: every task is waiting, and nothing can wake one: a deadlock"
 
-// TestDeadlock: the native runtime would report a deadlock as the wasm
-// scheduler and the simulator do (switched off for now, below), every task waiting on another and
+// TestDeadlock: the native runtime reports a deadlock as the wasm
+// scheduler and the simulator do, every task waiting on another and
 // nothing outside the tasks to wake one (testdata/deadlock.dx), and
 // stays silent while anything could still wake a task: a timer, a
 // scope's deadline, a descriptor (a child's pipe or exit, stdin, a
@@ -44,24 +45,64 @@ func TestDeadlock(t *testing.T) {
 				out, err := cmd.CombinedOutput()
 				return string(out), err
 			}
-			// Deadlocks: for now, no report. The native report is
-			// switched off (deox.c, DX_DL_REPORT) until its check is
-			// proved against a worker's last look: a worker that counted
-			// itself idle may still hold a task the timer thread queued
-			// for it, and the check ended a correct program on Android.
-			// #1229's follow-up turns it back on, and with it the checks
-			// of the report and the task dump these modes had.
-			runFor := func(bin string, d time.Duration, args ...string) string {
+			// Deadlocks: a panic, in well under the time out.
+			for _, mode := range []string{"send", "pair", "wg", "mutex", "late"} {
+				out, err := run(bin, mode)
+				if err == nil || !strings.Contains(out, deadlockReport) {
+					t.Errorf("%s: not reported: %v\n%s", mode, err, out)
+				}
+				// The task dump before it says where the tasks are; no
+				// backtrace after it, which would be the timer thread's.
+				if i := strings.Index(out, deadlockReport); i >= 0 && strings.Contains(out[i:], "  at ") {
+					t.Errorf("%s: a backtrace after the report:\n%s", mode, out)
+				}
+				if !strings.Contains(out, "task dump:") {
+					t.Errorf("%s: no task dump before the report:\n%s", mode, out)
+				}
+				if mode == "late" && !strings.Contains(out, "the third task ends\n") {
+					t.Errorf("late: reported before the task that was still running ended:\n%s", out)
+				}
+			}
+			// A correct program whose workers hand tasks on all the time,
+			// built with a pause at every hand-off (deox.c, DX_HANDOFF,
+			// -DDX_DL_INJECT) and run on two workers: never reported. A
+			// task in a worker's hand during its last look for work is
+			// in no queue, and a check that took that worker for idle
+			// ended std/sync's test on Android. The deadlocks above are
+			// still reported with the pauses. Its own cache: its runtime
+			// is built with other flags.
+			ibin := buildFile(t, t.TempDir(), "deadlock.dx", []string{"DEOX_CFLAGS=-DDX_DL_INJECT"}, backend)
+			runEnv := func(bin string, env []string, args ...string) (string, error) {
 				cmd := exec.Command(bin, args...)
-				done := time.AfterFunc(d, func() { cmd.Process.Kill() })
+				cmd.Env = append(os.Environ(), env...)
+				done := time.AfterFunc(60*time.Second, func() { cmd.Process.Kill() })
 				defer done.Stop()
+				out, err := cmd.CombinedOutput()
+				return string(out), err
+			}
+			for _, workers := range []string{"2", "3"} {
+				out, err := runEnv(ibin, []string{"DEOX_WORKERS=" + workers}, "busy", "30")
+				if err != nil || strings.Contains(out, "deadlock") || !strings.Contains(out, "ok\n") {
+					t.Errorf("busy, %s workers, pauses at the hand-offs: %v\n%s", workers, err, out)
+				}
+			}
+			// A wait for a signal asked for (os.notify), with the pauses:
+			// silent, as without them.
+			{
+				// Well past the check's delay (DX_DL_DELAY_NS, 20 ms), then
+				// killed: it waits for ever.
+				cmd := exec.Command(ibin, "sigstuck")
+				cmd.Env = append(os.Environ(), "DEOX_WORKERS=2")
+				done := time.AfterFunc(2*time.Second, func() { cmd.Process.Kill() })
 				out, _ := cmd.CombinedOutput()
-				return string(out)
+				done.Stop()
+				if strings.Contains(string(out), "deadlock") {
+					t.Errorf("sigstuck, pauses at the hand-offs: reported:\n%s", out)
+				}
 			}
 			for _, mode := range []string{"send", "pair", "wg", "mutex", "late"} {
-				// Well past the check's delay (DX_DL_DELAY_NS, 20 ms).
-				if out := runFor(bin, 2*time.Second, mode); strings.Contains(out, deadlockReport) {
-					t.Errorf("%s: reported while the report is off:\n%s", mode, out)
+				if out, err := runEnv(ibin, []string{"DEOX_WORKERS=2"}, mode); err == nil || !strings.Contains(out, deadlockReport) {
+					t.Errorf("%s, pauses at the hand-offs: not reported: %v\n%s", mode, err, out)
 				}
 			}
 			// What something outside the tasks ends: no report.
