@@ -9,7 +9,7 @@ here is secret, and nothing secret goes here.
 As root, on the server, from a fresh clone of main:
 
     d=$(mktemp -d) && git clone -q --depth 1 https://github.com/poolpOrg/deox "$d/deox" &&
-        sh "$d/deox/deploy/setup.sh"
+        sh "$d/deox/deploy/setup.sh"; rm -rf "$d"
 
 `setup.sh` is safe to run again, and the same lines are what to run
 after a change here, once main has it. Not from `/srv/deox/src`: that
