@@ -742,12 +742,22 @@ pub fn client_handshake(config: ClientConfig) -> Handshake! {
     // and time. The ticket leaves the store before that, in the step
     // that reads it: of connections that start together one offers it
     // (RFC 8446 Appendix C.4), and one that fails the check is gone.
-    if let Some(t) = config.tickets.take_for_name(name, h.now()) {
+    let mut taken = config.tickets.take_for_name(name, h.now())
+    let mut offering = false
+    if let Some(t) = taken {
         if config.suites.contains(t.suite) {
             if let Some(chain) = trusted_chain(t.chain, config.roots, name, config.verify_at) {
                 h.offered = Some(t)
                 h.offered_chain = chain
+                offering = true
             }
+        }
+    }
+    // A ticket taken that fails a check goes with its PSK wiped.
+    if !offering {
+        match mut taken {
+            Some(t) => assert(subtle.wipe_string(&t.psk), "quic: the PSK of a ticket not offered has one holder, and is wiped where it lies")
+            None    => { }
         }
     }
     let (secret, public) = x25519.generate()

@@ -243,8 +243,11 @@ fn (h: Held) owned() -> Held {
 // goes too, and None comes back for it.
 fn (t: Tickets) take_for_name(name: string, now: int) -> Held? {
     return t.held.get(fn(m) -> Held? {
-        let h = m.remove(name) or return None
-        if h.received > now || now - h.received >= h.lifetime { return None }
+        let mut h = m.remove(name) or return None
+        if h.received > now || now - h.received >= h.lifetime {
+            assert(subtle.wipe_string(&h.psk), "quic: the PSK of a ticket past its time has one holder, and is wiped where it lies")
+            return None
+        }
         return Some(h)
     })
 }
