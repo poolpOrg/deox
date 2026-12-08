@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What a handler sees of the event: a design sketch · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>web-events.md</b></nav>
+<main>
+<h1 id="what-a-handler-sees-of-the-event-a-design-sketch"><a href="#what-a-handler-sees-of-the-event-a-design-sketch">What a handler sees of the event: a design sketch</a></h1>
+<p>Status: proposed. It answers the web persona's survey line "Events and
+imperative bits" with three choices for the user: what a handler is
+given of the event, where the browser's default action is stopped, and
+commands for the focus and the scroll.</p>
+<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/1102">#1102</a>.</p>
+<h2 id="why"><a href="#why">Why</a></h2>
+<p>A std/ui handler makes a message and nothing else:</p>
+<ul>
+<li><code>ui.on(name, m)</code> sends <code>m</code> for any event, pointer and wheel ones
+included;</li>
+<li><code>ui.on_input(f)</code> sends what <code>f</code> makes of the field's text;</li>
+<li><code>ui.on_key(key, m)</code> sends <code>m</code> for one key.</li>
+</ul>
+<p>None of them can say where the pointer was, which button was pressed,
+which keys were held or how far a wheel turned. So a drawing, a drag,
+a shift-click selection or a zoom cannot be written
+(docs/chapters/web.md, "Not there yet").</p>
+<p>Nor can a page stop the browser's own action. Ctrl+S opens the
+browser's save dialog over a page that saves itself; Space scrolls a
+page that uses it. The only defaults std/ui stops are a followed link's
+and a handled form's (std/ui/ui_wasi.js).</p>
+<p>And a page that needs the focus or the scroll writes its own code.
+examples/todo gives the focus to the field being edited with:</p>
+<ul>
+<li>a function in page_wasi.dx that calls the element's <code>focus</code>;</li>
+<li>a stub of it in page_other.dx;</li>
+<li>a <code>Focused</code> message that its update ignores.</li>
+</ul>
+<h2 id="what-is-there-to-build-on"><a href="#what-is-there-to-build-on">What is there to build on</a></h2>
+<p><strong>How an event reaches a handler.</strong> On main, <code>listen_events</code> in
+std/ui/ui_wasi.js hears each event name at the mount, on the way down.
+While the browser dispatches the event it:</p>
+<ul>
+<li>notes the target's path, its <code>value</code> and the event's <code>key</code> in a
+record;</li>
+<li>puts the record in the loop's queue and rings the loop's bell.</li>
+</ul>
+<p>The loop, parked in a promise, resumes in a microtask after the
+dispatch has returned (std/js/js_wasi.js <code>js_next</code>, and the host's
+await in deox_host.js). There it walks the tree along the path and
+calls each handler, then <code>update</code>, then renders in that frame (#1193).</p>
+<p>So <strong>no deox code runs while the browser dispatches the event.</strong>
+Whatever must be decided during the dispatch (<code>preventDefault</code>,
+<code>stopPropagation</code>) is decided by the JavaScript listener, from what it
+was told when the view was last rendered. Only an <code>@export</code> function
+runs on the caller's stack, and std/ui calls none from a listener.</p>
+<p><strong>A record of the event, already written.</strong> The syntax lane's branch
+<code>poolpOrg/web-events</code> (4f70a0dab, 2026-12-07) is local to the shared
+checkout, never pushed, and not merged. It has waited on the choices
+this page puts to the user. It adds:</p>
+<ul>
+<li><code>ui.Event</code>, a plain struct: where the pointer was in the window (<code>x</code>,
+<code>y</code>) and in the element (<code>offset_x</code>, <code>offset_y</code>), <code>button</code>, <code>ctrl</code>,
+<code>shift</code>, <code>alt</code> and <code>meta</code>, <code>key</code>, the target's <code>value</code>, and a wheel's
+<code>dx</code> and <code>dy</code>;</li>
+<li><code>ui.on_event(name, f)</code>, which sends <code>f(e)</code>, and
+<code>ui.on_pointer_down(f)</code>, the first by name;</li>
+<li><code>ui.event()</code>, an empty one for a test to fill.</li>
+</ul>
+<p>The listener copies the event's numbers in one call (<code>event_numbers</code>
+in std/dom, eight numbers in one string) and only for the event names
+that a handler asks it of. Those names get a listener of their own, so
+<code>on_click</code>, <code>on_input</code> and <code>on_key</code> pay nothing for it.
+<code>TestUIEventsBrowser</code> presses on a page as a person does. The branch
+was written before the main lane moved the listeners into ui_wasi.js's
+queue; its claim says how it would sit there (the numbers as fields of
+the EVENT record, read by <code>record_num</code>).</p>
+<h2 id="three-pages-each-way"><a href="#three-pages-each-way">Three pages, each way</a></h2>
+<p>The three pages:</p>
+<ul>
+<li><strong>examples/todo</strong>, which needs the focus and no event;</li>
+<li><strong>a drawing pad</strong>, which needs the pointer's place, a held key and
+the wheel;</li>
+<li><strong>a grid of cells</strong>, as a spreadsheet's, which needs keys with their
+modifiers and must stop the browser's Ctrl+S and the arrows'
+scrolling.</li>
+</ul>
+<p>The shapes:</p>
+<ul>
+<li><strong>A</strong> is the syntax lane's branch as it is.</li>
+<li><strong>B</strong> gives each kind of event a type of its own.</li>
+<li><strong>C</strong> hands the handler the page's event as a <code>js.Value</code>.</li>
+</ul>
+<h3 id="the-drawing-pad"><a href="#the-drawing-pad">The drawing pad</a></h3>
+<p>A, one <code>ui.Event</code> for every kind:</p>
+<pre class="code">ui.el("canvas", [
+    ui.on_event("pointerdown", fn(e) =&gt; Begin(x: e.offset_x, y: e.offset_y)),
+    ui.on_event("pointermove", fn(e) =&gt; To(x: e.offset_x, y: e.offset_y, straight: e.shift)),
+    ui.on("pointerup", End),
+    ui.on_event("wheel", fn(e) =&gt; Zoom(by: e.dy)),
+], [])</pre>
+<p>B, a type for each kind:</p>
+<pre class="code">ui.el("canvas", [
+    ui.on_pointer("pointerdown", fn(p: ui.Pointer) =&gt; Begin(x: p.offset_x, y: p.offset_y)),
+    ui.on_pointer("pointermove", fn(p: ui.Pointer) =&gt; To(x: p.offset_x, y: p.offset_y, straight: p.keys.shift)),
+    ui.on("pointerup", End),
+    ui.on_wheel(fn(w: ui.Wheel) =&gt; Zoom(by: w.dy)),
+], [])</pre>
+<p>C, the page's event:</p>
+<pre class="code">ui.el("canvas", [
+    ui.on_raw("pointermove", fn(ev: js.Value) =&gt; To(
+        x: ev.get("offsetX").as_float() or 0.0,
+        y: ev.get("offsetY").as_float() or 0.0,
+        straight: ev.get("shiftKey").as_bool() or false)),
+    ui.on_raw("wheel", fn(ev: js.Value) =&gt; Zoom(by: ev.get("deltaY").as_float() or 0.0)),
+], [])</pre>
+<p>The update is the same for A and B, and plain: a test sends <code>To(x: 3.0,
+y: 4.0, straight: true)</code>. In C the handler itself reads the page. A
+test of the view's handlers needs a page, and reading a field after
+the dispatch is a call into JavaScript each.</p>
+<h3 id="the-grid"><a href="#the-grid">The grid</a></h3>
+<p>The arrows move the selection, Shift with an arrow extends it, Ctrl+S
+saves and Ctrl+Z undoes. The default of each must be stopped: the
+arrows would scroll the page, and Ctrl+S would open the browser's save
+dialog.</p>
+<p>A:</p>
+<pre class="code">ui.div([
+    ui.attr("tabindex", "0"),
+    ui.on_event("keydown", fn(e) =&gt; Key(name: e.key, shift: e.shift, ctrl: e.ctrl || e.meta)),
+    ui.prevent_keys(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Mod+s", "Mod+z"]),
+], cells(g))</pre>
+<p>B:</p>
+<pre class="code">ui.div([
+    ui.attr("tabindex", "0"),
+    ui.on_keyboard("keydown", fn(k: ui.Keyboard) =&gt; Key(name: k.key, shift: k.keys.shift, ctrl: k.keys.ctrl || k.keys.meta)),
+    ui.prevent_keys(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Mod+s", "Mod+z"]),
+], cells(g))</pre>
+<p>C:</p>
+<pre class="code">ui.div([
+    ui.attr("tabindex", "0"),
+    ui.on_raw("keydown", fn(ev: js.Value) =&gt; Key(
+        name: ev.get("key").as_string() or "",
+        shift: ev.get("shiftKey").as_bool() or false,
+        ctrl: (ev.get("ctrlKey").as_bool() or false) || (ev.get("metaKey").as_bool() or false))),
+    ui.prevent_keys(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Mod+s", "Mod+z"]),
+], cells(g))</pre>
+<p><code>ui.prevent_keys</code> is the same line in all three: the default is
+stopped by the listener, during the dispatch, whatever the shape (the
+second choice, below). In C the handler could call <code>preventDefault</code> on
+the event, but too late: by the time the handler runs, the browser has
+acted.</p>
+<h3 id="examplestodo"><a href="#examplestodo">examples/todo</a></h3>
+<p>The list needs no event: its handlers stay <code>on_click</code>, <code>on_input</code>,
+<code>on_enter</code>, <code>on_key("Escape", …)</code> and <code>on("blur", …)</code> in every shape.
+What changes is the focus, with the third choice:</p>
+<pre class="code">// today: todo.dx
+Edit(id) =&gt; {
+    t.editing = Some(id)
+    return ui.task(fn() =&gt; focus(f"edit-{id}"))   // focus() is in page_wasi.dx,
+}                                                 // a stub in page_other.dx,
+Focused =&gt; { }                                    // and a message for nothing
+
+// with a focus command
+Edit(id) =&gt; {
+    t.editing = Some(id)
+    return ui.focus(f"edit-{id}")
+}</pre>
+<p><code>ui.focus</code> runs after the render that follows the update, so the field
+it names exists. page_wasi.dx's <code>focus</code>, page_other.dx's stub and the
+<code>Focused</code> message go.</p>
+<h2 id="what-each-costs"><a href="#what-each-costs">What each costs</a></h2>
+<p><strong>Page bytes.</strong> Measured on 2026-12-08 with the deox of each commit:
+<code>deox web</code>, the module gzipped with <code>gzip -9</code>.</p>
+<table>
+<thead>
+<tr><th>page</th><th style="text-align:right">without A (4f70a0dab's parent)</th><th style="text-align:right">with A (4f70a0dab)</th></tr>
+</thead>
+<tbody>
+<tr><td>examples/todo, which hears no whole event</td><td style="text-align:right">205,580</td><td style="text-align:right">210,533</td></tr>
+<tr><td>the events page, with <code>on("pointerdown", …)</code> in place of <code>on_pointer_down</code></td><td style="text-align:right"></td><td style="text-align:right">171,935</td></tr>
+<tr><td>the events page as written, with <code>on_pointer_down</code></td><td style="text-align:right"></td><td style="text-align:right">172,142</td></tr>
+</tbody>
+</table>
+<ul>
+<li><strong>A.</strong> A page that uses <code>on_event</code> pays about 0.2 KB more than one
+that does not (207 bytes). But every page pays about 5 KB (4,953
+bytes, 2.4% of todo's) whether it uses it or not. The branch's
+copying and parsing is reached from the loop for every page, so the
+compiler keeps it. Merging A should make that code reached only
+through <code>on_event</code>, so that the 5 KB goes to the pages that ask.
+The handler <code>on_event</code> makes would decode the record itself, so
+that only a page that names <code>on_event</code> keeps the decoding (the main
+lane's way). These figures are of the branch's own commit. Main's pages are
+smaller since (docs/web-page-size.md), and the merge measures again.</li>
+<li><strong>B.</strong> A's code, plus one struct, one constructor function and one
+copying path a kind (pointer, keyboard, wheel). Not measured:
+more than A by each type's struct, its constructor and its copying
+code.</li>
+<li><strong>C.</strong> Nothing copied, but each field read is a call into JavaScript
+and a string or a number crossing back. The event must be kept alive
+in the page's table of values until the loop has taken it, and
+released after. That is a host change of its own; today a <code>js.Value</code>
+outlives nothing it is not held by.</li>
+</ul>
+<p><strong>Time, per event.</strong></p>
+<ul>
+<li><strong>A and B:</strong> one call into JavaScript for an event that a handler asks
+for, made while the browser dispatches it, and none for the others.</li>
+<li><strong>C:</strong> none at dispatch, and one call a field at the handler.</li>
+</ul>
+<p>A <code>pointermove</code> comes 60 to 120 times a second, so A's one call is the
+cheaper of the two as soon as a handler reads two fields.</p>
+<p><strong>The host's work.</strong></p>
+<ul>
+<li><strong>A:</strong> the numbers as fields of main's EVENT record, read by a reader
+of their own (the branch's claim says how).</li>
+<li><strong>B:</strong> A's, with the fields a kind has.</li>
+<li><strong>C:</strong> a lifetime for the event as a <code>js.Value</code>, which nothing in the
+host has now.</li>
+</ul>
+<h2 id="the-choices-for-the-user"><a href="#the-choices-for-the-user">The choices for the user</a></h2>
+<ol>
+<li>
+<p><strong>What a handler is given.</strong></p>
+<ul>
+<li>(A) One <code>ui.Event</code> for every kind, a plain value, copied at the
+dispatch for the names that ask. Written, with a browser test, on
+the syntax lane's branch.</li>
+<li>(B) A type a kind: <code>ui.Pointer</code>, <code>ui.Keyboard</code>, <code>ui.Wheel</code>, and
+<code>on_pointer</code>, <code>on_keyboard</code>, <code>on_wheel</code>.</li>
+<li>(C) The page's event as a <code>js.Value</code>.</li>
+</ul>
+<p><em>Recommended: A.</em> It is written and tested, a handler stays a
+function from a plain value to a message, a test makes one with
+<code>ui.event()</code>, and its cost falls only on the event names that ask
+for it. B's types say which fields a kind has, but the browser's
+events share most of them (a wheel event is a pointer event with
+deltas), and three types cost more code for that. C's handlers read
+the page, which is what std/ui's handlers are kept from doing, and
+its event outlives its dispatch in a table the host does not have.
+A field the record lacks (pressure, tilt, a touch's list) is added
+to the record when a page needs it.</p>
+</li>
+</ol>
+<ol>
+<li>
+<p><strong>Where the default is stopped.</strong></p>
+<ul>
+<li>(D) By the view, during the dispatch: an attribute such as
+<code>ui.prevent(name)</code>, and <code>ui.prevent_keys(keys)</code> for the keys
+named, so that typing is not stopped with them. It is decided at
+the last render, so it can depend on the state ("stop the form's
+submission while a field is invalid").</li>
+<li>(E) By the handler, at the event. That needs deox code to run
+while the browser dispatches the event, which std/ui does not do
+(the loop resumes after the dispatch). It means calling an
+<code>@export</code> from the listener and the update with it, on the
+dispatch's stack, beside the loop's task.</li>
+</ul>
+<p><em>Recommended: D,</em> as the main lane, std/ui's owner, recommends too.</p>
+<ul>
+<li>It is the only one the loop's design allows without running the
+update on another stack.</li>
+<li>A handler stays a function to a message.</li>
+<li>The tree stays data, which the erased-handler core of
+docs/web-page-size.md wants, and the diff patches the flag as any
+other.</li>
+<li>"Only when the field is invalid" needs no handler: the view is
+built again after every update, so the attribute is computed from
+the model (<code>if model.invalid { ui.prevent("submit") }</code>). The input
+events have updated the model before the submission fires.</li>
+<li>The one case it misses is a decision that depends on the
+submitting event's own data. That would be the reason for E
+later, not now.</li>
+</ul>
+<p><code>stopPropagation</code> is a question for std/ui alone: its listener is
+the mount's, and std/ui walks the tree to the target itself. So a
+"this handler only" attribute, <code>ui.stop(name)</code>, would end that walk
+at the element, with no DOM call. Listeners outside the mount (the
+page's own, <code>ui.on_window</code>'s) still hear the event.</p>
+<p><code>ui.prevent_keys</code> names keys as the event's <code>key</code> does, a modifier
+before it with <code>+</code>: <code>Ctrl+s</code>, <code>Shift+Tab</code>. <code>Mod</code> is Cmd on macOS and
+Ctrl elsewhere, so <code>Mod+s</code> is the save key on each.</p>
+</li>
+</ol>
+<ol>
+<li>
+<p><strong>Focus and scroll.</strong></p>
+<ul>
+<li>
+<p>(F) Commands, as <code>ui.push_url</code> and <code>ui.after</code> are: <code>ui.focus(id)</code>,
+<code>ui.blur(id)</code> and <code>ui.scroll_into_view(id)</code>. Their shape, as the
+main lane would have it:</p>
+<ul>
+<li><code>id</code> is the element's id attribute, <code>ui.id(...)</code>, looked up in
+the page as examples/todo's focus does now;</li>
+<li>each runs after the turn's patch, so an element the update just
+made exists;</li>
+<li>an id that is not there is ignored, not a panic, since the same
+update may have dropped it;</li>
+<li>with <code>push_url</code> and <code>after</code>, they run in the order the update
+returned them, all after the patch.</li>
+</ul>
+</li>
+<li>(G) Nothing in std/ui: a page writes its own, as examples/todo
+does today.</li>
+</ul>
+<p><em>Recommended: F.</em> examples/todo loses a function, a stub and a
+message, and every page that edits in place needs the focus.</p>
+</li>
+</ol>
+<h2 id="merging-the-branch-as-it-is"><a href="#merging-the-branch-as-it-is">Merging the branch as it is</a></h2>
+<p>The syntax lane's branch is most of choice 1's A. What it would take to
+land:</p>
+<ul>
+<li>
+<p><strong>Main's listeners, rebuilt onto.</strong> std/ui has moved on main since
+the branch was cut on 7 December. A dry merge of its tip onto main
+(<code>git merge-tree</code>) conflicts in std/ui/app.dx, run_wasi.dx, ui.dx and
+ui_test.dx, and in cmd/deox/ui_browser_test.go. Those are the files
+the main lane's listener rewrite touched, so the syntax lane would
+rebuild the listener part on it rather than resolve them by hand:</p>
+<ul>
+<li><code>listen_events</code> is told which names a handler wants whole;</li>
+<li>the EVENT record of such a name carries <code>x</code>, <code>y</code>, <code>offset_x</code>,
+<code>offset_y</code>, <code>button</code>, the modifier keys, <code>dx</code> and <code>dy</code>;</li>
+<li>a reader of its own, <code>record_num</code>, reads them;</li>
+<li>the loop's <code>take</code> builds the event from the record.</li>
+</ul>
+<p><code>dom.event_fields</code> then goes.</p>
+</li>
+<li><strong>#608's ownership changes since.</strong> #1169 removed <code>own</code> where it is
+inferred in std/ui, so <code>on_event</code> and <code>on_pointer_down</code> drop theirs,
+as the branch's claim notes.</li>
+<li>
+<p><strong>Its tests,</strong> run again on main:</p>
+<ul>
+<li><code>TestUIEventsBrowser</code>, in each browser of <code>uiBrowsers</code>;</li>
+<li>std/ui's own tests;</li>
+<li>the page size, measured above, with the 5 KB that every page now
+pays moved to the pages that use it.</li>
+</ul>
+</li>
+</ul>
+<p>That is a port of one listener onto main's, not a design. The branch
+left out, on purpose, everything choices 2 and 3 cover:
+<code>preventDefault</code>, <code>stopPropagation</code>, the focus and the scroll. It also
+left out pointer capture, which a drag that leaves its element would
+want next. So the
+recommendation for choices 1 to 3 together is: **finish and merge A
+as written, then add the defaults (choice 2) and the commands
+(choice 3) on top.** The user's answer to choice 1 can be a yes to
+code that exists.</p>
+<h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
+<ol>
+<li><strong>The record, on main.</strong> The syntax lane's branch, merged onto
+main's queue of records: the numbers as fields of EVENT, read once.
+Test: <code>TestUIEventsBrowser</code>, as on the branch.</li>
+<li><strong>The defaults.</strong> <code>ui.prevent</code>, <code>ui.prevent_keys</code> and <code>ui.stop</code>:
+attributes the patch list carries to the listener, which checks them
+during the dispatch. Test: a page whose Ctrl+S, arrows and Space
+are stopped and whose typing is not, in each browser of
+<code>uiBrowsers</code>.</li>
+<li><strong>Focus and scroll.</strong> The three commands, and examples/todo without
+its own focus. Test: TestTodoBrowser as it is, which checks where the
+focus is.</li>
+</ol>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

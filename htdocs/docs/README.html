@@ -149,6 +149,7 @@ has a <em>Done</em> paragraph: what was built and which tests hold it.</p>
 <tr><td><a href="web-asyncify.html">Asyncify where it is needed</a></td><td></td><td>a sketch, not built, and not to be built as first written: the proof it counted on does not hold (see "What the compiler already knows").</td><td></td></tr>
 <tr><td><a href="web-client.html">A page's HTTP client</a></td><td><a href="https://github.com/poolpOrg/deox/issues/1102">#1102</a></td><td>step 1 is built: <code>std/web</code> sends any method with headers and a body, gives the status, headers and URL of the response, and ends a request with a timeout, a context or a stop channel, shaped as std/net/http's client is; step 4 is built too: <code>web.dial</code> opens a WebSocket in a page, shaped as std/net/websocket's.</td><td>2 of 4</td></tr>
 <tr><td><a href="web-event-loop.html">WebAssembly without JSPI</a></td><td><a href="https://github.com/poolpOrg/deox/issues/83">#83</a></td><td>built (issue #83): steps 1 to 4 are done; since #467 CI loads the page in WebKitGTK and Safari too (docs/js.md).</td><td>4 of 4</td></tr>
+<tr><td><a href="web-events.html">What a handler sees of the event</a></td><td><a href="https://github.com/poolpOrg/deox/issues/1102">#1102</a></td><td>proposed.</td><td>0 of 3</td></tr>
 <tr><td><a href="web-page-size.html">A page's size</a></td><td><a href="https://github.com/poolpOrg/deox/issues/1102">#1102</a></td><td>a measurement, with nothing built.</td><td></td></tr>
 </tbody>
 </table>
