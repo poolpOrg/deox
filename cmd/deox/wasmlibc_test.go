@@ -141,10 +141,23 @@ func TestWebPageBudget(t *testing.T) {
 // TestWebPageBudget, and the budget is CI's. A page pays it once per
 // component type it has; the run loop and the diff are not in it,
 // since they are made once, for the page's own messages.
+//
+// What a name cannot show: a closure is named by its number
+// (dxc_fn12), not by the instance it was written in, so one made in a
+// generic function instantiated for a child type, as map's lift of an
+// input's handler is, and its environment's drop (dxc_env12_drop),
+// count for no type here. uinestedCodeBudget, on the module's whole
+// code, is what holds them: a change that moves a type's code into
+// closures lowers its figure here and not the module's.
 var childTypeBudget = map[string]int{
 	"CounterMsg": 32900,
 	"TeamMsg":    49000,
 }
+
+// The most code the uinested module may have, closures and code shared
+// by every type included: CI's figure when the budget was set, 381,034
+// bytes, plus about one percent.
+const uinestedCodeBudget = 384900
 
 // TestUIChildTypeBudget holds the code a child component's message
 // type costs a page to its budget, so that a component is not paid for
@@ -175,7 +188,10 @@ func TestUIChildTypeBudget(t *testing.T) {
 	for _, n := range sizes {
 		total += n
 	}
-	t.Logf("the module's code: %d bytes in %d functions", total, len(sizes))
+	t.Logf("the module's code: %d bytes in %d functions, budget %d", total, len(sizes), uinestedCodeBudget)
+	if total > uinestedCodeBudget {
+		t.Errorf("the uinested module has %d bytes of code, over its budget of %d: a page with child components grew, perhaps in closures, which no type's figure counts; say why in docs/web-page-size.md and raise the budget in the same PR (wasmlibc_test.go)", total, uinestedCodeBudget)
+	}
 	for _, ty := range []string{"CounterMsg", "TeamMsg", "Msg"} {
 		sum, count := 0, 0
 		for name, n := range sizes {
