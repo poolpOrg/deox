@@ -938,7 +938,9 @@ interface value, whose type is known already (a <code>match</code> or <code>as</
 what is meant); a <code>T</code> that does not implement the interface, since no
 box holds one; the interface itself; a <code>T</code> whose type arguments carry
 units, which a box does not keep; and outside its own package a <code>T</code>
-with a field marked <code>@secret</code> (§3.8), as reflection is. A type
+with any field marked <code>@secret</code> (§3.8), private ones included: stricter
+than reflection, which reaches only the fields it could name, since a
+downcast hands over the whole value. A type
 parameter <code>T</code>, a function's or a generic type's, is checked in each
 instance where the instance is made.</p>
 <p>An interface value is given where another interface is wanted when its
