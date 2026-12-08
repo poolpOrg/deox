@@ -20,7 +20,9 @@ import "os"
 import "strings"
 import "time"
 
-let sizes = [64, 1024, 16384, 1048576]
+// 511 and 1400 bytes are not whole turns of the AES-GCM kernels, 32
+// blocks: their tails stay measured (#1248).
+let sizes = [64, 511, 1024, 1400, 16384, 1048576]
 
 // What crypto.c computes in the same order: the bulk algorithms at
 // each size, then the operations.

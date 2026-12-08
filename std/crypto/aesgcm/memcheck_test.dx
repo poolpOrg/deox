@@ -7,7 +7,7 @@ import "internal/ct"
 // stitched kernels reduce between groups and the four-block one ends
 // the message. Which kernels run is the CPU's as Valgrind reports it.
 @test fn memcheck_seal_and_open() {
-    for n in [0, 1, 15, 16, 17, 63, 64, 65, 300, 1100] {
+    for n in [0, 1, 15, 16, 17, 63, 64, 65, 300, 511, 513, 1100] {
         for v in 0..2 {
             let a = if v == 0 { algorithm() } else { algorithm128() }
             let key = ct.bytes(1, a.key_size)

@@ -154,6 +154,24 @@ fn two_passes(c: Cipher, nonce: string, plaintext: string, aad: string) -> strin
     }
 }
 
+// seal and open at every length up to two turns of the stitched
+// kernels and a part of one, against the two passes: every length of
+// the last block and of the four-block kernel's last turn (#1248, step
+// 2).
+@test fn seal_and_open_agree_at_every_length() {
+    for kl in [16, 32] {
+        let c = new(noise_bytes(u32.truncate(kl + 4), kl as int)) or panic("key")
+        for len in 0..1100 as int {
+            let pt = noise_bytes(u32.truncate(len + 11), len)
+            let aad = noise_bytes(u32.truncate(len), len % 3 * 7)
+            let nonce = noise_bytes(u32.truncate(len + 5), 12)
+            let sealed = c.seal(nonce, pt, aad) or panic("seal")
+            assert(sealed == two_passes(c, nonce, pt, aad), f"seal of {len} bytes under a key of {kl}")
+            assert((c.open(nonce, sealed, aad) or "") == pt, f"open of {len} bytes under a key of {kl}")
+        }
+    }
+}
+
 // The stitched loop stops where the low 32 bits of the counter would
 // wrap, and the rest goes on from there.
 @test fn seal_stops_where_the_counter_wraps() {

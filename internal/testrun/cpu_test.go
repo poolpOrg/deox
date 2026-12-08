@@ -164,7 +164,7 @@ var cpuKernels = []struct {
 	{"crypto/aes", []string{"", "-avx512", "-vaes", "-aes", "none"}, "paths_agree_at_every_size"},
 	{"crypto/internal/polyval", []string{"", "-avx512", "-vclmul", "-clmul", "none"}, "paths_agree_at_every_length"},
 	{"crypto/aesgcmsiv", []string{"", "-avx512", "-vaes,-vclmul", "-clmul", "-aes", "none"}, "ctr_paths_agree_at_every_length"},
-	{"crypto/aesgcm", []string{"", "-avx512", "-vaes,-vclmul", "-aes", "-clmul", "-aes,-clmul"}, "seal_agrees_with_two_passes"},
+	{"crypto/aesgcm", []string{"", "-avx512", "-vaes,-vclmul", "-aes", "-clmul", "-aes,-clmul"}, "seal_agrees_with_two_passes|seal_and_open_agree_at_every_length"},
 	{"crypto/internal/aesgcm_hw", []string{"", "-avx512", "none"}, "gcm_opens_what_it_seals|the_key_expansion_is_fips_197_s_everywhere"},
 	{"crypto/internal/chacha", []string{"", "-avx512", "-avx512,-avx2", "none"}, "paths_agree_on_every_group"},
 	{"crypto/chacha20", []string{"", "-avx512", "-avx512,-avx2"}, "four_blocks_at_once_are_four_blocks"},
