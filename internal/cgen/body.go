@@ -5855,6 +5855,11 @@ func (g *Gen) floatBits(to, from types.Type, v, conv string) string {
 // unread, record and all. The file is named relative to the directory
 // the build runs in when it is below it, else by its base name.
 func (g *Gen) site(pos token.Pos) string {
+	if g.repl != nil {
+		// A session's file is the REPL's own, numbered by its lines, not
+		// by the inputs the reader typed: the values say enough.
+		return "((const dx_site *)0)"
+	}
 	file := "?"
 	if g.fn != nil && g.fn.srcFile != "" {
 		file = siteFile(g.fn.srcFile)
