@@ -513,12 +513,18 @@ fn with_trailers(status: int, body: string, pairs: string) -> http.Response {
 }
 
 @test fn control_frames_without_end_are_cut_off() {
-    for kind in ["ping", "settings", "priority"] {
+    for kind in ["ping", "ping ack", "settings", "priority"] {
         let mut r = rig()
         let mut sent = 0
         while !r.c.dead && sent < 5000 {
             if kind == "ping" {
                 r.c.feed(frame(frame_ping, 0, 0, "abcdefgh"))
+            } else if kind == "ping ack" {
+                // ACKs of PINGs the server never sent (hunt-17, H17-1):
+                // counted, and not kept, so they cost the server nothing
+                // while they last.
+                r.c.feed(frame(frame_ping, flag_ack, 0, "abcdefgh"))
+                assert(r.c.ping_acks.len() == 0, "a server keeps an ACK it did not ask for")
             } else if kind == "settings" {
                 r.c.feed(setting(setting_max_frame_size, 16384))
             } else {

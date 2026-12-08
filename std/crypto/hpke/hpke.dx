@@ -45,7 +45,17 @@
 // seed of 64 bytes (d and z) and the encapsulation key, and for
 // MLKEM768-X25519 a seed of 32 and a public key of 1216. A context's
 // sequence number is its own; a message opened out of order fails.
-// Nothing here is wiped from memory.
+//
+// What is wiped: a Context holds its key, base nonce and exporter
+// secret in arrays of its own, zeroed when it is dropped; the key
+// schedule's secret and the strings it expands are wiped once copied
+// into the Context, an expansion's error too; and the copy of a key
+// made for each seal, open or export is wiped after it. What is not:
+// inside the KEM, the Diffie-Hellman outputs, the extracted key, the
+// shared secret and the ephemeral private key; the one-stage KDF's
+// input; the keys, pre-shared key and plaintext the caller passes,
+// which are the caller's; what export returns; and what the AEAD and
+// KDF packages hold during a call.
 
 import "crypto/aead"
 import "crypto/aesgcm"

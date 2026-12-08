@@ -29,7 +29,9 @@
 // than Options.max_message, 1 MiB unless set otherwise, or a frame
 // longer than max_frame, ends the connection with TooLarge and the
 // close code 1009 before it is held in memory; the limit holds for a
-// compressed message's size once decompressed. Text that is not UTF-8
+// compressed message's size once decompressed, and counts a frame
+// shorter than frame_cost bytes as that many, so that a message cannot
+// be held in a flood of small or empty frames. Text that is not UTF-8
 // ends it with 1007; a reserved bit or opcode, a control frame that is
 // fragmented or longer than 125 bytes, a frame masked the wrong way
 // round, a length not in its shortest form or a close code that may
@@ -213,7 +215,9 @@ pub struct Options {
     /// Messages shorter than this go out uncompressed.
     pub compress_min: int
     /// The longest message read, after decompression; past it the
-    /// connection ends with TooLarge.
+    /// connection ends with TooLarge. A frame of a message shorter than
+    /// frame_cost (64 bytes) counts as that many, so a message is read
+    /// in at most max_message / 64 frames.
     pub max_message: int
     /// The longest frame read; past it the connection ends with
     /// TooLarge. A message may still come in any number of frames.
@@ -269,6 +273,12 @@ fn from_io(e: io.Error) -> Error {
         _         => Io(err: e)
     }
 }
+
+/// The least a frame of a message costs against max_message, whatever
+/// its payload: the memory its piece is held in until the message is
+/// whole. Without it, empty continuation frames would be free and a
+/// message could be held in any number of them.
+pub let frame_cost: int = 64
 
 /// The defaults: same-origin only, no subprotocol, no compression,
 /// messages and frames of up to 1 MiB, every message written as one
@@ -777,7 +787,10 @@ fn (c: mut Conn) take(h: Header, payload: string) -> Message?! {
     // A text message is checked as its frames come, so that one that
     // goes wrong ends there and not megabytes later.
     if c.kind == op_text && !c.packed && !c.text.feed(payload) { return Err(InvalidUtf8) }
-    c.held += payload.len()
+    // Each frame costs its bytes, and at least frame_cost, so that a
+    // message in many small or empty frames is held to max_message as
+    // one in a few large ones is (hunt-17, H17-2).
+    c.held += if payload.len() > frame_cost { payload.len() } else { frame_cost }
     c.frags.push(payload)
     if !h.fin { return Ok(None) }
     let mut data = if c.frags.len() == 1 { (c.frags.get(0) or "") } else { strings.join(c.frags, "") }
