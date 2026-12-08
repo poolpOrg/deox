@@ -2543,7 +2543,7 @@ func (g *Gen) genSortInline(ci *checker.CallInfo, lit *ast.FuncLit) {
 	g.sortN++
 	name := fmt.Sprintf("dxs_site%d", g.sortN)
 	fmt.Fprintf(&g.funcs, "static inline bool %s_less(void *ctx, const %s *a, const %s *b) { %s *f = ctx; return %s(f->env, *a, *b); }\n", name, ct, ct, fnT, thunk)
-	fmt.Fprintf(&g.funcs, "DX_DEFINE_SORT_DIRECT(%s, %s, %s_less)\n\n", name, ct, name)
+	fmt.Fprintf(&g.funcs, "DX_DEFINE_SORT_DIRECT(%s, %s, %s_less, %d)\n\n", name, ct, name, sortWipe(g.subst(recvT.Args[0])))
 	fmt.Fprintf(&g.protos, "static void %s(%s *a, dx_size n, void *ctx);\n", name, ct)
 	less := g.tmp("less")
 	g.w("%s %s = %s;", fnT, less, fv)

@@ -1864,8 +1864,14 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 			case "Map":
 				// Counted as a list's buffer is: the entries, with the
 				// header in front of them (dx_list_alloc).
-				fmt.Fprintf(sb, "\tif (dx_list_dec(%s.ents)) {\n\tfor (dx_size i = 0; i < %s.cap; i++) { if (%s.used[i]) { %s %s } }\n\tdx_list_free(%s.ents); free(%s.used);\n\t}\n",
-					path, path, path, g.dropStmt(x.Args[0], path+".ents[i].key"), g.dropStmt(x.Args[1], path+".ents[i].val"), path, path)
+				// The entries are wiped before the table is freed when its
+				// values store secrets, as a List's buffer is.
+				wipe := ""
+				if types.StoresSecret(x.Args[1]) || types.StoresSecret(x.Args[0]) {
+					wipe = fmt.Sprintf("dx_rt_wipe(%s.ents, %s.cap * sizeof *%s.ents); ", path, path, path)
+				}
+				fmt.Fprintf(sb, "\tif (dx_list_dec(%s.ents)) {\n\tfor (dx_size i = 0; i < %s.cap; i++) { if (%s.used[i]) { %s %s } }\n\t%sdx_list_free(%s.ents); free(%s.used);\n\t}\n",
+					path, path, path, g.dropStmt(x.Args[0], path+".ents[i].key"), g.dropStmt(x.Args[1], path+".ents[i].val"), wipe, path, path)
 			case "Mutex":
 				fmt.Fprintf(sb, "\tif (dx_dec(&%s.p->hdr)) { %s dx_mutex_destroy(&%s.p->mu); free(%s.p); }\n", path, g.dropStmt(x.Args[0], path+".p->val"), path, path)
 			case "AtomicInt":

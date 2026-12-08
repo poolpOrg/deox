@@ -1895,7 +1895,9 @@ static inline bool dx_all_zero(const void *p, dx_size n) {
 		while (j > lo_ && LESS(ctx, &x, &a[j - 1])) { a[j] = a[j - 1]; j--; } \
 		a[j] = x; \
 	}
-#define DX_SORT_BODY(T, LESS) \
+/* WIPE is 1 for elements that store secrets: the merge scratch, which
+ * holds copies of them all, is wiped before it is freed. */
+#define DX_SORT_BODY(T, LESS, WIPE) \
 	if (n < 2) return; \
 	if (n <= DX_SORT_RUN) { \
 		/* One run at most: by insertion, with nothing allocated, as a \
@@ -1966,17 +1968,18 @@ static inline bool dx_all_zero(const void *p, dx_size n) {
 		T *t_ = src; src = dst; dst = t_; \
 	} \
 	if (src != a) __builtin_memcpy(a, src, (size_t)n * sizeof(T)); \
+	if (WIPE) dx_rt_wipe(tmp, (size_t)n * sizeof(T)); \
 	free(tmp); \
 	free(ends);
 /* The comparison through a pointer: for a comparator the backend cannot
  * name. */
-#define DX_DEFINE_SORT(name, T) \
-static void name(T *a, dx_size n, bool (*less)(void *, const T *, const T *), void *ctx) { DX_SORT_BODY(T, less) }
+#define DX_DEFINE_SORT(name, T, WIPE) \
+static void name(T *a, dx_size n, bool (*less)(void *, const T *, const T *), void *ctx) { DX_SORT_BODY(T, less, WIPE) }
 /* The comparison as a direct call to the static function LESS, which
  * the C compiler then inlines: for a sort whose comparator is a closure
  * literal at the call site. */
-#define DX_DEFINE_SORT_DIRECT(name, T, LESS) \
-static void name(T *a, dx_size n, void *ctx) { DX_SORT_BODY(T, LESS) }
+#define DX_DEFINE_SORT_DIRECT(name, T, LESS, WIPE) \
+static void name(T *a, dx_size n, void *ctx) { DX_SORT_BODY(T, LESS, WIPE) }
 
 void dx_sort(void *items, dx_size n, dx_size elem_size,
 	bool (*less)(void *ctx, const void *a, const void *b), void *ctx);
