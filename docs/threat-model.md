@@ -243,11 +243,17 @@ By promise, the timing tests in the table. Beyond them, by kind:
   key, the IV, the header protection key, and ChaCha20's keys) when a
   level is dropped, at a key update and at the connection's end. Under
   an AES suite, the two cipher states of `quic.Keys`, the AEAD's
-  `aesgcm.Cipher` and the header protection's `aes.Cipher`, are not
-  (`Keys.wipe`, std/net/quic/protect.dx). The fix waits on a decision
-  about keyed types: how a value that holds a key schedule and has
-  boxes to drop is wiped, by a drop that wipes or by secret-typed
-  lanes throughout.
+  `aesgcm.Cipher` and the header protection's `aes.Cipher`, are each
+  in a box that copies of the Keys share (#1330): the box holds
+  secrets (the bitsliced round keys), so it is zeroed when its last
+  holder lets it go, the inline round keys, H and its inline powers
+  with it, and so are the AES-NI and ARMv8 round keys the `aes.Cipher`
+  boxes. Still freed without a wipe: the schedule of the 256- and
+  512-bit kernels and GHASH's wide powers (`aesgcm_hw.Keys`,
+  `aesgcm_hw.Powers`, public lanes), here as in any `aesgcm.Cipher`.
+  The fix for those waits on a decision about keyed types: how a value
+  that holds a key schedule and has boxes to drop is wiped, by a drop
+  that wipes or by secret-typed lanes throughout.
 - **The 512-bit kernels in CI.** CI's runners have no AVX-512, so
   the 512-bit kernels of AES-GCM (`ctr512`, `seal512`, `ghash512`,
   `ctrle512`), ChaCha20 (`blocks16`) and Poly1305 (`poly8`) do not run

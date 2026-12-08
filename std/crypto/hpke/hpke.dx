@@ -613,7 +613,8 @@ fn encap(kem: Kem, pk_r: string, ikm_e: string, sk_s: string) -> (string, string
     }
     let shared = extract_and_expand(kem, d, context)
     forget(&d)
-    return Ok((shared?, pk_e))
+    let secret = shared?
+    return Ok((secret, pk_e))
 }
 
 // Decap and AuthDecap: the shared secret. pk_s is empty for Decap.
@@ -795,7 +796,10 @@ fn sender_with(s: Suite, pk_r: string, info: string, opts: Options, ikm_e: strin
     let mut shared = secret
     let c = key_schedule(s, mode(opts.psk.len() > 0, auth), shared, info, opts.psk, opts.psk_id)
     forget(&shared)
-    return Ok((enc, c?))
+    // Bound before the tuple is built: a ? inside the tuple, after a
+    // value moved into it, leaves that value unfreed on its way out.
+    let ctx = c?
+    return Ok((enc, ctx))
 }
 
 /// The recipient's side of an exchange: the context that opens what

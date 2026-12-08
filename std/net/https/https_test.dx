@@ -544,3 +544,14 @@ fn counting_plain(l: net.Listener, seen: sync.AtomicInt) {
     c.close()
     return Ok
 }
+
+// A Content-Length of any length is read without overflow: a 19-digit
+// one on a 304, whose framing is not read, overflowed in Incoming.text
+// and the panic ended the client (hunt-18).
+@test fn a_size_past_an_int_reads_as_the_largest() {
+    assert(parse_size("12345") == 12345, "a size")
+    assert(parse_size("9223372036854775807") == int.max, "int.max itself")
+    assert(parse_size("9999999999999999999") == int.max, "19 digits")
+    assert(parse_size("1" + strings.repeat("0", 40)) == int.max, "41 digits")
+    assert(parse_size("12a") == int.max, "not digits")
+}
