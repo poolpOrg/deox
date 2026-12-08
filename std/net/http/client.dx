@@ -1,0 +1,549 @@
+// http's client: the connections it dials, the requests it sends and
+// the bodies it opens (the package overview, in http.dx). Built where
+// the system has a network; http's messages build everywhere.
+
+@build(os != "none" && os != "wasi")
+import "context"
+import "io"
+import "net"
+import "sync"
+import "task"
+import "time"
+import "net/url"
+
+// ---------------------------------------------------------------------------
+// Client
+
+/// A client: how many redirects it follows, what it calls itself, how
+/// long it waits and how much it reads.
+pub struct Client {
+    /// How many redirects one request may follow; one more fails with
+    /// TooManyRedirects, so 0 refuses them all.
+    pub max_redirects: int
+    /// The User-Agent sent when the request sets none; "" sends none.
+    pub user_agent: string
+    /// How long one call may take from its first connection to the end of
+    /// its last response, redirects included; then it fails with Timeout.
+    /// Zero or less is no timeout: the call ends only with the stop
+    /// channel or the context it was given, if any.
+    pub timeout: time.Duration
+    /// How long a body that open returned may go without a byte while
+    /// its reader waits for one: past it the read fails with Timeout. A
+    /// reader that is not reading is not waiting, so a body read slowly
+    /// stays open for as long as its reader likes. Only bytes received
+    /// end a wait: a request body still being sent once the head is in,
+    /// which HTTP/2 and HTTP/3 under https allow, is not progress. Zero
+    /// or less is no limit but the stop. HTTP/2's and HTTP/3's under
+    /// https keep the same, by the same name (hunt-18).
+    ///
+    /// A response that may stay silent for longer, an event stream, a
+    /// long poll or a server's stream of messages, is opened with
+    /// open_stream, which spares that body alone: the client keeps its
+    /// read_timeout for every other. https.Client has the same.
+    pub read_timeout: time.Duration
+    /// How much of a response is read: past these the call fails with
+    /// HeadersTooLarge or BodyTooLarge.
+    pub limits: Limits
+    /// Which addresses the client connects to (net.Allow,
+    /// docs/net-ip-classification.md): None dials the host by name as
+    /// net.dial does. With a policy, each connection, a redirect's
+    /// included, resolves the host and dials only the addresses the
+    /// policy allows; when it allows none, the call fails with Refused.
+    /// What a server that fetches URLs on a user's behalf sets to
+    /// net.allow_public().
+    pub allow: net.Allow?
+}
+
+/// A client that follows up to 10 redirects, calls itself
+/// "deox-http/0.1", gives up after 30 seconds, gives a body open
+/// returned 60 seconds without a byte, and reads responses with lines
+/// of 8192 bytes, 100 header fields and a body of 64 MiB.
+pub fn client() -> Client {
+    return Client{ max_redirects: 10, user_agent: "deox-http/0.1", timeout: 30 * time.second, read_timeout: 60 * time.second, limits: client_limits(), allow: None }
+}
+
+/// A connection to the URL's host and port as the client makes one: by
+/// name with no allow, as net.dial_until; with one, to the addresses
+/// it allows, net.Allow.allowed's, and Refused when there are none.
+/// This is what a transport over TCP other than http's dials with.
+pub fn (c: Client) connect(u: url.Url, stop: chan ()) -> Result[net.Conn, Error] {
+    let ips = match c.allow {
+        Some(a) => a.allowed(u.host)?
+        None    => return Ok(net.dial_until(u.host_port(), stop)?)
+    }
+    if ips.len() == 0 { return Err(Refused(host: u.host)) }
+    return Ok(net.dial_ips_until(ips, u.effective_port(), stop)?)
+}
+
+/// Whether an error is the client's timeout.
+pub fn is_timeout(e: Error) -> bool {
+    return match e {
+        Timeout => true
+        _       => false
+    }
+}
+
+/// The request as this client sends it: with the client's User-Agent
+/// and "Connection: close" where the request sets neither, and checked
+/// by check_request, so that a request that cannot be sent is an error
+/// before anybody is connected to.
+pub fn (c: Client) outgoing(req: Request) -> Request! {
+    let mut out = req.copy()
+    if !out.headers.contains("User-Agent") && c.user_agent.len() > 0 { out.headers.add("User-Agent", c.user_agent) }
+    if !out.headers.contains("Connection") { out.headers.add("Connection", "close") }
+    check_request(out)?
+    return Ok(out)
+}
+
+/// One exchange over a stream that is already connected to the
+/// request's host, with no redirect followed: out, which outgoing made,
+/// is written, and the response is read within the client's limits.
+/// The stream comes back with the outcome, for its owner to close.
+/// This is what a transport other than TCP builds on.
+pub fn (c: Client) exchange_on[S: io.Reader + io.Writer](stream: S, out: Request) -> (Response!, S) {
+    let mut conn = stream
+    match write_request(&conn, out) {
+        Ok(_)  => { }
+        Err(e) => return (Err(e), conn)
+    }
+    let mut r = io.buffered(conn)
+    let resp = read_response_with(&r, out.method == "HEAD", c.limits)
+    return (resp, r.into_source())
+}
+
+/// One exchange over http:// on a fresh connection, closed afterwards,
+/// with no redirect followed and no timeout but stop, which ends it
+/// with Cancelled.
+pub fn (c: Client) exchange(req: Request, stop: chan ()) -> Response! {
+    let out = c.outgoing_http(req)?
+    let conn = c.connect(req.url, stop)?
+    let (resp, _) = c.exchange_on(conn, out)
+    return resp
+}
+
+// outgoing for a request to an http:// URL with a host: checked before
+// the connection, so that a request that cannot be sent reaches nobody.
+fn (c: Client) outgoing_http(req: Request) -> Request! {
+    if req.url.scheme != "http" {
+        if req.url.scheme == "https" { return Err(Unsupported(what: "scheme https: the https package fetches it")) }
+        return Err(Unsupported(what: f"scheme {req.url.scheme}"))
+    }
+    if req.url.host.len() == 0 { return Err(Malformed(what: "request without a host")) }
+    return c.outgoing(req)
+}
+
+// exchange up to the end of the response's head: the response without
+// its body, and the Body on the connection.
+fn (c: Client) exchange_head(req: Request, stop: chan ()) -> (Response, Body[net.Conn])! {
+    let out = c.outgoing_http(req)?
+    let mut conn = c.connect(req.url, stop)?
+    write_request(&conn, out)?
+    return read_response_head(io.buffered(conn), out.method == "HEAD", c.limits)
+}
+
+// Whether two URLs name the same origin: scheme, host and port.
+fn same_origin(a: url.Url, b: url.Url) -> bool {
+    return a.scheme == b.scheme && same(a.host, b.host) && a.effective_port() == b.effective_port()
+}
+
+/// The request that follows req when resp redirects it, or None when
+/// resp is the answer: 301, 302 and 303 turn a POST into a GET without
+/// its body; 307 and 308 repeat it as it was. A redirect to another
+/// origin, which is another scheme, host or port, goes without the
+/// request's Authorization, Proxy-Authorization, Cookie and Host:
+/// what was meant for one origin is not handed to another on a
+/// server's say-so. Its other headers go along, a token in a header of
+/// the caller's own included, and so does a 307's or 308's body, as in
+/// Go's client: a secret in such a header reaches wherever the server
+/// redirects.
+pub fn redirected(req: Request, resp: Response) -> Request?! {
+    let is_redirect = resp.status == 301 || resp.status == 302 || resp.status == 303 || resp.status == 307 || resp.status == 308
+    if !is_redirect { return Ok(None) }
+    let location = resp.headers.get("Location") or return Ok(None)
+    let mut next = req.copy()
+    next.url = req.url.resolve(location)?
+    if resp.status == 303 || ((resp.status == 301 || resp.status == 302) && req.method == "POST") {
+        next.method = "GET"
+        next.body = ""
+        next.headers.remove("Content-Length")
+        next.headers.remove("Content-Type")
+    }
+    if !same_origin(req.url, next.url) {
+        next.headers.remove("Authorization")
+        next.headers.remove("Proxy-Authorization")
+        next.headers.remove("Cookie")
+        next.headers.remove("Host")
+    }
+    return Ok(Some(next))
+}
+
+// The exchanges of one call: the request, then each redirect.
+fn (c: Client) follow(req: Request, stop: chan ()) -> Response! {
+    let mut current = req
+    let mut hops = 0
+    loop {
+        let resp = c.exchange(current, stop)?
+        let next = redirected(current, resp)? or return Ok(resp)
+        if hops >= c.max_redirects { return Err(TooManyRedirects) }
+        hops += 1
+        current = next
+    }
+}
+
+// follow up to the head of the last response. The body of a redirect
+// is not read: it goes with its connection.
+fn (c: Client) follow_head(req: Request, stop: chan ()) -> (Response, Body[net.Conn])! {
+    let mut current = req
+    let mut hops = 0
+    loop {
+        let (resp, body) = c.exchange_head(current, stop)?
+        let next = redirected(current, resp)? or return Ok((resp, body))
+        if hops >= c.max_redirects { return Err(TooManyRedirects) }
+        hops += 1
+        current = next
+    }
+}
+
+// Ends ctx when stop receives or closes, and itself when ctx is done.
+fn relay(stop: chan (), ctx: context.Context) {
+    select {
+        <-stop => {
+            ctx.cancel()
+        }
+        <-ctx.done() => {}
+    }
+}
+
+// Ends ctx when stop receives or closes, or at the monotonic time at,
+// marking late 1, and itself when ctx is done. A runtime timer keeps
+// the time; once the deadline is released, which marks late 2, the
+// clock no longer ends ctx and only stop does.
+fn clock(stop: chan (), ctx: context.Context, late: sync.AtomicInt, at: int) {
+    let left = at - time.now()
+    let t = time.timer(time.nanoseconds(if left > 0 { left } else { 0 }))
+    select {
+        <-stop => {
+            ctx.cancel()
+        }
+        <-ctx.done() => {}
+        <-t.c => {
+            if late.compare_swap(0, 1) {
+                ctx.cancel()
+            } else {
+                relay(stop, ctx)
+            }
+        }
+    }
+}
+
+/// The time limit of one call: the channel its connections watch, and
+/// whether it was the clock that closed it. A client's deadline() makes
+/// one; send does this itself, and a client over another transport
+/// does the same around its own exchanges.
+pub struct Deadline {
+    watched: chan ()
+    ctx: context.Context
+    late: sync.AtomicInt
+    // Whether the timeout's clock runs, and whether ctx is the call's
+    // own, which finish cancels (a timeout or a read_timeout).
+    timed: bool
+    owned: bool
+    // Since when a reader of the call's body has waited for a byte, in
+    // monotonic nanoseconds; 0 while none waits (watch_reads).
+    waiting: sync.AtomicInt
+    // The task that watches the caller's stop and the clock, cancelled
+    // and joined when the deadline is dropped.
+    tasks: task.Group
+}
+
+/// Starts the client's timeout: the result's stop() is done when stop
+/// receives or closes, or when the timeout passes. Without a timeout
+/// it is stop itself.
+pub fn (c: Client) deadline(stop: chan ()) -> Deadline {
+    let late = sync.atomic(0)
+    if c.timeout <= 0 as time.Duration && c.read_timeout <= 0 as time.Duration {
+        return Deadline{ watched: stop, ctx: context.background(), late: late, timed: false, owned: false, waiting: sync.atomic(0), tasks: task.group() }
+    }
+    // One channel for the connections to watch, ended by the caller's,
+    // by the clock, or by a body's reader waiting too long
+    // (watch_reads).
+    let ctx = context.with_cancel(context.background())
+    let tasks = task.group()
+    let c2 = ctx.copy()
+    let l2 = late.copy()
+    let timed = c.timeout > 0 as time.Duration
+    if timed {
+        let at = time.now() + c.timeout.nanos()
+        tasks.start(fn() { clock(stop, c2, l2, at) })
+    } else {
+        tasks.start(fn() { relay(stop, c2) })
+    }
+    return Deadline{ watched: ctx.done(), ctx: ctx, late: late, timed: timed, owned: true, waiting: sync.atomic(0), tasks: tasks }
+}
+
+/// Watches the reads of the call's body from here on: once a reader
+/// has waited idle without a byte (waits, then got), stop() is closed
+/// and stalled() is true. The deadline must have been made with a
+/// timeout or a read_timeout, so that it has a stop of its own to
+/// close (a deadline() of the same client's); idle at zero or less
+/// watches nothing.
+pub fn (d: Deadline) watch_reads(idle: time.Duration) {
+    // A deadline made with neither has no stop of its own: the client's
+    // read_timeout is then zero, and so is idle.
+    if idle <= 0 as time.Duration { return }
+    let (ctx, late, waiting) = (d.ctx.copy(), d.late.copy(), d.waiting.copy())
+    d.tasks.start(fn() { watch_idle(ctx, late, waiting, idle) })
+}
+
+/// A reader of the body begins to wait for a byte.
+pub fn (d: Deadline) waits() {
+    discard d.waiting.compare_swap(0, time.now())
+}
+
+/// The reader's wait is over: a byte came, or the read ended.
+pub fn (d: Deadline) got() => d.waiting.store(0)
+
+/// Whether stop() was closed for a reader that waited too long.
+pub fn (d: Deadline) stalled() -> bool => d.late.load() == 3
+
+// Closes ctx, marking late 3, once a reader has waited longer than
+// idle; ends with ctx.
+fn watch_idle(ctx: context.Context, late: sync.AtomicInt, waiting: sync.AtomicInt, idle: time.Duration) {
+    let mut tick = time.nanoseconds(idle.nanos() / 4)
+    if tick < 5 * time.millisecond { tick = 5 * time.millisecond }
+    if tick > 2 * time.second { tick = 2 * time.second }
+    loop {
+        select {
+            <-ctx.done() => {
+                return
+            }
+            <-time.after(tick) => {}
+        }
+        let since = waiting.load()
+        if since != 0 && time.now() - since > idle.nanos() {
+            if late.compare_swap(2, 3) || late.compare_swap(0, 3) { ctx.cancel() }
+            return
+        }
+    }
+}
+
+/// The channel to give every connection of the call.
+pub fn (d: Deadline) stop() -> chan () => d.watched
+
+/// Ends the deadline, which the call must do when it is over; true
+/// when the timeout had passed, so that a Cancelled the call ended
+/// with is to be reported as Timeout. stop() is closed from then on.
+pub fn (d: Deadline) finish() -> bool {
+    if d.owned { d.ctx.cancel() }
+    return d.late.load() == 1
+}
+
+/// Stops the clock, for a call whose waits are over while its caller
+/// still reads, a body say: stop() is then closed by the caller's stop
+/// or by finish, and no longer by the timeout. False when the timeout
+/// passed first, and stop() is closed already.
+pub fn (d: Deadline) release() -> bool {
+    if !d.timed { return true }
+    return d.late.compare_swap(0, 2)
+}
+
+// The deadline of a call that has returned a body: finished when the
+// body is dropped, so that the task that watches the caller's stop ends
+// with it.
+struct Release : Reads {
+    limit: Deadline
+}
+
+fn (r: own Release) drop() {
+    discard r.limit.finish()
+}
+
+fn (r: Release) waits() => r.limit.waits()
+fn (r: Release) got() => r.limit.got()
+fn (r: Release) stalled() -> bool => r.limit.stalled()
+
+/// Sends the request and follows redirects: 301, 302 and 303 turn a
+/// POST into a GET without its body; 307 and 308 repeat it as it was.
+/// A redirect to another scheme, host or port goes without the
+/// request's Authorization, Proxy-Authorization, Cookie and Host, and
+/// with its other headers and a 307's or 308's body (redirected). The
+/// whole call ends with Timeout once the client's timeout has passed.
+/// Inside a task scope it ends with Cancelled when the scope is
+/// cancelled, by its deadline or a sibling's error (task.done()).
+pub fn (c: Client) send(req: Request) -> Response! => c.send_until(req, task.done())
+
+/// send, given up with Cancelled once ctx is done.
+pub fn (c: Client) send_ctx(ctx: context.Context, req: Request) -> Response! {
+    return c.send_until(req, ctx.done())
+}
+
+/// send, given up with Cancelled once stop receives or closes.
+pub fn (c: Client) send_until(req: Request, stop: chan ()) -> Response! {
+    let limit = c.deadline(stop)
+    let out = c.follow(req, limit.stop())
+    let late = limit.finish()
+    return match own out {
+        Ok(resp) => Ok(resp)
+        Err(e)   => if late && is_cancelled(e) { Err(Timeout) } else { Err(e) }
+    }
+}
+
+/// A response whose body is read as it arrives: what Client.open
+/// returns once the head is in. Dropping it, or its body once that is
+/// taken out with into_body, closes the connection.
+pub struct Incoming[S: io.Reader] {
+    /// The status code: 200, 404.
+    pub status: int
+    /// The phrase that goes with the status.
+    pub reason: string
+    /// The header fields.
+    pub headers: Headers
+    /// The body, unread; its trailers() once it is finished.
+    pub body: Body[S]
+    // The client's Limits.max_body, for text.
+    max_body: int
+}
+
+/// Whether the status is 2xx.
+pub fn (r: Incoming[S]) ok() -> bool => r.status >= 200 && r.status < 300
+
+/// The body, to read on its own: `io.buffered(resp.into_body())`.
+pub fn (r: Incoming[S]) into_body() -> Body[S] {
+    let Incoming{ status: _, reason: _, headers: _, body, max_body: _ } = r
+    return body
+}
+
+/// What is left of the body, read whole under the client's
+/// Limits.max_body as send reads it; BodyTooLarge past it.
+pub fn (r: Incoming[S]) text() -> string! {
+    let max = r.max_body
+    let mut b = r.into_body()
+    match b.at.framing {
+        Length(_) => {
+            if b.at.left > max { return Err(BodyTooLarge(limit: max)) }
+        }
+        _         => { }
+    }
+    b.at.cap = if max > int.max - b.at.taken { int.max } else { b.at.taken + max }
+    let mut sb = ""
+    loop {
+        let piece = b.next(65536)?
+        if piece.len() == 0 { break }
+        sb.push(piece)
+    }
+    return Ok(sb)
+}
+
+/// send that returns once the head of the last response is in, with
+/// the body to read as it arrives (Body). Redirects are followed as
+/// send follows them. The client's timeout covers the connections, the
+/// redirects and the head, and not the body, which may rightly stay
+/// open for an hour: the body ends with the server, when it is dropped,
+/// or when its reader has waited read_timeout for a byte (open_stream
+/// spares a body that may stay silent for longer). Inside a task
+/// scope the call and a read of the body that waits end with Cancelled
+/// when the scope is cancelled, by its deadline or a sibling's error
+/// (task.done()).
+pub fn (c: Client) open(req: Request) -> Incoming[net.Conn]! => c.open_until(req, task.done())
+
+/// open, given up with Cancelled once ctx is done: a read of the body
+/// that waits then ends with io.Error.Cancelled.
+pub fn (c: Client) open_ctx(ctx: context.Context, req: Request) -> Incoming[net.Conn]! {
+    return c.open_until(req, ctx.done())
+}
+
+/// open, given up with Cancelled once stop receives or closes, during
+/// the head or the body.
+pub fn (c: Client) open_until(req: Request, stop: chan ()) -> Incoming[net.Conn]! {
+    return c.opened(req, stop, c.read_timeout)
+}
+
+/// open for a body that may rightly stay silent for longer than
+/// read_timeout: an event stream (std/net/sse), a long poll, a
+/// server's stream of messages. Its reads wait for as long as the
+/// server keeps the response open; the client's timeout still covers
+/// the head, and the call ends with the task's scope as open's does.
+/// Only this body is spared: the client's read_timeout still holds for
+/// every other.
+pub fn (c: Client) open_stream(req: Request) -> Incoming[net.Conn]! {
+    return c.opened(req, task.done(), 0 as time.Duration)
+}
+
+/// open_stream, given up with Cancelled once ctx is done.
+pub fn (c: Client) open_stream_ctx(ctx: context.Context, req: Request) -> Incoming[net.Conn]! {
+    return c.opened(req, ctx.done(), 0 as time.Duration)
+}
+
+/// open_stream, given up with Cancelled once stop receives or closes.
+pub fn (c: Client) open_stream_until(req: Request, stop: chan ()) -> Incoming[net.Conn]! {
+    return c.opened(req, stop, 0 as time.Duration)
+}
+
+// open's call, its body's reads held to idle (none at zero or less).
+fn (c: Client) opened(req: Request, stop: chan (), idle: time.Duration) -> Incoming[net.Conn]! {
+    let limit = c.deadline(stop)
+    let got = c.follow_head(req, limit.stop())
+    match own got {
+        Ok(pair) => {
+            let (resp, body) = pair
+            if !limit.release() {
+                discard limit.finish()
+                return Err(Timeout)
+            }
+            limit.watch_reads(idle)
+            let mut b = body
+            b.end = Some(Release{ limit: limit })
+            return Ok(Incoming[net.Conn]{ status: resp.status, reason: resp.reason, headers: resp.headers, body: b, max_body: c.limits.max_body })
+        }
+        Err(e)   => {
+            let late = limit.finish()
+            return Err(if late && is_cancelled(e) { Timeout } else { e })
+        }
+    }
+}
+
+/// Sends a GET for an absolute http:// URL and follows redirects.
+/// Every call opens a connection and closes it after the response, and
+/// fails with Timeout after the client's timeout.
+pub fn (c: Client) get(target: string) -> Response! => c.send(request("GET", target, "")?)
+
+/// GET, given up once ctx is done.
+pub fn (c: Client) get_ctx(ctx: context.Context, target: string) -> Response! {
+    return c.send_ctx(ctx, request("GET", target, "")?)
+}
+
+/// POST, given up once ctx is done.
+pub fn (c: Client) post_ctx(ctx: context.Context, target: string, content_type: string, body: string) -> Response! {
+    let mut req = request("POST", target, body)?
+    req.headers.set("Content-Type", content_type)
+    return c.send_ctx(ctx, req)
+}
+
+/// Sends a HEAD and follows redirects: the status and headers a GET
+/// would answer with, and an empty body.
+pub fn (c: Client) head(target: string) -> Response! => c.send(request("HEAD", target, "")?)
+
+/// Sends a POST of body under the given Content-Type and follows
+/// redirects; a 301, 302 or 303 turns it into a GET without the body.
+pub fn (c: Client) post(target: string, content_type: string, body: string) -> Response! {
+    let mut req = request("POST", target, body)?
+    req.headers.set("Content-Type", content_type)
+    return c.send(req)
+}
+
+/// GET with the default client. It has no allow: it dials any
+/// address a name resolves to. A program that must not reach some
+/// addresses makes a Client of its own with allow set.
+pub fn get(target: string) -> Response! => client().get(target)
+
+/// POST with the default client. It has no allow: it dials any
+/// address a name resolves to. A program that must not reach some
+/// addresses makes a Client of its own with allow set.
+pub fn post(target: string, content_type: string, body: string) -> Response! {
+    return client().post(target, content_type, body)
+}
+
+/// GET with the default client, given up once ctx is done. It has no
+/// allow: it dials any address a name resolves to. A program that must
+/// not reach some addresses makes a Client of its own with allow set.
+pub fn get_ctx(ctx: context.Context, target: string) -> Response! => client().get_ctx(ctx, target)
