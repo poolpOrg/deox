@@ -151,11 +151,28 @@ fn (w: W[T]) pick(v: keys.Thing) -> int {
     }
 }
 
+// The same in a closure inside the method: a closure carries the
+// instance of the function it is written in.
+struct C[T] {
+    n: int
+}
+
+fn (c: C[T]) pick(v: keys.Thing) -> int {
+    let f = fn(x: keys.Thing) -> int {
+        return match x as? T {
+            Some(_) => 1
+            None    => 0
+        }
+    }
+    return f(v)
+}
+
 fn boxed[T: Picker](t: T) -> Picker => t
 
 fn main() {
     let p = boxed(W[keys.Key]{ n: 1 })
-    println(f"{p.pick(keys.key(3))}")
+    let q = boxed(C[keys.Key]{ n: 1 })
+    println(f"{p.pick(keys.key(3))} {q.pick(keys.key(4))}")
 }
 `,
 		"keys/keys.dx": `pub interface Thing {
@@ -190,7 +207,10 @@ pub fn key(n: int) -> Thing => Key{ k: [1, 2, 3, 4], n: n }
 	if err == nil || !strings.Contains(err.Error(), "as? keys.Key in pick, in its instance for keys.Key: keys.Key's field k is @secret") {
 		t.Fatalf("generation: %v, want the @secret refusal", err)
 	}
-	if _, _, err := GenerateLLVM(info); err == nil || !strings.Contains(err.Error(), "keys.Key's field k is @secret") {
-		t.Fatalf("LLVM generation: %v, want the @secret refusal", err)
+	if !strings.Contains(err.Error(), "as? keys.Key in pick, in its instance for keys.Key") || strings.Count(err.Error(), "keys.Key's field k is @secret") < 2 {
+		t.Errorf("generation: %v, want the refusal for W's pick and for the closure in C's", err)
+	}
+	if _, _, err := GenerateLLVM(info); err == nil || strings.Count(err.Error(), "keys.Key's field k is @secret") < 2 {
+		t.Fatalf("LLVM generation: %v, want the @secret refusal for both", err)
 	}
 }
