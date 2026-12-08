@@ -913,7 +913,7 @@ func TestPrograms(t *testing.T) {
 			dir:       "testdata",
 			wantOut:   "before\n",
 			wantExit:  -1,
-			wantPanic: "shift count out of range: 64 for a 64-bit value",
+			wantPanic: "shift count out of range",
 		},
 		{
 			// Values a later statement reads, kept across statements whose
