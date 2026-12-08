@@ -1,0 +1,100 @@
+// A dial by name looks the name up once, and the connection sends every
+// datagram to the address that answered: its peer is an address, never
+// the name, so no send looks it up again and none can go to another of
+// its addresses. Over the loopback, by "localhost", which the system
+// resolves (under the simulator a host is its own address, and nothing
+// is looked up).
+
+@build(os != "none" && os != "wasi")
+import "net"
+import "strings"
+import "task"
+
+// Why the peer of c is not an address on port; "" when it is.
+fn peer_is_an_address(c: Conn, port: string) -> string {
+    let remote = c.remote_addr()
+    let (host, p) = net.split_host_port(remote) or return f"{remote:?} is not host:port"
+    if net.parse_ip(host) == None { return f"the peer {remote:?} is a name, which every send would look up again" }
+    if p != port { return f"the peer {remote:?} is not on the server's port {port}" }
+    return ""
+}
+
+fn localhost_cfg(p: Pki) -> ClientConfig {
+    let mut c = client_cfg(p)
+    c.name = "www.example.test"
+    return c
+}
+
+@test fn a_dial_by_name_keeps_the_address_that_answered() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let l = listen("localhost:0", server_cfg(p)) or panic("listen")
+    let (bound, port_text) = net.split_host_port(l.addr()) or panic("the listener's address")
+    let port = strings.parse_int(port_text) or panic("the listener's port")
+    let g = task.group()
+    let lc = l.copy()
+    g.start(fn() { accept_and_serve(lc.copy()) })
+    let mut why = ""
+    // By name: looked up once, the peer kept as the address.
+    match dial(f"localhost:{port}", localhost_cfg(p)) {
+        Ok(c)  => {
+            why = also(why, peer_is_an_address(c, port_text))
+            match round_trip(c, 1) {
+                Ok(_)  => { }
+                Err(e) => why = also(why, f"a stream after a dial by name: {e.message()}")
+            }
+            c.close(0, "done")
+        }
+        Err(e) => why = also(why, f"a dial by name: {e.message()}")
+    }
+    // By address, with no lookup: refused without a name to verify.
+    let ip = net.parse_ip(bound) or panic("the listener's address is an address")
+    let mut nameless = localhost_cfg(p)
+    nameless.name = ""
+    match dial_ip_until(ip, port, nameless, never()) {
+        Ok(_)  => why = also(why, "dial_ip_until with no name, which nothing can verify")
+        Err(e) => {
+            if !strings.contains(e.message(), "no cfg.name") { why = also(why, f"dial_ip_until with no name: {e.message()}") }
+        }
+    }
+    match dial_ip_until(ip, port, localhost_cfg(p), never()) {
+        Ok(d)  => {
+            why = also(why, peer_is_an_address(d, port_text))
+            match round_trip(d, 2) {
+                Ok(_)  => { }
+                Err(e) => why = also(why, f"a stream after dial_ip_until: {e.message()}")
+            }
+            d.close(0, "done")
+        }
+        Err(e) => why = also(why, f"dial_ip_until: {e.message()}")
+    }
+    l.close()
+    assert(why == "", why)
+}
+
+// A name whose first address goes nowhere: "localhost" gives ::1 first
+// on most systems, and the server listens on 127.0.0.1 alone. A UDP
+// datagram to a port nobody listens on is not refused as a TCP connect
+// is, so the dial would wait out its handshake timeout on ::1; the next
+// address is tried 250 ms on, and the dial completes there (RFC 8305).
+@test fn a_name_whose_first_address_goes_nowhere_is_dialed_on_the_next() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let l = listen("127.0.0.1:0", server_cfg(p)) or panic("listen")
+    let (_, port_text) = net.split_host_port(l.addr()) or panic("the listener's address")
+    let g = task.group()
+    let lc = l.copy()
+    g.start(fn() { accept_and_serve(lc.copy()) })
+    let mut why = ""
+    match dial(f"localhost:{port_text}", localhost_cfg(p)) {
+        Ok(c)  => {
+            if c.remote_addr() != f"127.0.0.1:{port_text}" { why = f"the peer {c.remote_addr():?}, not the address that answered" }
+            match round_trip(c, 1) {
+                Ok(_)  => { }
+                Err(e) => why = also(why, f"a stream: {e.message()}")
+            }
+            c.close(0, "done")
+        }
+        Err(e) => why = f"a dial of localhost with the server on 127.0.0.1 alone: {e.message()}"
+    }
+    l.close()
+    assert(why == "", why)
+}

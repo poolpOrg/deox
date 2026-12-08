@@ -23,8 +23,9 @@ import (
 // none, though the race of the second is seen there. A fourth makes foreign calls long enough
 // for the monitor to hand their procs to other threads, and must run
 // with nothing reported. A fifth shares lists and maps between tasks
-// by copying them. Last, the tests of std/sync run under it
-// and pass with nothing reported. All of it under either backend: the
+// by copying them. Then the tests of std/sync run under it
+// and pass with nothing reported, and last the deadlock check's stress
+// (testdata/deadlock.dx busy, with -DDX_DL_INJECT). All of it under either backend: the
 // LLVM backend's own code is instrumented as the C backend's is (#501).
 func TestThreadSanitizerSeesTasks(t *testing.T) {
 	if testing.Short() {
@@ -133,6 +134,20 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 	out, err = cmd.CombinedOutput()
 	if err != nil || strings.Contains(string(out), "ThreadSanitizer") || !strings.Contains(string(out), "ok: ") {
 		t.Errorf("std/sync under ThreadSanitizer: %v\n%s", err, out)
+	}
+	// The deadlock check's stress (TestDeadlock's busy) under the
+	// sanitizer, with a pause at every hand-off (-DDX_DL_INJECT): the
+	// counts the check reads are read under their locks, so nothing is
+	// reported, and the busy program is not taken for a deadlock. Its
+	// own cache: its runtime is built with other flags.
+	busy := buildFile(t, t.TempDir(), "deadlock.dx", []string{"DEOX_CFLAGS=-fsanitize=thread -g -DDX_DL_INJECT"}, "-backend="+backend)
+	for _, workers := range []string{"2", "3"} {
+		cmd := exec.Command(busy, "busy", "5")
+		cmd.Env = append(os.Environ(), "DEOX_WORKERS="+workers)
+		out, err := cmd.CombinedOutput()
+		if err != nil || strings.Contains(string(out), "ThreadSanitizer") || strings.Contains(string(out), "deadlock") || !strings.Contains(string(out), "ok\n") {
+			t.Errorf("the deadlock check's stress under ThreadSanitizer, %s workers: %v\n%s", workers, err, out)
+		}
 	}
 }
 
