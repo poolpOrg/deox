@@ -1,6 +1,10 @@
 @build(os != "none" && os != "wasi")
 import "crypto/aead"
+import "crypto/internal/aesgcm_hw"
+import "crypto/subtle"
 import "ffi"
+import "os"
+import "strings"
 
 // seal_to and open_to append: into a string that holds a header, at
 // every length up to two turns of the stitched kernels and a part of
@@ -134,4 +138,99 @@ fn clean(s: string, at: int, n: int) -> bool {
         assert(done(c.open_to(&u, nonce, v, s0)), f"{len}: open_to of a copy of out")
         assert(u == sealed + s0 && v == sealed, f"{len}: open_to of a copy of out appends the plaintext")
     }
+}
+
+// The n bytes of the stack below at, the frames of the calls that have
+// returned: a copy, read in one call, so that it overwrites only the
+// top of them.
+fn below(at: int, n: int) -> string => ffi.string_from(ffi.ptr_at[ffi.c_void](at - n), n)
+
+// A forged message opened on the tail kernel leaves no copy of the
+// tail's plaintext in the frames below: the kernel decrypts into a
+// block on its stack before the tag is checked, and wipes it on every
+// way out (#1381). What this asserts is that block: no 128 bytes of the
+// tail's plaintext in a row, which the block holds and a register spill
+// cannot. What it does not assert, and prints when it is there: in a
+// -fast build gcc spills the tail's first decrypted vector, 64 bytes,
+// to a slot no wipe of an array reaches; and gcm128's and the 256-bit
+// kernels' frames, on the paths without AVX-512, hold up to a few
+// hundred bytes of plaintext, as on main. The stack is not promised;
+// out's memory is (open_to), and the scrub of docs/secrets.md step 11
+// is what would cover the rest. The control: a seal leaves its
+// ciphertext in the tail kernel's block, which is not wiped on seal, so
+// a scan that finds it sees the kernel's frame; one that does not finds
+// the frames scrubbed, and says so.
+@test fn a_forgery_leaves_no_tail_block_in_the_frame() {
+    let c = new(noise_bytes(80, 16)) or panic("key")
+    if !tail_runs(c) { return }
+    // The scan reads the stack below the caller's frame, which
+    // AddressSanitizer reports as an underflow: under it the test says
+    // so and does nothing.
+    let flags = os.env("DEOX_CFLAGS") or ""
+    if strings.contains(flags, "sanitize=address") {
+        println("under AddressSanitizer: the stack below is not read")
+        return
+    }
+    let nonce = noise_bytes(81, 12)
+    let mut seen = 0
+    for n in [300, 384, 511, 700, 1200, 1400] {
+        let pt = noise_bytes(u32.truncate(n + 0x5EC2E7), n)
+        let t = n % 512
+        let from = n - t
+        let sealed = sealed_deep(c, nonce, pt)
+        let mut anchor = [64]u8{}
+        anchor[0] = 1
+        let mut at: int = 0
+        unsafe { at = ffi.address[u8](&anchor[0]) }
+        clear_below()
+        let forged = flip(sealed, 8 * n + 3)
+        let mut out = "h"
+        assert(!done(c.open_to(&out, nonce, forged, "aad")), f"{n}: the forgery is refused")
+        let left = below(at, 65536)
+        let mut s = from
+        while s + 128 <= n {
+            assert(!strings.contains(left, pt[s..s + 128]), f"{n}: the tail's plaintext from {s} is left in the frame, 128 bytes of it in a row")
+            s += 64
+        }
+        let mut v = from
+        while v + 64 <= n {
+            if strings.contains(left, pt[v..v + 64]) { println(f"{n}: a vector of plaintext, from {v}, is left in a spill slot (not asserted)") }
+            v += 64
+        }
+        clear_below()
+        let again = c.seal(nonce, pt, "aad") or panic("seal")
+        if strings.contains(below(at, 65536), again[from..from + 64]) { seen += 1 }
+    }
+    // Where the scan sees no seal's ciphertext, the scrub of docs/secrets.md
+    // step 11 zeroed the frames below on the way back, the forged open's
+    // too: aes.Cipher's round keys are secret, so seal and open hold
+    // secrets. That is so in -O builds and under the LLVM backend; the C
+    // backend's -fast build, deox test's, leaves them, and there the
+    // wipe of the block is what keeps the plaintext out.
+    if seen == 0 { println("the frames below were scrubbed: the block's wipe is not what this run tests") }
+}
+
+// Whether this CPU runs the tail kernel: it does something with a tail.
+fn tail_runs(c: Cipher) -> bool {
+    if let Some(k) = c.keys {
+        if let Some(p) = c.wide {
+            let mut y: [2]u64 = [0, 0]
+            let mut out = ""
+            return aesgcm_hw.tail(k, p, 0, 1, &y, "sixteen bytes...", 0, &out, true) > 0
+        }
+    }
+    return false
+}
+
+fn sealed_deep(c: Cipher, nonce: string, pt: string) -> string {
+    let s = c.seal(nonce, pt, "aad") or panic("seal")
+    clear_below()
+    return s
+}
+
+// Zeroes the 64 KiB of stack below the caller's frame.
+fn clear_below() {
+    let mut z = [65536]u8{}
+    z[0] = 1
+    subtle.wipe(&z)
 }
