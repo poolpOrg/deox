@@ -156,7 +156,10 @@ pub fn parse_prefix(s: string) -&gt; Prefix?
 pub struct Allow { pub public_only: bool, pub deny: List[Prefix], pub allow: List[Prefix] }
 pub fn (a: Allow) allows(ip: Ip) -&gt; bool</pre>
 <p>http's client, https's, websocket's and wss's take an <code>Allow</code> (<code>None</code>
-dials as before). Go's <code>net.Dialer.Control</code> plays the same part.</p>
+dials as before). Go's <code>net.Dialer.Control</code> plays the same part. The
+package functions that use a default client, <code>http.get</code>, <code>http.post</code>,
+<code>http.get_ctx</code> and https's, have no policy: a program that must not
+reach some addresses makes a client of its own and sets it.</p>
 <p><strong>A policy is data, not a function.</strong> The sketch first had
 <code>Dialer { allow: fn(Ip) -&gt; bool }</code>. A struct that holds a function value
 is neither copyable nor shareable, and so would be every client holding
@@ -183,7 +186,10 @@ addresses <code>allows</code> keeps, one after another in <code>resolve</code>'s
 <code>net.dial</code> tries a name's (<code>Allow.allowed</code>, <code>net.dial_ips_until</code>).
 Never the name itself: a second lookup could give another address.</li>
 <li>No address allowed is an error that names the host and says the
-policy refused it. The client does not try the name another way, nor
+policy refused it. That error differs from a name that does not
+resolve (<code>NotFound</code>), and the difference tells whoever sees it that
+the name resolves to an internal address: a server that fetches on a
+user's behalf and relays its errors answers both with one message. The client does not try the name another way, nor
 go on to a redirect's next hop: a redirect to a denied address ends
 the call with that error, as the first request's would.</li>
 <li>The check runs on every connection: each redirect's, a retry's, and a

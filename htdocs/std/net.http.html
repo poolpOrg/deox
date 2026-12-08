@@ -397,13 +397,19 @@ what was meant for one origin is not handed to another on a
 server&#39;s say-so.</p>
 <h3 id="get"><a href="#get">fn get</a></h3>
 <pre>pub fn get(target: string) -&gt; <a href="#Response">Response</a>!</pre>
-<p>GET with the default client.</p>
+<p>GET with the default client. It has no allow: it dials any
+address a name resolves to. A program that must not reach some
+addresses makes a Client of its own with allow set.</p>
 <h3 id="post"><a href="#post">fn post</a></h3>
 <pre>pub fn post(target: string, content_type: string, body: string) -&gt; <a href="#Response">Response</a>!</pre>
-<p>POST with the default client.</p>
+<p>POST with the default client. It has no allow: it dials any
+address a name resolves to. A program that must not reach some
+addresses makes a Client of its own with allow set.</p>
 <h3 id="get_ctx"><a href="#get_ctx">fn get_ctx</a></h3>
 <pre>pub fn get_ctx(ctx: <a href="context.html#Context">context.Context</a>, target: string) -&gt; <a href="#Response">Response</a>!</pre>
-<p>GET with the default client, given up once ctx is done.</p>
+<p>GET with the default client, given up once ctx is done. It has no allow: it dials any
+address a name resolves to. A program that must not reach some
+addresses makes a Client of its own with allow set.</p>
 <h3 id="server"><a href="#server">fn server</a></h3>
 <pre>pub fn server() -&gt; <a href="#Server">Server</a></pre>
 <p>The settings serve uses: limits(), 10 seconds for a request&#39;s head,
@@ -481,7 +487,11 @@ every connection&#39;s next wait ends. Returns Ok then.</p>
     Timeout
     /// The client&#39;s allow refused every address host resolves to, and
     /// nothing was dialed: the request&#39;s host, or a redirect&#39;s, which
-    /// ends the call as the first request&#39;s would.
+    /// ends the call as the first request&#39;s would. Refused and a name
+    /// that does not resolve (Io with NotFound) differ, which tells
+    /// whoever sees the error that a name resolves to an address the
+    /// policy refuses, an internal one: a server that fetches on a
+    /// user&#39;s behalf and reports errors back answers both the same.
     Refused(host: string)
 }</pre>
 <p>Why an exchange failed. A response with an error status, 404 or
