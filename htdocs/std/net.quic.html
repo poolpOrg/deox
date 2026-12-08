@@ -130,12 +130,18 @@ are nanoseconds, as there.</p>
 a fresh key exchange (psk_dhe_ke): what a server seals into one, so
 that it keeps nothing, and the tickets a client keeps.</p>
 <p>A ticket is the ID of the key that sealed it (the first 8 bytes of
-the key&#39;s SHA-256), a nonce of 12 bytes, and under AES-256-GCM with
-that ID as associated data: a version, the suite, the PSK, the Unix
-second it was issued, the server name the client asked for and the
-application protocol agreed. A server takes it back only from a
+the key&#39;s SHA-256), a random salt of 16 bytes, and under AES-256-GCM
+with the ID and the salt as associated data: a version, the suite,
+the PSK, the Unix second it was issued, the server name the client
+asked for and the application protocol agreed. Each ticket is sealed
+under a key and a nonce of its own, made by HKDF from the ticket key
+and its salt, so that a ticket key that lives long never repeats a
+nonce under one AES key. A server takes a ticket back only from a
 client that asks for the same name and agrees on the same protocol,
-under a suite of the same hash, within a day of its issue.</p>
+under a suite of the same hash, within a day of its issue. A client
+offers a ticket once: it leaves the store when offered, and the
+server&#39;s next ticket takes its place, so that two connections never
+carry the same one (RFC 8446 Appendix C.4).</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#version1"><code>pub let version1: u32 = 1</code></a></li>
@@ -1025,7 +1031,9 @@ packets carry its messages and which keys protect them.</p>
     pub params: <a href="#Params">Params</a>
     /// The tickets servers gave, which a handshake with the same name
     /// offers to resume with, once this configuration has verified the
-    /// server&#39;s chain again. client_config makes an empty store. A copy
+    /// server&#39;s chain again, and each once: a connection that offers a
+    /// ticket takes it out, and the server&#39;s next takes its place.
+    /// client_config makes an empty store. A copy
     /// of a configuration shares its store, and so resumes the other&#39;s
     /// sessions: to keep a copy apart, give it a store of its own,
     /// `cfg.tickets = quic.tickets()`.
@@ -1049,8 +1057,9 @@ packets carry its messages and which keys protect them.</p>
     /// The keys its tickets are sealed with, of 32 bytes each: the
     /// first seals, and every one opens, so that a key moved from first
     /// place still takes the tickets it sealed until it is dropped.
-    /// Each ticket&#39;s nonce is 12 random bytes, which a key can take
-    /// safely for some 2^32 tickets: rotate long before, daily say.
+    /// Each ticket is sealed under a key of its own, from this key and a
+    /// random salt of 16 bytes; rotate the keys all the same, as any
+    /// key that seals what resumes a session.
     /// Empty, a listener makes a random key of its own, and its tickets
     /// end with it; a handshake made by server_handshake sends none.
     pub ticket_keys: <a href="prelude.html#List">List</a>[string]
