@@ -32,7 +32,7 @@ fn sink[T](x: T) { drop(x) }
 // use (#608 step 14), and no error.
 pub fn twice[T](x: T) {
     sink(x)
-    sink(x)  // ERROR "x was moved into sink at line 34 (line 29 keeps it) and cannot be used again; sink keeps what it is given and T cannot be copied, so x can be used once: use it before the call, or make the call its last use"
+    sink(x)  // ERROR "x was moved into sink at line 34 (line 29 keeps it) and cannot be used again; sink keeps what it is given and T is not known to be copyable (bound it [T: copyable] to copy it), so x can be used once: use it before the call, or make the call its last use"
 }
 
 fn main() {

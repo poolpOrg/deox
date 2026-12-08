@@ -40,7 +40,7 @@ fn views(xs: ..[]int) -> int {                            // ERROR "the variadic
     return xs.len()
 }
 
-fn generic[T](x: own T, y: T = 0) -> T {                   // ERROR "parameter y has a type that depends on a type parameter and takes no default"
+fn generic[T](x: T, y: T = 0) -> T {                       // ERROR "parameter y has a type that depends on a type parameter and takes no default"
     return x
 }
 

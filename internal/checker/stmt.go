@@ -2,6 +2,7 @@ package checker
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/token"
@@ -18,7 +19,7 @@ func (c *Checker) checkBodyOnce(p *pkg, fd *funcDecl) {
 	if fd.obj.Sig == nil {
 		return
 	}
-	c.refuseValueOwn(d, fd.obj.Sig)
+	c.refuseWrittenOwn(fd)
 	if d.Asm != nil {
 		c.asmFunc(fd)
 		return
@@ -488,31 +489,66 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 	}
 }
 
-// refuseValueOwn reports own on a parameter of a value type of a plain
-// function (SPEC §2.1, #608 step 9e): a value is copied where it is
-// taken, so own says nothing there. A method keeps its modes, which are
-// its interfaces' too, and a parameter typed by a type parameter keeps
-// its own, until modes and bounds are inferred.
-func (c *Checker) refuseValueOwn(d *ast.FuncDecl, sig *types.Signature) {
-	if d.Receiver != nil || d.Body == nil {
+// refuseWrittenOwn reports own written on a parameter or a receiver of
+// a function with a body (SPEC §2.1, #608 step 10): the body says
+// whether it keeps what it is given, and own is written only where
+// there is no body to read, a method of an interface or a function
+// type, and on the receivers of the methods the language calls by name
+// (modeFixed). The fix removes the word.
+func (c *Checker) refuseWrittenOwn(fd *funcDecl) {
+	d := fd.decl
+	sig := fd.obj.Sig
+	if !infersIn(fd) || d.Asm != nil || hasAttr(d.Attrs, "kernel") {
 		// A declaration with no body, a builtin, a C function or one
 		// written in assembly, states what code the checker does not
-		// see does with its arguments.
+		// see does with its arguments. A kernel's parameters are
+		// borrowed, and its check says so.
 		return
 	}
-	for i, prm := range sig.Params {
-		if prm.Mode != ast.Own || i >= len(d.Params) {
-			continue
+	refuse := func(p *ast.Param, t types.Type) {
+		if p == nil || p.Mode != ast.Own || p.Variadic || p.Default != nil || t == nil || t == types.Typ[types.Invalid] {
+			// A variadic parameter and one with a default are told
+			// what is wrong with their own where they are checked.
+			return
 		}
-		if _, tp := prm.Type.(*types.TypeParam); tp || !types.IsValue(prm.Type) || isView(prm.Type) {
-			continue
+		fix := c.removeOwn(fd.file, p)
+		if _, tp := t.(*types.TypeParam); !tp && types.IsValue(t) && !isView(t) {
+			c.fixf(p.At, fix, "%s is a %s, a value, which is copied where it is taken: own says nothing here, write %s: %s", p.Name, t, p.Name, t)
+			return
 		}
-		if prm.Type == types.Typ[types.Invalid] {
-			// Its type was reported already.
-			continue
-		}
-		c.errorf(d.Params[i].At, "%s is a %s, a value, which is copied where it is taken: own says nothing here, write %s: %s", prm.Name, prm.Type, prm.Name, prm.Type)
+		c.fixf(p.At, fix, "own is written only where there is no body to read: %s's body says whether it keeps %s (it stores, returns, passes on or drops it); remove own, and end with drop(%s) where the body must consume it", d.Name, p.Name, p.Name)
 	}
+	if d.Receiver != nil && sig.Recv != nil {
+		refuse(d.Receiver, sig.Recv.Type)
+	}
+	for i, prm := range sig.Params {
+		if i < len(d.Params) {
+			refuse(d.Params[i], prm.Type)
+		}
+	}
+}
+
+// removeOwn is the fix that deletes the own written on p, and the
+// space after it, or nil when the source is not at hand.
+func (c *Checker) removeOwn(file string, p *ast.Param) *token.Fix {
+	src := c.srcs[file]
+	if src == nil || p.Type == nil {
+		return nil
+	}
+	from, to := p.At.Offset, p.Type.Pos().Offset
+	if from < 0 || to > len(src) || from >= to {
+		return nil
+	}
+	i := strings.Index(string(src[from:to]), "own")
+	if i < 0 {
+		return nil
+	}
+	off := from + i
+	end := off + len("own")
+	for end < to && (src[end] == ' ' || src[end] == '\t') {
+		end++
+	}
+	return &token.Fix{Title: "Remove own: the body says what it keeps", Edits: []token.Edit{{File: file, Off: off, End: end, New: ""}}}
 }
 
 // declarePatternInvalid declares the names a pattern binds as invalid,

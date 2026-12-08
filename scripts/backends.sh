@@ -44,7 +44,7 @@ same=0
 failed=()
 for src in examples/*.dx examples/*/ docs/tutorial/code/*.dx; do
 	name=$(basename "$src" .dx)
-	if [ -n "$skip" ] && printf '%s\n' "$name" | grep -Eq -- "^($skip)\$"; then
+	if [ -n "$skip" ] && grep -Eq -- "^($skip)\$" <<< "$name"; then
 		echo "skipped: $src"
 		continue
 	fi

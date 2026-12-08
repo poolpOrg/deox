@@ -462,7 +462,7 @@ func (c *Checker) secondUse(v *types.Var, at string) string {
 	if tp, ok := t.(*types.TypeParam); ok {
 		why = fmt.Sprintf("%s is not known to be copyable (bound it [%s: copyable] to copy it)", tp, tp)
 	}
-	s := fmt.Sprintf("%s, so %s can be used once: borrow it %s instead (pass it without own), or restructure so that the move is its last use", why, name, at)
+	s := fmt.Sprintf("%s, so %s can be used once: borrow it %s instead, or restructure so that the move is its last use", why, name, at)
 	if n, ok := t.(*types.Named); ok && n.Obj != nil && n.Method("drop") == nil {
 		if _, isStruct := n.Underlying().(*types.Struct); isStruct {
 			s += fmt.Sprintf(", or take it apart with let %s{ ... } = %s and move the fields", n.Obj.Name(), name)

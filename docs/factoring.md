@@ -1,7 +1,7 @@
 # Factoring in several variables: a design sketch
 
-Status: a sketch. Step 1 of "How it would be built", this page, is
-done; nothing is built yet. It plans how `math/poly` factors a
+Status: being built. Steps 1 and 2 of "How it would be built" are
+done: this page, and `mfactor` in one and two variables. It plans how `math/poly` factors a
 polynomial in several variables into irreducibles over the integers
 and the rationals, and how `math/sym`'s `factor` uses that.
 
@@ -153,6 +153,42 @@ Two methods are known, and the plan is the second.
    distribution and the lifting in one variable. Tests: multiply
    back, the known factorisations in two variables, and Wang's
    bivariate cases.
+
+   *Done.* std/math/poly/mfactor.dx has `mfactor` for one and two
+   variables, and `msquare_free`, moved from `math/sym`. In two
+   variables x is the one of lower degree:
+   - f's content in x, a polynomial in y, is factored in one variable;
+   - the primitive part is evaluated at y = 0, 1, -1, 2, ...: of the
+     first three points where it keeps its degree in x and stays
+     square-free, the image with the fewest factors over the
+     rationals is kept;
+   - the factors are lifted with Hensel's lemma in y around that
+     point, two at a time, with f's leading coefficient in x imposed
+     on both, so the lifting is exact. A product of the image's
+     factors that does not lift is not a factor; the products are
+     tried smallest first, so an image that splits more than f does
+     costs a search, not a wrong answer;
+   - `mfactor` multiplies its factors back and panics if they do not
+     give f.
+
+   This differs from the plan in one way. The lifting is done over
+   the rationals with exact arithmetic, not modulo a prime power.
+   Coefficient growth on large inputs will say whether step 3 needs
+   the prime power.
+
+   The tests build every polynomial by multiplying known factors:
+   - `x**2*y**2 - 1`, `x**4 - y**4`, `x**6 - y**6`, and Sophie
+     Germain's `x**4 + 4*y**4`;
+   - multiplicities, integer and rational contents, and a factor in y
+     alone;
+   - leading coefficients that depend on y;
+   - four irreducibles, one of which, `x**2 + y**2 - 1`, splits at
+     y = 0;
+   - 56 products of eight irreducibles with multiplicities.
+
+   Wang's own examples are not written from memory, since they could
+   not be recalled exactly. They wait for the user's answer on
+   reading the published set.
 3. **Any number of variables, and the rationals:** the lifting one
    variable after another, and the content over the rationals.
    Tests: three and four variables, the SymPy vectors, and the timed

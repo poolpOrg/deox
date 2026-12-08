@@ -482,7 +482,7 @@ func TestOrganizeImports(t *testing.T) {
 // wanted, each with deox explain's line as its tooltip; nothing for a
 // mode written.
 func TestInlayHintsInferred(t *testing.T) {
-	src := "struct Conn {\n    id: int\n}\n\nfn (c: own Conn) drop() => println(f\"{c.id}\")\n\nstruct Pool {\n    held: List[Conn]\n}\n\nfn (p: mut Pool) add(c: Conn) {\n    p.held.push(c)\n}\n\nfn (p: mut Pool) put(c: own Conn) {\n    p.held.push(c)\n}\n\nfn twice[T](x: T) -> List[T] {\n    let y = x\n    return [y, y]\n}\n\nfn reads(c: Conn) -> int => c.id\n\nfn apply(f: fn(own Conn) -> int, c: own Conn) -> int => f(c)\n\nfn main() {\n    let mut p = Pool{ held: [] }\n    p.add(Conn{ id: 1 })\n    p.put(Conn{ id: 2 })\n    let n = apply(reads, Conn{ id: 3 })\n    println(f\"{twice(n).len()}\")\n}\n"
+	src := "struct Conn {\n    id: int\n}\n\nfn (c: own Conn) drop() => println(f\"{c.id}\")\n\nstruct Pool {\n    held: List[Conn]\n}\n\nfn (p: mut Pool) add(c: Conn) {\n    p.held.push(c)\n}\n\nfn twice[T](x: T) -> List[T] {\n    let y = x\n    return [y, y]\n}\n\nfn reads(c: Conn) -> int => c.id\n\nfn apply(f: fn(own Conn) -> int, c: Conn) -> int => f(c)\n\nfn main() {\n    let mut p = Pool{ held: [] }\n    p.add(Conn{ id: 1 })\n    let n = apply(reads, Conn{ id: 3 })\n    println(f\"{twice(n).len()}\")\n}\n"
 	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
@@ -514,7 +514,7 @@ func TestInlayHintsInferred(t *testing.T) {
 		}
 	}
 	for k := range got {
-		if strings.HasPrefix(k, p("put(c: own", 7)) || strings.HasPrefix(k, p("own Conn) -> int", 4)) {
+		if strings.HasPrefix(k, p("own Conn) -> int", 4)) {
 			t.Errorf("hint %q for an own written", k)
 		}
 	}
