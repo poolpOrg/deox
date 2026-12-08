@@ -1084,6 +1084,30 @@ blocks; operands; a parameter or a result without C's representation;
 than the two; and, as for blocks, a build for WebAssembly, which has
 no registers to name.
 
+### Calling compiled code from an entry
+
+An interrupt entry that calls compiled code, a handler written in deox
+by its `@export` symbol or the runtime's `runtime.dx_context_switch`
+(docs/freestanding.md, "Preemption"), calls it as C calls a function,
+in the middle of code that did not expect the call. So the entry:
+
+- **saves first what a function may change**, which the interrupted
+  code still needs: on a Cortex-M the core has pushed r0 to r3, r12,
+  lr, pc and the status word; on RISC-V the entry saves ra, t0 to t6
+  and a0 to a7 itself, with mepc;
+- **calls with the stack aligned** as the convention asks: 8 bytes on
+  a Cortex-M (AAPCS), which the core's frame leaves it, so that an
+  entry that pushes an odd count of words pushes one more; 16 on
+  RISC-V, which a frame of a multiple of 16 bytes keeps;
+- and, where the handler may use the floating-point registers, saves
+  those (docs/freestanding.md, "Floating-point and vector registers in
+  an entry").
+
+cmd/deox/testdata/freestanding/irqswitchdx's two entries are the
+examples: PendSV on the M33, which pushes r4 to r11, the return word
+and one word more before its call, and the machine timer's entry on
+riscv32.
+
 ### Targets
 
 Each architecture inline assembly has: `amd64`, `arm64`, `riscv64`,

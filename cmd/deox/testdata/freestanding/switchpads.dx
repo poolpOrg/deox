@@ -244,7 +244,7 @@ let mut main_ctx: Ctx = Ctx{ regs: [26]u64{} }
 let mut work_ctx: Ctx = Ctx{ regs: [26]u64{} }
 let mut main_rt: runtime.Context = runtime.context(0)
 let mut work_rt: runtime.Context = runtime.context(0)
-let mut stack: [8192]u64 = [8192]u64{}
+@align(16) let mut stack: [8192]u64 = [8192]u64{}
 let mut step = 0
 
 /// Something with a frame of its own to call, so that the guards'
@@ -268,11 +268,12 @@ fn check(n: int) => assert(n >= 0, "negative")
 
 fn main() {
     let g = Guard{ name: "main's guard" }
+    let g2 = Guard{ name: "main's second guard" }
     check(step)
     unsafe {
         let top = (ffi.address(&stack[0]) + 8192 * 8) as u64
         ctx_start(&work_ctx, top, worker)
-        work_rt = runtime.context(ffi.address(&stack[0]))
+        work_rt = runtime.stack_context(ffi.address(&stack[0]), 8192 * 8)
     }
     unsafe {
         runtime.dx_context_switch(&main_rt, &work_rt)
