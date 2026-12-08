@@ -3,7 +3,8 @@
 Status: approved by the user with its four recommendations. Built:
 step 2, `Ip`, `parse_ip`, the classification and `read_host` (#1265),
 and x509 calling `parse_ip` (#1273); and U4, `url.parse` reading a
-numeric host as `read_host` does. Steps 3 and 4 are not built yet.
+numeric host as `read_host` does; step 3, `resolve` and `dial_ip`.
+Step 4 is not built yet.
 
 It answers a gap that soundness hunt 14 found beside its U4: std gave a
 program no way to ask whether an address is an internal one. Every
@@ -186,6 +187,16 @@ Each step is one pull request.
 3. **`resolve` and `dial_ip`**, with a test that dials a loopback
    listener by address and checks that `resolve("localhost")` holds a
    loopback address.
+
+   *Done.* `net.resolve(host)` gives the addresses `dial` would try, in
+   its order, from the runtime's own resolution (`dx_rt_lookup`, the
+   same `dx_resolve_all` dial uses): a name through the system's
+   resolver off the worker thread, an address as itself. `dial_ip` and
+   `dial_ip_until` dial one address with no lookup. Tests in
+   net_test.dx: localhost resolves to loopback addresses only, an
+   address and its short form to themselves, and a round trip by
+   address over 127.0.0.1 and ::1; ip_test.dx holds 0.0.0.0/8, which
+   "0" and "0x" name, out of is_public.
 4. **The `Dialer` hook** in http's client and its redirects, then in
    https, http3 and wss. Tests: a redirect to a loopback URL is refused
    when `allow` refuses loopback, and a name that resolves to loopback
