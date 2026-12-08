@@ -328,9 +328,12 @@ var stdRoots = map[string]map[Cap]string{
 	},
 	"runtime": {
 		CapFS: `start_cpu_profile write_heap_profile`,
-		0: `collect_cycles dump_tasks is_main_thread live_boxes
-			main_thread main_thread_get stack_remaining stop_cpu_profile
-			with_stack with_stack_get`,
+		// dx_context_switch: a freestanding build's, the runtime's words
+		// for the running stack switched with a program's own stacks
+		// (#1057); it names nothing of the system.
+		0: `collect_cycles dump_tasks dx_context_switch is_main_thread
+			live_boxes main_thread main_thread_get stack_remaining
+			stop_cpu_profile with_stack with_stack_get`,
 	},
 	"runtime/sim": {
 		0: `buggify heal_all host_enter host_leave set_disk set_latency

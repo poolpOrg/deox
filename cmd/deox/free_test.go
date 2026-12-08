@@ -777,11 +777,16 @@ func TestCortexMBlink(t *testing.T) {
 				// context's first frame is "stack overflow". Then the
 				// cleanups: a panic in main runs main's and not the
 				// other context's, whose frame is live on its own stack.
-				if out, code := run(switchSrc, "switch"); out != switchWant || code != 0 {
-					t.Errorf("switch.dx on %s: exit %d\n%s\nwant exit 0 and\n%s", chip.Machine, code, out, switchWant)
-				}
-				if out, code := run(switchPads, "switchpads"); out != switchPadsWant || code != 1 {
-					t.Errorf("switchpads.dx on %s: exit %d\n%s\nwant exit 1 and\n%s", chip.Machine, code, out, switchPadsWant)
+				// On the M33: the micro:bit's 16 KiB of RAM has no room
+				// for a second stack above the runtime's 8 KiB margin
+				// and the board's own.
+				if core == "cortexm33" {
+					if out, code := run(switchSrc, "switch"); out != switchWant || code != 0 {
+						t.Errorf("switch.dx on %s: exit %d\n%s\nwant exit 0 and\n%s", chip.Machine, code, out, switchWant)
+					}
+					if out, code := run(switchPads, "switchpads"); out != switchPadsWant || code != 1 {
+						t.Errorf("switchpads.dx on %s: exit %d\n%s\nwant exit 1 and\n%s", chip.Machine, code, out, switchPadsWant)
+					}
 				}
 			})
 		}

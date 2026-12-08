@@ -809,8 +809,9 @@ does not.
    code and calls it around each switch; it runs as firmware on the
    M33 (`TestCortexMBlink`) and on riscv32's virt machine
    (`TestRV32VirtBlink`), under both backends, where it stopped with
-   "stack overflow" before, and on the M0+ where a bare-metal gcc's
-   libgcc is there for its digits; `TestFreestanding` runs it as before.
+   "stack overflow" before; `TestFreestanding` runs it as before. Not on
+   the M0+: the micro:bit's 16 KiB of RAM has no room for a second stack
+   above the runtime's 8 KiB margin.
 2. **The cleanups.** *Done.* switchpads.dx: main and the second context
    each hold a value whose drop prints across a switch, and main
    panics; only main's cleanup runs. On the same boards. With the
