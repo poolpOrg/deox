@@ -980,3 +980,51 @@ fn failed(r: Result[http.Response, Error]) -> bool {
     for _ in 0..10 { t.c.feed(frame(frame_priority_update, 0, 0, "\x00\x00\x00\x01u=3,i")) }
     assert(!t.c.dead && strings.starts_with(feed_and_serve(&t, get(&t, 1, "/")), "HEADERS(1)[:status=200,"), "a few, then a request served")
 }
+
+// The client's clock, driven by hand (late): before the head, a call is
+// held to the head timeout from when the connection took it; after
+// it, send's as open's, to the read timeout from what its stream last
+// received; and a call whose stream has ended is never late, at any
+// clock, its outcome being in done already (hunt-18: a send was held to
+// the head timeout whole, so one whose body took longer failed while
+// data flowed, and one the server had completed could be answered
+// Timeout).
+@test fn a_calls_clock_is_its_streams() {
+    let ms: int = 1000000
+    let mut r = client_rig()
+    let req = http.request("GET", "https://example.com/", "") or panic("request")
+    let id = r.c.request(req) or panic("no stream")
+    discard said(&r)
+    r.c.now = 1000 * ms
+    let since = r.c.now
+    // Before the head: the head timeout, from since.
+    r.c.now = since + 299 * ms
+    assert(!late(r.c, id, false, since, since, None, 300 * ms, 300 * ms), "within the head timeout")
+    r.c.now = since + 301 * ms
+    assert(late(r.c, id, false, since, since, None, 300 * ms, 300 * ms), "past the head timeout, with no head")
+    // The head at 250 ms, then a byte every 200 ms for two seconds: past
+    // the head timeout six times over, and never late.
+    r.c.now = since + 250 * ms
+    r.c.feed(answer(&r, id, ":status=200", false))
+    let mut t = 250
+    while t < 2250 {
+        t += 200
+        r.c.now = since + t * ms
+        r.c.feed(data(id, "x", false))
+        assert(!late(r.c, id, false, since, since, None, 300 * ms, 300 * ms), f"a body that keeps coming, at {t} ms")
+    }
+    // Then nothing: late at the read timeout from the last byte.
+    r.c.now = since + (t + 299) * ms
+    assert(!late(r.c, id, false, since, since, None, 300 * ms, 300 * ms), "within the read timeout of the last byte")
+    r.c.now = since + (t + 301) * ms
+    assert(late(r.c, id, false, since, since, None, 300 * ms, 300 * ms), "past it: stalled after the head")
+    // The last byte and the end come at that very clock: the stream is
+    // out of the table and its outcome in done, and the call is not late
+    // at this clock or any later one.
+    r.c.feed(data(id, "y", true))
+    for at in [t + 301, t + 100000] {
+        r.c.now = since + at * ms
+        assert(!late(r.c, id, false, since, since, None, 300 * ms, 300 * ms), f"a completed response at {at} ms")
+    }
+    assert(outcome(&r) == f"{id}: 200 - [xxxxxxxxxxy]", "and its outcome is the response")
+}

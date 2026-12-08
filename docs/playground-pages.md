@@ -1,8 +1,9 @@
 # A playground that shows a page: a design sketch
 
-Status: a sketch, not started. Nothing of "How it would be built" is
-done, and no code is written before the open questions at its end are
-answered. It was written to find out what the website's playground
+Status: being built. Step 1 is measured on the development machine
+and waits for the server's own build times, which need the server; the open questions are answered on this
+page's recommendations, for the user's veto ("Answers taken", at the
+end). It was written to find out what the website's playground
 needs in order to run a program that draws a page, with `std/dom` or
 `std/ui`, where today it runs programs that print: what the service
 sends back, where the page is drawn and what it is kept from doing,
@@ -174,7 +175,9 @@ cache of 256 modules):
   `deox web` took 1.5 s for examples/web and 5.2 s for examples/todo.
   The server has one CPU and is slower: its times are not measured,
   step 1 measures them, and a compile that does not fit well inside
-  the 20 s is a reason to stop there.
+  the 20 s is a reason to stop there. Step 1 measured them on one
+  core of the development machine first (below); the server's wait on
+  a run there.
 - **A larger answer.** The module of examples/web is 252 KB, 74 KB
   gzipped; that of examples/todo 675 KB, 197 KB gzipped (the same
   builds, 2026-12-07). nginx should gzip `application/wasm` for
@@ -227,6 +230,39 @@ Each step is a pull request that leaves the playground working.
    which needs the user or the session that hosts the server), added
    to "The load on the server". If todo does not build well inside
    the timeout, the design changes before any code.
+   *Measured here; the server's run is left.* On main at f1b7b5318, `deox web` run on
+   one core of the development machine (`taskset -c 3`, `nice -n 19`,
+   `GOMAXPROCS=1`, at a load average of 7 to 10), with an empty build
+   cache and again with it filled:
+
+   | program | time | peak memory | app.wasm | gzip -9 | output |
+   |---|---:|---:|---:|---:|---:|
+   | examples/web | 1.6 s, 1.5 s | 121 MiB | 139,071 B | 51,429 B | 178 KiB |
+   | examples/todo | 3.7 s, 3.7 s | 167 MiB | 427,369 B | 136,532 B | 465 KiB |
+
+   The modules are smaller than the 2026-12-07 builds above, which
+   counted debug information a page no longer carries (#1122). What
+   each compile costs the service, against its limits (one compile at
+   a time, 20 s, 1 GiB for the service, 90% of the CPU):
+   - **CPU:** the times above, one compile holding the one slot; the
+     server's vCPU is slower by a factor step 1 still has to measure.
+   - **Memory:** 121 and 167 MiB at the peak, one at a time.
+   - **Disk:** the output directory, 178 and 465 KiB, in the
+     service's private /tmp, removed after the answer; the build cache
+     the compiler keeps is 20 MiB and does not grow with each run.
+   - **The module cache:** 256 of todo's modules are 109 MB, held in
+     the service's memory, under its 1 GiB.
+   - **Abuse:** the limits stay as they are: 30 compiles a minute for
+     one address with a burst of 10, sources of 64 KiB, bodies of
+     128 KiB. A page compile holds the slot two to four times as long
+     as a program that prints, so a reader waits longer behind others.
+   - **The menu's two programs** cost a compile once per rebuild of
+     the playground: the cache answers the rest.
+
+   What is left of the step: the same two builds on the server,
+   `/usr/bin/time -v /opt/deox/bin/deox web -o "$(mktemp -d)" PATH` for
+   each, from a checkout of main, as the user. If todo takes more than
+   10 s there, question 7's answer is the module built ahead.
 2. **The service.** `X-Deox-JS` on `/api/compile`, `GET /api/js/PATH`
    for the standard library's files, the JSON body of several files,
    the refusal of a program's own JavaScript. Tests in cmd/deox-play,
@@ -304,3 +340,22 @@ Each step is a pull request that leaves the playground working.
    and a browser test: the site lane's files but for the test, which
    sits in cmd/deox beside the main lane's. One lane for all of it,
    or the test with the main lane?
+
+## Answers taken
+
+On 2026-12-08 the leader had the site lane go ahead on this page's own
+recommendations, each listed in the pull request for the user's veto:
+
+1. The sandbox: the opaque-origin frame, `sandbox="allow-scripts"`
+   and a policy that allows no connection.
+2. `localStorage`: (A), a store in memory given by the frame's
+   script, gone at each Run.
+3. Fetch: (A), `web.get` answered from the program's files only.
+4. A program's own JavaScript: refused at first.
+5. Where the page shows: the output pane split in two.
+6. Which programs: examples/web, then examples/todo.
+7. The limits: the 20 s timeout stays; if todo takes more than 10 s
+   on the server, the menu's two entries get a module built ahead,
+   served as a static file, and editing them compiles as now.
+8. Who builds it: the site lane, steps 2 to 6; the browser test in
+   cmd/deox is read by the main lane, whose files sit beside it.

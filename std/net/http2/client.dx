@@ -264,10 +264,40 @@ fn cancelled() -> Error => Http(err: http.Error.Io(err: io.Error.Cancelled))
 
 fn timed_out() -> Error => Http(err: http.Error.Timeout)
 
-// Whether a streamed body's reader has read all that came: a body with
-// pieces unread waits on its reader, not on the server.
+// Whether the call on stream id is late at c.now: before its head, past
+// head_ns from since, when the connection took it; once its stream has
+// its head, past read_ns from the last thing it received, while it
+// waits on the server (waiting). send's response has a head too,
+// though it goes back whole, so a body that keeps coming is never cut
+// short, however long it takes (hunt-18: send was held to head_ns
+// whole).
+//
+// A call whose stream is no longer in the table is never late. On a
+// client, a stream leaves the table for good only in a call of the Core
+// that, in the same call, puts the stream's outcome in done (retire,
+// after message_end's Ok, stream_error's Err, a GOAWAY's Unprocessed,
+// a refused stream or a reset), or for a call that waits no more (its
+// own cancel, a streamed body its reader dropped), or with the whole
+// connection, whose waiting calls are answered Closed when the task
+// ends. This check and the delivery of done run on the one task of the
+// connection, in turn, never inside a call of the Core: a call whose
+// stream is gone has its outcome in done already, the response a
+// server completed included, and is answered with it, not with
+// Timeout. There is no moment between a stream's end and its outcome
+// for the check to see.
+fn late(c: Core, id: u32, headed: bool, since: int, last: int, feed: Feed?, head_ns: int, read_ns: int) -> bool {
+    if !c.streams.contains(id) { return false }
+    let st = c.streams[id]
+    if !(headed || st.got_head) { return head_ns > 0 && c.now - since > head_ns }
+    let seen = if st.recv_at > last { st.recv_at } else { last }
+    return read_ns > 0 && c.now - seen > read_ns && waiting(feed)
+}
+
+// Whether a call waits on the server: send's always does, and open's
+// once its reader has read all that came; a body with pieces unread
+// waits on its reader.
 fn waiting(feed: Feed?) -> bool {
-    let f = feed or return false
+    let f = feed or return true
     return f.state.get(fn(p) -> bool { return p.pieces.len() == 0 && !p.over && p.err == None })
 }
 
@@ -479,12 +509,7 @@ fn client_task[S: http.Stream](slot: mut S?, cc: ClientConn, cfg: Client) {
         let read_ns = cfg.read_timeout.nanos()
         if head_ns > 0 || read_ns > 0 {
             for id in active.keys() {
-                let late = if !active[id].headed {
-                    head_ns > 0 && c.now - active[id].since > head_ns
-                } else {
-                    read_ns > 0 && c.now - active[id].last > read_ns && waiting(active[id].feed)
-                }
-                if late {
+                if late(c, id, active[id].headed, active[id].since, active[id].last, active[id].feed, head_ns, read_ns) {
                     c.cancel(id)
                     if let Some(p) = pulls.remove(id) { p.stop() }
                     if let Some(call) = active.remove(id) { deliver(call, Err(timed_out())) }
