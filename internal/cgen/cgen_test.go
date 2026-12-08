@@ -931,6 +931,16 @@ func TestPrograms(t *testing.T) {
 			wantOut: "26 116 111 33\n9 18446744073709551614\n",
 		},
 		{
+			// A capture copied where a closure's body takes it, in each
+			// shape: Some(capture) lent, given and kept, returned, read
+			// through or, and a captured list returned and walked. The
+			// buffered Noisy drops once its channel's last count goes
+			// (TestLLVMBackend compares the backends line for line).
+			file:    "capturecopy.dx",
+			dir:     "testdata",
+			wantOut: "lent 1 1\ndrop lent\ngiven 1 1\ndrop given\nbound 1 1\ndrop bound\nreturned 1 1\ndrop returned\nored 1 1\ndrop spare\ndrop ored\nlisted 1 1 1\ndrop listed\nend\n",
+		},
+		{
 			// The early-exit matrix (earlyexit_test.go): each shape, way
 			// out and kind of operand; its drops are compared with the
 			// LLVM backend's line for line in TestLLVMBackend.
@@ -2294,6 +2304,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/inlineasm.dx", must: true},
 		{file: "testdata/clones.dx", must: true},
 		{file: "testdata/earlyexit.dx", must: true},
+		{file: "testdata/capturecopy.dx", must: true},
 		{file: "testdata/downcast.dx", must: true},
 		{file: "testdata/earlyexitmatrix.dx", must: true},
 		{file: "../checker/testdata/ok/half.dx", must: true},

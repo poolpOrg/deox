@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/poolpOrg/deox/internal/irharden"
 )
 
 // The runtime is the larger half of every test binary and the same
@@ -99,4 +101,16 @@ func runtimeObjectErr(cc string, flags []string, srcDir, h, rt string) (string, 
 type runtimeResult struct {
 	obj string
 	err error
+}
+
+// probeCacheFile is where the IR hardening probe of clang under flags
+// is kept (internal/irharden): beside the compiled runtimes, by the
+// clang and the arguments it is given; "" when there is no cache.
+func probeCacheFile(clang string, flags []string) string {
+	dir := runtimeCacheDir()
+	if dir == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(clang + "\x00" + strings.Join(irharden.Args([]string{clang}, flags), "\x00") + "\x00" + irharden.Source))
+	return filepath.Join(dir, "probe-"+hex.EncodeToString(sum[:16])+".ll")
 }

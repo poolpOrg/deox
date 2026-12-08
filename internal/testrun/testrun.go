@@ -22,6 +22,7 @@ import (
 	"github.com/poolpOrg/deox/internal/cgen"
 	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/cover"
+	"github.com/poolpOrg/deox/internal/irharden"
 	"github.com/poolpOrg/deox/internal/target"
 	"github.com/poolpOrg/deox/internal/types"
 	"github.com/poolpOrg/deox/internal/wasmbuild"
@@ -275,10 +276,18 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 			clang = "clang"
 		}
 		src, obj := filepath.Join(tmp, "prog.ll"), filepath.Join(tmp, "prog.o")
-		if err := os.WriteFile(src, []byte(ll), 0o644); err != nil {
+		// The attributes and module flags clang writes on C compiled
+		// with the test's flags, $DEOX_CFLAGS's, on the IR's functions
+		// too, as deox build does (internal/irharden): a sanitizer's
+		// pass instruments only the functions they mark for it, and
+		// without them the IR's functions, the package's own code, were
+		// left out of -fsanitize=address and thread.
+		attrs, modFlags := irharden.Probe([]string{clang}, opts.CFlags, probeCacheFile(clang, opts.CFlags))
+		if err := os.WriteFile(src, []byte(cgen.ModuleFlags(cgen.FunctionAttrs(ll, attrs), modFlags)), 0o644); err != nil {
 			return nil, err
 		}
-		if irOut, err := exec.Command(clang, optLevel(opts), "-c", "-Wno-override-module", "-o", obj, src).CombinedOutput(); err != nil {
+		irArgs := append(append([]string{optLevel(opts)}, irharden.IRFlags(opts.CFlags)...), "-c", "-Wno-override-module", "-o", obj, src)
+		if irOut, err := exec.Command(clang, irArgs...).CombinedOutput(); err != nil {
 			return nil, fmt.Errorf("compiling the IR failed:\n%s", irOut)
 		}
 		irObj = obj

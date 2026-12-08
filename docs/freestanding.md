@@ -789,17 +789,29 @@ of its way:
   list of cells.** A box released with a count left is pushed on the
   roots, and a cell freed while another is being freed is listed, in
   a few instructions each; the other context, switched to in the
-  middle, pushes and lists on its own. Each context's are made the
-  first time it is switched to, and its `Context` keeps them. A
+  middle, pushes and lists on its own. Each context's are made when
+  `runtime.stack_context` makes its `Context`, so that the switch, an
+  interrupt entry's, allocates nothing (one made by `context` gets them
+  at its first switch instead), and its `Context` keeps them. A
   `Context` is five words: the count of its words, the three above,
   and these.
 - **Masked: a cycle collection and a panic.** A collection's working
   list is one for the program, and its drops run code: on the cores
-  whose interrupts the runtime knows how to mask (a Cortex-M's
-  PRIMASK, an rv32's mstatus.MIE), it runs with them masked. A panic
-  masks them from its start and never unmasks them: the program ends
-  in the host's `dx_host_panic`, and the other context does not run,
-  nor panic, meanwhile.
+  whose interrupts the runtime knows how to mask, the Cortex-Ms
+  (`none/arm`, by PRIMASK) and the 32-bit RISC-V ones (`none/riscv32`,
+  by mstatus.MIE), it runs with them masked. Preemption is supported
+  on those two alone for now: on the 64-bit `none` targets the runtime
+  masks nothing and has no critical section of its own, and a kernel
+  there that switches from an interrupt masks around these itself.
+  With interrupts masked, a collection's drops, a panic's cleanups and
+  the host's `dx_host_panic` run: none of them may wait for an
+  interrupt. A panic masks them from its
+  start and never unmasks them: the program ends in the host's
+  `dx_host_panic`, and the other context does not run, nor panic,
+  meanwhile. Its message is written into a buffer of the runtime's
+  before the mask (a failed check's, an assertion's): one interrupted
+  there may be garbled by the other context's, which is a message and
+  not a memory fault.
 - **The host's: its allocator.** `dx_host_alloc`, `dx_host_free` and
   `dx_host_realloc` may be called from two contexts at once in a
   program whose stacks an interrupt switches, and must be safe for it;
@@ -825,7 +837,17 @@ of its way:
   `runtime.context(low)` checks nothing, for a context only saved
   into.
 - **A `Context` of another layout** is refused at the switch with a
-  panic that says its count of words, not read past.
+  panic that says its count of words, not read past. It is a check of
+  the layout and nothing more: a stale copy, or five words forged
+  through `unsafe`, pass it.
+- **One `Context` per context, kept for as long as it runs.** A
+  context's roots and cell list are made the first time it is switched
+  to, and its `Context` names them from then on: a copy of it made
+  after that shares them, and two contexts switched with copies of one
+  `Context` share one list, the state step 3 exists to keep apart (the
+  test's mutation that faults). And a context that is given up keeps
+  them: its block, its roots and any cycles on them are never freed nor
+  collected, as nothing collects them but that context.
 
 The entry that calls `runtime.dx_context_switch` saves the interrupted
 context's registers first, those a function may change included (a

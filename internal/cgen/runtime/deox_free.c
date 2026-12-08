@@ -226,8 +226,9 @@ void dx_context_switch(dx_context *save, const dx_context *load) {
 	save->state = (uintptr_t)dx_state_cur;
 	dx_ctx_state *next = (dx_ctx_state *)(uintptr_t)state;
 	if (next == NULL) {
-		/* Its first time: a collector's and a release's own, which
-		 * the next save keeps in it. */
+		/* Its first time, for a Context runtime.stack_context did not
+		 * make: a collector's and a release's own, which the next save
+		 * keeps in it. */
 		next = dx_calloc(1, sizeof *next);
 		if (next == NULL) dx_panic_cstr("out of memory");
 		next->roots.threshold = 64;
@@ -237,6 +238,18 @@ void dx_context_switch(dx_context *save, const dx_context *load) {
 	dx_scrub_low = (uintptr_t)scrub;
 	dx_state_cur = next;
 	dx_cells_cur = &next->cells;
+}
+
+/* A context's roots and cell list, made ahead of its first switch by
+ * runtime.stack_context, so that the switch, which may be an interrupt
+ * entry's, allocates nothing then; a Context made without them gets
+ * them at its first switch. */
+uint64_t dx_context_state(void);
+uint64_t dx_context_state(void) {
+	dx_ctx_state *st = dx_calloc(1, sizeof *st);
+	if (st == NULL) dx_panic_cstr("out of memory");
+	st->roots.threshold = 64;
+	return (uintptr_t)st;
 }
 
 /* The runtime's margin under a checked frame (DX_STACK_MARGIN), for

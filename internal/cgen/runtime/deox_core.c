@@ -1047,20 +1047,22 @@ static void dx_keep(dx_hdr *h) {
 }
 
 /* A freestanding runtime whose stacks an interrupt may switch runs a
- * collection with interrupts masked (deox_free.c): its white list is
- * one for the program. */
-#ifndef DX_COLLECT_ENTER
-#define DX_COLLECT_ENTER() ((void)0)
-#define DX_COLLECT_LEAVE() ((void)0)
-#endif
+ * collection with interrupts masked (deox_free.c, DX_COLLECT_ENTER):
+ * its white list is one for the program. Elsewhere the collection is
+ * dx_collect_cycles itself, as it always was. */
+#ifdef DX_COLLECT_ENTER
 static void dx_collect_cycles_masked(void);
 void dx_collect_cycles(void) {
 	DX_COLLECT_ENTER();
 	dx_collect_cycles_masked();
 	DX_COLLECT_LEAVE();
 }
+#define DX_COLLECT_FN static void dx_collect_cycles_masked(void)
+#else
+#define DX_COLLECT_FN void dx_collect_cycles(void)
+#endif
 
-static void dx_collect_cycles_masked(void) {
+DX_COLLECT_FN {
 	dx_roots *t = dx_current_roots();
 	if (t->collecting) return; /* asked from a destructor it runs */
 	dx_size before = t->nroots;
