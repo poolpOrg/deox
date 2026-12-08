@@ -478,8 +478,12 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
 @cpu("aes", "vaes", "clmul", "vclmul", "avx512") fn seal512(k: ref Keys, pw: ref Powers, hi: u64, lo0: u64, y: mut [2]u64, data: string, out: mut string) -> int {
     // The round keys and the powers, copied once from k and pw: passed
     // by value, the 2 KB were copied into the arguments at each call,
-    // and the copies stayed on the stack. These are wiped before the
-    // return, the one way out.
+    // and the copies stayed on the stack.
+    // These are wiped before the one return at the end, which nothing
+    // between here and there may bypass (TestAesGcmWipesAtTheOneReturn,
+    // internal/cgen): not by onexit, which cost 260 to 290 instructions
+    // a call, a fifth of a 511-byte seal (#1381). A panic between, from a
+    // bounds check, aborts the process (SPEC §7.6).
     let mut rk = k.rk512
     let rounds = k.rounds
     let mut p = pw.s512
@@ -1361,8 +1365,12 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
 @cpu("aes", "vaes", "clmul", "vclmul", "avx512") fn open512(k: ref Keys, pw: ref Powers, hi: u64, lo0: u64, y: mut [2]u64, data: string, out: mut string) -> int {
     // The round keys and the powers, copied once from k and pw: passed
     // by value, the 2 KB were copied into the arguments at each call,
-    // and the copies stayed on the stack. These are wiped before the
-    // return, the one way out.
+    // and the copies stayed on the stack.
+    // These are wiped before the one return at the end, which nothing
+    // between here and there may bypass (TestAesGcmWipesAtTheOneReturn,
+    // internal/cgen): not by onexit, which cost 260 to 290 instructions
+    // a call, a fifth of a 511-byte seal (#1381). A panic between, from a
+    // bounds check, aborts the process (SPEC §7.6).
     let mut rk = k.rk512
     let rounds = k.rounds
     let mut p = pw.s512
@@ -1396,6 +1404,8 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
     let mut c6 = Simd[u64, 8].splat(0)
     let mut c7 = Simd[u64, 8].splat(0)
     let mut blk = [512]u8{}
+    // blk holds each turn's plaintext before the tag is checked: wiped
+    // at the one return too.
     let mut lo = lo0
     let z = Simd[u64, 8].splat(0)
     // The field's constant, x^63 + x^62 + x^57, in the low word of
@@ -2235,11 +2245,10 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
     }
     y[0] = yv[0]
     y[1] = yv[1]
-    // blk held each turn's plaintext before the tag is checked.
-    subtle.wipe(&blk)
     subtle.wipe(&rk)
     subtle.wipe(&p)
     subtle.wipe(&q)
+    subtle.wipe(&blk)
     return 512 * turns
 }
 
@@ -3553,8 +3562,12 @@ let ones64: [64]u8 = [
     // The powers, copied once before the rounds: indexed through pw
     // with a variable, the C code copies the whole array each time,
     // and the call to memcpy takes the vectors out of registers. They
-    // are H's powers, secret, and the copies are wiped before the
-    // return, the one way out after them, as is the round keys' below.
+    // are H's powers, secret, as are the round keys copied below.
+    // These are wiped before the one return at the end, which nothing
+    // between here and there may bypass (TestAesGcmWipesAtTheOneReturn,
+    // internal/cgen): not by onexit, which cost 260 to 290 instructions
+    // a call, a fifth of a 511-byte seal (#1381). A panic between, from a
+    // bounds check, aborts the process (SPEC §7.6).
     let mut ps = pw.s512
     let mut pk = pw.k512
     let mut rk = k.rk512
@@ -4120,6 +4133,8 @@ let ones64: [64]u8 = [
     let mut gmid = z
     let mut ghi = z
     let mut blk = [512]u8{}
+    // On open blk holds the plaintext, which the tag has not yet been
+    // checked for: wiped at the one return too.
     let n0 = if r - 0 < 64 { r - 0 } else { 64 }
     let d0 = Simd[u8, 64].load_first(bytes, at + 0, n0)
     let e0 = cpu.aesenclast512(b0, kl) ^ d0
@@ -5153,8 +5168,6 @@ let ones64: [64]u8 = [
     subtle.wipe(&ps)
     subtle.wipe(&pk)
     subtle.wipe(&rk)
-    // On open blk held the plaintext, which the tag has not yet been
-    // checked for.
     if !seal { subtle.wipe(&blk) }
     return r
 }

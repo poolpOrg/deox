@@ -436,8 +436,12 @@ pub fn (c: Cipher) open(nonce: string, sealed: string, aad: string) -> Result[st
 /// `overhead`. On any error out is as it was: on a forgery, whatever
 /// was decrypted into it before the tag was checked is zeroed where it
 /// lay and dropped, so that no unauthenticated plaintext stays in out's
-/// memory, its room past its end included. A forged tag is refused in
-/// time that does not depend on how many of its bytes are right.
+/// memory, its room past its end included. The promise is out's, not
+/// the stack's: the kernels wipe the block they decrypt into, but a
+/// vector the C compiler spills, or the four-block kernel's and the
+/// 256-bit ones' frames, can keep some of it below the caller until
+/// it is overwritten. A forged tag is refused in time that does not
+/// depend on how many of its bytes are right.
 ///
 /// out cannot be sealed or aad too: the compiler refuses a string
 /// borrowed mutably and used again in the same call. A copy of out or a

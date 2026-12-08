@@ -159,7 +159,7 @@ fn two_passes(c: Cipher, nonce: string, plaintext: string, aad: string) -> strin
 // the last block, of the tail kernel and of the four-block kernel's
 // last turn (#1248, steps 2 and 5).
 @test fn seal_and_open_agree_at_every_length() {
-    for kl in [16, 32] {
+    for kl in [16, 24, 32] {
         let c = new(noise_bytes(u32.truncate(kl + 4), kl as int)) or panic("key")
         for len in 0..1601 as int {
             let pt = noise_bytes(u32.truncate(len + 11), len)
@@ -229,6 +229,176 @@ fn two_passes(c: Cipher, nonce: string, plaintext: string, aad: string) -> strin
                     assert(aesgcm_hw.gcm(k, c.hp, high, low, &y2, ct, done, &plain, false, 0, len as u64 << 3), "and opens")
                     assert(plain == data, f"open of {len} bytes from {low}")
                     assert(y2[1] == word(want, len) && y2[0] == word(want, len + 8), "and its tag")
+                }
+            }
+        }
+    }
+}
+
+// GCM from first principles, the answer the kernels are held to near
+// the counter's wrap: each counter block encrypted alone with the AES
+// block cipher, its low 32 bits moved and wrapped by this function,
+// XORed with the data; GHASH by mix, the portable multiplication, over
+// the ciphertext padded to whole blocks and the lengths; the tag XORed
+// with the encryption of the first counter block. No stitched, tail,
+// CTR or four-block kernel and no carry-less instruction is used. It
+// returns what seal returns (the ciphertext and the tag) or, opening,
+// the plaintext, and the tag as two words, the high first.
+fn reference(c: Cipher, high: u64, low: u64, data: string, seal: bool) -> (string, u64, u64) {
+    let n = data.len()
+    let mut out = reference_ctr(c, high, next_block(low), data)
+    let mut y: [2]u64 = [0, 0]
+    reference_ghash(c, &y, if seal { out } else { data })
+    c.mix(&y, 0, n as u64 << 3)
+    let mask = c.block.encrypt_block(block_bytes(high, low)) or panic("block")
+    let t1 = y[1] ^ word(mask, 0)
+    let t0 = y[0] ^ word(mask, 8)
+    if seal {
+        for k in 0..8 as u64 { out.push_byte(u8.truncate(t1 >> (56 - 8 * k))) }
+        for k in 0..8 as u64 { out.push_byte(u8.truncate(t0 >> (56 - 8 * k))) }
+    }
+    return (out, t1, t0)
+}
+
+// CTR from the counter block high:lo itself, each block encrypted alone,
+// the low 32 bits moved and wrapped here: reference's keystream.
+fn reference_ctr(c: Cipher, high: u64, lo: u64, data: string) -> string {
+    let n = data.len()
+    let mut out = ""
+    let mut i: int = 0
+    while i < n {
+        let count = u32.wrapping_add(u32.truncate(lo), u32.truncate(i / 16))
+        let ks = c.block.encrypt_block(block_bytes(high, (lo & 0xFFFF_FFFF_0000_0000) | count as u64)) or panic("block")
+        let end = if i + 16 < n { i + 16 } else { n }
+        for j in i..end { out.push_byte(data[j] ^ ks[j - i]) }
+        i += 16
+    }
+    return out
+}
+
+// GHASH of data, padded to whole blocks, into y by mix, the portable
+// multiplication.
+fn reference_ghash(c: Cipher, y: mut [2]u64, data: string) {
+    let n = data.len()
+    let mut at: int = 0
+    while at < n {
+        let mut b = data[at..(if at + 16 < n { at + 16 } else { n })]
+        while b.len() < 16 { b.push_byte(0) }
+        c.mix(&y, word(b, 0), word(b, 8))
+        at += 16
+    }
+}
+
+// What seal_into and open_into run on the instructions, in their order:
+// the stitched kernel's whole turns, the tail kernel, then gcm128 for
+// the rest, the lengths and the tag. y is the tag at the end; false
+// where there is no four-block kernel.
+fn full_hw_path(c: Cipher, high: u64, low: u64, data: string, seal: bool) -> (string, [2]u64, bool) {
+    let mut y: [2]u64 = [0, 0]
+    let mut out = ""
+    if let Some(k) = c.keys {
+        let mut done: int = 0
+        if let Some(p) = c.wide {
+            done = if seal { aesgcm_hw.seal(k, p, high, next_block(low), &y, data, &out) } else { aesgcm_hw.open(k, p, high, next_block(low), &y, data, &out) }
+            if done < data.len() { done += aesgcm_hw.tail(k, p, high, blocks_on(next_block(low), done / 16), &y, data, done, &out, seal) }
+        }
+        let ok = aesgcm_hw.gcm(k, c.hp, high, low, &y, data, done, &out, seal, 0, data.len() as u64 << 3)
+        return (out, y, ok)
+    }
+    return (out, y, false)
+}
+
+// The counter's low 32 bits wrapping anywhere in a message: in the
+// stitched kernels' turns, at the boundary between the turns and the
+// tail, inside the tail (which then leaves it to gcm128), and in
+// gcm128's part, from first counter blocks k blocks before the wrap.
+// seal and open against reference, which uses none of the kernels.
+@test fn the_counter_wraps_anywhere_in_a_message() {
+    if !clmul_hw() { return }
+    let high = 0x0A0B_0C0D_0E0F_1011 as u64
+    let ks: [18]u64 = [1, 2, 3, 4, 15, 16, 17, 19, 31, 32, 33, 34, 47, 63, 64, 65, 66, 97]
+    let lens: [8]int = [256, 300, 511, 512, 600, 1023, 1100, 1400]
+    for kl in [16, 32] {
+        let c = new(noise_bytes(u32.truncate(kl + 77), kl as int)) or panic("key")
+        for k in ks {
+            let low = 0x2222_2222_0000_0000 as u64 | (0x1_0000_0000 - k)
+            for len in lens {
+                let data = noise_bytes(u32.truncate(len + 3), len)
+                let (want, t1, t0) = reference(c, high, low, data, true)
+                let (out, y, ok) = full_hw_path(c, high, low, data, true)
+                if !ok { return }
+                // Sealing, gcm128 appends the tag after the ciphertext, as
+                // seal returns them, and the reference does the same.
+                assert(out == want && y[1] == t1 && y[0] == t0, f"seal of {len} bytes, {k} blocks from the wrap, key {kl}")
+                let ct = want[..len]
+                let (plain, u1, u0) = reference(c, high, low, ct, false)
+                assert(plain == data && u1 == t1 && u0 == t0, f"the reference opens what it seals, {len} bytes, {k} blocks from the wrap")
+                let (got, y2, _) = full_hw_path(c, high, low, ct, false)
+                assert(got == data && y2[1] == t1 && y2[0] == t0, f"open of {len} bytes, {k} blocks from the wrap, key {kl}")
+            }
+        }
+    }
+}
+
+// The tail kernel's guard on the counter, at its edge: a tail of nb
+// blocks from a counter whose low 32 bits are 2^32 - nb ends on the last
+// count before the wrap, and runs, as reference_ctr and reference_ghash,
+// which use no kernel, would; from
+// 2^32 - nb + 1, for nb of 2 and more, its last block would wrap, and it
+// does nothing: no byte out, the state as it was.
+@test fn the_tail_s_wrap_guard_at_its_edge() {
+    if !clmul_hw() { return }
+    let high = 0x1213_1415_1617_1819 as u64
+    for kl in [16, 32] {
+        let c = new(noise_bytes(u32.truncate(kl + 91), kl as int)) or panic("key")
+        if let Some(k) = c.keys {
+            if let Some(p) = c.wide {
+                for nb in 1..33 as int {
+                    let r = if nb == 32 { 511 } else { 16 * nb - nb % 3 }
+                    let data = noise_bytes(u32.truncate(nb + 5), r)
+                    let y0: [2]u64 = [0x0123_4567_89AB_CDEF, 0xFEDC_BA98_7654_3210]
+                    for seal in [true, false] {
+                        let at_edge = 0x3333_3333_0000_0000 as u64 | (0x1_0000_0000 - nb as u64)
+                        let mut y = y0
+                        let mut out = "x"
+                        let done = aesgcm_hw.tail(k, p, high, at_edge, &y, data, 0, &out, seal)
+                        if done == 0 { return }
+                        let stream = reference_ctr(c, high, at_edge, data)
+                        let mut yw = y0
+                        reference_ghash(c, &yw, if seal { stream } else { data })
+                        assert(done == r && out == "x" + stream && y[0] == yw[0] && y[1] == yw[1], f"a tail of {nb} blocks ending at the wrap, seal {seal}, key {kl}")
+                        // One count later its last block would wrap; for one
+                        // block, 2^32 is 0 in 32 bits, a fresh counter, and
+                        // nothing wraps.
+                        if nb > 1 {
+                            let mut y2 = y0
+                            let mut out2 = "x"
+                            let none = aesgcm_hw.tail(k, p, high, at_edge + 1, &y2, data, 0, &out2, seal)
+                            assert(none == 0 && out2 == "x" && y2[0] == y0[0] && y2[1] == y0[1], f"a tail of {nb} blocks past the wrap does nothing, seal {seal}, key {kl}")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Associated data of every length mod 16 with a tail of every length
+// mod 16: the state GHASH carries into the tail kernel ends on every
+// boundary of a block, and the tail on every length of its last one.
+@test fn every_aad_length_with_every_tail_length() {
+    for kl in [16, 32] {
+        let c = new(noise_bytes(u32.truncate(kl + 55), kl as int)) or panic("key")
+        for a in 0..16 as int {
+            for t in 0..16 as int {
+                for base in [256, 512 + 288] {
+                    let len = base + 16 * (a + t) % 64 + t
+                    let pt = noise_bytes(u32.truncate(len + a), len)
+                    let aad = noise_bytes(u32.truncate(a + 200), 32 + a)
+                    let nonce = noise_bytes(u32.truncate(t + 300), 12)
+                    let sealed = c.seal(nonce, pt, aad) or panic("seal")
+                    assert(sealed == two_passes(c, nonce, pt, aad), f"seal of {len} bytes after {32 + a} of aad, key {kl}")
+                    assert((c.open(nonce, sealed, aad) or "") == pt, f"open of {len} bytes after {32 + a} of aad, key {kl}")
                 }
             }
         }
