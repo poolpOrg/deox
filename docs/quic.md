@@ -411,8 +411,9 @@ Each step stands alone, with its own test:
    legacy session ID with PROTOCOL_VIOLATION (RFC 9001 §8.4). A
    missing ALPN is no_application_protocol, missing transport
    parameters missing_extension, and the parameters are checked by
-   `decode_params`. A NewSessionTicket after the handshake is passed
-   over; resumption, 0-RTT and client certificates are later steps.
+   `decode_params`. At this step a NewSessionTicket after the
+   handshake was passed over; resumption and 0-RTT came at steps 12
+   and 13, and client certificates are a later step still.
    Since `x509`, `ecdh`, `ecdsa` and `rsa` are the system's libcrypto,
    the handshake is built on a system only: under `none` and `wasi`,
    `std/net/quic` is still the wire format and the protection. Tested by
