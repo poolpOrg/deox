@@ -4499,6 +4499,9 @@ func (l *llGen) call(x *ast.CallExpr, want types.Type) llVal {
 	switch ci.Kind {
 	case checker.CallConversion:
 		t := l.g.subst(ci.ConvType)
+		if ci.Conv == "downcast" {
+			return l.downcast(t, ci.Args[0])
+		}
 		if ci.Conv == "rename" {
 			return l.rename(ci.Args[0], t)
 		}

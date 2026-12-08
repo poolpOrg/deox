@@ -974,6 +974,37 @@ interface type takes an interface value to change in place, not a
 plain one: that is what a type parameter is for, `fn fill[W:
 Writer](w: mut W)`.
 
+**Reading the concrete type back.** `x as? T`, for `x` an interface
+value and `T` a concrete type that implements its interface, is an
+`Option[T]`: `Some` when the box holds a `T`, `None` otherwise. It
+binds as `as` does, and `?` right after `as` is the operator's, so
+`x as? T?` is refused, since the result is an Option already, and
+`(x as? T)?` is a `?` on it. It moves nothing: the `T` is a borrow of
+the box's value (§2.9), which cannot outlive `x`, and a value kept past
+it is a copy, so a `T` that cannot be copied is read where it is.
+
+```
+if let Some(c) = shape as? Circle { ... }
+let c = shape as? Circle or return
+```
+
+The test is one comparison: every method table begins with the id of
+the type its box holds, a 64-bit hash of the type's canonical name (its
+package path, its name and its type arguments), the same in every
+package, build and backend, and two types of one program with the same
+id are a compile error. That check is the program's: two deox libraries
+built apart (`-buildmode=c-shared`) are two programs, whose ids are not
+checked against each other, so one does not downcast the other's
+boxes. Refused at compile time: `x` that is not an
+interface value, whose type is known already (a `match` or `as` says
+what is meant); a `T` that does not implement the interface, since no
+box holds one; the interface itself; a `T` whose type arguments carry
+units, which a box does not keep; and outside its own package a `T`
+with a field marked `@secret` (§3.8), as reflection is. A type
+parameter `T`, a function's or a generic type's, is checked in each
+instance where the instance is made.
+From one interface to another is not built yet.
+
 **Constant parameters, integers only.** A fixed-size array needs its length
 as a parameter or arrays are second-class in generic code, so type
 parameters may also be integer constants. Nothing beyond integers, and no
@@ -2967,9 +2998,10 @@ exactly what it can fail with.
 
 Conversion only goes **upward**. A typed error becomes boxed through the
 operator; a boxed one never silently becomes typed. Recovering a concrete
-error from the interface is an explicit downcast through the cause chain,
-the equivalent of Go's `errors.As`. Not built yet: a boxed `Error`
-answers `message()` and nothing else.
+error from the interface is an explicit downcast: `err as? ParseError`
+reads the box it is given (§3.1). Through the cause chain, the
+equivalent of Go's `errors.As`, is not built yet: the box `wrap` makes
+has a type of its own, so `as?` on a wrapped error answers `None`.
 
 ### 7.3 Context
 

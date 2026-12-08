@@ -26,6 +26,10 @@ func (e *Error) Error() string { return e.Msg }
 
 // Gen holds the state of one generation.
 type Gen struct {
+	// tids are the type ids given to method tables so far, by id, with
+	// the canonical key each was made from: shared by the units of one
+	// program (typeID).
+	tids map[uint64]string
 	// filled are the enums laid out with every byte a member (fillEnum),
 	// by typeKey: a value of one is built as one compound literal.
 	filled map[string]bool
@@ -215,8 +219,12 @@ func GenerateDebug(info *checker.Info) ([]Unit, error) {
 
 func generatePackages(info *checker.Info, tests, debug, exact bool, cov *coverPlan) ([]Unit, error) {
 	var units []Unit
+	// One set of type ids for every unit: a collision is the program's,
+	// whichever units hold the two types (typeID).
+	tids := map[uint64]string{}
 	for _, p := range info.Packages {
 		g := newGen(info)
+		g.tids = tids
 		g.pkg = p
 		g.exact = exact
 		if p.IsMain {
@@ -367,7 +375,8 @@ func newGen(info *checker.Info) *Gen {
 	g := &Gen{info: info,
 		typeNames: map[string]string{}, usedNames: map[string]bool{}, typeDone: map[string]bool{},
 		typeActive: map[string]bool{}, helpers: map[string]string{}, filled: map[string]bool{},
-		fnInsts: map[string]*fnInst{}, fnDone: map[string]bool{}, litIndex: map[string]int{}, globals: map[*types.Var]*cvar{}}
+		fnInsts: map[string]*fnInst{}, fnDone: map[string]bool{}, litIndex: map[string]int{}, globals: map[*types.Var]*cvar{},
+		tids: map[uint64]string{}}
 	for _, p := range info.Packages {
 		if p.IsMain {
 			g.main = p
@@ -1397,7 +1406,9 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 			sb.WriteString("};\n")
 		case *types.Interface:
 			// A boxed value with a method table.
-			fmt.Fprintf(&sb, "struct %s_vt {\n\tvoid (*drop)(dx_hdr *);\n", name)
+			// tid first: the type the box holds, which x as? T compares
+			// (typeID); then drop, the methods, clone and share.
+			fmt.Fprintf(&sb, "struct %s_vt {\n\tuint64_t tid;\n\tvoid (*drop)(dx_hdr *);\n", name)
 			for _, m := range u.Methods {
 				fmt.Fprintf(&sb, "\t%s (*%s)(dx_hdr *", g.resultCType(m.Sig), fieldC(m.Name))
 				for _, p := range m.Sig.Params {

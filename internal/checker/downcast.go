@@ -1,0 +1,312 @@
+package checker
+
+import (
+	"fmt"
+
+	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/token"
+	"github.com/poolpOrg/deox/internal/types"
+)
+
+// downcast checks x as? T (SPEC §3.1, "Recovering the concrete type"):
+// x an interface value, T a concrete type that implements x's
+// interface, or a type parameter whose instances are checked where they
+// are made. The result is an Option[T] that borrows from the box x
+// holds, as List.get's does from the list: nothing is moved or copied
+// (§2.9), and the borrow cannot outlive x.
+func (c *Checker) downcast(callee *operand, e *ast.CallExpr) *operand {
+	t := callee.typ
+	x := c.valueExpr(e.Args[0].Value, nil, "downcast")
+	if x.mode == invalid {
+		return x
+	}
+	if t == types.Typ[types.Invalid] {
+		return c.invalidOp(e.At)
+	}
+	iface, ok := dynamicIface(x.typ)
+	if !ok {
+		c.errorf(e.Args[0].Value.Pos(), "as? reads the concrete type an interface value holds, and this value's type, %s, is known already; write a match, or `as` for a conversion", x.typ)
+		return c.invalidOp(e.At)
+	}
+	if n, isNamed := t.(*types.Named); isNamed {
+		if n.Origin() == c.optionType || n.Origin() == c.resultType {
+			c.errorf(e.At, "as? %s: a downcast is already an Option, of the concrete type the box may hold; write as? %s", t, n.Args[0])
+			return c.invalidOp(e.At)
+		}
+	}
+	switch tt := t.(type) {
+	case *types.TypeParam:
+		// Checked per instance (checkDowncastInstances).
+		if fn := c.enclosingFunc(); fn != nil {
+			if c.downcastParams == nil {
+				c.downcastParams = map[*types.Func][]downcastParam{}
+			}
+			c.downcastParams[fn] = appendUnique(c.downcastParams[fn], downcastParam{tp: tt, iface: iface, at: e.At, pkg: c.currentPkg()})
+		}
+	default:
+		if _, isIface := dynamicIface(t); isIface {
+			if tn, isNamed := t.(*types.Named); isNamed && tn.Origin() == iface.Origin() {
+				c.errorf(e.At, "the value is a %s already: as? %s is always Some; use the value", iface, t)
+			} else {
+				c.errorf(e.At, "as? %s: as? reads a concrete type out of the box; from one interface to another is not built yet (#1345)", t)
+			}
+			return c.invalidOp(e.At)
+		}
+		if missing, ok := c.implements(t, iface); !ok {
+			c.errorf(e.At, "as? %s is never Some: %s does not implement %s (%s), so no %s value holds one", t, t, iface, missing, iface)
+			return c.invalidOp(e.At)
+		}
+		if types.UnitKeyString(t) != types.KeyString(t) {
+			c.errorf(e.At, "as? %s: %s carries units, and a box keeps none (its type id is the type's without them); downcast to the type without units, then convert", t, t)
+			return c.invalidOp(e.At)
+		}
+		if why := secretDowncast(t, c.currentPkg()); why != "" {
+			c.errorf(e.At, "as? %s: %s; a value with @secret fields is read out of a box only in its own package (SPEC §3.8)", t, why)
+			return c.invalidOp(e.At)
+		}
+	}
+	opt := c.optionType.Instantiate([]types.Type{t})
+	c.info.Calls[e] = &CallInfo{Kind: CallConversion, ConvType: t, Args: []ast.Expr{e.Args[0].Value}, Conv: "downcast"}
+	// The result borrows from x's box, as a builtin's borrowed result
+	// does from its argument (call, ResultBorrow).
+	res := &operand{mode: value, typ: opt, pos: e.At, borrowed: true}
+	res.endPath(x)
+	res.xlNode, res.xlKey = nil, ""
+	if res.srcs == nil {
+		res.srcs = c.placesOf(res)
+	}
+	res.srcs = deepPlaces(res.srcs)
+	res.tempRef = x.tempRef || x.mixed || (x.v == nil && x.srcs == nil && !x.borrowed)
+	return res
+}
+
+// dynamicIface returns the interface t is, when a value of type t is a
+// box with a method table: an interface that is not a marker.
+func dynamicIface(t types.Type) (*types.Named, bool) {
+	n, ok := t.(*types.Named)
+	if !ok {
+		return nil, false
+	}
+	it, ok := n.Underlying().(*types.Interface)
+	if !ok || it.Marker != "" {
+		return nil, false
+	}
+	return n, true
+}
+
+// SecretDowncast is secretDowncast for code generation, which checks
+// each instance's T again where it is made concrete: an instance made
+// by boxing a generic type, or through another generic function, has
+// no call of its own for checkDowncastInstances to see.
+func SecretDowncast(t types.Type, pkg *types.Package) string { return secretDowncast(t, pkg) }
+
+// secretDowncast says why code in pkg may not read a T out of a box, or
+// "": T, or a value T holds by value, has a field marked @secret, and
+// pkg is not that type's package.
+func secretDowncast(t types.Type, pkg *types.Package) string {
+	var why string
+	var walk func(t types.Type, seen map[*types.Named]bool) bool
+	walk = func(t types.Type, seen map[*types.Named]bool) bool {
+		switch x := t.(type) {
+		case *types.Named:
+			if seen[x] {
+				return false
+			}
+			seen[x] = true
+			if st, ok := x.Underlying().(*types.Struct); ok && (x.Obj == nil || x.Obj.Pkg != pkg) {
+				for _, f := range st.Fields {
+					if f.Secret {
+						why = fmt.Sprintf("%s's field %s is @secret", x, f.Name)
+						return true
+					}
+				}
+			}
+			return walk(x.Underlying(), seen)
+		case *types.Struct:
+			for _, f := range x.Fields {
+				if walk(f.Type, seen) {
+					return true
+				}
+			}
+		case *types.Array:
+			return walk(x.Elem, seen)
+		case *types.Tuple:
+			for _, e := range x.Elems {
+				if walk(e, seen) {
+					return true
+				}
+			}
+		case *types.Enum:
+			for _, v := range x.Variants {
+				for _, f := range v.Fields {
+					if walk(f.Type, seen) {
+						return true
+					}
+				}
+			}
+		}
+		return false
+	}
+	walk(t, map[*types.Named]bool{})
+	return why
+}
+
+// downcastParam is x as? T written in a generic function for one of its
+// type parameters: each instance's T is checked where the instance is
+// made, by the rules a concrete T is checked by where it is written.
+type downcastParam struct {
+	tp    *types.TypeParam
+	iface *types.Named
+	at    token.Pos
+	pkg   *types.Package
+}
+
+// instCall is a call that makes an instance of a generic function, and
+// the function it is written in.
+type instCall struct {
+	fn     *types.Func
+	binds  map[*types.TypeParam]types.Type
+	at     token.Pos
+	caller *types.Func
+}
+
+// instanceBinds is what a call binds the callee's type parameters to:
+// its own, and, for a method of a generic type, the receiver's, which
+// the method's body reads as its own T (W[keys.Key]{..}.pick(v) makes
+// pick's instance for keys.Key).
+func (c *Checker) instanceBinds(callee *operand, binds map[*types.TypeParam]types.Type) map[*types.TypeParam]types.Type {
+	fn := callee.fn
+	if fn == nil || fn.Sig == nil || fn.Sig.Recv == nil || callee.recv == nil {
+		return binds
+	}
+	decl, ok := derefNamed(fn.Sig.Recv.Type)
+	if !ok {
+		return binds
+	}
+	actual, ok := derefNamed(callee.recv.typ)
+	if !ok || actual.Origin() != decl.Origin() || len(actual.Args) != len(decl.Args) {
+		return binds
+	}
+	var out map[*types.TypeParam]types.Type
+	for i, a := range decl.Args {
+		tp, isParam := a.(*types.TypeParam)
+		if !isParam {
+			continue
+		}
+		if out == nil {
+			out = make(map[*types.TypeParam]types.Type, len(binds)+len(decl.Args))
+			for k, v := range binds {
+				out[k] = v
+			}
+		}
+		out[tp] = actual.Args[i]
+	}
+	if out == nil {
+		return binds
+	}
+	return out
+}
+
+// recordBoxInstances records the instances a value of a generic type
+// makes when it is boxed into the interface it: the table names the
+// type's methods for its type arguments, with no call of their own.
+func (c *Checker) recordBoxInstances(t types.Type, it *types.Interface, at token.Pos) {
+	actual, ok := derefNamed(t)
+	if !ok || len(actual.Args) == 0 {
+		return
+	}
+	for _, m := range it.Methods {
+		f := actual.Method(m.Name)
+		if f == nil || f.Sig == nil || f.Sig.Recv == nil {
+			continue
+		}
+		c.recordInstance(f, c.instanceBinds(&operand{fn: f, recv: &operand{typ: t}}, nil), at)
+	}
+}
+
+// enclosingFunc is the declared function the code being checked is in:
+// a closure's T is the generic function's around it.
+func (c *Checker) enclosingFunc() *types.Func {
+	for fs := c.fn; fs != nil; fs = fs.outer {
+		if fs.fn != nil {
+			return fs.fn
+		}
+	}
+	return nil
+}
+
+func (c *Checker) recordInstance(fn *types.Func, binds map[*types.TypeParam]types.Type, at token.Pos) {
+	if len(binds) == 0 {
+		return
+	}
+	caller := c.enclosingFunc()
+	c.instCalls = append(c.instCalls, instCall{fn: fn, binds: binds, at: at, caller: caller})
+}
+
+// checkDowncastInstances checks each instance's T of an x as? T written
+// for a type parameter, where the instance is made: T implements the
+// interface, and is no value with @secret fields read outside its
+// package. A T bound to the caller's own type parameter carries the
+// question to the caller's instances.
+func (c *Checker) checkDowncastInstances() {
+	if len(c.downcastParams) == 0 {
+		return
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, ic := range c.instCalls {
+			for _, dp := range c.downcastParams[ic.fn] {
+				b, ok := ic.binds[dp.tp]
+				if !ok {
+					continue
+				}
+				if tp, isParam := b.(*types.TypeParam); isParam {
+					if ic.caller == nil {
+						continue
+					}
+					next := downcastParam{tp: tp, iface: dp.iface, at: dp.at, pkg: dp.pkg}
+					before := len(c.downcastParams[ic.caller])
+					c.downcastParams[ic.caller] = appendUnique(c.downcastParams[ic.caller], next)
+					changed = changed || len(c.downcastParams[ic.caller]) != before
+				}
+			}
+		}
+	}
+	seen := map[string]bool{}
+	for _, ic := range c.instCalls {
+		for _, dp := range c.downcastParams[ic.fn] {
+			b, ok := ic.binds[dp.tp]
+			if !ok {
+				continue
+			}
+			if _, isParam := b.(*types.TypeParam); isParam {
+				continue
+			}
+			why := ""
+			if _, isIface := dynamicIface(b); isIface {
+				why = "from one interface to another is not built yet (#1345)"
+			} else if missing, ok := c.implements(b, dp.iface); !ok {
+				why = fmt.Sprintf("%s does not implement %s (%s)", b, dp.iface, missing)
+			} else if types.UnitKeyString(b) != types.KeyString(b) {
+				why = fmt.Sprintf("%s carries units, and a box keeps none", b)
+			} else if s := secretDowncast(b, dp.pkg); s != "" {
+				why = s + "; a value with @secret fields is read out of a box only in its own package (SPEC §3.8)"
+			}
+			key := fmt.Sprint(ic.at, dp.at, b)
+			if why == "" || seen[key] {
+				continue
+			}
+			seen[key] = true
+			c.errorf(ic.at, "this instance of %s has %s for %s, whose as? %s at %s is refused: %s", ic.fn.Name(), b, dp.tp, dp.tp, dp.at, why)
+		}
+	}
+}
+
+func appendUnique(ps []downcastParam, p downcastParam) []downcastParam {
+	for _, q := range ps {
+		if q.tp == p.tp && q.at == p.at {
+			return ps
+		}
+	}
+	return append(ps, p)
+}

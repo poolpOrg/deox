@@ -1,0 +1,27 @@
+import "example.com/secretdown/keys"
+
+fn first[T](v: keys.Thing) -> bool {
+    return match v as? T {
+        Some(_) => true
+        None    => false
+    }
+}
+
+struct W[T] {
+    n: int
+}
+
+fn (w: W[T]) peek(v: keys.Thing) -> int {
+    return match v as? T {
+        Some(_) => 1
+        None    => 0
+    }
+}
+
+fn main() {
+    let v = keys.key(3)
+    discard v as? keys.Key
+    discard v as? keys.Plain
+    println(f"{keys.number(v)} {first[keys.Key](v)} {first[keys.Plain](v)}")
+    println(f"{W[keys.Key]{ n: 1 }.peek(v)} {W[keys.Plain]{ n: 1 }.peek(v)}")
+}

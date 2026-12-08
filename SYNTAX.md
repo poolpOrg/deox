@@ -1307,6 +1307,7 @@ postfix   x.f   t.0   x[i]   f(x)   x?
 unary     -x   !x   ~x   &x   *p   <-ch   shared x
                                         (& only at a call site; * only in unsafe)
 as        x as T                        (-x as u8 converts -x; a * b as float converts b)
+          x as? T                       (an interface value's concrete type: Option[T])
 power     **                            (-x ** 2 and a ** b ** c refused)
 mul       *   /   %   <<   >>   &
 add       +   -   |   ^
@@ -1409,6 +1410,10 @@ fallback  or
   `&(w as []f64)` passes a mutable slice `w` to a `mut []f64`
   parameter. In an arm of `match type T` that names one type, a `[]T`
   is viewed as that type's slice is. No other slices convert.
+- `x as? T` reads the concrete type an interface value holds, an
+  `Option[T]` that borrows from the box (SPEC §3.1). The `?` right
+  after `as` is the operator's: `x as? T?` is refused, and `(x as? T)?`
+  is a `?` on the Option.
 
 ## 15. Closures
 

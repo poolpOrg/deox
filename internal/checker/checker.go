@@ -299,6 +299,11 @@ type Checker struct {
 	// marks the aliases being resolved, to refuse a cycle (units.go).
 	unitDecls     map[*types.UnitSym]*ast.UnitDecl
 	unitResolving map[*types.UnitSym]bool
+	// downcastParams are the generic functions' x as? T for a type
+	// parameter T, and instCalls every call that makes an instance,
+	// which checkDowncastInstances matches (downcast.go).
+	downcastParams map[*types.Func][]downcastParam
+	instCalls      []instCall
 }
 
 // pkg is a package during checking.
@@ -455,6 +460,7 @@ func (c *Checker) checkEntry(dir string, files []*ast.File) {
 	c.scriptMain(files)
 	c.checkPackage(p)
 	c.checkBuilds()
+	c.checkDowncastInstances()
 	if c.cfg.Test {
 		c.collectTests(p)
 	}
