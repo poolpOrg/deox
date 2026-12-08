@@ -78,7 +78,7 @@ pub fn expand[H: hash.Hash + copyable](h: H, prk: string, info: string, n: int) 
     let mut t = [64]u8{}
     let mut counter: u8 = 0
     while out.len() < n {
-        let mut m = keyed
+        let mut m = keyed.fresh()
         if counter > 0 { m.update_bytes(t[..hlen]) }
         counter += 1
         m.update(info)

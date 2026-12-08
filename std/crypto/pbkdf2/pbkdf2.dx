@@ -85,14 +85,15 @@ pub fn derive[H: hash.Hash + copyable](h: H, password: string, salt: string, ite
     // The blocks of output are numbered by a 32-bit counter from 1.
     let blocks = (n - 1) / hlen + 1
     if blocks > 0xFFFF_FFFF { return Err(OutputTooLong(asked: n, max: 0xFFFF_FFFF * hlen)) }
-    // The password keys the HMAC once; every round starts from a copy
-    // of the keyed state and allocates nothing.
+    // The password keys the HMAC once; every round starts from a
+    // fresh() of the keyed state, wiped where it ends, and allocates
+    // nothing.
     let keyed = hmac.new(h, password)
     let mut out = ""
     for block in 1..blocks + 1 {
         // U1 = HMAC(password, salt | block), the block number as four
         // big-endian bytes.
-        let mut first = keyed
+        let mut first = keyed.fresh()
         first.update(salt)
         let index: [4]u8 = [
             u8.truncate(block >> 24), u8.truncate(block >> 16), u8.truncate(block >> 8), u8.truncate(block),
@@ -103,7 +104,7 @@ pub fn derive[H: hash.Hash + copyable](h: H, password: string, salt: string, ite
         // The block is U1 xor U2 xor ..., each the HMAC of the last.
         let mut t = u
         for _ in 1..iterations {
-            let mut m = keyed
+            let mut m = keyed.fresh()
             m.update_bytes(u[..hlen])
             m.sum_into(&u)
             for i in 0..hlen { t[i] = t[i] ^ u[i] }

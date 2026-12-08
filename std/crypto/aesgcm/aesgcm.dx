@@ -94,16 +94,23 @@ pub struct Cipher {
     // The hash key H, the encryption of the zero block, as two
     // big-endian words; the same with the bits of each word reversed;
     // and the XOR of the halves of each, for Karatsuba's middle
-    // product.
+    // product. Secret storage (SPEC §3.8), as is everything of H below.
+    @secret
     h0: u64
+    @secret
     h1: u64
+    @secret
     h0r: u64
+    @secret
     h1r: u64
+    @secret
     h2: u64
+    @secret
     h2r: u64
     // H, H^2, H^3 and H^4 as vectors of their low and high words, for
     // the CPU's carry-less multiplication where it has one
     // (ghash_amd64.dx, ghash_arm64.dx), and zeros where it has not.
+    @secret
     hp: [4]Simd[u64, 2]
     // H^16 down to H for the 512- and 256-bit carry-less
     // multiplication where the CPU has it (std/crypto/internal/aesgcm_hw,
@@ -113,6 +120,12 @@ pub struct Cipher {
     // loop.
     keys: ref aesgcm_hw.Keys?
 }
+
+// A drop of its own: a Cipher moves, and is never copied, so its key
+// schedule and H lie in one place, where they are wiped once the drop
+// has run (SPEC §4.6); the wide kernels' keys and powers, on the heap,
+// are wiped before they are freed.
+fn (c: own Cipher) drop() { }
 
 fn convert[T](r: Result[T, aes.Error]) -> Result[T, aead.Error] {
     return match own r {

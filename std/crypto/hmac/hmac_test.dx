@@ -131,8 +131,9 @@ fn streams[H: hash.Hash + copyable](h: H, name: string) {
         let mut step: int = 1
         let mut at: int = 0
         while at <= n {
-            // A Mac kept after new serves any number of messages.
-            let mut m = keyed
+            // A Mac kept after new serves any number of messages, each
+            // through fresh().
+            let mut m = keyed.fresh()
             m.update(data[..at])
             assert(m.sum() == sum(h, key, data[..at]), f"{name}: a tag mid-stream")
             m.update(data[at..n])
@@ -140,7 +141,7 @@ fn streams[H: hash.Hash + copyable](h: H, name: string) {
             at += step
             step = if n < 2 * block { 1 } else { step * 3 % 23 + 1 }
         }
-        let mut m = keyed
+        let mut m = keyed.fresh()
         m.update_bytes(raw[..n / 2])
         m.update(data[n / 2..n])
         let mut out = [64]u8{}
@@ -215,7 +216,7 @@ fn (c: mut Chunks) read(max: int) -> Result[string, io.Error] {
     let msg = strings.repeat("x", 64)
     let keyed = new(s256.hash, "a key of some length")
     for _ in 0..n {
-        let mut m = keyed
+        let mut m = keyed.fresh()
         m.update(msg)
         discard m.sum()
     }

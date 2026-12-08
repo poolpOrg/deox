@@ -1497,9 +1497,10 @@ attribute, and one written there is an error: a variant holds a struct
 that has the field instead.
 
 Implementation status: in. In std, the keys of `argon2.Params`,
-`blake2.Params`, `hpke.Options` and `hpke.Context` are `@secret`;
-`hmac.Mac`, whose secret is the state of its hashes, has a `format()`
-that shows none of it.
+`blake2.Params`, `hpke.Options` and `hpke.Context` are `@secret`, and
+so are `hmac.Mac`'s two keyed states, which its `format()` shows none
+of, `aesgcm.Cipher`'s H and its powers, and the round keys and powers
+of the wide AES-GCM kernels (`aesgcm_hw.Keys`, `aesgcm_hw.Powers`).
 
 ## 4. Numerics
 

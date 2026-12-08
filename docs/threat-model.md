@@ -220,41 +220,37 @@ By promise, the timing tests in the table. Beyond them, by kind:
   wakes on another thread is scrubbed by a fixed 16 KiB. The scrub is
   checked on Linux only: `TestStackScrub`'s scan does not see the
   stack on macOS, where it skips.
-- **The AES key schedules are not wiped.** `aes.Cipher` holds its
-  bitsliced round keys inline (`[120]Secret[u64]`). A Cipher has boxes
-  to drop, so it is not one of the aggregates wiped where a local's
-  scope ends, and nothing wipes it as a field of another value. Of its
-  boxes, the round keys for AES-NI and ARMv8's instructions (secret
-  lanes) are wiped when the last copy frees them; the schedule of the
-  256- and 512-bit kernels (`aesgcm_hw.Keys`, public lanes) is freed
-  without a wipe. `aesgcm.Cipher` holds such an `aes.Cipher`, and
-  GHASH's key H and its powers in public-typed words and lanes, inline
-  and boxed (`aesgcm_hw.Powers`), none of them wiped. The stack scrub
-  above zeroes a schedule held in the frame of a function that holds
-  secrets once it returns to one that holds none; one held on the heap
-  or in a frame that lives on, a task's, is not.
+- **Keyed BLAKE2 is not wiped.** `blake2.Blake2b` and `blake2.Blake2s`
+  are both the unkeyed hashers and, made with a key, the keyed MAC:
+  package-level values such as `blake2.hash_b512` are copied as starting
+  states, and `hmac.Mac[H: hash.Hash + copyable]` takes them, so they
+  stay copyable, and a keyed one's chaining state is an ordinary value.
+  Its key is `@secret` in `blake2.Params` until the state is made; the
+  state itself is wiped where a local that holds secrets ends only if
+  it is one. A keyed type of its own, with a drop, is the fix.
 
-  What is wiped around them: HPKE's context wipes its key, base nonce
-  and exporter secret where they lie (#1251), and its key schedule
-  wipes what it derived on every way out, an error's too (#1260); its
-  one-shot seal and open build their cipher in a frame the scrub
-  covers. QUIC (#1281) wipes the handshake and traffic secrets, the
-  early traffic secret, the ECDHE shared secret and both x25519
-  ephemeral secrets, and the strings of `quic.Keys` (the secret, the
-  key, the IV, the header protection key, and ChaCha20's keys) when a
-  level is dropped, at a key update and at the connection's end. Under
-  an AES suite, the two cipher states of `quic.Keys`, the AEAD's
-  `aesgcm.Cipher` and the header protection's `aes.Cipher`, are each
-  in a box that copies of the Keys share (#1330): the box holds
-  secrets (the bitsliced round keys), so it is zeroed when its last
-  holder lets it go, the inline round keys, H and its inline powers
-  with it, and so are the AES-NI and ARMv8 round keys the `aes.Cipher`
-  boxes. Still freed without a wipe: the schedule of the 256- and
-  512-bit kernels and GHASH's wide powers (`aesgcm_hw.Keys`,
-  `aesgcm_hw.Powers`, public lanes), here as in any `aesgcm.Cipher`.
-  The fix for those waits on a decision about keyed types: how a value
-  that holds a key schedule and has boxes to drop is wiped, by a drop
-  that wipes or by secret-typed lanes throughout.
+  What is wiped, since the keyed types moved, as #1221 moved ChaCha20's,
+  Poly1305's and HPKE's: `aes.Cipher`, `aesgcm.Cipher`, `hmac.Mac` and `sha3.Kmac`
+  each have a drop, so each moves and is never copied, and each is
+  zeroed where it lies once its drop has run (SPEC §4.6, #1348): AES's
+  bitsliced round keys, GCM's H and its inline powers, HMAC's two keyed
+  states, KMAC's keyed sponge. Their boxes are wiped before they are
+  freed: the round keys for AES-NI and ARMv8's instructions (secret
+  lanes), and the schedule and powers of the 256- and 512-bit kernels,
+  whose fields are `@secret` (`aesgcm_hw.Keys`, `aesgcm_hw.Powers`).
+  HKDF and PBKDF2 take `hmac.Mac.fresh()` for each block and round, and
+  each is wiped where it ends; a tag's outer state and inner digest are
+  held as secret storage while it is made. QUIC's `quic.Keys` share
+  their AES-suite ciphers in boxes (#1330), now wiped whole when the
+  last holder lets them go. HPKE's context and key schedule (#1251,
+  #1260) and QUIC's secrets (#1281) are wiped as before.
+
+  Still not wiped: the copies of round keys and H's powers that the
+  kernels other than the tail and the 512-bit stitched ones take by
+  value (`ctr512`, `ctr256`, the GHASH kernels, `seal256`, `open256`,
+  `gcm128`), until they take `ref Keys` and `ref Powers` as those do;
+  and what a hash's own `sum_into` copies of its state to finish, under
+  HMAC as anywhere.
 - **The 512-bit kernels in CI.** CI's runners have no AVX-512, so
   the 512-bit kernels of AES-GCM (`ctr512`, `seal512`, `ghash512`,
   `ctrle512`), ChaCha20 (`blocks16`) and Poly1305 (`poly8`) do not run
