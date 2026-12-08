@@ -104,6 +104,7 @@ type Gen struct {
 	typeDone   map[string]bool
 	typeActive map[string]bool
 	helpers    map[string]string // "drop:"+key -> function name (emitted)
+	mayNest    map[string]bool   // dropMayNest's answers, by type key
 	// Definitions that may only be written once no type is being defined:
 	// what a pointer-only use of a type needs after its forward
 	// declaration, so by-value recursion through a pointer lays out.
@@ -1796,6 +1797,94 @@ func (g *Gen) dropJob(key, base string, body func(sb *strings.Builder)) string {
 	return name
 }
 
+// dropMayNest reports whether the drop of a value of t can reach,
+// through what it owns, a value of t again, or something whose type it
+// cannot see (an interface value, a closure, a channel's buffer): only
+// then can drops nest without a bound, as a chain or a tree a million
+// deep does. Otherwise their nesting is bounded by how deep t's
+// declaration nests, and the drop of a box, a List or a Map of t calls
+// its helper at once, with no stack test (DX_DROP_JOB, #1377): most of
+// a page's drops are of plain structs and strings.
+func (g *Gen) dropMayNest(t types.Type) bool {
+	if g.mayNest == nil {
+		g.mayNest = map[string]bool{}
+	}
+	visiting := map[string]bool{}
+	var walk func(t types.Type) bool
+	walk = func(t types.Type) bool {
+		if isTrivial(t) {
+			return false
+		}
+		key := g.typeKey(t)
+		if v, ok := g.mayNest[key]; ok {
+			return v
+		}
+		if visiting[key] {
+			return true
+		}
+		visiting[key] = true
+		r := false
+		switch x := t.(type) {
+		case *cellT:
+			r = walk(x.elem)
+		case *types.Basic, *types.Weak, *types.Slice:
+		case *types.Tuple:
+			for _, e := range x.Elems {
+				r = r || walk(e)
+			}
+		case *types.Array:
+			r = walk(x.Elem)
+		case *types.Ref:
+			r = walk(x.Elem)
+		case *types.Named:
+			switch u := x.Underlying().(type) {
+			default:
+				r = walk(u)
+			case *types.Struct:
+				for _, f := range u.Fields {
+					r = r || walk(g.fieldT(x, f.Type))
+				}
+			case *types.Enum:
+				for _, v := range u.Variants {
+					for _, f := range v.Fields {
+						r = r || walk(g.fieldT(x, f.Type))
+					}
+				}
+			case *types.Interface:
+				r = true
+			case *types.Opaque:
+				switch x.Obj.Name() {
+				case "List", "Mutex":
+					r = walk(x.Args[0])
+				case "Map":
+					r = walk(x.Args[0]) || walk(x.Args[1])
+				default:
+					// A handle the runtime owns (a file, a task's
+					// node) holds nothing the program declared; one
+					// over a type argument may hold anything of it.
+					r = len(x.Args) > 0
+				}
+			}
+		default:
+			// A closure, a channel, anything not looked into.
+			r = true
+		}
+		delete(visiting, key)
+		g.mayNest[key] = r
+		return r
+	}
+	return walk(t)
+}
+
+// dropCall is DX_DROP_JOB where elem's drops may nest without a bound
+// (dropMayNest), and a plain call of the helper elsewhere.
+func (g *Gen) dropCall(nests bool, job, obj, a, b string) string {
+	if nests {
+		return fmt.Sprintf("DX_DROP_JOB(%s, %s, %s, %s);", job, obj, a, b)
+	}
+	return fmt.Sprintf("%s(%s, (uintptr_t)(%s), (uintptr_t)(%s));", job, obj, a, b)
+}
+
 // dropBody writes statements dropping the value at the C lvalue path.
 func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 	if isTrivial(t) {
@@ -1835,7 +1924,7 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 			}
 			fmt.Fprintf(jb, "\t%s p = obj;\n\t%s %s dx_box_dead(&p->hdr);\n", ct, g.dropStmt(x.Elem, "p->val"), wipe)
 		})
-		fmt.Fprintf(sb, "\tif (dx_box_dec(&%s->hdr)) DX_DROP_JOB(%s, %s, 0, 0);\n", path, job, path)
+		fmt.Fprintf(sb, "\tif (dx_box_dec(&%s->hdr)) %s\n", path, g.dropCall(g.dropMayNest(x.Elem), job, path, "0", "0"))
 	case *types.Weak:
 		fmt.Fprintf(sb, "\tdx_weak_drop(&%s->hdr);\n", path)
 	case *types.Slice:
@@ -1909,7 +1998,7 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 					}
 					jb.WriteString("\tdx_list_free(items);\n")
 				})
-				fmt.Fprintf(sb, "\tif (dx_list_dec(%s.items)) DX_DROP_JOB(%s, %s.items, %s.len, %s.cap);\n", path, job, path, path, path)
+				fmt.Fprintf(sb, "\tif (dx_list_dec(%s.items)) %s\n", path, g.dropCall(g.dropMayNest(elem), job, path+".items", path+".len", path+".cap"))
 			case "Map":
 				// Counted as a list's buffer is: the entries, with the
 				// header in front of them (dx_list_alloc).
@@ -1930,7 +2019,7 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 					}
 					jb.WriteString("\tdx_list_free(ents); free(used);\n")
 				})
-				fmt.Fprintf(sb, "\tif (dx_list_dec(%s.ents)) DX_DROP_JOB(%s, %s.ents, %s.cap, %s.used);\n", path, job, path, path, path)
+				fmt.Fprintf(sb, "\tif (dx_list_dec(%s.ents)) %s\n", path, g.dropCall(g.dropMayNest(kt) || g.dropMayNest(vt), job, path+".ents", path+".cap", path+".used"))
 			case "Mutex":
 				fmt.Fprintf(sb, "\tif (dx_dec(&%s.p->hdr)) { %s dx_mutex_destroy(&%s.p->mu); free(%s.p); }\n", path, g.dropStmt(x.Args[0], path+".p->val"), path, path)
 			case "AtomicInt":
