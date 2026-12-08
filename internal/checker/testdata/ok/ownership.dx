@@ -23,7 +23,7 @@ fn read(path: string) -> Result[string, AppError] {
     return Ok(text)
 }
 
-fn first_line(text: string) -> borrow string => text[..1]
+fn first_line(text: string) -> string => text[..1]
 
 fn pick(a: string, b: string, k: int) -> borrow string from a => a[..1]
 

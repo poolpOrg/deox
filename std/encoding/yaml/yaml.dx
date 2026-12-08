@@ -79,7 +79,7 @@ pub fn (m: mut Mapping) insert(key: string, v: Value) {
 }
 
 /// The value of key, or None.
-pub fn (m: Mapping) get(key: string) -> borrow Value? {
+pub fn (m: Mapping) get(key: string) -> Value? {
     return match m.index.get(key) {
         Some(i) => m.vals.get(i)
         None    => None
@@ -128,7 +128,7 @@ pub fn (e: Error) message() -> string {
 }
 
 /// The value of key in a Map, or None for anything else.
-pub fn (v: Value) get(key: string) -> borrow Value? {
+pub fn (v: Value) get(key: string) -> Value? {
     return match v {
         Map(m) => m.get(key)
         _      => None
@@ -136,7 +136,7 @@ pub fn (v: Value) get(key: string) -> borrow Value? {
 }
 
 /// The entry of a Seq, or None for anything else.
-pub fn (v: Value) at(i: int) -> borrow Value? {
+pub fn (v: Value) at(i: int) -> Value? {
     return match v {
         Seq(xs) => xs.get(i)
         _       => None

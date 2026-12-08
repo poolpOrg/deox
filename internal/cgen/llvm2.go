@@ -2415,6 +2415,13 @@ func (l *llGen) eqBridge(t types.Type) string {
 // bound whose method gives it owned and this instance's returns a part
 // of an argument with no count, by its body (#608 step 11, part 2b-ii),
 // when it is copied here and is the caller's.
+//
+// It sees an aggregate result only, the one returned through out. A
+// scalar one that lies, a handle such as a chan, comes back through
+// scalarResult as a borrow, and the consumer that takes it owned copies
+// it as it copies any borrow (#1380's review: a chan through a bound
+// and through an interface, clean under ASan and LeakSanitizer on both
+// backends).
 func (l *llGen) callResult(ci *checker.CallInfo, sig *types.Signature, rt types.Type, out string) llVal {
 	if ci != nil && l.g.liesOwned(ci.Sig, sig) {
 		cp := l.allocaFor(rt, "lcopy")

@@ -243,7 +243,7 @@ pub fn record() -> Record => Record{ text: "", ends: [int][] }
 pub fn (rec: Record) len() -> int => rec.ends.len()
 
 /// Field i, borrowed from the record. Panics when i is not below len.
-pub fn (rec: Record) field(i: int) -> borrow string {
+pub fn (rec: Record) field(i: int) -> string {
     let from = if i == 0 { 0 } else { rec.ends[i - 1] }
     return rec.text[from..rec.ends[i]]
 }

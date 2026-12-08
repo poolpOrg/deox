@@ -226,7 +226,7 @@ pub fn (r: Rational) format() -> string {
 // Parts and properties
 
 /// The numerator, which carries the sign.
-pub fn (r: Rational) num() -> borrow bigint.Int => r.num
+pub fn (r: Rational) num() -> bigint.Int => r.num
 
 /// The denominator, at least 1.
 pub fn (r: Rational) den() -> borrow bigint.Int => r.den
