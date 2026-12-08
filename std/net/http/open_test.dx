@@ -186,7 +186,10 @@ fn closed(ch: chan ()) -> bool {
         let resp = c.open(request("GET", target, "")?)?
         let body = resp.into_body()
         match body.end {
-            Some(r) => watched = r.limit.stop()
+            Some(r) => {
+                let rel = r as? Release or panic("a body whose reads are not its call's deadline")
+                watched = rel.limit.stop()
+            }
             None    => panic("a body without its deadline")
         }
         // Past the timeout the connection still reads: the clock stopped.
