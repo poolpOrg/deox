@@ -667,7 +667,13 @@ Each step stands alone, with its own test:
    nothing of their own: the join is ordered by the wait group's lock,
    and the walk sets the shared flag only on an object not shared yet
    (`TestThreadSanitizerSeesTasks` in cmd/deox). The LLVM backend's
-   own code is not instrumented yet: its IR does not ask for it.
+   own code was not instrumented then: its IR did not ask for it. Its
+   test binaries are since #1371, which puts the sanitizers'
+   attributes on the IR: `TestSanitizersReachTheIR` has two tasks
+   writing one word reported as a data race on both backends, and the
+   LLVM leg of CI's ThreadSanitizer job (`scripts/test.sh ci-job
+   sanitize-thread`, the 23 packages with each backend) now sees the
+   packages' own code.
 6. **Unwinding through a scope.** The parent's panic joins before the
    outer frames' destructors. Test: a parent that panics while children
    read a borrowed list, under AddressSanitizer, finding no use after

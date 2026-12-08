@@ -63,7 +63,8 @@ the text:
 - SPEC §7.1 to §7.5 promised a cause method, declared conversions
   between error types and a downcast through the chain. `Error` has
   `message()` alone and `?` lifts or boxes; the rest is marked not
-  built.
+  built. (Built since: `x as? T` in #1360, and `e.cause()` and
+  `errors.find[T]` in #1375, on 2026-12-08.)
 - SPEC §7.7 called `defer` Go's: Go evaluates the operands at the
   `defer`, deox at the exit.
 - SPEC §8 sent shared state to `sync/atomic`; the package is `sync`,
