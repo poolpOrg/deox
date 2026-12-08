@@ -420,8 +420,23 @@ fn count_and_answer(l: Listener, done: chan ()) {
         assert(ip.is_loopback(), f"localhost resolves to {ip.format()}, which is no loopback address")
     }
     assert(resolve("127.0.0.1")? == [ipv4(127, 0, 0, 1)], "an address is itself")
-    // What C's resolver reads as 127.0.0.1, as dial does.
-    assert(resolve("127.1")? == [ipv4(127, 0, 0, 1)], "a short form, as dial reads it")
+    // A short form is read by resolve as dial reads it: as 127.0.0.1
+    // where C's resolver reads it so (glibc), refused where it does not
+    // (bionic, the simulator), by both alike.
+    let l = listen("127.0.0.1:0")?
+    let short = "127.1:" + port_of(l)
+    match resolve("127.1") {
+        Ok(ips) => {
+            assert(ips == [ipv4(127, 0, 0, 1)], f"127.1 resolved to {ips.len()} addresses")
+            discard dial(short)?
+        }
+        Err(_)  => {
+            match dial(short) {
+                Ok(_)  => panic("dial reached 127.1, which resolve refused")
+                Err(_) => { }
+            }
+        }
+    }
     if has_ipv6() {
         let one = parse_ip("::1") or panic("::1")
         assert(resolve("::1")? == [one] && resolve("[::1]")? == [one], "an IPv6 address, bare or in brackets")
@@ -466,12 +481,22 @@ fn count_and_answer(l: Listener, done: chan ()) {
 // NotFound.
 @test(seeds: 2)
 fn resolve_is_the_simulators() {
-    let got = chan string(1)
+    let got = chan (string, string)(1)
     sim.host("10.0.0.7", fn() {
+        // A listener on every interface is bound on the task's host only
+        // under the simulator: elsewhere this test has nothing to say.
+        let bound = match listen(":0") {
+            Ok(l)  => l.addr()
+            Err(_) => ""
+        }
         let ips = resolve("localhost") or [Ip][]
-        got <- if ips.len() == 1 { ips[0].format() } else { f"{ips.len()} addresses" }
+        got <- (bound, if ips.len() == 1 { ips[0].format() } else { f"{ips.len()} addresses" })
     })
-    let mine = (<-got) or "nothing"
+    let (bound, mine) = (<-got) or ("", "nothing")
+    if !strings.starts_with(bound, "10.0.0.7:") {
+        println("skipped: not under the simulator")
+        return
+    }
     assert(mine == "10.0.0.7", f"localhost from host 10.0.0.7 resolved to {mine}")
     let lo = resolve("localhost") or [Ip][]
     assert(lo.len() == 2 && lo[0] == ipv4(127, 0, 0, 1) && lo[1] == (parse_ip("::1") or panic("::1")), f"localhost outside a host: {lo.len()} addresses")
