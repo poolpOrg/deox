@@ -173,8 +173,39 @@ struct Stats {
     /// Datagrams sent and received.
     sent: u64
     received: u64
+    /// For the tests' reports (Conn.debug_report): datagrams dropped
+    /// before their packets were read, by why (the connection closing,
+    /// from another address in the handshake, a server's first under
+    /// 1200 bytes); packets dropped, by why (a header that does not
+    /// parse, another version, an ID not this side's, no keys yet for
+    /// their level, not opening under them, seen before); packets
+    /// opened; and DATAGRAM frames sent, received, and dropped from a
+    /// full queue, outgoing and incoming.
+    drop_closing: u64
+    drop_elsewhere: u64
+    drop_short: u64
+    drop_header: u64
+    drop_version: u64
+    drop_cid: u64
+    drop_no_keys: u64
+    drop_unopened: u64
+    drop_seen: u64
+    opened: u64
+    dgram_sent: u64
+    dgram_received: u64
+    dgram_out_dropped: u64
+    dgram_in_dropped: u64
 }
 
 fn stats() -> Stats {
-    return Stats{ lost_by_packets: 0, lost_by_time: 0, ptos: 0, persistent: 0, sent: 0, received: 0 }
+    return Stats{
+        lost_by_packets: 0, lost_by_time: 0, ptos: 0, persistent: 0, sent: 0, received: 0,
+        drop_closing: 0, drop_elsewhere: 0, drop_short: 0, drop_header: 0, drop_version: 0, drop_cid: 0,
+        drop_no_keys: 0, drop_unopened: 0, drop_seen: 0, opened: 0,
+        dgram_sent: 0, dgram_received: 0, dgram_out_dropped: 0, dgram_in_dropped: 0,
+    }
+}
+
+fn (s: Stats) format() -> string {
+    return f"datagrams sent {s.sent}, received {s.received}; dropped: closing {s.drop_closing}, elsewhere {s.drop_elsewhere}, short first {s.drop_short}; packets opened {s.opened}, dropped: header {s.drop_header}, version {s.drop_version}, ID {s.drop_cid}, no keys {s.drop_no_keys}, did not open {s.drop_unopened}, seen {s.drop_seen}; DATAGRAM frames sent {s.dgram_sent}, received {s.dgram_received}, dropped from a full queue out {s.dgram_out_dropped}, in {s.dgram_in_dropped}; probe timeouts {s.ptos}, lost {s.lost_by_packets + s.lost_by_time}"
 }
