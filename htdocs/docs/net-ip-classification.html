@@ -38,7 +38,8 @@
 step 2, <code>Ip</code>, <code>parse_ip</code>, the classification and <code>read_host</code> (#1265),
 and x509 calling <code>parse_ip</code> (#1273); and U4, <code>url.parse</code> reading a
 numeric host as <code>read_host</code> does; step 3, <code>resolve</code> and <code>dial_ip</code>
-(#1286); step 4, the policy <code>Allow</code>. Steps 5 and 6 are not built yet.</p>
+(#1286); step 4, the policy <code>Allow</code> (#1289); step 5, the clients.
+Step 6 is not built yet.</p>
 <p>It answers a gap that soundness hunt 14 found beside its U4: std gave a
 program no way to ask whether an address is an internal one. Every
 program that must refuse internal addresses wrote its own string test,
@@ -177,9 +178,10 @@ code needs no client's help: <code>net.resolve</code>, the program's own test of
 each address, and <code>dial_ip</code> to one it keeps.</p>
 <p><strong>What a client with a policy does</strong>, for each connection it makes:</p>
 <ul>
-<li>It resolves the host with <code>net.resolve</code> and dials, with <code>dial_ip</code>, the
-first address in <code>resolve</code>'s order that <code>allows</code> keeps. Never the name
-itself: a second lookup could give another address.</li>
+<li>It resolves the host with <code>net.resolve</code> and dials, by address, the
+addresses <code>allows</code> keeps, one after another in <code>resolve</code>'s order as
+<code>net.dial</code> tries a name's (<code>Allow.allowed</code>, <code>net.dial_ips_until</code>).
+Never the name itself: a second lookup could give another address.</li>
 <li>No address allowed is an error that names the host and says the
 policy refused it. The client does not try the name another way, nor
 go on to a redirect's next hop: a redirect to a denied address ends
@@ -267,11 +269,27 @@ the blocks, a deny inside an allow and an allow inside a deny, the
 tie, no block with <code>public_only</code> on and off, lengths across the two
 families, and the mapped, NAT64 and 6to4 forms of a denied address.</p>
 </li>
-<li><strong>The clients</strong>: http's and its redirects, https's (pools keyed by
+<li>
+<p><strong>The clients</strong>: http's and its redirects, https's (pools keyed by
 policy), websocket's and wss's take an <code>Allow</code>. Tests: a redirect to
 a loopback URL is refused when the policy refuses loopback, a name
 that resolves to loopback is refused just as its numeric form is,
-and a pooled connection is not reused under another policy.</li>
+and a pooled connection is not reused under another policy.</p>
+<p><em>Done.</em> <code>http.Client.allow</code> and <code>websocket.Options.allow</code>, both
+<code>net.Allow?</code> with <code>None</code> dialing by name as before; https takes
+its client's <code>http.allow</code> and wss its options'. Each connection
+goes through <code>http.Client.connect</code> or <code>websocket.Options.connect</code>,
+which call <code>Allow.allowed</code> (resolve, then keep what <code>allows</code>
+keeps) and <code>net.dial_ips_until</code>; none kept is <code>http.Error.Refused</code>
+or <code>websocket.Error.Refused</code>, naming the host, and a redirect there
+ends the call with it. https keys its HTTP/2 pool by origin and
+<code>Allow.format</code>, and a client with a policy does not go over
+HTTP/3 until step 6. Tests: the exception dialed, redirects to
+<code>[::1]</code> and 127.0.0.2 refused without a dial, <code>localhost</code> refused
+as 127.0.0.1 is, deny alone, <code>allow_any</code>; an HTTP/2 connection not
+reused by a copy with another policy, nor with none; websocket and
+both of wss's schemes refused before TLS.</p>
+</li>
 <li><strong>HTTP/3</strong>, through quic, which resolves inside quic: with the
 quic package taking an address to dial.</li>
 </ol>

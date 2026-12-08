@@ -109,7 +109,11 @@ check that text is UTF-8.</p>
 </ul>
 </li>
 <li><a href="#Message"><code>pub enum Message { ... }</code></a></li>
-<li><a href="#Options"><code>pub struct Options { ... }</code></a></li>
+<li><a href="#Options"><code>pub struct Options { ... }</code></a>
+<ul>
+<li><a href="#Options.connect"><code>pub fn (o: Options) connect(host: string, port: int, stop: chan ()) -&gt; Result[net.Conn, Error]</code></a></li>
+</ul>
+</li>
 <li><a href="#Sender"><code>pub struct Sender { ... }</code></a>
 <ul>
 <li><a href="#Sender.write_text"><code>pub fn (s: Sender) write_text(data: string) -&gt; ()!</code></a></li>
@@ -281,6 +285,9 @@ whose dial takes both schemes.</p>
     /// The stop channel or the context given to the call ended it. A
     /// read that ends so has lost nothing and may be made again.
     Cancelled
+    /// dial: the options&#39; allow refused every address host resolves to,
+    /// and nothing was dialed.
+    Refused(host: string)
 }</pre>
 <p>Why a call failed.</p>
 <h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
@@ -347,9 +354,23 @@ speaks for another version, 400 otherwise.</p>
     /// Client: how long the connection and the handshake may take.
     /// Zero or less is no limit but the context&#39;s.
     pub handshake_timeout: <a href="time.html#Duration">time.Duration</a>
+    /// Client: which addresses dial connects to (net.Allow,
+    /// docs/net-ip-classification.md). None dials the host by name, as
+    /// net.dial does; with a policy, dial resolves the host and dials
+    /// only the addresses it allows, and fails with Refused when it
+    /// allows none.
+    pub allow: <a href="net.html#Allow">net.Allow</a>?
 }</pre>
 <p>What a connection is set up with. options() gives the defaults; set
 fields from there. A field for one side is ignored by the other.</p>
+<h4 id="Options.connect"><a href="#Options.connect">fn (Options) connect</a></h4>
+<div class="method">
+<pre>pub fn (o: <a href="#Options">Options</a>) connect(host: string, port: int, stop: chan ()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="net.html#Conn">net.Conn</a>, <a href="#Error">Error</a>]</pre>
+<p>The connection dial makes to host, as a URL writes it (an IPv6
+address in brackets), at port, under the options&#39; allow: by name with none, as net.dial_until; with one, to the
+addresses it allows, and Refused when there are none. wss dials
+with it too.</p>
+</div>
 <h3 id="Sender"><a href="#Sender">struct Sender</a></h3>
 <pre>pub struct Sender {
     // private fields omitted

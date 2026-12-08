@@ -63,6 +63,7 @@ first part). The classification of addresses builds on these.</p>
 <li><a href="#resolve"><code>pub fn resolve(host: string) -&gt; Result[List[Ip], io.Error]</code></a></li>
 <li><a href="#dial_ip"><code>pub fn dial_ip(ip: Ip, port: int) -&gt; Result[Conn, io.Error]</code></a></li>
 <li><a href="#dial_ip_until"><code>pub fn dial_ip_until(ip: Ip, port: int, stop: chan ()) -&gt; Result[Conn, io.Error]</code></a></li>
+<li><a href="#dial_ips_until"><code>pub fn dial_ips_until(ips: List[Ip], port: int, stop: chan ()) -&gt; Result[Conn, io.Error]</code></a></li>
 <li><a href="#listen"><code>pub fn listen(addr: string) -&gt; Result[Listener, io.Error]</code></a></li>
 <li><a href="#retry_pause"><code>pub fn retry_pause(last: time.Duration) -&gt; time.Duration</code></a></li>
 <li><a href="#dial"><code>pub fn dial(addr: string) -&gt; Result[Conn, io.Error]</code></a></li>
@@ -128,6 +129,8 @@ first part). The classification of addresses builds on these.</p>
 </li>
 <li><a href="#Allow"><code>pub struct Allow { ... }</code></a>
 <ul>
+<li><a href="#Allow.allowed"><code>pub fn (a: Allow) allowed(host: string) -&gt; Result[List[Ip], io.Error]</code></a></li>
+<li><a href="#Allow.format"><code>pub fn (a: Allow) format() -&gt; string</code></a></li>
 <li><a href="#Allow.allows"><code>pub fn (a: Allow) allows(ip: Ip) -&gt; bool</code></a></li>
 </ul>
 </li>
@@ -163,6 +166,12 @@ outside 0 to 65535 is Other(EINVAL), as dial has it.</p>
 <h3 id="dial_ip_until"><a href="#dial_ip_until">fn dial_ip_until</a></h3>
 <pre>pub fn dial_ip_until(ip: <a href="#Ip">Ip</a>, port: int, stop: chan ()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="io.html#Error">io.Error</a>]</pre>
 <p>dial_ip, until stop fires, as dial_until.</p>
+<h3 id="dial_ips_until"><a href="#dial_ips_until">fn dial_ips_until</a></h3>
+<pre>pub fn dial_ips_until(ips: <a href="prelude.html#List">List</a>[<a href="#Ip">Ip</a>], port: int, stop: chan ()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="io.html#Error">io.Error</a>]</pre>
+<p>A connection at port to the first of ips that takes one, each tried
+in turn as dial tries a name&#39;s addresses, until stop fires, which
+ends it with Cancelled. When none takes it, the last one&#39;s error;
+with no ips, NotFound.</p>
 <h3 id="listen"><a href="#listen">fn listen</a></h3>
 <pre>pub fn listen(addr: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Listener">Listener</a>, <a href="io.html#Error">io.Error</a>]</pre>
 <p>Listens on &#34;host:port&#34;, or &#34;[v6]:port&#34;. Port 0 picks a free port;
@@ -498,6 +507,24 @@ blocks of the forms that carry it (::ffff:0:0/96, 64:ff9b::/96,
 2002::/16), and the block that names the IPv4 address decides.</p>
 <p>A policy that is code, not data, needs no client&#39;s help: net.resolve,
 the program&#39;s own test of each address, and dial_ip to one it keeps.</p>
+<h4 id="Allow.allowed"><a href="#Allow.allowed">fn (Allow) allowed</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Allow">Allow</a>) allowed(host: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[<a href="#Ip">Ip</a>], <a href="io.html#Error">io.Error</a>]</pre>
+<p>The addresses host resolves to that the policy allows, in resolve&#39;s
+order: what a client with a policy dials, with dial_ips_until, and
+nothing else, so that no second lookup gives another address. An
+empty list is the policy&#39;s refusal, for the client to report with
+host&#39;s name; a host that does not resolve is resolve&#39;s error.</p>
+</div>
+<h4 id="Allow.format"><a href="#Allow.format">fn (Allow) format</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Allow">Allow</a>) format() -&gt; string</pre>
+<p>The policy as one line: &#34;any&#34;, &#34;public_only&#34;, or what it holds,
+&#34;public_only deny 10.0.0.0/8 allow 10.1.0.0/16&#34;. Two policies that
+allow the same way may read differently; two that read the same
+allow the same way, which is what a client keys its pooled
+connections by.</p>
+</div>
 <h4 id="Allow.allows"><a href="#Allow.allows">fn (Allow) allows</a></h4>
 <div class="method">
 <pre>pub fn (a: <a href="#Allow">Allow</a>) allows(ip: <a href="#Ip">Ip</a>) -&gt; bool</pre>

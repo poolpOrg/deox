@@ -246,7 +246,9 @@ client&#39;s own timeout.</p>
     /// Whether a request goes over HTTP/3 to an origin that advertised
     /// it (Alt-Svc): true by default, for a Config whose roots QUIC can
     /// read (roots_file, or the system&#39;s) and that has no certificate
-    /// of the client&#39;s.
+    /// of the client&#39;s. A client with an http.allow goes over TCP
+    /// whatever this says: QUIC looks the name up where no policy sees
+    /// the address.
     pub http3: bool
     /// How long the QUIC handshake to an advertised origin has before
     /// the request goes over TCP, and HTTP/3 is not tried there again

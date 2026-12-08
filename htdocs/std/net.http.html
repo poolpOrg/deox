@@ -171,6 +171,7 @@ the same of a connection a client dialed.</p>
 </li>
 <li><a href="#Client"><code>pub struct Client { ... }</code></a>
 <ul>
+<li><a href="#Client.connect"><code>pub fn (c: Client) connect(u: url.Url, stop: chan ()) -&gt; Result[net.Conn, Error]</code></a></li>
 <li><a href="#Client.outgoing"><code>pub fn (c: Client) outgoing(req: Request) -&gt; Request!</code></a></li>
 <li><a href="#Client.exchange_on"><code>pub fn (c: Client) exchange_on[S: io.Reader + io.Writer](stream: S, out: Request) -&gt; (Response!, S)</code></a></li>
 <li><a href="#Client.exchange"><code>pub fn (c: Client) exchange(req: Request, stop: chan ()) -&gt; Response!</code></a></li>
@@ -478,6 +479,10 @@ every connection&#39;s next wait ends. Returns Ok then.</p>
     BodyTooLarge(limit: int)
     /// The client&#39;s timeout passed before the response was complete.
     Timeout
+    /// The client&#39;s allow refused every address host resolves to, and
+    /// nothing was dialed: the request&#39;s host, or a redirect&#39;s, which
+    /// ends the call as the first request&#39;s would.
+    Refused(host: string)
 }</pre>
 <p>Why an exchange failed. A response with an error status, 404 or
 500, is not one of these: it is an Ok response whose ok() is false.</p>
@@ -740,9 +745,25 @@ what the buffer holds is what follows it on the stream.</p>
     /// How much of a response is read: past these the call fails with
     /// HeadersTooLarge or BodyTooLarge.
     pub limits: <a href="#Limits">Limits</a>
+    /// Which addresses the client connects to (net.Allow,
+    /// docs/net-ip-classification.md): None dials the host by name as
+    /// net.dial does. With a policy, each connection, a redirect&#39;s
+    /// included, resolves the host and dials only the addresses the
+    /// policy allows; when it allows none, the call fails with Refused.
+    /// What a server that fetches URLs on a user&#39;s behalf sets to
+    /// net.allow_public().
+    pub allow: <a href="net.html#Allow">net.Allow</a>?
 }</pre>
 <p>A client: how many redirects it follows, what it calls itself, how
 long it waits and how much it reads.</p>
+<h4 id="Client.connect"><a href="#Client.connect">fn (Client) connect</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Client">Client</a>) connect(u: <a href="net.url.html#Url">url.Url</a>, stop: chan ()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="net.html#Conn">net.Conn</a>, <a href="#Error">Error</a>]</pre>
+<p>A connection to the URL&#39;s host and port as the client makes one: by
+name with no allow, as net.dial_until; with one, to the addresses
+it allows, net.Allow.allowed&#39;s, and Refused when there are none.
+This is what a transport over TCP other than http&#39;s dials with.</p>
+</div>
 <h4 id="Client.outgoing"><a href="#Client.outgoing">fn (Client) outgoing</a></h4>
 <div class="method">
 <pre>pub fn (c: <a href="#Client">Client</a>) outgoing(req: <a href="#Request">Request</a>) -&gt; <a href="#Request">Request</a>!</pre>
