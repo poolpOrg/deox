@@ -1557,3 +1557,18 @@ __attribute__((noreturn, cold)) void dx_panic_key_int(long long k) {
 	*p = 0;
 	dx_panic_cstr(dx_check_msg);
 }
+
+/* An unsigned key, which dx_panic_key_int would print negative above 2^63-1. */
+__attribute__((noreturn, cold)) void dx_panic_key_uint(unsigned long long k) {
+	char *p = dx_check_msg, *end = dx_check_msg + sizeof dx_check_msg - 1;
+	p = dx_check_put(p, end, "key not found: ");
+	char t[24];
+	int n = 0;
+	do {
+		t[n++] = (char)('0' + k % 10);
+		k /= 10;
+	} while (k != 0 && n < (int)sizeof t);
+	while (n > 0 && p < end) *p++ = t[--n];
+	*p = 0;
+	dx_panic_cstr(dx_check_msg);
+}

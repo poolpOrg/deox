@@ -580,6 +580,7 @@ __attribute__((noreturn, cold)) void dx_panic_conv_f(const char *to, double v, c
 #endif
 __attribute__((noreturn, cold)) void dx_panic_key_str(struct dx_string k);
 __attribute__((noreturn, cold)) void dx_panic_key_int(long long k);
+__attribute__((noreturn, cold)) void dx_panic_key_uint(unsigned long long k);
 /* A failed assert: "assertion failed", and the message when one was
  * given, in every build. */
 __attribute__((noreturn, cold)) void dx_panic_assert(struct dx_string msg);

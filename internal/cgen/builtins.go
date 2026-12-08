@@ -1095,6 +1095,8 @@ func (g *Gen) mapAtFn(mapT *types.Named) string {
 		switch {
 		case b.Kind == types.String:
 			keyed = "#ifdef DX_SITES\n\tdx_panic_key_str(*k);\n#endif\n\t"
+		case b.IsUnsigned() && wideKind(b) == "":
+			keyed = "#ifdef DX_SITES\n\tdx_panic_key_uint((unsigned long long)*k);\n#endif\n\t"
 		case b.IsInteger() && wideKind(b) == "":
 			keyed = "#ifdef DX_SITES\n\tdx_panic_key_int((long long)*k);\n#endif\n\t"
 		}
