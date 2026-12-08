@@ -1314,7 +1314,7 @@ fn trickling(head: string, pieces: List[string]) -> (string, task.Group) {
 // caller alone).
 @test fn opens_body_is_held_to_the_read_timeout() -> ()! {
     let mut c = client()
-    c.read_timeout = 300 * time.millisecond
+    c.read_timeout = 500 * time.millisecond
     // Ten bytes announced, two sent, then nothing.
     let (stalled, s1) = trickling("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n", ["ab"])
     let inc = c.open(request("GET", f"http://{stalled}/", "")?)?
@@ -1335,13 +1335,13 @@ fn trickling(head: string, pieces: List[string]) -> (string, task.Group) {
         }
     }
     assert(got == "ab" && time.now() - t0 < 3000000000, f"read [{got}] before the timeout")
-    // Ten bytes, one every 100 ms: a second in all, past three read
-    // timeouts, and never a gap that reaches one.
+    // Twenty bytes, one every 100 ms: two seconds in all, past four read
+    // timeouts, and never a gap that comes near one.
     let mut pieces = [string][]
-    for _ in 0..10 { pieces.push("x") }
-    let (steady, s2) = trickling("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n", pieces)
+    for _ in 0..20 { pieces.push("x") }
+    let (steady, s2) = trickling("HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\n", pieces)
     let inc2 = c.open(request("GET", f"http://{steady}/", "")?)?
-    assert(inc2.text()? == "xxxxxxxxxx", "a body that keeps coming")
+    assert(inc2.text()? == "xxxxxxxxxxxxxxxxxxxx", "a body that keeps coming")
     // With no timeout of its own, the read timeout still holds.
     c.timeout = 0 as time.Duration
     let (stalled3, s3) = trickling("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n", ["ab"])

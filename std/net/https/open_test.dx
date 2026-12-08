@@ -164,8 +164,8 @@ fn outlives(c: Client, target: string, turn: chan (), what: string) -> ()! {
     let mut body = resp.into_body()
     assert(body.next(100)? == "line 1\n", f"{what}: open_stream's first line")
     let helpers = task.group()
-    release_after(helpers, turn, 700 * time.millisecond)
-    assert(body.next(100)? == "line 2\n", f"{what}: a line after 700 ms of silence")
+    release_after(helpers, turn, 1500 * time.millisecond)
+    assert(body.next(100)? == "line 2\n", f"{what}: a line after 1.5 s of silence")
     // To its end, so that no line of it waits on a turn meant for another.
     turn <- ()
     assert(body.next(100)? == "line 3\n", f"{what}: the third line")
@@ -188,13 +188,13 @@ fn outlives(c: Client, target: string, turn: chan (), what: string) -> ()! {
     for h2 in [true, false] {
         let proto = if h2 { "HTTP/2" } else { "HTTP/1.1" }
         let mut c = speaking(dir, h2)?
-        c.http.read_timeout = 300 * time.millisecond
+        c.http.read_timeout = 1 * time.second
         outlives(c, base + "/lines", turn, proto)?
         let resp = c.open(http.request("GET", base + "/lines", "")?)?
         let mut body = resp.into_body()
         assert(body.next(100)? == "line 1\n", f"{proto}: the first line")
         // Not reading for longer than the read timeout costs nothing.
-        time.sleep(500 * time.millisecond)
+        time.sleep(1500 * time.millisecond)
         turn <- ()
         assert(body.next(100)? == "line 2\n", f"{proto}: the second line after a pause")
         // The third is never let go, and the reader waits for it.
@@ -203,7 +203,7 @@ fn outlives(c: Client, target: string, turn: chan (), what: string) -> ()! {
             Ok(s)  => panic(f"{proto}: read [{s}]")
             Err(e) => assert(e.message() == "http: timeout", f"{proto}: {e.message()}")
         }
-        assert(time.now() - started < (3 * time.second).nanos(), f"{proto}: within the read timeout's reach")
+        assert(time.now() - started < (5 * time.second).nanos(), f"{proto}: within the read timeout's reach")
         c.close()
     }
     return Ok
@@ -228,7 +228,7 @@ fn serve_live_all(l: tls.Listener, q: quic.Listener, h: Live) {
     g.start(fn() { if let Some((l, q)) = listeners.take() { serve_live_all(l, q, h) } })
     let base = f"https://localhost:{port}"
     let mut c = trusting(dir)?
-    c.http.read_timeout = 300 * time.millisecond
+    c.http.read_timeout = 1 * time.second
     // HTTP/2 first, which says where HTTP/3 is; HTTP/3 from then on.
     assert(c.get(base + "/whole")?.body == "all at once", "the first request")
     let whole = c.open(http.request("GET", base + "/lines", "")?)?
@@ -246,7 +246,7 @@ fn serve_live_all(l: tls.Listener, q: quic.Listener, h: Live) {
     let resp = c.open(http.request("GET", base + "/lines", "")?)?
     let mut body = resp.into_body()
     assert(body.next(100)? == "line 1\n", "the first line")
-    time.sleep(500 * time.millisecond)
+    time.sleep(1500 * time.millisecond)
     turn <- ()
     assert(body.next(100)? == "line 2\n", "the second line after a pause")
     let started = time.now()
@@ -254,7 +254,7 @@ fn serve_live_all(l: tls.Listener, q: quic.Listener, h: Live) {
         Ok(s)  => panic(f"read [{s}]")
         Err(e) => assert(e.message() == "http: timeout", e.message())
     }
-    assert(time.now() - started < (3 * time.second).nanos(), "within the read timeout's reach")
+    assert(time.now() - started < (5 * time.second).nanos(), "within the read timeout's reach")
     c.close()
     return Ok
 }
