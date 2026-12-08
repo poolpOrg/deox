@@ -98,7 +98,8 @@ the text:</p>
 <li>SPEC §7.1 to §7.5 promised a cause method, declared conversions
 between error types and a downcast through the chain. <code>Error</code> has
 <code>message()</code> alone and <code>?</code> lifts or boxes; the rest is marked not
-built.</li>
+built. (Built since: <code>x as? T</code> in #1360, and <code>e.cause()</code> and
+<code>errors.find[T]</code> in #1375, on 2026-12-08.)</li>
 <li>SPEC §7.7 called <code>defer</code> Go's: Go evaluates the operands at the
 <code>defer</code>, deox at the exit.</li>
 <li>SPEC §8 sent shared state to <code>sync/atomic</code>; the package is <code>sync</code>,

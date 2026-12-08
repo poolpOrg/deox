@@ -485,7 +485,12 @@ its error type when it is <code>Error</code> or an enum with a
 variant that holds it.</li>
 <li><code>x or y</code> takes the value of an <code>Ok</code> or a <code>Some</code>, else <code>y</code>, which
 may be <code>return ...</code>, <code>break</code>, <code>continue</code> or <code>panic(...)</code>.</li>
-<li><code>.wrap("context")</code> boxes an error with a prefix.</li>
+<li><code>.wrap("context")</code> boxes an error with a prefix; <code>err.cause()</code> is
+the error a wrap holds, <code>None</code> for any other.</li>
+<li><code>err as? T</code> reads an interface value's concrete type back, an
+<code>Option[T]</code> that borrows the box (SPEC §3.1); <code>errors.find[T](err)</code>
+is the first <code>T</code> along the chain of causes, Go's <code>errors.As</code>
+(std/errors, SPEC §7.2).</li>
 <li><code>return Ok</code> is <code>Ok(())</code>.</li>
 <li><code>panic("why")</code> is for bugs: the program stops with the message and
 a trace.

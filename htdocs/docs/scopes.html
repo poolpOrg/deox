@@ -664,7 +664,13 @@ releases after the switch, are shown as the task's unlocks, and a
 nothing of their own: the join is ordered by the wait group's lock,
 and the walk sets the shared flag only on an object not shared yet
 (<code>TestThreadSanitizerSeesTasks</code> in cmd/deox). The LLVM backend's
-own code is not instrumented yet: its IR does not ask for it.</p>
+own code was not instrumented then: its IR did not ask for it. Its
+test binaries are since #1371, which puts the sanitizers'
+attributes on the IR: <code>TestSanitizersReachTheIR</code> has two tasks
+writing one word reported as a data race on both backends, and the
+LLVM leg of CI's ThreadSanitizer job (<code>scripts/test.sh ci-job
+sanitize-thread</code>, the 23 packages with each backend) now sees the
+packages' own code.</p>
 </li>
 <li>
 <p><strong>Unwinding through a scope.</strong> The parent's panic joins before the

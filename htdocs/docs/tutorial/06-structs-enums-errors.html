@@ -280,7 +280,9 @@ payload is that type, so no conversion is written. And when the caller
 does not care which error it was, the function returns
 <code>Result[T, Error]</code>: <code>Error</code> is the boxed interface that anything with a
 <code>message()</code> satisfies, and <code>.wrap("while loading")</code> adds context on the
-way out. <code>fn main() -&gt; Result[(), Error]</code> prints the error and exits
+way out. A caller that does care reads it back: <code>err as? ParseError</code>
+is the error itself when it is one, and <code>errors.find[ParseError](err)</code>
+looks through the wraps for it. <code>fn main() -&gt; Result[(), Error]</code> prints the error and exits
 with a non-zero status. The last chapter uses all of this;
 [<code>examples/errors.dx</code>](../../examples/errors.dx) is a tour of it.</p>
 <p>Next: <a href="07-ownership.html">ownership</a>.</p>

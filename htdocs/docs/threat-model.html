@@ -301,11 +301,13 @@ out and why.</li>
 about time: <code>argon2</code>, <code>scrypt</code> and <code>pbkdf2</code> themselves (their
 verification is <code>password.verify</code>'s), the hashes, <code>hkdf</code>, <code>md5</code>,
 <code>sha1</code>, and everything over libcrypto.</li>
-<li><strong>Fuzzing is weekly and short.</strong> Every pull request runs each
-corpus with the tests, not a fuzzer. <code>.github/workflows/fuzz.yml</code>
-fuzzes each of std/crypto's fuzz functions for two minutes once a
-week on one Linux runner, keeping the inputs it finds between runs:
-far less than OSS-Fuzz would give, and nothing on arm64 or macOS.</li>
+<li><strong>Fuzzing is short.</strong> Every pull request runs each corpus with the
+tests, not a fuzzer. <code>.github/workflows/fuzz.yml</code> fuzzes each of
+std's fuzz functions for two minutes, after main's CI at most once a
+day and on Mondays, on Linux runners, keeping the inputs it finds
+between runs: far less than OSS-Fuzz would give, and nothing on
+arm64 or macOS. From #1091 on 7 December until #1368 on 8 December
+it did no work: a run that was not due counted as one that was.</li>
 </ul>
 <h2 id="the-audit"><a href="#the-audit">The audit</a></h2>
 <p>Commissioning an audit is a scope, a budget and a firm, or one of the

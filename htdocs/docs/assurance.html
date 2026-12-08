@@ -598,6 +598,12 @@ minutes a week of a public repository's free Linux minutes.
 that changes the workflow runs it at ten seconds a function: that
 was the run by hand, on the pull request of this step, in eleven
 minutes, each function 1,024 to 308,224 runs and none failing.</p>
+<p>Since #1091 it also runs after main's CI when its work last ran
+more than a day ago, in two jobs, std/crypto's functions and the
+rest of std's, each with a corpus of its own. #1091's way of
+telling that a run was due counted a run that was not as one that
+was, so from 7 December it did no work, until #1368 on 8 December
+(<code>scripts/ci-due.sh</code>, a stamp of the last run that worked).</p>
 </li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
