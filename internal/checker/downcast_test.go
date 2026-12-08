@@ -16,9 +16,15 @@ import (
 func TestDowncastSecretModule(t *testing.T) {
 	_, errs := CheckDir(Config{StdRoot: stdRoot}, "testdata/modules/secretdown")
 	want := map[int]string{
-		23: "as? keys.Key: keys.Key's field k is @secret; a value with @secret fields is read out of a box only in its own package",
-		25: "this instance of first has keys.Key for T, whose as? T at main.dx:4:18 is refused: keys.Key's field k is @secret",
-		26: "this instance of peek has keys.Key for T, whose as? T at main.dx:15:18 is refused: keys.Key's field k is @secret",
+		24: "as? keys.Key: keys.Key's field k is @secret; a value with @secret fields is read out of a box only in its own package",
+		26: "this instance of first has keys.Key for T, whose as? T at main.dx:5:18 is refused: keys.Key's field k is @secret",
+		27: "this instance of peek has keys.Key for T, whose as? T at main.dx:16:18 is refused: keys.Key's field k is @secret",
+		// A generic type's instance keeps the field's @secret (types.Subst):
+		// read directly, through a generic function, and through
+		// errors.find, whose as? is written in package errors.
+		29: "as? keys.GKey[int]: keys.GKey[int]'s field k is @secret",
+		30: "this instance of first has keys.GKey[int] for T, whose as? T at main.dx:5:18 is refused: keys.GKey[int]'s field k is @secret",
+		31: "this instance of find has keys.GKey[int] for T, whose as? T at errors.dx:28:22 is refused: keys.GKey[int]'s field k is @secret",
 	}
 	for _, e := range errs {
 		w, ok := want[e.Pos.Line]

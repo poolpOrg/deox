@@ -281,8 +281,11 @@ There is no garbage collector and no lifetime annotation:
   change, the call says `&x`.
 - **A borrow cannot escape.** It lasts to the end of its block. A struct,
   a list or a channel cannot hold one, so a struct owns its strings
-  (cheap: a substring shares the buffer). A function returns
-  a borrow only when it says so, `-> borrow T`.
+  (cheap: a substring shares the buffer). A result that is a part of
+  a parameter needs no word: the body says so, and a caller that keeps
+  it gets a copy. `-> borrow T` written where the body says it is an
+  error that `deox fix` takes out; it stays where the body cannot say
+  it: a generic function, a slice, what an arena made.
 - **Bindings of `match`, `if let` and `for` borrow.** A `let` of one
   that is a value keeps a copy; `match own x` moves the payloads out,
   and `match mut x` changes them in place.

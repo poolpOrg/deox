@@ -57,7 +57,9 @@ the server, and builds the playground.
   there is not main's.
 - **The rest of the configuration** here, the packages, the firewall,
   nginx, the certificate and the users: run `setup.sh` again (above).
-  Nothing else changes them.
+  Nothing else changes them. nginx's sites compress the playground's
+  modules (`application/wasm`, a third of their size) and the site's
+  text for a client that asks.
 
 ## The self-update
 

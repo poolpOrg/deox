@@ -729,8 +729,9 @@ func (p *Parser) parseFunc(pos token.Pos, attrs []*ast.Attr, pub bool, inInterfa
 	if p.got(token.ARROW) {
 		// `borrow` before a type is the keyword; alone it is a type's name.
 		if p.isWord("borrow") && startsType(p.peek(1).Kind) {
+			d.BorrowAt = p.tok.Pos
 			p.next()
-			d.ResultBorrow = true
+			d.ResultBorrow, d.ResultAt = true, p.tok.Pos
 		} else if p.isWord("borrow") && p.peek(1).Kind == token.MUT && startsType(p.peek(2).Kind) {
 			// -> borrow mut E: index_mut's place in its receiver.
 			p.next()
@@ -739,11 +740,12 @@ func (p *Parser) parseFunc(pos token.Pos, attrs []*ast.Attr, pub bool, inInterfa
 		}
 		d.Result = p.parseType()
 	}
-	if p.gotWord("from") {
+	if fromAt := p.tok.Pos; p.gotWord("from") {
 		if !d.ResultBorrow {
 			p.errorf(p.tok.Pos, "'from' names the source of a borrowed result; write '-> borrow T from %s'", p.tok.Lit)
 		}
 		d.From = p.expectIdent()
+		d.FromAt, d.FromEnd = fromAt, p.tok.Pos
 	}
 	if p.got(token.WHERE) {
 		d.Where = p.parseWhere()

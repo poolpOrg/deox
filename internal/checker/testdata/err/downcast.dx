@@ -5,6 +5,10 @@ interface Shape {
     fn area() -> int
 }
 
+interface Greeting {
+    fn hello() -> string
+}
+
 struct Sq {
     s: int
 }
@@ -95,6 +99,7 @@ fn main() {
     let n = 3
     discard n as? Sq                              // ERROR "as? reads the concrete type an interface value holds, and this value's type, int, is known already"
     discard v as? Other                           // ERROR "as? Other is never Some: Other does not implement Shape"
+    discard v as? Greeting                        // ERROR "as? to an interface is not built yet"
     discard v as? Shape                           // ERROR "the value is a Shape already: as? Shape is always Some"
     discard v as? Sq?                             // ERROR "as? Sq?: a downcast is already an Option"
     discard v as? Box2[f64[m]]                    // ERROR "carries units, and a box keeps none"

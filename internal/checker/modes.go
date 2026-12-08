@@ -414,6 +414,7 @@ func (c *Checker) ensureModes(fn *types.Func) {
 		d.fd, d.p = c.funcDeclOf(fn)
 		c.modes.decls[fn] = d
 	}
+	c.noteRef(fn)
 	if d.fd != nil && d.fd.checking {
 		c.staleLie(d.fd)
 	}
