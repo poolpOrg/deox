@@ -424,12 +424,12 @@ func (c *Checker) ensureOwner(tp *types.TypeParam, arg types.Type, pos token.Pos
 // ensureMethod checks the body of a non-pub method before a call of it
 // is checked against the bounds it infers on its receiver's type.
 func (c *Checker) ensureMethod(f *types.Func) {
-	if c.infer.owners == nil {
-		return
-	}
 	fd, p := c.funcDeclOf(f)
 	if fd != nil && fd.checking {
 		c.staleLie(fd)
+	}
+	if c.infer.owners == nil {
+		return
 	}
 	if fd == nil || fd.decl.Pub || fd.checking {
 		return

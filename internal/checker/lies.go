@@ -1,6 +1,8 @@
 package checker
 
 import (
+	"regexp"
+
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/lexer"
 	"github.com/poolpOrg/deox/internal/token"
@@ -165,11 +167,20 @@ type liesState struct {
 // hooks are the methods an operator, a literal, a loop or the runtime
 // calls by name (SPEC §3.1, §4.2): their callers read the result the
 // signature gives without knowing which function they call.
+//
+// Every name the checker, the backends and the REPL look a method up
+// by: an operator's (add to rem, neg, the bit operators, pow, scale and
+// unscale), equality, order, hashing and formatting, an index, a loop's
+// next, a literal's from_literal, a map's update, a kernel's dispatch,
+// the REPL's mime_bundle, and a destructor.
 var hooks = map[string]bool{
 	"add": true, "sub": true, "mul": true, "div": true, "rem": true, "neg": true,
+	"bitand": true, "bitor": true, "xor": true, "not": true, "shl": true, "shr": true,
+	"pow": true, "scale": true, "unscale": true,
 	"equals": true, "compare": true, "hash": true, "format": true, "message": true,
-	"index": true, "index_mut": true, "next": true, "into_iter": true, "drop": true,
+	"index": true, "index_mut": true, "next": true, "into_iter": true, "drop": true, "update": true,
 	"zero": true, "one": true, "from_literal": true, "from_int": true, "from_float": true, "from_string": true,
+	"kernel_dispatch": true, "mime_bundle": true,
 }
 
 // liesQualify says whether fd may take the result its body says.
@@ -211,7 +222,22 @@ func (c *Checker) liesQualify(fd *funcDecl) bool {
 // learnLie gives fd's signature the result its body says, once: true
 // when it did, and the body is to be checked again.
 func (c *Checker) learnLie(fd *funcDecl) bool {
-	if fd.liesTaken || !c.liesQualify(fd) {
+	if fd.liesTaken {
+		// A later round of the body's check may learn that the parameter
+		// is kept, or find a return that is not a part of it: the
+		// result is then the body's own again, and the body is checked
+		// once more. Its callers have not read it yet: they are checked
+		// after it.
+		in, ok := c.info.Lies[fd.obj]
+		if prm := liesParam(fd.obj.Sig, in); ok && prm != nil && prm.Mode == ast.Borrow && in.Param == fd.obj.Sig.From {
+			return false
+		}
+		fd.obj.Sig.ResultBorrow, fd.obj.Sig.From = false, ""
+		fd.liesTaken = false
+		c.staleLie(fd) // and it does not take one again
+		return true
+	}
+	if !c.liesQualify(fd) {
 		return false
 	}
 	in, ok := c.info.Lies[fd.obj]
@@ -261,6 +287,14 @@ func (c *Checker) namedOutsideCalls(p *pkg) map[string]bool {
 		}
 		toks, _ := lexer.All(src)
 		for i, t := range toks {
+			if t.Kind == token.FSTRING {
+				// An interpolation is code the lexer keeps inside the
+				// string: every name in it not before a call counts.
+				for _, m := range fstringNames.FindAllStringSubmatch(t.Lit, -1) {
+					out[m[1]] = true
+				}
+				continue
+			}
 			if t.Kind != token.IDENT {
 				continue
 			}
@@ -326,3 +360,8 @@ func liesParam(sig *types.Signature, in LiesIn) *types.Param {
 	}
 	return nil
 }
+
+// fstringNames finds, in an f-string's text, each name not followed by
+// ( or [: the names its interpolations read. Words of the text count
+// too, which leaves out a function so named: a count, never a mistake.
+var fstringNames = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*)\s*(?:[^A-Za-z0-9_(\[\s]|$)`)

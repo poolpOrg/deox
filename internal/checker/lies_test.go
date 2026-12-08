@@ -231,6 +231,9 @@ fn ping(b: Box, n: int) -> string {
 }
 fn pong(b: Box, n: int) -> string => ping(b, n)
 fn through(b: Box) -> string => b.title()
+fn in_fstring(b: Box) -> string => b.name
+fn apply(f: fn(Box) -> string, b: Box) -> string => f(b)
+fn (b: Box) pow(n: int) -> string => b.name
 struct Res {
     name: string
 }
@@ -247,6 +250,7 @@ fn main() {
     let b = Box{ name: "n" }
     let f = by_value
     println(f"{b.title()} {b.label()} {f(b)} {exported(b)} {left(b, b, true)} {ping(b, 2)} {through(b)} {consumed(Res{ name: "c" })}")
+    println(f"{apply(in_fstring, b)} {b.pow(2)}")
     discard b.add(b)
 }
 `
@@ -256,14 +260,16 @@ fn main() {
 	}
 	got := takenByName(info)
 	want := map[string]string{
-		"Box.title": "b", // a private accessor, only called
-		"through":   "b", // a call that lies in its argument, read after the callee settled
-		"Box.label": "",  // an interface declares a method so named
-		"Box.add":   "",  // an operator's hook (and a resource-free value: the whole receiver)
-		"by_value":  "",  // taken as a value
-		"exported":  "",  // pub: other packages may take it as a value
-		"left":      "",  // the arms of one if borrow two parameters
-		"consumed":  "",  // r, a resource, is kept (dropped): gone when the function returns
+		"Box.title":  "b", // a private accessor, only called
+		"through":    "b", // a call that lies in its argument, read after the callee settled
+		"Box.label":  "",  // an interface declares a method so named
+		"Box.add":    "",  // an operator's hook (and a resource-free value: the whole receiver)
+		"by_value":   "",  // taken as a value
+		"exported":   "",  // pub: other packages may take it as a value
+		"left":       "",  // the arms of one if borrow two parameters
+		"consumed":   "",  // r, a resource, is kept (dropped): gone when the function returns
+		"in_fstring": "",  // taken as a value inside an f-string's interpolation
+		"Box.pow":    "",  // the hook of **
 	}
 	for name, from := range want {
 		if g, ok := got[name]; !ok || g != from {
