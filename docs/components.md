@@ -159,7 +159,11 @@ no DOM.
   and a style property.
 - **Handlers** are attributes too: `ui.on_click(m)` sends `m`;
   `ui.on_input(f)` sends `f(text)`; `ui.on_key(key, m)` sends `m` for
-  that key. A handler makes a message and nothing else: the page's
+  that key; `ui.on_event(name, f)` and `ui.on_pointer_down(f)` send
+  what `f` makes of a `ui.Event`, where the pointer was, the button and
+  the keys held (docs/web-events.md), and only a page that uses them
+  pays for reading the event. A handler makes a message and nothing
+  else: the page's
   listener only notes where the event happened, and the function that
   maps an input's text to a message runs in the loop's task, with the
   update that follows.

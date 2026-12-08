@@ -39,6 +39,8 @@
 // The tree, its HTML and a component's update and view are for every
 // target; run is the page's.
 
+import "strings"
+
 // What an event sends.
 enum Handler[M] {
     // The message, whatever the event holds.
@@ -414,6 +416,86 @@ pub fn on_submit[M](m: M) -> Attr[M] => on("submit", m)
 pub fn on_input[M](f: fn(string) -> M) -> Attr[M] {
     return Attr[M]{ kind: Kind.On, name: "input", value: "", handler: Some(Handler.Text(f: f)) }
 }
+
+/// What an event of the page held when it happened, for a handler that
+/// asks for it (on_event). What an event has none of is zero, false or
+/// empty. It is a value: a test makes one with event and sets what it
+/// needs.
+pub struct Event {
+    /// Where the pointer was in the window, from its left.
+    pub x: float
+    /// Where the pointer was in the window, from its top.
+    pub y: float
+    /// Where the pointer was in the element the event happened in, from
+    /// its left.
+    pub offset_x: float
+    /// Where the pointer was in the element the event happened in, from
+    /// its top.
+    pub offset_y: float
+    /// The pointer's button: 0 the main one, 1 the middle, 2 the other.
+    pub button: int
+    /// Whether the control key was held.
+    pub ctrl: bool
+    /// Whether the shift key was held.
+    pub shift: bool
+    /// Whether the alt (option) key was held.
+    pub alt: bool
+    /// Whether the meta (command, Windows) key was held.
+    pub meta: bool
+    /// The key of a keyboard event, as the browser names it ("Enter",
+    /// "a").
+    pub key: string
+    /// The element's text, when it is an input.
+    pub value: string
+    /// What a wheel turned by, across.
+    pub dx: float
+    /// What a wheel turned by, down.
+    pub dy: float
+}
+
+/// An event that held nothing, for a test to fill:
+///
+///     let mut e = ui.event()
+///     e.offset_x = 4.0
+pub fn event() -> Event {
+    return Event{ x: 0.0, y: 0.0, offset_x: 0.0, offset_y: 0.0, button: 0, ctrl: false, shift: false, alt: false, meta: false, key: "", value: "", dx: 0.0, dy: 0.0 }
+}
+
+/// Each event of the page named event that happens in the element, or
+/// in what it holds, sends what f makes of what the event held: the
+/// pointer's place, the keys held, a wheel's turn. It is for the
+/// handlers that need more than that the event happened; one that does
+/// not is on, which costs the page nothing of this.
+pub fn on_event[M](event: string, f: fn(Event) -> M) -> Attr[M] {
+    must_name("the event", event)
+    // The page hears the event as "+" and its name, and writes it whole
+    // as the text a handler of an input is given: the event is read
+    // here, so a page that asks for no event keeps none of this.
+    return Attr[M]{ kind: Kind.On, name: f"+{event}", value: "", handler: Some(Handler.Text(f: fn(s: string) => f(event_of(s)))) }
+}
+
+// The event as the page wrote it whole (ui_wasi.js): a line of its
+// numbers, apart by spaces, where it happened in the window and in its
+// target, the button, the modifier keys (1 control, 2 shift, 4 alt, 8
+// meta) and a wheel's turn; a line with the key; then the target's
+// text. A number missing is 0.
+fn event_of(written: string) -> Event {
+    let lines = strings.split_n(written, "\n", 3)
+    let part = fn(i: int) -> string => if i < lines.len() { lines[i] } else { "" }
+    let n = strings.split(part(0), " ")
+    let at = fn(i: int) -> float => if i < n.len() { strings.parse_float(n[i]) or 0.0 } else { 0.0 }
+    let mods = at(5) as int
+    return Event{
+        x: at(0), y: at(1), offset_x: at(2), offset_y: at(3), button: at(4) as int,
+        ctrl: mods & 1 != 0, shift: mods & 2 != 0, alt: mods & 4 != 0, meta: mods & 8 != 0,
+        key: part(1), value: part(2), dx: at(6), dy: at(7),
+    }
+}
+
+/// A button of the pointer going down in the element (a mouse's, a
+/// finger or a pen touching) sends what f makes of the event: where,
+/// in the element and in the window, and with which keys held.
+pub fn on_pointer_down[M](f: fn(Event) -> M) -> Attr[M] => on_event("pointerdown", f)
 
 /// Pressing the key named, as the keyboard event's key names it
 /// ("Enter", "Escape", "a"), sends m.

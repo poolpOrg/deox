@@ -195,8 +195,8 @@ export function apply_ops(mount, view) {
 // path, value and key; FOLLOW with url; HEARD with at; MOVED. seq orders
 // it with the messages commands send (next_seq), which come through
 // the program's channel, so that the loop takes both in the order they
-// came. Fields that a handler may ask of an event are added to EVENT's
-// record and read with a field reader of their own.
+// came. A name with a + before it is on_event's: its value is the
+// event whole (written).
 
 const EVENT = 1, FOLLOW = 2, HEARD = 3, MOVED = 4;
 let seq = 0;
@@ -242,7 +242,8 @@ function followed(ev, target) {
 // to their target, so that those that do not rise back (focus, blur)
 // are heard too.
 export function listen_events(mount, bell, name) {
-  hear(queue(bell), mount, name, (ev) => {
+  const whole = name.startsWith("+");
+  hear(queue(bell), mount, whole ? name.slice(1) : name, (ev) => {
     const target = ev.target;
     if (name === "click") {
       const url = followed(ev, target);
@@ -255,15 +256,20 @@ export function listen_events(mount, bell, name) {
     }
     const path = path_to(mount, target);
     if (path !== null) {
-      put(bell, {
-        kind: EVENT, name, path,
-        value: typeof target.value === "string" ? target.value : "",
-        key: typeof ev.key === "string" ? ev.key : "",
-      });
+      const value = typeof target.value === "string" ? target.value : "";
+      const key = typeof ev.key === "string" ? ev.key : "";
+      put(bell, { kind: EVENT, name, path, value: whole ? written(ev, value, key) : value, key });
     }
     // A form that is handled is not also sent by the browser.
     if (name === "submit") ev.preventDefault();
   }, true);
+}
+
+// The event whole, as ui.dx's event_of reads it.
+function written(ev, value, key) {
+  const n = (v) => (typeof v === "number" && isFinite(v) ? v : 0);
+  const mods = ev.ctrlKey | ev.shiftKey << 1 | ev.altKey << 2 | ev.metaKey << 3;
+  return [ev.clientX, ev.clientY, ev.offsetX, ev.offsetY, ev.button, mods, ev.deltaX, ev.deltaY].map(n).join(" ") + "\n" + key + "\n" + value;
 }
 
 // The window's events named name, for the command at.
