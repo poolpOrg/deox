@@ -1166,9 +1166,11 @@ seal. With <code>GLIBC_TUNABLES=glibc.malloc.tcache_max=4096</code> the seal of
 <p><strong>Small messages.</strong> At 64 bytes the time is spread:</p>
 <ul>
 <li>25% is <code>gcm128</code>;</li>
-<li>24 to 30% is in the caller around the call, which copies the
-<code>Cipher</code>, passed by value, about 80 bytes, onto the stack, and
-receives the <code>Result</code> through memory;</li>
+<li>24 to 30% is in the caller around the call. Step 4 found what
+it is. The receiver is passed by pointer, not copied. The time
+goes to the <code>Result</code>, which the C backend builds field by field
+and then copies whole: its loads read what narrower stores have
+just written, and the core cannot forward those stores to them;</li>
 <li>the rest is in seven small functions, each a few percent: <code>seal</code>
 and <code>gcm</code> dispatching, <code>seal512</code> and <code>ghash512</code> entered for no
 whole group, <code>ghash</code> of the empty associated data, and the CPU
@@ -1292,6 +1294,41 @@ public API, so the leader and the user decide it.</li>
 <p>Expected: 64 bytes from 1.5 (seal) and 2.0 (open) to about 1.1. The
 allocation is 10 to 30% at 1 KiB, where whether it counts is the
 API's question, not the kernel's. Small to medium.</p>
+<p><em>Done, the part inside the package.</em> There was no copy of the
+<code>Cipher</code> to save: the receiver goes by pointer. What the profile
+found was work done for nothing. Three changes remove it, each
+chosen by a length, which is public:</p>
+<ul>
+<li><strong>The empty associated data:</strong> <code>absorb</code> returns at once when
+there is none. Its calls into the kernels' dispatch took a tenth
+of a short seal.</li>
+<li><strong>The wide kernels:</strong> they are not called for a message under
+their smallest group, 16 blocks, where they had nothing to do.</li>
+<li>**<code>word</code>:** it is <code>binary.u64_be</code>, one load and one bounds check
+where it had eight of each.</li>
+</ul>
+<p>In cycles a call against main (best of five, load average 20 to
+22): seal 1.37× faster at 64 bytes and 1.23× at 100; open 1.34× and
+1.20×; 1 KiB 1.04 to 1.05×. The 64-byte seal is then about 1.2
+times OpenSSL's cycles.</p>
+<p>What is left at short lengths is the result. An experiment that
+appended to a buffer the caller reuses, without the <code>Result</code> or the
+allocation, took this many cycles a call against this step's seal:</p>
+<table>
+<thead>
+<tr><th style="text-align:right">bytes</th><th style="text-align:right">OpenSSL</th><th style="text-align:right">seal</th><th style="text-align:right">appending</th><th style="text-align:right">ratio</th></tr>
+</thead>
+<tbody>
+<tr><td style="text-align:right">64</td><td style="text-align:right">311</td><td style="text-align:right">372</td><td style="text-align:right">206</td><td style="text-align:right">1.81×</td></tr>
+<tr><td style="text-align:right">100</td><td style="text-align:right">338</td><td style="text-align:right">569</td><td style="text-align:right">429</td><td style="text-align:right">1.33×</td></tr>
+<tr><td style="text-align:right">1024</td><td style="text-align:right">585</td><td style="text-align:right">679</td><td style="text-align:right">445</td><td style="text-align:right">1.53×</td></tr>
+<tr><td style="text-align:right">16384</td><td style="text-align:right">2935</td><td style="text-align:right">3769</td><td style="text-align:right">3490</td><td style="text-align:right">1.08×</td></tr>
+</tbody>
+</table>
+<p>It is not built. It is public API, so it waits on the user's
+decision. Part of its gain is the <code>Result</code>'s stall, which a change
+to the C backend would recover for every function that returns
+one.</p>
 </li>
 </ol>
 <ol>
