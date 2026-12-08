@@ -72,6 +72,11 @@ pub struct DctPlan[T: floating] {
     // For an odd DCT-IV, where each input goes and where each output
     // is read: n of each, inputs first.
     perm: List[int]
+    // Whether an odd II or III takes the real passes of real, and not
+    // inner: Makhoul's sequence is real, and its transform is a real
+    // transform of n (real_core.dx, #964 step 6b).
+    passes: bool
+    real: RCore[T]
 }
 
 /// The plan for discrete cosine transforms of type kind and length n,
@@ -100,12 +105,12 @@ fn cos_plan[T: floating](n: int, kind: Kind, sine: bool) -> DctPlan[T] {
             // The half of the even extension, of 2(n − 1), or of the odd
             // one, of 2(n + 1).
             let h = if sine { n + 1 } else { n - 1 }
-            return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, sine: sine, inner: Plan[T].new(h), halved: true, tw: roots[T](0, h + 1, 1, 2 * h), sh: [complex.Complex[T]][], pre: [complex.Complex[T]][], post: [complex.Complex[T]][], perm: [int][] }
+            return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, sine: sine, inner: Plan[T].new(h), halved: true, tw: roots[T](0, h + 1, 1, 2 * h), sh: [complex.Complex[T]][], pre: [complex.Complex[T]][], post: [complex.Complex[T]][], perm: [int][], passes: false, real: no_rcore[T]() }
         }
         Kind.IV  => {
             if n % 2 == 0 {
                 // e^(−πi·j/n) before, e^(−πi·(4k + 1)/4n) after.
-                return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, sine: sine, inner: Plan[T].new(n / 2), halved: false, tw: [complex.Complex[T]][], sh: [complex.Complex[T]][], pre: roots[T](0, n / 2, 1, 2 * n), post: roots[T](1, 2 * n, 4, 8 * n), perm: [int][] }
+                return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, sine: sine, inner: Plan[T].new(n / 2), halved: false, tw: [complex.Complex[T]][], sh: [complex.Complex[T]][], pre: roots[T](0, n / 2, 1, 2 * n), post: roots[T](1, 2 * n, 4, 8 * n), perm: [int][], passes: false, real: no_rcore[T]() }
             }
             return oddiv[T](n, kind, sine)
         }
@@ -145,7 +150,7 @@ fn oddiv[T: floating](n: int, kind: Kind, sine: bool) -> DctPlan[T] {
         perm.push((u * b) % n)
         post.push(complex.Complex[T]{ re: chi1[T](v) * chi1[T](b), im: chi2[T](v) * chi2[T](b) })
     }
-    return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, sine: sine, inner: Plan[T].new(n), halved: false, tw: [complex.Complex[T]][], sh: [complex.Complex[T]][], pre: pre, post: post, perm: perm }
+    return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, sine: sine, inner: Plan[T].new(n), halved: false, tw: [complex.Complex[T]][], sh: [complex.Complex[T]][], pre: pre, post: post, perm: perm, passes: false, real: no_rcore[T]() }
 }
 
 // The characters mod 8 of an odd t: χ₁ is +1 on 1 and 7, χ₂ on 1 and 3.
@@ -167,9 +172,21 @@ fn makhoul_plan[T: floating](n: int, kind: Kind, sine: bool) -> DctPlan[T] {
         let tw = roots[T](0, n / 2 + 1, 1, n)
         let mut post = List[complex.Complex[T]].with_capacity(n / 2 + 1)
         for k in 0..n / 2 + 1 { post.push(rot(mul(sh[k], tw[k]))) }
-        return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, sine: sine, inner: Plan[T].new(n / 2), halved: true, tw: tw, sh: sh, pre: [complex.Complex[T]][], post: post, perm: [int][] }
+        return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, sine: sine, inner: Plan[T].new(n / 2), halved: true, tw: tw, sh: sh, pre: [complex.Complex[T]][], post: post, perm: [int][], passes: false, real: no_rcore[T]() }
     }
-    return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, sine: sine, inner: Plan[T].new(n), halved: false, tw: [complex.Complex[T]][], sh: sh, pre: [complex.Complex[T]][], post: [complex.Complex[T]][], perm: [int][] }
+    // An odd n: the real passes, as RealPlan takes them, but where the
+    // transform of n would be Bluestein's, and for f32, whose complex
+    // passes are eight lanes wide and its real ones not.
+    let inner = Plan[T].new(n)
+    let mut complex_path = inner.blue
+    match type T {
+        f32 => complex_path = true
+        _   => { }
+    }
+    if complex_path {
+        return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, sine: sine, inner: inner, halved: false, tw: [complex.Complex[T]][], sh: sh, pre: [complex.Complex[T]][], post: [complex.Complex[T]][], perm: [int][], passes: false, real: no_rcore[T]() }
+    }
+    return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, sine: sine, inner: Plan[T].new(1), halved: false, tw: [complex.Complex[T]][], sh: sh, pre: [complex.Complex[T]][], post: [complex.Complex[T]][], perm: [int][], passes: true, real: rcore[T](n) }
 }
 
 /// The plan, scaled as norm: `Ortho` is scipy's `norm="ortho"` with
@@ -188,7 +205,9 @@ pub fn (p: DctPlan[T]) kind() -> Kind => p.kind
 
 /// How many elements the scratch of `forward_with` and `inverse_with`
 /// must have at least.
-pub fn (p: DctPlan[T]) scratch_len() -> int => p.inner.scratch_len()
+pub fn (p: DctPlan[T]) scratch_len() -> int {
+    return if p.passes { 2 * p.n } else { p.inner.scratch_len() }
+}
 
 fn (p: DctPlan[T]) check(buf: []T, scratch: []T) {
     if buf.len() != p.n {
@@ -271,14 +290,21 @@ fn (p: DctPlan[T]) ii(buf: mut []T, scratch: mut []T, s: Scales[T]) {
     // V, the transform of v[makhoul(j)] = x[j], left in the scratch: for
     // an even n as z[j] = v[2j] + i·v[2j + 1], of n/2.
     if n % 2 == 1 {
-        for j in 0..n {
-            scratch[makhoul(j, n)] = buf[j]
-            scratch[im + makhoul(j, n)] = T()
+        if p.passes {
+            // The real passes: V half-complex at the start of the
+            // scratch, V[0] real.
+            for j in 0..n { scratch[makhoul(j, n)] = buf[j] }
+            rforward(p.real, &scratch)
+        } else {
+            for j in 0..n {
+                scratch[makhoul(j, n)] = buf[j]
+                scratch[im + makhoul(j, n)] = T()
+            }
+            p.inner.raw(&scratch, 1)
         }
-        p.inner.raw(&scratch, 1)
         let two = lit[T](2.0)
         for k in 0..n / 2 + 1 {
-            let v = p.bin(scratch, k)
+            let v = if !p.passes { p.bin(scratch, k) } else if k == 0 { complex.Complex[T]{ re: scratch[0], im: T() } } else { complex.Complex[T]{ re: scratch[2 * k - 1], im: scratch[2 * k] } }
             // t = e^(−πi·k / 2n)·V[k]: y[k] = 2·Re t, and y[n − k] = −2·Im t.
             let t = mul(v, p.sh[k])
             buf[k] = two * t.re * (if k == 0 { s.first } else { s.rest })
@@ -354,6 +380,23 @@ fn (p: DctPlan[T]) spectrum(buf: []T, k: int, s: Scales[T]) -> complex.Complex[T
 fn (p: DctPlan[T]) iii(buf: mut []T, scratch: mut []T, s: Scales[T]) {
     let n = p.n
     let im = p.inner.im_at(1)
+    if n % 2 == 1 && p.passes {
+        // The real passes: U half-complex, U[0]'s imaginary part, which
+        // is zero, left out; the backward passes are the unscaled
+        // inverse, real, in Makhoul's order.
+        for k in 0..n / 2 + 1 {
+            let u = p.spectrum(buf, k, s)
+            if k == 0 {
+                scratch[0] = u.re
+            } else {
+                scratch[2 * k - 1] = u.re
+                scratch[2 * k] = u.im
+            }
+        }
+        rbackward(p.real, &scratch)
+        for j in 0..n { buf[j] = scratch[makhoul(j, n)] * s.after }
+        return
+    }
     if n % 2 == 1 {
         // The whole Hermitian spectrum, conjugated, then transformed:
         // the conjugate of the forward transform of the conjugate.

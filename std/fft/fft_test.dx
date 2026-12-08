@@ -393,7 +393,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
         }
     }
     println(f"bits: {h}")
-    assert(h == 12989584284223715459, f"the transforms' bits hash to {h}")
+    assert(h == 996802371060742748, f"the transforms' bits hash to {h}")
 }
 
 // The bins of an even n's real transform, scalar: the transform of h
