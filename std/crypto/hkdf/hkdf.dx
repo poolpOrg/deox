@@ -77,14 +77,18 @@ pub fn expand[H: hash.Hash + copyable](h: H, prk: string, info: string, n: int) 
     // T(i) = HMAC(prk, T(i - 1) | info | i), with T(0) empty.
     let mut t = [64]u8{}
     let mut counter: u8 = 0
+    // One Mac, restarted for each block and wiped once, where it ends.
+    let mut m = keyed.fresh()
     while out.len() < n {
-        let mut m = keyed.fresh()
-        if counter > 0 { m.update_bytes(t[..hlen]) }
+        if counter > 0 {
+            m.restart(keyed)
+            m.update_bytes(t[..hlen])
+        }
         counter += 1
         m.update(info)
         let last: [1]u8 = [counter]
         m.update_bytes(last)
-        m.sum_into(&t)
+        m.finish_into(&t)
         let left = n - out.len()
         let take = if left < hlen { left } else { hlen }
         for i in 0..take { out.push_byte(t[i]) }

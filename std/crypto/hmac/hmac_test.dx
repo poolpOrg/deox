@@ -254,3 +254,27 @@ fn equal_takes_the_same_time_wherever_the_tags_differ(x: string) {
     let want = sum(s256.hash, "a key of public bytes", "a message")
     discard equal(ct.forged(want, x), want)
 }
+
+// restart and finish_into give what fresh and sum give: one Mac,
+// restarted for each message and finished in place, makes the same
+// tags as a fresh Mac a message, and keyed is unchanged by either.
+@test fn a_restarted_mac_tags_as_a_fresh_one() {
+    let keyed = new(s256.hash, "a key of some length")
+    let mut m = keyed.fresh()
+    for i in 0..20 as int {
+        let msg = f"message {i}"
+        if i > 0 { m.restart(keyed) }
+        m.update(msg)
+        let mut got = [64]u8{}
+        m.finish_into(&got)
+        let mut f = keyed.fresh()
+        f.update(msg)
+        let want = f.sum()
+        let mut same = true
+        for j in 0..want.len() { if got[j] != want[j] { same = false } }
+        assert(same, f"tag {i}")
+    }
+    let mut again = keyed.fresh()
+    again.update("message 0")
+    assert(again.sum() == sum(s256.hash, "a key of some length", "message 0"), "keyed is unchanged")
+}
