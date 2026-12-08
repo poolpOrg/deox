@@ -5067,7 +5067,7 @@ func (l *llGen) convert(v llVal, to types.Type, mode string, pos token.Pos) llVa
 		l.emit("%s = and i1 %s, %s", ok, okLo, okHi)
 		bad := l.tmp()
 		l.emit("%s = xor i1 %s, true", bad, ok)
-		l.check(bad, fmt.Sprintf("conversion to %s: value out of range", to))
+		l.check(bad, fmt.Sprintf("conversion to %s: value out of range", to)+releaseHint)
 		if signed {
 			l.emit("%s = fptosi double %s to %s", r, d, tty)
 		} else {
@@ -5169,7 +5169,7 @@ func (l *llGen) convert(v llVal, to types.Type, mode string, pos token.Pos) llVa
 				l.emit("%s = or i1 %s, %s", n, bad, c)
 				bad = n
 			}
-			l.check(bad, fmt.Sprintf("conversion to %s: value out of range", to))
+			l.check(bad, fmt.Sprintf("conversion to %s: value out of range", to)+releaseHint)
 		}
 		switch {
 		case fty == tty:
