@@ -42,6 +42,10 @@
 // accepted, so it covers the handshake: a client that connects and
 // says nothing, or half of a ClientHello, is closed like one that
 // sends half a request line.
+//
+// A handler's panic ends the process here as in http, whose overview
+// says why, which forms read request data without one, and how a
+// server is restarted from outside.
 
 @build(os != "none" && os != "wasi")
 import "context"
