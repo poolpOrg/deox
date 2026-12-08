@@ -45,6 +45,11 @@ struct Node {
     next: Option[ref mut Node]
 }
 
+/// The nodes freed, all by the collector: each is in a cycle.
+let mut collected = 0
+
+fn (n: own Node) drop() => collected += 1
+
 /// A chain of cells: each Link holds the next by value.
 enum Chain {
     End
@@ -115,6 +120,7 @@ fn main() {
         stop()
         let did = volatile.read(&worked)
         println(f"switched {volatile.read(seen) >= 600}, both worked {rounds > 0 && did > 0}, wrong answers {wrong}")
+        println(f"collected {collected}")
         let n = if nhits > 4096 { 4096 } else { nhits as int }
         for k in 0..n { println(f"hit {hits[k]:x}") }
     }
