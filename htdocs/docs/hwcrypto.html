@@ -1209,6 +1209,48 @@ and messages under 512 bytes from 1.3 to 2.3 to about 1.2 to 1.5.
 The largest gain of the five steps, on the most lengths.
 Medium: about 300 lines, the masks in <code>Simd</code> or as <code>cpu</code>
 intrinsics where <code>Simd</code> has none.</p>
+<p><em>Done, otherwise.</em> The profile above blamed the tail. Most of what
+it blamed was something smaller: <code>gcm128</code> built every block of its
+last turn one byte lane at a time, whole blocks too. Under LLVM that
+made a message with a partial last block take 2.6 times as long as
+the rest of it.</p>
+<p>Now a whole block is one 16-byte load. A partial one is copied into
+a block of zeros and loaded from there, and the keystream past it is
+masked off from a constant table. The length, which is public,
+chooses which.</p>
+<p>The tail as one more 512-bit turn was built and measured too
+(branch <code>poolpOrg/1248-aesgcm-tail</code>, not merged). After the fix
+above it gained 7 to 15% on the C backend from 448 bytes on and lost
+below 384, and it gained nothing under LLVM. That is too little for
+about 600 lines of kernel, so it is not taken. What is left between
+a short message and OpenSSL's is the cost of the call itself, step 4.</p>
+<p>Measured in cycles a call (user cycles over the run, the best of
+five, C and LLVM builds of the same calls, at a load average of 16
+to 18), against main:</p>
+<table>
+<thead>
+<tr><th style="text-align:right">bytes</th><th style="text-align:right">seal, C</th><th style="text-align:right">open, C</th><th style="text-align:right">seal, LLVM</th><th style="text-align:right">open, LLVM</th></tr>
+</thead>
+<tbody>
+<tr><td style="text-align:right">100</td><td style="text-align:right">1.10×</td><td style="text-align:right">1.12×</td><td style="text-align:right">2.60×</td><td style="text-align:right">2.65×</td></tr>
+<tr><td style="text-align:right">511</td><td style="text-align:right">1.09×</td><td style="text-align:right">1.08×</td><td style="text-align:right">2.67×</td><td style="text-align:right">2.71×</td></tr>
+<tr><td style="text-align:right">1400</td><td style="text-align:right">1.06×</td><td style="text-align:right">1.07×</td><td style="text-align:right">2.35×</td><td style="text-align:right">2.39×</td></tr>
+</tbody>
+</table>
+<p>The lengths of whole blocks do not run the changed code.</p>
+<p>How it is tested:</p>
+<ul>
+<li><strong>Every length:</strong> a new test seals and opens every length from 0
+to 1099 against the two-pass construction, under 128- and 256-bit
+keys.</li>
+<li><strong>Memcheck:</strong> its lengths gain 511 and 513, so that both a partial
+block and the copy are run there.</li>
+<li><strong>The rest is as before:</strong> the MemorySanitizer job's aesgcm tests
+(<code>TestCtMsan</code>), <code>TestCpuKernels</code> under every CPU mask,
+<code>TestAesKernelsNoSelect</code> and <code>TestWideKernelsRegisters</code>.</li>
+</ul>
+<p>bench/crypto now also measures 511 and 1400 bytes, which are not
+whole turns, so that the partial last block stays measured.</p>
 </li>
 </ol>
 <ol>
