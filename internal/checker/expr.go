@@ -4844,7 +4844,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		case ast.Borrow, ast.Own:
 			if pt, isPtr := p.Type.(*types.Ptr); isPtr && op.rawPtr {
 				// &x to a raw pointer parameter of a C function.
-				if !types.Identical(pt.Elem, op.typ) && types.HoldsSecret(op.typ) && !types.HoldsSecret(pt.Elem) && i < len(e.Args) {
+				if !types.Identical(pt.Elem, op.typ) && types.StoresSecret(op.typ) && !types.StoresSecret(pt.Elem) && i < len(e.Args) {
 					// C would read the secrets as what the parameter says.
 					c.errorf(op.pos, "%s points at a %s, and C reads parameter %s of %s, a %s, as public data; declare it *%s, which C is trusted with as its signature is, or declassify the values into a public buffer first, where they are meant to be seen", secretText(e.Args[i].Value), op.typ, p.Name, name, p.Type, op.typ)
 				} else if !types.Identical(pt.Elem, op.typ) {
