@@ -29,6 +29,14 @@ fn flip(s: string, bit: int) -> string {
     return sb
 }
 
+// Whether seal_to or open_to did it.
+fn done(r: Result[(), aead.Error]) -> bool {
+    return match r {
+        Ok(_)  => true
+        Err(_) => false
+    }
+}
+
 fn must(r: Result[string, aead.Error]) -> string {
     return match r {
         Ok(s)  => s
