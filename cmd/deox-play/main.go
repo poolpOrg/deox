@@ -463,8 +463,8 @@ func (s *server) testsJS(w http.ResponseWriter, r *http.Request) {
 // then, for a service the updater installed, a line "free_mib N", what
 // is free on the disk that holds its REVISION (the server's one disk,
 // where the build cache that has filled it twice lives), and a line
-// "deploy COMMIT", the last commit of what deploy/setup.sh installed
-// (the updater, the sandbox, the units), as setup.sh wrote it in
+// "deploy COMMIT", the commit deploy/setup.sh ran from when it
+// installed the updater, the sandbox and the units, as it wrote it in
 // DEPLOY beside REVISION. htdocs/live.py reads both: a disk running
 // out stops the site's pull and the playground's rebuild, and an
 // updater older than main's is not fixed by anything but setup.sh.

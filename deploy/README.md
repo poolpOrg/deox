@@ -6,15 +6,16 @@ here is secret, and nothing secret goes here.
 
 ## Setting it up, and keeping it set up
 
-As root, on the server, from a checkout:
+As root, on the server, from a fresh clone of main:
 
-    git clone --depth 1 https://github.com/poolpOrg/deox /tmp/deox
-    sh /tmp/deox/deploy/setup.sh
+    d=$(mktemp -d) && git clone -q --depth 1 https://github.com/poolpOrg/deox "$d/deox" &&
+        sh "$d/deox/deploy/setup.sh"
 
-`setup.sh` is safe to run again, and is what to run after a change
-here (from `/srv/deox/src` once main has it):
-
-    git -C /srv/deox/src pull && sh /srv/deox/src/deploy/setup.sh
+`setup.sh` is safe to run again, and the same lines are what to run
+after a change here, once main has it. Not from `/srv/deox/src`: that
+checkout is `deox-build`'s, and git as root refuses it ("detected
+dubious ownership"), which is the right refusal for a root that would
+run what another user's checkout holds.
 
 It installs the packages, opens 22, 80 and 443 and nothing else (ufw),
 fetches the wasi-sdk sysroot and binaryen that CI pins (by digest),
@@ -43,9 +44,9 @@ the server, and builds the playground.
   could not hold one (below).
 - **The configuration** here: run `setup.sh` again (above). Nothing
   else installs the updater, the sandbox or the units, so a change to
-  them reaches the server only so. `setup.sh` writes the last commit
-  of what it installs in `/opt/deox/DEPLOY`, and `htdocs/live.py`
-  reports it as "server deploy", stale when main's is another.
+  them reaches the server only so. `setup.sh` writes the commit it
+  ran from in `/opt/deox/DEPLOY`, and `htdocs/live.py` reports it as
+  "server deploy", stale when `deploy/` there is not main's.
 
 Whether all of it has reached deox.cc, `htdocs/live.py` says, from any
 checkout: it compares what the site serves with the branch `site` and
