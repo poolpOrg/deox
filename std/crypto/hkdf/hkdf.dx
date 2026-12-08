@@ -36,12 +36,17 @@ pub enum Error {
     /// More output than HKDF defines: `asked` bytes where the limit for
     /// the hash, 255 digests, is `max`.
     OutputTooLong(asked: int, max: int)
+    /// A pseudorandom key shorter than the digest, which RFC 5869 §2.3
+    /// does not allow: a key that short is no output of `extract`, and
+    /// a raw key goes through `extract` first.
+    KeyTooShort(got: int, want: int)
 }
 
 /// The error as one line.
 pub fn (e: Error) message() -> string {
     return match e {
         OutputTooLong(asked, max) => f"hkdf: {asked} bytes of output asked for, and the hash allows {max}"
+        KeyTooShort(got, want)    => f"hkdf: a pseudorandom key of {got} bytes, where at least {want}, the digest's length, are needed: give a raw key to extract first"
     }
 }
 
@@ -59,13 +64,14 @@ pub fn extract[H: hash.Hash + copyable](h: H, salt: string, ikm: string) -> stri
 
 /// The second step: n bytes of output keying material from a
 /// pseudorandom key, bound to info. prk is the result of `extract`, or
-/// a uniformly random key at least as long as the digest. Different
-/// info strings give unrelated outputs; a shorter output is the start
-/// of a longer one under the same info. More than 255 digests is an
-/// error.
+/// a uniformly random key at least as long as the digest: a shorter
+/// one is the error `KeyTooShort`. Different info strings give
+/// unrelated outputs; a shorter output is the start of a longer one
+/// under the same info. More than 255 digests is an error.
 pub fn expand[H: hash.Hash + copyable](h: H, prk: string, info: string, n: int) -> string! {
     let hlen = h.digest_size()
     if n > 255 * hlen { return Err(OutputTooLong(asked: n, max: 255 * hlen)) }
+    if prk.len() < hlen { return Err(KeyTooShort(got: prk.len(), want: hlen)) }
     let keyed = hmac.new(h, prk)
     let mut out = ""
     // T(i) = HMAC(prk, T(i - 1) | info | i), with T(0) empty.
