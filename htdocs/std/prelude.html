@@ -84,7 +84,11 @@ target has, and to a loop over the lanes where it has none.</p>
 <li><a href="#Result.wrap"><code>pub fn (r: own Result[T, E]) wrap(msg: string) -&gt; Result[T, Error]</code></a></li>
 </ul>
 </li>
-<li><a href="#Error"><code>pub interface Error { ... }</code></a></li>
+<li><a href="#Error"><code>pub interface Error { ... }</code></a>
+<ul>
+<li><a href="#Error.cause"><code>pub fn (e: Error) cause() -&gt; borrow Option[Error]</code></a></li>
+</ul>
+</li>
 <li><a href="#Formattable"><code>pub interface Formattable { ... }</code></a></li>
 <li><a href="#Secret"><code>pub type Secret[T] = T</code></a></li>
 <li><a href="#List"><code>pub struct List[T] { }</code></a>
@@ -480,6 +484,14 @@ pub fn (r: own <a href="#Result">Result</a>[T, E]) wrap(msg: string) -&gt; <a hr
 }</pre>
 <p>The boxed error interface (SPEC §7.1). Any type with a message()
 method converts into it through ? and or.</p>
+<h4 id="Error.cause"><a href="#Error.cause">fn (Error) cause</a></h4>
+<div class="method">
+<pre>@noalloc @nopanic @noblock
+pub fn (e: <a href="#Error">Error</a>) cause() -&gt; borrow <a href="#Option">Option</a>[<a href="#Error">Error</a>]</pre>
+<p>The error a wrap(msg) holds, the one it was given, and None for an
+error no wrap made: a step back along the chain of causes
+(SPEC §7.2), which errors.find walks.</p>
+</div>
 <h3 id="Formattable"><a href="#Formattable">interface Formattable</a></h3>
 <pre>pub interface Formattable {
     /// The text an f-string puts in place of `{x}`.

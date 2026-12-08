@@ -2761,10 +2761,11 @@ chooses <code>E</code>. For low-level code <code>E</code> is a small sum type th
 stack and costs nothing. An <code>errno</code> from a syscall becomes a typed variant
 in the FFI package, not an integer the caller must remember to check.</p>
 <p>One standard **structural interface, <code>Error</code>**, has a message method,
-<code>message() -&gt; string</code>. Any type with it satisfies it. (A cause method for
-chaining was planned and is not built: the chain is kept inside the
-boxed value that <code>wrap</code> makes, §7.3.) It exists so that code which does not care about the specific error has
-a single type to name.</p>
+<code>message() -&gt; string</code>. Any type with it satisfies it. It exists so that
+code which does not care about the specific error has a single type to
+name. The chain of causes is kept inside the boxed value that <code>wrap</code>
+makes (§7.3), and <code>e.cause()</code>, a method of <code>Error</code> that no type has to
+write, reads one step of it (§7.2).</p>
 <h3 id="72-composition"><a href="#72-composition">7.2 Composition</a></h3>
 <p>Rust gives every function a precise error type and makes the programmer
 write the conversions between them by hand, which is why <code>thiserror</code> and
@@ -2795,9 +2796,16 @@ exactly what it can fail with.</p>
 <p>Conversion only goes <strong>upward</strong>. A typed error becomes boxed through the
 operator; a boxed one never silently becomes typed. Recovering a concrete
 error from the interface is an explicit downcast: <code>err as? ParseError</code>
-reads the box it is given (§3.1). Through the cause chain, the
-equivalent of Go's <code>errors.As</code>, is not built yet: the box <code>wrap</code> makes
-has a type of its own, so <code>as?</code> on a wrapped error answers <code>None</code>.</p>
+reads the box it is given (§3.1). A box that <code>wrap</code> made is one of its
+own, so <code>as?</code> on it answers <code>None</code>, and <code>err.cause()</code> is the error it
+holds: a borrow, <code>Some</code> for a box of <code>wrap</code>'s and <code>None</code> for any other.
+<code>errors.find[T](err)</code> walks the chain, <code>err</code> first and then each cause
+outward in: the first <code>T</code> along it, as a copy, and <code>None</code> when there is
+none. It is Go's <code>errors.As</code>.</p>
+<pre class="code">match errors.find[ParseError](err) {
+    Some(p) =&gt; println(f"bad input at line {p.line}")
+    None    =&gt; println(err.message())
+}</pre>
 <h3 id="73-context"><a href="#73-context">7.3 Context</a></h3>
 <p>An error crossing a layer usually needs a sentence attached, and experience
 shows people only attach one when it costs a single call. The boxed <code>Error</code>
@@ -2818,7 +2826,7 @@ not compile. Discarding is a deliberate, visible operation.</p>
 <p>Operations the syntax must provide, as a checklist: propagate; match on the
 variants exhaustively; unwrap with a default; unwrap or return a different
 error; unwrap or panic, for when failure is a bug; wrap with context;
-downcast through the chain (not built, §7.2).</p>
+downcast, of one box (<code>as?</code>) or through the chain (<code>errors.find</code>, §7.2).</p>
 <h3 id="76-panics"><a href="#76-panics">7.6 Panics</a></h3>
 <p>Panics are for bugs: a failed bounds check, an overflow, a forced unwrap of
 nothing, an explicit assertion. A panic unwinds the stack running
@@ -3134,6 +3142,7 @@ with the first sentence of its documentation:</p>
 <li><code>encoding/protobuf</code>: Protocol buffers: the wire format, and a struct written as a message and read back from one, field by field, by code the compiler unrolls for each struct (docs/reflection.md), as json's typed codec is.</li>
 <li><code>encoding/toml</code>: TOML 1.0.0: a Value tree, a parser that accepts exactly the specification, and an encoder whose output parses back to the same Value (docs/config-formats.md).</li>
 <li><code>encoding/yaml</code>: YAML 1.2, the part configuration files are written in, read by the core schema only (docs/config-formats.md): a Value tree, a parser for text from anywhere, and an encoder whose output parses back to the same Value.</li>
+<li><code>errors</code>: The chain of causes that wrap(msg) makes, walked (SPEC §7.2): find is the first error of a type along it, Go's errors.As.</li>
 <li><code>ffi</code>: C's own types under C's names, and C strings, for declarations of <code>extern "c"</code> functions (SPEC §4.1, §9).</li>
 <li><code>fft</code>: The discrete Fourier transform of any length, complex and real, by mixed radix Cooley-Tukey and Bluestein's algorithm (docs/fft.md).</li>
 <li><code>flag</code>: Command-line flags: declare them with a default and a help line, parse the arguments, read them by type, and print a usage text.</li>
