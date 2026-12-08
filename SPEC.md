@@ -716,7 +716,7 @@ subject of an `if let` or a `while let` live for the whole `if`, its
   (SYNTAX §19). The derived format belongs to the type, so it shows
   every field, private ones too; a type that hides something declares
   its own, and a `Secret`, or what holds one, does not format at all
-  (docs/secrets.md). A type that declares `equals`, `hash`, `compare`
+  (docs/secrets.md), nor does a type with an `@secret` field (§3.8). A type that declares `equals`, `hash`, `compare`
   or `format` uses its own; a resource and a `shared T` derive
   formatting but neither equality nor ordering, which identity would
   make ambiguous, nor so hashing, which goes with equality: a resource
@@ -789,7 +789,8 @@ generation, so a describer, a field-wise equality or a serializer is
 written once and costs what the hand-written version costs. A bound may list
 alternatives, `fields[int | string | Encode]`, and `match type f.type`
 picks the arm a field takes, checked to cover them and compiled only for
-it. The marker `formattable` is what an f-string interpolates. A field
+it. The marker `formattable` is what an f-string interpolates. A type
+with an `@secret` field (§3.8) meets no `fields[...]` bound. A field
 may carry tags, `@tag("json", "id")`, and so may an enum's variant,
 which the compiler does not interpret: `f.tag("json")` is an `Option[string]` the build fixes, read
 by the library the key is for. A literal `T{ for f in fields[T] { ...;
@@ -1424,6 +1425,38 @@ in a way no type can see.
 Implementation status: in. A register's access is a load or a store
 through a volatile pointer of its width in C, `load volatile` and
 `store volatile` in the IR; a `@bits` register is its word.
+
+### 3.8 Secret fields
+
+`@secret` before a struct's field says the field holds a key or a
+secret: a password, a pre-shared key, the state of a keyed hash. Such a
+value is never written out by what the compiler derives. A type with an
+`@secret` field, public or private, has no derived format: an f-string
+of it, with or without `:?`, `println` of it, a value that holds it (a
+struct field, a `List`, a tuple), and a type argument bounded by
+`formattable` are compile errors that name the field. A type that
+declares its own `format()` is formatted by it, and says there what to
+show. Reflection does not reach the field either: a type with a visible
+`@secret` field meets no `fields[...]` bound (§3.1), so a serializer
+written over fields, as `json.encode` is, cannot write it, and the
+error names the field. The attribute changes nothing else: the field is
+read, written, compared and copied as any other. A value read out of
+such a field is an ordinary value from there on: a panic that shows
+values (a fast or `-g` build's, which names a missing map key or the
+number a conversion could not hold) may show it, and so may anything
+the program formats it into. The REPL shows the field as `…`. A number
+that must also stay out of the program's timing is a `Secret[T]`
+(docs/secrets.md); `@secret` is for what is held, a string or an array
+of bytes most often.
+
+Only a struct's field takes `@secret`. A variant's field takes no
+attribute, and one written there is an error: a variant holds a struct
+that has the field instead.
+
+Implementation status: in. In std, the keys of `argon2.Params`,
+`blake2.Params`, `hpke.Options` and `hpke.Context` are `@secret`;
+`hmac.Mac`, whose secret is the state of its hashes, has a `format()`
+that shows none of it.
 
 ## 4. Numerics
 

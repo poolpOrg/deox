@@ -204,6 +204,12 @@ A variant takes `@tag` and `@deprecated`, and no other attribute, and
 `v.tag("proto")` reads its tag in a variants loop, as `f.tag` does a
 field's.
 
+
+A field that holds a key or a password is better marked `@secret`
+(SPEC §3.8) than tagged out of one library: a type with an `@secret`
+field meets no `fields[...]` bound, so no serializer written over
+fields writes it, whatever tags it reads.
+
 ## Building values
 
 A decoder must make a `T`. Inside a function that reflects, a struct

@@ -1091,6 +1091,15 @@ fn (p: mut Parser) parse_enum(pos: Pos, attrs: List[Attr], pub_: bool) -> Result
             while !p.is(Kind.Rparen) {
                 let mut f = Field.empty()
                 f.at = p.tok.pos
+                // A variant's field takes no attribute: @secret, the one a
+                // field could want, goes on a struct's field, which the
+                // variant then holds (SPEC §3.8).
+                if p.is(Kind.At) {
+                    let at = p.tok.pos
+                    for a in p.parse_attrs()? {
+                        p.error(at, f"a variant's field takes no attribute, @{a.name} included: put the field in a struct, which the variant holds (SPEC §3.8)")
+                    }
+                }
                 // `name: Type` or just `Type`.
                 if p.is(Kind.Ident) && p.peek(1).kind == Kind.Colon {
                     f.name = p.tok.lit

@@ -1162,6 +1162,49 @@ A seal of 511 bytes takes 330 ns, and one of 512 takes 134. A packet of
    Medium: about 300 lines, the masks in `Simd` or as `cpu`
    intrinsics where `Simd` has none.
 
+   *Done, otherwise.* The profile above blamed the tail. Most of what
+   it blamed was something smaller: `gcm128` built every block of its
+   last turn one byte lane at a time, whole blocks too. Under LLVM that
+   made a message with a partial last block take 2.6 times as long as
+   the rest of it.
+
+   Now a whole block is one 16-byte load. A partial one is copied into
+   a block of zeros and loaded from there, and the keystream past it is
+   masked off from a constant table. The length, which is public,
+   chooses which.
+
+   The tail as one more 512-bit turn was built and measured too
+   (branch `poolpOrg/1248-aesgcm-tail`, not merged). After the fix
+   above it gained 7 to 15% on the C backend from 448 bytes on and lost
+   below 384, and it gained nothing under LLVM. That is too little for
+   about 600 lines of kernel, so it is not taken. What is left between
+   a short message and OpenSSL's is the cost of the call itself, step 4.
+
+   Measured in cycles a call (user cycles over the run, the best of
+   five, C and LLVM builds of the same calls, at a load average of 16
+   to 18), against main:
+
+   | bytes | seal, C | open, C | seal, LLVM | open, LLVM |
+   |---:|---:|---:|---:|---:|
+   | 100 | 1.10× | 1.12× | 2.60× | 2.65× |
+   | 511 | 1.09× | 1.08× | 2.67× | 2.71× |
+   | 1400 | 1.06× | 1.07× | 2.35× | 2.39× |
+
+   The lengths of whole blocks do not run the changed code.
+
+   How it is tested:
+   - **Every length:** a new test seals and opens every length from 0
+     to 1099 against the two-pass construction, under 128- and 256-bit
+     keys.
+   - **Memcheck:** its lengths gain 511 and 513, so that both a partial
+     block and the copy are run there.
+   - **The rest is as before:** the MemorySanitizer job's aesgcm tests
+     (`TestCtMsan`), `TestCpuKernels` under every CPU mask,
+     `TestAesKernelsNoSelect` and `TestWideKernelsRegisters`.
+
+   bench/crypto now also measures 511 and 1400 bytes, which are not
+   whole turns, so that the partial last block stays measured.
+
 3. **The reduction moved and shortened.** Two changes in the four
    stitched kernels:
    - **Moved:** the folds and the reduction of turn t's products run
