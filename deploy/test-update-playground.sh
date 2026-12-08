@@ -287,6 +287,9 @@ echo 'install ok installed linux-image-5.8.0-8-generic'
 echo 'deinstall ok config-files linux-image-5.7.0-7-generic'
 EOF2
 chmod +x "$tmp/sysbin/"*
+# From here on the stand-ins are the commands of every run.
+PATH=$tmp/sysbin:$PATH
+export PATH
 su=$tmp/su
 mkdir -p "$su/root/bin" "$su/etc/systemd/system"
 git init -q -b main "$su/main"
@@ -307,9 +310,10 @@ selfup() { # the self-update as a run makes it, on $su
 	(
 		DEOX_UPDATE_SOURCED=1 DEOX_BUILD_STATE=$su DEOX_BUILD_USER='' DEOX_ROOT=$su/root DEOX_ETC=$su/etc
 		DEOX_DEPLOY_CLONE=$su/clone DEOX_REPO=file://$su/main DEOX_GREEN=$tmp/green
-		DEOX_TEST_FREE_MB=5000 DEOX_TOP_DIRS=$su/root PATH=$tmp/sysbin:$PATH
+		DEOX_TEST_FREE_MB=5000 DEOX_TOP_DIRS=$su/root
 		export DEOX_UPDATE_SOURCED DEOX_BUILD_STATE DEOX_BUILD_USER DEOX_ROOT DEOX_ETC
-		export DEOX_DEPLOY_CLONE DEOX_REPO DEOX_GREEN DEOX_TEST_FREE_MB DEOX_TOP_DIRS PATH
+		export DEOX_DEPLOY_CLONE DEOX_REPO DEOX_GREEN DEOX_TEST_FREE_MB DEOX_TOP_DIRS
+		# shellcheck source=deploy/update-playground.sh
 		. "$here/update-playground.sh"
 		self_update
 	)
@@ -339,7 +343,9 @@ grep -q "^<4>update-playground: self-update: installed deox-sandbox systemd/deox
 if ! { grep -q '^systemctl daemon-reload$' "$tmp/sys.log" && grep -q '^systemctl restart deox-site.timer$' "$tmp/sys.log"; }; then
 	fail "systemd was not reloaded and the timer restarted: $(cat "$tmp/sys.log")"
 fi
-ls "$su/root/bin" "$su/etc/systemd/system" | grep -q '\.new$' && fail "a .new file was left beside what it replaced"
+for f in "$su/root/bin"/*.new "$su/etc/systemd/system"/*.new; do
+	[ ! -e "$f" ] || fail "a .new file was left beside what it replaced: $f"
+done
 : >"$tmp/sys.log"
 selfup >"$tmp/out" 2>&1
 if [ -s "$tmp/out" ] || [ -s "$tmp/sys.log" ]; then
@@ -390,6 +396,7 @@ mkdir -p "$tmp/dl/root"
 for t in 1000 2000 4600 8200; do
 	(DEOX_ROOT=$tmp/dl/root DEOX_TEST_NOW=$t DEOX_UPDATE_SOURCED=1 DEOX_BUILD_USER='' DEOX_BUILD_STATE=$tmp/dl
 		export DEOX_ROOT DEOX_TEST_NOW DEOX_UPDATE_SOURCED DEOX_BUILD_USER DEOX_BUILD_STATE
+		# shellcheck source=deploy/update-playground.sh
 		. "$here/update-playground.sh"
 		log_disk "$t")
 done
@@ -399,6 +406,7 @@ i=0
 while [ "$i" -lt 200 ]; do echo "$i 1" ; i=$((i + 1)); done >"$tmp/dl/root/DISKLOG"
 (DEOX_ROOT=$tmp/dl/root DEOX_TEST_NOW=999999 DEOX_UPDATE_SOURCED=1 DEOX_BUILD_USER='' DEOX_BUILD_STATE=$tmp/dl
 	export DEOX_ROOT DEOX_TEST_NOW DEOX_UPDATE_SOURCED DEOX_BUILD_USER DEOX_BUILD_STATE
+	# shellcheck source=deploy/update-playground.sh
 	. "$here/update-playground.sh"
 	log_disk 7)
 if [ "$(wc -l <"$tmp/dl/root/DISKLOG")" -ne 168 ] || [ "$(tail -n 1 "$tmp/dl/root/DISKLOG")" != "999999 7" ]; then
@@ -410,7 +418,7 @@ fi
 mkdir -p "$tmp/wk/root" "$tmp/wk/log"
 head -c 2097152 /dev/zero >"$tmp/wk/log/syslog"
 : >"$tmp/sys.log"
-PATH=$tmp/sysbin:$PATH DEOX_VAR_LOG=$tmp/wk/log run "$tmp/wk" 5000 weekly >"$tmp/out" 2>&1 ||
+DEOX_VAR_LOG=$tmp/wk/log run "$tmp/wk" 5000 weekly >"$tmp/out" 2>&1 ||
 	fail "update-playground weekly failed: $(cat "$tmp/out")"
 if ! { grep -q '^apt-get clean$' "$tmp/sys.log" && grep -q '^journalctl --vacuum-size=100M$' "$tmp/sys.log"; }; then
 	fail "the weekly run did not clear apt's cache and hold the journal: $(cat "$tmp/sys.log")"
