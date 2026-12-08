@@ -84,7 +84,8 @@ jobs:
             echo "due=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          scripts/ci-due.sh platforms 168 >> "$GITHUB_OUTPUT"
+          due=$(scripts/ci-due.sh platforms 168)
+          echo "due=$due" >> "$GITHUB_OUTPUT"
 
   macos-suite:
     name: macOS (${{ matrix.name }})
@@ -114,6 +115,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Started, for scripts/ci-due.sh: a job that never finishes (a
+      # timeout) is then tried again after six hours, not at every push.
+      - if: ${{ github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
+        uses: ./.github/actions/due-stamp
+        with:
+          key: due-platforms-start-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -156,17 +163,13 @@ jobs:
           name: test-macos-${{ matrix.log }}-log
           path: test-macos-${{ matrix.log }}.log
           retention-days: 7
-      # When the work ran, for scripts/ci-due.sh: a cache entry of a few
-      # bytes, saved on main whether the job passed or failed, and not when
-      # it was cancelled or ran out of time (no step runs then).
-      - name: When the work ran
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
-        run: date -u +%FT%TZ > due-stamp
+      # Done, for scripts/ci-due.sh: saved on main whether the job passed
+      # or failed, and not when it was cancelled or ran out of time (no
+      # step runs then).
       - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/due-stamp
         with:
-          path: due-stamp
-          key: due-platforms-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          key: due-platforms-done-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
 
   freebsd:
     name: FreeBSD (build, check, std tests)
@@ -181,6 +184,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Started, for scripts/ci-due.sh: a job that never finishes (a
+      # timeout) is then tried again after six hours, not at every push.
+      - if: ${{ github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
+        uses: ./.github/actions/due-stamp
+        with:
+          key: due-platforms-start-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
       - uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
         with:
           usesh: true
@@ -300,17 +309,13 @@ jobs:
           name: test-freebsd-log
           path: test-freebsd.log
           retention-days: 7
-      # When the work ran, for scripts/ci-due.sh: a cache entry of a few
-      # bytes, saved on main whether the job passed or failed, and not when
-      # it was cancelled or ran out of time (no step runs then).
-      - name: When the work ran
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
-        run: date -u +%FT%TZ > due-stamp
+      # Done, for scripts/ci-due.sh: saved on main whether the job passed
+      # or failed, and not when it was cancelled or ran out of time (no
+      # step runs then).
       - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/due-stamp
         with:
-          path: due-stamp
-          key: due-platforms-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          key: due-platforms-done-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
 
   windows-suite:
     name: Windows (${{ matrix.name }})
@@ -344,6 +349,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Started, for scripts/ci-due.sh: a job that never finishes (a
+      # timeout) is then tried again after six hours, not at every push.
+      - if: ${{ github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
+        uses: ./.github/actions/due-stamp
+        with:
+          key: due-platforms-start-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -388,17 +399,13 @@ jobs:
           name: test-windows-${{ matrix.log }}-log
           path: test-windows-${{ matrix.log }}.log
           retention-days: 7
-      # When the work ran, for scripts/ci-due.sh: a cache entry of a few
-      # bytes, saved on main whether the job passed or failed, and not when
-      # it was cancelled or ran out of time (no step runs then).
-      - name: When the work ran
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
-        run: date -u +%FT%TZ > due-stamp
+      # Done, for scripts/ci-due.sh: saved on main whether the job passed
+      # or failed, and not when it was cancelled or ran out of time (no
+      # step runs then).
       - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/due-stamp
         with:
-          path: due-stamp
-          key: due-platforms-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          key: due-platforms-done-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
 
   sanitizer:
     name: std tests under ASan and UBSan
@@ -431,6 +438,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Started, for scripts/ci-due.sh: a job that never finishes (a
+      # timeout) is then tried again after six hours, not at every push.
+      - if: ${{ github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
+        uses: ./.github/actions/due-stamp
+        with:
+          key: due-platforms-start-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
       - uses: ./.github/actions/go
         with:
           name: sanitizer
@@ -446,17 +459,13 @@ jobs:
           name: test-sanitizer-log
           path: test-sanitizer.log
           retention-days: 7
-      # When the work ran, for scripts/ci-due.sh: a cache entry of a few
-      # bytes, saved on main whether the job passed or failed, and not when
-      # it was cancelled or ran out of time (no step runs then).
-      - name: When the work ran
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
-        run: date -u +%FT%TZ > due-stamp
+      # Done, for scripts/ci-due.sh: saved on main whether the job passed
+      # or failed, and not when it was cancelled or ran out of time (no
+      # step runs then).
       - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/due-stamp
         with:
-          path: due-stamp
-          key: due-platforms-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          key: due-platforms-done-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
 
   sanitize-thread:
     name: std tests under TSan
@@ -475,6 +484,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Started, for scripts/ci-due.sh: a job that never finishes (a
+      # timeout) is then tried again after six hours, not at every push.
+      - if: ${{ github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
+        uses: ./.github/actions/due-stamp
+        with:
+          key: due-platforms-start-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
       - uses: ./.github/actions/go
         with:
           name: sanitize-thread
@@ -490,14 +505,10 @@ jobs:
           name: test-sanitize-thread-log
           path: test-sanitize-thread.log
           retention-days: 7
-      # When the work ran, for scripts/ci-due.sh: a cache entry of a few
-      # bytes, saved on main whether the job passed or failed, and not when
-      # it was cancelled or ran out of time (no step runs then).
-      - name: When the work ran
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
-        run: date -u +%FT%TZ > due-stamp
+      # Done, for scripts/ci-due.sh: saved on main whether the job passed
+      # or failed, and not when it was cancelled or ran out of time (no
+      # step runs then).
       - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/due-stamp
         with:
-          path: due-stamp
-          key: due-platforms-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          key: due-platforms-done-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}

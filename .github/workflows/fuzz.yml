@@ -47,7 +47,10 @@ jobs:
       actions: read
       contents: read
     outputs:
-      due: ${{ steps.due.outputs.due }}
+      # The legs that are due, as a JSON list for the fuzz job's matrix:
+      # each leg is decided on its own, so a leg that timed out does not
+      # make the others run again.
+      legs: ${{ steps.due.outputs.legs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,8 +67,9 @@ jobs:
           THIS_REPO: ${{ github.repository }}
           WORKFLOW: ${{ github.workflow_ref }}
         run: |
+          all='["crypto-a","crypto-b","std"]'
           if [ "$EVENT" != workflow_run ]; then
-            echo "due=true" >> "$GITHUB_OUTPUT"
+            echo "legs=$all" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # Only main's own pushes: workflow_run's branch filter matches the
@@ -73,30 +77,37 @@ jobs:
           # main would start this run in this repository too.
           if [ "$RUN_EVENT" != push ] || [ "$RUN_REPO" != "$THIS_REPO" ]; then
             echo "not due: started by a $RUN_EVENT run of $RUN_REPO, not a push to this repository's main"
-            echo "due=false" >> "$GITHUB_OUTPUT"
+            echo "legs=[]" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if [ "true" != true ]; then
-            echo "not due: switched off"
-            echo "due=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          scripts/ci-due.sh fuzz 24 >> "$GITHUB_OUTPUT"
+          legs=
+          for leg in crypto-a crypto-b std; do
+            due=$(scripts/ci-due.sh "fuzz-$leg" 24)
+            if [ "$due" = true ]; then legs="$legs${legs:+,}\"$leg\""; fi
+          done
+          echo "legs=[$legs]" >> "$GITHUB_OUTPUT"
 
 
-  # Two jobs at once: std/crypto (41 functions, about 80 minutes at two
-  # minutes each) and the rest of std (23 more in 22 packages and
-  # std/prelude, none of them fuzzed by CI before 7 December). Each
-  # keeps a corpus of its own.
+  # Three legs at once, each about 2.2 minutes a fuzz function (two of
+  # fuzzing and its build): std/crypto took 91 of its 100 minutes in one
+  # leg (41 functions, 8 December), so it is cut by package in two:
+  #   crypto-a: pkey, x509, internal, ed25519, x25519 (21 functions,
+  #             about 47 minutes), the public-key and certificate code;
+  #   crypto-b: the rest of std/crypto (20, about 44 minutes), ciphers,
+  #             MACs, hashes and password hashing;
+  #   std:      every other directory of std (74 minutes on 8 December).
+  # A package that gains a fuzz function in crypto-b's or std's part is
+  # fuzzed without a change here; crypto-a's list is named. Each leg
+  # keeps a corpus of its own and is due on its own.
   fuzz:
     name: fuzz ${{ matrix.part }}
     strategy:
       fail-fast: false
       matrix:
-        part: [std/crypto, std but crypto]
+        part: ${{ fromJSON(needs.due.outputs.legs) }}
     needs: due
     # A fork's schedule would spend its own minutes on this.
-    if: ${{ needs.due.outputs.due == 'true' && (github.event_name != 'schedule' || github.repository == 'poolpOrg/deox') }}
+    if: ${{ needs.due.outputs.legs != '[]' && needs.due.outputs.legs != '' && (github.event_name != 'schedule' || github.repository == 'poolpOrg/deox') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     env:
@@ -106,6 +117,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Started, for scripts/ci-due.sh: a leg that never finishes (a
+      # timeout) is then tried again after six hours, not at every push.
+      - if: ${{ github.ref == 'refs/heads/main' }}
+        uses: ./.github/actions/due-stamp
+        with:
+          key: due-fuzz-${{ matrix.part }}-start-${{ github.run_id }}
       - uses: ./.github/actions/go
         with:
           name: fuzz
@@ -119,23 +136,31 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.DEOX_CACHE }}/fuzz
-          key: fuzz-corpus-${{ matrix.part == 'std/crypto' && 'crypto' || 'std' }}-${{ github.run_id }}
-          # The crypto job also takes the corpus of before the split.
+          key: fuzz-corpus-${{ matrix.part }}-${{ github.run_id }}
+          # A crypto leg also takes the corpus of before the split, which
+          # holds both legs' inputs.
           restore-keys: |
-            fuzz-corpus-${{ matrix.part == 'std/crypto' && 'crypto' || 'std' }}-
-            ${{ matrix.part == 'std/crypto' && 'fuzz-corpus-' || 'fuzz-corpus-std-' }}
+            fuzz-corpus-${{ matrix.part }}-
+            ${{ matrix.part == 'std' && 'fuzz-corpus-std-' || 'fuzz-corpus-crypto-' }}
       - name: scripts/test.sh ci-job fuzz
         env:
           PART: ${{ matrix.part }}
         run: |
-          if [ "$PART" = std/crypto ]; then
-            export FUZZ_PACKAGES=std/crypto
-          else
-            # Every directory of std but crypto: a package that gains a
-            # fuzz function is fuzzed without a change here.
-            FUZZ_PACKAGES=$(find std -mindepth 1 -maxdepth 1 -type d ! -name crypto | sort | tr '\n' ' ')
-            export FUZZ_PACKAGES
-          fi
+          crypto_a="pkey x509 internal ed25519 x25519"
+          case "$PART" in
+          crypto-a)
+            FUZZ_PACKAGES=$(for d in $crypto_a; do printf 'std/crypto/%s ' "$d"; done) ;;
+          crypto-b)
+            FUZZ_PACKAGES=$(find std/crypto -mindepth 1 -maxdepth 1 -type d | sort | while read -r d; do
+              case " $crypto_a " in *" ${d#std/crypto/} "*) ;; *) printf '%s ' "$d" ;; esac
+            done) ;;
+          std)
+            FUZZ_PACKAGES=$(find std -mindepth 1 -maxdepth 1 -type d ! -name crypto | sort | tr '\n' ' ') ;;
+          *)
+            echo "no leg $PART" >&2
+            exit 1 ;;
+          esac
+          export FUZZ_PACKAGES
           scripts/test.sh ci-job fuzz
       # Kept whether or not an input failed, since what the run found is
       # where the next one starts; not from a pull request, whose
@@ -144,7 +169,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.DEOX_CACHE }}/fuzz
-          key: fuzz-corpus-${{ matrix.part == 'std/crypto' && 'crypto' || 'std' }}-${{ github.run_id }}
+          key: fuzz-corpus-${{ matrix.part }}-${{ github.run_id }}
       # An input that fails is written to its package's testdata/fuzz,
       # where `deox test` runs it from then on: committing it is what
       # keeps the bug fixed.
@@ -160,18 +185,14 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fuzz-failures-${{ matrix.part == 'std/crypto' && 'crypto' || 'std' }}
+          name: fuzz-failures-${{ matrix.part }}
           path: ${{ runner.temp }}/fuzz-failures
           if-no-files-found: ignore
           retention-days: 30
-      # When the work ran, for scripts/ci-due.sh: a cache entry of a few
-      # bytes, saved on main whether the job passed or failed, and not when
-      # it was cancelled or ran out of time (no step runs then).
-      - name: When the work ran
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
-        run: date -u +%FT%TZ > due-stamp
-      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.due == 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Done, for scripts/ci-due.sh: saved on main whether the leg passed
+      # or failed, and not when it was cancelled or ran out of time (no
+      # step runs then).
+      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        uses: ./.github/actions/due-stamp
         with:
-          path: due-stamp
-          key: due-fuzz-${{ github.run_id }}-${{ github.job }}-${{ strategy.job-index }}
+          key: due-fuzz-${{ matrix.part }}-done-${{ github.run_id }}
