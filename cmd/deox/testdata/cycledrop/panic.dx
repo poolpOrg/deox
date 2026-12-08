@@ -1,0 +1,22 @@
+import "runtime"
+
+struct Node {
+    id: string
+    next: Option[ref mut Node]
+}
+
+fn (n: own Node) drop() {
+    println(f"drop {n.id}")
+    if n.id == "b" { panic("drop b") }
+}
+
+fn main() {
+    {
+        let a = ref mut Node{ id: "a", next: None }
+        let b = ref mut Node{ id: "b", next: None }
+        a.next = Some(b.copy())
+        b.next = Some(a.copy())
+    }
+    runtime.collect_cycles()
+    println("after")
+}

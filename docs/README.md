@@ -73,7 +73,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [GPU compute](gpu.md) | [#78](https://github.com/poolpOrg/deox/issues/78) | built but for step 9. | 8 of 9, 1 deferred |
 | [gRPC and protobuf](grpc.md) | [#69](https://github.com/poolpOrg/deox/issues/69) | built. | 7 of 7 |
 | [Desktop GUIs](gui.md) | [#85](https://github.com/poolpOrg/deox/issues/85) | built. | 6 of 6 |
-| [Hardened builds](hardening.md) | [#146](https://github.com/poolpOrg/deox/issues/146) | built but for steps 4 to 8. | 3 of 8, 5 deferred |
+| [Hardened builds](hardening.md) | [#146](https://github.com/poolpOrg/deox/issues/146) | built but for steps 4 and 5. | 3 of 5, 2 deferred |
 | [One HTTP client on a server and in a page](http-one-client.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | proposed. | 0 of 3 |
 | [Crypto at hardware speed](hwcrypto.md) | [#72](https://github.com/poolpOrg/deox/issues/72) | built. | 16 of 16 |
 | [A JavaScript FFI for the browser](js.md) | [#67](https://github.com/poolpOrg/deox/issues/67) | built. | 6 of 6 |
@@ -110,7 +110,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [A child component's local state](ui-local-state.md) | [#743](https://github.com/poolpOrg/deox/issues/743) | a sketch, with nothing built. |  |
 | [Units of measure](units.md) | [#11](https://github.com/poolpOrg/deox/issues/11) | built. | 6 of 6 |
 | [Asyncify where it is needed](web-asyncify.md) |  | a sketch, not built, and not to be built as first written: the proof it counted on does not hold (see "What the compiler already knows"). |  |
-| [A page's HTTP client](web-client.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | step 1 is built: `std/web` sends any method with headers and a body, gives the status, headers and URL of the response, and ends a request with a timeout, a context or a stop channel, shaped as std/net/http's client is. | 2 of 4 |
+| [A page's HTTP client](web-client.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | step 1 is built: `std/web` sends any method with headers and a body, gives the status, headers and URL of the response, and ends a request with a timeout, a context or a stop channel, shaped as std/net/http's client is; step 4 is built too: `web.dial` opens a WebSocket in a page, shaped as std/net/websocket's. | 2 of 4 |
 | [WebAssembly without JSPI](web-event-loop.md) | [#83](https://github.com/poolpOrg/deox/issues/83) | built (issue #83): steps 1 to 4 are done; since #467 CI loads the page in WebKitGTK and Safari too (docs/js.md). | 4 of 4 |
 | [A page's size](web-page-size.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | a measurement, with nothing built. |  |
 <!-- end generated: sketches -->

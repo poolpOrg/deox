@@ -486,7 +486,7 @@ pub fn derive_within(password: string, salt: string, n: int, r: int, p: int, len
             mixed.push_byte(u8.truncate(v >> 24))
         }
     }
-    subtle.wipe_list(&m)
+    if !subtle.wipe_list(&m) { panic("scrypt: the buffer to wipe is shared") }
     let salt2 = mixed
     let key = pbkdf2.derive(sha256.hash, password, salt2, 1, len) or panic("scrypt: a PBKDF2 output in range")
     return Ok(key)

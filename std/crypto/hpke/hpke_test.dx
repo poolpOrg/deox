@@ -116,7 +116,8 @@ fn has(kem: Kem) -> bool {
         assert(decap(v.suite.kem, v.enc, v.sk_r, v.pk_s)? == v.shared, f"{what}: decap")
         let (s, r) = sides(v)?
         for c in [s, r] {
-            assert(c.key == v.key && c.base_nonce == v.base_nonce && c.exporter == v.exporter, f"{what}: the key schedule")
+            let (key, base_nonce, exporter) = c.keys()
+            assert(key == v.key && base_nonce == v.base_nonce && exporter == v.exporter, f"{what}: the key schedule")
         }
     }
     return Ok
@@ -323,8 +324,8 @@ fn pq_sides(n: int) -> (Context, Context)! {
     let opts = Options{ psk: raw(f[8]), psk_id: raw(f[9]), sender_private: "", sender_public: "" }
     let (enc2, s) = sender_with(suite, pk_r, raw(f[4]), opts, raw(f[6]))?
     let r = recipient(suite, enc2, sk_r, raw(f[4]), Options{ psk: raw(f[8]), psk_id: raw(f[9]), sender_private: "", sender_public: "" })?
-    assert(s.key == raw(f[13]) && s.base_nonce == raw(f[14]) && s.exporter == raw(f[15]), f"{what}: the sender's key schedule")
-    assert(r.key == raw(f[13]) && r.base_nonce == raw(f[14]) && r.exporter == raw(f[15]), f"{what}: the recipient's key schedule")
+    assert(s.keys() == (raw(f[13]), raw(f[14]), raw(f[15])), f"{what}: the sender's key schedule")
+    assert(r.keys() == (raw(f[13]), raw(f[14]), raw(f[15])), f"{what}: the recipient's key schedule")
     return Ok((s, r))
 }
 
@@ -486,4 +487,11 @@ fn seal_through(c: mut Context, msg: string) -> string! => c.seal("", msg)
     let mut r = recipient(suite, enc, sk, "", base())?
     for m in sealed { assert(r.open("", m)? == "the same message", "each opens in order") }
     return Ok
+}
+
+// The context's key, base nonce and exporter secret, as the key
+// schedule's test vectors write them.
+fn (c: Context) keys() -> (string, string, string) {
+    let n = if c.suite.aead == Aead.ExportOnly { 0 } else { nn }
+    return (secret_string(c.key[..], c.key_len), secret_string(c.base_nonce[..], n), secret_string(c.exporter[..], c.exporter_len))
 }
