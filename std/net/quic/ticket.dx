@@ -81,7 +81,7 @@ fn seal_ticket(key: string, st: TicketState) -> string {
     let nonce = rand.bytes(ticket_nonce_len)
     let mut plain = st.encode()
     let sealed = aesgcm.seal(key, nonce, plain, id) or panic("quic: a ticket key of 32 bytes")
-    subtle.wipe_string(&plain)
+    discard subtle.wipe_string(&plain)
     return id + nonce + sealed
 }
 
@@ -101,7 +101,7 @@ fn open_ticket(keys: List[string], ticket: string, now: int) -> TicketState? {
                 Err(_) => return None
             }
             let st = decode_ticket_state(plain)
-            subtle.wipe_string(&plain)
+            discard subtle.wipe_string(&plain)
             let s = st or return None
             if s.issued > now || now - s.issued >= ticket_lifetime { return None }
             return Some(s)

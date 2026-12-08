@@ -1524,7 +1524,7 @@ static inline void dx_str_put(dx_string *s, dx_sb *sb) {
 	b->data[sb->len] = 0;
 	*s = (dx_string){ b, 0, sb->len };
 }
-void dx_str_wipe(dx_string *s);
+bool dx_str_wipe(dx_string *s);
 void dx_str_take_sb(dx_string *s, dx_sb *sb);
 void dx_str_put_sb(dx_string *s, dx_sb *sb);
 static inline void dx_str_push_rune(dx_string *s, dx_rune r) {
