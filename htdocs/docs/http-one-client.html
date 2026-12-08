@@ -34,9 +34,11 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>http-one-client.md</b></nav>
 <main>
 <h1 id="one-http-client-on-a-server-and-in-a-page-a-design-sketch"><a href="#one-http-client-on-a-server-and-in-a-page-a-design-sketch">One HTTP client on a server and in a page: a design sketch</a></h1>
-<p>Status: proposed. It answers the second gap the web persona's survey
-names, code that calls an HTTP API built once for a server and once for
-a page, with three ways to get there and a choice for the user.</p>
+<p>Status: way A is being built: step 1 of "How it would be built" is
+done, steps 2 and 3 are not yet. It answers the second gap the web
+persona's survey names, code that calls an HTTP API built once for a
+server and once for a page, with three ways to get there and a choice
+for the user, who chose A.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/1102">#1102</a>.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p>A program that talks to an HTTP API today writes it twice. On a server
@@ -116,11 +118,26 @@ alone. On a server a response is copied once into web's types.</li>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
 <p>For A, the one recommended below:</p>
 <ol>
-<li><strong>http's messages build in a page.</strong> std/net/http's Client and
+<li>
+<p><strong>http's messages build in a page.</strong> std/net/http's Client and
 Server sections move to files under <code>@build(os != "wasi")</code>, the
 messages stay in http.dx, and none/* keeps refusing the package as
 a whole. Test: <code>deox check -target wasi/wasm32 std/net/http</code>, and
-every existing http test unchanged.</li>
+every existing http test unchanged.</p>
+<p><em>Done.</em> std/net/http/client.dx and server.dx hold the Client, the
+Server and the connections taken over, moved unchanged and built
+where http.dx was; http.dx builds wherever os is not none.</p>
+<ul>
+<li>Two changes came with the move, neither changing behaviour: a
+Body reports its reads through a <code>Reads</code> interface, not the
+client's deadline, and <code>read_response</code> reads under
+<code>client_limits()</code>.</li>
+<li>TestStdSortsForNone holds net/http to checking for wasi/wasm32.</li>
+<li>Its tests that need no connection, messages_test.dx and
+body_test.dx, run there too: 11 of its tests, with both backends.
+The rest are built where the client and the server are.</li>
+</ul>
+</li>
 <li><strong>std/web sends http's messages.</strong> <code>web.Client.send</code> takes an
 <code>http.Request</code> and returns an <code>http.Response</code>; web's own types go,
 and its callers in the tree follow. Test: TestWeb, TestWebBrowser
