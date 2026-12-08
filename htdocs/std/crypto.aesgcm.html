@@ -116,8 +116,10 @@ products added, and reduced once.</p>
 <li><a href="#Cipher"><code>pub struct Cipher { ... }</code></a>
 <ul>
 <li><a href="#Cipher.seal"><code>pub fn (c: Cipher) seal(nonce: string, plaintext: string, aad: string) -&gt; Result[string, aead.Error]</code></a></li>
+<li><a href="#Cipher.seal_to"><code>pub fn (c: Cipher) seal_to(out: mut string, nonce: string, plaintext: string, aad: string) -&gt; Result[(), aead.Error]</code></a></li>
 <li><a href="#Cipher.seal_short_nonce"><code>pub fn (c: Cipher) seal_short_nonce(nonce: string, plaintext: string, aad: string) -&gt; Result[string, aead.Error]</code></a></li>
 <li><a href="#Cipher.open"><code>pub fn (c: Cipher) open(nonce: string, sealed: string, aad: string) -&gt; Result[string, aead.Error]</code></a></li>
+<li><a href="#Cipher.open_to"><code>pub fn (c: Cipher) open_to(out: mut string, nonce: string, sealed: string, aad: string) -&gt; Result[(), aead.Error]</code></a></li>
 <li><a href="#Cipher.open_short_nonce"><code>pub fn (c: Cipher) open_short_nonce(nonce: string, sealed: string, aad: string) -&gt; Result[string, aead.Error]</code></a></li>
 </ul>
 </li>
@@ -182,6 +184,18 @@ never be used for another message under the same key: see the
 overview for what a repeated nonce costs. A nonce under 12 bytes is
 <code>NonceLength</code>; <code>seal_short_nonce</code> takes one.</p>
 </div>
+<h4 id="Cipher.seal_to"><a href="#Cipher.seal_to">fn (Cipher) seal_to</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Cipher">Cipher</a>) seal_to(out: mut string, nonce: string, plaintext: string, aad: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="crypto.aead.html#Error">aead.Error</a>]</pre>
+<p>seal, appending the ciphertext and the tag to out: for a caller that
+seals many messages into buffers it keeps, a packet&#39;s or a record&#39;s
+after its header, with no string made for each. out grows by
+plaintext&#39;s length and <code>overhead</code>. On an error out is as it was.</p>
+<p>out cannot be plaintext or aad too: the compiler refuses a string
+borrowed mutably and used again in the same call. A copy of out or a
+piece of it taken before the call shares its bytes, and is read as
+it was when the call began: appending to out does not change it.</p>
+</div>
 <h4 id="Cipher.seal_short_nonce"><a href="#Cipher.seal_short_nonce">fn (Cipher) seal_short_nonce</a></h4>
 <div class="method">
 <pre>pub fn (c: <a href="#Cipher">Cipher</a>) seal_short_nonce(nonce: string, plaintext: string, aad: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.aead.html#Error">aead.Error</a>]</pre>
@@ -198,6 +212,21 @@ the error <code>Authentication</code>, and no plaintext is returned.
 A forged tag is refused in time that does not depend on how many
 of its bytes are right. A nonce under 12 bytes is <code>NonceLength</code>;
 <code>open_short_nonce</code> takes one.</p>
+</div>
+<h4 id="Cipher.open_to"><a href="#Cipher.open_to">fn (Cipher) open_to</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Cipher">Cipher</a>) open_to(out: mut string, nonce: string, sealed: string, aad: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="crypto.aead.html#Error">aead.Error</a>]</pre>
+<p>open, appending the plaintext to out: for a caller that opens many
+messages into buffers it keeps. out grows by sealed&#39;s length less
+<code>overhead</code>. On any error out is as it was: on a forgery, whatever
+was decrypted into it before the tag was checked is zeroed where it
+lay and dropped, so that no unauthenticated plaintext stays in out&#39;s
+memory, its room past its end included. A forged tag is refused in
+time that does not depend on how many of its bytes are right.</p>
+<p>out cannot be sealed or aad too: the compiler refuses a string
+borrowed mutably and used again in the same call. A copy of out or a
+piece of it taken before the call shares its bytes, and is read as
+it was when the call began: appending to out does not change it.</p>
 </div>
 <h4 id="Cipher.open_short_nonce"><a href="#Cipher.open_short_nonce">fn (Cipher) open_short_nonce</a></h4>
 <div class="method">
