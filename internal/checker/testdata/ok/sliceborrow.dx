@@ -3,7 +3,7 @@ struct Word {
     n: int
 }
 
-fn first(xs: []string) -> borrow string => xs[0]
+fn first(xs: []string) -> string => xs[0]
 
 fn longest(ws: []Word) -> Word {
     let mut best: int = 0

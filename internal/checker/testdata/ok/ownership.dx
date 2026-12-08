@@ -25,7 +25,7 @@ fn read(path: string) -> Result[string, AppError] {
 
 fn first_line(text: string) -> string => text[..1]
 
-fn pick(a: string, b: string, k: int) -> borrow string from a => a[..1]
+fn pick(a: string, b: string, k: int) -> string => a[..1]
 
 fn takes(s: string) -> int => s.len()
 fn borrows(s: string) -> int => s.len()

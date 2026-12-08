@@ -525,7 +525,7 @@ fn (r: Row) named(name: string) -> int! {
 }
 
 /// Column i as it came, or None when there is no such column.
-pub fn (r: Row) value(i: int) -> borrow Value? => r.values.get(i)
+pub fn (r: Row) value(i: int) -> Value? => r.values.get(i)
 
 /// Whether column i is NULL. A column that does not exist is not.
 pub fn (r: Row) is_null(i: int) -> bool {

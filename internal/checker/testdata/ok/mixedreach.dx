@@ -14,7 +14,7 @@ fn strs(n: int) -> List[string] {
 
 fn mk(n: int) -> P => P{ name: f"p{n}", items: strs(n) }
 
-fn first(xs: List[string]) -> borrow string => xs[0]
+fn first(xs: List[string]) -> string => xs[0]
 
 fn reach(xs: List[string], p: P, c: bool) {
     println((if c { xs } else { strs(3) })[0])

@@ -229,7 +229,7 @@ pub fn (r: Rational) format() -> string {
 pub fn (r: Rational) num() -> bigint.Int => r.num
 
 /// The denominator, at least 1.
-pub fn (r: Rational) den() -> borrow bigint.Int => r.den
+pub fn (r: Rational) den() -> bigint.Int => r.den
 
 /// -1, 0 or 1 as r is negative, zero or positive.
 pub fn (r: Rational) sign() -> int => r.num.sign()
