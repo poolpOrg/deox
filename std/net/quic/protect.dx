@@ -201,22 +201,26 @@ pub fn (k: Keys) next() -> Keys {
     return Keys{ suite: k.suite, secret: secret, key: key, iv: iv, hp: hp, seal: seal, mask: mask }
 }
 
-/// Wipes the secret and every key made from it where they lie, the
-/// ciphers' too: once a level's keys are dropped (§4.9), and the phase
-/// before a key update once it is let go. Every string here is a buffer
-/// of its own, made by keys() or next(); a wipe that cannot reach one
-/// is a copy that escaped, and panics.
+/// Wipes the strings these keys hold where they lie: the secret, the
+/// AEAD key, the IV, the header protection key, and the ChaCha20 keys
+/// of a ChaCha20 suite. Called once a level's keys are dropped (§4.9),
+/// and on a phase let go after a key update. Every string here is a
+/// buffer of its own, made by keys() or next(); a wipe that cannot
+/// reach one is a copy that escaped, and panics. Not wiped: the key
+/// schedules inside the AES ciphers of an AES suite (aes.Cipher and
+/// aesgcm.Cipher), which wait on how std's keyed types are to be
+/// wiped.
 pub fn (k: mut Keys) wipe() {
     assert(subtle.wipe_string(&k.secret), "quic: a packet protection secret has one holder, and is wiped where it lies")
     assert(subtle.wipe_string(&k.key), "quic: a packet protection key has one holder, and is wiped where it lies")
     assert(subtle.wipe_string(&k.iv), "quic: a packet protection IV has one holder, and is wiped where it lies")
     assert(subtle.wipe_string(&k.hp), "quic: a header protection key has one holder, and is wiped where it lies")
     match mut k.seal {
-        Gcm(c)      => c.wipe()
+        Gcm(_)      => { }
         Chacha(key) => assert(subtle.wipe_string(&key), "quic: a ChaCha20-Poly1305 key has one holder, and is wiped where it lies")
     }
     match mut k.mask {
-        Aes(c)      => c.wipe()
+        Aes(_)      => { }
         Chacha(key) => assert(subtle.wipe_string(&key), "quic: a ChaCha20 header protection key has one holder, and is wiped where it lies")
     }
 }
