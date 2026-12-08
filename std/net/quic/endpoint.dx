@@ -1233,7 +1233,12 @@ fn new_conn() -> (Conn, chan Req, chan (), chan (), chan (), sync.Mutex[Info]) {
 
 /// Dials a server at "host:port" and waits for the handshake: the
 /// connection, or why it failed. The name its certificate must be for
-/// is cfg.name, or the host of addr when it is "".
+/// is cfg.name, or the host of addr when it is "". A name is looked up
+/// once, and its addresses are tried as RFC 8305 has it: the first at
+/// once and each next 250 ms after the one before, the first handshake
+/// to complete winning. The connection keeps the address that answered
+/// for every datagram, so that it never moves to another address of
+/// the name.
 pub fn dial(addr: string, cfg: ClientConfig) -> Result[Conn, ConnError] {
     return dial_with(addr, cfg, limits(), never())
 }
@@ -1243,11 +1248,175 @@ pub fn dial_until(addr: string, cfg: ClientConfig, stop: chan ()) -> Result[Conn
     return dial_with(addr, cfg, limits(), stop)
 }
 
+/// Dials a server at ip and port, with no name looked up: the address a
+/// program resolved and checked is the one dialed (net.resolve, and
+/// docs/net-ip-classification.md), until stop receives or closes, as
+/// dial_until. cfg.name is the name its certificate must be for, and
+/// may not be "": there is no host to take it from.
+pub fn dial_ip_until(ip: net.Ip, port: int, cfg: ClientConfig, stop: chan ()) -> Result[Conn, ConnError] {
+    if cfg.name.len() == 0 { return Err(ConnError.Io(err: io.Error.data(f"quic: a dial of {ip.format()} with no cfg.name, which its certificate must be for"))) }
+    if port < 0 || port > 65535 { return Err(ConnError.Io(err: io.Error.data(f"quic: port {port}, outside 0 to 65535"))) }
+    return dial_peer(net.join_host_port(ip.format(), port), cfg, limits(), stop)
+}
+
 fn dial_with(addr: string, cfg: ClientConfig, lim: Limits, stop: chan ()) -> Result[Conn, ConnError] {
-    let (host, _) = net.split_host_port(addr) or return Err(ConnError.Io(err: io.Error.data(f"quic: {addr:?} is not host:port")))
+    let (host, port_text) = net.split_host_port(addr) or return Err(ConnError.Io(err: io.Error.data(f"quic: {addr:?} is not host:port")))
+    let port = strings.parse_int(port_text) or return Err(ConnError.Io(err: io.Error.data(f"quic: {addr:?} is not host:port")))
     let mut c = cfg
     if c.name.len() == 0 { c.name = host }
-    let local = if strings.contains(host, ":") { "[::]:0" } else { "0.0.0.0:0" }
+    // Looked up here, once. The peer each datagram goes to is the
+    // address, never the name: a send to a name would look it up again
+    // every time, and could move the connection to another of its
+    // addresses mid-flight. An address resolves to itself, with no
+    // lookup.
+    let ips = match net.resolve(host) {
+        Ok(l)  => l
+        Err(e) => {
+            // No address the system has for it: a host of the
+            // simulator's network, which is its own address there and
+            // looked up by nobody, dialed as it is. Outside the
+            // simulator its first send fails as the lookup did.
+            let named = match e {
+                NotFound => true
+                _        => false
+            }
+            if named { return dial_peer(addr, c, lim, stop) }
+            return Err(ConnError.Io(err: e))
+        }
+    }
+    if ips.len() == 0 { return Err(ConnError.Io(err: io.Error.data(f"quic: {host:?} has no address"))) }
+    let mut peers = [string][]
+    for ip in ips { peers.push(net.join_host_port(ip.format(), port)) }
+    if peers.len() == 1 { return dial_peer(peers[0], c, lim, stop) }
+    return dial_race(peers, c, lim, stop)
+}
+
+// How long a dial waits on one address of a name before it tries the
+// next as well (RFC 8305 §5's connection attempt delay). A UDP datagram
+// to an address nobody answers on is not refused as a TCP connect is,
+// so an address that goes nowhere (an IPv6 one with no route, a port
+// bound on the other family) would hold the dial for its whole
+// handshake timeout.
+let attempt_delay: time.Duration = 250 * time.millisecond
+
+// Happy Eyeballs (RFC 8305) over the addresses of a name, in the order
+// the resolver gave: the first at once, each next attempt_delay after
+// the one before or at once when the one before failed; the first
+// handshake to complete is the connection, and the others are dropped.
+// None completing, the error of the first that came from the server,
+// else the last address's. Every connection is made on this task, so
+// that its tasks are of the caller's scope; the tasks of the race only
+// say which handshake ended.
+fn dial_race(peers: List[string], c: ClientConfig, lim: Limits, stop: chan ()) -> Result[Conn, ConnError] {
+    let n = peers.len()
+    let ended = chan int(n)
+    // Closed, never sent on: every waiting task sees it.
+    let cancel = chan ()(1)
+    let g = task.group()
+    let mut conns = [Conn][]
+    let mut errs = [(int, ConnError)][]
+    let mut won = -1
+    let mut answered = 0
+    let mut by_caller = false
+    let mut start_next = true
+    while won < 0 && !by_caller && answered < n {
+        if start_next && conns.len() + errs.len() < n {
+            start_next = false
+            let k = conns.len() + errs.len()
+            match start_peer(peers[k], c.copy(), lim) {
+                Ok((conn, ready)) => {
+                    conns.push(conn)
+                    let (r, out, cn, idx) = (ready, ended, cancel, conns.len() - 1)
+                    g.start(fn() {
+                        select {
+                            <-r  => out <- idx
+                            <-cn => {}
+                        }
+                    })
+                }
+                Err(e)            => {
+                    errs.push((k, e))
+                    answered += 1
+                    start_next = true
+                    continue
+                }
+            }
+        }
+        // With an address left to start, its delay is a third way out;
+        // with none, no timer is made (one made by time.after lives
+        // until it fires).
+        let mut got: int? = None
+        if conns.len() + errs.len() < n {
+            select {
+                r = <-ended                 => got = Some(r or break)
+                <-time.after(attempt_delay) => start_next = true
+                <-stop                      => by_caller = true
+            }
+        } else {
+            select {
+                r = <-ended => got = Some(r or break)
+                <-stop      => by_caller = true
+            }
+        }
+        if let Some(idx) = got {
+            answered += 1
+            match conns[idx].closure() {
+                None    => won = idx
+                Some(e) => {
+                    errs.push((idx, e))
+                    start_next = true
+                }
+            }
+        }
+    }
+    close(cancel)
+    g.wait()
+    // The others are let go with conns, whose copies are their last:
+    // dropped, a connection's tasks are cancelled and joined at once,
+    // where close() would wait out its closing period, about three
+    // probe timeouts for one that never had an answer.
+    if won >= 0 { return Ok(conns[won].copy()) }
+    if by_caller { return Err(ConnError.Cancelled) }
+    // The first answer from the server; else the last address's.
+    let mut last = ConnError.Io(err: io.Error.data("quic: no address answered"))
+    let mut last_k = -1
+    for (k, e) in errs {
+        let from_address = match e {
+            IdleTimeout => true
+            Io(_)       => true
+            _           => false
+        }
+        if !from_address { return Err(e) }
+        if k > last_k {
+            last = e
+            last_k = k
+        }
+    }
+    return Err(last)
+}
+
+// A dial of the server at peer, an "ip:port" or "[ip]:port" the
+// connection sends every datagram to (or, under the simulator, a host
+// of its network); c.name is set.
+fn dial_peer(peer: string, c: ClientConfig, lim: Limits, stop: chan ()) -> Result[Conn, ConnError] {
+    let (conn, ready) = start_peer(peer, c, lim)?
+    select {
+        <-ready => {}
+        <-stop => {
+            conn.close(0, "")
+            return Err(ConnError.Cancelled)
+        }
+    }
+    if let Some(e) = conn.closure() { return Err(e) }
+    return Ok(conn)
+}
+
+// The connection to peer, started, and the channel that says its
+// handshake ended, completed or not. Made on the caller's task: its
+// tasks are a group of the caller's scope, as the Conn's.
+fn start_peer(peer: string, c: ClientConfig, lim: Limits) -> Result[(Conn, chan ()), ConnError] {
+    let addr = peer
+    let local = if strings.starts_with(peer, "[") { "[::]:0" } else { "0.0.0.0:0" }
     let sock = match net.bind_udp(local) {
         Ok(s)  => s
         Err(e) => return Err(ConnError.Io(err: e))
@@ -1273,15 +1442,7 @@ fn dial_with(addr: string, cfg: ClientConfig, lim: Limits, stop: chan ()) -> Res
     conn.tasks.start(fn() {
         if let Some(st) = setup.take() { conn_task(st, o, inbox, reqs, to_gone, to_ready, to_done, to_info.copy(), None, "", Some(quit), Some(rebind)) }
     })
-    select {
-        <-ready => {}
-        <-stop => {
-            conn.close(0, "")
-            return Err(ConnError.Cancelled)
-        }
-    }
-    if let Some(e) = conn.closure() { return Err(e) }
-    return Ok(conn)
+    return Ok((conn, ready))
 }
 
 /// A server's socket and the connections that come to it.
