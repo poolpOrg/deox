@@ -319,6 +319,7 @@ carry the same one (RFC 8446 Appendix C.4).</p>
 <li><a href="#Keys"><code>pub struct Keys { ... }</code></a>
 <ul>
 <li><a href="#Keys.next"><code>pub fn (k: Keys) next() -&gt; Keys</code></a></li>
+<li><a href="#Keys.wipe"><code>pub fn (k: mut Keys) wipe()</code></a></li>
 <li><a href="#Keys.nonce"><code>pub fn (k: Keys) nonce(pn: u64) -&gt; string</code></a></li>
 <li><a href="#Keys.header_mask"><code>pub fn (k: Keys) header_mask(sample: string) -&gt; string</code></a></li>
 </ul>
@@ -1342,6 +1343,19 @@ third: <code>next</code>.</p>
 <pre>pub fn (k: <a href="#Keys">Keys</a>) next() -&gt; <a href="#Keys">Keys</a></pre>
 <p>The keys of the next key phase (§6): a new AEAD key and IV from the
 next secret, and the same header protection key.</p>
+</div>
+<h4 id="Keys.wipe"><a href="#Keys.wipe">fn (Keys) wipe</a></h4>
+<div class="method">
+<pre>pub fn (k: mut <a href="#Keys">Keys</a>) wipe()</pre>
+<p>Wipes the strings these keys hold where they lie: the secret, the
+AEAD key, the IV, the header protection key, and the ChaCha20 keys
+of a ChaCha20 suite. Called once a level&#39;s keys are dropped (§4.9),
+and on a phase let go after a key update. Every string here is a
+buffer of its own, made by keys() or next(); a wipe that cannot
+reach one is a copy that escaped, and panics. Not wiped: the key
+schedules inside the AES ciphers of an AES suite (aes.Cipher and
+aesgcm.Cipher), which wait on how std&#39;s keyed types are to be
+wiped.</p>
 </div>
 <h4 id="Keys.nonce"><a href="#Keys.nonce">fn (Keys) nonce</a></h4>
 <div class="method">
