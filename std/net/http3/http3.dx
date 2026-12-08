@@ -20,6 +20,10 @@
 // trailers' HEADERS. A peer that breaks the protocol closes the
 // connection with an H3 error code; a malformed request is reset with
 // H3_MESSAGE_ERROR and gets no response.
+//
+// A handler's panic ends the process here as in http, whose overview
+// says why, which forms read request data without one, and how a
+// server is restarted from outside.
 
 @build(os != "none" && os != "wasi")
 

@@ -392,7 +392,17 @@ fn respond[W: Sender](w: mut W, resp: http.Response, head_only: bool, p: Peer, s
                 }
             }
         }
+        // The producer's trailers come after the response was checked: a
+        // set that may not go on the wire resets the stream rather than
+        // going out (hunt-17, H17-3).
         let more = resp.produced_trailers()
+        match http.check_trailers(more) {
+            Ok(_)  => { }
+            Err(_) => {
+                w.reset(h3_internal_error)
+                return Ok(())
+            }
+        }
         more.each(fn(n, v) { trailers.add(n, v) })
     }
     if trailers.len() > 0 && !bodiless {

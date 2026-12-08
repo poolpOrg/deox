@@ -266,3 +266,68 @@ fn (t: Trailed) handle(req: Request) -> Response {
     assert(plain.produced_trailers().len() == 0, "none for a response that does not stream")
     return Ok
 }
+
+// A producer whose trailers come from data that holds a line break: a
+// response of their own, were they written as they are.
+struct Forged : Trailing {
+    done: bool
+    value: string
+}
+
+fn (f: mut Forged) next(stop: chan ()) -> string?! {
+    if f.done { return Ok(None) }
+    f.done = true
+    return Ok(Some("body\n"))
+}
+
+fn (f: Forged) trailers() -> Headers {
+    let mut h = headers()
+    if f.value.len() > 0 { h.set("Grpc-Message", f.value) } else { h.set("Content-Length", "5") }
+    return h
+}
+
+struct ForgedTrailers : Handler {
+    value: string
+}
+
+fn (t: ForgedTrailers) handle(req: Request) -> Response {
+    return streaming_trailed(200, "text/plain", Forged{ done: false, value: t.value })
+}
+
+// What a server writes on one connection for two pipelined requests,
+// up to its end.
+fn wire_of(addr: string) -> string! {
+    let c = net.dial(addr)?
+    c.write("GET / HTTP/1.1\r\nHost: a\r\n\r\nGET /next HTTP/1.1\r\nHost: a\r\n\r\n")?
+    let mut got = ""
+    loop {
+        let piece = c.read(65536) or break
+        if piece.len() == 0 { break }
+        got.push(piece)
+        // Bounded, whatever the server does.
+        if got.len() > 65536 { break }
+    }
+    return Ok(got)
+}
+
+// A producer's trailers are held to what a response's own are, once
+// they are known: a value with CR and LF, or a field that frames the
+// message, ends the connection with the last chunk unsent, and never
+// goes out as lines of its own (hunt-17, H17-3: a grpc-message from
+// data planted a second response on a kept-alive connection).
+@test fn a_producers_trailers_cannot_split_the_response() -> ()! {
+    for value in ["x\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nowned", ""] {
+        let l = net.listen("127.0.0.1:0")?
+        let addr = l.addr()
+        let g = task.group()
+        let mut listener = Some(l)
+        let h = ForgedTrailers{ value: value }
+        g.start(fn() { if let Some(l) = listener.take() { discard serve(l, h) } })
+        let wire = wire_of(addr)?
+        let what = if value.len() > 0 { "a trailer with CR and LF" } else { "Content-Length as a trailer" }
+        assert(strings.contains(wire, "5\r\nbody\n\r\n"), f"{what}: the body went out: {wire}")
+        assert(!strings.contains(wire, "owned") && !strings.contains(wire, "\r\n0\r\n"), f"{what}: the trailers went out: {wire}")
+        assert(strings.count(wire, "HTTP/1.1 200") == 1, f"{what}: the connection went on: {wire}")
+    }
+    return Ok
+}

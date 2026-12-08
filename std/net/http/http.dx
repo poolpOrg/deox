@@ -56,6 +56,27 @@
 // as it was sent, for a router or a proxy that must tell them apart.
 // Neither is checked as UTF-8: a path is bytes.
 //
+// A handler's panic ends the process, the server and every connection
+// it holds with it, as any task's panic does (SPEC §7.6, and §6 for a
+// scope's tasks: serve runs each connection in one). A panic is a bug,
+// and the state it leaves may be torn halfway through a change, so
+// the process stops rather than serve from it. What a request carries
+// is data, not a bug: read it with the forms that make bad input an
+// error the handler answers, never a panic. That means:
+// - `xs.get(i)` and `s.get(i)` rather than `xs[i]`;
+// - `m.get(k)` rather than `m[k]`;
+// - `strings.parse_int` and its kin, which give None;
+// - `T.checked_add` and the other checked operations on numbers from
+//   the request;
+// - a range checked against T.min and T.max before `x as T`, or
+//   `T.saturate(x)`;
+// - `or return response(400, ...)` rather than `or panic(...)`.
+// A server that must outlive its bugs is restarted from outside: a
+// systemd unit with `Restart=on-failure` (and `RestartSec=1s`), or a
+// container's restart policy (`--restart=on-failure` for Docker,
+// `restartPolicy: Always` in a Kubernetes pod). The requests in flight
+// at the panic are lost.
+//
 // A handler that wants the connection for another protocol, as an
 // upgrade to WebSocket does, calls take_over() on its response: once
 // the response is written the connection is a Raw, bytes in both
@@ -1123,6 +1144,22 @@ fn format_message(resp: Response, head: bool, chunks: bool) -> string {
     return sb
 }
 
+/// Whether t may go on the wire as a message's trailers: each name a
+/// token, each value without a control character, and no field that
+/// frames the message (Content-Length, Transfer-Encoding, Host,
+/// Content-Type and their kin). check_response holds a response's own
+/// trailers to it; a server holds the trailers a streaming_trailed
+/// producer gives at the end of its body to it before it sends them,
+/// since a value with a line break in it would end the message there
+/// and begin another (hunt-17, H17-3).
+pub fn check_trailers(t: Headers) -> ()! {
+    check_headers(t)?
+    for name in t.names {
+        if framing_field(name) { return Err(Unsupported(what: f"{name} as a trailer")) }
+    }
+    return Ok
+}
+
 // Whether a field may not be a trailer, because it frames, routes or
 // describes the message and must be known before the body (RFC 9110
 // §6.5.1).
@@ -1161,10 +1198,7 @@ pub fn check_response(resp: Response) -> ()! {
     if resp.status < 200 && !(resp.status == 101 && resp.wants_take_over()) { return Err(Unsupported(what: f"status {resp.status} as a final response")) }
     if !is_text(resp.reason) { return Err(Malformed(what: "reason phrase: control character")) }
     check_headers(resp.headers)?
-    check_headers(resp.trailers)?
-    for name in resp.trailers.names {
-        if framing_field(name) { return Err(Unsupported(what: f"{name} as a trailer")) }
-    }
+    check_trailers(resp.trailers)?
     if resp.headers.contains("Transfer-Encoding") { return Err(Unsupported(what: "Transfer-Encoding on a response to send")) }
     if resp.is_streaming() {
         if resp.headers.contains("Content-Length") { return Err(Unsupported(what: "Content-Length on a streaming response")) }
@@ -1963,10 +1997,22 @@ fn stream_body[S: io.Reader + io.Writer](r: mut io.BufReader[S], resp: Response,
         if !written { return false }
     }
     if !chunks { return true }
+    // The producer's trailers are known only now, long after the
+    // response was checked: a set that cannot go on the wire ends the
+    // connection with the last chunk not sent, which tells the client
+    // the body did not end, rather than going out as lines of their own.
+    let produced = resp.produced_trailers()
+    match check_trailers(produced) {
+        Ok(_)  => { }
+        Err(e) => {
+            log.warn(f"http: a streaming response's trailers: {e.message()}")
+            return false
+        }
+    }
     let mut sb = ""
     sb.push("0\r\n")
     resp.trailers.write_to(&sb)
-    resp.produced_trailers().write_to(&sb)
+    produced.write_to(&sb)
     sb.push("\r\n")
     if !w.arm(cfg.write_timeout) { return false }
     let sent = io.write_source(&r, sb)
