@@ -147,5 +147,12 @@ fn serve_alt(l: tls.Listener, h: AltSvc[Versions]) {
     assert(refused(q), "listen_quic refuses it")
     let site = Versions{ arrived: chan int(1), release: chan ()() }
     assert(refused(listen_and_serve_all("127.0.0.1:0", cfg, site)), "listen_and_serve_all refuses it")
+    // Nor can a QUIC listener made without a tls.Config serve beside a
+    // TCP one that requires client certificates.
+    let l = listen("127.0.0.1:0", cfg)?
+    let qcfg = quic.load_server_config(dir + "/server.pem", dir + "/server.key", http3.alpn()) or panic("the server's config")
+    let ql = quic.listen("127.0.0.1:0", qcfg) or panic("a QUIC listener")
+    let other = Versions{ arrived: chan int(1), release: chan ()() }
+    assert(refused(serve_all(l, ql, other)), "serve_all refuses it")
     return Ok
 }

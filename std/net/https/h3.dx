@@ -38,10 +38,12 @@ pub fn listen_quic(addr: string, config: tls.Config) -> quic.Listener! {
 // is refused before anything listens, so that mutual TLS on TCP is not
 // undone by an HTTP/3 that the TCP side advertises.
 fn no_client_certs(config: tls.Config) -> ()! {
-    if config.require_client_cert {
-        return Err(Tls(err: tls.Error.Config(detail: "HTTP/3 cannot require client certificates yet: serve it over TCP only (listen_and_serve)")))
-    }
+    if config.require_client_cert { return no_client_certs_err() }
     return Ok
+}
+
+fn no_client_certs_err() -> ()! {
+    return Err(Tls(err: tls.Error.Config(detail: "HTTP/3 cannot require client certificates yet: serve it over TCP only (listen_and_serve)")))
 }
 
 // A handler whose responses over TCP say where HTTP/3 is.
@@ -68,8 +70,11 @@ fn alt_svc_value(quic_addr: string) -> string {
 /// each request in a task of its own; a response over TCP carries
 /// Alt-Svc: h3=":PORT", PORT being q's, unless the handler set one.
 /// Returns when l fails, as serve does; HTTP/3 is served by a task of
-/// the call's, which then stops, and q with it.
+/// the call's, which then stops, and q with it. An l that requires
+/// client certificates is a Config error, as for listen_quic: HTTP/3
+/// would serve, and l's responses advertise, what l refuses.
 pub fn (s: Server) serve_all[H: http.Handler + shareable + copyable](l: tls.Listener, q: quic.Listener, h: H) -> ()! {
+    if l.requires_client_cert() { return no_client_certs_err() }
     let value = alt_svc_value(q.addr())
     let mut lim = http3.limits()
     lim.http = s.http.limits

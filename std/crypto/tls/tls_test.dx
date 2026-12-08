@@ -1311,5 +1311,10 @@ fn never_reads(l: Listener, go: chan ()) {
     discard server_context(named)?
     // A server that does not require them is built as before.
     discard server_context(server_cfg(dir, "server"))?
+    // A listener says which it is.
+    let l = listen("127.0.0.1:0", named)?
+    assert(l.requires_client_cert(), "a listener requiring client certificates says so")
+    let plain = listen("127.0.0.1:0", server_cfg(dir, "server"))?
+    assert(!plain.requires_client_cert(), "one that does not, says not")
     return Ok
 }
