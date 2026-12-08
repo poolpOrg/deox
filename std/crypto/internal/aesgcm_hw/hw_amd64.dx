@@ -2235,6 +2235,8 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
     }
     y[0] = yv[0]
     y[1] = yv[1]
+    // blk held each turn's plaintext before the tag is checked.
+    subtle.wipe(&blk)
     subtle.wipe(&rk)
     subtle.wipe(&p)
     subtle.wipe(&q)
@@ -5151,5 +5153,8 @@ let ones64: [64]u8 = [
     subtle.wipe(&ps)
     subtle.wipe(&pk)
     subtle.wipe(&rk)
+    // On open blk held the plaintext, which the tag has not yet been
+    // checked for.
+    if !seal { subtle.wipe(&blk) }
     return r
 }
