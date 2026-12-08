@@ -68,6 +68,10 @@ before a call returns: the whole memory and the working blocks.
 What is not: the password, the salt and the key, which are strings
 and immutable, and the block that PBKDF2 expands the password into,
 which is a string too.</p>
+<p>It is a primitive, and takes whatever RFC 7914 allows: N = 2 and an
+empty salt among them. A password to store goes to <code>password</code>, which
+chooses the function, a random salt and a cost no lower than a floor;
+use this package where a format fixes scrypt and its parameters.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#default_max_memory"><code>pub let default_max_memory: int = 1025 &lt;&lt; 20</code></a></li>

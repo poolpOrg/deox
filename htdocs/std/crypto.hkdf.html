@@ -86,10 +86,10 @@ stands for a digest&#39;s worth of zero bytes, as the RFC defines.</p>
 <pre>pub fn expand[H: <a href="hash.html#Hash">hash.Hash</a> + copyable](h: H, prk: string, info: string, n: int) -&gt; string!</pre>
 <p>The second step: n bytes of output keying material from a
 pseudorandom key, bound to info. prk is the result of <code>extract</code>, or
-a uniformly random key at least as long as the digest. Different
-info strings give unrelated outputs; a shorter output is the start
-of a longer one under the same info. More than 255 digests is an
-error.</p>
+a uniformly random key at least as long as the digest: a shorter
+one is the error <code>KeyTooShort</code>. Different info strings give
+unrelated outputs; a shorter output is the start of a longer one
+under the same info. More than 255 digests is an error.</p>
 <h3 id="derive"><a href="#derive">fn derive</a></h3>
 <pre>pub fn derive[H: <a href="hash.html#Hash">hash.Hash</a> + copyable](h: H, ikm: string, salt: string, info: string, n: int) -&gt; string!</pre>
 <p>n bytes of key from input keying material: <code>extract</code> with salt,
@@ -102,6 +102,10 @@ digests of output is an error.</p>
     /// More output than HKDF defines: `asked` bytes where the limit for
     /// the hash, 255 digests, is `max`.
     OutputTooLong(asked: int, max: int)
+    /// A pseudorandom key shorter than the digest, which RFC 5869 §2.3
+    /// does not allow: a key that short is no output of `extract`, and
+    /// a raw key goes through `extract` first.
+    KeyTooShort(got: int, want: int)
 }</pre>
 <p>What can be wrong with a request.</p>
 <h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
