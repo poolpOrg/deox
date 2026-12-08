@@ -60,6 +60,9 @@ first part). The classification of addresses builds on these.</p>
 <ul class="index">
 <li><a href="#split_host_port"><code>pub fn split_host_port(addr: string) -&gt; (string, string)?</code></a></li>
 <li><a href="#join_host_port"><code>pub fn join_host_port(host: string, port: int) -&gt; string</code></a></li>
+<li><a href="#resolve"><code>pub fn resolve(host: string) -&gt; Result[List[Ip], io.Error]</code></a></li>
+<li><a href="#dial_ip"><code>pub fn dial_ip(ip: Ip, port: int) -&gt; Result[Conn, io.Error]</code></a></li>
+<li><a href="#dial_ip_until"><code>pub fn dial_ip_until(ip: Ip, port: int, stop: chan ()) -&gt; Result[Conn, io.Error]</code></a></li>
 <li><a href="#listen"><code>pub fn listen(addr: string) -&gt; Result[Listener, io.Error]</code></a></li>
 <li><a href="#retry_pause"><code>pub fn retry_pause(last: time.Duration) -&gt; time.Duration</code></a></li>
 <li><a href="#dial"><code>pub fn dial(addr: string) -&gt; Result[Conn, io.Error]</code></a></li>
@@ -127,6 +130,25 @@ port may be empty, which listen takes as 0.</p>
 <pre>pub fn join_host_port(host: string, port: int) -&gt; string</pre>
 <p>&#34;host:port&#34; from its parts, with brackets around a host that holds
 a colon, an IPv6 address: what listen and dial read.</p>
+<h3 id="resolve"><a href="#resolve">fn resolve</a></h3>
+<pre>pub fn resolve(host: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[<a href="#Ip">Ip</a>], <a href="io.html#Error">io.Error</a>]</pre>
+<p>The addresses host resolves to, in the order dial tries them: a name
+through the system&#39;s resolver, off the worker thread as dial looks
+one up, an address as itself. host is a name, an IPv4 address, or an
+IPv6 one, bare or in brackets; no port. A program that must not
+reach some addresses (docs/net-ip-classification.md) resolves, keeps
+those it allows (Ip.is_public, say), and dials them with dial_ip, so
+that no second lookup can give another address (DNS rebinding). An
+empty host, or one that is no name and no address, is Other(EINVAL);
+a name that does not resolve is NotFound.</p>
+<h3 id="dial_ip"><a href="#dial_ip">fn dial_ip</a></h3>
+<pre>pub fn dial_ip(ip: <a href="#Ip">Ip</a>, port: int) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="io.html#Error">io.Error</a>]</pre>
+<p>A connection to ip at port, with no name looked up in between: the
+address resolve gave and a program checked is the one dialed. A port
+outside 0 to 65535 is Other(EINVAL), as dial has it.</p>
+<h3 id="dial_ip_until"><a href="#dial_ip_until">fn dial_ip_until</a></h3>
+<pre>pub fn dial_ip_until(ip: <a href="#Ip">Ip</a>, port: int, stop: chan ()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="io.html#Error">io.Error</a>]</pre>
+<p>dial_ip, until stop fires, as dial_until.</p>
 <h3 id="listen"><a href="#listen">fn listen</a></h3>
 <pre>pub fn listen(addr: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Listener">Listener</a>, <a href="io.html#Error">io.Error</a>]</pre>
 <p>Listens on &#34;host:port&#34;, or &#34;[v6]:port&#34;. Port 0 picks a free port;

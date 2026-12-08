@@ -37,7 +37,8 @@
 <p>Status: approved by the user with its four recommendations. Built:
 step 2, <code>Ip</code>, <code>parse_ip</code>, the classification and <code>read_host</code> (#1265),
 and x509 calling <code>parse_ip</code> (#1273); and U4, <code>url.parse</code> reading a
-numeric host as <code>read_host</code> does. Steps 3 and 4 are not built yet.</p>
+numeric host as <code>read_host</code> does; step 3, <code>resolve</code> and <code>dial_ip</code>.
+Step 4 is not built yet.</p>
 <p>It answers a gap that soundness hunt 14 found beside its U4: std gave a
 program no way to ask whether an address is an internal one. Every
 program that must refuse internal addresses wrote its own string test,
@@ -197,9 +198,20 @@ net.parse_ip's (#1273). U4 with it: <code>url.parse</code> writes a numeric
 host as the address it names and refuses one that ends in a number
 and is no address, a zone included (url_test.dx).</p>
 </li>
-<li>**<code>resolve</code> and <code>dial_ip</code>**, with a test that dials a loopback
+<li>
+<p>**<code>resolve</code> and <code>dial_ip</code>**, with a test that dials a loopback
 listener by address and checks that <code>resolve("localhost")</code> holds a
-loopback address.</li>
+loopback address.</p>
+<p><em>Done.</em> <code>net.resolve(host)</code> gives the addresses <code>dial</code> would try, in
+its order, from the runtime's own resolution (<code>dx_rt_lookup</code>, the
+same <code>dx_resolve_all</code> dial uses): a name through the system's
+resolver off the worker thread, an address as itself. <code>dial_ip</code> and
+<code>dial_ip_until</code> dial one address with no lookup. Tests in
+net_test.dx: localhost resolves to loopback addresses only, an
+address and its short form to themselves, and a round trip by
+address over 127.0.0.1 and ::1; ip_test.dx holds 0.0.0.0/8, which
+"0" and "0x" name, out of is_public.</p>
+</li>
 <li>**The <code>Dialer</code> hook** in http's client and its redirects, then in
 https, http3 and wss. Tests: a redirect to a loopback URL is refused
 when <code>allow</code> refuses loopback, and a name that resolves to loopback
