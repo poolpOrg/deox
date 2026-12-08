@@ -1230,6 +1230,35 @@ A seal of 511 bytes takes 330 ns, and one of 512 takes 134. A packet of
    cycles a turn toward 70. That is 16 KiB and 1 MiB from 1.14 to 1.32
    times OpenSSL to under 1.0, on both backends. Large.
 
+   *Done in part: shortened, not moved.*
+
+   **Shortened.** Each word of the 256-bit product is folded into the
+   two words above it. The fold is the word times the field's constant
+   x^63 + x^62 + x^57, plus the word itself in the higher of the two.
+   That is two carry-less products and two shuffles, where shifts took
+   twelve operations. The 256-bit shift stays, since H's powers are
+   unchanged. In cycles a call against main, at a load average of 2.5:
+
+   | | C, 16 KiB | C, 1 MiB | LLVM, 16 KiB | LLVM, 1 MiB |
+   |---|---:|---:|---:|---:|
+   | seal | 1.03× | 1.01× | 1.00× | 1.00× |
+   | open | 1.07× | 1.08× | 1.01× | 1.00× |
+
+   That is under the 1.1 times a step is held to. It is kept because it
+   is less code, it is never slower, and the moved reduction needs it.
+
+   **Moved, and not taken.** The moved reduction was built and measured
+   on top of this. The C backend gained 1.11 to 1.19 times, reaching
+   1.14 times OpenSSL at 16 KiB and 1.10 at 1 MiB. LLVM lost 0.89 to
+   0.91 times: three more values live across the rounds took its loop
+   from about 12 vector spills a turn to about 34, and neither a blend
+   in place of the branch, nor the reduction at the top of the turn,
+   nor one packed register in place of three helped. It is parked on
+   `poolpOrg/1248-aesgcm-reduce`.
+
+   The schedule then needs what the C compilers do not keep: the
+   kernels as whole functions in assembly, the fallback named above.
+
 4. **Small messages and the allocation.**
    - **The Cipher:** passed by reference to the kernels, and the
      dispatch made once in `new`, where the CPU's features are known,
