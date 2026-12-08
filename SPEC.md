@@ -60,7 +60,13 @@ Implementation status: the design of this section is #608's. The
 checker and the backends implement it as far as #608's step 10, as
 below: values, `.copy()` and the modes read from bodies. `-> borrow T`,
 `ref`, `ref mut` and `weak` are still the earlier design's, until
-steps 11 and 12. Where this section and the code disagree, this section
+steps 11 and 12. Of step 11, a value result that the body returns as a
+part of a parameter takes the borrow with nothing written, and a
+written `-> borrow T`, or `from p`, that the body says is refused, with
+the fix that takes the words out; they stay written where the rule
+does not reach yet: a generic function or a method of a generic type,
+a slice, a trivial result, a result read through a handle, a hook, and
+a cycle of calls (docs/borrowed-results.md). Where this section and the code disagree, this section
 is the target and the code is the debt. Lists and maps already keep
 their buffers as §2.2 says, counted and copied on the first change
 through a shared one. Values are copied implicitly where they are
@@ -795,7 +801,10 @@ written once and costs what the hand-written version costs. A bound may list
 alternatives, `fields[int | string | Encode]`, and `match type f.type`
 picks the arm a field takes, checked to cover them and compiled only for
 it. The marker `formattable` is what an f-string interpolates. A type
-with an `@secret` field (§3.8) meets no `fields[...]` bound. A field
+with a visible `@secret` field (§3.8) meets no `fields[...]` bound: one
+a `fields[...]` loop could read where it runs, a public field anywhere,
+a private one in its own package. Elsewhere a private `@secret` field is
+out of reach as any private field is. A field
 may carry tags, `@tag("json", "id")`, and so may an enum's variant,
 which the compiler does not interpret: `f.tag("json")` is an `Option[string]` the build fixes, read
 by the library the key is for. A literal `T{ for f in fields[T] { ...;
@@ -1000,7 +1009,9 @@ interface value, whose type is known already (a `match` or `as` says
 what is meant); a `T` that does not implement the interface, since no
 box holds one; the interface itself; a `T` whose type arguments carry
 units, which a box does not keep; and outside its own package a `T`
-with a field marked `@secret` (§3.8), as reflection is. A type
+with any field marked `@secret` (§3.8), private ones included: stricter
+than reflection, which reaches only the fields it could name, since a
+downcast hands over the whole value. A type
 parameter `T`, a function's or a generic type's, is checked in each
 instance where the instance is made.
 

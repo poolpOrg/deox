@@ -2613,7 +2613,9 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		c.info.Selections[e] = &Selection{Kind: SelBuiltin, Recv: x.typ, Builtin: b}
 		return &operand{mode: builtinfn, builtin: b, recv: x, pos: e.At}
 	}
-	if c.printDests[e] {
+	if msg := c.handleDeep(x.typ, e.Sel, secretText(e.X), "write c."+e.Sel); msg != "" {
+		c.errorf(e.At, "%s", msg)
+	} else if c.printDests[e] {
 		c.errorf(e.At, "print writes its line with the destination's write(data: string), as an io.Writer has, and %s has no write; os.stderr(), a file and a socket have one", x.typ)
 	} else if n, ok := x.typ.(*types.Named); ok && n.Origin() == c.optionType && (e.Sel == "unwrap" || e.Sel == "expect" || e.Sel == "unwrap_or" || e.Sel == "get" || e.Sel == "value") {
 		c.errorf(e.At, "%s has no method %s: an Option gives its value with or, x or a default, x or panic(\"why\"), or with if let Some(v) = x", x.typ, e.Sel)

@@ -498,6 +498,16 @@ Each step is a pull request that leaves the playground working.
    while todo warms may wait for the slot; after a commit that moves
    only examples/, up to five minutes; and when the site's build and
    the service's are of commits whose examples differ.
+
+   On deox.cc, 2026-12-08: the self-update that brought `-warm`
+   replaced update-playground while the older one was running, which
+   never called `install_warm`. So the first pass found no
+   `/opt/deox/warm` and counted it (`warmed 0`, `warm_failed 1`), and
+   the service served on. Once the new updater had run, the next pass
+   built both (`warmed 2`, `warm_failed 0`). examples/todo's first
+   click from the menu then took 23 ms from the cache, where it had
+   taken an 11,283 ms compile before. A first install can show that
+   one failure for a few minutes.
 5. **The server.** nginx's gzip for `application/wasm`, the cache
    counted in bytes if step 1's sizes ask for it, deploy/README.md.
 

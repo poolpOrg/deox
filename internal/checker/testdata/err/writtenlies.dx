@@ -1,0 +1,97 @@
+// A written `-> borrow T`, and its `from p`, that the body says is
+// refused (#608 step 11, part 3b): the signature takes the same borrow
+// from the body, and deox fix takes the words out. Each case where the
+// word stays allowed sits beside one that is refused: the rule does not
+// reach a generic function, a method of a generic type, a slice, what an
+// arena made, index_mut's place, a hook, a result read through a
+// handle, a trivial result (part 7), or a cycle of calls.
+
+struct Rec {
+    name: string
+    tags: List[string]
+    n: int
+}
+
+struct Box[T] {
+    label: string
+    item: T
+}
+
+struct Wrap {
+    r: ref Rec
+}
+
+struct Bins {
+    bins: List[List[int]]
+}
+
+@arena struct Node {
+    value: int
+    left: Option[borrow Node]
+}
+
+// Refused: a part of the one borrowed parameter, the receiver, or the
+// parameter from names.
+fn name_of(r: Rec) -> borrow string => r.name              // ERROR "name_of returns a part of r, as its body says at line 35: -> borrow string says it again; write -> string"
+fn pick(a: Rec, b: Rec) -> borrow string from b => b.name  // ERROR "-> borrow string from b says it again; write -> string"
+fn (r: Rec) first() -> borrow string {                     // ERROR "first returns a part of r, as its body says at line 38"
+    return r.tags[0]
+}
+// A constant owns nothing: the result lies in r all the same.
+fn tag_or(r: Rec, i: int) -> borrow string {  // ERROR "tag_or returns a part of r"
+    if i >= r.tags.len() { return "" }
+    return r.tags[i]
+}
+
+// Allowed: a generic function.
+fn label_of[T](b: Box[T]) -> borrow string => b.label
+
+// Allowed: a method of a generic type.
+fn (b: Box[T]) label() -> borrow string => b.label
+
+// Allowed: a slice.
+fn tail(xs: []string) -> borrow []string => xs[1..]
+
+// Allowed: what an arena made; `borrow Node` is a type.
+fn leftmost(n: borrow Node) -> borrow Node {
+    match n.left {
+        Some(l) => return leftmost(l)
+        None    => return n
+    }
+}
+
+// Allowed: index_mut's place in its receiver, and the hooks, which
+// their callers find by name.
+fn (b: mut Bins) index_mut(i: int) -> borrow mut List[int] => b.bins[i]
+fn (b: Bins) index(i: int) -> borrow List[int] => b.bins[i]
+fn (r: Rec) index(i: int) -> borrow string => r.tags[i]
+
+// Allowed until part 7: a trivial result.
+fn count(r: Rec) -> borrow int => r.n
+
+// Allowed: read through a handle, in the object behind it.
+fn name_via(w: Wrap) -> borrow string => w.r.name
+
+// Allowed: a cycle of calls, where the word is the only way to say it.
+fn down(r: Rec, n: int) -> borrow string from r {
+    if n == 0 { return r.name }
+    return down(r, n - 1)
+}
+fn even(r: Rec, n: int) -> borrow string from r {
+    if n == 0 { return r.name }
+    return odd(r, n - 1)
+}
+fn odd(r: Rec, n: int) -> borrow string from r {
+    if n == 0 { return r.tags[0] }
+    return even(r, n - 1)
+}
+
+fn main() {
+    let r = Rec{ name: "a", tags: ["x", "y"], n: 1 }
+    let b = Box[int]{ label: "l", item: 2 }
+    let w = Wrap{ r: ref (Rec{ name: "h", tags: [], n: 0 }) }
+    let mut bins = Bins{ bins: [[1]] }
+    bins[0].push(2)
+    println(f"{name_of(r)} {pick(r, r)} {r.first()} {tag_or(r, 5)} {label_of(b)} {b.label()} {tail(r.tags[..])[0]}")
+    println(f"{r[1]} {name_via(w)} {down(r, 2)} {even(r, 3)} {bins[0].len()} {count(r)}")
+}

@@ -252,6 +252,15 @@ By promise, the timing tests in the table. Beyond them, by kind:
   `gcm128`), until they take `ref Keys` and `ref Powers` as those do;
   and what a hash's own `sum_into` copies of its state to finish, under
   HMAC as anywhere.
+- **AES-GCM's open after a forged tag can leave plaintext on the
+  stack.** `open` and `open_to` refuse a forged tag with no plaintext
+  in what they return: on a forgery, `open_to` zeroes what it decrypted
+  into `out` before the tag was checked, the room past its end
+  included. The promise is `out`'s, not the stack's (`open_to`'s doc,
+  since #1381): the kernels wipe the block they decrypt into, but a
+  vector the C compiler spills, or the four-block kernel's and the
+  256-bit ones' frames, can keep some of it below the caller until it
+  is overwritten. #1387 is open on it.
 - **The 512-bit kernels in CI.** CI's runners have no AVX-512, so
   the 512-bit kernels of AES-GCM (`ctr512`, `seal512`, `ghash512`,
   `ctrle512`), ChaCha20 (`blocks16`) and Poly1305 (`poly8`) do not run

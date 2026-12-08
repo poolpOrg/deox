@@ -1,3 +1,4 @@
+import "errors"
 import "example.com/secretdown/keys"
 
 fn first[T](v: keys.Thing) -> bool {
@@ -26,4 +27,6 @@ fn main() {
     println(f"{W[keys.Key]{ n: 1 }.peek(v)} {W[keys.Plain]{ n: 1 }.peek(v)}")
     let g = keys.gkey(4)
     discard g as? keys.GKey[int]
+    discard first[keys.GKey[int]](g)
+    discard errors.find[keys.GKey[int]](keys.gkey_error(5))
 }
