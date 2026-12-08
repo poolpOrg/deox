@@ -658,6 +658,12 @@ const blinkWant = "blink true\nblink false\nblink true\nmasked true false\npanic
 // second counted meanwhile, and the first kept what it held.
 const irqSwitchWant = "switched true, the worker counted true, main kept its locals true\n"
 
+// switchPadsWant is what testdata/freestanding/switchpads.dx prints:
+// main and a second context each hold a value whose drop prints across
+// a switch, and main then panics; only main's cleanup runs, and the
+// board host writes the panic.
+const switchPadsWant = "main is back, the worker holds its guard; main panics now\ncleanup: main's guard\npanic: integer overflow in +\n"
+
 func TestCortexMBlink(t *testing.T) {
 	for _, tool := range []string{"clang", "ld.lld", "qemu-system-arm"} {
 		if _, err := exec.LookPath(tool); err != nil {
@@ -671,6 +677,8 @@ func TestCortexMBlink(t *testing.T) {
 	symConst, _ := filepath.Abs("testdata/freestanding/symconst.dx")
 	asmSwitch, _ := filepath.Abs("testdata/asmswitch.dx")
 	irqSwitch, _ := filepath.Abs("testdata/freestanding/irqswitch")
+	switchSrc, _ := filepath.Abs("testdata/freestanding/switch.dx")
+	switchPads, _ := filepath.Abs("testdata/freestanding/switchpads.dx")
 	// Where each machine's core finds its vector table at reset (qemu's
 	// model: INITSVTOR0 on the AN505, address 0 on the micro:bit).
 	for core, vtor := range map[string]uint32{"cortexm33": 0x1000_0000, "cortexm0p": 0} {
@@ -759,6 +767,25 @@ func TestCortexMBlink(t *testing.T) {
 					const want = "1000 switches each way, counter 3000, main total 499500, 1 2\n"
 					if out, code := run(asmSwitch, "asmswitch"); out != want || code != 0 {
 						t.Errorf("asmswitch.dx on %s: exit %d\n%s\nwant exit 0 and\n%s", chip.Machine, code, out, want)
+					}
+				}
+				// Two contexts whose second is compiled deox code, on a
+				// stack of the program's, on a board whose host sets the
+				// stack limit at reset: what the runtime keeps for a
+				// stack is switched with the registers
+				// (runtime.dx_context_switch, #1057), or the second
+				// context's first frame is "stack overflow". Then the
+				// cleanups: a panic in main runs main's and not the
+				// other context's, whose frame is live on its own stack.
+				// On the M33: the micro:bit's 16 KiB of RAM has no room
+				// for a second stack above the runtime's 8 KiB margin
+				// and the board's own.
+				if core == "cortexm33" {
+					if out, code := run(switchSrc, "switch"); out != switchWant || code != 0 {
+						t.Errorf("switch.dx on %s: exit %d\n%s\nwant exit 0 and\n%s", chip.Machine, code, out, switchWant)
+					}
+					if out, code := run(switchPads, "switchpads"); out != switchPadsWant || code != 1 {
+						t.Errorf("switchpads.dx on %s: exit %d\n%s\nwant exit 1 and\n%s", chip.Machine, code, out, switchPadsWant)
 					}
 				}
 			})
@@ -854,6 +881,15 @@ func TestRV32VirtBlink(t *testing.T) {
 			// whose entry is written in assembly.
 			if out, code := run("irqswitch"); out != irqSwitchWant || code != 0 {
 				t.Errorf("irqswitch on virt: exit %d\n%s\nwant exit 0 and\n%s", code, out, irqSwitchWant)
+			}
+			// Two contexts whose second is compiled deox code, and a
+			// panic's cleanups with two, on a host that sets the stack
+			// limit (TestCortexMBlink says why).
+			if out, code := run("switch"); out != switchWant || code != 0 {
+				t.Errorf("switch.dx on virt: exit %d\n%s\nwant exit 0 and\n%s", code, out, switchWant)
+			}
+			if out, code := run("switchpads"); out != switchPadsWant || code != 1 {
+				t.Errorf("switchpads.dx on virt: exit %d\n%s\nwant exit 1 and\n%s", code, out, switchPadsWant)
 			}
 		})
 	}
