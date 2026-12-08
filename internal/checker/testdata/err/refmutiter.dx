@@ -13,13 +13,38 @@ fn (c: mut Counter) next() -> int? {
     return Some(c.n)
 }
 
+struct Holder {
+    r: ref Counter
+}
+
+fn shared_counter() -> ref Counter => ref Counter{ n: 2 }
+
+// A ref T parameter, iterated.
+fn param(r: ref Counter) {
+    for i in r {  // ERROR "cannot iterate ref Counter: next() takes the object by mut, and ref Counter makes it immutable; use ref mut"
+        println(f"{i}")
+    }
+}
+
 fn main() {
     let im = ref Counter{ n: 2 }
     for i in im {  // ERROR "cannot iterate ref Counter: next() takes the object by mut, and ref Counter makes it immutable; use ref mut"
         println(f"{i}")
     }
+    // A ref T field, and one returned by a call.
+    let h = Holder{ r: ref Counter{ n: 2 } }
+    for i in h.r {  // ERROR "cannot iterate ref Counter: next() takes the object by mut, and ref Counter makes it immutable; use ref mut"
+        println(f"{i}")
+    }
+    for i in shared_counter() {  // ERROR "cannot iterate ref Counter: next() takes the object by mut, and ref Counter makes it immutable; use ref mut"
+        println(f"{i}")
+    }
     let twice = ref mut (ref mut Counter{ n: 2 })
     for i in twice {  // ERROR "next() is 2 handles deep, and a for reaches through one; iterate the inner handle"
+        println(f"{i}")
+    }
+    let thrice = ref mut (ref mut (ref mut Counter{ n: 2 }))
+    for i in thrice {  // ERROR "next() is 3 handles deep, and a for reaches through one; iterate the inner handle"
         println(f"{i}")
     }
 }
