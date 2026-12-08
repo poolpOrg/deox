@@ -503,6 +503,13 @@ Each step is a pull request that leaves the playground working.
    page" and links examples/todo in the playground; #1102's line is
    ticked.
 
+   *Written.* htdocs/personas.html's web persona says "try a page in
+   the playground" and opens examples/todo there
+   (`playground.html?example=examples/todo`), in place of the line
+   that said the playground showed text. Steps 2 to 4 are on deox.cc
+   since #1378. #1102's line is ticked once step 5's nginx is too
+   (setup.sh, run on the server), and this step is done then.
+
 ## Open questions
 
 1. **The sandbox.** Is an opaque-origin frame (`sandbox="allow-scripts"`
