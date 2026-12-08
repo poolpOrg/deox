@@ -1791,6 +1791,7 @@ typedef struct { dx_drop_fn fn; void *obj; uintptr_t a, b; } dx_drop_job;
 #define DX_DROP_INLINE 8
 typedef struct dx_drops {
 	dx_size draining; /* a dx_drop_low is running the list: defer onto it */
+	dx_size depth;    /* on WebAssembly, drops in progress (dx_drop_out) */
 	dx_drop_job *jobs;
 	dx_size n, cap;
 	dx_drop_job inline_jobs[DX_DROP_INLINE];
@@ -1798,11 +1799,12 @@ typedef struct dx_drops {
 void dx_drop_near(dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b);
 void dx_drop_unwound(void);
 /* fn(obj, a, b): the drop of one heap object, at once, or, where the
- * stack is low, through the list. On WebAssembly, where code size
- * counts more than a call (a page is downloaded), each such drop is one
- * call of dx_drop_out, which tests the stack: inline, the test made the
- * drop helpers small enough to be inlined into every function that
- * drops, and a page grew by 5%. */
+ * stack is low, through the list. On WebAssembly each such drop is one
+ * call of dx_drop_out, which counts how deep drops are nested, the
+ * engine's call stack being out of the program's sight: past
+ * DX_DROP_DEPTH, the drop goes through the list. Out of line, as code
+ * size counts more than a call there (a page is downloaded). */
+#define DX_DROP_DEPTH 256
 void dx_drop_out(dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b);
 #ifdef __wasm__
 #define DX_DROP_JOB(fn, obj, a, b) dx_drop_out((fn), (void *)(obj), (uintptr_t)(a), (uintptr_t)(b))

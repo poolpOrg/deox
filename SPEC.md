@@ -6555,8 +6555,9 @@ waits for its tasks. Written before it, it runs after that wait.
   object (a box, the buffer of a `List` or a `Map`, the box of an
   interface value, a closure's environment) where less than a slack of
   the stack is left, 32 KiB in a hosted build and half the stack's
-  margin in a freestanding one (`DX_DROP_SLACK`), drops it without
-  recursing: what that object's drop reaches in turn waits, and is
+  margin in a freestanding one (`DX_DROP_SLACK`), or, on WebAssembly,
+  whose call stack a program cannot see, past 256 such drops nested in
+  each other (`DX_DROP_DEPTH`), drops it without recursing: what that object's drop reaches in turn waits, and is
   dropped once the drop that reached it is done with the rest, depth
   first, each one's in their order, as they would have been, all before
   the drop that found the stack low returns. So the order is the one

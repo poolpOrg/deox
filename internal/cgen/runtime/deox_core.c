@@ -727,11 +727,27 @@ __attribute__((noinline)) void dx_drop_near(dx_drop_fn fn, void *obj, uintptr_t 
 	else fn(obj, a, b);
 }
 
-/* DX_DROP_JOB out of line, on WebAssembly (deox_core.h). */
+#ifdef __wasm__
+/* DX_DROP_JOB on WebAssembly (deox_core.h), out of line. What a deep
+ * drop exhausts there is the engine's call stack, which the program
+ * cannot see: its frames take little or nothing of the stack in linear
+ * memory that dx_stack_limit bounds, and wasmtime trapped for a chain
+ * of wraps a million long that never came near it. So the drops in
+ * progress are counted, per task, and past DX_DROP_DEPTH of them a drop
+ * runs without recursing, as one where the stack is low does elsewhere.
+ * The count is not undone by a panic, whose cleanup runs where the
+ * panic left the stack. */
 __attribute__((noinline)) void dx_drop_out(dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b) {
-	if (__builtin_expect(DX_DROP_NEAR(), 0)) dx_drop_near(fn, obj, a, b);
-	else fn(obj, a, b);
+	dx_drops *d = DX_DROPS();
+	if (__builtin_expect(d->depth >= DX_DROP_DEPTH, 0)) {
+		dx_drop_low(fn, obj, a, b);
+		return;
+	}
+	d->depth++;
+	fn(obj, a, b);
+	d->depth--;
 }
+#endif
 
 /* A panic's cleanup, before the frames' cleanups run: a panic in a drop
  * run from the list leaves it as it stood. What waits is dropped now,
