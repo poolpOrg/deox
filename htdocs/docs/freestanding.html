@@ -620,8 +620,10 @@ scheduler beside the first. Left until one is wanted.</p>
 </li>
 </ol>
 <h2 id="contexts-what-follows-a-stack-1057"><a href="#contexts-what-follows-a-stack-1057">Contexts: what follows a stack (#1057)</a></h2>
-<p>Status: a sketch. One experiment was run for it; nothing of it is
-built.</p>
+<p>Status: steps 1 and 2 of "How it would be built" below are done: the
+runtime's operation, std's declaration, and the tests of a compiled
+second context and of a panic's cleanups with two contexts, on the
+Cortex-M33 and riscv32 boards. Steps 3 to 6 are not built yet.</p>
 <p>docs/asm.md's "A whole function in assembly" (#963) lets a program
 switch stacks: a context switch is an <code>extern "c"</code> function written in
 assembly, an interrupt entry an <code>extern "interrupt"</code> one, and its tests
@@ -630,15 +632,17 @@ interrupt. In every one of those tests the second context is itself
 written in assembly. This section is about why, and about what a
 kernel's tasks, compiled deox code on stacks of their own, need from
 the runtime.</p>
-<h3 id="what-goes-wrong-today"><a href="#what-goes-wrong-today">What goes wrong today</a></h3>
+<h3 id="what-went-wrong"><a href="#what-went-wrong">What went wrong</a></h3>
 <p>cmd/deox/testdata/freestanding/switch.dx has a second context that is
-compiled deox code, on an array of the program's. It runs in
+compiled deox code, on an array of the program's. It ran in
 <code>TestFreestanding</code>, whose host leaves <code>dx_stack_limit</code> at 0, which
 turns the prologue's check off. Built as firmware for a board, whose
-host sets the limit to the bottom of the board's stack, it stops at
+host sets the limit to the bottom of the board's stack, it stopped at
 its first switch with "stack overflow": the second context's stack
 pointer is in the array, below the limit, and the check is right to
-refuse what it is told is the stack.</p>
+refuse what it is told is the stack. With step 1 it switches the
+runtime's words with its registers and runs on the boards
+(<code>TestCortexMBlink</code>, <code>TestRV32VirtBlink</code>).</p>
 <p>"Stacks", above, already says whose job this is: the limit is "a
 per-CPU variable the host sets when it switches stacks". With #963 the
 code that switches is the program's own, in deox, and it has no way to
@@ -718,20 +722,27 @@ entry names it by <code>sym</code>.</p>
 
 /// A context for a stack whose lowest address is low: nothing to
 /// clean up, no secret yet.
-pub fn context(low: *u8) -&gt; Context
+pub fn context(low: int) -&gt; Context
 
 /// Saves the running context's words into save and makes load's the
 /// running ones. Called just before or just after the registers are
 /// switched, with interrupts masked where an interrupt could switch.
-pub extern "c" fn context_switch(save: *mut Context, load: *Context)</pre>
+pub extern "c" fn dx_context_switch(save: *mut Context, load: *Context)</pre>
+<p>As built (std/runtime/context_none.dx, deox_free.c), <code>low</code> is an
+address as <code>ffi.address</code> gives one, and the operation's deox name is
+its C symbol: an <code>extern "c"</code> declaration's name is the symbol it
+calls, and a bare <code>context_switch</code> would take that name from every C
+file of a kernel it links with. The runtime's <code>dx_</code> is its namespace.</p>
 <ul>
 <li><strong>A function of the runtime and not three symbols.</strong> <code>sym</code> names a
 function declared <code>extern "c"</code>, which this is, so an entry written
 in assembly calls it between saving the registers and loading the
 others, and compiled code calls it as any function. The words stay
 the runtime's: it may add a fourth without a program changing. The
-fields are sized as the target's words are; they are written <code>u64</code>
-above only to be read.</li>
+fields are <code>u64</code> on every target, the C struct's too: deox has no
+integer of a pointer's width on the 32-bit <code>none</code> targets
+(<code>ffi.c_uintptr_t</code> is 64 bits there), and one layout keeps the
+declaration and the runtime in step.</li>
 <li><strong>It does not switch the registers.</strong> The convention's registers,
 the stack pointer among them, are the program's assembly, as in
 #963: what a context holds of them differs between a cooperative
@@ -740,7 +751,7 @@ std does not choose. A ready-made switch per architecture could come
 later, on top of this.</li>
 <li><strong>Only for freestanding builds.</strong> A hosted program's stacks are its
 tasks', which the scheduler switches; the file is built for <code>none</code>
-alone, and <code>runtime.context_switch</code> in a hosted program is an
+alone, and <code>runtime.dx_context_switch</code> in a hosted program is an
 undefined name.</li>
 <li><strong>Unsafe to call.</strong> Loading a context whose stack is not the one
 about to run makes every check after it wrong. It is an <code>extern "c"</code>
@@ -772,17 +783,23 @@ the compiler write instructions into a function whose point is that it
 does not.</p>
 <h3 id="how-it-would-be-built-1"><a href="#how-it-would-be-built-1">How it would be built</a></h3>
 <ol>
-<li><strong>The runtime's operation and std's declaration.</strong> <code>dx_context</code> and
-<code>dx_context_switch</code> in deox_free.c and its header; std/runtime's
-file for <code>none</code>. Test: switch.dx, whose second context is compiled
-code, calls it around its switch and runs as firmware on the M33,
-the M0+ and riscv32, where it stops today; <code>TestFreestanding</code> runs
-it as before.</li>
-<li><strong>The cleanups.</strong> Test: each of two contexts holds a value with a
-destructor across a switch; one panics; only its own cleanups run,
-and in order. Written first without the operation, to see it fail.</li>
+<li><strong>The runtime's operation and std's declaration.</strong> <em>Done.</em>
+<code>dx_context_switch</code> in deox_free.c, its struct there and not in the
+header (the generated code has std's declaration, of std's type);
+std/runtime/context_none.dx. switch.dx's second context is compiled
+code and calls it around each switch; it runs as firmware on the
+M33 (<code>TestCortexMBlink</code>) and on riscv32's virt machine
+(<code>TestRV32VirtBlink</code>), under both backends, where it stopped with
+"stack overflow" before; <code>TestFreestanding</code> runs it as before. Not on
+the M0+: the micro:bit's 16 KiB of RAM has no room for a second stack
+above the runtime's 8 KiB margin.</li>
+<li><strong>The cleanups.</strong> <em>Done.</em> switchpads.dx: main and the second context
+each hold a value whose drop prints across a switch, and main
+panics; only main's cleanup runs. On the same boards. With the
+operation not switching <code>dx_pads</code>, the board prints the second
+context's cleanup first, as the notes' program did.</li>
 <li><strong>Preemption.</strong> irqswitch with a compiled worker: the entries call
-<code>runtime.context_switch</code> by <code>sym</code>. On the M33, the M0+ and riscv32,
+<code>runtime.dx_context_switch</code> by <code>sym</code>. On the M33, the M0+ and riscv32,
 under both backends.</li>
 <li><strong>Secrets.</strong> A context that holds a <code>Secret</code> across a switch: the
 scrub wipes its own stack and not the other's.</li>
@@ -801,7 +818,7 @@ fourth word breaks every program. (C) <code>extern</code> values in the
 language, so that <code>sym</code> and deox code name a C variable: new
 syntax, for this one use so far.</li>
 <li><strong>Where it lives.</strong> (A, recommended) std/runtime, in a file built
-for <code>none</code>: <code>runtime.Context</code>, <code>runtime.context_switch</code>. (B) A
+for <code>none</code>: <code>runtime.Context</code>, <code>runtime.dx_context_switch</code>. (B) A
 package of its own, std/runtime/context, if more is expected there
 (a ready-made switch per architecture).</li>
 <li><strong>The registers.</strong> (A, recommended) They stay the program's
