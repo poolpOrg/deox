@@ -86,3 +86,17 @@ fn hello(settings: string) -> string {
     assert(!cc.usable(), "still taken for usable")
     cc.close()
 }
+
+// send has no head of its own: head_timeout holds its whole response,
+// a body that stalls after the head included.
+@test fn a_send_whose_body_stalls_times_out_whole() {
+    let (addr, server) = silent_server(hello("") + frame(frame_headers, flag_end_headers, 1, "\x88") + frame(frame_data, 0, 1, "partial"))
+    let cc = connect(net.dial(addr) or panic("dial"), quick())
+    let t0 = time.now()
+    match cc.send(get_req(addr), chan ()(1)) {
+        Ok(r)  => panic(f"answered {r.status} [{r.body}]")
+        Err(e) => assert(e.message() == "http: timeout", e.message())
+    }
+    assert(time.now() - t0 < 3000000000, "within the head timeout's reach")
+    cc.close()
+}

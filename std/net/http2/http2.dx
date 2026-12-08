@@ -140,12 +140,16 @@ pub struct Client {
     pub idle_timeout: time.Duration
     /// How long a request waits for its response's head, from when the
     /// connection takes it, queued for a stream or sent: past it the
-    /// stream is reset and the call fails with http's Timeout. Zero or
-    /// less is no limit but the caller's stop.
+    /// stream is reset and the call fails with http's Timeout. send,
+    /// which returns the response whole and has no head of its own,
+    /// waits as long for all of it: a response send reads, body
+    /// included, comes within head_timeout. Zero or less is no limit but
+    /// the caller's stop.
     pub head_timeout: time.Duration
     /// How long a streamed body (open) may go without a byte while its
     /// reader waits for one: past it, the same. A reader that has not
-    /// read what came is not waiting. Zero or less is no limit.
+    /// read what came is not waiting. It does not reach send, whose
+    /// response head_timeout holds whole. Zero or less is no limit.
     pub read_timeout: time.Duration
 }
 
