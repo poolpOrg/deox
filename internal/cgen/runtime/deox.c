@@ -5019,6 +5019,7 @@ __attribute__((noreturn)) static void dx_sim_no_wait(void) {
 static int dx_sim_listen(dx_string addr, int *fd_out);
 static int dx_sim_accept(int lfd, int *fd_out, dx_chan *stop);
 static int dx_sim_dial(dx_string addr, int *fd_out, dx_chan *stop);
+static int dx_sim_lookup(dx_string addr, dx_string *out);
 static int dx_sim_read(int fd, dx_size max, dx_string *out, dx_chan *stop);
 static int dx_sim_write(int fd, dx_string data, dx_chan *stop);
 static void dx_sim_close(int fd);
@@ -5545,6 +5546,51 @@ int dx_rt_dial(dx_string addr, int *fd_out, dx_chan *stop) {
 	}
 	freeaddrinfo(res);
 	return e == 0 || e == ECANCELED ? e : first;
+}
+
+/* net.lookup: the addresses dx_rt_dial would try for addr, in its
+ * order, each as its length, 4 or 16, then its bytes in network order.
+ * One address for each that getaddrinfo gives, the same one twice not
+ * repeated. */
+int dx_rt_lookup(dx_string addr, dx_string *out, dx_chan *stop) {
+	/* An empty host is every interface to listen on, and no host to
+	 * look up. */
+	if (addr.len == 0 || dx_str_data(addr)[0] == ':') return EINVAL;
+#ifdef DX_SIM
+	/* What the simulator's dial reaches, never the system's resolver. */
+	DX_UNUSED(stop);
+	return dx_sim_lookup(addr, out);
+#endif
+	struct addrinfo *res;
+	int e = dx_resolve_all(addr, &res, stop);
+	if (e) return e;
+	dx_sb sb = dx_sb_new();
+	for (struct addrinfo *ai = res; ai != NULL; ai = ai->ai_next) {
+		const unsigned char *b;
+		unsigned char n;
+		if (ai->ai_family == AF_INET) {
+			b = (const unsigned char *)&((struct sockaddr_in *)ai->ai_addr)->sin_addr;
+			n = 4;
+		} else if (ai->ai_family == AF_INET6) {
+			b = (const unsigned char *)&((struct sockaddr_in6 *)ai->ai_addr)->sin6_addr;
+			n = 16;
+		} else {
+			continue;
+		}
+		/* Already given, at the same length. */
+		bool seen = false;
+		for (dx_size at = 0; at + 1 + n <= sb.len && !seen; ) {
+			unsigned char m = (unsigned char)sb.data[at];
+			if (m == n && memcmp(sb.data + at + 1, b, n) == 0) seen = true;
+			at += 1 + m;
+		}
+		if (seen) continue;
+		dx_sb_push_byte(&sb, n);
+		for (int i = 0; i < n; i++) dx_sb_push_byte(&sb, b[i]);
+	}
+	freeaddrinfo(res);
+	*out = dx_sb_into_string(&sb);
+	return 0;
 }
 
 int dx_rt_read(int fd, dx_size max, dx_string *out, dx_chan *stop) {
@@ -6365,6 +6411,35 @@ static void dx_ss_refuse(dx_simsock *c) {
 	dialer->reset = true;
 	dx_ss_kick(dialer);
 	dx_ss_unref(dialer);
+}
+
+/* net.lookup under the simulator: the hosts a dial of addr tries
+ * (dx_sim_hosts), "localhost" being the task's own host, encoded as
+ * dx_rt_lookup encodes them; a host that is a name the simulator knows
+ * and not an address has no bytes to give, and is left out. ENOENT when
+ * none is left, as dial has it for a name nobody bound. */
+static int dx_sim_lookup(dx_string addr, dx_string *out) {
+	dx_simaddr a;
+	int e = dx_sim_parse(addr, &a);
+	if (e) return e;
+	const char *hosts[2];
+	int nh = dx_sim_hosts(&a, hosts);
+	dx_sb sb = dx_sb_new();
+	for (int i = 0; i < nh; i++) {
+		unsigned char b[16];
+		int n = 0;
+		if (inet_pton(AF_INET, hosts[i], b) == 1) n = 4;
+		else if (inet_pton(AF_INET6, hosts[i], b) == 1) n = 16;
+		if (n == 0) continue;
+		dx_sb_push_byte(&sb, (char)n);
+		for (int j = 0; j < n; j++) dx_sb_push_byte(&sb, (char)b[j]);
+	}
+	if (sb.len == 0) {
+		free(sb.data);
+		return ENOENT;
+	}
+	*out = dx_sb_into_string(&sb);
+	return 0;
 }
 
 static int dx_sim_dial(dx_string addr, int *fd_out, dx_chan *stop) {

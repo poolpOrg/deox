@@ -33,6 +33,8 @@ type Layout struct {
 	N           int64
 	UnionOff    int64                    // enums with payloads: where the payload union starts
 	Variants    map[string][]FieldLayout // enum variant fields, by variant name
+	VariantSize map[string]int64         // the size of each variant's struct of fields
+	UnionSize   int64                    // the payload union's size: the largest variant's
 }
 
 // RoundUp rounds n up to a multiple of the alignment a.
@@ -272,6 +274,7 @@ func (l *layouter) fill(t Type, lo *Layout) error {
 		case *Enum:
 			var maxSize, maxAlign int64 = 0, 1
 			lo.Variants = map[string][]FieldLayout{}
+			lo.VariantSize = map[string]int64{}
 			for _, v := range u.Variants {
 				if len(v.Fields) == 0 {
 					continue
@@ -297,6 +300,7 @@ func (l *layouter) fill(t Type, lo *Layout) error {
 				}
 				size := RoundUp(off, align)
 				lo.Variants[v.Name] = fields
+				lo.VariantSize[v.Name] = size
 				if size > maxSize {
 					maxSize = size
 				}
@@ -311,6 +315,7 @@ func (l *layouter) fill(t Type, lo *Layout) error {
 				lo.Size, lo.Align = 4, 4
 			} else {
 				lo.UnionOff = RoundUp(4, maxAlign)
+				lo.UnionSize = RoundUp(maxSize, maxAlign)
 				lo.Size, lo.Align = RoundUp(lo.UnionOff+maxSize, maxAlign), maxAlign
 			}
 			return nil

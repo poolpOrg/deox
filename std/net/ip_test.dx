@@ -76,6 +76,8 @@ fn class_of(ip: Ip) -> string {
         ("172.15.255.255", "public"),
         ("192.169.0.1", "public"),
         ("3fff::1", "documentation"),
+        ("0.1.2.3", "reserved"),
+        ("0.255.255.255", "reserved"),
     ]
     for (text, class) in cases {
         let ip = parse_ip(text) or panic(f"{text} does not parse")
@@ -85,6 +87,17 @@ fn class_of(ip: Ip) -> string {
 
 // is_public fails closed: an IPv6 address outside 2000::/3 is not
 // public, whatever block it is in or not in.
+// "0" and "0x" are 0.0.0.0, as C's resolver and WHATWG read them, which
+// Linux dials as a local address: 0.0.0.0/8 is never public.
+@test fn zero_is_never_public() {
+    for text in ["0", "0x", "0.0.0.0", "0.1.2.3"] {
+        match read_host(text) {
+            Address(ip) => assert(!ip.is_public(), f"{text} ({ip.format()}) is public")
+            _           => panic(f"{text} is no address")
+        }
+    }
+}
+
 @test fn public_ipv6_is_global_unicast_only() {
     for text in ["::ffff:0:7f00:1", "fec0::1", "1::1", "4000::1", "3fff::1", "5f00::1", "e000::1"] {
         let ip = parse_ip(text) or panic(f"{text} does not parse")

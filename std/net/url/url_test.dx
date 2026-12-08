@@ -13,8 +13,8 @@ import "strings"
     assert(v6.host == "[::1]" && v6.port == 8000, f"ipv6 {v6.host} {v6.port}")
     assert(v6.host_port() == "[::1]:8000" && v6.to_string() == "http://[::1]:8000/x", f"ipv6 written back: {v6.to_string()}")
     let v6bare = parse("https://user@[2001:DB8::7]/")?
-    assert(v6bare.host == "[2001:DB8::7]" && v6bare.port == 0 && v6bare.host_port() == "[2001:DB8::7]:443", "ipv6 without a port")
-    assert(parse("http://[::ffff:192.0.2.1]:80/")?.host == "[::ffff:192.0.2.1]" && parse("http://[fe80::1%25eth0]/")?.host == "[fe80::1%25eth0]", "an embedded IPv4 address, a zone")
+    assert(v6bare.host == "[2001:db8::7]" && v6bare.port == 0 && v6bare.host_port() == "[2001:db8::7]:443", "ipv6 without a port, in RFC 5952's form")
+    assert(parse("http://[::ffff:192.0.2.1]:80/")?.host == "[::ffff:192.0.2.1]" && parse("http://[::FFFF:C000:201]/")?.host == "[::ffff:192.0.2.1]", "an embedded IPv4 address")
     assert(parse("http://a/")?.resolve("//[::1]:81/y")?.host_port() == "[::1]:81", "a reference to an IPv6 host")
     let mail = parse("mailto:someone@example.com")?
     assert(mail.scheme == "mailto" && mail.path == "someone@example.com" && mail.host == "", "no authority")
@@ -47,6 +47,10 @@ import "strings"
     match parse("http://[127.0.0.1]/") {
         Ok(_)  => panic("took IPv4 in brackets")
         Err(e) => assert(e.message() == "url: bad host [127.0.0.1]", e.message())
+    }
+    match parse("http://[fe80::1%25eth0]/") {
+        Ok(u)  => panic(f"a zone parsed as {u.host}")
+        Err(e) => assert(e.message() == "url: bad host [fe80::1%25eth0]", e.message())
     }
     match parse("http://[]/") {
         Ok(_)  => panic("took empty brackets")
@@ -133,4 +137,94 @@ import "strings"
     assert(base.resolve("g/../h")?.to_string() == "http://a/b/c/h", "up inside")
     assert(base.resolve("https://other/x?y")?.to_string() == "https://other/x?y", "absolute")
     return Ok
+}
+
+// A numeric host is the address it names when dialed, in one spelling
+// (docs/net-ip-classification.md, U4): what C's resolver reads as
+// 127.0.0.1 is "127.0.0.1" here, so that a check of the host is a check
+// of what is dialed; one that ends in a number and is no address is
+// refused; a name is kept.
+@test fn a_numeric_host_is_the_address_it_names() -> ()! {
+    for text in [
+        "127.0.0.1",
+        "127.1",
+        "0x7f.1",
+        "2130706433",
+        "0177.0.0.1",
+        "0x7f000001",
+        "0X7F.0.0.1",
+        "127.0.0.1.",
+        "0177.1",
+    ] {
+        let u = parse(f"http://{text}:8080/x")?
+        assert(u.host == "127.0.0.1" && u.port == 8080 && u.host_port() == "127.0.0.1:8080", f"{text}: {u.host}")
+    }
+    assert(parse("http://[0:0:0:0:0:0:0:1]/")?.host == "[::1]", "an IPv6 loopback in full")
+    assert(parse("http://[::ffff:7f00:1]/")?.host == "[::ffff:127.0.0.1]", "a mapped loopback")
+    for text in [
+        "1.2.3.256",
+        "1.2.3.4.5",
+        "0x100000000",
+        "4294967296",
+        "08.0.0.1",
+        "a.0x",
+        "1.2.3.09",
+    ] {
+        match parse(f"http://{text}/") {
+            Ok(u)  => panic(f"{text} parsed as {u.host}")
+            Err(e) => assert(e.message() == f"url: bad host {text}", e.message())
+        }
+    }
+    for text in [
+        "example.com",
+        "localhost",
+        "1.2.3.example",
+        "0x7f.example",
+        "xn--bcher-kva.example",
+    ] {
+        assert(parse(f"http://{text}/")?.host == text, f"{text} is a name")
+    }
+    return Ok
+}
+
+// A URL read and written is the one read: an empty authority keeps its
+// "//", which says that what follows is a path and not a host, and a
+// port with no host keeps its colon. parse keeps reading an empty host
+// as it did; it is the writing back that changed.
+@test fn an_empty_authority_writes_back() -> ()! {
+    for text in [
+        "http:///x",
+        "http://:80/",
+        "http://:80/x?q=1#f",
+        "https:///",
+        "file:///etc/x",
+    ] {
+        let u = parse(text)?
+        assert(u.host == "" && u.authority, f"{text}: host {u.host:?}, authority {u.authority}")
+        assert(u.to_string() == text, f"{text} written back as {u.to_string()}")
+        assert(parse(u.to_string())? == u, f"{text} reads back the same")
+    }
+    // Without "//" there is no authority, and none is written.
+    for text in ["http:/x", "mailto:a@example.com", "/a/b", "x"] {
+        let u = parse(text)?
+        assert(!u.authority && u.to_string() == text, f"{text}: {u.authority} {u.to_string()}")
+    }
+    // A reference with an empty authority keeps it, and its path.
+    let r = parse("http://example.com/a/b")?.resolve("///c")?
+    assert(r.host == "" && r.authority && r.path == "/c" && r.to_string() == "http:///c", f"an empty authority: {r.to_string()}")
+    return Ok
+}
+
+// A host is not percent-encoded: a '%' outside brackets is BadHost, so
+// "1.2.3.4%00" is neither a name nor, decoded, an address.
+@test fn a_percent_in_a_host_is_refused() {
+    for text in ["1.2.3.4%00", "%31%32%37.0.0.1", "example.com%2e", "a%"] {
+        match parse(f"http://{text}/") {
+            Ok(u)  => panic(f"{text} parsed as {u.host}")
+            Err(e) => assert(e.message() == f"url: bad host {text}", e.message())
+        }
+    }
+    // A user and a path may hold escapes; only the host may not.
+    let u = parse("http://a%40b@example.com/%41") or panic("escapes outside the host")
+    assert(u.user == "a@b" && u.host == "example.com" && u.path == "/A", f"{u.user} {u.host} {u.path}")
 }

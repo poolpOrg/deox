@@ -21,8 +21,11 @@
 // bytes after it or with a negative number is refused, and so is a
 // fixed-width signature of another length.
 //
-// The hash is named as the library names it, "sha256", "sha384",
-// "sha512", and it is the caller's to pair with the curve: P-256 with
+// The hash is "sha256", "sha384", "sha512", "sha512-256" or SHA-3
+// ("sha3-256" and its kin); MD5, SHA-1 and any other is the error
+// `HashRefused`, signing and verifying alike, so that a verifier told
+// which hash to use cannot be pointed at one whose collisions are made
+// at will. It is the caller's to pair with the curve: P-256 with
 // SHA-256, P-384 with SHA-384 and P-521 with SHA-512 are what every
 // protocol does. The functions take the message and hash it
 // themselves. Signing draws a random nonce from the library's

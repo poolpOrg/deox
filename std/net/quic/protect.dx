@@ -11,6 +11,7 @@ import "crypto/hkdf"
 import "crypto/hmac"
 import "crypto/sha256"
 import "crypto/sha512"
+import "crypto/subtle"
 import "encoding/binary"
 
 /// A TLS 1.3 cipher suite, which gives QUIC its AEAD, its header
@@ -134,9 +135,19 @@ pub struct Keys {
     mask: Mask
 }
 
+// The bytes of s in a buffer that no other string shares, which
+// subtle.wipe_string zeroes where it lies. A piece of a string, or a
+// copy of one, shares its buffer, and a wipe of either writes nothing
+// and returns false.
+fn own_bytes(s: string) -> string {
+    let mut o = ""
+    o.push(s)
+    return o
+}
+
 fn seal_of(suite: Suite, key: string) -> Seal {
     return match suite {
-        Chacha20Poly1305 => Seal.Chacha(key: key)
+        Chacha20Poly1305 => Seal.Chacha(key: own_bytes(key))
         _                => match aesgcm.new(key) {
             Ok(c)  => Seal.Gcm(c: c)
             Err(e) => panic(f"quic: {e.message()}")
@@ -146,7 +157,7 @@ fn seal_of(suite: Suite, key: string) -> Seal {
 
 fn mask_of(suite: Suite, hp: string) -> Mask {
     return match suite {
-        Chacha20Poly1305 => Mask.Chacha(key: hp)
+        Chacha20Poly1305 => Mask.Chacha(key: own_bytes(hp))
         _                => match aes.new(hp) {
             Ok(c)  => Mask.Aes(c: c)
             Err(e) => panic(f"quic: {e.message()}")
@@ -164,7 +175,9 @@ pub fn keys(suite: Suite, secret: string) -> Keys {
     let hp = expand_label(suite, secret, "quic hp", "", suite.key_len())
     let seal = seal_of(suite, key)
     let mask = mask_of(suite, hp)
-    return Keys{ suite: suite, secret: secret, key: key, iv: iv, hp: hp, seal: seal, mask: mask }
+    // The secret is a copy, so that these keys are its one holder and
+    // wipe() reaches it, whoever else holds the string given.
+    return Keys{ suite: suite, secret: own_bytes(secret), key: key, iv: iv, hp: hp, seal: seal, mask: mask }
 }
 
 /// The Initial keys of the client and of the server, in that order,
@@ -181,8 +194,35 @@ pub fn (k: Keys) next() -> Keys {
     let key = expand_label(k.suite, secret, "quic key", "", k.suite.key_len())
     let iv = expand_label(k.suite, secret, "quic iv", "", 12)
     let seal = seal_of(k.suite, key)
-    let mask = mask_of(k.suite, k.hp)
-    return Keys{ suite: k.suite, secret: secret, key: key, iv: iv, hp: k.hp, seal: seal, mask: mask }
+    // The header protection key is the same, in a buffer of its own:
+    // each phase's keys are wiped apart.
+    let hp = own_bytes(k.hp)
+    let mask = mask_of(k.suite, hp)
+    return Keys{ suite: k.suite, secret: secret, key: key, iv: iv, hp: hp, seal: seal, mask: mask }
+}
+
+/// Wipes the strings these keys hold where they lie: the secret, the
+/// AEAD key, the IV, the header protection key, and the ChaCha20 keys
+/// of a ChaCha20 suite. Called once a level's keys are dropped (§4.9),
+/// and on a phase let go after a key update. Every string here is a
+/// buffer of its own, made by keys() or next(); a wipe that cannot
+/// reach one is a copy that escaped, and panics. Not wiped: the key
+/// schedules inside the AES ciphers of an AES suite (aes.Cipher and
+/// aesgcm.Cipher), which wait on how std's keyed types are to be
+/// wiped.
+pub fn (k: mut Keys) wipe() {
+    assert(subtle.wipe_string(&k.secret), "quic: a packet protection secret has one holder, and is wiped where it lies")
+    assert(subtle.wipe_string(&k.key), "quic: a packet protection key has one holder, and is wiped where it lies")
+    assert(subtle.wipe_string(&k.iv), "quic: a packet protection IV has one holder, and is wiped where it lies")
+    assert(subtle.wipe_string(&k.hp), "quic: a header protection key has one holder, and is wiped where it lies")
+    match mut k.seal {
+        Gcm(_)      => { }
+        Chacha(key) => assert(subtle.wipe_string(&key), "quic: a ChaCha20-Poly1305 key has one holder, and is wiped where it lies")
+    }
+    match mut k.mask {
+        Aes(_)      => { }
+        Chacha(key) => assert(subtle.wipe_string(&key), "quic: a ChaCha20 header protection key has one holder, and is wiped where it lies")
+    }
 }
 
 /// The nonce of a packet number: the IV with the number XORed into
