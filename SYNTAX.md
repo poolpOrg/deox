@@ -1480,6 +1480,7 @@ attribute goes before a statement: `@bound(n)` before a loop.
 @export("kernel_main") fn kmain() { }        // a C symbol of that name, which C calls
 struct User { @tag("json", "id") id: int }    // data on a field, for reflective code (§7)
 enum Body { @tag("proto", "4") Text(string) }  // and on a variant
+struct Login { user: string, @secret password: string }  // a key or a secret: never formatted, never reflected (SPEC §3.8)
 @c @size(24) struct point { @offset(8) weight: f64 }  // C's layout, asserted: an error with the real figures when it differs
 @bits(u64) struct Pte { present: bool, _: u11, frame: u40, _: u12 }  // one integer, its fields bits from bit 0 up
 @wire(be) @size(8) struct Udp { src: u16, dst: u16, len: u16, @le sum: u16 }  // a byte form: Udp.get(xs, at), u.put(&xs, at)
@@ -1572,6 +1573,20 @@ compiler does not read tags; a fields loop does, with `f.tag(KEY)`
 enum Body {
     @tag("proto", "4") Text(string)
     @tag("proto", "5") Blob(bytes)
+}
+```
+
+`@secret` goes before a struct's field, on its line or on one of its
+own, and takes no argument: the field holds a key or a secret (SPEC
+§3.8). A type with one has no derived format, so formatting it is an
+error that names the field unless the type declares `format()`, and it
+meets no `fields[...]` bound:
+
+```deox
+struct Login {
+    user: string
+    @secret
+    password: string
 }
 ```
 

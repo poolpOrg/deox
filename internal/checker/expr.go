@@ -1417,6 +1417,12 @@ func (c *Checker) whyNotFmt(t types.Type, seen map[*types.Named]bool) string {
 			var ts []types.Type
 			var names []string
 			for _, f := range u.Fields {
+				if f.Secret {
+					// A key or a secret: its derived format would write
+					// it out (SPEC §3.8). A format() method of the type's
+					// own says what to show instead.
+					return fmt.Sprintf("its field %s is @secret, which formatting does not write out", f.Name)
+				}
 				ts, names = append(ts, f.Type), append(names, f.Name)
 			}
 			return parts("its field", ts, names)

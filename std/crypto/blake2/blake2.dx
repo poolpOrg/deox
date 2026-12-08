@@ -99,13 +99,7 @@ pub struct Params {
     /// The length of the digest in bytes: 1 to 64 for BLAKE2b, 1 to 32
     /// for BLAKE2s.
     pub size: int
-    // Left out by every reflective encoder (the tags): a key
-    // in a config file or a message by accident is a key given away.
-    @tag("json", "-")
-    @tag("yaml", "-")
-    @tag("toml", "-")
-    @tag("msgpack", "-")
-    @tag("csv", "-")
+    @secret
     /// The key of the keyed mode, a MAC; empty for a plain hash.
     pub key: string
     /// A salt of up to 16 bytes (8 for BLAKE2s), padded with zeros;
@@ -119,13 +113,6 @@ pub struct Params {
 /// The parameters of a plain hash with a digest of n bytes: no key, no
 /// salt and no personalisation.
 pub fn params(n: int) -> Params => Params{ size: n, key: "", salt: "", person: "" }
-
-/// The parameters as text, the key left out: "(hidden)" stands for one
-/// that is set, so that a log or a debug print never writes it out.
-pub fn (p: Params) format() -> string {
-    let key = if p.key.len() == 0 { "\"\"" } else { "(hidden)" }
-    return f"blake2.Params{{size: {p.size}, key: {key}, salt: {p.salt:?}, person: {p.person:?}}}"
-}
 
 fn check(p: Params, digest: int, key: int, salt: int) -> ()! {
     if p.size == 0 || p.size > digest { return Err(DigestSize(got: p.size, max: digest)) }

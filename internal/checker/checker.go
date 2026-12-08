@@ -1181,6 +1181,7 @@ var attrKinds = map[string]string{
 	"section":       "a function or a package-level value",
 	"export":        "a function or a package-level value",
 	"tag":           "a field or a variant",
+	"secret":        "a field",
 	"size":          "a struct",
 	"bits":          "a struct",
 	"wire":          "a struct",
@@ -1224,7 +1225,7 @@ func (c *Checker) checkAttrs(attrs []*ast.Attr, what string) {
 		kind, ok := attrKinds[a.Name]
 		switch {
 		case !ok:
-			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @ct_test, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag, @size, @offset, @bits, @wire, @be, @le, @mmio, @ro, @wo, @rw, @noalloc, @nopanic, @noblock, @realtime, @kernel, @trap, @bound, @cpu, @clones, @steps and @build", a.Name)
+			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @ct_test, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag, @secret, @size, @offset, @bits, @wire, @be, @le, @mmio, @ro, @wo, @rw, @noalloc, @nopanic, @noblock, @realtime, @kernel, @trap, @bound, @cpu, @clones, @steps and @build", a.Name)
 		case kind != "" && kind != what && !strings.Contains(kind, " or "+what) && !strings.HasPrefix(kind, what+" or "):
 			c.errorf(a.At, "@%s belongs before %s, not before %s; remove it", a.Name, kind, what)
 		case seen[a.Name] && a.Name != "tag":
@@ -1522,7 +1523,7 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 				c.errorf(f.Type.Pos(), "field %s is a slice, which is a borrow; a struct cannot hold a borrow (SPEC §2.2). Store a List or an owned array instead", f.Name)
 			}
 			c.scopeField(n, f.Name, ft, f.At)
-			st.Fields = append(st.Fields, &types.Field{Name: f.Name, Type: ft, Pub: f.Pub, Mut: f.Mut && n.Attrs["arena"], Tags: c.fieldTags(f)})
+			st.Fields = append(st.Fields, &types.Field{Name: f.Name, Type: ft, Pub: f.Pub, Mut: f.Mut && n.Attrs["arena"], Tags: c.fieldTags(f), Secret: hasAttr(f.Attrs, "secret")})
 		}
 		n.SetUnderlying(st)
 		if n.Attrs["wire"] {
@@ -2744,6 +2745,11 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 			sat = true
 		case "formattable":
 			sat = c.formattable(t)
+			if !sat {
+				if why := c.whyNotFormattable(t); why != "" {
+					return why, false
+				}
+			}
 		case "noblock", "noalloc", "nopanic", "realtime":
 			// What the type's own operations do is checked where the
 			// instance is made (effects.go, instantiation); here only

@@ -158,6 +158,10 @@ func (c *Checker) checkFieldsArg(tp *types.TypeParam, fb *types.FieldsBound, arg
 		return
 	}
 	for _, f := range fields {
+		if f.Secret {
+			c.errorf(pos, "%s does not satisfy %s, which %s asks of it: its field %s is @secret, which reflection does not reach (SPEC §3.8)", arg, fb, tp.Name, f.Name)
+			return
+		}
 		why := ""
 		ok := false
 		for _, alt := range fb.Alts {

@@ -997,6 +997,7 @@ var attributes = [][2]string{
 	{"packed", "a @c struct with every field at the next byte"},
 	{"realtime", "@noalloc, @nopanic and @noblock, and no count, lock or system call: checked through every call (docs/effects.md)"},
 	{"section", "@section(\".text.boot\"): a function or a package-level value in that section"},
+	{"secret", "a struct's field holding a key or a secret: never formatted, never reached by reflection (SPEC §3.8)"},
 	{"shareable", "a marker the type claims"},
 	{"test", "a test, run by deox test"},
 	{"trap", "before an operator's method that returns a Result: the operator panics on Err (SPEC §3.1)"},
