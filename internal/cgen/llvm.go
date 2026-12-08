@@ -5030,6 +5030,12 @@ func (l *llGen) listOption(self, cond string, et, rt types.Type, borrowed bool, 
 		l.storeTag(rt, l.g.optTag("Some"), out)
 		l.store(et, l.gep(out, lo.unionOff+lo.variants["Some"][0].off), l.load(et, slot))
 	}
+	if !borrowed && types.StoresSecret(et) {
+		// A pop moved the element out: the slot it leaves in the
+		// buffer's slack keeps no copy of its secrets.
+		l.declare("dx_rt_wipe", "declare void @dx_rt_wipe(ptr, i64)")
+		l.emit("call void @dx_rt_wipe(ptr %s, i64 %d)", slot, el.size)
+	}
 	l.emit("br label %%%s", done)
 	l.block(none)
 	if niche {

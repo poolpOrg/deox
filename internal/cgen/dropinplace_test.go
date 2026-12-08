@@ -231,8 +231,10 @@ fn main() {
 
 // wipeLogged has the program's calls of dx_rt_wipe go through a hook
 // that logs each range before it wipes it, and appends dxtest_wiped,
-// which says whether a logged range covered [addr, addr + n). The
-// collector frees a cycle's boxes right after its last phase, so the
+// which says whether a logged range covered [addr, addr + n), and
+// dxtest_wipe_reset, which empties the log: a range wiped and freed
+// earlier may be reused, so a check resets it before the operation it
+// is about. The collector frees a cycle's boxes right after its last phase, so the
 // bytes cannot be read after: the log is what is left of the wipe.
 func wipeLogged(c string) string {
 	c = strings.ReplaceAll(c, "dx_rt_wipe(", "dxtest_rt_wipe(")
@@ -244,6 +246,7 @@ void dxtest_rt_wipe(void *p, dx_size n) {
 	if (dxtest_n < 4096) { dxtest_log[dxtest_n][0] = (uintptr_t)p; dxtest_log[dxtest_n][1] = n; dxtest_n++; }
 	dx_rt_wipe(p, n);
 }
+void dxtest_wipe_reset(void) { dxtest_n = 0; }
 int dxtest_wiped(uint64_t a, uint64_t n) {
 	for (int i = 0; i < dxtest_n; i++)
 		if (dxtest_log[i][0] <= a && a + n <= dxtest_log[i][0] + dxtest_log[i][1]) return 1;
