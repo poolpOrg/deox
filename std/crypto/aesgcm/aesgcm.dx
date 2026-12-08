@@ -372,6 +372,12 @@ fn (c: Cipher) seal_into(out: mut string, nonce: string, plaintext: string, aad:
             if n >= 256 {
                 if let Some(p) = c.wide { done = aesgcm_hw.seal(k, p, high, next_block(low), &y, plaintext, &out) }
             }
+            // What is left, 1 to 511 bytes, through the tail kernel in
+            // one pass where the CPU has the 512-bit instructions. Under
+            // a group, gcm128's four blocks cost less.
+            if n >= 256 && done < n {
+                if let Some(p) = c.wide { done += aesgcm_hw.tail(k, p, high, blocks_on(next_block(low), done / 16), &y, plaintext, done, &out, true) }
+            }
             if aesgcm_hw.gcm(k, c.hp, high, low, &y, plaintext, done, &out, true, aad.len() as u64 << 3, n as u64 << 3) {
                 return Ok(())
             }
@@ -477,6 +483,9 @@ fn (c: Cipher) open_into(out: mut string, nonce: string, sealed: string, aad: st
             if n >= 256 {
                 if let Some(p) = c.wide { done = aesgcm_hw.open(k, p, high, next_block(low), &y, ciphertext, &out) }
             }
+            if n >= 256 && done < n {
+                if let Some(p) = c.wide { done += aesgcm_hw.tail(k, p, high, blocks_on(next_block(low), done / 16), &y, ciphertext, done, &out, false) }
+            }
             if aesgcm_hw.gcm(k, c.hp, high, low, &y, ciphertext, done, &out, false, aad.len() as u64 << 3, n as u64 << 3) {
                 // Both words compared at once, with no branch before
                 // the answer, which is public: the time does not depend
@@ -512,8 +521,12 @@ fn wipe_from(out: mut string, at: int) {
 
 // The counter block after the one whose low word is low: only its low
 // 32 bits move, and they wrap.
-fn next_block(low: u64) -> u64 {
-    return (low & 0xFFFF_FFFF_0000_0000) | u32.wrapping_add(u32.truncate(low), 1) as u64
+fn next_block(low: u64) -> u64 => blocks_on(low, 1)
+
+// The counter block k blocks after the one whose low word is low, as
+// GCM counts.
+fn blocks_on(low: u64, k: int) -> u64 {
+    return (low & 0xFFFF_FFFF_0000_0000) | u32.wrapping_add(u32.truncate(low), u32.truncate(k)) as u64
 }
 
 /// `seal` under a key of 16, 24 or 32 bytes, for a single message; for
