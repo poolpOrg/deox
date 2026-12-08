@@ -434,7 +434,13 @@ fn rpass5[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, s: int, m: int
     let s1 = -c.twi[ps]
     let s2 = -c.twi[2 * ps]
     let s4 = -c.twi[4 * ps]
-    for q in 0..t {
+    let tv = rvec[T](t)
+    match type T {
+        float => rpass5_f64(c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, s, m, tv)
+        f64   => rpass5_f64(c.twr[..], c.twi[..], c.n, &w, xo, yo, s, m, tv)
+        _     => { }
+    }
+    for q in tv..t {
         let z0 = w[xo + q]
         let z1 = w[xo + q + t]
         let z2 = w[xo + q + 2 * t]
@@ -459,7 +465,7 @@ fn rpass5[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, s: int, m: int
         let w3i = c.twi[3 * k1 * st]
         let w4r = c.twr[4 * k1 * st]
         let w4i = c.twi[4 * k1 * st]
-        for q in 0..t {
+        for q in tv..t {
             let i1 = xo + q + t * (10 * k1 - 5)
             let i2 = xo + q + t * 10 * k1
             let z0r = w[i1]
@@ -518,7 +524,13 @@ fn rpass_back5[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, t: int, m
     let s1 = -c.twi[ps]
     let s2 = -c.twi[2 * ps]
     let s4 = -c.twi[4 * ps]
-    for q in 0..t {
+    let tv = rvec[T](t)
+    match type T {
+        float => rpass_back5_f64(c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, t, m, tv)
+        f64   => rpass_back5_f64(c.twr[..], c.twi[..], c.n, &w, xo, yo, t, m, tv)
+        _     => { }
+    }
+    for q in tv..t {
         let x0 = w[xo + q]
         let v1r = w[xo + q + t * (2 * m - 1)]
         let v1i = w[xo + q + t * 2 * m]
@@ -546,7 +558,7 @@ fn rpass_back5[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, t: int, m
         let w3i = c.twi[3 * k1 * st]
         let w4r = c.twr[4 * k1 * st]
         let w4i = c.twi[4 * k1 * st]
-        for q in 0..t {
+        for q in tv..t {
             let o = xo + q
             // k1, k1 + m and k1 + 2m are below the middle as k1 < m/2;
             // k1 + 3m and k1 + 4m are the conjugates of 2m − k1 and m − k1.

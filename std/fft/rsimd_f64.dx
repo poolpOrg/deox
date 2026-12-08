@@ -129,3 +129,194 @@ fn rpass_back3_f64(twr: []f64, twi: []f64, n: int, w: mut []f64, xo: int, yo: in
         }
     }
 }
+
+// rpass5 on the sequences 0 to tv − 1.
+fn rpass5_f64(twr: []f64, twi: []f64, n: int, w: mut []f64, xo: int, yo: int, s: int, m: int, tv: int) {
+
+    let t = s / 5
+    let big = 5 * m
+    let hm = (m - 1) / 2
+    let st = n / big
+    let ps = n / 5
+    let c1 = Simd[f64, 4].splat(twr[ps])
+    let c2 = Simd[f64, 4].splat(twr[2 * ps])
+    let c4 = Simd[f64, 4].splat(twr[4 * ps])
+    let s1 = Simd[f64, 4].splat(-twi[ps])
+    let s2 = Simd[f64, 4].splat(-twi[2 * ps])
+    let s4 = Simd[f64, 4].splat(-twi[4 * ps])
+    let mut q: int = 0
+    while q < tv {
+        let z0 = Simd[f64, 4].load(w, xo + q)
+        let z1 = Simd[f64, 4].load(w, xo + q + t)
+        let z2 = Simd[f64, 4].load(w, xo + q + 2 * t)
+        let z3 = Simd[f64, 4].load(w, xo + q + 3 * t)
+        let z4 = Simd[f64, 4].load(w, xo + q + 4 * t)
+        let a1 = z1 + z4
+        let b1 = z1 - z4
+        let a2 = z2 + z3
+        let b2 = z2 - z3
+        (z0 + (a1 + a2)).store(&w, yo + q)
+        ((z0 + c1 * a1) + c2 * a2).store(&w, yo + q + t * (2 * m - 1))
+        (-(s1 * b1 + s2 * b2)).store(&w, yo + q + t * 2 * m)
+        ((z0 + c2 * a1) + c4 * a2).store(&w, yo + q + t * (4 * m - 1))
+        (-(s2 * b1 + s4 * b2)).store(&w, yo + q + t * 4 * m)
+        q += lanes_f64
+    }
+    for k1 in 1..hm + 1 {
+        let w1r = Simd[f64, 4].splat(twr[k1 * st])
+        let w1i = Simd[f64, 4].splat(twi[k1 * st])
+        let w2r = Simd[f64, 4].splat(twr[2 * k1 * st])
+        let w2i = Simd[f64, 4].splat(twi[2 * k1 * st])
+        let w3r = Simd[f64, 4].splat(twr[3 * k1 * st])
+        let w3i = Simd[f64, 4].splat(twi[3 * k1 * st])
+        let w4r = Simd[f64, 4].splat(twr[4 * k1 * st])
+        let w4i = Simd[f64, 4].splat(twi[4 * k1 * st])
+        q = 0
+        while q < tv {
+            let i1 = xo + q + t * (10 * k1 - 5)
+            let i2 = xo + q + t * 10 * k1
+            let z0r = Simd[f64, 4].load(w, i1)
+            let z0i = Simd[f64, 4].load(w, i2)
+            let y1r = Simd[f64, 4].load(w, i1 + t)
+            let y1i = Simd[f64, 4].load(w, i2 + t)
+            let y2r = Simd[f64, 4].load(w, i1 + 2 * t)
+            let y2i = Simd[f64, 4].load(w, i2 + 2 * t)
+            let y3r = Simd[f64, 4].load(w, i1 + 3 * t)
+            let y3i = Simd[f64, 4].load(w, i2 + 3 * t)
+            let y4r = Simd[f64, 4].load(w, i1 + 4 * t)
+            let y4i = Simd[f64, 4].load(w, i2 + 4 * t)
+            let z1r = y1r * w1r - y1i * w1i
+            let z1i = y1r * w1i + y1i * w1r
+            let z2r = y2r * w2r - y2i * w2i
+            let z2i = y2r * w2i + y2i * w2r
+            let z3r = y3r * w3r - y3i * w3i
+            let z3i = y3r * w3i + y3i * w3r
+            let z4r = y4r * w4r - y4i * w4i
+            let z4i = y4r * w4i + y4i * w4r
+            let t1r = z1r + z4r
+            let t1i = z1i + z4i
+            let t2r = z2r + z3r
+            let t2i = z2i + z3i
+            let d1r = z1r - z4r
+            let d1i = z1i - z4i
+            let d2r = z2r - z3r
+            let d2i = z2i - z3i
+            vput_f64(&w, yo + q, t, big, k1, z0r + (t1r + t2r), z0i + (t1i + t2i))
+            let m1r = (z0r + c1 * t1r) + c2 * t2r
+            let m1i = (z0i + c1 * t1i) + c2 * t2i
+            let n1r = s1 * d1i + s2 * d2i
+            let n1i = s1 * d1r + s2 * d2r
+            vput_f64(&w, yo + q, t, big, k1 + m, m1r + n1r, m1i - n1i)
+            vput_f64(&w, yo + q, t, big, k1 + 4 * m, m1r - n1r, m1i + n1i)
+            let m2r = (z0r + c2 * t1r) + c4 * t2r
+            let m2i = (z0i + c2 * t1i) + c4 * t2i
+            let n2r = s2 * d1i + s4 * d2i
+            let n2i = s2 * d1r + s4 * d2r
+            vput_f64(&w, yo + q, t, big, k1 + 2 * m, m2r + n2r, m2i - n2i)
+            vput_f64(&w, yo + q, t, big, k1 + 3 * m, m2r - n2r, m2i + n2i)
+            q += lanes_f64
+        }
+    }
+}
+
+// rpass_back5 on the sequences 0 to tv − 1.
+fn rpass_back5_f64(twr: []f64, twi: []f64, n: int, w: mut []f64, xo: int, yo: int, t: int, m: int, tv: int) {
+
+    let s = 5 * t
+    let big = 5 * m
+    let hm = (m - 1) / 2
+    let st = n / big
+    let ps = n / 5
+    let c1 = Simd[f64, 4].splat(twr[ps])
+    let c2 = Simd[f64, 4].splat(twr[2 * ps])
+    let c4 = Simd[f64, 4].splat(twr[4 * ps])
+    let s1 = Simd[f64, 4].splat(-twi[ps])
+    let s2 = Simd[f64, 4].splat(-twi[2 * ps])
+    let s4 = Simd[f64, 4].splat(-twi[4 * ps])
+    let mut q: int = 0
+    while q < tv {
+        let x0 = Simd[f64, 4].load(w, xo + q)
+        let v1r = Simd[f64, 4].load(w, xo + q + t * (2 * m - 1))
+        let v1i = Simd[f64, 4].load(w, xo + q + t * 2 * m)
+        let v2r = Simd[f64, 4].load(w, xo + q + t * (4 * m - 1))
+        let v2i = Simd[f64, 4].load(w, xo + q + t * 4 * m)
+        // Z_r = x0 + 2·Σ_u Re(e^(2πi·r·u/5)·V_u), with cos(2π·e/5) = c_e
+        // and sin = s_e, e = r·u mod 5: c3 = c2, s3 = −s2, and so on.
+        let r0 = v1r + v2r
+        let r1 = (c1 * v1r - s1 * v1i) + (c2 * v2r - s2 * v2i)
+        let r2 = (c2 * v1r - s2 * v1i) + (c4 * v2r - s4 * v2i)
+        let r3 = (c2 * v1r + s2 * v1i) + (c1 * v2r - s1 * v2i)
+        let r4 = (c1 * v1r + s1 * v1i) + (c2 * v2r + s2 * v2i)
+        (x0 + (r0 + r0)).store(&w, yo + q)
+        (x0 + (r1 + r1)).store(&w, yo + q + t)
+        (x0 + (r2 + r2)).store(&w, yo + q + 2 * t)
+        (x0 + (r3 + r3)).store(&w, yo + q + 3 * t)
+        (x0 + (r4 + r4)).store(&w, yo + q + 4 * t)
+        q += lanes_f64
+    }
+    for k1 in 1..hm + 1 {
+        let w1r = Simd[f64, 4].splat(twr[k1 * st])
+        let w1i = Simd[f64, 4].splat(twi[k1 * st])
+        let w2r = Simd[f64, 4].splat(twr[2 * k1 * st])
+        let w2i = Simd[f64, 4].splat(twi[2 * k1 * st])
+        let w3r = Simd[f64, 4].splat(twr[3 * k1 * st])
+        let w3i = Simd[f64, 4].splat(twi[3 * k1 * st])
+        let w4r = Simd[f64, 4].splat(twr[4 * k1 * st])
+        let w4i = Simd[f64, 4].splat(twi[4 * k1 * st])
+        q = 0
+        while q < tv {
+            let o = xo + q
+            // k1, k1 + m and k1 + 2m are below the middle as k1 < m/2;
+            // k1 + 3m and k1 + 4m are the conjugates of 2m − k1 and m − k1.
+            let v0r = Simd[f64, 4].load(w, o + t * (2 * k1 - 1))
+            let v0i = Simd[f64, 4].load(w, o + t * 2 * k1)
+            let v1r = Simd[f64, 4].load(w, o + t * (2 * (k1 + m) - 1))
+            let v1i = Simd[f64, 4].load(w, o + t * 2 * (k1 + m))
+            let v2r = Simd[f64, 4].load(w, o + t * (2 * (k1 + 2 * m) - 1))
+            let v2i = Simd[f64, 4].load(w, o + t * 2 * (k1 + 2 * m))
+            let v3r = Simd[f64, 4].load(w, o + t * (2 * (2 * m - k1) - 1))
+            let v3i = -Simd[f64, 4].load(w, o + t * 2 * (2 * m - k1))
+            let v4r = Simd[f64, 4].load(w, o + t * (2 * (m - k1) - 1))
+            let v4i = -Simd[f64, 4].load(w, o + t * 2 * (m - k1))
+            let t1r = v1r + v4r
+            let t1i = v1i + v4i
+            let t2r = v2r + v3r
+            let t2i = v2i + v3i
+            let d1r = v1r - v4r
+            let d1i = v1i - v4i
+            let d2r = v2r - v3r
+            let d2i = v2i - v3i
+            let m1r = (v0r + c1 * t1r) + c2 * t2r
+            let m1i = (v0i + c1 * t1i) + c2 * t2i
+            let n1r = s1 * d1i + s2 * d2i
+            let n1i = s1 * d1r + s2 * d2r
+            let m2r = (v0r + c2 * t1r) + c4 * t2r
+            let m2i = (v0i + c2 * t1i) + c4 * t2i
+            let n2r = s2 * d1i + s4 * d2i
+            let n2i = s2 * d1r + s4 * d2r
+            // +i·Σ sin·d: Z_u = (m − n.r, m + n.i), Z_(5−u) the other way.
+            let z1r = m1r - n1r
+            let z1i = m1i + n1i
+            let z4r = m1r + n1r
+            let z4i = m1i - n1i
+            let z2r = m2r - n2r
+            let z2i = m2i + n2i
+            let z3r = m2r + n2r
+            let z3i = m2i - n2i
+            let at = yo + q
+            let e1 = s * (2 * k1 - 1)
+            let e2 = s * 2 * k1
+            (v0r + (t1r + t2r)).store(&w, at + e1)
+            (v0i + (t1i + t2i)).store(&w, at + e2)
+            (z1r * w1r + z1i * w1i).store(&w, at + t + e1)
+            (z1i * w1r - z1r * w1i).store(&w, at + t + e2)
+            (z2r * w2r + z2i * w2i).store(&w, at + 2 * t + e1)
+            (z2i * w2r - z2r * w2i).store(&w, at + 2 * t + e2)
+            (z3r * w3r + z3i * w3i).store(&w, at + 3 * t + e1)
+            (z3i * w3r - z3r * w3i).store(&w, at + 3 * t + e2)
+            (z4r * w4r + z4i * w4i).store(&w, at + 4 * t + e1)
+            (z4i * w4r - z4r * w4i).store(&w, at + 4 * t + e2)
+            q += lanes_f64
+        }
+    }
+}
