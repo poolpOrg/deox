@@ -28,6 +28,9 @@ struct Core[T: floating] {
     ftr: List[T]
     fti: List[T]
     vector: bool
+    // The widest instructions the lane kernels may use, chosen once
+    // here (isa_amd64.dx): 2 for AVX-512, 1 for AVX2, 0 for neither.
+    isa: int
 }
 
 fn core[T: floating](n: int) -> Core[T] {
@@ -50,7 +53,7 @@ fn core[T: floating](n: int) -> Core[T] {
             }
         }
     }
-    return Core[T]{ n: n, rs: rs, twr: twr, twi: twi, ftr: ftr, fti: fti, vector: true }
+    return Core[T]{ n: n, rs: rs, twr: twr, twi: twi, ftr: ftr, fti: fti, vector: true, isa: isa_now() }
 }
 
 // The geometry of one pass: x's real parts at xo and y's at yo, the
@@ -80,10 +83,10 @@ fn run_core[T: floating](c: Core[T], w: mut []T, b: int) {
             float => {
                 if c.vector && first(c, g, r, lanes_f64) {
                     let e = g.m - g.m % lanes_f64
-                    first_f64(c.n, c.twr[..] as []f64, c.twi[..] as []f64, c.ftr[..] as []f64, c.fti[..] as []f64, &(w as []f64), g, r, lanes_f64, e)
+                    first_f64_on(c.isa, c.n, c.twr[..] as []f64, c.twi[..] as []f64, c.ftr[..] as []f64, c.fti[..] as []f64, &(w as []f64), g, r, lanes_f64, e)
                     edges(c, &w, g, r, l, lanes_f64, e)
                 } else if c.vector && g.s >= lanes_f64 {
-                    pass_f64(c.n, c.twr[..] as []f64, c.twi[..] as []f64, &(w as []f64), g, r, l)
+                    pass_f64_on(c.isa, c.n, c.twr[..] as []f64, c.twi[..] as []f64, &(w as []f64), g, r, l)
                     tail(c, &w, g, r, l, g.s - g.s % lanes_f64)
                 } else {
                     pass(c, &w, g, r, l)
@@ -92,10 +95,10 @@ fn run_core[T: floating](c: Core[T], w: mut []T, b: int) {
             f64   => {
                 if c.vector && first(c, g, r, lanes_f64) {
                     let e = g.m - g.m % lanes_f64
-                    first_f64(c.n, c.twr[..], c.twi[..], c.ftr[..], c.fti[..], &w, g, r, lanes_f64, e)
+                    first_f64_on(c.isa, c.n, c.twr[..], c.twi[..], c.ftr[..], c.fti[..], &w, g, r, lanes_f64, e)
                     edges(c, &w, g, r, l, lanes_f64, e)
                 } else if c.vector && g.s >= lanes_f64 {
-                    pass_f64(c.n, c.twr[..], c.twi[..], &w, g, r, l)
+                    pass_f64_on(c.isa, c.n, c.twr[..], c.twi[..], &w, g, r, l)
                     tail(c, &w, g, r, l, g.s - g.s % lanes_f64)
                 } else {
                     pass(c, &w, g, r, l)
@@ -104,10 +107,10 @@ fn run_core[T: floating](c: Core[T], w: mut []T, b: int) {
             f32   => {
                 if c.vector && first(c, g, r, lanes_f32) {
                     let e = g.m - g.m % lanes_f32
-                    first_f32(c.n, c.twr[..], c.twi[..], c.ftr[..], c.fti[..], &w, g, r, lanes_f32, e)
+                    first_f32_on(c.isa, c.n, c.twr[..], c.twi[..], c.ftr[..], c.fti[..], &w, g, r, lanes_f32, e)
                     edges(c, &w, g, r, l, lanes_f32, e)
                 } else if c.vector && g.s >= lanes_f32 {
-                    pass_f32(c.n, c.twr[..], c.twi[..], &w, g, r, l)
+                    pass_f32_on(c.isa, c.n, c.twr[..], c.twi[..], &w, g, r, l)
                     tail(c, &w, g, r, l, g.s - g.s % lanes_f32)
                 } else {
                     pass(c, &w, g, r, l)

@@ -529,15 +529,15 @@ pub fn (p: RealPlan[T]) forward_with(xs: []T, bins: mut []complex.Complex[T], sc
         match type T {
             float => {
                 k1 = 1 + (h - 1) / lanes_f64 * lanes_f64
-                separate_f64(p.twr[..] as []f64, p.twi[..] as []f64, &(scratch as []f64), h, im, 1, k1)
+                separate_f64_on(p.inner.core.isa, p.twr[..] as []f64, p.twi[..] as []f64, &(scratch as []f64), h, im, 1, k1)
             }
             f64   => {
                 k1 = 1 + (h - 1) / lanes_f64 * lanes_f64
-                separate_f64(p.twr[..], p.twi[..], &scratch, h, im, 1, k1)
+                separate_f64_on(p.inner.core.isa, p.twr[..], p.twi[..], &scratch, h, im, 1, k1)
             }
             f32   => {
                 k1 = 1 + (h - 1) / lanes_f32 * lanes_f32
-                separate_f32(p.twr[..], p.twi[..], &scratch, h, im, 1, k1)
+                separate_f32_on(p.inner.core.isa, p.twr[..], p.twi[..], &scratch, h, im, 1, k1)
             }
             _     => { }
         }

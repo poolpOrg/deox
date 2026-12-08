@@ -1146,6 +1146,75 @@ three are 4095's or 45045's.
 The generic passes are the costly ones, so it shows there. Nothing is
 slower than main.
 
+### After 6b: the per-pass cost, and what did not work
+
+**Measured first.** The complex transform runs 2.7 cycles a point per
+radix-2 stage whether or not its data is in cache. At 2^20 it runs
+3.78 and at 2^22 4.66, so the cache is about 28% of 2^20's time and
+42% of 2^22's. L2 misses stay at 0.14 to 0.44 a point, so the
+prefetcher keeps up and what grows is the cost of streaming each pass.
+
+The rest of 2^20's gap to SciPy is the per-pass cost that leaves
+complex 4096 at 1.6 times SciPy. At 4096, 128k cycles a transform are
+7.8 cycles a point per radix-8 pass, about 40 instructions:
+- `vbf8_f64` takes 59% of the time, `first8_f64` 22%, and the
+  interleave and split around the transform 13%;
+- `vbf8_f64` was SSE2, xmm only. std/fft's kernels had no `@cpu`
+  attribute, so on amd64 they were compiled for the baseline, and each
+  `Simd[f64, 4]` was two 128-bit halves;
+- of its 1190 instructions, about 200 were arithmetic and about 280
+  were bounds and overflow checks on its indices.
+
+**The kernels on AVX2 and AVX-512.** scripts/fftisa.py writes
+std/fft/isa_amd64.dx. It holds every kernel of simd, first and rsimd,
+in f64 and f32, compiled again under `@cpu("avx2")` and
+`@cpu("avx2", "avx512")`, and one entry point for each that chooses by
+the plan's `isa`. The plan sets `isa` once, when it is made. The lane
+counts stay 4 and 8, so the AVX-512 forms are the same code with
+AVX-512's encodings and 32 registers.
+
+isa_other.dx is the same entry points calling the baseline, for arm64,
+wasm and the rest, which are unchanged. The operations and their order
+are the baseline's, and -ffp-contract=off (internal/target/cc.go) keeps
+every multiply and add apart under gcc and clang, as the LLVM backend's
+IR does (TestNoFPContract). So the bits are the baseline's.
+TestCpuKernels runs std/fft's every test under no mask, -avx512, -avx2
+and none, the pinned hashes among them, and all pass.
+
+Measured against main, one process, the minimum of five runs taken in
+turn, at a load average of 4.5. The times are main's then these, in µs:
+
+| n | complex f64 | real f64 | complex f32 | real f32 |
+|---:|---:|---:|---:|---:|
+| 945 | 7.54, 6.21 (1.21) | 5.27, 4.79 (1.10) | 5.60, 5.03 (1.11) | 4.72, 4.57 (1.03) |
+| 1024 | 5.16, 3.51 (1.47) | 2.82, 1.92 (1.47) | 3.02, 2.32 (1.30) | 1.89, 1.38 (1.37) |
+| 4095 | 41.35, 31.18 (1.33) | 28.30, 23.82 (1.19) | 28.68, 24.22 (1.18) | 24.36, 22.82 (1.07) |
+| 4096 | 26.18, 17.55 (1.49) | 12.53, 8.52 (1.47) | 12.78, 9.40 (1.36) | 7.24, 4.98 (1.45) |
+| 65536 | 631.62, 440.08 (1.44) | 309.74, 222.47 (1.39) | 450.29, 340.51 (1.32) | 232.54, 167.88 (1.39) |
+| 2^20 | 16457, 13434 (1.23) | 9046, 7239 (1.25) | 10860, 8529 (1.27) | 6764, 5669 (1.19) |
+
+Complex 4096 at 17.6 µs is about 1.07 times SciPy's 16.4 of 2026-11-30.
+That ratio is of a time taken at a load of 14 to 19, which flatters
+std/fft. The odd lengths gain least. Their generic passes go scalar
+where their sequences run out, and the checks are still in every
+kernel, which is the next step.
+
+**Not taken: the real passes' radices largest first.** The real passes
+take n's radices smallest first, so the last pass, with one sequence,
+which the lanes cannot take, is a generic 7 or 13. Taking them largest
+first makes that last pass a cheap radix 3. Measured against main at a
+load of 7, it was slower everywhere: 0.87 to 0.98 times over the real
+transform, its inverse, the DCT-II and the DCT-III at 945 to 45045.
+- The generic passes come first, with m small, in their k1 = 0 form,
+  which costs more a point.
+- The last radix-3 passes then run scalar over m/2 ≈ 680 values of k1,
+  which costs as much as the radix-13 pass did.
+
+The form not tried is the last generic pass in lanes across k1. For a
+fixed r its inputs are 2p apart in k1, so they are gathered, and its
+outputs interleaved by shuffles. Its twiddles would be a table of
+(p − 1)·m/2 complex values a pass, about 30 KB for 4095.
+
 ## Open questions
 
 - **Dedicated real radices.** pocketfft's real butterflies, for odd
