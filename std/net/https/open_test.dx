@@ -146,6 +146,40 @@ fn speaking(dir: string, h2: bool) -> Client! {
     return Ok
 }
 
+// A body whose reader waits read_timeout for a byte fails with
+// Timeout, over HTTP/2 and HTTP/1.1 alike, and the pauses of a reader
+// that is not waiting are not counted (hunt-18: a stalled body under
+// open waited on the caller alone).
+@test fn a_body_that_stalls_while_read_times_out_over_tls() -> ()! {
+    let dir = pki() or return Ok
+    let l = listen("127.0.0.1:0", tls.server_config(dir + "/server.pem", dir + "/server.key"))?
+    let base = f"https://localhost:{port_of(l.addr())}"
+    let turn = chan ()(1)
+    let g = task.group()
+    start_live(g, l, Live{ turn: turn })
+    for h2 in [true, false] {
+        let proto = if h2 { "HTTP/2" } else { "HTTP/1.1" }
+        let mut c = speaking(dir, h2)?
+        c.http.read_timeout = 300 * time.millisecond
+        let resp = c.open(http.request("GET", base + "/lines", "")?)?
+        let mut body = resp.into_body()
+        assert(body.next(100)? == "line 1\n", f"{proto}: the first line")
+        // Not reading for longer than the read timeout costs nothing.
+        time.sleep(500 * time.millisecond)
+        turn <- ()
+        assert(body.next(100)? == "line 2\n", f"{proto}: the second line after a pause")
+        // The third is never let go, and the reader waits for it.
+        let started = time.now()
+        match body.next(100) {
+            Ok(s)  => panic(f"{proto}: read [{s}]")
+            Err(e) => assert(e.message() == "http: timeout", f"{proto}: {e.message()}")
+        }
+        assert(time.now() - started < (3 * time.second).nanos(), f"{proto}: within the read timeout's reach")
+        c.close()
+    }
+    return Ok
+}
+
 enum Fail {
     Broke(what: string)
     Stopped(task.Error)

@@ -1280,3 +1280,75 @@ let passing_targets: [6](string, string) = [
     assert((request("GET", "http://h/a b", "")?).raw_path() == "/a%20b", "a client's request gives its path escaped")
     return Ok
 }
+
+// A server that answers with a head, then the given pieces, one every
+// 100 ms, then holds the connection open, saying nothing more.
+fn dripper(l: net.Listener, head: string, pieces: List[string]) {
+    let conn = l.accept() or return
+    let mut r = io.buffered(conn)
+    loop {
+        let (line, found) = r.read_until('\n', 4096) or break
+        if !found || line == "\r" { break }
+    }
+    discard r.source().write(head)
+    for p in pieces {
+        time.sleep(100 * time.millisecond)
+        discard r.source().write(p)
+    }
+    time.sleep(3 * time.second)
+}
+
+fn trickling(head: string, pieces: List[string]) -> (string, task.Group) {
+    let l = net.listen("127.0.0.1:0") or panic("listen")
+    let addr = l.addr()
+    let g = task.group()
+    let mut listener = Some(l)
+    let (h, ps) = (head, pieces)
+    g.start(fn() { if let Some(l) = listener.take() { dripper(l, h, ps) } })
+    return (addr, g)
+}
+
+// A body open returned that stalls while its reader waits fails with
+// Timeout at read_timeout; one that keeps coming is read whole, however
+// long it takes (hunt-18: a stalled body under open waited on the
+// caller alone).
+@test fn opens_body_is_held_to_the_read_timeout() -> ()! {
+    let mut c = client()
+    c.read_timeout = 300 * time.millisecond
+    // Ten bytes announced, two sent, then nothing.
+    let (stalled, s1) = trickling("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n", ["ab"])
+    let inc = c.open(request("GET", f"http://{stalled}/", "")?)?
+    let Incoming{ status: _, reason: _, headers: _, body, max_body: _ } = inc
+    let mut b = body
+    let t0 = time.now()
+    let mut got = ""
+    loop {
+        match b.next(100) {
+            Ok(p)  => {
+                if p.len() == 0 { panic("the body ended") }
+                got.push(p)
+            }
+            Err(e) => {
+                assert(e.message() == "http: timeout", e.message())
+                break
+            }
+        }
+    }
+    assert(got == "ab" && time.now() - t0 < 3000000000, f"read [{got}] before the timeout")
+    // Ten bytes, one every 100 ms: a second in all, past three read
+    // timeouts, and never a gap that reaches one.
+    let mut pieces = [string][]
+    for _ in 0..10 { pieces.push("x") }
+    let (steady, s2) = trickling("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n", pieces)
+    let inc2 = c.open(request("GET", f"http://{steady}/", "")?)?
+    assert(inc2.text()? == "xxxxxxxxxx", "a body that keeps coming")
+    // With no timeout of its own, the read timeout still holds.
+    c.timeout = 0 as time.Duration
+    let (stalled3, s3) = trickling("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n", ["ab"])
+    let inc3 = c.open(request("GET", f"http://{stalled3}/", "")?)?
+    match inc3.text() {
+        Ok(t)  => panic(f"read [{t}]")
+        Err(e) => assert(e.message() == "http: timeout", e.message())
+    }
+    return Ok
+}
