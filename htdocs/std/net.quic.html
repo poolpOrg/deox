@@ -1370,14 +1370,16 @@ next secret, and the same header protection key.</p>
 <div class="method">
 <pre>pub fn (k: mut <a href="#Keys">Keys</a>) wipe()</pre>
 <p>Wipes the strings these keys hold where they lie: the secret, the
-AEAD key, the IV, the header protection key, and the ChaCha20 keys
-of a ChaCha20 suite. Called once a level&#39;s keys are dropped (§4.9),
-and on a phase let go after a key update. Every string here is a
-buffer of its own, made by keys() or next(); a wipe that cannot
-reach one is a copy that escaped, and panics. Not wiped: the key
-schedules inside the AES ciphers of an AES suite (aes.Cipher and
-aesgcm.Cipher), which wait on how std&#39;s keyed types are to be
-wiped.</p>
+AEAD key, the IV and the header protection key, which are also all
+ChaCha20 works from in a ChaCha20 suite. Called once a level&#39;s keys
+are dropped (§4.9), and on a phase let go after a key update. Every
+string here is a buffer of its own, made by keys() or next(); a wipe
+that cannot reach one is a copy that escaped, and panics. The AES
+ciphers of an AES suite are not wiped here: each is in a box that
+copies of the Keys share, zeroed when its last holder lets it go,
+all but the wide instructions&#39; schedule and GHASH&#39;s wide powers
+(aesgcm_hw), which wait on how std&#39;s keyed types are to be wiped
+(docs/threat-model.md).</p>
 </div>
 <h4 id="Keys.nonce"><a href="#Keys.nonce">fn (Keys) nonce</a></h4>
 <div class="method">
