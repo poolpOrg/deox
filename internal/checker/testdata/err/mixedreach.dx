@@ -14,7 +14,7 @@ fn strs(n: int) -> List[string] {
 
 fn mk(n: int) -> P { return P{ name: f"p{n}", items: strs(n) } }
 
-fn first(xs: List[string]) -> borrow string { return xs[0] }
+fn first(xs: List[string]) -> string { return xs[0] }
 
 fn reach(xs: List[string], p: P, c: bool) {
     let whole = if c { xs } else { strs(3) }                 // a value: the let takes a copy (ok/mixedarms.dx)

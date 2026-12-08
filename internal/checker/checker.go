@@ -895,6 +895,8 @@ func (c *Checker) checkPackage(p *pkg) {
 		}
 	}
 	c.checkRecursive()
+	// A written borrow the body says (lies.go, part 3b).
+	c.writtenLies(p)
 	c.checkInstantiationCycles(p)
 	c.sayFaults()
 	// Pass 6: kernels and what they reach (kernel.go), and effects,
