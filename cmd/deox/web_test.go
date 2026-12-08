@@ -209,10 +209,18 @@ import "web"
 fn main() -> Result[(), Error] {
     let c = chan int()
     let g = task.group()
+    // Each task wakes a fixed time after one instant, 300, 200 and
+    // 100 ms for 0, 1 and 2, whenever it started: a task the runner
+    // starts late sleeps that much less, so the order is the deadlines'
+    // and not the start times' (it once read 201 on a loaded runner
+    // when each slept 20 ms steps from its own start). The 100 ms steps
+    // leave a task that much room to start late.
+    let start = time.now()
     for i in 0..3 {
         let tx = c
         g.start(fn() {
-            time.sleep(time.milliseconds(20 * (3 - i)))
+            let wake = time.milliseconds(100 * (3 - i)) - time.since(start)
+            if wake > time.milliseconds(0) { time.sleep(wake) }
             tx <- i
         })
     }
@@ -426,10 +434,18 @@ import "time"
 fn main() {
     let c = chan int()
     let g = task.group()
+    // Each task wakes a fixed time after one instant, 300, 200 and
+    // 100 ms for 0, 1 and 2, whenever it started: a task the runner
+    // starts late sleeps that much less, so the order is the deadlines'
+    // and not the start times' (it once read 201 on a loaded runner
+    // when each slept 20 ms steps from its own start). The 100 ms steps
+    // leave a task that much room to start late.
+    let start = time.now()
     for i in 0..3 {
         let tx = c
         g.start(fn() {
-            time.sleep(time.milliseconds(20 * (3 - i)))
+            let wake = time.milliseconds(100 * (3 - i)) - time.since(start)
+            if wake > time.milliseconds(0) { time.sleep(wake) }
             tx <- i
         })
     }

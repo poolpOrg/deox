@@ -906,6 +906,31 @@ func TestPrograms(t *testing.T) {
 			wantOut: "square 2\nradius -1 sq true circle false\npeek -1\ncircle 3 c1\nradius 3 sq false circle true\npeek -1\nother\nradius -1 sq false circle false\npeek 7\nkept 1 c1\nnamed square 5\nnamed circle n2\ncircle 4 lent\nsquare 9\nparse error at 3\nother: reading: bad line 4\ndrop res 7\n",
 		},
 		{
+			// Two operands that may both trap stay in written order: the
+			// overflowing add, written first, panics first (pin, codeFree).
+			file:      "pinorder1.dx",
+			dir:       "testdata",
+			wantOut:   "before\n",
+			wantExit:  -1,
+			wantPanic: "integer overflow",
+		},
+		{
+			// The other way round: the shift by a count of 64 panics first.
+			file:      "pinorder2.dx",
+			dir:       "testdata",
+			wantOut:   "before\n",
+			wantExit:  -1,
+			wantPanic: "shift count out of range",
+		},
+		{
+			// A call that changes a global, beside a wrapping op and a
+			// constant shift that read it: the written order holds; and
+			// 128-bit wrapping ops, which stay pinned (codeFree).
+			file:    "pinkept.dx",
+			dir:     "testdata",
+			wantOut: "26 116 111 33\n9 18446744073709551614\n",
+		},
+		{
 			// The early-exit matrix (earlyexit_test.go): each shape, way
 			// out and kind of operand; its drops are compared with the
 			// LLVM backend's line for line in TestLLVMBackend.
@@ -2272,6 +2297,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/constoption.dx", must: true},
 		{file: "../checker/testdata/ok/simdhalf.dx", must: true},
 		{file: "../checker/testdata/ok/simdsecret.dx", must: true},
+		{file: "../checker/testdata/ok/simdfirst.dx", must: true},
 		{file: "../checker/testdata/ok/halfparse.dx", must: true},
 		{file: "../checker/testdata/ok/floatbits.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},

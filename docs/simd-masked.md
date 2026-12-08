@@ -1,0 +1,217 @@
+# Masked loads and stores for Simd: a design sketch
+
+Status: built, but for the AES-GCM tail that asked for it. Steps 1 to 4
+of "How it would be built" are done; step 5, stitching seal512's and
+open512's tail at full width, is the next user's.
+
+## Why
+
+At 1400 bytes, AES-GCM's seal takes 1.8 times OpenSSL's time on Zen 5
+with AES-128. About half of its 1115 cycles go to the 376 bytes left
+after two 512-byte turns:
+- **Before this**, those bytes went through gcm128, four blocks a turn
+  on xmm, each partial block copied byte by byte into a zeroed
+  `[16]u8`: about 480 cycles.
+- **The parked tail512** (branch poolpOrg/1248-aesgcm-tail) copies the
+  edge vectors into a zeroed `[512]u8` and masks from a 192-byte table:
+  about 410 cycles.
+- **A tail stitched at full width**, as OpenSSL ends its loop with
+  `vmovdqu8` under a k register, would take about 150. That brings the
+  seal to about 785 cycles, about 1.27 times OpenSSL.
+
+The figures are the gpu lane's.
+
+deox could not express that tail. `Simd[T, N].load(xs, i)` needs
+`i + N <= xs.len()`, and nothing loaded part of a vector, as a `Simd`
+method or as a `cpu.` intrinsic.
+
+## What there was
+
+- **Loads and stores** (docs/simd.md, step 3): `Simd[T, N].load(xs, i)`
+  and `v.store(&ys, i)`, with one bounds check `i + N <= len`, proven
+  away in the usual loop shapes (`lanes` in internal/checker/bounds.go).
+  C lowers both to `__builtin_memcpy` of the whole vector, LLVM to a
+  vector load or store.
+- **Masks**: `Mask[T, N]` came from the comparisons and has `& | ^ !`,
+  `any`, `all`, `count`, `first`, `bits` and `choose`. No mask could be
+  built from a count.
+- **`@cpu("avx512")`** enables avx512f, avx512bw and avx512vl for the
+  function (internal/cgen/cpu.go), so byte-masked moves of 128, 256 and
+  512 bits are there wherever seal512 runs.
+
+## The surface
+
+Three builtins in std/prelude/simd.dx, each taking a count. No form
+takes an arbitrary Mask.
+
+```
+/// The n elements of xs from i, xs[i..i + n], in lanes 0..n, and zero
+/// in lanes n..N.
+@noalloc @noblock @builtin pub fn Simd[T, N].load_first(xs: []T, i: int, n: int) -> Simd[T, N]
+/// Writes lanes 0..n to ys[i..i + n]; ys[i + n..] is left as it was.
+@noalloc @noblock @builtin pub fn (v: Simd[T, N]) store_first(ys: mut []T, i: int, n: int)
+/// A mask with lanes 0..n set and the rest clear.
+@noalloc @noblock @builtin pub fn Mask[T, N].prefix(n: int) -> Mask[T, N]
+```
+
+**Bounds rule.**
+- The count is checked first, `0 <= n <= N`, as unsigned so that a
+  negative n fails too. A failure traps with "lane count out of range".
+- Then `i + n <= xs.len()`, written as load's is so that it cannot
+  wrap, with the index's message, "index out of range".
+- A constant n outside `0..N` is an error at the call, for all three.
+  So are constants i and n that put a lane past a fixed array's end.
+- The bounds pass proves `i + n <= len`, and drops that check, in
+  three shapes (in C only at a call in a `@cpu("avx512")` function:
+  elsewhere the builtin keeps both checks, and with them the body that
+  holds the `-cpu=x86-64-v4` move). Each relies on the count's check,
+  which stays:
+  - a fact that would prove a load of N lanes at i;
+  - n written `xs.len() - i`, with i a local known to be at least zero
+    (the tail's shape);
+  - constants on a fixed array.
+- `n == N` is a whole load. `n == 0` reads nothing and gives zero.
+
+**Lanes not loaded are zero.** GHASH pads the last block with zeros. A
+zeroing load gives that for free, where "unspecified" would cost every
+caller a mask. It is also the only definition the scalar fallback can
+reproduce bit for bit.
+
+**The tail as AES-GCM needs it.**
+- The whole vectors use `load` and `store`.
+- The last vector with data uses `load_first(data, at, n)` and
+  `store_first(&out, at, n)`, with n = r mod 64 for a tail of r bytes.
+- Opening: the zeroed load is already GHASH's padded input.
+- Sealing: GHASH's input is `Mask[u8, 64].prefix(n).choose(c, zero)`,
+  one masked move.
+- The tag is a whole block and needs no mask.
+
+**Secrets.** `T` may be a secret lane (`Simd[Secret[u8], 64]`), and
+the three are among the operations of secret lanes
+(`secretLaneOps`). `n` and `i` are public `int`s, as an index is. The
+count and the address depend only on public lengths, which every
+AEAD's are. No lowering branches on or indexes by lane data.
+
+## What each backend emits
+
+The rule for every form: **never read or write outside `[i, i + n)`**.
+That excludes the "the page is mapped anyway" over-read, for three
+reasons:
+- it is undefined behaviour in C;
+- ASan reports it;
+- under wasm it traps at the end of linear memory.
+
+| where | load_first / store_first | prefix(n) |
+|---|---|---|
+| C, a `@cpu("avx512")` function on amd64, a vector of 16, 32 or 64 bytes | `vmovdqu8 {k}{z}` / `vmovdqu8 {k}`, inline at the call | a loop, `i < n` |
+| C, a program built with `-cpu=x86-64-v4` | the same, in the builtin's body, under `__AVX512BW__` | the same |
+| C, anywhere else (SSE, AVX2, arm64, wasm, tcc, the portable form) | a zeroed vector, then `memcpy` of `n * sizeof(T)` / `memcpy` from the vector | the same |
+| LLVM | a zeroed vector, then `llvm.memcpy` of `n * size` / `llvm.memcpy` from the vector | `icmp ult <0, 1, ..> , splat(n)` |
+
+- **Any lane type is moved as bytes.** The masked move is always the
+  byte form, `__builtin_ia32_loaddquqi{128,256,512}_mask` and its
+  store, with the mask `(1 << n * sizeof(T)) - 1` (all ones at 64
+  bytes). gcc and clang share those builtins' names; each takes the
+  pointer under its own type, so the C passes a `void *`. A vector of
+  another size (8 bytes, or 128) takes the copy.
+- **Why inline at the call.** A Simd builtin is compiled once, without
+  the `@cpu` function's target, and inlined into it: a test of
+  `__AVX512BW__` in its body cannot see the caller's features.
+  `simdFirstCall` (internal/cgen/simd.go) writes the checks and the
+  move at the call instead, in a function whose `@cpu` mask has
+  avx512 (body.go, beside `simdLanesProven`).
+- **LLVM takes the copy.** The IR is written before the program's
+  `-cpu` is known (cmd/deox adds `target-cpu` after cgen). On a target
+  without masked moves LLVM expands `llvm.masked.load` one lane at a
+  time (ScalarizeMaskedMemIntrin): 64 branches for `u8`. A
+  `@cpu("avx512")` function is in the C unit under both backends
+  (llvm.go, `CpuTests`), so the tail that matters gets the masked move
+  either way.
+- **AVX2's `vpmaskmovd/q`** for 32- and 64-bit lanes is not used: the
+  AES-GCM tail is bytes, and the copy is the fallback there too.
+- **SVE** (`ld1` with a `whilelo` predicate) would be the natural
+  arm64 form, but SVE is not a deox target. NEON takes the copy.
+
+## Sanitizers and constant time
+
+- **ASan.** The copy reads exactly n elements, so a slice ending at
+  the end of a heap block is not reported. Clang turns the masked-move
+  builtins into `llvm.masked.load` and `llvm.masked.store`, which its
+  ASan checks on the enabled lanes only; GCC's reports nothing for them
+  either. TestSimdFirstEdge runs every n at a block's end
+  under both, and plants a whole-vector `load` at the same spot, which
+  each must report, so that the test can see an over-read.
+- **MSan** (TestCtMsan). Enabled lanes carry the source's shadow and
+  the zero lanes are clean. The fixtures `masked_lanes_are_quiet`
+  (the copy) and `masked_moves_are_quiet` (`@cpu("avx512")`, where the
+  CPU has it) run a poisoned tail through the three calls and must not
+  be reported. A branch planted on a loaded lane is reported, so the
+  shadow does pass through the masked move.
+- **Constant time.** The masked move's timing depends on n, which is
+  public, and not on the data. The copy branches only on n.
+
+## How it would be built
+
+1. **The prelude and the checker.** The three builtins; the count
+   error; the bounds shapes; secret lanes.
+
+   *Done.* std/prelude/simd.dx declares them. internal/checker/bounds.go
+   reads load_first and store_first in `lanes`, beside load and store
+   (`lanesCall`, `lanesArgs`), and `prefixCount` refuses a constant
+   count for prefix; a store_first's `&ys` keeps what is known of
+   `ys`'s length, as store's does. internal/checker/simd.go adds the
+   three to `secretLaneOps`, and caps_roots.go classifies them. Tests:
+   err/simd.dx (constant counts, constants past an array), and
+   TestSimdFirstProven (the three proven shapes, and an n of its own
+   that is not).
+2. **C.** The checks, then the masked move or the copy.
+
+   *Done.* `simdBuiltin`'s load_first and store_first (the copy, or
+   the move under `__AVX512BW__`), `maskedMoveC`, `simdFirstCall` for a
+   `@cpu("avx512")` caller, and prefix's loop. Test: TestSimdFirstEdge
+   objdumps the `@cpu` functions under gcc and clang and finds
+   `vmovdqu8` under a k register, zeroing for the load.
+3. **LLVM.** The copy, and prefix as a compare.
+
+   *Done.* `simdLoadFirst`, `simdStoreFirst` and `firstAt` in
+   internal/cgen/llvmsimd.go, and prefix in `maskOp`.
+   TestSimdFirstEdge checks the IR copies `n * size` bytes and has no
+   masked intrinsic.
+4. **Tests across the forms.**
+
+   *Done.*
+   - ok/simdfirst.dx runs every n from 0 to N at every offset of a
+     131-element slice, for u8 to i64, f32 and f64, at 8, 16, 32 and 64
+     bytes, against a scalar loop: the lanes past n read zero, the
+     elements past i + n are untouched, `prefix(n).bits()` is n ones;
+     and the three on secret lanes. TestSimdLowerings builds it with
+     gcc and clang, vectors and portable; TestLLVMBackend runs it.
+   - TestSimdTraps: a count above N or below zero for each of the
+     three, i past the end, i below zero, and i + n that would wrap,
+     in the vector, portable and LLVM forms.
+   - TestSimdFirstEdge: every n against a page whose next page is
+     `PROT_NONE`, and against a heap block's end, plain and under ASan,
+     with gcc and clang, the AVX-512 forms included where the host has
+     them.
+   - TestCtMsan's fixtures, above.
+5. **The AES-GCM tail.** seal512 and open512 take their last vector
+   with load_first and store_first, and GHASH's input with prefix.
+   Test: paths_test over every length from 0 to 1600 through the
+   512-bit tail, against the reference; the bench line at 1400 bytes.
+
+## What was not built
+
+- **Loads and stores driven by an arbitrary Mask.** A non-prefix mask
+  needs a bound per lane, which the bounds pass cannot prove, and no
+  user asks for one. It can be added on top later.
+- **A `cpu.maskz_loadu8`-style intrinsic.** It would be one target, one
+  width and `unsafe`-adjacent, and it would add nothing over the
+  portable form, which lowers to the same instruction.
+- **An over-reading fast path** (an aligned load that stays inside the
+  page): ASan, wasm and C's rules all forbid it.
+- **The masked move in the IR under `-cpu=x86-64-v4`**, and in a
+  `@clones("x86-64-v4")` copy. Both take the copy for now: the first
+  needs cgen to know the level, the second a call-site form per clone.
+- **SVE or RISC-V predication:** no such target.
+- **Gathers and scatters**, and **`simd.chunks`**: open questions in
+  docs/simd.md, not needed for the tail.

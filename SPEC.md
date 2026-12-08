@@ -302,6 +302,11 @@ fail, which changes nothing a program can observe. The proofs are:
   array, or by a constant `v` of at most that length less `N`. The
   slice is `xs`, `&xs`, or a whole view of one, `xs[..]` or `&xs[..]`;
   a store's `&xs` changes `xs`'s elements and not its length.
+  `load_first(xs, v, n)` and `store_first(&xs, v, n)` reach `n` of the
+  lanes and always check `0 <= n <= N`; `v + n <= xs.len()` is proven by
+  a fact that would prove `N` lanes, by `n` written `xs.len() - v`, or
+  by constants on a fixed array, and a constant `n` outside `0..N` is an
+  error.
 
 What a test says holds from the test to the first statement that could
 change `v` or the length of `xs`: an assignment to either, `&v` or
@@ -1779,7 +1784,12 @@ language pleasant to write.
   checked. `Simd[T, N].load(xs, i)` reads `xs[i..i + N]` from a slice of
   `T` and `v.store(&ys, i)` writes it, each with one check,
   `i + N <= len`, which traps as an index does and goes where the
-  source proves it (§2.6). `arr as Simd[T, N]` converts from `[N]T` and `v as [N]T`
+  source proves it (§2.6). `Simd[T, N].load_first(xs, i, n)` reads
+  `xs[i..i + n]` into lanes `0..n` and zeroes the rest, and
+  `v.store_first(&ys, i, n)` writes lanes `0..n` to `ys[i..i + n]`;
+  neither touches an element past `i + n`. `n` outside `0..N` traps
+  with "lane count out of range". `Mask[T, N].prefix(n)` sets lanes
+  `0..n`. `arr as Simd[T, N]` converts from `[N]T` and `v as [N]T`
   back; `v as Simd[U, N]` converts each lane under §4.4, trapping where one
   does not fit, and `truncate` and `saturate` are named on the type. A
   number beside a vector is refused with the splat to write, `v *
