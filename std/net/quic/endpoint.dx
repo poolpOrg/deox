@@ -163,6 +163,8 @@ enum Req {
     Watch(id: u64, reply: chan ())
     SendDatagram(data: string, reply: chan Result[(), DatagramError])
     RecvDatagram(reply: chan Result[string, ConnError])
+    // The protocol's counts and queues, for Conn.debug_report.
+    Stats(reply: chan string)
     Migrate(sock: net.Udp, reply: chan Result[(), string])
     Close(code: u64, reason: string)
 }
@@ -194,9 +196,25 @@ pub struct Conn {
     // A client's: the tasks of its socket and its protocol. A server's
     // are its listener's.
     tasks: task.Group
+    // Its socket's counts: a client's own, a server's its listener's.
+    wire: Wire
 }
 
 fn never() -> chan () => chan ()(1)
+
+// What this connection's socket and protocol did with their datagrams,
+// for a test that waited too long: the counts, the queues, and whether
+// a receiver waits. Not an API.
+fn (c: Conn) debug_report() -> string {
+    let mut out = c.wire.format()
+    let reply = chan string(1)
+    if !c.post(Req.Stats(reply: reply)) { return out + "; its task is gone" }
+    select {
+        r = <-reply                   => out = out + "; " + (r or "no answer")
+        <-time.after(1 * time.second) => out = out + "; its task did not answer within a second"
+    }
+    return out
+}
 
 /// Has every wait on this copy of the connection end with Cancelled
 /// when stop receives or closes, as net.Conn.set_stop does a read.
@@ -660,7 +678,31 @@ fn (o: Outlet) poke() {
 // hands each datagram that arrives to deliver, until quit closes. A
 // socket that comes on rebind takes the place of the one it has, which
 // is closed (Conn.migrate).
-fn socket_task(s: mut net.Udp, deliver: chan Dgram, o: Outlet, quit: chan (), rebind: chan net.Udp) {
+// What a socket did with its datagrams, counted for the tests' reports
+// (Conn.debug_report): copies share the counts. Not an API: what a
+// datagram that never arrived met on the way is all it is for.
+struct Wire {
+    // Sent, and sends the system refused.
+    sent: sync.AtomicInt
+    send_failed: sync.AtomicInt
+    // Received, and dropped because the connection's inbox was full.
+    received: sync.AtomicInt
+    inbox_full: sync.AtomicInt
+    // A listener's: for no connection of its, and not a new one; and
+    // whose header did not parse.
+    unrouted: sync.AtomicInt
+    unparsed: sync.AtomicInt
+}
+
+fn wire() -> Wire {
+    return Wire{ sent: sync.atomic(0), send_failed: sync.atomic(0), received: sync.atomic(0), inbox_full: sync.atomic(0), unrouted: sync.atomic(0), unparsed: sync.atomic(0) }
+}
+
+fn (w: Wire) format() -> string {
+    return f"socket: sent {w.sent.load()}, send failed {w.send_failed.load()}, received {w.received.load()}, dropped for a full inbox {w.inbox_full.load()}, unrouted {w.unrouted.load()}, unparsed {w.unparsed.load()}"
+}
+
+fn socket_task(s: mut net.Udp, deliver: chan Dgram, o: Outlet, quit: chan (), rebind: chan net.Udp, w: Wire) {
     s.set_stop(o.nudge)
     loop {
         select {
@@ -679,7 +721,10 @@ fn socket_task(s: mut net.Udp, deliver: chan Dgram, o: Outlet, quit: chan (), re
             select {
                 d = <-o.out => {
                     let g = d or break
-                    discard s.send_to(g.data, g.from)
+                    match s.send_to(g.data, g.from) {
+                        Ok(_)  => { discard w.sent.add(1) }
+                        Err(_) => { discard w.send_failed.add(1) }
+                    }
                 }
                 _ => {
                     break
@@ -694,9 +739,10 @@ fn socket_task(s: mut net.Udp, deliver: chan Dgram, o: Outlet, quit: chan (), re
         }
         match s.recv_from(65536) {
             Ok((data, from)) => {
+                discard w.received.add(1)
                 select {
                     deliver <- Dgram{ data: data, from: from } => {}
-                    _ => {}
+                    _ => discard w.inbox_full.add(1)
                 }
             }
             Err(e)           => {
@@ -766,6 +812,8 @@ struct Registry {
     handshaking: sync.AtomicInt
     // For the tests: each datagram a connection sends, as it sends it.
     watch: Watch?
+    // The listener's socket's counts, which its connections report.
+    wire: Wire
 }
 
 // A test's view of a listener's connections: each datagram one sends
@@ -1081,6 +1129,7 @@ fn take_req(m: mut Machine, w: mut Waits, r: Req) {
             }
         }
         RecvDatagram(reply)       => w.datagrams.push(reply)
+        Stats(reply)              => reply <- f"connection: {m.stats.format()}; DATAGRAMs queued in {m.dgram_in.len()}, out {m.dgram_out.len()}; receivers waiting {w.datagrams.len()}; complete {m.complete}, closing {m.closing()}"
         Migrate(sock, reply)      => {
             match m.migrate() {
                 Ok(_)    => {
@@ -1221,13 +1270,13 @@ fn fail_all(w: mut Waits, why: ConnError) {
     w.stops.clear()
 }
 
-fn new_conn() -> (Conn, chan Req, chan (), chan (), chan (), sync.Mutex[Info]) {
+fn new_conn(w: Wire) -> (Conn, chan Req, chan (), chan (), chan (), sync.Mutex[Info]) {
     let reqs = chan Req(64)
     let gone = chan ()(1)
     let ready = chan ()(1)
     let done = chan ()(1)
     let info = sync.mutex(Info{ alpn: "", remote: "", established: false, retried: false, resumed: false, closure: None })
-    let c = Conn{ reqs: reqs, gone: gone, ready: ready, done: done, info: info.copy(), stop: never(), tasks: task.group() }
+    let c = Conn{ reqs: reqs, gone: gone, ready: ready, done: done, info: info.copy(), stop: never(), tasks: task.group(), wire: w }
     return (c, reqs, gone, ready, done, info)
 }
 
@@ -1437,7 +1486,8 @@ fn start_peer(peer: string, c: ClientConfig, lim: Limits) -> Result[(Conn, chan 
         Ok(s)  => s
         Err(e) => return Err(ConnError.Io(err: e))
     }
-    let (conn, reqs, gone, ready, done, info) = new_conn()
+    let w = wire()
+    let (conn, reqs, gone, ready, done, info) = new_conn(w.copy())
     let inbox = chan Dgram(256)
     let quit = chan ()(1)
     let o = outlet()
@@ -1449,7 +1499,7 @@ fn start_peer(peer: string, c: ClientConfig, lim: Limits) -> Result[(Conn, chan 
     let stopped = quit
     let rebind = chan net.Udp(1)
     let rb = rebind
-    conn.tasks.start(fn() { socket_task(&udp, deliver, outlet, stopped, rb) })
+    conn.tasks.start(fn() { socket_task(&udp, deliver, outlet, stopped, rb, w) })
     let mut setup = Some(Setup.Client(cfg: c, addr: addr, lim: lim))
     let to_gone = gone
     let to_ready = ready
@@ -1498,7 +1548,7 @@ fn listen_watched(addr: string, cfg: ServerConfig, lim: Limits, retry_after: int
     let local = sock.addr()
     let accepted = chan Conn(64)
     let quit = chan ()(1)
-    let reg = Registry{ table: sync.mutex(table()), handshaking: sync.atomic(0), watch: watch }
+    let reg = Registry{ table: sync.mutex(table()), handshaking: sync.atomic(0), watch: watch, wire: wire() }
     let kept = reg.copy()
     let tasks = task.group()
     let mut slot = Some((sock, cfg))
@@ -1593,7 +1643,8 @@ fn listen_task(sock: net.Udp, cfg: ServerConfig, lim: Limits, retry_after: int, 
     let deliver = inbox
     let outlet = o
     let stopped = quit
-    kids.start(fn() { socket_task(&udp, deliver, outlet, stopped, chan net.Udp(1)) })
+    let lw = reg.wire.copy()
+    kids.start(fn() { socket_task(&udp, deliver, outlet, stopped, chan net.Udp(1), lw) })
     let minter = Minter{ key: rand.bytes(32) }
     // The keys its connections' tickets are sealed with: the config's,
     // or one of the listener's own, which its tickets end with.
@@ -1620,13 +1671,16 @@ fn listen_task(sock: net.Udp, cfg: ServerConfig, lim: Limits, retry_after: int, 
         }
         let h = match parse_header(dg.data, 0, local_cid_len) {
             Ok(h)  => h
-            Err(_) => continue
+            Err(_) => {
+                discard reg.wire.unparsed.add(1)
+                continue
+            }
         }
         let target = reg.table.get(fn(t) -> chan Dgram? { return t.conns.get(h.dcid) })
         if let Some(ch) = target {
             select {
                 ch <- dg => {}
-                _        => {}
+                _        => discard reg.wire.inbox_full.add(1)
             }
             continue
         }
@@ -1637,7 +1691,10 @@ fn listen_task(sock: net.Udp, cfg: ServerConfig, lim: Limits, retry_after: int, 
             o.poke()
             continue
         }
-        if h.kind != PacketType.Initial || dg.data.len() < datagram_size || h.dcid.len() < 8 { continue }
+        if h.kind != PacketType.Initial || dg.data.len() < datagram_size || h.dcid.len() < 8 {
+            discard reg.wire.unrouted.add(1)
+            continue
+        }
         let now = time.now()
         // An Initial sent again to a connection that gave up.
         if reg.table.get(fn(t) -> bool { return t.is_retired(h.dcid, now) }) { continue }
@@ -1662,7 +1719,7 @@ fn listen_task(sock: net.Udp, cfg: ServerConfig, lim: Limits, retry_after: int, 
         let mut ps = params()
         ps.max_datagram_frame_size = cfg.params.max_datagram_frame_size
         let sc = ServerConfig{ chain: chain, key: cfg.key.clone(), alpn: cfg.alpn, params: ps, ticket_keys: ticket_keys, early_data: cfg.early_data }
-        let (conn, reqs, gone, ready, done, info) = new_conn()
+        let (conn, reqs, gone, ready, done, info) = new_conn(reg.wire.copy())
         let cinbox = chan Dgram(256)
         reg.table.lock(fn(t) { t.conns.insert(h.dcid, cinbox) })
         discard reg.handshaking.add(1)

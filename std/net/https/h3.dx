@@ -284,8 +284,10 @@ enum Dialed {
 
 // A QUIC connection to authority, "host:port" as Alt-Svc gave it, under
 // the client's policy: the authority's addresses the policy allows,
-// net.Allow.allowed's, dialed by address with quic.dial_ip_until, each
-// in turn until one completes its handshake or stop fires
+// net.Allow.allowed's, dialed by address with quic.dial_ips_until,
+// raced as a dial by name races a name's addresses, so that a dead
+// first address does not take all of http3_timeout, until one
+// completes its handshake or stop fires
 // (docs/net-ip-classification.md, step 6). The authority is checked
 // as the origin is, since an advertisement may name another host.
 fn quic_allowed(a: net.Allow, authority: string, cfg: quic.ClientConfig, stop: chan ()) -> Dialed {
@@ -297,14 +299,7 @@ fn quic_allowed(a: net.Allow, authority: string, cfg: quic.ClientConfig, stop: c
         Err(e)  => return Allowed(outcome: Err(quic.ConnError.Io(err: e)))
     }
     if ips.len() == 0 { return Refused }
-    let mut last: Result[quic.Conn, quic.ConnError]? = None
-    for ip in ips {
-        match quic.dial_ip_until(ip, port, cfg.copy(), stop) {
-            Ok(conn) => return Allowed(outcome: Ok(conn))
-            Err(e)   => last = Some(Err(e))
-        }
-    }
-    return Allowed(outcome: last or panic("https: an address was dialed"))
+    return Allowed(outcome: quic.dial_ips_until(ips, port, cfg, stop))
 }
 
 // What a failed exchange over HTTP/3 means: the connection is not used
