@@ -32,6 +32,27 @@ fn secret() -> string => bytes(7, 32)
     assert(defined(x ^ 3) == 42, "a value marked, computed on and made public")
 }
 
+// A secret tail through load_first, Mask.prefix and store_first, at a
+// public offset and count: no report (docs/simd-masked.md).
+@test fn masked_lanes_are_quiet() {
+    let s = secret()
+    let mut buf: List[u8] = List.filled(s.len(), 0 as u8)
+    for i in 0..s.len() { buf[i] = undefined(s[i]) }
+    assert(defined(tail(buf[..], 13)) != 0, "some byte differs from 0x5a")
+}
+
+// The last n bytes of xs, the rest of the vector 0x5a, through the
+// three calls, then folded without a branch.
+fn tail(xs: []u8, n: int) -> u8 {
+    let v = Simd[u8, 16].load_first(xs, xs.len() - n, n)
+    let w = Mask[u8, 16].prefix(n).choose(v, Simd[u8, 16].splat(0x5a))
+    let mut out: List[u8] = List.filled(16, 0x5a as u8)
+    w.store_first(&out[..], 0, n)
+    let mut acc: u8 = 0
+    for i in 0..16 { acc |= out[i] ^ 0x5a }
+    return acc
+}
+
 // A branch on a poisoned byte, with a call on one side, which the
 // compiler cannot turn into a conditional move.
 @test fn leaks_by_branch() {

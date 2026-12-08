@@ -40,6 +40,11 @@ fn lanes(a: [8]f32, small: [2]f32) {
     let mut b = a
     Simd[f32, 8].splat(1.0).store(&b[..], 1)        // ERROR "store at 1 is out of range: its 8 lanes are b[1..9], and b has 8 elements; the last 8 start at 0"
     discard Simd[f32, 4].load(small, 0)             // ERROR "load at 0 is out of range: small has 2 elements, fewer than the 4 lanes"
+    discard Simd[f32, 4].load_first(a, 6, 2)
+    discard Simd[f32, 4].load_first(a, 6, 3)        // ERROR "load_first of 3 lanes at 6 is out of range: a has 8 elements"
+    discard Simd[f32, 4].load_first(a, 0, 5)        // ERROR "load_first of 5 lanes, and the vector has 4: the count is 0 to 4"
+    Simd[f32, 4].splat(1.0).store_first(&b[..], 0, -1) // ERROR "store_first of -1 lanes, and the vector has 4: the count is 0 to 4"
+    discard Mask[f32, 4].prefix(5)                  // ERROR "prefix of 5 lanes, and the mask has 4: the count is 0 to 4"
 }
 
 fn shuffles(v: Simd[f32, 4], i: Simd[i32, 4], n: Simd[u32, 4], k: int, idx: [4]int, b8: Simd[u8, 8]) {

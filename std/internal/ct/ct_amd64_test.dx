@@ -1,0 +1,21 @@
+import "internal/cpu"
+
+// masked_lanes_are_quiet's tail by AVX-512's masked moves, where the
+// CPU has them: no report (docs/simd-masked.md).
+@test fn masked_moves_are_quiet() {
+    if !cpu.avx512() { return }
+    let s = secret()
+    let mut buf: List[u8] = List.filled(s.len(), 0 as u8)
+    for i in 0..s.len() { buf[i] = undefined(s[i]) }
+    assert(defined(tail512(buf[..], 29)) != 0, "some byte differs from 0x5a")
+}
+
+@cpu("avx512") fn tail512(xs: []u8, n: int) -> u8 {
+    let v = Simd[u8, 64].load_first(xs, xs.len() - n, n)
+    let w = Mask[u8, 64].prefix(n).choose(v, Simd[u8, 64].splat(0x5a))
+    let mut out: List[u8] = List.filled(64, 0x5a as u8)
+    w.store_first(&out[..], 0, n)
+    let mut acc: u8 = 0
+    for i in 0..64 { acc |= out[i] ^ 0x5a }
+    return acc
+}

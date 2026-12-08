@@ -99,6 +99,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Structured concurrency](scopes.md) | [#17](https://github.com/poolpOrg/deox/issues/17) | built. | 7 of 7 |
 | [Secret types](secrets.md) | [#16](https://github.com/poolpOrg/deox/issues/16) | built. | 11 of 11 |
 | [Shared objects](shared.md) | [#608](https://github.com/poolpOrg/deox/issues/608) | a plan. | 0 of 10 |
+| [Masked loads and stores for Simd](simd-masked.md) |  | built, but for the AES-GCM tail that asked for it. | 4 of 5 |
 | [Portable SIMD](simd.md) | [#13](https://github.com/poolpOrg/deox/issues/13) | built. | 9 of 9 |
 | [Deterministic simulation testing](simulation.md) | [#18](https://github.com/poolpOrg/deox/issues/18) | built. | 8 of 8 |
 | [A sort that partitions where there are no runs](sort.md) | [#1038](https://github.com/poolpOrg/deox/issues/1038) | a note. | 0 of 4 |
