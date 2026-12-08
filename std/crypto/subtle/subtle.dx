@@ -48,10 +48,11 @@
 //   use(key)
 //   subtle.wipe(&key)
 //
-// What cannot be wiped is a string's shared buffer: a string that
-// shares its bytes with a copy, a piece or a literal is given zeros of
-// its own, and the bytes the others hold stay in memory until the
-// allocator reuses them.
+// What cannot be wiped is a shared buffer: a string that shares its
+// bytes with a copy, a piece or a literal, or a List that shares its
+// buffer with a copy. wipe_string and wipe_list then write nothing and
+// return false, so that the caller sees the secret stayed; the bytes
+// the others hold stay in memory until the allocator reuses them.
 // Nor does wiping reach the copies the program made along the way: a
 // value passed or returned by value, a register, a string or List
 // that grew and left its smaller buffer behind. It narrows the window
@@ -194,14 +195,17 @@ pub fn lookup[T](table: []Secret[T], width: int, i: Secret[int], out: mut []Secr
 /// of such, and is left holding zeros. A string cannot be wiped.
 @noalloc @noblock @builtin pub fn wipe[T: trivial](x: mut T)
 
-/// Overwrites every element of xs with zeros, as wipe does; the
-/// length is unchanged. An element that was popped or truncated away
-/// is not reached, nor are the smaller buffers a List left behind as
-/// it grew: wipe before shrinking, and fill a List that will hold a
+/// Overwrites every element of xs with zeros, as wipe does, and
+/// returns true; the length is unchanged. When another List shares
+/// the buffer (a copy not yet changed) or it is a literal's, nothing
+/// is written and the answer is false: the secret is still there, in
+/// the other copies as in xs. An element that was popped or truncated
+/// away is not reached, nor are the smaller buffers a List left behind
+/// as it grew: wipe before shrinking, and fill a List that will hold a
 /// secret to its full size before the secret goes in. A List of
 /// `Secret[T]` wipes the buffers it leaves as it grows, and its whole
 /// capacity when it is dropped, by itself.
-@noalloc @noblock @builtin pub fn wipe_list[T: trivial](xs: mut List[T])
+@noalloc @noblock @builtin pub fn wipe_list[T: trivial](xs: mut List[T]) -> bool
 
 /// Overwrites the bytes buf views with zeros, as wipe does: part of an
 /// array or of a List of bytes that the caller may change, passed as
@@ -209,12 +213,15 @@ pub fn lookup[T](table: []Secret[T], width: int, i: Secret[int], out: mut []Secr
 /// What lies outside the view is untouched.
 @noalloc @noblock @builtin pub fn wipe_bytes(buf: mut []u8)
 
-/// Overwrites the bytes of buf with zeros, as wipe does; its length is
-/// unchanged. The bytes are zeroed where they lie, and the room past
-/// them, when buf is the only string that has its buffer. A buffer it
-/// shares with a copy, a piece or a literal holds what those see:
-/// buf is then given zeros of its own and the shared bytes stay. A
-/// string that grew has left smaller buffers behind: wipe before what
-/// was pushed could be copied, and push into a string reserved for
-/// the whole secret.
-@builtin pub fn wipe_string(buf: mut string)
+/// Overwrites the bytes of buf with zeros, as wipe does, and returns
+/// true; its length is unchanged. The bytes are zeroed where they lie,
+/// and the room past them, when buf is the only string that has its
+/// buffer. A buffer it shares with a copy, a piece or a literal holds
+/// what those see: nothing is written, and the answer is false, as the
+/// secret is still in memory. A string is a value, and every let,
+/// field or argument that holds it may share its buffer: keep a secret
+/// in an array or a List the code owns, and wipe that. A string that
+/// grew has left smaller buffers behind: wipe before what was pushed
+/// could be copied, and push into a string reserved for the whole
+/// secret.
+@noalloc @noblock @builtin pub fn wipe_string(buf: mut string) -> bool

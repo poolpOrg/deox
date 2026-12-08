@@ -497,28 +497,22 @@ void dx_str_put_sb(dx_string *s, dx_sb *sb) { dx_str_put(s, sb); }
 
 /* subtle.wipe_string: the bytes are zeroed where they lie when the
  * string is the only one that holds its buffer, the whole buffer, its
- * room too; a buffer it shares holds what the others see, and the
- * string is given zeros of its own. */
-void dx_str_wipe(dx_string *s) {
+ * room too, and the answer is true. A buffer it shares with a copy, a
+ * piece or a literal holds what the others see: nothing is written,
+ * and the answer is false, so that the caller knows the secret stayed.
+ * An empty string has nothing to wipe. */
+bool dx_str_wipe(dx_string *s) {
 	if (dx_str_owns((dx_string){s->buf, 0, s->len})) {
 		/* Its len bounds only some of what was written. */
 		dx_rt_wipe(s->buf->data, s->buf->cap);
-		return;
+		return true;
 	}
+	if (s->len == 0) return true;
 	if (!(s->buf->hdr.flags & DX_IMMORTAL) && __atomic_load_n(&s->buf->hdr.count, __ATOMIC_ACQUIRE) == 1) {
 		dx_rt_wipe(s->buf->data, s->buf->len);
-		return;
+		return true;
 	}
-	dx_size n = s->len;
-	dx_strbuf *b = malloc(sizeof(dx_strbuf) + n + 1);
-	if (b == NULL) dx_panic_cstr("out of memory");
-	dx_hdr_init(&b->hdr);
-	b->hdr.flags = DX_GROW;
-	__builtin_memset(b->data, 0, n + 1);
-	b->len = n;
-	b->cap = n;
-	dx_str_drop(*s);
-	*s = (dx_string){b, 0, n};
+	return false;
 }
 
 void dx_str_reserve(dx_string *s, dx_size extra) {
