@@ -133,6 +133,11 @@ fn (e: Echo) handle(req: Request) -> Response {
     assert(posted.body == "POST {\"a\":1} application/json", posted.body)
     let hopped = post(base + "/hop", "text/plain", "body")?
     assert(hopped.body == "GET  -", f"302 then 303 turn a POST into a GET: {hopped.body}")
+    // The URL that answered: where the redirects ended; a response made
+    // here, as a server's, has none.
+    assert(hopped.url == base + "/echo", hopped.url)
+    assert(home.url == base + "/", home.url)
+    assert(response(200, "").url == "", "a response made here")
     let kept = post(base + "/keep", "text/plain", "body")?
     assert(kept.body == "POST body text/plain", f"307 repeats the POST: {kept.body}")
     match get(base + "/loop") {
@@ -928,7 +933,7 @@ fn (s: mut Sink) write(data: string) -> Result[(), io.Error] {
     write_response(&sink, response(204, ""), false)?
     assert(sink.text == "HTTP/1.1 204 No Content\r\n\r\n", sink.text)
     for (status, why) in [(99, "OK"), (1000, "OK"), (200, "OK\r\nX: y")] {
-        match check_response(Response{ status: status, reason: why, headers: headers(), body: "", trailers: headers(), taker: None, producer: None }) {
+        match check_response(Response{ status: status, reason: why, headers: headers(), body: "", trailers: headers(), url: "", taker: None, producer: None }) {
             Ok(_)  => panic(f"passed status {status} {why}")
             Err(_) => { }
         }

@@ -1,11 +1,23 @@
 // What a WebAssembly program has of the web page that runs it
 // (`deox web`, runtime/deox_host.js): the page's fetch, as an HTTP
-// client shaped as std/net/http's is.
+// client of std/net/http's messages, as std/net/https's is: it sends an
+// http.Request and returns an http.Response, so that code written
+// against http's messages runs in a page and on a server alike.
 //
 //   let r = web.get("/data.json")?
-//   let mut req = web.request("PUT", "/items/7", body)
+//   let mut req = http.request("PUT", "/items/7", body)?
 //   req.headers.set("Content-Type", "application/json")
 //   let resp = web.client().send_ctx(ctx, req)?
+//
+// A URL may be relative to the page's, as fetch takes it: the client
+// resolves it against the page's address, then holds the request to
+// http.check_request, as http's and https's clients do. What the page
+// decides is the browser's: it follows redirects itself (twenty at
+// most), refuses one from an https page to http (mixed content), drops
+// Authorization on a redirect to another origin, adds its cookies, and
+// answers a request to another origin only as that origin allows
+// (CORS). http.Client's own rules for those (its max_redirects, its
+// address policy, https.Client's downgrade) have no part here.
 //
 // A request parks the task that makes it until the response is in; the
 // program's other tasks run, and the page goes on, meanwhile, with or
@@ -22,6 +34,7 @@
 
 import "context"
 import "io"
+import "net/http"
 import "strings"
 import "task"
 import "time"
@@ -83,129 +96,6 @@ pub fn is_timeout(e: Error) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// Headers
-
-/// Header fields in order. Names compare without case; values keep
-/// theirs.
-pub struct Headers {
-    names: List[string]
-    values: List[string]
-}
-
-/// An empty set of header fields.
-pub fn headers() -> Headers => Headers{ names: [string][], values: [string][] }
-
-fn same(a: string, b: string) -> bool {
-    if a.len() != b.len() { return false }
-    for i in 0..a.len() {
-        if strings.rune_lower(a[i] as rune) != strings.rune_lower(b[i] as rune) { return false }
-    }
-    return true
-}
-
-/// The first value under name.
-pub fn (h: Headers) get(name: string) -> string? {
-    for i in 0..h.names.len() {
-        if same(h.names[i], name) { return Some(h.values[i]) }
-    }
-    return None
-}
-
-/// Every value under name, in order.
-pub fn (h: Headers) get_all(name: string) -> List[string] {
-    let mut out = [string][]
-    for i in 0..h.names.len() {
-        if same(h.names[i], name) { out.push(h.values[i]) }
-    }
-    return out
-}
-
-/// Whether a field is present under name, whatever its case.
-pub fn (h: Headers) contains(name: string) -> bool {
-    for n in h.names {
-        if same(n, name) { return true }
-    }
-    return false
-}
-
-/// Appends a field, keeping any under the same name. Nothing is
-/// checked here: a name or a value that fetch refuses is an error when
-/// the request is sent.
-pub fn (h: mut Headers) add(name: string, value: string) {
-    h.names.push(name)
-    h.values.push(value)
-}
-
-/// Replaces every field under name with one.
-pub fn (h: mut Headers) set(name: string, value: string) {
-    h.remove(name)
-    h.add(name, value)
-}
-
-/// Removes every field under name; nothing happens when there is none.
-pub fn (h: mut Headers) remove(name: string) {
-    let mut i: int = 0
-    while i < h.names.len() {
-        if same(h.names[i], name) {
-            discard h.names.remove(i)
-            discard h.values.remove(i)
-        } else {
-            i += 1
-        }
-    }
-}
-
-/// The number of fields, a name that repeats counting each time.
-pub fn (h: Headers) len() -> int => h.names.len()
-
-/// Calls f with every name and value, in order.
-pub fn (h: Headers) each(f: fn(string, string)) {
-    for i in 0..h.names.len() { f(h.names[i], h.values[i]) }
-}
-
-// ---------------------------------------------------------------------------
-// Messages
-
-/// A request: the method, the URL, headers and the body.
-pub struct Request {
-    /// The method in capitals: "GET", "POST".
-    pub method: string
-    /// The URL: absolute, or relative to the page's, as fetch takes it.
-    pub url: string
-    /// The header fields. The page adds what it adds (Host, the
-    /// Content-Length, its cookies) and drops what a page may not set.
-    pub headers: Headers
-    /// The body; "" for none.
-    pub body: string
-}
-
-/// A request of method to url with body, and no headers.
-pub fn request(method: string, url: string, body: string) -> Request {
-    return Request{ method: strings.to_upper(method), url: url, headers: headers(), body: body }
-}
-
-/// A response, read whole.
-pub struct Response {
-    /// The status: 200, 404.
-    pub status: int
-    /// The phrase that goes with the status, as the server sent it: "OK",
-    /// "Not Found". "" over HTTP/2, which sends none.
-    pub reason: string
-    /// The header fields the page exposes: from another origin, only
-    /// those its Access-Control-Expose-Headers names and the few every
-    /// response shows. Names are in lower case, as fetch gives them.
-    pub headers: Headers
-    /// The body, every byte of it.
-    pub body: string
-    /// The URL that answered: the request's, or where its redirects
-    /// ended.
-    pub url: string
-}
-
-/// Whether the status is 2xx.
-pub fn (r: Response) ok() -> bool => r.status >= 200 && r.status < 300
-
-// ---------------------------------------------------------------------------
 // Client
 
 /// A client: whether it follows redirects and how long it waits.
@@ -224,85 +114,95 @@ pub struct Client {
 /// std/net/http's does.
 pub fn client() -> Client => Client{ follow_redirects: true, timeout: 30 * time.second }
 
-/// Sends req and reads the response whole. The whole call ends with
-/// Timeout once the client's timeout has passed. Inside a task scope it
-/// ends with Cancelled when the scope is cancelled, by its deadline or
-/// a sibling's error (task.done()).
-pub fn (c: Client) send(req: Request) -> Response! => c.send_until(req, task.done())
+/// Sends req and reads the response whole: an http.Response, whose url
+/// is where the page's redirects ended, and whose headers are those the
+/// page exposes (from another origin, only those its
+/// Access-Control-Expose-Headers names and the few every response
+/// shows), named in lower case, as fetch gives them. The whole call ends
+/// with Timeout once the client's timeout has passed. Inside a task
+/// scope it ends with Cancelled when the scope is cancelled, by its
+/// deadline or a sibling's error (task.done()).
+pub fn (c: Client) send(req: http.Request) -> http.Response! => c.send_until(req, task.done())
 
 /// send, given up with Cancelled once ctx is done.
-pub fn (c: Client) send_ctx(ctx: context.Context, req: Request) -> Response! {
+pub fn (c: Client) send_ctx(ctx: context.Context, req: http.Request) -> http.Response! {
     return c.send_until(req, ctx.done())
 }
 
 /// Sends a GET.
-pub fn (c: Client) get(url: string) -> Response! => c.send(request("GET", url, ""))
+pub fn (c: Client) get(url: string) -> http.Response! => c.send(made("GET", url, "")?)
 
 /// GET, given up once ctx is done.
-pub fn (c: Client) get_ctx(ctx: context.Context, url: string) -> Response! {
-    return c.send_ctx(ctx, request("GET", url, ""))
+pub fn (c: Client) get_ctx(ctx: context.Context, url: string) -> http.Response! {
+    return c.send_ctx(ctx, made("GET", url, "")?)
 }
 
 /// Sends a HEAD: the status and headers a GET would answer with, and
 /// an empty body.
-pub fn (c: Client) head(url: string) -> Response! => c.send(request("HEAD", url, ""))
+pub fn (c: Client) head(url: string) -> http.Response! => c.send(made("HEAD", url, "")?)
 
 /// Sends a POST of body under the given Content-Type.
-pub fn (c: Client) post(url: string, content_type: string, body: string) -> Response! {
-    let mut req = request("POST", url, body)
+pub fn (c: Client) post(url: string, content_type: string, body: string) -> http.Response! {
+    let mut req = made("POST", url, body)?
     req.headers.set("Content-Type", content_type)
     return c.send(req)
 }
 
 /// POST, given up once ctx is done.
-pub fn (c: Client) post_ctx(ctx: context.Context, url: string, content_type: string, body: string) -> Response! {
-    let mut req = request("POST", url, body)
+pub fn (c: Client) post_ctx(ctx: context.Context, url: string, content_type: string, body: string) -> http.Response! {
+    let mut req = made("POST", url, body)?
     req.headers.set("Content-Type", content_type)
     return c.send_ctx(ctx, req)
 }
 
 /// GET with the default client.
-pub fn get(url: string) -> Response! => client().get(url)
+pub fn get(url: string) -> http.Response! => client().get(url)
 
 /// POST with the default client.
-pub fn post(url: string, content_type: string, body: string) -> Response! {
+pub fn post(url: string, content_type: string, body: string) -> http.Response! {
     return client().post(url, content_type, body)
 }
 
 /// GET with the default client, given up once ctx is done.
-pub fn get_ctx(ctx: context.Context, url: string) -> Response! => client().get_ctx(ctx, url)
+pub fn get_ctx(ctx: context.Context, url: string) -> http.Response! => client().get_ctx(ctx, url)
 
-// What a page cannot send, checked before it is asked: fetch refuses a
-// body on a GET or a HEAD, and a header line cannot hold a line break.
-fn check(req: Request) -> ()! {
+// http.request, its error as web's.
+fn made(method: string, url: string, body: string) -> http.Request! {
+    return match http.request(method, url, body) {
+        Ok(r)  => Ok(r)
+        Err(e) => Err(Malformed(what: f"URL {url}: {e.message()}"))
+    }
+}
+
+// What a page cannot send, checked before it is asked: what http's
+// clients refuse (http.check_request, the target made absolute against
+// the page's address first), and a body on a GET or a HEAD, which fetch
+// refuses.
+fn check(req: http.Request) -> ()! {
     if (req.method == "GET" || req.method == "HEAD") && req.body.len() > 0 {
         return Err(Malformed(what: f"request: a {req.method} has no body"))
     }
-    for i in 0..req.headers.names.len() {
-        let n = req.headers.names[i]
-        let v = req.headers.values[i]
-        if n.len() == 0 || strings.contains(n, "\n") || strings.contains(n, "\r") || strings.contains(v, "\n") || strings.contains(v, "\r") {
-            return Err(Malformed(what: f"header {n}: a name is not empty, and neither holds a line break"))
-        }
+    match http.check_request(req) {
+        Ok(_)  => return Ok
+        Err(e) => return Err(Malformed(what: f"request: {e.message()}"))
     }
-    return Ok
 }
 
 // The header fields as fetch is given them, and as it gives them back:
 // name and value on lines of their own, one after the other.
-fn header_lines(h: Headers) -> string {
+fn header_lines(h: http.Headers) -> string {
     let mut out = ""
-    for i in 0..h.names.len() {
-        out.push(h.names[i])
+    h.each(fn(name, value) {
+        out.push(name)
         out.push("\n")
-        out.push(h.values[i])
+        out.push(value)
         out.push("\n")
-    }
+    })
     return out
 }
 
-fn parse_header_lines(text: string) -> Headers {
-    let mut h = headers()
+fn parse_header_lines(text: string) -> http.Headers {
+    let mut h = http.headers()
     let lines = strings.split(text, "\n")
     let mut i: int = 0
     while i + 1 < lines.len() {

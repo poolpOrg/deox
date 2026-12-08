@@ -394,8 +394,10 @@ var stdRoots = map[string]map[Cap]string{
 		// websocket_wasi.js: starting one reaches the network; the rest
 		// only touch what it started.
 		CapNet: `web_start ws_open`,
-		0: `web_abort web_wait ws_abort_open ws_close ws_closed ws_free ws_next
-			ws_opened ws_ready ws_send_bytes ws_send_text ws_wake`,
+		// web_base is the page's address, which a relative URL is made
+		// absolute against.
+		0: `web_abort web_base web_wait ws_abort_open ws_close ws_closed ws_free
+			ws_next ws_opened ws_ready ws_send_bytes ws_send_text ws_wake`,
 	},
 }
 
