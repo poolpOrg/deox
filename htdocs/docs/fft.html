@@ -1085,26 +1085,27 @@ transform at every odd length to 301 and at 1001, 2187, 3125, 4095,
 15015 and 45045: worst 2.71 and back 2.52 of the bound's unit. Every
 test against NumPy's vectors passes as before. f32 kept the complex
 path until its lanes came, in the last PR (below).</p>
-<p>Measured with one process, as the minimum of five runs taken in turn
-with main and with the scalar passes, at a load average of 2 to 3. The
-times are main's and then this PR's, in µs:</p>
+<p>Re-timed on 2026-12-08 with #1354's aligned Lists applied to the
+compiler at both commits compared ("Re-timed on aligned Lists", below),
+one process, the minimum of five runs taken in turn, at a load average
+of 7 to 9, C backend. The times are main's and then this PR's, in µs:</p>
 <table>
 <thead>
 <tr><th style="text-align:right">n</th><th style="text-align:right">forward</th><th style="text-align:right">inverse</th><th style="text-align:right">forward, times</th><th style="text-align:right">inverse, times</th></tr>
 </thead>
 <tbody>
-<tr><td style="text-align:right">625</td><td style="text-align:right">3.33, 2.34</td><td style="text-align:right">3.33, 1.92</td><td style="text-align:right">1.42</td><td style="text-align:right">1.73</td></tr>
-<tr><td style="text-align:right">945</td><td style="text-align:right">7.09, 5.24</td><td style="text-align:right">7.24, 4.88</td><td style="text-align:right">1.35</td><td style="text-align:right">1.48</td></tr>
-<tr><td style="text-align:right">1001</td><td style="text-align:right">11.18, 7.13</td><td style="text-align:right">11.13, 8.19</td><td style="text-align:right">1.57</td><td style="text-align:right">1.36</td></tr>
-<tr><td style="text-align:right">3125</td><td style="text-align:right">21.00, 14.57</td><td style="text-align:right">21.00, 11.65</td><td style="text-align:right">1.44</td><td style="text-align:right">1.80</td></tr>
-<tr><td style="text-align:right">4095</td><td style="text-align:right">39.45, 28.32</td><td style="text-align:right">39.64, 28.06</td><td style="text-align:right">1.39</td><td style="text-align:right">1.41</td></tr>
-<tr><td style="text-align:right">15015</td><td style="text-align:right">181.32, 122.54</td><td style="text-align:right">183.12, 128.23</td><td style="text-align:right">1.48</td><td style="text-align:right">1.43</td></tr>
-<tr><td style="text-align:right">45045</td><td style="text-align:right">580.09, 387.89</td><td style="text-align:right">594.47, 404.44</td><td style="text-align:right">1.50</td><td style="text-align:right">1.47</td></tr>
+<tr><td style="text-align:right">625</td><td style="text-align:right">3.37, 2.36</td><td style="text-align:right">3.42, 1.96</td><td style="text-align:right">1.43</td><td style="text-align:right">1.74</td></tr>
+<tr><td style="text-align:right">945</td><td style="text-align:right">7.25, 5.20</td><td style="text-align:right">7.24, 5.26</td><td style="text-align:right">1.39</td><td style="text-align:right">1.38</td></tr>
+<tr><td style="text-align:right">1001</td><td style="text-align:right">11.24, 7.16</td><td style="text-align:right">11.50, 8.45</td><td style="text-align:right">1.57</td><td style="text-align:right">1.36</td></tr>
+<tr><td style="text-align:right">3125</td><td style="text-align:right">21.15, 14.58</td><td style="text-align:right">21.53, 11.98</td><td style="text-align:right">1.45</td><td style="text-align:right">1.80</td></tr>
+<tr><td style="text-align:right">4095</td><td style="text-align:right">39.59, 27.98</td><td style="text-align:right">40.21, 28.82</td><td style="text-align:right">1.41</td><td style="text-align:right">1.40</td></tr>
+<tr><td style="text-align:right">15015</td><td style="text-align:right">181.08, 121.15</td><td style="text-align:right">183.43, 132.94</td><td style="text-align:right">1.49</td><td style="text-align:right">1.38</td></tr>
+<tr><td style="text-align:right">45045</td><td style="text-align:right">580.89, 396.58</td><td style="text-align:right">615.68, 417.55</td><td style="text-align:right">1.46</td><td style="text-align:right">1.47</td></tr>
 </tbody>
 </table>
-<p>And for the powers of three, which take radix 3 alone, at a load of 3:
-2187 forward 1.32 and inverse 1.97 times, 59049 forward 1.35 and
-inverse 2.13 times.</p>
+<p>And for the powers of three, which take radix 3 alone, at a load of 3,
+before #1354 and not timed again: 2187 forward 1.32 and inverse 1.97
+times, 59049 forward 1.35 and inverse 2.13 times.</p>
 <p><em>PR two, done.</em> The odd DCT-II's Makhoul sequence is real, so its
 transform is a real transform of n:</p>
 <ul>
@@ -1128,22 +1129,25 @@ under 2.92.</p>
 <li>the transforms', for that reorder of the real inverse;</li>
 <li>the cosine transforms', for the passes.</li>
 </ul>
-<p>The types I and IV's hash does not move. Measured as above, against
-main, at a load average of 3.5, in µs, main's and then this PR's:</p>
+<p>The types I and IV's hash does not move. Re-timed on 2026-12-08 with #1354's aligned Lists applied to the
+compiler at both commits compared ("Re-timed on aligned Lists", below),
+one process, the minimum of five runs taken in turn, at a load average
+of 7 to 9, C backend. In µs, main's and
+then this PR's:</p>
 <table>
 <thead>
 <tr><th style="text-align:right">n</th><th style="text-align:right">DCT-II</th><th style="text-align:right">DCT-III</th><th style="text-align:right">DST-II</th><th style="text-align:right">DST-III</th></tr>
 </thead>
 <tbody>
-<tr><td style="text-align:right">945</td><td style="text-align:right">9.86, 6.27 (1.57)</td><td style="text-align:right">8.73, 6.46 (1.35)</td><td style="text-align:right">10.38, 6.54 (1.59)</td><td style="text-align:right">8.99, 6.63 (1.36)</td></tr>
-<tr><td style="text-align:right">1001</td><td style="text-align:right">14.05, 8.15 (1.72)</td><td style="text-align:right">12.80, 9.98 (1.28)</td><td style="text-align:right">14.33, 8.45 (1.70)</td><td style="text-align:right">13.12, 10.19 (1.29)</td></tr>
-<tr><td style="text-align:right">3125</td><td style="text-align:right">30.16, 18.12 (1.66)</td><td style="text-align:right">25.99, 16.80 (1.55)</td><td style="text-align:right">30.81, 19.11 (1.61)</td><td style="text-align:right">26.97, 17.39 (1.55)</td></tr>
-<tr><td style="text-align:right">4095</td><td style="text-align:right">52.13, 33.04 (1.58)</td><td style="text-align:right">46.53, 35.12 (1.32)</td><td style="text-align:right">52.21, 34.13 (1.53)</td><td style="text-align:right">47.41, 36.19 (1.31)</td></tr>
-<tr><td style="text-align:right">15015</td><td style="text-align:right">228.71, 139.70 (1.64)</td><td style="text-align:right">217.52, 155.75 (1.40)</td><td style="text-align:right">240.29, 142.26 (1.69)</td><td style="text-align:right">211.03, 160.13 (1.32)</td></tr>
-<tr><td style="text-align:right">45045</td><td style="text-align:right">714.06, 444.04 (1.61)</td><td style="text-align:right">654.56, 478.20 (1.37)</td><td style="text-align:right">716.60, 456.56 (1.57)</td><td style="text-align:right">677.09, 489.40 (1.38)</td></tr>
+<tr><td style="text-align:right">945</td><td style="text-align:right">10.09, 6.52 (1.55)</td><td style="text-align:right">8.91, 6.39 (1.39)</td><td style="text-align:right">10.48, 7.19 (1.46)</td><td style="text-align:right">8.98, 6.66 (1.35)</td></tr>
+<tr><td style="text-align:right">1001</td><td style="text-align:right">14.25, 8.65 (1.65)</td><td style="text-align:right">12.82, 10.08 (1.27)</td><td style="text-align:right">14.68, 8.87 (1.66)</td><td style="text-align:right">12.95, 10.11 (1.28)</td></tr>
+<tr><td style="text-align:right">3125</td><td style="text-align:right">30.86, 19.17 (1.61)</td><td style="text-align:right">25.94, 16.59 (1.56)</td><td style="text-align:right">31.68, 19.74 (1.60)</td><td style="text-align:right">26.57, 17.13 (1.55)</td></tr>
+<tr><td style="text-align:right">4095</td><td style="text-align:right">52.25, 34.34 (1.52)</td><td style="text-align:right">46.07, 36.05 (1.28)</td><td style="text-align:right">53.32, 35.16 (1.52)</td><td style="text-align:right">47.61, 36.12 (1.32)</td></tr>
+<tr><td style="text-align:right">15015</td><td style="text-align:right">230.99, 143.08 (1.61)</td><td style="text-align:right">205.92, 156.42 (1.32)</td><td style="text-align:right">235.48, 147.32 (1.60)</td><td style="text-align:right">208.80, 159.81 (1.31)</td></tr>
+<tr><td style="text-align:right">45045</td><td style="text-align:right">786.43, 498.83 (1.58)</td><td style="text-align:right">752.72, 515.78 (1.46)</td><td style="text-align:right">806.27, 506.35 (1.59)</td><td style="text-align:right">709.84, 519.64 (1.37)</td></tr>
 </tbody>
 </table>
-<p>The odd DCT-II of 4095 goes from main's 52.1 µs to 33.0 µs in this
+<p>The odd DCT-II of 4095 goes from main's 52.2 µs to 34.3 µs in this
 run. When this step was planned, at a load of 11, it was 61.1 µs
 against 17.8 µs for the even 4096, so it is still about twice the even
 one. An even DCT-II takes its transform of n/2 and step 2's one vector
@@ -1157,23 +1161,25 @@ float's at every length to 300. It checks the forward transform, and
 the inverse of f32's own spectrum: worst 1.41 and 1.74 of the bound's
 unit, under its 3. The DCT's f32 test stays at 2.14, under its 4.
 f32's bits are pinned nowhere: every pinned hash is of float's.</p>
-<p>Measured as above, against main, at a load average of 7 to 8, in µs,
-main's and then this PR's:</p>
+<p>Re-timed on 2026-12-08 with #1354's aligned Lists applied to the
+compiler at both commits compared ("Re-timed on aligned Lists", below),
+one process, the minimum of five runs taken in turn, at a load average
+of 7 to 9, C backend. In µs, main's and then this PR's:</p>
 <table>
 <thead>
 <tr><th style="text-align:right">n</th><th style="text-align:right">real</th><th style="text-align:right">inverse</th><th style="text-align:right">DCT-II</th><th style="text-align:right">DCT-III</th></tr>
 </thead>
 <tbody>
-<tr><td style="text-align:right">945</td><td style="text-align:right">5.38, 4.91 (1.10)</td><td style="text-align:right">5.35, 4.49 (1.19)</td><td style="text-align:right">8.11, 6.32 (1.28)</td><td style="text-align:right">7.11, 5.95 (1.19)</td></tr>
-<tr><td style="text-align:right">1001</td><td style="text-align:right">11.38, 6.59 (1.73)</td><td style="text-align:right">11.54, 8.36 (1.38)</td><td style="text-align:right">14.04, 7.77 (1.81)</td><td style="text-align:right">13.12, 9.28 (1.41)</td></tr>
-<tr><td style="text-align:right">3125</td><td style="text-align:right">18.40, 13.71 (1.34)</td><td style="text-align:right">18.64, 10.70 (1.74)</td><td style="text-align:right">26.60, 17.46 (1.52)</td><td style="text-align:right">23.92, 14.95 (1.60)</td></tr>
-<tr><td style="text-align:right">4095</td><td style="text-align:right">27.85, 24.92 (1.12)</td><td style="text-align:right">30.01, 28.23 (1.06)</td><td style="text-align:right">40.98, 30.06 (1.36)</td><td style="text-align:right">35.34, 33.58 (1.05)</td></tr>
-<tr><td style="text-align:right">15015</td><td style="text-align:right">134.12, 103.40 (1.30)</td><td style="text-align:right">145.28, 113.94 (1.28)</td><td style="text-align:right">174.92, 123.29 (1.42)</td><td style="text-align:right">162.23, 135.56 (1.20)</td></tr>
-<tr><td style="text-align:right">45045</td><td style="text-align:right">360.98, 313.43 (1.15)</td><td style="text-align:right">371.04, 344.69 (1.08)</td><td style="text-align:right">505.00, 401.84 (1.26)</td><td style="text-align:right">491.35, 422.20 (1.16)</td></tr>
+<tr><td style="text-align:right">945</td><td style="text-align:right">5.48, 4.89 (1.12)</td><td style="text-align:right">5.50, 4.56 (1.21)</td><td style="text-align:right">8.38, 6.52 (1.29)</td><td style="text-align:right">7.08, 6.29 (1.13)</td></tr>
+<tr><td style="text-align:right">1001</td><td style="text-align:right">11.32, 6.56 (1.73)</td><td style="text-align:right">11.30, 7.82 (1.45)</td><td style="text-align:right">15.27, 7.84 (1.95)</td><td style="text-align:right">13.04, 9.30 (1.40)</td></tr>
+<tr><td style="text-align:right">3125</td><td style="text-align:right">18.46, 13.51 (1.37)</td><td style="text-align:right">18.67, 10.97 (1.70)</td><td style="text-align:right">29.54, 18.69 (1.58)</td><td style="text-align:right">23.57, 15.71 (1.50)</td></tr>
+<tr><td style="text-align:right">4095</td><td style="text-align:right">27.96, 25.03 (1.12)</td><td style="text-align:right">28.39, 26.47 (1.07)</td><td style="text-align:right">39.91, 30.02 (1.33)</td><td style="text-align:right">34.62, 33.12 (1.05)</td></tr>
+<tr><td style="text-align:right">15015</td><td style="text-align:right">136.99, 105.32 (1.30)</td><td style="text-align:right">136.86, 115.80 (1.18)</td><td style="text-align:right">180.58, 122.22 (1.48)</td><td style="text-align:right">160.13, 134.72 (1.19)</td></tr>
+<tr><td style="text-align:right">45045</td><td style="text-align:right">380.28, 332.15 (1.14)</td><td style="text-align:right">372.33, 359.76 (1.03)</td><td style="text-align:right">507.90, 394.09 (1.29)</td><td style="text-align:right">440.25, 409.69 (1.07)</td></tr>
 </tbody>
 </table>
-<p>f32 gains less than f64, and three figures are under 1.1 times. All
-three are 4095's or 45045's.</p>
+<p>f32 gains less than f64, and four figures are under 1.1 times. All
+four are 4095's or 45045's: the inverse and the DCT-III at each.</p>
 <ul>
 <li><strong>The last pass:</strong> radix 13, with one sequence, so it runs scalar.</li>
 <li><strong>The pass before it:</strong> thirteen sequences. f32's eight lanes take
@@ -1214,22 +1220,24 @@ every multiply and add apart under gcc and clang, as the LLVM backend's
 IR does (TestNoFPContract). So the bits are the baseline's.
 TestCpuKernels runs std/fft's every test under no mask, -avx512, -avx2
 and none, the pinned hashes among them, and all pass.</p>
-<p>Measured against main, one process, the minimum of five runs taken in
-turn, at a load average of 4.5. The times are main's then these, in µs:</p>
+<p>Re-timed on 2026-12-08 with #1354's aligned Lists applied to the
+compiler at both commits compared ("Re-timed on aligned Lists", below),
+one process, the minimum of five runs taken in turn, at a load average
+of 7 to 9, C backend. The times are main's then these, in µs:</p>
 <table>
 <thead>
 <tr><th style="text-align:right">n</th><th style="text-align:right">complex f64</th><th style="text-align:right">real f64</th><th style="text-align:right">complex f32</th><th style="text-align:right">real f32</th></tr>
 </thead>
 <tbody>
-<tr><td style="text-align:right">945</td><td style="text-align:right">7.54, 6.21 (1.21)</td><td style="text-align:right">5.27, 4.79 (1.10)</td><td style="text-align:right">5.60, 5.03 (1.11)</td><td style="text-align:right">4.72, 4.57 (1.03)</td></tr>
-<tr><td style="text-align:right">1024</td><td style="text-align:right">5.16, 3.51 (1.47)</td><td style="text-align:right">2.82, 1.92 (1.47)</td><td style="text-align:right">3.02, 2.32 (1.30)</td><td style="text-align:right">1.89, 1.38 (1.37)</td></tr>
-<tr><td style="text-align:right">4095</td><td style="text-align:right">41.35, 31.18 (1.33)</td><td style="text-align:right">28.30, 23.82 (1.19)</td><td style="text-align:right">28.68, 24.22 (1.18)</td><td style="text-align:right">24.36, 22.82 (1.07)</td></tr>
-<tr><td style="text-align:right">4096</td><td style="text-align:right">26.18, 17.55 (1.49)</td><td style="text-align:right">12.53, 8.52 (1.47)</td><td style="text-align:right">12.78, 9.40 (1.36)</td><td style="text-align:right">7.24, 4.98 (1.45)</td></tr>
-<tr><td style="text-align:right">65536</td><td style="text-align:right">631.62, 440.08 (1.44)</td><td style="text-align:right">309.74, 222.47 (1.39)</td><td style="text-align:right">450.29, 340.51 (1.32)</td><td style="text-align:right">232.54, 167.88 (1.39)</td></tr>
-<tr><td style="text-align:right">2^20</td><td style="text-align:right">16457, 13434 (1.23)</td><td style="text-align:right">9046, 7239 (1.25)</td><td style="text-align:right">10860, 8529 (1.27)</td><td style="text-align:right">6764, 5669 (1.19)</td></tr>
+<tr><td style="text-align:right">945</td><td style="text-align:right">7.56, 6.17 (1.23)</td><td style="text-align:right">5.32, 4.87 (1.09)</td><td style="text-align:right">5.59, 5.08 (1.10)</td><td style="text-align:right">4.77, 4.60 (1.04)</td></tr>
+<tr><td style="text-align:right">1024</td><td style="text-align:right">5.02, 3.46 (1.45)</td><td style="text-align:right">2.77, 1.88 (1.47)</td><td style="text-align:right">3.04, 2.33 (1.30)</td><td style="text-align:right">1.95, 1.39 (1.40)</td></tr>
+<tr><td style="text-align:right">4095</td><td style="text-align:right">41.28, 31.25 (1.32)</td><td style="text-align:right">28.19, 23.60 (1.19)</td><td style="text-align:right">28.72, 24.37 (1.18)</td><td style="text-align:right">24.30, 22.93 (1.06)</td></tr>
+<tr><td style="text-align:right">4096</td><td style="text-align:right">26.04, 18.02 (1.45)</td><td style="text-align:right">13.19, 8.10 (1.63)</td><td style="text-align:right">12.95, 9.39 (1.38)</td><td style="text-align:right">7.34, 4.85 (1.51)</td></tr>
+<tr><td style="text-align:right">65536</td><td style="text-align:right">621.66, 433.33 (1.43)</td><td style="text-align:right">313.23, 223.83 (1.40)</td><td style="text-align:right">449.34, 337.36 (1.33)</td><td style="text-align:right">234.92, 169.53 (1.39)</td></tr>
+<tr><td style="text-align:right">2^20</td><td style="text-align:right">16491, 13565 (1.22)</td><td style="text-align:right">9322, 7401 (1.26)</td><td style="text-align:right">11102, 8804 (1.26)</td><td style="text-align:right">6893, 5743 (1.20)</td></tr>
 </tbody>
 </table>
-<p>Complex 4096 at 17.6 µs is about 1.07 times SciPy's 16.4 of 2026-11-30.
+<p>Complex 4096 at 18.0 µs is about 1.10 times SciPy's 16.4 of 2026-11-30.
 That ratio is of a time taken at a load of 14 to 19, which flatters
 std/fft. The odd lengths gain least. Their generic passes go scalar
 where their sequences run out, and the checks are still in every
@@ -1266,7 +1274,9 @@ counted the loads that split a cache line (<code>ls_misal_loads.ma64</code>).
 The powers of two now split almost none in the complex transform. The
 odd lengths still split thousands, from their strides, not from where
 their scratch lies.</p>
-<p>The old tables hold. Every gain they report is there, and most
+<p>The tables of step 6b's three PRs and of the AVX kernels, above, now
+hold these figures; what they held before, timed without #1354, is in
+the history of this file. Every gain those reported is there, and most
 ratios are within 0.05 of what they said. These cells moved by about
 0.1 or more, as the old ratio and then the new:</p>
 <table>
@@ -1287,7 +1297,7 @@ ratios are within 0.05 of what they said. These cells moved by about
 </tbody>
 </table>
 <p>So the f32 forms of 4095 and 45045 gain even less than their table
-said: the inverse at 45045 is 1.03 and the DCT-III 1.07. In the
+said before: the inverse at 45045 is 1.03 and the DCT-III 1.07. In the
 "Where it stands" table above, three times were corrected, marked (*).</p>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
