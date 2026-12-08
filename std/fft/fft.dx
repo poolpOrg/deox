@@ -458,14 +458,9 @@ pub fn RealPlan[T].new(n: int) -> RealPlan[T] {
         return RealPlan[T]{ n: n, norm: Norm.Backward, inner: Plan[T].new(n / 2), tw: tw, twr: twr, twi: twi, passes: false, real: no_rcore[T]() }
     }
     let inner = Plan[T].new(n)
-    // f32 keeps the complex path: its passes run eight lanes wide, which
-    // the scalar real passes do not beat (#964, step 6b).
-    let mut complex_path = inner.blue
-    match type T {
-        f32 => complex_path = true
-        _   => { }
-    }
-    if complex_path {
+    // Where the transform of n would be Bluestein's, it is kept: the
+    // real passes are for the radices a plan factors n into.
+    if inner.blue {
         return RealPlan[T]{ n: n, norm: Norm.Backward, inner: inner, tw: tw, twr: twr, twi: twi, passes: false, real: no_rcore[T]() }
     }
     return RealPlan[T]{ n: n, norm: Norm.Backward, inner: Plan[T].new(1), tw: tw, twr: twr, twi: twi, passes: true, real: rcore[T](n) }

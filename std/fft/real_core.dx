@@ -135,6 +135,8 @@ fn rpass[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, s: int, m: int,
     match type T {
         float => rpass_f64(c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, s, m, p, tv)
         f64   => rpass_f64(c.twr[..], c.twi[..], c.n, &w, xo, yo, s, m, p, tv)
+
+        f32   => rpass_f32(c.twr[..], c.twi[..], c.n, &w, xo, yo, s, m, p, tv)
         _     => { }
     }
     for q in tv..t {
@@ -223,6 +225,8 @@ fn rpass_back[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, t: int, m:
     match type T {
         float => rpass_back_f64(c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, t, m, p, tv)
         f64   => rpass_back_f64(c.twr[..], c.twi[..], c.n, &w, xo, yo, t, m, p, tv)
+
+        f32   => rpass_back_f32(c.twr[..], c.twi[..], c.n, &w, xo, yo, t, m, p, tv)
         _     => { }
     }
     for q in tv..t {
@@ -307,12 +311,14 @@ fn rget[T: floating](c: RCore[T], w: mut []T, o: int, t: int, s: int, k1: int, r
 }
 
 // How many of a pass's t sequences its vector form does: the whole
-// vectors of them where T has a vector form (rsimd_f64.dx), and none
+// vectors of them where T has a vector form (rsimd_f64.dx and
+// rsimd_f32.dx), and none
 // where it has not.
 fn rvec[T: floating](t: int) -> int {
     match type T {
         float => return t / lanes_f64 * lanes_f64
         f64   => return t / lanes_f64 * lanes_f64
+        f32   => return t / lanes_f32 * lanes_f32
         _     => return 0
     }
 }
@@ -329,6 +335,8 @@ fn rpass3[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, s: int, m: int
     match type T {
         float => rpass3_f64(c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, s, m, tv)
         f64   => rpass3_f64(c.twr[..], c.twi[..], c.n, &w, xo, yo, s, m, tv)
+
+        f32   => rpass3_f32(c.twr[..], c.twi[..], c.n, &w, xo, yo, s, m, tv)
         _     => { }
     }
     for q in tv..t {
@@ -383,6 +391,8 @@ fn rpass_back3[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, t: int, m
     match type T {
         float => rpass_back3_f64(c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, t, m, tv)
         f64   => rpass_back3_f64(c.twr[..], c.twi[..], c.n, &w, xo, yo, t, m, tv)
+
+        f32   => rpass_back3_f32(c.twr[..], c.twi[..], c.n, &w, xo, yo, t, m, tv)
         _     => { }
     }
     for q in tv..t {
@@ -454,6 +464,8 @@ fn rpass5[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, s: int, m: int
     match type T {
         float => rpass5_f64(c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, s, m, tv)
         f64   => rpass5_f64(c.twr[..], c.twi[..], c.n, &w, xo, yo, s, m, tv)
+
+        f32   => rpass5_f32(c.twr[..], c.twi[..], c.n, &w, xo, yo, s, m, tv)
         _     => { }
     }
     for q in tv..t {
@@ -544,6 +556,8 @@ fn rpass_back5[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, t: int, m
     match type T {
         float => rpass_back5_f64(c.twr[..] as []f64, c.twi[..] as []f64, c.n, &(w as []f64), xo, yo, t, m, tv)
         f64   => rpass_back5_f64(c.twr[..], c.twi[..], c.n, &w, xo, yo, t, m, tv)
+
+        f32   => rpass_back5_f32(c.twr[..], c.twi[..], c.n, &w, xo, yo, t, m, tv)
         _     => { }
     }
     for q in tv..t {
