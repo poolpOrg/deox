@@ -38,10 +38,13 @@
 // package does not make nonces; they are parameters.
 //
 // A nonce is 12 bytes, the length the standard is built around and the
-// one to use. A nonce of any other length but zero is accepted as
-// well, as SP 800-38D defines it, for the formats that have one; it is
-// hashed down to a counter block, which buys nothing over 12 bytes. An
-// empty nonce is the error `NonceLength`. The tag is always 16 bytes:
+// one to use. A longer one is accepted as well, as SP 800-38D defines
+// it, for the formats that have one; it is hashed down to a counter
+// block, which buys nothing over 12 bytes. A shorter one is the error
+// `NonceLength` from `seal` and `open`: a short random nonce repeats
+// soon, and a repeat gives the key away for forging. A format or a set
+// of test vectors that uses one calls `seal_short_nonce` and
+// `open_short_nonce`, which take any length but zero. The tag is always 16 bytes:
 // truncated tags, which weaken the authentication, are not offered.
 // One message is at most 2^36 - 32 bytes, the limit of SP 800-38D, and
 // a longer one is the error `TooLong`. AES-GCM-SIV (RFC 8452), which
@@ -298,12 +301,21 @@ fn (c: Cipher) ctr32(high: u64, low: u64, data: string) -> Result[string, aead.E
     return Ok(head + tail)
 }
 
-/// Encrypts plaintext under a nonce, of 12 bytes unless a format says
-/// otherwise, and returns the ciphertext followed by the 16-byte tag,
+/// Encrypts plaintext under a nonce of 12 bytes, or more where a format
+/// says so, and returns the ciphertext followed by the 16-byte tag,
 /// which authenticates both the plaintext and aad. The nonce must
 /// never be used for another message under the same key: see the
-/// overview for what a repeated nonce costs.
+/// overview for what a repeated nonce costs. A nonce under 12 bytes is
+/// `NonceLength`; `seal_short_nonce` takes one.
 pub fn (c: Cipher) seal(nonce: string, plaintext: string, aad: string) -> Result[string, aead.Error] {
+    if nonce.len() < nonce_size { return Err(aead.Error.NonceLength(got: nonce.len())) }
+    return c.seal_short_nonce(nonce, plaintext, aad)
+}
+
+/// seal, with a nonce of any length but zero, under 12 bytes included:
+/// for a format or test vectors that use such a nonce. A short nonce
+/// drawn at random repeats soon, and a repeat gives the key away.
+pub fn (c: Cipher) seal_short_nonce(nonce: string, plaintext: string, aad: string) -> Result[string, aead.Error] {
     if nonce.len() == 0 { return Err(aead.Error.NonceLength(got: 0)) }
     if plaintext.len() as u64 > max_plaintext { return Err(aead.Error.TooLong) }
     // The mask of the tag is the first counter block encrypted, and
@@ -362,8 +374,16 @@ pub fn (c: Cipher) seal(nonce: string, plaintext: string, aad: string) -> Result
 /// aad. Anything that is not as it was when the message was sealed is
 /// the error `Authentication`, and no plaintext is returned.
 /// A forged tag is refused in time that does not depend on how many
-/// of its bytes are right.
+/// of its bytes are right. A nonce under 12 bytes is `NonceLength`;
+/// `open_short_nonce` takes one.
 pub fn (c: Cipher) open(nonce: string, sealed: string, aad: string) -> Result[string, aead.Error] {
+    if nonce.len() < nonce_size { return Err(aead.Error.NonceLength(got: nonce.len())) }
+    return c.open_short_nonce(nonce, sealed, aad)
+}
+
+/// open, with a nonce of any length but zero, under 12 bytes included,
+/// as seal_short_nonce made it.
+pub fn (c: Cipher) open_short_nonce(nonce: string, sealed: string, aad: string) -> Result[string, aead.Error] {
     if nonce.len() == 0 { return Err(aead.Error.NonceLength(got: 0)) }
     if sealed.len() < overhead { return Err(aead.Error.TooShort(got: sealed.len())) }
     let n = sealed.len() - overhead
@@ -418,6 +438,20 @@ pub fn seal(key: string, nonce: string, plaintext: string, aad: string) -> Resul
 pub fn open(key: string, nonce: string, sealed: string, aad: string) -> Result[string, aead.Error] {
     let c = new(key)?
     return c.open(nonce, sealed, aad)
+}
+
+/// `seal_short_nonce` under a key of 16, 24 or 32 bytes, for a single
+/// message.
+pub fn seal_short_nonce(key: string, nonce: string, plaintext: string, aad: string) -> Result[string, aead.Error] {
+    let c = new(key)?
+    return c.seal_short_nonce(nonce, plaintext, aad)
+}
+
+/// `open_short_nonce` under a key of 16, 24 or 32 bytes, for a single
+/// message.
+pub fn open_short_nonce(key: string, nonce: string, sealed: string, aad: string) -> Result[string, aead.Error] {
+    let c = new(key)?
+    return c.open_short_nonce(nonce, sealed, aad)
 }
 
 // The values of the common shape are one cipher each: a key of one
