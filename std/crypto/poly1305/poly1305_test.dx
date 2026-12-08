@@ -89,16 +89,16 @@ fn feed[W: io.Writer](w: mut W, data: string) -> Result[(), io.Error] {
     return w.write(data[data.len() / 3..])
 }
 
-@test fn sum_leaves_the_state_alone() {
+// A Mac gives one tag: sum takes it, so a second tag under its key, of
+// the same message or of a longer one, cannot be asked for
+// (internal/checker/testdata/err/chachacopy.dx).
+@test fn sum_gives_the_tag_of_what_was_fed() {
     let key = noise(5, 32)
     let msg = noise(6, 77)
     let mut m = mac(key)
     m.update(msg[..40])
-    let early = m.sum()
-    assert(early == tag_of(key, msg[..40]), "the tag of the first part")
-    assert(m.sum() == early, "sum twice")
     m.update(msg[40..])
-    assert(m.sum() == tag_of(key, msg), "more can follow a sum")
+    assert(m.sum() == tag_of(key, msg), "the tag of the whole")
     let mut w = mac(key)
     feed(&w, msg) or panic("a Mac never fails to write")
     assert(w.sum() == tag_of(key, msg), "through io.Writer")
