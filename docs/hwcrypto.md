@@ -1017,6 +1017,196 @@ After #72, #456 carries three more steps:
    19.8 under LLVM, from 22.8 and 25.7, against OpenSSL's 19.8
    (bench/RESULTS.md, "X25519 in radix 2^64 on MULX and ADX").
 
+## Toward OpenSSL's AES-GCM (#1248)
+
+The cryptographers' persona says a seal of 16 KiB runs at 17.4 GB/s
+and "OpenSSL is still 1.5 to 1.6 times ahead". This section says what
+seal and open spend their time on at each size and against what
+OpenSSL does. It then lists the steps that would bring both within 1.1
+times of OpenSSL, each with the gain the profile predicts.
+
+**How it was measured.** All runs are on 2026-12-08 on the AMD Ryzen AI
+Max+ 395 of bench/RESULTS.md (Zen 5, VAES and VPCLMULQDQ on 512-bit
+registers), against OpenSSL 3.6.5 on the same machine. A small deox
+program and a small C program time the same calls:
+- **deox:** `aesgcm.Cipher.seal` and `open`, AES-128, a 12-byte nonce,
+  no associated data, built with `deox build -O`.
+- **OpenSSL:** EVP's init with the nonce, update, final and tag, on a
+  context made once, as bench/crypto/c/crypto.c does.
+
+Each figure is the best of five runs of 200 ms, the builds taken in
+turn, at a load average of 2.5 to 3.3. The profiles are `perf record`
+of the C backend's build, and their shares are of cycles.
+
+| operation | OpenSSL | deox, C | deox, LLVM | C ÷ OpenSSL | LLVM ÷ OpenSSL |
+|---|---:|---:|---:|---:|---:|
+| seal 64 B | 57 ns | 85 ns | 108 ns | 1.49 | 1.89 |
+| seal 1 KiB | 107 ns | 132 ns | 152 ns | 1.24 | 1.43 |
+| seal 16 KiB | 599 ns | 755 ns | 710 ns | 1.26 | 1.18 |
+| seal 1 MiB | 34.5 µs | 44.6 µs | 39.5 µs | 1.29 | 1.14 |
+| open 64 B | 45 ns | 92 ns | 103 ns | 2.03 | 2.28 |
+| open 1 KiB | 102 ns | 144 ns | 156 ns | 1.42 | 1.54 |
+| open 16 KiB | 595 ns | 772 ns | 720 ns | 1.30 | 1.21 |
+| open 1 MiB | 34.7 µs | 45.8 µs | 40.3 µs | 1.32 | 1.16 |
+
+The benchmark's sizes are all whole turns of the 512-bit kernels (32
+blocks, 512 bytes) or less than one. Between them deox is much further
+behind. This is the sweep, C backend, best of three, at a load average
+of 11 to 15, so the times are higher than the table's and only the
+ratios are compared:
+
+| bytes | 16 | 64 | 256 | 448 | 511 | 512 | 513 | 960 | 1024 | 1400 | 1536 | 4096 | 16384 | 16400 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| seal ÷ OpenSSL | 1.76 | 1.30 | 2.08 | 2.35 | 2.87 | 1.10 | 0.96 | 1.86 | 1.01 | 2.53 | 1.54 | 1.34 | 0.94 | 1.48 |
+| open ÷ OpenSSL | 2.27 | 1.66 | 2.62 | 2.56 | 3.73 | 1.31 | 1.48 | 2.34 | 1.24 | 2.36 | 1.42 | 1.18 | 1.21 | 1.30 |
+
+A seal of 511 bytes takes 330 ns, and one of 512 takes 134. A packet of
+1400 bytes is 2.5 times OpenSSL's time.
+
+### What each part of the gap is made of
+
+- **The tail.** What is left after the whole turns goes through
+  `gcm128`: AES-NI and PCLMULQDQ on 128-bit registers, four blocks a
+  turn, with a reduction every four blocks. That is the last 1 to 31
+  blocks of every message whose length is not a multiple of 512 bytes,
+  and all of a message under 512 bytes. At 1 KiB, a whole number of
+  turns, `gcm128` still takes 13% of the time for the lengths block and
+  the tag. A tail of 31 blocks costs more than a whole turn of 32 on
+  the wide kernel, hence 511 bytes at 2.5 times 512's time. OpenSSL
+  ends a message on its 512-bit code with masked loads and stores.
+
+- **The end of each turn.** At 16 KiB, 88% of a seal is `seal512`
+  (86% of an open is `open512`). Of its samples:
+  - 46% (open) to 61% (seal) land on the folds and the reduction that
+    end each turn: the lanes folded to one with `vshufi64x2` and
+    `vpermt2q`, the 256-bit product shifted left one bit, then the
+    reduction as six shifts and their xors;
+  - 9 to 17% land on the AES rounds;
+  - 3 to 8% land on the carry-less products.
+
+  This is a chain of about twenty dependent operations, written after
+  the turn's last round. bench/RESULTS.md's 2026-12-05 entry found the
+  kernel at about 125 cycles a turn where its instructions need about
+  50, and that cutting the chain from one turn's state to the next did
+  not move the time. The profile says where the time goes: the chain
+  sits in program order after about 600 instructions of AES and
+  products. The core's window does not reach the next turn's rounds
+  from there, so the AES unit waits for it every turn.
+
+  OpenSSL's loop (libcrypto's hot code on this machine, read with
+  objdump) has no 64-bit shifts at all. It reduces with two carry-less
+  products by the field's constant, with H's powers stored already
+  shifted by one bit, which removes the 256-bit shift, and byte shifts
+  (`vpslldq`, `vpsrldq`). It also interleaves the reduction with the
+  following AES rounds.
+
+- **Spills and the output's length.** In `seal512`:
+  - 5 to 6% of the samples are on stack loads and stores. The round
+    keys (11 to 15 registers), the powers of H (8) and their Karatsuba
+    halves (8) do not fit in 32 registers beside 8 blocks and 8
+    products.
+  - 10% land on `addq $0x200` to `out`'s length, in memory, after each
+    turn's eight stores. Most of that is the stores' cost reported one
+    instruction late, but the length could be kept in a register and
+    written once.
+
+- **The allocation.** `seal` and `open` return a new string.
+  - **At 1 KiB:** the output is 1040 bytes, past glibc's per-thread
+    cache (1032 bytes). With call graphs, its `malloc` (in
+    `dx_str_reserve`) and the caller's `free` take about 30% of a 1 KiB
+    seal. With `GLIBC_TUNABLES=glibc.malloc.tcache_max=4096` the seal of
+    1 KiB goes from 133 to 118.5 ns and the open from 145 to 136 ns.
+  - **OpenSSL:** EVP writes into the caller's buffer.
+
+- **Small messages.** At 64 bytes the time is spread:
+  - 25% is `gcm128`;
+  - 24 to 30% is in the caller around the call, which copies the
+    `Cipher`, passed by value, about 80 bytes, onto the stack, and
+    receives the `Result` through memory;
+  - the rest is in seven small functions, each a few percent: `seal`
+    and `gcm` dispatching, `seal512` and `ghash512` entered for no
+    whole group, `ghash` of the empty associated data, and the CPU
+    feature checks.
+
+  OpenSSL spends 25% of its own 64-byte seal in
+  `EVP_CIPHER_CTX_ctrl`, getting the tag: its floor at this size is the
+  EVP layer, not its kernel.
+
+### The steps, with the gain each should bring
+
+1. **The profile.** This section. *Done.*
+
+2. **The tail on the 512-bit kernels.** The last 1 to 31 blocks run as
+   one more turn of `seal512` or `open512`:
+   - the counter blocks of a whole turn are encrypted, and the data is
+     loaded and stored under AVX-512 byte masks (`vmovdqu8` with a
+     `k` register), the last partial block padded with zeros for GHASH;
+   - the GHASH of the tail uses the powers H^b to H^1 for its b blocks,
+     which Powers already holds;
+   - the lengths block and the tag then fold in as now.
+
+   `gcm128` keeps the CPUs without AVX-512, and the 256-bit kernels
+   get the same tail on masked moves where AVX-512's masks are there.
+
+   The masks depend only on the length, which is public, so the step
+   adds no branch or address that depends on a secret. The checker's
+   constant-time rules apply to it as to the kernels now, and the
+   MemorySanitizer job runs `seal` and `open` at every length from 0 to
+   600 (`aesgcm`'s `@ct_test`s and a new length sweep).
+
+   Expected: the lengths between whole turns cost about what the next
+   whole turn costs. That is 511 bytes from 2.9 to about 1.1 times
+   OpenSSL, 1400 from 2.5 to about 1.3, 16400 from 1.48 to about 1.0,
+   and messages under 512 bytes from 1.3 to 2.3 to about 1.2 to 1.5.
+   The largest gain of the five steps, on the most lengths.
+   Medium: about 300 lines, the masks in `Simd` or as `cpu`
+   intrinsics where `Simd` has none.
+
+3. **The reduction moved and shortened.** Two changes in the four
+   stitched kernels:
+   - **Moved:** the folds and the reduction of turn t's products run
+     between turn t + 1's first AES rounds, where nothing waits on
+     them until turn t + 2's first product, as OpenSSL places them.
+   - **Shortened:** the reduction becomes two carry-less products by
+     the field's constant (Gueron's), with H's powers stored shifted by
+     one, which removes the 256-bit shift.
+
+   GHASH is the same function, so every tag is the same bits and the
+   vectors hold it.
+
+   If the C compilers move the reduction back after the rounds, the
+   kernels become whole functions in assembly (#963, docs/asm.md),
+   where the schedule is the one written. This also places the round
+   keys as memory operands of `vaesenc`, which ends the 5 to 6% of
+   spills.
+
+   Expected: the 46 to 61% of `seal512` and `open512` spent waiting at
+   a turn's end is mostly hidden, so the kernels go from about 125
+   cycles a turn toward 70. That is 16 KiB and 1 MiB from 1.14 to 1.32
+   times OpenSSL to under 1.0, on both backends. Large.
+
+4. **Small messages and the allocation.**
+   - **The Cipher:** passed by reference to the kernels, and the
+     dispatch made once in `new`, where the CPU's features are known,
+     so that a call under 512 bytes is `seal` and the tail kernel.
+   - **The allocation:** a form of seal and open that appends to a
+     buffer the caller keeps, as `aead.Aead` would carry it. It is
+     public API, so the leader and the user decide it.
+
+   Expected: 64 bytes from 1.5 (seal) and 2.0 (open) to about 1.1. The
+   allocation is 10 to 30% at 1 KiB, where whether it counts is the
+   API's question, not the kernel's. Small to medium.
+
+5. **arm64.** The same measurements and the same tail and reduction on
+   PMULL and the AES instructions, #1248's step 4.
+
+6. **The page.** The persona's line and bench/RESULTS.md, from a quiet
+   run of `bench/crypto/run.py`, which also gains the open rows and a
+   length between whole turns, so that the tail stays measured.
+
+Steps 2 and 3 are independent and could go in either order. The tail
+comes first because it is the larger gap on more lengths.
+
 ## Open questions
 
 - **The wide instructions.** *Settled by #456, step 8:* VAES and

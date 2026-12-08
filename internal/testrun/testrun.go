@@ -297,6 +297,11 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		// The libraries come after the sources: GNU ld resolves a library
 		// only for the objects named before it.
 		args := append(append(append([]string{}, opts.CFlags...), extra...), "-std=gnu11", level)
+		if level == target.FastLevel {
+			// A fast test binary's failed check names the values and
+			// the place (deox_core.h, DX_SITES).
+			args = append(args, "-DDX_FAST")
+		}
 		args = append(args, host.ThreadFlags()...)
 		args = append(args, host.CFlags()...)
 		args = append(args, "-Wno-unused", "-Wno-parentheses-equality")

@@ -131,7 +131,7 @@ ok   ct verify_time (|t| = 0.6 over 32498 calls, 3.267s)</pre><p class="src">Sou
 <li class="claim"><h4>Secrets followed through the machine code.</h4><p>Under Valgrind's Memcheck, the keys of eighteen packages are marked as undefined and their answers as defined, so any branch or memory access that depends on a key is reported where the machine code makes it. <code>TestCtValgrind</code> runs them in CI; it found two leaks, both fixed. Valgrind's CPU has no AVX-512, VAES or VPCLMULQDQ, so <code>TestCtMsan</code> runs the same tests under MemorySanitizer on the real CPU, the widest kernels of AES-GCM, Poly1305 and ChaCha20 among them, and must report a leak planted at an index taken from a round-key byte. CI's <code>ct-msan</code> job runs it on runners with VAES and no AVX-512, so the 256-bit kernels are checked on every change; the 512-bit ones are checked by <code>@ct_test</code>, by review and by running the test on a machine with AVX-512, a gap <a href="docs/threat-model.html#the-known-gaps">the threat model</a> names.</p><p class="src">Source: <a href="docs/assurance.html">docs/assurance.md, step 4</a> · <a href="docs/secrets.html#the-wide-kernels-on-the-real-cpu">docs/secrets.md, the wide kernels on the real CPU</a> · <a href="docs/chapters/secrets.html">the secrets chapter</a></p></li>
 <li class="claim"><h4>A threat model, written for an auditor.</h4><p>It says who the adversary is, what is secret, what each package promises about constant time, the evidence for each promise, the trust base, and the known gaps.</p><p class="src">Source: <a href="docs/threat-model.html">docs/threat-model.md</a></p></li>
   </ul>
-  <p class="notfit"><b>Not yet a fit if</b> you need audited implementations: none is, and the weekly fuzzing is short, Linux only, far less than OSS-Fuzz would give (<a href="docs/threat-model.html#the-known-gaps">docs/threat-model.md, the known gaps</a>).</p>
+  <p class="notfit"><b>Not yet a fit if</b> you need fuzzing at OSS-Fuzz's scale: the weekly fuzzing is short and Linux only (<a href="docs/threat-model.html#the-known-gaps">docs/threat-model.md, the known gaps</a>).</p>
 </section>
 
 <section class="persona" id="audit">
@@ -194,16 +194,15 @@ mix.render  app/mix.dx:12
 <li><span class="tag strong">Today</span> <b>On by default</b>, whatever the C compiler's own defaults: stack canaries (the runtime's strong ones, the program's for arrays) but on Windows; on Linux and the BSDs, landing pads for indirect branches (<code>-fcf-protection=branch</code> on amd64, <code>-mbranch-protection=standard</code> on arm64), under both backends, PIE with <code>-z relro -z now</code> and a stack that is not executable; on Linux, <code>_FORTIFY_SOURCE=2</code>, and stack clash probes on amd64 and arm64; on Windows, ASLR and DEP. <code>-hardening=off</code> builds without them.</li>
 <li><span class="tag strong">Today</span> <b>Held to what OpenBSD enforces:</b> a test fails if deox gives OpenBSD's compiler or linker anything that turns its protections off, or if the runtime makes a raw system call or maps memory executable.</li>
 <li><b>Measured:</b> every program of <code>bench/</code> within 2% of <code>-hardening=off</code>, on Linux arm64 in Docker on the M4 Pro, under load, best of ten runs each. The landing pads and pointer signing, added since, cost less than the noise of a loaded machine.</li>
-<li><span class="tag road">On the roadmap</span> <code>-sandbox</code>: <code>pledge</code> derived from what <code>deox audit</code> computes, on OpenBSD, and Landlock on Linux; <code>unveil</code> as a library call; the runtime's read-only mappings sealed.</li>
+<li><span class="tag road">On the roadmap</span> The runtime's read-only mappings sealed.</li>
 <li><b>Not taken:</b> seccomp, random relinking, and shadow stacks for now, which the runtime's stack switch would have to switch.</li>
   </ul>
   <p class="notfit"><b>Not checked:</b> hardware that enforces IBT or BTI, and OpenBSD itself, which no CI runner has (<a href="docs/hardening.html#open-questions">docs/hardening.md, open questions</a>).</p>
   <p class="src">Source: <a href="docs/hardening.html#the-default-flags">docs/hardening.md, the default flags</a> · <a href="bench/RESULTS.html#2026-11-28-hardened-builds-by-default">bench/RESULTS.md, hardened builds by default</a></p>
   <h3 class="ph">And the rest</h3>
   <ul class="road">
-<li><a href="docs/hardening.html#how-it-would-be-built">docs/hardening.md, steps 4 to 8</a> <code>-sandbox</code> with <code>pledge</code> and Landlock, <code>os.unveil</code>, sealed runtime tables, and warnings for C's unsafe functions in <code>deox bind</code>.</li>
+<li><a href="docs/hardening.html#how-it-would-be-built">docs/hardening.md, steps 4 and 5</a> Sealed runtime tables, and warnings for C's unsafe functions in <code>deox bind</code>.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/608">#608</a> The memory model of SPEC §2: values that copy on write, <code>shared T</code> objects with run-time exclusivity, and no weak handles, cycles of shared objects left to the collector.</li>
-<li><a href="docs/threat-model.html#the-audit">docs/threat-model.md, the audit</a> An outside audit of std/crypto, which needs a scope, a budget and a firm.</li>
   </ul>
   <p class="back"><a href="#top">↑ Top</a></p>
 </section>

@@ -1186,11 +1186,13 @@ jobs:
     # android/amd64 with the NDK the runner's image carries
     # ($ANDROID_NDK_HOME), then std's tests and the examples' selftests
     # run in an x86-64 emulator of API 29 from the image's SDK
-    # ($ANDROID_HOME). It reports without failing the workflow until it
-    # has been seen to pass, as the macOS and FreeBSD jobs once did.
+    # ($ANDROID_HOME). It reported without failing the workflow until
+    # it had been seen to pass (29 November); it passed every run of 6
+    # and 7 December, and on 8 December #1243 merged with this job red
+    # on a real fault, so its failure now fails "all checks", as the
+    # macOS job's came to.
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

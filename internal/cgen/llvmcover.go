@@ -55,6 +55,9 @@ func generateLLVM(info *checker.Info, tests bool, cov *coverPlan, effects ...boo
 func generateLLVMWith(info *checker.Info, tests bool, cov *coverPlan, debugFile string, effects ...bool) (c string, ll string, err error) {
 	g := newGen(info)
 	g.effects = len(effects) > 0 && effects[0]
+	// A test build reports a failed check as a fast C build does: with
+	// its values and place (llvm.go, checkIndexAt).
+	g.sites = tests
 	if g.main == nil {
 		return "", "", &Error{"no main package"}
 	}

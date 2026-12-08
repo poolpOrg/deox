@@ -1,0 +1,97 @@
+package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// TestCycleDropPhases: the cycle collector runs every member's own drop
+// with the whole cycle intact, then releases the members' fields, then
+// frees them (SPEC §2.4). A drop that reads another member through a
+// handle read freed memory when each member was dropped and freed in
+// turn; a drop that kept a handle to a member had its drops run again
+// and again. Each program of testdata/cycledrop is built with both
+// backends, under AddressSanitizer and as a plain build, whose boxes
+// come from the box cache that keeps a size class in the header's
+// flags, and its output compared.
+func TestCycleDropPhases(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the runtime under a sanitizer")
+	}
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		file  string
+		out   string
+		panic string // the panic's message, when the program ends in one
+	}{
+		// Each drop reads the other member's name.
+		{file: "neighbours.dx", out: "drop b -> a\ndrop a -> b\nlive 0\n"},
+		// A ring of a hundred, each drop reading its successor.
+		{file: "ring.dx", out: "drop n75 -> n76\ndrop n0 -> n1\ndrop n25 -> n26\ndrop n50 -> n51\nlive 0\n"},
+		// Each drop keeps a handle to the other member in a sink main
+		// holds: both are kept, each drop has run once, and both read.
+		{file: "resurrect.dx", out: "drop b\ndrop a\nkept 2\nkept id a\nkept id b\n"},
+		// A drop that panics in a collection ends the program.
+		{file: "panic.dx", out: "drop b\n", panic: "panic: drop b"},
+		// A chain that is no cycle: the head's drop reads the leaf before
+		// the leaf is dropped, as it always did.
+		{file: "chain.dx", out: "end\ndrop head h, leaf l\ndrop leaf l\n"},
+		// A cycle a live object holds is not collected until it lets go.
+		{file: "held.dx", out: "collected while held\ndrop a -> b\ndrop b -> a\nlive 0\n"},
+		// One pair of a type with a drop that reads nothing, collected
+		// twice: the smallest program that ended in a segmentation fault
+		// (and a use after free in dx_dec under the sanitizer).
+		{file: "twice.dx", out: "live 0\n"},
+	}
+	backends := []string{"c"}
+	if _, err := llvmClang(); err == nil {
+		backends = append(backends, "llvm")
+	}
+	for _, backend := range backends {
+		for _, mode := range []string{"asan", "plain"} {
+			for _, tc := range cases {
+				t.Run(backend+"/"+mode+"/"+tc.file, func(t *testing.T) {
+					src, err := filepath.Abs(filepath.Join("testdata", "cycledrop", tc.file))
+					if err != nil {
+						t.Fatal(err)
+					}
+					bin := filepath.Join(t.TempDir(), "prog")
+					build := exec.Command(driver(t), "build", "-backend="+backend, "-o", bin, src)
+					build.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std)
+					if mode == "asan" {
+						build.Env = append(build.Env, "DEOX_CFLAGS=-fsanitize=address -g")
+					}
+					if out, err := build.CombinedOutput(); err != nil {
+						if strings.Contains(string(out), "asan") || strings.Contains(string(out), "sanitize") {
+							t.Skipf("this C compiler has no AddressSanitizer to link:\n%s", out)
+						}
+						t.Fatalf("build: %v\n%s", err, out)
+					}
+					cmd := exec.Command(bin)
+					var stdout, stderr strings.Builder
+					cmd.Stdout, cmd.Stderr = &stdout, &stderr
+					err = cmd.Run()
+					if strings.Contains(stderr.String(), "AddressSanitizer") {
+						t.Fatalf("a drop read what the collector had freed:\n%s", stderr.String())
+					}
+					if tc.panic != "" {
+						if err == nil || !strings.Contains(stderr.String(), tc.panic) {
+							t.Errorf("want the panic %q, got exit %v:\n%s", tc.panic, err, stderr.String())
+						}
+					} else if err != nil {
+						t.Errorf("exit %v:\n%s", err, stderr.String())
+					}
+					if stdout.String() != tc.out {
+						t.Errorf("output:\n%s\nwant:\n%s", stdout.String(), tc.out)
+					}
+				})
+			}
+		}
+	}
+}

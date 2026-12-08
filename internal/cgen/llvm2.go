@@ -2224,7 +2224,7 @@ func (l *llGen) sliceExpr(x *ast.IndexExpr, r *ast.RangeExpr) llVal {
 	l.emit("%s = icmp ugt i64 %s, %s", bad2, hi, length)
 	bad := l.tmp()
 	l.emit("%s = or i1 %s, %s", bad, bad1, bad2)
-	l.check(bad, "slice bounds out of range")
+	l.check(bad, "slice bounds out of range"+releaseHint)
 	n := l.tmp()
 	l.emit("%s = sub i64 %s, %s", n, hi, lo)
 	rt := l.g.subst(l.g.typeOf(x))

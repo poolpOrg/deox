@@ -41,7 +41,9 @@ func HostCompiler(cache string) (*Compiler, error) {
 	if _, err := exec.LookPath(cc); err != nil {
 		return nil, fmt.Errorf("inputs are run through a C compiler, and %s is not on PATH", cc)
 	}
-	flags := append(append([]string{"-std=gnu11", target.FastLevel}, t.ThreadFlags()...), "-Wno-unused", "-Wno-parentheses-equality")
+	// A session builds fast, and its failed checks say what they saw
+	// and where, as deox run's do (deox_core.h, DX_SITES).
+	flags := append(append([]string{"-std=gnu11", target.FastLevel, "-DDX_FAST"}, t.ThreadFlags()...), "-Wno-unused", "-Wno-parentheses-equality")
 	if t.OS != "windows" {
 		// A DLL's code is relocated when it is loaded.
 		flags = append(flags, "-fPIC")
