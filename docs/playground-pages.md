@@ -1,7 +1,7 @@
 # A playground that shows a page: a design sketch
 
 Status: being built. Step 1 is done: the server builds examples/web
-in 5.2 s and examples/todo in 11.0 s. The open questions are answered
+in 3.9 to 5.2 s and examples/todo in 9.5 to 11.0 s. The open questions are answered
 on this page's recommendations, for the user's veto ("Answers taken",
 at the end). It was written to find out what the website's playground
 needs in order to run a program that draws a page, with `std/dom` or
@@ -268,17 +268,29 @@ Each step is a pull request that leaves the playground working.
 
        d=$(mktemp -d) && git clone -q --depth 1 https://github.com/poolpOrg/deox $d/deox && chown -R deox-play: $d && systemd-run --wait --pipe -p User=deox-play -p WorkingDirectory=$d/deox -p MemoryMax=1G -p MemorySwapMax=0 -p CPUQuota=90% -p TasksMax=64 /opt/deox/bin/deox-sandbox web -o out examples/web; rm -rf $d
 
-   examples/web took 5.15 s and examples/todo 10.99 s, both exit 0:
-   about three times the development machine's single core. The
+   Two runs, the second probably with the file cache warm from the
+   first, each exit 0:
+
+   | program | first run | second run |
+   |---|---:|---:|
+   | examples/web | 5.15 s | 3.88 s |
+   | examples/todo | 10.99 s | 9.55 s |
+
+   That is two and a half to three times the development machine's
+   single core, and about 15% from one run to the next. The
    memory systemd-run reports is bubblewrap's own, not the
    compiler's, so the server's peak memory is not measured; the
    development machine's 121 and 167 MiB stand for it.
 
-   What it means. todo takes 11 s of the one compile slot against the
-   20 s timeout, over this page's 10 s line, so question 7's answer
+   What it means. todo takes 9.5 to 11 s of the one compile slot, on
+   this page's 10 s line and taken as over it, so question 7's answer
    holds: the menu's two entries get modules built ahead, served as
    static files, and only an edited program is compiled. For an edited
-   todo the 20 s stays: it leaves 9 s. A build that passes it is
+   todo the 20 s stays: it is 1.8 times the slower run, room for a
+   server that is busy with the site's pull or the playground's
+   rebuild, which run at idle priority beside the service. If the
+   journal shows page builds stopped at 20 s, the timeout for a JSON
+   body (a page program) alone goes to 30 s. A build that passes it is
    stopped with the service's message, that the compile took longer
    than 20 s; the proposal is that the frame (step 3) add, for a page
    program, that such a build takes about 11 s, rather than lengthen
