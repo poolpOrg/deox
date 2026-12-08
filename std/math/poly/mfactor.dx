@@ -453,6 +453,12 @@ fn factor_any(f: MPoly, out: mut List[MPoly]) {
         factor_any(pp, &out)
         return
     }
+    // Of degree one in x and primitive in it, pp is irreducible: a
+    // factor would have degree zero in x, so divide the content.
+    if pp.degree(x) == 1 {
+        out.push(pp)
+        return
+    }
     for g in factor_kronecker(pp, x, ys) { out.push(g) }
 }
 
