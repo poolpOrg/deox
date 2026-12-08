@@ -32,7 +32,8 @@ import (
 //
 // A function holds a secret when the type of its receiver, a parameter,
 // its result, a local or any expression in its body holds one
-// (types.HoldsSecret), with the instance's type arguments in place.
+// (types.StoresSecret, enum payloads included), with the instance's
+// type arguments in place.
 
 // scrubs reports whether inst is emitted as a body behind a scrubbing
 // entry.
@@ -58,7 +59,7 @@ func (g *Gen) scrubs(inst *fnInst) bool {
 		if len(inst.binds) > 0 {
 			t = types.Subst(t, inst.binds)
 		}
-		return types.HoldsSecret(t)
+		return types.StoresSecret(t)
 	}
 	sig := inst.sig
 	found := sig.Recv != nil && holds(sig.Recv.Type) || holds(sig.Result)

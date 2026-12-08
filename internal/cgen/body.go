@@ -217,13 +217,14 @@ func (g *Gen) addWipe(cv *cvar) {
 }
 
 // wipesLocal reports whether a local of type t is wiped at the end of
-// its scope: an array, struct or tuple with a secret in it, with
-// nothing to drop. A scalar secret lives in a register, or in a slot
+// its scope: an array, struct, tuple or enum value with a secret in it
+// (types.StoresSecret), with nothing to drop. A scalar secret lives in
+// a register, or in a slot
 // the next frame reuses, and wiping it would force it into memory; so
 // does one vector of secret lanes, Simd[Secret[u8], 16], a register
 // too, which an AES round key in a loop is.
 func wipesLocal(t types.Type) bool {
-	return types.HoldsSecret(t) && !types.IsSecret(t) && !types.SecretLanes(t) && isTrivial(t)
+	return types.StoresSecret(t) && !types.IsSecret(t) && !types.SecretLanes(t) && isTrivial(t)
 }
 
 func (g *Gen) addCleanup(c cleanup) {
