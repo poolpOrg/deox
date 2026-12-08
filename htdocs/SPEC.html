@@ -1403,9 +1403,10 @@ of bytes most often.</p>
 attribute, and one written there is an error: a variant holds a struct
 that has the field instead.</p>
 <p>Implementation status: in. In std, the keys of <code>argon2.Params</code>,
-<code>blake2.Params</code>, <code>hpke.Options</code> and <code>hpke.Context</code> are <code>@secret</code>;
-<code>hmac.Mac</code>, whose secret is the state of its hashes, has a <code>format()</code>
-that shows none of it.</p>
+<code>blake2.Params</code>, <code>hpke.Options</code> and <code>hpke.Context</code> are <code>@secret</code>, and
+so are <code>hmac.Mac</code>'s two keyed states, which its <code>format()</code> shows none
+of, <code>aesgcm.Cipher</code>'s H and its powers, and the round keys and powers
+of the wide AES-GCM kernels (<code>aesgcm_hw.Keys</code>, <code>aesgcm_hw.Powers</code>).</p>
 <h2 id="4-numerics"><a href="#4-numerics">4. Numerics</a></h2>
 <p>The type names are settled (SYNTAX §4); §11.10 to §11.12 give the
 operators, conversions and constants in full.</p>

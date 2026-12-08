@@ -87,6 +87,9 @@ states that depend on the key for as long as it lives.</p>
 <li><a href="#equal"><code>pub fn equal(a: string, b: string) -&gt; bool</code></a></li>
 <li><a href="#Mac"><code>pub struct Mac[H: hash.Hash + copyable] { ... }</code></a>
 <ul>
+<li><a href="#Mac.fresh"><code>pub fn (m: Mac[H]) fresh() -&gt; Mac[H]</code></a></li>
+<li><a href="#Mac.restart"><code>pub fn (m: mut Mac[H]) restart(from: Mac[H])</code></a></li>
+<li><a href="#Mac.finish_into"><code>pub fn (m: mut Mac[H]) finish_into(out: mut [64]u8)</code></a></li>
 <li><a href="#Mac.format"><code>pub fn (m: Mac[H]) format() -&gt; string</code></a></li>
 <li><a href="#Mac.update"><code>pub fn (m: mut Mac[H]) update(data: string)</code></a></li>
 <li><a href="#Mac.update_bytes"><code>pub fn (m: mut Mac[H]) update_bytes(data: []u8)</code></a></li>
@@ -141,9 +144,36 @@ alone, so a comparison cannot leak where they differ. It is
 }</pre>
 <p>A MAC in progress under one key: feed it the message with update,
 then take the tag with sum or check one with verify. It holds the
-two keyed states of the hash by value, so a copy is an independent
-MAC from the same point, and a Mac kept after <code>new</code> computes many
-tags under one key without keying the hash again.</p>
+two keyed states of the hash by value, from which tags can be made
+without the key: a Mac moves and is never copied, and its states are
+wiped where it ends. <code>fresh()</code> is a second, independent MAC from the
+same point, so a Mac kept after <code>new</code> computes many tags under one
+key without keying the hash again.</p>
+<h4 id="Mac.fresh"><a href="#Mac.fresh">fn (Mac) fresh</a></h4>
+<div class="method">
+<pre>pub fn (m: <a href="#Mac">Mac</a>[H]) fresh() -&gt; <a href="#Mac">Mac</a>[H]</pre>
+<p>A second MAC from the point m is at, independent of it: what a copy
+of a Mac was before it moved. Keying once and taking fresh() for
+each message is HMAC&#39;s precomputation (RFC 2104 §4), which HKDF and
+PBKDF2 do for each block; each Mac it makes is wiped where it ends.</p>
+</div>
+<h4 id="Mac.restart"><a href="#Mac.restart">fn (Mac) restart</a></h4>
+<div class="method">
+<pre>pub fn (m: mut <a href="#Mac">Mac</a>[H]) restart(from: <a href="#Mac">Mac</a>[H])</pre>
+<p>Makes m what from.fresh() would be, in place: its keyed states are
+from&#39;s, over whatever m had fed or finished. A loop that tags many
+messages under one key, as HKDF and PBKDF2 do for each block and
+round, restarts one Mac rather than making and dropping one a turn,
+and that Mac is wiped once, where it ends.</p>
+</div>
+<h4 id="Mac.finish_into"><a href="#Mac.finish_into">fn (Mac) finish_into</a></h4>
+<div class="method">
+<pre>pub fn (m: mut <a href="#Mac">Mac</a>[H]) finish_into(out: mut [64]u8)</pre>
+<p>Writes the tag of everything fed so far to the front of out, as
+sum_into does, finishing m where it is rather than in a copy: m
+takes nothing more until restart. For a loop that restarts m for
+each message; sum_into leaves m as it was.</p>
+</div>
 <h4 id="Mac.format"><a href="#Mac.format">fn (Mac) format</a></h4>
 <div class="method">
 <pre>pub fn (m: <a href="#Mac">Mac</a>[H]) format() -&gt; string</pre>
