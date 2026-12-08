@@ -294,13 +294,20 @@ fn (t: ForgedTrailers) handle(req: http.Request) -> http.Response {
         let h = ForgedTrailers{ value: value }
         g.start(fn() { if let Some(l) = listener.take() { discard serve(l, h) } })
         let cc = connect(net.dial(addr) or panic("dial"), client())
-        let (_, body) = cc.open(req_for(f"http://{addr}", "/"), chan ()(1))?
-        let mut b = body
-        match rest(&b) {
-            Ok(got) => panic(f"the body ended whole, trailers {b.trailers().len()}: {got}")
-            Err(_)  => { }
+        // The reset may come before the head is read or after: either
+        // way the request fails with it, and no trailer reaches the
+        // client.
+        match cc.open(req_for(f"http://{addr}", "/"), chan ()(1)) {
+            Ok((_, body)) => {
+                let mut b = body
+                match rest(&b) {
+                    Ok(got) => panic(f"the body ended whole, trailers {b.trailers().len()}: {got}")
+                    Err(e)  => assert(strings.contains(e.message(), "INTERNAL_ERROR"), e.message())
+                }
+                assert(b.trailers().len() == 0, "the trailers were sent")
+            }
+            Err(e)        => assert(strings.contains(e.message(), "INTERNAL_ERROR"), e.message())
         }
-        assert(b.trailers().len() == 0, "the trailers were sent")
         cc.close()
     }
     return Ok

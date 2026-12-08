@@ -577,13 +577,20 @@ fn serve_forged(l: quic.Listener, value: string) {
         let sl = l.copy()
         g.start(fn() { serve_forged(sl.copy(), value) })
         let cc = dial(l.addr(), client_cfg(t)) or panic("dial")
-        let (_, body) = cc.open(get(url_of(l, ""), "/"), never())?
-        let mut b = body
-        match rest(&b) {
-            Ok(got) => panic(f"the body ended whole, trailers {b.trailers().len()}: {got}")
-            Err(_)  => { }
+        // The reset may come before the head is read or after: either
+        // way the request fails with it, and no trailer reaches the
+        // client.
+        match cc.open(get(url_of(l, ""), "/"), never()) {
+            Ok((_, body)) => {
+                let mut b = body
+                match rest(&b) {
+                    Ok(got) => panic(f"the body ended whole, trailers {b.trailers().len()}: {got}")
+                    Err(e)  => assert(strings.contains(e.message(), "H3_INTERNAL_ERROR"), e.message())
+                }
+                assert(b.trailers().len() == 0, "the trailers were sent")
+            }
+            Err(e)        => assert(strings.contains(e.message(), "H3_INTERNAL_ERROR"), e.message())
         }
-        assert(b.trailers().len() == 0, "the trailers were sent")
         cc.close()
     }
     return Ok
