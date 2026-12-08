@@ -62,11 +62,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
+          PERIODIC: ${{ vars.CI_PERIODIC }}
           RUN_EVENT: ${{ github.event.workflow_run.event }}
           RUN_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
           THIS_REPO: ${{ github.repository }}
           WORKFLOW: ${{ github.workflow_ref }}
         run: |
+          # The repository variable CI_PERIODIC set to off stops the periodic
+          # work (fuzz.yml, pools.yml, platforms.yml, asan-llvm.yml) but for a
+          # run asked by hand or a pull request's.
+          if [ "$PERIODIC" = off ] && { [ "$EVENT" = workflow_run ] || [ "$EVENT" = schedule ]; }; then
+            echo "not due: CI_PERIODIC is off"
+            echo "legs=[]" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           all='["crypto-a","crypto-b","std"]'
           if [ "$EVENT" != workflow_run ]; then
             echo "legs=$all" >> "$GITHUB_OUTPUT"
@@ -122,7 +131,7 @@ jobs:
       - if: ${{ github.ref == 'refs/heads/main' }}
         uses: ./.github/actions/due-stamp
         with:
-          key: due-fuzz-${{ matrix.part }}-start-${{ github.run_id }}
+          key: due-fuzz-${{ matrix.part }}-start-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: ./.github/actions/go
         with:
           name: fuzz
@@ -137,8 +146,10 @@ jobs:
         with:
           path: ${{ env.DEOX_CACHE }}/fuzz
           key: fuzz-corpus-${{ matrix.part }}-${{ github.run_id }}
-          # A crypto leg also takes the corpus of before the split, which
-          # holds both legs' inputs.
+          # A crypto leg with no corpus of its own yet takes the newest
+          # crypto corpus: at first the one of before the split, which
+          # holds both legs' inputs; after that maybe the other leg's,
+          # whose inputs for packages this leg does not fuzz do no harm.
           restore-keys: |
             fuzz-corpus-${{ matrix.part }}-
             ${{ matrix.part == 'std' && 'fuzz-corpus-std-' || 'fuzz-corpus-crypto-' }}
@@ -195,4 +206,4 @@ jobs:
       - if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
         uses: ./.github/actions/due-stamp
         with:
-          key: due-fuzz-${{ matrix.part }}-done-${{ github.run_id }}
+          key: due-fuzz-${{ matrix.part }}-done-${{ github.run_id }}-${{ github.run_attempt }}
