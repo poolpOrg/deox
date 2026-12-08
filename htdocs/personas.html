@@ -320,7 +320,7 @@ let user_by_email = sql.query[ByEmail, User](&quot;select user_id, name, email f
 <li>Timing tests, fuzzing against libcrypto, Valgrind and MemorySanitizer: <a href="#crypto-measured-fuzzed-followed">measured, fuzzed and followed</a>.</li>
 <li>A threat model written for an auditor: <a href="#crypto-built-to-be-audited">built to be audited</a>.</li>
   </ul>
-  <p class="notfit"><b>Not yet:</b> audited code, or AES-GCM at OpenSSL's speed <a href="#crypto-not-yet">(where it stands)</a>.</p>
+  <p class="notfit"><b>Not yet:</b> AES-GCM at OpenSSL's speed <a href="#crypto-not-yet">(where it stands)</a>.</p>
   </div>
   <div class="jobbox" id="job-security-researcher">
   <h4>Security researcher</h4>
@@ -330,7 +330,7 @@ let user_by_email = sql.query[ByEmail, User](&quot;select user_id, name, email f
 <li>Coverage-guided fuzzing with AddressSanitizer: <a href="SPEC.html#85-platform-and-test-files"><code>@fuzz</code></a>, and hardening on by default (<a href="docs/hardening.html">docs/hardening.md</a>).</li>
 <li>Concurrent tests under a seed, failures replayed and shrunk: <a href="#network-schedule-you-can-replay">a schedule you can replay</a>.</li>
   </ul>
-  <p class="notfit"><b>Not yet:</b> the runtime is C, and so are the C libraries a program links; nothing has had an outside audit. A <code>-sandbox</code> build, <code>pledge</code> from what <code>deox audit</code> computes, is parked (<a href="docs/hardening.html">docs/hardening.md</a>).</p>
+  <p class="notfit"><b>Not yet:</b> the runtime is C, and so are the C libraries a program links.</p>
   </div>
   <p class="back"><a href="#jobs">↑ All jobs</a></p>
   <h3 class="ph">Today</h3>
@@ -356,12 +356,8 @@ import &quot;crypto/subtle&quot;</pre><p class="src">Source: <a href="docs/imple
 <span class="p">$</span> deox mod verify .
 <span class="p">$</span> deox audit .</pre><p class="src">Source: <a href="SPEC.html#27-unsafe">SPEC §2.7</a> · <a href="SPEC.html#82-standard-library">§8.2</a> · <a href="docs/implementation.html#modules">implementation notes, deox.lock and deox.sum</a></p></li>
   </ul>
-  <h3 class="ph">On the roadmap</h3>
-  <ul class="road">
-<li><a href="docs/threat-model.html#the-audit">docs/threat-model.md</a> An audit, which has not been done; the threat model it would start from is written.</li>
-  </ul>
   
-  <p class="notfit" id="crypto-not-yet"><b>Not yet a fit if</b> you need audited implementations: none is, though <a href="docs/threat-model.html">the threat model</a> says what an auditor would check and std/crypto is fuzzed every week. Or AES-GCM at OpenSSL's speed: on VAES and VPCLMULQDQ, its two passes in one loop, a seal of 16 KiB is 17.4 GB/s, and OpenSSL is still 1.5 to 1.6 times ahead (<a href="bench/RESULTS.html#2026-12-05-crypto-aes-gcms-512-bit-kernels-on-32-blocks-a-turn">bench/RESULTS.md</a>). <code>mlkem</code> and <code>mldsa</code>, at their three parameter sets each, are held to constant time by the checker and timed by <code>@ct_test</code>, and <code>tls</code> asks for X25519MLKEM768 by name and says which group it used.</p>
+  <p class="notfit" id="crypto-not-yet"><b>Not yet a fit if</b> you need AES-GCM at OpenSSL's speed: on VAES and VPCLMULQDQ, its two passes in one loop, a seal of 16 KiB is 17.4 GB/s, and OpenSSL is still 1.5 to 1.6 times ahead (<a href="bench/RESULTS.html#2026-12-05-crypto-aes-gcms-512-bit-kernels-on-32-blocks-a-turn">bench/RESULTS.md</a>). <code>mlkem</code> and <code>mldsa</code>, at their three parameter sets each, are held to constant time by the checker and timed by <code>@ct_test</code>, and <code>tls</code> asks for X25519MLKEM768 by name and says which group it used.</p>
   <p class="starthere"><b>Start here:</b> <a href="examples/sum.dx.html">examples/sum.dx: SHA-256 or BLAKE3 over a tree of files, hashed by a pool of tasks</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>

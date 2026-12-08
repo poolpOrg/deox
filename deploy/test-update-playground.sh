@@ -49,24 +49,24 @@ run() { # STATE FREE_MB ARGS...: the script, as it would run on that state
 	f=$2
 	shift 2
 	DEOX_BUILD_STATE=$s DEOX_BUILD_USER='' DEOX_TEST_FREE_MB=$f \
-		DEOX_SRC=$s/src DEOX_ROOT=$s/root \
+		DEOX_SRC=$s/src DEOX_ROOT=$s/root DEOX_ETC=$s/etc DEOX_TOP_DIRS=$s/root \
+		DEOX_DEPLOY_CLONE=$s/deploy-clone DEOX_REPO=$s/no-such-repo \
 		DEOX_CACHE_CAP_MB=20 DEOX_CACHE_LOW_MB=10 DEOX_MIN_FREE_MB=1024 DEOX_WARN_FREE_MB=2048 \
 		sh "$here/update-playground.sh" "$@"
 }
-# The functions, for the two that only a build calls.
+# The functions, for those that only a run calls: a shell of its own
+# reads the script, which runs nothing when DEOX_UPDATE_SOURCED is 1,
+# and calls one of them, with what the call gives in its environment.
+# shellcheck disable=SC2016 # expanded by that shell, not this one
+sourced='. "$1"; shift; "$@"'
+
 call() { # STATE FREE_MB FUNCTION ARGS...
 	s=$1
 	f=$2
 	shift 2
-	(
-		DEOX_UPDATE_SOURCED=1 DEOX_BUILD_STATE=$s DEOX_BUILD_USER='' DEOX_TEST_FREE_MB=$f
-		DEOX_CACHE_CAP_MB=20 DEOX_CACHE_LOW_MB=10 DEOX_MIN_FREE_MB=1024 DEOX_WARN_FREE_MB=2048
-		export DEOX_UPDATE_SOURCED DEOX_BUILD_STATE DEOX_BUILD_USER DEOX_TEST_FREE_MB
-		export DEOX_CACHE_CAP_MB DEOX_CACHE_LOW_MB DEOX_MIN_FREE_MB DEOX_WARN_FREE_MB
-		# shellcheck source=deploy/update-playground.sh
-		. "$here/update-playground.sh"
-		"$@"
-	)
+	env DEOX_UPDATE_SOURCED=1 DEOX_BUILD_STATE="$s" DEOX_BUILD_USER= DEOX_TEST_FREE_MB="$f" \
+		DEOX_CACHE_CAP_MB=20 DEOX_CACHE_LOW_MB=10 DEOX_MIN_FREE_MB=1024 DEOX_WARN_FREE_MB=2048 \
+		sh -c "$sourced" sh "$here/update-playground.sh" "$@"
 }
 
 # 1. Over the cap after a build: cut back to the newest entries.
@@ -225,10 +225,11 @@ class Rep:
     def ok(self, what, text): self.lines.append("ok " + text)
     def stale(self, what, text): self.lines.append("STALE " + text)
     def missing(self, what, text): self.lines.append("MISSING " + text)
-def check(have, head):
+    def failed(self, what, text): self.lines.append("FAIL " + text)
+def check(have, head, **more):
     rep = Rep()
     try:
-        live.server_deploy(rep, None, {"deploy": have}, head)
+        live.server_deploy(rep, None, dict({"deploy": have}, **more), head)
     except live.CannotTell as e:
         return "CANNOT " + str(e)
     return rep.lines[0]
@@ -242,10 +243,175 @@ got = check("0123456789abcdef0123456789abcdef01234567", c3)
 assert got.startswith("CANNOT "), got
 got = check("", c3)
 assert got.startswith("MISSING "), got
+got = check(c1, c3, deploy_failed=c3)
+assert got.startswith("FAIL ") and "failed its checks" in got, got
+got = check(c1, c3, deploy_pinned="")
+assert got.startswith("ok pinned"), got
+def disk(**health):
+    rep = Rep()
+    live.server_disk(rep, None, health)
+    return rep.lines[0]
+got = disk(free_mib="5000")
+assert got == "ok 5000 MiB free", got
+got = disk(free_mib="5000", free_mib_day_ago="5300", disk_report="old_kernels 2 var_log_mib 310")
+assert got.startswith("ok 5000 MiB free, 300 fewer than a day ago; the weekly count: 2 old kernels"), got
+got = disk(free_mib="3000", free_mib_day_ago="3700")
+assert got.startswith("STALE ") and "within three days" in got, got
+got = disk(free_mib="1500")
+assert got.startswith("STALE ") and "under 2048" in got, got
 EOF2
 else
 	echo "no python3: live.py's server deploy is not tried"
 fi
+
+# The self-update, on a repository made here that stands for main: the
+# systemctl, systemd-analyze, apt-get, journalctl, dpkg-query and uname
+# on the PATH are stand-ins that say what they were asked.
+mkdir -p "$tmp/sysbin"
+for c in systemctl apt-get journalctl; do
+	printf '#!/bin/sh\necho "%s $*" >>"%s/sys.log"\n' "$c" "$tmp" >"$tmp/sysbin/$c"
+done
+cat >"$tmp/sysbin/systemd-analyze" <<'EOF2'
+#!/bin/sh
+# verify: a unit that says BADUNIT fails, as a unit systemd refuses.
+shift
+! grep -q BADUNIT "$@"
+EOF2
+printf '#!/bin/sh\necho 6.0.0-1-generic\n' >"$tmp/sysbin/uname"
+cat >"$tmp/sysbin/dpkg-query" <<'EOF2'
+#!/bin/sh
+echo 'install ok installed linux-image-6.0.0-1-generic'
+echo 'install ok installed linux-image-5.9.0-9-generic'
+echo 'install ok installed linux-image-5.8.0-8-generic'
+echo 'deinstall ok config-files linux-image-5.7.0-7-generic'
+EOF2
+chmod +x "$tmp/sysbin/"*
+# From here on the stand-ins are the commands of every run.
+PATH=$tmp/sysbin:$PATH
+export PATH
+su=$tmp/su
+mkdir -p "$su/root/bin" "$su/etc/systemd/system"
+git init -q -b main "$su/main"
+mkdir -p "$su/main/deploy/systemd"
+cp "$here/update-playground.sh" "$su/main/deploy/update-playground.sh"
+printf '#!/bin/sh\nexec "$@"\n' >"$su/main/deploy/deox-sandbox"
+printf '[Timer]\nOnUnitInactiveSec=1min\n' >"$su/main/deploy/systemd/deox-site.timer"
+commit() { git -C "$su/main" add -A && git -C "$su/main" -c user.name=t -c user.email=t@t.invalid commit -q -m "$1"; }
+commit 'deploy: main'
+# What is installed: the same updater, an older sandbox and timer.
+cp "$su/main/deploy/update-playground.sh" "$su/root/bin/update-playground"
+printf '#!/bin/sh\nexec "$@" # old\n' >"$su/root/bin/deox-sandbox"
+printf '[Timer]\nOnUnitInactiveSec=5min\n' >"$su/etc/systemd/system/deox-site.timer"
+# green prints the commit CI passed: $su/green.sha, or fails without one.
+printf '#!/bin/sh\ncat "%s/green.sha" 2>/dev/null\n' "$su" >"$tmp/green"
+chmod +x "$tmp/green"
+selfup() { # the self-update as a run makes it, on $su
+	env DEOX_UPDATE_SOURCED=1 DEOX_BUILD_STATE="$su" DEOX_BUILD_USER= DEOX_ROOT="$su/root" DEOX_ETC="$su/etc" \
+		DEOX_DEPLOY_CLONE="$su/clone" DEOX_REPO="file://$su/main" DEOX_GREEN="$tmp/green" \
+		DEOX_TEST_FREE_MB=5000 DEOX_TOP_DIRS="$su/root" \
+		sh -c "$sourced" sh "$here/update-playground.sh" self_update
+}
+head=$(git -C "$su/main" rev-parse HEAD)
+
+# 12. CI has not passed main's head: nothing moves, and the run says it
+# waits; asked again within five minutes, the API is not asked.
+: >"$tmp/sys.log"
+selfup >"$tmp/out" 2>&1 || fail "a self-update waiting for CI failed: $(cat "$tmp/out")"
+grep -q 'no run of CI on main is known to have passed' "$tmp/out" || fail "the wait for CI is not said: $(cat "$tmp/out")"
+grep -q old "$su/root/bin/deox-sandbox" || fail "a self-update installed what CI had not passed"
+selfup >"$tmp/out" 2>&1
+[ ! -s "$tmp/out" ] || fail "CI was asked again within five minutes: $(cat "$tmp/out")"
+
+# 13. CI passed main's head: the sandbox and the timer are installed, the
+# updater, the same, is not touched; systemd is reloaded and the timer
+# restarted; DEPLOY names the commit, and the journal has one line.
+rm -f "$su/root/SELFUPDATE_ASKED"
+echo "$head" >"$su/green.sha"
+selfup >"$tmp/out" 2>&1 || fail "the self-update failed: $(cat "$tmp/out")"
+cmp -s "$su/main/deploy/deox-sandbox" "$su/root/bin/deox-sandbox" || fail "the sandbox is not main's after the self-update"
+cmp -s "$su/main/deploy/systemd/deox-site.timer" "$su/etc/systemd/system/deox-site.timer" || fail "the timer is not main's"
+[ "$(cat "$su/root/DEPLOY" 2>/dev/null)" = "$head" ] || fail "DEPLOY is not the commit installed from"
+grep -q "^<4>update-playground: self-update: installed deox-sandbox systemd/deox-site.timer from $head" "$tmp/out" ||
+	fail "the self-update's line is not the one expected: $(cat "$tmp/out")"
+if ! { grep -q '^systemctl daemon-reload$' "$tmp/sys.log" && grep -q '^systemctl restart deox-site.timer$' "$tmp/sys.log"; }; then
+	fail "systemd was not reloaded and the timer restarted: $(cat "$tmp/sys.log")"
+fi
+for f in "$su/root/bin"/*.new "$su/etc/systemd/system"/*.new; do
+	[ ! -e "$f" ] || fail "a .new file was left beside what it replaced: $f"
+done
+: >"$tmp/sys.log"
+selfup >"$tmp/out" 2>&1
+if [ -s "$tmp/out" ] || [ -s "$tmp/sys.log" ]; then
+	fail "a self-update with nothing to do did something: $(cat "$tmp/out" "$tmp/sys.log")"
+fi
+
+# 14. A commit whose sandbox does not parse and whose unit systemd would
+# refuse: nothing moves, the commit is recorded as failed and not tried
+# again, and the warning says why.
+printf '#!/bin/sh\nif then (\n' >"$su/main/deploy/deox-sandbox"
+printf '[Timer]\nBADUNIT\n' >"$su/main/deploy/systemd/deox-site.timer"
+commit 'deploy: broken'
+bad=$(git -C "$su/main" rev-parse HEAD)
+echo "$bad" >"$su/green.sha"
+rm -f "$su/root/SELFUPDATE_ASKED"
+: >"$tmp/sys.log"
+if selfup >"$tmp/out" 2>&1; then fail "a self-update that failed its checks ended well"; fi
+cmp -s "$su/root/bin/deox-sandbox" "$su/main/deploy/deox-sandbox" && fail "a sandbox that does not parse was installed"
+grep -q 'exec "\$@"' "$su/root/bin/deox-sandbox" || fail "the installed sandbox is not the one before"
+[ "$(cat "$su/root/SELFUPDATE_FAILED" 2>/dev/null)" = "$bad" ] || fail "the failed commit is not recorded"
+grep -q "^<4>update-playground: self-update: .* from $bad are not installed, and the installed files stay: deploy/deox-sandbox does not parse" "$tmp/out" ||
+	fail "the failed self-update's line is not the one expected: $(cat "$tmp/out")"
+[ ! -s "$tmp/sys.log" ] || fail "a failed self-update touched systemd: $(cat "$tmp/sys.log")"
+rm -f "$su/root/SELFUPDATE_ASKED"
+selfup >"$tmp/out" 2>&1
+[ ! -s "$tmp/out" ] || fail "the failed commit was tried again: $(cat "$tmp/out")"
+
+# 15. Pinned: nothing is fetched or moved, and the pin is said once a day.
+printf '#!/bin/sh\nexec "$@" # third\n' >"$su/main/deploy/deox-sandbox"
+git -C "$su/main" checkout -q "$head" -- deploy/systemd/deox-site.timer
+commit 'deploy: third'
+git -C "$su/main" rev-parse HEAD >"$su/green.sha"
+touch "$su/root/PIN"
+rm -f "$su/root/SELFUPDATE_ASKED"
+selfup >"$tmp/out" 2>&1 || fail "a pinned self-update failed"
+grep -q "self-update: pinned by $su/root/PIN" "$tmp/out" || fail "the pin is not said: $(cat "$tmp/out")"
+grep -q third "$su/root/bin/deox-sandbox" && fail "a pinned self-update installed main's sandbox"
+selfup >"$tmp/out" 2>&1
+[ ! -s "$tmp/out" ] || fail "the pin was said twice in a day: $(cat "$tmp/out")"
+rm -f "$su/root/PIN"
+rm -f "$su/root/SELFUPDATE_ASKED"
+selfup >"$tmp/out" 2>&1 || fail "the self-update after the pin failed: $(cat "$tmp/out")"
+grep -q third "$su/root/bin/deox-sandbox" || fail "the self-update after the pin did not install main's sandbox"
+[ ! -e "$su/root/SELFUPDATE_FAILED" ] || fail "SELFUPDATE_FAILED stays after a self-update that succeeded"
+
+# 16. The disk's log: a line an hour, a week of them.
+mkdir -p "$tmp/dl/root"
+for t in 1000 2000 4600 8200; do
+	env DEOX_ROOT="$tmp/dl/root" DEOX_TEST_NOW="$t" DEOX_UPDATE_SOURCED=1 DEOX_BUILD_USER= DEOX_BUILD_STATE="$tmp/dl" \
+		sh -c "$sourced" sh "$here/update-playground.sh" log_disk "$t"
+done
+[ "$(cut -d ' ' -f 1 "$tmp/dl/root/DISKLOG" | tr '\n' ' ')" = "1000 4600 8200 " ] ||
+	fail "the disk's log is not a line an hour: $(cat "$tmp/dl/root/DISKLOG")"
+i=0
+while [ "$i" -lt 200 ]; do echo "$i 1" ; i=$((i + 1)); done >"$tmp/dl/root/DISKLOG"
+env DEOX_ROOT="$tmp/dl/root" DEOX_TEST_NOW=999999 DEOX_UPDATE_SOURCED=1 DEOX_BUILD_USER= DEOX_BUILD_STATE="$tmp/dl" \
+	sh -c "$sourced" sh "$here/update-playground.sh" log_disk 7
+if [ "$(wc -l <"$tmp/dl/root/DISKLOG")" -ne 168 ] || [ "$(tail -n 1 "$tmp/dl/root/DISKLOG")" != "999999 7" ]; then
+	fail "the disk's log does not keep a week: $(wc -l <"$tmp/dl/root/DISKLOG") lines"
+fi
+
+# 17. The weekly run clears apt's cache, holds the journal, and counts
+# the kernels that are not the running one and /var/log.
+mkdir -p "$tmp/wk/root" "$tmp/wk/log"
+head -c 2097152 /dev/zero >"$tmp/wk/log/syslog"
+: >"$tmp/sys.log"
+DEOX_VAR_LOG=$tmp/wk/log run "$tmp/wk" 5000 weekly >"$tmp/out" 2>&1 ||
+	fail "update-playground weekly failed: $(cat "$tmp/out")"
+if ! { grep -q '^apt-get clean$' "$tmp/sys.log" && grep -q '^journalctl --vacuum-size=100M$' "$tmp/sys.log"; }; then
+	fail "the weekly run did not clear apt's cache and hold the journal: $(cat "$tmp/sys.log")"
+fi
+grep -q '^old_kernels 2 var_log_mib [23]$' "$tmp/wk/root/DISKREPORT" ||
+	fail "the weekly count is not the one expected: $(cat "$tmp/wk/root/DISKREPORT" 2>/dev/null)"
 
 [ "$failed" = 0 ] && echo "ok: update-playground.sh's disk logic"
 exit "$failed"
