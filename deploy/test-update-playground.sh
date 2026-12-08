@@ -429,8 +429,9 @@ ln -s "$tmp/warm/src/examples/hello/hello.dx" "$tmp/warm/src/examples/todo/linke
 got=$(cd "$tmp/warm/root/warm" && find . -type f | sort | tr '\n' ' ')
 [ "$got" = "./todo/page_wasi.dx ./todo/todo.dx ./web/page.dx ./web/page_wasi.dx " ] ||
 	fail "install_warm copied: $got"
-[ ! -e "$tmp/warm/root/warm/gone" ] && [ ! -e "$tmp/warm/root/warm.old" ] && [ ! -e "$tmp/warm/root/warm.new" ] ||
+if [ -e "$tmp/warm/root/warm/gone" ] || [ -e "$tmp/warm/root/warm.old" ] || [ -e "$tmp/warm/root/warm.new" ]; then
 	fail "install_warm left what was there before: $(ls -R "$tmp/warm/root")"
+fi
 
 [ "$failed" = 0 ] && echo "ok: update-playground.sh's disk logic"
 exit "$failed"
