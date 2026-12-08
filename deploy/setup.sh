@@ -86,26 +86,10 @@ fi
 say "the sandbox and the units"
 install -m 0755 "$here/deox-sandbox" /opt/deox/bin/deox-sandbox
 install -m 0755 "$here/update-playground.sh" /opt/deox/bin/update-playground
-# The commit of the checkout this runs from, for /api/health to state
-# and htdocs/live.py to compare: nothing but this script installs the
-# updater, the sandbox and the units again, so what deploy/ held at that
-# commit stays until setup.sh is run again, and live.py says when it
-# differs from main's. HEAD, and not the last commit that changed
-# deploy/: in a shallow clone, as README.md has it, that would be the
-# clone's one commit whatever it changed. Git refuses a checkout that
-# another user owns ("dubious ownership"), so it is asked as its owner.
-# A copy of deploy/ that is not in a git checkout records nothing.
-owner=$(stat -c %U "$here")
-if [ "$owner" = "$(id -un)" ]; then
-	deployed=$(git -C "$here" rev-parse HEAD 2>/dev/null) || deployed=
-else
-	deployed=$(runuser -u "$owner" -- git -C "$here" rev-parse HEAD 2>/dev/null) || deployed=
-fi
-if [ -n "$deployed" ]; then
-	echo "$deployed" >/opt/deox/DEPLOY
-else
-	rm -f /opt/deox/DEPLOY
-fi
+# The commit of the checkout this runs from, in /opt/deox/DEPLOY, for
+# /api/health to state and htdocs/live.py to compare with main's
+# (update-playground.sh, record_deploy).
+/opt/deox/bin/update-playground record-deploy "$here"
 for f in deox-play.service deox-site.service deox-site.timer deox-play-update.service deox-play-update.timer; do
 	install -m 0644 "$here/systemd/$f" /etc/systemd/system/$f
 done
