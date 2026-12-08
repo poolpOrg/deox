@@ -100,6 +100,37 @@ pub fn dial_ip_until(ip: Ip, port: int, stop: chan ()) -> Result[Conn, io.Error]
     return dial_until(join_host_port(ip.format(), port), stop)
 }
 
+/// The addresses host resolves to that the policy allows, in resolve's
+/// order: what a client with a policy dials, with dial_ips_until, and
+/// nothing else, so that no second lookup gives another address. An
+/// empty list is the policy's refusal, for the client to report with
+/// host's name; a host that does not resolve is resolve's error.
+pub fn (a: Allow) allowed(host: string) -> Result[List[Ip], io.Error] {
+    let mut kept = [Ip][]
+    for ip in resolve(host)? {
+        if a.allows(ip) { kept.push(ip) }
+    }
+    return Ok(kept)
+}
+
+/// A connection at port to the first of ips that takes one, each tried
+/// in turn as dial tries a name's addresses, until stop fires, which
+/// ends it with Cancelled. When none takes it, the last one's error;
+/// with no ips, NotFound.
+pub fn dial_ips_until(ips: List[Ip], port: int, stop: chan ()) -> Result[Conn, io.Error] {
+    let mut last = io.Error.NotFound
+    for ip in ips {
+        match dial_ip_until(ip, port, stop) {
+            Ok(conn) => return Ok(conn)
+            Err(e)   => match e {
+                Cancelled => return Err(e)
+                _         => last = e
+            }
+        }
+    }
+    return Err(last)
+}
+
 /// A listening TCP socket; closed when dropped.
 @builtin @shareable
 pub struct Listener { }

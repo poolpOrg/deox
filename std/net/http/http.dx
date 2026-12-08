@@ -90,6 +90,10 @@ pub enum Error {
     BodyTooLarge(limit: int)
     /// The client's timeout passed before the response was complete.
     Timeout
+    /// The client's allow refused every address host resolves to, and
+    /// nothing was dialed: the request's host, or a redirect's, which
+    /// ends the call as the first request's would.
+    Refused(host: string)
 }
 
 /// The error as one line starting with "http: ".
@@ -104,6 +108,7 @@ pub fn (e: Error) message() -> string {
         UriTooLong(limit)     => f"http: request line longer than {limit} bytes"
         BodyTooLarge(limit)   => f"http: body larger than {limit} bytes"
         Timeout               => "http: timeout"
+        Refused(host)         => f"http: {host}: no address the client's policy allows"
     }
 }
 
@@ -1091,13 +1096,34 @@ pub struct Client {
     /// How much of a response is read: past these the call fails with
     /// HeadersTooLarge or BodyTooLarge.
     pub limits: Limits
+    /// Which addresses the client connects to (net.Allow,
+    /// docs/net-ip-classification.md): None dials the host by name as
+    /// net.dial does. With a policy, each connection, a redirect's
+    /// included, resolves the host and dials only the addresses the
+    /// policy allows; when it allows none, the call fails with Refused.
+    /// What a server that fetches URLs on a user's behalf sets to
+    /// net.allow_public().
+    pub allow: net.Allow?
 }
 
 /// A client that follows up to 10 redirects, calls itself
 /// "deox-http/0.1", gives up after 30 seconds, and reads responses
 /// with lines of 8192 bytes, 100 header fields and a body of 64 MiB.
 pub fn client() -> Client {
-    return Client{ max_redirects: 10, user_agent: "deox-http/0.1", timeout: 30 * time.second, limits: Limits{ max_line: 8192, max_headers: 100, max_body: 67108864 } }
+    return Client{ max_redirects: 10, user_agent: "deox-http/0.1", timeout: 30 * time.second, limits: Limits{ max_line: 8192, max_headers: 100, max_body: 67108864 }, allow: None }
+}
+
+/// A connection to the URL's host and port as the client makes one: by
+/// name with no allow, as net.dial_until; with one, to the addresses
+/// it allows, net.Allow.allowed's, and Refused when there are none.
+/// This is what a transport over TCP other than http's dials with.
+pub fn (c: Client) connect(u: url.Url, stop: chan ()) -> Result[net.Conn, Error] {
+    let ips = match c.allow {
+        Some(a) => a.allowed(u.host)?
+        None    => return Ok(net.dial_until(u.host_port(), stop)?)
+    }
+    if ips.len() == 0 { return Err(Refused(host: u.host)) }
+    return Ok(net.dial_ips_until(ips, u.effective_port(), stop)?)
 }
 
 /// Whether an error is the stop channel's doing: the channel or the
@@ -1153,7 +1179,7 @@ pub fn (c: Client) exchange_on[S: io.Reader + io.Writer](stream: S, out: Request
 /// with Cancelled.
 pub fn (c: Client) exchange(req: Request, stop: chan ()) -> Response! {
     let out = c.outgoing_http(req)?
-    let conn = net.dial_until(req.url.host_port(), stop)?
+    let conn = c.connect(req.url, stop)?
     let (resp, _) = c.exchange_on(conn, out)
     return resp
 }
@@ -1173,7 +1199,7 @@ fn (c: Client) outgoing_http(req: Request) -> Request! {
 // its body, and the Body on the connection.
 fn (c: Client) exchange_head(req: Request, stop: chan ()) -> (Response, Body[net.Conn])! {
     let out = c.outgoing_http(req)?
-    let mut conn = net.dial_until(req.url.host_port(), stop)?
+    let mut conn = c.connect(req.url, stop)?
     write_request(&conn, out)?
     return read_response_head(io.buffered(conn), out.method == "HEAD", c.limits)
 }
@@ -1683,6 +1709,7 @@ fn refusal(e: Error, w: Watch) -> int {
         BodyTooLarge(_)    => 413
         Timeout            => 408
         TooManyRedirects   => 500
+        Refused(_)         => 500
     }
 }
 

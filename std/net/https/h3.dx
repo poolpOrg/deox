@@ -229,7 +229,10 @@ fn (c: Client) mark_broken(origin: string) {
 // handshake did not finish within http3_timeout, which keeps the
 // origin on TCP.
 fn (c: Client) h3_conn(origin: string, host: string) -> http3.ClientConn? {
-    if !c.http3 { return None }
+    // QUIC resolves the name itself, where no policy sees the address:
+    // a client with one goes over TCP (docs/net-ip-classification.md,
+    // step 6).
+    if !c.http3 || c.http.allow != None { return None }
     let qcfg = (c.quic.copy() or return None)
     let authority = c.alt_for(origin) or return None
     let pooled = c.h3pool.get(fn(open) -> http3.ClientConn? { return open.get(origin).copy() })
