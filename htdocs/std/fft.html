@@ -154,6 +154,8 @@ are contiguous, as the complex passes&#39; are (core.dx).</p>
 <p>The backward passes undo the forward ones in the reverse order, each
 multiplying by p, so the whole is n times the inverse; the plans
 scale it.</p>
+<p>Written by scripts/fftsimd.py from rsimd_f64.dx: edit that file and
+run the script.</p>
 <p>The real passes (real_core.dx) in Simd[f64, 4] lanes across their
 sequences (#964, docs/fft.md step 6b): the sequences q of a pass are
 contiguous, and what a pass computes for one depends on its k1 and
@@ -162,6 +164,8 @@ the scalar pass computes for its q, with the same operations in the
 same order, so the bits are the scalar pass&#39;s. Each function does
 the sequences 0 to tv − 1, tv a multiple of lanes_f64; the scalar
 pass does the rest.</p>
+<p>rsimd_f32.dx is this file with f32 for f32 and eight lanes for
+four, written by scripts/fftsimd.py; edit this one and run it.</p>
 <p>Written by scripts/fftsimd.py from simd_f64.dx: edit that file and
 run the script.</p>
 <p>The passes of core.dx over f64, four sequences at a time in

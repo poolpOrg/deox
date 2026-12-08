@@ -1016,9 +1016,8 @@ which covers every length to 63 and so every kind of pass, is
 unchanged by the lanes. A test holds the passes to the complex
 transform at every odd length to 301 and at 1001, 2187, 3125, 4095,
 15015 and 45045: worst 2.71 and back 2.52 of the bound's unit. Every
-test against NumPy's vectors passes as before. f32 keeps the complex
-path: its real passes would need eight lanes, which no script writes
-yet.</p>
+test against NumPy's vectors passes as before. f32 kept the complex
+path until its lanes came, in the last PR (below).</p>
 <p>Measured with one process, as the minimum of five runs taken in turn
 with main and with the scalar passes, at a load average of 2 to 3. The
 times are main's and then this PR's, in µs:</p>
@@ -1049,8 +1048,8 @@ spectrum.</li>
 passes, which are its unscaled inverse directly. The complex path got
 that by conjugating a forward transform.</li>
 <li><strong>DST-II and DST-III:</strong> go through the DCT's plan and follow it.</li>
-<li><strong>f32, and lengths whose plan is Bluestein's:</strong> keep the complex
-transform, as RealPlan's do.</li>
+<li><strong>Lengths whose plan is Bluestein's:</strong> keep the complex transform,
+as RealPlan's do. So did f32, until the last PR.</li>
 </ul>
 <p>One reorder came with it. The radix-3 backward pass now adds x0 and
 the cosine's term first, then the sine's, as the complex butterfly
@@ -1082,6 +1081,40 @@ run. When this step was planned, at a load of 11, it was 61.1 µs
 against 17.8 µs for the even 4096, so it is still about twice the even
 one. An even DCT-II takes its transform of n/2 and step 2's one vector
 pass, where the odd takes a real transform of n.</p>
+<p><em>The last PR, f32.</em> scripts/fftsimd.py now writes rsimd_f32.dx from
+rsimd_f64.dx, eight lanes where f64 has four, as it writes
+simd_f32.dx. RealPlan and the DCT's plan of odd n take the real passes
+in f32 too.</p>
+<p>A new test, <code>real_single_precision</code>, holds f32's real transform to
+float's at every length to 300. It checks the forward transform, and
+the inverse of f32's own spectrum: worst 1.41 and 1.74 of the bound's
+unit, under its 3. The DCT's f32 test stays at 2.14, under its 4.
+f32's bits are pinned nowhere: every pinned hash is of float's.</p>
+<p>Measured as above, against main, at a load average of 7 to 8, in µs,
+main's and then this PR's:</p>
+<table>
+<thead>
+<tr><th style="text-align:right">n</th><th style="text-align:right">real</th><th style="text-align:right">inverse</th><th style="text-align:right">DCT-II</th><th style="text-align:right">DCT-III</th></tr>
+</thead>
+<tbody>
+<tr><td style="text-align:right">945</td><td style="text-align:right">5.38, 4.91 (1.10)</td><td style="text-align:right">5.35, 4.49 (1.19)</td><td style="text-align:right">8.11, 6.32 (1.28)</td><td style="text-align:right">7.11, 5.95 (1.19)</td></tr>
+<tr><td style="text-align:right">1001</td><td style="text-align:right">11.38, 6.59 (1.73)</td><td style="text-align:right">11.54, 8.36 (1.38)</td><td style="text-align:right">14.04, 7.77 (1.81)</td><td style="text-align:right">13.12, 9.28 (1.41)</td></tr>
+<tr><td style="text-align:right">3125</td><td style="text-align:right">18.40, 13.71 (1.34)</td><td style="text-align:right">18.64, 10.70 (1.74)</td><td style="text-align:right">26.60, 17.46 (1.52)</td><td style="text-align:right">23.92, 14.95 (1.60)</td></tr>
+<tr><td style="text-align:right">4095</td><td style="text-align:right">27.85, 24.92 (1.12)</td><td style="text-align:right">30.01, 28.23 (1.06)</td><td style="text-align:right">40.98, 30.06 (1.36)</td><td style="text-align:right">35.34, 33.58 (1.05)</td></tr>
+<tr><td style="text-align:right">15015</td><td style="text-align:right">134.12, 103.40 (1.30)</td><td style="text-align:right">145.28, 113.94 (1.28)</td><td style="text-align:right">174.92, 123.29 (1.42)</td><td style="text-align:right">162.23, 135.56 (1.20)</td></tr>
+<tr><td style="text-align:right">45045</td><td style="text-align:right">360.98, 313.43 (1.15)</td><td style="text-align:right">371.04, 344.69 (1.08)</td><td style="text-align:right">505.00, 401.84 (1.26)</td><td style="text-align:right">491.35, 422.20 (1.16)</td></tr>
+</tbody>
+</table>
+<p>f32 gains less than f64, and three figures are under 1.1 times. All
+three are 4095's or 45045's.</p>
+<ul>
+<li><strong>The last pass:</strong> radix 13, with one sequence, so it runs scalar.</li>
+<li><strong>The pass before it:</strong> thirteen sequences. f32's eight lanes take
+eight of them and leave five to the scalar loop, where f64's four
+lanes leave one.</li>
+</ul>
+<p>The generic passes are the costly ones, so it shows there. Nothing is
+slower than main.</p>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
 <li><strong>Dedicated real radices.</strong> pocketfft's real butterflies, for odd
