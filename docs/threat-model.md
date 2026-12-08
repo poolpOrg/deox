@@ -238,9 +238,10 @@ By promise, the timing tests in the table. Beyond them, by kind:
   freed: the round keys for AES-NI and ARMv8's instructions (secret
   lanes), and the schedule and powers of the 256- and 512-bit kernels,
   whose fields are `@secret` (`aesgcm_hw.Keys`, `aesgcm_hw.Powers`).
-  HKDF and PBKDF2 take `hmac.Mac.fresh()` for each block and round, and
-  each is wiped where it ends; a tag's outer state and inner digest are
-  held as secret storage while it is made. QUIC's `quic.Keys` share
+  HKDF and PBKDF2 restart one `hmac.Mac` for each block and round
+  (`restart`, `finish_into`), wiped once where it ends; a tag that
+  `sum_into` makes holds its outer state and inner digest as secret
+  storage while it is made. QUIC's `quic.Keys` share
   their AES-suite ciphers in boxes (#1330), now wiped whole when the
   last holder lets them go. HPKE's context and key schedule (#1251,
   #1260) and QUIC's secrets (#1281) are wiped as before.
