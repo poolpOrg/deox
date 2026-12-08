@@ -1,9 +1,10 @@
 # A playground that shows a page: a design sketch
 
-Status: being built. Steps 1 and 2 are done: the server builds
-examples/web in 3.9 to 5.2 s and examples/todo in 9.5 to 11.0 s, and
-the service answers a page program with its module and the standard
-JavaScript it imports. The open questions are answered on this page's
+Status: being built. Steps 1 to 3 are done: the server builds
+examples/web in 3.9 to 5.2 s and examples/todo in 9.5 to 11.0 s, the
+service answers a page program with its module and the standard
+JavaScript it imports, and the playground runs it in a frame with no
+origin above its output. The open questions are answered on this page's
 recommendations, for the user's veto ("Answers taken", at the end). It
 was written to find out what the website's playground
 needs in order to run a program that draws a page, with `std/dom` or
@@ -65,7 +66,7 @@ the frame, open a window, post a form, raise a dialog or save a file.
 
 The frame's document is written by the playground, not by the
 program: an empty `<body>`, a `<meta http-equiv="Content-Security-Policy">`
-that allows scripts from the service and from `blob:` only and
+that allows scripts from the service's `api/` only, and
 connections to nowhere (see "What the page may fetch" below), and one
 module script. That script imports the host from `/api/host.js`,
 which already answers any origin, takes the module and the program's
@@ -90,8 +91,8 @@ part to review:
   origin, and the policy's `connect-src`);
 - navigating the window, opening others, dialogs, forms, downloads
   (the sandbox's missing tokens);
-- loading script from anywhere but the service and its own `blob:`
-  URLs (the policy's `script-src`);
+- loading script from anywhere but the service's `api/` (the
+  policy's `script-src`);
 - `localStorage`, which an opaque origin does not have: see the open
   questions, since examples/todo keeps its list there.
 
@@ -365,6 +366,43 @@ Each step is a pull request that leaves the playground working.
    WebDriver client the other browser tests use, and checks the DOM
    inside the frame after three clicks, the text pane, and that the
    frame's script cannot read `parent.document`.
+
+   *Done.* playground.js runs a program whose build lists standard
+   JavaScript in `X-Deox-JS` in a frame, and every other program in
+   the page as before. The frame is `sandbox="allow-scripts"`, its
+   document a `srcdoc` the playground writes, with this policy:
+
+   - `default-src 'none'`: nothing that is not named below, and so no
+     connection, frame, worker, font or media;
+   - `script-src` the service's `api/` URL, the bootstrap by a nonce
+     drawn for each Run, and `'wasm-unsafe-eval'` for the module;
+   - `style-src 'unsafe-inline'`, for the styles a program sets;
+   - `img-src data:`;
+   - `base-uri 'none'` and `form-action 'none'`.
+
+   No `blob:`: the module comes by `postMessage` and is compiled from
+   its bytes, and nothing is loaded from a blob. The bootstrap says it
+   is ready, takes one message from the playground (the module, the
+   arguments, standard input, the files, and the `X-Deox-JS` list),
+   imports `api/host.js` and each standard file at
+   `api/js/VERSION/PATH`, and runs the program, posting back what it
+   prints and how it ends. The playground takes a message only from
+   the frame of the last Run, and shows what it says as text. In the
+   frame, `localStorage` and `sessionStorage` are a store in memory,
+   and `fetch` answers a relative path from the program's files, a 404
+   for one it does not have, and fails for any other address, keeping
+   the request's signal, so a cancelled request fails as it would.
+   The output pane grows and splits, the page above and the text
+   below; a program that imports `js` but not `dom` runs in a hidden
+   frame. Run drops the frame first, which is how a page program is
+   stopped. `TestPlaygroundPage`, in cmd/deox, runs deox-play with
+   `-htdocs` and this deox, opens examples/web in the playground as a
+   shared address with its greeting as a file and `selftest`, clicks
+   Run in a headless Chromium over DevTools, and checks the counter
+   the program drew inside the frame after its three clicks, the
+   status and text pane, and, from the program's own world, that
+   `parent.document` throws a SecurityError, that the frame's origin
+   is `null` and that its `localStorage` is the store in memory.
 4. **The menu.** `presets.json`'s entries for examples/web and
    examples/todo, build.py's index, the tabs for their files. The
    site job checks that both build for the browser, as it checks the

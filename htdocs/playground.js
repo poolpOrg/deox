@@ -7,7 +7,9 @@
 // An exercise of the course (docs/course.md) opens its starter with its
 // tests in tabs of their own, read only; the service builds them with
 // deox web -test (api/test), and deox_test.js runs each test in a fresh
-// instance of the module.
+// instance of the module. A page program, one whose build wrote the
+// standard library's JavaScript (the service lists it in X-Deox-JS),
+// runs in a frame with no origin above the output (docs/playground-pages.md).
 
 const API = "api";
 const DEFAULT = "examples/hello/hello.dx";
@@ -19,6 +21,7 @@ const select = $("example"), runButton = $("run"), fmtButton = $("fmt"), shareBu
 const filesBox = $("files"), filesSummary = $("files-summary");
 const testsArea = $("tests"), testTabs = $("test-tabs"), srcTab = $("src-name");
 const inputs = $("inputs"), inputsToggle = $("inputs-toggle");
+const pageBox = $("page");
 
 let examples = [];
 let host = null;
@@ -326,8 +329,187 @@ async function compile(source, route = "compile", type = "text/plain") {
   const ms = Math.round(performance.now() - t0);
   if (r.status === 422) return { errors: await r.text(), ms };
   if (!r.ok) throw new Error(`compiling failed: ${r.status} ${(await r.text()).trim()}`);
-  return { wasm: await r.arrayBuffer(), ms, cached: r.headers.get("X-Cache") === "hit" };
+  return { wasm: await r.arrayBuffer(), ms, cached: r.headers.get("X-Cache") === "hit", js: jsList(r.headers.get("X-Deox-JS")) };
 }
+
+// jsList reads X-Deox-JS, "dom/dom_wasi.js@VERSION,...": the standard
+// library's JavaScript the module imports, each served at
+// api/js/VERSION/PATH. Anything else in it is left out.
+function jsList(header) {
+  const list = [];
+  for (const entry of (header || "").split(",")) {
+    const m = /^([a-z][a-z0-9_]*\/[a-z][a-z0-9_]*\.js)@([0-9a-f]{16})$/.exec(entry.trim());
+    if (m) list.push({ path: m[1], version: m[2] });
+  }
+  return list;
+}
+
+// ---- a page program: a frame with no origin ----
+//
+// The frame is sandbox="allow-scripts" and nothing else, so its origin
+// is opaque: it cannot read this page, its storage or its cookies, nor
+// navigate it, open a window, raise a dialog, post a form or download.
+// Its document is the one frameDocument writes, never the program's:
+// a policy that lets script come from the service's api/ alone (and
+// the bootstrap below, by its nonce), allows WebAssembly, and connects
+// nowhere; an empty body; and the bootstrap. The bootstrap says it is
+// ready, takes the module and what the program is given in one
+// message from this page, imports the host and the standard library's
+// JavaScript from the service, and runs the program, posting back what
+// it prints and how it ends. A message here counts only when it comes
+// from the frame of the last Run, and is only ever shown as text.
+
+// frameMain is the bootstrap, run in the frame: its source is written
+// into the frame's document, so it may use nothing from this file.
+function frameMain() {
+  const post = (m) => parent.postMessage(m, "*");
+  // An opaque origin has no localStorage: reading it throws. The
+  // program gets a store in memory in its place, gone at the next Run.
+  const store = (() => {
+    const m = new Map();
+    return {
+      getItem: (k) => (m.has(String(k)) ? m.get(String(k)) : null),
+      setItem: (k, v) => { m.set(String(k), String(v)); },
+      removeItem: (k) => { m.delete(String(k)); },
+      clear: () => m.clear(),
+      key: (i) => [...m.keys()][i] ?? null,
+      get length() { return m.size; },
+    };
+  })();
+  for (const name of ["localStorage", "sessionStorage"]) {
+    try { Object.defineProperty(globalThis, name, { value: store, configurable: true }); } catch {}
+  }
+  const types = { txt: "text/plain; charset=utf-8", html: "text/html; charset=utf-8", css: "text/css; charset=utf-8", js: "text/javascript; charset=utf-8", json: "application/json", svg: "image/svg+xml", png: "image/png" };
+  let begun = false;
+  addEventListener("message", async (e) => {
+    if (e.source !== parent || begun) return;
+    begun = true;
+    const m = e.data;
+    // web.get of a relative path is answered from the program's files;
+    // any other address fails as a fetch the page refuses does. No
+    // request leaves the frame, which its policy forbids anyway.
+    // A request's signal is kept as fetch keeps it: one aborted before
+    // or while it is answered fails, as a cancelled request does.
+    globalThis.fetch = (input, init = {}) => new Promise((resolve, reject) => {
+      const signal = init.signal;
+      const abort = () => reject(signal.reason ?? new DOMException("The request was aborted", "AbortError"));
+      if (signal?.aborted) return abort();
+      signal?.addEventListener("abort", abort, { once: true });
+      setTimeout(() => {
+        if (signal?.aborted) return;
+        signal?.removeEventListener("abort", abort);
+        if (typeof input !== "string" || /^[a-z][a-z0-9+.-]*:/i.test(input) || input.startsWith("//")) return reject(new TypeError("Failed to fetch"));
+        const name = input.replace(/[?#].*$/, "").replace(/^(\.?\/)+/, "");
+        if (!Object.hasOwn(m.files, name)) return resolve(new Response("404 page not found\n", { status: 404, statusText: "Not Found", headers: { "Content-Type": types.txt } }));
+        resolve(new Response(m.files[name], { status: 200, statusText: "OK", headers: { "Content-Type": types[name.split(".").pop()] ?? "application/octet-stream" } }));
+      }, 0);
+    });
+    try {
+      const host = await import(m.api + "host.js");
+      const js = {};
+      for (const f of m.js) js[f.path] = await import(`${m.api}js/${f.version}/${f.path}`);
+      const input = {};
+      for (const [name, data] of Object.entries(m.files)) input["/" + name] = data;
+      const r = await host.run(m.wasm, {
+        args: m.args, stdin: m.stdin, files: input, js,
+        stdout: (text) => post({ kind: "stdout", text }),
+        stderr: (text) => post({ kind: "stderr", text }),
+      });
+      post({ kind: "done", code: r.code, jspi: !!r.jspi, files: r.files || {} });
+    } catch (err) {
+      post({ kind: "error", text: String((err && err.message) || err) });
+    }
+  });
+  post({ kind: "ready" });
+}
+
+function frameDocument(api, nonce) {
+  // api is an absolute URL from new URL(): it holds no quote, space or
+  // semicolon, which it percent-encodes.
+  const policy = [
+    "default-src 'none'",
+    `script-src ${api} 'nonce-${nonce}' 'wasm-unsafe-eval'`,
+    "style-src 'unsafe-inline'",
+    "img-src data:",
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join("; ");
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">` +
+    `<meta http-equiv="Content-Security-Policy" content="${policy}">` +
+    `<style>body { font-family: system-ui, sans-serif; margin: 12px; }</style></head><body>` +
+    `<script type="module" nonce="${nonce}">(${frameMain.toString()})();</script></body></html>`;
+}
+
+// The frame of the last Run: { el, ready, wasm, ... }, or null.
+let page = null;
+
+function dropPage() {
+  if (page) { clearTimeout(page.timer); page.el.remove(); }
+  page = null;
+  pageBox.hidden = true;
+  pageBox.parentElement.classList.remove("has-page");
+}
+
+function runPage(c, args, files) {
+  dropPage();
+  const nonceBytes = crypto.getRandomValues(new Uint8Array(18));
+  const nonce = btoa(String.fromCharCode(...nonceBytes));
+  const api = new URL(API + "/", location.href).href;
+  const el = document.createElement("iframe");
+  el.setAttribute("sandbox", "allow-scripts");
+  el.title = "The program's page";
+  el.srcdoc = frameDocument(api, nonce);
+  // A program that only computes with js has nothing to show; it runs
+  // in a frame all the same, hidden.
+  const draws = c.js.some((f) => f.path === "dom/dom_wasi.js");
+  page = { el, ready: false, c, t0: 0, message: { api, js: c.js, wasm: c.wasm, args, stdin: stdin.value, files } };
+  page.timer = setTimeout(() => {
+    if (page && page.el === el && !page.ready) say("the program's page did not start", true);
+  }, 10000);
+  pageBox.append(el);
+  pageBox.hidden = !draws;
+  pageBox.parentElement.classList.toggle("has-page", draws);
+  say(`compiled in ${c.ms} ms${c.cached ? ", cached" : ""}; starting the page…`);
+}
+
+addEventListener("message", (e) => {
+  if (!page || e.source !== page.el.contentWindow) return;
+  const m = e.data;
+  if (!m || typeof m !== "object") return;
+  const c = page.c;
+  switch (m.kind) {
+    case "ready":
+      if (page.ready) return;
+      page.ready = true;
+      page.t0 = performance.now();
+      page.el.contentWindow.postMessage(page.message, "*", [page.message.wasm]);
+      page.message = null;
+      say(`compiled in ${c.ms} ms${c.cached ? " (cached)" : ""}; running in the page above, until it ends or Run starts it again`);
+      break;
+    case "stdout":
+    case "stderr":
+      append(String(m.text), m.kind === "stderr" ? "err" : "");
+      break;
+    case "done": {
+      const ms = Math.round(performance.now() - page.t0);
+      const code = Number(m.code);
+      const parts = [`compiled in ${c.ms} ms${c.cached ? " (cached)" : ""}`, `ran in ${ms} ms`, `exited with status ${code}`];
+      const result = {};
+      for (const [path, data] of Object.entries(m.files && typeof m.files === "object" ? m.files : {})) {
+        if (data instanceof Uint8Array) result[path] = data;
+      }
+      const wrote = takeFiles(result);
+      if (wrote) parts.push(`wrote ${wrote} file${wrote > 1 ? "s" : ""}: see Inputs`);
+      if (!m.jspi) parts.push("no JSPI in this browser (Inputs, About)");
+      say(parts.join(", "), code !== 0);
+      break;
+    }
+    case "error":
+      append(String(m.text) + "\n", "err");
+      say("could not run the program", true);
+      break;
+  }
+});
 
 // runTests builds the exercise, the starter as edited and its tests, and
 // runs each test in a fresh instance, printing what deox test prints.
@@ -355,6 +537,7 @@ async function run() {
   running = true;
   runButton.disabled = true;
   clear();
+  dropPage();
   say("compiling…");
   try {
     if (exercise) {
@@ -367,9 +550,15 @@ async function run() {
       say(`the compiler refused it (${c.ms} ms)`, true);
       return;
     }
+    const name = $("src-name").textContent.replace(/\.dx$/, "") || "main";
+    if (c.js.length) {
+      const given = {};
+      for (const [n, f] of files) given[n] = f.bytes ?? f.text;
+      runPage(c, [name, ...argv()], given);
+      return;
+    }
     if (!host) host = await import(`./${API}/host.js`);
     say(`compiled in ${c.ms} ms${c.cached ? ", cached" : ""}; running…`);
-    const name = $("src-name").textContent.replace(/\.dx$/, "") || "main";
     const input = {};
     for (const [n, f] of files) input["/" + n] = f.bytes ?? f.text;
     const t0 = performance.now();
