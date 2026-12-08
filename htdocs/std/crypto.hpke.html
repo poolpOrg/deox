@@ -343,8 +343,7 @@ recipient&#39;s, and the sequence number of its next message. It cannot
 be copied: two copies would seal two messages under one nonce, which
 gives away both plaintexts&#39; XOR and, with AES-GCM, the means to
 forge. A function that seals or opens through one takes it as
-<code>mut Context</code>, or as <code>own Context</code> to keep it; its keys are zeroed
-when it is dropped.</p>
+<code>mut Context</code>, or keeps it; its keys are zeroed when it is dropped.</p>
 <h4 id="Context.format"><a href="#Context.format">fn (Context) format</a></h4>
 <div class="method">
 <pre>pub fn (c: <a href="#Context">Context</a>) format() -&gt; string</pre>
