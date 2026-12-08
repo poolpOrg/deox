@@ -1,6 +1,7 @@
 // Factoring in several variables (docs/factoring.md): the square-free
 // decomposition of an MPoly, and its irreducible factors over the
-// integers and the rationals in one and two variables. Two variables
+// integers and the rationals in any number of variables, three and
+// more through Kronecker's substitution onto two. Two variables
 // are factored by evaluation and Hensel lifting: the polynomial at a
 // point for one variable is factored in the other with factor_q, and
 // the factors are lifted back one power of the first at a time, with
@@ -389,27 +390,170 @@ fn factor_square_free_m(f: MPoly, out: mut List[MPoly]) {
         for (g, _) in fs { out.push(from_one(g, vs[0], f.n).primitive()) }
         return
     }
-    if vs.len() > 2 {
-        panic(f"poly: mfactor factors polynomials in one and two variables for now, and {shown(f)} has {vs.len()} (#1255)")
-    }
-    // x, the variable of lower degree, and y; first the content in x, a
-    // polynomial in y alone.
+    // x, the variable of lowest degree; first the content in x, a
+    // polynomial in the others.
     let mut x = vs[0]
-    let mut y = vs[1]
-    if f.degree(y) < f.degree(x) {
-        x = vs[1]
-        y = vs[0]
+    for v in vs {
+        if f.degree(v) < f.degree(x) { x = v }
     }
     let c = content_other(f, x)
-    if c.degree(y) > 0 {
-        factor_square_free_m(c.primitive(), &out)
-    }
+    if used(c).len() > 0 { factor_square_free_m(c.primitive(), &out) }
     let pp = primitive_in(f, x)
-    if pp.degree(y) <= 0 {
+    let mut ys = [int][]
+    for v in used(pp) {
+        if v != x { ys.push(v) }
+    }
+    if ys.len() == 0 {
         factor_square_free_m(pp, &out)
         return
     }
-    for g in factor_xy(pp, x, y) { out.push(g) }
+    if ys.len() == 1 {
+        for g in factor_xy(pp, x, ys[0]) { out.push(g) }
+        return
+    }
+    for g in factor_kronecker(pp, x, ys) { out.push(g) }
+}
+
+// ---------------------------------------------------------------------
+// Three variables and more: Kronecker's substitution
+
+// The irreducible factors of f, primitive, each as often as it divides
+// f. In three variables or more, f's own square-free decomposition is
+// not taken: its gcds, by remainder sequences in every variable, cost
+// far more than the factoring (minutes for a product of three factors
+// in four variables, docs/factoring.md). The image Kronecker's
+// substitution makes, in two variables, is decomposed instead, and the
+// recombination finds a repeated factor of f by dividing by it again.
+fn factor_any(f: MPoly, out: mut List[MPoly]) {
+    let vs = used(f)
+    if vs.len() == 0 { return }
+    if vs.len() <= 2 {
+        let (_, parts) = msquare_free(f)
+        for (g, k) in parts {
+            let mut fs = [MPoly][]
+            factor_square_free_m(g, &fs)
+            for h in fs {
+                for _ in 0..k { out.push(h) }
+            }
+        }
+        return
+    }
+    let mut x = vs[0]
+    for v in vs {
+        if f.degree(v) < f.degree(x) { x = v }
+    }
+    let c = content_other(f, x)
+    if used(c).len() > 0 { factor_any(c.primitive(), &out) }
+    let pp = primitive_in(f, x)
+    let mut ys = [int][]
+    for v in used(pp) {
+        if v != x { ys.push(v) }
+    }
+    if ys.len() <= 1 {
+        factor_any(pp, &out)
+        return
+    }
+    for g in factor_kronecker(pp, x, ys) { out.push(g) }
+}
+
+// The irreducible factors of f, primitive in x over the other
+// variables and using the variables ys besides x, with repetition. The ys
+// are sent to powers of one y, y_i to y^(d^i) with d above f's degree
+// in each, so that f becomes a polynomial in x and y with the same
+// factors and maybe more; that is factored by the code for two
+// variables, and products of its factors, smallest first, are sent
+// back and kept when they divide f. A factor of f is sent to a product
+// of those factors and back to itself, its degrees being below d, so
+// each is found, as often as it divides f. f need not be square-free.
+fn factor_kronecker(f: MPoly, x: int, ys: List[int]) -> List[MPoly] {
+    let mut d = 0
+    for v in ys {
+        if f.degree(v) > d { d = f.degree(v) }
+    }
+    d += 1
+    let image = kronecker(f, x, ys, d)
+    // The image's factors in x and y, each as often as it divides.
+    let mut parts = [MPoly][]
+    let (_, sqf) = msquare_free(image)
+    for (g, k) in sqf {
+        let mut fs = [MPoly][]
+        factor_square_free_m(g, &fs)
+        for h in fs {
+            for _ in 0..k { parts.push(h) }
+        }
+    }
+    let mut out = [MPoly][]
+    let mut rest = f
+    let mut size = 1
+    while size <= parts.len() / 2 && used(rest).len() > 0 {
+        let mut found = false
+        let mut idx = [int][]
+        for i in 0..size { idx.push(i) }
+        loop {
+            let mut prod = mconst(2, rational.one())
+            for i in idx { prod = prod.mul(parts[i]) }
+            if let Some(g) = from_kronecker(prod, x, ys, d, f.n) {
+                if used(g).len() > 0 {
+                    if let Some(q) = rest.divide(g) {
+                        out.push(g.primitive())
+                        rest = q
+                        let mut left = [MPoly][]
+                        for i in 0..parts.len() {
+                            if !idx.contains(i) { left.push(parts[i]) }
+                        }
+                        parts = left
+                        found = true
+                        break
+                    }
+                }
+            }
+            if !next_subset(&idx, parts.len()) { break }
+        }
+        if !found { size += 1 }
+    }
+    if used(rest).len() > 0 { out.push(rest.primitive()) }
+    return out
+}
+
+// f with x as variable 0 and the ys as powers of variable 1: y_i is
+// y^(d^i).
+fn kronecker(f: MPoly, x: int, ys: List[int], d: int) -> MPoly {
+    let mut out = mzero(2)
+    for i in 0..f.len() {
+        let (e, c) = f.term(i)
+        let mut ey: u64 = 0
+        let mut w: u64 = 1
+        for v in ys {
+            ey += e[v] as u64 * w
+            w *= d as u64
+        }
+        if ey > 4294967295 { panic(f"poly: mfactor would give {shown(f)} a degree past 2^32 in one variable") }
+        let mut ek = [u32][]
+        ek.push(e[x])
+        ek.push(ey as u32)
+        out = out.add(mterm(c, ek[..]))
+    }
+    return out
+}
+
+// The polynomial in n variables that p, in x and y, is the image of by
+// kronecker, or None when its degrees in y do not come from degrees
+// below d in the ys.
+fn from_kronecker(p: MPoly, x: int, ys: List[int], d: int, n: int) -> MPoly? {
+    let mut out = mzero(n)
+    for i in 0..p.len() {
+        let (e, c) = p.term(i)
+        let mut ey = e[1] as u64
+        let mut ex = List[u32].filled(n, 0)
+        ex[x] = e[0]
+        for v in ys {
+            ex[v] = (ey % d as u64) as u32
+            ey /= d as u64
+        }
+        if ey != 0 { return None }
+        out = out.add(mterm(c, ex[..]))
+    }
+    return Some(out)
 }
 
 fn total_degree(p: MPoly) -> u64 {
@@ -443,22 +587,29 @@ fn mbefore(a: MPoly, b: MPoly) -> bool {
     return a.ts.len() < b.ts.len()
 }
 
-/// The factorization of p over the rationals, in one or two variables:
+/// The factorization of p over the rationals, in any number of
+/// variables:
 /// its content, a rational signed so that the factors have positive
 /// leading coefficients (in graded reverse lexicographic order), and
 /// its irreducible factors over the integers, primitive, each with its
 /// multiplicity, ordered by total degree and then by their terms. p is
 /// the content times the product of the factors to their
-/// multiplicities, which is checked before it returns. A polynomial in
-/// three variables or more is a panic, until #1255's next step.
+/// multiplicities, which is checked before it returns.
 pub fn mfactor(p: MPoly) -> (rational.Rational, List[(MPoly, u32)]) {
     let mut out = [(MPoly, u32)][]
     if p.is_zero() { return (rq(0), out) }
-    let (_, parts) = msquare_free(p)
-    for (g, k) in parts {
-        let mut fs = [MPoly][]
-        factor_square_free_m(g, &fs)
-        for f in fs { out.push((f, k)) }
+    // Each irreducible factor as often as it divides p, counted.
+    let mut all = [MPoly][]
+    factor_any(p.primitive(), &all)
+    for g in all {
+        let mut seen = false
+        for j in 0..out.len() {
+            if out[j].0 == g {
+                out[j] = (g, out[j].1 + 1)
+                seen = true
+            }
+        }
+        if !seen { out.push((g, 1)) }
     }
     out.sort(fn(a, b) => mbefore(a.0, b.0))
     // The content, and the check.
