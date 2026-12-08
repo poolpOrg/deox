@@ -1,4 +1,4 @@
-copies.dx:14:36: c.name, a string, is copied to return
+copies.dx:14:25: Conn.label returns a part of its receiver c, read from line 14 of its body: -> borrow string from c, with no count taken; a caller reads it where it lies
 copies.dx:16:68: xs, a List[string], is copied to pass x, which the call keeps
 copies.dx:18:24: name_of returns a part of c, read from line 18 of its body: -> borrow string from c, with no count taken; a caller reads it where it lies
 copies.dx:20:31: first returns a part of xs, read from line 22 of its body: -> borrow string from xs, with no count taken; a caller reads it where it lies

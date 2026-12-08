@@ -162,7 +162,11 @@ func TestLiesAgreeWithWritten(t *testing.T) {
 		}
 		declared++
 		if !fn.Decl.ResultBorrow {
-			taken = append(taken, fn.Decl.At.String()+" "+fn.Name())
+			pkg := ""
+			if fn.Pkg != nil {
+				pkg = fn.Pkg.Path + " "
+			}
+			taken = append(taken, pkg+fn.Decl.At.String()+" "+fn.Name())
 		}
 		if lies && in.Param == sig.From {
 			agree++
@@ -177,7 +181,7 @@ func TestLiesAgreeWithWritten(t *testing.T) {
 	}
 	sort.Strings(wrong)
 	sort.Strings(taken)
-	t.Logf("%d private functions took the result their body says (part 2b-i):\n%s", len(taken), strings.Join(taken, "\n"))
+	t.Logf("%d functions took the result their body says (parts 2b-i and 2b-ii):\n%s", len(taken), strings.Join(taken, "\n"))
 	t.Logf("std: %d value results declared borrowed, %d agree; %d more lie in a parameter with nothing written, %d of them in functions that are not pub and not generic", declared, agree, undeclared, private)
 	if len(wrong) != 0 {
 		t.Errorf("%d declared borrowed results the inference does not find:\n%s", len(wrong), strings.Join(wrong, "\n"))
@@ -262,13 +266,13 @@ fn main() {
 	want := map[string]string{
 		"Box.title":  "b", // a private accessor, only called
 		"through":    "b", // a call that lies in its argument, read after the callee settled
-		"Box.label":  "",  // an interface declares a method so named
+		"Box.label":  "b", // an adapter stands for it where its result is read as owned (part 2b-ii)
 		"Box.add":    "",  // an operator's hook (and a resource-free value: the whole receiver)
-		"by_value":   "",  // taken as a value
-		"exported":   "",  // pub: other packages may take it as a value
+		"by_value":   "b", // an adapter stands for it where its result is read as owned (part 2b-ii)
+		"exported":   "b", // an adapter stands for it where its result is read as owned (part 2b-ii)
 		"left":       "",  // the arms of one if borrow two parameters
 		"consumed":   "",  // r, a resource, is kept (dropped): gone when the function returns
-		"in_fstring": "",  // taken as a value inside an f-string's interpolation
+		"in_fstring": "b", // an adapter stands for it where its result is read as owned (part 2b-ii)
 		"Box.pow":    "",  // the hook of **
 	}
 	for name, from := range want {

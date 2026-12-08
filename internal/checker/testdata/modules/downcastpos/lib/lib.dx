@@ -1,0 +1,17 @@
+pub interface Shape {
+    fn area() -> int
+}
+
+// An as? for the caller's T, checked in each instance.
+pub fn pick[T](v: Shape) -> bool {
+    return match v as? T {
+        Some(_) => true
+        None    => false
+    }
+}
+
+struct Plain { }
+
+// An instance made here, in a file checked before main's: its refusal
+// is reported here.
+pub fn plain(v: Shape) -> bool => pick[Plain](v)

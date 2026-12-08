@@ -2435,6 +2435,20 @@ func (l *llGen) eqBridge(t types.Type) string {
 
 // resultVal wraps a call's aggregate result: an owned temporary, or a
 // bitwise copy of a borrow that must never be dropped.
+// callResult is the result of a call of sig, checked as ci says, in
+// out: owned or lent as sig says, unless the call was checked against a
+// bound whose method gives it owned and this instance's returns a part
+// of an argument with no count, by its body (#608 step 11, part 2b-ii),
+// when it is copied here and is the caller's.
+func (l *llGen) callResult(ci *checker.CallInfo, sig *types.Signature, rt types.Type, out string) llVal {
+	if ci != nil && l.g.liesOwned(ci.Sig, sig) {
+		cp := l.allocaFor(rt, "lcopy")
+		l.emit("call void @%s(ptr %s, ptr %s)", l.copyBridge(rt), cp, out)
+		return llVal{t: rt, v: cp, tmp: l.newTemp(rt, cp)}
+	}
+	return l.resultVal(rt, out, sig.ResultBorrow)
+}
+
 func (l *llGen) resultVal(rt types.Type, out string, borrowed bool) llVal {
 	if borrowed {
 		return llVal{t: rt, v: out, place: true}

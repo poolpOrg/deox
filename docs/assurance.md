@@ -585,6 +585,13 @@ Each step is one pull request, with its tests:
    was the run by hand, on the pull request of this step, in eleven
    minutes, each function 1,024 to 308,224 runs and none failing.
 
+   Since #1091 it also runs after main's CI when its work last ran
+   more than a day ago, in two jobs, std/crypto's functions and the
+   rest of std's, each with a corpus of its own. #1091's way of
+   telling that a run was due counted a run that was not as one that
+   was, so from 7 December it did no work, until #1368 on 8 December
+   (`scripts/ci-due.sh`, a stamp of the last run that worked).
+
 ## Open questions
 
 - **Where `-ct` and fuzzing run.** GitHub's runners are shared and

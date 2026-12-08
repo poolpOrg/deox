@@ -306,12 +306,36 @@ needs a reason a slice may be lent and a file may not.
    reach them. What compares the inferred fact instead, for the
    functions that can be reached there, is the adapter of 2b-ii.
 
-   *2b-ii, left.* For a `pub` function and for the rest: the backends
-   compile the lying body, and where the function is used as a value,
-   in an interface's method table or through an operator, an adapter
-   that takes the count stands for it, as #1050's adapters stand for a
-   function that keeps what an interface lends. Part 3 waits for it:
-   the 19 results std writes `-> borrow T` on are all `pub`.
+   *2b-ii, done.* `pub` functions too, and with no name scan: an
+   adapter makes the result owned wherever the function is not called
+   directly. As a value, the function is the closure that calls it
+   (`funcValue`, through #1050's `adaptFn`), typed with the signature
+   without the borrow. As an interface's method, `implements` accepts
+   it and its entry in the table copies the result, in the C helper
+   both backends share. Called through a bound in a generic instance,
+   the instance copies the result at the call (C `genCall`, LLVM
+   `callResult`), where the call was checked against the bound's owned
+   result. A hook keeps an owned result, as before; so does a generic
+   function, a result read through a handle the parameter holds (it is
+   in the object behind the handle), and a function whose lie
+   parameter it keeps.
+
+   **The guarantee.** A caller, in the package or another, compiles and
+   prints the same whether the function's body returns a part of its
+   parameter or a value of its own, and whether a later version of it
+   changes from one to the other. Its visible form is `deox doc`'s
+   `-> T`, the same for both. TestLiesAreInvisibleToCallers (cmd/deox)
+   builds one caller against both versions of a library, on both
+   backends, and under the sanitizers with DEOX_CFLAGS: the result
+   stored in a struct and in a list, returned, sent on a channel,
+   captured by a closure and by a task, passed to a parameter that
+   keeps it, taken as a function value and passed on, called through an
+   interface value and through a generic bound, kept after a resource
+   argument is dropped, and in a loop, each read after its source
+   changed. On std, 76 functions take their result so.
+
+   Part 3 can now remove the word: a written `-> borrow T` on a value
+   says what the body says.
 
 3. **Values lose the word.** `-> borrow T` and `from p` removed from
    every function whose result is a value, in std, the examples, the

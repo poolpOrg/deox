@@ -4818,7 +4818,7 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		if hasResult && !l.isScalar(rt) {
 			out := l.allocaFor(rt, "ret")
 			l.emit("call void @ll_%s(%s)%s", inst.name, strings.Join(append([]string{"ptr " + out}, args...), ", "), np)
-			return l.resultVal(rt, out, sig.ResultBorrow)
+			return l.callResult(ci, sig, rt, out)
 		}
 		if hasResult {
 			r := l.tmp()
@@ -4874,7 +4874,7 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	if hasResult && !l.isScalar(rt) {
 		out := l.allocaFor(rt, "ret")
 		l.emit("call void @%s(%s)", name, strings.Join(append([]string{"ptr " + out}, bargs...), ", "))
-		return l.resultVal(rt, out, sig.ResultBorrow)
+		return l.callResult(ci, sig, rt, out)
 	}
 	if hasResult {
 		r := l.tmp()
