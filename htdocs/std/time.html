@@ -281,8 +281,8 @@ the day not in it: time.day(2026, 2, 30) is None.</p>
 <p>The day n days after 1970-01-01, before it when n is negative.</p>
 <h3 id="parse_day"><a href="#parse_day">fn parse_day</a></h3>
 <pre>pub fn parse_day(s: string) -&gt; <a href="#Day">Day</a>?</pre>
-<p>The day that format() writes: an optional minus sign, a year of at
-least four digits, then -MM-DD. None for any other text, a time or
+<p>The day that format() writes: an optional minus sign, a year of
+four to twelve digits, then -MM-DD. None for any other text, a time or
 an offset after the day included, and for a day that does not
 exist.</p>
 <h3 id="sleep_or"><a href="#sleep_or">fn sleep_or</a></h3>

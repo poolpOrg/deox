@@ -51,7 +51,7 @@ an empty value, and one space after the colon is dropped. An empty
 line dispatches the event, and one with no data is not dispatched;
 what the stream ends in the middle of is dropped. An id that holds
 NUL and a retry that is not digits are ignored, as are fields of
-other names.</p>
+other names; a retry past a day is a day.</p>
 <p>What a stream may make the reader hold is bounded by Limits: a line
 longer than max_line, or the data of one event past max_event, fails
 with TooLarge rather than be held. Reconnecting is the caller&#39;s:
