@@ -1088,7 +1088,7 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 	case *Struct:
 		st := &Struct{}
 		for _, f := range x.Fields {
-			st.Fields = append(st.Fields, &Field{Name: f.Name, Pub: f.Pub, Type: Subst(f.Type, m), Tags: f.Tags, Secret: f.Secret})
+			st.Fields = append(st.Fields, &Field{Name: f.Name, Pub: f.Pub, Type: Subst(f.Type, m), Tags: f.Tags, Secret: f.Secret, Mut: f.Mut})
 		}
 		return st
 	case *Enum:
@@ -1096,7 +1096,7 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 		for _, v := range x.Variants {
 			nv := &Variant{Name: v.Name, Index: v.Index, Tags: v.Tags}
 			for _, f := range v.Fields {
-				nv.Fields = append(nv.Fields, &Field{Name: f.Name, Pub: f.Pub, Type: Subst(f.Type, m), Tags: f.Tags, Secret: f.Secret})
+				nv.Fields = append(nv.Fields, &Field{Name: f.Name, Pub: f.Pub, Type: Subst(f.Type, m), Tags: f.Tags, Secret: f.Secret, Mut: f.Mut})
 			}
 			en.Variants = append(en.Variants, nv)
 		}

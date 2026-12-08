@@ -1,0 +1,17 @@
+// A generic @arena struct's mut field is mut in every instance, as in a
+// non-generic one: assigned through an arena borrow. types.Subst once
+// dropped the field's Mut in an instance, and the assignment was
+// refused.
+import "arena"
+
+@arena struct Node[T] {
+    name: T
+    mut visits: int
+}
+
+fn main() {
+    let mut a = arena.new()
+    let g = a.make(Node[int]{ name: 1, visits: 0 })
+    g.visits += 1
+    println(f"{g.visits}")
+}
