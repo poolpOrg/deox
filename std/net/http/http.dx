@@ -811,7 +811,21 @@ pub struct Body[R: io.Reader] {
     src: io.BufReader[R]
     at: Cursor
     // The deadline of the call that opened the body, ended with it.
-    end: Release?
+    end: Reads?
+}
+
+// What a body that a client opened reports its reads to: the call's
+// deadline, which watches how long a reader waits
+// (Client.read_timeout). The client's part holds it (Release); a body
+// read where there is no client, in a page, has none.
+interface Reads {
+    // A reader begins to wait for a byte.
+    fn waits()
+    // The reader's wait is over.
+    fn got()
+    // Whether the call's stop was closed for a reader that waited too
+    // long.
+    fn stalled() -> bool
 }
 
 /// Up to max bytes of the body, waiting for at least one; "" at its
@@ -821,16 +835,16 @@ pub fn (b: mut Body[R]) next(max: int) -> string! {
     // A body that open returned holds its call's deadline, which
     // watches how long a reader waits (Client.read_timeout).
     match b.end {
-        Some(r) => r.limit.waits()
+        Some(r) => r.waits()
         None    => { }
     }
     let got = b.at.next(&b.src, max)
     match b.end {
         Some(r) => {
-            r.limit.got()
+            r.got()
             match got {
                 Err(e) => {
-                    if r.limit.stalled() && is_cancelled(e) { return Err(Timeout) }
+                    if r.stalled() && is_cancelled(e) { return Err(Timeout) }
                 }
                 Ok(_)  => { }
             }
@@ -1623,13 +1637,17 @@ pub fn (d: Deadline) release() -> bool {
 // The deadline of a call that has returned a body: finished when the
 // body is dropped, so that the task that watches the caller's stop ends
 // with it.
-struct Release {
+struct Release : Reads {
     limit: Deadline
 }
 
 fn (r: own Release) drop() {
     discard r.limit.finish()
 }
+
+fn (r: Release) waits() => r.limit.waits()
+fn (r: Release) got() => r.limit.got()
+fn (r: Release) stalled() -> bool => r.limit.stalled()
 
 /// Sends the request and follows redirects: 301, 302 and 303 turn a
 /// POST into a GET without its body; 307 and 308 repeat it as it was.
