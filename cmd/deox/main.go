@@ -228,8 +228,10 @@ var (
 )
 
 // foldsFunctions reports whether the compiler cc takes noFoldFlag,
-// which is GCC's: asked once for each compiler, by compiling an empty
-// unit with it.
+// which is GCC's: asked once for each compiler and its arguments (a
+// cross compiler is asked for itself), by having it read a unit with
+// the flag and compile nothing, so that no object is made and nothing
+// counts as a unit compiled.
 func foldsFunctions(cc []string) bool {
 	key := strings.Join(cc, "\x00")
 	foldsMu.Lock()
@@ -237,7 +239,7 @@ func foldsFunctions(cc []string) bool {
 	if v, ok := folds[key]; ok {
 		return v
 	}
-	args := append(append([]string{}, cc[1:]...), noFoldFlag, "-x", "c", "-c", "-o", os.DevNull, "-")
+	args := append(append([]string{}, cc[1:]...), noFoldFlag, "-fsyntax-only", "-x", "c", "-")
 	cmd := exec.Command(cc[0], args...)
 	cmd.Stdin = strings.NewReader("int dx_folds;\n")
 	v := cmd.Run() == nil
