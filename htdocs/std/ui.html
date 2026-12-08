@@ -100,6 +100,7 @@ can be.</p>
 <li><a href="#style"><code>pub fn style[M](property: string, value: string) -&gt; Attr[M]</code></a></li>
 <li><a href="#id"><code>pub fn id[M](value: string) -&gt; Attr[M]</code></a></li>
 <li><a href="#href"><code>pub fn href[M](url: string) -&gt; Attr[M]</code></a></li>
+<li><a href="#raw_url"><code>pub fn raw_url[M](name: string, url: string) -&gt; Attr[M]</code></a></li>
 <li><a href="#src"><code>pub fn src[M](url: string) -&gt; Attr[M]</code></a></li>
 <li><a href="#alt"><code>pub fn alt[M](text: string) -&gt; Attr[M]</code></a></li>
 <li><a href="#title"><code>pub fn title[M](text: string) -&gt; Attr[M]</code></a></li>
@@ -179,8 +180,18 @@ can be.</p>
 <h3 id="attr"><a href="#attr">fn attr</a></h3>
 <pre>pub fn attr[M](name: string, value: string) -&gt; <a href="#Attr">Attr</a>[M]</pre>
 <p>The attribute name=&#34;value&#34;. A name is a letter, then letters,
-digits, &#39;-&#39;, &#39;_&#39;, &#39;:&#39; and &#39;.&#39;; another is a panic. &#34;class&#34; and
-&#34;style&#34; join what class and style give the element.</p>
+digits, &#39;-&#39;, &#39;_&#39;, &#39;:&#39; and &#39;.&#39;; another is a panic, as is a name that
+would run its value: an inline handler (onclick, onmouseover: a
+handler is on) or srcdoc. &#34;class&#34; and &#34;style&#34; join what class and
+style give the element. The value of an attribute a browser follows
+as a URL (href, src, action, formaction and the like) is written as
+safe_url leaves it: javascript:, vbscript: and data: other than an
+image&#39;s become a URL that goes nowhere; raw_url writes one as given.
+An SVG animation&#39;s attributeName naming a URL attribute, and
+http-equiv=&#34;refresh&#34;, are panics of el&#39;s: what they animate or
+redirect to is followed as a URL. An inline style, as a style element&#39;s text,
+is the program&#39;s and not its data&#39;s: CSS can load from anywhere and
+cover the page.</p>
 <h3 id="flag"><a href="#flag">fn flag</a></h3>
 <pre>pub fn flag[M](name: string, on: bool) -&gt; <a href="#Attr">Attr</a>[M]</pre>
 <p>The attribute name with no value, as checked and disabled are, when
@@ -195,13 +206,20 @@ into one class attribute.</p>
 <h3 id="style"><a href="#style">fn style</a></h3>
 <pre>pub fn style[M](property: string, value: string) -&gt; <a href="#Attr">Attr</a>[M]</pre>
 <p>A declaration of the element&#39;s style, property: value. An element&#39;s
-declarations are joined, in order, into one style attribute.</p>
+declarations are joined, in order, into one style attribute. A style
+is the program&#39;s and not its data&#39;s: CSS can load from anywhere and
+cover the page.</p>
 <h3 id="id"><a href="#id">fn id</a></h3>
 <pre>pub fn id[M](value: string) -&gt; <a href="#Attr">Attr</a>[M]</pre>
 <p>The id attribute.</p>
 <h3 id="href"><a href="#href">fn href</a></h3>
 <pre>pub fn href[M](url: string) -&gt; <a href="#Attr">Attr</a>[M]</pre>
-<p>The href attribute, of a link.</p>
+<p>The href attribute, of a link. A URL a browser would run, as
+javascript: is, goes nowhere (attr says which).</p>
+<h3 id="raw_url"><a href="#raw_url">fn raw_url</a></h3>
+<pre>pub fn raw_url[M](name: string, url: string) -&gt; <a href="#Attr">Attr</a>[M]</pre>
+<p>The attribute name=&#34;url&#34;, written as given whatever its scheme: the
+one way to write a javascript: or a data: URL that a program means.</p>
 <h3 id="src"><a href="#src">fn src</a></h3>
 <pre>pub fn src[M](url: string) -&gt; <a href="#Attr">Attr</a>[M]</pre>
 <p>The src attribute, of an image.</p>
@@ -266,7 +284,11 @@ The functions named after the common elements call it. A tag is a
 name as an attribute&#39;s is. It is a panic for an element that holds
 nothing (br, hr, img, input and the like) to be given a child, and
 for two children to have the same key: the message names the key
-and the element.</p>
+and the element. Nor may a page run or load what its data says: a
+script has no text; a script&#39;s src, a base&#39;s href and the href of a
+link that loads a module or a style sheet are given with raw_url
+only; and an SVG animation of a URL attribute and a meta refresh
+are refused (attrs_refused).</p>
 <h3 id="keyed"><a href="#keyed">fn keyed</a></h3>
 <pre>pub fn keyed[K: formattable, M](key: K, node: <a href="#Node">Node</a>[M]) -&gt; <a href="#Node">Node</a>[M]</pre>
 <p>node, named key among its siblings: when a list changes, the child
@@ -400,9 +422,10 @@ button, and a link given a target, are left to the browser.</p>
 <pre>pub fn html[M](node: <a href="#Node">Node</a>[M]) -&gt; string</pre>
 <p>The tree as HTML, in a page or on a server. A text has its &amp;, &lt; and
 &gt; written as references, and an attribute&#39;s value its quotes too,
-so that neither ends where it stands nor starts a tag: this holds
-for the text of a script or a style element as well, which a
-browser would then not run as written. An element&#39;s classes are
+so that neither ends where it stands nor starts a tag. The text of
+a style element is written so too: it cannot end the element, but
+CSS that holds no &amp; &lt; or &gt; is read as written, so a style sheet is
+the program&#39;s and not its data&#39;s. A script has no text (el). An element&#39;s classes are
 one class attribute and its style declarations one style attribute,
 each where the first stood; a name given twice keeps its last value
 at its first place. An element that holds nothing has no end tag.

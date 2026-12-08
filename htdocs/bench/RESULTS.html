@@ -44,6 +44,55 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-12-08-stdui-refuses-script-urls-inline-handlers-and-script-text-63-kb"><a href="#2026-12-08-stdui-refuses-script-urls-inline-handlers-and-script-text-63-kb">2026-12-08, std/ui refuses script URLs, inline handlers and script text: +6.3 KB</a></h2>
+<p>#1249 makes std/ui write no URL a browser would run, no inline handler
+and no script text: a URL attribute's <code>javascript:</code>, <code>vbscript:</code> or
+<code>data:</code> other than an image's goes nowhere (<code>ui.raw_url</code> writes one as
+given), <code>ui.attr</code> refuses <code>on...</code> and <code>srcdoc</code>, and <code>el</code> refuses a
+script's text. The checks sit in <code>written()</code>, which <code>ui.html</code>, a page's
+first render and its patches all go through.</p>
+<p>That costs the page code. Counted as <code>TestWebPageBudget</code> counts it:</p>
+<table>
+<thead>
+<tr><th></th><th style="text-align:right">main before #1249</th><th style="text-align:right">with #1249</th></tr>
+</thead>
+<tbody>
+<tr><td>uibench page, here (clang 23.1.5)</td><td style="text-align:right">111,533</td><td style="text-align:right">114,624</td></tr>
+<tr><td>examples/todo's module, here</td><td style="text-align:right">133,845</td><td style="text-align:right">136,998</td></tr>
+<tr><td>uibench page, CI (clang 20.1.2, wasi-sdk 26)</td><td style="text-align:right"></td><td style="text-align:right">117,278</td></tr>
+<tr><td>examples/todo's module, CI</td><td style="text-align:right"></td><td style="text-align:right">139,920</td></tr>
+</tbody>
+</table>
+<p>The first version was 4.2 KB gzipped, inlined into <code>written</code>, the view
+and <code>el</code>. One case-folding matcher for every list of names, and a
+<code>safe_url</code> that reads the URL once, brought it to 3.2 KB; keeping the
+helpers out of line (<code>@noinline</code>) made it larger. Most of what is left
+is Asyncify's instrumentation of string-building code: <code>safe_url</code> is
+about 30 lines of deox and 3.3 KB of WebAssembly. So the cost shrinks
+if pages lose Asyncify (JSPI). Writing the check in JavaScript for
+pages was declined: a security rule written twice would drift, and one
+function both renderers go through is what the finding asked for.</p>
+<p>The values lane's review of #1249 found four more ways a page would
+load or follow what its data said, and #1249 closes them in <code>el</code>,
+which sees an element's tag and all its attributes:</p>
+<ul>
+<li>a script's <code>src</code> (or <code>href</code> in SVG), a <code>base</code>'s <code>href</code>, and the
+<code>href</code> of a link whose <code>rel</code> is <code>modulepreload</code> or <code>stylesheet</code>
+name the code a page loads, and only <code>ui.raw_url</code> gives them;</li>
+<li>an SVG <code>animate</code> or <code>set</code> whose <code>attributeName</code> names a URL
+attribute, and <code>http-equiv="refresh"</code>, are refused whatever made
+them.</li>
+</ul>
+<p>Those cost the page another 3.1 KB here (114,632 before them, 117,800
+after; examples/todo's module 137,015 and 139,581). Fixed messages in
+place of formatted ones, and one function out of line for every
+attribute's checks, brought them down from 3.8 KB. The two together
+are 6.3 KB on main's 111,533.</p>
+<p>The budgets are raised to the uibench page's 122,300 bytes and
+examples/todo's module's 144,700. CI built the page at 117,278 before
+the review's fixes, 1.023 times this machine's figure; the budgets are
+this machine's figures after them times that ratio, plus about one
+percent, and half a percent more for the ratio's own error.</p>
 <h2 id="2026-12-07-a-pages-budget-events-queued-by-the-page"><a href="#2026-12-07-a-pages-budget-events-queued-by-the-page">2026-12-07, a page's budget: events queued by the page</a></h2>
 <p>std/ui's listeners were the program's: each event entered WebAssembly
 to be read, and was sent on the loop's channel. #1209 kept what did not
