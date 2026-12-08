@@ -151,6 +151,20 @@ fn dripping_server() -> (string, task.Group) {
     return (addr, g)
 }
 
+// #1403's reproduction, kept: the send comes 50 ms after the
+// connection, as a loaded runner made it come. Before read_request the
+// server had answered stream 1 by then, which the client rightly
+// refused, and this failed with Unprocessed on every run.
+@test fn a_send_that_comes_late_is_answered() -> ()! {
+    let (addr, server) = dripping_server()
+    let cc = connect(net.dial(addr) or panic("dial"), quick())
+    time.sleep(50 * time.millisecond)
+    let r = cc.send(get_req(addr), chan ()(1))?
+    assert(r.status == 200 && r.body == "xxxxxxxxxx", f"{r.status} [{r.body}]")
+    cc.close()
+    return Ok
+}
+
 // A body that keeps coming is never cut short: send's took a second,
 // three times the head timeout, and no gap reached the read timeout
 // (hunt-18: send was held to head_timeout whole, so a slow download
