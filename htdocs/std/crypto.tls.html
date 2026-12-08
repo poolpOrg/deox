@@ -239,8 +239,15 @@ io.Error.is_temporary says: a loop that accepts pauses and goes on.</p>
     /// dial takes it from here before the address.
     pub server_name: string
     /// A server asks for a client certificate and refuses a client
-    /// without one that the roots vouch for.
+    /// without one that the roots vouch for. The roots must be named,
+    /// roots_file or roots_dir: building such a server without them is
+    /// a Config error, unless client_roots_system says otherwise.
     pub require_client_cert: bool
+    /// A server that requires client certificates and names no roots
+    /// trusts the system&#39;s for them: any certificate that a public
+    /// authority issued for client authentication, to anyone, passes.
+    /// Off by default; set it only to mean exactly that.
+    pub client_roots_system: bool
     /// DO NOT set outside tests. The peer&#39;s certificate is not verified
     /// at all: not its chain, not its name, not its dates. Anyone on the
     /// path can be the peer.

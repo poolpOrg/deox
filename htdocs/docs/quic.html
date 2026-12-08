@@ -772,7 +772,11 @@ one second, sends the request over TCP and keeps the origin there
 for as long as the advertisement holds, which is what a network
 that drops UDP gets; <code>Client.http3</code> turns it off. A Config whose
 roots QUIC cannot read, a directory of them, or that carries a
-client certificate, stays on TCP. <code>Client.open</code> stayed on TCP
+client certificate, stays on TCP. On the server's side, a Config
+that requires client certificates is a Config error for
+<code>listen_quic</code> and <code>listen_and_serve_all</code>: the QUIC handshake asks
+for none yet, so HTTP/3 would serve, and TCP's Alt-Svc advertise,
+what mutual TLS refuses; such a server is served over TCP alone. <code>Client.open</code> stayed on TCP
 until step 11 streamed HTTP/3's bodies. The client's
 calls now use <code>random</code>, which a QUIC connection's IDs and handshake
 need. <code>net.Udp.send_to</code> now takes, of the addresses a name

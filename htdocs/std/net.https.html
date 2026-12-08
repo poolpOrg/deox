@@ -193,7 +193,9 @@ every connection&#39;s next wait ends. Returns Ok then.</p>
 <h3 id="listen_quic"><a href="#listen_quic">fn listen_quic</a></h3>
 <pre>pub fn listen_quic(addr: string, config: <a href="crypto.tls.html#Config">tls.Config</a>) -&gt; <a href="net.quic.html#Listener">quic.Listener</a>!</pre>
 <p>Listens on UDP at &#34;host:port&#34; for HTTP/3, with the Config&#39;s
-certificate and key: the QUIC listener serve_all takes.</p>
+certificate and key: the QUIC listener serve_all takes. A Config
+that requires client certificates is a Config error: the QUIC
+handshake asks for none yet, so HTTP/3 would serve anyone.</p>
 <h3 id="serve_all"><a href="#serve_all">fn serve_all</a></h3>
 <pre>pub fn serve_all[H: <a href="net.http.html#Handler">http.Handler</a> + shareable + copyable](l: <a href="crypto.tls.html#Listener">tls.Listener</a>, q: <a href="net.quic.html#Listener">quic.Listener</a>, h: H) -&gt; ()!</pre>
 <p>serve_all with the limits and timeouts of server().</p>
@@ -201,7 +203,9 @@ certificate and key: the QUIC listener serve_all takes.</p>
 <pre>pub fn listen_and_serve_all[H: <a href="net.http.html#Handler">http.Handler</a> + shareable + copyable](addr: string, config: <a href="crypto.tls.html#Config">tls.Config</a>, h: H) -&gt; ()!</pre>
 <p>Listens on TCP and UDP at &#34;host:port&#34; with the Config&#39;s certificate
 and serves HTTP/1.1, HTTP/2 and HTTP/3 with one handler. With a port
-of 0, UDP takes the port TCP was given.</p>
+of 0, UDP takes the port TCP was given. A Config that requires
+client certificates is a Config error, as for listen_quic; such a
+server is served by listen_and_serve, over TCP only.</p>
 <h2>Types</h2>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {
