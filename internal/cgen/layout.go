@@ -60,3 +60,94 @@ func variantNames(m map[string][]types.FieldLayout) []string {
 	sort.Strings(names)
 	return names
 }
+
+// fillEnum writes the struct of an enum with more than one variant
+// carrying fields so that every byte of it is a member: the tag, a
+// tpad_ where the union's alignment leaves bytes after it, and in each
+// variant a pad member before a field that its alignment moves on
+// (pN_) and after the last field up to the union's size (pad_). Each
+// pad is written only where it has a size. A compound literal sets
+// the members it names and zeroes the rest, so one literal defines the
+// whole value: no memset first, no field-by-field writes into a temp,
+// which gcc copies out with loads wider than the stores (a stalled
+// store-to-load forward on every return). What a field holds is the
+// field's own: the padding inside a struct carried as a payload is as
+// that struct's value left it.
+//
+// The sizes and offsets are types.LayoutForABI's for the target, which
+// the LLVM backend lays out by; the asserts after the struct make a
+// target that disagrees a compile error. It reports false, writing
+// nothing, for an enum that is laid out the usual way: one with at
+// most one variant carrying fields (built as one literal already), or
+// one the layout does not cover.
+func (g *Gen) fillEnum(sb *strings.Builder, x *types.Named, u *types.Enum, name string) bool {
+	if payloads(x) < 2 {
+		return false
+	}
+	tl := g.layoutOfTarget(x)
+	if tl == nil {
+		return false
+	}
+	ptr := int64(g.info.Target.PointerBits() / 8)
+	type member struct{ decl string }
+	variants := map[string][]member{}
+	for _, v := range u.Variants {
+		if len(v.Fields) == 0 {
+			continue
+		}
+		fls := tl.Variants[v.Name]
+		if len(fls) != len(v.Fields) {
+			return false
+		}
+		var ms []member
+		var end int64
+		for i, f := range v.Fields {
+			fl := fls[i]
+			size := ptr
+			if !fl.Boxed {
+				lo := g.layoutOfTarget(f.Type)
+				if lo == nil {
+					return false
+				}
+				size = lo.Size
+			}
+			if fl.Off > end {
+				ms = append(ms, member{decl: fmt.Sprintf("uint8_t p%d_[%d];", i, fl.Off-end)})
+			}
+			ms = append(ms, member{decl: fmt.Sprintf("%s %s;", g.cType(g.fieldT(x, f.Type)), fieldName(f, i))})
+			end = fl.Off + size
+		}
+		if tl.UnionSize > end {
+			ms = append(ms, member{decl: fmt.Sprintf("uint8_t pad_[%d];", tl.UnionSize-end)})
+		}
+		variants[v.Name] = ms
+	}
+	fmt.Fprintf(sb, "struct %s {\n\tuint32_t tag;\n", name)
+	if tl.UnionOff > 4 {
+		fmt.Fprintf(sb, "\tuint8_t tpad_[%d];\n", tl.UnionOff-4)
+	}
+	sb.WriteString("\tunion {\n")
+	for _, v := range u.Variants {
+		if len(v.Fields) == 0 {
+			continue
+		}
+		sb.WriteString("\t\tstruct {")
+		for _, m := range variants[v.Name] {
+			sb.WriteString(" " + m.decl)
+		}
+		fmt.Fprintf(sb, " } %s;\n", variantC(v.Name))
+	}
+	sb.WriteString("\t} u;\n};\n")
+	sb.WriteString(g.layoutAsserts(x, tl, "c layout"))
+	ct := g.cType(x)
+	if tl.UnionOff > 4 {
+		fmt.Fprintf(sb, "_Static_assert(offsetof(%s, tpad_) == 4, \"c layout: %s.tpad_\");\n", ct, ct)
+	}
+	for _, v := range u.Variants {
+		if len(v.Fields) > 0 {
+			fmt.Fprintf(sb, "_Static_assert(sizeof(((%s *)0)->u.%s) == %d, \"c layout: %s.%s fills the union\");\n", ct, variantC(v.Name), tl.UnionSize, ct, v.Name)
+		}
+	}
+	g.filled[g.typeKey(x)] = true
+	return true
+}
