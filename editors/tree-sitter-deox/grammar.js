@@ -757,6 +757,8 @@ module.exports = grammar({
     // follows says otherwise; the forms no expression has are types.
     collection_types: $ => seq('[', commaSep(choice(
       $._expression,
+      // [[256]u16][]: a list of arrays.
+      $.array_type,
       $.slice_type,
       $.ref_type,
       $.chan_type,
