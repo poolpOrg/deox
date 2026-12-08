@@ -45,8 +45,18 @@ fn secret_tail() {
     assert(out == ([0, 0, 4, 5, 6, 7, 0, 0] as Simd[u32, 8]), "secret lanes")
 }
 
+// An empty list has no buffer: n = 0 at 0 reads and writes nothing.
+fn empty_tail() {
+    let none: List[u8] = List.filled(0, 0 as u8)
+    let mut out: List[u8] = List.filled(0, 0 as u8)
+    let v = Simd[u8, 64].load_first(none[..], 0, 0)
+    v.store_first(&out[..], 0, 0)
+    assert(!v.ne(Simd[u8, 64].splat(0)).any(), "an empty load is zero")
+}
+
 fn main() {
     secret_tail()
+    empty_tail()
     let mut total = 0
     let mut u8s: List[u8] = List.filled(131, 0 as u8)
     for j in 0..u8s.len() { u8s[j] = (j % 250 + 1) as u8 }

@@ -62,7 +62,10 @@ takes an arbitrary Mask.
 - A constant n outside `0..N` is an error at the call, for all three.
   So are constants i and n that put a lane past a fixed array's end.
 - The bounds pass proves `i + n <= len`, and drops that check, in
-  three shapes. Each relies on the count's check, which stays:
+  three shapes (in C only at a call in a `@cpu("avx512")` function:
+  elsewhere the builtin keeps both checks, and with them the body that
+  holds the `-cpu=x86-64-v4` move). Each relies on the count's check,
+  which stays:
   - a fact that would prove a load of N lanes at i;
   - n written `xs.len() - i`, with i a local known to be at least zero
     (the tail's shape);
