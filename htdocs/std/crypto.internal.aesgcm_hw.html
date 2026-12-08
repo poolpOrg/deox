@@ -39,8 +39,10 @@
 on VAES, GHASH on VPCLMULQDQ, on 256- and 512-bit registers, the two
 stitched in one loop for sealing and opening, where CTR&#39;s rounds for
 sixteen blocks and GHASH&#39;s products of the sixteen before them run
-together, and a four-block kernel on AES-NI and PCLMULQDQ for the rest
-of a message, its lengths and its tag. std/crypto/aes&#39;s CTR and
+together; on 512-bit registers a tail kernel for the 1 to 511 bytes
+after them, in one pass with masked loads (#1248); and a four-block
+kernel on AES-NI and PCLMULQDQ for the rest of a message, its lengths
+and its tag. std/crypto/aes&#39;s CTR and
 std/crypto/aesgcm&#39;s seal, open and GHASH call it, and nothing outside
 std/crypto can: it is internal, so that what the two packages share
 needs no public API.</p>
@@ -62,6 +64,7 @@ hw.dx for what the package is and holds.</p>
 <li><a href="#ghash"><code>pub fn ghash(p: ref Powers, y: mut [2]u64, data: string, at: int, n: int) -&gt; int</code></a></li>
 <li><a href="#seal"><code>pub fn seal(k: ref Keys, p: ref Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -&gt; int</code></a></li>
 <li><a href="#open"><code>pub fn open(k: ref Keys, p: ref Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -&gt; int</code></a></li>
+<li><a href="#tail"><code>pub fn tail(k: ref Keys, p: ref Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, at: int, out: mut string, seal: bool) -&gt; int</code></a></li>
 <li><a href="#gcm"><code>pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: string, at: int, out: mut string, seal: bool, aad_bits: u64, bits: u64) -&gt; bool</code></a></li>
 <li><a href="#ctr32le"><code>pub fn ctr32le(k: ref Keys, block: string, data: string, out: mut string) -&gt; bool</code></a></li>
 <li><a href="#Keys"><code>pub struct Keys { ... }</code></a></li>
@@ -109,6 +112,14 @@ caller goes on from with gcm. Elsewhere it does nothing.</p>
 <pre>pub fn open(k: ref <a href="#Keys">Keys</a>, p: ref <a href="#Powers">Powers</a>, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -&gt; int</pre>
 <p>seal&#39;s counterpart for opening: data is the ciphertext, which is
 folded into y, and its plaintext is appended to out.</p>
+<h3 id="tail"><a href="#tail">fn tail</a></h3>
+<pre>pub fn tail(k: ref <a href="#Keys">Keys</a>, p: ref <a href="#Powers">Powers</a>, hi: u64, lo: u64, y: mut [2]u64, data: string, at: int, out: mut string, seal: bool) -&gt; int</pre>
+<p>The rest of a message from at on, its last 1 to 511 bytes after
+seal&#39;s or open&#39;s whole turns, on 512-bit registers in one pass (the
+tail kernel below): CTR from hi:lo, of which only the low 32 bits
+move, appended to out, and GHASH over the ciphertext, folded into y.
+It returns how many bytes it did, all of them or none: none where
+the CPU has not AVX-512&#39;s, or the counter would wrap within them.</p>
 <h3 id="gcm"><a href="#gcm">fn gcm</a></h3>
 <pre>pub fn gcm(k: ref <a href="#Keys">Keys</a>, h: [4]<a href="prelude.html#Simd">Simd</a>[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: string, at: int, out: mut string, seal: bool, aad_bits: u64, bits: u64) -&gt; bool</pre>
 <p>The rest of a GCM message from at on, and its tag, on AES-NI and

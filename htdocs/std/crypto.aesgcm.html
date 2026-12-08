@@ -221,8 +221,12 @@ messages into buffers it keeps. out grows by sealed&#39;s length less
 <code>overhead</code>. On any error out is as it was: on a forgery, whatever
 was decrypted into it before the tag was checked is zeroed where it
 lay and dropped, so that no unauthenticated plaintext stays in out&#39;s
-memory, its room past its end included. A forged tag is refused in
-time that does not depend on how many of its bytes are right.</p>
+memory, its room past its end included. The promise is out&#39;s, not
+the stack&#39;s: the kernels wipe the block they decrypt into, but a
+vector the C compiler spills, or the four-block kernel&#39;s and the
+256-bit ones&#39; frames, can keep some of it below the caller until
+it is overwritten. A forged tag is refused in time that does not
+depend on how many of its bytes are right.</p>
 <p>out cannot be sealed or aad too: the compiler refuses a string
 borrowed mutably and used again in the same call. A copy of out or a
 piece of it taken before the call shares its bytes, and is read as
