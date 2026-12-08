@@ -4662,6 +4662,10 @@
                     },
                     {
                       "type": "SYMBOL",
+                      "name": "array_type"
+                    },
+                    {
+                      "type": "SYMBOL",
                       "name": "slice_type"
                     },
                     {
@@ -4706,6 +4710,10 @@
                           {
                             "type": "SYMBOL",
                             "name": "_expression"
+                          },
+                          {
+                            "type": "SYMBOL",
+                            "name": "array_type"
                           },
                           {
                             "type": "SYMBOL",
@@ -6215,6 +6223,22 @@
           {
             "type": "STRING",
             "value": "as"
+          },
+          {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "FIELD",
+                "name": "downcast",
+                "content": {
+                  "type": "STRING",
+                  "value": "?"
+                }
+              },
+              {
+                "type": "BLANK"
+              }
+            ]
           },
           {
             "type": "FIELD",

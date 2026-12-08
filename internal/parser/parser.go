@@ -1833,15 +1833,22 @@ func (p *Parser) startsExpr() bool {
 }
 
 // parseAs reads a unary expression and the conversions after it,
-// x as T as U: as binds tighter than every binary operator and looser
+// x as T as U, and the downcasts, x as? T: as binds tighter than every binary operator and looser
 // than a prefix one, so -x as u8 converts -x and a * b as f64
 // converts b.
 func (p *Parser) parseAs() ast.Expr {
 	x := p.parseUnary()
 	for p.is(token.AS) {
 		p.next()
+		// as? is the downcast of an interface value: `?` right after
+		// as belongs to the operator, never to the type.
+		down := false
+		if p.is(token.QUESTION) {
+			p.next()
+			down = true
+		}
 		t := p.parseType()
-		x = &ast.CallExpr{At: x.Pos(), Fun: &ast.TypeExpr{T: t}, Args: []*ast.Arg{{At: x.Pos(), Value: x}}, End: p.prev, As: true}
+		x = &ast.CallExpr{At: x.Pos(), Fun: &ast.TypeExpr{T: t}, Args: []*ast.Arg{{At: x.Pos(), Value: x}}, End: p.prev, As: true, Downcast: down}
 	}
 	return x
 }

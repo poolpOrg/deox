@@ -243,8 +243,8 @@ diff never reads a message: a handler is read from the tree by its
 path when its event comes. So a tree whose handlers are boxed values
 would serve every message type with one copy of std/ui. The run loop
 would then recover the page's message from the box, a downcast from
-an interface value, which SPEC §7.2 plans for `Error` and which is not
-built. With it, a child type would cost its handler constructors and
+an interface value, which `x as? T` now is (SPEC §3.1, #1360); std/ui
+does not use it yet. With it, a child type would cost its handler constructors and
 one lift, about 2 to 4 KB of code instead of 32 to 48. `ui.map` would
 also be a node holding its function, not a walk of the child's tree
 at every render. That is a decision of the language's.

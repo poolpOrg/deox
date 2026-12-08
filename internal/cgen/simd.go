@@ -128,6 +128,8 @@ func (g *Gen) simdBuiltin(inst *fnInst, recv, name string) string {
 		switch name {
 		case "splat":
 			return ret(loop(fmt.Sprintf("r.a[i] = p_x ? (%s)-1 : 0;", ml)))
+		case "prefix":
+			return countCheck(nn) + ret(loop(fmt.Sprintf("r.a[i] = (int64_t)i < p_n ? (%s)-1 : 0;", ml)))
 		case "bitand", "bitor", "bitxor":
 			op := map[string]string{"bitand": "&", "bitor": "|", "bitxor": "^"}[name]
 			return ret(vecLoop("r.a = self.a "+op+" p_n.a;", loop("r.a[i] = self.a[i] "+op+" p_n.a[i];")))
@@ -284,6 +286,34 @@ func (g *Gen) simdBuiltin(inst *fnInst, recv, name string) string {
 		return st + " r;\n\t" + lanesCheck("p_xs.len", nn) + "__builtin_memcpy(&r.a, p_xs.ptr + p_i, sizeof r.a);\n\treturn r;"
 	case "store":
 		return lanesCheck("p_ys->len", nn) + "__builtin_memcpy(p_ys->ptr + p_i, &self.a, sizeof self.a);"
+	case "load_first", "store_first":
+		// The count, then i + n <= len; then the n elements alone, by a
+		// masked move where the whole program has AVX-512 (a @cpu
+		// function's calls are simdFirstCall), else by memcpy.
+		load := name == "load_first"
+		hdr, ptr := "p_ys->", "p_ys->ptr + p_i"
+		if load {
+			hdr, ptr = "p_xs.", "p_xs.ptr + p_i"
+		}
+		body := countCheck(nn) + lanesCheck(hdr+"len", "p_n")
+		plain := "__builtin_memcpy(" + ptr + ", &self.a, (size_t)p_n * sizeof(" + lt + "));"
+		if load {
+			body = st + " r;\n\t" + body + "__builtin_memset(&r, 0, sizeof r);\n\t"
+			plain = "__builtin_memcpy(&r.a, " + ptr + ", (size_t)p_n * sizeof(" + lt + "));"
+		}
+		if mv := maskedMoveC(load, bytes, ptr, "r.a", "self.a", fmt.Sprintf("(uint64_t)p_n * %d", types.LaneBits(lane)/8)); mv != "" {
+			guard := "defined(__x86_64__) && defined(__AVX512BW__) && DX_SIMD_VECTORS"
+			if bytes < 64 {
+				guard += " && defined(__AVX512VL__)"
+			}
+			body += "\n#if " + guard + "\n\t" + mv + "\n#else\n\t" + plain + "\n#endif\n\t"
+		} else {
+			body += plain
+		}
+		if load {
+			body += "\n\treturn r;"
+		}
+		return body
 	case "reverse":
 		return ret(loop(fmt.Sprintf("r.a[i] = self.a[%d - i];", n-1)))
 	case "reduce_sum":
@@ -413,6 +443,95 @@ func (g *Gen) simdShuffle(t types.Type, ci *checker.CallInfo) string {
 // end does.
 func lanesCheck(length, n string) string {
 	return fmt.Sprintf("if (__builtin_expect((uint64_t)p_i > (uint64_t)%s || (uint64_t)(%s - p_i) < (uint64_t)%s, 0)) dx_panic_cstr(\"index out of range\");\n\t", length, length, n)
+}
+
+// countCheck is the check of load_first's, store_first's and prefix's
+// count, 0 <= n <= N, as unsigned so that a negative n fails too.
+func countCheck(n string) string {
+	return fmt.Sprintf("if (__builtin_expect((uint64_t)p_n > (uint64_t)%s, 0)) dx_panic_cstr(\"lane count out of range\");\n\t", n)
+}
+
+// maskedMoveC is AVX-512BW's byte-masked move of a vector of size bytes
+// as C, "" for a size it has none for: the first count bytes between
+// ptr and the vector's lanes, the rest of a load zero ({k}{z}) and the
+// memory past them untouched, no fault from it either (docs/simd-masked.md).
+// A vector of any lane is moved as bytes. dst is a load's lanes, src a
+// store's.
+func maskedMoveC(load bool, size int64, ptr, dst, src, count string) string {
+	var mask string
+	switch size {
+	case 16:
+		mask = fmt.Sprintf("(unsigned short)((1ull << (%s)) - 1)", count)
+	case 32:
+		mask = fmt.Sprintf("(unsigned)((1ull << (%s)) - 1)", count)
+	case 64:
+		mask = fmt.Sprintf("((%s) >= 64 ? ~0ull : (1ull << (%s)) - 1)", count, count)
+	default:
+		return ""
+	}
+	bits := size * 8
+	q := fmt.Sprintf("typedef char q_ __attribute__((vector_size(%d)));", size)
+	if load {
+		return fmt.Sprintf("{ %s q_ t_ = __builtin_ia32_loaddquqi%d_mask((const void *)(%s), (q_){0}, %s); __builtin_memcpy(&%s, &t_, %d); }", q, bits, ptr, mask, dst, size)
+	}
+	return fmt.Sprintf("{ %s q_ t_; __builtin_memcpy(&t_, &%s, %d); __builtin_ia32_storedquqi%d_mask((void *)(%s), t_, %s); }", q, src, size, bits, ptr, mask)
+}
+
+// simdFirstCall is the C of a call of load_first or store_first in a
+// function compiled for AVX-512 (@cpu("avx512")): the checks and the
+// masked move, inline, since the builtin's own body is compiled
+// without it. proven drops the i + n <= len check (Info.LanesInBounds);
+// the count's stays. args are the call's C arguments, the receiver
+// first.
+func (g *Gen) simdFirstCall(inst *fnInst, args []string, proven bool) (string, bool) {
+	if inst.fn == nil || inst.fn.Recv == nil || inst.fn.Recv.Obj.Name() != "Simd" || g.fn == nil || g.fn.inst == nil {
+		return "", false
+	}
+	name := inst.fn.Name()
+	if name != "load_first" && name != "store_first" {
+		return "", false
+	}
+	avx512 := false
+	for _, n := range checker.CpuNames(g.cpuFeatures(g.fn.inst.fn)) {
+		avx512 = avx512 || n == "avx512"
+	}
+	if !avx512 || g.info.Target.Resolve().Arch != "amd64" {
+		return "", false
+	}
+	load := name == "load_first"
+	vt := inst.sig.Result
+	if !load {
+		vt = inst.sig.Recv.Type
+	}
+	vt = g.subst(vt)
+	lane, n := g.simdShape(vt)
+	size := types.LaneBits(lane) / 8 * n
+	var b strings.Builder
+	b.WriteString("({ ")
+	if load {
+		fmt.Fprintf(&b, "__typeof__(%s) s_ = %s; int64_t i_ = %s, n_ = %s; ", args[0], args[0], args[1], args[2])
+	} else {
+		fmt.Fprintf(&b, "%s v_ = %s; __typeof__(%s) s_ = %s; int64_t i_ = %s, n_ = %s; ", g.cType(vt), args[0], args[1], args[1], args[2], args[3])
+	}
+	sp := "s_."
+	if !load {
+		sp = "s_->"
+	}
+	fmt.Fprintf(&b, "if (__builtin_expect((uint64_t)n_ > %dull, 0)) dx_panic_cstr(\"lane count out of range\"); ", n)
+	if !proven {
+		fmt.Fprintf(&b, "if (__builtin_expect((uint64_t)i_ > (uint64_t)%slen || (uint64_t)(%slen - i_) < (uint64_t)n_, 0)) dx_panic_cstr(\"index out of range\"); ", sp, sp)
+	}
+	count := fmt.Sprintf("(uint64_t)n_ * %d", types.LaneBits(lane)/8)
+	mv := maskedMoveC(load, size, sp+"ptr + i_", "r_.a", "v_.a", count)
+	if mv == "" {
+		return "", false
+	}
+	if load {
+		fmt.Fprintf(&b, "%s r_; %s r_; })", g.cType(vt), mv)
+	} else {
+		fmt.Fprintf(&b, "%s })", mv)
+	}
+	return b.String(), true
 }
 
 // simdLanesProven is the C of a call of a Simd's load or store that

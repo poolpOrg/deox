@@ -4,6 +4,18 @@
  * host's: the pad stack and the cycle collector's roots are its. */
 #include "deox.h"
 
+/* Where an interrupt may switch stacks (a Cortex-M's, an rv32's), a
+ * cycle collection runs with interrupts masked: its white list is one
+ * for the program, and a collection must not be interleaved with
+ * another context's (docs/freestanding.md, "Contexts"). */
+#if (defined(__riscv) && __riscv_xlen == 32) || defined(__arm__)
+#define DX_COLLECT_ENTER() uintptr_t dx_collect_mask_ = dx_host_critical_enter()
+#define DX_COLLECT_LEAVE() dx_host_critical_exit(dx_collect_mask_)
+#define DX_PANIC_MASK() ((void)dx_host_critical_enter())
+#else
+#define DX_PANIC_MASK() ((void)0)
+#endif
+
 #include "deox_core.c"
 
 uintptr_t dx_stack_limit;
@@ -138,9 +150,20 @@ __attribute__((weak)) size_t strlen(const char *s) {
 
 /* The innermost frame's cleanup; a task switch saves it (deox_tasks.c). */
 dx_pad *dx_pads;
-static dx_roots dx_roots_of_host = { NULL, 0, 0, 64 };
+/* What the cycle collector and a cell's release keep for one context:
+ * the program's first, the host's, here; each other context's made the
+ * first time it is switched to, and kept in its Context from then on
+ * (dx_context_switch). An interrupt that switches in the middle of a
+ * root's push or a cell's release leaves the other context's own. */
+typedef struct dx_ctx_state {
+	dx_roots roots;
+	dx_cells cells;
+} dx_ctx_state;
+static dx_ctx_state dx_state_of_host = { { NULL, 0, 0, 64, false }, { NULL, 0, 0, false } };
+static dx_ctx_state *dx_state_cur = &dx_state_of_host;
+dx_cells *dx_cells_cur = &dx_state_of_host.cells;
 
-dx_roots *dx_current_roots(void) { return &dx_roots_of_host; }
+dx_roots *dx_current_roots(void) { return &dx_state_cur->roots; }
 
 void dx_pad_push(dx_pad *p) {
 	p->prev = dx_pads;
@@ -148,6 +171,91 @@ void dx_pad_push(dx_pad *p) {
 }
 
 void dx_pad_pop(void) { dx_pads = dx_pads->prev; }
+
+/* What the runtime keeps for the stack that is running
+ * (docs/freestanding.md, "Contexts: what follows a stack"): the bound
+ * its functions check their stack against (dx_stack_limit), the
+ * innermost frame's cleanup a panic would run (dx_pads), and how far
+ * down a secret has been (dx_scrub_low). A program that switches stacks
+ * keeps one per stack and calls dx_context_switch around its own switch
+ * of the registers. Each word is 64 bits whatever the target's, the
+ * layout of std/runtime's Context, which is where the generated code
+ * has its declaration from: none is in deox_free.h, where it would be a
+ * second, of another struct type. Unchecked and with no frame to clean
+ * up, it may be called from an interrupt entry written in assembly,
+ * between saving one context's registers and loading the other's.
+ * Left behind, the words would have a switch check the new stack
+ * against the old one's limit, a panic run the cleanups of frames live
+ * on the other stack, and the scrub wipe toward a mark on the other
+ * stack, or not far enough. */
+typedef struct dx_context {
+	uint64_t words;
+	uint64_t limit;
+	uint64_t pads;
+	uint64_t scrub;
+	uint64_t state;
+} dx_context;
+/* The words of a Context, its first word, as the std that made it
+ * wrote it (std/runtime/context_none.dx): one made for a runtime of
+ * another layout is refused, not read past. */
+#define DX_CONTEXT_WORDS 5
+void dx_context_switch(dx_context *save, const dx_context *load);
+static __attribute__((noreturn, noinline)) void dx_context_refused(uint64_t words) {
+	static const char head[] = "a runtime.Context made for another runtime: ";
+	static const char tail[] = " words, want 5";
+	char msg[sizeof head + 3 + sizeof tail];
+	/* Two digits, by subtraction: a 32-bit core without a divider
+	 * links no libgcc for a division (docs/microcontrollers.md). */
+	unsigned w = words > 99 ? 99 : (unsigned)words, tens = 0;
+	while (w >= 10) w -= 10, tens++;
+	char *d = msg;
+	for (const char *p = head; *p; p++) *d++ = *p;
+	if (tens > 0) *d++ = (char)('0' + tens);
+	*d++ = (char)('0' + w);
+	for (const char *p = tail; *p; p++) *d++ = *p;
+	*d = 0;
+	dx_panic_cstr(msg);
+}
+void dx_context_switch(dx_context *save, const dx_context *load) {
+	if (__builtin_expect(save->words != DX_CONTEXT_WORDS, 0)) dx_context_refused(save->words);
+	if (__builtin_expect(load->words != DX_CONTEXT_WORDS, 0)) dx_context_refused(load->words);
+	uint64_t limit = load->limit, pads = load->pads, scrub = load->scrub, state = load->state;
+	save->limit = dx_stack_limit;
+	save->pads = (uintptr_t)dx_pads;
+	save->scrub = dx_scrub_low;
+	save->state = (uintptr_t)dx_state_cur;
+	dx_ctx_state *next = (dx_ctx_state *)(uintptr_t)state;
+	if (next == NULL) {
+		/* Its first time, for a Context runtime.stack_context did not
+		 * make: a collector's and a release's own, which the next save
+		 * keeps in it. */
+		next = dx_calloc(1, sizeof *next);
+		if (next == NULL) dx_panic_cstr("out of memory");
+		next->roots.threshold = 64;
+	}
+	dx_stack_limit = (uintptr_t)limit;
+	dx_pads = (dx_pad *)(uintptr_t)pads;
+	dx_scrub_low = (uintptr_t)scrub;
+	dx_state_cur = next;
+	dx_cells_cur = &next->cells;
+}
+
+/* A context's roots and cell list, made ahead of its first switch by
+ * runtime.stack_context, so that the switch, which may be an interrupt
+ * entry's, allocates nothing then; a Context made without them gets
+ * them at its first switch. */
+uint64_t dx_context_state(void);
+uint64_t dx_context_state(void) {
+	dx_ctx_state *st = dx_calloc(1, sizeof *st);
+	if (st == NULL) dx_panic_cstr("out of memory");
+	st->roots.threshold = 64;
+	return (uintptr_t)st;
+}
+
+/* The runtime's margin under a checked frame (DX_STACK_MARGIN), for
+ * std's runtime.stack_context, which refuses a stack no larger. */
+uint64_t dx_context_margin(void);
+uint64_t dx_context_margin(void) { return DX_STACK_MARGIN; }
 
 /* A panic runs every frame's cleanup before the host is told, as a
  * hosted one does (SPEC §2.8). A host for which that is wrong, a kernel
@@ -178,6 +286,7 @@ static void dx_note_panic(const char *msg, size_t len) {
 }
 
 __attribute__((noreturn)) void dx_panic(dx_string msg) {
+	DX_PANIC_MASK();
 	dx_note_panic(dx_str_data(msg), msg.len);
 	dx_unwind();
 	dx_panic_unwinding_len = 0;
@@ -185,6 +294,7 @@ __attribute__((noreturn)) void dx_panic(dx_string msg) {
 }
 
 __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
+	DX_PANIC_MASK();
 	dx_note_panic(msg, __builtin_strlen(msg));
 	dx_unwind();
 	dx_panic_unwinding_len = 0;

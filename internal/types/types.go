@@ -756,6 +756,10 @@ func shortForm(n *Named) (string, Type) {
 // (docs/units.md): []f64[m] and []f64 are one type to a backend.
 func KeyString(t Type) string { return keyString(t, false) }
 
+// UnitKeyString is KeyString with units told apart: List[f64[m]] and
+// List[f64[s]] have two.
+func UnitKeyString(t Type) string { return keyString(t, true) }
+
 // keyList is like typeListString but distinguishes type parameters by
 // identity, so Option[T] for two different Ts are different instances.
 func keyList(ts []Type, units bool) string {
@@ -2024,7 +2028,11 @@ func holdsSecret(t Type, seen map[*Named]bool) bool {
 // enum with a variant that carries one, Option[[32]Secret[u8]] or a
 // Result with a secret array, so that a box, a List's buffer, a
 // channel's slot or a local of such a value is wiped as one of a
-// struct is. The checker asks it too wherever a value's bytes are
+// struct is; and a struct with a field marked @secret, whatever that
+// field's type (a key schedule held in public lanes, a key in a
+// string's handle), whose storage is wiped as a secret's is, and,
+// when it has a drop, zeroed where it lies once the drop has run. The
+// checker asks it too wherever a value's bytes are
 // handed on whole, where an enum would otherwise hide its payload: a
 // pointer made readable as plain bytes (ffi.as_void), a pointer given to
 // a C parameter of another type, a Map key. HoldsSecret stays the test
@@ -2046,7 +2054,10 @@ func storesSecret(t Type, seen map[*Named]bool) bool {
 		}
 	case *Struct:
 		for _, f := range x.Fields {
-			if storesSecret(f.Type, seen) {
+			// A field marked @secret holds a key whatever its type, a
+			// schedule in public lanes or a string: its storage is
+			// wiped as a secret's is (SPEC §3.8).
+			if f.Secret || storesSecret(f.Type, seen) {
 				return true
 			}
 		}
@@ -2239,6 +2250,20 @@ type Func struct {
 	// DefaultOf is set on the function the checker declares to evaluate
 	// a parameter's default: "connect(timeout)", what a trace calls it.
 	DefaultOf string
+	// LiesInferred is set when Sig.ResultBorrow and Sig.From come from
+	// the body and not from what is written (#608 step 11): a direct
+	// call reads them, and where the function is used as a value, or
+	// stands for an interface's method or a bound's, an adapter makes
+	// its result owned, as the signature without them says.
+	LiesInferred bool
+}
+
+// OwnedResult is sig with its result its own: what a function whose
+// result lies by inference is, wherever it is not called directly.
+func OwnedResult(sig *Signature) *Signature {
+	s := *sig
+	s.ResultBorrow, s.From = false, ""
+	return &s
 }
 
 func (f *Func) Pos() token.Pos { return f.pos }

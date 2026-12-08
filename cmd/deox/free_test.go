@@ -6,6 +6,7 @@ import (
 	"context"
 	"debug/elf"
 	"encoding/binary"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -307,6 +308,44 @@ func TestFreestanding(t *testing.T) {
 					out, err = build(symConst, c.name+"-symconst", hooks)
 					if err != nil || out != symConstWant {
 						t.Errorf("symconst.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, symConstWant)
+					}
+				}
+				if native && c.cflags == "" {
+					// runtime.stack_context's refusals (#1057): a stack at
+					// 0, one not 16-aligned, one no larger than the margin,
+					// each a panic the host is given.
+					// The state a context's roots and cells are kept in
+					// is made by stack_context, its fifth word, so that its
+					// first switch, an interrupt entry's, allocates
+					// nothing; context(0) leaves it to that switch.
+					{
+						src := filepath.Join(dir, "state.dx")
+						text := "import \"ffi\"\nimport \"runtime\"\n\n@align(16) let mut stack: [8192]u64 = [8192]u64{}\n\n" +
+							"fn state(c: runtime.Context) -> u64 {\n    let mut k = c\n    let mut v: u64 = 0\n    unsafe { v = *ffi.ptr_at[u64](ffi.address(&k) + 32) }\n    return v\n}\n\n" +
+							"fn main() {\n    let mut made = runtime.context(0)\n    unsafe { made = runtime.stack_context(ffi.address(&stack[0]), 65536) }\n    println(f\"stack_context made its state: {state(made) != 0}; context(0): {state(runtime.context(0)) == 0}\")\n}\n"
+						if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
+							t.Fatal(err)
+						}
+						const want = "stack_context made its state: true; context(0): true\n"
+						if out, err := build(src, c.name+"-state", hooks); err != nil || out != want {
+							t.Errorf("state.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, want)
+						}
+					}
+					for i, r := range []struct{ call, want string }{
+						{"runtime.stack_context(0, 65536)", "a stack at address 0"},
+						{"runtime.stack_context(ffi.address(&stack[0]) + 8, 65536)", "not a multiple of 16"},
+						{"runtime.stack_context(ffi.address(&stack[0]), runtime.stack_margin())", "not above the runtime's margin"},
+					} {
+						src := filepath.Join(dir, fmt.Sprintf("refuse%d.dx", i))
+						text := "import \"ffi\"\nimport \"runtime\"\n\n@align(16) let mut stack: [8192]u64 = [8192]u64{}\n\nfn main() {\n    unsafe { discard " + r.call + " }\n    println(\"made\")\n}\n"
+						if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
+							t.Fatal(err)
+						}
+						out, err := build(src, fmt.Sprintf("%s-refuse%d", c.name, i), hooks)
+						ee, ok := err.(*exec.ExitError)
+						if !ok || ee.ExitCode() != 3 || !strings.Contains(out, "host: panic: runtime.stack_context: ") || !strings.Contains(out, r.want) {
+							t.Errorf("%s ended with %v and printed:\n%s\nwant the host's exit 3 for a panic that says %q", r.call, err, out, r.want)
+						}
 					}
 				}
 				out, err = build(pte, c.name+"-pte", hooks+" host_pte")
@@ -658,6 +697,121 @@ const blinkWant = "blink true\nblink false\nblink true\nmasked true false\npanic
 // second counted meanwhile, and the first kept what it held.
 const irqSwitchWant = "switched true, the worker counted true, main kept its locals true\n"
 
+// switchPadsWant is what testdata/freestanding/switchpads.dx prints:
+// main and a second context hold values whose drops print across a
+// switch, and main then panics; only main's cleanups run, the later
+// guard's first, and the board host writes the panic.
+const switchPadsWant = "main is back, the worker holds its guard; main panics now\ncleanup: main's second guard\ncleanup: main's guard\npanic: integer overflow in +\n"
+
+// switchWordsWant is what testdata/freestanding/switchwords.dx prints: a
+// runtime.Context whose first word says it was made for a runtime of
+// another layout is refused at the switch, not read past.
+const switchWordsWant = "panic: a runtime.Context made for another runtime: 3 words, want 5\n"
+
+// preemptedWant is the first line testdata/freestanding/irqswitchdx
+// prints: two contexts of compiled code, switched by a timer's
+// interrupt 600 times, each found every answer right.
+const preemptedWant = "switched true, both worked true, wrong answers 0"
+
+// checkPreempted holds irqswitchdx's run on machine to what #1057's
+// step 3 is for. Its first line says both contexts computed right
+// across 600 switches; the lines after it are where each interrupt
+// found the program (a "hit" a line), which the entry records and moves
+// a tick further each time, under qemu's -icount, so that the places
+// are the same on every run and step across the code rather than fall
+// where the host's timing puts them. The interrupts must have landed
+// inside dx_cell_release, a cell's release, and inside dx_cbox_release,
+// where a box released with a count left is pushed on the collector's
+// roots: the windows the runtime keeps per context for. Their count of
+// distinct places, each at least the minimum, is logged.
+func checkPreempted(t *testing.T, machine, elfPath, out string, code int) {
+	t.Helper()
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	if code != 0 || len(lines) == 0 || lines[0] != preemptedWant {
+		head := out
+		if len(head) > 2000 {
+			head = head[:2000]
+		}
+		t.Errorf("irqswitchdx on %s: exit %d\n%s\nwant exit 0 and %q first", machine, code, head, preemptedWant)
+		return
+	}
+	f, err := elf.Open(elfPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	syms, err := f.Symbols()
+	if err != nil {
+		t.Fatal(err)
+	}
+	windows := map[string][2]uint64{}
+	for _, s := range syms {
+		if s.Name == "dx_cell_release" || s.Name == "dx_cbox_release" {
+			windows[s.Name] = [2]uint64{s.Value &^ 1, s.Value&^1 + s.Size}
+		}
+	}
+	// The collection runs with interrupts masked (deox_free.c,
+	// DX_COLLECT_ENTER): no interrupt may land inside its walk, and
+	// the run must have collected, so that none landing there means
+	// something. dx_collect_cycles itself is left out: its first
+	// instructions run before the mask.
+	collector := map[string]bool{"dx_collect_cycles_masked": true, "dx_mark_gray": true, "dx_mark_gray_child": true,
+		"dx_scan": true, "dx_scan_child": true, "dx_scan_black": true, "dx_scan_black_child": true,
+		"dx_collect_white": true, "dx_collect_white_child": true, "dx_keep": true, "dx_keep_child": true}
+	var walk [][2]uint64
+	for _, s := range syms {
+		if collector[s.Name] && s.Size > 0 {
+			walk = append(walk, [2]uint64{s.Value &^ 1, s.Value&^1 + s.Size})
+		}
+	}
+	if len(walk) == 0 {
+		t.Errorf("irqswitchdx on %s: none of the collector's functions in the ELF", machine)
+	}
+	collected := -1
+	if len(lines) > 1 {
+		fmt.Sscanf(lines[1], "collected %d", &collected)
+	}
+	if collected <= 0 {
+		t.Errorf("irqswitchdx on %s: %q, want the collector to have freed nodes", machine, lines[min(1, len(lines)-1)])
+	}
+	inWalk, walkPlaces := 0, map[uint64]bool{}
+	places := map[string]map[uint64]bool{"dx_cell_release": {}, "dx_cbox_release": {}}
+	n := 0
+	for _, l := range lines[1:] {
+		var pc uint64
+		if _, err := fmt.Sscanf(l, "hit %x", &pc); err != nil {
+			continue
+		}
+		n++
+		for name, w := range windows {
+			if pc&^1 >= w[0] && pc&^1 < w[1] {
+				places[name][pc&^1] = true
+			}
+		}
+		for _, w := range walk {
+			if pc&^1 >= w[0] && pc&^1 < w[1] {
+				inWalk++
+				walkPlaces[pc&^1] = true
+			}
+		}
+	}
+	t.Logf("irqswitchdx on %s: the collector freed %d nodes; %d interrupts inside its walk", machine, collected, inWalk)
+	if inWalk != 0 {
+		t.Errorf("irqswitchdx on %s: %d interrupts landed inside the collector's walk, at %d places: the collection is not masked", machine, inWalk, len(walkPlaces))
+	}
+	for name, min := range map[string]int{"dx_cell_release": 16, "dx_cbox_release": 16} {
+		w, ok := windows[name]
+		if !ok {
+			t.Errorf("irqswitchdx on %s: no %s in the ELF", machine, name)
+			continue
+		}
+		t.Logf("irqswitchdx on %s: %d interrupts, %d distinct places in %s (%d bytes)", machine, n, len(places[name]), name, w[1]-w[0])
+		if len(places[name]) < min {
+			t.Errorf("irqswitchdx on %s: the interrupts landed at %d places in %s, want %d at least: the switch is not shown in the middle of it", machine, len(places[name]), name, min)
+		}
+	}
+}
+
 func TestCortexMBlink(t *testing.T) {
 	for _, tool := range []string{"clang", "ld.lld", "qemu-system-arm"} {
 		if _, err := exec.LookPath(tool); err != nil {
@@ -671,6 +825,11 @@ func TestCortexMBlink(t *testing.T) {
 	symConst, _ := filepath.Abs("testdata/freestanding/symconst.dx")
 	asmSwitch, _ := filepath.Abs("testdata/asmswitch.dx")
 	irqSwitch, _ := filepath.Abs("testdata/freestanding/irqswitch")
+	switchSrc, _ := filepath.Abs("testdata/freestanding/switch.dx")
+	switchPads, _ := filepath.Abs("testdata/freestanding/switchpads.dx")
+	switchWords, _ := filepath.Abs("testdata/freestanding/switchwords.dx")
+	irqSwitchDx, _ := filepath.Abs("testdata/freestanding/irqswitchdx")
+	panicMask, _ := filepath.Abs("testdata/freestanding/panicmask")
 	// Where each machine's core finds its vector table at reset (qemu's
 	// model: INITSVTOR0 on the AN505, address 0 on the micro:bit).
 	for core, vtor := range map[string]uint32{"cortexm33": 0x1000_0000, "cortexm0p": 0} {
@@ -684,7 +843,7 @@ func TestCortexMBlink(t *testing.T) {
 		}
 		for _, backend := range []string{"c", "llvm"} {
 			t.Run(core+"/"+backend, func(t *testing.T) {
-				run := func(src, name string) (string, int) {
+				run := func(src, name string, qemuArgs ...string) (string, int) {
 					t.Helper()
 					bin := filepath.Join(dir, core+"-"+backend+"-"+name+".elf")
 					if out, errs, code := cli(t, cache, dir, "", "build", "-buildmode=firmware", "-backend="+backend, "-target", "none-"+core+"/arm", "-o", bin, src); code != 0 {
@@ -715,8 +874,8 @@ func TestCortexMBlink(t *testing.T) {
 					}
 					ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 					defer cancel()
-					cmd := exec.CommandContext(ctx, "qemu-system-arm", "-M", chip.Machine, "-display", "none", "-serial", "none", "-monitor", "none",
-						"-semihosting-config", "enable=on,target=native", "-kernel", bin)
+					cmd := exec.CommandContext(ctx, "qemu-system-arm", append([]string{"-M", chip.Machine, "-display", "none", "-serial", "none", "-monitor", "none",
+						"-semihosting-config", "enable=on,target=native", "-kernel", bin}, qemuArgs...)...)
 					cmd.Dir = dir
 					out, err := cmd.CombinedOutput()
 					code := 0
@@ -760,6 +919,38 @@ func TestCortexMBlink(t *testing.T) {
 					if out, code := run(asmSwitch, "asmswitch"); out != want || code != 0 {
 						t.Errorf("asmswitch.dx on %s: exit %d\n%s\nwant exit 0 and\n%s", chip.Machine, code, out, want)
 					}
+				}
+				// Two contexts whose second is compiled deox code, on a
+				// stack of the program's, on a board whose host sets the
+				// stack limit at reset: what the runtime keeps for a
+				// stack is switched with the registers
+				// (runtime.dx_context_switch, #1057), or the second
+				// context's first frame is "stack overflow". Then the
+				// cleanups: a panic in main runs main's and not the
+				// other context's, whose frame is live on its own stack.
+				// On the M33: the micro:bit's 16 KiB of RAM has no room
+				// for a second stack above the runtime's 8 KiB margin
+				// and the board's own.
+				if core == "cortexm33" {
+					if out, code := run(switchSrc, "switch"); out != switchWant || code != 0 {
+						t.Errorf("switch.dx on %s: exit %d\n%s\nwant exit 0 and\n%s", chip.Machine, code, out, switchWant)
+					}
+					if out, code := run(switchPads, "switchpads"); out != switchPadsWant || code != 1 {
+						t.Errorf("switchpads.dx on %s: exit %d\n%s\nwant exit 1 and\n%s", chip.Machine, code, out, switchPadsWant)
+					}
+				}
+				if out, code := run(switchWords, "switchwords"); out != switchWordsWant || code != 1 {
+					t.Errorf("switchwords.dx on %s: exit %d\n%s\nwant exit 1 and\n%s", chip.Machine, code, out, switchWordsWant)
+				}
+				if core == "cortexm33" {
+					// A panic masks interrupts from its start: the timer
+					// counts before it and not during its cleanup.
+					const want = "ticks before the panic: true\nticks during the panic's cleanup: 0\npanic: integer overflow in +\n"
+					if out, code := run(panicMask, "panicmask", "-icount", "shift=0"); out != want || code != 1 {
+						t.Errorf("panicmask on %s: exit %d\n%s\nwant exit 1 and\n%s", chip.Machine, code, out, want)
+					}
+					out, code := run(irqSwitchDx, "irqswitchdx", "-icount", "shift=0")
+					checkPreempted(t, chip.Machine, filepath.Join(dir, core+"-"+backend+"-irqswitchdx.elf"), out, code)
 				}
 			})
 		}
@@ -805,7 +996,7 @@ func TestRV32VirtBlink(t *testing.T) {
 	for _, backend := range []string{"c", "llvm"} {
 		t.Run(backend, func(t *testing.T) {
 			t.Setenv("DEOX_CFLAGS", "-ffunction-sections -fdata-sections")
-			run := func(name string) (string, int) {
+			run := func(name string, qemuArgs ...string) (string, int) {
 				t.Helper()
 				src, _ := filepath.Abs("testdata/freestanding/" + name + ".dx")
 				if _, err := os.Stat(src); err != nil {
@@ -827,8 +1018,8 @@ func TestRV32VirtBlink(t *testing.T) {
 				}
 				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 				defer cancel()
-				cmd := exec.CommandContext(ctx, "qemu-system-riscv32", "-M", chip.Machine, "-cpu", "rv32,a=false,zawrs=false", "-bios", "none",
-					"-display", "none", "-serial", "stdio", "-monitor", "none", "-kernel", bin)
+				cmd := exec.CommandContext(ctx, "qemu-system-riscv32", append([]string{"-M", chip.Machine, "-cpu", "rv32,a=false,zawrs=false", "-bios", "none",
+					"-display", "none", "-serial", "stdio", "-monitor", "none", "-kernel", bin}, qemuArgs...)...)
 				cmd.Dir = dir
 				out, err := cmd.CombinedOutput()
 				code := 0
@@ -855,6 +1046,20 @@ func TestRV32VirtBlink(t *testing.T) {
 			if out, code := run("irqswitch"); out != irqSwitchWant || code != 0 {
 				t.Errorf("irqswitch on virt: exit %d\n%s\nwant exit 0 and\n%s", code, out, irqSwitchWant)
 			}
+			// Two contexts whose second is compiled deox code, and a
+			// panic's cleanups with two, on a host that sets the stack
+			// limit (TestCortexMBlink says why).
+			if out, code := run("switch"); out != switchWant || code != 0 {
+				t.Errorf("switch.dx on virt: exit %d\n%s\nwant exit 0 and\n%s", code, out, switchWant)
+			}
+			if out, code := run("switchpads"); out != switchPadsWant || code != 1 {
+				t.Errorf("switchpads.dx on virt: exit %d\n%s\nwant exit 1 and\n%s", code, out, switchPadsWant)
+			}
+			if out, code := run("switchwords"); out != switchWordsWant || code != 1 {
+				t.Errorf("switchwords.dx on virt: exit %d\n%s\nwant exit 1 and\n%s", code, out, switchWordsWant)
+			}
+			out, code := run("irqswitchdx", "-icount", "shift=0")
+			checkPreempted(t, chip.Machine, filepath.Join(dir, backend+"-irqswitchdx.elf"), out, code)
 		})
 	}
 }

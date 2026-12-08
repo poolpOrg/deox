@@ -164,7 +164,7 @@ var cpuKernels = []struct {
 	{"crypto/aes", []string{"", "-avx512", "-vaes", "-aes", "none"}, "paths_agree_at_every_size"},
 	{"crypto/internal/polyval", []string{"", "-avx512", "-vclmul", "-clmul", "none"}, "paths_agree_at_every_length"},
 	{"crypto/aesgcmsiv", []string{"", "-avx512", "-vaes,-vclmul", "-clmul", "-aes", "none"}, "ctr_paths_agree_at_every_length"},
-	{"crypto/aesgcm", []string{"", "-avx512", "-vaes,-vclmul", "-aes", "-clmul", "-aes,-clmul"}, "seal_agrees_with_two_passes|seal_and_open_agree_at_every_length"},
+	{"crypto/aesgcm", []string{"", "-avx512", "-vaes,-vclmul", "-aes", "-clmul", "-aes,-clmul"}, "seal_agrees_with_two_passes|seal_and_open_agree_at_every_length|to_appends_as_seal_and_open_at_every_length|open_to_a_forgery_leaves_no_plaintext"},
 	{"crypto/internal/aesgcm_hw", []string{"", "-avx512", "none"}, "gcm_opens_what_it_seals|the_key_expansion_is_fips_197_s_everywhere"},
 	// std/fft's lane kernels on AVX-512, AVX2 and the baseline (#964):
 	// every test under each, the pinned hashes among them, so that the

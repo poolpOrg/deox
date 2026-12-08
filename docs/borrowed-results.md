@@ -1,10 +1,11 @@
 # Inferred borrowed results: a design sketch
 
-Status: a plan. Nothing of it is built. It says what the step is, what
-the compiler does today, a rule for each kind of result that is
-written `-> borrow T` now, and the parts in order; four questions the
-tracker leaves open are listed at the end for the user, and parts 4
-and 5 wait for their answers.
+Status: a plan, its part 2 begun: where a value result lies is
+inferred and checked against what is written (2a, below). It says what
+the step is, what the compiler does today, a rule for each kind of
+result that is written `-> borrow T` now, and the parts in order; four
+questions the tracker leaves open are listed at the end for the user,
+and parts 4 and 5 wait for their answers.
 
 Issue: [#608](https://github.com/poolpOrg/deox/issues/608).
 
@@ -257,6 +258,84 @@ needs a reason a slice may be lent and a file may not.
    a cycle of two functions); a program per backend that changes the
    source after taking a result and prints both, the result
    unchanged; the generated C of an accessor has no count taken.
+
+   *2a, done.* The checker records, after each body is checked, the
+   parameter every return of a non-trivial value result gives a part
+   of (`Info.Lies`, internal/checker/lies.go). A constant that owns
+   nothing, `None`, a variant with no payload or a literal, lies
+   wherever the rest does, and a variable is never one whatever its
+   name; a value made here or a part of another parameter makes the
+   result its own, and so does an `if`, a `match` or an `or` one of
+   whose branches or fallback makes such a value. The fact is recorded beside the
+   signature and changes nothing yet: a call of a function whose
+   result lies only by inference still gives an owned result, so a
+   function returning one is a value of its own for now, and a cycle
+   lies in nothing. On std, all 19 non-trivial value results declared
+   `-> borrow T` lie, by their bodies, in the parameter they name
+   (TestLiesAgreeWithWritten), and 90 more lie in a parameter with
+   nothing written. TestLies holds the rule on a program: a field, an
+   element through a call, the parameter whole, a payload, the other
+   parameter, a constant on one path, an `or` whose fallback is of
+   the same parameter, a closure's returns left aside; and a part of
+   either parameter, a value made here, literals in each arm, a
+   trivial result, a closure's result, a local named like a variant,
+   and an `or` or an `if` one of whose sides is made, which lie in
+   nothing.
+
+   *2b-i, done.* A function whose every use is a direct call by name
+   takes the result its body says: its signature reads as if `-> borrow
+   T from p` were written, its body is checked again so that its returns
+   take no count, and every call of it, checked after its body
+   (ensureModes, ensureMethod), reads the result as a part of its
+   argument; the backends read the signature as they read a written
+   one. Such a function is not `pub`, not generic, not `main`, not
+   extern, exported or a builtin, never named in its package's sources
+   but right before a call's `(` or `[` (a lexical scan, which a field
+   of the same name also trips: that costs a count, never a wrong
+   result), and, for a method, not named as any interface's method nor
+   as an operator's, a literal's or a loop's hook. A call that reads
+   it before its body settles, in a cycle of calls, read its result as
+   owned, and it keeps that result. On std, 21 private functions take
+   their result so; 4 more that lie are named outside a call.
+
+   **Identity.** A result that lies is not part of a signature's
+   identity: `types.Identical` compares the written flag only, and the
+   functions of 2b-i are exactly those whose signature nothing compares
+   with another, since a function value, an interface's method table,
+   an operator and a literal's hook, the places that compare, cannot
+   reach them. What compares the inferred fact instead, for the
+   functions that can be reached there, is the adapter of 2b-ii.
+
+   *2b-ii, done.* `pub` functions too, and with no name scan: an
+   adapter makes the result owned wherever the function is not called
+   directly. As a value, the function is the closure that calls it
+   (`funcValue`, through #1050's `adaptFn`), typed with the signature
+   without the borrow. As an interface's method, `implements` accepts
+   it and its entry in the table copies the result, in the C helper
+   both backends share. Called through a bound in a generic instance,
+   the instance copies the result at the call (C `genCall`, LLVM
+   `callResult`), where the call was checked against the bound's owned
+   result. A hook keeps an owned result, as before; so does a generic
+   function, a result read through a handle the parameter holds (it is
+   in the object behind the handle), and a function whose lie
+   parameter it keeps.
+
+   **The guarantee.** A caller, in the package or another, compiles and
+   prints the same whether the function's body returns a part of its
+   parameter or a value of its own, and whether a later version of it
+   changes from one to the other. Its visible form is `deox doc`'s
+   `-> T`, the same for both. TestLiesAreInvisibleToCallers (cmd/deox)
+   builds one caller against both versions of a library, on both
+   backends, and under the sanitizers with DEOX_CFLAGS: the result
+   stored in a struct and in a list, returned, sent on a channel,
+   captured by a closure and by a task, passed to a parameter that
+   keeps it, taken as a function value and passed on, called through an
+   interface value and through a generic bound, kept after a resource
+   argument is dropped, and in a loop, each read after its source
+   changed. On std, 76 functions take their result so.
+
+   Part 3 can now remove the word: a written `-> borrow T` on a value
+   says what the body says.
 
 3. **Values lose the word.** `-> borrow T` and `from p` removed from
    every function whose result is a value, in std, the examples, the

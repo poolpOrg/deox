@@ -27,3 +27,34 @@ import "internal/ct"
         }
     }
 }
+
+// seal_to and open_to, as memcheck_seal_and_open, appending after a
+// public header: the key and the message poisoned, the sealed message
+// made public, and a forgery opened into a string, whose decrypted
+// bytes are wiped when the tag is wrong.
+@test fn memcheck_seal_to_and_open_to() {
+    for n in [0, 1, 15, 16, 17, 63, 64, 65, 300, 511, 513, 1100] {
+        for kl in [16, 32] {
+            let key = ct.bytes(5, kl)
+            let nonce = ct.bytes(6, 12)
+            let msg = ct.bytes(7, n as int)
+            let aad = ct.bytes(8, 13)
+            ct.poison(key)
+            ct.poison(msg)
+            let c = new(key) or panic("key")
+            let head = "header"
+            let mut sealed = head
+            assert(done(c.seal_to(&sealed, nonce, msg, aad)), f"{n} bytes sealed")
+            ct.unpoison(sealed)
+            let mut opened = head
+            assert(done(c.open_to(&opened, nonce, sealed[head.len()..], aad)), f"{n} bytes opened")
+            ct.unpoison(opened)
+            ct.unpoison(msg)
+            assert(opened == head + msg, f"{n} bytes open_to")
+            let mut forged = head
+            assert(!done(c.open_to(&forged, nonce, flip(sealed[head.len()..], 0), aad)), "a forgery is refused")
+            assert(forged == head, "and leaves out as it was")
+            ct.unpoison(key)
+        }
+    }
+}

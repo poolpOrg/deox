@@ -179,7 +179,7 @@ func (l *llGen) simdOp(x *ast.CallExpr, inst *fnInst, args []string) (llVal, boo
 			return v, true
 		}
 		switch name {
-		case "splat", "load", "store", "reverse":
+		case "splat", "load", "store", "load_first", "store_first", "reverse":
 		default:
 			return llVal{}, false
 		}
@@ -215,6 +215,11 @@ func (l *llGen) simdOp(x *ast.CallExpr, inst *fnInst, args []string) (llVal, boo
 		return l.simdLoad(x, s, rt, arg(0), arg(1)), true
 	case "store":
 		l.simdStore(x, s, arg(0), arg(1), arg(2))
+		return llVal{t: types.Unit, v: "undef"}, true
+	case "load_first":
+		return l.simdLoadFirst(x, s, rt, arg(0), arg(1), arg(2)), true
+	case "store_first":
+		l.simdStoreFirst(x, s, arg(0), arg(1), arg(2), arg(3))
 		return llVal{t: types.Unit, v: "undef"}, true
 	case "add", "sub", "mul":
 		if isFloat {
@@ -316,6 +321,16 @@ func (l *llGen) maskOp(name string, s vecShape, rt types.Type, vec func(int) str
 	switch name {
 	case "splat":
 		b := l.vsplat(fmt.Sprintf("<%d x i1>", s.n), "i1", arg(0), s.n)
+		return l.vresult(rt, s, l.vmask(s, b)), true
+	case "prefix":
+		// Lane k is set where k < n: the lane numbers against n.
+		l.countCheck(arg(0), s.n)
+		idx := make([]string, s.n)
+		for k := range idx {
+			idx[k] = fmt.Sprintf("i64 %d", k)
+		}
+		b := l.tmp()
+		l.emit("%s = icmp ult <%d x i64> <%s>, %s", b, s.n, strings.Join(idx, ", "), l.vsplat(fmt.Sprintf("<%d x i64>", s.n), "i64", arg(0), s.n))
 		return l.vresult(rt, s, l.vmask(s, b)), true
 	case "bitand", "bitor", "bitxor":
 		a, b := vec(0), vec(1)
@@ -495,6 +510,68 @@ func (l *llGen) lanesAt(x *ast.CallExpr, s vecShape, hdr, i string) string {
 	p := l.tmp()
 	l.emit("%s = getelementptr inbounds [%d x i8], ptr %s, i64 %s", p, s.size, items, i)
 	return p
+}
+
+// countCheck is the check of load_first's, store_first's and prefix's
+// count n: 0 <= n <= N, as unsigned so that a negative n fails too.
+func (l *llGen) countCheck(n string, lanes int64) {
+	bad := l.tmp()
+	l.emit("%s = icmp ugt i64 %s, %d", bad, n, lanes)
+	l.check(bad, "lane count out of range")
+}
+
+// firstAt is the address of xs[i] for load_first or store_first of n
+// lanes: the count checked, then i + n <= len unless the checker proved
+// it (Info.LanesInBounds).
+func (l *llGen) firstAt(x *ast.CallExpr, s vecShape, hdr, i, n string) string {
+	l.countCheck(n, s.n)
+	items := l.tmp()
+	l.emit("%s = load ptr, ptr %s%s", items, hdr, l.tbaa("header"))
+	if !l.g.info.LanesInBounds[x] {
+		ln := l.tmp()
+		l.emit("%s = load i64, ptr %s%s", ln, l.gep(hdr, l.lenOff()), l.tbaa("header"))
+		past := l.tmp()
+		l.emit("%s = icmp ugt i64 %s, %s", past, i, ln)
+		room := l.tmp()
+		l.emit("%s = sub i64 %s, %s", room, ln, i)
+		short := l.tmp()
+		l.emit("%s = icmp ult i64 %s, %s", short, room, n)
+		bad := l.tmp()
+		l.emit("%s = or i1 %s, %s", bad, past, short)
+		l.check(bad, "index out of range")
+	}
+	p := l.tmp()
+	l.emit("%s = getelementptr inbounds [%d x i8], ptr %s, i64 %s", p, s.size, items, i)
+	return p
+}
+
+// firstBytes is n lanes' size in bytes.
+func (l *llGen) firstBytes(s vecShape, n string) string {
+	b := l.tmp()
+	l.emit("%s = mul nuw i64 %s, %d", b, n, s.size)
+	return b
+}
+
+// simdLoadFirst is load_first: a zeroed vector, then the n elements
+// copied into its lanes, and nothing read past them. The IR is written
+// before the program's -cpu is known, so it is a copy and not a masked
+// load: LLVM would expand that one lane at a time where the target has
+// no masked move. A @cpu("avx512") function is the C unit's, which has
+// it (simd.go, docs/simd-masked.md).
+func (l *llGen) simdLoadFirst(x *ast.CallExpr, s vecShape, rt types.Type, hdr, i, n string) llVal {
+	p := l.firstAt(x, s, hdr, i, n)
+	out := l.vecAlloca(rt, "vec")
+	l.emit("store %s zeroinitializer, ptr %s, align %d", s.vt, out, s.size)
+	l.declare("llvm.memcpy", "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)")
+	l.emit("call void @llvm.memcpy.p0.p0.i64(ptr align %d %s, ptr align %d %s, i64 %s, i1 false)", s.size, out, s.size, p, l.firstBytes(s, n))
+	return llVal{t: rt, v: out}
+}
+
+// simdStoreFirst is store_first: lanes 0..n copied to ys[i..i + n].
+func (l *llGen) simdStoreFirst(x *ast.CallExpr, s vecShape, v, hdr, i, n string) {
+	p := l.firstAt(x, s, hdr, i, n)
+	l.declare("llvm.memcpy", "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)")
+	l.emit("call void @llvm.memcpy.p0.p0.i64(ptr align %d %s, ptr align %d %s, i64 %s, i1 false)", s.size, p, s.size, v, l.firstBytes(s, n))
 }
 
 func (l *llGen) simdLoad(x *ast.CallExpr, s vecShape, rt types.Type, hdr, i string) llVal {

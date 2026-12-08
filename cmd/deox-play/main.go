@@ -86,7 +86,15 @@ type options struct {
 	// the only JavaScript a page program may come with; the compiler's
 	// own copy (deox.StdJS) when nil.
 	StdJS map[string][]byte
+	// Commit is the commit this service was built from, and
+	// CompilerCommit the one its compiler says it was: both stated by
+	// /api/health when they are commits, so that a service and a
+	// compiler of two builds show.
+	Commit, CompilerCommit string
 }
+
+// commit is set by update-playground (-ldflags -X main.commit=...).
+var commit string
 
 // slotWait bounds how long a compile waits for one of the -jobs slots
 // before it is refused: long enough to ride out a burst, short enough
@@ -125,6 +133,8 @@ func main() {
 		}
 	}
 	o.Log = log.New(os.Stderr, "", log.LstdFlags)
+	o.Commit = commit
+	o.CompilerCommit = compilerCommit(o.Deox)
 	// The write timeout covers a compile that waits for a slot and then
 	// runs to its timeout; the header timeout is what keeps an idle
 	// client from holding a connection open for nothing.
@@ -913,6 +923,12 @@ func (s *server) health(w http.ResponseWriter, r *http.Request) {
 		if deploy := readCommit(filepath.Join(dir, "DEPLOY")); deploy != "" {
 			fmt.Fprintf(&b, "deploy %s\n", deploy)
 		}
+		if revisionName.MatchString(s.opts.Commit) {
+			fmt.Fprintf(&b, "commit %s\n", s.opts.Commit)
+		}
+		if revisionName.MatchString(s.opts.CompilerCommit) {
+			fmt.Fprintf(&b, "compiler_commit %s\n", s.opts.CompilerCommit)
+		}
 		// Since the service started: the builds, those stopped at the
 		// timeout, and the requests refused busy.
 		fmt.Fprintf(&b, "builds %d\ntimeouts %d\nbusy %d\nsince %d\n", s.builds.Load(), s.timeouts.Load(), s.busies.Load(), s.started.Unix())
@@ -970,6 +986,23 @@ func freeDayAgo(path string, now time.Time) (int64, bool) {
 		}
 	}
 	return mib, found
+}
+
+// compilerCommit is the commit the compiler says it was built from, in
+// `deox version`'s "commit:" line, or "" when it cannot say.
+func compilerCommit(deox string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, deox, "version").Output()
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		if c, ok := strings.CutPrefix(line, "commit: "); ok && revisionName.MatchString(c) {
+			return c
+		}
+	}
+	return ""
 }
 
 // revisionName is what a file of the updater holds: a commit's hash.

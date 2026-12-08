@@ -80,6 +80,14 @@ type funcState struct {
 	lastUse map[*types.Var]int
 	pinned  map[*types.Var]bool
 	inDefer int
+	// Where the function's value result lies (#608 step 11), read from
+	// its returns: lies is the parameter every return so far gave a
+	// part of, at the line of the first; liesNot is set by a return of
+	// anything else, a value made here or a part of another parameter
+	// (lies.go).
+	lies     *types.Var
+	liesLine int
+	liesNot  bool
 }
 
 func newFuncState(outer *funcState, sig *types.Signature, scope *types.Scope, fn *types.Func) *funcState {
@@ -140,6 +148,12 @@ type operand struct {
 	arenaWhole bool
 
 	expr ast.Expr // the expression this operand came from
+
+	// For where a value result lies (lies.go), what x or fallback's
+	// fallback is: the places it borrows, or that it is a value it
+	// makes. Read by nothing else: the result's ownership is x's.
+	lieAlso []borrowPlace
+	lieOwns bool
 
 	// Non-value operands.
 	mixed    bool   // a borrow from an if or match that also yields a value of its own
@@ -733,6 +747,25 @@ func (c *Checker) funcValue(op *operand, want types.Type) bool {
 		c.errorf(op.pos, "%s is compiled at each call, with the order written there, and is not a value: call it where it is needed", MemOp(op.fn))
 	case op.fn.Extern != "":
 		c.errorf(op.pos, "%s is a C function; declare the parameter with an extern \"c\" fn type to pass it", op.fn.Name())
+	case op.fn.LiesInferred:
+		// A function whose result lies by its body is, as a value, the
+		// closure that calls it and returns the result as its own (#608
+		// step 11, part 2b-ii): what holds the value reads the
+		// signature without the borrow, which is all a caller saw when
+		// the result was owned.
+		owned := types.OwnedResult(op.sig)
+		target := owned
+		if want != nil {
+			target = ws
+		}
+		if want != nil && !types.Identical(owned, ws) && !lendsFor(ws, owned) {
+			c.errorf(op.pos, "%s has type %s, not %s%s", op.fn.Name(), owned, ws, keepsWhereLent(ws, owned))
+			break
+		}
+		if c.adaptFn(op, target) {
+			return true
+		}
+		c.errorf(op.pos, "%s returns a part of its argument by its body, and no closure could stand for it here; wrap it in one, fn(...) => %s(...)", op.fn.Name(), op.fn.Name())
 	case want != nil && lendsFor(ws, op.sig) && c.adaptFn(op, ws):
 		return true
 	case want != nil && !types.Identical(op.sig, ws):
@@ -885,6 +918,7 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 				if _, isIf := types.IsInterface(op.typ); op.expr != nil && !isIf {
 					if _, tp := op.typ.(*types.TypeParam); !tp {
 						c.info.Boxes[op.expr] = wn
+						c.recordBoxInstances(op.typ, it, op.expr.Pos())
 					}
 				}
 				return true
@@ -3659,6 +3693,9 @@ func (c *Checker) carryOp(callee *operand, e *ast.CallExpr) *operand {
 
 // conversion handles T(x) and T(), and T.truncate(x) and T.saturate(x).
 func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) *operand {
+	if e.Downcast {
+		return c.downcast(callee, e)
+	}
 	if callee.conv == "rescale" {
 		return c.rescale(callee, e)
 	}
@@ -4917,6 +4954,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	c.checkFromRaw(callee.fn, binds, e.At)
 	if gpuAtomic(callee.fn) {
 		c.checkGPUAtomic(callee.fn, binds, e.At)
+	}
+	if callee.fn != nil {
+		c.recordInstance(callee.fn, c.instanceBinds(callee, binds), e.At)
 	}
 	if gpuFast(callee.fn) {
 		c.checkGPUFast(callee.fn, binds, e.At)
@@ -6314,6 +6354,16 @@ func (c *Checker) joinValues(a, b *operand, want types.Type, pos token.Pos) *ope
 	// What is reached inside such a value, a field, an element or a
 	// borrowed result, may lie in the temporary one branch made.
 	r.tempRef = r.tempRef || r.mixed || (r.borrowed && (a.tempRef || b.tempRef))
+	// For where a value result lies (lies.go): a branch that makes a
+	// value owning a buffer, which a constant does not, and what each
+	// branch's own or and joins recorded.
+	for _, op := range []*operand{a, b} {
+		if op.mode == value && !op.borrowed && op.typ != nil && !isNever(op.typ) && !types.IsTrivial(op.typ) && !ownsNothing(op) {
+			r.lieOwns = true
+		}
+		r.lieOwns = r.lieOwns || op.lieOwns
+		r.lieAlso = append(r.lieAlso, op.lieAlso...)
+	}
 	if r.mode == value && r.borrowed {
 		// The value borrows from whichever branch ran, so it holds the
 		// places of both: a mutation of either must be refused.
@@ -6814,6 +6864,16 @@ func (c *Checker) orExpr(e *ast.OrExpr, want types.Type) *operand {
 	// path that continues with the value.
 	saved := c.snapshot()
 	fb := c.expr(e.Fallback, inner)
+	var lieAlso []borrowPlace
+	lieOwns := false
+	if fb.mode == value && !isNever(fb.typ) {
+		if fb.borrowed {
+			lieAlso = c.placesOf(fb)
+			lieOwns = len(lieAlso) == 0
+		} else {
+			lieOwns = !ownsNothing(fb)
+		}
+	}
 	var fbPlaces []borrowPlace
 	if fb.mode == value && !isNever(fb.typ) && arenaView(inner) {
 		fbPlaces = c.placesOf(fb)
@@ -6839,6 +6899,7 @@ func (c *Checker) orExpr(e *ast.OrExpr, want types.Type) *operand {
 	}
 	res := &operand{mode: value, typ: inner, pos: e.At, borrowed: x.borrowed && (!types.IsTrivial(inner) || isView(inner)), v: x.v, tempRef: x.tempRef}
 	res.endPath(x) // a payload: assigning x would drop it
+	res.lieAlso, res.lieOwns = lieAlso, lieOwns
 	if fbPlaces != nil {
 		// A borrow of what an arena made, from x or from the fallback:
 		// it views what either views.

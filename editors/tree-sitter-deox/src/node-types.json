@@ -487,6 +487,16 @@
     "type": "as_expression",
     "named": true,
     "fields": {
+      "downcast": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "?",
+            "named": false
+          }
+        ]
+      },
       "type": {
         "multiple": false,
         "required": true,
@@ -1196,6 +1206,10 @@
       "types": [
         {
           "type": "_expression",
+          "named": true
+        },
+        {
+          "type": "array_type",
           "named": true
         },
         {

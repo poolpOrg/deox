@@ -1,0 +1,20 @@
+// A runtime.Context whose first word, the count of its words, is not
+// the runtime's: one made by a std of another layout, written here by
+// hand. The switch refuses it with a panic and reads nothing past it
+// (#1057, docs/freestanding.md "Contexts"). It prints no integer, so
+// the M0+'s firmware links without libgcc.
+
+import "ffi"
+import "runtime"
+
+let mut here: runtime.Context = runtime.context(0)
+let mut other: runtime.Context = runtime.context(0)
+
+fn main() {
+    unsafe {
+        let words = ffi.ptr_at[u64](ffi.address(&other))
+        *words = 3
+        runtime.dx_context_switch(&here, &other)
+    }
+    println("switched to a Context of 3 words")
+}

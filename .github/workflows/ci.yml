@@ -834,12 +834,15 @@ jobs:
     needs: changes
     # A pull request's share of the asan job above: the std packages it
     # changed and the packages that import one of them directly, built
-    # with -fsanitize=address,undefined (scripts/ci-asan-pr.sh); all of
-    # std when that is more than 20 packages, and nothing when it
-    # changed no std package. #1322 passed its pull request's checks
-    # and turned main red with a leak only the main job saw (8
-    # December). One package takes about a minute, std/net/quic with
-    # its two dependents a few.
+    # with -fsanitize=address,undefined, on the C backend and on LLVM
+    # (scripts/ci-asan-pr.sh); all of std when that is more than 20
+    # packages, and nothing when it changed no std package. #1322 passed
+    # its pull request's checks and turned main red with a leak only the
+    # main job saw, and a leak on LLVM alone reached main (#1363; both 8
+    # December). One package takes under a minute on both backends,
+    # std/net/quic with its two dependents about five. On LLVM, ASan
+    # instruments the backend's IR (#1371); UBSan, a C front end's
+    # checks, covers the runtime's C alone.
     if: ${{ needs.changes.outputs.ready == 'true' && github.event_name == 'pull_request' }}
     runs-on: ${{ (vars.LOCAL_RUNNER == '1' && github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 40

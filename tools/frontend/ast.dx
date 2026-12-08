@@ -4423,6 +4423,7 @@ pub struct CallExpr {
     pub args: List[Arg]
     pub end: Pos
     pub as_: bool
+    pub downcast: bool
     pub defaults: List[Expr]
 }
 
@@ -4435,6 +4436,7 @@ pub fn CallExpr.empty() -> CallExpr {
         args: [Arg][],
         end: Pos{ line: 0, col: 0, offset: 0 },
         as_: false,
+        downcast: false,
         defaults: [Expr][],
     }
 }
@@ -4475,6 +4477,7 @@ fn (n: CallExpr) dump(depth: int, sb: mut string) {
         sb.push("]")
     }
     if n.as_ { sb.push(" As=true") }
+    if n.downcast { sb.push(" Downcast=true") }
     if n.defaults.len() > 0 {
         line(&sb, depth + 1)
         sb.push("Defaults: ")

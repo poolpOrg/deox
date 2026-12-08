@@ -24,16 +24,21 @@ on:
     # Every 30 minutes, off the hour.
     - cron: '7,37 * * * *'
 
-concurrency:
-  group: site-live
-  cancel-in-progress: true
-
 permissions:
   contents: read
 
 jobs:
   live:
     name: deox.cc is up to date with main
+    # workflow_run's `branches: [main]` matches the head branch's name,
+    # so a fork's pull request from a branch called main would trigger
+    # this too: only a push to this repository's main does. The
+    # concurrency group is the job's, not the workflow's, so that a run
+    # skipped here does not cancel a check that is under way.
+    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository) }}
+    concurrency:
+      group: site-live
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

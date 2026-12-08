@@ -139,6 +139,9 @@ type cvar struct {
 	// they are dropped.
 	made string
 	cond string // a temporary dropped only when this flag is set
+	// dropC, for a temporary that is not a value of the program's (an
+	// f-string's builder), is the C statement that drops it.
+	dropC string
 }
 
 type scope struct {
@@ -561,6 +564,10 @@ func (g *Gen) dropTemps(clear bool) {
 }
 
 func (g *Gen) dropTemp(cv *cvar) {
+	if cv.dropC != "" {
+		g.w("if (%s) { %s }", cv.cond, cv.dropC)
+		return
+	}
 	if cv.cond != "" {
 		g.w("if (%s) { %s }", cv.cond, g.dropStmt(cv.typ, cv.name))
 		return
@@ -2145,9 +2152,34 @@ func (g *Gen) codeFree(e ast.Expr) (ok, traps bool) {
 			if builtinNumber(ot) == nil {
 				return false, false
 			}
+			if b := basicOf(ot); b != nil && litBelow(x.Y, shiftKinds[b.Name].bits) {
+				// A count written as a number below the width: the shift
+				// cannot fail its check (constShift writes it without one).
+				return true, traps
+			}
 			return true, true
 		}
 		return false, false
+	case *ast.CallExpr:
+		// T.wrapping_add, _sub or _mul of an integer of 64 bits or
+		// fewer: one C expression, defined for every input (genIntOp).
+		ci := g.info.Calls[x]
+		if ci == nil || ci.Kind != checker.CallIntOp || g.info.Erased[x] != nil || len(ci.Args) != 2 {
+			return false, false
+		}
+		mode, op, ok := checker.IntOp(ci.Conv)
+		if !ok || mode != "wrapping" || (op != "add" && op != "sub" && op != "mul") || wideKind(g.subst(ci.ConvType)) != "" {
+			return false, false
+		}
+		traps := false
+		for _, a := range ci.Args {
+			aok, atraps := g.codeFree(a)
+			if !aok {
+				return false, false
+			}
+			traps = traps || atraps
+		}
+		return true, traps
 	case *ast.IndexExpr:
 		// An element of an array, a slice or a string, read where it
 		// lies: a bounds check and a load. A list's or a map's index is
@@ -2172,6 +2204,24 @@ func (g *Gen) codeFree(e ast.Expr) (ok, traps bool) {
 		return true, true
 	}
 	return false, false
+}
+
+// litBelow reports whether e is an integer literal from 0 to bits less
+// one; bits 0 (a kind not in shiftKinds) is never.
+func litBelow(e ast.Expr, bits int64) bool {
+	for {
+		p, ok := e.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		e = p.X
+	}
+	lit, ok := e.(*ast.BasicLit)
+	if !ok || lit.Kind != token.INT || bits == 0 {
+		return false
+	}
+	n, err := strconv.ParseInt(strings.ReplaceAll(lit.Lit, "_", ""), 0, 64)
+	return err == nil && n >= 0 && n < bits
 }
 
 // builtinNumber returns t as a built-in integer or float type, not a
@@ -2493,7 +2543,7 @@ func (g *Gen) genSortInline(ci *checker.CallInfo, lit *ast.FuncLit) {
 	g.sortN++
 	name := fmt.Sprintf("dxs_site%d", g.sortN)
 	fmt.Fprintf(&g.funcs, "static inline bool %s_less(void *ctx, const %s *a, const %s *b) { %s *f = ctx; return %s(f->env, *a, *b); }\n", name, ct, ct, fnT, thunk)
-	fmt.Fprintf(&g.funcs, "DX_DEFINE_SORT_DIRECT(%s, %s, %s_less)\n\n", name, ct, name)
+	fmt.Fprintf(&g.funcs, "DX_DEFINE_SORT_DIRECT(%s, %s, %s_less, %d)\n\n", name, ct, name, sortWipe(g.subst(recvT.Args[0])))
 	fmt.Fprintf(&g.protos, "static void %s(%s *a, dx_size n, void *ctx);\n", name, ct)
 	less := g.tmp("less")
 	g.w("%s %s = %s;", fnT, less, fv)
@@ -2911,7 +2961,23 @@ func (g *Gen) genFString(x *ast.FString, consume bool) string {
 	if n, ok := g.fstringBound(x); ok {
 		g.w("dx_sb_reserve_exact(&%s, %d);", sb, n)
 	}
+	// A part that leaves the statement early (a ?) leaves the builder
+	// and what it holds: the statement drops it on that way out, under
+	// a flag cleared once every part is in (inOrderMoved's reason).
+	var held *cvar
+	for _, part := range x.Parts {
+		if part.X != nil && mayLeave(part.X) {
+			flag := sb + "_l"
+			g.w("_Bool %s = 1;", flag)
+			held = &cvar{name: sb, cond: flag, dropC: fmt.Sprintf("dx_str_drop(dx_sb_into_string(&%s));", sb)}
+			g.fn.temps = append(g.fn.temps, held)
+			break
+		}
+	}
 	g.genFStringInto(x, sb)
+	if held != nil {
+		g.release(held)
+	}
 	return g.ownedTemp(types.Typ[types.String], fmt.Sprintf("dx_sb_into_string(&%s)", sb), consume)
 }
 
@@ -3499,12 +3565,7 @@ func (g *Gen) genLogical(x *ast.BinaryExpr) string {
 	}
 	g.w("%s = %s;", r, b)
 	for i := len(g.fn.temps) - 1; i >= n; i-- {
-		cv := g.fn.temps[i]
-		if cv.cond != "" {
-			g.w("if (%s) { %s }", cv.cond, g.dropStmt(cv.typ, cv.name))
-			continue
-		}
-		g.w("%s", g.dropStmt(cv.typ, cv.name))
+		g.dropTemp(g.fn.temps[i])
 	}
 	g.fn.temps = g.fn.temps[:n]
 	g.fn.indent--
@@ -3694,7 +3755,7 @@ func (g *Gen) genStructLit(x *ast.StructLit, consume bool) string {
 	for i, fi := range x.Fields {
 		exprs[i] = fi.Value
 	}
-	vals := g.inOrder(exprs, func(i int) string {
+	vals := g.inOrderMoved(exprs, func(i int) types.Type { return g.structFieldType(n, x.Fields[i].Name) }, func(i int) string {
 		ft := g.structFieldType(n, x.Fields[i].Name)
 		return g.coerce(g.genExpr(x.Fields[i].Value, true), g.typeOf(x.Fields[i].Value), ft)
 	})
@@ -3732,7 +3793,13 @@ func (g *Gen) genTupleLit(x *ast.TupleLit, consume bool) string {
 	if tt, ok := types.Underlying(g.subst(t)).(*types.Tuple); ok {
 		elemT = tt.Elems
 	}
-	for i, v := range g.inOrder(x.Elems, func(i int) string {
+	tupleT := func(i int) types.Type {
+		if i < len(elemT) {
+			return g.subst(elemT[i])
+		}
+		return g.typeOf(x.Elems[i])
+	}
+	for i, v := range g.inOrderMoved(x.Elems, tupleT, func(i int) string {
 		v := g.genExpr(x.Elems[i], true)
 		if i < len(elemT) {
 			// An element may be boxed into the interface its place wants.
@@ -3779,7 +3846,12 @@ func (g *Gen) genArrayLit(x *ast.ArrayLit, consume bool) string {
 		// does (simd.go).
 		elemT = lane
 	}
-	parts := g.inOrder(x.Elems, func(i int) string {
+	parts := g.inOrderMoved(x.Elems, func(i int) types.Type {
+		if elemT == nil {
+			return g.typeOf(x.Elems[i])
+		}
+		return g.subst(elemT)
+	}, func(i int) string {
 		return g.coerce(g.genExpr(x.Elems[i], true), g.typeOf(x.Elems[i]), elemT)
 	})
 	if at, ok := types.Underlying(g.subst(t)).(*types.Array); ok && at.Len > int64(len(parts)) && g.zeroNeedsInit(at.Elem) {
@@ -3906,7 +3978,7 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		}
 		en := g.subst(ci.Variant.Enum).(*types.Named)
 		fields := en.Underlying().(*types.Enum).Variants[ci.Variant.Variant.Index].Fields
-		args := g.inOrder(ci.Args, func(i int) string {
+		args := g.inOrderMoved(ci.Args, func(i int) types.Type { return g.subst(fields[i].Type) }, func(i int) string {
 			return g.coerce(g.genExpr(ci.Args[i], true), g.typeOf(ci.Args[i]), fields[i].Type)
 		})
 		if direct {
@@ -3917,6 +3989,9 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		return g.genBuiltinCall(x, ci, consume)
 	case checker.CallConversion:
 		t := g.subst(ci.ConvType)
+		if ci.Conv == "downcast" {
+			return g.genDowncast(t, ci.Args[0])
+		}
 		if ci.Conv == "shuffle" {
 			return g.simdShuffle(t, ci)
 		}
@@ -4152,7 +4227,11 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		g.neon = g.neon || g.info.Target.Resolve().Arch == "arm64"
 	}
 	g.cpuNeedC(x, inst.fn)
-	if g.info.LanesInBounds[x] {
+	if c, ok := g.simdFirstCall(inst, args, g.info.LanesInBounds[x]); ok {
+		// load_first or store_first in a function with AVX-512: the
+		// masked move, inline (simd.go).
+		call = c
+	} else if g.info.LanesInBounds[x] {
 		// A load or a store the source proves within its slice: the
 		// copy alone, with no check (simd.go).
 		if c, ok := g.simdLanesProven(inst, args); ok {
@@ -4193,6 +4272,17 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		g.w("%s;", call)
 		g.fn.posts = g.fn.posts[:posts]
 		return ""
+	}
+	if g.liesOwned(ci.Sig, inst.sig) {
+		// Checked against a bound whose method gives its result owned,
+		// and this instance's method returns a part of an argument with
+		// no count, by its body (#608 step 11, part 2b-ii): the call's
+		// result is copied here, and is the caller's as it was checked.
+		rt := g.subst(inst.sig.Result)
+		call = fmt.Sprintf("({ %s l_ = %s; %s(&l_); })", g.cType(rt), call, g.copyFn(rt))
+		r := g.ownedTemp(inst.sig.Result, call, consume)
+		g.afterCall(posts)
+		return r
 	}
 	if isTrivial(inst.sig.Result) || inst.sig.ResultBorrow {
 		if len(g.fn.posts) > posts {
@@ -4246,7 +4336,13 @@ func (g *Gen) localVar(e ast.Expr) *types.Var {
 // through a handle held for the call, or one written after them, as
 // the v of k * v is.
 func (g *Gen) callArgs(ci *checker.CallInfo, inst *fnInst, temps bool) []string {
-	return g.inOrder(ci.Args[:len(inst.sig.Params)], func(i int) string {
+	ownT := func(i int) types.Type {
+		if p := inst.sig.Params[i]; p.Mode == ast.Own && !g.adapted(ci, inst, i) && !temps {
+			return g.subst(p.Type)
+		}
+		return nil
+	}
+	return g.inOrderMoved(ci.Args[:len(inst.sig.Params)], ownT, func(i int) string {
 		p := inst.sig.Params[i]
 		var a, ct string
 		if g.adapted(ci, inst, i) {
@@ -4298,6 +4394,13 @@ func (g *Gen) callArgs(ci *checker.CallInfo, inst *fnInst, temps bool) []string 
 		}
 		return a
 	})
+}
+
+// liesOwned reports whether a call made under want, which gives its
+// result owned, reaches have, whose result lies in an argument by its
+// body (#608 step 11): the result is then copied where it is returned.
+func (g *Gen) liesOwned(want, have *types.Signature) bool {
+	return want != nil && have != nil && have.Result != nil && have.ResultBorrow && !want.ResultBorrow && !isTrivial(g.subst(have.Result))
 }
 
 // adapted reports whether argument i of a call is one the checker
@@ -4593,7 +4696,8 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 	// drop: destroy the boxed value and free the box.
 	dropName := name + "_drop"
 	fmt.Fprintf(&sb, "static void %s(dx_hdr *h) { %s *b = (%s *)h; %s dx_box_free(&b->hdr); }\n", dropName, box, box, g.dropStmt(concrete, "b->val"))
-	var entries []string
+	// tid: the concrete type, which x as? T compares (typeID).
+	entries := []string{g.tidC(g.typeID(types.KeyString(concrete)))}
 	entries = append(entries, dropName)
 	for _, m := range it.Methods {
 		inst := g.methodInstance(concrete, m.Name, nil, nil)
@@ -4643,6 +4747,14 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 			fmt.Fprintf(&sb, "%s v_ = b->val; dx_box_free(&b->hdr); ", g.cType(concrete))
 		}
 		call := fmt.Sprintf("%s(%s)", g.entryV(inst), strings.Join(args, ", "))
+		if g.liesOwned(m.Sig, inst.sig) {
+			// The method returns a part of its receiver or of an argument
+			// with no count, by its body, and the interface's caller owns
+			// what it is given (#608 step 11, part 2b-ii): the entry takes
+			// the count, before the frame lets anything go.
+			rt := g.subst(inst.sig.Result)
+			call = fmt.Sprintf("({ %s l_ = %s; %s(&l_); })", g.cType(rt), call, g.copyFn(rt))
+		}
 		switch {
 		case len(kept) == 0 && !lends && m.Sig.Result != nil:
 			fmt.Fprintf(&sb, "return %s; }\n", call)
@@ -4769,13 +4881,14 @@ func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 		}
 	default:
 		if isNever(g.typeOf(fb)) {
-			// A fallback that never returns, such as panic(f"..."):
-			// its temporaries live in this branch and are never
-			// dropped, since nothing runs after it.
-			saved := g.fn.temps
-			g.fn.temps = nil
+			// A fallback that never comes back, panic(f"...") or a
+			// block that ends in continue, break or return: its own
+			// temporaries live in this branch, and the statement's
+			// stay pending behind it, which a jump out of the block
+			// drops on its way (dropPending) and a panic leaves.
+			g.pushTemps()
 			g.genExpr(fb, false)
-			g.fn.temps = saved
+			g.popTemps()
 		} else {
 			before := len(g.fn.temps)
 			fv := g.coerce(g.genExpr(fb, true), g.typeOf(fb), inner)
