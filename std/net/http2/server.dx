@@ -321,8 +321,20 @@ fn (cfg: Server) serve_with[S: http.Stream, D: Dispatch](stream: S, d: D, w: htt
                             c.respond(id, resp)
                         }
                         Head(id, resp, more, over) => {
-                            feeds.insert(id, Feeding{ more: more, over: over })
                             c.respond(id, resp)
+                            let f = Feeding{ more: more, over: over }
+                            if c.is_feeding(id) {
+                                feeds.insert(id, f)
+                            } else {
+                                // The stream went away while the handler
+                                // ran, or its response could not go out as
+                                // one that streams: its producer makes
+                                // nothing and its task ends now, rather
+                                // than at the connection's end, counted as
+                                // running all the while (hunt-17, H17-4).
+                                f.stop()
+                                running -= 1
+                            }
                         }
                         Piece(id, data)            => {
                             if feeds.contains(id) { discard c.give(id, data) }
