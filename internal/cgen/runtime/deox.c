@@ -7178,7 +7178,12 @@ static void dx_dl_check(void) {
 	pthread_mutex_unlock(&dx_host.mu);
 out:
 	if (again) atomic_store(&dx_dl_asked, 1);
-	if (dead && !atomic_load(&dx_c_faces) && !dx_stopping()) {
+	/* The two flags set for good by running code, re-read after the
+	 * window: os.notify on Windows sets dx_signals_heard and waits on a
+	 * channel, with no descriptor for the poller to show, and its
+	 * worker can go idle with the generation unmoved (the main lane's
+	 * review of #1283). */
+	if (dead && !atomic_load(&dx_c_faces) && !atomic_load(&dx_signals_heard) && !dx_stopping()) {
 #if !defined(DX_OS_NO_PROFILER)
 		fflush(stdout);
 		dx_dump_run();

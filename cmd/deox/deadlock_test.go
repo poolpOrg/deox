@@ -86,6 +86,20 @@ func TestDeadlock(t *testing.T) {
 					t.Errorf("busy, %s workers, pauses at the hand-offs: %v\n%s", workers, err, out)
 				}
 			}
+			// A wait for a signal asked for (os.notify), with the pauses:
+			// silent, as without them.
+			{
+				// Well past the check's delay (DX_DL_DELAY_NS, 20 ms), then
+				// killed: it waits for ever.
+				cmd := exec.Command(ibin, "sigstuck")
+				cmd.Env = append(os.Environ(), "DEOX_WORKERS=2")
+				done := time.AfterFunc(2*time.Second, func() { cmd.Process.Kill() })
+				out, _ := cmd.CombinedOutput()
+				done.Stop()
+				if strings.Contains(string(out), "deadlock") {
+					t.Errorf("sigstuck, pauses at the hand-offs: reported:\n%s", out)
+				}
+			}
 			for _, mode := range []string{"send", "pair", "wg", "mutex", "late"} {
 				if out, err := runEnv(ibin, []string{"DEOX_WORKERS=2"}, mode); err == nil || !strings.Contains(out, deadlockReport) {
 					t.Errorf("%s, pauses at the hand-offs: not reported: %v\n%s", mode, err, out)
