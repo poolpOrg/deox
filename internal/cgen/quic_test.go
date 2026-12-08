@@ -172,7 +172,15 @@ async def once(host, port, ticket, tickets, early):
         writer.write_eof()
         back = await asyncio.wait_for(reader.read(), 20)
         assert back == msg, len(back)
-        await asyncio.wait_for(client.wait_connected(), 20)
+        # Not client.wait_connected(): aioquic marks the protocol connected
+        # only when a waiter is there as the handshake completes, and with
+        # early data it completes before the answer is read, so a waiter
+        # made after it is never woken. The connection's own flag says.
+        for _ in range(400):
+            if client._quic._handshake_complete:
+                break
+            await asyncio.sleep(0.05)
+        assert client._quic._handshake_complete, "the handshake did not complete"
         return client._quic.tls.session_resumed, client._quic.tls.early_data_accepted
 
 async def main():
