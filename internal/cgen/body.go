@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -22,6 +23,9 @@ import (
 // Function state
 
 type fnState struct {
+	// directRet is the expression a return builds as a filled enum's
+	// variant, until its constructor is written (directVariant).
+	directRet ast.Expr
 	// srcFile is the source file of the function, for the sites its
 	// checks name in a fast or -g build.
 	srcFile string
@@ -974,6 +978,21 @@ func (g *Gen) genReturn(e ast.Expr) {
 		g.genExprStmt(e)
 		return
 	}
+	if lit, ok := g.directVariant(e); ok {
+		// One literal over values already computed: returned as it is,
+		// after the cleanups, which it cannot be affected by.
+		g.dropTemps(!g.fn.keepTemps)
+		g.dropPending(0)
+		if g.errExitKind(e) == errExitAlways {
+			g.fn.errExit = true
+			g.emitCleanups(0)
+			g.fn.errExit = false
+		} else {
+			g.emitCleanups(0)
+		}
+		g.ret(lit)
+		return
+	}
 	var val string
 	if g.info.PlaceReturns[e] {
 		val = "&" + g.genPlace(e) // index_mut: the place's address
@@ -1009,6 +1028,71 @@ func (g *Gen) genReturn(e ast.Expr) {
 	}
 	g.ret(tmp)
 }
+
+// directVariant writes e, a return's value, as one compound literal when
+// it builds a variant of an enum fillEnum laid out (every byte a
+// member), and reports whether it did. Its arguments are computed into
+// locals where they stand, so that the literal, written in the return
+// itself after the cleanups and the frame's pop, only copies values:
+// gcc then builds it in the caller's slot, where a named temp is built
+// on the stack and copied out with loads wider than its stores.
+func (g *Gen) directVariant(e ast.Expr) (string, bool) {
+	rt, ok := g.subst(g.fn.retType).(*types.Named)
+	if !ok || g.info.PlaceReturns[e] || !types.Identical(g.subst(g.typeOf(e)), rt) {
+		return "", false
+	}
+	if _, isEnum := rt.Underlying().(*types.Enum); !isEnum {
+		return "", false
+	}
+	ct := g.cType(rt) // defines it, and so lays it out
+	if !g.filled[g.typeKey(rt)] {
+		return "", false
+	}
+	// An exit whose errdefers depend on the tag at run time needs the
+	// value named, to test it.
+	if g.errExitKind(e) == errExitDynamic {
+		return "", false
+	}
+	if x, ok := e.(*ast.CallExpr); ok && g.info.Erased[x] == nil {
+		if ci := g.info.Calls[x]; ci != nil && ci.Kind == checker.CallVariant {
+			g.fn.directRet = x
+			lit := g.genExpr(x, true)
+			return lit, true
+		}
+		return "", false
+	}
+	if vi := g.info.Variants[e]; vi != nil && len(vi.Variant.Fields) == 0 && g.info.Erased[e] == nil {
+		return fmt.Sprintf("(%s){ .tag = %d }", ct, vi.Variant.Index), true
+	}
+	return "", false
+}
+
+// variantLiteral is the literal of a filled enum's variant over args,
+// each computed into a fresh local first unless it is a constant: a
+// return writes it after its cleanups (directVariant), and a cleanup
+// may change a local the argument names (a wipe of a secret, whose
+// value the return carries out).
+func (g *Gen) variantLiteral(vi *checker.VariantInfo, args []string) string {
+	en := g.subst(vi.Enum).(*types.Named)
+	v := vi.Variant
+	fields := en.Underlying().(*types.Enum).Variants[v.Index].Fields
+	var parts []string
+	for i, a := range args {
+		ft := g.subst(fields[i].Type)
+		init := g.fieldInit(en, ft, a)
+		if !plainC.MatchString(init) {
+			name := g.tmp("a")
+			g.w("%s %s = %s;", g.cType(g.fieldT(en, ft)), name, init)
+			init = name
+		}
+		parts = append(parts, fmt.Sprintf(".%s = %s", fieldName(fields[i], i), init))
+	}
+	return fmt.Sprintf("(%s){ .tag = %d, .u.%s = { %s } }", g.cType(en), v.Index, variantC(v.Name), strings.Join(parts, ", "))
+}
+
+// plainC matches a C number: a value a literal may copy after the
+// statements that follow it.
+var plainC = regexp.MustCompile(`^(\(\([a-z_0-9]+\)-?[0-9]+(LL|ULL|U)?\)|-?[0-9]+(LL|ULL|U)?)$`)
 
 // An exit through an error, for the errdefers of the frame.
 const (
@@ -3640,8 +3724,9 @@ func (g *Gen) variantValue(vi *checker.VariantInfo, args []string, consume bool)
 		return g.ownedTemp(en, fmt.Sprintf("(%s){ .tag = %d }", ct, v.Index), consume)
 	}
 	fields := en.Underlying().(*types.Enum).Variants[v.Index].Fields
-	if payloads(en) > 1 {
-		// The union is zeroed and the variant then written into it,
+	if payloads(en) > 1 && !g.filled[g.typeKey(en)] {
+		// An enum fillEnum did not lay out with every byte a member:
+		// the union is zeroed and the variant then written into it,
 		// field by field, so that no byte of the value is left unset:
 		// a compound literal leaves the union's bytes past its
 		// variant indeterminate, and copied about and inlined, gcc 16
@@ -3661,6 +3746,8 @@ func (g *Gen) variantValue(vi *checker.VariantInfo, args []string, consume bool)
 		}
 		return name
 	}
+	// One literal: a filled enum's pads, members it does not name, are
+	// zeroed with it (fillEnum).
 	var parts []string
 	for i, a := range args {
 		parts = append(parts, fmt.Sprintf(".%s = %s", fieldName(fields[i], i), g.fieldInit(en, g.subst(fields[i].Type), a)))
@@ -3725,11 +3812,18 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	}
 	switch ci.Kind {
 	case checker.CallVariant:
+		direct := g.fn != nil && g.fn.directRet == ast.Expr(x)
+		if direct {
+			g.fn.directRet = nil // not for the variants its arguments build
+		}
 		en := g.subst(ci.Variant.Enum).(*types.Named)
 		fields := en.Underlying().(*types.Enum).Variants[ci.Variant.Variant.Index].Fields
 		args := g.inOrder(ci.Args, func(i int) string {
 			return g.coerce(g.genExpr(ci.Args[i], true), g.typeOf(ci.Args[i]), fields[i].Type)
 		})
+		if direct {
+			return g.variantLiteral(ci.Variant, args)
+		}
 		return g.variantValue(ci.Variant, args, consume)
 	case checker.CallBuiltin:
 		return g.genBuiltinCall(x, ci, consume)
