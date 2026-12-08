@@ -1505,8 +1505,15 @@ fn start_peer(peer: string, c: ClientConfig, lim: Limits) -> Result[(Conn, chan 
     let to_ready = ready
     let to_done = done
     let to_info = info.copy()
+    // The socket task's two channels go to conn_task as options made
+    // here and taken once, as setup is: `Some(quit)` written in the
+    // closure's call kept one count of each too many on the LLVM backend,
+    // and the two outlived every connection (LeakSanitizer, #1295's
+    // dial).
+    let mut to_quit = Some(quit)
+    let mut to_rebind = Some(rebind)
     conn.tasks.start(fn() {
-        if let Some(st) = setup.take() { conn_task(st, o, inbox, reqs, to_gone, to_ready, to_done, to_info.copy(), None, "", Some(quit), Some(rebind)) }
+        if let Some(st) = setup.take() { conn_task(st, o, inbox, reqs, to_gone, to_ready, to_done, to_info.copy(), None, "", to_quit.take(), to_rebind.take()) }
     })
     return Ok((conn, ready))
 }
