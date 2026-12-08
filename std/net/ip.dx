@@ -483,7 +483,9 @@ pub fn (p: Prefix) format() -> string => f"{p.ip.format()}/{p.bits}"
 /// Whether ip is in the block. An IPv4 block holds the IPv4 address an
 /// IPv6 one carries (embedded_v4: mapped, compatible, NAT64, 6to4), so
 /// that ::ffff:10.0.0.1 is in 10.0.0.0/8: what is dialed through it is
-/// that IPv4 address. An IPv6 block holds IPv6 addresses as written.
+/// that IPv4 address. An IPv6 block holds IPv6 addresses as written:
+/// ::ffff:0:0/96 holds the mapped form of an IPv4 address, never the
+/// IPv4 address itself.
 pub fn (p: Prefix) contains(ip: Ip) -> bool {
     let a = if p.ip.v4 { ip.unwrapped() } else { ip }
     return a.v4 == p.ip.v4 && a.within(p.ip.b, p.bits)
@@ -498,6 +500,12 @@ pub fn (p: Prefix) contains(ip: Ip) -> bool {
 /// - one in a block of deny is refused;
 /// - with public_only, one that is not is_public is refused;
 /// - anything else is allowed.
+///
+/// allow is asked first, so a block of deny inside a block of allow
+/// does nothing: with 10.0.0.0/8 allowed, 10.0.0.5/32 in deny is still
+/// dialed, and an allowed 169.254.0.0/16 reopens a cloud's metadata
+/// address. It is not the longest match that wins: keep allow's blocks
+/// as narrow as the services they name.
 ///
 /// A policy that is code, not data, needs no client's help: net.resolve,
 /// the program's own test of each address, and dial_ip to one it keeps.

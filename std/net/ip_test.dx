@@ -271,6 +271,18 @@ fn class_of(ip: Ip) -> string {
     assert(svc.allows(ip("10.1.2.3")) && svc.allows(ip("::ffff:10.1.2.3")), "the exception, and the same address carried in IPv6")
     assert(!svc.allows(ip("10.2.0.1")) && !svc.allows(ip("::ffff:10.2.0.1")), "deny, IPv4 and mapped")
     assert(!svc.allows(ip("8.8.8.8")) && svc.allows(ip("8.8.4.4")), "deny of a public block, and its neighbour")
+    // allow is asked first: a deny inside an allowed block does nothing,
+    // which is not the longest match.
+    let mut wide = allow_any()
+    wide.allow.push(parse_prefix("10.0.0.0/8") or panic("10/8"))
+    wide.deny.push(parse_prefix("10.0.0.5") or panic("10.0.0.5"))
+    assert(wide.allows(ip("10.0.0.5")), "a deny inside an allowed block does nothing")
+    let mut link = allow_public()
+    link.allow.push(parse_prefix("169.254.0.0/16") or panic("169.254/16"))
+    assert(link.allows(ip("169.254.169.254")), "an allowed block reopens what public_only closed")
+    // An IPv6 block over the mapped space holds the mapped form only.
+    let mapped = parse_prefix("::ffff:0:0/96") or panic("::ffff:0:0/96")
+    assert(mapped.contains(ip("::ffff:10.0.0.1")) && !mapped.contains(ip("10.0.0.1")), "::ffff:0:0/96 holds the mapped form, not the IPv4 address")
     // deny alone, with every other address allowed.
     let mut no_meta = allow_any()
     no_meta.deny.push(parse_prefix("169.254.169.254") or panic("the metadata address"))
