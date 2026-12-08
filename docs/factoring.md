@@ -1,7 +1,8 @@
 # Factoring in several variables: a design sketch
 
-Status: being built. Steps 1 to 3 of "How it would be built" are
-done: this page, and `mfactor` in any number of variables. It plans how `math/poly` factors a
+Status: being built. Steps 1 to 4 of "How it would be built" are
+done: this page, `mfactor` in any number of variables, and `math/sym`'s
+`factor` through it. It plans how `math/poly` factors a
 polynomial in several variables into irreducibles over the integers
 and the rationals, and how `math/sym`'s `factor` uses that.
 
@@ -238,6 +239,39 @@ Two methods are known, and the plan is the second.
 4. **`math/sym`:** `factor` uses `mfactor` for several generators, and
    docs/symbolic.md's `factor` entry says the factoring is complete.
    Tests: sym's vectors of `factor` in several symbols.
+
+   *Done.* `factor` in several generators calls `mfactor` on the
+   numerator and the denominator, where it took out their square-free
+   parts only. On sym's 800 SymPy vectors, its text is SymPy's in 754,
+   up from 681.
+
+   The vectors also found a case Kronecker's substitution handles
+   badly: a numerator in seven generators, each of degree one or
+   two, whose image of degree 489 in y split into 28 factors, so the
+   recombination's search did not end. That polynomial is linear in
+   its main variable. A polynomial of degree one in x, primitive in
+   x, is irreducible, since a factor would have degree zero in x and
+   so divide the content. `mfactor` now says so without the
+   substitution, and every vector takes under 200 ms.
+
+   **The cost in three symbols and more.** It was `msquare_free`'s
+   gcds, as feared. On main, `factor` of the four-variable product of
+   step 3, expanded, took 1 minute 54 and returned it unfactored. It
+   now takes 246 ms and factors it completely (262 ms over a
+   denominator), since `mfactor` does not decompose its input in
+   three variables or more (step 3).
+
+   Each factor is then signed as SymPy's `factor` signs it. Its
+   leading coefficient is made positive in lex order, over the
+   generators in SymPy's order (polyutils' `_sort_gens`): x, y and z
+   first, then the letters p to w, then a to o, then any other name,
+   such as `pi`, `E` or `sqrt(2)`, by the name. Before that rule,
+   34 of the 800 vectors differed from SymPy only in which factor
+   carried the sign; with it, `factor`'s text is SymPy's in 788. The
+   12 left are SymPy's conventions for its output rather than
+   factoring: same-base powers merged (`3**x*y/3**z` as
+   `3**(x - z)*y`), `exp` of a sum split, and factoring inside
+   `sqrt` and `log`. They are left as they are, a design question.
 5. **The site:** the mathematicians' "Not yet" line on factoring is
    removed.
 

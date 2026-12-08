@@ -116,39 +116,19 @@ pub struct Suite {
 /// key pair authenticates it (`sender_private` for the sender,
 /// `sender_public` for the recipient).
 pub struct Options {
-    // Left out by every reflective encoder (the tags): a key
-    // in a config file or a message by accident is a key given away.
-    @tag("json", "-")
-    @tag("yaml", "-")
-    @tag("toml", "-")
-    @tag("msgpack", "-")
-    @tag("csv", "-")
+    @secret
     /// A key both sides hold beforehand, of 32 bytes or more of
     /// entropy, or empty.
     pub psk: string
     /// The id of the pre-shared key, empty when there is none.
     pub psk_id: string
-    // Left out by every reflective encoder (the tags): a key
-    // in a config file or a message by accident is a key given away.
-    @tag("json", "-")
-    @tag("yaml", "-")
-    @tag("toml", "-")
-    @tag("msgpack", "-")
-    @tag("csv", "-")
+    @secret
     /// The sender's private key, on the sender's side of the auth
     /// modes, or empty.
     pub sender_private: string
     /// The sender's public key, on the recipient's side of the auth
     /// modes, or empty.
     pub sender_public: string
-}
-
-/// The options as text, the pre-shared key and the sender's private key
-/// left out: "(hidden)" stands for one that is set.
-pub fn (o: Options) format() -> string {
-    let psk = if o.psk.len() == 0 { "\"\"" } else { "(hidden)" }
-    let private = if o.sender_private.len() == 0 { "\"\"" } else { "(hidden)" }
-    return f"hpke.Options{{psk: {psk}, psk_id: {o.psk_id:?}, sender_private: {private}, sender_public: {o.sender_public:?}}}"
 }
 
 /// Why a key could not be made or used, or a message sealed or opened.
@@ -555,9 +535,12 @@ pub struct Context {
     // The keys, in arrays the context alone holds, so that the drop
     // reaches the bytes themselves: a string shares its buffer with
     // every copy of it, and a wipe of one copy leaves the others.
+    @secret
     key: [32]u8
     key_len: int
+    @secret
     base_nonce: [12]u8
+    @secret
     exporter: [64]u8
     exporter_len: int
 }
@@ -599,10 +582,6 @@ fn secret_string(xs: []u8, n: int) -> string {
 fn forget(s: mut string) {
     if !subtle.wipe_string(&s) { panic("hpke: a copy of a secret is still held, so its wipe cannot reach it") }
 }
-
-/// The context as text: its suite and sequence number, and none of
-/// its keys, so that a log or a debug print never writes them out.
-pub fn (c: Context) format() -> string => f"hpke.Context{{suite: {c.suite:?}, seq: {c.seq}}}"
 
 // The mode: 0 base, 1 psk, 2 auth, 3 auth_psk.
 fn mode(psk: bool, auth: bool) -> int => (if psk { 1 } else { 0 }) + (if auth { 2 } else { 0 })

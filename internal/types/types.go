@@ -291,6 +291,9 @@ type Field struct {
 	Pub  bool
 	Mut  bool  // a mut field of an @arena struct: assigned whole through a borrow (docs/arenas.md)
 	Tags []Tag // @tag(KEY, VALUE), in the order written
+	// @secret: the value is a key or a secret, which formatting and
+	// reflection never reach (SPEC §3.8).
+	Secret bool
 }
 
 // Tag is @tag(KEY, VALUE) on a field: data only the library that reads

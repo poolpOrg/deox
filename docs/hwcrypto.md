@@ -1120,9 +1120,11 @@ A seal of 511 bytes takes 330 ns, and one of 512 takes 134. A packet of
 
 - **Small messages.** At 64 bytes the time is spread:
   - 25% is `gcm128`;
-  - 24 to 30% is in the caller around the call, which copies the
-    `Cipher`, passed by value, about 80 bytes, onto the stack, and
-    receives the `Result` through memory;
+  - 24 to 30% is in the caller around the call. Step 4 found what
+    it is. The receiver is passed by pointer, not copied. The time
+    goes to the `Result`, which the C backend builds field by field
+    and then copies whole: its loads read what narrower stores have
+    just written, and the core cannot forward those stores to them;
   - the rest is in seven small functions, each a few percent: `seal`
     and `gcm` dispatching, `seal512` and `ghash512` entered for no
     whole group, `ghash` of the empty associated data, and the CPU
@@ -1162,6 +1164,49 @@ A seal of 511 bytes takes 330 ns, and one of 512 takes 134. A packet of
    Medium: about 300 lines, the masks in `Simd` or as `cpu`
    intrinsics where `Simd` has none.
 
+   *Done, otherwise.* The profile above blamed the tail. Most of what
+   it blamed was something smaller: `gcm128` built every block of its
+   last turn one byte lane at a time, whole blocks too. Under LLVM that
+   made a message with a partial last block take 2.6 times as long as
+   the rest of it.
+
+   Now a whole block is one 16-byte load. A partial one is copied into
+   a block of zeros and loaded from there, and the keystream past it is
+   masked off from a constant table. The length, which is public,
+   chooses which.
+
+   The tail as one more 512-bit turn was built and measured too
+   (branch `poolpOrg/1248-aesgcm-tail`, not merged). After the fix
+   above it gained 7 to 15% on the C backend from 448 bytes on and lost
+   below 384, and it gained nothing under LLVM. That is too little for
+   about 600 lines of kernel, so it is not taken. What is left between
+   a short message and OpenSSL's is the cost of the call itself, step 4.
+
+   Measured in cycles a call (user cycles over the run, the best of
+   five, C and LLVM builds of the same calls, at a load average of 16
+   to 18), against main:
+
+   | bytes | seal, C | open, C | seal, LLVM | open, LLVM |
+   |---:|---:|---:|---:|---:|
+   | 100 | 1.10× | 1.12× | 2.60× | 2.65× |
+   | 511 | 1.09× | 1.08× | 2.67× | 2.71× |
+   | 1400 | 1.06× | 1.07× | 2.35× | 2.39× |
+
+   The lengths of whole blocks do not run the changed code.
+
+   How it is tested:
+   - **Every length:** a new test seals and opens every length from 0
+     to 1099 against the two-pass construction, under 128- and 256-bit
+     keys.
+   - **Memcheck:** its lengths gain 511 and 513, so that both a partial
+     block and the copy are run there.
+   - **The rest is as before:** the MemorySanitizer job's aesgcm tests
+     (`TestCtMsan`), `TestCpuKernels` under every CPU mask,
+     `TestAesKernelsNoSelect` and `TestWideKernelsRegisters`.
+
+   bench/crypto now also measures 511 and 1400 bytes, which are not
+   whole turns, so that the partial last block stays measured.
+
 3. **The reduction moved and shortened.** Two changes in the four
    stitched kernels:
    - **Moved:** the folds and the reduction of turn t's products run
@@ -1196,6 +1241,39 @@ A seal of 511 bytes takes 330 ns, and one of 512 takes 134. A packet of
    Expected: 64 bytes from 1.5 (seal) and 2.0 (open) to about 1.1. The
    allocation is 10 to 30% at 1 KiB, where whether it counts is the
    API's question, not the kernel's. Small to medium.
+
+   *Done, the part inside the package.* There was no copy of the
+   `Cipher` to save: the receiver goes by pointer. What the profile
+   found was work done for nothing. Three changes remove it, each
+   chosen by a length, which is public:
+   - **The empty associated data:** `absorb` returns at once when
+     there is none. Its calls into the kernels' dispatch took a tenth
+     of a short seal.
+   - **The wide kernels:** they are not called for a message under
+     their smallest group, 16 blocks, where they had nothing to do.
+   - **`word`:** it is `binary.u64_be`, one load and one bounds check
+     where it had eight of each.
+
+   In cycles a call against main (best of five, load average 20 to
+   22): seal 1.37× faster at 64 bytes and 1.23× at 100; open 1.34× and
+   1.20×; 1 KiB 1.04 to 1.05×. The 64-byte seal is then about 1.2
+   times OpenSSL's cycles.
+
+   What is left at short lengths is the result. An experiment that
+   appended to a buffer the caller reuses, without the `Result` or the
+   allocation, took this many cycles a call against this step's seal:
+
+   | bytes | OpenSSL | seal | appending | ratio |
+   |---:|---:|---:|---:|---:|
+   | 64 | 311 | 372 | 206 | 1.81× |
+   | 100 | 338 | 569 | 429 | 1.33× |
+   | 1024 | 585 | 679 | 445 | 1.53× |
+   | 16384 | 2935 | 3769 | 3490 | 1.08× |
+
+   It is not built. It is public API, so it waits on the user's
+   decision. Part of its gain is the `Result`'s stall, which a change
+   to the C backend would recover for every function that returns
+   one.
 
 5. **arm64.** The same measurements and the same tail and reduction on
    PMULL and the AES instructions, #1248's step 4.

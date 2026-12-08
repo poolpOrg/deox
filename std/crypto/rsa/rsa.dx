@@ -12,9 +12,12 @@
 // is, sign with PSS unless the protocol says PKCS #1 v1.5 (X.509 and
 // TLS 1.2 mostly do, JOSE's RS256 does), and encrypt with OAEP.
 //
-// A hash is named as the library names it: "sha256", "sha384",
-// "sha512", and for old protocols "sha1"; a name it does not know is
-// the error `Hash`. The functions take the message, not its digest,
+// A signature's hash is "sha256", "sha384", "sha512", "sha512-256" or
+// "sha3-224" to "sha3-512"; MD5, SHA-1 and any other is the error
+// `HashRefused`, signing and verifying alike, so that a verifier told
+// which hash to use cannot be pointed at one whose collisions are made
+// at will. OAEP's hash and MGF1's are named as the library names them,
+// "sha1" included: neither relies on collision resistance. The functions take the message, not its digest,
 // and hash it themselves. PSS uses a salt as long as the digest and
 // MGF1 over the same hash, and a verifier insists on exactly that; the
 // `_with` forms take another salt length or MGF1 hash for the
