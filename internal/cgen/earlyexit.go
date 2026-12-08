@@ -62,14 +62,9 @@ func mayLeave(e ast.Expr) bool {
 // it: dropped once on either path.
 func (g *Gen) inOrderMoved(exprs []ast.Expr, movedT func(i int) types.Type, gen func(i int) string) []string {
 	order := writtenOrder(exprs)
-	leaves := make([]bool, len(order)) // leaves[k]: an operand after order[k] may leave
-	later := false
-	for k := len(order) - 1; k >= 0; k-- {
-		leaves[k] = later
-		if exprs[order[k]] != nil && mayLeave(exprs[order[k]]) {
-			later = true
-		}
-	}
+	// Which operands are held is the LLVM backend's decision too, from
+	// the same function.
+	leaves := laterLeaves(exprs)
 	var held []*cvar
 	vals := make([]string, len(exprs))
 	for k, i := range order {
@@ -78,7 +73,7 @@ func (g *Gen) inOrderMoved(exprs []ast.Expr, movedT func(i int) types.Type, gen 
 			after = append(after, exprs[j])
 		}
 		v := g.pin(gen(i), exprs[i], after...)
-		if leaves[k] && exprs[i] != nil {
+		if leaves[i] && exprs[i] != nil {
 			if t := movedT(i); t != nil && !isTrivial(t) && !isUnit(t) && !isNever(t) && v != "" {
 				name := g.tmp("mv")
 				flag := name + "_l"
@@ -131,6 +126,9 @@ func laterLeaves(exprs []ast.Expr) []bool {
 // whose consumption is held when on (inOrderMoved's reason, for the
 // LLVM backend).
 func (l *llGen) holdingStore(on bool, t types.Type, dst string, v llVal, e ast.Expr) {
+	// A value boxed into an interface is taken by the box first: only
+	// the box is held, which drops what it took (once, not twice).
+	v = l.coerceTo(v, t, e)
 	saved := l.fn.holdOn
 	l.fn.holdOn = on
 	l.storeValue(t, dst, v, e)

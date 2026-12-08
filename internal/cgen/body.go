@@ -4803,13 +4803,14 @@ func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 		}
 	default:
 		if isNever(g.typeOf(fb)) {
-			// A fallback that never returns, such as panic(f"..."):
-			// its temporaries live in this branch and are never
-			// dropped, since nothing runs after it.
-			saved := g.fn.temps
-			g.fn.temps = nil
+			// A fallback that never comes back, panic(f"...") or a
+			// block that ends in continue, break or return: its own
+			// temporaries live in this branch, and the statement's
+			// stay pending behind it, which a jump out of the block
+			// drops on its way (dropPending) and a panic leaves.
+			g.pushTemps()
 			g.genExpr(fb, false)
-			g.fn.temps = saved
+			g.popTemps()
 		} else {
 			before := len(g.fn.temps)
 			fv := g.coerce(g.genExpr(fb, true), g.typeOf(fb), inner)

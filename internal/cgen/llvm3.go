@@ -1138,6 +1138,7 @@ func (l *llGen) dynDirect(x *ast.CallExpr, ci *checker.CallInfo, iface *types.Na
 	l.emit("%s = load ptr, ptr %s", fnp, l.gep(vt, l.ptrBytes()*int64(slot+1)))
 	args := make([]string, 1+len(sig.Params))
 	args[0] = "ptr " + box
+	leaves, mark := laterLeaves(ci.Args[:len(sig.Params)]), len(l.fn.holds)
 	for _, i := range writtenOrder(ci.Args[:len(sig.Params)]) {
 		p := sig.Params[i]
 		pt := l.g.subst(p.Type)
@@ -1148,10 +1149,14 @@ func (l *llGen) dynDirect(x *ast.CallExpr, ci *checker.CallInfo, iface *types.Na
 		}
 		v := l.coerce(l.expr(e, pt), pt)
 		if p.Mode == ast.Own && !isTrivial(pt) {
-			v = l.consume(v, e)
+			saved := l.fn.holdArg
+			l.fn.holdArg = leaves[i]
+			v = l.consumeHeld(v, e)
+			l.fn.holdArg = saved
 		}
 		args[1+i] = l.scalar(pt) + " " + v.v
 	}
+	l.releaseHolds(mark)
 	l.xlExclBegin(x)
 	rt := sig.Result
 	if rt == nil || isUnit(rt) || isNeverT(rt) {

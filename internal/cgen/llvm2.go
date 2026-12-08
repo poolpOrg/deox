@@ -1045,9 +1045,12 @@ func (l *llGen) dynCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	vals := make([]string, len(sig.Params))
 	leaves, mark := laterLeaves(ci.Args[:len(sig.Params)]), len(l.fn.holds)
 	for _, i := range writtenOrder(ci.Args[:len(sig.Params)]) {
+		// A call among the argument's own operands sets and clears the
+		// flag for its arguments: this argument's flag is put back.
+		saved := l.fn.holdArg
 		l.fn.holdArg = leaves[i]
 		vals[i] = l.bridgeArg(sig.Params[i], ci.Args[i])
-		l.fn.holdArg = false
+		l.fn.holdArg = saved
 	}
 	l.releaseHolds(mark)
 	args = append(args, vals...)
@@ -1611,9 +1614,12 @@ func (l *llGen) callValue(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	vals := make([]string, len(sig.Params))
 	leaves, mark := laterLeaves(ci.Args[:len(sig.Params)]), len(l.fn.holds)
 	for _, i := range writtenOrder(ci.Args[:len(sig.Params)]) {
+		// A call among the argument's own operands sets and clears the
+		// flag for its arguments: this argument's flag is put back.
+		saved := l.fn.holdArg
 		l.fn.holdArg = leaves[i]
 		vals[i] = l.bridgeArg(sig.Params[i], ci.Args[i])
-		l.fn.holdArg = false
+		l.fn.holdArg = saved
 	}
 	l.releaseHolds(mark)
 	args = append(args, vals...)

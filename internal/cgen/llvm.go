@@ -4767,9 +4767,12 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	genArgs := func() {
 		leaves, mark := laterLeaves(ci.Args[:len(sig.Params)]), len(l.fn.holds)
 		for _, i := range writtenOrder(ci.Args[:len(sig.Params)]) {
+			// A call among the argument's own operands sets and clears the
+			// flag for its arguments: this argument's flag is put back.
+			saved := l.fn.holdArg
 			l.fn.holdArg = leaves[i]
 			vals[i] = arg(sig.Params[i], ci.Args[i])
-			l.fn.holdArg = false
+			l.fn.holdArg = saved
 		}
 		l.releaseHolds(mark)
 	}

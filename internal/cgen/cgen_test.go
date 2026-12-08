@@ -898,6 +898,14 @@ func TestPrograms(t *testing.T) {
 			wantOut: "zstd 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nlz4 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nxz 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nlzma 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nbzip2 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nround trips: true; text shrinks: true\nzstd: the output passes the limit of 100 bytes\nbzip2: the file ends early, at byte 300, in stream 1 after 0 whole block(s)\nxxh32 e2293b2f xxh64 fbcea83c8a378bf1\ncrc64 995dc9bbdf1939fa crc32 cbf43926\n",
 		},
 		{
+			// The early-exit matrix (earlyexit_test.go): each shape, way
+			// out and kind of operand; its drops are compared with the
+			// LLVM backend's line for line in TestLLVMBackend.
+			file:    "earlyexitmatrix.dx",
+			dir:     "testdata",
+			wantOut: earlyExitMatrixWant,
+		},
+		{
 			// A value taken into a tuple, a struct, a variant, an array,
 			// an own argument or an f-string, then an operand after it
 			// that leaves early (?, or return, or continue, or break):
@@ -906,7 +914,7 @@ func TestPrograms(t *testing.T) {
 			// or if it is dropped twice; the drops a Noisy prints say once.
 			file:    "earlyexit.dx",
 			dir:     "testdata",
-			wantOut: "tuple: no\ntemp in tuple: no\nnested: no\nliteral: no\nvariant: no\narray: no\nlist: no\ndrop own argument 0\nown argument: no\ndrop tuple 0\nnoisy tuple: no\nborrowed argument: no\nformatted: no\nor return: or return\nor continue: 0\nor break: 0\ntuple: no\ntemp in tuple: no\nnested: no\nliteral: no\nvariant: no\narray: no\nlist: no\ndrop own argument 1\nown argument: no\ndrop tuple 1\nnoisy tuple: no\nborrowed argument: no\nformatted: no\nor return: or return\nor continue: 0\nor break: 0\ntuple: no\ntemp in tuple: no\nnested: no\nliteral: no\nvariant: no\narray: no\nlist: no\ndrop own argument 2\nown argument: no\ndrop tuple 2\nnoisy tuple: no\nborrowed argument: no\nformatted: no\nor return: or return\nor continue: 0\nor break: 0\n",
+			wantOut: "tuple: no\ntemp in tuple: no\nnested: no\nliteral: no\nvariant: no\narray: no\nlist: no\ndrop own argument 0\nown argument: no\ndrop tuple 0\nnoisy tuple: no\nborrowed argument: no\nformatted: no\nor return: or return\nor continue: 0\nor break: 0\ndrop block continue 0\ndrop block continue 1\nblock continue: 0\ndrop block break 0\nblock break: 0\ndrop block return\nblock return: -1\nboxed: no\ntuple: no\ntemp in tuple: no\nnested: no\nliteral: no\nvariant: no\narray: no\nlist: no\ndrop own argument 1\nown argument: no\ndrop tuple 1\nnoisy tuple: no\nborrowed argument: no\nformatted: no\nor return: or return\nor continue: 0\nor break: 0\ndrop block continue 0\ndrop block continue 1\nblock continue: 0\ndrop block break 0\nblock break: 0\ndrop block return\nblock return: -1\nboxed: no\ntuple: no\ntemp in tuple: no\nnested: no\nliteral: no\nvariant: no\narray: no\nlist: no\ndrop own argument 2\nown argument: no\ndrop tuple 2\nnoisy tuple: no\nborrowed argument: no\nformatted: no\nor return: or return\nor continue: 0\nor break: 0\ndrop block continue 0\ndrop block continue 1\nblock continue: 0\ndrop block break 0\nblock break: 0\ndrop block return\nblock return: -1\nboxed: no\n",
 		},
 		{
 			// A shift by a constant count below the width is the helper's
@@ -2245,6 +2253,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/simd.dx", must: true},
 		{file: "testdata/inlineasm.dx", must: true},
 		{file: "testdata/clones.dx", must: true},
+		{file: "testdata/earlyexit.dx", must: true},
+		{file: "testdata/earlyexitmatrix.dx", must: true},
 		{file: "../checker/testdata/ok/half.dx", must: true},
 		{file: "../checker/testdata/ok/float.dx", must: true},
 		{file: "../checker/testdata/ok/sliceas.dx", must: true},
