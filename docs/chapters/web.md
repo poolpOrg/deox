@@ -50,7 +50,9 @@ backend the program's own check catches it, and a panic's cleanup
 runs: drops, `onexit`, guards released, and the secrets a drop or an
 `onexit` wipes; a secret local is not wiped by a panic on any backend
 (docs/secrets.md). On the C
-backend the browser's call stack runs out first, since clang keeps
+backend the browser's call stack runs out first (a RangeError in
+Chromium and Safari, an InternalError in Firefox, which the host takes
+alike; only Chromium's and node's are tested here), since clang keeps
 such frames in WebAssembly's locals and not on the stack the check
 reads. The host then ends the page with the same panic, but nothing of
 the program ran after the engine threw its frames away: no drop, no
