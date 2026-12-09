@@ -100,6 +100,13 @@ type Config struct {
 
 // Checker holds the state of one check run.
 type Checker struct {
+	// asBound counts the type expressions being read as a bound or a
+	// claim, [S: Source], where S: Source or struct X: Source, or a
+	// requirement of a fields[...] bound, fields[Source] and List[E:
+	// Source], which an interface with an associated type may be; the
+	// name at the top only, not its type arguments. Anywhere else a type
+	// is a value's, which such an interface cannot be (assocValue).
+	asBound int
 	// forcedAt is the change that is making a copy as it is checked
 	// (checkMutablePlaces), recorded with the copy (Info.CopyForcedAt).
 	forcedAt token.Pos
@@ -1442,7 +1449,9 @@ func (c *Checker) typeParamScope(parent *types.Scope, decls []*ast.TypeParam, tp
 				tp.Bounds = append(tp.Bounds, fb)
 				continue
 			}
+			c.asBound++
 			bt := c.typeOf(b, scope)
+			c.asBound--
 			tp.Bounds = append(tp.Bounds, bt)
 			c.checkBound(tp, bt, b)
 		}
@@ -1645,7 +1654,43 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 // ---------------------------------------------------------------------------
 // Type expressions
 
+// assocValue says why t cannot be the type of a value, or "": t is an
+// interface with an associated type (#1440). A type that implements
+// it fixes the associated type, Iterator's Item, so a value whose
+// static type is the interface would leave it open: what its methods
+// return would have no type, and a list of such values could mix types
+// whose associated types differ. Such an interface is a bound, [S:
+// Source], which fixes it in each instance.
+func assocValue(t types.Type) string {
+	n, ok := t.(*types.Named)
+	if !ok {
+		return ""
+	}
+	it, ok := n.Underlying().(*types.Interface)
+	if !ok || it.Marker != "" || len(it.AssocParams) == 0 {
+		return ""
+	}
+	names := append([]string(nil), it.AssocOrder...)
+	if len(names) == 0 {
+		for name := range it.AssocParams {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+	}
+	what := "an associated type, " + names[0]
+	if len(names) > 1 {
+		what = "associated types, " + strings.Join(names, ", ")
+	}
+	return fmt.Sprintf("%s has %s, which each type that implements it fixes, and a value whose type is %s would leave open; %s is a bound and not a value's type: take a type parameter bound by it, fn f[S: %s](s: S), or the concrete type", n, what, n, n, n)
+}
+
 func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
+	// A bound is the type read at the top, and only a name can be one:
+	// whatever this type holds, a name's arguments, a slice's element,
+	// a tuple's, is a value's type again (asBound).
+	bound := c.asBound
+	c.asBound = 0
+	defer func() { c.asBound = bound }()
 	switch t := t.(type) {
 	case *ast.KnownType:
 		// A type the checker resolves for a literal's lowering.
@@ -1654,7 +1699,14 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 		}
 		return types.Typ[types.Invalid]
 	case *ast.NamedType:
-		return c.namedTypeOf(t, scope)
+		nt := c.namedTypeOf(t, scope)
+		if bound == 0 {
+			if why := assocValue(nt); why != "" {
+				c.errorf(t.Pos(), "%s", why)
+				return types.Typ[types.Invalid]
+			}
+		}
+		return nt
 	case *ast.BorrowType:
 		return c.borrowType(t, scope)
 	case *ast.BoundSet:
@@ -2488,7 +2540,9 @@ func (c *Checker) resolveWhere(cs []*ast.Constraint, scope *types.Scope, fn *typ
 				// receiver's arguments meet these bounds (SPEC §11.8).
 				rb := types.RecvBound{Param: tp}
 				for _, b := range con.Bounds {
+					c.asBound++
 					bt := c.typeOf(b, scope)
+					c.asBound--
 					c.checkBound(tp, bt, b)
 					rb.Bounds = append(rb.Bounds, bt)
 				}
@@ -2496,7 +2550,9 @@ func (c *Checker) resolveWhere(cs []*ast.Constraint, scope *types.Scope, fn *typ
 				continue
 			}
 			for _, b := range con.Bounds {
+				c.asBound++
 				bt := c.typeOf(b, scope)
+				c.asBound--
 				tp.Bounds = append(tp.Bounds, bt)
 				c.checkBound(tp, bt, b)
 			}
@@ -2892,7 +2948,9 @@ func (c *Checker) checkClaims(p *pkg, sd *ast.StructDecl) {
 		self = n.Instantiate(args)
 	}
 	for _, claim := range sd.Implements {
+		c.asBound++
 		it := c.typeOf(claim, scope)
+		c.asBound--
 		in, ok := it.(*types.Named)
 		if !ok {
 			c.errorf(claim.Pos(), "%s is not an interface", it)
