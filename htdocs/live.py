@@ -39,24 +39,38 @@ server disk
 
 server deploy
     The updater, the sandbox and the units are installed by
-    deploy/setup.sh alone, which writes the commit it ran from in
-    DEPLOY, as the self-update does since, and /api/health states it:
-    deploy/ at that commit must be deploy/ at main's head, the notes and
-    the tests aside, unless the self-update is pinned; a self-update
-    that failed its checks is a failure. The self-update installs only
+    deploy/setup.sh, which writes the commit it ran from in DEPLOY, and
+    by the self-update since, which moves DEPLOY; /api/health states it:
+    those files at that commit must be main's head's, unless the
+    self-update is pinned; a self-update that failed its checks is a
+    failure. The self-update installs only
     what CI passed, so when the head's deploy/ is not the server's, the
     server's must be that of the last commit of main whose run of the
     workflow ci passed (GitHub's API says which, with $GH_TOKEN or
     $GITHUB_TOKEN when set), or newer, once that run is older than the
     deploy grace. Without the API's answer it cannot tell.
 
+server setup
+    What only deploy/setup.sh installs, nginx's sites and the rest of
+    deploy/ but the self-update's files, notes and tests, is what
+    deploy/ held at the commit setup.sh last ran from, SETUP, which the
+    self-update leaves alone: it must be main's head's, file for file.
+    A server with no SETUP is MISSING: whether those files are main's
+    is not known until setup.sh runs again.
+
+The commits the server names (DEPLOY, SETUP, CI's green one) must be in
+the checkout. A shallow one, as CI's is, is deepened DEEPEN_STEP commits
+at a time, up to DEEPEN_MAX, until it holds them; past that it cannot
+tell.
+
 A site built before revision.txt, and a service built before
 /api/revision or before /api/health said these, are reported as that,
 MISSING, and not as stale.
 
-It reads the refs of the checkout it is run in and sends nothing but
-GETs for pages, one to GitHub's API when the server's deploy/ is not
-the head's, and one program to compile. Options:
+It reads the refs of the checkout it is run in, deepens a shallow one
+from its remote as above, and sends nothing but GETs for pages, one to
+GitHub's API when the server's deploy/ is not the head's, and one
+program to compile. Options:
 
     --site URL         the site, https://deox.cc
     --main REF         main, origin/main
@@ -348,12 +362,17 @@ def playground_rebuild(rep, opts, head):
                   "deox-play-update` and `/opt/deox/bin/update-playground disk` say why")
 
 
-# What deploy/setup.sh installs, as it names it for DEPLOY: deploy/
-# but for its notes and its tests.
-DEPLOYED = ["deploy", ":!deploy/README.md", ":!deploy/test-*"]
-# What the self-update installs beside deploy/systemd/
-# (deploy/update-playground.sh, managed): the rest is setup.sh's.
-SELF_UPDATED = {"deploy/update-playground.sh", "deploy/deox-sandbox"}
+# What the self-update keeps, and DEPLOY names: the updater, the sandbox
+# and the units (deploy/update-playground.sh, managed).
+DEPLOYED = ["deploy/update-playground.sh", "deploy/deox-sandbox", "deploy/systemd"]
+# What only setup.sh installs, and SETUP names: the rest of deploy/ but
+# its notes and its tests.
+SETUP_ONLY = ["deploy", ":!deploy/README.md", ":!deploy/test-*", *(f":!{p}" for p in DEPLOYED)]
+
+# How a shallow checkout is deepened to hold a commit the server names:
+# DEEPEN_STEP commits of main at a time, DEEPEN_MAX in all.
+DEEPEN_STEP = 100
+DEEPEN_MAX = 1000
 
 # The free space under which the disk is stale, in MiB: the updater's
 # warn_free_mb (deploy/update-playground.sh).
@@ -361,6 +380,34 @@ DISK_WARN_MIB = 2048
 
 # The free space a build needs, in MiB: the updater's min_free_mb.
 DISK_BUILD_MIB = 1024
+
+
+def held(sha):
+    return git("cat-file", "-e", f"{sha}^{{commit}}", check=False) is not None
+
+
+def hold(opts, sha, what):
+    """Makes the checkout hold commit sha, which the server or CI names
+    (what says which). A shallow checkout, as CI's, is deepened from its
+    remote, DEEPEN_STEP of main's commits at a time up to DEEPEN_MAX; a
+    full one is not touched. Past the bound it cannot tell."""
+    if held(sha):
+        return
+    ref = getattr(opts, "main", None) or "origin/main"
+    remote, _, branch = ref.partition("/")
+    deepened = 0
+    while (git("rev-parse", "--is-shallow-repository", check=False) or b"").strip() == b"true" and deepened < DEEPEN_MAX:
+        step = min(DEEPEN_STEP, DEEPEN_MAX - deepened)
+        if git("fetch", "-q", f"--deepen={step}", remote, f"+refs/heads/{branch}:refs/remotes/{ref}", check=False) is None:
+            break
+        deepened += step
+        if held(sha):
+            return
+    n = (git("rev-list", "--count", ref, check=False) or b"").decode().strip()
+    within = f" within main's last {n} commits" if n.isdigit() else ""
+    raise CannotTell(f"{what} {short(sha)}, a commit this checkout does not hold{within}"
+                     + (f" (deepened by {deepened}, the bound)" if deepened else "")
+                     + ": it is older, or was never pushed")
 
 
 def server_health(opts):
@@ -424,9 +471,7 @@ def server_deploy(rep, opts, health, head, green=ci_green):
                    "on the server, `journalctl -p warning -u deox-play-update` says why")
         return
     pinned = "deploy_pinned" in health
-    if git("cat-file", "-e", f"{have}^{{commit}}", check=False) is None:
-        raise CannotTell(f"the server's deploy/ is installed from {short(have)}, a commit this checkout does not hold; "
-                         "fetch it, or it was never pushed")
+    hold(opts, have, "the server's deploy/ is installed from")
     differs = subprocess.run(["git", "-C", ROOT, "diff", "--quiet", have, head, "--", *DEPLOYED]).returncode
     if differs == 0:
         rep.ok("server deploy", f"the updater, the sandbox and the units are installed from {short(have)}, whose "
@@ -437,8 +482,7 @@ def server_deploy(rep, opts, health, head, green=ci_green):
                "self-update waits for the pin to go")
         return
     sha, ended = green()
-    if git("cat-file", "-e", f"{sha}^{{commit}}", check=False) is None:
-        raise CannotTell(f"CI's last green commit of main, {short(sha)}, is not in this checkout: fetch more of main")
+    hold(opts, sha, "CI's last green commit of main is")
     waiting = changes(sha, head)
     waiting = f"; main's head has {waiting} that CI has not passed yet" if waiting else ""
     if subprocess.run(["git", "-C", ROOT, "diff", "--quiet", have, sha, "--", *DEPLOYED]).returncode == 0:
@@ -457,17 +501,32 @@ def server_deploy(rep, opts, health, head, green=ci_green):
     grace = getattr(opts, "deploy_grace", 10)
     text = (f"the updater, the sandbox and the units are installed from {short(have)}, {count} behind "
             f"{short(sha)}, the last commit of main CI passed, {minutes(max(age, 0))} ago")
-    by_hand = [f for f in (git("diff", "--name-only", have, sha, "--", *DEPLOYED, check=False) or b"").decode().split()
-               if f not in SELF_UPDATED and not f.startswith("deploy/systemd/")]
-    if by_hand:
-        rep.stale("server deploy", f"{text}, and the self-update does not install {', '.join(by_hand)}: on the "
-                  "server, deploy/setup.sh run from a fresh clone of main does (deploy/README.md)")
-        return
     if age <= grace * 60:
         rep.ok("server deploy", f"{text}: the self-update installs it within the {grace} min it may take")
         return
     rep.stale("server deploy", f"{text}; on the server, `journalctl -u deox-play-update` says why the self-update "
               "did not install it, and deploy/setup.sh run from a fresh clone of main installs it (deploy/README.md)")
+
+
+def server_setup(rep, opts, health, head):
+    """What only deploy/setup.sh installs is main's: SETUP_ONLY at the
+    commit setup.sh last ran from (SETUP, which the self-update leaves
+    alone) is the same as at main's head, file for file."""
+    have = health.get("setup", "")
+    if not is_commit(have):
+        rep.missing("server setup", "/api/health names no commit setup.sh ran from: it has not run since it began to "
+                    "record one in /opt/deox/SETUP, or the service was built before it said it, so whether nginx's "
+                    "sites and the rest only setup.sh installs are main's is not known; on the server, "
+                    "deploy/setup.sh run from a fresh clone of main installs them and records it (deploy/README.md)")
+        return
+    hold(opts, have, "setup.sh last ran from")
+    files = (git("diff", "--name-only", have, head, "--", *SETUP_ONLY, check=False) or b"").decode().split()
+    if not files:
+        rep.ok("server setup", f"setup.sh last ran from {short(have)}, and what only it installs is main's")
+        return
+    rep.stale("server setup", f"setup.sh last ran from {short(have)}, and main has changed {', '.join(files)} since; "
+              "the self-update does not install them: on the server, deploy/setup.sh run from a fresh clone of main "
+              "does (deploy/README.md)")
 
 
 def changes(old, new):
@@ -541,7 +600,15 @@ def server_checks(rep, opts, head):
     health = server_health(opts)
     server_disk(rep, opts, health)
     server_build(rep, opts, health)
-    server_deploy(rep, opts, health, head)
+    # Each says what it can: one that cannot tell does not stop the other.
+    cannot = []
+    for check in (server_deploy, server_setup):
+        try:
+            check(rep, opts, health, head)
+        except CannotTell as e:
+            cannot.append(str(e))
+    if cannot:
+        raise CannotTell("; ".join(cannot))
 
 
 def main():
