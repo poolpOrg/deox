@@ -171,6 +171,9 @@ can be.</p>
 <li><a href="#on_address"><code>pub fn on_address[M](f: fn(string) -&gt; M) -&gt; Cmd[M]</code></a></li>
 <li><a href="#push_url"><code>pub fn push_url[M](url: string) -&gt; Cmd[M]</code></a></li>
 <li><a href="#replace_url"><code>pub fn replace_url[M](url: string) -&gt; Cmd[M]</code></a></li>
+<li><a href="#focus"><code>pub fn focus[M](id: string) -&gt; Cmd[M]</code></a></li>
+<li><a href="#blur"><code>pub fn blur[M](id: string) -&gt; Cmd[M]</code></a></li>
+<li><a href="#scroll_into_view"><code>pub fn scroll_into_view[M](id: string) -&gt; Cmd[M]</code></a></li>
 <li><a href="#batch"><code>pub fn batch[M](cmds: List[Cmd[M]]) -&gt; Cmd[M]</code></a></li>
 <li><a href="#stop"><code>pub fn stop[M]() -&gt; Cmd[M]</code></a></li>
 <li><a href="#Attr"><code>pub struct Attr[M] { ... }</code></a></li>
@@ -559,6 +562,32 @@ pub fn replace_url[M](url: string) -&gt; <a href="#Cmd">Cmd</a>[M]</pre>
 <p>push_url, in place of the address before, which the back button
 then passes over: for an address that only refines the one before,
 a filter typed, a tab chosen.</p>
+<h3 id="focus"><a href="#focus">fn focus</a></h3>
+<pre>@noblock
+pub fn focus[M](id: string) -&gt; <a href="#Cmd">Cmd</a>[M]</pre>
+<p>Gives the focus to the element whose id attribute is id (ui.id), once
+the document is patched for this update, so that an element the
+update makes has it:</p>
+<pre><code>Edit(n) =&gt; {
+    a.editing = Some(n)
+    return ui.focus(f&#34;edit-{n}&#34;)
+}</code></pre>
+<p>An id that is not in the document then is passed over, since the
+same update may have taken the element away. The commands on
+elements are done in the order the update returned them, all after
+the patch.</p>
+<h3 id="blur"><a href="#blur">fn blur</a></h3>
+<pre>@noblock
+pub fn blur[M](id: string) -&gt; <a href="#Cmd">Cmd</a>[M]</pre>
+<p>Takes the focus from the element whose id attribute is id, once the
+document is patched for this update, as focus does.</p>
+<h3 id="scroll_into_view"><a href="#scroll_into_view">fn scroll_into_view</a></h3>
+<pre>@noblock
+pub fn scroll_into_view[M](id: string) -&gt; <a href="#Cmd">Cmd</a>[M]</pre>
+<p>Scrolls the page, and what holds the element, the least that shows
+the element whose id attribute is id, once the document is patched
+for this update, as focus does: a row chosen with the keyboard, a
+message just added at the end of a list.</p>
 <h3 id="batch"><a href="#batch">fn batch</a></h3>
 <pre>@noblock
 pub fn batch[M](cmds: <a href="prelude.html#List">List</a>[<a href="#Cmd">Cmd</a>[M]]) -&gt; <a href="#Cmd">Cmd</a>[M]</pre>
@@ -660,8 +689,10 @@ fn (c: Counter) view() -&gt; ui.Node[Msg] {
 <p>What an update asks the runtime to do besides changing the state:
 nothing, something that waits and sends a message when it is done,
 several of these, the window&#39;s events or the page&#39;s address to
-hear, an address to go to, or to stop. It is made by none, task,
-after, on_window, on_address, push_url, replace_url, batch and stop.</p>
+hear, an address to go to, an element to give the focus to or to
+scroll to, or to stop. It is made by none, task, after, on_window,
+on_address, push_url, replace_url, focus, blur, scroll_into_view,
+batch and stop.</p>
 <h4 id="Cmd.is_none"><a href="#Cmd.is_none">fn (Cmd) is_none</a></h4>
 <div class="method">
 <pre>pub fn (c: <a href="#Cmd">Cmd</a>[M]) is_none() -&gt; bool</pre>

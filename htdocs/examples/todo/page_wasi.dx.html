@@ -35,8 +35,8 @@
 <main>
 <p class="actions"><a class="btn btn-primary" href="../../playground.html?example=examples/todo/page_wasi.dx">Run in the playground</a> <a class="btn" href="page_wasi.dx" download>Download</a></p>
 <pre class="code source" data-lang="dx">// The to-do list in a page: what its commands call there (the list
-// kept in localStorage, the focus given to the field being edited, the
-// address's fragment read), and main, which runs the component.
+// kept in localStorage, the address's fragment read), and main, which
+// runs the component.
 //
 // Opened with ?arg=selftest, a task of the page uses the list as a
 // person would and writes what it found below it, then stops the
@@ -55,18 +55,6 @@ const storage_key = "todos-deox"
 fn save(text: string) -&gt; Msg {
     dom.storage().set(storage_key, text)
     return Saved
-}
-
-// Gives the focus to the field #id once the render that makes it has
-// happened.
-fn focus(id: string) -&gt; Msg {
-    discard dom.frame().wait()
-    discard dom.frame().wait()
-    if let Some(field) = dom.by_id(id) {
-        let none = [js.Value][]
-        let _ = field.value().call("focus", none[..])
-    }
-    return Focused
 }
 
 // What follows the # of the page's address.

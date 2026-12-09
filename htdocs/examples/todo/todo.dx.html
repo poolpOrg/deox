@@ -48,8 +48,9 @@
 //
 // This file is the component: its state, its messages, its update and
 // its view. Nothing in it touches a page, so todo_test.dx tests it with
-// deox test. What does touch one is in page_wasi.dx: saving, the focus
-// of the field being edited, and the address.
+// deox test. What does touch one is in page_wasi.dx: saving and the
+// address. The focus of the field being edited is std/ui's command,
+// ui.focus.
 
 import "strings"
 import "ui"
@@ -90,9 +91,8 @@ enum Msg {
     Cancel
     // The address's fragment changed: what follows its #.
     Route(fragment: string)
-    // A command is done: the list is saved, the field has the focus.
+    // A command is done: the list is saved.
     Saved
-    Focused
     Quit
 }
 
@@ -192,8 +192,8 @@ fn (a: mut App) update(m: Msg) -&gt; ui.Cmd[Msg] {
                     a.editing = Some(id)
                     a.text = t.title
                     // The field is made by the next render: the focus
-                    // goes to it after, by a command.
-                    return ui.task(fn() =&gt; focus(f"edit-{id}"))
+                    // goes to it after.
+                    return ui.focus(f"edit-{id}")
                 }
             }
         }
@@ -216,7 +216,6 @@ fn (a: mut App) update(m: Msg) -&gt; ui.Cmd[Msg] {
         Cancel          =&gt; a.editing = None
         Route(fragment) =&gt; a.filter = filter_of(fragment)
         Saved           =&gt; { }
-        Focused         =&gt; { }
         Quit            =&gt; return ui.stop()
     }
     return ui.none()

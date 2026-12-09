@@ -243,7 +243,9 @@ message:</p>
 <p><code>ui.task(f)</code> runs <code>f</code> as a task and sends what it returns;
 <code>ui.after(ms, m)</code> sends <code>m</code> later, <code>ui.on_window(event, f)</code> sends
 <code>f()</code> each time the window has an event, <code>ui.batch(cmds)</code> runs
-several, and <code>ui.stop()</code> ends the loop. The closure waits and <code>update</code>
+several, <code>ui.focus(id)</code>, <code>ui.blur(id)</code> and <code>ui.scroll_into_view(id)</code> act
+on the element with that id once the next patch has made it, and
+<code>ui.stop()</code> ends the loop. The closure waits and <code>update</code>
 does not: a closure written as the argument of a parameter that keeps
 it is handed over, not called, and is not counted against the function
 that wrote it (docs/effects.md, "A closure that is handed over",
