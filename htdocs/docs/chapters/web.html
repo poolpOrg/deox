@@ -64,6 +64,15 @@ Measured before the patch list and #1177, it was code, not the runtime
 messages, about 157 KB each, and the cleanup handlers of a panic's
 unwinding, 67 KB; Asyncify, which lets a task park in a page, made all
 of that code 65% larger ("a std/ui page: what its module carries").</p>
+<p>**<code>-jspi</code>, a lighter page for Chromium.** <code>deox web -jspi</code> builds the
+program without Asyncify: a task parks through the browser's
+JavaScript Promise Integration (<code>WebAssembly.Suspending</code> and
+<code>WebAssembly.promising</code>), which keeps a parked task's frames itself.
+The module is 30 to 45% smaller gzipped (examples/todo's, 137 KB to
+82 KB on the C backend). Only a browser with JSPI runs it: Chromium
+137 or later, and node 26. In any other, the page stops with a message
+saying so rather than hang. Without the flag, a page runs in every
+browser, as before. A page of tests (<code>-test</code>) is built without it.</p>
 <p>A file built for a page alone has the <code>_wasi</code> suffix, <code>page_wasi.dx</code>, or
 starts with <code>@build(os == "wasi")</code>. <code>deox check -target wasi/wasm32 PATH</code>
 checks it without building.</p>

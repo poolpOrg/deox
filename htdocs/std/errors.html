@@ -56,14 +56,24 @@ package: the as? that reads it is written here, and such a type is
 read out of a box only in its own package (SPEC §3.8). The way out
 is the same walk written there, over as? and cause():</p>
 <pre><code>fn find_key(e: Error) -&gt; KeyError? {
-    if let Some(k) = e as? KeyError {
-        return Some(k)
-    }
-    return match e.cause() {
-        Some(c) =&gt; find_key(c)
-        None    =&gt; None
+    let mut at = e.copy()
+    loop {
+        if let Some(k) = at as? KeyError {
+            return Some(k)
+        }
+        let next = match at.cause() {
+            Some(c) =&gt; Some(c.copy())
+            None    =&gt; None
+        }
+        match own next {
+            Some(n) =&gt; at = n
+            None    =&gt; return None
+        }
     }
 }</code></pre>
+<p>A loop, not a recursion: a chain of any length is walked in one
+frame (#1377). Each step takes a handle of the cause, which the
+borrow cause() gives cannot outlive, before it moves on.</p>
 </main>
 
 </div>

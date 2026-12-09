@@ -177,6 +177,33 @@ is possible today for Chromium alone.</p>
 docs/web-event-loop.md chose against. The JSPI module could not run
 in two of CI's four browsers, so they would keep testing the
 Asyncify module.</p>
+<p>**Built: <code>deox web -jspi</code> (2026-12-09).** The second choice, a
+JSPI-only flag, is built; the default stays Asyncify, so every page
+keeps the reach it had. With the flag the build skips <code>--asyncify</code> and
+the park's merge, and keeps <code>dx.park</code> as an import, which is how the
+host's script knows the module (deox_host.js); the scheduler's tasks
+are each a call of <code>dx_jspi_run</code> that the page makes through
+<code>WebAssembly.promising</code>, and the page drives the scheduler through
+<code>dx_jspi_pick</code> as it drives <code>dx_web_resume</code> (deox_tasks.c). A task's
+stack is 256 KiB of linear memory, as before, with no Asyncify buffer
+beside it. Measured on main at a2af88179, <code>app.wasm</code> with <code>gzip -9</code>:</p>
+<table>
+<thead>
+<tr><th>page</th><th>backend</th><th>Asyncify</th><th>-jspi</th></tr>
+</thead>
+<tbody>
+<tr><td>examples/web</td><td>c</td><td>51,577</td><td>35,537 (-31%)</td></tr>
+<tr><td>examples/web</td><td>llvm</td><td>55,011</td><td>36,248 (-34%)</td></tr>
+<tr><td>examples/todo</td><td>c</td><td>137,387</td><td>82,288 (-40%)</td></tr>
+<tr><td>examples/todo</td><td>llvm</td><td>133,047</td><td>73,007 (-45%)</td></tr>
+</tbody>
+</table>
+<p>A recursion too deep on a task ends as it does with Asyncify: on the
+LLVM backend the prologue's check panics with "stack overflow"; on the
+C backend, whose recursion there keeps its frames in WebAssembly's
+locals, the engine's own stack runs out first and the page ends with
+its RangeError, with or without the flag. <code>TestWebJSPI</code> runs pages
+both ways under node.</p>
 <h2 id="what-could-go-largest-first"><a href="#what-could-go-largest-first">What could go, largest first</a></h2>
 <ol>
 <li><strong>Asyncify, through JSPI: 48 KB gzipped of the module.</strong> It is
