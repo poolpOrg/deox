@@ -28,24 +28,38 @@ pub struct Room {
 }
 
 /// The address of the first of the bytes.
+@inline
 pub fn (r: Room) at() -> int => r.at
 
 /// n bytes of s's buffer past its length, for the caller to write
 /// before commit. It never grows s: s must own its buffer with room for
 /// n more bytes, as `s.reserve(n)` leaves it, or room panics.
+//
+// Inline, as commit is, so that a kernel's call costs a few
+// instructions where it is called (#1459): the refusals are calls of
+// their own.
+@inline
 pub fn room(s: mut string, n: int) -> Room {
-    if n < 0 || n > free(s) { panic(f"strbuf.room: {n} bytes asked for, {free(s)} free past the string's end") }
+    let f = free(s)
+    if n < 0 || n > f { refuse_room(n, f) }
     return Room{ at: end(&s, n), from: s.len(), n: n }
 }
 
 /// k of the bytes room gave, written from its address, made s's: s's
 /// length grows by k. It panics if k is more than room gave, or if s
 /// moved or changed length since room.
+@inline
 pub fn commit(s: mut string, r: Room, k: int) {
-    if k < 0 || k > r.n { panic(f"strbuf.commit: {k} bytes, where room gave {r.n}") }
-    if s.len() != r.from || end(&s, 0) != r.at { panic("strbuf.commit: the string changed since room") }
+    if k < 0 || k > r.n { refuse_commit(k, r.n) }
+    if s.len() != r.from || end(&s, 0) != r.at { refuse_changed() }
     grew(&s, k)
 }
+
+fn refuse_room(n: int, left: int) { panic(f"strbuf.room: {n} bytes asked for, {left} free past the string's end") }
+
+fn refuse_commit(k: int, n: int) => panic(f"strbuf.commit: {k} bytes, where room gave {n}")
+
+fn refuse_changed() => panic("strbuf.commit: the string changed since room")
 
 // The bytes s may take past its length without growing: none unless s
 // owns its buffer.
