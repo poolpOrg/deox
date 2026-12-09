@@ -1088,6 +1088,15 @@ func (c *Checker) expr0(e ast.Expr, want types.Type) *operand {
 		if !c.noViewIn(t, "a counted object", x.pos) {
 			return c.invalidOp(e.At)
 		}
+		if isHandle(t) {
+			kw := "ref"
+			if e.Mut {
+				kw = "ref mut"
+			}
+			c.errorf(e.At, "%s of a handle, %s, makes a handle to a handle, which is refused: nothing is reached through it; use the handle itself", kw, t)
+			return c.invalidOp(e.At)
+		}
+		c.noteRefParam(t, e.At)
 		c.consume(x, "box with ref")
 		if x.borrowed && !types.IsTrivial(t) {
 			return c.invalidOp(e.At)
@@ -3405,6 +3414,9 @@ func (c *Checker) instantiateType(x *operand, e *ast.IndexExpr) *operand {
 	inst := n.Instantiate(args)
 	if !c.checkSimdShape(inst, e.At) {
 		return c.invalidOp(e.At)
+	}
+	for i, tp := range n.TypeParams {
+		c.noteHandleArg(tp, args[i], inst.String, e.At)
 	}
 	return &operand{mode: typexpr, typ: inst, pos: e.At}
 }
@@ -5740,6 +5752,9 @@ func (c *Checker) structLit(e *ast.StructLit, want types.Type) *operand {
 			args[i] = b
 		}
 		t = n.Instantiate(args)
+		for i, tp := range n.TypeParams {
+			c.noteHandleArg(tp, args[i], func() string { return t.String() }, e.At)
+		}
 		for _, pf := range pending {
 			ft := types.Subst(pf.f.Type, binds)
 			c.fixOpen(pf.op, ft)

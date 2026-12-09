@@ -311,6 +311,13 @@ type Checker struct {
 	// which checkDowncastInstances matches (downcast.go).
 	downcastParams map[*types.Func][]downcastParam
 	instCalls      []instCall
+
+	// refParams are the type parameters a generic function or type
+	// writes ref T for, and handleArgs the handles given to a generic
+	// type as its type arguments: checkHandleInstances refuses an
+	// instance that makes a handle to a handle (#1413).
+	refParams  map[*types.TypeParam]refWritten
+	handleArgs []handleArg
 }
 
 // pkg is a package during checking.
@@ -468,6 +475,7 @@ func (c *Checker) checkEntry(dir string, files []*ast.File) {
 	c.checkPackage(p)
 	c.checkBuilds()
 	c.checkDowncastInstances()
+	c.checkHandleInstances()
 	c.info.Implements = func(t types.Type, iface *types.Named) bool {
 		_, ok := c.implements(t, iface)
 		return ok
@@ -1771,7 +1779,12 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 	case *ast.RefType:
 		elem := c.typeOf(t.Elem, scope)
 		c.noViewIn(elem, "a counted object", t.Elem.Pos())
-		return &types.Ref{Mut: t.Mut, Elem: elem}
+		r := &types.Ref{Mut: t.Mut, Elem: elem}
+		if c.handleOfHandle(r, t.At) {
+			return types.Typ[types.Invalid]
+		}
+		c.noteRefParam(elem, t.At)
+		return r
 	case *ast.WeakType:
 		return &types.Weak{Mut: t.Mut, Elem: c.typeOf(t.Elem, scope)}
 	case *ast.ChanType:
@@ -1909,6 +1922,9 @@ func (c *Checker) namedTypeOf(t *ast.NamedType, scope *types.Scope) types.Type {
 		inst := typ.Instantiate(args)
 		if !c.checkSimdShape(inst, t.At) {
 			return types.Typ[types.Invalid]
+		}
+		for i, tp := range typ.TypeParams {
+			c.noteHandleArg(tp, args[i], inst.String, t.At)
 		}
 		return inst
 	default:
