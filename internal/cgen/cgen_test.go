@@ -2263,6 +2263,26 @@ func clangPath() string {
 	return "clang"
 }
 
+// macroFlags is the -D and -U of flags for the C compiler, each in one
+// word or two (-D NAME), as PadsCallsIn reads them: a lone one at the
+// end, with nothing to define, is left out.
+func macroFlags(flags []string) []string {
+	var out []string
+	for i := 0; i < len(flags); i++ {
+		f := flags[i]
+		switch {
+		case f == "-D" || f == "-U":
+			if i+1 < len(flags) {
+				out = append(out, f, flags[i+1])
+				i++
+			}
+		case strings.HasPrefix(f, "-D") || strings.HasPrefix(f, "-U"):
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // compileLLVM builds a program from its bridging C unit and its IR
 // unit, linking the given libraries. As with compileC, the runtime is
 // the one compiled for the run and the same texts are built once.
@@ -2273,18 +2293,7 @@ func compileLLVM(t *testing.T, c, ll string, libs ...string) string {
 	// (-DDX_PADS_CALLS: the C's pads then match the IR's PadsCalls), as
 	// the driver passes them; not its other flags, a sanitizer's, which
 	// the IR unit would not share.
-	env := envCFlags()
-	for i := 0; i < len(env); i++ {
-		f := env[i]
-		switch {
-		case (f == "-D" || f == "-U") && i+1 < len(env):
-			// -D NAME, in two words, as PadsCallsIn reads it.
-			flags = append(flags, f, env[i+1])
-			i++
-		case len(f) > 2 && (strings.HasPrefix(f, "-D") || strings.HasPrefix(f, "-U")):
-			flags = append(flags, f)
-		}
-	}
+	flags = append(flags, macroFlags(envCFlags())...)
 	key := sharedKey("llvm", clangPath(), strings.Join(flags, " "), strings.Join(libs, " "), c, ll)
 	return sharedBuild(t, key, func(dir, bin string) string {
 		rtObj, include, fail := sharedRuntimeObject("cc", flags)
