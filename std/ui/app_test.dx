@@ -63,20 +63,23 @@ fn counter() -> Counter => Counter{ n: 0, name: "clicks", log: [] }
 // What kind of command c is, and what it holds.
 fn kind[M](c: Cmd[M]) -> string {
     match c.op {
-        Nothing                => return "none"
-        Task(_)                => return "task"
-        After(ms, _)           => return f"after {ms}"
-        Window(event, _)       => return f"window {event}"
-        Batch(cmds)            => {
+        Nothing          => return "none"
+        Task(_)          => return "task"
+        After(ms, _)     => return f"after {ms}"
+        Window(event, _) => return f"window {event}"
+        Batch(cmds)      => {
             let mut parts = [string][]
             for i in 0..cmds.len() { parts.push(kind(cmds[i])) }
             let mut out = "batch of"
             for part in parts { out.push(f" [{part}]") }
             return out
         }
-        Address(_)             => return "address"
-        Navigate(url, replace) => return f"navigate {url} {replace}"
-        Stop                   => return "stop"
+        Address(_)       => return "address"
+        Page(s, act)     => {
+            if act < 2 { return f"navigate {s} {act == 1}" }
+            return f"element {s} {act - 1}"
+        }
+        Stop             => return "stop"
     }
 }
 
@@ -306,4 +309,16 @@ fn pad() -> Node[Draw] {
     let mut stopped = [int][]
     sends(t, [0, 0], 0, "click", "", "", 1, &stopped)
     assert(stopped == [3, 2], f"{stopped}")
+}
+
+// The commands on an element name it by its id, each with what it
+// asks: the focus, its loss, the scroll.
+@test fn the_commands_on_an_element_name_it() {
+    let cmds: List[Cmd[int]] = [focus("edit-1"), blur("edit-1"), scroll_into_view("row-9")]
+    let mut got = [string][]
+    for c in cmds {
+        assert(!c.is_none(), "an element's command asks for something")
+        got.push(kind(c))
+    }
+    assert(got == ["element edit-1 1", "element edit-1 2", "element row-9 3"], f"{got}")
 }

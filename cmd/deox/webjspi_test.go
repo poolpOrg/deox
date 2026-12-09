@@ -15,13 +15,18 @@ import (
 
 // nodeJSPIRun runs the page's module under node with the page's host,
 // as a browser would, and prints what it wrote, its code and which way
-// its tasks ran; with "nojspi" first, in an engine without JSPI.
+// its tasks ran, from the module's own import of dx.park; with "nojspi"
+// first, in an engine without JSPI.
 const nodeJSPIRun = `import { readFileSync } from "node:fs";
 if (process.argv[2] === "nojspi") delete WebAssembly.Suspending;
 const { run } = await import(new URL("./deox_host.js", import.meta.url).href);
+const wasm = readFileSync(new URL("./app.wasm", import.meta.url));
+// Which way the tasks run is the module's to say: one built with -jspi
+// imports its park, dx.park (deox_host.js).
+const jspi = WebAssembly.Module.imports(new WebAssembly.Module(wasm)).some((i) => i.module === "dx" && i.name === "park");
 try {
-  const r = await run(readFileSync(new URL("./app.wasm", import.meta.url)), { stdout: (s) => process.stdout.write(s), stderr: (s) => process.stdout.write(s) });
-  console.log("code " + r.code + " jspi " + r.jspi);
+  const r = await run(wasm, { stdout: (s) => process.stdout.write(s), stderr: (s) => process.stdout.write(s) });
+  console.log("code " + r.code + " jspi " + jspi);
 } catch (e) {
   console.log("error: " + e.message);
 }
@@ -61,6 +66,7 @@ func TestWebJSPI(t *testing.T) {
 		{"tasks.dx", "sum 96\ncode 0 jspi "},
 		{"boom.dx", "panic: a task panics"},
 		{"reverse.dx", "overwritten 0\ncode 0 jspi "},
+		{"deep.dx", "panic: stack overflow"},
 	} {
 		for _, backend := range wasmBackends {
 			for _, jspi := range []bool{false, true} {
@@ -87,7 +93,7 @@ func TestWebJSPI(t *testing.T) {
 					if c.prog == "tasks.dx" && !strings.Contains(got, way) {
 						t.Errorf("want %q:\n%s", way, got)
 					}
-					if c.prog == "boom.dx" && !strings.Contains(got, "code 134 "+way) {
+					if (c.prog == "boom.dx" || c.prog == "deep.dx") && !strings.Contains(got, "code 134 "+way) {
 						t.Errorf("want the page ended with 134, %s:\n%s", way, got)
 					}
 					if jspi && c.prog == "tasks.dx" {

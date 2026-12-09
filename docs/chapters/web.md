@@ -39,6 +39,10 @@ The module is 30 to 45% smaller gzipped (examples/todo's, 137 KB to
 saying so rather than hang. Without the flag, a page runs in every
 browser. A page of tests (`-test`) is built without it.
 
+**A recursion too deep** ends a page as `panic: stack overflow`, status
+134, on both backends; on the C backend no cleanup runs (#1431,
+docs/secrets.md, "A panic on a page").
+
 A file built for a page alone has the `_wasi` suffix, `page_wasi.dx`, or
 starts with `@build(os == "wasi")`. `deox check -target wasi/wasm32 PATH`
 checks it without building.

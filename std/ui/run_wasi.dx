@@ -106,8 +106,8 @@ fn take[M](ch: chan Sent[M], bell: js.Value, pending: mut List[In[M]]) -> bool {
 fn launch[M](cmd: Cmd[M], ch: chan Sent[M], bell: js.Value, subs: mut List[fn() -> M], routes: mut List[fn(string) -> M]) -> bool {
     let Cmd{ op } = cmd
     match own op {
-        Nothing                => return false
-        Task(f)                => {
+        Nothing          => return false
+        Task(f)          => {
             let b = bell.copy()
             discard js.promise(fn() -> Result[(), Error] {
                 let m = f()
@@ -117,7 +117,7 @@ fn launch[M](cmd: Cmd[M], ch: chan Sent[M], bell: js.Value, subs: mut List[fn() 
             })
             return false
         }
-        After(ms, m)           => {
+        After(ms, m)     => {
             let b = bell.copy()
             discard js.promise(fn() -> Result[(), Error] {
                 time.sleep(time.milliseconds(ms))
@@ -127,32 +127,36 @@ fn launch[M](cmd: Cmd[M], ch: chan Sent[M], bell: js.Value, subs: mut List[fn() 
             })
             return false
         }
-        Window(event, f)       => {
+        Window(event, f) => {
             hear_window(bell, event, subs.len())
             subs.push(f)
             return false
         }
-        Batch(cmds)            => {
+        Batch(cmds)      => {
             let mut stop = false
             for c in cmds.into_iter() {
                 if launch(c, ch, bell, &subs, &routes) { stop = true }
             }
             return stop
         }
-        Address(f)             => {
+        Address(f)       => {
             // One listener hears the window for every one of them.
             if routes.len() == 0 { hear_moved(bell) }
             routes.push(f)
             return false
         }
-        Navigate(url, replace) => {
-            if replace { dom.replace(url) } else { dom.push(url) }
+        Page(s, act)     => {
+            if act >= FOCUS {
+                after_patch(s, act)
+                return false
+            }
+            if act == REPLACE { dom.replace(s) } else { dom.push(s) }
             // The page hears nothing of an address it is given: the
             // loop is told as it is of one the reader went to.
             moved(bell)
             return false
         }
-        Stop                   => return true
+        Stop             => return true
     }
 }
 
@@ -190,14 +194,16 @@ pub fn start[A: App, M: shareable + copyable](mount: dom.Element, state: A, firs
     // The document is written by ops, a frame's changes a call
     // (ui_wasi.dx).
     let mut ops = ops_for(mount.value())
+    // The first command starts before the first render, so that what it
+    // asks of an element (ui.focus) is done once that render is shown.
+    let mut subs = [fn() -> M][]
+    let mut routes = [fn(string) -> M][]
+    let mut stopped = launch(first, ch, bell, &subs, &routes)
     ops.show(tree)
     // The events listened for, for as long as the loop runs.
     let mut names = [string][]
     heard(tree, &names)
     for name in names { hear_events(mount.value(), bell, name) }
-    let mut subs = [fn() -> M][]
-    let mut routes = [fn(string) -> M][]
-    let mut stopped = launch(first, ch, bell, &subs, &routes)
     // Whether messages were taken since the last render.
     let mut dirty = false
     while !stopped {

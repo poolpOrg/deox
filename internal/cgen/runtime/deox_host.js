@@ -922,6 +922,19 @@ export async function start(wasm, opts = {}) {
     } catch (e) {
       if (e instanceof Exit) code = e.code;
       else if (e instanceof WebAssembly.RuntimeError) code = 134; // a panic's abort, as on a system
+      else if ((e instanceof RangeError && /call stack/i.test(e.message)) || (e?.name === "InternalError" && /too much recursion/i.test(e.message))) {
+        // The engine's own call stack ran out before the program's check
+        // of its stack in linear memory did: on the C backend a
+        // recursion keeps its frames in WebAssembly's locals (#1431): a
+        // RangeError in V8 and JavaScriptCore, SpiderMonkey's
+        // InternalError "too much recursion" in Firefox. It
+        // ends as the panic the check would have made, with no cleanup:
+        // the engine threw the frames away, so no drop, onexit, guard's
+        // release or wipe of a secret ran, as none does where a native
+        // program dies of a signal.
+        write[2]("panic: stack overflow\n(the engine's call stack ran out: no cleanup ran)\n");
+        code = 134;
+      }
       else throw e;
     } finally {
       ended = true;
@@ -941,9 +954,7 @@ export async function start(wasm, opts = {}) {
       }
     };
     walk(root, "");
-    // jspi: whether the tasks ran through the browser's JSPI (deox web
-    // -jspi) rather than through Asyncify.
-    return { code, files, jspi };
+    return { code, files };
   })();
   await waiting;
   return { exports: jsExports, done };
