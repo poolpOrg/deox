@@ -653,23 +653,29 @@ job_blas() {
 # The pads' call form on real aarch64: Android arm64 takes it (deox.h
 # defines DX_PADS_INLINE on Linux but Android), and no Android arm64
 # machine runs in CI, while Linux arm64, which runs natively, takes the
-# inline form. -DDX_PADS_CALLS asks deox.h for the calls on Linux: the
-# pads' migration test in internal/cgen and std/runtime and std/task, built by
-# the C backend. Not by the LLVM one: its IR chooses the inline asm or
-# the calls in the compiler, by target (padSlotAsm), and the flag does
-# not reach it, so an LLVM build here would be the inline IR over a
-# runtime of calls, which no target ships. A step of the Linux arm64
-# job's first shard; it runs on any host. About a minute.
+# inline form. -DDX_PADS_CALLS asks for the calls on Linux, from deox.h
+# for the C and from the compiler for the IR (cgen.PadsCallsIn, #1503):
+# internal/cgen's pad tests, which check which form each build took
+# (TestPadMigration on both backends, TestPadAsmAssembles), and
+# std/runtime and std/task on each backend clang is there for. A step
+# of the Linux arm64 job's first shard; it runs on any host. About a
+# minute.
 job_pads_calls() {
-	local driver p failed=""
+	local driver b p failed=""
 	export DEOX_CFLAGS="-DDX_PADS_CALLS${DEOX_CFLAGS:+ $DEOX_CFLAGS}"
 	echo "+ DEOX_CFLAGS='$DEOX_CFLAGS' on $(uname -m)" >&2
-	go test -count=1 ./internal/cgen -run '^TestPadMigration$/^c$' -v 2>&1 | tee test-pads-calls.log | grep -E -- '^\s*--- |^(ok|FAIL)\s' || true
+	go test -count=1 ./internal/cgen -run '^(TestPadMigration|TestPadAsmAssembles|TestPadsCallsIn)$' -v 2>&1 | tee test-pads-calls.log | grep -E -- '^\s*--- |^(ok|FAIL)\s' || true
 	grep -q -E '^ok\s' test-pads-calls.log || failed="$failed internal/cgen"
 	driver=$(build_driver)
-	for p in std/runtime std/task; do
-		echo "+ $driver test -backend=c $p" >&2
-		"$driver" test -backend=c "$p" || failed="$failed $p"
+	for b in c llvm; do
+		if [ "$b" = llvm ] && ! command -v clang > /dev/null 2>&1; then
+			echo "no clang here: the LLVM backend is not run" >&2
+			continue
+		fi
+		for p in std/runtime std/task; do
+			echo "+ $driver test -backend=$b $p" >&2
+			"$driver" test -backend="$b" "$p" || failed="$failed $p($b)"
+		done
 	done
 	if [ -n "$failed" ]; then
 		echo "failed with the pads' calls:$failed" >&2
