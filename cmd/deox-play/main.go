@@ -946,6 +946,12 @@ func (s *server) health(w http.ResponseWriter, r *http.Request) {
 		if failed := readCommit(filepath.Join(dir, "SELFUPDATE_FAILED")); failed != "" {
 			fmt.Fprintf(&b, "deploy_failed %s\n", failed)
 		}
+		// The commit setup.sh last ran from, which the self-update
+		// leaves alone: what only setup.sh installs (nginx's sites and
+		// the rest) is what deploy/ held there.
+		if setup := readCommit(filepath.Join(dir, "SETUP")); setup != "" {
+			fmt.Fprintf(&b, "setup %s\n", setup)
+		}
 		if _, err := os.Stat(filepath.Join(dir, "PIN")); err == nil {
 			b.WriteString("deploy_pinned\n")
 		}

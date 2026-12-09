@@ -53,12 +53,17 @@ the server, and builds the playground.
   units under `systemd/` and the journal's cap follow main's `deploy/`
   a few minutes after a commit that changes them has passed CI.
   `/opt/deox/DEPLOY` holds the commit they were installed from, and
-  `htdocs/live.py` reports it as "server deploy": stale when `deploy/`
-  there is neither main's nor that of the last commit CI passed (or a
+  `htdocs/live.py` reports it as "server deploy": stale when those files
+  there are neither main's nor those of the last commit CI passed (or a
   newer one) ten minutes after CI passed it.
 - **The rest of the configuration** here, the packages, the firewall,
   nginx, the certificate and the users: run `setup.sh` again (above).
-  Nothing else changes them. nginx's sites compress the playground's
+  Nothing else changes them. `setup.sh` records the commit it ran from
+  in `/opt/deox/SETUP` as well, which the self-update leaves alone, and
+  `live.py` reports it as "server setup": stale, naming the files,
+  when what only `setup.sh` installs has changed on main since, and
+  MISSING on a server where `setup.sh` has not run since it began to
+  record one. nginx's sites compress the playground's
   modules (`application/wasm`, a third of their size) and the site's
   text for a client that asks.
 
@@ -126,8 +131,11 @@ build is in place, and in `/opt/deox/FAILED`, the commit of a build
 that did not compile a hello world. It finds the two files beside the
 directory of its own binary, or where `-revision` says. `/api/health`
 states, after `ok`, what is free on the disk that holds them
-(`free_mib`) and the commit in `DEPLOY` (`deploy`), which `live.py`
-reports as "server disk" and "server deploy".
+(`free_mib`), the commit in `DEPLOY` (`deploy`) and the one in `SETUP`
+(`setup`), which `live.py` reports as "server disk", "server deploy"
+and "server setup". A commit the server names that a shallow checkout,
+as CI's, does not hold, `live.py` fetches by deepening it, 100 of main's
+commits at a time up to 1,000, and past that it cannot tell.
 
 "server deploy" compares `DEPLOY` with main's head, and, when `deploy/`
 differs there, with CI's last green commit, which it asks GitHub's API

@@ -204,9 +204,12 @@ mkdir -p "$tmp/rec/root"
 run "$tmp/rec" 5000 record-deploy "$tmp/shallow/deploy" >"$tmp/out" 2>&1 || fail "record-deploy failed: $(cat "$tmp/out")"
 [ "$(cat "$tmp/rec/root/DEPLOY" 2>/dev/null)" = "$c2" ] ||
 	fail "record-deploy in a shallow clone wrote $(cat "$tmp/rec/root/DEPLOY" 2>/dev/null), want HEAD $c2"
+[ "$(cat "$tmp/rec/root/SETUP" 2>/dev/null)" = "$c2" ] ||
+	fail "record-deploy wrote SETUP $(cat "$tmp/rec/root/SETUP" 2>/dev/null), want HEAD $c2"
 mkdir -p "$tmp/copy/deploy"
 run "$tmp/rec" 5000 record-deploy "$tmp/copy/deploy" >"$tmp/out" 2>&1 || fail "record-deploy of a copy failed: $(cat "$tmp/out")"
 [ ! -e "$tmp/rec/root/DEPLOY" ] || fail "record-deploy of a copy that is no checkout left DEPLOY"
+[ ! -e "$tmp/rec/root/SETUP" ] || fail "record-deploy of a copy that is no checkout left SETUP"
 
 # 11. live.py's "server deploy": ok where deploy/ at the recorded commit
 # is main's, though the commits differ. Where it is not: ok where it is
@@ -232,8 +235,12 @@ echo side >"$g/deploy/deox-sandbox"
 git -C "$g" -c user.name=t -c user.email=t@t.invalid commit -q -am 'deploy: side'
 cs=$(git -C "$g" rev-parse HEAD)
 git -C "$g" checkout -q main
+# Two checkouts one commit deep, as CI's is fifty, for live.py to deepen.
+mkdir -p "$tmp/shallow-live"
+git clone -q --depth 1 "file://$g" "$tmp/shallow-live/a"
+git clone -q --depth 1 "file://$g" "$tmp/shallow-live/b"
 if command -v python3 >/dev/null 2>&1; then
-	python3 -I - "$here/../htdocs" "$g" "$c1" "$c2" "$c3" "$c4" "$c5" "$cs" >"$tmp/out" 2>&1 <<'EOF2' || fail "live.py's server deploy: $(cat "$tmp/out")"
+	python3 -I - "$here/../htdocs" "$g" "$c1" "$c2" "$c3" "$c4" "$c5" "$cs" "$tmp/shallow-live" >"$tmp/out" 2>&1 <<'EOF2' || fail "live.py's server deploy: $(cat "$tmp/out")"
 import sys, time
 sys.path.insert(0, sys.argv[1])
 import live
@@ -270,12 +277,44 @@ got = check(c3, c4, green(c1))  # setup.sh from a newer checkout
 assert got.startswith("ok ") and "newer than " + c1[:8] in got, got
 got = check(cs, c4, green(c1))  # after c1, but not main's: replaced
 assert got.startswith("STALE ") and "a deploy/ that main never had" in got, got
-got = check(c4, c5, green(c5, ago=60))  # setup.sh's alone, no grace
-assert got.startswith("STALE ") and "does not install deploy/nginx/site.conf" in got and "setup.sh" in got, got
+got = check(c4, c5, green(c5, ago=60))  # setup.sh's alone: not the self-update's to judge
+assert got.startswith("ok "), got
+def setup(have, head, root=None, **opts):
+    rep = Rep()
+    o = type("O", (), dict({"main": "origin/main"}, **opts))()
+    saved = live.ROOT
+    if root:
+        live.ROOT = root
+    try:
+        live.server_setup(rep, o, {"setup": have} if have else {}, head)
+    except live.CannotTell as e:
+        return "CANNOT " + str(e)
+    finally:
+        live.ROOT = saved
+    return rep.lines[0]
+got = setup(None, c5)  # setup.sh has not run since it records SETUP
+assert got.startswith("MISSING ") and "setup.sh" in got, got
+got = setup(c4, c5)
+assert got.startswith("STALE ") and "deploy/nginx/site.conf" in got and "setup.sh" in got, got
+got = setup(c5, c5)
+assert got.startswith("ok "), got
+got = setup(c1, c4)  # deox-sandbox changed, but the self-update installs it
+assert got.startswith("ok "), got
+got = setup(cs, c5)  # not main's, and behind it
+assert got.startswith("STALE ") and "deploy/nginx/site.conf" in got, got
+# A shallow checkout, as CI's: deepened until it holds the commit.
+shallow = sys.argv[9]
+got = setup(c1, c5, root=shallow + "/a")
+assert got.startswith("STALE ") and "deploy/nginx/site.conf" in got, got
+assert live.git("rev-parse", "--is-shallow-repository") is not None
+# Past the bound: cannot tell, and says how far it looked.
+live.DEEPEN_STEP, live.DEEPEN_MAX = 1, 2
+got = setup(c1, c5, root=shallow + "/b")
+assert got.startswith("CANNOT ") and "main's last 3 commits" in got, got
 got = check(c1, c4, no_answer)
 assert got.startswith("CANNOT ") and "status 403" in got, got
 got = check(c1, c4, green("0123456789abcdef0123456789abcdef01234567"))
-assert got.startswith("CANNOT ") and "not in this checkout" in got, got
+assert got.startswith("CANNOT ") and "does not hold" in got, got
 got = check("0123456789abcdef0123456789abcdef01234567", c3)
 assert got.startswith("CANNOT "), got
 got = check("", c3)
@@ -364,7 +403,9 @@ selfup >"$tmp/out" 2>&1
 # restarted; DEPLOY names the commit, and the journal has one line.
 rm -f "$su/root/SELFUPDATE_ASKED"
 echo "$head" >"$su/green.sha"
+echo 6b09f13b47dea39a768b56c72f79b5da5b9de827 >"$su/root/SETUP"
 selfup >"$tmp/out" 2>&1 || fail "the self-update failed: $(cat "$tmp/out")"
+[ "$(cat "$su/root/SETUP")" = 6b09f13b47dea39a768b56c72f79b5da5b9de827 ] || fail "the self-update changed SETUP"
 cmp -s "$su/main/deploy/deox-sandbox" "$su/root/bin/deox-sandbox" || fail "the sandbox is not main's after the self-update"
 cmp -s "$su/main/deploy/systemd/deox-site.timer" "$su/etc/systemd/system/deox-site.timer" || fail "the timer is not main's"
 [ "$(cat "$su/root/DEPLOY" 2>/dev/null)" = "$head" ] || fail "DEPLOY is not the commit installed from"
