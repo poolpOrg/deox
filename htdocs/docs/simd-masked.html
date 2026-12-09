@@ -269,9 +269,84 @@ LLVM backend's wrapper copied 2 KB at each call.</li>
 <p><strong>Tests.</strong> paths_test runs every length from 0 to 1600, under the
 six CPU masks. objdump shows the loads as <code>vmovdqu8</code> under a k
 register, zeroing.</p>
-<p><strong>Effect at 1400 bytes, AES-128 on Zen 5.</strong> <code>seal_to</code> goes from 947
-to 707 cycles on C, 1.13 times OpenSSL's 626. At 511 bytes it goes
-from 891 to 534.</p>
+<p><strong>Effect.</strong> AES-128, in cycles a call, before and after #1381, and
+after as a ratio to OpenSSL's:</p>
+<table>
+<thead>
+<tr><th></th><th style="text-align:right">bytes</th><th style="text-align:right">OpenSSL</th><th style="text-align:right">C, before</th><th style="text-align:right">C, after</th><th style="text-align:right">LLVM, before</th><th style="text-align:right">LLVM, after</th><th style="text-align:right">C ÷ OpenSSL</th><th style="text-align:right">LLVM ÷ OpenSSL</th></tr>
+</thead>
+<tbody>
+<tr><td><code>seal</code></td><td style="text-align:right">64</td><td style="text-align:right">270</td><td style="text-align:right">316</td><td style="text-align:right">326</td><td style="text-align:right">268</td><td style="text-align:right">270</td><td style="text-align:right">1.21</td><td style="text-align:right">1.00</td></tr>
+<tr><td><code>seal</code></td><td style="text-align:right">300</td><td style="text-align:right">382</td><td style="text-align:right">715</td><td style="text-align:right">594</td><td style="text-align:right">775</td><td style="text-align:right">584</td><td style="text-align:right">1.55</td><td style="text-align:right">1.53</td></tr>
+<tr><td><code>seal</code></td><td style="text-align:right">511</td><td style="text-align:right">391</td><td style="text-align:right">937</td><td style="text-align:right">581</td><td style="text-align:right">999</td><td style="text-align:right">563</td><td style="text-align:right">1.49</td><td style="text-align:right">1.44</td></tr>
+<tr><td><code>seal</code></td><td style="text-align:right">1400</td><td style="text-align:right">624</td><td style="text-align:right">1,103</td><td style="text-align:right">874</td><td style="text-align:right">1,138</td><td style="text-align:right">871</td><td style="text-align:right">1.40</td><td style="text-align:right">1.40</td></tr>
+<tr><td><code>seal_to</code></td><td style="text-align:right">64</td><td style="text-align:right">270</td><td style="text-align:right">242</td><td style="text-align:right">242</td><td style="text-align:right">224</td><td style="text-align:right">224</td><td style="text-align:right">0.90</td><td style="text-align:right">0.83</td></tr>
+<tr><td><code>seal_to</code></td><td style="text-align:right">300</td><td style="text-align:right">382</td><td style="text-align:right">653</td><td style="text-align:right">498</td><td style="text-align:right">728</td><td style="text-align:right">492</td><td style="text-align:right">1.30</td><td style="text-align:right">1.29</td></tr>
+<tr><td><code>seal_to</code></td><td style="text-align:right">511</td><td style="text-align:right">391</td><td style="text-align:right">880</td><td style="text-align:right">525</td><td style="text-align:right">956</td><td style="text-align:right">530</td><td style="text-align:right">1.34</td><td style="text-align:right">1.36</td></tr>
+<tr><td><code>seal_to</code></td><td style="text-align:right">1400</td><td style="text-align:right">624</td><td style="text-align:right">943</td><td style="text-align:right">697</td><td style="text-align:right">1,028</td><td style="text-align:right">722</td><td style="text-align:right">1.12</td><td style="text-align:right">1.16</td></tr>
+<tr><td><code>open</code></td><td style="text-align:right">64</td><td style="text-align:right">230</td><td style="text-align:right">326</td><td style="text-align:right">324</td><td style="text-align:right">248</td><td style="text-align:right">244</td><td style="text-align:right">1.41</td><td style="text-align:right">1.06</td></tr>
+<tr><td><code>open</code></td><td style="text-align:right">300</td><td style="text-align:right">319</td><td style="text-align:right">735</td><td style="text-align:right">638</td><td style="text-align:right">730</td><td style="text-align:right">601</td><td style="text-align:right">2.00</td><td style="text-align:right">1.88</td></tr>
+<tr><td><code>open</code></td><td style="text-align:right">511</td><td style="text-align:right">346</td><td style="text-align:right">990</td><td style="text-align:right">624</td><td style="text-align:right">926</td><td style="text-align:right">611</td><td style="text-align:right">1.80</td><td style="text-align:right">1.77</td></tr>
+<tr><td><code>open</code></td><td style="text-align:right">1400</td><td style="text-align:right">568</td><td style="text-align:right">1,118</td><td style="text-align:right">937</td><td style="text-align:right">1,068</td><td style="text-align:right">919</td><td style="text-align:right">1.65</td><td style="text-align:right">1.62</td></tr>
+<tr><td><code>open_to</code></td><td style="text-align:right">64</td><td style="text-align:right">230</td><td style="text-align:right">264</td><td style="text-align:right">263</td><td style="text-align:right">202</td><td style="text-align:right">198</td><td style="text-align:right">1.14</td><td style="text-align:right">0.86</td></tr>
+<tr><td><code>open_to</code></td><td style="text-align:right">300</td><td style="text-align:right">319</td><td style="text-align:right">692</td><td style="text-align:right">558</td><td style="text-align:right">678</td><td style="text-align:right">521</td><td style="text-align:right">1.75</td><td style="text-align:right">1.63</td></tr>
+<tr><td><code>open_to</code></td><td style="text-align:right">511</td><td style="text-align:right">346</td><td style="text-align:right">939</td><td style="text-align:right">590</td><td style="text-align:right">876</td><td style="text-align:right">554</td><td style="text-align:right">1.71</td><td style="text-align:right">1.60</td></tr>
+<tr><td><code>open_to</code></td><td style="text-align:right">1400</td><td style="text-align:right">568</td><td style="text-align:right">982</td><td style="text-align:right">786</td><td style="text-align:right">948</td><td style="text-align:right">748</td><td style="text-align:right">1.38</td><td style="text-align:right">1.32</td></tr>
+</tbody>
+</table>
+<p><strong>How these were measured.</strong> On 2026-12-09, on the AMD Ryzen AI
+Max+ 395 of bench/RESULTS.md (Zen 5, VAES and VPCLMULQDQ on 512-bit
+registers), against OpenSSL 3.6.5 on the same machine. Each figure is
+user cycles a call: <code>perf stat</code>'s <code>cycles:u</code> over a run of 300 ms,
+scaled by the program's own nanoseconds a call over the run's
+task-clock.</p>
+<ul>
+<li><strong>The load gate:</strong> each run began only once the 1-minute load
+average was under 8. The runs were taken at 1.2 to 7.1.</li>
+<li><strong>The minimum of five runs,</strong> the builds taken in turn. Two cells
+have four: AES-128 <code>seal</code> at 64 bytes, OpenSSL's and the C build's
+before, whose first runs began above the gate and are left out. Of
+the five runs, the second-lowest is within 0.3% of the lowest for
+half the cells and within 5.2% for all.</li>
+<li><strong>deox:</strong> <code>deox build -O</code> on the C backend (gcc 16.2) and on the
+LLVM backend (clang 23.1), at #1381's merge (66c18b0f4, "after")
+and at its parent (c99486fee, "before"). <code>aesgcm.Cipher</code> with a 12-byte nonce
+and no associated data. <code>seal</code> and <code>open</code> return a new string;
+<code>seal_to</code> and <code>open_to</code> append to one the caller keeps and cuts back
+at each call.</li>
+<li><strong>OpenSSL:</strong> EVP's init with the nonce, update, final and tag, on a
+context made once, as bench/crypto/c/crypto.c does. It writes into
+the caller's buffer, so its one figure for each direction is set
+against both forms.</li>
+</ul>
+<p>docs/hwcrypto.md's "Where AES-GCM stands after #1381" has the same
+run's AES-256 figures and its 16 KiB and 1 MiB rows.</p>
+<p><strong>What it gained.</strong> Between whole turns, 1.15 to 1.8 times on both
+backends: <code>seal_to</code> at 511 bytes from 880 to 525 cycles on C, at
+1400 from 943 to 697. At 64 bytes, a message the tail does not
+take, nothing moves.</p>
+<p><strong>What is still left.</strong></p>
+<ul>
+<li><strong>From 300 to 1400 bytes:</strong> <code>seal_to</code> is 1.12 to 1.36 times
+OpenSSL, <code>open_to</code> 1.32 to 1.75. <code>seal</code> and <code>open</code> add 30 to 180
+cycles for the new string and the <code>Result</code> (docs/hwcrypto.md,
+step 4).</li>
+<li><strong>At 64 bytes:</strong> <code>seal_to</code> is under OpenSSL on both backends (0.83
+to 0.90), and <code>open_to</code> under it on LLVM (0.86); on C, <code>open_to</code>
+is 1.14 and <code>seal</code> and <code>open</code> 1.21 and 1.41.</li>
+<li><strong>Open at 16 KiB and 1 MiB is slower after #1381:</strong> AES-128
+<code>open</code> and <code>open_to</code> by 5 to 16%, AES-256's by 1 to 10%. On C,
+AES-128 <code>open</code> goes from 3,520 to 4,023 cycles at 16 KiB (+14%)
+and from 209,045 to 235,484 at 1 MiB (+13%). These lengths are
+whole turns, so it is open512 itself. Its instructions a call grow
+3% (11,833 to 12,191 at 16 KiB on C), and its stores of vector
+registers to the stack go from 24 to 63 in the object. The likely
+cause is the copies of the keys and powers, kept in memory now that
+the wipes take their addresses; that is not yet confirmed. Seal at
+those lengths moves by 4% or less. The exception is AES-128 <code>seal</code>
+at 1 MiB on LLVM, from 192,096 to 215,216, where <code>seal_to</code> goes
+from 192,022 to 190,285. That is not explained yet.</li>
+</ul>
 </li>
 </ol>
 <h2 id="what-was-not-built"><a href="#what-was-not-built">What was not built</a></h2>
