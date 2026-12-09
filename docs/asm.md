@@ -1108,6 +1108,61 @@ examples: PendSV on the M33, which pushes r4 to r11, the return word
 and one word more before its call, and the machine timer's entry on
 riscv32.
 
+### Floating point in an entry
+
+What an entry saves of the floating-point registers, per architecture
+(#1057 step 5). The compiler adds nothing: the entry is written as it
+runs.
+
+- **Cortex-M33** (and any Cortex-M with a unit: `-mfloat-abi=hard`).
+  The core saves `s0` to `s15` and FPSCR itself, lazily: on entry it
+  leaves room for them where the interrupted code had used the unit,
+  and fills it only when the handler first touches one. Bit 4 of the
+  return word in `lr`, clear, says it had. A switch keeps `s16` to
+  `s31`, which a function keeps, with the other registers it saves:
+
+  ```
+  "tst lr, #0x10"
+  "it eq"
+  "vpusheq {{s16-s31}}"
+  "push {{r4-r11, lr}}"
+  ...  the switch: the other context's stack
+  "pop {{r4-r11, lr}}"
+  "tst lr, #0x10"
+  "it eq"
+  "vpopeq {{s16-s31}}"
+  "bx lr"
+  ```
+
+  Each context keeps its own return word, so a context that never
+  used the unit is resumed with no `vpop`. A context's first frame
+  gives `0xFFFFFFF9`, bit 4 set. The `vpush` of the first context that
+  used the unit is the handler's first touch, which makes the core
+  fill the room it left first. All of this rests on FPCCR.ASPEN being
+  1, its value at reset, which the boards leave: with it 0 the core
+  never stacks the unit's registers and bit 4 is always set, and the
+  entry would have to save `s0` to `s15` and FPSCR itself.
+- **riscv32** (the ESP32-C3's and qemu's virt targets): built with
+  `-march=rv32imc` or `rv32imac`, soft float. A float lives in the
+  integer registers, which the entry saves already, so there is
+  nothing more to save. A hard-float riscv32 (`F` or `D`, which no
+  target here has) would save `ft0` to `ft11`, `fa0` to `fa7` and
+  `fcsr` in the entry and `fs0` to `fs11` in a switch, testing
+  `mstatus.FS` (not off, not clean) where the M33 tests bit 4.
+- **amd64, arm64, riscv64** (the boot kernels): the boot test's three
+  entries save what a handler may change, with `fxsave` on amd64, `q0`
+  to `q7` and `q16` to `q31` on arm64, and `ft0` to `ft11` and `fa0` to
+  `fa7` on riscv64. A switch between contexts there would also keep
+  what a function keeps (`d8` to `d15` on arm64, `fs0` to `fs11` on
+  riscv64), as the M33's does.
+
+cmd/deox/testdata/freestanding/irqswitchfp is the M33's: two contexts
+each keep eight `f32` sums live across a call, in `s16` to `s31`, and
+check them every round while the timer switches them about 600
+times. With the `vpush` and `vpop` taken out of its PendSV, 281 to 283
+rounds come out wrong; with them, none (`TestCortexMBlink`, both
+backends).
+
 ### Targets
 
 Each architecture inline assembly has: `amd64`, `arm64`, `riscv64`,
