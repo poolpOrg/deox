@@ -29,21 +29,31 @@ struct Live {
     added: List[string]
     note: string
     report: string
+    // The messages of page_wasi.js's acts handled, shown so that the
+    // page waits for the render that follows them, not for a time.
+    seen: int
 }
 
 @noblock
 fn (s: mut Live) update(m: Msg) -> ui.Cmd[Msg] {
     match m {
-        Draft(text)  => s.draft = text
+        Draft(text)  => {
+            s.draft = text
+            s.seen += 1
+        }
         Add          => {
             if s.draft != "" { s.added.push(s.draft) }
             s.draft = ""
+            s.seen += 1
         }
         // The box stays off and the select on "a": their messages
-        // change nothing.
-        Tick         => { }
-        Picked       => { }
-        Note(text)   => s.note = text
+        // change nothing but the count.
+        Tick         => s.seen += 1
+        Picked       => s.seen += 1
+        Note(text)   => {
+            s.note = text
+            s.seen += 1
+        }
         Go           => {
             unsafe { act() }
         }
@@ -75,6 +85,7 @@ fn (s: Live) view() -> ui.Node[Msg] {
         ui.input([ui.id("note"), ui.value(s.note), ui.on_input(fn(t) => Msg.Note(text: t))]),
         ui.input([ui.id("report-in"), ui.on_input(fn(t) => Msg.Report(text: t))]),
         ui.p([ui.id("added")], [ui.text(strings.join(s.added, "|"))]),
+        ui.p([ui.id("seen")], [ui.text(f"{s.seen}")]),
     ])
 }
 
@@ -83,7 +94,7 @@ fn main() {
     mount.set_attr("id", "app")
     dom.body().append(mount)
     let first = ui.batch([ui.task(fn() => Msg.Go), ui.after(10000, Msg.Late)])
-    let end = ui.start(mount, Live{ draft: "", added: [string][], note: "", report: "" }, first)
+    let end = ui.start(mount, Live{ draft: "", added: [string][], note: "", report: "", seen: 0 }, first)
     let report = dom.create("p")
     report.set_attr("id", "report")
     report.set_text(f"{end.report} added={strings.join(end.added, "|")}")
