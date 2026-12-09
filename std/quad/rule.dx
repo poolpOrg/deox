@@ -67,10 +67,10 @@ fn legendre(n: int, z: float) -> (float, float) {
 }
 
 /// The rule's nodes on [-1, 1], ascending.
-pub fn (r: Rule) nodes() -> borrow []float => r.x[..]
+pub fn (r: Rule) nodes() -> []float => r.x[..]
 
 /// The rule's weights, which sum to 2.
-pub fn (r: Rule) weights() -> borrow []float => r.w[..]
+pub fn (r: Rule) weights() -> []float => r.w[..]
 
 /// The rule applied to f on [a, b], as SciPy's fixed_quad: the nodes
 /// mapped to (b - a)(x + 1)/2 + a, and the weighted sum times

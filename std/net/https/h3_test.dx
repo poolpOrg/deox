@@ -25,7 +25,7 @@ fn serve_all_task(l: tls.Listener, q: quic.Listener, h: Versions) {
     let g = task.group()
     let mut listeners = Some((l, q))
     let h = site
-    g.start(fn() { if let Some((l, q)) = listeners.take() { serve_all_task(l, q, h) } })
+    g.start(fn() { if let Some((ln, qln)) = listeners.take() { serve_all_task(ln, qln, h) } })
     let base = f"https://localhost:{port}"
 
     // HTTP/1.1, told where HTTP/3 is.
@@ -87,7 +87,7 @@ fn serve_all_task(l: tls.Listener, q: quic.Listener, h: Versions) {
     let g = task.group()
     let mut listeners = Some((l, q))
     let h = site
-    g.start(fn() { if let Some((l, q)) = listeners.take() { serve_all_task(l, q, h) } })
+    g.start(fn() { if let Some((ln, qln)) = listeners.take() { serve_all_task(ln, qln, h) } })
     let base = f"https://localhost:{port}"
     // The public internet, and this test's server as the one exception.
     let mut local = net.allow_public()
@@ -160,7 +160,7 @@ fn serve_all_task(l: tls.Listener, q: quic.Listener, h: Versions) {
     let g = task.group()
     let mut listeners = Some((l, q))
     let h = site
-    g.start(fn() { if let Some((l, q)) = listeners.take() { serve_all_task(l, q, h) } })
+    g.start(fn() { if let Some((ln, qln)) = listeners.take() { serve_all_task(ln, qln, h) } })
     let base = f"https://localhost:{port}"
     let mut local = net.allow_public()
     local.allow.push(net.parse_prefix("127.0.0.1") or panic("127.0.0.1"))
@@ -194,7 +194,7 @@ fn serve_alt(l: tls.Listener, h: AltSvc[Versions]) {
     let alt = AltSvc[Versions]{ inner: site, value: alt_svc_value(hole.addr()) }
     let g = task.group()
     let mut listener = Some(l)
-    g.start(fn() { if let Some(l) = listener.take() { serve_alt(l, alt) } })
+    g.start(fn() { if let Some(ln) = listener.take() { serve_alt(ln, alt) } })
     let base = f"https://localhost:{port}"
     let mut c = trusting(dir)?
     c.http3_timeout = 300 * time.millisecond
@@ -252,7 +252,7 @@ fn serve_alt(l: tls.Listener, h: AltSvc[Versions]) {
         let alt = AltSvc[Versions]{ inner: site, value: value }
         let g = task.group()
         let mut listener = Some(l)
-        g.start(fn() { if let Some(l) = listener.take() { serve_alt(l, alt) } })
+        g.start(fn() { if let Some(ln) = listener.take() { serve_alt(ln, alt) } })
         let mut c = trusting(dir)?
         assert(c.get(f"https://localhost:{port}/")?.status == 200, value)
         c.close()
@@ -308,7 +308,7 @@ fn serve_alt(l: tls.Listener, h: AltSvc[Versions]) {
     let g = task.group()
     let mut listeners = Some((l, q))
     let h = site
-    g.start(fn() { if let Some((l, q)) = listeners.take() { serve_all_task(l, q, h) } })
+    g.start(fn() { if let Some((ln, qln)) = listeners.take() { serve_all_task(ln, qln, h) } })
     let base = f"https://localhost:{port}"
     // The timeout: a request the server holds past it.
     let mut c = trusting(dir)?

@@ -171,11 +171,9 @@ struct Keyed {
     assert(sorted, "still sorted after removals")
 }
 
+// A stored closure changes its own copy, and reading the variable after
+// it is refused (#1416): internal/checker/testdata/err/closurecopy.dx.
 @test fn closures_write_their_captures() {
-    let mut n = 0
-    let bump = fn(k: int) { n += k }
-    bump(2)
-    assert(n == 0, "a stored closure captured its own copy")
     let mut m = 0
     fold(range(0, 4), 0, fn(acc, x) => { m += x; acc })
     assert(m == 6, "a passed closure writes the variable")

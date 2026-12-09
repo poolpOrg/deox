@@ -22,7 +22,7 @@ fn hello_with(min_ping: time.Duration) -> (ClientConn, string, task.Group) {
     cfg.limits.min_ping_interval = min_ping
     let g = task.group()
     let mut listener = Some(l)
-    g.start(fn() { if let Some(l) = listener.take() { serve_hello(l, cfg) } })
+    g.start(fn() { if let Some(ln) = listener.take() { serve_hello(ln, cfg) } })
     let conn = net.dial(addr) or panic("dial")
     return (connect(conn, client()), f"http://{addr}", g)
 }

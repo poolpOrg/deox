@@ -64,7 +64,7 @@ fn open_canned(c: Client, reply: string) -> string {
     }
     let status = resp.status
     return match resp.text() {
-        Ok(text) => f"{status} {text}"
+        Ok(body) => f"{status} {body}"
         Err(e)   => e.message()
     }
 }
@@ -87,8 +87,8 @@ fn open_canned(c: Client, reply: string) -> string {
     let g = task.group()
     let mut listener = Some(l)
     g.start(fn() {
-        if let Some(l) = listener.take() {
-            discard serve_fn(l, fn(req: Request) -> Response {
+        if let Some(ln) = listener.take() {
+            discard serve_fn(ln, fn(req: Request) -> Response {
                 if req.path() == "/old" { return redirect(302, "/new") }
                 return response(200, "at " + req.path())
             })

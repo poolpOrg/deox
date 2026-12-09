@@ -17,7 +17,7 @@ fn total(f: frame.Frame) -> Result[i64, frame.Error] {
     return Ok(sum)
 }
 
-fn first_qty(c: frame.Column) -> borrow []i64 {
+fn first_qty(c: frame.Column) -> []i64 {
     return c.i64s()
 }
 

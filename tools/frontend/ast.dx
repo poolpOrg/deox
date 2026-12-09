@@ -1489,7 +1489,7 @@ pub struct InterfaceDecl {
     pub pub_: bool
     pub name: string
     pub type_params: List[TypeParam]
-    pub assoc_types: List[string]
+    pub assoc_types: List[TypeParam]
     pub methods: List[FuncDecl]
     pub end: Pos
 }
@@ -1503,7 +1503,7 @@ pub fn InterfaceDecl.empty() -> InterfaceDecl {
         pub_: false,
         name: "",
         type_params: [TypeParam][],
-        assoc_types: [string][],
+        assoc_types: [TypeParam][],
         methods: [FuncDecl][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
@@ -1516,6 +1516,7 @@ fn (n: InterfaceDecl) walk_lines(s: mut Span) {
     s.see(n.at.line)
     for c in n.attrs { c.walk_lines(&s) }
     for c in n.type_params { c.walk_lines(&s) }
+    for c in n.assoc_types { c.walk_lines(&s) }
     for c in n.methods { c.walk_lines(&s) }
     s.see(n.end.line)
 }
@@ -1560,7 +1561,7 @@ fn (n: InterfaceDecl) dump(depth: int, sb: mut string) {
         sb.push("[")
         for e0 in n.assoc_types {
             line(&sb, (depth + 1) + 1)
-            sb.push(go_quote(e0))
+            e0.dump((depth + 1) + 1, &sb)
         }
         sb.push("]")
     }

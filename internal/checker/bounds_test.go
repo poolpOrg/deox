@@ -114,11 +114,11 @@ fn passed(n: int) -> int {
     return 0
 }
 fn bump(i: mut int) { i += 1 }
+fn call(f: fn()) { f() }
 fn closure(xs: List[int]) -> int {
     let mut i: int = 0
-    let f = fn() { i += 100 }
     if i < xs.len() {
-        f()
+        call(fn() { i += 100 })
         return xs[i]                            // checked
     }
     return 0

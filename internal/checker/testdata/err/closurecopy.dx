@@ -1,0 +1,71 @@
+// A stored closure keeps its own copy of what it captures, so what it
+// changes is not seen outside it (SPEC §2.9). Changing that copy and
+// then reading the variable outside, after the closure, reads as if
+// the closure had changed it: refused (#1416). Five browser-test pages
+// collected their failures so, and their checks could never fail.
+
+fn check(want: string, got: string, fail: fn(string)) {
+    if want != got => fail(f"{want} != {got}")
+}
+
+fn twice(f: fn()) {
+    f()
+    f()
+}
+
+fn main() {
+    // The pages' shape: the closure is stored, wrong is read after it.
+    let mut wrong = [string][]
+    let mut expect = fn(s: string) { wrong.push(s) }  // ERROR "wrong is changed inside this closure, which keeps its own copy of it (the closure is stored, not passed to a borrowed parameter), and read at line 21 after it, where the change is not seen; pass the closure where it is called (a borrowed fn parameter), keep the state in a ref mut value both read, or have the closure return what it computes"
+    check("a", "b", expect)
+    if wrong.len() > 0 => println("failed")
+
+    // The prelude's own test of the rule, as it was written.
+    let mut n = 0
+    let bump = fn(k: int) { n += k }  // ERROR "n is changed inside this closure, which keeps its own copy of it"
+    bump(2)
+    assert(n == 0, "a stored closure captured its own copy")
+
+    // Read after inside a closure passed where it is called, which
+    // reads the variable where it lies.
+    let mut fails = 0
+    let mut fail = fn() { fails += 1 }  // ERROR "fails is changed inside this closure, which keeps its own copy of it (the closure is stored, not passed to a borrowed parameter), and read at line 34 after it"
+    fail()
+    twice(fn() { println(f"{fails}") })
+
+    // In a loop: the read before the closure runs after it, in the
+    // next round.
+    let mut seen_all = [int][]
+    for i in 0..3 {
+        if seen_all.len() > 1 => println("two seen")
+        let mut note = fn() { seen_all.push(i) }  // ERROR "seen_all is changed inside this closure, which keeps its own copy of it (the closure is stored, not passed to a borrowed parameter), and read at line 40 in the loop's next round"
+        note()
+    }
+
+    // Passed where it is called: the closure changes the variable
+    // itself, and the change is seen.
+    let mut seen = 0
+    twice(fn() { seen += 1 })
+    println(f"{seen}")
+
+    // State the closure keeps on purpose, never read outside after it.
+    let mut count = 0
+    let mut tick = fn() -> int {
+        count += 1
+        return count
+    }
+    println(f"{tick()} {tick()}")
+
+    // A slot the closure takes its value out of once.
+    let mut slot = Some("x")
+    let mut once = fn() { if let Some(s) = slot.take() => println(s) }
+    once()
+
+    // Read after only inside another stored closure, which has a copy
+    // of its own.
+    let mut total = 0
+    let mut add = fn(k: int) { total += k }
+    add(1)
+    let show = fn() { println(f"{total}") }
+    show()
+}

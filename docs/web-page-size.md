@@ -89,6 +89,25 @@ state). Nothing measured here changes that finding: the gain is in
 the indirect calls, and no sound list reaches them without a per-site
 analysis.
 
+### What helps: folding functions alike
+
+The last pass, but under -g, also folds the functions whose code is
+the same (binaryen's `--duplicate-function-elimination`, wasmbuild's
+`finish`): a generic function's instances whose types do not change
+its code, and the list helpers of types laid out alike. The uibench
+page is about 1.1 KB smaller gzipped and examples/todo's module about
+1.4 KB (bench/RESULTS.md); it costs about 50 ms of a 4-second build.
+Optimising again after the fold was tried and gave more, 1.6 and
+2.8 KB, but its inlining took the program's main into the runtime's
+task, and a trace no longer named the program's functions.
+
+What it does to a trace: one name is kept for the functions folded, so
+a panic in a function whose code is another's is traced under either
+name (TestWasmTraceFolded). Nothing else of a program can tell them
+apart, since a function value cannot be compared, hashed or formatted.
+A build with -g folds nothing, and its trace names the function that
+ran. A wasm-opt without the pass builds the page unfolded.
+
 ### What does not help
 
 - **`wasm-opt -Oz` in place of `-O2`** for the last pass: 117,546

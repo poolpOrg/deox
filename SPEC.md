@@ -65,8 +65,9 @@ part of a parameter takes the borrow with nothing written, and a
 written `-> borrow T`, or `from p`, that the body says is refused, with
 the fix that takes the words out; they stay written where the rule
 does not reach yet: a generic function or a method of a generic type,
-a slice, a trivial result, a result read through a handle, a hook, and
-a cycle of calls (docs/borrowed-results.md). Where this section and the code disagree, this section
+a trivial result, a result read through a handle, a hook, and
+a cycle of calls (docs/borrowed-results.md). A slice is a result,
+`-> []T`, with `borrow` not written: its type says it. Where this section and the code disagree, this section
 is the target and the code is the debt. Lists and maps already keep
 their buffers as §2.2 says, counted and copied on the first change
 through a shared one. Values are copied implicitly where they are
@@ -175,6 +176,15 @@ Fields and methods are reached through the handle directly, and the
 object is changed through any handle to it. Copying the handle is
 implicit and costs an increment; the object is dropped when its last
 handle is.
+
+A handle is to an object, never to another handle, since fields and
+methods are reached through one handle and nothing would be reached
+through two. `shared shared T` is refused where it is written, and
+`shared x` of a handle where it is made. A generic function or type
+that writes `shared T` makes one in an instance whose `T` is a handle,
+and that instance is refused where it is made, naming the type
+argument. Until #608 step 12 the compiler spells these `ref ref T` and
+`ref mut ref mut T`.
 
 A shared object is the one place where two names reach the same
 memory, so it is the one place a change can pull a value out from
@@ -554,9 +564,13 @@ A borrow is still made where it costs nothing to reason about:
 - **A slice** `[]T` is a view of contiguous elements of an array, a
   list or another slice: a pointer and a length. It is the type of a
   parameter that takes "any run of `T`s", and a local may hold one.
-  A slice cannot be a field, an element, a type argument, a result or
-  a package-level value: each would carry the view out of the scope
-  that made it. `xs[a..b]` is a slice of `xs` where a slice is wanted,
+  A slice cannot be a field, an element, a type argument or a
+  package-level value: each would carry the view out of the scope that
+  made it. A slice may be a result, `-> []T`: a view of what the
+  function borrows, its receiver or its one borrowed parameter, which
+  the caller holds as a slice local, the source unchanged while it
+  lives; a slice of a value the function made is refused, since it
+  does not outlive the call. `xs[a..b]` is a slice of `xs` where a slice is wanted,
   and a list, an array or a `[T][...]` literal passed to a `[]T`
   parameter is viewed whole. A substring `text[a..b]` is a `string`
   that shares `text`'s buffer, an ordinary value.
@@ -615,6 +629,16 @@ borrowed parameter or to a task scope's `start` (§6.1), reads what it
 captures where it lies instead, and may change a variable declared
 `let mut` outside it, as a `mut` argument would. The callee's parameter
 decides, and no annotation on the closure is written.
+
+A closure that outlives the call may change its own copy, a counter it
+keeps or a slot it takes a value out of once, and the tools show it
+("captures a copy of `x`"). What is refused is the shape that reads as
+if the variable outside had changed: a closure that outlives the call
+changes its copy of a variable, and the code outside reads that
+variable after the closure is made, not inside another closure (#1416).
+The message names the three ways out: pass the closure where it is
+called, to a borrowed `fn` parameter; keep the state in a `ref mut`
+value both read; or have the closure return what it computes.
 
 #### Iteration
 
@@ -759,6 +783,16 @@ return would have no type and a list of such values could mix
 element type and `x as? Iterator` are refused, with the bound as the
 fix: `fn f[I: Iterator](it: I)`. An interface fixes none of its own
 associated types; a type that implements it does.
+
+**An associated type may take a bound.** Written on the interface,
+`type Failure: Error`, it is met by the binding of every type that
+implements the interface, checked where the type is used for it, and
+every generic body over the interface has it: `S.Failure` is an
+`Error`, so `?` boxes one and `e.message()` calls through the bound,
+with no second type parameter. Written at a function, `where
+S.Failure: Error`, it is a bound that function alone asks, checked at
+each call against the type given for `S`. Markers bound one too:
+`type Msg: shareable + copyable`.
 
 **A `pub` declaration states its bounds; anything else has them
 inferred.** In a `pub` function, method or type, an unconstrained type

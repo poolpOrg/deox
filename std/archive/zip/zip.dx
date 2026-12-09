@@ -418,16 +418,16 @@ fn parse(src: io.ReaderAt, n: int) -> Archive! {
         }
         // The local header: where the record says, before the
         // directory, and about the same member.
-        let lw = LocalHeader.wire_size
-        if off > cd_start || cd_start - off < base + lw { return bad(cd_start + p, f"the member {name} lies outside the file") }
+        let header_size = LocalHeader.wire_size
+        if off > cd_start || cd_start - off < base + header_size { return bad(cd_start + p, f"the member {name} lies outside the file") }
         let lh = base + off
-        let local = LocalHeader.read(bytes_at(src, lh, lw)?, 0) or return bad(lh, f"the member {name} has no local header")
+        let local = LocalHeader.read(bytes_at(src, lh, header_size)?, 0) or return bad(lh, f"the member {name} has no local header")
         if local.sig != sig_local { return bad(lh, f"the member {name} has no local header") }
         let lname = local.name_len as int
         let lextra = local.extra_len as int
-        if cd_start - lh - lw < lname + lextra { return bad(lh, f"the local header of {name} runs into the directory") }
-        if lname != nlen || bytes_at(src, lh + lw, lname)? != name { return bad(lh, f"the local header of {name} names another member") }
-        let data_at = lh + lw + lname + lextra
+        if cd_start - lh - header_size < lname + lextra { return bad(lh, f"the local header of {name} runs into the directory") }
+        if lname != nlen || bytes_at(src, lh + header_size, lname)? != name { return bad(lh, f"the local header of {name} names another member") }
+        let data_at = lh + header_size + lname + lextra
         if csize > cd_start - data_at { return bad(lh, f"the data of {name} runs into the directory") }
         spans.push((lh, data_at + csize))
         let mut mode = 0o644

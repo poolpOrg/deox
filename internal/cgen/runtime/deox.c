@@ -5360,6 +5360,51 @@ static int dx_dns_lookup(char *buf, const char *host, const char *port, const st
 	return rc;
 }
 
+/* Whether host's last label, after a trailing dot if there is one, is
+ * a number, decimal or 0x hexadecimal, as the URL standard's host
+ * parser asks: such a host is an IPv4 address or invalid, never a name,
+ * since no top-level domain is a number. */
+static bool dx_ends_in_number(const char *host) {
+	size_t n = strlen(host);
+	if (n > 0 && host[n - 1] == '.') n--;
+	size_t start = n;
+	while (start > 0 && host[start - 1] != '.') start--;
+	const char *l = host + start;
+	size_t len = n - start;
+	if (len == 0) return false;
+	size_t i = 0;
+	bool hex = len >= 2 && l[0] == '0' && (l[1] == 'x' || l[1] == 'X');
+	if (hex) i = 2;
+	for (; i < len; i++) {
+		if (hex ? !isxdigit((unsigned char)l[i]) : !isdigit((unsigned char)l[i])) return false;
+	}
+	return true;
+}
+
+/* A host that ends in a number (dx_ends_in_number) is an IPv4 address
+ * or malformed (#1457): EINVAL unless it is four decimal bytes, each 0
+ * to 255 with no leading zero, with the one trailing dot a URL allows
+ * taken off here, in place. 0 for any other host, which is a name.
+ * Parsed here rather than by inet_pton, which bionic's lets take 01 as
+ * a byte and glibc's does not. */
+static int dx_check_ipv4_literal(char *host) {
+	if (!dx_ends_in_number(host)) return 0;
+	size_t n = strlen(host);
+	if (n > 0 && host[n - 1] == '.') host[n - 1] = 0;
+	const char *p = host;
+	for (int part = 0; part < 4; part++) {
+		if (part > 0 && *p++ != '.') return EINVAL;
+		int v = 0, digits = 0;
+		while (*p >= '0' && *p <= '9') {
+			if (digits > 0 && v == 0) return EINVAL;
+			v = v * 10 + (*p++ - '0');
+			if (++digits > 3 || v > 255) return EINVAL;
+		}
+		if (digits == 0) return EINVAL;
+	}
+	return *p == 0 ? 0 : EINVAL;
+}
+
 /* dx_resolve parses "host:port" into a socket address. An IPv6
  * address stands in brackets, "[::1]:80", as in a URL: without them
  * nothing says which colon ends the host, so a bare one is refused, and
@@ -5374,7 +5419,8 @@ static int dx_resolve_all(dx_string addr, struct addrinfo **out, dx_chan *stop) 
 	if (s == NULL) dx_panic_cstr("out of memory");
 	memcpy(s, dx_str_data(addr), addr.len);
 	s[addr.len] = 0;
-	const char *host, *port;
+	char *host;
+	const char *port;
 	bool v6 = s[0] == '[';
 	if (v6) {
 		char *end = strchr(s, ']');
@@ -5397,7 +5443,7 @@ static int dx_resolve_all(dx_string addr, struct addrinfo **out, dx_chan *stop) 
 			return EINVAL;
 		}
 		*colon = 0;
-		host = s[0] ? s : "0.0.0.0";
+		host = s[0] ? s : (char *)"0.0.0.0";
 		port = colon + 1;
 	}
 	size_t nd = strspn(port, "0123456789");
@@ -5406,6 +5452,14 @@ static int dx_resolve_all(dx_string addr, struct addrinfo **out, dx_chan *stop) 
 		return EINVAL;
 	}
 	if (port[0] == 0) port = "0";
+	/* An IPv4 address or nothing: no name ends in a number, and the
+	 * resolver's parse takes 1.2.3, 127.1 and 0x7f.0.0.1 as inet_aton
+	 * does; the address is the dotted decimal of four bytes, and a
+	 * lookup is never asked. "0.0.0.0" is no buffer's, and passes. */
+	if (!v6 && s[0] != 0 && dx_check_ipv4_literal(host) != 0) {
+		free(s);
+		return EINVAL;
+	}
 	struct addrinfo hints = {0}, *res = NULL;
 	hints.ai_family = v6 ? AF_INET6 : AF_UNSPEC;
 	hints.ai_socktype = SOCK_STREAM;
@@ -6257,7 +6311,8 @@ static int dx_sim_parse(dx_string addr, dx_simaddr *a) {
 	char s[300];
 	memcpy(s, dx_str_data(addr), addr.len);
 	s[addr.len] = 0;
-	const char *host, *port;
+	char *host;
+	const char *port;
 	bool v6 = s[0] == '[';
 	if (v6) {
 		char *end = strchr(s, ']');
@@ -6269,11 +6324,13 @@ static int dx_sim_parse(dx_string addr, dx_simaddr *a) {
 		char *colon = strrchr(s, ':');
 		if (colon == NULL || strchr(s, ':') != colon) return EINVAL;
 		*colon = 0;
-		host = s[0] ? s : "0.0.0.0";
+		host = s[0] ? s : (char *)"0.0.0.0";
 		port = colon + 1;
 	}
 	size_t nd = strspn(port, "0123456789");
 	if (port[nd] != 0 || nd > 5 || atoi(port) > 65535) return EINVAL;
+	/* As dx_resolve_all: a host that ends in a number is an address. */
+	if (!v6 && s[0] != 0 && dx_check_ipv4_literal(host) != 0) return EINVAL;
 	a->port = atoi(port);
 	unsigned char bin[16];
 	if (v6) {

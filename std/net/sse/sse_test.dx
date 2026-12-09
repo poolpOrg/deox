@@ -44,8 +44,8 @@ fn events(stream: string) -> List[string]! {
     let mut i: int = 0
     while let Some(e) = bytes.next()? {
         let id = match e.id {
-            Some(i) => i
-            None    => "-"
+            Some(given) => given
+            None        => "-"
         }
         assert(i < out.len() && out[i] == f"{e.event}|{e.data}|{id}", f"a byte at a time, event {i} differs")
         i += 1
@@ -182,14 +182,14 @@ fn same(got: List[string], want: []string) {
     assert((r.next()?).is_none(), "the end")
     assert(r.last_id() == "", "the last id set was empty")
     // What would be read as another field is refused.
-    for (e, want) in [
+    for (e, message) in [
         (Event{ event: "a\nb", data: "", id: None, retry: None }, "sse: invalid event: a line break"),
         (Event{ event: "message", data: "", id: Some("a\rb"), retry: None }, "sse: invalid id: a line break"),
         (Event{ event: "message", data: "", id: Some("a\x00b"), retry: None }, "sse: invalid id: NUL"),
     ] {
         match format(e) {
             Ok(s)   => panic(f"formatted [{s}]")
-            Err(er) => assert(er.message() == want, er.message())
+            Err(er) => assert(er.message() == message, er.message())
         }
     }
     return Ok

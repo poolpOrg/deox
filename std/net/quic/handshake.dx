@@ -865,9 +865,9 @@ pub fn client_handshake(config: ClientConfig) -> Handshake! {
         let t = offered or panic("quic: the ticket offered")
         let suite = suite_of(t.suite) or panic("quic: a ticket's suite")
         let mut early = early_secret(suite, t.psk)
-        let secret = derive_secret(suite, early, "c e traffic", hello)
+        let early_traffic = derive_secret(suite, early, "c e traffic", hello)
         assert(subtle.wipe_string(&early), "quic: the early secret has one holder, and is wiped where it lies")
-        h.early_traffic = secret
+        h.early_traffic = early_traffic
         h.events.push(Event.Early(suite: suite, secret: h.early_traffic))
     }
     return Ok(h)
@@ -1191,8 +1191,8 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> ()! {
             Ecdsa(_, scheme) => scheme
             Rsa(_)           => {
                 let mut pick: u16 = 0
-                for s in [0x0804 as u16, 0x0805, 0x0806] {
-                    if pick == 0 && algs.contains(s) { pick = s }
+                for alg in [0x0804 as u16, 0x0805, 0x0806] {
+                    if pick == 0 && algs.contains(alg) { pick = alg }
                 }
                 pick
             }
@@ -1291,8 +1291,8 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> ()! {
         None    => match p256_share {
             Some(k) => {
                 let key = match ecdh.generate(ecdh.Curve.P256) {
-                    Ok(k)  => k
-                    Err(e) => return Err(alert(internal_alert, f"a P-256 key share: {e.message()}"))
+                    Ok(generated) => generated
+                    Err(e)        => return Err(alert(internal_alert, f"a P-256 key share: {e.message()}"))
                 }
                 shared = match key.shared(k) {
                     Ok(s)  => s
@@ -1315,9 +1315,9 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> ()! {
     put_vec16(&ks, public)
     put_ext(&exts, ext_key_share, ks)
     put_ext(&exts, ext_supported_versions, "\x03\x04")
-    if let Some((i, _, _)) = psk {
+    if let Some((identity, _, _)) = psk {
         let mut sel = ""
-        binary.push_u16_be(&sel, u16.truncate(i))
+        binary.push_u16_be(&sel, u16.truncate(identity))
         put_ext(&exts, ext_pre_shared_key, sel)
     }
     let mut sh = ""
@@ -1363,11 +1363,11 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> ()! {
     if h.ask_certificate && !h.resumed {
         let mut cr = ""
         cr.push_byte(0)
-        let mut algs = ""
-        binary.push_u16_be(&algs, 2)
-        binary.push_u16_be(&algs, 0x0807)
+        let mut sig_algs = ""
+        binary.push_u16_be(&sig_algs, 2)
+        binary.push_u16_be(&sig_algs, 0x0807)
         let mut crx = ""
-        put_ext(&crx, ext_signature_algorithms, algs)
+        put_ext(&crx, ext_signature_algorithms, sig_algs)
         put_vec16(&cr, crx)
         h.push_message(&flight, certificate_request, cr)
     }

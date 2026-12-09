@@ -37,7 +37,7 @@ fn (e: Echo) handle(req: Request) -> Response {
     let g = task.group()
     let mut listener = Some(l)
     let h = Echo{ hits: hits }
-    g.start(fn() { if let Some(l) = listener.take() { discard serve(l, h) } })
+    g.start(fn() { if let Some(ln) = listener.take() { discard serve(ln, h) } })
 
     let home = get(base + "/")?
     assert(home.status == 200 && home.body == "hello" && (home.headers.get("content-type") or "?") == "text/plain; charset=utf-8", f"home {home.status} {home.body}")
@@ -113,12 +113,12 @@ fn plain_handler(req: Request) -> Response => response(200, "plain " + req.path(
     let base = "http://" + l.addr()
     let g = task.group()
     let mut listener = Some(l)
-    g.start(fn() { if let Some(l) = listener.take() { discard serve_fn(l, plain_handler) } })
+    g.start(fn() { if let Some(ln) = listener.take() { discard serve_fn(ln, plain_handler) } })
     assert(get(base + "/a")?.body == "plain /a", "a named function as the handler")
     let l2 = net.listen("127.0.0.1:0")?
     let base2 = "http://" + l2.addr()
     let mut listener2 = Some(l2)
-    g.start(fn() { if let Some(l) = listener2.take() { discard serve_fn(l, fn(req) => typed(201, "text/x-closure", strings.to_upper(req.path()))) } })
+    g.start(fn() { if let Some(ln) = listener2.take() { discard serve_fn(ln, fn(req) => typed(201, "text/x-closure", strings.to_upper(req.path()))) } })
     let r = get(base2 + "/b")?
     assert(r.status == 201 && r.body == "/B", "a closure without captures as the handler")
     return Ok
@@ -139,7 +139,7 @@ fn slow_or_quick(req: Request) -> Response {
     let g = task.group()
     let mut listener = Some(l)
     let served = ctx.copy()
-    g.start(fn() { if let Some(l) = listener.take() { discard serve_ctx(l, fn_handler(slow_or_quick), served.copy()) } })
+    g.start(fn() { if let Some(ln) = listener.take() { discard serve_ctx(ln, fn_handler(slow_or_quick), served.copy()) } })
     assert(get(base + "/quick")?.body == "done /quick", "served")
     let short = context.with_timeout(ctx, 30 * time.millisecond)
     let before = time.now()
@@ -170,7 +170,7 @@ fn slow_or_quick(req: Request) -> Response {
     assert(strings.starts_with(addr, "[::1]:"), f"bound to {addr}")
     let g = task.group()
     let mut listener = Some(l)
-    g.start(fn() { if let Some(l) = listener.take() { discard serve_fn(l, fn(req) => response(200, f"{req.path()} for {req.headers.get("host") or "nobody"}")) } })
+    g.start(fn() { if let Some(ln) = listener.take() { discard serve_fn(ln, fn(req) => response(200, f"{req.path()} for {req.headers.get("host") or "nobody"}")) } })
     let r = get("http://" + addr + "/six")?
     assert(r.status == 200 && r.body == f"/six for {addr}", r.body)
     return Ok
@@ -255,7 +255,7 @@ fn probe_server(cfg: Server) -> (string, chan int, task.Group)! {
     let g = task.group()
     let mut listener = Some(l)
     let h = Probe{ hits: hits }
-    g.start(fn() { if let Some(l) = listener.take() { discard cfg.serve(l, h) } })
+    g.start(fn() { if let Some(ln) = listener.take() { discard cfg.serve(ln, h) } })
     return Ok((addr, hits, g))
 }
 
@@ -665,7 +665,7 @@ fn serve_to_the_end(cfg: Server, l: net.Listener, ctx: context.Context, done: ch
     let g = task.group()
     let mut listener = Some(l)
     let (c, d) = (ctx.copy(), done)
-    g.start(fn() { if let Some(l) = listener.take() { serve_to_the_end(cfg, l, c.copy(), d) } })
+    g.start(fn() { if let Some(ln) = listener.take() { serve_to_the_end(cfg, ln, c.copy(), d) } })
     assert(get("http://" + addr + "/x")?.body == "plain /x", "served")
     // An idle connection, and one in the middle of a request.
     let mut idle = net.dial(addr)?
@@ -926,7 +926,7 @@ fn with_status(req: Request) -> Response {
     let addr = l.addr()
     let g = task.group()
     let mut listener = Some(l)
-    g.start(fn() { if let Some(l) = listener.take() { discard serve_fn(l, with_status) } })
+    g.start(fn() { if let Some(ln) = listener.take() { discard serve_fn(ln, with_status) } })
     let mut c = net.dial(addr)?
     c.write("GET / HTTP/1.1\r\nHost: x\r\n\r\nGET / HTTP/1.0\r\n\r\n")?
     let mut cr = io.buffered(c)
@@ -1190,7 +1190,7 @@ fn trickling(head: string, pieces: List[string]) -> (string, task.Group) {
     let g = task.group()
     let mut listener = Some(l)
     let (h, ps) = (head, pieces)
-    g.start(fn() { if let Some(l) = listener.take() { dripper(l, h, ps) } })
+    g.start(fn() { if let Some(ln) = listener.take() { dripper(ln, h, ps) } })
     return (addr, g)
 }
 

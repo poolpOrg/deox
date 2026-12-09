@@ -311,6 +311,14 @@ type Checker struct {
 	// which checkDowncastInstances matches (downcast.go).
 	downcastParams map[*types.Func][]downcastParam
 	instCalls      []instCall
+
+	// refParams are the type parameters a generic function or type
+	// writes ref T for, and handleArgs the handles given to a generic
+	// type as its type arguments: checkHandleInstances refuses an
+	// instance that makes a handle to a handle (#1413).
+	refParams  map[*types.TypeParam]refWritten
+	handleArgs []handleArg
+	paramArgs  [][2]*types.TypeParam // a generic type's parameter, and the type parameter given for it
 }
 
 // pkg is a package during checking.
@@ -468,6 +476,7 @@ func (c *Checker) checkEntry(dir string, files []*ast.File) {
 	c.checkPackage(p)
 	c.checkBuilds()
 	c.checkDowncastInstances()
+	c.checkHandleInstances()
 	c.info.Implements = func(t types.Type, iface *types.Named) bool {
 		_, ok := c.implements(t, iface)
 		return ok
@@ -1601,12 +1610,24 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 		scope := c.typeParamScope(p.Scope, d.TypeParams, n.TypeParams)
 		it := &types.Interface{AssocParams: map[string]*types.TypeParam{}}
 		for _, a := range d.AssocTypes {
-			tp := &types.TypeParam{Name: a}
-			it.AssocParams[a] = tp
-			it.AssocOrder = append(it.AssocOrder, a)
-			tn := types.NewTypeName(a, d.At, nil)
+			tp := &types.TypeParam{Name: a.Name}
+			it.AssocParams[a.Name] = tp
+			it.AssocOrder = append(it.AssocOrder, a.Name)
+			tn := types.NewTypeName(a.Name, a.At, nil)
 			tn.Type = tp
-			c.declare(scope, a, tn, d.At)
+			c.declare(scope, a.Name, tn, a.At)
+		}
+		// type Failure: Error: every implementer's binding meets the
+		// bound, and a generic body has it on P.Failure (#1441).
+		for _, a := range d.AssocTypes {
+			tp := it.AssocParams[a.Name]
+			for _, b := range a.Bounds {
+				c.asBound++
+				bt := c.typeOf(b, scope)
+				c.asBound--
+				tp.Bounds = append(tp.Bounds, bt)
+				c.checkBound(tp, bt, b)
+			}
 		}
 		n.SetUnderlying(it)
 		for _, m := range d.Methods {
@@ -1771,7 +1792,12 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 	case *ast.RefType:
 		elem := c.typeOf(t.Elem, scope)
 		c.noViewIn(elem, "a counted object", t.Elem.Pos())
-		return &types.Ref{Mut: t.Mut, Elem: elem}
+		r := &types.Ref{Mut: t.Mut, Elem: elem}
+		if c.handleOfHandle(r, t.At) {
+			return types.Typ[types.Invalid]
+		}
+		c.noteRefParam(elem, t.At)
+		return r
 	case *ast.WeakType:
 		return &types.Weak{Mut: t.Mut, Elem: c.typeOf(t.Elem, scope)}
 	case *ast.ChanType:
@@ -1910,6 +1936,9 @@ func (c *Checker) namedTypeOf(t *ast.NamedType, scope *types.Scope) types.Type {
 		if !c.checkSimdShape(inst, t.At) {
 			return types.Typ[types.Invalid]
 		}
+		for i, tp := range typ.TypeParams {
+			c.noteHandleArg(tp, args[i], inst.String, t.At)
+		}
 		return inst
 	default:
 		if len(t.Args) > 0 {
@@ -1956,6 +1985,35 @@ func (c *Checker) fallibleError(scope *types.Scope, at token.Pos) types.Type {
 	return tn.Type
 }
 
+// checkAssocBounds checks, where arg is given for tp, each bound a
+// where puts on an associated type of tp, where tp.Failure: Error,
+// against arg's binding of it (#1441).
+func (c *Checker) checkAssocBounds(tp *types.TypeParam, arg types.Type, pos token.Pos) {
+	if len(tp.AssocBounds) == 0 {
+		return
+	}
+	names := make([]string, 0, len(tp.AssocBounds))
+	for name := range tp.AssocBounds {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		b := types.Subst(&types.AssocRef{Param: tp, Name: name}, map[*types.TypeParam]types.Type{tp: arg})
+		if ar, ok := b.(*types.AssocRef); ok && ar.Param == tp {
+			continue // not known here: nothing to check
+		}
+		for _, bt := range tp.AssocBounds[name] {
+			bn, ok := bt.(*types.Named)
+			if !ok {
+				continue
+			}
+			if why, ok := c.implements(b, bn); !ok {
+				c.errorf(pos, "%s is given for %s, and its %s is %s, which does not meet where %s.%s: %s (%s)", arg, tp.Name, name, b, tp.Name, name, bn, why)
+			}
+		}
+	}
+}
+
 func (c *Checker) boundHasAssoc(tp *types.TypeParam, name string) bool {
 	for _, n := range tp.InterfaceBounds() {
 		if it, ok := n.Underlying().(*types.Interface); ok && it.AssocParams[name] != nil {
@@ -1973,6 +2031,7 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 		}
 		return
 	}
+	c.checkAssocBounds(tp, arg, pos)
 	if !c.optionOfArena(tp, arg) && !c.noViewIn(arg, "a generic type or passed as the type argument "+tp.Name, pos) {
 		return
 	}
@@ -2220,8 +2279,15 @@ func (c *Checker) signatureOf(d *ast.FuncDecl, scope *types.Scope, tps []*types.
 			// -> Option[borrow Node]: a borrow, as its type says.
 			sig.ResultBorrow = true
 		}
-		if isView(sig.Result) && !sig.ResultBorrow {
-			c.errorf(d.Result.Pos(), "result is a slice, which is a borrow; declare it '-> borrow %s'", sig.Result)
+		if isSlice(sig.Result) {
+			// -> []T: a slice result views a borrowed parameter, as its
+			// type says (#608 step 11, part 4; docs/borrowed-results.md,
+			// question 1). checkBorrowResult finds which.
+			if b, ok := d.Result.(*ast.BorrowType); ok && d.From == "" && b.At.IsValid() {
+				fix := &token.Fix{Title: "Take out borrow: the type says it", Edits: []token.Edit{{File: c.file, Off: b.At.Offset, End: b.Elem.Pos().Offset}}}
+				c.fixf(b.At, fix, "a slice result is a borrow by its type: write -> %s", sig.Result)
+			}
+			sig.ResultBorrow = true
 		}
 	}
 	return sig
@@ -2384,6 +2450,14 @@ func (c *Checker) resolveAssoc(p *pkg, fd *funcDecl) {
 				tp.Assoc = map[string]types.Type{}
 			}
 			tp.Assoc[name] = types.Subst(t, renamed)
+		}
+		for name, bs := range orig.AssocBounds {
+			if tp.AssocBounds == nil {
+				tp.AssocBounds = map[string][]types.Type{}
+			}
+			for _, b := range bs {
+				tp.AssocBounds[name] = append(tp.AssocBounds[name], types.Subst(b, renamed))
+			}
 		}
 	}
 	for i, tp := range d.TypeParams {
@@ -2565,8 +2639,24 @@ func (c *Checker) resolveWhere(cs []*ast.Constraint, scope *types.Scope, fn *typ
 				tp.Assoc = map[string]types.Type{}
 			}
 			tp.Assoc[nt.Path[1]] = c.typeOf(con.Equal, scope)
+		case len(nt.Path) == 2 && len(con.Bounds) > 0:
+			// where S.Failure: Error, a bound this function asks of
+			// an associated type (#1441).
+			if !c.boundHasAssoc(tp, nt.Path[1]) {
+				c.errorf(con.At, "%s has no associated type %s; constrain %s with an interface that declares it first", tp.Name, nt.Path[1], tp.Name)
+				continue
+			}
+			if tp.AssocBounds == nil {
+				tp.AssocBounds = map[string][]types.Type{}
+			}
+			for _, b := range con.Bounds {
+				c.asBound++
+				bt := c.typeOf(b, scope)
+				c.asBound--
+				tp.AssocBounds[nt.Path[1]] = append(tp.AssocBounds[nt.Path[1]], bt)
+			}
 		default:
-			c.errorf(con.At, "a where clause is T: Bound or T.Item == U")
+			c.errorf(con.At, "a where clause is T: Bound, T.Item: Bound or T.Item == U")
 		}
 	}
 }
@@ -2631,9 +2721,30 @@ func (c *Checker) checkBorrowResult(d *ast.FuncDecl, sig *types.Signature) {
 			}
 		}
 	}
+	_, written := d.Result.(*ast.BorrowType)
+	slice := !written && isSlice(sig.Result)
 	switch {
 	case d.Receiver != nil && d.Receiver.Mode == ast.Borrow:
 		sig.From = d.Receiver.Name
+	case slice && len(borrowed) == 0:
+		var lent []string
+		if d.Receiver != nil && d.Receiver.Mode == ast.Mut {
+			lent = append(lent, d.Receiver.Name)
+		}
+		for _, prm := range sig.Params {
+			if prm.Mode == ast.Mut {
+				lent = append(lent, prm.Name)
+			}
+		}
+		if len(lent) > 0 {
+			// A slice of what is lent mut would let the caller change
+			// it while the slice views it.
+			c.errorf(d.At, "%s returns a slice, which views what the function borrows, and %s is lent to it mut: a slice result views a borrow that stays unchanged while the slice lives; return a List, or borrow %s without mut", d.Name, lent[0], lent[0])
+			break
+		}
+		c.errorf(d.At, "%s returns a slice, which views what it is given, and it borrows nothing: return a List", d.Name)
+	case slice && len(borrowed) > 1:
+		c.errorf(d.At, "%s returns a slice and borrows %s; say which it views with '-> borrow %s from %s'", d.Name, strings.Join(borrowed[:len(borrowed)-1], ", ")+" and "+borrowed[len(borrowed)-1], sig.Result, borrowed[0])
 	case arenaView(sig.Result) && len(arenas) > 0:
 		// What an arena made, from what the function was given of
 		// arenas, which is one arena: the Arena itself if it is given.
@@ -2717,6 +2828,15 @@ func (c *Checker) lookupMethod(t types.Type, name string) *methodRef {
 					}
 				}
 				return &methodRef{sig: types.Subst(m.Sig, sub).(*types.Signature), dynamic: true, derefs: derefs}
+			}
+			return nil
+		case *types.AssocRef:
+			// P.Failure with a bound: the bound's methods, as for a
+			// type parameter (#1441).
+			for _, bn := range x.InterfaceBounds() {
+				if m := bn.Underlying().(*types.Interface).Lookup(name); m != nil {
+					return &methodRef{sig: m.Sig, dynamic: true, derefs: derefs}
+				}
 			}
 			return nil
 		default:
@@ -2861,6 +2981,13 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 			}
 		}
 	}
+	if ar, ok := t.(*types.AssocRef); ok {
+		for _, bn := range ar.InterfaceBounds() {
+			if bn.Origin() == iface.Origin() {
+				return "", true
+			}
+		}
+	}
 	binds := map[*types.TypeParam]types.Type{}
 	for _, m := range it.Methods {
 		ref := c.lookupMethod(t, m.Name)
@@ -2903,6 +3030,19 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 	for _, m := range it.Statics {
 		if missing, ok := c.hasStatic(t, it, m); !ok {
 			return missing, false
+		}
+	}
+	// type Failure: Error: the binding meets the interface's bound.
+	for _, name := range it.AssocOrder {
+		ap := it.AssocParams[name]
+		b, ok := binds[ap]
+		if !ok {
+			continue
+		}
+		for _, bn := range ap.InterfaceBounds() {
+			if why, ok := c.implements(b, bn); !ok {
+				return fmt.Sprintf("its %s is %s, which does not meet %s's type %s: %s (%s)", name, b, iface.Obj.Name(), name, bn, why), false
+			}
 		}
 	}
 	if n, ok := t.(*types.Named); ok {

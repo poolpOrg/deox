@@ -75,6 +75,7 @@ func (c *Checker) checkBodyOnce(p *pkg, fd *funcDecl) {
 	}
 	c.blockIn(d.Body, scope)
 	c.checkBounds(d.Body)
+	c.closureCopyTraps(d.Body)
 	if sig.Result != nil && !c.terminates(d.Body) {
 		c.errorf(d.Body.End, "%s must return a %s on every path; add a return at the end", d.Name, sig.Result)
 	}
@@ -942,6 +943,16 @@ func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
 		return
 	}
 	c.noteLie(op)
+	if !sig.ResultBorrow && isSlice(sig.Result) && c.fn.outer != nil {
+		// A closure is a value, called where it is passed: what its
+		// slice viewed would be decided there, not here (#608 step 11,
+		// part 4).
+		if !c.fn.sliceResultSaid {
+			c.fn.sliceResultSaid = true
+			c.errorf(pos, "a closure's result cannot be a slice: a function value's result is a value; return a List, or declare a function, fn f(xs: %s) -> %s", sig.Result, sig.Result)
+		}
+		return
+	}
 	if !sig.ResultBorrow {
 		if op.borrowed && types.IsValue(op.typ) {
 			c.consume(op, "return") // copied
@@ -1011,6 +1022,10 @@ func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
 	}
 	if arenaView(sig.Result) && root != nil && regionOf(root) == nil {
 		// Any of the arena parameters, which are one arena.
+		return
+	}
+	if isSlice(sig.Result) && root != nil && !root.IsParam && !root.Borrowed {
+		c.errorf(pos, "a slice of %s, made in this function, does not outlive it; return a List, or a slice of %s", root.Name(), sig.From)
 		return
 	}
 	if root == nil || !root.IsParam || root.Name() != sig.From {

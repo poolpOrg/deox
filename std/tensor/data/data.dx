@@ -103,7 +103,7 @@ pub fn (l: mut Loader[T]) shuffle(rng: mut random.Rng) {
 
 /// The examples of this epoch in the order they are given, by their
 /// place in the dataset.
-pub fn (l: Loader[T]) order() -> borrow []int => l.order[..]
+pub fn (l: Loader[T]) order() -> []int => l.order[..]
 
 // The rows of t at the places is, as a tensor of is.len() rows.
 fn rows[T: numeric](t: tensor.Tensor[T], is: []int) -> tensor.Tensor[T] {

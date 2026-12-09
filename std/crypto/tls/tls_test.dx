@@ -393,6 +393,13 @@ fn refusal(dir: string, cert: string, cfg: Config, server_name: string) -> (stri
     assert(not_v6 == "certificate: hostname mismatch", f"a name in brackets is not the name: {not_v6}")
     let (prefix, _) = refusal(dir, "server", trusting, "localhost.example.org")
     assert(prefix == "certificate: hostname mismatch", f"a name that only starts right: {prefix}")
+    // A leading dot: OpenSSL reads ".example" as any name under example,
+    // and the certificate for other.example is one, which it accepted
+    // before #1484. Refused before connecting, on OpenSSL 3 and 4.
+    for name in [".example", ".other.example", "."] {
+        let (dot, _) = refusal(dir, "other", trusting, name)
+        assert(strings.starts_with(dot, f"config: server name {name} begins with a dot"), f"{name}: {dot}")
+    }
 
     let (expired, _) = refusal(dir, "expired", trusting, "localhost")
     assert(expired == "certificate: certificate has expired", f"an expired certificate: {expired}")
@@ -673,7 +680,7 @@ fn big_accept(l: Listener, n: int, out: chan string) {
             Ok(c)  => {
                 let mut conn = Some(c)
                 let to = out
-                conns.start(fn() { if let Some(c) = conn.take() { big_serve_task(c, to) } })
+                conns.start(fn() { if let Some(peer) = conn.take() { big_serve_task(peer, to) } })
             }
             Err(e) => out <- "accept: " + kind(e)
         }

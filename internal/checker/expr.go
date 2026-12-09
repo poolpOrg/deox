@@ -23,6 +23,9 @@ type funcState struct {
 	sig   *types.Signature
 	scope *types.Scope
 	depth int // closure nesting depth; package level is 0
+	// sliceResultSaid: a closure was told once that its result cannot
+	// be a slice (checkReturnOwnership).
+	sliceResultSaid bool
 
 	moved        map[*types.Var]token.Pos
 	deferMoved   map[*types.Var]token.Pos
@@ -467,6 +470,33 @@ func cannotCopy(t types.Type) string {
 	return fmt.Sprintf("%s cannot be copied", t)
 }
 
+// freshOf is the method fresh of t, when t is a type that cannot be
+// copied and says how to make another of itself instead: fresh() by
+// borrow, with no parameter, giving a t, as hmac.Mac's gives another
+// Mac with the same key and nothing written. nil otherwise. fresh's
+// receiver mode is read once its body has said it (ensureModes): a
+// fresh that consumes its receiver without writing own is declared
+// later in the file than the use being checked, as often as not.
+func (c *Checker) freshOf(t types.Type) *types.Func {
+	n, ok := t.(*types.Named)
+	if !ok || types.IsCopyable(t) {
+		return nil
+	}
+	f := n.Method("fresh")
+	if f == nil || f.Sig == nil || f.Sig.Recv == nil {
+		return nil
+	}
+	c.ensureModes(f)
+	if f.Sig.Recv.Mode != ast.Borrow || len(f.Sig.Params) != 0 || f.Sig.ResultBorrow || f.Sig.ResultMut {
+		return nil
+	}
+	r, ok := f.Sig.Result.(*types.Named)
+	if !ok || r.Origin() != n.Origin() {
+		return nil
+	}
+	return f
+}
+
 // secondUse says how to use v where it was moved (at, as "at line 3" or
 // "here") and still have it afterwards, by what its type allows: a
 // copy for a copyable type, which for a ref is another handle to the
@@ -486,6 +516,11 @@ func (c *Checker) secondUse(v *types.Var, at string) string {
 		why = fmt.Sprintf("%s is not known to be copyable (bound it [%s: copyable] to copy it)", tp, tp)
 	}
 	s := fmt.Sprintf("%s, so %s can be used once: borrow it %s instead, or restructure so that the move is its last use", why, name, at)
+	if c.freshOf(t) != nil {
+		// A keyed type says how to have another (#1399 follow-up):
+		// each use takes one of its own.
+		s += fmt.Sprintf(", or pass %s.fresh() %s, another %s made from %s, which keeps %s", name, at, t, name, name)
+	}
 	if n, ok := t.(*types.Named); ok && n.Obj != nil && n.Method("drop") == nil {
 		if _, isStruct := n.Underlying().(*types.Struct); isStruct {
 			s += fmt.Sprintf(", or take it apart with let %s{ ... } = %s and move the fields", n.Obj.Name(), name)
@@ -1088,6 +1123,15 @@ func (c *Checker) expr0(e ast.Expr, want types.Type) *operand {
 		if !c.noViewIn(t, "a counted object", x.pos) {
 			return c.invalidOp(e.At)
 		}
+		if isHandle(t) {
+			kw := "ref"
+			if e.Mut {
+				kw = "ref mut"
+			}
+			c.errorf(e.At, "%s of a handle, %s, makes a handle to a handle, which is refused: nothing is reached through it; use the handle itself", kw, t)
+			return c.invalidOp(e.At)
+		}
+		c.noteRefParam(t, e.At)
 		c.consume(x, "box with ref")
 		if x.borrowed && !types.IsTrivial(t) {
 			return c.invalidOp(e.At)
@@ -3406,6 +3450,9 @@ func (c *Checker) instantiateType(x *operand, e *ast.IndexExpr) *operand {
 	if !c.checkSimdShape(inst, e.At) {
 		return c.invalidOp(e.At)
 	}
+	for i, tp := range n.TypeParams {
+		c.noteHandleArg(tp, args[i], inst.String, e.At)
+	}
 	return &operand{mode: typexpr, typ: inst, pos: e.At}
 }
 
@@ -4441,7 +4488,11 @@ func (c *Checker) builtinCall(callee *operand, e *ast.CallExpr) *operand {
 		return &operand{mode: value, typ: types.Typ[types.Size], pos: e.At}
 	case "copy":
 		if !types.IsCopyable(recv.typ) {
-			c.needf(recv.typ, "copyable", e.At, "%s cannot be copied; it owns a unique resource", recv.typ)
+			if c.freshOf(recv.typ) != nil {
+				c.needf(recv.typ, "copyable", e.At, "%s cannot be copied; it owns a unique resource. %s has fresh() for another made from it: call .fresh() in place of .copy()", recv.typ, recv.typ)
+			} else {
+				c.needf(recv.typ, "copyable", e.At, "%s cannot be copied; it owns a unique resource", recv.typ)
+			}
 		}
 		if recv.typ != types.Typ[types.Invalid] && types.IsValue(recv.typ) && !isView(recv.typ) {
 			// A value is copied where it is taken (SPEC §2.1, #608
@@ -5740,6 +5791,9 @@ func (c *Checker) structLit(e *ast.StructLit, want types.Type) *operand {
 			args[i] = b
 		}
 		t = n.Instantiate(args)
+		for i, tp := range n.TypeParams {
+			c.noteHandleArg(tp, args[i], func() string { return t.String() }, e.At)
+		}
 		for _, pf := range pending {
 			ft := types.Subst(pf.f.Type, binds)
 			c.fixOpen(pf.op, ft)
@@ -6808,6 +6862,10 @@ func (c *Checker) tryExpr(e *ast.TryExpr) *operand {
 				// error, from .wrap() say, in a function whose
 				// Result[T, Error] names the package's own type.
 				c.errorf(e.At, "? cannot convert the prelude's boxed Error into %s: a package that declares its own Error means that type by the name, so that is what this function returns; write prelude.Error for the boxed interface, -> Result[T, prelude.Error]", own)
+			} else if ar, ok := from.(*types.AssocRef); ok && isNamedOrigin(to, c.errorType) {
+				// An associated type with no bound (#1441): nothing says
+				// what it is, so nothing boxes it.
+				c.errorf(e.At, "? cannot box %s into %s: nothing says %s is an error; bound it, `type %s: Error` in the interface, or `where %s: Error` on this function", ar, c.boxedErrorName(), ar, ar.Name, ar)
 			} else {
 				c.errorf(e.At, "? cannot convert the error type %s into %s; add a variant %s(%s) to %s, or return Result[T, %s] to box it", c.qualifyAgainst(from, to), c.qualifyAgainst(to, from), shortName(from), from, to, c.boxedErrorName())
 			}

@@ -127,7 +127,7 @@ pub fn (t: Tensor[T]) to_host() -> Result[tensor.Tensor[T], gpu.Error] {
 fn half_bits(words: []u32, k: int) -> u16 => u16.truncate(words[k / 2] >> (16 * (k % 2) as u32))
 
 /// The size of each axis.
-pub fn (t: Tensor[T]) shape() -> borrow []int => t.dims[..]
+pub fn (t: Tensor[T]) shape() -> []int => t.dims[..]
 
 /// The shape as text, "[2, 3]".
 pub fn (t: Tensor[T]) shape_text() -> string => shape_string(t.dims[..])

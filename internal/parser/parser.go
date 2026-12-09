@@ -1173,7 +1173,13 @@ func (p *Parser) parseInterface(pos token.Pos, attrs []*ast.Attr, pub bool) *ast
 				p.errorf(attrs[0].At, "an attribute goes before a method of the interface, not before a type")
 			}
 			p.next()
-			d.AssocTypes = append(d.AssocTypes, p.expectIdent())
+			a := &ast.TypeParam{At: p.tok.Pos, Name: p.expectIdent()}
+			if p.got(token.COLON) {
+				// type Failure: Error, a bound each implementer's
+				// binding meets (#1441).
+				a.Bounds = p.parseBounds()
+			}
+			d.AssocTypes = append(d.AssocTypes, a)
 		case token.FN:
 			m := p.parseFunc(p.tok.Pos, attrs, true, true)
 			d.Methods = append(d.Methods, m)

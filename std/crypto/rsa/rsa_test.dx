@@ -255,23 +255,23 @@ fn test_key() -> PrivateKey => generate(2048) or panic("generating a key")
     // Not keys.
     for bad in ["", "junk", der[0..der.len() - 1], der + "\x00", spki] {
         match private_from_der(bad) {
-            Ok(_)  => panic("a malformed private key was read")
-            Err(e) => assert(strings.starts_with(kind(e), "encoding: "), kind(e))
+            Ok(_)    => panic("a malformed private key was read")
+            Err(err) => assert(strings.starts_with(kind(err), "encoding: "), kind(err))
         }
     }
     for bad in ["", spki[0..spki.len() - 1], spki + "\x00", der] {
         match public_from_der(bad) {
-            Ok(_)  => panic("a malformed public key was read")
-            Err(e) => assert(strings.starts_with(kind(e), "encoding: "), kind(e))
+            Ok(_)    => panic("a malformed public key was read")
+            Err(err) => assert(strings.starts_with(kind(err), "encoding: "), kind(err))
         }
     }
     match private_from_pem(public.pem()?, "") {
-        Ok(_)  => panic("a public key read as private")
-        Err(e) => assert(e.message() == "not a PEM private key: no PRIVATE KEY block", e.message())
+        Ok(_)    => panic("a public key read as private")
+        Err(err) => assert(err.message() == "not a PEM private key: no PRIVATE KEY block", err.message())
     }
     match public_from_pem("nothing") {
-        Ok(_)  => panic("no PEM at all")
-        Err(e) => assert(e.message() == "pem: no BEGIN line", e.message())
+        Ok(_)    => panic("no PEM at all")
+        Err(err) => assert(err.message() == "pem: no BEGIN line", err.message())
     }
     return Ok
 }

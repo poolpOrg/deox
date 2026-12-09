@@ -39,7 +39,7 @@ fn main() -> Result[(), Error] {
     let mut slot = Some(l)
     let (stop, said) = (ctx.copy(), done)
     server.start(fn() {
-        if let Some(l) = slot.take() { run(l, stop, said) }
+        if let Some(ln) = slot.take() { run(ln, stop, said) }
     })
 
     // One descriptor kept back, so that the last connection is made
@@ -92,12 +92,12 @@ fn main() -> Result[(), Error] {
     if mode == "stop" {
         ctx.cancel()
         let before = time.now()
-        let said = <-done or "nothing"
-        println(f"{said}, within two seconds: {time.since(before) < 2 * time.second}")
+        let heard = <-done or "nothing"
+        println(f"{heard}, within two seconds: {time.since(before) < 2 * time.second}")
         return Ok
     }
     select {
-        said = <-done => println(said or "nothing")
+        heard = <-done => println(heard or "nothing")
         _             => println("server still up")
     }
     while let Some(c) = held.pop() { c.close() }

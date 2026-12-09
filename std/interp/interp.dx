@@ -48,15 +48,13 @@ pub struct Piecewise {
 }
 
 /// The breakpoints.
-pub fn (p: Piecewise) breakpoints() -> borrow []float => p.x[..]
+pub fn (p: Piecewise) breakpoints() -> []float => p.x[..]
 
 /// The degree of the pieces: 1 for linear, 3 for the cubics.
 pub fn (p: Piecewise) degree() -> int => p.k
 
 /// The coefficients of piece i, the highest power first.
-pub fn (p: Piecewise) coefficients(i: int) -> borrow []float {
-    return p.c[(i * (p.k + 1))..((i + 1) * (p.k + 1))]
-}
+pub fn (p: Piecewise) coefficients(i: int) -> []float => p.c[(i * (p.k + 1))..((i + 1) * (p.k + 1))]
 
 /// The value at x; beyond the breakpoints, the end piece's. NaN at NaN.
 pub fn (p: Piecewise) at(x: float) -> float => p.eval(x, 0)

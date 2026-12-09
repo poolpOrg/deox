@@ -18,7 +18,7 @@ fn grow(xs: []int, into: mut List[int]) {
     for x in xs { into.push(x) }
 }
 
-fn whole(a: List[int]) -> borrow []int {
+fn whole(a: List[int]) -> []int {
     return a                                        // ERROR "cannot use a value of type List[int] as []int in return; only an argument to a borrowed parameter becomes a slice by itself: write x[..]"
 }
 

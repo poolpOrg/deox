@@ -118,8 +118,8 @@ pub fn parse(s: string) -> Url! {
     let mut user = ""
     let mut host = ""
     let mut port = 0
-    let authority = strings.starts_with(rest, "//")
-    if authority {
+    let has_authority = strings.starts_with(rest, "//")
+    if has_authority {
         let mut authority = rest[2..]
         rest = ""
         match strings.index(authority, "/") {
@@ -168,7 +168,7 @@ pub fn parse(s: string) -> Url! {
         }
     }
     let path = unescape(rest)?
-    return Ok(Url{ scheme: scheme, user: user, authority: authority, host: host, port: port, path: path, query: query, fragment: fragment })
+    return Ok(Url{ scheme: scheme, user: user, authority: has_authority, host: host, port: port, path: path, query: query, fragment: fragment })
 }
 
 fn parse_port(s: string) -> int! {

@@ -235,7 +235,10 @@ type InterfaceDecl struct {
 	Pub        bool
 	Name       string
 	TypeParams []*TypeParam
-	AssocTypes []string
+	// AssocTypes are the interface's associated types, `type Item` or
+	// with bounds every implementer's binding meets, `type Failure:
+	// Error` (#1441).
+	AssocTypes []*TypeParam
 	Methods    []*FuncDecl
 	End        token.Pos // the closing brace
 }
