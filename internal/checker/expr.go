@@ -5978,6 +5978,13 @@ func (c *Checker) subjectPattern(p ast.Pattern, t types.Type, borrowed bool, sub
 	c.refutable = true
 	defer func() { c.refutable = false }()
 	defer func() { c.patDerefs = nil }()
+	if subj.expr != nil {
+		// A binding may take the name of the local the subject is
+		// (hides.go).
+		saved := c.hides
+		c.hides.narrows, c.hides.near = narrowing(subj.expr), subj.expr
+		defer func() { c.hides.narrows, c.hides.near = saved.narrows, saved.near }()
+	}
 	if subj.roots == nil {
 		c.pattern(p, t, borrowed, c.placesOf(subj))
 		return

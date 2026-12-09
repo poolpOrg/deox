@@ -140,8 +140,8 @@ fn main() -> Result[(), Error] {
     let a = area(2.0)
     // a / 4.0
     {
-        let a = "s"
-        println(a)
+        let a2 = "s"
+        println(a2)
     }
     return Ok
 }

@@ -35,7 +35,7 @@ fn main() -> Result[(), http.Error] {
     let server = task.group()
     let mut slot = Some(l)
     server.start(fn() {
-        if let Some(l) = slot.take() { serve(l) }
+        if let Some(ln) = slot.take() { serve(ln) }
     })
     println(http.get(base + "/")?.body)
     match http.get("https://localhost/") {

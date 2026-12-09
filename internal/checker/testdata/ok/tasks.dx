@@ -47,8 +47,8 @@ fn main() {
     let mut got = 0
     loop {
         select {
-            v = <-a => {
-                got = v or 0
+            msg = <-a => {
+                got = msg or 0
                 break
             }
             <-b => {

@@ -72,6 +72,10 @@ type Config struct {
 	// checked, with what a check of it recorded and what a second
 	// check, made after the first was undone, did (marks.go).
 	recheck func(fd *funcDecl, first, second []string)
+	// Session marks the REPL's session (internal/repl): its inputs are
+	// the statements of one main, and a later input's let hides an
+	// earlier input's, which a local of a function may not (#1479).
+	Session bool
 	// StdRoot is the directory holding the standard library packages.
 	StdRoot string
 	// Test selects the test build of the entry package: its _test.dx
@@ -193,6 +197,7 @@ type Checker struct {
 	infer       inferState
 	modes       modeState
 	lies        liesState
+	hides       hidesState
 	probes      probeState
 	recvLearned map[*types.Func]map[string]*boundOrigin
 	// catchAlls are the bindings that are a whole match arm's pattern
@@ -917,6 +922,8 @@ func (c *Checker) checkPackage(p *pkg) {
 	c.checkRecursive()
 	// A written borrow the body says (lies.go, part 3b).
 	c.writtenLies(p)
+	// A local that hides another (hides.go).
+	c.sayHides()
 	c.checkInstantiationCycles(p)
 	c.sayFaults()
 	// Pass 6: kernels and what they reach (kernel.go), and effects,
@@ -1075,6 +1082,9 @@ func (c *Checker) namedOf(p *pkg, name string) *types.Named {
 func (c *Checker) declare(scope *types.Scope, name string, obj types.Object, pos token.Pos) {
 	if name == "_" {
 		return
+	}
+	if v, ok := obj.(*types.Var); ok {
+		c.noteHide(scope, name, v, pos)
 	}
 	if prev := scope.Insert(name, obj); prev != nil {
 		if pn, ok := prev.(*types.PkgName); ok {

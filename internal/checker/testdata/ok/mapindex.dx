@@ -73,7 +73,7 @@ fn index_forms() {
     let h = ref mut Registry{ by_id: [int, Stats]{} }
     h.by_id.insert(1, Stats{ served: 1, names: [string][] })
     h.by_id[1].served += 1
-    discard h.by_id.update(1, fn(s) { s.names.push("via handle") })
+    discard h.by_id.update(1, fn(entry) { entry.names.push("via handle") })
     println(f"{h.by_id[1].served} {h.by_id[1].names[0]}")
 }
 

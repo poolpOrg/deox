@@ -435,7 +435,8 @@ type Note struct {
 	// "borrow" before the result type of a function whose result is a
 	// part of a parameter by its body (#608 step 11), "captures a copy
 	// of x" before a stored closure that changes its own copy of x
-	// (#1416).
+	// (#1416), "narrows" before a pattern's binding that takes the name
+	// of the local its subject is (#1479).
 	Hint string
 	// PadRight says a space follows the hint: it comes before what
 	// it is about.
@@ -469,6 +470,16 @@ func (info *Info) NotesIn(d ast.Decl) []Note {
 		if lit, ok := n.(*ast.FuncLit); ok {
 			for _, v := range changedCopies(info.Closures[lit]) {
 				out = append(out, Note{Pos: lit.At, Hint: "captures a copy of " + v.Name(), PadRight: true, Text: fmt.Sprintf("this closure changes its own copy of %s, of type %s: it is stored, not passed to a borrowed parameter, so the change is not seen outside it", v.Name(), v.Type)})
+			}
+		}
+		if bp, ok := n.(*ast.BindPat); ok {
+			if v := info.Defs[bp]; v != nil && info.Narrows[v] != nil {
+				h := info.Narrows[v]
+				what := "local"
+				if h.IsParam {
+					what = "parameter"
+				}
+				out = append(out, Note{Pos: bp.At, Hint: "narrows", PadRight: true, Text: fmt.Sprintf("%s takes the name of the %s %s of line %d, which its pattern's subject is: the one place a local may hide another of its function (#1479)", bp.Name, what, h.Name(), h.Pos().Line)})
 			}
 		}
 		if e, ok := n.(ast.Expr); ok {

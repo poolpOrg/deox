@@ -47,7 +47,7 @@ fn main() {
     names.push("pear")
     names.push("apple")
     names.push("fig")
-    names.sort(fn(a, b) => a < b)
+    names.sort(fn(lhs, rhs) => lhs < rhs)
     let first = names.get(0) or "?"
     println(f"{first} {names.len()}")
 }

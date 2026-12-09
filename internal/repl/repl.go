@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -80,6 +81,9 @@ type stmt struct {
 
 // New starts a session whose imports resolve as a file of dir would.
 func New(cfg checker.Config, dir string) *Session {
+	// A later input's let hides an earlier input's: the session's main
+	// is the one function where a local may hide another (#1479).
+	cfg.Session = true
 	return &Session{cfg: cfg, path: filepath.Join(dir, "repl.dx")}
 }
 
@@ -569,11 +573,37 @@ func isDecl(decls []*decl, input int) bool {
 // prints, formatted as deox fmt would.
 func (s *Session) Source() (string, error) {
 	f := assemble(s.decls, s.stmts, true)
-	out, err := format.Source(s.path, []byte(f.b.String()))
+	out, err := format.Source(s.path, renameHidden(s.cfg, s.path, []byte(f.b.String())))
 	if err != nil {
 		return "", err
 	}
 	return string(out), nil
+}
+
+// renameHidden gives each input's let that hides an earlier input's a
+// name of its own, x2, with its uses: in the session a later let hides
+// an earlier one, and in a program a local may not hide another of its
+// function (#1479). The checker's fix renames it.
+func renameHidden(cfg checker.Config, path string, src []byte) []byte {
+	cfg.Session = false
+	for range 64 {
+		_, errs := checker.Check(cfg, path, src)
+		var edits []token.Edit
+		for _, e := range errs {
+			if e.Fix != nil && strings.HasPrefix(e.Fix.Title, "Rename it ") && strings.Contains(e.Msg, " of the same function") {
+				edits = e.Fix.Edits
+				break
+			}
+		}
+		if edits == nil {
+			return src
+		}
+		sort.Slice(edits, func(i, j int) bool { return edits[i].Off > edits[j].Off })
+		for _, ed := range edits {
+			src = append(src[:ed.Off:ed.Off], append([]byte(ed.New), src[ed.End:]...)...)
+		}
+	}
+	return src
 }
 
 // mainBody is the body of the session's main in info.

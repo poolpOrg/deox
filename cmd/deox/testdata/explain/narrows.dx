@@ -1,0 +1,29 @@
+// A pattern's binding that takes the name of the local its subject is,
+// the one place a local may hide another (#1479): deox explain says so.
+
+struct Cursor {
+    items: List[int]
+    at: int
+}
+
+fn (c: mut Cursor) next() -> int? {
+    if c.at >= c.items.len() { return None }
+    c.at += 1
+    return c.items.get(c.at - 1)
+}
+
+fn sum(x: int?) -> int {
+    let mut total = 0
+    if let Some(x) = x {
+        total += x
+    }
+    let mut it = Cursor{ items: [1, 2], at: 0 }
+    while let Some(it) = it.next() {
+        total += it
+    }
+    return total
+}
+
+fn main() {
+    println(f"{sum(Some(3))}")
+}

@@ -838,15 +838,15 @@ fn main() {
     // A task started in sim.host's function is a task of that host.
     let tasks = task.group()
     sim.host("server", fn() {
-        let (leaf, key, r) = (leaf_der, key_der, ready)
-        tasks.start(fn() { server(leaf, key, r) })
+        let (der, key, r) = (leaf_der, key_der, ready)
+        tasks.start(fn() { server(der, key, r) })
     })
     let addr = (<-ready) or panic("no address")
     let done = chan ()(1)
     let t0 = time.now()
     sim.host("client", fn() {
-        let (a, root, d) = (addr, root_der, done)
-        tasks.start(fn() { client(a, root, t0, d) })
+        let (a, ca, d) = (addr, root_der, done)
+        tasks.start(fn() { client(a, ca, t0, d) })
     })
     time.sleep(150 * time.millisecond)
     nw.partition("client", "server")

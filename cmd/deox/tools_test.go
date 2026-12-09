@@ -465,6 +465,113 @@ fn main() {
 	}
 }
 
+// TestFixHides checks that a local that hides another local of its
+// function is refused (#1479), and that deox fix renames it and exactly
+// its uses to a numbered name, the fallback where no better name was
+// written: the program prints what it printed before the rule, where
+// the outer i was read after the loop.
+func TestFixHides(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `fn main() {
+    let i = 42
+    for i in 0..3 {
+        println(f"foo {i}")
+    }
+    println(i)
+    let total = i + 1
+    let add = fn(total: int) -> int => total + 1
+    println(add(total))
+}
+`
+	want := `fn main() {
+    let i = 42
+    for i2 in 0..3 {
+        println(f"foo {i2}")
+    }
+    println(i)
+    let total = i + 1
+    let add = fn(total2: int) -> int => total2 + 1
+    println(add(total))
+}
+`
+	path := filepath.Join(dir, "main.dx")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "check", "main.dx"); code != 1 || !strings.Contains(errs, "i hides the local i declared at line 2 of the same function") || !strings.Contains(errs, "total hides the local total declared at line 7") {
+		t.Errorf("deox check: exit %d\n%s%s", code, out, errs)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "fix", "main.dx"); code != 0 || !strings.Contains(out, "Rename it i2 (a name that says what it holds is better)") {
+		t.Errorf("deox fix: exit %d\n%s%s", code, out, errs)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Errorf("deox fix wrote\n%s\nwant\n%s", got, want)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "run", "main.dx"); code != 0 || out != "foo 0\nfoo 1\nfoo 2\n42\n44\n" {
+		t.Errorf("deox run after the fix: exit %d\n%s%s", code, out, errs)
+	}
+}
+
+// TestFixHidesTwoFiles checks that the rename of a hidden local takes
+// its uses from its own file: two files of a package that each hide a
+// local at the same line and column are fixed each with its own uses,
+// and the package runs as before.
+func TestFixHidesTwoFiles(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	a := `fn a() {
+    let k = 1
+    if true {
+        let k = 2
+        println(f"{k}")
+    }
+    println(f"{k}")
+}
+`
+	b := `fn b() {
+    let k = 3
+    if true {
+        let k = 4
+        println(f"{k} {k}")
+    }
+    println(f"{k}")
+}
+
+fn main() {
+    a()
+    b()
+}
+`
+	for name, src := range map[string]string{"a.dx": a, "b.dx": b} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, errs, code := cli(t, cache, dir, "", "fix", "."); code != 0 {
+		t.Fatalf("deox fix: exit %d\n%s%s", code, out, errs)
+	}
+	for name, want := range map[string]string{
+		"a.dx": strings.Replace(strings.Replace(a, "let k = 2", "let k2 = 2", 1), `println(f"{k}")
+    }`, `println(f"{k2}")
+    }`, 1),
+		"b.dx": strings.Replace(strings.Replace(b, "let k = 4", "let k2 = 4", 1), `println(f"{k} {k}")`, `println(f"{k2} {k2}")`, 1),
+	} {
+		got, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != want {
+			t.Errorf("deox fix wrote %s\n%s\nwant\n%s", name, got, want)
+		}
+	}
+	if out, errs, code := cli(t, cache, dir, "", "run", "."); code != 0 || out != "2\n1\n4 4\n3\n" {
+		t.Errorf("deox run after the fix: exit %d\n%s%s", code, out, errs)
+	}
+}
+
 // TestFixBorrowMut checks that deox fix rewrites index_mut's result,
 // written -> borrow mut E before #608 step 11's part 6, as -> mut E,
 // and that the program then runs.

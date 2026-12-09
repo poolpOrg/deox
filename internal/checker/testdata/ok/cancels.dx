@@ -46,7 +46,7 @@ fn main() -> Result[(), Error] {
     let mut slot = Some(l3)
     let stop = server.copy()
     tasks.start(fn() {
-        if let Some(l) = slot.take() { discard http.serve_ctx(l, http.fn_handler(slow_or_quick), stop.copy()) }
+        if let Some(ln) = slot.take() { discard http.serve_ctx(ln, http.fn_handler(slow_or_quick), stop.copy()) }
     })
     println((http.get(base + "/quick")?).body)
     let short = context.with_timeout(root, 30 * time.millisecond)

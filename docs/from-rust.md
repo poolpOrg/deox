@@ -48,7 +48,7 @@ which the test suite compiles.
 | `Rc<RefCell<Node>>` | `ref mut Node` |
 | `Weak<RefCell<Node>>`, `Rc::downgrade(&root)` | `Option[weak mut Node]`, `Some(weak root)` |
 | `child.borrow_mut().value += 1;` | `child.value += 1` |
-| `thread::scope(\|s\| { s.spawn(\|\| ..); })` | `with s = task.scope() {`, `s.start(fn() {`, `s.wait()` |
+| `thread::scope(\|scope\| { scope.spawn(\|\| ..); })` | `with scope = task.scope() {`, `scope.start(fn() {`, `scope.wait()` |
 
 ## Three things that will surprise you
 

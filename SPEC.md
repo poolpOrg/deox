@@ -3250,7 +3250,17 @@ visibility, and import.
   directory rule in §8.4.
 - **One namespace, and types where types are written.** The functions,
   values, types and imports of a package share its names, and a local
-  declaration hides an outer one of the same name. Where the grammar
+  declaration hides a package-level or a prelude one of the same name.
+  A local does not hide another local or a parameter of its function,
+  a closure's enclosing functions included: a `let`, a loop variable, a
+  pattern's binding or a closure's parameter with the name of one in
+  scope is an error that names both, with a fix that renames the inner
+  one (#1479). One binding may: that of an `if let`, a `while let` or a
+  `match` whose subject is the local it names, written alone or
+  followed only by field reads, method calls, `?` or `as T` (`if let
+  Some(x) = x`, `match x.next() { Some(x) => ... }`); a subject that
+  names it otherwise, `other.x` or `f(x)`, does not, and the error says
+  so. `deox explain` shows each binding that takes the exception. Where the grammar
   asks for a type, though, only a type can stand: in a signature, a
   field, `let x: T`, a type argument. A name written there means the
   nearest type of that name, whatever hides it in expressions, so

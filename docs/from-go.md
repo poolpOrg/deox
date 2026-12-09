@@ -29,8 +29,8 @@ suite compiles.
 | `m["k"] = x` | `m["k"] = x` |
 | `v, ok := m["k"]` | `let v = m.get("k") or 0` |
 | `for i := 0; i < 10; i++ {` | `for i in 0..10 {` |
-| `for _, x := range xs {` | `for x in xs {` |
-| `for k, v := range m {` | `for (k, v) in m {` |
+| `for _, n := range xs {` | `for n in xs {` |
+| `for key, val := range m {` | `for (key, val) in m {` |
 | `for count > 40 {` | `while count > 40 {` |
 | `for {` | `loop {` |
 | `(int, error)` | `Result[int, MathError]` |
@@ -41,7 +41,7 @@ suite compiles.
 | a `*Point` that may be nil | `Option[Point]` and `if let Some(hit) = found {` |
 | `fmt.Sprintf("%s has %d", name, count)` | `f"{name} has {count}"` |
 | `int(b)` | `b as int` |
-| `func(x int) int { return x * 2 }` | `fn(x) => x * 2` |
+| `func(n int) int { return n * 2 }` | `fn(n) => n * 2` |
 | `ch := make(chan int, 1)` | `let ch = chan int(1)` |
 | `go worker(ch)` | `g.start(fn() { worker(tx) })`, with `let g = task.group()` and `let tx = ch` |
 | `v, ok := <-ch` | `let got = <-ch or 0` |

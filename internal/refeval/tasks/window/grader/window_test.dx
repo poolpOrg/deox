@@ -32,7 +32,7 @@ fn naive(xs: []int, k: int) -> List[int] {
         xs.push(v - 50)
     }
     for k in [2, 5, 17, 300] {
-        let k = k as int
-        assert(show(window_max(xs[..], k)) == show(naive(xs[..], k)), f"k = {k}")
+        let width = k as int
+        assert(show(window_max(xs[..], width)) == show(naive(xs[..], width)), f"k = {width}")
     }
 }

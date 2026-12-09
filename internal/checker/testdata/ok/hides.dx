@@ -1,0 +1,50 @@
+// What a local may still take the name of (#1479): a package-level
+// declaration, a prelude name, and, in a pattern's binding, the local
+// its subject is, written alone or followed only by fields, method
+// calls, ? or as.
+
+struct Cursor {
+    items: List[int]
+    at: int
+}
+
+fn (c: mut Cursor) next() -> int? {
+    if c.at >= c.items.len() { return None }
+    c.at += 1
+    return c.items.get(c.at - 1)
+}
+
+struct Wrap {
+    inner: int?
+}
+
+let limit = 10
+
+fn narrows(x: int?, w: Wrap, r: Result[int, string]) -> int {
+    let mut sum = 0
+    if let Some(x) = x {
+        sum += x
+    }
+    match w {
+        Wrap{ inner: Some(n) } => sum += n
+        _                      => { }
+    }
+    let inner = w.inner
+    if let Some(inner) = inner {
+        sum += inner
+    }
+    if let Ok(r) = r {
+        sum += r
+    }
+    let mut it = Cursor{ items: [1, 2], at: 0 }
+    while let Some(it) = it.next() {
+        sum += it
+    }
+    let limit = 3
+    return sum + limit
+}
+
+fn main() {
+    let n = narrows(Some(1), Wrap{ inner: Some(2) }, Ok(4))
+    println(f"{n} {limit}")
+}

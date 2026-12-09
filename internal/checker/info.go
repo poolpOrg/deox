@@ -45,6 +45,11 @@ type Info struct {
 	Uses map[*ast.Ident]types.Object
 	// Defs gives the variable declared by a binding pattern or parameter.
 	Defs map[ast.Node]*types.Var
+	// Narrows gives each pattern binding that takes the name of the
+	// local its subject is, `if let Some(x) = x`, the local it hides
+	// (#1479, hides.go): the one place a local may hide another of its
+	// function. deox explain shows it.
+	Narrows map[*types.Var]*types.Var
 	// Selections describes every x.sel.
 	Selections map[*ast.SelectorExpr]*Selection
 	// Calls describes every call, after inference.
@@ -568,6 +573,7 @@ func newInfo() *Info {
 		Literals:       map[ast.Expr]*Literal{},
 		Uses:           map[*ast.Ident]types.Object{},
 		Defs:           map[ast.Node]*types.Var{},
+		Narrows:        map[*types.Var]*types.Var{},
 		Selections:     map[*ast.SelectorExpr]*Selection{},
 		Calls:          map[*ast.CallExpr]*CallInfo{},
 		Variants:       map[ast.Expr]*VariantInfo{},
