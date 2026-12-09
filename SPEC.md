@@ -625,6 +625,16 @@ captures where it lies instead, and may change a variable declared
 `let mut` outside it, as a `mut` argument would. The callee's parameter
 decides, and no annotation on the closure is written.
 
+A closure that outlives the call may change its own copy, a counter it
+keeps or a slot it takes a value out of once, and the tools show it
+("captures a copy of `x`"). What is refused is the shape that reads as
+if the variable outside had changed: a closure that outlives the call
+changes its copy of a variable, and the code outside reads that
+variable after the closure is made, not inside another closure (#1416).
+The message names the three ways out: pass the closure where it is
+called, to a borrowed `fn` parameter; keep the state in a `ref mut`
+value both read; or have the closure return what it computes.
+
 #### Iteration
 
 `for x in xs` walks `xs` as it was when the loop began: the loop holds a

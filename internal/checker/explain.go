@@ -433,7 +433,9 @@ type Note struct {
 	// ": copyable" after a type parameter the body asks it of,
 	// "adapter" before a function or value an adapter stands for,
 	// "borrow" before the result type of a function whose result is a
-	// part of a parameter by its body (#608 step 11).
+	// part of a parameter by its body (#608 step 11), "captures a copy
+	// of x" before a stored closure that changes its own copy of x
+	// (#1416).
 	Hint string
 	// PadRight says a space follows the hint: it comes before what
 	// it is about.
@@ -448,7 +450,9 @@ type Note struct {
 // its body asks with none written (Asked), and each function or value
 // that lends where a keeping type is wanted, which an adapter stands
 // for and drops what it was given once the call has returned
-// (FnAdapts, IfaceBoxes). Nothing the programmer wrote is listed.
+// (FnAdapts, IfaceBoxes), and each stored closure that changes its own
+// copy of a variable it captures (#1416). Nothing the programmer wrote
+// is listed.
 func (info *Info) NotesIn(d ast.Decl) []Note {
 	var out []Note
 	for _, cp := range info.CopiesIn(d) {
@@ -462,6 +466,11 @@ func (info *Info) NotesIn(d ast.Decl) []Note {
 		}
 	}
 	walkChildren(d, func(n any) bool {
+		if lit, ok := n.(*ast.FuncLit); ok {
+			for _, v := range changedCopies(info.Closures[lit]) {
+				out = append(out, Note{Pos: lit.At, Hint: "captures a copy of " + v.Name(), PadRight: true, Text: fmt.Sprintf("this closure changes its own copy of %s, of type %s: it is stored, not passed to a borrowed parameter, so the change is not seen outside it", v.Name(), v.Type)})
+			}
+		}
 		if e, ok := n.(ast.Expr); ok {
 			if lit := info.FnAdapts[e]; lit != nil {
 				out = append(out, info.fnAdapterNotes(e, lit)...)

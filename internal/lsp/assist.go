@@ -418,8 +418,10 @@ type InlayHint struct {
 // to, and what deox explain lists (SPEC §10, #608 step 15) with why as
 // its tooltip: "copy" before each value the checker copies where its
 // source stays in use, "own" before the type of a parameter a body
-// keeps, ": copyable" after a type parameter a body asks it of, and
-// "adapter" before a function or value an adapter stands for. A hint that would repeat what the line says is left out: an
+// keeps, ": copyable" after a type parameter a body asks it of,
+// "adapter" before a function or value an adapter stands for, and
+// "captures a copy of x" before a stored closure that changes its own
+// copy of x (#1416). A hint that would repeat what the line says is left out: an
 // argument that is the parameter's own name, the one argument of a
 // call, a binding whose value spells its type.
 func (s *Server) inlayHints(doc *document, r Range) any {

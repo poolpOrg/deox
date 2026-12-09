@@ -715,7 +715,7 @@ func TestPrograms(t *testing.T) {
 		},
 		{
 			file:    "closuremut.dx",
-			wantOut: "41\n80\n1 2 3 0\n",
+			wantOut: "41\n80\n1 2 3\n",
 		},
 		{
 			file:      "onexitborrow.dx",
