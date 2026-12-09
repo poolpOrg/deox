@@ -75,7 +75,7 @@ processor: a program that trains on a device uploads each.</p>
 <li><a href="#Loader.drop_last"><code>pub fn (l: mut Loader[T]) drop_last()</code></a></li>
 <li><a href="#Loader.restart"><code>pub fn (l: mut Loader[T]) restart()</code></a></li>
 <li><a href="#Loader.shuffle"><code>pub fn (l: mut Loader[T]) shuffle(rng: mut random.Rng)</code></a></li>
-<li><a href="#Loader.order"><code>pub fn (l: Loader[T]) order() -&gt; borrow []int</code></a></li>
+<li><a href="#Loader.order"><code>pub fn (l: Loader[T]) order() -&gt; []int</code></a></li>
 <li><a href="#Loader.next"><code>pub fn (l: mut Loader[T]) next() -&gt; (tensor.Tensor[T], tensor.Tensor[T])?</code></a></li>
 </ul>
 </li>
@@ -151,7 +151,7 @@ before it).</p>
 </div>
 <h4 id="Loader.order"><a href="#Loader.order">fn (Loader) order</a></h4>
 <div class="method">
-<pre>pub fn (l: <a href="#Loader">Loader</a>[T]) order() -&gt; borrow []int</pre>
+<pre>pub fn (l: <a href="#Loader">Loader</a>[T]) order() -&gt; []int</pre>
 <p>The examples of this epoch in the order they are given, by their
 place in the dataset.</p>
 </div>

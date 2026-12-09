@@ -149,10 +149,10 @@ overview says what a field may be.</p>
 <li><a href="#Column.len"><code>pub fn (c: Column) len() -&gt; int</code></a></li>
 <li><a href="#Column.null_count"><code>pub fn (c: Column) null_count() -&gt; int</code></a></li>
 <li><a href="#Column.is_null"><code>pub fn (c: Column) is_null(i: int) -&gt; bool</code></a></li>
-<li><a href="#Column.i64s"><code>pub fn (c: Column) i64s() -&gt; borrow []i64</code></a></li>
-<li><a href="#Column.f64s"><code>pub fn (c: Column) f64s() -&gt; borrow []float</code></a></li>
-<li><a href="#Column.coefficients"><code>pub fn (c: Column) coefficients() -&gt; borrow []i128</code></a></li>
-<li><a href="#Column.nanos"><code>pub fn (c: Column) nanos() -&gt; borrow []i64</code></a></li>
+<li><a href="#Column.i64s"><code>pub fn (c: Column) i64s() -&gt; []i64</code></a></li>
+<li><a href="#Column.f64s"><code>pub fn (c: Column) f64s() -&gt; []float</code></a></li>
+<li><a href="#Column.coefficients"><code>pub fn (c: Column) coefficients() -&gt; []i128</code></a></li>
+<li><a href="#Column.nanos"><code>pub fn (c: Column) nanos() -&gt; []i64</code></a></li>
 <li><a href="#Column.bool_at"><code>pub fn (c: Column) bool_at(i: int) -&gt; bool</code></a></li>
 <li><a href="#Column.str_at"><code>pub fn (c: Column) str_at(i: int) -&gt; string</code></a></li>
 </ul>
@@ -422,26 +422,26 @@ other columns may share.</p>
 </div>
 <h4 id="Column.i64s"><a href="#Column.i64s">fn (Column) i64s</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Column">Column</a>) i64s() -&gt; borrow []i64</pre>
+<pre>pub fn (c: <a href="#Column">Column</a>) i64s() -&gt; []i64</pre>
 <p>The values of an I64 column, a null&#39;s slot zero. Panics on a
 column of another type.</p>
 </div>
 <h4 id="Column.f64s"><a href="#Column.f64s">fn (Column) f64s</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Column">Column</a>) f64s() -&gt; borrow []float</pre>
+<pre>pub fn (c: <a href="#Column">Column</a>) f64s() -&gt; []float</pre>
 <p>The values of an F64 column, a null&#39;s slot zero. Panics on a
 column of another type.</p>
 </div>
 <h4 id="Column.coefficients"><a href="#Column.coefficients">fn (Column) coefficients</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Column">Column</a>) coefficients() -&gt; borrow []i128</pre>
+<pre>pub fn (c: <a href="#Column">Column</a>) coefficients() -&gt; []i128</pre>
 <p>The coefficients of a Dec column, each value times 10 to the
 column&#39;s scale, a null&#39;s slot zero. Panics on a column of another
 type.</p>
 </div>
 <h4 id="Column.nanos"><a href="#Column.nanos">fn (Column) nanos</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Column">Column</a>) nanos() -&gt; borrow []i64</pre>
+<pre>pub fn (c: <a href="#Column">Column</a>) nanos() -&gt; []i64</pre>
 <p>The values of a Time column as nanoseconds since 1970 in UTC, a
 null&#39;s slot zero. Panics on a column of another type.</p>
 </div>

@@ -70,9 +70,9 @@ one instance whatever the units.</p>
 </li>
 <li><a href="#Piecewise"><code>pub struct Piecewise { ... }</code></a>
 <ul>
-<li><a href="#Piecewise.breakpoints"><code>pub fn (p: Piecewise) breakpoints() -&gt; borrow []float</code></a></li>
+<li><a href="#Piecewise.breakpoints"><code>pub fn (p: Piecewise) breakpoints() -&gt; []float</code></a></li>
 <li><a href="#Piecewise.degree"><code>pub fn (p: Piecewise) degree() -&gt; int</code></a></li>
-<li><a href="#Piecewise.coefficients"><code>pub fn (p: Piecewise) coefficients(i: int) -&gt; borrow []float</code></a></li>
+<li><a href="#Piecewise.coefficients"><code>pub fn (p: Piecewise) coefficients(i: int) -&gt; []float</code></a></li>
 <li><a href="#Piecewise.at"><code>pub fn (p: Piecewise) at(x: float) -&gt; float</code></a></li>
 <li><a href="#Piecewise.deriv"><code>pub fn (p: Piecewise) deriv(x: float) -&gt; float</code></a></li>
 <li><a href="#Piecewise.deriv2"><code>pub fn (p: Piecewise) deriv2(x: float) -&gt; float</code></a></li>
@@ -153,7 +153,7 @@ x[n - 1]: on [x[i], x[i + 1]], Σ c[i][m] (x - x[i])^(k - m), the
 highest power first, as SciPy&#39;s PPoly.</p>
 <h4 id="Piecewise.breakpoints"><a href="#Piecewise.breakpoints">fn (Piecewise) breakpoints</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#Piecewise">Piecewise</a>) breakpoints() -&gt; borrow []float</pre>
+<pre>pub fn (p: <a href="#Piecewise">Piecewise</a>) breakpoints() -&gt; []float</pre>
 <p>The breakpoints.</p>
 </div>
 <h4 id="Piecewise.degree"><a href="#Piecewise.degree">fn (Piecewise) degree</a></h4>
@@ -163,7 +163,7 @@ highest power first, as SciPy&#39;s PPoly.</p>
 </div>
 <h4 id="Piecewise.coefficients"><a href="#Piecewise.coefficients">fn (Piecewise) coefficients</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#Piecewise">Piecewise</a>) coefficients(i: int) -&gt; borrow []float</pre>
+<pre>pub fn (p: <a href="#Piecewise">Piecewise</a>) coefficients(i: int) -&gt; []float</pre>
 <p>The coefficients of piece i, the highest power first.</p>
 </div>
 <h4 id="Piecewise.at"><a href="#Piecewise.at">fn (Piecewise) at</a></h4>

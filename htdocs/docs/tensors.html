@@ -169,7 +169,7 @@ in C's order. There are no strided views: <code>t.transpose()</code> and
 <code>t.slice(...)</code> copy, and <code>t.reshape([...])</code> takes the tensor by <code>own</code>
 and moves its buffer, so it is free. ggml and llama2.c work this way,
 the kernels are simpler for it, and a view is what the borrow rules
-already have: <code>t.row(i)</code> is a <code>borrow []T</code> over the last axis, and
+already have: <code>t.row(i)</code> is a <code>[]T</code> over the last axis, and
 <code>t.data()</code> and <code>t.data_mut()</code> the whole buffer, so a kernel is
 written over slices with the bounds proofs of §2.6.</li>
 <li><strong>Broadcasting, by NumPy's rule</strong> (step 10, below): <code>a + b</code> on a

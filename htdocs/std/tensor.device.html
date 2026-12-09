@@ -84,7 +84,7 @@ host&#39;s tape runs; the operations with no kernel run on the host.</p>
 <ul>
 <li><a href="#Tensor.flush"><code>pub fn (t: Tensor[T]) flush() -&gt; Result[(), gpu.Error]</code></a></li>
 <li><a href="#Tensor.to_host"><code>pub fn (t: Tensor[T]) to_host() -&gt; Result[tensor.Tensor[T], gpu.Error]</code></a></li>
-<li><a href="#Tensor.shape"><code>pub fn (t: Tensor[T]) shape() -&gt; borrow []int</code></a></li>
+<li><a href="#Tensor.shape"><code>pub fn (t: Tensor[T]) shape() -&gt; []int</code></a></li>
 <li><a href="#Tensor.shape_text"><code>pub fn (t: Tensor[T]) shape_text() -&gt; string</code></a></li>
 <li><a href="#Tensor.len"><code>pub fn (t: Tensor[T]) len() -&gt; int</code></a></li>
 <li><a href="#Tensor.reshape"><code>pub fn (t: Tensor[T]) reshape(shape: []int) -&gt; Tensor[T]</code></a></li>
@@ -192,7 +192,7 @@ its device have run: an error of one of them is returned here.</p>
 </div>
 <h4 id="Tensor.shape"><a href="#Tensor.shape">fn (Tensor) shape</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) shape() -&gt; borrow []int</pre>
+<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) shape() -&gt; []int</pre>
 <p>The size of each axis.</p>
 </div>
 <h4 id="Tensor.shape_text"><a href="#Tensor.shape_text">fn (Tensor) shape_text</a></h4>

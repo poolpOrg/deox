@@ -118,7 +118,7 @@ polynomials, over residues modulo a composite, or over the integers.</p>
 <li><a href="#Matrix.shape_text"><code>pub fn (m: Matrix[T]) shape_text() -&gt; string</code></a></li>
 <li><a href="#Matrix.at"><code>pub fn (m: Matrix[T]) at(i: int, j: int) -&gt; T</code></a></li>
 <li><a href="#Matrix.set"><code>pub fn (m: mut Matrix[T]) set(i: int, j: int, x: T)</code></a></li>
-<li><a href="#Matrix.entries"><code>pub fn (m: Matrix[T]) entries() -&gt; borrow []T</code></a></li>
+<li><a href="#Matrix.entries"><code>pub fn (m: Matrix[T]) entries() -&gt; []T</code></a></li>
 <li><a href="#Matrix.row"><code>pub fn (m: Matrix[T]) row(i: int) -&gt; Matrix[T]</code></a></li>
 <li><a href="#Matrix.col"><code>pub fn (m: Matrix[T]) col(j: int) -&gt; Matrix[T]</code></a></li>
 <li><a href="#Matrix.transpose"><code>pub fn (m: Matrix[T]) transpose() -&gt; Matrix[T]</code></a></li>
@@ -300,7 +300,7 @@ over a field, takes O(n^3). The 0 x 0 determinant is one.</p>
 </div>
 <h4 id="Matrix.entries"><a href="#Matrix.entries">fn (Matrix) entries</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) entries() -&gt; borrow []T</pre>
+<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) entries() -&gt; []T</pre>
 <p>The entries, row by row.</p>
 </div>
 <h4 id="Matrix.row"><a href="#Matrix.row">fn (Matrix) row</a></h4>

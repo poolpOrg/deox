@@ -98,15 +98,15 @@ changes the order of an element&#39;s sum, only where it is computed.</p>
 <li><a href="#same_shape"><code>pub fn same_shape(a: []int, b: []int) -&gt; bool</code></a></li>
 <li><a href="#Tensor"><code>pub struct Tensor[T: numeric] { ... }</code></a>
 <ul>
-<li><a href="#Tensor.shape"><code>pub fn (t: Tensor[T]) shape() -&gt; borrow []int</code></a></li>
+<li><a href="#Tensor.shape"><code>pub fn (t: Tensor[T]) shape() -&gt; []int</code></a></li>
 <li><a href="#Tensor.shape_text"><code>pub fn (t: Tensor[T]) shape_text() -&gt; string</code></a></li>
 <li><a href="#Tensor.rank"><code>pub fn (t: Tensor[T]) rank() -&gt; int</code></a></li>
 <li><a href="#Tensor.len"><code>pub fn (t: Tensor[T]) len() -&gt; int</code></a></li>
-<li><a href="#Tensor.data"><code>pub fn (t: Tensor[T]) data() -&gt; borrow []T</code></a></li>
+<li><a href="#Tensor.data"><code>pub fn (t: Tensor[T]) data() -&gt; []T</code></a></li>
 <li><a href="#Tensor.into_list"><code>pub fn (t: Tensor[T]) into_list() -&gt; List[T]</code></a></li>
 <li><a href="#Tensor.at"><code>pub fn (t: Tensor[T]) at(index: []int) -&gt; T</code></a></li>
 <li><a href="#Tensor.set"><code>pub fn (t: mut Tensor[T]) set(index: []int, x: T)</code></a></li>
-<li><a href="#Tensor.row"><code>pub fn (t: Tensor[T]) row(i: int) -&gt; borrow []T</code></a></li>
+<li><a href="#Tensor.row"><code>pub fn (t: Tensor[T]) row(i: int) -&gt; []T</code></a></li>
 <li><a href="#Tensor.reshape"><code>pub fn (t: Tensor[T]) reshape(shape: []int) -&gt; Tensor[T]</code></a></li>
 <li><a href="#Tensor.transpose"><code>pub fn (t: Tensor[T]) transpose() -&gt; Tensor[T]</code></a></li>
 <li><a href="#Tensor.slice"><code>pub fn (t: Tensor[T]) slice(axis: int, start: int, end: int) -&gt; Tensor[T]</code></a></li>
@@ -209,7 +209,7 @@ and [1, 3] give [0, 3], and [2, 3] and [2] give None.</p>
 <p>An n-dimensional array of numbers of type T.</p>
 <h4 id="Tensor.shape"><a href="#Tensor.shape">fn (Tensor) shape</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) shape() -&gt; borrow []int</pre>
+<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) shape() -&gt; []int</pre>
 <p>The size of each axis; its length is the rank.</p>
 </div>
 <h4 id="Tensor.shape_text"><a href="#Tensor.shape_text">fn (Tensor) shape_text</a></h4>
@@ -229,7 +229,7 @@ and [1, 3] give [0, 3], and [2, 3] and [2] give None.</p>
 </div>
 <h4 id="Tensor.data"><a href="#Tensor.data">fn (Tensor) data</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) data() -&gt; borrow []T</pre>
+<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) data() -&gt; []T</pre>
 <p>The elements, in row-major order.</p>
 </div>
 <h4 id="Tensor.into_list"><a href="#Tensor.into_list">fn (Tensor) into_list</a></h4>
@@ -251,7 +251,7 @@ not have one per axis or one is out of range.</p>
 </div>
 <h4 id="Tensor.row"><a href="#Tensor.row">fn (Tensor) row</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) row(i: int) -&gt; borrow []T</pre>
+<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) row(i: int) -&gt; []T</pre>
 <p>Row i over the last axis: the elements whose indices but the last
 make the i-th index of the leading axes in row-major order. For a
 matrix it is row i. Panics on a scalar and when i is out of range.</p>

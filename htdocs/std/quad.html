@@ -75,8 +75,8 @@ itself, one instance whatever the units.</p>
 </li>
 <li><a href="#Rule"><code>pub struct Rule { ... }</code></a>
 <ul>
-<li><a href="#Rule.nodes"><code>pub fn (r: Rule) nodes() -&gt; borrow []float</code></a></li>
-<li><a href="#Rule.weights"><code>pub fn (r: Rule) weights() -&gt; borrow []float</code></a></li>
+<li><a href="#Rule.nodes"><code>pub fn (r: Rule) nodes() -&gt; []float</code></a></li>
+<li><a href="#Rule.weights"><code>pub fn (r: Rule) weights() -&gt; []float</code></a></li>
 <li><a href="#Rule.integrate"><code>pub fn (r: Rule) integrate(f: fn(float) -&gt; float, a: float, b: float) -&gt; float</code></a></li>
 <li><a href="#Rule.integrate_in"><code>pub fn (r: Rule) integrate_in[X: unit, Y: unit](f: fn(float[X]) -&gt; float[Y], a: float[X], b: float[X]) -&gt; float[Y * X]</code></a></li>
 </ul>
@@ -184,12 +184,12 @@ its <code>ier</code>, for a program content with less than it asked.</p>
 weights.</p>
 <h4 id="Rule.nodes"><a href="#Rule.nodes">fn (Rule) nodes</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Rule">Rule</a>) nodes() -&gt; borrow []float</pre>
+<pre>pub fn (r: <a href="#Rule">Rule</a>) nodes() -&gt; []float</pre>
 <p>The rule&#39;s nodes on [-1, 1], ascending.</p>
 </div>
 <h4 id="Rule.weights"><a href="#Rule.weights">fn (Rule) weights</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Rule">Rule</a>) weights() -&gt; borrow []float</pre>
+<pre>pub fn (r: <a href="#Rule">Rule</a>) weights() -&gt; []float</pre>
 <p>The rule&#39;s weights, which sum to 2.</p>
 </div>
 <h4 id="Rule.integrate"><a href="#Rule.integrate">fn (Rule) integrate</a></h4>

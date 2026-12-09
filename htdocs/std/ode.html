@@ -108,15 +108,15 @@ of f and calls <code>solve</code>.</p>
 <li><a href="#Solution.len"><code>pub fn (s: Solution) len() -&gt; int</code></a></li>
 <li><a href="#Solution.dim"><code>pub fn (s: Solution) dim() -&gt; int</code></a></li>
 <li><a href="#Solution.t"><code>pub fn (s: Solution) t(i: int) -&gt; float</code></a></li>
-<li><a href="#Solution.y"><code>pub fn (s: Solution) y(i: int) -&gt; borrow []float</code></a></li>
-<li><a href="#Solution.last"><code>pub fn (s: Solution) last() -&gt; borrow []float</code></a></li>
+<li><a href="#Solution.y"><code>pub fn (s: Solution) y(i: int) -&gt; []float</code></a></li>
+<li><a href="#Solution.last"><code>pub fn (s: Solution) last() -&gt; []float</code></a></li>
 <li><a href="#Solution.at"><code>pub fn (s: Solution) at(t: float, out: mut []float)</code></a></li>
 </ul>
 </li>
 <li><a href="#Stepper"><code>pub struct Stepper { ... }</code></a>
 <ul>
 <li><a href="#Stepper.t"><code>pub fn (s: Stepper) t() -&gt; float</code></a></li>
-<li><a href="#Stepper.y"><code>pub fn (s: Stepper) y() -&gt; borrow []float</code></a></li>
+<li><a href="#Stepper.y"><code>pub fn (s: Stepper) y() -&gt; []float</code></a></li>
 <li><a href="#Stepper.done"><code>pub fn (s: Stepper) done() -&gt; bool</code></a></li>
 <li><a href="#Stepper.stats"><code>pub fn (s: Stepper) stats() -&gt; Stats</code></a></li>
 <li><a href="#Stepper.step"><code>pub fn (s: mut Stepper) step(f: fn(float, []float, mut []float)) -&gt; ()!</code></a></li>
@@ -135,8 +135,8 @@ of f and calls <code>solve</code>.</p>
 <ul>
 <li><a href="#SolutionIn.len"><code>pub fn (s: SolutionIn[U, T]) len() -&gt; int</code></a></li>
 <li><a href="#SolutionIn.t"><code>pub fn (s: SolutionIn[U, T]) t(i: int) -&gt; float[T]</code></a></li>
-<li><a href="#SolutionIn.y"><code>pub fn (s: SolutionIn[U, T]) y(i: int) -&gt; borrow []float[U]</code></a></li>
-<li><a href="#SolutionIn.last"><code>pub fn (s: SolutionIn[U, T]) last() -&gt; borrow []float[U]</code></a></li>
+<li><a href="#SolutionIn.y"><code>pub fn (s: SolutionIn[U, T]) y(i: int) -&gt; []float[U]</code></a></li>
+<li><a href="#SolutionIn.last"><code>pub fn (s: SolutionIn[U, T]) last() -&gt; []float[U]</code></a></li>
 <li><a href="#SolutionIn.stats"><code>pub fn (s: SolutionIn[U, T]) stats() -&gt; Stats</code></a></li>
 <li><a href="#SolutionIn.at"><code>pub fn (s: SolutionIn[U, T]) at(t: float[T], out: mut []float[U])</code></a></li>
 </ul>
@@ -334,12 +334,12 @@ with <code>Options.dense</code> the interpolants.</p>
 </div>
 <h4 id="Solution.y"><a href="#Solution.y">fn (Solution) y</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Solution">Solution</a>) y(i: int) -&gt; borrow []float</pre>
+<pre>pub fn (s: <a href="#Solution">Solution</a>) y(i: int) -&gt; []float</pre>
 <p>The state at the i-th time.</p>
 </div>
 <h4 id="Solution.last"><a href="#Solution.last">fn (Solution) last</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Solution">Solution</a>) last() -&gt; borrow []float</pre>
+<pre>pub fn (s: <a href="#Solution">Solution</a>) last() -&gt; []float</pre>
 <p>The state at the last time.</p>
 </div>
 <h4 id="Solution.at"><a href="#Solution.at">fn (Solution) at</a></h4>
@@ -362,7 +362,7 @@ between steps. f is passed to each step, not kept.</p>
 </div>
 <h4 id="Stepper.y"><a href="#Stepper.y">fn (Stepper) y</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Stepper">Stepper</a>) y() -&gt; borrow []float</pre>
+<pre>pub fn (s: <a href="#Stepper">Stepper</a>) y() -&gt; []float</pre>
 <p>The state at the time reached.</p>
 </div>
 <h4 id="Stepper.done"><a href="#Stepper.done">fn (Stepper) done</a></h4>
@@ -443,12 +443,12 @@ in the state&#39;s unit and the times in the time&#39;s.</p>
 </div>
 <h4 id="SolutionIn.y"><a href="#SolutionIn.y">fn (SolutionIn) y</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#SolutionIn">SolutionIn</a>[U, T]) y(i: int) -&gt; borrow []float[U]</pre>
+<pre>pub fn (s: <a href="#SolutionIn">SolutionIn</a>[U, T]) y(i: int) -&gt; []float[U]</pre>
 <p>The state at the i-th time.</p>
 </div>
 <h4 id="SolutionIn.last"><a href="#SolutionIn.last">fn (SolutionIn) last</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#SolutionIn">SolutionIn</a>[U, T]) last() -&gt; borrow []float[U]</pre>
+<pre>pub fn (s: <a href="#SolutionIn">SolutionIn</a>[U, T]) last() -&gt; []float[U]</pre>
 <p>The state at the last time.</p>
 </div>
 <h4 id="SolutionIn.stats"><a href="#SolutionIn.stats">fn (SolutionIn) stats</a></h4>

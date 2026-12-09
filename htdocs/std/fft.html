@@ -280,7 +280,7 @@ written by scripts/fftsimd.py; edit this one and run it.</p>
 </li>
 <li><a href="#ComplexTensor"><code>pub struct ComplexTensor[T: floating] { ... }</code></a>
 <ul>
-<li><a href="#ComplexTensor.shape"><code>pub fn (z: ComplexTensor[T]) shape() -&gt; borrow []int</code></a></li>
+<li><a href="#ComplexTensor.shape"><code>pub fn (z: ComplexTensor[T]) shape() -&gt; []int</code></a></li>
 <li><a href="#ComplexTensor.mul"><code>pub fn (a: ComplexTensor[T]) mul(b: ComplexTensor[T]) -&gt; ComplexTensor[T]</code></a></li>
 <li><a href="#ComplexTensor.mul_real"><code>pub fn (a: ComplexTensor[T]) mul_real(t: tensor.Tensor[T]) -&gt; ComplexTensor[T]</code></a></li>
 <li><a href="#ComplexTensor.scale"><code>pub fn (a: ComplexTensor[T]) scale(k: T) -&gt; ComplexTensor[T]</code></a></li>
@@ -722,7 +722,7 @@ real tensors of one shape. Every operation of std/tensor applies to
 each part; the methods here are those that need both.</p>
 <h4 id="ComplexTensor.shape"><a href="#ComplexTensor.shape">fn (ComplexTensor) shape</a></h4>
 <div class="method">
-<pre>pub fn (z: <a href="#ComplexTensor">ComplexTensor</a>[T]) shape() -&gt; borrow []int</pre>
+<pre>pub fn (z: <a href="#ComplexTensor">ComplexTensor</a>[T]) shape() -&gt; []int</pre>
 <p>The shape of both parts.</p>
 </div>
 <h4 id="ComplexTensor.mul"><a href="#ComplexTensor.mul">fn (ComplexTensor) mul</a></h4>

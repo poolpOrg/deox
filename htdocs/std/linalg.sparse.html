@@ -99,9 +99,9 @@ within threshold of the largest.</p>
 <ul>
 <li><a href="#Csr.shape"><code>pub fn (a: Csr[T]) shape() -&gt; (int, int)</code></a></li>
 <li><a href="#Csr.nnz"><code>pub fn (a: Csr[T]) nnz() -&gt; int</code></a></li>
-<li><a href="#Csr.indptr"><code>pub fn (a: Csr[T]) indptr() -&gt; borrow []int</code></a></li>
-<li><a href="#Csr.indices"><code>pub fn (a: Csr[T]) indices() -&gt; borrow []u32</code></a></li>
-<li><a href="#Csr.values"><code>pub fn (a: Csr[T]) values() -&gt; borrow []T</code></a></li>
+<li><a href="#Csr.indptr"><code>pub fn (a: Csr[T]) indptr() -&gt; []int</code></a></li>
+<li><a href="#Csr.indices"><code>pub fn (a: Csr[T]) indices() -&gt; []u32</code></a></li>
+<li><a href="#Csr.values"><code>pub fn (a: Csr[T]) values() -&gt; []T</code></a></li>
 <li><a href="#Csr.get"><code>pub fn (a: Csr[T]) get(i: int, j: int) -&gt; T</code></a></li>
 <li><a href="#Csr.n"><code>pub fn (a: Csr[T]) n() -&gt; int</code></a></li>
 <li><a href="#Csr.apply"><code>pub fn (a: Csr[T]) apply(x: []T, y: mut []T)</code></a></li>
@@ -118,9 +118,9 @@ within threshold of the largest.</p>
 <ul>
 <li><a href="#Csc.shape"><code>pub fn (a: Csc[T]) shape() -&gt; (int, int)</code></a></li>
 <li><a href="#Csc.nnz"><code>pub fn (a: Csc[T]) nnz() -&gt; int</code></a></li>
-<li><a href="#Csc.indptr"><code>pub fn (a: Csc[T]) indptr() -&gt; borrow []int</code></a></li>
-<li><a href="#Csc.indices"><code>pub fn (a: Csc[T]) indices() -&gt; borrow []u32</code></a></li>
-<li><a href="#Csc.values"><code>pub fn (a: Csc[T]) values() -&gt; borrow []T</code></a></li>
+<li><a href="#Csc.indptr"><code>pub fn (a: Csc[T]) indptr() -&gt; []int</code></a></li>
+<li><a href="#Csc.indices"><code>pub fn (a: Csc[T]) indices() -&gt; []u32</code></a></li>
+<li><a href="#Csc.values"><code>pub fn (a: Csc[T]) values() -&gt; []T</code></a></li>
 <li><a href="#Csc.get"><code>pub fn (a: Csc[T]) get(i: int, j: int) -&gt; T</code></a></li>
 <li><a href="#Csc.matvec"><code>pub fn (a: Csc[T]) matvec(x: []T) -&gt; List[T]</code></a></li>
 <li><a href="#Csc.transpose"><code>pub fn (a: Csc[T]) transpose() -&gt; Csc[T]</code></a></li>
@@ -164,7 +164,7 @@ within threshold of the largest.</p>
 <ul>
 <li><a href="#Lu.n"><code>pub fn (f: Lu) n() -&gt; int</code></a></li>
 <li><a href="#Lu.nnz"><code>pub fn (f: Lu) nnz() -&gt; int</code></a></li>
-<li><a href="#Lu.ordering"><code>pub fn (f: Lu) ordering() -&gt; borrow []int</code></a></li>
+<li><a href="#Lu.ordering"><code>pub fn (f: Lu) ordering() -&gt; []int</code></a></li>
 <li><a href="#Lu.solve"><code>pub fn (f: Lu) solve(b: []float) -&gt; List[float]</code></a></li>
 <li><a href="#Lu.refactor"><code>pub fn (f: mut Lu) refactor(a: Csc[float]) -&gt; ()!</code></a></li>
 </ul>
@@ -263,18 +263,18 @@ elements are values() at the same places.</p>
 </div>
 <h4 id="Csr.indptr"><a href="#Csr.indptr">fn (Csr) indptr</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Csr">Csr</a>[T]) indptr() -&gt; borrow []int</pre>
+<pre>pub fn (a: <a href="#Csr">Csr</a>[T]) indptr() -&gt; []int</pre>
 <p>Where each row starts in indices() and values(), and after the last
 row the number of elements.</p>
 </div>
 <h4 id="Csr.indices"><a href="#Csr.indices">fn (Csr) indices</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Csr">Csr</a>[T]) indices() -&gt; borrow []u32</pre>
+<pre>pub fn (a: <a href="#Csr">Csr</a>[T]) indices() -&gt; []u32</pre>
 <p>The column of each element, row after row, sorted within a row.</p>
 </div>
 <h4 id="Csr.values"><a href="#Csr.values">fn (Csr) values</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Csr">Csr</a>[T]) values() -&gt; borrow []T</pre>
+<pre>pub fn (a: <a href="#Csr">Csr</a>[T]) values() -&gt; []T</pre>
 <p>The elements, row after row.</p>
 </div>
 <h4 id="Csr.get"><a href="#Csr.get">fn (Csr) get</a></h4>
@@ -352,19 +352,19 @@ sorted, are indices()[indptr()[j]..indptr()[j + 1]].</p>
 </div>
 <h4 id="Csc.indptr"><a href="#Csc.indptr">fn (Csc) indptr</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Csc">Csc</a>[T]) indptr() -&gt; borrow []int</pre>
+<pre>pub fn (a: <a href="#Csc">Csc</a>[T]) indptr() -&gt; []int</pre>
 <p>Where each column starts in indices() and values(), and after the
 last column the number of elements.</p>
 </div>
 <h4 id="Csc.indices"><a href="#Csc.indices">fn (Csc) indices</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Csc">Csc</a>[T]) indices() -&gt; borrow []u32</pre>
+<pre>pub fn (a: <a href="#Csc">Csc</a>[T]) indices() -&gt; []u32</pre>
 <p>The row of each element, column after column, sorted within a
 column.</p>
 </div>
 <h4 id="Csc.values"><a href="#Csc.values">fn (Csc) values</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Csc">Csc</a>[T]) values() -&gt; borrow []T</pre>
+<pre>pub fn (a: <a href="#Csc">Csc</a>[T]) values() -&gt; []T</pre>
 <p>The elements, column after column.</p>
 </div>
 <h4 id="Csc.get"><a href="#Csc.get">fn (Csc) get</a></h4>
@@ -534,7 +534,7 @@ L.nnz + U.nnz: the fill.</p>
 </div>
 <h4 id="Lu.ordering"><a href="#Lu.ordering">fn (Lu) ordering</a></h4>
 <div class="method">
-<pre>pub fn (f: <a href="#Lu">Lu</a>) ordering() -&gt; borrow []int</pre>
+<pre>pub fn (f: <a href="#Lu">Lu</a>) ordering() -&gt; []int</pre>
 <p>The columns&#39; order: ordering()[k] is the column of A factored k-th.</p>
 </div>
 <h4 id="Lu.solve"><a href="#Lu.solve">fn (Lu) solve</a></h4>

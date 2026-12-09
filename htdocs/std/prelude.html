@@ -301,7 +301,7 @@ target has, and to a loop over the lanes where it has none.</p>
 <li><a href="#string.reserve"><code>pub fn (b: mut string) reserve(extra: int)</code></a></li>
 <li><a href="#string.with_capacity"><code>pub fn string.with_capacity(n: int) -&gt; string</code></a></li>
 <li><a href="#string.remove_front"><code>pub fn (b: mut string) remove_front(n: int)</code></a></li>
-<li><a href="#string.as_bytes"><code>pub fn (b: string) as_bytes() -&gt; borrow []u8</code></a></li>
+<li><a href="#string.as_bytes"><code>pub fn (b: string) as_bytes() -&gt; []u8</code></a></li>
 </ul>
 </li>
 </ul>
@@ -1514,7 +1514,7 @@ pub fn (b: mut string) remove_front(n: int)</pre>
 <h4 id="string.as_bytes"><a href="#string.as_bytes">fn (string) as_bytes</a></h4>
 <div class="method">
 <pre>@noalloc @nopanic @noblock @realtime
-pub fn (b: string) as_bytes() -&gt; borrow []u8</pre>
+pub fn (b: string) as_bytes() -&gt; []u8</pre>
 <p>The bytes as a slice, without a copy. The slice borrows the string:
 nothing can be pushed while it is in use.</p>
 </div>

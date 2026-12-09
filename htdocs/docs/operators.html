@@ -223,7 +223,7 @@ built-in collections only; a user index is a call, and the <code>assert</code> i
 it stays unless the C compiler, after <code>@inline</code>, finds it proven. Both
 methods take the same index types and give the same <code>E</code>, and a type
 with <code>index_mut</code> must have <code>index</code>. <code>index</code> may return any borrow,
-<code>-&gt; borrow []float</code> among them, so <code>m[i]</code> can be a row and <code>m[i][j]</code> an
+<code>-&gt; []float</code> among them, so <code>m[i]</code> can be a row and <code>m[i][j]</code> an
 element of it.</p>
 <h2 id="generic-code-over-numbers"><a href="#generic-code-over-numbers">Generic code over numbers</a></h2>
 <p>A type parameter has no operators of a user type's (§3.1). This sketch
@@ -360,7 +360,7 @@ assignment to <code>m[i, j]</code> (the index_mut message above, which the
 checker knows from the assignment's target) are each refused, and
 <code>cannot index</code> on a type with no <code>index</code> names the method to
 declare. Tested by ok/operators.dx under both backends, with
-<code>trace</code>, a <code>Grid</code> whose <code>index</code> returns a row <code>-&gt; borrow []float</code>
+<code>trace</code>, a <code>Grid</code> whose <code>index</code> returns a row <code>-&gt; []float</code>
 indexed again, an element that owns its bytes, and indices that
 print to show the order; and by err/operators.dx, where a borrow of
 <code>names[0]</code> held while <code>names</code> is moved is refused. SPEC §3.1 and
