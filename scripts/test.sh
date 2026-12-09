@@ -63,7 +63,7 @@ if [ -z "$strict" ]; then
 fi
 
 jobs="lint fast driver frontend windows-cross cgen-c cgen-llvm sdl"
-other_jobs="cgen-asan cross-targets wasi prose site native blas ct-msan cpu-masks sanitizer asan-pr sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
+other_jobs="cgen-asan cross-targets wasi prose site native blas ct-msan cpu-masks pads-calls sanitizer asan-pr sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
 
 # The tests that need the mingw-w64 cross compiler run in the
 # windows-cross job and nowhere else: one pattern, given to -run there
@@ -650,6 +650,33 @@ job_blas() {
 	done
 }
 
+# The pads' call form on real aarch64: Android arm64 takes it (deox.h
+# defines DX_PADS_INLINE on Linux but Android), and no Android arm64
+# machine runs in CI, while Linux arm64, which runs natively, takes the
+# inline form. -DDX_PADS_CALLS asks deox.h for the calls on Linux: the
+# pads' migration test in internal/cgen and std/runtime and std/task, built by
+# the C backend. Not by the LLVM one: its IR chooses the inline asm or
+# the calls in the compiler, by target (padSlotAsm), and the flag does
+# not reach it, so an LLVM build here would be the inline IR over a
+# runtime of calls, which no target ships. A step of the Linux arm64
+# job's first shard; it runs on any host. About a minute.
+job_pads_calls() {
+	local driver p failed=""
+	export DEOX_CFLAGS="-DDX_PADS_CALLS${DEOX_CFLAGS:+ $DEOX_CFLAGS}"
+	echo "+ DEOX_CFLAGS='$DEOX_CFLAGS' on $(uname -m)" >&2
+	go test -count=1 ./internal/cgen -run '^TestPadMigration$/^c$' -v 2>&1 | tee test-pads-calls.log | grep -E -- '^\s*--- |^(ok|FAIL)\s' || true
+	grep -q -E '^ok\s' test-pads-calls.log || failed="$failed internal/cgen"
+	driver=$(build_driver)
+	for p in std/runtime std/task; do
+		echo "+ $driver test -backend=c $p" >&2
+		"$driver" test -backend=c "$p" || failed="$failed $p"
+	done
+	if [ -n "$failed" ]; then
+		echo "failed with the pads' calls:$failed" >&2
+		return 1
+	fi
+}
+
 # The kernels the CPU's features choose, each feature taken away in
 # turn (DEOX_CPU, SPEC 4261): a machine has one set of features, so the
 # fallbacks run only where a runner happens to lack one (a hosted
@@ -852,6 +879,7 @@ run_job() {
 	blas) job_blas ;;
 	ct-msan) job_ct_msan ;;
 	cpu-masks) job_cpu_masks ;;
+	pads-calls) job_pads_calls ;;
 	sanitizer) job_sanitizer ;;
 	asan-pr) job_asan_pr ;;
 	sanitize-thread) job_sanitize_thread ;;
