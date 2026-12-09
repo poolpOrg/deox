@@ -79,7 +79,9 @@ export function now_ms() { return performance.now(); }
   file's path relative to the program's root (`app/app_wasi.js`, or
   `std/dom/dom_wasi.js`) and whose name is the function's.
   `deox web` copies each such file into the output, under `js/`, at
-  that path; the host imports every module the wasm module names and
+  that path: a program's own as written, the standard library's
+  without their comments unless the build is `-g`'s (internal/jsstrip,
+  which takes out comments and nothing else); the host imports every module the wasm module names and
   fills the imports from its exports. An export missing, or a file
   missing, stops the module before it starts, naming the function and
   the file, where today a missing import is filled with `ENOSYS`.

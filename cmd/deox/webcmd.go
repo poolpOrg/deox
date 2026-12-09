@@ -10,6 +10,7 @@ import (
 
 	"github.com/poolpOrg/deox/internal/cgen"
 	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/jsstrip"
 	"github.com/poolpOrg/deox/internal/target"
 )
 
@@ -90,10 +91,17 @@ func webCommand(args []string, stdout, stderr io.Writer) int {
 		jsFiles = buildWasm(name, filepath.Join(dir, "app.wasm"), src, debug, true)
 	}
 	// The JS files of the program's extern "js" functions, at the path
-	// the module imports each from, under js/ (docs/js.md).
+	// the module imports each from, under js/ (docs/js.md). The
+	// standard library's go without their comments, as the host does,
+	// unless the build is -g's (jsstrip); a program's own are as it
+	// wrote them.
+	std := stdRootFor(name)
 	for mod, from := range jsFiles {
 		data, err := os.ReadFile(from)
 		if err == nil {
+			if rel, rerr := filepath.Rel(std, from); !debug && rerr == nil && !strings.HasPrefix(rel, "..") {
+				data = []byte(jsstrip.Strip(string(data)))
+			}
 			to := filepath.Join(dir, "js", filepath.FromSlash(mod))
 			if err = os.MkdirAll(filepath.Dir(to), 0o755); err == nil {
 				err = os.WriteFile(to, data, 0o644)
@@ -106,10 +114,14 @@ func webCommand(args []string, stdout, stderr io.Writer) int {
 	}
 	abs, _ := filepath.Abs(name)
 	title := strings.TrimSuffix(filepath.Base(abs), ".dx")
-	files := map[string]string{"deox_host.js": cgen.WebHost(), "index.html": webPage(title)}
+	host, runner := cgen.WebHost(), cgen.WebTests()
+	if !debug {
+		host, runner = jsstrip.Strip(host), jsstrip.Strip(runner)
+	}
+	files := map[string]string{"deox_host.js": host, "index.html": webPage(title)}
 	what := "app.wasm, deox_host.js and index.html"
 	if tests {
-		files = map[string]string{"deox_host.js": cgen.WebHost(), "deox_test.js": cgen.WebTests(), "index.html": webTestPage(title)}
+		files = map[string]string{"deox_host.js": host, "deox_test.js": runner, "index.html": webTestPage(title)}
 		what = "tests.wasm, deox_host.js, deox_test.js and index.html"
 	}
 	for file, content := range files {

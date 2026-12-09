@@ -203,6 +203,27 @@ func TestUILinkBrowser(t *testing.T) {
 	uiBrowsers(t, "uilink", filepath.Join("testdata", "uilink"), "", wantApp(want))
 }
 
+// TestUIEventsBrowser runs testdata/uievents in each browser of
+// uiBrowsers (#1102, docs/web-events.md): a handler that asks for the
+// event, ui.on_pointer_down, is given where the pointer was, in the
+// window and in the element, the button and the keys held; a handler of
+// the same event that asks for nothing still hears it, and each hears a
+// press once. The page's task presses and compares what the component
+// shows.
+func TestUIEventsBrowser(t *testing.T) {
+	const want = `<main id="app">` +
+		`<div id="pad" style="position: fixed; left: 40px; top: 60px; width: 100px; height: 80px" data-ui-on-pointerdown=""><span id="ink">pad</span></div>` +
+		`<p id="last">41,61 1,1 b2 [sa]</p>` +
+		`<p id="presses">2</p>` +
+		`<p id="heard">3</p>` +
+		`<form id="form" data-ui-on-submit=""><input id="field"></form>` +
+		`<p id="submits">1</p>` +
+		`<input id="verdict">` +
+		`<p id="report">ok</p>` +
+		`</main>`
+	uiBrowsers(t, "uievents", filepath.Join("testdata", "uievents"), "", wantApp(want))
+}
+
 // TestUINestedBrowser runs testdata/uinested in each browser of
 // uiBrowsers (docs/components.md, step 5): a board of teams of
 // counters, three components each inside the other, a child's view
