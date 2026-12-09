@@ -1,8 +1,8 @@
 # Inferred borrowed results: a design sketch
 
-Status: parts 2 and 3 done: a value result lies where its body says,
-with nothing written, and a written `-> borrow T` the body says is
-refused (3b, below). It says what
+Status: parts 2, 3 and 6 done: a value result lies where its body
+says, with nothing written, a written `-> borrow T` the body says is
+refused (3b), and index_mut's result is `-> mut E` (6, below). It says what
 the step is, what the compiler does today, a rule for each kind of
 result that is written `-> borrow T` now, and the parts in order; four
 questions the tracker leaves open are listed at the end for the user,
@@ -388,6 +388,21 @@ needs a reason a slice may be lent and a file may not.
 
    Tests: docs/operators.md's and docs/arenas.md's programs, the
    arena chapter's tests, std/arena.
+
+   *Done.* index_mut's result is written `-> mut E`; `-> borrow mut E`
+   is a parse error whose fix takes `borrow` out (err/borrowmut.dx),
+   and the tree's 11 were rewritten so: the prelude's `OrderedMap`,
+   the checker's operators and written-borrow programs, and a site
+   snippet, besides docs/operators.md.
+   `-> borrow T` is parsed as the type `borrow T`, of the whole type
+   after the word, as a field's or a parameter's is: `ResultBorrow`
+   leaves the syntax tree. The checker reads an arena type's as that
+   type, with no special case; of another type it is the borrowed
+   result that part 7 refuses, read as before. Nothing changes meaning
+   outside index_mut and arena types. The formatter and its deox
+   mirror, the front end's parser, `deox doc` and the tree-sitter
+   grammar (whose `borrow_modifier` goes: `-> borrow T` is a
+   `borrow_type`) follow.
 
 7. **The words are refused.** `-> borrow T` on anything but an
    `@arena` type and `from p` are errors with a fix; `ResultBorrow`

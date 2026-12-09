@@ -166,7 +166,7 @@ fn (g: Grid) index(i: int) -> borrow float {
     return g.data[i]
 }
 
-fn (g: mut Grid) index_mut(i: int) -> borrow mut float {
+fn (g: mut Grid) index_mut(i: int) -> mut float {
     return g.data[i]
 }
 
@@ -178,7 +178,7 @@ fn (s: Stray) index(i: int) -> borrow float {
     return s.data[i]
 }
 
-fn (s: mut Stray) index_mut(i: int) -> borrow mut float {
+fn (s: mut Stray) index_mut(i: int) -> mut float {
     let mut x = 0.0
     return x                                        // ERROR "index_mut returns a place in its receiver, a field or an element reached from s"
 }
@@ -187,7 +187,7 @@ struct NoIndex {
     data: List[float]
 }
 
-fn (n: mut NoIndex) index_mut(i: int) -> borrow mut float { // ERROR "NoIndex has index_mut but no index, and every m[i, j] that only reads calls index; declare fn (m: NoIndex) index(i: int) -> borrow float beside it"
+fn (n: mut NoIndex) index_mut(i: int) -> mut float { // ERROR "NoIndex has index_mut but no index, and every m[i, j] that only reads calls index; declare fn (m: NoIndex) index(i: int) -> borrow float beside it"
     return n.data[i]
 }
 
@@ -199,11 +199,11 @@ fn (o: Odd) index(i: int) -> borrow float {
     return o.data[i]
 }
 
-fn (o: mut Odd) index_mut(i: u32) -> borrow mut float { // ERROR "index_mut and index of Odd disagree"
+fn (o: mut Odd) index_mut(i: u32) -> mut float { // ERROR "index_mut and index of Odd disagree"
     return o.data[i as int]
 }
 
-fn (o: mut Odd) first() -> borrow mut float {         // ERROR "-> borrow mut is the result of index_mut only"
+fn (o: mut Odd) first() -> mut float {         // ERROR "-> mut is the result of index_mut only"
     return o.data[0]
 }
 
@@ -232,7 +232,7 @@ fn indexing() {
     take(names)
     println(who)
     let again = Names{ items: [string][] }
-    again[0] = "x"                                  // ERROR "Names has index but no index_mut, so again[0] is read and not assigned; declare fn (m: mut Names) index_mut(i: int) -> borrow mut string"
+    again[0] = "x"                                  // ERROR "Names has index but no index_mut, so again[0] is read and not assigned; declare fn (m: mut Names) index_mut(i: int) -> mut string"
     discard again[0, 1]                             // ERROR "again[0, 1]: Names's index takes 1 index, (i: int), not 2"
     discard again[0..1]                             // ERROR "a range slices an array, a slice, a string or a List"
     let p = Plain{ n: 1 }

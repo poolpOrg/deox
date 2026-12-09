@@ -946,8 +946,8 @@
                   "type": "CHOICE",
                   "members": [
                     {
-                      "type": "SYMBOL",
-                      "name": "borrow_modifier"
+                      "type": "STRING",
+                      "value": "mut"
                     },
                     {
                       "type": "BLANK"
@@ -1262,31 +1262,6 @@
     "variadic_marker": {
       "type": "STRING",
       "value": "..."
-    },
-    "borrow_modifier": {
-      "type": "PREC",
-      "value": 1,
-      "content": {
-        "type": "SEQ",
-        "members": [
-          {
-            "type": "STRING",
-            "value": "borrow"
-          },
-          {
-            "type": "CHOICE",
-            "members": [
-              {
-                "type": "STRING",
-                "value": "mut"
-              },
-              {
-                "type": "BLANK"
-              }
-            ]
-          }
-        ]
-      }
     },
     "from_clause": {
       "type": "SEQ",

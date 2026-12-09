@@ -1026,11 +1026,8 @@ pub struct FuncDecl {
     pub variadic: bool
     pub params_end: Pos
     pub result: Option[ref Type]
-    pub result_borrow: bool
     pub result_mut: bool
     pub from: string
-    pub borrow_at: Pos
-    pub result_at: Pos
     pub from_at: Pos
     pub from_end: Pos
     pub where_: List[Constraint]
@@ -1056,11 +1053,8 @@ pub fn FuncDecl.empty() -> FuncDecl {
         variadic: false,
         params_end: Pos{ line: 0, col: 0, offset: 0 },
         result: None,
-        result_borrow: false,
         result_mut: false,
         from: "",
-        borrow_at: Pos{ line: 0, col: 0, offset: 0 },
-        result_at: Pos{ line: 0, col: 0, offset: 0 },
         from_at: Pos{ line: 0, col: 0, offset: 0 },
         from_end: Pos{ line: 0, col: 0, offset: 0 },
         where_: [Constraint][],
@@ -1083,8 +1077,6 @@ fn (n: FuncDecl) walk_lines(s: mut Span) {
     for c in n.params { c.walk_lines(&s) }
     s.see(n.params_end.line)
     if let Some(c) = n.result { c.walk_lines(&s) }
-    s.see(n.borrow_at.line)
-    s.see(n.result_at.line)
     s.see(n.from_at.line)
     s.see(n.from_end.line)
     for c in n.where_ { c.walk_lines(&s) }
@@ -1157,7 +1149,6 @@ fn (n: FuncDecl) dump(depth: int, sb: mut string) {
         sb.push("Result: ")
         x.dump(depth + 1, &sb)
     }
-    if n.result_borrow { sb.push(" ResultBorrow=true") }
     if n.result_mut { sb.push(" ResultMut=true") }
     if n.from.len() > 0 {
         sb.push(" From=")

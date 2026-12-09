@@ -916,11 +916,6 @@
     "fields": {}
   },
   {
-    "type": "borrow_modifier",
-    "named": true,
-    "fields": {}
-  },
-  {
     "type": "borrow_type",
     "named": true,
     "fields": {
@@ -1931,10 +1926,6 @@
       "multiple": true,
       "required": false,
       "types": [
-        {
-          "type": "borrow_modifier",
-          "named": true
-        },
         {
           "type": "from_clause",
           "named": true
