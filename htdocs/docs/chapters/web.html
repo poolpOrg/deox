@@ -52,18 +52,13 @@ its own.</li>
 </ul>
 <p>Serve it, <code>python3 -m http.server -d site</code>, and open the address: a
 page cannot load a module from a <code>file://</code> address. A wait (a sleep, an
-event, a fetch) parks its task and returns to the browser's event loop,
-so the page goes on meanwhile.</p>
+event, a fetch) parks its task and returns to the browser's event loop:
+the page goes on.</p>
 <p><strong>What a page weighs.</strong> The page of std/ui's benchmark is 120,118
 bytes gzipped, against 8,180 for the same page in Preact (CI's run of
-main on 2026-12-08, after #1249's checks of URLs and handlers), and
-each child component's message type adds about 10 to 15 KB gzipped
-(docs/web-page-size.md).
-Measured before the patch list and #1177, it was code, not the runtime
-(25 KB): the program and std/ui's generic functions made for its
-messages, about 157 KB each, and the cleanup handlers of a panic's
-unwinding, 67 KB; Asyncify, which lets a task park in a page, made all
-of that code 65% larger ("a std/ui page: what its module carries").</p>
+main on 2026-12-08), and each child component's message type adds
+about 10 to 15 KB gzipped. Most of it is the program's and std/ui's
+own code, not the runtime; docs/web-page-size.md has the breakdown.</p>
 <p>**<code>-jspi</code>, a lighter page for Chromium.** <code>deox web -jspi</code> builds the
 program without Asyncify: a task parks through the browser's
 JavaScript Promise Integration (<code>WebAssembly.Suspending</code> and
@@ -72,13 +67,13 @@ The module is 30 to 45% smaller gzipped (examples/todo's, 137 KB to
 82 KB on the C backend). Only a browser with JSPI runs it: Chromium
 137 or later, and node 26. In any other, the page stops with a message
 saying so rather than hang. Without the flag, a page runs in every
-browser, as before. A page of tests (<code>-test</code>) is built without it.</p>
+browser. A page of tests (<code>-test</code>) is built without it.</p>
 <p>A file built for a page alone has the <code>_wasi</code> suffix, <code>page_wasi.dx</code>, or
 starts with <code>@build(os == "wasi")</code>. <code>deox check -target wasi/wasm32 PATH</code>
 checks it without building.</p>
 <p>The programs of this chapter are checked by the test suite, for a page
 and for this machine, and what the component prints is compared with
-what is shown below; no test loads these pages in a browser. They were
+what is shown below. No test loads these pages in a browser; they were
 tried in one by hand. examples/web and examples/todo are the pages CI
 loads in browsers (cmd/deox's browser tests).</p>
 <h2 id="a-page-with-stddom"><a href="#a-page-with-stddom">A page with <code>std/dom</code></a></h2>
@@ -278,9 +273,9 @@ fn main() {
 <ul>
 <li><code>web.get(url)</code> and <code>web.post(url, type, body)</code> send with the default
 client; <code>http.request(method, url, body)</code> makes any request, whose
-<code>headers</code> are set before <code>client.send(req)</code>. A URL may be relative to
-the page's: the client makes it absolute against the page's address,
-and holds the request to <code>http.check_request</code>, as http's clients do.</li>
+<code>headers</code> are set before <code>client.send(req)</code>. A relative URL is made
+absolute against the page's address, and the request is held to
+<code>http.check_request</code>, as http's clients do.</li>
 <li>A response is read whole: <code>status</code>, <code>reason</code>, <code>headers</code>, <code>body</code>, and
 <code>url</code>, where the page's redirects ended.
 A 404 is an <code>Ok</code> response whose <code>ok()</code> is false. An error is <code>Io</code>,
@@ -289,9 +284,9 @@ before it is sent, a body on a GET or a header <code>fetch</code> rejects.</li>
 <li><code>web.client()</code> waits 30 seconds; its <code>timeout</code> and
 <code>follow_redirects</code> are fields. <code>get_ctx</code> and <code>send_ctx</code> give up
 when a context is done, and <code>web.is_cancelled(e)</code> tells that apart.</li>
-<li>The request parks its task and the page goes on. The page's rules
-apply: another origin answers only as its CORS allows, and only the
-headers it exposes are seen.</li>
+<li>The request parks its task. The page's rules apply: another origin
+answers only as its CORS allows, and only the headers it exposes are
+seen.</li>
 <li>Built for another hosted target, a request is an error that says
 there is no page, and <code>std/net/http</code> is the client there; a
 freestanding target has no <code>std/web</code>.</li>
@@ -311,8 +306,7 @@ messages wrapped by <code>ui.map</code>: it has no state of its own.</li>
 <li>A page cannot take over the HTML a server rendered (hydration): it
 renders again.</li>
 <li>A response's body is read whole, not streamed.</li>
-<li>A page is about fifteen times Preact's download (CI's run of main
-on 2026-12-08).</li>
+<li>A page is about fifteen times Preact's download (above).</li>
 </ul>
 <p><a href="https://github.com/poolpOrg/deox/issues/1102">#1102</a> lists these and
 the rest; examples/todo is a whole page to read.</p>
