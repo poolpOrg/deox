@@ -290,14 +290,14 @@ fn amd_order(n: int, pe: mut List[int], len: mut List[int], iw: mut List[int], p
             let p2 = p1 + elen[iz] - 1
             let mut pn = p1
             let mut hash: int = 0
-            let mut deg: int = 0
+            let mut newdeg: int = 0
             for p in p1..(p2 + 1) {
                 let e = iw[p as int]
                 let we = w[e as int]
                 if we != 0 {
                     let dext = we - wflg
                     if dext > 0 {
-                        deg += dext
+                        newdeg += dext
                         iw[pn as int] = e
                         pn += 1
                         hash += e
@@ -315,7 +315,7 @@ fn amd_order(n: int, pe: mut List[int], len: mut List[int], iw: mut List[int], p
                 let j = iw[p as int]
                 let nvj = nv[j as int]
                 if nvj > 0 {
-                    deg += nvj
+                    newdeg += nvj
                     iw[pn as int] = j
                     pn += 1
                     hash += j
@@ -331,7 +331,7 @@ fn amd_order(n: int, pe: mut List[int], len: mut List[int], iw: mut List[int], p
                 nv[iz] = 0
                 elen[iz] = empty
             } else {
-                if deg < degree[iz] { degree[iz] = deg }
+                if newdeg < degree[iz] { degree[iz] = newdeg }
                 iw[pn as int] = iw[p3 as int]
                 iw[p3 as int] = iw[p1 as int]
                 iw[p1 as int] = me
@@ -414,9 +414,9 @@ fn amd_order(n: int, pe: mut List[int], len: mut List[int], iw: mut List[int], p
                 nv[iz] = nvi
                 let mut d = degree[iz] + degme - nvi
                 if nleft - nvi < d { d = nleft - nvi }
-                let inext = head[d as int]
-                if inext != empty { last[inext as int] = i }
-                next[iz] = inext
+                let head_next = head[d as int]
+                if head_next != empty { last[head_next as int] = i }
+                next[iz] = head_next
                 last[iz] = empty
                 head[d as int] = i
                 if d < mindeg { mindeg = d }

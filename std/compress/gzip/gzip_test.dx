@@ -152,16 +152,16 @@ fn refused(data: string) -> string {
     // Every prefix is cut short.
     for cut in 0..n {
         match decompress(good[..cut]) {
-            Err(Truncated(at, member)) => assert(at == cut && member == 1, f"a prefix of {cut} bytes ends at byte {at} of member {member}")
-            Err(e)                     => assert(false, f"a prefix of {cut} bytes: {e.message()}")
-            Ok(_)                      => assert(false, f"a prefix of {cut} bytes was accepted")
+            Err(Truncated(ends, member)) => assert(ends == cut && member == 1, f"a prefix of {cut} bytes ends at byte {ends} of member {member}")
+            Err(e)                       => assert(false, f"a prefix of {cut} bytes: {e.message()}")
+            Ok(_)                        => assert(false, f"a prefix of {cut} bytes was accepted")
         }
     }
     // The second member cut short says so, with the byte of the whole file.
     let two = good + good
     for cut in [n + 1, n + 12, 2 * n - 1] {
         match decompress(two[..cut]) {
-            Err(Truncated(at, member)) => assert(at == cut && member == 2, f"two members cut at {cut}: byte {at} of member {member}")
+            Err(Truncated(ends, member)) => assert(ends == cut && member == 2, f"two members cut at {cut}: byte {ends} of member {member}")
             _ => assert(false, f"two members cut at {cut}")
         }
     }

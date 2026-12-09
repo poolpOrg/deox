@@ -1120,8 +1120,8 @@ fn take_req(m: mut Machine, w: mut Waits, r: Req) {
         Watch(id, reply)          => w.stops.insert(id, reply)
         SendDatagram(data, reply) => {
             reply <- match m.send_datagram(data) {
-                Ok(_)  => Ok(())
-                Err(r) => Err(match r {
+                Ok(_)    => Ok(())
+                Err(why) => Err(match why {
                     Off       => DatagramError.Unsupported
                     Long(max) => DatagramError.TooLong(max: max)
                     Over      => DatagramError.Closed(err: closed_error(m))

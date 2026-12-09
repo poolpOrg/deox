@@ -678,7 +678,7 @@ pub fn el[M](tag: string, attrs: List[Attr[M]], children: List[Node[M]]) -> Node
     if script_with_text(tag, children) { panic("ui: a <script> is given its code by its src, not by a text: a text there would run in a page") }
     let why = attrs_refused(tag, attrs)
     if why != "" { panic(why) }
-    if let Some(why) = key_error(tag, children) { panic(why) }
+    if let Some(reason) = key_error(tag, children) { panic(reason) }
     return Node[M]{ tag: tag, text: "", key: None, attrs: attrs, children: children }
 }
 

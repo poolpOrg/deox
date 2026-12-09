@@ -41,7 +41,7 @@ fn (h: Events) handle(req: http.Request) -> http.Response {
     let g = task.group()
     let mut listener = Some(l)
     let h = Events{ turn: turn }
-    g.start(fn() { if let Some(l) = listener.take() { discard http.serve(l, h) } })
+    g.start(fn() { if let Some(ln) = listener.take() { discard http.serve(ln, h) } })
     let req = http.request("GET", f"http://{addr}/stream", "") or panic("request")
     let resp = http.client().open_until(req, time.after(5 * time.second)) or panic("open")
     assert((resp.headers.get("content-type") or "?") == "text/event-stream", "the type")
@@ -78,7 +78,7 @@ fn release_after(g: task.Group, turn: chan (), quiet: time.Duration) {
     let g = task.group()
     let mut listener = Some(l)
     let h = Events{ turn: turn }
-    g.start(fn() { if let Some(l) = listener.take() { discard http.serve(l, h) } })
+    g.start(fn() { if let Some(ln) = listener.take() { discard http.serve(ln, h) } })
     let mut c = http.client()
     c.read_timeout = 200 * time.millisecond
     let resp = c.open_stream(http.request("GET", f"http://{addr}/stream", "") or panic("request")) or panic("open_stream")

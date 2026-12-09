@@ -46,7 +46,7 @@ fn start_waiter() -> (string, Waiter, task.Group) {
     let g = task.group()
     let mut listener = Some(l)
     let h = w.copy()
-    g.start(fn() { if let Some(l) = listener.take() { discard serve_streams(l, h.copy()) } })
+    g.start(fn() { if let Some(ln) = listener.take() { discard serve_streams(ln, h.copy()) } })
     return (addr, w, g)
 }
 

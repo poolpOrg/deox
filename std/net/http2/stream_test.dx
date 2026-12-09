@@ -72,7 +72,7 @@ fn start() -> (ClientConn, string, Rig2, task.Group)! {
     let g = task.group()
     let mut listener = Some(l)
     let h = Streams{ rig: rig.copy() }
-    g.start(fn() { if let Some(l) = listener.take() { discard serve(l, h.copy()) } })
+    g.start(fn() { if let Some(ln) = listener.take() { discard serve(ln, h.copy()) } })
     let conn = net.dial(addr) or panic("dial")
     // A body limit far below what is streamed here: it holds for
     // send, not for open.
@@ -221,7 +221,7 @@ fn (t: Trailed) handle(req: http.Request) -> http.Response {
     let addr = l.addr()
     let g = task.group()
     let mut listener = Some(l)
-    g.start(fn() { if let Some(l) = listener.take() { discard serve(l, Trailed{}) } })
+    g.start(fn() { if let Some(ln) = listener.take() { discard serve(ln, Trailed{}) } })
     let cc = connect(net.dial(addr) or panic("dial"), client())
     let (_, body) = cc.open(req_for(f"http://{addr}", "/"), chan ()(1))?
     let mut b = body
@@ -292,7 +292,7 @@ fn (t: ForgedTrailers) handle(req: http.Request) -> http.Response {
         let g = task.group()
         let mut listener = Some(l)
         let h = ForgedTrailers{ value: value }
-        g.start(fn() { if let Some(l) = listener.take() { discard serve(l, h) } })
+        g.start(fn() { if let Some(ln) = listener.take() { discard serve(ln, h) } })
         let cc = connect(net.dial(addr) or panic("dial"), client())
         // The reset may come before the head is read or after: either
         // way the request fails with it, and no trailer reaches the
@@ -339,7 +339,7 @@ fn (l: Late) handle(req: http.Request) -> http.Response {
     let g = task.group()
     let mut listener = Some(l)
     let h = Late{ rig: rig.copy() }
-    g.start(fn() { if let Some(l) = listener.take() { discard cfg.serve(l, h.copy()) } })
+    g.start(fn() { if let Some(ln) = listener.take() { discard cfg.serve(ln, h.copy()) } })
     let cc = connect(net.dial(addr) or panic("dial"), client())
     // The client gives up long before the handler answers.
     match cc.open(req_for(f"http://{addr}", "/"), time.after(20 * time.millisecond)) {

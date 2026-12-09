@@ -39,8 +39,8 @@ fn silent_server(wire: string) -> (string, task.Group) {
     let g = task.group()
     let mut listener = Some(l)
     g.start(fn() {
-        if let Some(l) = listener.take() {
-            let c = l.accept() or return
+        if let Some(ln) = listener.take() {
+            let c = ln.accept() or return
             read_request(c)
             discard c.write(wire)
             loop {
@@ -133,8 +133,8 @@ fn dripping_server() -> (string, task.Group) {
     let g = task.group()
     let mut listener = Some(l)
     g.start(fn() {
-        if let Some(l) = listener.take() {
-            let c = l.accept() or return
+        if let Some(ln) = listener.take() {
+            let c = ln.accept() or return
             read_request(c)
             discard c.write(hello("") + frame(frame_headers, flag_end_headers, 1, "\x88"))
             for _ in 0..10 {

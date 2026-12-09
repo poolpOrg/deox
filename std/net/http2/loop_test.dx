@@ -40,7 +40,7 @@ fn serve_site(l: net.Listener, site: Site, cfg: Server, ctx: context.Context, ov
 // Runs serve_site as a task of g.
 fn start_site(g: task.Group, l: net.Listener, site: Site, cfg: Server, ctx: context.Context, over: chan ()) {
     let mut listener = Some(l)
-    g.start(fn() { if let Some(l) = listener.take() { serve_site(l, site, cfg, ctx.copy(), over) } })
+    g.start(fn() { if let Some(ln) = listener.take() { serve_site(ln, site, cfg, ctx.copy(), over) } })
 }
 
 // Runs fetch_into as a task of g.
@@ -207,7 +207,7 @@ fn serve_h1(l: net.Listener, site: Site) {
     let addr = l.addr()
     let g = task.group()
     let mut listener = Some(l)
-    g.start(fn() { if let Some(l) = listener.take() { serve_h1(l, Site{ arrived: chan int(1), release: chan ()() }) } })
+    g.start(fn() { if let Some(ln) = listener.take() { serve_h1(ln, Site{ arrived: chan int(1), release: chan ()() }) } })
     let cc = connect(net.dial(addr) or panic("dial"), client())
     match fetch(cc, "GET", "http://" + addr + "/echo", "") {
         Ok(resp) => panic(f"an HTTP/2 response from an HTTP/1.1 server: {resp.status}")

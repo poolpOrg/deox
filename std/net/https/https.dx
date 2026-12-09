@@ -99,8 +99,8 @@ pub fn (e: Error) is_cancelled() -> bool {
         Tls(err)   => err.is_cancelled()
         Http2(_)   => false
         Http3(err) => match err {
-            Http(e) => http.is_cancelled(e)
-            _       => false
+            Http(inner) => http.is_cancelled(inner)
+            _           => false
         }
     }
 }

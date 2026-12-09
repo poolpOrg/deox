@@ -425,7 +425,7 @@ fn serve_limited(l: quic.Listener, h: Echo, lim: Limits) {
         "//admin/secret",
     ]
     let mut all = refused
-    for t in passing { all.push(t) }
+    for passed in passing { all.push(passed) }
     for target in all {
         let mut r = c.open_stream() or panic("a stream")
         let mut fs = [Field][]

@@ -563,10 +563,10 @@ pub fn from_array[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | 
                 }
                 List[E: Decode]   => {
                     let mut out = [E][]
-                    for (i, x) in enumerate(elements(raw, path)?.into_iter()) {
+                    for (index, x) in enumerate(elements(raw, path)?.into_iter()) {
                         match E.decode_msgpack(x) {
                             Ok(y)  => out.push(y)
-                            Err(e) => return Err(within(f"{path}[{i}]", e))
+                            Err(e) => return Err(within(f"{path}[{index}]", e))
                         }
                     }
                     out
@@ -583,42 +583,42 @@ pub fn from_array[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | 
                 time.Date?        => if present(raw).is_none() { None } else { Some(want_date(raw, path)?) }
                 List[int]         => {
                     let mut out = [int][]
-                    for (i, x) in enumerate(elements(raw, path)?.into_iter()) { out.push(want_int(Some(x), f"{path}[{i}]", 64)? as int) }
+                    for (index, x) in enumerate(elements(raw, path)?.into_iter()) { out.push(want_int(Some(x), f"{path}[{index}]", 64)? as int) }
                     out
                 }
                 List[i64]         => {
                     let mut out = [i64][]
-                    for (i, x) in enumerate(elements(raw, path)?.into_iter()) { out.push(want_int(Some(x), f"{path}[{i}]", 64)? as i64) }
+                    for (index, x) in enumerate(elements(raw, path)?.into_iter()) { out.push(want_int(Some(x), f"{path}[{index}]", 64)? as i64) }
                     out
                 }
                 List[u32]         => {
                     let mut out = [u32][]
-                    for (i, x) in enumerate(elements(raw, path)?.into_iter()) { out.push(want_uint(Some(x), f"{path}[{i}]", 32)? as u32) }
+                    for (index, x) in enumerate(elements(raw, path)?.into_iter()) { out.push(want_uint(Some(x), f"{path}[{index}]", 32)? as u32) }
                     out
                 }
                 List[u64]         => {
                     let mut out = [u64][]
-                    for (i, x) in enumerate(elements(raw, path)?.into_iter()) { out.push(want_uint(Some(x), f"{path}[{i}]", 64)? as u64) }
+                    for (index, x) in enumerate(elements(raw, path)?.into_iter()) { out.push(want_uint(Some(x), f"{path}[{index}]", 64)? as u64) }
                     out
                 }
                 List[f64]         => {
                     let mut out = [f64][]
-                    for (i, x) in enumerate(elements(raw, path)?.into_iter()) { out.push(want_f64(Some(x), f"{path}[{i}]")?) }
+                    for (index, x) in enumerate(elements(raw, path)?.into_iter()) { out.push(want_f64(Some(x), f"{path}[{index}]")?) }
                     out
                 }
                 List[float]       => {
                     let mut out = [float][]
-                    for (i, x) in enumerate(elements(raw, path)?.into_iter()) { out.push(want_f64(Some(x), f"{path}[{i}]")? as float) }
+                    for (index, x) in enumerate(elements(raw, path)?.into_iter()) { out.push(want_f64(Some(x), f"{path}[{index}]")? as float) }
                     out
                 }
                 List[string]      => {
                     let mut out = [string][]
-                    for (i, x) in enumerate(elements(raw, path)?.into_iter()) { out.push(want_string(Some(x), f"{path}[{i}]")?) }
+                    for (index, x) in enumerate(elements(raw, path)?.into_iter()) { out.push(want_string(Some(x), f"{path}[{index}]")?) }
                     out
                 }
                 List[bytes]       => {
                     let mut out = [bytes][]
-                    for (i, x) in enumerate(elements(raw, path)?.into_iter()) { out.push(want_bytes(Some(x), f"{path}[{i}]")?) }
+                    for (index, x) in enumerate(elements(raw, path)?.into_iter()) { out.push(want_bytes(Some(x), f"{path}[{index}]")?) }
                     out
                 }
             }

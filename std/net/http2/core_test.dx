@@ -772,8 +772,8 @@ fn answer(r: mut Rig, id: u32, pairs: string, end: bool) -> string => head(&r, i
     g.c.feed(goaway_frame(b, no_error, ""))
     assert(outcome(&g) == f"{c3}: http2: the server did not process the request", "above the GOAWAY's last stream")
     match g.c.request(get_req) {
-        Ok(_)  => panic("a request after GOAWAY")
-        Err(e) => assert(e.message() == "http2: the server did not process the request", e.message())
+        Ok(_)    => panic("a request after GOAWAY")
+        Err(err) => assert(err.message() == "http2: the server did not process the request", err.message())
     }
     g.c.feed(answer(&g, b, ":status=204", true))
     assert(outcome(&g) == "3: 204 - []", "the stream at the GOAWAY's last still ends")

@@ -323,8 +323,8 @@ pub fn ghash(p: ref Powers, y: mut [2]u64, data: string, at: int, n: int) -> int
         for v in 0..4 as int {
             let mut x = Simd[u64, 8].splat(0)
             unsafe {
-                let p = ffi.ptr_at[Bytes64](base + off + 64 * v)
-                x = Simd[u64, 8].from_bits((*p as [64]u8) as Simd[u8, 64])
+                let block = ffi.ptr_at[Bytes64](base + off + 64 * v)
+                x = Simd[u64, 8].from_bits((*block as [64]u8) as Simd[u8, 64])
             }
             x = ((x >> 8) & m8) | ((x & m8) << 8)
             x = ((x >> 16) & m16) | ((x & m16) << 16)

@@ -154,23 +154,23 @@ fn ulps(got: float, want: float) -> float {
             if strings.starts_with(v, "c ") {
                 complexes += 1
                 let ri = strings.split(v, " ")
-                let want = complex.of(real(ri[1]), real(ri[2]))
+                let expect = complex.of(real(ri[1]), real(ri[2]))
                 let got = eval_c64(ex, cpoint()) or panic("eval_c64")
-                let err = complex.abs(got - want)
-                if err > 1e-12 * (1.0 + complex.abs(want)) {
+                let err = complex.abs(got - expect)
+                if err > 1e-12 * (1.0 + complex.abs(expect)) {
                     over += 1
                     if over <= 10 { println(f"complex value {ex.format()}: {got.re} {got.im}, SymPy's {v}") }
                 }
                 continue
             }
-            let want = real(v)
+            let expect = real(v)
             let got = eval_f64(ex, point()) or panic("eval")
             if got != got {
                 // A real value through a complex one, acos(3/2)**2:
                 // NaN in f64, and eval_c64's.
                 through += 1
                 let c = eval_c64(ex, cpoint()) or panic("eval_c64")
-                if complex.abs(c - complex.of(want, 0.0)) > 1e-12 * (1.0 + math.abs(want)) {
+                if complex.abs(c - complex.of(expect, 0.0)) > 1e-12 * (1.0 + math.abs(expect)) {
                     over += 1
                     if over <= 10 { println(f"value {ex.format()} through C: {c.re} {c.im}, SymPy's {v}") }
                 }
@@ -179,12 +179,12 @@ fn ulps(got: float, want: float) -> float {
             let (bv, b) = bound(ex, point())
             assert(bv == got || (bv != bv && got != got), "bound evaluates as eval_f64 does")
             // SymPy's value rounded to f64 is half an ulp off at most.
-            let slack = b + 2.0 * math.abs(want) * unit_roundoff
-            if !(math.abs(got - want) <= slack) {
+            let slack = b + 2.0 * math.abs(expect) * unit_roundoff
+            if !(math.abs(got - expect) <= slack) {
                 over += 1
                 if over <= 10 { println(f"value {ex.format()}: {got}, SymPy's {v}, beyond the bound {b}") }
             }
-            if ulps(got, want) <= 4.0 { within += 1 }
+            if ulps(got, expect) <= 4.0 { within += 1 }
             let free = lambdify(ex, ["x", "y", "z"])
             let lv = free([0.75, -1.25, 2.5])
             if !(lv == got || (lv != lv && got != got)) {

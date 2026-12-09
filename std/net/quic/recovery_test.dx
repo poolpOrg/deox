@@ -315,7 +315,7 @@ fn lossy(seed: u64, loss: u64, p: Pki) -> Result[Net, string] {
     let (b, _) = p.c.poll_send(p.now) or panic("the second packet")
     p.now += 5000000
     p.s.feed(b, "client:5000", p.now)
-    p.run_until(fn(p: Pair) -> bool { return p.c.stats.lost_by_time > 0 }, 100)
+    p.run_until(fn(pair: Pair) -> bool { return pair.c.stats.lost_by_time > 0 }, 100)
     assert(p.c.stats.lost_by_time == 1 && p.c.stats.lost_by_packets == 0, f"lost by time: {p.c.stats.lost_by_time}, by packets {p.c.stats.lost_by_packets}, probes {p.c.stats.ptos}")
     p.settle()
     discard events(&p.s)

@@ -138,13 +138,13 @@ fn serve_door(l: net.Listener, door: Door) {
 // Runs serve_site on l as a task of g.
 fn start_site(g: task.Group, l: tls.Listener, site: Site) {
     let mut listener = Some(l)
-    g.start(fn() { if let Some(l) = listener.take() { serve_site(l, site) } })
+    g.start(fn() { if let Some(ln) = listener.take() { serve_site(ln, site) } })
 }
 
 // Runs mute on l as a task of g, until stop is closed.
 fn start_mute(g: task.Group, l: net.Listener, stop: chan ()) {
     let mut listener = Some(l)
-    g.start(fn() { if let Some(l) = listener.take() { mute(l, stop) } })
+    g.start(fn() { if let Some(ln) = listener.take() { mute(ln, stop) } })
 }
 
 @test fn client_and_server_talk() -> ()! {
@@ -159,7 +159,7 @@ fn start_mute(g: task.Group, l: net.Listener, stop: chan ()) {
     start_site(g, l, Site{ plain: plain_base, other: f"https://127.0.0.1:{port}" })
     let mut door = Some(plain)
     let secure = base
-    g.start(fn() { if let Some(l) = door.take() { serve_door(l, Door{ secure: secure }) } })
+    g.start(fn() { if let Some(ln) = door.take() { serve_door(ln, Door{ secure: secure }) } })
 
     let c = trusting(dir)?
     let home = c.get(base + "/")?
@@ -324,7 +324,7 @@ fn serve_fn_ctx(l: tls.Listener, ctx: context.Context) -> ()! {
     let g = task.group()
     let mut listener = Some(l)
     let (cx, d) = (ctx.copy(), done)
-    g.start(fn() { if let Some(l) = listener.take() { serve_until(l, cx.copy(), d) } })
+    g.start(fn() { if let Some(ln) = listener.take() { serve_until(ln, cx.copy(), d) } })
     assert(c.get(f"https://localhost:{port}/")?.body == "hello from a function", "a function serves")
     ctx.cancel()
     assert((<-done or "nothing") == "stopped", "serve_ctx returned Ok when its context ended")
@@ -414,7 +414,7 @@ fn rest_of(c: mut tls.Conn) -> string => io.read_all(&c) or ""
     let strict_addr = l.addr()
     let port = port_of(strict_addr)
     let mut strict_listener = Some(l)
-    g.start(fn() { if let Some(l) = strict_listener.take() { serve_strict(l, srv) } })
+    g.start(fn() { if let Some(ln) = strict_listener.take() { serve_strict(ln, srv) } })
     let mut cfg = tls.config()
     cfg.roots_file = dir + "/ca.pem"
     let ctx = tls.client_context(cfg)?
@@ -569,7 +569,7 @@ fn counting_plain(l: net.Listener, seen: sync.AtomicInt) {
     let port = port_of(l.addr())
     let h = Elsewhere{ to: f"http://{paddr}/landing" }
     let mut listener = Some(l)
-    g.start(fn() { if let Some(l) = listener.take() { discard serve(l, h) } })
+    g.start(fn() { if let Some(ln) = listener.take() { discard serve(ln, h) } })
     let mut c = trusting(dir)?
     let mut req = http.request("POST", f"https://localhost:{port}/", "secret-body")?
     req.headers.set("X-Api-Key", "k-123")

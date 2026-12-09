@@ -114,7 +114,7 @@ fn read_on(target: string, ended: sync.AtomicInt) -> Result[int, Fail] {
     let l2 = net.listen("127.0.0.1:0")?
     let outside = f"http://{l2.addr()}/"
     let mut listener = Some(l2)
-    server.start(fn() { if let Some(l) = listener.take() { discard serve_fn(l, fn(req) => response(200, "outside")) } })
+    server.start(fn() { if let Some(ln) = listener.take() { discard serve_fn(ln, fn(req) => response(200, "outside")) } })
     assert(get(outside)?.body == "outside", "outside a scope")
     return Ok
 }

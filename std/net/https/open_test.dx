@@ -58,7 +58,7 @@ fn serve_live(l: tls.Listener, h: Live) {
 // Runs serve_live on l as a task of g.
 fn start_live(g: task.Group, l: tls.Listener, h: Live) {
     let mut listener = Some(l)
-    g.start(fn() { if let Some(l) = listener.take() { serve_live(l, h) } })
+    g.start(fn() { if let Some(ln) = listener.take() { serve_live(ln, h) } })
 }
 
 // A client of the test's authority that speaks HTTP/2 when h2 is true
@@ -225,7 +225,7 @@ fn serve_live_all(l: tls.Listener, q: quic.Listener, h: Live) {
     let g = task.group()
     let mut listeners = Some((l, q))
     let h = Live{ turn: turn }
-    g.start(fn() { if let Some((l, q)) = listeners.take() { serve_live_all(l, q, h) } })
+    g.start(fn() { if let Some((ln, qln)) = listeners.take() { serve_live_all(ln, qln, h) } })
     let base = f"https://localhost:{port}"
     let mut c = trusting(dir)?
     c.http.read_timeout = 1 * time.second
