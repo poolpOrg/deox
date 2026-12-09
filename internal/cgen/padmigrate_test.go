@@ -1,6 +1,7 @@
 package cgen
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"regexp"
@@ -213,6 +214,14 @@ func TestPadMigration(t *testing.T) {
 		for try := 1; try <= tries; try++ {
 			got, err := exec4(hazard)
 			if err != nil {
+				// The program ran and died or exited non-zero: a crash
+				// through a returned frame's pad, or the sanitizer's
+				// report. Anything else is the run failing to happen,
+				// which sees nothing.
+				var ee *exec.ExitError
+				if !errors.As(err, &ee) {
+					t.Fatalf("with the slot kept across the park, run %d did not run: %v", try, err)
+				}
 				t.Logf("with the slot kept across the park, run %d: %v", try, err)
 				return
 			}
