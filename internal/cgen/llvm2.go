@@ -420,8 +420,13 @@ func (l *llGen) subject(e ast.Expr, own bool) (ptr string, owned bool, t types.T
 	switch unparen(e).(type) {
 	case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr:
 		if own && !isTrivial(t) {
+			// The bindings take the payloads where they lie, and drop
+			// them there: nothing is copied out of the variable, so
+			// nothing is left of it to wipe (moveWiped).
 			v := l.expr(e, nil)
+			l.fn.subject = true
 			v = l.consume(v, e)
+			l.fn.subject = false
 			return v.v, true, t
 		}
 		return l.exprBase(e), false, t
@@ -1790,6 +1795,11 @@ func (l *llGen) sendStmt(s *ast.SendStmt) {
 	}
 	l.declare("dx_chan_send", "declare void @dx_chan_send(ptr, ptr)")
 	l.emit("call void @dx_chan_send(ptr %s, ptr %s)", ch.v, slot)
+	if !l.isScalar(et) && wipesMoveSource(et) {
+		// The value has gone into the channel's slot: the copy it was
+		// sent from is wiped, as a moved place is (moveWiped).
+		l.moveWipe(slot, l.layoutOf(et).size)
+	}
 }
 
 // recvExpr is <-ch: an Option of the element.

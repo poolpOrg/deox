@@ -2406,7 +2406,58 @@ func (g *Gen) genExpr(e ast.Expr, consume bool) string {
 			return g.xlFinish(op, v)
 		}
 	}
+	if consume && movesOutOfPlace(e) {
+		if t := g.typeOf(e); t != nil && wipesMoveSource(t) {
+			v := g.genExpr0(e, consume)
+			if movedPlaceC.MatchString(v) {
+				return g.moveWiped(t, v)
+			}
+			return v
+		}
+	}
 	return g.genExpr0(e, consume)
+}
+
+// wipesMoveSource reports whether a move of a value of type t wipes the
+// place it was moved out of (#1509): a value that holds secrets in its
+// own bytes (types.StoresSecret) and is moved, not copied, which a
+// trivial value is. Its bytes left where it was would lie in the
+// function's frame until the function returns and the scrub runs.
+func wipesMoveSource(t types.Type) bool {
+	return !isTrivial(t) && types.StoresSecret(t)
+}
+
+// movesOutOfPlace reports whether e, consumed, is a move out of a place:
+// a variable, or a field of one.
+func movesOutOfPlace(e ast.Expr) bool {
+	switch x := e.(type) {
+	case *ast.ParenExpr:
+		return movesOutOfPlace(x.X)
+	case *ast.Ident:
+		return true
+	case *ast.SelectorExpr:
+		return movesOutOfPlace(x.X)
+	}
+	return false
+}
+
+// movedPlaceC is a C lvalue of a place the function keeps: a local, a
+// parameter, or one in the frame, and their fields. What else genExpr0
+// gives for a consumed identifier (a package-level value's copy, a
+// call's temporary) is no place of the function's to wipe.
+var movedPlaceC = regexp.MustCompile(`^(l_|p_|f_\.)[A-Za-z0-9_.]*$`)
+
+// moveWiped moves the value at place out through a temporary and wipes
+// the place at once, as the move ends the value's life there (SPEC
+// §4.6, #1509); the temporary is wiped at the end of the statement,
+// once its value has gone where it was moved. What the C compiler
+// copies on its own (an argument's area, a compound literal's) is not
+// reached here: the scrub wipes it when the function returns.
+func (g *Gen) moveWiped(t types.Type, place string) string {
+	mv := g.tmp("mv")
+	g.w("%s %s = %s; dx_ct_wipe(&%s, sizeof %s);", g.cType(t), mv, place, place, place)
+	g.fn.temps = append(g.fn.temps, &cvar{name: mv, typ: t, cond: "1", dropC: fmt.Sprintf("dx_ct_wipe(&%s, sizeof %s);", mv, mv)})
+	return mv
 }
 
 func (g *Gen) genExpr0(e ast.Expr, consume bool) string {

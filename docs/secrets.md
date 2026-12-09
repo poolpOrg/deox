@@ -185,6 +185,11 @@ a store the backends emit where storage that holds a secret ends:
 - **A channel slot** that held a secret is wiped when the value is
   received. A secret is shareable, like the integer it is, and crosses
   tasks by copy (§6.3).
+- **A moved value** that holds a secret in its own bytes (a resource
+  with a `@secret` field, a value that cannot be copied) leaves nothing
+  where it was: the move wipes the place it left, a local, a parameter
+  or a field of one, and the temporary it went through, at once
+  (step 12). What the C compiler copies on its own is the scrub's.
 
 The store is `dx_rt_wipe` (`deox.c`: `explicit_bzero` where the C
 library has it, else `memset` through a volatile pointer; in the
@@ -1102,6 +1107,46 @@ Each step stands alone, with its own test:
      pays it once if the function holding the loop holds the key or
      the cipher, as the 0.9 per cent above against 4.3 shows. There is
      no attribute to turn the scrub off.
+
+12. **A move leaves nothing behind (#1509).** A value that holds a
+    secret in its own bytes and is moved, not copied, a resource with
+    a `@secret` field such as a cipher, left its bytes where it was:
+    a move is a copy whose source is no longer read, and nothing wiped
+    it. Measured over seven kinds of move (into a function, into
+    `drop`, into a struct, through an `Option`, through a channel, by
+    a return, into and out of a `List`), each left one to five full
+    copies in the holder's frame until the holder returned and the
+    scrub ran (step 11), so for as long as a connection's loop that
+    holds a cipher runs.
+
+    *Done* (`moveWiped` in internal/cgen/body.go and llvm.go). Where a
+    value of such a type (`types.StoresSecret`, not trivial) is moved
+    out of a place the function keeps, a local, a parameter or a field
+    of one, the backends copy it into a temporary and wipe the place
+    at once (`dx_ct_wipe`; a volatile memset in IR), and wipe the
+    temporary where the statement ends, once the value has gone where
+    it was moved. A `match` on a moved value binds its payloads where
+    they lie and copies nothing. In IR, a temporary a payload is moved
+    out of (an `or` on a call's `Option`) and the slot a channel send
+    copies from are wiped as well.
+
+    What is promised, held by `TestSecretMoveLeavesNothing` on both
+    backends:
+    - Right after each move, none of the key's bytes is left where the
+      value was, at `-O0` and `-O2`, and the value arrives whole.
+    - At `-O2`, once the last owner is dropped, none is left in the
+      live frames of the stack.
+    - At `-O0`, a compound literal (`Some(c)`), a channel send and a
+      `List` push may keep a copy in a temporary the C compiler made in
+      the holder's frame, until the holder returns. The scrub then
+      wipes it, at both levels.
+    - The heap holds none: a channel's slot is wiped on receive, a
+      `List`'s buffer at its drop (step 4).
+
+    *The price.* A move of such a value costs a copy and two wipes of
+    its size where it cost a copy. In std that is the construction of
+    a cipher, once per key; poly1305's `Mac`, which chacha20poly1305
+    moved several times a message, is taken by `mut` instead.
 
 ## Open questions
 

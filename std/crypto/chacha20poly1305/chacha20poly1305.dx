@@ -110,23 +110,29 @@ fn state_of_x(key: string, nonce: string) -> Result[[16]Secret[u32], aead.Error]
 // The authenticator of RFC 8439 §2.8: Poly1305 under the key that is
 // the start of block 0 of the keystream, over the associated data
 // padded with zeros to a multiple of sixteen bytes; the ciphertext
-// follows, and finish ends it.
-fn mac_of(st: [16]Secret[u32], aad: string) -> poly1305.Mac {
-    let mut m = poly1305.new(chacha.poly_key(st)) or panic("the Poly1305 key is 32 bytes")
-    m.update(aad)
-    m.update(zeros[..(16 - aad.len() % 16) % 16])
-    return m
+// follows, and finish ends it. The Mac stays in its caller's local and
+// is fed and finished there, never moved: a move would leave its key
+// where it was until it is wiped (docs/secrets.md, step 12), at the
+// price of a wipe a message.
+fn mac_of(st: [16]Secret[u32]) -> poly1305.Mac {
+    return poly1305.new(chacha.poly_key(st)) or panic("the Poly1305 key is 32 bytes")
 }
 
-// The ciphertext's padding and the two lengths, and the tag.
-fn finish(mac: poly1305.Mac, aad_len: int, n: int) -> string {
-    let mut m = mac
+// The associated data, padded.
+fn feed_aad(m: mut poly1305.Mac, aad: string) {
+    m.update(aad)
+    m.update(zeros[..(16 - aad.len() % 16) % 16])
+}
+
+// The ciphertext's padding and the two lengths, and the tag: the Mac is
+// wiped where it lies.
+fn finish(m: mut poly1305.Mac, aad_len: int, n: int) -> string {
     m.update(zeros[..(16 - n % 16) % 16])
     let mut lengths = [16]u8{}
     binary.put_u64_le(&lengths[..], 0, aad_len as u64)
     binary.put_u64_le(&lengths[..], 8, n as u64)
     m.update_bytes(lengths[..])
-    return m.sum()
+    return m.finish()
 }
 
 // data XORed with the keystream from block 1 on, appended to out, a
@@ -176,11 +182,18 @@ fn crypt(st: [16]Secret[u32], data: string, out: mut string, mac: mut poly1305.M
 fn seal_with(st: [16]Secret[u32], plaintext: string, aad: string) -> Result[string, aead.Error] {
     let n = plaintext.len()
     if n as u64 > max_plaintext { return Err(aead.Error.TooLong) }
-    let mut mac = Some(mac_of(st, aad))
+    let mut mac: poly1305.Mac? = Some(mac_of(st))
+    match mut mac {
+        Some(m) => feed_aad(&m, aad)
+        None    => { }
+    }
     let mut out = ""
     out.reserve(n + overhead)
     crypt(st, plaintext, &out, &mac)
-    out.push(finish(mac.take() or panic("chacha20poly1305: the authenticator"), aad.len(), n))
+    match mut mac {
+        Some(m) => out.push(finish(&m, aad.len(), n))
+        None    => panic("chacha20poly1305: the authenticator")
+    }
     return Ok(out)
 }
 
@@ -190,9 +203,10 @@ fn open_with(st: [16]Secret[u32], sealed: string, aad: string) -> Result[string,
     if n as u64 > max_plaintext { return Err(aead.Error.TooLong) }
     // The tag is checked first, over the ciphertext: nothing is
     // decrypted unless the message is authentic.
-    let mut m = mac_of(st, aad)
+    let mut m = mac_of(st)
+    feed_aad(&m, aad)
     m.update(sealed[..n])
-    if !hmac.equal(finish(m, aad.len(), n), sealed[n..]) { return Err(aead.Error.Authentication) }
+    if !hmac.equal(finish(&m, aad.len(), n), sealed[n..]) { return Err(aead.Error.Authentication) }
     let mut out = ""
     out.reserve(n)
     let mut none: poly1305.Mac? = None
