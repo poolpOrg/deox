@@ -193,7 +193,7 @@ pub fn lookup[T](table: []Secret[T], width: int, i: Secret[int], out: mut []Secr
 /// buffer that held a secret. x is any value without a pointer in it,
 /// an array of numbers of any length (`subtle.wipe(&key)`) or a struct
 /// of such, and is left holding zeros. A string cannot be wiped.
-@noalloc @noblock @builtin pub fn wipe[T: trivial](x: mut T)
+@noalloc @noblock @nopanic @builtin pub fn wipe[T: trivial](x: mut T)
 
 /// Overwrites every element of xs with zeros, as wipe does, and
 /// returns true; the length is unchanged. When another List shares
@@ -211,7 +211,7 @@ pub fn lookup[T](table: []Secret[T], width: int, i: Secret[int], out: mut []Secr
 /// array or of a List of bytes that the caller may change, passed as
 /// `subtle.wipe_bytes(&key[..])` or `subtle.wipe_bytes(&block[16..32])`.
 /// What lies outside the view is untouched.
-@noalloc @noblock @builtin pub fn wipe_bytes(buf: mut []u8)
+@noalloc @noblock @nopanic @builtin pub fn wipe_bytes(buf: mut []u8)
 
 /// Overwrites the bytes of buf with zeros, as wipe does, and returns
 /// true; its length is unchanged. The bytes are zeroed where they lie,

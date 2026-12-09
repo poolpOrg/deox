@@ -982,6 +982,7 @@ type llFn struct {
 	elemPtrs    map[string]bool // the pointers indexPtr made to a scalar element (tbaa)
 	leafNeed    int             // for a function that may go unchecked: its stack bound (leaf.go)
 	noPanic     bool            // reached from a @nopanic function: no check, no pad (nopanic.go)
+	inlineExits bool            // nothing below it unwinds: onexits run at the exits alone, with no frame slot and no pad (leaf.go)
 	scrub       bool            // holds secrets: marks the stack, behind a scrubbing entry (scrub.go)
 	attrs       string          // function attributes, after the parameters
 	entry       strings.Builder
@@ -1157,7 +1158,6 @@ func (l *llGen) emitFunc(inst *fnInst) {
 	fn.retBorrow = inst.sig.ResultBorrow
 	l.fn = fn
 	d := inst.fn.Decl
-	fn.deferVars = l.g.deferVars(d.Body)
 	sig := inst.sig
 	var params []string
 	ret := "void"
@@ -1176,14 +1176,21 @@ func (l *llGen) emitFunc(inst *fnInst) {
 	if l.g.noPanicFn(inst.fn) {
 		// Its callers check its bound; nothing below it unwinds.
 		fn.noPanic = true
+		fn.inlineExits = true
 		l.emit("br label %%start")
 	} else if l.g.uncheckedLeaf(inst) {
 		// Decided again once the frame is known (assemble).
 		fn.leafNeed, _ = l.g.leafNeed(inst.fn)
+		fn.inlineExits = true
 		l.emit("@LEAF@")
 	} else {
 		probe := l.alloca("i8", 1, "probe")
 		l.stackCheck(probe, "start", l.emit, l.block)
+	}
+	if !fn.inlineExits {
+		// What a deferred statement reads lives in the frame, where
+		// the handler finds it (leaf.go).
+		fn.deferVars = l.g.deferVars(d.Body)
 	}
 	l.block("start")
 	if l.g.scrubs(inst) {

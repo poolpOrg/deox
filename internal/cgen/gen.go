@@ -2736,7 +2736,12 @@ func (g *Gen) emitFunc(inst *fnInst) {
 	fs.srcFile = g.fileOf(d)
 	sig := inst.sig
 	fs.retType = sig.Result
-	fs.frameVars = g.deferVars(d.Body)
+	if !fs.noCheck {
+		// What a deferred statement reads lives in the frame, where
+		// the handler finds it; a function that does not unwind has
+		// no handler (leaf.go).
+		fs.frameVars = g.deferVars(d.Body)
+	}
 	g.pushScope(false, "")
 	// Parameters become locals: own parameters carry drop flags, mut
 	// parameters are pointers, borrows are plain.
@@ -2833,6 +2838,14 @@ func (g *Gen) declareParam(v *types.Var, cname string, p *types.Param) *cvar {
 	switch p.Mode {
 	case ast.Mut:
 		cv.ptr = true
+		if g.fn.frameVars[v] {
+			// A deferred statement mentions it: the address goes in
+			// the frame, where the handler finds it, as a match mut
+			// binding's does.
+			cv.inFrame = true
+			cv.name = g.frameSlot(g.cType(cv.typ)+" *", cname)
+			g.w("%s = %s;", cv.name, cname)
+		}
 	case ast.Borrow:
 		// A large borrowed value arrives by address and is read
 		// through it (conv.go); one that a deferred statement

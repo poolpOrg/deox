@@ -32,7 +32,16 @@ type llCleanup struct {
 }
 
 func (l *llGen) addDefer(s ast.Stmt, onErr bool) {
-	armed := l.alloca("i8", 1, "armed")
+	var armed string
+	if l.fn.inlineExits {
+		// Nothing below it unwinds (leaf.go): no handler reads the
+		// flag, which the optimiser keeps in a register. Clear at
+		// entry, as C's is.
+		armed = l.allocaPlain("i8", 1, "armed")
+		fmt.Fprintf(&l.fn.entry, "\tstore i8 0, ptr %s\n", armed)
+	} else {
+		armed = l.alloca("i8", 1, "armed")
+	}
 	l.emit("store i8 1, ptr %s", armed)
 	if onErr {
 		l.fn.hasErrDefer = true

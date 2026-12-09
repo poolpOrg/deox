@@ -25,7 +25,22 @@ import (
 // stacks through the runtime) and no call into the runtime that could
 // allocate, park or unwind with its own frames to pay for. What is
 // left is arithmetic on numbers and on small aggregates of numbers:
-// add, rotr, load32, a field multiplication.
+// add, rotr, load32, a field multiplication, and the wipe of such an
+// aggregate (leafBuiltin).
+//
+// An onexit stands in a leaf only when the checker infers that nothing
+// the function reaches can panic (Info.Effects, NoPanic): no check it
+// does not prove (an index, a slice, arithmetic that may overflow, a
+// division), no allocation, no recursion and no callee that is not
+// inferred or declared @nopanic. A leaf already makes no call through
+// a function value or an interface and holds no value whose drop runs
+// code of the program. Nothing then unwinds between the onexit and the
+// exits, and its statement runs at the exits alone, inline: its flag
+// and what it reads are plain locals, and no frame, no pad and no
+// check stand around it. Where the checker cannot tell, the function
+// is checked and keeps its pad, as before. Both backends key this on
+// the function going unchecked, a leaf or a function a @nopanic one
+// reaches (nopanic.go): neither unwinds.
 //
 // The C compiler's real frame is not known here, so the bound is
 // taken from the source, generously: twice the size of every
@@ -128,9 +143,15 @@ func (g *Gen) leafScan(fn *types.Func) (int, bool) {
 			return
 		}
 		switch x := n.(type) {
-		case *ast.FuncLit, *ast.ExitStmt, *ast.SelectStmt, *ast.SendStmt,
+		case *ast.FuncLit, *ast.SelectStmt, *ast.SendStmt,
 			*ast.WithStmt, *ast.UnsafeStmt, *ast.FString, *ast.CmdLit, *ast.CollectionLit, *ast.ChanExpr, *ast.TryExpr, *ast.OrExpr:
 			ok = false
+		case *ast.ExitStmt:
+			// It runs at the exits alone, with no frame and no pad:
+			// only where the checker infers nothing can panic.
+			if g.info.Effects[fn]&checker.NoPanic == 0 {
+				ok = false
+			}
 		case *ast.BindPat:
 			if v := g.info.Defs[x]; v != nil {
 				add(v.Type, false)
@@ -216,12 +237,30 @@ func (g *Gen) leafCall(x *ast.CallExpr) (int, bool) {
 		if ci.Kind == checker.CallFunc && checker.CtOp(ci.Fn) != "" {
 			return 0, true // a value barrier, open-coded (ctops.go)
 		}
+		if ci.Kind == checker.CallFunc && leafBuiltin(ci.Fn) {
+			return leafBase, true
+		}
 		if ci.Fn == nil || ci.Dynamic || ci.Derefs > 0 || len(ci.Binds) > 0 || !plainFunc(ci.Fn) {
 			return 0, false
 		}
 		return g.leafNeed(ci.Fn)
 	}
 	return 0, false
+}
+
+// leafBuiltin reports whether fn is a builtin a leaf may call: one that
+// zeroes memory the caller hands it, through the runtime's dx_rt_wipe,
+// which allocates nothing, parks nowhere, cannot panic and calls
+// nothing of the program's.
+func leafBuiltin(fn *types.Func) bool {
+	if fn == nil || !fn.Builtin || fn.Recv != nil || fn.Pkg == nil || fn.Pkg.Path != "crypto/subtle" {
+		return false
+	}
+	switch fn.Name() {
+	case "wipe", "wipe_bytes":
+		return true
+	}
+	return false
 }
 
 // leafSize bounds the bytes a value of type t takes in a frame, and
