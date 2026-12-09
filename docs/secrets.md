@@ -192,7 +192,14 @@ freestanding runtime a loop of volatile stores), which both backends
 already call for `subtle.wipe`. A panic ends the process (§7.6), so
 the wipes are not registered on the pad stack; the cleanup that a
 panic runs does not need them, and a function that holds only
-secrets keeps the frame it had.
+secrets keeps the frame it had. On a page a panic ends the program but
+not its memory: linear memory stays in the page's JavaScript heap
+until the page goes, so what a panic did not wipe is still there for
+the page's scripts to read. On the C backend a recursion too deep
+wipes nothing at all (#1431, docs/chapters/web.md). The page's memory
+is the page's: the threat model leaves out a reader of this memory
+(docs/threat-model.md, out of scope), and the wipe only narrows what
+one finds.
 
 A `string` cannot hold a secret: it is immutable and may be shared,
 so it cannot be wiped, as `std/crypto/subtle` says of `wipe`.

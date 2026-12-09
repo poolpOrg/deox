@@ -47,7 +47,9 @@ browser, as before. A page of tests (`-test`) is built without it.
 **A recursion too deep.** It ends a page as a panic does, with
 `panic: stack overflow` and status 134, on both backends. On the LLVM
 backend the program's own check catches it, and a panic's cleanup
-runs: drops, `onexit`, guards released, secrets wiped. On the C
+runs: drops, `onexit`, guards released, and the secrets a drop or an
+`onexit` wipes; a secret local is not wiped by a panic on any backend
+(docs/secrets.md). On the C
 backend the browser's call stack runs out first, since clang keeps
 such frames in WebAssembly's locals and not on the stack the check
 reads. The host then ends the page with the same panic, but nothing of
