@@ -224,6 +224,7 @@ fn two_passes(c: Cipher, nonce: string, plaintext: string, aad: string) -> strin
                     assert(out == want, f"seal of {len} bytes from {low} under a key of {kl}")
                     let mut y2: [2]u64 = [0, 0]
                     let mut plain = ""
+                    plain.reserve(ct.len())
                     done = 0
                     if let Some(p) = c.wide { done = aesgcm_hw.open(k, p, high, next_block(low), &y2, ct, &plain) }
                     assert(aesgcm_hw.gcm(k, c.hp, high, low, &y2, ct, done, &plain, false, 0, len as u64 << 3), "and opens")
@@ -296,6 +297,7 @@ fn reference_ghash(c: Cipher, y: mut [2]u64, data: string) {
 fn full_hw_path(c: Cipher, high: u64, low: u64, data: string, seal: bool) -> (string, [2]u64, bool) {
     let mut y: [2]u64 = [0, 0]
     let mut out = ""
+    out.reserve(data.len() + 16)
     if let Some(k) = c.keys {
         let mut done: int = 0
         if let Some(p) = c.wide {

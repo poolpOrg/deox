@@ -5,6 +5,7 @@ import "crypto/subtle"
 import "encoding/binary"
 import "ffi"
 import "internal/cpu"
+import "internal/strbuf"
 
 /// The round keys of key for the kernels, where the CPU has AES's
 /// instructions: the FIPS 197 key expansion, its S-box
@@ -418,7 +419,9 @@ pub fn seal(k: ref Keys, p: ref Powers, hi: u64, lo: u64, y: mut [2]u64, data: s
 }
 
 /// seal's counterpart for opening: data is the ciphertext, which is
-/// folded into y, and its plaintext is appended to out.
+/// folded into y, and its plaintext is appended to out, which must have
+/// room reserved for the whole turns of data: the 512-bit kernel writes
+/// them in place (std/internal/strbuf) and panics where out has not.
 pub fn open(k: ref Keys, p: ref Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -> int {
     if cpu.aes() && cpu.vaes() && cpu.clmul() && cpu.vclmul() && cpu.avx512() { return open512(k, p, hi, lo, &y, data, &out) }
     if cpu.aes() && cpu.vaes() && cpu.clmul() && cpu.vclmul() { return open256(k.rk256, k.rounds, p.p256, hi, lo, &y, data, &out) }
@@ -1419,6 +1422,12 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
     ]
     // The state, in each 128-bit lane.
     let mut yv: Simd[u64, 8] = [y[0], y[1], y[0], y[1], y[0], y[1], y[0], y[1]]
+    // The bytes the turns' plaintext goes to, past out's length: out
+    // must have them reserved, as open_into does with the whole
+    // message, so that room never grows it and leaves earlier turns
+    // behind in a buffer it no longer holds; it panics otherwise.
+    let rm = strbuf.room(&out, 512 * turns)
+    let ob0 = rm.at()
     for g in 0..turns {
         let cv: Simd[u64, 8] = [hi, lo, hi, lo, hi, lo, hi, lo]
         let mut bs = [8]Simd[u8, 64]{}
@@ -1634,16 +1643,14 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
             yv = rb1 ^ fa.shuffle([1, 0, 3, 2, 5, 4, 7, 6]) ^ cpu.clmul512(fa, cpoly, 0x00)
         }
         let at = base + 512 * g
-        // The turn's plaintext goes straight into out, into the 512
-        // bytes push_repeat has just made out's own (#1459): no copy of
-        // it in a block on the stack, which wiped at the return kept
-        // each turn's lanes stored and loaded back, 14% of a 16 KiB
-        // open. Before the tag is checked these bytes are in out only,
-        // which open_to wipes on a forgery; open_into reserved the
-        // whole message first, so the push does not move out's buffer
-        // and leave earlier turns behind in the old one.
-        out.push_repeat(0, 512)
-        let ob = ffi.address[ffi.c_void](ffi.string_data(out)) + out.len() - 512
+        // The turn's plaintext goes straight into out, into the bytes
+        // room gave before the loop (#1459): no copy of it in a block on
+        // the stack, which wiped at the return kept each turn's lanes
+        // stored and loaded back, 14% of a 16 KiB open, and no zeros
+        // written first for the lanes to overwrite. Before the tag is
+        // checked these bytes are out's, which open_to wipes on a
+        // forgery.
+        let ob = ob0 + 512 * g
         unsafe {
             let d0 = (*ffi.ptr_at[Bytes64](at + 0) as [64]u8) as Simd[u8, 64]
             let e0 = cpu.aesenclast512(b0, kl) ^ d0
@@ -2199,6 +2206,9 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
             ]))
         }
     }
+    // The turns' plaintext made out's: room gave the bytes before the
+    // loop, and the loop wrote every one of them.
+    strbuf.commit(&out, rm, 512 * turns)
     if turns > 0 {
         // The last turn's products.
         let mut glo = Simd[u64, 8].splat(0)

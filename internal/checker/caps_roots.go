@@ -182,6 +182,9 @@ var stdRoots = map[string]map[Cap]string{
 		// the two nodes it is given, which came through it too.
 		0: `next_frame path_to`,
 	},
+	"internal/strbuf": {
+		0: `end free grew`,
+	},
 	"encoding/binary": {
 		0: `get_u16_be get_u16_le get_u32_be get_u32_le get_u64_be
 			get_u64_le push_u16_be push_u16_le push_u32_be push_u32_le

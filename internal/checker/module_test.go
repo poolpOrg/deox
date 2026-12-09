@@ -212,6 +212,13 @@ func TestStdInternal(t *testing.T) {
 	if len(errs) == 0 || !strings.Contains(errs[0].Msg, "packages under internal are importable only from the standard library's own packages") {
 		t.Fatalf("a program importing internal/probe: %v, want the internal rule", errs)
 	}
+	// std/internal/strbuf writes past a string's length (#1459): a
+	// program may not import it, or call room and commit itself.
+	overlay[main] = []byte("import \"internal/strbuf\"\n\nfn main() {\n    let mut s = \"\"\n    s.reserve(8)\n    let r = strbuf.room(&s, 8)\n    strbuf.commit(&s, r, 8)\n}\n")
+	_, errs = CheckDir(Config{StdRoot: std, Overlay: overlay}, root)
+	if len(errs) == 0 || !strings.Contains(errs[0].Msg, "packages under internal are importable only from the standard library's own packages") {
+		t.Fatalf("a program importing internal/strbuf: %v, want the internal rule", errs)
+	}
 	// The library named by a relative root, as testrun's tests name it,
 	// against its packages' absolute directories: a test file of
 	// chacha20poly1305 imports internal/ct.

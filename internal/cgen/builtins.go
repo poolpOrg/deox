@@ -183,6 +183,14 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "dx_str_copy_within(self, p_from, p_n);"
 	case "prelude.string.push_repeat":
 		body = "dx_str_push_repeat(self, p_x, p_n);"
+	case "strbuf..free":
+		// std/internal/strbuf (#1459): what a kernel may write past the
+		// end of a string it owns, without growing it.
+		body = "return dx_str_owns(p_s) ? (dx_int)(p_s.buf->cap - p_s.len) : 0;"
+	case "strbuf..end":
+		body = "char *e_ = p_s->buf->data + p_s->len;\n#if defined(__has_feature)\n#if __has_feature(memory_sanitizer)\n\tif (p_n > 0) __msan_poison(e_, (dx_size)p_n);\n#endif\n#endif\n\treturn (dx_int)(uintptr_t)e_;"
+	case "strbuf..grew":
+		body = "dx_str_grew(p_s, (dx_size)p_k);"
 	case "prelude.string.truncate":
 		body = "dx_str_truncate(self, p_n);"
 	case "prelude.string.reserve":
@@ -1063,6 +1071,7 @@ var lengthParams = map[string][]string{
 	"prelude.Map.with_capacity":   {"n"},
 	"prelude.string.copy_within":  {"n"},
 	"prelude.string.push_repeat":  {"n"},
+	"strbuf..grew":                {"k"},
 	"prelude.string.truncate":     {"n"},
 	"prelude.string.reserve":      {"extra"},
 	"prelude.string.remove_front": {"n"},
