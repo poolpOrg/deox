@@ -766,7 +766,7 @@ pub fn (m: OrderedMap[K, V]) index(k: K) -> borrow V {
 /// The value of k, to change in place: m[k] = v, m[k] += 1 and
 /// m[k].push(x). A key that is absent panics, where a Map's m[k] = v
 /// inserts; insert(k, v) adds a key.
-pub fn (m: mut OrderedMap[K, V]) index_mut(k: K) -> borrow mut V {
+pub fn (m: mut OrderedMap[K, V]) index_mut(k: K) -> mut V {
     let n = m.find(k)
     if n == tree_nil { panic("ordered map: no such key") }
     return m.nodes[n].vals[0]

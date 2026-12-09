@@ -155,7 +155,7 @@ func TestAuditJS(t *testing.T) {
 // web.get and through a request a client sends, and opens a WebSocket
 // (docs/web-client.md):
 // the audit charges net at each call that sends, for wasi/wasm32, the
-// target that has a page to fetch from, and not at web.request, which
+// target that has a page to fetch from, and not at http.request, which
 // only builds the request. A page that fetches is never shown without
 // net.
 func TestAuditWeb(t *testing.T) {
@@ -169,15 +169,15 @@ func TestAuditWeb(t *testing.T) {
 		t.Fatalf("deox audit: exit %d\n%s", code, errs.String())
 	}
 	for _, want := range []string{
-		"net     webfetch.dx:7:18   web.get (wasi)",
-		"webfetch.dx:13:28  web.Client.send (wasi)",
-		"webfetch.dx:17:19  web.dial (wasi)",
+		"net     webfetch.dx:8:18   web.get (wasi)",
+		"webfetch.dx:14:28  web.Client.send (wasi)",
+		"webfetch.dx:18:19  web.dial (wasi)",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("the audit has no %q:\n%s", want, out.String())
 		}
 	}
-	if strings.Contains(out.String(), "web.request") {
-		t.Errorf("the audit charges web.request, which sends nothing:\n%s", out.String())
+	if strings.Contains(out.String(), "http.request") {
+		t.Errorf("the audit charges http.request, which sends nothing:\n%s", out.String())
 	}
 }

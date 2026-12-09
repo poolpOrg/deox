@@ -3047,7 +3047,7 @@ func (c *Checker) useIndexMut(x *ast.IndexExpr, read *ast.CallExpr, what string)
 			t = r.Elem
 		}
 		is := ci.Sig
-		c.errorf(x.At, "%s has index but no index_mut, so %s is read and not %s; declare fn (m: mut %s) index_mut%s -> borrow mut %s", t, written, what, t, indexParams(is), is.Result)
+		c.errorf(x.At, "%s has index but no index_mut, so %s is read and not %s; declare fn (m: mut %s) index_mut%s -> mut %s", t, written, what, t, indexParams(is), is.Result)
 		return false
 	}
 	if r, ok := rt.(*types.Ref); ok && !r.Mut {

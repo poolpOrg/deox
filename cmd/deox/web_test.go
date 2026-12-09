@@ -200,6 +200,7 @@ func testWeb(t *testing.T, backend string) {
 		defer srv.Close()
 		src := filepath.Join(dir, "page.dx")
 		text := `import "context"
+import "net/http"
 import "os"
 import "strings"
 import "task"
@@ -242,7 +243,7 @@ fn main() -> Result[(), Error] {
         Err(e) => println(f"refused: {e.message()}")
     }
     // Any method, headers both ways, the status and the URL that answered.
-    let mut req = web.request("put", base + "/headers", "payload")
+    let mut req = http.request("put", base + "/headers", "payload")?
     req.headers.set("X-Token", "t1")
     let r = web.client().send(req)?
     println(f"put: {r.status} {r.ok()} {r.body} {r.headers.get("x-reply") or "none"} {r.headers.get_all("X-Many").len()}")
@@ -256,7 +257,7 @@ fn main() -> Result[(), Error] {
         Ok(_)  => println("a refused redirect was followed")
         Err(e) => println(f"not followed: {web.is_cancelled(e)} {web.is_timeout(e)}")
     }
-    match web.client().send(web.request("GET", base + "/hello", "a body")) {
+    match web.client().send(http.request("GET", base + "/hello", "a body")?) {
         Ok(_)  => println("a GET with a body was sent")
         Err(e) => println(e.message())
     }
@@ -279,7 +280,7 @@ fn main() -> Result[(), Error] {
         time.sleep(time.milliseconds(100))
         close(closer)
     })
-    match web.client().send_until(web.request("GET", base + "/slow", ""), stop) {
+    match web.client().send_until(http.request("GET", base + "/slow", "")?, stop) {
         Ok(_)  => println("the slow one answered")
         Err(e) => println(f"stopped: {web.is_cancelled(e)}")
     }

@@ -594,22 +594,26 @@ func TestContextualKeywords(t *testing.T) {
 		t.Fatalf("link \"m\" is not a link declaration: %s", ast.Sprint(f.Decls[0]))
 	}
 	d := f.Decls[1].(*ast.FuncDecl)
-	if d.Name != "link" || len(d.Params) != 3 || !d.ResultBorrow || d.From != "borrow" || len(d.Where) != 1 {
+	if _, ok := d.Result.(*ast.BorrowType); d.Name != "link" || len(d.Params) != 3 || !ok || d.From != "borrow" || len(d.Where) != 1 {
 		t.Fatalf("fn link: %s", ast.Sprint(d))
 	}
 	// Alone after the arrow, borrow is a type's name.
 	d = parseOK(t, "fn f() -> borrow { }").Decls[0].(*ast.FuncDecl)
-	if d.ResultBorrow || d.Result == nil {
+	if n, ok := d.Result.(*ast.NamedType); !ok || n.Path[0] != "borrow" {
 		t.Fatalf("-> borrow: %s", ast.Sprint(d))
 	}
-	// -> borrow mut E is index_mut's result (docs/operators.md).
-	d = parseOK(t, "fn (m: mut M) index_mut(i: int) -> borrow mut f64 { }").Decls[0].(*ast.FuncDecl)
-	if !d.ResultBorrow || !d.ResultMut || d.Result == nil {
-		t.Fatalf("-> borrow mut: %s", ast.Sprint(d))
+	// -> mut E is index_mut's result (docs/operators.md).
+	d = parseOK(t, "fn (m: mut M) index_mut(i: int) -> mut f64 { }").Decls[0].(*ast.FuncDecl)
+	if !d.ResultMut || d.Result == nil {
+		t.Fatalf("-> mut: %s", ast.Sprint(d))
 	}
-	d = parseOK(t, "fn f() -> borrow f64 { }").Decls[0].(*ast.FuncDecl)
-	if !d.ResultBorrow || d.ResultMut {
-		t.Fatalf("-> borrow f64: %s", ast.Sprint(d))
+	// -> borrow T is the type borrow T, of the whole type after the
+	// word: borrow f64? borrows an f64?.
+	d = parseOK(t, "fn f() -> borrow f64? { }").Decls[0].(*ast.FuncDecl)
+	if b, ok := d.Result.(*ast.BorrowType); !ok || d.ResultMut {
+		t.Fatalf("-> borrow f64?: %s", ast.Sprint(d))
+	} else if _, ok := b.Elem.(*ast.OptionalType); !ok {
+		t.Fatalf("-> borrow f64?: the borrow is not of the f64?: %s", ast.Sprint(d))
 	}
 	// A select's `_ =>` arm is taken when nothing is ready; case and
 	// default are names.

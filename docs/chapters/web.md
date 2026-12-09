@@ -236,16 +236,19 @@ fn main() {
 
 ## Fetching with `std/web`
 
-`std/web` is the page's `fetch`, shaped as std/net/http's client:
+`std/web` is the page's `fetch`, a client of std/net/http's messages,
+as std/net/https is: it sends an `http.Request` and returns an
+`http.Response`.
 
 ```dx file=code/web_fetch_wasi.dx
 import "dom"
+import "net/http"
 import "time"
 import "web"
 
 // Sends a note, and says what the server answered.
 fn send(note: string) -> string {
-    let mut req = web.request("PUT", "/notes/today", note)
+    let mut req = http.request("PUT", "/notes/today", note) or return "not a request"
     req.headers.set("Content-Type", "text/plain")
     let mut c = web.client()
     c.timeout = 5 * time.second
@@ -270,9 +273,12 @@ fn main() {
 ```
 
 - `web.get(url)` and `web.post(url, type, body)` send with the default
-  client; `web.request(method, url, body)` makes any request, whose
-  `headers` are set before `client.send(req)`.
-- A response is read whole: `status`, `reason`, `headers` and `body`.
+  client; `http.request(method, url, body)` makes any request, whose
+  `headers` are set before `client.send(req)`. A URL may be relative to
+  the page's: the client makes it absolute against the page's address,
+  and holds the request to `http.check_request`, as http's clients do.
+- A response is read whole: `status`, `reason`, `headers`, `body`, and
+  `url`, where the page's redirects ended.
   A 404 is an `Ok` response whose `ok()` is false. An error is `Io`,
   a request that got no answer; `Timeout`; or `Malformed`, one refused
   before it is sent, a body on a GET or a header `fetch` rejects.

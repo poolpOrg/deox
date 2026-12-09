@@ -45,13 +45,11 @@ func (c *Checker) downcast(callee *operand, e *ast.CallExpr) *operand {
 			c.downcastParams[fn] = appendUnique(c.downcastParams[fn], downcastParam{tp: tt, iface: iface, at: e.At, file: c.file, pkg: c.currentPkg()})
 		}
 	default:
-		if _, isIface := dynamicIface(t); isIface {
-			if tn, isNamed := t.(*types.Named); isNamed && tn.Origin() == iface.Origin() {
-				c.errorf(e.At, "the value is a %s already: as? %s is always Some; use the value", iface, t)
-			} else {
-				c.errorf(e.At, "as? %s: as? reads a concrete type out of the box; as? to an interface is not built yet; pass the value where %s is wanted if its interface has %s's methods", t, t, t)
+		if j, isIface := dynamicIface(t); isIface {
+			if !c.ifaceDowncast(iface, j, e.At) {
+				return c.invalidOp(e.At)
 			}
-			return c.invalidOp(e.At)
+			break
 		}
 		if missing, ok := c.implements(t, iface); !ok {
 			c.errorf(e.At, "as? %s is never Some: %s does not implement %s (%s), so no %s value holds one", t, t, iface, missing, iface)
@@ -79,6 +77,35 @@ func (c *Checker) downcast(callee *operand, e *ast.CallExpr) *operand {
 	res.srcs = deepPlaces(res.srcs)
 	res.tempRef = x.tempRef || x.mixed || (x.v == nil && x.srcs == nil && !x.borrowed)
 	return res
+}
+
+// ifaceDowncast checks x as? J for an interface J (SPEC §3.1): whether
+// the concrete type in x's box implements J, which x's interface does
+// not promise. J is not generic, since a finder's cases are made for
+// the interfaces the whole program names; and J has a method x's
+// interface lacks, or the value is a J already and is passed where
+// one is wanted. The J is recorded, with the package asking, for the
+// finders (Info.DowncastIfaces).
+func (c *Checker) ifaceDowncast(iface, j *types.Named, at token.Pos) bool {
+	if j.Origin() == iface.Origin() {
+		c.errorf(at, "the value is a %s already: as? %s is always Some; use the value", iface, j)
+		return false
+	}
+	if len(j.Args) > 0 || len(j.Origin().TypeParams) > 0 {
+		c.errorf(at, "as? %s: a generic interface is not a downcast's target, since which of its instances a type implements is known only where each is made; downcast to the concrete type, or to an interface that is not generic", j)
+		return false
+	}
+	if _, ok := c.implements(iface, j); ok {
+		c.errorf(at, "as? %s is always Some: %s has %s's methods, so the value is passed where a %s is wanted as it is", j, iface, j, j)
+		return false
+	}
+	pkgs := c.info.DowncastIfaces[j]
+	if pkgs == nil {
+		pkgs = map[*types.Package]bool{}
+		c.info.DowncastIfaces[j] = pkgs
+	}
+	pkgs[c.currentPkg()] = true
+	return true
 }
 
 // dynamicIface returns the interface t is, when a value of type t is a
@@ -296,7 +323,7 @@ func (c *Checker) checkDowncastInstances() {
 			}
 			why := ""
 			if _, isIface := dynamicIface(b); isIface {
-				why = "as? to an interface is not built yet"
+				why = "as? to an interface through a type parameter is not built; write as? with the interface named"
 			} else if missing, ok := c.implements(b, dp.iface); !ok {
 				why = fmt.Sprintf("%s does not implement %s (%s)", b, dp.iface, missing)
 			} else if types.UnitKeyString(b) != types.KeyString(b) {
