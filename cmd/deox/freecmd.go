@@ -276,6 +276,10 @@ func freestandingCC(t target.Target) []string {
 
 // buildWasm is `deox build -target wasi/wasm32`: a WebAssembly module
 // a WASI runtime runs (internal/wasmbuild).
+// webJSPI is deox web's -jspi: a page's tasks park through the
+// browser's JSPI rather than through Asyncify (wasmbuild.Options.JSPI).
+var webJSPI bool
+
 func buildWasm(name, out string, src []byte, debug, page bool) map[string]string {
 	return buildWasmInfo(check(name, src), name, out, debug, page, false)
 }
@@ -322,7 +326,7 @@ func buildWasmInfo(info *checker.Info, name, out string, debug, page, tests bool
 		cflags = append(cflags, "-DDX_FAST")
 	}
 	if err := wasmbuild.Build(wasmbuild.Options{C: c, LL: ll, Out: out, Clang: os.Getenv("DEOX_CLANG"), Sysroot: sysroot,
-		CFlags: cflags, Debug: debug, Page: page}); err != nil {
+		CFlags: cflags, Debug: debug, Page: page, JSPI: page && webJSPI}); err != nil {
 		fmt.Fprintf(os.Stderr, "deox build -target %s: %v\n", tgt, err)
 		os.Exit(1)
 	}

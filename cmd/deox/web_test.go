@@ -119,14 +119,24 @@ func testWeb(t *testing.T, backend string) {
 		}
 		// A browser without JSPI (docs/web-event-loop.md, step 4): the
 		// host has one way to wait, the page's event loop, and does not
-		// look for JSPI to pick another.
+		// look for JSPI to pick another. JSPI is used only for a module
+		// built with deox web -jspi, which the module itself says by
+		// importing dx.park: each line that names it is behind that mark.
 		host, err := os.ReadFile(filepath.Join(out, "deox_host.js"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, name := range []string{"Suspending", "promising"} {
-			if strings.Contains(string(host), name) {
-				t.Errorf("deox_host.js names WebAssembly.%s: a browser without JSPI would run another path", name)
+		if !strings.Contains(string(host), `const jspi = WebAssembly.Module.imports(module).some((i) => i.module === "dx" && i.name === "park");`) {
+			t.Errorf("deox_host.js does not tell a -jspi module by its import of dx.park")
+		}
+		for _, line := range strings.Split(string(host), "\n") {
+			if strings.HasPrefix(strings.TrimSpace(line), "//") {
+				continue
+			}
+			for _, name := range []string{"WebAssembly.Suspending", "WebAssembly.promising"} {
+				if strings.Contains(line, name) && !strings.Contains(line, "jspi") {
+					t.Errorf("deox_host.js names %s outside the -jspi module's path: a browser without JSPI would run another path\n%s", name, line)
+				}
 			}
 		}
 		return out

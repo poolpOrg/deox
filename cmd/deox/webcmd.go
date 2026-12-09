@@ -19,7 +19,7 @@ import (
 // -test, the package's tests are built in place of its program, and the
 // page runs each in a fresh instance of the module (runtime/deox_test.js).
 func webCommand(args []string, stdout, stderr io.Writer) int {
-	const use = "usage: deox web [-g] [-test] [-backend=c|llvm] [-o DIR] [-sysroot DIR] PATH"
+	const use = "usage: deox web [-g] [-test] [-jspi] [-backend=c|llvm] [-o DIR] [-sysroot DIR] PATH"
 	dir, debug, tests, be := "web", false, false, "c"
 	sysroot = os.Getenv("DEOX_SYSROOT")
 	for len(args) > 0 && strings.HasPrefix(args[0], "-") && args[0] != "-" {
@@ -31,6 +31,8 @@ func webCommand(args []string, stdout, stderr io.Writer) int {
 			debug, args = true, args[1:]
 		} else if args[0] == "-test" {
 			tests, args = true, args[1:]
+		} else if args[0] == "-jspi" {
+			webJSPI, args = true, args[1:]
 		} else if v, ok := strings.CutPrefix(args[0], "-backend="); ok && (v == "c" || v == "llvm") {
 			be, args = v, args[1:]
 		} else {
@@ -47,6 +49,10 @@ func webCommand(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
+	}
+	if tests && webJSPI {
+		fmt.Fprintln(stderr, "deox web: -jspi does not build a page of tests yet: build the tests without it")
+		return 2
 	}
 	if tests && !st.IsDir() {
 		fmt.Fprintln(stderr, "deox web -test takes a package directory, whose tests it builds")

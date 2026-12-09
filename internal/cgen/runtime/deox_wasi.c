@@ -1053,7 +1053,11 @@ int main(int argc, char **argv) {
 	if (r != 0) return r;
 	/* The program, or its tests, is the first task: when it ends, the
 	 * program ends, whatever the others are doing, as a hosted one does. */
-#if !defined(DX_WASM_NO_TASKS)
+#if defined(DX_WASM_JSPI)
+	/* A -jspi build's tasks are the page's to run (dx_jspi_pick). */
+	fprintf(stderr, "this module was built with deox web -jspi, and runs only in a page, which starts it through dx_web_start\n");
+	return 2;
+#elif !defined(DX_WASM_NO_TASKS)
 	dx_wasm_run_main(dx_wasm_main_task, NULL);
 #else
 	dx_wasm_main_task(NULL);
@@ -1071,12 +1075,19 @@ int main(int argc, char **argv) {
  * When the main task ends the program exits, as from main, through
  * proc_exit. Between two calls the module is off the stack and the page
  * goes on. */
+#ifdef DX_WASM_JSPI
+/* The page's word that the main task has ended (dx_jspi_run): the
+ * program exits, as from main. */
+void dx_jspi_exit(void) __attribute__((export_name("dx_jspi_exit")));
+void dx_jspi_exit(void) { exit(dx_wasm_status); }
+#else
 int64_t dx_web_resume(void) __attribute__((export_name("dx_web_resume")));
 int64_t dx_web_resume(void) {
 	int64_t d = dx_wasm_schedule();
 	if (d == DX_WASM_ENDED) exit(dx_wasm_status);
 	return d == DX_WASM_PAGE ? -1 : d;
 }
+#endif
 
 int64_t dx_web_start(void) __attribute__((export_name("dx_web_start")));
 int64_t dx_web_start(void) {
@@ -1092,6 +1103,11 @@ int64_t dx_web_start(void) {
 	dx_wasm_in_page = true;
 	dx_wasm_main = dx_task_new(dx_wasm_main_task, NULL);
 	dx_ready(dx_wasm_main);
+#ifdef DX_WASM_JSPI
+	/* The page runs it, through dx_jspi_pick. */
+	return 0;
+#else
 	return dx_web_resume();
+#endif
 }
 #endif

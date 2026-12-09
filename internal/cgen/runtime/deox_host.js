@@ -728,6 +728,23 @@ export async function start(wasm, opts = {}) {
   // of its own, as deox_test.js runs a package's tests.
   const module = wasm instanceof WebAssembly.Module ? wasm : await WebAssembly.compile(wasm);
   const imports = { wasi_snapshot_preview1: {}, deox_js: {} };
+  // A module built with deox web -jspi imports its park, dx.park, where
+  // one built with Asyncify has it merged in: that import is how this
+  // host knows to run its tasks through the browser's JSPI, each a call
+  // of dx_jspi_run that a park suspends alone (deox_tasks.c). A page
+  // with no such module runs as it always has.
+  const jspi = WebAssembly.Module.imports(module).some((i) => i.module === "dx" && i.name === "park");
+  if (jspi && (typeof WebAssembly.Suspending !== "function" || typeof WebAssembly.promising !== "function")) {
+    throw new Error("this page was built with deox web -jspi and needs WebAssembly JSPI, which this browser does not have: Chromium 137 or later has it; build the page without -jspi for any other");
+  }
+  // A parked task's resume, by the task's number, and the run loop's
+  // word that the task it resumed or started has parked again or ended.
+  const parked = new Map();
+  let segmentDone = null;
+  const jspiPark = (task) => new Promise((resume) => {
+    parked.set(task, resume);
+    segmentDone?.();
+  });
   const loaded = new Map();
   const jsModule = async (name) => {
     if (opts.js?.[name]) return opts.js[name];
@@ -754,6 +771,7 @@ export async function start(wasm, opts = {}) {
     if (imp.kind !== "function") continue;
     let have;
     if (imp.module === "wasi_snapshot_preview1") have = wasi[imp.name];
+    else if (jspi && imp.module === "dx" && imp.name === "park") have = new WebAssembly.Suspending(jspiPark);
     else if (imp.module === "deox_js") {
       have = imp.name.startsWith("take_") ? take : imp.name.startsWith("resolve_") ? resolve : deoxJS[imp.name];
       const sig = sigs.get(imp.module + "\t" + imp.name);
@@ -836,6 +854,51 @@ export async function start(wasm, opts = {}) {
   const done = (async () => {
     let code = 0;
     try {
+      if (jspi) {
+        // The page drives the scheduler: each turn, the next ready task
+        // is resumed from its park, or started, and the loop waits until
+        // it parks again or ends; with none ready, it waits as the loop
+        // below does, for a sleeper's time or the page's settling.
+        const jspiRun = WebAssembly.promising(ex.dx_jspi_run);
+        let fault = null, mainEnded = false;
+        ex.dx_web_start();
+        for (;;) {
+          const task = ex.dx_jspi_pick();
+          if (task !== 0) {
+            const segment = new Promise((r) => { segmentDone = r; });
+            const resume = parked.get(task);
+            if (resume) {
+              parked.delete(task);
+              resume();
+            } else {
+              jspiRun(task).then((isMain) => {
+                if (isMain) mainEnded = true;
+                segmentDone?.();
+              }, (e) => {
+                fault ??= e;
+                segmentDone?.();
+              });
+            }
+            await segment;
+            segmentDone = null;
+            if (fault) throw fault;
+            if (mainEnded) ex.dx_jspi_exit();
+            continue;
+          }
+          first();
+          if (settled.length === 0) {
+            const wait = ex.dx_jspi_wait();
+            let timer;
+            await new Promise((r) => {
+              wake = r;
+              if (wait >= 0n) timer = setTimeout(r, Number(wait) / 1e6);
+            });
+            clearTimeout(timer);
+            wake = null;
+          }
+          for (const [id, len] of settled.splice(0)) ex.dx_web_settle(id, len);
+        }
+      }
       if (typeof ex.dx_web_start === "function") {
         // The scheduler's idle is the page's: it returns the nanoseconds
         // to wait, or -1 to wait on a fetch alone, and ends the program
@@ -878,7 +941,9 @@ export async function start(wasm, opts = {}) {
       }
     };
     walk(root, "");
-    return { code, files };
+    // jspi: whether the tasks ran through the browser's JSPI (deox web
+    // -jspi) rather than through Asyncify.
+    return { code, files, jspi };
   })();
   await waiting;
   return { exports: jsExports, done };
