@@ -57,18 +57,30 @@ func litEnd(lit *ast.FuncLit) int {
 
 // closureCopyTraps refuses, in a function's body, each escaping
 // closure that changes its copy of a variable the code outside reads
-// after the closure: a read inside another closure, which has a copy
-// of its own, does not count, nor does an assignment of the whole.
+// after the closure. After is later in the source, or anywhere in a
+// loop the closure is made in that the variable is declared outside
+// of, whose next round reads it after this one made the closure. A
+// read inside another escaping closure, which has a copy of its own,
+// does not count, nor does an assignment of the whole; a read inside
+// a closure passed to a borrowed parameter does, as it reads the
+// variable where it lies.
 func (c *Checker) closureCopyTraps(body *ast.Block) {
 	type span struct {
 		lit      *ast.FuncLit
 		from, to int
 	}
 	var lits []span
+	var loops [][2]int
 	var ids []*ast.Ident
 	assigned := map[*ast.Ident]bool{}
 	walkAST(reflect.ValueOf(body), func(n any) {
 		switch x := n.(type) {
+		case *ast.ForStmt:
+			loops = append(loops, [2]int{x.At.Offset, x.Body.End.Offset})
+		case *ast.WhileStmt:
+			loops = append(loops, [2]int{x.At.Offset, x.Body.End.Offset})
+		case *ast.LoopStmt:
+			loops = append(loops, [2]int{x.At.Offset, x.Body.End.Offset})
 		case *ast.FuncLit:
 			lits = append(lits, span{x, x.At.Offset, litEnd(x)})
 		case *ast.Ident:
@@ -82,11 +94,24 @@ func (c *Checker) closureCopyTraps(body *ast.Block) {
 	if len(lits) == 0 {
 		return
 	}
-	// inOther reports whether at lies in a closure that v is not
-	// declared in, whose reads are of its own copy.
+	// inOther reports whether at lies in an escaping closure that v
+	// is not declared in, whose reads are of its own copy.
 	inOther := func(at int, v *types.Var) bool {
 		for _, l := range lits {
-			if at >= l.from && at <= l.to && !(v.Pos().Offset >= l.from && v.Pos().Offset <= l.to) {
+			ci := c.info.Closures[l.lit]
+			if ci != nil && ci.Escapes && at >= l.from && at <= l.to && !(v.Pos().Offset >= l.from && v.Pos().Offset <= l.to) {
+				return true
+			}
+		}
+		return false
+	}
+	// again reports whether the closure l and the read at lie in one
+	// loop that v is declared outside of: the next round reads v after
+	// this one made the closure.
+	again := func(l span, at int, v *types.Var) bool {
+		decl := v.Pos().Offset
+		for _, lp := range loops {
+			if l.from >= lp[0] && l.to <= lp[1] && at >= lp[0] && at <= lp[1] && !(decl >= lp[0] && decl <= lp[1]) {
 				return true
 			}
 		}
@@ -96,17 +121,30 @@ func (c *Checker) closureCopyTraps(body *ast.Block) {
 		for _, v := range changedCopies(c.info.Closures[l.lit]) {
 			read := token.Pos{}
 			for _, id := range ids {
-				if c.info.Uses[id] != types.Object(v) || assigned[id] || id.At.Offset <= l.to || inOther(id.At.Offset, v) {
+				if c.info.Uses[id] != types.Object(v) || assigned[id] || inOther(id.At.Offset, v) {
 					continue
 				}
-				if !read.IsValid() || id.At.Offset < read.Offset {
+				if id.At.Offset >= l.from && id.At.Offset <= l.to {
+					continue // the closure's own copy
+				}
+				if id.At.Offset < l.from && !again(l, id.At.Offset, v) {
+					continue
+				}
+				// The first read after the closure, or else the first in
+				// the loop before it.
+				after, best := id.At.Offset > l.to, read.Offset > l.to
+				if !read.IsValid() || (after && !best) || (after == best && id.At.Offset < read.Offset) {
 					read = id.At
 				}
 			}
 			if !read.IsValid() {
 				continue
 			}
-			c.errorf(l.lit.At, "%s is changed inside this closure, which keeps its own copy of it (the closure is stored, not passed to a borrowed parameter), and read at line %d after it, where the change is not seen; pass the closure where it is called (a borrowed fn parameter), keep the state in a ref mut value both read, or have the closure return what it computes", v.Name(), read.Line)
+			when := "after it"
+			if read.Offset < l.from {
+				when = "in the loop's next round"
+			}
+			c.errorf(l.lit.At, "%s is changed inside this closure, which keeps its own copy of it (the closure is stored, not passed to a borrowed parameter), and read at line %d %s, where the change is not seen; pass the closure where it is called (a borrowed fn parameter), keep the state in a ref mut value both read, or have the closure return what it computes", v.Name(), read.Line, when)
 		}
 	}
 }

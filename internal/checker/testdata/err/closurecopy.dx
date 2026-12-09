@@ -26,6 +26,22 @@ fn main() {
     bump(2)
     assert(n == 0, "a stored closure captured its own copy")
 
+    // Read after inside a closure passed where it is called, which
+    // reads the variable where it lies.
+    let mut fails = 0
+    let mut fail = fn() { fails += 1 }  // ERROR "fails is changed inside this closure, which keeps its own copy of it (the closure is stored, not passed to a borrowed parameter), and read at line 34 after it"
+    fail()
+    twice(fn() { println(f"{fails}") })
+
+    // In a loop: the read before the closure runs after it, in the
+    // next round.
+    let mut seen_all = [int][]
+    for i in 0..3 {
+        if seen_all.len() > 1 => println("two seen")
+        let mut note = fn() { seen_all.push(i) }  // ERROR "seen_all is changed inside this closure, which keeps its own copy of it (the closure is stored, not passed to a borrowed parameter), and read at line 40 in the loop's next round"
+        note()
+    }
+
     // Passed where it is called: the closure changes the variable
     // itself, and the change is seen.
     let mut seen = 0
