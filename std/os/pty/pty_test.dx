@@ -136,13 +136,28 @@ fn read_until(s: Session, seen: mut string, want: string) -> Result[bool, io.Err
     return Ok
 }
 
-fn open_descriptors() -> int {
-    let names = os.list_dir("/proc/self/fd") or return 0
-    return names.len()
+// The descriptors the process holds, each as its number and what it
+// is open on: empty where there is no /proc/self/fd. The one the
+// listing itself opens is in the list as "n -> /proc/<pid>/fd", and is
+// left out, as it is gone once the listing is.
+fn open_descriptors() -> Map[string, string] {
+    let mut fds = [string, string]{}
+    let names = os.list_dir("/proc/self/fd") or return fds
+    for n in names {
+        let target = os.read_link("/proc/self/fd/" + n) or continue
+        if strings.ends_with(target, "/fd") && strings.starts_with(target, "/proc/") { continue }
+        fds.insert(n, target)
+    }
+    return fds
 }
 
+// Nothing a session opens is left open: every descriptor open after
+// 200 sessions was open before them (#1421). Another may close in the
+// meantime (a runtime's or a sanitizer's, opened lazily), which is not
+// a leak, so the test asks for a subset, not an equal count, and says
+// what closed when one does.
 @test fn nothing_is_left_open() -> Result[(), io.Error] {
-    if open_descriptors() == 0 {
+    if open_descriptors().len() == 0 {
         println("no /proc/self/fd here: descriptors are not counted")
         return Ok
     }
@@ -161,6 +176,12 @@ fn open_descriptors() -> int {
         // up, kills and reaps.
     }
     let after = open_descriptors()
-    assert(after == before, f"{before} descriptors before 200 sessions, {after} after")
+    for (n, target) in after {
+        let was = before.get(n) or ""
+        assert(was == target, f"descriptor {n} ({target}) is open after 200 sessions, and was {if was == "" { "not open" } else { "on " + was }} before")
+    }
+    for (n, target) in before {
+        if after.get(n) == None { println(f"descriptor {n} ({target}) closed during the sessions, by something else") }
+    }
     return Ok
 }
