@@ -47,6 +47,9 @@ typedef struct { void *start, *end; } dx_wasm_frames;
 struct dx_task {
 	void (*fn)(void *);
 	void *arg;
+	/* Its drops in progress and those deferred (deox_core.h, #1377),
+	 * made the running ones while it runs: a drop may park. */
+	dx_drops drops;
 	char *stack;            /* DX_WASM_STACK bytes */
 	dx_wasm_frames *frames; /* and DX_WASM_FRAMES after it */
 	uintptr_t sp;           /* where its stack pointer was when it parked */
@@ -1027,6 +1030,8 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 		}
 		dx_wasm_cur = t;
 		dx_pads = t->pads;
+		dx_drops *drops_before = dx_drops_cur;
+		dx_drops_cur = &t->drops;
 		dx_stack_limit = (uintptr_t)t->stack;
 		if (t->started) {
 			dx_wasm_set_sp(t->sp);
@@ -1038,6 +1043,7 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 		}
 		dx_wasm_enter(t);
 		dx_wasm_set_sp(sp);
+		dx_drops_cur = drops_before;
 		if (dx_wasm_unwinding) {
 			dx_asyncify_stop_unwind();
 			dx_wasm_unwinding = 0;

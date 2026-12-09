@@ -171,9 +171,11 @@ func TestSecretFieldWipes(t *testing.T) {
 	// value once the drop method has run.
 	containers := func(t *testing.T, c string) {
 		for _, s := range []string{
-			".cap * sizeof(dxt_Sched));",
+			"(dx_size)b * sizeof(dxt_Sched));",
 			"dx_chan_wiping(dx_chan_new(",
-			"dx_rt_wipe(&(*v)->val, sizeof (*v)->val); dx_box_dead(",
+			// The box's drop, by its job helper (dropJob, #1377): its
+			// value wiped, then the box let go.
+			"dx_rt_wipe(&p->val, sizeof p->val); dx_box_dead(&p->hdr);",
 			"_drop((*v));\n\tdx_rt_wipe(&(*v), sizeof (*v));",
 			"dx_rt_wipe(&b->val, sizeof b->val); }",
 		} {
