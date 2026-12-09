@@ -291,26 +291,57 @@ reasons:
    - **At 64 bytes:** `seal_to` is under OpenSSL on both backends (0.83
      to 0.90), and `open_to` under it on LLVM (0.86); on C, `open_to`
      is 1.14 and `seal` and `open` 1.21 and 1.41.
-   - **Open at 16 KiB and 1 MiB is slower after #1381:** AES-128
-     `open` and `open_to` by 5 to 16%, AES-256's by 1 to 10%. On C,
-     AES-128 `open` goes from 3,520 to 4,023 cycles at 16 KiB (+14%)
-     and from 209,045 to 235,484 at 1 MiB (+13%). These lengths are
-     whole turns, so it is open512 itself (#1459). Its turn loop has
-     about as many instructions and vector loads as before (372 and 74
-     before, 362 and 73 after, on C), but 48 of the loads now read its
-     own frame, where 25 did: the copies of the keys and powers that
-     #1381 made. Built without the wipes, the loop has the same
-     instructions, yet the slowdown goes: AES-128 `open` at 16 KiB on C
-     takes 3,488 cycles, against 4,047 with them and 3,535 before #1381,
-     and at 1 MiB 204,496 against 235,267. Most of it goes with the wipe
-     of the block alone (3,544 and 203,769), and less with the wipes of
-     the keys and powers alone (3,712 and 217,648); the LLVM build
-     follows the same order. These were timed on 2026-12-09 under the
-     same gate, the minimum of five at a load of 2.3 to 3.6. How a wipe
-     after the loop slows the loop is not yet known (#1459). Seal at
-     those lengths moves by 4% or less. The exception is AES-128 `seal`
-     at 1 MiB on LLVM, from 192,096 to 215,216, where `seal_to` goes
-     from 192,022 to 190,285. That is not explained yet.
+   - **Open at 16 KiB and 1 MiB is slower after #1381:** AES-128 `open`
+     and `open_to` by 5 to 16%, AES-256's by 1 to 10%. On C, AES-128
+     `open` goes from 3,520 to 4,023 cycles at 16 KiB (+14%) and from
+     209,045 to 235,484 at 1 MiB (+13%). These lengths are whole turns,
+     so it is open512 itself (#1459). Its turn loop has about as many
+     instructions and vector loads as before (372 and 74 before, 362 and
+     73 after, on C), but 48 of the loads now read its own frame, where
+     25 did: the copies of the keys and powers that #1381 made. Built
+     without the wipes, the loop has the same instructions, yet the
+     slowdown goes: AES-128 `open` at 16 KiB on C takes 3,488 cycles,
+     against 4,047 with them and 3,535 before #1381, and at 1 MiB
+     204,496 against 235,267 (a second run; the 4,023 and 3,520 above
+     are the first's). Most of it goes with the wipe of the block alone
+     (3,544 and 203,769), and less with the wipes of the keys and powers
+     alone (3,712 and 217,648); the LLVM build follows the same order.
+     These were timed on 2026-12-09 under the same gate, the minimum of
+     five at a load of 2.3 to 3.6. Why is in the next paragraph (#1459).
+     Seal at those lengths moves by 4% or less. The exception is AES-128
+     `seal` at 1 MiB on LLVM, from 192,096 to 215,216, where `seal_to`
+     goes from 192,022 to 190,285. That is not explained yet.
+
+     **Why, and what was done (#1459).** The wipe of open512's block at
+     its return kept the block alive, so each turn's plaintext was
+     stored into it and loaded back to be copied into out: a 16 KiB open
+     made 1,032 store-to-load forwards a call where it made 528 before
+     #1381, and 83 failed forwards where it made 17. open512 now has no
+     block: each turn extends out by its 512 bytes and stores the eight
+     vectors there, so the plaintext before the tag is checked is in out
+     only, which open_to wipes on a forgery. Against main, both built
+     from the same tree but for the change, on 2026-12-09 under the same
+     gate (the minimum of five at a load of 1.6 to 2.0):
+
+     | AES-128, cycles a call | C, main | C, no block | LLVM, main | LLVM, no block |
+     |---|---:|---:|---:|---:|
+     | `open` 16 KiB | 3,988 | 3,775 (−5%) | 3,562 | 3,674 (+3%) |
+     | `open_to` 16 KiB | 3,794 | 3,604 (−5%) | 3,398 | 3,563 (+5%) |
+     | `open` 1 MiB | 235,698 | 202,575 (−14%) | 202,932 | 212,468 (+5%) |
+     | `open_to` 64 | 264 | 264 | 197 | 196 |
+     | `open_to` 511 | 598 | 571 (−4%) | 571 | 553 (−3%) |
+     | `open_to` 1400 | 794 | 739 (−7%) | 748 | 709 (−5%) |
+     | `seal_to` 1400 | 714 | 777 (+9%) | 751 | 753 |
+
+     `seal_to` does not run the changed code: seal512 is the same bytes
+     in both builds, and tail512 and gcm128 the same instructions moved
+     by 0x140. Its +9% is placement alone, and bounds what a figure here
+     can move without the code changing; it does not make LLVM's +3 to
+     +5% at whole turns nothing. Nor does this get back to before #1381
+     at 16 KiB (3,528 on C): extending out by push_repeat writes the 512
+     bytes as zeros before the vectors overwrite them, about 9 cycles a
+     turn, and std has no way to extend a string without writing it.
+     #1459 stays open for that.
 
 ## What was not built
 

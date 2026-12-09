@@ -150,11 +150,13 @@ func TestAesGcmTailEdge(t *testing.T) {
 
 // TestAesGcmWipesAtTheOneReturn keeps true what the 512-bit kernels'
 // wipes rest on (#1381): seal512, open512 and tail512 copy their round
-// keys and powers into locals, and wipe them, and the block of
+// keys and powers into locals, and wipe them, and tail512's block of
 // plaintext on open, just before their one return at the end, not by
 // onexit, whose machinery cost 260 to 290 instructions a call. So
 // between the first copy and that return there is no other return and
-// no `?`, and the wipes stand right before it.
+// no `?`, and the wipes stand right before it. open512 has no block:
+// it decrypts each turn straight into out (#1459), and a block that
+// came back would hold plaintext with nothing to wipe it.
 func TestAesGcmWipesAtTheOneReturn(t *testing.T) {
 	src, err := os.ReadFile("../../std/crypto/internal/aesgcm_hw/hw_amd64.dx")
 	if err != nil {
@@ -166,7 +168,7 @@ func TestAesGcmWipesAtTheOneReturn(t *testing.T) {
 		wipes         []string
 	}{
 		{"seal512", "let mut rk = k.rk512", "return 512 * turns", []string{"subtle.wipe(&rk)", "subtle.wipe(&p)", "subtle.wipe(&q)"}},
-		{"open512", "let mut rk = k.rk512", "return 512 * turns", []string{"subtle.wipe(&rk)", "subtle.wipe(&p)", "subtle.wipe(&q)", "subtle.wipe(&blk)"}},
+		{"open512", "let mut rk = k.rk512", "return 512 * turns", []string{"subtle.wipe(&rk)", "subtle.wipe(&p)", "subtle.wipe(&q)"}},
 		{"tail512", "let mut ps = pw.s512", "return r", []string{"subtle.wipe(&ps)", "subtle.wipe(&pk)", "subtle.wipe(&rk)", "if !seal { subtle.wipe(&blk) }"}},
 	} {
 		at := strings.Index(text, "fn "+k.fn+"(")
@@ -175,6 +177,9 @@ func TestAesGcmWipesAtTheOneReturn(t *testing.T) {
 		}
 		body := text[at:]
 		body = body[:strings.Index(body, "\n}\n")+1]
+		if k.fn == "open512" && regexp.MustCompile(`\[512\]u8\{\}|\.store\(&`).MatchString(body) {
+			t.Errorf("open512 stores into an array of its own, a copy of the plaintext on its stack that nothing wipes; it decrypts into out (#1459)")
+		}
 		from := strings.Index(body, k.copy)
 		to := strings.LastIndex(body, "\n    "+k.ret+"\n")
 		if from < 0 || to < 0 || to < from {
