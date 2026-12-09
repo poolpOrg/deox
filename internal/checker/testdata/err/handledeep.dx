@@ -1,7 +1,7 @@
-// A method is found through one handle, as a field is (#1388). Through a
-// handle to a handle the message says where the name is and what to
-// write. Both backends reached a receiver through one handle, so a call
-// through two compiled to wrong code (LLVM) or did not compile (C).
+// A method is found through one handle, as a field is (#1388). A call
+// through two compiled to wrong code (LLVM) or did not compile (C), and
+// was then refused at the call (#1408); a handle to a handle is now
+// refused where it is made (#1413), so its uses say nothing more.
 struct Counter {
     n: int
 }
@@ -14,10 +14,10 @@ fn main() {
     let one = ref mut Counter{ n: 1 }
     one.bump()
     println(f"{one.get()} {one.n}")
-    let two = ref mut (ref mut Counter{ n: 2 })
-    two.bump()         // ERROR "two is a handle to a handle (ref mut ref mut Counter): bump is on the Counter at the end, and a field or method is reached through one handle; keep the handle to the Counter in a variable where it is made, `let c = ref mut Counter{ ... }`, and write c.bump"
-    discard two.get()  // ERROR "two is a handle to a handle (ref mut ref mut Counter): get is on the Counter at the end"
-    discard two.n      // ERROR "two is a handle to a handle (ref mut ref mut Counter): n is on the Counter at the end, and a field or method is reached through one handle; keep the handle to the Counter in a variable where it is made, `let c = ref mut Counter{ ... }`, and write c.n"
-    let three = ref mut (ref mut (ref mut Counter{ n: 3 }))
-    discard three.get()  // ERROR "three is a handle to a handle (ref mut ref mut ref mut Counter): get is on the Counter at the end, and a field or method is reached through one handle; keep the handle to the Counter in a variable where it is made, `let c = ref mut Counter{ ... }`, and write c.get"
+    let two = ref mut (ref mut Counter{ n: 2 })  // ERROR "ref mut of a handle, ref mut Counter, makes a handle to a handle, which is refused: nothing is reached through it; use the handle itself"
+    two.bump()
+    discard two.get()
+    discard two.n
+    let three = ref mut (ref mut (ref mut Counter{ n: 3 }))  // ERROR "ref mut of a handle, ref mut Counter, makes a handle to a handle"
+    discard three.get()
 }

@@ -176,6 +176,15 @@ object is changed through any handle to it. Copying the handle is
 implicit and costs an increment; the object is dropped when its last
 handle is.
 
+A handle is to an object, never to another handle, since fields and
+methods are reached through one handle and nothing would be reached
+through two. `shared shared T` is refused where it is written, and
+`shared x` of a handle where it is made. A generic function or type
+that writes `shared T` makes one in an instance whose `T` is a handle,
+and that instance is refused where it is made, naming the type
+argument. Until #608 step 12 the compiler spells these `ref ref T` and
+`ref mut ref mut T`.
+
 A shared object is the one place where two names reach the same
 memory, so it is the one place a change can pull a value out from
 under a reader. A `let` of a value read through a handle is not such a
