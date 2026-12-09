@@ -20,19 +20,24 @@ a directory any static server can serve:
 
 Serve it, `python3 -m http.server -d site`, and open the address: a
 page cannot load a module from a `file://` address. A wait (a sleep, an
-event, a fetch) parks its task and returns to the browser's event loop,
-so the page goes on meanwhile.
+event, a fetch) parks its task and returns to the browser's event loop:
+the page goes on.
 
 **What a page weighs.** The page of std/ui's benchmark is 120,118
 bytes gzipped, against 8,180 for the same page in Preact (CI's run of
-main on 2026-12-08, after #1249's checks of URLs and handlers), and
-each child component's message type adds about 10 to 15 KB gzipped
-(docs/web-page-size.md).
-Measured before the patch list and #1177, it was code, not the runtime
-(25 KB): the program and std/ui's generic functions made for its
-messages, about 157 KB each, and the cleanup handlers of a panic's
-unwinding, 67 KB; Asyncify, which lets a task park in a page, made all
-of that code 65% larger ("a std/ui page: what its module carries").
+main on 2026-12-08), and each child component's message type adds
+about 10 to 15 KB gzipped. Most of it is the program's and std/ui's
+own code, not the runtime; docs/web-page-size.md has the breakdown.
+
+**`-jspi`, a lighter page for Chromium.** `deox web -jspi` builds the
+program without Asyncify: a task parks through the browser's
+JavaScript Promise Integration (`WebAssembly.Suspending` and
+`WebAssembly.promising`), which keeps a parked task's frames itself.
+The module is 30 to 45% smaller gzipped (examples/todo's, 137 KB to
+82 KB on the C backend). Only a browser with JSPI runs it: Chromium
+137 or later, and node 26. In any other, the page stops with a message
+saying so rather than hang. Without the flag, a page runs in every
+browser. A page of tests (`-test`) is built without it.
 
 A file built for a page alone has the `_wasi` suffix, `page_wasi.dx`, or
 starts with `@build(os == "wasi")`. `deox check -target wasi/wasm32 PATH`
@@ -40,7 +45,7 @@ checks it without building.
 
 The programs of this chapter are checked by the test suite, for a page
 and for this machine, and what the component prints is compared with
-what is shown below; no test loads these pages in a browser. They were
+what is shown below. No test loads these pages in a browser; they were
 tried in one by hand. examples/web and examples/todo are the pages CI
 loads in browsers (cmd/deox's browser tests).
 
@@ -274,9 +279,9 @@ fn main() {
 
 - `web.get(url)` and `web.post(url, type, body)` send with the default
   client; `http.request(method, url, body)` makes any request, whose
-  `headers` are set before `client.send(req)`. A URL may be relative to
-  the page's: the client makes it absolute against the page's address,
-  and holds the request to `http.check_request`, as http's clients do.
+  `headers` are set before `client.send(req)`. A relative URL is made
+  absolute against the page's address, and the request is held to
+  `http.check_request`, as http's clients do.
 - A response is read whole: `status`, `reason`, `headers`, `body`, and
   `url`, where the page's redirects ended.
   A 404 is an `Ok` response whose `ok()` is false. An error is `Io`,
@@ -285,9 +290,9 @@ fn main() {
 - `web.client()` waits 30 seconds; its `timeout` and
   `follow_redirects` are fields. `get_ctx` and `send_ctx` give up
   when a context is done, and `web.is_cancelled(e)` tells that apart.
-- The request parks its task and the page goes on. The page's rules
-  apply: another origin answers only as its CORS allows, and only the
-  headers it exposes are seen.
+- The request parks its task. The page's rules apply: another origin
+  answers only as its CORS allows, and only the headers it exposes are
+  seen.
 - Built for another hosted target, a request is an error that says
   there is no page, and `std/net/http` is the client there; a
   freestanding target has no `std/web`.
@@ -308,8 +313,7 @@ limit.
 - A page cannot take over the HTML a server rendered (hydration): it
   renders again.
 - A response's body is read whole, not streamed.
-- A page is about fifteen times Preact's download (CI's run of main
-  on 2026-12-08).
+- A page is about fifteen times Preact's download (above).
 
 [#1102](https://github.com/poolpOrg/deox/issues/1102) lists these and
 the rest; examples/todo is a whole page to read.

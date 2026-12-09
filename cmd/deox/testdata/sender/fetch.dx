@@ -1,0 +1,21 @@
+// One library over http.Sender (docs/http-one-client.md, step 3): the
+// same two functions run with http.Client and https.Client on a server
+// (main_other.dx) and with web.Client in a page (main_wasi.dx), and
+// TestHTTPSender checks that they print the same.
+
+import "net/http"
+
+// What a library writes to read a URL with any client. The client's
+// error is boxed into Error by ?: an associated type takes no bound
+// today, so its type is named as E, which Error bounds.
+fn fetch[S: http.Sender, E: Error](s: S, url: string) -> Result[string, Error] where S.Failure == E {
+    let resp = s.send(http.request("GET", url, "")?)?
+    return Ok(f"{resp.status} {resp.body}")
+}
+
+// The same request, the client's own error kept: a caller that knows
+// the client matches it, as it would the client's send.
+fn send_as_is[S: http.Sender](s: S, url: string) -> Result[http.Response, S.Failure] {
+    let req = http.request("GET", url, "") or panic(f"no request for {url}")
+    return s.send(req)
+}

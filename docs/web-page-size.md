@@ -140,6 +140,31 @@ docs/web-event-loop.md chose against. The JSPI module could not run
 in two of CI's four browsers, so they would keep testing the
 Asyncify module.
 
+**Built: `deox web -jspi` (2026-12-09).** The second choice, a
+JSPI-only flag, is built; the default stays Asyncify, so every page
+keeps the reach it had. With the flag the build skips `--asyncify` and
+the park's merge, and keeps `dx.park` as an import, which is how the
+host's script knows the module (deox_host.js); the scheduler's tasks
+are each a call of `dx_jspi_run` that the page makes through
+`WebAssembly.promising`, and the page drives the scheduler through
+`dx_jspi_pick` as it drives `dx_web_resume` (deox_tasks.c). A task's
+stack is 256 KiB of linear memory, as before, with no Asyncify buffer
+beside it. Measured on main at a2af88179, `app.wasm` with `gzip -9`:
+
+| page | backend | Asyncify | -jspi |
+|---|---|---|---|
+| examples/web | c | 51,577 | 35,537 (-31%) |
+| examples/web | llvm | 55,011 | 36,248 (-34%) |
+| examples/todo | c | 137,387 | 82,288 (-40%) |
+| examples/todo | llvm | 133,047 | 73,007 (-45%) |
+
+A recursion too deep on a task ends as it does with Asyncify: on the
+LLVM backend the prologue's check panics with "stack overflow"; on the
+C backend, whose recursion there keeps its frames in WebAssembly's
+locals, the engine's own stack runs out first and the page ends with
+its RangeError, with or without the flag. `TestWebJSPI` runs pages
+both ways under node.
+
 ## What could go, largest first
 
 1. **Asyncify, through JSPI: 48 KB gzipped of the module.** It is

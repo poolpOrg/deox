@@ -25,9 +25,26 @@ typedef int dx_lock_t;
 extern dx_pad *dx_pads;
 #define dx_lock_nop(m) ((void)(m))
 
+#ifdef DX_WASM_JSPI
+/* Built with -jspi (deox web): no Asyncify. A task is a call of
+ * dx_jspi_run that the page makes through WebAssembly.promising, and
+ * the park is the page's function dx.park, through
+ * WebAssembly.Suspending: called, it gives the page a promise and the
+ * engine keeps the task's frames, on a stack of the engine's own, until
+ * the page settles it. The page drives the scheduler (dx_jspi_pick),
+ * as it drives dx_web_resume in a build with Asyncify. */
+__attribute__((import_module("dx"), import_name("park"))) void dx_jspi_park_import(int32_t task);
+/* The module's own stack pointer, which the page's calls between two
+ * tasks' runs (dx_jspi_pick, dx_web_settle, a callback, the exit) use:
+ * set by dx_web_start, given back before each park and at each task's
+ * end. Without it they ran on the parked task's stack, or on one that
+ * had ended and been freed. */
+static uintptr_t dx_jspi_sp;
+#else
 __attribute__((import_module("dx"), import_name("park"))) void dx_wasm_park_import(void *data);
 __attribute__((import_module("asyncify"), import_name("stop_unwind"))) void dx_asyncify_stop_unwind(void);
 __attribute__((import_module("asyncify"), import_name("start_rewind"))) void dx_asyncify_start_rewind(void *data);
+#endif
 
 __asm__(".globaltype __stack_pointer, i32");
 static inline uintptr_t dx_wasm_get_sp(void) {
@@ -38,7 +55,11 @@ static inline uintptr_t dx_wasm_get_sp(void) {
 static inline void dx_wasm_set_sp(uintptr_t sp) { __asm__ volatile("local.get %0\n\tglobal.set __stack_pointer" ::"r"(sp)); }
 
 #define DX_WASM_STACK (256 * 1024)  /* a task's stack, as the hosted default */
+#ifdef DX_WASM_JSPI
+#define DX_WASM_FRAMES 0            /* the engine keeps a parked task's frames */
+#else
 #define DX_WASM_FRAMES (64 * 1024)  /* what Asyncify saves of a parked task's frames */
+#endif
 
 enum { DX_WAIT_NONE, DX_WAIT_CHAN_SEND, DX_WAIT_CHAN_RECV, DX_WAIT_SELECT, DX_WAIT_FOREVER, DX_WAIT_SLEEP, DX_WAIT_FD, DX_WAIT_WG, DX_WAIT_MUTEX };
 
@@ -126,9 +147,18 @@ static __attribute__((noinline)) void dx_wasm_park(void) {
 	if (dx_js_depth > 0) dx_panic_cstr("a function JavaScript called would park, which it cannot: JavaScript is below it on the stack; start a task, with js.promise, for what waits");
 	dx_task *t = dx_wasm_cur;
 	t->sp = dx_wasm_get_sp();
+#ifdef DX_WASM_JSPI
+	t->pads = dx_pads;
+	dx_wasm_set_sp(dx_jspi_sp);
+	dx_jspi_park_import((int32_t)(uintptr_t)t);
+	/* Resumed: dx_jspi_pick made it the running task again; its stack
+	 * pointer is its own once more. */
+	dx_wasm_set_sp(t->sp);
+#else
 	dx_wasm_unwinding = 1;
 	dx_wasm_park_import(t->frames);
 	dx_wasm_rewinding = 0;
+#endif
 }
 
 static void dx_park(int why, void *on, dx_lock_t **mus, int n) {
@@ -950,6 +980,96 @@ static int dx_wasm_on_page;
 #define DX_WASM_ENDED (-1)
 #define DX_WASM_PAGE (-2)
 
+/* Every task waits on another, and nothing from outside can come:
+ * WebAssembly here has no I/O to wait for. */
+static __attribute__((noreturn)) void dx_wasm_deadlock(void) {
+	if (dx_panic_unwinding_len > 0) {
+		/* A panic's cleanup waits (a task group's drop, for tasks that
+		 * cannot end): the panic is what to say. Put together by hand:
+		 * snprintf would link the C library's printf into every page,
+		 * 10 KB gzipped. */
+		static const char tail[] = " (and its cleanup waited: every task is waiting, and nothing can wake one)";
+		static char msg[sizeof dx_panic_unwinding + sizeof tail];
+		size_t n = dx_panic_unwinding_len;
+		__builtin_memcpy(msg, dx_panic_unwinding, n);
+		__builtin_memcpy(msg + n, tail, sizeof tail - 1);
+		dx_host_panic(msg, n + sizeof tail - 1);
+	}
+#ifdef DX_SIM
+	static char msg[128];
+	snprintf(msg, sizeof msg, "every task is waiting, and nothing can wake one: a deadlock (DEOX_SCHED=%llu)", (unsigned long long)dx_wsim.seed);
+	dx_panic_cstr(msg);
+#endif
+	dx_panic_cstr("every task is waiting, and nothing can wake one: a deadlock");
+}
+
+#ifdef DX_WASM_JSPI
+#ifdef DX_SIM
+#error "-jspi is for a page, which the simulator does not run"
+#endif
+/* The scheduler of a -jspi build, which the page drives (deox_host.js):
+ * dx_jspi_pick makes the next ready task the running one and gives it,
+ * or 0 when none is ready; the page then resumes its park, or starts it
+ * with dx_jspi_run, and waits until it parks again or ends. With none
+ * ready, dx_jspi_wait says how long to wait: as dx_web_resume does, the
+ * nanoseconds until the first sleeper's deadline, or -1 when tasks wait
+ * on the page alone. When the main task ends, dx_jspi_run says so, and
+ * the page calls dx_jspi_exit. */
+int32_t dx_jspi_pick(void) __attribute__((export_name("dx_jspi_pick")));
+int32_t dx_jspi_pick(void) {
+	/* The page calls in between two tasks' runs, on the module's own
+	 * stack: on a task's, its frames would land in that task's stack,
+	 * freed if it has ended (dx_jspi_sp). */
+	uintptr_t here = dx_wasm_get_sp();
+	if (here < (uintptr_t)&__stack_low || here > (uintptr_t)&__stack_high) dx_panic_cstr("the page called into the module on a task's stack, not its own: the stack pointer was not given back between two tasks' runs");
+	int64_t now = dx_wasm_sleepers || dx_wasm_ctimers ? dx_now_ns() : 0;
+	while (dx_wasm_sleepers && dx_wasm_sleepers->wake <= now) {
+		dx_task *s = dx_wasm_sleepers;
+		dx_wasm_sleepers = s->next;
+		dx_ready(s);
+	}
+	dx_wasm_fire_ctimers(now);
+	dx_task *t = dx_wasm_runq;
+	if (t == NULL) return 0;
+	dx_wasm_runq = t->next;
+	if (dx_wasm_runq == NULL) dx_wasm_runq_tail = NULL;
+	dx_wasm_cur = t;
+	dx_pads = t->pads;
+	dx_stack_limit = (uintptr_t)t->stack;
+	return (int32_t)(uintptr_t)t;
+}
+
+int64_t dx_jspi_wait(void) __attribute__((export_name("dx_jspi_wait")));
+int64_t dx_jspi_wait(void) {
+	if (dx_wasm_sleepers == NULL && dx_wasm_ctimers == NULL) {
+		if (dx_wasm_on_page > 0) return -1;
+		dx_wasm_deadlock();
+	}
+	int64_t d = dx_wasm_next_wake() - dx_now_ns();
+	return d < 0 ? 0 : d;
+}
+
+/* Runs the task dx_jspi_pick gave, from its start, on its own stack in
+ * linear memory; the page calls it through WebAssembly.promising, so
+ * that each park suspends this call alone. 1 when it was the main task,
+ * whose end is the program's. */
+int32_t dx_jspi_run(int32_t task) __attribute__((export_name("dx_jspi_run")));
+int32_t dx_jspi_run(int32_t task) {
+	dx_task *t = (dx_task *)(uintptr_t)task;
+	t->started = true;
+	dx_wasm_set_sp(((uintptr_t)t->stack + DX_WASM_STACK) & ~(uintptr_t)15);
+	dx_wasm_enter(t);
+	/* The module's own, not what was current when this run began: that
+	 * may be another task's, since ended. */
+	dx_wasm_set_sp(dx_jspi_sp);
+	t->done = true;
+	if (t == dx_wasm_main) return 1;
+	free(t->stack);
+	free(t);
+	return 0;
+}
+
+#else
 /* The scheduler: runs the ready tasks in turn until the main task has
  * ended, then returns DX_WASM_ENDED, waking the sleepers whose time has
  * come, and sleeping the thread until the first of them when nothing
@@ -972,26 +1092,7 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 		if (t == NULL) {
 			if (dx_wasm_sleepers == NULL && dx_wasm_ctimers == NULL) {
 				if (dx_wasm_in_page && dx_wasm_on_page > 0) return DX_WASM_PAGE;
-				/* Every task waits on another, and nothing from outside
-				 * can come: WebAssembly here has no I/O to wait for. */
-				if (dx_panic_unwinding_len > 0) {
-					/* A panic's cleanup waits (a task group's drop, for
-					 * tasks that cannot end): the panic is what to say.
-					 * Put together by hand: snprintf would link the C
-					 * library's printf into every page, 10 KB gzipped. */
-					static const char tail[] = " (and its cleanup waited: every task is waiting, and nothing can wake one)";
-					static char msg[sizeof dx_panic_unwinding + sizeof tail];
-					size_t n = dx_panic_unwinding_len;
-					__builtin_memcpy(msg, dx_panic_unwinding, n);
-					__builtin_memcpy(msg + n, tail, sizeof tail - 1);
-					dx_host_panic(msg, n + sizeof tail - 1);
-				}
-#ifdef DX_SIM
-				static char msg[128];
-				snprintf(msg, sizeof msg, "every task is waiting, and nothing can wake one: a deadlock (DEOX_SCHED=%llu)", (unsigned long long)dx_wsim.seed);
-				dx_panic_cstr(msg);
-#endif
-				dx_panic_cstr("every task is waiting, and nothing can wake one: a deadlock");
+				dx_wasm_deadlock();
 			}
 #ifdef DX_SIM
 			/* The virtual clock moves to the first sleeper, at once. */
@@ -1065,3 +1166,4 @@ static void dx_wasm_run_main(void (*fn)(void *), void *arg) {
 	dx_ready(dx_wasm_main);
 	(void)dx_wasm_schedule();
 }
+#endif

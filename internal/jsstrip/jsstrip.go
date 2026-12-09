@@ -224,7 +224,9 @@ func (s *stripper) run() {
 			s.emit(string(c))
 			s.i++
 			s.setOther()
-			if c == '.' {
+			// A property's name follows one dot; a spread, ..., is
+			// an operator, after which a keyword is a keyword.
+			if c == '.' && !s.at("..") && (s.i < 2 || s.src[s.i-2] != '.') {
 				s.afterDot = true
 			}
 		}
