@@ -63,7 +63,7 @@ if [ -z "$strict" ]; then
 fi
 
 jobs="lint fast driver frontend windows-cross cgen-c cgen-llvm sdl"
-other_jobs="cgen-asan cross-targets wasi prose site native blas ct-msan sanitizer asan-pr sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
+other_jobs="cgen-asan cross-targets wasi prose site native blas ct-msan cpu-masks sanitizer asan-pr sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
 
 # The tests that need the mingw-w64 cross compiler run in the
 # windows-cross job and nowhere else: one pattern, given to -run there
@@ -328,6 +328,11 @@ std_tests='^TestStdPackages$'
 std_effects='^TestStdPackagesEffects$'
 # TestCtMsan runs in the ct-msan job and nowhere else.
 ct_msan='^TestCtMsan$'
+# TestCpuKernels, each kernel package under the masks that select its
+# paths one by one (-aes, -clmul, -avx2, -bmi2 and the rest): run by the
+# cpu-masks job on a local runner, which has every feature, and not by
+# the fast job, whose GitHub runners may lack AVX-512 (8 minutes).
+cpu_kernels='^TestCpuKernels$'
 job_fast() {
 	local pkgs part
 	pkgs=$(go list ./... | grep -v -e '/cmd/deox$' -e '/internal/cgen$' -e '/tools/frontend')
@@ -335,17 +340,17 @@ job_fast() {
 	case "$part" in
 	"")
 		# shellcheck disable=SC2086 # one word per package
-		run_tests fast "$skips_fast" $pkgs -timeout 25m -skip "$ct_msan"
+		run_tests fast "$skips_fast" $pkgs -timeout 25m -skip "$ct_msan|$cpu_kernels"
 		;;
 	"1 3") run_tests fast-1 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_tests" ;;
 	"2 3") run_tests fast-2 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_effects" ;;
 	"3 3")
 		# shellcheck disable=SC2086 # one word per package
-		run_tests fast-3 "$skips_fast" $pkgs -timeout 25m -skip "$std_tests|$std_effects|$ct_msan"
+		run_tests fast-3 "$skips_fast" $pkgs -timeout 25m -skip "$std_tests|$std_effects|$ct_msan|$cpu_kernels"
 		;;
 	"1 4") run_tests fast-1 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_tests" ;;
 	"2 4") run_tests fast-2 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_effects" ;;
-	"3 4") run_tests fast-3 "$skips_fast" ./internal/testrun -timeout 25m -skip "$std_tests|$std_effects|$ct_msan" ;;
+	"3 4") run_tests fast-3 "$skips_fast" ./internal/testrun -timeout 25m -skip "$std_tests|$std_effects|$ct_msan|$cpu_kernels" ;;
 	"4 4")
 		pkgs=$(echo "$pkgs" | grep -v '/internal/testrun$')
 		# shellcheck disable=SC2086 # one word per package
@@ -645,6 +650,63 @@ job_blas() {
 	done
 }
 
+# The kernels the CPU's features choose, each feature taken away in
+# turn (DEOX_CPU, SPEC 4261): a machine has one set of features, so the
+# fallbacks run only where a runner happens to lack one (a hosted
+# runner with no AVX-512 turned main red on 8 December, TestSimdFirstEdge).
+# Three masks, on a runner that has them all (the local ones: avx512f,
+# vaes, vpclmulqdq):
+#   -avx512                the VAES and VPCLMULQDQ paths at 256 bits,
+#                          what a hosted runner without AVX-512 takes;
+#   -avx512,-vaes,-vclmul  the AVX2 and AES-NI paths;
+#   none                   the portable code.
+# Each runs, four at once, the tests of every std package with a @cpu
+# function and of the packages of std/crypto and std/fft that import
+# one (aesgcmsiv, chacha20, x25519 and the like, which reach a kernel
+# through it), and internal/cgen's tests that run kernels;
+# std/internal/cpu's own test checks that the mask took (DEOX_CPU=none
+# leaves no feature). About a minute and a half a mask, two for none.
+#
+# CPU_MASKS_PART=kernels runs instead internal/testrun's TestCpuKernels,
+# the targeted masks (-aes alone, -clmul alone, -avx2, -bmi2, -adx) the
+# three whole-package masks do not reach: the job's second leg.
+job_cpu_masks() {
+	local driver mask p failed="" pkgs kernels
+	echo "this runner has: $(grep -o -w -E 'avx2|avx512f|vaes|vpclmulqdq|aes|pclmulqdq|sha_ni|bmi2|adx' /proc/cpuinfo | sort -u | tr '\n' ' ')" >&2
+	if [ "${CPU_MASKS_PART:-masks}" = kernels ]; then
+		run_tests cpu-kernels '' ./internal/testrun -run "$cpu_kernels" -timeout 25m
+		return
+	fi
+	driver=$(build_driver)
+	kernels=$(git grep -l '@cpu(' -- 'std/*.dx' | xargs -n1 dirname | sort -u)
+	pkgs=$({
+		echo "$kernels"
+		for p in $kernels; do
+			grep -rl --include='*.dx' -F "import \"${p#std/}\"" std/crypto std/fft | xargs -r -n1 dirname
+		done
+	} | sort -u)
+	for mask in -avx512 -avx512,-vaes,-vclmul none; do
+		echo "== DEOX_CPU=$mask: $(echo "$pkgs" | wc -l) std packages and internal/cgen's CPU tests" >&2
+		# The sh -c script is quoted for the child shell, which expands it.
+		# shellcheck disable=SC2016
+		for p in $(echo "$pkgs" | DEOX_CPU=$mask xargs -P 4 -I{} sh -c '"$1" test "$2" > "test-cpu-masks-$(echo "$2" | tr / _).log" 2>&1 || echo "$2"' sh "$driver" {}); do
+			echo "--- $p failed under DEOX_CPU=$mask:" >&2
+			cat "test-cpu-masks-$(echo "$p" | tr / _).log" >&2
+			failed="$failed $p($mask)"
+		done
+		# What each test did, the line of a test that ran without a
+		# feature included, then whether the package passed.
+		if ! DEOX_CPU=$mask go test -count=1 ./internal/cgen -run '^(TestSimdFirst|TestAesKernels|TestAesGcm|TestWideKernels|TestCpu)' -v > test-cpu-masks-go.log 2>&1; then
+			failed="$failed internal/cgen($mask)"
+		fi
+		grep -E '^\s*--- |^(ok|FAIL)\s|no avx512' test-cpu-masks-go.log || true
+	done
+	if [ -n "$failed" ]; then
+		echo "failed with features taken away:$failed" >&2
+		return 1
+	fi
+}
+
 # std/crypto's memcheck_ tests under MemorySanitizer, on the real CPU
 # (TestCtMsan, docs/secrets.md): what TestCtValgrind does on Valgrind's,
 # which has no VAES or AVX-512. A leak planted in the CTR kernel the
@@ -789,6 +851,7 @@ run_job() {
 	sdl) job_sdl ;;
 	blas) job_blas ;;
 	ct-msan) job_ct_msan ;;
+	cpu-masks) job_cpu_masks ;;
 	sanitizer) job_sanitizer ;;
 	asan-pr) job_asan_pr ;;
 	sanitize-thread) job_sanitize_thread ;;
