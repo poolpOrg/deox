@@ -27,12 +27,21 @@ func TestStrip(t *testing.T) {
 		{"a slash in a class", "s.replace(/[/]+$/, \"\");\n", "s.replace(/[/]+$/, \"\");\n"},
 		{"an escaped slash", "x = /\\/\\//g; // y\n", "x = /\\/\\//g;\n"},
 		{"after return", "return /a\\/b/.test(s); // z\n", "return /a\\/b/.test(s);\n"},
-		{"a division", "const h = a / 2 / b; // half\n", "const h = a / 2 / b;\n"},
-		{"a division after a call", "f(x) / g(y) // ratio\n", "f(x) / g(y)\n"},
+		// After a division the line keeps its comments: the / might
+		// have been a literal's, and a // after it the literal's text.
+		{"a division", "const h = a / 2 / b; // half\n", "const h = a / 2 / b; // half\n"},
+		{"a division after a call", "f(x) / g(y) // ratio\nh(); // gone\n", "f(x) / g(y) // ratio\nh();\n"},
+		{"a literal read as a division", "x = f(a) /[//]/.test(s); // y\n", "x = f(a) /[//]/.test(s); // y\n"},
+		{"a block after a division", "a / b /* c */ + d;\n", "a / b /* c */ + d;\n"},
+		// After a postfix ++ a / divides: read as a literal, the template
+		// after it would be taken for code, and a // in a later one cut.
+		{"a division after ++", "let x = i++ / 2; t = `a/b`; // c\nconst u = `http://x`; // d\n", "let x = i++ / 2; t = `a/b`; // c\nconst u = `http://x`;\n"},
+		{"a division after --", "y = j-- / 3 // e\n", "y = j-- / 3 // e\n"},
+		{"a prefix ++ before a literal", "f(++i, /a\\/b/) // g\n", "f(++i, /a\\/b/)\n"},
 		{"the last line", "f(); // end", "f();"},
 		{"a literal after an if's condition", "if (x) /[//]/.test(s); // y\n", "if (x) /[//]/.test(s);\n"},
 		{"a literal after a while's", "while (f(a)) /a\\/b/.exec(s); // z\n", "while (f(a)) /a\\/b/.exec(s);\n"},
-		{"a division after a call's parens", "g(f(a)) / 2 // h\n", "g(f(a)) / 2\n"},
+		{"a division after a call's parens", "g(f(a)) / 2 // h\n", "g(f(a)) / 2 // h\n"},
 	} {
 		if got := Strip(c.in); got != c.want {
 			t.Errorf("%s: Strip(%q) is %q, want %q", c.name, c.in, got, c.want)
@@ -40,9 +49,12 @@ func TestStrip(t *testing.T) {
 	}
 }
 
-// The files deox web and the playground serve: stripped, each has no
-// comment left (stripping it again changes nothing) and is a module
-// node reads as one, as is its source.
+// The files deox web and the playground serve: stripped, each is its
+// source's tokens, one for one, without the comments. Node's own
+// tokenizer reads both (acorn, which node carries, reached with
+// --expose-internals). Without node, a machine's run only checks that
+// each file strips to itself a second time and says so; in CI (CI set)
+// a run without node fails, since it would check nothing.
 func TestStripServedFiles(t *testing.T) {
 	root := filepath.Join("..", "..")
 	files, err := filepath.Glob(filepath.Join(root, "std", "*", "*_wasi.js"))
@@ -51,34 +63,61 @@ func TestStripServedFiles(t *testing.T) {
 	}
 	files = append(files, filepath.Join(root, "internal", "cgen", "runtime", "deox_host.js"), filepath.Join(root, "internal", "cgen", "runtime", "deox_test.js"))
 	node, _ := exec.LookPath("node")
+	if node == "" && os.Getenv("CI") != "" {
+		// CI has node: a run there without it would check nothing.
+		t.Fatal("no node in CI: the stripped files cannot be checked against node's tokenizer")
+	}
 	dir := t.TempDir()
 	for _, f := range files {
-		src, err := os.ReadFile(f)
+		srcBytes, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
 		}
-		out := Strip(string(src))
+		out := Strip(string(srcBytes))
 		if again := Strip(out); again != out {
 			t.Errorf("%s: stripping twice changes it", f)
 		}
-		if len(out) >= len(src) {
-			t.Errorf("%s: %d bytes stripped, %d before: no comment found", f, len(out), len(src))
+		if len(out) >= len(srcBytes) {
+			t.Errorf("%s: %d bytes stripped, %d before: no comment found", f, len(out), len(srcBytes))
 		}
 		if node == "" {
 			continue
 		}
-		// The source and the stripped file, each checked as a module.
-		for i, text := range []string{string(src), out} {
-			p := filepath.Join(dir, filepath.Base(f)+[]string{".src.mjs", ".mjs"}[i])
-			if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			if o, err := exec.Command(node, "--check", p).CombinedOutput(); err != nil {
-				t.Errorf("%s: node --check %s: %v\n%s", f, []string{"the source", "stripped"}[i], err, o)
-			}
+		src := filepath.Join(dir, filepath.Base(f)+".src.js")
+		stripped := filepath.Join(dir, filepath.Base(f)+".js")
+		if err := os.WriteFile(src, []byte(string(srcBytes)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(stripped, []byte(out), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		o, err := exec.Command(node, "--expose-internals", "-e", tokensJS, src, stripped).CombinedOutput()
+		if err != nil {
+			t.Errorf("%s: %v\n%s", f, err, o)
 		}
 	}
 	if node == "" {
 		t.Log("no node: the stripped files are not checked as JavaScript")
 	}
 }
+
+// tokensJS compares two files' tokens, as node's acorn reads them as
+// modules: the stripped file's must be the source's, one for one. A
+// comment is no token, so one the stripper kept, after a division,
+// changes nothing here.
+const tokensJS = `
+const acorn = require("internal/deps/acorn/acorn/dist/acorn");
+const fs = require("fs");
+function read(p) {
+  const comments = [], toks = [];
+  for (const t of acorn.tokenizer(fs.readFileSync(p, "utf8"), { ecmaVersion: "latest", sourceType: "module", onComment: comments })) {
+    toks.push(t.type.label + " " + JSON.stringify(t.value === undefined ? null : String(t.value)));
+  }
+  return { comments, toks };
+}
+const [src, out] = [read(process.argv[1]), read(process.argv[2])];
+if (src.comments.length === 0) { console.log("the source has no comment"); process.exit(1); }
+for (let i = 0; i < Math.max(src.toks.length, out.toks.length); i++) {
+  if (src.toks[i] !== out.toks[i]) { console.log("token " + i + ": " + src.toks[i] + " became " + out.toks[i]); process.exit(1); }
+}
+`
