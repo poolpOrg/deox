@@ -63,21 +63,23 @@ fn counter() -> Counter => Counter{ n: 0, name: "clicks", log: [] }
 // What kind of command c is, and what it holds.
 fn kind[M](c: Cmd[M]) -> string {
     match c.op {
-        Nothing                => return "none"
-        Task(_)                => return "task"
-        After(ms, _)           => return f"after {ms}"
-        Window(event, _)       => return f"window {event}"
-        Batch(cmds)            => {
+        Nothing          => return "none"
+        Task(_)          => return "task"
+        After(ms, _)     => return f"after {ms}"
+        Window(event, _) => return f"window {event}"
+        Batch(cmds)      => {
             let mut parts = [string][]
             for i in 0..cmds.len() { parts.push(kind(cmds[i])) }
             let mut out = "batch of"
             for part in parts { out.push(f" [{part}]") }
             return out
         }
-        Address(_)             => return "address"
-        Navigate(url, replace) => return f"navigate {url} {replace}"
-        Element(id, act)       => return f"element {id} {act}"
-        Stop                   => return "stop"
+        Address(_)       => return "address"
+        Page(s, act)     => {
+            if act < 2 { return f"navigate {s} {act == 1}" }
+            return f"element {s} {act - 1}"
+        }
+        Stop             => return "stop"
     }
 }
 

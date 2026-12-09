@@ -223,11 +223,11 @@ export function apply_ops(mount, view) {
   }
   for (const [id, act] of elementActs.splice(0)) {
     const e = document.getElementById(id);
-    if (e) act === 1 ? e.focus() : act === 2 ? e.blur() : e.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (e) act === 2 ? e.focus() : act === 3 ? e.blur() : e.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 }
 
-// What ui.focus (1), ui.blur (2) and ui.scroll_into_view (3) ask of
+// What ui.focus (2), ui.blur (3) and ui.scroll_into_view (4) ask of
 // the element whose id is id, done in order once the next patch is
 // applied, so that the update's own elements are there. An id that is
 // not is passed over.
