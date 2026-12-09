@@ -152,7 +152,10 @@ either: a body that stops returning a part of its receiver makes its
 callers take a count they did not, and breaks none of them. It is
 written in export data when there is some (SPEC §8.7; today a package
 is read from its sources), and <code>deox explain</code> (step 15) is where a
-reader sees it. <code>deox doc</code> and hovers show <code>-&gt; T</code>.</p>
+reader sees it. <code>deox doc</code> and hovers show <code>-&gt; T</code>. Beside it <code>deox doc</code>
+notes the cost the word used to tell, <code>a part of v: no copy unless
+kept</code>, from #1391's review: a note, as a kept parameter is noted, and
+not a part of the signature.</p>
 <p>Where there is no body, there is nothing to infer and the result is a
 value of its own: an interface method, a <code>fn(...)</code> type, a <code>fn</code> bound
 and an <code>extern</code> declaration. A builtin's answer is the compiler's
@@ -482,7 +485,9 @@ instance makes <code>T</code> a resource, or must its signature say something
 <li>**Is where a value result lies part of what <code>deox doc</code> shows?**
 This page says no (it changes cost, not meaning, and <code>deox
 explain</code> shows it); the alternative is a line in the doc, as for a
-mode.</li>
+mode. Taken since, as a note and not in the signature: <code>deox doc</code>
+says <code>a part of v: no copy unless kept</code> beside <code>-&gt; T</code>, in its
+listings and its full form, and the signature is the same.</li>
 </ol>
 </main>
 </div>
