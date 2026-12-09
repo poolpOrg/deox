@@ -46,7 +46,9 @@ __attribute__((import_module("asyncify"), import_name("stop_unwind"))) void dx_a
 __attribute__((import_module("asyncify"), import_name("start_rewind"))) void dx_asyncify_start_rewind(void *data);
 #endif
 
+#ifndef DX_WASM_SP_DECLARED /* deox_core.h declares it where DX_SP() reads it */
 __asm__(".globaltype __stack_pointer, i32");
+#endif
 static inline uintptr_t dx_wasm_get_sp(void) {
 	uintptr_t sp;
 	__asm__ volatile("global.get __stack_pointer\n\tlocal.set %0" : "=r"(sp));
