@@ -182,7 +182,14 @@ func diedOf(err error, wrote []byte) string {
 	if strings.HasPrefix(ee.Error(), "signal: aborted") && len(bytes.TrimSpace(wrote)) > 0 {
 		return ""
 	}
-	return "the test's process died: " + ee.Error()
+	how := ee.Error()
+	if strings.HasPrefix(how, "signal: killed") {
+		// The runner kills a test only at its timeout, which says so on
+		// its own: a SIGKILL from elsewhere is most often the kernel's
+		// out-of-memory killer (as on 7 December, when one did).
+		how += " (out of memory?)"
+	}
+	return "the test's process died: " + how
 }
 
 // listingError is the failure of a test binary asked for its tests'
