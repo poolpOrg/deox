@@ -378,8 +378,10 @@ var stdRoots = map[string]map[Cap]string{
 		// animation frame, and ring the loop's own bell then. The
 		// listeners and the records hear the mount's and the window's
 		// events and queue them for the loop, as the program's own
-		// listeners did through std/js.
-		0: `apply_ops frame_since listen_events listen_moved listen_window_events mark_rendered next_seq put_moved
+		// listeners did through std/js. element_after_patch queues what
+		// ui.focus, blur and scroll_into_view ask of an element of the
+		// mount's document, done when the next patch is applied.
+		0: `apply_ops element_after_patch frame_since listen_events listen_moved listen_window_events mark_rendered next_seq put_moved
 			record_at record_path_at record_path_len record_seq record_take record_text ring_at_frame stop_listening`,
 	},
 	"units": {
