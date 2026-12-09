@@ -21,8 +21,13 @@
 /// in every 128-bit lane of the wide ones: made by keys.
 pub struct Keys {
     rounds: int
+    // The round keys: secret storage (SPEC §3.8), wiped where a Keys
+    // ends, its box before it is freed.
+    @secret
     rk128: [15]Simd[u8, 16]
+    @secret
     rk256: [15]Simd[u8, 32]
+    @secret
     rk512: [15]Simd[u8, 64]
 }
 
@@ -33,12 +38,18 @@ pub struct Keys {
 /// then its low one, the order a block's bytes read as two big-endian
 /// words without moving them. Made by powers.
 pub struct Powers {
+    // H's powers, as secret as H: secret storage (SPEC §3.8), wiped where
+    // a Powers ends, its box before it is freed.
+    @secret
     p512: [4]Simd[u64, 8]
+    @secret
     s512: [8]Simd[u64, 8]
     // s512's powers with their two words xored, in both words of each
     // lane: the second factor of Karatsuba's middle product, which takes
     // three carry-less products a block where the schoolbook takes four.
+    @secret
     k512: [8]Simd[u64, 8]
+    @secret
     p256: [8]Simd[u64, 4]
 }
 

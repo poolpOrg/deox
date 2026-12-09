@@ -801,7 +801,10 @@ written once and costs what the hand-written version costs. A bound may list
 alternatives, `fields[int | string | Encode]`, and `match type f.type`
 picks the arm a field takes, checked to cover them and compiled only for
 it. The marker `formattable` is what an f-string interpolates. A type
-with an `@secret` field (§3.8) meets no `fields[...]` bound. A field
+with a visible `@secret` field (§3.8) meets no `fields[...]` bound: one
+a `fields[...]` loop could read where it runs, a public field anywhere,
+a private one in its own package. Elsewhere a private `@secret` field is
+out of reach as any private field is. A field
 may carry tags, `@tag("json", "id")`, and so may an enum's variant,
 which the compiler does not interpret: `f.tag("json")` is an `Option[string]` the build fixes, read
 by the library the key is for. A literal `T{ for f in fields[T] { ...;
@@ -1006,7 +1009,9 @@ interface value, whose type is known already (a `match` or `as` says
 what is meant); a `T` that does not implement the interface, since no
 box holds one; the interface itself; a `T` whose type arguments carry
 units, which a box does not keep; and outside its own package a `T`
-with a field marked `@secret` (§3.8), as reflection is. A type
+with any field marked `@secret` (§3.8), private ones included: stricter
+than reflection, which reaches only the fields it could name, since a
+downcast hands over the whole value. A type
 parameter `T`, a function's or a generic type's, is checked in each
 instance where the instance is made.
 
@@ -1511,9 +1516,10 @@ attribute, and one written there is an error: a variant holds a struct
 that has the field instead.
 
 Implementation status: in. In std, the keys of `argon2.Params`,
-`blake2.Params`, `hpke.Options` and `hpke.Context` are `@secret`;
-`hmac.Mac`, whose secret is the state of its hashes, has a `format()`
-that shows none of it.
+`blake2.Params`, `hpke.Options` and `hpke.Context` are `@secret`, and
+so are `hmac.Mac`'s two keyed states, which its `format()` shows none
+of, `aesgcm.Cipher`'s H and its powers, and the round keys and powers
+of the wide AES-GCM kernels (`aesgcm_hw.Keys`, `aesgcm_hw.Powers`).
 
 ## 4. Numerics
 

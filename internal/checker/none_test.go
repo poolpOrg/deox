@@ -37,11 +37,13 @@ var hostedStd = []string{
 func TestStdSortsForNone(t *testing.T) {
 	pkgs := stdDirs(t, stdRoot)
 	// WASI has files, clocks, randomness and tasks on one thread, so the
-	// system's packages that need no more than those build there.
+	// system's packages that need no more than those build there. So do
+	// net/http's messages, its client and server being in files of
+	// their own (docs/http-one-client.md, step 1).
 	wasiStd := []string{}
 	for _, p := range hostedStd {
 		switch p {
-		case "context", "flag", "log", "os", "crypto/rand", "sync", "task", "tensor/checkpoint", "tensor/grad", "web":
+		case "context", "flag", "log", "os", "crypto/rand", "sync", "task", "tensor/checkpoint", "tensor/grad", "web", "net/http":
 		default:
 			wasiStd = append(wasiStd, p)
 		}

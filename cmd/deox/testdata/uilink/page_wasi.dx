@@ -116,6 +116,12 @@ fn differs(step: string, want: string) -> string {
     return ""
 }
 
+// A step's fault, if it has one, goes to wrong. It is a function and
+// not a closure bound with let, which would push to a copy of wrong.
+fn note(wrong: mut List[string], s: string) {
+    if s != "" { wrong.push(s) }
+}
+
 // Uses the page, and returns what was not as it should be, or "ok".
 fn use_the_page() -> string {
     let mut wrong = [string][]
@@ -135,26 +141,23 @@ fn use_the_page() -> string {
     listen.push(stop.value())
     let _ = js.global().call("addEventListener", listen[..])
     settle()
-    let mut note = fn(s: string) {
-        if s != "" { wrong.push(s) }
-    }
     click("items")
-    note(differs("a link clicked", "/items"))
+    note(&wrong, differs("a link clicked", "/items"))
     // A click inside the link, on what it holds.
     click("label")
-    note(differs("a click inside a link", "/items/3?tab=notes"))
+    note(&wrong, differs("a click inside a link", "/items/3?tab=notes"))
     back("/items")
-    note(differs("back", "/items"))
+    note(&wrong, differs("back", "/items"))
     // The control key held: a new tab, which is the browser's.
     let moves = element("moves").text()
     clicked("item", true)
-    note(differs("a click with the control key", "/items"))
+    note(&wrong, differs("a click with the control key", "/items"))
     if element("moves").text() != moves { wrong.push("the component heard a click with the control key") }
     // A link that names a target is the browser's too.
     clicked("tab", false)
-    note(differs("a link with a target", "/items"))
+    note(&wrong, differs("a link with a target", "/items"))
     back(start)
-    note(differs("back to the start", start))
+    note(&wrong, differs("back to the start", start))
     if !(js.global().get("stayed").as_bool() or false) { wrong.push("the page was loaded anew") }
     if (element("items").attr("href") or "") != "/items" { wrong.push("the link has no href") }
     if wrong.len() == 0 { return "ok" }

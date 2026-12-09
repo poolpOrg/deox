@@ -1,8 +1,10 @@
 # One HTTP client on a server and in a page: a design sketch
 
-Status: proposed. It answers the second gap the web persona's survey
-names, code that calls an HTTP API built once for a server and once for
-a page, with three ways to get there and a choice for the user.
+Status: way A is being built: step 1 of "How it would be built" is
+done, steps 2 and 3 are not yet. It answers the second gap the web
+persona's survey names, code that calls an HTTP API built once for a
+server and once for a page, with three ways to get there and a choice
+for the user, who chose A.
 
 Issue: [#1102](https://github.com/poolpOrg/deox/issues/1102).
 
@@ -97,6 +99,18 @@ For A, the one recommended below:
    messages stay in http.dx, and none/* keeps refusing the package as
    a whole. Test: `deox check -target wasi/wasm32 std/net/http`, and
    every existing http test unchanged.
+
+   *Done.* std/net/http/client.dx and server.dx hold the Client, the
+   Server and the connections taken over, moved unchanged and built
+   where http.dx was; http.dx builds wherever os is not none.
+   - Two changes came with the move, neither changing behaviour: a
+     Body reports its reads through a `Reads` interface, not the
+     client's deadline, and `read_response` reads under
+     `client_limits()`.
+   - TestStdSortsForNone holds net/http to checking for wasi/wasm32.
+   - Its tests that need no connection, messages_test.dx and
+     body_test.dx, run there too: 11 of its tests, with both backends.
+     The rest are built where the client and the server are.
 2. **std/web sends http's messages.** `web.Client.send` takes an
    `http.Request` and returns an `http.Response`; web's own types go,
    and its callers in the tree follow. Test: TestWeb, TestWebBrowser

@@ -51,14 +51,64 @@ import "crypto/subtle"
 
 /// A MAC in progress under one key: feed it the message with update,
 /// then take the tag with sum or check one with verify. It holds the
-/// two keyed states of the hash by value, so a copy is an independent
-/// MAC from the same point, and a Mac kept after `new` computes many
-/// tags under one key without keying the hash again.
+/// two keyed states of the hash by value, from which tags can be made
+/// without the key: a Mac moves and is never copied, and its states are
+/// wiped where it ends. `fresh()` is a second, independent MAC from the
+/// same point, so a Mac kept after `new` computes many tags under one
+/// key without keying the hash again.
 pub struct Mac[H: hash.Hash + copyable] {
     // The hash of the key xor ipad, then of the message so far.
+    @secret
     inner: H
     // The hash of the key xor opad.
+    @secret
     outer: H
+    // Where finish_into puts the inner digest it hashes: in the Mac, so
+    // that it is wiped with it, once, however many tags are finished.
+    @secret
+    scratch: [64]u8
+}
+
+// A drop of its own: a Mac moves, and is never copied, so its keyed
+// states lie in one place, where they are wiped once the drop has run
+// (SPEC §4.6).
+fn (m: own Mac[H]) drop() { }
+
+/// A second MAC from the point m is at, independent of it: what a copy
+/// of a Mac was before it moved. Keying once and taking fresh() for
+/// each message is HMAC's precomputation (RFC 2104 §4), which HKDF and
+/// PBKDF2 do for each block; each Mac it makes is wiped where it ends.
+pub fn (m: Mac[H]) fresh() -> Mac[H] => Mac[H]{ inner: m.inner, outer: m.outer, scratch: [64]u8{} }
+
+/// Makes m what from.fresh() would be, in place: its keyed states are
+/// from's, over whatever m had fed or finished. A loop that tags many
+/// messages under one key, as HKDF and PBKDF2 do for each block and
+/// round, restarts one Mac rather than making and dropping one a turn,
+/// and that Mac is wiped once, where it ends.
+pub fn (m: mut Mac[H]) restart(from: Mac[H]) {
+    m.inner = from.inner
+    m.outer = from.outer
+}
+
+/// Writes the tag of everything fed so far to the front of out, as
+/// sum_into does, finishing m where it is rather than in a copy: m
+/// takes nothing more until restart. For a loop that restarts m for
+/// each message; sum_into leaves m as it was.
+pub fn (m: mut Mac[H]) finish_into(out: mut [64]u8) {
+    m.inner.sum_into(&m.scratch)
+    let n = m.outer.digest_size()
+    m.outer.update_bytes(m.scratch[..n])
+    m.outer.sum_into(&out)
+}
+
+// A keyed state taken out of a Mac to finish a tag, and the inner
+// digest it hashes: secret storage (SPEC §3.8), so they are wiped where
+// they end, which a plain local of H would not be.
+struct Held[H] {
+    @secret
+    h: H
+    @secret
+    d: [64]u8
 }
 
 /// The MAC as text: its name alone. Its state is the hash of the key
@@ -93,7 +143,7 @@ pub fn new[H: hash.Hash + copyable](h: H, key: string) -> Mac[H] {
     outer.update_bytes(pad[..block])
     subtle.wipe(&k)
     subtle.wipe(&pad)
-    return Mac[H]{ inner: inner, outer: outer }
+    return Mac[H]{ inner: inner, outer: outer, scratch: [64]u8{} }
 }
 
 /// Feeds a piece of the message to the MAC.
@@ -122,11 +172,10 @@ pub fn (m: Mac[H]) sum() -> string {
 /// leaves the rest of out as it was, allocating nothing. The Mac is
 /// unchanged.
 pub fn (m: Mac[H]) sum_into(out: mut [64]u8) {
-    let mut d = [64]u8{}
-    m.inner.sum_into(&d)
-    let mut outer = m.outer
-    outer.update_bytes(d[..outer.digest_size()])
-    outer.sum_into(&out)
+    let mut t = Held[H]{ h: m.outer, d: [64]u8{} }
+    m.inner.sum_into(&t.d)
+    t.h.update_bytes(t.d[..t.h.digest_size()])
+    t.h.sum_into(&out)
 }
 
 /// sum in lowercase hex.
