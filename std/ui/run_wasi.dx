@@ -230,11 +230,13 @@ pub fn start[A: App, M: shareable + copyable](mount: dom.Element, state: A, firs
                 match taken[k] {
                     Event(name, path, text, key) => {
                         // The listener's path starts at mount, whose
-                        // first node is the tree's root.
-                        if path.len() > 0 && path[0] == 0 {
+                        // one node is the tree's root: in its place,
+                        // ui_wasi.js puts the depth no handler above
+                        // which hears the event (stop_propagation).
+                        if path.len() > 0 {
                             let mut below = [int][]
                             for i in 1..path.len() { below.push(path[i]) }
-                            sends(tree, below, 0, name, text, key, &msgs)
+                            sends(tree, below, 0, name, text, key, path[0], &msgs)
                         }
                     }
                     Sent(m)                      => msgs.push(m)

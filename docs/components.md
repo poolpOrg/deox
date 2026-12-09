@@ -162,7 +162,12 @@ no DOM.
   that key; `ui.on_event(name, f)` and `ui.on_pointer_down(f)` send
   what `f` makes of a `ui.Event`, where the pointer was, the button and
   the keys held (docs/web-events.md), and only a page that uses them
-  pays for reading the event. A handler makes a message and nothing
+  pays for reading the event. `ui.prevent(event)` and
+  `ui.prevent_keys(keys)` stop the browser's default for an event or
+  for some keys in the element, and `ui.stop_propagation(event)` keeps
+  the handlers around the element from an event it handles: marks
+  the page reads while the browser dispatches the event, so a view
+  sets them from the state. A handler makes a message and nothing
   else: the page's
   listener only notes where the event happened, and the function that
   maps an input's text to a message runs in the loop's task, with the
