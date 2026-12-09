@@ -77,14 +77,18 @@ func TestWasmPageNoPrintf(t *testing.T) {
 // held. A page that grows past one fails TestWebPageBudget; the change
 // that grew it says why in bench/RESULTS.md and raises the number
 // here, so that every growth is a decision someone wrote down.
+//
+// Set with the folding of functions alike (bench/RESULTS.md, "functions
+// alike folded"), from CI's figures on #1481 times 1.01, rounded up to
+// the hundred: the uibench page 116,983 (118,200), todo's module
+// 139,712 (141,200), and the same built with deox web -jspi
+// (docs/web-page-size.md), with no Asyncify, 75,870 (76,700) and
+// 82,372 (83,200).
 const (
-	uibenchPageBudget = 118200
-	todoModuleBudget  = 141000
-	// The same pages built with deox web -jspi (docs/web-page-size.md),
-	// with no Asyncify: CI's figures plus about one percent, rounded up,
-	// as the two above (bench/RESULTS.md, "functions alike folded").
+	uibenchPageBudget     = 118200
+	todoModuleBudget      = 141200
 	uibenchJSPIPageBudget = 76700
-	todoJSPIModuleBudget  = 83300
+	todoJSPIModuleBudget  = 83200
 )
 
 // TestWebPageBudget holds a page's size to its budget. A snprintf
@@ -158,15 +162,18 @@ func TestWebPageBudget(t *testing.T) {
 // count for no type here. uinestedCodeBudget, on the module's whole
 // code, is what holds them: a change that moves a type's code into
 // closures lowers its figure here and not the module's.
+//
+// Set from CI's figures on #1481 (functions alike folded): CounterMsg
+// 29,685 (30,000) and TeamMsg 42,463 (42,900).
 var childTypeBudget = map[string]int{
-	"CounterMsg": 32900,
-	"TeamMsg":    49000,
+	"CounterMsg": 30000,
+	"TeamMsg":    42900,
 }
 
 // The most code the uinested module may have, closures and code shared
-// by every type included: CI's figure when the budget was set, 381,034
-// bytes, plus about one percent.
-const uinestedCodeBudget = 384900
+// by every type included: CI's figure when the budget was set, 366,495
+// bytes on #1481 (functions alike folded), plus about one percent.
+const uinestedCodeBudget = 370200
 
 // TestUIChildTypeBudget holds the code a child component's message
 // type costs a page to its budget, so that a component is not paid for

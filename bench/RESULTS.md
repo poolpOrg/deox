@@ -43,9 +43,11 @@ child type's from 30,029 to 28,828 (CounterMsg) and 44,664 to 41,382
   others (TestWasmTraceFolded). A build with -g folds nothing. A
   wasm-opt without the pass builds unfolded (TestWasmOptWithoutFold).
 
-The budgets are CI's figures before this less the change, plus about
-one percent, rounded up to the hundred: uibench 118,200, todo 141,000,
-and with -jspi 76,700 and 83,300.
+The budgets are this change's CI figures plus about one percent,
+rounded up to the hundred: the uibench page 116,983 in CI (118,200),
+todo's module 139,712 (141,200), and with -jspi 75,870 (76,700) and
+82,372 (83,200). The uinested module's code is 366,495 in CI (370,200),
+CounterMsg's 29,685 (30,000) and TeamMsg's 42,463 (42,900).
 
 ## 2026-12-09, a page built without -jspi has no -jspi run loop: −362 bytes
 

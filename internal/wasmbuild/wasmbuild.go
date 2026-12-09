@@ -236,7 +236,7 @@ func asyncify(in, out, tmp string, debug bool) error {
 }
 
 // finish optimises the module whole, Asyncify's or -jspi's: -O2, and,
-// but under -g, the folding of functions alike (binaryen's
+// except under -g, the folding of functions alike (binaryen's
 // --duplicate-function-elimination). A generic function's instances
 // whose types do not change its code are such functions, as are a
 // tree's list helpers: folded, a page is about 1% smaller gzipped
@@ -254,7 +254,9 @@ func finish(in, out string, debug bool) error {
 	// the program's main into the runtime's task, and a trace loses the
 	// program's names (TestWasmTraceNames).
 	err := wasmOpt(append(opt, foldPass), in, out)
-	if err != nil && strings.Contains(err.Error(), foldPass) {
+	// A wasm-opt that does not know the pass says so, naming it; any
+	// other failure, a crash inside the pass among them, is the build's.
+	if err != nil && strings.Contains(err.Error(), "Unknown option") && strings.Contains(err.Error(), foldPass) {
 		return wasmOpt(opt, in, out)
 	}
 	return err
