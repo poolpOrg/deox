@@ -230,7 +230,9 @@ export function apply_ops(mount, view) {
 // What ui.focus (2), ui.blur (3) and ui.scroll_into_view (4) ask of
 // the element whose id is id, done in order once the next patch is
 // applied, so that the update's own elements are there. An id that is
-// not is passed over.
+// not is passed over. One list for the page: two components each
+// started with ui.start share it, and the first patch either applies
+// does what both asked, by id in the whole document.
 const elementActs = [];
 
 export function element_after_patch(id, act) {

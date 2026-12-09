@@ -194,14 +194,16 @@ pub fn start[A: App, M: shareable + copyable](mount: dom.Element, state: A, firs
     // The document is written by ops, a frame's changes a call
     // (ui_wasi.dx).
     let mut ops = ops_for(mount.value())
+    // The first command starts before the first render, so that what it
+    // asks of an element (ui.focus) is done once that render is shown.
+    let mut subs = [fn() -> M][]
+    let mut routes = [fn(string) -> M][]
+    let mut stopped = launch(first, ch, bell, &subs, &routes)
     ops.show(tree)
     // The events listened for, for as long as the loop runs.
     let mut names = [string][]
     heard(tree, &names)
     for name in names { hear_events(mount.value(), bell, name) }
-    let mut subs = [fn() -> M][]
-    let mut routes = [fn(string) -> M][]
-    let mut stopped = launch(first, ch, bell, &subs, &routes)
     // Whether messages were taken since the last render.
     let mut dirty = false
     while !stopped {

@@ -1,6 +1,7 @@
 // The commands on an element (cmd/deox's TestUIFocusBrowser,
-// docs/web-events.md step 3): ui.focus gives the focus to a field the
-// same update makes, ui.blur takes it, an id not in the document is
+// docs/web-events.md step 3): ui.focus, as ui.start's first command,
+// gives the focus before any message; ui.focus gives the focus to a
+// field the same update makes, ui.blur takes it, an id not in the document is
 // passed over, the commands of a batch are done in order after the
 // patch, and ui.scroll_into_view scrolls a list to its last row. A task
 // clicks the buttons and reads where the focus and the scroll are.
@@ -91,6 +92,8 @@ fn expect(wrong: mut List[string], step: string, got: string, want: string) {
 fn use_the_page() -> string {
     let mut wrong = [string][]
     settle()
+    // The first command, ui.start's, before any message.
+    expect(&wrong, "start", focused(), "other")
     // The field is made by the update that asks for its focus.
     click("edit")
     expect(&wrong, "edit", focused(), "field")
@@ -129,6 +132,8 @@ fn main() {
         let _ = element("verdict").value().call("dispatchEvent", args[..])
         return Ok(())
     })
-    let page = ui.run(mount, Page{ editing: false, rows: 0, verdict: "" })
+    // Started with the focus on #other: ui.start's first command is done
+    // once the first render is shown.
+    let page = ui.start(mount, Page{ editing: false, rows: 0, verdict: "" }, ui.focus[Msg]("other"))
     println(f"the component stopped: {page.verdict}")
 }
