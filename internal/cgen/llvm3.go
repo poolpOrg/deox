@@ -905,7 +905,7 @@ func (l *llGen) assemble(ret, name string, params []string, linkage string) {
 		if fn.noPanic {
 			break // nothing below it unwinds (nopanic.go)
 		}
-		if (c.v != nil && c.v.owned) || c.defer_ != nil || c.xl != "" {
+		if (c.v != nil && c.v.owned) || (c.defer_ != nil && !fn.inlineExits) || c.xl != "" {
 			hasPad = true
 		}
 	}

@@ -670,7 +670,15 @@ func (g *Gen) genStmt0(s ast.Stmt) {
 		g.w("}")
 	case *ast.ExitStmt:
 		g.fn.deferN++
-		armed := g.frameSlot("bool", fmt.Sprintf("d%d_armed", g.fn.deferN))
+		var armed string
+		if g.fn.noCheck {
+			// Nothing below it unwinds (leaf.go): the statement runs at
+			// the exits alone, and its flag is a plain local.
+			armed = fmt.Sprintf("d%d_armed", g.fn.deferN)
+			fmt.Fprintf(&g.fn.decls, "\tbool %s = 0;\n", armed)
+		} else {
+			armed = g.frameSlot("bool", fmt.Sprintf("d%d_armed", g.fn.deferN))
+		}
 		g.w("%s = 1;", armed)
 		if s.OnErr {
 			g.fn.hasErrDefer = true
