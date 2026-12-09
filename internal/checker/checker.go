@@ -2644,6 +2644,21 @@ func (c *Checker) checkBorrowResult(d *ast.FuncDecl, sig *types.Signature) {
 	case d.Receiver != nil && d.Receiver.Mode == ast.Borrow:
 		sig.From = d.Receiver.Name
 	case slice && len(borrowed) == 0:
+		var lent []string
+		if d.Receiver != nil && d.Receiver.Mode == ast.Mut {
+			lent = append(lent, d.Receiver.Name)
+		}
+		for _, prm := range sig.Params {
+			if prm.Mode == ast.Mut {
+				lent = append(lent, prm.Name)
+			}
+		}
+		if len(lent) > 0 {
+			// A slice of what is lent mut would let the caller change
+			// it while the slice views it.
+			c.errorf(d.At, "%s returns a slice, which views what the function borrows, and %s is lent to it mut: a slice result views a borrow that stays unchanged while the slice lives; return a List, or borrow %s without mut", d.Name, lent[0], lent[0])
+			break
+		}
 		c.errorf(d.At, "%s returns a slice, which views what it is given, and it borrows nothing: return a List", d.Name)
 	case slice && len(borrowed) > 1:
 		c.errorf(d.At, "%s returns a slice and borrows %s; say which it views with '-> borrow %s from %s'", d.Name, strings.Join(borrowed[:len(borrowed)-1], ", ")+" and "+borrowed[len(borrowed)-1], sig.Result, borrowed[0])

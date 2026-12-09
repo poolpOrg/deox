@@ -942,6 +942,16 @@ func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
 		return
 	}
 	c.noteLie(op)
+	if !sig.ResultBorrow && isSlice(sig.Result) && c.fn.outer != nil {
+		// A closure is a value, called where it is passed: what its
+		// slice viewed would be decided there, not here (#608 step 11,
+		// part 4).
+		if !c.fn.sliceResultSaid {
+			c.fn.sliceResultSaid = true
+			c.errorf(pos, "a closure's result cannot be a slice: a function value's result is a value; return a List, or declare a function, fn f(xs: %s) -> %s", sig.Result, sig.Result)
+		}
+		return
+	}
 	if !sig.ResultBorrow {
 		if op.borrowed && types.IsValue(op.typ) {
 			c.consume(op, "return") // copied

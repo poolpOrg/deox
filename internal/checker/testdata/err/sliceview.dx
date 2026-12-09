@@ -154,7 +154,7 @@ fn spawned() {
 
 fn from_closure() {
     let xs = ints(4)
-    let f = fn(v: []int) -> []int { return v[1..] }  // ERROR "cannot return a borrow of parameter v as an owned value"
+    let f = fn(v: []int) -> []int { return v[1..] }  // ERROR "a closure's result cannot be a slice"
     println(f"{f(xs[..]).len()}")
 }
 

@@ -38,7 +38,24 @@ fn (c: Column) written_too() -> borrow []float {  // ERROR "a slice result is a 
     return c.buf[..]
 }
 
+// A mut parameter or receiver is lent to change: a slice of it would
+// let the caller change it while the slice views it.
+fn grow_view(xs: mut List[int]) -> []int {  // ERROR "grow_view returns a slice, which views what the function borrows, and xs is lent to it mut"
+    xs.push(1)
+    return xs[..]
+}
+
+fn (c: mut Column) refill() -> []float {  // ERROR "refill returns a slice, which views what the function borrows, and c is lent to it mut"
+    c.buf.push(0.0)
+    return c.buf[..]
+}
+
 fn main() {
+    let rest = fn(xs: []int) -> []int => xs[1..]  // ERROR "a closure's result cannot be a slice"
+    let back = fn(xs: []int) -> []int {
+        if xs.len() == 0 { return xs }  // ERROR "a closure's result cannot be a slice"
+        return xs[1..]
+    }
     let mut c = Column{ buf: [1.0, 2.0], n: 2 }
     let v = c.values()
     c.buf.push(3.0)  // ERROR "while"

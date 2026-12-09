@@ -407,7 +407,9 @@ needs a reason a slice may be lent and a file may not.
    it is given, and it borrows nothing: return a List"; and, with no
    receiver, several borrowed parameters, which `-> borrow []T from p`
    names until part 7 finds `p` in the body, as it does for every
-   `from`. Tests: the checker's `ok/sliceresult.dx` and
+   `from`. A slice of a parameter lent `mut` is refused too, since the
+   caller could change it while the slice views it, and so is a
+   closure's slice result: a function value's result is a value. Tests: the checker's `ok/sliceresult.dx` and
    `err/sliceresult.dx`, and `TestFixSliceResult` (cmd/deox), which
    fixes a program and runs it to the same output.
 

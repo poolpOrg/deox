@@ -23,6 +23,9 @@ type funcState struct {
 	sig   *types.Signature
 	scope *types.Scope
 	depth int // closure nesting depth; package level is 0
+	// sliceResultSaid: a closure was told once that its result cannot
+	// be a slice (checkReturnOwnership).
+	sliceResultSaid bool
 
 	moved        map[*types.Var]token.Pos
 	deferMoved   map[*types.Var]token.Pos
