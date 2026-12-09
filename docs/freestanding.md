@@ -171,7 +171,12 @@ bound comes from the host. A freestanding build compiles the check as
 `dx_stack_limit` is a per-CPU variable the host sets when it switches
 stacks. That is one load and one compare, as now. The host decides what
 a stack is; the language decides only that overflow is a panic and not
-a silent write into the next page.
+a silent write into the next page. A host that switches between
+contexts of compiled code does not set it by hand:
+`runtime.dx_context_switch` loads the limit of the context it switches
+to, with the rest of what follows a stack ("Contexts: what follows a
+stack", below), and a context's limit is the bottom of the stack that
+`runtime.stack_context` was given.
 
 Leaves stay unchecked under the same 8 KiB rule (§6.1). An interrupt
 handler that runs on the interrupted stack needs room below it, so the
