@@ -552,8 +552,7 @@ List.with_capacity gave and what the pops since have freed.</p>
 <div class="method">
 <pre>@noalloc @nopanic @noblock @realtime
 pub fn (l: <a href="#List">List</a>[T]) get(i: int) -&gt; borrow <a href="#Option">Option</a>[T]</pre>
-<p>The element at i, borrowed from the list; None when i is len() or
-more.</p>
+<p>The element at i; None when i is len() or more.</p>
 </div>
 <h4 id="List.len"><a href="#List.len">fn (List) len</a></h4>
 <div class="method">
@@ -774,7 +773,7 @@ times on its way up.</p>
 <div class="method">
 <pre>@noblock
 pub fn (m: <a href="#Map">Map</a>[K, V]) get(k: K) -&gt; borrow <a href="#Option">Option</a>[V]</pre>
-<p>The value of k, borrowed from the map, or None when k is not a key.</p>
+<p>The value of k, or None when k is not a key.</p>
 </div>
 <h4 id="Map.len"><a href="#Map.len">fn (Map) len</a></h4>
 <div class="method">
@@ -953,7 +952,7 @@ removals are logarithmic; each() walks the pairs in key order.</p>
 <h4 id="OrderedMap.get"><a href="#OrderedMap.get">fn (OrderedMap) get</a></h4>
 <div class="method">
 <pre>pub fn (m: <a href="#OrderedMap">OrderedMap</a>[K, V]) get(k: K) -&gt; <a href="#Option">Option</a>[V]</pre>
-<p>The value of k, borrowed from the map, or None when k is not a key.</p>
+<p>The value of k, or None when k is not a key.</p>
 </div>
 <h4 id="OrderedMap.index"><a href="#OrderedMap.index">fn (OrderedMap) index</a></h4>
 <div class="method">
