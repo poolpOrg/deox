@@ -250,7 +250,10 @@ frame wider than the slack leaves what lies under it (#1464). A task
 that parks inside such a function and wakes on another thread is
 scrubbed by a fixed 16 KiB. The scrub is checked on Linux only:
 <code>TestStackScrub</code>'s scan does not see the stack on macOS, where it
-skips.</li>
+skips. A build under AddressSanitizer keeps instrumented frames on
+its fake stack (<code>detect_stack_use_after_return</code>, the default), which
+the scrub does not reach: sanitizer builds are for testing, and make
+no promise about the stack.</li>
 <li>
 <p><strong>Keyed BLAKE2 is not wiped.</strong> <code>blake2.Blake2b</code> and <code>blake2.Blake2s</code>
 are both the unkeyed hashers and, made with a key, the keyed MAC:
