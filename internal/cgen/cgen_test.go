@@ -2753,7 +2753,7 @@ func TestNopanicStack(t *testing.T) {
 	}
 	for _, name := range []string{"huge", "fold", "mix", "Biquad_m_run"} {
 		b := body(c, "_"+name+"_np(")
-		if strings.Contains(b, "DX_STACK_CHECK") || strings.Contains(b, "dx_pad_push") {
+		if strings.Contains(b, "DX_STACK_CHECK") || strings.Contains(b, "DX_PAD_PUSH") {
 			t.Errorf("C: the body of %s checks the stack or registers a frame:\n%s", name, b)
 		}
 		if e := body(c, "_"+name+"("); !strings.Contains(e, "DX_STACK_NEED(") {
