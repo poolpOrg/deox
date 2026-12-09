@@ -13,6 +13,41 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-09, the list of drops trimmed: −167 bytes
+
+The follow-up #1394 promised. Measured on main at 3a1de024e as
+TestWebPageBudget counts, gzipped by Go at its best compression:
+
+| page | main | trimmed |
+|---|---:|---:|
+| uibench page | 115,147 | 114,980 (−167) |
+| examples/todo's module | 139,175 | 139,021 (−154) |
+
+- `dx_drop_run` is folded into `dx_drop_low`. A panic's cleanup
+  (`dx_drop_unwound`) runs what waits through it with no drop of its
+  own (`fn` NULL). On WebAssembly that is one function fewer for
+  Asyncify to instrument: −589 bytes of `dx_drop_run`, +419 in
+  `dx_drop_low`, before gzip.
+- The adapters an interface box's or a closure environment's drop is
+  deferred through are the runtime's, once, not a static copy per unit.
+  On a hosted or freestanding build, `DX_DROP_HDR` and `DX_DROP_PTR`
+  call the drop itself where the stack has room, and reach the adapter
+  only where it is low (`dx_drop_hdr_deep`). On WebAssembly they still
+  go through `dx_drop_out` with the adapter. A function of their own
+  there was tried and cost 371 bytes each, instrumented: more than it
+  saved.
+- The per-type List helpers for types whose drops can nest
+  (`ui.Node`, which holds Nodes, and `ui.Attr`, which holds a closure)
+  are not inlined, by design. The drop passes the helper's address to
+  `dx_drop_out`, which calls it through it, so the helper must exist
+  as a function. A direct call beside the counted one would add an
+  inlined copy beside the one the list calls: the inline form of the
+  test, tried in #1394, made the page 5% larger. A List of a type
+  whose drops cannot nest calls its helper directly, and C inlines it.
+
+The budget comes down by what this recovers, rounded up to the
+hundred: 118,500.
+
 ## 2026-12-09, a deep drop on a page defers instead of exhausting the engine's stack: +1 KB at most
 
 #1394 (#1377) made every drop of a heap object that can nest without
