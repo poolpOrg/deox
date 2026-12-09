@@ -59,6 +59,7 @@ import (
 
 	"github.com/poolpOrg/deox"
 	"github.com/poolpOrg/deox/internal/cgen"
+	"github.com/poolpOrg/deox/internal/jsstrip"
 )
 
 // options is what main reads from the flags and newServer builds from,
@@ -851,8 +852,9 @@ func servedJS(std map[string][]byte) map[string][]byte {
 	for p, data := range std {
 		js[p] = data
 	}
-	js["deox_host.js"] = []byte(cgen.WebHost())
-	js["deox_test.js"] = []byte(cgen.WebTests())
+	// Without their comments, as deox web writes them (jsstrip).
+	js["deox_host.js"] = []byte(jsstrip.Strip(cgen.WebHost()))
+	js["deox_test.js"] = []byte(jsstrip.Strip(cgen.WebTests()))
 	return js
 }
 
@@ -885,7 +887,7 @@ func (s *server) hostJS(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
-	io.Copy(w, strings.NewReader(cgen.WebHost()))
+	io.Copy(w, strings.NewReader(jsstrip.Strip(cgen.WebHost())))
 }
 
 // testsJS is GET /api/deox_test.js: what runs a module of tests in the
@@ -898,7 +900,7 @@ func (s *server) testsJS(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
-	io.Copy(w, strings.NewReader(cgen.WebTests()))
+	io.Copy(w, strings.NewReader(jsstrip.Strip(cgen.WebTests())))
 }
 
 // health is GET /api/health, for whatever watches the service: "ok",
