@@ -641,9 +641,9 @@ fn join(parts: List[string], sep: string) -> string  // parts joined with sep be
 fn fields(s: string) -> Fields  // An iterator over the non-empty pieces of s between runs of ASCII white space: none for an empty or blank s.
 fn lines(s: string) -> List[string]  // The lines of s, each without its "\n" or "\r\n"; a final newline starts no empty line.
 fn trim_space(s: string) -> string  // s without leading and trailing ASCII whitespace.
-fn trim(s: string, cutset: string) -> string  // s without leading and trailing bytes from cutset.
-fn trim_prefix(s: string, prefix: string) -> string  // s without prefix at its start, or s; an empty prefix removes nothing.
-fn trim_suffix(s: string, suffix: string) -> string  // s without suffix at its end, or s; an empty suffix removes nothing.
+fn trim(s: string, cutset: string) -> string  // s without leading and trailing bytes from cutset. A part of s: no copy unless kept.
+fn trim_prefix(s: string, prefix: string) -> string  // s without prefix at its start, or s; an empty prefix removes nothing. A part of s: no copy unless kept.
+fn trim_suffix(s: string, suffix: string) -> string  // s without suffix at its end, or s; an empty suffix removes nothing. A part of s: no copy unless kept.
 fn starts_with(s: string, prefix: string) -> bool  // Whether s begins with the bytes of prefix; true for an empty prefix.
 fn ends_with(s: string, suffix: string) -> bool  // Whether s ends with the bytes of suffix; true for an empty suffix.
 fn contains(s: string, sub: string) -> bool  // Whether sub occurs in s; an empty sub occurs in every string.
@@ -698,9 +698,9 @@ fn (e: Error) message() -> string  // The error as lowercase text for NotFound, 
 ```text
 package path
 fn join(first: string, rest: ..string) -> string  // Joins elements with slashes: an empty one adds nothing, and an absolute one drops what came before it.
-fn base(p: string) -> string  // The last element of p; "/" for the root, "" for "".
-fn dir(p: string) -> string  // Everything but the last element; "." when there is none.
-fn ext(p: string) -> string  // The extension of the last element, with its dot; "" when none.
+fn base(p: string) -> string  // The last element of p; "/" for the root, "" for "". A part of p: no copy unless kept.
+fn dir(p: string) -> string  // Everything but the last element; "." when there is none. A part of p: no copy unless kept.
+fn ext(p: string) -> string  // The extension of the last element, with its dot; "" when none. A part of p: no copy unless kept.
 fn clean(p: string) -> string  // The shortest equivalent path: repeated slashes, . elements and .. elements folded away; "." for an empty result.
 ```
 
@@ -712,10 +712,10 @@ fn (f: mut Flags) string(name: string, short: string, default_: string, help: st
 fn (f: mut Flags) int(name: string, short: string, default_: int, help: string)  // A flag holding a decimal integer; short may be "".
 fn (f: mut Flags) bool(name: string, short: string, help: string)  // A flag that is false unless given; short may be "".
 fn (f: mut Flags) parse_or_exit(args: List[string])  // Parses, or prints the usage and exits: with 0 after --help, with 2 after an error.
-fn (f: Flags) get_string(name: string) -> string  // The value of a flag by its full name as text, whatever its type: what the arguments gave, else its default.
+fn (f: Flags) get_string(name: string) -> string  // The value of a flag by its full name as text, whatever its type: what the arguments gave, else its default. A part of f: no copy unless kept.
 fn (f: Flags) get_int(name: string) -> int  // The value of an int flag by its full name: what the arguments gave, else its default.
 fn (f: Flags) get_bool(name: string) -> bool  // The value of the bool flag declared under the full name `name`: what the arguments gave, else false.
-fn (f: Flags) rest() -> List[string]  // The arguments that were not flags, in order.
+fn (f: Flags) rest() -> List[string]  // The arguments that were not flags, in order. A part of f: no copy unless kept.
 ```
 
 <!-- std time -->
@@ -736,8 +736,8 @@ fn parse_duration(s: string) -> Duration?  // A signed duration in units h, m, s
 ```text
 package json // import "encoding/json"
 fn parse(s: string) -> Value!  // Parses a whole JSON text: one value, with only white space around it.
-fn (v: Value) get(key: string) -> Value?  // The member of an object, or None for anything else.
-fn (v: Value) at(i: int) -> Value?  // The element of an array, or None for anything else.
+fn (v: Value) get(key: string) -> Value?  // The member of an object, or None for anything else. A part of v: no copy unless kept.
+fn (v: Value) at(i: int) -> Value?  // The element of an array, or None for anything else. A part of v: no copy unless kept.
 fn (v: Value) as_string() -> string?  // A copy of the text of a String; None for any other kind of value, numbers included.
 fn (v: Value) as_number() -> float?  // The value of a Number; None for any other kind, including a String that holds digits.
 fn (v: Value) encode() -> string  // The JSON text for v, compact, with object keys sorted.
@@ -752,7 +752,7 @@ fn get(target: string) -> Response!  // GET with the default client. Uses net.
 fn post(target: string, content_type: string, body: string) -> Response!  // POST with the default client. Uses net.
 fn response(status: int, body: string) -> Response  // A response with the standard reason phrase for the status.
 fn listen_and_serve_fn[F: fn(Request) -> Response + shareable + copyable](addr: string, f: F) -> ()!  // listen_and_serve with a function as the handler. Uses net clock.
-fn (r: Request) path() -> string  // The decoded path of the target.
+fn (r: Request) path() -> string  // The decoded path of the target. A part of r: no copy unless kept.
 fn (r: Request) query(key: string) -> string?  // The first value of a query key.
 fn (r: Response) ok() -> bool  // Whether the status is 2xx.
 ```
