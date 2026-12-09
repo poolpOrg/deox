@@ -526,7 +526,7 @@ func (info *Info) keepNotes(fd *ast.FuncDecl, fn *types.Func) []Note {
 // the whole of what would be, `-> borrow T from p`.
 func (info *Info) lieNotes(fd *ast.FuncDecl, fn *types.Func) []Note {
 	sig := fn.Sig
-	if fd.ResultBorrow || fd.Result == nil || sig == nil || !sig.ResultBorrow || sig.From == "" {
+	if _, written := fd.Result.(*ast.BorrowType); written || fd.ResultMut || fd.Result == nil || sig == nil || !sig.ResultBorrow || sig.From == "" {
 		return nil
 	}
 	in, ok := info.Lies[fn]

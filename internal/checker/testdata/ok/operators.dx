@@ -136,7 +136,7 @@ fn (m: Matrix) index(i: int, j: int) -> borrow float {
 
 // index_mut, from a mut receiver, returns the place m[i, j] changes:
 // assigned, added to, passed by &.
-fn (m: mut Matrix) index_mut(i: int, j: int) -> borrow mut float {
+fn (m: mut Matrix) index_mut(i: int, j: int) -> mut float {
     assert(i < m.rows && j < m.cols, "matrix index out of range")
     return m.data[i * m.cols + j]
 }
@@ -173,7 +173,7 @@ struct Bins {
 
 fn (b: Bins) index(i: int) -> borrow List[int] => b.bins[i]
 
-fn (b: mut Bins) index_mut(i: int) -> borrow mut List[int] => b.bins[i]
+fn (b: mut Bins) index_mut(i: int) -> mut List[int] => b.bins[i]
 
 fn at(name: string, i: int) -> int {
     println(f"  {name}")

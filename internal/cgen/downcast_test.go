@@ -215,3 +215,138 @@ pub fn key(n: int) -> Thing => Key{ k: [1, 2, 3, 4], n: n }
 		t.Fatalf("LLVM generation: %v, want the @secret refusal for both", err)
 	}
 }
+
+// checkModule writes files under a fresh directory and checks it.
+func checkModule(t *testing.T, files map[string]string) *checker.Info {
+	t.Helper()
+	dir := t.TempDir()
+	for name, src := range files {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	info, errs := checker.CheckDir(checker.Config{StdRoot: "../../std"}, dir)
+	if len(errs) > 0 {
+		t.Fatalf("check: %v", errs[0])
+	}
+	return info
+}
+
+var finderFiles = map[string]string{
+	"deox.mod": "module example.com/finders\n",
+	"main.dx": `import "example.com/finders/keys"
+import "example.com/finders/shapes"
+
+fn label(v: shapes.Shape) -> string {
+    return match v as? shapes.Labeled {
+        Some(l) => l.label()
+        None    => "none"
+    }
+}
+
+fn main() {
+    let a: shapes.Shape = shapes.Sq{ s: 2 }
+    println(f"{label(a)} {label(shapes.make(3))} {label(keys.make(4))} {keys.own_label(keys.make(5))}")
+}
+`,
+	"shapes/shapes.dx": `pub interface Shape {
+    fn area() -> int
+}
+
+pub interface Labeled {
+    fn label() -> string
+}
+
+pub struct Sq {
+    pub s: int
+}
+
+pub fn (q: Sq) area() -> int => q.s * q.s
+
+pub fn (q: Sq) label() -> string => f"sq {q.s}"
+
+pub fn make(s: int) -> Shape => Sq{ s: s }
+`,
+	"keys/keys.dx": `import "example.com/finders/shapes"
+
+pub struct Key {
+    @secret
+    k: u64
+    pub n: int
+}
+
+pub fn (k: Key) area() -> int => k.n
+
+pub fn (k: Key) label() -> string => f"key {k.n}"
+
+pub fn make(n: int) -> shapes.Shape => Key{ k: 7, n: n }
+
+// keys reads its own Key, as as? Key may here.
+pub fn own_label(v: shapes.Shape) -> string {
+    return match v as? shapes.Labeled {
+        Some(l) => l.label()
+        None    => "none"
+    }
+}
+`,
+}
+
+// TestFinderAcrossUnits: x as? J reads a finder, the slot after tid,
+// from the interface's id and the asking package's to the type's table
+// for it (finderFn). Sq's tables are made in main's unit and in
+// shapes', and each unit makes Sq's finder with one case, Labeled's id.
+// keys.Key has a @secret field: its finder's case answers keys alone,
+// whose as? Key is allowed, and main, which is not its package, is
+// answered None.
+func TestFinderAcrossUnits(t *testing.T) {
+	info := checkModule(t, finderFiles)
+	units, err := GeneratePackages(info, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	labeled := "0x" + tidHex("example.com/finders/shapes.Labeled") + "ull"
+	finder := regexp.MustCompile(`(?s)static const void \*(dxi_\w*Sq\w*)\(uint64_t j, uint64_t pkg\) \{\n\t\(void\)pkg;\n\tswitch \(j\) \{\n(.*?)\t\}`)
+	finders := 0
+	for _, u := range units {
+		for _, m := range finder.FindAllStringSubmatch(u.C, -1) {
+			finders++
+			if strings.Count(m[2], "case ") != 1 || !strings.Contains(m[2], "case "+labeled+":") {
+				t.Errorf("%s: Sq's finder %s has the cases\n%s\nwant one, Labeled's id %s", u.Pkg.Path, m[1], m[2], labeled)
+			}
+		}
+		for _, m := range regexp.MustCompile(`(?s)static const void \*dxi_\w*Key\w*\(uint64_t j, uint64_t pkg\) \{(.*?)\n\}`).FindAllStringSubmatch(u.C, -1) {
+			if !strings.Contains(m[1], "pkg == 0x"+tidHex("#package(example.com/finders/keys)")+"ull ?") {
+				t.Errorf("%s: keys.Key's finder answers more than keys:%s", u.Pkg.Path, m[1])
+			}
+		}
+	}
+	if finders < 2 {
+		t.Errorf("Sq's finders: %d, want one in each unit that makes its tables", finders)
+	}
+}
+
+// TestNoFinderWithoutIfaceDowncast: a program with no x as? J has
+// tables as before, with no finder slot (hasFinders), byte for byte.
+func TestNoFinderWithoutIfaceDowncast(t *testing.T) {
+	files := map[string]string{}
+	for k, v := range finderFiles {
+		files[k] = v
+	}
+	files["main.dx"] = strings.Replace(files["main.dx"], "v as? shapes.Labeled", "v as? shapes.Sq", 1)
+	files["main.dx"] = strings.Replace(files["main.dx"], "Some(l) => l.label()", "Some(q) => q.label()", 1)
+	files["keys/keys.dx"] = strings.Replace(files["keys/keys.dx"], "v as? shapes.Labeled", "v as? Key", 1)
+	info := checkModule(t, files)
+	units, err := GeneratePackages(info, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range units {
+		if strings.Contains(u.C, "(*find)(uint64_t)") || strings.Contains(u.C, "dxi_") {
+			t.Errorf("%s has a finder, in a program with no as? to an interface", u.Pkg.Path)
+		}
+	}
+}

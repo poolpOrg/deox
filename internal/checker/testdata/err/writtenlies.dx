@@ -62,7 +62,7 @@ fn leftmost(n: borrow Node) -> borrow Node {
 
 // Allowed: index_mut's place in its receiver, and the hooks, which
 // their callers find by name.
-fn (b: mut Bins) index_mut(i: int) -> borrow mut List[int] => b.bins[i]
+fn (b: mut Bins) index_mut(i: int) -> mut List[int] => b.bins[i]
 fn (b: Bins) index(i: int) -> borrow List[int] => b.bins[i]
 fn (r: Rec) index(i: int) -> borrow string => r.tags[i]
 

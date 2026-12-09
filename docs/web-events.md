@@ -339,14 +339,12 @@ land:
   (`git merge-tree`) conflicts in std/ui/app.dx, run_wasi.dx, ui.dx and
   ui_test.dx, and in cmd/deox/ui_browser_test.go. Those are the files
   the main lane's listener rewrite touched, so the syntax lane would
-  rebuild the listener part on it rather than resolve them by hand:
-  - `listen_events` is told which names a handler wants whole;
-  - the EVENT record of such a name carries `x`, `y`, `offset_x`,
-    `offset_y`, `button`, the modifier keys, `dx` and `dy`;
-  - a reader of its own, `record_num`, reads them;
-  - the loop's `take` builds the event from the record.
-
-  `dom.event_fields` then goes.
+  rebuild the listener part on it rather than resolve them by hand.
+  A first port told `listen_events` which names were wanted whole and
+  had the loop build the event from numbers of its own; every page
+  paid for it, todo 1.3 to 2.1 KB gzipped. Step 1 below has the
+  handler read the event instead, and `dom.event_fields` is not
+  needed.
 - **#608's ownership changes since.** #1169 removed `own` where it is
   inferred in std/ui, so `on_event` and `on_pointer_down` drop theirs,
   as the branch's claim notes.
@@ -368,9 +366,32 @@ code that exists.
 
 ## How it would be built
 
-1. **The record, on main.** The syntax lane's branch, merged onto
-   main's queue of records: the numbers as fields of EVENT, read once.
-   Test: `TestUIEventsBrowser`, as on the branch.
+1. **The record, on main.** The syntax lane's branch, rebuilt onto
+   main's queue of records. `ui.on_event(name, f)` is a flag of the
+   element, `data-ui-on-NAME`, that holds a handler of the input's
+   kind, `Text`. std/ui listens for an event by every attribute with
+   a handler, so it hears the flag's name. The listener of a
+   `data-ui-on-` name hears the event NAME and writes it whole as the
+   record's value: a line of numbers, the key and the target's text.
+   `on_event`'s function reads that back into a `ui.Event`.
+
+   Where the pointer was in the element is measured from the box of
+   the nearest element around the target that has the flag, its
+   padding's corner (`getBoundingClientRect` and `clientLeft`). It is
+   not the event's `offsetX` and `offsetY`, which each browser reads
+   from another element: over a span inside the handler's element,
+   Firefox gave 0 where Chromium gave 1 (#1412's first CI run). So the
+   place is the handler's element's in every browser, whatever the
+   pointer is over inside it.
+
+   The loop, its records and `sends` are main's as they were. A page
+   that asks for no event has the same app.wasm for examples/web, and
+   examples/todo's is 6 bytes larger on both backends, from `events`
+   matching on the handler instead of the kind. ui_wasi.js is 367
+   bytes larger gzipped. The flag's name holds `-`, which an event's
+   name (must_name) may too, but no event is named `data-ui-on-...`.
+   Test: `TestUIEventsBrowser`, as on the branch, whose press on a
+   span inside the pad reads the place in the pad.
 2. **The defaults.** `ui.prevent`, `ui.prevent_keys` and `ui.stop`:
    attributes the patch list carries to the listener, which checks them
    during the dispatch. Test: a page whose Ctrl+S, arrows and Space

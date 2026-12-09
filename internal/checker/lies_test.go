@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/types"
 )
 
@@ -161,7 +162,7 @@ func TestLiesAgreeWithWritten(t *testing.T) {
 			continue
 		}
 		declared++
-		if !fn.Decl.ResultBorrow {
+		if _, written := fn.Decl.Result.(*ast.BorrowType); !written {
 			pkg := ""
 			if fn.Pkg != nil {
 				pkg = fn.Pkg.Path + " "

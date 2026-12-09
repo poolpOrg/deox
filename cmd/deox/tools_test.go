@@ -328,6 +328,41 @@ fn main() {
 	}
 }
 
+// TestFixBorrowMut checks that deox fix rewrites index_mut's result,
+// written -> borrow mut E before #608 step 11's part 6, as -> mut E,
+// and that the program then runs.
+func TestFixBorrowMut(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `struct Grid {
+    cells: List[float]
+}
+
+fn (g: Grid) index(i: int) -> borrow float => g.cells[i]
+
+fn (g: mut Grid) index_mut(i: int) -> borrow mut float => g.cells[i]
+
+fn main() {
+    let mut g = Grid{ cells: [1.0, 2.0] }
+    g[0] += 2.0
+    println(g[0])
+}
+`
+	want := strings.Replace(src, "-> borrow mut float", "-> mut float", 1)
+	path := filepath.Join(dir, "main.dx")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "fix", "main.dx"); code != 0 || !strings.Contains(out, "Write -> mut E") {
+		t.Errorf("deox fix: exit %d\n%s%s", code, out, errs)
+	}
+	if got, _ := os.ReadFile(path); string(got) != want {
+		t.Errorf("deox fix wrote\n%s\nwant\n%s", got, want)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "run", "main.dx"); code != 0 || out != "3\n" {
+		t.Errorf("deox run after the fix: exit %d\n%s%s", code, out, errs)
+	}
+}
+
 // TestScript checks that a file whose first line is #!/usr/bin/env deox
 // runs as a program, its arguments passed on, both executed through its
 // #! line and as `deox FILE.dx ARG...`.

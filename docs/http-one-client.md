@@ -1,10 +1,9 @@
 # One HTTP client on a server and in a page: a design sketch
 
 Status: built: way A, steps 1 to 3 of "How it would be built" are
-done. It answers the second gap the web
-persona's survey names, code that calls an HTTP API built once for a
-server and once for a page, with three ways to get there and a choice
-for the user, who chose A.
+done. It answers the second gap the web persona's survey names, code
+that calls an HTTP API built once for a server and once for a page,
+with three ways to get there and a choice for the user, who chose A.
 
 Issue: [#1102](https://github.com/poolpOrg/deox/issues/1102).
 

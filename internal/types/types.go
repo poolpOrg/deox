@@ -227,7 +227,7 @@ type Signature struct {
 	Variadic     bool // extern only: C's `...` after Params
 	Result       Type // nil means no value
 	ResultBorrow bool
-	// ResultMut marks -> borrow mut T, index_mut's result: a place in
+	// ResultMut marks -> mut T, index_mut's result: a place in
 	// its mut receiver, which the backends return as its address.
 	ResultMut bool
 	From      string
@@ -683,7 +683,7 @@ func typeString(t Type, long bool) string {
 		if t.Result != nil {
 			sb.WriteString(" -> ")
 			if t.ResultMut {
-				sb.WriteString("borrow mut ")
+				sb.WriteString("mut ")
 			} else if t.ResultBorrow && !IsArenaView(t.Result) {
 				// borrow Node and Option[borrow Node] say so themselves.
 				sb.WriteString("borrow ")

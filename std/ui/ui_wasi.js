@@ -206,8 +206,10 @@ export function apply_ops(mount, view) {
 // path, value and key; FOLLOW with url; HEARD with at; MOVED. seq orders
 // it with the messages commands send (next_seq), which come through
 // the program's channel, so that the loop takes both in the order they
-// came. Fields that a handler may ask of an event are added to EVENT's
-// record and read with a field reader of their own.
+// came. A name data-ui-on-NAME is on_event's flag: the event is NAME
+// and the record's value is the event whole (written). It has a listener of its own beside the
+// other one of the same event, each running in the order it was
+// added; a handled form is not sent by either.
 
 const EVENT = 1, FOLLOW = 2, HEARD = 3, MOVED = 4;
 let seq = 0;
@@ -253,9 +255,12 @@ function followed(ev, target) {
 // to their target, so that those that do not rise back (focus, blur)
 // are heard too.
 export function listen_events(mount, bell, name) {
-  hear(queue(bell), mount, name, (ev) => {
+  const whole = name.startsWith("data-ui-on-");
+  const heard = whole ? name.slice(11) : name;
+  hear(queue(bell), mount, heard, (ev) => {
     const target = ev.target;
-    if (name === "click") {
+    // A link is followed by one listener, the other's.
+    if (heard === "click" && !whole) {
       const url = followed(ev, target);
       if (url !== null) {
         // A link of the component's: the page's address changes and
@@ -266,15 +271,46 @@ export function listen_events(mount, bell, name) {
     }
     const path = path_to(mount, target);
     if (path !== null) {
-      put(bell, {
-        kind: EVENT, name, path,
-        value: typeof target.value === "string" ? target.value : "",
-        key: typeof ev.key === "string" ? ev.key : "",
-      });
+      const value = typeof target.value === "string" ? target.value : "";
+      const key = typeof ev.key === "string" ? ev.key : "";
+      put(bell, { kind: EVENT, name, path, value: whole ? written(mount, name, ev, value, key) : value, key });
     }
-    // A form that is handled is not also sent by the browser.
-    if (name === "submit") ev.preventDefault();
+    // A form that is handled is not also sent by the browser, whichever
+    // kind of handler hears it.
+    if (heard === "submit") ev.preventDefault();
   }, true);
+}
+
+// The event whole, as ui.dx's event_of reads it.
+// The place in the element is from the padding of the nearest element
+// around the target with the flag (data-ui-on-NAME, ui.on_event's),
+// from its box, not from offsetX and offsetY, which each browser reads
+// from another element.
+function written(mount, flag, ev, value, key) {
+  const n = (v) => (typeof v === "number" && isFinite(v) ? v : 0);
+  const mods = ev.ctrlKey | ev.shiftKey << 1 | ev.altKey << 2 | ev.metaKey << 3;
+  let e = ev.target;
+  while (e && e !== mount && !(e.nodeType === 1 && e.hasAttribute(flag))) e = e.parentNode;
+  let ox = 0, oy = 0;
+  if (e && e !== mount && typeof ev.clientX === "number") {
+    const r = e.getBoundingClientRect();
+    ox = ev.clientX - r.left - e.clientLeft;
+    oy = ev.clientY - r.top - e.clientTop;
+  }
+  // A wheel's turn in pixels: Firefox gives lines (deltaMode 1) where
+  // the others give pixels, and a page (2) now and then.
+  // A page across is the window's width, one down its height.
+  const line = ev.deltaMode === 1 ? lineHeight(e && e !== mount ? e : mount) : 1;
+  const ux = ev.deltaMode === 2 ? window.innerWidth : line, uy = ev.deltaMode === 2 ? window.innerHeight : line;
+  return [ev.clientX, ev.clientY, ox, oy, ev.button, mods, n(ev.deltaX) * ux, n(ev.deltaY) * uy].map(n).join(" ") + "\n" + key + "\n" + value;
+}
+
+// The height of a line of text in e, in pixels: its line-height, or,
+// when that is "normal", its font size times 1.2, what browsers take.
+function lineHeight(e) {
+  const s = getComputedStyle(e);
+  const h = parseFloat(s.lineHeight);
+  return isFinite(h) ? h : (parseFloat(s.fontSize) || 16) * 1.2;
 }
 
 // The window's events named name, for the command at.

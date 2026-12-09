@@ -39,6 +39,7 @@ pub fn add(a: int, b: int) -> int { return a + b }
 fn (p: mut Point) scale(k: f64) { p.x *= k; p.y *= k }
 fn consume(conn: own Connection)
 fn pick(a: Table, b: Table, k: Key) -> borrow Row from a
+fn (m: mut Grid) index_mut(i: int) -> mut f64 { }
 
 ---
 
@@ -101,10 +102,23 @@ fn pick(a: Table, b: Table, k: Key) -> borrow Row from a
       (parameter
         (identifier)
         (type_identifier)))
-    (borrow_modifier)
-    (type_identifier)
+    (borrow_type
+      (type_identifier))
     (from_clause
-      (identifier))))
+      (identifier)))
+  (function_declaration
+    (receiver
+      (parameter
+        (identifier)
+        (mode)
+        (type_identifier)))
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (block)))
 
 ====================
 functions on a type
@@ -890,8 +904,8 @@ fn leftmost(n: borrow Node) -> borrow Node {
         (identifier)
         (borrow_type
           (type_identifier))))
-    (borrow_modifier)
-    (type_identifier)
+    (borrow_type
+      (type_identifier))
     (block
       (expression_statement
         (return_expression

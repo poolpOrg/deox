@@ -4734,6 +4734,9 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 	fmt.Fprintf(&sb, "static void %s(dx_hdr *h) { %s *b = (%s *)h; %s dx_box_free(&b->hdr); }\n", dropName, box, box, g.dropStmt(concrete, "b->val"))
 	// tid: the concrete type, which x as? T compares (typeID).
 	entries := []string{g.tidC(g.typeID(types.KeyString(concrete)))}
+	if g.hasFinders() {
+		entries = append(entries, g.finderFn(concrete))
+	}
 	entries = append(entries, dropName)
 	for _, m := range it.Methods {
 		inst := g.methodInstance(concrete, m.Name, nil, nil)
