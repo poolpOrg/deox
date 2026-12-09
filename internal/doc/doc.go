@@ -724,7 +724,7 @@ func (b *builder) interfaceType(s *source, d *ast.InterfaceDecl) {
 	// An associated type is a name of the interface's own, not a type
 	// to link to.
 	for _, a := range d.AssocTypes {
-		p.tparams[a] = true
+		p.tparams[a.Name] = true
 	}
 	p.attrs(d.Attrs)
 	p.out = append(p.out, head...)
@@ -734,7 +734,12 @@ func (b *builder) interfaceType(s *source, d *ast.InterfaceDecl) {
 	} else {
 		p.text(" {\n")
 		for _, a := range d.AssocTypes {
-			p.text("    type " + a + "\n")
+			p.text("    type " + a.Name)
+			if len(a.Bounds) > 0 {
+				p.text(": ")
+				p.typeList(a.Bounds, " + ")
+			}
+			p.text("\n")
 		}
 		for _, m := range d.Methods {
 			doc := s.docAbove(m.At.Line)

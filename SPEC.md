@@ -784,6 +784,16 @@ element type and `x as? Iterator` are refused, with the bound as the
 fix: `fn f[I: Iterator](it: I)`. An interface fixes none of its own
 associated types; a type that implements it does.
 
+**An associated type may take a bound.** Written on the interface,
+`type Failure: Error`, it is met by the binding of every type that
+implements the interface, checked where the type is used for it, and
+every generic body over the interface has it: `S.Failure` is an
+`Error`, so `?` boxes one and `e.message()` calls through the bound,
+with no second type parameter. Written at a function, `where
+S.Failure: Error`, it is a bound that function alone asks, checked at
+each call against the type given for `S`. Markers bound one too:
+`type Msg: shareable + copyable`.
+
 **A `pub` declaration states its bounds; anything else has them
 inferred.** In a `pub` function, method or type, an unconstrained type
 parameter can only be moved: generic code may store, move and drop a

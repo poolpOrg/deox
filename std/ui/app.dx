@@ -28,7 +28,7 @@
 ///         return ui.button([ui.on_click(More)], [ui.text(f"{c.n}")])
 ///     }
 pub interface App {
-    type Msg  /// What an event or a command sends the component.
+    type Msg: shareable + copyable  /// What an event or a command sends the component: it crosses the loop's channel.
 
     /// Changes the state for m, and returns what must happen besides.
     @noblock fn update(mut, m: Msg) -> Cmd[Msg]

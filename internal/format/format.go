@@ -622,7 +622,11 @@ func (p *printer) decl(d ast.Decl) {
 			p.indent++
 			p.lastLine = d.At.Line
 			for _, a := range d.AssocTypes {
-				p.item(d.At.Line+1, d.At.Line+1, "type "+a)
+				s := "type " + a.Name
+				if len(a.Bounds) > 0 {
+					s += ": " + p.boundList(a.Bounds)
+				}
+				p.item(d.At.Line+1, d.At.Line+1, s)
 			}
 			for _, m := range d.Methods {
 				p.begin(m.At.Line)

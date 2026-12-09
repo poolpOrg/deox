@@ -164,8 +164,14 @@ func TestFString(t *testing.T) {
 func TestInterfaceReceiverMode(t *testing.T) {
 	f := parseOK(t, "interface It { type Item\n fn next(mut) -> Option[Item] }")
 	d := f.Decls[0].(*ast.InterfaceDecl)
-	if len(d.AssocTypes) != 1 || d.AssocTypes[0] != "Item" {
-		t.Fatalf("assoc types: %v", d.AssocTypes)
+	if len(d.AssocTypes) != 1 || d.AssocTypes[0].Name != "Item" || len(d.AssocTypes[0].Bounds) != 0 {
+		t.Fatalf("assoc types: %s", ast.Sprint(d))
+	}
+	// type Failure: Error + Formattable, a bound on an associated type
+	// (#1441).
+	bd := parseOK(t, "interface Sender { type Failure: Error + Formattable\n fn send() -> Result[int, Failure] }").Decls[0].(*ast.InterfaceDecl)
+	if len(bd.AssocTypes) != 1 || bd.AssocTypes[0].Name != "Failure" || len(bd.AssocTypes[0].Bounds) != 2 {
+		t.Fatalf("a bounded associated type: %s", ast.Sprint(bd))
 	}
 	m := d.Methods[0]
 	if m.Receiver == nil || m.Receiver.Mode != ast.Mut || len(m.Params) != 0 {
@@ -704,7 +710,7 @@ func TestDeclarationWords(t *testing.T) {
 		t.Fatalf("struct Token: %s", ast.Sprint(st))
 	}
 	in := f.Decls[4].(*ast.InterfaceDecl)
-	if len(in.AssocTypes) != 1 || in.AssocTypes[0] != "Item" || len(in.Methods) != 1 || in.Methods[0].Name != "type" {
+	if len(in.AssocTypes) != 1 || in.AssocTypes[0].Name != "Item" || len(in.Methods) != 1 || in.Methods[0].Name != "type" {
 		t.Fatalf("interface Typed: %s", ast.Sprint(in))
 	}
 	if m := f.Decls[6].(*ast.FuncDecl); m.Name != "type" || m.Receiver == nil {

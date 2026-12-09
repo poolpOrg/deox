@@ -6,9 +6,9 @@
 import "net/http"
 
 // What a library writes to read a URL with any client. The client's
-// error is boxed into Error by ?: an associated type takes no bound
-// today, so its type is named as E, which Error bounds.
-fn fetch[S: http.Sender, E: Error](s: S, url: string) -> Result[string, Error] where S.Failure == E {
+// error is boxed into Error by ?: Sender's Failure is bounded by Error
+// (#1441), so S.Failure is one.
+fn fetch[S: http.Sender](s: S, url: string) -> Result[string, Error] {
     let resp = s.send(http.request("GET", url, "")?)?
     return Ok(f"{resp.status} {resp.body}")
 }

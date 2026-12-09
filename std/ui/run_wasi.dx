@@ -178,16 +178,16 @@ fn launch[M](cmd: Cmd[M], ch: chan Sent[M], bell: js.Value, subs: mut List[fn() 
 /// An event is handled by the element it happened in and then by each
 /// element around it, as it rises. A form whose submit is handled is
 /// not also sent by the browser.
-pub fn run[A: App, M: shareable + copyable](mount: dom.Element, state: A) -> A where A.Msg == M {
-    let nothing: Cmd[M] = none()
+pub fn run[A: App](mount: dom.Element, state: A) -> A {
+    let nothing: Cmd[A.Msg] = none()
     return start(mount, state, nothing)
 }
 
 /// run, with a command to begin with: what the component asks for
 /// before any message, a first request, the window's events to hear.
-pub fn start[A: App, M: shareable + copyable](mount: dom.Element, state: A, first: Cmd[M]) -> A where A.Msg == M {
+pub fn start[A: App](mount: dom.Element, state: A, first: Cmd[A.Msg]) -> A {
     let mut s = state
-    let ch = chan Sent[M](256)
+    let ch = chan Sent[A.Msg](256)
     let bell = js.global().get("EventTarget").new([js.Value][][..]) or panic("ui: the page has no EventTarget")
     let mut rings = js.events(bell.copy(), "ring", 1)
     let mut tree = s.view()
@@ -196,8 +196,8 @@ pub fn start[A: App, M: shareable + copyable](mount: dom.Element, state: A, firs
     let mut ops = ops_for(mount.value())
     // The first command starts before the first render, so that what it
     // asks of an element (ui.focus) is done once that render is shown.
-    let mut subs = [fn() -> M][]
-    let mut routes = [fn(string) -> M][]
+    let mut subs = [fn() -> A.Msg][]
+    let mut routes = [fn(string) -> A.Msg][]
     let mut stopped = launch(first, ch, bell, &subs, &routes)
     ops.show(tree)
     // The events listened for, for as long as the loop runs.
@@ -210,7 +210,7 @@ pub fn start[A: App, M: shareable + copyable](mount: dom.Element, state: A, firs
         // The queue, or the bell when the queue is empty: the wait is
         // the page's, a promise, and the page goes on meanwhile. The
         // bell also rings at the frame a render waits for.
-        let mut pending = [In[M]][]
+        let mut pending = [In[A.Msg]][]
         while pending.len() == 0 && !(dirty && ops.framed()) {
             if !take(ch, bell, &pending) { discard rings.next() }
         }
@@ -230,9 +230,9 @@ pub fn start[A: App, M: shareable + copyable](mount: dom.Element, state: A, firs
             // of events in one turn made quadratic, and a loop that owns
             // each in turn costs a page more code than this one.
             let taken = pending
-            pending = [In[M]][]
+            pending = [In[A.Msg]][]
             for k in 0..taken.len() {
-                let mut msgs = [M][]
+                let mut msgs = [A.Msg][]
                 match taken[k] {
                     Event(name, path, text, key) => {
                         // The listener's path starts at mount, whose
