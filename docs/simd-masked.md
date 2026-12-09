@@ -299,12 +299,18 @@ reasons:
      about as many instructions and vector loads as before (372 and 74
      before, 362 and 73 after, on C), but 48 of the loads now read its
      own frame, where 25 did: the copies of the keys and powers that
-     #1381 made. Built without the wipes, the loop is the same, so the
-     wipes are not the cause. Whether those loads are what costs more,
-     and why, is not yet known (#1459). Seal at those lengths moves by
-     4% or less. The exception is AES-128 `seal` at 1 MiB on LLVM, from
-     192,096 to 215,216, where `seal_to` goes from 192,022 to 190,285.
-     That is not explained yet.
+     #1381 made. Built without the wipes, the loop has the same
+     instructions, yet the slowdown goes: AES-128 `open` at 16 KiB on C
+     takes 3,488 cycles, against 4,047 with them and 3,535 before #1381,
+     and at 1 MiB 204,496 against 235,267. Most of it goes with the wipe
+     of the block alone (3,544 and 203,769), and less with the wipes of
+     the keys and powers alone (3,712 and 217,648); the LLVM build
+     follows the same order. These were timed on 2026-12-09 under the
+     same gate, the minimum of five at a load of 2.3 to 3.6. How a wipe
+     after the loop slows the loop is not yet known (#1459). Seal at
+     those lengths moves by 4% or less. The exception is AES-128 `seal`
+     at 1 MiB on LLVM, from 192,096 to 215,216, where `seal_to` goes
+     from 192,022 to 190,285. That is not explained yet.
 
 ## What was not built
 

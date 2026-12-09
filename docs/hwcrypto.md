@@ -1489,16 +1489,22 @@ take, the figures move by 3.2% at most.
 - **16 KiB and 1 MiB:** `seal_to` is 1.09 to 1.23 times OpenSSL,
   within 4% of where it was before #1381. What is left there is the
   cost of each turn's instructions (step 3).
-- **Open at 16 KiB and 1 MiB is slower after #1381:** AES-128 `open`
-  and `open_to` by 5 to 16%, AES-256's by 1 to 10%. On C, AES-128
-  `open` goes from 3,520 to 4,023 cycles at 16 KiB (+14%) and from
-  209,045 to 235,484 at 1 MiB (+13%). These lengths are whole turns,
-  so it is open512 itself (#1459). Its turn loop has about as many
-  instructions and vector loads as before (372 and 74 before, 362 and 73
-  after, on C), but 48 of the loads now read its own frame, where 25
-  did: the copies of the keys and powers that #1381 made. Built without
-  the wipes, the loop is the same, so the wipes are not the cause.
-  Whether those loads are what costs more, and why, is not yet known
+- **Open at 16 KiB and 1 MiB is slower after #1381:** AES-128 `open` and
+  `open_to` by 5 to 16%, AES-256's by 1 to 10%. On C, AES-128 `open`
+  goes from 3,520 to 4,023 cycles at 16 KiB (+14%) and from 209,045 to
+  235,484 at 1 MiB (+13%). These lengths are whole turns, so it is
+  open512 itself (#1459). Its turn loop has about as many instructions
+  and vector loads as before (372 and 74 before, 362 and 73 after, on
+  C), but 48 of the loads now read its own frame, where 25 did: the
+  copies of the keys and powers that #1381 made. Built without the
+  wipes, the loop has the same instructions, yet the slowdown goes:
+  AES-128 `open` at 16 KiB on C takes 3,488 cycles, against 4,047 with
+  them and 3,535 before #1381, and at 1 MiB 204,496 against 235,267.
+  Most of it goes with the wipe of the block alone (3,544 and 203,769),
+  and less with the wipes of the keys and powers alone (3,712 and
+  217,648); the LLVM build follows the same order. These were timed on
+  2026-12-09 under the same gate, the minimum of five at a load of 2.3
+  to 3.6. How a wipe after the loop slows the loop is not yet known
   (#1459). Seal at those lengths moves by 4% or less. The exception is
   AES-128 `seal` at 1 MiB on LLVM, from 192,096 to 215,216, where
   `seal_to` goes from 192,022 to 190,285. That is not explained yet.
