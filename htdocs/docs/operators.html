@@ -175,7 +175,7 @@ outside a string or a comment, and the error for <code>a**p</code> says to write
 <p>A user type gets <code>a[i]</code>, and <code>a[i, j]</code> with any number of indices,
 through two methods of fixed shapes:</p>
 <pre class="code">fn (m: T) index(i: I, j: J) -&gt; borrow E
-fn (m: mut T) index_mut(i: I, j: J) -&gt; borrow mut E</pre>
+fn (m: mut T) index_mut(i: I, j: J) -&gt; mut E</pre>
 <p><code>index</code> is a returned borrow of today (§2.9), derived from the
 receiver: <code>m[i, j]</code> reads, and a <code>let e = m[i, j]</code> borrows from <code>m</code> as
 <code>let v = xs[i]</code> borrows from a list. <code>index_mut</code> is the one new thing:
@@ -189,7 +189,7 @@ pub fn (m: Matrix) index(i: int, j: int) -&gt; borrow float {
     return m.data[i * m.cols + j]
 }
 
-pub fn (m: mut Matrix) index_mut(i: int, j: int) -&gt; borrow mut float {
+pub fn (m: mut Matrix) index_mut(i: int, j: int) -&gt; mut float {
     assert(i &lt; m.rows &amp;&amp; j &lt; m.cols, "matrix index out of range")
     return m.data[i * m.cols + j]
 }
@@ -204,7 +204,7 @@ m[0, 1] = 2.5
 m[1, 1] += m[0, 1]                       // the right side first, then one index_mut</pre>
 <p>Why this is safe without new lifetimes:</p>
 <ul>
-<li>A <code>borrow mut E</code> result is never bound to a name. It is used where a
+<li>A <code>mut E</code> result is never bound to a name. It is used where a
 place is wanted, in the one statement that indexes, and is gone at
 the end of it, as the place <code>m[k]</code> of a built-in <code>Map</code> is (§8.2).
 <code>let e = m[i, j]</code> calls <code>index</code>, not <code>index_mut</code>.</li>
@@ -285,7 +285,7 @@ error: cannot index Matrix; a method fn (m: Matrix) index(i: int) -&gt;
        borrow E defines m[i] on it
 error: Matrix has index but no index_mut, so m[i, j] is read and not
        assigned; declare fn (m: mut Matrix) index_mut(i: int, j: int)
-       -&gt; borrow mut float
+       -&gt; mut float
 error: decimal.Decimal is not a ring: its add returns
        Result[decimal.Decimal, decimal.Error], and an operator returns
        the type itself; call the method and handle the result, a.add(b)?</pre>
@@ -410,6 +410,11 @@ without <code>index</code> or disagreeing with it, a change through <code>ref</c
 <code>ordered_map_index</code> in std/prelude. SPEC §2.9, §3.1 and §8.2 and
 SYNTAX.md §5 and §14 say the rule. The tree-sitter grammar reads
 <code>-&gt; borrow mut</code>.</p>
+<p>Since #608 step 11's part 6 the result is written <code>-&gt; mut E</code>, as
+SYNTAX.md §5 has it: the place in the receiver, not a borrow.
+<code>-&gt; borrow mut E</code> is an error whose fix, <code>deox fix</code>, takes <code>borrow</code>
+out (err/borrowmut.dx); the checker, the backends and the grammar
+read <code>-&gt; mut E</code>.</p>
 </li>
 <li>
 <p><strong>The named powers.</strong> <code>T.pow</code>, <code>checked_pow</code>, <code>wrapping_pow</code> and
@@ -574,7 +579,7 @@ stays easy to read is unclear.</li>
 <code>List[Vec3]</code> could be allowed too, where today it is refused for
 reading its target twice.</li>
 <li>**Returned mutable borrows beyond <code>index_mut</code>.** The rule is general;
-a <code>get_mut</code> that returns <code>borrow mut Option[V]</code> is the next candidate.</li>
+a <code>get_mut</code> that returns <code>mut Option[V]</code> is the next candidate.</li>
 <li>**A user type's <code>div</code> as a field's.** By the rule of step 6 a type
 with <code>div</code> is a field, and <code>bigint.Int</code> had one, which truncated: an
 algorithm correct over a field gave wrong answers over it, as over

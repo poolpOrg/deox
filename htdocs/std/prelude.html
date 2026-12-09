@@ -206,7 +206,7 @@ target has, and to a loop over the lanes where it has none.</p>
 <li><a href="#OrderedMap.clear"><code>pub fn (m: mut OrderedMap[K, V]) clear()</code></a></li>
 <li><a href="#OrderedMap.get"><code>pub fn (m: OrderedMap[K, V]) get(k: K) -&gt; borrow Option[V]</code></a></li>
 <li><a href="#OrderedMap.index"><code>pub fn (m: OrderedMap[K, V]) index(k: K) -&gt; borrow V</code></a></li>
-<li><a href="#OrderedMap.index_mut"><code>pub fn (m: mut OrderedMap[K, V]) index_mut(k: K) -&gt; borrow V</code></a></li>
+<li><a href="#OrderedMap.index_mut"><code>pub fn (m: mut OrderedMap[K, V]) index_mut(k: K) -&gt; mut V</code></a></li>
 <li><a href="#OrderedMap.contains"><code>pub fn (m: OrderedMap[K, V]) contains(k: K) -&gt; bool</code></a></li>
 <li><a href="#OrderedMap.update"><code>pub fn (m: mut OrderedMap[K, V]) update(k: K, f: fn(mut V)) -&gt; bool</code></a></li>
 <li><a href="#OrderedMap.upsert"><code>pub fn (m: mut OrderedMap[K, V]) upsert(k: K, init: V, f: fn(mut V))</code></a></li>
@@ -963,7 +963,7 @@ panics; get(k) is the lookup that may miss.</p>
 </div>
 <h4 id="OrderedMap.index_mut"><a href="#OrderedMap.index_mut">fn (OrderedMap) index_mut</a></h4>
 <div class="method">
-<pre>pub fn (m: mut <a href="#OrderedMap">OrderedMap</a>[K, V]) index_mut(k: K) -&gt; borrow V</pre>
+<pre>pub fn (m: mut <a href="#OrderedMap">OrderedMap</a>[K, V]) index_mut(k: K) -&gt; mut V</pre>
 <p>The value of k, to change in place: m[k] = v, m[k] += 1 and
 m[k].push(x). A key that is absent panics, where a Map&#39;s m[k] = v
 inserts; insert(k, v) adds a key.</p>
