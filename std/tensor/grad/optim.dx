@@ -128,7 +128,7 @@ fn (o: mut Sgd[B]) move_param(g: mut Tape[B], i: int, d: B.Array, lr: B.Elem, mu
 
 /// The velocity kept for a parameter, or None before its first step
 /// with a momentum.
-pub fn (o: Sgd[B]) velocity_of(v: Var) -> borrow B.Array? {
+pub fn (o: Sgd[B]) velocity_of(v: Var) -> B.Array? {
     if v.index < o.velocity.len() { return o.velocity[v.index] }
     return None
 }
@@ -224,14 +224,14 @@ pub fn (o: Adam[B]) steps() -> int => o.t
 
 /// The first moment kept for a parameter, or None before its first
 /// step.
-pub fn (o: Adam[B]) first_moment(v: Var) -> borrow B.Array? {
+pub fn (o: Adam[B]) first_moment(v: Var) -> B.Array? {
     if v.index < o.m.len() { return o.m[v.index] }
     return None
 }
 
 /// The second moment kept for a parameter, or None before its first
 /// step.
-pub fn (o: Adam[B]) second_moment(v: Var) -> borrow B.Array? {
+pub fn (o: Adam[B]) second_moment(v: Var) -> B.Array? {
     if v.index < o.v.len() { return o.v[v.index] }
     return None
 }

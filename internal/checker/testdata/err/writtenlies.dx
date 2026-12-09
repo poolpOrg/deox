@@ -2,9 +2,10 @@
 // refused (#608 step 11, part 3b): the signature takes the same borrow
 // from the body, and deox fix takes the words out. Each case where the
 // word stays allowed sits beside one that is refused: the rule does not
-// reach a generic function, a method of a generic type, a slice, what an
-// arena made, index_mut's place, a hook, a result read through a
-// handle, a trivial result (part 7), or a cycle of calls.
+// reach what an arena made, index_mut's place, a hook, a result read
+// through a handle, a trivial result (part 7), or a cycle of calls. A
+// generic function and a method of a generic type lend what their body
+// says since part 5, and a slice is -> []T since part 4.
 
 struct Rec {
     name: string
@@ -32,9 +33,9 @@ struct Bins {
 
 // Refused: a part of the one borrowed parameter, the receiver, or the
 // parameter from names.
-fn name_of(r: Rec) -> borrow string => r.name              // ERROR "name_of returns a part of r, as its body says at line 35: -> borrow string says it again; write -> string"
+fn name_of(r: Rec) -> borrow string => r.name              // ERROR "name_of returns a part of r, as its body says at line 36: -> borrow string says it again; write -> string"
 fn pick(a: Rec, b: Rec) -> borrow string from b => b.name  // ERROR "-> borrow string from b says it again; write -> string"
-fn (r: Rec) first() -> borrow string {                     // ERROR "first returns a part of r, as its body says at line 38"
+fn (r: Rec) first() -> borrow string {                     // ERROR "first returns a part of r, as its body says at line 39"
     return r.tags[0]
 }
 // A constant owns nothing: the result lies in r all the same.
@@ -43,11 +44,11 @@ fn tag_or(r: Rec, i: int) -> borrow string {  // ERROR "tag_or returns a part of
     return r.tags[i]
 }
 
-// Allowed: a generic function.
-fn label_of[T](b: Box[T]) -> borrow string => b.label
+// Refused since part 5: a generic function, and a method of a generic
+// type, lend what their body says.
+fn label_of[T](b: Box[T]) -> borrow string => b.label  // ERROR "label_of returns a part of b, as its body says at line 49"
 
-// Allowed: a method of a generic type.
-fn (b: Box[T]) label() -> borrow string => b.label
+fn (b: Box[T]) label() -> borrow string => b.label  // ERROR "label returns a part of b, as its body says at line 51"
 
 // Allowed: a slice.
 fn tail(xs: []string) -> []string => xs[1..]

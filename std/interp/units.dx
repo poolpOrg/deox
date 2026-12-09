@@ -45,7 +45,7 @@ pub fn clamped_in[X: unit, Y: unit](xs: []float[X], ys: []float[Y], d0: float[Y 
 }
 
 /// The interpolant without units.
-pub fn (p: PiecewiseIn[X, Y]) plain() -> borrow Piecewise => p.inner
+pub fn (p: PiecewiseIn[X, Y]) plain() -> Piecewise => p.inner
 
 /// The value at x.
 pub fn (p: PiecewiseIn[X, Y]) at(x: float[X]) -> float[Y] => p.inner.at(x as float) as float[Y]

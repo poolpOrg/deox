@@ -587,8 +587,8 @@ fn (l: mut List[T]) push(x: own T)  // Appends x, in constant time amortised.
 fn (l: mut List[T]) pop() -> Option[T]  // Removes and returns the last element.
 fn (l: List[T]) get(i: int) -> borrow Option[T]  // The element at i, borrowed from the list; None when i is len() or more.
 fn (l: List[T]) len() -> int  // The number of elements.
-fn (l: List[T]) first() -> borrow Option[T]  // The first element.
-fn (l: List[T]) last() -> borrow Option[T]  // The last element.
+fn (l: List[T]) first() -> Option[T]  // The first element. Lent from l: used while l stays, not kept.
+fn (l: List[T]) last() -> Option[T]  // The last element. Lent from l: used while l stays, not kept.
 fn (l: mut List[T]) insert(i: int, x: T)  // Inserts x at i, shifting the rest up; i may be len(). Keeps x.
 fn (l: mut List[T]) remove(i: int) -> T  // Removes and returns the element at i, shifting the rest down.
 fn (l: List[T]) contains(x: T) -> bool  // Whether some element equals x by `==`, searching from the front: a linear scan.

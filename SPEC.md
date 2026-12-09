@@ -64,10 +64,12 @@ steps 11 and 12. Of step 11, a value result that the body returns as a
 part of a parameter takes the borrow with nothing written, and a
 written `-> borrow T`, or `from p`, that the body says is refused, with
 the fix that takes the words out; they stay written where the rule
-does not reach yet: a generic function or a method of a generic type,
-a trivial result, a result read through a handle, a hook, and
-a cycle of calls (docs/borrowed-results.md). A slice is a result,
-`-> []T`, with `borrow` not written: its type says it. Where this section and the code disagree, this section
+does not reach yet: a trivial result, a result read through a handle,
+a hook, a function with no body, and a cycle of calls
+(docs/borrowed-results.md). A slice is a result,
+`-> []T`, with `borrow` not written: its type says it; a resource or a
+type parameter's result that is a part of a borrowed parameter is lent,
+with nothing written. Where this section and the code disagree, this section
 is the target and the code is the debt. Lists and maps already keep
 their buffers as §2.2 says, counted and copied on the first change
 through a shared one. Values are copied implicitly where they are
@@ -547,10 +549,14 @@ it.
 
 #### Results
 
-A function returns a value or a resource, never a borrow. Reading an
-element out of a list, `xs.get(i)`, returns a value: semantically a
-copy, in practice an increment, which the compiler removes where the
-result is used before anything could change `xs`.
+A function returns a value or a resource, and never says it returns a
+borrow. Reading an element out of a list, `xs.get(i)`, returns a value:
+semantically a copy, in practice an increment, which the compiler
+removes where the result is used before anything could change `xs`. A
+result that is a part of a parameter the function borrows, and is a
+resource or of a type parameter, is lent to the caller for as long as
+it is used, the parameter unchanged meanwhile; the body says which
+parameter, as for a value.
 
 The one exception is the place an assignment changes: `m[i] = x` and
 `m[i].field = x` on a type that defines `index_mut` (§3.1) reach a

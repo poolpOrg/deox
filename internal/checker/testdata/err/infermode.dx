@@ -18,7 +18,7 @@ fn stores(c: Conn) -> Holder => Holder{ c: c }
 
 fn reads(c: Conn) -> int => c.id
 
-fn parts(h: Holder) -> Conn => h.c  // ERROR "cannot return a borrow of parameter h as an owned value"
+fn parts(h: Holder) -> Conn => h.c  // lent: a part of h (#608 step 11, part 5)
 
 fn main() {
     let a = Conn{ id: 1 }

@@ -150,7 +150,7 @@ func WriteBrief(w io.Writer, p *Package, names []string) error {
 			case *Value:
 				brief(&sb, "", it.Decl, it.Doc, "", "", nil)
 			case *Func:
-				brief(&sb, "", it.Decl, it.Doc, it.Lies, it.Uses, it.Asks, it.Keeps...)
+				brief(&sb, "", it.Decl, it.Doc, liesNote(it), it.Uses, it.Asks, it.Keeps...)
 			case *Type:
 				if it.Kind == "" {
 					sb.WriteString("// methods on " + it.Name + "\n")
@@ -158,7 +158,7 @@ func WriteBrief(w io.Writer, p *Package, names []string) error {
 					brief(&sb, "", it.Summary, it.Doc, "", "", nil)
 				}
 				for _, m := range it.Methods {
-					brief(&sb, textIndent, m.Decl, m.Doc, m.Lies, m.Uses, m.Asks, m.Keeps...)
+					brief(&sb, textIndent, m.Decl, m.Doc, liesNote(m), m.Uses, m.Asks, m.Keeps...)
 				}
 			default:
 				return fmt.Errorf("doc: cannot print an item of type %T", it)
@@ -179,7 +179,7 @@ func brief(sb *strings.Builder, indent string, d Decl, doc, lies, uses string, a
 	sb.WriteString(indent + strings.TrimPrefix(lastLine(d.String()), "pub "))
 	s := FirstSentence(doc)
 	if lies != "" {
-		s = strings.TrimSpace(s + " " + capital(liesNote(lies)) + ".")
+		s = strings.TrimSpace(s + " " + capital(lies) + ".")
 	}
 	if len(asks) > 0 {
 		s = strings.TrimSpace(s + " " + capital(checker.AsksWord) + " " + strings.Join(asks, ", ") + ".")
@@ -200,8 +200,8 @@ func brief(sb *strings.Builder, indent string, d Decl, doc, lies, uses string, a
 // something.
 func usesNote(f *Func) string {
 	var notes []string
-	if f.Lies != "" {
-		notes = append(notes, liesNote(f.Lies))
+	if note := liesNote(f); note != "" {
+		notes = append(notes, note)
 	}
 	if len(f.Asks) > 0 {
 		notes = append(notes, checker.AsksWord+" "+strings.Join(f.Asks, ", "))
@@ -218,17 +218,27 @@ func usesNote(f *Func) string {
 	return "  // " + strings.Join(notes, "; ")
 }
 
-// liesNote is what a listing says of a function whose value result is
-// a part of the parameter p by its body: the cost `-> borrow T` used to
-// tell, beside a signature that says -> T (#608 step 11).
-func liesNote(p string) string {
-	return "a part of " + p + ": no copy unless kept"
+// liesNote is what a listing says of a function whose result is a
+// part of a parameter by its body, beside a signature that says -> T
+// (#608 step 11): of a value, the cost `-> borrow T` used to tell; of
+// a resource or a type parameter's, that it is lent (part 5).
+func liesNote(f *Func) string {
+	switch {
+	case f.Lies == "":
+		return ""
+	case f.Lent:
+		return "lent from " + f.Lies + ": used while " + f.Lies + " stays, not kept"
+	}
+	return "a part of " + f.Lies + ": no copy unless kept"
 }
 
 // liesLine says it as a sentence of the function's doc.
 func liesLine(f *Func) string {
-	if f.Lies == "" {
+	switch {
+	case f.Lies == "":
 		return ""
+	case f.Lent:
+		return "Its result is lent from " + f.Lies + ", read from its body: a caller uses it while " + f.Lies + " stays as it is, and does not keep or move it."
 	}
 	return "Its result is a part of " + f.Lies + ", read from its body: a caller reads it where it lies, with no copy unless it keeps it."
 }

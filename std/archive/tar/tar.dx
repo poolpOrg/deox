@@ -1016,7 +1016,7 @@ pub fn (w: Writer[W]) failure() -> string => w.why
 
 /// The writer the archive goes to: how a program that built an
 /// archive in memory reads it back.
-pub fn (w: Writer[W]) sink() -> borrow W => w.dst
+pub fn (w: Writer[W]) sink() -> W => w.dst
 
 /// Writes one whole member: the header, with its size set to the
 /// length of data, and data.

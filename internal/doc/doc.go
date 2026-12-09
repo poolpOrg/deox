@@ -123,6 +123,10 @@ type Func struct {
 	// the cost the word used to tell. Empty when the result is written
 	// -> borrow T, is not such a part, or the package was not checked.
 	Lies string
+	// Lent says the result is a resource or a type parameter's, lent
+	// from Lies (#608 step 11, part 5): a caller uses it while that
+	// parameter stays as it is, and does not keep it.
+	Lent bool
 }
 
 // Type is a struct, an enum, an interface or a named type, with the
@@ -259,6 +263,7 @@ func (b *builder) uses(dir string) {
 	keeps := map[string][]string{}
 	asks := map[string][]string{}
 	lies := map[string]string{}
+	lent := map[string]bool{}
 	for fn, fc := range info.Caps.Funcs {
 		if fn.Pkg == nil || fn.Decl == nil || abs(fn.Pkg.Dir) != want {
 			continue
@@ -279,8 +284,9 @@ func (b *builder) uses(dir string) {
 		}
 		keeps[key] = names
 		asks[key] = info.Asks(fn)
-		if in, ok := info.Lies[fn]; ok && fn.LiesInferred && fn.Sig != nil && in.Param == fn.Sig.From {
+		if in, ok := info.Lies[fn]; ok && (fn.LiesInferred || fn.LiesLent) && fn.Sig != nil && in.Param == fn.Sig.From {
 			lies[key] = in.Param
+			lent[key] = fn.LiesLent
 		}
 	}
 	set := func(f *Func) {
@@ -294,6 +300,7 @@ func (b *builder) uses(dir string) {
 		f.Keeps = keeps[key]
 		f.Asks = asks[key]
 		f.Lies = lies[key]
+		f.Lent = lent[key]
 	}
 	for _, f := range b.pkg.Funcs {
 		set(f)

@@ -187,14 +187,18 @@ func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
 		// The modes first: an error that makes a parameter kept asks
 		// nothing more of the parameter's type (learnModes).
 		learned := c.learnModes(fd, m.errors)
-		if c.learn(fd, params, m.errors) {
-			learned = true
-		}
-		if c.unkeepValues(fd) {
-			learned = true
-		}
+		// A result the body lends asks nothing of its type: the round
+		// that learns it is checked again before any bound it asked,
+		// T: copyable for a copy, is learned (lies.go, part 5).
 		if c.learnLie(fd) {
 			learned = true
+		} else {
+			if c.learn(fd, params, m.errors) {
+				learned = true
+			}
+			if c.unkeepValues(fd) {
+				learned = true
+			}
 		}
 		if !learned {
 			if c.cfg.recheck == nil {

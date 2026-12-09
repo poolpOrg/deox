@@ -811,7 +811,7 @@ pub fn (w: mut Writer[W]) end() -> ()! {
 
 /// The writer the archive goes to: how a program that built an
 /// archive in memory reads it back.
-pub fn (w: Writer[W]) sink() -> borrow W => w.dst
+pub fn (w: Writer[W]) sink() -> W => w.dst
 
 /// Ends the archive: a member still open is ended, then the central
 /// directory is written, with the ZIP64 records when a size, an offset

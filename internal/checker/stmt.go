@@ -411,6 +411,13 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		// with the statement.
 		c.consume(op, "bind")
 	}
+	if op.borrowed && op.tempRef && !op.mixed && types.IsTrivial(op.typ) && !isView(t) && !arenaView(t) {
+		// A trivial value, a generic function's lent result made
+		// Point by its call (#608 step 11, part 5): the let reads it
+		// out of the temporary, a copy like any read of it.
+		op.borrowed, op.tempRef, op.v, op.field = false, false, nil, false
+		op.path, op.srcs, op.roots = nil, nil, nil
+	}
 	if op.borrowed && op.tempRef && !op.mixed {
 		c.errorf(s.At, "this borrows a temporary that is destroyed at the end of the statement; bind the owner to a name first, then borrow from it")
 	}
@@ -482,6 +489,13 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 	if op.borrowed && !types.IsTrivial(t) {
 		c.holdXl(s, op, "", s.At)
 		c.patDerefs = op.derefs
+	}
+	if id, ok := unparenExpr(s.Value).(*ast.Ident); ok && op.v != nil && op.v.IsParam && id.Name == op.v.Name() {
+		// A parameter taken apart whole: what the pattern binds is
+		// taken from it, and returned it moves out, never lent
+		// (lendsPart, #608 step 11, part 5).
+		c.fn.takeApart = true
+		defer func() { c.fn.takeApart = false }()
 	}
 	c.pattern(s.Pattern, t, op.borrowed, c.placesOf(op))
 	c.patDerefs = nil
@@ -963,12 +977,12 @@ func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
 				c.errorf(pos, "cannot return a borrow of parameter %s as an owned value; declare the result '-> borrow %s', or %s", op.v.Name(), sig.Result,
 					copyOr(op.typ, fmt.Sprintf("return %s.copy()", op.v.Name()), fmt.Sprintf("take %s by own and return it (%s)", op.v.Name(), cannotCopy(op.typ))))
 				c.needsCopy(op.typ)
-				if !op.field {
+				if !op.field && !c.lendsPart(op) {
 					c.keeps(op.v)
 				}
 			} else {
 				c.errorf(pos, "cannot return a borrow as an owned value; %s, or declare the result '-> borrow %s'", copyOr(op.typ, "return a .copy()", "return a value moved from its owner ("+cannotCopy(op.typ)+")"), sig.Result)
-				if !op.field {
+				if !op.field && !c.lendsPart(op) {
 					c.keeps(op.v) // a name a let gave a parameter
 				}
 				c.needsCopy(op.typ)

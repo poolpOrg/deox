@@ -34,7 +34,7 @@ fn main() {
     let a = dup(Conn{ fd: 1 })  // ERROR "dup asks T: copyable at infercopy.dx:16, and Conn does not satisfy copyable"
     let b = boxed(Conn{ fd: 2 })  // kept once: x moves in, and T is asked nothing (#608 step 10)
     let cs: List[Conn] = []
-    let c = first(cs)  // ERROR "first asks T: copyable at infercopy.dx:20, and Conn does not satisfy copyable"
+    let c = first(cs)  // lent: a part of cs, for every T (#608 step 11, part 5)
     let d = four(Conn{ fd: 3 })  // ERROR "four asks T: copyable"
     let ok = dup(1)
 }

@@ -216,10 +216,10 @@ pub struct List[T] { }
 @noblock @builtin pub fn (l: mut List[T]) extend(other: own List[T])
 
 /// The first element.
-pub fn (l: List[T]) first() -> borrow Option[T] => l.get(0)
+pub fn (l: List[T]) first() -> Option[T] => l.get(0)
 
 /// The last element.
-pub fn (l: List[T]) last() -> borrow Option[T] {
+pub fn (l: List[T]) last() -> Option[T] {
     if l.len() == 0 { return None }
     return l.get(l.len() - 1)
 }
@@ -630,17 +630,17 @@ pub fn (d: mut Deque[T]) pop_back() -> Option[T] {
 pub fn (d: Deque[T]) len() -> int => d.head.len() + d.tail.len()
 
 /// The element at i from the front.
-pub fn (d: Deque[T]) get(i: int) -> borrow Option[T] {
+pub fn (d: Deque[T]) get(i: int) -> Option[T] {
     let nf = d.head.len()
     if i < nf { return d.head.get(nf - 1 - i) }
     return d.tail.get(i - nf)
 }
 
 /// The front element, borrowed; None when the deque is empty.
-pub fn (d: Deque[T]) front() -> borrow Option[T] => d.get(0)
+pub fn (d: Deque[T]) front() -> Option[T] => d.get(0)
 
 /// The back element, borrowed; None when the deque is empty.
-pub fn (d: Deque[T]) back() -> borrow Option[T] {
+pub fn (d: Deque[T]) back() -> Option[T] {
     if d.len() == 0 { return None }
     return d.get(d.len() - 1)
 }
@@ -695,7 +695,7 @@ pub fn (h: mut Heap[T]) pop() -> Option[T] {
 }
 
 /// The least element, without removing it.
-pub fn (h: Heap[T]) peek() -> borrow Option[T] => h.items.get(0)
+pub fn (h: Heap[T]) peek() -> Option[T] => h.items.get(0)
 
 /// The number of elements.
 pub fn (h: Heap[T]) len() -> int => h.items.len()
@@ -748,7 +748,7 @@ fn (m: OrderedMap[K, V]) find(k: K) -> int {
 }
 
 /// The value of k, borrowed from the map, or None when k is not a key.
-pub fn (m: OrderedMap[K, V]) get(k: K) -> borrow Option[V] {
+pub fn (m: OrderedMap[K, V]) get(k: K) -> Option[V] {
     let n = m.find(k)
     if n == tree_nil { return None }
     let node = m.nodes.get(n) or panic("ordered map: index")
@@ -995,14 +995,14 @@ pub fn (m: mut OrderedMap[K, V]) remove(k: K) -> Option[V] {
 }
 
 /// The value of the smallest key.
-pub fn (m: OrderedMap[K, V]) first() -> borrow Option[V] {
+pub fn (m: OrderedMap[K, V]) first() -> Option[V] {
     if m.root == tree_nil { return None }
     let node = m.nodes.get(m.min_of(m.root)) or panic("ordered map: index")
     return node.vals.get(0)
 }
 
 /// The value of the largest key.
-pub fn (m: OrderedMap[K, V]) last() -> borrow Option[V] {
+pub fn (m: OrderedMap[K, V]) last() -> Option[V] {
     if m.root == tree_nil { return None }
     let mut cur = m.root
     while m.right_of(cur) != tree_nil { cur = m.right_of(cur) }

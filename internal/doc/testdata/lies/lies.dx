@@ -15,3 +15,12 @@ pub fn first(xs: List[string]) -> string => xs[0]
 
 /// The row's name, made anew.
 pub fn label(r: Row) -> string => "row " + r.name
+
+/// A buffer in front of a source it may give back.
+pub struct Buffered[R] {
+    pub src: R
+    pub pos: int
+}
+
+/// The source behind the buffer.
+pub fn (b: Buffered[R]) source() -> R => b.src

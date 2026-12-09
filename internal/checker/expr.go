@@ -26,6 +26,10 @@ type funcState struct {
 	// sliceResultSaid: a closure was told once that its result cannot
 	// be a slice (checkReturnOwnership).
 	sliceResultSaid bool
+	// takeApart is set while a let takes a parameter apart whole, and
+	// takenApart are the variables it bound (lendsPart).
+	takeApart  bool
+	takenApart map[*types.Var]bool
 
 	moved        map[*types.Var]token.Pos
 	deferMoved   map[*types.Var]token.Pos
@@ -644,6 +648,15 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 			hint = floatHint(op, want)
 		}
 	}
+	if n, ok := want.(*types.Named); ok && hint == "" && op.typ != nil {
+		if _, isIface := n.Underlying().(*types.Interface); isIface {
+			// A method that lends cannot stand for one that gives
+			// (lies.go, part 5): say which.
+			if why, ok := c.implements(op.typ, n); !ok && strings.Contains(why, "lends its result") {
+				hint = ": " + why
+			}
+		}
+	}
 	c.errorf(pos, "cannot use %s as %s in %s%s%s%s", c.describe(op), want, what, c.sliceHint(op, want), staticsHint(want), hint)
 	return want
 }
@@ -785,7 +798,10 @@ func (c *Checker) funcValue(op *operand, want types.Type) bool {
 	if want != nil && (!isSig || ws.Extern != "") {
 		return false
 	}
+	c.lendRead(op.fn)
 	switch {
+	case op.fn.LiesLent:
+		c.errorf(op.pos, "%s lends its result, a part of %s, which no function value can: what holds the value would read it as its own; call %s where its result is used, or wrap the call in a closure that uses it", op.fn.Name(), op.fn.Sig.From, op.fn.Name())
 	case arenaParams(op.fn.Sig) > 1:
 		c.errorf(op.pos, "%s takes what one arena made in two or more parameters, which each call is checked to give it; it cannot be a function value. Wrap the call in a closure", op.fn.Name())
 	case len(op.fn.Sig.TypeParams) > 0:
@@ -7293,6 +7309,12 @@ func (c *Checker) bindWhole(p *ast.BindPat, t types.Type, borrowed bool, from []
 		v.MutBind, v.IsParam, v.Mode = true, true, ast.Mut
 	}
 	v.Depth = c.fn.depth
+	if c.fn.takeApart {
+		if c.fn.takenApart == nil {
+			c.fn.takenApart = map[*types.Var]bool{}
+		}
+		c.fn.takenApart[v] = true
+	}
 	c.declare(c.fn.scope, p.Name, v, p.At)
 	c.fn.varLoop[v] = c.fn.loopDepth
 	c.info.Defs[p] = v

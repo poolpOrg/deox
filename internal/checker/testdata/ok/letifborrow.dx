@@ -8,7 +8,7 @@ struct Box {
     items: List[Res]
 }
 
-fn (b: Box) at(i: int) -> borrow Option[Res] => b.items.get(i)
+fn (b: Box) at(i: int) -> Option[Res] => b.items.get(i)
 
 fn member(b: Box, first: bool) -> Option[string] {
     let next = if first { b.at(0) } else { b.at(1) }

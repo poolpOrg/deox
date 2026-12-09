@@ -1,0 +1,49 @@
+// A lent result (#608 step 11, part 5): the caller may use it while
+// the source stays as it is, and may not keep it or move it; a body
+// that returns a part of a parameter on one path and a value of its
+// own on another lends nothing; a written `-> borrow T` the body says
+// is refused.
+
+struct Res {
+    n: int
+}
+
+fn (r: own Res) drop() { discard r.n }
+
+fn (r: Res) get() -> int => r.n
+
+fn eat(r: Res) => drop(r)
+
+struct Box {
+    r: Res
+}
+
+fn (b: Box) res() -> Res => b.r
+
+struct Holder[W] {
+    w: W
+}
+
+fn (h: Holder[W]) sink() -> W => h.w
+
+fn (h: Holder[W]) said() -> borrow W => h.w  // ERROR "says it again"
+
+fn either(b: Box, fresh: bool) -> Res {
+    if fresh { return Res{ n: 0 } }
+    return b.r  // ERROR "cannot return a borrow of parameter b"
+}
+
+interface Sinks {
+    fn sink() -> Res
+}
+
+fn main() {
+    let mut b = Box{ r: Res{ n: 1 } }
+    let held = b.res()
+    b.r = Res{ n: 2 }  // ERROR "while"
+    println(f"{held.get()}")
+    let h = Holder[Res]{ w: Res{ n: 3 } }
+    eat(h.sink())     // ERROR "borrow"
+    let s: Sinks = h  // ERROR "cannot use a value of type Holder[Res] as Sinks"
+    discard s
+}
