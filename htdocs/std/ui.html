@@ -570,9 +570,12 @@ its handlers send.</p>
     pub key: string
     /// The element&#39;s text, when it is an input.
     pub value: string
-    /// What a wheel turned by, across.
+    /// What a wheel turned by, across, in pixels in every browser: a
+    /// turn given in lines (Firefox&#39;s) is in lines of the element&#39;s text,
+    /// one given in pages in widths of the window.
     pub dx: float
-    /// What a wheel turned by, down.
+    /// What a wheel turned by, down, in pixels, as dx: a page down is
+    /// the window&#39;s height.
     pub dy: float
 }</pre>
 <p>What an event of the page held when it happened, for a handler that
