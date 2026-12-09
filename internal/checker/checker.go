@@ -461,6 +461,10 @@ func (c *Checker) checkEntry(dir string, files []*ast.File) {
 	c.checkPackage(p)
 	c.checkBuilds()
 	c.checkDowncastInstances()
+	c.info.Implements = func(t types.Type, iface *types.Named) bool {
+		_, ok := c.implements(t, iface)
+		return ok
+	}
 	if c.cfg.Test {
 		c.collectTests(p)
 	}
