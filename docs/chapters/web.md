@@ -44,20 +44,9 @@ The module is 30 to 45% smaller gzipped (examples/todo's, 137 KB to
 saying so rather than hang. Without the flag, a page runs in every
 browser, as before. A page of tests (`-test`) is built without it.
 
-**A recursion too deep.** It ends a page as a panic does, with
-`panic: stack overflow` and status 134, on both backends. On the LLVM
-backend the program's own check catches it, and a panic's cleanup
-runs: drops, `onexit`, guards released, and the secrets a drop or an
-`onexit` wipes; a secret local is not wiped by a panic on any backend
-(docs/secrets.md). On the C
-backend the browser's call stack runs out first (a RangeError in
-Chromium and Safari, an InternalError in Firefox, which the host takes
-alike; only Chromium's and node's are tested here), since clang keeps
-such frames in WebAssembly's locals and not on the stack the check
-reads. The host then ends the page with the same panic, but nothing of
-the program ran after the engine threw its frames away: no drop, no
-`onexit`, no guard released and no secret wiped, as where a native
-program dies of a signal (#1431).
+**A recursion too deep** ends a page as `panic: stack overflow`, status
+134, on both backends; on the C backend no cleanup runs (#1431,
+docs/secrets.md, "A panic on a page").
 
 A file built for a page alone has the `_wasi` suffix, `page_wasi.dx`, or
 starts with `@build(os == "wasi")`. `deox check -target wasi/wasm32 PATH`

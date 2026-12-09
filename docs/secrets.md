@@ -201,6 +201,20 @@ is the page's: the threat model leaves out a reader of this memory
 (docs/threat-model.md, out of scope), and the wipe only narrows what
 one finds.
 
+**A panic on a page.** A recursion too deep ends a page as
+`panic: stack overflow` and status 134 on both backends. On the LLVM
+backend the program's own check catches it, and a panic's cleanup
+runs: drops, `onexit`, guards released, and the secrets a drop or an
+`onexit` wipes; a secret local is not wiped by a panic on any backend.
+On the C backend the browser's call stack runs out first, since clang
+keeps such frames in WebAssembly's locals and not on the stack the
+check reads (a RangeError in Chromium and Safari, an InternalError in
+Firefox, which the host takes alike; only Chromium's and node's are
+tested here). The host then ends the page with the same panic, but
+nothing of the program ran after the engine threw its frames away: no
+drop, no `onexit`, no guard released and no secret wiped, as where a
+native program dies of a signal (#1431).
+
 A `string` cannot hold a secret: it is immutable and may be shared,
 so it cannot be wiped, as `std/crypto/subtle` says of `wipe`.
 `subtle.wipe_string` and `subtle.wipe_list` zero a buffer only where
