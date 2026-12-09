@@ -226,6 +226,27 @@ func TestUIEventsBrowser(t *testing.T) {
 	uiBrowsers(t, "uievents", filepath.Join("testdata", "uievents"), "", wantApp(want))
 }
 
+// TestUIDefaultsBrowser runs testdata/uidefaults in each browser of
+// uiBrowsers (docs/web-events.md, step 2): ui.prevent and
+// ui.prevent_keys stop the default of the events and keys they name, as
+// the view sets them, and ui.stop_propagation keeps a click from the
+// handlers around the element. The page's task sends the events and
+// reads whether their default was stopped.
+func TestUIDefaultsBrowser(t *testing.T) {
+	const want = `<main id="app">` +
+		`<form id="form" data-ui-prevent-submit=""><input id="field"></form>` +
+		`<input id="editor" data-ui-keys="Mod+s ArrowUp Space">` +
+		`<div id="menu">menu</div>` +
+		`<button id="guard">guard</button>` +
+		`<ul><li id="row"><span id="name">row</span><button id="delete" data-ui-stop-click="">x</button></li></ul>` +
+		`<p id="opened">1</p>` +
+		`<p id="deleted">1</p>` +
+		`<input id="verdict">` +
+		`<p id="report">ok</p>` +
+		`</main>`
+	uiBrowsers(t, "uidefaults", filepath.Join("testdata", "uidefaults"), "", wantApp(want))
+}
+
 // TestUINestedBrowser runs testdata/uinested in each browser of
 // uiBrowsers (docs/components.md, step 5): a board of teams of
 // counters, three components each inside the other, a child's view
@@ -366,8 +387,15 @@ func TestUIInputsBrowser(t *testing.T) {
 // done, checking the list shown and what localStorage keeps after
 // each; its verdict is written below the component.
 func TestTodoBrowser(t *testing.T) {
-	// One todo is left, not done, with nothing to clear: what the
-	// selftest ends on.
+	uiBrowsers(t, "todo", "../../examples/todo", "?arg=selftest", checkTodo)
+}
+
+// checkTodo holds examples/todo's page to what its selftest leaves: its
+// verdict ok, and one todo left, not done, with nothing to clear.
+func checkTodo(t *testing.T, app, dom string) {
+	if verdict := regexp.MustCompile(`<p id="selftest">[^<]*</p>`).FindString(dom); verdict != `<p id="selftest">ok</p>` {
+		t.Errorf("the selftest's verdict: %s", verdict)
+	}
 	const want = `<main id="app" class="todoapp">` +
 		`<header class="header"><h1>todos</h1><input class="new-todo" id="new-todo" placeholder="What needs to be done?" value=""></header>` +
 		`<section class="main"><input class="toggle-all" id="toggle-all" type="checkbox"><label for="toggle-all">Mark all as complete</label>` +
@@ -375,12 +403,7 @@ func TestTodoBrowser(t *testing.T) {
 		`<footer class="footer"><span class="todo-count" id="todo-count"><strong>1</strong> item left</span>` +
 		`<ul class="filters"><li><a href="#/" class="selected">All</a></li><li><a href="#/active">Active</a></li><li><a href="#/completed">Completed</a></li></ul></footer>` +
 		`</main>`
-	uiBrowsers(t, "todo", "../../examples/todo", "?arg=selftest", func(t *testing.T, app, dom string) {
-		if verdict := regexp.MustCompile(`<p id="selftest">[^<]*</p>`).FindString(dom); verdict != `<p id="selftest">ok</p>` {
-			t.Errorf("the selftest's verdict: %s", verdict)
-		}
-		wantApp(want)(t, app, dom)
-	})
+	wantApp(want)(t, app, dom)
 }
 
 // TestTodoExample runs examples/todo's own tests: its update and its

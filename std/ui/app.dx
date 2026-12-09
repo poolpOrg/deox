@@ -139,12 +139,15 @@ pub fn (c: Cmd[M]) is_none() -> bool {
 // The messages the handlers of event send in the node at path and in
 // the elements above it, the deepest first, as the event rises through
 // them: text is the target's text, for a handler of an input, and key
-// the key pressed, for one of a key.
-fn sends[M](n: Node[M], path: List[int], depth: int, event: string, text: string, key: string, out: mut List[M]) {
+// the key pressed, for one of a key. The event rises no higher than the
+// node at depth from, an element that stops it (stop_propagation): the
+// handlers of the elements above it send nothing.
+fn sends[M](n: Node[M], path: List[int], depth: int, event: string, text: string, key: string, from: int, out: mut List[M]) {
     if depth < path.len() {
         let k = path[depth]
-        if k >= 0 && k < n.children.len() { sends(n.children[k], path, depth + 1, event, text, key, &out) }
+        if k >= 0 && k < n.children.len() { sends(n.children[k], path, depth + 1, event, text, key, from, &out) }
     }
+    if depth < from { return }
     for i in 0..n.attrs.len() {
         if n.attrs[i].name != event { continue }
         match n.attrs[i].handler {

@@ -1761,6 +1761,77 @@ static inline bool dx_cell_unique(const dx_hdr *h) {
  * the stack does not grow with the depth. */
 void dx_cell_release(dx_hdr *h, void (*free_cell)(dx_hdr *));
 
+/* A drop that would outrun the stack (#1377). A drop recurses where a
+ * value holds another heap object: a box, a list's or a map's buffer,
+ * an interface's box, a closure's environment. What it runs are the
+ * runtime's functions and generated helpers, with no stack check, and
+ * a task's stack has no guard page: a chain a million long, dropped on
+ * a task, wrote past its stack into another's.
+ *
+ * Each such object is dropped through DX_DROP_JOB, which runs its drop
+ * at once, as always, where the stack has room: one compare of the
+ * stack (DX_DROP_NEAR, which each runtime's header defines) and nothing
+ * else. Where it fires, dx_drop_near asks the stack (DX_DROP_LOW), and
+ * where less than DX_DROP_SLACK is left, dx_drop_low runs the drop
+ * there without recursing: what that drop reaches through DX_DROP_JOB,
+ * the stack still low, is put on the task's list of drops, and run
+ * from it before dx_drop_low returns, in the order the recursion would
+ * have run it: depth first, each object's deferred children in their
+ * order. So the object and all it owned are gone when its drop
+ * returns, as before; only an object deferred is dropped after the
+ * rest of the object that reached it, rather than in its middle. The
+ * list is per task (per context, in a freestanding build), since a
+ * drop may park: a task group's drop joins its tasks. It starts in the
+ * task's own storage and grows on the heap only for a structure deeper
+ * than the stack, by at most its depth times its fan-out; where that
+ * fails, the drop panics for out of memory. A dx_drops is never copied:
+ * jobs may point into its own inline_jobs. */
+typedef void (*dx_drop_fn)(void *obj, uintptr_t a, uintptr_t b);
+typedef struct { dx_drop_fn fn; void *obj; uintptr_t a, b; } dx_drop_job;
+#define DX_DROP_INLINE 8
+typedef struct dx_drops {
+	dx_size draining; /* a dx_drop_low is running the list: defer onto it */
+	dx_size depth;    /* on WebAssembly, drops in progress (dx_drop_out) */
+	dx_drop_job *jobs;
+	dx_size n, cap;
+	dx_drop_job inline_jobs[DX_DROP_INLINE];
+} dx_drops;
+void dx_drop_near(dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b);
+void dx_drop_unwound(void);
+/* fn(obj, a, b): the drop of one heap object, at once, or, where the
+ * stack is low, through the list. On WebAssembly each such drop is one
+ * call of dx_drop_out, which counts how deep drops are nested, the
+ * engine's call stack being out of the program's sight: past
+ * DX_DROP_DEPTH, the drop goes through the list. Out of line, as code
+ * size counts more than a call there (a page is downloaded). */
+#define DX_DROP_DEPTH 256
+void dx_drop_out(dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b);
+#ifdef __wasm__
+#define DX_DROP_JOB(fn, obj, a, b) dx_drop_out((fn), (void *)(obj), (uintptr_t)(a), (uintptr_t)(b))
+#else
+#define DX_DROP_JOB(fn, obj, a, b) do { \
+	if (__builtin_expect(DX_DROP_NEAR(), 0)) dx_drop_near((fn), (void *)(obj), (uintptr_t)(a), (uintptr_t)(b)); \
+	else (fn)((void *)(obj), (uintptr_t)(a), (uintptr_t)(b)); \
+} while (0)
+#endif
+/* The adapters a deferred interface box's or closure environment's
+ * drop is called through. Static, so that a unit takes its own's
+ * address: gcc, for position-independent code, leaves the GOT's symbol
+ * undefined for the address of a function of another unit, which a
+ * freestanding object must not. */
+static inline void dx_drop_call_hdr(void *obj, uintptr_t fn, uintptr_t unused) {
+	(void)unused;
+	((void (*)(dx_hdr *))fn)((dx_hdr *)obj);
+}
+static inline void dx_drop_call_ptr(void *obj, uintptr_t fn, uintptr_t unused) {
+	(void)unused;
+	((void (*)(void *))fn)(obj);
+}
+/* An interface box's drop, vt->drop(box), and a closure environment's,
+ * drop(env), the same way. */
+#define DX_DROP_HDR(drop, h) DX_DROP_JOB(dx_drop_call_hdr, (h), (uintptr_t)(drop), 0)
+#define DX_DROP_PTR(drop, p) DX_DROP_JOB(dx_drop_call_ptr, (p), (uintptr_t)(drop), 0)
+
 /* Whether dropping a handle drops the buffer: its count reached zero. */
 static inline bool dx_list_dec(void *items) { return items != NULL && dx_dec(dx_list_hdr(items)); }
 /* Whether a change may be made in place: no other handle holds the

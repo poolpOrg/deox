@@ -1218,7 +1218,7 @@ func (g *Gen) wrapBody(inst *fnInst) string {
 	if g.hasFinders() {
 		wrapFind = "NULL, "
 	}
-	fmt.Fprintf(&g.funcs, `static void %s_drop(dx_hdr *h) { %s *w = (%s *)h; dx_str_drop(w->msg); if (dx_dec(w->cause.box)) w->cause.vt->drop(w->cause.box); free(w); }
+	fmt.Fprintf(&g.funcs, `static void %s_drop(dx_hdr *h) { %s *w = (%s *)h; dx_str_drop(w->msg); if (dx_dec(w->cause.box)) DX_DROP_HDR(w->cause.vt->drop, w->cause.box); free(w); }
 static dx_string %s_message(dx_hdr *h) { %s *w = (%s *)h; dx_string c = w->cause.vt->m_message(w->cause.box); dx_sb sb = dx_sb_new(); dx_sb_push_str(&sb, w->msg); dx_sb_push_cstr(&sb, ": "); dx_sb_push_str(&sb, c); dx_str_drop(c); return dx_sb_into_string(&sb); }
 static void %s_share(dx_hdr *h) { %s *w = (%s *)h; dx_str_share(w->msg); %s(&w->cause); }
 static const struct %s_vt %s = { %s, %s%s_drop, %s_message, NULL, %s_share };

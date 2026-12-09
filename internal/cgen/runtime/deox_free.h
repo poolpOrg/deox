@@ -78,6 +78,17 @@ __attribute__((noreturn)) void dx_stack_overflow(void);
 #define DX_FX_ENTER(mask, name) ((void)0)
 #define DX_FX_LEAVE() ((void)0)
 #define DX_STACK_NEED(need) do { if (__builtin_expect((uintptr_t)__builtin_frame_address(0) < dx_stack_limit + DX_STACK_MARGIN + (need), 0)) dx_stack_overflow(); } while (0)
+/* Where a drop runs without recursing (deox_core.h, DX_DROP_JOB):
+ * within half the margin above the limit. A limit of 0 checks nothing, as the prologue's check
+ * does not. */
+#define DX_DROP_SLACK (DX_STACK_MARGIN / 2)
+#define DX_DROP_NEAR() (dx_stack_limit != 0 && (uintptr_t)__builtin_frame_address(0) < dx_stack_limit + DX_STACK_MARGIN + DX_DROP_SLACK)
+#define DX_DROP_LOW() 1
+/* The running context's drops (deox_core.h): the program's first, a
+ * context's own once it is switched to (dx_context_switch), a WASI
+ * task's own while it runs (deox_tasks.c). */
+extern dx_drops *dx_drops_cur;
+#define DX_DROPS() dx_drops_cur
 
 #if defined(__clang__)
 #define DX_UNROLL_FULL _Pragma("clang loop unroll(full)")
