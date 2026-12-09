@@ -24,7 +24,7 @@ func TestDowncastSecretModule(t *testing.T) {
 		// errors.find, whose as? is written in package errors.
 		29: "as? keys.GKey[int]: keys.GKey[int]'s field k is @secret",
 		30: "this instance of first has keys.GKey[int] for T, whose as? T at main.dx:5:18 is refused: keys.GKey[int]'s field k is @secret",
-		31: "this instance of find has keys.GKey[int] for T, whose as? T at errors.dx:28:22 is refused: keys.GKey[int]'s field k is @secret",
+		31: "this instance of find has keys.GKey[int] for T, whose as? T at errors.dx:41:26 is refused: keys.GKey[int]'s field k is @secret",
 	}
 	for _, e := range errs {
 		w, ok := want[e.Pos.Line]

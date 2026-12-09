@@ -6563,22 +6563,23 @@ waits for its tasks. Written before it, it runs after that wait.
   the stack is left, 32 KiB in a hosted build and half the stack's
   margin in a freestanding one (`DX_DROP_SLACK`), or, on WebAssembly,
   whose call stack a program cannot see, past 256 such drops nested in
-  each other (`DX_DROP_DEPTH`), drops it without recursing: what that object's drop reaches in turn waits, and is
-  dropped once the drop that reached it is done with the rest, depth
-  first, each one's in their order, as they would have been, all before
-  the drop that found the stack low returns. So the order is the one
-  above wherever the stack has room; past the slack, an object waits
-  for the rest of the one that reached it. Where the slack begins is
-  counted from where the drop is, so the same program may drop in
-  another order on a task's stack (256 KiB) than on main's (8 MiB), and
-  in a drop begun deep in the stack sooner than in one begun near its
-  top. When the drop is done, the value and all it owned are gone,
-  their secrets wiped and their guards released, as for any drop. A
-  chain needs no memory for this. A tree waits with at most its depth
-  times its fan-out less one drops of 32 bytes each, on the heap, and
-  so a deep tree's drop may allocate; one that cannot panics for out of
-  memory. A panic in a drop leaves the drops that wait: the panic's
-  cleanup drops them first, then runs the frames' cleanups, whose drops
+  each other (`DX_DROP_DEPTH`), drops it without recursing: what that
+  object's drop reaches in turn waits, and is dropped once the drop
+  that reached it is done with the rest, depth first, each one's in
+  their order, as they would have been, all before the drop that found
+  the stack low returns. So the order is the one above wherever the
+  stack has room; past the slack, an object waits for the rest of the
+  one that reached it. Where the slack begins is counted from where
+  the drop is, so the same program may drop in another order on a
+  task's stack (256 KiB) than on main's (8 MiB), and in a drop begun
+  deep in the stack sooner than in one begun near its top. When the
+  drop is done, the value and all it owned are gone, their secrets
+  wiped and their guards released, as for any drop. A chain needs no
+  memory for this. A tree waits with at most its depth times its
+  fan-out less one drops of 32 bytes each, on the heap, and so a deep
+  tree's drop may allocate; one that cannot panics for out of memory.
+  A panic in a drop leaves the drops that wait: the panic's cleanup
+  drops them first, then runs the frames' cleanups, whose drops
   complete as any drop does (#1377).
 
 An `onexit` or `onerror` statement is run as it is written when the
