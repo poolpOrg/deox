@@ -1,0 +1,15 @@
+// A loop follows => where no result is wanted (#1466), and nowhere
+// else: not in an arm of a match that is used as a value, and not as
+// the body of a closure whose type, given by where it goes, has a
+// result. A loop is not an expression.
+
+fn apply(f: fn(int) -> int) -> int => f(1)
+
+fn main() {
+    let v = match 2 {
+        0 => 1
+        _ => while false => println("x")  // ERROR "this arm yields no value: it is a loop, which is not an expression, and the others yield int; used as a value in let, every arm must yield one; put the loop in a block that ends in the arm's value"
+    }
+    let n = apply(fn(x) => for i in 0..x => println(f"{i}"))  // ERROR "this closure's body is a loop, which yields no value, but the closure returns int"
+    println(f"{v} {n}")
+}

@@ -206,6 +206,14 @@ func TestPrograms(t *testing.T) {
 			wantOut: "even 2\neven 4\nfive\neven 6\n1\n3\n4\ngot 7 14\nHEY\nneg zero pos 21 3 big 3 yes 5 16 0\nboth a only none some none\nboth none not a\n",
 		},
 		{
+			file:    "looparrow.dx",
+			wantOut: "13 14 23 24 \n0\ngot 1 got 2 \nrow 0 of 3\nrow 1 of 3\n2 4 \n78none\n10 20 \n210\n",
+		},
+		{
+			file:    "looparrowmain.dx",
+			wantOut: strings.Repeat("test\n", 10),
+		},
+		{
 			file:    "handover.dx",
 			wantOut: "nothing to do\n/todos.json: 3 items\n",
 		},
@@ -2416,6 +2424,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/adapterfn.dx", args: []string{"bound"}, must: true},
 		{file: "../checker/testdata/ok/handover.dx", must: true},
 		{file: "../checker/testdata/ok/arrowstmt.dx", must: true},
+		{file: "../checker/testdata/ok/looparrow.dx", must: true},
+		{file: "../checker/testdata/ok/looparrowmain.dx", must: true},
 		{file: "../checker/testdata/ok/matchtempnull.dx", must: true},
 		{file: "../checker/testdata/ok/mutslice.dx", must: true},
 		{file: "../checker/testdata/ok/arrayloop.dx", must: true},

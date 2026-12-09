@@ -192,6 +192,7 @@ fn log(msg: string) {             // no arrow: returns nothing, cannot fail
 
 fn area(r: float) -> float => 3.14159 * r * r   // an expression body
 fn greet(name: string) => println(f"hello, {name}")
+fn count() => for i in 0..10 => println(f"{i}")   // a loop, with no result
 
 pub type Port = u16               // distinct named type, not an alias
 
@@ -208,7 +209,10 @@ After a function's or a method's signature, the body is a block or
 and compiled as that block; after `=>`, a `{` opens a block, as in a
 `match` arm. What follows `=>` is what an arm takes: an expression, or
 in a function with no result one assignment or one send,
-`fn inc() => n += 1`.
+`fn inc() => n += 1`, or a loop, `fn count() => for i in 0..10 => f(i)`,
+which is the block `{ for i in 0..10 { f(i) } }`. A function with a
+result does not take a loop after `=>`: a loop is not an expression,
+and yields no value to return.
 
 A binding is declared with `let`, and one that changes with `let mut`:
 `mut` is the word for a place that changes in a `mut` parameter and
@@ -767,7 +771,11 @@ statement, checked and compiled as it. What follows `=>` is what a
 body of its own, an `if`, a `for`, a `while` or a `loop`:
 `for x in xs => for y in ys => f(x, y)`. A `let` does not follow `=>`:
 it is written in a block, and after `=>`, a `{` opens one. A function's
-`=>` and an arm's take what they took, and so no loop. The two forms mix, `if c { ... } else => x`, and an
+`=>` takes a loop too where it has no result (§3), and so does an arm
+of a `match` used as a statement, where the arm is the block of the
+loop; an arm of a `match` used as a value does not, as a loop yields no
+value, and `let x = for ...` and `break v` are errors for the same
+reason. The two forms mix, `if c { ... } else => x`, and an
 `else` may begin the next line after either. An `else` belongs to the
 nearest `if` that has none: in `if a => if b => x else => y`, the inner
 one, and braces give it to the outer, `if a { if b => x } else => y`. `loop`, `with` and `unsafe` take a block only.
@@ -1425,6 +1433,7 @@ reuses `=>` from `match`, as a named function's body may (§3):
 xs.sort(fn(a, b) { return a.key < b.key })
 xs.map(fn(x) => x * 2)
 s.start(fn() { return worker(jobs) })
+let show = fn(xs: []int) => for x in xs => println(f"{x}")   // a loop, with no result
 ```
 
 Parameter types are inferred from the parameter the closure is passed to

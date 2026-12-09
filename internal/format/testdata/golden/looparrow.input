@@ -1,0 +1,30 @@
+// A loop after the => of a function, a method, a closure or an arm
+// (#1466) stays as written, and a braced body of one loop stays
+// braced: the formatter does not turn one into the other.
+
+fn pairs(xs: []int, ys: []int) =>   for a in xs =>for b in ys => g(a, b)
+fn pairs2(xs: []int, ys: []int) {
+    for a in xs => for b in ys => g(a, b)
+}
+
+fn (gr: Grid) show() => while let Some(r) = gr.next() =>  println(r)
+
+fn evens(xs: []int) => for x in xs {
+    if x % 2 == 1 => continue
+    println(f"{x}")
+}
+
+fn either(a: bool, xs: []int) => if a => for x in xs => println(f"{x}") else => println("none")
+
+fn main() {
+    let each = fn(xs: []int) =>  for x in xs => println(f"{x}")
+    let each2 = fn(xs: []int) { for x in xs => println(f"{x}") }
+    match k {
+        0 =>for i in 0..2 => total += i
+        1 => while total < 10 { total += 3 }
+        2 => { for i in 0..2 => total += i }
+        _ => for i in 0..2 {
+            total += 100
+        }
+    }
+}

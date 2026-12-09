@@ -732,6 +732,11 @@ func (p *printer) funcDecl(d *ast.FuncDecl, inInterface bool) string {
 		if !strings.Contains(text, "\n") && len(p.pad())+p.width(text) <= maxWidth {
 			return text
 		}
+		if first, _, _ := strings.Cut(text, "\n"); isLoop(st) && len(p.pad())+p.width(first) <= maxWidth {
+			// A loop written after => (#1466) keeps it when its
+			// braced body opens on the lines below.
+			return text
+		}
 		p.ci, p.lastLine, p.cands = ci, last, p.cands[:nc]
 		if _, written := d.ArrowBody(); written {
 			// Too long for one line: the block it stands for, opened.
@@ -784,6 +789,15 @@ func (p *printer) shortBody(d *ast.FuncDecl) (ast.Stmt, bool) {
 		return st, d.Result == nil
 	}
 	return nil, false
+}
+
+// isLoop reports whether st is a for, a while or a loop.
+func isLoop(st ast.Stmt) bool {
+	switch st.(type) {
+	case *ast.ForStmt, *ast.WhileStmt, *ast.LoopStmt:
+		return true
+	}
+	return false
 }
 
 // shortText is what follows => for a body shortBody gave: a return's

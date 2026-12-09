@@ -598,8 +598,13 @@ is. An `else` belongs to the nearest `if` that has none:
 `if a => if b => x else => y` is `if a { if b { x } else { y } }`, and
 the outer `if` takes it when the inner one is in braces,
 `if a { if b => x } else => y` (SYNTAX §8). A loop is
-not an expression, so it does not follow a function's `=>` or a `match`
-arm's.
+a statement too, and follows the `=>` of a function, method or closure
+with no result, `fn main() => for i in 0..10 => println("test")`, and
+the arm of a `match` used as a statement: the body is the block of the
+loop. A loop is not an expression, so it does not follow the `=>` of a
+function, method or closure with a result, nor an arm of a `match`
+used as a value; a loop has no value, `let x = for ...` is an error,
+and `break` carries none.
 
 #### Closures
 

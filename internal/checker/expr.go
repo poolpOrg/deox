@@ -193,6 +193,7 @@ type noValue struct {
 	branch string     // "arm" or "branch"
 	what   string     // "an assignment", "an empty block", ...
 	others types.Type // what an arm with a value yields; nil when none does
+	fix    string     // what to write instead, when there is more to say
 }
 
 // noValueOf describes the body of an arm or a branch that yields nothing.
@@ -220,6 +221,14 @@ func noValueOf(pos token.Pos, branch string, body ast.Expr) *noValue {
 			nv.what = ends + "an assignment"
 		case *ast.SendStmt:
 			nv.what = ends + "a send"
+		case *ast.ForStmt, *ast.WhileStmt, *ast.LoopStmt:
+			// An arm's loop (#1466), or a block's last statement.
+			nv.what = ends + "a loop, which is not an expression"
+			whole := "match"
+			if branch != "arm" {
+				whole = "if"
+			}
+			nv.fix = "put the loop in a block that ends in the " + branch + "'s value, { for ...; v }, or use the " + whole + " as a statement"
 		case *ast.ExprStmt:
 			inner := noValueOf(pos, branch, last.X)
 			nv.what = ends + inner.what
@@ -677,7 +686,11 @@ func (c *Checker) describeNonValue(op *operand, what string) {
 			if nv.others != nil {
 				rest = fmt.Sprintf("the others yield %s", nv.others)
 			}
-			c.errorf(nv.pos, "this %s yields no value: it is %s, and %s; used as a value in %s, every %s must yield one", nv.branch, nv.what, rest, what, nv.branch)
+			fix := ""
+			if nv.fix != "" {
+				fix = "; " + nv.fix
+			}
+			c.errorf(nv.pos, "this %s yields no value: it is %s, and %s; used as a value in %s, every %s must yield one%s", nv.branch, nv.what, rest, what, nv.branch, fix)
 			return
 		}
 		c.errorf(op.pos, "this call returns nothing and cannot be used as a value in %s", what)
@@ -6187,7 +6200,11 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 			}
 			c.settleResult(fs.openResult)
 		}
-		if sig.Result != nil && !c.terminates(e.Body) {
+		if sig.Result != nil && e.Body.Arrow && !c.terminates(e.Body) {
+			// fn(...) => for ...: the result was wanted by where the
+			// closure goes, and a loop yields none (#1466).
+			c.errorf(e.Body.Stmts[0].Pos(), "this closure's body is a loop, which yields no value, but the closure returns %s; write its body in a block, fn(...) { for ... }, with the return after the loop", sig.Result)
+		} else if sig.Result != nil && !c.terminates(e.Body) {
 			c.errorf(e.Body.End, "closure must return a %s on every path; add a return", sig.Result)
 		}
 		if sig.Result == nil && wsig != nil && wsig.Result != nil && containsParam(wsig.Result) {

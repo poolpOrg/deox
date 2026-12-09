@@ -402,13 +402,72 @@ func TestArrowBodies(t *testing.T) {
 	if _, ok := arrow(cond.Else.(*ast.Block)).(*ast.LoopStmt); !ok {
 		t.Fatalf("a loop in an else: %s", ast.Sprint(cond))
 	}
-	// A function's => and an arm's take what they took: no loop, and
-	// nothing follows => on the next line, nor a let.
+	// A loop follows the => of a function, a method or a closure with no
+	// result, and an arm's (#1466): the body is the block of the loop,
+	// and the arm the bare block of it, a statement as an assignment is.
+	file := func(src string) *ast.File {
+		t.Helper()
+		f, err := ParseFile("test.dx", []byte(src))
+		if err != nil {
+			t.Fatalf("%q: %v", src, err)
+		}
+		return f
+	}
+	fd := file("fn f() => for a in xs => for b in ys => g(a, b)").Decls[0].(*ast.FuncDecl)
+	if st, ok := fd.ArrowBody(); !ok {
+		t.Fatalf("a loop after a function's =>: %s", ast.Sprint(fd))
+	} else if lp, ok := st.(*ast.ForStmt); !ok {
+		t.Fatalf("the body should be the loop: %s", ast.Sprint(st))
+	} else if _, ok := arrow(lp.Body).(*ast.ForStmt); !ok {
+		t.Fatalf("a loop in the loop: %s", ast.Sprint(lp))
+	}
+	md := file("fn (g: G) each() => while let Some(x) = g.next() => f(x)").Decls[0].(*ast.FuncDecl)
+	if st, ok := md.ArrowBody(); !ok {
+		t.Fatalf("a while let after a method's =>: %s", ast.Sprint(md))
+	} else if _, ok := st.(*ast.WhileStmt); !ok {
+		t.Fatalf("the method's body should be the while: %s", ast.Sprint(st))
+	}
+	lit := body("let each = fn(xs: []int) => for x in xs => f(x)")[0].(*ast.LetStmt).Value.(*ast.FuncLit)
+	if lit.Expr != nil || lit.Body == nil {
+		t.Fatalf("a closure's loop is its body's block: %s", ast.Sprint(lit))
+	}
+	if _, ok := arrow(lit.Body).(*ast.ForStmt); !ok {
+		t.Fatalf("the closure's body should be the loop: %s", ast.Sprint(lit.Body))
+	}
+	m = body("match v {\n    0 => for x in xs => f(x)\n    _ => while a { g() }\n}")[0].(*ast.ExprStmt).X.(*ast.MatchExpr)
+	for _, arm := range m.Arms {
+		be, ok := arm.Body.(*ast.BlockExpr)
+		if !ok || !be.Bare || len(be.Block.Stmts) != 1 {
+			t.Fatalf("an arm's loop is the bare block of it: %s", ast.Sprint(arm.Body))
+		}
+	}
+	// The dangling else stays where SYNTAX §8 puts it: with no if in
+	// the loop, it is the if's after the function's =>.
+	fd = file("fn f() => if a => for x in xs => x else => y").Decls[0].(*ast.FuncDecl)
+	st, _ := fd.ArrowBody()
+	if is, ok := st.(*ast.IfStmt); !ok || is.Else == nil {
+		t.Fatalf("the else should be the if's: %s", ast.Sprint(fd))
+	} else if _, ok := arrow(is.Then).(*ast.ForStmt); !ok {
+		t.Fatalf("the if's body should be the loop: %s", ast.Sprint(is))
+	}
+	// And with an if in the loop, the innermost if's.
+	fd = file("fn f() => if a => for x in xs => if b => x else => y").Decls[0].(*ast.FuncDecl)
+	st, _ = fd.ArrowBody()
+	if is, ok := st.(*ast.IfStmt); !ok || is.Else != nil {
+		t.Fatalf("the else should be the innermost if's: %s", ast.Sprint(fd))
+	}
+	// Where a result is wanted, a loop does not follow =>; a loop is not
+	// an expression, break carries no value, and nothing follows => on
+	// the next line, nor a let.
 	for src, want := range map[string]string{
-		"fn f() => for x in xs { }":                                       "a loop does not follow a function's =>",
-		"fn f() {\n    if a =>\n}":                                        "expected expression",
-		"fn f() {\n    if a => let x = 1\n}":                              "expected expression",
-		"fn f() {\n    match v {\n        _ => for x in xs { }\n    }\n}": "expected expression",
+		"fn f() -> int => for x in xs { }":                 "a loop does not follow the => of a function with a result",
+		"fn (g: G) f() -> int => while a { }":              "a loop does not follow the => of a function with a result",
+		"fn f() {\n    let g = fn() -> int => loop { }\n}": "a loop does not follow the => of a closure with a result",
+		"fn f() {\n    let x = for x in xs { }\n}":         "a loop is not an expression",
+		"fn f() {\n    g(while a { })\n}":                  "a loop is not an expression",
+		"fn f() {\n    loop { break 1 }\n}":                "break carries no value",
+		"fn f() {\n    if a =>\n}":                         "expected expression",
+		"fn f() {\n    if a => let x = 1\n}":               "expected expression",
 	} {
 		_, err := ParseFile("test.dx", []byte(src))
 		if err == nil || !strings.Contains(err.Error(), want) {

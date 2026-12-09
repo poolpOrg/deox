@@ -77,6 +77,11 @@ function loopAttributes($) {
   return repeat(seq(field('attribute', $.attribute), optional($._line_break)));
 }
 
+// The three loops, each a statement that follows a => (SYNTAX §8).
+function loops($) {
+  return [$.for_statement, $.while_statement, $.loop_statement];
+}
+
 module.exports = grammar({
   name: 'deox',
 
@@ -292,8 +297,9 @@ module.exports = grammar({
       optional(choice(
         field('body', $.block),
         // fn area(r: f64) -> f64 => 3.14 * r * r: an expression body, or
-        // what a match arm takes, one assignment or send.
-        seq('=>', field('body', choice($._expression, $.assignment_statement, $.send_statement))),
+        // what a match arm takes, one assignment or send, or a loop with
+        // no result (#1466).
+        seq('=>', field('body', choice($._expression, $.assignment_statement, $.send_statement, ...loops($)))),
         // extern "c" fn f(...) asm { amd64 { ... } }: a whole function
         // in assembly (docs/asm.md).
         field('body', $.asm_statement),
@@ -600,9 +606,7 @@ module.exports = grammar({
         $._expression,
         $.assignment_statement,
         $.send_statement,
-        $.for_statement,
-        $.while_statement,
-        $.loop_statement,
+        ...loops($),
       ),
     )),
 
@@ -815,7 +819,7 @@ module.exports = grammar({
       field('parameters', $.closure_parameters),
       optional(seq('->', field('result', $._type))),
       choice(
-        seq('=>', field('body', $._expression)),
+        seq('=>', field('body', choice($._expression, ...loops($)))),
         field('body', $.block),
       ),
     )),
@@ -867,7 +871,7 @@ module.exports = grammar({
       field('pattern', $._pattern),
       optional(field('guard', $.match_guard)),
       '=>',
-      field('body', choice($._expression, $.assignment_statement, $.send_statement)),
+      field('body', choice($._expression, $.assignment_statement, $.send_statement, ...loops($))),
     ),
 
     match_guard: $ => seq('if', $._expression),

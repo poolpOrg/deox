@@ -328,6 +328,10 @@ func (p *Parser) errorExpected(what string) {
 			return
 		}
 	}
+	if what == "expression" && (p.tok.Kind == token.FOR || p.tok.Kind == token.WHILE || p.tok.Kind == token.LOOP) {
+		p.errorf(p.tok.Pos, "a loop is not an expression and has no value: to compute one with a loop, declare the variable before it, let mut x = ..., and assign it in the loop")
+		return
+	}
 	if p.tok.Kind == token.PERIOD && what == "expression" {
 		p.errorf(p.tok.Pos, "a line that begins with . continues the line above it, with nothing between: move the comment above the statement")
 		return
@@ -795,8 +799,8 @@ func (p *Parser) parseFunc(pos token.Pos, attrs []*ast.Attr, pub bool, inInterfa
 }
 
 // parseArrowStmt reads the statement written after a body's =>, what a
-// match arm takes: an expression, or one assignment or send. In a
-// function with a result the expression is what it returns.
+// match arm takes: an expression, or one assignment or send, or a loop.
+// In a function with a result the expression is what it returns.
 func (p *Parser) parseArrowStmt(result bool) ast.Stmt {
 	old := p.exprLevel
 	p.exprLevel = 0
@@ -804,11 +808,13 @@ func (p *Parser) parseArrowStmt(result bool) ast.Stmt {
 	at := p.tok.Pos
 	switch p.tok.Kind {
 	case token.FOR, token.WHILE, token.LOOP:
-		// A loop is a statement and not an expression, so not what a
-		// function's => or an arm's takes; a loop's and an if's do
-		// (parseBody).
-		p.errorf(at, "a loop does not follow a function's =>, which takes an expression, an assignment or a send: write it in a block, { %s ... }", p.tok.Kind)
-		panic(bailout{})
+		// A loop is a statement, which a function with no result takes
+		// after => as it takes a call (#1466); one with a result wants a
+		// value, which a loop is not.
+		if result {
+			p.loopForResult("function")
+		}
+		return p.parseLoop("", token.Pos{})
 	case token.IF:
 		// The statement it is in a block, which needs no else; where a
 		// value is wanted, valueBlock makes it one.
@@ -831,6 +837,19 @@ func (p *Parser) parseArrowStmt(result bool) ast.Stmt {
 		return &ast.ReturnStmt{At: x.Pos(), Value: x}
 	}
 	return &ast.ExprStmt{X: x}
+}
+
+// loopForResult refuses a loop after the => of a function or closure
+// that declares a result: the body is the value it returns, and a loop
+// is not an expression.
+func (p *Parser) loopForResult(what string) {
+	p.errorf(p.tok.Pos, "a loop does not follow the => of a %s with a result: a loop is not an expression and yields no value to return; write the body in a block, { %s ... }, with the return after the loop", what, p.tok.Kind)
+	panic(bailout{})
+}
+
+// isLoop reports whether the current token begins a loop.
+func (p *Parser) isLoop() bool {
+	return p.is(token.FOR) || p.is(token.WHILE) || p.is(token.LOOP)
 }
 
 // parseBody reads the body of an if, an else, a for or a while: a
@@ -1526,6 +1545,7 @@ func (p *Parser) parseStmt() ast.Stmt {
 			s.Label = p.tok.Lit
 			p.next()
 		}
+		p.noBreakValue()
 		return s
 	case token.CONTINUE:
 		p.next()
@@ -1828,9 +1848,21 @@ func (p *Parser) parseOrFallback() ast.Expr {
 			c.Label = p.tok.Lit
 			p.next()
 		}
+		if c.Kind == token.BREAK {
+			p.noBreakValue()
+		}
 		return c
 	}
 	return p.parseBinary(token.ORKW.Precedence()) // right-assoc
+}
+
+// noBreakValue refuses a value after break, which another language's
+// loop may yield: a loop is not an expression.
+func (p *Parser) noBreakValue() {
+	if p.startsExpr() {
+		p.errorf(p.tok.Pos, "break carries no value, as a loop is not an expression: assign the value to a variable declared before the loop, then break")
+		panic(bailout{})
+	}
 }
 
 // startsExpr reports whether the current token can begin an expression.
@@ -2484,8 +2516,23 @@ func (p *Parser) parseFuncLit() ast.Expr {
 	if p.got(token.ARROW) {
 		f.Result = p.parseType()
 	}
-	if p.got(token.FATARROW) {
-		f.Expr = p.parseExpr()
+	if p.is(token.FATARROW) {
+		arrow := p.tok.Pos
+		p.next()
+		if !p.isLoop() {
+			f.Expr = p.parseExpr()
+			return f
+		}
+		// fn(...) => for ...: with no result, the body is the block of
+		// the loop, as a function's is (#1466).
+		if f.Result != nil {
+			p.loopForResult("closure")
+		}
+		old := p.exprLevel
+		p.exprLevel = 0
+		lp := p.parseLoop("", token.Pos{})
+		p.exprLevel = old
+		f.Body = &ast.Block{At: arrow, Stmts: []ast.Stmt{lp}, End: p.prev, Arrow: true}
 		return f
 	}
 	old := p.exprLevel
@@ -2556,6 +2603,16 @@ func (p *Parser) parseMatch() ast.Expr {
 // braces left out, and yields nothing.
 func (p *Parser) parseArmBody() ast.Expr {
 	at := p.tok.Pos
+	if p.isLoop() {
+		// A loop is a statement too, the arm the bare block of it
+		// (#1466): its match is a statement, and the checker refuses
+		// one used as a value.
+		old := p.exprLevel
+		p.exprLevel = 0
+		lp := p.parseLoop("", token.Pos{})
+		p.exprLevel = old
+		return &ast.BlockExpr{Bare: true, Block: &ast.Block{At: at, Stmts: []ast.Stmt{lp}, End: p.prev}}
+	}
 	x := p.parseExprAllowLit()
 	var s ast.Stmt
 	switch {

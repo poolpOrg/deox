@@ -792,3 +792,122 @@ fn main() {
                 (block
                   (expression_statement
                     (break_expression)))))))))))
+
+====================
+a loop after the => of a function, a closure or an arm
+====================
+
+fn pairs(xs: []int, ys: []int) => for a in xs => for b in ys => g(a, b)
+fn (g: G) each() => while let Some(x) = g.next() => f(x)
+fn f() => if a => for x in xs => x else => y
+fn main() {
+    let each = fn(xs: []int) => for x in xs => f(x)
+    match k {
+        0 => for i in xs => total += i
+        _ => loop { break }
+    }
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (slice_type
+          (type_identifier)))
+      (parameter
+        (identifier)
+        (slice_type
+          (type_identifier))))
+    (for_statement
+      (binding_pattern)
+      (identifier)
+      (arrow_body
+        (for_statement
+          (binding_pattern)
+          (identifier)
+          (arrow_body
+            (call_expression
+              (identifier)
+              (arguments
+                (identifier)
+                (identifier))))))))
+  (function_declaration
+    (receiver
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (identifier)
+    (parameters)
+    (while_statement
+      (let_condition
+        (variant_pattern
+          (identifier)
+          (binding_pattern))
+        (call_expression
+          (selector_expression
+            (identifier)
+            (field_identifier))
+          (arguments)))
+      (arrow_body
+        (call_expression
+          (identifier)
+          (arguments
+            (identifier))))))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (if_expression
+      (identifier)
+      (arrow_body
+        (for_statement
+          (binding_pattern)
+          (identifier)
+          (arrow_body
+            (identifier))))
+      (else_clause
+        (arrow_body
+          (identifier)))))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (binding_pattern)
+        (closure_expression
+          (closure_parameters
+            (closure_parameter
+              (identifier)
+              (slice_type
+                (type_identifier))))
+          (for_statement
+            (binding_pattern)
+            (identifier)
+            (arrow_body
+              (call_expression
+                (identifier)
+                (arguments
+                  (identifier)))))))
+      (expression_statement
+        (match_expression
+          (identifier)
+          (match_block
+            (match_arm
+              (literal_pattern
+                (integer_literal))
+              (for_statement
+                (binding_pattern)
+                (identifier)
+                (arrow_body
+                  (assignment_statement
+                    (identifier)
+                    (identifier)))))
+            (match_arm
+              (wildcard_pattern)
+              (loop_statement
+                (block
+                  (expression_statement
+                    (break_expression)))))))))))

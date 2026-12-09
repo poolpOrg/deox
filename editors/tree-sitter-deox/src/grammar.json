@@ -1031,6 +1031,18 @@
                           {
                             "type": "SYMBOL",
                             "name": "send_statement"
+                          },
+                          {
+                            "type": "SYMBOL",
+                            "name": "for_statement"
+                          },
+                          {
+                            "type": "SYMBOL",
+                            "name": "while_statement"
+                          },
+                          {
+                            "type": "SYMBOL",
+                            "name": "loop_statement"
                           }
                         ]
                       }
@@ -5300,8 +5312,25 @@
                     "type": "FIELD",
                     "name": "body",
                     "content": {
-                      "type": "SYMBOL",
-                      "name": "_expression"
+                      "type": "CHOICE",
+                      "members": [
+                        {
+                          "type": "SYMBOL",
+                          "name": "_expression"
+                        },
+                        {
+                          "type": "SYMBOL",
+                          "name": "for_statement"
+                        },
+                        {
+                          "type": "SYMBOL",
+                          "name": "while_statement"
+                        },
+                        {
+                          "type": "SYMBOL",
+                          "name": "loop_statement"
+                        }
+                      ]
                     }
                   }
                 ]
@@ -5726,6 +5755,18 @@
               {
                 "type": "SYMBOL",
                 "name": "send_statement"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "for_statement"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "while_statement"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "loop_statement"
               }
             ]
           }
