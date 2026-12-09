@@ -19,6 +19,9 @@ struct Page {
     heard: int
     submits: int
     wheels: string
+    // The window's width when the page began, which a wheel's page
+    // across is.
+    width: float
     verdict: string
 }
 
@@ -26,14 +29,14 @@ enum Msg {
     Pressed(e: ui.Event)
     Heard
     Submitted
-    Wheeled(dy: float)
+    Wheeled(dx: float, dy: float)
     Verdict(text: string)
 }
 
 @noblock
 fn (p: mut Page) update(m: Msg) -> ui.Cmd[Msg] {
     match m {
-        Pressed(e)    => {
+        Pressed(e)      => {
             let mut keys = ""
             if e.ctrl { keys.push("c") }
             if e.shift { keys.push("s") }
@@ -42,10 +45,14 @@ fn (p: mut Page) update(m: Msg) -> ui.Cmd[Msg] {
             p.last = f"{e.x as int},{e.y as int} {e.offset_x as int},{e.offset_y as int} b{e.button} [{keys}]"
             p.presses += 1
         }
-        Heard         => p.heard += 1
-        Submitted     => p.submits += 1
-        Wheeled(dy)   => p.wheels.push(f" {dy as int}")
-        Verdict(text) => {
+        Heard           => p.heard += 1
+        Submitted       => p.submits += 1
+        Wheeled(dx, dy) => {
+            // A page across shows as W, what the window's width is.
+            let x = if dx != 0.0 && dx == p.width { "W" } else { f"{dx as int}" }
+            p.wheels.push(f" {x},{dy as int}")
+        }
+        Verdict(text)   => {
             p.verdict = text
             return ui.stop()
         }
@@ -78,7 +85,7 @@ fn (p: Page) view() -> ui.Node[Msg] {
         ui.div([
             ui.id("scroller"),
             ui.style("line-height", "20px"),
-            ui.on_event("wheel", fn(e) => Wheeled(dy: e.dy)),
+            ui.on_event("wheel", fn(e) => Wheeled(dx: e.dx, dy: e.dy)),
         ], [
             ui.text("wheel"),
         ]),
@@ -126,10 +133,12 @@ fn press(id: string, x: float, y: float, button: int, shift: bool, alt: bool) {
     settle()
 }
 
-// A wheel's turn down of dy on #id, in pixels (mode 0) or lines (1).
-fn wheel(id: string, dy: float, mode: int) {
+// A wheel's turn of dx across and dy down on #id, in pixels (mode 0),
+// lines (1) or pages (2).
+fn wheel(id: string, dx: float, dy: float, mode: int) {
     let init = js.global().get("Object").new([js.Value][][..]) or panic("no Object")
     init.set("bubbles", js.Value.from_bool(true))
+    init.set("deltaX", js.Value.from_f64(dx as f64))
     init.set("deltaY", js.Value.from_f64(dy as f64))
     init.set("deltaMode", js.Value.from_f64(mode as f64))
     let mut args = [js.Value][]
@@ -171,10 +180,12 @@ fn use_the_page() -> string {
     let _ = element("form").value().call("requestSubmit", [js.Value][][..])
     settle()
     expect("a submission", "submits", "1")
-    // 5 pixels, then 3 lines of 20 pixels: the page's own test of the
-    // final document reads " 5 60".
-    wheel("scroller", 5.0, 0)
-    wheel("scroller", 3.0, 1)
+    // 5 pixels down, 3 lines of 20 pixels down, and a page across, the
+    // window's width: the test of the final document reads
+    // " 0,5 0,60 W,0".
+    wheel("scroller", 0.0, 5.0, 0)
+    wheel("scroller", 0.0, 3.0, 1)
+    wheel("scroller", 1.0, 0.0, 2)
     if wrong.len() == 0 { return "ok" }
     return strings.join(wrong, "; ")
 }
@@ -191,6 +202,7 @@ fn main() {
         let _ = element("verdict").value().call("dispatchEvent", args[..])
         return Ok(())
     })
-    let page = ui.run(mount, Page{ last: "", presses: 0, heard: 0, submits: 0, wheels: "", verdict: "" })
+    let width = js.global().get("innerWidth").as_f64() or 0.0
+    let page = ui.run(mount, Page{ last: "", presses: 0, heard: 0, submits: 0, wheels: "", width: width as float, verdict: "" })
     println(f"the component stopped after {page.presses} presses: {page.verdict}")
 }
