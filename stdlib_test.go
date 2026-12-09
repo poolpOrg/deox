@@ -88,7 +88,7 @@ func TestStdJSCoversEveryFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := StdJS()
+	got := StdJSSource()
 	for p, data := range want {
 		if !bytes.Equal(got[p], data) {
 			t.Errorf("StdJS has no %s as std has it: add its directory level to stdjs.go's embed pattern", p)
