@@ -212,11 +212,11 @@ func TestUILinkBrowser(t *testing.T) {
 // shows.
 func TestUIEventsBrowser(t *testing.T) {
 	const want = `<main id="app">` +
-		`<div id="pad" style="position: fixed; left: 40px; top: 60px; width: 100px; height: 80px"><span id="ink">pad</span></div>` +
+		`<div id="pad" style="position: fixed; left: 40px; top: 60px; width: 100px; height: 80px" data-ui-on-pointerdown=""><span id="ink">pad</span></div>` +
 		`<p id="last">41,61 1,1 b2 [sa]</p>` +
 		`<p id="presses">2</p>` +
 		`<p id="heard">3</p>` +
-		`<form id="form"><input id="field"></form>` +
+		`<form id="form" data-ui-on-submit=""><input id="field"></form>` +
 		`<p id="submits">1</p>` +
 		`<input id="verdict">` +
 		`<p id="report">ok</p>` +

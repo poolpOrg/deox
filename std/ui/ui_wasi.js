@@ -249,10 +249,11 @@ export function element_after_patch(id, act) {
 // path, value and key; FOLLOW with url; HEARD with at; MOVED. seq orders
 // it with the messages commands send (next_seq), which come through
 // the program's channel, so that the loop takes both in the order they
-// came. A name with a + before it is on_event's: its value is the
-// event whole (written). It has a listener of its own beside the
-// other one of the same event, each running in the order it was
-// added; a handled form is not sent by either.
+// came. A name data-ui-on-NAME is on_event's flag: the event is NAME
+// and the record's value is the event whole (written). It has a
+// listener of its own beside the other one of the same event, each
+// running in the order it was added; a handled form is not sent by
+// either.
 
 const EVENT = 1, FOLLOW = 2, HEARD = 3, MOVED = 4;
 let seq = 0;
@@ -298,8 +299,8 @@ function followed(ev, target) {
 // to their target, so that those that do not rise back (focus, blur)
 // are heard too.
 export function listen_events(mount, bell, name) {
-  const whole = name.startsWith("+");
-  const heard = whole ? name.slice(1) : name;
+  const whole = name.startsWith("data-ui-on-");
+  const heard = whole ? name.slice(11) : name;
   hear(queue(bell), mount, heard, (ev) => {
     const target = ev.target;
     // A link is followed by one listener, the other's.
@@ -321,7 +322,7 @@ export function listen_events(mount, bell, name) {
       }
       const value = typeof target.value === "string" ? target.value : "";
       const key = typeof ev.key === "string" ? ev.key : "";
-      put(bell, { kind: EVENT, name, path, value: whole ? written(ev, value, key) : value, key });
+      put(bell, { kind: EVENT, name, path, value: whole ? written(mount, name, ev, value, key) : value, key });
     }
     // A form that is handled is not also sent by the browser, whichever
     // kind of handler hears it.
@@ -329,11 +330,23 @@ export function listen_events(mount, bell, name) {
   }, true);
 }
 
-// The event whole, as ui.dx's event_of reads it.
-function written(ev, value, key) {
+// The event whole, as ui.dx's event_of reads it. The place in the
+// element is from the padding of the nearest element
+// around the target with the flag (data-ui-on-NAME, ui.on_event's),
+// from its box, not from offsetX and offsetY, which each browser reads
+// from another element.
+function written(mount, flag, ev, value, key) {
   const n = (v) => (typeof v === "number" && isFinite(v) ? v : 0);
   const mods = ev.ctrlKey | ev.shiftKey << 1 | ev.altKey << 2 | ev.metaKey << 3;
-  return [ev.clientX, ev.clientY, ev.offsetX, ev.offsetY, ev.button, mods, ev.deltaX, ev.deltaY].map(n).join(" ") + "\n" + key + "\n" + value;
+  let e = ev.target;
+  while (e && e !== mount && !(e.nodeType === 1 && e.hasAttribute(flag))) e = e.parentNode;
+  let ox = 0, oy = 0;
+  if (e && e !== mount && typeof ev.clientX === "number") {
+    const r = e.getBoundingClientRect();
+    ox = ev.clientX - r.left - e.clientLeft;
+    oy = ev.clientY - r.top - e.clientTop;
+  }
+  return [ev.clientX, ev.clientY, ox, oy, ev.button, mods, ev.deltaX, ev.deltaY].map(n).join(" ") + "\n" + key + "\n" + value;
 }
 
 // The window's events named name, for the command at.
