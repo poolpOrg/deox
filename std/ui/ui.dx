@@ -469,9 +469,10 @@ pub struct Event {
     pub key: string
     /// The element's text, when it is an input.
     pub value: string
-    /// What a wheel turned by, across.
+    /// What a wheel turned by, across, in pixels in every browser: a
+    /// turn given in lines (Firefox's) is in lines of the element's text.
     pub dx: float
-    /// What a wheel turned by, down.
+    /// What a wheel turned by, down, in pixels, as dx.
     pub dy: float
 }
 
