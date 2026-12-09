@@ -514,6 +514,12 @@ pub struct Cipher {
     wide: ref aesgcm_hw.Keys?
 }
 
+// A drop of its own: a Cipher moves, and is never copied, so its key
+// schedule lies in one place, where it is wiped once the drop has run
+// (SPEC §4.6); its blocks for the instructions, on the heap, are wiped
+// before they are freed.
+fn (c: own Cipher) drop() { }
+
 // The round keys as blocks, and those of the equivalent inverse
 // cipher, the middle ones through InvMixColumns.
 struct Keys {
@@ -552,9 +558,9 @@ pub fn new(key: string) -> Cipher! {
             k += 1
         }
     }
-    // Filled where it is, rather than copied from a literal.
-    let mut c = Cipher()
-    c.rounds = rounds
+    // Filled where it is: a Cipher has a drop, so it has no default
+    // value to start from.
+    let mut c = Cipher{ rounds: rounds, sk: [120]Secret[u64]{}, hw: None, wide: None }
     // Each round key, as a state of four equal blocks.
     for r in 0..rounds + 1 {
         let mut q = [8]Secret[u64]{}
