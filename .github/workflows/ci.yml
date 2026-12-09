@@ -1398,11 +1398,10 @@ jobs:
           SHARD: ${{ matrix.shard }}/3
         run: scripts/test.sh ci-job fast
       # The pads' call form, which Android arm64 takes and no machine of
-      # it runs here, on real aarch64, as the C backend builds it
-      # (scripts/test.sh, job_pads_calls; the LLVM backend's is chosen
-      # in the compiler, out of this flag's reach): on the first shard,
-      # the shortest, about a minute.
-      - name: The C backend's pad calls on aarch64
+      # it runs here, on real aarch64, from both backends (scripts/test.sh,
+      # job_pads_calls; the IR's since #1503): on the first shard, the
+      # shortest, about a minute.
+      - name: The pads' calls on aarch64, both backends
         if: ${{ matrix.shard == 1 }}
         run: scripts/test.sh ci-job pads-calls
       - if: failure()
