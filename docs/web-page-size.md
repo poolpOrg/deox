@@ -163,7 +163,9 @@ LLVM backend the prologue's check panics with "stack overflow"; on the
 C backend, whose recursion there keeps its frames in WebAssembly's
 locals, the engine's own stack runs out first and the page ends with
 its RangeError, with or without the flag. `TestWebJSPI` runs pages
-both ways under node.
+both ways under node. `TestWebPageBudget` holds the -jspi builds to
+budgets of their own: the uibench page to 75,800 bytes gzipped and
+examples/todo's module to 85,200 (73,559 and 81,859 here when set).
 
 ## What could go, largest first
 

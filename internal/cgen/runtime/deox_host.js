@@ -941,9 +941,7 @@ export async function start(wasm, opts = {}) {
       }
     };
     walk(root, "");
-    // jspi: whether the tasks ran through the browser's JSPI (deox web
-    // -jspi) rather than through Asyncify.
-    return { code, files, jspi };
+    return { code, files };
   })();
   await waiting;
   return { exports: jsExports, done };

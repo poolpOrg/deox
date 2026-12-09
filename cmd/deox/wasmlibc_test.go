@@ -80,6 +80,12 @@ func TestWasmPageNoPrintf(t *testing.T) {
 const (
 	uibenchPageBudget = 118600
 	todoModuleBudget  = 144700
+	// The same pages built with deox web -jspi (docs/web-page-size.md),
+	// with no Asyncify: 73,559 and 81,859 bytes on this machine when set
+	// (clang 23.1.5), scaled as the two above are, by 1.030 and 1.040 to
+	// CI's toolchain and its margin, and rounded up.
+	uibenchJSPIPageBudget = 75800
+	todoJSPIModuleBudget  = 85200
 )
 
 // TestWebPageBudget holds a page's size to its budget. A snprintf
@@ -95,21 +101,25 @@ func TestWebPageBudget(t *testing.T) {
 		name, src string
 		budget    int
 		module    bool
+		flags     []string
 	}{
-		{"the std/ui benchmark's page", "testdata/uibench", uibenchPageBudget, false},
-		{"examples/todo's module", "../../examples/todo", todoModuleBudget, true},
+		{"the std/ui benchmark's page", "testdata/uibench", uibenchPageBudget, false, nil},
+		{"examples/todo's module", "../../examples/todo", todoModuleBudget, true, nil},
+		{"the std/ui benchmark's page with -jspi", "testdata/uibench", uibenchJSPIPageBudget, false, []string{"-jspi"}},
+		{"examples/todo's module with -jspi", "../../examples/todo", todoJSPIModuleBudget, true, []string{"-jspi"}},
 	} {
 		src, err := filepath.Abs(c.src)
 		if err != nil {
 			t.Fatal(err)
 		}
-		out := filepath.Join(dir, filepath.Base(c.src))
-		if o, errs, code := cli(t, cache, dir, "", "web", "-o", out, src); code != 0 {
+		out := filepath.Join(dir, filepath.Base(c.src)+strings.Join(c.flags, ""))
+		args := append(append([]string{"web"}, c.flags...), "-o", out, src)
+		if o, errs, code := cli(t, cache, dir, "", args...); code != 0 {
 			t.Fatalf("deox web %s: exit %d\n%s%s", c.src, code, o, errs)
 		}
 		measured := out
 		if c.module {
-			measured = filepath.Join(dir, "module")
+			measured = filepath.Join(dir, "module"+strings.Join(c.flags, ""))
 			if err := os.MkdirAll(measured, 0o755); err != nil {
 				t.Fatal(err)
 			}
