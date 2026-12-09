@@ -910,11 +910,20 @@ func (l *llGen) assemble(ret, name string, params []string, linkage string) {
 		}
 	}
 	if hasPad {
-		l.declare("dx_pad_push", "declare void @dx_pad_push(ptr)")
-		l.declare("dx_pad_pop", "declare void @dx_pad_pop()")
 		// dx_pad: fn, frame and prev, three pointers at the frame's
 		// start (llPadSize holds them at any width).
-		push := fmt.Sprintf("\tstore ptr @llu_%s, ptr %%frame\n\t%%pad.frame = getelementptr inbounds i8, ptr %%frame, i64 %d\n\tstore ptr %%frame, ptr %%pad.frame\n\tcall void @dx_pad_push(ptr %%frame)\n", name, l.ptrBytes())
+		push := fmt.Sprintf("\tstore ptr @llu_%s, ptr %%frame\n\t%%pad.frame = getelementptr inbounds i8, ptr %%frame, i64 %d\n\tstore ptr %%frame, ptr %%pad.frame\n", name, l.ptrBytes())
+		inline := l.padSlotAsm() != ""
+		if inline {
+			// The head inline, as the C backend's DX_PAD_PUSH: the slot
+			// read afresh, then prev linked and the head set (#1399,
+			// part C).
+			push += l.padSlot("%pad.slot") + fmt.Sprintf("\t%%pad.prev = getelementptr inbounds i8, ptr %%frame, i64 %d\n\t%%pad.old = load ptr, ptr %%pad.slot\n\tstore ptr %%pad.old, ptr %%pad.prev\n\tstore ptr %%frame, ptr %%pad.slot\n", 2*l.ptrBytes())
+		} else {
+			l.declare("dx_pad_push", "declare void @dx_pad_push(ptr)")
+			l.declare("dx_pad_pop", "declare void @dx_pad_pop()")
+			push += "\tcall void @dx_pad_push(ptr %frame)\n"
+		}
 		// The handler reads every flag of the frame, set or not: a
 		// panic before a local is initialised must find its flag clear.
 		var clear strings.Builder
@@ -925,7 +934,17 @@ func (l *llGen) assemble(ret, name string, params []string, linkage string) {
 		}
 		push = clear.String() + push
 		body = strings.Replace(body, "\t@PUSH@\n", push, 1)
-		body = strings.ReplaceAll(body, "\t@POP@\n", "\tcall void @dx_pad_pop()\n")
+		if inline {
+			// Each pop reads the slot afresh too: the task may have
+			// come back on another thread since the push.
+			for i := 0; strings.Contains(body, "\t@POP@\n"); i++ {
+				p := fmt.Sprintf("%%pop.%d", i)
+				pop := l.padSlot(p+".slot") + fmt.Sprintf("\t%s.cur = load ptr, ptr %s.slot\n\t%s.at = getelementptr inbounds i8, ptr %s.cur, i64 %d\n\t%s.prev = load ptr, ptr %s.at\n\tstore ptr %s.prev, ptr %s.slot\n", p, p, p, p, 2*l.ptrBytes(), p, p, p, p)
+				body = strings.Replace(body, "\t@POP@\n", pop, 1)
+			}
+		} else {
+			body = strings.ReplaceAll(body, "\t@POP@\n", "\tcall void @dx_pad_pop()\n")
+		}
 	} else {
 		body = strings.Replace(body, "\t@PUSH@\n", "", 1)
 		body = strings.ReplaceAll(body, "\t@POP@\n", "")
@@ -976,6 +995,40 @@ func (l *llGen) assemble(ret, name string, params []string, linkage string) {
 	if hasPad {
 		l.emitHandler(fn, name)
 	}
+}
+
+// padSlotAsm is the inline asm, as IR writes it, that gives the address
+// of the running task's head of the stack of pads, dx_pads, on this
+// thread: the thread pointer read afresh and the head's initial-exec
+// offset added, in one asm that clobbers memory, so that nothing of it
+// is kept across a call and a task that resumes on another thread
+// reaches that thread's head (deox.h, DX_PADS_SLOT, the C backend's
+// form; TestPadMigration). Only where the C backend inlines it too:
+// Linux on x86-64 and aarch64, in a program; a library (c-archive,
+// c-shared) may be dlopen'ed, with no initial-exec room to count on,
+// and every other target keeps the calls. "" for the calls.
+func (l *llGen) padSlotAsm() string {
+	t := l.g.info.Target
+	if l.g.info.Library || t.OS != "linux" {
+		return ""
+	}
+	switch t.Arch {
+	case "amd64":
+		return `call ptr asm sideeffect "movq dx_pads@gottpoff(%rip), $0\0Aaddq %fs:0, $0", "=r,~{memory}"()`
+	case "arm64":
+		return `call { ptr, i64 } asm sideeffect "mrs $0, tpidr_el0\0Aadrp $1, :gottprel:dx_pads\0Aldr $1, [$1, #:gottprel_lo12:dx_pads]\0Aadd $0, $0, $1", "=&r,=&r,~{memory}"()`
+	}
+	return ""
+}
+
+// padSlot writes the instructions that set the SSA value name to the
+// address of this thread's head of the stack of pads (padSlotAsm).
+func (l *llGen) padSlot(name string) string {
+	asm := l.padSlotAsm()
+	if strings.HasPrefix(asm, "call ptr") {
+		return fmt.Sprintf("\t%s = %s\n", name, asm)
+	}
+	return fmt.Sprintf("\t%s.tls = %s\n\t%s = extractvalue { ptr, i64 } %s.tls, 0\n", name, asm, name, name)
 }
 
 // startRef is a branch's or a phi's reference to the block start.

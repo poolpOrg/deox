@@ -115,7 +115,7 @@ func TestOnexitLeaf(t *testing.T) {
 			if body == "" {
 				t.Fatalf("no %s in the IR", name)
 			}
-			for _, not := range []string{"dx_pad_push", "dx_stack_overflow", "store ptr @llu_"} {
+			for _, not := range []string{"dx_pad_push", "%pad.slot", "dx_stack_overflow", "store ptr @llu_"} {
 				if strings.Contains(body, not) {
 					t.Errorf("%s cannot panic and has %s:\n%s", name, not, body)
 				}
@@ -124,7 +124,8 @@ func TestOnexitLeaf(t *testing.T) {
 				t.Errorf("%s keeps its onexit flag in the frame:\n%s", name, body)
 			}
 		}
-		if body := funcText(ll, "@ll_dxe_main_f_loud"); !strings.Contains(body, "dx_pad_push") {
+		// A pad, pushed by a call or inline (llvm3.go, padSlotAsm).
+		if body := funcText(ll, "@ll_dxe_main_f_loud"); !strings.Contains(body, "dx_pad_push") && !strings.Contains(body, "%pad.slot") {
 			t.Errorf("loud can panic and has no pad:\n%s", body)
 		}
 		run(t, compileLLVM(t, bc, ll, Links(info)...))
