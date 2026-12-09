@@ -216,14 +216,19 @@ By promise, the timing tests in the table. Beyond them, by kind:
   11), down to 1 KiB under the deepest frame of a function that holds
   secrets. A function that holds none, called from one that does, and
   deeper than that, keeps in its frame what it saved of its caller's
-  registers and what it spilled of what it was handed; a function
-  handed a secret-typed value is marked and reached, or, bounded
-  within 512 bytes by the compiler's estimate, reached by the slack
-  (#1453), so this is code that sees secret bytes in public types (the
-  CPU kernels of #1387) or the C library's. A task that parks inside
-  such a function and wakes on another thread is scrubbed by a fixed
-  16 KiB. The scrub is checked on Linux only: `TestStackScrub`'s scan
-  does not see the stack on macOS, where it skips.
+  registers and what it spilled of what it was handed; a function handed
+  a secret-typed value is marked and reached, or, bounded within 512
+  bytes by the compiler's estimate, reached by the slack (#1453), so
+  this is code that sees secret bytes in public types (the CPU kernels
+  of #1387) or the C library's. On an architecture whose stack pointer
+  the runtime does not read (none of x86-64, i386, aarch64, arm, riscv
+  and WebAssembly), built by a compiler without
+  `__builtin_stack_address`, the mark is the top of the frame, and a
+  frame wider than the slack leaves what lies under it (#1464). A task
+  that parks inside such a function and wakes on another thread is
+  scrubbed by a fixed 16 KiB. The scrub is checked on Linux only:
+  `TestStackScrub`'s scan does not see the stack on macOS, where it
+  skips.
 - **Keyed BLAKE2 is not wiped.** `blake2.Blake2b` and `blake2.Blake2s`
   are both the unkeyed hashers and, made with a key, the keyed MAC:
   package-level values such as `blake2.hash_b512` are copied as starting

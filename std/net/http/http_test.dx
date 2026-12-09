@@ -20,6 +20,10 @@ fn (e: Echo) handle(req: Request) -> Response {
     if p == "/hop2" { return redirect(303, "/echo") }
     if p == "/keep" { return redirect(307, "/echo") }
     if p == "/loop" { return redirect(301, "/loop") }
+    // A Location that names a user and a fragment; /seen answers with
+    // the Authorization the hop came with.
+    if p == "/to-user" { return redirect(302, f"//ann:hunter2@{req.headers.get("host") or "?"}/seen#top") }
+    if p == "/seen" { return response(200, req.headers.get("Authorization") or "-") }
     if p == "/big" { return response(200, strings.repeat("x", 200000)) }
     if p == "/empty" { return response(204, "") }
     return response(404, f"no {p}")
@@ -51,6 +55,11 @@ fn (e: Echo) handle(req: Request) -> Response {
     // a page's fetch gives it.
     let named = get(f"http://ann:hunter2@{addr}/#top")?
     assert(named.url == base + "/", named.url)
+    // Redirected to a Location with a user, a password and a fragment:
+    // the hop sends no Authorization made of them, and url has none.
+    let hopped_user = get(base + "/to-user")?
+    assert(hopped_user.body == "-", f"the hop sent Authorization {hopped_user.body}")
+    assert(hopped_user.url == base + "/seen", hopped_user.url)
     assert(response(200, "").url == "", "a response made here")
     let kept = post(base + "/keep", "text/plain", "body")?
     assert(kept.body == "POST body text/plain", f"307 repeats the POST: {kept.body}")
@@ -93,7 +102,7 @@ fn (e: Echo) handle(req: Request) -> Response {
         }
     }
     // Every request above, with the redirect hops and the loop's 11 tries.
-    assert(n == 25, f"the handler saw {n} requests")
+    assert(n == 27, f"the handler saw {n} requests")
     return Ok
 }
 
