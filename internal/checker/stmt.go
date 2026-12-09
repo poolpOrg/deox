@@ -1013,6 +1013,10 @@ func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
 		// Any of the arena parameters, which are one arena.
 		return
 	}
+	if isSlice(sig.Result) && root != nil && !root.IsParam && !root.Borrowed {
+		c.errorf(pos, "a slice of %s, made in this function, does not outlive it; return a List, or a slice of %s", root.Name(), sig.From)
+		return
+	}
 	if root == nil || !root.IsParam || root.Name() != sig.From {
 		from := "a value made here"
 		if root != nil {

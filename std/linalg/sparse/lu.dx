@@ -94,7 +94,7 @@ pub fn (f: Lu) n() -> int => f.n
 pub fn (f: Lu) nnz() -> int => f.lx.len() + f.ux.len()
 
 /// The columns' order: ordering()[k] is the column of A factored k-th.
-pub fn (f: Lu) ordering() -> borrow []int => f.q[..]
+pub fn (f: Lu) ordering() -> []int => f.q[..]
 
 /// x with A x = b. Panics on a b of another length.
 pub fn (f: Lu) solve(b: []float) -> List[float] {

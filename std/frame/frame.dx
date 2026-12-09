@@ -190,14 +190,14 @@ fn (c: Column) want(t: Type, what: string) {
 
 /// The values of an I64 column, a null's slot zero. Panics on a
 /// column of another type.
-pub fn (c: Column) i64s() -> borrow []i64 {
+pub fn (c: Column) i64s() -> []i64 {
     c.want(I64, "i64s")
     return c.buf.ints[c.start..c.start + c.len]
 }
 
 /// The values of an F64 column, a null's slot zero. Panics on a
 /// column of another type.
-pub fn (c: Column) f64s() -> borrow []float {
+pub fn (c: Column) f64s() -> []float {
     c.want(F64, "f64s")
     return c.buf.floats[c.start..c.start + c.len]
 }
@@ -205,14 +205,14 @@ pub fn (c: Column) f64s() -> borrow []float {
 /// The coefficients of a Dec column, each value times 10 to the
 /// column's scale, a null's slot zero. Panics on a column of another
 /// type.
-pub fn (c: Column) coefficients() -> borrow []i128 {
+pub fn (c: Column) coefficients() -> []i128 {
     c.want(Dec(scale: 0), "coefficients")
     return c.buf.coeffs[c.start..c.start + c.len]
 }
 
 /// The values of a Time column as nanoseconds since 1970 in UTC, a
 /// null's slot zero. Panics on a column of another type.
-pub fn (c: Column) nanos() -> borrow []i64 {
+pub fn (c: Column) nanos() -> []i64 {
     c.want(Time, "nanos")
     return c.buf.ints[c.start..c.start + c.len]
 }

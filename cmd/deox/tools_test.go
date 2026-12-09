@@ -328,6 +328,55 @@ fn main() {
 	}
 }
 
+// TestFixSliceResult checks that deox fix takes `borrow` out of a slice
+// result, -> borrow []T, whose type says it (#608 step 11, part 4), and
+// leaves it where from names which parameter the slice views. The
+// program prints the same before and after.
+func TestFixSliceResult(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `struct Column {
+    buf: List[float]
+    n: int
+}
+
+fn (c: Column) values() -> borrow []float => c.buf[..c.n]
+
+fn tail(xs: []string) -> borrow []string {
+    return xs[1..]
+}
+
+fn shorter(a: []int, b: []int) -> borrow []int from a => a[..b.len()]
+
+fn main() {
+    let c = Column{ buf: [1.0, 2.0, 3.0], n: 2 }
+    let names = ["a", "b", "c"]
+    println(f"{c.values().len()} {tail(names)[0]} {shorter([1, 2, 3], [0])[0]}")
+}
+`
+	want := strings.NewReplacer("values() -> borrow []float", "values() -> []float", "tail(xs: []string) -> borrow []string", "tail(xs: []string) -> []string").Replace(src)
+	path := filepath.Join(dir, "main.dx")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const printed = "2 b 1\n"
+	if out, errs, code := cli(t, cache, dir, "", "check", "main.dx"); code != 1 || strings.Count(errs, "a slice result is a borrow by its type") != 2 {
+		t.Errorf("deox check: exit %d\n%s%s", code, out, errs)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "fix", "main.dx"); code != 0 || strings.Count(out, "Take out borrow: the type says it") != 2 {
+		t.Errorf("deox fix: exit %d\n%s%s", code, out, errs)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Errorf("deox fix wrote\n%s\nwant\n%s", got, want)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "run", "main.dx"); code != 0 || out != printed {
+		t.Errorf("deox run after the fix: exit %d\n%s%s", code, out, errs)
+	}
+}
+
 // TestFixBorrowMut checks that deox fix rewrites index_mut's result,
 // written -> borrow mut E before #608 step 11's part 6, as -> mut E,
 // and that the program then runs.

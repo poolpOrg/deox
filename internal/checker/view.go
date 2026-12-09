@@ -22,6 +22,15 @@ func isView(t types.Type) bool {
 	return arenaView(t)
 }
 
+// isSlice reports whether t is a slice, []T, and not what an arena made.
+func isSlice(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	_, ok := types.Underlying(t).(*types.Slice)
+	return ok
+}
+
 // arenaView reports whether t is `borrow T` or `Option[borrow T]`.
 func arenaView(t types.Type) bool { return types.IsArenaView(t) }
 

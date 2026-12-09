@@ -49,7 +49,7 @@ fn same(a: []int, b: []int) -> bool {
 }
 
 /// The shape of both parts.
-pub fn (z: ComplexTensor[T]) shape() -> borrow []int => z.re.shape()
+pub fn (z: ComplexTensor[T]) shape() -> []int => z.re.shape()
 
 /// The product, element by element, broadcast as std/tensor broadcasts.
 pub fn (a: ComplexTensor[T]) mul(b: ComplexTensor[T]) -> ComplexTensor[T] {

@@ -75,13 +75,13 @@ pub fn (s: SolutionIn[U, T]) len() -> int => s.ts.len()
 pub fn (s: SolutionIn[U, T]) t(i: int) -> float[T] => s.ts[i]
 
 /// The state at the i-th time.
-pub fn (s: SolutionIn[U, T]) y(i: int) -> borrow []float[U] {
+pub fn (s: SolutionIn[U, T]) y(i: int) -> []float[U] {
     let n = s.inner.n
     return s.ys[i * n..(i + 1) * n]
 }
 
 /// The state at the last time.
-pub fn (s: SolutionIn[U, T]) last() -> borrow []float[U] {
+pub fn (s: SolutionIn[U, T]) last() -> []float[U] {
     let n = s.inner.n
     let i = s.ts.len() - 1
     return s.ys[i * n..(i + 1) * n]

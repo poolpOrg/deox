@@ -2220,8 +2220,15 @@ func (c *Checker) signatureOf(d *ast.FuncDecl, scope *types.Scope, tps []*types.
 			// -> Option[borrow Node]: a borrow, as its type says.
 			sig.ResultBorrow = true
 		}
-		if isView(sig.Result) && !sig.ResultBorrow {
-			c.errorf(d.Result.Pos(), "result is a slice, which is a borrow; declare it '-> borrow %s'", sig.Result)
+		if isSlice(sig.Result) {
+			// -> []T: a slice result views a borrowed parameter, as its
+			// type says (#608 step 11, part 4; docs/borrowed-results.md,
+			// question 1). checkBorrowResult finds which.
+			if b, ok := d.Result.(*ast.BorrowType); ok && d.From == "" && b.At.IsValid() {
+				fix := &token.Fix{Title: "Take out borrow: the type says it", Edits: []token.Edit{{File: c.file, Off: b.At.Offset, End: b.Elem.Pos().Offset}}}
+				c.fixf(b.At, fix, "a slice result is a borrow by its type: write -> %s", sig.Result)
+			}
+			sig.ResultBorrow = true
 		}
 	}
 	return sig
@@ -2631,9 +2638,15 @@ func (c *Checker) checkBorrowResult(d *ast.FuncDecl, sig *types.Signature) {
 			}
 		}
 	}
+	_, written := d.Result.(*ast.BorrowType)
+	slice := !written && isSlice(sig.Result)
 	switch {
 	case d.Receiver != nil && d.Receiver.Mode == ast.Borrow:
 		sig.From = d.Receiver.Name
+	case slice && len(borrowed) == 0:
+		c.errorf(d.At, "%s returns a slice, which views what it is given, and it borrows nothing: return a List", d.Name)
+	case slice && len(borrowed) > 1:
+		c.errorf(d.At, "%s returns a slice and borrows %s; say which it views with '-> borrow %s from %s'", d.Name, strings.Join(borrowed[:len(borrowed)-1], ", ")+" and "+borrowed[len(borrowed)-1], sig.Result, borrowed[0])
 	case arenaView(sig.Result) && len(arenas) > 0:
 		// What an arena made, from what the function was given of
 		// arenas, which is one arena: the Arena itself if it is given.

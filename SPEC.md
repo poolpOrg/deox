@@ -65,8 +65,9 @@ part of a parameter takes the borrow with nothing written, and a
 written `-> borrow T`, or `from p`, that the body says is refused, with
 the fix that takes the words out; they stay written where the rule
 does not reach yet: a generic function or a method of a generic type,
-a slice, a trivial result, a result read through a handle, a hook, and
-a cycle of calls (docs/borrowed-results.md). Where this section and the code disagree, this section
+a trivial result, a result read through a handle, a hook, and
+a cycle of calls (docs/borrowed-results.md). A slice is a result,
+`-> []T`, with `borrow` not written: its type says it. Where this section and the code disagree, this section
 is the target and the code is the debt. Lists and maps already keep
 their buffers as §2.2 says, counted and copied on the first change
 through a shared one. Values are copied implicitly where they are
@@ -554,9 +555,13 @@ A borrow is still made where it costs nothing to reason about:
 - **A slice** `[]T` is a view of contiguous elements of an array, a
   list or another slice: a pointer and a length. It is the type of a
   parameter that takes "any run of `T`s", and a local may hold one.
-  A slice cannot be a field, an element, a type argument, a result or
-  a package-level value: each would carry the view out of the scope
-  that made it. `xs[a..b]` is a slice of `xs` where a slice is wanted,
+  A slice cannot be a field, an element, a type argument or a
+  package-level value: each would carry the view out of the scope that
+  made it. A slice may be a result, `-> []T`: a view of what the
+  function borrows, its receiver or its one borrowed parameter, which
+  the caller holds as a slice local, the source unchanged while it
+  lives; a slice of a value the function made is refused, since it
+  does not outlive the call. `xs[a..b]` is a slice of `xs` where a slice is wanted,
   and a list, an array or a `[T][...]` literal passed to a `[]T`
   parameter is viewed whole. A substring `text[a..b]` is a `string`
   that shares `text`'s buffer, an ordinary value.
