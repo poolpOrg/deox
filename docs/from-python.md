@@ -36,6 +36,7 @@ the test suite compiles.
 | `for v in xs:` | `for v in xs {` |
 | `for i, v in enumerate(xs):` | `for (i, v) in enumerate(xs.into_iter()) {` |
 | `while total > 100:` | `while total > 100 {` |
+| `while True:` | `loop {` |
 | `num, word = pair` | `let (num, word) = pair` |
 | `"several" if n > 1 else "one"` | `if n > 1 { "several" } else { "one" }` |
 | `match colour:` with `case Colour.RED:` | `let label = match colour {` with `Red   => "stop"` |

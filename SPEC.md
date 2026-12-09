@@ -6560,6 +6560,14 @@ round and cannot be assigned. The loop walks the collection as it was
 when the loop began, a copy that costs a count, so the body may change
 it (§2.9).
 
+`loop { }` runs until a `break` leaves it. A function or closure with a
+result never falls off the end of its body: its last statement returns,
+panics, calls a function whose result is `never`, or is a `loop` that
+no `break` leaves, each branch of an `if` or arm of a `match` the same.
+A `while` is not taken to never end, whatever its condition: a body
+that ends in `while true { }` is an error that says to write it `loop
+{ }`, not to add a `return` that cannot run.
+
 
 Implementation status: not yet. `..=` up to `T.max` never ends, and the
 checker accepts a range bound to a name, which code generation then

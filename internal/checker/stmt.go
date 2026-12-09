@@ -76,7 +76,7 @@ func (c *Checker) checkBodyOnce(p *pkg, fd *funcDecl) {
 	c.blockIn(d.Body, scope)
 	c.checkBounds(d.Body)
 	if sig.Result != nil && !c.terminates(d.Body) {
-		c.errorf(d.Body.End, "%s must return a %s on every path; add a return at the end", d.Name, sig.Result)
+		c.missingReturn(d.Body, d.Name, sig.Result, "add a return at the end")
 	}
 	if d.Name == "main" && p.IsMain && sig.Recv == nil {
 		c.checkMain(d, sig)
@@ -1637,6 +1637,33 @@ func (c *Checker) neverExpr(e ast.Expr) bool {
 	}
 	t, ok := c.info.Types[e]
 	return ok && isNever(t)
+}
+
+// missingReturn reports a body with a result that control can fall out
+// of. A while true with no break that ends the body is not taken to
+// never end, as a loop is (SPEC §11.13), and the message says so:
+// writing loop is the fix, not a return that never runs.
+func (c *Checker) missingReturn(body *ast.Block, name string, result types.Type, fix string) {
+	if n := len(body.Stmts); n > 0 {
+		if w, ok := body.Stmts[n-1].(*ast.WhileStmt); ok && w.Let == nil && isTrueLit(w.Cond) && !hasBreak(w.Body, w.Label) {
+			c.errorf(w.At, "%s must return a %s on every path; write this while true as loop { ... }, which with no break never ends and so needs no return after it", name, result)
+			return
+		}
+	}
+	c.errorf(body.End, "%s must return a %s on every path; %s", name, result, fix)
+}
+
+// isTrueLit reports whether e is the literal true, in parentheses or not.
+func isTrueLit(e ast.Expr) bool {
+	for {
+		p, ok := e.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		e = p.X
+	}
+	b, ok := e.(*ast.BasicLit)
+	return ok && b.Kind == token.TRUE
 }
 
 // terminates reports whether control cannot fall out of the block.

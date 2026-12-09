@@ -6188,7 +6188,7 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 			c.settleResult(fs.openResult)
 		}
 		if sig.Result != nil && !c.terminates(e.Body) {
-			c.errorf(e.Body.End, "closure must return a %s on every path; add a return", sig.Result)
+			c.missingReturn(e.Body, "closure", sig.Result, "add a return")
 		}
 		if sig.Result == nil && wsig != nil && wsig.Result != nil && containsParam(wsig.Result) {
 			// The call is inferring the result and the body returned no

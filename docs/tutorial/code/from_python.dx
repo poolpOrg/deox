@@ -66,6 +66,10 @@ fn main() -> Result[(), Error] {
     for v in xs { total += v }
     for (i, v) in enumerate(xs.into_iter()) { total += i as int * v }
     while total > 100 { total -= 10 }
+    loop {
+        total += 7
+        if total > 200 { break }
+    }
 
     let pair = (1, "one")
     let (num, word) = pair
