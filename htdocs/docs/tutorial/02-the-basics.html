@@ -74,8 +74,8 @@ fn main() {
 
     let n = 1
     {
-        let n = "inner"  // hides the outer n until the block ends
-        println(n)
+        let label = "inner"  // a name of its own: n is still in scope
+        println(label)
     }
     println(f"{n}")
 
@@ -122,11 +122,14 @@ it is read, and the compiler checks that every path does.</p>
 default is what you want, ask for it: <code>int()</code> is 0 and <code>string()</code> is
 empty (next chapter).</p>
 <h2 id="scope"><a href="#scope">Scope</a></h2>
-<p>A name lives until the end of the block that declares it. A block may
-declare a name that an outer one has, and hides it until the block
-ends, as <code>n</code> shows above. Two declarations of one name in the same
-block are refused, so a value is never silently replaced by another of
-the same name:</p>
+<p>A name lives until the end of the block that declares it. A local
+does not take the name of another local of its function, even in an
+inner block: it gets a name of its own, as <code>label</code> does above, and a
+reader never has to work out which <code>n</code> a line means. The one exception
+is a pattern that narrows the local it matches, <code>if let Some(x) = x</code>
+(chapter 5). Two declarations of one name in the same block are
+refused too, so a value is never silently replaced by another of the
+same name:</p>
 <pre class="code" data-lang="dx">fn main() {
     let total = 10
     let total = total + 1

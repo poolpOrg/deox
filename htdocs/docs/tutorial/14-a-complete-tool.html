@@ -222,7 +222,7 @@ fn selftest() -&gt; Result[(), Error] {
     let server = task.group()
     let mut slot = Some(l)
     server.start(fn() {
-        if let Some(l) = slot.take() { discard http.serve(l, http.fn_handler(route)) }
+        if let Some(ln) = slot.take() { discard http.serve(ln, http.fn_handler(route)) }
     })
 
     let dir = f"{os.temp_dir()}/urlcheck-{os.pid()}"

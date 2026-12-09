@@ -3013,7 +3013,17 @@ its package or private to it. The only finer grain is the <code>internal</code>
 directory rule in §8.4.</li>
 <li><strong>One namespace, and types where types are written.</strong> The functions,
 values, types and imports of a package share its names, and a local
-declaration hides an outer one of the same name. Where the grammar
+declaration hides a package-level or a prelude one of the same name.
+A local does not hide another local or a parameter of its function,
+a closure's enclosing functions included: a <code>let</code>, a loop variable, a
+pattern's binding or a closure's parameter with the name of one in
+scope is an error that names both, with a fix that renames the inner
+one (#1479). One binding may: that of an <code>if let</code>, a <code>while let</code> or a
+<code>match</code> whose subject is the local it names, written alone or
+followed only by field reads, method calls, <code>?</code> or <code>as T</code> (<code>if let
+Some(x) = x</code>, <code>match x.next() { Some(x) =&gt; ... }</code>); a subject that
+names it otherwise, <code>other.x</code> or <code>f(x)</code>, does not, and the error says
+so. <code>deox explain</code> shows each binding that takes the exception. Where the grammar
 asks for a type, though, only a type can stand: in a signature, a
 field, <code>let x: T</code>, a type argument. A name written there means the
 nearest type of that name, whatever hides it in expressions, so

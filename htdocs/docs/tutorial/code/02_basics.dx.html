@@ -72,8 +72,8 @@ fn main() {
 
     let n = 1
     {
-        let n = "inner"  // hides the outer n until the block ends
-        println(n)
+        let label = "inner"  // a name of its own: n is still in scope
+        println(label)
     }
     println(f"{n}")
 

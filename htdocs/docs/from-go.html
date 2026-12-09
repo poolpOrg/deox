@@ -63,8 +63,8 @@ suite compiles.</p>
 <tr><td><code>m["k"] = x</code></td><td><code>m["k"] = x</code></td></tr>
 <tr><td><code>v, ok := m["k"]</code></td><td><code>let v = m.get("k") or 0</code></td></tr>
 <tr><td><code>for i := 0; i &lt; 10; i++ {</code></td><td><code>for i in 0..10 {</code></td></tr>
-<tr><td><code>for _, x := range xs {</code></td><td><code>for x in xs {</code></td></tr>
-<tr><td><code>for k, v := range m {</code></td><td><code>for (k, v) in m {</code></td></tr>
+<tr><td><code>for _, n := range xs {</code></td><td><code>for n in xs {</code></td></tr>
+<tr><td><code>for key, val := range m {</code></td><td><code>for (key, val) in m {</code></td></tr>
 <tr><td><code>for count &gt; 40 {</code></td><td><code>while count &gt; 40 {</code></td></tr>
 <tr><td><code>for {</code></td><td><code>loop {</code></td></tr>
 <tr><td><code>(int, error)</code></td><td><code>Result[int, MathError]</code></td></tr>
@@ -75,7 +75,7 @@ suite compiles.</p>
 <tr><td>a <code>*Point</code> that may be nil</td><td><code>Option[Point]</code> and <code>if let Some(hit) = found {</code></td></tr>
 <tr><td><code>fmt.Sprintf("%s has %d", name, count)</code></td><td><code>f"{name} has {count}"</code></td></tr>
 <tr><td><code>int(b)</code></td><td><code>b as int</code></td></tr>
-<tr><td><code>func(x int) int { return x * 2 }</code></td><td><code>fn(x) =&gt; x * 2</code></td></tr>
+<tr><td><code>func(n int) int { return n * 2 }</code></td><td><code>fn(n) =&gt; n * 2</code></td></tr>
 <tr><td><code>ch := make(chan int, 1)</code></td><td><code>let ch = chan int(1)</code></td></tr>
 <tr><td><code>go worker(ch)</code></td><td><code>g.start(fn() { worker(tx) })</code>, with <code>let g = task.group()</code> and <code>let tx = ch</code></td></tr>
 <tr><td><code>v, ok := &lt;-ch</code></td><td><code>let got = &lt;-ch or 0</code></td></tr>

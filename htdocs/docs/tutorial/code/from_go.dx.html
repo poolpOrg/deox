@@ -107,8 +107,8 @@ fn main() -&gt; Result[(), Error] {
     m["k"] = x
     let v = m.get("k") or 0
     for i in 0..10 { count += i }
-    for x in xs { count += x }
-    for (k, v) in m { println(f"{k}={v}") }
+    for n in xs { count += n }
+    for (key, val) in m { println(f"{key}={val}") }
     while count &gt; 40 { count -= 1 }
     loop { break }
 
@@ -124,7 +124,7 @@ fn main() -&gt; Result[(), Error] {
 
     let b: u8 = 200
     let wide = b as int + add(q, r)
-    let doubled = xs.map(fn(x) =&gt; x * 2)
+    let doubled = xs.map(fn(n) =&gt; n * 2)
     let s = f"{name} has {count}"
     println(f"{s} {v} {wide} {doubled.len()} {first(xs) or 0} {area(Rect(w: 2, h: 3))}")
     println(f"{strings.trim_space(text).len() &gt; 0}")

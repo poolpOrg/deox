@@ -236,6 +236,15 @@ and yields no value to return.</p>
 <code>mut</code> is the word for a place that changes in a <code>mut</code> parameter and
 <code>*mut T</code> as well. A bare <code>mut x = ...</code> is an error that says to
 write <code>let mut</code>, and <code>deox fix</code> writes it.</p>
+<p>A local does not take the name of another local or a parameter of the
+same function, a closure's enclosing ones included: a <code>let</code>, a <code>for</code>
+variable, a pattern's binding and a closure's parameter each have a
+name of their own (SPEC §8, #1479). A package-level or a prelude name
+may be hidden. The one exception is a binding of an <code>if let</code>, a
+<code>while let</code> or a <code>match</code> that takes the name of the local its subject
+is, <code>if let Some(x) = x</code>, <code>while let Some(it) = it.next()</code>. The error
+names both declarations, and <code>deox fix</code> renames the inner one <code>x2</code>
+where no better name is written.</p>
 <p>Package-level <code>let</code> and <code>let mut</code> are allowed and initialised in import order
 (SPEC §8). A package-level <code>const</code>, with or without <code>pub</code>, is a <code>let</code>
 whose value the compiler must compute when the program is built, by

@@ -82,7 +82,7 @@ which the test suite compiles.</p>
 <tr><td><code>Rc&lt;RefCell&lt;Node&gt;&gt;</code></td><td><code>ref mut Node</code></td></tr>
 <tr><td><code>Weak&lt;RefCell&lt;Node&gt;&gt;</code>, <code>Rc::downgrade(&amp;root)</code></td><td><code>Option[weak mut Node]</code>, <code>Some(weak root)</code></td></tr>
 <tr><td><code>child.borrow_mut().value += 1;</code></td><td><code>child.value += 1</code></td></tr>
-<tr><td><code>thread::scope(|s| { s.spawn(|| ..); })</code></td><td><code>with s = task.scope() {</code>, <code>s.start(fn() {</code>, <code>s.wait()</code></td></tr>
+<tr><td><code>thread::scope(|scope| { scope.spawn(|| ..); })</code></td><td><code>with scope = task.scope() {</code>, <code>scope.start(fn() {</code>, <code>scope.wait()</code></td></tr>
 </tbody>
 </table>
 <h2 id="three-things-that-will-surprise-you"><a href="#three-things-that-will-surprise-you">Three things that will surprise you</a></h2>
