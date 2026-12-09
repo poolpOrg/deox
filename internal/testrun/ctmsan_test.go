@@ -192,6 +192,24 @@ func TestCtMsan(t *testing.T) {
 			}
 		}
 	})
+	// std/internal/strbuf's room poisons the bytes it gives (#1459): a
+	// byte committed without having been written is reported where it
+	// is read, and bytes written in full are quiet. open512 stores its
+	// turns through it, so this is what holds a byte it failed to write.
+	t.Run("strbuf", func(t *testing.T) {
+		t.Parallel()
+		reports, _ := ctMsan(t, std, filepath.Join(std, "internal/strbuf"), "^memcheck_")
+		found := false
+		for _, at := range reports["memcheck_room_unwritten_is_reported"] {
+			found = found || strings.Contains(at, "internal/strbuf/memcheck_test.dx:")
+		}
+		if !found {
+			t.Errorf("memcheck_room_unwritten_is_reported: nothing reported in memcheck_test.dx: %v", reports["memcheck_room_unwritten_is_reported"])
+		}
+		if r := reports["memcheck_room_written_is_quiet"]; len(r) > 0 {
+			t.Errorf("memcheck_room_written_is_quiet: %v, want no report", r)
+		}
+	})
 	// What the kernels see: the CPU's features less what DEOX_CPU takes
 	// away (docs/hwcrypto.md), so that DEOX_CPU=-avx512 runs ctr256's
 	// plant on a machine that has AVX-512.

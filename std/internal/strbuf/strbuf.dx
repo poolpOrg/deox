@@ -1,0 +1,57 @@
+// Writing a string's next bytes in place, for the standard library's
+// kernels (#1459): room gives the address of n bytes of a string's
+// buffer past its length, the kernel stores into them, and commit makes
+// what it stored the string's. No byte is written twice, as a push of
+// zeros overwritten would, and none is copied through a block of the
+// kernel's own.
+//
+// It is internal to the standard library (SPEC §8.4): a program cannot
+// import it. What keeps it safe is in the two calls:
+//   - room never grows the string, so the address stays the string's
+//     own buffer: the string must own it, with room for n more bytes,
+//     as reserve leaves it, or room panics;
+//   - commit takes back the Room that room gave, and panics if the
+//     string moved or changed length since, or if it is asked for more
+//     bytes than room gave;
+//   - until commit, the bytes are past the length, where nothing reads
+//     them through the string. Under MemorySanitizer room poisons them,
+//     so a byte committed without having been written is reported where
+//     it is read (TestCtMsan).
+// What room cannot check is that the caller wrote every byte it commits:
+// that is each caller's, and its tests' (std/crypto/aesgcm, to_test.dx).
+
+/// n bytes of a string's buffer past its length, from room, for commit.
+pub struct Room {
+    at: int
+    from: int
+    n: int
+}
+
+/// The address of the first of the bytes.
+pub fn (r: Room) at() -> int => r.at
+
+/// n bytes of s's buffer past its length, for the caller to write
+/// before commit. It never grows s: s must own its buffer with room for
+/// n more bytes, as `s.reserve(n)` leaves it, or room panics.
+pub fn room(s: mut string, n: int) -> Room {
+    if n < 0 || n > free(s) { panic(f"strbuf.room: {n} bytes asked for, {free(s)} free past the string's end") }
+    return Room{ at: end(&s, n), from: s.len(), n: n }
+}
+
+/// k of the bytes room gave, written from its address, made s's: s's
+/// length grows by k. It panics if k is more than room gave, or if s
+/// moved or changed length since room.
+pub fn commit(s: mut string, r: Room, k: int) {
+    if k < 0 || k > r.n { panic(f"strbuf.commit: {k} bytes, where room gave {r.n}") }
+    if s.len() != r.from || end(&s, 0) != r.at { panic("strbuf.commit: the string changed since room") }
+    grew(&s, k)
+}
+
+// The bytes s may take past its length without growing: none unless s
+// owns its buffer.
+@noalloc @noblock @builtin fn free(s: string) -> int
+// The address of s's end, the n bytes from it poisoned under
+// MemorySanitizer.
+@noalloc @noblock @builtin fn end(s: mut string, n: int) -> int
+// s's length raised by k, the bytes having been written.
+@noalloc @noblock @builtin fn grew(s: mut string, k: int)

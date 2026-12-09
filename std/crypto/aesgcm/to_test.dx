@@ -102,6 +102,36 @@ fn clean(s: string, at: int, n: int) -> bool {
     }
 }
 
+// open_to writes every byte it appends (#1459): open512 stores its
+// turns in place, into bytes of out's capacity that std/internal/strbuf
+// hands it and then makes out's, which is safe only where every one of
+// them was written. At every length to 1100 and at 16 KiB, into a string
+// whose capacity holds 0xAA and then 0x55, the plaintext comes back
+// whole: a byte committed unwritten would keep one of the fills, and no
+// plaintext byte is both.
+@test fn open_to_writes_every_byte_it_appends() {
+    for kl in [16, 32] {
+        let c = new(noise_bytes(u32.truncate(kl + 90), kl as int)) or panic("key")
+        let mut lens = [int][]
+        for n in 0..1101 { lens.push(n) }
+        lens.push(16384)
+        lens.push(16384 + 300)
+        for len in lens {
+            let pt = noise_bytes(u32.truncate(len + 91), len)
+            let nonce = noise_bytes(u32.truncate(len + 92), 12)
+            let sealed = c.seal(nonce, pt, "") or panic("seal")
+            for fill in [0xAA as u8, 0x55] {
+                let mut out = "head"
+                out.reserve(len + 64)
+                out.push_repeat(fill, len + 64)
+                out.truncate(4)
+                assert(done(c.open_to(&out, nonce, sealed, "")), f"{len} bytes under a key of {kl}")
+                assert(out == "head" + pt, f"{len} bytes under a key of {kl}, capacity {fill}: a byte appended was not written")
+            }
+        }
+    }
+}
+
 // The nonce floor of seal and open (#1257) holds for the _to forms, and
 // out is untouched by any error.
 @test fn to_errors_leave_out_as_it_was() {
