@@ -503,8 +503,24 @@ function frameMain() {
       setTimeout(() => {
         if (signal?.aborted) return;
         signal?.removeEventListener("abort", abort);
-        if (typeof input !== "string" || /^[a-z][a-z0-9+.-]*:/i.test(input) || input.startsWith("//")) return reject(new TypeError("Failed to fetch"));
-        const name = input.replace(/[?#].*$/, "").replace(/^(\.?\/)+/, "");
+        // std/web makes a relative path absolute against the page's
+        // address, document.baseURI, which in this srcdoc frame is the
+        // playground's. Such an address is the program's relative path
+        // again, but only when the URL parser, which resolves dot
+        // segments, encoded ones included, puts it at the frame's origin,
+        // with no user or password, under the frame's base directory,
+        // whose path ends with "/". Any other address stays refused.
+        let path = input;
+        if (typeof path === "string" && /^[a-z][a-z0-9+.-]*:/i.test(path)) {
+          const base = new URL(".", document.baseURI);
+          let u = null;
+          try { u = new URL(path); } catch {}
+          if (u && u.origin === base.origin && u.username === "" && u.password === "" && u.pathname.startsWith(base.pathname)) {
+            path = u.pathname.slice(base.pathname.length);
+          }
+        }
+        if (typeof path !== "string" || /^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith("//")) return reject(new TypeError("Failed to fetch"));
+        const name = path.replace(/[?#].*$/, "").replace(/^(\.?\/)+/, "");
         if (!Object.hasOwn(m.files, name)) return resolve(new Response("404 page not found\n", { status: 404, statusText: "Not Found", headers: { "Content-Type": types.txt } }));
         resolve(new Response(m.files[name], { status: 200, statusText: "OK", headers: { "Content-Type": types[name.split(".").pop()] ?? "application/octet-stream" } }));
       }, 0);
