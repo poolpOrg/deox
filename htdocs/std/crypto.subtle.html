@@ -178,7 +178,7 @@ the width are public, and panic when the table is not whole rows.</p>
 <pre><code>let mut p: [15]Secret[u64] = [15]Secret[u64]{}
 subtle.lookup(base_table[..], 15, i, &amp;p[..])</code></pre>
 <h3 id="wipe"><a href="#wipe">fn wipe</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @noblock @nopanic
 pub fn wipe[T: trivial](x: mut T)</pre>
 <p>Overwrites x with zeros, in a way the compiler may not drop even
 when x is never read again: for a key, a hash state or a working
@@ -199,7 +199,7 @@ secret to its full size before the secret goes in. A List of
 <code>Secret[T]</code> wipes the buffers it leaves as it grows, and its whole
 capacity when it is dropped, by itself.</p>
 <h3 id="wipe_bytes"><a href="#wipe_bytes">fn wipe_bytes</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @noblock @nopanic
 pub fn wipe_bytes(buf: mut []u8)</pre>
 <p>Overwrites the bytes buf views with zeros, as wipe does: part of an
 array or of a List of bytes that the caller may change, passed as
