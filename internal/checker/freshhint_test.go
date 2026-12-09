@@ -10,7 +10,19 @@ import (
 // copied and has no fresh, or one whose fresh consumes it or gives
 // something else, is told what it was told before.
 func TestFreshHintOnlyWhereFresh(t *testing.T) {
-	const src = `struct Plain {
+	// main comes first, so that each use is checked before the fresh
+	// it asks about: Spent's fresh consumes its receiver by inference
+	// alone, which is known only once its body is read.
+	const src = `fn main() {
+    let p = Plain{ n: 1 }
+    discard p.copy()
+    let s = Spent{ n: 1 }
+    discard s.copy()
+    let o = Other{ n: 1 }
+    discard o.copy()
+}
+
+struct Plain {
     n: int
 }
 
@@ -34,15 +46,6 @@ struct Other {
 fn (o: own Other) drop() { }
 
 fn (o: Other) fresh() -> int => o.n
-
-fn main() {
-    let p = Plain{ n: 1 }
-    discard p.copy()
-    let s = Spent{ n: 1 }
-    discard s.copy()
-    let o = Other{ n: 1 }
-    discard o.copy()
-}
 `
 	_, errs := Check(Config{StdRoot: "../../std"}, "nohint.dx", []byte(src))
 	if len(errs) != 3 {
