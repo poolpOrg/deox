@@ -157,11 +157,12 @@ For A, the one recommended below:
      generic function that returns `S.Failure` as it is:
      `Err(http.Error.Io(_))`, `Err(https.Error.Http(http.Error.Io(_)))`,
      `Err(web.Error.Io(_))`.
-   - A Sender is a bound, not a value. `let s: http.Sender = c` passes
-     the checker today but stops the compiler (an interface with an
-     associated type as a value is not compiled), so there is no list
-     of mixed clients: a program that holds several takes each through
-     a generic function.
+   - A Sender is a bound, not a value. The checker refuses `let s:
+     http.Sender = c` (#1440): "http.Sender is a bound and not a
+     value's type: take a type parameter bound by it, fn f[S:
+     http.Sender](s: S), or the concrete type". So there is no list of
+     mixed clients: a program that holds several takes each through a
+     generic function.
    - Test: TestHTTPSender runs testdata/sender, one generic function,
      with http.Client and https.Client against Go test servers on the
      host and with web.Client in a page under node, and matches each
