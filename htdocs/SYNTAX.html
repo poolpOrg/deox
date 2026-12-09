@@ -213,6 +213,7 @@ fn log(msg: string) {             // no arrow: returns nothing, cannot fail
 
 fn area(r: float) -&gt; float =&gt; 3.14159 * r * r   // an expression body
 fn greet(name: string) =&gt; println(f"hello, {name}")
+fn count() =&gt; for i in 0..10 =&gt; println(f"{i}")   // a loop, with no result
 
 pub type Port = u16               // distinct named type, not an alias
 
@@ -227,7 +228,10 @@ unit deg = (math.pi / 180.0) * rad // a factor: literals and lets of constants</
 and compiled as that block; after <code>=&gt;</code>, a <code>{</code> opens a block, as in a
 <code>match</code> arm. What follows <code>=&gt;</code> is what an arm takes: an expression, or
 in a function with no result one assignment or one send,
-<code>fn inc() =&gt; n += 1</code>.</p>
+<code>fn inc() =&gt; n += 1</code>, or a loop, <code>fn count() =&gt; for i in 0..10 =&gt; f(i)</code>,
+which is the block <code>{ for i in 0..10 { f(i) } }</code>. A function with a
+result does not take a loop after <code>=&gt;</code>: a loop is not an expression,
+and yields no value to return.</p>
 <p>A binding is declared with <code>let</code>, and one that changes with <code>let mut</code>:
 <code>mut</code> is the word for a place that changes in a <code>mut</code> parameter and
 <code>*mut T</code> as well. A bare <code>mut x = ...</code> is an error that says to
@@ -669,7 +673,11 @@ statement, checked and compiled as it. What follows <code>=&gt;</code> is what a
 body of its own, an <code>if</code>, a <code>for</code>, a <code>while</code> or a <code>loop</code>:
 <code>for x in xs =&gt; for y in ys =&gt; f(x, y)</code>. A <code>let</code> does not follow <code>=&gt;</code>:
 it is written in a block, and after <code>=&gt;</code>, a <code>{</code> opens one. A function's
-<code>=&gt;</code> and an arm's take what they took, and so no loop. The two forms mix, <code>if c { ... } else =&gt; x</code>, and an
+<code>=&gt;</code> takes a loop too where it has no result (§3), and so does an arm
+of a <code>match</code> used as a statement, where the arm is the block of the
+loop; an arm of a <code>match</code> used as a value does not, as a loop yields no
+value, and <code>let x = for ...</code> and <code>break v</code> are errors for the same
+reason. The two forms mix, <code>if c { ... } else =&gt; x</code>, and an
 <code>else</code> may begin the next line after either. An <code>else</code> belongs to the
 nearest <code>if</code> that has none: in <code>if a =&gt; if b =&gt; x else =&gt; y</code>, the inner
 one, and braces give it to the outer, <code>if a { if b =&gt; x } else =&gt; y</code>. <code>loop</code>, <code>with</code> and <code>unsafe</code> take a block only.</p>
@@ -1214,7 +1222,8 @@ is a <code>?</code> on the Option.</li>
 reuses <code>=&gt;</code> from <code>match</code>, as a named function's body may (§3):</p>
 <pre class="code">xs.sort(fn(a, b) { return a.key &lt; b.key })
 xs.map(fn(x) =&gt; x * 2)
-s.start(fn() { return worker(jobs) })</pre>
+s.start(fn() { return worker(jobs) })
+let show = fn(xs: []int) =&gt; for x in xs =&gt; println(f"{x}")   // a loop, with no result</pre>
 <p>Parameter types are inferred from the parameter the closure is passed to
 and may be written when they cannot be. The result is inferred from the
 body: where a generic function takes a <code>fn() -&gt; T</code>, a block that

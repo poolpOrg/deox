@@ -559,8 +559,13 @@ is. An <code>else</code> belongs to the nearest <code>if</code> that has none:
 <code>if a =&gt; if b =&gt; x else =&gt; y</code> is <code>if a { if b { x } else { y } }</code>, and
 the outer <code>if</code> takes it when the inner one is in braces,
 <code>if a { if b =&gt; x } else =&gt; y</code> (SYNTAX §8). A loop is
-not an expression, so it does not follow a function's <code>=&gt;</code> or a <code>match</code>
-arm's.</p>
+a statement too, and follows the <code>=&gt;</code> of a function, method or closure
+with no result, <code>fn main() =&gt; for i in 0..10 =&gt; println("test")</code>, and
+the arm of a <code>match</code> used as a statement: the body is the block of the
+loop. A loop is not an expression, so it does not follow the <code>=&gt;</code> of a
+function, method or closure with a result, nor an arm of a <code>match</code>
+used as a value; a loop has no value, <code>let x = for ...</code> is an error,
+and <code>break</code> carries none.</p>
 <h4 id="closures"><a href="#closures">Closures</a></h4>
 <p>A closure captures values by copy and resources by move, and a
 capture is never visible outside the closure once it is made. A

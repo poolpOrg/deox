@@ -43,20 +43,27 @@ server deploy
     DEPLOY, as the self-update does since, and /api/health states it:
     deploy/ at that commit must be deploy/ at main's head, the notes and
     the tests aside, unless the self-update is pinned; a self-update
-    that failed its checks is a failure.
+    that failed its checks is a failure. The self-update installs only
+    what CI passed, so when the head's deploy/ is not the server's, the
+    server's must be that of the last commit of main whose run of the
+    workflow ci passed (GitHub's API says which, with $GH_TOKEN or
+    $GITHUB_TOKEN when set), or newer, once that run is older than the
+    deploy grace. Without the API's answer it cannot tell.
 
 A site built before revision.txt, and a service built before
 /api/revision or before /api/health said these, are reported as that,
 MISSING, and not as stale.
 
 It reads the refs of the checkout it is run in and sends nothing but
-GETs for pages and one program to compile. Options:
+GETs for pages, one to GitHub's API when the server's deploy/ is not
+the head's, and one program to compile. Options:
 
     --site URL         the site, https://deox.cc
     --main REF         main, origin/main
     --branch REF       the built site, origin/site
     --grace MIN        how long a build or a rebuild may take, 20
     --pull-grace MIN   how long the server's pull may take, 5
+    --deploy-grace MIN how long the self-update may take after CI, 10
     --sample N         the files compared beyond the top directory's, 40
     --no-run           compile the program but do not run it (no node)
 
@@ -64,6 +71,7 @@ It exits 0 when all is current, 1 when something is stale or missing,
 2 when it could not tell (the site did not answer, a ref is not here).
 """
 import argparse
+import calendar
 import hashlib
 import json
 import os
@@ -146,6 +154,39 @@ def behind(old, new):
         return None, now - int(git("log", "-1", "--format=%ct", new))
     times = times.split()
     return len(times), now - int(times[-1])
+
+
+REPO = "poolpOrg/deox"
+
+
+def ci_green():
+    """The last commit of main whose run of the workflow ci, for its push,
+    passed, and when that run ended, from GitHub's API: what the server's
+    self-update installs (deploy/update-playground.sh asks the same). A
+    token in $GH_TOKEN or $GITHUB_TOKEN is sent when set, since the API
+    allows few requests without one."""
+    url = (f"https://api.github.com/repos/{REPO}/actions/workflows/ci.yml/runs"
+           "?branch=main&event=push&status=success&per_page=1")
+    headers = {"User-Agent": AGENT, "Accept": "application/vnd.github+json"}
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as resp:
+            runs = json.load(resp).get("workflow_runs", [])
+    except urllib.error.HTTPError as e:
+        raise CannotTell(f"GitHub's API, asked for CI's last green commit of main: status {e.code}")
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        raise CannotTell(f"GitHub's API, asked for CI's last green commit of main: {e}")
+    for r in runs:
+        sha = r.get("head_sha", "")
+        if r.get("conclusion") == "success" and is_commit(sha):
+            try:
+                ended = calendar.timegm(time.strptime(r.get("updated_at", ""), "%Y-%m-%dT%H:%M:%SZ"))
+            except ValueError:
+                raise CannotTell("GitHub's API gives the run of ci on main that passed no time it ended")
+            return sha, ended
+    raise CannotTell("GitHub's API names no run of ci on main that passed")
 
 
 def commits(n):
@@ -310,6 +351,9 @@ def playground_rebuild(rep, opts, head):
 # What deploy/setup.sh installs, as it names it for DEPLOY: deploy/
 # but for its notes and its tests.
 DEPLOYED = ["deploy", ":!deploy/README.md", ":!deploy/test-*"]
+# What the self-update installs beside deploy/systemd/
+# (deploy/update-playground.sh, managed): the rest is setup.sh's.
+SELF_UPDATED = {"deploy/update-playground.sh", "deploy/deox-sandbox"}
 
 # The free space under which the disk is stale, in MiB: the updater's
 # warn_free_mb (deploy/update-playground.sh).
@@ -361,11 +405,13 @@ def server_disk(rep, opts, health):
     rep.ok("server disk", text)
 
 
-def server_deploy(rep, opts, health, head):
+def server_deploy(rep, opts, health, head, green=ci_green):
     """What deploy/setup.sh installed is main's: deploy/ at the commit it
     ran from, the notes and the tests aside, is the same as at main's
-    head. The commit is the checkout's, a shallow clone's included, so
-    it is the content that is compared, not the commit."""
+    head, or, since the self-update installs only what CI passed, as at
+    CI's last green commit of main (green()), or newer. The commit is the
+    checkout's, a shallow clone's included, so it is the content that is
+    compared, not the commit."""
     have = health.get("deploy", "")
     if not is_commit(have):
         rep.missing("server deploy", "/api/health names no commit of deploy/: setup.sh ran before it recorded one, "
@@ -390,11 +436,46 @@ def server_deploy(rep, opts, health, head):
         rep.ok("server deploy", f"pinned by /opt/deox/PIN at {short(have)}, whose deploy/ is not main's: the "
                "self-update waits for the pin to go")
         return
-    n = git("rev-list", "--count", f"{have}..{head}", "--", *DEPLOYED, check=False)
-    count = f"{int(n)} change{'s' if int(n) != 1 else ''} of deploy/ behind" if n and int(n) else "a deploy/ that main never had"
-    rep.stale("server deploy", f"the updater, the sandbox and the units are installed from {short(have)}, and deploy/ "
-              f"there is not main's: {count}; on the server, deploy/setup.sh run from a fresh clone of main installs "
-              "them (deploy/README.md)")
+    sha, ended = green()
+    if git("cat-file", "-e", f"{sha}^{{commit}}", check=False) is None:
+        raise CannotTell(f"CI's last green commit of main, {short(sha)}, is not in this checkout: fetch more of main")
+    waiting = changes(sha, head)
+    waiting = f"; main's head has {waiting} that CI has not passed yet" if waiting else ""
+    if subprocess.run(["git", "-C", ROOT, "diff", "--quiet", have, sha, "--", *DEPLOYED]).returncode == 0:
+        rep.ok("server deploy", f"the updater, the sandbox and the units are installed from {short(have)}, whose "
+               f"deploy/ is that of {short(sha)}, the last commit of main CI passed{waiting}")
+        return
+    # Newer, and main's: the self-update keeps it. One that is not on
+    # main is replaced, whatever it descends from.
+    if (git("merge-base", "--is-ancestor", sha, have, check=False) is not None
+            and git("merge-base", "--is-ancestor", have, head, check=False) is not None):
+        rep.ok("server deploy", f"the updater, the sandbox and the units are installed from {short(have)}, newer than "
+               f"{short(sha)}, the last commit of main CI passed: the self-update never installs an older one{waiting}")
+        return
+    count = changes(have, sha) or "a deploy/ that main never had"
+    age = time.time() - ended
+    grace = getattr(opts, "deploy_grace", 10)
+    text = (f"the updater, the sandbox and the units are installed from {short(have)}, {count} behind "
+            f"{short(sha)}, the last commit of main CI passed, {minutes(max(age, 0))} ago")
+    by_hand = [f for f in (git("diff", "--name-only", have, sha, "--", *DEPLOYED, check=False) or b"").decode().split()
+               if f not in SELF_UPDATED and not f.startswith("deploy/systemd/")]
+    if by_hand:
+        rep.stale("server deploy", f"{text}, and the self-update does not install {', '.join(by_hand)}: on the "
+                  "server, deploy/setup.sh run from a fresh clone of main does (deploy/README.md)")
+        return
+    if age <= grace * 60:
+        rep.ok("server deploy", f"{text}: the self-update installs it within the {grace} min it may take")
+        return
+    rep.stale("server deploy", f"{text}; on the server, `journalctl -u deox-play-update` says why the self-update "
+              "did not install it, and deploy/setup.sh run from a fresh clone of main installs it (deploy/README.md)")
+
+
+def changes(old, new):
+    """The changes of deploy/ from old to new, as words, or None."""
+    n = git("rev-list", "--count", f"{old}..{new}", "--", *DEPLOYED, check=False)
+    if not n or not int(n):
+        return None
+    return f"{int(n)} change{'s' if int(n) != 1 else ''} of deploy/"
 
 
 def playground_probe(rep, opts, head):
@@ -459,8 +540,8 @@ def server_build(rep, opts, health):
 def server_checks(rep, opts, head):
     health = server_health(opts)
     server_disk(rep, opts, health)
-    server_deploy(rep, opts, health, head)
     server_build(rep, opts, health)
+    server_deploy(rep, opts, health, head)
 
 
 def main():
@@ -470,6 +551,7 @@ def main():
     ap.add_argument("--branch", default="origin/site")
     ap.add_argument("--grace", type=int, default=20)
     ap.add_argument("--pull-grace", type=int, default=5)
+    ap.add_argument("--deploy-grace", type=int, default=10)
     ap.add_argument("--sample", type=int, default=40)
     ap.add_argument("--no-run", action="store_true")
     opts = ap.parse_args()
