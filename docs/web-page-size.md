@@ -150,7 +150,7 @@ not, saying which in its log.
 - Safari before 27, which is every Safari released before this
   autumn's;
 - Firefox before 153;
-- WebKitGTK before 2.54, CI's among them.
+- an older WebKitGTK, CI's among them (2.54.4 has it).
 
 `TestUIBrowser` and the others would then fail in two of the four
 browsers they run (`uiBrowsers`). A size-first build that is JSPI-only

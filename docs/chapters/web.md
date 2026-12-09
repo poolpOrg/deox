@@ -35,7 +35,7 @@ JavaScript Promise Integration (`WebAssembly.Suspending` and
 `WebAssembly.promising`), which keeps a parked task's frames itself.
 The module is 30 to 45% smaller gzipped (examples/todo's, 137 KB to
 82 KB on the C backend). Only a browser with JSPI runs it: Chromium
-137, Firefox 153, Safari 27 and WebKitGTK 2.54 or later, and node 26
+137, Firefox 153 and Safari 27 or later, WebKitGTK 2.54.4, and node 26
 (docs/web-page-size.md, which of them were run here). In any other, the page stops with a message
 saying so rather than hang. Without the flag, a page runs in every
 browser. A page of tests (`-test`) is built without it.

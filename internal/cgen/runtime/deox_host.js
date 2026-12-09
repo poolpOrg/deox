@@ -742,7 +742,7 @@ export async function start(wasm, opts = {}) {
   const jspi = WebAssembly.Module.imports(module).some((i) => i.module === "dx" && i.name === "park");
   // jspi {
   if (jspi && (typeof WebAssembly.Suspending !== "function" || typeof WebAssembly.promising !== "function")) {
-    throw new Error("this page was built with deox web -jspi and needs WebAssembly JSPI, which this browser does not have: Chromium 137, Firefox 153, Safari 27 and WebKitGTK 2.54 or later have it; build the page without -jspi for any other");
+    throw new Error("this page was built with deox web -jspi and needs WebAssembly JSPI, which this browser does not have: Chromium 137, Firefox 153 and Safari 27 or later have it, as does WebKitGTK 2.54.4; build the page without -jspi for any other");
   }
   // A parked task's resume, by the task's number, and the run loop's
   // word that the task it resumed or started has parked again or ended.
