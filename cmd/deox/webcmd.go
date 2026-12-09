@@ -114,7 +114,7 @@ func webCommand(args []string, stdout, stderr io.Writer) int {
 	}
 	abs, _ := filepath.Abs(name)
 	title := strings.TrimSuffix(filepath.Base(abs), ".dx")
-	host, runner := cgen.WebHost(), cgen.WebTests()
+	host, runner := cgen.WebHostFor(webJSPI), cgen.WebTests()
 	if !debug {
 		host, runner = jsstrip.Strip(host), jsstrip.Strip(runner)
 	}

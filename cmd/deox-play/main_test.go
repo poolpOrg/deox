@@ -183,7 +183,7 @@ func TestStdJS(t *testing.T) {
 	// of the same version: a page runs a module with the host of its
 	// build. Both are served without their comments, as deox web
 	// writes them.
-	for name, want := range map[string]string{"deox_host.js": jsstrip.Strip(cgen.WebHost()), "deox_test.js": jsstrip.Strip(cgen.WebTests())} {
+	for name, want := range map[string]string{"deox_host.js": jsstrip.Strip(cgen.WebHostFor(false)), "deox_test.js": jsstrip.Strip(cgen.WebTests())} {
 		code, body, h := get("/api/js/" + v + "/" + name)
 		if code != http.StatusOK || body != want || !strings.Contains(h.Get("Cache-Control"), "immutable") {
 			t.Errorf("%s at the version: status %d, %d bytes, Cache-Control %q", name, code, len(body), h.Get("Cache-Control"))
