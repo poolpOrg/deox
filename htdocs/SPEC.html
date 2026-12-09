@@ -582,6 +582,15 @@ borrowed parameter or to a task scope's <code>start</code> (§6.1), reads what i
 captures where it lies instead, and may change a variable declared
 <code>let mut</code> outside it, as a <code>mut</code> argument would. The callee's parameter
 decides, and no annotation on the closure is written.</p>
+<p>A closure that outlives the call may change its own copy, a counter it
+keeps or a slot it takes a value out of once, and the tools show it
+("captures a copy of <code>x</code>"). What is refused is the shape that reads as
+if the variable outside had changed: a closure that outlives the call
+changes its copy of a variable, and the code outside reads that
+variable after the closure is made, not inside another closure (#1416).
+The message names the three ways out: pass the closure where it is
+called, to a borrowed <code>fn</code> parameter; keep the state in a <code>ref mut</code>
+value both read; or have the closure return what it computes.</p>
 <h4 id="iteration"><a href="#iteration">Iteration</a></h4>
 <p><code>for x in xs</code> walks <code>xs</code> as it was when the loop began: the loop holds a
 copy, so the body may change <code>xs</code>, and the change is seen after the
