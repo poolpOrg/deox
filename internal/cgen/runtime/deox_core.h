@@ -1814,23 +1814,34 @@ void dx_drop_out(dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b);
 	else (fn)((void *)(obj), (uintptr_t)(a), (uintptr_t)(b)); \
 } while (0)
 #endif
-/* The adapters a deferred interface box's or closure environment's
- * drop is called through. Static, so that a unit takes its own's
- * address: gcc, for position-independent code, leaves the GOT's symbol
- * undefined for the address of a function of another unit, which a
- * freestanding object must not. */
-static inline void dx_drop_call_hdr(void *obj, uintptr_t fn, uintptr_t unused) {
-	(void)unused;
-	((void (*)(dx_hdr *))fn)((dx_hdr *)obj);
-}
-static inline void dx_drop_call_ptr(void *obj, uintptr_t fn, uintptr_t unused) {
-	(void)unused;
-	((void (*)(void *))fn)(obj);
-}
 /* An interface box's drop, vt->drop(box), and a closure environment's,
- * drop(env), the same way. */
-#define DX_DROP_HDR(drop, h) DX_DROP_JOB(dx_drop_call_hdr, (h), (uintptr_t)(drop), 0)
-#define DX_DROP_PTR(drop, p) DX_DROP_JOB(dx_drop_call_ptr, (p), (uintptr_t)(drop), 0)
+ * drop(env): called at once where the stack has room, as DX_DROP_JOB
+ * calls fn, and only where it is low through an adapter of the
+ * runtime's (dx_drop_hdr_deep, dx_drop_ptr_deep), which the list calls
+ * as any job. The adapters are the runtime's, once: only the runtime
+ * takes their address, so no unit of the program names a function of
+ * another unit's (gcc, for position-independent code, leaves the GOT's
+ * symbol undefined for one, which a freestanding object must not). */
+void dx_drop_hdr_deep(void (*drop)(dx_hdr *), dx_hdr *h);
+void dx_drop_ptr_deep(void (*drop)(void *), void *p);
+#ifdef __wasm__
+/* On WebAssembly every such drop is counted (dx_drop_out), and goes
+ * through the adapter: a function of its own there would be one more
+ * that Asyncify instruments, 371 bytes each on a page. */
+void dx_drop_call_hdr(void *obj, uintptr_t fn, uintptr_t unused);
+void dx_drop_call_ptr(void *obj, uintptr_t fn, uintptr_t unused);
+#define DX_DROP_HDR(drop, h) dx_drop_out(dx_drop_call_hdr, (void *)(h), (uintptr_t)(drop), 0)
+#define DX_DROP_PTR(drop, p) dx_drop_out(dx_drop_call_ptr, (void *)(p), (uintptr_t)(drop), 0)
+#else
+#define DX_DROP_HDR(drop, h) do { \
+	if (__builtin_expect(DX_DROP_NEAR(), 0)) dx_drop_hdr_deep((drop), (h)); \
+	else (drop)(h); \
+} while (0)
+#define DX_DROP_PTR(drop, p) do { \
+	if (__builtin_expect(DX_DROP_NEAR(), 0)) dx_drop_ptr_deep((void (*)(void *))(drop), (void *)(p)); \
+	else (drop)(p); \
+} while (0)
+#endif
 
 /* Whether dropping a handle drops the buffer: its count reached zero. */
 static inline bool dx_list_dec(void *items) { return items != NULL && dx_dec(dx_list_hdr(items)); }
@@ -2688,15 +2699,41 @@ static inline dx_u32 dx_subb_u32(dx_u32 a, dx_u32 b, dx_u32 c, dx_u32 *co) {
 #endif
 }
 
-#if defined(__has_builtin)
+/* DX_SP(): the stack pointer where it is read, the lowest address the
+ * caller's frame holds, which the scrub's mark records. gcc from 14
+ * and the clangs after 20 have the builtin; where a compiler has none
+ * (clang 20, gcc 13), it is read from the register, a move with no
+ * frame of its own (#1464). The frame's address, the top of the frame, is the
+ * last resort, for an architecture named nowhere here: a frame larger
+ * than the slack leaves the frames under it unscrubbed there. A build
+ * that defines DX_NO_STACK_ADDRESS takes the register's path where the
+ * builtin exists too, as the tests do. */
+#if defined(__has_builtin) && !defined(DX_NO_STACK_ADDRESS)
 #if __has_builtin(__builtin_stack_address)
 #define DX_SP() ((uintptr_t)__builtin_stack_address())
 #endif
 #endif
 #ifndef DX_SP
-/* Above the frame's locals by the frame's size, which the slack covers
- * for a small one. */
+#if defined(__x86_64__)
+/* In both dialects: a unit with Intel-syntax asm is built -masm=intel. */
+#define DX_SP_REG "mov {%%rsp, %0|%0, rsp}"
+#elif defined(__i386__)
+#define DX_SP_REG "mov {%%esp, %0|%0, esp}"
+#elif defined(__aarch64__) || defined(__arm__)
+#define DX_SP_REG "mov %0, sp"
+#elif defined(__riscv)
+#define DX_SP_REG "mv %0, sp"
+#elif defined(__wasm__)
+/* The shadow stack in linear memory, which is what the scrub wipes. */
+__asm__(".globaltype __stack_pointer, i32");
+#define DX_WASM_SP_DECLARED 1
+#define DX_SP_REG "global.get __stack_pointer\n\tlocal.set %0"
+#endif
+#ifdef DX_SP_REG
+#define DX_SP() ({ uintptr_t sp_; __asm__ __volatile__(DX_SP_REG : "=r"(sp_)); sp_; })
+#else
 #define DX_SP() ((uintptr_t)__builtin_frame_address(0))
+#endif
 #endif
 #define DX_SCRUB_PAD 512
 #define DX_SCRUB_SLACK 1024

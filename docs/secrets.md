@@ -1007,7 +1007,20 @@ Each step stands alone, with its own test:
    through its bridge.
 
    Each body's prologue lowers a thread-local mark, `dx_scrub_low`, to
-   its stack pointer. A body whose stack, with every call under it, is
+   its stack pointer. The C backend reads it with
+   `__builtin_stack_address` where the compiler has it (gcc from 14,
+   the clangs after 20), and else from the register by a move in
+   inline assembly: x86-64, i386, aarch64, arm and Thumb, riscv32 and
+   riscv64, and WebAssembly's `__stack_pointer`, the shadow stack in
+   linear memory (`DX_SP()` in deox_core.h). The IR reads it with
+   `llvm.stacksave`. Only an architecture none of these names falls
+   back to the frame's address, the top of the frame: there a body
+   whose frame is larger than the slack below leaves the frames under
+   it unscrubbed. The register's read was added when clang 20, on CI,
+   was found to take that fallback on every target, leaving the
+   callees of a wide frame on the stack (#1464); `TestStackScrubWideFrame`
+   holds both paths, the register's forced by `DX_NO_STACK_ADDRESS`.
+   A body whose stack, with every call under it, is
    bounded within 512 bytes by an estimate from the source (an
    unchecked leaf or what a `@nopanic` function reaches; parameters,
    result and locals once and 8 bytes an expression) has no mark: a
