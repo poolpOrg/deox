@@ -78,14 +78,13 @@ func TestWasmPageNoPrintf(t *testing.T) {
 // that grew it says why in bench/RESULTS.md and raises the number
 // here, so that every growth is a decision someone wrote down.
 const (
-	uibenchPageBudget = 119400
-	todoModuleBudget  = 144700
+	uibenchPageBudget = 118200
+	todoModuleBudget  = 141000
 	// The same pages built with deox web -jspi (docs/web-page-size.md),
-	// with no Asyncify: 76,057 and 83,694 bytes in CI when set, plus
-	// about one percent, rounded up (the todo module's, first set from
-	// this machine's figure, already had room).
-	uibenchJSPIPageBudget = 77200
-	todoJSPIModuleBudget  = 85200
+	// with no Asyncify: CI's figures plus about one percent, rounded up,
+	// as the two above (bench/RESULTS.md, "functions alike folded").
+	uibenchJSPIPageBudget = 76700
+	todoJSPIModuleBudget  = 83300
 )
 
 // TestWebPageBudget holds a page's size to its budget. A snprintf

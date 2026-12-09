@@ -13,6 +13,40 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-09, functions alike folded: −1.1 to −1.4 KB a page
+
+deox web's last wasm-opt pass, but under -g, now also folds the
+functions whose code is the same (`--duplicate-function-elimination`,
+internal/wasmbuild's `finish`): a generic function's instances whose
+types do not change its code, and the list helpers of types laid out
+alike. Measured on main at 83109f4fb as TestWebPageBudget counts,
+gzipped by Go at its best compression:
+
+| page | main | folded |
+|---|---:|---:|
+| uibench page | 115,457 | 114,320 (−1,137) |
+| examples/todo's module | 138,573 | 137,157 (−1,416) |
+| uibench page, -jspi | 74,217 | 73,767 (−450) |
+| examples/todo's module, -jspi | 81,524 | 80,608 (−916) |
+
+The uinested module's code goes from 369,016 bytes to 357,327, and a
+child type's from 30,029 to 28,828 (CounterMsg) and 44,664 to 41,382
+(TeamMsg). The pass takes about 50 ms of todo's 4.4-second build.
+
+- **Optimising again after the fold** (`-O2` a second time) gave
+  more, −1,614 and −2,836, but it inlined the program's main into the
+  runtime's task, and a trace lost the program's names
+  (TestWasmTraceNames). It is not done.
+- **The names** are kept, as before: without them, by mistake, a first
+  measurement read −4.7 and −5.7 KB, most of it the name section.
+- **A folded function** keeps one name, which a trace shows for the
+  others (TestWasmTraceFolded). A build with -g folds nothing. A
+  wasm-opt without the pass builds unfolded (TestWasmOptWithoutFold).
+
+The budgets are CI's figures before this less the change, plus about
+one percent, rounded up to the hundred: uibench 118,200, todo 141,000,
+and with -jspi 76,700 and 83,300.
+
 ## 2026-12-09, a page built without -jspi has no -jspi run loop: −362 bytes
 
 Since #1430, deox_host.js carried the run loop of a page built with
