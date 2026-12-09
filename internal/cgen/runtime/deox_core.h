@@ -528,6 +528,14 @@ typedef struct dx_pad {
 
 void dx_pad_push(dx_pad *p);
 void dx_pad_pop(void);
+/* What the code made pushes and pops a frame's pad with: inline where
+ * the runtime's header says how to reach the head of the stack of pads
+ * (deox.h, deox_free.h), else these calls, which the IR always makes.
+ * The order of the pads, and of the unwind, is the same either way. */
+#ifndef DX_PAD_PUSH
+#define DX_PAD_PUSH(p) dx_pad_push(p)
+#define DX_PAD_POP() dx_pad_pop()
+#endif
 
 struct dx_string;
 __attribute__((noreturn)) void dx_panic_cstr(const char *msg);

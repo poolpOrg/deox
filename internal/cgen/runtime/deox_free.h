@@ -8,7 +8,16 @@
 /* One thread: what the core keeps per thread is plain static here. */
 #define DX_FREESTANDING 1
 
+/* The head of the stack of pads (deox_core.h): one thread, a global,
+ * which a context switch saves and loads (dx_context_switch, and the
+ * task switch of deox_tasks.c), so a push and a pop are a load and a
+ * store. */
+#define DX_PAD_PUSH(p) do { dx_pad *dx_pp_ = (p); dx_pp_->prev = dx_pads; dx_pads = dx_pp_; } while (0)
+#define DX_PAD_POP() do { dx_pads = dx_pads->prev; } while (0)
+
 #include "deox_core.h"
+
+extern dx_pad *dx_pads;
 
 /* The stack scrub's mark (deox_core.h): one context, a global. */
 extern uintptr_t dx_scrub_low;
