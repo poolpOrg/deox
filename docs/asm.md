@@ -1138,11 +1138,17 @@ runs.
   used the unit is resumed with no `vpop`. A context's first frame
   gives `0xFFFFFFF9`, bit 4 set. The `vpush` of the first context that
   used the unit is the handler's first touch, which makes the core
-  fill the room it left first.
+  fill the room it left first. All of this rests on FPCCR.ASPEN being
+  1, its value at reset, which the boards leave: with it 0 the core
+  never stacks the unit's registers and bit 4 is always set, and the
+  entry would have to save `s0` to `s15` and FPSCR itself.
 - **riscv32** (the ESP32-C3's and qemu's virt targets): built with
   `-march=rv32imc` or `rv32imac`, soft float. A float lives in the
   integer registers, which the entry saves already, so there is
-  nothing more to save.
+  nothing more to save. A hard-float riscv32 (`F` or `D`, which no
+  target here has) would save `ft0` to `ft11`, `fa0` to `fa7` and
+  `fcsr` in the entry and `fs0` to `fs11` in a switch, testing
+  `mstatus.FS` (not off, not clean) where the M33 tests bit 4.
 - **amd64, arm64, riscv64** (the boot kernels): the boot test's three
   entries save what a handler may change, with `fxsave` on amd64, `q0`
   to `q7` and `q16` to `q31` on arm64, and `ft0` to `ft11` and `fa0` to

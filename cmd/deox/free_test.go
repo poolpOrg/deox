@@ -959,6 +959,29 @@ func TestCortexMBlink(t *testing.T) {
 					if out, code := run(irqSwitchFp, "irqswitchfp", "-icount", "shift=0"); out != fpWant || code != 0 {
 						t.Errorf("irqswitchfp on %s: exit %d\n%s\nwant exit 0 and\n%s", chip.Machine, code, out, fpWant)
 					}
+					// And the same program with the saving taken out of
+					// PendSV must go wrong: what shows that the sums are
+					// in s16 to s31, which a compiler that put them
+					// elsewhere would make the test above pass without.
+					bare := filepath.Join(dir, core+"-"+backend+"-irqswitchfp-bare")
+					copyTree(t, irqSwitchFp, bare)
+					entry := filepath.Join(bare, "entry_arm.dx")
+					text, err := os.ReadFile(entry)
+					if err != nil {
+						t.Fatal(err)
+					}
+					cut := regexp.MustCompile(`(?m)^\s*"tst lr, #0x10"\n\s*"it eq"\n\s*"vp(ush|op)eq \{\{s16-s31\}\}"\n`)
+					if n := len(cut.FindAllIndex(text, -1)); n != 2 {
+						t.Fatalf("irqswitchfp's entry has %d of the saving's two places, want 2", n)
+					}
+					if err := os.WriteFile(entry, cut.ReplaceAll(text, nil), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					out, code = run(bare, "irqswitchfp-bare", "-icount", "shift=0")
+					m := regexp.MustCompile(`wrong answers (\d+)`).FindStringSubmatch(out)
+					if code != 0 || m == nil || m[1] == "0" {
+						t.Errorf("irqswitchfp with no saving in PendSV on %s: exit %d\n%s\nwant wrong answers: the sums are not where the test means them to be", chip.Machine, code, out)
+					}
 				}
 			})
 		}
