@@ -465,7 +465,9 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 				c.keeps(op.v)
 			}
 		}
+		c.hides.letValue = s.Value // a let does not narrow (hides.go)
 		c.declare(c.fn.scope, bp.Name, v, bp.At)
+		c.hides.letValue = nil
 		c.fn.varLoop[v] = c.fn.loopDepth
 		c.info.Defs[bp] = v
 		c.scopeHandle(v, s.Value)
@@ -497,7 +499,9 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		c.fn.takeApart = true
 		defer func() { c.fn.takeApart = false }()
 	}
+	c.hides.letValue = s.Value // a let does not narrow (hides.go)
 	c.pattern(s.Pattern, t, op.borrowed, c.placesOf(op))
+	c.hides.letValue = nil
 	c.patDerefs = nil
 	c.boundFrom(s.Pattern, op)
 	if s.Mutable {

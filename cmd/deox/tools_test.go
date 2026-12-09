@@ -516,6 +516,62 @@ func TestFixHides(t *testing.T) {
 	}
 }
 
+// TestFixHidesTwoFiles checks that the rename of a hidden local takes
+// its uses from its own file: two files of a package that each hide a
+// local at the same line and column are fixed each with its own uses,
+// and the package runs as before.
+func TestFixHidesTwoFiles(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	a := `fn a() {
+    let k = 1
+    if true {
+        let k = 2
+        println(f"{k}")
+    }
+    println(f"{k}")
+}
+`
+	b := `fn b() {
+    let k = 3
+    if true {
+        let k = 4
+        println(f"{k} {k}")
+    }
+    println(f"{k}")
+}
+
+fn main() {
+    a()
+    b()
+}
+`
+	for name, src := range map[string]string{"a.dx": a, "b.dx": b} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, errs, code := cli(t, cache, dir, "", "fix", "."); code != 0 {
+		t.Fatalf("deox fix: exit %d\n%s%s", code, out, errs)
+	}
+	for name, want := range map[string]string{
+		"a.dx": strings.Replace(strings.Replace(a, "let k = 2", "let k2 = 2", 1), `println(f"{k}")
+    }`, `println(f"{k2}")
+    }`, 1),
+		"b.dx": strings.Replace(strings.Replace(b, "let k = 4", "let k2 = 4", 1), `println(f"{k} {k}")`, `println(f"{k2} {k2}")`, 1),
+	} {
+		got, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != want {
+			t.Errorf("deox fix wrote %s\n%s\nwant\n%s", name, got, want)
+		}
+	}
+	if out, errs, code := cli(t, cache, dir, "", "run", "."); code != 0 || out != "2\n1\n4 4\n3\n" {
+		t.Errorf("deox run after the fix: exit %d\n%s%s", code, out, errs)
+	}
+}
+
 // TestFixBorrowMut checks that deox fix rewrites index_mut's result,
 // written -> borrow mut E before #608 step 11's part 6, as -> mut E,
 // and that the program then runs.

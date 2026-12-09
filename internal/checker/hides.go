@@ -24,10 +24,11 @@ import (
 // hide is a local that hides another, kept until its package is
 // checked so that the fix renames every use of it.
 type hide struct {
-	v      *types.Var
-	file   string
-	hidden *types.Var
-	near   string // the subject of a pattern that names it otherwise
+	v         *types.Var
+	file      string
+	hidden    *types.Var
+	near      string // the subject of a pattern that names it otherwise
+	letNarrow bool   // a let whose value names it, written as if to narrow
 }
 
 // hidesState is what the check keeps of a package being checked.
@@ -38,6 +39,8 @@ type hidesState struct {
 	// its subject; near is a subject that mentions a name otherwise.
 	narrows string
 	near    ast.Expr
+	// letValue is the value of a let whose names are being declared.
+	letValue ast.Expr
 }
 
 // noteHide looks for a local of the same function that v, being
@@ -85,6 +88,8 @@ func (c *Checker) noteHide(scope *types.Scope, name string, v *types.Var, pos to
 		h := hide{v: v, file: c.file, hidden: hidden}
 		if c.hides.near != nil && mentions(c.hides.near, name) {
 			h.near = subjectText(c.hides.near)
+		} else if c.hides.letValue != nil && mentions(c.hides.letValue, name) {
+			h.letNarrow = true
 		}
 		c.hides.found = append(c.hides.found, h)
 		return
@@ -212,14 +217,35 @@ func (c *Checker) sayHides() {
 		name string
 		at   token.Pos
 	}
-	uses := map[decl][]*ast.Ident{}
-	// A local's uses are in its own file. The new name is one no
-	// identifier the checker resolved has.
-	names := map[string]bool{}
-	for id, o := range c.info.Uses {
-		if v, ok := o.(*types.Var); ok {
-			uses[decl{v.Name(), v.Pos()}] = append(uses[decl{v.Name(), v.Pos()}], id)
+	// A local's uses are in its own file, and a position names no
+	// file: each file's identifiers are its own. A body is checked
+	// more than once, each time with variables of its own: a use is
+	// found by where its variable was declared.
+	idents := map[string][]*ast.Ident{}
+	identsOf := func(file string) []*ast.Ident {
+		if ids, ok := idents[file]; ok {
+			return ids
 		}
+		var ids []*ast.Ident
+		for _, p := range c.pkgs {
+			for _, f := range p.files {
+				if f.Name != file {
+					continue
+				}
+				walkChildren(f, func(n any) bool {
+					if id, ok := n.(*ast.Ident); ok {
+						ids = append(ids, id)
+					}
+					return true
+				})
+			}
+		}
+		idents[file] = ids
+		return ids
+	}
+	// The new name is one no identifier the checker resolved has.
+	names := map[string]bool{}
+	for id := range c.info.Uses {
 		names[id.Name] = true
 	}
 	saved := c.file
@@ -236,7 +262,12 @@ func (c *Checker) sayHides() {
 		}
 		at := h.v.Pos()
 		edits := []token.Edit{{File: h.file, Off: at.Offset, End: at.Offset + len(name), New: fresh}}
-		ids := uses[decl{name, at}]
+		var ids []*ast.Ident
+		for _, id := range identsOf(h.file) {
+			if v, ok := c.info.Uses[id].(*types.Var); ok && v.Name() == name && v.Pos() == at {
+				ids = append(ids, id)
+			}
+		}
 		sort.Slice(ids, func(i, j int) bool { return ids[i].At.Offset < ids[j].At.Offset })
 		for _, id := range ids {
 			if id.At.Offset == at.Offset {
@@ -250,8 +281,11 @@ func (c *Checker) sayHides() {
 			what = "parameter"
 		}
 		msg := fmt.Sprintf("%s hides the %s %s declared at line %d of the same function; give it a name of its own", name, what, name, h.hidden.Pos().Line)
-		if h.near != "" {
-			msg += fmt.Sprintf(": a pattern's binding may take the name of the local its subject is, and %s is not %s alone, or followed only by fields, method calls, ? or as", h.near, name)
+		switch {
+		case h.near != "":
+			msg += fmt.Sprintf(". A pattern's binding may take the name of the local it narrows, when the subject is that local alone or followed only by field reads, method calls, ? or as T, and %s is not", h.near)
+		case h.letNarrow:
+			msg += ". A let does not narrow: only an if let, a while let or a match binding may take the name of its subject"
 		}
 		c.fixf(at, fix, "%s", msg)
 	}
