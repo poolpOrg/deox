@@ -202,6 +202,7 @@ network; http&#39;s messages build everywhere.</p>
 </li>
 <li><a href="#Producer"><code>pub interface Producer { ... }</code></a></li>
 <li><a href="#Trailing"><code>pub interface Trailing { ... }</code></a></li>
+<li><a href="#Sender"><code>pub interface Sender { ... }</code></a></li>
 <li><a href="#Body"><code>pub struct Body[R: io.Reader] { ... }</code></a>
 <ul>
 <li><a href="#Body.next"><code>pub fn (b: mut Body[R]) next(max: int) -&gt; string!</code></a></li>
@@ -805,6 +806,27 @@ a time, as it is sent: see streaming and streaming_request.</p>
 <p>A Producer that says, once its body has ended, the trailers that
 follow it: for a body whose outcome is known only at its end, as a
 gRPC call&#39;s status is. See streaming_trailed.</p>
+<h3 id="Sender"><a href="#Sender">interface Sender</a></h3>
+<pre>pub interface Sender {
+    type Failure
+    /// Sends req and returns its response, or why it failed.
+    fn send(req: own <a href="#Request">Request</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Response">Response</a>, Failure]
+}</pre>
+<p>What sends a request and returns its response: http.Client,
+https.Client and web.Client, each as it is, so that code written
+over a Sender runs on a server and in a page alike
+(docs/http-one-client.md). Failure is the client&#39;s own error type,
+http.Error, https.Error or web.Error, which a caller that knows the
+client still matches.</p>
+<p>A Sender is a bound, not a value: a library takes [S: http.Sender]
+and is compiled for each client it is given, so there is no list of
+mixed clients. An associated type takes no bound today, so a
+function that boxes the failure with ? names it as a second type
+parameter:</p>
+<pre><code>fn status[S: http.Sender, E: Error](s: S, url: string) -&gt; Result[int, Error] where S.Failure == E {
+    let resp = s.send(http.request(&#34;GET&#34;, url, &#34;&#34;)?)?
+    return Ok(resp.status)
+}</code></pre>
 <h3 id="Body"><a href="#Body">struct Body</a></h3>
 <pre>pub struct Body[R: <a href="io.html#Reader">io.Reader</a>] {
     // private fields omitted

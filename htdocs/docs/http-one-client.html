@@ -34,11 +34,10 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>http-one-client.md</b></nav>
 <main>
 <h1 id="one-http-client-on-a-server-and-in-a-page-a-design-sketch"><a href="#one-http-client-on-a-server-and-in-a-page-a-design-sketch">One HTTP client on a server and in a page: a design sketch</a></h1>
-<p>Status: way A is being built: steps 1 and 2 of "How it would be
-built" are done, step 3 is not yet. It answers the second gap the web
-persona's survey names, code that calls an HTTP API built once for a
-server and once for a page, with three ways to get there and a choice
-for the user, who chose A.</p>
+<p>Status: built: way A, steps 1 to 3 of "How it would be built" are
+done. It answers the second gap the web persona's survey names, code
+that calls an HTTP API built once for a server and once for a page,
+with three ways to get there and a choice for the user, who chose A.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/1102">#1102</a>.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p>A program that talks to an HTTP API today writes it twice. On a server
@@ -163,10 +162,41 @@ webfetch audit fixture, the book's web chapter and its example,
 and docs/web-client.md.</li>
 </ul>
 </li>
-<li>**<code>http.Sender</code>.** The interface, held by <code>http.Client</code>,
+<li>
+<p>**<code>http.Sender</code>.** The interface, held by <code>http.Client</code>,
 <code>https.Client</code> and <code>web.Client</code>. Test: one function over a <code>Sender</code>
 that runs against an httptest server under each, and in a page under
-node.</li>
+node.</p>
+<p><em>Done.</em> <code>http.Sender</code> is an interface with an associated type, the
+client's own error:</p>
+<pre class="code">pub interface Sender {
+    type Failure
+    fn send(req: own Request) -&gt; Result[Response, Failure]
+}</pre>
+<ul>
+<li>http.Client, https.Client and web.Client hold it as they are, with
+http.Error, https.Error and web.Error as Failure: no client
+changed, and no error lost its type.</li>
+<li>A library writes <code>[S: http.Sender, E: Error] ... where S.Failure
+== E</code> to box the failure with <code>?</code>. An associated type takes no
+bound today (neither <code>type Failure: Error</code> nor <code>where S.Failure:
+Error</code>), so the error type is a second type parameter that Error
+bounds.</li>
+<li>A caller that knows the client still matches its error through a
+generic function that returns <code>S.Failure</code> as it is:
+<code>Err(http.Error.Io(_))</code>, <code>Err(https.Error.Http(http.Error.Io(_)))</code>,
+<code>Err(web.Error.Io(_))</code>.</li>
+<li>A Sender is a bound, not a value. <code>let s: http.Sender = c</code> passes
+the checker today but stops the compiler (an interface with an
+associated type as a value is not compiled), so there is no list
+of mixed clients: a program that holds several takes each through
+a generic function.</li>
+<li>Test: TestHTTPSender runs testdata/sender, one generic function,
+with http.Client and https.Client against Go test servers on the
+host and with web.Client in a page under node, and matches each
+client's own error at a closed port.</li>
+</ul>
+</li>
 </ol>
 <h2 id="choices-for-the-user"><a href="#choices-for-the-user">Choices for the user</a></h2>
 <ol>
@@ -181,11 +211,24 @@ is the gap itself for any program that both serves and calls.</li>
 http's response, empty on a server, or dropped? Recommended: **a
 field**, which a server's client can fill as well with the last URL
 it followed.</li>
-<li><strong>The interface's name and home</strong>: <code>http.Sender</code> with <code>send</code>, or
+<li>
+<p><strong>The interface's name and home</strong>: <code>http.Sender</code> with <code>send</code>, or
 none, a library taking a function instead? Recommended:
 **<code>http.Sender</code>**, since https and web already have <code>send</code> with
 that signature, and an interface is what deox's generics take as a
-bound.</li>
+bound.</p>
+<p>Built as recommended, with the error as an associated type (step 3).
+Two shapes were ruled out:</p>
+<ul>
+<li><strong>A boxed error</strong>, <code>send</code> returning <code>Result[Response, Error]</code>. No
+client has that signature, so each would need a second method or
+a changed <code>send</code>, and every caller would lose the typed error: a
+match on <code>Timeout</code> or <code>Io</code>, and <code>is_cancelled</code>.</li>
+<li><strong>An adapter per package</strong>, a function in http, https and web
+turning its client into one shared type. That is three more
+public functions for what the associated type gives with none.</li>
+</ul>
+</li>
 </ol>
 </main>
 </div>
