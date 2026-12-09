@@ -161,8 +161,9 @@ beside it. Measured on main at a2af88179, `app.wasm` with `gzip -9`:
 A recursion too deep on a task ends as it does with Asyncify: on the
 LLVM backend the prologue's check panics with "stack overflow"; on the
 C backend, whose recursion there keeps its frames in WebAssembly's
-locals, the engine's own stack runs out first and the page ends with
-its RangeError, with or without the flag. `TestWebJSPI` runs pages
+locals, the engine's own stack runs out first, and the host ends the
+page as the same panic, with no cleanup (#1431, docs/chapters/web.md),
+with or without the flag. `TestWebJSPI` runs pages
 both ways under node.
 
 ## What could go, largest first

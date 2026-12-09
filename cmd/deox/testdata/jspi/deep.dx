@@ -1,0 +1,19 @@
+// A recursion ten million deep on a task: on the LLVM backend the
+// prologue's check panics; on the C backend the engine's call stack runs
+// out first, and the host ends it as the same panic (#1431). Either
+// way, with Asyncify and with -jspi (TestWebJSPI).
+import "task"
+
+fn down(n: int) -> int {
+    if n == 0 { return 0 }
+    return 1 + down(n - 1)
+}
+
+fn main() {
+    let g = task.group()
+    let out = chan int(1)
+    g.start(fn() { out <- down(10000000) })
+    let r = (<-out) or 0
+    g.wait()
+    println(f"depth {r}")
+}
