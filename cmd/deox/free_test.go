@@ -703,6 +703,14 @@ const irqSwitchWant = "switched true, the worker counted true, main kept its loc
 // guard's first, and the board host writes the panic.
 const switchPadsWant = "main is back, the worker holds its guard; main panics now\ncleanup: main's second guard\ncleanup: main's guard\npanic: integer overflow in +\n"
 
+// switchScrubWant is what testdata/freestanding/switchscrub.dx prints
+// (#1057 step 4): a pattern left in a dead frame under main's secrets,
+// seen before any wipe, and gone after main's wipe whether or not the
+// context it switched to held a secret too: the scrub's mark is the
+// stack's (runtime.dx_context_switch), so the worker's does not cut
+// main's short.
+const switchScrubWant = "control: the probe sees 32 words of the stain before any wipe\nwords of the deepest frame left unwiped: 0 when the worker holds no secret, 0 when it holds one\n"
+
 // switchWordsWant is what testdata/freestanding/switchwords.dx prints: a
 // runtime.Context whose first word says it was made for a runtime of
 // another layout is refused at the switch, not read past.
@@ -828,6 +836,7 @@ func TestCortexMBlink(t *testing.T) {
 	switchSrc, _ := filepath.Abs("testdata/freestanding/switch.dx")
 	switchPads, _ := filepath.Abs("testdata/freestanding/switchpads.dx")
 	switchWords, _ := filepath.Abs("testdata/freestanding/switchwords.dx")
+	switchScrub, _ := filepath.Abs("testdata/freestanding/switchscrub.dx")
 	irqSwitchDx, _ := filepath.Abs("testdata/freestanding/irqswitchdx")
 	panicMask, _ := filepath.Abs("testdata/freestanding/panicmask")
 	// Where each machine's core finds its vector table at reset (qemu's
@@ -937,6 +946,10 @@ func TestCortexMBlink(t *testing.T) {
 					}
 					if out, code := run(switchPads, "switchpads"); out != switchPadsWant || code != 1 {
 						t.Errorf("switchpads.dx on %s: exit %d\n%s\nwant exit 1 and\n%s", chip.Machine, code, out, switchPadsWant)
+					}
+					// The secret scrub's mark is switched with the stack.
+					if out, code := run(switchScrub, "switchscrub"); out != switchScrubWant || code != 0 {
+						t.Errorf("switchscrub.dx on %s: exit %d\n%s\nwant exit 0 and\n%s", chip.Machine, code, out, switchScrubWant)
 					}
 				}
 				if out, code := run(switchWords, "switchwords"); out != switchWordsWant || code != 1 {
@@ -1057,6 +1070,9 @@ func TestRV32VirtBlink(t *testing.T) {
 			}
 			if out, code := run("switchwords"); out != switchWordsWant || code != 1 {
 				t.Errorf("switchwords.dx on virt: exit %d\n%s\nwant exit 1 and\n%s", code, out, switchWordsWant)
+			}
+			if out, code := run("switchscrub"); out != switchScrubWant || code != 0 {
+				t.Errorf("switchscrub.dx on virt: exit %d\n%s\nwant exit 0 and\n%s", code, out, switchScrubWant)
 			}
 			out, code := run("irqswitchdx", "-icount", "shift=0")
 			checkPreempted(t, chip.Machine, filepath.Join(dir, backend+"-irqswitchdx.elf"), out, code)
