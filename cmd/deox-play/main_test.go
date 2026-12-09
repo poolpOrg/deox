@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/poolpOrg/deox/internal/cgen"
+	"github.com/poolpOrg/deox/internal/jsstrip"
 )
 
 // fakeDeox stands in for the compiler: `web -o DIR main.dx` fails on a
@@ -180,8 +181,9 @@ func TestStdJS(t *testing.T) {
 	}
 	// The host and the test runner, which imports ./deox_host.js, are
 	// of the same version: a page runs a module with the host of its
-	// build.
-	for name, want := range map[string]string{"deox_host.js": cgen.WebHost(), "deox_test.js": cgen.WebTests()} {
+	// build. Both are served without their comments, as deox web
+	// writes them.
+	for name, want := range map[string]string{"deox_host.js": jsstrip.Strip(cgen.WebHost()), "deox_test.js": jsstrip.Strip(cgen.WebTests())} {
 		code, body, h := get("/api/js/" + v + "/" + name)
 		if code != http.StatusOK || body != want || !strings.Contains(h.Get("Cache-Control"), "immutable") {
 			t.Errorf("%s at the version: status %d, %d bytes, Cache-Control %q", name, code, len(body), h.Get("Cache-Control"))

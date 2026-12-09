@@ -71,3 +71,35 @@ func TestSanitizerProbeRequired(t *testing.T) {
 		t.Errorf("a clang with no answer under -fsanitize=address: got %v, want the run refused as uninstrumented\n%s", err, out.String())
 	}
 }
+
+// TestDiedOfSignal: a test a signal kills, having written nothing,
+// fails with how its process died under its FAIL line; a panic's abort
+// is not repeated under its message (testdata/diesignal).
+func TestDiedOfSignal(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("signals are Unix's")
+	}
+	if _, err := exec.LookPath(hostCC()); err != nil {
+		t.Skip("no C compiler")
+	}
+	for _, backend := range []string{"c", "llvm"} {
+		t.Run(backend, func(t *testing.T) {
+			if backend == "llvm" {
+				if _, err := exec.LookPath("clang"); err != nil {
+					t.Skip("no clang")
+				}
+			}
+			var b strings.Builder
+			res, err := Run(Options{StdRoot: "../../std", Timeout: 60 * time.Second, Backend: backend}, "testdata/diesignal", &b)
+			if err != nil {
+				t.Fatalf("%v\n%s", err, b.String())
+			}
+			out := b.String()
+			if res.Failed != 2 || res.Passed != 1 ||
+				!strings.Contains(out, "the test's process died: signal: segmentation fault") ||
+				strings.Contains(out, "signal: aborted") || !strings.Contains(out, "panic: on purpose") {
+				t.Errorf("want faults to say it died of a segmentation fault, and panics its message only:\n%s", out)
+			}
+		})
+	}
+}

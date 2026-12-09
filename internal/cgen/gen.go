@@ -1407,8 +1407,13 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 		case *types.Interface:
 			// A boxed value with a method table.
 			// tid first: the type the box holds, which x as? T compares
-			// (typeID); then drop, the methods, clone and share.
-			fmt.Fprintf(&sb, "struct %s_vt {\n\tuint64_t tid;\n\tvoid (*drop)(dx_hdr *);\n", name)
+			// (typeID); then, in a program with an x as? J, the finder
+			// (finderFn); then drop, the methods, clone and share.
+			fmt.Fprintf(&sb, "struct %s_vt {\n\tuint64_t tid;\n", name)
+			if g.hasFinders() {
+				sb.WriteString("\tconst void *(*find)(uint64_t, uint64_t);\n")
+			}
+			sb.WriteString("\tvoid (*drop)(dx_hdr *);\n")
 			for _, m := range u.Methods {
 				fmt.Fprintf(&sb, "\t%s (*%s)(dx_hdr *", g.resultCType(m.Sig), fieldC(m.Name))
 				for _, p := range m.Sig.Params {
@@ -2506,7 +2511,7 @@ func (g *Gen) instance(fn *types.Func, binds map[*types.TypeParam]types.Type) *f
 	inst := &fnInst{fn: fn, binds: binds, name: g.uniqueName(base)}
 	inst.sig = types.Subst(fn.Sig, binds).(*types.Signature)
 	if inst.sig.ResultMut {
-		// index_mut's -> borrow mut E is the address of the place it
+		// index_mut's -> mut E is the address of the place it
 		// returns, a raw pointer to both backends (docs/operators.md).
 		s := *inst.sig
 		s.Result = &types.Ptr{Elem: s.Result, Mut: true}

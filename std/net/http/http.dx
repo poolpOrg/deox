@@ -452,6 +452,10 @@ pub struct Response {
     /// HTTP/1.1, and without them to an HTTP/1.0 client or for a HEAD,
     /// a 204 or a 304, which have no body to follow.
     pub trailers: Headers
+    /// The URL that answered, for a client: the request's, or where its
+    /// redirects ended, as http.Client, https.Client and std/web's
+    /// Client give it. "" on a server, and for a response made here.
+    pub url: string
     // Who waits for the connection once this response is written:
     // take_over sets it.
     taker: chan Raw?
@@ -551,7 +555,7 @@ pub fn (r: Response) produce(stop: chan ()) -> string?! {
 
 /// A response with the standard reason phrase for the status.
 pub fn response(status: int, body: string) -> Response {
-    return Response{ status: status, reason: reason(status), headers: headers(), body: body, trailers: headers(), taker: None, producer: None }
+    return Response{ status: status, reason: reason(status), headers: headers(), body: body, trailers: headers(), url: "", taker: None, producer: None }
 }
 
 /// A response carrying a Content-Type.
@@ -1083,7 +1087,7 @@ fn finish_response_start(status: int, phrase: string, h: Headers, head: bool, li
     if !head && status != 204 && status != 304 && !(status >= 100 && status < 200) {
         f = framing(h, Limits{ max_line: lim.max_line, max_headers: lim.max_headers, max_body: max_body }, true)?
     }
-    return Ok((Response{ status: status, reason: phrase, headers: h, body: "", trailers: headers(), taker: None, producer: None }, f))
+    return Ok((Response{ status: status, reason: phrase, headers: h, body: "", trailers: headers(), url: "", taker: None, producer: None }, f))
 }
 
 // ---------------------------------------------------------------------------

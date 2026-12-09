@@ -143,23 +143,23 @@ type FuncDecl struct {
 	Receiver *Param // nil for a plain function
 	// Owner is the type an associated function is declared on, with the
 	// names it gives the type's parameters: `fn List[T].filled(...)`.
-	Owner        *NamedType
-	Name         string
-	TypeParams   []*TypeParam
-	ParamsAt     token.Pos // the parenthesis that opens the parameters
-	Params       []*Param
-	Variadic     bool      // extern only: a trailing `...`, C's variadic part
-	ParamsEnd    token.Pos // the parenthesis that closes the parameters
-	Result       Type      // nil: returns nothing, cannot fail
-	ResultBorrow bool      // `-> borrow T`: the result is a borrow (SPEC §2.9)
-	ResultMut    bool      // `-> borrow mut T`: a mutable borrow, of index_mut's receiver
-	From         string    // parameter the returned borrow derives from
+	Owner      *NamedType
+	Name       string
+	TypeParams []*TypeParam
+	ParamsAt   token.Pos // the parenthesis that opens the parameters
+	Params     []*Param
+	Variadic   bool      // extern only: a trailing `...`, C's variadic part
+	ParamsEnd  token.Pos // the parenthesis that closes the parameters
+	Result     Type      // nil: returns nothing, cannot fail; -> borrow T is a *BorrowType
+	ResultMut  bool      // `-> mut E`: index_mut's place in its mut receiver
+	From       string    // parameter the returned borrow derives from
 
-	// BorrowAt is the word borrow of a written `-> borrow T`, ResultAt
-	// the type after it; FromAt is the word from, FromEnd the token after
-	// its parameter's name: where a fix that takes the words out edits.
-	BorrowAt, ResultAt token.Pos
-	FromAt, FromEnd    token.Pos
+	// A Result written `-> borrow T` is the type borrow T: what an arena
+	// made, or, of another type, a borrowed result until #608 step 11's
+	// part 7 (SPEC §2.9). FromAt is the word from, FromEnd the token
+	// after its parameter's name: where a fix that takes the words out
+	// edits.
+	FromAt, FromEnd token.Pos
 
 	Where []*Constraint
 	Body  *Block

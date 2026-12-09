@@ -769,7 +769,7 @@ fn (a: Vec) unscale(k: float) -&gt; Vec =&gt; Vec{ x: a.x / k, y: a.y / k }</pre
     let c = a + -b   // a.add(b.neg())
     let d = 2.0 * c  // c.scale(2.0)</pre><pre class="code" data-lang="dx" data-from="htdocs/snippets/games.dx">// m[i, j] calls index: the receiver and the indices borrowed, a borrow back.
 fn (m: Matrix) index(i: int, j: int) -&gt; borrow float =&gt; m.data[i * m.cols + j]</pre><pre class="code" data-lang="dx" data-from="htdocs/snippets/games.dx">// m[i, j] = x calls index_mut: a mut receiver, a mutable borrow back.
-fn (m: mut Matrix) index_mut(i: int, j: int) -&gt; borrow mut float =&gt; m.data[i * m.cols + j]</pre><p class="src">Source: <a href="SYNTAX.html">SYNTAX.md, operators</a> · <a href="docs/operators.html">docs/operators.md, steps 1 to 3</a></p></li>
+fn (m: mut Matrix) index_mut(i: int, j: int) -&gt; mut float =&gt; m.data[i * m.cols + j]</pre><p class="src">Source: <a href="SYNTAX.html">SYNTAX.md, operators</a> · <a href="docs/operators.html">docs/operators.md, steps 1 to 3</a></p></li>
 <li class="claim" id="games-portable-simd"><h4>Portable SIMD.</h4><p><code>Simd[T, N]</code> and <code>Mask[T, N]</code> mean the same on every target and keep every check: a lane that overflows traps, with one branch for the vector. A load is one bounds check, and none where the loop proves it.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/games.dx">// Eight lanes at a time; each load is one bounds check, proven here.
 fn dot(xs: []f32, ys: []f32) -&gt; f32 {
     let mut acc = Simd[f32, 8].splat(0.0)

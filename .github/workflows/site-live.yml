@@ -26,6 +26,10 @@ on:
 
 permissions:
   contents: read
+  # live.py asks the API for ci.yml's last green run on main (#1437):
+  # with the job's token, not unauthenticated from the runner's shared
+  # address, which GitHub holds to 60 requests an hour.
+  actions: read
 
 jobs:
   live:
@@ -52,6 +56,8 @@ jobs:
           git fetch -q --depth=50 origin +refs/heads/main:refs/remotes/origin/main
           git fetch -q --depth=1 origin +refs/heads/site:refs/remotes/origin/site
       - name: htdocs/live.py
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
           python3 -I htdocs/live.py 2>&1 | tee live.txt

@@ -116,6 +116,13 @@ type Func struct {
 	// each: read from the body, since such a function writes none
 	// (SPEC §3.1). Empty when the package was not checked.
 	Asks []string
+	// Lies names the parameter, the receiver among them, whose part the
+	// function's value result is, by its body with nothing written
+	// (#608 step 11): a caller reads it where it lies, with no copy
+	// unless it keeps it. The signature says -> T either way; this is
+	// the cost the word used to tell. Empty when the result is written
+	// -> borrow T, is not such a part, or the package was not checked.
+	Lies string
 }
 
 // Type is a struct, an enum, an interface or a named type, with the
@@ -251,6 +258,7 @@ func (b *builder) uses(dir string) {
 	sets := map[string]checker.Cap{}
 	keeps := map[string][]string{}
 	asks := map[string][]string{}
+	lies := map[string]string{}
 	for fn, fc := range info.Caps.Funcs {
 		if fn.Pkg == nil || fn.Decl == nil || abs(fn.Pkg.Dir) != want {
 			continue
@@ -271,6 +279,9 @@ func (b *builder) uses(dir string) {
 		}
 		keeps[key] = names
 		asks[key] = info.Asks(fn)
+		if in, ok := info.Lies[fn]; ok && fn.LiesInferred && fn.Sig != nil && in.Param == fn.Sig.From {
+			lies[key] = in.Param
+		}
 	}
 	set := func(f *Func) {
 		key := f.Name
@@ -282,6 +293,7 @@ func (b *builder) uses(dir string) {
 		}
 		f.Keeps = keeps[key]
 		f.Asks = asks[key]
+		f.Lies = lies[key]
 	}
 	for _, f := range b.pkg.Funcs {
 		set(f)

@@ -1,8 +1,8 @@
 # Inferred borrowed results: a design sketch
 
-Status: parts 2 and 3 done: a value result lies where its body says,
-with nothing written, and a written `-> borrow T` the body says is
-refused (3b, below). It says what
+Status: parts 2, 3 and 6 done: a value result lies where its body
+says, with nothing written, a written `-> borrow T` the body says is
+refused (3b), and index_mut's result is `-> mut E` (6, below). It says what
 the step is, what the compiler does today, a rule for each kind of
 result that is written `-> borrow T` now, and the parts in order; four
 questions the tracker leaves open are listed at the end for the user,
@@ -24,10 +24,11 @@ that `from` and `borrow` are contextual words "in a borrowed result,
 So the step is: nobody writes that a result is borrowed or from what;
 the compiler finds out, and uses it as it does today.
 
-## What main has today
+## What main had when this was planned
 
-A function says its result is a borrow, and may say of which
-parameter:
+As the plan found it, before part 2 (parts 2, 3 and 6 have since
+changed it, as their notes below say). A function said its result is a
+borrow, and might say of which parameter:
 
 ```
 pub fn (r: Row) value(i: int) -> borrow Value? => r.values.get(i)
@@ -35,16 +36,19 @@ pub fn (r: mut Rng) pick[T](xs: List[T]) -> borrow T? from xs { ... }
 pub fn (m: mut OrderedMap[K, V]) index_mut(k: K) -> borrow mut V { ... }
 ```
 
-- The parser keeps three facts on the declaration: `ResultBorrow`,
-  `ResultMut` and `From` (internal/ast). The checker copies them to
-  the signature and reads them in some thirty places, the backends in
-  a dozen, and `deox doc`, the formatter and signature help print
-  them.
+(`index_mut` is written `-> mut V` since part 6.)
+
+- The parser kept three facts on the declaration: `ResultBorrow`,
+  `ResultMut` and `From` (internal/ast). Since part 6, `-> borrow T` is
+  a `BorrowType` result and `ResultBorrow` is the signature's alone.
+  The checker copies them to the signature and reads them in some
+  thirty places, the backends in a dozen, and `deox doc`, the
+  formatter and signature help print them.
 - **At the declaration** (`checkBorrowResult`, checker.go): a borrowed
   result needs a parameter to come from. With one borrowed parameter
   or receiver it is that one; with several, `from p` names it. A slice
-  result must be declared `borrow`. `-> borrow mut` is `index_mut`'s
-  only.
+  result must be declared `borrow`. `-> mut` (then `-> borrow mut`) is
+  `index_mut`'s only.
 - **At each `return`** (`checkReturnOwnership`, stmt.go): what is
   returned must derive from the source parameter. A function whose
   result is *not* declared borrowed and that returns something
@@ -121,7 +125,10 @@ either: a body that stops returning a part of its receiver makes its
 callers take a count they did not, and breaks none of them. It is
 written in export data when there is some (SPEC §8.7; today a package
 is read from its sources), and `deox explain` (step 15) is where a
-reader sees it. `deox doc` and hovers show `-> T`.
+reader sees it. `deox doc` and hovers show `-> T`. Beside it `deox doc`
+notes the cost the word used to tell, `a part of v: no copy unless
+kept`, from #1391's review: a note, as a kept parameter is noted, and
+not a part of the signature.
 
 Where there is no body, there is nothing to infer and the result is a
 value of its own: an interface method, a `fn(...)` type, a `fn` bound
@@ -389,6 +396,21 @@ needs a reason a slice may be lent and a file may not.
    Tests: docs/operators.md's and docs/arenas.md's programs, the
    arena chapter's tests, std/arena.
 
+   *Done.* index_mut's result is written `-> mut E`; `-> borrow mut E`
+   is a parse error whose fix takes `borrow` out (err/borrowmut.dx),
+   and the tree's 11 were rewritten so: the prelude's `OrderedMap`,
+   the checker's operators and written-borrow programs, and a site
+   snippet, besides docs/operators.md.
+   `-> borrow T` is parsed as the type `borrow T`, of the whole type
+   after the word, as a field's or a parameter's is: `ResultBorrow`
+   leaves the syntax tree. The checker reads an arena type's as that
+   type, with no special case; of another type it is the borrowed
+   result that part 7 refuses, read as before. Nothing changes meaning
+   outside index_mut and arena types. The formatter and its deox
+   mirror, the front end's parser, `deox doc` and the tree-sitter
+   grammar (whose `borrow_modifier` goes: `-> borrow T` is a
+   `borrow_type`) follow.
+
 7. **The words are refused.** `-> borrow T` on anything but an
    `@arena` type and `from p` are errors with a fix; `ResultBorrow`
    and `From` leave the syntax tree, and the formatter, `deox doc`,
@@ -445,4 +467,6 @@ For the user, as one list:
 4. **Is where a value result lies part of what `deox doc` shows?**
    This page says no (it changes cost, not meaning, and `deox
    explain` shows it); the alternative is a line in the doc, as for a
-   mode.
+   mode. Taken since, as a note and not in the signature: `deox doc`
+   says `a part of v: no copy unless kept` beside `-> T`, in its
+   listings and its full form, and the signature is the same.

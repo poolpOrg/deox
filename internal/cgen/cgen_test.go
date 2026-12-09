@@ -949,6 +949,15 @@ func TestPrograms(t *testing.T) {
 			wantOut: "two-way: shallow, tom\nthree-way: shallow, tom\nas? tom\nerror: loading: bad line 7\ncause line 7\ndrop tom\nend\n",
 		},
 		{
+			// x as? J for an interface J: a hit, a miss, a lent value, a
+			// J kept past the value and dropped once, through a
+			// forwarding box, a layer that holds a J, and a wrap box,
+			// which implements nothing but Error (finderFn).
+			file:    "ifacedowncast.dx",
+			dir:     "testdata",
+			wantOut: "hello tom 3\nstone says nothing\nhello lent 4\nscope ends\nhi noisy\ndrop noisy\nhello both 4\nlayer both hello both\nwrapped: loading: bad line 3 is no Named\nend\n",
+		},
+		{
 			// An interface value given where another interface is wanted
 			// (#1345): lent, kept, passed on twice, copied, a method that
 			// takes the value, and as? and cause() through the boxes.
@@ -2345,6 +2354,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/refmutiterxl.dx", must: true},
 		{file: "testdata/capturecopy.dx", must: true},
 		{file: "testdata/downcast.dx", must: true},
+		{file: "testdata/ifacedowncast.dx", must: true},
 		{file: "testdata/earlyexitmatrix.dx", must: true},
 		{file: "../checker/testdata/ok/half.dx", must: true},
 		{file: "../checker/testdata/ok/float.dx", must: true},

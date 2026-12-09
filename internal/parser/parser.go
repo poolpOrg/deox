@@ -727,21 +727,33 @@ func (p *Parser) parseFunc(pos token.Pos, attrs []*ast.Attr, pub bool, inInterfa
 		p.tok.Kind = token.ARROW
 	}
 	if p.got(token.ARROW) {
-		// `borrow` before a type is the keyword; alone it is a type's name.
-		if p.isWord("borrow") && startsType(p.peek(1).Kind) {
-			d.BorrowAt = p.tok.Pos
+		switch {
+		case p.isWord("borrow") && startsType(p.peek(1).Kind):
+			// -> borrow T: the type borrow T, the whole type after the
+			// word (borrow V? is a borrow of a V?). `borrow` alone is a
+			// type's name.
+			at := p.tok.Pos
 			p.next()
-			d.ResultBorrow, d.ResultAt = true, p.tok.Pos
-		} else if p.isWord("borrow") && p.peek(1).Kind == token.MUT && startsType(p.peek(2).Kind) {
-			// -> borrow mut E: index_mut's place in its receiver.
+			d.Result = &ast.BorrowType{At: at, Elem: p.parseType()}
+		case p.is(token.MUT) && startsType(p.peek(1).Kind):
+			// -> mut E: index_mut's place in its receiver.
+			p.next()
+			d.ResultMut = true
+			d.Result = p.parseType()
+		case p.isWord("borrow") && p.peek(1).Kind == token.MUT && startsType(p.peek(2).Kind):
+			// The spelling before #608 step 11's part 6.
+			at, mutAt := p.tok.Pos, p.peek(1).Pos
+			p.fixf(at, "Write -> mut E", at.Offset, mutAt.Offset, "", "index_mut's result is written -> mut E, without borrow: the place in its receiver that m[i] = x assigns")
 			p.next()
 			p.next()
-			d.ResultBorrow, d.ResultMut = true, true
+			d.ResultMut = true
+			d.Result = p.parseType()
+		default:
+			d.Result = p.parseType()
 		}
-		d.Result = p.parseType()
 	}
 	if fromAt := p.tok.Pos; p.gotWord("from") {
-		if !d.ResultBorrow {
+		if _, ok := d.Result.(*ast.BorrowType); !ok {
 			p.errorf(p.tok.Pos, "'from' names the source of a borrowed result; write '-> borrow T from %s'", p.tok.Lit)
 		}
 		d.From = p.expectIdent()

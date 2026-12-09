@@ -1,0 +1,17 @@
+// Package lies has results that are a part of a parameter, by their
+// bodies, and one that is a value of its own: deox doc says which.
+
+/// A row of named cells.
+pub struct Row {
+    pub name: string
+    pub cells: List[string]
+}
+
+/// The row's name.
+pub fn (r: Row) name() -> string => r.name
+
+/// The first of xs.
+pub fn first(xs: List[string]) -> string => xs[0]
+
+/// The row's name, made anew.
+pub fn label(r: Row) -> string => "row " + r.name

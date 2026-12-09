@@ -556,11 +556,7 @@ fn (p: mut Printer) func_decl(d: FuncDecl, in_interface: bool) -> string {
     sb.push(p.list("(", ")", false, d.params_at.line, d.params_end, -1, params))
     if let Some(res) = d.result {
         sb.push(" -> ")
-        if d.result_mut {
-            sb.push("borrow mut ")
-        } else if d.result_borrow {
-            sb.push("borrow ")
-        }
+        if d.result_mut { sb.push("mut ") }
         sb.push(res.show(&p))
         if d.from.len() > 0 { sb.push(" from " + d.from) }
     }

@@ -359,7 +359,20 @@ function written(mount, flag, ev, value, key) {
     ox = ev.clientX - r.left - e.clientLeft;
     oy = ev.clientY - r.top - e.clientTop;
   }
-  return [ev.clientX, ev.clientY, ox, oy, ev.button, mods, ev.deltaX, ev.deltaY].map(n).join(" ") + "\n" + key + "\n" + value;
+  // A wheel's turn in pixels: Firefox gives lines (deltaMode 1) where
+  // the others give pixels, and a page (2) now and then.
+  // A page across is the window's width, one down its height.
+  const line = ev.deltaMode === 1 ? lineHeight(e && e !== mount ? e : mount) : 1;
+  const ux = ev.deltaMode === 2 ? window.innerWidth : line, uy = ev.deltaMode === 2 ? window.innerHeight : line;
+  return [ev.clientX, ev.clientY, ox, oy, ev.button, mods, n(ev.deltaX) * ux, n(ev.deltaY) * uy].map(n).join(" ") + "\n" + key + "\n" + value;
+}
+
+// The height of a line of text in e, in pixels: its line-height, or,
+// when that is "normal", its font size times 1.2, what browsers take.
+function lineHeight(e) {
+  const s = getComputedStyle(e);
+  const h = parseFloat(s.lineHeight);
+  return isFinite(h) ? h : (parseFloat(s.fontSize) || 16) * 1.2;
 }
 
 // The window's events named name, for the command at.
