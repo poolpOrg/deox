@@ -621,12 +621,13 @@ The steps, after the first three of the freestanding build:
 
 ## Contexts: what follows a stack (#1057)
 
-Status: steps 1 to 3 of "How it would be built" below are done: the
+Status: steps 1 to 5 of "How it would be built" below are done: the
 runtime's operation, std's declaration, the tests of a compiled second
-context and of a panic's cleanups with two contexts, and two compiled
-contexts switched by a timer's interrupt ("Preemption", below), on the
-Cortex-M33 and riscv32 boards. Step 5 is done too: the floating-point
-registers in an entry (docs/asm.md). Steps 4 and 6 are not built yet.
+context and of a panic's cleanups with two contexts, two compiled
+contexts switched by a timer's interrupt ("Preemption", below), a
+secret's scrub across a switch ("The scrub's mark"), and the
+floating-point registers in an entry (docs/asm.md), on the Cortex-M33
+and riscv32 boards. Step 6 is not built yet.
 
 docs/asm.md's "A whole function in assembly" (#963) lets a program
 switch stacks: a context switch is an `extern "c"` function written in
@@ -707,7 +708,7 @@ what steps 2 and 4 below turn into tests.
   the cleanup of a frame that is live on the other stack. Right is
   main's alone.
 - **The scrub's mark.** main calls a function that holds a secret,
-  which goes 24 KiB down through ten frames that each hold one, leaves
+  which goes 18 KiB down through nine frames that each hold one, leaves
   a pattern of 32 words in a dead frame at the bottom, and switches to
   the other context and back before it returns; main then counts the
   pattern's words under it. With a second context that only switches
@@ -920,8 +921,16 @@ does not.
    both backends ("Preemption", above). Not on the M0+, where a second
    compiled context does not fit; irqswitch keeps its assembly worker
    there.
-4. **Secrets.** A context that holds a `Secret` across a switch: the
-   scrub wipes its own stack and not the other's.
+4. **Secrets.** *Done.* switchscrub: a context that holds a `Secret`
+   across a switch, on the M33 and riscv32, under both backends.
+   main's chain goes nine 2 KiB frames down, past the 16 KiB a wipe
+   falls back to, and leaves a pattern about 600 bytes under its
+   deepest secret, written from that frame so that it is there
+   whatever the compiler makes of the frames, within the slack the
+   scrub reaches; main's wipe leaves none of it whether or not the
+   worker held a secret. With `dx_scrub_low` left out of
+   `runtime.dx_context_switch`, all 32 words are left when the worker
+   held one ("The scrub's mark", above).
 5. **The float recipe**, per architecture, and its test. *Done.*
    docs/asm.md, "Floating point in an entry": the M33's PendSV keeps
    `s16` to `s31` where the return word says the context used the

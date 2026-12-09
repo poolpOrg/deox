@@ -1,0 +1,456 @@
+// The secret scrub's mark follows the stack (#1057 step 4,
+// docs/freestanding.md "Contexts"). main calls a function that holds a
+// secret, which goes 18 KiB down through nine frames that each hold
+// one, leaves a pattern of 32 words in a dead frame at the bottom, and
+// switches to a worker and back before it returns; main then counts
+// the pattern's words in the 26 KiB under it, within the boards' 32 KiB
+// stacks and their 8 KiB margin. Run twice: with a worker
+// that only switches back, and with one that first calls a function
+// holding a secret. With the mark switched with the stack
+// (runtime.dx_context_switch keeps dx_scrub_low per context), main's
+// wipe reaches the bottom both times: 0 words. With one mark for both,
+// the worker's function would leave the lower of two marks, on its own
+// stack, and main's wipe would stop short: 32. The switch is switch.dx's.
+
+import "ffi"
+import "runtime"
+import "volatile"
+
+// What a failing run says of where things are (diag lines, which the
+// test leaves out of what it compares): the scrub's mark after the
+// pattern is written and after the worker ran, the pattern's lowest
+// and highest address, the stack pointer where the control probe and
+// the final probe look from, and the floor under which the scrub does
+// not wipe.
+extern "c" fn dx_scrub_slot() -> *mut u32
+extern "c" fn dx_scrub_floor(sp: u32) -> u32
+
+let mut d_mark_chain = 0
+let mut d_mark_worker = 0
+let mut d_stain = 0
+let mut d_bottom_sp = 0
+let mut d_run_sp = 0
+let mut d_floor = 0
+
+/// What is saved of a context that is not running. amd64: rsp, rbx,
+/// rbp, r12 to r15. arm64: x19 to x28, x29, x30, sp, d8 to d15.
+/// riscv64: ra, sp, s0 to s11, fs0 to fs11. The 32-bit ones keep
+/// words: arm sp, lr, r4 to r11, and riscv32 ra, sp, s0 to s11.
+@c struct Ctx {
+    regs: [26]u64
+}
+
+/// Saves the running context into from, loads to, and returns on to's
+/// stack, to whoever switched away from it.
+extern "c" fn ctx_switch(from: *mut Ctx, to: *Ctx) asm {
+    amd64 {
+        "mov [rdi + 0], rsp"
+        "mov [rdi + 8], rbx"
+        "mov [rdi + 16], rbp"
+        "mov [rdi + 24], r12"
+        "mov [rdi + 32], r13"
+        "mov [rdi + 40], r14"
+        "mov [rdi + 48], r15"
+        "mov r15, [rsi + 48]"
+        "mov r14, [rsi + 40]"
+        "mov r13, [rsi + 32]"
+        "mov r12, [rsi + 24]"
+        "mov rbp, [rsi + 16]"
+        "mov rbx, [rsi + 8]"
+        "mov rsp, [rsi + 0]"
+        "ret"
+        options(switches)
+    }
+    arm64 {
+        "stp x19, x20, [x0, #0]"
+        "stp x21, x22, [x0, #16]"
+        "stp x23, x24, [x0, #32]"
+        "stp x25, x26, [x0, #48]"
+        "stp x27, x28, [x0, #64]"
+        "stp x29, x30, [x0, #80]"
+        "mov x9, sp"
+        "str x9, [x0, #96]"
+        "stp d8, d9, [x0, #104]"
+        "stp d10, d11, [x0, #120]"
+        "stp d12, d13, [x0, #136]"
+        "stp d14, d15, [x0, #152]"
+        "ldp x19, x20, [x1, #0]"
+        "ldp x21, x22, [x1, #16]"
+        "ldp x23, x24, [x1, #32]"
+        "ldp x25, x26, [x1, #48]"
+        "ldp x27, x28, [x1, #64]"
+        "ldp x29, x30, [x1, #80]"
+        "ldr x9, [x1, #96]"
+        "mov sp, x9"
+        "ldp d8, d9, [x1, #104]"
+        "ldp d10, d11, [x1, #120]"
+        "ldp d12, d13, [x1, #136]"
+        "ldp d14, d15, [x1, #152]"
+        "ret"
+        options(switches)
+    }
+    riscv64 {
+        "sd ra, 0(a0)"
+        "sd sp, 8(a0)"
+        "sd s0, 16(a0)"
+        "sd s1, 24(a0)"
+        "sd s2, 32(a0)"
+        "sd s3, 40(a0)"
+        "sd s4, 48(a0)"
+        "sd s5, 56(a0)"
+        "sd s6, 64(a0)"
+        "sd s7, 72(a0)"
+        "sd s8, 80(a0)"
+        "sd s9, 88(a0)"
+        "sd s10, 96(a0)"
+        "sd s11, 104(a0)"
+        "fsd fs0, 112(a0)"
+        "fsd fs1, 120(a0)"
+        "fsd fs2, 128(a0)"
+        "fsd fs3, 136(a0)"
+        "fsd fs4, 144(a0)"
+        "fsd fs5, 152(a0)"
+        "fsd fs6, 160(a0)"
+        "fsd fs7, 168(a0)"
+        "fsd fs8, 176(a0)"
+        "fsd fs9, 184(a0)"
+        "fsd fs10, 192(a0)"
+        "fsd fs11, 200(a0)"
+        "ld ra, 0(a1)"
+        "ld sp, 8(a1)"
+        "ld s0, 16(a1)"
+        "ld s1, 24(a1)"
+        "ld s2, 32(a1)"
+        "ld s3, 40(a1)"
+        "ld s4, 48(a1)"
+        "ld s5, 56(a1)"
+        "ld s6, 64(a1)"
+        "ld s7, 72(a1)"
+        "ld s8, 80(a1)"
+        "ld s9, 88(a1)"
+        "ld s10, 96(a1)"
+        "ld s11, 104(a1)"
+        "fld fs0, 112(a1)"
+        "fld fs1, 120(a1)"
+        "fld fs2, 128(a1)"
+        "fld fs3, 136(a1)"
+        "fld fs4, 144(a1)"
+        "fld fs5, 152(a1)"
+        "fld fs6, 160(a1)"
+        "fld fs7, 168(a1)"
+        "fld fs8, 176(a1)"
+        "fld fs9, 184(a1)"
+        "fld fs10, 192(a1)"
+        "fld fs11, 200(a1)"
+        "ret"
+        options(switches)
+    }
+    // Thumb, in the instructions a Cortex-M0+ has: the words go through
+    // r2. The floating-point registers a function keeps where there is
+    // a unit, d8 to d15, are not saved: this program computes with
+    // none.
+    arm {
+        "mov r2, sp"
+        "str r2, [r0, #0]"
+        "mov r2, lr"
+        "str r2, [r0, #4]"
+        "str r4, [r0, #8]"
+        "str r5, [r0, #12]"
+        "str r6, [r0, #16]"
+        "str r7, [r0, #20]"
+        "mov r2, r8"
+        "str r2, [r0, #24]"
+        "mov r2, r9"
+        "str r2, [r0, #28]"
+        "mov r2, r10"
+        "str r2, [r0, #32]"
+        "mov r2, r11"
+        "str r2, [r0, #36]"
+        "ldr r2, [r1, #24]"
+        "mov r8, r2"
+        "ldr r2, [r1, #28]"
+        "mov r9, r2"
+        "ldr r2, [r1, #32]"
+        "mov r10, r2"
+        "ldr r2, [r1, #36]"
+        "mov r11, r2"
+        "ldr r4, [r1, #8]"
+        "ldr r5, [r1, #12]"
+        "ldr r6, [r1, #16]"
+        "ldr r7, [r1, #20]"
+        "ldr r2, [r1, #4]"
+        "mov lr, r2"
+        "ldr r2, [r1, #0]"
+        "mov sp, r2"
+        "bx lr"
+        options(switches)
+    }
+    riscv32 {
+        "sw ra, 0(a0)"
+        "sw sp, 4(a0)"
+        "sw s0, 8(a0)"
+        "sw s1, 12(a0)"
+        "sw s2, 16(a0)"
+        "sw s3, 20(a0)"
+        "sw s4, 24(a0)"
+        "sw s5, 28(a0)"
+        "sw s6, 32(a0)"
+        "sw s7, 36(a0)"
+        "sw s8, 40(a0)"
+        "sw s9, 44(a0)"
+        "sw s10, 48(a0)"
+        "sw s11, 52(a0)"
+        "lw ra, 0(a1)"
+        "lw sp, 4(a1)"
+        "lw s0, 8(a1)"
+        "lw s1, 12(a1)"
+        "lw s2, 16(a1)"
+        "lw s3, 20(a1)"
+        "lw s4, 24(a1)"
+        "lw s5, 28(a1)"
+        "lw s6, 32(a1)"
+        "lw s7, 36(a1)"
+        "lw s8, 40(a1)"
+        "lw s9, 44(a1)"
+        "lw s10, 48(a1)"
+        "lw s11, 52(a1)"
+        "ret"
+        options(switches)
+    }
+}
+
+/// Makes ctx a context that, switched to, begins entry on the stack
+/// that ends at top, an address that is a multiple of 16.
+extern "c" fn ctx_start(ctx: *mut Ctx, top: u64, entry: extern "c" fn()) asm {
+    amd64 {
+        "lea rax, [rsi - 16]"
+        "mov [rax], rdx"
+        "mov [rdi + 0], rax"
+        "ret"
+        clobber("rax")
+    }
+    arm64 {
+        "str x2, [x0, #88]"
+        "str x1, [x0, #96]"
+        "ret"
+    }
+    riscv64 {
+        "sd a2, 0(a0)"
+        "sd a1, 8(a0)"
+        "ret"
+    }
+    // top is in r2 and r3, a u64 taking an even pair, and entry on the
+    // stack.
+    arm {
+        "str r2, [r0, #0]"
+        "ldr r2, [sp, #0]"
+        "str r2, [r0, #4]"
+        "bx lr"
+    }
+    // top is in a1 and a2, and entry in a3.
+    riscv32 {
+        "sw a3, 0(a0)"
+        "sw a1, 4(a0)"
+        "ret"
+    }
+}
+
+/// The stack pointer of whoever calls it.
+extern "c" fn stack_pointer() -> u32 asm {
+    arm {
+        "mov r0, sp"
+        "bx lr"
+    }
+    riscv32 {
+        "mv a0, sp"
+        "ret"
+    }
+}
+
+let mut main_ctx: Ctx = Ctx{ regs: [26]u64{} }
+let mut work_ctx: Ctx = Ctx{ regs: [26]u64{} }
+let mut main_rt: runtime.Context = runtime.context(0)
+let mut work_rt: runtime.Context = runtime.context(0)
+/// Whether the worker runs a function that holds a secret when it is
+/// switched to.
+let mut worker_holds = false
+@align(16) let mut stack: [8192]u64 = [8192]u64{}
+let mut stained: u64 = 0
+let mut seen_before = 0
+
+fn step(k: Secret[u64]) -> Secret[u64] {
+    return u64.wrapping_add(u64.wrapping_mul(k, 0x9e3779b97f4a7c15), 1)
+}
+
+fn chain(s: u64) -> Secret[u64] {
+    let k0: Secret[u64] = s ^ 0x5ca1ab1e0ddba11
+    let k1 = step(k0)
+    let k2 = step(k1)
+    let k3 = step(k2)
+    let k4 = step(k3)
+    let k5 = step(k4)
+    let k6 = step(k5)
+    let k7 = step(k6)
+    let k8 = step(k7)
+    let k9 = step(k8)
+    let k10 = step(k9)
+    let k11 = step(k10)
+    let k12 = step(k11)
+    let k13 = step(k12)
+    let k14 = step(k13)
+    let k15 = step(k14)
+    let k16 = step(k15)
+    let k17 = step(k16)
+    let k18 = step(k17)
+    let k19 = step(k18)
+    let k20 = step(k19)
+    let k21 = step(k20)
+    let k22 = step(k21)
+    let k23 = step(k22)
+    let mut r = k23
+    r = u64.wrapping_mul(r, 0xff51afd7ed558ccd) ^ k22
+    r = u64.wrapping_mul(r, 0xff51afd7ed558ccd) ^ k21
+    r = u64.wrapping_mul(r, 0xff51afd7ed558ccd) ^ k20
+    r = u64.wrapping_mul(r, 0xff51afd7ed558ccd) ^ k19
+    r = u64.wrapping_mul(r, 0xff51afd7ed558ccd) ^ k18
+    r = u64.wrapping_mul(r, 0xff51afd7ed558ccd) ^ k17
+    r = u64.wrapping_mul(r, 0xff51afd7ed558ccd) ^ k16
+    r = u64.wrapping_mul(r, 0xff51afd7ed558ccd) ^ k15
+    r = u64.wrapping_mul(r, 0xff51afd7ed558ccd) ^ k14
+    r = u64.wrapping_mul(r, 0xff51afd7ed558ccd) ^ k13
+    r = u64.wrapping_mul(r, 0xff51afd7ed558ccd) ^ k12
+    r = u64.wrapping_mul(r, 0xff51afd7ed558ccd) ^ k11
+    r = u64.wrapping_mul(r, 0xff51afd7ed558ccd) ^ k10
+    r = u64.wrapping_mul(r, 0xff51afd7ed558ccd) ^ k9
+    r = u64.wrapping_mul(r, 0xff51afd7ed558ccd) ^ k8
+    r = u64.wrapping_mul(r, 0xff51afd7ed558ccd) ^ k7
+    r = u64.wrapping_mul(r, 0xff51afd7ed558ccd) ^ k6
+    r = u64.wrapping_mul(r, 0xff51afd7ed558ccd) ^ k5
+    r = u64.wrapping_mul(r, 0xff51afd7ed558ccd) ^ k4
+    r = u64.wrapping_mul(r, 0xff51afd7ed558ccd) ^ k3
+    r = u64.wrapping_mul(r, 0xff51afd7ed558ccd) ^ k2
+    r = u64.wrapping_mul(r, 0xff51afd7ed558ccd) ^ k1
+    r = u64.wrapping_mul(r, 0xff51afd7ed558ccd) ^ k0
+    // The pattern, under this frame: the scrub's mark (stain_deep).
+    stained = stain_deep(s & 0xffff)
+    unsafe { d_mark_chain = *dx_scrub_slot() as int }
+    return r
+}
+
+fn small(s: u64) -> u64 {
+    let k: Secret[u64] = s ^ 0x1111
+    return declassify(step(k))
+}
+
+@export("worker") fn worker() {
+    loop {
+        if worker_holds { discard small(7) }
+        unsafe {
+            runtime.dx_context_switch(&work_rt, &main_rt)
+            ctx_switch(&work_ctx, &main_ctx)
+        }
+    }
+}
+
+/// Leaves 32 words of a pattern in a frame that is dead when it
+/// returns: what the wipe reaches is zero afterwards.
+@noinline fn stain(seed: u64) -> u64 {
+    let mut m: [32]u64 = [32]u64{}
+    let mut x: u64 = 0
+    unsafe {
+        let base = ffi.address(&m[0])
+        d_stain = base
+        for i in 0..32 { volatile.write(ffi.ptr_at[u64](base + i * 8), 0xC0FFEE0000000000 | seed) }
+        for i in 0..32 { x ^= volatile.read(ffi.ptr_at[u64](base + i * 8)) + i as u64 }
+    }
+    return x
+}
+
+/// stain, 600 bytes under the frame that calls it, which is chain's,
+/// the deepest that holds a secret and so the scrub's mark: within the
+/// 1 KiB under the mark that the scrub reaches (DX_SCRUB_SLACK), and
+/// more than the 512 bytes under bottom's frame where probe, called
+/// from there, starts to look, whatever size the compiler gives chain's
+/// frame. Out of line, as stain is, so that the pad is between them.
+@noinline fn stain_deep(seed: u64) -> u64 {
+    let mut pad: [75]u64 = [75]u64{}
+    // Indexed by a mask, not by %: a 64-bit remainder is a call into
+    // the C library's helper on a 32-bit core, made after stain
+    // returns, whose frame would land on the pattern.
+    pad[seed as int & 63] = seed
+    return stain(seed) ^ pad[(seed as int + 1) & 63]
+}
+
+fn to_worker() {
+    unsafe {
+        runtime.dx_context_switch(&main_rt, &work_rt)
+        ctx_switch(&main_ctx, &work_ctx)
+    }
+}
+
+/// The deepest frame: the chain's secrets are left under it, and the
+/// worker runs before anything is wiped.
+fn bottom(s: u64) -> Secret[u64] {
+    let r = chain(s)
+    unsafe { d_bottom_sp = stack_pointer() as int }
+    seen_before = probe(s, 4096)
+    to_worker()
+    unsafe { d_mark_worker = *dx_scrub_slot() as int }
+    return r
+}
+
+/// Nine frames of 2 KiB each, each holding a secret, so that the chain
+/// is 18 KiB under the frame that wipes: past the 16 KiB a wipe falls
+/// back to where its mark is not on its own stack (DX_SCRUB_FALLBACK),
+/// which is what one mark for both stacks would leave it.
+fn down(k: Secret[u64], s: u64, n: int) -> Secret[u64] {
+    let mut pad: [256]u64 = [256]u64{}
+    pad[n & 255] = s
+    if n == 0 { return bottom(s) ^ k }
+    let r = down(step(k), s, n - 1)
+    return r ^ pad[(n + 1) & 255]
+}
+
+fn derive(s: u64) -> u64 {
+    let k: Secret[u64] = s
+    return declassify(down(k, s, 9))
+}
+
+/// How many words of the window bytes under the caller hold the stain.
+@noinline fn probe(s: u64, window: int) -> int {
+    let want = 0xC0FFEE0000000000 | (s & 0xffff)
+    let mut found = 0
+    unsafe {
+        let sp = stack_pointer() as int
+        let mut at = (sp - window) & ~7
+        while at < sp - 512 {
+            if *ffi.ptr_at[u64](at) == want { found += 1 }
+            at += 8
+        }
+    }
+    return found
+}
+
+fn run(s: u64, holds: bool) -> int {
+    worker_holds = holds
+    unsafe {
+        d_run_sp = stack_pointer() as int
+        d_floor = dx_scrub_floor(stack_pointer()) as int
+    }
+    discard derive(s)
+    return probe(s, 26624)
+}
+
+fn main() {
+    unsafe {
+        let top = (ffi.address(&stack[0]) + 8192 * 8) as u64
+        ctx_start(&work_ctx, top, worker)
+        work_rt = runtime.stack_context(ffi.address(&stack[0]), 8192 * 8)
+    }
+    let quiet = run(0x0123456789abcdef, false)
+    println(f"diag quiet: mark after chain {d_mark_chain:x}, after worker {d_mark_worker:x}, stain {d_stain:x}..{d_stain + 256:x}, bottom sp {d_bottom_sp:x}, run sp {d_run_sp:x}, floor {d_floor:x}")
+    let busy = run(0x0fedcba987654321, true)
+    println(f"diag busy: mark after chain {d_mark_chain:x}, after worker {d_mark_worker:x}, stain {d_stain:x}..{d_stain + 256:x}, bottom sp {d_bottom_sp:x}, run sp {d_run_sp:x}, floor {d_floor:x}")
+    println(f"control: the probe sees {seen_before} words of the stain before any wipe")
+    println(f"words of the deepest frame left unwiped: {quiet} when the worker holds no secret, {busy} when it holds one")
+}
