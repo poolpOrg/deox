@@ -6,7 +6,9 @@
 // as is anything else in brackets. The port is decimal, 0 to 65535.
 // Addresses come back in the same form, so what addr() prints can be
 // dialed. A malformed address fails with Other(EINVAL), "Invalid
-// argument"; a name that does not resolve is NotFound.
+// argument"; a name that does not resolve is NotFound. A host whose
+// last label is a number, as 256.1.1.1, 1.2.3 or 0x7f.0.0.1, is an IPv4
+// address of four decimal bytes or malformed, never a name to look up.
 //
 // Waiting for a connection or for data parks the task, never its
 // worker thread. A host name is looked up with the system's resolver,
