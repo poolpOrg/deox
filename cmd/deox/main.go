@@ -119,7 +119,9 @@ func check(name string, src []byte) *checker.Info {
 		os.Exit(1)
 	}
 	// The IR takes the pads' calls where $DEOX_CFLAGS asks the C for
-	// them (llvm3.go, padSlotAsm).
+	// them (llvm3.go, padSlotAsm). $DEOX_CFLAGS is the one source read:
+	// a -DDX_PADS_CALLS among $CC's own words reaches the C alone,
+	// which is sound, since both forms reach the same dx_pads.
 	info.PadsCalls = cgen.PadsCallsIn(strings.Fields(os.Getenv("DEOX_CFLAGS")))
 	return info
 }

@@ -2273,8 +2273,15 @@ func compileLLVM(t *testing.T, c, ll string, libs ...string) string {
 	// (-DDX_PADS_CALLS: the C's pads then match the IR's PadsCalls), as
 	// the driver passes them; not its other flags, a sanitizer's, which
 	// the IR unit would not share.
-	for _, f := range envCFlags() {
-		if len(f) > 2 && (strings.HasPrefix(f, "-D") || strings.HasPrefix(f, "-U")) {
+	env := envCFlags()
+	for i := 0; i < len(env); i++ {
+		f := env[i]
+		switch {
+		case (f == "-D" || f == "-U") && i+1 < len(env):
+			// -D NAME, in two words, as PadsCallsIn reads it.
+			flags = append(flags, f, env[i+1])
+			i++
+		case len(f) > 2 && (strings.HasPrefix(f, "-D") || strings.HasPrefix(f, "-U")):
 			flags = append(flags, f)
 		}
 	}
