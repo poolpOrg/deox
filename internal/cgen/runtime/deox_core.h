@@ -1814,23 +1814,34 @@ void dx_drop_out(dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b);
 	else (fn)((void *)(obj), (uintptr_t)(a), (uintptr_t)(b)); \
 } while (0)
 #endif
-/* The adapters a deferred interface box's or closure environment's
- * drop is called through. Static, so that a unit takes its own's
- * address: gcc, for position-independent code, leaves the GOT's symbol
- * undefined for the address of a function of another unit, which a
- * freestanding object must not. */
-static inline void dx_drop_call_hdr(void *obj, uintptr_t fn, uintptr_t unused) {
-	(void)unused;
-	((void (*)(dx_hdr *))fn)((dx_hdr *)obj);
-}
-static inline void dx_drop_call_ptr(void *obj, uintptr_t fn, uintptr_t unused) {
-	(void)unused;
-	((void (*)(void *))fn)(obj);
-}
 /* An interface box's drop, vt->drop(box), and a closure environment's,
- * drop(env), the same way. */
-#define DX_DROP_HDR(drop, h) DX_DROP_JOB(dx_drop_call_hdr, (h), (uintptr_t)(drop), 0)
-#define DX_DROP_PTR(drop, p) DX_DROP_JOB(dx_drop_call_ptr, (p), (uintptr_t)(drop), 0)
+ * drop(env): called at once where the stack has room, as DX_DROP_JOB
+ * calls fn, and only where it is low through an adapter of the
+ * runtime's (dx_drop_hdr_deep, dx_drop_ptr_deep), which the list calls
+ * as any job. The adapters are the runtime's, once: only the runtime
+ * takes their address, so no unit of the program names a function of
+ * another unit's (gcc, for position-independent code, leaves the GOT's
+ * symbol undefined for one, which a freestanding object must not). */
+void dx_drop_hdr_deep(void (*drop)(dx_hdr *), dx_hdr *h);
+void dx_drop_ptr_deep(void (*drop)(void *), void *p);
+#ifdef __wasm__
+/* On WebAssembly every such drop is counted (dx_drop_out), and goes
+ * through the adapter: a function of its own there would be one more
+ * that Asyncify instruments, 371 bytes each on a page. */
+void dx_drop_call_hdr(void *obj, uintptr_t fn, uintptr_t unused);
+void dx_drop_call_ptr(void *obj, uintptr_t fn, uintptr_t unused);
+#define DX_DROP_HDR(drop, h) dx_drop_out(dx_drop_call_hdr, (void *)(h), (uintptr_t)(drop), 0)
+#define DX_DROP_PTR(drop, p) dx_drop_out(dx_drop_call_ptr, (void *)(p), (uintptr_t)(drop), 0)
+#else
+#define DX_DROP_HDR(drop, h) do { \
+	if (__builtin_expect(DX_DROP_NEAR(), 0)) dx_drop_hdr_deep((drop), (h)); \
+	else (drop)(h); \
+} while (0)
+#define DX_DROP_PTR(drop, p) do { \
+	if (__builtin_expect(DX_DROP_NEAR(), 0)) dx_drop_ptr_deep((void (*)(void *))(drop), (void *)(p)); \
+	else (drop)(p); \
+} while (0)
+#endif
 
 /* Whether dropping a handle drops the buffer: its count reached zero. */
 static inline bool dx_list_dec(void *items) { return items != NULL && dx_dec(dx_list_hdr(items)); }
