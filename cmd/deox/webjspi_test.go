@@ -66,6 +66,7 @@ func TestWebJSPI(t *testing.T) {
 		{"tasks.dx", "sum 96\ncode 0 jspi "},
 		{"boom.dx", "panic: a task panics"},
 		{"reverse.dx", "overwritten 0\ncode 0 jspi "},
+		{"deep.dx", "panic: stack overflow"},
 	} {
 		for _, backend := range wasmBackends {
 			for _, jspi := range []bool{false, true} {
@@ -92,7 +93,7 @@ func TestWebJSPI(t *testing.T) {
 					if c.prog == "tasks.dx" && !strings.Contains(got, way) {
 						t.Errorf("want %q:\n%s", way, got)
 					}
-					if c.prog == "boom.dx" && !strings.Contains(got, "code 134 "+way) {
+					if (c.prog == "boom.dx" || c.prog == "deep.dx") && !strings.Contains(got, "code 134 "+way) {
 						t.Errorf("want the page ended with 134, %s:\n%s", way, got)
 					}
 					if jspi && c.prog == "tasks.dx" {

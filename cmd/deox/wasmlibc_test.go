@@ -81,10 +81,10 @@ const (
 	uibenchPageBudget = 118600
 	todoModuleBudget  = 144700
 	// The same pages built with deox web -jspi (docs/web-page-size.md),
-	// with no Asyncify: 73,559 and 81,859 bytes on this machine when set
-	// (clang 23.1.5), scaled as the two above are, by 1.030 and 1.040 to
-	// CI's toolchain and its margin, and rounded up.
-	uibenchJSPIPageBudget = 75800
+	// with no Asyncify: 76,057 and 83,694 bytes in CI when set, plus
+	// about one percent, rounded up (the todo module's, first set from
+	// this machine's figure, already had room).
+	uibenchJSPIPageBudget = 76900
 	todoJSPIModuleBudget  = 85200
 )
 

@@ -13,6 +13,28 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-09, a page's glue inlined under the LLVM backend: −10 KB
+
+Under the LLVM backend, a function a generic instance calls (C) and
+whose body is in IR was reached through a C thunk into IR. For a page's
+glue, a function that only calls `extern "js"` functions (std/ui's
+`hear_events`, `after_patch`), that is three functions where the C
+backend inlines one: the thunk, instrumented by Asyncify, the IR body,
+and the bridge back to the import's C wrapper. Such a function now has
+a C body under its C name, which C callers inline, beside its IR body
+for IR callers (cgen's `jsGlue`, #1424). The C backend is unchanged,
+and so is a page whose glue only IR calls (examples/web, byte for
+byte). `deox web -backend=llvm`, the module:
+
+| page | before (main after #1394) | after |
+|---|---:|---:|
+| uibench | 318,962 / 103,022 gzipped | 308,289 / 101,076 (−10,673 / −1,946) |
+| examples/todo | 421,450 / 133,561 | 410,872 / 131,548 (−10,578 / −2,013) |
+| examples/web | 257,480 / 94,285 | identical |
+
+The budgets in `TestWebPageBudget` are the C backend's pages, which
+this does not change.
+
 ## 2026-12-09, a deep drop on a page defers instead of exhausting the engine's stack: +1 KB at most
 
 #1394 (#1377) made every drop of a heap object that can nest without
