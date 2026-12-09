@@ -158,8 +158,10 @@ void dx_dump_tasks(void);
  * no initial-exec symbol to reach), Windows, the other architectures, x32
  * and aarch64's ILP32 (whose pointers are 32 bits), and a c-shared or
  * c-archive build compiled -fPIC, push and pop stay calls
- * of dx_pad_push and dx_pad_pop, as the IR's are everywhere.
- * DX_PADS_CALLS asks for the calls on any target. */
+ * of dx_pad_push and dx_pad_pop, as the IR's do there too (llvm3.go,
+ * padSlotAsm). DX_PADS_CALLS asks for the calls on any target; given
+ * in $DEOX_CFLAGS, it has the driver build the IR's with the calls as
+ * well (checker.Info.PadsCalls), so that both backends take one form. */
 #if defined(__linux__) && !defined(__ANDROID__) && (defined(__x86_64__) || defined(__aarch64__)) && !defined(__ILP32__) && (!defined(__PIC__) || defined(__PIE__)) && !defined(DX_PADS_CALLS)
 #define DX_PADS_INLINE 1
 #if defined(__x86_64__)

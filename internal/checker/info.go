@@ -19,6 +19,13 @@ type Info struct {
 	// (-buildmode=c-archive, docs/mobile.md): the main package has no
 	// main, and the code generators write the library's entry instead.
 	Library bool
+	// PadsCalls is set by the driver when the C is built with
+	// DX_PADS_CALLS ($DEOX_CFLAGS), which asks deox.h for the calls of
+	// dx_pad_push and dx_pad_pop where it would push and pop a frame's
+	// pad inline: the IR then takes the calls too (llvm3.go,
+	// padSlotAsm), as Android's does, so that both backends build the
+	// form the flag names.
+	PadsCalls bool
 	// Embeds are the files @embed values were read from, by absolute
 	// path: what a build depends on besides the sources.
 	Embeds map[string]bool

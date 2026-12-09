@@ -118,6 +118,9 @@ func check(name string, src []byte) *checker.Info {
 		fmt.Fprintf(os.Stderr, "%d error(s)\n", len(errs))
 		os.Exit(1)
 	}
+	// The IR takes the pads' calls where $DEOX_CFLAGS asks the C for
+	// them (llvm3.go, padSlotAsm).
+	info.PadsCalls = cgen.PadsCallsIn(strings.Fields(os.Getenv("DEOX_CFLAGS")))
 	return info
 }
 

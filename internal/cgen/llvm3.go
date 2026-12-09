@@ -1006,10 +1006,14 @@ func (l *llGen) assemble(ret, name string, params []string, linkage string) {
 // form; TestPadMigration). Only where the C backend inlines it too:
 // Linux on x86-64 and aarch64, in a program; a library (c-archive,
 // c-shared) may be dlopen'ed, with no initial-exec room to count on,
-// and every other target keeps the calls. "" for the calls.
+// and every other target keeps the calls, Android's among them. deox.h
+// also keeps them for C compiled -fPIC without -fPIE, which is how a
+// library's C is built; a program's IR is never built so, and a
+// library's is the Library case. A build whose C asks for the calls
+// (DX_PADS_CALLS, PadsCalls) has them in the IR too. "" for the calls.
 func (l *llGen) padSlotAsm() string {
 	t := l.g.info.Target
-	if l.g.info.Library || t.OS != "linux" {
+	if l.g.info.Library || l.g.info.PadsCalls || t.OS != "linux" {
 		return ""
 	}
 	switch t.Arch {

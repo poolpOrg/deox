@@ -2269,6 +2269,15 @@ func clangPath() string {
 func compileLLVM(t *testing.T, c, ll string, libs ...string) string {
 	t.Helper()
 	flags := []string{"-std=gnu11", "-O1", "-pthread", "-Wno-unused", "-Wno-parentheses-equality"}
+	// $DEOX_CFLAGS's macros, which choose what deox.h builds
+	// (-DDX_PADS_CALLS: the C's pads then match the IR's PadsCalls), as
+	// the driver passes them; not its other flags, a sanitizer's, which
+	// the IR unit would not share.
+	for _, f := range envCFlags() {
+		if len(f) > 2 && (strings.HasPrefix(f, "-D") || strings.HasPrefix(f, "-U")) {
+			flags = append(flags, f)
+		}
+	}
 	key := sharedKey("llvm", clangPath(), strings.Join(flags, " "), strings.Join(libs, " "), c, ll)
 	return sharedBuild(t, key, func(dir, bin string) string {
 		rtObj, include, fail := sharedRuntimeObject("cc", flags)
