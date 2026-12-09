@@ -8,10 +8,6 @@ import "volatile"
     unsafe { volatile.write(ffi.ptr_at[u64](8), 1) }
 }
 
-@test fn panics() {
-    panic("on purpose")
-}
+@test fn panics() => panic("on purpose")
 
-@test fn passes() {
-    assert(1 + 1 == 2, "sum")
-}
+@test fn passes() => assert(1 + 1 == 2, "sum")
