@@ -654,7 +654,7 @@ empty. It is a value: a test makes one with event and sets what it
 needs.</p>
 <h3 id="App"><a href="#App">interface App</a></h3>
 <pre>pub interface App {
-    type Msg
+    type Msg: shareable + copyable
     /// Changes the state for m, and returns what must happen besides.
     fn update(mut, m: Msg) -&gt; <a href="#Cmd">Cmd</a>[Msg]
     /// The document for the state.

@@ -170,18 +170,17 @@ node.</p>
 <p><em>Done.</em> <code>http.Sender</code> is an interface with an associated type, the
 client's own error:</p>
 <pre class="code">pub interface Sender {
-    type Failure
+    type Failure: prelude.Error
     fn send(req: own Request) -&gt; Result[Response, Failure]
 }</pre>
 <ul>
 <li>http.Client, https.Client and web.Client hold it as they are, with
 http.Error, https.Error and web.Error as Failure: no client
 changed, and no error lost its type.</li>
-<li>A library writes <code>[S: http.Sender, E: Error] ... where S.Failure
-== E</code> to box the failure with <code>?</code>. An associated type takes no
-bound today (neither <code>type Failure: Error</code> nor <code>where S.Failure:
-Error</code>), so the error type is a second type parameter that Error
-bounds.</li>
+<li>A library writes <code>[S: http.Sender]</code> and boxes the failure with
+<code>?</code>: Failure is bounded by Error (#1441). Before that bound, the
+error type was a second type parameter, <code>[S: http.Sender, E:
+Error] ... where S.Failure == E</code>.</li>
 <li>A caller that knows the client still matches its error through a
 generic function that returns <code>S.Failure</code> as it is:
 <code>Err(http.Error.Io(_))</code>, <code>Err(https.Error.Http(http.Error.Io(_)))</code>,

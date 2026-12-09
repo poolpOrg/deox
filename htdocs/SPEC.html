@@ -728,6 +728,15 @@ return would have no type and a list of such values could mix
 element type and <code>x as? Iterator</code> are refused, with the bound as the
 fix: <code>fn f[I: Iterator](it: I)</code>. An interface fixes none of its own
 associated types; a type that implements it does.</p>
+<p><strong>An associated type may take a bound.</strong> Written on the interface,
+<code>type Failure: Error</code>, it is met by the binding of every type that
+implements the interface, checked where the type is used for it, and
+every generic body over the interface has it: <code>S.Failure</code> is an
+<code>Error</code>, so <code>?</code> boxes one and <code>e.message()</code> calls through the bound,
+with no second type parameter. Written at a function, <code>where
+S.Failure: Error</code>, it is a bound that function alone asks, checked at
+each call against the type given for <code>S</code>. Markers bound one too:
+<code>type Msg: shareable + copyable</code>.</p>
 <p>**A <code>pub</code> declaration states its bounds; anything else has them
 inferred.** In a <code>pub</code> function, method or type, an unconstrained type
 parameter can only be moved: generic code may store, move and drop a
