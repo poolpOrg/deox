@@ -144,6 +144,12 @@ func TestScrubLeanFrames(t *testing.T) {
 					files["prog.ll"] = ll
 					compiler, unit = "clang", "prog.ll"
 					args = []string{level, "-fstack-usage", "-Wno-override-module"}
+					if b.target != "" {
+						// The IR names no triple: without this, clang
+						// builds it for the host, and the aarch64 pad's
+						// asm is assembled as x86-64's (#1496).
+						args = append(args, "--target="+info.Target.Triple())
+					}
 				}
 				for name, content := range files {
 					if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
