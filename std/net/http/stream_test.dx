@@ -88,7 +88,7 @@ fn start(cfg: Server) -> (string, Rig, task.Group)! {
     let g = task.group()
     let mut listener = Some(l)
     let h = Streams{ rig: r.copy() }
-    g.start(fn() { if let Some(l) = listener.take() { discard cfg.serve(l, h.copy()) } })
+    g.start(fn() { if let Some(ln) = listener.take() { discard cfg.serve(ln, h.copy()) } })
     return Ok((addr, r, g))
 }
 
@@ -179,7 +179,7 @@ fn start(cfg: Server) -> (string, Rig, task.Group)! {
     let g = task.group()
     let mut listener = Some(l)
     let (h, c) = (Streams{ rig: r.copy() }, ctx.copy())
-    g.start(fn() { if let Some(l) = listener.take() { discard server().serve_ctx(l, h.copy(), c.copy()) } })
+    g.start(fn() { if let Some(ln) = listener.take() { discard server().serve_ctx(ln, h.copy(), c.copy()) } })
     let resp = client().open(request("GET", f"http://{addr}/sleep", "")?)?
     let mut body = io.buffered(resp.into_body())
     assert((body.read_line()? or "") == "tick", "the first piece")
@@ -259,7 +259,7 @@ fn (t: Trailed) handle(req: Request) -> Response {
     let addr = l.addr()
     let g = task.group()
     let mut listener = Some(l)
-    g.start(fn() { if let Some(l) = listener.take() { discard serve(l, Trailed{}) } })
+    g.start(fn() { if let Some(ln) = listener.take() { discard serve(ln, Trailed{}) } })
     let resp = client().get(f"http://{addr}/")?
     assert(resp.body == "piece 1\npiece 2\npiece 3\n", resp.body)
     assert((resp.trailers.get("x-own") or "?") == "yes" && (resp.trailers.get("x-count") or "?") == "3", "the response's trailers, then the producer's")
@@ -323,7 +323,7 @@ fn wire_of(addr: string) -> string! {
         let g = task.group()
         let mut listener = Some(l)
         let h = ForgedTrailers{ value: value }
-        g.start(fn() { if let Some(l) = listener.take() { discard serve(l, h) } })
+        g.start(fn() { if let Some(ln) = listener.take() { discard serve(ln, h) } })
         let wire = wire_of(addr)?
         let what = if value.len() > 0 { "a trailer with CR and LF" } else { "Content-Length as a trailer" }
         assert(strings.contains(wire, "5\r\nbody\n\r\n"), f"{what}: the body went out: {wire}")

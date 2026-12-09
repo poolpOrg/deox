@@ -55,7 +55,7 @@ fn main() {
         let mut slot = Some(l)
         let stop = ctx.copy()
         tasks.start(fn() {
-            if let Some(l) = slot.take() { discard http.serve_ctx(l, Site{}, stop.copy()) }
+            if let Some(ln) = slot.take() { discard http.serve_ctx(ln, Site{}, stop.copy()) }
         })
     }
     let model = ref mut Model{ clicks: 0, answers: 0 }
@@ -89,8 +89,8 @@ fn main() {
         let fetches = tasks.copy()
         go.on_click(fn() {
             let u = typed.text()
-            let to = mbox
-            fetches.start(fn() { fetch(u, to) })
+            let inbox = mbox
+            fetches.start(fn() { fetch(u, inbox) })
         })
         w.present()
 

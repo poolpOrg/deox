@@ -578,7 +578,7 @@ fn (p: mut Printer) func_decl(d: FuncDecl, in_interface: bool) -> string {
                 // One statement, and the whole declaration on one line:
                 // the body is written => x (#835).
                 let ci = p.ci
-                let last = p.last_line
+                let last_line = p.last_line
                 let nc = p.cands.len()
                 let text = sb + " => " + p.short_text(st)
                 if !strings.contains(text, "\n") && p.pad_len() + p.width(text) <= max_width { return text }
@@ -589,7 +589,7 @@ fn (p: mut Printer) func_decl(d: FuncDecl, in_interface: bool) -> string {
                     return text
                 }
                 p.ci = ci
-                p.last_line = last
+                p.last_line = last_line
                 p.cands.truncate(nc)
                 if d.arrow.line > 0 && b.at.offset == d.arrow.offset {
                     // Too long for one line: the block it stands for, opened.

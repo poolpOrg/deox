@@ -207,8 +207,8 @@ func TestGDBValues(t *testing.T) {
 
 // TestGDBFrames checks the backtrace and the locals of a frame: source
 // names for the functions, arguments and locals, of two locals with one
-// name the innermost in scope, no frame of the runtime, and everything
-// back with -no-filters. An interface value shows its dynamic type.
+// name (an if let that narrows its subject) the innermost in scope, no
+// frame of the runtime, and everything back with -no-filters. An interface value shows its dynamic type.
 func TestGDBFrames(t *testing.T) {
 	bin, src := typesProgram(t)
 	out := gdbBatch(t, bin, nil,
@@ -220,8 +220,8 @@ func TestGDBFrames(t *testing.T) {
 		`#0  main.parse (text="abc", limit=200) at `+src+":"+stopLine(t, "shadow"),
 		`text = "abc"`,
 		`limit = 200`,
-		`total = "shadow"`, // the inner total, a string; the outer is 203
-		`n = 52`,           // in main, one frame up
+		`note = "shadow"`, // the inner note, a string; the outer is an Option
+		`n = 52`,          // in main, one frame up
 		`#0  main.describe (n=Named(Dog{age: 3})) at `+src+":"+stopLine(t, "iface"),
 	)
 	filtered, raw, ok := strings.Cut(out, "\n#0  dxe_main_f_parse (")
@@ -267,8 +267,8 @@ func TestGDBBreakAndStep(t *testing.T) {
 		"delete", "break dbgtypes.dx:103", "run", "step", "bt 2", "finish")
 	for _, want := range []string{
 		"Breakpoint 1, dxe_main_f_parse (p_text=\"abc\", p_limit=200)",
-		"\n52\t    let total = limit + text.len() as int\n", // next
-		"\n53\t    if total > 100 {\n",                      // next
+		"\n52\t    let total = limit + text.len() as int\n",                        // next
+		"\n53\t    let note = if total > 100 { Some(\"shadow\") } else { None }\n", // next
 		"#0  main.parse (text=\"abc\", limit=200)",
 		"#0  main.describe (n=Named(Dog{age: 3}))",
 		"#0  main.Dog.name (d=Dog{age: 3})", // the receiver under its own name
@@ -476,11 +476,11 @@ func TestGDBLLVMValues(t *testing.T) {
 		`p_20 = Point{x: 3, y: 4}`, // info locals: C names, printed values
 		`color_19 = Green`,
 		// At shadow, in parse: the arguments on the line of the stop
-		// and in the backtrace, and the inner total, a string.
+		// and in the backtrace, and the inner note, a string.
 		`#0  main.parse (text="abc", limit=200) at `+src+":"+stopLine(t, "shadow"),
 		`text = "abc"`,
 		`limit = 200`,
-		`total = "shadow"`,
+		`note = "shadow"`,
 		`n = 52`, // in main, one frame up
 		// A breakpoint on a method by its source name stops with the
 		// receiver in place, under its own name.
@@ -495,10 +495,10 @@ func TestGDBLLVMValues(t *testing.T) {
 		!strings.Contains(out, `m = Map[string, int] (len 2) = {["two"] = 2, ["one"] = 1}`) {
 		t.Errorf("the Map is not printed with its pairs")
 	}
-	// The outer total is hidden by the inner one, not listed beside it.
-	if at := strings.Index(out, "\ntotal = \"shadow\""); at >= 0 {
-		if rest := out[at+1:]; strings.Contains(rest[:strings.Index(rest, "\n#1")+1], "total = 203") {
-			t.Errorf("deox-locals lists the outer total beside the inner one")
+	// The outer note is hidden by the inner one, not listed beside it.
+	if at := strings.Index(out, "\nnote = \"shadow\""); at >= 0 {
+		if rest := out[at+1:]; strings.Contains(rest[:strings.Index(rest, "\n#1")+1], "note = Some") {
+			t.Errorf("deox-locals lists the outer note beside the inner one")
 		}
 	}
 	if t.Failed() {
@@ -536,7 +536,7 @@ func TestLLDBLLVM(t *testing.T) {
 		`(dxt_Shape) circle_15 = Circle{r: 1.5}`,
 		`(dx_string) p_text = "abc"`,
 		`(dx_int) p_limit = 200`,
-		`total = "shadow"`,
+		`note = "shadow"`,
 	)
 	// The breakpoint by name: on the line of the fn, in parse itself.
 	if !regexp.MustCompile(`frame #0: 0x[0-9a-f]+ prog.ll_dxe_main_f_parse\(p_text="abc", p_limit=200\) at dbgtypes\.dx:51`).MatchString(out) {
@@ -565,8 +565,8 @@ func TestGDBLLVM(t *testing.T) {
 		"Breakpoint 1, ll_dxe_main_f_parse (p_text=\"abc\", p_limit=200) at " + src + ":51",
 		"#0  main.parse (text=\"abc\", limit=200) at " + src + ":51",
 		"\n52\t    let total = limit + text.len() as int\n",
-		"\n53\t    if total > 100 {\n",
-		"\n54\t        let total = \"shadow\"\n",
+		"\n53\t    let note = if total > 100 { Some(\"shadow\") } else { None }\n",
+		"\n54\t    if let Some(note) = note {\n",
 		"#0  main.tasks () at " + src + ":" + stopLine(t, "tasks"),
 	} {
 		if !strings.Contains(out, want) {

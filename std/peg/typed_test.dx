@@ -109,17 +109,17 @@ fn show(p: Program) -> string {
     sb.push("\n")
     for s in p.body {
         match s {
-            Let(l)   => {
+            Let(l)      => {
                 sb.push(if l.mutable { "let mut " } else { "let " })
                 sb.push(l.name)
                 if let Some(ty) = l.ty { sb.push(f": {ty}") }
                 if let Some(v) = l.value { sb.push(f" = {show_expr(v)}") }
             }
-            Print(p) => {
+            Print(stmt) => {
                 sb.push("print")
-                for a in p.args { sb.push(f" [{show_expr(a)}]") }
+                for a in stmt.args { sb.push(f" [{show_expr(a)}]") }
             }
-            Skip     => sb.push("skip")
+            Skip        => sb.push("skip")
         }
         sb.push("\n")
     }

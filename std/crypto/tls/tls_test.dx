@@ -673,7 +673,7 @@ fn big_accept(l: Listener, n: int, out: chan string) {
             Ok(c)  => {
                 let mut conn = Some(c)
                 let to = out
-                conns.start(fn() { if let Some(c) = conn.take() { big_serve_task(c, to) } })
+                conns.start(fn() { if let Some(peer) = conn.take() { big_serve_task(peer, to) } })
             }
             Err(e) => out <- "accept: " + kind(e)
         }

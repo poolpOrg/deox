@@ -94,7 +94,7 @@ fn read_now(m: mut Machine, id: u64) -> string {
         let id = q.c.open_stream_early(true) or panic("an early stream")
         q.c.write(id, f"GET /{n}") or panic("written")
         q.c.close_write(id) or panic("closed")
-        q.run_until(fn(q: Pair) -> bool { return both_established(q) && q.s.streams.contains(id) && q.s.streams[id].final_size != None }, 1000)
+        q.run_until(fn(pair: Pair) -> bool { return both_established(pair) && pair.s.streams.contains(id) && pair.s.streams[id].final_size != None }, 1000)
         assert(both_established(q), f"use {n + 1}: the handshake completes")
         assert(q.s.hs.resumed, f"use {n + 1}: resumed")
         if n == 0 {
@@ -239,7 +239,7 @@ fn read_now(m: mut Machine, id: u64) -> string {
     let mut q = pair_of(early_client(p, store, true, limits()), early_server(p, early_keys_of(key_e()), true, r, small, at + 1))
     let id = q.c.open_stream_early(true) or panic("an early stream")
     q.c.write(id, strings.repeat("x", 6000)) or panic("written")
-    q.run_until(fn(q: Pair) -> bool { return q.s.closing() }, 1000)
+    q.run_until(fn(pair: Pair) -> bool { return pair.s.closing() }, 1000)
     match q.s.closure() {
         Some(c) => match c {
             Local(code, _, _, _) => assert(code == flow_control_error, f"closed with {code}")

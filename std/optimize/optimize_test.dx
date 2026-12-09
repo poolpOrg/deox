@@ -79,9 +79,9 @@ fn height(t: float[si.s]) -> float[si.m] {
     let r = root_scalar_in(height, 1.0 * si.s, 10.0 * si.s, 1e-12 * si.s)?
     let t: float[si.s] = r.x
     assert(math.abs(t / si.s - 40.0 / 9.81) < 1e-12, f"{t / si.s} s")
-    let plain = root_scalar(fn(t: float) => 20.0 * t - 0.5 * 9.81 * t * t, 1.0, 10.0, root_scalar_options().with_tol(1e-12, 4.0 * float.epsilon))?
+    let plain = root_scalar(fn(secs: float) => 20.0 * secs - 0.5 * 9.81 * secs * secs, 1.0, 10.0, root_scalar_options().with_tol(1e-12, 4.0 * float.epsilon))?
     assert(r.iterations == plain.iterations && r.f_evals == plain.f_evals, f"{r.iterations} and {plain.iterations}")
-    let m = minimize_scalar_in(fn(t: float[si.s]) -> float[si.m] { return -height(t) }, 0.0 * si.s, 5.0 * si.s, 1e-8 * si.s)?
+    let m = minimize_scalar_in(fn(secs: float[si.s]) -> float[si.m] { return -height(secs) }, 0.0 * si.s, 5.0 * si.s, 1e-8 * si.s)?
     let top: float[si.m] = -m.f
     assert(math.abs(m.x / si.s - 20.0 / 9.81) < 1e-6 && math.abs(top / si.m - 200.0 / 9.81) < 1e-9, f"{m.x / si.s} s, {top / si.m} m")
     return Ok(())

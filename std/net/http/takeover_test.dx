@@ -61,7 +61,7 @@ fn serve_then_tell(l: net.Listener, ctx: context.Context, over: chan ()) {
     let g = task.group()
     let mut listener = Some(l)
     let (cx, o) = (ctx.copy(), over)
-    g.start(fn() { if let Some(l) = listener.take() { serve_then_tell(l, cx.copy(), o) } })
+    g.start(fn() { if let Some(ln) = listener.take() { serve_then_tell(ln, cx.copy(), o) } })
 
     // An ordinary request first, on the same connection: taking over
     // is one response's doing, not the connection's.
@@ -160,8 +160,8 @@ fn send_many(r: Raw, word: string, wg: sync.WaitGroup) {
     wg.add(4)
     for i in 0..4 {
         let word = strings.repeat(f"{i}", 1000)
-        let (r, w) = (near.copy(), wg.copy())
-        g.start(fn() { send_many(r.copy(), word, w.copy()) })
+        let (reader, w) = (near.copy(), wg.copy())
+        g.start(fn() { send_many(reader.copy(), word, w.copy()) })
     }
     let mut seen = ""
     while seen.len() < 80000 {
@@ -210,7 +210,7 @@ fn send_many(r: Raw, word: string, wg: sync.WaitGroup) {
     let g = task.group()
     let mut listener = Some(l)
     let (cx, o) = (ctx.copy(), over)
-    g.start(fn() { if let Some(l) = listener.take() { serve_then_tell(l, cx.copy(), o) } })
+    g.start(fn() { if let Some(ln) = listener.take() { serve_then_tell(ln, cx.copy(), o) } })
     let c = net.dial(addr)?
     c.write("GET /take HTTP/1.1\r\nHost: h\r\n\r\nx")?
     let switched = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: shout\r\nConnection: Upgrade\r\n\r\n"

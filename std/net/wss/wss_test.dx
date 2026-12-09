@@ -99,7 +99,7 @@ fn send_numbers(tx: websocket.Sender, n: int, wg: sync.WaitGroup) {
     let g = task.group()
     let mut listener = Some(l)
     let served = ctx.copy()
-    g.start(fn() { if let Some(l) = listener.take() { serve_tls(l, served.copy()) } })
+    g.start(fn() { if let Some(ln) = listener.take() { serve_tls(ln, served.copy()) } })
 
     let mut trusting = tls.config()
     trusting.roots_file = dir + "/ca.pem"
@@ -164,7 +164,7 @@ fn send_numbers(tx: websocket.Sender, n: int, wg: sync.WaitGroup) {
     let g = task.group()
     let mut listener = Some(l)
     let served = ctx.copy()
-    g.start(fn() { if let Some(l) = listener.take() { serve_plain(l, served.copy()) } })
+    g.start(fn() { if let Some(ln) = listener.take() { serve_plain(ln, served.copy()) } })
     let mut c = dial(f"ws://{addr}/", websocket.options())?
     c.write_text("plain")?
     assert(text_of(c.read()?) == "T:plain", "ws:// through wss.dial")

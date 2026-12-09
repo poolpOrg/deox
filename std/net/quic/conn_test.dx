@@ -243,7 +243,7 @@ fn (p: mut Pair) settle() {
     let msg = pattern(id, 1000, false)
     p.c.write(id, msg) or panic("written")
     p.c.close_write(id) or panic("closed")
-    p.run_until(fn(p: Pair) -> bool { return p.s.streams.contains(id) && p.s.streams[id].final_size == Some(1000) }, 1000)
+    p.run_until(fn(pair: Pair) -> bool { return pair.s.streams.contains(id) && pair.s.streams[id].final_size == Some(1000) }, 1000)
     assert(p.s.streams.contains(id) && p.s.streams[id].ready_len == 1000, "the server has it all")
     p.s.write(id, msg) or panic("answered")
     p.s.close_write(id) or panic("the server closes")
@@ -362,7 +362,7 @@ fn (p: mut Pair) settle() {
     let mut cl = limits()
     cl.idle_timeout = 1000
     let mut q = connected_with(cl, limits())
-    q.run_until(fn(p: Pair) -> bool { return p.c.is_closed() && p.s.is_closed() }, 1000)
+    q.run_until(fn(pair: Pair) -> bool { return pair.c.is_closed() && pair.s.is_closed() }, 1000)
     assert(q.c.closure() == Some(Closure.Idle) && q.s.closure() == Some(Closure.Idle), "both ends idle")
     assert(q.now >= 1000000000, f"after a second: {q.now}")
 }

@@ -50,9 +50,9 @@ fn double(n: int) -> int {
 
 fn parse(text: string, limit: int) -> Result[int, string] {
     let total = limit + text.len() as int
-    if total > 100 {
-        let total = "shadow"
-        return Err(total)  // stop: shadow
+    let note = if total > 100 { Some("shadow") } else { None }
+    if let Some(note) = note {
+        return Err(note)  // stop: shadow
     }
     return Ok(total)
 }

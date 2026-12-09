@@ -62,7 +62,7 @@ fn serve_stubborn(l: net.Listener, seen: chan string) {
     let g = task.group()
     let mut listener = Some(l)
     let out = seen
-    g.start(fn() { if let Some(l) = listener.take() { serve_stubborn(l, out) } })
+    g.start(fn() { if let Some(ln) = listener.take() { serve_stubborn(ln, out) } })
     // The client connects and reads nothing: the server's writes fill
     // the buffers between them, and its write timeout ends the wait.
     let c = dial(f"ws://{addr}/flood", options())?
@@ -79,7 +79,7 @@ fn serve_stubborn(l: net.Listener, seen: chan string) {
     let g = task.group()
     let mut listener = Some(l)
     let out = held
-    g.start(fn() { if let Some(l) = listener.take() { serve_stubborn(l, out) } })
+    g.start(fn() { if let Some(ln) = listener.take() { serve_stubborn(ln, out) } })
     let mut o = options()
     o.close_timeout = 40 * time.millisecond
     let c = dial(f"ws://{addr}/mute", o)?

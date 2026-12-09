@@ -40,7 +40,7 @@ fn serve_echo(opts: Options) -> (string, context.Context, task.Group)! {
     let g = task.group()
     let mut listener = Some(l)
     let (h, cx) = (Echo{ opts: opts }, ctx.copy())
-    g.start(fn() { if let Some(l) = listener.take() { serve_until(l, h, cx.copy()) } })
+    g.start(fn() { if let Some(ln) = listener.take() { serve_until(ln, h, cx.copy()) } })
     return Ok((addr, ctx, g))
 }
 
@@ -122,7 +122,7 @@ fn kind(e: Error) -> string => e.message()
     let g = task.group()
     let mut listener = Some(l)
     let out = seen
-    g.start(fn() { if let Some(l) = listener.take() { serve_until_seen(l, out) } })
+    g.start(fn() { if let Some(ln) = listener.take() { serve_until_seen(ln, out) } })
 
     // The client closes: the server's read reports the code and reason.
     let a = dial(f"ws://{addr}/a", options())?
@@ -421,8 +421,8 @@ fn refusal(extra: string, opts: Options) -> string {
     match accept((plain or panic("parse")) or panic("none"), o) {
         Ok(_)  => panic("upgraded a plain request")
         Err(e) => {
-            let r = e.response()
-            assert(r.status == 426 && r.reason == "Upgrade Required" && (r.headers.get("Sec-WebSocket-Version") or "") == "13", f"{r.status}")
+            let resp = e.response()
+            assert(resp.status == 426 && resp.reason == "Upgrade Required" && (resp.headers.get("Sec-WebSocket-Version") or "") == "13", f"{resp.status}")
         }
     }
     let mut bad = upgrade_request("")
@@ -467,9 +467,9 @@ fn refusal(extra: string, opts: Options) -> string {
     let (none, _) = accept(upgrade_request("Sec-WebSocket-Protocol: other, CHAT.V1\r\n"), o) or panic("refused")
     assert(!none.headers.contains("Sec-WebSocket-Protocol"), "none in common: none named")
 
-    let ext = fn(offer: string, o: Options) -> string {
-        let (resp, _) = accept(upgrade_request("Sec-WebSocket-Extensions: " + offer + "\r\n"), o) or return "refused"
-        return resp.headers.get("Sec-WebSocket-Extensions") or "-"
+    let ext = fn(offer: string, opts: Options) -> string {
+        let (answer, _) = accept(upgrade_request("Sec-WebSocket-Extensions: " + offer + "\r\n"), opts) or return "refused"
+        return answer.headers.get("Sec-WebSocket-Extensions") or "-"
     }
     assert(ext("permessage-deflate", o) == "-", "not unless the server asks too")
     o.compression = true
@@ -583,7 +583,7 @@ fn serve_proto(l: net.Listener) {
     let addr = l.addr()
     let g = task.group()
     let mut listener = Some(l)
-    g.start(fn() { if let Some(l) = listener.take() { serve_proto(l) } })
+    g.start(fn() { if let Some(ln) = listener.take() { serve_proto(ln) } })
     let mut o = options()
     o.subprotocols.push("v1")
     o.subprotocols.push("v2")

@@ -189,11 +189,11 @@ fn (cc: ClientConn) open_with(req: http.Request, stop: chan (), early: bool) -> 
             Err((code, why)) => return Err(body.failed_frame(code, why))
         }
         if kind != frame_headers { continue }
-        let fields = match cc.p.q.decode(cc.conn, id, payload, cc.lim.max_field_section) {
+        let decoded = match cc.p.q.decode(cc.conn, id, payload, cc.lim.max_field_section) {
             Ok(fs)   => fs
             Err(why) => return Err(body.fatal(qpack_decompression_failed, why))
         }
-        let hd = match read_head(fields, " :status ", cc.lim.http.max_headers) {
+        let hd = match read_head(decoded, " :status ", cc.lim.http.max_headers) {
             Ok(h)    => h
             Err(why) => return Err(body.malformed(h3_message_error, why))
         }

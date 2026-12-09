@@ -87,8 +87,8 @@ fn scratch(name: string) -> string => os.temp_dir() + f"/deox_process_{os.pid()}
     two.push(sh("exit 2"))
     two.push(sh("cat >/dev/null; exit 5"))
     match pipeline(two).status() {
-        Ok(st) => assert(st == 2, f"status {st}")
-        Err(e) => panic(e.message())
+        Ok(st)   => assert(st == 2, f"status {st}")
+        Err(err) => panic(err.message())
     }
     return Ok
 }

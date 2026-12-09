@@ -117,7 +117,7 @@ fn start_streams() -> (ClientConn, string, Seen, task.Group) {
     let g = task.group()
     let mut listener = Some(l)
     let h = Reader{ seen: seen }
-    g.start(fn() { if let Some(l) = listener.take() { discard serve_streams(l, h) } })
+    g.start(fn() { if let Some(ln) = listener.take() { discard serve_streams(ln, h) } })
     let cc = connect(net.dial(addr) or panic("dial"), client())
     return (cc, f"http://{addr}", seen, g)
 }

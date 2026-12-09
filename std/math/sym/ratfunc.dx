@@ -304,14 +304,14 @@ pub fn factor(e: Expr) -> Expr {
         // the coefficient over when the power is odd.
         let order = sympy_gens(gens[..])
         for (f, k) in ps {
-            let (g, flip) = sympy_signed(f, order[..])
+            let (factor, flip) = sympy_signed(f, order[..])
             if flip && k % 2 == 1 { coeff = -coeff }
-            fs.push(make_pow(from_poly(g, gens[..]), integer(k as int)))
+            fs.push(make_pow(from_poly(factor, gens[..]), integer(k as int)))
         }
         for (f, k) in ds {
-            let (g, flip) = sympy_signed(f, order[..])
+            let (factor, flip) = sympy_signed(f, order[..])
             if flip && k % 2 == 1 { coeff = -coeff }
-            fs.push(make_pow(from_poly(g, gens[..]), integer(-(k as int))))
+            fs.push(make_pow(from_poly(factor, gens[..]), integer(-(k as int))))
         }
     }
     let prod = if fs.len() == 0 { numi(1) } else { make_mul(fs[..]) }

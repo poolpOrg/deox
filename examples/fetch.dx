@@ -208,7 +208,7 @@ fn selftest() -> ()! {
     let served = site.copy()
     let stop = ctx.copy()
     server.start(fn() {
-        if let Some(l) = slot.take() { discard http.serve_ctx(l, served.copy(), stop.copy()) }
+        if let Some(ln) = slot.take() { discard http.serve_ctx(ln, served.copy(), stop.copy()) }
     })
 
     let mut urls = [string][]

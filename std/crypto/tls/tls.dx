@@ -890,17 +890,17 @@ fn (c: mut Conn) after(rc: ffi.c_int) -> bool! {
             Err(e)    => match e {
                 // Nothing was taken from the stream: the session is
                 // whole and the call may be made again.
-                Cancelled   => return Err(Io(err: e))
+                Cancelled    => return Err(Io(err: e))
                 // A reset is the stream cut short under another
                 // name: the peer went away without a close_notify
                 // and its system said so with a reset instead of an
                 // end, as it does when the peer left something
                 // unread (Windows and macOS more readily than Linux).
-                Other(code) => {
-                    if code == econnreset { return Err(c.fail(Truncated)) }
+                Other(errno) => {
+                    if errno == econnreset { return Err(c.fail(Truncated)) }
                     return Err(c.fail(Io(err: e)))
                 }
-                _           => return Err(c.fail(Io(err: e)))
+                _            => return Err(c.fail(Io(err: e)))
             }
         }
         if chunk.len() == 0 { return Err(c.fail(Truncated)) }
