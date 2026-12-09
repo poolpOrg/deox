@@ -16,10 +16,13 @@
 // Where it reads a division, the rest of the line keeps its comments:
 // had it guessed wrong, what looks like a comment could be a literal's
 // text, so that guess keeps a comment and never cuts code. The other
-// guess is wrong only for an object literal divided, `x = {a: 1} / 2`,
-// which no served file writes. TestStripServedFiles checks every file
-// served against node's own tokenizer, so a file that trips either
-// fails CI.
+// guess, a literal, is wrong where JavaScript divides after a word the
+// list above holds used as a plain name (of, await or yield as a
+// variable: `of / 2`), or after an object literal (`x = {a: 1} / 2`); a
+// property's name, after . or ?., is a value whatever word it is
+// (`m.return / 2`). No served file writes those, and
+// TestStripServedFiles checks every file served against node's own
+// tokenizer, so a file that trips either guess fails CI.
 package jsstrip
 
 import "strings"
@@ -47,6 +50,9 @@ type stripper struct {
 	// followed by a division, anything else by a literal.
 	lastValue bool
 	lastWord  string
+	// afterDot is set by a . : the word after it is a property's name,
+	// a value whatever word it is (m.return / 2 divides).
+	afterDot bool
 	// keep is set by a / read as a division, until the line ends: the
 	// rest of the line keeps its comments. Were the / a literal's, read
 	// wrongly, what looks like a comment after it could be the
@@ -198,7 +204,7 @@ func (s *stripper) run() {
 			w := s.src[s.i:j]
 			s.emit(w)
 			s.i = j
-			if beforeLiteral[w] {
+			if beforeLiteral[w] && !s.afterDot {
 				s.setOther()
 			} else {
 				s.setValue(w)
@@ -218,6 +224,9 @@ func (s *stripper) run() {
 			s.emit(string(c))
 			s.i++
 			s.setOther()
+			if c == '.' {
+				s.afterDot = true
+			}
 		}
 	}
 }
@@ -226,8 +235,8 @@ func isSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\
 
 func (s *stripper) at(p string) bool { return strings.HasPrefix(s.src[s.i:], p) }
 
-func (s *stripper) setValue(w string) { s.lastValue, s.lastWord = true, w }
-func (s *stripper) setOther()         { s.lastValue, s.lastWord = false, "" }
+func (s *stripper) setValue(w string) { s.lastValue, s.lastWord, s.afterDot = true, w, false }
+func (s *stripper) setOther()         { s.lastValue, s.lastWord, s.afterDot = false, "", false }
 
 func isWord(c byte) bool {
 	return c == '_' || c == '$' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80
