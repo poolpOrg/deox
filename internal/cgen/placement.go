@@ -235,7 +235,10 @@ func (g *Gen) llKeepsInC(fn *types.Func) bool {
 // does. Through the thunk a C caller paid three functions, the thunk,
 // the IR body and the import's bridge, about 450 bytes of a page module
 // each (#1424). Kept in C alone, every IR caller would call it through
-// a bridge of its own, which cost more than it saved.
+// a bridge of its own, which cost more than it saved. Its IR body is
+// not in privatize's thunks, so it keeps external linkage: wasm-ld
+// drops it when no IR calls it, and glue calls extern "js" functions,
+// which only a wasi/wasm32 build has.
 func (g *Gen) jsGlue(fn *types.Func) bool {
 	if g.jsCallers == nil {
 		g.jsCallers = map[*ast.FuncDecl]bool{}
@@ -251,6 +254,10 @@ func (g *Gen) jsGlue(fn *types.Func) bool {
 		}
 		ci := g.info.Calls[x]
 		switch {
+		// A builtin, a conversion, or a call through a closure or an
+		// interface (no Fn) counts as neither: such a call is the same
+		// call from either body, so two bodies stay correct, and only
+		// a call of a named deox function keeps the function IR alone.
 		case ci == nil || ci.Fn == nil || ci.Fn.Builtin:
 		case ci.Fn.Extern == "js":
 			js = true
