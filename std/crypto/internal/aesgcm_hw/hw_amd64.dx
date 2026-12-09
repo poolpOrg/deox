@@ -1403,9 +1403,6 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
     let mut c5 = Simd[u64, 8].splat(0)
     let mut c6 = Simd[u64, 8].splat(0)
     let mut c7 = Simd[u64, 8].splat(0)
-    let mut blk = [512]u8{}
-    // blk holds each turn's plaintext before the tag is checked: wiped
-    // at the one return too.
     let mut lo = lo0
     let z = Simd[u64, 8].splat(0)
     // The field's constant, x^63 + x^62 + x^57, in the low word of
@@ -1637,10 +1634,20 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
             yv = rb1 ^ fa.shuffle([1, 0, 3, 2, 5, 4, 7, 6]) ^ cpu.clmul512(fa, cpoly, 0x00)
         }
         let at = base + 512 * g
+        // The turn's plaintext goes straight into out, into the 512
+        // bytes push_repeat has just made out's own (#1459): no copy of
+        // it in a block on the stack, which wiped at the return kept
+        // each turn's lanes stored and loaded back, 14% of a 16 KiB
+        // open. Before the tag is checked these bytes are in out only,
+        // which open_to wipes on a forgery; open_into reserved the
+        // whole message first, so the push does not move out's buffer
+        // and leave earlier turns behind in the old one.
+        out.push_repeat(0, 512)
+        let ob = ffi.address[ffi.c_void](ffi.string_data(out)) + out.len() - 512
         unsafe {
             let d0 = (*ffi.ptr_at[Bytes64](at + 0) as [64]u8) as Simd[u8, 64]
             let e0 = cpu.aesenclast512(b0, kl) ^ d0
-            e0.store(&blk[..], 0)
+            *ffi.ptr_at[Simd[u8, 64]](ob + 0) = e0
             c0 = Simd[u64, 8].from_bits(d0.shuffle([
                 7,
                 6,
@@ -1709,7 +1716,7 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
             ]))
             let d1 = (*ffi.ptr_at[Bytes64](at + 64) as [64]u8) as Simd[u8, 64]
             let e1 = cpu.aesenclast512(b1, kl) ^ d1
-            e1.store(&blk[..], 64)
+            *ffi.ptr_at[Simd[u8, 64]](ob + 64) = e1
             c1 = Simd[u64, 8].from_bits(d1.shuffle([
                 7,
                 6,
@@ -1778,7 +1785,7 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
             ]))
             let d2 = (*ffi.ptr_at[Bytes64](at + 128) as [64]u8) as Simd[u8, 64]
             let e2 = cpu.aesenclast512(b2, kl) ^ d2
-            e2.store(&blk[..], 128)
+            *ffi.ptr_at[Simd[u8, 64]](ob + 128) = e2
             c2 = Simd[u64, 8].from_bits(d2.shuffle([
                 7,
                 6,
@@ -1847,7 +1854,7 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
             ]))
             let d3 = (*ffi.ptr_at[Bytes64](at + 192) as [64]u8) as Simd[u8, 64]
             let e3 = cpu.aesenclast512(b3, kl) ^ d3
-            e3.store(&blk[..], 192)
+            *ffi.ptr_at[Simd[u8, 64]](ob + 192) = e3
             c3 = Simd[u64, 8].from_bits(d3.shuffle([
                 7,
                 6,
@@ -1916,7 +1923,7 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
             ]))
             let d4 = (*ffi.ptr_at[Bytes64](at + 256) as [64]u8) as Simd[u8, 64]
             let e4 = cpu.aesenclast512(b4, kl) ^ d4
-            e4.store(&blk[..], 256)
+            *ffi.ptr_at[Simd[u8, 64]](ob + 256) = e4
             c4 = Simd[u64, 8].from_bits(d4.shuffle([
                 7,
                 6,
@@ -1985,7 +1992,7 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
             ]))
             let d5 = (*ffi.ptr_at[Bytes64](at + 320) as [64]u8) as Simd[u8, 64]
             let e5 = cpu.aesenclast512(b5, kl) ^ d5
-            e5.store(&blk[..], 320)
+            *ffi.ptr_at[Simd[u8, 64]](ob + 320) = e5
             c5 = Simd[u64, 8].from_bits(d5.shuffle([
                 7,
                 6,
@@ -2054,7 +2061,7 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
             ]))
             let d6 = (*ffi.ptr_at[Bytes64](at + 384) as [64]u8) as Simd[u8, 64]
             let e6 = cpu.aesenclast512(b6, kl) ^ d6
-            e6.store(&blk[..], 384)
+            *ffi.ptr_at[Simd[u8, 64]](ob + 384) = e6
             c6 = Simd[u64, 8].from_bits(d6.shuffle([
                 7,
                 6,
@@ -2123,7 +2130,7 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
             ]))
             let d7 = (*ffi.ptr_at[Bytes64](at + 448) as [64]u8) as Simd[u8, 64]
             let e7 = cpu.aesenclast512(b7, kl) ^ d7
-            e7.store(&blk[..], 448)
+            *ffi.ptr_at[Simd[u8, 64]](ob + 448) = e7
             c7 = Simd[u64, 8].from_bits(d7.shuffle([
                 7,
                 6,
@@ -2191,7 +2198,6 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
                 56,
             ]))
         }
-        out.push_bytes(blk)
     }
     if turns > 0 {
         // The last turn's products.
@@ -2248,7 +2254,6 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
     subtle.wipe(&rk)
     subtle.wipe(&p)
     subtle.wipe(&q)
-    subtle.wipe(&blk)
     return 512 * turns
 }
 
