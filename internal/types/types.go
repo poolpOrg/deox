@@ -402,6 +402,28 @@ type AssocRef struct {
 	Name  string
 }
 
+// InterfaceBounds are the interface bounds of P.Item in a generic body:
+// those its interface declares, type Failure: Error, and those the
+// function's where asks, where P.Failure: Error (#1441).
+func (ar *AssocRef) InterfaceBounds() []*Named {
+	var out []*Named
+	for _, bn := range ar.Param.InterfaceBounds() {
+		if it, ok := bn.Underlying().(*Interface); ok {
+			if ap := it.AssocParams[ar.Name]; ap != nil {
+				out = append(out, ap.InterfaceBounds()...)
+			}
+		}
+	}
+	for _, b := range ar.Param.AssocBounds[ar.Name] {
+		if n, ok := b.(*Named); ok {
+			if _, isIface := n.Underlying().(*Interface); isIface {
+				out = append(out, n)
+			}
+		}
+	}
+	return out
+}
+
 // Opaque is the underlying type of a @builtin struct: its layout is the
 // runtime's business and the checker knows only its ownership properties.
 type Opaque struct {
@@ -421,6 +443,10 @@ type TypeParam struct {
 	Index  int
 	Bounds []Type
 	Assoc  map[string]Type
+	// AssocBounds are the bounds `where P.Failure: Error` puts on an
+	// associated type of P, beside those its interface declares
+	// (#1441).
+	AssocBounds map[string][]Type
 	// Unit is set for a unit parameter, [U: unit] (docs/units.md): the
 	// symbol U stands for in unit expressions, f64[U**2], which is bound
 	// to a UnitArg. Such a parameter has no bounds.
@@ -1466,11 +1492,9 @@ func isTrivial(t Type, seen map[*Named]bool) bool {
 		return x.Trivial
 	case *Ref, *Weak, *Chan, *Interface:
 		return false
-	case *TypeParam:
+	case *TypeParam, *AssocRef:
 		// Every type that is numeric is a number, or a named one.
 		return hasMarker(x, "trivial") || hasMarker(x, "numeric")
-	case *AssocRef:
-		return false
 	case *Named:
 		if seen[x] {
 			return true
@@ -1539,10 +1563,8 @@ func isShareable(t Type, seen map[*Named]bool) bool {
 		return x.Shareable
 	case *Interface:
 		return false
-	case *TypeParam:
+	case *TypeParam, *AssocRef:
 		return hasMarker(x, "shareable") || hasMarker(x, "numeric")
-	case *AssocRef:
-		return false
 	case *Named:
 		if seen[x] {
 			return true
@@ -1614,10 +1636,8 @@ func isCopyable(t Type, seen map[*Named]bool) bool {
 		return true
 	case *Opaque:
 		return x.Copyable
-	case *TypeParam:
+	case *TypeParam, *AssocRef:
 		return hasMarker(x, "copyable") || hasMarker(x, "trivial") || hasMarker(x, "numeric")
-	case *AssocRef:
-		return false
 	case *Named:
 		if seen[x] {
 			return true
@@ -1707,7 +1727,7 @@ func isValue(t Type, seen map[*Named]bool) bool {
 			return x.Copyable
 		}
 		return false
-	case *TypeParam:
+	case *TypeParam, *AssocRef:
 		return hasMarker(x, "copyable") || hasMarker(x, "trivial") || hasMarker(x, "numeric")
 	case *Named:
 		if seen[x] {
@@ -1769,7 +1789,7 @@ func isEquatable(t Type, seen map[*Named]bool) bool {
 			}
 		}
 		return true
-	case *TypeParam:
+	case *TypeParam, *AssocRef:
 		return hasMarker(x, "equatable") || hasMarker(x, "ordered") || hasMarker(x, "numeric")
 	case *Named:
 		if IsSecret(x) || SecretLanes(x) {
@@ -1827,7 +1847,7 @@ func isHashable(t Type, seen map[*Named]bool) bool {
 		return x.Kind != Never
 	case *Ptr:
 		return true
-	case *TypeParam:
+	case *TypeParam, *AssocRef:
 		return hasMarker(x, "hashable")
 	case *Array:
 		return isHashable(x.Elem, seen)
@@ -1900,7 +1920,7 @@ func whyNotOrdered(t Type, seen map[*Named]bool) string {
 			return ""
 		}
 		return fmt.Sprintf("%s is not ordered", x)
-	case *TypeParam:
+	case *TypeParam, *AssocRef:
 		if hasMarker(x, "ordered") || hasMarker(x, "numeric") {
 			return ""
 		}
@@ -2087,7 +2107,7 @@ func IsNumeric(t Type) bool {
 	switch x := t.(type) {
 	case *Basic:
 		return x.IsNumeric()
-	case *TypeParam:
+	case *TypeParam, *AssocRef:
 		return hasMarker(x, "numeric")
 	case *Named:
 		if b, ok := x.Underlying().(*Basic); ok {
@@ -2116,7 +2136,7 @@ func IsFloatMarker(t Type) bool {
 	switch x := t.(type) {
 	case *Basic:
 		return x.IsFloat() && !x.IsUntyped()
-	case *TypeParam:
+	case *TypeParam, *AssocRef:
 		return hasMarker(x, "floating")
 	case *Named:
 		if b, ok := x.Underlying().(*Basic); ok {
@@ -2141,8 +2161,15 @@ func IsInteger(t Type) bool {
 
 // hasMarker reports whether a type parameter's bounds include the named
 // marker interface.
-func hasMarker(tp *TypeParam, marker string) bool {
-	for _, b := range tp.InterfaceBounds() {
+func hasMarker(t Type, marker string) bool {
+	var bounds []*Named
+	switch x := t.(type) {
+	case *TypeParam:
+		bounds = x.InterfaceBounds()
+	case *AssocRef:
+		bounds = x.InterfaceBounds()
+	}
+	for _, b := range bounds {
 		if it, ok := b.Underlying().(*Interface); ok && MarkerImplies(it.Marker, marker) {
 			return true
 		}

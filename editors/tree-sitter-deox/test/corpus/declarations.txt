@@ -1423,3 +1423,58 @@ extern "interrupt" fn timer_entry() asm {
           (binary_expression
             (integer_literal)
             (integer_literal)))))))
+
+====================
+an associated type with a bound, and a where that bounds one
+====================
+
+interface Sender {
+    type Failure: Error
+    fn send(req: own Request) -> Result[Response, Failure]
+}
+
+fn status[S: Sender](s: S) -> int where S.Failure: Error + Formattable => 0
+
+---
+
+(source_file
+  (interface_declaration
+    (type_identifier)
+    (interface_body
+      (associated_type
+        (type_identifier)
+        (bounds
+          (type_identifier)))
+      (function_declaration
+        (identifier)
+        (parameters
+          (parameter
+            (identifier)
+            (mode)
+            (type_identifier)))
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (type_identifier)
+            (type_identifier))))))
+  (function_declaration
+    (identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)
+        (bounds
+          (type_identifier))))
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (where_clause
+      (constraint
+        (qualified_type
+          (identifier)
+          (type_identifier))
+        (bounds
+          (type_identifier)
+          (type_identifier))))
+    (integer_literal)))

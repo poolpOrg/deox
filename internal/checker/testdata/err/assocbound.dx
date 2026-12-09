@@ -1,0 +1,38 @@
+// A bound on an associated type (#1441) is met by each implementer's
+// binding, where the type is used for the interface, and by each
+// call's, for a where at the function.
+
+interface Fetcher {
+    type Failure: Error
+
+    fn fetch(url: string) -> Result[string, Failure]
+}
+
+interface Loose {
+    type Failure
+
+    fn get(url: string) -> Result[string, Failure]
+}
+
+// Its failure is an int, which is no Error.
+struct Plain { }
+
+fn (p: Plain) fetch(url: string) -> Result[string, int] => Err(1)
+
+fn (p: Plain) get(url: string) -> Result[string, int] => Err(1)
+
+fn read[S: Fetcher](s: S) -> int => 0
+
+fn loose[S: Loose](s: S) -> int where S.Failure: Error => 0
+
+// With no bound, ? has nothing to box the failure into Error with.
+fn boxes[S: Loose](s: S, url: string) -> Result[string, Error] {
+    return Ok(s.get(url)?)  // ERROR "? cannot box S.Failure into Error: nothing says S.Failure is an error; bound it, `type Failure: Error` in the interface, or `where S.Failure: Error` on this function"
+}
+
+fn nope[S: Loose](s: S) -> int where S.Nope: Error => 0  // ERROR "S has no associated type Nope; constrain S with an interface that declares it first"
+
+fn main() {
+    discard read(Plain{})   // ERROR "its Failure is int, which does not meet Fetcher's type Failure: Error"
+    discard loose(Plain{})  // ERROR "Plain is given for S, and its Failure is int, which does not meet where S.Failure: Error"
+}

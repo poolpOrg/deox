@@ -141,18 +141,17 @@ For A, the one recommended below:
    client's own error:
 
        pub interface Sender {
-           type Failure
+           type Failure: prelude.Error
            fn send(req: own Request) -> Result[Response, Failure]
        }
 
    - http.Client, https.Client and web.Client hold it as they are, with
      http.Error, https.Error and web.Error as Failure: no client
      changed, and no error lost its type.
-   - A library writes `[S: http.Sender, E: Error] ... where S.Failure
-     == E` to box the failure with `?`. An associated type takes no
-     bound today (neither `type Failure: Error` nor `where S.Failure:
-     Error`), so the error type is a second type parameter that Error
-     bounds.
+   - A library writes `[S: http.Sender]` and boxes the failure with
+     `?`: Failure is bounded by Error (#1441). Before that bound, the
+     error type was a second type parameter, `[S: http.Sender, E:
+     Error] ... where S.Failure == E`.
    - A caller that knows the client still matches its error through a
      generic function that returns `S.Failure` as it is:
      `Err(http.Error.Io(_))`, `Err(https.Error.Http(http.Error.Io(_)))`,

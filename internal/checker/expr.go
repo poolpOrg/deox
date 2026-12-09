@@ -6859,6 +6859,10 @@ func (c *Checker) tryExpr(e *ast.TryExpr) *operand {
 				// error, from .wrap() say, in a function whose
 				// Result[T, Error] names the package's own type.
 				c.errorf(e.At, "? cannot convert the prelude's boxed Error into %s: a package that declares its own Error means that type by the name, so that is what this function returns; write prelude.Error for the boxed interface, -> Result[T, prelude.Error]", own)
+			} else if ar, ok := from.(*types.AssocRef); ok && isNamedOrigin(to, c.errorType) {
+				// An associated type with no bound (#1441): nothing says
+				// what it is, so nothing boxes it.
+				c.errorf(e.At, "? cannot box %s into %s: nothing says %s is an error; bound it, `type %s: Error` in the interface, or `where %s: Error` on this function", ar, c.boxedErrorName(), ar, ar.Name, ar)
 			} else {
 				c.errorf(e.At, "? cannot convert the error type %s into %s; add a variant %s(%s) to %s, or return Result[T, %s] to box it", c.qualifyAgainst(from, to), c.qualifyAgainst(to, from), shortName(from), from, to, c.boxedErrorName())
 			}

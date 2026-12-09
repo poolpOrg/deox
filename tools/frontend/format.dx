@@ -496,7 +496,11 @@ fn (p: mut Printer) interface_decl(d: InterfaceDecl) {
     let mark = p.buf.len()
     p.indent += 1
     p.last_line = d.at.line
-    for a in d.assoc_types { p.item(d.at.line + 1, d.at.line + 1, "type " + a) }
+    for a in d.assoc_types {
+        let mut s = "type " + a.name
+        if a.bounds.len() > 0 { s = s + ": " + p.bound_list(a.bounds) }
+        p.item(d.at.line + 1, d.at.line + 1, s)
+    }
     for m in d.methods {
         p.begin(m.at.line)
         let pre_m = p.attrs(m.attrs, m.at.line)

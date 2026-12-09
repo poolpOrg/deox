@@ -421,7 +421,13 @@ module.exports = grammar({
       seq(repeat(seq($.attribute, optional($._line_break))), $.function_declaration),
     )),
 
-    associated_type: $ => seq('type', field('name', alias($.identifier, $.type_identifier))),
+    // type Failure: Error, a bound every implementer's binding meets
+    // (#1441).
+    associated_type: $ => seq(
+      'type',
+      field('name', alias($.identifier, $.type_identifier)),
+      optional(seq(':', field('bounds', $.bounds))),
+    ),
 
     type_declaration: $ => seq(
       optional($.visibility_modifier),

@@ -227,6 +227,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: strings.Repeat("test\n", 10),
 		},
 		{
+			file:    "assocbound.dx",
+			wantOut: "home\nerror: no /x\nno /y\nerror: no /z\n",
+		},
+		{
 			file:    "handover.dx",
 			wantOut: "nothing to do\n/todos.json: 3 items\n",
 		},
@@ -2436,6 +2440,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/adapterfn.dx", args: []string{"named"}, must: true},
 		{file: "../checker/testdata/ok/adapterfn.dx", args: []string{"bound"}, must: true},
 		{file: "../checker/testdata/ok/handover.dx", must: true},
+		{file: "../checker/testdata/ok/assocbound.dx", must: true},
 		{file: "../checker/testdata/ok/arrowstmt.dx", must: true},
 		{file: "../checker/testdata/ok/looparrow.dx", must: true},
 		{file: "../checker/testdata/ok/looparrowmain.dx", must: true},

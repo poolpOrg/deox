@@ -1178,7 +1178,13 @@ fn (p: mut Parser) parse_interface(pos: Pos, attrs: List[Attr], pub_: bool) -> R
         if k == Kind.Type {
             if mattrs.len() > 0 { p.error(mattrs[0].at, "an attribute goes before a method of the interface, not before a type") }
             p.next()
-            d.assoc_types.push(p.expect_ident()?)
+            let mut a = TypeParam.empty()
+            a.at = p.tok.pos
+            a.name = p.expect_ident()?
+            // type Failure: Error, a bound each implementer's binding
+            // meets (#1441).
+            if p.got(Kind.Colon) { a.bounds = p.parse_bounds()? }
+            d.assoc_types.push(a)
         } else if k == Kind.Fn {
             let at = p.tok.pos
             d.methods.push(p.parse_func(at, mattrs, true, true)?)
