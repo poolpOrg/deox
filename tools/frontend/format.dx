@@ -582,6 +582,12 @@ fn (p: mut Printer) func_decl(d: FuncDecl, in_interface: bool) -> string {
                 let nc = p.cands.len()
                 let text = sb + " => " + p.short_text(st)
                 if !strings.contains(text, "\n") && p.pad_len() + p.width(text) <= max_width { return text }
+                let first = if let Some(i) = strings.index(text, "\n") { text[..i] } else { text }
+                if is_loop(st) && p.pad_len() + p.width(first) <= max_width {
+                    // A loop written after => (#1466) keeps it when its
+                    // braced body opens on the lines below.
+                    return text
+                }
                 p.ci = ci
                 p.last_line = last
                 p.cands.truncate(nc)
@@ -641,6 +647,14 @@ fn (p: Printer) short_body(d: FuncDecl, b: ref Block) -> Option[Stmt] {
     }
     if short { return Some(st) }
     return None
+}
+
+// Whether st is a for, a while or a loop.
+fn is_loop(st: Stmt) -> bool {
+    match st {
+        ForStmt(_) | WhileStmt(_) | LoopStmt(_) => return true
+        _ => return false
+    }
 }
 
 // What follows => for a body short_body gave: a return's value, or the
