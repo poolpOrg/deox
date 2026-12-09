@@ -242,6 +242,8 @@ let x509_check_flag_no_partial_wildcards = 4
 // A certificate of the pool ends a chain whether it is a root or not.
 let x509_v_flag_partial_chain = 0x80000
 let x509_purpose_ssl_client = 1
+// X509_V_ERR_HOSTNAME_MISMATCH: the name is not the certificate's.
+let x509_v_err_hostname_mismatch = 62
 let x509_purpose_ssl_server = 2
 
 // ---------------------------------------------------------------------------
@@ -865,8 +867,9 @@ pub fn (c: Certificate) public_key() -> PublicKey! => typed_key(c.spki)
 /// against an IP address, and is not part of an internationalized
 /// ("xn--") label; an address is matched against the IP names alone.
 /// The comparison ignores case, and a fully qualified name's trailing
-/// dot. This is for a look without a chain; `verify` checks the chain
-/// as well.
+/// dot. A name that begins with a dot, or holds a '*' or a byte no host
+/// name has, matches nothing. This is for a look without a chain;
+/// `verify` checks the chain as well.
 pub fn (c: Certificate) matches(name: string) -> bool {
     if name.len() == 0 || has_zero(name) { return false }
     let cert = load(c.raw) or return false
@@ -875,6 +878,7 @@ pub fn (c: Certificate) matches(name: string) -> bool {
             Some(ip) => return X509_check_ip(cert.raw, ffi.string_data(ip), ip.len() as ffi.c_size_t, 0 as ffi.c_uint) == 1 as ffi.c_int
             None     => {
                 let host = dns_name(name)
+                if !host_shaped(host) || strings.starts_with(host, ".") { return false }
                 let text = ffi.to_cstring(host)
                 return X509_check_host(cert.raw, text.ptr(), host.len() as ffi.c_size_t, x509_check_flag_no_partial_wildcards as ffi.c_uint, nil) == 1 as ffi.c_int
             }
@@ -889,6 +893,23 @@ pub fn (c: Certificate) matches(name: string) -> bool {
 fn dns_name(name: string) -> string {
     if name.len() > 1 && strings.ends_with(name, ".") && !strings.ends_with(name, "..") { return name[..name.len() - 1] }
     return name
+}
+
+// Whether name, a DNS name as it is asked about, is written as a host
+// name can be: letters, digits, '-', '_' and '.'. A wildcard is a
+// certificate's pattern and never a name asked about, and a byte
+// outside these is in no valid certificate's names. OpenSSL 4 refuses
+// such a name where it is set, and 3 would compare it as written and
+// might find it among a certificate's names, the pattern
+// "*.example.com" its own: std refuses it itself, as a name mismatch,
+// for one answer on both (#1484). What passes, OpenSSL judges.
+// crypto/tls has the same (host_shaped there).
+fn host_shaped(name: string) -> bool {
+    for i in 0..name.len() {
+        let b = name[i]
+        if !((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_' || b == '.') { return false }
+    }
+    return true
 }
 
 // ---------------------------------------------------------------------------
@@ -938,7 +959,9 @@ pub struct VerifyOptions {
     pub intermediates: List[Certificate]
     /// The DNS name or the IP address the certificate must be for, or
     /// "" to check none. A DNS name's one trailing dot, of a fully
-    /// qualified name, is not part of the match.
+    /// qualified name, is not part of the match. A name that begins with
+    /// a dot is a name mismatch: OpenSSL would read ".example.com" as any
+    /// name under example.com.
     pub name: string
     /// The time to verify at, in Unix seconds, or 0 for now.
     pub at: int
@@ -1054,9 +1077,22 @@ fn (c: Certificate) verify_in(options: VerifyOptions, at: int) -> ()! {
                 }
                 None     => {
                     let host = dns_name(options.name)
+                    if strings.starts_with(host, ".") {
+                        // OpenSSL reads ".example.com" as any name under
+                        // example.com: a certificate for evil.example.com
+                        // would do. A host name has no leading dot
+                        // (#1484).
+                        return Err(NameMismatch(reason: f"{options.name} begins with a dot, which a host name does not; OpenSSL would take it for any name under the rest"))
+                    }
+                    if !host_shaped(host) { return Err(verdict(x509_v_err_hostname_mismatch)) }
                     let name = ffi.to_cstring(host)
                     if X509_VERIFY_PARAM_set1_host(param, name.ptr(), host.len() as ffi.c_size_t) != 1 as ffi.c_int {
-                        return Err(library("setting the name to verify"))
+                        // OpenSSL 4 refuses here a name no certificate
+                        // can carry, which 3 took and failed to match at
+                        // verification: a name mismatch either way
+                        // (#1484), OpenSSL the judge of what a name is.
+                        ERR_clear_error()
+                        return Err(verdict(x509_v_err_hostname_mismatch))
                     }
                     X509_VERIFY_PARAM_set_hostflags(param, x509_check_flag_no_partial_wildcards as ffi.c_uint)
                 }
