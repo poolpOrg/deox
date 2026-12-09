@@ -24,10 +24,11 @@ that `from` and `borrow` are contextual words "in a borrowed result,
 So the step is: nobody writes that a result is borrowed or from what;
 the compiler finds out, and uses it as it does today.
 
-## What main has today
+## What main had when this was planned
 
-A function says its result is a borrow, and may say of which
-parameter:
+As the plan found it, before part 2 (parts 2, 3 and 6 have since
+changed it, as their notes below say). A function said its result is a
+borrow, and might say of which parameter:
 
 ```
 pub fn (r: Row) value(i: int) -> borrow Value? => r.values.get(i)
@@ -35,16 +36,19 @@ pub fn (r: mut Rng) pick[T](xs: List[T]) -> borrow T? from xs { ... }
 pub fn (m: mut OrderedMap[K, V]) index_mut(k: K) -> borrow mut V { ... }
 ```
 
-- The parser keeps three facts on the declaration: `ResultBorrow`,
-  `ResultMut` and `From` (internal/ast). The checker copies them to
-  the signature and reads them in some thirty places, the backends in
-  a dozen, and `deox doc`, the formatter and signature help print
-  them.
+(`index_mut` is written `-> mut V` since part 6.)
+
+- The parser kept three facts on the declaration: `ResultBorrow`,
+  `ResultMut` and `From` (internal/ast). Since part 6, `-> borrow T` is
+  a `BorrowType` result and `ResultBorrow` is the signature's alone.
+  The checker copies them to the signature and reads them in some
+  thirty places, the backends in a dozen, and `deox doc`, the
+  formatter and signature help print them.
 - **At the declaration** (`checkBorrowResult`, checker.go): a borrowed
   result needs a parameter to come from. With one borrowed parameter
   or receiver it is that one; with several, `from p` names it. A slice
-  result must be declared `borrow`. `-> borrow mut` is `index_mut`'s
-  only.
+  result must be declared `borrow`. `-> mut` (then `-> borrow mut`) is
+  `index_mut`'s only.
 - **At each `return`** (`checkReturnOwnership`, stmt.go): what is
   returned must derive from the source parameter. A function whose
   result is *not* declared borrowed and that returns something
