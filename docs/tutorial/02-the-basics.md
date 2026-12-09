@@ -42,8 +42,8 @@ fn main() {
 
     let n = 1
     {
-        let n = "inner"  // hides the outer n until the block ends
-        println(n)
+        let label = "inner"  // a name of its own: n is still in scope
+        println(label)
     }
     println(f"{n}")
 
@@ -106,11 +106,14 @@ empty (next chapter).
 
 ## Scope
 
-A name lives until the end of the block that declares it. A block may
-declare a name that an outer one has, and hides it until the block
-ends, as `n` shows above. Two declarations of one name in the same
-block are refused, so a value is never silently replaced by another of
-the same name:
+A name lives until the end of the block that declares it. A local
+does not take the name of another local of its function, even in an
+inner block: it gets a name of its own, as `label` does above, and a
+reader never has to work out which `n` a line means. The one exception
+is a pattern that narrows the local it matches, `if let Some(x) = x`
+(chapter 5). Two declarations of one name in the same block are
+refused too, so a value is never silently replaced by another of the
+same name:
 
 ```dx fails=code/02_redeclare.dx
 fn main() {

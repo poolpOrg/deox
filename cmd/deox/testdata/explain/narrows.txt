@@ -1,0 +1,2 @@
+narrows.dx:17:17: x takes the name of the parameter x of line 15, which its pattern's subject is: the one place a local may hide another of its function (#1479)
+narrows.dx:21:20: it takes the name of the local it of line 20, which its pattern's subject is: the one place a local may hide another of its function (#1479)

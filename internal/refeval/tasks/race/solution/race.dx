@@ -8,10 +8,10 @@ pub fn first_done(delays_ms: List[int], timeout_ms: int) -> Option[int] {
     let g = task.group()
     for i in 0..delays_ms.len() {
         let d = delays_ms[i]
-        let done = done
+        let out = done
         g.start(fn() {
             time.sleep(time.milliseconds(d))
-            done <- i
+            out <- i
         })
     }
     select {

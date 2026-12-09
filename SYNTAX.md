@@ -219,6 +219,16 @@ A binding is declared with `let`, and one that changes with `let mut`:
 `*mut T` as well. A bare `mut x = ...` is an error that says to
 write `let mut`, and `deox fix` writes it.
 
+A local does not take the name of another local or a parameter of the
+same function, a closure's enclosing ones included: a `let`, a `for`
+variable, a pattern's binding and a closure's parameter each have a
+name of their own (SPEC §8, #1479). A package-level or a prelude name
+may be hidden. The one exception is a binding of an `if let`, a
+`while let` or a `match` that takes the name of the local its subject
+is, `if let Some(x) = x`, `while let Some(it) = it.next()`. The error
+names both declarations, and `deox fix` renames the inner one `x2`
+where no better name is written.
+
 Package-level `let` and `let mut` are allowed and initialised in import order
 (SPEC §8). A package-level `const`, with or without `pub`, is a `let`
 whose value the compiler must compute when the program is built, by

@@ -46,8 +46,8 @@ fn main() {
     let d = Conn{ id: 3 }
     let e = renamed(d)
     println(d.id)  // ERROR "d was moved into renamed at line 47 (line 36 keeps it) and cannot be used again"
-    let h = lends(fn(c) => Holder{ c: c }, Conn{ id: 4 })  // ERROR "cannot initialize field c with a borrow of c"
-    let keep = fn(c: Conn) -> Holder => Holder{ c: c }
+    let h = lends(fn(conn) => Holder{ c: conn }, Conn{ id: 4 })  // ERROR "cannot initialize field c with a borrow of conn"
+    let keep = fn(conn: Conn) -> Holder => Holder{ c: conn }
     let k = Conn{ id: 5 }
     let kept = keep(k)
     println(k.id)  // ERROR "k was moved at line 52 and cannot be used again"

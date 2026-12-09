@@ -78,8 +78,8 @@ fn main() {
         return Ok(v)
     }
     match q("") {
-        Err(e) => println(e)
-        _      => { }
+        Err(err) => println(err)
+        _        => { }
     }
     match q("a") {
         Ok(v) => println(f"{v}")

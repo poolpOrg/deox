@@ -47,8 +47,8 @@ fn main() {
             Leaf(_)    => None
         }
         match next {
-            Some(n) => { cur = n.copy(); depth += 1 }
-            None    => break
+            Some(next) => { cur = next.copy(); depth += 1 }
+            None       => break
         }
     }
     if let Leaf(v) = cur { println(f"leaf {v} at depth {depth}") }

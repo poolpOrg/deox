@@ -46,7 +46,7 @@ fn main() {
     check(index_of_least(opts[..]) == 1, "options sorted, None first")
     let mut sorted = [Option[int]][]
     for x in opts { sorted.push(x) }
-    sorted.sort(fn(a, b) => a < b)
+    sorted.sort(fn(lhs, rhs) => lhs < rhs)
     check(sorted[0] == none && sorted[1] == Some(1) && sorted[2] == Some(5), "a List of options sorted, None first")
     check(Nested{ p: a, s: Shape.Dot, t: (1, "x") } < Nested{ p: a, s: Shape.Dot, t: (1, "y") }, "nested")
     check(Pair[int]{ a: 1, b: 2 } < Pair[int]{ a: 1, b: 3 }, "a generic struct")

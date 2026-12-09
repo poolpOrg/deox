@@ -229,8 +229,8 @@ fn main() {
         let mut d = zstd.no_dict()
         if args.len() > 6 {
             d = match zstd.dict(os.read_file(args[6]) or fail("cannot read the dictionary")) {
-                Ok(d)  => d
-                Err(e) => fail(e.message())
+                Ok(data) => data
+                Err(e)   => fail(e.message())
             }
         }
         let out = unpack(args[2], os.read_file(args[3]) or fail("cannot read"), cap, d)

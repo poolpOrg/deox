@@ -1,0 +1,101 @@
+// A local may not hide another local or a parameter of the same
+// function, a closure's enclosing function included (#1479, SPEC §8). A
+// pattern's binding may take the name of the local its subject is, and
+// nothing else may: a subject that names it otherwise is no exception.
+import "strings"
+
+struct Pair {
+    x: int?
+    y: int
+}
+
+fn ints() -> List[int] => [1, 2, 3]
+
+fn by_let(n: int) -> int {
+    let total = n
+    if total > 1 {
+        let total = 2  // ERROR "total hides the local total declared at line 15 of the same function; give it a name of its own"
+        return total
+    }
+    return total
+}
+
+fn by_param(n: int) -> int {
+    let n = n + 1  // ERROR "n is already declared"
+    return n
+}
+
+fn by_for() -> int {
+    let i = 42
+    for i in 0..10 {  // ERROR "i hides the local i declared at line 29"
+        discard i
+    }
+    return i
+}
+
+fn by_match(o: int?) -> int {
+    let v = 1
+    return match o {
+        Some(v) => v  // ERROR "v hides the local v declared at line 37"
+        None    => v
+    }
+}
+
+fn by_destructure(p: (int, int)) -> int {
+    let a = 1
+    {
+        let (a, b) = p  // ERROR "a hides the local a declared at line 45"
+        return a + b
+    }
+}
+
+fn by_closure(x: int) -> int {
+    let f = fn(x: int) -> int => x + 1  // ERROR "x hides the parameter x declared at line 52"
+    return f(x)
+}
+
+fn in_a_closure_in_a_closure() -> int {
+    let k = 3
+    let outer = fn() -> int {
+        let inner = fn() -> int {
+            let k = 4  // ERROR "k hides the local k declared at line 58"
+            return k
+        }
+        return inner()
+    }
+    return outer()
+}
+
+// The exception's near-misses: the subject names the local, but is not
+// the local alone, or followed only by fields, method calls, ? or as.
+fn near(p: Pair, x: int?) -> int {
+    if let Some(x) = p.x {  // ERROR "x hides the parameter x declared at line 71 of the same function; give it a name of its own: a pattern's binding may take the name of the local its subject is, and p.x is not x alone"
+        return x
+    }
+    return 0
+}
+
+fn near_call(x: int?) -> int {
+    if let Some(x) = pick(x) {  // ERROR "and pick(x) is not x alone"
+        return x
+    }
+    return 0
+}
+
+fn pick(o: int?) -> int? => o
+
+// let is not a pattern's binding: it takes a new name, ? or not.
+fn unwrap(x: Result[int, string]) -> Result[int, string] {
+    {
+        let x = x?  // ERROR "x hides the parameter x declared at line 88"
+        return Ok(x)
+    }
+}
+
+fn main() {
+    println(f"{by_let(3)} {by_param(1)} {by_for()} {by_match(None)} {by_destructure((1, 2))}")
+    println(f"{by_closure(1)} {in_a_closure_in_a_closure()} {near(Pair{ x: None, y: 0 }, None)} {near_call(None)}")
+    discard unwrap(Ok(1))
+    discard strings.to_upper("a")
+    discard ints()
+}

@@ -465,6 +465,57 @@ fn main() {
 	}
 }
 
+// TestFixHides checks that a local that hides another local of its
+// function is refused (#1479), and that deox fix renames it and exactly
+// its uses to a numbered name, the fallback where no better name was
+// written: the program prints what it printed before the rule, where
+// the outer i was read after the loop.
+func TestFixHides(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `fn main() {
+    let i = 42
+    for i in 0..3 {
+        println(f"foo {i}")
+    }
+    println(i)
+    let total = i + 1
+    let add = fn(total: int) -> int => total + 1
+    println(add(total))
+}
+`
+	want := `fn main() {
+    let i = 42
+    for i2 in 0..3 {
+        println(f"foo {i2}")
+    }
+    println(i)
+    let total = i + 1
+    let add = fn(total2: int) -> int => total2 + 1
+    println(add(total))
+}
+`
+	path := filepath.Join(dir, "main.dx")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "check", "main.dx"); code != 1 || !strings.Contains(errs, "i hides the local i declared at line 2 of the same function") || !strings.Contains(errs, "total hides the local total declared at line 7") {
+		t.Errorf("deox check: exit %d\n%s%s", code, out, errs)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "fix", "main.dx"); code != 0 || !strings.Contains(out, "Rename it i2 (a name that says what it holds is better)") {
+		t.Errorf("deox fix: exit %d\n%s%s", code, out, errs)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Errorf("deox fix wrote\n%s\nwant\n%s", got, want)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "run", "main.dx"); code != 0 || out != "foo 0\nfoo 1\nfoo 2\n42\n44\n" {
+		t.Errorf("deox run after the fix: exit %d\n%s%s", code, out, errs)
+	}
+}
+
 // TestFixBorrowMut checks that deox fix rewrites index_mut's result,
 // written -> borrow mut E before #608 step 11's part 6, as -> mut E,
 // and that the program then runs.

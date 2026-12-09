@@ -121,7 +121,7 @@ fn main() {
     ws.push(k)
     ws.push(-k)
     ws.push(h)
-    ws.sort(fn(a, b) => a < b)
+    ws.sort(fn(lhs, rhs) => lhs < rhs)
     println(f"{twice(Gain{ g: 0.5 }, k)} {apply(fn(x) => x as bf16 * 0.1, k)} {p} {q} {found(Some(h))} {found(None)} {ws[0]} {ws[2]}")
 
     if bad == 0 {

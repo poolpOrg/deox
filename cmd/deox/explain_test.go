@@ -17,12 +17,14 @@ import (
 // with what each turn costs, and none where the copy ends before the
 // change, a field is read, or the change is after the loop; those of
 // testdata/explain/rmwcopy.dx that are read, changed and written back
-// in one loop, and none written back after it or elsewhere; a program that
+// in one loop, and none written back after it or elsewhere; the
+// pattern bindings of testdata/explain/narrows.dx that take the name of
+// the local their subject is (#1479); a program that
 // makes none; a stored closure that changes its own copy of a
 // capture; one that does not check; and the usage.
 func TestExplain(t *testing.T) {
 	cache := t.TempDir()
-	for _, name := range []string{"copies", "inferred", "loopcopy", "rmwcopy"} {
+	for _, name := range []string{"copies", "inferred", "loopcopy", "rmwcopy", "narrows"} {
 		want, err := os.ReadFile(filepath.Join("testdata", "explain", name+".txt"))
 		if err != nil {
 			t.Fatal(err)

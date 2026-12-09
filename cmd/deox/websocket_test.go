@@ -112,8 +112,8 @@ fn main() -> Result[(), Error] {
     match web.dial("ws://127.0.0.1:1/", bad) {
         Ok(_)  => println("a bad port answered")
         Err(e) => {
-            let ended = web.is_timeout(e) || strings.ends_with(e.message(), "the page could not open it")
-            println(f"bad port ended {ended} {time.since(t0) < time.milliseconds(3000)}")
+            let timed_out = web.is_timeout(e) || strings.ends_with(e.message(), "the page could not open it")
+            println(f"bad port ended {timed_out} {time.since(t0) < time.milliseconds(3000)}")
         }
     }
     return Ok

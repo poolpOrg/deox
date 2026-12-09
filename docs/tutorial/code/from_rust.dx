@@ -138,12 +138,12 @@ fn main() {
     println(f"{also.norm2()} {root.children.len()} {child.value}")
 
     let ch = chan string(1)
-    with s = task.scope() {
-        s.start(fn() {
+    with scope = task.scope() {
+        scope.start(fn() {
             ch <- "from a task"
             return Ok
         })
-        s.wait() or panic("the task failed")
+        scope.wait() or panic("the task failed")
     }
 }
 
