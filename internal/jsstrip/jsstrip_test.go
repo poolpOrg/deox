@@ -40,6 +40,7 @@ func TestStrip(t *testing.T) {
 		{"a prefix ++ before a literal", "f(++i, /a\\/b/) // g\n", "f(++i, /a\\/b/)\n"},
 		{"a keyword as a property's name", "y = m.return / 2; t = `a/b`; // c\nu = `http://x`; // d\n", "y = m.return / 2; t = `a/b`; // c\nu = `http://x`;\n"},
 		{"after ?.", "y = m?.in / 2 // e\n", "y = m?.in / 2 // e\n"},
+		{"a keyword after a spread", "f(...await /a\\/b/) // g\n", "f(...await /a\\/b/)\n"},
 		{"the last line", "f(); // end", "f();"},
 		{"a literal after an if's condition", "if (x) /[//]/.test(s); // y\n", "if (x) /[//]/.test(s);\n"},
 		{"a literal after a while's", "while (f(a)) /a\\/b/.exec(s); // z\n", "while (f(a)) /a\\/b/.exec(s);\n"},

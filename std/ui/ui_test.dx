@@ -449,3 +449,27 @@ fn sent[M](n: Node[M], at: int, text: string, key: string) -> Option[M] {
     ]) != "", "a meta refresh")
     assert(attrs_refused[Msg]("animate", [attr("attributeName", "opacity"), attr("values", "0;1")]) == "", "an animated opacity")
 }
+
+// What stops the browser's default, or the event's rise, is a mark the
+// page reads during the dispatch: written as an attribute, unlike a
+// handler.
+@test fn the_marks_that_stop_an_event_are_written() {
+    let form: Node[int] = el("form", [
+        on("submit", 1),
+        prevent("submit"),
+        prevent_keys(["Mod+s", "ArrowUp", "Space"]),
+    ], [
+        button([on_click(2), stop_propagation("click")], [text("x")]),
+    ])
+    same(html(form), "<form data-ui-prevent-submit data-ui-keys=\"Mod+s ArrowUp Space\"><button data-ui-stop-click>x</button></form>")
+}
+
+@test fn a_key_to_stop_is_a_key_after_its_modifiers() {
+    for k in ["s", "Mod+s", "Ctrl+Shift+Z", "Shift+Tab", "+", "Ctrl++", "Space", "ArrowUp"] {
+        assert(key_fault(k) == None, f"{k} is a key")
+    }
+    assert(key_fault("") == Some("ui: the key \"\" names no key: write it as the keyboard event's key names it, Space for the space bar"), "nothing")
+    assert(key_fault("Ctrl+") != None, "a modifier and no key")
+    assert(key_fault("Ctrl+ ") != None, "a space")
+    assert(key_fault("Cmd+s") == Some("ui: the key \"Cmd+s\" holds Cmd, which is no modifier key: Ctrl, Shift, Alt, Meta or Mod"), "Cmd is Meta or Mod")
+}

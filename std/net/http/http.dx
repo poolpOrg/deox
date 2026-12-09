@@ -553,6 +553,30 @@ pub fn (r: Response) produce(stop: chan ()) -> string?! {
     return (r.producer or return Ok(None)).next(stop)
 }
 
+/// What sends a request and returns its response: http.Client,
+/// https.Client and web.Client, each as it is, so that code written
+/// over a Sender runs on a server and in a page alike
+/// (docs/http-one-client.md). Failure is the client's own error type,
+/// http.Error, https.Error or web.Error, which a caller that knows the
+/// client still matches.
+///
+/// A Sender is a bound, not a value: a library takes [S: http.Sender]
+/// and is compiled for each client it is given, so there is no list of
+/// mixed clients. An associated type takes no bound today, so a
+/// function that boxes the failure with ? names it as a second type
+/// parameter:
+///
+///     fn status[S: http.Sender, E: Error](s: S, url: string) -> Result[int, Error] where S.Failure == E {
+///         let resp = s.send(http.request("GET", url, "")?)?
+///         return Ok(resp.status)
+///     }
+pub interface Sender {
+    type Failure  /// Why a request failed: the client's own error type.
+
+    /// Sends req and returns its response, or why it failed.
+    fn send(req: own Request) -> Result[Response, Failure]
+}
+
 /// A response with the standard reason phrase for the status.
 pub fn response(status: int, body: string) -> Response {
     return Response{ status: status, reason: reason(status), headers: headers(), body: body, trailers: headers(), url: "", taker: None, producer: None }
