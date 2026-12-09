@@ -445,7 +445,10 @@ def server_deploy(rep, opts, health, head, green=ci_green):
         rep.ok("server deploy", f"the updater, the sandbox and the units are installed from {short(have)}, whose "
                f"deploy/ is that of {short(sha)}, the last commit of main CI passed{waiting}")
         return
-    if git("merge-base", "--is-ancestor", sha, have, check=False) is not None:
+    # Newer, and main's: the self-update keeps it. One that is not on
+    # main is replaced, whatever it descends from.
+    if (git("merge-base", "--is-ancestor", sha, have, check=False) is not None
+            and git("merge-base", "--is-ancestor", have, head, check=False) is not None):
         rep.ok("server deploy", f"the updater, the sandbox and the units are installed from {short(have)}, newer than "
                f"{short(sha)}, the last commit of main CI passed: the self-update never installs an older one{waiting}")
         return

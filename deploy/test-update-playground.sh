@@ -226,13 +226,19 @@ echo gzip >"$g/deploy/nginx/site.conf"
 git -C "$g" add deploy
 git -C "$g" -c user.name=t -c user.email=t@t.invalid commit -q -m 'deploy: nginx'
 c5=$(git -C "$g" rev-parse HEAD)
+# A commit after c3 that main does not have, as a setup.sh from a branch.
+git -C "$g" checkout -q -b side "$c3"
+echo side >"$g/deploy/deox-sandbox"
+git -C "$g" -c user.name=t -c user.email=t@t.invalid commit -q -am 'deploy: side'
+cs=$(git -C "$g" rev-parse HEAD)
+git -C "$g" checkout -q main
 if command -v python3 >/dev/null 2>&1; then
-	python3 -I - "$here/../htdocs" "$g" "$c1" "$c2" "$c3" "$c4" "$c5" >"$tmp/out" 2>&1 <<'EOF2' || fail "live.py's server deploy: $(cat "$tmp/out")"
+	python3 -I - "$here/../htdocs" "$g" "$c1" "$c2" "$c3" "$c4" "$c5" "$cs" >"$tmp/out" 2>&1 <<'EOF2' || fail "live.py's server deploy: $(cat "$tmp/out")"
 import sys, time
 sys.path.insert(0, sys.argv[1])
 import live
 live.ROOT = sys.argv[2]
-c1, c2, c3, c4, c5 = sys.argv[3:8]
+c1, c2, c3, c4, c5, cs = sys.argv[3:9]
 def green(sha, ago=3600):
     return lambda: (sha, time.time() - ago)
 def no_answer():
@@ -262,6 +268,8 @@ got = check(c1, c4, green(c2))  # CI has passed neither change yet
 assert got.startswith("ok ") and "that of " + c2[:8] in got and "2 changes of deploy/ that CI has not passed yet" in got, got
 got = check(c3, c4, green(c1))  # setup.sh from a newer checkout
 assert got.startswith("ok ") and "newer than " + c1[:8] in got, got
+got = check(cs, c4, green(c1))  # after c1, but not main's: replaced
+assert got.startswith("STALE ") and "a deploy/ that main never had" in got, got
 got = check(c4, c5, green(c5, ago=60))  # setup.sh's alone, no grace
 assert got.startswith("STALE ") and "does not install deploy/nginx/site.conf" in got and "setup.sh" in got, got
 got = check(c1, c4, no_answer)
