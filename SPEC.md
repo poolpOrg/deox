@@ -60,7 +60,13 @@ Implementation status: the design of this section is #608's. The
 checker and the backends implement it as far as #608's step 10, as
 below: values, `.copy()` and the modes read from bodies. `-> borrow T`,
 `ref`, `ref mut` and `weak` are still the earlier design's, until
-steps 11 and 12. Where this section and the code disagree, this section
+steps 11 and 12. Of step 11, a value result that the body returns as a
+part of a parameter takes the borrow with nothing written, and a
+written `-> borrow T`, or `from p`, that the body says is refused, with
+the fix that takes the words out; they stay written where the rule
+does not reach yet: a generic function or a method of a generic type,
+a slice, a trivial result, a result read through a handle, a hook, and
+a cycle of calls (docs/borrowed-results.md). Where this section and the code disagree, this section
 is the target and the code is the debt. Lists and maps already keep
 their buffers as §2.2 says, counted and copied on the first change
 through a shared one. Values are copied implicitly where they are
@@ -795,7 +801,10 @@ written once and costs what the hand-written version costs. A bound may list
 alternatives, `fields[int | string | Encode]`, and `match type f.type`
 picks the arm a field takes, checked to cover them and compiled only for
 it. The marker `formattable` is what an f-string interpolates. A type
-with an `@secret` field (§3.8) meets no `fields[...]` bound. A field
+with a visible `@secret` field (§3.8) meets no `fields[...]` bound: one
+a `fields[...]` loop could read where it runs, a public field anywhere,
+a private one in its own package. Elsewhere a private `@secret` field is
+out of reach as any private field is. A field
 may carry tags, `@tag("json", "id")`, and so may an enum's variant,
 which the compiler does not interpret: `f.tag("json")` is an `Option[string]` the build fixes, read
 by the library the key is for. A literal `T{ for f in fields[T] { ...;
@@ -1000,10 +1009,20 @@ interface value, whose type is known already (a `match` or `as` says
 what is meant); a `T` that does not implement the interface, since no
 box holds one; the interface itself; a `T` whose type arguments carry
 units, which a box does not keep; and outside its own package a `T`
-with a field marked `@secret` (§3.8), as reflection is. A type
+with any field marked `@secret` (§3.8), private ones included: stricter
+than reflection, which reaches only the fields it could name, since a
+downcast hands over the whole value. A type
 parameter `T`, a function's or a generic type's, is checked in each
 instance where the instance is made.
-From one interface to another is not built yet.
+
+An interface value is given where another interface is wanted when its
+interface has the other's methods: a `Greeter` where a `Named` is
+wanted. It is boxed once more, in a box whose table calls each method
+through the value's own, and lent with no box where it is borrowed, as
+any value is. `as?` and `cause()` read through such boxes to the value
+first given. `x as? J` for an interface `J`, which asks whether the
+concrete type has methods that `x`'s interface does not, is not built
+yet.
 
 **Constant parameters, integers only.** A fixed-size array needs its length
 as a parameter or arrays are second-class in generic code, so type
@@ -1497,9 +1516,10 @@ attribute, and one written there is an error: a variant holds a struct
 that has the field instead.
 
 Implementation status: in. In std, the keys of `argon2.Params`,
-`blake2.Params`, `hpke.Options` and `hpke.Context` are `@secret`;
-`hmac.Mac`, whose secret is the state of its hashes, has a `format()`
-that shows none of it.
+`blake2.Params`, `hpke.Options` and `hpke.Context` are `@secret`, and
+so are `hmac.Mac`'s two keyed states, which its `format()` shows none
+of, `aesgcm.Cipher`'s H and its powers, and the round keys and powers
+of the wide AES-GCM kernels (`aesgcm_hw.Keys`, `aesgcm_hw.Powers`).
 
 ## 4. Numerics
 

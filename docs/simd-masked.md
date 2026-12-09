@@ -1,8 +1,8 @@
 # Masked loads and stores for Simd: a design sketch
 
-Status: built, but for the AES-GCM tail that asked for it. Steps 1 to 4
-of "How it would be built" are done; step 5, stitching seal512's and
-open512's tail at full width, is the next user's.
+Status: built. Steps 1 to 5 of "How it would be built" are done; step
+5, the AES-GCM tail, is a kernel of its own after seal512's and
+open512's whole turns rather than a change to their last one.
 
 ## Why
 
@@ -198,6 +198,40 @@ reasons:
    with load_first and store_first, and GHASH's input with prefix.
    Test: paths_test over every length from 0 to 1600 through the
    512-bit tail, against the reference; the bench line at 1400 bytes.
+
+   *Done*, in a shape other than planned. tail512
+   (std/crypto/internal/aesgcm_hw/hw_amd64.dx) takes the 1 to 511 bytes
+   after the whole turns in one pass:
+   - CTR on all eight vectors, written out so that they stay in
+     registers;
+   - each vector of data loaded with load_first, so that what lies past
+     the data is zero, and stored whole into a buffer that is appended
+     as far as the data goes;
+   - GHASH on each vector with the powers of Powers.s512 shifted by
+     32 − nb blocks, nb the tail's.
+
+   Messages under 256 bytes keep gcm128, which costs less there.
+
+   **What did not work.** On seal, GHASH's input is the ciphertext
+   masked to the data. `Mask.prefix(n)` and a `splat` of a variable n
+   each became a 64-step loop under clang. The mask is instead a
+   load_first of n bytes of ones, one masked move.
+
+   **What else it took.**
+   - The round keys and the powers are copied into locals once. Indexing
+     the fields with a variable copied the whole array at each index,
+     and the memcpy took the vectors out of registers.
+   - seal512 and open512 now take their keys by ref too. By value, the
+     LLVM backend's wrapper copied 2 KB at each call.
+   - The copies are wiped before the return.
+
+   **Tests.** paths_test runs every length from 0 to 1600, under the
+   six CPU masks. objdump shows the loads as `vmovdqu8` under a k
+   register, zeroing.
+
+   **Effect at 1400 bytes, AES-128 on Zen 5.** `seal_to` goes from 947
+   to 707 cycles on C, 1.13 times OpenSSL's 626. At 511 bytes it goes
+   from 891 to 534.
 
 ## What was not built
 

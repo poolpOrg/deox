@@ -300,6 +300,42 @@ func TestUIOrderBrowser(t *testing.T) {
 	})
 }
 
+// TestUILiveBrowser: what a reader changes in an element (an input's
+// value, a box's checked, an option's selected) is put back to what the
+// component holds, though the component's own value went there and
+// back with no render between, and a value sent that the field already
+// holds is not written to it, which would move the caret in some
+// browsers (testdata/uilive counts the writes, which bites in each). Each act
+// of the page is one turn: a letter and Enter, a paste and Enter, a
+// click on a box held off, a pick in a select held on "a", a letter
+// typed in the middle of a field.
+func TestUILiveBrowser(t *testing.T) {
+	uiBrowsers(t, "uilive", filepath.Join("testdata", "uilive"), "", func(t *testing.T, app, dom string) {
+		m := regexp.MustCompile(`<p id="report">([^<]*)</p>`).FindStringSubmatch(dom)
+		if m == nil {
+			t.Fatalf("the page gave no report:\n%s", dom)
+		}
+		if want := "typed=[] pasted=[] box=false pick=a note=abXcd caret=3 writes=0 added=x|pasted text"; m[1] != want {
+			t.Errorf("the page reports\n%s\nwant\n%s", m[1], want)
+		}
+	})
+}
+
+// TestUIInputsBrowser times a page of 200 rows, each with a box and a
+// field (testdata/uiinputs): a click on a box, to the row showing it, a
+// hundred times. Every render sends each live attribute, 400 here, so
+// this is where holding them costs most; the time is logged, and only a
+// page that did not finish fails.
+func TestUIInputsBrowser(t *testing.T) {
+	uiBrowsers(t, "uiinputs", filepath.Join("testdata", "uiinputs"), "", func(t *testing.T, app, dom string) {
+		m := regexp.MustCompile(`<p id="report">([^<]*)</p>`).FindStringSubmatch(dom)
+		if m == nil || !strings.HasPrefix(m[1], "mean=") {
+			t.Fatalf("the page gave no times:\n%s", dom)
+		}
+		t.Logf("200 rows of inputs, a click to its render: %s", m[1])
+	})
+}
+
 // TestTodoBrowser runs examples/todo's selftest in each browser of
 // uiBrowsers (docs/components.md, step 6): a task of the page adds, ticks, filters
 // by the address's fragment, edits with a double click (Enter, Escape,

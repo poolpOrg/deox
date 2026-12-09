@@ -1,6 +1,6 @@
 // A for over a handle calls next(mut) on the object behind it (#1372):
 // the handle must be ref mut, as for a call of next(), and one handle
-// deep, which is what the loop reaches through.
+// deep: a method is found through one handle, as a field is (#1388).
 struct Counter {
     n: int
 }
@@ -40,11 +40,11 @@ fn main() {
         println(f"{i}")
     }
     let twice = ref mut (ref mut Counter{ n: 2 })
-    for i in twice {  // ERROR "next() is 2 handles deep, and a for reaches through one; iterate the inner handle"
+    for i in twice {  // ERROR "cannot iterate: twice is a handle to a handle (ref mut ref mut Counter): next is on the Counter at the end, and a field or method is reached through one handle; keep the handle to the Counter in a variable where it is made, `let c = ref mut Counter{ ... }`, and iterate c"
         println(f"{i}")
     }
     let thrice = ref mut (ref mut (ref mut Counter{ n: 2 }))
-    for i in thrice {  // ERROR "next() is 3 handles deep, and a for reaches through one; iterate the inner handle"
+    for i in thrice {  // ERROR "cannot iterate: thrice is a handle to a handle (ref mut ref mut ref mut Counter): next is on the Counter at the end"
         println(f"{i}")
     }
 }

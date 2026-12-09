@@ -34,7 +34,7 @@ fn swap(a: mut int, b: mut int) { a += b }
 fn sum(xs: []int, extra: int) -> int { return xs.len() as int + extra }
 fn more(xs: mut List[int]) -> int { xs.push(1); return 1 }
 fn (m: mut Machine) reset() { m.count = 0 }
-fn (m: Machine) first() -> borrow Option[Noisy] { return m.list.get(0) }
+fn (m: Machine) first() -> Option[Noisy] { return m.list.get(0) }
 fn eat(m: Machine) { discard m }
 fn touch(m: mut Machine) { m.count += 1 }
 fn rename(a: mut Noisy, b: mut Noisy) { a.name = "a"; b.name = "b" }

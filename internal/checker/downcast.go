@@ -49,7 +49,7 @@ func (c *Checker) downcast(callee *operand, e *ast.CallExpr) *operand {
 			if tn, isNamed := t.(*types.Named); isNamed && tn.Origin() == iface.Origin() {
 				c.errorf(e.At, "the value is a %s already: as? %s is always Some; use the value", iface, t)
 			} else {
-				c.errorf(e.At, "as? %s: as? reads a concrete type out of the box; from one interface to another is not built yet (#1345)", t)
+				c.errorf(e.At, "as? %s: as? reads a concrete type out of the box; as? to an interface is not built yet; pass the value where %s is wanted if its interface has %s's methods", t, t, t)
 			}
 			return c.invalidOp(e.At)
 		}
@@ -114,11 +114,20 @@ func secretDowncast(t types.Type, pkg *types.Package) string {
 				return false
 			}
 			seen[x] = true
-			if st, ok := x.Underlying().(*types.Struct); ok && (x.Obj == nil || x.Obj.Pkg != pkg) {
-				for _, f := range st.Fields {
-					if f.Secret {
-						why = fmt.Sprintf("%s's field %s is @secret", x, f.Name)
-						return true
+			if x.Obj == nil || x.Obj.Pkg != pkg {
+				// The declaration's own fields too, not only the
+				// instance's: an instance's are rebuilt (types.Subst),
+				// and a flag a rebuild loses must not let a secret out.
+				for _, u := range []types.Type{x.Underlying(), x.Origin().Underlying()} {
+					st, ok := u.(*types.Struct)
+					if !ok {
+						continue
+					}
+					for _, f := range st.Fields {
+						if f.Secret {
+							why = fmt.Sprintf("%s's field %s is @secret", x, f.Name)
+							return true
+						}
 					}
 				}
 			}
@@ -287,7 +296,7 @@ func (c *Checker) checkDowncastInstances() {
 			}
 			why := ""
 			if _, isIface := dynamicIface(b); isIface {
-				why = "from one interface to another is not built yet (#1345)"
+				why = "as? to an interface is not built yet"
 			} else if missing, ok := c.implements(b, dp.iface); !ok {
 				why = fmt.Sprintf("%s does not implement %s (%s)", b, dp.iface, missing)
 			} else if types.UnitKeyString(b) != types.KeyString(b) {

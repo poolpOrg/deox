@@ -663,6 +663,11 @@ pub struct Kmac {
     x: Shake
 }
 
+// A drop of its own: a Kmac moves, and is never copied, so its keyed
+// sponge lies in one place, where it is wiped once the drop has run
+// (SPEC §4.6).
+fn (k: own Kmac) drop() { }
+
 fn kmac(rate: int, key: string, custom: string) -> Kmac {
     let mut x = cshake(rate, "KMAC", custom)
     x.s.absorb(left_encode(rate as u64))
