@@ -226,7 +226,7 @@ fn (t: mut Trie[V]) insert(key: string, value: V) {
     t.nodes[at].value = Some(value)
 }
 
-fn (t: Trie[V]) get(key: string) -> borrow V? {
+fn (t: Trie[V]) get(key: string) -> V? {
     let at = t.walk(key) or return None
     return t.nodes[at].value
 }

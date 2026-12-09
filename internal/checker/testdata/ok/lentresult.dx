@@ -1,0 +1,56 @@
+// A result that is a part of a borrowed parameter and is not a value,
+// a resource or a type parameter, is lent to the caller with nothing
+// written (#608 step 11, part 5; docs/borrowed-results.md, question
+// 2): the caller uses it while the source stays as it is, and nothing
+// is copied or dropped twice.
+
+struct Res {
+    n: int
+}
+
+fn (r: own Res) drop() { discard r.n }
+
+fn (r: Res) get() -> int => r.n
+
+struct Box {
+    r: Res
+    name: string
+}
+
+// A resource, of a type that is not generic.
+fn (b: Box) res() -> Res => b.r
+
+fn res_of(b: Box) -> Res => b.res()
+
+struct Holder[W] {
+    w: W
+}
+
+// A type parameter: lent for every W, a resource or a value.
+fn (h: Holder[W]) sink() -> W => h.w
+
+struct Bag[T] {
+    items: List[T]
+}
+
+fn (b: Bag[T]) first() -> T? => b.items.get(0)
+
+fn pick[T](xs: List[T], i: int) -> T => xs[i]
+
+fn main() {
+    let b = Box{ r: Res{ n: 1 }, name: "box" }
+    println(f"{b.res().get()} {res_of(b).get()}")
+    let held = b.res()
+    println(f"{held.get()} {b.name}")
+    let h = Holder[Res]{ w: Res{ n: 2 } }
+    println(f"{h.sink().get()}")
+    let hi = Holder[int]{ w: 3 }
+    let three = hi.sink()
+    println(f"{three + 1}")
+    let bag = Bag[Res]{ items: [Res{ n: 4 }] }
+    if let Some(r) = bag.first() {
+        println(f"{r.get()}")
+    }
+    let rs = [Res{ n: 5 }, Res{ n: 6 }]
+    println(f"{pick(rs, 1).get()}")
+}

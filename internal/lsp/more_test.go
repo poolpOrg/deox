@@ -393,9 +393,10 @@ func TestCodeActions(t *testing.T) {
 			"fn bump(n: mut int) {\n    n += 1\n}\n\nfn main() {\n    let mut x = 1\n    bump(x)\n    println(f\"{x}\")\n}\n",
 			"bump(x)", "add &", "bump(&x)"},
 		// A ref is copied only by .copy() (a string would be a value,
-		// copied where it is returned).
+		// copied where it is returned). A function that returns a copy
+		// on one path lends on none (#608 step 11, part 5).
 		{"a borrow that must be owned",
-			"struct Box {\n    name: ref string\n}\n\nfn keep(b: Box) -> ref string {\n    return b.name\n}\n\nfn main() {\n    let r = keep(Box{ name: ref \"a\" })\n    println(\"kept\")\n}\n",
+			"struct Box {\n    name: ref string\n}\n\nfn keep(a: Box, b: Box, left: bool) -> ref string {\n    if left { return a.name.copy() }\n    return b.name\n}\n\nfn main() {\n    let r = keep(Box{ name: ref \"a\" }, Box{ name: ref \"b\" }, false)\n    println(\"kept\")\n}\n",
 			"return b.name", ".copy()", "return b.name.copy()"},
 		{"a match that lacks arms",
 			"enum Light {\n    Red\n    Amber\n    Green\n}\n\nfn go(l: Light) -> bool {\n    return match l {\n        Red => false\n    }\n}\n\nfn main() {\n    println(f\"{go(Light.Green)}\")\n}\n",

@@ -815,7 +815,7 @@ pub fn (w: mut Writer[W]) close() -> Result[(), io.Error] {
 }
 
 /// The writer the frame goes to.
-pub fn (w: Writer[W]) sink() -> borrow W => w.dst
+pub fn (w: Writer[W]) sink() -> W => w.dst
 
 /// Runs when a Writer goes out of scope: closes it if close() was not
 /// called, discarding any error.

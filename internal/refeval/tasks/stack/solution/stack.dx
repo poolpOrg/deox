@@ -8,7 +8,7 @@ pub fn (s: mut Stack[T]) push(x: T) => s.items.push(x)
 
 pub fn (s: mut Stack[T]) pop() -> Option[T] => s.items.pop()
 
-pub fn (s: Stack[T]) peek() -> borrow Option[T] => s.items.last()
+pub fn (s: Stack[T]) peek() -> Option[T] => s.items.last()
 
 pub fn (s: Stack[T]) len() -> int => s.items.len()
 

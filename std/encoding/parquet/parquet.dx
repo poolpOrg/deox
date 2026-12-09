@@ -325,7 +325,7 @@ fn kind_of(r: Rec, physical: i64, name: string) -> Kind! {
 pub fn (f: File[R]) num_rows() -> i64 => f.rows
 
 /// The columns, in the schema's order.
-pub fn (f: File[R]) columns() -> borrow List[Column] => f.cols
+pub fn (f: File[R]) columns() -> List[Column] => f.cols
 
 fn (f: File[R]) names() -> string {
     let mut ns = [string][]

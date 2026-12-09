@@ -228,7 +228,7 @@ pub fn on[B: Backend](b: B) -> Tape[B] {
 pub fn host[T: numeric]() -> Tape[Host[T]] => on(Host[T]{})
 
 /// The tape's backend, to make arrays of its kind.
-pub fn (g: Tape[B]) backend() -> borrow B => g.b
+pub fn (g: Tape[B]) backend() -> B => g.b
 
 // --- Nodes and places -----------------------------------------------
 
@@ -284,11 +284,11 @@ pub fn (g: mut Tape[B]) set_value(v: Var, value: B.Array) {
 
 /// The value of a node. Panics for a node that has none, since an
 /// operation of the tape failed: backward returns the error.
-pub fn (g: Tape[B]) value(v: Var) -> borrow B.Array => g.at(g.check(v, "value"))
+pub fn (g: Tape[B]) value(v: Var) -> B.Array => g.at(g.check(v, "value"))
 
 /// The gradient of the last backward's loss with respect to a node.
 /// Panics before backward, or for a node after the loss.
-pub fn (g: Tape[B]) grad(v: Var) -> borrow B.Array {
+pub fn (g: Tape[B]) grad(v: Var) -> B.Array {
     let i = g.check(v, "grad")
     match g.nodes[i].grad {
         Some(t) => return t
@@ -734,7 +734,7 @@ fn ins2(i: int, j: int) -> List[int] {
 fn (g: Tape[B]) ok(i: int) -> bool => g.nodes[i].value != None
 
 // The value of node i, which has one.
-fn (g: Tape[B]) at(i: int) -> borrow B.Array {
+fn (g: Tape[B]) at(i: int) -> B.Array {
     match g.nodes[i].value {
         Some(v) => return v
         None    => panic(f"the value of node {i}, which has none: an operation of the tape failed, and backward(loss) returns its error")

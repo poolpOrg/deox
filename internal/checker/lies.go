@@ -36,7 +36,10 @@ type LiesIn struct {
 // function whose result is a value; a closure's returns are its own.
 func (c *Checker) noteLie(op *operand) {
 	fs := c.fn
-	if fs == nil || fs.outer != nil || fs.fn == nil || fs.sig == nil || fs.sig.Result == nil || !types.IsValue(fs.sig.Result) || types.IsTrivial(fs.sig.Result) {
+	if fs == nil || fs.outer != nil || fs.fn == nil || fs.sig == nil || fs.sig.Result == nil || isView(fs.sig.Result) {
+		return
+	}
+	if types.IsValue(fs.sig.Result) && types.IsTrivial(fs.sig.Result) {
 		return
 	}
 	if !op.borrowed {
@@ -53,6 +56,11 @@ func (c *Checker) noteLie(op *operand) {
 	// read through a handle the parameter holds: it is in the object
 	// behind the handle, which other handles may change.
 	if op.lieOwns || op.viaRef || len(op.derefs) > 0 {
+		fs.liesNot = true
+		return
+	}
+	if fd, _ := c.funcDeclOf(fs.fn); lendRule(fd) && !c.lendsPart(op) {
+		// A parameter returned whole is moved (step 10), not lent.
 		fs.liesNot = true
 		return
 	}
@@ -189,7 +197,7 @@ var hooks = map[string]bool{
 
 // liesQualify says whether fd may take the result its body says.
 func (c *Checker) liesQualify(fd *funcDecl) bool {
-	if !liesRule(fd) {
+	if !liesRule(fd) && !lendRule(fd) {
 		return false
 	}
 	if fd.obj.Sig.ResultBorrow && !fd.liesTaken {
@@ -230,6 +238,95 @@ func liesRule(fd *funcDecl) bool {
 	return true
 }
 
+// Part 5: a result that is not a value is lent. A function the value
+// rule does not take, because its result is a resource or a type
+// parameter, or holds one (Option[T]), or because it is generic or a
+// method of a generic type, and whose every return is a part of one
+// parameter it borrows, takes the borrow as if `-> borrow T from p`
+// were written: LiesLent, and no adapter, since nothing can copy the
+// result. A caller, the backends and deox doc read it as they read the
+// written word.
+//
+// Where the signature was read before the body settled, the result is
+// not lent: a call in a cycle (staleLie), the check that a type has an
+// interface's methods (implements), and the function taken as a value
+// (funcValue). Each read it as owned; the body's return of a part of
+// a parameter is then refused, as it was before part 5, and nothing is
+// ever dropped twice.
+
+// lendRule says whether fd is one the lending rule may give its
+// result: the value rule's functions apart, one with a body, not a
+// hook, an export, a builtin or a test, whose result is not trivial, a
+// slice, what an arena made or index_mut's place.
+func lendRule(fd *funcDecl) bool {
+	if fd == nil || fd.obj == nil || fd.decl == nil || fd.decl.Body == nil || fd.decl.Extern != "" || liesRule(fd) {
+		return false
+	}
+	sig := fd.obj.Sig
+	if sig == nil || sig.Result == nil || sig.ResultMut || isView(sig.Result) || types.IsArenaView(sig.Result) {
+		return false
+	}
+	if types.IsValue(sig.Result) && types.IsTrivial(sig.Result) {
+		return false
+	}
+	if fd.decl.Name == "main" || fd.decl.Owner != nil {
+		return false
+	}
+	for _, a := range fd.decl.Attrs {
+		switch a.Name {
+		case "export", "c", "js", "builtin", "test", "bench", "fuzz", "kernel", "inline":
+			return false
+		}
+	}
+	if sig.Recv != nil && hooks[fd.decl.Name] {
+		return false
+	}
+	return true
+}
+
+// lendsPart says whether op, returned owned by a function the lending
+// rule may take, is a part of a parameter and not the parameter
+// itself: its return asks for the lend, not for the parameter to be
+// kept (step 10's move of a parameter returned whole).
+func (c *Checker) lendsPart(op *operand) bool {
+	fs := c.fn
+	if fs == nil || fs.outer != nil || fs.fn == nil {
+		return false
+	}
+	fd, _ := c.funcDeclOf(fs.fn)
+	if !lendRule(fd) {
+		return false
+	}
+	// A part is read from its parameter, by a field, an index or a call
+	// that lends; the parameter itself, or a let that names it whole,
+	// is a name with no path below it.
+	if _, ok := unparenExpr(op.expr).(*ast.Ident); !ok {
+		return true
+	}
+	if op.v != nil && fs.takenApart[op.v] {
+		return false
+	}
+	for _, p := range c.placesOf(op) {
+		if len(p.path) > 0 || p.deep {
+			return true
+		}
+	}
+	return false
+}
+
+// lendRead notes that fn's signature is read where it could not be
+// read as lent: if fn's body has not settled, it will not lend.
+func (c *Checker) lendRead(fn *types.Func) {
+	if fn == nil {
+		return
+	}
+	fd, _ := c.funcDeclOf(fn)
+	if fd == nil || fd.checked || !lendRule(fd) {
+		return
+	}
+	c.staleLie(fd)
+}
+
 // learnLie gives fd's signature the result its body says, once: true
 // when it did, and the body is to be checked again.
 func (c *Checker) learnLie(fd *funcDecl) bool {
@@ -244,7 +341,7 @@ func (c *Checker) learnLie(fd *funcDecl) bool {
 			return false
 		}
 		fd.obj.Sig.ResultBorrow, fd.obj.Sig.From = false, ""
-		fd.obj.LiesInferred = false
+		fd.obj.LiesInferred, fd.obj.LiesLent = false, false
 		fd.liesTaken = false
 		c.staleLie(fd) // and it does not take one again
 		return true
@@ -263,7 +360,11 @@ func (c *Checker) learnLie(fd *funcDecl) bool {
 		return false
 	}
 	sig.ResultBorrow, sig.From = true, in.Param
-	fd.obj.LiesInferred = true
+	if lendRule(fd) {
+		fd.obj.LiesLent = true
+	} else {
+		fd.obj.LiesInferred = true
+	}
 	fd.liesTaken = true
 	return true
 }
@@ -352,7 +453,7 @@ func (c *Checker) onCycle(fn *types.Func) bool {
 func (c *Checker) writtenLies(p *pkg) {
 	for _, fd := range p.funcs {
 		written, ok := fd.decl.Result.(*ast.BorrowType)
-		if !ok || !liesRule(fd) || fd.liesTaken || fd.obj.LiesInferred || fd.decl.ResultMut || !written.At.IsValid() {
+		if !ok || !(liesRule(fd) || lendRule(fd)) || fd.liesTaken || fd.obj.LiesInferred || fd.obj.LiesLent || fd.decl.ResultMut || !written.At.IsValid() {
 			continue
 		}
 		sig := fd.obj.Sig

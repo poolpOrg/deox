@@ -1,13 +1,13 @@
 # Inferred borrowed results: a design sketch
 
-Status: parts 2, 3, 4 and 6 done: a value result lies where its body
-says, with nothing written, a written `-> borrow T` the body says is
-refused (3b), a slice is a result, `-> []T` (4), and index_mut's result
-is `-> mut E` (6, below). It says what the step is, what the compiler
+Status: parts 2 to 6 done: a value result lies where its body says,
+with nothing written, a written `-> borrow T` the body says is refused
+(3b), a slice is a result, `-> []T` (4), a resource or a type
+parameter's result is lent (5), and index_mut's result is `-> mut E`
+(6, below). It says what the step is, what the compiler
 does today, a rule for each kind of result that is written `-> borrow
 T` now, and the parts in order. The four questions at the end are
-answered: the user took (b) for questions 1 and 2 on 2026-12-09, and
-part 5 follows.
+answered: the user took (b) for questions 1 and 2 on 2026-12-09.
 
 Issue: [#608](https://github.com/poolpOrg/deox/issues/608).
 
@@ -192,7 +192,7 @@ change; (a) is the simpler language.
 
 ### 5. A resource, and a type parameter that may be one: lent, (b)
 
-Decided (b), by the user on 2026-12-09; part 5 builds it.
+Decided (b), by the user on 2026-12-09, and done in part 5.
 
 `tar.Writer[W].sink() -> borrow W` lends the writer's destination, so
 that a caller can flush or inspect it. `W` may be a resource, which
@@ -414,6 +414,37 @@ needs a reason a slice may be lent and a file may not.
    fixes a program and runs it to the same output.
 
 5. **Resources and type parameters, by the answer to question 2.**
+
+   *Done, with (b).* A function the value rule does not take, because
+   its result is a resource or a type parameter, or holds one
+   (`Option[T]`), or because it is generic or a method of a generic
+   type, lends its result when every return is a part of one
+   parameter it borrows: the signature takes the borrow as if `-> borrow
+   T from p` were written (`Func.LiesLent`), with no adapter, since
+   nothing can copy the result. A parameter returned whole, or taken
+   apart by a `let` and returned, is moved, by step 10's rule. In a
+   generic body the lend comes before the bounds: `fn (h: Holder[W])
+   sink() -> W => h.w`, which asked `W: copyable`, lends for every `W`.
+   A trivial value read out of a temporary by a `let` is a copy.
+
+   The lend is not taken where the signature was read as owned before
+   the body settled: a call in a cycle, the check that a type has an
+   interface's methods, and the function taken as a value. The return
+   is then refused, as before. A function that lends is not a value,
+   "f lends its result, a part of p, which no function value can".
+   Hooks (`index`), exports and builtins (the prelude's `get`) keep the
+   word, and a written word the body says is refused with the fix, as
+   in 3b; the tree's 25 were taken out, in the prelude, std/io, the
+   archive and compression writers, `Rng.pick`, std/tensor/grad,
+   parquet, interp, and examples/lru.dx. deox doc notes a lent result,
+   "lent from b: used while b stays, not kept".
+
+   Tests: the checker's `ok/lentresult.dx` and `err/lentresult.dx`,
+   the error programs whose generic or resource returns now lend, and
+   `TestLentResult` (cmd/deox): a resource lent by a function that is
+   not generic and by a type parameter, read where it lies and dropped
+   once, on both backends and under the sanitizers, after deox fix
+   took the written words out; `TestDocLies` for the note.
 
 6. **`-> mut E`, and `borrow T` as a type in a result.** The parser
    reads both; `-> borrow mut` and the special case that turns a

@@ -2991,6 +2991,11 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 	binds := map[*types.TypeParam]types.Type{}
 	for _, m := range it.Methods {
 		ref := c.lookupMethod(t, m.Name)
+		if ref != nil {
+			// Read here as the interface's method: a result it lends
+			// from now on would be read as owned (lies.go, part 5).
+			c.lendRead(ref.fn)
+		}
 		if ref == nil {
 			if why := c.unmetMethod(t, m.Name); why != "" {
 				return fmt.Sprintf("it has no method %s here: %s", m.Name, why), false
@@ -3023,6 +3028,11 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 		// it (#608 step 11, part 2b-ii), and a call through a bound
 		// copies it in each instance.
 		lies := ref.fn != nil && ref.fn.LiesInferred && have.ResultBorrow && !want.ResultBorrow
+		if ref.fn != nil && ref.fn.LiesLent && have.ResultBorrow && !want.ResultBorrow {
+			// A lent result has no owned form to stand for the
+			// interface's (lies.go, part 5).
+			return fmt.Sprintf("its method %s lends its result, a part of %s, and the interface wants it as the caller's own", m.Name, have.From), false
+		}
 		if (want.Result == nil) != (have.Result == nil) || (want.Result != nil && !types.Unify(want.Result, have.Result, binds)) || (want.ResultBorrow != have.ResultBorrow && !lies) {
 			return fmt.Sprintf("method %s has the wrong type: %s, the interface wants %s", m.Name, have, want), false
 		}

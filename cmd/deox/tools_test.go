@@ -268,9 +268,9 @@ fn main() {
 
 // TestFixWrittenBorrow checks that deox fix takes out a written
 // `-> borrow T`, and its `from p`, where the body says the same (#608
-// step 11, part 3b), and leaves it where the word is the only way: on a
-// function that calls itself, and on a method of a generic type. The
-// program prints the same before and after.
+// step 11, part 3b; a method of a generic type since part 5), and
+// leaves it where the word is the only way: on a function that calls
+// itself. The program prints the same before and after.
 func TestFixWrittenBorrow(t *testing.T) {
 	cache, dir := t.TempDir(), t.TempDir()
 	src := `struct Rec {
@@ -304,16 +304,16 @@ fn main() {
     println(f"{name_of(r)} {pick(r, r)} {r.first()} {down(r, 2)} {b.label()}")
 }
 `
-	want := strings.NewReplacer("name_of(r: Rec) -> borrow string", "name_of(r: Rec) -> string", "-> borrow string from b {", "-> string {", "first() -> borrow string", "first() -> string").Replace(src)
+	want := strings.NewReplacer("name_of(r: Rec) -> borrow string", "name_of(r: Rec) -> string", "-> borrow string from b {", "-> string {", "first() -> borrow string", "first() -> string", "label() -> borrow string", "label() -> string").Replace(src)
 	path := filepath.Join(dir, "main.dx")
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	const printed = "a a x a l\n"
-	if out, errs, code := cli(t, cache, dir, "", "check", "main.dx"); code != 1 || strings.Count(errs, "says it again") != 3 {
+	if out, errs, code := cli(t, cache, dir, "", "check", "main.dx"); code != 1 || strings.Count(errs, "says it again") != 4 {
 		t.Errorf("deox check: exit %d\n%s%s", code, out, errs)
 	}
-	if out, errs, code := cli(t, cache, dir, "", "fix", "main.dx"); code != 0 || strings.Count(out, "Take out the words the body says") != 3 {
+	if out, errs, code := cli(t, cache, dir, "", "fix", "main.dx"); code != 0 || strings.Count(out, "Take out the words the body says") != 4 {
 		t.Errorf("deox fix: exit %d\n%s%s", code, out, errs)
 	}
 	got, err := os.ReadFile(path)
@@ -374,6 +374,94 @@ fn main() {
 	}
 	if out, errs, code := cli(t, cache, dir, "", "run", "main.dx"); code != 0 || out != printed {
 		t.Errorf("deox run after the fix: exit %d\n%s%s", code, out, errs)
+	}
+}
+
+// TestLentResult checks a result lent with nothing written (#608 step
+// 11, part 5): a resource that is a part of a borrowed parameter, of a
+// type that is not generic and of a type parameter, read by its caller
+// where it lies and dropped once, with its owner, on both backends. A
+// written -> borrow T the body says is refused, deox fix takes it out,
+// and the program prints the same. Run under DEOX_CFLAGS with the
+// sanitizers, a double drop is an error.
+func TestLentResult(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `struct Res {
+    n: int
+}
+
+fn (r: own Res) drop() { println(f"drop {r.n}") }
+
+fn (r: Res) get() -> int => r.n
+
+struct Box {
+    r: Res
+}
+
+fn (b: Box) res() -> borrow Res => b.r
+
+struct Holder[W] {
+    w: W
+}
+
+fn (h: Holder[W]) sink() -> borrow W => h.w
+
+struct Bag[T] {
+    items: List[T]
+}
+
+fn (b: Bag[T]) first() -> T? => b.items.get(0)
+
+fn pick[T](xs: List[T], i: int) -> T => xs[i]
+
+fn main() {
+    {
+        let b = Box{ r: Res{ n: 1 } }
+        let held = b.res()
+        println(f"held {held.get()} {b.res().get()}")
+    }
+    {
+        let h = Holder[Res]{ w: Res{ n: 2 } }
+        println(f"sink {h.sink().get()}")
+        let hi = Holder[int]{ w: 3 }
+        println(f"int {hi.sink() + 1}")
+    }
+    {
+        let bag = Bag[Res]{ items: [Res{ n: 4 }] }
+        if let Some(r) = bag.first() { println(f"first {r.get()}") }
+        let rs = [Res{ n: 5 }, Res{ n: 6 }]
+        println(f"pick {pick(rs, 1).get()}")
+    }
+    println("end")
+}
+`
+	want := strings.NewReplacer("res() -> borrow Res", "res() -> Res", "sink() -> borrow W", "sink() -> W").Replace(src)
+	path := filepath.Join(dir, "main.dx")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const printed = "held 1 1\ndrop 1\nsink 2\nint 4\ndrop 2\nfirst 4\npick 6\ndrop 5\ndrop 6\ndrop 4\nend\n"
+	if out, errs, code := cli(t, cache, dir, "", "check", "main.dx"); code != 1 || strings.Count(errs, "says it again") != 2 {
+		t.Errorf("deox check: exit %d\n%s%s", code, out, errs)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "fix", "main.dx"); code != 0 || strings.Count(out, "Take out the words the body says") != 2 {
+		t.Errorf("deox fix: exit %d\n%s%s", code, out, errs)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Errorf("deox fix wrote\n%s\nwant\n%s", got, want)
+	}
+	backends := []string{"-backend=c"}
+	if _, err := exec.LookPath("clang"); err == nil {
+		backends = append(backends, "-backend=llvm")
+	}
+	for _, b := range backends {
+		if out, errs, code := cli(t, cache, dir, "", "run", b, "main.dx"); code != 0 || out != printed {
+			t.Errorf("deox run %s: exit %d\n%s%s", b, code, out, errs)
+		}
 	}
 }
 

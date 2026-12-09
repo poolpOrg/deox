@@ -2283,6 +2283,12 @@ type Func struct {
 	// stands for an interface's method or a bound's, an adapter makes
 	// its result owned, as the signature without them says.
 	LiesInferred bool
+	// LiesLent is set, with Sig.ResultBorrow and Sig.From, when the
+	// body lends a result that is not a value, a resource or a type
+	// parameter (#608 step 11, part 5): nothing can copy it, so no
+	// adapter stands for the function, and every reader sees the
+	// borrow as if it were written.
+	LiesLent bool
 }
 
 // OwnedResult is sig with its result its own: what a function whose

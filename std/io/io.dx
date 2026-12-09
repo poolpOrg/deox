@@ -308,7 +308,7 @@ pub fn (t: mut TeeReader[R, W]) read(max: int) -> string! {
 }
 
 /// The Writer, to look at what it gathered.
-pub fn (t: TeeReader[R, W]) sink() -> borrow W => t.dst
+pub fn (t: TeeReader[R, W]) sink() -> W => t.dst
 
 /// Gives the source and the Writer back.
 pub fn (t: TeeReader[R, W]) into_parts() -> (R, W) {
@@ -440,7 +440,7 @@ pub fn (b: mut BufReader[R]) read_until(delim: u8, max: int) -> (string, bool)! 
 
 /// The reader behind the buffer, for a peer that is written to as
 /// well, such as a connection.
-pub fn (b: BufReader[R]) source() -> borrow R => b.src
+pub fn (b: BufReader[R]) source() -> R => b.src
 
 /// Writes data to the reader behind the buffer, for one that is a
 /// Writer as well: the answer on a connection that is read by line.

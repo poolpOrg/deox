@@ -24,7 +24,7 @@ struct Holder {
     c: Conn
 }
 
-fn first(h: Holder) -> borrow Conn => h.c
+fn first(h: Holder) -> Conn => h.c
 
 let G: Conn = Conn{ id: "g" }
 
@@ -71,7 +71,7 @@ fn send(ch: chan Conn, o: Option[Conn]) {
     if let Some(c) = o { ch <- c }  // ERROR "cannot send a borrow; the receiver would outlive it. Send a value moved from its owner: Conn cannot be copied"
 }
 
-fn parts(h: Holder) -> Conn => h.c  // ERROR "cannot return a borrow of parameter h as an owned value; declare the result '-> borrow Conn', or take h by own and return it (Conn cannot be copied)"
+fn parts(h: Holder) -> Conn => h.c  // lent: a part of h (#608 step 11, part 5)
 
 fn ret(o: Option[Conn]) -> Conn {
     if let Some(c) = o { return c }  // ERROR "cannot return a borrow as an owned value; return a value moved from its owner (Conn cannot be copied), or declare the result '-> borrow Conn'"

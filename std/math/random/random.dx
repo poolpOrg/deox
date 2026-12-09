@@ -67,7 +67,7 @@ pub fn (r: mut Rng) shuffle[T](xs: mut List[T]) {
 }
 
 /// A uniformly chosen element of xs, or None when it is empty.
-pub fn (r: mut Rng) pick[T](xs: List[T]) -> borrow T? from xs {
+pub fn (r: mut Rng) pick[T](xs: List[T]) -> T? {
     if xs.len() == 0 { return None }
     return xs.get(r.below(xs.len() as int) as int)
 }

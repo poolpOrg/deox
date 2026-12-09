@@ -1114,6 +1114,7 @@ func TestDocLies(t *testing.T) {
 		"    pub fn (r: Row) name() -> string  // a part of r: no copy unless kept\n",
 		"pub fn first(xs: List[string]) -> string  // a part of xs: no copy unless kept\n",
 		"pub fn label(r: Row) -> string\n",
+		"    pub fn (b: Buffered[R]) source() -> R  // lent from b: used while b stays, not kept\n",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the page of lies has no %q:\n%s", want, got)
@@ -1121,6 +1122,9 @@ func TestDocLies(t *testing.T) {
 	}
 	if full := items(t, p, p.Find("Row.name")); !strings.Contains(full, "    The row's name.\n\n    Its result is a part of r, read from its body: a caller reads it where it lies, with no copy unless it keeps it.\n") {
 		t.Errorf("deox doc lies Row.name:\n%s", full)
+	}
+	if full := items(t, p, p.Find("Buffered.source")); !strings.Contains(full, "Its result is lent from b, read from its body: a caller uses it while b stays as it is, and does not keep or move it.\n") {
+		t.Errorf("deox doc lies Buffered.source:\n%s", full)
 	}
 	var sb strings.Builder
 	if err := WriteBrief(&sb, p, []string{"first", "label"}); err != nil || !strings.Contains(sb.String(), "fn first(xs: List[string]) -> string  // The first of xs. A part of xs: no copy unless kept.\n") || strings.Contains(sb.String(), "made anew. A part") {
