@@ -1025,6 +1025,10 @@ seal and open spend their time on at each size and against what
 OpenSSL does. It then lists the steps that would bring both within 1.1
 times of OpenSSL, each with the gain the profile predicts.
 
+The profile's figures below are of 2026-12-08, before steps 2 to 4 and
+#1381. Where AES-GCM stands now, measured under a load gate, is at the
+end of this section.
+
 **How it was measured.** All runs are on 2026-12-08 on the AMD Ryzen AI
 Max+ 395 of bench/RESULTS.md (Zen 5, VAES and VPCLMULQDQ on 512-bit
 registers), against OpenSSL 3.6.5 on the same machine. A small deox
@@ -1214,6 +1218,13 @@ A seal of 511 bytes takes 330 ns, and one of 512 takes 134. A packet of
    bench/crypto now also measures 511 and 1400 bytes, which are not
    whole turns, so that the partial last block stays measured.
 
+   *Built since, in another shape (#1381, docs/simd-masked.md step 5).*
+   tail512 takes the 1 to 511 bytes after the whole turns in one pass,
+   on the 512-bit registers: its loads are load_first's masked moves,
+   and its GHASH uses the powers shifted by the tail's blocks. Between
+   whole turns it is 1.15 to 1.8 times faster than what it replaced.
+   The figures are in "Where AES-GCM stands after #1381", below.
+
 3. **The reduction moved and shortened.** Two changes in the four
    stitched kernels:
    - **Moved:** the folds and the reduction of turn t's products run
@@ -1291,10 +1302,11 @@ A seal of 511 bytes takes 330 ns, and one of 512 takes 134. A packet of
    where OpenSSL's loop saves them means reading its code, which is the
    user's to allow.
 
-   Where AES-GCM stands after steps 2 to 4, in cycles a call, as each
-   ratio to OpenSSL 3.6.5's on the same calls. The best of five, the
-   builds taken in turn, at a load average of 7 rising to 18 during the
-   AES-256 runs:
+   Where AES-GCM stood after steps 2 to 4, on 2026-12-08, before #1381,
+   in cycles a call, as each ratio to OpenSSL 3.6.5's on the same calls.
+   The best of five, the builds taken in turn, at a load average of 7
+   rising to 18 during the AES-256 runs, with no gate (superseded by
+   "Where AES-GCM stands after #1381", below):
 
    | | 64 B | 1400 B | 16 KiB | 1 MiB |
    |---|---:|---:|---:|---:|
@@ -1370,6 +1382,126 @@ A seal of 511 bytes takes 330 ns, and one of 512 takes 134. A packet of
 
 Steps 2 and 3 are independent and could go in either order. The tail
 comes first because it is the larger gap on more lengths.
+
+### Where AES-GCM stands after #1381
+
+In cycles a call, before and after #1381 (the tail on the 512-bit
+kernels, docs/simd-masked.md step 5), and after as a ratio to
+OpenSSL's. AES-128:
+
+| | bytes | OpenSSL | C, before | C, after | LLVM, before | LLVM, after | C ÷ OpenSSL | LLVM ÷ OpenSSL |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `seal` | 64 | 270 | 316 | 326 | 268 | 270 | 1.21 | 1.00 |
+| `seal` | 300 | 382 | 715 | 594 | 775 | 584 | 1.55 | 1.53 |
+| `seal` | 511 | 391 | 937 | 581 | 999 | 563 | 1.49 | 1.44 |
+| `seal` | 1400 | 624 | 1,103 | 874 | 1,138 | 871 | 1.40 | 1.40 |
+| `seal_to` | 64 | 270 | 242 | 242 | 224 | 224 | 0.90 | 0.83 |
+| `seal_to` | 300 | 382 | 653 | 498 | 728 | 492 | 1.30 | 1.29 |
+| `seal_to` | 511 | 391 | 880 | 525 | 956 | 530 | 1.34 | 1.36 |
+| `seal_to` | 1400 | 624 | 943 | 697 | 1,028 | 722 | 1.12 | 1.16 |
+| `open` | 64 | 230 | 326 | 324 | 248 | 244 | 1.41 | 1.06 |
+| `open` | 300 | 319 | 735 | 638 | 730 | 601 | 2.00 | 1.88 |
+| `open` | 511 | 346 | 990 | 624 | 926 | 611 | 1.80 | 1.77 |
+| `open` | 1400 | 568 | 1,118 | 937 | 1,068 | 919 | 1.65 | 1.62 |
+| `open_to` | 64 | 230 | 264 | 263 | 202 | 198 | 1.14 | 0.86 |
+| `open_to` | 300 | 319 | 692 | 558 | 678 | 521 | 1.75 | 1.63 |
+| `open_to` | 511 | 346 | 939 | 590 | 876 | 554 | 1.71 | 1.60 |
+| `open_to` | 1400 | 568 | 982 | 786 | 948 | 748 | 1.38 | 1.32 |
+
+AES-256, after #1381:
+
+| | bytes | OpenSSL | C, after | LLVM, after | C ÷ OpenSSL | LLVM ÷ OpenSSL |
+|---|---:|---:|---:|---:|---:|---:|
+| `seal` | 64 | 293 | 347 | 286 | 1.18 | 0.98 |
+| `seal` | 300 | 419 | 620 | 611 | 1.48 | 1.46 |
+| `seal` | 511 | 426 | 611 | 599 | 1.43 | 1.41 |
+| `seal` | 1400 | 694 | 931 | 945 | 1.34 | 1.36 |
+| `seal_to` | 64 | 293 | 261 | 241 | 0.89 | 0.82 |
+| `seal_to` | 300 | 419 | 525 | 533 | 1.25 | 1.27 |
+| `seal_to` | 511 | 426 | 547 | 569 | 1.28 | 1.34 |
+| `seal_to` | 1400 | 694 | 752 | 807 | 1.08 | 1.16 |
+| `open` | 64 | 237 | 334 | 257 | 1.41 | 1.08 |
+| `open` | 300 | 339 | 660 | 631 | 1.95 | 1.86 |
+| `open` | 511 | 369 | 653 | 635 | 1.77 | 1.72 |
+| `open` | 1400 | 613 | 981 | 957 | 1.60 | 1.56 |
+| `open_to` | 64 | 237 | 271 | 209 | 1.14 | 0.88 |
+| `open_to` | 300 | 339 | 590 | 550 | 1.74 | 1.62 |
+| `open_to` | 511 | 369 | 616 | 584 | 1.67 | 1.58 |
+| `open_to` | 1400 | 613 | 839 | 810 | 1.37 | 1.32 |
+
+The whole turns, 16 KiB and 1 MiB, both key sizes:
+
+| | key | bytes | OpenSSL | C, before | C, after | LLVM, before | LLVM, after | C ÷ OpenSSL | LLVM ÷ OpenSSL |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `seal` | 128 | 16 KiB | 2,928 | 3,545 | 3,522 | 3,437 | 3,325 | 1.20 | 1.14 |
+| `seal_to` | 128 | 16 KiB | 2,928 | 3,391 | 3,345 | 3,305 | 3,185 | 1.14 | 1.09 |
+| `open` | 128 | 16 KiB | 2,913 | 3,520 | 4,023 | 3,421 | 3,606 | 1.38 | 1.24 |
+| `open_to` | 128 | 16 KiB | 2,913 | 3,398 | 3,831 | 3,294 | 3,528 | 1.32 | 1.21 |
+| `seal` | 128 | 1 MiB | 168,090 | 213,535 | 207,130 | 192,096 | 215,216 | 1.23 | 1.28 |
+| `seal_to` | 128 | 1 MiB | 168,090 | 213,784 | 206,756 | 192,022 | 190,285 | 1.23 | 1.13 |
+| `open` | 128 | 1 MiB | 168,980 | 209,045 | 235,484 | 195,011 | 217,469 | 1.39 | 1.29 |
+| `open_to` | 128 | 1 MiB | 168,980 | 209,132 | 239,118 | 194,585 | 226,348 | 1.42 | 1.34 |
+| `seal` | 256 | 16 KiB | 3,333 | 3,873 | 3,870 | 3,983 | 3,875 | 1.16 | 1.16 |
+| `seal_to` | 256 | 16 KiB | 3,333 | 3,741 | 3,692 | 3,769 | 3,736 | 1.11 | 1.12 |
+| `open` | 256 | 16 KiB | 3,269 | 3,841 | 4,230 | 3,975 | 4,031 | 1.29 | 1.23 |
+| `open_to` | 256 | 16 KiB | 3,269 | 3,736 | 4,040 | 3,852 | 4,017 | 1.24 | 1.23 |
+| `seal` | 256 | 1 MiB | 193,234 | 231,723 | 226,773 | 225,574 | 225,496 | 1.17 | 1.17 |
+| `seal_to` | 256 | 1 MiB | 193,234 | 231,211 | 226,853 | 226,532 | 225,587 | 1.17 | 1.17 |
+| `open` | 256 | 1 MiB | 191,826 | 227,860 | 242,423 | 228,290 | 239,967 | 1.26 | 1.25 |
+| `open_to` | 256 | 1 MiB | 191,826 | 229,171 | 245,443 | 228,476 | 248,095 | 1.28 | 1.29 |
+
+**How these were measured.** On 2026-12-09, on the AMD Ryzen AI
+Max+ 395 of bench/RESULTS.md (Zen 5, VAES and VPCLMULQDQ on 512-bit
+registers), against OpenSSL 3.6.5 on the same machine. Each figure is
+user cycles a call: `perf stat`'s `cycles:u` over a run of 300 ms,
+scaled by the program's own nanoseconds a call over the run's
+task-clock.
+- **The load gate:** each run began only once the 1-minute load
+  average was under 8. The runs were taken at 1.2 to 7.1.
+- **The minimum of five runs,** the builds taken in turn. Two cells
+  have four: AES-128 `seal` at 64 bytes, OpenSSL's and the C build's
+  before, whose first runs began above the gate and are left out. Of
+  the five runs, the second-lowest is within 0.3% of the lowest for
+  half the cells and within 5.2% for all.
+- **deox:** `deox build -O` on the C backend (gcc 16.2) and on the LLVM
+  backend (clang 23.1), at #1381's merge (66c18b0f4, "after") and at its
+  parent (c99486fee, "before"). `aesgcm.Cipher` with a 12-byte nonce
+  and no associated data. `seal` and `open` return a new string;
+  `seal_to` and `open_to` append to one the caller keeps and cuts back
+  at each call.
+- **OpenSSL:** EVP's init with the nonce, update, final and tag, on a
+  context made once, as bench/crypto/c/crypto.c does. It writes into
+  the caller's buffer, so its one figure for each direction is set
+  against both forms.
+
+**What #1381 gained.** Between whole turns, 1.15 to 1.8 times on both
+backends: AES-128 `seal_to` at 511 bytes from 880 to 525 cycles on C,
+at 1400 from 943 to 697. At 64 bytes, a message the tail does not
+take, the figures move by 3.2% at most.
+
+**What is still left.**
+- **From 300 to 1400 bytes:** AES-128 `seal_to` is 1.12 to 1.36 times
+  OpenSSL, `open_to` 1.32 to 1.75. `seal` and `open` add 30 to 180
+  cycles for the new string and the `Result` (step 4).
+- **At 64 bytes:** `seal_to` is under OpenSSL on both backends (0.83
+  to 0.90 for AES-128), and `open_to` under it on LLVM (0.86); on C,
+  `open_to` is 1.14 and `seal` and `open` 1.21 and 1.41.
+- **16 KiB and 1 MiB:** `seal_to` is 1.09 to 1.23 times OpenSSL,
+  within 4% of where it was before #1381. What is left there is the
+  cost of each turn's instructions (step 3).
+- **Open at 16 KiB and 1 MiB is slower after #1381:** AES-128 `open`
+  and `open_to` by 5 to 16%, AES-256's by 1 to 10%. On C, AES-128
+  `open` goes from 3,520 to 4,023 cycles at 16 KiB (+14%) and from
+  209,045 to 235,484 at 1 MiB (+13%). These lengths are whole turns,
+  so it is open512 itself (#1459). Its turn loop has about as many
+  instructions and vector loads as before (372 and 74 before, 362 and 73
+  after, on C), but 48 of the loads now read its own frame, where 25
+  did: the copies of the keys and powers that #1381 made. Built without
+  the wipes, the loop is the same, so the wipes are not the cause.
+  Whether those loads are what costs more, and why, is not yet known
+  (#1459). Seal at those lengths moves by 4% or less. The exception is
+  AES-128 `seal` at 1 MiB on LLVM, from 192,096 to 215,216, where
+  `seal_to` goes from 192,022 to 190,285. That is not explained yet.
 
 ## Open questions
 
