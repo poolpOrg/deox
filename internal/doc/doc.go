@@ -346,13 +346,16 @@ func lentBuiltin(fn *types.Func) bool {
 	return false
 }
 
-// unwriteBorrow is d with its written "-> borrow " printed "-> ".
+// unwriteBorrow is d with its result's written "-> borrow " printed
+// "-> ".
 func unwriteBorrow(d Decl) Decl {
 	out := make(Decl, len(d))
 	copy(out, d)
-	for i := range out {
-		if strings.Contains(out[i].Text, "-> borrow ") {
-			out[i].Text = strings.Replace(out[i].Text, "-> borrow ", "-> ", 1)
+	// The result's, the last: a parameter of a fn type before it may
+	// write one of its own.
+	for i := len(out) - 1; i >= 0; i-- {
+		if at := strings.LastIndex(out[i].Text, "-> borrow "); at >= 0 {
+			out[i].Text = out[i].Text[:at] + "-> " + out[i].Text[at+len("-> borrow "):]
 			break
 		}
 	}
