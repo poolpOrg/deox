@@ -78,7 +78,10 @@ fn noise(seed: u64, n: int) -> string {
             let hi = 0x0102_0304_0506_0708 as u64
             let lo = 0x0000_0000_0000_0002 as u64
             let mut y: [2]u64 = [0x1234, 0x5678]
+            // open writes its whole turns in place (std/internal/strbuf,
+            // #1459): out must have them reserved, as open_into does.
             let mut opened = ""
+            opened.reserve(data.len())
             let done = open(k, p, hi, lo, &y, data, &opened)
             if done == 0 && groups > 1 { return }
             assert(done % 256 == 0 && done <= 256 * groups && done + 512 > 256 * groups, f"{done} bytes opened of {256 * groups}")
