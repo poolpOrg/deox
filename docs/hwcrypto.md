@@ -1561,12 +1561,23 @@ take, the figures move by 3.2% at most.
   | `open` 1 MiB | 205,436 | 203,283 | 189,798 | 193,862 | 212,198 | 194,074 |
   | `open_to` 1400 | 980 | 749 | 781 | 948 | 856 | 736 |
 
-  Whole turns are back within 3.2% of before #1381 on both backends, and
-  1 MiB on C is 7.6% under it; 1400 bytes keeps #1381's gain. Against
-  main alone, at a load of 5.6 to 6.0, `open` and `open_to` at 16 KiB
-  and 1 MiB are 4.9 to 8.1% faster on both backends, 511 bytes is within
-  1%, and 1400 bytes is +4.3% on C and −14% on LLVM, inside the 9% that
-  placement alone moved above.
+  AES-128 at whole turns is back to at most 3.2% above its time before
+  #1381 on both backends, and at 1 MiB on C 7.6% under it; 1400 bytes
+  keeps #1381's gain. Against main alone, at a load of 5.6 to 6.0,
+  `open` and `open_to` at 16 KiB and 1 MiB are 4.9 to 8.1% faster on
+  both backends, 511 bytes is within 1%, and 1400 bytes is +4.3% on C
+  and −14% on LLVM, inside the 9% that placement alone moved above.
+
+  AES-256, the same builds under the same gate (a load of 3.5 to 8.0):
+  opening at whole turns is at most 3.0% above its time before #1381 on
+  both backends, and at 1 MiB on C 2.4% under it. So for both key sizes
+  the slower opening #1381 brought is gone (#1469, #1495).
+
+  | AES-256, cycles a call | C, before #1381 | C, main | C, room | LLVM, before #1381 | LLVM, main | LLVM, room |
+  |---|---:|---:|---:|---:|---:|---:|
+  | `open` 16 KiB | 3,905 | 4,245 | 3,998 | 3,962 | 4,260 | 4,064 |
+  | `open_to` 16 KiB | 3,744 | 3,994 | 3,855 | 3,865 | 4,223 | 3,896 |
+  | `open` 1 MiB | 223,066 | 224,637 | 217,700 | 227,945 | 238,639 | 228,232 |
 
 ## Open questions
 
