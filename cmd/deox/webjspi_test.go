@@ -131,9 +131,12 @@ const jspiRefused = `<div id="status" class="err">could not run: Error: this pag
 // -jspi and runs their selftests as TestWebBrowser and TestTodoBrowser
 // run their Asyncify builds: in a headless Chromium of 137 or later,
 // which has JSPI, a fetch, a sleep and clicks, each page as it ends
-// with Asyncify; in WebKitGTK, which has none, the page refused with
-// why, where it would otherwise never start. Firefox and Safari with
-// JSPI are tested nowhere here.
+// with Asyncify. WebKitGTK and Firefox are asked whether they have JSPI
+// (webdriverJSPI), not judged by their names, which changed with
+// WebKitGTK 2.54 (#1498): one that has it must run the page as
+// Chromium does, one that has not must refuse it with why, where it
+// would otherwise never start. Which way each went is logged. Safari is
+// tested nowhere here.
 func TestWebJSPIBrowser(t *testing.T) {
 	wasmReady(t)
 	if _, err := exec.LookPath("wasm-opt"); err != nil {
@@ -184,11 +187,46 @@ func TestWebJSPIBrowser(t *testing.T) {
 			t.Run("webkitgtk", func(t *testing.T) {
 				wd := startWebDriver(t, webkitDriver(t), func(port int) []string { return []string{fmt.Sprintf("--port=%d", port)} }, map[string]any{}, true)
 				defer wd.stop()
-				dom, logged := driveWebDriver(t, wd, url)
-				if !strings.Contains(dom, jspiRefused) {
-					t.Errorf("WebKitGTK, which has no JSPI: want the page refused with why\n%s\nthe whole DOM:\n%s\n%s", jspiRefused, dom, logged)
-				}
+				webdriverJSPI(t, wd, srv.URL, url, "WebKitGTK", p.check)
+			})
+			t.Run("firefox", func(t *testing.T) {
+				caps := map[string]any{"browserName": "firefox", "moz:firefoxOptions": map[string]any{"args": []string{"-headless"}}}
+				wd := startWebDriver(t, firefoxDriver(t), func(port int) []string { return []string{"--port", fmt.Sprint(port)} }, caps, false)
+				defer wd.stop()
+				webdriverJSPI(t, wd, srv.URL, url, "Firefox", p.check)
 			})
 		})
+	}
+}
+
+// jspiProbe says whether the page's engine has what deox_host.js needs
+// to run a -jspi module, as the host itself asks.
+const jspiProbe = `return String(typeof WebAssembly === "object" && typeof WebAssembly.Suspending === "function" && typeof WebAssembly.promising === "function");`
+
+// webdriverJSPI asks the browser of wd, on a page of the test's server
+// (origin), whether it has JSPI, then loads url, the -jspi page: with
+// JSPI, check holds the page to what its selftest leaves; without, the
+// page must be refused with why.
+func webdriverJSPI(t *testing.T, wd *webDriver, origin, url, browser string, check func(t *testing.T, dom string)) {
+	t.Helper()
+	if err := wd.navigate(origin + "/"); err != nil {
+		t.Fatalf("navigate: %v\n%s", err, wd.logged())
+	}
+	has, err := wd.script(jspiProbe)
+	if err != nil || (has != "true" && has != "false") {
+		t.Fatalf("asking %s whether it has JSPI: %q %v\n%s", browser, has, err, wd.logged())
+	}
+	dom, logged := driveWebDriver(t, wd, url)
+	if has == "true" {
+		t.Logf("%s has JSPI: the page must run", browser)
+		check(t, dom)
+		if t.Failed() {
+			t.Logf("%s", logged)
+		}
+		return
+	}
+	t.Logf("%s has no JSPI: the page must be refused", browser)
+	if !strings.Contains(dom, jspiRefused) {
+		t.Errorf("%s, which has no JSPI: want the page refused with why\n%s\nthe whole DOM:\n%s\n%s", browser, jspiRefused, dom, logged)
 	}
 }

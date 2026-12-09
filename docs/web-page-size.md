@@ -133,20 +133,24 @@ and the scheduler's park would change, and binaryen's `--jspi` pass
 or the host's own wrappers would replace `--asyncify`.
 
 Which browsers have it, from release notes and MDN's compatibility
-data, checked on 2026-12-07; only Chromium and node were probed here:
+data, checked on 2026-12-07, and the browsers of this machine run on
+2026-12-09 (#1498): `TestWebJSPIBrowser` asks each WebDriver browser
+whether it has `WebAssembly.Suspending` and `WebAssembly.promising`,
+and holds it to running the -jspi pages if it does and refusing them if
+not, saying which in its log.
 
 | browser | JSPI |
 |---|---|
-| Chrome, Edge (Chromium) | since 137, May 2025. The headless Chromium 153 of this machine has `WebAssembly.Suspending` and `WebAssembly.promising`; so has node 26. |
-| Safari | 27.0. No 26.x has it. |
-| Firefox | Behind a preference before 153; on by default from 153, as Mozilla's plans and wasm-bindgen's guide say. Not confirmed shipped here. |
-| WebKitGTK | Not checked. CI installs Ubuntu's `webkit2gtk-driver`, older than Safari 27's WebKit. |
+| Chrome, Edge (Chromium) | since 137, May 2025. The headless Chromium 158 of this machine runs the -jspi pages; node 26 has it too. |
+| Safari | 27.0. No 26.x has it. Not run here. |
+| Firefox | Behind a preference before 153; on by default from 153, as Mozilla's plans and wasm-bindgen's guide say. Firefox 161.0.1, headless, runs the -jspi pages of examples/web and examples/todo here. |
+| WebKitGTK | 2.54.4 runs them here. CI installs Ubuntu's `webkit2gtk-driver`, older, which the test finds without it and holds to the refusal. |
 
 **So a page built only for JSPI would lose:**
 - Safari before 27, which is every Safari released before this
   autumn's;
 - Firefox before 153;
-- CI's WebKitGTK, very likely.
+- an older WebKitGTK, CI's among them (2.54.4 has it).
 
 `TestUIBrowser` and the others would then fail in two of the four
 browsers they run (`uiBrowsers`). A size-first build that is JSPI-only
