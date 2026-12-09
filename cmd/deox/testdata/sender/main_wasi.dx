@@ -1,0 +1,17 @@
+@build(os == "wasi")
+
+import "os"
+import "web"
+
+// The arguments: a plain server's URL and a URL where nothing answers.
+fn main() {
+    let args = os.args()
+    let plain = args.get(1) or panic("no plain URL")
+    let closed = args.get(2) or panic("no closed URL")
+    println(fetch(web.client(), plain + "/hello") or "failed")
+    match send_as_is(web.client(), closed) {
+        Ok(_)                => println("web: answered")
+        Err(web.Error.Io(_)) => println("web: Io")
+        Err(e)               => println(f"web: {e.message()}")
+    }
+}

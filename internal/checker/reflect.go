@@ -814,7 +814,12 @@ func (c *Checker) altType(a ast.Type, scope *types.Scope) types.Type {
 		}
 	}
 	if !pattern {
-		return c.typeOf(a, scope)
+		// An interface alternative is a requirement, as a bound is
+		// (asBound); a type with arguments has them as values' types.
+		c.asBound++
+		t := c.typeOf(a, scope)
+		c.asBound--
+		return t
 	}
 	inner := types.NewScope(scope)
 	args := make([]ast.Type, len(nt.Args))
@@ -826,7 +831,10 @@ func (c *Checker) altType(a ast.Type, scope *types.Scope) types.Type {
 		}
 		tp := &types.TypeParam{Name: bp.Name, Index: -1}
 		for _, b := range bp.Bounds {
-			if bt := c.typeOf(b, scope); bt != types.Typ[types.Invalid] {
+			c.asBound++
+			bt := c.typeOf(b, scope)
+			c.asBound--
+			if bt != types.Typ[types.Invalid] {
 				tp.Bounds = append(tp.Bounds, bt)
 			}
 		}

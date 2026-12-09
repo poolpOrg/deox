@@ -1,0 +1,33 @@
+@build(os != "wasi")
+
+import "crypto/tls"
+import "net/http"
+import "net/https"
+import "os"
+
+// The arguments: a plain server's URL, a TLS server's URL, the file of
+// the TLS server's certificate, and a URL where nothing answers.
+fn main() {
+    let args = os.args()
+    let plain = args.get(1) or panic("no plain URL")
+    let secure = args.get(2) or panic("no TLS URL")
+    let roots = args.get(3) or panic("no roots")
+    let closed = args.get(4) or panic("no closed URL")
+    let mut cfg = tls.config()
+    cfg.roots_file = roots
+    let sc = https.client_with(cfg) or panic("no https client")
+    println(fetch(http.client(), plain + "/hello") or "failed")
+    println(fetch(sc, secure + "/hello") or "failed")
+    // Knowing the client, its own error is matched through the
+    // generic function, which did not box it.
+    match send_as_is(http.client(), closed) {
+        Ok(_)                 => println("http: answered")
+        Err(http.Error.Io(_)) => println("http: Io")
+        Err(e)                => println(f"http: {e.message()}")
+    }
+    match send_as_is(sc, closed) {
+        Ok(_)  => println("https: answered")
+        Err(https.Error.Http(http.Error.Io(_))) => println("https: Io")
+        Err(e) => println(f"https: {e.message()}")
+    }
+}
