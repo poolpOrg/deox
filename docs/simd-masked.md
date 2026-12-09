@@ -281,7 +281,7 @@ reasons:
    **What it gained.** Between whole turns, 1.15 to 1.8 times on both
    backends: `seal_to` at 511 bytes from 880 to 525 cycles on C, at
    1400 from 943 to 697. At 64 bytes, a message the tail does not
-   take, nothing moves.
+   take, the figures move by 3.2% at most.
 
    **What is still left.**
    - **From 300 to 1400 bytes:** `seal_to` is 1.12 to 1.36 times
@@ -300,10 +300,11 @@ reasons:
      before, 362 and 73 after, on C), but 48 of the loads now read its
      own frame, where 25 did: the copies of the keys and powers that
      #1381 made. Built without the wipes, the loop is the same, so the
-     wipes are not the cause. Why loads from those copies cost more is
-     not yet known. Seal at those lengths moves by 4% or less. The exception is AES-128 `seal`
-     at 1 MiB on LLVM, from 192,096 to 215,216, where `seal_to` goes
-     from 192,022 to 190,285. That is not explained yet.
+     wipes are not the cause. Whether those loads are what costs more,
+     and why, is not yet known (#1459). Seal at those lengths moves by
+     4% or less. The exception is AES-128 `seal` at 1 MiB on LLVM, from
+     192,096 to 215,216, where `seal_to` goes from 192,022 to 190,285.
+     That is not explained yet.
 
 ## What was not built
 
