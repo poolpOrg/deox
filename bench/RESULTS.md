@@ -13,6 +13,28 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-09, a page built without -jspi has no -jspi run loop: −362 bytes
+
+Since #1430, deox_host.js carried the run loop of a page built with
+`deox web -jspi`, and every page downloaded it (#1463). The host keeps
+one source, whose -jspi parts are marked; `deox web` writes them only
+for a page built with -jspi, and in their place, for any other, a
+refusal of a -jspi module (cgen.WebHostFor). deox-play serves the host
+without them: the playground does not offer -jspi. Measured on main at
+18c2728fd as TestWebPageBudget counts, gzipped by Go at its best
+compression:
+
+| page | main | this |
+|---|---:|---:|
+| uibench page | 115,988 | 115,626 (−362) |
+| examples/todo's module | 138,725 | 138,725 |
+| uibench page, -jspi | 74,251 | 74,251 |
+
+The uibench budget goes from 119,800 to 119,400: CI's 118,519 less
+this, about 118,157, plus about one percent, rounded up to the hundred.
+The -jspi page's host is the source as it was, without its marking
+lines.
+
 ## 2026-12-09, the list of drops trimmed: −167 bytes, and the budgets set from CI
 
 The follow-up #1394 promised. Measured on main at 3a1de024e as
@@ -45,10 +67,17 @@ TestWebPageBudget counts, gzipped by Go at its best compression:
   test, tried in #1394, made the page 5% larger. A List of a type
   whose drops cannot nest calls its helper directly, and C inlines it.
 
-On main itself the page had grown meanwhile: what landed after the
-budget's 118,600 was set (#1415, #1439, #1449 and #1450, each under
-the budget alone) took it to 118,704 bytes in CI, on a merge with main
-at f402dab3b, and main's own run went over. This trim takes about 185
+On main itself the page had grown meanwhile, to 118,704 bytes in CI
+on a merge with main at f402dab3b, and main's own run went over. What
+grew it, measured merge by merge on main as TestWebPageBudget counts
+(locally, which reads about 2.7 KB below CI; the deltas carry over):
+#1414 +589 (std/ui's prevent and stop_propagation, in ui_wasi.js),
+#1394 +585 (the deep drop), #1412 +526 (on_event), #1430 +504 (the
+-jspi run loop in deox_host.js, which every page downloaded, #1463),
+#1434 +135, #1415 +134, #1431 with #1450 +121, #1439 0 and #1449 −3;
+against #1423's −4,908 and #1420's −530 before them. (This entry first
+named #1415, #1439, #1449 and #1450 alone; the figures above correct
+it.) This trim takes about 185
 of that back (118,519 in CI on this PR), and the budgets are now CI's
 figures plus about one percent, rounded up to the hundred, as a budget
 is set: the uibench page 119,800 (118,519 in CI), and its -jspi build

@@ -112,10 +112,48 @@ func REPLHost() string {
 func WasiHost() string { return runtimeFile("deox_wasi.c", 0) }
 
 // WebHost returns the JavaScript that runs a wasi/wasm32 module in a
-// web page or in node (runtime/deox_host.js): what `deox web` writes.
+// web page or in node (runtime/deox_host.js), as it is written, with
+// both the part only a -jspi module needs and the part for any other.
 func WebHost() string {
 	data, _ := runtimeFS.ReadFile("runtime/deox_host.js")
 	return string(data)
+}
+
+// WebHostFor returns the host `deox web` writes for a page: with the
+// -jspi run loop where jspi, and without it otherwise, so that a page
+// built without -jspi does not download it. In deox_host.js, the lines
+// between "// jspi {" and "// jspi }" are -jspi's, and those after a
+// "// jspi } else {" before the "// jspi }" are the other page's; the
+// marking lines themselves go.
+func WebHostFor(jspi bool) string {
+	return jspiParts(WebHost(), jspi)
+}
+
+func jspiParts(src string, jspi bool) string {
+	var out strings.Builder
+	const (
+		both = iota
+		mine
+		other
+	)
+	part := both
+	for _, line := range strings.SplitAfter(src, "\n") {
+		switch strings.TrimSpace(line) {
+		case "// jspi {":
+			part = mine
+			continue
+		case "// jspi } else {":
+			part = other
+			continue
+		case "// jspi }":
+			part = both
+			continue
+		}
+		if part == both || (part == mine) == jspi {
+			out.WriteString(line)
+		}
+	}
+	return out.String()
 }
 
 // WebTests returns the JavaScript that runs a package's tests, built by

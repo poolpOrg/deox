@@ -852,8 +852,9 @@ func servedJS(std map[string][]byte) map[string][]byte {
 	for p, data := range std {
 		js[p] = data
 	}
-	// Without their comments, as deox web writes them (jsstrip).
-	js["deox_host.js"] = []byte(jsstrip.Strip(cgen.WebHost()))
+	// Without their comments, as deox web writes them (jsstrip), and the
+	// host without the -jspi run loop, which the playground does not offer.
+	js["deox_host.js"] = []byte(jsstrip.Strip(cgen.WebHostFor(false)))
 	js["deox_test.js"] = []byte(jsstrip.Strip(cgen.WebTests()))
 	return js
 }

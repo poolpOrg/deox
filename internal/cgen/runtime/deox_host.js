@@ -730,10 +730,17 @@ export async function start(wasm, opts = {}) {
   const imports = { wasi_snapshot_preview1: {}, deox_js: {} };
   // A module built with deox web -jspi imports its park, dx.park, where
   // one built with Asyncify has it merged in: that import is how this
-  // host knows to run its tasks through the browser's JSPI, each a call
-  // of dx_jspi_run that a park suspends alone (deox_tasks.c). A page
-  // with no such module runs as it always has.
+  // host knows to run its tasks through the browser's JSPI, each task a
+  // call of the module's that a park suspends alone (deox_tasks.c). A
+  // page with no such module runs as it always has.
+  //
+  // What only a -jspi module needs is between the lines "// jspi {" and
+  // "// jspi }": deox web writes it for a page built with -jspi, and
+  // the part after "// jspi } else {" for any other (cgen.WebHostFor),
+  // so that a page built without -jspi does not download the -jspi run
+  // loop.
   const jspi = WebAssembly.Module.imports(module).some((i) => i.module === "dx" && i.name === "park");
+  // jspi {
   if (jspi && (typeof WebAssembly.Suspending !== "function" || typeof WebAssembly.promising !== "function")) {
     throw new Error("this page was built with deox web -jspi and needs WebAssembly JSPI, which this browser does not have: Chromium 137 or later has it; build the page without -jspi for any other");
   }
@@ -745,6 +752,9 @@ export async function start(wasm, opts = {}) {
     parked.set(task, resume);
     segmentDone?.();
   });
+  // jspi } else {
+  if (jspi) throw new Error("this module was built with deox web -jspi and this page's host without it: rebuild the page with deox web -jspi, or the module without -jspi");
+  // jspi }
   const loaded = new Map();
   const jsModule = async (name) => {
     if (opts.js?.[name]) return opts.js[name];
@@ -771,7 +781,9 @@ export async function start(wasm, opts = {}) {
     if (imp.kind !== "function") continue;
     let have;
     if (imp.module === "wasi_snapshot_preview1") have = wasi[imp.name];
+    // jspi {
     else if (jspi && imp.module === "dx" && imp.name === "park") have = new WebAssembly.Suspending(jspiPark);
+    // jspi }
     else if (imp.module === "deox_js") {
       have = imp.name.startsWith("take_") ? take : imp.name.startsWith("resolve_") ? resolve : deoxJS[imp.name];
       const sig = sigs.get(imp.module + "\t" + imp.name);
@@ -854,6 +866,7 @@ export async function start(wasm, opts = {}) {
   const done = (async () => {
     let code = 0;
     try {
+      // jspi {
       if (jspi) {
         // The page drives the scheduler: each turn, the next ready task
         // is resumed from its park, or started, and the loop waits until
@@ -899,6 +912,7 @@ export async function start(wasm, opts = {}) {
           for (const [id, len] of settled.splice(0)) ex.dx_web_settle(id, len);
         }
       }
+      // jspi }
       if (typeof ex.dx_web_start === "function") {
         // The scheduler's idle is the page's: it returns the nanoseconds
         // to wait, or -1 to wait on a fetch alone, and ends the program

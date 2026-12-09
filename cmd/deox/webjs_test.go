@@ -33,8 +33,8 @@ func TestWebJSComments(t *testing.T) {
 		host  string
 		ui    string
 	}{
-		{"deox web", nil, jsstrip.Strip(cgen.WebHost()), jsstrip.Strip(string(ui))},
-		{"deox web -g", []string{"-g"}, cgen.WebHost(), string(ui)},
+		{"deox web", nil, jsstrip.Strip(cgen.WebHostFor(false)), jsstrip.Strip(string(ui))},
+		{"deox web -g", []string{"-g"}, cgen.WebHostFor(false), string(ui)},
 	} {
 		out := filepath.Join(dir, c.name)
 		args := append(append([]string{"web"}, c.flags...), "-o", out, src)
