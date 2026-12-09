@@ -92,8 +92,8 @@ extern "c" fn SSL_set_connect_state(ssl: *mut SSL)
 extern "c" fn SSL_set_accept_state(ssl: *mut SSL)
 // SSL_set_tlsext_host_name is a macro over this.
 extern "c" fn SSL_ctrl(ssl: *mut SSL, cmd: ffi.c_int, larg: ffi.c_long, parg: *ffi.c_void) -> ffi.c_long
-extern "c" fn SSL_set1_host(ssl: *mut SSL, name: *ffi.c_char) -> ffi.c_int
-extern "c" fn SSL_set_hostflags(ssl: *mut SSL, flags: ffi.c_uint)
+extern "c" fn X509_VERIFY_PARAM_set1_host(param: *mut X509_VERIFY_PARAM, name: *ffi.c_char, len: ffi.c_size_t) -> ffi.c_int
+extern "c" fn X509_VERIFY_PARAM_set_hostflags(param: *mut X509_VERIFY_PARAM, flags: ffi.c_uint)
 extern "c" fn SSL_get0_param(ssl: *mut SSL) -> *mut X509_VERIFY_PARAM
 extern "c" fn X509_VERIFY_PARAM_set_time(param: *mut X509_VERIFY_PARAM, at: ffi.c_time_t)
 extern "c" fn X509_VERIFY_PARAM_set1_ip_asc(param: *mut X509_VERIFY_PARAM, ip: *ffi.c_char) -> ffi.c_int
@@ -156,6 +156,9 @@ let ssl_verify_peer = 1
 let ssl_verify_fail_if_no_peer_cert = 2
 
 let ssl_ctrl_set_tlsext_hostname = 55
+// X509_V_ERR_HOSTNAME_MISMATCH, the verify code of a name the
+// certificate does not carry.
+let x509_v_err_hostname_mismatch = 62
 let ssl_ctrl_set_min_proto_version = 123
 // SSL_CTX_set1_groups_list and SSL_get_negotiated_group are macros
 // over these.
@@ -695,6 +698,23 @@ fn is_ip(name: string) -> bool {
     return true
 }
 
+// Whether name, a DNS name as it is asked about, is written as a host
+// name can be: letters, digits, '-', '_' and '.'. A wildcard is a
+// certificate's pattern and never a name asked about, and a byte
+// outside these is in no valid certificate's names. OpenSSL 4 refuses
+// such a name where it is set, and 3 would compare it as written and
+// might find it among a certificate's names, the pattern
+// "*.example.com" its own: std refuses it itself, as a name mismatch,
+// for one answer on both (#1484). What passes, OpenSSL judges.
+// crypto/x509 has the same (host_shaped there).
+fn host_shaped(name: string) -> bool {
+    for i in 0..name.len() {
+        let b = name[i]
+        if !((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_' || b == '.') { return false }
+    }
+    return true
+}
+
 // The name as it is sent and the certificate is asked about it: an
 // IPv6 address comes out of the brackets a URL or a "host:port" keeps
 // it in, and a fully qualified name loses its one trailing dot, which
@@ -710,6 +730,12 @@ fn bare_name(name: string) -> string {
 
 fn attach(ctx: Context, conn: net.Conn, given_name: string) -> Conn! {
     let server_name = bare_name(given_name)
+    if strings.starts_with(server_name, ".") {
+        // OpenSSL reads ".example.com" as any name under example.com, a
+        // certificate for evil.example.com one of them, and a server
+        // name has no leading dot either (#1484).
+        return Err(Config(detail: f"server name {given_name} begins with a dot, which a host name does not; OpenSSL would take it for any name under the rest"))
+    }
     let ssl = new_ssl(ctx.inner.ctx)?
     let buf = scratch() or return Err(Config(detail: "out of memory"))
     // The time the peer's certificate is checked at, read here: left
@@ -743,9 +769,21 @@ fn attach(ctx: Context, conn: net.Conn, given_name: string) -> Conn! {
                     return Err(config_error(f"server name {server_name}"))
                 }
                 if ctx.inner.verify {
-                    SSL_set_hostflags(ssl.raw, x509_check_flag_no_partial_wildcards as ffi.c_uint)
-                    if SSL_set1_host(ssl.raw, name.ptr()) != 1 as ffi.c_int {
-                        return Err(config_error(f"server name {server_name}"))
+                    // Through the SSL's verify parameters, as an address
+                    // is: SSL_set1_host is deprecated in OpenSSL 4.0.
+                    // OpenSSL 4 refuses a name no certificate can carry
+                    // ("[localhost]", "a..b") where it is set, which 3
+                    // took and refused at the handshake as a hostname
+                    // mismatch: the same error either way (#1484), and
+                    // OpenSSL stays the judge of what a name is.
+                    if !host_shaped(server_name) {
+                        return Err(Certificate(reason: ffi.from_cstring(X509_verify_cert_error_string(x509_v_err_hostname_mismatch as ffi.c_long))))
+                    }
+                    let param = SSL_get0_param(ssl.raw)
+                    X509_VERIFY_PARAM_set_hostflags(param, x509_check_flag_no_partial_wildcards as ffi.c_uint)
+                    if X509_VERIFY_PARAM_set1_host(param, name.ptr(), server_name.len() as ffi.c_size_t) != 1 as ffi.c_int {
+                        discard drain_errors()
+                        return Err(Certificate(reason: ffi.from_cstring(X509_verify_cert_error_string(x509_v_err_hostname_mismatch as ffi.c_long))))
                     }
                 }
             }
@@ -758,8 +796,10 @@ fn attach(ctx: Context, conn: net.Conn, given_name: string) -> Conn! {
 /// chain is verified against the context's roots and server_name
 /// against its certificate, and server_name is sent so the server can
 /// pick one (an IP address is verified and not sent; an IPv6 one may
-/// be in brackets, "[::1]", or not). conn's stop
-/// channel, if it has one, ends the handshake.
+/// be in brackets, "[::1]", or not). A server_name that begins with a
+/// dot is a Config error: OpenSSL would read ".example.com" as any name
+/// under example.com. conn's stop channel, if it has one, ends the
+/// handshake.
 pub fn (ctx: Context) client(conn: net.Conn, server_name: string) -> Conn! {
     if ctx.inner.server { return Err(Config(detail: "a server's context cannot make a client")) }
     let mut c = attach(ctx, conn, server_name)?

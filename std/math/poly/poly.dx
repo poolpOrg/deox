@@ -109,7 +109,7 @@ pub fn (p: Poly[T]) coeff(i: int) -> T {
 }
 
 /// The coefficients, the constant term first.
-pub fn (p: Poly[T]) coeffs() -> borrow []T => p.cs[..]
+pub fn (p: Poly[T]) coeffs() -> []T => p.cs[..]
 
 /// The leading coefficient, zero for the zero polynomial.
 pub fn (p: Poly[T]) lead() -> T {

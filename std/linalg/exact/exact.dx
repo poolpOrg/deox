@@ -141,7 +141,7 @@ pub fn (m: mut Matrix[T]) set(i: int, j: int, x: T) {
 }
 
 /// The entries, row by row.
-pub fn (m: Matrix[T]) entries() -> borrow []T => m.es[..]
+pub fn (m: Matrix[T]) entries() -> []T => m.es[..]
 
 /// Row i, as a 1 x cols matrix.
 pub fn (m: Matrix[T]) row(i: int) -> Matrix[T] {

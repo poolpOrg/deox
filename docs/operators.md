@@ -217,7 +217,7 @@ built-in collections only; a user index is a call, and the `assert` in
 it stays unless the C compiler, after `@inline`, finds it proven. Both
 methods take the same index types and give the same `E`, and a type
 with `index_mut` must have `index`. `index` may return any borrow,
-`-> borrow []float` among them, so `m[i]` can be a row and `m[i][j]` an
+`-> []float` among them, so `m[i]` can be a row and `m[i][j]` an
 element of it.
 
 ## Generic code over numbers
@@ -368,7 +368,7 @@ Each step stands alone, with its own test:
    checker knows from the assignment's target) are each refused, and
    `cannot index` on a type with no `index` names the method to
    declare. Tested by ok/operators.dx under both backends, with
-   `trace`, a `Grid` whose `index` returns a row `-> borrow []float`
+   `trace`, a `Grid` whose `index` returns a row `-> []float`
    indexed again, an element that owns its bytes, and indices that
    print to show the order; and by err/operators.dx, where a borrow of
    `names[0]` held while `names` is moved is refused. SPEC §3.1 and

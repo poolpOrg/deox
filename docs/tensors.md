@@ -147,7 +147,7 @@ println(f"{y.shape_text()} {y.at([1, 0])}")   // [2, 2] 7.5
   `t.slice(...)` copy, and `t.reshape([...])` takes the tensor by `own`
   and moves its buffer, so it is free. ggml and llama2.c work this way,
   the kernels are simpler for it, and a view is what the borrow rules
-  already have: `t.row(i)` is a `borrow []T` over the last axis, and
+  already have: `t.row(i)` is a `[]T` over the last axis, and
   `t.data()` and `t.data_mut()` the whole buffer, so a kernel is
   written over slices with the bounds proofs of §2.6.
 - **Broadcasting, by NumPy's rule** (step 10, below): `a + b` on a

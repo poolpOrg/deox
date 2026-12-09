@@ -1,0 +1,66 @@
+// An associated type takes a bound (#1441): on the interface, `type
+// Failure: Error`, which every implementer's binding meets and every
+// generic body has, or at a function, `where S.Failure: Error`, for an
+// interface whose associated type has none. ? boxes an S.Failure into
+// Error, and a method of the bound is called on one.
+
+interface Fetcher {
+    type Failure: Error
+
+    fn fetch(url: string) -> Result[string, Failure]
+}
+
+interface Loose {
+    type Failure
+
+    fn get(url: string) -> Result[string, Failure]
+}
+
+struct Oops {
+    url: string
+}
+
+fn (o: Oops) message() -> string => f"no {o.url}"
+
+struct Site { }
+
+fn (s: Site) fetch(url: string) -> Result[string, Oops] {
+    if url == "/" => return Ok("home")
+    return Err(Oops{ url: url })
+}
+
+fn (s: Site) get(url: string) -> Result[string, Oops] => s.fetch(url)
+
+// The interface's bound: ? boxes the failure, with no second parameter.
+fn read[S: Fetcher](s: S, url: string) -> Result[string, Error] {
+    let body = s.fetch(url)?
+    return Ok(body)
+}
+
+// A method of the bound, called on an S.Failure.
+fn why[S: Fetcher](s: S, url: string) -> string {
+    return match s.fetch(url) {
+        Ok(body) => body
+        Err(e)   => e.message()
+    }
+}
+
+// The function's own bound on an associated type that has none.
+fn read_loose[S: Loose](s: S, url: string) -> Result[string, Error] where S.Failure: Error {
+    return Ok(s.get(url)?)
+}
+
+fn show(r: Result[string, Error]) {
+    match r {
+        Ok(body) => println(body)
+        Err(e)   => println(f"error: {e.message()}")
+    }
+}
+
+fn main() {
+    let s = Site{}
+    show(read(s, "/"))
+    show(read(s, "/x"))
+    println(why(s, "/y"))
+    show(read_loose(s, "/z"))
+}

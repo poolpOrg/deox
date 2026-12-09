@@ -169,7 +169,7 @@ pub fn stack[T: numeric](ts: []Tensor[T], axis: int) -> Tensor[T] {
 // --- Shape and elements ---------------------------------------------
 
 /// The size of each axis; its length is the rank.
-pub fn (t: Tensor[T]) shape() -> borrow []int => t.dims[..]
+pub fn (t: Tensor[T]) shape() -> []int => t.dims[..]
 
 /// The shape as text, "[2, 3]".
 pub fn (t: Tensor[T]) shape_text() -> string => shape_string(t.dims[..])
@@ -181,7 +181,7 @@ pub fn (t: Tensor[T]) rank() -> int => t.dims.len()
 pub fn (t: Tensor[T]) len() -> int => t.elems.len()
 
 /// The elements, in row-major order.
-pub fn (t: Tensor[T]) data() -> borrow []T => t.elems[..]
+pub fn (t: Tensor[T]) data() -> []T => t.elems[..]
 
 /// The elements, moved out as a list in row-major order; from_list
 /// moves them back.
@@ -203,7 +203,7 @@ pub fn (t: mut Tensor[T]) set(index: []int, x: T) {
 /// Row i over the last axis: the elements whose indices but the last
 /// make the i-th index of the leading axes in row-major order. For a
 /// matrix it is row i. Panics on a scalar and when i is out of range.
-pub fn (t: Tensor[T]) row(i: int) -> borrow []T {
+pub fn (t: Tensor[T]) row(i: int) -> []T {
     if t.dims.len() == 0 {
         panic("row of a scalar, a tensor of rank 0: it has no rows")
     }

@@ -1,0 +1,14 @@
+// An associated type with a bound (#1441), and a where that bounds one,
+// keep what is written.
+
+interface Fetcher {
+    type Failure:Error  /// Why a fetch failed.
+    type Body
+    fn fetch(url: string) -> Result[Body, Failure]
+}
+
+interface Both { type Item:   Formattable+copyable }
+
+fn read[S: Fetcher](s: S, url: string) -> Result[S.Body, Error] where S.Failure:Error {
+    return Ok(s.fetch(url)?)
+}

@@ -562,16 +562,14 @@ pub fn (r: Response) produce(stop: chan ()) -> string?! {
 ///
 /// A Sender is a bound, not a value: a library takes [S: http.Sender]
 /// and is compiled for each client it is given, so there is no list of
-/// mixed clients. An associated type takes no bound today, so a
-/// function that boxes the failure with ? names it as a second type
-/// parameter:
+/// mixed clients. Failure is an Error, so ? boxes it:
 ///
-///     fn status[S: http.Sender, E: Error](s: S, url: string) -> Result[int, Error] where S.Failure == E {
+///     fn status[S: http.Sender](s: S, url: string) -> Result[int, Error] {
 ///         let resp = s.send(http.request("GET", url, "")?)?
 ///         return Ok(resp.status)
 ///     }
 pub interface Sender {
-    type Failure  /// Why a request failed: the client's own error type.
+    type Failure: prelude.Error  /// Why a request failed: the client's own error type, which is an Error.
 
     /// Sends req and returns its response, or why it failed.
     fn send(req: own Request) -> Result[Response, Failure]

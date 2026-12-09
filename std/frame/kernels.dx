@@ -51,9 +51,9 @@ fn column_of(name: string, kind: Type, buf: Buf, valid: List[u64], n: int, nulls
     return Column{ name: name, kind: kind, buf: ref b, start: 0, len: n, nulls: nulls }
 }
 
-fn (c: Column) ints_view() -> borrow []i64 => c.buf.ints[c.start..c.start + c.len]
+fn (c: Column) ints_view() -> []i64 => c.buf.ints[c.start..c.start + c.len]
 
-fn (c: Column) floats_view() -> borrow []float => c.buf.floats[c.start..c.start + c.len]
+fn (c: Column) floats_view() -> []float => c.buf.floats[c.start..c.start + c.len]
 
 // x op y on one row, None on overflow.
 fn int_lane(op: Op, x: i64, y: i64) -> i64? {

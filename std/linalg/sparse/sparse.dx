@@ -122,13 +122,13 @@ pub fn (a: Csr[T]) nnz() -> int => a.val.len()
 
 /// Where each row starts in indices() and values(), and after the last
 /// row the number of elements.
-pub fn (a: Csr[T]) indptr() -> borrow []int => a.ptr[..]
+pub fn (a: Csr[T]) indptr() -> []int => a.ptr[..]
 
 /// The column of each element, row after row, sorted within a row.
-pub fn (a: Csr[T]) indices() -> borrow []u32 => a.idx[..]
+pub fn (a: Csr[T]) indices() -> []u32 => a.idx[..]
 
 /// The elements, row after row.
-pub fn (a: Csr[T]) values() -> borrow []T => a.val[..]
+pub fn (a: Csr[T]) values() -> []T => a.val[..]
 
 /// The element at row i and column j, zero if none is stored. Panics
 /// outside the matrix.
@@ -276,14 +276,14 @@ pub fn (a: Csc[T]) nnz() -> int => a.val.len()
 
 /// Where each column starts in indices() and values(), and after the
 /// last column the number of elements.
-pub fn (a: Csc[T]) indptr() -> borrow []int => a.ptr[..]
+pub fn (a: Csc[T]) indptr() -> []int => a.ptr[..]
 
 /// The row of each element, column after column, sorted within a
 /// column.
-pub fn (a: Csc[T]) indices() -> borrow []u32 => a.idx[..]
+pub fn (a: Csc[T]) indices() -> []u32 => a.idx[..]
 
 /// The elements, column after column.
-pub fn (a: Csc[T]) values() -> borrow []T => a.val[..]
+pub fn (a: Csc[T]) values() -> []T => a.val[..]
 
 /// The element at row i and column j, zero if none is stored. Panics
 /// outside the matrix.

@@ -521,10 +521,17 @@ pub interface Iterator {
     fn next(mut) -> Option[Item]
 }
 
+pub interface Sender {
+    type Failure: Error                  // a bound each implementer's Failure meets
+    fn send(req: own Request) -> Result[Response, Failure]
+}
+
 struct Circle : Shape { r: float }       // optional claim; compiler checks it
 
 pub fn largest[T: Shape](xs: []T) -> T?
 pub fn collect[I, T](it: I) -> List[T] where I: Iterator, I.Item == T
+fn status[S: Sender](s: S) -> Result[int, Error]     // ? boxes an S.Failure: it is an Error
+fn show[I: Iterator](it: I) where I.Item: Formattable  // a bound this function alone asks
 fn zeroed[N: int]() -> [N]u8             // N is also an int in the body: for i in 0..N
 fn mean[U: unit](xs: []float[U]) -> float[U] // U is a unit in the body, inferred by matching (SPEC §3.3)
 let v = mean[m / s](vs)                  // a unit argument written out: names, *, /, 1

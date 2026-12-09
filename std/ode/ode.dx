@@ -188,10 +188,10 @@ pub fn (s: Solution) dim() -> int => s.n
 pub fn (s: Solution) t(i: int) -> float => s.ts[i]
 
 /// The state at the i-th time.
-pub fn (s: Solution) y(i: int) -> borrow []float => s.ys[i * s.n..(i + 1) * s.n]
+pub fn (s: Solution) y(i: int) -> []float => s.ys[i * s.n..(i + 1) * s.n]
 
 /// The state at the last time.
-pub fn (s: Solution) last() -> borrow []float {
+pub fn (s: Solution) last() -> []float {
     let i = s.ts.len() - 1
     return s.ys[i * s.n..(i + 1) * s.n]
 }
@@ -627,7 +627,7 @@ pub fn stepper_jac(
 pub fn (s: Stepper) t() -> float => s.c.t
 
 /// The state at the time reached.
-pub fn (s: Stepper) y() -> borrow []float => s.c.y[..]
+pub fn (s: Stepper) y() -> []float => s.c.y[..]
 
 /// Whether the stepper has reached the end of its span.
 pub fn (s: Stepper) done() -> bool => s.c.dir * (s.c.t - s.c.t_bound) >= 0.0

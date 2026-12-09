@@ -5,7 +5,7 @@ fn first(xs: []string) -> string {
     return xs[0]
 }
 
-fn tail(xs: []string) -> borrow []string {
+fn tail(xs: []string) -> []string {
     return xs[1..]
 }
 
@@ -14,9 +14,9 @@ fn made(xs: []string) -> borrow string {
     return own_one[0]  // ERROR "a borrowed result must derive from parameter xs, and this derives from own_one"
 }
 
-fn made_slice(xs: []string) -> borrow []string {
+fn made_slice(xs: []string) -> []string {
     let own_one = ["mine"]
-    return own_one[..]  // ERROR "a borrowed result must derive from parameter xs, and this derives from own_one"
+    return own_one[..]  // ERROR "a slice of own_one, made in this function, does not outlive it; return a List, or a slice of xs"
 }
 
 fn other(a: []string, b: []string) -> borrow string from b {
@@ -33,7 +33,7 @@ fn which(a: []string, b: []string) -> borrow string {  // ERROR "which returns a
 
 // A slice held in a local borrows what it was given: returned, it
 // derives from that, the parameter or something else.
-fn held(xs: []string) -> borrow []string {
+fn held(xs: []string) -> []string {
     let rest = xs[1..]
     return rest
 }

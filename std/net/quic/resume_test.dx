@@ -593,8 +593,11 @@ fn trusting(root: x509.Certificate, name: string, verify_at: int, store: Tickets
     let mut c = ticket_client(p, "www.example.test", h3(), tickets())
     assert(c.offered == None, "no ticket to offer")
     let hello = hello_of(&c)
-    assert(strings.contains(hello, "\x00\x2d\x00\x02\x01\x01"), "psk_key_exchange_modes of psk_dhe_ke")
-    assert(!strings.contains(hello, "\x00\x29"), "no pre_shared_key")
+    // Read from the hello's extensions: its random and its key shares
+    // may hold any two bytes, a pre_shared_key's kind among them.
+    let parsed = read_client_hello(hello[4..]) or panic("the ClientHello")
+    assert(find_ext(parsed.exts, ext_psk_modes) == Some("\x01\x01"), "psk_key_exchange_modes of psk_dhe_ke")
+    assert(find_ext(parsed.exts, ext_pre_shared_key) == None, "no pre_shared_key")
 }
 
 // A first ClientHello of c with its psk_key_exchange_modes made ext

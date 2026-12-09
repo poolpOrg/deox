@@ -18,7 +18,8 @@ import (
 // change, a field is read, or the change is after the loop; those of
 // testdata/explain/rmwcopy.dx that are read, changed and written back
 // in one loop, and none written back after it or elsewhere; a program that
-// makes none; one that does not check; and the usage.
+// makes none; a stored closure that changes its own copy of a
+// capture; one that does not check; and the usage.
 func TestExplain(t *testing.T) {
 	cache := t.TempDir()
 	for _, name := range []string{"copies", "inferred", "loopcopy", "rmwcopy"} {
@@ -41,6 +42,12 @@ func TestExplain(t *testing.T) {
 	write("none.dx", "fn size(xs: List[string]) -> int => xs.len()\n\nfn main() {\n    let xs = [f\"a{1}\"]\n    let n = size(xs)\n    let ys = xs\n    println(f\"{n} {ys.len()}\")\n}\n")
 	if out, errs, code := cli(t, cache, dir, "", "explain", "none.dx"); code != 0 || out != "nothing is decided that the source does not write\n" {
 		t.Errorf("deox explain none.dx: exit %d\n%s%s", code, out, errs)
+	}
+	// A stored closure that changes its own copy, never read outside
+	// after it (#1416): allowed, and listed.
+	write("tick.dx", "fn main() {\n    let mut count = 0\n    let mut tick = fn() -> int {\n        count += 1\n        return count\n    }\n    println(f\"{tick()} {tick()}\")\n}\n")
+	if out, errs, code := cli(t, cache, dir, "", "explain", "tick.dx"); code != 0 || !strings.Contains(out, "tick.dx:3:20: this closure changes its own copy of count, of type int: it is stored, not passed to a borrowed parameter, so the change is not seen outside it") {
+		t.Errorf("deox explain tick.dx: exit %d\n%s%s", code, out, errs)
 	}
 	write("bad.dx", "fn main() {\n    println(nowhere)\n}\n")
 	if out, errs, code := cli(t, cache, dir, "", "explain", "bad.dx"); code != 1 || out != "" || !strings.Contains(errs, "undefined: nowhere") {

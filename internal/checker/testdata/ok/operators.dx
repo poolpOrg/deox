@@ -157,7 +157,7 @@ struct Grid {
     data: List[float]
 }
 
-fn (g: Grid) index(i: int) -> borrow []float => g.data[i * g.cols..(i + 1) * g.cols]
+fn (g: Grid) index(i: int) -> []float => g.data[i * g.cols..(i + 1) * g.cols]
 
 // An element that owns its bytes is borrowed, not copied.
 struct Names {
