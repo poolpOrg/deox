@@ -255,7 +255,7 @@ type Info struct {
 	// points to; OpCalls keeps the index call for the reads.
 	IndexMuts map[*ast.IndexExpr]*ast.CallExpr
 	// PlaceReturns are the values returned by an index_mut, which
-	// returns -> borrow mut E: the backends return the place's address.
+	// returns -> mut E: the backends return the place's address.
 	PlaceReturns map[ast.Expr]bool
 	// Effects records what each function keeps (docs/effects.md):
 	// inferred over its package's call graph for a function with a

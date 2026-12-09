@@ -13,7 +13,6 @@ SYNTAX.md: type Pair = (int, string)
 SYNTAX.md: int  float       // the defaults: 64 bits on every target; every length and index is an int
 SYNTAX.md: [int][1, 2, 3]            // List[int]
 SYNTAX.md: fn length(s: string) -> int               // reads s
-SYNTAX.md: fn (l: List[T]) get(i: int) -> T?         // a copy of the element, in practice a count
 SYNTAX.md: fn connect(addr: string, timeout: Duration = 30 * time.second, retries: int = 3) -> Result[Conn, Error]
 SYNTAX.md: fn join(first: string, rest: ..string) -> string { for part in rest { ... } }
 SYNTAX.md: fn show(x: Named) -> string            // borrows an interface value

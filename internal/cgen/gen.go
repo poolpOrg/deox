@@ -2506,7 +2506,7 @@ func (g *Gen) instance(fn *types.Func, binds map[*types.TypeParam]types.Type) *f
 	inst := &fnInst{fn: fn, binds: binds, name: g.uniqueName(base)}
 	inst.sig = types.Subst(fn.Sig, binds).(*types.Signature)
 	if inst.sig.ResultMut {
-		// index_mut's -> borrow mut E is the address of the place it
+		// index_mut's -> mut E is the address of the place it
 		// returns, a raw pointer to both backends (docs/operators.md).
 		s := *inst.sig
 		s.Result = &types.Ptr{Elem: s.Result, Mut: true}

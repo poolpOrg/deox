@@ -285,7 +285,8 @@ module.exports = grammar({
         ),
       ),
       field('parameters', $.parameters),
-      optional(seq('->', optional($.borrow_modifier), field('result', $._type))),
+      // -> mut E is index_mut's place; -> borrow T is the type borrow T.
+      optional(seq('->', optional('mut'), field('result', $._type))),
       optional($.from_clause),
       optional($.where_clause),
       optional(choice(
@@ -333,8 +334,6 @@ module.exports = grammar({
 
     // The C variadic part of an extern function.
     variadic_marker: _ => '...',
-
-    borrow_modifier: _ => prec(1, seq('borrow', optional('mut'))),
 
     from_clause: $ => seq('from', field('source', $.identifier)),
 
