@@ -13,7 +13,7 @@ fn longest(ws: []Word) -> Word {
     return ws[best]
 }
 
-fn tail(xs: []string) -> borrow []string => xs[1..]
+fn tail(xs: []string) -> []string => xs[1..]
 
 fn pick(a: []string, b: []string, i: int) -> string => b[i]
 
@@ -21,9 +21,9 @@ fn name_of(ws: []Word, i: int) -> string => ws[i].text
 
 fn first_int(xs: []int) -> borrow int => xs[0]
 
-fn whole(xs: []string) -> borrow []string => xs
+fn whole(xs: []string) -> []string => xs
 
-fn middle(xs: []string) -> borrow []string => tail(xs)[..1]
+fn middle(xs: []string) -> []string => tail(xs)[..1]
 
 fn main() {
     let xs = ["a", "bb", "c"]

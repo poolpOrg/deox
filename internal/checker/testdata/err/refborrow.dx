@@ -20,15 +20,15 @@ struct Live {
     buf: ref mut Buf
 }
 
-fn (v: View) values() -> borrow []i64 {
+fn (v: View) values() -> []i64 {
     return v.buf.values[v.start..]
 }
 
-fn (s: Shelf) first() -> borrow []i64 {
+fn (s: Shelf) first() -> []i64 {
     return s.views[0].buf.values[..]
 }
 
-fn (l: Live) values() -> borrow []i64 {
+fn (l: Live) values() -> []i64 {
     return l.buf.values[..]  // ERROR "a borrowed result must derive from parameter l, and this derives from a value made here"
 }
 

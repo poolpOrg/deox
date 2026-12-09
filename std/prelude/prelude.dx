@@ -561,7 +561,7 @@ pub fn string.with_capacity(n: int) -> string {
 @noblock @builtin pub fn (b: mut string) remove_front(n: int)
 /// The bytes as a slice, without a copy. The slice borrows the string:
 /// nothing can be pushed while it is in use.
-@noalloc @nopanic @noblock @realtime @builtin pub fn (b: string) as_bytes() -> borrow []u8
+@noalloc @nopanic @noblock @realtime @builtin pub fn (b: string) as_bytes() -> []u8
 
 /// A set of values, kept in a Map with unit values.
 pub struct Set[T: hashable + equatable] {

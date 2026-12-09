@@ -684,7 +684,7 @@ fn (g: Tape[B]) rule(i: int, d: B.Array) -> List[(int, B.Array)]! {
 }
 
 // The shape without its leading axes of 1.
-fn unpadded(shape: []int) -> borrow []int {
+fn unpadded(shape: []int) -> []int {
     let mut i: int = 0
     while i < shape.len() && shape[i] == 1 { i += 1 }
     return shape[i..]

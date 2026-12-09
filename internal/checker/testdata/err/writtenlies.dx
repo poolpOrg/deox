@@ -50,7 +50,7 @@ fn label_of[T](b: Box[T]) -> borrow string => b.label
 fn (b: Box[T]) label() -> borrow string => b.label
 
 // Allowed: a slice.
-fn tail(xs: []string) -> borrow []string => xs[1..]
+fn tail(xs: []string) -> []string => xs[1..]
 
 // Allowed: what an arena made; `borrow Node` is a type.
 fn leftmost(n: borrow Node) -> borrow Node {

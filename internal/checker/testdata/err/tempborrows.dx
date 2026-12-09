@@ -11,9 +11,9 @@ fn arr() -> [4]u8 => [4]u8{ 1, 2, 3, 4 }
 
 fn list() -> List[int] => [int][1, 2, 3]
 
-fn firsts(a: List[int]) -> borrow []int => a[0..2]
+fn firsts(a: List[int]) -> []int => a[0..2]
 
-fn firstb(a: [4]u8) -> borrow []u8 => a[0..2]  // ERROR "returns a borrow but has no borrowed parameter"
+fn firstb(a: [4]u8) -> []u8 => a[0..2]  // ERROR "firstb returns a slice, which views what it is given, and it borrows nothing"
 
 fn main() {
     let s = arr()[0..2]     // ERROR "borrows a temporary that is destroyed at the end of the statement"

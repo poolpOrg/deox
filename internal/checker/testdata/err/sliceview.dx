@@ -25,9 +25,9 @@ fn ints(n: int) -> List[int] {
     return xs
 }
 
-fn (b: Box) view() -> borrow []int { return b.items[..] }
+fn (b: Box) view() -> []int { return b.items[..] }
 
-fn tail(xs: []int) -> borrow []int { return xs[1..] }
+fn tail(xs: []int) -> []int { return xs[1..] }
 
 fn grow(xs: mut List[int]) { xs.push(1) }
 
@@ -35,17 +35,17 @@ fn eat(xs: List[int]) { discard xs }
 
 fn pick[T](a: T, b: T) -> borrow T from a { return a }
 
-fn owned() -> []int {  // ERROR "declare it '-> borrow []int'"
+fn owned() -> []int {  // ERROR "owned returns a slice, which views what it is given, and it borrows nothing: return a List"
     let xs = ints(4)
-    return xs[..]  // ERROR "cannot return a borrow as an owned value"
+    return xs[..]
 }
 
-fn of_a_local(n: int) -> borrow []int {  // ERROR "has no borrowed parameter to borrow from"
+fn of_a_local(n: int) -> []int {  // ERROR "of_a_local returns a slice, which views what it is given, and it borrows nothing"
     let xs = ints(n)
     return xs[..]
 }
 
-fn not_from_it(a: []int) -> borrow []int {
+fn not_from_it(a: []int) -> []int {
     let ys = ints(3)
     let mut s = a
     s = ys[..]
@@ -154,7 +154,7 @@ fn spawned() {
 
 fn from_closure() {
     let xs = ints(4)
-    let f = fn(v: []int) -> []int { return v[1..] }  // ERROR "cannot return a borrow of parameter v as an owned value"
+    let f = fn(v: []int) -> []int { return v[1..] }  // ERROR "a closure's result cannot be a slice"
     println(f"{f(xs[..]).len()}")
 }
 

@@ -22,7 +22,7 @@ fn sum(xs: []int) -> int {
 }
 
 // A borrowed result may derive from a slice parameter.
-fn tail(xs: []int) -> borrow []int => xs[1..]
+fn tail(xs: []int) -> []int => xs[1..]
 
 fn shorter(a: []int, b: []int) -> borrow []int from a {
     if a.len() < b.len() { return a }
@@ -30,7 +30,7 @@ fn shorter(a: []int, b: []int) -> borrow []int from a {
 }
 
 // A slice variable may be narrowed, in a loop too: it views nothing new.
-fn trim(a: []int) -> borrow []int {
+fn trim(a: []int) -> []int {
     let mut s = a
     while s.len() > 0 && s[0] == 0 { s = s[1..] }
     return s

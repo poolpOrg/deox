@@ -1,0 +1,67 @@
+// A slice result, -> []T (#608 step 11, part 4): it views a borrowed
+// parameter, and the caller holds it as a slice local. A slice of what
+// the function made does not outlive it, and `borrow` is not written:
+// the type says it.
+
+struct Column {
+    buf: List[float]
+    n: int
+}
+
+fn ints(n: int) -> List[int] {
+    let mut xs = [int][]
+    for i in 0..n { xs.push(i) }
+    return xs
+}
+
+fn (c: Column) values() -> []float => c.buf[..c.n]
+
+fn tail(xs: []int) -> []int => xs[1..]
+
+fn made(xs: []int) -> []int {
+    let mine = ints(3)
+    return mine[..]  // ERROR "a slice of mine, made in this function, does not outlive it; return a List, or a slice of xs"
+}
+
+fn nothing_given(n: int) -> []int {  // ERROR "nothing_given returns a slice, which views what it is given, and it borrows nothing: return a List"
+    let xs = ints(n)
+    return xs[..]
+}
+
+fn which(a: []int, b: []int) -> []int {  // ERROR "which returns a slice and borrows a and b; say which it views with '-> borrow []int from a'"
+    return a
+}
+
+fn written(xs: []int) -> borrow []int => xs[..1]  // ERROR "a slice result is a borrow by its type: write -> []int"
+
+fn (c: Column) written_too() -> borrow []float {  // ERROR "a slice result is a borrow by its type: write -> []float"
+    return c.buf[..]
+}
+
+// A mut parameter or receiver is lent to change: a slice of it would
+// let the caller change it while the slice views it.
+fn grow_view(xs: mut List[int]) -> []int {  // ERROR "grow_view returns a slice, which views what the function borrows, and xs is lent to it mut"
+    xs.push(1)
+    return xs[..]
+}
+
+fn (c: mut Column) refill() -> []float {  // ERROR "refill returns a slice, which views what the function borrows, and c is lent to it mut"
+    c.buf.push(0.0)
+    return c.buf[..]
+}
+
+fn main() {
+    let rest = fn(xs: []int) -> []int => xs[1..]  // ERROR "a closure's result cannot be a slice"
+    let back = fn(xs: []int) -> []int {
+        if xs.len() == 0 { return xs }  // ERROR "a closure's result cannot be a slice"
+        return xs[1..]
+    }
+    let mut c = Column{ buf: [1.0, 2.0], n: 2 }
+    let v = c.values()
+    c.buf.push(3.0)  // ERROR "while"
+    println(f"{v.len()}")
+    let mut xs = ints(4)
+    let t = tail(xs)
+    xs.push(5)  // ERROR "while"
+    println(f"{t.len()}")
+}

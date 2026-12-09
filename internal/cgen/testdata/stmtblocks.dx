@@ -34,7 +34,7 @@ fn list(k: int) -> List[int] => [int][k, k + 1, k + 2]
 
 fn mk(n: int) -> Small => Small{ n: n }
 
-fn firsts(a: List[int]) -> borrow []int => a[0..2]
+fn firsts(a: List[int]) -> []int => a[0..2]
 
 fn shown(s: Shower) -> string => s.show()
 

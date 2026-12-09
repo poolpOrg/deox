@@ -1,12 +1,13 @@
 # Inferred borrowed results: a design sketch
 
-Status: parts 2, 3 and 6 done: a value result lies where its body
+Status: parts 2, 3, 4 and 6 done: a value result lies where its body
 says, with nothing written, a written `-> borrow T` the body says is
-refused (3b), and index_mut's result is `-> mut E` (6, below). It says what
-the step is, what the compiler does today, a rule for each kind of
-result that is written `-> borrow T` now, and the parts in order; four
-questions the tracker leaves open are listed at the end for the user,
-and parts 4 and 5 wait for their answers.
+refused (3b), a slice is a result, `-> []T` (4), and index_mut's result
+is `-> mut E` (6, below). It says what the step is, what the compiler
+does today, a rule for each kind of result that is written `-> borrow
+T` now, and the parts in order. The four questions at the end are
+answered: the user took (b) for questions 1 and 2 on 2026-12-09, and
+part 5 follows.
 
 Issue: [#608](https://github.com/poolpOrg/deox/issues/608).
 
@@ -159,15 +160,18 @@ function was given of arenas) is unchanged. Nothing is inferred here
 and nothing is removed from the source: this is the place the word
 `borrow` stays.
 
-### 4. A slice: open
+### 4. A slice: a result, (b)
 
-SPEC §2.9 says a slice "cannot be a field, an element, a type
-argument, a result or a package-level value". std has 32 functions
-that return one, all `pub`, most of them accessors of numeric code:
-`frame.Column.f64s() -> borrow []float`, `Tensor.shape() -> borrow
-[]int`, `Matrix.entries() -> borrow []T`, `string.as_bytes()`. Two
-ways to make the tree agree with the text, and they are not the same
-language:
+Decided (b), by the user on 2026-12-09, and done in part 4: a slice is
+a result, written `-> []T`.
+
+SPEC §2.9 said a slice "cannot be a field, an element, a type
+argument, a result or a package-level value". std had 32 functions
+that return one, all `pub`, most of them accessors of numeric code,
+written then `frame.Column.f64s() -> borrow []float`, `Tensor.shape()
+-> borrow []int`, `Matrix.entries() -> borrow []T`, `string.as_bytes()`.
+Two ways to make the tree agree with the text, and they are not the
+same language:
 
 - **(a) SPEC as written.** A slice is not a result. An accessor of a
   whole list returns the list, `-> List[float]`, a value that costs a
@@ -184,9 +188,11 @@ language:
   loses the word "result".
 
 (b) keeps every one of the 32 as it is used today and is the smaller
-change; (a) is the simpler language. Part 4 is one or the other.
+change; (a) is the simpler language.
 
-### 5. A resource, and a type parameter that may be one: open
+### 5. A resource, and a type parameter that may be one: lent, (b)
+
+Decided (b), by the user on 2026-12-09; part 5 builds it.
 
 `tar.Writer[W].sink() -> borrow W` lends the writer's destination, so
 that a caller can flush or inspect it. `W` may be a resource, which
@@ -387,6 +393,26 @@ needs a reason a slice may be lent and a file may not.
    nothing, SPEC's sentence. With (a): the 32 accessors rewritten and
    the refusal.
 
+   *Done, with (b).* A slice result is written `-> []T`: its type says
+   it views what the function borrows, so the signature reads it as
+   the borrowed result `-> borrow []T` was, for the receiver it
+   borrows or the one borrowed parameter, and a caller holds it as a
+   slice local, the source unchanged while it lives. `-> borrow []T`
+   is refused, with the fix that takes `borrow` out (deox fix), and the
+   tree's were taken out: std's 32 and the checker's and the C
+   backend's test programs, besides docs/operators.md. What it refuses:
+   a slice of a value the function made, "a slice of xs, made in this
+   function, does not outlive it; return a List, or a slice of p"; a
+   function that borrows nothing, "f returns a slice, which views what
+   it is given, and it borrows nothing: return a List"; and, with no
+   receiver, several borrowed parameters, which `-> borrow []T from p`
+   names until part 7 finds `p` in the body, as it does for every
+   `from`. A slice of a parameter lent `mut` is refused too, since the
+   caller could change it while the slice views it, and so is a
+   closure's slice result: a function value's result is a value. Tests: the checker's `ok/sliceresult.dx` and
+   `err/sliceresult.dx`, and `TestFixSliceResult` (cmd/deox), which
+   fixes a program and runs it to the same output.
+
 5. **Resources and type parameters, by the answer to question 2.**
 
 6. **`-> mut E`, and `borrow T` as a type in a result.** The parser
@@ -455,15 +481,18 @@ For the user, as one list:
 1. **May a slice be a result?** (a) no, as SPEC §2.9 says today, and
    std's 32 accessors return a `List` or take a function; (b) yes,
    with what it views inferred, and SPEC's sentence changes.
+   *Answered (b), 2026-12-09; part 4.*
 2. **May a function lend a resource it holds?** (a) no: it moves it
    out or lends it to a function for a call; (b) yes, inferred, as
    `-> borrow W` does today without the word; (c) only through a
-   `shared` handle, decided with step 12.
+   `shared` handle, decided with step 12. *Answered (b), 2026-12-09;
+   part 5.*
 3. **A generic function whose result is a part of its argument, of a
    type parameter `T`** (`OrderedMap.index`, `Rng.pick`): if 2 is
    (a), is it accepted for value instances and refused where an
    instance makes `T` a resource, or must its signature say something
-   (a bound that `T` is a value)?
+   (a bound that `T` is a value)? *Moot with 2 answered (b): the rule
+   is the same for every `T`.*
 4. **Is where a value result lies part of what `deox doc` shows?**
    This page says no (it changes cost, not meaning, and `deox
    explain` shows it); the alternative is a line in the doc, as for a
