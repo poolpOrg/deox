@@ -1,7 +1,7 @@
 # One HTTP client on a server and in a page: a design sketch
 
-Status: way A is being built: steps 1 and 2 of "How it would be
-built" are done, step 3 is not yet. It answers the second gap the web
+Status: built: way A, steps 1 to 3 of "How it would be built" are
+done. It answers the second gap the web
 persona's survey names, code that calls an HTTP API built once for a
 server and once for a page, with three ways to get there and a choice
 for the user, who chose A.
@@ -138,6 +138,36 @@ For A, the one recommended below:
    that runs against an httptest server under each, and in a page under
    node.
 
+   *Done.* `http.Sender` is an interface with an associated type, the
+   client's own error:
+
+       pub interface Sender {
+           type Failure
+           fn send(req: own Request) -> Result[Response, Failure]
+       }
+
+   - http.Client, https.Client and web.Client hold it as they are, with
+     http.Error, https.Error and web.Error as Failure: no client
+     changed, and no error lost its type.
+   - A library writes `[S: http.Sender, E: Error] ... where S.Failure
+     == E` to box the failure with `?`. An associated type takes no
+     bound today (neither `type Failure: Error` nor `where S.Failure:
+     Error`), so the error type is a second type parameter that Error
+     bounds.
+   - A caller that knows the client still matches its error through a
+     generic function that returns `S.Failure` as it is:
+     `Err(http.Error.Io(_))`, `Err(https.Error.Http(http.Error.Io(_)))`,
+     `Err(web.Error.Io(_))`.
+   - A Sender is a bound, not a value. `let s: http.Sender = c` passes
+     the checker today but stops the compiler (an interface with an
+     associated type as a value is not compiled), so there is no list
+     of mixed clients: a program that holds several takes each through
+     a generic function.
+   - Test: TestHTTPSender runs testdata/sender, one generic function,
+     with http.Client and https.Client against Go test servers on the
+     host and with web.Client in a page under node, and matches each
+     client's own error at a closed port.
+
 ## Choices for the user
 
 1. **Which way: A, B or C?** Recommended: **A**. It is https's
@@ -156,3 +186,13 @@ For A, the one recommended below:
    **`http.Sender`**, since https and web already have `send` with
    that signature, and an interface is what deox's generics take as a
    bound.
+
+   Built as recommended, with the error as an associated type (step 3).
+   Two shapes were ruled out:
+   - **A boxed error**, `send` returning `Result[Response, Error]`. No
+     client has that signature, so each would need a second method or
+     a changed `send`, and every caller would lose the typed error: a
+     match on `Timeout` or `Io`, and `is_cancelled`.
+   - **An adapter per package**, a function in http, https and web
+     turning its client into one shared type. That is three more
+     public functions for what the associated type gives with none.
