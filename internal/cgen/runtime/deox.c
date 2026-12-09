@@ -5382,15 +5382,27 @@ static bool dx_ends_in_number(const char *host) {
 }
 
 /* A host that ends in a number (dx_ends_in_number) is an IPv4 address
- * or malformed (#1457): EINVAL unless it is four decimal bytes, with
- * the one trailing dot a URL allows taken off here, in place. 0 for
- * any other host, which is a name. */
+ * or malformed (#1457): EINVAL unless it is four decimal bytes, each 0
+ * to 255 with no leading zero, with the one trailing dot a URL allows
+ * taken off here, in place. 0 for any other host, which is a name.
+ * Parsed here rather than by inet_pton, which bionic's lets take 01 as
+ * a byte and glibc's does not. */
 static int dx_check_ipv4_literal(char *host) {
 	if (!dx_ends_in_number(host)) return 0;
 	size_t n = strlen(host);
 	if (n > 0 && host[n - 1] == '.') host[n - 1] = 0;
-	unsigned char b[4];
-	return inet_pton(AF_INET, host, b) == 1 ? 0 : EINVAL;
+	const char *p = host;
+	for (int part = 0; part < 4; part++) {
+		if (part > 0 && *p++ != '.') return EINVAL;
+		int v = 0, digits = 0;
+		while (*p >= '0' && *p <= '9') {
+			if (digits > 0 && v == 0) return EINVAL;
+			v = v * 10 + (*p++ - '0');
+			if (++digits > 3 || v > 255) return EINVAL;
+		}
+		if (digits == 0) return EINVAL;
+	}
+	return *p == 0 ? 0 : EINVAL;
 }
 
 /* dx_resolve parses "host:port" into a socket address. An IPv6
