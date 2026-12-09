@@ -26,6 +26,7 @@ import (
 	"github.com/poolpOrg/deox/internal/lexer"
 	"github.com/poolpOrg/deox/internal/parser"
 	platform "github.com/poolpOrg/deox/internal/target"
+	"github.com/poolpOrg/deox/internal/types"
 )
 
 // maxSource bounds one source file: far above any real one, and enough
@@ -264,6 +265,7 @@ func (b *builder) uses(dir string) {
 	asks := map[string][]string{}
 	lies := map[string]string{}
 	lent := map[string]bool{}
+	unwritten := map[string]bool{}
 	for fn, fc := range info.Caps.Funcs {
 		if fn.Pkg == nil || fn.Decl == nil || abs(fn.Pkg.Dir) != want {
 			continue
@@ -288,6 +290,10 @@ func (b *builder) uses(dir string) {
 			lies[key] = in.Param
 			lent[key] = fn.LiesLent
 		}
+		if lentBuiltin(fn) {
+			lies[key], lent[key] = fn.Sig.From, true
+			unwritten[key] = true
+		}
 	}
 	set := func(f *Func) {
 		key := f.Name
@@ -301,6 +307,9 @@ func (b *builder) uses(dir string) {
 		f.Asks = asks[key]
 		f.Lies = lies[key]
 		f.Lent = lent[key]
+		if unwritten[key] {
+			f.Decl = unwriteBorrow(f.Decl)
+		}
 	}
 	for _, f := range b.pkg.Funcs {
 		set(f)
@@ -310,6 +319,44 @@ func (b *builder) uses(dir string) {
 			set(m)
 		}
 	}
+}
+
+// lentBuiltin says whether fn is a builtin whose written -> borrow T
+// is a lent result: one with no body, which the word is the only way
+// to say, read by a caller as part 5 reads one with a body (#608 step
+// 11). deox doc prints it as the others are, -> T with the note, so
+// that a reader copies the spelling that is written: the prelude's
+// List.get and Map.get. What an arena made is a borrow by its type,
+// arena.make's, and stays printed as written.
+func lentBuiltin(fn *types.Func) bool {
+	if fn == nil || fn.Decl == nil || fn.Sig == nil || !fn.Sig.ResultBorrow || fn.Sig.ResultMut || fn.Sig.From == "" {
+		return false
+	}
+	if _, ok := fn.Decl.Result.(*ast.BorrowType); !ok {
+		return false
+	}
+	if fn.Pkg != nil && fn.Pkg.Path == "arena" {
+		return false
+	}
+	for _, a := range fn.Decl.Attrs {
+		if a.Name == "builtin" {
+			return true
+		}
+	}
+	return false
+}
+
+// unwriteBorrow is d with its written "-> borrow " printed "-> ".
+func unwriteBorrow(d Decl) Decl {
+	out := make(Decl, len(d))
+	copy(out, d)
+	for i := range out {
+		if strings.Contains(out[i].Text, "-> borrow ") {
+			out[i].Text = strings.Replace(out[i].Text, "-> borrow ", "-> ", 1)
+			break
+		}
+	}
+	return out
 }
 
 // buildSelected reports whether a file's @build conditions hold for t.
