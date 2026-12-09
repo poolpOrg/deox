@@ -4830,11 +4830,11 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 			var ub strings.Builder
 			fmt.Fprintf(&ub, "static void %s(void *p) { struct %s *f = p; %s }\n", unwind, frameT, strings.Join(unwinds, " "))
 			g.funcs.WriteString(ub.String())
-			fmt.Fprintf(&sb, "struct %s f_ = { %s }; dx_pad pad_ = { %s, &f_, NULL }; dx_pad_push(&pad_); ", frameT, strings.Join(inits, ", "), unwind)
+			fmt.Fprintf(&sb, "struct %s f_ = { %s }; dx_pad pad_ = { %s, &f_, NULL }; DX_PAD_PUSH(&pad_); ", frameT, strings.Join(inits, ", "), unwind)
 			if m.Sig.Result != nil {
-				fmt.Fprintf(&sb, "%s r_ = %s; dx_pad_pop(); %s return r_; }\n", g.resultCType(m.Sig), call, strings.Join(drops, " "))
+				fmt.Fprintf(&sb, "%s r_ = %s; DX_PAD_POP(); %s return r_; }\n", g.resultCType(m.Sig), call, strings.Join(drops, " "))
 			} else {
-				fmt.Fprintf(&sb, "%s; dx_pad_pop(); %s }\n", call, strings.Join(drops, " "))
+				fmt.Fprintf(&sb, "%s; DX_PAD_POP(); %s }\n", call, strings.Join(drops, " "))
 			}
 		}
 		entries = append(entries, wrapper)
@@ -5604,8 +5604,8 @@ func (g *Gen) assemble(header string, fs *fnState, name string) string {
 		fmt.Fprintf(&g.typeDefs, "struct %s {\n%s};\n", frameT, fs.frame.String())
 		fmt.Fprintf(&g.protos, "static void %s(void *p);\n", unwind)
 		fmt.Fprintf(&g.funcs, "static void %s(void *p) {\n\tstruct %s *f = p;\n\t(void)f;\n%s}\n\n", unwind, frameT, handler)
-		fmt.Fprintf(&sb, "\tstruct %s f_ = {};\n\tdx_pad pad_ = { %s, &f_, NULL };\n\tdx_pad_push(&pad_);\n", frameT, unwind)
-		body = strings.ReplaceAll(body, "@POP@", "dx_pad_pop();")
+		fmt.Fprintf(&sb, "\tstruct %s f_ = {};\n\tdx_pad pad_ = { %s, &f_, NULL };\n\tDX_PAD_PUSH(&pad_);\n", frameT, unwind)
+		body = strings.ReplaceAll(body, "@POP@", "DX_PAD_POP();")
 	} else {
 		body = dropPops(body)
 	}

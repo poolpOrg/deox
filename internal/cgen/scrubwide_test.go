@@ -114,6 +114,9 @@ func TestStackScrubWideFrame(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the scan sees the stack on Linux only (TestStackScrub)")
 	}
+	if underASan() {
+		t.Skip("under AddressSanitizer: the stack below is not read (TestStackScrub)")
+	}
 	needCC(t)
 	t.Parallel()
 	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "scrubwide.dx", []byte(scrubWideSource))

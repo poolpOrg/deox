@@ -2132,17 +2132,41 @@ static bool dx_stacks_trim(void) {
 	return true;
 }
 
-/* The first thing a new task runs. The worker it is on may change every
- * time it parks, so the current worker is re-read, never cached. */
-void dx_pad_push(dx_pad *p) {
-	dx_task *t = dx_current();
-	p->prev = t->pads;
-	t->pads = p;
+/* The head of the running task's stack of pads, the thread's (deox.h):
+ * the scheduler loads it from the task where it switches to one and
+ * saves it back where the task switches out (dx_pads_in, dx_pads_out),
+ * so t->pads holds a task's head only while it is not running. Outside
+ * any task it is empty. */
+#ifdef DX_PADS_INLINE
+__thread dx_pad *dx_pads __attribute__((tls_model("initial-exec")));
+#else
+__thread dx_pad *dx_pads;
+#endif
+
+/* The out-of-line push and pop, which the IR calls, and the code made
+ * where the head is not reached inline: a call, so the thread's head is
+ * read afresh, whichever thread the task is on now. */
+__attribute__((noinline)) void dx_pad_push(dx_pad *p) {
+	p->prev = dx_pads;
+	dx_pads = p;
 }
 
-void dx_pad_pop(void) {
-	dx_task *t = dx_current();
-	t->pads = t->pads->prev;
+__attribute__((noinline)) void dx_pad_pop(void) { dx_pads = dx_pads->prev; }
+
+/* Where a worker switches to task t, and where t has switched back: on
+ * the worker's own thread both times. */
+static inline void dx_pads_in(dx_task *t) { dx_pads = t->pads; }
+static __attribute__((noinline)) dx_pad *dx_pads_now(void) {
+	__asm__ volatile("" ::: "memory");
+	return dx_pads;
+}
+static __attribute__((noinline)) void dx_pads_set(dx_pad *p) {
+	__asm__ volatile("" ::: "memory");
+	dx_pads = p;
+}
+static inline void dx_pads_out(dx_task *t) {
+	t->pads = dx_pads;
+	dx_pads = NULL;
 }
 
 /* Runs every frame's cleanup handler, innermost first. Each handler is
@@ -2153,10 +2177,12 @@ static void dx_unwind(void) {
 	dx_drop_unwound();
 	dx_worker *w = dx_worker_now();
 	if (w == NULL || w->current == NULL) return;
-	dx_task *t = w->current;
-	while (t->pads != NULL) {
-		dx_pad *p = t->pads;
-		t->pads = p->prev;
+	/* The running task's head is the thread's; each pad comes off it
+	 * before its handler runs. Read afresh each time round: a handler
+	 * that parks (a task group's drop) may come back on another thread,
+	 * which the scheduler gives the head. */
+	for (dx_pad *p; (p = dx_pads_now()) != NULL;) {
+		dx_pads_set(p->prev);
 		p->fn(p->frame);
 	}
 }
@@ -3076,7 +3102,9 @@ static void dx_schedule(void) {
 		w->current = t;
 		t->state = DX_RUNNING;
 		dx_san_to_task(w, t);
+		dx_pads_in(t);
 		dx_ctx_switch(&w->ctx, &t->ctx);
+		dx_pads_out(t);
 		dx_san_in_worker(w);
 		w->current = NULL;
 		int state = t->state;
@@ -3203,7 +3231,9 @@ static void dx_host_loop(void) {
 			w->current = t;
 			t->state = DX_RUNNING;
 			dx_san_to_task(w, t);
+			dx_pads_in(t);
 			dx_ctx_switch(&w->ctx, &t->ctx);
+			dx_pads_out(t);
 			dx_san_in_worker(w);
 			w->current = NULL;
 			bool released = t->host == 0;
@@ -7556,7 +7586,9 @@ __attribute__((noreturn)) static void dx_sim_schedule(dx_worker *w) {
 		w->current = t;
 		t->state = DX_RUNNING;
 		dx_san_to_task(w, t);
+		dx_pads_in(t);
 		dx_ctx_switch(&w->ctx, &t->ctx);
+		dx_pads_out(t);
 		dx_san_in_worker(w);
 		w->current = NULL;
 		int state = t->state;

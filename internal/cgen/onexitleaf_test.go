@@ -90,13 +90,13 @@ func TestOnexitLeaf(t *testing.T) {
 			if body == "" {
 				t.Fatalf("no %s in the C", name)
 			}
-			for _, not := range []string{"dx_pad_push", "DX_STACK_CHECK", "f_ = {}"} {
+			for _, not := range []string{"DX_PAD_PUSH", "DX_STACK_CHECK", "f_ = {}"} {
 				if strings.Contains(body, not) {
 					t.Errorf("%s cannot panic and has %s:\n%s", name, not, body)
 				}
 			}
 		}
-		if body := funcText(c, " dxe_main_f_loud"); !strings.Contains(body, "dx_pad_push") || !strings.Contains(body, "DX_STACK_CHECK") {
+		if body := funcText(c, " dxe_main_f_loud"); !strings.Contains(body, "DX_PAD_PUSH") || !strings.Contains(body, "DX_STACK_CHECK") {
 			t.Errorf("loud can panic and has no pad or no check:\n%s", body)
 		}
 		run(t, compileC(t, c, Links(info)...))
