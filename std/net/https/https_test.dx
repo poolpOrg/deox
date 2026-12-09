@@ -501,12 +501,42 @@ fn (e: Elsewhere) handle(req: http.Request) -> http.Response {
     return r
 }
 
+// Reads one HTTP/1.1 request from c to its end: the head to its blank
+// line, then as many bytes as its Content-Length says. A server that
+// answered after one read and closed could close with the rest of the
+// request unread, when it came in two segments, and the system then
+// resets the connection: the client sees "connection reset", not the
+// answer.
+fn read_whole_request(c: net.Conn) {
+    let mut got = ""
+    let mut head = -1
+    loop {
+        if head < 0 {
+            if let Some(i) = strings.index(got, "\r\n\r\n") { head = i + 4 }
+        }
+        if head >= 0 {
+            let mut length = 0
+            for line in strings.split(got[..head], "\r\n") {
+                if let Some(colon) = strings.index(line, ":") {
+                    if strings.to_lower(strings.trim(line[..colon], " \t")) == "content-length" {
+                        length = strings.parse_int(strings.trim(line[colon + 1..], " \t")) or 0
+                    }
+                }
+            }
+            if got.len() >= head + length { return }
+        }
+        let more = c.read(65536) or return
+        if more.len() == 0 { return }
+        got.push(more)
+    }
+}
+
 // A plain http server that counts the requests it is sent.
 fn counting_plain(l: net.Listener, seen: sync.AtomicInt) {
     loop {
         let c = l.accept() or return
         discard seen.add(1)
-        discard c.read(65536)
+        read_whole_request(c)
         discard c.write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
     }
 }

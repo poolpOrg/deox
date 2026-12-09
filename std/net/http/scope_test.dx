@@ -1,3 +1,4 @@
+@build(os != "none" && os != "wasi")
 // Calls inside a task scope end with it: open and send take the
 // scope's stop, task.done(), when they are given none.
 import "net"

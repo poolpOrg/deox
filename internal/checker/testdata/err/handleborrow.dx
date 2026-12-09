@@ -7,7 +7,7 @@ struct Noisy {
     items: List[string]
 }
 
-fn (n: Noisy) label() -> borrow string { return n.name }
+fn (n: Noisy) label() -> string { return n.name }
 
 fn (n: mut Noisy) rename(s: string) { n.name = s }
 

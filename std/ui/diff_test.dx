@@ -21,7 +21,12 @@ fn before(a: string, b: string) -> bool => a < b
 // The document that shows n. Attributes and handlers are kept in the
 // order of their names: a document has no order for them.
 fn model[M](n: Node[M]) -> Dom {
-    let mut d = Dom{ tag: n.tag, text: n.text, attrs: written(n.attrs), handlers: events(n.attrs), children: [] }
+    // A live flag that is off is not written into a new element.
+    let mut shown = [Written][]
+    for w in written(n.attrs) {
+        if !w.off { shown.push(Written{ name: w.name, value: w.value, bare: w.bare, live: false, off: false }) }
+    }
+    let mut d = Dom{ tag: n.tag, text: n.text, attrs: shown, handlers: events(n.attrs), children: [] }
     d.attrs.sort(by_name)
     d.handlers.sort(before)
     for i in 0..n.children.len() { d.children.push(model(n.children[i])) }
@@ -45,7 +50,7 @@ fn set_attr(d: mut Dom, name: string, value: string, bare: bool) {
         d.attrs[at].bare = bare
         return
     }
-    d.attrs.push(Written{ name: name, value: value, bare: bare })
+    d.attrs.push(Written{ name: name, value: value, bare: bare, live: false, off: false })
     d.attrs.sort(by_name)
 }
 
@@ -67,6 +72,9 @@ fn apply_at(d: mut Dom, path: List[int], depth: int, p: Patch, fresh: Dom) {
         SetAttr(_, name, value, bare) => set_attr(&d, name, value, bare)
         RemoveAttr(_, name)           => {
             let at = find(d.attrs, name)
+            // A live flag that is off is cleared on every render, there
+            // or not: the reader may have set the element's own.
+            if at < 0 && (name == "checked" || name == "selected") { return }
             assert(at >= 0, f"RemoveAttr of {name}, which is not there")
             discard d.attrs.remove(at)
         }
@@ -223,13 +231,54 @@ fn t(s: string) -> Node[int] => text(s)
     assert(ps.contains(Patch.SetAttr(path: [], name: "hidden", value: "", bare: true)), f"{ps}")
     assert(ps.contains(Patch.RemoveAttr(path: [], name: "title")), f"{ps}")
     assert(ps.contains(Patch.RemoveAttr(path: [], name: "checked")), f"{ps}")
-    // The same attributes in another order are no patch.
+    // The same attributes in another order are no patch, but for the
+    // live checked, sent on every render (Kind.LiveFlag).
     let c: Node[int] = div([class("a"), title("t"), checked(true), id("x")], [])
-    assert(verified(a, c).len() == 0, "attributes in another order")
+    assert(verified(a, c) == [Patch.SetAttr(path: [], name: "checked", value: "", bare: true)], "attributes in another order")
     // A value that becomes a flag is set.
     let v: Node[int] = input([attr("checked", "yes")])
     let f: Node[int] = input([checked(true)])
     assert(verified(v, f) == [Patch.SetAttr(path: [], name: "checked", value: "", bare: true)], "a value, then a flag")
+}
+
+// A live property is sent on every render, whatever the trees say: the
+// element may hold what the reader typed or ticked. A value is set, and
+// a checked or selected that is off is cleared, there in the tree or not.
+@test fn live_properties_are_sent_on_every_render() {
+    let a: Node[int] = input([value(""), checked(false)])
+    let ps = verified(a, a)
+    assert(ps == [
+        Patch.SetAttr(path: [], name: "value", value: "", bare: false),
+        Patch.RemoveAttr(path: [], name: "checked"),
+    ], f"{ps}")
+    let o: Node[int] = el("option", [flag("selected", false)], [])
+    assert(verified(o, o) == [Patch.RemoveAttr(path: [], name: "selected")], "selected, off")
+    assert(verified(o, el("option", [flag("selected", true)], [])) == [
+        Patch.SetAttr(path: [], name: "selected", value: "", bare: true),
+    ], "selected, on")
+    // A box held off is not written into a new element.
+    let held: Node[int] = input([checked(false), value("x")])
+    assert(html(held) == "<input value=\"x\">", html(held))
+}
+
+// The cost of holding live properties: a render sends one patch per
+// live attribute in the tree, whether it changed or not. Two hundred
+// rows, each with a box and a field, one box ticked: 400 live patches
+// (200 values and the ticked box set, 199 boxes cleared) and the one
+// class that changed.
+@test fn a_render_sends_each_live_attribute() {
+    let rows = fn(ticked: int) -> Node[int] {
+        let mut rs = List[Node[int]].with_capacity(200)
+        for i in 0..200 {
+            rs.push(div([class_if("done", i == ticked)], [
+                input([checked(i == ticked)]),
+                input([value(f"row {i}")]),
+            ]))
+        }
+        return div([], rs)
+    }
+    let ps = verified(rows(-1), rows(7))
+    assert(tally(ps) == "attr 202, unattr 199", f"{tally(ps)}")
 }
 
 @test fn handlers_are_added_and_removed() {

@@ -59,9 +59,9 @@ func TestErrorsAreNotSkips(t *testing.T) {
 			name: "a test imports a package not built for the target",
 			files: map[string]string{
 				"p.dx":      "pub fn one() -> int => 1\n",
-				"p_test.dx": "import \"net/http\"\n\n@test fn one_is_one() { assert(one() == 1, \"one\") }\n",
+				"p_test.dx": "import \"net/https\"\n\n@test fn one_is_one() { assert(one() == 1, \"one\") }\n",
 			},
-			want:    "net/http",
+			want:    "net/https",
 			wantErr: "error(s)",
 		},
 		{

@@ -1,7 +1,7 @@
 // A slice parameter is a borrowed parameter: a borrowed result may
 // derive from it, and from nothing else.
 
-fn first(xs: []string) -> borrow string {
+fn first(xs: []string) -> string {
     return xs[0]
 }
 

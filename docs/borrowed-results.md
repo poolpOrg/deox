@@ -1,7 +1,8 @@
 # Inferred borrowed results: a design sketch
 
-Status: a plan, its part 2 begun: where a value result lies is
-inferred and checked against what is written (2a, below). It says what
+Status: parts 2 and 3 done: a value result lies where its body says,
+with nothing written, and a written `-> borrow T` the body says is
+refused (3b, below). It says what
 the step is, what the compiler does today, a rule for each kind of
 result that is written `-> borrow T` now, and the parts in order; four
 questions the tracker leaves open are listed at the end for the user,
@@ -222,7 +223,10 @@ needs a reason a slice may be lent and a file may not.
 
 - `-> borrow T` on a value, and `from p` anywhere: refused once the
   tree is migrated (part 7), with a fix that removes the words, as
-  9e refuses `.copy()` on a value.
+  9e refuses `.copy()` on a value. Since 3b, already where the body
+  says them: "f returns a part of p, as its body says at line N:
+  -> borrow T says it again; write -> T, and the signature takes the
+  borrow from the body".
 - "cannot return a borrow of parameter p as an owned value; declare
   the result '-> borrow T'": gone for values since 9c. For a resource
   parameter returned whole, step 10 already makes it a move. For a
@@ -346,6 +350,30 @@ needs a reason a slice may be lent and a file may not.
 
    Tests: the tree's own (`deox test std/...` in CI), and a count of
    what is left, which is sections 2 to 5's.
+
+   *3a, done* (#1391). A throwaway tool over the checker's information
+   took the words out of 40 functions, keeping an edit only where the
+   package checked again with no new error and the signature took the
+   same borrow from the same parameter. What stays written, 98, is
+   what the rule does not take: 42 methods of generic types, 2 generic
+   functions, 27 results that are not values (slices, type parameters,
+   resources), 21 results an arena made, 4 trivial results and 2 `index`
+   hooks.
+
+   *3b, done.* The words are refused where they say again what the body
+   says: a written `-> borrow T`, or `from p`, on a function the rule
+   takes, whose returns are each a part of the parameter the words name
+   and which it borrows, is an error whose fix takes them out (deox
+   fix). A function on a cycle of calls keeps them: a call reads it
+   before its body settles, and the word is the only way to say it.
+   Everything 3a kept stays allowed, and so do index_mut's `-> borrow
+   mut`, a function with no body, an export, and a result read through
+   a handle; a trivial result waits for part 7. Tests: the checker's
+   error file `writtenlies.dx`, an allowed case beside each refused
+   one, and `TestFixWrittenBorrow` (cmd/deox), which fixes a program
+   and runs it to the same output. Over the tree the error fired in
+   seven of the checker's error programs, outside 3a's roots: without
+   the words, each still gives the errors it expects of its callers.
 
 4. **Slices, by the answer to question 1.** With (b): the rule of
    section 1 for a slice result, the refusal of one that lies in

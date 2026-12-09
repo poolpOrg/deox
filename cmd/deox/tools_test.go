@@ -266,6 +266,68 @@ fn main() {
 	}
 }
 
+// TestFixWrittenBorrow checks that deox fix takes out a written
+// `-> borrow T`, and its `from p`, where the body says the same (#608
+// step 11, part 3b), and leaves it where the word is the only way: on a
+// function that calls itself, and on a method of a generic type. The
+// program prints the same before and after.
+func TestFixWrittenBorrow(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `struct Rec {
+    name: string
+    tags: List[string]
+}
+
+struct Box[T] {
+    label: string
+    item: T
+}
+
+fn name_of(r: Rec) -> borrow string => r.name
+
+fn pick(a: Rec, b: Rec) -> borrow string from b {
+    return b.name
+}
+
+fn (r: Rec) first() -> borrow string => r.tags[0]
+
+fn down(r: Rec, n: int) -> borrow string from r {
+    if n == 0 { return r.name }
+    return down(r, n - 1)
+}
+
+fn (b: Box[T]) label() -> borrow string => b.label
+
+fn main() {
+    let r = Rec{ name: "a", tags: ["x"] }
+    let b = Box[int]{ label: "l", item: 1 }
+    println(f"{name_of(r)} {pick(r, r)} {r.first()} {down(r, 2)} {b.label()}")
+}
+`
+	want := strings.NewReplacer("name_of(r: Rec) -> borrow string", "name_of(r: Rec) -> string", "-> borrow string from b {", "-> string {", "first() -> borrow string", "first() -> string").Replace(src)
+	path := filepath.Join(dir, "main.dx")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const printed = "a a x a l\n"
+	if out, errs, code := cli(t, cache, dir, "", "check", "main.dx"); code != 1 || strings.Count(errs, "says it again") != 3 {
+		t.Errorf("deox check: exit %d\n%s%s", code, out, errs)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "fix", "main.dx"); code != 0 || strings.Count(out, "Take out the words the body says") != 3 {
+		t.Errorf("deox fix: exit %d\n%s%s", code, out, errs)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Errorf("deox fix wrote\n%s\nwant\n%s", got, want)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "run", "main.dx"); code != 0 || out != printed {
+		t.Errorf("deox run after the fix: exit %d\n%s%s", code, out, errs)
+	}
+}
+
 // TestScript checks that a file whose first line is #!/usr/bin/env deox
 // runs as a program, its arguments passed on, both executed through its
 // #! line and as `deox FILE.dx ARG...`.

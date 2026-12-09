@@ -94,16 +94,23 @@ pub struct Cipher {
     // The hash key H, the encryption of the zero block, as two
     // big-endian words; the same with the bits of each word reversed;
     // and the XOR of the halves of each, for Karatsuba's middle
-    // product.
+    // product. Secret storage (SPEC §3.8), as is everything of H below.
+    @secret
     h0: u64
+    @secret
     h1: u64
+    @secret
     h0r: u64
+    @secret
     h1r: u64
+    @secret
     h2: u64
+    @secret
     h2r: u64
     // H, H^2, H^3 and H^4 as vectors of their low and high words, for
     // the CPU's carry-less multiplication where it has one
     // (ghash_amd64.dx, ghash_arm64.dx), and zeros where it has not.
+    @secret
     hp: [4]Simd[u64, 2]
     // H^16 down to H for the 512- and 256-bit carry-less
     // multiplication where the CPU has it (std/crypto/internal/aesgcm_hw,
@@ -113,6 +120,12 @@ pub struct Cipher {
     // loop.
     keys: ref aesgcm_hw.Keys?
 }
+
+// A drop of its own: a Cipher moves, and is never copied, so its key
+// schedule and H lie in one place, where they are wiped once the drop
+// has run (SPEC §4.6); the wide kernels' keys and powers, on the heap,
+// are wiped before they are freed.
+fn (c: own Cipher) drop() { }
 
 fn convert[T](r: Result[T, aes.Error]) -> Result[T, aead.Error] {
     return match own r {
@@ -372,6 +385,12 @@ fn (c: Cipher) seal_into(out: mut string, nonce: string, plaintext: string, aad:
             if n >= 256 {
                 if let Some(p) = c.wide { done = aesgcm_hw.seal(k, p, high, next_block(low), &y, plaintext, &out) }
             }
+            // What is left, 1 to 511 bytes, through the tail kernel in
+            // one pass where the CPU has the 512-bit instructions. Under
+            // a group, gcm128's four blocks cost less.
+            if n >= 256 && done < n {
+                if let Some(p) = c.wide { done += aesgcm_hw.tail(k, p, high, blocks_on(next_block(low), done / 16), &y, plaintext, done, &out, true) }
+            }
             if aesgcm_hw.gcm(k, c.hp, high, low, &y, plaintext, done, &out, true, aad.len() as u64 << 3, n as u64 << 3) {
                 return Ok(())
             }
@@ -430,8 +449,12 @@ pub fn (c: Cipher) open(nonce: string, sealed: string, aad: string) -> Result[st
 /// `overhead`. On any error out is as it was: on a forgery, whatever
 /// was decrypted into it before the tag was checked is zeroed where it
 /// lay and dropped, so that no unauthenticated plaintext stays in out's
-/// memory, its room past its end included. A forged tag is refused in
-/// time that does not depend on how many of its bytes are right.
+/// memory, its room past its end included. The promise is out's, not
+/// the stack's: the kernels wipe the block they decrypt into, but a
+/// vector the C compiler spills, or the four-block kernel's and the
+/// 256-bit ones' frames, can keep some of it below the caller until
+/// it is overwritten. A forged tag is refused in time that does not
+/// depend on how many of its bytes are right.
 ///
 /// out cannot be sealed or aad too: the compiler refuses a string
 /// borrowed mutably and used again in the same call. A copy of out or a
@@ -477,6 +500,9 @@ fn (c: Cipher) open_into(out: mut string, nonce: string, sealed: string, aad: st
             if n >= 256 {
                 if let Some(p) = c.wide { done = aesgcm_hw.open(k, p, high, next_block(low), &y, ciphertext, &out) }
             }
+            if n >= 256 && done < n {
+                if let Some(p) = c.wide { done += aesgcm_hw.tail(k, p, high, blocks_on(next_block(low), done / 16), &y, ciphertext, done, &out, false) }
+            }
             if aesgcm_hw.gcm(k, c.hp, high, low, &y, ciphertext, done, &out, false, aad.len() as u64 << 3, n as u64 << 3) {
                 // Both words compared at once, with no branch before
                 // the answer, which is public: the time does not depend
@@ -512,8 +538,12 @@ fn wipe_from(out: mut string, at: int) {
 
 // The counter block after the one whose low word is low: only its low
 // 32 bits move, and they wrap.
-fn next_block(low: u64) -> u64 {
-    return (low & 0xFFFF_FFFF_0000_0000) | u32.wrapping_add(u32.truncate(low), 1) as u64
+fn next_block(low: u64) -> u64 => blocks_on(low, 1)
+
+// The counter block k blocks after the one whose low word is low, as
+// GCM counts.
+fn blocks_on(low: u64, k: int) -> u64 {
+    return (low & 0xFFFF_FFFF_0000_0000) | u32.wrapping_add(u32.truncate(low), u32.truncate(k)) as u64
 }
 
 /// `seal` under a key of 16, 24 or 32 bytes, for a single message; for

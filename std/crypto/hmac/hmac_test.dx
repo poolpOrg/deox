@@ -131,8 +131,9 @@ fn streams[H: hash.Hash + copyable](h: H, name: string) {
         let mut step: int = 1
         let mut at: int = 0
         while at <= n {
-            // A Mac kept after new serves any number of messages.
-            let mut m = keyed
+            // A Mac kept after new serves any number of messages, each
+            // through fresh().
+            let mut m = keyed.fresh()
             m.update(data[..at])
             assert(m.sum() == sum(h, key, data[..at]), f"{name}: a tag mid-stream")
             m.update(data[at..n])
@@ -140,7 +141,7 @@ fn streams[H: hash.Hash + copyable](h: H, name: string) {
             at += step
             step = if n < 2 * block { 1 } else { step * 3 % 23 + 1 }
         }
-        let mut m = keyed
+        let mut m = keyed.fresh()
         m.update_bytes(raw[..n / 2])
         m.update(data[n / 2..n])
         let mut out = [64]u8{}
@@ -215,7 +216,7 @@ fn (c: mut Chunks) read(max: int) -> Result[string, io.Error] {
     let msg = strings.repeat("x", 64)
     let keyed = new(s256.hash, "a key of some length")
     for _ in 0..n {
-        let mut m = keyed
+        let mut m = keyed.fresh()
         m.update(msg)
         discard m.sum()
     }
@@ -252,4 +253,28 @@ fn a_mac_verifies_in_the_same_time_wherever_the_tag_differs(x: string) {
 fn equal_takes_the_same_time_wherever_the_tags_differ(x: string) {
     let want = sum(s256.hash, "a key of public bytes", "a message")
     discard equal(ct.forged(want, x), want)
+}
+
+// restart and finish_into give what fresh and sum give: one Mac,
+// restarted for each message and finished in place, makes the same
+// tags as a fresh Mac a message, and keyed is unchanged by either.
+@test fn a_restarted_mac_tags_as_a_fresh_one() {
+    let keyed = new(s256.hash, "a key of some length")
+    let mut m = keyed.fresh()
+    for i in 0..20 as int {
+        let msg = f"message {i}"
+        if i > 0 { m.restart(keyed) }
+        m.update(msg)
+        let mut got = [64]u8{}
+        m.finish_into(&got)
+        let mut f = keyed.fresh()
+        f.update(msg)
+        let want = f.sum()
+        let mut same = true
+        for j in 0..want.len() { if got[j] != want[j] { same = false } }
+        assert(same, f"tag {i}")
+    }
+    let mut again = keyed.fresh()
+    again.update("message 0")
+    assert(again.sum() == sum(s256.hash, "a key of some length", "message 0"), "keyed is unchanged")
 }
