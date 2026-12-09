@@ -367,17 +367,31 @@ code that exists.
 ## How it would be built
 
 1. **The record, on main.** The syntax lane's branch, rebuilt onto
-   main's queue of records. `ui.on_event(name, f)` is a handler of the
-   input's kind, `Text`, for the name with a `+` before it. The
-   listener of a `+` name hears the event under its own name and
-   writes it whole as the record's value: a line of numbers, the key
-   and the target's text. `on_event`'s function reads that back into a
-   `ui.Event`. So the loop, its records and `sends` are main's as they
-   were: a page that asks for no event has the same app.wasm, byte for
-   byte, for examples/web and examples/todo on both backends, and
-   ui_wasi.js is 183 bytes larger gzipped. A name with a `+` cannot be
-   an event's (must_name), so the two listeners never mix. Test:
-   `TestUIEventsBrowser`, as on the branch.
+   main's queue of records. `ui.on_event(name, f)` is a flag of the
+   element, `data-ui-on-NAME`, that holds a handler of the input's
+   kind, `Text`. std/ui listens for an event by every attribute with
+   a handler, so it hears the flag's name. The listener of a
+   `data-ui-on-` name hears the event NAME and writes it whole as the
+   record's value: a line of numbers, the key and the target's text.
+   `on_event`'s function reads that back into a `ui.Event`.
+
+   Where the pointer was in the element is measured from the box of
+   the nearest element around the target that has the flag, its
+   padding's corner (`getBoundingClientRect` and `clientLeft`). It is
+   not the event's `offsetX` and `offsetY`, which each browser reads
+   from another element: over a span inside the handler's element,
+   Firefox gave 0 where Chromium gave 1 (#1412's first CI run). So the
+   place is the handler's element's in every browser, whatever the
+   pointer is over inside it.
+
+   The loop, its records and `sends` are main's as they were. A page
+   that asks for no event has the same app.wasm for examples/web, and
+   examples/todo's is 6 bytes larger on both backends, from `events`
+   matching on the handler instead of the kind. ui_wasi.js is 367
+   bytes larger gzipped. The flag's name holds `-`, which an event's
+   name (must_name) may too, but no event is named `data-ui-on-...`.
+   Test: `TestUIEventsBrowser`, as on the branch, whose press on a
+   span inside the pad reads the place in the pad.
 2. **The defaults.** `ui.prevent(event)`, `ui.prevent_keys(keys)`
    and `ui.stop_propagation(event)`. `ui.stop` is already the command
    that ends the loop, hence the longer name. Each is a mark on the

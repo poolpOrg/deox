@@ -252,10 +252,10 @@ fn strings_count(s: string, part: string) -> int {
 }
 
 // A handler that asks for the event is given what it held. The page
-// hears it apart, as "+" and its name, and writes it whole: the
-// handlers that do not ask are not sent to by that hearing, nor it by
-// theirs, so that an event two kinds of handlers hear sends each
-// message once.
+// hears it apart, under the handler's flag, data-ui-on-NAME, and
+// writes it whole: the handlers that do not ask are not sent to by
+// that hearing, nor it by theirs, so that an event two kinds of
+// handlers hear sends each message once.
 enum Draw {
     At(x: float, y: float, shift: bool, value: string)
     Touched
@@ -276,19 +276,19 @@ fn pad() -> Node[Draw] {
     // modifier keys (2 is shift), a wheel's turn; the key; the text.
     let e = "1 2 4 9.5 0 2 0 0\n\ntwo\nlines"
     let mut whole = [Draw][]
-    sends(pad(), [0, 0], 0, "+pointerdown", e, "", 0, &whole)
+    sends(pad(), [0, 0], 0, "data-ui-on-pointerdown", e, "", 0, &whole)
     assert(whole == [Draw.At(x: 4.0, y: 9.5, shift: true, value: "two\nlines")], f"{whole}")
     let mut light = [Draw][]
     sends(pad(), [0, 0], 0, "pointerdown", "", "", 0, &light)
     assert(light == [Draw.Touched], f"{light}")
     // Another event is neither's.
     let mut other = [Draw][]
-    sends(pad(), [0, 0], 0, "+pointerup", e, "", 0, &other)
+    sends(pad(), [0, 0], 0, "data-ui-on-pointerup", e, "", 0, &other)
     sends(pad(), [0, 0], 0, "pointerup", "", "", 0, &other)
     assert(other.len() == 0, f"{other}")
-    // A handler that asks is written as one that does not: nothing of
-    // it is in the document.
-    same(html(pad()), "<div><div>pad</div></div>")
+    // A handler that asks is a flag of its element, which the page
+    // reads the pointer's place from; one that does not leaves nothing.
+    same(html(pad()), "<div><div data-ui-on-pointerdown>pad</div></div>")
 }
 
 // An element that stops the event's rise sends its own messages and

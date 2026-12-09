@@ -426,11 +426,12 @@ pub struct Event {
     pub x: float
     /// Where the pointer was in the window, from its top.
     pub y: float
-    /// Where the pointer was in the element the event happened in, from
-    /// its left.
+    /// Where the pointer was in the element whose on_event handler is
+    /// given the event, from the left of its padding: the same element
+    /// whatever the pointer was over inside it, in every browser.
     pub offset_x: float
-    /// Where the pointer was in the element the event happened in, from
-    /// its top.
+    /// Where the pointer was in the element whose on_event handler is
+    /// given the event, from the top of its padding.
     pub offset_y: float
     /// The pointer's button: 0 the main one, 1 the middle, 2 the other.
     pub button: int
@@ -473,12 +474,19 @@ pub fn event() -> Event {
 /// kind sends first follows where in the view each first appears, so a
 /// page should not count on it. A form handled with on_event("submit",
 /// f) is not sent by the browser, as one handled with on is not.
+///
+/// The element is marked in the document, data-ui-on-pointerdown, so
+/// that the page knows it: offset_x and offset_y are from its padding.
+/// When an element inside it handles the same event with on_event too,
+/// both are given the place in the inner one, where the event is read.
 pub fn on_event[M](event: string, f: fn(Event) -> M) -> Attr[M] {
     must_name("the event", event)
-    // The page hears the event as "+" and its name, and writes it whole
-    // as the text a handler of an input is given: the event is read
-    // here, so a page that asks for no event keeps none of this.
-    return Attr[M]{ kind: Kind.On, name: f"+{event}", value: "", handler: Some(Handler.Text(f: fn(s: string) => f(event_of(s)))) }
+    // A flag, data-ui-on-NAME, that holds the handler: the page hears
+    // the event under the flag's name, reads where the pointer was from
+    // the element that has the flag, and writes the event whole as the
+    // text a handler of an input is given. The event is read here, so
+    // a page that asks for no event keeps none of this.
+    return Attr[M]{ kind: Kind.Flag, name: f"data-ui-on-{event}", value: "", handler: Some(Handler.Text(f: fn(s: string) => f(event_of(s)))) }
 }
 
 // The event as the page wrote it whole (ui_wasi.js): a line of its
