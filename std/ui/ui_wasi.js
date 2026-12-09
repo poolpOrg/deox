@@ -48,6 +48,8 @@ const FLAGS = new Set(["checked", "disabled", "selected"]);
 // are, and an attribute already right is not written again.
 function setAttr(e, name, value, bare) {
   if (e.getAttribute(name) !== value) e.setAttribute(name, value);
+  if (name.startsWith("data-ui-prevent-")) guard(applying, name.slice(16));
+  else if (name === "data-ui-keys") guard(applying, "keydown");
   if (name === "value") {
     // A progress's or a meter's value is a number: compared as text.
     if (String(e.value) !== value) e.value = value;
@@ -93,7 +95,45 @@ export function ring_at_frame(mount, bell) {
   else bell.dispatchEvent(new Event("ring"));
 }
 
+// ui.prevent and ui.prevent_keys: a listener on the mount for each
+// event marked, added with the first mark, that stops the default when
+// the target or an element around it has the mark.
+let applying = null;
+const guards = new WeakMap();
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+
+function guard(mount, name) {
+  let g = guards.get(mount);
+  if (!g) guards.set(mount, g = new Set());
+  if (g.has(name)) return;
+  g.add(name);
+  mount.addEventListener(name, (ev) => {
+    for (let e = ev.target; e && e !== mount; e = e.parentNode) {
+      if (e.nodeType === 1 && (e.hasAttribute("data-ui-prevent-" + name) || (name === "keydown" && keyed(e.getAttribute("data-ui-keys"), ev)))) {
+        ev.preventDefault();
+        return;
+      }
+    }
+  }, true);
+}
+
+// Whether the keyboard event is one of keys (ui.dx's prevent_keys).
+function keyed(keys, ev) {
+  if (!keys || typeof ev.key !== "string") return false;
+  return keys.split(" ").some((k) => {
+    const parts = k.split("+");
+    let key = parts.pop();
+    if (key === "" && parts.length > 0) { parts.pop(); key = "+"; }
+    if (key === "Space") key = " ";
+    const want = { ctrl: false, shift: false, alt: false, meta: false };
+    for (const p of parts) want[p === "Mod" ? (MAC ? "meta" : "ctrl") : p.toLowerCase()] = true;
+    return ev.key.toLowerCase() === key.toLowerCase() && ev.ctrlKey === want.ctrl &&
+      ev.shiftKey === want.shift && ev.altKey === want.alt && ev.metaKey === want.meta;
+  });
+}
+
 export function apply_ops(mount, view) {
+  applying = mount;
   // A copy: what applying does may run a listener of the program's,
   // which may grow its memory, and a grown memory leaves the view of
   // it that came in pointing at nothing.
@@ -207,9 +247,10 @@ export function apply_ops(mount, view) {
 // it with the messages commands send (next_seq), which come through
 // the program's channel, so that the loop takes both in the order they
 // came. A name data-ui-on-NAME is on_event's flag: the event is NAME
-// and the record's value is the event whole (written). It has a listener of its own beside the
-// other one of the same event, each running in the order it was
-// added; a handled form is not sent by either.
+// and the record's value is the event whole (written). It has a
+// listener of its own beside the other one of the same event, each
+// running in the order it was added; a handled form is not sent by
+// either.
 
 const EVENT = 1, FOLLOW = 2, HEARD = 3, MOVED = 4;
 let seq = 0;
@@ -271,6 +312,11 @@ export function listen_events(mount, bell, name) {
     }
     const path = path_to(mount, target);
     if (path !== null) {
+      // path[0], the root's index, always 0, carries the depth of the
+      // nearest ui.stop_propagation instead.
+      for (let e = target, d = path.length - 1; e && e !== mount; e = e.parentNode, d--) {
+        if (e.nodeType === 1 && e.hasAttribute("data-ui-stop-" + heard)) { path[0] = d; break; }
+      }
       const value = typeof target.value === "string" ? target.value : "";
       const key = typeof ev.key === "string" ? ev.key : "";
       put(bell, { kind: EVENT, name, path, value: whole ? written(mount, name, ev, value, key) : value, key });
@@ -281,8 +327,8 @@ export function listen_events(mount, bell, name) {
   }, true);
 }
 
-// The event whole, as ui.dx's event_of reads it.
-// The place in the element is from the padding of the nearest element
+// The event whole, as ui.dx's event_of reads it. The place in the
+// element is from the padding of the nearest element
 // around the target with the flag (data-ui-on-NAME, ui.on_event's),
 // from its box, not from offsetX and offsetY, which each browser reads
 // from another element.
