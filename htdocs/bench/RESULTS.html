@@ -44,6 +44,51 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-12-09-the-list-of-drops-trimmed-167-bytes-and-the-budgets-set-from-ci"><a href="#2026-12-09-the-list-of-drops-trimmed-167-bytes-and-the-budgets-set-from-ci">2026-12-09, the list of drops trimmed: −167 bytes, and the budgets set from CI</a></h2>
+<p>The follow-up #1394 promised. Measured on main at 3a1de024e as
+TestWebPageBudget counts, gzipped by Go at its best compression:</p>
+<table>
+<thead>
+<tr><th>page</th><th style="text-align:right">main</th><th style="text-align:right">trimmed</th></tr>
+</thead>
+<tbody>
+<tr><td>uibench page</td><td style="text-align:right">115,147</td><td style="text-align:right">114,980 (−167)</td></tr>
+<tr><td>examples/todo's module</td><td style="text-align:right">139,175</td><td style="text-align:right">139,021 (−154)</td></tr>
+</tbody>
+</table>
+<ul>
+<li><code>dx_drop_run</code> is folded into <code>dx_drop_low</code>. A panic's cleanup
+(<code>dx_drop_unwound</code>) runs what waits through it with no drop of its
+own (<code>fn</code> NULL). On WebAssembly that is one function fewer for
+Asyncify to instrument: −589 bytes of <code>dx_drop_run</code>, +419 in
+<code>dx_drop_low</code>, before gzip.</li>
+<li>The adapters an interface box's or a closure environment's drop is
+deferred through are the runtime's, once, not a static copy per unit.
+On a hosted or freestanding build, <code>DX_DROP_HDR</code> and <code>DX_DROP_PTR</code>
+call the drop itself where the stack has room, and reach the adapter
+only where it is low (<code>dx_drop_hdr_deep</code>). On WebAssembly they still
+go through <code>dx_drop_out</code> with the adapter. A function of their own
+there was tried and cost 371 bytes each, instrumented: more than it
+saved.</li>
+<li>The per-type List helpers for types whose drops can nest
+(<code>ui.Node</code>, which holds Nodes, and <code>ui.Attr</code>, which holds a closure)
+are not inlined, by design. The drop passes the helper's address to
+<code>dx_drop_out</code>, which calls it through it, so the helper must exist
+as a function. A direct call beside the counted one would add an
+inlined copy beside the one the list calls: the inline form of the
+test, tried in #1394, made the page 5% larger. A List of a type
+whose drops cannot nest calls its helper directly, and C inlines it.</li>
+</ul>
+<p>On main itself the page had grown meanwhile: what landed after the
+budget's 118,600 was set (#1415, #1439, #1449 and #1450, each under
+the budget alone) took it to 118,704 bytes in CI, on a merge with main
+at f402dab3b, and main's own run went over. This trim takes about 185
+of that back (118,519 in CI on this PR), and the budgets are now CI's
+figures plus about one percent, rounded up to the hundred, as a budget
+is set: the uibench page 119,800 (118,519 in CI), and its -jspi build
+77,200 (76,350 in CI, which had 0.7% of room). examples/todo's module
+(140,929 in CI, budget 144,700) and its -jspi build (83,319, budget
+85,200) keep theirs, with more than one percent.</p>
 <h2 id="2026-12-09-a-pages-glue-inlined-under-the-llvm-backend-10-kb"><a href="#2026-12-09-a-pages-glue-inlined-under-the-llvm-backend-10-kb">2026-12-09, a page's glue inlined under the LLVM backend: −10 KB</a></h2>
 <p>Under the LLVM backend, a function a generic instance calls (C) and
 whose body is in IR was reached through a C thunk into IR. For a page's
