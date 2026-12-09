@@ -1407,8 +1407,13 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 		case *types.Interface:
 			// A boxed value with a method table.
 			// tid first: the type the box holds, which x as? T compares
-			// (typeID); then drop, the methods, clone and share.
-			fmt.Fprintf(&sb, "struct %s_vt {\n\tuint64_t tid;\n\tvoid (*drop)(dx_hdr *);\n", name)
+			// (typeID); then, in a program with an x as? J, the finder
+			// (finderFn); then drop, the methods, clone and share.
+			fmt.Fprintf(&sb, "struct %s_vt {\n\tuint64_t tid;\n", name)
+			if g.hasFinders() {
+				sb.WriteString("\tconst void *(*find)(uint64_t);\n")
+			}
+			sb.WriteString("\tvoid (*drop)(dx_hdr *);\n")
 			for _, m := range u.Methods {
 				fmt.Fprintf(&sb, "\t%s (*%s)(dx_hdr *", g.resultCType(m.Sig), fieldC(m.Name))
 				for _, p := range m.Sig.Params {

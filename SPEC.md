@@ -1020,9 +1020,29 @@ interface has the other's methods: a `Greeter` where a `Named` is
 wanted. It is boxed once more, in a box whose table calls each method
 through the value's own, and lent with no box where it is borrowed, as
 any value is. `as?` and `cause()` read through such boxes to the value
-first given. `x as? J` for an interface `J`, which asks whether the
-concrete type has methods that `x`'s interface does not, is not built
-yet.
+first given.
+
+`x as? J`, for `J` an interface with a method `x`'s interface lacks,
+asks whether the concrete type in the box implements `J`. It is an
+`Option[J]` that borrows the box, as `as? T` does: `Some` is a `J`
+over the same value, lent when `x` is lent, and a `J` kept past `x` is
+a copy of the interface value. Through the boxes of conversions, a box
+that holds a `J` gives it. In a program that has an `as? J`, every
+method table carries a finder after its id, from an interface's id to
+the type's table for it, whose cases are the `J`s the program names;
+a program with none has no finder, and its tables are as they were. A
+type with a field marked `@secret` (§3.8) has no case for a `J` that
+code outside its package asks for, and that `as? J` is `None`.
+Refused: a generic `J`, whose instances a type implements are known
+only where each is made; a `J` whose methods `x`'s interface has,
+since `x` is one already and is given where a `J` is wanted; and,
+for now, a type parameter bound to an interface. The finders, like the
+ids, are the program's: a deox library built apart
+(`-buildmode=c-shared`) is a program of its own, whose tables have a
+finder only if it has an `as? J`, and which answers only for the
+interfaces it names. Its interface values never reach another
+library's code, since an export takes and gives C's types alone
+(docs/mobile.md), so two layouts of one table never meet.
 
 **Constant parameters, integers only.** A fixed-size array needs its length
 as a parameter or arrays are second-class in generic code, so type
