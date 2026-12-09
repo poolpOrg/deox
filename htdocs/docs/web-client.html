@@ -54,11 +54,13 @@ for a page (std/web). What this step chooses decides how far apart the
 two stay, so it keeps every name and type it can as std/net/http's
 client has them, and the differences are written down below.</p>
 <h2 id="the-idea"><a href="#the-idea">The idea</a></h2>
-<p><code>std/web</code> has std/net/http's client shapes: <code>Headers</code>, <code>Request</code>,
-<code>Response</code>, <code>Client</code>, <code>Error</code>, the functions <code>get</code>, <code>post</code>, <code>get_ctx</code>,
-and the methods <code>send</code>, <code>send_ctx</code>, <code>send_until</code>, <code>get</code>, <code>get_ctx</code>,
-<code>head</code>, <code>post</code> and <code>post_ctx</code>, with the same meaning:</p>
-<pre class="code">let mut req = web.request("PUT", "/items/7", body)
+<p><code>std/web</code> sends std/net/http's messages, <code>http.Request</code> and
+<code>http.Response</code>, as std/net/https does (docs/http-one-client.md, step
+2). It has a <code>Client</code> and an <code>Error</code> of its own, the functions <code>get</code>,
+<code>post</code>, <code>get_ctx</code>, and the methods <code>send</code>, <code>send_ctx</code>, <code>send_until</code>,
+<code>get</code>, <code>get_ctx</code>, <code>head</code>, <code>post</code> and <code>post_ctx</code>, with the same meaning
+as http's:</p>
+<pre class="code">let mut req = http.request("PUT", "/items/7", body)?
 req.headers.set("Content-Type", "application/json")
 req.headers.set("Authorization", f"Bearer {token}")
 let resp = web.client().send_ctx(ctx, req)?
@@ -73,8 +75,10 @@ default, as std/net/http's) fails it with <code>Timeout</code>; a context
 <code>Cancelled</code>, which <code>is_cancelled</code> tells; inside a task scope, <code>send</code>
 ends with the scope, by <code>task.done()</code>. Each aborts the page's fetch,
 so the browser stops the request too.</li>
-<li><strong>What a page cannot send is refused before it is asked</strong>: a body on
-a <code>GET</code> or a <code>HEAD</code>, and a header that fetch rejects, are <code>Malformed</code>.</li>
+<li><strong>What a page cannot send is refused before it is asked</strong>: what
+<code>http.check_request</code> refuses, as http's clients do, once a relative URL
+is made absolute against the page's address; a body on a <code>GET</code> or a
+<code>HEAD</code>; and a header that fetch rejects. Each is <code>Malformed</code>.</li>
 <li>**It is deox over <code>extern "js"</code>.** std/web/web_wasi.js, beside the
 package, starts the fetch with an <code>AbortController</code>, and the program
 waits on its promise with std/js's <code>Promise.wait</code>. A second task of
@@ -87,10 +91,9 @@ compiler, the runtime or the host changes.</li>
 <tr><th></th><th>std/net/http</th><th>std/web</th><th>Why</th></tr>
 </thead>
 <tbody>
-<tr><td><code>Request.url</code></td><td>a <code>url.Url</code>, absolute</td><td>a <code>string</code>, absolute or relative to the page</td><td>fetch resolves a relative URL against the page; <code>url.Url</code> has no relative form</td></tr>
-<tr><td><code>request(method, target, body)</code></td><td><code>Request!</code>, the URL parsed</td><td><code>Request</code>, nothing to fail</td><td>the URL is fetch's to read</td></tr>
+<tr><td><code>Request.url</code></td><td>a <code>url.Url</code>, absolute</td><td>the same <code>url.Url</code>, which may be relative: the client resolves it against the page's address</td><td>fetch would resolve it the same way</td></tr>
 <tr><td>Redirects</td><td><code>max_redirects</code>, counted, 10</td><td><code>follow_redirects: bool</code>; the browser follows up to 20</td><td>a page cannot count them: fetch follows, or refuses with <code>redirect: "error"</code></td></tr>
-<tr><td><code>Response.url</code></td><td>none</td><td>where the redirects ended</td><td>fetch says it, and a page cannot see the redirects themselves</td></tr>
+<tr><td><code>Response.url</code></td><td>where the redirects ended (http's and https's clients set it; <code>""</code> on a server)</td><td>the same, as fetch says it</td><td>one field of <code>http.Response</code></td></tr>
 <tr><td><code>Response.reason</code></td><td>the server's phrase</td><td>fetch's <code>statusText</code>: the same over HTTP/1.1, <code>""</code> over HTTP/2</td><td></td></tr>
 <tr><td>Response headers</td><td>every field, in order, repeats apart</td><td>those the origin exposes (CORS); names in lower case; a repeated field joined by <code>, </code> into one</td><td>fetch's <code>Headers</code> give them so</td></tr>
 <tr><td>Request headers</td><td>all sent as given; <code>Host</code> and <code>Content-Length</code> added</td><td>the browser drops those a page may not set (<code>Host</code>, <code>Cookie</code>, <code>Content-Length</code> …) and adds its own</td><td>the Fetch standard's forbidden names</td></tr>

@@ -723,6 +723,10 @@ as it came. A request a server did not read gives its path escaped.</p>
     /// HTTP/1.1, and without them to an HTTP/1.0 client or for a HEAD,
     /// a 204 or a 304, which have no body to follow.
     pub trailers: <a href="#Headers">Headers</a>
+    /// The URL that answered, for a client: the request&#39;s, or where its
+    /// redirects ended, as http.Client, https.Client and std/web&#39;s
+    /// Client give it. &#34;&#34; on a server, and for a response made here.
+    pub url: string
     // private fields omitted
 }</pre>
 <p>A response: the status, its reason phrase, headers, the body and

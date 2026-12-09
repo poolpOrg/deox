@@ -35,12 +35,13 @@
 <main>
 <p class="actions"><a class="btn btn-primary" href="../../../playground.html?example=docs/chapters/code/web_fetch_wasi.dx">Run in the playground</a> <a class="btn" href="web_fetch_wasi.dx" download>Download</a></p>
 <pre class="code source" data-lang="dx">import "dom"
+import "net/http"
 import "time"
 import "web"
 
 // Sends a note, and says what the server answered.
 fn send(note: string) -&gt; string {
-    let mut req = web.request("PUT", "/notes/today", note)
+    let mut req = http.request("PUT", "/notes/today", note) or return "not a request"
     req.headers.set("Content-Type", "text/plain")
     let mut c = web.client()
     c.timeout = 5 * time.second

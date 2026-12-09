@@ -181,7 +181,7 @@
 <tr><td><a href="units.html">units</a></td><td>What a program says of its units (docs/units.md).</td></tr>
 <tr><td><a href="units.si.html">units/si</a></td><td>The International System of Units (docs/units.md): the seven base units, the derived units with names of their own, and the scales and units outside the system that programs use most.</td></tr>
 <tr><td><a href="volatile.html">volatile</a></td><td>Volatile access through a raw pointer: the reads and writes of a device register, of memory another agent changes behind the program&#39;s back (a DMA buffer, a page shared with another process, /dev/mem), which the compiler must neither merge, remove nor reorder against each other (docs/freestanding.md).</td></tr>
-<tr><td><a href="web.html">web</a></td><td>What a WebAssembly program has of the web page that runs it (<code>deox web</code>, runtime/deox_host.js): the page&#39;s fetch, as an HTTP client shaped as std/net/http&#39;s is.</td></tr>
+<tr><td><a href="web.html">web</a></td><td>What a WebAssembly program has of the web page that runs it (<code>deox web</code>, runtime/deox_host.js): the page&#39;s fetch, as an HTTP client of std/net/http&#39;s messages, as std/net/https&#39;s is: it sends an http.Request and returns an http.Response, so that code written against http&#39;s messages runs in a page and on a server alike.</td></tr>
 </table>
 </main>
 

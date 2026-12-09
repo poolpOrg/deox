@@ -34,8 +34,8 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>http-one-client.md</b></nav>
 <main>
 <h1 id="one-http-client-on-a-server-and-in-a-page-a-design-sketch"><a href="#one-http-client-on-a-server-and-in-a-page-a-design-sketch">One HTTP client on a server and in a page: a design sketch</a></h1>
-<p>Status: way A is being built: step 1 of "How it would be built" is
-done, steps 2 and 3 are not yet. It answers the second gap the web
+<p>Status: way A is being built: steps 1 and 2 of "How it would be
+built" are done, step 3 is not yet. It answers the second gap the web
 persona's survey names, code that calls an HTTP API built once for a
 server and once for a page, with three ways to get there and a choice
 for the user, who chose A.</p>
@@ -138,10 +138,31 @@ body_test.dx, run there too: 11 of its tests, with both backends.
 The rest are built where the client and the server are.</li>
 </ul>
 </li>
-<li><strong>std/web sends http's messages.</strong> <code>web.Client.send</code> takes an
+<li>
+<p><strong>std/web sends http's messages.</strong> <code>web.Client.send</code> takes an
 <code>http.Request</code> and returns an <code>http.Response</code>; web's own types go,
 and its callers in the tree follow. Test: TestWeb, TestWebBrowser
-and the UI tests, with their programs on http's types.</li>
+and the UI tests, with their programs on http's types.</p>
+<p><em>Done.</em> std/web has no Request, Response or Headers of its own:
+<code>send</code> and <code>send_ctx</code> take an <code>http.Request</code> and return an
+<code>http.Response</code>, and <code>web.get</code> and the other shortcuts build http's.</p>
+<ul>
+<li>A request is held to <code>http.check_request</code>, as http's and https's
+clients hold it, and to what fetch refuses besides (a body on a
+GET or a HEAD).</li>
+<li>A URL relative to the page's is resolved against
+<code>document.baseURI</code>, so <code>http.request</code> takes it as a whole URL.</li>
+<li>The response is built with <code>http.response</code>, its headers read
+into <code>http.Headers</code>.</li>
+<li><code>Response.url</code> is a field of http's response (choice 2 below):
+where the page's redirects ended, and on a server where
+http's and https's clients' redirects did; empty for a response
+a server builds.</li>
+<li>Its callers in the tree follow: TestWeb's programs, the
+webfetch audit fixture, the book's web chapter and its example,
+and docs/web-client.md.</li>
+</ul>
+</li>
 <li>**<code>http.Sender</code>.** The interface, held by <code>http.Client</code>,
 <code>https.Client</code> and <code>web.Client</code>. Test: one function over a <code>Sender</code>
 that runs against an httptest server under each, and in a page under

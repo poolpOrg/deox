@@ -37,11 +37,28 @@
 <p><code>import &quot;web&quot;</code></p>
 <p>What a WebAssembly program has of the web page that runs it
 (<code>deox web</code>, runtime/deox_host.js): the page&#39;s fetch, as an HTTP
-client shaped as std/net/http&#39;s is.</p>
+client of std/net/http&#39;s messages, as std/net/https&#39;s is: it sends an
+http.Request and returns an http.Response, so that code written
+against http&#39;s messages runs in a page and on a server alike.</p>
 <pre><code>let r = web.get(&#34;/data.json&#34;)?
-let mut req = web.request(&#34;PUT&#34;, &#34;/items/7&#34;, body)
+let mut req = http.request(&#34;PUT&#34;, &#34;/items/7&#34;, body)?
 req.headers.set(&#34;Content-Type&#34;, &#34;application/json&#34;)
 let resp = web.client().send_ctx(ctx, req)?</code></pre>
+<p>A URL may be relative to the page&#39;s, as fetch takes it: the client
+resolves it against the page&#39;s address, then holds the request to
+http.check_request, as http&#39;s and https&#39;s clients do. What the page
+decides is the browser&#39;s: it follows redirects itself (twenty at
+most), refuses one from an https page to http (mixed content), drops
+Authorization on a redirect to another origin, adds the page&#39;s
+cookies to a request to the page&#39;s own origin only (none go to
+another, and none it answers are kept), and answers a request to
+another origin only as that origin allows (CORS). It adds Origin,
+and Referer as the page&#39;s referrer policy says, which tell another
+origin the page&#39;s address, and it refuses or drops the headers a
+page may not set (Cookie, Host, Connection, Content-Length, Proxy-*,
+Sec-* and their kin), which a server&#39;s clients send as written.
+http.Client&#39;s own rules for those (its max_redirects, its address
+policy, https.Client&#39;s downgrade) have no part here.</p>
 <p>A request parks the task that makes it until the response is in; the
 program&#39;s other tasks run, and the page goes on, meanwhile, with or
 without JavaScript Promise Integration (docs/web-event-loop.md). The
@@ -66,12 +83,10 @@ std/net/http and std/net/https are the clients there.</p>
 <li><a href="#internal_error"><code>pub let internal_error: int = 1011</code></a></li>
 <li><a href="#is_cancelled"><code>pub fn is_cancelled(e: Error) -&gt; bool</code></a></li>
 <li><a href="#is_timeout"><code>pub fn is_timeout(e: Error) -&gt; bool</code></a></li>
-<li><a href="#headers"><code>pub fn headers() -&gt; Headers</code></a></li>
-<li><a href="#request"><code>pub fn request(method: string, url: string, body: string) -&gt; Request</code></a></li>
 <li><a href="#client"><code>pub fn client() -&gt; Client</code></a></li>
-<li><a href="#get"><code>pub fn get(url: string) -&gt; Response!</code></a></li>
-<li><a href="#post"><code>pub fn post(url: string, content_type: string, body: string) -&gt; Response!</code></a></li>
-<li><a href="#get_ctx"><code>pub fn get_ctx(ctx: context.Context, url: string) -&gt; Response!</code></a></li>
+<li><a href="#get"><code>pub fn get(url: string) -&gt; http.Response!</code></a></li>
+<li><a href="#post"><code>pub fn post(url: string, content_type: string, body: string) -&gt; http.Response!</code></a></li>
+<li><a href="#get_ctx"><code>pub fn get_ctx(ctx: context.Context, url: string) -&gt; http.Response!</code></a></li>
 <li><a href="#options"><code>pub fn options() -&gt; Options</code></a></li>
 <li><a href="#dial"><code>pub fn dial(target: string, opts: Options) -&gt; Conn!</code></a></li>
 <li><a href="#dial_ctx"><code>pub fn dial_ctx(ctx: context.Context, target: string, opts: Options) -&gt; Conn!</code></a></li>
@@ -80,34 +95,16 @@ std/net/http and std/net/https are the clients there.</p>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
 </ul>
 </li>
-<li><a href="#Headers"><code>pub struct Headers { ... }</code></a>
-<ul>
-<li><a href="#Headers.get"><code>pub fn (h: Headers) get(name: string) -&gt; string?</code></a></li>
-<li><a href="#Headers.get_all"><code>pub fn (h: Headers) get_all(name: string) -&gt; List[string]</code></a></li>
-<li><a href="#Headers.contains"><code>pub fn (h: Headers) contains(name: string) -&gt; bool</code></a></li>
-<li><a href="#Headers.add"><code>pub fn (h: mut Headers) add(name: string, value: string)</code></a></li>
-<li><a href="#Headers.set"><code>pub fn (h: mut Headers) set(name: string, value: string)</code></a></li>
-<li><a href="#Headers.remove"><code>pub fn (h: mut Headers) remove(name: string)</code></a></li>
-<li><a href="#Headers.len"><code>pub fn (h: Headers) len() -&gt; int</code></a></li>
-<li><a href="#Headers.each"><code>pub fn (h: Headers) each(f: fn(string, string))</code></a></li>
-</ul>
-</li>
-<li><a href="#Request"><code>pub struct Request { ... }</code></a></li>
-<li><a href="#Response"><code>pub struct Response { ... }</code></a>
-<ul>
-<li><a href="#Response.ok"><code>pub fn (r: Response) ok() -&gt; bool</code></a></li>
-</ul>
-</li>
 <li><a href="#Client"><code>pub struct Client { ... }</code></a>
 <ul>
-<li><a href="#Client.send"><code>pub fn (c: Client) send(req: Request) -&gt; Response!</code></a></li>
-<li><a href="#Client.send_ctx"><code>pub fn (c: Client) send_ctx(ctx: context.Context, req: Request) -&gt; Response!</code></a></li>
-<li><a href="#Client.get"><code>pub fn (c: Client) get(url: string) -&gt; Response!</code></a></li>
-<li><a href="#Client.get_ctx"><code>pub fn (c: Client) get_ctx(ctx: context.Context, url: string) -&gt; Response!</code></a></li>
-<li><a href="#Client.head"><code>pub fn (c: Client) head(url: string) -&gt; Response!</code></a></li>
-<li><a href="#Client.post"><code>pub fn (c: Client) post(url: string, content_type: string, body: string) -&gt; Response!</code></a></li>
-<li><a href="#Client.post_ctx"><code>pub fn (c: Client) post_ctx(ctx: context.Context, url: string, content_type: string, body: string) -&gt; Response!</code></a></li>
-<li><a href="#Client.send_until"><code>pub fn (c: Client) send_until(req: Request, stop: chan ()) -&gt; Response!</code></a></li>
+<li><a href="#Client.send"><code>pub fn (c: Client) send(req: http.Request) -&gt; http.Response!</code></a></li>
+<li><a href="#Client.send_ctx"><code>pub fn (c: Client) send_ctx(ctx: context.Context, req: http.Request) -&gt; http.Response!</code></a></li>
+<li><a href="#Client.get"><code>pub fn (c: Client) get(url: string) -&gt; http.Response!</code></a></li>
+<li><a href="#Client.get_ctx"><code>pub fn (c: Client) get_ctx(ctx: context.Context, url: string) -&gt; http.Response!</code></a></li>
+<li><a href="#Client.head"><code>pub fn (c: Client) head(url: string) -&gt; http.Response!</code></a></li>
+<li><a href="#Client.post"><code>pub fn (c: Client) post(url: string, content_type: string, body: string) -&gt; http.Response!</code></a></li>
+<li><a href="#Client.post_ctx"><code>pub fn (c: Client) post_ctx(ctx: context.Context, url: string, content_type: string, body: string) -&gt; http.Response!</code></a></li>
+<li><a href="#Client.send_until"><code>pub fn (c: Client) send_until(req: http.Request, stop: chan ()) -&gt; http.Response!</code></a></li>
 </ul>
 </li>
 <li><a href="#Message"><code>pub enum Message { ... }</code></a></li>
@@ -174,24 +171,18 @@ context given to the call, not the client&#39;s own timeout.</p>
 <h3 id="is_timeout"><a href="#is_timeout">fn is_timeout</a></h3>
 <pre>pub fn is_timeout(e: <a href="#Error">Error</a>) -&gt; bool</pre>
 <p>Whether an error is the client&#39;s timeout.</p>
-<h3 id="headers"><a href="#headers">fn headers</a></h3>
-<pre>pub fn headers() -&gt; <a href="#Headers">Headers</a></pre>
-<p>An empty set of header fields.</p>
-<h3 id="request"><a href="#request">fn request</a></h3>
-<pre>pub fn request(method: string, url: string, body: string) -&gt; <a href="#Request">Request</a></pre>
-<p>A request of method to url with body, and no headers.</p>
 <h3 id="client"><a href="#client">fn client</a></h3>
 <pre>pub fn client() -&gt; <a href="#Client">Client</a></pre>
 <p>A client that follows redirects and gives up after 30 seconds, as
 std/net/http&#39;s does.</p>
 <h3 id="get"><a href="#get">fn get</a></h3>
-<pre>pub fn get(url: string) -&gt; <a href="#Response">Response</a>!</pre>
+<pre>pub fn get(url: string) -&gt; <a href="net.http.html#Response">http.Response</a>!</pre>
 <p>GET with the default client.</p>
 <h3 id="post"><a href="#post">fn post</a></h3>
-<pre>pub fn post(url: string, content_type: string, body: string) -&gt; <a href="#Response">Response</a>!</pre>
+<pre>pub fn post(url: string, content_type: string, body: string) -&gt; <a href="net.http.html#Response">http.Response</a>!</pre>
 <p>POST with the default client.</p>
 <h3 id="get_ctx"><a href="#get_ctx">fn get_ctx</a></h3>
-<pre>pub fn get_ctx(ctx: <a href="context.html#Context">context.Context</a>, url: string) -&gt; <a href="#Response">Response</a>!</pre>
+<pre>pub fn get_ctx(ctx: <a href="context.html#Context">context.Context</a>, url: string) -&gt; <a href="net.http.html#Response">http.Response</a>!</pre>
 <p>GET with the default client, given up once ctx is done.</p>
 <h3 id="options"><a href="#options">fn options</a></h3>
 <pre>pub fn options() -&gt; <a href="#Options">Options</a></pre>
@@ -236,90 +227,6 @@ is not one of these: it is an Ok response whose ok() is false.</p>
 <pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
 <p>The error as one line starting with &#34;web: &#34;.</p>
 </div>
-<h3 id="Headers"><a href="#Headers">struct Headers</a></h3>
-<pre>pub struct Headers {
-    // private fields omitted
-}</pre>
-<p>Header fields in order. Names compare without case; values keep
-theirs.</p>
-<h4 id="Headers.get"><a href="#Headers.get">fn (Headers) get</a></h4>
-<div class="method">
-<pre>pub fn (h: <a href="#Headers">Headers</a>) get(name: string) -&gt; string?</pre>
-<p>The first value under name.</p>
-</div>
-<h4 id="Headers.get_all"><a href="#Headers.get_all">fn (Headers) get_all</a></h4>
-<div class="method">
-<pre>pub fn (h: <a href="#Headers">Headers</a>) get_all(name: string) -&gt; <a href="prelude.html#List">List</a>[string]</pre>
-<p>Every value under name, in order.</p>
-</div>
-<h4 id="Headers.contains"><a href="#Headers.contains">fn (Headers) contains</a></h4>
-<div class="method">
-<pre>pub fn (h: <a href="#Headers">Headers</a>) contains(name: string) -&gt; bool</pre>
-<p>Whether a field is present under name, whatever its case.</p>
-</div>
-<h4 id="Headers.add"><a href="#Headers.add">fn (Headers) add</a></h4>
-<div class="method">
-<pre>pub fn (h: mut <a href="#Headers">Headers</a>) add(name: string, value: string)</pre>
-<p>Appends a field, keeping any under the same name. Nothing is
-checked here: a name or a value that fetch refuses is an error when
-the request is sent.</p>
-</div>
-<h4 id="Headers.set"><a href="#Headers.set">fn (Headers) set</a></h4>
-<div class="method">
-<pre>pub fn (h: mut <a href="#Headers">Headers</a>) set(name: string, value: string)</pre>
-<p>Replaces every field under name with one.</p>
-</div>
-<h4 id="Headers.remove"><a href="#Headers.remove">fn (Headers) remove</a></h4>
-<div class="method">
-<pre>pub fn (h: mut <a href="#Headers">Headers</a>) remove(name: string)</pre>
-<p>Removes every field under name; nothing happens when there is none.</p>
-</div>
-<h4 id="Headers.len"><a href="#Headers.len">fn (Headers) len</a></h4>
-<div class="method">
-<pre>pub fn (h: <a href="#Headers">Headers</a>) len() -&gt; int</pre>
-<p>The number of fields, a name that repeats counting each time.</p>
-</div>
-<h4 id="Headers.each"><a href="#Headers.each">fn (Headers) each</a></h4>
-<div class="method">
-<pre>pub fn (h: <a href="#Headers">Headers</a>) each(f: fn(string, string))</pre>
-<p>Calls f with every name and value, in order.</p>
-</div>
-<h3 id="Request"><a href="#Request">struct Request</a></h3>
-<pre>pub struct Request {
-    /// The method in capitals: &#34;GET&#34;, &#34;POST&#34;.
-    pub method: string
-    /// The URL: absolute, or relative to the page&#39;s, as fetch takes it.
-    pub url: string
-    /// The header fields. The page adds what it adds (Host, the
-    /// Content-Length, its cookies) and drops what a page may not set.
-    pub headers: <a href="#Headers">Headers</a>
-    /// The body; &#34;&#34; for none.
-    pub body: string
-}</pre>
-<p>A request: the method, the URL, headers and the body.</p>
-<h3 id="Response"><a href="#Response">struct Response</a></h3>
-<pre>pub struct Response {
-    /// The status: 200, 404.
-    pub status: int
-    /// The phrase that goes with the status, as the server sent it: &#34;OK&#34;,
-    /// &#34;Not Found&#34;. &#34;&#34; over HTTP/2, which sends none.
-    pub reason: string
-    /// The header fields the page exposes: from another origin, only
-    /// those its Access-Control-Expose-Headers names and the few every
-    /// response shows. Names are in lower case, as fetch gives them.
-    pub headers: <a href="#Headers">Headers</a>
-    /// The body, every byte of it.
-    pub body: string
-    /// The URL that answered: the request&#39;s, or where its redirects
-    /// ended.
-    pub url: string
-}</pre>
-<p>A response, read whole.</p>
-<h4 id="Response.ok"><a href="#Response.ok">fn (Response) ok</a></h4>
-<div class="method">
-<pre>pub fn (r: <a href="#Response">Response</a>) ok() -&gt; bool</pre>
-<p>Whether the status is 2xx.</p>
-</div>
 <h3 id="Client"><a href="#Client">struct Client</a></h3>
 <pre>pub struct Client {
     /// Whether a redirect is followed, as far as the page follows them
@@ -334,46 +241,50 @@ the request is sent.</p>
 <p>A client: whether it follows redirects and how long it waits.</p>
 <h4 id="Client.send"><a href="#Client.send">fn (Client) send</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Client">Client</a>) send(req: <a href="#Request">Request</a>) -&gt; <a href="#Response">Response</a>!</pre>
-<p>Sends req and reads the response whole. The whole call ends with
-Timeout once the client&#39;s timeout has passed. Inside a task scope it
-ends with Cancelled when the scope is cancelled, by its deadline or
-a sibling&#39;s error (task.done()).</p>
+<pre>pub fn (c: <a href="#Client">Client</a>) send(req: <a href="net.http.html#Request">http.Request</a>) -&gt; <a href="net.http.html#Response">http.Response</a>!</pre>
+<p>Sends req and reads the response whole: an http.Response, whose url
+is where the page&#39;s redirects ended, and whose headers are those the
+page exposes (from another origin, only those its
+Access-Control-Expose-Headers names and the few every response
+shows), named in lower case, as fetch gives them. The whole call ends
+with Timeout once the client&#39;s timeout has passed. Inside a task
+scope it ends with Cancelled when the scope is cancelled, by its
+deadline or a sibling&#39;s error (task.done()).</p>
 </div>
 <h4 id="Client.send_ctx"><a href="#Client.send_ctx">fn (Client) send_ctx</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Client">Client</a>) send_ctx(ctx: <a href="context.html#Context">context.Context</a>, req: <a href="#Request">Request</a>) -&gt; <a href="#Response">Response</a>!</pre>
+<pre>pub fn (c: <a href="#Client">Client</a>) send_ctx(ctx: <a href="context.html#Context">context.Context</a>, req: <a href="net.http.html#Request">http.Request</a>) -&gt; <a href="net.http.html#Response">http.Response</a>!</pre>
 <p>send, given up with Cancelled once ctx is done.</p>
 </div>
 <h4 id="Client.get"><a href="#Client.get">fn (Client) get</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Client">Client</a>) get(url: string) -&gt; <a href="#Response">Response</a>!</pre>
+<pre>pub fn (c: <a href="#Client">Client</a>) get(url: string) -&gt; <a href="net.http.html#Response">http.Response</a>!</pre>
 <p>Sends a GET.</p>
 </div>
 <h4 id="Client.get_ctx"><a href="#Client.get_ctx">fn (Client) get_ctx</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Client">Client</a>) get_ctx(ctx: <a href="context.html#Context">context.Context</a>, url: string) -&gt; <a href="#Response">Response</a>!</pre>
+<pre>pub fn (c: <a href="#Client">Client</a>) get_ctx(ctx: <a href="context.html#Context">context.Context</a>, url: string) -&gt; <a href="net.http.html#Response">http.Response</a>!</pre>
 <p>GET, given up once ctx is done.</p>
 </div>
 <h4 id="Client.head"><a href="#Client.head">fn (Client) head</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Client">Client</a>) head(url: string) -&gt; <a href="#Response">Response</a>!</pre>
+<pre>pub fn (c: <a href="#Client">Client</a>) head(url: string) -&gt; <a href="net.http.html#Response">http.Response</a>!</pre>
 <p>Sends a HEAD: the status and headers a GET would answer with, and
 an empty body.</p>
 </div>
 <h4 id="Client.post"><a href="#Client.post">fn (Client) post</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Client">Client</a>) post(url: string, content_type: string, body: string) -&gt; <a href="#Response">Response</a>!</pre>
+<pre>pub fn (c: <a href="#Client">Client</a>) post(url: string, content_type: string, body: string) -&gt; <a href="net.http.html#Response">http.Response</a>!</pre>
 <p>Sends a POST of body under the given Content-Type.</p>
 </div>
 <h4 id="Client.post_ctx"><a href="#Client.post_ctx">fn (Client) post_ctx</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Client">Client</a>) post_ctx(ctx: <a href="context.html#Context">context.Context</a>, url: string, content_type: string, body: string) -&gt; <a href="#Response">Response</a>!</pre>
+<pre>pub fn (c: <a href="#Client">Client</a>) post_ctx(ctx: <a href="context.html#Context">context.Context</a>, url: string, content_type: string, body: string) -&gt; <a href="net.http.html#Response">http.Response</a>!</pre>
 <p>POST, given up once ctx is done.</p>
 </div>
 <h4 id="Client.send_until"><a href="#Client.send_until">fn (Client) send_until</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Client">Client</a>) send_until(req: <a href="#Request">Request</a>, stop: chan ()) -&gt; <a href="#Response">Response</a>!</pre>
+<pre>pub fn (c: <a href="#Client">Client</a>) send_until(req: <a href="net.http.html#Request">http.Request</a>, stop: chan ()) -&gt; <a href="net.http.html#Response">http.Response</a>!</pre>
 <p>send, given up with Cancelled once stop receives or closes. Outside
 a page there is no fetch, and this is an error.</p>
 </div>

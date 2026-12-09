@@ -233,14 +233,17 @@ fn main() {
 }</pre>
 <pre class="code">&lt;div id="counter"&gt;&lt;p&gt;clicks: 2&lt;/p&gt;&lt;svg viewBox="0 0 100 4"&gt;&lt;rect width="2" height="4"&gt;&lt;/rect&gt;&lt;/svg&gt;&lt;button&gt;more&lt;/button&gt;&lt;button&gt;more, in a second&lt;/button&gt;&lt;button&gt;about&lt;/button&gt;&lt;/div&gt;</pre>
 <h2 id="fetching-with-stdweb"><a href="#fetching-with-stdweb">Fetching with <code>std/web</code></a></h2>
-<p><code>std/web</code> is the page's <code>fetch</code>, shaped as std/net/http's client:</p>
+<p><code>std/web</code> is the page's <code>fetch</code>, a client of std/net/http's messages,
+as std/net/https is: it sends an <code>http.Request</code> and returns an
+<code>http.Response</code>.</p>
 <pre class="code" data-lang="dx">import "dom"
+import "net/http"
 import "time"
 import "web"
 
 // Sends a note, and says what the server answered.
 fn send(note: string) -&gt; string {
-    let mut req = web.request("PUT", "/notes/today", note)
+    let mut req = http.request("PUT", "/notes/today", note) or return "not a request"
     req.headers.set("Content-Type", "text/plain")
     let mut c = web.client()
     c.timeout = 5 * time.second
@@ -265,9 +268,12 @@ fn main() {
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/chapters/code/web_fetch_wasi.dx">Run in the playground</a></p>
 <ul>
 <li><code>web.get(url)</code> and <code>web.post(url, type, body)</code> send with the default
-client; <code>web.request(method, url, body)</code> makes any request, whose
-<code>headers</code> are set before <code>client.send(req)</code>.</li>
-<li>A response is read whole: <code>status</code>, <code>reason</code>, <code>headers</code> and <code>body</code>.
+client; <code>http.request(method, url, body)</code> makes any request, whose
+<code>headers</code> are set before <code>client.send(req)</code>. A URL may be relative to
+the page's: the client makes it absolute against the page's address,
+and holds the request to <code>http.check_request</code>, as http's clients do.</li>
+<li>A response is read whole: <code>status</code>, <code>reason</code>, <code>headers</code>, <code>body</code>, and
+<code>url</code>, where the page's redirects ended.
 A 404 is an <code>Ok</code> response whose <code>ok()</code> is false. An error is <code>Io</code>,
 a request that got no answer; <code>Timeout</code>; or <code>Malformed</code>, one refused
 before it is sent, a body on a GET or a header <code>fetch</code> rejects.</li>
