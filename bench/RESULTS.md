@@ -13,7 +13,7 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
-## 2026-12-09, the list of drops trimmed: −167 bytes
+## 2026-12-09, the list of drops trimmed: −167 bytes, and the budgets set from CI
 
 The follow-up #1394 promised. Measured on main at 3a1de024e as
 TestWebPageBudget counts, gzipped by Go at its best compression:
@@ -45,8 +45,17 @@ TestWebPageBudget counts, gzipped by Go at its best compression:
   test, tried in #1394, made the page 5% larger. A List of a type
   whose drops cannot nest calls its helper directly, and C inlines it.
 
-The budget comes down by what this recovers, rounded up to the
-hundred: 118,500.
+On main itself the page had grown meanwhile: what landed after the
+budget's 118,600 was set (#1415, #1439, #1449 and #1450, each under
+the budget alone) took it to 118,704 bytes in CI, on a merge with main
+at f402dab3b, and main's own run went over. This trim takes about 185
+of that back (118,519 in CI on this PR), and the budgets are now CI's
+figures plus about one percent, rounded up to the hundred, as a budget
+is set: the uibench page 119,800 (118,519 in CI), and its -jspi build
+77,200 (76,350 in CI, which had 0.7% of room). examples/todo's module
+(140,929 in CI, budget 144,700) and its -jspi build (83,319, budget
+85,200) keep theirs, with more than one percent.
+
 ## 2026-12-09, a page's glue inlined under the LLVM backend: −10 KB
 
 Under the LLVM backend, a function a generic instance calls (C) and
