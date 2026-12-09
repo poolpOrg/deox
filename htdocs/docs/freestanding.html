@@ -624,7 +624,8 @@ scheduler beside the first. Left until one is wanted.</p>
 runtime's operation, std's declaration, the tests of a compiled second
 context and of a panic's cleanups with two contexts, and two compiled
 contexts switched by a timer's interrupt ("Preemption", below), on the
-Cortex-M33 and riscv32 boards. Steps 4 to 6 are not built yet.</p>
+Cortex-M33 and riscv32 boards. Step 5 is done too: the floating-point
+registers in an entry (docs/asm.md). Steps 4 and 6 are not built yet.</p>
 <p>docs/asm.md's "A whole function in assembly" (#963) lets a program
 switch stacks: a context switch is an <code>extern "c"</code> function written in
 assembly, an interrupt entry an <code>extern "interrupt"</code> one, and its tests
@@ -860,8 +861,8 @@ registers, and the entry saves those the convention lets a function
 change: the boot test's three entries do (<code>fxsave</code> on amd64, <code>q0</code> to
 <code>q7</code> and <code>q16</code> to <code>q31</code> on arm64, <code>ft0</code> to <code>ft11</code> and <code>fa0</code> to <code>fa7</code>
 on riscv64). A switch between contexts saves the ones a function
-keeps as well; the step-5 switches on the Cortex-M and on riscv32 do
-not, their contexts using no float.</p>
+keeps as well: irqswitchfp's PendSV on the M33 does (step 5);
+riscv32's targets are soft float, with no such registers.</p>
 <p>Recommended: this stays the author's, and the compiler adds nothing,
 which is what a function written in assembly is. What is owed is the
 recipe, written once per architecture in docs/asm.md, with a test that
@@ -899,8 +900,13 @@ compiled context does not fit; irqswitch keeps its assembly worker
 there.</li>
 <li><strong>Secrets.</strong> A context that holds a <code>Secret</code> across a switch: the
 scrub wipes its own stack and not the other's.</li>
-<li><strong>The float recipe</strong>, per architecture, and its test, on the
-machines that have a unit: the boot kernels and the M33.</li>
+<li><strong>The float recipe</strong>, per architecture, and its test. <em>Done.</em>
+docs/asm.md, "Floating point in an entry": the M33's PendSV keeps
+<code>s16</code> to <code>s31</code> where the return word says the context used the
+unit; riscv32's targets are soft float, with nothing more to save;
+the boot kernels' entries already save theirs. irqswitchfp: two
+contexts computing in floats, switched by the timer, on the M33
+under both backends, wrong without the saving.</li>
 <li><strong>The docs</strong>: this section's status, "Stacks" above, docs/asm.md's
 limits, and the systems persona's "not yet" line.</li>
 </ol>
