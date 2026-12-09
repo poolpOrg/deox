@@ -1,0 +1,28 @@
+// Two tasks that end in the opposite order to their start, and buffers
+// allocated where the first one's stack was freed: the page's calls
+// between runs are on the module's own stack (dx_jspi_sp), which
+// dx_jspi_pick checks, and nothing is overwritten (TestWebJSPI).
+import "task"
+import "time"
+
+fn main() {
+    let g = task.group()
+    g.start(fn() { time.sleep(time.millisecond) })
+    g.start(fn() { time.sleep(time.millisecond * 40) })
+    time.sleep(time.millisecond * 10)
+    let mut bufs = [List[u64]][]
+    for b in 0..8 {
+        let mut xs = [u64][]
+        for i in 0..4000 { xs.push(0x5a5a5a5a5a5a5a5a) }
+        bufs.push(xs)
+    }
+    g.wait()
+    time.sleep(time.millisecond)
+    let mut bad = 0
+    for xs in bufs {
+        for x in xs {
+            if x != 0x5a5a5a5a5a5a5a5a { bad += 1 }
+        }
+    }
+    println(f"overwritten {bad}")
+}
