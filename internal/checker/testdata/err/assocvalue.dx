@@ -25,6 +25,21 @@ fn first[S: Source](s: S) -> S.Item => s.get()
 
 fn second[S, T](s: S) -> T where S: Source, S.Item == T => s.get()
 
+// A requirement of a fields[...] bound is a bound too: an alternative,
+// and a pattern's bound.
+fn every[T: fields[Source]](v: T) -> int => 0
+
+fn some[T: fields[int | List[E: Source]]](v: T) -> int => 0
+
+// A bound's type arguments are values' types.
+interface Wrap[T] {
+    fn get() -> T
+}
+
+fn wrapped[S: Wrap[Source]](s: S) -> int => 0  // ERROR "Source is a bound and not a value's type"
+
+fn listed[T: fields[List[Source]]](v: T) -> int => 0  // ERROR "Source is a bound and not a value's type"
+
 struct Holder {
     s: Source  // ERROR "Source has an associated type, Item, which each type that implements it fixes, and a value whose type is Source would leave open; Source is a bound and not a value's type: take a type parameter bound by it, fn f[S: Source](s: S), or the concrete type"
 }

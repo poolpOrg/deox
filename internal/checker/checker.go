@@ -101,9 +101,11 @@ type Config struct {
 // Checker holds the state of one check run.
 type Checker struct {
 	// asBound counts the type expressions being read as a bound or a
-	// claim, [S: Source], where S: Source or struct X: Source, which an
-	// interface with an associated type may be; anywhere else a type is
-	// a value's, which such an interface cannot be (assocValue).
+	// claim, [S: Source], where S: Source or struct X: Source, or a
+	// requirement of a fields[...] bound, fields[Source] and List[E:
+	// Source], which an interface with an associated type may be; the
+	// name at the top only, not its type arguments. Anywhere else a type
+	// is a value's, which such an interface cannot be (assocValue).
 	asBound int
 	// forcedAt is the change that is making a copy as it is checked
 	// (checkMutablePlaces), recorded with the copy (Info.CopyForcedAt).
@@ -1691,8 +1693,13 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 		}
 		return types.Typ[types.Invalid]
 	case *ast.NamedType:
+		// A bound is the name read at the top: its type arguments are
+		// types of values again, so [S: Wrap[Source]] is refused.
+		bound := c.asBound
+		c.asBound = 0
 		nt := c.namedTypeOf(t, scope)
-		if c.asBound == 0 {
+		c.asBound = bound
+		if bound == 0 {
 			if why := assocValue(nt); why != "" {
 				c.errorf(t.Pos(), "%s", why)
 				return types.Typ[types.Invalid]
