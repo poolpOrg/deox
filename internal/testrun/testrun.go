@@ -238,6 +238,8 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		}
 		return nil, fmt.Errorf("%d error(s)", len(errs))
 	}
+	// The IR takes the pads' calls where the C does (llvm3.go, padSlotAsm).
+	info.PadsCalls = cgen.PadsCallsIn(opts.CFlags)
 	if opts.Effects && (opts.Cover || opts.Fuzz != "" || opts.Target.IsWasm() || opts.simulated()) {
 		return nil, fmt.Errorf("-effects builds the tests for this machine on their own: it does not combine with -cover, -fuzz, -sched or another target")
 	}

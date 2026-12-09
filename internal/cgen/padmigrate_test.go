@@ -40,6 +40,11 @@ fn thread[T: numeric](x: T) -> T {
     return x
 }
 
+// 1 when the C took the inline push and pop, 0 for the calls.
+fn form[T: numeric](x: T) -> T {
+    return x
+}
+
 // 1 when the task came back from its park on another thread.
 @noinline fn hold(c: chan int, i: int) -> int {
     let mut a = [8]u64{}
@@ -95,19 +100,27 @@ fn main() {
         bad += r / 1000000
         moves += r % 1000000
     }
-    println(f"pads left wrong after a park: {bad}, moves: {moves}")
+    println(f"pads left wrong after a park: {bad}, moves: {moves}, inline: {form(0 as u64)}")
 }
 `
 
 // padMarkC is mark's body, the head of the running task's stack of
 // pads, and thread's, the thread the task is on: each read through a
 // call the compiler cannot see into, so on the thread the task is on
-// now.
+// now. form's says which push and pop deox.h gave the C: inline, or
+// the calls that DX_PADS_CALLS asks for.
 const padMarkC = `
 extern __thread dx_pad *dx_pads;
 __attribute__((noinline)) static uint64_t pad_mark_now(void) {
 	__asm__ __volatile__("" ::: "memory");
 	return (uint64_t)(uintptr_t)dx_pads;
+}
+__attribute__((noinline)) static uint64_t pad_form_now(void) {
+#ifdef DX_PADS_INLINE
+	return 1;
+#else
+	return 0;
+#endif
 }
 __attribute__((noinline)) static uint64_t pad_thread_now(void) {
 	__asm__ __volatile__("" ::: "memory");
@@ -131,6 +144,11 @@ func padMigrateProbe(t *testing.T, c string, hazard bool) string {
 		t.Fatalf("no C function for thread")
 	}
 	c = tre.ReplaceAllString(c, "$1 { (void)p_x; return pad_thread_now(); }\n")
+	fre := regexp.MustCompile(`(?m)^(static [^\n;]*\bdxf_form__[^\n;]*\(dx_u64 p_x\)) \{\n(?:[^\n]*\n)*?\}\n`)
+	if !fre.MatchString(c) {
+		t.Fatalf("no C function for form")
+	}
+	c = fre.ReplaceAllString(c, "$1 { (void)p_x; return pad_form_now(); }\n")
 	at := strings.Index(c, "\nstatic ")
 	c = c[:at] + "\n" + padMarkC + c[at:]
 	if hazard {
@@ -148,7 +166,10 @@ func padMigrateProbe(t *testing.T, c string, hazard bool) string {
 // heads wrong, so that the test is seen to catch what it guards
 // against. Run under ThreadSanitizer and AddressSanitizer by
 // DEOX_CFLAGS as well. Linux x86-64 and aarch64, where the push is
-// inline; elsewhere the calls are what they were.
+// inline; elsewhere the calls are what they were. Under
+// -DDX_PADS_CALLS (DEOX_CFLAGS) both backends take the calls, as
+// Android does, and the test holds the C's form and the IR's to them:
+// so a run meant for the calls is seen to have them.
 func TestPadMigration(t *testing.T) {
 	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
 		t.Skip("the pad's head is inline on Linux x86-64 and aarch64 only")
@@ -165,15 +186,23 @@ func TestPadMigration(t *testing.T) {
 		got, err := cmd.CombinedOutput()
 		return strings.TrimSpace(string(got)), err
 	}
-	// counts reads "pads left wrong after a park: B, moves: M".
+	// counts reads "pads left wrong after a park: B, moves: M, inline: I".
 	counts := func(out string) (bad, moves int, ok bool) {
-		m := regexp.MustCompile(`^pads left wrong after a park: (\d+), moves: (\d+)$`).FindStringSubmatch(out)
+		m := regexp.MustCompile(`^pads left wrong after a park: (\d+), moves: (\d+), inline: [01]$`).FindStringSubmatch(out)
 		if m == nil {
 			return 0, 0, false
 		}
 		bad, _ = strconv.Atoi(m[1])
 		moves, _ = strconv.Atoi(m[2])
 		return bad, moves, true
+	}
+	// The form the C took, which DEOX_CFLAGS chooses: the calls under
+	// -DDX_PADS_CALLS (scripts/test.sh, job_pads_calls), so that a run
+	// meant for them is seen to have them.
+	calls := PadsCallsIn(envCFlags())
+	wantForm := ", inline: 1"
+	if calls {
+		wantForm = ", inline: 0"
 	}
 	right := func(t *testing.T, bin string) {
 		t.Helper()
@@ -184,6 +213,9 @@ func TestPadMigration(t *testing.T) {
 		bad, moves, ok := counts(got)
 		if !ok || bad != 0 {
 			t.Errorf("got %q, want no pad left wrong", got)
+		}
+		if !strings.HasSuffix(got, wantForm) {
+			t.Errorf("got %q, want the C's pads to say%s (DEOX_CFLAGS %q)", got, wantForm, os.Getenv("DEOX_CFLAGS"))
 		}
 		t.Logf("%d calls came back on another thread", moves)
 	}
@@ -197,7 +229,7 @@ func TestPadMigration(t *testing.T) {
 			t.Fatalf("hold has no inline pad:\n%s", body)
 		}
 		right(t, compileC(t, padMigrateProbe(t, c, false), Links(info)...))
-		if strings.Contains(os.Getenv("DEOX_CFLAGS"), "DX_PADS_CALLS") {
+		if calls {
 			return // the calls, which have no slot to keep
 		}
 		// The hazard, the slot kept across the park: a task that came
@@ -243,11 +275,23 @@ func TestPadMigration(t *testing.T) {
 		if _, err := exec.LookPath(clangPath()); err != nil {
 			t.Skip("no clang")
 		}
-		c, ll, err := GenerateLLVM(info)
+		// The driver sets PadsCalls from DEOX_CFLAGS (PadsCallsIn); a
+		// copy of the info here, since the c half reads it at once.
+		li := *info
+		li.PadsCalls = calls
+		c, ll, err := GenerateLLVM(&li)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(funcText(ll, "@ll_dxe_main_f_hold"), "asm sideeffect") || strings.Contains(funcText(ll, "@ll_dxe_main_f_hold"), "@dx_pad_push") {
+		hold := funcText(ll, "@ll_dxe_main_f_hold")
+		if calls {
+			if strings.Contains(hold, "asm sideeffect") || !strings.Contains(hold, "call void @dx_pad_push") || !strings.Contains(hold, "call void @dx_pad_pop") {
+				t.Fatalf("with DX_PADS_CALLS, hold's IR does not call dx_pad_push and dx_pad_pop:\n%s", hold)
+			}
+			right(t, compileLLVM(t, padMigrateProbe(t, c, false), ll))
+			return // the calls, which have no slot to keep
+		}
+		if !strings.Contains(hold, "asm sideeffect") || strings.Contains(hold, "@dx_pad_push") {
 			t.Fatalf("hold's IR has no inline pad (#1399, part C)")
 		}
 		right(t, compileLLVM(t, padMigrateProbe(t, c, false), ll))
