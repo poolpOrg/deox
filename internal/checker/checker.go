@@ -318,6 +318,7 @@ type Checker struct {
 	// instance that makes a handle to a handle (#1413).
 	refParams  map[*types.TypeParam]refWritten
 	handleArgs []handleArg
+	paramArgs  [][2]*types.TypeParam // a generic type's parameter, and the type parameter given for it
 }
 
 // pkg is a package during checking.

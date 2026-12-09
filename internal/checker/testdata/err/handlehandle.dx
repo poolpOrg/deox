@@ -17,6 +17,10 @@ fn wrap[T](x: T) -> ref T => ref x
 // Passes its T on: an instance of it with a handle makes one in wrap.
 fn pass[T](x: T) -> ref T => wrap(x)
 
+// Writes Box[T] with its own T, and no ref T of its own: an instance
+// with a handle for T makes Box[ref X].
+fn nothing[T]() -> Option[Box[T]] => None
+
 fn take(two: ref mut ref mut Counter) { }  // ERROR "ref mut ref mut Counter is a handle to a handle, which is refused: nothing is reached through it, as a field or a method is found through one handle; write ref mut Counter"
 
 fn boxed(b: Box[ref mut Counter]) { }  // ERROR "Box[ref mut Counter] has ref mut Counter for T, a handle, and the ref T written at handlehandle.dx:12:8 would make a handle to a handle"
@@ -25,9 +29,10 @@ fn shared(r: ref ref Counter) { }  // ERROR "ref ref Counter is a handle to a ha
 
 fn main() {
     let one = ref mut Counter{ n: 1 }
-    let two = ref mut one.copy()  // ERROR "ref mut of a handle, ref mut Counter, makes a handle to a handle, which is refused: nothing is reached through it; use the handle itself"
-    let w = wrap(one.copy())      // ERROR "this instance of wrap has ref mut Counter for T, a handle, and the ref T written at handlehandle.dx:15:21 would make a handle to a handle, which is refused"
-    let p = pass(one.copy())      // ERROR "this instance of pass has ref mut Counter for T, a handle, and the ref T written at handlehandle.dx:18:21 would make a handle to a handle"
+    let two = ref mut one.copy()        // ERROR "ref mut of a handle, ref mut Counter, makes a handle to a handle, which is refused: nothing is reached through it; use the handle itself"
+    let w = wrap(one.copy())            // ERROR "this instance of wrap has ref mut Counter for T, a handle, and the ref T written at handlehandle.dx:15:21 would make a handle to a handle, which is refused"
+    let p = pass(one.copy())            // ERROR "this instance of pass has ref mut Counter for T, a handle, and the ref T written at handlehandle.dx:18:21 would make a handle to a handle"
+    discard nothing[ref mut Counter]()  // ERROR "this instance of nothing has ref mut Counter for T, a handle, and the ref T written at handlehandle.dx:12:8 would make a handle to a handle"
     // Through one handle, and a T that is no handle: as before.
     let fine = wrap(Counter{ n: 3 })
     let boxed = Box{ r: ref Counter{ n: 4 } }

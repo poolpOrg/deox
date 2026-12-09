@@ -68,8 +68,15 @@ func (c *Checker) noteRefParam(t types.Type, at token.Pos) {
 	}
 }
 
-// noteHandleArg records a handle given as a type argument.
+// noteHandleArg records a handle given to a generic type as a type
+// argument, and a type parameter given as one: Box[T] written in a
+// generic function makes Box[ref X] in its instance with ref X for T,
+// so Box's ref T is carried to that T (checkHandleInstances).
 func (c *Checker) noteHandleArg(tp *types.TypeParam, arg types.Type, of func() string, at token.Pos) {
+	if ap, ok := arg.(*types.TypeParam); ok {
+		c.paramArgs = append(c.paramArgs, [2]*types.TypeParam{tp, ap})
+		return
+	}
 	if !isHandle(arg) {
 		return
 	}
@@ -78,14 +85,22 @@ func (c *Checker) noteHandleArg(tp *types.TypeParam, arg types.Type, of func() s
 
 // checkHandleInstances refuses each instance whose type argument is a
 // handle for a type parameter written as ref T. A T bound to the
-// caller's own type parameter carries the ref T to the caller's
-// instances.
+// caller's own type parameter, at a call or as a generic type's type
+// argument, carries the ref T to the caller's instances.
 func (c *Checker) checkHandleInstances() {
 	if len(c.refParams) == 0 {
 		return
 	}
 	for changed := true; changed; {
 		changed = false
+		for _, pa := range c.paramArgs {
+			if w, ok := c.refParams[pa[0]]; ok {
+				if _, seen := c.refParams[pa[1]]; !seen {
+					c.refParams[pa[1]] = w
+					changed = true
+				}
+			}
+		}
 		for _, ic := range c.instCalls {
 			for tp, b := range ic.binds {
 				w, ok := c.refParams[tp]
