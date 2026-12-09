@@ -1631,12 +1631,26 @@ minimum of five at a load of 5.0 to 5.4:</p>
 <tr><td><code>open_to</code> 1400</td><td style="text-align:right">980</td><td style="text-align:right">749</td><td style="text-align:right">781</td><td style="text-align:right">948</td><td style="text-align:right">856</td><td style="text-align:right">736</td></tr>
 </tbody>
 </table>
-<p>Whole turns are back within 3.2% of before #1381 on both backends, and
-1 MiB on C is 7.6% under it; 1400 bytes keeps #1381's gain. Against
-main alone, at a load of 5.6 to 6.0, <code>open</code> and <code>open_to</code> at 16 KiB
-and 1 MiB are 4.9 to 8.1% faster on both backends, 511 bytes is within
-1%, and 1400 bytes is +4.3% on C and −14% on LLVM, inside the 9% that
-placement alone moved above.</p>
+<p>AES-128 at whole turns is back to at most 3.2% above its time before
+#1381 on both backends, and at 1 MiB on C 7.6% under it; 1400 bytes
+keeps #1381's gain. Against main alone, at a load of 5.6 to 6.0,
+<code>open</code> and <code>open_to</code> at 16 KiB and 1 MiB are 4.9 to 8.1% faster on
+both backends, 511 bytes is within 1%, and 1400 bytes is +4.3% on C
+and −14% on LLVM, inside the 9% that placement alone moved above.</p>
+<p>AES-256, the same builds under the same gate (a load of 3.5 to 8.0):
+opening at whole turns is at most 3.0% above its time before #1381 on
+both backends, and at 1 MiB on C 2.4% under it. So for both key sizes
+the slower opening #1381 brought is gone (#1469, #1495).</p>
+<table>
+<thead>
+<tr><th>AES-256, cycles a call</th><th style="text-align:right">C, before #1381</th><th style="text-align:right">C, main</th><th style="text-align:right">C, room</th><th style="text-align:right">LLVM, before #1381</th><th style="text-align:right">LLVM, main</th><th style="text-align:right">LLVM, room</th></tr>
+</thead>
+<tbody>
+<tr><td><code>open</code> 16 KiB</td><td style="text-align:right">3,905</td><td style="text-align:right">4,245</td><td style="text-align:right">3,998</td><td style="text-align:right">3,962</td><td style="text-align:right">4,260</td><td style="text-align:right">4,064</td></tr>
+<tr><td><code>open_to</code> 16 KiB</td><td style="text-align:right">3,744</td><td style="text-align:right">3,994</td><td style="text-align:right">3,855</td><td style="text-align:right">3,865</td><td style="text-align:right">4,223</td><td style="text-align:right">3,896</td></tr>
+<tr><td><code>open</code> 1 MiB</td><td style="text-align:right">223,066</td><td style="text-align:right">224,637</td><td style="text-align:right">217,700</td><td style="text-align:right">227,945</td><td style="text-align:right">238,639</td><td style="text-align:right">228,232</td></tr>
+</tbody>
+</table>
 </li>
 </ul>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
