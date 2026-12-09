@@ -1025,7 +1025,28 @@ Each step stands alone, with its own test:
    unchecked leaf or what a `@nopanic` function reaches; parameters,
    result and locals once and 8 bytes an expression) has no mark: a
    field multiplication inlines a dozen such helpers, and a mark in
-   each cost curve25519 a quarter of its time. The entry sets the mark
+   each cost curve25519 a quarter of its time. The estimate is taken at
+   `-O2`, and the real frames are held to it by `TestScrubLeanFrames`
+   (#1453): it compiles std's public-key and AEAD packages with
+   `-fstack-usage` and walks the chain of real frames under each body
+   left unmarked, which with the red zone under it must lie inside the
+   1 KiB slack, twice over at `-O2` (a release build) and once at
+   `-O0` (`-fast` and `-g` builds), whose frames run past the estimate.
+   It does so for both backends on the host, the C one with either
+   read of the stack pointer, for the IR on aarch64, and for the C of
+   riscv32 and the Cortex-M33, freestanding. The longest chains, on
+   x86-64 with gcc 16 and clang 23: under 100 bytes at `-O2`; at
+   `-O0`, 656 bytes in C (curve448's `fe_one`, 240 bytes left under
+   the slack with the red zone) and 560 in the IR (336 left), and 368
+   on riscv32 (656 left). `-O0` is the build with the least room; a
+   body whose chain grows past the slack fails the test, which names
+   it, and is to be marked. A build under a sanitizer is outside the
+   scrub: AddressSanitizer's runtime, gcc's and clang's alike, keeps
+   the frames of instrumented functions on a fake stack of its own by
+   default (`detect_stack_use_after_return`), which no scrub reaches,
+   marked or not; UndefinedBehaviorSanitizer's frames grow little (a
+   chain of 448 bytes at `-O0`, measured once, not by the test). The
+   entry sets the mark
    to its own stack pointer, calls the body below a pad of 512 bytes,
    through a pointer the compiler cannot follow so that the body is
    not inlined into it, lets the pad go, zeroes the registers a call

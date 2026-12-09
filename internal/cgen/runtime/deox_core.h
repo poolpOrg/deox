@@ -2618,8 +2618,9 @@ static inline void dx_ct_wipe(void *p, dx_size n) {
  *
  * Each body's prologue lowers dx_scrub_low to its stack pointer
  * (DX_SCRUB_MARK), but for a body whose stack, and that of every call
- * under it, the compiler bounds within 768 bytes (cgen's scrubLeaf),
- * which the slack covers. The entry sets it to its own, under the pad,
+ * under it, the compiler bounds within 512 bytes (cgen's scrubLeaf),
+ * which the slack covers (TestScrubLeanFrames holds the real frames to
+ * it). The entry sets it to its own, under the pad,
  * on the way in (DX_SCRUB_ENTER), calls the body below a pad of DX_SCRUB_PAD bytes
  * that is let go when the body returns (DX_SCRUB_BELOW), and
  * dx_scrub_leave then zeroes the stack from its own frame, which the

@@ -104,6 +104,19 @@ func compileC(t *testing.T, c string, libs ...string) string {
 // the tests build under the sanitizers.
 func envCFlags() []string { return strings.Fields(os.Getenv("DEOX_CFLAGS")) }
 
+// underASan reports whether $DEOX_CFLAGS puts the programs under
+// AddressSanitizer, whose runtime keeps the frames of instrumented
+// functions on a fake stack by default (detect_stack_use_after_return):
+// a test that scans the real stack for what a frame left sees nothing.
+func underASan() bool {
+	for _, f := range envCFlags() {
+		if strings.HasPrefix(f, "-fsanitize=") && strings.Contains(f, "address") {
+			return true
+		}
+	}
+	return false
+}
+
 func needCC(t *testing.T) {
 	if _, err := exec.LookPath(target.HostCC(target.OnPath)); err != nil {
 		t.Skip("no C compiler")
