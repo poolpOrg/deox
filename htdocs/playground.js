@@ -536,7 +536,7 @@ function frameMain() {
         stdout: (text) => post({ kind: "stdout", text }),
         stderr: (text) => post({ kind: "stderr", text }),
       });
-      post({ kind: "done", code: r.code, jspi: !!r.jspi, files: r.files || {} });
+      post({ kind: "done", code: r.code, files: r.files || {} });
     } catch (err) {
       post({ kind: "error", text: String((err && err.message) || err) });
     }
@@ -640,7 +640,6 @@ addEventListener("message", (e) => {
       }
       const wrote = takeFiles(result);
       if (wrote) parts.push(`wrote ${wrote} file${wrote > 1 ? "s" : ""}: see Inputs`);
-      if (!m.jspi) parts.push("no JSPI in this browser (Inputs, About)");
       say(parts.join(", "), code !== 0);
       break;
     }
@@ -713,7 +712,6 @@ async function run() {
     const wrote = takeFiles(r.files || {});
     const parts = [`compiled in ${c.ms} ms${c.cached ? " (cached)" : ""}`, `ran in ${ms} ms`, `exited with status ${r.code}`];
     if (wrote) parts.push(`wrote ${wrote} file${wrote > 1 ? "s" : ""}: see Inputs`);
-    if (!r.jspi) parts.push("no JSPI in this browser (Inputs, About)");
     say(parts.join(", "), r.code !== 0);
   } catch (e) {
     append(String(e.message || e) + "\n", "err");
