@@ -402,8 +402,9 @@ needs two labels after it (&#34;*.com&#34; matches nothing), is not matched
 against an IP address, and is not part of an internationalized
 (&#34;xn--&#34;) label; an address is matched against the IP names alone.
 The comparison ignores case, and a fully qualified name&#39;s trailing
-dot. This is for a look without a chain; <code>verify</code> checks the chain
-as well.</p>
+dot. A name that begins with a dot, or holds a &#39;*&#39; or a byte no host
+name has, matches nothing. This is for a look without a chain;
+<code>verify</code> checks the chain as well.</p>
 </div>
 <h4 id="Certificate.verify"><a href="#Certificate.verify">fn (Certificate) verify</a></h4>
 <div class="method">
@@ -464,7 +465,9 @@ were.</p>
     pub intermediates: <a href="prelude.html#List">List</a>[<a href="#Certificate">Certificate</a>]
     /// The DNS name or the IP address the certificate must be for, or
     /// &#34;&#34; to check none. A DNS name&#39;s one trailing dot, of a fully
-    /// qualified name, is not part of the match.
+    /// qualified name, is not part of the match. A name that begins with
+    /// a dot is a name mismatch: OpenSSL would read &#34;.example.com&#34; as any
+    /// name under example.com.
     pub name: string
     /// The time to verify at, in Unix seconds, or 0 for now.
     pub at: int

@@ -270,8 +270,10 @@ tasks; every copy is the same context.</p>
 chain is verified against the context&#39;s roots and server_name
 against its certificate, and server_name is sent so the server can
 pick one (an IP address is verified and not sent; an IPv6 one may
-be in brackets, &#34;[::1]&#34;, or not). conn&#39;s stop
-channel, if it has one, ends the handshake.</p>
+be in brackets, &#34;[::1]&#34;, or not). A server_name that begins with a
+dot is a Config error: OpenSSL would read &#34;.example.com&#34; as any name
+under example.com. conn&#39;s stop channel, if it has one, ends the
+handshake.</p>
 </div>
 <h4 id="Context.server"><a href="#Context.server">fn (Context) server</a></h4>
 <div class="method">
