@@ -74,6 +74,7 @@ type Gen struct {
 	halfABI     bool                       // a 16-bit float crosses into C by value (halfabi.go)
 	packedFns   map[*ast.FuncDecl]bool     // llKeepsInC's answers
 	cpuInlined  map[*types.Func]bool       // what @cpu functions inline (placement.go)
+	jsCallers   map[*ast.FuncDecl]bool     // callsJS's answers
 	gpuModules  map[*types.Func]*gpuModule // each kernel's SPIR-V, or why there is none (kernel.go)
 	groupThunks map[string]bool            // the gpu.cpu() group thunks written (kernel.go)
 	plainThunks map[*fnInst]string         // closure code of named functions used as values
@@ -2688,7 +2689,7 @@ func (g *Gen) instance(fn *types.Func, binds map[*types.TypeParam]types.Type) *f
 		return inst
 	}
 	g.fnQueue = append(g.fnQueue, inst)
-	if g.bridge && g.llEligible(fn) {
+	if g.bridge && g.llEligible(fn) && !g.jsGlue(fn) {
 		// Defined in IR as ll_<name> under the IR's convention; the C
 		// name is a thunk with the C convention, so generated C (a
 		// generic instance, a helper) calls it as any function.
@@ -2855,7 +2856,10 @@ func (g *Gen) emitFunc(inst *fnInst) {
 	}
 	if g.bridge && g.llEligible(inst.fn) {
 		g.ll.emitFunc(inst)
-		return
+		if !g.jsGlue(inst.fn) {
+			return
+		}
+		// Glue has a C body too, for its C callers (jsGlue).
 	}
 	if inst.fn.Builtin || inst.fn.Decl == nil || inst.fn.Decl.Body == nil {
 		g.emitBuiltin(inst)
