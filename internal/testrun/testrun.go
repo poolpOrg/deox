@@ -167,6 +167,24 @@ func needsJSHost(err error) bool {
 	return errors.As(err, &ee) && bytes.Contains(ee.Stderr, []byte("unknown import: `deox_js::"))
 }
 
+// diedOf is the line that says how a test's process ended where a
+// signal ended it, "the test's process died: signal: segmentation
+// fault", and "" otherwise. A test killed by a signal often wrote
+// nothing (a fault in C, an abort before the output was flushed), and
+// its FAIL line then had nothing under it. A panic ends in abort()
+// after its message: there the message says it, and the abort is not
+// repeated, unless the test wrote nothing.
+func diedOf(err error, wrote []byte) string {
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) || ee.ProcessState == nil || ee.Exited() {
+		return ""
+	}
+	if strings.HasPrefix(ee.Error(), "signal: aborted") && len(bytes.TrimSpace(wrote)) > 0 {
+		return ""
+	}
+	return "the test's process died: " + ee.Error()
+}
+
 // listingError is the failure of a test binary asked for its tests'
 // names: with what it wrote on its standard error, which says why (a
 // panic before the first test, a trap of the module), and which an
@@ -452,6 +470,9 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 				}
 			}
 		}
+		if d := diedOf(runErr, output.Bytes()); d != "" && ctx.Err() != context.DeadlineExceeded {
+			fmt.Fprintf(out, "     %s\n", d)
+		}
 	}
 	// Each @fuzz function goes through its corpus, a process of its own.
 	for _, f := range info.Fuzzes {
@@ -507,6 +528,9 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 				}
 				fmt.Fprintf(out, "     %s\n", line)
 			}
+		}
+		if d := diedOf(runErr, output.Bytes()); d != "" && ctx.Err() != context.DeadlineExceeded {
+			fmt.Fprintf(out, "     %s\n", d)
 		}
 	}
 	if opts.CT {
@@ -678,6 +702,9 @@ func runCtTests(bin, dir string, budget, timeout time.Duration, res *Result, out
 					fmt.Fprintf(out, "     %s\n", line)
 				}
 			}
+		}
+		if d := diedOf(runErr, stderr.Bytes()); d != "" && ctx.Err() != context.DeadlineExceeded {
+			fmt.Fprintf(out, "     %s\n", d)
 		}
 	}
 	return nil
