@@ -299,8 +299,10 @@ function written(mount, flag, ev, value, key) {
   }
   // A wheel's turn in pixels: Firefox gives lines (deltaMode 1) where
   // the others give pixels, and a page (2) now and then.
-  const unit = ev.deltaMode === 1 ? lineHeight(e && e !== mount ? e : mount) : ev.deltaMode === 2 ? window.innerHeight : 1;
-  return [ev.clientX, ev.clientY, ox, oy, ev.button, mods, n(ev.deltaX) * unit, n(ev.deltaY) * unit].map(n).join(" ") + "\n" + key + "\n" + value;
+  // A page across is the window's width, one down its height.
+  const line = ev.deltaMode === 1 ? lineHeight(e && e !== mount ? e : mount) : 1;
+  const ux = ev.deltaMode === 2 ? window.innerWidth : line, uy = ev.deltaMode === 2 ? window.innerHeight : line;
+  return [ev.clientX, ev.clientY, ox, oy, ev.button, mods, n(ev.deltaX) * ux, n(ev.deltaY) * uy].map(n).join(" ") + "\n" + key + "\n" + value;
 }
 
 // The height of a line of text in e, in pixels: its line-height, or,
