@@ -47,8 +47,9 @@ func TestStrip(t *testing.T) {
 // The files deox web and the playground serve: stripped, each is its
 // source's tokens, one for one, without the comments. Node's own
 // tokenizer reads both (acorn, which node carries, reached with
-// --expose-internals); without node the files are only checked to
-// strip to themselves a second time.
+// --expose-internals). Without node, a machine's run only checks that
+// each file strips to itself a second time and says so; in CI (CI set)
+// a run without node fails, since it would check nothing.
 func TestStripServedFiles(t *testing.T) {
 	root := filepath.Join("..", "..")
 	files, err := filepath.Glob(filepath.Join(root, "std", "*", "*_wasi.js"))
@@ -57,6 +58,10 @@ func TestStripServedFiles(t *testing.T) {
 	}
 	files = append(files, filepath.Join(root, "internal", "cgen", "runtime", "deox_host.js"), filepath.Join(root, "internal", "cgen", "runtime", "deox_test.js"))
 	node, _ := exec.LookPath("node")
+	if node == "" && os.Getenv("CI") != "" {
+		// CI has node: a run there without it would check nothing.
+		t.Fatal("no node in CI: the stripped files cannot be checked against node's tokenizer")
+	}
 	dir := t.TempDir()
 	for _, f := range files {
 		srcBytes, err := os.ReadFile(f)
