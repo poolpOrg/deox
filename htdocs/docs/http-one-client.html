@@ -186,11 +186,12 @@ bounds.</li>
 generic function that returns <code>S.Failure</code> as it is:
 <code>Err(http.Error.Io(_))</code>, <code>Err(https.Error.Http(http.Error.Io(_)))</code>,
 <code>Err(web.Error.Io(_))</code>.</li>
-<li>A Sender is a bound, not a value. <code>let s: http.Sender = c</code> passes
-the checker today but stops the compiler (an interface with an
-associated type as a value is not compiled), so there is no list
-of mixed clients: a program that holds several takes each through
-a generic function.</li>
+<li>A Sender is a bound, not a value. The checker refuses <code>let s:
+http.Sender = c</code> (#1440): "http.Sender is a bound and not a
+value's type: take a type parameter bound by it, fn f[S:
+http.Sender](s: S), or the concrete type". So there is no list of
+mixed clients: a program that holds several takes each through a
+generic function.</li>
 <li>Test: TestHTTPSender runs testdata/sender, one generic function,
 with http.Client and https.Client against Go test servers on the
 host and with web.Client in a page under node, and matches each
