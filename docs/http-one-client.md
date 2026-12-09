@@ -1,7 +1,7 @@
 # One HTTP client on a server and in a page: a design sketch
 
-Status: way A is being built: step 1 of "How it would be built" is
-done, steps 2 and 3 are not yet. It answers the second gap the web
+Status: way A is being built: steps 1 and 2 of "How it would be
+built" are done, step 3 is not yet. It answers the second gap the web
 persona's survey names, code that calls an HTTP API built once for a
 server and once for a page, with three ways to get there and a choice
 for the user, who chose A.
@@ -115,6 +115,24 @@ For A, the one recommended below:
    `http.Request` and returns an `http.Response`; web's own types go,
    and its callers in the tree follow. Test: TestWeb, TestWebBrowser
    and the UI tests, with their programs on http's types.
+
+   *Done.* std/web has no Request, Response or Headers of its own:
+   `send` and `send_ctx` take an `http.Request` and return an
+   `http.Response`, and `web.get` and the other shortcuts build http's.
+   - A request is held to `http.check_request`, as http's and https's
+     clients hold it, and to what fetch refuses besides (a body on a
+     GET or a HEAD).
+   - A URL relative to the page's is resolved against
+     `document.baseURI`, so `http.request` takes it as a whole URL.
+   - The response is built with `http.response`, its headers read
+     into `http.Headers`.
+   - `Response.url` is a field of http's response (choice 2 below):
+     where the page's redirects ended, and on a server where
+     http's and https's clients' redirects did; empty for a response
+     a server builds.
+   - Its callers in the tree follow: TestWeb's programs, the
+     webfetch audit fixture, the book's web chapter and its example,
+     and docs/web-client.md.
 3. **`http.Sender`.** The interface, held by `http.Client`,
    `https.Client` and `web.Client`. Test: one function over a `Sender`
    that runs against an httptest server under each, and in a page under

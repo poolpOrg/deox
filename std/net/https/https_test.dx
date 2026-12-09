@@ -162,6 +162,10 @@ fn start_mute(g: task.Group, l: net.Listener, stop: chan ()) {
     let c = trusting(dir)?
     let home = c.get(base + "/")?
     assert(home.status == 200 && home.body == "secure hello", f"home {home.status} {home.body}")
+    // The URL that answered, as a page's fetch gives it: without the
+    // user and password, never sent, and the fragment.
+    let named = c.get(f"https://ann:hunter2@localhost:{port}/#top")?
+    assert(named.url == base + "/", named.url)
     let by_ip = c.get(f"https://127.0.0.1:{port}/")?
     assert(by_ip.body == "secure hello", "the address is in the certificate too")
     let posted = c.post(base + "/echo", "application/json", "{\"a\":1}")?

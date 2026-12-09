@@ -182,7 +182,13 @@ fn (c: Client) follow(req: Request, stop: chan ()) -> Response! {
     let mut current = req
     let mut hops = 0
     loop {
-        let resp = c.exchange(current, stop)?
+        let mut resp = c.exchange(current, stop)?
+        // As a page's fetch gives it (r.url): without the user and
+        // password, which are never sent, and without the fragment.
+        let mut answered = current.url
+        answered.user = ""
+        answered.fragment = ""
+        resp.url = answered.to_string()
         let next = redirected(current, resp)? or return Ok(resp)
         if hops >= c.max_redirects { return Err(TooManyRedirects) }
         hops += 1

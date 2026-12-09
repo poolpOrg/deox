@@ -3497,7 +3497,7 @@ with the first sentence of its documentation:
 - `units`: What a program says of its units (docs/units.md).
 - `units/si`: The International System of Units (docs/units.md): the seven base units, the derived units with names of their own, and the scales and units outside the system that programs use most.
 - `volatile`: Volatile access through a raw pointer: the reads and writes of a device register, of memory another agent changes behind the program's back (a DMA buffer, a page shared with another process, /dev/mem), which the compiler must neither merge, remove nor reorder against each other (docs/freestanding.md).
-- `web`: What a WebAssembly program has of the web page that runs it (`deox web`, runtime/deox_host.js): the page's fetch, as an HTTP client shaped as std/net/http's is.
+- `web`: What a WebAssembly program has of the web page that runs it (`deox web`, runtime/deox_host.js): the page's fetch, as an HTTP client of std/net/http's messages, as std/net/https's is: it sends an http.Request and returns an http.Response, so that code written against http's messages runs in a page and on a server alike.
 <!-- end generated: packages -->
 
 Implementation status: the library is small and written in deox
