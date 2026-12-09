@@ -415,6 +415,26 @@ code that exists.
    stopped and whose `a` and Shift+ArrowUp are not, with a mark the view
    adds and takes away, a form no handler hears, and a delete button
    inside a clickable row.
-3. **Focus and scroll.** The three commands, and examples/todo without
-   its own focus. Test: TestTodoBrowser as it is, which checks where the
-   focus is.
+3. **Focus and scroll.** `ui.focus(id)`, `ui.blur(id)` and
+   `ui.scroll_into_view(id)`. They share the command that changes the
+   address: `Op.Navigate` became `Op.Page(s, act)`, so that a page that
+   uses none of them pays for no variant of their own. The loop hands
+   the element's to ui_wasi.js, which does them in the order given
+   once the next patch is applied, and passes over an id the document
+   no longer has. `scroll_into_view` scrolls the least that shows the
+   element (`block` and `inline` "nearest").
+
+   examples/todo loses its page's `focus`, its stub and the `Focused`
+   message. With steps 1 to 3 its module is smaller than main's:
+   426,471 bytes (C) and 424,744 (LLVM), from 427,962 and 425,761.
+
+   A std/ui page that uses none of step 3 pays for the branch and the
+   call to ui_wasi.js: cmd/deox's uibench is 442 bytes larger on C and
+   1,055 on LLVM than with step 2. The call's glue is most of LLVM's
+   share (791 bytes). A call through `js.global()` instead costs more,
+   and packing the act into the id's string saves 13 and 77 bytes.
+
+   Tests: TestTodoBrowser, which checks where the focus is, and
+   `TestUIFocusBrowser`: a field focused by the update that makes it, a
+   blur, an id not there, a batch of two focuses, and a list scrolled to
+   the row just added.

@@ -1,0 +1,183 @@
+// irqswitchdx's entries with the floating-point unit's registers saved
+// (#1057 step 5, docs/asm.md "Floating point in an entry"): the M33's
+// FPU is on, and the core stacks s0 to s15 and FPSCR lazily for code
+// that used it, which bit 4 of the return word, clear, says; s16 to s31
+// are the switch's to keep.
+
+import "ffi"
+import "runtime"
+import "volatile"
+
+/// The timer's period, in the core's ticks, before the step the timer
+/// adds each time (0 to 63).
+const tick_base: int = 8
+
+/// A Cortex-M's switch. The core has pushed r0 to r3, r12, lr, pc and
+/// the status word of what it interrupted, and, for code that used the
+/// FPU (bit 4 of the return word clear), room for s0 to s15 and FPSCR.
+/// This records where (the stacked pc), pushes s16 to s31 for such code,
+/// then r4 to r11 and the word that says how to return,
+/// and one more word, so that the call below finds the stack 8-aligned
+/// as the AAPCS asks (the core left it so, and nine words would not);
+/// calls dx_context_switch with the running context's runtime.Context
+/// and the other's, still on the running stack; then leaves the stack
+/// pointer in the context's slot, takes the other's and returns into
+/// it.
+extern "interrupt" fn PendSV_Handler() asm {
+    arm {
+        "ldr r0, [sp, #24]"
+        "ldr r1, 4f"
+        "ldr r2, [r1]"
+        "cmp r2, #4096"
+        "bhs 1f"
+        "ldr r3, 5f"
+        "str r0, [r3, r2, lsl #2]"
+        "1:"
+        "adds r2, r2, #1"
+        "str r2, [r1]"
+        "tst lr, #0x10"
+        "it eq"
+        "vpusheq {{s16-s31}}"
+        "push {{r4-r11, lr}}"
+        "sub sp, sp, #4"
+        "ldr r4, 6f"
+        "ldr r5, [r4]"
+        "eor r8, r5, #1"
+        "ldr r6, 7f"
+        "movs r7, #40"
+        "mul r0, r5, r7"
+        "add r0, r6, r0"
+        "mul r1, r8, r7"
+        "add r1, r6, r1"
+        "bl {switch}"
+        "ldr r6, 8f"
+        "mov r0, sp"
+        "str r0, [r6, r5, lsl #2]"
+        "str r8, [r4]"
+        "ldr r0, [r6, r8, lsl #2]"
+        "mov sp, r0"
+        "ldr r0, 9f"
+        "ldr r1, [r0]"
+        "adds r1, r1, #1"
+        "str r1, [r0]"
+        "add sp, sp, #4"
+        "pop {{r4-r11, lr}}"
+        "tst lr, #0x10"
+        "it eq"
+        "vpopeq {{s16-s31}}"
+        "bx lr"
+        ".p2align 2"
+        "4:"
+        ".word {nhits}"
+        "5:"
+        ".word {hits}"
+        "6:"
+        ".word {cur}"
+        "7:"
+        ".word {rt}"
+        "8:"
+        ".word {sp}"
+        "9:"
+        ".word {count}"
+        nhits = sym(nhits)
+        hits = sym(hits)
+        cur = sym(ctx_cur)
+        rt = sym(ctx_rt)
+        sp = sym(ctx_sp)
+        count = sym(switches)
+        switch = sym(runtime.dx_context_switch)
+    }
+}
+
+/// The system timer: it counts its ticks, sets its next period a tick
+/// longer than this one (by the count's low six bits), and asks for the
+/// switch, which the core makes once no other exception is running.
+extern "interrupt" fn SysTick_Handler() asm {
+    arm {
+        "ldr r0, 2f"
+        "ldr r1, [r0]"
+        "adds r1, r1, #1"
+        "str r1, [r0]"
+        "and r1, r1, #63"
+        "addw r1, r1, #{base}"
+        "ldr r2, 3f"
+        "str r1, [r2]"
+        "ldr r2, 4f"
+        "ldr r1, 5f"
+        "str r1, [r2]"
+        "bx lr"
+        ".p2align 2"
+        "2:"
+        ".word {ticks}"
+        "3:"
+        ".word 0xE000E014"  // the timer's reload
+        "4:"
+        ".word 0xE000ED04"  // the interrupt control and state register
+        "5:"
+        ".word 0x10000000"  // PendSV, pending
+        ticks = sym(ticks)
+        base = const(tick_base)
+    }
+}
+
+extern "c" fn irq_on() asm {
+    arm {
+        "cpsie i"
+        "bx lr"
+    }
+}
+
+extern "c" fn irq_off() asm {
+    arm {
+        "cpsid i"
+        "bx lr"
+    }
+}
+
+/// Where the worker begins, with the bit that says Thumb.
+extern "c" fn worker_address() -> u32 asm {
+    arm {
+        "ldr r0, 2f"
+        "bx lr"
+        ".p2align 2"
+        "2:"
+        ".word {w}"
+        w = sym(worker)
+    }
+}
+
+fn reg(at: int) -> *mut u32 {
+    unsafe { return ffi.ptr_at[u32](at) }
+}
+
+/// The worker's first frame, as the switch leaves one: a word of
+/// padding, r4 to r11, the return word (to thread mode, on the main
+/// stack), then what the core pops: r0 to r3, r12, lr, where to go on,
+/// and a status word that says Thumb. And its runtime.Context, for the
+/// stack of size bytes from low.
+fn prepare(low: int, size: int) {
+    let top = 4096 - 18
+    unsafe {
+        stack[top + 9] = 0xFFFF_FFF9
+        stack[top + 16] = worker_address()
+        stack[top + 17] = 0x0100_0000
+        ctx_sp[1] = ffi.address(&stack[top]) as u32
+        ctx_rt[1] = runtime.stack_context(low, size)
+    }
+}
+
+fn start() {
+    unsafe {
+        volatile.write(reg(0xE000_E014), tick_base as u32)
+        volatile.write(reg(0xE000_E018), 0 as u32)
+        volatile.write(reg(0xE000_E010), 7 as u32)
+        irq_on()
+    }
+}
+
+fn stop() {
+    unsafe {
+        irq_off()
+        volatile.write(reg(0xE000_E010), 0 as u32)
+    }
+}
