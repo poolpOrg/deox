@@ -408,7 +408,12 @@ Each step is a pull request that leaves the playground working.
    frame, `localStorage` and `sessionStorage` are a store in memory,
    and `fetch` answers a relative path from the program's files, a 404
    for one it does not have, and fails for any other address, keeping
-   the request's signal, so a cancelled request fails as it would.
+   the request's signal, so a cancelled request fails as it would. A
+   path std/web made absolute against the page's address (the
+   frame's `document.baseURI` is the playground's) is read as the
+   relative path it was, when the URL parser puts it at the frame's
+   origin, with no user or password, under the playground's
+   directory, dot segments resolved; any other address stays refused.
    The output pane grows and splits, the page above and the text
    below; a program that imports `js` but not `dom` runs in a hidden
    frame. Run drops the frame first, which is how a page program is
@@ -498,6 +503,16 @@ Each step is a pull request that leaves the playground working.
    while todo warms may wait for the slot; after a commit that moves
    only examples/, up to five minutes; and when the site's build and
    the service's are of commits whose examples differ.
+
+   On deox.cc, 2026-12-08: the self-update that brought `-warm`
+   replaced update-playground while the older one was running, which
+   never called `install_warm`. So the first pass found no
+   `/opt/deox/warm` and counted it (`warmed 0`, `warm_failed 1`), and
+   the service served on. Once the new updater had run, the next pass
+   built both (`warmed 2`, `warm_failed 0`). examples/todo's first
+   click from the menu then took 23 ms from the cache, where it had
+   taken an 11,283 ms compile before. A first install can show that
+   one failure for a few minutes.
 5. **The server.** nginx's gzip for `application/wasm`, the cache
    counted in bytes if step 1's sizes ask for it, deploy/README.md.
 

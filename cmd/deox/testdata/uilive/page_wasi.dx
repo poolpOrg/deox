@@ -1,0 +1,91 @@
+// The properties a reader changes, held to the component's (cmd/deox's
+// TestUILiveBrowser): page_wasi.js acts as a person would, each act in
+// one turn of the page, and reports what each element holds after the
+// render that follows. The component holds the draft field to its
+// draft, which Enter empties; the box off, whatever is clicked; the
+// select on "a", whatever is picked; and the note field to what was
+// typed in it, so that a caret in the middle stays where it is.
+
+import "dom"
+import "strings"
+import "ui"
+
+@noblock extern "js" fn act()
+
+enum Msg {
+    Draft(text: string)
+    Add
+    Tick
+    Picked
+    Note(text: string)
+    Go
+    Report(text: string)
+    // Ten seconds have passed with no report.
+    Late
+}
+
+struct Live {
+    draft: string
+    added: List[string]
+    note: string
+    report: string
+}
+
+@noblock
+fn (s: mut Live) update(m: Msg) -> ui.Cmd[Msg] {
+    match m {
+        Draft(text)  => s.draft = text
+        Add          => {
+            if s.draft != "" { s.added.push(s.draft) }
+            s.draft = ""
+        }
+        // The box stays off and the select on "a": their messages
+        // change nothing.
+        Tick         => { }
+        Picked       => { }
+        Note(text)   => s.note = text
+        Go           => {
+            unsafe { act() }
+        }
+        Report(text) => {
+            s.report = text
+            return ui.stop()
+        }
+        Late         => {
+            s.report = "late"
+            return ui.stop()
+        }
+    }
+    return ui.none()
+}
+
+fn (s: Live) view() -> ui.Node[Msg] {
+    return ui.div([], [
+        ui.input([
+            ui.id("draft"),
+            ui.value(s.draft),
+            ui.on_input(fn(t) => Msg.Draft(text: t)),
+            ui.on_enter(Msg.Add),
+        ]),
+        ui.input([ui.id("box"), ui.input_type("checkbox"), ui.checked(false), ui.on_click(Msg.Tick)]),
+        ui.el("select", [ui.id("pick"), ui.on("change", Msg.Picked)], [
+            ui.el("option", [ui.attr("value", "a"), ui.flag("selected", true)], [ui.text("a")]),
+            ui.el("option", [ui.attr("value", "b"), ui.flag("selected", false)], [ui.text("b")]),
+        ]),
+        ui.input([ui.id("note"), ui.value(s.note), ui.on_input(fn(t) => Msg.Note(text: t))]),
+        ui.input([ui.id("report-in"), ui.on_input(fn(t) => Msg.Report(text: t))]),
+        ui.p([ui.id("added")], [ui.text(strings.join(s.added, "|"))]),
+    ])
+}
+
+fn main() {
+    let mount = dom.create("main")
+    mount.set_attr("id", "app")
+    dom.body().append(mount)
+    let first = ui.batch([ui.task(fn() => Msg.Go), ui.after(10000, Msg.Late)])
+    let end = ui.start(mount, Live{ draft: "", added: [string][], note: "", report: "" }, first)
+    let report = dom.create("p")
+    report.set_attr("id", "report")
+    report.set_text(f"{end.report} added={strings.join(end.added, "|")}")
+    dom.body().append(report)
+}

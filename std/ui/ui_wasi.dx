@@ -150,6 +150,7 @@ fn (o: mut Ops) node[M](n: Node[M], svg: bool) {
     o.buf.push_byte(if own_svg => 1 else => 0)
     o.name_at(t, n.tag)
     for w in written(n.attrs) {
+        if w.off { continue }
         let a = o.name(w.name)
         o.op(OP_ATTR)
         o.name_at(a, w.name)

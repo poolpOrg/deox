@@ -1,3 +1,4 @@
+@build(os != "none" && os != "wasi")
 import "io"
 import "net"
 import "task"
