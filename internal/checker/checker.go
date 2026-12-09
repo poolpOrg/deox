@@ -1685,6 +1685,12 @@ func assocValue(t types.Type) string {
 }
 
 func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
+	// A bound is the type read at the top, and only a name can be one:
+	// whatever this type holds, a name's arguments, a slice's element,
+	// a tuple's, is a value's type again (asBound).
+	bound := c.asBound
+	c.asBound = 0
+	defer func() { c.asBound = bound }()
 	switch t := t.(type) {
 	case *ast.KnownType:
 		// A type the checker resolves for a literal's lowering.
@@ -1693,12 +1699,7 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 		}
 		return types.Typ[types.Invalid]
 	case *ast.NamedType:
-		// A bound is the name read at the top: its type arguments are
-		// types of values again, so [S: Wrap[Source]] is refused.
-		bound := c.asBound
-		c.asBound = 0
 		nt := c.namedTypeOf(t, scope)
-		c.asBound = bound
 		if bound == 0 {
 			if why := assocValue(nt); why != "" {
 				c.errorf(t.Pos(), "%s", why)
