@@ -315,6 +315,8 @@ fn chain(s: u64) -> Secret[u64] {
     r = u64.wrapping_mul(r, 0xff51afd7ed558ccd) ^ k2
     r = u64.wrapping_mul(r, 0xff51afd7ed558ccd) ^ k1
     r = u64.wrapping_mul(r, 0xff51afd7ed558ccd) ^ k0
+    // The pattern, under this frame: the scrub's mark (stain_deep).
+    stained = stain_deep(s & 0xffff)
     return r
 }
 
@@ -346,15 +348,16 @@ fn small(s: u64) -> u64 {
     return x
 }
 
-/// stain, 640 bytes under the frame that calls it: under where probe,
-/// called from the same frame, starts to look (its own frame and the 512
-/// bytes under it), and within the 1 KiB under the deepest frame that
-/// held a secret (chain's, called from the same frame) that the scrub
-/// reaches (DX_SCRUB_SLACK).
+/// stain, 600 bytes under the frame that calls it, which is chain's,
+/// the deepest that holds a secret and so the scrub's mark: within the
+/// 1 KiB under the mark that the scrub reaches (DX_SCRUB_SLACK), and
+/// more than the 512 bytes under bottom's frame where probe, called
+/// from there, starts to look, whatever size the compiler gives chain's
+/// frame. Out of line, as stain is, so that the pad is between them.
 @noinline fn stain_deep(seed: u64) -> u64 {
-    let mut pad: [80]u64 = [80]u64{}
-    pad[seed as int % 80] = seed
-    return stain(seed) ^ pad[(seed as int + 1) % 80]
+    let mut pad: [75]u64 = [75]u64{}
+    pad[seed as int % 75] = seed
+    return stain(seed) ^ pad[(seed as int + 1) % 75]
 }
 
 fn to_worker() {
@@ -368,7 +371,6 @@ fn to_worker() {
 /// worker runs before anything is wiped.
 fn bottom(s: u64) -> Secret[u64] {
     let r = chain(s)
-    stained = stain_deep(s & 0xffff)
     seen_before = probe(s, 4096)
     to_worker()
     return r

@@ -923,8 +923,9 @@ does not.
 4. **Secrets.** *Done.* switchscrub: a context that holds a `Secret`
    across a switch, on the M33 and riscv32, under both backends. main's
    chain goes nine 2 KiB frames down, past the 16 KiB a wipe falls back
-   to, and leaves a pattern 640 bytes under its deepest secret, within
-   the slack the scrub reaches; main's wipe leaves none of it whether or
+   to, and leaves a pattern about 600 bytes under its deepest secret,
+   written from that frame so that it is there whatever the compiler
+   makes of the frames, within the slack the scrub reaches; main's wipe leaves none of it whether or
    not the worker held a secret. With `dx_scrub_low` left out of
    `runtime.dx_context_switch`, all 32 words are left when the worker
    held one ("The scrub's mark", above).
