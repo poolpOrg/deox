@@ -114,16 +114,7 @@ func (g *Gen) scrubMarks(inst *fnInst) bool {
 	if g.uncheckedLeaf(inst) || g.noPanicFn(inst.fn) {
 		if n, ok := g.scrubLean(inst.fn, inst.binds); ok && n <= scrubLeaf {
 			if scrubLeanSink != nil {
-				li := g.scrubLeans[g.instKey(inst.fn, inst.binds)]
-				scrubLeanSink(inst.name, li.own, n, func() []string {
-					var names []string
-					for _, k := range li.calls {
-						if ci, ok := g.fnInsts[k]; ok {
-							names = append(names, ci.name)
-						}
-					}
-					return names
-				})
+				scrubLeanSink(inst.name, n, g.scrubLeanGraph)
 			}
 			return false
 		}
@@ -133,17 +124,35 @@ func (g *Gen) scrubMarks(inst *fnInst) bool {
 
 // scrubLeanSink, when set by a test (TestScrubLeanFrames), is told each
 // body that holds a secret and goes without a mark: its C name, what
-// scrubLean puts in its own frame, what in its frame and the deepest
-// chain under it, and the C names of the functions it calls, to be
-// asked once the program is generated.
-var scrubLeanSink func(name string, own, total int, calls func() []string)
+// scrubLean puts in its frame and the deepest chain under it, and the
+// graph of the calls scrubLean walked, to be asked once the program is
+// generated.
+var scrubLeanSink func(name string, total int, graph func() map[string][]string)
 
 type scrubLeanInfo struct {
 	n        int
-	own      int
-	calls    []string // the callees' instKeys, for scrubLeanSink
+	calls    []string // the callees' instKeys, for scrubLeanGraph
 	ok       bool
 	visiting bool
+}
+
+// scrubLeanGraph maps the C name of every function scrubLean walked,
+// a secret's or not, to the C names of those it calls, for
+// TestScrubLeanFrames; a callee never emitted is left out.
+func (g *Gen) scrubLeanGraph() map[string][]string {
+	graph := map[string][]string{}
+	for key, li := range g.scrubLeans {
+		inst, ok := g.fnInsts[key]
+		if !ok {
+			continue
+		}
+		for _, k := range li.calls {
+			if ci, ok := g.fnInsts[k]; ok {
+				graph[inst.name] = append(graph[inst.name], ci.name)
+			}
+		}
+	}
+	return graph
 }
 
 // scrubLean estimates the stack an instance and the deepest chain of
@@ -220,7 +229,7 @@ func (g *Gen) scrubLean(fn *types.Func, binds map[*types.TypeParam]types.Type) (
 			own += 8
 		}
 	})
-	li.n, li.own, li.ok, li.visiting = own+deepest, own, ok, false
+	li.n, li.ok, li.visiting = own+deepest, ok, false
 	return li.n, li.ok
 }
 

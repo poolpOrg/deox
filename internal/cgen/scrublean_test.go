@@ -32,7 +32,12 @@ import (
 // riscv32 and the Cortex-M33, whose IR the LLVM backend does not build
 // yet (a 128-bit integer between C and IR), and whose C needs no C
 // library's headers, only clang's. A body that fails is to be marked:
-// raise what scrubLean counts for it, or lower scrubLeaf.
+// raise what scrubLean counts for it, or lower scrubLeaf. The chain
+// runs through every function scrubLean counted, a secret's or not; the
+// builtins it does not count (the wipe's explicit_bzero or memset, the
+// constant-time helpers) are the C library's and the runtime's, small
+// and without calls of their own, and left to the slack's margin, the
+// room the test logs.
 func TestScrubLeanFrames(t *testing.T) {
 	needCC(t)
 	h, _ := Runtime()
@@ -92,12 +97,11 @@ func TestScrubLeanFrames(t *testing.T) {
 			if len(errs) > 0 {
 				t.Fatalf("%s %s: %v", file, b.target, errs[0])
 			}
-			type lean struct {
-				total int
-				calls func() []string
+			leans := map[string]int{}
+			var graphOf func() map[string][]string
+			scrubLeanSink = func(name string, total int, graph func() map[string][]string) {
+				leans[name], graphOf = total, graph
 			}
-			leans := map[string]lean{}
-			scrubLeanSink = func(name string, own, total int, calls func() []string) { leans[name] = lean{total, calls} }
 			var c, ll string
 			if b.backend == "c" {
 				c, err = Generate(info)
@@ -112,6 +116,9 @@ func TestScrubLeanFrames(t *testing.T) {
 				t.Errorf("%s %s %s: no body goes without a mark", file, b.target, b.backend)
 				continue
 			}
+			// Every function scrubLean walked under them, a secret's or
+			// not, with what it calls.
+			graph := graphOf()
 			for _, level := range []string{"-O0", "-O2"} {
 				where := strings.Join(strings.Fields(fmt.Sprintf("%s %s %s %s %s", file, b.target, b.backend, level, b.flag)), " ")
 				dir := t.TempDir()
@@ -176,8 +183,8 @@ func TestScrubLeanFrames(t *testing.T) {
 				var chain func(name string, depth int) int
 				chain = func(name string, depth int) int {
 					deepest := 0
-					if l, ok := leans[name]; ok && depth < 64 {
-						for _, c := range l.calls() {
+					if depth < 64 {
+						for _, c := range graph[name] {
 							deepest = max(deepest, chain(c, depth+1))
 						}
 					}
@@ -189,7 +196,7 @@ func TestScrubLeanFrames(t *testing.T) {
 					times = 1
 				}
 				seen, longest := 0, 0
-				for name, l := range leans {
+				for name, total := range leans {
 					if _, ok := frame(name); !ok {
 						continue // inlined into a caller, whose mark covers it
 					}
@@ -198,7 +205,7 @@ func TestScrubLeanFrames(t *testing.T) {
 					longest = max(longest, n)
 					if times*n+b.redZone > slack {
 						t.Errorf("%s: %s goes without a mark, estimated at %d bytes, but its chain of frames is %d bytes: %d times that and the red zone of %d is over the slack of %d; mark it (raise what scrubLean counts for it, or lower scrubLeaf)",
-							where, name, l.total, n, times, b.redZone, slack)
+							where, name, total, n, times, b.redZone, slack)
 					}
 					if room := slack - n - b.redZone; level == "-O0" && room < least {
 						least, leastAt = room, fmt.Sprintf("%s, %s (chain %d)", where, name, n)
