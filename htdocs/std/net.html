@@ -43,7 +43,9 @@ address ends it, so a bare one is refused, with or without a port,
 as is anything else in brackets. The port is decimal, 0 to 65535.
 Addresses come back in the same form, so what addr() prints can be
 dialed. A malformed address fails with Other(EINVAL), &#34;Invalid
-argument&#34;; a name that does not resolve is NotFound.</p>
+argument&#34;; a name that does not resolve is NotFound. A host whose
+last label is a number, as 256.1.1.1, 1.2.3 or 0x7f.0.0.1, is an IPv4
+address of four decimal bytes or malformed, never a name to look up.</p>
 <p>Waiting for a connection or for data parks the task, never its
 worker thread. A host name is looked up with the system&#39;s resolver,
 which blocks, on a thread of its own: the task parks for that too,
