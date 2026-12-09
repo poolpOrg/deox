@@ -116,6 +116,9 @@ can be.</p>
 <li><a href="#on_change"><code>pub fn on_change[M](m: M) -&gt; Attr[M]</code></a></li>
 <li><a href="#on_submit"><code>pub fn on_submit[M](m: M) -&gt; Attr[M]</code></a></li>
 <li><a href="#on_input"><code>pub fn on_input[M](f: fn(string) -&gt; M) -&gt; Attr[M]</code></a></li>
+<li><a href="#event"><code>pub fn event() -&gt; Event</code></a></li>
+<li><a href="#on_event"><code>pub fn on_event[M](event: string, f: fn(Event) -&gt; M) -&gt; Attr[M]</code></a></li>
+<li><a href="#on_pointer_down"><code>pub fn on_pointer_down[M](f: fn(Event) -&gt; M) -&gt; Attr[M]</code></a></li>
 <li><a href="#on_key"><code>pub fn on_key[M](key: string, m: M) -&gt; Attr[M]</code></a></li>
 <li><a href="#on_enter"><code>pub fn on_enter[M](m: M) -&gt; Attr[M]</code></a></li>
 <li><a href="#text"><code>pub fn text[M](s: string) -&gt; Node[M]</code></a></li>
@@ -169,6 +172,7 @@ can be.</p>
 <li><a href="#stop"><code>pub fn stop[M]() -&gt; Cmd[M]</code></a></li>
 <li><a href="#Attr"><code>pub struct Attr[M] { ... }</code></a></li>
 <li><a href="#Node"><code>pub struct Node[M] { ... }</code></a></li>
+<li><a href="#Event"><code>pub struct Event { ... }</code></a></li>
 <li><a href="#App"><code>pub interface App { ... }</code></a></li>
 <li><a href="#Cmd"><code>pub struct Cmd[M] { ... }</code></a>
 <ul>
@@ -274,6 +278,33 @@ attribute&#39;s is.</p>
 <h3 id="on_input"><a href="#on_input">fn on_input</a></h3>
 <pre>pub fn on_input[M](f: fn(string) -&gt; M) -&gt; <a href="#Attr">Attr</a>[M]</pre>
 <p>Each change of an input&#39;s text sends what f makes of the text.</p>
+<h3 id="event"><a href="#event">fn event</a></h3>
+<pre>pub fn event() -&gt; <a href="#Event">Event</a></pre>
+<p>An event that held nothing, for a test to fill:</p>
+<pre><code>let mut e = ui.event()
+e.offset_x = 4.0</code></pre>
+<h3 id="on_event"><a href="#on_event">fn on_event</a></h3>
+<pre>pub fn on_event[M](event: string, f: fn(<a href="#Event">Event</a>) -&gt; M) -&gt; <a href="#Attr">Attr</a>[M]</pre>
+<p>Each event of the page named event that happens in the element, or
+in what it holds, sends what f makes of what the event held: the
+pointer&#39;s place, the keys held, a wheel&#39;s turn. It is for the
+handlers that need more than that the event happened; one that does
+not is on, which costs the page nothing of this.</p>
+<p>The page hears the event for on_event apart from the handlers of
+other kinds (on, on_click, on_input, on_key). When both kinds handle
+one event, each sends its messages, the deepest first, but which
+kind sends first follows where in the view each first appears, so a
+page should not count on it. A form handled with on_event(&#34;submit&#34;,
+f) is not sent by the browser, as one handled with on is not.</p>
+<p>The element is marked in the document, data-ui-on-pointerdown, so
+that the page knows it: offset_x and offset_y are from its padding.
+When an element inside it handles the same event with on_event too,
+both are given the place in the inner one, where the event is read.</p>
+<h3 id="on_pointer_down"><a href="#on_pointer_down">fn on_pointer_down</a></h3>
+<pre>pub fn on_pointer_down[M](f: fn(<a href="#Event">Event</a>) -&gt; M) -&gt; <a href="#Attr">Attr</a>[M]</pre>
+<p>A button of the pointer going down in the element (a mouse&#39;s, a
+finger or a pen touching) sends what f makes of the event: where,
+in the element and in the window, and with which keys held.</p>
 <h3 id="on_key"><a href="#on_key">fn on_key</a></h3>
 <pre>pub fn on_key[M](key: string, m: M) -&gt; <a href="#Attr">Attr</a>[M]</pre>
 <p>Pressing the key named, as the keyboard event&#39;s key names it
@@ -511,6 +542,43 @@ ones.</p>
 <p>A node of a view&#39;s tree: an element with its attributes, its
 handlers and its children, or a text. M is the type of the messages
 its handlers send.</p>
+<h3 id="Event"><a href="#Event">struct Event</a></h3>
+<pre>pub struct Event {
+    /// Where the pointer was in the window, from its left.
+    pub x: float
+    /// Where the pointer was in the window, from its top.
+    pub y: float
+    /// Where the pointer was in the element whose on_event handler is
+    /// given the event, from the left of its padding: the same element
+    /// whatever the pointer was over inside it, in every browser.
+    pub offset_x: float
+    /// Where the pointer was in the element whose on_event handler is
+    /// given the event, from the top of its padding.
+    pub offset_y: float
+    /// The pointer&#39;s button: 0 the main one, 1 the middle, 2 the other.
+    pub button: int
+    /// Whether the control key was held.
+    pub ctrl: bool
+    /// Whether the shift key was held.
+    pub shift: bool
+    /// Whether the alt (option) key was held.
+    pub alt: bool
+    /// Whether the meta (command, Windows) key was held.
+    pub meta: bool
+    /// The key of a keyboard event, as the browser names it (&#34;Enter&#34;,
+    /// &#34;a&#34;).
+    pub key: string
+    /// The element&#39;s text, when it is an input.
+    pub value: string
+    /// What a wheel turned by, across.
+    pub dx: float
+    /// What a wheel turned by, down.
+    pub dy: float
+}</pre>
+<p>What an event of the page held when it happened, for a handler that
+asks for it (on_event). What an event has none of is zero, false or
+empty. It is a value: a test makes one with event and sets what it
+needs.</p>
 <h3 id="App"><a href="#App">interface App</a></h3>
 <pre>pub interface App {
     type Msg

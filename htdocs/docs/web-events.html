@@ -339,22 +339,17 @@ message, and every page that edits in place needs the focus.</p>
 <p>The syntax lane's branch is most of choice 1's A. What it would take to
 land:</p>
 <ul>
-<li>
-<p><strong>Main's listeners, rebuilt onto.</strong> std/ui has moved on main since
+<li><strong>Main's listeners, rebuilt onto.</strong> std/ui has moved on main since
 the branch was cut on 7 December. A dry merge of its tip onto main
 (<code>git merge-tree</code>) conflicts in std/ui/app.dx, run_wasi.dx, ui.dx and
 ui_test.dx, and in cmd/deox/ui_browser_test.go. Those are the files
 the main lane's listener rewrite touched, so the syntax lane would
-rebuild the listener part on it rather than resolve them by hand:</p>
-<ul>
-<li><code>listen_events</code> is told which names a handler wants whole;</li>
-<li>the EVENT record of such a name carries <code>x</code>, <code>y</code>, <code>offset_x</code>,
-<code>offset_y</code>, <code>button</code>, the modifier keys, <code>dx</code> and <code>dy</code>;</li>
-<li>a reader of its own, <code>record_num</code>, reads them;</li>
-<li>the loop's <code>take</code> builds the event from the record.</li>
-</ul>
-<p><code>dom.event_fields</code> then goes.</p>
-</li>
+rebuild the listener part on it rather than resolve them by hand.
+A first port told <code>listen_events</code> which names were wanted whole and
+had the loop build the event from numbers of its own; every page
+paid for it, todo 1.3 to 2.1 KB gzipped. Step 1 below has the
+handler read the event instead, and <code>dom.event_fields</code> is not
+needed.</li>
 <li><strong>#608's ownership changes since.</strong> #1169 removed <code>own</code> where it is
 inferred in std/ui, so <code>on_event</code> and <code>on_pointer_down</code> drop theirs,
 as the branch's claim notes.</li>
@@ -379,9 +374,32 @@ as written, then add the defaults (choice 2) and the commands
 code that exists.</p>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
 <ol>
-<li><strong>The record, on main.</strong> The syntax lane's branch, merged onto
-main's queue of records: the numbers as fields of EVENT, read once.
-Test: <code>TestUIEventsBrowser</code>, as on the branch.</li>
+<li>
+<p><strong>The record, on main.</strong> The syntax lane's branch, rebuilt onto
+main's queue of records. <code>ui.on_event(name, f)</code> is a flag of the
+element, <code>data-ui-on-NAME</code>, that holds a handler of the input's
+kind, <code>Text</code>. std/ui listens for an event by every attribute with
+a handler, so it hears the flag's name. The listener of a
+<code>data-ui-on-</code> name hears the event NAME and writes it whole as the
+record's value: a line of numbers, the key and the target's text.
+<code>on_event</code>'s function reads that back into a <code>ui.Event</code>.</p>
+<p>Where the pointer was in the element is measured from the box of
+the nearest element around the target that has the flag, its
+padding's corner (<code>getBoundingClientRect</code> and <code>clientLeft</code>). It is
+not the event's <code>offsetX</code> and <code>offsetY</code>, which each browser reads
+from another element: over a span inside the handler's element,
+Firefox gave 0 where Chromium gave 1 (#1412's first CI run). So the
+place is the handler's element's in every browser, whatever the
+pointer is over inside it.</p>
+<p>The loop, its records and <code>sends</code> are main's as they were. A page
+that asks for no event has the same app.wasm for examples/web, and
+examples/todo's is 6 bytes larger on both backends, from <code>events</code>
+matching on the handler instead of the kind. ui_wasi.js is 367
+bytes larger gzipped. The flag's name holds <code>-</code>, which an event's
+name (must_name) may too, but no event is named <code>data-ui-on-...</code>.
+Test: <code>TestUIEventsBrowser</code>, as on the branch, whose press on a
+span inside the pad reads the place in the pad.</p>
+</li>
 <li><strong>The defaults.</strong> <code>ui.prevent</code>, <code>ui.prevent_keys</code> and <code>ui.stop</code>:
 attributes the patch list carries to the listener, which checks them
 during the dispatch. Test: a page whose Ctrl+S, arrows and Space

@@ -181,7 +181,11 @@ the common ones by name (<code>class</code>, <code>id</code>, <code>href</code>,
 and a style property.</li>
 <li><strong>Handlers</strong> are attributes too: <code>ui.on_click(m)</code> sends <code>m</code>;
 <code>ui.on_input(f)</code> sends <code>f(text)</code>; <code>ui.on_key(key, m)</code> sends <code>m</code> for
-that key. A handler makes a message and nothing else: the page's
+that key; <code>ui.on_event(name, f)</code> and <code>ui.on_pointer_down(f)</code> send
+what <code>f</code> makes of a <code>ui.Event</code>, where the pointer was, the button and
+the keys held (docs/web-events.md), and only a page that uses them
+pays for reading the event. A handler makes a message and nothing
+else: the page's
 listener only notes where the event happened, and the function that
 maps an input's text to a message runs in the loop's task, with the
 update that follows.</li>

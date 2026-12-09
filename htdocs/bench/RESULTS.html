@@ -44,6 +44,35 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-12-09-a-pages-javascript-without-its-comments-47-kb"><a href="#2026-12-09-a-pages-javascript-without-its-comments-47-kb">2026-12-09, a page's JavaScript without its comments: −4.7 KB</a></h2>
+<p><code>deox web</code> wrote the host, and the standard library's JavaScript a
+page imports, as the repository has them, comments and all: of
+ui_wasi.js's 4,523 bytes gzipped, 2,007 were comments. They are now
+taken out, and nothing else: no name is changed and no line of code
+loses a space, so a stack trace reads as the source does
+(internal/jsstrip). <code>deox web -g</code> writes them as they are, and the
+playground serves the same files <code>deox web</code> writes, under a version
+that changes with them. Gzipped by Go at its best compression, as
+<code>TestWebPageBudget</code> counts them:</p>
+<table>
+<thead>
+<tr><th>file</th><th style="text-align:right">with comments</th><th style="text-align:right">without</th></tr>
+</thead>
+<tbody>
+<tr><td>deox_host.js</td><td style="text-align:right">9,556</td><td style="text-align:right">7,033</td></tr>
+<tr><td>ui/ui_wasi.js</td><td style="text-align:right">4,523</td><td style="text-align:right">2,516</td></tr>
+<tr><td>js/js_wasi.js</td><td style="text-align:right">763</td><td style="text-align:right">684</td></tr>
+<tr><td>dom/dom_wasi.js</td><td style="text-align:right">341</td><td style="text-align:right">235</td></tr>
+<tr><td>web/web_wasi.js</td><td style="text-align:right">1,020</td><td style="text-align:right">765</td></tr>
+<tr><td>web/websocket_wasi.js</td><td style="text-align:right">1,372</td><td style="text-align:right">1,080</td></tr>
+<tr><td>deox_test.js</td><td style="text-align:right">1,113</td><td style="text-align:right">751</td></tr>
+</tbody>
+</table>
+<p>The uibench page, which loads the host, js, dom and ui, is 4,715 bytes
+smaller: 118,835 here before, 114,120 after. The budget comes down by
+that much, to 117,600: the files are the same on every toolchain, so
+CI's page loses what this one does. examples/todo's budget counts its
+module alone, which does not change.</p>
 <h2 id="2026-12-08-stdui-refuses-script-urls-inline-handlers-and-script-text-63-kb"><a href="#2026-12-08-stdui-refuses-script-urls-inline-handlers-and-script-text-63-kb">2026-12-08, std/ui refuses script URLs, inline handlers and script text: +6.3 KB</a></h2>
 <p>#1249 makes std/ui write no URL a browser would run, no inline handler
 and no script text: a URL attribute's <code>javascript:</code>, <code>vbscript:</code> or
