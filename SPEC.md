@@ -744,7 +744,16 @@ the escape hatch, not the norm.
 **Interfaces may have associated types.** An iterator names what it yields;
 a container names its element type. Without this every such interface needs
 a type parameter that every use site repeats; this is the corner Go is still
-working its way out of. `where` is what constrains them.
+working its way out of. `where` is what constrains them. Such an
+interface is a bound and a claim, `[I: Iterator]`, `where I: Iterator`,
+`struct Lines : Iterator`, and never a value's type: each type that
+implements it fixes its associated types, and a value whose static
+type were the interface would leave them open, so what its methods
+return would have no type and a list of such values could mix
+`Item`s. `let it: Iterator = ...`, a parameter, a field, a result, an
+element type and `x as? Iterator` are refused, with the bound as the
+fix: `fn f[I: Iterator](it: I)`. An interface fixes none of its own
+associated types; a type that implements it does.
 
 **A `pub` declaration states its bounds; anything else has them
 inferred.** In a `pub` function, method or type, an unconstrained type

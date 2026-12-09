@@ -1,0 +1,43 @@
+// An interface with an associated type is a bound, and no value's type
+// (#1440): each type that implements it fixes the associated type, and
+// a value whose type is the interface would leave it open.
+interface Source {
+    type Item
+    fn get() -> Item
+}
+
+interface Named {
+    fn name() -> string
+}
+
+struct Seven { }
+
+fn (s: Seven) get() -> int => 7
+
+fn (s: Seven) name() -> string => "seven"
+
+// A claim and a bound name it, as they may.
+struct Eight : Source { }
+
+fn (e: Eight) get() -> int => 8
+
+fn first[S: Source](s: S) -> S.Item => s.get()
+
+fn second[S, T](s: S) -> T where S: Source, S.Item == T => s.get()
+
+struct Holder {
+    s: Source  // ERROR "Source has an associated type, Item, which each type that implements it fixes, and a value whose type is Source would leave open; Source is a bound and not a value's type: take a type parameter bound by it, fn f[S: Source](s: S), or the concrete type"
+}
+
+fn take(s: Source) -> int => 0  // ERROR "Source is a bound and not a value's type"
+
+fn make() -> Source => Seven{}  // ERROR "Source is a bound and not a value's type"
+
+fn main() {
+    let s: Source = Seven{}    // ERROR "Source is a bound and not a value's type"
+    let xs: List[Source] = []  // ERROR "Source is a bound and not a value's type"
+    let n: Named = Seven{}
+    discard n as? Source        // ERROR "Source is a bound and not a value's type"
+    let it: Iterator = Seven{}  // ERROR "Iterator has an associated type, Item"
+    println(f"{first(Seven{})} {second(Eight{})}")
+}
