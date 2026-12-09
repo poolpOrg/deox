@@ -44,6 +44,43 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-12-09-functions-alike-folded-11-to-14-kb-a-page"><a href="#2026-12-09-functions-alike-folded-11-to-14-kb-a-page">2026-12-09, functions alike folded: −1.1 to −1.4 KB a page</a></h2>
+<p>deox web's last wasm-opt pass, but under -g, now also folds the
+functions whose code is the same (<code>--duplicate-function-elimination</code>,
+internal/wasmbuild's <code>finish</code>): a generic function's instances whose
+types do not change its code, and the list helpers of types laid out
+alike. Measured on main at 83109f4fb as TestWebPageBudget counts,
+gzipped by Go at its best compression:</p>
+<table>
+<thead>
+<tr><th>page</th><th style="text-align:right">main</th><th style="text-align:right">folded</th></tr>
+</thead>
+<tbody>
+<tr><td>uibench page</td><td style="text-align:right">115,457</td><td style="text-align:right">114,320 (−1,137)</td></tr>
+<tr><td>examples/todo's module</td><td style="text-align:right">138,573</td><td style="text-align:right">137,157 (−1,416)</td></tr>
+<tr><td>uibench page, -jspi</td><td style="text-align:right">74,217</td><td style="text-align:right">73,767 (−450)</td></tr>
+<tr><td>examples/todo's module, -jspi</td><td style="text-align:right">81,524</td><td style="text-align:right">80,608 (−916)</td></tr>
+</tbody>
+</table>
+<p>The uinested module's code goes from 369,016 bytes to 357,327, and a
+child type's from 30,029 to 28,828 (CounterMsg) and 44,664 to 41,382
+(TeamMsg). The pass takes about 50 ms of todo's 4.4-second build.</p>
+<ul>
+<li><strong>Optimising again after the fold</strong> (<code>-O2</code> a second time) gave
+more, −1,614 and −2,836, but it inlined the program's main into the
+runtime's task, and a trace lost the program's names
+(TestWasmTraceNames). It is not done.</li>
+<li><strong>The names</strong> are kept, as before: without them, by mistake, a first
+measurement read −4.7 and −5.7 KB, most of it the name section.</li>
+<li><strong>A folded function</strong> keeps one name, which a trace shows for the
+others (TestWasmTraceFolded). A build with -g folds nothing. A
+wasm-opt without the pass builds unfolded (TestWasmOptWithoutFold).</li>
+</ul>
+<p>The budgets are this change's CI figures plus about one percent,
+rounded up to the hundred: the uibench page 116,983 in CI (118,200),
+todo's module 139,712 (141,200), and with -jspi 75,870 (76,700) and
+82,372 (83,200). The uinested module's code is 366,495 in CI (370,200),
+CounterMsg's 29,685 (30,000) and TeamMsg's 42,463 (42,900).</p>
 <h2 id="2026-12-09-a-page-built-without--jspi-has-no--jspi-run-loop-362-bytes"><a href="#2026-12-09-a-page-built-without--jspi-has-no--jspi-run-loop-362-bytes">2026-12-09, a page built without -jspi has no -jspi run loop: −362 bytes</a></h2>
 <p>Since #1430, deox_host.js carried the run loop of a page built with
 <code>deox web -jspi</code>, and every page downloaded it (#1463). The host keeps
