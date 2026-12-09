@@ -30,3 +30,30 @@ func TestPadsCallsIn(t *testing.T) {
 		}
 	}
 }
+
+// TestMacroFlagsAgree holds compileLLVM's C (macroFlags) to the IR's
+// form (PadsCallsIn) on every spelling of the flag: each spelling that
+// gives the IR the calls reaches the C whole, so that both take one
+// form, and a sanitizer's flags stay out.
+func TestMacroFlagsAgree(t *testing.T) {
+	for _, c := range []struct {
+		flags string
+		want  string
+	}{
+		{"-DDX_PADS_CALLS", "-DDX_PADS_CALLS"},
+		{"-D DX_PADS_CALLS", "-D DX_PADS_CALLS"},
+		{"-fsanitize=thread -D DX_PADS_CALLS=1 -g", "-D DX_PADS_CALLS=1"},
+		{"-DDX_PADS_CALLS -U DX_PADS_CALLS", "-DDX_PADS_CALLS -U DX_PADS_CALLS"},
+		{"-O2 -fsanitize=address,undefined", ""},
+		{"-DDX_PADS_CALLS -D", "-DDX_PADS_CALLS"},
+	} {
+		in := strings.Fields(c.flags)
+		got := macroFlags(in)
+		if strings.Join(got, " ") != c.want {
+			t.Errorf("macroFlags(%q) = %q, want %q", c.flags, strings.Join(got, " "), c.want)
+		}
+		if PadsCallsIn(got) != PadsCallsIn(in) {
+			t.Errorf("%q: the C's macros %q ask for the calls %v, the IR %v", c.flags, got, PadsCallsIn(got), PadsCallsIn(in))
+		}
+	}
+}
