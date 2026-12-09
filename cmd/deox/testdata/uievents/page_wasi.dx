@@ -186,6 +186,12 @@ fn use_the_page() -> string {
     wheel("scroller", 0.0, 5.0, 0)
     wheel("scroller", 0.0, 3.0, 1)
     wheel("scroller", 1.0, 0.0, 2)
+    // In a square window a page across is a page down too, and the row
+    // could not tell the width from the height: say so, not pass.
+    let height = js.global().get("innerHeight").as_f64() or 0.0
+    if (js.global().get("innerWidth").as_f64() or 0.0) == height {
+        wrong.push(f"the window is square, {height}: a page across cannot be told from a page down")
+    }
     if wrong.len() == 0 { return "ok" }
     return strings.join(wrong, "; ")
 }
