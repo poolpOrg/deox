@@ -73,8 +73,9 @@ func TestSanitizerProbeRequired(t *testing.T) {
 }
 
 // TestDiedOfSignal: a test a signal kills, having written nothing,
-// fails with how its process died under its FAIL line; a panic's abort
-// is not repeated under its message (testdata/diesignal).
+// fails with how its process died under its FAIL line, a SIGKILL with
+// "(out of memory?)" since the runner sends one only at a timeout; a
+// panic's abort is not repeated under its message (testdata/diesignal).
 func TestDiedOfSignal(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("signals are Unix's")
@@ -95,10 +96,11 @@ func TestDiedOfSignal(t *testing.T) {
 				t.Fatalf("%v\n%s", err, b.String())
 			}
 			out := b.String()
-			if res.Failed != 2 || res.Passed != 1 ||
+			if res.Failed != 3 || res.Passed != 1 ||
 				!strings.Contains(out, "the test's process died: signal: segmentation fault") ||
+				!strings.Contains(out, "the test's process died: signal: killed (out of memory?)") ||
 				strings.Contains(out, "signal: aborted") || !strings.Contains(out, "panic: on purpose") {
-				t.Errorf("want faults to say it died of a segmentation fault, and panics its message only:\n%s", out)
+				t.Errorf("want faults to say it died of a segmentation fault, killed that it was killed (out of memory?), and panics its message only:\n%s", out)
 			}
 		})
 	}
