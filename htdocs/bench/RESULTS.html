@@ -44,6 +44,29 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-12-09-a-pages-glue-inlined-under-the-llvm-backend-10-kb"><a href="#2026-12-09-a-pages-glue-inlined-under-the-llvm-backend-10-kb">2026-12-09, a page's glue inlined under the LLVM backend: −10 KB</a></h2>
+<p>Under the LLVM backend, a function a generic instance calls (C) and
+whose body is in IR was reached through a C thunk into IR. For a page's
+glue, a function that only calls <code>extern "js"</code> functions (std/ui's
+<code>hear_events</code>, <code>after_patch</code>), that is three functions where the C
+backend inlines one: the thunk, instrumented by Asyncify, the IR body,
+and the bridge back to the import's C wrapper. Such a function now has
+a C body under its C name, which C callers inline, beside its IR body
+for IR callers (cgen's <code>jsGlue</code>, #1424). The C backend is unchanged,
+and so is a page whose glue only IR calls (examples/web, byte for
+byte). <code>deox web -backend=llvm</code>, the module:</p>
+<table>
+<thead>
+<tr><th>page</th><th style="text-align:right">before (main after #1394)</th><th style="text-align:right">after</th></tr>
+</thead>
+<tbody>
+<tr><td>uibench</td><td style="text-align:right">318,962 / 103,022 gzipped</td><td style="text-align:right">308,289 / 101,076 (−10,673 / −1,946)</td></tr>
+<tr><td>examples/todo</td><td style="text-align:right">421,450 / 133,561</td><td style="text-align:right">410,872 / 131,548 (−10,578 / −2,013)</td></tr>
+<tr><td>examples/web</td><td style="text-align:right">257,480 / 94,285</td><td style="text-align:right">identical</td></tr>
+</tbody>
+</table>
+<p>The budgets in <code>TestWebPageBudget</code> are the C backend's pages, which
+this does not change.</p>
 <h2 id="2026-12-09-a-deep-drop-on-a-page-defers-instead-of-exhausting-the-engines-stack-1-kb-at-most"><a href="#2026-12-09-a-deep-drop-on-a-page-defers-instead-of-exhausting-the-engines-stack-1-kb-at-most">2026-12-09, a deep drop on a page defers instead of exhausting the engine's stack: +1 KB at most</a></h2>
 <p>#1394 (#1377) made every drop of a heap object that can nest without
 a bound look at how deep it is, and stop recursing past that. On
