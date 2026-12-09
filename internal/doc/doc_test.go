@@ -1097,6 +1097,44 @@ func TestDocKeeps(t *testing.T) {
 	}
 }
 
+// TestDocLies documents a package whose results are a part of a
+// parameter by their bodies, with nothing written (#608 step 11): the
+// signature says -> T, and the three text forms say beside it the cost
+// `-> borrow T` used to tell. A result made anew says nothing, and
+// neither does a package that was not checked.
+func TestDocLies(t *testing.T) {
+	t.Parallel()
+	const dir = "testdata/lies"
+	p, err := Build(dir, Options{StdRoot: "../../std"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := text(t, p)
+	for _, want := range []string{
+		"    pub fn (r: Row) name() -> string  // a part of r: no copy unless kept\n",
+		"pub fn first(xs: List[string]) -> string  // a part of xs: no copy unless kept\n",
+		"pub fn label(r: Row) -> string\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the page of lies has no %q:\n%s", want, got)
+		}
+	}
+	if full := items(t, p, p.Find("Row.name")); !strings.Contains(full, "    The row's name.\n\n    Its result is a part of r, read from its body: a caller reads it where it lies, with no copy unless it keeps it.\n") {
+		t.Errorf("deox doc lies Row.name:\n%s", full)
+	}
+	var sb strings.Builder
+	if err := WriteBrief(&sb, p, []string{"first", "label"}); err != nil || !strings.Contains(sb.String(), "fn first(xs: List[string]) -> string  // The first of xs. A part of xs: no copy unless kept.\n") || strings.Contains(sb.String(), "made anew. A part") {
+		t.Errorf("deox doc -brief lies first label: %v\n%s", err, sb.String())
+	}
+	q, err := Build(dir, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain := text(t, q); strings.Contains(plain, "no copy unless kept") {
+		t.Errorf("a package that was not checked says where a result lies:\n%s", plain)
+	}
+}
+
 // TestDocKeepsOnce documents the prelude, which its check meets twice,
 // as every package's prelude and as the directory documented: no
 // function says a kept parameter twice. (Once std's modes are read

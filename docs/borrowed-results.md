@@ -125,7 +125,10 @@ either: a body that stops returning a part of its receiver makes its
 callers take a count they did not, and breaks none of them. It is
 written in export data when there is some (SPEC §8.7; today a package
 is read from its sources), and `deox explain` (step 15) is where a
-reader sees it. `deox doc` and hovers show `-> T`.
+reader sees it. `deox doc` and hovers show `-> T`. Beside it `deox doc`
+notes the cost the word used to tell, `a part of v: no copy unless
+kept`, from #1391's review: a note, as a kept parameter is noted, and
+not a part of the signature.
 
 Where there is no body, there is nothing to infer and the result is a
 value of its own: an interface method, a `fn(...)` type, a `fn` bound
@@ -464,4 +467,6 @@ For the user, as one list:
 4. **Is where a value result lies part of what `deox doc` shows?**
    This page says no (it changes cost, not meaning, and `deox
    explain` shows it); the alternative is a line in the doc, as for a
-   mode.
+   mode. Taken since, as a note and not in the signature: `deox doc`
+   says `a part of v: no copy unless kept` beside `-> T`, in its
+   listings and its full form, and the signature is the same.
