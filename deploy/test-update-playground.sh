@@ -209,37 +209,73 @@ run "$tmp/rec" 5000 record-deploy "$tmp/copy/deploy" >"$tmp/out" 2>&1 || fail "r
 [ ! -e "$tmp/rec/root/DEPLOY" ] || fail "record-deploy of a copy that is no checkout left DEPLOY"
 
 # 11. live.py's "server deploy": ok where deploy/ at the recorded commit
-# is main's, though the commits differ; stale, with the changes behind,
-# where it is not; and cannot tell where the checkout lacks the commit.
-echo two >"$g/deploy/setup.sh"
-git -C "$g" -c user.name=t -c user.email=t@t.invalid commit -q -am 'deploy: two'
+# is main's, though the commits differ. Where it is not: ok where it is
+# that of CI's last green commit, or newer, or where CI passed that
+# commit within the grace; stale, with the changes behind, after it;
+# and cannot tell where the checkout lacks the commit or GitHub's API
+# does not answer.
+echo two >"$g/deploy/deox-sandbox"
+git -C "$g" add deploy
+git -C "$g" -c user.name=t -c user.email=t@t.invalid commit -q -m 'deploy: two'
 c3=$(git -C "$g" rev-parse HEAD)
+echo three >"$g/deploy/deox-sandbox"
+git -C "$g" -c user.name=t -c user.email=t@t.invalid commit -q -am 'deploy: three'
+c4=$(git -C "$g" rev-parse HEAD)
+mkdir -p "$g/deploy/nginx"
+echo gzip >"$g/deploy/nginx/site.conf"
+git -C "$g" add deploy
+git -C "$g" -c user.name=t -c user.email=t@t.invalid commit -q -m 'deploy: nginx'
+c5=$(git -C "$g" rev-parse HEAD)
+# A commit after c3 that main does not have, as a setup.sh from a branch.
+git -C "$g" checkout -q -b side "$c3"
+echo side >"$g/deploy/deox-sandbox"
+git -C "$g" -c user.name=t -c user.email=t@t.invalid commit -q -am 'deploy: side'
+cs=$(git -C "$g" rev-parse HEAD)
+git -C "$g" checkout -q main
 if command -v python3 >/dev/null 2>&1; then
-	python3 -I - "$here/../htdocs" "$g" "$c1" "$c2" "$c3" >"$tmp/out" 2>&1 <<'EOF2' || fail "live.py's server deploy: $(cat "$tmp/out")"
-import sys
+	python3 -I - "$here/../htdocs" "$g" "$c1" "$c2" "$c3" "$c4" "$c5" "$cs" >"$tmp/out" 2>&1 <<'EOF2' || fail "live.py's server deploy: $(cat "$tmp/out")"
+import sys, time
 sys.path.insert(0, sys.argv[1])
 import live
 live.ROOT = sys.argv[2]
-c1, c2, c3 = sys.argv[3:6]
+c1, c2, c3, c4, c5, cs = sys.argv[3:9]
+def green(sha, ago=3600):
+    return lambda: (sha, time.time() - ago)
+def no_answer():
+    raise live.CannotTell("GitHub's API, asked for CI's last green commit of main: status 403")
 class Rep:
     def __init__(self): self.lines = []
     def ok(self, what, text): self.lines.append("ok " + text)
     def stale(self, what, text): self.lines.append("STALE " + text)
     def missing(self, what, text): self.lines.append("MISSING " + text)
     def failed(self, what, text): self.lines.append("FAIL " + text)
-def check(have, head, **more):
+def check(have, head, green=green(c4), **more):
     rep = Rep()
     try:
-        live.server_deploy(rep, None, dict({"deploy": have}, **more), head)
+        live.server_deploy(rep, None, dict({"deploy": have}, **more), head, green)
     except live.CannotTell as e:
         return "CANNOT " + str(e)
     return rep.lines[0]
-got = check(c2, c2)
+got = check(c2, c2, no_answer)  # the API is not asked
 assert got.startswith("ok "), got
-got = check(c2, c1)  # deploy/ the same at both, the commits not
+got = check(c2, c1, no_answer)  # deploy/ the same at both, the commits not
 assert got.startswith("ok "), got
-got = check(c1, c3)
-assert got.startswith("STALE ") and "1 change of deploy/ behind" in got, got
+got = check(c1, c4, green(c4))
+assert got.startswith("STALE ") and "2 changes of deploy/ behind" in got and "60 min ago" in got, got
+got = check(c1, c4, green(c4, ago=120))
+assert got.startswith("ok ") and "within the 10 min" in got, got
+got = check(c1, c4, green(c2))  # CI has passed neither change yet
+assert got.startswith("ok ") and "that of " + c2[:8] in got and "2 changes of deploy/ that CI has not passed yet" in got, got
+got = check(c3, c4, green(c1))  # setup.sh from a newer checkout
+assert got.startswith("ok ") and "newer than " + c1[:8] in got, got
+got = check(cs, c4, green(c1))  # after c1, but not main's: replaced
+assert got.startswith("STALE ") and "a deploy/ that main never had" in got, got
+got = check(c4, c5, green(c5, ago=60))  # setup.sh's alone, no grace
+assert got.startswith("STALE ") and "does not install deploy/nginx/site.conf" in got and "setup.sh" in got, got
+got = check(c1, c4, no_answer)
+assert got.startswith("CANNOT ") and "status 403" in got, got
+got = check(c1, c4, green("0123456789abcdef0123456789abcdef01234567"))
+assert got.startswith("CANNOT ") and "not in this checkout" in got, got
 got = check("0123456789abcdef0123456789abcdef01234567", c3)
 assert got.startswith("CANNOT "), got
 got = check("", c3)
@@ -384,6 +420,53 @@ rm -f "$su/root/SELFUPDATE_ASKED"
 selfup >"$tmp/out" 2>&1 || fail "the self-update after the pin failed: $(cat "$tmp/out")"
 grep -q third "$su/root/bin/deox-sandbox" || fail "the self-update after the pin did not install main's sandbox"
 [ ! -e "$su/root/SELFUPDATE_FAILED" ] || fail "SELFUPDATE_FAILED stays after a self-update that succeeded"
+
+# 15b. Never backwards: setup.sh installed a newer commit than CI's last
+# green one, and main moved on: the older green commit is not installed
+# over it. A newer green commit is.
+printf '#!/bin/sh\nexec "$@" # fourth\n' >"$su/main/deploy/deox-sandbox"
+commit 'deploy: fourth'
+fourth=$(git -C "$su/main" rev-parse HEAD)
+cp "$su/main/deploy/deox-sandbox" "$su/root/bin/deox-sandbox"
+echo "$fourth" >"$su/root/DEPLOY"
+third=$(cat "$su/green.sha")
+printf '#!/bin/sh\nexec "$@" # fifth\n' >"$su/main/deploy/deox-sandbox"
+commit 'deploy: fifth'
+fifth=$(git -C "$su/main" rev-parse HEAD)
+rm -f "$su/root/SELFUPDATE_ASKED"
+selfup >"$tmp/out" 2>&1 || fail "a self-update with an older green commit failed: $(cat "$tmp/out")"
+grep -q "self-update: $third, CI's last green commit of main, is older than $fourth, which is installed" "$tmp/out" ||
+	fail "an older green commit is not said to be older: $(cat "$tmp/out")"
+grep -q fourth "$su/root/bin/deox-sandbox" || fail "an older green commit was installed over a newer one"
+[ "$(cat "$su/root/DEPLOY")" = "$fourth" ] || fail "DEPLOY moved back"
+echo "$fifth" >"$su/green.sha"
+rm -f "$su/root/SELFUPDATE_ASKED"
+selfup >"$tmp/out" 2>&1 || fail "a self-update with a newer green commit failed: $(cat "$tmp/out")"
+grep -q fifth "$su/root/bin/deox-sandbox" || fail "a newer green commit was not installed: $(cat "$tmp/out")"
+[ "$(cat "$su/root/DEPLOY")" = "$fifth" ] || fail "DEPLOY is not the newer green commit"
+
+# 15c. A green commit beyond the clone's depth: which is newer cannot be
+# told, so nothing moves and the journal says so. An installed commit
+# that is not main's, or older than the depth, is older than any green
+# one within it.
+for n in sixth seventh eighth; do
+	printf '#!/bin/sh\nexec "$@" # %s\n' "$n" >"$su/main/deploy/deox-sandbox"
+	commit "deploy: $n"
+done
+git -C "$su/main" rev-parse HEAD~2 >"$su/green.sha"
+rm -f "$su/root/SELFUPDATE_ASKED"
+DEOX_DEPLOY_DEPTH=2
+export DEOX_DEPLOY_DEPTH
+selfup >"$tmp/out" 2>&1 || fail "a self-update with a green commit beyond the depth failed: $(cat "$tmp/out")"
+grep -q "^<4>update-playground: self-update: .*, CI's last green commit of main, is not among main's last 2 commits" "$tmp/out" ||
+	fail "a green commit beyond the depth is not said: $(cat "$tmp/out")"
+grep -q fifth "$su/root/bin/deox-sandbox" || fail "a green commit beyond the depth was installed"
+echo 0123456789abcdef0123456789abcdef01234567 >"$su/root/DEPLOY"
+git -C "$su/main" rev-parse HEAD >"$su/green.sha"
+rm -f "$su/root/SELFUPDATE_ASKED"
+selfup >"$tmp/out" 2>&1 || fail "a self-update over an unknown commit failed: $(cat "$tmp/out")"
+grep -q eighth "$su/root/bin/deox-sandbox" || fail "a green commit was not installed over one that is not main's: $(cat "$tmp/out")"
+unset DEOX_DEPLOY_DEPTH
 
 # 16. The disk's log: a line an hour, a week of them.
 mkdir -p "$tmp/dl/root"
