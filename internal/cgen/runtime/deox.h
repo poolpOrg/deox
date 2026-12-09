@@ -305,17 +305,11 @@ dx_size dx_stack_remaining(void);
 #define DX_DROP_SLACK (32 * 1024)
 /* DX_DROP_NEAR is the test every such drop makes: four instructions,
  * the stack pointer masked by the stride and compared, with no frame
- * pointer forced where the compiler has __builtin_stack_address. Only
- * where it fires does dx_drop_near ask the stack itself (DX_DROP_LOW). */
-#if defined(__has_builtin)
-#if __has_builtin(__builtin_stack_address)
-#define DX_DROP_SP() ((uintptr_t)__builtin_stack_address())
-#endif
-#endif
-#ifndef DX_DROP_SP
-#define DX_DROP_SP() ((uintptr_t)__builtin_frame_address(0))
-#endif
-#define DX_DROP_NEAR() ((DX_DROP_SP() & dx_stack_mask) < DX_STACK_MARGIN + DX_DROP_SLACK)
+ * pointer forced. The stack pointer is DX_SP()'s (deox_core.h), read
+ * as the scrub reads it: the builtin, or the register where a compiler
+ * has none (#1464). Only where it fires does dx_drop_near ask the
+ * stack itself (DX_DROP_LOW). */
+#define DX_DROP_NEAR() ((DX_SP() & dx_stack_mask) < DX_STACK_MARGIN + DX_DROP_SLACK)
 #define DX_DROP_LOW() (dx_stack_remaining() < DX_DROP_SLACK)
 /* The running task's list of drops that wait (deox_core.h): a call, as
  * dx_scrub_slot is, since a task may have moved to another thread, and
