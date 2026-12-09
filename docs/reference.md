@@ -585,7 +585,7 @@ most.
 package prelude
 fn (l: mut List[T]) push(x: own T)  // Appends x, in constant time amortised.
 fn (l: mut List[T]) pop() -> Option[T]  // Removes and returns the last element.
-fn (l: List[T]) get(i: int) -> borrow Option[T]  // The element at i, borrowed from the list; None when i is len() or more.
+fn (l: List[T]) get(i: int) -> Option[T]  // The element at i; None when i is len() or more. Lent from l: used while l stays, not kept.
 fn (l: List[T]) len() -> int  // The number of elements.
 fn (l: List[T]) first() -> Option[T]  // The first element. Lent from l: used while l stays, not kept.
 fn (l: List[T]) last() -> Option[T]  // The last element. Lent from l: used while l stays, not kept.
@@ -601,7 +601,7 @@ fn (l: mut List[T]) clear()  // Removes every element, keeping the list's storag
 fn (l: mut List[T]) truncate(n: int)  // Drops the elements from index n on; a list of n or fewer is left alone.
 fn (l: List[T]) into_iter() -> ListIter[T]  // Consumes the list into an iterator over its elements, in order. Keeps l.
 fn (m: mut Map[K, V]) insert(k: own K, v: own V)  // Sets the value of k to v, replacing the value of a key already present.
-fn (m: Map[K, V]) get(k: K) -> borrow Option[V]  // The value of k, borrowed from the map, or None when k is not a key.
+fn (m: Map[K, V]) get(k: K) -> Option[V]  // The value of k, or None when k is not a key. Lent from m: used while m stays, not kept.
 fn (m: Map[K, V]) contains(k: K) -> bool  // Whether k is a key.
 fn (m: mut Map[K, V]) remove(k: K) -> Option[V]  // Removes k and returns its value.
 fn (m: Map[K, V]) len() -> int  // The number of keys.

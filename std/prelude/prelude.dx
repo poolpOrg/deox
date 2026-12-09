@@ -188,8 +188,7 @@ pub struct List[T] { }
 ///
 ///   if let Err(_) = out.push_within(v) { dropped += 1 }
 @noalloc @nopanic @noblock @realtime @builtin pub fn (l: mut List[T]) push_within(x: own T) -> Result[(), T]
-/// The element at i, borrowed from the list; None when i is len() or
-/// more.
+/// The element at i; None when i is len() or more.
 @noalloc @nopanic @noblock @realtime @builtin pub fn (l: List[T]) get(i: int) -> borrow Option[T]
 /// The number of elements.
 @noalloc @nopanic @noblock @realtime @builtin pub fn (l: List[T]) len() -> int
@@ -491,7 +490,7 @@ pub struct Map[K: hashable + equatable, V] { }
 /// grow the table, which a map that starts empty rehashes several
 /// times on its way up.
 @noblock @builtin pub fn Map[K, V].with_capacity(n: int) -> Map[K, V]
-/// The value of k, borrowed from the map, or None when k is not a key.
+/// The value of k, or None when k is not a key.
 @noblock @builtin pub fn (m: Map[K, V]) get(k: K) -> borrow Option[V]
 /// The number of keys.
 @noalloc @nopanic @noblock @realtime @builtin pub fn (m: Map[K, V]) len() -> int
@@ -747,7 +746,7 @@ fn (m: OrderedMap[K, V]) find(k: K) -> int {
     return tree_nil
 }
 
-/// The value of k, borrowed from the map, or None when k is not a key.
+/// The value of k, or None when k is not a key.
 pub fn (m: OrderedMap[K, V]) get(k: K) -> Option[V] {
     let n = m.find(k)
     if n == tree_nil { return None }

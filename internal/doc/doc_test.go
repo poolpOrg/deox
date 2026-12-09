@@ -1139,6 +1139,46 @@ func TestDocLies(t *testing.T) {
 	}
 }
 
+// TestDocLentBuiltins checks that a builtin whose written -> borrow T
+// is a lent result is printed as one with a body is: -> T, with the
+// note (#608 step 11). A reader, a model among them, copies the
+// spelling the page shows, and -> borrow T on a body is refused. What
+// an arena made keeps its word: a borrow by its type.
+func TestDocLentBuiltins(t *testing.T) {
+	t.Parallel()
+	p, err := Build("../../std/prelude", Options{ImportPath: "prelude", StdRoot: "../../std"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sb strings.Builder
+	if err := WriteBrief(&sb, p, []string{"List.get", "Map.get", "List.first"}); err != nil {
+		t.Fatal(err)
+	}
+	got := sb.String()
+	for _, want := range []string{
+		"fn (l: List[T]) get(i: int) -> Option[T]  // ",
+		"Lent from l: used while l stays, not kept.\n",
+		"fn (m: Map[K, V]) get(k: K) -> Option[V]  // ",
+		"Lent from m: used while m stays, not kept.\n",
+		"fn (l: List[T]) first() -> Option[T]  // The first element. Lent from l: used while l stays, not kept.\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("deox doc -brief prelude List.get Map.get List.first has no %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "-> borrow") {
+		t.Errorf("a lent builtin is printed with the word:\n%s", got)
+	}
+	a, err := Build("../../std/arena", Options{ImportPath: "arena", StdRoot: "../../std"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sb.Reset()
+	if err := WriteBrief(&sb, a, []string{"Arena.make"}); err != nil || !strings.Contains(sb.String(), "-> borrow T") {
+		t.Errorf("deox doc -brief arena Arena.make: %v\n%s", err, sb.String())
+	}
+}
+
 // TestDocKeepsOnce documents the prelude, which its check meets twice,
 // as every package's prelude and as the directory documented: no
 // function says a kept parameter twice. (Once std's modes are read
