@@ -5360,6 +5360,27 @@ static int dx_dns_lookup(char *buf, const char *host, const char *port, const st
 	return rc;
 }
 
+/* Whether host's last label, after a trailing dot if there is one, is
+ * a number, decimal or 0x hexadecimal, as the URL standard's host
+ * parser asks: such a host is an IPv4 address or invalid, never a name,
+ * since no top-level domain is a number. */
+static bool dx_ends_in_number(const char *host) {
+	size_t n = strlen(host);
+	if (n > 0 && host[n - 1] == '.') n--;
+	size_t start = n;
+	while (start > 0 && host[start - 1] != '.') start--;
+	const char *l = host + start;
+	size_t len = n - start;
+	if (len == 0) return false;
+	size_t i = 0;
+	bool hex = len >= 2 && l[0] == '0' && (l[1] == 'x' || l[1] == 'X');
+	if (hex) i = 2;
+	for (; i < len; i++) {
+		if (hex ? !isxdigit((unsigned char)l[i]) : !isdigit((unsigned char)l[i])) return false;
+	}
+	return true;
+}
+
 /* dx_resolve parses "host:port" into a socket address. An IPv6
  * address stands in brackets, "[::1]:80", as in a URL: without them
  * nothing says which colon ends the host, so a bare one is refused, and
@@ -5406,6 +5427,17 @@ static int dx_resolve_all(dx_string addr, struct addrinfo **out, dx_chan *stop) 
 		return EINVAL;
 	}
 	if (port[0] == 0) port = "0";
+	if (!v6 && dx_ends_in_number(host)) {
+		/* An IPv4 address or nothing (#1457): no name ends in a
+		 * number, and the resolver's parse takes 1.2.3, 127.1 and
+		 * 0x7f.0.0.1 as inet_aton does; the address is the dotted
+		 * decimal of four bytes, and a lookup is never asked. */
+		unsigned char b[4];
+		if (inet_pton(AF_INET, host, b) != 1) {
+			free(s);
+			return EINVAL;
+		}
+	}
 	struct addrinfo hints = {0}, *res = NULL;
 	hints.ai_family = v6 ? AF_INET6 : AF_UNSPEC;
 	hints.ai_socktype = SOCK_STREAM;

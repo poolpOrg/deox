@@ -266,6 +266,31 @@ fn refusal(addr: string) -> string {
         Ok(_)  => panic("dialed a name with a NUL in it")
         Err(e) => assert(e.message() == "Invalid argument", e.message())
     }
+    // A host that ends in a number is an IPv4 address or nothing, as a
+    // URL's is (#1457): no name ends in one, and the resolver's own
+    // parse would take 1.2.3 as 1.2.0.3. Each is refused as dial and
+    // listen refuse the others, and before a lookup: one would see stop
+    // fired already and say the dial was cancelled.
+    let stop = chan ()(1)
+    close(stop)
+    for addr in [
+        "256.1.1.1:80",
+        "1.2.3:80",
+        "127.1:80",
+        "1.2.3.4.5:80",
+        "01.2.3.4:80",
+        "0x7f.0.0.1:80",
+        "host.0x7f:80",
+        "example.123:80",
+        "[::g]:80",
+        "[1.2.3.4]:80",
+    ] {
+        assert(refusal(addr) == "Invalid argument", f"listen {addr}: {refusal(addr)}")
+        match dial_until(addr, stop) {
+            Ok(_)  => panic(f"dialed {addr}")
+            Err(e) => assert(e.message() == "Invalid argument", f"dial {addr}: {e.message()}")
+        }
+    }
     assert(strings.starts_with(refusal(":0"), "listening on 0.0.0.0:"), "an empty host is every interface")
     assert(strings.starts_with(refusal("127.0.0.1:"), "listening on 127.0.0.1:"), "an empty port is 0")
 }
