@@ -13,6 +13,28 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-09, a page's glue inlined under the LLVM backend: −10 KB
+
+Under the LLVM backend, a function a generic instance calls (C) and
+whose body is in IR was reached through a C thunk into IR. For a page's
+glue, a function that only calls `extern "js"` functions (std/ui's
+`hear_events`, `after_patch`), that is three functions where the C
+backend inlines one: the thunk, instrumented by Asyncify, the IR body,
+and the bridge back to the import's C wrapper. Such a function now has
+a C body under its C name, which C callers inline, beside its IR body
+for IR callers (cgen's `jsGlue`, #1424). The C backend is unchanged,
+and so is a page whose glue only IR calls (examples/web, byte for
+byte). `deox web -backend=llvm`, the module:
+
+| page | before | after |
+|---|---:|---:|
+| uibench | 322,229 / 102,885 gzipped | 311,562 / 100,678 (−10,667 / −2,207) |
+| examples/todo | 426,086 / 133,052 | 415,953 / 131,056 (−10,133 / −1,996) |
+| examples/web | 148,550 / 55,011 | identical |
+
+The budgets in `TestWebPageBudget` are the C backend's pages, which
+this does not change.
+
 ## 2026-12-09, a page's JavaScript without its comments: −4.7 KB
 
 `deox web` wrote the host, and the standard library's JavaScript a

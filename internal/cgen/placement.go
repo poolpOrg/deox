@@ -225,6 +225,44 @@ func (g *Gen) llKeepsInC(fn *types.Func) bool {
 	return found
 }
 
+// jsGlue reports whether fn is a page's glue: its body calls extern
+// "js" functions and no other function but builtins (std/ui's
+// hear_events and after_patch, std/js's small readers). Under the LLVM
+// backend such a function has two bodies (emitFunc): its IR one, which
+// IR callers call directly, and a C one under its C name in place of
+// the thunk into IR, which C callers (a generic instance is C) inline,
+// with the import called straight from the caller as the C backend
+// does. Through the thunk a C caller paid three functions, the thunk,
+// the IR body and the import's bridge, about 450 bytes of a page module
+// each (#1424). Kept in C alone, every IR caller would call it through
+// a bridge of its own, which cost more than it saved.
+func (g *Gen) jsGlue(fn *types.Func) bool {
+	if g.jsCallers == nil {
+		g.jsCallers = map[*ast.FuncDecl]bool{}
+	}
+	if v, ok := g.jsCallers[fn.Decl]; ok {
+		return v
+	}
+	js, other := false, false
+	walkNodes(fn.Decl.Body, func(n any) {
+		x, ok := n.(*ast.CallExpr)
+		if !ok {
+			return
+		}
+		ci := g.info.Calls[x]
+		switch {
+		case ci == nil || ci.Fn == nil || ci.Fn.Builtin:
+		case ci.Fn.Extern == "js":
+			js = true
+		default:
+			other = true
+		}
+	})
+	glue := js && !other
+	g.jsCallers[fn.Decl] = glue
+	return glue
+}
+
 // inlinedByCpu reports whether fn is @inline and a @cpu function
 // reaches it through calls of @inline functions: in the C unit it
 // inlines into the @cpu function and is compiled with its features, as
