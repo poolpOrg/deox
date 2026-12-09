@@ -84,7 +84,7 @@ one instance whatever the units.</p>
 <li><a href="#Bc"><code>pub enum Bc { ... }</code></a></li>
 <li><a href="#PiecewiseIn"><code>pub struct PiecewiseIn[X: unit, Y: unit] { ... }</code></a>
 <ul>
-<li><a href="#PiecewiseIn.plain"><code>pub fn (p: PiecewiseIn[X, Y]) plain() -&gt; borrow Piecewise</code></a></li>
+<li><a href="#PiecewiseIn.plain"><code>pub fn (p: PiecewiseIn[X, Y]) plain() -&gt; Piecewise</code></a></li>
 <li><a href="#PiecewiseIn.at"><code>pub fn (p: PiecewiseIn[X, Y]) at(x: float[X]) -&gt; float[Y]</code></a></li>
 <li><a href="#PiecewiseIn.deriv"><code>pub fn (p: PiecewiseIn[X, Y]) deriv(x: float[X]) -&gt; float[Y / X]</code></a></li>
 <li><a href="#PiecewiseIn.deriv2"><code>pub fn (p: PiecewiseIn[X, Y]) deriv2(x: float[X]) -&gt; float[Y / X / X]</code></a></li>
@@ -219,7 +219,7 @@ that is 0 throughout has none.</p>
 <p>A piecewise polynomial from xs of unit X to ys of unit Y.</p>
 <h4 id="PiecewiseIn.plain"><a href="#PiecewiseIn.plain">fn (PiecewiseIn) plain</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#PiecewiseIn">PiecewiseIn</a>[X, Y]) plain() -&gt; borrow <a href="#Piecewise">Piecewise</a></pre>
+<pre>pub fn (p: <a href="#PiecewiseIn">PiecewiseIn</a>[X, Y]) plain() -&gt; <a href="#Piecewise">Piecewise</a></pre>
 <p>The interpolant without units.</p>
 </div>
 <h4 id="PiecewiseIn.at"><a href="#PiecewiseIn.at">fn (PiecewiseIn) at</a></h4>

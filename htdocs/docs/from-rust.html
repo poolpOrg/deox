@@ -88,7 +88,9 @@ which the test suite compiles.</p>
 <h2 id="three-things-that-will-surprise-you"><a href="#three-things-that-will-surprise-you">Three things that will surprise you</a></h2>
 <p><strong>There are no lifetimes, because a borrow cannot escape.</strong> A borrow
 lasts until the end of the block it was made in, not until its last
-use, and it can only be a parameter, a local or a <code>-&gt; borrow T</code> result.
+use, and it can only be a parameter, a local or a result that is a
+part of a parameter, which the function lends with nothing written
+(the compiler reads it from the body).
 A struct cannot hold one, and neither can a collection or a channel.
 There is no <code>'a</code> to write and nothing to elide. The price is that a
 type like <code>struct Parser&lt;'a&gt; { input: &amp;'a str }</code> has no direct

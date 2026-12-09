@@ -84,7 +84,7 @@ of each row group, under no codec, SNAPPY or ZSTD.</p>
 <li><a href="#File"><code>pub struct File[R: io.ReaderAt] { ... }</code></a>
 <ul>
 <li><a href="#File.num_rows"><code>pub fn (f: File[R]) num_rows() -&gt; i64</code></a></li>
-<li><a href="#File.columns"><code>pub fn (f: File[R]) columns() -&gt; borrow List[Column]</code></a></li>
+<li><a href="#File.columns"><code>pub fn (f: File[R]) columns() -&gt; List[Column]</code></a></li>
 <li><a href="#File.read_column"><code>pub fn (f: File[R]) read_column(name: string) -&gt; Chunk!</code></a></li>
 </ul>
 </li>
@@ -210,7 +210,7 @@ it holds a value, empty when every row does.</p>
 </div>
 <h4 id="File.columns"><a href="#File.columns">fn (File) columns</a></h4>
 <div class="method">
-<pre>pub fn (f: <a href="#File">File</a>[R]) columns() -&gt; borrow <a href="prelude.html#List">List</a>[<a href="#Column">Column</a>]</pre>
+<pre>pub fn (f: <a href="#File">File</a>[R]) columns() -&gt; <a href="prelude.html#List">List</a>[<a href="#Column">Column</a>]</pre>
 <p>The columns, in the schema&#39;s order.</p>
 </div>
 <h4 id="File.read_column"><a href="#File.read_column">fn (File) read_column</a></h4>

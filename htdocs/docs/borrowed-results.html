@@ -34,14 +34,14 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>borrowed-results.md</b></nav>
 <main>
 <h1 id="inferred-borrowed-results-a-design-sketch"><a href="#inferred-borrowed-results-a-design-sketch">Inferred borrowed results: a design sketch</a></h1>
-<p>Status: parts 2, 3, 4 and 6 done: a value result lies where its body
-says, with nothing written, a written <code>-&gt; borrow T</code> the body says is
-refused (3b), a slice is a result, <code>-&gt; []T</code> (4), and index_mut's result
-is <code>-&gt; mut E</code> (6, below). It says what the step is, what the compiler
+<p>Status: parts 2 to 6 done: a value result lies where its body says,
+with nothing written, a written <code>-&gt; borrow T</code> the body says is refused
+(3b), a slice is a result, <code>-&gt; []T</code> (4), a resource or a type
+parameter's result is lent (5), and index_mut's result is <code>-&gt; mut E</code>
+(6, below). It says what the step is, what the compiler
 does today, a rule for each kind of result that is written <code>-&gt; borrow
 T</code> now, and the parts in order. The four questions at the end are
-answered: the user took (b) for questions 1 and 2 on 2026-12-09, and
-part 5 follows.</p>
+answered: the user took (b) for questions 1 and 2 on 2026-12-09.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/608">#608</a>.</p>
 <p>This is step 11 of #608, "Inferred borrowed results". The tracker
 decided it in half a sentence: with values, "<code>.copy()</code>, <code>own</code>,
@@ -208,7 +208,7 @@ loses the word "result".</li>
 <p>(b) keeps every one of the 32 as it is used today and is the smaller
 change; (a) is the simpler language.</p>
 <h3 id="5-a-resource-and-a-type-parameter-that-may-be-one-lent-b"><a href="#5-a-resource-and-a-type-parameter-that-may-be-one-lent-b">5. A resource, and a type parameter that may be one: lent, (b)</a></h3>
-<p>Decided (b), by the user on 2026-12-09; part 5 builds it.</p>
+<p>Decided (b), by the user on 2026-12-09, and done in part 5.</p>
 <p><code>tar.Writer[W].sink() -&gt; borrow W</code> lends the writer's destination, so
 that a caller can flush or inspect it. <code>W</code> may be a resource, which
 cannot be copied, and SPEC says a function never returns a borrow.
@@ -427,7 +427,37 @@ fixes a program and runs it to the same output.</p>
 </li>
 </ol>
 <ol>
-<li><strong>Resources and type parameters, by the answer to question 2.</strong></li>
+<li>
+<p><strong>Resources and type parameters, by the answer to question 2.</strong></p>
+<p><em>Done, with (b).</em> A function the value rule does not take, because
+its result is a resource or a type parameter, or holds one
+(<code>Option[T]</code>), or because it is generic or a method of a generic
+type, lends its result when every return is a part of one
+parameter it borrows: the signature takes the borrow as if <code>-&gt; borrow
+T from p</code> were written (<code>Func.LiesLent</code>), with no adapter, since
+nothing can copy the result. A parameter returned whole, or taken
+apart by a <code>let</code> and returned, is moved, by step 10's rule. In a
+generic body the lend comes before the bounds: <code>fn (h: Holder[W])
+sink() -&gt; W =&gt; h.w</code>, which asked <code>W: copyable</code>, lends for every <code>W</code>.
+A trivial value read out of a temporary by a <code>let</code> is a copy.</p>
+<p>The lend is not taken where the signature was read as owned before
+the body settled: a call in a cycle, the check that a type has an
+interface's methods, and the function taken as a value. The return
+is then refused, as before. A function that lends is not a value,
+"f lends its result, a part of p, which no function value can".
+Hooks (<code>index</code>), exports and builtins (the prelude's <code>get</code>) keep the
+word, and a written word the body says is refused with the fix, as
+in 3b; the tree's 25 were taken out, in the prelude, std/io, the
+archive and compression writers, <code>Rng.pick</code>, std/tensor/grad,
+parquet, interp, and examples/lru.dx. deox doc notes a lent result,
+"lent from b: used while b stays, not kept".</p>
+<p>Tests: the checker's <code>ok/lentresult.dx</code> and <code>err/lentresult.dx</code>,
+the error programs whose generic or resource returns now lend, and
+<code>TestLentResult</code> (cmd/deox): a resource lent by a function that is
+not generic and by a type parameter, read where it lies and dropped
+once, on both backends and under the sanitizers, after deox fix
+took the written words out; <code>TestDocLies</code> for the note.</p>
+</li>
 </ol>
 <ol>
 <li>

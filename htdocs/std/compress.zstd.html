@@ -109,7 +109,7 @@ most, and the block in hand.</p>
 <li><a href="#Writer.write"><code>pub fn (w: mut Writer[W]) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#Writer.flush"><code>pub fn (w: mut Writer[W]) flush() -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#Writer.close"><code>pub fn (w: mut Writer[W]) close() -&gt; Result[(), io.Error]</code></a></li>
-<li><a href="#Writer.sink"><code>pub fn (w: Writer[W]) sink() -&gt; borrow W</code></a></li>
+<li><a href="#Writer.sink"><code>pub fn (w: Writer[W]) sink() -&gt; W</code></a></li>
 <li><a href="#Writer.drop"><code>pub fn (w: own Writer[W]) drop()</code></a></li>
 </ul>
 </li>
@@ -270,7 +270,7 @@ after it are ignored.</p>
 <h4 id="Writer.sink"><a href="#Writer.sink">fn (Writer) sink</a></h4>
 <div class="method">
 <pre>@realtime
-pub fn (w: <a href="#Writer">Writer</a>[W]) sink() -&gt; borrow W</pre>
+pub fn (w: <a href="#Writer">Writer</a>[W]) sink() -&gt; W</pre>
 <p>The writer the frame goes to.</p>
 </div>
 <h4 id="Writer.drop"><a href="#Writer.drop">fn (Writer) drop</a></h4>

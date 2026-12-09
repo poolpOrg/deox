@@ -101,7 +101,7 @@ Error.</p>
 <li><a href="#Writer.write_some"><code>pub fn (w: mut Writer[W]) write_some(data: string) -&gt; ()!</code></a></li>
 <li><a href="#Writer.write"><code>pub fn (w: mut Writer[W]) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#Writer.failure"><code>pub fn (w: Writer[W]) failure() -&gt; string</code></a></li>
-<li><a href="#Writer.sink"><code>pub fn (w: Writer[W]) sink() -&gt; borrow W</code></a></li>
+<li><a href="#Writer.sink"><code>pub fn (w: Writer[W]) sink() -&gt; W</code></a></li>
 <li><a href="#Writer.add"><code>pub fn (w: mut Writer[W]) add(h: Header, data: string) -&gt; ()!</code></a></li>
 <li><a href="#Writer.close"><code>pub fn (w: mut Writer[W]) close() -&gt; ()!</code></a></li>
 <li><a href="#Writer.into_inner"><code>pub fn (w: Writer[W]) into_inner() -&gt; W!</code></a></li>
@@ -323,7 +323,7 @@ back as io.Error.Data with the reason, which failure() has as well.</p>
 </div>
 <h4 id="Writer.sink"><a href="#Writer.sink">fn (Writer) sink</a></h4>
 <div class="method">
-<pre>pub fn (w: <a href="#Writer">Writer</a>[W]) sink() -&gt; borrow W</pre>
+<pre>pub fn (w: <a href="#Writer">Writer</a>[W]) sink() -&gt; W</pre>
 <p>The writer the archive goes to: how a program that built an
 archive in memory reads it back.</p>
 </div>

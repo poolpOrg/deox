@@ -107,15 +107,15 @@ given to the backend as an element where an operation takes one.</p>
 <li><a href="#Backward"><code>pub type Backward[A] = fn([]A, A, A) -&gt; List[A]</code></a></li>
 <li><a href="#Tape"><code>pub struct Tape[B: Backend] { ... }</code></a>
 <ul>
-<li><a href="#Tape.backend"><code>pub fn (g: Tape[B]) backend() -&gt; borrow B</code></a></li>
+<li><a href="#Tape.backend"><code>pub fn (g: Tape[B]) backend() -&gt; B</code></a></li>
 <li><a href="#Tape.param"><code>pub fn (g: mut Tape[B]) param(value: B.Array) -&gt; Var</code></a></li>
 <li><a href="#Tape.input"><code>pub fn (g: mut Tape[B]) input(value: B.Array) -&gt; Var</code></a></li>
 <li><a href="#Tape.mark"><code>pub fn (g: Tape[B]) mark() -&gt; Mark</code></a></li>
 <li><a href="#Tape.rewind"><code>pub fn (g: mut Tape[B]) rewind(m: Mark)</code></a></li>
 <li><a href="#Tape.params"><code>pub fn (g: Tape[B]) params() -&gt; List[Var]</code></a></li>
 <li><a href="#Tape.set_value"><code>pub fn (g: mut Tape[B]) set_value(v: Var, value: B.Array)</code></a></li>
-<li><a href="#Tape.value"><code>pub fn (g: Tape[B]) value(v: Var) -&gt; borrow B.Array</code></a></li>
-<li><a href="#Tape.grad"><code>pub fn (g: Tape[B]) grad(v: Var) -&gt; borrow B.Array</code></a></li>
+<li><a href="#Tape.value"><code>pub fn (g: Tape[B]) value(v: Var) -&gt; B.Array</code></a></li>
+<li><a href="#Tape.grad"><code>pub fn (g: Tape[B]) grad(v: Var) -&gt; B.Array</code></a></li>
 <li><a href="#Tape.step_sgd"><code>pub fn (g: mut Tape[B]) step_sgd(lr: B.Elem) -&gt; ()!</code></a></li>
 <li><a href="#Tape.add"><code>pub fn (g: mut Tape[B]) add(a: Var, b: Var) -&gt; Var</code></a></li>
 <li><a href="#Tape.sub"><code>pub fn (g: mut Tape[B]) sub(a: Var, b: Var) -&gt; Var</code></a></li>
@@ -189,7 +189,7 @@ given to the backend as an element where an operation takes one.</p>
 <li><a href="#Sgd"><code>pub struct Sgd[B: Backend] { ... }</code></a>
 <ul>
 <li><a href="#Sgd.step"><code>pub fn (o: mut Sgd[B]) step(g: mut Tape[B]) -&gt; ()!</code></a></li>
-<li><a href="#Sgd.velocity_of"><code>pub fn (o: Sgd[B]) velocity_of(v: Var) -&gt; borrow B.Array?</code></a></li>
+<li><a href="#Sgd.velocity_of"><code>pub fn (o: Sgd[B]) velocity_of(v: Var) -&gt; B.Array?</code></a></li>
 <li><a href="#Sgd.set_velocity"><code>pub fn (o: mut Sgd[B]) set_velocity(v: Var, velocity: B.Array)</code></a></li>
 </ul>
 </li>
@@ -197,8 +197,8 @@ given to the backend as an element where an operation takes one.</p>
 <ul>
 <li><a href="#Adam.step"><code>pub fn (o: mut Adam[B]) step(g: mut Tape[B]) -&gt; ()!</code></a></li>
 <li><a href="#Adam.steps"><code>pub fn (o: Adam[B]) steps() -&gt; int</code></a></li>
-<li><a href="#Adam.first_moment"><code>pub fn (o: Adam[B]) first_moment(v: Var) -&gt; borrow B.Array?</code></a></li>
-<li><a href="#Adam.second_moment"><code>pub fn (o: Adam[B]) second_moment(v: Var) -&gt; borrow B.Array?</code></a></li>
+<li><a href="#Adam.first_moment"><code>pub fn (o: Adam[B]) first_moment(v: Var) -&gt; B.Array?</code></a></li>
+<li><a href="#Adam.second_moment"><code>pub fn (o: Adam[B]) second_moment(v: Var) -&gt; B.Array?</code></a></li>
 <li><a href="#Adam.set_moments"><code>pub fn (o: mut Adam[B]) set_moments(v: Var, first: B.Array, second: B.Array)</code></a></li>
 <li><a href="#Adam.set_steps"><code>pub fn (o: mut Adam[B]) set_steps(n: int)</code></a></li>
 </ul>
@@ -324,7 +324,7 @@ value and the gradient of its value.</p>
 <p>A tape of nodes whose values are B&#39;s arrays.</p>
 <h4 id="Tape.backend"><a href="#Tape.backend">fn (Tape) backend</a></h4>
 <div class="method">
-<pre>pub fn (g: <a href="#Tape">Tape</a>[B]) backend() -&gt; borrow B</pre>
+<pre>pub fn (g: <a href="#Tape">Tape</a>[B]) backend() -&gt; B</pre>
 <p>The tape&#39;s backend, to make arrays of its kind.</p>
 </div>
 <h4 id="Tape.param"><a href="#Tape.param">fn (Tape) param</a></h4>
@@ -364,13 +364,13 @@ value of another shape.</p>
 </div>
 <h4 id="Tape.value"><a href="#Tape.value">fn (Tape) value</a></h4>
 <div class="method">
-<pre>pub fn (g: <a href="#Tape">Tape</a>[B]) value(v: <a href="#Var">Var</a>) -&gt; borrow B.Array</pre>
+<pre>pub fn (g: <a href="#Tape">Tape</a>[B]) value(v: <a href="#Var">Var</a>) -&gt; B.Array</pre>
 <p>The value of a node. Panics for a node that has none, since an
 operation of the tape failed: backward returns the error.</p>
 </div>
 <h4 id="Tape.grad"><a href="#Tape.grad">fn (Tape) grad</a></h4>
 <div class="method">
-<pre>pub fn (g: <a href="#Tape">Tape</a>[B]) grad(v: <a href="#Var">Var</a>) -&gt; borrow B.Array</pre>
+<pre>pub fn (g: <a href="#Tape">Tape</a>[B]) grad(v: <a href="#Var">Var</a>) -&gt; B.Array</pre>
 <p>The gradient of the last backward&#39;s loss with respect to a node.
 Panics before backward, or for a node after the loss.</p>
 </div>
@@ -737,7 +737,7 @@ made the optimiser.</p>
 </div>
 <h4 id="Sgd.velocity_of"><a href="#Sgd.velocity_of">fn (Sgd) velocity_of</a></h4>
 <div class="method">
-<pre>pub fn (o: <a href="#Sgd">Sgd</a>[B]) velocity_of(v: <a href="#Var">Var</a>) -&gt; borrow B.Array?</pre>
+<pre>pub fn (o: <a href="#Sgd">Sgd</a>[B]) velocity_of(v: <a href="#Var">Var</a>) -&gt; B.Array?</pre>
 <p>The velocity kept for a parameter, or None before its first step
 with a momentum.</p>
 </div>
@@ -776,13 +776,13 @@ optimiser.</p>
 </div>
 <h4 id="Adam.first_moment"><a href="#Adam.first_moment">fn (Adam) first_moment</a></h4>
 <div class="method">
-<pre>pub fn (o: <a href="#Adam">Adam</a>[B]) first_moment(v: <a href="#Var">Var</a>) -&gt; borrow B.Array?</pre>
+<pre>pub fn (o: <a href="#Adam">Adam</a>[B]) first_moment(v: <a href="#Var">Var</a>) -&gt; B.Array?</pre>
 <p>The first moment kept for a parameter, or None before its first
 step.</p>
 </div>
 <h4 id="Adam.second_moment"><a href="#Adam.second_moment">fn (Adam) second_moment</a></h4>
 <div class="method">
-<pre>pub fn (o: <a href="#Adam">Adam</a>[B]) second_moment(v: <a href="#Var">Var</a>) -&gt; borrow B.Array?</pre>
+<pre>pub fn (o: <a href="#Adam">Adam</a>[B]) second_moment(v: <a href="#Var">Var</a>) -&gt; B.Array?</pre>
 <p>The second moment kept for a parameter, or None before its first
 step.</p>
 </div>

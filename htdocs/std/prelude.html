@@ -108,8 +108,8 @@ target has, and to a loop over the lanes where it has none.</p>
 <li><a href="#List.contains"><code>pub fn (l: List[T]) contains(x: T) -&gt; bool</code></a></li>
 <li><a href="#List.index_of"><code>pub fn (l: List[T]) index_of(x: T) -&gt; Option[int]</code></a></li>
 <li><a href="#List.extend"><code>pub fn (l: mut List[T]) extend(other: own List[T])</code></a></li>
-<li><a href="#List.first"><code>pub fn (l: List[T]) first() -&gt; borrow Option[T]</code></a></li>
-<li><a href="#List.last"><code>pub fn (l: List[T]) last() -&gt; borrow Option[T]</code></a></li>
+<li><a href="#List.first"><code>pub fn (l: List[T]) first() -&gt; Option[T]</code></a></li>
+<li><a href="#List.last"><code>pub fn (l: List[T]) last() -&gt; Option[T]</code></a></li>
 <li><a href="#List.reverse"><code>pub fn (l: mut List[T]) reverse()</code></a></li>
 <li><a href="#List.truncate"><code>pub fn (l: mut List[T]) truncate(n: int)</code></a></li>
 <li><a href="#List.insert"><code>pub fn (l: mut List[T]) insert(i: int, x: T)</code></a></li>
@@ -187,16 +187,16 @@ target has, and to a loop over the lanes where it has none.</p>
 <li><a href="#Deque.pop_front"><code>pub fn (d: mut Deque[T]) pop_front() -&gt; Option[T]</code></a></li>
 <li><a href="#Deque.pop_back"><code>pub fn (d: mut Deque[T]) pop_back() -&gt; Option[T]</code></a></li>
 <li><a href="#Deque.len"><code>pub fn (d: Deque[T]) len() -&gt; int</code></a></li>
-<li><a href="#Deque.get"><code>pub fn (d: Deque[T]) get(i: int) -&gt; borrow Option[T]</code></a></li>
-<li><a href="#Deque.front"><code>pub fn (d: Deque[T]) front() -&gt; borrow Option[T]</code></a></li>
-<li><a href="#Deque.back"><code>pub fn (d: Deque[T]) back() -&gt; borrow Option[T]</code></a></li>
+<li><a href="#Deque.get"><code>pub fn (d: Deque[T]) get(i: int) -&gt; Option[T]</code></a></li>
+<li><a href="#Deque.front"><code>pub fn (d: Deque[T]) front() -&gt; Option[T]</code></a></li>
+<li><a href="#Deque.back"><code>pub fn (d: Deque[T]) back() -&gt; Option[T]</code></a></li>
 </ul>
 </li>
 <li><a href="#Heap"><code>pub struct Heap[T] { ... }</code></a>
 <ul>
 <li><a href="#Heap.push"><code>pub fn (h: mut Heap[T]) push(x: T)</code></a></li>
 <li><a href="#Heap.pop"><code>pub fn (h: mut Heap[T]) pop() -&gt; Option[T]</code></a></li>
-<li><a href="#Heap.peek"><code>pub fn (h: Heap[T]) peek() -&gt; borrow Option[T]</code></a></li>
+<li><a href="#Heap.peek"><code>pub fn (h: Heap[T]) peek() -&gt; Option[T]</code></a></li>
 <li><a href="#Heap.len"><code>pub fn (h: Heap[T]) len() -&gt; int</code></a></li>
 </ul>
 </li>
@@ -204,7 +204,7 @@ target has, and to a loop over the lanes where it has none.</p>
 <ul>
 <li><a href="#OrderedMap.len"><code>pub fn (m: OrderedMap[K, V]) len() -&gt; int</code></a></li>
 <li><a href="#OrderedMap.clear"><code>pub fn (m: mut OrderedMap[K, V]) clear()</code></a></li>
-<li><a href="#OrderedMap.get"><code>pub fn (m: OrderedMap[K, V]) get(k: K) -&gt; borrow Option[V]</code></a></li>
+<li><a href="#OrderedMap.get"><code>pub fn (m: OrderedMap[K, V]) get(k: K) -&gt; Option[V]</code></a></li>
 <li><a href="#OrderedMap.index"><code>pub fn (m: OrderedMap[K, V]) index(k: K) -&gt; borrow V</code></a></li>
 <li><a href="#OrderedMap.index_mut"><code>pub fn (m: mut OrderedMap[K, V]) index_mut(k: K) -&gt; mut V</code></a></li>
 <li><a href="#OrderedMap.contains"><code>pub fn (m: OrderedMap[K, V]) contains(k: K) -&gt; bool</code></a></li>
@@ -212,8 +212,8 @@ target has, and to a loop over the lanes where it has none.</p>
 <li><a href="#OrderedMap.upsert"><code>pub fn (m: mut OrderedMap[K, V]) upsert(k: K, init: V, f: fn(mut V))</code></a></li>
 <li><a href="#OrderedMap.insert"><code>pub fn (m: mut OrderedMap[K, V]) insert(k: K, v: V)</code></a></li>
 <li><a href="#OrderedMap.remove"><code>pub fn (m: mut OrderedMap[K, V]) remove(k: K) -&gt; Option[V]</code></a></li>
-<li><a href="#OrderedMap.first"><code>pub fn (m: OrderedMap[K, V]) first() -&gt; borrow Option[V]</code></a></li>
-<li><a href="#OrderedMap.last"><code>pub fn (m: OrderedMap[K, V]) last() -&gt; borrow Option[V]</code></a></li>
+<li><a href="#OrderedMap.first"><code>pub fn (m: OrderedMap[K, V]) first() -&gt; Option[V]</code></a></li>
+<li><a href="#OrderedMap.last"><code>pub fn (m: OrderedMap[K, V]) last() -&gt; Option[V]</code></a></li>
 <li><a href="#OrderedMap.each"><code>pub fn (m: OrderedMap[K, V]) each(f: fn(K, V))</code></a></li>
 <li><a href="#OrderedMap.each_range"><code>pub fn (m: OrderedMap[K, V]) each_range(lo: K, hi: K, f: fn(K, V))</code></a></li>
 </ul>
@@ -618,12 +618,12 @@ pub fn (l: mut <a href="#List">List</a>[T]) extend(other: own <a href="#List">Li
 </div>
 <h4 id="List.first"><a href="#List.first">fn (List) first</a></h4>
 <div class="method">
-<pre>pub fn (l: <a href="#List">List</a>[T]) first() -&gt; borrow <a href="#Option">Option</a>[T]</pre>
+<pre>pub fn (l: <a href="#List">List</a>[T]) first() -&gt; <a href="#Option">Option</a>[T]</pre>
 <p>The first element.</p>
 </div>
 <h4 id="List.last"><a href="#List.last">fn (List) last</a></h4>
 <div class="method">
-<pre>pub fn (l: <a href="#List">List</a>[T]) last() -&gt; borrow <a href="#Option">Option</a>[T]</pre>
+<pre>pub fn (l: <a href="#List">List</a>[T]) last() -&gt; <a href="#Option">Option</a>[T]</pre>
 <p>The last element.</p>
 </div>
 <h4 id="List.reverse"><a href="#List.reverse">fn (List) reverse</a></h4>
@@ -895,17 +895,17 @@ empty.</p>
 </div>
 <h4 id="Deque.get"><a href="#Deque.get">fn (Deque) get</a></h4>
 <div class="method">
-<pre>pub fn (d: <a href="#Deque">Deque</a>[T]) get(i: int) -&gt; borrow <a href="#Option">Option</a>[T]</pre>
+<pre>pub fn (d: <a href="#Deque">Deque</a>[T]) get(i: int) -&gt; <a href="#Option">Option</a>[T]</pre>
 <p>The element at i from the front.</p>
 </div>
 <h4 id="Deque.front"><a href="#Deque.front">fn (Deque) front</a></h4>
 <div class="method">
-<pre>pub fn (d: <a href="#Deque">Deque</a>[T]) front() -&gt; borrow <a href="#Option">Option</a>[T]</pre>
+<pre>pub fn (d: <a href="#Deque">Deque</a>[T]) front() -&gt; <a href="#Option">Option</a>[T]</pre>
 <p>The front element, borrowed; None when the deque is empty.</p>
 </div>
 <h4 id="Deque.back"><a href="#Deque.back">fn (Deque) back</a></h4>
 <div class="method">
-<pre>pub fn (d: <a href="#Deque">Deque</a>[T]) back() -&gt; borrow <a href="#Option">Option</a>[T]</pre>
+<pre>pub fn (d: <a href="#Deque">Deque</a>[T]) back() -&gt; <a href="#Option">Option</a>[T]</pre>
 <p>The back element, borrowed; None when the deque is empty.</p>
 </div>
 <h3 id="Heap"><a href="#Heap">struct Heap</a></h3>
@@ -925,7 +925,7 @@ empty.</p>
 </div>
 <h4 id="Heap.peek"><a href="#Heap.peek">fn (Heap) peek</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Heap">Heap</a>[T]) peek() -&gt; borrow <a href="#Option">Option</a>[T]</pre>
+<pre>pub fn (h: <a href="#Heap">Heap</a>[T]) peek() -&gt; <a href="#Option">Option</a>[T]</pre>
 <p>The least element, without removing it.</p>
 </div>
 <h4 id="Heap.len"><a href="#Heap.len">fn (Heap) len</a></h4>
@@ -952,7 +952,7 @@ removals are logarithmic; each() walks the pairs in key order.</p>
 </div>
 <h4 id="OrderedMap.get"><a href="#OrderedMap.get">fn (OrderedMap) get</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#OrderedMap">OrderedMap</a>[K, V]) get(k: K) -&gt; borrow <a href="#Option">Option</a>[V]</pre>
+<pre>pub fn (m: <a href="#OrderedMap">OrderedMap</a>[K, V]) get(k: K) -&gt; <a href="#Option">Option</a>[V]</pre>
 <p>The value of k, borrowed from the map, or None when k is not a key.</p>
 </div>
 <h4 id="OrderedMap.index"><a href="#OrderedMap.index">fn (OrderedMap) index</a></h4>
@@ -997,12 +997,12 @@ are dropped.</p>
 </div>
 <h4 id="OrderedMap.first"><a href="#OrderedMap.first">fn (OrderedMap) first</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#OrderedMap">OrderedMap</a>[K, V]) first() -&gt; borrow <a href="#Option">Option</a>[V]</pre>
+<pre>pub fn (m: <a href="#OrderedMap">OrderedMap</a>[K, V]) first() -&gt; <a href="#Option">Option</a>[V]</pre>
 <p>The value of the smallest key.</p>
 </div>
 <h4 id="OrderedMap.last"><a href="#OrderedMap.last">fn (OrderedMap) last</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#OrderedMap">OrderedMap</a>[K, V]) last() -&gt; borrow <a href="#Option">Option</a>[V]</pre>
+<pre>pub fn (m: <a href="#OrderedMap">OrderedMap</a>[K, V]) last() -&gt; <a href="#Option">Option</a>[V]</pre>
 <p>The value of the largest key.</p>
 </div>
 <h4 id="OrderedMap.each"><a href="#OrderedMap.each">fn (OrderedMap) each</a></h4>

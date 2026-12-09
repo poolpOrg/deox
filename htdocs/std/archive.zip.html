@@ -110,7 +110,7 @@ size to its compressed size.</p>
 <li><a href="#Writer.write"><code>pub fn (w: mut Writer[W]) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#Writer.failure"><code>pub fn (w: Writer[W]) failure() -&gt; string</code></a></li>
 <li><a href="#Writer.end"><code>pub fn (w: mut Writer[W]) end() -&gt; ()!</code></a></li>
-<li><a href="#Writer.sink"><code>pub fn (w: Writer[W]) sink() -&gt; borrow W</code></a></li>
+<li><a href="#Writer.sink"><code>pub fn (w: Writer[W]) sink() -&gt; W</code></a></li>
 <li><a href="#Writer.close"><code>pub fn (w: mut Writer[W]) close() -&gt; ()!</code></a></li>
 <li><a href="#Writer.drop"><code>pub fn (w: own Writer[W]) drop()</code></a></li>
 </ul>
@@ -351,7 +351,7 @@ descriptor.</p>
 </div>
 <h4 id="Writer.sink"><a href="#Writer.sink">fn (Writer) sink</a></h4>
 <div class="method">
-<pre>pub fn (w: <a href="#Writer">Writer</a>[W]) sink() -&gt; borrow W</pre>
+<pre>pub fn (w: <a href="#Writer">Writer</a>[W]) sink() -&gt; W</pre>
 <p>The writer the archive goes to: how a program that built an
 archive in memory reads it back.</p>
 </div>

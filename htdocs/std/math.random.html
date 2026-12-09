@@ -63,7 +63,7 @@ generator, <code>uuid</code> and <code>entropy_bytes</code>, do the same.</p>
 <li><a href="#Rng.float"><code>pub fn (r: mut Rng) float() -&gt; float</code></a></li>
 <li><a href="#Rng.chance"><code>pub fn (r: mut Rng) chance(p: float) -&gt; bool</code></a></li>
 <li><a href="#Rng.shuffle"><code>pub fn (r: mut Rng) shuffle[T](xs: mut List[T])</code></a></li>
-<li><a href="#Rng.pick"><code>pub fn (r: mut Rng) pick[T](xs: List[T]) -&gt; borrow T? from xs</code></a></li>
+<li><a href="#Rng.pick"><code>pub fn (r: mut Rng) pick[T](xs: List[T]) -&gt; T?</code></a></li>
 <li><a href="#Rng.gaussian"><code>pub fn (r: mut Rng) gaussian() -&gt; float</code></a></li>
 <li><a href="#Rng.bytes"><code>pub fn (r: mut Rng) bytes(n: int) -&gt; bytes</code></a></li>
 <li><a href="#Rng.uuid"><code>pub fn (r: mut Rng) uuid() -&gt; string</code></a></li>
@@ -129,7 +129,7 @@ pub struct Rng {
 </div>
 <h4 id="Rng.pick"><a href="#Rng.pick">fn (Rng) pick</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#Rng">Rng</a>) pick[T](xs: <a href="prelude.html#List">List</a>[T]) -&gt; borrow T? from xs</pre>
+<pre>pub fn (r: mut <a href="#Rng">Rng</a>) pick[T](xs: <a href="prelude.html#List">List</a>[T]) -&gt; T?</pre>
 <p>A uniformly chosen element of xs, or None when it is empty.</p>
 </div>
 <h4 id="Rng.gaussian"><a href="#Rng.gaussian">fn (Rng) gaussian</a></h4>

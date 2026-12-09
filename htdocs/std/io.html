@@ -98,7 +98,7 @@ the adapters limit, tee, multi_reader, copy_n and discard_writer.</p>
 <li><a href="#TeeReader"><code>pub struct TeeReader[R: Reader, W: Writer] { ... }</code></a>
 <ul>
 <li><a href="#TeeReader.read"><code>pub fn (t: mut TeeReader[R, W]) read(max: int) -&gt; string!</code></a></li>
-<li><a href="#TeeReader.sink"><code>pub fn (t: TeeReader[R, W]) sink() -&gt; borrow W</code></a></li>
+<li><a href="#TeeReader.sink"><code>pub fn (t: TeeReader[R, W]) sink() -&gt; W</code></a></li>
 <li><a href="#TeeReader.into_parts"><code>pub fn (t: TeeReader[R, W]) into_parts() -&gt; (R, W)</code></a></li>
 </ul>
 </li>
@@ -116,7 +116,7 @@ the adapters limit, tee, multi_reader, copy_n and discard_writer.</p>
 <ul>
 <li><a href="#BufReader.read_line"><code>pub fn (b: mut BufReader[R]) read_line() -&gt; string?!</code></a></li>
 <li><a href="#BufReader.read_until"><code>pub fn (b: mut BufReader[R]) read_until(delim: u8, max: int) -&gt; (string, bool)!</code></a></li>
-<li><a href="#BufReader.source"><code>pub fn (b: BufReader[R]) source() -&gt; borrow R</code></a></li>
+<li><a href="#BufReader.source"><code>pub fn (b: BufReader[R]) source() -&gt; R</code></a></li>
 <li><a href="#BufReader.buffered"><code>pub fn (b: BufReader[R]) buffered() -&gt; string</code></a></li>
 <li><a href="#BufReader.into_source"><code>pub fn (b: BufReader[R]) into_source() -&gt; R</code></a></li>
 <li><a href="#BufReader.read"><code>pub fn (b: mut BufReader[R]) read(max: int) -&gt; string!</code></a></li>
@@ -370,7 +370,7 @@ they are returned; a write that fails is the read&#39;s error.</p>
 </div>
 <h4 id="TeeReader.sink"><a href="#TeeReader.sink">fn (TeeReader) sink</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#TeeReader">TeeReader</a>[R, W]) sink() -&gt; borrow W</pre>
+<pre>pub fn (t: <a href="#TeeReader">TeeReader</a>[R, W]) sink() -&gt; W</pre>
 <p>The Writer, to look at what it gathered.</p>
 </div>
 <h4 id="TeeReader.into_parts"><a href="#TeeReader.into_parts">fn (TeeReader) into_parts</a></h4>
@@ -426,7 +426,7 @@ else chose the length of.</p>
 </div>
 <h4 id="BufReader.source"><a href="#BufReader.source">fn (BufReader) source</a></h4>
 <div class="method">
-<pre>pub fn (b: <a href="#BufReader">BufReader</a>[R]) source() -&gt; borrow R</pre>
+<pre>pub fn (b: <a href="#BufReader">BufReader</a>[R]) source() -&gt; R</pre>
 <p>The reader behind the buffer, for a peer that is written to as
 well, such as a connection.</p>
 </div>
