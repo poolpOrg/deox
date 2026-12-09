@@ -97,7 +97,10 @@ func (g *Gen) scrubs(inst *fnInst) bool {
 // 1024 bytes) covers it, with the red zone under that. A field
 // multiplication inlines a dozen helpers, and a mark in each, a load and
 // a store of a thread-local that the C compiler does not merge, costs a
-// quarter of the time of curve25519.
+// quarter of the time of curve25519. TestScrubLeanFrames compiles the
+// bodies this leaves unmarked and holds their real chains of frames,
+// with the red zone, within the slack: twice over at -O2, once at -O0,
+// whose frames run past the estimate.
 const scrubLeaf = 512
 
 // scrubMarks reports whether inst's body marks the stack it reaches:
@@ -110,14 +113,35 @@ func (g *Gen) scrubMarks(inst *fnInst) bool {
 	}
 	if g.uncheckedLeaf(inst) || g.noPanicFn(inst.fn) {
 		if n, ok := g.scrubLean(inst.fn, inst.binds); ok && n <= scrubLeaf {
+			if scrubLeanSink != nil {
+				li := g.scrubLeans[g.instKey(inst.fn, inst.binds)]
+				scrubLeanSink(inst.name, li.own, n, func() []string {
+					var names []string
+					for _, k := range li.calls {
+						if ci, ok := g.fnInsts[k]; ok {
+							names = append(names, ci.name)
+						}
+					}
+					return names
+				})
+			}
 			return false
 		}
 	}
 	return true
 }
 
+// scrubLeanSink, when set by a test (TestScrubLeanFrames), is told each
+// body that holds a secret and goes without a mark: its C name, what
+// scrubLean puts in its own frame, what in its frame and the deepest
+// chain under it, and the C names of the functions it calls, to be
+// asked once the program is generated.
+var scrubLeanSink func(name string, own, total int, calls func() []string)
+
 type scrubLeanInfo struct {
 	n        int
+	own      int
+	calls    []string // the callees' instKeys, for scrubLeanSink
 	ok       bool
 	visiting bool
 }
@@ -187,6 +211,7 @@ func (g *Gen) scrubLean(fn *types.Func, binds map[*types.TypeParam]types.Type) (
 			for tp, t := range ci.Binds {
 				sub[tp] = types.Subst(t, binds)
 			}
+			li.calls = append(li.calls, g.instKey(ci.Fn, sub))
 			n, known := g.scrubLean(ci.Fn, sub)
 			ok = ok && known
 			deepest = max(deepest, n)
@@ -195,7 +220,7 @@ func (g *Gen) scrubLean(fn *types.Func, binds map[*types.TypeParam]types.Type) (
 			own += 8
 		}
 	})
-	li.n, li.ok, li.visiting = own+deepest, ok, false
+	li.n, li.own, li.ok, li.visiting = own+deepest, own, ok, false
 	return li.n, li.ok
 }
 
