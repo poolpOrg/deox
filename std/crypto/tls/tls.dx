@@ -730,6 +730,12 @@ fn bare_name(name: string) -> string {
 
 fn attach(ctx: Context, conn: net.Conn, given_name: string) -> Conn! {
     let server_name = bare_name(given_name)
+    if strings.starts_with(server_name, ".") {
+        // OpenSSL reads ".example.com" as any name under example.com, a
+        // certificate for evil.example.com one of them, and a server
+        // name has no leading dot either (#1484).
+        return Err(Config(detail: f"server name {given_name} begins with a dot, which a host name does not; OpenSSL would take it for any name under the rest"))
+    }
     let ssl = new_ssl(ctx.inner.ctx)?
     let buf = scratch() or return Err(Config(detail: "out of memory"))
     // The time the peer's certificate is checked at, read here: left
@@ -790,8 +796,10 @@ fn attach(ctx: Context, conn: net.Conn, given_name: string) -> Conn! {
 /// chain is verified against the context's roots and server_name
 /// against its certificate, and server_name is sent so the server can
 /// pick one (an IP address is verified and not sent; an IPv6 one may
-/// be in brackets, "[::1]", or not). conn's stop
-/// channel, if it has one, ends the handshake.
+/// be in brackets, "[::1]", or not). A server_name that begins with a
+/// dot is a Config error: OpenSSL would read ".example.com" as any name
+/// under example.com. conn's stop channel, if it has one, ends the
+/// handshake.
 pub fn (ctx: Context) client(conn: net.Conn, server_name: string) -> Conn! {
     if ctx.inner.server { return Err(Config(detail: "a server's context cannot make a client")) }
     let mut c = attach(ctx, conn, server_name)?

@@ -589,3 +589,25 @@ fn outcome_of(r: Certificate!) -> string {
     }
     return Ok
 }
+
+// A name that begins with a dot is refused (#1484). OpenSSL reads
+// ".example.test" as any name under example.test, and the leaf,
+// www.example.test, is one: before #1484 verify accepted the leaf for
+// it, and matches said true, on OpenSSL 3 and 4 alike. A dot alone, or
+// two, begin with one too. The empty name asks for no name: the chain
+// alone, as before.
+@test fn a_name_with_a_leading_dot_is_refused() -> ()! {
+    let a = authority()?
+    for name in [".example.test", ".www.example.test", ".wild.example.test", ".", ".."] {
+        let r = a.leaf.verify(options(a, name))
+        assert(outcome(r) == "name mismatch", f"{name}: {outcome(r)}")
+        match r {
+            Err(e) => assert(strings.contains(e.message(), "begins with a dot"), f"{name}: {e.message()}")
+            Ok(_)  => { }
+        }
+        assert(!a.leaf.matches(name), f"{name}: matches")
+    }
+    assert(outcome(a.leaf.verify(options(a, ""))) == "ok", "the empty name: the chain alone")
+    assert(!a.leaf.matches(""), "the empty name matches nothing")
+    return Ok
+}
