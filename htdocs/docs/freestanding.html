@@ -179,7 +179,12 @@ bound comes from the host. A freestanding build compiles the check as
 <code>dx_stack_limit</code> is a per-CPU variable the host sets when it switches
 stacks. That is one load and one compare, as now. The host decides what
 a stack is; the language decides only that overflow is a panic and not
-a silent write into the next page.</p>
+a silent write into the next page. A host that switches between
+contexts of compiled code does not set it by hand:
+<code>runtime.dx_context_switch</code> loads the limit of the context it switches
+to, with the rest of what follows a stack ("Contexts: what follows a
+stack", below), and a context's limit is the bottom of the stack that
+<code>runtime.stack_context</code> was given.</p>
 <p>Leaves stay unchecked under the same 8 KiB rule (§6.1). An interrupt
 handler that runs on the interrupted stack needs room below it, so the
 margin is the host's to set: <code>DEOX_CFLAGS=-DDX_STACK_MARGIN=65536</code>
@@ -620,13 +625,15 @@ scheduler beside the first. Left until one is wanted.</p>
 </li>
 </ol>
 <h2 id="contexts-what-follows-a-stack-1057"><a href="#contexts-what-follows-a-stack-1057">Contexts: what follows a stack (#1057)</a></h2>
-<p>Status: steps 1 to 5 of "How it would be built" below are done: the
-runtime's operation, std's declaration, the tests of a compiled second
-context and of a panic's cleanups with two contexts, two compiled
-contexts switched by a timer's interrupt ("Preemption", below), a
-secret's scrub across a switch ("The scrub's mark"), and the
-floating-point registers in an entry (docs/asm.md), on the Cortex-M33
-and riscv32 boards. Step 6 is not built yet.</p>
+<p>Status: built (#1057). Every step of "How it would be built" below is
+done: the runtime's operation, std's declaration, the tests of a
+compiled second context and of a panic's cleanups with two contexts,
+two compiled contexts switched by a timer's interrupt ("Preemption",
+below), a secret's scrub across a switch ("The scrub's mark"), the
+floating-point registers in an entry (docs/asm.md), and these docs, on
+the Cortex-M33 and riscv32 boards. What a kernel's contexts still lack
+is #1455: preemption on the other architectures, a ready-made switch
+per architecture, and counts of values shared between contexts.</p>
 <p>docs/asm.md's "A whole function in assembly" (#963) lets a program
 switch stacks: a context switch is an <code>extern "c"</code> function written in
 assembly, an interrupt entry an <code>extern "interrupt"</code> one, and its tests
@@ -917,7 +924,8 @@ the boot kernels' entries already save theirs. irqswitchfp: two
 contexts computing in floats, switched by the timer, on the M33
 under both backends, wrong without the saving.</li>
 <li><strong>The docs</strong>: this section's status, "Stacks" above, docs/asm.md's
-limits, and the systems persona's "not yet" line.</li>
+limits, and the systems persona's "not yet" line. <em>Done.</em> The
+persona's line names what is left, #1455.</li>
 </ol>
 <h3 id="choices-for-the-user"><a href="#choices-for-the-user">Choices for the user</a></h3>
 <ol>
