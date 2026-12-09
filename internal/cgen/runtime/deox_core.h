@@ -2688,15 +2688,40 @@ static inline dx_u32 dx_subb_u32(dx_u32 a, dx_u32 b, dx_u32 c, dx_u32 *co) {
 #endif
 }
 
-#if defined(__has_builtin)
+/* DX_SP(): the stack pointer where it is read, the lowest address the
+ * caller's frame holds, which the scrub's mark records. gcc from 14
+ * and the clangs after 20 have the builtin; where a compiler has none
+ * (clang 20, gcc 13), it is read from the register, a move with no
+ * frame of its own (#1464). The frame's address, the top of the frame, is the
+ * last resort, for an architecture named nowhere here: a frame larger
+ * than the slack leaves the frames under it unscrubbed there. A build
+ * that defines DX_NO_STACK_ADDRESS takes the register's path where the
+ * builtin exists too, as the tests do. */
+#if defined(__has_builtin) && !defined(DX_NO_STACK_ADDRESS)
 #if __has_builtin(__builtin_stack_address)
 #define DX_SP() ((uintptr_t)__builtin_stack_address())
 #endif
 #endif
 #ifndef DX_SP
-/* Above the frame's locals by the frame's size, which the slack covers
- * for a small one. */
+#if defined(__x86_64__)
+#define DX_SP_REG "mov %%rsp, %0"
+#elif defined(__i386__)
+#define DX_SP_REG "mov %%esp, %0"
+#elif defined(__aarch64__) || defined(__arm__)
+#define DX_SP_REG "mov %0, sp"
+#elif defined(__riscv)
+#define DX_SP_REG "mv %0, sp"
+#elif defined(__wasm__)
+/* The shadow stack in linear memory, which is what the scrub wipes. */
+__asm__(".globaltype __stack_pointer, i32");
+#define DX_WASM_SP_DECLARED 1
+#define DX_SP_REG "global.get __stack_pointer\n\tlocal.set %0"
+#endif
+#ifdef DX_SP_REG
+#define DX_SP() ({ uintptr_t sp_; __asm__ __volatile__(DX_SP_REG : "=r"(sp_)); sp_; })
+#else
 #define DX_SP() ((uintptr_t)__builtin_frame_address(0))
+#endif
 #endif
 #define DX_SCRUB_PAD 512
 #define DX_SCRUB_SLACK 1024
