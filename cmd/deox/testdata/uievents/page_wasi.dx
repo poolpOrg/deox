@@ -1,0 +1,163 @@
+// A component that asks for an event (cmd/deox's TestUIEventsBrowser,
+// #1102): ui.on_pointer_down gives its handler what the event held,
+// where the pointer was in the window and in the element, and which
+// keys were held. A task presses on the pad as a person does, and
+// compares what the component shows with what it sent. The pad's
+// parent hears the same event with ui.on, which asks for nothing: each
+// press must reach each handler once. What the task finds is the
+// component's last message, and the page's final document is what the
+// test compares.
+
+import "dom"
+import "js"
+import "strings"
+import "ui"
+
+struct Page {
+    last: string
+    presses: int
+    heard: int
+    submits: int
+    verdict: string
+}
+
+enum Msg {
+    Pressed(e: ui.Event)
+    Heard
+    Submitted
+    Verdict(text: string)
+}
+
+@noblock
+fn (p: mut Page) update(m: Msg) -> ui.Cmd[Msg] {
+    match m {
+        Pressed(e)    => {
+            let mut keys = ""
+            if e.ctrl { keys.push("c") }
+            if e.shift { keys.push("s") }
+            if e.alt { keys.push("a") }
+            if e.meta { keys.push("m") }
+            p.last = f"{e.x as int},{e.y as int} {e.offset_x as int},{e.offset_y as int} b{e.button} [{keys}]"
+            p.presses += 1
+        }
+        Heard         => p.heard += 1
+        Submitted     => p.submits += 1
+        Verdict(text) => {
+            p.verdict = text
+            return ui.stop()
+        }
+    }
+    return ui.none()
+}
+
+fn (p: Page) view() -> ui.Node[Msg] {
+    return ui.el("main", [ui.id("app"), ui.on("pointerdown", Heard)], [
+        ui.div([
+            ui.id("pad"),
+            ui.style("position", "fixed"),
+            ui.style("left", "40px"),
+            ui.style("top", "60px"),
+            ui.style("width", "100px"),
+            ui.style("height", "80px"),
+            ui.on_pointer_down(fn(e) => Pressed(e: e)),
+        ], [ui.span([ui.id("ink")], [ui.text("pad")])]),
+        ui.p([ui.id("last")], [ui.text(p.last)]),
+        ui.p([ui.id("presses")], [ui.text(f"{p.presses}")]),
+        ui.p([ui.id("heard")], [ui.text(f"{p.heard}")]),
+        // A form whose only handler asks for the event: the browser
+        // does not send it, as it does not one handled with ui.on.
+        ui.el("form", [ui.id("form"), ui.on_event("submit", fn(e) => Submitted)], [
+            ui.input([ui.id("field")]),
+        ]),
+        ui.p([ui.id("submits")], [ui.text(f"{p.submits}")]),
+        ui.input([ui.id("verdict"), ui.on_input(fn(s) => Verdict(text: s))]),
+        ui.p([ui.id("report")], [ui.text(p.verdict)]),
+    ])
+}
+
+fn element(id: string) -> dom.Element => dom.by_id(id) or panic(f"the page has no #{id}")
+
+// Two animation frames: the one the component renders at, and one
+// more, so that what is read is what was patched.
+fn settle() {
+    discard dom.frame().wait()
+    discard dom.frame().wait()
+}
+
+fn event(name: string) -> js.Value {
+    let init = js.global().get("Object").new([js.Value][][..]) or panic("no Object")
+    init.set("bubbles", js.Value.from_bool(true))
+    let mut args = [js.Value][]
+    args.push(js.Value.from_string(name))
+    args.push(init)
+    return js.global().get("Event").new(args[..]) or panic("no Event")
+}
+
+// A press on #id at (x, y) of the window, sent as the page sends a
+// person's.
+fn press(id: string, x: float, y: float, button: int, shift: bool, alt: bool) {
+    let init = js.global().get("Object").new([js.Value][][..]) or panic("no Object")
+    init.set("bubbles", js.Value.from_bool(true))
+    init.set("clientX", js.Value.from_f64(x as f64))
+    init.set("clientY", js.Value.from_f64(y as f64))
+    init.set("button", js.Value.from_f64(button as f64))
+    init.set("shiftKey", js.Value.from_bool(shift))
+    init.set("altKey", js.Value.from_bool(alt))
+    let mut args = [js.Value][]
+    args.push(js.Value.from_string("pointerdown"))
+    args.push(init)
+    let ev = js.global().get("PointerEvent").new(args[..]) or panic("no PointerEvent")
+    let mut sent = [js.Value][]
+    sent.push(ev)
+    let _ = element(id).value().call("dispatchEvent", sent[..])
+    settle()
+}
+
+// Uses the page, and returns what was not as it should be, or "ok".
+fn use_the_page() -> string {
+    let mut wrong = [string][]
+    settle()
+    let mut expect = fn(step: string, id: string, want: string) {
+        let got = element(id).text()
+        if got != want { wrong.push(f"{step}: #{id} is {got}, not {want}") }
+    }
+    // The pad is fixed at (40, 60) of the window, however large the
+    // window is and wherever the page is scrolled to: a press at (52, 75) of the window is at
+    // (12, 15) of the pad.
+    press("pad", 52.0, 75.0, 0, false, false)
+    expect("a press", "last", "52,75 12,15 b0 []")
+    expect("a press", "presses", "1")
+    expect("a press", "heard", "1")
+    // With keys held and another button, on what the pad holds.
+    press("ink", 41.0, 61.0, 2, true, true)
+    expect("a press with keys", "last", "41,61 1,1 b2 [sa]")
+    expect("a press with keys", "presses", "2")
+    expect("a press with keys", "heard", "2")
+    // Outside the pad: the page's handler alone.
+    press("last", 5.0, 5.0, 0, false, false)
+    expect("a press elsewhere", "presses", "2")
+    expect("a press elsewhere", "heard", "3")
+    // The form submitted as a person's Enter does: were it sent, the
+    // page would be left and no verdict given.
+    let _ = element("form").value().call("requestSubmit", [js.Value][][..])
+    settle()
+    expect("a submission", "submits", "1")
+    if wrong.len() == 0 { return "ok" }
+    return strings.join(wrong, "; ")
+}
+
+fn main() {
+    let mount = dom.create("div")
+    mount.set_attr("id", "mount")
+    dom.body().append(mount)
+    discard js.promise(fn() -> Result[(), Error] {
+        let verdict = use_the_page()
+        element("verdict").set_property("value", js.Value.from_string(verdict))
+        let mut args = [js.Value][]
+        args.push(event("input"))
+        let _ = element("verdict").value().call("dispatchEvent", args[..])
+        return Ok(())
+    })
+    let page = ui.run(mount, Page{ last: "", presses: 0, heard: 0, submits: 0, verdict: "" })
+    println(f"the component stopped after {page.presses} presses: {page.verdict}")
+}

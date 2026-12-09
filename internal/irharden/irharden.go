@@ -131,26 +131,45 @@ func Parse(ll string) (attrs, modFlags []string) {
 	return attrs, modFlags
 }
 
-// PassSanitizer reports whether flags turn on a sanitizer that is an
-// LLVM pass over a module, which instruments what is already
-// instrumented again: thread, address, hwaddress, memory. Not
-// undefined, whose checks clang writes as it makes the code.
-func PassSanitizer(flags []string) bool {
-	on := false
+// passAttr is, for each sanitizer that is an LLVM pass over a module
+// (and so instruments what is already instrumented again), the
+// function attribute by which clang asks the pass to instrument a
+// function. Not undefined, whose checks clang writes as it makes the
+// code.
+var passAttr = map[string]string{
+	"thread":         "sanitize_thread",
+	"address":        "sanitize_address",
+	"kernel-address": "sanitize_address",
+	"hwaddress":      "sanitize_hwaddress",
+	"memory":         "sanitize_memory",
+}
+
+// PassSanitizers returns the sanitizers that are passes which flags
+// leave on, in the order first turned on: each -fsanitize= turns its
+// list on, each -fno-sanitize= turns its list off again ("all" every
+// one), as clang reads them, left to right.
+func PassSanitizers(flags []string) []string {
+	var on []string
 	for _, f := range flags {
-		v, ok := strings.CutPrefix(f, "-fsanitize=")
-		if !ok {
-			continue
-		}
-		for _, s := range strings.Split(v, ",") {
-			switch s {
-			case "thread", "address", "kernel-address", "hwaddress", "memory":
-				on = true
+		if v, ok := strings.CutPrefix(f, "-fsanitize="); ok {
+			for _, s := range strings.Split(v, ",") {
+				if _, pass := passAttr[s]; pass && !slices.Contains(on, s) {
+					on = append(on, s)
+				}
+			}
+		} else if v, ok := strings.CutPrefix(f, "-fno-sanitize="); ok {
+			for _, s := range strings.Split(v, ",") {
+				on = slices.DeleteFunc(on, func(x string) bool { return s == "all" || x == s })
 			}
 		}
 	}
 	return on
 }
+
+// PassSanitizer reports whether flags leave on a sanitizer that is an
+// LLVM pass (PassSanitizers): -fsanitize=address -fno-sanitize=address
+// does not.
+func PassSanitizer(flags []string) bool { return len(PassSanitizers(flags)) > 0 }
 
 // IRFlags returns the flags among flags that the compile of the IR
 // itself takes: a sanitizer's, which runs its pass over the IR and
@@ -167,28 +186,31 @@ func IRFlags(flags []string) []string {
 	return out
 }
 
-// Missing returns an error when flags turn on a sanitizer that is a
-// pass (PassSanitizer) and attrs, Probe's answer, has no sanitize_
-// attribute: the IR's functions would be compiled with the flag and
-// instrumented nowhere, a run that looks sanitized and is not. A
-// clang that did not answer the probe at all is the same. clang is
-// named in the error.
+// Missing returns an error when flags leave on a sanitizer that is a
+// pass (PassSanitizers) and attrs, Probe's answer, lacks the sanitize_
+// attribute of that sanitizer: the IR's functions would be compiled
+// with the flag and instrumented nowhere for it, a run that looks
+// sanitized and is not. Each sanitizer asked for needs its own
+// attribute: sanitize_address does not answer for thread. A clang that
+// did not answer the probe at all is the same. clang is named in the
+// error, with the sanitizers it gave nothing for.
 func Missing(clang string, flags []string, attrs []string) error {
-	if !PassSanitizer(flags) {
-		return nil
-	}
-	for _, a := range attrs {
-		if strings.HasPrefix(a, "sanitize_") {
-			return nil
+	var lacking []string
+	for _, s := range PassSanitizers(flags) {
+		if !slices.Contains(attrs, passAttr[s]) {
+			lacking = append(lacking, s)
 		}
 	}
-	return fmt.Errorf("%s gave no sanitizer attribute for C compiled with %s: the LLVM backend's IR would run uninstrumented (internal/irharden); check that this clang has the sanitizer", clang, strings.Join(sanitizerFlags(flags), " "))
+	if len(lacking) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s gave no sanitizer attribute for %s, for C compiled with %s: the LLVM backend's IR would run uninstrumented for it (internal/irharden); check that this clang has the sanitizer", clang, strings.Join(lacking, ", "), strings.Join(sanitizerFlags(flags), " "))
 }
 
 func sanitizerFlags(flags []string) []string {
 	var out []string
 	for _, f := range flags {
-		if strings.HasPrefix(f, "-fsanitize=") {
+		if strings.HasPrefix(f, "-fsanitize=") || strings.HasPrefix(f, "-fno-sanitize=") {
 			out = append(out, f)
 		}
 	}

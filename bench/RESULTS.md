@@ -13,7 +13,7 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
-## 2026-12-09, a deep drop on a page defers instead of exhausting the engine's stack: +1 KB
+## 2026-12-09, a deep drop on a page defers instead of exhausting the engine's stack: +1 KB at most
 
 #1394 (#1377) made every drop of a heap object that can nest without
 a bound look at how deep it is, and stop recursing past that. On
@@ -41,12 +41,44 @@ function size before gzip:
 
 The test is only on drops that can nest without a bound (`dropMayNest`,
 gen.go), which kept examples/todo's module under its budget (142,241
-in CI). The uibench page's budget is raised by 1,000 bytes, to 123,300.
-A follow-up folds the list's two functions into one and calls the
-adapters only on the deep path, and lowers the budget by what that
-recovers. #1423, stripping the comments of the page's JavaScript,
-lowers the same budget, and whichever of the two lands second
-measures again and sets the figure.
+in CI).
+
+#1423, below, landed first and brought the budget down to 117,600.
+Measured again on its merge with main (3637bea00), as TestWebPageBudget
+counts, gzipped by Go at its best compression: main's uibench page is
+113,923 bytes here and this change's 114,508, +585. CI's toolchain
+packed it larger before (the +952 above, and 122 bytes over the old
+budget), so the budget is main's 117,600 plus the larger of the two,
+rounded up to the hundred: 118,600. A follow-up folds the list's two
+functions into one and calls the adapters only on the deep path, and
+lowers the budget by what that recovers.
+## 2026-12-09, a page's JavaScript without its comments: −4.7 KB
+
+`deox web` wrote the host, and the standard library's JavaScript a
+page imports, as the repository has them, comments and all: of
+ui_wasi.js's 4,523 bytes gzipped, 2,007 were comments. They are now
+taken out, and nothing else: no name is changed and no line of code
+loses a space, so a stack trace reads as the source does
+(internal/jsstrip). `deox web -g` writes them as they are, and the
+playground serves the same files `deox web` writes, under a version
+that changes with them. Gzipped by Go at its best compression, as
+`TestWebPageBudget` counts them:
+
+| file | with comments | without |
+|---|---:|---:|
+| deox_host.js | 9,556 | 7,033 |
+| ui/ui_wasi.js | 4,523 | 2,516 |
+| js/js_wasi.js | 763 | 684 |
+| dom/dom_wasi.js | 341 | 235 |
+| web/web_wasi.js | 1,020 | 765 |
+| web/websocket_wasi.js | 1,372 | 1,080 |
+| deox_test.js | 1,113 | 751 |
+
+The uibench page, which loads the host, js, dom and ui, is 4,715 bytes
+smaller: 118,835 here before, 114,120 after. The budget comes down by
+that much, to 117,600: the files are the same on every toolchain, so
+CI's page loses what this one does. examples/todo's budget counts its
+module alone, which does not change.
 
 ## 2026-12-08, std/ui refuses script URLs, inline handlers and script text: +6.3 KB
 

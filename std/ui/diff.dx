@@ -51,15 +51,17 @@ enum Patch {
 // texts, or both are the same element.
 fn alike[M](a: Node[M], b: Node[M]) -> bool => a.tag == b.tag
 
-// The events an element listens to, each once, in the order given.
+// The events an element listens to, each once, in the order given:
+// those its attributes with a handler name, an On attribute's, or the
+// data-ui-on-NAME flag of one that asks for the event whole (on_event).
 fn events[M](attrs: List[Attr[M]]) -> List[string] {
     let mut es = [string][]
     for i in 0..attrs.len() {
-        match attrs[i].kind {
-            On => {
+        match attrs[i].handler {
+            Some(_) => {
                 if !es.contains(attrs[i].name) { es.push(attrs[i].name) }
             }
-            _  => { }
+            None    => { }
         }
     }
     return es
