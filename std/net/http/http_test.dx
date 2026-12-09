@@ -47,6 +47,10 @@ fn (e: Echo) handle(req: Request) -> Response {
     // here, as a server's, has none.
     assert(hopped.url == base + "/echo", hopped.url)
     assert(home.url == base + "/", home.url)
+    // Without the user and password, never sent, and the fragment, as
+    // a page's fetch gives it.
+    let named = get(f"http://ann:hunter2@{addr}/#top")?
+    assert(named.url == base + "/", named.url)
     assert(response(200, "").url == "", "a response made here")
     let kept = post(base + "/keep", "text/plain", "body")?
     assert(kept.body == "POST body text/plain", f"307 repeats the POST: {kept.body}")
@@ -89,7 +93,7 @@ fn (e: Echo) handle(req: Request) -> Response {
         }
     }
     // Every request above, with the redirect hops and the loop's 11 tries.
-    assert(n == 24, f"the handler saw {n} requests")
+    assert(n == 25, f"the handler saw {n} requests")
     return Ok
 }
 

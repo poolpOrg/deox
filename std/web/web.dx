@@ -14,10 +14,16 @@
 // http.check_request, as http's and https's clients do. What the page
 // decides is the browser's: it follows redirects itself (twenty at
 // most), refuses one from an https page to http (mixed content), drops
-// Authorization on a redirect to another origin, adds its cookies, and
-// answers a request to another origin only as that origin allows
-// (CORS). http.Client's own rules for those (its max_redirects, its
-// address policy, https.Client's downgrade) have no part here.
+// Authorization on a redirect to another origin, adds the page's
+// cookies to a request to the page's own origin only (none go to
+// another, and none it answers are kept), and answers a request to
+// another origin only as that origin allows (CORS). It adds Origin,
+// and Referer as the page's referrer policy says, which tell another
+// origin the page's address, and it refuses or drops the headers a
+// page may not set (Cookie, Host, Connection, Content-Length, Proxy-*,
+// Sec-* and their kin), which a server's clients send as written.
+// http.Client's own rules for those (its max_redirects, its address
+// policy, https.Client's downgrade) have no part here.
 //
 // A request parks the task that makes it until the response is in; the
 // program's other tasks run, and the page goes on, meanwhile, with or

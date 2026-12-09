@@ -312,7 +312,12 @@ fn (c: Client) follow(req: http.Request, stop: chan ()) -> http.Response! {
     let mut hops = 0
     loop {
         let mut resp = c.exchange(current, stop)?
-        resp.url = current.url.to_string()
+        // As a page's fetch gives it (r.url): without the user and
+        // password, which are never sent, and without the fragment.
+        let mut answered = current.url
+        answered.user = ""
+        answered.fragment = ""
+        resp.url = answered.to_string()
         if current.url.scheme == "https" { c.note_alt(current.url.host_port(), current.url.host, resp) }
         let next = http.redirected(current, resp)? or return Ok(resp)
         c.may_follow(current, next)?
