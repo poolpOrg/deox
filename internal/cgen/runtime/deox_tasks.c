@@ -34,6 +34,12 @@ extern dx_pad *dx_pads;
  * the page settles it. The page drives the scheduler (dx_jspi_pick),
  * as it drives dx_web_resume in a build with Asyncify. */
 __attribute__((import_module("dx"), import_name("park"))) void dx_jspi_park_import(int32_t task);
+/* The module's own stack pointer, which the page's calls between two
+ * tasks' runs (dx_jspi_pick, dx_web_settle, a callback, the exit) use:
+ * set by dx_web_start, given back before each park and at each task's
+ * end. Without it they ran on the parked task's stack, or on one that
+ * had ended and been freed. */
+static uintptr_t dx_jspi_sp;
 #else
 __attribute__((import_module("dx"), import_name("park"))) void dx_wasm_park_import(void *data);
 __attribute__((import_module("asyncify"), import_name("stop_unwind"))) void dx_asyncify_stop_unwind(void);
@@ -140,6 +146,7 @@ static __attribute__((noinline)) void dx_wasm_park(void) {
 	t->sp = dx_wasm_get_sp();
 #ifdef DX_WASM_JSPI
 	t->pads = dx_pads;
+	dx_wasm_set_sp(dx_jspi_sp);
 	dx_jspi_park_import((int32_t)(uintptr_t)t);
 	/* Resumed: dx_jspi_pick made it the running task again; its stack
 	 * pointer is its own once more. */
@@ -1007,6 +1014,11 @@ static __attribute__((noreturn)) void dx_wasm_deadlock(void) {
  * the page calls dx_jspi_exit. */
 int32_t dx_jspi_pick(void) __attribute__((export_name("dx_jspi_pick")));
 int32_t dx_jspi_pick(void) {
+	/* The page calls in between two tasks' runs, on the module's own
+	 * stack: on a task's, its frames would land in that task's stack,
+	 * freed if it has ended (dx_jspi_sp). */
+	uintptr_t here = dx_wasm_get_sp();
+	if (here < (uintptr_t)&__stack_low || here > (uintptr_t)&__stack_high) dx_panic_cstr("the page called into the module on a task's stack, not its own: the stack pointer was not given back between two tasks' runs");
 	int64_t now = dx_wasm_sleepers || dx_wasm_ctimers ? dx_now_ns() : 0;
 	while (dx_wasm_sleepers && dx_wasm_sleepers->wake <= now) {
 		dx_task *s = dx_wasm_sleepers;
@@ -1041,11 +1053,12 @@ int64_t dx_jspi_wait(void) {
 int32_t dx_jspi_run(int32_t task) __attribute__((export_name("dx_jspi_run")));
 int32_t dx_jspi_run(int32_t task) {
 	dx_task *t = (dx_task *)(uintptr_t)task;
-	uintptr_t sp = dx_wasm_get_sp();
 	t->started = true;
 	dx_wasm_set_sp(((uintptr_t)t->stack + DX_WASM_STACK) & ~(uintptr_t)15);
 	dx_wasm_enter(t);
-	dx_wasm_set_sp(sp);
+	/* The module's own, not what was current when this run began: that
+	 * may be another task's, since ended. */
+	dx_wasm_set_sp(dx_jspi_sp);
 	t->done = true;
 	if (t == dx_wasm_main) return 1;
 	free(t->stack);

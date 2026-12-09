@@ -1,9 +1,14 @@
 package main
 
 import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -55,6 +60,7 @@ func TestWebJSPI(t *testing.T) {
 	for _, c := range []struct{ prog, want string }{
 		{"tasks.dx", "sum 96\ncode 0 jspi "},
 		{"boom.dx", "panic: a task panics"},
+		{"reverse.dx", "overwritten 0\ncode 0 jspi "},
 	} {
 		for _, backend := range wasmBackends {
 			for _, jspi := range []bool{false, true} {
@@ -92,5 +98,91 @@ func TestWebJSPI(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+// chromiumMajor is the major version of the Chromium at chrome, which
+// it prints; 0 when it says none.
+func chromiumMajor(t *testing.T, chrome string) (int, string) {
+	out, err := exec.Command(chrome, "--version").Output()
+	if err != nil {
+		t.Fatalf("%s --version: %v", chrome, err)
+	}
+	v := strings.TrimSpace(string(out))
+	m := regexp.MustCompile(`(\d+)\.\d+`).FindStringSubmatch(v)
+	if m == nil {
+		return 0, v
+	}
+	n, _ := strconv.Atoi(m[1])
+	return n, v
+}
+
+// jspiRefused is the page's status where a -jspi page meets a browser
+// without JSPI (deox_host.js).
+const jspiRefused = `<div id="status" class="err">could not run: Error: this page was built with deox web -jspi and needs WebAssembly JSPI, which this browser does not have`
+
+// TestWebJSPIBrowser builds examples/web and examples/todo with deox web
+// -jspi and runs their selftests as TestWebBrowser and TestTodoBrowser
+// run their Asyncify builds: in a headless Chromium of 137 or later,
+// which has JSPI, a fetch, a sleep and clicks, each page as it ends
+// with Asyncify; in WebKitGTK, which has none, the page refused with
+// why, where it would otherwise never start. Firefox and Safari with
+// JSPI are tested nowhere here.
+func TestWebJSPIBrowser(t *testing.T) {
+	wasmReady(t)
+	if _, err := exec.LookPath("wasm-opt"); err != nil {
+		t.Skip("no binaryen")
+	}
+	pages := []struct {
+		name, src string
+		check     func(t *testing.T, dom string)
+	}{
+		{"web", "../../examples/web", checkPage},
+		{"todo", "../../examples/todo", func(t *testing.T, dom string) {
+			if status := regexp.MustCompile(`<div id="status">[^<]*</div>`).FindString(dom); status != `<div id="status">exited with status 0</div>` {
+				t.Errorf("the page's status: %s\nthe whole DOM:\n%s", status, dom)
+			}
+			checkTodo(t, regexp.MustCompile(`(?s)<main id="app"[^>]*>.*?</main>`).FindString(dom), dom)
+		}},
+	}
+	for _, p := range pages {
+		t.Run(p.name, func(t *testing.T) {
+			dir := t.TempDir()
+			src, err := filepath.Abs(p.src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			site := filepath.Join(dir, "site")
+			if o, errs, code := cli(t, t.TempDir(), dir, "", "web", "-jspi", "-o", site, src); code != 0 {
+				t.Fatalf("deox web -jspi: exit %d\n%s%s", code, o, errs)
+			}
+			if err := os.WriteFile(filepath.Join(site, "greeting.txt"), []byte("hello from the server\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			srv := httptest.NewServer(http.FileServer(http.Dir(site)))
+			defer srv.Close()
+			url := srv.URL + "/?arg=selftest"
+			t.Run("chromium", func(t *testing.T) {
+				chrome := browser(t)
+				major, version := chromiumMajor(t, chrome)
+				t.Logf("Chromium: %s", version)
+				if major < 137 {
+					t.Skipf("%s has no JSPI, which Chromium has from 137", version)
+				}
+				dom, logged := drive(t, chrome, filepath.Join(dir, "profile"), url)
+				p.check(t, dom)
+				if t.Failed() {
+					t.Logf("the page logged:\n%s", logged)
+				}
+			})
+			t.Run("webkitgtk", func(t *testing.T) {
+				wd := startWebDriver(t, webkitDriver(t), func(port int) []string { return []string{fmt.Sprintf("--port=%d", port)} }, map[string]any{}, true)
+				defer wd.stop()
+				dom, logged := driveWebDriver(t, wd, url)
+				if !strings.Contains(dom, jspiRefused) {
+					t.Errorf("WebKitGTK, which has no JSPI: want the page refused with why\n%s\nthe whole DOM:\n%s\n%s", jspiRefused, dom, logged)
+				}
+			})
+		})
 	}
 }

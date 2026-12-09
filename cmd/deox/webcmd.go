@@ -166,6 +166,7 @@ try {
   const r = await run(wasm, { args, stdout: show(""), stderr: show("err") });
   status.textContent = "exited with status " + r.code;
 } catch (e) {
+  console.error(e);
   status.textContent = "could not run: " + e;
   status.className = "err";
 }
@@ -217,6 +218,7 @@ try {
   });
   status.textContent = r.failed > 0 ? r.failed + " of " + r.names.length + " failed" : "all " + r.passed + " passed";
 } catch (e) {
+  console.error(e);
   status.textContent = "could not run: " + e;
   status.className = "err";
 }

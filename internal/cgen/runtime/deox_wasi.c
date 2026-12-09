@@ -1091,6 +1091,9 @@ int64_t dx_web_resume(void) {
 
 int64_t dx_web_start(void) __attribute__((export_name("dx_web_start")));
 int64_t dx_web_start(void) {
+#ifdef DX_WASM_JSPI
+	dx_jspi_sp = dx_wasm_get_sp();
+#endif
 	size_t argc = 0, size = 0;
 	char **argv = NULL, *buf = NULL;
 	if (__wasi_args_sizes_get(&argc, &size) == 0 && argc > 0) {
