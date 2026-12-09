@@ -145,8 +145,8 @@ func (p *printer) funcSig(d *ast.FuncDecl, inInterface bool) {
 	p.text(")")
 	if d.Result != nil {
 		p.text(" -> ")
-		if d.ResultBorrow {
-			p.text("borrow ")
+		if d.ResultMut {
+			p.text("mut ")
 		}
 		p.typ(d.Result)
 		if d.From != "" {
@@ -294,6 +294,11 @@ func (p *printer) typ(t ast.Type) {
 	case *ast.OptionalType:
 		p.typ(t.Elem)
 		p.text("?")
+	case *ast.BorrowType:
+		// What an arena made, and (until #608 step 11's part 7) a
+		// borrowed result written -> borrow T.
+		p.text("borrow ")
+		p.typ(t.Elem)
 	case *ast.FallibleType:
 		p.typ(t.Elem)
 		p.text("!")

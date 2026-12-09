@@ -148,17 +148,17 @@ func WriteBrief(w io.Writer, p *Package, names []string) error {
 		for _, it := range items {
 			switch it := it.(type) {
 			case *Value:
-				brief(&sb, "", it.Decl, it.Doc, "", nil)
+				brief(&sb, "", it.Decl, it.Doc, "", "", nil)
 			case *Func:
-				brief(&sb, "", it.Decl, it.Doc, it.Uses, it.Asks, it.Keeps...)
+				brief(&sb, "", it.Decl, it.Doc, it.Lies, it.Uses, it.Asks, it.Keeps...)
 			case *Type:
 				if it.Kind == "" {
 					sb.WriteString("// methods on " + it.Name + "\n")
 				} else {
-					brief(&sb, "", it.Summary, it.Doc, "", nil)
+					brief(&sb, "", it.Summary, it.Doc, "", "", nil)
 				}
 				for _, m := range it.Methods {
-					brief(&sb, textIndent, m.Decl, m.Doc, m.Uses, m.Asks, m.Keeps...)
+					brief(&sb, textIndent, m.Decl, m.Doc, m.Lies, m.Uses, m.Asks, m.Keeps...)
 				}
 			default:
 				return fmt.Errorf("doc: cannot print an item of type %T", it)
@@ -175,9 +175,12 @@ func WriteBrief(w io.Writer, p *Package, names []string) error {
 // brief writes a declaration on one line, without its attributes and
 // its pub, and the first sentence of its doc as a comment after it,
 // with what it uses.
-func brief(sb *strings.Builder, indent string, d Decl, doc, uses string, asks []string, keeps ...string) {
+func brief(sb *strings.Builder, indent string, d Decl, doc, lies, uses string, asks []string, keeps ...string) {
 	sb.WriteString(indent + strings.TrimPrefix(lastLine(d.String()), "pub "))
 	s := FirstSentence(doc)
+	if lies != "" {
+		s = strings.TrimSpace(s + " " + capital(liesNote(lies)) + ".")
+	}
 	if len(asks) > 0 {
 		s = strings.TrimSpace(s + " " + capital(checker.AsksWord) + " " + strings.Join(asks, ", ") + ".")
 	}
@@ -197,6 +200,9 @@ func brief(sb *strings.Builder, indent string, d Decl, doc, uses string, asks []
 // something.
 func usesNote(f *Func) string {
 	var notes []string
+	if f.Lies != "" {
+		notes = append(notes, liesNote(f.Lies))
+	}
 	if len(f.Asks) > 0 {
 		notes = append(notes, checker.AsksWord+" "+strings.Join(f.Asks, ", "))
 	}
@@ -210,6 +216,21 @@ func usesNote(f *Func) string {
 		return ""
 	}
 	return "  // " + strings.Join(notes, "; ")
+}
+
+// liesNote is what a listing says of a function whose value result is
+// a part of the parameter p by its body: the cost `-> borrow T` used to
+// tell, beside a signature that says -> T (#608 step 11).
+func liesNote(p string) string {
+	return "a part of " + p + ": no copy unless kept"
+}
+
+// liesLine says it as a sentence of the function's doc.
+func liesLine(f *Func) string {
+	if f.Lies == "" {
+		return ""
+	}
+	return "Its result is a part of " + f.Lies + ", read from its body: a caller reads it where it lies, with no copy unless it keeps it."
 }
 
 // keepsLine says which parameters a function keeps, as a sentence of
@@ -248,7 +269,7 @@ func capital(s string) string {
 // keeps as its last paragraphs.
 func withKeeps(f *Func) string {
 	doc := f.Doc
-	for _, line := range []string{asksLine(f), keepsLine(f)} {
+	for _, line := range []string{liesLine(f), asksLine(f), keepsLine(f)} {
 		if line == "" {
 			continue
 		}

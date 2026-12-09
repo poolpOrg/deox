@@ -51,7 +51,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Cryptographic assurance](assurance.md) | [#73](https://github.com/poolpOrg/deox/issues/73) | built. | 8 of 8 |
 | [Audio](audio.md) | [#464](https://github.com/poolpOrg/deox/issues/464) | built, in seven steps: this page, `std/audio` on ALSA and CoreAudio, bounded time under `@realtime` (#539), a CLAP plug-in in examples/clap, output and input on Android through AAudio (#742), and examples/tone.dx, which plays on all three. | 7 of 7 |
 | [Arbitrary-precision floats](bigfloat.md) | [#555](https://github.com/poolpOrg/deox/issues/555) | built, in four steps: this page, the arithmetic, the functions and the site. | 4 of 4 |
-| [Inferred borrowed results](borrowed-results.md) | [#608](https://github.com/poolpOrg/deox/issues/608) | parts 2 and 3 done: a value result lies where its body says, with nothing written, and a written `-> borrow T` the body says is refused (3b, below). | 0 of 8 |
+| [Inferred borrowed results](borrowed-results.md) | [#608](https://github.com/poolpOrg/deox/issues/608) | parts 2, 3 and 6 done: a value result lies where its body says, with nothing written, a written `-> borrow T` the body says is refused (3b), and index_mut's result is `-> mut E` (6, below). | 1 of 8 |
 | [Business days](business-days.md) | [#74](https://github.com/poolpOrg/deox/issues/74) | done. | 5 of 5 |
 | [Capabilities per package](capabilities.md) | [#19](https://github.com/poolpOrg/deox/issues/19) | built. | 7 of 7 |
 | [Kubernetes and a cloud SDK](cloud.md) | [#740](https://github.com/poolpOrg/deox/issues/740) | a sketch, being decided. | 0 of 6 |
@@ -75,7 +75,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [gRPC and protobuf](grpc.md) | [#69](https://github.com/poolpOrg/deox/issues/69) | built. | 7 of 7 |
 | [Desktop GUIs](gui.md) | [#85](https://github.com/poolpOrg/deox/issues/85) | built. | 6 of 6 |
 | [Hardened builds](hardening.md) | [#146](https://github.com/poolpOrg/deox/issues/146) | built but for steps 4 and 5. | 3 of 5, 2 deferred |
-| [One HTTP client on a server and in a page](http-one-client.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | way A is being built: step 1 of "How it would be built" is done, steps 2 and 3 are not yet. | 1 of 3 |
+| [One HTTP client on a server and in a page](http-one-client.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | way A is being built: steps 1 and 2 of "How it would be built" are done, step 3 is not yet. | 2 of 3 |
 | [Crypto at hardware speed](hwcrypto.md) | [#72](https://github.com/poolpOrg/deox/issues/72) | built. | 16 of 16 |
 | [A JavaScript FFI for the browser](js.md) | [#67](https://github.com/poolpOrg/deox/issues/67) | built. | 6 of 6 |
 | [Declarative binary layout](layout.md) | [#14](https://github.com/poolpOrg/deox/issues/14) | built. | 6 of 6 |

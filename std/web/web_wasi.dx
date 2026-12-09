@@ -3,6 +3,8 @@
 import "bytes"
 import "io"
 import "js"
+import "net/http"
+import "net/url"
 import "task"
 
 // The page's fetch, through web_wasi.js beside this file: start begins
@@ -11,15 +13,26 @@ import "task"
 @noblock extern "js" fn web_start(method: string, url: string, heads: string, body: []u8, timeout_ms: f64, follow: bool) -> f64
 @noblock extern "js" fn web_wait(id: f64) -> js.Promise[js.Value]
 @noblock extern "js" fn web_abort(id: f64)
+@noblock extern "js" fn web_base() -> string
 
 /// send, given up with Cancelled once stop receives or closes.
-pub fn (c: Client) send_until(req: Request, stop: chan ()) -> Response! {
-    check(req)?
+pub fn (c: Client) send_until(req: http.Request, stop: chan ()) -> http.Response! {
+    // A URL relative to the page's is made absolute as fetch would make
+    // it, so that the request is held to http's rules whole.
+    let mut out_req = req
+    if out_req.url.host == "" {
+        let mut base_text = ""
+        unsafe { base_text = web_base() }
+        let base = url.parse(base_text) or return Err(Malformed(what: f"the page's address {base_text}"))
+        out_req.url = base.resolve(out_req.url.to_string()) or return Err(Malformed(what: f"URL {out_req.url.to_string()}"))
+    }
+    check(out_req)?
+    let target = out_req.url.to_string()
     let ms = if c.timeout > 0 { c.timeout.millis() as f64 } else { 0.0 }
-    let mut data = List[u8].filled(req.body.len(), 0)
-    bytes.from_string(&data[..], req.body)
+    let mut data = List[u8].filled(out_req.body.len(), 0)
+    bytes.from_string(&data[..], out_req.body)
     let mut id: f64 = 0.0
-    unsafe { id = web_start(req.method, req.url, header_lines(req.headers), data[..], ms, c.follow_redirects) }
+    unsafe { id = web_start(out_req.method, target, header_lines(out_req.headers), data[..], ms, c.follow_redirects) }
     // The wait parks this task alone; a second one aborts the fetch if
     // stop comes first, and ends when the outcome is in.
     let done = chan ()(1)
@@ -38,7 +51,7 @@ pub fn (c: Client) send_until(req: Request, stop: chan ()) -> Response! {
     }
     let v = match out {
         Some(Ok(v))  => v
-        Some(Err(e)) => return Err(Io(err: io.Error.data(f"{req.method} {req.url}: {e.message()}")))
+        Some(Err(e)) => return Err(Io(err: io.Error.data(f"{out_req.method} {target}: {e.message()}")))
         None         => return Err(Io(err: io.Error.Cancelled))
     }
     match v.get("error").as_string() or "" {
@@ -46,14 +59,12 @@ pub fn (c: Client) send_until(req: Request, stop: chan ()) -> Response! {
         "timeout"   => return Err(Timeout)
         "cancelled" => return Err(Io(err: io.Error.Cancelled))
         "malformed" => return Err(Malformed(what: v.get("what").as_string() or "request"))
-        _           => return Err(Io(err: io.Error.data(f"{req.method} {req.url}: the page could not fetch it")))
+        _           => return Err(Io(err: io.Error.data(f"{out_req.method} {target}: the page could not fetch it")))
     }
     let body = bytes.to_string((v.get("body").bytes() or [u8][])[..])
-    return Ok(Response{
-        status: (v.get("status").as_f64() or 0.0) as int,
-        reason: v.get("reason").as_string() or "",
-        headers: parse_header_lines(v.get("headers").as_string() or ""),
-        body: body,
-        url: v.get("url").as_string() or req.url,
-    })
+    let mut resp = http.response((v.get("status").as_f64() or 0.0) as int, body)
+    resp.reason = v.get("reason").as_string() or ""
+    resp.headers = parse_header_lines(v.get("headers").as_string() or "")
+    resp.url = v.get("url").as_string() or target
+    return Ok(resp)
 }

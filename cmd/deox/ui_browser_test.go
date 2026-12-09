@@ -218,6 +218,8 @@ func TestUIEventsBrowser(t *testing.T) {
 		`<p id="heard">3</p>` +
 		`<form id="form" data-ui-on-submit=""><input id="field"></form>` +
 		`<p id="submits">1</p>` +
+		`<div id="scroller" style="line-height: 20px" data-ui-on-wheel="">wheel</div>` +
+		`<p id="wheels"> 5 60</p>` +
 		`<input id="verdict">` +
 		`<p id="report">ok</p>` +
 		`</main>`

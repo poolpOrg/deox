@@ -1,9 +1,10 @@
 @build(os != "wasi" && os != "none")
 
 import "io"
+import "net/http"
 
 /// send, given up with Cancelled once stop receives or closes. Outside
 /// a page there is no fetch, and this is an error.
-pub fn (c: Client) send_until(req: Request, stop: chan ()) -> Response! {
-    return Err(Io(err: io.Error.data(f"{req.method} {req.url}: there is no page to fetch from; std/web is for a WebAssembly program in a browser (deox web)")))
+pub fn (c: Client) send_until(req: http.Request, stop: chan ()) -> http.Response! {
+    return Err(Io(err: io.Error.data(f"{req.method} {req.url.to_string()}: there is no page to fetch from; std/web is for a WebAssembly program in a browser (deox web)")))
 }

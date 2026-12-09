@@ -57,7 +57,7 @@ fn main() {
 }
 
 // m[i, j] = x calls index_mut: a mut receiver, a mutable borrow back.
-fn (m: mut Matrix) index_mut(i: int, j: int) -> borrow mut float => m.data[i * m.cols + j]
+fn (m: mut Matrix) index_mut(i: int, j: int) -> mut float => m.data[i * m.cols + j]
 
 fn identity(m: mut Matrix) {
     for i in 0..m.cols {
