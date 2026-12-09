@@ -3157,18 +3157,19 @@ runs every registered handler from the innermost frame outward, each
 guarded by the same flags a normal exit consults, then aborts. A function
 that owns nothing registers nothing, nor does one in which nothing can
 panic: its `onexit` runs at its exits alone (#1399). The registration
-is a push at entry and a pop at each exit. In the C backend they are
-inline, a load and a store each, where the head of the handler stack
-can be reached so: on Linux x86-64 and aarch64 in an executable, where
-each push and pop reads the thread pointer afresh (a task may resume on
-another thread), and on the freestanding and WebAssembly builds, which
-have one thread. Elsewhere (macOS, Windows, other architectures, a
-library compiled `-fPIC` such as `-buildmode=c-shared`), and in the
-LLVM backend everywhere, they are calls of the runtime. On x86-64 an
+is a push at entry and a pop at each exit. They are inline, a load and
+a store each, where the head of the handler stack can be reached so:
+in both backends on Linux x86-64 and aarch64 in a program, where each
+push and pop reads the thread pointer afresh (a task may resume on
+another thread), and in the C backend on the freestanding and
+WebAssembly builds, which have one thread. Elsewhere (macOS, Android,
+Windows, other architectures, a library, `-buildmode=c-archive` or
+`c-shared`) they are calls of the runtime. On x86-64 an
 `onexit subtle.wipe(&a)` of a `[64]u8` in a function that can panic
 costs, over the same wipe written before the return, 24 instructions
-and under a cycle a call inline, against 42 instructions and 16 cycles
-as calls. Temporaries of the statement that
+and under a cycle a call inline in C, 22 and about two cycles inline in
+the LLVM backend, against 42 instructions and 16 cycles as calls.
+Temporaries of the statement that
 panicked are not released; the process is about to end.
 
 After the message, which stays the first line, a panic prints the stack

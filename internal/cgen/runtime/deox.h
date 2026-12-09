@@ -154,12 +154,13 @@ void dx_dump_tasks(void);
  * Only where that is sound and written: Linux on x86-64 and aarch64,
  * in an executable (no -fPIC without -fPIE: a shared library, which a
  * host may dlopen, has no initial-exec room to count on). Elsewhere,
- * macOS whose TLS is Mach-O's, Windows, the other architectures, x32
+ * macOS whose TLS is Mach-O's, Android (whose NDK may emulate TLS, with
+ * no initial-exec symbol to reach), Windows, the other architectures, x32
  * and aarch64's ILP32 (whose pointers are 32 bits), and a c-shared or
  * c-archive build compiled -fPIC, push and pop stay calls
  * of dx_pad_push and dx_pad_pop, as the IR's are everywhere.
  * DX_PADS_CALLS asks for the calls on any target. */
-#if defined(__linux__) && (defined(__x86_64__) || defined(__aarch64__)) && !defined(__ILP32__) && (!defined(__PIC__) || defined(__PIE__)) && !defined(DX_PADS_CALLS)
+#if defined(__linux__) && !defined(__ANDROID__) && (defined(__x86_64__) || defined(__aarch64__)) && !defined(__ILP32__) && (!defined(__PIC__) || defined(__PIE__)) && !defined(DX_PADS_CALLS)
 #define DX_PADS_INLINE 1
 #if defined(__x86_64__)
 /* %fs:0 is the thread pointer (the x86-64 TLS ABI); in both dialects,

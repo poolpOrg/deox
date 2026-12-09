@@ -1,6 +1,7 @@
 package cgen
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"regexp"
@@ -213,6 +214,14 @@ func TestPadMigration(t *testing.T) {
 		for try := 1; try <= tries; try++ {
 			got, err := exec4(hazard)
 			if err != nil {
+				// The program ran and died or exited non-zero: a crash
+				// through a returned frame's pad, or the sanitizer's
+				// report. Anything else is the run failing to happen,
+				// which sees nothing.
+				var ee *exec.ExitError
+				if !errors.As(err, &ee) {
+					t.Fatalf("with the slot kept across the park, run %d did not run: %v", try, err)
+				}
 				t.Logf("with the slot kept across the park, run %d: %v", try, err)
 				return
 			}
@@ -238,6 +247,47 @@ func TestPadMigration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if !strings.Contains(funcText(ll, "@ll_dxe_main_f_hold"), "asm sideeffect") || strings.Contains(funcText(ll, "@ll_dxe_main_f_hold"), "@dx_pad_push") {
+			t.Fatalf("hold's IR has no inline pad (#1399, part C)")
+		}
 		right(t, compileLLVM(t, padMigrateProbe(t, c, false), ll))
+		// The hazard in IR: each pop's slot taken from the push's, as a
+		// thread pointer kept across the park would give it.
+		hazardLL := padLLHazard.ReplaceAllString(padLLTLS.ReplaceAllString(ll, ""), "$1 = getelementptr i8, ptr %pad.slot, i64 0")
+		if hazardLL == ll {
+			t.Fatalf("no pop's slot to keep in the IR")
+		}
+		hazard := compileLLVM(t, padMigrateProbe(t, c, false), hazardLL)
+		const tries = 30
+		for try := 1; try <= tries; try++ {
+			got, err := exec4(hazard)
+			if err != nil {
+				var ee *exec.ExitError
+				if !errors.As(err, &ee) {
+					t.Fatalf("with the slot kept across the park, run %d did not run: %v", try, err)
+				}
+				t.Logf("with the slot kept across the park, run %d: %v", try, err)
+				return
+			}
+			bad, moves, ok := counts(got)
+			switch {
+			case !ok:
+				t.Fatalf("with the slot kept across the park, run %d: %q", try, got)
+			case bad > 0:
+				t.Logf("with the slot kept across the park, run %d: %d heads left wrong in %d moves", try, bad, moves)
+				return
+			case moves > 0:
+				t.Fatalf("hazard not detected: with the slot kept across the park, %d calls came back on another thread and every head is still right", moves)
+			}
+		}
+		t.Skipf("no migration observed: in %d runs no task came back from its park on another thread, so the hazard was not exercised (the inline form itself passed above)", tries)
 	})
 }
+
+// padLLHazard finds each pop's read of the slot in the IR (llvm3.go,
+// padSlot), on x86-64 a call and on aarch64 an extractvalue of one,
+// and padLLTLS the aarch64 call itself.
+var (
+	padLLHazard = regexp.MustCompile(`(?m)^\t(%pop\.\d+\.slot) = (?:call ptr asm sideeffect|extractvalue \{ ptr, i64 \}) .*$`)
+	padLLTLS    = regexp.MustCompile(`(?m)^\t%pop\.\d+\.slot\.tls = .*\n`)
+)
