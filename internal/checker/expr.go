@@ -467,6 +467,26 @@ func cannotCopy(t types.Type) string {
 	return fmt.Sprintf("%s cannot be copied", t)
 }
 
+// freshOf is the method fresh of t, when t is a type that cannot be
+// copied and says how to make another of itself instead: fresh() by
+// borrow, with no parameter, giving a t, as hmac.Mac's gives another
+// Mac with the same key and nothing written. nil otherwise.
+func freshOf(t types.Type) *types.Func {
+	n, ok := t.(*types.Named)
+	if !ok || types.IsCopyable(t) {
+		return nil
+	}
+	f := n.Method("fresh")
+	if f == nil || f.Sig == nil || f.Sig.Recv == nil || f.Sig.Recv.Mode != ast.Borrow || len(f.Sig.Params) != 0 || f.Sig.ResultBorrow || f.Sig.ResultMut {
+		return nil
+	}
+	r, ok := f.Sig.Result.(*types.Named)
+	if !ok || r.Origin() != n.Origin() {
+		return nil
+	}
+	return f
+}
+
 // secondUse says how to use v where it was moved (at, as "at line 3" or
 // "here") and still have it afterwards, by what its type allows: a
 // copy for a copyable type, which for a ref is another handle to the
@@ -486,6 +506,11 @@ func (c *Checker) secondUse(v *types.Var, at string) string {
 		why = fmt.Sprintf("%s is not known to be copyable (bound it [%s: copyable] to copy it)", tp, tp)
 	}
 	s := fmt.Sprintf("%s, so %s can be used once: borrow it %s instead, or restructure so that the move is its last use", why, name, at)
+	if freshOf(t) != nil {
+		// A keyed type says how to have another (#1399 follow-up):
+		// each use takes one of its own.
+		s += fmt.Sprintf(", or pass %s.fresh() %s, another %s made from %s, which keeps %s", name, at, t, name, name)
+	}
 	if n, ok := t.(*types.Named); ok && n.Obj != nil && n.Method("drop") == nil {
 		if _, isStruct := n.Underlying().(*types.Struct); isStruct {
 			s += fmt.Sprintf(", or take it apart with let %s{ ... } = %s and move the fields", n.Obj.Name(), name)
@@ -4441,7 +4466,11 @@ func (c *Checker) builtinCall(callee *operand, e *ast.CallExpr) *operand {
 		return &operand{mode: value, typ: types.Typ[types.Size], pos: e.At}
 	case "copy":
 		if !types.IsCopyable(recv.typ) {
-			c.needf(recv.typ, "copyable", e.At, "%s cannot be copied; it owns a unique resource", recv.typ)
+			if freshOf(recv.typ) != nil {
+				c.needf(recv.typ, "copyable", e.At, "%s cannot be copied; it owns a unique resource. %s has fresh() for another made from it: call .fresh() in place of .copy()", recv.typ, recv.typ)
+			} else {
+				c.needf(recv.typ, "copyable", e.At, "%s cannot be copied; it owns a unique resource", recv.typ)
+			}
 		}
 		if recv.typ != types.Typ[types.Invalid] && types.IsValue(recv.typ) && !isView(recv.typ) {
 			// A value is copied where it is taken (SPEC §2.1, #608
