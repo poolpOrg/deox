@@ -31,13 +31,12 @@ pub struct Room {
 @inline
 pub fn (r: Room) at() -> int => r.at
 
-/// n bytes of s's buffer past its length, for the caller to write
-/// before commit. It never grows s: s must own its buffer with room for
-/// n more bytes, as `s.reserve(n)` leaves it, or room panics.
-//
 // Inline, as commit is, so that a kernel's call costs a few
 // instructions where it is called (#1459): the refusals are calls of
 // their own.
+/// n bytes of s's buffer past its length, for the caller to write
+/// before commit. It never grows s: s must own its buffer with room for
+/// n more bytes, as `s.reserve(n)` leaves it, or room panics.
 @inline
 pub fn room(s: mut string, n: int) -> Room {
     let f = free(s)

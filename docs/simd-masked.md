@@ -308,9 +308,13 @@ reasons:
      alone (3,712 and 217,648); the LLVM build follows the same order.
      These were timed on 2026-12-09 under the same gate, the minimum of
      five at a load of 2.3 to 3.6. Why is in the next paragraph (#1459).
-     Seal at those lengths moves by 4% or less. The exception is AES-128
-     `seal` at 1 MiB on LLVM, from 192,096 to 215,216, where `seal_to`
-     goes from 192,022 to 190,285. That is not explained yet.
+     Seal at those lengths moves by 4% or less. The exception was
+     AES-128 `seal` at 1 MiB on LLVM, from 192,096 to 215,216, where
+     `seal_to` goes from 192,022 to 190,285. It is #1381's merge build's
+     alone: over ten runs it took about 192k twice and about 215k eight
+     times, while #1381's parent and main took 190k to 195k every time,
+     with no page fault and fewer instructions; where the new 1 MiB
+     string lands is the likely cause, not checked (#1459).
 
      **Why, and what was done (#1459).** The wipe of open512's block at
      its return kept the block alive, so each turn's plaintext was
@@ -329,7 +333,7 @@ reasons:
      | `open_to` 16 KiB | 3,794 | 3,604 (−5%) | 3,398 | 3,563 (+5%) |
      | `open` 1 MiB | 235,698 | 202,575 (−14%) | 202,932 | 212,468 (+5%) |
      | `open_to` 64 | 264 | 264 | 197 | 196 |
-     | `open_to` 511 | 598 | 571 (−4%) | 571 | 553 (−3%) |
+     | `open_to` 511 | 598 | 571 (−4.5%) | 571 | 553 (−3%) |
      | `open_to` 1400 | 794 | 739 (−7%) | 748 | 709 (−5%) |
      | `seal_to` 1400 | 714 | 777 (+9%) | 751 | 753 |
 
@@ -337,11 +341,35 @@ reasons:
      in both builds, and tail512 and gcm128 the same instructions moved
      by 0x140. Its +9% is placement alone, and bounds what a figure here
      can move without the code changing; it does not make LLVM's +3 to
-     +5% at whole turns nothing. Nor does this get back to before #1381
-     at 16 KiB (3,528 on C): extending out by push_repeat writes the 512
-     bytes as zeros before the vectors overwrite them, about 9 cycles a
-     turn, and std has no way to extend a string without writing it.
-     #1459 stays open for that.
+     +5% at whole turns nothing. Nor did this get back to before #1381
+     at 16 KiB (3,528 on C): extending out by push_repeat wrote the 512
+     bytes as zeros before the vectors overwrote them, about 9 cycles a
+     turn. The next paragraph removes that.
+
+     **Without the zero fill (#1459, std/internal/strbuf).** A kernel of
+     the standard library now writes past a string's length in place:
+     `strbuf.room(s, n)` gives the address of n bytes of s's own buffer
+     past its length, never growing s, and `strbuf.commit(s, r, k)`
+     makes k of them s's, refusing more than room gave or a string that
+     moved. open512 takes room for all its turns before its loop and
+     commits after it, so no byte is written twice. Measured again after
+     the machine's upgrade of the same day (glibc 2.44), so not against
+     the tables above: #1381's parent, main and open512 with room, all
+     built there, the minimum of five at a load of 5.0 to 5.4:
+
+     | AES-128, cycles a call | C, before #1381 | C, main | C, room | LLVM, before #1381 | LLVM, main | LLVM, room |
+     |---|---:|---:|---:|---:|---:|---:|
+     | `open` 16 KiB | 3,542 | 3,841 | 3,595 | 3,417 | 3,709 | 3,525 |
+     | `open_to` 16 KiB | 3,403 | 3,624 | 3,393 | 3,303 | 3,703 | 3,389 |
+     | `open` 1 MiB | 205,436 | 203,283 | 189,798 | 193,862 | 212,198 | 194,074 |
+     | `open_to` 1400 | 980 | 749 | 781 | 948 | 856 | 736 |
+
+     Whole turns are back within 3.2% of before #1381 on both backends,
+     and 1 MiB on C is 7.6% under it; 1400 bytes keeps #1381's gain.
+     Against main alone, at a load of 5.6 to 6.0, `open` and `open_to`
+     at 16 KiB and 1 MiB are 4.9 to 8.1% faster on both backends, 511
+     bytes is within 1%, and 1400 bytes is +4.3% on C and −14% on LLVM,
+     inside the 9% that placement alone moved above.
 
 ## What was not built
 
