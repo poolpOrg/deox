@@ -1,4 +1,5 @@
 import "errors"
+import "task"
 
 struct ParseError {
     line: int
@@ -62,4 +63,29 @@ fn an_error_kept_from_the_chain_outlives_it() {
         Err(e) => kept = errors.find[ParseError](e)
     }
     assert((kept or ParseError{ line: 0 }).line == 7, "kept")
+}
+
+// A chain of wraps a million long: find walks it in a loop, and the
+// chain is dropped by deferred drops (#1377), on a task's stack.
+fn deep_chain(n: int) -> Result[int, Error] {
+    let mut r: Result[int, Error] = Err(ParseError{ line: 9 })
+    for i in 0..n { r = r.wrap("up") }
+    return r
+}
+
+fn found_deep(n: int) -> int {
+    return match deep_chain(n) {
+        Ok(_)  => -1
+        Err(e) => (errors.find[ParseError](e) or ParseError{ line: 0 }).line
+    }
+}
+
+@test
+fn a_chain_a_million_long_is_walked_on_a_task() {
+    let g = task.group()
+    let out = chan int(1)
+    g.start(fn() { out <- found_deep(1000000) })
+    let line = (<-out) or -1
+    g.wait()
+    assert(line == 9, f"found line {line}")
 }

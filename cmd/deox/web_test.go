@@ -119,14 +119,24 @@ func testWeb(t *testing.T, backend string) {
 		}
 		// A browser without JSPI (docs/web-event-loop.md, step 4): the
 		// host has one way to wait, the page's event loop, and does not
-		// look for JSPI to pick another.
+		// look for JSPI to pick another. JSPI is used only for a module
+		// built with deox web -jspi, which the module itself says by
+		// importing dx.park: each line that names it is behind that mark.
 		host, err := os.ReadFile(filepath.Join(out, "deox_host.js"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, name := range []string{"Suspending", "promising"} {
-			if strings.Contains(string(host), name) {
-				t.Errorf("deox_host.js names WebAssembly.%s: a browser without JSPI would run another path", name)
+		if !strings.Contains(string(host), `const jspi = WebAssembly.Module.imports(module).some((i) => i.module === "dx" && i.name === "park");`) {
+			t.Errorf("deox_host.js does not tell a -jspi module by its import of dx.park")
+		}
+		for _, line := range strings.Split(string(host), "\n") {
+			if strings.HasPrefix(strings.TrimSpace(line), "//") {
+				continue
+			}
+			for _, name := range []string{"WebAssembly.Suspending", "WebAssembly.promising"} {
+				if strings.Contains(line, name) && !strings.Contains(line, "jspi") {
+					t.Errorf("deox_host.js names %s outside the -jspi module's path: a browser without JSPI would run another path\n%s", name, line)
+				}
 			}
 		}
 		return out
@@ -200,6 +210,7 @@ func testWeb(t *testing.T, backend string) {
 		defer srv.Close()
 		src := filepath.Join(dir, "page.dx")
 		text := `import "context"
+import "net/http"
 import "os"
 import "strings"
 import "task"
@@ -242,7 +253,7 @@ fn main() -> Result[(), Error] {
         Err(e) => println(f"refused: {e.message()}")
     }
     // Any method, headers both ways, the status and the URL that answered.
-    let mut req = web.request("put", base + "/headers", "payload")
+    let mut req = http.request("put", base + "/headers", "payload")?
     req.headers.set("X-Token", "t1")
     let r = web.client().send(req)?
     println(f"put: {r.status} {r.ok()} {r.body} {r.headers.get("x-reply") or "none"} {r.headers.get_all("X-Many").len()}")
@@ -256,7 +267,7 @@ fn main() -> Result[(), Error] {
         Ok(_)  => println("a refused redirect was followed")
         Err(e) => println(f"not followed: {web.is_cancelled(e)} {web.is_timeout(e)}")
     }
-    match web.client().send(web.request("GET", base + "/hello", "a body")) {
+    match web.client().send(http.request("GET", base + "/hello", "a body")?) {
         Ok(_)  => println("a GET with a body was sent")
         Err(e) => println(e.message())
     }
@@ -279,7 +290,7 @@ fn main() -> Result[(), Error] {
         time.sleep(time.milliseconds(100))
         close(closer)
     })
-    match web.client().send_until(web.request("GET", base + "/slow", ""), stop) {
+    match web.client().send_until(http.request("GET", base + "/slow", "")?, stop) {
         Ok(_)  => println("the slow one answered")
         Err(e) => println(f"stopped: {web.is_cancelled(e)}")
     }

@@ -461,6 +461,10 @@ func (c *Checker) checkEntry(dir string, files []*ast.File) {
 	c.checkPackage(p)
 	c.checkBuilds()
 	c.checkDowncastInstances()
+	c.info.Implements = func(t types.Type, iface *types.Named) bool {
+		_, ok := c.implements(t, iface)
+		return ok
+	}
 	if c.cfg.Test {
 		c.collectTests(p)
 	}
@@ -2063,7 +2067,7 @@ func (c *Checker) checkIndexMutMethod(fd *funcDecl) {
 	}
 	name := n.Obj.Name()
 	if d.Receiver.Mode != ast.Mut || len(sig.TypeParams) != 0 || len(sig.Params) == 0 || sig.Result == nil || !sig.ResultMut {
-		c.errorf(d.At, "index_mut is what m[i, j] calls to change an element of %s: declare it as fn (m: mut %s) index_mut(i: I) -> borrow mut E, with the indices of its index method", name, name)
+		c.errorf(d.At, "index_mut is what m[i, j] calls to change an element of %s: declare it as fn (m: mut %s) index_mut(i: I) -> mut E, with the indices of its index method", name, name)
 		return
 	}
 	for _, p := range sig.Params {
@@ -2117,7 +2121,7 @@ func (c *Checker) checkHashMethod(fd *funcDecl) {
 // Signatures
 
 func (c *Checker) signatureOf(d *ast.FuncDecl, scope *types.Scope, tps []*types.TypeParam) *types.Signature {
-	sig := &types.Signature{TypeParams: tps, ResultBorrow: d.ResultBorrow, ResultMut: d.ResultMut, From: d.From, Variadic: d.Variadic}
+	sig := &types.Signature{TypeParams: tps, ResultBorrow: d.ResultMut, ResultMut: d.ResultMut, From: d.From, Variadic: d.Variadic}
 	if d.Variadic && d.Extern == "" {
 		c.errorf(d.At, "only an extern \"c\" function can be variadic")
 	} else if d.Variadic && len(d.Params) == 0 {
@@ -2145,13 +2149,20 @@ func (c *Checker) signatureOf(d *ast.FuncDecl, scope *types.Scope, tps []*types.
 		}
 	}
 	if d.Result != nil {
-		sig.Result = c.typeOf(d.Result, scope)
+		if b, ok := d.Result.(*ast.BorrowType); ok {
+			// -> borrow T is the type borrow T, what an arena made, as
+			// anywhere else. Of another type it is a borrowed result,
+			// written until #608 step 11's part 7 (docs/borrowed-results.md).
+			if elem := c.typeOf(b.Elem, scope); types.IsArenaType(elem) {
+				sig.Result = &types.Ptr{Elem: elem, Arena: true}
+			} else {
+				sig.Result, sig.ResultBorrow = elem, true
+			}
+		} else {
+			sig.Result = c.typeOf(d.Result, scope)
+		}
 		if d.Extern != "" {
 			c.refuseHalfInC(d.Result.Pos(), sig.Result, "the result")
-		}
-		if sig.ResultBorrow && types.IsArenaType(sig.Result) {
-			// -> borrow Node: what an arena made, from a parameter.
-			sig.Result = &types.Ptr{Elem: sig.Result, Arena: true}
 		}
 		if arenaView(sig.Result) {
 			// -> Option[borrow Node]: a borrow, as its type says.
@@ -2528,7 +2539,7 @@ func (c *Checker) checkBorrowResult(d *ast.FuncDecl, sig *types.Signature) {
 		// mut receiver, used where m[i, j] names a place and gone with
 		// the statement (docs/operators.md).
 		if d.Name != "index_mut" || d.Receiver == nil || d.Receiver.Mode != ast.Mut || d.From != "" {
-			c.errorf(d.At, "-> borrow mut is the result of index_mut only, a place in its mut receiver that m[i, j] assigns: fn (m: mut T) index_mut(i: I) -> borrow mut E; return a borrow, -> borrow %s, or take a fn(mut %s) to change it in place", sig.Result, sig.Result)
+			c.errorf(d.At, "-> mut is the result of index_mut only, a place in its mut receiver that m[i, j] assigns: fn (m: mut T) index_mut(i: I) -> mut E; return a borrow, -> borrow %s, or take a fn(mut %s) to change it in place", sig.Result, sig.Result)
 			return
 		}
 		sig.From = d.Receiver.Name

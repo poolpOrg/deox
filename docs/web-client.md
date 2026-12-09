@@ -26,13 +26,15 @@ client has them, and the differences are written down below.
 
 ## The idea
 
-`std/web` has std/net/http's client shapes: `Headers`, `Request`,
-`Response`, `Client`, `Error`, the functions `get`, `post`, `get_ctx`,
-and the methods `send`, `send_ctx`, `send_until`, `get`, `get_ctx`,
-`head`, `post` and `post_ctx`, with the same meaning:
+`std/web` sends std/net/http's messages, `http.Request` and
+`http.Response`, as std/net/https does (docs/http-one-client.md, step
+2). It has a `Client` and an `Error` of its own, the functions `get`,
+`post`, `get_ctx`, and the methods `send`, `send_ctx`, `send_until`,
+`get`, `get_ctx`, `head`, `post` and `post_ctx`, with the same meaning
+as http's:
 
 ```
-let mut req = web.request("PUT", "/items/7", body)
+let mut req = http.request("PUT", "/items/7", body)?
 req.headers.set("Content-Type", "application/json")
 req.headers.set("Authorization", f"Bearer {token}")
 let resp = web.client().send_ctx(ctx, req)?
@@ -48,8 +50,10 @@ let tag = resp.headers.get("etag") or ""
   `Cancelled`, which `is_cancelled` tells; inside a task scope, `send`
   ends with the scope, by `task.done()`. Each aborts the page's fetch,
   so the browser stops the request too.
-- **What a page cannot send is refused before it is asked**: a body on
-  a `GET` or a `HEAD`, and a header that fetch rejects, are `Malformed`.
+- **What a page cannot send is refused before it is asked**: what
+  `http.check_request` refuses, as http's clients do, once a relative URL
+  is made absolute against the page's address; a body on a `GET` or a
+  `HEAD`; and a header that fetch rejects. Each is `Malformed`.
 - **It is deox over `extern "js"`.** std/web/web_wasi.js, beside the
   package, starts the fetch with an `AbortController`, and the program
   waits on its promise with std/js's `Promise.wait`. A second task of
@@ -60,10 +64,9 @@ let tag = resp.headers.get("etag") or ""
 
 | | std/net/http | std/web | Why |
 | --- | --- | --- | --- |
-| `Request.url` | a `url.Url`, absolute | a `string`, absolute or relative to the page | fetch resolves a relative URL against the page; `url.Url` has no relative form |
-| `request(method, target, body)` | `Request!`, the URL parsed | `Request`, nothing to fail | the URL is fetch's to read |
+| `Request.url` | a `url.Url`, absolute | the same `url.Url`, which may be relative: the client resolves it against the page's address | fetch would resolve it the same way |
 | Redirects | `max_redirects`, counted, 10 | `follow_redirects: bool`; the browser follows up to 20 | a page cannot count them: fetch follows, or refuses with `redirect: "error"` |
-| `Response.url` | none | where the redirects ended | fetch says it, and a page cannot see the redirects themselves |
+| `Response.url` | where the redirects ended (http's and https's clients set it; `""` on a server) | the same, as fetch says it | one field of `http.Response` |
 | `Response.reason` | the server's phrase | fetch's `statusText`: the same over HTTP/1.1, `""` over HTTP/2 | |
 | Response headers | every field, in order, repeats apart | those the origin exposes (CORS); names in lower case; a repeated field joined by `, ` into one | fetch's `Headers` give them so |
 | Request headers | all sent as given; `Host` and `Content-Length` added | the browser drops those a page may not set (`Host`, `Cookie`, `Content-Length` …) and adds its own | the Fetch standard's forbidden names |

@@ -16,20 +16,38 @@
 /// is the same walk written there, over as? and cause():
 ///
 ///     fn find_key(e: Error) -> KeyError? {
-///         if let Some(k) = e as? KeyError {
-///             return Some(k)
-///         }
-///         return match e.cause() {
-///             Some(c) => find_key(c)
-///             None    => None
+///         let mut at = e.copy()
+///         loop {
+///             if let Some(k) = at as? KeyError {
+///                 return Some(k)
+///             }
+///             let next = match at.cause() {
+///                 Some(c) => Some(c.copy())
+///                 None    => None
+///             }
+///             match own next {
+///                 Some(n) => at = n
+///                 None    => return None
+///             }
 ///         }
 ///     }
+///
+/// A loop, not a recursion: a chain of any length is walked in one
+/// frame (#1377). Each step takes a handle of the cause, which the
+/// borrow cause() gives cannot outlive, before it moves on.
 pub fn find[T: copyable](e: Error) -> Option[T] {
-    if let Some(t) = e as? T {
-        return Some(t)
-    }
-    return match e.cause() {
-        Some(c) => find[T](c)
-        None    => None
+    let mut at = e.copy()
+    loop {
+        if let Some(t) = at as? T {
+            return Some(t)
+        }
+        let next = match at.cause() {
+            Some(c) => Some(c.copy())
+            None    => None
+        }
+        match own next {
+            Some(n) => at = n
+            None    => return None
+        }
     }
 }

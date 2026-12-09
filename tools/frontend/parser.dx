@@ -737,23 +737,35 @@ fn (p: mut Parser) parse_func(pos: Pos, attrs: List[Attr], pub_: bool, in_interf
         p.tok.kind = Kind.Arrow
     }
     if p.got(Kind.Arrow) {
-        // borrow before a type is the keyword; alone it is a type's name.
         if p.is_word("borrow") && starts_type(p.peek(1).kind) {
-            d.borrow_at = p.tok.pos
+            // -> borrow T: the type borrow T, the whole type after the
+            // word (borrow V? is a borrow of a V?). borrow alone is a
+            // type's name.
+            let at = p.tok.pos
             p.next()
-            d.result_borrow = true
-            d.result_at = p.tok.pos
-        } else if p.is_word("borrow") && p.peek(1).kind == Kind.Mut && starts_type(p.peek(2).kind) {
+            d.result = some_type(Type.BorrowType(BorrowType{ at: at, elem: some_type(p.parse_type()?) }))
+        } else if p.is(Kind.Mut) && starts_type(p.peek(1).kind) {
+            // -> mut E: index_mut's place in its receiver.
             p.next()
-            p.next()
-            d.result_borrow = true
             d.result_mut = true
+            d.result = some_type(p.parse_type()?)
+        } else if p.is_word("borrow") && p.peek(1).kind == Kind.Mut && starts_type(p.peek(2).kind) {
+            // The spelling before #608 step 11's part 6.
+            let at = p.tok.pos
+            let mut_at = p.peek(1).pos
+            p.fix(at, "Write -> mut E", at.offset, mut_at.offset, "", "index_mut's result is written -> mut E, without borrow: the place in its receiver that m[i] = x assigns")
+            p.next()
+            p.next()
+            d.result_mut = true
+            d.result = some_type(p.parse_type()?)
+        } else {
+            d.result = some_type(p.parse_type()?)
         }
-        d.result = some_type(p.parse_type()?)
     }
     let from_at = p.tok.pos
     if p.got_word("from") {
-        if !d.result_borrow {
+        let borrowed = if let Some(r) = d.result { match r { BorrowType(_) => true, _ => false } } else { false }
+        if !borrowed {
             let lit = p.tok.lit
             p.error_here(f"'from' names the source of a borrowed result; write '-> borrow T from {lit}'")
         }

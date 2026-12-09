@@ -346,12 +346,13 @@ func (c *Checker) onCycle(fn *types.Func) bool {
 //
 // The words stay allowed where the rule does not reach: a generic
 // function or a method of a generic type, a slice, what an arena made
-// (`borrow Node` is a type), `-> borrow mut` (index_mut), a hook, a
+// (`borrow Node` is a type), `-> mut` (index_mut), a hook, a
 // function with no body, a result read through a handle, an export,
 // and a cycle of calls. A trivial result waits for part 7.
 func (c *Checker) writtenLies(p *pkg) {
 	for _, fd := range p.funcs {
-		if !liesRule(fd) || fd.liesTaken || fd.obj.LiesInferred || !fd.decl.ResultBorrow || fd.decl.ResultMut || !fd.decl.BorrowAt.IsValid() {
+		written, ok := fd.decl.Result.(*ast.BorrowType)
+		if !ok || !liesRule(fd) || fd.liesTaken || fd.obj.LiesInferred || fd.decl.ResultMut || !written.At.IsValid() {
 			continue
 		}
 		sig := fd.obj.Sig
@@ -367,12 +368,12 @@ func (c *Checker) writtenLies(p *pkg) {
 		}
 		d := fd.decl
 		c.file = fd.file
-		fix := &token.Fix{Title: "Take out the words the body says", Edits: []token.Edit{{File: fd.file, Off: d.BorrowAt.Offset, End: d.ResultAt.Offset}}}
+		fix := &token.Fix{Title: "Take out the words the body says", Edits: []token.Edit{{File: fd.file, Off: written.At.Offset, End: written.Elem.Pos().Offset}}}
 		words := "-> borrow " + sig.Result.String()
 		if d.From != "" {
 			fix.Edits = append(fix.Edits, token.Edit{File: fd.file, Off: d.FromAt.Offset, End: d.FromEnd.Offset})
 			words += " from " + d.From
 		}
-		c.fixf(d.BorrowAt, fix, "%s returns a part of %s, as its body says at line %d: %s says it again; write -> %s, and the signature takes the borrow from the body", d.Name, in.Param, in.Line, words, sig.Result)
+		c.fixf(written.At, fix, "%s returns a part of %s, as its body says at line %d: %s says it again; write -> %s, and the signature takes the borrow from the body", d.Name, in.Param, in.Line, words, sig.Result)
 	}
 }

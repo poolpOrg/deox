@@ -163,7 +163,7 @@ through two methods of fixed shapes:
 
 ```
 fn (m: T) index(i: I, j: J) -> borrow E
-fn (m: mut T) index_mut(i: I, j: J) -> borrow mut E
+fn (m: mut T) index_mut(i: I, j: J) -> mut E
 ```
 
 `index` is a returned borrow of today (§2.9), derived from the
@@ -181,7 +181,7 @@ pub fn (m: Matrix) index(i: int, j: int) -> borrow float {
     return m.data[i * m.cols + j]
 }
 
-pub fn (m: mut Matrix) index_mut(i: int, j: int) -> borrow mut float {
+pub fn (m: mut Matrix) index_mut(i: int, j: int) -> mut float {
     assert(i < m.rows && j < m.cols, "matrix index out of range")
     return m.data[i * m.cols + j]
 }
@@ -198,7 +198,7 @@ m[1, 1] += m[0, 1]                       // the right side first, then one index
 
 Why this is safe without new lifetimes:
 
-- A `borrow mut E` result is never bound to a name. It is used where a
+- A `mut E` result is never bound to a name. It is used where a
   place is wanted, in the one statement that indexes, and is gone at
   the end of it, as the place `m[k]` of a built-in `Map` is (§8.2).
   `let e = m[i, j]` calls `index`, not `index_mut`.
@@ -291,7 +291,7 @@ error: cannot index Matrix; a method fn (m: Matrix) index(i: int) ->
        borrow E defines m[i] on it
 error: Matrix has index but no index_mut, so m[i, j] is read and not
        assigned; declare fn (m: mut Matrix) index_mut(i: int, j: int)
-       -> borrow mut float
+       -> mut float
 error: decimal.Decimal is not a ring: its add returns
        Result[decimal.Decimal, decimal.Error], and an operator returns
        the type itself; call the method and handle the result, a.add(b)?
@@ -417,6 +417,12 @@ Each step stands alone, with its own test:
    `ordered_map_index` in std/prelude. SPEC §2.9, §3.1 and §8.2 and
    SYNTAX.md §5 and §14 say the rule. The tree-sitter grammar reads
    `-> borrow mut`.
+
+   Since #608 step 11's part 6 the result is written `-> mut E`, as
+   SYNTAX.md §5 has it: the place in the receiver, not a borrow.
+   `-> borrow mut E` is an error whose fix, `deox fix`, takes `borrow`
+   out (err/borrowmut.dx); the checker, the backends and the grammar
+   read `-> mut E`.
 4. **The named powers.** `T.pow`, `checked_pow`, `wrapping_pow` and
    `saturating_pow` on every integer type, in the checker and both
    backends; `math.ipow` kept as a call of `int.pow`. Test: every width,
@@ -583,7 +589,7 @@ panic.
   `List[Vec3]` could be allowed too, where today it is refused for
   reading its target twice.
 - **Returned mutable borrows beyond `index_mut`.** The rule is general;
-  a `get_mut` that returns `borrow mut Option[V]` is the next candidate.
+  a `get_mut` that returns `mut Option[V]` is the next candidate.
 - **A user type's `div` as a field's.** By the rule of step 6 a type
   with `div` is a field, and `bigint.Int` had one, which truncated: an
   algorithm correct over a field gave wrong answers over it, as over

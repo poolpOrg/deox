@@ -55,6 +55,13 @@ export function web_wait(id) {
   return f.promise.finally(() => fetches.delete(id));
 }
 
+// The page's address, against which a relative URL is made absolute,
+// as fetch makes it.
+export function web_base() {
+  if (typeof document !== "undefined") return document.baseURI;
+  return globalThis.location?.href ?? "";
+}
+
 export function web_abort(id) {
   const f = fetches.get(id);
   if (!f || f.why !== "") return;

@@ -26,6 +26,7 @@ type Options struct {
 	CFlags  []string // more flags for every unit ($DEOX_CFLAGS)
 	Debug   bool     // -O0 -g rather than -O2
 	Page    bool     // for a web page (deox web): a program that sleeps gets the scheduler
+	JSPI    bool     // deox web -jspi: tasks park through the page's JSPI, with no Asyncify
 }
 
 // Sysroot is where wasi-libc is found when nothing names it: named by
@@ -126,7 +127,11 @@ func Build(o Options) error {
 	if err := compile("host.c", "host_plain.o", false, "-DDX_WASM_NO_TASKS=1"); err != nil {
 		return err
 	}
-	if err := compile("host.c", "host_tasks.o", false); err != nil {
+	var tasksFlags []string
+	if o.JSPI {
+		tasksFlags = append(tasksFlags, "-DDX_WASM_JSPI=1")
+	}
+	if err := compile("host.c", "host_tasks.o", false, tasksFlags...); err != nil {
 		return err
 	}
 	// An 8 MiB stack, as the other systems give, at the bottom of
@@ -180,7 +185,29 @@ func Build(o Options) error {
 	if out, err := link("host_tasks.o", linked, false); err != nil {
 		return fmt.Errorf("linking for %s failed:\n%s", t, out)
 	}
+	if o.JSPI {
+		return optimise(linked, o.Out, o.Debug)
+	}
 	return asyncify(linked, o.Out, tmp, o.Debug)
+}
+
+// optimise is asyncify's last step alone, for a -jspi build, whose
+// tasks the page's engine suspends (JSPI) where Asyncify would unwind
+// them: the module keeps dx.park as an import, the page's, which is how
+// a page knows the module is one (deox_host.js). Asyncify was 30 to 45
+// percent of a page's module, gzipped (docs/web-page-size.md).
+func optimise(in, out string, debug bool) error {
+	if _, err := exec.LookPath("wasm-opt"); err != nil {
+		return fmt.Errorf("a -jspi build is optimised by binaryen's wasm-opt, and there is none")
+	}
+	opt := []string{"-g", "-O2"}
+	if !debug {
+		opt = append(opt, "--strip-dwarf")
+	}
+	if o, err := exec.Command("wasm-opt", append(opt, in, "-o", out)...).CombinedOutput(); err != nil {
+		return fmt.Errorf("optimising failed:\n%s", o)
+	}
+	return nil
 }
 
 // asyncify makes a module whose tasks park (it imports dx.park) one a

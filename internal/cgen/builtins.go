@@ -1213,12 +1213,17 @@ func (g *Gen) wrapBody(inst *fnInst) string {
 	fmt.Fprintf(&g.pre, "typedef struct %s %s;\n", wrapT, wrapT)
 	fmt.Fprintf(&g.typeDefs, "struct %s { dx_hdr hdr; dx_string msg; %s cause; };\n", wrapT, ifaceC)
 	wvt := g.uniqueName("dxv_wrapped_" + g.mangle(fromT))
-	fmt.Fprintf(&g.funcs, `static void %s_drop(dx_hdr *h) { %s *w = (%s *)h; dx_str_drop(w->msg); if (dx_dec(w->cause.box)) w->cause.vt->drop(w->cause.box); free(w); }
+	// A wrap box implements no interface but Error: its finder is none.
+	wrapFind := ""
+	if g.hasFinders() {
+		wrapFind = "NULL, "
+	}
+	fmt.Fprintf(&g.funcs, `static void %s_drop(dx_hdr *h) { %s *w = (%s *)h; dx_str_drop(w->msg); if (dx_dec(w->cause.box)) DX_DROP_HDR(w->cause.vt->drop, w->cause.box); free(w); }
 static dx_string %s_message(dx_hdr *h) { %s *w = (%s *)h; dx_string c = w->cause.vt->m_message(w->cause.box); dx_sb sb = dx_sb_new(); dx_sb_push_str(&sb, w->msg); dx_sb_push_cstr(&sb, ": "); dx_sb_push_str(&sb, c); dx_str_drop(c); return dx_sb_into_string(&sb); }
 static void %s_share(dx_hdr *h) { %s *w = (%s *)h; dx_str_share(w->msg); %s(&w->cause); }
-static const struct %s_vt %s = { %s, %s_drop, %s_message, NULL, %s_share };
+static const struct %s_vt %s = { %s, %s%s_drop, %s_message, NULL, %s_share };
 
-`, wvt, wrapT, wrapT, wvt, wrapT, wrapT, wvt, wrapT, wrapT, g.shareFn(errT), ifaceC, wvt, g.tidC(g.typeID(wrappedKey)), wvt, wvt, wvt)
+`, wvt, wrapT, wrapT, wvt, wrapT, wrapT, wvt, wrapT, wrapT, g.shareFn(errT), ifaceC, wvt, g.tidC(g.typeID(wrappedKey)), wrapFind, wvt, wvt, wvt)
 	fmt.Fprintf(&g.protos, "static const struct %s_vt %s;\n", ifaceC, wvt)
 	if boxed {
 		return fmt.Sprintf(`if (self.tag == 0) return (%s){ .tag = 0, .u.v_Ok = { ._0 = self.u.v_Ok._0 } };

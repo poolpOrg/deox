@@ -34,6 +34,16 @@ messages, about 157 KB each, and the cleanup handlers of a panic's
 unwinding, 67 KB; Asyncify, which lets a task park in a page, made all
 of that code 65% larger ("a std/ui page: what its module carries").
 
+**`-jspi`, a lighter page for Chromium.** `deox web -jspi` builds the
+program without Asyncify: a task parks through the browser's
+JavaScript Promise Integration (`WebAssembly.Suspending` and
+`WebAssembly.promising`), which keeps a parked task's frames itself.
+The module is 30 to 45% smaller gzipped (examples/todo's, 137 KB to
+82 KB on the C backend). Only a browser with JSPI runs it: Chromium
+137 or later, and node 26. In any other, the page stops with a message
+saying so rather than hang. Without the flag, a page runs in every
+browser, as before. A page of tests (`-test`) is built without it.
+
 A file built for a page alone has the `_wasi` suffix, `page_wasi.dx`, or
 starts with `@build(os == "wasi")`. `deox check -target wasi/wasm32 PATH`
 checks it without building.
@@ -236,16 +246,19 @@ fn main() {
 
 ## Fetching with `std/web`
 
-`std/web` is the page's `fetch`, shaped as std/net/http's client:
+`std/web` is the page's `fetch`, a client of std/net/http's messages,
+as std/net/https is: it sends an `http.Request` and returns an
+`http.Response`.
 
 ```dx file=code/web_fetch_wasi.dx
 import "dom"
+import "net/http"
 import "time"
 import "web"
 
 // Sends a note, and says what the server answered.
 fn send(note: string) -> string {
-    let mut req = web.request("PUT", "/notes/today", note)
+    let mut req = http.request("PUT", "/notes/today", note) or return "not a request"
     req.headers.set("Content-Type", "text/plain")
     let mut c = web.client()
     c.timeout = 5 * time.second
@@ -270,9 +283,12 @@ fn main() {
 ```
 
 - `web.get(url)` and `web.post(url, type, body)` send with the default
-  client; `web.request(method, url, body)` makes any request, whose
-  `headers` are set before `client.send(req)`.
-- A response is read whole: `status`, `reason`, `headers` and `body`.
+  client; `http.request(method, url, body)` makes any request, whose
+  `headers` are set before `client.send(req)`. A URL may be relative to
+  the page's: the client makes it absolute against the page's address,
+  and holds the request to `http.check_request`, as http's clients do.
+- A response is read whole: `status`, `reason`, `headers`, `body`, and
+  `url`, where the page's redirects ended.
   A 404 is an `Ok` response whose `ok()` is false. An error is `Io`,
   a request that got no answer; `Timeout`; or `Malformed`, one refused
   before it is sent, a body on a GET or a header `fetch` rejects.

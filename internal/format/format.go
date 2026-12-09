@@ -706,9 +706,7 @@ func (p *printer) funcDecl(d *ast.FuncDecl, inInterface bool) string {
 	if d.Result != nil {
 		sb.WriteString(" -> ")
 		if d.ResultMut {
-			sb.WriteString("borrow mut ")
-		} else if d.ResultBorrow {
-			sb.WriteString("borrow ")
+			sb.WriteString("mut ")
 		}
 		sb.WriteString(p.typ(d.Result))
 		if d.From != "" {

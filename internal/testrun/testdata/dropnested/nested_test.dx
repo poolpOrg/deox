@@ -1,0 +1,49 @@
+// A drop method that itself drops a chain deeper than the stack, run
+// from the list of drops deferred where the stack was low (#1377,
+// TestDropsInDrops): every link of both chains is dropped once, on a
+// task and on main.
+import "task"
+
+struct Guard {
+    id: int
+}
+
+/// The drops so far, each link's once.
+let mut dropped = 0
+
+fn (g: own Guard) drop() {
+    dropped += 1
+    if g.id == 25000 { discard chain(50000, 1000000) }
+}
+
+struct Link {
+    g: Guard
+    next: Option[ref Link]
+}
+
+// A chain of n links, ids from base, dropped when it is returned from.
+fn chain(n: int, base: int) -> int {
+    let mut head: Option[ref Link] = None
+    for i in 0..n { head = Some(ref Link{ g: Guard{ id: base + i }, next: head }) }
+    return n
+}
+
+fn outer() -> int {
+    dropped = 0
+    discard chain(50000, 0)
+    return dropped
+}
+
+@test fn a_drop_that_drops_a_deep_chain_on_a_task() {
+    let g = task.group()
+    let out = chan int(1)
+    g.start(fn() { out <- outer() })
+    let n = (<-out) or -1
+    g.wait()
+    assert(n == 100000, f"{n} drops, want 100000")
+}
+
+@test fn a_drop_that_drops_a_deep_chain_on_main() {
+    let n = outer()
+    assert(n == 100000, f"{n} drops, want 100000")
+}

@@ -71,3 +71,151 @@ func TestSanitizerProbeRequired(t *testing.T) {
 		t.Errorf("a clang with no answer under -fsanitize=address: got %v, want the run refused as uninstrumented\n%s", err, out.String())
 	}
 }
+
+// TestDiedOfSignal: a test a signal kills, having written nothing,
+// fails with how its process died under its FAIL line; a panic's abort
+// is not repeated under its message (testdata/diesignal).
+func TestDiedOfSignal(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("signals are Unix's")
+	}
+	if _, err := exec.LookPath(hostCC()); err != nil {
+		t.Skip("no C compiler")
+	}
+	for _, backend := range []string{"c", "llvm"} {
+		t.Run(backend, func(t *testing.T) {
+			if backend == "llvm" {
+				if _, err := exec.LookPath("clang"); err != nil {
+					t.Skip("no clang")
+				}
+			}
+			var b strings.Builder
+			res, err := Run(Options{StdRoot: "../../std", Timeout: 60 * time.Second, Backend: backend}, "testdata/diesignal", &b)
+			if err != nil {
+				t.Fatalf("%v\n%s", err, b.String())
+			}
+			out := b.String()
+			if res.Failed != 2 || res.Passed != 1 ||
+				!strings.Contains(out, "the test's process died: signal: segmentation fault") ||
+				strings.Contains(out, "signal: aborted") || !strings.Contains(out, "panic: on purpose") {
+				t.Errorf("want faults to say it died of a segmentation fault, and panics its message only:\n%s", out)
+			}
+		})
+	}
+}
+
+// TestDeepDrops drops structures a million deep on a task and on main
+// (testdata/deepdrop, #1377), on both backends, plainly and under
+// AddressSanitizer: every test passes. A drop's helpers and the
+// runtime's releases have no stack check of their own, and a task's
+// stack no guard page; each heap object's drop defers the next where
+// the stack is low (deox_core.h, DX_DROP_JOB) rather than recurse past
+// it.
+func TestDeepDrops(t *testing.T) {
+	if _, err := exec.LookPath(hostCC()); err != nil {
+		t.Skip("no C compiler")
+	}
+	for _, backend := range []string{"c", "llvm"} {
+		if backend == "llvm" {
+			if _, err := exec.LookPath("clang"); err != nil {
+				continue
+			}
+		}
+		for _, flags := range []string{"", "-fsanitize=address -g"} {
+			name := backend
+			if flags != "" {
+				if runtime.GOOS != "linux" {
+					continue
+				}
+				name += "/asan"
+			}
+			t.Run(name, func(t *testing.T) {
+				t.Setenv("ASAN_OPTIONS", "detect_leaks=0")
+				var out strings.Builder
+				res, err := Run(Options{StdRoot: "../../std", Timeout: 120 * time.Second, Backend: backend, CFlags: strings.Fields(flags)}, "testdata/deepdrop", &out)
+				if err != nil {
+					t.Fatalf("%v\n%s", err, out.String())
+				}
+				if res.Failed != 0 || res.Passed != 14 {
+					t.Errorf("want the 14 drops passed:\n%s", out.String())
+				}
+			})
+		}
+	}
+}
+
+// runPackage runs the tests of dir on each backend there is a compiler
+// for, and gives each run's result and report to check.
+func runPackage(t *testing.T, dir string, check func(t *testing.T, res *Result, out string)) {
+	t.Helper()
+	if _, err := exec.LookPath(hostCC()); err != nil {
+		t.Skip("no C compiler")
+	}
+	for _, backend := range []string{"c", "llvm"} {
+		if backend == "llvm" {
+			if _, err := exec.LookPath("clang"); err != nil {
+				continue
+			}
+		}
+		t.Run(backend, func(t *testing.T) {
+			var out strings.Builder
+			res, err := Run(Options{StdRoot: "../../std", Timeout: 120 * time.Second, Backend: backend}, dir, &out)
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out.String())
+			}
+			check(t, res, out.String())
+		})
+	}
+}
+
+// TestDropOrder holds what a program sees of the order of drops where
+// the stack has room (testdata/droporder, #1377) to what it was before
+// drops could be deferred: guards last first, fields, List elements,
+// boxes, enum fields, captures, lists of boxes.
+func TestDropOrder(t *testing.T) {
+	runPackage(t, "testdata/droporder", func(t *testing.T, res *Result, out string) {
+		if res.Failed != 0 || res.Passed != 1 {
+			t.Errorf("want the order unchanged:\n%s", out)
+		}
+	})
+}
+
+// TestDropsInDrops: a drop method that drops a chain deeper than the
+// stack while the deferred drops are running drops every link of both
+// once, on a task and on main (testdata/dropnested, #1377).
+func TestDropsInDrops(t *testing.T) {
+	runPackage(t, "testdata/dropnested", func(t *testing.T, res *Result, out string) {
+		if res.Failed != 0 || res.Passed != 2 {
+			t.Errorf("want every link dropped once:\n%s", out)
+		}
+	})
+}
+
+// TestDropPanics: a drop method that panics in the middle of a chain
+// deeper than the stack fails its test with its own message, which
+// counts the drops before it: every link up to it dropped once, none
+// twice and none after, and no fault, on a task and on main. A deep
+// value the panicking frame holds is dropped whole by the panic's
+// cleanup, which runs deep in the stack (testdata/droppanic, #1377).
+func TestDropPanics(t *testing.T) {
+	runPackage(t, "testdata/droppanic", func(t *testing.T, res *Result, out string) {
+		const want = "panic: the drop of 50000 panics, after 50001 drops"
+		const kept = "the kept chain's deepest link is dropped"
+		if res.Failed != 4 || strings.Count(out, want) != 4 || strings.Count(out, kept) != 2 || strings.Contains(out, "signal") {
+			t.Errorf("want the four tests failed with %q, and the kept chains dropped by the cleanup (%q twice):\n%s", want, kept, out)
+		}
+	})
+}
+
+// TestDropCompletes: a chain a million long, dropped by one statement,
+// is gone when the statement is done, every link's drop run and the
+// lock a guard in its deepest link held released, on a task and on
+// main; its drop allocates nothing, where a tree as deep grows the
+// list of drops that wait (testdata/dropdone, #1377).
+func TestDropCompletes(t *testing.T) {
+	runPackage(t, "testdata/dropdone", func(t *testing.T, res *Result, out string) {
+		if res.Failed != 0 || res.Passed != 4 {
+			t.Errorf("want the four passed:\n%s", out)
+		}
+	})
+}

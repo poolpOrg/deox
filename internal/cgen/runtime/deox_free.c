@@ -158,10 +158,12 @@ dx_pad *dx_pads;
 typedef struct dx_ctx_state {
 	dx_roots roots;
 	dx_cells cells;
+	dx_drops drops;
 } dx_ctx_state;
 static dx_ctx_state dx_state_of_host = { { NULL, 0, 0, 64, false }, { NULL, 0, 0, false } };
 static dx_ctx_state *dx_state_cur = &dx_state_of_host;
 dx_cells *dx_cells_cur = &dx_state_of_host.cells;
+dx_drops *dx_drops_cur = &dx_state_of_host.drops;
 
 dx_roots *dx_current_roots(void) { return &dx_state_cur->roots; }
 
@@ -238,6 +240,7 @@ void dx_context_switch(dx_context *save, const dx_context *load) {
 	dx_scrub_low = (uintptr_t)scrub;
 	dx_state_cur = next;
 	dx_cells_cur = &next->cells;
+	dx_drops_cur = &next->drops;
 }
 
 /* A context's roots and cell list, made ahead of its first switch by
@@ -266,6 +269,7 @@ static void dx_unwind(void) {
 #if defined(DX_PANIC_NO_CLEANUP)
 	return;
 #endif
+	dx_drop_unwound();
 	while (dx_pads != NULL) {
 		dx_pad *p = dx_pads;
 		dx_pads = p->prev;
