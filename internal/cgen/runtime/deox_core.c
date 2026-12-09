@@ -683,12 +683,25 @@ static void dx_drop_reverse(dx_drop_job *j, dx_size n) {
 	}
 }
 
-/* Runs the list down to mark. The list is a stack: each job's deferred
- * children are reversed onto it once it returns, so the first of them
- * runs next, before anything deferred earlier. A job that panics ends
- * the program (SPEC §2.8); none runs twice, as each is taken off
- * before it runs. */
-static void dx_drop_run(dx_drops *d, dx_size mark) {
+/* A heap object's drop where the stack is low (DX_DROP_JOB). Under a
+ * dx_drop_low already running, it waits on the list; else this one
+ * runs it, and then everything it deferred, here, iteratively, before
+ * it returns. The list is a stack: each job's deferred children are
+ * reversed onto it once it returns, so the first of them runs next,
+ * before anything deferred earlier. A job that panics ends the program
+ * (SPEC §2.8); none runs twice, as each is taken off before it runs.
+ * With fn NULL (dx_drop_unwound), it runs only what waits. One
+ * function, as on WebAssembly each one that calls a drop is
+ * instrumented by Asyncify, which a page pays for. */
+static void dx_drop_low(dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b) {
+	dx_drops *d = DX_DROPS();
+	if (d->draining) {
+		dx_drop_defer(d, fn, obj, a, b);
+		return;
+	}
+	d->draining = 1;
+	dx_size mark = fn != NULL ? d->n : 0;
+	if (fn != NULL) dx_drop_defer(d, fn, obj, a, b);
 	while (d->n > mark) {
 		dx_drop_job j = d->jobs[--d->n];
 		dx_size top = d->n;
@@ -700,23 +713,6 @@ static void dx_drop_run(dx_drops *d, dx_size mark) {
 		d->jobs = d->inline_jobs;
 		d->cap = DX_DROP_INLINE;
 	}
-}
-
-/* A heap object's drop where the stack is low (DX_DROP_JOB). Under a
- * dx_drop_low already running, it waits on the list; else this one
- * runs it, and then everything it deferred, here, iteratively, before
- * it returns. */
-static void dx_drop_low(dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b) {
-	dx_drops *d = DX_DROPS();
-	if (d->draining) {
-		dx_drop_defer(d, fn, obj, a, b);
-		return;
-	}
-	d->draining = 1;
-	dx_size mark = d->n;
-	fn(obj, a, b);
-	dx_drop_reverse(d->jobs + mark, d->n - mark);
-	dx_drop_run(d, mark);
 	d->draining = 0;
 }
 
@@ -749,6 +745,37 @@ __attribute__((noinline)) void dx_drop_out(dx_drop_fn fn, void *obj, uintptr_t a
 }
 #endif
 
+/* The adapters a deferred interface box's or closure environment's drop
+ * is called through, from the list (deox_core.h, DX_DROP_HDR). */
+#ifdef __wasm__
+#define DX_DROP_ADAPTER
+#else
+#define DX_DROP_ADAPTER static
+#endif
+DX_DROP_ADAPTER void dx_drop_call_hdr(void *obj, uintptr_t fn, uintptr_t unused) {
+	(void)unused;
+	((void (*)(dx_hdr *))fn)((dx_hdr *)obj);
+}
+DX_DROP_ADAPTER void dx_drop_call_ptr(void *obj, uintptr_t fn, uintptr_t unused) {
+	(void)unused;
+	((void (*)(void *))fn)(obj);
+}
+
+#ifndef __wasm__
+/* An interface box's or a closure environment's drop where DX_DROP_NEAR
+ * fired (deox_core.h, DX_DROP_HDR): through the list where the stack is
+ * low, else at once. */
+__attribute__((noinline)) void dx_drop_hdr_deep(void (*drop)(dx_hdr *), dx_hdr *h) {
+	if (DX_DROP_LOW()) dx_drop_low(dx_drop_call_hdr, h, (uintptr_t)drop, 0);
+	else drop(h);
+}
+
+__attribute__((noinline)) void dx_drop_ptr_deep(void (*drop)(void *), void *p) {
+	if (DX_DROP_LOW()) dx_drop_low(dx_drop_call_ptr, p, (uintptr_t)drop, 0);
+	else drop(p);
+}
+#endif
+
 /* A panic's cleanup, before the frames' cleanups run: a panic in a drop
  * run from the list leaves it as it stood. What waits is dropped now,
  * so its secrets are wiped and its guards released before the frames'
@@ -757,8 +784,8 @@ __attribute__((noinline)) void dx_drop_out(dx_drop_fn fn, void *obj, uintptr_t a
 void dx_drop_unwound(void) {
 	dx_drops *d = DX_DROPS();
 	if (!d->draining) return;
-	dx_drop_run(d, 0);
 	d->draining = 0;
+	dx_drop_low(NULL, NULL, 0, 0);
 }
 #endif
 

@@ -13,6 +13,49 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-09, the list of drops trimmed: −167 bytes, and the budgets set from CI
+
+The follow-up #1394 promised. Measured on main at 3a1de024e as
+TestWebPageBudget counts, gzipped by Go at its best compression:
+
+| page | main | trimmed |
+|---|---:|---:|
+| uibench page | 115,147 | 114,980 (−167) |
+| examples/todo's module | 139,175 | 139,021 (−154) |
+
+- `dx_drop_run` is folded into `dx_drop_low`. A panic's cleanup
+  (`dx_drop_unwound`) runs what waits through it with no drop of its
+  own (`fn` NULL). On WebAssembly that is one function fewer for
+  Asyncify to instrument: −589 bytes of `dx_drop_run`, +419 in
+  `dx_drop_low`, before gzip.
+- The adapters an interface box's or a closure environment's drop is
+  deferred through are the runtime's, once, not a static copy per unit.
+  On a hosted or freestanding build, `DX_DROP_HDR` and `DX_DROP_PTR`
+  call the drop itself where the stack has room, and reach the adapter
+  only where it is low (`dx_drop_hdr_deep`). On WebAssembly they still
+  go through `dx_drop_out` with the adapter. A function of their own
+  there was tried and cost 371 bytes each, instrumented: more than it
+  saved.
+- The per-type List helpers for types whose drops can nest
+  (`ui.Node`, which holds Nodes, and `ui.Attr`, which holds a closure)
+  are not inlined, by design. The drop passes the helper's address to
+  `dx_drop_out`, which calls it through it, so the helper must exist
+  as a function. A direct call beside the counted one would add an
+  inlined copy beside the one the list calls: the inline form of the
+  test, tried in #1394, made the page 5% larger. A List of a type
+  whose drops cannot nest calls its helper directly, and C inlines it.
+
+On main itself the page had grown meanwhile: what landed after the
+budget's 118,600 was set (#1415, #1439, #1449 and #1450, each under
+the budget alone) took it to 118,704 bytes in CI, on a merge with main
+at f402dab3b, and main's own run went over. This trim takes about 185
+of that back (118,519 in CI on this PR), and the budgets are now CI's
+figures plus about one percent, rounded up to the hundred, as a budget
+is set: the uibench page 119,800 (118,519 in CI), and its -jspi build
+77,200 (76,350 in CI, which had 0.7% of room). examples/todo's module
+(140,929 in CI, budget 144,700) and its -jspi build (83,319, budget
+85,200) keep theirs, with more than one percent.
+
 ## 2026-12-09, a page's glue inlined under the LLVM backend: −10 KB
 
 Under the LLVM backend, a function a generic instance calls (C) and
