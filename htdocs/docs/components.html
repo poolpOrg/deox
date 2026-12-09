@@ -184,7 +184,12 @@ and a style property.</li>
 that key; <code>ui.on_event(name, f)</code> and <code>ui.on_pointer_down(f)</code> send
 what <code>f</code> makes of a <code>ui.Event</code>, where the pointer was, the button and
 the keys held (docs/web-events.md), and only a page that uses them
-pays for reading the event. A handler makes a message and nothing
+pays for reading the event. <code>ui.prevent(event)</code> and
+<code>ui.prevent_keys(keys)</code> stop the browser's default for an event or
+for some keys in the element, and <code>ui.stop_propagation(event)</code> keeps
+the handlers around the element from an event it handles: marks
+the page reads while the browser dispatches the event, so a view
+sets them from the state. A handler makes a message and nothing
 else: the page's
 listener only notes where the event happened, and the function that
 maps an input's text to a message runs in the loop's task, with the
