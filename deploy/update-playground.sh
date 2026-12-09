@@ -157,12 +157,13 @@ record_deploy() {
 
 # The self-update: what setup.sh installed of deploy/, the updater, the
 # sandbox, the units and the journal's cap, follows main without anyone
-# running setup.sh. Each run fetches main's head into a clone of root's
-# own (deploy_clone; never /srv/deox/src, which deox-build owns, so that
-# deox-build cannot choose what root installs) and compares the managed
-# files with what is installed, byte for byte. When one differs, the
-# files are taken from the last commit of main whose run of CI's
-# workflow `ci` passed, so that a red main never installs itself; each
+# running setup.sh. Each run fetches main's last commits into a clone of
+# root's own (deploy_clone; never /srv/deox/src, which deox-build owns, so
+# that deox-build cannot choose what root installs) and compares the
+# managed files at the head with what is installed, byte for byte. When
+# one differs, the files are taken from the last commit of main whose run
+# of CI's workflow `ci` passed, so that a red main never installs itself,
+# unless that commit is older than the one installed (newer); each
 # is checked (`sh -n` for the scripts and a dry `disk` run of the new
 # updater, `systemd-analyze verify` for the units), and only when every
 # one passes are they moved into place, each by a rename in its own
@@ -180,6 +181,11 @@ deploy_clone=${DEOX_DEPLOY_CLONE:-/var/lib/deox-deploy}
 repo=${DEOX_REPO:-https://github.com/poolpOrg/deox.git}
 etc=${DEOX_ETC:-/etc}
 green=${DEOX_GREEN:-green_commit}
+# How many of main's commits the clone holds: enough to hold CI's last
+# green commit, which a day of 156 merges put 20 behind the head at most
+# (deploy/README.md, The self-update). 50 costs about 0.5 MiB more than
+# 1.
+depth=${DEOX_DEPLOY_DEPTH:-50}
 
 now() { echo "${DEOX_TEST_NOW:-$(date +%s)}"; }
 
@@ -198,17 +204,48 @@ managed() {
 # green_commit prints the last commit of main whose run of the workflow
 # ci, for its push, passed: one request to GitHub's API, unauthenticated,
 # made only when main's files differ from the installed ones, and at most
-# every five minutes (the API allows sixty an hour).
+# every five minutes (the API allows sixty an hour). It asks for the
+# runs of ci.yml alone: the runs of every workflow, twenty at a time,
+# could all be other workflows' on a busy night, and then no run of ci
+# was seen to have passed.
 green_commit() {
 	curl -sf --max-time 20 -H 'Accept: application/vnd.github+json' \
-		'https://api.github.com/repos/poolpOrg/deox/actions/runs?branch=main&event=push&status=success&per_page=20' |
-		python3 -I -c 'import json, sys
+		'https://api.github.com/repos/poolpOrg/deox/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1' |
+		python3 -I -c 'import json, re, sys
 for r in json.load(sys.stdin).get("workflow_runs", []):
-    if r.get("name") == "ci" and r.get("conclusion") == "success":
+    if r.get("conclusion") == "success" and re.fullmatch("[0-9a-f]{40}", r.get("head_sha", "")):
         print(r["head_sha"])
         break
 else:
     sys.exit(1)'
+}
+
+# newer says whether commit $1, CI's last green one, may be installed:
+# never one older than the commit DEPLOY names, so that what setup.sh
+# installed from a newer checkout, or a later green commit, is not put
+# back. The clone holds main's last $depth commits, one line of them;
+# their order is the answer. The commit installed is older when it is
+# not among them (or not main's at all), as $1 is among them: a commit
+# newer than $1 is between $1 and the head, which are both there. When
+# $1 is not among them, CI has passed nothing in the last $depth commits
+# of main, and which is newer cannot be told: nothing moves, and the
+# run says so.
+newer() {
+	window=$(git -C "$deploy_clone" rev-list --first-parent --max-count="$depth" FETCH_HEAD)
+	at() { echo "$window" | grep -n -x "$1" | cut -d : -f 1; }
+	g=$(at "$1")
+	if [ -z "$g" ]; then
+		warn "self-update: $1, CI's last green commit of main, is not among main's last $depth commits, so whether it is newer than what is installed cannot be told; the installed files stay"
+		return 1
+	fi
+	installed=$(cat "$root/DEPLOY" 2>/dev/null || true)
+	[ -n "$installed" ] || return 0
+	d=$(at "$installed")
+	if [ -n "$d" ] && [ "$d" -lt "$g" ]; then
+		echo "self-update: $1, CI's last green commit of main, is older than $installed, which is installed: it waits for CI to pass a newer one"
+		return 1
+	fi
+	return 0
 }
 
 # differing writes to $1/changed the managed files whose content at
@@ -238,7 +275,7 @@ self_update() {
 	if [ ! -d "$deploy_clone" ]; then
 		git init -q --bare "$deploy_clone" || { warn "self-update: $deploy_clone cannot be made"; return 1; }
 	fi
-	if ! git -C "$deploy_clone" fetch -q --depth 1 "$repo" main 2>/dev/null; then
+	if ! git -C "$deploy_clone" fetch -q --depth "$depth" "$repo" main 2>/dev/null; then
 		warn "self-update: the fetch of main from $repo failed; the installed files stay"
 		return 1
 	fi
@@ -261,11 +298,9 @@ self_update() {
 			rm -rf "$stage"
 			return 0
 		fi
-		if [ "$target" != "$head" ] &&
-			! git -C "$deploy_clone" fetch -q --depth 1 "$repo" "$target" 2>/dev/null; then
-			warn "self-update: the fetch of $target, CI's last green commit of main, failed; the installed files stay"
+		if ! newer "$target"; then
 			rm -rf "$stage"
-			return 1
+			return 0
 		fi
 		differing "$stage" "$target"
 		if [ ! -s "$stage/changed" ]; then

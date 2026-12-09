@@ -51,10 +51,11 @@ the server, and builds the playground.
 - **The updater, the sandbox and the units** update themselves (the
   self-update, below): `update-playground.sh`, `deox-sandbox`, the
   units under `systemd/` and the journal's cap follow main's `deploy/`
-  a minute after a commit that changes them has passed CI.
+  a few minutes after a commit that changes them has passed CI.
   `/opt/deox/DEPLOY` holds the commit they were installed from, and
-  `htdocs/live.py` reports it as "server deploy", stale when `deploy/`
-  there is not main's.
+  `htdocs/live.py` reports it as "server deploy": stale when `deploy/`
+  there is neither main's nor that of the last commit CI passed (or a
+  newer one) ten minutes after CI passed it.
 - **The rest of the configuration** here, the packages, the firewall,
   nginx, the certificate and the users: run `setup.sh` again (above).
   Nothing else changes them. nginx's sites compress the playground's
@@ -63,13 +64,29 @@ the server, and builds the playground.
 
 ## The self-update
 
-Each run of `update-playground`, once a minute, fetches main into a
-clone of root's own, `/var/lib/deox-deploy`, and compares the files it
-keeps with what is installed, byte for byte: the updater, the sandbox,
-the seven units and `journald-deox.conf`. When one differs, it asks
-GitHub for the last commit of main whose run of the workflow `ci`
-passed, and takes the files from that commit, so a red main never
-installs itself. Each file is checked before any is moved: `sh -n` for
+Each run of `update-playground`, once a minute, fetches main's last 50
+commits into a clone of root's own, `/var/lib/deox-deploy`, and compares
+the files it keeps at the head with what is installed, byte for byte:
+the updater, the sandbox, the seven units and `journald-deox.conf`. When
+one differs, it asks GitHub for the last commit of main whose run of the
+workflow `ci` passed (one unauthenticated request to the runs of
+`ci.yml`, at most every five minutes), and takes the files from that
+commit, so a red main never installs itself. When GitHub does not
+answer, nothing moves.
+
+It never goes back. The commit in `DEPLOY` may be newer than CI's last
+green one: `setup.sh` run from a fresh clone of main records the head.
+The order of the 50 commits says which is newer. An installed commit
+that is not among them, or not main's at all, is older; a green commit
+that is not among them (CI has passed nothing in the last 50 commits)
+cannot be placed, and then nothing moves and the journal says why. In
+the day before 9 December 01:30 UTC main took 156 commits, and CI's last
+green commit, looked at each minute, was 4 commits behind the head at
+the median, 10 at the 95th percentile and 20 at most, so 50 holds it. Measured
+on a clone of main that day, the clone is 15.5 MiB at a depth of 1,
+16.0 MiB at 50 and 16.6 MiB at 200: the 50 cost about half a MiB.
+
+Each file is checked before any is moved: `sh -n` for
 the two scripts and a dry `disk` run of the new updater,
 `systemd-analyze verify` for the units. When all pass, each is written
 beside its target and renamed over it, so what runs is the old file or
@@ -111,6 +128,22 @@ directory of its own binary, or where `-revision` says. `/api/health`
 states, after `ok`, what is free on the disk that holds them
 (`free_mib`) and the commit in `DEPLOY` (`deploy`), which `live.py`
 reports as "server disk" and "server deploy".
+
+"server deploy" compares `DEPLOY` with main's head, and, when `deploy/`
+differs there, with CI's last green commit, which it asks GitHub's API
+for, as the self-update does (with `$GH_TOKEN` or `$GITHUB_TOKEN` when
+set). It says ok when the server has that commit's `deploy/` or a newer
+one, naming the changes on main CI has not passed yet, and ok, within
+ten minutes of CI passing it, while the self-update installs it.
+
+**"Cannot tell" is not green.** When `live.py` cannot answer a check,
+because GitHub's API or the site did not answer, or this checkout lacks
+a commit it needs, it prints a line that starts with `CANNOT   tell:`
+and says why, and exits 2. In the site-live workflow that run fails,
+red like a stale one; its summary shows the `CANNOT` line where a
+current check would show `ok`. It means that check was not made, not
+that the server is current: run the workflow again, or `live.py` from
+a checkout with main fetched, or fix what the line names.
 
 ## When the disk fills
 
