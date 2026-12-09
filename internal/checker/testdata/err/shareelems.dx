@@ -1,0 +1,62 @@
+// A collection crosses a task only when what it holds does (#1504):
+// List[T] and Map[K, V] are shareable when T, K and V are, and so is
+// whatever holds one. Before, a List of handles or of interface values
+// was shareable whatever it held, and its elements were then reached
+// from several tasks at once: a data race the values lane's probe
+// showed under TSan, with lost updates.
+
+import "sync"
+import "task"
+
+struct Cat {
+    n: int
+}
+
+fn (c: mut Cat) bump() => c.n += 1
+
+fn (c: Cat) get() -> int => c.n
+
+interface Bump {
+    fn bump(mut)
+    fn get() -> int
+}
+
+struct Box[T] {
+    v: T
+}
+
+interface Named {
+    fn name() -> string
+}
+
+fn main() {
+    // What was refused already, and still is.
+    discard sync.mutex(ref mut Cat{ n: 1 })            // ERROR "ref mut Cat does not satisfy shareable: it is not shareable"
+    discard sync.mutex(Some(ref mut Cat{ n: 1 }))      // ERROR "ref mut Cat? does not satisfy shareable"
+    discard sync.mutex((1, ref mut Cat{ n: 1 }))       // ERROR "(int, ref mut Cat) does not satisfy shareable"
+    discard sync.mutex(Box{ v: ref mut Cat{ n: 1 } })  // ERROR "Box[ref mut Cat] does not satisfy shareable"
+
+    // What the hole let through.
+    discard sync.mutex([ref mut Cat][])                            // ERROR "List[ref mut Cat] does not satisfy shareable: it is not shareable"
+    discard sync.mutex(Map[string, ref mut Cat].with_capacity(1))  // ERROR "Map[string, ref mut Cat] does not satisfy shareable"
+    discard sync.mutex(Box{ v: [ref mut Cat][] })                  // ERROR "Box[List[ref mut Cat]] does not satisfy shareable"
+    discard sync.mutex([Named][])                                  // ERROR "List[Named] does not satisfy shareable"
+
+    // A list of shareable values still crosses.
+    discard sync.mutex([1, 2, 3])
+    discard sync.mutex(Map[string, List[int]].with_capacity(1))
+
+    // The probe's shape: interface values with a mut method, in a lock,
+    // copied out and bumped by several tasks at once.
+    let pets = sync.mutex([Bump][])  // ERROR "List[Bump] does not satisfy shareable"
+    with s = task.scope() {
+        for _ in 0..4 {
+            s.start(fn() {
+                let mut mine = pets.get(fn(l) -> List[Bump] { return l.copy() })  // ERROR "the task borrows pets, of type sync.Mutex[List[Bump]], which is not shareable (SPEC §6.3)"
+                for i in 0..mine.len() => mine[i].bump()
+                return Ok
+            })
+        }
+        s.wait() or panic("the tasks failed")
+    }
+}

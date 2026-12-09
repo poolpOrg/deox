@@ -124,44 +124,53 @@ fn copy_names(names: Mutex[List[string]], rounds: int, done: WaitGroup) {
     }
 }
 
+// A List of interface values in a lock was shareable whatever it held,
+// and its boxes reached from several tasks: refused since #1504,
+// internal/checker/testdata/err/shareelems.dx. What an interface value
+// that may cross holds, said so by a @shareable struct, is counted by
+// every task that copies it out: the counts inside its box are atomic
+// too, or the tasks' updates race and a string is freed while a copy
+// holds it.
+
 interface Named {
     fn name() -> string
 }
 
 struct Person { first: string, last: string }
 
-// A copy of a string the box holds, which counts it.
 fn (p: Person) name() -> string => p.first
 
-fn write_people(people: Mutex[List[Named]], rounds: int, done: WaitGroup) {
+// An interface value with no mut method, which may cross: the wrapper
+// says so, as std/net/http's Making does for a producer.
+@shareable
+struct Held {
+    n: Named
+}
+
+fn write_people(people: Mutex[List[Held]], rounds: int, done: WaitGroup) {
     for i in 0..rounds {
-        // An interface over strings made by this task, which others copy out.
         let p: Named = Person{ first: f"person number {i}", last: f"made by the writer {i}" }
-        people.lock(fn(l) {
-            l.push(p.copy())
+        people.lock(fn(l: mut List[Held]) {
+            l.push(Held{ n: p.copy() })
             if l.len() > 8 { discard l.remove(0) }
         })
     }
     done.done()
 }
 
-fn copy_people(people: Mutex[List[Named]], rounds: int, done: WaitGroup) {
+fn copy_people(people: Mutex[List[Held]], rounds: int, done: WaitGroup) {
     for _ in 0..rounds {
-        // Copied out under the lock, read and dropped outside it.
-        let got = people.get(fn(l) -> List[Named] { return l.copy() })
-        for p in got {
-            let n = p.name()
+        let got = people.get(fn(l: mut List[Held]) -> List[Held] { return l.copy() })
+        for h in got {
+            let n = h.n.name()
             assert(n.len() > 0, "a name")
         }
     }
     done.done()
 }
 
-// What an interface value left in a lock holds is counted by every task
-// that copies it out: the counts inside its box are atomic too, or the
-// tasks' updates race and a string is freed while a copy holds it.
-@test fn interfaces_left_in_a_lock_are_shared() {
-    let people = mutex([Named][])
+@test fn interfaces_held_in_a_lock_are_shared() {
+    let people = mutex([Held][])
     let done = wait_group()
     done.add(5)
     with s = task.scope() {

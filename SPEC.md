@@ -2895,7 +2895,10 @@ everything it contains is, and the compiler refuses to send or capture
 anything else. This is Rust's `Send` inference without the trait
 vocabulary.
 
-A function value is shareable when its captures are. A single buffer
+A function value is shareable when its captures are, and a `List[T]`
+or a `Map[K, V]` when what it holds is: a list of handles or of
+interface values is not shareable, and neither is a `Set` or a struct
+that holds one (#1504). A single buffer
 cannot have two count flavours, so the runtime uses **biased reference
 counting**: a buffer's header records the task that created it, and
 that task updates the count without atomics; the first time a value
