@@ -3,6 +3,7 @@ package lsp
 import (
 	"bytes"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -555,7 +556,11 @@ func (s *Server) codeActions(doc *document, r Range, only []string) any {
 		out = append(out, CodeAction{Title: title, Kind: kind, IsPreferred: kind == "quickfix",
 			Edit: WorkspaceEdit{Changes: map[string][]TextEdit{uri: tes}}})
 	}
-	fixes, unused := fileFixes(doc.path, doc.text, sn.errs, func(name string) []string { return s.importCandidates(doc, name) })
+	var others map[string]bool
+	if v := s.viewOf(doc); v.file == "" {
+		others = PackageQualifiers(doc.path, s.read)
+	}
+	fixes, unused := fileFixes(doc.path, doc.text, sn.errs, func(name string) []string { return s.importCandidates(doc, name) }, others)
 	if wants("quickfix") {
 		for _, f := range fixes {
 			if f.line >= r.Start.Line && f.line <= r.End.Line {
@@ -588,7 +593,7 @@ type fixAction struct {
 // import of a package named but not imported, and the removal of an
 // import nothing uses, which it also returns alone. candidates lists
 // the import paths a package name may stand for.
-func fileFixes(path string, src []byte, errs []*checker.Error, candidates func(name string) []string) ([]fixAction, []unusedImport) {
+func fileFixes(path string, src []byte, errs []*checker.Error, candidates func(name string) []string, others map[string]bool) ([]fixAction, []unusedImport) {
 	var out []fixAction
 	t := newText(src)
 	toks, _ := lexer.All(src)
@@ -630,7 +635,15 @@ func fileFixes(path string, src []byte, errs []*checker.Error, candidates func(n
 		case undefinedPkg.MatchString(e.Msg):
 			name := undefinedPkg.FindStringSubmatch(e.Msg)[1]
 			if end := at + len(name); end < len(t.src) && t.src[end] == '.' && candidates != nil {
-				paths := candidates(name)
+				// A path the file imports already is not imported again:
+				// the name is undefined for another reason, such as an
+				// import the target has no package for (#1511).
+				var paths []string
+				for _, p := range candidates(name) {
+					if !importsPath(file, p) {
+						paths = append(paths, p)
+					}
+				}
 				for _, p := range paths {
 					add(fmt.Sprintf("Import %q", p), line, len(paths) == 1, importEdit(t, file, p))
 				}
@@ -647,7 +660,7 @@ func fileFixes(path string, src []byte, errs []*checker.Error, candidates func(n
 			}
 		}
 	}
-	unused := unusedImports(t, toks, file)
+	unused := unusedImports(t, toks, file, others)
 	for _, u := range unused {
 		add(fmt.Sprintf("Remove the unused import %q", u.path), t.position(u.lo).Line, true, edit{lo: u.lo, hi: u.hi})
 	}
@@ -666,9 +679,11 @@ type Made struct {
 // made and every edit, in the order of the text. A fix whose edits
 // overlap one made before it is left for the next round, when the file
 // has been checked again. candidates lists the import paths a package
-// name may stand for.
-func Fix(path string, src []byte, errs []*checker.Error, candidates func(name string) []string) ([]byte, []Made, []token.Edit) {
-	fixes, _ := fileFixes(path, src, errs, candidates)
+// name may stand for; others are the names the package's other files
+// read as a package's (PackageQualifiers), which keep an import. Only
+// the fixes whose title starts with only are made: "" makes them all.
+func Fix(path string, src []byte, errs []*checker.Error, candidates func(name string) []string, others map[string]bool, only string) ([]byte, []Made, []token.Edit) {
+	fixes, _ := fileFixes(path, src, errs, candidates, others)
 	var edits []edit
 	var made []Made
 	overlaps := func(f fixAction) bool {
@@ -682,7 +697,7 @@ func Fix(path string, src []byte, errs []*checker.Error, candidates func(name st
 		return false
 	}
 	for _, f := range fixes {
-		if !f.sure || len(f.edits) == 0 || overlaps(f) {
+		if !f.sure || len(f.edits) == 0 || overlaps(f) || !strings.HasPrefix(f.title, only) {
 			continue
 		}
 		edits = append(edits, f.edits...)
@@ -698,6 +713,59 @@ func Fix(path string, src []byte, errs []*checker.Error, candidates func(name st
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].Off < all[j].Off })
 	return out, made, all
+}
+
+// PackageQualifiers are the names that the files of path's package
+// other than path read as a package's, `name.x`: whatever target each
+// is built for, tests included. An import of path that one of them
+// names is not unused. read gives a file's text. A file of a directory
+// of programs is checked alone, as the editor and deox fix check it,
+// and gets nil.
+func PackageQualifiers(path string, read func(string) ([]byte, bool)) map[string]bool {
+	dir := filepath.Dir(path)
+	if checker.ProgramFiles(dir) != nil {
+		return nil
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	used := map[string]bool{}
+	for _, e := range entries {
+		p := filepath.Join(dir, e.Name())
+		if e.IsDir() || p == path || !strings.HasSuffix(p, ".dx") {
+			continue
+		}
+		src, ok := read(p)
+		if !ok {
+			continue
+		}
+		toks, _ := lexer.All(src)
+		qualifiers(toks, used, 0)
+		docQualifiers(src, used)
+	}
+	return used
+}
+
+// docQualifier is a name read as a package's, `name.x`, in a line of a
+// doc comment.
+var docQualifier = regexp.MustCompile(`\b([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_]`)
+
+// docQualifiers adds the names a doc comment's code reads as a
+// package's: a doc example is compiled with its package's imports in a
+// test build, so an import it alone uses is used (#1511: sql_test.dx's
+// sqlite, which Conn.transaction's example reads). A word of prose
+// followed by a dot keeps an import too, which is the safe side.
+func docQualifiers(src []byte, used map[string]bool) {
+	for _, line := range strings.Split(string(src), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "///") {
+			continue
+		}
+		for _, m := range docQualifier.FindAllStringSubmatch(trimmed, -1) {
+			used[m[1]] = true
+		}
+	}
 }
 
 // ImportPaths lists what a file in dir may import: every package of the
@@ -814,16 +882,27 @@ type unusedImport struct {
 
 // unusedImports lists the imports whose name is followed by a dot
 // nowhere in the file: a package is only ever used as `name.member`.
-func unusedImports(t *text, toks []token.Token, file *ast.File) []unusedImport {
+func unusedImports(t *text, toks []token.Token, file *ast.File, others map[string]bool) []unusedImport {
 	if file == nil {
 		return nil
 	}
 	used := map[string]bool{}
 	qualifiers(toks, used, 0)
+	docQualifiers(t.src, used)
+	// An import serves the package: a name another of its files reads,
+	// for any target, keeps it (#1511).
+	for n := range others {
+		used[n] = true
+	}
 	var out []unusedImport
 	for _, d := range file.Decls {
 		id, ok := d.(*ast.ImportDecl)
 		if !ok {
+			continue
+		}
+		if strings.HasSuffix(id.Path, ".h") {
+			// A C header's names are read bare, not as a qualifier's:
+			// the scan cannot say it is unused (#1511).
 			continue
 		}
 		name := id.Alias
@@ -912,6 +991,19 @@ func fstringParts(lit string) []string {
 
 // importEdit adds an import: after the last one, or above the first
 // declaration.
+// importsPath says whether file imports path.
+func importsPath(file *ast.File, path string) bool {
+	if file == nil {
+		return false
+	}
+	for _, d := range file.Decls {
+		if id, ok := d.(*ast.ImportDecl); ok && id.Path == path {
+			return true
+		}
+	}
+	return false
+}
+
 func importEdit(t *text, file *ast.File, path string) edit {
 	line := fmt.Sprintf("import %q\n", path)
 	last := -1
