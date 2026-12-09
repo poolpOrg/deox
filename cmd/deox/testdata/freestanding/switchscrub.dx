@@ -374,8 +374,11 @@ fn small(s: u64) -> u64 {
 /// frame. Out of line, as stain is, so that the pad is between them.
 @noinline fn stain_deep(seed: u64) -> u64 {
     let mut pad: [75]u64 = [75]u64{}
-    pad[seed as int % 75] = seed
-    return stain(seed) ^ pad[(seed as int + 1) % 75]
+    // Indexed by a mask, not by %: a 64-bit remainder is a call into
+    // the C library's helper on a 32-bit core, made after stain
+    // returns, whose frame would land on the pattern.
+    pad[seed as int & 63] = seed
+    return stain(seed) ^ pad[(seed as int + 1) & 63]
 }
 
 fn to_worker() {
