@@ -112,11 +112,12 @@ var stdRoots = map[string]map[Cap]string{
 			SSL_free SSL_get0_alpn_selected SSL_get0_param
 			SSL_get1_peer_certificate SSL_get_current_cipher SSL_get_error
 			SSL_get_verify_result SSL_get_version SSL_group_to_name SSL_new
-			SSL_select_next_proto SSL_set1_host
+			SSL_select_next_proto
 			SSL_set_accept_state SSL_set_bio SSL_set_connect_state
-			SSL_set_hostflags SSL_shutdown TLS_client_method
+			SSL_shutdown TLS_client_method
 			TLS_server_method X509_NAME_print_ex X509_STORE_add_cert
-			X509_VERIFY_PARAM_set1_ip_asc X509_free X509_get0_notAfter
+			X509_VERIFY_PARAM_set1_host X509_VERIFY_PARAM_set1_ip_asc
+			X509_VERIFY_PARAM_set_hostflags X509_free X509_get0_notAfter
 			X509_get0_notBefore X509_get_ext_d2i X509_get_issuer_name
 			X509_get_subject_name X509_verify_cert_error_string d2i_X509
 			free malloc strlen X509_VERIFY_PARAM_set_time SSL_key_update`,
