@@ -953,6 +953,10 @@ type llTemp struct {
 	adopted bool   // a variable took the memory: not recycled with the statement
 	scratch bool   // memory with nothing to drop (a literal, a builder), recycled with the statement
 	dropFn  string // a bridge that drops what is not a value of the program's (an f-string's builder)
+	// wipe, when not 0, is the size of a moved value's bytes in ptr:
+	// overwritten with zeros where the statement ends, the value gone
+	// where it was moved (moveWiped).
+	wipe int64
 }
 
 type llVar struct {
@@ -984,6 +988,7 @@ type llFn struct {
 	noPanic     bool            // reached from a @nopanic function: no check, no pad (nopanic.go)
 	inlineExits bool            // nothing below it unwinds: onexits run at the exits alone, with no frame slot and no pad (leaf.go)
 	scrub       bool            // holds secrets: marks the stack, behind a scrubbing entry (scrub.go)
+	subject     bool            // consuming a match's subject, whose bindings take the payloads in place (moveWiped)
 	attrs       string          // function attributes, after the parameters
 	entry       strings.Builder
 	body        strings.Builder
@@ -1580,6 +1585,9 @@ func (l *llGen) dropTemps() {
 	temps := l.fn.temps
 	for i := len(temps) - 1; i >= 0; i-- {
 		t := temps[i]
+		if t.wipe != 0 && !t.adopted && !l.fn.term {
+			l.moveWipe(t.ptr, t.wipe)
+		}
 		if !t.live || l.fn.term {
 			continue
 		}
@@ -1668,11 +1676,21 @@ func (l *llGen) consume0(v llVal, e ast.Expr) llVal {
 	}
 	if v.tmp != nil {
 		v.tmp.live = false
+		if !l.isScalar(v.t) && wipesMoveSource(v.t) {
+			// What moves out of a temporary in memory, the payload an
+			// `or` takes out of a call's Option, leaves its bytes there:
+			// wiped at the end of the statement as a moved place is
+			// (moveWiped), unless a variable takes the memory.
+			v.tmp.wipe = l.layoutOf(v.t).size
+		}
 		return v
 	}
 	if v.part != nil {
 		l.takeApart(v.part)
 		return v
+	}
+	if e != nil && v.place && !l.fn.subject && !l.isScalar(v.t) && movesOutOfPlace(e) && wipesMoveSource(v.t) {
+		v = l.moveWiped(v)
 	}
 	if id, ok := unparen(e).(*ast.Ident); ok {
 		if vr, ok := l.g.info.Uses[id].(*types.Var); ok {
@@ -1694,6 +1712,33 @@ func (l *llGen) consume0(v llVal, e ast.Expr) llVal {
 // each field that stays behind becomes a temporary of its own, dropped
 // with the statement. The checker allows this only for a type without
 // a destructor.
+// moveWiped moves the value v points at, in a place of the function's,
+// out through a temporary, and wipes the place at once, as the C
+// backend's moveWiped (#1509): the temporary is wiped at the end of the
+// statement (dropTemps). The memset is volatile, which LLVM keeps.
+func (l *llGen) moveWiped(v llVal) llVal {
+	size := l.layoutOf(v.t).size
+	mv := l.allocaFor(v.t, "mv")
+	l.declare("llvm.memcpy", "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)")
+	l.emit("call void @llvm.memcpy.p0.p0.i64(ptr %s, ptr %s, i64 %d, i1 false)", mv, v.v, size)
+	l.moveWipe(v.v, size)
+	l.fn.temps = append(l.fn.temps, &llTemp{ptr: mv, t: v.t, wipe: size})
+	v.v, v.place = mv, false
+	return v
+}
+
+// moveWipe overwrites size bytes at p with zeros, as the C runtime's
+// dx_ct_wipe does: a memset LLVM may write with its widest stores, then
+// an empty assembly statement that takes p and clobbers memory, which
+// LLVM must assume reads the zeros, so that it cannot drop them as
+// dead stores. A volatile memset would be kept too, and stored a piece
+// at a time.
+func (l *llGen) moveWipe(p string, size int64) {
+	l.declare("llvm.memset", "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)")
+	l.emit("call void @llvm.memset.p0.i64(ptr %s, i8 0, i64 %d, i1 false)", p, size)
+	l.emit("call void asm sideeffect \"\", \"r,~{memory}\"(ptr %s)", p)
+}
+
 func (l *llGen) takeApart(p *llPart) {
 	if !p.tmp.live {
 		return
@@ -3535,6 +3580,13 @@ func (l *llGen) orExpr(x *ast.OrExpr, want types.Type) llVal {
 		l.errorf("%s: internal: %s has no payload", x.At, xv.t)
 		return llVal{t: inner, v: "undef"}
 	}
+	owned := !l.g.info.Borrowed[x.X] && !isTrivial(xv.t)
+	if owned {
+		// The payload moves out: the shell is not dropped, and a variable
+		// it came from holds nothing any more. Taken before the payload's
+		// address, which is then the value's where it went (moveWiped).
+		xv = l.consume(xv, x.X)
+	}
 	payload := l.gep(xv.v, lo.unionOff+fields[0].off)
 	tag := l.tmp()
 	l.emit("%s = load i32, ptr %s", tag, xv.v)
@@ -3546,12 +3598,6 @@ func (l *llGen) orExpr(x *ast.OrExpr, want types.Type) llVal {
 	isSome := l.tmp()
 	l.emit("%s = icmp eq i32 %s, %d", isSome, tag, good)
 	some, els, done := l.label("some"), l.label("none"), l.label("endor")
-	owned := !l.g.info.Borrowed[x.X] && !isTrivial(xv.t)
-	if owned {
-		// The payload moves out: the shell is not dropped, and a variable
-		// it came from holds nothing any more.
-		xv = l.consume(xv, x.X)
-	}
 	fb := l.fallbackFlag(owned)
 	mark, made := l.fn.body.Len(), len(l.fn.temps)
 	l.emit("br i1 %s, label %%%s, label %%%s", isSome, some, els)

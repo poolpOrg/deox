@@ -97,14 +97,20 @@ fn (m: own Mac) drop() {
     // stops: held is never below zero otherwise.
     if m.held < 0 { return }
     let mut s = m
-    subtle.wipe(&s.r0)
-    subtle.wipe(&s.r1)
-    subtle.wipe(&s.s1)
-    subtle.wipe(&s.h)
-    subtle.wipe(&s.pad)
-    subtle.wipe(&s.buf)
-    subtle.wipe(&s.powers)
-    s.held = -1
+    wipe_state(&s)
+}
+
+// The key and the state wiped where they lie, and the Mac marked as
+// wiped: its drop then stops, and an update panics on held.
+fn wipe_state(m: mut Mac) {
+    subtle.wipe(&m.r0)
+    subtle.wipe(&m.r1)
+    subtle.wipe(&m.s1)
+    subtle.wipe(&m.h)
+    subtle.wipe(&m.pad)
+    subtle.wipe(&m.buf)
+    subtle.wipe(&m.powers)
+    m.held = -1
 }
 
 /// A fresh authenticator under a 32-byte key. The key must be used for
@@ -206,6 +212,7 @@ let high_bit: u64 = 1
 /// Feeds data to the authenticator.
 @noalloc @noblock
 pub fn (m: mut Mac) update(data: string) {
+    if m.held < 0 { panic("poly1305: a Mac gives one tag") }
     let n = data.len()
     let mut at: int = 0
     if m.held > 0 {
@@ -233,6 +240,7 @@ pub fn (m: mut Mac) update(data: string) {
 /// string's.
 @noalloc @noblock
 pub fn (m: mut Mac) update_bytes(data: []u8) {
+    if m.held < 0 { panic("poly1305: a Mac gives one tag") }
     let n = data.len()
     let mut at: int = 0
     if m.held > 0 {
@@ -276,6 +284,25 @@ pub fn (m: Mac) sum() -> string {
     let t = m.tag()
     // The authenticator is done with, and taken: its drop wipes it.
     drop(m)
+    return tag_bytes(t)
+}
+
+/// The tag of everything fed, as `sum` gives it, from an authenticator
+/// that stays where it is: its key and state are wiped in place, and
+/// it gives no other tag, since a `write` or a `finish` after it
+/// panics. A Mac a function keeps in a local and finishes this way is
+/// never moved, so its bytes lie in one place (docs/secrets.md, step
+/// 12); `sum` takes it instead.
+pub fn (m: mut Mac) finish() -> string {
+    if m.held < 0 { panic("poly1305: a Mac gives one tag") }
+    let t = m.tag()
+    wipe_state(&m)
+    return tag_bytes(t)
+}
+
+// The tag's two words as 16 bytes. A tag is public: it is sent with the
+// message.
+fn tag_bytes(t: [2]Secret[u64]) -> string {
     let tag = declassify((t[1] as u128 << 64) | t[0] as u128)
     let mut out = ""
     out.reserve(tag_size)
@@ -317,7 +344,7 @@ fn (m: Mac) tag() -> [2]Secret[u64] {
 pub fn sum(key: string, msg: string) -> string! {
     let mut m = new(key)?
     m.update(msg)
-    return Ok(m.sum())
+    return Ok(m.finish())
 }
 
 /// Whether tag is the tag of msg under key. The comparison takes the

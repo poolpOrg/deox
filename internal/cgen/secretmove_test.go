@@ -1,0 +1,311 @@
+package cgen
+
+import (
+	"fmt"
+	"os/exec"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/poolpOrg/deox/internal/checker"
+)
+
+// secretMoveSource moves a resource that holds 480 bytes of @secret
+// words, aes.Keys' size, seven ways: into drop, into a function, into
+// a struct, through an Option, through a channel, by a return, and into
+// and out of a List. After each move it asks how many of the key's
+// words are left where the value was (left, at the address note took
+// before the move), after the last owner's drop how many are left in
+// the live frames of the stack (scan), and main asks again once stage
+// has returned and the scrub has run. seed, note, left and scan are
+// generic, so that both backends emit them in C, where the test puts
+// its own bodies in.
+const secretMoveSource = `
+fn seed[T: numeric](x: T) -> T {
+    return x
+}
+
+fn scan[T: numeric](x: T) -> T {
+    return x
+}
+
+fn left[T: numeric](x: T) -> T {
+    return x
+}
+
+fn note[T](c: mut T) -> int {
+    return 0
+}
+
+struct Keys {
+    @secret k: [60]u64
+}
+
+struct Cipher {
+    keys: Keys
+    id: int
+}
+
+fn (c: own Cipher) drop() {
+    if c.id < 0 { println("never") }
+}
+
+struct Holder {
+    c: Cipher
+    x: int
+}
+
+@noinline fn fill(c: mut Cipher, b: u64) {
+    for i in 0..60 { c.keys.k[i] = b | (i as u64) }
+}
+
+@noinline fn consume(c: Cipher) -> u64 {
+    let at = left(c.keys.k[1] & ~(0xff as u64))
+    drop(c)
+    return at
+}
+
+@noinline fn pass(c: Cipher) -> Cipher {
+    return c
+}
+
+@noinline fn wrong(c: Cipher, b: u64) -> int {
+    let mut bad = 0
+    for i in 0..60 { if c.keys.k[i] != (b | (i as u64)) { bad += 1 } }
+    return bad
+}
+
+@noinline fn stage(mode: int, b: u64) {
+    let mut c = Cipher{ keys: Keys{ k: [60]u64{} }, id: 1 }
+    fill(&c, b)
+    discard note(&c)
+    let mut src: u64 = 0
+    let mut bad = 0
+    match mode {
+        0 => {
+            drop(c)
+            src = left(b)
+        }
+        1 => {
+            let at = consume(c)
+            src = at
+        }
+        2 => {
+            let h = Holder{ c: c, x: 2 }
+            src = left(b)
+            bad = wrong(h.c, b)
+            drop(h)
+        }
+        3 => {
+            let o: Option[Cipher] = Some(c)
+            src = left(b)
+            let d = o or panic("none")
+            bad = wrong(d, b)
+            drop(d)
+        }
+        4 => {
+            let ch = chan Cipher(1)
+            ch <- c
+            src = left(b)
+            let d = <-ch or panic("closed")
+            bad = wrong(d, b)
+            drop(d)
+        }
+        5 => {
+            let d = pass(c)
+            src = left(b)
+            bad = wrong(d, b)
+            drop(d)
+        }
+        _ => {
+            let mut l: List[Cipher] = []
+            l.push(c)
+            src = left(b)
+            let d = l.pop() or panic("empty")
+            bad = wrong(d, b)
+            drop(d)
+            drop(l)
+        }
+    }
+    let after = scan(b)
+    println(f"mode {mode} source {src} wrong {bad} live {after / 1000000}")
+}
+
+fn main() {
+    let b = seed(0xC0FFEE5E5EC00000 as u64)
+    for k in 0..7 {
+        let bm = b ^ ((k as u64 + 1) << 12)
+        stage(k, bm)
+        println(f"mode {k} returned {scan(bm) / 1000000} {scan(bm) / 1000 % 1000} {scan(bm) % 1000}")
+    }
+}
+`
+
+// secretMoveC: note keeps where the value was; left counts the key's
+// words there (the 480 bytes of Keys, at the start of a Cipher); scan
+// counts them in every writable mapping, read through /proc/self/mem,
+// as live frames (at or above the stack pointer), dead stack (below
+// it) and the rest: millions, thousands and units of its result. A
+// key's words are the base with an index of 1 to 59 in the low byte;
+// the base itself, a plain u64 the program holds, is not counted.
+const secretMoveC = `
+#include <stdio.h>
+#include <fcntl.h>
+#include <unistd.h>
+static volatile const void *sm_src;
+static char sm_maps[65536];
+static uint64_t sm_buf[8192];
+static int sm_key(uint64_t w, uint64_t base) {
+	return (w & ~(uint64_t)0xff) == base && (w & 0xff) != 0;
+}
+__attribute__((noinline)) static uint64_t sm_left(uint64_t base) {
+	uint64_t n = 0;
+	for (int i = 0; i < 60; i++) n += sm_key(((volatile const uint64_t *)sm_src)[i], base);
+	return n;
+}
+__attribute__((noinline)) static uint64_t sm_scan(uint64_t base) {
+	uint64_t above = 0, below = 0, there = 0;
+	uintptr_t sp = (uintptr_t)__builtin_frame_address(0);
+	int fd = open("/proc/self/maps", O_RDONLY);
+	if (fd < 0) return 999999999;
+	ssize_t n = 0, r;
+	while ((r = read(fd, sm_maps + n, sizeof sm_maps - 1 - n)) > 0) n += r;
+	close(fd);
+	sm_maps[n] = 0;
+	int mem = open("/proc/self/mem", O_RDONLY);
+	if (mem < 0) return 999999998;
+	for (char *line = sm_maps; *line; ) {
+		char *nl = strchr(line, '\n');
+		if (nl) *nl = 0;
+		unsigned long lo, hi;
+		char perms[8];
+		if (sscanf(line, "%lx-%lx %7s", &lo, &hi, perms) == 3 && perms[0] == 'r' && perms[1] == 'w' && !strstr(line, "[vvar") && !strstr(line, "[vsyscall") && (uintptr_t)sm_buf - lo >= hi - lo) {
+			int stack = sp >= lo && sp < hi;
+			for (unsigned long p = lo; p < hi; p += sizeof sm_buf) {
+				size_t want = hi - p < sizeof sm_buf ? hi - p : sizeof sm_buf;
+				ssize_t got = pread(mem, sm_buf, want, (off_t)p);
+				for (ssize_t i = 0; i + 8 <= got; i += 8) {
+					if (!sm_key(sm_buf[i / 8], base)) continue;
+					if (!stack) there++;
+					else if (p + (unsigned long)i >= sp) above++;
+					else below++;
+				}
+			}
+		}
+		if (!nl) break;
+		line = nl + 1;
+	}
+	close(mem);
+	return above * 1000000 + below * 1000 + there;
+}
+`
+
+// secretMoveProbe puts the test's bodies into seed's, scan's, left's
+// and note's C functions.
+func secretMoveProbe(t *testing.T, c string) string {
+	t.Helper()
+	for _, f := range []struct{ name, params, body string }{
+		{"seed", `dx_u64 p_x`, "volatile uint64_t v = p_x; return v;"},
+		{"scan", `dx_u64 p_x`, "return sm_scan(p_x);"},
+		{"left", `dx_u64 p_x`, "return sm_left(p_x);"},
+		{"note", `[^)\n]*`, "sm_src = (const void *)p_c; return 0;"},
+	} {
+		re := regexp.MustCompile(`(?m)^(static [^\n;]*\bdxf_` + f.name + `__[A-Za-z0-9_]*\(` + f.params + `\)) \{\n(?:[^\n]*\n)*?\}\n`)
+		if !re.MatchString(c) {
+			t.Fatalf("no C function for %s", f.name)
+		}
+		c = re.ReplaceAllString(c, "$1 { "+f.body+" }\n")
+	}
+	at := strings.Index(c, "\nstatic ")
+	return c[:at] + "\n" + secretMoveC + c[at:]
+}
+
+// TestSecretMoveLeavesNothing holds a move of a value that holds
+// secrets to its source being wiped (#1509): right after each of the
+// seven moves, none of the key's words is left where the value was, on
+// both backends at -O0 and -O2, and the value arrived whole. What the
+// C compiler copies on its own is the scrub's: at -O2 nothing of the key
+// is left in the live frames once the last owner is dropped, and at
+// both levels nothing anywhere once the holder has returned. At -O0, a
+// compound literal (Some(c)), a channel send and a List push may leave
+// a copy in a temporary of the holder's frame until it returns
+// (docs/secrets.md). Linux only, as TestStackScrub; linked with -z now,
+// the default link, since lazy binding leaves words of its own (#1510).
+func TestSecretMoveLeavesNothing(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the scan reads /proc/self (TestStackScrub)")
+	}
+	if underASan() {
+		t.Skip("under AddressSanitizer: the stack is not read (TestStackScrub)")
+	}
+	needCC(t)
+	t.Parallel()
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "secretmove.dx", []byte(secretMoveSource))
+	if len(errs) > 0 {
+		t.Fatalf("check: %v", errs[0])
+	}
+	line := regexp.MustCompile(`^mode (\d) source (\d+) wrong (\d+) live (\d+)$`)
+	back := regexp.MustCompile(`^mode (\d) returned (\d+) (\d+) (\d+)$`)
+	names := []string{"drop", "function", "struct", "option", "channel", "return", "list"}
+	check := func(t *testing.T, bin, level string) {
+		out, err := exec.Command(bin).CombinedOutput()
+		if err != nil {
+			t.Fatalf("run: %v\n%s", err, out)
+		}
+		seen := 0
+		for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			if m := line.FindStringSubmatch(l); m != nil {
+				mode, _ := strconv.Atoi(m[1])
+				src, _ := strconv.Atoi(m[2])
+				bad, _ := strconv.Atoi(m[3])
+				live, _ := strconv.Atoi(m[4])
+				name := names[mode]
+				if src != 0 {
+					t.Errorf("%s: right after the move, %d of the key's words are left where the value was", name, src)
+				}
+				if bad != 0 {
+					t.Errorf("%s: %d of the key's words arrived wrong", name, bad)
+				}
+				if level == "-O2" && live != 0 {
+					t.Errorf("%s: after the last owner's drop, %d of the key's words are left in the live frames", name, live)
+				}
+				seen++
+				continue
+			}
+			if m := back.FindStringSubmatch(l); m != nil {
+				if m[2] != "0" || m[3] != "0" || m[4] != "0" {
+					t.Errorf("%s: after the holder returned, key words are left: %s live, %s dead, %s elsewhere", names[int(m[1][0]-'0')], m[2], m[3], m[4])
+				}
+				seen++
+				continue
+			}
+			t.Fatalf("unexpected line %q in:\n%s", l, out)
+		}
+		if seen != 14 {
+			t.Fatalf("%d lines of 14:\n%s", seen, out)
+		}
+	}
+	for _, level := range []string{"-O0", "-O2"} {
+		t.Run(fmt.Sprintf("c%s", level), func(t *testing.T) {
+			t.Parallel()
+			c, err := Generate(info)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check(t, compileCAt(t, []string{level, "-Wl,-z,now"}, secretMoveProbe(t, c)), level)
+		})
+		t.Run(fmt.Sprintf("llvm%s", level), func(t *testing.T) {
+			t.Parallel()
+			if _, err := exec.LookPath(clangPath()); err != nil {
+				t.Skip("no clang")
+			}
+			c, ll, err := GenerateLLVM(info)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check(t, compileLLVMAt(t, level, []string{"-Wl,-z,now"}, secretMoveProbe(t, c), ll), level)
+		})
+	}
+}
