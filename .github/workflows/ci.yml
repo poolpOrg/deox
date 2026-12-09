@@ -1402,7 +1402,7 @@ jobs:
       # (scripts/test.sh, job_pads_calls; the LLVM backend's is chosen
       # in the compiler, out of this flag's reach): on the first shard,
       # the shortest, about a minute.
-      - name: The pads' calls on aarch64
+      - name: The C backend's pad calls on aarch64
         if: ${{ matrix.shard == 1 }}
         run: scripts/test.sh ci-job pads-calls
       - if: failure()
