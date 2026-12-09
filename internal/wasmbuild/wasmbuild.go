@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/poolpOrg/deox/internal/cgen"
@@ -200,14 +201,7 @@ func optimise(in, out string, debug bool) error {
 	if _, err := exec.LookPath("wasm-opt"); err != nil {
 		return fmt.Errorf("a -jspi build is optimised by binaryen's wasm-opt, and there is none")
 	}
-	opt := []string{"-g", "-O2"}
-	if !debug {
-		opt = append(opt, "--strip-dwarf")
-	}
-	if o, err := exec.Command("wasm-opt", append(opt, in, "-o", out)...).CombinedOutput(); err != nil {
-		return fmt.Errorf("optimising failed:\n%s", o)
-	}
-	return nil
+	return finish(in, out, debug)
 }
 
 // asyncify makes a module whose tasks park (it imports dx.park) one a
@@ -238,11 +232,41 @@ func asyncify(in, out, tmp string, debug bool) error {
 	if o, err := exec.Command("wasm-merge", "-g", async, "prog", park, "dx", "-o", merged).CombinedOutput(); err != nil {
 		return fmt.Errorf("merging the park failed:\n%s", o)
 	}
+	return finish(merged, out, debug)
+}
+
+// finish optimises the module whole, Asyncify's or -jspi's: -O2, and,
+// except under -g, the folding of functions alike (binaryen's
+// --duplicate-function-elimination). A generic function's instances
+// whose types do not change its code are such functions, as are a
+// tree's list helpers: folded, a page is about 1% smaller gzipped
+// (bench/RESULTS.md, docs/web-page-size.md). A folded
+// function keeps one of its names, which a trace then shows for the
+// others; a build with -g keeps every function, for its traces. A
+// wasm-opt without the pass builds the module unfolded.
+func finish(in, out string, debug bool) error {
 	opt := []string{"-g", "-O2"}
-	if !debug {
-		opt = append(opt, "--strip-dwarf")
+	if debug {
+		return wasmOpt(opt, in, out)
 	}
-	if o, err := exec.Command("wasm-opt", append(opt, merged, "-o", out)...).CombinedOutput(); err != nil {
+	opt = append(opt, "--strip-dwarf")
+	// Folded after -O2, and not optimised again: a second -O2 inlines
+	// the program's main into the runtime's task, and a trace loses the
+	// program's names (TestWasmTraceNames).
+	err := wasmOpt(append(opt, foldPass), in, out)
+	// A wasm-opt that does not know the pass says so, naming it; any
+	// other failure, a crash inside the pass among them, is the build's.
+	if err != nil && strings.Contains(err.Error(), "Unknown option") && strings.Contains(err.Error(), foldPass) {
+		return wasmOpt(opt, in, out)
+	}
+	return err
+}
+
+// foldPass is binaryen's pass that folds functions alike (finish).
+const foldPass = "--duplicate-function-elimination"
+
+func wasmOpt(opt []string, in, out string) error {
+	if o, err := exec.Command("wasm-opt", append(append([]string{}, opt...), in, "-o", out)...).CombinedOutput(); err != nil {
 		return fmt.Errorf("optimising failed:\n%s", o)
 	}
 	return nil
