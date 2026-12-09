@@ -1,6 +1,8 @@
 // A closure that captured a list by move and changes it: the change
 // must be made to the closure's own variable, the environment, and be
-// there at the next call and when the closure is dropped.
+// there at the next call and when the closure is dropped. That n
+// outside stays 0 is not read here: reading it after such a closure is
+// refused (#1416, err/closurecopy.dx).
 fn main() {
     let mut ms = [string][]
     ms.push(f"first-string-long-enough-{1}")
@@ -17,5 +19,5 @@ fn main() {
         n += 1
         return n
     }
-    println(f"{g()} {g()} {g()} {n}")
+    println(f"{g()} {g()} {g()}")
 }
