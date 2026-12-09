@@ -2,14 +2,39 @@
 // pointer, from the package's own code: under -fsanitize=thread,
 // ThreadSanitizer reports the race on both backends
 // (TestSanitizersReachTheIR).
+//
+// The two must run at the same time, on two threads. Run one after the
+// other, the scheduler's handoff between them orders their writes and
+// ThreadSanitizer sees no race: on an idle machine that happened, and
+// the test passed with nothing reported (#1395). So each says it has
+// arrived, through a word of its own, and waits, with no lock, until
+// the other has too, for at most five seconds. Then both write. Where
+// the other never arrives, a single worker (DEOX_WORKERS=1) ran them
+// in turn: the test fails, and says that it could not race.
 import "ffi"
 import "task"
+import "time"
 import "volatile"
 
 let mut shared: [1]u64 = [1]u64{}
+let mut arrived: [2]u64 = [2]u64{}
 
-fn bump(at: int) {
-    for i in 0..10000 {
+fn meet(mine: int, theirs: int) -> bool {
+    let start = time.now()
+    unsafe {
+        volatile.write(ffi.ptr_at[u64](mine), 1)
+        while volatile.read(ffi.ptr_at[u64](theirs)) == 0 {
+            if time.since(start) > 5000 * time.millisecond { return false }
+        }
+    }
+    return true
+}
+
+fn bump(at: int, mine: int, theirs: int) {
+    if !meet(mine, theirs) {
+        panic("the two tasks never ran at the same time: one worker runs them in turn, and in turn they cannot race (DEOX_WORKERS=1?)")
+    }
+    for i in 0..100000 {
         unsafe {
             let p = ffi.ptr_at[u64](at)
             volatile.write(p, volatile.read(p) + 1)
@@ -19,9 +44,15 @@ fn bump(at: int) {
 
 @test fn two_tasks_race() {
     let mut at = 0
-    unsafe { at = ffi.address(&shared[0]) }
+    let mut a = 0
+    let mut b = 0
+    unsafe {
+        at = ffi.address(&shared[0])
+        a = ffi.address(&arrived[0])
+        b = ffi.address(&arrived[1])
+    }
     let g = task.group()
-    g.start(fn() { bump(at) })
-    g.start(fn() { bump(at) })
+    g.start(fn() { bump(at, a, b) })
+    g.start(fn() { bump(at, b, a) })
     g.wait()
 }

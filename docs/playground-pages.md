@@ -408,7 +408,12 @@ Each step is a pull request that leaves the playground working.
    frame, `localStorage` and `sessionStorage` are a store in memory,
    and `fetch` answers a relative path from the program's files, a 404
    for one it does not have, and fails for any other address, keeping
-   the request's signal, so a cancelled request fails as it would.
+   the request's signal, so a cancelled request fails as it would. A
+   path std/web made absolute against the page's address (the
+   frame's `document.baseURI` is the playground's) is read as the
+   relative path it was, when the URL parser puts it at the frame's
+   origin, with no user or password, under the playground's
+   directory, dot segments resolved; any other address stays refused.
    The output pane grows and splits, the page above and the text
    below; a program that imports `js` but not `dom` runs in a hidden
    frame. Run drops the frame first, which is how a page program is

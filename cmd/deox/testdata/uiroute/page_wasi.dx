@@ -103,31 +103,34 @@ fn differs(step: string, want: string) -> string {
     return ""
 }
 
+// A step's fault, if it has one, goes to wrong. It is a function and
+// not a closure bound with let, which would push to a copy of wrong.
+fn note(wrong: mut List[string], s: string) {
+    if s != "" { wrong.push(s) }
+}
+
 // Uses the page, and returns what was not as it should be, or "ok".
 fn use_the_page() -> string {
     let mut wrong = [string][]
     let start = dom.path()
     settle()
-    let mut note = fn(s: string) {
-        if s != "" { wrong.push(s) }
-    }
     click("items")
-    note(differs("pushed", "/items"))
+    note(&wrong, differs("pushed", "/items"))
     click("item")
-    note(differs("pushed again", "/items/3?tab=notes#top"))
+    note(&wrong, differs("pushed again", "/items/3?tab=notes#top"))
     // Back and forward are the reader's: the component hears them.
     travel("back", "/items")
-    note(differs("back", "/items"))
+    note(&wrong, differs("back", "/items"))
     travel("forward", "/items/3?tab=notes#top")
-    note(differs("forward", "/items/3?tab=notes#top"))
+    note(&wrong, differs("forward", "/items/3?tab=notes#top"))
     // A replaced address takes the place of the one before: back
     // passes over what it replaced.
     click("refine")
-    note(differs("replaced", "/items/3?tab=files"))
+    note(&wrong, differs("replaced", "/items/3?tab=files"))
     travel("back", "/items")
-    note(differs("back over the replaced one", "/items"))
+    note(&wrong, differs("back over the replaced one", "/items"))
     travel("back", start)
-    note(differs("back to the start", start))
+    note(&wrong, differs("back to the start", start))
     if element("moves").text() != "7" { wrong.push(f"the component heard {element("moves").text()} moves, not 7") }
     if wrong.len() == 0 { return "ok" }
     return strings.join(wrong, "; ")
