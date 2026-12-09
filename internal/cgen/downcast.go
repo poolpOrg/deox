@@ -117,16 +117,39 @@ func (g *Gen) genDowncast(t types.Type, x ast.Expr) string {
 	iface := g.subst(g.typeOf(x)).(*types.Named)
 	v := g.tmp("dc")
 	g.w("%s %s = %s;", g.cType(iface), v, g.genExpr(x, false))
-	return fmt.Sprintf("%s(&%s)", g.anyDowncastFn(iface, g.subst(t)), v)
+	var inst *fnInst
+	if g.fn != nil {
+		inst = g.fn.inst
+	}
+	return fmt.Sprintf("%s(&%s)", g.anyDowncastFn(iface, g.subst(t), g.sitePkg(inst)), v)
+}
+
+// sitePkg is the package whose code an as? in the function inst is:
+// the function's, an instance of a generic one included.
+func (g *Gen) sitePkg(inst *fnInst) *types.Package {
+	if inst != nil && inst.fn != nil {
+		return inst.fn.Pkg
+	}
+	return g.pkg
 }
 
 // anyDowncastFn is downcastFn for a concrete T and ifaceDowncastFn for
-// an interface.
-func (g *Gen) anyDowncastFn(iface *types.Named, t types.Type) string {
+// an interface, asked by code of the package pkg.
+func (g *Gen) anyDowncastFn(iface *types.Named, t types.Type, pkg *types.Package) string {
 	if j, ok := dynamicIfaceOf(t); ok {
-		return g.ifaceDowncastFn(iface, j)
+		return g.ifaceDowncastFn(iface, j, pkg)
 	}
 	return g.downcastFn(iface, t)
+}
+
+// pkgID is the id a finder is told the asking package by: the hash of
+// its path, as a type id is of a type's key, from a key no type has.
+func (g *Gen) pkgID(pkg *types.Package) uint64 {
+	path := ""
+	if pkg != nil {
+		path = pkg.Path
+	}
+	return g.typeID("#package(" + path + ")")
 }
 
 // hasFinders is whether the program has an x as? J for an interface J
@@ -137,12 +160,14 @@ func (g *Gen) hasFinders() bool { return len(g.info.DowncastIfaces) > 0 }
 
 // finderFn is the finder of the tables of the concrete type t, or NULL
 // when t implements none of the program's downcast interfaces: from an
-// interface's type id to t's table for that interface, NULL for one t
-// does not implement. Its cases are the J of every x as? J in the
-// program that t implements, so every unit that makes t's tables makes
-// the same finder, whichever is linked. A t with a @secret field has
-// no case for a J that code outside its package asks for: that as? J
-// answers None, as as? T would be refused there (SPEC §3.8).
+// interface's type id, and the id of the package whose code asks, to
+// t's table for that interface; NULL for one t does not implement. Its
+// cases are the J of every x as? J in the program that t implements,
+// so every unit that makes t's tables makes the same finder, whichever
+// is linked. A t with a @secret field is found only by code of the one
+// package as? t is allowed in (SPEC §3.8), its own: that case compares
+// the package's id, and code of another package is answered NULL, so
+// that its as? J is None, as its as? T would be refused.
 func (g *Gen) finderFn(t types.Type) string {
 	key := "fi:" + g.typeKey(t)
 	if name, ok := g.helpers[key]; ok {
@@ -153,7 +178,20 @@ func (g *Gen) finderFn(t types.Type) string {
 		js = append(js, j)
 	}
 	sort.Slice(js, func(a, b int) bool { return types.KeyString(js[a]) < types.KeyString(js[b]) })
-	var found []*types.Named
+	// The one package a @secret t may be read in, when t has one: its
+	// own, provided every secret it holds is that package's.
+	var own *types.Package
+	if n, ok := t.(*types.Named); ok && n.Obj != nil {
+		own = n.Obj.Pkg
+	}
+	if own != nil && checker.SecretDowncast(t, own) != "" {
+		own = nil
+	}
+	type found struct {
+		j    *types.Named
+		only *types.Package // nil: any package
+	}
+	var cases []found
 	for _, j := range js {
 		if g.info.Implements == nil || !g.info.Implements(t, j) {
 			continue
@@ -164,11 +202,14 @@ func (g *Gen) finderFn(t types.Type) string {
 				secret = true
 			}
 		}
-		if !secret {
-			found = append(found, j)
+		switch {
+		case !secret:
+			cases = append(cases, found{j, nil})
+		case own != nil && g.info.DowncastIfaces[j][own]:
+			cases = append(cases, found{j, own})
 		}
 	}
-	if len(found) == 0 {
+	if len(cases) == 0 {
 		g.helpers[key] = "NULL"
 		return "NULL"
 	}
@@ -176,12 +217,16 @@ func (g *Gen) finderFn(t types.Type) string {
 	// finder too.
 	name := g.uniqueName("dxi_" + g.mangle(t))
 	g.helpers[key] = name
-	fmt.Fprintf(&g.protos, "static const void *%s(uint64_t j);\n", name)
-	var cases []string
-	for _, j := range found {
-		cases = append(cases, fmt.Sprintf("\tcase %s: return &%s;\n", g.tidC(g.typeID(types.KeyString(j))), g.vtable(j, t)))
+	fmt.Fprintf(&g.protos, "static const void *%s(uint64_t j, uint64_t pkg);\n", name)
+	var lines []string
+	for _, c := range cases {
+		table := "&" + g.vtable(c.j, t)
+		if c.only != nil {
+			table = fmt.Sprintf("pkg == %s ? (const void *)%s : NULL", g.tidC(g.pkgID(c.only)), table)
+		}
+		lines = append(lines, fmt.Sprintf("\tcase %s: return %s;\n", g.tidC(g.typeID(types.KeyString(c.j))), table))
 	}
-	fmt.Fprintf(&g.funcs, "static const void *%s(uint64_t j) {\n\tswitch (j) {\n%s\t}\n\treturn NULL;\n}\n\n", name, strings.Join(cases, ""))
+	fmt.Fprintf(&g.funcs, "static const void *%s(uint64_t j, uint64_t pkg) {\n\t(void)pkg;\n\tswitch (j) {\n%s\t}\n\treturn NULL;\n}\n\n", name, strings.Join(lines, ""))
 	return name
 }
 
@@ -192,8 +237,9 @@ func (g *Gen) finderFn(t types.Type) string {
 // T is: the box's bits with that table, which nothing counts, so a lent
 // value gives a lent J and a kept J is a copy, counted as any copy of
 // an interface value is.
-func (g *Gen) ifaceDowncastFn(iface, j *types.Named) string {
-	key := "dj:" + g.typeKey(iface) + ":" + g.typeKey(j)
+func (g *Gen) ifaceDowncastFn(iface, j *types.Named, pkg *types.Package) string {
+	pid := g.pkgID(pkg)
+	key := fmt.Sprintf("dj:%s:%s:%x", g.typeKey(iface), g.typeKey(j), pid)
 	if name, ok := g.helpers[key]; ok {
 		return name
 	}
@@ -209,14 +255,14 @@ func (g *Gen) ifaceDowncastFn(iface, j *types.Named) string {
 		if (*t_ == %s) return %s;
 		b_ = f_->box; t_ = f_->vt;
 	}
-	const void *(*find)(uint64_t) = ((const struct { uint64_t tid; const void *(*find)(uint64_t); } *)t_)->find;
-	const void *vt_ = find ? find(%s) : NULL;
+	const void *(*find)(uint64_t, uint64_t) = ((const struct { uint64_t tid; const void *(*find)(uint64_t, uint64_t); } *)t_)->find;
+	const void *vt_ = find ? find(%s, %s) : NULL;
 	if (!vt_) return %s;
 	return %s;
 }
 
 `, ot, name, ic, g.tidC(g.typeID(forwardKey(j))), g.optSome(opt, "*(const "+jc+" *)&f_->box"),
-		g.tidC(g.typeID(types.KeyString(j))), g.optNone(opt), g.optSome(opt, "("+jc+"){ b_, vt_ }"))
+		g.tidC(g.typeID(types.KeyString(j))), g.tidC(pid), g.optNone(opt), g.optSome(opt, "("+jc+"){ b_, vt_ }"))
 	return name
 }
 
@@ -229,12 +275,17 @@ func (l *llGen) downcast(t types.Type, x ast.Expr) llVal {
 	t = l.g.subst(t)
 	opt := l.g.optionType.Instantiate([]types.Type{t})
 	key := "dc:" + l.g.typeKey(iface) + ":" + l.g.typeKey(t)
+	pkg := l.g.sitePkg(l.fn.inst)
+	if _, ok := dynamicIfaceOf(t); ok {
+		// as? J tells the finder which package asks (finderFn).
+		key += fmt.Sprintf(":%x", l.g.pkgID(pkg))
+	}
 	name, ok := l.bridges[key]
 	if !ok {
 		l.bridgeN++
 		name = fmt.Sprintf("dxb_dc%d", l.bridgeN)
 		l.bridges[key] = name
-		fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s const *v) { *out = %s(v); }\n", name, l.g.cType(opt), l.g.cType(iface), l.g.anyDowncastFn(iface, t))
+		fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s const *v) { *out = %s(v); }\n", name, l.g.cType(opt), l.g.cType(iface), l.g.anyDowncastFn(iface, t, pkg))
 		l.declare(name, fmt.Sprintf("declare void @%s(ptr, ptr)", name))
 	}
 	v := l.expr(x, iface)

@@ -1030,9 +1030,10 @@ a copy of the interface value. Through the boxes of conversions, a box
 that holds a `J` gives it. In a program that has an `as? J`, every
 method table carries a finder after its id, from an interface's id to
 the type's table for it, whose cases are the `J`s the program names;
-a program with none has no finder, and its tables are as they were. A
-type with a field marked `@secret` (§3.8) has no case for a `J` that
-code outside its package asks for, and that `as? J` is `None`.
+a program with none has no finder, and its tables are as they were.
+The finder is told which package's code asks: a type with a field
+marked `@secret` (§3.8) is found only by its own package's, where
+`as? T` is allowed, and code of any other package is answered `None`.
 Refused: a generic `J`, whose instances a type implements are known
 only where each is made; a `J` whose methods `x`'s interface has,
 since `x` is one already and is given where a `J` is wanted; and,

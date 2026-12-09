@@ -1411,7 +1411,7 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 			// (finderFn); then drop, the methods, clone and share.
 			fmt.Fprintf(&sb, "struct %s_vt {\n\tuint64_t tid;\n", name)
 			if g.hasFinders() {
-				sb.WriteString("\tconst void *(*find)(uint64_t);\n")
+				sb.WriteString("\tconst void *(*find)(uint64_t, uint64_t);\n")
 			}
 			sb.WriteString("\tvoid (*drop)(dx_hdr *);\n")
 			for _, m := range u.Methods {
