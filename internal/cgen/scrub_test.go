@@ -130,6 +130,9 @@ func TestStackScrub(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the scan sees the stack on Linux only: on macOS the control finds no secret either")
 	}
+	if underASan() {
+		t.Skip("under AddressSanitizer: the frames are on its fake stack, which the scan does not read, so a pass would be no test (docs/threat-model.md)")
+	}
 	needCC(t)
 	t.Parallel()
 	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "scrub.dx", []byte(scrubSource()))

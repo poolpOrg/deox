@@ -228,7 +228,10 @@ By promise, the timing tests in the table. Beyond them, by kind:
   that parks inside such a function and wakes on another thread is
   scrubbed by a fixed 16 KiB. The scrub is checked on Linux only:
   `TestStackScrub`'s scan does not see the stack on macOS, where it
-  skips.
+  skips. A build under AddressSanitizer keeps instrumented frames on
+  its fake stack (`detect_stack_use_after_return`, the default), which
+  the scrub does not reach: sanitizer builds are for testing, and make
+  no promise about the stack.
 - **Keyed BLAKE2 is not wiped.** `blake2.Blake2b` and `blake2.Blake2s`
   are both the unkeyed hashers and, made with a key, the keyed MAC:
   package-level values such as `blake2.hash_b512` are copied as starting
