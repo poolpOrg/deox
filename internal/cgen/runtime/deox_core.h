@@ -2704,9 +2704,10 @@ static inline dx_u32 dx_subb_u32(dx_u32 a, dx_u32 b, dx_u32 c, dx_u32 *co) {
 #endif
 #ifndef DX_SP
 #if defined(__x86_64__)
-#define DX_SP_REG "mov %%rsp, %0"
+/* In both dialects: a unit with Intel-syntax asm is built -masm=intel. */
+#define DX_SP_REG "mov {%%rsp, %0|%0, rsp}"
 #elif defined(__i386__)
-#define DX_SP_REG "mov %%esp, %0"
+#define DX_SP_REG "mov {%%esp, %0|%0, esp}"
 #elif defined(__aarch64__) || defined(__arm__)
 #define DX_SP_REG "mov %0, sp"
 #elif defined(__riscv)
