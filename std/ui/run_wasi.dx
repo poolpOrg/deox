@@ -219,10 +219,15 @@ pub fn start[A: App, M: shareable + copyable](mount: dom.Element, state: A, firs
         // each, and the queue does not fill while a frame is waited for.
         if pending.len() > 0 { dirty = true }
         loop {
-            while pending.len() > 0 {
-                let next = pending.remove(0)
+            // Taken whole and read in order where it lies: removing the
+            // first of a list moves the rest, which a burst of thousands
+            // of events in one turn made quadratic, and a loop that owns
+            // each in turn costs a page more code than this one.
+            let taken = pending
+            pending = [In[M]][]
+            for k in 0..taken.len() {
                 let mut msgs = [M][]
-                match own next {
+                match taken[k] {
                     Event(name, path, text, key) => {
                         // The listener's path starts at mount, whose
                         // first node is the tree's root.
