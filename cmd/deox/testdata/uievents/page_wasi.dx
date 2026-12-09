@@ -18,6 +18,7 @@ struct Page {
     presses: int
     heard: int
     submits: int
+    wheels: string
     verdict: string
 }
 
@@ -25,6 +26,7 @@ enum Msg {
     Pressed(e: ui.Event)
     Heard
     Submitted
+    Wheeled(dy: float)
     Verdict(text: string)
 }
 
@@ -42,6 +44,7 @@ fn (p: mut Page) update(m: Msg) -> ui.Cmd[Msg] {
         }
         Heard         => p.heard += 1
         Submitted     => p.submits += 1
+        Wheeled(dy)   => p.wheels.push(f" {dy as int}")
         Verdict(text) => {
             p.verdict = text
             return ui.stop()
@@ -70,6 +73,16 @@ fn (p: Page) view() -> ui.Node[Msg] {
             ui.input([ui.id("field")]),
         ]),
         ui.p([ui.id("submits")], [ui.text(f"{p.submits}")]),
+        // A wheel's turn in pixels, given in pixels and in lines of the
+        // element's text, 20 px each.
+        ui.div([
+            ui.id("scroller"),
+            ui.style("line-height", "20px"),
+            ui.on_event("wheel", fn(e) => Wheeled(dy: e.dy)),
+        ], [
+            ui.text("wheel"),
+        ]),
+        ui.p([ui.id("wheels")], [ui.text(p.wheels)]),
         ui.input([ui.id("verdict"), ui.on_input(fn(s) => Verdict(text: s))]),
         ui.p([ui.id("report")], [ui.text(p.verdict)]),
     ])
@@ -113,6 +126,22 @@ fn press(id: string, x: float, y: float, button: int, shift: bool, alt: bool) {
     settle()
 }
 
+// A wheel's turn down of dy on #id, in pixels (mode 0) or lines (1).
+fn wheel(id: string, dy: float, mode: int) {
+    let init = js.global().get("Object").new([js.Value][][..]) or panic("no Object")
+    init.set("bubbles", js.Value.from_bool(true))
+    init.set("deltaY", js.Value.from_f64(dy as f64))
+    init.set("deltaMode", js.Value.from_f64(mode as f64))
+    let mut args = [js.Value][]
+    args.push(js.Value.from_string("wheel"))
+    args.push(init)
+    let ev = js.global().get("WheelEvent").new(args[..]) or panic("no WheelEvent")
+    let mut sent = [js.Value][]
+    sent.push(ev)
+    let _ = element(id).value().call("dispatchEvent", sent[..])
+    settle()
+}
+
 // Uses the page, and returns what was not as it should be, or "ok".
 fn use_the_page() -> string {
     let mut wrong = [string][]
@@ -142,6 +171,10 @@ fn use_the_page() -> string {
     let _ = element("form").value().call("requestSubmit", [js.Value][][..])
     settle()
     expect("a submission", "submits", "1")
+    // 5 pixels, then 3 lines of 20 pixels: the page's own test of the
+    // final document reads " 5 60".
+    wheel("scroller", 5.0, 0)
+    wheel("scroller", 3.0, 1)
     if wrong.len() == 0 { return "ok" }
     return strings.join(wrong, "; ")
 }
@@ -158,6 +191,6 @@ fn main() {
         let _ = element("verdict").value().call("dispatchEvent", args[..])
         return Ok(())
     })
-    let page = ui.run(mount, Page{ last: "", presses: 0, heard: 0, submits: 0, verdict: "" })
+    let page = ui.run(mount, Page{ last: "", presses: 0, heard: 0, submits: 0, wheels: "", verdict: "" })
     println(f"the component stopped after {page.presses} presses: {page.verdict}")
 }
