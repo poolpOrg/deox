@@ -711,6 +711,19 @@ const switchPadsWant = "main is back, the worker holds its guard; main panics no
 // main's short.
 const switchScrubWant = "control: the probe sees 32 words of the stain before any wipe\nwords of the deepest frame left unwiped: 0 when the worker holds no secret, 0 when it holds one\n"
 
+// withoutDiag is out without its "diag " lines, which a program prints
+// for a failing run to be read by, and the test leaves out of what it
+// compares.
+func withoutDiag(out string) string {
+	var keep []string
+	for _, l := range strings.SplitAfter(out, "\n") {
+		if !strings.HasPrefix(l, "diag ") {
+			keep = append(keep, l)
+		}
+	}
+	return strings.Join(keep, "")
+}
+
 // switchWordsWant is what testdata/freestanding/switchwords.dx prints: a
 // runtime.Context whose first word says it was made for a runtime of
 // another layout is refused at the switch, not read past.
@@ -948,7 +961,7 @@ func TestCortexMBlink(t *testing.T) {
 						t.Errorf("switchpads.dx on %s: exit %d\n%s\nwant exit 1 and\n%s", chip.Machine, code, out, switchPadsWant)
 					}
 					// The secret scrub's mark is switched with the stack.
-					if out, code := run(switchScrub, "switchscrub"); out != switchScrubWant || code != 0 {
+					if out, code := run(switchScrub, "switchscrub"); withoutDiag(out) != switchScrubWant || code != 0 {
 						t.Errorf("switchscrub.dx on %s: exit %d\n%s\nwant exit 0 and\n%s", chip.Machine, code, out, switchScrubWant)
 					}
 				}
@@ -1071,7 +1084,7 @@ func TestRV32VirtBlink(t *testing.T) {
 			if out, code := run("switchwords"); out != switchWordsWant || code != 1 {
 				t.Errorf("switchwords.dx on virt: exit %d\n%s\nwant exit 1 and\n%s", code, out, switchWordsWant)
 			}
-			if out, code := run("switchscrub"); out != switchScrubWant || code != 0 {
+			if out, code := run("switchscrub"); withoutDiag(out) != switchScrubWant || code != 0 {
 				t.Errorf("switchscrub.dx on virt: exit %d\n%s\nwant exit 0 and\n%s", code, out, switchScrubWant)
 			}
 			out, code := run("irqswitchdx", "-icount", "shift=0")

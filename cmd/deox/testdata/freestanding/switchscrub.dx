@@ -16,6 +16,22 @@ import "ffi"
 import "runtime"
 import "volatile"
 
+// What a failing run says of where things are (diag lines, which the
+// test leaves out of what it compares): the scrub's mark after the
+// pattern is written and after the worker ran, the pattern's lowest
+// and highest address, the stack pointer where the control probe and
+// the final probe look from, and the floor under which the scrub does
+// not wipe.
+extern "c" fn dx_scrub_slot() -> *mut u32
+extern "c" fn dx_scrub_floor(sp: u32) -> u32
+
+let mut d_mark_chain = 0
+let mut d_mark_worker = 0
+let mut d_stain = 0
+let mut d_bottom_sp = 0
+let mut d_run_sp = 0
+let mut d_floor = 0
+
 /// What is saved of a context that is not running. amd64: rsp, rbx,
 /// rbp, r12 to r15. arm64: x19 to x28, x29, x30, sp, d8 to d15.
 /// riscv64: ra, sp, s0 to s11, fs0 to fs11. The 32-bit ones keep
@@ -317,6 +333,7 @@ fn chain(s: u64) -> Secret[u64] {
     r = u64.wrapping_mul(r, 0xff51afd7ed558ccd) ^ k0
     // The pattern, under this frame: the scrub's mark (stain_deep).
     stained = stain_deep(s & 0xffff)
+    unsafe { d_mark_chain = *dx_scrub_slot() as int }
     return r
 }
 
@@ -342,6 +359,7 @@ fn small(s: u64) -> u64 {
     let mut x: u64 = 0
     unsafe {
         let base = ffi.address(&m[0])
+        d_stain = base
         for i in 0..32 { volatile.write(ffi.ptr_at[u64](base + i * 8), 0xC0FFEE0000000000 | seed) }
         for i in 0..32 { x ^= volatile.read(ffi.ptr_at[u64](base + i * 8)) + i as u64 }
     }
@@ -371,8 +389,10 @@ fn to_worker() {
 /// worker runs before anything is wiped.
 fn bottom(s: u64) -> Secret[u64] {
     let r = chain(s)
+    unsafe { d_bottom_sp = stack_pointer() as int }
     seen_before = probe(s, 4096)
     to_worker()
+    unsafe { d_mark_worker = *dx_scrub_slot() as int }
     return r
 }
 
@@ -410,6 +430,10 @@ fn derive(s: u64) -> u64 {
 
 fn run(s: u64, holds: bool) -> int {
     worker_holds = holds
+    unsafe {
+        d_run_sp = stack_pointer() as int
+        d_floor = dx_scrub_floor(stack_pointer()) as int
+    }
     discard derive(s)
     return probe(s, 26624)
 }
@@ -421,7 +445,9 @@ fn main() {
         work_rt = runtime.stack_context(ffi.address(&stack[0]), 8192 * 8)
     }
     let quiet = run(0x0123456789abcdef, false)
+    println(f"diag quiet: mark after chain {d_mark_chain:x}, after worker {d_mark_worker:x}, stain {d_stain:x}..{d_stain + 256:x}, bottom sp {d_bottom_sp:x}, run sp {d_run_sp:x}, floor {d_floor:x}")
     let busy = run(0x0fedcba987654321, true)
+    println(f"diag busy: mark after chain {d_mark_chain:x}, after worker {d_mark_worker:x}, stain {d_stain:x}..{d_stain + 256:x}, bottom sp {d_bottom_sp:x}, run sp {d_run_sp:x}, floor {d_floor:x}")
     println(f"control: the probe sees {seen_before} words of the stain before any wipe")
     println(f"words of the deepest frame left unwiped: {quiet} when the worker holds no secret, {busy} when it holds one")
 }
