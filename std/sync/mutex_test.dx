@@ -124,50 +124,6 @@ fn copy_names(names: Mutex[List[string]], rounds: int, done: WaitGroup) {
     }
 }
 
-interface Named {
-    fn name() -> string
-}
-
-struct Person { first: string, last: string }
-
-// A copy of a string the box holds, which counts it.
-fn (p: Person) name() -> string => p.first
-
-fn write_people(people: Mutex[List[Named]], rounds: int, done: WaitGroup) {
-    for i in 0..rounds {
-        // An interface over strings made by this task, which others copy out.
-        let p: Named = Person{ first: f"person number {i}", last: f"made by the writer {i}" }
-        people.lock(fn(l) {
-            l.push(p.copy())
-            if l.len() > 8 { discard l.remove(0) }
-        })
-    }
-    done.done()
-}
-
-fn copy_people(people: Mutex[List[Named]], rounds: int, done: WaitGroup) {
-    for _ in 0..rounds {
-        // Copied out under the lock, read and dropped outside it.
-        let got = people.get(fn(l) -> List[Named] { return l.copy() })
-        for p in got {
-            let n = p.name()
-            assert(n.len() > 0, "a name")
-        }
-    }
-    done.done()
-}
-
-// What an interface value left in a lock holds is counted by every task
-// that copies it out: the counts inside its box are atomic too, or the
-// tasks' updates race and a string is freed while a copy holds it.
-@test fn interfaces_left_in_a_lock_are_shared() {
-    let people = mutex([Named][])
-    let done = wait_group()
-    done.add(5)
-    with s = task.scope() {
-        s.start(fn() { write_people(people.copy(), 20000, done.copy()); return Ok })
-        for _ in 0..4 { s.start(fn() { copy_people(people.copy(), 20000, done.copy()); return Ok }) }
-        done.wait()
-        s.wait() or panic("the tasks failed")
-    }
-}
+// A List of interface values in a lock was shareable whatever it held,
+// and its boxes reached from several tasks: refused since #1504,
+// internal/checker/testdata/err/shareelems.dx.

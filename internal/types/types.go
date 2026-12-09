@@ -1570,6 +1570,21 @@ func isShareable(t Type, seen map[*Named]bool) bool {
 			return true
 		}
 		seen[x] = true
+		if _, opaque := x.Underlying().(*Opaque); opaque {
+			// A builtin collection, List[T] or Map[K, V], holds its
+			// arguments: it crosses a task only when they do (#1504).
+			// A struct's own fields decide for it, below, so a type
+			// parameter no field holds, ffi.Handle[T]'s, does not.
+			for _, a := range x.Args {
+				switch a.(type) {
+				case *ConstValue, *UnitArg:
+					continue
+				}
+				if !isShareable(a, seen) {
+					return false
+				}
+			}
+		}
 		if x.Attrs["shareable"] {
 			return true
 		}
