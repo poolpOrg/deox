@@ -625,7 +625,8 @@ Status: steps 1 to 3 of "How it would be built" below are done: the
 runtime's operation, std's declaration, the tests of a compiled second
 context and of a panic's cleanups with two contexts, and two compiled
 contexts switched by a timer's interrupt ("Preemption", below), on the
-Cortex-M33 and riscv32 boards. Steps 4 to 6 are not built yet.
+Cortex-M33 and riscv32 boards. Step 5 is done too: the floating-point
+registers in an entry (docs/asm.md). Steps 4 and 6 are not built yet.
 
 docs/asm.md's "A whole function in assembly" (#963) lets a program
 switch stacks: a context switch is an `extern "c"` function written in
@@ -880,8 +881,8 @@ registers, and the entry saves those the convention lets a function
 change: the boot test's three entries do (`fxsave` on amd64, `q0` to
 `q7` and `q16` to `q31` on arm64, `ft0` to `ft11` and `fa0` to `fa7`
 on riscv64). A switch between contexts saves the ones a function
-keeps as well; the step-5 switches on the Cortex-M and on riscv32 do
-not, their contexts using no float.
+keeps as well: irqswitchfp's PendSV on the M33 does (step 5);
+riscv32's targets are soft float, with no such registers.
 
 Recommended: this stays the author's, and the compiler adds nothing,
 which is what a function written in assembly is. What is owed is the
@@ -921,8 +922,13 @@ does not.
    there.
 4. **Secrets.** A context that holds a `Secret` across a switch: the
    scrub wipes its own stack and not the other's.
-5. **The float recipe**, per architecture, and its test, on the
-   machines that have a unit: the boot kernels and the M33.
+5. **The float recipe**, per architecture, and its test. *Done.*
+   docs/asm.md, "Floating point in an entry": the M33's PendSV keeps
+   `s16` to `s31` where the return word says the context used the
+   unit; riscv32's targets are soft float, with nothing more to save;
+   the boot kernels' entries already save theirs. irqswitchfp: two
+   contexts computing in floats, switched by the timer, on the M33
+   under both backends, wrong without the saving.
 6. **The docs**: this section's status, "Stacks" above, docs/asm.md's
    limits, and the systems persona's "not yet" line.
 

@@ -232,6 +232,22 @@ export function apply_ops(mount, view) {
       default: throw new Error(`ui: an operation ${op} the applier does not know, at byte ${i - 1}`);
     }
   }
+  for (const [id, act] of elementActs.splice(0)) {
+    const e = document.getElementById(id);
+    if (e) act === 2 ? e.focus() : act === 3 ? e.blur() : e.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+}
+
+// What ui.focus (2), ui.blur (3) and ui.scroll_into_view (4) ask of
+// the element whose id is id, done in order once the next patch is
+// applied, so that the update's own elements are there. An id that is
+// not is passed over. One list for the page: two components each
+// started with ui.start share it, and the first patch either applies
+// does what both asked, by id in the whole document.
+const elementActs = [];
+
+export function element_after_patch(id, act) {
+  elementActs.push([id, act]);
 }
 
 // The page's events for the loop of run_wasi.dx. A listener does here
