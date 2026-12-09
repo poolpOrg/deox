@@ -1477,7 +1477,7 @@ task-clock.
 **What #1381 gained.** Between whole turns, 1.15 to 1.8 times on both
 backends: AES-128 `seal_to` at 511 bytes from 880 to 525 cycles on C,
 at 1400 from 943 to 697. At 64 bytes, a message the tail does not
-take, nothing moves.
+take, the figures move by 3.2% at most.
 
 **What is still left.**
 - **From 300 to 1400 bytes:** AES-128 `seal_to` is 1.12 to 1.36 times
@@ -1493,14 +1493,15 @@ take, nothing moves.
   and `open_to` by 5 to 16%, AES-256's by 1 to 10%. On C, AES-128
   `open` goes from 3,520 to 4,023 cycles at 16 KiB (+14%) and from
   209,045 to 235,484 at 1 MiB (+13%). These lengths are whole turns,
-  so it is open512 itself. Its instructions a call grow 3% (11,833 to
-  12,191 at 16 KiB on C), and its stores of vector registers to the
-  stack go from 24 to 63 in the object. The likely cause is the copies
-  of the keys and powers, kept in memory now that the wipes take their
-  addresses; that is not yet confirmed. Seal at those lengths moves by
-  4% or less. The exception is AES-128 `seal` at 1 MiB on LLVM, from
-  192,096 to 215,216, where `seal_to` goes from 192,022 to 190,285.
-  That is not explained yet.
+  so it is open512 itself (#1459). Its turn loop has about as many
+  instructions and vector loads as before (372 and 74 before, 362 and 73
+  after, on C), but 48 of the loads now read its own frame, where 25
+  did: the copies of the keys and powers that #1381 made. Built without
+  the wipes, the loop is the same, so the wipes are not the cause.
+  Whether those loads are what costs more, and why, is not yet known
+  (#1459). Seal at those lengths moves by 4% or less. The exception is
+  AES-128 `seal` at 1 MiB on LLVM, from 192,096 to 215,216, where
+  `seal_to` goes from 192,022 to 190,285. That is not explained yet.
 
 ## Open questions
 
