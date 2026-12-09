@@ -11,7 +11,8 @@ import (
 // TestSanitizersReachTheIR holds both backends' test binaries to the
 // sanitizers in $DEOX_CFLAGS: a write one byte past a local and a write
 // after free under -fsanitize=address, and two tasks writing one word
-// with no lock under -fsanitize=thread, each in the package's own code,
+// with no lock under -fsanitize=thread, at the same time on two threads
+// (testdata/sanrace waits until both run), each in the package's own code,
 // are reported on the C backend and on the LLVM one. The LLVM
 // backend's functions are IR, which clang instruments only where their
 // attributes ask for it; without internal/irharden's attributes on it
@@ -42,6 +43,9 @@ func TestSanitizersReachTheIR(t *testing.T) {
 						t.Skipf("no runtime for %s here: %v", c.flags, err)
 					}
 					t.Fatalf("%v\n%s", err, out.String())
+				}
+				if strings.Contains(out.String(), "never ran at the same time") {
+					t.Fatalf("under %s on %s: the two tasks ran in turn, on one worker, and in turn they cannot race; the test needs two:\n%s", c.flags, backend, out.String())
 				}
 				if res.Failed != 1 || !strings.Contains(out.String(), c.want) {
 					t.Errorf("under %s on %s: want the test failed with %q:\n%s", c.flags, backend, c.want, out.String())

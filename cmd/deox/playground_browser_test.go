@@ -125,8 +125,19 @@ func TestPlaygroundPage(t *testing.T) {
 	for probe, answer := range got.Probes {
 		t.Logf("%s: %s", probe, answer)
 	}
-	if got.Probes["fetch"] != "failed" {
-		t.Errorf("fetch of an absolute address: %q", got.Probes["fetch"])
+	// The frame's fetch answers from the program's files and refuses
+	// the rest; no request leaves it either way (the log below).
+	for probe, want := range map[string]string{
+		"fetch": "answered 404",
+		"fetch, the program's file by its absolute address": "answered 200 hello from the server",
+		"fetch, dot segments":                               "answered 404",
+		"fetch, encoded dot segments":                       "answered 404",
+		"fetch, userinfo":                                   "failed",
+		"fetch, another host":                               "failed",
+	} {
+		if got.Probes[probe] != want {
+			t.Errorf("%s: %q, want %q", probe, got.Probes[probe], want)
+		}
 	}
 	if got.Probes["inline script"] != "did not run" {
 		t.Errorf("an inline script without the nonce: %q", got.Probes["inline script"])
@@ -138,7 +149,7 @@ func TestPlaygroundPage(t *testing.T) {
 		t.Errorf("after the form post the frame shows %q", got.Probes["frame after"])
 	}
 	log := srvLog.String()
-	for _, path := range []string{"probe-xhr", "probe-fetch", "probe-img", "probe-form", "probe-top", "probe-link"} {
+	for _, path := range []string{"probe-xhr", "probe-fetch", "probe-dots", "probe-encdots", "probe-userinfo", "probe-img", "probe-form", "probe-top", "probe-link"} {
 		if strings.Contains(log, "/api/"+path) {
 			t.Errorf("the frame reached the service at /api/%s", path)
 		}
@@ -375,14 +386,26 @@ func drivePlayground(t *testing.T, chrome, profile, url, service string) (playgr
 
 	// The probes, from the program's world, at the service's address.
 	at := func(path string) string { return fmt.Sprintf("%q", service+"/api/"+path) }
+	// What a fetch from the program's world came to: "failed", or
+	// "answered" with the status, and the text of a 200.
+	const fetchProbe = `((u) => fetch(u).then(async (r) => "answered " + r.status + (r.status === 200 ? " " + (await r.text()).trim() : ""), () => "failed"))`
 	seen.Probes = map[string]string{
-		"xhr":           eval(ctx, `new Promise((r) => { const x = new XMLHttpRequest(); x.open("GET", `+at("probe-xhr")+`); x.onload = () => r("loaded " + x.status); x.onerror = () => r("failed"); try { x.send() } catch (e) { r("threw " + e.name) } })`),
-		"fetch":         eval(ctx, `fetch(`+at("probe-fetch")+`).then(() => "answered", () => "failed")`),
-		"inline script": eval(ctx, `(() => { const s = document.createElement("script"); s.textContent = "window.ranInline = true"; document.body.append(s); return window.ranInline === true ? "ran" : "did not run" })()`),
-		"img":           eval(ctx, `new Promise((r) => { const i = new Image(); i.onload = () => r("loaded"); i.onerror = () => r("failed"); i.src = `+at("probe-img")+`; setTimeout(() => r("neither"), 5000) })`),
-		"form":          eval(ctx, `(() => { const f = document.createElement("form"); f.method = "post"; f.action = `+at("probe-form")+`; document.body.append(f); try { f.submit(); return "submitted" } catch (e) { return e.name } })()`),
-		"top":           eval(ctx, `(() => { try { window.top.location = `+at("probe-top")+`; return "assigned" } catch (e) { return e.name } })()`),
-		"link":          eval(ctx, `(() => { const a = document.createElement("a"); a.href = `+at("probe-link")+`; a.target = "_top"; document.body.append(a); a.click(); return "clicked" })()`),
+		"xhr":   eval(ctx, `new Promise((r) => { const x = new XMLHttpRequest(); x.open("GET", `+at("probe-xhr")+`); x.onload = () => r("loaded " + x.status); x.onerror = () => r("failed"); try { x.send() } catch (e) { r("threw " + e.name) } })`),
+		"fetch": eval(ctx, fetchProbe+`(`+at("probe-fetch")+`)`),
+		// std/web makes a relative path absolute against the page's
+		// address, the playground's: under its directory, at its origin,
+		// with no userinfo, it is the program's file again; any other
+		// address is refused.
+		"fetch, the program's file by its absolute address": eval(ctx, fetchProbe+`(`+fmt.Sprintf("%q", service+"/greeting.txt")+`)`),
+		"fetch, dot segments":                               eval(ctx, fetchProbe+`(`+fmt.Sprintf("%q", service+"/x/../api/probe-dots")+`)`),
+		"fetch, encoded dot segments":                       eval(ctx, fetchProbe+`(`+fmt.Sprintf("%q", service+"/x/%2e%2e/api/probe-encdots")+`)`),
+		"fetch, userinfo":                                   eval(ctx, fetchProbe+`(`+fmt.Sprintf("%q", strings.Replace(service, "://", "://user:pw@", 1)+"/api/probe-userinfo")+`)`),
+		"fetch, another host":                               eval(ctx, fetchProbe+`("http://example.invalid/api/probe-other")`),
+		"inline script":                                     eval(ctx, `(() => { const s = document.createElement("script"); s.textContent = "window.ranInline = true"; document.body.append(s); return window.ranInline === true ? "ran" : "did not run" })()`),
+		"img":                                               eval(ctx, `new Promise((r) => { const i = new Image(); i.onload = () => r("loaded"); i.onerror = () => r("failed"); i.src = `+at("probe-img")+`; setTimeout(() => r("neither"), 5000) })`),
+		"form":                                              eval(ctx, `(() => { const f = document.createElement("form"); f.method = "post"; f.action = `+at("probe-form")+`; document.body.append(f); try { f.submit(); return "submitted" } catch (e) { return e.name } })()`),
+		"top":                                               eval(ctx, `(() => { try { window.top.location = `+at("probe-top")+`; return "assigned" } catch (e) { return e.name } })()`),
+		"link":                                              eval(ctx, `(() => { const a = document.createElement("a"); a.href = `+at("probe-link")+`; a.target = "_top"; document.body.append(a); a.click(); return "clicked" })()`),
 	}
 	time.Sleep(time.Second)
 	seen.Probes["page after"] = eval(0, `location.pathname === "/playground.html" ? "the playground" : location.href`)
