@@ -108,6 +108,8 @@ fn (s: Site) handle(req: http.Request) -> http.Response {
     if p == "/same" { return http.redirect(302, "/auth") }
     if p == "/to-other" { return http.redirect(302, s.other + "/auth") }
     if p == "/to-plain-auth" { return http.redirect(302, s.plain + "/auth") }
+    // A Location that names a user and a fragment, to /auth.
+    if p == "/to-user" { return http.redirect(302, f"//ann:hunter2@{req.headers.get("host") or "?"}/auth#top") }
     if p == "/loop" { return http.redirect(301, "/loop") }
     return http.response(404, f"no {p}")
 }
@@ -166,6 +168,11 @@ fn start_mute(g: task.Group, l: net.Listener, stop: chan ()) {
     // user and password, never sent, and the fragment.
     let named = c.get(f"https://ann:hunter2@localhost:{port}/#top")?
     assert(named.url == base + "/", named.url)
+    // Redirected to a Location with a user, a password and a fragment:
+    // the hop sends no Authorization made of them, and url has none.
+    let hopped_user = c.get(base + "/to-user")?
+    assert(hopped_user.body == "-|-", f"the hop sent {hopped_user.body}")
+    assert(hopped_user.url == base + "/auth", hopped_user.url)
     let by_ip = c.get(f"https://127.0.0.1:{port}/")?
     assert(by_ip.body == "secure hello", "the address is in the certificate too")
     let posted = c.post(base + "/echo", "application/json", "{\"a\":1}")?
