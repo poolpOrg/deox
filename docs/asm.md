@@ -1635,19 +1635,18 @@ Each step is one pull request, with its tests.
    kernel's author would meet next, the two limits found while
    building this, which #1057 is about:
    - **Two contexts of compiled deox code are not switched by this
-     alone.** Compiled code checks its stack against a limit the
-     runtime holds, one for the program on a freestanding target, so a
-     context on a stack of the program's own stops with "stack
-     overflow" where a board sets that limit. The tests' second
-     context is written in assembly for that reason. A kernel's tasks
-     need the limit switched with the stack: a hook of the runtime's,
-     not a matter of syntax.
-   - **An entry saves what its template saves.** The compiler adds
-     nothing to a function written in assembly, so the floating-point
-     and vector registers are the author's to save where the handler
-     is compiled code; the boot test's entries do, and the Cortex-M
-     and RISC-V switches of step 5 do not, their contexts computing
-     with no float.
+     alone.** *Since #1057, they are:* `runtime.dx_context_switch`
+     switches the stack's limit, the cleanups, the cell and drop lists
+     and the secret scrub's mark with the stack (docs/freestanding.md,
+     "Contexts: what follows a stack"), and irqswitchdx switches two
+     compiled contexts by a timer's interrupt on the M33 and riscv32.
+   - **An entry saves what its template saves.** It still does, and the
+     floating-point registers are the author's to save where the
+     handler is compiled code: "Floating point in an entry", above,
+     says what per architecture, and irqswitchfp tests the M33's.
+   What a kernel's author meets next, preemption tested on two
+   architectures, no ready-made switch per architecture, and counts of
+   values shared between contexts that are not atomic, is #1455.
 
 ### Choices for the user
 

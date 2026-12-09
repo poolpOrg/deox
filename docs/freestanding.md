@@ -621,13 +621,15 @@ The steps, after the first three of the freestanding build:
 
 ## Contexts: what follows a stack (#1057)
 
-Status: steps 1 to 5 of "How it would be built" below are done: the
-runtime's operation, std's declaration, the tests of a compiled second
-context and of a panic's cleanups with two contexts, two compiled
-contexts switched by a timer's interrupt ("Preemption", below), a
-secret's scrub across a switch ("The scrub's mark"), and the
-floating-point registers in an entry (docs/asm.md), on the Cortex-M33
-and riscv32 boards. Step 6 is not built yet.
+Status: built (#1057). Every step of "How it would be built" below is
+done: the runtime's operation, std's declaration, the tests of a
+compiled second context and of a panic's cleanups with two contexts,
+two compiled contexts switched by a timer's interrupt ("Preemption",
+below), a secret's scrub across a switch ("The scrub's mark"), the
+floating-point registers in an entry (docs/asm.md), and these docs, on
+the Cortex-M33 and riscv32 boards. What a kernel's contexts still lack
+is #1455: preemption on the other architectures, a ready-made switch
+per architecture, and counts of values shared between contexts.
 
 docs/asm.md's "A whole function in assembly" (#963) lets a program
 switch stacks: a context switch is an `extern "c"` function written in
@@ -939,7 +941,8 @@ does not.
    contexts computing in floats, switched by the timer, on the M33
    under both backends, wrong without the saving.
 6. **The docs**: this section's status, "Stacks" above, docs/asm.md's
-   limits, and the systems persona's "not yet" line.
+   limits, and the systems persona's "not yet" line. *Done.* The
+   persona's line names what is left, #1455.
 
 ### Choices for the user
 
