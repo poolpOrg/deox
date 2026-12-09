@@ -111,7 +111,9 @@ caller goes on from with gcm. Elsewhere it does nothing.</p>
 <h3 id="open"><a href="#open">fn open</a></h3>
 <pre>pub fn open(k: ref <a href="#Keys">Keys</a>, p: ref <a href="#Powers">Powers</a>, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -&gt; int</pre>
 <p>seal&#39;s counterpart for opening: data is the ciphertext, which is
-folded into y, and its plaintext is appended to out.</p>
+folded into y, and its plaintext is appended to out, which must have
+room reserved for the whole turns of data: the 512-bit kernel writes
+them in place (std/internal/strbuf) and panics where out has not.</p>
 <h3 id="tail"><a href="#tail">fn tail</a></h3>
 <pre>pub fn tail(k: ref <a href="#Keys">Keys</a>, p: ref <a href="#Powers">Powers</a>, hi: u64, lo: u64, y: mut [2]u64, data: string, at: int, out: mut string, seal: bool) -&gt; int</pre>
 <p>The rest of a message from at on, its last 1 to 511 bytes after

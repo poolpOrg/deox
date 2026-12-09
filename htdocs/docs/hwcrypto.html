@@ -1572,9 +1572,12 @@ with the wipes of the keys and powers alone (3,712 and 217,648); the
 LLVM build follows the same order. These were timed on 2026-12-09
 under the same gate, the minimum of five at a load of 2.3 to 3.6. Why
 is in the next paragraph (#1459). Seal at those lengths moves by 4% or
-less. The exception is AES-128 <code>seal</code> at 1 MiB on LLVM, from 192,096
-to 215,216, where <code>seal_to</code> goes from 192,022 to 190,285. That is not
-explained yet.</p>
+less. The exception was AES-128 <code>seal</code> at 1 MiB on LLVM, from 192,096
+to 215,216, where <code>seal_to</code> goes from 192,022 to 190,285. It is
+#1381's merge build's alone: over ten runs it took about 192k twice
+and about 215k eight times, while #1381's parent and main took 190k to
+195k every time, with no page fault and fewer instructions; where the
+new 1 MiB string lands is the likely cause, not checked (#1459).</p>
 <p><strong>Why, and what was done (#1459).</strong> The wipe of open512's block at its
 return kept the block alive, so each turn's plaintext was stored into
 it and loaded back to be copied into out: a 16 KiB open made 1,032
@@ -1594,7 +1597,7 @@ at a load of 1.6 to 2.0):</p>
 <tr><td><code>open_to</code> 16 KiB</td><td style="text-align:right">3,794</td><td style="text-align:right">3,604 (−5%)</td><td style="text-align:right">3,398</td><td style="text-align:right">3,563 (+5%)</td></tr>
 <tr><td><code>open</code> 1 MiB</td><td style="text-align:right">235,698</td><td style="text-align:right">202,575 (−14%)</td><td style="text-align:right">202,932</td><td style="text-align:right">212,468 (+5%)</td></tr>
 <tr><td><code>open_to</code> 64</td><td style="text-align:right">264</td><td style="text-align:right">264</td><td style="text-align:right">197</td><td style="text-align:right">196</td></tr>
-<tr><td><code>open_to</code> 511</td><td style="text-align:right">598</td><td style="text-align:right">571 (−4%)</td><td style="text-align:right">571</td><td style="text-align:right">553 (−3%)</td></tr>
+<tr><td><code>open_to</code> 511</td><td style="text-align:right">598</td><td style="text-align:right">571 (−4.5%)</td><td style="text-align:right">571</td><td style="text-align:right">553 (−3%)</td></tr>
 <tr><td><code>open_to</code> 1400</td><td style="text-align:right">794</td><td style="text-align:right">739 (−7%)</td><td style="text-align:right">748</td><td style="text-align:right">709 (−5%)</td></tr>
 <tr><td><code>seal_to</code> 1400</td><td style="text-align:right">714</td><td style="text-align:right">777 (+9%)</td><td style="text-align:right">751</td><td style="text-align:right">753</td></tr>
 </tbody>
@@ -1603,11 +1606,37 @@ at a load of 1.6 to 2.0):</p>
 both builds, and tail512 and gcm128 the same instructions moved by
 0x140. Its +9% is placement alone, and bounds what a figure here can
 move without the code changing; it does not make LLVM's +3 to +5% at
-whole turns nothing. Nor does this get back to before #1381 at 16 KiB
-(3,528 on C): extending out by push_repeat writes the 512 bytes as
-zeros before the vectors overwrite them, about 9 cycles a turn, and
-std has no way to extend a string without writing it. #1459 stays open
-for that.</p>
+whole turns nothing. Nor did this get back to before #1381 at 16 KiB
+(3,528 on C): extending out by push_repeat wrote the 512 bytes as
+zeros before the vectors overwrote them, about 9 cycles a turn. The
+next paragraph removes that.</p>
+<p><strong>Without the zero fill (#1459, std/internal/strbuf).</strong> A kernel of
+the standard library now writes past a string's length in place:
+<code>strbuf.room(s, n)</code> gives the address of n bytes of s's own buffer
+past its length, never growing s, and <code>strbuf.commit(s, r, k)</code> makes k
+of them s's, refusing more than room gave or a string that moved.
+open512 takes room for all its turns before its loop and commits after
+it, so no byte is written twice. Measured again after the machine's
+upgrade of the same day (glibc 2.44), so not against the tables above:
+#1381's parent, main and open512 with room, all built there, the
+minimum of five at a load of 5.0 to 5.4:</p>
+<table>
+<thead>
+<tr><th>AES-128, cycles a call</th><th style="text-align:right">C, before #1381</th><th style="text-align:right">C, main</th><th style="text-align:right">C, room</th><th style="text-align:right">LLVM, before #1381</th><th style="text-align:right">LLVM, main</th><th style="text-align:right">LLVM, room</th></tr>
+</thead>
+<tbody>
+<tr><td><code>open</code> 16 KiB</td><td style="text-align:right">3,542</td><td style="text-align:right">3,841</td><td style="text-align:right">3,595</td><td style="text-align:right">3,417</td><td style="text-align:right">3,709</td><td style="text-align:right">3,525</td></tr>
+<tr><td><code>open_to</code> 16 KiB</td><td style="text-align:right">3,403</td><td style="text-align:right">3,624</td><td style="text-align:right">3,393</td><td style="text-align:right">3,303</td><td style="text-align:right">3,703</td><td style="text-align:right">3,389</td></tr>
+<tr><td><code>open</code> 1 MiB</td><td style="text-align:right">205,436</td><td style="text-align:right">203,283</td><td style="text-align:right">189,798</td><td style="text-align:right">193,862</td><td style="text-align:right">212,198</td><td style="text-align:right">194,074</td></tr>
+<tr><td><code>open_to</code> 1400</td><td style="text-align:right">980</td><td style="text-align:right">749</td><td style="text-align:right">781</td><td style="text-align:right">948</td><td style="text-align:right">856</td><td style="text-align:right">736</td></tr>
+</tbody>
+</table>
+<p>Whole turns are back within 3.2% of before #1381 on both backends, and
+1 MiB on C is 7.6% under it; 1400 bytes keeps #1381's gain. Against
+main alone, at a load of 5.6 to 6.0, <code>open</code> and <code>open_to</code> at 16 KiB
+and 1 MiB are 4.9 to 8.1% faster on both backends, 511 bytes is within
+1%, and 1400 bytes is +4.3% on C and −14% on LLVM, inside the 9% that
+placement alone moved above.</p>
 </li>
 </ul>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
