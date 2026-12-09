@@ -9,7 +9,13 @@
 // It reads the source as JavaScript's lexer does as far as comments
 // need: a string, a template (with the code in its ${ }), a regular
 // expression's literal, and its class [...], hold no comment, and a /
-// is a division or a literal by what comes before it.
+// is a division or a literal by what comes before it: a literal after
+// an operator, a keyword such as return, or the ) of an if's, a
+// while's, a for's or a with's condition; a division after a name, a
+// number, a string, a ] or another ). A literal where JavaScript reads
+// one after a ] or a name (none does in what deox serves) would be read
+// as a division, and a // in its class taken for a comment: the served
+// files are checked by node after stripping (TestStripServedFiles).
 package jsstrip
 
 import "strings"
@@ -37,11 +43,19 @@ type stripper struct {
 	// followed by a division, anything else by a literal.
 	lastValue bool
 	lastWord  string
+	// For each ( open, whether a keyword whose condition it holds came
+	// before it (if, while, for, with): after its ), a / begins a
+	// literal, as in `if (x) /re/.test(s)`, and does not divide.
+	parens []bool
 	// The output lines that held a comment and nothing else once it is
 	// gone, by their index.
 	emptied map[int]bool
 	line    int
 }
+
+// The words whose ( holds a condition, after whose ) a statement
+// begins.
+var condWords = map[string]bool{"if": true, "while": true, "for": true, "with": true}
 
 // The words after which a / begins a literal, though they are names.
 var beforeLiteral = map[string]bool{
@@ -133,8 +147,25 @@ func (s *stripper) run() {
 			s.i++
 			// A block's end: a / after it begins a literal.
 			s.setOther()
-		case c == ')' || c == ']':
-			s.emit(string(c))
+		case c == '(':
+			s.parens = append(s.parens, condWords[s.lastWord])
+			s.emit("(")
+			s.i++
+			s.setOther()
+		case c == ')':
+			cond := false
+			if n := len(s.parens); n > 0 {
+				cond, s.parens = s.parens[n-1], s.parens[:n-1]
+			}
+			s.emit(")")
+			s.i++
+			if cond {
+				s.setOther()
+			} else {
+				s.setValue("")
+			}
+		case c == ']':
+			s.emit("]")
 			s.i++
 			s.setValue("")
 		case isWord(c):

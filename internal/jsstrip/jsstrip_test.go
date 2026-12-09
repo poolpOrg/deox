@@ -30,6 +30,9 @@ func TestStrip(t *testing.T) {
 		{"a division", "const h = a / 2 / b; // half\n", "const h = a / 2 / b;\n"},
 		{"a division after a call", "f(x) / g(y) // ratio\n", "f(x) / g(y)\n"},
 		{"the last line", "f(); // end", "f();"},
+		{"a literal after an if's condition", "if (x) /[//]/.test(s); // y\n", "if (x) /[//]/.test(s);\n"},
+		{"a literal after a while's", "while (f(a)) /a\\/b/.exec(s); // z\n", "while (f(a)) /a\\/b/.exec(s);\n"},
+		{"a division after a call's parens", "g(f(a)) / 2 // h\n", "g(f(a)) / 2\n"},
 	} {
 		if got := Strip(c.in); got != c.want {
 			t.Errorf("%s: Strip(%q) is %q, want %q", c.name, c.in, got, c.want)

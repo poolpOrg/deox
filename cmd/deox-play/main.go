@@ -887,7 +887,7 @@ func (s *server) hostJS(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
-	io.Copy(w, strings.NewReader(jsstrip.Strip(cgen.WebHost())))
+	w.Write(s.js["deox_host.js"])
 }
 
 // testsJS is GET /api/deox_test.js: what runs a module of tests in the
@@ -900,7 +900,7 @@ func (s *server) testsJS(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
-	io.Copy(w, strings.NewReader(jsstrip.Strip(cgen.WebTests())))
+	w.Write(s.js["deox_test.js"])
 }
 
 // health is GET /api/health, for whatever watches the service: "ok",
