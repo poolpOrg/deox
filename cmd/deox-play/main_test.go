@@ -538,8 +538,9 @@ func TestHealthDisk(t *testing.T) {
 	}
 }
 
-// TestHealthSelfUpdate: the updater's self-update, its log of the
-// disk and its weekly count are stated, each only when its file says
+// TestHealthSelfUpdate: the updater's self-update, the commit setup.sh
+// last ran from (SETUP), its log of the disk and its weekly count are
+// stated, each only when its file says
 // something well formed.
 func TestHealthSelfUpdate(t *testing.T) {
 	dir := t.TempDir()
@@ -560,19 +561,20 @@ func TestHealthSelfUpdate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, word := range []string{"deploy_failed", "deploy_pinned", "free_mib_day_ago", "disk_report"} {
+	for _, word := range []string{"deploy_failed", "deploy_pinned", "free_mib_day_ago", "disk_report", "setup"} {
 		if body := get(); strings.Contains(body, word) {
 			t.Errorf("%s with no file: %q", word, body)
 		}
 	}
 	const c = "6b09f13b47dea39a768b56c72f79b5da5b9de827"
 	write("SELFUPDATE_FAILED", c+"\n")
+	write("SETUP", c+"\n")
 	write("PIN", "")
 	write("DISKREPORT", "old_kernels 2 var_log_mib 310\n")
 	now := time.Now().Unix()
 	write("DISKLOG", fmt.Sprintf("%d 4100\n%d 3900\n%d 3500\n", now-30*3600, now-24*3600, now-3600))
 	body := get()
-	for _, want := range []string{"\ndeploy_failed " + c + "\n", "\ndeploy_pinned\n", "\nfree_mib_day_ago 3900\n",
+	for _, want := range []string{"\ndeploy_failed " + c + "\n", "\nsetup " + c + "\n", "\ndeploy_pinned\n", "\nfree_mib_day_ago 3900\n",
 		"\ndisk_report old_kernels 2 var_log_mib 310\n"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in %q", strings.TrimSpace(want), body)
