@@ -1,0 +1,17 @@
+// A test whose process a signal ends, with nothing written: the runner
+// says how it died under its FAIL line (TestDiedOfSignal). A panic's
+// abort is not repeated under its message.
+import "ffi"
+import "volatile"
+
+@test fn faults() {
+    unsafe { volatile.write(ffi.ptr_at[u64](8), 1) }
+}
+
+@test fn panics() {
+    panic("on purpose")
+}
+
+@test fn passes() {
+    assert(1 + 1 == 2, "sum")
+}
