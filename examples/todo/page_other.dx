@@ -7,6 +7,4 @@
 
 fn save(text: string) -> Msg => Saved
 
-fn focus(id: string) -> Msg => Focused
-
 fn main() => println("this example is a web page: deox web -o site examples/todo, then serve site")

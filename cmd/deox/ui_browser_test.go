@@ -247,6 +247,24 @@ func TestUIDefaultsBrowser(t *testing.T) {
 	uiBrowsers(t, "uidefaults", filepath.Join("testdata", "uidefaults"), "", wantApp(want))
 }
 
+// TestUIFocusBrowser runs testdata/uifocus in each browser of
+// uiBrowsers (docs/web-events.md, step 3): ui.focus gives the focus to
+// a field the same update makes, ui.blur takes it, an id not in the
+// document is passed over, a batch's commands are done in order, and
+// ui.scroll_into_view scrolls a list to the row just added. The page's
+// task reads where the focus and the scroll are.
+func TestUIFocusBrowser(t *testing.T) {
+	uiBrowsers(t, "uifocus", filepath.Join("testdata", "uifocus"), "", func(t *testing.T, app, dom string) {
+		m := regexp.MustCompile(`<p id="report">([^<]*)</p>`).FindStringSubmatch(dom)
+		if m == nil {
+			t.Fatalf("the page gave no report:\n%s", dom)
+		}
+		if m[1] != "ok" {
+			t.Errorf("the page found: %s", m[1])
+		}
+	})
+}
+
 // TestUINestedBrowser runs testdata/uinested in each browser of
 // uiBrowsers (docs/components.md, step 5): a board of teams of
 // counters, three components each inside the other, a child's view

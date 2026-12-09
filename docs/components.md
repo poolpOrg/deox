@@ -228,7 +228,9 @@ Load => return ui.task(fn() => Loaded(r: web.get(url)))
 `ui.task(f)` runs `f` as a task and sends what it returns;
 `ui.after(ms, m)` sends `m` later, `ui.on_window(event, f)` sends
 `f()` each time the window has an event, `ui.batch(cmds)` runs
-several, and `ui.stop()` ends the loop. The closure waits and `update`
+several, `ui.focus(id)`, `ui.blur(id)` and `ui.scroll_into_view(id)` act
+on the element with that id once the next patch has made it, and
+`ui.stop()` ends the loop. The closure waits and `update`
 does not: a closure written as the argument of a parameter that keeps
 it is handed over, not called, and is not counted against the function
 that wrote it (docs/effects.md, "A closure that is handed over",
