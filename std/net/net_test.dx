@@ -291,6 +291,8 @@ fn refusal(addr: string) -> string {
             Err(e) => assert(e.message() == "Invalid argument", f"dial {addr}: {e.message()}")
         }
     }
+    // The one trailing dot a URL allows after an address.
+    assert(strings.starts_with(refusal("127.0.0.1.:0"), "listening on 127.0.0.1:"), f"127.0.0.1.: {refusal("127.0.0.1.:0")}")
     assert(strings.starts_with(refusal(":0"), "listening on 0.0.0.0:"), "an empty host is every interface")
     assert(strings.starts_with(refusal("127.0.0.1:"), "listening on 127.0.0.1:"), "an empty port is 0")
 }

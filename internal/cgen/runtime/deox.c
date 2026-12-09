@@ -5381,6 +5381,18 @@ static bool dx_ends_in_number(const char *host) {
 	return true;
 }
 
+/* A host that ends in a number (dx_ends_in_number) is an IPv4 address
+ * or malformed (#1457): EINVAL unless it is four decimal bytes, with
+ * the one trailing dot a URL allows taken off here, in place. 0 for
+ * any other host, which is a name. */
+static int dx_check_ipv4_literal(char *host) {
+	if (!dx_ends_in_number(host)) return 0;
+	size_t n = strlen(host);
+	if (n > 0 && host[n - 1] == '.') host[n - 1] = 0;
+	unsigned char b[4];
+	return inet_pton(AF_INET, host, b) == 1 ? 0 : EINVAL;
+}
+
 /* dx_resolve parses "host:port" into a socket address. An IPv6
  * address stands in brackets, "[::1]:80", as in a URL: without them
  * nothing says which colon ends the host, so a bare one is refused, and
@@ -5395,7 +5407,8 @@ static int dx_resolve_all(dx_string addr, struct addrinfo **out, dx_chan *stop) 
 	if (s == NULL) dx_panic_cstr("out of memory");
 	memcpy(s, dx_str_data(addr), addr.len);
 	s[addr.len] = 0;
-	const char *host, *port;
+	char *host;
+	const char *port;
 	bool v6 = s[0] == '[';
 	if (v6) {
 		char *end = strchr(s, ']');
@@ -5418,7 +5431,7 @@ static int dx_resolve_all(dx_string addr, struct addrinfo **out, dx_chan *stop) 
 			return EINVAL;
 		}
 		*colon = 0;
-		host = s[0] ? s : "0.0.0.0";
+		host = s[0] ? s : (char *)"0.0.0.0";
 		port = colon + 1;
 	}
 	size_t nd = strspn(port, "0123456789");
@@ -5427,16 +5440,13 @@ static int dx_resolve_all(dx_string addr, struct addrinfo **out, dx_chan *stop) 
 		return EINVAL;
 	}
 	if (port[0] == 0) port = "0";
-	if (!v6 && dx_ends_in_number(host)) {
-		/* An IPv4 address or nothing (#1457): no name ends in a
-		 * number, and the resolver's parse takes 1.2.3, 127.1 and
-		 * 0x7f.0.0.1 as inet_aton does; the address is the dotted
-		 * decimal of four bytes, and a lookup is never asked. */
-		unsigned char b[4];
-		if (inet_pton(AF_INET, host, b) != 1) {
-			free(s);
-			return EINVAL;
-		}
+	/* An IPv4 address or nothing: no name ends in a number, and the
+	 * resolver's parse takes 1.2.3, 127.1 and 0x7f.0.0.1 as inet_aton
+	 * does; the address is the dotted decimal of four bytes, and a
+	 * lookup is never asked. "0.0.0.0" is no buffer's, and passes. */
+	if (!v6 && s[0] != 0 && dx_check_ipv4_literal(host) != 0) {
+		free(s);
+		return EINVAL;
 	}
 	struct addrinfo hints = {0}, *res = NULL;
 	hints.ai_family = v6 ? AF_INET6 : AF_UNSPEC;
@@ -6289,7 +6299,8 @@ static int dx_sim_parse(dx_string addr, dx_simaddr *a) {
 	char s[300];
 	memcpy(s, dx_str_data(addr), addr.len);
 	s[addr.len] = 0;
-	const char *host, *port;
+	char *host;
+	const char *port;
 	bool v6 = s[0] == '[';
 	if (v6) {
 		char *end = strchr(s, ']');
@@ -6301,11 +6312,13 @@ static int dx_sim_parse(dx_string addr, dx_simaddr *a) {
 		char *colon = strrchr(s, ':');
 		if (colon == NULL || strchr(s, ':') != colon) return EINVAL;
 		*colon = 0;
-		host = s[0] ? s : "0.0.0.0";
+		host = s[0] ? s : (char *)"0.0.0.0";
 		port = colon + 1;
 	}
 	size_t nd = strspn(port, "0123456789");
 	if (port[nd] != 0 || nd > 5 || atoi(port) > 65535) return EINVAL;
+	/* As dx_resolve_all: a host that ends in a number is an address. */
+	if (!v6 && s[0] != 0 && dx_check_ipv4_literal(host) != 0) return EINVAL;
 	a->port = atoi(port);
 	unsigned char bin[16];
 	if (v6) {
