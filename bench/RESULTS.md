@@ -13,6 +13,45 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-09, a deep drop on a page defers instead of exhausting the engine's stack: +1 KB at most
+
+#1394 (#1377) made every drop of a heap object that can nest without
+a bound look at how deep it is, and stop recursing past that. On
+WebAssembly the stack a deep drop exhausts is the engine's own, which
+the program cannot see: before it, a chain of `wrap`s a million long
+trapped wasmtime with "call stack exhausted", and a page would have
+done the same in the browser. Now drops nested past 256 go through a
+list per task (`dx_drop_out`, deox_core.c), which costs a page:
+
+| | main | #1394 |
+|---|---|---|
+| uibench page, here, `app.wasm` with `gzip -9` | 133,414 | 134,366 (+952) |
+| uibench page, CI, gzipped | | 122,422 |
+
+The +952 is the list's code and the helpers it calls through, by
+function size before gzip:
+- `dx_drop_low` 820, `dx_drop_run` 589, `dx_drop_out` 474, and the two
+  adapters for an interface's and a closure's drop, 177 each. Asyncify
+  instruments each, as each calls a drop through a pointer and a drop
+  may park.
+- One helper per type for the drop of a List whose elements can nest,
+  about 2,500 for ui's types together (`ui.Attr`, `ui.Node`,
+  `ui.Cmd` and lists of closures). Main inlined that code where it was
+  dropped.
+
+The test is only on drops that can nest without a bound (`dropMayNest`,
+gen.go), which kept examples/todo's module under its budget (142,241
+in CI).
+
+#1423, below, landed first and brought the budget down to 117,600.
+Measured again on its merge with main (3637bea00), as TestWebPageBudget
+counts, gzipped by Go at its best compression: main's uibench page is
+113,923 bytes here and this change's 114,508, +585. CI's toolchain
+packed it larger before (the +952 above, and 122 bytes over the old
+budget), so the budget is main's 117,600 plus the larger of the two,
+rounded up to the hundred: 118,600. A follow-up folds the list's two
+functions into one and calls the adapters only on the deep path, and
+lowers the budget by what that recovers.
 ## 2026-12-09, a page's JavaScript without its comments: −4.7 KB
 
 `deox web` wrote the host, and the standard library's JavaScript a

@@ -1,0 +1,104 @@
+// A chain a million long, dropped by one statement, is gone when the
+// statement is done (#1377, TestDropCompletes): every link's drop has
+// run, the deferred ones too, and the lock a guard in its deepest link
+// held is released, read right after the statement, on a task and on
+// main.
+import "task"
+
+// How often the runtime's list of deferred drops grew past a task's own
+// storage, in the whole process (deox_core.c).
+extern "c" fn dx_drop_growths() -> u64
+
+/// The links dropped so far, and whether the deepest link's guard still
+/// holds its lock.
+let mut dropped = 0
+let mut locked = false
+
+struct Guard {
+    lock: bool
+}
+
+fn (g: own Guard) drop() {
+    dropped += 1
+    if g.lock { locked = false }
+}
+
+struct Link {
+    g: Guard
+    next: Option[ref Link]
+}
+
+// Builds the chain, its first link the deepest, holding the lock; the
+// chain is dropped when it goes out of scope here.
+fn build_and_drop(n: int) {
+    let mut head: Option[ref Link] = None
+    for i in 0..n { head = Some(ref Link{ g: Guard{ lock: i == 0 }, next: head }) }
+    locked = true
+    dropped = 0
+}
+
+// What is true right after the statement that dropped the chain.
+fn after(n: int) -> string {
+    build_and_drop(n)
+    if dropped != n { return f"{dropped} of {n} links dropped" }
+    if locked { return "the deepest link's lock is still held" }
+    return ""
+}
+
+@test fn a_chain_is_gone_when_its_statement_is_done_on_a_task() {
+    let g = task.group()
+    let out = chan string(1)
+    g.start(fn() { out <- after(1000000) })
+    let why = (<-out) or "no answer"
+    g.wait()
+    assert(why == "", why)
+}
+
+@test fn a_chain_is_gone_when_its_statement_is_done_on_main() {
+    let why = after(1000000)
+    assert(why == "", why)
+}
+
+// A chain's drop, however deep, defers one link at a time: the list
+// never grows past a task's own storage, so the drop path allocates
+// nothing (#1377).
+@test fn a_chain_a_million_deep_allocates_nothing_to_drop() {
+    let mut before: u64 = 0
+    unsafe { before = dx_drop_growths() }
+    let g = task.group()
+    let out = chan string(1)
+    g.start(fn() { out <- after(1000000) })
+    discard <-out
+    g.wait()
+    let mut grew: u64 = 0
+    unsafe { grew = dx_drop_growths() - before }
+    assert(grew == 0, f"the list of deferred drops grew {grew} times for a chain")
+}
+
+struct Tree {
+    l: Option[ref Tree]
+    r: Option[ref Tree]
+}
+
+// A tree a million deep down its left, a leaf box to the right of each
+// node: its drop defers, at the stack's low end, a right leaf per level
+// it is waiting under, which is where the list grows, by the depth
+// times the fan-out less one at most.
+fn deep_tree(n: int) -> int {
+    let mut t: Option[ref Tree] = None
+    for i in 0..n { t = Some(ref Tree{ l: t, r: Some(ref Tree{ l: None, r: None }) }) }
+    return n
+}
+
+@test fn a_deep_tree_may_grow_the_list() {
+    let mut before: u64 = 0
+    unsafe { before = dx_drop_growths() }
+    let g = task.group()
+    let out = chan int(1)
+    g.start(fn() { out <- deep_tree(1000000) })
+    discard <-out
+    g.wait()
+    let mut grew: u64 = 0
+    unsafe { grew = dx_drop_growths() - before }
+    assert(grew > 0, "a deep tree's drop never grew the list, so the count shows nothing")
+}

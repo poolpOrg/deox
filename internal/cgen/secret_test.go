@@ -591,7 +591,7 @@ func TestSecretWipe(t *testing.T) {
 	// The C of either backend: the list's drop and the channel's
 	// making, and the C backend's push; the LLVM backend's is IR.
 	containers := func(t *testing.T, c string, more ...string) {
-		for _, s := range append([]string{".cap * sizeof(dxt_Secret_u32));", "dx_chan_wiping(dx_chan_new(", "dx_rt_wipe(&(*v)->val, sizeof (*v)->val); dx_box_dead("}, more...) {
+		for _, s := range append([]string{"(dx_size)b * sizeof(dxt_Secret_u32));", "dx_chan_wiping(dx_chan_new(", "dx_rt_wipe(&p->val, sizeof p->val); dx_box_dead(&p->hdr);"}, more...) {
 			if !strings.Contains(c, s) {
 				t.Errorf("the C has no %s", s)
 			}
