@@ -1,0 +1,37 @@
+// scrublean: the public-key and AEAD packages of the standard library
+// called once each, on fixed keys so that it builds freestanding too,
+// for TestScrubLeanFrames, which compares the stack of every body that
+// holds a secret and goes without a scrub's mark (scrub.go, scrubLean)
+// with the frames the compilers give it.
+import "crypto/chacha20poly1305"
+import "crypto/ed25519"
+import "crypto/ed448"
+import "crypto/mlkem"
+import "crypto/x25519"
+import "crypto/x448"
+import "strings"
+
+fn main() {
+    let k32 = strings.repeat("k", 32)
+    let k56 = strings.repeat("k", 56)
+    let mut n = 0
+    match x25519.public_key(k32) {
+        Ok(p)  => match x25519.shared(k32, p) { Ok(s) => n += s.len(), Err(_) => { } }
+        Err(_) => { }
+    }
+    match x448.public_key(k56) {
+        Ok(p)  => match x448.shared(k56, p) { Ok(s) => n += s.len(), Err(_) => { } }
+        Err(_) => { }
+    }
+    match ed25519.private_key(k32) {
+        Ok(p)  => match ed25519.sign(p, "message") { Ok(s) => n += s.len(), Err(_) => { } }
+        Err(_) => { }
+    }
+    match ed448.sign(strings.repeat("k", 57), "message") { Ok(s) => n += s.len(), Err(_) => { } }
+    match chacha20poly1305.seal(k32, "0123456789ab", "plain", "") { Ok(s) => n += s.len(), Err(_) => { } }
+    match mlkem.decapsulation_key768(strings.repeat("k", 64)) {
+        Ok(dk) => match dk.decapsulate(strings.repeat("c", 1088)) { Ok(s) => n += s.len(), Err(_) => { } }
+        Err(_) => { }
+    }
+    println(f"{n}")
+}

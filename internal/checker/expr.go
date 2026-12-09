@@ -6450,7 +6450,7 @@ func ownsNew(op *operand) bool {
 }
 
 func (c *Checker) joinValues0(a, b *operand, want types.Type, pos token.Pos) *operand {
-	if want != nil {
+	if want != nil && a.mode != novalue && b.mode != novalue {
 		c.fixOpen(a, want)
 		c.fixOpen(b, want)
 		ta := c.assignTo(a, want, "branch", a.pos)
@@ -6499,7 +6499,8 @@ func (c *Checker) joinValues0(a, b *operand, want types.Type, pos token.Pos) *op
 		}
 	}
 	// Should the whole be used as a value, the error is the branch that
-	// yields none, not the join.
+	// yields none, not the join: the one who uses it says so, once, with
+	// what the others yield (#1471).
 	without, with := a, b
 	if a.mode != novalue {
 		without, with = b, a

@@ -406,11 +406,11 @@ func (g *Gen) forwardTable(name string, iface, inner *types.Named) {
 		fmt.Fprintf(&g.typeDefs, "struct %s { %s };\n", frameT, strings.Join(fields, " "))
 		fmt.Fprintf(&g.protos, "static void %s(void *p);\n", unwind)
 		fmt.Fprintf(&g.funcs, "static void %s(void *p) { struct %s *f = p; %s }\n", unwind, frameT, strings.Join(unwinds, " "))
-		fmt.Fprintf(&sb, "struct %s f_ = { %s }; dx_pad pad_ = { %s, &f_, NULL }; dx_pad_push(&pad_); ", frameT, strings.Join(inits, ", "), unwind)
+		fmt.Fprintf(&sb, "struct %s f_ = { %s }; dx_pad pad_ = { %s, &f_, NULL }; DX_PAD_PUSH(&pad_); ", frameT, strings.Join(inits, ", "), unwind)
 		if m.Sig.Result != nil {
-			fmt.Fprintf(&sb, "%s r_ = %s; dx_pad_pop(); %s return r_; }\n", g.resultCType(m.Sig), call, strings.Join(drops, " "))
+			fmt.Fprintf(&sb, "%s r_ = %s; DX_PAD_POP(); %s return r_; }\n", g.resultCType(m.Sig), call, strings.Join(drops, " "))
 		} else {
-			fmt.Fprintf(&sb, "%s; dx_pad_pop(); %s }\n", call, strings.Join(drops, " "))
+			fmt.Fprintf(&sb, "%s; DX_PAD_POP(); %s }\n", call, strings.Join(drops, " "))
 		}
 		entries = append(entries, wrapper)
 	}

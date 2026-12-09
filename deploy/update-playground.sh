@@ -30,8 +30,8 @@
 #	update-playground weekly  deox-disk.timer's run: apt's cache, the journal,
 #	                          and a count of old kernels and /var/log
 #	update-playground record-deploy DIR
-#	                          record the commit of DIR's checkout in DEPLOY
-#	                          (setup.sh, for live.py's "server deploy")
+#	                          record the commit of DIR's checkout in DEPLOY and SETUP
+#	                          (setup.sh, for live.py's "server deploy" and "server setup")
 #
 # deploy/README.md, "When the disk fills", says what to read and clear.
 set -eu
@@ -48,8 +48,9 @@ src=${DEOX_SRC:-/srv/deox/src}
 state=${DEOX_BUILD_STATE:-/var/lib/deox-build}
 # What the playground runs: the binaries under bin, and beside them
 # REVISION (the commit they are built from), FAILED (a commit whose
-# build did not compile a hello world) and DEPLOY (the commit of
-# deploy/ that setup.sh installed this script from).
+# build did not compile a hello world), DEPLOY (the commit of deploy/
+# this script and the units were installed from, by setup.sh or the
+# self-update) and SETUP (the commit setup.sh last ran from).
 root=${DEOX_ROOT:-/opt/deox}
 bin=${DEOX_BIN:-$root/bin}
 # The user the build runs as; empty runs it as whoever runs this, which
@@ -130,10 +131,12 @@ trim_cache() {
 	echo "the build cache was ${was}M, over ${1}M: cut back to $(dir_mb "$cache")M"
 }
 
-# record_deploy writes in DEPLOY the commit of the checkout that holds
-# dir, for /api/health to state and htdocs/live.py to compare with
-# main's: nothing but setup.sh installs the updater, the sandbox and the
-# units, so what deploy/ held at that commit stays until it runs again.
+# record_deploy writes in DEPLOY and in SETUP the commit of the checkout
+# that holds dir, for /api/health to state and htdocs/live.py to compare
+# with main's. The self-update moves DEPLOY when it installs the files
+# it keeps, and leaves SETUP alone: what only setup.sh installs, nginx's
+# sites among it, is what deploy/ held at SETUP until setup.sh runs
+# again.
 # HEAD, and not the last commit that changed deploy/: in a shallow
 # clone, as deploy/README.md has it, that is the clone's one commit
 # whatever it changed. Git refuses a checkout another user owns
@@ -148,10 +151,11 @@ record_deploy() {
 	fi
 	if [ -n "$deployed" ]; then
 		echo "$deployed" >"$root/DEPLOY"
+		echo "$deployed" >"$root/SETUP"
 		echo "deploy/ is installed from $deployed"
 	else
-		rm -f "$root/DEPLOY"
-		echo "deploy/ is installed from no git checkout: DEPLOY is removed"
+		rm -f "$root/DEPLOY" "$root/SETUP"
+		echo "deploy/ is installed from no git checkout: DEPLOY and SETUP are removed"
 	fi
 }
 
@@ -421,6 +425,7 @@ disk_report() {
 	echo "the module cache, $state/go: $(dir_mb "$state/go")M (kept)"
 	echo "the source, $src: $(dir_mb "$src")M"
 	echo "installed by deploy/setup.sh from deploy/ at $(cat "$root/DEPLOY" 2>/dev/null || echo 'an unrecorded commit: setup.sh before it wrote DEPLOY')"
+	echo "setup.sh last ran from $(cat "$root/SETUP" 2>/dev/null || echo 'an unrecorded commit: before it wrote SETUP')"
 	if [ -e "$root/PIN" ]; then
 		echo "the self-update is pinned by $root/PIN"
 	fi

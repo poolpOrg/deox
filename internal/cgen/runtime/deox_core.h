@@ -528,6 +528,14 @@ typedef struct dx_pad {
 
 void dx_pad_push(dx_pad *p);
 void dx_pad_pop(void);
+/* What the code made pushes and pops a frame's pad with: inline where
+ * the runtime's header says how to reach the head of the stack of pads
+ * (deox.h, deox_free.h), else these calls, which the IR always makes.
+ * The order of the pads, and of the unwind, is the same either way. */
+#ifndef DX_PAD_PUSH
+#define DX_PAD_PUSH(p) dx_pad_push(p)
+#define DX_PAD_POP() dx_pad_pop()
+#endif
 
 struct dx_string;
 __attribute__((noreturn)) void dx_panic_cstr(const char *msg);
@@ -2610,8 +2618,9 @@ static inline void dx_ct_wipe(void *p, dx_size n) {
  *
  * Each body's prologue lowers dx_scrub_low to its stack pointer
  * (DX_SCRUB_MARK), but for a body whose stack, and that of every call
- * under it, the compiler bounds within 768 bytes (cgen's scrubLeaf),
- * which the slack covers. The entry sets it to its own, under the pad,
+ * under it, the compiler bounds within 512 bytes (cgen's scrubLeaf),
+ * which the slack covers (TestScrubLeanFrames holds the real frames to
+ * it). The entry sets it to its own, under the pad,
  * on the way in (DX_SCRUB_ENTER), calls the body below a pad of DX_SCRUB_PAD bytes
  * that is let go when the body returns (DX_SCRUB_BELOW), and
  * dx_scrub_leave then zeroes the stack from its own frame, which the

@@ -104,6 +104,19 @@ func compileC(t *testing.T, c string, libs ...string) string {
 // the tests build under the sanitizers.
 func envCFlags() []string { return strings.Fields(os.Getenv("DEOX_CFLAGS")) }
 
+// underASan reports whether $DEOX_CFLAGS puts the programs under
+// AddressSanitizer, whose runtime keeps the frames of instrumented
+// functions on a fake stack by default (detect_stack_use_after_return):
+// a test that scans the real stack for what a frame left sees nothing.
+func underASan() bool {
+	for _, f := range envCFlags() {
+		if strings.HasPrefix(f, "-fsanitize=") && strings.Contains(f, "address") {
+			return true
+		}
+	}
+	return false
+}
+
 func needCC(t *testing.T) {
 	if _, err := exec.LookPath(target.HostCC(target.OnPath)); err != nil {
 		t.Skip("no C compiler")
@@ -2753,7 +2766,7 @@ func TestNopanicStack(t *testing.T) {
 	}
 	for _, name := range []string{"huge", "fold", "mix", "Biquad_m_run"} {
 		b := body(c, "_"+name+"_np(")
-		if strings.Contains(b, "DX_STACK_CHECK") || strings.Contains(b, "dx_pad_push") {
+		if strings.Contains(b, "DX_STACK_CHECK") || strings.Contains(b, "DX_PAD_PUSH") {
 			t.Errorf("C: the body of %s checks the stack or registers a frame:\n%s", name, b)
 		}
 		if e := body(c, "_"+name+"("); !strings.Contains(e, "DX_STACK_NEED(") {

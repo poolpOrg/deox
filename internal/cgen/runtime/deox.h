@@ -136,7 +136,61 @@ void dx_dump_tasks(void);
 #define DX_ASM_NAME(sym) __asm__(#sym)
 #endif
 
+/* The head of the stack of pads (deox_core.h) is the thread's,
+ * dx_pads: the running task's, which the scheduler loads where it
+ * switches to a task and saves where the task switches back, both on
+ * the worker's thread. A task that parks may resume on another thread,
+ * so the code made must never reach the head through a thread pointer
+ * read before a park (deox.c, dx_worker_now). Inline, each push and
+ * pop reads the thread pointer afresh in a volatile asm and adds the
+ * head's offset, initial-exec, then loads and stores through that
+ * address at once. The asm clobbers memory: GCC's manual lets even a
+ * volatile asm move relative to other code, a call included, and an
+ * asm with no inputs and no clobber has nothing else to hold it. With
+ * the clobber it stays after every call written before it, and its
+ * address is used at once and never kept (TestPadMigration, whose
+ * hazard is that address kept across the park).
+ *
+ * Only where that is sound and written: Linux on x86-64 and aarch64,
+ * in an executable (no -fPIC without -fPIE: a shared library, which a
+ * host may dlopen, has no initial-exec room to count on). Elsewhere,
+ * macOS whose TLS is Mach-O's, Windows, the other architectures, x32
+ * and aarch64's ILP32 (whose pointers are 32 bits), and a c-shared or
+ * c-archive build compiled -fPIC, push and pop stay calls
+ * of dx_pad_push and dx_pad_pop, as the IR's are everywhere.
+ * DX_PADS_CALLS asks for the calls on any target. */
+#if defined(__linux__) && (defined(__x86_64__) || defined(__aarch64__)) && !defined(__ILP32__) && (!defined(__PIC__) || defined(__PIE__)) && !defined(DX_PADS_CALLS)
+#define DX_PADS_INLINE 1
+#if defined(__x86_64__)
+/* %fs:0 is the thread pointer (the x86-64 TLS ABI); in both dialects,
+ * as a unit with Intel-syntax asm is built -masm=intel. */
+#define DX_PADS_SLOT() ({ struct dx_pad **dx_slot_; __asm__ __volatile__( \
+	"{movq dx_pads@gottpoff(%%rip), %0\n\taddq %%fs:0, %0|mov %0, QWORD PTR [rip + dx_pads@gottpoff]\n\tadd %0, QWORD PTR fs:0}" \
+	: "=r"(dx_slot_) : : "memory"); dx_slot_; })
+#else
+#define DX_PADS_SLOT() ({ struct dx_pad **dx_slot_; uintptr_t dx_off_; __asm__ __volatile__( \
+	"mrs %0, tpidr_el0\n\tadrp %1, :gottprel:dx_pads\n\tldr %1, [%1, #:gottprel_lo12:dx_pads]\n\tadd %0, %0, %1" \
+	: "=&r"(dx_slot_), "=&r"(dx_off_) : : "memory"); dx_slot_; })
+#endif
+#ifdef DX_PADS_HAZARD
+/* For TestPadMigration alone: the slot read once at the push and kept
+ * to the pop, as a thread pointer the compiler hoisted across a park
+ * would be. The test must fail with it. */
+#define DX_PAD_PUSH(p) struct dx_pad **dx_pads_slot_ = DX_PADS_SLOT(); (p)->prev = *dx_pads_slot_; *dx_pads_slot_ = (p)
+#define DX_PAD_POP() do { *dx_pads_slot_ = (*dx_pads_slot_)->prev; } while (0)
+#else
+#define DX_PAD_PUSH(p) do { struct dx_pad *dx_pp_ = (p); struct dx_pad **dx_ps_ = DX_PADS_SLOT(); dx_pp_->prev = *dx_ps_; *dx_ps_ = dx_pp_; } while (0)
+#define DX_PAD_POP() do { struct dx_pad **dx_ps_ = DX_PADS_SLOT(); *dx_ps_ = (*dx_ps_)->prev; } while (0)
+#endif
+#endif
+
 #include "deox_core.h"
+
+#ifdef DX_PADS_INLINE
+extern __thread dx_pad *dx_pads __attribute__((tls_model("initial-exec")));
+#else
+extern __thread dx_pad *dx_pads;
+#endif
 
 /* The stack scrub's mark (deox_core.h): the thread's. */
 extern __thread uintptr_t dx_scrub_low;
