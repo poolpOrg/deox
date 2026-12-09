@@ -33,6 +33,11 @@ func TestStrip(t *testing.T) {
 		{"a division after a call", "f(x) / g(y) // ratio\nh(); // gone\n", "f(x) / g(y) // ratio\nh();\n"},
 		{"a literal read as a division", "x = f(a) /[//]/.test(s); // y\n", "x = f(a) /[//]/.test(s); // y\n"},
 		{"a block after a division", "a / b /* c */ + d;\n", "a / b /* c */ + d;\n"},
+		// After a postfix ++ a / divides: read as a literal, the template
+		// after it would be taken for code, and a // in a later one cut.
+		{"a division after ++", "let x = i++ / 2; t = `a/b`; // c\nconst u = `http://x`; // d\n", "let x = i++ / 2; t = `a/b`; // c\nconst u = `http://x`;\n"},
+		{"a division after --", "y = j-- / 3 // e\n", "y = j-- / 3 // e\n"},
+		{"a prefix ++ before a literal", "f(++i, /a\\/b/) // g\n", "f(++i, /a\\/b/)\n"},
 		{"the last line", "f(); // end", "f();"},
 		{"a literal after an if's condition", "if (x) /[//]/.test(s); // y\n", "if (x) /[//]/.test(s);\n"},
 		{"a literal after a while's", "while (f(a)) /a\\/b/.exec(s); // z\n", "while (f(a)) /a\\/b/.exec(s);\n"},
