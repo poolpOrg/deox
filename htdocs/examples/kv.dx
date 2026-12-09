@@ -176,7 +176,7 @@ fn serve(l: net.Listener, cmds: chan Cmd) {
         let mut slot = Some(conn)
         let c = cmds
         conns.start(fn() {
-            if let Some(conn) = slot.take() { handle(conn, c) }
+            if let Some(client) = slot.take() { handle(client, c) }
         })
     }
 }
@@ -295,7 +295,7 @@ fn main() -> ()! {
     let addr = l.addr()
     let mut slot = Some(l)
     g.start(fn() {
-        if let Some(l) = slot.take() { serve(l, cmds) }
+        if let Some(ln) = slot.take() { serve(ln, cmds) }
     })
     if args.len() == 4 && (args.get(1) or "") == "load" {
         let w = strings.parse_int(args.get(2) or "") or return Err(Failure{ msg: "load takes two integers" })

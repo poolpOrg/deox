@@ -236,7 +236,7 @@ fn run(src: Source, opts: Options, parent: context.Context) -&gt; Outcome {
         let mut slot = Some(src)
         let (out, x, cs, w) = (jobs, ctx.copy(), c.copy(), wg.copy())
         stages.start(fn() {
-            if let Some(src) = slot.take() { generator(src, out, x, cs, w) }
+            if let Some(source) = slot.take() { generator(source, out, x, cs, w) }
         })
     }
     for _ in 0..opts.workers {

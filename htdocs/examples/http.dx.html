@@ -97,7 +97,7 @@ fn main() -&gt; ()! {
     let mut slot = Some(l)
     let site = Site{ inbox: inbox }
     g.start(fn() {
-        if let Some(l) = slot.take() { discard http.serve(l, site) }
+        if let Some(ln) = slot.take() { discard http.serve(ln, site) }
     })
 
     for path in ["/", "/echo/ping", "/nope", "/stats"] {
