@@ -1966,7 +1966,7 @@ func (p *Parser) parsePostfix(x ast.Expr) ast.Expr {
 				// x25519.shared(a, b) and key.shared(peer), written
 				// before shared was a keyword: the call is agree now.
 				at := p.tok.Pos
-				p.fixf(at, "Write agree", at.Offset, at.Offset+len("shared"), "agree", "shared is a keyword since #608 step 12: the key agreement of std/crypto/ecdh, x25519 and x448 is written agree")
+				p.fixf(at, "Write agree", at.Offset, at.Offset+len("shared"), "agree", "shared is a keyword since #608 step 12, and no method or function is named shared: std/crypto/ecdh's, x25519's and x448's key agreement is agree, and a method of your own takes another name")
 				p.next()
 				x = &ast.SelectorExpr{At: pos, X: x, Sel: "agree"}
 				continue
