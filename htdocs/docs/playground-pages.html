@@ -34,13 +34,14 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>playground-pages.md</b></nav>
 <main>
 <h1 id="a-playground-that-shows-a-page-a-design-sketch"><a href="#a-playground-that-shows-a-page-a-design-sketch">A playground that shows a page: a design sketch</a></h1>
-<p>Status: being built. Steps 1 to 5 are done: the server builds
+<p>Status: done. All six steps are done: the server builds
 examples/web in 3.9 to 5.2 s and examples/todo in 9.5 to 11.0 s, the
 service answers a page program with its module and the standard
 JavaScript it imports, the playground runs it in a frame with no
 origin above its output, and its menu offers both, a tab a file,
 built into the service's cache ahead of the first click; its nginx
-sends the modules gzipped once setup.sh has run on the server. The open questions are answered on this page's
+sends the modules gzipped, and the web persona opens examples/todo in
+it. The open questions are answered on this page's
 recommendations, for the user's veto ("Answers taken", at the end). It
 was written to find out what the website's playground
 needs in order to run a program that draws a page, with <code>std/dom</code> or
@@ -546,12 +547,16 @@ server when <code>setup.sh</code> runs again (deploy/README.md).</p>
 <p><strong>The persona page.</strong> The web persona's "Start here" says "try a
 page" and links examples/todo in the playground; #1102's line is
 ticked.</p>
-<p><em>Written.</em> htdocs/personas.html's web persona says "try a page in
+<p><em>Done.</em> htdocs/personas.html's web persona says "try a page in
 the playground" and opens examples/todo there
 (<code>playground.html?example=examples/todo</code>), in place of the line
 that said the playground showed text. Steps 2 to 4 are on deox.cc
-since #1378. #1102's line is ticked once step 5's nginx is too
-(setup.sh, run on the server), and this step is done then.</p>
+since #1378, and step 5's nginx since setup.sh ran on the server on
+2026-12-13. A page program posted to deox.cc's <code>/api/compile</code> as the
+playground posts it comes back gzipped: examples/web's module,
+258,061 bytes, in 94,374, and examples/todo's, 414,653 bytes, in
+140,638, each unzipping to the module sent without gzip.
+#1102's line is ticked.</p>
 </li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
