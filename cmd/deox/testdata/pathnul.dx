@@ -1,6 +1,8 @@
 // A path that holds a NUL byte names no file: C would end the string
 // there, and "keep\0.txt" would write, rename or remove "keep". Each
 // operation answers invalid argument, and keep is left as it was.
+// Each prints its error's kind: the message names the path, NUL and
+// all (#1480).
 
 import "io"
 import "os"
@@ -8,7 +10,7 @@ import "os"
 fn say(what: string, r: Result[(), io.Error]) {
     match r {
         Ok(_)  => println(f"{what}: ok")
-        Err(e) => println(f"{what}: {e}")
+        Err(e) => println(f"{what}: {e.kind.message()}")
     }
 }
 
@@ -25,16 +27,16 @@ fn main() {
     say("remove", os.remove(bad))
     match os.stat(bad) {
         Ok(_)  => println("stat: ok")
-        Err(e) => println(f"stat: {e}")
+        Err(e) => println(f"stat: {e.kind.message()}")
     }
     match os.read_file(bad) {
         Ok(s)  => println(f"read: {s}")
-        Err(e) => println(f"read: {e}")
+        Err(e) => println(f"read: {e.kind.message()}")
     }
     println(f"exists: {os.exists(bad)}")
     println(f"env: {os.env(path_nul)}")
     match os.read_file(keep) {
         Ok(s)  => println(f"keep: {s}")
-        Err(e) => println(f"keep: {e}")
+        Err(e) => println(f"keep: {e.kind.message()}")
     }
 }

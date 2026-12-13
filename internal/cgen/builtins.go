@@ -233,7 +233,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "os..open":
 		rt := sig.Result.(*types.Named)
 		fileT := g.cType(rt.Args[0])
-		body = fmt.Sprintf("int fd; int e = dx_rt_open(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd } } };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), fileT)
+		body = fmt.Sprintf("int fd; int e = dx_rt_open(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd } } };", g.cType(rt), g.ioErrorAt(rt.Args[1], "e", "open", "p_path"), g.cType(rt), fileT)
 	case "os.File.read_all":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("dx_string s; int e = dx_rt_read_all(self.fd, &s, self.stop);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = s } };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
@@ -250,7 +250,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "os..append":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int fd; int e = dx_rt_append(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd } } };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
+		body = fmt.Sprintf("int fd; int e = dx_rt_append(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd } } };", g.cType(rt), g.ioErrorAt(rt.Args[1], "e", "append", "p_path"), g.cType(rt), g.cType(rt.Args[0]))
 	case "prelude..eprintln":
 		body = "dx_eprint(p_s);"
 	case "prelude..eprint":
@@ -444,11 +444,16 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		case "statFile":
 			call = "dx_rt_stat_full((dx_string){0}, self.fd, true, &st)"
 		}
+		// stat and lstat name their path; a File's stat has none.
+		statErr := g.errReturn(rt)
+		if recv == "" {
+			statErr = g.errReturnAt(rt, fn.Name(), "p_path")
+		}
 		body = fmt.Sprintf("dx_stat_info st; int e = %s;\n\t%s\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ .m_size = st.size, .m_is_dir = st.is_dir, .m_is_file = st.is_file, .m_is_link = st.is_link, .m_modified = st.modified, .m_mode = st.mode, .m_uid = st.uid, .m_gid = st.gid, .m_nlink = st.nlink, .m_inode = st.inode, .m_device = st.device, .m_accessed = st.accessed, .m_changed = st.changed, .m_block_size = st.block_size, .m_allocated = st.allocated } } };",
-			call, g.errReturn(rt), g.cType(rt), g.cType(rt.Args[0]))
+			call, statErr, g.cType(rt), g.cType(rt.Args[0]))
 	case "os..open_with":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int fd; int e = dx_rt_open_with(p_path, p_o.m_read, p_o.m_write, p_o.m_append, p_o.m_create, p_o.m_create_new, p_o.m_truncate, p_o.m_mode, &fd);\n\t%s\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd } } };", g.errReturn(rt), g.cType(rt), g.cType(rt.Args[0]))
+		body = fmt.Sprintf("int fd; int e = dx_rt_open_with(p_path, p_o.m_read, p_o.m_write, p_o.m_append, p_o.m_create, p_o.m_create_new, p_o.m_truncate, p_o.m_mode, &fd);\n\t%s\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd } } };", g.errReturnAt(rt, "open", "p_path"), g.cType(rt), g.cType(rt.Args[0]))
 	case "os.File.seek":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("dx_u64 pos; int e = dx_rt_seek(self.fd, p_off, (int)p_whence.tag, &pos);\n\t%s\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = pos } };", g.errReturn(rt), g.cType(rt))
@@ -469,20 +474,20 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("bool got; int e = dx_rt_flock(self.fd, (int)p_op, &got);\n\t%s\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = got } };", g.errReturn(rt), g.cType(rt))
 	case "os..chown", "os..lchown":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int e = dx_rt_chown(p_path, p_uid, p_gid, %v);\n\t%s\n\treturn (%s){ .tag = 0 };", fn.Name() == "chown", g.errReturn(rt), g.cType(rt))
+		body = fmt.Sprintf("int e = dx_rt_chown(p_path, p_uid, p_gid, %v);\n\t%s\n\treturn (%s){ .tag = 0 };", fn.Name() == "chown", g.errReturnAt(rt, fn.Name(), "p_path"), g.cType(rt))
 	case "os..mkfifo", "os..mkdir_new":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int e = dx_rt_%s(p_path, p_mode);\n\t%s\n\treturn (%s){ .tag = 0 };", fn.Name(), g.errReturn(rt), g.cType(rt))
+		body = fmt.Sprintf("int e = dx_rt_%s(p_path, p_mode);\n\t%s\n\treturn (%s){ .tag = 0 };", fn.Name(), g.errReturnAt(rt, fn.Name(), "p_path"), g.cType(rt))
 	case "os..sync_dir":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int e = dx_rt_sync_dir(p_path);\n\t%s\n\treturn (%s){ .tag = 0 };", g.errReturn(rt), g.cType(rt))
+		body = fmt.Sprintf("int e = dx_rt_sync_dir(p_path);\n\t%s\n\treturn (%s){ .tag = 0 };", g.errReturnAt(rt, "sync_dir", "p_path"), g.cType(rt))
 	case "os..read_dir_raw":
 		// Two lists side by side, names and kinds: the entries are
 		// put together in the language, whose layouts it knows.
 		rt := sig.Result.(*types.Named)
 		tup := rt.Args[0].(*types.Tuple)
 		body = fmt.Sprintf("%s names = { NULL, 0, 0 }; %s kinds = { NULL, 0, 0 };\n\tint e = dx_rt_read_dir(p_path, (dx_list_raw *)&names, (dx_list_raw *)&kinds);\n\t%s\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ ._0 = names, ._1 = kinds } } };",
-			g.cType(tup.Elems[0]), g.cType(tup.Elems[1]), g.errReturn(rt), g.cType(rt), g.cType(tup))
+			g.cType(tup.Elems[0]), g.cType(tup.Elems[1]), g.errReturnAt(rt, "read_dir", "p_path"), g.cType(rt), g.cType(tup))
 	case "os..pause_ns":
 		body = "dx_sleep_ns(p_ns);"
 	case "arena..raw_new":
@@ -502,32 +507,32 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return dx_rt_entropy();"
 	case "os..set_modified":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int e = dx_rt_set_modified(p_path, p_unix_nanos);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+		body = fmt.Sprintf("int e = dx_rt_set_modified(p_path, p_unix_nanos);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioErrorAt(rt.Args[1], "e", "set_modified", "p_path"), g.cType(rt))
 	case "os..symlink":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int e = dx_rt_symlink(p_target, p_path);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+		body = fmt.Sprintf("int e = dx_rt_symlink(p_target, p_path);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioErrorAt(rt.Args[1], "e", "symlink", "p_path"), g.cType(rt))
 	case "os..hard_link":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int e = dx_rt_link(p_src, p_dst);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+		body = fmt.Sprintf("int e = dx_rt_link(p_src, p_dst);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioErrorTwo(rt.Args[1], "e", "hard_link", "p_src", "p_dst"), g.cType(rt))
 	case "os..truncate":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int e = dx_rt_truncate(p_path, p_size);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+		body = fmt.Sprintf("int e = dx_rt_truncate(p_path, p_size);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioErrorAt(rt.Args[1], "e", "truncate", "p_path"), g.cType(rt))
 	case "os..read_link":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("dx_string s; int e = dx_rt_read_link(p_path, &s);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = s } };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+		body = fmt.Sprintf("dx_string s; int e = dx_rt_read_link(p_path, &s);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = s } };", g.cType(rt), g.ioErrorAt(rt.Args[1], "e", "read_link", "p_path"), g.cType(rt))
 	case "os..list_dir":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("%s l = { NULL, 0, 0 }; int e = dx_rt_list_dir(p_path, (dx_list_raw *)&l);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = l } };",
-			g.cType(rt.Args[0]), g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+			g.cType(rt.Args[0]), g.cType(rt), g.ioErrorAt(rt.Args[1], "e", "list_dir", "p_path"), g.cType(rt))
 	case "os..mkdir", "os..rmdir", "os..chdir":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int e = dx_rt_%s(p_path);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", fn.Name(), g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+		body = fmt.Sprintf("int e = dx_rt_%s(p_path);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", fn.Name(), g.cType(rt), g.ioErrorAt(rt.Args[1], "e", fn.Name(), "p_path"), g.cType(rt))
 	case "os..chmod":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int e = dx_rt_chmod(p_path, p_mode);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+		body = fmt.Sprintf("int e = dx_rt_chmod(p_path, p_mode);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioErrorAt(rt.Args[1], "e", "chmod", "p_path"), g.cType(rt))
 	case "os..rename":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int e = dx_rt_rename(p_src, p_dst);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+		body = fmt.Sprintf("int e = dx_rt_rename(p_src, p_dst);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioErrorTwo(rt.Args[1], "e", "rename", "p_src", "p_dst"), g.cType(rt))
 	case "js..release":
 		body = "dx_js_release(p_slot);"
 	case "js..dup":
@@ -933,7 +938,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("dx_int v;\n\tif (dx_rt_parse_int(p_s, &v)) return (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = DX_OPT_NONE };", rt, rt)
 	case "os..create":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int fd; int e = dx_rt_create(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd } } };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
+		body = fmt.Sprintf("int fd; int e = dx_rt_create(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd } } };", g.cType(rt), g.ioErrorAt(rt.Args[1], "e", "create", "p_path"), g.cType(rt), g.cType(rt.Args[0]))
 	case "os.File.write":
 		rt := sig.Result.(*types.Named)
 		// As a connection's write: a pipe or socket that is full parks
@@ -942,14 +947,14 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "os..read_file":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("int fd; int e = dx_rt_open(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\tdx_string s; e = dx_rt_read_all(fd, &s, NULL); dx_rt_close(fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = s } };",
-			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+			g.cType(rt), g.ioErrorAt(rt.Args[1], "e", "read", "p_path"), g.cType(rt), g.ioErrorAt(rt.Args[1], "e", "read", "p_path"), g.cType(rt))
 	case "os..write_file":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("int fd; int e = dx_rt_create(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\te = dx_rt_write_all(fd, p_data); dx_rt_close(fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };",
-			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+			g.cType(rt), g.ioErrorAt(rt.Args[1], "e", "write", "p_path"), g.cType(rt), g.ioErrorAt(rt.Args[1], "e", "write", "p_path"), g.cType(rt))
 	case "os..remove":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int e = dx_rt_remove(p_path);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+		body = fmt.Sprintf("int e = dx_rt_remove(p_path);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioErrorAt(rt.Args[1], "e", "remove", "p_path"), g.cType(rt))
 	case "os..env":
 		rt := g.cType(sig.Result)
 		body = fmt.Sprintf("dx_string v;\n\tif (dx_rt_getenv(p_name, &v)) return (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = DX_OPT_NONE };", rt, rt)
@@ -1277,9 +1282,72 @@ func (g *Gen) ioError(t types.Type, errnoVar string) string {
 	return name + "(" + errnoVar + ")"
 }
 
+// ioErrorAt builds the io.Error of an errno that op failed with on
+// path, a C expression of a dx_string the builtin borrows: the error
+// holds a count of it (#1480). op is a literal, immortal.
+func (g *Gen) ioErrorAt(t types.Type, errnoVar, op, path string) string {
+	return g.ioErrorPath(t, errnoVar, op, path, false)
+}
+
+// ioErrorTwo is ioErrorAt for a call of two paths, rename's: the error
+// holds the two joined, a new string it takes.
+func (g *Gen) ioErrorTwo(t types.Type, errnoVar, op, a, b string) string {
+	return g.ioErrorPath(t, errnoVar, op, g.ioTwoPaths(a, b), true)
+}
+
+// ioErrorPath builds the io.Error of op on path, which it holds by a
+// count of the caller's string, or takes when owned.
+func (g *Gen) ioErrorPath(t types.Type, errnoVar, op, path string, owned bool) string {
+	n, ok := t.(*types.Named)
+	if !ok {
+		g.unsupported("io.Error layout")
+		return "0"
+	}
+	key, held := "ioerror_at:"+g.typeKey(n), "dx_str_copy(path)"
+	if owned {
+		key, held = "ioerror_owned:"+g.typeKey(n), "path"
+	}
+	name, ok := g.helpers[key]
+	if !ok {
+		name = g.uniqueName("dxh_ioerror_at_" + g.mangle(n))
+		g.helpers[key] = name
+		ct := g.cType(n)
+		fmt.Fprintf(&g.protos, "static %s %s(int e, dx_string op, dx_string path);\n", ct, name)
+		fmt.Fprintf(&g.funcs, "static %s %s(int e, dx_string op, dx_string path) {\n\t%s r;\n\tmemset(&r, 0, sizeof r);\n\tr = %s;\n\treturn r;\n}\n\n", ct, name, ct, g.ioErrorFields(n, "e", "op", held))
+	}
+	return fmt.Sprintf("%s(%s, %s, %s)", name, errnoVar, g.stringLit(op), path)
+}
+
+// ioTwoPaths is the C of the two paths of a call, rename's, joined by a
+// space for its error: a new string, made only when the call failed.
+func (g *Gen) ioTwoPaths(a, b string) string {
+	if _, ok := g.helpers["io_two_paths"]; !ok {
+		g.helpers["io_two_paths"] = "dxh_io_two_paths"
+		g.protos.WriteString("static dx_string dxh_io_two_paths(dx_string a, dx_string b);\n")
+		g.funcs.WriteString("static dx_string dxh_io_two_paths(dx_string a, dx_string b) {\n\tdx_string sp = dx_str_from(\" \", 1);\n\tdx_string ab = dx_str_concat(a, sp);\n\tdx_str_drop(sp);\n\tdx_string r = dx_str_concat(ab, b);\n\tdx_str_drop(ab);\n\treturn r;\n}\n\n")
+	}
+	return "dxh_io_two_paths(" + a + ", " + b + ")"
+}
+
+// errReturnAt is errReturn for a builtin that failed doing op on path.
+func (g *Gen) errReturnAt(rt *types.Named, op, path string) string {
+	return fmt.Sprintf("if (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };", g.cType(rt), g.ioErrorAt(rt.Args[1], "e", op, path))
+}
+
 // ioErrorExpr is the io.Error of errno value errnoVar, as one C
 // expression: its kind from the errno, its op and path empty (#1480).
 func (g *Gen) ioErrorExpr(t types.Type, errnoVar string) string {
+	n, ok := t.(*types.Named)
+	if !ok {
+		g.unsupported("io.Error layout")
+		return "0"
+	}
+	return g.ioErrorFields(n, errnoVar, "", "")
+}
+
+// ioErrorFields is the io.Error of errno value errnoVar with op and path
+// the C expressions given, the empty literal for "".
+func (g *Gen) ioErrorFields(t types.Type, errnoVar, opExpr, pathExpr string) string {
 	n, ok := t.(*types.Named)
 	if !ok {
 		g.unsupported("io.Error layout")
@@ -1303,7 +1371,14 @@ func (g *Gen) ioErrorExpr(t types.Type, errnoVar string) string {
 			inits = append(inits, "."+fieldC(f.Name)+" = "+g.ioKindExpr(kn, errnoVar))
 			continue
 		}
-		inits = append(inits, "."+fieldC(f.Name)+" = "+g.zeroValue(f.Type))
+		v := g.zeroValue(f.Type)
+		switch {
+		case f.Name == "op" && opExpr != "":
+			v = opExpr
+		case f.Name == "path" && pathExpr != "":
+			v = pathExpr
+		}
+		inits = append(inits, "."+fieldC(f.Name)+" = "+v)
 	}
 	return fmt.Sprintf("(%s){ %s }", g.cType(n), strings.Join(inits, ", "))
 }
