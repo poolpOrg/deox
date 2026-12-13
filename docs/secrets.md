@@ -1108,6 +1108,16 @@ Each step stands alone, with its own test:
      holds one keeps what they left below it for as long as it runs
      (docs/threat-model.md). Held by `ref`, as QUIC holds it, each call
      is scrubbed.
+   - *The dynamic linker.* A program bound lazily goes through the
+     dynamic linker's resolver on its first call into each function of
+     the C library, and the resolver saves the vector registers in a
+     frame of its own, some kilobytes under the caller: a secret's
+     words were found there, 4 to 24 KB down, past the scrub's reach
+     (#1510). Every executable deox links on an ELF system binds every
+     symbol at start-up (`-z now`, target.LDFlags): `deox build` and
+     `deox run`, `-hardening=off` too, the test, bench and fuzz
+     binaries of `deox test`, and the REPL's host (`TestBindNow`,
+     `TestHardenedELF`, `TestHostBindsNow`).
    - *A known gap: AES-GCM in one debug build (#1520).* `seal512`,
      `open512` and the 256-bit kernels lie deeper under their callers
      than the slack, so they hold a byte of secret storage (`Held`):

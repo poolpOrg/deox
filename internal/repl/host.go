@@ -89,7 +89,9 @@ func (c *Compiler) build(out string, args []string) error {
 func (c *Compiler) Host() (string, error) {
 	h, rt := cgen.Runtime()
 	loop := cgen.REPLHost()
-	exe := filepath.Join(c.Dir, "host-"+c.key(h, rt, loop))
+	// The link's flags in the key too: a host linked before they bound
+	// every symbol at start-up is not reused (#1510).
+	exe := filepath.Join(c.Dir, "host-"+c.key(h, rt, loop, strings.Join(target.Host().LDFlags(), " ")))
 	if c.os == "windows" {
 		exe += ".exe"
 	}
@@ -117,7 +119,11 @@ func (c *Compiler) Host() (string, error) {
 	case "windows":
 		return exe, c.windowsHost(exe, src, args)
 	default:
+		// Every symbol bound at start-up, so that no first call into
+		// the C library leaves a secret's words in the resolver's frame
+		// (target.LDFlags, #1510).
 		args = append(args, "-rdynamic", "-ldl")
+		args = append(args, target.Host().LDFlags()...)
 	}
 	if err := c.build(exe, args); err != nil {
 		return "", fmt.Errorf("building the session's host: %w", err)
