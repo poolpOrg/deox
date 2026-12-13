@@ -1,0 +1,24 @@
+// The program TestAesGcmHeap runs under its allocator shim
+// (testdata/heapscan.c): `aesgcm_heap N WHAT`, where WHAT is none (the
+// setup alone), open_to (a forged open into a string that holds a
+// header), open (a forged open into a fresh string) or genuine (open_to
+// of the genuine message). The plaintext is a marker repeated, which the
+// shim looks for in every block given back to the heap.
+import "crypto/aesgcm"
+import "os"
+import "strings"
+
+fn main() {
+    let n = strings.parse_int(os.args()[1]) or panic("N")
+    let what = os.args()[2]
+    let pt = strings.repeat("PLAINTEXT-MARKER", n / 16)
+    let c = aesgcm.new("a key of thirty-two public bytes") or panic("key")
+    let sealed = c.seal("twelve bytes", pt, "aad") or panic("seal")
+    let mut forged = sealed[..sealed.len() - 1]
+    forged.push_byte(sealed[sealed.len() - 1] ^ 1)
+    let mut out = "a header"
+    if what == "open_to" { discard c.open_to(&out, "twelve bytes", forged, "aad") }
+    if what == "open" { discard c.open("twelve bytes", forged, "aad") }
+    if what == "genuine" { discard c.open_to(&out, "twelve bytes", sealed, "aad") }
+    println(f"{what} {out.len()}")
+}
