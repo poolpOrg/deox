@@ -430,3 +430,18 @@ Each step stands alone, with its own test:
   numbers are out despite what that bound was taken for. Bounding the
   struct by `ring` would let them in, at the cost of what `numeric`
   gives the body and a ring does not, the default `T()` among them.
+
+## Complex vectors
+
+`complex.dotc(a, b)` is the Hermitian inner product: it conjugates the
+first vector, multiplies corresponding entries, and sums in index
+order in the part type. Inputs must have equal lengths; empty inputs
+produce zero. Floating-point products or sums can overflow, and no
+compensated summation is promised.
+
+`complex.vector_norm(a)` computes the Euclidean norm in `float`, even
+for smaller floating-point parts. Successive `math.hypot` calls avoid
+squaring very large or very small parts. An empty vector has norm zero;
+an infinite part takes precedence over NaN. Neither operation allocates
+an intermediate vector. These reuse `Complex[T]` for the quantum
+foundations tracked in [#1526](https://github.com/poolpOrg/deox/issues/1526).
