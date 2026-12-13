@@ -169,6 +169,23 @@ func TestFixTarget(t *testing.T) {
 	}
 }
 
+// TestFixTargetPackageBuilt checks that -target all counts, for a file,
+// only the targets that build its package: a test file with no
+// condition of its own is not built for a target the package's other
+// files all leave out, and that target's lack of a fix does not
+// withhold the fix the others agree on (std/os's tests and none/*).
+func TestFixTargetPackageBuilt(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"lib.dx":      "@build(os == \"linux\" || os == \"darwin\")\n\npub fn one() -> int => 1\n",
+		"lib_test.dx": "@test fn counts() {\n    let n = one()\n    n = 2\n    assert(n == 2, \"two\")\n}\n",
+	})
+	out, errs, code := cli(t, cache, dir, "", "fix", "-n", "-target", "all", ".")
+	if code != 1 || !strings.Contains(out, "lib_test.dx:2: ") || strings.Contains(errs, "right for") {
+		t.Errorf("deox fix -n -target all: exit %d\n%s%s", code, out, errs)
+	}
+}
+
 // TestFixOnly checks deox fix -only: only the fixes whose title starts
 // with the text given are made.
 func TestFixOnly(t *testing.T) {
