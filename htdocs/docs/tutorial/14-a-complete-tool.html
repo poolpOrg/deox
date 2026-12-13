@@ -60,7 +60,7 @@ they are an enum and not a status code with magic values.</p>
 <h2 id="reading-the-list"><a href="#reading-the-list">Reading the list</a></h2>
 <pre class="code" data-lang="dx">/// The URLs of a list file: one per line, blank lines and # comments skipped.
 fn read_list(path: string) -&gt; Result[List[string], Error] {
-    let text = os.read_file(path).wrap(f"reading {path}")?
+    let text = os.read_file(path).wrap("reading the list of URLs")?
     let mut urls = [string][]
     for line in strings.lines(text) {
         let url = strings.trim_space(line)
@@ -69,11 +69,13 @@ fn read_list(path: string) -&gt; Result[List[string], Error] {
     }
     return Ok(urls)
 }</pre>
-<p><code>os.read_file</code> returns a <code>Result[string, io.Error]</code>. <code>.wrap(...)</code> turns
-the error into the boxed <code>Error</code> with a sentence of context, and <code>?</code>
-returns it. Run against a file that is not there, the program prints
-<code>error: reading urls.txt: not found</code> and exits with status 1, with no
-more code than this.</p>
+<p><code>os.read_file</code> returns a <code>Result[string, io.Error]</code>, whose message
+already names the call and the path, <code>read urls.txt: not found</code>.
+<code>.wrap(...)</code> turns the error into the boxed <code>Error</code> with a sentence of
+context, what the read was for, and <code>?</code> returns it. Run against a file
+that is not there, the program prints <code>error: reading the list of
+URLs: read urls.txt: not found</code> and exits with status 1, with no more
+code than this.</p>
 <h2 id="one-check"><a href="#one-check">One check</a></h2>
 <pre class="code" data-lang="dx">fn check(url: string, timeout: time.Duration) -&gt; Check {
     let start = time.now()
