@@ -393,8 +393,9 @@ fn port_of(l: Listener) -> string {
     match dial("localhost:" + port_of(six)) {
         Ok(_)  => { }
         Err(e) => {
-            // A machine whose localhost has no ::1 entry cannot reach it by name.
-            assert(e.message() == "Connection refused", e.message())
+            // A machine whose localhost has no ::1 entry cannot reach it
+            // by name (Android's). The kind: the message names the dial.
+            assert(e.kind.message() == "Connection refused", e.message())
         }
     }
 }
