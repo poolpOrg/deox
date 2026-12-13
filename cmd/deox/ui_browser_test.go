@@ -226,6 +226,25 @@ func TestUIEventsBrowser(t *testing.T) {
 	uiBrowsers(t, "uievents", filepath.Join("testdata", "uievents"), "", wantApp(want))
 }
 
+// TestUIHydrateBrowser runs testdata/uihydrate in each browser of
+// uiBrowsers (docs/hydration.md, step 1): ui.hydrate takes over a
+// mount that holds ui.html of the view, texts side by side and an
+// empty one among it, keeping a property set on an element, the text
+// typed in a field, a box unticked and an extension's attribute, and
+// patches it as run would; given HTML of another state, it builds the
+// view anew. The page's task checks each and reports.
+func TestUIHydrateBrowser(t *testing.T) {
+	uiBrowsers(t, "uihydrate", filepath.Join("testdata", "uihydrate"), "", func(t *testing.T, app, dom string) {
+		m := regexp.MustCompile(`<p id="report">([^<]*)</p>`).FindStringSubmatch(dom)
+		if m == nil {
+			t.Fatalf("the page gave no report:\n%s", dom)
+		}
+		if m[1] != "ok" {
+			t.Errorf("the page found: %s", m[1])
+		}
+	})
+}
+
 // TestUIDropBrowser runs testdata/uidrop in each browser of
 // uiBrowsers (#1102): a drop's and a paste's data, address and files
 // reach ui.Event, and std/dom's typed properties read and set an

@@ -283,9 +283,9 @@ question below.
 `view` builds a tree and touches no DOM, so the same tree renders to
 HTML anywhere: `ui.html(node) -> string` is native as well as in the
 page. A server built with std/net/http sends the first render of a
-page, and the browser shows it before the module loads. Taking that
-HTML over in the page without rendering it again (hydration) is an
-open question below.
+page, and the browser shows it before the module loads. The page then
+takes that HTML over with `ui.hydrate(mount, state)` in place of
+`ui.run`, without making the elements again (docs/hydration.md).
 
 ### Testing
 

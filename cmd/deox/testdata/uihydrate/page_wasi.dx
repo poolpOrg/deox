@@ -1,0 +1,162 @@
+// A component taking over the HTML a server rendered (cmd/deox's
+// TestUIHydrateBrowser, docs/hydration.md, step 1). The page plays the
+// server: it fills a mount with ui.html of the view, with whitespace
+// around it, texts side by side and an empty one. Before ui.hydrate it
+// does what a person and an extension would: a property set on an
+// element, text typed in a field, a ticked box unticked, an attribute
+// of the extension's own. A task then checks the component took those
+// elements over and left all of it, that a click is patched in, and
+// that ui.prevent's guard holds. A second run is given HTML of another
+// state: the page builds the view anew, and the task checks it did.
+
+import "dom"
+import "js"
+import "strings"
+import "ui"
+
+struct Page {
+    n: int
+    draft: string
+    verdict: string
+}
+
+enum Msg {
+    Inc
+    Draft(text: string)
+    Verdict(text: string)
+}
+
+@noblock
+fn (p: mut Page) update(m: Msg) -> ui.Cmd[Msg] {
+    match m {
+        Inc           => p.n += 1
+        Draft(text)   => p.draft = text
+        Verdict(text) => {
+            p.verdict = text
+            return ui.stop()
+        }
+    }
+    return ui.none()
+}
+
+fn (p: Page) view() -> ui.Node[Msg] {
+    return ui.el("main", [ui.id("app")], [
+        ui.p([ui.id("count")], [ui.text(f"count {p.n}")]),
+        // Three texts, which the server's HTML has as one node.
+        ui.span([ui.id("texts")], [ui.text("a"), ui.text(""), ui.text("b")]),
+        ui.button([ui.id("inc"), ui.on_click(Msg.Inc)], [ui.text("+")]),
+        ui.input([ui.id("field"), ui.value(p.draft), ui.on_input(fn(s) => Draft(text: s))]),
+        ui.input([ui.id("tick"), ui.input_type("checkbox"), ui.checked(true)]),
+        ui.el("form", [ui.id("form"), ui.prevent("submit")], []),
+        ui.input([ui.id("verdict"), ui.on_input(fn(s) => Verdict(text: s))]),
+        ui.p([ui.id("report")], [ui.text(p.verdict)]),
+    ])
+}
+
+fn element(id: string) -> dom.Element => dom.by_id(id) or panic(f"the page has no #{id}")
+
+// Two animation frames: the one the component renders at, and one
+// more, so that what is read is what was patched.
+fn settle() {
+    discard dom.frame().wait()
+    discard dom.frame().wait()
+}
+
+fn call(v: js.Value, method: string, args: List[js.Value]) -> js.Value {
+    match v.call(method, args[..]) {
+        Ok(r)  => return r
+        Err(e) => panic(f"{method}: {e.message()}")
+    }
+}
+
+fn event(name: string, cancelable: bool) -> js.Value {
+    let init = js.global().get("Object").new([js.Value][][..]) or panic("no Object")
+    init.set("bubbles", js.Value.from_bool(true))
+    init.set("cancelable", js.Value.from_bool(cancelable))
+    let mut args = [js.Value][]
+    args.push(js.Value.from_string(name))
+    args.push(init)
+    return js.global().get("Event").new(args[..]) or panic("no Event")
+}
+
+fn expect(wrong: mut List[string], step: string, got: string, want: string) {
+    if got != want { wrong.push(f"{step}: {got}, not {want}") }
+}
+
+// A mount filled as a server would: the view's HTML, with a newline and
+// an indent around it.
+fn served(id: string, p: Page) -> dom.Element {
+    let mount = dom.create("div")
+    mount.set_attr("id", id)
+    mount.set_property("innerHTML", js.Value.from_string("\n  " + ui.html(p.view()) + "\n"))
+    dom.body().append(mount)
+    return mount
+}
+
+// Says what the component was given to say, through #verdict.
+fn say(verdict: string) {
+    element("verdict").set_input_value(verdict)
+    discard call(element("verdict").value(), "dispatchEvent", [event("input", false)])
+}
+
+// The first run's checks, on the elements the server's HTML made.
+fn taken_over() -> string {
+    let mut wrong = [string][]
+    settle()
+    expect(&wrong, "the server's element", element("count").string_property("mark") or "none", "server")
+    expect(&wrong, "the typed text", element("field").input_value(), "typed")
+    expect(&wrong, "the unticked box", f"{element("tick").checked()}", "false")
+    let texts = element("texts")
+    expect(&wrong, "the texts' nodes", f"{texts.len()}", "3")
+    expect(&wrong, "the texts", texts.text(), "ab")
+    discard call(element("inc").value(), "click", [])
+    settle()
+    expect(&wrong, "a click", element("count").text(), "count 1")
+    expect(&wrong, "the extension's attribute", element("count").attr("data-gr-ext") or "gone", "1")
+    expect(&wrong, "the element after the click", element("count").string_property("mark") or "none", "server")
+    let sub = event("submit", true)
+    discard call(element("form").value(), "dispatchEvent", [sub.copy()])
+    expect(&wrong, "the submission stopped", f"{sub.get("defaultPrevented").as_bool() or false}", "true")
+    if wrong.len() == 0 { return "ok" }
+    return strings.join(wrong, "; ")
+}
+
+// The second run's checks: HTML of another state was built anew.
+fn built_anew(first: string) -> string {
+    let mut wrong = [string][]
+    if first != "ok" { wrong.push(f"taken over: {first}") }
+    settle()
+    expect(&wrong, "a rebuilt element", element("count").string_property("mark") or "none", "none")
+    expect(&wrong, "the view's text", element("count").text(), "count 0")
+    discard call(element("inc").value(), "click", [])
+    settle()
+    expect(&wrong, "a click after the rebuild", element("count").text(), "count 1")
+    if wrong.len() == 0 { return "ok" }
+    return strings.join(wrong, "; ")
+}
+
+fn main() {
+    let start = Page{ n: 0, draft: "", verdict: "" }
+    let first = served("mount", start)
+    // What happened before the module loaded.
+    element("count").set_property("mark", js.Value.from_string("server"))
+    element("count").set_attr("data-gr-ext", "1")
+    element("field").set_input_value("typed")
+    element("tick").set_checked(false)
+    discard js.promise(fn() -> Result[(), Error] {
+        say(taken_over())
+        return Ok(())
+    })
+    let one = ui.hydrate(first, start)
+    first.remove()
+    // HTML of another state: the counter at 5.
+    let second = served("mount", Page{ n: 5, draft: "", verdict: "" })
+    element("count").set_property("mark", js.Value.from_string("server"))
+    let verdict = one.verdict
+    discard js.promise(fn() -> Result[(), Error] {
+        say(built_anew(verdict))
+        return Ok(())
+    })
+    let two = ui.hydrate(second, start)
+    println(f"the component stopped: {two.verdict}")
+}

@@ -1,6 +1,6 @@
 # A page that takes over the server's HTML (hydration): a design sketch
 
-Status: designed, with nothing built. It answers docs/components.md's
+Status: being built: step 1 is done. It answers docs/components.md's
 open question on hydration with three choices. The user took the
 recommendation of each on 2026-12-13: A, C and F.
 
@@ -169,7 +169,8 @@ keeps").
      `ui.prevent_keys`' keys. It writes no property: where `setAttr`
      sets a field's `value` or a box's `checked` to the tree's, adoption
      leaves what the person typed or ticked, which step 2 replays
-     (choice 3's F);
+     (choice 3's F). The check still passes after typing, since typing
+     changes a field's `value` property and not its attribute;
    - an attribute the tree does not name is left alone, not a
      difference. Browser extensions add their own to fields and to the
      body (`data-gr-*`, `data-lt-*`), and a check that counted them
@@ -206,6 +207,27 @@ keeps").
      is still there), that a click and a patch work, that the
      extension's attribute is still there, and that a view made to
      differ falls back with one console line.
+
+   *Done.* `ui.hydrate(mount, state)` and `ui.hydrate_start` beside
+   `ui.run` and `ui.start`; the applier's walk is `ADOPT` in
+   ui_wasi.js, and the program asks `adopted(mount)` after it and shows
+   the tree anew when the answer is no.
+   - The walk is as above. At the first difference it writes one
+     line, `ui.hydrate: the document is not the view at [path], what`,
+     and reads the rest of the list without acting on it.
+   - What it costs, on main and measured locally (TestWebPageBudget,
+     gzipped): the uibench page 850 bytes more, 590 of them
+     ui_wasi.js's walk, which every std/ui page loads; examples/todo's
+     module 31 bytes more. The first render is chosen by a flag, so the
+     walk's few lines are linked into a page that only runs. Passing the
+     first render as a function cost todo's module 99 bytes, and having
+     hydrate adopt before the loop and pass its list in cost 417.
+   - The native test of the operations was not written: Ops writes to
+     the page (ui_wasi.dx is the page's alone), and the browser test
+     reads the walk's result instead.
+   - `TestUIHydrateBrowser` passes in Chromium and Firefox here; it
+     fails, on the property, the typed text, the box and the
+     extension's attribute, when the applier is made to answer no.
 2. **What the person did, replayed** (choice 3's F). After the
    adoption, the page sends each field's `on_input` handler its text
    where it differs from the tree's value, and each box's `on_change`

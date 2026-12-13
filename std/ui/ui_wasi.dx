@@ -19,6 +19,10 @@ import "js"
 // mount has had none.
 @noblock extern "js" fn frame_since(mount: js.Value) -> bool
 
+// Whether the last first render that adopted mount's nodes took them
+// all over (ui_wasi.js).
+@noblock extern "js" fn adopted(mount: js.Value) -> bool
+
 // Rings bell (a "ring" event) at the frame after mount's last render.
 @noblock extern "js" fn ring_at_frame(mount: js.Value, bell: js.Value)
 
@@ -38,6 +42,7 @@ const OP_SET_TEXT = 25
 const OP_SET_ATTR = 26
 const OP_REMOVE_ATTR = 27
 const OP_MOUNT = 30
+const OP_ADOPT = 31
 
 // How many names (tags, attributes' names) a run gives numbers to;
 // past them a name is written out each time, so that a page that makes
@@ -184,6 +189,28 @@ fn (o: mut Ops) show[M](tree: Node[M]) {
     o.node(tree, false)
     o.op(OP_MOUNT)
     o.flush()
+    o.rendered()
+}
+
+// The tree taken over from what mount holds, the server's HTML of it
+// (ui.hydrate): the first frame, as show writes it, walked over the
+// nodes that are there. Where they are not the tree's, the applier
+// says so and the tree is shown anew.
+fn (o: mut Ops) adopt[M](tree: Node[M]) {
+    o.op(OP_START)
+    o.op(OP_ADOPT)
+    o.node(tree, false)
+    o.op(OP_MOUNT)
+    o.flush()
+    let mut took = false
+    unsafe { took = adopted(o.target) }
+    if !took {
+        // START clears the names the applier was given: they are
+        // given again.
+        o.names = [string, int]{}
+        o.show(tree)
+        return
+    }
     o.rendered()
 }
 
