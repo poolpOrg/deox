@@ -294,8 +294,9 @@ kernels other than the tail and the stitched ones take by value
 (<code>ctr512</code>, <code>ctr256</code>, the GHASH kernels, <code>gcm128</code>), until they take
 <code>ref Keys</code> and <code>ref Powers</code> as those do; the round keys and the eight
 powers that <code>seal256</code> and <code>open256</code>, which take both by reference,
-copy into locals of their own, which the scrub clears when they
-return, as they mark the stack (#1520), and nothing wipes before;
+copy into locals of their own, which nothing wipes and the scrub
+clears, as they mark the stack, once the call returns to code that
+holds no secret (#1520);
 and what a hash's own <code>sum_into</code> copies of its state to finish, under
 HMAC as anywhere.</p>
 </li>
