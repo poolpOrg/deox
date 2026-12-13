@@ -34,11 +34,11 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>borrowed-results.md</b></nav>
 <main>
 <h1 id="inferred-borrowed-results-a-design-sketch"><a href="#inferred-borrowed-results-a-design-sketch">Inferred borrowed results: a design sketch</a></h1>
-<p>Status: parts 2 to 6 done: a value result lies where its body says,
+<p>Status: parts 2 to 7 done: a value result lies where its body says,
 with nothing written, a written <code>-&gt; borrow T</code> the body says is refused
 (3b), a slice is a result, <code>-&gt; []T</code> (4), a resource or a type
-parameter's result is lent (5), and index_mut's result is <code>-&gt; mut E</code>
-(6, below). It says what the step is, what the compiler
+parameter's result is lent (5), index_mut's result is <code>-&gt; mut E</code> (6),
+and the words left are refused where the body says them (7, below). It says what the step is, what the compiler
 does today, a rule for each kind of result that is written <code>-&gt; borrow
 T</code> now, and the parts in order. The four questions at the end are
 answered: the user took (b) for questions 1 and 2 on 2026-12-09.</p>
@@ -491,6 +491,41 @@ signature help and the tree-sitter grammar follow. <code>from</code> stops
 being a contextual word; <code>borrow</code> stays one, for the arena's type.</p>
 <p>Tests: the checker's error file for the refusal; the formatter's
 and the grammar's corpora; <code>go test ./editors</code>.</p>
+<p><em>Done, with one change of plan.</em> A cycle of calls keeps the words:
+a call reads the function before its body settles, and inferring a
+fixed point is not this step's. So <code>from p</code> and <code>ResultBorrow</code> stay
+in the syntax tree, <code>from</code> stays a contextual word, and the
+formatter, <code>deox doc</code> and the grammar keep reading them. The rest:</p>
+<ul>
+<li>A slice result of a function that borrows several parameters and
+no receiver views the one its body returns parts of, read after
+the body as part 5 reads a lent result, with the same reads that
+stop it (a cycle, an interface's check, a function value).</li>
+<li>A slice or a resource the body returns from two parameters is
+refused, "f returns a part of a on one path and of b on another;
+a slice is lent from one parameter". A value is copied there, as
+before. Inferring both, the caller holding both sources, can come
+later as an addition.</li>
+<li><code>-&gt; borrow T</code> on a trivial result is refused with the fix that
+takes it out: the caller reads a copy wherever it lies. A written
+word the body says on a slice of several parameters is refused as
+in 3b.</li>
+<li>A function that returns the parameter its <code>-&gt; borrow T</code> names
+whole is refused, with no fix: a parameter returned whole is
+taken (step 10), and the word no longer says what the body does.
+It is the one change user code can feel: a caller that used its
+argument again after the call is told the argument moved. SPEC
+§2.9 says what to write for each intent, lend a part or take and
+give back, and <code>deox explain</code> notes a function that takes a
+parameter and gives it back.</li>
+<li>Hooks, builtins, functions with no body, results read through a
+handle (step 12's), what an arena made and cycles keep the words.</li>
+</ul>
+<p>The tree had no written word for this part to take out in std, the
+examples, tools or bench; nine functions of the checker's programs
+were rewritten. Tests: the checker's <code>err/partseven.dx</code> and
+<code>ok/fromslice.dx</code>, the error programs whose words are now refused,
+and <code>deox explain</code>'s <code>returned.dx</code>.</p>
 </li>
 </ol>
 <ol>
