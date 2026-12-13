@@ -192,9 +192,9 @@ keeps").
    everything.
 
    The module's share is one operation and one entry point, paid only
-   by a page that calls `hydrate`. ui_wasi.js grows by the walk,
-   estimated at 0.5 to 0.8 KB gzipped, which every `std/ui` page loads
-   while ui_wasi.js stays one file. TestWebPageBudget measures it.
+   by a page that calls `hydrate`. The walk was estimated at 0.5 to 0.8
+   KB gzipped in ui_wasi.js, which every `std/ui` page loads; as built
+   (below) it is a module only a hydrating page loads.
 
    Tests:
    - std/ui's native tests write a first render's operations in adopt
@@ -209,25 +209,39 @@ keeps").
      differ falls back with one console line.
 
    *Done.* `ui.hydrate(mount, state)` and `ui.hydrate_start` beside
-   `ui.run` and `ui.start`; the applier's walk is `ADOPT` in
-   ui_wasi.js, and the program asks `adopted(mount)` after it and shows
-   the tree anew when the answer is no.
-   - The walk is as above. At the first difference it writes one
-     line, `ui.hydrate: the document is not the view at [path], what`,
-     and reads the rest of the list without acting on it.
+   `ui.run` and `ui.start`. The walk is not a mode of the applier but a
+   module of its own, std/ui's hydrate_wasi.js, called once with the
+   whole first render (`adopt_ops`), so that a page that does not
+   hydrate pays nothing for it:
+   - `begin`, the run of all four, takes the choice as a value known at
+     the build (`begin[A, 1]` for hydrate's), so a page that only runs
+     links no call of the walk, and its module imports none of
+     hydrate_wasi.js;
+   - the host loads a JavaScript module when the program imports a
+     function of it, and `deox web` now writes a page only those
+     modules and those they import (`pageJS`), where it wrote every
+     module of every package checked. `TestWebPageLoadsItsJS` holds
+     that a page that does not hydrate has no hydrate_wasi.js and one
+     that does has it.
+   - At the first difference the walk writes one line, `ui.hydrate: the
+     document is not the view at [path], what`, and answers false; the
+     program shows the view anew.
    - What it costs, on main and measured locally (TestWebPageBudget,
-     gzipped): the uibench page 850 bytes more, 590 of them
-     ui_wasi.js's walk, which every std/ui page loads; examples/todo's
-     module 31 bytes more. The first render is chosen by a flag, so the
-     walk's few lines are linked into a page that only runs. Passing the
-     first render as a function cost todo's module 99 bytes, and having
+     gzipped): a page that does not hydrate, 69 bytes more on the
+     uibench page and 54 on examples/todo's module, for the flag that
+     keeps the first render's list whole. A page that hydrates loads
+     hydrate_wasi.js besides, 1,097 bytes. The walk was first a mode of
+     ui_wasi.js, 590 bytes on every std/ui page, and the choice a flag
+     at run time, which linked it into every page; passing the first
+     render as a function cost todo's module 99 bytes, and having
      hydrate adopt before the loop and pass its list in cost 417.
    - The native test of the operations was not written: Ops writes to
      the page (ui_wasi.dx is the page's alone), and the browser test
      reads the walk's result instead.
    - `TestUIHydrateBrowser` passes in Chromium and Firefox here; it
-     fails, on the property, the typed text, the box and the
-     extension's attribute, when the applier is made to answer no.
+     fails, on the property, the typed text and the box, when the walk
+     is made to answer false.
+
 2. **What the person did, replayed** (choice 3's F). After the
    adoption, the page sends each field's `on_input` handler its text
    where it differs from the tree's value, and each box's `on_change`

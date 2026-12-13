@@ -293,9 +293,32 @@ func takesNoWasmOpt(clang string) bool {
 // importsFunc reports whether a module imports the function mod.name,
 // from its import section.
 func importsFunc(data []byte, mod, name string) (bool, error) {
+	found := false
+	err := funcImports(data, func(m, f string) bool {
+		found = m == mod && f == name
+		return !found
+	})
+	return found, err
+}
+
+// ImportedModules is the set of modules a module imports a function
+// of: deox web copies a page the JavaScript modules it loads, and the
+// host loads one when the program imports a function of it.
+func ImportedModules(data []byte) (map[string]bool, error) {
+	mods := map[string]bool{}
+	err := funcImports(data, func(m, _ string) bool {
+		mods[m] = true
+		return true
+	})
+	return mods, err
+}
+
+// funcImports calls visit with the module and the name of each function
+// a module imports, from its import section, until visit says false.
+func funcImports(data []byte, visit func(mod, name string) bool) error {
 	bad := fmt.Errorf("the linked module is not WebAssembly that can be read")
 	if len(data) < 8 || string(data[:4]) != "\x00asm" {
-		return false, bad
+		return bad
 	}
 	p := data[8:]
 	uleb := func() (uint32, bool) {
@@ -339,7 +362,7 @@ func importsFunc(data []byte, mod, name string) (bool, error) {
 		p = p[1:]
 		size, ok := uleb()
 		if !ok || int(size) > len(p) {
-			return false, bad
+			return bad
 		}
 		if id != 2 {
 			p = p[size:]
@@ -348,18 +371,18 @@ func importsFunc(data []byte, mod, name string) (bool, error) {
 		p = p[:size]
 		count, ok := uleb()
 		if !ok {
-			return false, bad
+			return bad
 		}
 		for i := uint32(0); i < count; i++ {
 			m, ok1 := str()
 			f, ok2 := str()
 			if !ok1 || !ok2 || len(p) == 0 {
-				return false, bad
+				return bad
 			}
 			kind := p[0]
 			p = p[1:]
-			if kind == 0 && m == mod && f == name {
-				return true, nil
+			if kind == 0 && !visit(m, f) {
+				return nil
 			}
 			// What follows the kind: a function's type index, a table's
 			// element type and limits, a memory's limits, a global's
@@ -369,7 +392,7 @@ func importsFunc(data []byte, mod, name string) (bool, error) {
 				_, ok = uleb()
 			case 1:
 				if len(p) == 0 {
-					return false, bad
+					return bad
 				}
 				p = p[1:]
 				ok = limits()
@@ -377,23 +400,23 @@ func importsFunc(data []byte, mod, name string) (bool, error) {
 				ok = limits()
 			case 3:
 				if len(p) < 2 {
-					return false, bad
+					return bad
 				}
 				p = p[2:]
 			case 4:
 				if len(p) == 0 {
-					return false, bad
+					return bad
 				}
 				p = p[1:]
 				_, ok = uleb()
 			default:
-				return false, bad
+				return bad
 			}
 			if !ok {
-				return false, bad
+				return bad
 			}
 		}
-		return false, nil
+		return nil
 	}
-	return false, nil
+	return nil
 }

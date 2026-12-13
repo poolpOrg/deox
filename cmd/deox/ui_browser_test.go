@@ -468,3 +468,38 @@ func TestTodoExample(t *testing.T) {
 		t.Errorf("deox test examples/todo: exit %d\n%s%s", code, out, errs)
 	}
 }
+
+// TestWebPageLoadsItsJS: deox web gives a page the JavaScript modules
+// it loads and no others (pageJS): a std/ui page that never hydrates
+// has std/ui's applier and std/dom's, which the applier imports, and
+// no hydrate_wasi.js; the page that hydrates has it. The browser tests
+// run both pages, so a module left out would stop one.
+func TestWebPageLoadsItsJS(t *testing.T) {
+	wasmReady(t)
+	if _, err := exec.LookPath("wasm-opt"); err != nil {
+		t.Skip("no binaryen, for Asyncify")
+	}
+	cache, dir := t.TempDir(), t.TempDir()
+	for _, c := range []struct {
+		src     string
+		hydrate bool
+	}{{"testdata/uibench", false}, {"testdata/uihydrate", true}} {
+		src, err := filepath.Abs(c.src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := filepath.Join(dir, filepath.Base(c.src))
+		if o, errs, code := cli(t, cache, dir, "", "web", "-o", out, src); code != 0 {
+			t.Fatalf("deox web %s: exit %d\n%s%s", c.src, code, o, errs)
+		}
+		for _, f := range []string{"ui/ui_wasi.js", "dom/dom_wasi.js"} {
+			if _, err := os.Stat(filepath.Join(out, "js", f)); err != nil {
+				t.Errorf("%s: js/%s is not written: %v", c.src, f, err)
+			}
+		}
+		_, err = os.Stat(filepath.Join(out, "js", "ui", "hydrate_wasi.js"))
+		if has := err == nil; has != c.hydrate {
+			t.Errorf("%s: js/ui/hydrate_wasi.js written: %v, want %v", c.src, has, c.hydrate)
+		}
+	}
+}

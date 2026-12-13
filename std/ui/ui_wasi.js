@@ -26,22 +26,15 @@
 // whenever it grows large, even in the middle of a subtree. START
 // (a new run on this mount) and FRAME (a new frame) clear it, which
 // also drops what a run that stopped in a frame left there.
-//
-// ADOPT, right after START, makes the first render a walk of what the
-// mount already holds, the server's HTML (ui.hydrate, docs/hydration.md):
-// OPEN, ATTR, TEXT and CLOSE take the nodes that are there, in order,
-// instead of making new ones, and MOUNT ends the walk. At the first node
-// that is not the tree's the walk stops, says so once on the console,
-// and adopted() answers false: the program then shows the tree anew.
 
 import { path_to } from "../dom/dom_wasi.js";
 
 const START = 1, FRAME = 2, NAME = 5;
 const OPEN = 10, ATTR = 11, TEXT = 12, CLOSE = 13;
 const REPLACE = 20, INSERT = 21, REMOVE = 22, MOVE = 23, CLEAR = 24;
-const SET_TEXT = 25, SET_ATTR = 26, REMOVE_ATTR = 27, MOUNT = 30, ADOPT = 31;
+const SET_TEXT = 25, SET_ATTR = 26, REMOVE_ATTR = 27, MOUNT = 30;
 
-const SVG = "http://www.w3.org/2000/svg", HTML = "http://www.w3.org/1999/xhtml";
+const SVG = "http://www.w3.org/2000/svg";
 const decoder = new TextDecoder(), encoder = new TextEncoder();
 const states = new WeakMap();
 
@@ -80,12 +73,6 @@ function removeAttr(e, name) {
 // (run_wasi.dx).
 const rendered = new WeakMap();
 
-// Whether the last first render with ADOPT took the mount's nodes
-// over, or stopped at a difference (apply_ops).
-export function adopted(mount) {
-  return states.get(mount)?.adopted === true;
-}
-
 export function mark_rendered(mount) {
   const mark = { bell: null };
   rendered.set(mount, mark);
@@ -115,7 +102,7 @@ let applying = null;
 const guards = new WeakMap();
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
-function guard(mount, name) {
+export function guard(mount, name) {
   let g = guards.get(mount);
   if (!g) guards.set(mount, g = new Set());
   if (g.has(name)) return;
@@ -153,7 +140,7 @@ export function apply_ops(mount, view) {
   const ops = view.slice();
   let st = states.get(mount);
   if (!st) {
-    st = { names: [], stack: [], built: null, adopt: null, adopted: false };
+    st = { names: [], stack: [], built: null };
     states.set(mount, st);
   }
   let i = 0;
@@ -205,64 +192,10 @@ export function apply_ops(mount, view) {
     st.built = null;
     return b;
   };
-  // The walk of ADOPT (st.adopt): the levels walked, each a node and
-  // the index of its next child, and why the walk stopped, once it has;
-  // past that, the operations are read and nothing is done.
-  const fail = (a, why) => {
-    if (a.failed) return;
-    a.failed = why;
-    console.warn(`ui.hydrate: the document is not the view at [${a.levels.map((l) => l.i - 1)}], ${why}: it is built anew`);
-  };
   while (i < ops.length) {
     const op = ops[i++];
-    const a = st.adopt;
-    if (a && op >= OPEN && op <= CLOSE) {
-      const top = a.levels[a.levels.length - 1];
-      if (op === OPEN) {
-        const svg = ops[i++] === 1, tag = name();
-        const n = top.node.childNodes[top.i++];
-        if (!a.failed && !(n && n.localName === tag && n.namespaceURI === (svg ? SVG : HTML))) fail(a, `<${tag}>`);
-        a.levels.push({ node: a.failed ? top.node : n, i: 0 });
-      } else if (op === ATTR) {
-        const n = name(), v = str();
-        i++;
-        // The attribute as the server wrote it: typing changes a field's
-        // value property, not its attribute, so this holds after the
-        // person typed. No property is written, so what they typed or
-        // ticked stays (choice F); an attribute the tree does not name,
-        // an extension's, is left alone.
-        if (!a.failed && top.node.getAttribute(n) !== v) fail(a, n);
-        else if (n.startsWith("data-ui-prevent-")) guard(mount, n.slice(16));
-        else if (n === "data-ui-keys") guard(mount, "keydown");
-      } else if (op === TEXT) {
-        const t = str(), n = top.node.childNodes[top.i];
-        // An empty text has no node in the HTML, and texts side by side
-        // are one: one is made, the other split.
-        if (a.failed) {}
-        else if (t === "") top.node.insertBefore(document.createTextNode(""), n ?? null);
-        else if (n?.nodeType === 3 && n.data.startsWith(t)) { if (n.data.length > t.length) n.splitText(t.length); }
-        else fail(a, "a text");
-        top.i++;
-      } else {
-        a.levels.pop();
-        if (!a.failed && top.i !== top.node.childNodes.length) fail(a, `more in <${top.node.localName}>`);
-      }
-      continue;
-    }
-    if (a && op === MOUNT) {
-      if (!a.failed && a.levels[0].i !== mount.childNodes.length) fail(a, "more in the mount");
-      st.adopted = !a.failed;
-      st.adopt = null;
-      continue;
-    }
     switch (op) {
-      case START: st.names = []; st.stack = []; st.built = null; st.adopt = null; st.adopted = false; break;
-      case ADOPT: {
-        // Whitespace around the root, which the server's page may have.
-        for (const c of [...mount.childNodes]) if (c.nodeType === 3 && c.data.trim() === "") c.remove();
-        st.adopt = { levels: [{ node: mount, i: 0 }], failed: null, skip: 0 };
-        break;
-      }
+      case START: st.names = []; st.stack = []; st.built = null; break;
       case FRAME: st.stack = []; st.built = null; break;
       case NAME: { const id = num(); st.names[id] = str(); break; }
       case OPEN: {

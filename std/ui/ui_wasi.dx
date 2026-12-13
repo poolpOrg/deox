@@ -19,10 +19,6 @@ import "js"
 // mount has had none.
 @noblock extern "js" fn frame_since(mount: js.Value) -> bool
 
-// Whether the last first render that adopted mount's nodes took them
-// all over (ui_wasi.js).
-@noblock extern "js" fn adopted(mount: js.Value) -> bool
-
 // Rings bell (a "ring" event) at the frame after mount's last render.
 @noblock extern "js" fn ring_at_frame(mount: js.Value, bell: js.Value)
 
@@ -42,7 +38,6 @@ const OP_SET_TEXT = 25
 const OP_SET_ATTR = 26
 const OP_REMOVE_ATTR = 27
 const OP_MOUNT = 30
-const OP_ADOPT = 31
 
 // How many names (tags, attributes' names) a run gives numbers to;
 // past them a name is written out each time, so that a page that makes
@@ -58,9 +53,14 @@ struct Ops {
     target: js.Value
     buf: string
     names: Map[string, int]
+    // Whether the list is held whole, not applied in parts: adopt's,
+    // which hydrate_wasi.js walks in one call.
+    held: bool
 }
 
-fn ops_for(mount: js.Value) -> Ops => Ops{ target: mount, buf: "", names: [string, int]{} }
+fn ops_for(mount: js.Value) -> Ops {
+    return Ops{ target: mount, buf: "", names: [string, int]{}, held: false }
+}
 
 @noblock
 fn (o: mut Ops) op(code: int) => o.buf.push_byte(code as u8)
@@ -135,7 +135,7 @@ fn (o: Ops) ring_at_frame(bell: js.Value) {
 }
 
 fn (o: mut Ops) full() {
-    if o.buf.len() >= FLUSH_AT { o.flush() }
+    if !o.held && o.buf.len() >= FLUSH_AT { o.flush() }
 }
 
 // n as a subtree, standing where its parent's children are SVG's (svg)
@@ -193,21 +193,20 @@ fn (o: mut Ops) show[M](tree: Node[M]) {
 }
 
 // The tree taken over from what mount holds, the server's HTML of it
-// (ui.hydrate): the first frame, as show writes it, walked over the
-// nodes that are there. Where they are not the tree's, the applier
-// says so and the tree is shown anew.
+// (ui.hydrate): its first render, written whole and walked over the
+// nodes that are there (hydrate_wasi.js). Where they are not the
+// tree's, the tree is shown anew.
 fn (o: mut Ops) adopt[M](tree: Node[M]) {
-    o.op(OP_START)
-    o.op(OP_ADOPT)
+    o.held = true
     o.node(tree, false)
-    o.op(OP_MOUNT)
-    o.flush()
+    o.held = false
     let mut took = false
-    unsafe { took = adopted(o.target) }
+    unsafe { took = adopt_ops(o.target, o.buf.as_bytes()) }
+    o.buf = ""
+    // The names numbered went to the walk, not to the applier, which
+    // is given them again.
+    o.names = [string, int]{}
     if !took {
-        // START clears the names the applier was given: they are
-        // given again.
-        o.names = [string, int]{}
         o.show(tree)
         return
     }
