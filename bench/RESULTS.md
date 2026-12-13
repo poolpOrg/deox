@@ -39,6 +39,13 @@ TestWebPageBudget counts, gzipped by Go at its best compression:
 `fflush`, `fputs`, `__stdio_write`, `__stdout_write`, `__towrite`,
 `__stdio_exit`, `__fwritex`, `qsort` or `__qsort_r`.
 
+The budgets come down with it, from CI's figures on #1538 times 1.01,
+rounded up to the hundred: the uibench page 111,737 (112,900, from
+118,200), todo's module 134,738 (136,100, from 141,200), with -jspi
+73,925 (74,700, from 76,700) and 79,910 (80,800, from 83,200), and the
+uinested module's code 355,032 bytes (358,600, from 370,200). The child
+types' code is unchanged.
+
 ## 2026-12-09, functions alike folded: −1.1 to −1.4 KB a page
 
 deox web's last wasm-opt pass, but under -g, now also folds the

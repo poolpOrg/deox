@@ -95,17 +95,17 @@ func TestWasmPageNoPrintf(t *testing.T) {
 // that grew it says why in bench/RESULTS.md and raises the number
 // here, so that every growth is a decision someone wrote down.
 //
-// Set with the folding of functions alike (bench/RESULTS.md, "functions
-// alike folded"), from CI's figures on #1481 times 1.01, rounded up to
-// the hundred: the uibench page 116,983 (118,200), todo's module
-// 139,712 (141,200), and the same built with deox web -jspi
-// (docs/web-page-size.md), with no Asyncify, 75,870 (76,700) and
-// 82,372 (83,200).
+// Set with the C library's stdio and qsort gone from a page
+// (bench/RESULTS.md, "a page without the C library's stdio or qsort"),
+// from CI's figures on #1538 times 1.01, rounded up to the hundred: the
+// uibench page 111,737 (112,900), todo's module 134,738 (136,100), and
+// the same built with deox web -jspi (docs/web-page-size.md), with no
+// Asyncify, 73,925 (74,700) and 79,910 (80,800).
 const (
-	uibenchPageBudget     = 118200
-	todoModuleBudget      = 141200
-	uibenchJSPIPageBudget = 76700
-	todoJSPIModuleBudget  = 83200
+	uibenchPageBudget     = 112900
+	todoModuleBudget      = 136100
+	uibenchJSPIPageBudget = 74700
+	todoJSPIModuleBudget  = 80800
 )
 
 // TestWebPageBudget holds a page's size to its budget. A snprintf
@@ -188,9 +188,10 @@ var childTypeBudget = map[string]int{
 }
 
 // The most code the uinested module may have, closures and code shared
-// by every type included: CI's figure when the budget was set, 366,495
-// bytes on #1481 (functions alike folded), plus about one percent.
-const uinestedCodeBudget = 370200
+// by every type included: CI's figure when the budget was set, 355,032
+// bytes on #1538 (the C library's stdio and qsort gone), plus about
+// one percent.
+const uinestedCodeBudget = 358600
 
 // TestUIChildTypeBudget holds the code a child component's message
 // type costs a page to its budget, so that a component is not paid for
