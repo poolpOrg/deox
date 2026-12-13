@@ -575,22 +575,23 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	}
 	return (%s){ .tag = DX_OPT_NONE };`, rt, rt, rt)
 	case "net..listen", "net..dial", "net..dial_until":
+		// A failure names the operation and the address it was given
+		// (#1480, part 4), as a file system call names its path.
 		rt := sig.Result.(*types.Named)
-		call, stop, keep := "dx_rt_listen(p_addr, &fd)", "", "NULL"
+		call, op, keep := "dx_rt_listen(p_addr, &fd)", "listen", "NULL"
 		switch fn.Name() {
 		case "dial":
-			call = "dx_rt_dial(p_addr, &fd, NULL)"
+			call, op = "dx_rt_dial(p_addr, &fd, NULL)", "dial"
 		case "dial_until":
 			// The connection keeps watching the channel it dialed under.
-			call, keep = "dx_rt_dial(p_addr, &fd, p_stop)", "dx_chan_copy(p_stop)"
+			call, op, keep = "dx_rt_dial(p_addr, &fd, p_stop)", "dial", "dx_chan_copy(p_stop)"
 		}
-		_ = stop
 		body = fmt.Sprintf("int fd; int e = %s;\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd, %s } } };",
-			call, g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]), keep)
+			call, g.cType(rt), g.ioErrorAt(rt.Args[1], "e", op, "p_addr"), g.cType(rt), g.cType(rt.Args[0]), keep)
 	case "net..lookup":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("dx_string s; int e = dx_rt_lookup(p_addr, &s, NULL);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = s } };",
-			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+			g.cType(rt), g.ioErrorAt(rt.Args[1], "e", "lookup", "p_addr"), g.cType(rt))
 	case "net.Listener.accept":
 		// An accepted connection watches the listener's stop channel.
 		rt := sig.Result.(*types.Named)
@@ -603,10 +604,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "net..bind_udp":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("int fd; int e = dx_rt_bind_udp(p_addr, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd } } };",
-			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
+			g.cType(rt), g.ioErrorAt(rt.Args[1], "e", "bind", "p_addr"), g.cType(rt), g.cType(rt.Args[0]))
 	case "net.Udp.send_to":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int e = dx_rt_send_to(self.fd, p_data, p_addr);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+		body = fmt.Sprintf("int e = dx_rt_send_to(self.fd, p_data, p_addr);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioErrorAt(rt.Args[1], "e", "send", "p_addr"), g.cType(rt))
 	case "net.Udp.recv_from":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("dx_string s, from; int e = dx_rt_recv_from(self.fd, p_max, &s, &from, self.stop);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ ._0 = s, ._1 = from } } };",
