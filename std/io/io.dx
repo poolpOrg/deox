@@ -81,14 +81,19 @@ pub struct Error {
 /// is no UTF-8, or a double quote: "read \"/nope/a\\nb\": not
 /// found". So a message is one line that a terminal or a log shows as
 /// text, and its path reads back exactly. Of two paths, both are quoted
-/// when either needs it or holds a space, so that the text says where
-/// one ends. The fields keep the bytes as given.
+/// when either needs it, holds a space or is empty, so that the text
+/// says where one ends. The fields keep the bytes as given.
 pub fn (e: Error) message() -> string {
     let k = e.kind.message()
     if e.op == "" => return k
-    if e.path == "" => return f"{e.op}: {k}"
-    if e.to == "" => return f"{e.op} {quote.shown(e.path)}: {k}"
-    if quote.needs_quotes(e.path) || quote.needs_quotes(e.to) || strings.contains(e.path, " ") || strings.contains(e.to, " ") {
+    // A call of two paths shows both, an empty one too: which calls
+    // those are is the op's, not whether to happens to be empty.
+    let two = e.to != "" || e.op == "rename" || e.op == "hard_link"
+    if !two {
+        if e.path == "" => return f"{e.op}: {k}"
+        return f"{e.op} {quote.shown(e.path)}: {k}"
+    }
+    if e.path == "" || e.to == "" || quote.needs_quotes(e.path) || quote.needs_quotes(e.to) || strings.contains(e.path, " ") || strings.contains(e.to, " ") {
         return f"{e.op} {quote.literal(e.path)} {quote.literal(e.to)}: {k}"
     }
     return f"{e.op} {e.path} {e.to}: {k}"
