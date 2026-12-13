@@ -239,6 +239,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "home\nerror: no /x\nno /y\nerror: no /z\n",
 		},
 		{
+			file:    "barebranch.dx",
+			wantOut: "A 1\nB\nC hi\nC own\nA 1.5\nB\nA 9\nC n=3\n2 3 4\ndrop 4\ndrop 3\ndrop 2\ndrop 2\ndrop 3\n0 0 4\ndrop 4\n",
+		},
+		{
 			file:    "handover.dx",
 			wantOut: "nothing to do\n/todos.json: 3 items\n",
 		},
@@ -2708,6 +2712,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/ifacekinds.dx", must: true},
 		{file: "../checker/testdata/ok/ifacesites.dx", must: true},
 		{file: "../checker/testdata/ok/ifacelend.dx", must: true},
+		{file: "../checker/testdata/ok/barebranch.dx", must: true},
 	}
 	for _, tc := range cases {
 		t.Run(filepath.Base(tc.file), func(t *testing.T) {

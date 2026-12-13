@@ -265,6 +265,9 @@ type Checker struct {
 	// patDerefs are the boxes the subject being matched was read
 	// through, for the bindings of its pattern to remember.
 	patDerefs []xlDeref
+	// bare is the if or match being checked with no expected type, and
+	// the bare variants its branches end in (barevariant.go).
+	bare *bareFrame
 	// xlChanges logs, in the order they are checked, the changes made
 	// through ref mut handles, and xlHolds what each operation that
 	// counts a borrow for its own duration marked (xl.go).
