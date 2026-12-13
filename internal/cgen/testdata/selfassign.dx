@@ -1,0 +1,37 @@
+// x = wrap(x): the copy of x in the value assigned to x is a move (#608
+// step 12, part 5): x is overwritten right after, so nothing reads the
+// old value, in this round of the loop or the next, or after it. A
+// chain of values built so is one node per round, each held once; an
+// early return through ? right after the move leaves nothing to drop
+// twice. Both backends give this output (TestLLVMBackend).
+enum Chain {
+    Link(n: int, next: Option[Chain])
+    End
+}
+
+fn depth(c: Chain) -> int {
+    return match c {
+        Link(n, next) => 1 + (if let Some(rest) = next { depth(rest) } else { 0 })
+        End           => 0
+    }
+}
+
+fn step(n: int) -> int? => if n < 4 { Some(n) } else { None }
+
+fn build(rounds: int) -> Chain? {
+    let mut c = Chain.End
+    for i in 0..rounds {
+        c = Chain.Link(n: step(i)?, next: Some(c))
+    }
+    return Some(c)
+}
+
+fn main() {
+    if let Some(c) = build(3) {
+        println(f"three rounds: depth {depth(c)}")
+    }
+    match build(6) {
+        Some(_) => println("six rounds")
+        None    => println("six rounds: returned early at the fifth")
+    }
+}

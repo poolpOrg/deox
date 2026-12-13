@@ -2,7 +2,7 @@
 //
 // The syntax tree, as internal/ast has it: a struct per node, with the
 // fields of the Go node, and an enum per interface, a variant per node
-// that implements it. A child is behind a ref, and a nil one is None.
+// that implements it. A child is a value of its own, and a nil one is None.
 // dump prints a tree as ast.Fprint does: the Go names, and no zero
 // field.
 
@@ -764,8 +764,8 @@ pub struct ValueDecl {
     pub const: bool
     pub kw: Pos
     pub name: string
-    pub type: Option[ref Type]
-    pub value: Option[ref Expr]
+    pub type: Option[Type]
+    pub value: Option[Expr]
     pub embedded: bool
 }
 
@@ -843,10 +843,10 @@ pub struct Param {
     pub at: Pos
     pub name: string
     pub mode: Mode
-    pub type: Option[ref Type]
+    pub type: Option[Type]
     pub variadic: bool
     pub shared_: bool
-    pub default: Option[ref Expr]
+    pub default: Option[Expr]
 }
 
 /// A Param whose fields are all zero, nil or empty, for the parser to
@@ -955,9 +955,9 @@ fn (n: TypeParam) dump(depth: int, sb: mut string) {
 /// Constraint is one clause of a `where`: `T: A + B` or `T.Item == U`.
 pub struct Constraint {
     pub at: Pos
-    pub left: Option[ref Type]
+    pub left: Option[Type]
     pub bounds: List[Type]
-    pub equal: Option[ref Type]
+    pub equal: Option[Type]
 }
 
 /// A Constraint whose fields are all zero, nil or empty, for the parser to
@@ -1017,22 +1017,22 @@ pub struct FuncDecl {
     pub attrs: List[Attr]
     pub pub_: bool
     pub extern_: string
-    pub receiver: Option[ref Param]
-    pub owner: Option[ref NamedType]
+    pub receiver: Option[Param]
+    pub owner: Option[NamedType]
     pub name: string
     pub type_params: List[TypeParam]
     pub params_at: Pos
     pub params: List[Param]
     pub variadic: bool
     pub params_end: Pos
-    pub result: Option[ref Type]
+    pub result: Option[Type]
     pub result_mut: bool
     pub from: string
     pub from_at: Pos
     pub from_end: Pos
     pub where_: List[Constraint]
-    pub body: Option[ref Block]
-    pub asm_: Option[ref AsmStmt]
+    pub body: Option[Block]
+    pub asm_: Option[AsmStmt]
     pub arrow: Pos
 }
 
@@ -1184,7 +1184,7 @@ pub struct Field {
     pub pub_: bool
     pub mut_: bool
     pub name: string
-    pub type: Option[ref Type]
+    pub type: Option[Type]
 }
 
 /// A Field whose fields are all zero, nil or empty, for the parser to
@@ -1585,7 +1585,7 @@ pub struct TypeDecl {
     pub pub_: bool
     pub name: string
     pub type_params: List[TypeParam]
-    pub type: Option[ref Type]
+    pub type: Option[Type]
 }
 
 /// A TypeDecl whose fields are all zero, nil or empty, for the parser to
@@ -1660,7 +1660,7 @@ pub struct UnitDecl {
     pub at: Pos
     pub pub_: bool
     pub name: string
-    pub expr: Option[ref UnitExpr]
+    pub expr: Option[UnitExpr]
 }
 
 /// A UnitDecl whose fields are all zero, nil or empty, for the parser to
@@ -1823,8 +1823,8 @@ fn (n: UnitNum) dump(depth: int, sb: mut string) {
 pub struct UnitOp {
     pub at: Pos
     pub op: Kind
-    pub x: Option[ref UnitExpr]
-    pub y: Option[ref UnitExpr]
+    pub x: Option[UnitExpr]
+    pub y: Option[UnitExpr]
 }
 
 /// A UnitOp whose fields are all zero, nil or empty, for the parser to
@@ -1876,7 +1876,7 @@ fn (n: UnitOp) dump(depth: int, sb: mut string) {
 /// UnitPow is `X ** N`.
 pub struct UnitPow {
     pub at: Pos
-    pub x: Option[ref UnitExpr]
+    pub x: Option[UnitExpr]
     pub n: int
     pub lit: string
 }
@@ -1925,7 +1925,7 @@ fn (n: UnitPow) dump(depth: int, sb: mut string) {
 /// UnitParen is `(X)`.
 pub struct UnitParen {
     pub at: Pos
-    pub x: Option[ref UnitExpr]
+    pub x: Option[UnitExpr]
 }
 
 /// A UnitParen whose fields are all zero, nil or empty, for the parser to
@@ -2005,7 +2005,7 @@ fn (n: ConstType) dump(depth: int, sb: mut string) {
 /// unit where the parameter is one.
 pub struct UnitArgType {
     pub at: Pos
-    pub unit: Option[ref UnitExpr]
+    pub unit: Option[UnitExpr]
 }
 
 /// A UnitArgType whose fields are all zero, nil or empty, for the parser to
@@ -2048,7 +2048,7 @@ pub struct NamedType {
     pub at: Pos
     pub path: List[string]
     pub args: List[Type]
-    pub unit: Option[ref UnitExpr]
+    pub unit: Option[UnitExpr]
     pub end: Pos
 }
 
@@ -2146,8 +2146,8 @@ fn (n: KnownType) dump(depth: int, sb: mut string) {
 /// ArrayType is `[N]T`.
 pub struct ArrayType {
     pub at: Pos
-    pub len: Option[ref Expr]
-    pub elem: Option[ref Type]
+    pub len: Option[Expr]
+    pub elem: Option[Type]
 }
 
 /// A ArrayType whose fields are all zero, nil or empty, for the parser to
@@ -2194,7 +2194,7 @@ fn (n: ArrayType) dump(depth: int, sb: mut string) {
 /// SliceType is `[]T`.
 pub struct SliceType {
     pub at: Pos
-    pub elem: Option[ref Type]
+    pub elem: Option[Type]
 }
 
 /// A SliceType whose fields are all zero, nil or empty, for the parser to
@@ -2283,7 +2283,7 @@ fn (n: TupleType) dump(depth: int, sb: mut string) {
 pub struct RefType {
     pub at: Pos
     pub mut_: bool
-    pub elem: Option[ref Type]
+    pub elem: Option[Type]
     pub shared_: bool
 }
 
@@ -2329,7 +2329,7 @@ fn (n: RefType) dump(depth: int, sb: mut string) {
 pub struct WeakType {
     pub at: Pos
     pub mut_: bool
-    pub elem: Option[ref Type]
+    pub elem: Option[Type]
 }
 
 /// A WeakType whose fields are all zero, nil or empty, for the parser to
@@ -2371,7 +2371,7 @@ fn (n: WeakType) dump(depth: int, sb: mut string) {
 /// ChanType is `chan T`.
 pub struct ChanType {
     pub at: Pos
-    pub elem: Option[ref Type]
+    pub elem: Option[Type]
 }
 
 /// A ChanType whose fields are all zero, nil or empty, for the parser to
@@ -2418,7 +2418,7 @@ pub struct FuncType {
     pub params: List[Param]
     pub variadic: bool
     pub params_end: Pos
-    pub result: Option[ref Type]
+    pub result: Option[Type]
 }
 
 /// A FuncType whose fields are all zero, nil or empty, for the parser to
@@ -2491,7 +2491,7 @@ fn (n: FuncType) dump(depth: int, sb: mut string) {
 /// OptionalType is `T?`, Option[T]. The suffix applies to the whole
 /// type to its left: `chan T?` is an optional channel (SPEC §1).
 pub struct OptionalType {
-    pub elem: Option[ref Type]
+    pub elem: Option[Type]
     pub end: Pos
 }
 
@@ -2535,7 +2535,7 @@ fn (n: OptionalType) dump(depth: int, sb: mut string) {
 /// FallibleType is `T!`, Result[T, Error] with Error as it is named
 /// where the type is written: the package's own, else the prelude's.
 pub struct FallibleType {
-    pub elem: Option[ref Type]
+    pub elem: Option[Type]
     pub end: Pos
 }
 
@@ -2580,7 +2580,7 @@ fn (n: FallibleType) dump(depth: int, sb: mut string) {
 pub struct PtrType {
     pub at: Pos
     pub mut_: bool
-    pub elem: Option[ref Type]
+    pub elem: Option[Type]
 }
 
 /// A PtrType whose fields are all zero, nil or empty, for the parser to
@@ -2673,7 +2673,7 @@ fn (n: Block) dump(depth: int, sb: mut string) {
 
 /// ExprStmt is an expression used as a statement.
 pub struct ExprStmt {
-    pub x: Option[ref Expr]
+    pub x: Option[Expr]
 }
 
 /// A ExprStmt whose fields are all zero, nil or empty, for the parser to
@@ -2715,9 +2715,9 @@ fn (n: ExprStmt) dump(depth: int, sb: mut string) {
 pub struct LetStmt {
     pub at: Pos
     pub mutable: bool
-    pub pattern: Option[ref Pattern]
-    pub type: Option[ref Type]
-    pub value: Option[ref Expr]
+    pub pattern: Option[Pattern]
+    pub type: Option[Type]
+    pub value: Option[Expr]
 }
 
 /// A LetStmt whose fields are all zero, nil or empty, for the parser to
@@ -2774,8 +2774,8 @@ fn (n: LetStmt) dump(depth: int, sb: mut string) {
 pub struct AssignStmt {
     pub at: Pos
     pub op: Kind
-    pub lhs: Option[ref Expr]
-    pub rhs: Option[ref Expr]
+    pub lhs: Option[Expr]
+    pub rhs: Option[Expr]
 }
 
 /// A AssignStmt whose fields are all zero, nil or empty, for the parser to
@@ -2827,8 +2827,8 @@ fn (n: AssignStmt) dump(depth: int, sb: mut string) {
 /// SendStmt is `ch <- v`.
 pub struct SendStmt {
     pub at: Pos
-    pub chan_: Option[ref Expr]
-    pub value: Option[ref Expr]
+    pub chan_: Option[Expr]
+    pub value: Option[Expr]
 }
 
 /// A SendStmt whose fields are all zero, nil or empty, for the parser to
@@ -2875,7 +2875,7 @@ fn (n: SendStmt) dump(depth: int, sb: mut string) {
 /// ReturnStmt is `return` or `return v`.
 pub struct ReturnStmt {
     pub at: Pos
-    pub value: Option[ref Expr]
+    pub value: Option[Expr]
 }
 
 /// A ReturnStmt whose fields are all zero, nil or empty, for the parser to
@@ -2917,7 +2917,7 @@ fn (n: ReturnStmt) dump(depth: int, sb: mut string) {
 pub struct FillStmt {
     pub at: Pos
     pub name: string
-    pub value: Option[ref Expr]
+    pub value: Option[Expr]
 }
 
 /// A FillStmt whose fields are all zero, nil or empty, for the parser to
@@ -3035,12 +3035,12 @@ fn (n: ContinueStmt) dump(depth: int, sb: mut string) {
 /// `if let pat = X` and Cond is the scrutinee. Else is a *Block or an *IfStmt.
 pub struct IfStmt {
     pub at: Pos
-    pub let_: Option[ref Pattern]
+    pub let_: Option[Pattern]
     pub own_: bool
     pub mut_: bool
-    pub cond: Option[ref Expr]
-    pub then: Option[ref Block]
-    pub else_: Option[ref Stmt]
+    pub cond: Option[Expr]
+    pub then: Option[Block]
+    pub else_: Option[Stmt]
 }
 
 /// A IfStmt whose fields are all zero, nil or empty, for the parser to
@@ -3108,11 +3108,11 @@ pub struct ForStmt {
     pub attrs: List[Attr]
     pub label: string
     pub label_at: Pos
-    pub pattern: Option[ref Pattern]
-    pub iter: Option[ref Expr]
-    pub body: Option[ref Block]
+    pub pattern: Option[Pattern]
+    pub iter: Option[Expr]
+    pub body: Option[Block]
     pub comma: Pos
-    pub enumerate: Option[ref CallExpr]
+    pub enumerate: Option[CallExpr]
 }
 
 /// A ForStmt whose fields are all zero, nil or empty, for the parser to
@@ -3197,11 +3197,11 @@ pub struct WhileStmt {
     pub attrs: List[Attr]
     pub label: string
     pub label_at: Pos
-    pub let_: Option[ref Pattern]
+    pub let_: Option[Pattern]
     pub own_: bool
     pub mut_: bool
-    pub cond: Option[ref Expr]
-    pub body: Option[ref Block]
+    pub cond: Option[Expr]
+    pub body: Option[Block]
 }
 
 /// A WhileStmt whose fields are all zero, nil or empty, for the parser to
@@ -3281,7 +3281,7 @@ pub struct LoopStmt {
     pub attrs: List[Attr]
     pub label: string
     pub label_at: Pos
-    pub body: Option[ref Block]
+    pub body: Option[Block]
 }
 
 /// A LoopStmt whose fields are all zero, nil or empty, for the parser to
@@ -3341,7 +3341,7 @@ fn (n: LoopStmt) dump(depth: int, sb: mut string) {
 pub struct ExitStmt {
     pub at: Pos
     pub on_err: bool
-    pub stmt: Option[ref Stmt]
+    pub stmt: Option[Stmt]
 }
 
 /// A ExitStmt whose fields are all zero, nil or empty, for the parser to
@@ -3383,7 +3383,7 @@ fn (n: ExitStmt) dump(depth: int, sb: mut string) {
 /// DiscardStmt is `discard expr`.
 pub struct DiscardStmt {
     pub at: Pos
-    pub x: Option[ref Expr]
+    pub x: Option[Expr]
 }
 
 /// A DiscardStmt whose fields are all zero, nil or empty, for the parser to
@@ -3424,7 +3424,7 @@ fn (n: DiscardStmt) dump(depth: int, sb: mut string) {
 pub struct WithBinding {
     pub at: Pos
     pub name: string
-    pub value: Option[ref Expr]
+    pub value: Option[Expr]
 }
 
 /// A WithBinding whose fields are all zero, nil or empty, for the parser to
@@ -3470,7 +3470,7 @@ fn (n: WithBinding) dump(depth: int, sb: mut string) {
 pub struct WithStmt {
     pub at: Pos
     pub bindings: List[WithBinding]
-    pub body: Option[ref Block]
+    pub body: Option[Block]
 }
 
 /// A WithStmt whose fields are all zero, nil or empty, for the parser to
@@ -3522,7 +3522,7 @@ fn (n: WithStmt) dump(depth: int, sb: mut string) {
 /// UnsafeStmt is `unsafe { }`.
 pub struct UnsafeStmt {
     pub at: Pos
-    pub body: Option[ref Block]
+    pub body: Option[Block]
 }
 
 /// A UnsafeStmt whose fields are all zero, nil or empty, for the parser to
@@ -3702,14 +3702,14 @@ fn (n: AsmWord) dump(depth: int, sb: mut string) {
 pub struct AsmItem {
     pub at: Pos
     pub kind: int
-    pub text: Option[ref BasicLit]
+    pub text: Option[BasicLit]
     pub name: string
     pub name_at: Pos
     pub dir: string
-    pub class: Option[ref AsmWord]
-    pub reg: Option[ref BasicLit]
-    pub x: Option[ref Expr]
-    pub out: Option[ref Expr]
+    pub class: Option[AsmWord]
+    pub reg: Option[BasicLit]
+    pub x: Option[Expr]
+    pub out: Option[Expr]
     pub regs: List[BasicLit]
     pub opts: List[AsmWord]
 }
@@ -3816,9 +3816,9 @@ fn (n: AsmItem) dump(depth: int, sb: mut string) {
 pub struct SelectCase {
     pub at: Pos
     pub default: bool
-    pub bind: Option[ref Pattern]
-    pub recv: Option[ref Expr]
-    pub send: Option[ref SendStmt]
+    pub bind: Option[Pattern]
+    pub recv: Option[Expr]
+    pub send: Option[SendStmt]
     pub body: List[Stmt]
     pub end: Pos
 }
@@ -4014,7 +4014,7 @@ fn (n: BasicLit) dump(depth: int, sb: mut string) {
 /// Text or an interpolated expression with an optional format Spec.
 pub struct FStringPart {
     pub text: string
-    pub x: Option[ref Expr]
+    pub x: Option[Expr]
     pub spec: string
 }
 
@@ -4109,7 +4109,7 @@ fn (n: FString) dump(depth: int, sb: mut string) {
 pub struct CmdPart {
     pub off: int
     pub text: string
-    pub x: Option[ref Expr]
+    pub x: Option[Expr]
     pub spread: bool
     pub spec: string
 }
@@ -4166,12 +4166,12 @@ fn (n: CmdPart) dump(depth: int, sb: mut string) {
 /// back as a plain string, and clears Recv and Parts.
 pub struct CmdLit {
     pub start: Pos
-    pub recv: Option[ref Expr]
+    pub recv: Option[Expr]
     pub at: Pos
     pub raw: string
     pub parts: List[CmdPart]
     pub end: Pos
-    pub call: Option[ref CallExpr]
+    pub call: Option[CallExpr]
 }
 
 /// A CmdLit whose fields are all zero, nil or empty, for the parser to
@@ -4240,7 +4240,7 @@ fn (n: CmdLit) dump(depth: int, sb: mut string) {
 pub struct UnaryExpr {
     pub at: Pos
     pub op: Kind
-    pub x: Option[ref Expr]
+    pub x: Option[Expr]
 }
 
 /// A UnaryExpr whose fields are all zero, nil or empty, for the parser to
@@ -4286,8 +4286,8 @@ fn (n: UnaryExpr) dump(depth: int, sb: mut string) {
 pub struct BinaryExpr {
     pub at: Pos
     pub op: Kind
-    pub x: Option[ref Expr]
-    pub y: Option[ref Expr]
+    pub x: Option[Expr]
+    pub y: Option[Expr]
 }
 
 /// A BinaryExpr whose fields are all zero, nil or empty, for the parser to
@@ -4340,8 +4340,8 @@ fn (n: BinaryExpr) dump(depth: int, sb: mut string) {
 /// index.
 pub struct RangeExpr {
     pub at: Pos
-    pub lo: Option[ref Expr]
-    pub hi: Option[ref Expr]
+    pub lo: Option[Expr]
+    pub hi: Option[Expr]
     pub inclusive: bool
 }
 
@@ -4392,7 +4392,7 @@ fn (n: RangeExpr) dump(depth: int, sb: mut string) {
 pub struct Arg {
     pub at: Pos
     pub name: string
-    pub value: Option[ref Expr]
+    pub value: Option[Expr]
     pub spread: bool
 }
 
@@ -4437,7 +4437,7 @@ fn (n: Arg) dump(depth: int, sb: mut string) {
 /// CallExpr is `f(args)`.
 pub struct CallExpr {
     pub at: Pos
-    pub fun: Option[ref Expr]
+    pub fun: Option[Expr]
     pub args: List[Arg]
     pub end: Pos
     pub as_: bool
@@ -4514,7 +4514,7 @@ fn (n: CallExpr) dump(depth: int, sb: mut string) {
 /// types (TypeExpr).
 pub struct IndexExpr {
     pub at: Pos
-    pub x: Option[ref Expr]
+    pub x: Option[Expr]
     pub index: List[Expr]
     pub end: Pos
 }
@@ -4570,7 +4570,7 @@ fn (n: IndexExpr) dump(depth: int, sb: mut string) {
 /// SelectorExpr is `x.name`.
 pub struct SelectorExpr {
     pub at: Pos
-    pub x: Option[ref Expr]
+    pub x: Option[Expr]
     pub sel: string
 }
 
@@ -4617,7 +4617,7 @@ fn (n: SelectorExpr) dump(depth: int, sb: mut string) {
 pub struct FieldInit {
     pub at: Pos
     pub name: string
-    pub value: Option[ref Expr]
+    pub value: Option[Expr]
 }
 
 /// A FieldInit whose fields are all zero, nil or empty, for the parser to
@@ -4659,9 +4659,9 @@ fn (n: FieldInit) dump(depth: int, sb: mut string) {
 /// StructLit is `Type{ fields }`.
 pub struct StructLit {
     pub at: Pos
-    pub type: Option[ref Expr]
+    pub type: Option[Expr]
     pub fields: List[FieldInit]
-    pub fill: Option[ref ForStmt]
+    pub fill: Option[ForStmt]
     pub end: Pos
 }
 
@@ -4772,7 +4772,7 @@ fn (n: TupleLit) dump(depth: int, sb: mut string) {
 /// `[N]T{}` is a zeroed array.
 pub struct ArrayLit {
     pub at: Pos
-    pub type: Option[ref Type]
+    pub type: Option[Type]
     pub elems: List[Expr]
     pub end: Pos
 }
@@ -4911,7 +4911,7 @@ fn (n: CollectionLit) dump(depth: int, sb: mut string) {
 /// ParenExpr is `(x)`.
 pub struct ParenExpr {
     pub at: Pos
-    pub x: Option[ref Expr]
+    pub x: Option[Expr]
     pub end: Pos
 }
 
@@ -4956,9 +4956,9 @@ pub struct FuncLit {
     pub at: Pos
     pub params: List[Param]
     pub params_end: Pos
-    pub result: Option[ref Type]
-    pub body: Option[ref Block]
-    pub expr: Option[ref Expr]
+    pub result: Option[Type]
+    pub body: Option[Block]
+    pub expr: Option[Expr]
 }
 
 /// A FuncLit whose fields are all zero, nil or empty, for the parser to
@@ -5025,7 +5025,7 @@ fn (n: FuncLit) dump(depth: int, sb: mut string) {
 
 /// IfExpr wraps an IfStmt used in value position.
 pub struct IfExpr {
-    pub if_: Option[ref IfStmt]
+    pub if_: Option[IfStmt]
 }
 
 /// A IfExpr whose fields are all zero, nil or empty, for the parser to
@@ -5066,9 +5066,9 @@ fn (n: IfExpr) dump(depth: int, sb: mut string) {
 /// MatchArm is `pattern => body`, or `pattern if guard => body`.
 pub struct MatchArm {
     pub at: Pos
-    pub pattern: Option[ref Pattern]
-    pub guard: Option[ref Expr]
-    pub body: Option[ref Expr]
+    pub pattern: Option[Pattern]
+    pub guard: Option[Expr]
+    pub body: Option[Expr]
 }
 
 /// A MatchArm whose fields are all zero, nil or empty, for the parser to
@@ -5123,7 +5123,7 @@ pub struct MatchExpr {
     pub mut_: bool
     pub type: bool
     pub param: bool
-    pub subject: Option[ref Expr]
+    pub subject: Option[Expr]
     pub arms: List[MatchArm]
     pub end: Pos
 }
@@ -5187,7 +5187,7 @@ fn (n: MatchExpr) dump(depth: int, sb: mut string) {
 /// BlockExpr is a block in value position. Bare marks a match arm that
 /// is one assignment or send written without braces: `pat => n += 1`.
 pub struct BlockExpr {
-    pub block: Option[ref Block]
+    pub block: Option[Block]
     pub bare: bool
 }
 
@@ -5231,7 +5231,7 @@ fn (n: BlockExpr) dump(depth: int, sb: mut string) {
 /// TryExpr is postfix `x?`.
 pub struct TryExpr {
     pub at: Pos
-    pub x: Option[ref Expr]
+    pub x: Option[Expr]
 }
 
 /// A TryExpr whose fields are all zero, nil or empty, for the parser to
@@ -5272,8 +5272,8 @@ fn (n: TryExpr) dump(depth: int, sb: mut string) {
 /// forms below.
 pub struct OrExpr {
     pub at: Pos
-    pub x: Option[ref Expr]
-    pub fallback: Option[ref Expr]
+    pub x: Option[Expr]
+    pub fallback: Option[Expr]
 }
 
 /// A OrExpr whose fields are all zero, nil or empty, for the parser to
@@ -5322,7 +5322,7 @@ fn (n: OrExpr) dump(depth: int, sb: mut string) {
 pub struct ControlExpr {
     pub at: Pos
     pub kind: Kind
-    pub value: Option[ref Expr]
+    pub value: Option[Expr]
     pub label: string
 }
 
@@ -5374,7 +5374,7 @@ fn (n: ControlExpr) dump(depth: int, sb: mut string) {
 pub struct RefExpr {
     pub at: Pos
     pub mut_: bool
-    pub x: Option[ref Expr]
+    pub x: Option[Expr]
     pub shared_: bool
 }
 
@@ -5419,7 +5419,7 @@ fn (n: RefExpr) dump(depth: int, sb: mut string) {
 /// WeakExpr is `weak x`: a non-owning handle on the box x refers to.
 pub struct WeakExpr {
     pub at: Pos
-    pub x: Option[ref Expr]
+    pub x: Option[Expr]
 }
 
 /// A WeakExpr whose fields are all zero, nil or empty, for the parser to
@@ -5459,8 +5459,8 @@ fn (n: WeakExpr) dump(depth: int, sb: mut string) {
 /// ChanExpr is `chan T` or `chan T(cap)` constructing a channel.
 pub struct ChanExpr {
     pub at: Pos
-    pub elem: Option[ref Type]
-    pub cap: Option[ref Expr]
+    pub elem: Option[Type]
+    pub cap: Option[Expr]
 }
 
 /// A ChanExpr whose fields are all zero, nil or empty, for the parser to
@@ -5507,7 +5507,7 @@ fn (n: ChanExpr) dump(depth: int, sb: mut string) {
 /// TypeExpr wraps a type that appears where an expression is syntactically
 /// allowed, such as a generic argument or a conversion target.
 pub struct TypeExpr {
-    pub t: Option[ref Type]
+    pub t: Option[Type]
 }
 
 /// A TypeExpr whose fields are all zero, nil or empty, for the parser to
@@ -5625,7 +5625,7 @@ fn (n: TypePat) dump(depth: int, sb: mut string) {
 /// that an arena made (docs/arenas.md).
 pub struct BorrowType {
     pub at: Pos
-    pub elem: Option[ref Type]
+    pub elem: Option[Type]
 }
 
 /// A BorrowType whose fields are all zero, nil or empty, for the parser to
@@ -5807,7 +5807,7 @@ fn (n: BindPat) dump(depth: int, sb: mut string) {
 /// LitPat matches a literal.
 pub struct LitPat {
     pub at: Pos
-    pub lit: Option[ref BasicLit]
+    pub lit: Option[BasicLit]
     pub neg: bool
 }
 
@@ -5850,8 +5850,8 @@ fn (n: LitPat) dump(depth: int, sb: mut string) {
 /// RangePat is `a..b` or `a..=b` of literals.
 pub struct RangePat {
     pub at: Pos
-    pub lo: Option[ref LitPat]
-    pub hi: Option[ref LitPat]
+    pub lo: Option[LitPat]
+    pub hi: Option[LitPat]
     pub inclusive: bool
 }
 
@@ -6076,7 +6076,7 @@ fn (n: StructPat) dump(depth: int, sb: mut string) {
 pub struct FieldPat {
     pub at: Pos
     pub name: string
-    pub pat: Option[ref Pattern]
+    pub pat: Option[Pattern]
 }
 
 /// A FieldPat whose fields are all zero, nil or empty, for the parser to
@@ -6163,8 +6163,8 @@ fn (n: OrPat) dump(depth: int, sb: mut string) {
 /// AtPat is `name @ pattern`: the value is matched against the pattern
 /// and, when it matches, bound whole to the name.
 pub struct AtPat {
-    pub bind: Option[ref BindPat]
-    pub pat: Option[ref Pattern]
+    pub bind: Option[BindPat]
+    pub pat: Option[Pattern]
 }
 
 /// A AtPat whose fields are all zero, nil or empty, for the parser to
