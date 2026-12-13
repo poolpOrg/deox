@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>internal/quote · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package quote</h1>
+<p><code>import &quot;internal/quote&quot;</code></p>
+<p>How std shows a path or a name it was handed in a message (#1480):
+as given when it is plain text, and as a deox string literal when it
+holds what a terminal or a log would read as more than text. io&#39;s
+errors and process&#39;s use it; it is internal, so that the rule stays
+std&#39;s to change.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#shown"><code>pub fn shown(s: string) -&gt; string</code></a></li>
+</ul>
+<h2>Functions</h2>
+<h3 id="shown"><a href="#shown">fn shown</a></h3>
+<pre>pub fn shown(s: string) -&gt; string</pre>
+<p>s as a message shows it. As given when it is plain text. As a deox
+string literal when it holds a C0 control or DEL (a NUL, a newline,
+a terminal&#39;s escape sequence), a C1 control (U+0080 to U+009F, which
+some terminals obey: U+009B is a CSI), U+2028 or U+2029 (a line or
+paragraph separator, which ends a line in a JavaScript or JSON log
+viewer), a bidirectional control that
+reorders a line as it is shown (U+061C, U+200E, U+200F, U+202A to
+U+202E, U+2066 to U+2069), a byte that is no UTF-8, or a double
+quote. In the literal, a backslash and a quote are \\ and \&#34;, a
+newline, a tab and a carriage return \n \t \r, any other C0 control,
+DEL and an invalid byte \xHH, and a C1 control, a separator or a
+bidirectional control \u{H...}; a real U+FFFD stays one.</p>
+<p>Other format characters stay as they are: a zero-width joiner or
+non-joiner is part of how names in many scripts are written, and
+reorders nothing.</p>
+<p>So the text is one line, and it reads back exactly: a shown name
+that starts with a quote is a literal, and any other is the name
+itself, a Windows path&#39;s backslashes included.</p>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

@@ -266,7 +266,10 @@ receives or closes.</p>
 <div class="method">
 <pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
 <p>The error as a line: the program, what happened, and for an exit
-the last line it wrote to its standard error.</p>
+the last line it wrote to its standard error. The program&#39;s name is
+shown as an io.Error&#39;s path is: as given when it is plain text, and
+quoted when it holds a control character, a byte that is no UTF-8
+or a quote (io.Error.message).</p>
 </div>
 <h3 id="Pipeline"><a href="#Pipeline">struct Pipeline</a></h3>
 <pre>pub struct Pipeline {
